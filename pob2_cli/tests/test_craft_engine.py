@@ -8,6 +8,7 @@ import os
 import random
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -515,3 +516,86 @@ def test_craft_target_migration_json_zero_stderr() -> None:
     err = json.loads(r.stdout)
     assert err["errorKind"] == "cli_migration"
     assert err["code"] == "POE2-CLI-MIGRATION"
+
+
+def test_mdp_replay_determinism_edge_states_and_perf_regression(
+    engine: ModPoolEngine, solver: CraftMdpSolver
+) -> None:
+    """Compressed-graph MDP replay must be deterministic, semantically faithful, and fast (<1.5s CI bound)."""
+    t0 = time.perf_counter()
+    p1 = solver.plan_craft(
+        base="Attuned Wand",
+        ilvl=82,
+        target_mods=["T1 Spell Damage", "T1 Cast Speed"],
+        n_sims=600,
+        seed=42,
+    )
+    dt_2mod = time.perf_counter() - t0
+    assert dt_2mod < 1.5, f"2-mod Attuned Wand plan_craft regressed to {dt_2mod:.3f}s"
+
+    p2 = solver.plan_craft(
+        base="Attuned Wand",
+        ilvl=82,
+        target_mods=["T1 Spell Damage", "T1 Cast Speed"],
+        n_sims=600,
+        seed=42,
+    )
+    assert p1.expected_cost_ex == p2.expected_cost_ex
+    assert (p1.p50_cost_ex, p1.p80_cost_ex, p1.p95_cost_ex) == (p2.p50_cost_ex, p2.p80_cost_ex, p2.p95_cost_ex)
+    assert p1.restart_rate == p2.restart_rate
+    assert p1.p50_cost_ex <= p1.p80_cost_ex <= p1.p95_cost_ex
+    assert 0.0 <= p1.restart_rate <= 1.0
+
+    t1 = time.perf_counter()
+    p3 = solver.plan_craft(
+        base="Attuned Wand",
+        ilvl=82,
+        target_mods=["T1 Spell Damage", "T1 Cast Speed", "GlobalLightningSpellGemsLevelWeapon5"],
+        n_sims=600,
+        seed=42,
+    )
+    dt_3mod = time.perf_counter() - t1
+    assert dt_3mod < 1.5, f"3-mod Attuned Wand plan_craft regressed to {dt_3mod:.3f}s"
+    assert p3.mdp_states_solved >= 200
+    assert p3.p50_cost_ex <= p3.p80_cost_ex <= p3.p95_cost_ex
+
+    # Already-satisfied Rare item finishes in 0 steps with 0 cost and 0 restart rate
+    attuned = engine.resolve_base("Attuned Wand")
+    t1_spell = engine.resolve_target("Wands", "SpellDamageOnWeapon8_", ilvl=82).matching_entries[0]
+    done_state = CraftingState(
+        base=attuned, ilvl=82, rarity=ItemRarity.RARE, mods=[CraftingMod.from_entry(t1_spell)]
+    )
+    done_plan = solver.plan_craft(
+        base=attuned,
+        ilvl=82,
+        target_mods=["SpellDamageOnWeapon8_"],
+        starting_state=done_state,
+        n_sims=100,
+        seed=42,
+    )
+    assert done_plan.p50_cost_ex == 0.0
+    assert done_plan.p95_cost_ex == 0.0
+    assert done_plan.restart_rate == 0.0
+
+
+def test_exact_three_choice_unveil_prob_matches_bruteforce_mixed_weights(
+    engine: ModPoolEngine,
+) -> None:
+    """Grouped-weight 3-choice unveil math matches exact O(N^2) enumeration on mixed duplicate/unique weights."""
+    mods = engine.get_mod_tiers("Wands", "normal")[:12]
+    weights = [1000, 1000, 1000, 500, 500, 250, 250, 250, 100, 75, 50, 25]
+    elig = list(zip(mods, weights, strict=True))
+    target_ids = {mods[0].mod_id, mods[5].mod_id}
+
+    total_w = sum(weights)
+    misses = [w for m, w in elig if m.mod_id not in target_ids]
+    miss_sum = sum(misses)
+    p_miss_all = 0.0
+    for i, wi in enumerate(misses):
+        for j, wj in enumerate(misses):
+            if i == j:
+                continue
+            rem_miss = miss_sum - wi - wj
+            p_miss_all += (wi / total_w) * (wj / (total_w - wi)) * (rem_miss / (total_w - wi - wj))
+    expected = 1.0 - p_miss_all
+    assert exact_three_choice_unveil_prob(elig, target_ids) == pytest.approx(expected, rel=1e-12)

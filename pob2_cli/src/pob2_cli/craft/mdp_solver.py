@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import deque
 from typing import Any
 
 from .mdp_transitions import (
@@ -76,10 +77,10 @@ class CraftMdpSolver:
         full_mask = (1 << len(targets)) - 1
         cache = PoolStatsCache(self.engine, base, ilvl, targets, pb)
         state_actions: dict[MdpState, list[MdpAction]] = {}
-        queue: list[MdpState] = [start_key]
+        queue: deque[MdpState] = deque([start_key])
         visited: set[MdpState] = {start_key}
         while queue and len(visited) < 4000:
-            cur = queue.pop(0)
+            cur = queue.popleft()
             if cur.hit_mask == full_mask:
                 continue
             acts = actions_for_state(cur, start_key, base, ilvl, targets, cache, pb, base_cost_ex)
@@ -90,39 +91,145 @@ class CraftMdpSolver:
                         visited.add(nxt)
                         queue.append(nxt)
 
-        values: dict[MdpState, float] = {s: (0.0 if s.hit_mask == full_mask else 1e6) for s in visited}
-        policy: dict[MdpState, MdpAction] = {s: acts[0] for s, acts in state_actions.items() if acts}
+        states = list(visited)
+        state_idx = {s: i for i, s in enumerate(states)}
+        n_states = len(states)
+        values_arr = [0.0 if s.hit_mask == full_mask else 1e6 for s in states]
+
+        compiled_actions: list[
+            list[tuple[int, float, int, float, tuple[tuple[int, float], ...]]]
+        ] = [[] for _ in range(n_states)]
+        raw_actions: list[list[MdpAction]] = [[] for _ in range(n_states)]
+        active_ids: list[int] = []
+        policy_idx: list[int] = [-1] * n_states
+
+        for s, acts in state_actions.items():
+            if not acts:
+                continue
+            sid = state_idx[s]
+            active_ids.append(sid)
+            raw_actions[sid] = acts
+            c_list: list[tuple[int, float, int, float, tuple[tuple[int, float], ...]]] = []
+            for ai, a in enumerate(acts):
+                trans: list[tuple[int, float]] = []
+                missing_cost = 0.0
+                for ns, p in a.transitions:
+                    ni = state_idx.get(ns)
+                    if ni is None:
+                        missing_cost += p * _INF_COST
+                    else:
+                        trans.append((ni, p))
+                c_list.append((ai, a.cost_ex + missing_cost, len(a.omens), a.cost_ex, tuple(trans)))
+            compiled_actions[sid] = c_list
+            policy_idx[sid] = 0
+
+        start_id = state_idx[start_key]
+        non_start_rev = [sid for sid in reversed(active_ids) if sid != start_id]
+        has_start_active = policy_idx[start_id] >= 0
+        a_arr = [0.0] * n_states
+        b_arr = [0.0] * n_states
 
         iters = 0
         for _ in range(44):
             iters += 1
-            for _ in range(250):
-                max_diff = 0.0
-                for s, act in policy.items():
-                    nv = min(_INF_COST, act.cost_ex + sum(p * values.get(ns, _INF_COST) for ns, p in act.transitions))
-                    diff = abs(nv - values[s])
-                    if diff > max_diff:
-                        max_diff = diff
-                    values[s] = nv
-                if max_diff < 1e-3:
+            non_start_pol: list[tuple[int, float, tuple[tuple[int, float], ...]]] = []
+            for sid in non_start_rev:
+                _ai, eff_cost, _no, _rc, trans = compiled_actions[sid][policy_idx[sid]]
+                if len(trans) == 1 and trans[0][0] == start_id:
+                    a_arr[sid] = eff_cost
+                    b_arr[sid] = trans[0][1]
+                else:
+                    non_start_pol.append((sid, eff_cost, trans))
+            for _ in range(30):
+                max_da = 0.0
+                max_db = 0.0
+                for sid, eff_cost, trans in non_start_pol:
+                    na = eff_cost
+                    nb = 0.0
+                    p_self = 0.0
+                    for ni, p in trans:
+                        if ni == sid:
+                            p_self += p
+                        elif ni == start_id:
+                            nb += p
+                        else:
+                            na += p * a_arr[ni]
+                            nb += p * b_arr[ni]
+                    if p_self > 0.0:
+                        if p_self < 1.0 - 1e-12:
+                            inv = 1.0 / (1.0 - p_self)
+                            na *= inv
+                            nb *= inv
+                        else:
+                            na = _INF_COST
+                    if na > _INF_COST:
+                        na = _INF_COST
+                    da = na - a_arr[sid]
+                    if da < 0.0:
+                        da = -da
+                    db = nb - b_arr[sid]
+                    if db < 0.0:
+                        db = -db
+                    if da > max_da:
+                        max_da = da
+                    if db > max_db:
+                        max_db = db
+                    a_arr[sid] = na
+                    b_arr[sid] = nb
+                if max_da < 1e-2 and max_db < 1e-6:
                     break
+
+            if has_start_active:
+                _ai, eff_cost, _no, _rc, trans = compiled_actions[start_id][policy_idx[start_id]]
+                a_s = eff_cost
+                b_s = 0.0
+                for ni, p in trans:
+                    if ni == start_id:
+                        b_s += p
+                    else:
+                        a_s += p * a_arr[ni]
+                        b_s += p * b_arr[ni]
+                v_start = min(_INF_COST, a_s / (1.0 - b_s)) if b_s < 1.0 - 1e-12 else _INF_COST
+                values_arr[start_id] = v_start
+            else:
+                v_start = values_arr[start_id]
+
+            for sid in non_start_rev:
+                v = a_arr[sid] + b_arr[sid] * v_start
+                values_arr[sid] = _INF_COST if v > _INF_COST else v
+
             changed = False
-            for s, acts in state_actions.items():
-                if not acts:
-                    continue
-                best = min(
-                    acts,
-                    key=lambda a: (
-                        a.cost_ex + sum(p * values.get(ns, _INF_COST) for ns, p in a.transitions),
-                        len(a.omens),
-                        a.cost_ex,
-                    ),
-                )
-                if policy.get(s) != best:
-                    policy[s] = best
+            for sid in active_ids:
+                cur_ai = policy_idx[sid]
+                cur_q = _INF_COST * 10.0
+                best_ai = -1
+                best_q = _INF_COST * 10.0
+                best_no = 0
+                best_rc = 0.0
+                for ai, eff_cost, n_om, raw_c, trans in compiled_actions[sid]:
+                    q = eff_cost
+                    for ni, p in trans:
+                        q += p * values_arr[ni]
+                    if ai == cur_ai:
+                        cur_q = q
+                    if (
+                        best_ai < 0
+                        or q < best_q
+                        or (q == best_q and (n_om < best_no or (n_om == best_no and raw_c < best_rc)))
+                    ):
+                        best_ai = ai
+                        best_q = q
+                        best_no = n_om
+                        best_rc = raw_c
+                tol = 1e-6 if cur_q < 1.0 else cur_q * 1e-5
+                if best_ai != cur_ai and (cur_q - best_q) > tol:
+                    policy_idx[sid] = best_ai
                     changed = True
             if not changed:
                 break
+
+        values = {states[i]: values_arr[i] for i in range(n_states)}
+        policy = {states[sid]: raw_actions[sid][policy_idx[sid]] for sid in active_ids}
         return policy, values, iters
 
     def _replay_concrete(
@@ -135,26 +242,80 @@ class CraftMdpSolver:
         seed: int,
     ) -> tuple[list[float], float]:
         rng = random.Random(seed)
-        desired = {mid for t in targets for mid in t.matching_mod_ids}
         full_mask = (1 << len(targets)) - 1
+        start_key = state_to_key(start_state, targets)
+        fresh_key = MdpState(ItemRarity.NORMAL, 0, 0, 0, False, False, False, False)
+
+        # Compile compressed Markov policy graph to dense integer IDs once (O(|S|)).
+        state_idx: dict[MdpState, int] = {}
+        states: list[MdpState] = []
+
+        def _intern(st_key: MdpState) -> int:
+            sid = state_idx.get(st_key)
+            if sid is None:
+                sid = len(states)
+                state_idx[st_key] = sid
+                states.append(st_key)
+            return sid
+
+        start_id = _intern(start_key)
+        fresh_id = _intern(fresh_key)
+        for s, act in policy.items():
+            _intern(s)
+            for ns, _ in act.transitions:
+                _intern(ns)
+
+        is_goal = [s.hit_mask == full_mask for s in states]
+        step_table: list[tuple[float, float, int, tuple[tuple[float, int], ...]] | None] = [None] * len(states)
+        for s, act in policy.items():
+            if act.kind == "restart" or not act.transitions:
+                continue
+            # Sort descending by probability so the dominant outcome matches on the first branch.
+            ordered = sorted(
+                ((p, state_idx[ns]) for ns, p in act.transitions if p > 0.0),
+                key=lambda item: (-item[0], item[1]),
+            )
+            if not ordered:
+                continue
+            acc = 0.0
+            cum_trans: list[tuple[float, int]] = []
+            last_i = len(ordered) - 1
+            for i, (p, nid) in enumerate(ordered):
+                acc += p
+                cum_trans.append((1.0 if i == last_i else acc, nid))
+            cp0, nid0 = cum_trans[0]
+            step_table[state_idx[s]] = (act.cost_ex, cp0, nid0, tuple(cum_trans[1:]))
+
+        init_cost = base_cost_ex if start_state.rarity == ItemRarity.NORMAL else 0.0
+        rand = rng.random
         costs: list[float] = []
         restarts = 0
         for _ in range(max(10, n_sims)):
-            st = start_state.clone()
-            total_c = base_cost_ex if start_state.rarity == ItemRarity.NORMAL else 0.0
+            cur = start_id
+            total_c = init_cost
             did_restart = False
             for _step in range(800):
-                key = state_to_key(st, targets)
-                if key.hit_mask == full_mask:
+                if is_goal[cur]:
                     break
-                act = policy.get(key)
-                if act is None or act.kind == "restart":
-                    st = CraftingState(base=start_state.base, ilvl=start_state.ilvl, rarity=ItemRarity.NORMAL)
+                entry = step_table[cur]
+                if entry is None:
+                    cur = fresh_id
                     total_c += base_cost_ex
                     did_restart = True
                     continue
-                total_c += act.cost_ex
-                st = self.engine.sample_transition(st, act.lever_name, act.omens, desired, rng)
+                cost_ex, cp0, nid0, rest = entry
+                total_c += cost_ex
+                if not rest:
+                    cur = nid0
+                else:
+                    r = rand()
+                    if r <= cp0:
+                        cur = nid0
+                    else:
+                        for cp, nid in rest:
+                            if r <= cp:
+                                cur = nid
+                                break
             costs.append(total_c)
             if did_restart:
                 restarts += 1
