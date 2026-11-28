@@ -126,7 +126,7 @@ class CraftMdpSolver:
         start_id = state_idx[start_key]
         non_start_rev = [sid for sid in reversed(active_ids) if sid != start_id]
         has_start_active = policy_idx[start_id] >= 0
-        a_arr = [0.0] * n_states
+        a_arr = list(values_arr)
         b_arr = [0.0] * n_states
 
         iters = 0
