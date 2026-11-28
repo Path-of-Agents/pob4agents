@@ -20,25 +20,35 @@ curl -fsSL https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install
 pob2 bootstrap
 ```
 
-### Mainland China Direct Mirror (No Proxy)
+### Mainland China Official Mirror (GitCode) + Bootstrap Acceleration (No Proxy)
 
-Set `POB2_GITHUB_MIRROR` to an `http(s)://` GitHub mirror prefix (trailing slashes are normalized automatically). It propagates end-to-end across `install-poe2`, `pob2 bootstrap`, and `pob2 update`, rewriting only `https://github.com/` and `https://raw.githubusercontent.com/` URLs while keeping Ed25519 release signature and SHA-256 / SHA-1 verification strictly enforced.
+Official mirror repository: `https://gitcode.com/exilemoulei/pob4agents`.
+Set `POB2_SOURCE=gitcode` to install `pob2` directly from GitCode (built-in Ed25519 release signature + SHA-256 verification stay strictly enforced), and optionally combine with `POB2_GITHUB_MIRROR` to accelerate upstream PoB2 / PobTools-zh downloads during `pob2 bootstrap` and `pob2 update` (`POB2_GITHUB_MIRROR` only rewrites `github.com` / `raw.githubusercontent.com`, so both coexist without conflict).
 
 Windows (PowerShell one-liner):
 
 ```powershell
-$env:POB2_GITHUB_MIRROR="https://gh-proxy.com"; irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1" | iex; pob2 bootstrap
+$env:POB2_SOURCE="gitcode"; $env:POB2_GITHUB_MIRROR="https://gh-proxy.com"; irm https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.ps1 | iex; pob2 bootstrap
 ```
 
 macOS / Linux (bash one-liner):
 
 ```bash
-POB2_GITHUB_MIRROR=https://gh-proxy.com bash -c 'curl -fsSL "$POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.sh" | bash && pob2 bootstrap'
+POB2_SOURCE=gitcode POB2_GITHUB_MIRROR=https://gh-proxy.com bash -c 'curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | bash && pob2 bootstrap'
 ```
 
-Subsequent updates honor the same environment variable (or `--mirror <URL>`):
+### Third-Party GitHub Mirror Only (`POB2_GITHUB_MIRROR`)
+
+Windows (PowerShell):
 
 ```powershell
+$env:POB2_GITHUB_MIRROR="https://gh-proxy.com"; irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1" | iex; pob2 bootstrap
+```
+
+Subsequent updates honor `POB2_SOURCE` and `POB2_GITHUB_MIRROR` (or `--mirror <URL>`):
+
+```powershell
+$env:POB2_SOURCE = "gitcode"
 $env:POB2_GITHUB_MIRROR = "https://gh-proxy.com"
 pob2 update
 ```

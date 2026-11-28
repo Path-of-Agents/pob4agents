@@ -25,6 +25,7 @@ from .constants import (
     _is_version_gte,
     _to_httpx_timeout,
     resolve_mirror,
+    resolve_release_source,
 )
 from .engine_lock import (
     BACKUP_DIRNAME,
@@ -259,6 +260,7 @@ def bootstrap_engine(
         import httpx
 
         eff_mirror = resolve_mirror(mirror)
+        _ = resolve_release_source()
         pkg = _pkg()
         staging_dir = eng_dir / STAGING_DIRNAME
         check_timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC)

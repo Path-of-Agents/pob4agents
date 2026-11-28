@@ -18,10 +18,12 @@ from click.testing import CliRunner
 
 from pob2_cli import cli, updater
 from pob2_cli.daemon import DaemonManager
-from pob2_cli.game_profile import ENV_GITHUB_MIRROR
+from pob2_cli.game_profile import ENV_GITHUB_MIRROR, ENV_SOURCE
 from pob2_cli.updater import (
     POB2_CHANNEL_JSON_URL,
     POB2_DOWNLOAD_BASE,
+    POB2_GITCODE_CHANNEL_JSON_URL,
+    POB2_GITCODE_DOWNLOAD_BASE,
     POB2_MANIFEST_URL,
     POBTOOLS_DOWNLOAD_BASE,
     POBTOOLS_LATEST_URL,
@@ -31,6 +33,7 @@ from pob2_cli.updater import (
     asset_url,
     latest_release_tag,
     resolve_mirror,
+    resolve_release_source,
     rewrite_github_url,
     signed_sums,
 )
@@ -369,3 +372,107 @@ def test_cli_bootstrap_and_update_mirror_passthrough_and_invalid_prefix(
     mgr = DaemonManager(pob_dir=tmp_path / "eng", runtime_dir=tmp_path / "rt", mirror="https://mgr.example")
     mgr.dispatch("update", {"check_only": True, "mirror": None, "proxy": None})
     assert seen_mgr == ["https://mgr.example"]
+
+
+# --- 5. GitCode official mirror source (POB2_SOURCE=gitcode) & coexistence with mirror -----------
+
+
+def test_gitcode_release_source_coexists_with_mirror_and_enforces_ed25519(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(ENV_SOURCE, raising=False)
+    assert resolve_release_source() == "github"
+    monkeypatch.setenv(ENV_SOURCE, "  GitCode ")
+    assert resolve_release_source() == "gitcode"
+
+    # Coexistence: POB2_GITHUB_MIRROR must NOT double-rewrite GitCode URLs
+    monkeypatch.setenv(ENV_GITHUB_MIRROR, "https://gh-proxy.example///")
+    seen: list[str] = []
+
+    def _gc_handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        seen.append(url)
+        assert not url.startswith("https://gh-proxy.example/"), f"GitCode URL double-rewritten: {url}"
+        if url == POB2_GITCODE_CHANNEL_JSON_URL:
+            return httpx.Response(200, json={"version": "0.3.0"})
+        if url == f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/SHA256SUMS.txt":
+            return httpx.Response(200, content=b"")
+        if url == f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/SHA256SUMS.txt.sig":
+            return httpx.Response(200, text="BAD_SIG")
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(_gc_handler)) as client:
+        assert latest_release_tag(client, None) == "poe2-v0.3.0"
+        assert asset_url("poe2-v0.3.0", "pob2.zip", None) == f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/pob2.zip"
+        # Bad Ed25519 signature MUST fail on GitCode source
+        assert signed_sums(client, "poe2-v0.3.0", None) is None
+
+    assert seen == [
+        POB2_GITCODE_CHANNEL_JSON_URL,
+        f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/SHA256SUMS.txt",
+        f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/SHA256SUMS.txt.sig",
+    ]
+
+    # Valid Ed25519 signature succeeds on GitCode source
+    monkeypatch.setattr(updater_signature, "RELEASE_PUBLIC_KEYS", (_RFC_PUB_B64,))
+    monkeypatch.setattr(updater_releases, "verify_sums", lambda b, s: updater_signature.verify_sums(b, s))
+
+    def _gc_signed(req: httpx.Request) -> httpx.Response:
+        if str(req.url).endswith("SHA256SUMS.txt"):
+            return httpx.Response(200, content=b"")
+        if str(req.url).endswith("SHA256SUMS.txt.sig"):
+            return httpx.Response(200, text=_RFC_SIG_B64)
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(_gc_signed)) as client:
+        assert signed_sums(client, "poe2-v0.3.0", None) == {}
+
+    # Prebuilt POSIX runtime under POB2_SOURCE=gitcode + POB2_GITHUB_MIRROR downloads from GitCode
+    monkeypatch.setattr(updater_posix, "release_platform_tag", lambda: "linux-x64")
+    monkeypatch.setattr(updater_posix, "_self_test_runtime", lambda _bin: None)
+    tar_bytes = _make_tar_gz_bytes({"bin/luajit": b"ELF", "bin/lua-utf8.so": b"SO"})
+    tar_sha = hashlib.sha256(tar_bytes).hexdigest()
+    asset_name = updater_posix.runtime_asset_name("0.3.0", "linux-x64")
+    posix_seen: list[str] = []
+
+    def _posix_gc_handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        posix_seen.append(url)
+        if url == POB2_GITCODE_CHANNEL_JSON_URL:
+            return httpx.Response(200, json={"version": "0.3.0"})
+        if url == f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/SHA256SUMS.txt":
+            return httpx.Response(200, text=f"{tar_sha}  {asset_name}\n")
+        if url == f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/SHA256SUMS.txt.sig":
+            return httpx.Response(200, text="VALID_GC_SIG")
+        if url == f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/{asset_name}":
+            return httpx.Response(200, content=tar_bytes)
+        return httpx.Response(404)
+
+    monkeypatch.setattr(
+        updater,
+        "_make_http_client",
+        lambda *, timeout, proxy=None, follow_redirects=True, max_connections=16: httpx.Client(
+            transport=httpx.MockTransport(_posix_gc_handler), follow_redirects=follow_redirects
+        ),
+    )
+    monkeypatch.setattr(updater_releases, "verify_sums", lambda _b, sig: sig == "VALID_GC_SIG")
+    staged = updater_posix._try_download_prebuilt_posix_runtime(tmp_path / "gc_stage")
+    assert staged is not None
+    assert POB2_GITCODE_CHANNEL_JSON_URL in posix_seen
+    assert f"{POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.3.0/{asset_name}" in posix_seen
+
+
+def test_invalid_release_source_rejected_by_resolver_and_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_SOURCE, "gitlab")
+    with pytest.raises(UpdateError, match="Invalid release source"):
+        resolve_release_source()
+
+    runner = CliRunner()
+    res_boot = runner.invoke(cli.main, ["bootstrap", "--json"])
+    assert res_boot.exit_code == 1
+    assert "Invalid release source" in json.loads(res_boot.output)["error"]
+
+    res_upd = runner.invoke(cli.main, ["update", "--check", "--json"])
+    assert res_upd.exit_code == 1
+    assert "Invalid release source" in json.loads(res_upd.output)["error"]
+

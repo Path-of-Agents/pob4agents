@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     import httpx
 
 from .. import __version__
-from ..game_profile import ENV_GITHUB_MIRROR, ENV_PROXY, PACKAGE_NAME
+from ..game_profile import ENV_GITHUB_MIRROR, ENV_PROXY, ENV_SOURCE, PACKAGE_NAME
 from ..guardrails import redact_secrets, redact_url_credentials
 
 USER_AGENT = f"{PACKAGE_NAME}/{__version__} (+https://github.com/exilemoulei/pob4agents)"
@@ -26,6 +26,9 @@ POB2_DEFAULT_BRANCH = "master"
 # Static channel pointer avoiding api.github.com and leaving /releases/latest untouched for PoE1.
 POB2_CHANNEL_JSON_URL = "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob2.json"
 POB2_DOWNLOAD_BASE = "https://github.com/exilemoulei/pob4agents/releases/download"
+POB2_GITCODE_CHANNEL_JSON_URL = "https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/bucket/pob2.json"
+POB2_GITCODE_DOWNLOAD_BASE = "https://gitcode.com/exilemoulei/pob4agents/releases/download"
+RELEASE_SOURCES: tuple[str, ...] = ("github", "gitcode")
 
 # Exact upstream LuaJIT & luautf8 revisions required by PoB2 0.5.5+ (`+=` / `..=` syntax)
 POSIX_LUAJIT_COMMIT = "2460b3ff93a1c955de3d62cfc825de7d68dc272e"
@@ -126,6 +129,19 @@ def resolve_proxy(proxy: str | None = None) -> str | None:
         if val:
             return val
     return None
+
+
+def resolve_release_source(source: str | None = None) -> str:
+    """Resolve and validate release channel source ('github' or 'gitcode') from arg or POB2_SOURCE."""
+    raw = source if source is not None else os.environ.get(ENV_SOURCE, "")
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return "github"
+    if cleaned not in RELEASE_SOURCES:
+        raise UpdateError(
+            f"Invalid release source {raw.strip()!r}: expected one of {', '.join(RELEASE_SOURCES)}."
+        )
+    return cleaned
 
 
 def resolve_mirror(mirror: str | None = None) -> str | None:

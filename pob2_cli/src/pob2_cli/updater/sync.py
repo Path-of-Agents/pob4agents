@@ -26,6 +26,7 @@ from .constants import (
     _is_version_newer,
     _to_httpx_timeout,
     resolve_mirror,
+    resolve_release_source,
 )
 from .engine_lock import STAGING_DIRNAME, EngineLockError, engine_update_lock, recover_idle_engine
 from .manifest import _render_local_manifest_xml, diff_pob_manifest
@@ -187,6 +188,7 @@ def check_and_apply_updates(
         )
 
     eff_mirror = resolve_mirror(mirror)
+    _ = resolve_release_source()
     timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC if force else _AUTO_CHECK_TIMEOUT_SPEC)
     prev_etag = None if force else prev.get("pobManifestEtag")
     net_errors: list[str] = []

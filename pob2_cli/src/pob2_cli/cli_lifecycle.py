@@ -17,7 +17,7 @@ from .errors import (
     LegacyPatchTrapError,
 )
 from .game_profile import GAME_ID
-from .updater import OK_STATES, UpdateError, bootstrap_engine, resolve_mirror
+from .updater import OK_STATES, UpdateError, bootstrap_engine, resolve_mirror, resolve_release_source
 
 
 @pob2_command("bootstrap")
@@ -37,6 +37,8 @@ def cmd_bootstrap(
 ) -> None:
     """Install or seed the headless PoB2 Slim LuaJIT engine."""
     try:
+        if from_dir is None:
+            _ = resolve_release_source()
         eff_mirror = resolve_mirror(mirror) if from_dir is None else None
         res = bootstrap_engine(from_dir=from_dir, proxy=proxy, mirror=eff_mirror, force=force)
     except (CrossGameHallucinationError, LegacyPatchTrapError, DaemonRequestError, BootstrapMissingError):
@@ -117,6 +119,7 @@ def cmd_update(
 ) -> None:
     """Check for or hot-reload PoB2 / PobTools-zh updates."""
     try:
+        _ = resolve_release_source()
         eff_mirror = resolve_mirror(mirror)
     except UpdateError as exc:
         raise DaemonRequestError(f"Update failed: {exc}") from exc

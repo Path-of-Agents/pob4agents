@@ -12,6 +12,10 @@
 .EXAMPLE
     $env:POB2_GITHUB_MIRROR = "https://gh-proxy.com"
     irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1" | iex
+
+.EXAMPLE
+    $env:POB2_SOURCE = "gitcode"
+    irm https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.ps1 | iex
 #>
 [CmdletBinding()]
 param(
@@ -19,6 +23,7 @@ param(
     [string]$InstallDir = $env:POB2_INSTALL_DIR,
     [string]$Proxy = $(if ($env:POB2_PROXY) { $env:POB2_PROXY } elseif ($env:HTTPS_PROXY) { $env:HTTPS_PROXY } else { $env:HTTP_PROXY }),
     [string]$Mirror = $env:POB2_GITHUB_MIRROR,
+    [string]$Source = $env:POB2_SOURCE,
     [switch]$NoPath,
     # Check the Ed25519 verifier against the RFC 8032 test vectors and exit (used by CI).
     [switch]$SelfTest
@@ -28,7 +33,32 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = "exilemoulei/pob4agents"
-$ChannelManifestUrl = "https://raw.githubusercontent.com/$Repo/main/bucket/pob2.json"
+function Resolve-ReleaseSource([string]$RawSource) {
+    if (-not $RawSource) { return "github" }
+    $cleaned = $RawSource.Trim().ToLowerInvariant()
+    if (-not $cleaned) { return "github" }
+    if ($cleaned -ne "github" -and $cleaned -ne "gitcode") {
+        throw "Invalid POB2_SOURCE '$RawSource': expected 'github' or 'gitcode'."
+    }
+    return $cleaned
+}
+
+function Get-ChannelManifestUrl([string]$ResolvedSource) {
+    if ($ResolvedSource -eq "gitcode") {
+        return "https://raw.gitcode.com/$Repo/raw/main/bucket/pob2.json"
+    }
+    return "https://raw.githubusercontent.com/$Repo/main/bucket/pob2.json"
+}
+
+function Get-ReleaseBaseUrl([string]$ResolvedSource, [string]$TagName) {
+    if ($ResolvedSource -eq "gitcode") {
+        return "https://gitcode.com/$Repo/releases/download/$TagName"
+    }
+    return "https://github.com/$Repo/releases/download/$TagName"
+}
+
+$ResolvedSource = Resolve-ReleaseSource $Source
+$ChannelManifestUrl = Get-ChannelManifestUrl $ResolvedSource
 if (-not $InstallDir) {
     if ($env:LOCALAPPDATA) {
         $InstallDir = Join-Path $env:LOCALAPPDATA "pob24agents\bin"
@@ -257,7 +287,15 @@ if ($SelfTest) {
         try { $null = Apply-Mirror "https://github.com/a/b" $badMirror } catch { $rejected = $true }
         if (-not $rejected) { throw "Mirror self-test: invalid prefix '$badMirror' was accepted" }
     }
-    Write-Host "Ed25519 + mirror self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
+    if ((Resolve-ReleaseSource "GitCode") -ne "gitcode") { throw "Source self-test: gitcode normalization failed" }
+    $gcManifest = Get-ChannelManifestUrl "gitcode"
+    if ($gcManifest -ne "https://raw.gitcode.com/$Repo/raw/main/bucket/pob2.json") { throw "Source self-test: gitcode manifest URL mismatch" }
+    if ((Apply-Mirror $gcManifest "https://mirror.example") -ne $gcManifest) { throw "Source self-test: gitcode URL must not be rewritten by GitHub mirror" }
+    if ((Get-ReleaseBaseUrl "gitcode" "poe2-v0.1.0") -ne "https://gitcode.com/$Repo/releases/download/poe2-v0.1.0") { throw "Source self-test: gitcode release base mismatch" }
+    $badSrcRejected = $false
+    try { $null = Resolve-ReleaseSource "gitlab" } catch { $badSrcRejected = $true }
+    if (-not $badSrcRejected) { throw "Source self-test: invalid POB2_SOURCE was accepted" }
+    Write-Host "Ed25519 + mirror + source self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
 
@@ -284,7 +322,7 @@ if ($Tag -cnotmatch $TagPattern) {
 
 $TagVersion = $Tag.Substring(6)
 $AssetName = "pob24agents-$TagVersion-windows-x64.zip"
-$ReleaseBase = "https://github.com/$Repo/releases/download/$Tag"
+$ReleaseBase = Get-ReleaseBaseUrl $ResolvedSource $Tag
 $SumsUrl = Apply-Mirror "$ReleaseBase/SHA256SUMS.txt"
 
 $TempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pob2-install-" + [Guid]::NewGuid().ToString("N"))
