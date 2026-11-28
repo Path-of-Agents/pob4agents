@@ -8,6 +8,10 @@
 .EXAMPLE
     $env:POB2_PROXY = "http://127.0.0.1:7890"
     irm https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1 | iex
+
+.EXAMPLE
+    $env:POB2_GITHUB_MIRROR = "https://gh-proxy.com"
+    irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1" | iex
 #>
 [CmdletBinding()]
 param(
@@ -33,10 +37,33 @@ if (-not $InstallDir) {
     }
 }
 
-function Apply-Mirror([string]$Url) {
-    if (-not $Mirror) { return $Url }
-    $prefix = $Mirror.TrimEnd("/")
-    return "$prefix/$Url"
+function Resolve-MirrorPrefix([string]$RawMirror) {
+    if (-not $RawMirror) { return $null }
+    $cleaned = $RawMirror.Trim()
+    if (-not $cleaned) { return $null }
+    if ($cleaned -match '[\s\x00-\x1f\x7f]') {
+        throw "Invalid POB2_GITHUB_MIRROR '$cleaned': must not contain whitespace or control characters."
+    }
+    $uri = $null
+    if (-not [Uri]::TryCreate($cleaned, [UriKind]::Absolute, [ref]$uri)) {
+        throw "Invalid POB2_GITHUB_MIRROR '$cleaned': expected http(s)://host[/path]."
+    }
+    if (($uri.Scheme -ne "http" -and $uri.Scheme -ne "https") -or -not $uri.Host) {
+        throw "Invalid POB2_GITHUB_MIRROR '$cleaned': expected http(s)://host[/path]."
+    }
+    if ($uri.Query -or $uri.Fragment) {
+        throw "Invalid POB2_GITHUB_MIRROR '$cleaned': query strings and fragments are not allowed."
+    }
+    return $cleaned.TrimEnd("/")
+}
+
+function Apply-Mirror([string]$Url, [string]$OverrideMirror = $Mirror) {
+    $prefix = Resolve-MirrorPrefix $OverrideMirror
+    if (-not $prefix) { return $Url }
+    if ($Url.StartsWith("https://github.com/") -or $Url.StartsWith("https://raw.githubusercontent.com/")) {
+        return "$prefix/$Url"
+    }
+    return $Url
 }
 
 function Download-File([string]$Url, [string]$OutFile, [string]$ProxyUrl) {
@@ -216,7 +243,21 @@ if ($SelfTest) {
         $sig[63] = $sig[63] -bxor 1
         if (Test-Ed25519Signature $pk $msg $sig) { throw "Ed25519 self-test: a changed signature was accepted" }
     }
-    Write-Host "Ed25519 self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
+    if ((Apply-Mirror "https://github.com/a/b" "https://mirror.example///") -ne "https://mirror.example/https://github.com/a/b") {
+        throw "Mirror self-test: github.com trailing-slash rewrite failed"
+    }
+    if ((Apply-Mirror "https://raw.githubusercontent.com/a/b" "https://mirror.example/") -ne "https://mirror.example/https://raw.githubusercontent.com/a/b") {
+        throw "Mirror self-test: raw.githubusercontent.com rewrite failed"
+    }
+    if ((Apply-Mirror "https://example.com/file.zip" "https://mirror.example") -ne "https://example.com/file.zip") {
+        throw "Mirror self-test: non-GitHub URL was unexpectedly rewritten"
+    }
+    foreach ($badMirror in @("ftp://mirror.example", "file:///etc/passwd", "not-a-url", "https://mirror.example?q=1")) {
+        $rejected = $false
+        try { $null = Apply-Mirror "https://github.com/a/b" $badMirror } catch { $rejected = $true }
+        if (-not $rejected) { throw "Mirror self-test: invalid prefix '$badMirror' was accepted" }
+    }
+    Write-Host "Ed25519 + mirror self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
 
@@ -363,7 +404,7 @@ try {
     Write-Host "Installed successfully: $VerOut ($InstalledExe)"
     Write-Host "Next steps:"
     Write-Host "  1. Open a new terminal (or run directly in this shell)."
-    Write-Host "  2. Bootstrap the headless PoB2 slim engine (pass --proxy if GitHub requires a proxy):"
+    Write-Host "  2. Bootstrap the headless PoB2 slim engine (uses POB2_GITHUB_MIRROR / --proxy if set):"
     Write-Host "       pob2 bootstrap"
     Write-Host "       pob2 bootstrap --proxy http://127.0.0.1:7890"
     Write-Host "  3. Verify with: pob2 about --json && pob2 status"

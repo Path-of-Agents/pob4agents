@@ -21,8 +21,41 @@ die() { printf '[pob2-install] ERROR: %s\n' "$*" >&2; exit 1; }
 
 # --- Downloads ---------------------------------------------------------------------------------
 
+resolve_mirror_prefix() {
+  local raw="${1:-${POB2_GITHUB_MIRROR:-}}"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  [ -n "$raw" ] || return 0
+  case "$raw" in
+    *[[:space:]]* | *\?* | *\#*)
+      die "Invalid POB2_GITHUB_MIRROR '$raw': whitespace, query strings, and fragments are not allowed."
+      ;;
+    http://?* | https://?*) ;;
+    *)
+      die "Invalid POB2_GITHUB_MIRROR '$raw': expected http(s)://host[/path]."
+      ;;
+  esac
+  local rest="${raw#*://}"
+  local authority="${rest%%/*}"
+  if [ -z "$authority" ] || [ "${authority#@}" != "$authority" ] || [ -z "${authority%%:*}" ]; then
+    die "Invalid POB2_GITHUB_MIRROR '$raw': missing host."
+  fi
+  while [ "${raw%/}" != "$raw" ]; do raw="${raw%/}"; done
+  printf '%s' "$raw"
+}
+
 github_url() {
-  if [ -n "${POB2_GITHUB_MIRROR:-}" ]; then printf '%s/%s' "${POB2_GITHUB_MIRROR%/}" "$1"; else printf '%s' "$1"; fi
+  local prefix
+  prefix="$(resolve_mirror_prefix "${2:-}")"
+  if [ -n "$prefix" ]; then
+    case "$1" in
+      https://github.com/* | https://raw.githubusercontent.com/*)
+        printf '%s/%s' "$prefix" "$1"
+        return 0
+        ;;
+    esac
+  fi
+  printf '%s' "$1"
 }
 
 curl_args() {
@@ -184,7 +217,16 @@ self_test() {
     if backend_passes_rfc "$b"; then say "$b: RFC 8032 vectors pass"; found=1; else say "$b: cannot verify Ed25519"; fi
   done
   [ "$found" -eq 1 ] || die "No Ed25519 verifier on this machine (install OpenSSL 3 or python3)."
-  say "Ed25519 self-test passed."
+  [ "$(github_url "https://github.com/a/b" "https://mirror.example///")" = "https://mirror.example/https://github.com/a/b" ] ||
+    die "Mirror self-test: github.com rewrite failed."
+  [ "$(github_url "https://raw.githubusercontent.com/a/b" "https://mirror.example/")" = "https://mirror.example/https://raw.githubusercontent.com/a/b" ] ||
+    die "Mirror self-test: raw.githubusercontent.com rewrite failed."
+  [ "$(github_url "https://example.com/file.tar.gz" "https://mirror.example")" = "https://example.com/file.tar.gz" ] ||
+    die "Mirror self-test: non-GitHub URL was unexpectedly rewritten."
+  if (resolve_mirror_prefix "ftp://mirror.example" >/dev/null 2>&1); then
+    die "Mirror self-test: invalid non-http(s) prefix was accepted."
+  fi
+  say "Ed25519 + mirror self-test passed."
 }
 
 verify_sums_signature() { # sums-file sig-file backend
@@ -360,7 +402,7 @@ main() {
       install_build "$tmp/$name" || rc=$?
       if [ "$rc" -eq 0 ]; then
         say ""
-        say "Next step, once: pob2 bootstrap   (behind a proxy: pob2 bootstrap --proxy http://127.0.0.1:7890)"
+        say "Next step, once: pob2 bootstrap   (uses POB2_GITHUB_MIRROR if set; or pass --proxy http://127.0.0.1:7890)"
         return
       fi
       [ "$rc" -eq 1 ] || die "Could not put the new build in place; the previous install was left as it was."
@@ -385,7 +427,7 @@ main() {
     die "SHA256SUMS.txt of $tag lists no wheel or sdist; refusing to install from an unverified source. To build from source on purpose, set POB2_BRANCH=$tag."
   fi
   say ""
-  say "Next step, once: pob2 bootstrap   (behind a proxy: pob2 bootstrap --proxy http://127.0.0.1:7890)"
+  say "Next step, once: pob2 bootstrap   (uses POB2_GITHUB_MIRROR if set; or pass --proxy http://127.0.0.1:7890)"
 }
 
 main "$@"

@@ -35,6 +35,7 @@ from .constants import (
     POSIX_LUAUTF8_TARBALL_URL,
     UpdateError,
     _to_httpx_timeout,
+    resolve_mirror,
     rewrite_github_url,
 )
 from .releases import asset_url, latest_release_tag, release_platform_tag, signed_sums
@@ -173,18 +174,19 @@ def _try_download_prebuilt_posix_runtime(
     mirror: str | None = None,
     own_release_only: bool = False,
 ) -> dict[Path, Path] | None:
+    eff_mirror = resolve_mirror(mirror)
     make_client = _pkg()._make_http_client
     try:
         with make_client(timeout=_to_httpx_timeout(_CHECK_TIMEOUT_SPEC), proxy=proxy, follow_redirects=True) as c:
-            tags = [f"poe2-v{__version__}"] if own_release_only else _release_tags(c, mirror)
+            tags = [f"poe2-v{__version__}"] if own_release_only else _release_tags(c, eff_mirror)
         with make_client(timeout=_to_httpx_timeout(_ASSET_TIMEOUT_SPEC), proxy=proxy, follow_redirects=True) as c:
             for tag in tags:
-                sums = signed_sums(c, tag, mirror)
+                sums = signed_sums(c, tag, eff_mirror)
                 ver = tag.removeprefix("poe2-v").removeprefix("v")
                 name = runtime_asset_name(ver)
                 if not sums or name not in sums:
                     continue
-                resp = c.get(asset_url(tag, name, mirror))
+                resp = c.get(asset_url(tag, name, eff_mirror))
                 if resp.status_code != 200 or _sha256(resp.content) != sums[name]:
                     continue
                 tar_tmp = staging_dir / "_downloads" / name
@@ -295,15 +297,16 @@ def ensure_posix_runtime(
 ) -> dict[Path, Path]:
     if posix_runtime_is_current(engine_dir):
         return {}
+    eff_mirror = resolve_mirror(mirror)
     eng = Path(engine_dir)
     installed = all((eng / rel).is_file() for rel in RUNTIME_FILES)
     try:
         return (
             _bundled_posix_runtime(staging_dir)
             or _try_download_prebuilt_posix_runtime(
-                staging_dir, proxy=proxy, mirror=mirror, own_release_only=installed
+                staging_dir, proxy=proxy, mirror=eff_mirror, own_release_only=installed
             )
-            or _build_posix_runtime_from_source(staging_dir, proxy=proxy, mirror=mirror)
+            or _build_posix_runtime_from_source(staging_dir, proxy=proxy, mirror=eff_mirror)
         )
     except Exception:
         if installed:

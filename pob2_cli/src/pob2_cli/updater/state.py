@@ -130,12 +130,12 @@ def _build_user_hint(
     if state_name == STATE_DEGRADED_NETWORK:
         return (
             f"GitHub update check failed for PoB2 (local {ver}{err}). "
-            "Set POB2_PROXY / HTTPS_PROXY or pass POB2_ENGINE_DIR to an existing PoE2 engine."
+            "Set POB2_GITHUB_MIRROR / POB2_PROXY / HTTPS_PROXY or pass POB2_ENGINE_DIR to an existing PoE2 engine."
         )
     if state_name == STATE_BOOTSTRAP_MISSING:
         return (
             f"No runnable PoB2 slim engine found{err}. "
-            "Run `pob2 bootstrap` or point POB2_ENGINE_DIR / POB2_DATA_DIR to a PoE2 installation."
+            "Run `pob2 bootstrap` (with POB2_GITHUB_MIRROR or --proxy if needed) or point POB2_ENGINE_DIR / POB2_DATA_DIR to a PoE2 installation."
         )
     if state_name == STATE_DEGRADED_ROLLBACK:
         tail = f"rolled back to {ver}" if rolled_back else "rollback incomplete; run `pob2 stop`"

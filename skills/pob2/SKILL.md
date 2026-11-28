@@ -63,7 +63,10 @@ pob2 craft next (--text "<txt>" | --file f) --want "<mod>" [--want ...] [--prote
 
 ### Lifecycle & Language
 ```powershell
-pob2 bootstrap [--proxy URL] | pob2 status | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check] | pob2 stop | pob2 help --brief
+pob2 bootstrap [--proxy URL] [--mirror URL] | pob2 status | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check] [--mirror URL] | pob2 stop | pob2 help --brief
+# CN direct mirror (no proxy; Ed25519 + SHA256 stay enforced):
+$env:POB2_GITHUB_MIRROR="https://gh-proxy.com"; irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1" | iex; pob2 bootstrap
+# macOS/Linux: POB2_GITHUB_MIRROR=https://gh-proxy.com bash -c 'curl -fsSL "$POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.sh" | bash && pob2 bootstrap'
 ```
 
 ## 3. Slot Contract, Exit Codes & Error Handling

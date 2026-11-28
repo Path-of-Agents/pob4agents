@@ -224,7 +224,7 @@ class DaemonManager(SlotBarrierMixin):
             if not is_valid_engine_dir(self.pob_dir, data_dir=self.data_dir):
                 hint = get_update_warning(self.update_status) or (
                     f"No usable PoB2 engine found at {self.pob_dir}. "
-                    "Set POB2_ENGINE_DIR or configure POB2_PROXY and bootstrap PoB2."
+                    "Set POB2_ENGINE_DIR or configure POB2_GITHUB_MIRROR / POB2_PROXY and bootstrap PoB2."
                 )
                 raise BootstrapMissingError(hint, update_status=self.update_status)
             if launch_bg:
@@ -355,8 +355,8 @@ class DaemonManager(SlotBarrierMixin):
                         engine_dir=self._explicit_pob_dir,
                         runtime_dir=self.runtime_dir,
                         offline=bool(params.get("offline", False)),
-                        proxy=params.get("proxy", self.proxy),
-                        mirror=params.get("mirror", self.mirror),
+                        proxy=params["proxy"] if params.get("proxy") is not None else self.proxy,
+                        mirror=params["mirror"] if params.get("mirror") is not None else self.mirror,
                         check_only=bool(params.get("check_only", False)),
                         force=bool(params.get("force", False)),
                     )

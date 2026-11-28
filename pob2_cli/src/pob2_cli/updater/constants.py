@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import urllib.parse
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -71,7 +72,6 @@ SEED_DATA_SUBDIRS = ("bridge", "poe2")
 GITHUB_MIRROR_PREFIXES = (
     "https://github.com/",
     "https://raw.githubusercontent.com/",
-    "https://objects.githubusercontent.com/",
 )
 
 
@@ -129,11 +129,34 @@ def resolve_proxy(proxy: str | None = None) -> str | None:
 
 
 def resolve_mirror(mirror: str | None = None) -> str | None:
-    """Resolve optional GitHub mirror prefix from explicit arg or POB2_GITHUB_MIRROR."""
-    if mirror is not None and mirror.strip():
-        return mirror.strip().rstrip("/")
-    env_mirror = os.environ.get(ENV_GITHUB_MIRROR, "").strip()
-    return env_mirror.rstrip("/") if env_mirror else None
+    """Resolve and validate optional GitHub mirror prefix from explicit arg or POB2_GITHUB_MIRROR."""
+    raw = mirror if mirror is not None else os.environ.get(ENV_GITHUB_MIRROR, "")
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+        raise UpdateError(
+            f"Invalid GitHub mirror prefix {redact_url_credentials(cleaned)!r}: "
+            "must not contain whitespace or control characters."
+        )
+    parsed = urllib.parse.urlsplit(cleaned)
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise UpdateError(
+            f"Invalid GitHub mirror prefix {redact_url_credentials(cleaned)!r}: invalid port."
+        ) from exc
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise UpdateError(
+            f"Invalid GitHub mirror prefix {redact_url_credentials(cleaned)!r}: "
+            "expected http(s)://host[/path]."
+        )
+    if parsed.query or parsed.fragment:
+        raise UpdateError(
+            f"Invalid GitHub mirror prefix {redact_url_credentials(cleaned)!r}: "
+            "query strings and fragments are not allowed."
+        )
+    return cleaned.rstrip("/")
 
 
 def rewrite_github_url(url: str, mirror: str | None = None) -> str:
@@ -141,8 +164,6 @@ def rewrite_github_url(url: str, mirror: str | None = None) -> str:
     eff_mirror = resolve_mirror(mirror)
     if not eff_mirror or not url.startswith(GITHUB_MIRROR_PREFIXES):
         return url
-    if "{url}" in eff_mirror:
-        return eff_mirror.format(url=url)
     return f"{eff_mirror}/{url}"
 
 

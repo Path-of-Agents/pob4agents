@@ -24,6 +24,7 @@ from .constants import (
     UpdateError,
     _is_version_gte,
     _to_httpx_timeout,
+    resolve_mirror,
 )
 from .engine_lock import (
     BACKUP_DIRNAME,
@@ -257,6 +258,7 @@ def bootstrap_engine(
 
         import httpx
 
+        eff_mirror = resolve_mirror(mirror)
         pkg = _pkg()
         staging_dir = eng_dir / STAGING_DIRNAME
         check_timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC)
@@ -265,7 +267,7 @@ def bootstrap_engine(
                 fut_tools = pool.submit(
                     pkg.fetch_pobtools_latest_info,
                     proxy=proxy,
-                    mirror=mirror,
+                    mirror=eff_mirror,
                     timeout=check_timeout,
                     fetch_manifest=True,
                 )
@@ -273,7 +275,7 @@ def bootstrap_engine(
                     pkg.fetch_pob_manifest_remote,
                     etag=None,
                     proxy=proxy,
-                    mirror=mirror,
+                    mirror=eff_mirror,
                     timeout=check_timeout,
                     slim=True,
                 )
@@ -283,7 +285,7 @@ def bootstrap_engine(
             shutil.rmtree(staging_dir, ignore_errors=True)
             staging_dir.mkdir(parents=True, exist_ok=True)
             staged_files, installed_data_ver = _stage_bootstrap_assets(
-                eng_dir, staging_dir, tools_info, pob_manifest, include_zh=include_zh, proxy=proxy, mirror=mirror
+                eng_dir, staging_dir, tools_info, pob_manifest, include_zh=include_zh, proxy=proxy, mirror=eff_mirror
             )
             apply_res = _apply_staged_files_with_gate(eng_dir, staged_files, probe_fn=probe_callable)
             if not apply_res["ok"]:
