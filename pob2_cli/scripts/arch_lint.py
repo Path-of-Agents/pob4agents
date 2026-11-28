@@ -12,6 +12,7 @@ from arch_lint_spec import (
     check_policy_and_leaks,
     check_spec_sync,
 )
+from static_ratchet import check_static_ratchet
 
 MAX_FILE_LINES = 650
 MAX_FILE_BYTES = 24000
@@ -426,6 +427,7 @@ def run_arch_lint(pob2_root: Path) -> tuple[list[str], dict[str, object]]:
     intra_rt: dict[str, dict[str, set[str]]] = {}
     intra_sites: dict[tuple[str, str], tuple[str, int]] = {}
     extremes: dict[str, tuple[int, str]] = {"maxLines": (0, ""), "maxBytes": (0, ""), "maxFn": (0, "")}
+    parsed_trees: dict[str, ast.Module] = {}
 
     if (pkg_root / "ticks.py").exists():
         violations.append(_fail("no-poe1-ticks", "src/pob2_cli/ticks.py", 1, "PoE1 ticks.py forbidden in pob2_cli", "Delete ticks.py."))
@@ -434,6 +436,7 @@ def run_arch_lint(pob2_root: Path) -> tuple[list[str], dict[str, object]]:
         rel = fp.relative_to(pkg_root)
         rp = rel.as_posix()
         tree = _check_py_file(fp, rp, violations, extremes)
+        parsed_trees[rp] = tree
         _check_layers_and_intra(pkg_root, rel, rp, tree, violations, edges, sites, intra_top, intra_rt, intra_sites)
         violations.extend(_check_cross_pkg(tree, f"src/pob2_cli/{rp}"))
         violations.extend(_check_win_subproc(tree, rp))
@@ -491,12 +494,15 @@ def run_arch_lint(pob2_root: Path) -> tuple[list[str], dict[str, object]]:
         check_spec_sync(pob2_root, pkg_root, extremes, check_size_fn=_check_size, check_cross_pkg_fn=_check_cross_pkg)
     )
     violations.extend(check_policy_and_leaks(pob2_root))
+    ratchet_violations, ratchet_totals = check_static_ratchet(pob2_root, parsed_trees)
+    violations.extend(ratchet_violations)
     return violations, {
         "files": len(py_files),
         "checkedFiles": len(py_files) + extra,
         "maxLines": extremes["maxLines"],
         "maxBytes": extremes["maxBytes"],
         "maxFn": extremes["maxFn"],
+        "ratchet": ratchet_totals,
     }
 
 

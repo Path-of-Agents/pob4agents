@@ -13,6 +13,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
 
 import arch_lint  # noqa: E402
 import check as check_mod  # noqa: E402
+import static_ratchet  # noqa: E402
 
 
 def _make_minimal_pkg(tmp_path: Path) -> Path:
@@ -178,3 +179,76 @@ def test_check_py_detects_offline_and_live_ratchets() -> None:
     assert mode_live == "live-engine"
     assert min_live >= 180
     assert skip_live <= 5
+
+
+def test_static_ratchet_catches_any_ble001_and_silent_except(tmp_path: Path) -> None:
+    root = _make_minimal_pkg(tmp_path)
+    pkg = root / "src" / "pob2_cli"
+    (pkg / "compat.py").write_text(
+        "from typing import Any\n"
+        "PAYLOAD: dict[str, Any] = {}\n"
+        "EXTRA: Any = 1\n"
+        "def f() -> int:\n"
+        "    try:\n"
+        "        return 1\n"
+        "    except Exception:\n"
+        "        x = 0\n"
+        "        return x\n"
+        "def g() -> None:\n"
+        "    try:\n"
+        "        int('1')\n"
+        "    except ValueError:\n"
+        "        pass\n"
+        "def h() -> None:\n"
+        "    try:\n"
+        "        int('1')\n"
+        "    except Exception:\n"
+        "        raise\n",
+        encoding="utf-8",
+    )
+    violations, stats = arch_lint.run_arch_lint(root)
+    joined = "\n".join(violations)
+    assert "[any-ratchet]" in joined
+    assert "Fix: define a @dataclass or TypedDict instead of dict[str, Any]" in joined
+    assert "[ble001-ratchet]" in joined
+    assert "[silent-except-ratchet]" in joined
+    ratchet = stats["ratchet"]
+    assert isinstance(ratchet, dict)
+    assert ratchet["dict_str_any"] == 1
+    assert ratchet["any"] == 2
+    assert ratchet["ble001"] == 1  # h() re-raises so it is not counted as blind-except
+    assert ratchet["silent_except"] == 1
+
+
+def test_static_ratchet_tightens_downward_and_refuses_raise(tmp_path: Path) -> None:
+    root = _make_minimal_pkg(tmp_path)
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
+    pkg = root / "src" / "pob2_cli"
+    (pkg / "compat.py").write_text(
+        "from typing import Any\nX: dict[str, Any] = {}\nY: dict[str, Any] = {}\n",
+        encoding="utf-8",
+    )
+    ok_init, _ = static_ratchet.write_ratchet_baseline(root, allow_create=True)
+    assert ok_init
+
+    # Adding another dict[str, Any] must be refused
+    (pkg / "compat.py").write_text(
+        "from typing import Any\nX: dict[str, Any] = {}\nY: dict[str, Any] = {}\nZ: dict[str, Any] = {}\n",
+        encoding="utf-8",
+    )
+    ok_raise, msg_raise = static_ratchet.write_ratchet_baseline(root)
+    assert not ok_raise
+    assert "[any-ratchet]" in msg_raise
+
+    # Reducing dict[str, Any] tightens baseline downward
+    (pkg / "compat.py").write_text("X: dict[str, int] = {}\n", encoding="utf-8")
+    ok_tight, _ = static_ratchet.write_ratchet_baseline(root)
+    assert ok_tight
+    totals, files = static_ratchet.load_baseline(root)
+    assert totals["dict_str_any"] == 0
+    assert "compat.py" not in files
+
+
+def test_real_pob2_cli_passes_pyright_strict_whitelist() -> None:
+    ok, msg = check_mod.run_typecheck(_POB2_ROOT)
+    assert ok, msg

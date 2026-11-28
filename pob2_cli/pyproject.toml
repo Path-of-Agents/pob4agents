@@ -30,6 +30,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "basedpyright>=1.38.0",
     "pytest>=8.0.0",
     "build>=1.2.0",
     "pyinstaller>=6.0.0",
@@ -65,3 +66,47 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["pob2_cli"]
+
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+extraPaths = ["src"]
+include = [
+    # L0 foundation & guardrails (strict-clean)
+    "src/pob2_cli/__init__.py",
+    "src/pob2_cli/compat.py",
+    "src/pob2_cli/errors.py",
+    "src/pob2_cli/game_profile.py",
+    "src/pob2_cli/share_codec.py",
+    "src/pob2_cli/guardrails/__init__.py",
+    "src/pob2_cli/guardrails/false_friends.py",
+    "src/pob2_cli/guardrails/gates.py",
+    "src/pob2_cli/guardrails/redact.py",
+    "src/pob2_cli/guardrails/traps.py",
+    "src/pob2_cli/guardrails/zh_mistranslations.py",
+    # L1 pure data / security / updater helpers (strict-clean)
+    "src/pob2_cli/bridge_boot.py",
+    "src/pob2_cli/game_data/__init__.py",
+    "src/pob2_cli/game_data/fact_cards.py",
+    "src/pob2_cli/importers/url_guard.py",
+    "src/pob2_cli/importers/wegame_stat_patterns.py",
+    "src/pob2_cli/updater/paths.py",
+    "src/pob2_cli/updater/releases.py",
+    "src/pob2_cli/updater/signature.py",
+    "src/pob2_cli/updater/win_lua_host.py",
+    # L2 pure domain / model modules (non-craft, strict-clean)
+    "src/pob2_cli/analyzer/version_stamp.py",
+    "src/pob2_cli/rebalance/gap_models.py",
+    "src/pob2_cli/rebalance/rune_effects.py",
+    "src/pob2_cli/rebalance/solver_models.py",
+    "src/pob2_cli/rebalance/spirit_catalog.py",
+    "src/pob2_cli/rebalance/spirit_dp.py",
+    "src/pob2_cli/rebalance/step_catalysts.py",
+    "src/pob2_cli/rebalance/step_runes.py",
+    "src/pob2_cli/rune/anoint_raw.py",
+    "src/pob2_cli/rune/instill_bridge.py",
+    "src/pob2_cli/rune/instill_ranker.py",
+    "src/pob2_cli/rune/rune_ranker.py",
+    "src/pob2_cli/rune/socket_rules.py",
+    "src/pob2_cli/snapshot/transaction.py",
+]
