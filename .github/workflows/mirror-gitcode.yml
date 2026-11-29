@@ -1,0 +1,239 @@
+name: Mirror to GitCode
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional GitHub release tag to sync (e.g. poe2-v0.1.0 or v0.11.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-gitcode
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Sync main, tags, and releases to GitCode
+    runs-on: ubuntu-latest
+    env:
+      GITCODE_OWNER: exilemoulei
+      GITCODE_REPO: pob4agents
+      GITCODE_REMOTE: https://gitcode.com/exilemoulei/pob4agents.git
+    steps:
+      - name: Check GITCODE_TOKEN availability
+        id: check_secret
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          if [ -z "${GITCODE_TOKEN:-}" ]; then
+            echo "GITCODE_TOKEN secret is not configured; skipping GitCode mirror."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository (full history & tags)
+        if: steps.check_secret.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Mirror main branch and all tags to GitCode
+        if: steps.check_secret.outputs.enabled == 'true'
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          askpass="$(mktemp)"
+          trap 'rm -f "$askpass"' EXIT
+          chmod 700 "$askpass"
+          cat <<'EOF' > "$askpass"
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' "oauth2" ;;
+            *) printf '%s\n' "$GITCODE_TOKEN" ;;
+          esac
+          EOF
+          export GIT_ASKPASS="$askpass"
+          export GIT_TERMINAL_PROMPT=0
+          git fetch --no-tags --force origin main:refs/remotes/origin/main
+          git fetch --tags --force origin
+          git push "$GITCODE_REMOTE" refs/remotes/origin/main:refs/heads/main
+          git push --tags "$GITCODE_REMOTE"
+
+      - name: Set up Python for release asset sync
+        if: >-
+          steps.check_secret.outputs.enabled == 'true' &&
+          (github.event_name == 'release' || inputs.tag != '')
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Sync GitHub Release and assets to GitCode (API v5)
+        if: >-
+          steps.check_secret.outputs.enabled == 'true' &&
+          (github.event_name == 'release' || inputs.tag != '')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          SYNC_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import tempfile
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import uuid
+          from pathlib import Path
+
+          gh_repo = os.environ["GITHUB_REPOSITORY"]
+          gh_token = os.environ["GITHUB_TOKEN"]
+          gc_owner = os.environ["GITCODE_OWNER"]
+          gc_repo = os.environ["GITCODE_REPO"]
+          gc_token = os.environ["GITCODE_TOKEN"]
+          tag = os.environ["SYNC_TAG"].strip()
+          if not tag:
+              raise SystemExit("SYNC_TAG is empty.")
+
+          gc_base = f"https://api.gitcode.com/api/v5/repos/{gc_owner}/{gc_repo}"
+          tag_q = urllib.parse.quote(tag, safe="")
+
+          def req_json(method: str, url: str, headers: dict[str, str], body: dict | None = None):
+              data = json.dumps(body).encode("utf-8") if body is not None else None
+              hdrs = dict(headers)
+              if data is not None:
+                  hdrs.setdefault("Content-Type", "application/json")
+              req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      raw = resp.read()
+                      return resp.status, (json.loads(raw.decode("utf-8")) if raw else {})
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode("utf-8", errors="replace")
+                  return exc.code, raw
+
+          gh_headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": f"Bearer {gh_token}",
+              "User-Agent": "pob4agents-gitcode-mirror/1.0",
+          }
+          gc_headers = {
+              "Accept": "application/json",
+              "PRIVATE-TOKEN": gc_token,
+              "User-Agent": "pob4agents-gitcode-mirror/1.0",
+          }
+
+          st, gh_rel = req_json("GET", f"https://api.github.com/repos/{gh_repo}/releases/tags/{tag_q}", gh_headers)
+          if st != 200 or not isinstance(gh_rel, dict):
+              raise SystemExit(f"Failed to fetch GitHub release {tag}: HTTP {st}")
+
+          rel_payload = {
+              "tag_name": tag,
+              "target_commitish": gh_rel.get("target_commitish") or "main",
+              "name": gh_rel.get("name") or tag,
+              "body": gh_rel.get("body") or f"Mirrored from GitHub release {tag}.",
+              "prerelease": bool(gh_rel.get("prerelease", False)),
+          }
+
+          # 1. Create or reuse GitCode release idempotently
+          st_get, gc_rel = req_json("GET", f"{gc_base}/releases/tags/{tag_q}", gc_headers)
+          if st_get == 200 and isinstance(gc_rel, dict):
+              print(f"Reusing existing GitCode release for {tag}")
+              req_json("PATCH", f"{gc_base}/releases/{tag_q}", gc_headers, rel_payload)
+          else:
+              st_new, created = req_json("POST", f"{gc_base}/releases", gc_headers, rel_payload)
+              if st_new not in (200, 201):
+                  raise SystemExit(f"Failed to create GitCode release {tag}: HTTP {st_new}")
+              print(f"Created GitCode release for {tag}")
+
+          # 2. Discover existing attachments on GitCode (best-effort for idempotent replacement)
+          existing_names: set[str] = set()
+          st_list, listed = req_json("GET", f"{gc_base}/releases/{tag_q}/attach_files", gc_headers)
+          if st_list == 200 and isinstance(listed, list):
+              for item in listed:
+                  if isinstance(item, dict) and item.get("name"):
+                      existing_names.add(str(item["name"]))
+          elif isinstance(gc_rel, dict):
+              for item in (gc_rel.get("assets") or gc_rel.get("attach_files") or []):
+                  if isinstance(item, dict) and item.get("name"):
+                      existing_names.add(str(item["name"]))
+
+          def upload_via_presigned(file_name: str, file_bytes: bytes) -> bool:
+              name_q = urllib.parse.quote(file_name, safe="")
+              st_u, info = req_json(
+                  "GET", f"{gc_base}/releases/{tag_q}/upload_url?file_name={name_q}", gc_headers
+              )
+              if st_u in (404, 405):
+                  return False
+              if st_u != 200 or not isinstance(info, dict):
+                  raise SystemExit(f"Failed to get GitCode upload_url for {file_name}: HTTP {st_u}")
+              put_url = str(info.get("url") or info.get("upload_url") or "").strip()
+              if not put_url:
+                  raise SystemExit(f"GitCode upload_url response missing url for {file_name}")
+              put_headers = {
+                  str(k): str(v)
+                  for k, v in (info.get("headers") or {}).items()
+                  if str(k).lower() not in ("authorization", "private-token")
+              }
+              put_headers.setdefault("Content-Type", "application/octet-stream")
+              put_req = urllib.request.Request(put_url, data=file_bytes, headers=put_headers, method="PUT")
+              try:
+                  with urllib.request.urlopen(put_req, timeout=300) as resp:
+                      if resp.status not in (200, 201, 204):
+                          raise SystemExit(f"OBS PUT failed for {file_name}: HTTP {resp.status}")
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(f"OBS PUT failed for {file_name}: HTTP {exc.code}") from exc
+              return True
+
+          def upload_via_multipart(file_name: str, file_bytes: bytes) -> None:
+              boundary = f"----pob4agents-{uuid.uuid4().hex}"
+              body = (
+                  f"--{boundary}\r\n"
+                  f'Content-Disposition: form-data; name="file"; filename="{file_name}"\r\n'
+                  "Content-Type: application/octet-stream\r\n\r\n"
+              ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+              hdrs = {**gc_headers, "Content-Type": f"multipart/form-data; boundary={boundary}"}
+              req = urllib.request.Request(f"{gc_base}/releases/{tag_q}/attach_files", data=body, headers=hdrs, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=300) as resp:
+                      if resp.status not in (200, 201):
+                          raise SystemExit(f"Multipart upload failed for {file_name}: HTTP {resp.status}")
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(f"Multipart upload failed for {file_name}: HTTP {exc.code}") from exc
+
+          # 3. Sync every GitHub release asset (including SHA256SUMS.txt & SHA256SUMS.txt.sig)
+          assets = gh_rel.get("assets") or []
+          with tempfile.TemporaryDirectory(prefix="gc-mirror-") as tmp:
+              for asset in assets:
+                  name = str(asset.get("name") or "").strip()
+                  dl_url = str(asset.get("browser_download_url") or "").strip()
+                  if not name or not dl_url:
+                      continue
+                  if name in existing_names:
+                      name_q = urllib.parse.quote(name, safe="")
+                      req_json("DELETE", f"{gc_base}/releases/{tag_q}/attach_files/{name_q}", gc_headers)
+                  dl_req = urllib.request.Request(
+                      dl_url,
+                      headers={"Authorization": f"Bearer {gh_token}", "User-Agent": "pob4agents-gitcode-mirror/1.0"},
+                  )
+                  with urllib.request.urlopen(dl_req, timeout=300) as resp:
+                      payload = resp.read()
+                  tmp_file = Path(tmp) / name
+                  tmp_file.write_bytes(payload)
+                  if not upload_via_presigned(name, tmp_file.read_bytes()):
+                      upload_via_multipart(name, tmp_file.read_bytes())
+                  print(f"Synced asset: {name} ({len(payload)} bytes)")
+          print(f"GitCode release sync complete for {tag} ({len(assets)} assets).")
+          PY

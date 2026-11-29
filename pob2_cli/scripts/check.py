@@ -10,8 +10,10 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +26,7 @@ if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
 from arch_lint import SKIP_COPY_DIRS, run_arch_lint  # noqa: E402
+from static_ratchet import write_ratchet_baseline  # noqa: E402
 
 # Environment-aware real test ratchets (offline >=120 contract; live engine >=180 & <=5 skipped contract).
 MIN_PASSED_OFFLINE = 200
@@ -82,10 +85,9 @@ def run_ruff(pob2_root: Path) -> tuple[bool, str]:
         for sub in ("src", "scripts", "packaging", "tests")
         if (pob2_root / sub).is_dir()
     ]
+    ruff_exe = shutil.which("ruff")
     cmd = [
-        sys.executable,
-        "-m",
-        "ruff",
+        *([ruff_exe] if ruff_exe else [sys.executable, "-m", "ruff"]),
         "check",
         "--config",
         str(pob2_root / "pyproject.toml"),
@@ -101,6 +103,50 @@ def run_ruff(pob2_root: Path) -> tuple[bool, str]:
     )
     combined = (proc.stdout + "\n" + proc.stderr).strip()
     return proc.returncode == 0, combined
+
+
+def _resolve_typechecker_cmd() -> tuple[str, list[str]] | None:
+    for tool in ("basedpyright", "pyright"):
+        if importlib.util.find_spec(tool) is not None:
+            return tool, [sys.executable, "-m", tool]
+        exe = shutil.which(tool)
+        if exe:
+            return tool, [exe]
+    return None
+
+
+def run_typecheck(pob2_root: Path) -> tuple[bool, str]:
+    """Run basedpyright/pyright strict whitelist configured in ``pyproject.toml``."""
+    resolved = _resolve_typechecker_cmd()
+    if resolved is None:
+        return (
+            False,
+            "FAIL [typecheck] neither `basedpyright` nor `pyright` is installed "
+            "| Fix: install dev deps via `python -m pip install basedpyright`",
+        )
+    tool_name, prefix = resolved
+    cmd = [*prefix, "-p", str(pob2_root / "pyproject.toml")]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(pob2_root),
+        env=_utf8_env(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    combined = (proc.stdout + "\n" + proc.stderr).strip()
+    if proc.returncode != 0:
+        return (
+            False,
+            f"FAIL [typecheck] {tool_name} strict whitelist check failed "
+            f"| Fix: resolve strict typing errors reported below.\n{combined}",
+        )
+    summary_line = next(
+        (ln.strip() for ln in reversed(combined.splitlines()) if "error" in ln.lower()),
+        "0 errors",
+    )
+    return True, f"{tool_name}: {summary_line}"
 
 
 def run_isolated_pytest(
@@ -265,6 +311,43 @@ def run_self_test(pob2_root: Path) -> int:
                 '    "headless_runner.lua",\n',
                 "",
             ),
+            (
+                "any-ratchet",
+                "any-ratchet (new dict[str, Any])",
+                pkg / "compat.py",
+                "\nfrom typing import Any  # noqa: E402\n_SELFTEST_DICT: dict[str, Any] = {}\n",
+                None,
+            ),
+            (
+                "any-ratchet",
+                "any-ratchet (new Any annotation)",
+                pkg / "compat.py",
+                "\nfrom typing import Any  # noqa: E402\n_SELFTEST_ANY: Any = 1\n",
+                None,
+            ),
+            (
+                "ble001-ratchet",
+                "ble001-ratchet (blind except Exception)",
+                pkg / "compat.py",
+                "\n\ndef _selftest_ble001() -> int:\n"
+                "    try:\n"
+                "        return 1\n"
+                "    except Exception:\n"
+                "        _x = 0\n"
+                "        return _x\n",
+                None,
+            ),
+            (
+                "silent-except-ratchet",
+                "silent-except-ratchet (silent except pass)",
+                pkg / "compat.py",
+                "\n\ndef _selftest_silent() -> None:\n"
+                "    try:\n"
+                "        int('1')\n"
+                "    except ValueError:\n"
+                "        pass\n",
+                None,
+            ),
         ]
 
         check_script = staged / "scripts" / "check.py"
@@ -313,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="pob2_cli lint, architecture DAG, and test ratchet gate.")
     parser.add_argument("--fast", action="store_true", help="Run ruff + AST arch-lint only (<3s).")
+    parser.add_argument("--typecheck", action="store_true", help="Run basedpyright/pyright strict whitelist only.")
+    parser.add_argument("--tighten-ratchet", action="store_true", help="Lower static ratchet baseline downward only.")
     parser.add_argument("--self-test", action="store_true", help="Run mutation self-test in %%TEMP%%.")
     parser.add_argument("--root", type=Path, default=None, help="Override pob2_cli root directory.")
     parser.add_argument("--min-passed", type=int, default=None, help="Override minimum passed tests.")
@@ -322,6 +407,16 @@ def main(argv: list[str] | None = None) -> int:
     pob2_root = (args.root or Path(__file__).resolve().parents[1]).resolve()
     if args.self_test:
         return run_self_test(pob2_root)
+    if args.tighten_ratchet:
+        ok, msg = write_ratchet_baseline(pob2_root, allow_create=False)
+        print(msg)
+        return 0 if ok else 1
+    if args.typecheck:
+        t0 = time.perf_counter()
+        tc_ok, tc_msg = run_typecheck(pob2_root)
+        elapsed = time.perf_counter() - t0
+        print(f"{'TYPECHECK OK' if tc_ok else 'TYPECHECK FAILED'} in {elapsed:.2f}s | {tc_msg}")
+        return 0 if tc_ok else 1
 
     t0 = time.perf_counter()
     ruff_ok, ruff_out = run_ruff(pob2_root)
@@ -346,12 +441,25 @@ def main(argv: list[str] | None = None) -> int:
     ml, ml_f = stats["maxLines"]  # type: ignore[misc]
     mb, mb_f = stats["maxBytes"]  # type: ignore[misc]
     mf, mf_f = stats["maxFn"]  # type: ignore[misc]
+    ratchet = stats.get("ratchet", {})
+    ratchet_str = (
+        f"ratchet(dictAny={ratchet.get('dict_str_any', 0)}, any={ratchet.get('any', 0)}, "
+        f"ble001={ratchet.get('ble001', 0)}, silent={ratchet.get('silent_except', 0)})"
+        if isinstance(ratchet, dict)
+        else "ratchet=n/a"
+    )
     print(
         f"FAST GATE OK in {elapsed_fast:.2f}s | pkg_files={stats['files']} checked={stats['checkedFiles']} | "
-        f"max={ml}L ({ml_f}), {mb}B ({mb_f}), fn={mf}L ({mf_f}) | ruff=0 | arch=0"
+        f"max={ml}L ({ml_f}), {mb}B ({mb_f}), fn={mf}L ({mf_f}) | {ratchet_str} | ruff=0 | arch=0"
     )
     if args.fast:
         return 0
+
+    tc_ok, tc_msg = run_typecheck(pob2_root)
+    if not tc_ok:
+        print(tc_msg)
+        return 1
+    print(f"TYPECHECK OK | {tc_msg}")
 
     mode_label, def_min_passed, def_max_skipped = detect_test_ratchet()
     min_passed = args.min_passed if args.min_passed is not None else def_min_passed

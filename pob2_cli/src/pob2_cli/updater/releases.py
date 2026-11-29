@@ -8,7 +8,14 @@ from typing import Any
 
 import httpx
 
-from .constants import POB2_CHANNEL_JSON_URL, POB2_DOWNLOAD_BASE, rewrite_github_url
+from .constants import (
+    POB2_CHANNEL_JSON_URL,
+    POB2_DOWNLOAD_BASE,
+    POB2_GITCODE_CHANNEL_JSON_URL,
+    POB2_GITCODE_DOWNLOAD_BASE,
+    resolve_release_source,
+    rewrite_github_url,
+)
 from .paths import get_posix_platform_tag, is_windows
 from .signature import SIG_NAME, SUMS_NAME, verify_sums
 
@@ -35,10 +42,13 @@ def is_newer(candidate: str, current: str) -> bool:
     return a is not None and b is not None and a > b
 
 
-def latest_release_tag(client: Any, mirror: str | None) -> str | None:
+def latest_release_tag(client: Any, mirror: str | None, *, source: str | None = None) -> str | None:
     """Resolve latest stable ``poe2-vX.Y.Z`` tag via ``bucket/pob2.json`` (never ``/releases/latest``)."""
+    eff_source = resolve_release_source(source)
+    channel_url = POB2_GITCODE_CHANNEL_JSON_URL if eff_source == "gitcode" else POB2_CHANNEL_JSON_URL
+    url = rewrite_github_url(channel_url, mirror=mirror)
     try:
-        resp = client.get(rewrite_github_url(POB2_CHANNEL_JSON_URL, mirror=mirror))
+        resp = client.get(url)
         if resp.status_code != 200:
             return None
         ver = str(resp.json().get("version", "")).strip()
@@ -50,14 +60,16 @@ def latest_release_tag(client: Any, mirror: str | None) -> str | None:
         return None
 
 
-def asset_url(tag: str, name: str, mirror: str | None) -> str:
-    return rewrite_github_url(f"{POB2_DOWNLOAD_BASE}/{tag}/{name}", mirror=mirror)
+def asset_url(tag: str, name: str, mirror: str | None, *, source: str | None = None) -> str:
+    eff_source = resolve_release_source(source)
+    base = POB2_GITCODE_DOWNLOAD_BASE if eff_source == "gitcode" else POB2_DOWNLOAD_BASE
+    return rewrite_github_url(f"{base}/{tag}/{name}", mirror=mirror)
 
 
-def signed_sums(client: Any, tag: str, mirror: str | None) -> dict[str, str] | None:
+def signed_sums(client: Any, tag: str, mirror: str | None, *, source: str | None = None) -> dict[str, str] | None:
     """Return ``{filename: sha256}`` from a PoE2 release's Ed25519-signed SHA256SUMS.txt."""
-    sums_resp = client.get(asset_url(tag, SUMS_NAME, mirror))
-    sig_resp = client.get(asset_url(tag, SIG_NAME, mirror))
+    sums_resp = client.get(asset_url(tag, SUMS_NAME, mirror, source=source))
+    sig_resp = client.get(asset_url(tag, SIG_NAME, mirror, source=source))
     if sums_resp.status_code != 200 or sig_resp.status_code != 200:
         return None
     if not verify_sums(sums_resp.content, sig_resp.text):

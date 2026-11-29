@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from .models import (
     AffixSide,
@@ -21,8 +22,7 @@ from .pool_outcomes import filter_pool_with_family_exemption
 from .price_book import PriceBook
 
 
-@dataclass(frozen=True, slots=True)
-class MdpState:
+class MdpState(NamedTuple):
     rarity: ItemRarity
     hit_mask: int
     n_pref: int
@@ -83,12 +83,32 @@ def state_to_key(state: CraftingState, targets: tuple[TargetSpec, ...]) -> MdpSt
 
 
 def merge_dist(items: list[tuple[MdpState, float]]) -> tuple[tuple[MdpState, float], ...]:
+    if not items:
+        return ()
+    if len(items) == 1:
+        st, p = items[0]
+        return ((st, 1.0),) if p > 1e-12 else ()
     acc: dict[MdpState, float] = {}
+    tot = 0.0
     for st, p in items:
         if p > 1e-12:
             acc[st] = acc.get(st, 0.0) + p
-    tot = sum(acc.values())
-    return tuple((st, p / tot) for st, p in acc.items()) if tot > 0 else ()
+            tot += p
+    return tuple((st, p / tot) for st, p in acc.items()) if tot > 0.0 else ()
+
+
+def norm_dist(items: list[tuple[MdpState, float]]) -> tuple[tuple[MdpState, float], ...]:
+    """Normalize a transition distribution whose states are already distinct."""
+    tot = 0.0
+    for _, p in items:
+        if p > 1e-12:
+            tot += p
+    if tot <= 0.0:
+        return ()
+    if abs(tot - 1.0) <= 1e-9:
+        return tuple((st, p) for st, p in items if p > 1e-12)
+    inv = 1.0 / tot
+    return tuple((st, p * inv) for st, p in items if p > 1e-12)
 
 
 class PoolStatsCache:
@@ -110,6 +130,11 @@ class PoolStatsCache:
         self._normal_cache: dict[
             tuple[bool, bool, int, int], tuple[dict[int, float], float, float, WeightConfidence]
         ] = {}
+        self._desecrate_cache: dict[
+            tuple[bool, bool, int, int, str | None, bool],
+            tuple[dict[int, float], float, float, WeightConfidence],
+        ] = {}
+        self._lever_cost_cache: dict[tuple[str, tuple[str, ...]], float | None] = {}
         self.matching_essences: dict[int, list[LeverEntry]] = {}
         self.matching_perf_essences: dict[int, list[LeverEntry]] = {}
         slug = base.poe2db_slug
@@ -167,9 +192,31 @@ class PoolStatsCache:
         self._normal_cache[key] = res
         return res
 
+    def lever_cost(self, lever_name: str, omens: tuple[str, ...] = ()) -> float | None:
+        key = (lever_name, omens)
+        if key in self._lever_cost_cache:
+            return self._lever_cost_cache[key]
+        lv = self.engine.resolve_lever(lever_name)
+        if self.price_book.is_excluded(lv):
+            self._lever_cost_cache[key] = None
+            return None
+        om_entries = tuple(self.engine.resolve_lever(o) for o in omens)
+        if any(self.price_book.is_excluded(o) for o in om_entries):
+            self._lever_cost_cache[key] = None
+            return None
+        try:
+            cost: float | None = self.price_book.action_cost(lv, om_entries)
+        except ValueError:
+            cost = None
+        self._lever_cost_cache[key] = cost
+        return cost
+
     def desecrate_probs(
         self, open_p: bool, open_s: bool, floor: int, hit_mask: int, boss_tag: str | None, echoes: bool
     ) -> tuple[dict[int, float], float, float, WeightConfidence]:
+        key = (open_p, open_s, floor, hit_mask, boss_tag, echoes)
+        if key in self._desecrate_cache:
+            return self._desecrate_cache[key]
         blocked = {self.targets[i].family_id for i in range(len(self.targets)) if hit_mask & (1 << i)}
         pools = ["desecrated"] if boss_tag else ["normal", "desecrated"]
         elig = []
@@ -187,7 +234,9 @@ class PoolStatsCache:
                 elig.append((m, w))
         conf = WeightConfidence.EXACT_DETERMINISTIC if boss_tag else WeightConfidence.EMPIRICAL_ESTIMATE
         if not elig:
-            return {}, 0.0, 0.0, conf
+            res_empty: tuple[dict[int, float], float, float, WeightConfidence] = ({}, 0.0, 0.0, conf)
+            self._desecrate_cache[key] = res_empty
+            return res_empty
         hit_probs: dict[int, float] = {}
         rem_prob = 1.0
         for i, t in enumerate(self.targets):
@@ -202,7 +251,9 @@ class PoolStatsCache:
                 rem_prob = max(0.0, rem_prob - eff)
         tot_w = sum(w for _, w in elig)
         frac_p = (sum(w for m, w in elig if m.affix_side == AffixSide.PREFIX) / tot_w) if tot_w > 0 else 0.5
-        return hit_probs, rem_prob * frac_p, rem_prob * (1.0 - frac_p), conf
+        res = (hit_probs, rem_prob * frac_p, rem_prob * (1.0 - frac_p), conf)
+        self._desecrate_cache[key] = res
+        return res
 
 
 __all__ = [
@@ -211,5 +262,6 @@ __all__ = [
     "PoolStatsCache",
     "bone_family_for_slug",
     "merge_dist",
+    "norm_dist",
     "state_to_key",
 ]

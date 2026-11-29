@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import random
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from .models import (
@@ -64,25 +65,24 @@ def exact_three_choice_unveil_prob(
 
     miss_w_sum = total_w - hit_w
     p_all_three_miss = 0.0
-    n_miss = len(misses)
-    for i in range(n_miss):
-        wi = misses[i]
+    grouped = tuple(Counter(misses).items())
+    for wi, ci in grouped:
         rem1 = total_w - wi
         if rem1 <= 0:
             continue
         p1 = wi / total_w
         inner = 0.0
-        for j in range(n_miss):
-            if i == j:
+        for wj, cj in grouped:
+            cnt_j = (cj - 1) if wj == wi else cj
+            if cnt_j <= 0:
                 continue
-            wj = misses[j]
             rem2 = rem1 - wj
             if rem2 <= 0:
                 continue
             rem_miss_w = miss_w_sum - wi - wj
             if rem_miss_w > 0:
-                inner += (wj / rem1) * (rem_miss_w / rem2)
-        p_all_three_miss += p1 * inner
+                inner += cnt_j * (wj / rem1) * (rem_miss_w / rem2)
+        p_all_three_miss += ci * p1 * inner
     return max(0.0, min(1.0, 1.0 - p_all_three_miss))
 
 

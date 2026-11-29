@@ -4,13 +4,12 @@
 # Discovers latest version via bucket/pob2.json (never /releases/latest or api.github.com).
 # Verifies Ed25519 signature + SHA256SUMS.txt; falls back to wheel/sdist if standalone does not run.
 # Env: POB2_VERSION, POB2_INSTALL_DIR, POB2_BIN_DIR, POB2_PROXY, POB2_GITHUB_MIRROR,
-#      POB2_SKIP_SIGNATURE=1, POB2_FROM_SOURCE=1, POB2_BRANCH, POB2_VERIFY_WITH.
+#      POB2_SOURCE (github|gitcode), POB2_SKIP_SIGNATURE=1, POB2_FROM_SOURCE=1, POB2_BRANCH, POB2_VERIFY_WITH.
 # Self-test: ./install-poe2.sh --self-test
 
 set -euo pipefail
 
 REPO="exilemoulei/pob4agents"
-CHANNEL_MANIFEST_URL="https://raw.githubusercontent.com/$REPO/main/bucket/pob2.json"
 # Release signing keys: base64 raw Ed25519 public keys, strictly matching RELEASE_PUBLIC_KEYS in
 # pob2_cli/src/pob2_cli/updater/signature.py.
 RELEASE_PUBLIC_KEYS=(fvwea+k3NZ54EzRFCoMYgvZLy3XTkKGXxo2UPmsNZIM=)
@@ -21,8 +20,66 @@ die() { printf '[pob2-install] ERROR: %s\n' "$*" >&2; exit 1; }
 
 # --- Downloads ---------------------------------------------------------------------------------
 
+resolve_release_source() {
+  local raw="${1:-${POB2_SOURCE:-github}}"
+  raw="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  case "${raw:-github}" in
+    github | gitcode) printf '%s' "${raw:-github}" ;;
+    *) die "Invalid POB2_SOURCE '$raw': expected 'github' or 'gitcode'." ;;
+  esac
+}
+
+channel_manifest_url() {
+  if [ "$1" = "gitcode" ]; then
+    printf 'https://raw.gitcode.com/%s/raw/main/bucket/pob2.json' "$REPO"
+  else
+    printf 'https://raw.githubusercontent.com/%s/main/bucket/pob2.json' "$REPO"
+  fi
+}
+
+release_base_url() {
+  if [ "$1" = "gitcode" ]; then
+    printf 'https://gitcode.com/%s/releases/download/%s' "$REPO" "$2"
+  else
+    printf 'https://github.com/%s/releases/download/%s' "$REPO" "$2"
+  fi
+}
+
+resolve_mirror_prefix() {
+  local raw="${1:-${POB2_GITHUB_MIRROR:-}}"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  [ -n "$raw" ] || return 0
+  case "$raw" in
+    *[[:space:]]* | *\?* | *\#*)
+      die "Invalid POB2_GITHUB_MIRROR '$raw': whitespace, query strings, and fragments are not allowed."
+      ;;
+    http://?* | https://?*) ;;
+    *)
+      die "Invalid POB2_GITHUB_MIRROR '$raw': expected http(s)://host[/path]."
+      ;;
+  esac
+  local rest="${raw#*://}"
+  local authority="${rest%%/*}"
+  if [ -z "$authority" ] || [ "${authority#@}" != "$authority" ] || [ -z "${authority%%:*}" ]; then
+    die "Invalid POB2_GITHUB_MIRROR '$raw': missing host."
+  fi
+  while [ "${raw%/}" != "$raw" ]; do raw="${raw%/}"; done
+  printf '%s' "$raw"
+}
+
 github_url() {
-  if [ -n "${POB2_GITHUB_MIRROR:-}" ]; then printf '%s/%s' "${POB2_GITHUB_MIRROR%/}" "$1"; else printf '%s' "$1"; fi
+  local prefix
+  prefix="$(resolve_mirror_prefix "${2:-}")"
+  if [ -n "$prefix" ]; then
+    case "$1" in
+      https://github.com/* | https://raw.githubusercontent.com/*)
+        printf '%s/%s' "$prefix" "$1"
+        return 0
+        ;;
+    esac
+  fi
+  printf '%s' "$1"
 }
 
 curl_args() {
@@ -36,10 +93,10 @@ fetch() { # url out-file
   curl "${args[@]}" -o "$2" "$1"
 }
 
-latest_tag() {
+latest_tag() { # source
   local args=() url body ver
   while IFS= read -r a; do args+=("$a"); done < <(curl_args)
-  url="$(github_url "$CHANNEL_MANIFEST_URL")"
+  url="$(github_url "$(channel_manifest_url "$1")")"
   body="$(curl "${args[@]}" "$url")" || die "Could not fetch $url. Set POB2_VERSION or POB2_PROXY."
   ver="$(printf '%s\n' "$body" | sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
   if [ -z "$ver" ]; then
@@ -184,7 +241,22 @@ self_test() {
     if backend_passes_rfc "$b"; then say "$b: RFC 8032 vectors pass"; found=1; else say "$b: cannot verify Ed25519"; fi
   done
   [ "$found" -eq 1 ] || die "No Ed25519 verifier on this machine (install OpenSSL 3 or python3)."
-  say "Ed25519 self-test passed."
+  [ "$(github_url "https://github.com/a/b" "https://mirror.example///")" = "https://mirror.example/https://github.com/a/b" ] ||
+    die "Mirror self-test: github.com rewrite failed."
+  [ "$(github_url "https://raw.githubusercontent.com/a/b" "https://mirror.example/")" = "https://mirror.example/https://raw.githubusercontent.com/a/b" ] ||
+    die "Mirror self-test: raw.githubusercontent.com rewrite failed."
+  [ "$(github_url "https://example.com/file.tar.gz" "https://mirror.example")" = "https://example.com/file.tar.gz" ] ||
+    die "Mirror self-test: non-GitHub URL was unexpectedly rewritten."
+  if (resolve_mirror_prefix "ftp://mirror.example" >/dev/null 2>&1); then
+    die "Mirror self-test: invalid non-http(s) prefix was accepted."
+  fi
+  [ "$(resolve_release_source "GitCode")" = "gitcode" ] || die "Source self-test: gitcode normalization failed."
+  [ "$(github_url "$(channel_manifest_url gitcode)" "https://mirror.example")" = "https://raw.gitcode.com/$REPO/raw/main/bucket/pob2.json" ] ||
+    die "Source self-test: gitcode manifest URL mismatch or unexpectedly rewritten."
+  if (resolve_release_source "gitlab" >/dev/null 2>&1); then
+    die "Source self-test: invalid POB2_SOURCE was accepted."
+  fi
+  say "Ed25519 + mirror + source self-test passed."
 }
 
 verify_sums_signature() { # sums-file sig-file backend
@@ -296,8 +368,25 @@ install_build() { # archive
 }
 
 main() {
-  if [ "${1:-}" = "--self-test" ]; then self_test; return; fi
+  local cli_source=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --self-test) self_test; return ;;
+      --source)
+        [ "$#" -ge 2 ] || die "--source requires an argument (github or gitcode)."
+        cli_source="$2"
+        shift 2
+        ;;
+      --source=*)
+        cli_source="${1#--source=}"
+        shift
+        ;;
+      *) shift ;;
+    esac
+  done
   command -v curl >/dev/null 2>&1 || die "curl is required."
+  local source
+  source="$(resolve_release_source "$cli_source")"
 
   if [ -n "${POB2_BRANCH:-}" ]; then
     say "Installing $REPO@$POB2_BRANCH (pob2_cli) from source."
@@ -313,16 +402,16 @@ main() {
       *) tag="poe2-v$POB2_VERSION" ;;
     esac
   else
-    tag="$(latest_tag)"
+    tag="$(latest_tag "$source")"
   fi
   [[ "$tag" =~ $TAG_PATTERN ]] || die "'$tag' is not a PoE2 release tag (expected poe2-vX.Y.Z); refusing to install."
   version="${tag#poe2-v}"
-  say "Release: $tag"
+  say "Release: $tag (source: $source)"
 
   backend="$(pick_backend)"
   if [ -z "$backend" ]; then
-    if [ -n "${POB2_GITHUB_MIRROR:-}" ]; then
-      die "No Ed25519 verifier (OpenSSL 3 or python3) to check the release signature, and a mirror is set; refusing to install."
+    if [ -n "${POB2_GITHUB_MIRROR:-}" ] || [ "$source" = "gitcode" ]; then
+      die "No Ed25519 verifier (OpenSSL 3 or python3) to check the release signature, and a mirror/official-mirror source is set; refusing to install."
     fi
     if [ "${POB2_SKIP_SIGNATURE:-}" != 1 ]; then
       die "No Ed25519 verifier (OpenSSL 3 or python3) to check the release signature; refusing to install. On macOS run 'xcode-select --install' or 'brew install openssl@3', then run this again. To install on HTTPS from GitHub and SHA-256 alone, set POB2_SKIP_SIGNATURE=1."
@@ -332,7 +421,7 @@ main() {
 
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  base="https://github.com/$REPO/releases/download/$tag"
+  base="$(release_base_url "$source" "$tag")"
 
   fetch "$(github_url "$base/SHA256SUMS.txt")" "$tmp/SHA256SUMS.txt" || die "Could not download SHA256SUMS.txt for $tag."
   if [ -n "$backend" ]; then
@@ -360,7 +449,7 @@ main() {
       install_build "$tmp/$name" || rc=$?
       if [ "$rc" -eq 0 ]; then
         say ""
-        say "Next step, once: pob2 bootstrap   (behind a proxy: pob2 bootstrap --proxy http://127.0.0.1:7890)"
+        say "Next step, once: pob2 bootstrap   (uses POB2_GITHUB_MIRROR if set; or pass --proxy http://127.0.0.1:7890)"
         return
       fi
       [ "$rc" -eq 1 ] || die "Could not put the new build in place; the previous install was left as it was."
@@ -385,7 +474,7 @@ main() {
     die "SHA256SUMS.txt of $tag lists no wheel or sdist; refusing to install from an unverified source. To build from source on purpose, set POB2_BRANCH=$tag."
   fi
   say ""
-  say "Next step, once: pob2 bootstrap   (behind a proxy: pob2 bootstrap --proxy http://127.0.0.1:7890)"
+  say "Next step, once: pob2 bootstrap   (uses POB2_GITHUB_MIRROR if set; or pass --proxy http://127.0.0.1:7890)"
 }
 
 main "$@"

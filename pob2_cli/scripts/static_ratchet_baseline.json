@@ -1,0 +1,629 @@
+{
+  "schema_version": 1,
+  "totals": {
+    "dict_str_any": 504,
+    "any": 721,
+    "ble001": 51,
+    "silent_except": 88
+  },
+  "files": {
+    "analyzer/audit_rules.py": {
+      "dict_str_any": 6,
+      "any": 6,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "analyzer/deep_audit.py": {
+      "dict_str_any": 11,
+      "any": 12,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "analyzer/summary.py": {
+      "dict_str_any": 11,
+      "any": 19,
+      "ble001": 3,
+      "silent_except": 0
+    },
+    "analyzer/version_stamp.py": {
+      "dict_str_any": 4,
+      "any": 4,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "bridge_boot.py": {
+      "dict_str_any": 4,
+      "any": 10,
+      "ble001": 2,
+      "silent_except": 0
+    },
+    "bridge_client.py": {
+      "dict_str_any": 16,
+      "any": 17,
+      "ble001": 2,
+      "silent_except": 1
+    },
+    "bridge_protocol.py": {
+      "dict_str_any": 14,
+      "any": 17,
+      "ble001": 2,
+      "silent_except": 7
+    },
+    "cli.py": {
+      "dict_str_any": 0,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "cli_common.py": {
+      "dict_str_any": 6,
+      "any": 13,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "cli_craft.py": {
+      "dict_str_any": 2,
+      "any": 5,
+      "ble001": 3,
+      "silent_except": 0
+    },
+    "cli_errors.py": {
+      "dict_str_any": 0,
+      "any": 13,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "cli_help.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "cli_import.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "cli_item.py": {
+      "dict_str_any": 1,
+      "any": 2,
+      "ble001": 2,
+      "silent_except": 0
+    },
+    "cli_lifecycle.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "cli_mutate.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "cli_rebalance.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "cli_rune.py": {
+      "dict_str_any": 7,
+      "any": 7,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "cli_what_if_helpers.py": {
+      "dict_str_any": 6,
+      "any": 8,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "comparator/compare.py": {
+      "dict_str_any": 2,
+      "any": 5,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "comparator/uniques.py": {
+      "dict_str_any": 2,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "compat.py": {
+      "dict_str_any": 0,
+      "any": 5,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "craft/__init__.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/en_bases.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/item_inspector.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/mdp_solver.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "craft/mdp_transitions.py": {
+      "dict_str_any": 0,
+      "any": 0,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "craft/models.py": {
+      "dict_str_any": 9,
+      "any": 9,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/pool_engine.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/pool_outcomes.py": {
+      "dict_str_any": 6,
+      "any": 6,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/pool_suggestions.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/price_book.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 1,
+      "silent_except": 1
+    },
+    "craft/slug_compiler.py": {
+      "dict_str_any": 8,
+      "any": 13,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "craft/target_resolver.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/types.py": {
+      "dict_str_any": 2,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/weights_loader.py": {
+      "dict_str_any": 3,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "craft/zh_lookup.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "daemon/__init__.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "daemon/barriers.py": {
+      "dict_str_any": 1,
+      "any": 5,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "daemon/client.py": {
+      "dict_str_any": 17,
+      "any": 20,
+      "ble001": 0,
+      "silent_except": 9
+    },
+    "daemon/read_cache.py": {
+      "dict_str_any": 18,
+      "any": 27,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "daemon/rpc_handlers.py": {
+      "dict_str_any": 59,
+      "any": 60,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "daemon/rpc_rebalance.py": {
+      "dict_str_any": 8,
+      "any": 8,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "daemon/runtime.py": {
+      "dict_str_any": 2,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 3
+    },
+    "daemon/server.py": {
+      "dict_str_any": 4,
+      "any": 5,
+      "ble001": 1,
+      "silent_except": 4
+    },
+    "daemon/slot_updates.py": {
+      "dict_str_any": 11,
+      "any": 11,
+      "ble001": 2,
+      "silent_except": 3
+    },
+    "daemon/slots.py": {
+      "dict_str_any": 7,
+      "any": 7,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "errors.py": {
+      "dict_str_any": 10,
+      "any": 10,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "formatters/markdown.py": {
+      "dict_str_any": 7,
+      "any": 8,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "formatters/projection.py": {
+      "dict_str_any": 10,
+      "any": 15,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "game_data/fact_cards.py": {
+      "dict_str_any": 3,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "game_profile.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "guardrails/matcher.py": {
+      "dict_str_any": 3,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "importers/__init__.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "importers/post_load_fixups.py": {
+      "dict_str_any": 12,
+      "any": 17,
+      "ble001": 1,
+      "silent_except": 2
+    },
+    "importers/res_override.py": {
+      "dict_str_any": 3,
+      "any": 4,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "importers/share_urls.py": {
+      "dict_str_any": 5,
+      "any": 7,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "importers/url_guard.py": {
+      "dict_str_any": 0,
+      "any": 0,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "importers/wegame_convert.py": {
+      "dict_str_any": 10,
+      "any": 12,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "importers/wegame_fetch.py": {
+      "dict_str_any": 14,
+      "any": 16,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "importers/wegame_item_render.py": {
+      "dict_str_any": 5,
+      "any": 5,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "importers/wegame_tables.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "importers/wegame_translate.py": {
+      "dict_str_any": 0,
+      "any": 0,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "json_io.py": {
+      "dict_str_any": 1,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 4
+    },
+    "locale_cfg.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "mutators/what_if.py": {
+      "dict_str_any": 18,
+      "any": 24,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "os_util.py": {
+      "dict_str_any": 3,
+      "any": 11,
+      "ble001": 0,
+      "silent_except": 8
+    },
+    "rebalance/gap_models.py": {
+      "dict_str_any": 6,
+      "any": 6,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rebalance/net_gap.py": {
+      "dict_str_any": 2,
+      "any": 3,
+      "ble001": 2,
+      "silent_except": 0
+    },
+    "rebalance/solver.py": {
+      "dict_str_any": 1,
+      "any": 4,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "rebalance/solver_models.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rebalance/spirit_catalog.py": {
+      "dict_str_any": 1,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rebalance/spirit_dp.py": {
+      "dict_str_any": 4,
+      "any": 4,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rebalance/spirit_knapsack.py": {
+      "dict_str_any": 5,
+      "any": 11,
+      "ble001": 2,
+      "silent_except": 0
+    },
+    "rebalance/step_attributes.py": {
+      "dict_str_any": 2,
+      "any": 5,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rebalance/step_catalysts.py": {
+      "dict_str_any": 2,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rebalance/step_runes.py": {
+      "dict_str_any": 4,
+      "any": 5,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rune/catalog.py": {
+      "dict_str_any": 1,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rune/instill_bridge.py": {
+      "dict_str_any": 2,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rune/instill_ranker.py": {
+      "dict_str_any": 7,
+      "any": 10,
+      "ble001": 1,
+      "silent_except": 1
+    },
+    "rune/live_eval.py": {
+      "dict_str_any": 1,
+      "any": 5,
+      "ble001": 5,
+      "silent_except": 0
+    },
+    "rune/pareto_ranker.py": {
+      "dict_str_any": 5,
+      "any": 6,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "rune/rune_ranker.py": {
+      "dict_str_any": 0,
+      "any": 4,
+      "ble001": 1,
+      "silent_except": 0
+    },
+    "snapshot/checkpoint.py": {
+      "dict_str_any": 2,
+      "any": 13,
+      "ble001": 2,
+      "silent_except": 1
+    },
+    "snapshot/commands.py": {
+      "dict_str_any": 9,
+      "any": 11,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "snapshot/digest.py": {
+      "dict_str_any": 17,
+      "any": 18,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "snapshot/helpers.py": {
+      "dict_str_any": 5,
+      "any": 19,
+      "ble001": 1,
+      "silent_except": 1
+    },
+    "snapshot/history.py": {
+      "dict_str_any": 2,
+      "any": 8,
+      "ble001": 1,
+      "silent_except": 1
+    },
+    "snapshot/transaction.py": {
+      "dict_str_any": 5,
+      "any": 10,
+      "ble001": 2,
+      "silent_except": 0
+    },
+    "snapshot/verify.py": {
+      "dict_str_any": 8,
+      "any": 12,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "updater/__init__.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "updater/bootstrap.py": {
+      "dict_str_any": 5,
+      "any": 6,
+      "ble001": 4,
+      "silent_except": 0
+    },
+    "updater/constants.py": {
+      "dict_str_any": 1,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "updater/engine_lock.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "updater/manifest.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 1,
+      "silent_except": 1
+    },
+    "updater/paths.py": {
+      "dict_str_any": 0,
+      "any": 1,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "updater/posix_runtime.py": {
+      "dict_str_any": 0,
+      "any": 3,
+      "ble001": 0,
+      "silent_except": 2
+    },
+    "updater/releases.py": {
+      "dict_str_any": 0,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 0
+    },
+    "updater/remote.py": {
+      "dict_str_any": 10,
+      "any": 21,
+      "ble001": 1,
+      "silent_except": 1
+    },
+    "updater/signature.py": {
+      "dict_str_any": 0,
+      "any": 0,
+      "ble001": 0,
+      "silent_except": 1
+    },
+    "updater/state.py": {
+      "dict_str_any": 12,
+      "any": 13,
+      "ble001": 1,
+      "silent_except": 7
+    },
+    "updater/sync.py": {
+      "dict_str_any": 6,
+      "any": 9,
+      "ble001": 2,
+      "silent_except": 1
+    },
+    "updater/win_lua_host.py": {
+      "dict_str_any": 0,
+      "any": 2,
+      "ble001": 0,
+      "silent_except": 1
+    }
+  }
+}

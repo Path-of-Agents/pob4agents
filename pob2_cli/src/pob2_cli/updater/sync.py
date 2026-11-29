@@ -25,6 +25,8 @@ from .constants import (
     _is_version_gte,
     _is_version_newer,
     _to_httpx_timeout,
+    resolve_mirror,
+    resolve_release_source,
 )
 from .engine_lock import STAGING_DIRNAME, EngineLockError, engine_update_lock, recover_idle_engine
 from .manifest import _render_local_manifest_xml, diff_pob_manifest
@@ -163,11 +165,12 @@ def check_and_apply_updates(
                 rt_dir=rt_dir,
                 err="offline mode enabled and no valid PoB2 engine found",
             )
+        eff_mirror = resolve_mirror(mirror)
         return pkg.bootstrap_engine(
             target_dir=active_dir,
             runtime_dir=rt_dir,
             proxy=proxy,
-            mirror=mirror,
+            mirror=eff_mirror,
             include_zh=include_zh,
             probe_fn=probe_callable,
         )
@@ -184,6 +187,8 @@ def check_and_apply_updates(
             extra={"offline": True},
         )
 
+    eff_mirror = resolve_mirror(mirror)
+    _ = resolve_release_source()
     timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC if force else _AUTO_CHECK_TIMEOUT_SPEC)
     prev_etag = None if force else prev.get("pobManifestEtag")
     net_errors: list[str] = []
@@ -194,11 +199,11 @@ def check_and_apply_updates(
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         fut_pob = pool.submit(
             pkg.fetch_pob_manifest_remote,
-            etag=prev_etag, proxy=proxy, mirror=mirror, timeout=timeout, slim=True,
+            etag=prev_etag, proxy=proxy, mirror=eff_mirror, timeout=timeout, slim=True,
         )
         fut_tools = pool.submit(
             pkg.fetch_pobtools_latest_info,
-            proxy=proxy, mirror=mirror, timeout=timeout, fetch_manifest=False,
+            proxy=proxy, mirror=eff_mirror, timeout=timeout, fetch_manifest=False,
         )
         try:
             _, remote_manifest, new_etag = fut_pob.result()
@@ -230,7 +235,7 @@ def check_and_apply_updates(
     remote_data_tag: str | None = None
     if tools_needs or (include_zh and not local_vers["dataVersion"]) or force:
         tools_info = pkg.fetch_pobtools_latest_info(
-            proxy=proxy, mirror=mirror, timeout=timeout, fetch_manifest=True
+            proxy=proxy, mirror=eff_mirror, timeout=timeout, fetch_manifest=True
         )
         tman, dman = tools_info.get("manifest"), tools_info.get("dataManifest")
         if isinstance(tman, dict) and tman.get("dataTag"):
@@ -274,7 +279,7 @@ def check_and_apply_updates(
                 data_needs=data_needs,
                 remote_data_tag=remote_data_tag,
                 proxy=proxy,
-                mirror=mirror,
+                mirror=eff_mirror,
                 probe_callable=probe_callable,
             )
     except EngineLockError as exc:

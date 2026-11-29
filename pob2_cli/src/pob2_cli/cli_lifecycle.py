@@ -17,13 +17,13 @@ from .errors import (
     LegacyPatchTrapError,
 )
 from .game_profile import GAME_ID
-from .updater import OK_STATES, bootstrap_engine
+from .updater import OK_STATES, UpdateError, bootstrap_engine, resolve_mirror, resolve_release_source
 
 
 @pob2_command("bootstrap")
 @click.option("--from-dir", "from_dir", type=click.Path(exists=True, file_okay=False, path_type=Path), default=None, help="Seed engine from a local PoB2 / PobTools directory (read-only copy).")
 @click.option("--proxy", type=str, default=None, help="Optional HTTP/SOCKS proxy URL.")
-@click.option("--mirror", type=str, default=None, help="Optional GitHub mirror prefix.")
+@click.option("--mirror", type=str, default=None, help="Optional GitHub mirror prefix (or POB2_GITHUB_MIRROR).")
 @click.option("--force", is_flag=True, default=False, help="Force reinstall even if valid engine exists.")
 @output_options
 @click.pass_context
@@ -37,10 +37,13 @@ def cmd_bootstrap(
 ) -> None:
     """Install or seed the headless PoB2 Slim LuaJIT engine."""
     try:
-        res = bootstrap_engine(from_dir=from_dir, proxy=proxy, mirror=mirror, force=force)
+        if from_dir is None:
+            _ = resolve_release_source()
+        eff_mirror = resolve_mirror(mirror) if from_dir is None else None
+        res = bootstrap_engine(from_dir=from_dir, proxy=proxy, mirror=eff_mirror, force=force)
     except (CrossGameHallucinationError, LegacyPatchTrapError, DaemonRequestError, BootstrapMissingError):
         raise
-    except (ValueError, FileNotFoundError) as exc:
+    except (UpdateError, ValueError, FileNotFoundError) as exc:
         raise DaemonRequestError(f"Bootstrap failed: {exc}") from exc
     if res.get("state") not in OK_STATES:
         msg = str(res.get("userHint") or res.get("networkError") or "PoB2 engine bootstrap failed.")
@@ -103,7 +106,7 @@ def cmd_serve(
 @click.option("--check", "check_only", is_flag=True, default=False, help="Check remote versions without applying.")
 @click.option("--force", is_flag=True, default=False, help="Force engine update even if current.")
 @click.option("--proxy", type=str, default=None, help="Optional proxy URL.")
-@click.option("--mirror", type=str, default=None, help="Optional GitHub mirror prefix.")
+@click.option("--mirror", type=str, default=None, help="Optional GitHub mirror prefix (or POB2_GITHUB_MIRROR).")
 @output_options
 @click.pass_context
 def cmd_update(
@@ -115,7 +118,12 @@ def cmd_update(
     as_json: bool,
 ) -> None:
     """Check for or hot-reload PoB2 / PobTools-zh updates."""
-    res = daemon_call_cli("update", {"check_only": check_only, "force": force, "proxy": proxy, "mirror": mirror})
+    try:
+        _ = resolve_release_source()
+        eff_mirror = resolve_mirror(mirror)
+    except UpdateError as exc:
+        raise DaemonRequestError(f"Update failed: {exc}") from exc
+    res = daemon_call_cli("update", {"check_only": check_only, "force": force, "proxy": proxy, "mirror": eff_mirror})
     md = f"PoB2 update: state={res.get('state')} pob={res.get('pobVersion')} pobtools={res.get('pobtoolsVersion')}"
     emit_output(ctx, res, as_json=as_json, markdown_text=md)
 

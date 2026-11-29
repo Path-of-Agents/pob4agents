@@ -110,17 +110,6 @@ def _extract_tag_from_location(location: str) -> str:
     )
 
 
-def _github_first(fetch: Any, fallback: Any) -> Any:
-    from xml.etree.ElementTree import ParseError
-
-    import httpx
-
-    try:
-        return fetch(lambda url: url)
-    except (httpx.HTTPError, UpdateError, ValueError, ParseError):
-        return fallback()
-
-
 def fetch_pobtools_latest_info(
     *,
     proxy: str | None = None,
@@ -130,14 +119,9 @@ def fetch_pobtools_latest_info(
 ) -> dict[str, Any]:
     """Resolve latest PobTools-zh tag via 302 redirect (never api.github.com) and optional manifest JSON."""
     eff_timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC if timeout is None else timeout)
-    via_mirror = functools.partial(rewrite_github_url, mirror=mirror)
-
-    def _fetch(via: Any) -> dict[str, Any]:
-        return _fetch_pobtools_latest_info(via, proxy, eff_timeout, fetch_manifest)
-
-    if not fetch_manifest or not resolve_mirror(mirror):
-        return _fetch(via_mirror)
-    return _github_first(_fetch, lambda: _fetch(via_mirror))
+    eff_mirror = resolve_mirror(mirror)
+    via_mirror = functools.partial(rewrite_github_url, mirror=eff_mirror)
+    return _fetch_pobtools_latest_info(via_mirror, proxy, eff_timeout, fetch_manifest)
 
 
 def _fetch_pobtools_latest_info(
@@ -206,10 +190,8 @@ def fetch_pob_manifest_remote(
                 resp.raise_for_status()
                 return ("ok", parse_pob_manifest(resp.text, slim=slim), resp.headers.get("etag") or etag)
 
-    result = _fetch(functools.partial(rewrite_github_url, mirror=mirror))
-    if result[0] != "ok" or not resolve_mirror(mirror):
-        return result
-    return _github_first(_fetch, lambda: result)
+    eff_mirror = resolve_mirror(mirror)
+    return _fetch(functools.partial(rewrite_github_url, mirror=eff_mirror))
 
 
 def _download_bytes_with_retry(
