@@ -200,8 +200,10 @@ local function handle_trade_generate_query(params)
 	if not auto_groups then
 		return generate_query(build, slot, slot_name, params)
 	end
-	set_full_dps(build, auto_groups, true)
-	local ok, res = pcall(generate_query, build, slot, slot_name, params)
+	local ok, res = pcall(function()
+		set_full_dps(build, auto_groups, true)
+		return generate_query(build, slot, slot_name, params)
+	end)
 	set_full_dps(build, auto_groups, false)
 	if not ok then error(res, 0) end
 	res.autoFullDps = true
