@@ -105,7 +105,9 @@ def _classify_sim_sustain(mod_id: str, base: dict[str, Any], post: dict[str, Any
     b_es, p_es = _num(base, "netEsRegen") + _num(base, "esLeechRate"), _num(post, "netEsRegen") + _num(post, "esLeechRate")
     if b_es > 0 or p_es > 0:
         detail += f", ES {b_es:,.0f}->{p_es:,.0f}/s"
-    if degen > 0 and p_net < 0:
+    # BRICK only when the mod itself pushes net regen below zero (or deeper below it); a build that
+    # already runs a negative baseline (RF carried by leech) is not bricked by a mod that changes nothing.
+    if degen > 0 and p_net < 0 and p_net < b_net - 1.0:
         return "brick", f"{detail}; self-degen {degen:,.0f}/s outpaces regen"
     loss = _loss(_sustain_total(base), _sustain_total(post))
     if degen > 0 and b_net > 0 and p_net < 0.35 * b_net:
@@ -115,16 +117,32 @@ def _classify_sim_sustain(mod_id: str, base: dict[str, Any], post: dict[str, Any
     return "safe", f"SAFE: {detail} (sustain loss {loss * 100:.0f}%)"
 
 
+def _inf(m: dict[str, Any], key: str) -> bool:
+    return bool((m.get("infinite") or {}).get(key))
+
+
+def _defence_loss(base: dict[str, Any], post: dict[str, Any], key: str) -> tuple[float, str]:
+    """Loss for an EHP/max-hit stat; PoB reports unkillable as infinity (flagged, never read as 0)."""
+    b_inf, p_inf = _inf(base, key), _inf(post, key)
+    if b_inf and p_inf:
+        return 0.0, "inf"
+    if b_inf:
+        return 1.0, f"inf->{_num(post, key):,.0f}"  # unkillable -> killable is a hard loss
+    if p_inf:
+        return 0.0, "+inf"
+    loss = _loss(_num(base, key), _num(post, key))
+    return loss, f"-{loss * 100:.0f}%"
+
+
 def _classify_sim_ehp(mod_id: str, base: dict[str, Any], post: dict[str, Any]) -> tuple[str, str]:
-    ehp_loss = _loss(_num(base, "totalEhp"), _num(post, "totalEhp"))
-    hit_loss = max(
-        _loss(_num(base, "physMaxHit"), _num(post, "physMaxHit")),
-        _loss(_num(base, "eleMinMaxHit"), _num(post, "eleMinMaxHit")),
-    )
+    ehp_loss, ehp_txt = _defence_loss(base, post, "totalEhp")
+    phys_loss, phys_txt = _defence_loss(base, post, "physMaxHit")
+    ele_loss, ele_txt = _defence_loss(base, post, "eleMinMaxHit")
+    hit_loss, hit_txt = (phys_loss, phys_txt) if phys_loss >= ele_loss else (ele_loss, ele_txt)
     dps_loss, dps_txt = _sim_dps_loss(base, post)
     worst = max(ehp_loss, hit_loss)
     detail = (
-        f"PoB sim: EHP -{ehp_loss * 100:.0f}%, max hit -{hit_loss * 100:.0f}%"
+        f"PoB sim: EHP {ehp_txt}, max hit {hit_txt}"
         + (f", {dps_txt}" if dps_loss >= 0.01 else "")
     )
     if worst >= _EHP_LOSS_BRICK or dps_loss >= _DPS_LOSS_BRICK:
@@ -170,11 +188,6 @@ def _classify_offence_profile(mod_id: str, prof: dict[str, Any]) -> tuple[str, s
         if share >= 0.5:
             return "danger", f"Crit hits are {share * 100:.0f}% of whole-build DPS"
         return "safe", f"SAFE: crit hits are {share * 100:.0f}% of whole-build DPS"
-    if mod_id == "less_accuracy":
-        share = prof["attackHitShare"]
-        if share >= 0.5:
-            return "danger", f"Attack hits are {share * 100:.0f}% of whole-build DPS (less Accuracy)"
-        return "safe", f"SAFE: attack hits are {share * 100:.0f}% of whole-build DPS"
     return "safe", "SAFE"
 
 
