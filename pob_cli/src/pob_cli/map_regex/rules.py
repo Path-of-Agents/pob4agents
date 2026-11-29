@@ -16,6 +16,7 @@ from .profile_rules import (
     _sim_dps_loss,
     _worse,
     build_profile,
+    sim_dps_known,
 )
 from .reflect_rules import classify_reflect_with_meta as _classify_reflect_with_meta
 
@@ -255,7 +256,7 @@ def _classify_offence_and_mechanics(
             # PoB's whole-build recalculation also catches indirect losses
             # (e.g. Combustion's -fire res only applies while the enemy is ignited).
             dps_loss, dps_txt = _sim_dps_loss(*sim)
-            if dps_loss >= 0.01:
+            if dps_loss is not None and dps_loss >= 0.01:  # unknown -> the profile verdict stands
                 res = _worse(res, _dps_loss_sev(dps_loss, f"PoB sim: {dps_txt}"))
         return res
 
@@ -430,7 +431,9 @@ def classify_map_mods(
             if sim is not None:
                 sim_res = _classify_sim_ehp(mid, *sim)
                 # Keep item/keystone-specific bricks (Aegis/Svalinn, RF/Melding max-res, purity/CI/LL auras) as floors.
-                floor = (sev, reason) if sev == "brick" else ("safe", "")
+                # Without whole-build DPS the sim cannot clear a mod, so any heuristic verdict stays a floor.
+                keep = sev == "brick" or not sim_dps_known(sim[0])
+                floor = (sev, reason) if keep else ("safe", "")
                 sev, reason = _worse(sim_res, floor)
         elif mid in ("less_cdr", "steal_charges", "no_charges", "crit_res", "avoid_ailments", "avoid_poison_bleed", "less_accuracy", "monsters_hexproof", "less_flask_charges", "less_flask_effect"):
             sev, reason = _classify_offence_and_mechanics(mid, probe, keystones, asc_nodes, uniques, skills)

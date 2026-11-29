@@ -434,5 +434,16 @@ def test_real_engine_map_sims_change_sustain_and_flag_infinite_ehp(tmp_path: Pat
         assert excl["max_res"]["severity"] == "brick"
         assert "EHP inf->" in excl["max_res"]["reason"]
         assert "no_leech" in excl  # ES leech is this build's main recovery
+
+        # A map affix the user already selected must not leak into the baseline (0 loss -> SAFE),
+        # and the user's selection must survive the probe.
+        mgr.dispatch("config_set", {"target": "main", "assignments": [["MapSuffix4", "of Exposure"]], "apply": True})
+        mgr._read_cache.clear_all()
+        probe2 = mgr._workers["main"].call("map_regex_probe", {})
+        base2, max_res2 = probe2["mapSims"]["baseline"], probe2["mapSims"]["mods"]["max_res"]
+        assert (base2.get("infinite") or {}).get("totalEhp") is True
+        assert max_res2["eleMinMaxHit"] < base2["eleMinMaxHit"]
+        cfg = mgr.dispatch("config_list", {"target": "main"})
+        assert "of Exposure" in json.dumps(cfg, ensure_ascii=False)
     finally:
         mgr.shutdown_all()

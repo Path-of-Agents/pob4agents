@@ -223,6 +223,12 @@ local function run_map_mod_sims(build)
 		for k in pairs(cfg_in) do cfg_in[k] = nil end
 		for k, v in pairs(saved) do cfg_in[k] = v end
 	end
+	-- Baseline and every sim start from "no map affixes": an affix the user already selected (e.g.
+	-- MapSuffix4 = "of Deadliness") would otherwise sit in both baseline and sim and read as 0 loss.
+	local function clean_cfg()
+		reset_cfg()
+		for i = 1, 4 do cfg_in["MapPrefix" .. i] = nil; cfg_in["MapSuffix" .. i] = nil end
+	end
 	local saved_full = {}
 	for gi, grp in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
 		saved_full[gi] = grp.includeInFullDPS
@@ -236,6 +242,7 @@ local function run_map_mod_sims(build)
 	local res = { baseline = nil, mods = {} }
 	local t_start = now_ms()
 	local ok, err = pcall(function()
+		clean_cfg(); build.configTab:BuildModList()
 		local base_env = calcs.buildOutput(build, "MAIN")
 		res.baseline = sim_metrics((base_env.player and base_env.player.output) or {})
 		for _, sim in ipairs(MAP_MOD_SIMS) do
@@ -243,7 +250,7 @@ local function run_map_mod_sims(build)
 				res.truncated = true -- remaining mods keep their heuristic verdicts
 				break
 			end
-			reset_cfg(); cfg_in[sim.slot] = sim.val; build.configTab:BuildModList()
+			clean_cfg(); cfg_in[sim.slot] = sim.val; build.configTab:BuildModList()
 			local sc_env = calcs.buildOutput(build, "MAIN")
 			local m = sim_metrics((sc_env.player and sc_env.player.output) or {})
 			m.pobAffix = sim.val

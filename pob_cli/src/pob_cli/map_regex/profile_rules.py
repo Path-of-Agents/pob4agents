@@ -70,19 +70,22 @@ def _loss(base: float, post: float) -> float:
     return max(0.0, 1.0 - post / base) if base > 0 else 0.0
 
 
-def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any]) -> tuple[float, str]:
-    """Whole-build DPS loss from a PoB sim.
+def sim_dps_known(base: dict[str, Any]) -> bool:
+    """True when the sim carries PoB's whole-build Full DPS (every enabled group included)."""
+    return _num(base, "fullDps") > 0
 
-    The probe puts every enabled skill group into PoB's Full DPS for the sims, so `fullDps` already
-    includes shared effects on every skill. Without it (older probes), the unscaled main-skill loss is
-    used: it can overstate a loss confined to a minor main skill, but never hides a build-wide one.
+
+def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any]) -> tuple[float | None, str]:
+    """Whole-build DPS loss from a PoB sim, or None when it is unknown.
+
+    The probe puts every enabled skill group into PoB's Full DPS for the sims, so `fullDps` includes
+    shared effects on every skill. Without it the main skill alone says nothing about the other skills
+    (0% on the main skill can hide 50% on a secondary one), so the loss is unknown, never 0.
     """
-    b_full, p_full = _num(base, "fullDps"), _num(post, "fullDps")
-    if b_full > 0:
-        loss = _loss(b_full, p_full)
-        return loss, f"whole-build DPS -{loss * 100:.0f}%"
-    loss = _loss(_num(base, "combinedDps"), _num(post, "combinedDps"))
-    return loss, f"main-skill DPS -{loss * 100:.0f}%"
+    if not sim_dps_known(base):
+        return None, "whole-build DPS unknown"
+    loss = _loss(_num(base, "fullDps"), _num(post, "fullDps"))
+    return loss, f"whole-build DPS -{loss * 100:.0f}%"
 
 
 def _sustain_total(m: dict[str, Any]) -> float:
@@ -139,11 +142,12 @@ def _classify_sim_ehp(mod_id: str, base: dict[str, Any], post: dict[str, Any]) -
     phys_loss, phys_txt = _defence_loss(base, post, "physMaxHit")
     ele_loss, ele_txt = _defence_loss(base, post, "eleMinMaxHit")
     hit_loss, hit_txt = (phys_loss, phys_txt) if phys_loss >= ele_loss else (ele_loss, ele_txt)
-    dps_loss, dps_txt = _sim_dps_loss(base, post)
+    dps_loss_opt, dps_txt = _sim_dps_loss(base, post)
+    dps_loss = dps_loss_opt or 0.0  # unknown: callers keep the heuristic verdict as a floor
     worst = max(ehp_loss, hit_loss)
     detail = (
         f"PoB sim: EHP {ehp_txt}, max hit {hit_txt}"
-        + (f", {dps_txt}" if dps_loss >= 0.01 else "")
+        + (f", {dps_txt}" if dps_loss_opt is None or dps_loss >= 0.01 else "")
     )
     if worst >= _EHP_LOSS_BRICK or dps_loss >= _DPS_LOSS_BRICK:
         return "brick", detail
