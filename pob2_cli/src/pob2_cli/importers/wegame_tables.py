@@ -18,6 +18,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ..game_data.tree_runtime import (
+    load_class_specs_from_tree,
+    load_jewel_slots_from_tree,
+    load_quest_keys_from_lua,
+)
 from ..han_fold import fold_han
 
 # Exact 31-row PassiveJewelSlots mapping from PoE2/TreeData/0_5/tree.lua jewelSlots[row + 1].
@@ -155,6 +160,10 @@ CLASS_ZH_TO_EN: dict[str, str] = {
     "祈求者": "Invoker",
     "夏乌拉侍僧": "Acolyte of Chayula",
     "夏乌拉的侍僧": "Acolyte of Chayula",
+    "暗影刺客": "Shadow",
+    "暗影": "Shadow",
+    "决斗者": "Duelist",
+    "决斗": "Duelist",
 }
 
 _CLASS_BY_KEY: dict[str, ClassSpec] = {}
@@ -165,18 +174,74 @@ for _spec in CLASS_SPECS:
         _CLASS_BY_KEY[_spec.ascendancy_internal_id.lower()] = _spec
 
 
-def resolve_class_spec(raw_class_name: str) -> ClassSpec | None:
+def get_passive_jewel_slots(
+    engine_dir: Path | None = None,
+    *,
+    tree_version: str | None = None,
+) -> dict[int, int]:
+    """Return 0-based ``PassiveJewel_<n> -> nodeId`` map from local ``TreeData`` or bundled fallback."""
+    dynamic = load_jewel_slots_from_tree(engine_dir, tree_version=tree_version)
+    if dynamic:
+        return dynamic
+    return dict(PASSIVE_JEWEL_SLOTS)
+
+
+def get_class_specs(
+    engine_dir: Path | None = None,
+    *,
+    tree_version: str | None = None,
+) -> tuple[ClassSpec, ...]:
+    """Return PoE2 classes & ascendancies dynamically merged from local ``TreeData`` with safe fallback."""
+    dynamic = load_class_specs_from_tree(engine_dir, tree_version=tree_version)
+    if not dynamic:
+        return CLASS_SPECS
+    merged: dict[tuple[str, str], ClassSpec] = {
+        (s.class_name.lower(), s.ascendancy_name.lower()): s for s in CLASS_SPECS
+    }
+    for entry in dynamic:
+        spec = ClassSpec(
+            entry.class_name,
+            entry.ascendancy_name,
+            entry.class_id,
+            entry.ascend_id,
+            entry.ascendancy_internal_id,
+        )
+        merged[(spec.class_name.lower(), spec.ascendancy_name.lower())] = spec
+    return tuple(merged.values())
+
+
+def get_quest_config_keys(engine_dir: Path | None = None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return ``(boolean_keys, option_keys)`` from local ``Data/QuestRewards.lua`` or bundled fallback."""
+    dynamic = load_quest_keys_from_lua(engine_dir)
+    if dynamic is not None:
+        return dynamic
+    return DEFAULT_QUEST_BOOLEAN_KEYS, DEFAULT_QUEST_OPTION_KEYS
+
+
+def resolve_class_spec(
+    raw_class_name: str,
+    *,
+    engine_dir: Path | None = None,
+    tree_version: str | None = None,
+) -> ClassSpec | None:
     """Resolve English, CN, TW, or internalId class/ascendancy name into a ClassSpec."""
     cleaned = raw_class_name.strip()
     if not cleaned:
         return None
-    direct = _CLASS_BY_KEY.get(cleaned.lower())
+    specs = get_class_specs(engine_dir=engine_dir, tree_version=tree_version)
+    by_key: dict[str, ClassSpec] = dict(_CLASS_BY_KEY)
+    for spec in specs:
+        key = (spec.ascendancy_name or spec.class_name).lower()
+        by_key[key] = spec
+        if spec.ascendancy_internal_id:
+            by_key[spec.ascendancy_internal_id.lower()] = spec
+    direct = by_key.get(cleaned.lower())
     if direct is not None:
         return direct
     folded = fold_han(cleaned)
     en = CLASS_ZH_TO_EN.get(folded) or CLASS_ZH_TO_EN.get(cleaned)
     if en:
-        return _CLASS_BY_KEY.get(en.lower())
+        return by_key.get(en.lower())
     return None
 
 
@@ -467,6 +532,9 @@ __all__ = [
     "RUNE_CN_OVERRIDES",
     "RUNE_CN_TO_TW_BRIDGES",
     "ClassSpec",
+    "get_class_specs",
+    "get_passive_jewel_slots",
+    "get_quest_config_keys",
     "load_bundled_runes_gems",
     "resolve_class_spec",
     "resolve_jewel_base_from_metadata_id",

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import CrossGameHallucinationError
+from ..game_profile import get_valid_poe2_class_names
 
 _XML_NOTES_STRIP_RE = re.compile(r"<Notes\b[^>]*>[\s\S]*?</Notes>", re.IGNORECASE)
 _XML_ROOT_TAG_RE = re.compile(r"<\s*(PathOfBuilding2?)\b")
@@ -16,7 +17,8 @@ _XML_TARGET_VER_RE = re.compile(r'\btargetVersion\s*=\s*["\']([^"\']+)["\']')
 _XML_CLASS_RE = re.compile(r'<\s*Build\b[^>]*\bclassName\s*=\s*["\']([^"\']+)["\']')
 _XML_SLOT_RE = re.compile(r'<\s*Slot\b[^>]*\bname\s*=\s*["\']([^"\']+)["\']')
 
-POE1_ONLY_CLASSES: frozenset[str] = frozenset({"marauder", "duelist", "shadow", "templar", "scion"})
+POE1_ONLY_CLASSES: frozenset[str] = frozenset({"marauder", "templar", "scion"})
+POE2_1_0_SHARED_CLASSES: frozenset[str] = frozenset({"duelist", "shadow"})
 POE2_ONLY_CLASSES: frozenset[str] = frozenset({"warrior", "monk", "mercenary", "sorceress", "huntress", "druid"})
 
 
@@ -53,17 +55,27 @@ def validate_build_xml(
             if re.match(r"^(?:2|3)_\d+", tv.strip()):
                 raise CrossGameHallucinationError(
                     game="poe2", detected_game="poe1", trigger=f'treeVersion="{tv}"',
-                    error=f"Build spec uses PoE1 passive tree version `{tv}` (PoE2 uses `0_1`..`0_5+`).",
-                    remediation="Use `pob` for PoE1 3.x builds.",
+                    error=f"Build spec uses PoE1 passive tree version `{tv}` (PoE2 uses `0_x` / `1_x`).",
+                    remediation="Use `pob` for PoE1 2.x/3.x builds.",
                     equivalent_command=f"pob load{src_arg}", rule_id="XML_POE1_TREE_IN_POB2",
                 )
-        if class_name in POE1_ONLY_CLASSES:
-            raise CrossGameHallucinationError(
-                game="poe2", detected_game="poe1", trigger=f'className="{class_name}"',
-                error=f"Build uses PoE1 class `{class_name}` (not playable in PoE2 0.5.5).",
-                remediation="Use `pob` for PoE1 builds, or PoE2 classes (Warrior/Monk/Mercenary/Sorceress/Witch/Ranger/Huntress/Druid).",
-                equivalent_command=f"pob load{src_arg}", rule_id="XML_POE1_CLASS_IN_POB2",
-            )
+        if class_name:
+            dynamic_poe2_classes = get_valid_poe2_class_names()
+            if root_tag == "PathOfBuilding2":
+                allowed_classes = dynamic_poe2_classes | POE2_1_0_SHARED_CLASSES
+                blocked_class = class_name in POE1_ONLY_CLASSES and class_name not in allowed_classes
+            else:
+                blocked_class = (
+                    class_name in (POE1_ONLY_CLASSES | POE2_1_0_SHARED_CLASSES)
+                    and class_name not in dynamic_poe2_classes
+                )
+            if blocked_class:
+                raise CrossGameHallucinationError(
+                    game="poe2", detected_game="poe1", trigger=f'className="{class_name}"',
+                    error=f"Build uses PoE1-only class `{class_name}` (not in active PoE2 TreeData).",
+                    remediation="Use `pob` for PoE1 builds, or a playable PoE2 class.",
+                    equivalent_command=f"pob load{src_arg}", rule_id="XML_POE1_CLASS_IN_POB2",
+                )
         for sl in slots:
             if sl in ("Flask 3", "Flask 4", "Flask 5", "Graft 1", "Graft 2") or "Abyssal Socket" in sl:
                 raise CrossGameHallucinationError(
@@ -82,10 +94,10 @@ def validate_build_xml(
                 equivalent_command=f"pob2 import{src_arg}", rule_id="XML_POE2_ROOT_IN_POB1",
             )
         for tv in (*tree_versions, *target_versions):
-            if re.match(r"^0_\d+", tv.strip()):
+            if re.match(r"^(?:0|1)_\d+", tv.strip()):
                 raise CrossGameHallucinationError(
                     game="poe1", detected_game="poe2", trigger=f'treeVersion="{tv}"',
-                    error=f"Build uses PoE2 version `{tv}` (PoE1 uses `3_*`).",
+                    error=f"Build uses PoE2 version `{tv}` (PoE1 uses `2_*` / `3_*`).",
                     remediation="Load PoE2 builds with `pob2`.",
                     equivalent_command=f"pob2 import{src_arg}", rule_id="XML_POE2_TREE_IN_POB1",
                 )

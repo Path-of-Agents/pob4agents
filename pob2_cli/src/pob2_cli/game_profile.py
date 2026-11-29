@@ -12,10 +12,15 @@ Strict isolation invariants:
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+_LOG = logging.getLogger(__name__)
 
 GAME_ID: str = "poe2"
 GAME_NAME: str = "Path of Exile 2"
@@ -120,12 +125,17 @@ __all__ = [
     "XML_ROOT_TAG",
     "default_slot",
     "detect_checkout_pkg_root",
+    "discover_latest_tree_version",
     "env_str",
+    "get_valid_poe2_class_ids",
+    "get_valid_poe2_class_names",
     "has_runtime_data",
     "is_offline",
+    "load_poe2_classes_from_tree",
     "resolve_cache_dir",
     "resolve_data_dir_override",
     "resolve_engine_dir_override",
+    "resolve_game_dir_if_present",
     "resolve_runtime_dir",
     "stamp_game",
 ]
@@ -240,3 +250,192 @@ def resolve_data_dir_override() -> Path | None:
     """Return explicit external translation/data dir from ``POB2_DATA_DIR``."""
     raw = env_str(ENV_DATA_DIR)
     return Path(raw) if raw else None
+
+
+_TREE_DIR_VER_RE = re.compile(r"^(\d+)_(\d+)$")
+_LUA_CLASS_HEADER_RE = re.compile(r'(?:\[\s*"name"\s*\]|name)\s*=\s*"([^"]+)"')
+_LUA_INT_ID_RE = re.compile(r'(?:\[\s*"integerId"\s*\]|integerId)\s*=\s*(\d+)')
+
+
+def _to_game_dir(candidate: Path) -> Path | None:
+    if (candidate / ENGINE_SUBDIR / "TreeData").is_dir() or (candidate / ENGINE_SUBDIR / "Data").is_dir():
+        return candidate / ENGINE_SUBDIR
+    if (candidate / "TreeData").is_dir() or (candidate / "Data").is_dir():
+        return candidate
+    return None
+
+
+def resolve_game_dir_if_present(engine_dir: Path | None = None) -> Path | None:
+    """Locate an existing local PoB2 ``PoE2/`` game directory (for dynamic TreeData/Data reads)."""
+    candidates: list[Path] = []
+    if engine_dir is not None:
+        candidates.append(Path(engine_dir))
+    env_override = resolve_engine_dir_override()
+    if env_override is not None:
+        candidates.append(env_override)
+    candidates.append(resolve_runtime_dir() / "engine")
+    env_legacy = env_str(ENV_LEGACY_DIR)
+    if env_legacy:
+        candidates.append(Path(env_legacy))
+    for cand in candidates:
+        hit = _to_game_dir(cand)
+        if hit is not None:
+            return hit
+    return None
+
+
+def _tree_version_sort_key(ver: str) -> tuple[int, int]:
+    m = _TREE_DIR_VER_RE.match(ver.strip())
+    if m is None:
+        return (-1, -1)
+    return (int(m.group(1)), int(m.group(2)))
+
+
+def _find_tree_lua(game_dir: Path, tree_version: str | None = None) -> tuple[str, Path] | None:
+    td_root = game_dir / "TreeData"
+    if not td_root.is_dir():
+        return None
+    if tree_version:
+        direct = td_root / tree_version.strip() / "tree.lua"
+        if direct.is_file():
+            return (tree_version.strip(), direct)
+    best: tuple[tuple[int, int], str, Path] | None = None
+    try:
+        entries = list(td_root.iterdir())
+    except OSError as exc:
+        _LOG.debug("Could not list TreeData dir %s: %s", td_root, exc)
+        return None
+    for sub in entries:
+        if not sub.is_dir():
+            continue
+        key = _tree_version_sort_key(sub.name)
+        if key[0] < 0:
+            continue
+        lua_path = sub / "tree.lua"
+        if lua_path.is_file() and (best is None or key > best[0]):
+            best = (key, sub.name, lua_path)
+    return (best[1], best[2]) if best is not None else None
+
+
+def discover_latest_tree_version(engine_dir: Path | None = None, *, default: str = "0_5") -> str:
+    """Return latest local ``TreeData/<ver>/tree.lua`` version (e.g. ``1_0``), falling back to ``default``."""
+    game_dir = resolve_game_dir_if_present(engine_dir)
+    if game_dir is None:
+        return default
+    found = _find_tree_lua(game_dir)
+    return found[0] if found is not None else default
+
+
+def _extract_lua_table_body(text: str, key: str) -> str | None:
+    pat = re.compile(rf'(?:\[\s*"{re.escape(key)}"\s*\]|\b{re.escape(key)}\b)\s*=\s*\{{')
+    m = pat.search(text)
+    if m is None:
+        return None
+    start = m.end() - 1
+    depth = 0
+    in_str = False
+    escaped = False
+    for idx in range(start, len(text)):
+        ch = text[idx]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1 : idx]
+    return None
+
+
+def _split_top_level_lua_entries(table_body: str) -> list[str]:
+    entries: list[str] = []
+    depth = 0
+    in_str = False
+    escaped = False
+    entry_start: int | None = None
+    for idx, ch in enumerate(table_body):
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                entry_start = idx + 1
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and entry_start is not None:
+                entries.append(table_body[entry_start:idx])
+                entry_start = None
+    return entries
+
+
+@lru_cache(maxsize=8)
+def _parse_classes_from_tree_lua(lua_path_str: str, mtime_ns: int) -> dict[int, str]:
+    _ = mtime_ns
+    try:
+        text = Path(lua_path_str).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        _LOG.debug("Could not read tree.lua %s: %s", lua_path_str, exc)
+        return {}
+    body = _extract_lua_table_body(text, "classes")
+    if not body:
+        return {}
+    out: dict[int, str] = {}
+    for entry in _split_top_level_lua_entries(body):
+        # Strip nested ascendancies block before matching top-level class name/integerId
+        asc_body = _extract_lua_table_body(entry, "ascendancies")
+        head = entry.replace(asc_body, "") if asc_body else entry
+        name_m = _LUA_CLASS_HEADER_RE.search(head)
+        id_m = _LUA_INT_ID_RE.search(head)
+        if name_m and id_m:
+            out[int(id_m.group(1))] = name_m.group(1).strip()
+    return out
+
+
+def load_poe2_classes_from_tree(
+    engine_dir: Path | None = None,
+    *,
+    tree_version: str | None = None,
+) -> dict[int, str]:
+    """Load ``integerId -> className`` dynamically from local ``TreeData/*/tree.lua`` with safe fallback."""
+    game_dir = resolve_game_dir_if_present(engine_dir)
+    if game_dir is not None:
+        found = _find_tree_lua(game_dir, tree_version=tree_version)
+        if found is not None:
+            try:
+                st_mtime = found[1].stat().st_mtime_ns
+            except OSError as exc:
+                _LOG.debug("Could not stat tree.lua %s: %s", found[1], exc)
+                st_mtime = 0
+            parsed = _parse_classes_from_tree_lua(str(found[1]), st_mtime)
+            if parsed:
+                return dict(parsed)
+    return dict(POE2_CLASS_NAMES)
+
+
+def get_valid_poe2_class_ids(engine_dir: Path | None = None) -> tuple[int, ...]:
+    """Return valid PoE2 class integer IDs (union of dynamic ``TreeData`` and fallback profile)."""
+    merged = set(POE2_CLASS_IDS) | set(load_poe2_classes_from_tree(engine_dir).keys())
+    return tuple(sorted(merged))
+
+
+def get_valid_poe2_class_names(engine_dir: Path | None = None) -> frozenset[str]:
+    """Return lowercase valid PoE2 class names from dynamic ``TreeData`` (falling back to bundled 0.5.5)."""
+    names = {nm.lower() for nm in load_poe2_classes_from_tree(engine_dir).values() if nm}
+    return frozenset(names)

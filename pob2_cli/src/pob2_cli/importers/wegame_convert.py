@@ -11,14 +11,15 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from ..errors import DaemonRequestError
+from ..game_profile import discover_latest_tree_version
 from ..guardrails import validate_build_xml
 from .wegame_item_render import render_wegame_item_text
 from .wegame_tables import (
-    DEFAULT_QUEST_BOOLEAN_KEYS,
-    DEFAULT_QUEST_OPTION_KEYS,
     EQUIPMENT_SLOT_MAP,
     PASSIVE_JEWEL_SLOTS,
     ClassSpec,
+    get_passive_jewel_slots,
+    get_quest_config_keys,
     resolve_class_spec,
     resolve_jewel_base_from_metadata_id,
 )
@@ -92,12 +93,17 @@ def _parse_jewel_data(raw_jewel_data: str) -> list[dict[str, Any]]:
     return [entry for entry in parsed if isinstance(entry, dict)]
 
 
-def _resolve_jewel_node_id(socket_id: str) -> int | None:
-    """Resolve `PassiveJewel_<n>` via exact 31-row table or direct numeric tree nodeId."""
+def _resolve_jewel_node_id(
+    socket_id: str,
+    *,
+    jewel_slots: dict[int, int] | None = None,
+) -> int | None:
+    """Resolve `PassiveJewel_<n>` via dynamic TreeData slots (or fallback table) or direct numeric nodeId."""
     s = (socket_id or "").strip()
     m = _PASSIVE_JEWEL_RE.match(s)
     if m is not None:
-        return PASSIVE_JEWEL_SLOTS.get(int(m.group(1)))
+        table = jewel_slots if jewel_slots is not None else PASSIVE_JEWEL_SLOTS
+        return table.get(int(m.group(1)))
     if s.isdigit():
         return int(s)
     return None
@@ -225,6 +231,7 @@ def _format_pob2_xml(
     *,
     spec: ClassSpec,
     level: int,
+    tree_version: str,
     nodes: list[int],
     ws1: list[int],
     ws2: list[int],
@@ -234,6 +241,8 @@ def _format_pob2_xml(
     slot_bindings: list[tuple[str, int]],
     use_second_ws: bool,
     skill_groups: list[list[dict[str, Any]]],
+    quest_boolean_keys: tuple[str, ...],
+    quest_option_keys: tuple[str, ...],
     quest_mods: list[str],
     warnings: list[str],
 ) -> str:
@@ -250,7 +259,8 @@ def _format_pob2_xml(
     asc_internal = spec.ascendancy_internal_id or "nil"
     lines.append('\t<Tree activeSpec="1">')
     lines.append(
-        f'\t\t<Spec treeVersion="0_5" classId="{spec.class_id}" classInternalId="{spec.class_id}" '
+        f'\t\t<Spec treeVersion={_pob2_xml_attr(tree_version)} classId="{spec.class_id}" '
+        f'classInternalId="{spec.class_id}" '
         f'ascendClassId="{spec.ascend_id}" secondaryAscendClassId="nil" '
         f'ascendancyInternalId={_pob2_xml_attr(asc_internal)} nodes="{_csv(nodes)}" masteryEffects="">'
     )
@@ -289,9 +299,9 @@ def _format_pob2_xml(
 
     lines.append('\t<Config activeConfigSet="1">')
     lines.append('\t\t<ConfigSet id="1" title="Default">')
-    for q_key in DEFAULT_QUEST_BOOLEAN_KEYS:
+    for q_key in quest_boolean_keys:
         lines.append(f'\t\t\t<Input name={_pob2_xml_attr(q_key)} boolean="false"/>')
-    for q_key in DEFAULT_QUEST_OPTION_KEYS:
+    for q_key in quest_option_keys:
         lines.append(f'\t\t\t<Input name={_pob2_xml_attr(q_key)} string=""/>')
     if quest_mods:
         # Keep literal newlines in string="..." for PoE2/lua/xml.lua decodeContent compatibility.
@@ -327,8 +337,10 @@ def convert_wegame_bundle_to_pob2_xml(
     *,
     translator: WeGameTranslator | None = None,
     data_dir: Path | None = None,
+    engine_dir: Path | None = None,
+    tree_version: str | None = None,
 ) -> WeGameImportResult:
-    """Convert a sanitized v1 WeGame share bundle into a validated PoB2 0.5.5 XML build."""
+    """Convert a sanitized v1 WeGame share bundle into a validated PoB2 XML build."""
     if not isinstance(bundle, dict) or bundle.get("format") != "wegame" or bundle.get("version") != 1:
         raise DaemonRequestError("Unsupported WeGame bundle: expected format='wegame', version=1.")
 
@@ -338,7 +350,20 @@ def convert_wegame_bundle_to_pob2_xml(
     level = role.get("level")
     if not isinstance(level, int) or isinstance(level, bool) or not (1 <= level <= 100):
         raise DaemonRequestError(f"Unsupported WeGame character level: {level!r}.")
-    class_spec = resolve_class_spec(str(role.get("class_name") or ""))
+
+    tree_obj = bundle.get("talent_tree") if isinstance(bundle.get("talent_tree"), dict) else {}
+    raw_tree_ver = (
+        tree_version
+        or (str(tree_obj.get("tree_version") or "").strip() if isinstance(tree_obj, dict) else "")
+        or str(bundle.get("tree_version") or "").strip()
+    )
+    eff_tree_version = raw_tree_ver or discover_latest_tree_version(engine_dir)
+
+    class_spec = resolve_class_spec(
+        str(role.get("class_name") or ""),
+        engine_dir=engine_dir,
+        tree_version=eff_tree_version,
+    )
     if class_spec is None:
         raise DaemonRequestError(f"Unknown PoE2 class/ascendancy in WeGame bundle: {role.get('class_name')!r}.")
 
@@ -346,8 +371,9 @@ def convert_wegame_bundle_to_pob2_xml(
     is_shaman = class_spec.ascendancy_name == "Shaman"
     warnings: set[str] = set()
 
-    tree_obj = bundle.get("talent_tree") if isinstance(bundle.get("talent_tree"), dict) else {}
     nodes, ws1, ws2, attr_nodes, quest_mods = _parse_tree_section(tree_obj, tr, warnings)
+    jewel_slot_map = get_passive_jewel_slots(engine_dir=engine_dir, tree_version=eff_tree_version)
+    quest_bool_keys, quest_opt_keys = get_quest_config_keys(engine_dir=engine_dir)
 
     items: list[tuple[int, str]] = []
     slot_bindings: list[tuple[str, int]] = []
@@ -376,7 +402,7 @@ def convert_wegame_bundle_to_pob2_xml(
         if not isinstance(jewel, dict):
             continue
         sock_id = str(entry.get("socket_id") or "")
-        node_id = _resolve_jewel_node_id(sock_id)
+        node_id = _resolve_jewel_node_id(sock_id, jewel_slots=jewel_slot_map)
         if node_id is None:
             warnings.add(f"Unknown jewel socket: {sock_id}")
             continue
@@ -408,6 +434,11 @@ def convert_wegame_bundle_to_pob2_xml(
     warnings.add(
         "Check main skill, combat configuration, and resistance cap/overcap buffer penalty before comparing upgrades."
     )
+    if skill_groups:
+        warnings.add(
+            "WeGame API 不导出常驻精魂开关态，请核对已启用光环 "
+            "(WeGame API does not export persistent Spirit aura toggle states; verify enabled auras)."
+        )
     use_second_ws = has_swap_weapon or bool(ws2)
     if use_second_ws:
         warnings.add("WeGame does not export skill weapon-set bindings; assign WS1/WS2 bindings on the Skills tab.")
@@ -416,6 +447,7 @@ def convert_wegame_bundle_to_pob2_xml(
     xml = _format_pob2_xml(
         spec=class_spec,
         level=level,
+        tree_version=eff_tree_version,
         nodes=nodes,
         ws1=ws1,
         ws2=ws2,
@@ -425,6 +457,8 @@ def convert_wegame_bundle_to_pob2_xml(
         slot_bindings=slot_bindings,
         use_second_ws=use_second_ws,
         skill_groups=skill_groups,
+        quest_boolean_keys=quest_bool_keys,
+        quest_option_keys=quest_opt_keys,
         quest_mods=quest_mods,
         warnings=sorted_warnings,
     )

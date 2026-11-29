@@ -8,7 +8,8 @@ import logging
 from typing import Any, Protocol
 
 from ..analyzer.version_stamp import attach_version_stamp
-from ..bridge_protocol import BridgeError, encode_xml_share_code
+from ..bridge_protocol import BridgeError, decode_share_code_xml, encode_xml_share_code
+from ..comparator.tree_diff import compute_tree_diff
 from ..errors import DaemonRequestError
 from ..game_profile import GAME_ID
 from ..guardrails import (
@@ -406,6 +407,24 @@ def run_what_if(
     )
 
 
+def _export_worker_xml(worker: _RpcWorker) -> str:
+    try:
+        res = worker.call("save_xml", {})
+        if isinstance(res, dict):
+            xml_txt = str(res.get("xml") or "").strip()
+            if xml_txt.startswith("<"):
+                return xml_txt
+        code_res = worker.call("export_code", {})
+        if isinstance(code_res, dict):
+            code = str(code_res.get("code") or "")
+            decoded = decode_share_code_xml(code)
+            if decoded:
+                return decoded
+    except (BridgeError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        _LOG.debug("Could not export worker XML for passive tree diff: %s", exc)
+    return ""
+
+
 def diff_against_source(
     worker: Any,
     *,
@@ -416,12 +435,19 @@ def diff_against_source(
     resolved = resolve_poe2_build_source(source=source, xml_code=xml_code, data_dir=getattr(worker, "data_dir", None))
     target_code = resolved.code or encode_xml_share_code(resolved.xml)
     with BuildTransaction(worker, scope=BuildScope.REPLACES_BUILD, will_commit=False) as tx:
+        before_xml = _export_worker_xml(worker)
         before_digest = capture_digest(worker)
         worker.call("import_code", {"code": target_code, "mode": "replace"})
         after_digest = capture_digest(worker)
         diff = diff_digest(before_digest, after_digest)
         tx.rollback()
     info = before_digest.get("buildInfo") or {}
+    tree_diff = compute_tree_diff(
+        before_xml,
+        resolved.xml,
+        engine_dir=getattr(worker, "pob_root", None),
+        char_level=info.get("level") if isinstance(info.get("level"), int) else None,
+    )
     return attach_version_stamp(
         {
             "game": GAME_ID,
@@ -442,6 +468,7 @@ def diff_against_source(
                 "spirit": after_digest.get("spirit", 0.0),
             },
             "diff": diff,
+            "treeDiff": tree_diff,
         },
         pob2_version=getattr(worker, "pob_version", None),
         tree_version=info.get("treeVersion"),

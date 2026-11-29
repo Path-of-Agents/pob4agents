@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from .compare import compare_builds
+from .tree_diff import compute_tree_diff
 from .uniques import normalize_slot_arg, rank_uniques
 
-__all__ = ["compare_builds", "normalize_slot_arg", "rank_uniques"]
+__all__ = ["compare_builds", "compute_tree_diff", "normalize_slot_arg", "rank_uniques"]

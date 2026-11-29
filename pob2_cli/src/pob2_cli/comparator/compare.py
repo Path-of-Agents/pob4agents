@@ -14,6 +14,7 @@ from ..game_profile import GAME_ID
 from ..importers.share_urls import resolve_poe2_build_source
 from ..snapshot import BuildScope, BuildTransaction, capture_digest
 from ..snapshot.helpers import finite_float
+from .tree_diff import compute_tree_diff
 
 _DIMENSION_LABELS: dict[str, tuple[str, str]] = {
     "items": ("Items", "装备"),
@@ -212,6 +213,12 @@ def compare_builds(
         row["rank"] = rank_i
 
     info = main_digest.get("buildInfo") or {}
+    tree_diff = compute_tree_diff(
+        main_xml,
+        ref_xml,
+        engine_dir=getattr(main_worker, "pob_root", None),
+        char_level=info.get("level") if isinstance(info.get("level"), int) else None,
+    )
     return attach_version_stamp(
         {
             "game": GAME_ID,
@@ -240,6 +247,7 @@ def compare_builds(
             },
             "topBottleneck": dimensions[0]["dimension"] if dimensions else None,
             "dimensions": dimensions,
+            "treeDiff": tree_diff,
         },
         pob2_version=getattr(main_worker, "pob_version", None),
         tree_version=info.get("treeVersion"),

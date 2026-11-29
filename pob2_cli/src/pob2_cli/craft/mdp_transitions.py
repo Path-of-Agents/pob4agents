@@ -132,9 +132,14 @@ def _rare_surgery_actions(
                 ):
                     if (c := _lever_cost(cache, lv.name, omens)) is None:
                         continue
+                    frac_locked = (
+                        st.has_fractured_target
+                        and bool(st.hit_mask & 1)
+                        and (side_only is None or targets[0].affix_side == side_only)
+                    )
                     rem_p = st.n_pref if side_only != AffixSide.SUFFIX else 0
                     rem_s = st.n_suff if side_only != AffixSide.PREFIX else 0
-                    rem_tot = rem_p + rem_s
+                    rem_tot = rem_p + rem_s - (1 if frac_locked else 0)
                     if rem_tot <= 0:
                         continue
                     dist = []
@@ -144,6 +149,8 @@ def _rare_surgery_actions(
                         dist.append((MdpState(st.rarity, st.hit_mask | (1 << idx), st.n_pref + int(is_p), st.n_suff - 1 + int(not is_p), True, st.has_desecrated, st.has_fractured_target, st.has_abyss_mark), junk_s / rem_tot))
                     for h_i, ht in enumerate(targets):
                         if not (st.hit_mask & (1 << h_i)) or (side_only and ht.affix_side != side_only):
+                            continue
+                        if st.has_fractured_target and h_i == 0:
                             continue
                         dp = 1 if ht.affix_side == AffixSide.PREFIX else 0
                         np2, ns2 = st.n_pref - dp + int(is_p), st.n_suff - (1 - dp) + int(not is_p)

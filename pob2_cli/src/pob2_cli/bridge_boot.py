@@ -18,14 +18,17 @@ from .bridge_protocol import (
     rpc_rejection,
 )
 from .errors import DaemonRequestError
-from .game_profile import ENV_LANG, ENV_PROXY, POE2_CLASS_IDS
+from .game_profile import (
+    ENV_LANG,
+    ENV_PROXY,
+    get_valid_poe2_class_ids,
+    load_poe2_classes_from_tree,
+)
 from .updater import get_runtime_dir, get_shared_cache_dir
 
 _LOG = logging.getLogger(__name__)
 RawCall = Callable[[str, dict[str, Any], float], dict[str, Any]]
 
-_VALID_POE2_CLASS_ID_SET: frozenset[int] = frozenset(POE2_CLASS_IDS)
-_POE2_CLASS_LABELS = "1=Witch, 2=Ranger, 6=Warrior, 7=Sorceress, 8=Huntress, 9=Mercenary, 10=Monk, 11=Druid"
 _SPEC_CLASS_ID_RE = re.compile(r"<\s*Spec\b[^>]*\bclassId\s*=\s*[\"']([^\"']*)[\"']", re.IGNORECASE)
 _LUA_LOC_PREFIX_RE = re.compile(r"(?:[A-Za-z]:)?[^\s:]+?\.lua:\d+:\s*")
 _PARAMS_REQUIRED_RE = re.compile(
@@ -110,8 +113,8 @@ def wrap_rpc_rejection(method: str, err_obj: Any) -> BridgeRejectedError:
     return BridgeRejectedError(clean_msg, code=exc.code, kind="request" if is_req else exc.kind)
 
 
-def validate_poe2_spec_class_ids(code_or_xml: str) -> None:
-    """Validate `<Spec classId="...">` against PoE2's 8 valid class IDs `{1,2,6,7,8,9,10,11}` before engine import."""
+def validate_poe2_spec_class_ids(code_or_xml: str, *, engine_dir: Path | None = None) -> None:
+    """Validate `<Spec classId="...">` against active PoE2 TreeData class IDs before engine import."""
     xml_text = decode_share_code_xml(code_or_xml)
     if not xml_text or "<Spec" not in xml_text:
         return
@@ -125,18 +128,22 @@ def validate_poe2_spec_class_ids(code_or_xml: str) -> None:
     except ET.ParseError:
         found_ids.extend(m.group(1).strip() for m in _SPEC_CLASS_ID_RE.finditer(xml_text) if m.group(1).strip())
 
+    valid_ids = frozenset(get_valid_poe2_class_ids(engine_dir))
+    class_map = load_poe2_classes_from_tree(engine_dir)
+    labels = ", ".join(f"{cid}={class_map.get(cid, f'Class{cid}')}" for cid in sorted(valid_ids))
+
     for cid_str in found_ids:
         try:
             cid_val = int(cid_str)
         except ValueError:
             raise DaemonRequestError(
                 f"[POE2-INVALID-CLASS-ID] Invalid PoE2 passive tree classId={cid_str!r}; "
-                f"valid PoE2 classIds are {_POE2_CLASS_LABELS}."
+                f"valid PoE2 classIds are {labels}."
             ) from None
-        if cid_val not in _VALID_POE2_CLASS_ID_SET:
+        if cid_val not in valid_ids:
             raise DaemonRequestError(
                 f"[POE2-INVALID-CLASS-ID] Invalid PoE2 passive tree classId={cid_val}; "
-                f"valid PoE2 classIds are {_POE2_CLASS_LABELS}."
+                f"valid PoE2 classIds are {labels}."
             )
 
 

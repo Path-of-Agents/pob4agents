@@ -121,6 +121,72 @@ def format_uniques_md(payload: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _fmt_node_list(nodes: list[object], *, limit: int = 12) -> str:
+    parts: list[str] = []
+    for item in nodes[:limit]:
+        if isinstance(item, dict):
+            nid = item.get("id")
+            label = item.get("displayName") or item.get("name") or f"Node {nid}"
+            asc_tag = " [Asc]" if item.get("isAscendancy") is True else ""
+            parts.append(f"{label} ({nid}){asc_tag}")
+    if len(nodes) > limit:
+        parts.append(f"... (+{len(nodes) - limit} more)")
+    return ", ".join(parts) if parts else "none"
+
+
+def _format_tree_diff_lines(tree_diff: object) -> list[str]:
+    if not isinstance(tree_diff, dict):
+        return []
+    removed = tree_diff.get("removedNodes") or []
+    added = tree_diff.get("addedNodes") or []
+    ws = tree_diff.get("weaponSets") or {}
+    set1 = ws.get("set1") if isinstance(ws, dict) else {}
+    set2 = ws.get("set2") if isinstance(ws, dict) else {}
+    mode_changes = ws.get("allocModeChanges") if isinstance(ws, dict) else []
+    respec = tree_diff.get("respecCost") or {}
+
+    lines = [
+        "\n### Passive Tree Diff",
+        f"- Removed ({len(removed)}): {_fmt_node_list(removed)}",
+        f"- Added ({len(added)}): {_fmt_node_list(added)}",
+    ]
+    if isinstance(set1, dict):
+        s1_rem = set1.get("removed") or []
+        s1_add = set1.get("added") or []
+        if s1_rem or s1_add:
+            lines.append(
+                f"- WS1 (set1): -{len(s1_rem)} [{_fmt_node_list(s1_rem, limit=6)}] | "
+                f"+{len(s1_add)} [{_fmt_node_list(s1_add, limit=6)}]"
+            )
+    if isinstance(set2, dict):
+        s2_rem = set2.get("removed") or []
+        s2_add = set2.get("added") or []
+        if s2_rem or s2_add:
+            lines.append(
+                f"- WS2 (set2): -{len(s2_rem)} [{_fmt_node_list(s2_rem, limit=6)}] | "
+                f"+{len(s2_add)} [{_fmt_node_list(s2_add, limit=6)}]"
+            )
+    if isinstance(mode_changes, list) and mode_changes:
+        mc_parts = [
+            f"{m.get('displayName') or m.get('id')} ({m.get('id')}): mode {m.get('beforeMode')}->{m.get('afterMode')}"
+            for m in mode_changes[:8]
+            if isinstance(m, dict)
+        ]
+        if len(mode_changes) > 8:
+            mc_parts.append(f"... (+{len(mode_changes) - 8} more)")
+        lines.append(f"- Weapon-Set Mode Changes ({len(mode_changes)}): {', '.join(mc_parts)}")
+    if isinstance(respec, dict):
+        if respec.get("available"):
+            lines.append(
+                f"- Respec Cost (Lv {respec.get('level')}): {int(respec.get('totalGold') or 0):,} Gold "
+                f"({respec.get('normalNodesRemoved', 0)} normal x1 + {respec.get('ascendancyNodesRemoved', 0)} asc x5 "
+                f"@ {int(respec.get('unitPrice') or 0):,} Gold/pt)"
+            )
+        else:
+            lines.append(f"- Respec Cost: unavailable ({respec.get('reason') or 'missing goldRespecPrices'})")
+    return lines
+
+
 def format_compare_md(payload: dict[str, Any]) -> str:
     m, r, g = payload.get("main") or {}, payload.get("ref") or {}, payload.get("gap") or {}
     lines = [
@@ -135,6 +201,7 @@ def format_compare_md(payload: dict[str, Any]) -> str:
     ]
     if rows:
         lines.append(tabulate(rows, headers=["Rank", "Dimension", "dDPS%", "dEHP%"], tablefmt="github"))
+    lines.extend(_format_tree_diff_lines(payload.get("treeDiff")))
     return "\n".join(lines)
 
 
@@ -148,6 +215,7 @@ def format_what_if_md(payload: dict[str, Any]) -> str:
     if deltas:
         rows = [[d.get("label"), d.get("beforeStr"), d.get("afterStr"), d.get("deltaStr")] for d in deltas[:15]]
         lines.append(tabulate(rows, headers=["Stat", "Before", "After", "Delta"], tablefmt="github"))
+    lines.extend(_format_tree_diff_lines(payload.get("treeDiff")))
     return "\n".join(lines)
 
 

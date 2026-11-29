@@ -69,6 +69,33 @@ def _detect_and_fix_2401_spirit(worker: Any, *, auto_fix: bool) -> tuple[list[di
             )
 
     if not off_set_indices:
+        is_wegame = False
+        try:
+            notes_raw = str((worker.call("get_notes", {}) or {}).get("text") or "")
+            is_wegame = "WeGame PoE2 CN Import" in notes_raw
+        except (RuntimeError, OSError, ValueError) as exc:
+            _LOG.debug("Post-load negative-Spirit notes check skipped: %s", exc)
+        fixups.append(
+            {
+                "issue": "spirit_negative_active_set",
+                "kind": "negative_spirit_active_set",
+                "activeWeaponSet": active_ws,
+                "spiritTotal": spirit_total,
+                "spiritUnreserved": spirit_unres,
+                "isWeGameImport": is_wegame,
+                "autoFixed": False,
+            }
+        )
+        if is_wegame:
+            warnings.append(
+                f"[spirit-negative] SpiritUnreserved={spirit_unres:.0f} (Spirit={spirit_total:.0f}): "
+                "WeGame API 不导出常驻精魂开关态，请核对已启用光环。"
+            )
+        else:
+            warnings.append(
+                f"[spirit-negative] SpiritUnreserved={spirit_unres:.0f} (Spirit={spirit_total:.0f}): "
+                "主武器套常驻精魂为负，请核对已启用光环（WeGame API 不导出常驻精魂开关态，请核对已启用光环）。"
+            )
         return fixups, warnings
 
     disabled_groups: list[dict[str, Any]] = []
