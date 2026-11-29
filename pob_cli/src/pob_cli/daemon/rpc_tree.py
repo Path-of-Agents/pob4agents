@@ -47,9 +47,18 @@ def _h_tree_prune(_m: DaemonManager, params: dict[str, Any], w: BridgeWorker) ->
         max_branch_pts=int(params["max_branch_pts"])
         if params.get("max_branch_pts") is not None
         else (int(params["maxBranchPts"]) if params.get("maxBranchPts") is not None else 5),
-        sort_by=str(params.get("sort") or "dps"),
+        sort_by=str(params.get("sort") or "worst"),
         include_unsafe=bool(params.get("include_unsafe", params.get("includeUnsafe", False))),
         target_slot=str(params.get("target") or getattr(w, "slot_name", None) or "main"),
+        **{
+            kw: float(params[key])
+            for key, kw in (
+                ("max_dps_loss", "max_dps_loss_pct"),
+                ("max_ehp_loss", "max_ehp_loss_pct"),
+                ("max_regen_loss", "max_regen_loss_pct"),
+            )
+            if params.get(key) is not None
+        },
     )
 
 

@@ -62,6 +62,10 @@ local STAT_KEYS = {
 	"ColdMaximumHitTaken",
 	"LightningMaximumHitTaken",
 	"ChaosMaximumHitTaken",
+	"Armour",
+	"Evasion",
+	"BlockChance",
+	"SpellBlockChance",
 }
 
 local function finite_num(v)

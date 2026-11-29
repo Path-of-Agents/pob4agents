@@ -22,13 +22,21 @@ def format_tree_prune_markdown(res: dict[str, Any], *, include_unsafe: bool = Fa
     dps_key = res.get("dpsKey") or "CombinedDPS"
     safe = res.get("safeBranches") or []
     unsafe = res.get("unsafeBranches") or []
+    unverified = res.get("unverifiedBranches") or []
+    limits = res.get("lossLimits") or {}
     elapsed = res.get("elapsedMs")
     time_tag = f" | `{elapsed:.0f}ms`" if isinstance(elapsed, (int, float)) else ""
 
     lines: list[str] = [
         f"### Passive Tree Prune Candidates (`{dps_key}` base `{fmt_num(res.get('baseDps'))}`, EHP `{fmt_num(res.get('baseEhp'))}`, sort: `{res.get('sort', 'dps')}`, max `{res.get('maxBranchPts', 5)}` pts{time_tag})",
-        f"- **Evaluated**: `{res.get('evaluatedCount', 0)}` branches (`{res.get('safeCount', 0)}` safe, `{res.get('unsafeCount', 0)}` unsafe)",
+        f"- **Evaluated**: `{res.get('evaluatedCount', 0)}` branches (`{res.get('safeCount', 0)}` safe, "
+        f"`{res.get('unverifiedCount', 0)}` unverified, `{res.get('unsafeCount', 0)}` unsafe)",
     ]
+    if limits:
+        lines.append(
+            f"- **Loss limits**: DPS `{limits.get('dpsPct')}%`, EHP / any max hit `{limits.get('ehpPct')}%`, "
+            f"life regen `{limits.get('lifeRegenPct')}%` (a larger loss is unsafe)"
+        )
 
     def _rows(items: list[dict[str, Any]]) -> list[list[Any]]:
         out: list[list[Any]] = []
@@ -36,7 +44,13 @@ def format_tree_prune_markdown(res: dict[str, Any], *, include_unsafe: bool = Fa
             lbl = strip_pob_escapes(str(b.get("labelZh") or b.get("label") or "-"))
             gr = b.get("guardrails") or {}
             viols = gr.get("violations") or []
-            status = "SAFE" if b.get("safe") else f"[UNSAFE: {'; '.join(viols)}]"
+            if b.get("status") == "unverified":
+                status = "UNVERIFIED"
+            else:
+                status = "SAFE" if b.get("safe") else f"[UNSAFE: {'; '.join(viols)}]"
+            variants = int(b.get("variantCount") or 1)
+            if variants > 1:
+                lbl = f"{lbl} (+{variants - 1} variants)"
             out.append(
                 [
                     idx,
@@ -59,11 +73,19 @@ def format_tree_prune_markdown(res: dict[str, Any], *, include_unsafe: bool = Fa
     else:
         lines.append("\n#### Safe Prunable Branches\n- _(No safe prunable branches within point limit.)_")
 
+    if unverified:
+        lines.append(
+            "\n#### Unverified Branches (no stat PoB reports changed)\n"
+            "- PoB does not model what these nodes do (e.g. cannot be crit, stun threshold, on-hit charges). "
+            "Zero measured loss is not proof the points are free: check each node by hand."
+        )
+        lines.append(render_table(headers, _rows(unverified)))
+
     if include_unsafe and unsafe:
         lines.append("\n#### Unsafe Branches (Guardrail Violations)")
         lines.append(render_table(headers, _rows(unsafe)))
     elif unsafe:
-        lines.append(f"\n_({len(unsafe)} unsafe branch(es) hidden due to attribute/resist/reservation/sustain/build-lock/cliff guardrails; pass `--include-unsafe` to inspect.)_")
+        lines.append(f"\n_({len(unsafe)} unsafe branch(es) hidden due to DPS/EHP/regen loss or attribute/resist/reservation/sustain/build-lock/cliff guardrails; pass `--include-unsafe` to inspect.)_")
 
     return "\n".join(lines)
 

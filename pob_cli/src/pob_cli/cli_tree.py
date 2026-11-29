@@ -276,10 +276,34 @@ def _cmd_tree_inspect_pos(
 @click.option(
     "--sort",
     "sort_by",
-    type=click.Choice(["dps", "ehp", "pts"], case_sensitive=False),
-    default="dps",
+    type=click.Choice(["worst", "dps", "ehp", "pts"], case_sensitive=False),
+    default="worst",
     show_default=True,
-    help="Sort safe branches by lowest ΔDPS%/pt (`dps`), lowest ΔEHP%/pt (`ehp`), or most points freed (`pts`).",
+    help="Sort by the larger of ΔDPS%/pt and ΔEHP%/pt (`worst`), ΔDPS%/pt only (`dps`), ΔEHP%/pt only (`ehp`), or most points freed (`pts`).",
+)
+@click.option(
+    "--max-dps-loss",
+    "max_dps_loss",
+    type=click.FloatRange(min=0.0),
+    default=5.0,
+    show_default=True,
+    help="A branch that costs more than this % of DPS is unsafe.",
+)
+@click.option(
+    "--max-ehp-loss",
+    "max_ehp_loss",
+    type=click.FloatRange(min=0.0),
+    default=5.0,
+    show_default=True,
+    help="A branch that costs more than this % of TotalEHP or of any damage type's max hit is unsafe.",
+)
+@click.option(
+    "--max-regen-loss",
+    "max_regen_loss",
+    type=click.FloatRange(min=0.0),
+    default=10.0,
+    show_default=True,
+    help="A branch that costs more than this % of life regen is unsafe.",
 )
 @click.option(
     "--include-unsafe",
@@ -298,13 +322,16 @@ def cmd_tree_prune(
     top: int,
     max_branch_pts: int,
     sort_by: str,
+    max_dps_loss: float,
+    max_ehp_loss: float,
+    max_regen_loss: float,
     include_unsafe: bool,
     target: str,
     as_json: bool,
     compact: bool,
     out_path: str | None,
 ) -> None:
-    """Rank connectivity-preserving passive branches by lowest DPS/EHP loss per freed point (<0.5s)."""
+    """Rank connectivity-preserving passive branches by lowest DPS/EHP loss per freed point; >5% DPS/EHP loss is unsafe."""
     from click.core import ParameterSource
 
     from .formatters.tree_prune_md import format_tree_prune_markdown
@@ -324,6 +351,9 @@ def cmd_tree_prune(
             "top": top,
             "max_branch_pts": max_branch_pts,
             "sort": sort_by.lower(),
+            "max_dps_loss": max_dps_loss,
+            "max_ehp_loss": max_ehp_loss,
+            "max_regen_loss": max_regen_loss,
             "include_unsafe": include_unsafe,
         },
         timeout=90.0,

@@ -10,6 +10,16 @@ from ..bridge_client import BridgeWorker
 from ..game_data.tree_graph import PrunableBranch, build_passive_graph, find_prunable_branches
 from ..snapshot import _call_batch
 from .agnostic_lock import AGNOSTIC_BRICK_CAUTION, THE_AGNOSTIC_NODE_ID, has_agnostic_cws_loop
+from .prune_loss import (
+    DEFAULT_MAX_DPS_LOSS_PCT,
+    DEFAULT_MAX_EHP_LOSS_PCT,
+    DEFAULT_MAX_REGEN_LOSS_PCT,
+    branch_has_stats,
+    collapse_variants,
+    evaluate_loss_guardrails,
+    has_measurable_change,
+    sort_key_for_branch,
+)
 from .tree_sockets import enrich_tree_sockets
 
 _DEFAULT_MIN_EVAL_CANDIDATES = 36
@@ -225,34 +235,24 @@ def _branch_label(br: PrunableBranch, nodes: dict[int, dict[str, Any]]) -> tuple
     return " + ".join(names_en), (" + ".join(names_zh) if names_zh else None)
 
 
-def _sort_key_for_branch(entry: dict[str, Any], sort_by: str) -> tuple[Any, ...]:
-    is_empty = 0 if entry.get("kind") == "empty_socket" else 1
-    dps_pt = float(entry.get("dpsPctPerPt") or 0.0)
-    ehp_pt = float(entry.get("ehpPctPerPt") or 0.0)
-    pts = int(entry.get("points") or 1)
-    # Least loss (highest signed Δ%/pt; negative loss = positive gain) sorts first!
-    if sort_by == "ehp":
-        return (-round(ehp_pt, 6), is_empty, -round(dps_pt, 6), -pts, entry.get("nodeIds") or [])
-    if sort_by == "pts":
-        return (-pts, is_empty, -round(dps_pt, 6), -round(ehp_pt, 6), entry.get("nodeIds") or [])
-    return (-round(dps_pt, 6), is_empty, -round(ehp_pt, 6), -pts, entry.get("nodeIds") or [])
-
-
 def prune_tree(
     worker: BridgeWorker,
     *,
     top: int = 15,
     max_branch_pts: int = 5,
-    sort_by: str = "dps",
+    sort_by: str = "worst",
     include_unsafe: bool = False,
     include_occupied_sockets: bool = False,
     target_slot: str = "main",
+    max_dps_loss_pct: float = DEFAULT_MAX_DPS_LOSS_PCT,
+    max_ehp_loss_pct: float = DEFAULT_MAX_EHP_LOSS_PCT,
+    max_regen_loss_pct: float = DEFAULT_MAX_REGEN_LOSS_PCT,
 ) -> dict[str, Any]:
     """Identify and rank connectivity-preserving prunable passive branches with safety guardrails (<0.5s)."""
     t0 = time.perf_counter()
-    sort_norm = (sort_by or "dps").strip().lower()
-    if sort_norm not in ("dps", "ehp", "pts"):
-        raise ValueError(f"Invalid sort mode {sort_by!r}; expected 'dps', 'ehp', or 'pts'.")
+    sort_norm = (sort_by or "worst").strip().lower()
+    if sort_norm not in ("worst", "dps", "ehp", "pts"):
+        raise ValueError(f"Invalid sort mode {sort_by!r}; expected 'worst', 'dps', 'ehp', or 'pts'.")
     max_pts = max(1, min(12, int(max_branch_pts)))
     top_n = max(1, int(top))
 
@@ -340,6 +340,23 @@ def prune_tree(
         guardrails = evaluate_prune_guardrails(
             base_stats, out_st, removed_ids=set(br.node_ids), agnostic_locked=agnostic_locked
         )
+        loss_viol, loss_details = evaluate_loss_guardrails(
+            base_stats,
+            out_st,
+            dps_key=dps_key,
+            max_dps_loss_pct=max_dps_loss_pct,
+            max_ehp_loss_pct=max_ehp_loss_pct,
+            max_regen_loss_pct=max_regen_loss_pct,
+        )
+        if loss_viol:
+            guardrails["violations"].extend(loss_viol)
+            guardrails["details"].update(loss_details)
+            guardrails["safe"] = False
+        # No stat PoB reports moved, yet the branch has effects: PoB does not model them (e.g. "cannot be
+        # crit if stunned recently", stun threshold). Zero measured loss is not proof the points are free.
+        status = "safe" if guardrails["safe"] else "unsafe"
+        if status == "safe" and not has_measurable_change(base_stats, out_st) and branch_has_stats(br.node_ids, graph.nodes):
+            status = "unverified"
         lbl_en, lbl_zh = _branch_label(br, graph.nodes)
         ids_csv = ",".join(str(x) for x in br.node_ids)
 
@@ -363,14 +380,19 @@ def prune_tree(
                 "ehpDelta": round(ehp_delta, 2),
                 "ehpPct": round(ehp_pct, 3),
                 "ehpPctPerPt": round(ehp_pct / pts, 3),
-                "safe": guardrails["safe"],
+                "safe": status == "safe",
+                "status": status,
                 "guardrails": guardrails,
                 "deallocCommand": f"pob tree change{target_flag} --deallocate {ids_csv}",
             }
         )
 
-    safe_list = sorted([c for c in all_candidates if c["safe"]], key=lambda c: _sort_key_for_branch(c, sort_norm))
-    unsafe_list = sorted([c for c in all_candidates if not c["safe"]], key=lambda c: _sort_key_for_branch(c, sort_norm))
+    def _ranked(status: str) -> list[dict[str, Any]]:
+        return sorted(
+            [c for c in all_candidates if c["status"] == status], key=lambda c: sort_key_for_branch(c, sort_norm)
+        )
+
+    safe_list, unsafe_list, unverified_list = _ranked("safe"), _ranked("unsafe"), _ranked("unverified")
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     out: dict[str, Any] = {
@@ -384,9 +406,17 @@ def prune_tree(
         "evaluatedCount": len(all_candidates),
         "safeCount": len(safe_list),
         "unsafeCount": len(unsafe_list),
-        "safeBranches": safe_list[:top_n],
-        "unsafeBranches": unsafe_list[:top_n],
-        "candidates": safe_list + unsafe_list,
+        "unverifiedCount": len(unverified_list),
+        "lossLimits": {
+            "dpsPct": max_dps_loss_pct,
+            "ehpPct": max_ehp_loss_pct,
+            "lifeRegenPct": max_regen_loss_pct,
+        },
+        # Display lists keep one branch per wheel (best-ranked); `candidates` keeps every variant.
+        "safeBranches": collapse_variants(safe_list)[:top_n],
+        "unsafeBranches": collapse_variants(unsafe_list)[:top_n],
+        "unverifiedBranches": collapse_variants(unverified_list)[:top_n],
+        "candidates": safe_list + unverified_list + unsafe_list,
         "socketSummary": socket_summary,
         "elapsedMs": elapsed_ms,
         "luaEvalMs": eval_res.get("elapsedMs"),

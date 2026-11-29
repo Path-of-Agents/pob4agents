@@ -14,6 +14,13 @@ import pytest
 from click.testing import CliRunner
 from engine_paths import find_runnable_engine
 
+from pob_cli.analyzer.prune_loss import (
+    branch_has_stats,
+    collapse_variants,
+    evaluate_loss_guardrails,
+    has_measurable_change,
+    sort_key_for_branch,
+)
 from pob_cli.analyzer.threshold_probes import (
     compute_mre_needed_for_aura,
     compute_threshold_probes,
@@ -294,8 +301,10 @@ def test_prune_tree_survives_list_skills_failure() -> None:
 
     res = prune_tree(_FailingSkillsWorker(), top=10, max_branch_pts=3, include_unsafe=True)  # type: ignore[arg-type]
     assert res["evaluatedCount"] > 0
-    # No gem evidence -> no CWS lock, so The Agnostic is judged on stats alone.
-    assert any(19732 in c["nodeIds"] for c in res["safeBranches"])
+    # No gem evidence -> no CWS lock, so The Agnostic is judged on stats alone: no stat moved, so it is
+    # unverified (PoB shows no change), not unsafe.
+    assert any(19732 in c["nodeIds"] for c in res["unverifiedBranches"])
+    assert not any(19732 in c["nodeIds"] for c in res["unsafeBranches"])
 
 
 def test_has_agnostic_cws_loop_detects_equipped_gear_and_enabled_gems() -> None:
@@ -716,3 +725,119 @@ def test_real_engine_mre_probe_ground_truth_with_sovereignty_and_auras() -> None
         )
     finally:
         w.stop()
+
+
+def test_prune_loss_guardrails_flag_dps_ehp_max_hit_and_regen_losses() -> None:
+    base = {
+        "CombinedDPS": 1_000_000.0,
+        "TotalEHP": 600_000.0,
+        "PhysicalMaximumHitTaken": 24_000.0,
+        "FireMaximumHitTaken": 68_000.0,
+        "LifeRegenRecovery": 2_722.0,
+    }
+    small = {**base, "CombinedDPS": 960_000.0, "TotalEHP": 575_000.0, "LifeRegenRecovery": 2_500.0}
+    assert evaluate_loss_guardrails(base, small) == ([], {})
+
+    dps_cut = evaluate_loss_guardrails(base, {**base, "CombinedDPS": 940_000.0})[0]
+    assert dps_cut == ["DPS -6.0% > 5%"]
+    ehp_cut = evaluate_loss_guardrails(base, {**base, "TotalEHP": 265_000.0})[0]
+    assert ehp_cut and ehp_cut[0].startswith("EHP -55.8%")
+    # Armour wheel: TotalEHP unchanged, physical max hit -6.1%.
+    armour_cut, details = evaluate_loss_guardrails(base, {**base, "PhysicalMaximumHitTaken": 22_539.0})
+    assert armour_cut == ["Physical MaxHit -6.1% > 5%"]
+    assert details["maxHitLoss"]["lossPct"] == {"Physical": 6.09}
+    # Holy Fire mastery: regen per uncapped fire res, -21.5% life regen with no EHP/DPS change.
+    regen_cut = evaluate_loss_guardrails(base, {**base, "LifeRegenRecovery": 2_138.0})[0]
+    assert regen_cut == ["LifeRegen -21.5% > 10%"]
+    # NetLifeRegen wins over LifeRegenRecovery when PoB sets it; limits are configurable.
+    assert evaluate_loss_guardrails(
+        {**base, "NetLifeRegen": 1000.0}, {**base, "NetLifeRegen": 850.0}, max_regen_loss_pct=20.0
+    ) == ([], {})
+    assert evaluate_loss_guardrails(base, {**base, "CombinedDPS": 940_000.0}, max_dps_loss_pct=10.0) == ([], {})
+    # Gains and missing stats never trip a limit.
+    assert evaluate_loss_guardrails(base, {**base, "TotalEHP": 850_000.0}) == ([], {})
+    assert evaluate_loss_guardrails({}, {"TotalEHP": 1.0}) == ([], {})
+
+
+def test_prune_unverified_detection_and_worst_sort_and_variants() -> None:
+    base = {"CombinedDPS": 1000.0, "TotalEHP": 5000.0, "Armour": 100.0}
+    assert has_measurable_change(base, dict(base)) is False
+    assert has_measurable_change(base, {**base, "Armour": 90.0}) is True
+    assert has_measurable_change(base, {"CombinedDPS": 1000.0}) is False
+
+    nodes = {
+        1: {"type": "Socket", "stats": []},
+        2: {"type": "Normal", "stats": []},
+        3: {"type": "Mastery", "stats": []},
+        4: {"type": "Normal", "stats": ["15% increased Stun Threshold"]},
+    }
+    assert branch_has_stats((1, 2), nodes) is False
+    assert branch_has_stats((3,), nodes) is True
+    assert branch_has_stats((2, 4), nodes) is True
+
+    # `worst` ranks by the larger loss: -56% EHP must not beat -0.5% DPS.
+    safeguard = {"key": "a", "kind": "wheel", "points": 1, "dpsPctPerPt": 0.0, "ehpPctPerPt": -56.0, "nodeIds": [1]}
+    holy_fire = {"key": "b", "kind": "wheel", "points": 1, "dpsPctPerPt": -0.5, "ehpPctPerPt": 0.0, "nodeIds": [2]}
+    ranked = sorted([safeguard, holy_fire], key=lambda e: sort_key_for_branch(e, "worst"))
+    assert [e["key"] for e in ranked] == ["b", "a"]
+    ranked_dps = sorted([safeguard, holy_fire], key=lambda e: sort_key_for_branch(e, "dps"))
+    assert [e["key"] for e in ranked_dps] == ["a", "b"]
+
+    entries = [
+        {"key": "w1", "kind": "wheel", "wheel": "Unfaltering"},
+        {"key": "w2", "kind": "wheel_spur", "wheel": "Unfaltering"},
+        {"key": "l1", "kind": "leaf", "wheel": None},
+        {"key": "w3", "kind": "wheel_spur", "wheel": "Unfaltering"},
+        {"key": "m1", "kind": "mastery", "wheel": "Unfaltering"},
+        {"key": "c1", "kind": "leaf", "wheel": "Cluster"},
+        {"key": "c2", "kind": "leaf", "wheel": "Cluster"},
+    ]
+    collapsed = collapse_variants(entries)
+    assert [(e["key"], e["variantCount"]) for e in collapsed] == [("w1", 4), ("l1", 1), ("c1", 1), ("c2", 1)]
+    assert "variantCount" not in entries[0]
+
+
+def test_prune_tree_splits_safe_unverified_and_loss_unsafe() -> None:
+    nodes_db = {
+        "1": {"id": 1, "type": "ClassStart", "name": "Marauder", "links": [2]},
+        "2": {"id": 2, "type": "Normal", "name": "Str", "stats": ["+10 to Strength"], "links": [1, 3, 4, 5]},
+        "3": {"id": 3, "type": "Notable", "name": "Safeguard", "stats": ["+5% Block"], "links": [2]},
+        "4": {"id": 4, "type": "Notable", "name": "Unfaltering", "stats": ["50% increased Stun Threshold"], "links": [2]},
+        "5": {"id": 5, "type": "Notable", "name": "Fire", "stats": ["10% increased Fire Damage"], "links": [2]},
+    }
+    base = {"CombinedDPS": 1000.0, "TotalEHP": 10000.0}
+    by_removed = {
+        (3,): {**base, "TotalEHP": 4400.0},
+        (4,): dict(base),
+        (5,): {**base, "CombinedDPS": 995.0},
+    }
+
+    class _Worker:
+        def __init__(self) -> None:
+            self.lock = threading.RLock()
+
+        def get_cached_tree_data(self, _ver: Any = None) -> dict[str, Any]:
+            return {"nodes": nodes_db}
+
+        def call(self, method: str, params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+            if method == "get_tree_state":
+                return {"treeVersion": "3_30", "allocatedNodes": [1, 2, 3, 4, 5], "dynamicNodes": [], "overrides": {}, "sockets": []}
+            if method in ("list_items", "list_skills"):
+                return {}
+            results = [
+                {"key": c["key"], "mode": "remove", "outputStats": by_removed.get(tuple(c["nodeIds"]), base)}
+                for c in params["candidates"]
+            ]
+            return {"useFullDPS": False, "baseStats": base, "results": results, "elapsedMs": 1.0}
+
+    res = prune_tree(_Worker(), top=10, max_branch_pts=1)  # type: ignore[arg-type]
+    status = {tuple(c["nodeIds"]): c["status"] for c in res["candidates"]}
+    assert status[(3,)] == "unsafe"
+    assert status[(4,)] == "unverified"
+    assert status[(5,)] == "safe"
+    assert res["sort"] == "worst"
+    assert res["lossLimits"] == {"dpsPct": 5.0, "ehpPct": 5.0, "lifeRegenPct": 10.0}
+    assert res["unverifiedCount"] == 1
+    md = format_tree_prune_markdown(res)
+    assert "Unverified Branches" in md and "UNVERIFIED" in md
+    assert "Loss limits" in md
