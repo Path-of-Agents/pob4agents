@@ -499,3 +499,101 @@ def test_zero_false_positives_all_presets_with_zh_rcn_overlay_active(tmp_path: P
         assert res["length"] <= 250
 
 
+
+
+def _dmg_row(name: str, dps: float, **kw: Any) -> dict[str, Any]:
+    row = {
+        "name": name, "isMain": False, "combinedDps": dps, "hitDps": dps, "igniteDps": 0.0,
+        "poisonDps": 0.0, "bleedDps": 0.0, "dotDps": 0.0, "critChance": 5.0, "speed": 1.0,
+        "isTriggered": False, "isProxy": False, "isAttack": False, "selfCast": True,
+    }
+    row.update(kw)
+    return row
+
+
+def _sim_metrics(**kw: float) -> dict[str, float]:
+    base = {
+        "netLifeRegen": 2250.0, "lifeRegen": 2720.0, "lifeDegen": 0.0, "netEsRegen": 0.0,
+        "lifeLeechRate": 1500.0, "esLeechRate": 0.0, "totalEhp": 600_000.0, "physMaxHit": 24_000.0,
+        "eleMinMaxHit": 68_000.0, "combinedDps": 1_500_000.0,
+    }
+    base.update(kw)
+    return base
+
+
+def test_whole_build_profile_sees_non_main_ignite_and_ignores_triggered_speed() -> None:
+    # CwS-style: selected main skill is a triggered Detonate Dead; the ignite comes from another triggered skill.
+    probe = _base_probe(
+        mainSkill={"name": "Detonate Dead", "speed": 10.1, "igniteDps": 0.0},
+        damageSkills=[
+            _dmg_row("Detonate Dead", 400_000.0, isMain=True, isTriggered=True, selfCast=False, speed=10.1),
+            _dmg_row("Fireball", 600_000.0, hitDps=50_000.0, igniteDps=550_000.0, isTriggered=True, selfCast=False),
+            _dmg_row("Flame Dash", 1_000.0, speed=1.1),
+        ],
+    )
+    by_id = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}
+    # 55% of build DPS is ignite -> 70% avoid loses ~38% -> danger (not the old main-skill-only SAFE)
+    assert by_id["avoid_ailments"]["severity"] == "danger"
+    assert "Fireball" in by_id["avoid_ailments"]["reason"]
+    # Only the self-cast rate (1.1/s) counts for the T17 action-speed mod
+    assert by_id["action_speed"]["severity"] == "safe"
+    # Legacy probe (no damageSkills) keeps the old main-skill behaviour
+    legacy = {r["id"]: r for r in classify_map_mods(_base_probe(mainSkill={"speed": 10.1}))["classifications"]}
+    assert legacy["action_speed"]["severity"] == "brick"
+
+
+def test_pob_sims_drive_sustain_and_ehp_with_degen_derived_from_net_regen() -> None:
+    # RF-style degen: PoB reports LifeDegen=0 but NetLifeRegen (2250) < LifeRegen (2720).
+    sims = {
+        "baseline": _sim_metrics(),
+        "mods": {
+            "no_regen": _sim_metrics(netLifeRegen=-470.0, lifeRegen=0.0),
+            "less_recovery": _sim_metrics(netLifeRegen=620.0, lifeRegen=1090.0, lifeLeechRate=600.0),
+            "no_leech": _sim_metrics(lifeLeechRate=0.0),
+            "max_res": _sim_metrics(totalEhp=280_000.0, eleMinMaxHit=24_000.0),
+            "less_armour_block": _sim_metrics(totalEhp=560_000.0),
+            "monster_crit": _sim_metrics(totalEhp=510_000.0),
+            "less_aura": _sim_metrics(totalEhp=590_000.0),
+        },
+    }
+    by_id = {r["id"]: r for r in classify_map_mods(_base_probe(mapSims=sims))["classifications"]}
+    assert by_id["no_regen"]["severity"] == "brick"
+    assert by_id["less_recovery"]["severity"] == "brick"  # keeps only 28% of net regen against a degen
+    assert by_id["no_leech"]["severity"] == "danger"  # 40% of sustain lost
+    assert by_id["max_res"]["severity"] == "brick"
+    assert by_id["less_armour_block"]["severity"] == "safe"  # -7% EHP
+    assert by_id["monster_crit"]["severity"] == "danger"  # -15% EHP
+    assert by_id["less_aura"]["severity"] == "safe"
+    assert by_id["less_recovery"]["reason"].startswith("PoB sim:")
+
+    # Item-specific brick floors survive a mild sim result
+    aegis = {r["id"]: r for r in classify_map_mods(_base_probe(mapSims=sims, uniques=["Aegis Aurora"]))["classifications"]}
+    assert aegis["less_armour_block"]["severity"] == "brick"
+
+
+def test_reflect_reason_never_contradicts_severity() -> None:
+    probe = _base_probe(
+        mainSkill={"avgPhys": 0.0},
+        triggeredSkills=[
+            {"name": "Chip", "avgPhys": 900.0, "avgFire": 19_000.0, "avgCold": 0.0, "avgLight": 0.0, "avgChaos": 0.0,
+             "cannotBeReflected": False, "isProxy": False},
+            {"name": "Tiny", "avgPhys": 50.0, "avgFire": 20_000.0, "avgCold": 0.0, "avgLight": 0.0, "avgChaos": 0.0,
+             "cannotBeReflected": False, "isProxy": False},
+        ],
+    )
+    row = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}["reflect_phys"]
+    assert row["severity"] == "danger"
+    assert not row["reason"].startswith("SAFE")
+
+
+def test_allowed_risky_mods_reported_in_brick_mode_and_for_allow() -> None:
+    res = build_map_regex_result(
+        _base_probe(defence={"critExtraDamageReduction": 0.0}),
+        mode="brick",
+        allow_ids=["reflect_ele"],
+        client_lang="en",
+    )
+    risky = {m["id"]: m for m in res["allowedRiskyMods"]}
+    assert risky["monster_crit"]["via"] == "mode" and risky["monster_crit"]["severity"] == "danger"
+    assert risky["reflect_ele"]["via"] == "allow" and risky["reflect_ele"]["severity"] == "brick"
+    assert all(m["id"] not in risky for m in res["excludedMods"])

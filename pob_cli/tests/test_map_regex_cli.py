@@ -183,7 +183,7 @@ def test_cli_daemon_dispatch_and_markdown_rendering(monkeypatch: pytest.MonkeyPa
             "overflowRegex": [],
             "clientLang": "en",
             "tier": "both",
-            "mode": "safe",
+            "mode": "brick",
             "falsePositiveCollisions": 0,
             "excludedMods": [
                 {"id": "reflect_ele", "severity": "brick", "token": "tal d", "reason": "Fireball hit avg 5,000"},
@@ -191,6 +191,9 @@ def test_cli_daemon_dispatch_and_markdown_rendering(monkeypatch: pytest.MonkeyPa
             ],
             "exemptedMods": [
                 {"id": "action_speed", "severity": "safe", "reason": "SAFE: Trickster One Step Ahead"},
+            ],
+            "allowedRiskyMods": [
+                {"id": "monster_crit", "severity": "danger", "via": "mode", "reason": "Low crit damage reduction"},
             ],
             "availablePresets": ["reflect_ele", "no_regen"],
         }
@@ -204,7 +207,11 @@ def test_cli_daemon_dispatch_and_markdown_rendering(monkeypatch: pytest.MonkeyPa
     assert captured["params"]["mode"] == "brick"
     assert '"!tal d|a or"' in res.output
     assert "[BRICK]" in res.output
-    assert "Auto-Exempted (`SAFE`)" in res.output
+    assert "Auto-Exempted" not in res.output
+    assert "Trickster One Step Ahead" not in res.output
+    assert "Allowed Risky Mods" in res.output
+    assert "monster_crit" in res.output
+    assert "mode=brick" in res.output
 
 
 def test_diagnose_markdown_includes_map_regex_tip() -> None:

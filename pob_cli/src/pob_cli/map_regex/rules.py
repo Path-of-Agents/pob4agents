@@ -5,6 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 from .corpus import load_corpus
+from .profile_rules import (
+    _SIM_EHP,
+    _SIM_SUSTAIN,
+    _classify_offence_profile,
+    _classify_sim_ehp,
+    _classify_sim_sustain,
+    _dps_loss_sev,
+    _loss,
+    _sim,
+    _worse,
+    build_profile,
+)
 from .reflect_rules import classify_reflect_with_meta as _classify_reflect_with_meta
 
 _TOGGLEABLE_T17_MODS: frozenset[str] = frozenset(
@@ -235,6 +247,19 @@ def _classify_offence_and_mechanics(
             return "danger", f"Relies on active charges ({', '.join(vulnerable)}) without Ralakesh"
         return "safe", "SAFE: build does not depend on charge stacking"
 
+    prof = build_profile(probe)
+    if prof is not None and mod_id in ("crit_res", "avoid_ailments", "avoid_poison_bleed"):
+        res = _classify_offence_profile(mod_id, prof)
+        sim = _sim(probe, mod_id)
+        if sim is not None:
+            # PoB recalculation of the main skill also catches indirect losses
+            # (e.g. Combustion's -fire res only applies while the enemy is ignited).
+            base, post = sim
+            dps_loss = _loss(_num(base, "combinedDps"), _num(post, "combinedDps"))
+            if dps_loss >= 0.01:
+                res = _worse(res, _dps_loss_sev(dps_loss, f"PoB sim: main-skill DPS -{dps_loss * 100:.0f}%"))
+        return res
+
     if mod_id == "crit_res":
         cc = _num(ms, "critChance")
         if cc >= 40 and _num(ms, "totalDps") > 0:
@@ -301,12 +326,21 @@ def _classify_t17_and_ground(
             return "safe", "SAFE: Trickster One Step Ahead prevents Action Speed below 108%"
         if _has_any(uniques, "garb of the ephemeral") or _has_any(asc_nodes, "unstoppable") or _num(dfn, "actionSpeedMin") >= 100:
             return "safe", "SAFE: Action Speed cannot be reduced below base value"
-        spd = _num(ms, "speed")
-        if spd >= 6.0 or bool(probe.get("triggerCliffs")):
-            return "brick", f"High skill usage rate ({spd:.1f}/s) rapidly stacks Action Speed slow"
+        prof = build_profile(probe)
+        if prof is not None:
+            # Only skills the player uses count; CwS/CoC/totem/minion/trap/mine uses don't stack the slow.
+            spd = prof["selfCastSpeed"]
+            what = "self-cast skill rate"
+            cliffs = False
+        else:
+            spd = _num(ms, "speed")
+            what = "skill usage rate"
+            cliffs = bool(probe.get("triggerCliffs"))
+        if spd >= 6.0 or cliffs:
+            return "brick", f"High {what} ({spd:.1f}/s) rapidly stacks Action Speed slow"
         if spd >= 3.0:
-            return "danger", f"Moderate skill rate ({spd:.1f}/s) incurs noticeable Action Speed slow"
-        return "safe", f"SAFE: low skill usage rate ({spd:.1f}/s)"
+            return "danger", f"Moderate {what} ({spd:.1f}/s) incurs noticeable Action Speed slow"
+        return "safe", f"SAFE: low {what} ({spd:.1f}/s); triggered skills don't stack the slow"
 
     if mod_id == "desolation":
         if _has_any(uniques, "dissolution of the flesh"):
@@ -384,8 +418,20 @@ def classify_map_mods(
             sev, reason, exempt_meta = _classify_reflect_with_meta(probe, "phys")
         elif mid in ("no_regen", "no_leech", "less_recovery", "less_leech_cap"):
             sev, reason = _classify_sustain(mid, probe, keystones, skills)
+            sim = _sim(probe, mid) if mid in _SIM_SUSTAIN else None
+            if sim is not None:
+                # PoB recalculation replaces the heuristic; RF + no regen stays a hard floor.
+                sim_res = _classify_sim_sustain(mid, *sim)
+                floor = (sev, reason) if (mid == "no_regen" and sev == "brick") else ("safe", "")
+                sev, reason = _worse(sim_res, floor)
         elif mid in ("max_res", "less_aura", "ele_weakness", "temp_chains", "vulnerability", "less_armour_block", "less_suppression", "monster_crit"):
             sev, reason = _classify_defence_and_curses(mid, probe, keystones, asc_nodes, uniques, skills)
+            sim = _sim(probe, mid) if mid in _SIM_EHP else None
+            if sim is not None:
+                sim_res = _classify_sim_ehp(mid, *sim)
+                # Keep item/keystone-specific bricks (Aegis/Svalinn, RF/Melding max-res, purity/CI/LL auras) as floors.
+                floor = (sev, reason) if sev == "brick" else ("safe", "")
+                sev, reason = _worse(sim_res, floor)
         elif mid in ("less_cdr", "steal_charges", "no_charges", "crit_res", "avoid_ailments", "avoid_poison_bleed", "less_accuracy", "monsters_hexproof", "less_flask_charges", "less_flask_effect"):
             sev, reason = _classify_offence_and_mechanics(mid, probe, keystones, asc_nodes, uniques, skills)
         else:
@@ -407,4 +453,5 @@ def classify_map_mods(
         "tier": tier_norm,
         "mode": mode_norm,
         "classifications": results,
+        "profile": build_profile(probe),
     }
