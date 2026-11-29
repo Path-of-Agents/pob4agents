@@ -597,3 +597,52 @@ def test_allowed_risky_mods_reported_in_brick_mode_and_for_allow() -> None:
     assert risky["monster_crit"]["via"] == "mode" and risky["monster_crit"]["severity"] == "danger"
     assert risky["reflect_ele"]["via"] == "allow" and risky["reflect_ele"]["severity"] == "brick"
     assert all(m["id"] not in risky for m in res["excludedMods"])
+
+
+def test_sim_sustain_counts_es_recovery() -> None:
+    # CI-style: no life recovery, ES regen only. Removing regen must not read as 0 -> 0 (SAFE).
+    zero_life = {"netLifeRegen": 0.0, "lifeRegen": 0.0, "lifeLeechRate": 0.0}
+    sims = {
+        "baseline": _sim_metrics(**zero_life, netEsRegen=600.0),
+        "mods": {"no_regen": _sim_metrics(**zero_life, netEsRegen=0.0)},
+    }
+    probe = _base_probe(mainSkill={"manaCost": 0.0}, mapSims=sims)  # no mana-upkeep brick floor
+    row = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}["no_regen"]
+    assert row["severity"] == "danger"
+    assert "ES 600->0/s" in row["reason"]
+
+
+def test_heuristic_sustain_brick_survives_unchanged_life_sim() -> None:
+    # Mana-hungry skill relying on mana leech: heuristic says BRICK for no_leech; the life/ES sim sees no change.
+    sims = {"baseline": _sim_metrics(lifeLeechRate=0.0), "mods": {"no_leech": _sim_metrics(lifeLeechRate=0.0)}}
+    probe = _base_probe(
+        mainSkill={"manaCost": 120.0, "speed": 5.0},
+        defence={"netManaRegen": 100.0, "manaLeechRate": 400.0},
+        mapSims=sims,
+    )
+    row = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}["no_leech"]
+    assert row["severity"] == "brick"
+    assert "Mana spend" in row["reason"]
+
+
+def test_sim_dps_loss_scaled_by_main_skill_share() -> None:
+    # Main skill is 10% of build DPS; the sim shows it losing 28% to avoid-ailments -> ~2.8% whole-build -> SAFE.
+    sims = {
+        "baseline": _sim_metrics(combinedDps=100_000.0),
+        "mods": {
+            "avoid_ailments": _sim_metrics(combinedDps=72_000.0),
+            "less_aura": _sim_metrics(combinedDps=50_000.0),
+        },
+    }
+    probe = _base_probe(
+        damageSkills=[
+            _dmg_row("Fireball", 100_000.0, isMain=True, hitDps=60_000.0, igniteDps=40_000.0),
+            _dmg_row("Righteous Fire", 900_000.0, hitDps=0.0, dotDps=900_000.0),
+        ],
+        mapSims=sims,
+    )
+    by_id = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}
+    assert by_id["avoid_ailments"]["severity"] == "safe"
+    # 50% main-skill loss x 10% share = 5% whole-build DPS: below the 15% danger line
+    assert by_id["less_aura"]["severity"] == "safe"
+    assert "x10% of build" in by_id["less_aura"]["reason"]
