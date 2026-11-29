@@ -53,6 +53,13 @@ def _write_synthetic_poe2_10_engine(root: Path) -> Path:
             }},
         }},
     }},
+    ["groups"] = {{
+        [2] = {{
+            ["nodes"] = {{
+                [1] = 49380,
+            }},
+        }},
+    }},
     ["jewelSlots"] = {{
 {jewel_entries}
     }},
@@ -66,23 +73,41 @@ def _write_synthetic_poe2_10_engine(root: Path) -> Path:
     data_dir = root / "PoE2" / "Data"
     data_dir.mkdir(parents=True, exist_ok=True)
     quest_lua = """return {
-    { Act = "Act 1", Area = "Clearfell", Boss = "Beira", useConfig = true, Stat = "+10% Cold Resistance" },
-    { Act = "Act 5", Area = "Oriath", Boss = "Innocence", useConfig = true, Stat = "+20 to Spirit" },
-    { Act = "Act 5", Area = "Chamber", Boss = "Trial Choice", useConfig = true, Options = { "A", "B" } },
+    { ["Act"] = 1, ["Type"] = "Normal", ["Area"] = "Clearfell", ["useConfig"] = true, ["Stat"] = "+10% Cold Resistance" },
+    { ["Act"] = 5, ["Type"] = "Normal", ["Area"] = "Oriath", ["useConfig"] = true, ["Stat"] = "+20 to Spirit" },
+    { ["Act"] = 5, ["Type"] = "Cruel", ["Area"] = "Chamber", ["useConfig"] = true, ["Options"] = { "A", "B" } },
 }
 """
     (data_dir / "QuestRewards.lua").write_text(quest_lua, encoding="utf-8")
     return root
 
 
-def test_gates_allow_poe2_10_shadow_duelist_and_1_0_tree_while_blocking_poe1() -> None:
+def test_gates_allow_poe2_10_shadow_duelist_and_1_0_tree_while_blocking_poe1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("POB2_ENGINE_DIR", raising=False)
+    monkeypatch.delenv("POB2_ROOT", raising=False)
+    monkeypatch.setenv("POB2_RUNTIME_DIR", str(tmp_path / "empty_rt"))
+
     for cls in ("Shadow", "Duelist"):
+        # 1_0+ treeVersion under <PathOfBuilding2> MUST be allowed
         ok_xml = (
             f'<PathOfBuilding2><Build level="90" className="{cls}"/>'
             f'<Tree activeSpec="1"><Spec treeVersion="1_0" classId="4" nodes="100"/></Tree>'
             f"</PathOfBuilding2>"
         )
         validate_build_xml(ok_xml, expected_game="poe2")
+
+        # 0_5 treeVersion without Shadow/Duelist in local TreeData MUST be blocked
+        pre_10_xml = (
+            f'<PathOfBuilding2><Build level="90" className="{cls}"/>'
+            f'<Tree activeSpec="1"><Spec treeVersion="0_5" classId="4" nodes="100"/></Tree>'
+            f"</PathOfBuilding2>"
+        )
+        with pytest.raises(CrossGameHallucinationError) as exc_pre10:
+            validate_build_xml(pre_10_xml, expected_game="poe2")
+        assert exc_pre10.value.rule_id == "XML_POE1_CLASS_IN_POB2"
 
         # PoE1 root tag MUST still be blocked in pob2
         poe1_root_xml = f'<PathOfBuilding><Build className="{cls}"/></PathOfBuilding>'
@@ -102,6 +127,14 @@ def test_gates_allow_poe2_10_shadow_duelist_and_1_0_tree_while_blocking_poe1() -
         with pytest.raises(CrossGameHallucinationError) as exc_poe1_tv:
             validate_build_xml(bad_xml, expected_game="poe2")
         assert exc_poe1_tv.value.rule_id == "XML_POE1_TREE_IN_POB2"
+
+    # When local TreeData includes Shadow, even 0_5 treeVersion allows Shadow dynamically
+    eng = _write_synthetic_poe2_10_engine(tmp_path / "dyn_eng")
+    monkeypatch.setenv("POB2_ENGINE_DIR", str(eng))
+    validate_build_xml(
+        '<PathOfBuilding2><Build level="90" className="Shadow"/><Tree activeSpec="1"><Spec treeVersion="0_5" classId="4" nodes="100"/></Tree></PathOfBuilding2>',
+        expected_game="poe2",
+    )
 
 
 def test_dynamic_tree_data_loads_1_0_classes_32nd_jewel_slot_quests_and_version(
@@ -134,10 +167,11 @@ def test_dynamic_tree_data_loads_1_0_classes_32nd_jewel_slot_quests_and_version(
     assassin = resolve_class_spec("Assassin", engine_dir=eng)
     assert assassin is not None and assassin.class_name == "Shadow" and assassin.ascendancy_name == "Assassin"
 
-    # Dynamic quest keys from QuestRewards.lua
+    # Dynamic quest keys from QuestRewards.lua (PoB2 formula: questAct{Act}{Type}{Area})
     bool_keys, opt_keys = get_quest_config_keys(eng)
-    assert "questAct 5OriathInnocence" in bool_keys
-    assert "questAct 5ChamberTrial Choice" in opt_keys
+    assert "questAct1NormalClearfell" in bool_keys
+    assert "questAct5NormalOriath" in bool_keys
+    assert "questAct5CruelChamber" in opt_keys
 
     # End-to-end WeGame bundle conversion using 1_0 treeVersion, Shadow, and 32nd jewel socket
     bundle = {
@@ -171,5 +205,6 @@ def test_dynamic_tree_data_loads_1_0_classes_32nd_jewel_slot_quests_and_version(
     sockets = [int(s.attrib["nodeId"]) for s in spec.findall("./Sockets/Socket")]
     assert sockets == [20032]
     cfg_names = {el.attrib["name"] for el in root.findall("./Config/ConfigSet/Input")}
-    assert "questAct 5OriathInnocence" in cfg_names
-    assert "questAct 5ChamberTrial Choice" in cfg_names
+    assert "questAct1NormalClearfell" in cfg_names
+    assert "questAct5NormalOriath" in cfg_names
+    assert "questAct5CruelChamber" in cfg_names

@@ -94,7 +94,7 @@ def _detect_and_fix_2401_spirit(worker: Any, *, auto_fix: bool) -> tuple[list[di
         else:
             warnings.append(
                 f"[spirit-negative] SpiritUnreserved={spirit_unres:.0f} (Spirit={spirit_total:.0f}): "
-                "主武器套常驻精魂为负，请核对已启用光环（WeGame API 不导出常驻精魂开关态，请核对已启用光环）。"
+                "主武器套常驻精魂为负，请核对已启用光环。"
             )
         return fixups, warnings
 

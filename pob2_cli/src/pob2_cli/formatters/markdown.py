@@ -134,7 +134,7 @@ def _fmt_node_list(nodes: list[object], *, limit: int = 12) -> str:
     return ", ".join(parts) if parts else "none"
 
 
-def _format_tree_diff_lines(tree_diff: object) -> list[str]:
+def _format_tree_diff_lines(tree_diff: object, *, direction: str = "Before -> After") -> list[str]:
     if not isinstance(tree_diff, dict):
         return []
     removed = tree_diff.get("removedNodes") or []
@@ -146,7 +146,7 @@ def _format_tree_diff_lines(tree_diff: object) -> list[str]:
     respec = tree_diff.get("respecCost") or {}
 
     lines = [
-        "\n### Passive Tree Diff",
+        f"\n### Passive Tree Diff ({direction})",
         f"- Removed ({len(removed)}): {_fmt_node_list(removed)}",
         f"- Added ({len(added)}): {_fmt_node_list(added)}",
     ]
@@ -201,7 +201,7 @@ def format_compare_md(payload: dict[str, Any]) -> str:
     ]
     if rows:
         lines.append(tabulate(rows, headers=["Rank", "Dimension", "dDPS%", "dEHP%"], tablefmt="github"))
-    lines.extend(_format_tree_diff_lines(payload.get("treeDiff")))
+    lines.extend(_format_tree_diff_lines(payload.get("treeDiff"), direction="main -> ref"))
     return "\n".join(lines)
 
 
@@ -215,7 +215,7 @@ def format_what_if_md(payload: dict[str, Any]) -> str:
     if deltas:
         rows = [[d.get("label"), d.get("beforeStr"), d.get("afterStr"), d.get("deltaStr")] for d in deltas[:15]]
         lines.append(tabulate(rows, headers=["Stat", "Before", "After", "Delta"], tablefmt="github"))
-    lines.extend(_format_tree_diff_lines(payload.get("treeDiff")))
+    lines.extend(_format_tree_diff_lines(payload.get("treeDiff"), direction="Before -> After"))
     return "\n".join(lines)
 
 

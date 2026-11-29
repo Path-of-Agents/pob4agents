@@ -61,9 +61,17 @@ def validate_build_xml(
                 )
         if class_name:
             dynamic_poe2_classes = get_valid_poe2_class_names()
+            has_poe2_1_0_tree = any(re.match(r"^1_\d+", tv.strip()) for tv in tree_versions)
             if root_tag == "PathOfBuilding2":
-                allowed_classes = dynamic_poe2_classes | POE2_1_0_SHARED_CLASSES
-                blocked_class = class_name in POE1_ONLY_CLASSES and class_name not in allowed_classes
+                allowed_classes = (
+                    dynamic_poe2_classes | POE2_1_0_SHARED_CLASSES
+                    if has_poe2_1_0_tree
+                    else dynamic_poe2_classes
+                )
+                blocked_class = (
+                    class_name in (POE1_ONLY_CLASSES | POE2_1_0_SHARED_CLASSES)
+                    and class_name not in allowed_classes
+                )
             else:
                 blocked_class = (
                     class_name in (POE1_ONLY_CLASSES | POE2_1_0_SHARED_CLASSES)

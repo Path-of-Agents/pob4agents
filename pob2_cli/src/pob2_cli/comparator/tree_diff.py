@@ -152,11 +152,11 @@ def _node_entry(
     )
 
 
-def _is_class_start(node_id: int, catalog: dict[int, TreeNodeMeta] | None) -> bool:
+def _is_start_node(node_id: int, catalog: dict[int, TreeNodeMeta] | None) -> bool:
     if catalog is None:
         return False
     meta = catalog.get(node_id)
-    return bool(meta is not None and meta.is_class_start)
+    return bool(meta is not None and (meta.is_class_start or meta.is_ascendancy_start))
 
 
 def _estimate_respec_cost(
@@ -256,8 +256,8 @@ def compute_tree_diff(
     catalog_ok = catalog is not None and len(catalog) > 0
     gold_prices = load_gold_respec_prices(engine_dir=engine_dir)
 
-    removed_ids = sorted(n for n in (before.nodes - after.nodes) if not _is_class_start(n, catalog))
-    added_ids = sorted(n for n in (after.nodes - before.nodes) if not _is_class_start(n, catalog))
+    removed_ids = sorted(n for n in (before.nodes - after.nodes) if not _is_start_node(n, catalog))
+    added_ids = sorted(n for n in (after.nodes - before.nodes) if not _is_start_node(n, catalog))
 
     removed_entries = [
         _node_entry(nid, alloc_mode=before.alloc_mode(nid), catalog=catalog) for nid in removed_ids

@@ -25,13 +25,13 @@ _LUA_FIELD_STR_RE = {
     "id": re.compile(r'(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*"([^"]*)"'),
     "internalId": re.compile(r'(?:\[\s*"internalId"\s*\]|\binternalId\b)\s*=\s*"([^"]*)"'),
     "ascendancyName": re.compile(r'(?:\[\s*"ascendancyName"\s*\]|\bascendancyName\b)\s*=\s*"([^"]*)"'),
-    "Act": re.compile(r'(?:\[\s*"Act"\s*\]|\bAct\b)\s*=\s*"([^"]*)"'),
+    "Type": re.compile(r'(?:\[\s*"Type"\s*\]|\bType\b)\s*=\s*"([^"]*)"'),
     "Area": re.compile(r'(?:\[\s*"Area"\s*\]|\bArea\b)\s*=\s*"([^"]*)"'),
-    "Boss": re.compile(r'(?:\[\s*"Boss"\s*\]|\bBoss\b)\s*=\s*"([^"]*)"'),
-    "Name": re.compile(r'(?:\[\s*"Name"\s*\]|\bName\b)\s*=\s*"([^"]*)"'),
 }
+_LUA_QUEST_ACT_RE = re.compile(r'(?:\[\s*"Act"\s*\]|\bAct\b)\s*=\s*(?:"([^"]*)"|(\d+))')
 _LUA_INT_ID_RE = re.compile(r'(?:\[\s*"integerId"\s*\]|\bintegerId\b)\s*=\s*(\d+)')
 _LUA_CLASS_START_RE = re.compile(r'(?:\[\s*"classStartIndex"\s*\]|\bclassStartIndex\b)\s*=\s*(\d+)')
+_LUA_ASC_START_RE = re.compile(r'(?:\[\s*"isAscendancyStart"\s*\]|\bisAscendancyStart\b)\s*=\s*true\b')
 _LUA_NODE_ENTRY_RE = re.compile(r"\[\s*(\d+)\s*\]\s*=\s*\{")
 _LUA_USE_CONFIG_RE = re.compile(r'(?:\[\s*"useConfig"\s*\]|\buseConfig\b)\s*=\s*true\b')
 _LUA_OPTIONS_RE = re.compile(r'(?:\[\s*"Options"\s*\]|\bOptions\b)\s*=\s*\{')
@@ -57,6 +57,7 @@ class TreeNodeMeta:
     name: str
     is_ascendancy: bool
     is_class_start: bool
+    is_ascendancy_start: bool = False
 
 
 def _read_text_safe(path: Path) -> str | None:
@@ -88,7 +89,7 @@ def _parse_jewel_slots_cached(lua_path_str: str, mtime_ns: int) -> tuple[tuple[i
     text = _read_text_safe(Path(lua_path_str))
     if not text:
         return ()
-    body = _extract_lua_table_body(text, "jewelSlots")
+    body = _extract_lua_table_body(text, "jewelSlots", top_level_return=True)
     if not body:
         return ()
     raw = _parse_int_table(body)
@@ -118,7 +119,7 @@ def _parse_class_specs_cached(lua_path_str: str, mtime_ns: int) -> tuple[Runtime
     text = _read_text_safe(Path(lua_path_str))
     if not text:
         return ()
-    body = _extract_lua_table_body(text, "classes")
+    body = _extract_lua_table_body(text, "classes", top_level_return=True)
     if not body:
         return ()
     entries: list[RuntimeClassEntry] = []
@@ -163,6 +164,7 @@ def load_class_specs_from_tree(
 
 @lru_cache(maxsize=8)
 def _parse_quest_keys_cached(lua_path_str: str, mtime_ns: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Parse ``Data/QuestRewards.lua`` using PoB2's ``questAct{Act}{Type}{Area}`` ConfigOptions formula."""
     _ = mtime_ns
     text = _read_text_safe(Path(lua_path_str))
     if not text:
@@ -176,12 +178,15 @@ def _parse_quest_keys_cached(lua_path_str: str, mtime_ns: int) -> tuple[tuple[st
     for entry in _split_top_level_lua_entries(text[brace_idx + 1 :]):
         if not _LUA_USE_CONFIG_RE.search(entry):
             continue
-        act_m = _LUA_FIELD_STR_RE["Act"].search(entry)
+        act_m = _LUA_QUEST_ACT_RE.search(entry)
+        type_m = _LUA_FIELD_STR_RE["Type"].search(entry)
         area_m = _LUA_FIELD_STR_RE["Area"].search(entry)
-        boss_m = _LUA_FIELD_STR_RE["Boss"].search(entry) or _LUA_FIELD_STR_RE["Name"].search(entry)
-        if not (act_m and area_m and boss_m):
+        if not (act_m and type_m and area_m):
             continue
-        q_key = f"quest{act_m.group(1)}{area_m.group(1)}{boss_m.group(1)}"
+        act_val = (act_m.group(1) if act_m.group(1) is not None else act_m.group(2) or "").strip()
+        if not act_val:
+            continue
+        q_key = f"questAct{act_val}{type_m.group(1)}{area_m.group(1)}"
         if _LUA_OPTIONS_RE.search(entry):
             opt_keys.append(q_key)
         else:
@@ -281,11 +286,15 @@ def _scan_lua_node_entries(nodes_body: str) -> dict[int, TreeNodeMeta]:
         name_m = _LUA_FIELD_STR_RE["name"].search(block)
         asc_m = _LUA_FIELD_STR_RE["ascendancyName"].search(block)
         start_m = _LUA_CLASS_START_RE.search(block)
+        classes_start_body = _extract_lua_table_body(block, "classesStart")
+        has_classes_start = bool(classes_start_body and classes_start_body.strip())
+        is_asc_start = _LUA_ASC_START_RE.search(block) is not None
         out[nid] = TreeNodeMeta(
             node_id=nid,
             name=name_m.group(1).strip() if name_m else "",
             is_ascendancy=bool(asc_m and asc_m.group(1).strip()),
-            is_class_start=start_m is not None,
+            is_class_start=has_classes_start or (start_m is not None),
+            is_ascendancy_start=is_asc_start,
         )
         pos = end_idx + 1
     return out
@@ -297,7 +306,7 @@ def _parse_node_catalog_cached(lua_path_str: str, mtime_ns: int) -> tuple[tuple[
     text = _read_text_safe(Path(lua_path_str))
     if not text:
         return ()
-    body = _extract_lua_table_body(text, "nodes")
+    body = _extract_lua_table_body(text, "nodes", top_level_return=True)
     if not body:
         return ()
     return tuple(_scan_lua_node_entries(body).items())

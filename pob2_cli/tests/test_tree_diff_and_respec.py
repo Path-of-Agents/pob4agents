@@ -14,7 +14,7 @@ _BEFORE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="90" targetVersion="0_1" className="Monk" ascendClassName="Invoker" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="10" ascendClassId="2" nodes="100,101,102,201,301,401">
+    <Spec treeVersion="0_5" classId="10" ascendClassId="2" nodes="100,101,102,200,201,301,401">
       <WeaponSet1 nodes="301"/>
       <WeaponSet2 nodes="401"/>
     </Spec>
@@ -29,7 +29,7 @@ _AFTER_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="90" targetVersion="0_1" className="Monk" ascendClassName="Invoker" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="10" ascendClassId="2" nodes="100,101,103,301,302,402">
+    <Spec treeVersion="0_5" classId="10" ascendClassId="2" nodes="101,103,301,302,402">
       <WeaponSet1 nodes="101,302"/>
       <WeaponSet2 nodes="301,402"/>
     </Spec>
@@ -41,16 +41,30 @@ _AFTER_XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-def _write_synthetic_tree_and_misc(root: Path, *, include_misc: bool = True) -> Path:
+def _write_synthetic_tree_and_misc(
+    root: Path,
+    *,
+    include_misc: bool = True,
+    positional_misc: bool = False,
+) -> Path:
     td = root / "PoE2" / "TreeData" / "0_5"
     td.mkdir(parents=True, exist_ok=True)
+    # Place ["groups"] with nested ["nodes"] BEFORE top-level ["nodes"] to mirror real PoB2 tree.lua alphabetical order!
     (td / "tree.lua").write_text(
         """return {
+    ["groups"] = {
+        [2] = {
+            ["nodes"] = {
+                [1] = 49380,
+            },
+        },
+    },
     ["nodes"] = {
-        [100] = { ["name"] = "Monk Start", ["classStartIndex"] = 10 },
+        [100] = { ["name"] = "Monk Start", ["classesStart"] = { [1] = 10 } },
         [101] = { ["name"] = "Flow Like Water" },
         [102] = { ["name"] = "Old Travel Node" },
         [103] = { ["name"] = "New Notable" },
+        [200] = { ["name"] = "Invoker Start", ["ascendancyName"] = "Invoker", ["isAscendancyStart"] = true },
         [201] = { ["name"] = "Lead Me Through Grace", ["ascendancyName"] = "Invoker" },
         [301] = { ["name"] = "WS1 Blade Node" },
         [302] = { ["name"] = "WS1 New Node" },
@@ -64,14 +78,20 @@ def _write_synthetic_tree_and_misc(root: Path, *, include_misc: bool = True) -> 
     if include_misc:
         data_dir = root / "PoE2" / "Data"
         data_dir.mkdir(parents=True, exist_ok=True)
-        (data_dir / "Misc.lua").write_text(
-            """data.goldRespecPrices = {
+        if positional_misc:
+            (data_dir / "Misc.lua").write_text(
+                "data.goldRespecPrices = { 15, 19, 24, 30, 40 }\n",
+                encoding="utf-8",
+            )
+        else:
+            (data_dir / "Misc.lua").write_text(
+                """data.goldRespecPrices = {
     [80] = 5000,
     [90] = 8411,
 }
 """,
-            encoding="utf-8",
-        )
+                encoding="utf-8",
+            )
     return root
 
 
@@ -166,12 +186,23 @@ def test_compare_and_diff_attach_tree_diff_and_render_markdown(tmp_path: Path) -
     cmp_res = compare_builds(worker, ref_xml_code=_AFTER_XML)
     assert cmp_res["treeDiff"]["respecCost"]["totalGold"] == 58877
     cmp_md = format_compare_md(cmp_res)
-    assert "Passive Tree Diff" in cmp_md
+    assert "### Passive Tree Diff (main -> ref)" in cmp_md
     assert "58,877 Gold" in cmp_md
     assert "WS1 (set1):" in cmp_md
 
     diff_res = diff_against_source(worker, xml_code=_AFTER_XML)
     assert diff_res["treeDiff"]["respecCost"]["totalGold"] == 58877
     diff_md = format_what_if_md(diff_res)
-    assert "Passive Tree Diff" in diff_md
+    assert "### Passive Tree Diff (Before -> After)" in diff_md
     assert "58,877 Gold" in diff_md
+
+
+def test_compute_tree_diff_supports_positional_gold_respec_array(tmp_path: Path) -> None:
+    eng = _write_synthetic_tree_and_misc(tmp_path / "eng_pos", include_misc=True, positional_misc=True)
+    td = compute_tree_diff(_BEFORE_XML, _AFTER_XML, engine_dir=eng, char_level=5)
+    rc = td["respecCost"]
+    assert rc["available"] is True
+    assert rc["level"] == 5
+    assert rc["unitPrice"] == 40
+    # 2 normal x 1 + 1 ascendancy x 5 @ 40 = 280 Gold (classesStart=100 and isAscendancyStart=200 excluded)
+    assert rc["totalGold"] == 280

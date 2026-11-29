@@ -253,6 +253,8 @@ def resolve_data_dir_override() -> Path | None:
 
 
 _TREE_DIR_VER_RE = re.compile(r"^(\d+)_(\d+)$")
+_LUA_SCAN_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|--[^\n]*|[{}]')
+_LUA_RETURN_RE = re.compile(r"\breturn\s*\{")
 _LUA_CLASS_HEADER_RE = re.compile(r'(?:\[\s*"name"\s*\]|name)\s*=\s*"([^"]+)"')
 _LUA_INT_ID_RE = re.compile(r'(?:\[\s*"integerId"\s*\]|integerId)\s*=\s*(\d+)')
 
@@ -326,61 +328,63 @@ def discover_latest_tree_version(engine_dir: Path | None = None, *, default: str
     return found[0] if found is not None else default
 
 
-def _extract_lua_table_body(text: str, key: str) -> str | None:
-    pat = re.compile(rf'(?:\[\s*"{re.escape(key)}"\s*\]|\b{re.escape(key)}\b)\s*=\s*\{{')
-    m = pat.search(text)
-    if m is None:
-        return None
-    start = m.end() - 1
+def _extract_lua_table_body(text: str, key: str, *, top_level_return: bool = False) -> str | None:
+    """Extract direct child Lua table ``key = { ... }`` without descending into nested tables.
+
+    When ``top_level_return=True``, first enters the file's outer ``return { ... }`` table so
+    only depth-1 top-level keys (e.g. ``nodes``, ``classes``, ``jewelSlots``) match, never
+    nested subtables like ``groups[N].nodes``.
+    """
+    scope = text
+    if top_level_return:
+        ret_m = _LUA_RETURN_RE.search(text)
+        if ret_m is None:
+            return None
+        scope = text[ret_m.end() :]
+
+    key_pat = re.compile(rf'(?:\[\s*"{re.escape(key)}"\s*\]|\b{re.escape(key)}\b)\s*=\s*$')
     depth = 0
-    in_str = False
-    escaped = False
-    for idx in range(start, len(text)):
-        ch = text[idx]
-        if in_str:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
+    match_start: int | None = None
+    prev_brace_end = 0
+    window = len(key) + 24
+
+    for m in _LUA_SCAN_RE.finditer(scope):
+        tok = m.group(0)
+        if tok == "{":
+            if depth == 0 and match_start is None:
+                prefix = scope[max(prev_brace_end, m.start() - window) : m.start()]
+                if key_pat.search(prefix):
+                    match_start = m.end()
             depth += 1
-        elif ch == "}":
+        elif tok == "}":
+            if depth == 0:
+                if top_level_return:
+                    return None
+                continue
             depth -= 1
             if depth == 0:
-                return text[start + 1 : idx]
+                if match_start is not None:
+                    return scope[match_start : m.start()]
+                prev_brace_end = m.end()
     return None
 
 
 def _split_top_level_lua_entries(table_body: str) -> list[str]:
     entries: list[str] = []
     depth = 0
-    in_str = False
-    escaped = False
     entry_start: int | None = None
-    for idx, ch in enumerate(table_body):
-        if in_str:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
+    for m in _LUA_SCAN_RE.finditer(table_body):
+        tok = m.group(0)
+        if tok == "{":
             if depth == 0:
-                entry_start = idx + 1
+                entry_start = m.end()
             depth += 1
-        elif ch == "}":
+        elif tok == "}":
+            if depth == 0:
+                break
             depth -= 1
             if depth == 0 and entry_start is not None:
-                entries.append(table_body[entry_start:idx])
+                entries.append(table_body[entry_start : m.start()])
                 entry_start = None
     return entries
 
@@ -393,7 +397,7 @@ def _parse_classes_from_tree_lua(lua_path_str: str, mtime_ns: int) -> dict[int, 
     except OSError as exc:
         _LOG.debug("Could not read tree.lua %s: %s", lua_path_str, exc)
         return {}
-    body = _extract_lua_table_body(text, "classes")
+    body = _extract_lua_table_body(text, "classes", top_level_return=True)
     if not body:
         return {}
     out: dict[int, str] = {}

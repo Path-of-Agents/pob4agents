@@ -162,3 +162,14 @@ def test_post_load_fixups_warns_on_main_set_negative_spirit_for_wegame() -> None
     out = apply_post_load_fixups(_FakeWorker(), auto_fix=True)
     assert any(expected_phrase in w for w in out["warnings"])
     assert any(f.get("issue") == "spirit_negative_active_set" for f in out["fixups"])
+
+    # Non-WeGame negative active-set Spirit MUST NOT falsely mention WeGame API
+    class _NonWeGameWorker(_FakeWorker):
+        def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+            if method == "get_notes":
+                return {"text": "Standard pobb.in build notes\n"}
+            return super().call(method, params)
+
+    out_non_wg = apply_post_load_fixups(_NonWeGameWorker(), auto_fix=True)
+    assert any("主武器套常驻精魂为负，请核对已启用光环" in w for w in out_non_wg["warnings"])
+    assert not any("WeGame" in w for w in out_non_wg["warnings"])
