@@ -252,9 +252,9 @@ def _classify_offence_and_mechanics(
         res = _classify_offence_profile(mod_id, prof)
         sim = _sim(probe, mod_id)
         if sim is not None:
-            # PoB recalculation of the main skill also catches indirect losses
+            # PoB's whole-build recalculation also catches indirect losses
             # (e.g. Combustion's -fire res only applies while the enemy is ignited).
-            dps_loss, dps_txt = _sim_dps_loss(*sim, prof["mainShare"])
+            dps_loss, dps_txt = _sim_dps_loss(*sim)
             if dps_loss >= 0.01:
                 res = _worse(res, _dps_loss_sev(dps_loss, f"PoB sim: {dps_txt}"))
         return res
@@ -428,8 +428,7 @@ def classify_map_mods(
             sev, reason = _classify_defence_and_curses(mid, probe, keystones, asc_nodes, uniques, skills)
             sim = _sim(probe, mid) if mid in _SIM_EHP else None
             if sim is not None:
-                prof = build_profile(probe)
-                sim_res = _classify_sim_ehp(mid, *sim, main_share=prof["mainShare"] if prof else 1.0)
+                sim_res = _classify_sim_ehp(mid, *sim)
                 # Keep item/keystone-specific bricks (Aegis/Svalinn, RF/Melding max-res, purity/CI/LL auras) as floors.
                 floor = (sev, reason) if sev == "brick" else ("safe", "")
                 sev, reason = _worse(sim_res, floor)

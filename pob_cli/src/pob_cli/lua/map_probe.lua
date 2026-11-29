@@ -173,6 +173,9 @@ local function sim_metrics(out)
 		eleMinMaxHit = math.min(tonumber(out.FireMaximumHitTaken) or 0, tonumber(out.ColdMaximumHitTaken) or 0,
 			tonumber(out.LightningMaximumHitTaken) or 0),
 		combinedDps = tonumber(out.CombinedDPS) or 0,
+		-- Whole-build DPS: every enabled group is put into PoB's Full DPS for the sims (see run_map_mod_sims),
+		-- so shared effects (auras, -max res, enemy ailment avoidance) count on every skill, not just the main one.
+		fullDps = tonumber(out.FullDPS) or 0,
 	}
 end
 
@@ -184,6 +187,16 @@ local function run_map_mod_sims(build)
 	local function reset_cfg()
 		for k in pairs(cfg_in) do cfg_in[k] = nil end
 		for k, v in pairs(saved) do cfg_in[k] = v end
+	end
+	local saved_full = {}
+	for gi, grp in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
+		saved_full[gi] = grp.includeInFullDPS
+		if grp.enabled then grp.includeInFullDPS = true end
+	end
+	local function reset_full()
+		for gi, grp in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
+			grp.includeInFullDPS = saved_full[gi]
+		end
 	end
 	local res = { baseline = nil, mods = {} }
 	local ok, err = pcall(function()
@@ -197,7 +210,7 @@ local function run_map_mod_sims(build)
 			res.mods[sim.id] = m
 		end
 	end)
-	reset_cfg(); build.configTab:BuildModList(); build.calcsTab:BuildOutput()
+	reset_full(); reset_cfg(); build.configTab:BuildModList(); build.calcsTab:BuildOutput()
 	if not ok then return { error = tostring(err) } end
 	return res
 end

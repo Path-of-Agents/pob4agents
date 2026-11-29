@@ -38,11 +38,8 @@ def build_profile(probe: dict[str, Any]) -> dict[str, Any] | None:
     attack_hit = sum(_num(r, "hitDps") for r in rows if r.get("isAttack"))
     self_speeds = [_num(r, "speed") for r in rows if r.get("selfCast")]
     top = sorted(rows, key=lambda r: _num(r, "combinedDps"), reverse=True)
-    main_dps = sum(_num(r, "combinedDps") for r in rows if r.get("isMain"))
     return {
         "totalDps": total,
-        # Weight for PoB sims, which only recalculate the selected main skill (1.0 if it is not in the rows).
-        "mainShare": (main_dps / total) if main_dps > 0 else 1.0,
         "igniteShare": ign / total,
         "poisonBleedShare": pb / total,
         "critHitShare": crit_hit / total,
@@ -73,13 +70,19 @@ def _loss(base: float, post: float) -> float:
     return max(0.0, 1.0 - post / base) if base > 0 else 0.0
 
 
-def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any], main_share: float) -> tuple[float, str]:
-    """Main-skill DPS loss from a PoB sim, scaled to the main skill's share of whole-build DPS."""
-    raw = _loss(_num(base, "combinedDps"), _num(post, "combinedDps"))
-    share = min(max(main_share, 0.0), 1.0)
-    if share >= 0.999:
-        return raw, f"main-skill DPS -{raw * 100:.0f}%"
-    return raw * share, f"main-skill DPS -{raw * 100:.0f}% (x{share * 100:.0f}% of build = -{raw * share * 100:.0f}%)"
+def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any]) -> tuple[float, str]:
+    """Whole-build DPS loss from a PoB sim.
+
+    The probe puts every enabled skill group into PoB's Full DPS for the sims, so `fullDps` already
+    includes shared effects on every skill. Without it (older probes), the unscaled main-skill loss is
+    used: it can overstate a loss confined to a minor main skill, but never hides a build-wide one.
+    """
+    b_full, p_full = _num(base, "fullDps"), _num(post, "fullDps")
+    if b_full > 0:
+        loss = _loss(b_full, p_full)
+        return loss, f"whole-build DPS -{loss * 100:.0f}%"
+    loss = _loss(_num(base, "combinedDps"), _num(post, "combinedDps"))
+    return loss, f"main-skill DPS -{loss * 100:.0f}%"
 
 
 def _sustain_total(m: dict[str, Any]) -> float:
@@ -112,15 +115,13 @@ def _classify_sim_sustain(mod_id: str, base: dict[str, Any], post: dict[str, Any
     return "safe", f"SAFE: {detail} (sustain loss {loss * 100:.0f}%)"
 
 
-def _classify_sim_ehp(
-    mod_id: str, base: dict[str, Any], post: dict[str, Any], main_share: float = 1.0
-) -> tuple[str, str]:
+def _classify_sim_ehp(mod_id: str, base: dict[str, Any], post: dict[str, Any]) -> tuple[str, str]:
     ehp_loss = _loss(_num(base, "totalEhp"), _num(post, "totalEhp"))
     hit_loss = max(
         _loss(_num(base, "physMaxHit"), _num(post, "physMaxHit")),
         _loss(_num(base, "eleMinMaxHit"), _num(post, "eleMinMaxHit")),
     )
-    dps_loss, dps_txt = _sim_dps_loss(base, post, main_share)
+    dps_loss, dps_txt = _sim_dps_loss(base, post)
     worst = max(ehp_loss, hit_loss)
     detail = (
         f"PoB sim: EHP -{ehp_loss * 100:.0f}%, max hit -{hit_loss * 100:.0f}%"
