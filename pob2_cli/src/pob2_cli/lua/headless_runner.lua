@@ -418,6 +418,11 @@ do
 		register_handlers(urk.rpc_handlers)
 		CAPS.uniqueRankKernel = true
 	end
+	local trk = load_ext("trade_kernel.lua")
+	if type(trk) == "table" and type(trk.rpc_handlers) == "table" then
+		register_handlers(trk.rpc_handlers)
+		CAPS.tradeKernel = true
+	end
 end
 
 -- Blocking NDJSON stdin/stdout RPC loop

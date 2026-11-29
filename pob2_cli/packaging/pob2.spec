@@ -29,6 +29,7 @@ _LUA_ASSETS = (
     "node_power_kernel.lua",
     "pob_host.lua",
     "poe2_shields.lua",
+    "trade_kernel.lua",
     "unique_rank_kernel.lua",
     "win32_ffi.lua",
     "zh_json.lua",
@@ -59,6 +60,7 @@ _CLI_MODULES = (
     "pob2_cli.cli_mutate",
     "pob2_cli.cli_rebalance",
     "pob2_cli.cli_rune",
+    "pob2_cli.cli_trade",
     "pob2_cli.cli_what_if_helpers",
 )
 _SUBPACKAGES = (
@@ -74,6 +76,7 @@ _SUBPACKAGES = (
     "pob2_cli.rebalance",
     "pob2_cli.rune",
     "pob2_cli.snapshot",
+    "pob2_cli.trade",
     "pob2_cli.updater",
 )
 

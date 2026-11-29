@@ -81,7 +81,6 @@ def test_real_pob2_cli_passes_arch_lint_with_zero_ghost_units() -> None:
         "cli_optimize",
         "cli_data",
         "cli_timeless",
-        "cli_trade",
     ):
         assert ghost not in arch_lint.LAYER_MAP
 

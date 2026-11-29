@@ -74,6 +74,7 @@ _OPTIONAL_SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
     "instill": (".cli_rune", "instill_group", "Lookup, bridge, and Pareto-rank 875 PoE2 amulet instillations."),
     "fix-gaps": (".cli_rebalance", "cmd_fix_gaps", "5-stage zero-buy attribute & resistance cap/overcap gap solver."),
     "spirit": (".cli_rebalance", "cmd_spirit", "PoE2 discrete Spirit reservation & support-tier knapsack solver."),
+    "trade": (".cli_trade", "trade_group", "PoE2 trade2 weighted-search links built from PoB2 trade weights (link)."),
 }
 
 _HIDDEN_LAZY_SUBCOMMANDS: dict[str, tuple[str, str]] = {}

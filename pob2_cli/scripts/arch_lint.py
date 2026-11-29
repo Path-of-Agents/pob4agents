@@ -38,6 +38,7 @@ LAYER_MAP: dict[str, int] = {
     "bridge_boot": 1,
     "importers": 1,
     "game_data": 1,
+    "trade": 1,
     "formatters": 2,
     "snapshot": 2,
     "analyzer": 2,
@@ -63,6 +64,7 @@ LAYER_MAP: dict[str, int] = {
     "cli_rune": 4,
     "cli_rebalance": 4,
     "cli_help": 4,
+    "cli_trade": 4,
 }
 
 BLOCKED_RPC_EXACT: frozenset[str] = frozenset(

@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Turn PoB2's TradeQueryGenerator output into a trade2 weighted-search browser link."""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import cast
+from urllib.parse import quote
+
+import httpx
+
+from ..updater import USER_AGENT, resolve_proxy
+
+TRADE2_BASE_URL = "https://www.pathofexile.com"
+TRADE2_REALM = "poe2"
+STATUS_OPTIONS: tuple[str, ...] = ("securable", "available", "onlineleague", "online", "any")
+PRICE_CURRENCIES: tuple[str, ...] = ("exalted", "divine", "chaos")
+_PERMANENT_LEAGUES = frozenset({"standard", "hardcore"})
+
+JsonObj = dict[str, object]
+
+
+def as_obj(value: object) -> JsonObj:
+    """Narrow a decoded JSON value to an object (``{}`` otherwise)."""
+    return cast(JsonObj, value) if isinstance(value, dict) else {}
+
+
+def as_list(value: object) -> list[object]:
+    """Narrow a decoded JSON value to an array (``[]`` otherwise)."""
+    return cast(list[object], value) if isinstance(value, list) else []
+
+
+def _stat_groups(body: JsonObj) -> list[JsonObj]:
+    return [as_obj(g) for g in as_list(as_obj(body.get("query")).get("stats"))]
+
+
+def weighted_body(pob_query: JsonObj, *, max_filters: int) -> JsonObj:
+    """PoB2's weighted-sum query with empty groups and ``engine`` dropped, trimmed to ``max_filters``."""
+    body = copy.deepcopy(pob_query)
+    body.pop("engine", None)
+    query = as_obj(body.get("query"))
+    body["query"] = query
+    groups = [g for g in _stat_groups(body) if as_list(g.get("filters"))]
+    if groups and groups[0].get("type") == "weight":
+        groups[0]["filters"] = as_list(groups[0].get("filters"))[: max(1, max_filters)]
+    query["stats"] = groups
+    body["sort"] = {"statgroup.0": "desc"}
+    return body
+
+
+def apply_trade_filters(body: JsonObj, *, status: str, budget: float | None, currency: str) -> JsonObj:
+    """Set listing status and optional max price on a trade2 body (in place)."""
+    query = as_obj(body.get("query"))
+    body["query"] = query
+    query["status"] = {"option": status}
+    if budget is not None and budget > 0:
+        filters = as_obj(query.get("filters"))
+        trade = as_obj(filters.get("trade_filters"))
+        inner = as_obj(trade.get("filters"))
+        inner["price"] = {"option": currency, "max": budget}
+        trade["filters"] = inner
+        filters["trade_filters"] = trade
+        query["filters"] = filters
+    return body
+
+
+def weighted_search_url(league: str, body: JsonObj) -> str:
+    """Browser link that runs ``body`` on trade2, like PoB2's ``?q=`` link when it has no OAuth token.
+
+    Opened in a logged-in browser, trade2 runs the weighted sum and sorts by it server-side.
+    """
+    query = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    return (
+        f"{TRADE2_BASE_URL}/trade2/search/{TRADE2_REALM}/{quote(league, safe='')}?q={quote(query, safe='')}"
+    )
+
+
+def pick_current_league(leagues: list[str]) -> str:
+    """First softcore trade league that is not permanent, HC or SSF; Standard otherwise."""
+    for name in leagues:
+        low = name.lower()
+        if low not in _PERMANENT_LEAGUES and not low.startswith("hc ") and "ssf" not in low:
+            return name
+    return "Standard"
+
+
+def fetch_current_league(
+    *, transport: httpx.BaseTransport | None = None, timeout: float = 10.0
+) -> tuple[str, str | None]:
+    """``(league, warning)``: current softcore league from trade2's public list (one anonymous GET).
+
+    Falls back to Standard with a warning when the lookup fails, so the caller can tell the user.
+    """
+    proxy = None if transport is not None else resolve_proxy(None)
+    payload: JsonObj = {}
+    problem = "returned no PoE2 leagues"
+    try:
+        with httpx.Client(timeout=timeout, transport=transport, proxy=proxy or None) as client:
+            resp = client.get(
+                f"{TRADE2_BASE_URL}/api/trade2/data/leagues", headers={"User-Agent": USER_AGENT}
+            )
+            payload = as_obj(resp.json()) if resp.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError) as exc:
+        problem = f"failed ({type(exc).__name__})"
+    rows = [as_obj(r) for r in as_list(payload.get("result"))]
+    names = [str(r["id"]) for r in rows if r.get("id") and r.get("realm", TRADE2_REALM) == TRADE2_REALM]
+    if not names:
+        return "Standard", f"League lookup {problem}; using Standard. Pass --league to override."
+    return pick_current_league(names), None
+
+
+__all__ = [
+    "PRICE_CURRENCIES",
+    "STATUS_OPTIONS",
+    "JsonObj",
+    "apply_trade_filters",
+    "as_list",
+    "as_obj",
+    "fetch_current_league",
+    "pick_current_league",
+    "weighted_body",
+    "weighted_search_url",
+]
