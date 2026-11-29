@@ -158,7 +158,7 @@ def emit_output(
     )
     loop_warn = payload.get("loopGuardWarning") if isinstance(payload, dict) else None
     if isinstance(payload, dict) and ("cached" in payload or "loopGuardWarning" in payload):
-        eff_payload: dict[str, Any] = {
+        eff_payload = {
             k: v for k, v in payload.items() if k not in ("cached", "loopGuardWarning")
         }
     else:

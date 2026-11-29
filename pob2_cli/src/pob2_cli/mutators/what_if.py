@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import difflib
 import logging
-from typing import Any
+from typing import Any, Protocol
 
 from ..analyzer.version_stamp import attach_version_stamp
-from ..bridge_protocol import encode_xml_share_code
+from ..bridge_protocol import BridgeError, encode_xml_share_code
 from ..errors import DaemonRequestError
 from ..game_profile import GAME_ID
 from ..guardrails import (
@@ -208,12 +208,18 @@ def _apply_item_equip_op(worker: Any, spec: dict[str, Any]) -> dict[str, Any]:
     return entry
 
 
-def _suggest_config_vars(worker: Any, query: str, *, limit: int = 5) -> list[str]:
+class _RpcWorker(Protocol):
+    def call(self, method: str, params: dict[str, object]) -> object: ...
+
+
+def _suggest_config_vars(worker: _RpcWorker, query: str, *, limit: int = 5) -> list[str]:
     """Return top close-matching PoB2 config var names from `list_config` for typo suggestions."""
     try:
         cfg = worker.call("list_config", {}) or {}
-    except Exception as exc:
+    except (BridgeError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
         _LOG.debug("list_config unavailable for config suggestions: %s", exc)
+        return []
+    if not isinstance(cfg, dict):
         return []
     candidates: list[str] = []
     seen: set[str] = set()
@@ -245,10 +251,10 @@ def _suggest_config_vars(worker: Any, query: str, *, limit: int = 5) -> list[str
     return [low_map[m] for m in matched_low]
 
 
-def _set_config_or_raise(worker: Any, ckey: str, cval: Any) -> None:
+def _set_config_or_raise(worker: _RpcWorker, ckey: str, cval: object) -> None:
     try:
         worker.call("set_config", {"var": ckey, "value": cval})
-    except Exception as exc:
+    except (BridgeError, DaemonRequestError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
         msg = str(exc)
         low = msg.lower()
         if "unknown config var" in low or "value not in list" in low:

@@ -173,7 +173,7 @@ def _emit_error_and_resolve_code(ctx: click.Context | None, exc: BaseException) 
 
     single = _single_line(_sanitize_err(str(exc)))
     if wants_json:
-        daemon_payload: dict[str, Any] = {
+        daemon_payload: dict[str, str] = {
             "errorKind": "daemon_error",
             "code": "POE2-DAEMON-ERROR",
             "error": single,

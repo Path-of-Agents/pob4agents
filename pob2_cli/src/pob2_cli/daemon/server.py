@@ -104,7 +104,7 @@ def make_handler(manager: DaemonManager) -> type[BaseHTTPRequestHandler]:
             except LegacyPatchTrapError as exc:
                 self._send_json(400, {**exc.to_dict(), "type": "LegacyPatchTrapError"})
             except (DaemonRequestError, ValueError) as exc:
-                req_payload: dict[str, Any] = {
+                req_payload: dict[str, object] = {
                     "ok": False,
                     "game": GAME_ID,
                     "error": _error_text(exc),
