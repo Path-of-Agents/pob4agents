@@ -653,3 +653,32 @@ def test_sim_dps_loss_uses_whole_build_full_dps() -> None:
     row = {r["id"]: r for r in classify_map_mods(_base_probe(damageSkills=rows, mapSims=legacy))["classifications"]}
     assert row["less_aura"]["severity"] == "brick"
     assert "main-skill DPS -50%" in row["less_aura"]["reason"]
+
+
+def test_sim_ehp_infinite_baseline_is_a_hard_loss_not_zero() -> None:
+    # PoB returns inf TotalEHP for unkillable builds; the probe flags it instead of sending 0.
+    inf_base = _sim_metrics(totalEhp=0.0, infinite={"totalEhp": True})
+    sims = {
+        "baseline": inf_base,
+        "mods": {
+            "monster_crit": _sim_metrics(totalEhp=154_488.0),  # inf -> finite
+            "less_aura": _sim_metrics(totalEhp=0.0, infinite={"totalEhp": True}),  # stays inf
+        },
+    }
+    by_id = {r["id"]: r for r in classify_map_mods(_base_probe(mapSims=sims))["classifications"]}
+    assert by_id["monster_crit"]["severity"] == "brick"
+    assert "EHP inf->154,488" in by_id["monster_crit"]["reason"]
+    assert "EHP -0%" not in by_id["monster_crit"]["reason"]
+    assert by_id["less_aura"]["severity"] == "safe"
+    assert "EHP inf" in by_id["less_aura"]["reason"]
+
+
+def test_sim_sustain_negative_baseline_unchanged_is_not_brick() -> None:
+    # RF build already at -1,632/s net regen (carried by leech); no_leech sim changes nothing about regen.
+    base = _sim_metrics(netLifeRegen=-1632.0, lifeRegen=8.0, lifeLeechRate=0.0)
+    sims = {"baseline": base, "mods": {"no_leech": dict(base), "no_regen": _sim_metrics(netLifeRegen=-1640.0, lifeRegen=0.0, lifeLeechRate=0.0)}}
+    probe = _base_probe(mainSkill={"manaCost": 0.0}, defence={"esLeechRate": 0.0}, mapSims=sims)
+    by_id = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}
+    assert by_id["no_leech"]["severity"] != "brick"
+    # Regen removal still makes the deficit worse -> BRICK
+    assert by_id["no_regen"]["severity"] == "brick"

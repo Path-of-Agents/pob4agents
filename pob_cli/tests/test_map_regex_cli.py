@@ -344,6 +344,21 @@ def test_real_engine_bow_attack_mainhand_hit_average_bricks_reflect_ele(tmp_path
         mv = probe.get("movementSkills") or []
         assert any(m["name"] == "Blink Arrow" and (m["avgFire"] + m["avgCold"] + m["avgLight"]) > 0 for m in mv)
 
+        # Whole-build profile + PoB map-affix sims really ran against the engine (a renamed ModMap affix or
+        # slot would leave every sim equal to the baseline and silently classify everything SAFE).
+        assert any(r["name"] == "Lightning Arrow" and r["combinedDps"] > 0 for r in probe["damageSkills"])
+        sims = probe["mapSims"]
+        assert not sims.get("error") and not sims.get("truncated"), sims
+        base, mods = sims["baseline"], sims["mods"]
+        assert set(mods) >= {"no_regen", "less_recovery", "no_leech", "max_res", "less_armour_block", "less_aura"}
+        assert all(m.get("pobAffix") for m in mods.values())
+        assert base["fullDps"] > 0
+        if base["lifeRegen"] > 0:
+            # NetLifeRegen is absent without self-degen; the probe must fall back, not report 0
+            assert base["netLifeRegen"] != 0
+            assert mods["no_regen"]["netLifeRegen"] < base["netLifeRegen"]
+            assert mods["less_recovery"]["netLifeRegen"] < base["netLifeRegen"]
+
         # Zero-residue proof: clear read cache so `summary` hits the live Lua engine, proving no state drift
         mgr._read_cache.clear_all()
         after_sum = mgr.dispatch("summary", {"target": "main"})
@@ -382,5 +397,42 @@ def test_real_engine_100pct_crit_attack_uses_crit_average_not_zero(tmp_path: Pat
         assert (ms["avgFire"] + ms["avgCold"] + ms["avgLight"]) > 0
         excl = {m["id"]: m["severity"] for m in res["excludedMods"]}
         assert excl.get("reflect_ele") == "brick"
+    finally:
+        mgr.shutdown_all()
+
+
+_CI_EXAMPLE_XML = Path(__file__).resolve().parents[2] / "examples" / "builds" / "dark_bargain_ci_skeleton_330_clean.xml"
+
+
+def test_real_engine_map_sims_change_sustain_and_flag_infinite_ehp(tmp_path: Path) -> None:
+    """CI ES build: PoB reports TotalEHP=inf and no NetLifeRegen; sims must still register real losses."""
+    engine = find_runnable_engine()
+    if engine is None:
+        pytest.skip("No runnable PoB engine available")
+
+    mgr = DaemonManager(pob_dir=engine, runtime_dir=tmp_path, offline=True, skip_update_check=True)
+    try:
+        mgr.dispatch("load", {"target": "main", "xml_code": xml_to_share_code(_CI_EXAMPLE_XML.read_text(encoding="utf-8"))})
+        probe = mgr._workers["main"].call("map_regex_probe", {})
+        sims = probe["mapSims"]
+        assert not sims.get("error") and not sims.get("truncated"), sims
+        base, mods = sims["baseline"], sims["mods"]
+        # Unkillable baseline is flagged, never serialized as 0
+        assert (base.get("infinite") or {}).get("totalEhp") is True
+        # -max res: inf -> finite EHP and a lower elemental max hit
+        assert not (mods["max_res"].get("infinite") or {}).get("totalEhp")
+        assert mods["max_res"]["totalEhp"] > 0
+        assert mods["max_res"]["eleMinMaxHit"] < base["eleMinMaxHit"]
+        # ES recovery channels really move under the sustain affixes
+        assert base["netEsRegen"] > 0 and base["esLeechRate"] > 0
+        assert mods["no_regen"]["netEsRegen"] < base["netEsRegen"]
+        assert mods["no_leech"]["esLeechRate"] < base["esLeechRate"]
+        assert mods["less_recovery"]["esLeechRate"] < base["esLeechRate"]
+
+        res = mgr.dispatch("map_regex", {"target": "main", "tier": "both", "mode": "safe", "client_lang": "en"})
+        excl = {m["id"]: m for m in res["excludedMods"]}
+        assert excl["max_res"]["severity"] == "brick"
+        assert "EHP inf->" in excl["max_res"]["reason"]
+        assert "no_leech" in excl  # ES leech is this build's main recovery
     finally:
         mgr.shutdown_all()

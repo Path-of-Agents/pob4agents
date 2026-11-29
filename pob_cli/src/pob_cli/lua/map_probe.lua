@@ -160,24 +160,59 @@ local MAP_MOD_SIMS = {
 	{ id = "avoid_poison_bleed", slot = "MapPrefix4", val = "Impervious" },
 }
 
+-- Net `res` regen: PoB's CalcDefence only sets Net*Regen when TotalBuildDegen ~= 0; otherwise
+-- *RegenRecovery is the same value (mirrors analyzer/tree_prune.py:_net_regen). Never read "missing" as 0.
+local function net_regen(out, res)
+	local net = tonumber(out["Net" .. res .. "Regen"])
+	if net ~= nil then return net end
+	return tonumber(out[res .. "RegenRecovery"]) or tonumber(out[res .. "Regen"]) or 0
+end
+
+-- PoB returns math.huge for unkillable builds; cjson turns it into null. Report it explicitly instead.
+local function finite_num(v)
+	v = tonumber(v)
+	if v == nil or v ~= v then return 0, false end
+	if v == math.huge then return 0, true end
+	return v, false
+end
+
 local function sim_metrics(out)
-	return {
-		netLifeRegen = tonumber(out.NetLifeRegen) or 0,
+	local inf = {}
+	local function fin(key, v)
+		local n, is_inf = finite_num(v)
+		if is_inf then inf[key] = true end
+		return n
+	end
+	local ele_min, ele_all_inf = nil, true
+	for _, k in ipairs({ "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken" }) do
+		local n, is_inf = finite_num(out[k])
+		if not is_inf then
+			ele_all_inf = false
+			ele_min = (ele_min == nil) and n or math.min(ele_min, n)
+		end
+	end
+	if ele_all_inf then inf.eleMinMaxHit = true end
+	local m = {
+		netLifeRegen = net_regen(out, "Life"),
 		lifeRegen = tonumber(out.LifeRegenRecovery or out.LifeRegen) or 0,
 		lifeDegen = tonumber(out.LifeDegen) or 0,
-		netEsRegen = tonumber(out.NetEnergyShieldRegen) or 0,
+		netEsRegen = net_regen(out, "EnergyShield"),
 		lifeLeechRate = tonumber(out.LifeLeechRate) or 0,
 		esLeechRate = tonumber(out.EnergyShieldLeechRate) or 0,
-		totalEhp = tonumber(out.TotalEHP) or 0,
-		physMaxHit = tonumber(out.PhysicalMaximumHitTaken) or 0,
-		eleMinMaxHit = math.min(tonumber(out.FireMaximumHitTaken) or 0, tonumber(out.ColdMaximumHitTaken) or 0,
-			tonumber(out.LightningMaximumHitTaken) or 0),
+		totalEhp = fin("totalEhp", out.TotalEHP),
+		physMaxHit = fin("physMaxHit", out.PhysicalMaximumHitTaken),
+		eleMinMaxHit = ele_min or 0,
 		combinedDps = tonumber(out.CombinedDPS) or 0,
 		-- Whole-build DPS: every enabled group is put into PoB's Full DPS for the sims (see run_map_mod_sims),
 		-- so shared effects (auras, -max res, enemy ailment avoidance) count on every skill, not just the main one.
 		fullDps = tonumber(out.FullDPS) or 0,
 	}
+	if next(inf) then m.infinite = inf end
+	return m
 end
+
+-- Each sim is a whole-build recalculation; stop early on very heavy builds instead of hitting the RPC timeout.
+local SIM_BUDGET_MS = 15000
 
 local function run_map_mod_sims(build)
 	local cfg_in = build.configTab and build.configTab.input
@@ -199,10 +234,15 @@ local function run_map_mod_sims(build)
 		end
 	end
 	local res = { baseline = nil, mods = {} }
+	local t_start = now_ms()
 	local ok, err = pcall(function()
 		local base_env = calcs.buildOutput(build, "MAIN")
 		res.baseline = sim_metrics((base_env.player and base_env.player.output) or {})
 		for _, sim in ipairs(MAP_MOD_SIMS) do
+			if now_ms() - t_start > SIM_BUDGET_MS then
+				res.truncated = true -- remaining mods keep their heuristic verdicts
+				break
+			end
 			reset_cfg(); cfg_in[sim.slot] = sim.val; build.configTab:BuildModList()
 			local sc_env = calcs.buildOutput(build, "MAIN")
 			local m = sim_metrics((sc_env.player and sc_env.player.output) or {})
@@ -314,10 +354,10 @@ local function handle_map_regex_probe(_params)
 		life = out.Life or 0, lifeUnreserved = out.LifeUnreserved or 0,
 		lifeUnreservedPct = out.LifeUnreservedPercent or 100, es = out.EnergyShield or 0,
 		mana = out.Mana or 0, manaUnreserved = out.ManaUnreserved or 0,
-		netLifeRegen = out.NetLifeRegen or 0, lifeRegen = out.LifeRegenRecovery or out.LifeRegen or 0,
-		lifeDegen = out.LifeDegen or 0, netEsRegen = out.NetEnergyShieldRegen or 0,
+		netLifeRegen = net_regen(out, "Life"), lifeRegen = out.LifeRegenRecovery or out.LifeRegen or 0,
+		lifeDegen = out.LifeDegen or 0, netEsRegen = net_regen(out, "EnergyShield"),
 		esRegen = out.EnergyShieldRegenRecovery or out.EnergyShieldRegen or 0,
-		netManaRegen = out.NetManaRegen or 0, lifeLeechRate = out.LifeLeechRate or 0,
+		netManaRegen = net_regen(out, "Mana"), lifeLeechRate = out.LifeLeechRate or 0,
 		manaLeechRate = out.ManaLeechRate or 0, esLeechRate = out.EnergyShieldLeechRate or 0,
 		manaGainOnHit = out.ManaOnHit or 0, armour = out.Armour or 0, evasion = out.Evasion or 0,
 		blockChance = out.EffectiveBlockChance or 0, spellBlockChance = out.EffectiveSpellBlockChance or 0,
