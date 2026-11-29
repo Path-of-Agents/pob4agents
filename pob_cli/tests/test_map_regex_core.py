@@ -515,7 +515,7 @@ def _sim_metrics(**kw: float) -> dict[str, float]:
     base = {
         "netLifeRegen": 2250.0, "lifeRegen": 2720.0, "lifeDegen": 0.0, "netEsRegen": 0.0,
         "lifeLeechRate": 1500.0, "esLeechRate": 0.0, "totalEhp": 600_000.0, "physMaxHit": 24_000.0,
-        "eleMinMaxHit": 68_000.0, "combinedDps": 1_500_000.0,
+        "eleMinMaxHit": 68_000.0, "combinedDps": 1_500_000.0, "fullDps": 3_000_000.0,
     }
     base.update(kw)
     return base
@@ -625,24 +625,31 @@ def test_heuristic_sustain_brick_survives_unchanged_life_sim() -> None:
     assert "Mana spend" in row["reason"]
 
 
-def test_sim_dps_loss_scaled_by_main_skill_share() -> None:
-    # Main skill is 10% of build DPS; the sim shows it losing 28% to avoid-ailments -> ~2.8% whole-build -> SAFE.
+def test_sim_dps_loss_uses_whole_build_full_dps() -> None:
+    # Main skill 100k + secondary 900k. PoB Full DPS (all groups included during sims) is the yardstick.
+    rows = [
+        _dmg_row("Fireball", 100_000.0, isMain=True, hitDps=60_000.0, igniteDps=40_000.0),
+        _dmg_row("Righteous Fire", 900_000.0, hitDps=0.0, dotDps=900_000.0),
+    ]
     sims = {
-        "baseline": _sim_metrics(combinedDps=100_000.0),
+        "baseline": _sim_metrics(combinedDps=100_000.0, fullDps=1_000_000.0),
         "mods": {
-            "avoid_ailments": _sim_metrics(combinedDps=72_000.0),
-            "less_aura": _sim_metrics(combinedDps=50_000.0),
+            # Confined to the main skill: main -28%, whole build -2.8% -> SAFE
+            "avoid_ailments": _sim_metrics(combinedDps=72_000.0, fullDps=972_000.0),
+            # Shared aura loss on every skill: whole build -50% -> BRICK (not scaled down to 5%)
+            "less_aura": _sim_metrics(combinedDps=50_000.0, fullDps=500_000.0),
         },
     }
-    probe = _base_probe(
-        damageSkills=[
-            _dmg_row("Fireball", 100_000.0, isMain=True, hitDps=60_000.0, igniteDps=40_000.0),
-            _dmg_row("Righteous Fire", 900_000.0, hitDps=0.0, dotDps=900_000.0),
-        ],
-        mapSims=sims,
-    )
-    by_id = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}
+    by_id = {r["id"]: r for r in classify_map_mods(_base_probe(damageSkills=rows, mapSims=sims))["classifications"]}
     assert by_id["avoid_ailments"]["severity"] == "safe"
-    # 50% main-skill loss x 10% share = 5% whole-build DPS: below the 15% danger line
-    assert by_id["less_aura"]["severity"] == "safe"
-    assert "x10% of build" in by_id["less_aura"]["reason"]
+    assert by_id["less_aura"]["severity"] == "brick"
+    assert "whole-build DPS -50%" in by_id["less_aura"]["reason"]
+
+    # Older probe without fullDps: unscaled main-skill loss, which can only overstate, never hide, a loss
+    legacy = {
+        "baseline": _sim_metrics(combinedDps=100_000.0, fullDps=0.0),
+        "mods": {"less_aura": _sim_metrics(combinedDps=50_000.0, fullDps=0.0)},
+    }
+    row = {r["id"]: r for r in classify_map_mods(_base_probe(damageSkills=rows, mapSims=legacy))["classifications"]}
+    assert row["less_aura"]["severity"] == "brick"
+    assert "main-skill DPS -50%" in row["less_aura"]["reason"]
