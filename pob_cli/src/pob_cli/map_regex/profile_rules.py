@@ -38,8 +38,11 @@ def build_profile(probe: dict[str, Any]) -> dict[str, Any] | None:
     attack_hit = sum(_num(r, "hitDps") for r in rows if r.get("isAttack"))
     self_speeds = [_num(r, "speed") for r in rows if r.get("selfCast")]
     top = sorted(rows, key=lambda r: _num(r, "combinedDps"), reverse=True)
+    main_dps = sum(_num(r, "combinedDps") for r in rows if r.get("isMain"))
     return {
         "totalDps": total,
+        # Weight for PoB sims, which only recalculate the selected main skill (1.0 if it is not in the rows).
+        "mainShare": (main_dps / total) if main_dps > 0 else 1.0,
         "igniteShare": ign / total,
         "poisonBleedShare": pb / total,
         "critHitShare": crit_hit / total,
@@ -70,17 +73,38 @@ def _loss(base: float, post: float) -> float:
     return max(0.0, 1.0 - post / base) if base > 0 else 0.0
 
 
+def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any], main_share: float) -> tuple[float, str]:
+    """Main-skill DPS loss from a PoB sim, scaled to the main skill's share of whole-build DPS."""
+    raw = _loss(_num(base, "combinedDps"), _num(post, "combinedDps"))
+    share = min(max(main_share, 0.0), 1.0)
+    if share >= 0.999:
+        return raw, f"main-skill DPS -{raw * 100:.0f}%"
+    return raw * share, f"main-skill DPS -{raw * 100:.0f}% (x{share * 100:.0f}% of build = -{raw * share * 100:.0f}%)"
+
+
+def _sustain_total(m: dict[str, Any]) -> float:
+    # Negative net regen must not offset other channels; leech is a rate and already >= 0.
+    return (
+        max(_num(m, "netLifeRegen"), 0.0)
+        + _num(m, "lifeLeechRate")
+        + max(_num(m, "netEsRegen"), 0.0)
+        + _num(m, "esLeechRate")
+    )
+
+
 def _classify_sim_sustain(mod_id: str, base: dict[str, Any], post: dict[str, Any]) -> tuple[str, str]:
-    """PoB-recalculated sustain: life regen net of degens (RF etc.) plus leech."""
+    """PoB-recalculated sustain: life/ES regen net of degens (RF etc.) plus life/ES leech."""
     b_net, p_net = _num(base, "netLifeRegen"), _num(post, "netLifeRegen")
     b_leech, p_leech = _num(base, "lifeLeechRate"), _num(post, "lifeLeechRate")
     # PoB folds self-degens (RF, ...) into NetLifeRegen without always exposing LifeDegen.
     degen = max(_num(base, "lifeDegen"), _num(base, "lifeRegen") - b_net, 0.0)
     detail = f"PoB sim: NetLifeRegen {b_net:,.0f}->{p_net:,.0f}/s, Leech {b_leech:,.0f}->{p_leech:,.0f}/s"
+    b_es, p_es = _num(base, "netEsRegen") + _num(base, "esLeechRate"), _num(post, "netEsRegen") + _num(post, "esLeechRate")
+    if b_es > 0 or p_es > 0:
+        detail += f", ES {b_es:,.0f}->{p_es:,.0f}/s"
     if degen > 0 and p_net < 0:
         return "brick", f"{detail}; self-degen {degen:,.0f}/s outpaces regen"
-    b_tot, p_tot = max(b_net, 0.0) + b_leech, max(p_net, 0.0) + p_leech
-    loss = _loss(b_tot, p_tot)
+    loss = _loss(_sustain_total(base), _sustain_total(post))
     if degen > 0 and b_net > 0 and p_net < 0.35 * b_net:
         return "brick", f"{detail}; degen build keeps only {p_net / b_net * 100:.0f}% of net regen"
     if loss >= 0.2:
@@ -88,17 +112,19 @@ def _classify_sim_sustain(mod_id: str, base: dict[str, Any], post: dict[str, Any
     return "safe", f"SAFE: {detail} (sustain loss {loss * 100:.0f}%)"
 
 
-def _classify_sim_ehp(mod_id: str, base: dict[str, Any], post: dict[str, Any]) -> tuple[str, str]:
+def _classify_sim_ehp(
+    mod_id: str, base: dict[str, Any], post: dict[str, Any], main_share: float = 1.0
+) -> tuple[str, str]:
     ehp_loss = _loss(_num(base, "totalEhp"), _num(post, "totalEhp"))
     hit_loss = max(
         _loss(_num(base, "physMaxHit"), _num(post, "physMaxHit")),
         _loss(_num(base, "eleMinMaxHit"), _num(post, "eleMinMaxHit")),
     )
-    dps_loss = _loss(_num(base, "combinedDps"), _num(post, "combinedDps"))
+    dps_loss, dps_txt = _sim_dps_loss(base, post, main_share)
     worst = max(ehp_loss, hit_loss)
     detail = (
         f"PoB sim: EHP -{ehp_loss * 100:.0f}%, max hit -{hit_loss * 100:.0f}%"
-        + (f", main-skill DPS -{dps_loss * 100:.0f}%" if dps_loss >= 0.01 else "")
+        + (f", {dps_txt}" if dps_loss >= 0.01 else "")
     )
     if worst >= _EHP_LOSS_BRICK or dps_loss >= _DPS_LOSS_BRICK:
         return "brick", detail
