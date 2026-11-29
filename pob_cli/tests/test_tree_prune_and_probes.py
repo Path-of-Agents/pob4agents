@@ -18,7 +18,7 @@ from pob_cli.analyzer.threshold_probes import (
     compute_mre_needed_for_aura,
     compute_threshold_probes,
 )
-from pob_cli.analyzer.tree_prune import evaluate_prune_guardrails, prune_tree
+from pob_cli.analyzer.tree_prune import _net_regen, evaluate_prune_guardrails, prune_tree
 from pob_cli.bridge_client import BridgeWorker
 from pob_cli.cli import main
 from pob_cli.formatters.diagnose_md import format_diagnose_markdown
@@ -222,6 +222,80 @@ def test_prune_guardrails_flag_negative_net_regen_and_agnostic_lock() -> None:
     assert "BUILD-BRICK RISK" in locked["details"]["buildLock"]["caution"]
     assert evaluate_prune_guardrails(base, agnostic_off, removed_ids={19732})["safe"] is True
     assert evaluate_prune_guardrails(base, agnostic_off, removed_ids={57279}, agnostic_locked=True)["safe"] is True
+
+
+def test_prune_guardrails_fall_back_to_regen_recovery_without_self_dot() -> None:
+    # Without self damage over time PoB never sets Net*Regen (CalcDefence: TotalBuildDegen == 0),
+    # so the same Blood Magic drop must be caught from *RegenRecovery alone.
+    base = {"ManaUnreserved": 0, "ManaCost": 0, "ManaRegenRecovery": 0, "LifeRegenRecovery": 300}
+    cand = {**base, "ManaUnreserved": 144, "ManaCost": 47, "ManaRegenRecovery": -148, "LifeRegenRecovery": 320}
+    res = evaluate_prune_guardrails(base, cand, removed_ids={57279})
+    assert res["safe"] is False
+    assert any("NetManaRegen -148/s<0 with ManaCost 47" in v for v in res["violations"])
+    # Net*Regen wins over the fallback when PoB provides it (it also subtracts self DoT).
+    with_dot = evaluate_prune_guardrails(
+        {**base, "NetManaRegen": 5}, {**cand, "NetManaRegen": 2, "ManaRegenRecovery": -148}, removed_ids={57279}
+    )
+    assert not any("NetManaRegen" in v for v in with_dot["violations"])
+
+
+def test_prune_guardrails_flag_life_drain_without_life_cost() -> None:
+    # Righteous Fire style: regen out-paces the self burn until a regen branch is pruned; no skill costs life.
+    base = {"LifeCost": 0, "NetLifeRegen": 120.0, "LifeUnreserved": 5000}
+    rf_drain = {**base, "NetLifeRegen": -80.0}
+    res = evaluate_prune_guardrails(base, rf_drain, removed_ids={1234})
+    assert res["safe"] is False
+    assert "NetLifeRegen -80/s<0 (life drains)" in res["violations"]
+    assert res["details"]["netLifeRegen"] == {"before": 120.0, "after": -80.0}
+    # Builds that already drain before the prune (pure RF with flask sustain) are not blamed on the branch.
+    assert evaluate_prune_guardrails({**base, "NetLifeRegen": -50.0}, rf_drain, removed_ids={1234})["safe"] is True
+    # Fallback path: no self DoT, but a life-degen keystone pushes LifeRegenRecovery negative.
+    assert (
+        evaluate_prune_guardrails({"LifeRegenRecovery": 40.0}, {"LifeRegenRecovery": -10.0}, removed_ids={1})["safe"]
+        is False
+    )
+
+    # Energy Shield follows the life rule (CI / Eldritch Battery pools drain too), via Net or the fallback.
+    es = evaluate_prune_guardrails({"NetEnergyShieldRegen": 30.0}, {"NetEnergyShieldRegen": -12.0}, removed_ids={1})
+    assert "NetEnergyShieldRegen -12/s<0 (energy shield drains)" in es["violations"]
+    assert (
+        evaluate_prune_guardrails({"EnergyShieldRegenRecovery": 0.0}, {"EnergyShieldRegenRecovery": -5.0}, removed_ids={1})[
+            "safe"
+        ]
+        is False
+    )
+
+
+def test_prune_tree_survives_list_skills_failure() -> None:
+    # CWS-lock detection is optional: a failing `list_skills` must not fail the whole prune.
+    nodes_db = {
+        "1": {"id": 1, "type": "ClassStart", "name": "Marauder", "links": [2]},
+        "2": {"id": 2, "type": "Normal", "name": "Str", "stats": ["+10 to Strength"], "links": [1, 19732]},
+        "19732": {"id": 19732, "type": "Keystone", "name": "The Agnostic", "links": [2]},
+    }
+
+    class _FailingSkillsWorker:
+        def __init__(self) -> None:
+            self.lock = threading.RLock()
+
+        def get_cached_tree_data(self, _ver: Any = None) -> dict[str, Any]:
+            return {"nodes": nodes_db}
+
+        def call(self, method: str, params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+            if method == "get_tree_state":
+                return {"treeVersion": "3_30", "allocatedNodes": [1, 2, 19732], "dynamicNodes": [], "overrides": {}, "sockets": []}
+            if method == "list_items":
+                return {"slots": [], "items": []}
+            if method == "list_skills":
+                raise RuntimeError("list_skills unavailable")
+            base = {"CombinedDPS": 1000.0, "TotalEHP": 10000.0}
+            results = [{"key": c["key"], "mode": "remove", "outputStats": base} for c in params["candidates"]]
+            return {"useFullDPS": False, "baseStats": base, "results": results, "elapsedMs": 1.0}
+
+    res = prune_tree(_FailingSkillsWorker(), top=10, max_branch_pts=3, include_unsafe=True)  # type: ignore[arg-type]
+    assert res["evaluatedCount"] > 0
+    # No gem evidence -> no CWS lock, so The Agnostic is judged on stats alone.
+    assert any(19732 in c["nodeIds"] for c in res["safeBranches"])
 
 
 def test_has_agnostic_cws_loop_detects_equipped_gear_and_enabled_gems() -> None:
@@ -510,6 +584,16 @@ def test_real_engine_tree_prune_latency_guardrails_and_threshold_probes() -> Non
         assert prune_res["safeBranches"][0]["dpsPctPerPt"] == pytest.approx(0.0, abs=1e-6)
         assert prune_res["safeBranches"][0]["deallocCommand"] == "pob tree change --deallocate 6230"
 
+        # No self damage over time: PoB omits Net*Regen, so the sustain guardrail must still get
+        # *RegenRecovery from the eval kernel for both the base and every candidate.
+        ev = w.call("eval_node_paths", {"candidates": [{"key": "k6230", "mode": "remove", "nodeIds": [6230]}]})
+        base_st = ev["baseStats"]
+        cand_st = ev["results"][0]["outputStats"]
+        assert "NetManaRegen" not in base_st and "NetLifeRegen" not in base_st
+        for st in (base_st, cand_st):
+            assert isinstance(st.get("ManaRegenRecovery"), (int, float)) and st["ManaRegenRecovery"] > 0
+            assert isinstance(st.get("LifeRegenRecovery"), (int, float))
+
         # Zero mutation residue check.
         ts_after = w.call("get_tree_state", {})
         assert ts_after["allocatedNodes"] == ts_before["allocatedNodes"]
@@ -522,6 +606,39 @@ def test_real_engine_tree_prune_latency_guardrails_and_threshold_probes() -> Non
         assert probe_ms < 20.0 * slack, f"threshold_probes exceeded 20ms budget: {probe_ms:.3f}ms"
         assert probes["manaReservation"]["maxMana"] > 0
         assert probes["attributes"]["Int"]["current"] > 0
+    finally:
+        w.stop()
+
+
+@pytest.mark.skipif(_ENGINE_DIR is None, reason="No runnable PoB engine found")
+def test_real_engine_eval_kernel_exports_net_regen_with_self_degen() -> None:
+    assert _ENGINE_DIR is not None
+    # Same Witch skeleton plus an enabled Righteous Fire: TotalBuildDegen ~= 0, so PoB sets Net*Regen,
+    # which must win over *RegenRecovery (it also subtracts the self burn).
+    alloc_nodes = "58833,55373,38048,55906,6230,15144,918,28221,24643,33545,18033,46092,51923,48778,37671,27415,32710,49605"
+    xml_build = f"""<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+  <Build level="90" targetVersion="3_0" className="Witch" ascendClassName="Elementalist" mainSocketGroup="1" viewMode="SKILLS"/>
+  <Tree activeSpec="1"><Spec title="Default" treeVersion="3_30" classId="3" ascendClassId="2" nodes="{alloc_nodes}"/></Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill mainActiveSkill="1" enabled="true" label="Main"><Gem nameSpec="Arc" level="20" quality="20" enabled="true"/></Skill>
+    <Skill enabled="true" label="RF"><Gem nameSpec="Righteous Fire" level="20" quality="0" enabled="true"/></Skill>
+  </SkillSet></Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding>"""
+
+    w = BridgeWorker(_ENGINE_DIR)
+    w.start()
+    try:
+        w.call("import_code", {"code": xml_to_share_code(xml_build), "mode": "replace"})
+        ev = w.call("eval_node_paths", {"candidates": [{"key": "k6230", "mode": "remove", "nodeIds": [6230]}]})
+        base_st = ev["baseStats"]
+        assert isinstance(base_st.get("NetLifeRegen"), (int, float))
+        assert isinstance(base_st.get("LifeRegenRecovery"), (int, float))
+        # The self burn makes the net value strictly lower than regen-minus-regen-side-degens.
+        assert base_st["NetLifeRegen"] < base_st["LifeRegenRecovery"]
+        assert _net_regen(base_st, "Life") == base_st["NetLifeRegen"]
     finally:
         w.stop()
 

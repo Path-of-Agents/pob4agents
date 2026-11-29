@@ -71,6 +71,17 @@ def _num(val: Any) -> float | None:
         return None
 
 
+def _net_regen(stats: dict[str, Any], res: str) -> float | None:
+    """Net `res` regen per second: `Net{res}Regen` when PoB set it, else `{res}RegenRecovery`.
+
+    PoB's CalcDefence only sets `Net*Regen` when the build has self damage over time
+    (`TotalBuildDegen ~= 0`); without it `*RegenRecovery` (regen minus regen-side degens such as
+    The Agnostic's mana sacrifice) is the same value and is always present.
+    """
+    net = _num(stats.get(f"Net{res}Regen"))
+    return net if net is not None else _num(stats.get(f"{res}RegenRecovery"))
+
+
 def evaluate_prune_guardrails(
     base_stats: dict[str, Any],
     cand_stats: dict[str, Any],
@@ -149,16 +160,24 @@ def evaluate_prune_guardrails(
         details["lifeUnreserved"] = {"before": base_lu, "after": round(new_lu, 1)}
         violations.append(f"LifeUnreserved {new_lu:.0f}<=0")
 
-    # 3b. Sustain: a removal that turns net regen negative while the resource pays costs
-    # (e.g. dropping Blood Magic re-enables The Agnostic's 20%/s mana sacrifice) drains the pool
-    # PoB's static ManaUnreserved >= ManaCost check still reports as full.
-    for res, cost_key in (("Mana", "ManaCost"), ("Life", "LifeCost")):
-        base_net = _num(base_stats.get(f"Net{res}Regen"))
-        new_net = _num(cand_stats.get(f"Net{res}Regen"))
-        new_cost = _num(cand_stats.get(cost_key)) or 0.0
-        if base_net is not None and new_net is not None and base_net >= -0.5 and new_net < -0.5 and new_cost > 0.0:
-            details[f"net{res}Regen"] = {"before": round(base_net, 1), "after": round(new_net, 1), "cost": new_cost}
-            violations.append(f"Net{res}Regen {new_net:.0f}/s<0 with {cost_key} {new_cost:.0f}")
+    # 3b. Sustain: a removal that turns net regen from >= 0 to negative.
+    # Mana: only matters while skills pay mana (e.g. dropping Blood Magic re-enables The Agnostic's
+    # 20%/s mana sacrifice, draining a pool PoB's static ManaUnreserved >= ManaCost check reports as full).
+    # Life / Energy Shield: a continuous drain (e.g. Righteous Fire out-pacing regen) is fatal with or
+    # without LifeCost, so the pool rule does not depend on a skill cost.
+    base_mnet = _net_regen(base_stats, "Mana")
+    new_mnet = _net_regen(cand_stats, "Mana")
+    mana_cost = _num(cand_stats.get("ManaCost")) or 0.0
+    if base_mnet is not None and new_mnet is not None and base_mnet >= -0.5 and new_mnet < -0.5 and mana_cost > 0.0:
+        details["netManaRegen"] = {"before": round(base_mnet, 1), "after": round(new_mnet, 1), "cost": mana_cost}
+        violations.append(f"NetManaRegen {new_mnet:.0f}/s<0 with ManaCost {mana_cost:.0f}")
+
+    for res, label in (("Life", "life"), ("EnergyShield", "energy shield")):
+        base_net = _net_regen(base_stats, res)
+        new_net = _net_regen(cand_stats, res)
+        if base_net is not None and new_net is not None and base_net >= -0.5 and new_net < -0.5:
+            details[f"net{res}Regen"] = {"before": round(base_net, 1), "after": round(new_net, 1)}
+            violations.append(f"Net{res}Regen {new_net:.0f}/s<0 ({label} drains)")
 
     # 3c. Build-locked keystones the static stat diff cannot see (CWS needs The Agnostic's ES=0 lock).
     if agnostic_locked and THE_AGNOSTIC_NODE_ID in (removed_ids or set()):
@@ -238,10 +257,15 @@ def prune_tree(
     top_n = max(1, int(top))
 
     with worker.lock:
-        tree_state, items_res, skills_res = _call_batch(
-            worker, [("get_tree_state", {}), ("list_items", {}), ("list_skills", {})]
-        )
-        agnostic_locked = has_agnostic_cws_loop(items_res or {}, skills_res or {})
+        tree_state, items_res = _call_batch(worker, [("get_tree_state", {}), ("list_items", {})])
+        # CWS-lock detection is an optional enhancement: a failing `list_skills` degrades to
+        # "no gem evidence" instead of failing the whole prune.
+        skills_res: dict[str, Any] = {}
+        skills_batch = _call_batch(worker, [("list_skills", {})], raise_on_error=False)
+        sk = skills_batch[0] if skills_batch else None
+        if isinstance(sk, dict) and sk.get("ok") is not False and not sk.get("error") and not sk.get("_error"):
+            skills_res = sk
+        agnostic_locked = has_agnostic_cws_loop(items_res or {}, skills_res)
         tree_version = tree_state.get("treeVersion")
         nodes_db = worker.get_cached_tree_data(tree_version).get("nodes", {})
         dynamic_nodes = tree_state.get("dynamicNodes") or []

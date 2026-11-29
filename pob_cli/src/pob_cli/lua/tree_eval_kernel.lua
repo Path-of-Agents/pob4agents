@@ -24,6 +24,12 @@ local STAT_KEYS = {
 	"LifeCost",
 	"NetManaRegen",
 	"NetLifeRegen",
+	"NetEnergyShieldRegen",
+	-- CalcDefence only sets Net*Regen when TotalBuildDegen ~= 0; *RegenRecovery is always set and
+	-- already nets out regen-side degens (e.g. The Agnostic), so it is the fallback without self DoT.
+	"ManaRegenRecovery",
+	"LifeRegenRecovery",
+	"EnergyShieldRegenRecovery",
 	"Str",
 	"Dex",
 	"Int",

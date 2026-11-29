@@ -39,8 +39,10 @@ AGNOSTIC_BRICK_CAUTION = (
 )
 
 
-def _blob(obj: dict[str, Any], keys: tuple[str, ...]) -> str:
-    return strip_pob_escapes(" ".join(str(obj.get(k) or "") for k in keys)).lower()
+def _matches(obj: dict[str, Any], keys: tuple[str, ...], tokens: tuple[str, ...]) -> bool:
+    """Build the escaped, lower-cased text blob once per object, then test every token against it."""
+    blob = strip_pob_escapes(" ".join(str(obj.get(k) or "") for k in keys)).lower()
+    return any(tok in blob for tok in tokens)
 
 
 def has_agnostic_cws_loop(items_res: dict[str, Any], skills_res: dict[str, Any]) -> bool:
@@ -51,13 +53,13 @@ def has_agnostic_cws_loop(items_res: dict[str, Any], skills_res: dict[str, Any])
         equipped_ids = {s.get("selItemId") for s in slots if s.get("selItemId")}
         items_to_scan = [it for it in all_items if it.get("id") in equipped_ids]
         slot_keys = ("itemName", "title", "titleZh", "name", "nameZh")
-        if any(tok in _blob(s, slot_keys) for s in slots for tok in AGNOSTIC_CWS_ITEM_TOKENS):
+        if any(_matches(s, slot_keys, AGNOSTIC_CWS_ITEM_TOKENS) for s in slots):
             return True
     else:
         items_to_scan = list(all_items)
 
     item_keys = ("title", "titleZh", "name", "nameZh", "raw")
-    if any(tok in _blob(it, item_keys) for it in items_to_scan for tok in AGNOSTIC_CWS_ITEM_TOKENS):
+    if any(_matches(it, item_keys, AGNOSTIC_CWS_ITEM_TOKENS) for it in items_to_scan):
         return True
 
     gem_keys = ("name", "nameSpec", "nameZh", "skillId")
@@ -65,8 +67,6 @@ def has_agnostic_cws_loop(items_res: dict[str, Any], skills_res: dict[str, Any])
         if not grp.get("enabled", True):
             continue
         for gm in grp.get("gems") or []:
-            if gm.get("enabled", True) and any(
-                tok in _blob(gm, gem_keys) for tok in AGNOSTIC_CWS_SKILL_TOKENS
-            ):
+            if gm.get("enabled", True) and _matches(gm, gem_keys, AGNOSTIC_CWS_SKILL_TOKENS):
                 return True
     return False
