@@ -35,8 +35,13 @@ def _stat_groups(body: JsonObj) -> list[JsonObj]:
     return [as_obj(g) for g in as_list(as_obj(body.get("query")).get("stats"))]
 
 
-def weighted_body(pob_query: JsonObj, *, max_filters: int) -> JsonObj:
-    """PoB2's weighted-sum query with empty groups and ``engine`` dropped, trimmed to ``max_filters``."""
+def weighted_body(pob_query: JsonObj, *, max_filters: int, min_weight: float | None = None) -> JsonObj:
+    """PoB2's weighted-sum query trimmed to ``max_filters``, sorted by weight.
+
+    PoB2's own minimum (half the equipped item's weighted gain) can exceed anything on sale when one
+    slot carries the build, and a browser link cannot lower it like PoB2's API search does, so the
+    minimum is dropped unless ``min_weight`` is given.
+    """
     body = copy.deepcopy(pob_query)
     body.pop("engine", None)
     query = as_obj(body.get("query"))
@@ -44,9 +49,51 @@ def weighted_body(pob_query: JsonObj, *, max_filters: int) -> JsonObj:
     groups = [g for g in _stat_groups(body) if as_list(g.get("filters"))]
     if groups and groups[0].get("type") == "weight":
         groups[0]["filters"] = as_list(groups[0].get("filters"))[: max(1, max_filters)]
+        groups[0]["value"] = {"min": min_weight} if min_weight is not None else {}
     query["stats"] = groups
     body["sort"] = {"statgroup.0": "desc"}
     return body
+
+
+def candidate_count_body(weighted: JsonObj, *, top_mods: int = 6) -> JsonObj:
+    """Anonymous-safe check: same filters/status, listings with at least one of the top weighted mods."""
+    body = copy.deepcopy(weighted)
+    query = as_obj(body.get("query"))
+    groups = _stat_groups(body)
+    ranked = sorted(
+        (as_obj(f) for f in as_list(groups[0].get("filters"))) if groups else [],
+        key=lambda f: -float(str(as_obj(f.get("value")).get("weight") or 0)),
+    )
+    picked: list[object] = [{"id": f["id"]} for f in ranked[:top_mods] if f.get("id")]
+    query["stats"] = [{"type": "count", "value": {"min": 1}, "filters": picked}] if picked else []
+    body["query"] = query
+    body["sort"] = {"price": "asc"}
+    return body
+
+
+def count_candidates(
+    league: str, body: JsonObj, *, transport: httpx.BaseTransport | None = None, timeout: float = 15.0
+) -> tuple[int | None, str | None]:
+    """``(total, warning)`` from one anonymous trade2 search; ``total`` is None when the check could not run."""
+    proxy = None if transport is not None else resolve_proxy(None)
+    url = f"{TRADE2_BASE_URL}/api/trade2/search/{TRADE2_REALM}/{quote(league, safe='')}"
+    problem = ""
+    payload: JsonObj = {}
+    try:
+        with httpx.Client(timeout=timeout, transport=transport, proxy=proxy or None) as client:
+            resp = client.post(
+                url, json=body, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+            )
+            payload = as_obj(resp.json())
+            if resp.status_code != 200:
+                problem = f"HTTP {resp.status_code}"
+    except (httpx.HTTPError, ValueError) as exc:
+        problem = type(exc).__name__
+    total = payload.get("total")
+    if problem or not isinstance(total, int):
+        err = as_obj(payload.get("error")).get("message")
+        return None, f"Could not check listings on trade2 ({err or problem or 'no total'})."
+    return total, None
 
 
 def apply_trade_filters(body: JsonObj, *, status: str, budget: float | None, currency: str) -> JsonObj:
@@ -117,6 +164,8 @@ __all__ = [
     "apply_trade_filters",
     "as_list",
     "as_obj",
+    "candidate_count_body",
+    "count_candidates",
     "fetch_current_league",
     "pick_current_league",
     "weighted_body",

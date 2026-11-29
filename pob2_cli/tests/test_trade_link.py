@@ -11,6 +11,8 @@ import httpx
 from pob2_cli.trade import (
     JsonObj,
     apply_trade_filters,
+    candidate_count_body,
+    count_candidates,
     fetch_current_league,
     pick_current_league,
     weighted_body,
@@ -55,7 +57,7 @@ def test_weighted_body_trims_and_drops_empty_groups_and_engine() -> None:
     assert "engine" not in body
     assert len(stats) == 1 and stats[0]["type"] == "weight"  # type: ignore[index]
     assert len(stats[0]["filters"]) == 2  # type: ignore[index]
-    assert stats[0]["value"] == {"min": 12.5}  # type: ignore[index]
+    assert stats[0]["value"] == {}  # type: ignore[index]  # PoB2 minimum dropped by default
     assert body["sort"] == {"statgroup.0": "desc"}
     assert len(_POB_QUERY["query"]["stats"][0]["filters"]) == 3  # type: ignore[index]  # input untouched
 
@@ -122,3 +124,39 @@ def test_fetch_current_league_falls_back_to_standard() -> None:
     league, warning = fetch_current_league(transport=httpx.MockTransport(boom))
     assert league == "Standard"
     assert warning and "--league" in warning
+
+
+def test_weighted_body_keeps_explicit_min_weight() -> None:
+    body = weighted_body(_POB_QUERY, max_filters=3, min_weight=40)
+    assert body["query"]["stats"][0]["value"] == {"min": 40}  # type: ignore[index]
+
+
+def test_candidate_count_body_requires_one_of_top_mods_and_keeps_filters() -> None:
+    weighted = apply_trade_filters(
+        weighted_body(_POB_QUERY, max_filters=3), status="online", budget=2, currency="divine"
+    )
+    body = candidate_count_body(weighted, top_mods=2)
+    (group,) = body["query"]["stats"]  # type: ignore[index]
+    assert group["type"] == "count" and group["value"] == {"min": 1}
+    assert [f["id"] for f in group["filters"]] == ["explicit.stat_3299347043", "explicit.stat_3372524247"]
+    assert body["query"]["status"] == {"option": "online"}  # type: ignore[index]
+    assert body["query"]["filters"]["trade_filters"]["filters"]["price"]["max"] == 2  # type: ignore[index]
+    assert weighted["query"]["stats"][0]["type"] == "weight"  # type: ignore[index]  # input untouched
+
+
+def test_count_candidates_reports_total_and_errors() -> None:
+    seen: list[httpx.Request] = []
+
+    def ok(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json={"id": "q", "total": 37, "result": []})
+
+    assert count_candidates("Runes", {"query": {}}, transport=httpx.MockTransport(ok)) == (37, None)
+    assert seen[0].url.path == "/api/trade2/search/poe2/Runes"
+    assert "cookie" not in seen[0].headers and "authorization" not in seen[0].headers
+
+    def too_complex(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": 2, "message": "Query is too complex."}})
+
+    total, warning = count_candidates("Runes", {"query": {}}, transport=httpx.MockTransport(too_complex))
+    assert total is None and warning and "too complex" in warning

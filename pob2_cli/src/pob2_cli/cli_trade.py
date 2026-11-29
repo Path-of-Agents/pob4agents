@@ -25,6 +25,8 @@ from .trade import (
     apply_trade_filters,
     as_list,
     as_obj,
+    candidate_count_body,
+    count_candidates,
     fetch_current_league,
     weighted_body,
     weighted_search_url,
@@ -37,7 +39,14 @@ def _render_link_md(res: JsonObj) -> str:
     lines = [
         f"### PoE2 市集加权搜索：{res['slot']}（{res['league']}）",
         f"- 当前装备：{res.get('equippedItem') or '-'}",
-        f"- 权重来源：PoB2 `{res['stat']}` + TotalEHP×{res['ehpWeight']}；最低加权分 {res['minWeight']}",
+        f"- 权重来源：PoB2 `{res['stat']}` + TotalEHP×{res['ehpWeight']}",
+        f"- 最低加权分：{res['minWeight'] if res.get('minWeight') is not None else '不设（只按权重排序）'}",
+        f"- 候选校验：{_candidates_label(res.get('candidates'))}",
+        *(
+            [f"- 构筑没有勾选「计入 Full DPS」，已按全部启用技能合计：{'、'.join(map(str, skills))}"]
+            if (skills := as_list(res.get("fullDpsSkills")))
+            else []
+        ),
         f"- [在浏览器打开（需登录官网）]({res['url']})：trade2 按 PoB2 权重从高到低排序",
         "",
         "| 词缀 | 权重 |",
@@ -49,6 +58,12 @@ def _render_link_md(res: JsonObj) -> str:
         lines.append(f"| {w.get('label')} | {shown} |")
     lines += [f"\n> [WARN] {w}" for w in as_list(res.get("warnings"))]
     return "\n".join(lines)
+
+
+def _candidates_label(total: object) -> str:
+    if total is None:
+        return "未校验"
+    return f"当前约 {total} 件同类别、带至少一条高权重词缀的挂单" if total else "**0 件，链接打开会是空的**"
 
 
 def _weighted_filter_count(body: JsonObj) -> int:
@@ -98,6 +113,13 @@ def trade_group() -> None:
     show_default=True,
     help="Weighted mods kept in the link.",
 )
+@click.option(
+    "--min-weight",
+    type=click.FloatRange(min=0),
+    default=None,
+    help="Minimum weighted sum (default: none, results are only sorted by weight).",
+)
+@click.option("--no-check", is_flag=True, default=False, help="Skip the anonymous listing-count check.")
 @target_option(allow_slot_alias=False)
 @output_options
 @click.pass_context
@@ -111,13 +133,16 @@ def cmd_trade_link(
     budget: float | None,
     currency: str,
     max_filters: int,
+    min_weight: float | None,
+    no_check: bool,
     target: str,
     as_json: bool,
 ) -> None:
     """Build a trade2 link that runs PoB2's weighted-sum search for upgrades to the equipped `--slot`.
 
     Same as PoB2's trade tab without an OAuth token: open the link in a browser logged in to pathofexile.com
-    and trade2 sorts listings by PoB2's weights. Nothing is sent to trade2 except one public league lookup.
+    and trade2 sorts listings by PoB2's weights. Before printing it, one anonymous count search checks that
+    listings with PoB2's top mods exist (no credentials are ever sent).
     """
     canon_slot = normalize_poe2_equipment_slot(slot, command="trade link")
     eff_league, league_warning = (league, None) if league else fetch_current_league()
@@ -134,8 +159,19 @@ def cmd_trade_link(
     if gen.get("error") or not gen.get("queryJson"):
         reason = gen.get("error") or "empty query"
         raise DaemonRequestError(f"PoB2 could not generate a trade query for {canon_slot}: {reason}")
-    body = weighted_body(as_obj(json.loads(str(gen["queryJson"]))), max_filters=max_filters)
+    body = weighted_body(
+        as_obj(json.loads(str(gen["queryJson"]))), max_filters=max_filters, min_weight=min_weight
+    )
     apply_trade_filters(body, status=status, budget=budget, currency=currency)
+    warnings = [league_warning] if league_warning else []
+    candidates: int | None = None
+    if not no_check:
+        candidates, check_warning = count_candidates(eff_league, candidate_count_body(body))
+        warnings += [check_warning] if check_warning else []
+        if candidates == 0:
+            warnings.append(
+                "trade2 上没有符合条件的挂单：检查赛季（--league）、预算（--budget）或状态（--status）。"
+            )
     payload = stamp_game(
         {
             "slot": canon_slot,
@@ -143,11 +179,14 @@ def cmd_trade_link(
             "stat": gen.get("stat"),
             "ehpWeight": gen.get("ehpWeight", ehp_weight),
             "equippedItem": gen.get("equippedItem") or None,
-            "minWeight": gen.get("minWeight"),
+            "minWeight": min_weight,
+            "pobMinWeight": gen.get("minWeight"),
+            "candidates": candidates,
+            "fullDpsSkills": as_list(gen.get("fullDpsSkills")),
             "weights": as_list(gen.get("filters"))[: _weighted_filter_count(body)],
             "url": weighted_search_url(eff_league, body),
             "body": body,
-            "warnings": [league_warning] if league_warning else [],
+            "warnings": warnings,
         }
     )
     emit_output(ctx, payload, as_json=as_json, markdown_text=_render_link_md(payload))

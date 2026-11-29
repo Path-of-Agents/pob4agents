@@ -117,14 +117,37 @@ local function summarize_filters(query_tbl, labels)
 	return out, (group and group.value and group.value.min) or 0
 end
 
-local function handle_trade_generate_query(params)
-	params = type(params) == "table" and params or {}
-	local build = get_build()
-	local slot_name = params.slotName
-	if type(slot_name) ~= "string" or slot_name == "" then
-		error("trade_generate_query requires slotName", 0)
+-- PoB2's trade tab weights by FullDPS, but FullDPS only sums groups ticked "Include in Full DPS".
+-- When a build ticks none, temporarily include every enabled group so weights follow total damage,
+-- not whichever group happens to be the main skill (often a curse or aura).
+local function full_dps_groups(build)
+	local groups = (build.skillsTab and build.skillsTab.socketGroupList) or {}
+	for _, g in ipairs(groups) do
+		if g.includeInFullDPS then return nil end
 	end
-	local slot = resolve_slot(build, slot_name)
+	local picked = {}
+	for _, g in ipairs(groups) do
+		if g.enabled ~= false then picked[#picked + 1] = g end
+	end
+	return picked
+end
+
+local function set_full_dps(build, groups, state)
+	for _, g in ipairs(groups) do g.includeInFullDPS = state end
+	build.buildFlag = true
+	get_build()
+end
+
+local function group_labels(groups)
+	local out = {}
+	for _, g in ipairs(groups or {}) do
+		local label = g.displayLabel or g.label
+		if type(label) == "string" and label ~= "" then out[#out + 1] = label end
+	end
+	return out
+end
+
+local function generate_query(build, slot, slot_name, params)
 	local t0 = now_ms()
 	local tqg = get_generator(build, params.league)
 	tqg.tradeTypeIndex = 1
@@ -163,6 +186,27 @@ local function handle_trade_generate_query(params)
 		error = captured_err,
 		elapsedMs = now_ms() - t0,
 	}
+end
+
+local function handle_trade_generate_query(params)
+	params = type(params) == "table" and params or {}
+	local build = get_build()
+	local slot_name = params.slotName
+	if type(slot_name) ~= "string" or slot_name == "" then
+		error("trade_generate_query requires slotName", 0)
+	end
+	local slot = resolve_slot(build, slot_name)
+	local auto_groups = (params.stat == nil or params.stat == "") and full_dps_groups(build) or nil
+	if not auto_groups then
+		return generate_query(build, slot, slot_name, params)
+	end
+	set_full_dps(build, auto_groups, true)
+	local ok, res = pcall(generate_query, build, slot, slot_name, params)
+	set_full_dps(build, auto_groups, false)
+	if not ok then error(res, 0) end
+	res.autoFullDps = true
+	res.fullDpsSkills = group_labels(auto_groups)
+	return res
 end
 
 M.rpc_handlers = { trade_generate_query = handle_trade_generate_query }

@@ -51,8 +51,9 @@ pob2 instill lookup "<kw>" | pob2 instill bridge "<emotion>"  # Ordered [Slot 1-
 pob2 rune rank --slot S [--type T] [--base B] [--shaman] | pob2 rune inspect "<name>" # `--type` auto-maps unique slots (armour/Focus/Shield/Buckler/Quiver); pass `--slot` for weapons/rings
 pob2 fix-gaps [--overcap 20] [--chaos-target 0] [--apply]     # 5-stage zero-buy attribute & res cap/overcap solver
 pob2 spirit [--budget 220] [--apply]                          # Discrete Spirit deficit rescue or forward buff knapsack
-pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--status securable|online|any] [--max-filters 20]
-#   PoB2 TradeQueryGenerator weights -> trade2 `?q=` link; open in a browser logged in to pathofexile.com and trade2 sorts by PoB2 weight.
+pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--status securable|online|any] [--min-weight W] [--no-check]
+#   PoB2 weights (total DPS of all enabled skills if none ticked for Full DPS) -> trade2 `?q=` link sorted by weight (no minimum by default);
+#   an anonymous count search first checks listings exist. Open in a browser logged in to pathofexile.com.
 ```
 
 ### PoE2 `0.5.5` Crafting Solver (Always use `--want`, NEVER `--target`)
