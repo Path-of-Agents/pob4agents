@@ -363,7 +363,10 @@ def build_map_regex_result(
 
     excluded: list[dict[str, Any]] = []
     exempted: list[dict[str, Any]] = []
+    # BRICK/DANGER mods that were NOT excluded (danger in `brick` mode, or forced via --allow).
+    allowed_risky: list[dict[str, Any]] = []
     reflect_exempt: dict[str, dict[str, Any]] = {}
+    build_prof: dict[str, Any] | None = None
     is_preset_only = bool(preset_only or probe is None)
 
     if is_preset_only:
@@ -372,17 +375,25 @@ def build_map_regex_result(
                 excluded.append({"id": mid, "severity": "avoid", "reason": "Manually excluded via --avoid"})
     else:
         cls = classify_map_mods(probe, tier=tier, mode=mode, corpus=corp)
+        build_prof = cls.get("profile")
         seen_ids: set[str] = set()
         for row in cls["classifications"]:
             mid = row["id"]
             seen_ids.add(mid)
+            risky = row["severity"] in ("brick", "danger")
             if mid in allow_set:
                 exempted.append({"id": mid, "severity": "safe", "reason": "Manually allowed via --allow"})
+                if risky:
+                    allowed_risky.append(
+                        {"id": mid, "severity": row["severity"], "via": "allow", "reason": row["reason"]}
+                    )
             elif mid in avoid_set:
                 sev = row["severity"] if row["severity"] in ("brick", "danger") else "avoid"
                 excluded.append({"id": mid, "severity": sev, "reason": f"{row['reason']} (forced via --avoid)"})
             elif row["excluded"]:
                 excluded.append({"id": mid, "severity": row["severity"], "reason": row["reason"]})
+            elif risky:
+                allowed_risky.append({"id": mid, "severity": row["severity"], "via": "mode", "reason": row["reason"]})
             elif row["reason"].startswith("SAFE:"):
                 exempted.append({"id": mid, "severity": "safe", "reason": row["reason"]})
                 if isinstance(row.get("exemptMeta"), dict):
@@ -409,5 +420,8 @@ def build_map_regex_result(
         "cnOverlayActive": corp["cnOverlayActive"],
         "reflectExempt": reflect_exempt,
         "exemptedMods": exempted,
+        "allowedRiskyMods": allowed_risky,
+        "buildProfile": build_prof,
+        "mapSims": (probe or {}).get("mapSims") if not is_preset_only else None,
         "availablePresets": sorted(corp["modsById"]),
     }

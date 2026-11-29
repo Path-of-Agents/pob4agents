@@ -174,7 +174,8 @@ def classify_reflect_with_meta(probe: dict[str, Any], kind: str) -> tuple[str, s
                 return sev, reason, None
             if sev == "danger" and best_sev == "safe":
                 best_sev, best_reason, best_meta = sev, reason, None
-            elif sev == "safe" and meta is not None and best_meta is None:
+            elif sev == "safe" and meta is not None and best_meta is None and best_sev == "safe":
+                # Never overwrite a DANGER verdict's reason with a SAFE one (severity/reason mismatch).
                 best_reason, best_meta = reason, meta
 
     if best_sev == "danger":

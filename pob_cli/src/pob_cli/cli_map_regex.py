@@ -71,17 +71,21 @@ def _format_map_regex_markdown(res: dict[str, Any]) -> str:
     else:
         lines.append("- None (build can run all evaluated map modifiers).")
 
-    exempted = [
-        m for m in (res.get("exemptedMods") or [])
-        if str(m.get("reason") or "").startswith(("SAFE:", "Manually allowed"))
-        and "toggleable T17 preset" not in str(m.get("reason") or "")
-        and "no critical build conflict" not in str(m.get("reason") or "")
-    ]
-    if exempted:
-        brief = "; ".join(
-            f"`{m['id']}` ({str(m['reason']).removeprefix('SAFE: ').strip()})" for m in exempted[:10]
-        )
-        lines.append(f"\n- **Auto-Exempted (`SAFE`)**: {brief}")
+    # SAFE mods are intentionally not listed (use --json for the full classification).
+    # Risky mods that slipped through (danger in `brick` mode, or --allow) must stay visible.
+    risky = res.get("allowedRiskyMods") or []
+    if risky:
+        lines.append("\n#### Allowed Risky Mods (not in regex)")
+        rows = [
+            [
+                f"[{str(m.get('severity') or '-').upper()}]",
+                str(m.get("id") or "-"),
+                "--allow" if m.get("via") == "allow" else f"mode={mode}",
+                str(m.get("reason") or "-"),
+            ]
+            for m in risky
+        ]
+        lines.append(render_table(["Severity", "Preset", "Allowed By", "Reason"], rows))
 
     return "\n".join(lines)
 

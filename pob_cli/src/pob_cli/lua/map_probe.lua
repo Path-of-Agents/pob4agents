@@ -83,7 +83,7 @@ local function extract_cached_output(entry)
 	return entry
 end
 
-local function cached_skill_hits(sk, env, main_out)
+local function cached_skill_output(sk, env, main_out)
 	local src = nil
 	if sk == env.player.mainSkill then
 		src = main_out
@@ -108,11 +108,98 @@ local function cached_skill_hits(sk, env, main_out)
 			end
 		end
 	end
-	if type(src) == "table" then
+	return (type(src) == "table") and src or nil
+end
+
+local function cached_skill_hits(sk, env, main_out)
+	local src = cached_skill_output(sk, env, main_out)
+	if src then
 		return hit_avg(src, "Physical"), hit_avg(src, "Fire"), hit_avg(src, "Cold"),
 			hit_avg(src, "Lightning"), hit_avg(src, "Chaos")
 	end
 	return 0, 0, 0, 0, 0
+end
+
+-- Whole-build damage profile: one row per enabled damaging active skill (not just the main skill),
+-- so ailment / crit / action-speed rules see every damage source (e.g. a CwS-triggered Fireball igniting
+-- while Detonate Dead is the selected main skill, or Righteous Fire burning).
+local function skill_damage_row(sk, env, main_out)
+	local src = cached_skill_output(sk, env, main_out)
+	if not src then return nil end
+	local sf = sk.skillFlags or {}
+	local hit = tonumber(src.TotalDPS) or 0
+	local ign, poi, ble = tonumber(src.IgniteDPS) or 0, tonumber(src.PoisonDPS) or 0, tonumber(src.BleedDPS) or 0
+	local dot = tonumber(src.TotalDot) or 0
+	local combined = tonumber(src.CombinedDPS) or 0
+	if combined <= 0 then combined = hit + ign + poi + ble + dot end
+	if combined <= 0 then return nil end
+	local is_proxy = is_proxy_skill(sk, env)
+	local triggered = (sk.triggeredBy ~= nil) or sf.triggered or false
+	return {
+		name = skill_name(sk), isMain = (sk == env.player.mainSkill),
+		combinedDps = combined, hitDps = hit, igniteDps = ign, poisonDps = poi, bleedDps = ble, dotDps = dot,
+		critChance = tonumber(src.CritChance) or 0, speed = tonumber(src.Speed) or 0,
+		isTriggered = triggered and true or false, isProxy = is_proxy and true or false,
+		isAttack = sf.attack or false,
+		selfCast = (not triggered) and (not is_proxy),
+	}
+end
+
+-- PoB's own Config-tab map affixes (Data/ModMap.lua). Each is applied for real and the build recalculated,
+-- so sustain/EHP deltas come from PoB instead of hand-written thresholds.
+local MAP_MOD_SIMS = {
+	{ id = "no_leech", slot = "MapSuffix4", val = "of Congealment" },
+	{ id = "max_res", slot = "MapSuffix4", val = "of Exposure" },
+	{ id = "less_armour_block", slot = "MapSuffix4", val = "of Rust" },
+	{ id = "less_recovery", slot = "MapSuffix4", val = "of Smothering" },
+	{ id = "no_regen", slot = "MapSuffix4", val = "of Stasis" },
+	{ id = "less_aura", slot = "MapSuffix4", val = "of Doubt" },
+	{ id = "monster_crit", slot = "MapSuffix4", val = "of Deadliness" },
+	-- Offence: catches indirect losses too (e.g. Combustion's -fire res only applies to ignited enemies).
+	{ id = "avoid_ailments", slot = "MapSuffix4", val = "of Insulation" },
+	{ id = "avoid_poison_bleed", slot = "MapPrefix4", val = "Impervious" },
+}
+
+local function sim_metrics(out)
+	return {
+		netLifeRegen = tonumber(out.NetLifeRegen) or 0,
+		lifeRegen = tonumber(out.LifeRegenRecovery or out.LifeRegen) or 0,
+		lifeDegen = tonumber(out.LifeDegen) or 0,
+		netEsRegen = tonumber(out.NetEnergyShieldRegen) or 0,
+		lifeLeechRate = tonumber(out.LifeLeechRate) or 0,
+		esLeechRate = tonumber(out.EnergyShieldLeechRate) or 0,
+		totalEhp = tonumber(out.TotalEHP) or 0,
+		physMaxHit = tonumber(out.PhysicalMaximumHitTaken) or 0,
+		eleMinMaxHit = math.min(tonumber(out.FireMaximumHitTaken) or 0, tonumber(out.ColdMaximumHitTaken) or 0,
+			tonumber(out.LightningMaximumHitTaken) or 0),
+		combinedDps = tonumber(out.CombinedDPS) or 0,
+	}
+end
+
+local function run_map_mod_sims(build)
+	local cfg_in = build.configTab and build.configTab.input
+	if type(cfg_in) ~= "table" or type(calcs.buildOutput) ~= "function" then return nil end
+	local saved = {}
+	for k, v in pairs(cfg_in) do saved[k] = v end
+	local function reset_cfg()
+		for k in pairs(cfg_in) do cfg_in[k] = nil end
+		for k, v in pairs(saved) do cfg_in[k] = v end
+	end
+	local res = { baseline = nil, mods = {} }
+	local ok, err = pcall(function()
+		local base_env = calcs.buildOutput(build, "MAIN")
+		res.baseline = sim_metrics((base_env.player and base_env.player.output) or {})
+		for _, sim in ipairs(MAP_MOD_SIMS) do
+			reset_cfg(); cfg_in[sim.slot] = sim.val; build.configTab:BuildModList()
+			local sc_env = calcs.buildOutput(build, "MAIN")
+			local m = sim_metrics((sc_env.player and sc_env.player.output) or {})
+			m.pobAffix = sim.val
+			res.mods[sim.id] = m
+		end
+	end)
+	reset_cfg(); build.configTab:BuildModList(); build.calcsTab:BuildOutput()
+	if not ok then return { error = tostring(err) } end
+	return res
 end
 
 local function handle_map_regex_probe(_params)
@@ -143,10 +230,13 @@ local function handle_map_regex_probe(_params)
 
 	local triggered, movement, active_names, aura_names, curse_names = {}, {}, {}, {}, {}
 	local seen_active, seen_aura, seen_curse = {}, {}, {}
+	local damage_rows = {}
 	for _, sk in ipairs(player.activeSkillList or {}) do
 		local sf = sk.skillFlags or {}
 		if not sf.disable then
 			local nm = skill_name(sk)
+			local ok_row, row = pcall(skill_damage_row, sk, env, out)
+			if ok_row and row then damage_rows[#damage_rows + 1] = row end
 			if nm ~= "" and not seen_active[nm] then
 				seen_active[nm] = true; active_names[#active_names + 1] = nm
 			end
@@ -235,7 +325,11 @@ local function handle_map_regex_probe(_params)
 		physMaxHit = out.PhysicalMaximumHitTaken or 0,
 	}
 
+	-- Must run last: it recalculates the build and refreshes mainEnv / skill caches.
+	local map_sims = run_map_mod_sims(build)
+
 	return {
+		damageSkills = damage_rows, mapSims = map_sims,
 		mainSkill = main_skill, triggeredSkills = triggered, movementSkills = movement,
 		defence = defence, keystones = keystones, ascendancyNodes = asc_nodes, uniques = uniques,
 		pantheon = { major = tostring(cfg.pantheonMajorGod or ""), minor = tostring(cfg.pantheonMinorGod or "") },
