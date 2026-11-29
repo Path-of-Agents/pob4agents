@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from .. import game_data as _game_data
+from ..analyzer.agnostic_lock import AGNOSTIC_BRICK_CAUTION, THE_AGNOSTIC_NODE_ID, has_agnostic_cws_loop
 from ..bridge_client import BridgeWorker
 from ..formatters import strip_pob_escapes
 
@@ -65,25 +66,7 @@ _LOCAL_TW_GEM_ALIASES: dict[str, str] = {
     "覺醒·施放迴響": "Awakened Spell Echo",
 }
 
-_THE_AGNOSTIC_NODE_ID = 19732
-_AGNOSTIC_CWS_ITEM_TOKENS: tuple[str, ...] = (
-    "valyrium",
-    "女武神",
-    "战日",
-    "戰日",
-    "bloodnotch",
-    "血痕",
-    "缺血症",
-    "immutable force",
-    "不变之力",
-    "不變之力",
-    "永恒之力",
-)
-_AGNOSTIC_CWS_SKILL_TOKENS: tuple[str, ...] = (
-    "cast when stunned",
-    "晕眩时施放",
-    "暈眩時施放",
-)
+_THE_AGNOSTIC_NODE_ID = THE_AGNOSTIC_NODE_ID
 
 _APOSTROPHE_TRANS = str.maketrans(
     {
@@ -242,56 +225,9 @@ def _check_agnostic_dealloc_caution(
     except Exception:
         return []
 
-    has_cws_loop = False
-    slots = items_res.get("slots") or []
-    all_items = items_res.get("items") or []
-    if slots:
-        equipped_ids = {s.get("selItemId") for s in slots if s.get("selItemId")}
-        items_to_scan = [it for it in all_items if it.get("id") in equipped_ids]
-        slot_blobs = [
-            strip_pob_escapes(
-                " ".join(str(s.get(k) or "") for k in ("itemName", "title", "titleZh", "name", "nameZh"))
-            ).lower()
-            for s in slots
-        ]
-        if any(tok in blob for blob in slot_blobs for tok in _AGNOSTIC_CWS_ITEM_TOKENS):
-            has_cws_loop = True
-    else:
-        items_to_scan = list(all_items)
-
-    if not has_cws_loop:
-        for it in items_to_scan:
-            blob = strip_pob_escapes(
-                " ".join(str(it.get(k) or "") for k in ("title", "titleZh", "name", "nameZh", "raw"))
-            ).lower()
-            if any(tok in blob for tok in _AGNOSTIC_CWS_ITEM_TOKENS):
-                has_cws_loop = True
-                break
-
-    if not has_cws_loop:
-        for grp in skills_res.get("groups") or []:
-            if not grp.get("enabled", True):
-                continue
-            for gm in grp.get("gems") or []:
-                if not gm.get("enabled", True):
-                    continue
-                blob = strip_pob_escapes(
-                    " ".join(str(gm.get(k) or "") for k in ("name", "nameSpec", "nameZh", "skillId"))
-                ).lower()
-                if any(tok in blob for tok in _AGNOSTIC_CWS_SKILL_TOKENS):
-                    has_cws_loop = True
-                    break
-            if has_cws_loop:
-                break
-
-    if not has_cws_loop:
+    if not has_agnostic_cws_loop(items_res, skills_res):
         return []
-    return [
-        "[BUILD-BRICK RISK] Deallocating 'The Agnostic' (19732) restores Energy Shield > 0, "
-        "granting inherent 50% Stun Avoidance and raising Valyrium's ES-based Stun Threshold "
-        "— breaking Cast when Stunned / Bloodnotch recovery loops! "
-        "Do NOT unspec The Agnostic even with Blood Magic."
-    ]
+    return [AGNOSTIC_BRICK_CAUTION]
 
 
 def _is_batch_error(res: Any) -> bool:

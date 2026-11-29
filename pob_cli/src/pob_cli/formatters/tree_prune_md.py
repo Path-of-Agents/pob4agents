@@ -63,7 +63,7 @@ def format_tree_prune_markdown(res: dict[str, Any], *, include_unsafe: bool = Fa
         lines.append("\n#### Unsafe Branches (Guardrail Violations)")
         lines.append(render_table(headers, _rows(unsafe)))
     elif unsafe:
-        lines.append(f"\n_({len(unsafe)} unsafe branch(es) hidden due to attribute/resist/reservation/cliff guardrails; pass `--include-unsafe` to inspect.)_")
+        lines.append(f"\n_({len(unsafe)} unsafe branch(es) hidden due to attribute/resist/reservation/sustain/build-lock/cliff guardrails; pass `--include-unsafe` to inspect.)_")
 
     return "\n".join(lines)
 

@@ -9,6 +9,7 @@ from typing import Any
 from ..bridge_client import BridgeWorker
 from ..game_data.tree_graph import PrunableBranch, build_passive_graph, find_prunable_branches
 from ..snapshot import _call_batch
+from .agnostic_lock import AGNOSTIC_BRICK_CAUTION, THE_AGNOSTIC_NODE_ID, has_agnostic_cws_loop
 from .tree_sockets import enrich_tree_sockets
 
 _DEFAULT_MIN_EVAL_CANDIDATES = 36
@@ -73,8 +74,11 @@ def _num(val: Any) -> float | None:
 def evaluate_prune_guardrails(
     base_stats: dict[str, Any],
     cand_stats: dict[str, Any],
+    *,
+    removed_ids: set[int] | None = None,
+    agnostic_locked: bool = False,
 ) -> dict[str, Any]:
-    """Check attribute requirements, elemental resist caps, mana/life reservation, and hit/trigger cliffs."""
+    """Check attributes, resist caps, mana/life reservation and sustain, build locks, and hit/trigger cliffs."""
     violations: list[str] = []
     details: dict[str, Any] = {}
 
@@ -144,6 +148,22 @@ def evaluate_prune_guardrails(
     if new_lu is not None and new_lu <= 0.0 and (base_lu is None or base_lu > 0.0):
         details["lifeUnreserved"] = {"before": base_lu, "after": round(new_lu, 1)}
         violations.append(f"LifeUnreserved {new_lu:.0f}<=0")
+
+    # 3b. Sustain: a removal that turns net regen negative while the resource pays costs
+    # (e.g. dropping Blood Magic re-enables The Agnostic's 20%/s mana sacrifice) drains the pool
+    # PoB's static ManaUnreserved >= ManaCost check still reports as full.
+    for res, cost_key in (("Mana", "ManaCost"), ("Life", "LifeCost")):
+        base_net = _num(base_stats.get(f"Net{res}Regen"))
+        new_net = _num(cand_stats.get(f"Net{res}Regen"))
+        new_cost = _num(cand_stats.get(cost_key)) or 0.0
+        if base_net is not None and new_net is not None and base_net >= -0.5 and new_net < -0.5 and new_cost > 0.0:
+            details[f"net{res}Regen"] = {"before": round(base_net, 1), "after": round(new_net, 1), "cost": new_cost}
+            violations.append(f"Net{res}Regen {new_net:.0f}/s<0 with {cost_key} {new_cost:.0f}")
+
+    # 3c. Build-locked keystones the static stat diff cannot see (CWS needs The Agnostic's ES=0 lock).
+    if agnostic_locked and THE_AGNOSTIC_NODE_ID in (removed_ids or set()):
+        details["buildLock"] = {"nodeId": THE_AGNOSTIC_NODE_ID, "caution": AGNOSTIC_BRICK_CAUTION}
+        violations.append("The Agnostic ES=0 lock (CWS)")
 
     # 4. HitChance & Trigger cliff check.
     base_hit = _num(base_stats.get("HitChance"))
@@ -218,7 +238,10 @@ def prune_tree(
     top_n = max(1, int(top))
 
     with worker.lock:
-        tree_state, items_res = _call_batch(worker, [("get_tree_state", {}), ("list_items", {})])
+        tree_state, items_res, skills_res = _call_batch(
+            worker, [("get_tree_state", {}), ("list_items", {}), ("list_skills", {})]
+        )
+        agnostic_locked = has_agnostic_cws_loop(items_res or {}, skills_res or {})
         tree_version = tree_state.get("treeVersion")
         nodes_db = worker.get_cached_tree_data(tree_version).get("nodes", {})
         dynamic_nodes = tree_state.get("dynamicNodes") or []
@@ -290,7 +313,9 @@ def prune_tree(
         ehp_pct = (ehp_delta / base_ehp * 100.0) if base_ehp > 0.0 else 0.0
         pts = max(1, br.points)
 
-        guardrails = evaluate_prune_guardrails(base_stats, out_st)
+        guardrails = evaluate_prune_guardrails(
+            base_stats, out_st, removed_ids=set(br.node_ids), agnostic_locked=agnostic_locked
+        )
         lbl_en, lbl_zh = _branch_label(br, graph.nodes)
         ids_csv = ",".join(str(x) for x in br.node_ids)
 

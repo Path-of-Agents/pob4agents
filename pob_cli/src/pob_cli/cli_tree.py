@@ -286,7 +286,7 @@ def _cmd_tree_inspect_pos(
     "include_unsafe",
     is_flag=True,
     default=False,
-    help="Show unsafe branches that violate attribute/resist/reservation/cliff guardrails in Markdown.",
+    help="Show unsafe branches that violate attribute/resist/reservation/sustain/build-lock/cliff guardrails in Markdown.",
 )
 @_target_option(allow_slot_alias=True)
 @click.option("--json", "as_json", is_flag=True, help="Output raw JSON.")

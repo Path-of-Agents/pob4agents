@@ -186,6 +186,94 @@ def test_prune_guardrails_detect_attr_resist_mana_and_trigger_breaks() -> None:
     assert cost_zero["safe"] is True
 
 
+def test_prune_guardrails_flag_negative_net_regen_and_agnostic_lock() -> None:
+    # Real Lv98 CWS Chieftain numbers: dropping Blood Magic (57279) leaves ManaUnreserved >= ManaCost,
+    # but The Agnostic's 20%/s mana sacrifice turns NetManaRegen negative, so the pool empties.
+    base = {"Mana": 0, "ManaUnreserved": 0, "ManaCost": 0, "NetManaRegen": 0, "NetLifeRegen": 2722, "LifeUnreserved": 3491}
+    blood_magic_off = {
+        **base,
+        "Mana": 812,
+        "ManaUnreserved": 144,
+        "ManaCost": 47,
+        "NetManaRegen": -148,
+        "NetLifeRegen": 2747,
+        "LifeUnreserved": 6285,
+    }
+    res = evaluate_prune_guardrails(base, blood_magic_off, removed_ids={57279})
+    assert res["safe"] is False
+    assert any("NetManaRegen -148/s<0 with ManaCost 47" in v for v in res["violations"])
+    assert res["details"]["netManaRegen"] == {"before": 0, "after": -148, "cost": 47}
+
+    # A negative net regen with no cost to pay stays safe (e.g. pure degen into an unused pool).
+    no_cost = evaluate_prune_guardrails(base, {**blood_magic_off, "ManaCost": 0}, removed_ids={57279})
+    assert no_cost["safe"] is True
+    # Already-negative regen before the prune is not blamed on this branch.
+    pre_negative = evaluate_prune_guardrails({**base, "NetManaRegen": -20}, blood_magic_off, removed_ids={57279})
+    assert not any("NetManaRegen" in v for v in pre_negative["violations"])
+    # Missing stats (older kernels) never raise a false alarm.
+    legacy = evaluate_prune_guardrails({"ManaUnreserved": 0}, {"ManaUnreserved": 144, "ManaCost": 47})
+    assert legacy["safe"] is True
+
+    # The Agnostic (19732) is locked only when the build runs a CWS / Valyrium loop.
+    agnostic_off = {**base, "EnergyShield": 196}
+    locked = evaluate_prune_guardrails(base, agnostic_off, removed_ids={19732}, agnostic_locked=True)
+    assert locked["safe"] is False
+    assert "The Agnostic ES=0 lock (CWS)" in locked["violations"]
+    assert "BUILD-BRICK RISK" in locked["details"]["buildLock"]["caution"]
+    assert evaluate_prune_guardrails(base, agnostic_off, removed_ids={19732})["safe"] is True
+    assert evaluate_prune_guardrails(base, agnostic_off, removed_ids={57279}, agnostic_locked=True)["safe"] is True
+
+
+def test_has_agnostic_cws_loop_detects_equipped_gear_and_enabled_gems() -> None:
+    from pob_cli.analyzer.agnostic_lock import has_agnostic_cws_loop
+
+    cws_gems = {"groups": [{"enabled": True, "gems": [{"name": "Cast when Stunned", "enabled": True}]}]}
+    assert has_agnostic_cws_loop({}, cws_gems) is True
+    assert has_agnostic_cws_loop({}, {"groups": [{"enabled": False, "gems": cws_gems["groups"][0]["gems"]}]}) is False
+    assert has_agnostic_cws_loop({}, {"groups": [{"enabled": True, "gems": [{"nameZh": "晕眩时施放(辅)", "enabled": True}]}]}) is True
+    equipped = {"slots": [{"selItemId": 7}], "items": [{"id": 7, "title": "Valyrium Moonstone Ring"}]}
+    assert has_agnostic_cws_loop(equipped, {}) is True
+    unequipped = {"slots": [{"selItemId": 8}], "items": [{"id": 7, "title": "Valyrium"}, {"id": 8, "title": "Rare Ring"}]}
+    assert has_agnostic_cws_loop(unequipped, {}) is False
+
+
+def test_prune_tree_marks_agnostic_unsafe_for_cws_builds() -> None:
+    nodes_db = {
+        "1": {"id": 1, "type": "ClassStart", "name": "Marauder", "links": [2]},
+        "2": {"id": 2, "type": "Normal", "name": "Str", "stats": ["+10 to Strength"], "links": [1, 19732]},
+        "19732": {"id": 19732, "type": "Keystone", "name": "The Agnostic", "links": [2]},
+    }
+
+    class _FakeCwsWorker:
+        def __init__(self) -> None:
+            self.lock = threading.RLock()
+
+        def get_cached_tree_data(self, _ver: Any = None) -> dict[str, Any]:
+            return {"nodes": nodes_db}
+
+        def call(self, method: str, params: dict[str, Any], **_kw: Any) -> dict[str, Any]:
+            if method == "get_tree_state":
+                return {"treeVersion": "3_30", "allocatedNodes": [1, 2, 19732], "dynamicNodes": [], "overrides": {}, "sockets": []}
+            if method == "list_items":
+                return {"slots": [], "items": []}
+            if method == "list_skills":
+                return {"groups": [{"enabled": True, "gems": [{"name": "Cast when Stunned", "enabled": True}]}]}
+            if method == "eval_node_paths":
+                base = {"CombinedDPS": 1000.0, "TotalEHP": 10000.0}
+                results = [
+                    {"key": c["key"], "mode": "remove", "outputStats": {**base, "TotalEHP": 10300.0}}
+                    for c in params["candidates"]
+                ]
+                return {"useFullDPS": False, "baseStats": base, "results": results, "elapsedMs": 1.0}
+            return {}
+
+    res = prune_tree(_FakeCwsWorker(), top=10, max_branch_pts=3, include_unsafe=True)  # type: ignore[arg-type]
+    agnostic = [c for c in res["unsafeBranches"] if 19732 in c["nodeIds"]]
+    assert agnostic, res
+    assert "The Agnostic ES=0 lock (CWS)" in agnostic[0]["guardrails"]["violations"]
+    assert not any(19732 in c["nodeIds"] for c in res["safeBranches"])
+
+
 def test_prune_tree_sorts_net_gain_and_empty_socket_first_and_separates_unsafe() -> None:
     nodes_db = {
         "1": {"id": 1, "type": "ClassStart", "name": "Witch", "links": [2]},
@@ -281,6 +369,8 @@ def test_prune_tree_dynamic_candidate_cap_prioritizes_and_scales_with_top() -> N
                 return {"treeVersion": "3_30", "allocatedNodes": alloc, "dynamicNodes": [], "overrides": {}, "sockets": [{"nodeId": 20, "expansion": False}]}
             if method == "list_items":
                 return {"slots": [{"nodeId": 20, "socketIndex": 1, "selItemId": 0}], "items": []}
+            if method == "list_skills":
+                return {"groups": []}
             base = {"CombinedDPS": 1000.0, "TotalEHP": 10000.0}
             self.last_keys = [c["key"] for c in params["candidates"]]
             return {"useFullDPS": False, "baseStats": base, "results": [{"key": c["key"], "mode": "remove", "outputStats": base} for c in params["candidates"]], "elapsedMs": 1.0}

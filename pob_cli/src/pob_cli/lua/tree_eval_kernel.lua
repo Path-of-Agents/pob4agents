@@ -22,6 +22,8 @@ local STAT_KEYS = {
 	"ManaReservationEfficiency",
 	"ManaCost",
 	"LifeCost",
+	"NetManaRegen",
+	"NetLifeRegen",
 	"Str",
 	"Dex",
 	"Int",
