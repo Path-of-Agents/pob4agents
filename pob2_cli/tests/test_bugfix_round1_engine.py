@@ -261,6 +261,34 @@ def test_p1_8_sanitize_bridge_error_strips_lua_traceback_and_respects_debug(
     assert "stack traceback:" in sanitize_bridge_error(raw)
 
 
+def test_wrap_rpc_rejection_does_not_misclassify_params_or_path_lua_faults() -> None:
+    from pob2_cli.cli_errors import _emit_error_and_resolve_code
+    from pob2_cli.errors import EXIT_DAEMON_ERROR, EXIT_REQUEST_ERROR
+
+    # Internal Lua errors mentioning params.foo or path:bar must stay engine/daemon faults (rc=5).
+    for msg in (
+        "attempt to index field 'params.foo' (a nil value)\nstack traceback:\n\tData/bridge/bridge.lua:99: in function 'f'",
+        "internal nil dereference while reading path:bar/baz.lua\nstack traceback:\n\tData/bridge/bridge.lua:120: in function 'g'",
+        "attempt to call nil value\nstack traceback:\n\tData/bridge/bridge.lua:42: params.slot required in comment",
+    ):
+        exc = _wrap_rpc_rejection("calc", {"code": "lua_error", "message": msg})
+        assert exc.kind != "request", f"unexpected request classification for {msg!r}"
+        assert _emit_error_and_resolve_code(None, exc) == EXIT_DAEMON_ERROR
+
+    # Genuine bridge/kernel request validation errors remain kind="request" (rc=1).
+    for req_msg in (
+        "params.slot required",
+        "params.code, params.xml or params.path required",
+        "params.path and params.name required",
+        "rank_uniques_slot requires params.slot",
+        "path: nodes are not linked in order",
+        "path: no node 99999",
+    ):
+        exc = _wrap_rpc_rejection("tree_click", {"code": "lua_error", "message": req_msg})
+        assert exc.kind == "request", f"expected request classification for {req_msg!r}"
+        assert _emit_error_and_resolve_code(None, exc) == EXIT_REQUEST_ERROR
+
+
 def test_p2_1_weapon_set_swap_audit_no_false_positive_critical() -> None:
     base_res = {"issues": []}
 

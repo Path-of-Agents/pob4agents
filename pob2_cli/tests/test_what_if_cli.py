@@ -367,6 +367,71 @@ def test_what_if_apply_nested_and_flat_spec() -> None:
     assert flat == {"level": 95}
 
 
+def test_noop_apply_preserves_undo_and_redo_stacks() -> None:
+    from pob2_cli.snapshot import undo_build
+    from pob2_cli.snapshot.history import SlotHistory
+
+    state = {"code": "CODE_V1", "set1": True}
+
+    def _export(_p: dict[str, Any]) -> dict[str, Any]:
+        return {"code": state["code"]}
+
+    def _import(p: dict[str, Any]) -> dict[str, Any]:
+        state["code"] = str(p["code"])
+        state["set1"] = state["code"] == "CODE_V1"
+        return {"ok": True}
+
+    def _set_ws(p: dict[str, Any]) -> dict[str, Any]:
+        target = bool(p.get("set1", state["set1"]))
+        changed = target != state["set1"]
+        state["set1"] = target
+        if changed:
+            state["code"] = "CODE_V1" if target else "CODE_V2"
+        return {
+            "ok": True,
+            "index": 1,
+            "set1": state["set1"],
+            "set2": True,
+            "changed": changed,
+            "noOp": not changed,
+        }
+
+    worker = _FakeWorker(
+        {
+            "export_code": _export,
+            "import_code": _import,
+            "set_skill_weapon_set": _set_ws,
+            "get_stats": {"CombinedDPS": 1000.0, "TotalEHP": 5000.0, "Life": 1000.0},
+            "get_build_info": {"level": 60, "className": "Witch", "points": {"used": 1, "total": 1}},
+        }
+    )
+    hist = SlotHistory("test", persist=False)
+    hist.load_build("CODE_V1", "inline")
+    hist.bind(worker)
+
+    # 1) Real edit pushes onto undo stack
+    r1 = run_what_if(worker, {"gem_group": 1, "set1": False}, apply=True)
+    assert r1["applied"] is True and r1["changed"] is True and r1["noOp"] is False
+    assert (r1["undoDepth"], r1["redoDepth"]) == (1, 0)
+    assert hist.committed == "CODE_V2"
+
+    # 2) Repeat no-op apply does NOT push an empty undo entry
+    r2 = run_what_if(worker, {"gem_group": 1, "set1": False}, apply=True)
+    assert r2["applied"] is True and r2["changed"] is False and r2["noOp"] is True
+    assert (r2["undoDepth"], r2["redoDepth"]) == (1, 0)
+    assert hist.undo == ["CODE_V1"]
+
+    # 3) Undo moves CODE_V2 onto redo stack; a subsequent no-op apply must NOT clear redo or push undo
+    u1 = undo_build(worker)
+    assert (u1["undoDepth"], u1["redoDepth"]) == (0, 1)
+    assert hist.committed == "CODE_V1" and hist.redo == ["CODE_V2"]
+
+    r3 = run_what_if(worker, {"gem_group": 1, "set1": True}, apply=True)
+    assert r3["applied"] is True and r3["changed"] is False and r3["noOp"] is True
+    assert (r3["undoDepth"], r3["redoDepth"]) == (0, 1)
+    assert hist.undo == [] and hist.redo == ["CODE_V2"] and hist.committed == "CODE_V1"
+
+
 _LIVE_SKILL_WS_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
 \t<Build level="60" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
@@ -413,11 +478,9 @@ def test_what_if_skill_weapon_set_live_engine_chain_and_undo(tmp_path: Path) -> 
         r2 = run_what_if(worker, {"gem_group": 1, "set1": False}, apply=True)
         assert r2["changed"] is False and r2["noOp"] is True
 
-        # 3) Undo restores (True, True) (note: r2 also committed an undo entry, pop back to initial)
+        # 3) Single undo restores (True, True) — no-op r2 must not push an undo entry
+        assert r2["undoDepth"] == r1["undoDepth"] == 1
         undo_build(worker)
-        ws_after_u1 = worker.call("get_weapon_set_state", {})["skillWeaponSets"][0]
-        if (ws_after_u1["gem1EnableGlobal1"], ws_after_u1["gem1EnableGlobal2"]) != (True, True):
-            undo_build(worker)
         ws_restored = worker.call("get_weapon_set_state", {})["skillWeaponSets"][0]
         assert (ws_restored["gem1EnableGlobal1"], ws_restored["gem1EnableGlobal2"]) == (True, True)
 

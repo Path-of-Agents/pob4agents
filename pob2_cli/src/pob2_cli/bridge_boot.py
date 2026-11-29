@@ -28,6 +28,9 @@ _VALID_POE2_CLASS_ID_SET: frozenset[int] = frozenset(POE2_CLASS_IDS)
 _POE2_CLASS_LABELS = "1=Witch, 2=Ranger, 6=Warrior, 7=Sorceress, 8=Huntress, 9=Mercenary, 10=Monk, 11=Druid"
 _SPEC_CLASS_ID_RE = re.compile(r"<\s*Spec\b[^>]*\bclassId\s*=\s*[\"']([^\"']*)[\"']", re.IGNORECASE)
 _LUA_LOC_PREFIX_RE = re.compile(r"(?:[A-Za-z]:)?[^\s:]+?\.lua:\d+:\s*")
+_PARAMS_REQUIRED_RE = re.compile(
+    r"\b(?:requires\s+params\.[a-z_][a-z0-9_]*|params\.[a-z_][a-z0-9_]*(?:(?:\s*,\s*|\s+(?:and|or)\s+)params\.[a-z_][a-z0-9_]*)*\s+required)\b"
+)
 _REQUEST_ERROR_MARKERS: tuple[str, ...] = (
     "no node ",
     "not an attribute node",
@@ -38,7 +41,6 @@ _REQUEST_ERROR_MARKERS: tuple[str, ...] = (
     "item does not fit slot",
     "item base not recognised",
     "item text too large",
-    "params.",
     "no socket group",
     "no item ",
     "no item set",
@@ -48,7 +50,7 @@ _REQUEST_ERROR_MARKERS: tuple[str, ...] = (
     "value not in list",
     "unknown power stat",
     "unknown method",
-    "path:",
+    "path: nodes are not linked in order",
     "not a mastery",
     "no mastery effect",
     "cannot delete",
@@ -97,8 +99,13 @@ def sanitize_bridge_error(message: str, *, debug: bool | None = None) -> str:
 def wrap_rpc_rejection(method: str, err_obj: Any) -> BridgeRejectedError:
     exc = rpc_rejection(method, err_obj)
     raw_msg = str(exc)
-    low = raw_msg.lower()
-    is_req = exc.kind == "request" or any(m in low for m in _REQUEST_ERROR_MARKERS)
+    tb_idx = raw_msg.lower().find("stack traceback:")
+    head_low = (raw_msg[:tb_idx] if tb_idx >= 0 else raw_msg).lower()
+    is_req = (
+        exc.kind == "request"
+        or any(m in head_low for m in _REQUEST_ERROR_MARKERS)
+        or bool(_PARAMS_REQUIRED_RE.search(head_low))
+    )
     clean_msg = sanitize_bridge_error(raw_msg)
     return BridgeRejectedError(clean_msg, code=exc.code, kind="request" if is_req else exc.kind)
 

@@ -116,10 +116,12 @@ class SlotHistory:
         self._changed()
 
     def commit(self, before: str | None, after: str | None, *, undoable: bool = True) -> None:
-        if undoable and before:
+        changed = before != after
+        if undoable and before and changed:
             self.undo.append(before)
             del self.undo[:-MAX_UNDO_STEPS]
-        self.redo.clear()
+        if changed:
+            self.redo.clear()
         self.committed = after or None
         self._changed()
 

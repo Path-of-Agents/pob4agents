@@ -224,7 +224,8 @@ class BuildTransaction:
     def commit(self, *, undoable: bool = True, after_code: str | None = None) -> None:
         after = after_code or self._export()
         self._end_committed()
-        self.history.commit(self.before_code, after, undoable=undoable)
+        changed = self.before_code != after
+        self.history.commit(self.before_code, after, undoable=undoable and changed)
 
     def commit_load(self, source_label: str | None) -> None:
         code = self._export()
