@@ -645,14 +645,14 @@ def test_sim_dps_loss_uses_whole_build_full_dps() -> None:
     assert by_id["less_aura"]["severity"] == "brick"
     assert "whole-build DPS -50%" in by_id["less_aura"]["reason"]
 
-    # Older probe without fullDps: unscaled main-skill loss, which can only overstate, never hide, a loss
-    legacy = {
+    # Probe without fullDps: the main skill loses nothing, but a secondary skill could. Whole-build loss is
+    # unknown, so the sim may not clear the mod: the heuristic DANGER (2 auras) stays as a floor.
+    unknown = {
         "baseline": _sim_metrics(combinedDps=100_000.0, fullDps=0.0),
-        "mods": {"less_aura": _sim_metrics(combinedDps=50_000.0, fullDps=0.0)},
+        "mods": {"less_aura": _sim_metrics(combinedDps=100_000.0, fullDps=0.0)},
     }
-    row = {r["id"]: r for r in classify_map_mods(_base_probe(damageSkills=rows, mapSims=legacy))["classifications"]}
-    assert row["less_aura"]["severity"] == "brick"
-    assert "main-skill DPS -50%" in row["less_aura"]["reason"]
+    row = {r["id"]: r for r in classify_map_mods(_base_probe(damageSkills=rows, mapSims=unknown))["classifications"]}
+    assert row["less_aura"]["severity"] == "danger"
 
 
 def test_sim_ehp_infinite_baseline_is_a_hard_loss_not_zero() -> None:
