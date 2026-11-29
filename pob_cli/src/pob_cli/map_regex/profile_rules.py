@@ -13,6 +13,34 @@ def _num(d: dict[str, Any], key: str, default: float = 0.0) -> float:
         return default
 
 
+def _stat(m: dict[str, Any], key: str) -> tuple[str, float]:
+    """("val"|"inf"|"missing", value) for a PoB stat.
+
+    PoB omits the stats it could not compute and flags unkillable ones as infinity (`infinite`), so a key that
+    is absent, null or flagged `missing` is *unknown* -- never a real 0 that would read as 0% or 100% loss.
+    """
+    if bool((m.get("infinite") or {}).get(key)):
+        return "inf", 0.0
+    if bool((m.get("missing") or {}).get(key)):
+        return "missing", 0.0
+    val = m.get(key)
+    if val is None:
+        return "missing", 0.0
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return "missing", 0.0
+    if f != f:  # NaN
+        return "missing", 0.0
+    return ("inf" if f == float("inf") else "val"), f
+
+
+def _dps_known(m: dict[str, Any]) -> float | None:
+    """PoB's whole-build Full DPS, or None when the sim did not measure it."""
+    state, val = _stat(m, "fullDps")
+    return val if state == "val" else None
+
+
 _SEV_RANK = {"safe": 0, "danger": 1, "brick": 2}
 # PoB high-tier map values (Data/ModMap.lua): of Insulation 70% avoid ele ailments, Impervious 50% avoid poison/bleed.
 _AVOID_ELE_AILMENT_PCT = 70.0
@@ -26,6 +54,20 @@ def _worse(a: tuple[str, str], b: tuple[str, str]) -> tuple[str, str]:
     return a if _SEV_RANK.get(a[0], 0) >= _SEV_RANK.get(b[0], 0) else b
 
 
+def self_cast_speed(probe: dict[str, Any]) -> float:
+    """Fastest self-cast skill rate.
+
+    Zero-DPS rows (`noDps`) count: a self-cast hex such as Impending Doom still casts every second even
+    though the engine cannot measure a DPS for it, so its rate must reach the action-speed rule.
+    """
+    speeds = [
+        _num(r, "speed")
+        for r in (probe.get("damageSkills") or [])
+        if r.get("selfCast") and _num(r, "speed") > 0
+    ]
+    return max(speeds, default=0.0)
+
+
 def build_profile(probe: dict[str, Any]) -> dict[str, Any] | None:
     """Aggregate every enabled damaging skill into whole-build damage shares (None for legacy probes)."""
     rows = [r for r in (probe.get("damageSkills") or []) if _num(r, "combinedDps") > 0]
@@ -36,7 +78,6 @@ def build_profile(probe: dict[str, Any]) -> dict[str, Any] | None:
     pb = sum(_num(r, "poisonDps") + _num(r, "bleedDps") for r in rows)
     crit_hit = sum(_num(r, "hitDps") for r in rows if _num(r, "critChance") >= 40)
     attack_hit = sum(_num(r, "hitDps") for r in rows if r.get("isAttack"))
-    self_speeds = [_num(r, "speed") for r in rows if r.get("selfCast")]
     top = sorted(rows, key=lambda r: _num(r, "combinedDps"), reverse=True)
     return {
         "totalDps": total,
@@ -44,7 +85,7 @@ def build_profile(probe: dict[str, Any]) -> dict[str, Any] | None:
         "poisonBleedShare": pb / total,
         "critHitShare": crit_hit / total,
         "attackHitShare": attack_hit / total,
-        "selfCastSpeed": max(self_speeds) if self_speeds else 0.0,
+        "selfCastSpeed": self_cast_speed(probe),
         "skills": [
             {
                 "name": r.get("name") or "?",
@@ -70,9 +111,9 @@ def _loss(base: float, post: float) -> float:
     return max(0.0, 1.0 - post / base) if base > 0 else 0.0
 
 
-def sim_dps_known(base: dict[str, Any]) -> bool:
-    """True when the sim carries PoB's whole-build Full DPS (every enabled group included)."""
-    return _num(base, "fullDps") > 0
+def sim_dps_loss_known(base: dict[str, Any], post: dict[str, Any]) -> bool:
+    """True when both sides measured whole-build Full DPS, so the DPS loss is a real number."""
+    return _sim_dps_loss(base, post)[0] is not None
 
 
 def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any]) -> tuple[float | None, str]:
@@ -80,11 +121,13 @@ def _sim_dps_loss(base: dict[str, Any], post: dict[str, Any]) -> tuple[float | N
 
     The probe puts every enabled skill group into PoB's Full DPS for the sims, so `fullDps` includes
     shared effects on every skill. Without it the main skill alone says nothing about the other skills
-    (0% on the main skill can hide 50% on a secondary one), so the loss is unknown, never 0.
+    (0% on the main skill can hide 50% on a secondary one), so the loss is unknown, never 0 -- and a
+    post value the engine could not compute is unknown too, not a 100% loss.
     """
-    if not sim_dps_known(base):
+    b_dps, p_dps = _dps_known(base), _dps_known(post)
+    if b_dps is None or p_dps is None or b_dps <= 0:
         return None, "whole-build DPS unknown"
-    loss = _loss(_num(base, "fullDps"), _num(post, "fullDps"))
+    loss = _loss(b_dps, p_dps)
     return loss, f"whole-build DPS -{loss * 100:.0f}%"
 
 
@@ -124,27 +167,48 @@ def _inf(m: dict[str, Any], key: str) -> bool:
     return bool((m.get("infinite") or {}).get(key))
 
 
-def _defence_loss(base: dict[str, Any], post: dict[str, Any], key: str) -> tuple[float, str]:
-    """Loss for an EHP/max-hit stat; PoB reports unkillable as infinity (flagged, never read as 0)."""
-    b_inf, p_inf = _inf(base, key), _inf(post, key)
-    if b_inf and p_inf:
+def _defence_loss(base: dict[str, Any], post: dict[str, Any], key: str) -> tuple[float | None, str]:
+    """Loss for an EHP/max-hit stat, or (None, "unknown") when PoB did not measure it on both sides.
+
+    Unkillable stats arrive as `infinite` (never 0), and stats the engine omitted arrive as `missing`: an
+    unknown stat must not be read as 0 loss (hides a brick) or as 100% loss (invents one).
+    """
+    b_state, b_val = _stat(base, key)
+    p_state, p_val = _stat(post, key)
+    if b_state == "inf" and p_state == "inf":
         return 0.0, "inf"
-    if b_inf:
-        return 1.0, f"inf->{_num(post, key):,.0f}"  # unkillable -> killable is a hard loss
-    if p_inf:
+    if b_state == "inf":  # unkillable -> killable is a hard loss
+        return 1.0, ("inf->unknown" if p_state == "missing" else f"inf->{p_val:,.0f}")
+    if p_state == "inf":
         return 0.0, "+inf"
-    loss = _loss(_num(base, key), _num(post, key))
-    return loss, f"-{loss * 100:.0f}%"
+    if b_state == "missing" or p_state == "missing" or b_val <= 0:
+        return None, "unknown"
+    loss = _loss(b_val, p_val)
+    return loss, ("-<1%" if 0 < loss < 0.005 else f"-{loss * 100:.0f}%")
+
+
+def sim_defence_known(base: dict[str, Any], post: dict[str, Any]) -> bool:
+    """True when the sim measured at least one EHP / max-hit stat on both sides.
+
+    A sim that measured nothing is unknown, so it must not clear the heuristic verdict (same floor rule as
+    an unknown whole-build DPS).
+    """
+    return any(
+        _stat(base, key)[0] != "missing" and _stat(post, key)[0] != "missing"
+        for key in ("totalEhp", "physMaxHit", "eleMinMaxHit")
+    )
 
 
 def _classify_sim_ehp(mod_id: str, base: dict[str, Any], post: dict[str, Any]) -> tuple[str, str]:
     ehp_loss, ehp_txt = _defence_loss(base, post, "totalEhp")
     phys_loss, phys_txt = _defence_loss(base, post, "physMaxHit")
     ele_loss, ele_txt = _defence_loss(base, post, "eleMinMaxHit")
-    hit_loss, hit_txt = (phys_loss, phys_txt) if phys_loss >= ele_loss else (ele_loss, ele_txt)
+    known_hits = [(loss, txt) for loss, txt in ((phys_loss, phys_txt), (ele_loss, ele_txt)) if loss is not None]
+    hit_loss, hit_txt = max(known_hits) if known_hits else (None, "unknown")
     dps_loss_opt, dps_txt = _sim_dps_loss(base, post)
     dps_loss = dps_loss_opt or 0.0  # unknown: callers keep the heuristic verdict as a floor
-    worst = max(ehp_loss, hit_loss)
+    known = [loss for loss in (ehp_loss, hit_loss) if loss is not None]
+    worst = max(known, default=0.0)  # unknown stats never contribute a loss
     detail = (
         f"PoB sim: EHP {ehp_txt}, max hit {hit_txt}"
         + (f", {dps_txt}" if dps_loss_opt is None or dps_loss >= 0.01 else "")

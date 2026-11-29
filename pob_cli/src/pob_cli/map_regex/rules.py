@@ -16,7 +16,9 @@ from .profile_rules import (
     _sim_dps_loss,
     _worse,
     build_profile,
-    sim_dps_known,
+    self_cast_speed,
+    sim_defence_known,
+    sim_dps_loss_known,
 )
 from .reflect_rules import classify_reflect_with_meta as _classify_reflect_with_meta
 
@@ -327,9 +329,10 @@ def _classify_t17_and_ground(
         if _has_any(uniques, "garb of the ephemeral") or _has_any(asc_nodes, "unstoppable") or _num(dfn, "actionSpeedMin") >= 100:
             return "safe", "SAFE: Action Speed cannot be reduced below base value"
         prof = build_profile(probe)
-        if prof is not None:
+        if prof is not None or (probe.get("damageSkills") or []):
             # Only skills the player uses count; CwS/CoC/totem/minion/trap/mine uses don't stack the slow.
-            spd = prof["selfCastSpeed"]
+            # Zero-DPS self-cast skills (Impending Doom hex) still cast, so their rate counts too.
+            spd = self_cast_speed(probe)
             what = "self-cast skill rate"
             cliffs = False
         else:
@@ -431,8 +434,9 @@ def classify_map_mods(
             if sim is not None:
                 sim_res = _classify_sim_ehp(mid, *sim)
                 # Keep item/keystone-specific bricks (Aegis/Svalinn, RF/Melding max-res, purity/CI/LL auras) as floors.
-                # Without whole-build DPS the sim cannot clear a mod, so any heuristic verdict stays a floor.
-                keep = sev == "brick" or not sim_dps_known(sim[0])
+                # Without whole-build DPS or any measured EHP/max-hit the sim cannot clear a mod, so the
+                # heuristic verdict stays as a floor (unknown is not 0 loss).
+                keep = sev == "brick" or not sim_dps_loss_known(*sim) or not sim_defence_known(*sim)
                 floor = (sev, reason) if keep else ("safe", "")
                 sev, reason = _worse(sim_res, floor)
         elif mid in ("less_cdr", "steal_charges", "no_charges", "crit_res", "avoid_ailments", "avoid_poison_bleed", "less_accuracy", "monsters_hexproof", "less_flask_charges", "less_flask_effect"):

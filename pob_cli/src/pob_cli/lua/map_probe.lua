@@ -132,16 +132,20 @@ local function skill_damage_row(sk, env, main_out)
 	local dot = tonumber(src.TotalDot) or 0
 	local combined = tonumber(src.CombinedDPS) or 0
 	if combined <= 0 then combined = hit + ign + poi + ble + dot end
-	if combined <= 0 then return nil end
 	local is_proxy = is_proxy_skill(sk, env)
 	local triggered = (sk.triggeredBy ~= nil) or sf.triggered or false
+	local self_cast = (not triggered) and (not is_proxy)
+	-- A self-cast skill the engine cannot measure (Impending Doom hex) still casts, so its rate must reach the
+	-- action-speed rule; it carries no DPS, so `noDps` keeps it out of every whole-build damage share.
+	if combined <= 0 and not self_cast then return nil end
 	return {
 		name = skill_name(sk), isMain = (sk == env.player.mainSkill),
 		combinedDps = combined, hitDps = hit, igniteDps = ign, poisonDps = poi, bleedDps = ble, dotDps = dot,
 		critChance = tonumber(src.CritChance) or 0, speed = tonumber(src.Speed) or 0,
 		isTriggered = triggered and true or false, isProxy = is_proxy and true or false,
 		isAttack = sf.attack or false,
-		selfCast = (not triggered) and (not is_proxy),
+		selfCast = self_cast and true or false,
+		noDps = (combined <= 0) or nil,
 	}
 end
 
@@ -168,30 +172,17 @@ local function net_regen(out, res)
 	return tonumber(out[res .. "RegenRecovery"]) or tonumber(out[res .. "Regen"]) or 0
 end
 
--- PoB returns math.huge for unkillable builds; cjson turns it into null. Report it explicitly instead.
-local function finite_num(v)
+-- PoB returns math.huge for unkillable stats (cjson turns that into null) and omits the ones it could not
+-- compute. Neither is a real 0: `infinite` and `missing` travel with the metrics so the classifier can tell
+-- "unkillable" / "unknown" from a measured value, instead of reading 0 loss or a 100% loss.
+local function stat_num(v)
 	v = tonumber(v)
-	if v == nil or v ~= v then return 0, false end
-	if v == math.huge then return 0, true end
-	return v, false
+	if v == nil or v ~= v then return nil end
+	return v
 end
 
 local function sim_metrics(out)
-	local inf = {}
-	local function fin(key, v)
-		local n, is_inf = finite_num(v)
-		if is_inf then inf[key] = true end
-		return n
-	end
-	local ele_min, ele_all_inf = nil, true
-	for _, k in ipairs({ "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken" }) do
-		local n, is_inf = finite_num(out[k])
-		if not is_inf then
-			ele_all_inf = false
-			ele_min = (ele_min == nil) and n or math.min(ele_min, n)
-		end
-	end
-	if ele_all_inf then inf.eleMinMaxHit = true end
+	local inf, missing = {}, {}
 	local m = {
 		netLifeRegen = net_regen(out, "Life"),
 		lifeRegen = tonumber(out.LifeRegenRecovery or out.LifeRegen) or 0,
@@ -199,15 +190,38 @@ local function sim_metrics(out)
 		netEsRegen = net_regen(out, "EnergyShield"),
 		lifeLeechRate = tonumber(out.LifeLeechRate) or 0,
 		esLeechRate = tonumber(out.EnergyShieldLeechRate) or 0,
-		totalEhp = fin("totalEhp", out.TotalEHP),
-		physMaxHit = fin("physMaxHit", out.PhysicalMaximumHitTaken),
-		eleMinMaxHit = ele_min or 0,
 		combinedDps = tonumber(out.CombinedDPS) or 0,
-		-- Whole-build DPS: every enabled group is put into PoB's Full DPS for the sims (see run_map_mod_sims),
-		-- so shared effects (auras, -max res, enemy ailment avoidance) count on every skill, not just the main one.
-		fullDps = tonumber(out.FullDPS) or 0,
 	}
+	local function fin(key, field)
+		local v = stat_num(out[field])
+		if v == nil then missing[key] = true
+		elseif v == math.huge then inf[key] = true
+		else m[key] = v end
+	end
+	fin("totalEhp", "TotalEHP")
+	fin("physMaxHit", "PhysicalMaximumHitTaken")
+	-- Elemental max hit = the lowest element; one missing element would make a partial minimum overstate it.
+	local ele_vals, ele_inf, ele_missing = {}, false, false
+	for _, field in ipairs({ "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken" }) do
+		local v = stat_num(out[field])
+		if v == nil then ele_missing = true
+		elseif v == math.huge then ele_inf = true
+		else ele_vals[#ele_vals + 1] = v end
+	end
+	if ele_missing then missing.eleMinMaxHit = true
+	elseif #ele_vals == 0 then
+		if ele_inf then inf.eleMinMaxHit = true end
+	else
+		local lo = ele_vals[1]
+		for _, v in ipairs(ele_vals) do if v < lo then lo = v end end
+		m.eleMinMaxHit = lo
+	end
+	-- Whole-build DPS: every enabled group is put into PoB's Full DPS for the sims (see run_map_mod_sims),
+	-- so shared effects (auras, -max res, enemy ailment avoidance) count on every skill, not just the main one.
+	local full = stat_num(out.FullDPS)
+	if full ~= nil and full ~= math.huge then m.fullDps = full end
 	if next(inf) then m.infinite = inf end
+	if next(missing) then m.missing = missing end
 	return m
 end
 

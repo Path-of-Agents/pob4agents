@@ -682,3 +682,99 @@ def test_sim_sustain_negative_baseline_unchanged_is_not_brick() -> None:
     assert by_id["no_leech"]["severity"] != "brick"
     # Regen removal still makes the deficit worse -> BRICK
     assert by_id["no_regen"]["severity"] == "brick"
+
+
+# --- PoB stats the engine never measured are UNKNOWN, never 0 (CodeRabbit advisory on #170) ---
+
+
+def _unknown_defence_sim(**kw: float) -> dict[str, Any]:
+    """A sim metrics dict like the probe emits when PoB omitted the EHP/max-hit stats it could not compute."""
+    m: dict[str, Any] = _sim_metrics(**kw)
+    for key in ("totalEhp", "physMaxHit", "eleMinMaxHit"):
+        m.pop(key, None)
+    m["missing"] = {key: True for key in ("totalEhp", "physMaxHit", "eleMinMaxHit")}
+    return m
+
+
+def test_sim_missing_defence_stats_are_unknown_not_zero() -> None:
+    # monster_crit is heuristic DANGER here (critExtraDamageReduction=0): an unknown sim must not clear it to
+    # SAFE (would hide the loss as "0%") nor invent a 100% loss that would read as BRICK.
+    def rows(sims: dict[str, Any]) -> dict[str, Any]:
+        return {r["id"]: r for r in classify_map_mods(_base_probe(mapSims=sims))["classifications"]}
+
+    measured = _sim_metrics(totalEhp=510_000.0)
+    for label, sims in (
+        ("baseline missing", {"baseline": _unknown_defence_sim(), "mods": {"monster_crit": measured}}),
+        ("post missing", {"baseline": _sim_metrics(), "mods": {"monster_crit": _unknown_defence_sim()}}),
+        (
+            "both missing",
+            {"baseline": _unknown_defence_sim(), "mods": {"monster_crit": _unknown_defence_sim()}},
+        ),
+    ):
+        row = rows(sims)["monster_crit"]
+        assert row["severity"] == "danger", f"{label}: sim cleared an unknown verdict -> {row}"
+        assert "-0%" not in row["reason"] and "-100%" not in row["reason"], f"{label}: {row['reason']}"
+
+    # The sim text itself says unknown instead of printing a fake number.
+    from pob_cli.map_regex.profile_rules import _classify_sim_ehp
+
+    sim_text = _classify_sim_ehp("monster_crit", _unknown_defence_sim(), _sim_metrics())[1]
+    assert "EHP unknown" in sim_text and "max hit unknown" in sim_text, sim_text
+    assert "-0%" not in sim_text and "-100%" not in sim_text
+
+    # A measured zero stays a real 100% loss (the mod killed the build) -> BRICK.
+    dead = {"baseline": _sim_metrics(), "mods": {"monster_crit": _sim_metrics(totalEhp=0.0, physMaxHit=0.0)}}
+    assert rows(dead)["monster_crit"]["severity"] == "brick"
+
+
+def test_sim_post_full_dps_missing_is_unknown_not_a_100pct_loss() -> None:
+    from pob_cli.map_regex.profile_rules import _sim_dps_loss
+
+    base = _sim_metrics(fullDps=1_000_000.0)
+    # PoB omitted FullDPS after the recalculation: not a 100% DPS loss, just unknown.
+    assert _sim_dps_loss(base, _sim_metrics(fullDps=None)) == (None, "whole-build DPS unknown")
+    assert _sim_dps_loss(base, _unknown_full_dps_sim()) == (None, "whole-build DPS unknown")
+    # A measured 0 is still a real 100% loss.
+    assert _sim_dps_loss(base, _sim_metrics(fullDps=0.0))[0] == 1.0
+
+    # Heuristic floor survives: EHP did not move, but the DPS loss is unknown -> the 2-aura DANGER stays.
+    rows = [_dmg_row("Fireball", 900_000.0, isMain=True)]
+    sims = {"baseline": base, "mods": {"less_aura": _sim_metrics(fullDps=None)}}
+    row = {r["id"]: r for r in classify_map_mods(_base_probe(damageSkills=rows, mapSims=sims))["classifications"]}
+    assert row["less_aura"]["severity"] == "danger", row["less_aura"]
+
+
+def _unknown_full_dps_sim() -> dict[str, Any]:
+    m: dict[str, Any] = _sim_metrics(fullDps=None)
+    m.pop("fullDps", None)
+    m["missing"] = {"fullDps": True}
+    return m
+
+
+def test_action_speed_counts_zero_dps_self_cast_hex() -> None:
+    # Impending Doom: the hex deals no measurable DPS, so it was dropped from the profile and the T17
+    # action-speed rule read 0.0/s -> SAFE. Its cast rate must count; damage shares must stay untouched.
+    probe = _base_probe(
+        mainSkill={"name": "Despair", "speed": 0.0, "combinedDps": 0.0, "totalDps": 0.0},
+        damageSkills=[
+            _dmg_row("Despair", 0.0, speed=4.5, isMain=True, noDps=True),
+            _dmg_row("Impending Doom", 0.0, speed=4.5, isTriggered=True, selfCast=False, noDps=True),
+        ],
+    )
+    by_id = {r["id"]: r for r in classify_map_mods(probe)["classifications"]}
+    assert by_id["action_speed"]["severity"] == "danger", by_id["action_speed"]
+    # Zero-DPS rows never enter the damage shares (no profile at all when nothing deals damage).
+    assert classify_map_mods(probe)["profile"] is None
+
+    fast = _base_probe(damageSkills=[_dmg_row("Despair", 0.0, speed=6.5, isMain=True, noDps=True)])
+    assert {r["id"]: r for r in classify_map_mods(fast)["classifications"]}["action_speed"]["severity"] == "brick"
+
+    # Damaging self-cast skill alongside a faster zero-DPS hex: shares come from the damaging row only.
+    mixed = _base_probe(
+        damageSkills=[
+            _dmg_row("Ice Nova", 1_000_000.0, isMain=True, speed=1.4),
+            _dmg_row("Despair", 0.0, speed=3.5, noDps=True),
+        ]
+    )
+    prof = classify_map_mods(mixed)["profile"]
+    assert prof["selfCastSpeed"] == 3.5 and prof["totalDps"] == 1_000_000.0
