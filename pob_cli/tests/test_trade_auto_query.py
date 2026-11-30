@@ -78,6 +78,7 @@ def _row(row_id: str, *, hours: float = 1.0, amount: float = 10.0) -> dict[str, 
         },
         "listing": {
             "indexed": indexed,
+            "fee": 1000,
             "account": {"name": f"Seller{row_id}#1"},
             "price": {"amount": amount, "currency": "chaos"},
         },
@@ -120,6 +121,7 @@ def test_auto_query_sends_wrapped_body_with_cli_filters(
     assert res.exit_code == 0, res.output
 
     expected_query = _generated_query()
+    expected_query["status"] = {"option": "securable"}
     expected_query["filters"]["trade_filters"] = {"filters": {"price": {"max": 5.0}}}
     assert searches == [{"query": expected_query, "sort": {"statgroup.0": "desc"}}]
 

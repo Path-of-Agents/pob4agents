@@ -207,6 +207,7 @@ def test_tw_trade_search_e2e_reverse_eval_and_pricing_fallback(
                 ],
             },
             "listing": {
+                "fee": 1200,
                 "account": {"name": "SellerDiv"},
                 "price": {"amount": 2, "currency": "divine"},
             },
@@ -227,6 +228,7 @@ def test_tw_trade_search_e2e_reverse_eval_and_pricing_fallback(
                 ],
             },
             "listing": {
+                "fee": 1000,
                 "account": {"name": "SellerChaos"},
                 "price": {"amount": 80, "currency": "chaos"},
             },

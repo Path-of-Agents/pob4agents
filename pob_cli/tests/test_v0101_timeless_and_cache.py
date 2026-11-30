@@ -719,7 +719,7 @@ def test_surrogate_k_plus_pob_limit_slicing_and_cow_restore_no_rebuild(monkeypat
                 "identified": True,
                 "explicitMods": [f"+{20 + i} to maximum Life"],
             },
-            "listing": {"account": {"name": f"Seller#{i}"}, "price": {"amount": 10, "currency": "chaos"}},
+            "listing": {"fee": 1000, "account": {"name": f"Seller#{i}"}, "price": {"amount": 10, "currency": "chaos"}},
         }
         for i in range(55)
     }

@@ -23,7 +23,6 @@ from .trade_client import CookieRequired, RateLimited, TradeError
 _TRADE_ONLY_OPTION_NAMES: tuple[str, ...] = (
     "budget",
     "currency",
-    "status",
     "securable",
     "max_per_seller",
     "max_trade_batches",
@@ -39,13 +38,11 @@ def validate_timeless_trade_options(
     *,
     trade: bool,
     budget: float | None,
-    status: str,
-    securable: bool,
     max_per_seller: int,
     max_trade_batches: int,
     trade_limit: int,
 ) -> str:
-    """Validate `--trade` CLI options before spawning PoB search workers; return effective `status`."""
+    """Validate `--trade` CLI options before spawning PoB search workers; always returns `securable`."""
     if not trade:
         supplied = [
             f"--{name.replace('_', '-')}"
@@ -54,16 +51,8 @@ def validate_timeless_trade_options(
         ]
         if supplied:
             raise click.UsageError(f"Trade option(s) {', '.join(supplied)} require --trade.")
-        return status.strip().lower()
+        return "securable"
 
-    eff_status = status.strip().lower()
-    if securable:
-        src = ctx.get_parameter_source("status")
-        if src != click.core.ParameterSource.DEFAULT and eff_status != "securable":
-            raise click.ClickException(
-                f"--securable conflicts with --status {status!r}; omit --status or pass --status securable."
-            )
-        eff_status = "securable"
     if budget is not None and budget <= 0:
         raise click.ClickException("--budget must be > 0.")
     if max_per_seller < 0:
@@ -72,7 +61,7 @@ def validate_timeless_trade_options(
         raise click.ClickException("--max-trade-batches must be >= 0.")
     if trade_limit < 1:
         raise click.ClickException("--trade-limit must be >= 1.")
-    return eff_status
+    return "securable"
 
 
 def _trade_error_exit_code(err: TradeError) -> int:

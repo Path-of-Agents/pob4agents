@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .aliases import INDEXED_WINDOWS, OPEN_AFFIX_ID, OPEN_PREFIX_ID, OPEN_SUFFIX_ID
+from .aliases import INDEXED_WINDOWS, OPEN_AFFIX_ID, OPEN_PREFIX_ID, OPEN_SUFFIX_ID, VALID_STATUSES
 
 # The site rejects queries above 200; PoB's generator budgets against that, this keeps headroom.
 COMPLEXITY_LIMIT = 160
@@ -23,9 +23,14 @@ def wrap_auto_query(parsed: dict[str, Any]) -> dict[str, Any]:
     """Return a ``{"query": ..., "sort": ...}`` search body, as ``build_query`` does.
 
     PoB hands its requester the bare query table and adds the sort only when it searches,
-    so a bare table is wrapped here, once.
+    so a bare table is wrapped here, once. Always locks status to ``securable``.
     """
-    body = dict(parsed) if isinstance(parsed.get("query"), dict) else {"query": parsed}
+    if isinstance(parsed.get("query"), dict):
+        body = dict(parsed)
+        body["query"] = dict(parsed["query"])
+    else:
+        body = {"query": dict(parsed)}
+    body["query"]["status"] = {"option": "securable"}
     if not isinstance(body.get("sort"), dict):
         body["sort"] = dict(_DEFAULT_SORT)
     return body
@@ -34,7 +39,7 @@ def wrap_auto_query(parsed: dict[str, Any]) -> dict[str, Any]:
 def apply_cli_filters_to_auto_query(
     body: dict[str, Any],
     *,
-    status: str = "available",
+    status: str = "securable",
     budget: float | None = None,
     currency: str | None = "chaos_equiv",
     max_age: float | None = None,
@@ -52,9 +57,13 @@ def apply_cli_filters_to_auto_query(
     armour_filters: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Overlay CLI price/status/category/name/type/corrupted/sort/stat/open-affix constraints onto a wrapped auto query."""
+    status_norm = (status or "securable").strip().lower()
+    if status_norm not in VALID_STATUSES:
+        raise ValueError(
+            f"Invalid trade status {status!r}; expected one of: {', '.join(VALID_STATUSES)}"
+        )
     inner = body.setdefault("query", {})
-    if status:
-        inner["status"] = {"option": status.strip().lower()}
+    inner["status"] = {"option": status_norm}
     if name and name.strip():
         inner["name"] = name.strip()
     if item_type and item_type.strip():

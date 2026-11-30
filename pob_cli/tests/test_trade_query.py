@@ -393,7 +393,7 @@ def test_build_query_status_currency_and_corrupted_mirrored_guards() -> None:
         allow_conversion=True,
     )
 
-    # Default status="available", default currency="chaos_equiv" omits price.option,
+    # Default status="securable", default currency="chaos_equiv" omits price.option,
     # and active conversions inject corrupted=false & mirrored=false.
     body = tq.build_query(
         plan=plan_with_conv,
@@ -404,7 +404,7 @@ def test_build_query_status_currency_and_corrupted_mirrored_guards() -> None:
         pseudo_filters=[{"id": tq.OPEN_PREFIX_ID, "value": {"min": 1}, "disabled": False}],
     )
     q = body["query"]
-    assert q["status"] == {"option": "available"}
+    assert q["status"] == {"option": "securable"}
     assert body["sort"] == {"price": "asc"}
 
     # Stat groups: plain AND, pseudo AND, conversion COUNT(min=1)
@@ -449,9 +449,10 @@ def test_build_query_status_currency_and_corrupted_mirrored_guards() -> None:
     }
     assert "misc_filters" not in body_div["query"]["filters"]
 
-    # Invalid status raises ValueError
-    with pytest.raises(ValueError, match="Invalid trade status"):
-        tq.build_query(plan=plan_with_conv, category=None, rarity="rare", status="bogus")
+    # Non-securable / invalid statuses raise ValueError
+    for bad in ("bogus", "available", "online", "onlineleague", "any"):
+        with pytest.raises(ValueError, match="Invalid trade status"):
+            tq.build_query(plan=plan_with_conv, category=None, rarity="rare", status=bad)
 
 
 def test_weighted_sum_group_parsing_and_query_building() -> None:

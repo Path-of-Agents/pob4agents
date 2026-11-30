@@ -54,6 +54,7 @@ def _make_row(row_id: str, hours: float, amount: float, currency: str, seller: s
         "item": {**SAMPLE_GLOVES_ITEM, "name": row_id},
         "listing": {
             "indexed": indexed,
+            "fee": 1000,
             "account": {"name": seller},
             "price": {"amount": amount, "currency": currency},
         },
@@ -201,7 +202,7 @@ def test_trade_search_max_age_bargain_and_seller_link(monkeypatch: pytest.Monkey
 
     args = [
         "trade", "search", "--slot", "gloves", "--stat", "to Cold Resistance=30",
-        "--status", "securable", "--max-age", "15",
+        "--max-age", "15",
         "--sort", "price", "--pob", "off", "--no-compare", "--json",
     ]
     res = CliRunner().invoke(main, [*args, "--bargain", "30"])

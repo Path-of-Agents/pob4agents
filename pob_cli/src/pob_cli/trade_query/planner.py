@@ -428,7 +428,7 @@ def build_query(
     category: str | None,
     rarity: str | None,
     item_level_min: int = 0,
-    status: str = "available",
+    status: str = "securable",
     currency: str | None = "chaos_equiv",
     budget: float | None = None,
     search_sort: str = "asc",
@@ -447,7 +447,7 @@ def build_query(
     armour_filters: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build an official PoE1 ``/api/trade/search`` JSON request body."""
-    status_norm = (status or "available").strip().lower()
+    status_norm = (status or "securable").strip().lower()
     if status_norm not in VALID_STATUSES:
         raise ValueError(
             f"Invalid trade status {status!r}; expected one of: {', '.join(VALID_STATUSES)}"

@@ -219,12 +219,15 @@ def test_cli_trade_cluster_live_mock_buyout_table(monkeypatch: pytest.MonkeyPatc
     assert captured["league"] == "Mirage"
     live = data["live"]
     assert live["total"] == 2
+    assert live["fetched"] == 1
+    assert len(live["listings"]) == 1
     assert live["listings"][0]["backNotable"] == "Widespread Destruction"
     assert live["listings"][0]["tradeMode"] == "securable"
     assert live["listings"][0]["goldFee"] == 4200
     assert live["listings"][0]["seller"] == "ClusterCrafter"
-    assert live["listings"][1]["backNotable"] == "Doryani's Lesson"
-    assert live["listings"][1]["tradeMode"] == "in_person"
+    assert "whisper" not in live["listings"][0]
+    # L2 (in_person) is strictly filtered out at the return layer
+    assert all(it["seller"] != "SparkRunner" for it in live["listings"])
 
     # Also verify Markdown rendering with --live
     res_md = runner.invoke(
@@ -426,8 +429,8 @@ def test_cli_trade_cluster_live_passes_limit_and_rebuilds_league_urls(monkeypatc
                     "id": item_id,
                     "listing": {
                         "price": {"amount": 1, "currency": "divine", "type": "~b/o"},
+                        "fee": 1200,
                         "account": {"name": f"Seller{i}"},
-                        "whisper": f"@Seller{i} Hi",
                     },
                     "item": {
                         "ilvl": 75,

@@ -410,7 +410,7 @@ OPEN_PREFIX_ID = "pseudo.pseudo_number_of_empty_prefix_mods"
 OPEN_SUFFIX_ID = "pseudo.pseudo_number_of_empty_suffix_mods"
 OPEN_AFFIX_ID = "pseudo.pseudo_number_of_empty_affix_mods"
 
-VALID_STATUSES: tuple[str, ...] = ("available", "securable", "online", "onlineleague", "any")
+VALID_STATUSES: tuple[str, ...] = ("securable",)
 
 # `trade_filters.indexed` options of /api/trade/data/filters, as (hours covered, option id).
 INDEXED_WINDOWS: tuple[tuple[int, str], ...] = (

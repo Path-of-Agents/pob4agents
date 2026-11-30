@@ -63,7 +63,7 @@ SAMPLE_FETCH_ROWS = [
                 },
             ],
         },
-        "listing": {"price": {"amount": 15, "currency": "chaos"}},
+        "listing": {"fee": 1000, "price": {"amount": 15, "currency": "chaos"}},
     },
     {
         "id": "row_cold",
@@ -78,7 +78,7 @@ SAMPLE_FETCH_ROWS = [
                 {"description": "+65 to maximum Life", "flags": {}},
             ],
         },
-        "listing": {"price": {"amount": 8, "currency": "chaos"}},
+        "listing": {"fee": 1000, "price": {"amount": 8, "currency": "chaos"}},
     },
 ]
 
@@ -151,7 +151,7 @@ def test_trade_search_dump_query_is_zero_network(monkeypatch: pytest.MonkeyPatch
     assert res.exit_code == 0, res.output
     payload = json.loads(res.output)
     q = payload["query"]["query"]
-    assert q["status"] == {"option": "available"}
+    assert q["status"] == {"option": "securable"}
     # Default currency=chaos_equiv omits price.option
     assert q["filters"]["trade_filters"]["filters"]["price"] == {"max": 20.0}
     # --allow-conversion injects corrupted=false and mirrored=false
@@ -1191,7 +1191,7 @@ def test_trade_search_weighted_sum_cli_and_pseudo_sum_extraction(
                             {"description": "+25% to Cold Resistance"},
                         ],
                     },
-                    "listing": {"price": {"amount": 5, "currency": "chaos"}},
+                    "listing": {"fee": 1000, "price": {"amount": 5, "currency": "chaos"}},
                 },
                 {
                     "id": "r_high",
@@ -1208,7 +1208,7 @@ def test_trade_search_weighted_sum_cli_and_pseudo_sum_extraction(
                             {"description": "+43% to Cold Resistance"},
                         ],
                     },
-                    "listing": {"price": {"amount": 20, "currency": "chaos"}},
+                    "listing": {"fee": 1000, "price": {"amount": 20, "currency": "chaos"}},
                 },
             ]
 

@@ -68,19 +68,10 @@ def _validate_search_inputs(
     no_compare: bool,
     current_item_file: str | None,
     sort_by: str,
-    status: str = "available",
-    securable: bool = False,
     max_per_seller: int = 2,
     item_name: str | None = None,
     item_type: str | None = None,
-) -> tuple[str, str] | None:
-    if securable:
-        status_src = ctx.get_parameter_source("status")
-        if status_src != click.core.ParameterSource.DEFAULT and status != "securable":
-            _err_utf8(f"--securable conflicts with --status {status!r}; omit --status or pass --status securable.")
-            ctx.exit(1)
-            return None
-        status = "securable"
+) -> str | None:
     if max_per_seller < 0:
         _err_utf8("--max-per-seller must be 0 or greater.")
         ctx.exit(1)
@@ -118,7 +109,7 @@ def _validate_search_inputs(
         _err_utf8(f"Unknown slot {slot!r}; pass a known --slot, --category, or --no-category.")
         ctx.exit(1)
         return None
-    return sort_by, status
+    return sort_by
 
 
 def _build_candidates_from_rows(
@@ -138,6 +129,9 @@ def _build_candidates_from_rows(
 ) -> list[Candidate]:
     candidates: list[Candidate] = []
     for row in rows:
+        listing_meta = extract_listing_trade_meta(row)
+        if listing_meta["tradeMode"] != "securable":
+            continue
         raw_item = row.get("item") or {}
         try:
             text = build_english_item_text(raw_item, realm=realm)
@@ -161,7 +155,6 @@ def _build_candidates_from_rows(
 
         deltas = compare_items(current, item, weights=weight_map, preferred=preferred)
         amount, price_currency = _price_of(row)
-        listing_meta = extract_listing_trade_meta(row)
         trade_mode = listing_meta["tradeMode"]
         gold_fee = listing_meta["goldFee"]
         price_type = listing_meta["priceType"]

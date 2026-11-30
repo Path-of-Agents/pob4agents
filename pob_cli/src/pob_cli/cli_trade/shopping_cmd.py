@@ -13,7 +13,7 @@ from ..locale_cfg import current_realm
 from ..trade_client import TradeError
 from ..trade_eval.appraise import appraise_build
 from ..trade_eval.shopping_list import build_shopping_list
-from ..trade_query import VALID_STATUSES, load_local_trade_stats
+from ..trade_query import load_local_trade_stats
 from ..updater import format_stderr_update_alert
 from .common import (
     _TARGET_SLOT_TYPE,
@@ -50,7 +50,6 @@ def _run_appraise_and_emit(
     target: str,
     league: str | None,
     realm: str | None,
-    status: str,
     include_gems: bool,
     max_live_queries: int,
     proxy: str | None,
@@ -89,7 +88,7 @@ def _run_appraise_and_emit(
                 stat_entries,
                 league=league_name,
                 realm=eff_realm,
-                status=status,
+                status="securable",
                 include_gems=include_gems,
                 max_live_queries=max_live_queries,
                 client=client,
@@ -114,7 +113,7 @@ def _run_appraise_and_emit(
             stat_entries,
             league=league_name,
             realm=eff_realm,
-            status=status,
+            status="securable",
             include_gems=include_gems,
             max_live_queries=0,
             client=None,
@@ -139,13 +138,7 @@ def _run_appraise_and_emit(
     default=None,
     help="Trade server realm (`global` pathofexile.com or `tw` pathofexile.tw).",
 )
-@click.option(
-    "--status",
-    type=click.Choice(sorted(VALID_STATUSES)),
-    default="securable",
-    show_default=True,
-    help="Default trade listing status in generated links (`securable` = Faustus Instant Buyout).",
-)
+@click.option("--securable", is_flag=True, hidden=True)
 @click.option(
     "--include-gems/--no-gems",
     default=True,
@@ -167,7 +160,7 @@ def cmd_trade_shopping_list(
     target: str,
     league: str | None,
     realm: str | None,
-    status: str,
+    securable: bool,
     include_gems: bool,
     live: bool,
     max_live_queries: int,
@@ -176,9 +169,10 @@ def cmd_trade_shopping_list(
     compact: bool,
     out_path: str | None,
 ) -> None:
-    """Generate zero-HTTP official Trade links for every equipped item, flask, jewel, and key gem."""
+    """Generate zero-HTTP official Instant Buyout Trade links for every equipped item, flask, jewel, and key gem."""
     import pob_cli.cli_trade as _ct
 
+    _ = securable  # hidden compatibility no-op: Instant Buyout (`securable`) is always locked on
     ctx = click.get_current_context()
     if live:
         _run_appraise_and_emit(
@@ -186,7 +180,6 @@ def cmd_trade_shopping_list(
             target=target,
             league=league,
             realm=realm,
-            status=status,
             include_gems=include_gems,
             max_live_queries=max_live_queries,
             proxy=proxy,
@@ -209,7 +202,7 @@ def cmd_trade_shopping_list(
         stat_entries,
         league=league_name,
         realm=eff_realm,
-        status=status,
+        status="securable",
         include_gems=include_gems,
     )
     update_warn = items_res.get("updateWarning") if isinstance(items_res, dict) else None
@@ -231,13 +224,7 @@ def cmd_trade_shopping_list(
     default=None,
     help="Trade server realm (`global` pathofexile.com or `tw` pathofexile.tw).",
 )
-@click.option(
-    "--status",
-    type=click.Choice(sorted(VALID_STATUSES)),
-    default="securable",
-    show_default=True,
-    help="Listing status for Tier B live checks and L0 links (`securable` = Instant Buyout).",
-)
+@click.option("--securable", is_flag=True, hidden=True)
 @click.option(
     "--max-live-queries",
     type=click.IntRange(min=0, max=20),
@@ -258,7 +245,7 @@ def cmd_trade_appraise(
     target: str,
     league: str | None,
     realm: str | None,
-    status: str,
+    securable: bool,
     max_live_queries: int,
     include_gems: bool,
     proxy: str | None,
@@ -266,14 +253,14 @@ def cmd_trade_appraise(
     compact: bool,
     out_path: str | None,
 ) -> None:
-    """3-tier PoE1 build valuation (Tier A poe.ninja floor, Tier B live P25, Tier C crafted rares)."""
+    """3-tier PoE1 build valuation (Tier A poe.ninja floor, Tier B live Instant Buyout P25, Tier C crafted rares)."""
+    _ = securable  # hidden compatibility no-op: Instant Buyout (`securable`) is always locked on
     ctx = click.get_current_context()
     _run_appraise_and_emit(
         ctx,
         target=target,
         league=league,
         realm=realm,
-        status=status,
         include_gems=include_gems,
         max_live_queries=max_live_queries,
         proxy=proxy,

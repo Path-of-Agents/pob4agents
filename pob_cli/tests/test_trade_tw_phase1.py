@@ -204,6 +204,7 @@ def test_tw_trade_client_leagues_urls_and_cache_ratelimit_isolation(
     assert post_method == "POST"
     assert post_url.startswith("https://pathofexile.tw/api/trade/search/")
     assert post_body["query"]["name"] == "象牙塔"
+    assert post_body["query"]["status"] == {"option": "securable"}
 
     # URLs use pathofexile.tw with percent-encoded Chinese league
     s_url = tw_client.search_url("巫影密會", "twQ123")
@@ -426,7 +427,7 @@ def test_corrupted_mirrored_decoupling_unmapped_ascii_warning_and_stale_fallback
                 return httpx.Response(200, json={"id": "emptyFresh", "result": [], "total": 0})
             return httpx.Response(200, json={"id": "staleHit", "result": ["id1"], "total": 1})
         if "/api/trade/fetch/" in request.url.path:
-            return httpx.Response(200, json={"result": [{"id": "id1", "item": {}, "listing": {}}]})
+            return httpx.Response(200, json={"result": [{"id": "id1", "item": {}, "listing": {"fee": 1000}}]})
         return httpx.Response(200, json={"result": []})
 
     tw_client = TradeClient(cache_dir=tmp_path, realm="tw", pob_dir=eng, transport=httpx.MockTransport(handler))
