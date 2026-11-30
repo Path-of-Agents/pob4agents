@@ -10,6 +10,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from ..os_util import win_hidden_subprocess_kwargs
+
 MAX_WORKERS = 8
 ENGINE_PEAK_MEM_GB = 1.3
 MEM_PER_WORKER_GB = 2.0  # ~1.3 GB peak/engine + ~0.7 GB OS/game headroom per worker
@@ -83,7 +85,9 @@ def _parse_darwin_vm_stat(text: str, default_page_size: int = 4096) -> int | Non
 
 def _darwin_available_memory_bytes() -> int | None:
     try:
-        out = subprocess.check_output(["vm_stat"], text=True, timeout=1.5, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            ["vm_stat"], text=True, timeout=1.5, stderr=subprocess.DEVNULL, **win_hidden_subprocess_kwargs()
+        )
         return _parse_darwin_vm_stat(out)
     except Exception:
         return None
@@ -172,11 +176,12 @@ def resolve_worker_budget(
                 f"available RAM, ~{ENGINE_PEAK_MEM_GB:.1f} GB peak/engine); watch system memory."
             )
     else:
-        auto_cap = max(1, min(MAX_WORKERS, int(auto_fn()))) if auto_fn is not None else min(MAX_WORKERS, cpu_lim, mem_lim)
+        use_auto = auto_fn is not None and (probe_memory or auto_fn is not default_workers)
+        auto_cap = max(1, min(MAX_WORKERS, int(auto_fn()))) if use_auto else min(MAX_WORKERS, cpu_lim, mem_lim)
         nw = max(1, min(auto_cap, work_lim))
         if nw < auto_cap:
             reason = "workload"
-        elif auto_fn is not None and auto_cap != min(MAX_WORKERS, cpu_lim, mem_lim):
+        elif use_auto and auto_cap != min(MAX_WORKERS, cpu_lim, mem_lim):
             reason = "auto"
         elif avail_gb is not None and mem_lim < MAX_WORKERS and mem_lim <= cpu_lim:
             reason = "memory"

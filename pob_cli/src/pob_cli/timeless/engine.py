@@ -345,7 +345,7 @@ class TimelessSearchEngine:
         else:
             estimate = narrow_down(all_sigs, results, calc, self.stat, self.top, rng, self.say)
 
-        multi = [sig for sig in results if len(groups[sig]) > 1]
+        multi = [sig for sig in all_sigs if sig in results and len(groups[sig]) > 1]
         picks = rng.sample(multi, min(SELF_CHECK, len(multi)))
         mismatches = [
             other for sig in picks for other in (rng.choice(groups[sig][1:]),)

@@ -408,7 +408,7 @@ def execute_notable_socket_search(
     )
 
     if engine.lut_only or not candidates:
-        budget = resolve_worker_budget(engine.workers, 1, auto_fn=default_workers_fn)
+        budget = resolve_worker_budget(engine.workers, 1, auto_fn=default_workers_fn, probe_memory=False)
         budget["workers"] = 0 if engine.lut_only else 1
         if engine.lut_only:
             budget["limitReason"] = "lut_only"

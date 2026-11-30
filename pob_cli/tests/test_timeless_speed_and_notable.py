@@ -93,6 +93,7 @@ Historic
         _lp_entry(4, "Discerning Taste", "eternal_notable_rarity_1", ["12% increased Mana Reservation Efficiency of Skills"], ["base_mana_reservation_efficiency_+%"], notable=True),
         _lp_entry(5, "Rural Life", "eternal_notable_shock_2", ["80% chance to Avoid being Shocked"], ["base_avoid_shock_%"], notable=True),
         _lp_entry(6, "Secret Tunnels", "eternal_notable_dodge_1", ["20% chance to Avoid Elemental Ailments"], ["avoid_all_elemental_status_%"], notable=True),
+        _lp_entry(7, "Legacy of the Vaal", "vaal_notable_life_1", ["(8-16)% increased maximum Life"], ["maximum_life_+%"], notable=True),
     ])
     (gd / "Data" / "TimelessJewelData" / "LegionPassives.lua").write_text(
         f'return {{\n\t["additions"] = {{\n{adds_s}\n\t}},\n\t["nodes"] = {{\n{nodes_s}\n\t}},\n}}\n',
@@ -101,9 +102,9 @@ Historic
 
     nim_lines = [
         'nodeIDList = { }', 'nodeIDList["size"] = 4', 'nodeIDList["sizeNotable"] = 3',
-        *[f"nodeIDList[{n}] = {{ index = {i}, size = {sz} }}" for i, (n, sz) in enumerate(((101, 12), (102, 0), (103, 0), (201, 10)))],
+        *[f"nodeIDList[{n}] = {{ index = {i}, size = {sz} }}" for i, (n, sz) in enumerate(((101, 22), (102, 15), (103, 8), (201, 10)))],
         'nodeIDList["localIdToGlobalId"] = { }',
-        *[f'nodeIDList["localIdToGlobalId"][{jt}][{k}] = {g}' for jt, mp in ((1, (0, 3)), (2, (1, 2)), (5, (4, 5, 6, 7, 8))) for k, g in enumerate(mp)],
+        *[f'nodeIDList["localIdToGlobalId"][{jt}][{k}] = {g}' for jt, mp in ((1, ((0, 0), (5, 3), (6, 9))), (2, ((0, 1), (1, 2))), (5, tuple(enumerate((4, 5, 6, 7, 8))))) for k, g in mp],
         "return nodeIDList",
     ]
     (gd / "Data" / "TimelessJewelData" / "NodeIndexMapping.lua").write_text("\n".join(nim_lines) + "\n", encoding="utf-8")
@@ -111,65 +112,26 @@ Historic
     eh_bytes = bytes([0, 2, 1, 0, 1, 0, 3, 1, 4, 1, 2, 4, 0, 0, 1])
     (gd / "Data" / "TimelessJewelData" / "ElegantHubris.bin").write_bytes(eh_bytes)
     (gd / "Data" / "TimelessJewelData" / "ElegantHubris.zip").write_bytes(zlib.compress(eh_bytes))
+    (gd / "Data" / "TimelessJewelData" / "LethalPride.bin").write_bytes(bytes([0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1]))
 
-    # LethalPride.bin (3 notables x 5 seeds; local 0=double_damage, 1=add_strength)
-    lp_bytes = bytes([
-        0, 1, 0, 1, 1,  # node 101
-        0, 1, 1, 1, 1,  # node 102
-        1, 1, 0, 0, 1,  # node 103
-    ])
-    (gd / "Data" / "TimelessJewelData" / "LethalPride.bin").write_bytes(lp_bytes)
-
-    # GloriousVanity.bin: size header = 4 nodes x 5 seeds = 20 bytes, then data
-    # Node 101: seed 100 -> len 3 [local=1 (ritual), r1=35, r2=4]; seed 101 -> len 3 [1, 25, 2];
-    #           seed 102 -> len 6 [0, 0, 0, 10, 12, 8] (3 additions of fire_damage); seeds 103..104 -> len 0
-    # Node 201 (small): all 5 seeds -> len 2 [local=0 (fire_damage), r1=10]
+    # GloriousVanity.bin: 4x5 sizes header + contiguous variable-length blocks covering dlen in (0,2,3,6,8)
     gv_header = bytes([
-        3, 3, 6, 0, 0,  # node 101
-        0, 0, 0, 0, 0,  # node 102
-        0, 0, 0, 0, 0,  # node 103
-        2, 2, 2, 2, 2,  # node 201
+        3, 3, 6, 8, 2,  # node 101 (size 22)
+        2, 0, 2, 8, 3,  # node 102 (size 15)
+        0, 6, 0, 2, 0,  # node 103 (size 8)
+        2, 2, 2, 2, 2,  # node 201 (size 10)
     ])
     gv_data = bytes([
-        1, 35, 4,
-        1, 25, 2,
-        0, 0, 0, 10, 12, 8,
-        0, 10, 0, 10, 0, 10, 0, 10, 0, 10,
+        5, 35, 4, 5, 25, 2, 0, 0, 0, 10, 12, 8, 0, 99, 0, 0, 7, 50, 9, 11, 6, 15,  # node 101
+        6, 12, 6, 10, 0, 0, 0, 0, 8, 8, 8, 8, 5, 30, 3,  # node 102
+        0, 99, 0, 11, 20, 9, 6, 14,  # node 103
+        0, 10, 0, 10, 0, 10, 0, 10, 0, 10,  # node 201
     ])
     (gd / "Data" / "TimelessJewelData" / "GloriousVanity.bin").write_bytes(gv_header + gv_data)
 
-    # ZH dictionaries
-    (root / "Data" / "poe1" / "zh-rCN" / "Z-Timeless_Jewel.json").write_text(
-        json.dumps({"entries": {
-            "Brutal Execution": "残暴处决",
-            "Flawless Execution": "完美处决",
-            "Discerning Taste": "多滋多味",
-            "Rural Life": "田园牧歌",
-            "Secret Tunnels": "秘密隧道",
-            "Add Double Damage": "增加双倍伤害",
-        }}, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    (root / "Data" / "poe1" / "zh-rCN" / "tree_sd.json").write_text(
-        json.dumps({"entries": {
-            "+40% to Critical Strike Multiplier": "+40% 暴击伤害加成",
-            "12% increased Mana Reservation Efficiency of Skills": "技能的魔力保留效能提高 12%",
-            "80% chance to Avoid being Shocked": "80% 几率避免被感电",
-            "20% chance to Avoid Elemental Ailments": "20% 几率避免元素异常状态",
-            "5% chance to deal Double Damage": "有 5% 的几率造成双倍伤害",
-        }}, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    (root / "Data" / "poe1" / "zh-rTW" / "legion.json").write_text(
-        json.dumps({"entries": {
-            "Brutal Execution": "殘暴行動",
-            "Discerning Taste": "鑑賞之味",
-            "Rural Life": "鄉村生活",
-            "Secret Tunnels": "秘密通道",
-            "Add Double Damage": "附加兩倍傷害",
-        }}, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    (root / "Data" / "poe1" / "zh-rCN" / "Z-Timeless_Jewel.json").write_text(json.dumps({"entries": {"Brutal Execution": "残暴处决", "Flawless Execution": "完美处决", "Discerning Taste": "多滋多味", "Rural Life": "田园牧歌", "Secret Tunnels": "秘密隧道", "Add Double Damage": "增加双倍伤害"}}, ensure_ascii=False), encoding="utf-8")
+    (root / "Data" / "poe1" / "zh-rCN" / "tree_sd.json").write_text(json.dumps({"entries": {"+40% to Critical Strike Multiplier": "+40% 暴击伤害加成", "12% increased Mana Reservation Efficiency of Skills": "技能的魔力保留效能提高 12%", "80% chance to Avoid being Shocked": "80% 几率避免被感电", "20% chance to Avoid Elemental Ailments": "20% 几率避免元素异常状态", "5% chance to deal Double Damage": "有 5% 的几率造成双倍伤害"}}, ensure_ascii=False), encoding="utf-8")
+    (root / "Data" / "poe1" / "zh-rTW" / "legion.json").write_text(json.dumps({"entries": {"Brutal Execution": "殘暴行動", "Discerning Taste": "鑑賞之味", "Rural Life": "鄉村生活", "Secret Tunnels": "秘密通道", "Add Double Damage": "附加兩倍傷害"}}, ensure_ascii=False), encoding="utf-8")
     return gd
 
 
@@ -307,9 +269,8 @@ def test_additive_parallel_determinism_under_thread_jitter(tmp_path: Path, monke
     r1 = timeless.search("CODE", "", 61834, "Elegant Hubris", conqueror="Caspiro", top=10, workers=1, pob_dir=gd)
     r4 = timeless.search("CODE", "", 61834, "Elegant Hubris", conqueror="Caspiro", top=10, workers=4, pob_dir=gd)
     assert r1["workers"] == 1 and r4["workers"] == 4
-    assert r1["calculated"] == r4["calculated"]
-    assert r1["outcomes"] == r4["outcomes"]
-    assert r1["estimate"] == r4["estimate"]
+    assert r1["calculated"] == r4["calculated"] and r1["outcomes"] == r4["outcomes"]
+    assert r1["estimate"] == r4["estimate"] and r1["selfCheck"] == r4["selfCheck"]
 
 
 # ---------------------------------------------------------------------------
@@ -362,114 +323,57 @@ def test_parse_notable_specs_all_formats_and_errors(tmp_path: Path) -> None:
 
 
 def test_flat_and_gv_lut_scan_scoring_scope_and_constraints(tmp_path: Path) -> None:
-    gd = _build_synthetic_game_dir(tmp_path)
-    tree = _synthetic_tree_nodes()
-    eh_seeds = list(range(2000, 2081, 20))
+    gd, tree = _build_synthetic_game_dir(tmp_path), _synthetic_tree_nodes()
+    eh_seeds, gv_seeds = list(range(2000, 2081, 20)), list(range(100, 105))
 
-    # Scope = radius: seed 2000 gets 10+10+5=25, seed 2060 gets 10+1+10=21, seed 2040 gets 10, seed 2020 gets 5+3+1=9
-    res_rad = notable_scan.scan_notables_for_socket(
-        jewel_name="Elegant Hubris",
-        seeds=eh_seeds,
-        socket=61834,
-        raw_notables=[
-            "eternal_notable_crit_2, 10, 0, 0",
-            "eternal_notable_rarity_1, 5, 0, 0",
-            "eternal_notable_shock_2, 3, 0, 0",
-            "eternal_notable_dodge_1, 1, 0, 0",
-        ],
-        game_dir=gd,
-        tree_nodes=tree,
-        allocated_set={61834, 101, 102},
-        notable_scope="radius",
-        top_k=10,
-    )
-    assert res_rad["method"] == "python_flat_lut"
-    assert res_rad["scopeUsed"] == "radius"
-    assert [(c["seed"], c["lutScore"]) for c in res_rad["candidates"]] == [
-        (2000, 25.0), (2060, 21.0), (2040, 10.0), (2020, 9.0),
-    ]
-    assert res_rad["candidates"][0]["allocatedHitCount"] == 2  # 101 & 102 allocated, 103 unallocated
+    def _scan(j: str, s: list[int], raw: list[str], alloc: set[int], scope: str, top: int = 10) -> dict[str, Any]:
+        return notable_scan.scan_notables_for_socket(
+            jewel_name=j, seeds=s, socket=61834, raw_notables=raw, game_dir=gd,
+            tree_nodes=tree, allocated_set=alloc, notable_scope=scope, top_k=top,
+        )
 
-    # Scope = allocated (auto when 101,102 allocated): seed 2000 gets 20, seed 2060 gets 11, seed 2020 gets 8
-    res_alloc = notable_scan.scan_notables_for_socket(
-        jewel_name="Elegant Hubris",
-        seeds=eh_seeds,
-        socket=61834,
-        raw_notables=["残暴处决:10", "多滋多味:5", "田园牧歌:3", "秘密隧道:1"],
-        game_dir=gd,
-        tree_nodes=tree,
-        allocated_set={61834, 101, 102},
-        notable_scope="auto",
-        top_k=10,
+    # Flat LUT: radius & allocated scopes, minCount, Lethal Pride total_strength
+    res_rad = _scan(
+        "Elegant Hubris", eh_seeds,
+        ["eternal_notable_crit_2, 10, 0, 0", "eternal_notable_rarity_1, 5, 0, 0", "eternal_notable_shock_2, 3, 0, 0", "eternal_notable_dodge_1, 1, 0, 0"],
+        {61834, 101, 102}, "radius",
     )
+    assert res_rad["method"] == "python_flat_lut" and res_rad["scopeUsed"] == "radius"
+    assert [(c["seed"], c["lutScore"]) for c in res_rad["candidates"]] == [(2000, 25.0), (2060, 21.0), (2040, 10.0), (2020, 9.0)]
+    assert res_rad["candidates"][0]["allocatedHitCount"] == 2
+
+    res_alloc = _scan("Elegant Hubris", eh_seeds, ["残暴处决:10", "多滋多味:5", "田园牧歌:3", "秘密隧道:1"], {61834, 101, 102}, "auto")
     assert res_alloc["scopeUsed"] == "allocated"
-    assert [(c["seed"], c["lutScore"]) for c in res_alloc["candidates"]] == [
-        (2000, 20.0), (2060, 11.0), (2020, 8.0),
-    ]
+    assert [(c["seed"], c["lutScore"]) for c in res_alloc["candidates"]] == [(2000, 20.0), (2060, 11.0), (2020, 8.0)]
 
-    # minCount constraint: require >= 2 Brutal Execution in radius -> only seeds 2000 & 2060 survive
-    res_min = notable_scan.scan_notables_for_socket(
-        jewel_name="Elegant Hubris",
-        seeds=eh_seeds,
-        socket=61834,
-        raw_notables=["eternal_notable_crit_2:10:min=2"],
-        game_dir=gd,
-        tree_nodes=tree,
-        allocated_set={61834, 101, 102},
-        notable_scope="radius",
-        top_k=10,
-    )
+    res_min = _scan("Elegant Hubris", eh_seeds, ["eternal_notable_crit_2:10:min=2"], {61834, 101, 102}, "radius")
     assert [c["seed"] for c in res_min["candidates"]] == [2000, 2060]
 
-    # Lethal Pride total_strength (small attr +2 Str, notable +20 Str)
-    res_lp = notable_scan.scan_notables_for_socket(
-        jewel_name="Lethal Pride",
-        seeds=list(range(10000, 10005)),
-        socket=61834,
-        raw_notables=["total_strength, 1, 0, 0", "5% chance to deal Double Damage:100"],
-        game_dir=gd,
-        tree_nodes=tree,
-        allocated_set={61834, 101, 102, 201},
-        notable_scope="allocated",
-        top_k=5,
-    )
-    # Seed 10000: 101=DD(100), 102=DD(100), 201=small_attr(2) -> 202
+    res_lp = _scan("Lethal Pride", list(range(10000, 10005)), ["total_strength, 1, 0, 0", "5% chance to deal Double Damage:100"], {61834, 101, 102, 201}, "allocated", 5)
     assert res_lp["candidates"][0]["seed"] == 10000 and res_lp["candidates"][0]["lutScore"] == 202.0
 
-    # Glorious Vanity variable-length LUT: 2-stat replacement + 3-addition node + small passive
-    res_gv = notable_scan.scan_notables_for_socket(
-        jewel_name="Glorious Vanity",
-        seeds=list(range(100, 105)),
-        socket=61834,
-        raw_notables=["vaal_notable_fire_damage_1, 1, 10, 0", "vaal_small_fire_damage, 1, 0, 0"],
-        game_dir=gd,
-        tree_nodes=tree,
-        allocated_set={61834, 101, 201},
-        notable_scope="allocated",
-        top_k=5,
-    )
+    # Glorious Vanity variable-length LUT: multi-node gv_offsets, non-identity localToGlobal[1], dlen in (2,3,6,8)
+    gv_specs = ["vaal_notable_fire_damage_1, 1, 10, 0", "vaal_small_fire_damage, 1, 0, 0", "vaal_notable_life_1, 2, 0, 0"]
+    res_gv = _scan("Glorious Vanity", gv_seeds, gv_specs, {61834, 101, 102, 201}, "allocated", 5)
     assert res_gv["method"] == "python_gv_lut"
-    # Seed 100: Ritual(35*1 + 4*10 = 75) + small 201(10) = 85; Seed 101: 25+20+10=55; Seed 102: (10+12+8)+10=40
-    assert [(c["seed"], c["lutScore"]) for c in res_gv["candidates"][:3]] == [
-        (100, 85.0), (101, 55.0), (102, 40.0),
-    ]
+    assert [(c["seed"], c["lutScore"]) for c in res_gv["candidates"]] == [(100, 109.0), (104, 100.0), (103, 69.0), (102, 60.0), (101, 55.0)]
     assert res_gv["candidates"][0]["notableHits"][0]["rolls"] == [35, 4]
+    assert res_gv["candidates"][2]["hitCount"] == 8  # seed 103: dlen=8(3) + dlen=8(4) + dlen=2(1)
 
-    # Zero-weight required filter (`id, 0, 0, required`) must match in both flat LUT and GV LUT
-    res_eh_zr = notable_scan.scan_notables_for_socket(
-        jewel_name="Elegant Hubris", seeds=eh_seeds, socket=61834,
-        raw_notables=["eternal_notable_crit_2, 0, 0, required"],
-        game_dir=gd, tree_nodes=tree, allocated_set={61834, 101, 102}, notable_scope="radius", top_k=10,
-    )
+    res_gv_rad = _scan("Glorious Vanity", gv_seeds, gv_specs, {61834, 101, 102, 201}, "radius", 5)
+    by_seed_rad = {c["seed"]: (c["lutScore"], c["hitCount"], c["allocatedHitCount"]) for c in res_gv_rad["candidates"]}
+    assert by_seed_rad[103] == (97.0, 9, 8) and by_seed_rad[101] == (75.0, 4, 2)
+
+    assert [c["seed"] for c in _scan("Glorious Vanity", gv_seeds, ["vaal_notable_fire_damage_1, 1, 10, 60"], {61834, 101, 102, 201}, "allocated", 5)["candidates"]] == [100, 104]
+    assert [c["seed"] for c in _scan("Glorious Vanity", gv_seeds, ["vaal_small_fire_damage:1:min=5"], {61834, 101, 102, 201}, "allocated", 5)["candidates"]] == [103]
+
+    # Zero-weight required filter (`id, 0, 0, required`) in both flat LUT and GV LUT
+    res_eh_zr = _scan("Elegant Hubris", eh_seeds, ["eternal_notable_crit_2, 0, 0, required"], {61834, 101, 102}, "radius")
     assert [c["seed"] for c in res_eh_zr["candidates"]] == [2000, 2060, 2040]
     assert all(c["lutScore"] == 0.0 and c["hitCount"] >= 1 for c in res_eh_zr["candidates"])
 
-    res_gv_zr = notable_scan.scan_notables_for_socket(
-        jewel_name="Glorious Vanity", seeds=list(range(100, 105)), socket=61834,
-        raw_notables=["vaal_notable_fire_damage_1, 0, 0, required"],
-        game_dir=gd, tree_nodes=tree, allocated_set={61834, 101, 201}, notable_scope="allocated", top_k=5,
-    )
-    assert [c["seed"] for c in res_gv_zr["candidates"]] == [100, 101]
+    res_gv_zr = _scan("Glorious Vanity", gv_seeds, ["vaal_notable_life_1, 0, 0, required"], {61834, 101, 102, 201}, "radius", 5)
+    assert [c["seed"] for c in res_gv_zr["candidates"]] == [100, 102, 104, 103]
     assert all(c["lutScore"] == 0.0 and c["hitCount"] == 1 for c in res_gv_zr["candidates"])
 
 
@@ -589,12 +493,14 @@ def test_slim_prng_fallback_and_trade_integration(tmp_path: Path, monkeypatch: p
     trade_md = format_timeless_trade_markdown(trade_res, stat="CombinedDPS")
     assert "LUT Score" in trade_md and "2060" in trade_md
 
-    # --lut-only skips PoB calc completely (R5: no fabricated DPS/EHP)
+    # --lut-only skips PoB calc AND skips OS memory probing (zero vm_stat subprocess on macOS)
+    monkeypatch.setattr(resources, "available_memory_bytes", lambda: (_ for _ in ()).throw(AssertionError("probe called")))
     res_lut_only = timeless.search(
         "CODE", "", 61834, "Elegant Hubris", conqueror="Caspiro",
         notables=["eternal_notable_crit_2, 10, 0, 0"], notable_scope="radius", lut_only=True, pob_dir=gd,
     )
     assert res_lut_only["calculated"] == 0 and res_lut_only["outcomes"][0]["stats"] == {}
+    assert res_lut_only["workerBudget"]["availableMemoryGb"] is None
     assert "LUT-only mode" in _format_search_markdown(res_lut_only, "CombinedDPS", 5)
 
 
