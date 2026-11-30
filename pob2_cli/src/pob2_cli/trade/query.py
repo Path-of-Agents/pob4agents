@@ -58,20 +58,39 @@ def weighted_body(pob_query: JsonObj, *, max_filters: int, min_weight: float | N
     return body
 
 
-def candidate_count_body(weighted: JsonObj, *, top_mods: int = 6) -> JsonObj:
-    """Anonymous-safe check: same filters/status, listings with at least one of the top weighted mods."""
-    body = copy.deepcopy(weighted)
-    query = as_obj(body.get("query"))
-    groups = _stat_groups(body)
+def top_mod_ids(weighted: JsonObj, count: int) -> list[str]:
+    """Trade stat ids of the ``count`` highest positive weights in the first (weighted) group."""
+    groups = _stat_groups(weighted)
     ranked = sorted(
         (as_obj(f) for f in as_list(groups[0].get("filters"))) if groups else [],
         key=lambda f: -float(str(as_obj(f.get("value")).get("weight") or 0)),
     )
-    picked: list[object] = [{"id": f["id"]} for f in ranked[:top_mods] if f.get("id")]
-    query["stats"] = [{"type": "count", "value": {"min": 1}, "filters": picked}] if picked else []
+    return [
+        str(f["id"])
+        for f in ranked
+        if f.get("id") and float(str(as_obj(f.get("value")).get("weight") or 0)) > 0
+    ][:count]
+
+
+def count_search_body(weighted: JsonObj, *, top_mods: int, min_count: int, sort_by_price: bool) -> JsonObj:
+    """Anonymous-safe search: same filters/status, listings with ``min_count`` of the top weighted mods.
+
+    Sorted by price, or by the single highest-weighted mod so strong items come first.
+    """
+    body = copy.deepcopy(weighted)
+    query = as_obj(body.get("query"))
+    ids = top_mod_ids(weighted, top_mods)
+    picked: list[object] = [{"id": i} for i in ids]
+    need = max(1, min(min_count, len(ids)))
+    query["stats"] = [{"type": "count", "value": {"min": need}, "filters": picked}] if picked else []
     body["query"] = query
-    body["sort"] = {"price": "asc"}
+    body["sort"] = {"price": "asc"} if sort_by_price or not ids else {f"stat.{ids[0]}": "desc"}
     return body
+
+
+def candidate_count_body(weighted: JsonObj, *, top_mods: int = 6) -> JsonObj:
+    """Anonymous-safe check: same filters/status, listings with at least one of the top weighted mods."""
+    return count_search_body(weighted, top_mods=top_mods, min_count=1, sort_by_price=True)
 
 
 def count_candidates(
@@ -169,8 +188,10 @@ __all__ = [
     "as_obj",
     "candidate_count_body",
     "count_candidates",
+    "count_search_body",
     "fetch_current_league",
     "pick_current_league",
+    "top_mod_ids",
     "weighted_body",
     "weighted_search_url",
 ]

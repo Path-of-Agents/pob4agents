@@ -56,6 +56,12 @@ pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--
 #   an anonymous count search first checks listings exist. Open in a browser logged in to pathofexile.com.
 #   Network: league lookup (no --league) + count check (no --no-check); `--league L --no-check` stays local.
 #   Generation runs in the daemon and blocks other calls on that slot until done (seconds; longer on big builds).
+pob2 trade recommend --slot S [--league L] [--budget N --currency exalted|divine] [--ehp-weight 0.5] [--fetch 20] [--limit 5]
+#   PoB2's logged-in trade flow: needs POB2_POESESSID in the environment (never argv). trade2 sorts by PoB2 weight,
+#   the top --fetch listings are swapped into the slot and evaluated in PoB2 -> upgrades + best listing per base.
+#   Choose --ehp-weight yourself (do not leave the default silently): follow the user's stated priority (survival-first
+#   -> 1-2, damage-first -> 0-0.25); otherwise judge from the build (thin EHP / uncapped res -> higher). If unsure, run
+#   0.5 and 1 and compare. Always say which value you used and why; DPS% and EHP% are reported either way.
 ```
 
 ### PoE2 `0.5.5` Crafting Solver (Always use `--want`, NEVER `--target`)

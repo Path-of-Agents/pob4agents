@@ -183,6 +183,7 @@ local function generate_query(build, slot, slot_name, params)
 	return {
 		slotName = slot_name,
 		equippedItem = item and (item.name or item.title) or json_obj({}),
+		equippedBase = item and item.baseName or nil,
 		stat = power_stat.stat,
 		ehpWeight = ehp_weight,
 		queryJson = captured_json or "",
@@ -216,6 +217,67 @@ local function handle_trade_generate_query(params)
 	return res
 end
 
-M.rpc_handlers = { trade_generate_query = handle_trade_generate_query }
+local function weighted_ratio(base_out, new_out, stat_weights)
+	local cls = common.classes.TradeQueryGenerator
+	if not (cls and cls.WeightedRatioOutputs) then
+		get_generator(get_build(), nil)
+		cls = common.classes.TradeQueryGenerator
+	end
+	return cls.WeightedRatioOutputs(base_out, new_out, stat_weights)
+end
+
+local function pct_delta(base, new)
+	base, new = tonumber(base) or 0, tonumber(new) or 0
+	if base == 0 then return 0 end
+	return (new - base) / math.abs(base) * 100
+end
+
+-- PoB2 TradeQuery:GetResultEvaluation: swap each listing into the slot and compare outputs.
+local function eval_items(build, slot_name, params)
+	local power_stat, stat_weights = build_stat_weights(build, params)
+	local calc_func, base_out = build.calcsTab:GetMiscCalculator()
+	local base_score = weighted_ratio(base_out, base_out, stat_weights)
+	local results = {}
+	for i, entry in ipairs(type(params.items) == "table" and params.items or {}) do
+		local row = { id = entry.id, valid = false }
+		local ok_i, item = pcall(H.make_obj, "Item", tostring(entry.itemText or ""))
+		if not ok_i or not (item and item.base) then
+			row.reason = "unparsed"
+		elseif not build.itemsTab:IsItemValidForSlot(item, slot_name) then
+			row.reason = "invalid_for_slot"
+		else
+			local ok_c, out = pcall(calc_func, { repSlotName = slot_name, repItem = item })
+			if not ok_c or type(out) ~= "table" then
+				row.reason = "calc_failed"
+			else
+				local score = weighted_ratio(base_out, out, stat_weights)
+				row.valid = true
+				row.scoreDelta = score - base_score
+				row.dpsPct = pct_delta(data.powerStatList.GetFromOutput(base_out, power_stat, true), data.powerStatList.GetFromOutput(out, power_stat, true))
+				row.ehpPct = pct_delta(base_out.TotalEHP, out.TotalEHP)
+			end
+		end
+		results[i] = row
+	end
+	return { slotName = slot_name, stat = power_stat.stat, results = results }
+end
+
+local function handle_trade_eval_items(params)
+	params = type(params) == "table" and params or {}
+	local build = get_build()
+	local slot_name = params.slotName
+	if type(slot_name) ~= "string" or slot_name == "" then
+		error("trade_eval_items requires slotName", 0)
+	end
+	local auto_groups = (params.stat == nil or params.stat == "") and full_dps_groups(build) or nil
+	if not auto_groups then return eval_items(build, slot_name, params) end
+	set_full_dps(build, auto_groups, true)
+	local ok, res = pcall(eval_items, build, slot_name, params)
+	set_full_dps(build, auto_groups, false)
+	if not ok then error(res, 0) end
+	return res
+end
+
+M.rpc_handlers = { trade_generate_query = handle_trade_generate_query, trade_eval_items = handle_trade_eval_items }
 
 return M
