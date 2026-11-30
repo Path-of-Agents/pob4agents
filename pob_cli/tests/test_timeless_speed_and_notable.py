@@ -474,6 +474,7 @@ def test_slim_prng_fallback_and_trade_integration(tmp_path: Path, monkeypatch: p
                 "id": "L1",
                 "listing": {
                     "price": {"amount": 2, "currency": "divine", "type": "~price"},
+                    "fee": 1500,
                     "account": {"name": "SellerA"},
                     "indexed": "2026-11-30T00:00:00Z",
                 },

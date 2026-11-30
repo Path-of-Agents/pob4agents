@@ -400,6 +400,8 @@ def encode_trade_search_url(
     eff_league = map_tw_league(league) if eff_realm == "tw" else (league.strip() or "Standard")
     localized = localize_query_for_tw(query_body, pob_dir=pob_dir) if eff_realm == "tw" else copy.deepcopy(query_body)
     inner = localized.get("query") if isinstance(localized.get("query"), dict) else localized
+    if isinstance(inner, dict):
+        inner["status"] = {"option": "securable"}
     raw_json = json.dumps(inner, separators=(",", ":"), ensure_ascii=False)
     blob = gzip.compress(raw_json.encode("utf-8"), mtime=0)
     query_id = base64.urlsafe_b64encode(blob).decode("ascii").rstrip("=")

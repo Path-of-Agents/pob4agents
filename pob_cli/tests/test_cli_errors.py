@@ -540,7 +540,7 @@ def test_trade_search_pob_on_exits_6_on_daemon_errors(
                 {"description": "+65 to maximum Life", "flags": {}},
             ],
         },
-        "listing": {"price": {"amount": 8, "currency": "chaos"}},
+        "listing": {"fee": 1000, "price": {"amount": 8, "currency": "chaos"}},
     }
 
     class _FakeClient(TradeClient):
@@ -874,7 +874,7 @@ def test_verify_candidates_batch_propagates_bootstrap_missing_error(
             "ilvl": 82,
             "explicitMods": [{"description": "+35% to Cold Resistance", "flags": {}}],
         },
-        "listing": {"price": {"amount": 8, "currency": "chaos"}},
+        "listing": {"fee": 1000, "price": {"amount": 8, "currency": "chaos"}},
     }
 
     class _FakeClient(TradeClient):

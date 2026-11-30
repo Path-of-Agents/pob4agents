@@ -43,6 +43,7 @@ from .utils import (
     _normalize_cookie,
     _quote,
     _snippet,
+    filter_securable_rows,
     redact,
 )
 
@@ -276,13 +277,21 @@ class TradeClient:
 
     def search(self, league: str, query: dict[str, Any]) -> dict[str, Any]:
         eff_league = self.normalize_league(league)
-        eff_query = localize_query_for_tw(query, pob_dir=self.pob_dir) if self.realm == "tw" else query
+        eff_query = copy.deepcopy(query) if isinstance(query, dict) else query
+        if isinstance(eff_query, dict):
+            inner = eff_query.get("query")
+            if isinstance(inner, dict):
+                inner["status"] = {"option": "securable"}
+            elif "query" not in eff_query:
+                eff_query["status"] = {"option": "securable"}
+        if self.realm == "tw":
+            eff_query = localize_query_for_tw(eff_query, pob_dir=self.pob_dir)
         path = f"/api/trade/search/{_quote(eff_league)}"
         payload = self._request("POST", path, body=eff_query, policy="search")
         if not payload.get("result"):
             inner = eff_query.get("query") if isinstance(eff_query, dict) else None
-            status_opt = (inner.get("status") or {}).get("option") if isinstance(inner, dict) else None
-            raise NoResults(str(status_opt) if status_opt else None)
+            status_opt = (inner.get("status") or {}).get("option") if isinstance(inner, dict) else "securable"
+            raise NoResults(str(status_opt) if status_opt else "securable")
         return payload
 
     def fetch(self, ids: list[str], query_id: str) -> list[dict[str, Any]]:
@@ -293,7 +302,7 @@ class TradeClient:
         joined = ",".join(_quote(item_id) for item_id in ids)
         path = f"/api/trade/fetch/{joined}"
         payload = self._request("GET", path, params={"query": query_id}, policy="fetch")
-        return [row for row in (payload.get("result") or []) if row]
+        return filter_securable_rows([row for row in (payload.get("result") or []) if row])
 
     def fetch_many(
         self,
@@ -333,6 +342,7 @@ def seller_url(
     # API issues); if it returns to stored ids, issue one search per listing instead.
     host = (base_url or trade_base_url_for_realm(realm or "global")).rstrip("/")
     narrowed = copy.deepcopy(query)
+    narrowed["status"] = {"option": "securable"}
     trade_filters = narrowed.setdefault("filters", {}).setdefault("trade_filters", {})
     trade_filters.setdefault("filters", {})["account"] = {"input": account}
     blob = gzip.compress(json.dumps(narrowed, separators=(",", ":")).encode("utf-8"), mtime=0)

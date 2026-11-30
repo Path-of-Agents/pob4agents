@@ -12,6 +12,7 @@ from ..locale_cfg import normalize_realm
 from ..trade_client import map_tw_league
 from ..trade_item import Mod
 from ..trade_query import (
+    VALID_STATUSES,
     apply_exact_item_filters,
     category_for_slot,
     infer_weapon_category_from_base,
@@ -220,14 +221,24 @@ def _apply_corrupted_jewel_constraints(
                 break
 
 
+def _validate_status(status: str) -> str:
+    status_norm = (status or "securable").strip().lower()
+    if status_norm not in VALID_STATUSES:
+        raise ValueError(
+            f"Invalid trade status {status!r}; expected one of: {', '.join(VALID_STATUSES)}"
+        )
+    return status_norm
+
+
 def _build_jewel_query(
     entry: ShoppingEntry,
     stat_entries: list[dict[str, Any]],
     *,
-    status: str,
+    status: str = "securable",
     by_domain: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
-    inner: dict[str, Any] = {"status": {"option": status}}
+    status_norm = _validate_status(status)
+    inner: dict[str, Any] = {"status": {"option": status_norm}}
     filters_blk: dict[str, Any] = {}
     stat_filters: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -323,10 +334,11 @@ def build_item_trade_query(
     by_domain: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Build a complexity-safe official `/api/trade/search` JSON body for one ``ShoppingEntry``."""
+    status_norm = _validate_status(status)
     if entry.section == "jewel" and entry.kind != "unique":
-        return _build_jewel_query(entry, stat_entries, status=status, by_domain=by_domain)
+        return _build_jewel_query(entry, stat_entries, status=status_norm, by_domain=by_domain)
 
-    inner: dict[str, Any] = {"status": {"option": status}}
+    inner: dict[str, Any] = {"status": {"option": status_norm}}
     filters_blk: dict[str, Any] = {}
     stat_filters: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -426,6 +438,7 @@ def build_shopping_list(
 ) -> dict[str, Any]:
     """Generate a complete L0 zero-HTTP shopping list for a loaded PoB build."""
     t0 = time.perf_counter()
+    status_norm = _validate_status(status)
     http_requests = 0
     eff_realm = normalize_realm(realm)
     eff_league = map_tw_league(league) if eff_realm == "tw" else (league.strip() or "Standard")
@@ -453,7 +466,7 @@ def build_shopping_list(
                 "oils": list(entry.anoint_oils),
             }
             continue
-        query_body, notes = build_item_trade_query(entry, stat_entries, status=status, by_domain=by_domain)
+        query_body, notes = build_item_trade_query(entry, stat_entries, status=status_norm, by_domain=by_domain)
         direct_url, query_id, query_param_url, localized_body = encode_trade_search_url(
             league, query_body, realm=eff_realm, pob_dir=pob_dir
         )
@@ -506,7 +519,7 @@ def build_shopping_list(
         "mode": "L0_zero_http",
         "realm": eff_realm,
         "league": eff_league,
-        "status": status,
+        "status": status_norm,
         "httpRequests": http_requests,
         "elapsedMs": elapsed_ms,
         "totalItems": len(items_out),

@@ -207,14 +207,7 @@ def cmd_timeless_list(
     show_default=True,
     help="Currency for --budget (used with --trade).",
 )
-@click.option(
-    "--status",
-    type=click.Choice(["securable", "available", "online", "any"], case_sensitive=False),
-    default="securable",
-    show_default=True,
-    help="Trade listing status filter (used with --trade).",
-)
-@click.option("--securable", is_flag=True, help="Shortcut for --status securable (used with --trade).")
+@click.option("--securable", is_flag=True, hidden=True)
 @click.option(
     "--max-per-seller",
     type=int,
@@ -264,7 +257,6 @@ def cmd_timeless_search(
     trade: bool,
     budget: float | None,
     currency: str,
-    status: str,
     securable: bool,
     max_per_seller: int,
     max_trade_batches: int,
@@ -285,6 +277,7 @@ def cmd_timeless_search(
     if lut_candidates is not None and lut_candidates < 1:
         raise click.ClickException("--lut-candidates must be >= 1.")
 
+    _ = securable  # hidden compatibility no-op: Instant Buyout (`securable`) is always locked on
     ctx = click.get_current_context()
     if not notables:
         if lut_only:
@@ -297,12 +290,10 @@ def cmd_timeless_search(
 
     from .cli_timeless_trade import validate_timeless_trade_options
 
-    eff_status = validate_timeless_trade_options(
+    validate_timeless_trade_options(
         ctx,
         trade=trade,
         budget=budget,
-        status=status,
-        securable=securable,
         max_per_seller=max_per_seller,
         max_trade_batches=max_trade_batches,
         trade_limit=trade_limit,
@@ -395,7 +386,7 @@ def cmd_timeless_search(
             conqueror_override=conqueror if is_any_conq else None,
             budget=budget,
             currency=currency,
-            status=eff_status,
+            status="securable",
             max_per_seller=max_per_seller,
             max_trade_batches=max_trade_batches,
             trade_limit=trade_limit,

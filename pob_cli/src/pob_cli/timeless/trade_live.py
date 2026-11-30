@@ -41,7 +41,7 @@ def extract_seed_and_conqueror(raw_item: dict[str, Any]) -> tuple[int | None, st
 
 
 def extract_listing_meta(row: dict[str, Any]) -> dict[str, Any]:
-    """Delegate to shared `trade_client.league_meta.extract_listing_trade_meta` (`securable`/`in_person`)."""
+    """Delegate to shared `trade_client.league_meta.extract_listing_trade_meta` for `securable` filtering."""
     return extract_listing_trade_meta(row)
 
 
@@ -346,6 +346,8 @@ def execute_timeless_trade_plan(
 
             for row in rows:
                 meta = extract_listing_meta(row)
+                if meta["tradeMode"] != "securable":
+                    continue
                 lid = meta["listingId"]
                 if lid and lid in seen_ids:
                     continue

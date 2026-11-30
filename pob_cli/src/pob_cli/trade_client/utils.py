@@ -202,3 +202,52 @@ def _parse_buckets(header_value: str | None) -> dict[int, tuple[int, int, int]]:
             continue
         buckets[period] = (hits, period, timeout)
     return buckets
+
+
+def extract_listing_trade_meta(row: dict[str, Any]) -> dict[str, Any]:
+    """Extract cookie-invariant price, `securable`/`in_person` mode, gold fee, and seller info."""
+    listing = row.get("listing") if isinstance(row, dict) else None
+    listing = listing if isinstance(listing, dict) else {}
+    price = listing.get("price") if isinstance(listing.get("price"), dict) else {}
+    raw_amount = price.get("amount")
+    try:
+        amount = float(raw_amount) if raw_amount is not None else None
+        if amount is not None and not math.isfinite(amount):
+            amount = None
+    except (TypeError, ValueError):
+        amount = None
+    currency = str(price.get("currency") or "").strip().lower() or None
+    price_type = str(price.get("type") or "").strip() or None
+
+    raw_fee = listing.get("fee")
+    gold_fee = int(raw_fee) if isinstance(raw_fee, (int, float)) and not isinstance(raw_fee, bool) else None
+    is_securable = bool(listing.get("hideout_token")) or (
+        gold_fee is not None and (gold_fee > 0 or not listing.get("whisper"))
+    )
+    trade_mode = "securable" if is_securable else "in_person"
+    if not is_securable:
+        gold_fee = None
+
+    account = listing.get("account") if isinstance(listing.get("account"), dict) else {}
+    seller = str(account.get("name") or "").strip()
+    return {
+        "listingId": str(row.get("id") or ""),
+        "priceAmount": amount,
+        "priceCurrency": currency,
+        "priceType": price_type,
+        "tradeMode": trade_mode,
+        "goldFee": gold_fee,
+        "seller": seller,
+        "indexed": listing.get("indexed"),
+        "whisper": str(listing.get("whisper") or "").strip() or None,
+    }
+
+
+def is_securable_listing(row: dict[str, Any]) -> bool:
+    """Return True only when a fetched listing is Faustus Instant Buyout (`securable`)."""
+    return extract_listing_trade_meta(row)["tradeMode"] == "securable"
+
+
+def filter_securable_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop non-`securable` (in-person/whisper) listings from fetched trade rows."""
+    return [row for row in rows if isinstance(row, dict) and is_securable_listing(row)]

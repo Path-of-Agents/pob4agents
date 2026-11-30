@@ -15,6 +15,7 @@ from typing import Any
 from ..locale_cfg import current_realm, normalize_realm, trade_base_url_for_realm
 from ..trade_client import localize_query_for_tw, map_tw_league, unmapped_tw_ascii_fields
 from ..trade_client.utils import _quote
+from ..trade_query import VALID_STATUSES
 from ..trade_query.auto_query import COMPLEXITY_LIMIT, query_complexity
 from .lut import JEWEL_ZH_TW_NAMES, _parse_stat
 from .trade_data import (
@@ -225,11 +226,23 @@ def _localize_timeless_query(
     return localized
 
 
+def _validate_status(status: str | None) -> str:
+    status_norm = (status or "securable").strip().lower()
+    if status_norm not in VALID_STATUSES:
+        raise ValueError(
+            f"Invalid trade status {status!r}; expected one of: {', '.join(VALID_STATUSES)}"
+        )
+    return status_norm
+
+
 def encode_trade_search_url(league: str, payload: dict[str, Any], *, realm: str = "global") -> str:
     """Build a zero-HTTP pre-encoded official PoE1 Trade browser URL from a search payload."""
     eff_realm = normalize_realm(realm)
     eff_league = map_tw_league(league) if eff_realm == "tw" else league.strip()
-    inner = payload.get("query") if isinstance(payload.get("query"), dict) else payload
+    raw_inner = payload.get("query") if isinstance(payload.get("query"), dict) else payload
+    inner = dict(raw_inner) if isinstance(raw_inner, dict) else raw_inner
+    if isinstance(inner, dict):
+        inner["status"] = {"option": "securable"}
     blob = gzip.compress(json.dumps(inner, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), mtime=0)
     query_id = base64.urlsafe_b64encode(blob).decode("ascii").rstrip("=")
     host = trade_base_url_for_realm(eff_realm).rstrip("/")
@@ -241,13 +254,14 @@ def _make_shard_payload(
     devotion_stat_ids: Sequence[str], status: str, budget: float | None,
     currency: str, realm: str, pob_dir: Path | None,
 ) -> dict[str, Any]:
+    status_norm = _validate_status(status)
     stats_groups: list[dict[str, Any]] = [
         {"type": "count", "value": {"min": 1}, "filters": copy.deepcopy(count_filters)}
     ]
     if devotion_stat_ids:
         stats_groups.append({"type": "and", "filters": [{"id": sid} for sid in devotion_stat_ids]})
     inner: dict[str, Any] = {
-        "status": {"option": status}, "name": canon_jewel, "type": base_type, "stats": stats_groups,
+        "status": {"option": status_norm}, "name": canon_jewel, "type": base_type, "stats": stats_groups,
     }
     if budget is not None and budget > 0:
         cur = (currency or "divine").strip().lower()
@@ -264,7 +278,7 @@ def build_single_seed_query(
     canon_jewel = str(plan.get("jewel") or "")
     base_type = str(plan.get("baseType") or "Timeless Jewel")
     realm = str(plan.get("realm") or "global")
-    status = str(plan.get("status") or "securable")
+    status = _validate_status(str(plan.get("status") or "securable"))
     devotion_ids = list(plan.get("devotionStatIds") or [])
     stat_ids = (
         [conqueror_trade_stat_id(conqueror)]
@@ -296,6 +310,7 @@ def build_timeless_trade_plan(
     max_filters_per_group: int = MAX_FILTERS_PER_COUNT_GROUP, pob_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Shard ranked timeless outcomes into complexity-safe Trade API batches with exact lookup."""
+    status = _validate_status(status)
     eff_realm = normalize_realm(realm) if realm is not None else current_realm()
     eff_league = map_tw_league(league) if eff_realm == "tw" else league.strip()
     canon_jewel, spec = resolve_jewel_spec(str(search_result.get("jewel") or ""))

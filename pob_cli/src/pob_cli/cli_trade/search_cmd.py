@@ -18,7 +18,6 @@ from ..trade_eval import (
     sort_candidates,
 )
 from ..trade_query import (
-    VALID_STATUSES,
     apply_exact_item_filters,
     normalize_armour_filters,
     parse_stat_argument,
@@ -121,12 +120,7 @@ def _prepare_exact_item_options(
 @click.option("--weight", "weights", multiple=True, help="Score weight key=value (repeatable).")
 @click.option("--budget", type=float, help="Maximum listing price.")
 @click.option("--currency", type=click.Choice(["chaos_equiv", "chaos", "divine"]), default="chaos_equiv", show_default=True)
-@click.option("--status", type=click.Choice(sorted(VALID_STATUSES)), default="available", show_default=True)
-@click.option(
-    "--securable",
-    is_flag=True,
-    help="Only Faustus Merchant's Tab instant Gold buyout listings (shortcut for --status securable).",
-)
+@click.option("--securable", is_flag=True, hidden=True)
 @click.option(
     "--max-age",
     type=click.FloatRange(min=0, min_open=True),
@@ -227,7 +221,6 @@ def cmd_trade_search(
     weights: tuple[str, ...],
     budget: float | None,
     currency: str,
-    status: str,
     securable: bool,
     max_age: float | None,
     bargain: float | None,
@@ -247,7 +240,9 @@ def cmd_trade_search(
     auto_query: bool, target: str, current_item_file: str | None, no_compare: bool,
     dump_query: bool, proxy: str | None, as_json: bool, compact: bool, out_path: str | None, verbose: bool,
 ) -> None:
-    """Search official PoE1 trade listings, compare against equipped gear, and verify in PoB."""
+    """Search official PoE1 Instant Buyout trade listings, compare against equipped gear, and verify in PoB."""
+    _ = securable  # hidden compatibility no-op: Instant Buyout (`securable`) is always locked on
+    status = "securable"
     ctx = click.get_current_context()
     if not _enforce_current_item_file(ctx, current_item_file):
         return
@@ -256,16 +251,16 @@ def cmd_trade_search(
         gem_level=gem_level, gem_quality=gem_quality, category=category, slot=slot,
         no_category=no_category, rarity=rarity,
     )
-    validated = _validate_search_inputs(
+    validated_sort = _validate_search_inputs(
         ctx, slot=slot, category=category, no_category=no_category, stats=stats,
         sum_groups=sum_groups, wants=wants, bench_crafts=bench_crafts, pob_mode=pob_mode,
         pob_limit=pob_limit, no_compare=no_compare, current_item_file=current_item_file,
-        sort_by=sort_by, status=status, securable=securable, max_per_seller=max_per_seller,
+        sort_by=sort_by, max_per_seller=max_per_seller,
         item_name=item_name, item_type=item_type,
     )
-    if validated is None:
+    if validated_sort is None:
         return
-    sort_by, status = validated
+    sort_by = validated_sort
 
     try:
         weight_map = parse_weights(weights)
@@ -390,7 +385,7 @@ def cmd_trade_search(
     ordered.sort(key=lambda c: not c.bargain)  # stable: bargains first, order otherwise kept
     ordered = ordered[: max(0, max_results)]
     _emit_search_results(
-        as_json=as_json, ordered=ordered, all_candidates=candidates, fetched_ctx=fetched_ctx,
+        as_json=as_json, ordered=ordered, fetched_ctx=fetched_ctx,
         plan=plan, current=current, current_error=current_error, update_warning=update_warning,
         build_label=build_label, slot=slot, resolved_category=resolved_category, status=status,
         budget=budget, currency=currency, max_age=max_age, bargain=bargain,

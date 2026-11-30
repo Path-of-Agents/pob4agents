@@ -151,7 +151,7 @@ def test_trade_limit_caps_sorted_matches_and_records_total_before_limit() -> Non
     assert [m["listingId"] for m in res["matches"]] == ["r1_lo", "r1_hi", "r2"]
 
 
-def test_post_ranking_seller_cap_retains_highest_gain_seed_and_in_person_vocab() -> None:
+def test_post_ranking_seller_cap_retains_highest_gain_seed_and_drops_in_person() -> None:
     plan = build_timeless_trade_plan(_make_search_res(seed_count=10), league="Covens", realm="global")
     seeds = plan["shards"][0]["seeds"]
     rows = [
@@ -160,7 +160,7 @@ def test_post_ranking_seller_cap_retains_highest_gain_seed_and_in_person_vocab()
         _row("mid", f"Commanded leadership over {seeds[1]} warriors under Kaom", amount=2.0, seller="whale", fee=None, hideout_token="tok_xyz"),
         _row("hi_later", f"Commanded leadership over {seeds[0]} warriors under Kaom", amount=3.0, seller="whale", fee=1400),
         _row("hi_clone", f"Commanded leadership over {seeds[0]} warriors under Kaom", amount=3.0, seller="whale", fee=1400),
-        # In-person listing (no fee, no hideout_token) -> tradeMode == "in_person"
+        # In-person listing (no fee, no hideout_token) -> strictly filtered out!
         _row("inp", f"Commanded leadership over {seeds[3]} warriors under Kaom", amount=50.0, currency="chaos", seller="other", fee=None, whisper="@other hi"),
         # Unknown high-tier currency rejected when budget is set
         _row("unk", f"Commanded leadership over {seeds[2]} warriors under Kaom", amount=1.0, currency="mirror", seller="rich", fee=1000),
@@ -172,13 +172,13 @@ def test_post_ranking_seller_cap_retains_highest_gain_seed_and_in_person_vocab()
     )
 
     assert res["sellerCappedDropped"] == 1
-    assert res["matchedCount"] == 3
+    assert res["matchedCount"] == 2
     by_id = {m["listingId"]: m for m in res["matches"]}
-    assert set(by_id) == {"hi_later", "mid", "inp"}
+    assert set(by_id) == {"hi_later", "mid"}
     assert by_id["hi_later"]["tradeMode"] == "securable" and by_id["hi_later"]["goldFee"] == 1400
     assert by_id["hi_later"]["sellerDuplicatesCollapsed"] == 1
     assert by_id["mid"]["tradeMode"] == "securable"
-    assert by_id["inp"]["tradeMode"] == "in_person" and by_id["inp"]["goldFee"] is None
+    assert "inp" not in by_id
 
 
 def test_multi_conqueror_any_evaluates_all_3_and_attributes_exact_gains() -> None:
@@ -247,10 +247,11 @@ def test_zero_http_urls_only_and_pob_offline_fallback(monkeypatch: pytest.Monkey
     runner = CliRunner()
     cli_res = runner.invoke(
         cli_timeless.timeless_group,
-        ["search", "--jewel", "Lethal Pride", "--socket", "61419", "--trade", "--league", "Covens", "--json"],
+        ["search", "--jewel", "Lethal Pride", "--socket", "61419", "--trade", "--securable", "--league", "Covens", "--json"],
     )
     assert cli_res.exit_code == 0, cli_res.output
     payload = json.loads(cli_res.stdout)
+    assert payload["trade"]["status"] == "securable"
     assert payload["trade"]["mode"] == "urls_only"
     assert payload["trade"]["offlineFallback"] is True
     assert "POB_OFFLINE=1" in cli_res.stderr
@@ -313,6 +314,10 @@ def test_trade_only_flags_without_trade_rejected_and_markdown_socket_column(monk
     md = format_timeless_trade_markdown(sample_trade)
     assert "[一口价 · 1,400G]" in md
     assert "| Socket" in md and "#26725 (Marauder)" in md
+
+    empty_md = format_timeless_trade_markdown({**sample_trade, "matches": []})
+    assert "--status" not in empty_md
+    assert "Instant Buyout (`securable`)" in empty_md
 
 
 def test_abyss_timeless_jewel_en_and_zh_emit_progress_notice(monkeypatch: pytest.MonkeyPatch) -> None:

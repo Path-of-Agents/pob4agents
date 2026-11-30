@@ -167,6 +167,7 @@ def test_get_omits_content_type_and_post_includes_json_content_type(
     assert post_req.headers["content-type"] == "application/json"
     assert post_req.headers["accept"] == "application/json"
     assert post_req.headers["cookie"] == "POESESSID=0123456789abcdef0123456789abcdef"
+    assert json.loads(post_req.content)["query"]["status"] == {"option": "securable"}
 
 
 # ---------------------------------------------------------------------------
@@ -547,7 +548,7 @@ def test_fetch_many_chunks_batches_of_10_and_caps_at_100(tmp_path: Path):
         ids_part = request.url.path.split("/api/trade/fetch/")[1]
         batch = ids_part.split(",")
         seen_batches.append(batch)
-        return httpx.Response(200, json={"result": [{"id": item_id} for item_id in batch]})
+        return httpx.Response(200, json={"result": [{"id": item_id, "listing": {"fee": 1000}} for item_id in batch]})
 
     client = TradeClient(cache_dir=tmp_path, transport=httpx.MockTransport(handler))
 
@@ -593,7 +594,7 @@ def test_trade_client_reuses_single_httpx_client_and_closes_via_context_manager(
         if request.method == "POST":
             return httpx.Response(200, json={"id": "q1", "result": ["i1"], "total": 1})
         if "/api/trade/fetch/" in request.url.path:
-            return httpx.Response(200, json={"result": [{"id": "i1"}]})
+            return httpx.Response(200, json={"result": [{"id": "i1", "listing": {"fee": 1000}}]})
         return httpx.Response(200, json={"result": [{"id": "Covens", "realm": "pc"}]})
 
     with TradeClient(cache_dir=tmp_path, transport=httpx.MockTransport(handler)) as client:

@@ -219,7 +219,7 @@ def test_appraise_3tier_live_p25_and_tier_c_unpriced() -> None:
     assert res["unpricedRareSlots"] == ["Body Armour"]
 
     by_slot = {it["slot"]: it for it in res["items"] if it["section"] != "gem"}
-    assert by_slot["Body Armour"]["searchCommand"] == "pob trade search --slot body_armour --securable"
+    assert by_slot["Body Armour"]["searchCommand"] == "pob trade search --slot body_armour"
     assert by_slot["Jewel #1"]["liveVerified"] is True
     assert by_slot["Jewel #1"]["liveChaos"] == 1500.0  # 10 div * 150c (skipping 1c fixer!)
     assert by_slot["Jewel #1"]["goldFee"] == 14500
@@ -272,10 +272,11 @@ def test_appraise_max_live_queries_zero_offline_mode_and_cli() -> None:
     ):
         res_json = runner.invoke(
             trade_group,
-            ["appraise", "--league", "Mirage", "--max-live-queries", "0", "--json", "--compact"],
+            ["appraise", "--league", "Mirage", "--securable", "--max-live-queries", "0", "--json", "--compact"],
         )
         assert res_json.exit_code == 0, res_json.output
         payload = json.loads(res_json.output[res_json.output.index("{") :])
+        assert payload["status"] == "securable"
         assert payload["liveQueriesUsed"] == 0
         assert payload["tierCounts"]["B_live"] == 0
         assert payload["unpricedRareSlots"] == ["Body Armour"]
@@ -285,11 +286,11 @@ def test_appraise_max_live_queries_zero_offline_mode_and_cli() -> None:
         assert "PoE1 Build Appraisal" in res_md.output
         assert "Tier C: Crafted Rares" in res_md.output
 
-        # `shopping-list --live` delegates to appraise cleanly
+        # `shopping-list --live --securable` delegates to appraise cleanly (hidden no-op)
         with patch("pob_cli.cli_trade.TradeClient", return_value=_FakeTradeClient()):
             res_live = runner.invoke(
                 trade_group,
-                ["shopping-list", "--league", "Mirage", "--live", "--max-live-queries", "2"],
+                ["shopping-list", "--league", "Mirage", "--securable", "--live", "--max-live-queries", "2"],
             )
             assert res_live.exit_code == 0, res_live.output
             assert "PoE1 Build Appraisal" in res_live.output
@@ -609,3 +610,105 @@ def test_appraise_multi_chunk_distinct_sellers_beats_10_clone_fixer_and_single_s
     md = format_appraise_markdown(res_single)
     assert "[1 seller]" in md
     assert "4/0 x2" in md
+
+
+def test_appraise_never_falls_back_to_in_person_across_all_sample_boundaries() -> None:
+    rates = {"chaos": 1.0, "divine": 150.0}
+    fixers = [_row(1, "chaos", f"fixer_{i}", securable=False) for i in range(6)]
+
+    # 1) securable >= 3: ignores all 1c in_person fixers
+    sec_4 = [
+        _row(100, "chaos", "sec_a", fee=1000, securable=True),
+        _row(120, "chaos", "sec_b", fee=1100, securable=True),
+        _row(140, "chaos", "sec_c", fee=1200, securable=True),
+        _row(160, "chaos", "sec_d", fee=1300, securable=True),
+    ]
+    q4 = compute_deduped_p25_quote(fixers + sec_4, rates)
+    assert q4 is not None
+    assert q4["method"] == "p25_1seller1vote"
+    assert q4["sampleSellers"] == 4
+    assert q4["chaos"] == 120.0
+    assert q4["tradeMode"] == "securable"
+
+    # 2) 1 <= securable < 3 (2 sellers and 1 seller): NEVER falls back to in_person!
+    q2 = compute_deduped_p25_quote(fixers + sec_4[:2], rates)
+    assert q2 is not None
+    assert q2["method"] == "median_1seller1vote"
+    assert q2["sampleSellers"] == 2
+    assert q2["chaos"] == 110.0
+    assert q2["tradeMode"] == "securable"
+
+    q1 = compute_deduped_p25_quote(fixers + sec_4[:1], rates)
+    assert q1 is not None
+    assert q1["method"] == "single_listing"
+    assert q1["sampleSellers"] == 1
+    assert q1["chaos"] == 100.0
+    assert q1["singleListingWarning"] is True
+    assert q1["tradeMode"] == "securable"
+
+    # 3) securable == 0 (only in_person fixers): returns None, NEVER prices from in_person!
+    assert compute_deduped_p25_quote(fixers, rates) is None
+
+    # 4) End-to-end appraise_build with 0 securable listings reports no_securable_listings and keeps floor/unverified
+    items_res = {
+        "buildInfo": {"className": "Witch", "level": 95},
+        "equippedSlots": [
+            {
+                "slotName": "Jewel 1",
+                "nodeId": 26725,
+                "socketIndex": 1,
+                "allocated": True,
+                "raw": (
+                    "Rarity: UNIQUE\nWatcher's Eye\nPrismatic Jewel\nImplicits: 0\n"
+                    "8% additional Physical Damage Reduction while affected by Determination\n"
+                ),
+            }
+        ],
+    }
+
+    class _OnlyInPersonClient:
+        def search(self, league: str, query: dict[str, Any]) -> dict[str, Any]:
+            assert query["query"]["status"] == {"option": "securable"}
+            return {"id": "q_inp", "result": [f"f{i}" for i in range(6)], "total": 6}
+
+        def fetch(self, ids: list[str], query_id: str) -> list[dict[str, Any]]:
+            return fixers[: len(ids)]
+
+    res_none = appraise_build(
+        items_res, None, _STATS, league="Mirage", max_live_queries=4,
+        client=_OnlyInPersonClient(), dense_override=_FAKE_DENSE, stash_override=_FAKE_STASH,
+    )
+    we = res_none["items"][0]
+    assert we["liveVerified"] is False
+    assert we["liveStatus"] == "no_securable_listings"
+    assert we["liveChaos"] is None
+    assert we["priceChaos"] == 300.0  # poe.ninja floor preserved, never dragged to 1c!
+
+    # 5) Chunked fetch: chunk 1 is 10 in_person fixers, chunk 2 has 2 securable sellers -> keeps paging & prices strictly from chunk 2
+    class _ChunkedMixedClient:
+        def __init__(self) -> None:
+            self.chunks = 0
+
+        def search(self, league: str, query: dict[str, Any]) -> dict[str, Any]:
+            return {"id": "q_mix", "result": [f"id_{i}" for i in range(12)], "total": 12}
+
+        def fetch(self, ids: list[str], query_id: str) -> list[dict[str, Any]]:
+            self.chunks += 1
+            if self.chunks == 1:
+                return [_row(1, "chaos", f"inp_{i}", securable=False) for i in range(len(ids))]
+            return [
+                _row(500, "chaos", "sec_1", fee=5000, securable=True),
+                _row(700, "chaos", "sec_2", fee=6000, securable=True),
+            ]
+
+    c_mix = _ChunkedMixedClient()
+    res_mix = appraise_build(
+        items_res, None, _STATS, league="Mirage", max_live_queries=4,
+        client=c_mix, dense_override=_FAKE_DENSE, stash_override=_FAKE_STASH,
+    )
+    assert c_mix.chunks == 2
+    we_mix = res_mix["items"][0]
+    assert we_mix["liveVerified"] is True
+    assert we_mix["sampleSellers"] == 2
+    assert we_mix["liveChaos"] == 600.0
+    assert we_mix["tradeMode"] == "securable"

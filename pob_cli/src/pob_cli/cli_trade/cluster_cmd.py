@@ -87,6 +87,11 @@ def build_cluster_trade_query(
     include_back_count_group: bool = True,
 ) -> dict[str, Any]:
     """Build the official PoE1 `/api/trade/search` JSON body for a Front-2 Back-1 Large Cluster Jewel."""
+    status_norm = (status or "securable").strip().lower()
+    if status_norm not in VALID_STATUSES:
+        raise ValueError(
+            f"Invalid trade status {status!r}; expected one of: {', '.join(VALID_STATUSES)}"
+        )
     explicit_entries = [e for e in stat_entries if str(e.get("id") or "").startswith("explicit.")]
     opt_id = _resolve_enchant_option_id(solution, stat_entries)
     socket_stat_id = _resolve_socket_stat_id(stat_entries)
@@ -138,7 +143,7 @@ def build_cluster_trade_query(
     # + exact passives count uniquely identifies Large Cluster Jewels across both global and tw realms.
     return {
         "query": {
-            "status": {"option": status},
+            "status": {"option": status_norm},
             "stats": stat_groups,
             "filters": filters_blk,
         },
@@ -244,6 +249,8 @@ def _run_live_cluster_search(
     listings: list[dict[str, Any]] = []
     for row in rows:
         meta = extract_listing_trade_meta(row)
+        if meta["tradeMode"] != "securable":
+            continue
         raw_item = row.get("item") if isinstance(row.get("item"), dict) else {}
         back_c = _extract_back_notable_from_listing(
             raw_item,
@@ -267,7 +274,6 @@ def _run_live_cluster_search(
                 "seller": seller,
                 "ilvl": raw_item.get("ilvl"),
                 "backNotable": back_c,
-                "whisper": meta["whisper"],
                 "url": direct_link,
             }
         )
@@ -337,8 +343,8 @@ def _format_cluster_markdown(payload: dict[str, Any]) -> str:
             )
             mode_s = (
                 f"instant ({item['goldFee']}g)"
-                if item.get("tradeMode") == "securable" and item.get("goldFee") is not None
-                else str(item.get("tradeMode") or "-")
+                if item.get("goldFee") is not None
+                else "instant"
             )
             rows_md.append(
                 [
@@ -377,13 +383,7 @@ def _format_cluster_markdown(payload: dict[str, Any]) -> str:
     show_default=True,
     help="Price currency when --budget is set.",
 )
-@click.option(
-    "--status",
-    type=click.Choice(sorted(VALID_STATUSES)),
-    default="securable",
-    show_default=True,
-    help="Trade listing status (`securable` = Faustus Instant Buyout).",
-)
+@click.option("--securable", is_flag=True, hidden=True)
 @click.option("--max-results", type=click.IntRange(1, 20), default=8, show_default=True, help="Max live listings to fetch.")
 @click.option("--proxy", help="HTTP/SOCKS5 proxy URL (used only with --live).")
 @click.option("--json", "as_json", is_flag=True, help="Output RFC-8259 JSON.")
@@ -399,16 +399,18 @@ def cmd_trade_cluster(
     live: bool,
     budget: float | None,
     currency: str,
-    status: str,
+    securable: bool,
     max_results: int,
     proxy: str | None,
     as_json: bool,
     compact: bool,
     out_path: str | None,
 ) -> None:
-    """Solve 8-passive 2-socket Front-2 Back-1 Large Cluster Jewel trade query and optional live buyouts."""
+    """Solve 8-passive 2-socket Front-2 Back-1 Large Cluster Jewel trade query and optional live Instant Buyouts."""
     import pob_cli.cli_trade as _ct
 
+    _ = securable  # hidden compatibility no-op: Instant Buyout (`securable`) is always locked on
+    status = "securable"
     ctx = click.get_current_context()
     validate_url(enchant, expected_game="poe1", cli_subcommand="trade cluster")
     validate_url(notables, expected_game="poe1", cli_subcommand="trade cluster")

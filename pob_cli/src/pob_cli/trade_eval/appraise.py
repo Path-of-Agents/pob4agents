@@ -11,6 +11,7 @@ from ..external_data import fetch_currency_chaos_rates
 from ..external_data.ninja_http import _fetch_dense_overviews, _fetch_stash_overviews_batch
 from ..locale_cfg import normalize_realm
 from ..trade_client import NoResults, RateLimited, TradeError, extract_listing_trade_meta, seller_url
+from ..trade_query import VALID_STATUSES
 from .appraise_ninja import (
     load_ninja_tables,
     lookup_ninja_item_chaos,
@@ -51,20 +52,14 @@ def _listing_price_and_meta(row: dict[str, Any], rates: dict[str, float]) -> tup
 def compute_deduped_p25_quote(
     rows: list[dict[str, Any]],
     rates: dict[str, float],
-    *,
-    prefer_securable: bool = True,
 ) -> dict[str, Any] | None:
-    """Compute 1-seller-1-vote P25 (or median for <4 sellers) so a lone 1c fixer never skews price."""
-    all_entries: list[tuple[float, str, int | None, str]] = []
+    """Compute 1-seller-1-vote P25 (or median for <4 sellers) strictly over `securable` listings."""
     sec_entries: list[tuple[float, str, int | None, str]] = []
     for row in rows:
         chaos, mode, fee, seller = _listing_price_and_meta(row, rates)
-        if chaos is None or chaos <= 0:
+        if mode != "securable" or chaos is None or chaos <= 0:
             continue
-        item = (chaos, mode, fee, seller)
-        all_entries.append(item)
-        if mode == "securable":
-            sec_entries.append(item)
+        sec_entries.append((chaos, mode, fee, seller))
 
     def _dedupe(pool: list[tuple[float, str, int | None, str]]) -> list[tuple[float, str, int | None, str]]:
         by_seller: dict[str, tuple[float, str, int | None, str]] = {}
@@ -81,8 +76,7 @@ def compute_deduped_p25_quote(
         merged.sort(key=lambda e: e[0])
         return merged
 
-    sec_deduped = _dedupe(sec_entries)
-    pool = sec_deduped if (prefer_securable and len(sec_deduped) >= 3) else _dedupe(all_entries)
+    pool = _dedupe(sec_entries)
     if not pool:
         return None
 
@@ -155,13 +149,13 @@ def _classify_item_tier(item_rec: dict[str, Any], ninja_chaos: float | None) -> 
 
 def _search_command_hint(slot: str, kind: str) -> str:
     if kind == "magic_flask":
-        return f"pob trade search --slot {slot.lower().replace(' ', '')} --securable"
+        return f"pob trade search --slot {slot.lower().replace(' ', '')}"
     slug = _SLOT_CLI_SLUG.get(slot)
     if slug:
-        return f"pob trade search --slot {slug} --securable"
+        return f"pob trade search --slot {slug}"
     if kind == "rare_jewel":
-        return "pob trade search --slot jewel --securable"
-    return "pob trade search --category jewel.cluster --securable"
+        return "pob trade search --slot jewel"
+    return "pob trade search --category jewel.cluster"
 
 
 def _has_unresolved_defining_mods(rec: dict[str, Any]) -> bool:
@@ -180,22 +174,26 @@ def _has_unresolved_defining_mods(rec: dict[str, Any]) -> bool:
 
 
 def _fetch_rows_for_distinct_sellers(client: Any, ids: list[str], qid: str) -> list[dict[str, Any]]:
-    """Fetch up to 30 listing IDs in 10-ID chunks, stopping once >=5 distinct sellers are observed."""
+    """Fetch up to 30 listing IDs in 10-ID chunks, keeping only `securable` rows until >=5 distinct sellers."""
     window = ids[:_MAX_FETCH_WINDOW]
     if not window:
         return []
     fetch_fn = getattr(client, "fetch", None)
     if not callable(fetch_fn):
-        return list(client.fetch_many(window, qid, limit=len(window)) or [])
+        raw_rows = list(client.fetch_many(window, qid, limit=len(window)) or [])
+        return [row for row in raw_rows if extract_listing_trade_meta(row)["tradeMode"] == "securable"]
 
     collected: list[dict[str, Any]] = []
     distinct_sellers: set[str] = set()
     for start in range(0, len(window), _FETCH_CHUNK_SIZE):
         chunk_ids = window[start : start + _FETCH_CHUNK_SIZE]
         chunk_rows = list(fetch_fn(chunk_ids, qid) or [])
-        collected.extend(chunk_rows)
         for row in chunk_rows:
-            seller = str(extract_listing_trade_meta(row).get("seller") or "").strip().lower()
+            meta = extract_listing_trade_meta(row)
+            if meta["tradeMode"] != "securable":
+                continue
+            collected.append(row)
+            seller = str(meta.get("seller") or "").strip().lower()
             if seller:
                 distinct_sellers.add(seller)
         if len(distinct_sellers) >= _TARGET_DISTINCT_SELLERS:
@@ -239,7 +237,7 @@ def _apply_live_tier_b(
             qid = str(found.get("id") or "")
             ids = [str(x) for x in (found.get("result") or [])]
             rows = _fetch_rows_for_distinct_sellers(client, ids, qid) if ids else []
-            quote_res = compute_deduped_p25_quote(rows, rates, prefer_securable=True)
+            quote_res = compute_deduped_p25_quote(rows, rates)
             if quote_res is not None:
                 live_c = float(quote_res["chaos"])
                 rec["tier"] = "B"
@@ -261,7 +259,7 @@ def _apply_live_tier_b(
                     rec["deltaVsFloorChaos"] = round(live_c - floor_c, 2)
                     rec["deltaVsFloorPct"] = round(((live_c / floor_c) - 1.0) * 100.0, 1)
             else:
-                rec["liveStatus"] = "unpriced_listings"
+                rec["liveStatus"] = "no_securable_listings" if not rows else "unpriced_listings"
         except RateLimited as exc:
             live_used -= 1
             rate_limited_fallback = True
@@ -292,6 +290,11 @@ def appraise_build(
 ) -> dict[str, Any]:
     """Run 3-tier build valuation (Tier A poe.ninja, Tier B bounded live P25, Tier C crafted rares)."""
     t0 = time.perf_counter()
+    status_norm = (status or "securable").strip().lower()
+    if status_norm not in VALID_STATUSES:
+        raise ValueError(
+            f"Invalid trade status {status!r}; expected one of: {', '.join(VALID_STATUSES)}"
+        )
     eff_realm = normalize_realm(realm)
     shopping = build_shopping_list(
         items_res,
@@ -299,7 +302,7 @@ def appraise_build(
         stat_entries,
         league=league,
         realm=eff_realm,
-        status=status,
+        status=status_norm,
         include_gems=include_gems,
         pob_dir=pob_dir,
     )
@@ -401,7 +404,7 @@ def appraise_build(
         "mode": "L1_appraise_3tier",
         "realm": eff_realm,
         "league": shopping["league"],
-        "status": status,
+        "status": status_norm,
         "elapsedMs": round((time.perf_counter() - t0) * 1000.0, 1),
         "divineRate": div_rate,
         "divineRateSource": div_rate_source,

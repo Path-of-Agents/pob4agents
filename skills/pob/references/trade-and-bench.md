@@ -2,6 +2,7 @@
 
 **Hard Safety Rules**
 - Read-only official PoE1 `/api/trade` only (never whispers, buys, or sends game input; NEVER call `/trade2/`).
+- **Instant Buyout (`securable`) Locked**: All PoE1 trade searches, cluster lookups, shopping-list links, and build appraisals force `status: {"option": "securable"}` (Faustus Merchant's Tab Gold buyout) and filter out In-Person/whisper listings on return.
 - DPS/EHP columns come strictly from headless PoB (`-` = unverified; never claim `0` upgrade).
 - `POESESSID` / `POE_COOKIE` are env-only if GGG returns 401/403 (never print or pass on CLI).
 
@@ -32,8 +33,8 @@ pob trade search --slot ring2 --stat "冰霜抗性=42" --allow-conversion --conv
 # Bench-craft max-roll PoB simulation (--bench-craft; keeps originals + legal craft variants, PoB-ranked by default)
 pob trade search --slot gloves --budget 20 --currency divine --stat "to Dexterity=55" --bench-craft "Area Damage" --pob on
 
-# Fresh instant-buyout listings only (`--securable` = Faustus Merchant's Tab Gold buyout; `--max-age` hours; `--bargain` percent below 1-seller-1-vote going price; `--max-per-seller 2` dedupes spammer listings before PoB eval; `--normalize-quality auto` evaluates modifiable <20%Q gear at +20%Q `[+20%Q]`)
-pob trade search --slot ring1 --stat "生命>=80" --stat "冰抗>=40" --securable --max-age 15 --bargain 30
+# Fresh Instant Buyout listings (locked to `securable`; `--max-age` hours; `--bargain` percent below 1-seller-1-vote securable going price; `--max-per-seller 2` dedupes spammer listings before PoB eval; `--normalize-quality auto` evaluates modifiable <20%Q gear at +20%Q `[+20%Q]`)
+pob trade search --slot ring1 --stat "生命>=80" --stat "冰抗>=40" --max-age 15 --bargain 30
 
 # Preview Harvest swap on a pasted item
 pob trade convert --file item.txt --to fire
@@ -46,16 +47,16 @@ pob trade convert --file item.txt --to fire
 # --gem-level <1..40>, --gem-quality <0..40>, enumerated option templates (Forbidden Flame/Flesh, Thread of Hope, Impossible Escape).
 # Bare-aura ambiguity guard: `--stat "受坚定影响时"` or `--stat "while affected by vitality"` fails with candidate IDs/clauses;
 # pass a specific effect clause instead (e.g. `--stat "受【坚定】影响时，获得额外物理伤害减免"`).
-pob trade search --slot body_armour --es-min 800 --securable --budget 10 --currency divine --pob auto
-pob trade search --name "Cloak of Flame" --links 6 --foulborn --securable --pob off
-pob trade search --base "Awakened Multistrike Support" --gem-level 5 --gem-quality 20 --securable --pob off
-pob trade search --name "Watcher's Eye" --stat "受【坚定】影响时，获得额外物理伤害减免" --securable --pob off
+pob trade search --slot body_armour --es-min 800 --budget 10 --currency divine --pob auto
+pob trade search --name "Cloak of Flame" --links 6 --foulborn --pob off
+pob trade search --base "Awakened Multistrike Support" --gem-level 5 --gem-quality 20 --pob off
+pob trade search --name "Watcher's Eye" --stat "受【坚定】影响时，获得额外物理伤害减免" --pob off
 ```
 
 ## 2b. 8p2s Large Cluster Jewel Solver (`trade cluster`) & Offline Budget Planner (`trade plan`)
 ```powershell
-# 8-passive 2-socket Front-2 Back-1 Large Cluster Jewel topology solver (zero-HTTP URL by default; add --live for buyouts):
-pob trade cluster --enchant "12% increased Lightning Damage" --notables "Sadist,Snowstorm" [--passives 8] [--sockets 2] [--ilvl-max 83] [--live --budget 15 --currency divine --status securable --max-results 8] [--realm global|tw] [--league L]
+# 8-passive 2-socket Front-2 Back-1 Large Cluster Jewel topology solver (zero-HTTP Instant Buyout URL by default; add --live for live buyouts):
+pob trade cluster --enchant "12% increased Lightning Damage" --notables "Sadist,Snowstorm" [--passives 8] [--sockets 2] [--ilvl-max 83] [--live --budget 15 --currency divine --max-results 8] [--realm global|tw] [--league L]
 
 # Offline multi-slot budget knapsack over saved `pob trade search --json --out <slot>.json` files (0 HTTP calls):
 # Picks at most one PoB-verified listing per slot maximizing weighted DPS/EHP within total chaos --budget.
@@ -72,19 +73,19 @@ pob bench suggest --slot gloves --stat "攻速" --affix suffix
 
 ## 4. Full-Build Buyout Links & 3-Tier Build Appraisal (`shopping-list` / `appraise`)
 ```powershell
-# L0 zero-HTTP full-build buyout links (<0.5s, 0 HTTP requests; default --status securable):
+# L0 zero-HTTP full-build Instant Buyout (`securable`) links (<0.5s, 0 HTTP requests):
 # Covers all equipped gear, flasks, active weapon set, Foulborn uniques (strips replaced mod + sets foulborn_item=true),
 # and special jewels (Watcher's Eye, Forbidden Flame/Flesh, Thread of Hope, Impossible Escape, Timeless Mazcotl -> ahuana).
 # Surfaces `warnings` (unmappedTwFields, CJK residue, non-English raw item skip). Add `--live` to upgrade to L1 appraisal.
-pob trade shopping-list [--target SLOT] [--league L] [--realm global|tw] [--status securable] [--include-gems|--no-gems] [--live [--max-live-queries 8]] [--json]
+pob trade shopping-list [--target SLOT] [--league L] [--realm global|tw] [--include-gems|--no-gems] [--live [--max-live-queries 8]] [--json]
 
-# L1 3-tier build valuation:
+# L1 3-tier build valuation (Tier B strictly prices Instant Buyout `securable` listings; never falls back to In-Person):
 # - Tier A: poe.ninja uniques/gems/anoint oils (strict 5/20 Awakened gem variant safety)
-# - Tier B: live P25 across >=5 distinct sellers scanning up to 30 rows
+# - Tier B: live P25 across >=5 distinct `securable` sellers scanning up to 30 rows
 # - Tier C: crafted rares counted in `unpricedCount`
 # Exposes `divineRateSource: ninja|env|static_fallback`. On `--realm tw`, warns poe.ninja is unavailable and promotes
 # core Tier A items into live queries. `--max-live-queries 0` runs offline poe.ninja-only.
-pob trade appraise [--target SLOT] [--league L] [--realm global|tw] [--status securable] [--max-live-queries 8] [--include-gems|--no-gems] [--json]
+pob trade appraise [--target SLOT] [--league L] [--realm global|tw] [--max-live-queries 8] [--include-gems|--no-gems] [--json]
 
 # Bilingual & slang poe.ninja economy lookup (supports --detailed for gem level/quality, corrupted, links, cluster passives; 3.30 Greater Viscera prefix strip & wombgift/viscera categoryFallback):
 pob price "<EN|中文>" [--league L] [--detailed] [--variant V] [--category C]

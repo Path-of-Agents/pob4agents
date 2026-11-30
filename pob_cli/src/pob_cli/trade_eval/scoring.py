@@ -264,7 +264,7 @@ class Candidate:
     price_chaos: float | None = None  # price in chaos when the currency rate is known
     vs_market_pct: float | None = None  # price vs the going price; negative = cheaper
     bargain: bool = False
-    trade_mode: str = "in_person"
+    trade_mode: str = "securable"
     gold_fee: int | None = None
     price_type: str | None = None
     seller_duplicates_collapsed: int = 0
