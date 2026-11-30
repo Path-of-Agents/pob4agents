@@ -47,7 +47,11 @@ def test_bundled_changelog_byte_identical_and_valid() -> None:
     assert root_cl.read_bytes() == data_cl.read_bytes(), (
         "pob2_cli/CHANGELOG.md and src/pob2_cli/data/CHANGELOG.md must be byte-identical"
     )
-    assert cl.bundled_changelog_path().resolve() == data_cl.resolve()
+    bundled = cl.bundled_changelog_path()
+    assert bundled.is_file(), f"bundled_changelog_path() must resolve to an existing file: {bundled}"
+    assert bundled.read_bytes() == root_cl.read_bytes(), (
+        "Installed/bundled CHANGELOG.md must stay byte-identical to pob2_cli/CHANGELOG.md"
+    )
 
     entries = cl.load_changelog()
     assert entries, "Bundled CHANGELOG.md must contain at least one release entry"
