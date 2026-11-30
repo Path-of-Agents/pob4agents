@@ -292,3 +292,22 @@ def test_infinite_ehp_is_reported_unknown_not_zero() -> None:
     assert pct_label(row.ehp_pct, row.ehp_unknown) == "原本无限→未知"
     assert pct_label(None, "new_infinite") == "→无限"
     assert pct_label(None) == "未知"
+
+
+def test_recommend_drops_session_env_before_any_daemon_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    import pob2_cli.cli_trade as cli_trade
+
+    monkeypatch.delenv("POB2_POE_COOKIE", raising=False)
+    monkeypatch.setenv("POB2_POESESSID", "abc")
+    seen_env: list[dict[str, str | None]] = []
+
+    def fake_rpc(target: str, method: str, params: JsonObj) -> JsonObj:
+        seen_env.append({k: os.environ.get(k) for k in ("POB2_POESESSID", "POB2_POE_COOKIE")})
+        raise TradeError("stop after the first daemon call")
+
+    monkeypatch.setattr(cli_trade, "_kernel_rpc", fake_rpc)
+    result = CliRunner().invoke(trade_group, ["recommend", "--slot", "Helmet", "--league", "Standard", "--json"])
+    assert result.exit_code == 1
+    assert seen_env == [{"POB2_POESESSID": None, "POB2_POE_COOKIE": None}]

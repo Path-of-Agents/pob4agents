@@ -63,13 +63,8 @@ def _weights(res: dict[str, Any]) -> list[float]:
 def run_trade_kernel_checks(worker: Any) -> None:
     """Shared body so the checks can also be run by hand against a local engine."""
     load_build_into_worker(worker, xml_code=_MONK_XML, auto_fix=True)
-    worker.call(
-        "add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]}
-    )
-    worker.call(
-        "add_group",
-        {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]},
-    )
+    worker.call("add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]})
+    worker.call("add_group", {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]})
     before = worker.call("get_stats", {})["stats"]
 
     # No group ticked "Include in Full DPS": every enabled group is counted, then the flags are restored.
@@ -120,13 +115,8 @@ Implicits: 0
 def run_trade_eval_checks(worker: Any) -> None:
     """`trade_eval_items`: PoB2 GetResultEvaluation swap, auto Full DPS restored, readable rejects."""
     load_build_into_worker(worker, xml_code=_MONK_XML, auto_fix=True)
-    worker.call(
-        "add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]}
-    )
-    worker.call(
-        "add_group",
-        {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]},
-    )
+    worker.call("add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]})
+    worker.call("add_group", {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]})
     before = worker.call("get_stats", {})["stats"]
     res = worker.call(
         "trade_eval_items",
@@ -151,6 +141,10 @@ def run_trade_eval_checks(worker: Any) -> None:
     assert stat_drift(before, worker.call("get_stats", {})["stats"]) == []
     assert not any(g.get("includeInFullDPS") for g in worker.call("list_skills", {})["groups"])
 
+    too_many = [{"id": str(i), "itemText": _SAME_STAFF} for i in range(51)]
+    with pytest.raises(Exception, match="at most 50 items"):
+        worker.call("trade_eval_items", {"slotName": "Weapon 1", "items": too_many})
+
 
 def test_live_trade_eval_items_swaps_without_residue(tmp_path: Path) -> None:
     eng, data_dir = _engine_env()
@@ -164,7 +158,6 @@ def test_live_trade_eval_items_swaps_without_residue(tmp_path: Path) -> None:
         worker.stop()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows live PoB2 trade query generation")
 def test_live_trade_generate_query_weights_full_dps_and_restores(tmp_path: Path) -> None:
     eng, data_dir = _engine_env()
     if eng is None:

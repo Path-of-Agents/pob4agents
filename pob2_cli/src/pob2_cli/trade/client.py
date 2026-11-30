@@ -54,6 +54,19 @@ def env_cookie() -> str | None:
     return sess if sess.startswith("POESESSID=") else f"POESESSID={sess}"
 
 
+SESSION_ENV_VARS: tuple[str, ...] = ("POB2_POE_COOKIE", "POB2_POESESSID")
+
+
+def drop_session_env() -> None:
+    """Remove the trade2 session from this process's environment once a client has read it.
+
+    The PoB2 daemon and its headless workers may be spawned (and outlive the command) after this point; they
+    never need the session, so they must not inherit it.
+    """
+    for key in SESSION_ENV_VARS:
+        os.environ.pop(key, None)
+
+
 def _parse_windows(spec: str | None) -> list[tuple[int, int]]:
     """Parse ``"5:10:60,15:60:300"`` into ``[(hits_or_max, period_sec), ...]``."""
     out: list[tuple[int, int]] = []
@@ -205,6 +218,7 @@ __all__ = [
     "SessionError",
     "Trade2Client",
     "TradeError",
+    "drop_session_env",
     "env_cookie",
     "trade_web_url",
 ]

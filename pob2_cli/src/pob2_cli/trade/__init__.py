@@ -11,6 +11,7 @@ from .client import (
     SessionError,
     Trade2Client,
     TradeError,
+    drop_session_env,
     env_cookie,
     trade_web_url,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "compact_listing",
     "count_candidates",
     "count_search_body",
+    "drop_session_env",
     "env_cookie",
     "fetch_current_league",
     "pct_label",

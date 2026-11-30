@@ -9,6 +9,9 @@ local json_obj, now_ms, get_build = H.json_obj, H.now_ms, H.get_build
 local M = { _cached_tqg = nil, _labels = nil }
 
 local FRAME_GUARD = 50000
+-- Bounds for trade_eval_items: the CLI sends batches of 10; direct RPC callers get the same ceiling.
+local MAX_EVAL_ITEMS = 50
+local MAX_ITEM_TEXT = 16384
 
 
 local function find_power_stat(stat_name)
@@ -255,7 +258,16 @@ local function eval_items(build, slot_name, params)
 	local calc_func, base_out = build.calcsTab:GetMiscCalculator()
 	local base_score = weighted_ratio(build, base_out, base_out, stat_weights)
 	local results = {}
-	for i, entry in ipairs(type(params.items) == "table" and params.items or {}) do
+	local items = type(params.items) == "table" and params.items or {}
+	if #items > MAX_EVAL_ITEMS then
+		error(string.format("trade_eval_items accepts at most %d items per call (got %d)", MAX_EVAL_ITEMS, #items), 0)
+	end
+	for _, entry in ipairs(items) do
+		if #tostring(entry.itemText or "") > MAX_ITEM_TEXT then
+			error(string.format("trade_eval_items item text exceeds %d characters", MAX_ITEM_TEXT), 0)
+		end
+	end
+	for i, entry in ipairs(items) do
 		local row = { id = entry.id, valid = false }
 		local ok_i, item = pcall(H.make_obj, "Item", tostring(entry.itemText or ""))
 		if not ok_i or not (item and item.base) then

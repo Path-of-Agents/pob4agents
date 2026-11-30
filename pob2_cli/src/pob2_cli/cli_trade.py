@@ -33,6 +33,7 @@ from .trade import (
     candidate_count_body,
     compact_listing,
     count_candidates,
+    drop_session_env,
     fetch_current_league,
     pct_label,
     price_label,
@@ -399,6 +400,8 @@ def cmd_trade_recommend(
     """
     canon_slot = normalize_poe2_equipment_slot(slot, command="trade recommend")
     with Trade2Client() as client:
+        # The client now holds the session; the daemon (possibly cold-started below) must not inherit it.
+        drop_session_env()
         if not client.logged_in:
             raise SessionError(SESSION_HINT)
         eff_target = resolve_target_slot(target)
