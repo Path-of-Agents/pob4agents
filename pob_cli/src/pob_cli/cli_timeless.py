@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import zlib
 from typing import Any
 
@@ -20,10 +19,21 @@ from .cli_common import (
     _target_option,
 )
 from .errors import CrossGameHallucinationError, DaemonRequestError
-from .formatters import fmt_num, render_table
+from .formatters.timeless_md import (
+    _format_list_markdown as _format_list_markdown,
+)
+from .formatters.timeless_md import (
+    _format_multi_search_markdown as _format_multi_search_markdown,
+)
+from .formatters.timeless_md import (
+    _format_search_markdown as _format_search_markdown,
+)
+from .formatters.timeless_md import (
+    _pct as _pct,
+)
 from .game_data import fold_han
 from .guardrails import GuardrailScope, check_input, check_poe2_timeless_jewel
-from .timeless import _JEWEL_ZH_ALIASES, STAT_KEYS, search, set_idle_priority
+from .timeless import _JEWEL_ZH_ALIASES, MAX_WORKERS, STAT_KEYS, search, set_idle_priority
 from .timeless.multi_conqueror import search_multi_conqueror
 from .timeless.worker import _check_putrid_seed
 
@@ -102,214 +112,6 @@ def _raise_engine_failure(exc: BaseException) -> None:
     raise err from exc
 
 
-def _pct(new: Any, old: Any) -> str:
-    """Format finite percentage delta between two PoB stats, or '-' when non-finite/unavailable."""
-    if isinstance(new, bool) or isinstance(old, bool):
-        return "-"
-    if not isinstance(new, (int, float)) or not isinstance(old, (int, float)):
-        return "-"
-    if not (math.isfinite(new) and math.isfinite(old)) or old == 0:
-        return "-"
-    return f"{((new - old) / abs(old)) * 100.0:+.1f}%"
-
-
-def _seed_preview(seeds: list[int], limit: int = 6, conqueror: str | None = None) -> str:
-    if not seeds:
-        return "-"
-    head = ", ".join(str(s) for s in seeds[:limit])
-    preview = f"{head} ..." if len(seeds) > limit else head
-    return f"[{conqueror}] {preview}" if conqueror else preview
-
-
-def _notable_preview(entries: list[dict[str, Any]], limit: int = 6) -> str:
-    if not entries:
-        return "none"
-    parts = [f"{n.get('nameZh') or n.get('name')} ({n.get('id')})" for n in entries[:limit]]
-    return f"{', '.join(parts)} ..." if len(entries) > limit else ", ".join(parts)
-
-
-def _format_radius_summary_line(res: dict[str, Any]) -> str | None:
-    radius = res.get("radiusSummary")
-    if not isinstance(radius, dict):
-        return None
-    alloc = list(radius.get("allocatedNotables") or [])
-    unalloc = list(radius.get("unallocatedNotables") or [])
-    if not alloc and not unalloc:
-        return None
-    return (
-        f"> Radius notables — allocated (0 extra points, {len(alloc)}): {_notable_preview(alloc)} | "
-        f"unallocated in radius ({len(unalloc)}): {_notable_preview(unalloc)}"
-    )
-
-
-def _format_list_markdown(info: dict[str, Any], target: str) -> str:
-    jewels = info.get("jewels") or []
-    sockets = info.get("sockets") or []
-    lines = [
-        "### Timeless Jewels",
-        render_table(
-            ["Jewel", "Local Name", "Seeds", "Conquerors", "Search"],
-            [
-                [
-                    j.get("name"),
-                    j.get("nameLocal"),
-                    fmt_num(j.get("seeds")),
-                    ", ".join(j.get("conquerors") or []),
-                    "grouped" if j.get("grouped") else "every seed",
-                ]
-                for j in jewels
-            ],
-        ),
-        f"\n### Allocated Jewel Sockets (`{target}`)",
-        render_table(
-            ["--socket", "Near", "Local Name"],
-            [[s.get("nodeId"), s.get("label"), s.get("labelLocal")] for s in sockets],
-        ),
-    ]
-    return "\n".join(lines)
-
-
-def _format_multi_search_markdown(res: dict[str, Any], stat: str, top: int) -> str:
-    base = res.get("baseline") or {}
-    top_seeds = (res.get("topSeeds") or [])[:top]
-    extra_stat = stat not in ("CombinedDPS", "TotalEHP", "Life")
-    if extra_stat:
-        headers = ["#", "Socket", stat, "vs now", "Combined DPS", "vs now", "Total EHP", "vs now", "Life", "Seeds", "Seed numbers"]
-        rows: list[list[Any]] = [
-            ["now", "-", fmt_num(base.get(stat)), "", fmt_num(base.get("CombinedDPS")), "", fmt_num(base.get("TotalEHP")), "", fmt_num(base.get("Life")), "-", "build as loaded"]
-        ]
-        for idx, item in enumerate(top_seeds, 1):
-            s = item.get("stats") or {}
-            seeds = item.get("seeds") or []
-            sock_txt = f"{item.get('socket')} ({item['socketLabel']})" if item.get("socketLabel") else str(item.get("socket"))
-            rows.append([
-                idx, sock_txt, fmt_num(s.get(stat)), _pct(s.get(stat), base.get(stat)),
-                fmt_num(s.get("CombinedDPS")), _pct(s.get("CombinedDPS"), base.get("CombinedDPS")),
-                fmt_num(s.get("TotalEHP")), _pct(s.get("TotalEHP"), base.get("TotalEHP")),
-                fmt_num(s.get("Life")), len(seeds), _seed_preview(seeds),
-            ])
-    else:
-        headers = ["#", "Socket", "Combined DPS", "vs now", "Total EHP", "vs now", "Life", "Seeds", "Seed numbers"]
-        rows = [
-            ["now", "-", fmt_num(base.get("CombinedDPS")), "", fmt_num(base.get("TotalEHP")), "", fmt_num(base.get("Life")), "-", "build as loaded"]
-        ]
-        for idx, item in enumerate(top_seeds, 1):
-            s = item.get("stats") or {}
-            seeds = item.get("seeds") or []
-            sock_txt = f"{item.get('socket')} ({item['socketLabel']})" if item.get("socketLabel") else str(item.get("socket"))
-            rows.append([
-                idx, sock_txt, fmt_num(s.get("CombinedDPS")), _pct(s.get("CombinedDPS"), base.get("CombinedDPS")),
-                fmt_num(s.get("TotalEHP")), _pct(s.get("TotalEHP"), base.get("TotalEHP")),
-                fmt_num(s.get("Life")), len(seeds), _seed_preview(seeds),
-            ])
-
-    sockets = res.get("sockets") or []
-    sock_str = ", ".join(str(s) for s in sockets)
-    lines = [
-        f"### Timeless Multi-Socket Search: `{res.get('jewel')}` ({res.get('conqueror')}) across sockets "
-        f"`[{sock_str}]` - {int(res.get('calculatedTotal') or 0):,} groups calculated on "
-        f"{res.get('workers') or 1} engines in {res.get('seconds')}s, ranked by `{stat}`",
-        render_table(headers, rows),
-    ]
-    for sock_res in res.get("socketResults") or []:
-        lines.append("\n" + _format_search_markdown(sock_res, stat, min(top, 5)))
-    return "\n".join(lines)
-
-
-def _format_search_markdown(res: dict[str, Any], stat: str, top: int) -> str:
-    if "socketResults" in res:
-        return _format_multi_search_markdown(res, stat, top)
-
-    base = res.get("baseline") or {}
-    outcomes = res.get("outcomes") or []
-    est = res.get("estimate")
-    shown = outcomes if est else outcomes[:top]
-    extra_stat = stat not in ("CombinedDPS", "TotalEHP", "Life")
-
-    if extra_stat:
-        headers = ["#", stat, "vs now", "Combined DPS", "vs now", "Total EHP", "vs now", "Life", "Seeds", "Seed numbers"]
-        rows: list[list[Any]] = [[
-            "now", fmt_num(base.get(stat)), "", fmt_num(base.get("CombinedDPS")), "",
-            fmt_num(base.get("TotalEHP")), "", fmt_num(base.get("Life")), "-", "socket as loaded",
-        ]]
-        for idx, outcome in enumerate(shown, 1):
-            s = outcome.get("stats") or {}
-            seeds = outcome.get("seeds") or []
-            rows.append([
-                idx, fmt_num(s.get(stat)), _pct(s.get(stat), base.get(stat)),
-                fmt_num(s.get("CombinedDPS")), _pct(s.get("CombinedDPS"), base.get("CombinedDPS")),
-                fmt_num(s.get("TotalEHP")), _pct(s.get("TotalEHP"), base.get("TotalEHP")),
-                fmt_num(s.get("Life")), len(seeds), _seed_preview(seeds, conqueror=outcome.get("conqueror")),
-            ])
-    else:
-        headers = ["#", "Combined DPS", "vs now", "Total EHP", "vs now", "Life", "Seeds", "Seed numbers"]
-        rows = [[
-            "now", fmt_num(base.get("CombinedDPS")), "", fmt_num(base.get("TotalEHP")), "",
-            fmt_num(base.get("Life")), "-", "socket as loaded",
-        ]]
-        for idx, outcome in enumerate(shown, 1):
-            s = outcome.get("stats") or {}
-            seeds = outcome.get("seeds") or []
-            rows.append([
-                idx, fmt_num(s.get("CombinedDPS")), _pct(s.get("CombinedDPS"), base.get("CombinedDPS")),
-                fmt_num(s.get("TotalEHP")), _pct(s.get("TotalEHP"), base.get("TotalEHP")),
-                fmt_num(s.get("Life")), len(seeds), _seed_preview(seeds, conqueror=outcome.get("conqueror")),
-            ])
-
-    seed_count = int(res.get("seedCount") or 0)
-    group_count = int(res.get("groupCount") or 0)
-    calculated = int(res.get("calculated") or 0)
-    workers = res.get("workers") or 1
-    seconds = res.get("seconds")
-
-    lines = [
-        f"### Timeless Search: `{res.get('jewel')}` ({res.get('conqueror')}) at socket `{res.get('socket')}` - "
-        f"{seed_count:,} seeds in {group_count:,} groups, {calculated:,} calculated on "
-        f"{workers} engines in {seconds}s, ranked by `{stat}`",
-    ]
-    radius_line = _format_radius_summary_line(res)
-    if radius_line:
-        lines.append(radius_line)
-    lines.append(render_table(headers, rows))
-
-    for other in res.get("removed") or []:
-        lines.append(
-            f"\n> `{other.get('jewel')}` at socket `{other.get('socket')}` was taken out for this search: "
-            "the game allows one Historic jewel."
-        )
-
-    if est and est.get("method") == "weightShortlist":
-        unique_groups = int(est.get("groupsTotal") or group_count)
-        lines.append(
-            f"\n> Ranked top {calculated} of {unique_groups} PRNG groups via weight shortlist "
-            "(pass --exact only for exhaustive scan)."
-        )
-    elif est:
-        max_err = est.get("maxError")
-        if isinstance(max_err, (int, float)) and not isinstance(max_err, bool) and math.isfinite(max_err):
-            err_text = f"{max_err * 100:.2f}%" if est.get("relative") else f"{max_err:.3g}"
-        else:
-            err_text = fmt_num(max_err)
-        lines.append(
-            f"\n> Rows are real PoB results. The other {max(0, group_count - calculated):,} groups were not "
-            f"calculated: an estimate fitted on the calculated ones (error allowed for: {err_text}) puts none of them "
-            f"in the top {top}. That is an estimate, not a proof; `--exact` calculates everything."
-        )
-    else:
-        lines.append(
-            f"\n> Exact search: all {calculated:,} of {group_count:,} seed groups were calculated by headless PoB."
-        )
-
-    check = res.get("selfCheck") or {}
-    mismatches = check.get("mismatches") or []
-    if mismatches:
-        lines.append(
-            f"\n> [WARN] Seeds {mismatches} differ from their group; please report this build and jewel."
-        )
-
-    return "\n".join(lines)
-
-
 @click.group("timeless")
 def timeless_group() -> None:
     """Find optimal timeless jewel seeds verified by headless PoB."""
@@ -349,7 +151,7 @@ def cmd_timeless_list(
     type=_SOCKET_OPTION_TYPE,
     help="Allocated jewel socket node ID, comma-separated IDs (e.g. 61419,6230), or 'all'.",
 )
-@click.option("--conqueror", default=None, help="Conqueror / devotion variant (defaults to first).")
+@click.option("--conqueror", default=None, help="Conqueror / devotion variant (defaults to first; or 'any').")
 @click.option(
     "--stat",
     default="CombinedDPS",
@@ -357,13 +159,42 @@ def cmd_timeless_list(
     type=click.Choice(STAT_KEYS, case_sensitive=True),
     help="Stat to rank seeds by.",
 )
-@click.option("--mod", "mods", multiple=True, help="Extra explicit line on the jewel (repeatable).")
+@click.option(
+    "--mod",
+    "mods",
+    multiple=True,
+    help="Extra explicit mod line on the jewel item itself (e.g. Militant Faith devotion; NOT notable filter — use --notable).",
+)
+@click.option(
+    "--notable",
+    "notables",
+    multiple=True,
+    help="Target notable/mod weight spec for instant LUT screening (repeatable, multiline/semicolon, @file, PoB 'id, w1, w2, min', 'id:w', or EN/ZH name/stat).",
+)
+@click.option(
+    "--lut-only",
+    is_flag=True,
+    help="Only run instant LUT notable screening without Stage 2 headless PoB calculation (requires --notable).",
+)
+@click.option(
+    "--lut-candidates",
+    type=int,
+    default=None,
+    help="Top LUT-screened candidate seeds forwarded to headless PoB Stage 2 (default: max(top*3, 30); requires --notable).",
+)
+@click.option(
+    "--notable-scope",
+    type=click.Choice(["auto", "allocated", "radius"], case_sensitive=False),
+    default="auto",
+    show_default=True,
+    help="Radius scope for --notable LUT screening: auto (allocated if any, else radius), allocated, or radius (all in Large radius).",
+)
 @click.option("--top", default=15, show_default=True, type=int, help="Number of top seed groups to return.")
 @click.option(
     "--workers",
     default=None,
     type=int,
-    help="Parallel headless PoB engines (default: half cores, max 4).",
+    help=f"Parallel headless PoB engines (default: auto by CPU/2 & avail RAM, max {MAX_WORKERS}; >{MAX_WORKERS} clamped).",
 )
 @click.option("--exact", is_flag=True, help="Evaluate every seed group without estimation.")
 @click.option("--idle", is_flag=True, help="Lower CPU priority for worker processes.")
@@ -422,6 +253,10 @@ def cmd_timeless_search(
     conqueror: str | None,
     stat: str,
     mods: tuple[str, ...],
+    notables: tuple[str, ...],
+    lut_only: bool,
+    lut_candidates: int | None,
+    notable_scope: str,
     top: int,
     workers: int | None,
     exact: bool,
@@ -447,8 +282,19 @@ def cmd_timeless_search(
         raise click.ClickException("--top must be >= 1.")
     if workers is not None and workers < 1:
         raise click.ClickException("--workers must be >= 1.")
+    if lut_candidates is not None and lut_candidates < 1:
+        raise click.ClickException("--lut-candidates must be >= 1.")
 
     ctx = click.get_current_context()
+    if not notables:
+        if lut_only:
+            raise click.UsageError("--lut-only requires at least one --notable specification.")
+        if lut_candidates is not None:
+            raise click.UsageError("--lut-candidates requires at least one --notable specification.")
+        scope_src = ctx.get_parameter_source("notable_scope")
+        if scope_src not in (None, click.core.ParameterSource.DEFAULT):
+            raise click.UsageError("--notable-scope requires at least one --notable specification.")
+
     from .cli_timeless_trade import validate_timeless_trade_options
 
     eff_status = validate_timeless_trade_options(
@@ -470,6 +316,8 @@ def cmd_timeless_search(
     check_input(jewel, scope=GuardrailScope.DATA_QUERY, expected_game="poe1")
     for mod in mods:
         check_input(mod, scope=GuardrailScope.ITEM_RAW, expected_game="poe1")
+    for nspec in notables:
+        check_input(nspec, scope=GuardrailScope.DATA_QUERY, expected_game="poe1")
 
     try:
         exported = _daemon_call("export", {"target": target, "include_xml": True})
@@ -492,6 +340,12 @@ def cmd_timeless_search(
 
     _, eff_out = _resolve_output_flags(compact=compact, out_path=out_path)
     log = None if (as_json or eff_out is not None) else (lambda msg: _echo_stderr_utf8(f"[timeless] {msg}"))
+
+    if workers is not None and workers > MAX_WORKERS:
+        _echo_stderr_utf8(
+            f"[timeless] Warning: --workers {workers} exceeds safe ceiling {MAX_WORKERS} "
+            f"(~1.3 GB RAM/engine); clamping to {MAX_WORKERS}."
+        )
 
     if _is_abyss_timeless_jewel(jewel):
         click.echo(
@@ -517,6 +371,10 @@ def cmd_timeless_search(
             exact=exact,
             progress=log,
             pob_dir=exported.get("pobDir"),
+            notables=notables,
+            lut_only=lut_only,
+            lut_candidates=lut_candidates,
+            notable_scope=notable_scope,
             search_fn=search,
         )
     except CrossGameHallucinationError:

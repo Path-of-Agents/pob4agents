@@ -181,6 +181,7 @@ def _flatten_ranked_candidates(
                         "dps": _parse_stat(stats.get("CombinedDPS")), "deltaDps": d_dps, "deltaDpsPct": d_dps_pct,
                         "ehp": _parse_stat(stats.get("TotalEHP")), "deltaEhp": d_ehp, "deltaEhpPct": d_ehp_pct,
                         "life": _parse_stat(stats.get("Life")), "keyNotables": notables, "seedGroupSize": len(seeds),
+                        **({"lutScore": item["lutScore"]} if item.get("lutScore") is not None else {}),
                     }
                 )
             else:
@@ -199,6 +200,7 @@ def _flatten_ranked_candidates(
                         "dps": _parse_stat(stats.get("CombinedDPS")), "deltaDps": d_dps, "deltaDpsPct": d_dps_pct,
                         "ehp": _parse_stat(stats.get("TotalEHP")), "deltaEhp": d_ehp, "deltaEhpPct": d_ehp_pct,
                         "life": _parse_stat(stats.get("Life")), "keyNotables": notables, "seedGroupSize": len(seeds),
+                        **({"lutScore": item["lutScore"]} if item.get("lutScore") is not None else {}),
                     }
                 )
             if max_seeds is not None and len(candidates) >= max_seeds:

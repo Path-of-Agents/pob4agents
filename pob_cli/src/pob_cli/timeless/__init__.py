@@ -35,6 +35,7 @@ from .lut import (
 from .lut import (
     FLAT_TABLES,
     JEWEL_ZH_NAMES,
+    MAX_WORKERS,
     MIN_SAMPLE,
     MIN_SEEN,
     RESET_EVERY,
@@ -86,6 +87,9 @@ from .lut import (
 from .lut import (
     _worker_batch as _worker_batch,
 )
+from .notable_catalog import load_legion_catalog, parse_notable_specs
+from .notable_scan import scan_notables_for_socket
+from .resources import available_memory_bytes, memory_worker_limit, resolve_worker_budget
 from .worker import (
     Engine,
     describe,
@@ -101,6 +105,7 @@ from .worker import (
 __all__ = [
     "FLAT_TABLES",
     "JEWEL_ZH_NAMES",
+    "MAX_WORKERS",
     "MIN_SAMPLE",
     "MIN_SEEN",
     "RESET_EVERY",
@@ -111,6 +116,7 @@ __all__ = [
     "BridgeWorker",
     "Engine",
     "_resolve_game_dir",
+    "available_memory_bytes",
     "default_workers",
     "describe",
     "describe_worker",
@@ -118,9 +124,14 @@ __all__ = [
     "group_seeds",
     "jewel_text",
     "load_jewels",
+    "load_legion_catalog",
     "load_node_index",
     "load_table",
+    "memory_worker_limit",
     "narrow_down",
+    "parse_notable_specs",
+    "resolve_worker_budget",
+    "scan_notables_for_socket",
     "search",
     "set_idle_priority",
 ]

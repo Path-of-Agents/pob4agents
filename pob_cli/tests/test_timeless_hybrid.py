@@ -88,6 +88,7 @@ EXPECTED_SEARCH_KEYS = {
     "seedNodes",
     "radiusSummary",
     "workers",
+    "workerBudget",
     "baseline",
     "outcomes",
     "selfCheck",
@@ -297,14 +298,18 @@ def test_prng_hybrid_search_legion_and_abyss_without_zip_files(
     _PrngFakeEngine.group_handler = lp_group_handler
     _PrngFakeEngine.value = lp_val
     monkeypatch.setattr(timeless, "Engine", _PrngFakeEngine)
+    monkeypatch.setattr(timeless.engine, "default_workers", lambda: 3)
 
     res_lp = timeless.search("CODE", "", 9, "Lethal Pride", top=5)
     assert set(res_lp.keys()) == EXPECTED_SEARCH_KEYS
-    assert res_lp["workers"] == 1  # PRNG active defaults to 1 worker (~0 MiB RSS delta)
+    assert res_lp["workers"] == 3  # additive PRNG sampling runs in parallel when workload justifies it
     assert res_lp["estimate"] is not None and res_lp["calculated"] < res_lp["groupCount"]
     assert res_lp["selfCheck"]["mismatches"] == []
     best_seed = max(seeds_lp, key=lp_val)
     assert best_seed in res_lp["outcomes"][0]["seeds"]
+    res_lp_1 = timeless.search("CODE", "", 9, "Lethal Pride", top=5, workers=1)
+    assert res_lp["outcomes"] == res_lp_1["outcomes"]
+    assert res_lp["calculated"] == res_lp_1["calculated"]
 
     # 2. Abyss socket-keyed jewel (Festering Vengeance, type 7): non-additive PRNG grouping collapses 20 seeds -> 4 groups
     def abyss_group_handler(params: dict[str, Any]) -> dict[str, Any]:
@@ -603,10 +608,13 @@ Historic
     assert res_exact["workers"] == 2
     assert res_exact["outcomes"][0]["seeds"] == [100]
 
-    # A small set (<= 200 groups) needs no shortlist: every group, one engine
+    # A medium set (<= 200 groups) needs no shortlist and still parallelizes; a tiny set (<= 20) uses 1 engine
     seeds[:] = list(range(100, 250))
     res_small = timeless.search("CODE", "", 9, "Festering Vengeance", top=10)
-    assert res_small["estimate"] is None and res_small["calculated"] == 150 and res_small["workers"] == 1
+    assert res_small["estimate"] is None and res_small["calculated"] == 150 and res_small["workers"] == 2
+    seeds[:] = list(range(100, 115))
+    res_tiny = timeless.search("CODE", "", 9, "Festering Vengeance", top=10)
+    assert res_tiny["estimate"] is None and res_tiny["calculated"] == 15 and res_tiny["workers"] == 1
     _PrngFakeEngine.search_handler = None
 
 

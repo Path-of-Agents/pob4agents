@@ -545,6 +545,13 @@ M.rpc_handlers = {
 		local mmap = assert(load_sibling_mmap(), "timeless_mmap unavailable")
 		return mmap.run_finder_modal(params, resolve_jt)
 	end,
+	timeless_prng_notable_scan = function(params)
+		params = params or {}
+		local jt = resolve_jt(params)
+		if not can_use_prng(jt) or not ensure_tree_graphs(false) then return { supported = false, jewelType = jt } end
+		local f = assert(loadfile(SCRIPT_DIR .. "/timeless_notable_scan.lua"), "timeless_notable_scan unavailable")
+		return f().scan_notables(M, params, jt)
+	end,
 }
 
 function M.install_post_launch(meta_gz_path, opts)

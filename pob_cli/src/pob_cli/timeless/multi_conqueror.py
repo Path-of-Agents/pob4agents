@@ -15,9 +15,10 @@ def _tag_outcomes(outcomes: list[dict[str, Any]], conqueror: str) -> list[dict[s
     return [{**o, "conqueror": conqueror} for o in outcomes if isinstance(o, dict)]
 
 
-def _outcome_sort_key(item: dict[str, Any], stat: str) -> tuple[tuple[int, float], tuple[int, float]]:
+def _outcome_sort_key(item: dict[str, Any], stat: str) -> tuple[float, tuple[int, float], tuple[int, float]]:
     stats = item.get("stats") or {}
-    return (_stat_rank_key(stats.get(stat)), _stat_rank_key(stats.get("CombinedDPS")))
+    lut_score = float(item["lutScore"]) if item.get("lutScore") is not None else 0.0
+    return (lut_score, _stat_rank_key(stats.get(stat)), _stat_rank_key(stats.get("CombinedDPS")))
 
 
 def _merge_single_socket(
@@ -96,15 +97,28 @@ def search_multi_conqueror(
     progress: Callable[[str], None] | None = None,
     pob_dir: Path | str | None = None,
     runtime_dir: Path | str | None = None,
+    notables: Sequence[str] = (),
+    lut_only: bool = False,
+    lut_candidates: int | None = None,
+    notable_scope: str = "auto",
     search_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run PoB timeless search for one conqueror, or genuinely evaluate every conqueror when `conqueror='any'`."""
     runner = search_fn or _default_search
+    extra_kw: dict[str, Any] = {}
+    if notables:
+        extra_kw = {
+            "notables": notables,
+            "lut_only": lut_only,
+            "lut_candidates": lut_candidates,
+            "notable_scope": notable_scope,
+        }
     is_any = bool(conqueror and str(conqueror).strip().lower() in ("any", "*"))
     if not is_any:
         return runner(
             code, xml, socket, jewel_name, conqueror=conqueror, mods=mods, stat=stat,
             top=top, workers=workers, exact=exact, progress=progress, pob_dir=pob_dir, runtime_dir=runtime_dir,
+            **extra_kw,
         )
 
     conquerors, _ = resolve_conqueror_stat_ids(jewel_name, "any")
@@ -113,6 +127,7 @@ def search_multi_conqueror(
         res = runner(
             code, xml, socket, jewel_name, conqueror=single_conq, mods=mods, stat=stat,
             top=top, workers=workers, exact=exact, progress=progress, pob_dir=pob_dir, runtime_dir=runtime_dir,
+            **extra_kw,
         )
         res["conquerorsEvaluated"] = list(conquerors)
         return res
@@ -124,6 +139,7 @@ def search_multi_conqueror(
         res = runner(
             code, xml, socket, jewel_name, conqueror=conq, mods=mods, stat=stat,
             top=top, workers=workers, exact=exact, progress=progress, pob_dir=pob_dir, runtime_dir=runtime_dir,
+            **extra_kw,
         )
         per_conq.append((conq, res))
 

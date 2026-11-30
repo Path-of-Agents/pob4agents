@@ -19,6 +19,8 @@ from ..game_data import fold_han
 from ..guardrails import validate_engine_root
 from ..locale_cfg import current_lang
 from ..updater import resolve_engine_root
+from .resources import MAX_WORKERS as MAX_WORKERS
+from .resources import default_workers as default_workers
 from .xml_helpers import (
     _ALLOCATES_RE as _ALLOCATES_RE,
 )
@@ -97,11 +99,6 @@ MIN_SEEN = 2  # ... holding every (node, table byte) at least this often
 VERIFY_BATCH = 50  # estimated-best groups calculated per round
 SELF_CHECK = 10  # groups whose second seed is recalculated at the end to confirm the grouping
 _SEED_LINE = re.compile(r"^(?:\{variant:[\d,]+\})?(.*\((\d+)-(\d+)\).* (\w+))$")
-
-
-def default_workers() -> int:
-    # An engine grows to roughly 1.3 GB during a search, so stay modest unless the user asks for more.
-    return max(1, min(4, (os.cpu_count() or 2) // 2))
 
 
 def set_idle_priority() -> None:
@@ -349,6 +346,19 @@ def fit_pieces(samples: Sequence[tuple[bytes, float]], rounds: int = 25) -> Call
     return lambda sig: mean + sum(effects[p].get(sig[p], 0.0) for p in range(k))
 
 
+def estimate_narrow_down_work(all_sigs: Sequence[bytes]) -> int:
+    """Estimate initial calculation batch size for `narrow_down` without mutating state."""
+    if not all_sigs:
+        return 0
+    k = len(all_sigs[0])
+    by_byte: list[set[int]] = [set() for _ in range(k)]
+    for sig in all_sigs:
+        for pos in range(k):
+            by_byte[pos].add(sig[pos])
+    sample_size = max(MIN_SAMPLE, 2 * sum(len(s) for s in by_byte))
+    return len(all_sigs) if len(all_sigs) <= 3 * sample_size else sample_size
+
+
 def narrow_down(
     all_sigs: Sequence[bytes],
     results: dict[bytes, dict[str, Any]],
@@ -383,9 +393,13 @@ def narrow_down(
     say(f"{len(results)} sampled of {len(all_sigs)} groups; estimating the rest")
 
     while True:
+        # Iterate in canonical `all_sigs` order so multi-worker completion order never perturbs float sums.
         parsed_map: dict[bytes, float] = {}
         has_nonfinite = False
-        for sig, stats in results.items():
+        for sig in all_sigs:
+            stats = results.get(sig)
+            if stats is None:
+                continue
             parsed = _parse_stat(stats.get(stat))
             if parsed is None or not math.isfinite(parsed):
                 has_nonfinite = True
@@ -416,7 +430,7 @@ def narrow_down(
         cutoff = sorted((v for _, v in done), reverse=True)[min(top, len(done)) - 1]
         open_sigs = sorted(
             (s for s in all_sigs if s not in results and predict(s) + error >= cutoff),
-            key=predict,
+            key=lambda s: (predict(s), s),
             reverse=True,
         )
         if not open_sigs:

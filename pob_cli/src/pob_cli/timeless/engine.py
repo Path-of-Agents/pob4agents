@@ -11,10 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from .grouping import _resolve_seed_groups, _shortlist_non_additive_groups
 from .lut import (
-    FLAT_TABLES,
-    JEWEL_TYPE_IDS,
-    LUT_STEMS,
     SELF_CHECK,
     STAT_KEYS,
     _is_historic_socket_jewel,
@@ -24,170 +22,28 @@ from .lut import (
     _stat_rank_key,
     _worker_batch,
     default_workers,
-    group_seeds,
+    estimate_narrow_down_work,
     jewel_text,
     load_jewels,
-    load_node_index,
-    load_table,
     narrow_down,
 )
+from .notable_scan import execute_notable_socket_search
+from .resources import resolve_worker_budget
 from .worker import (
     Engine,
     _abort_engines,
     _build_radius_summary,
     _prevalidate_search,
     _resolve_jewel,
-    _seed_nodes,
-    _used_tree_nodes,
     describe,
     describe_worker,
-    ensure_lut_files,
 )
 
 __all__ = ["TimelessSearchEngine", "describe", "describe_worker", "search"]
 
-_MIN_PRNG_SHORTLIST = 200
-
 
 def _clean_stats(raw: dict[str, Any]) -> dict[str, Any]:
     return {k: _json_safe_stat(raw.get(k)) for k in STAT_KEYS}
-
-
-def _group_via_prng(
-    first: Engine,
-    name: str,
-    socket: int,
-    seeds: Sequence[int],
-    xml: str,
-    code: str,
-    game_dir: Path,
-    state: dict[str, Any] | None = None,
-) -> tuple[dict[bytes, list[int]], list[int], bool, bytes] | None:
-    jtype = JEWEL_TYPE_IDS.get(name)
-    if jtype is None:
-        return None
-    if state is None:
-        state = first.worker.call("get_tree_state", {}, timeout=60)
-    used_nodes = _used_tree_nodes(first.worker, state, xml, code=code or getattr(first, "code", ""))
-    conquered = {int(k) for k, v in (state.get("overrides") or {}).items() if v.get("why") == "conquered"}
-    used_set = set(used_nodes)
-    if 2 <= jtype <= 6:
-        try:
-            idx = load_node_index(game_dir)
-            q_nodes = sorted(n for n in (conquered & used_set) if n in idx)
-        except Exception:
-            q_nodes = sorted(conquered & used_set)
-    else:
-        q_nodes = sorted(conquered & used_set) if jtype == 1 else []
-    resp = first.worker.call(
-        "timeless_prng_group_hashes",
-        {
-            "jewel": name, "jewelType": jtype, "socketId": socket, "nodes": q_nodes, "usedNodes": used_nodes,
-            "seedMin": seeds[0], "seedMax": seeds[-1], "seedStep": (seeds[1] - seeds[0]) if len(seeds) > 1 else 1,
-        },
-        timeout=60.0,
-    )
-    if not isinstance(resp, dict) or not resp.get("supported"):
-        return None
-    additive = bool(resp.get("additive"))
-    nodes = [int(x) for x in (resp.get("nodes") or [])]
-    groups: dict[bytes, list[int]] = {}
-    seed0_sig = b""
-    for item in resp.get("groups") or []:
-        raw_sig = str(item.get("sig") or "")
-        sig = bytes.fromhex(raw_sig) if additive else raw_sig.encode("utf-8")
-        members = [int(s) for s in (item.get("seeds") or [])]
-        if members:
-            groups[sig] = members
-            if members[0] == seeds[0]:
-                seed0_sig = sig
-    return (groups, nodes, additive, seed0_sig) if groups else None
-
-
-def _fetch_lut(game_dir: Path, stem: str, runtime_dir: Path | str | None) -> tuple[Path | None, str]:
-    try:
-        return ensure_lut_files(game_dir, stem, runtime_dir=runtime_dir), ""
-    except Exception as exc:
-        return None, str(exc).strip() or type(exc).__name__
-
-
-def _resolve_seed_groups(
-    first: Engine,
-    name: str,
-    socket: int,
-    seeds: Sequence[int],
-    xml: str,
-    code: str,
-    game_dir: Path,
-    runtime_dir: Path | str | None,
-    state: dict[str, Any] | None = None,
-) -> tuple[dict[bytes, list[int]], list[int], bool, bytes, bool]:
-    prng_active = bool((getattr(first.worker, "caps", None) or {}).get("timelessPrng"))
-    unsupported = False
-    if prng_active:
-        try:
-            grouped = _group_via_prng(first, name, socket, seeds, xml, code, game_dir, state=state)
-        except Exception:
-            grouped, state = None, None
-            first.reset()
-            if seeds:
-                first.stats(seeds[0])
-        else:
-            unsupported = grouped is None
-        if grouped is not None:
-            return (*grouped, True)
-    if name in FLAT_TABLES:
-        lut_dir, why = _fetch_lut(game_dir, FLAT_TABLES[name], runtime_dir)
-        idx = load_node_index(game_dir)
-        tbl = load_table(game_dir, FLAT_TABLES[name], runtime_dir=runtime_dir, cache_dir=lut_dir, missing_reason=why)
-        if len(tbl) != len(idx) * len(seeds):
-            raise ValueError(f"{name} lookup table has an unexpected size for its seed range.")
-        nodes = _seed_nodes(first, xml, idx, code=code, state=state)
-        return group_seeds(seeds, tbl, idx, nodes), nodes, True, bytes(tbl[idx[n] * len(seeds)] for n in nodes), False
-    if prng_active:
-        stem = LUT_STEMS.get(name, name.replace(" ", ""))
-        lut_dir, why = _fetch_lut(game_dir, stem, runtime_dir)
-        if lut_dir is None and unsupported:
-            raise RuntimeError(f"{name} needs PoB's {stem} lookup table on this build, and it is unavailable: {why}")
-    return {str(s).encode(): [s] for s in seeds}, [], False, str(seeds[0]).encode(), False
-
-
-def _shortlist_non_additive_groups(
-    first: Engine, name: str, socket: int, stat: str, top: int,
-    groups: dict[bytes, list[int]], seed0_sig: bytes, say: Callable[[str], None],
-) -> list[bytes] | None:
-    jtype = JEWEL_TYPE_IDS.get(name)
-    tk = max(top * 4, _MIN_PRNG_SHORTLIST)
-    if jtype is None or len(groups) <= tk:
-        return None
-    try:
-        resp = first.worker.call(
-            "timeless_prng_search",
-            {"jewel": name, "jewelType": jtype, "socketId": socket, "stat": stat, "top": min(sum(len(v) for v in groups.values()), tk * 4)},
-            timeout=60.0,
-        )
-    except Exception:
-        return None
-    top_seeds = (resp or {}).get("topSeeds") if isinstance(resp, dict) else None
-    if not top_seeds:
-        return None
-    by_seed = {s: sig for sig, members in groups.items() for s in members}
-    selected: list[bytes] = []
-    seen: set[bytes] = set()
-    for entry in top_seeds:
-        if isinstance(entry, dict) and entry.get("seed") is not None:
-            sig = by_seed.get(int(entry["seed"]))
-            if sig is not None and sig not in seen:
-                seen.add(sig)
-                selected.append(sig)
-                if len(selected) >= tk:
-                    break
-    if not selected:
-        return None
-    if seed0_sig in groups and seed0_sig not in seen and len(selected) < tk:
-        selected.append(seed0_sig)
-    say(f"shortlisted {len(selected)} of {len(groups)} groups with PoB's timeless weight finder; calculating them")
-    return selected
 
 
 def _build_search_outcomes(
@@ -195,13 +51,14 @@ def _build_search_outcomes(
     stat: str, top: int, estimate: dict[str, Any] | None,
 ) -> tuple[int | float | str | None, list[dict[str, Any]]]:
     outcomes: dict[tuple[Any, ...], list[int]] = defaultdict(list)
-    for sig, stats in results.items():
+    for sig in sorted(results):
+        stats = results[sig]
         outcomes[tuple(_json_safe_stat(stats.get(k)) for k in STAT_KEYS)].extend(groups[sig])
     rank = STAT_KEYS.index(stat)
     dps_rank = STAT_KEYS.index("CombinedDPS")
     ranked = sorted(
         outcomes.items(),
-        key=lambda kv: (_stat_rank_key(kv[0][rank]), _stat_rank_key(kv[0][dps_rank])),
+        key=lambda kv: (_stat_rank_key(kv[0][rank]), _stat_rank_key(kv[0][dps_rank]), -min(kv[1])),
         reverse=True,
     )
     cutoff: int | float | str | None = None
@@ -222,6 +79,8 @@ class TimelessSearchEngine:
         conqueror: str | None = None, mods: Sequence[str] = (), stat: str = "CombinedDPS", top: int = 15,
         workers: int | None = None, exact: bool = False, progress: Callable[[str], None] | None = None,
         pob_dir: Path | str | None = None, runtime_dir: Path | str | None = None,
+        notables: Sequence[str] = (), lut_only: bool = False, lut_candidates: int | None = None,
+        notable_scope: str = "auto",
     ) -> None:
         import pob_cli.timeless as _tl
 
@@ -231,6 +90,8 @@ class TimelessSearchEngine:
         self.code, self.xml, self.raw_jewel = code, xml, jewel_name
         self.conqueror, self.mods, self.stat = resolved_conq, list(mods), stat
         self.top, self.workers, self.exact = max(1, top), workers, exact
+        self.notables = [str(x) for x in notables if str(x).strip()]
+        self.lut_only, self.lut_candidates, self.notable_scope = bool(lut_only), lut_candidates, notable_scope
         self.say = progress or (lambda _msg: None)
         self.pob_dir, self.runtime_dir = pob_dir, runtime_dir
         self.engine_kwargs = {k: v for k, v in (("pob_dir", pob_dir), ("runtime_dir", runtime_dir)) if v}
@@ -373,7 +234,7 @@ class TimelessSearchEngine:
             "alloc": {int(x) for x in ((state or {}).get("allocatedNodes") or [])},
             "sockets": {int(s["nodeId"]): s for s in ((state or {}).get("sockets") or [])},
             "valid_tj": {int(x) for x in raw_ids if isinstance(x, (int, float)) and int(x) > 0},
-            "order": order, "labels": labels,
+            "order": order, "labels": labels, "treeState": state or {},
         }
         return self._ctx
 
@@ -417,6 +278,12 @@ class TimelessSearchEngine:
                 eng.reset()
         self.first.reset()
 
+    def _resolve_budget(self, workload: int) -> dict[str, Any]:
+        budget = resolve_worker_budget(self.workers, workload, auto_fn=default_workers)
+        for warn in budget["warnings"]:
+            self.say(f"Warning: {warn}")
+        return budget
+
     def search_socket(self, socket: int) -> dict[str, Any]:
         started = time.time()
         ctx = self._ensure_ctx()
@@ -430,6 +297,13 @@ class TimelessSearchEngine:
         slot, clear = f"Jewel {socket}", [f"Jewel {r['socket']}" for r in removed]
         self._retarget(slot, clear, tpl)
         self._runs += 1
+
+        if self.notables:
+            return execute_notable_socket_search(
+                self, socket, ctx, removed, slot, clear, started,
+                clean_stats_fn=_clean_stats, build_radius_fn=_build_radius_summary,
+                resolve_budget_fn=self._resolve_budget, default_workers_fn=default_workers,
+            )
 
         seeds = list(jewel["seeds"])
         baseline = _clean_stats(self.first.read())
@@ -445,9 +319,16 @@ class TimelessSearchEngine:
             _shortlist_non_additive_groups(self.first, name, socket, self.stat, self.top, groups, seed0_sig, self.say)
             if used_prng and not additive and not self.exact else None
         )
-        target_n = len(shortlist) if shortlist is not None else len(groups)
-        one = used_prng and shortlist is None and ((additive and not self.exact) or len(groups) <= _MIN_PRNG_SHORTLIST)
-        nw = max(1, min(self.workers if self.workers is not None else (1 if one else default_workers()), max(1, target_n)))
+        all_sigs = list(groups)
+        if shortlist is not None:
+            est_work = len(shortlist)
+        elif self.exact or not nodes or not additive:
+            est_work = len(groups)
+        else:
+            est_work = estimate_narrow_down_work(all_sigs)
+
+        budget = self._resolve_budget(est_work)
+        nw = budget["workers"]
         results: dict[bytes, dict[str, Any]] = {}
         lk = threading.Lock()
 
@@ -455,7 +336,6 @@ class TimelessSearchEngine:
             self._run_batch(sigs, groups, pre, results, nw, tpl, slot, clear, lk)
 
         rng = random.Random(1)
-        all_sigs = list(groups)
         estimate: dict[str, Any] | None = None
         if shortlist is not None:
             calc(shortlist)
@@ -476,7 +356,7 @@ class TimelessSearchEngine:
             "cutoff": cutoff, "jewel": name, "conqueror": self.conqueror, "socket": socket, "mods": list(self.mods),
             "removed": removed, "stat": self.stat, "seedCount": len(seeds), "groupCount": len(groups),
             "calculated": len(results), "estimate": estimate, "seedNodes": nodes, "radiusSummary": radius_summary,
-            "workers": nw, "baseline": baseline, "outcomes": outcomes,
+            "workers": nw, "workerBudget": budget, "baseline": baseline, "outcomes": outcomes,
             "selfCheck": {"checked": len(picks), "mismatches": mismatches}, "seconds": round(time.time() - started, 1),
         }
 
@@ -492,18 +372,47 @@ class TimelessSearchEngine:
             for out in sres.get("outcomes") or []:
                 slist = list(out.get("seeds") or [])
                 item: dict[str, Any] = {"socket": sid, "stats": out.get("stats") or {}, "seeds": slist, "seed": slist[0] if slist else None}
+                for extra_k in ("lutScore", "hitCount", "allocatedHitCount", "notableHits", "transformedNotables"):
+                    if extra_k in out:
+                        item[extra_k] = out[extra_k]
                 if lbl:
                     item["socketLabel"] = lbl
                 cands.append(item)
-        cands.sort(key=lambda it: (_stat_rank_key((it.get("stats") or {}).get(self.stat)), _stat_rank_key((it.get("stats") or {}).get("CombinedDPS")), -int(it["socket"])), reverse=True)
-        return {
+        if self.notables:
+            cands.sort(
+                key=lambda it: (
+                    float(it.get("lutScore") or 0.0),
+                    _stat_rank_key((it.get("stats") or {}).get(self.stat)),
+                    _stat_rank_key((it.get("stats") or {}).get("CombinedDPS")),
+                    -int(it["socket"]),
+                ),
+                reverse=True,
+            )
+        else:
+            cands.sort(
+                key=lambda it: (
+                    _stat_rank_key((it.get("stats") or {}).get(self.stat)),
+                    _stat_rank_key((it.get("stats") or {}).get("CombinedDPS")),
+                    -int(it["socket"]),
+                ),
+                reverse=True,
+            )
+        out_res: dict[str, Any] = {
             "jewel": ctx["name"], "conqueror": self.conqueror, "sockets": targets, "mods": list(self.mods), "stat": self.stat,
-            "workers": max((int(r.get("workers") or 1) for r in s_results), default=1),
+            "workers": max((int(r.get("workers") or 0) for r in s_results), default=0 if self.lut_only else 1),
+            "workerBudget": s_results[0].get("workerBudget") if s_results else None,
             "baseline": s_results[0].get("baseline") if s_results else {},
             "socketResults": s_results, "topSeeds": cands[: self.top],
             "calculatedTotal": sum(int(r.get("calculated") or 0) for r in s_results),
             "seconds": round(time.time() - started, 1),
         }
+        if self.notables and s_results and "notableScan" in s_results[0]:
+            out_res["notableScan"] = {
+                "targets": s_results[0]["notableScan"].get("targets") or [],
+                "lutOnly": self.lut_only,
+                "lutSecondsTotal": round(sum(float((r.get("notableScan") or {}).get("lutSeconds") or 0.0) for r in s_results), 4),
+            }
+        return out_res
 
 
 def search(
@@ -511,9 +420,12 @@ def search(
     conqueror: str | None = None, mods: Sequence[str] = (), stat: str = "CombinedDPS", top: int = 15,
     workers: int | None = None, exact: bool = False, progress: Callable[[str], None] | None = None,
     pob_dir: Path | str | None = None, runtime_dir: Path | str | None = None,
+    notables: Sequence[str] = (), lut_only: bool = False, lut_candidates: int | None = None,
+    notable_scope: str = "auto",
 ) -> dict[str, Any]:
     with TimelessSearchEngine(
         code, xml, socket, jewel_name, conqueror=conqueror, mods=mods, stat=stat,
         top=top, workers=workers, exact=exact, progress=progress, pob_dir=pob_dir, runtime_dir=runtime_dir,
+        notables=notables, lut_only=lut_only, lut_candidates=lut_candidates, notable_scope=notable_scope,
     ) as runner:
         return runner.search_socket(socket) if isinstance(socket, int) and not isinstance(socket, bool) else runner.search_sockets(socket)
