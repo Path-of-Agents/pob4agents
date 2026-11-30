@@ -217,26 +217,43 @@ local function handle_trade_generate_query(params)
 	return res
 end
 
-local function weighted_ratio(base_out, new_out, stat_weights)
-	local cls = common.classes.TradeQueryGenerator
-	if not (cls and cls.WeightedRatioOutputs) then
-		get_generator(get_build(), nil)
-		cls = common.classes.TradeQueryGenerator
+-- PoB2's own ratio (TradeQueryGenerator.WeightedRatioOutputs) through the cached generator instance, so the
+-- evaluation uses the exact weighting of the trade tab without reaching into the engine's class table.
+local function weighted_ratio(build, base_out, new_out, stat_weights)
+	local tqg = M._cached_tqg or get_generator(build, nil)
+	local fn = tqg and tqg.WeightedRatioOutputs
+	if type(fn) ~= "function" then
+		error("PoB2 TradeQueryGenerator.WeightedRatioOutputs is unavailable in this PoB2 version", 0)
 	end
-	return cls.WeightedRatioOutputs(base_out, new_out, stat_weights)
+	return fn(base_out, new_out, stat_weights)
 end
 
+local function finite(v)
+	v = tonumber(v)
+	return v ~= nil and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+-- Percent change, or nil when either side is missing/NaN/infinite (e.g. an "unkillable" EHP):
+-- reporting 0% there would read as "no change" while the build actually loses its infinite EHP.
 local function pct_delta(base, new)
-	base, new = tonumber(base) or 0, tonumber(new) or 0
-	if base == 0 then return 0 end
+	if not (finite(base) and finite(new)) then return nil end
+	base, new = tonumber(base), tonumber(new)
+	if base == 0 then return nil end
 	return (new - base) / math.abs(base) * 100
+end
+
+-- The DPS column always reports damage (FullDPS when the build has it, else CombinedDPS), whatever --stat
+-- the score uses; with --stat TotalEHP it would otherwise silently show an EHP change as "DPS".
+local function dps_value(out)
+	if finite(out.FullDPS) and (out.FullDPS or 0) > 0 then return out.FullDPS end
+	return out.CombinedDPS
 end
 
 -- PoB2 TradeQuery:GetResultEvaluation: swap each listing into the slot and compare outputs.
 local function eval_items(build, slot_name, params)
 	local power_stat, stat_weights = build_stat_weights(build, params)
 	local calc_func, base_out = build.calcsTab:GetMiscCalculator()
-	local base_score = weighted_ratio(base_out, base_out, stat_weights)
+	local base_score = weighted_ratio(build, base_out, base_out, stat_weights)
 	local results = {}
 	for i, entry in ipairs(type(params.items) == "table" and params.items or {}) do
 		local row = { id = entry.id, valid = false }
@@ -250,16 +267,22 @@ local function eval_items(build, slot_name, params)
 			if not ok_c or type(out) ~= "table" then
 				row.reason = "calc_failed"
 			else
-				local score = weighted_ratio(base_out, out, stat_weights)
 				row.valid = true
-				row.scoreDelta = score - base_score
-				row.dpsPct = pct_delta(data.powerStatList.GetFromOutput(base_out, power_stat, true), data.powerStatList.GetFromOutput(out, power_stat, true))
+				row.scoreDelta = weighted_ratio(build, base_out, out, stat_weights) - base_score
+				row.dpsPct = pct_delta(dps_value(base_out), dps_value(out))
 				row.ehpPct = pct_delta(base_out.TotalEHP, out.TotalEHP)
+				if row.ehpPct == nil then row.ehpUnknown = finite(base_out.TotalEHP) and "new_infinite" or "base_infinite" end
 			end
 		end
 		results[i] = row
 	end
-	return { slotName = slot_name, stat = power_stat.stat, results = results }
+	return {
+		slotName = slot_name,
+		stat = power_stat.stat,
+		-- PoB2 scores an infinite base EHP as 0, so the EHP weight silently stops counting.
+		baseEhpInfinite = not finite(base_out.TotalEHP),
+		results = results,
+	}
 end
 
 local function handle_trade_eval_items(params)
@@ -271,10 +294,13 @@ local function handle_trade_eval_items(params)
 	end
 	local auto_groups = (params.stat == nil or params.stat == "") and full_dps_groups(build) or nil
 	if not auto_groups then return eval_items(build, slot_name, params) end
-	set_full_dps(build, auto_groups, true)
-	local ok, res = pcall(eval_items, build, slot_name, params)
+	local ok, res = pcall(function()
+		set_full_dps(build, auto_groups, true)
+		return eval_items(build, slot_name, params)
+	end)
 	set_full_dps(build, auto_groups, false)
 	if not ok then error(res, 0) end
+	res.autoFullDps = true
 	return res
 end
 

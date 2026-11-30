@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Real-engine tests for the `trade_generate_query` RPC behind `pob2 trade link`."""
+"""Real-engine tests for the trade kernel RPCs behind `pob2 trade link` and `pob2 trade recommend`."""
 
 from __future__ import annotations
 
@@ -63,8 +63,13 @@ def _weights(res: dict[str, Any]) -> list[float]:
 def run_trade_kernel_checks(worker: Any) -> None:
     """Shared body so the checks can also be run by hand against a local engine."""
     load_build_into_worker(worker, xml_code=_MONK_XML, auto_fix=True)
-    worker.call("add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]})
-    worker.call("add_group", {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]})
+    worker.call(
+        "add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]}
+    )
+    worker.call(
+        "add_group",
+        {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]},
+    )
     before = worker.call("get_stats", {})["stats"]
 
     # No group ticked "Include in Full DPS": every enabled group is counted, then the flags are restored.
@@ -89,6 +94,77 @@ def run_trade_kernel_checks(worker: Any) -> None:
         worker.call("trade_generate_query", {"slotName": "Ring 1"})
 
 
+_SAME_STAFF = """Rarity: RARE
+Starter Staff
+Wrapped Quarterstaff
+Item Level: 70
+Implicits: 0
+Adds 25 to 45 Physical Damage"""
+
+_BETTER_STAFF = """Rarity: RARE
+Better Staff
+Wrapped Quarterstaff
+Item Level: 80
+Implicits: 0
+Adds 60 to 95 Physical Damage
++30% to Fire Resistance"""
+
+_HELMET = """Rarity: RARE
+Not A Weapon
+Rusted Greathelm
+Item Level: 80
+Implicits: 0
++50 to maximum Life"""
+
+
+def run_trade_eval_checks(worker: Any) -> None:
+    """`trade_eval_items`: PoB2 GetResultEvaluation swap, auto Full DPS restored, readable rejects."""
+    load_build_into_worker(worker, xml_code=_MONK_XML, auto_fix=True)
+    worker.call(
+        "add_group", {"label": "Strike", "gems": [{"nameSpec": "Ice Strike", "level": 18, "quality": 0}]}
+    )
+    worker.call(
+        "add_group",
+        {"label": "Second", "gems": [{"nameSpec": "Falling Thunder", "level": 18, "quality": 0}]},
+    )
+    before = worker.call("get_stats", {})["stats"]
+    res = worker.call(
+        "trade_eval_items",
+        {
+            "slotName": "Weapon 1",
+            "items": [
+                {"id": "same", "itemText": _SAME_STAFF},
+                {"id": "better", "itemText": _BETTER_STAFF},
+                {"id": "helmet", "itemText": _HELMET},
+            ],
+        },
+    )
+    rows = {r["id"]: r for r in res["results"]}
+    assert res.get("autoFullDps") is True
+    assert rows["same"]["valid"] is True
+    assert abs(rows["same"]["scoreDelta"]) < 1e-9
+    assert rows["better"]["valid"] is True
+    assert rows["better"]["scoreDelta"] > 0
+    assert isinstance(rows["better"]["dpsPct"], (int, float)) and rows["better"]["dpsPct"] > 0
+    assert rows["helmet"] == {"id": "helmet", "valid": False, "reason": "invalid_for_slot"}
+    # The swap is a misc-calculator override and the Full DPS flags are put back: nothing leaks into the build.
+    assert stat_drift(before, worker.call("get_stats", {})["stats"]) == []
+    assert not any(g.get("includeInFullDPS") for g in worker.call("list_skills", {})["groups"])
+
+
+def test_live_trade_eval_items_swaps_without_residue(tmp_path: Path) -> None:
+    eng, data_dir = _engine_env()
+    if eng is None:
+        pytest.skip("Set POB2_ENGINE_DIR to run live PoB2 trade kernel tests.")
+    worker = BridgeWorker(slot_name="test", pob_dir=eng, data_dir=data_dir, runtime_dir=tmp_path / "rt")
+    try:
+        worker.start()
+        run_trade_eval_checks(worker)
+    finally:
+        worker.stop()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows live PoB2 trade query generation")
 def test_live_trade_generate_query_weights_full_dps_and_restores(tmp_path: Path) -> None:
     eng, data_dir = _engine_env()
     if eng is None:

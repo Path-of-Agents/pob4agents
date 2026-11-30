@@ -37,19 +37,25 @@ class ListingRow:
     valid: bool = False
     reason: str = ""
     score_delta: float = 0.0
-    dps_pct: float = 0.0
-    ehp_pct: float = 0.0
+    dps_pct: float | None = None
+    ehp_pct: float | None = None
+    ehp_unknown: str = ""
     rank: int = 0
 
     def to_dict(self) -> JsonObj:
         return asdict(self)
 
     def apply_eval(self, ev: JsonObj) -> None:
+        """Copy a kernel evaluation; values stay unrounded (rounding is display-only) and a missing percent stays
+        ``None`` (e.g. infinite EHP) instead of turning into a misleading 0%."""
         self.valid = bool(ev.get("valid"))
         self.reason = str(ev.get("reason") or "")
-        for attr, key in (("score_delta", "scoreDelta"), ("dps_pct", "dpsPct"), ("ehp_pct", "ehpPct")):
-            raw = ev.get(key)
-            setattr(self, attr, round(float(raw), 3) if isinstance(raw, (int, float)) else 0.0)
+        raw_score = ev.get("scoreDelta")
+        self.score_delta = float(raw_score) if isinstance(raw_score, (int, float)) else 0.0
+        raw_dps, raw_ehp = ev.get("dpsPct"), ev.get("ehpPct")
+        self.dps_pct = float(raw_dps) if isinstance(raw_dps, (int, float)) else None
+        self.ehp_pct = float(raw_ehp) if isinstance(raw_ehp, (int, float)) else None
+        self.ehp_unknown = str(ev.get("ehpUnknown") or "")
 
 
 def strip_markup(text: str) -> str:
@@ -90,10 +96,17 @@ def compact_listing(entry: JsonObj) -> ListingRow:
     )
 
 
+def pct_label(value: float | None, unknown: str = "") -> str:
+    """``+6.1%``; ``∞`` cases from infinite EHP are spelled out instead of shown as 0%."""
+    if value is not None:
+        return f"{value:+.1f}%"
+    return {"base_infinite": "原本无限→未知", "new_infinite": "→无限"}.get(unknown, "未知")
+
+
 def price_label(row: ListingRow) -> str:
     if row.price_amount is None or not row.price_currency:
         return "-"
     return f"{row.price_amount:g} {row.price_currency}"
 
 
-__all__ = ["ListingRow", "compact_listing", "price_label", "strip_markup"]
+__all__ = ["ListingRow", "compact_listing", "pct_label", "price_label", "strip_markup"]

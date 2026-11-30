@@ -19,6 +19,7 @@ from pob2_cli.trade import (
     compact_listing,
     count_search_body,
     env_cookie,
+    pct_label,
     strip_markup,
     top_mod_ids,
     trade_item_text,
@@ -234,8 +235,10 @@ def test_compact_listing_has_no_seller_and_applies_eval() -> None:
     assert row.price_amount == 49 and row.price_currency == "divine" and row.base_type == "Chiming Staff"
     assert "someone" not in json.dumps(row.to_dict())
     assert "35% increased Cast Speed (fractured)" in row.mods
-    row.apply_eval({"valid": True, "scoreDelta": 0.1234, "dpsPct": 12.3456, "ehpPct": -1})
-    assert (row.valid, row.score_delta, row.dps_pct, row.ehp_pct) == (True, 0.123, 12.346, -1.0)
+    row.apply_eval({"valid": True, "scoreDelta": 0.00012, "dpsPct": 12.3456, "ehpPct": -1})
+    # Unrounded: a tiny positive delta must still count as an upgrade (rounding is display-only).
+    assert (row.valid, row.score_delta, row.dps_pct, row.ehp_pct) == (True, 0.00012, 12.3456, -1.0)
+    assert pct_label(row.dps_pct) == "+12.3%"
 
 
 def test_best_per_base_keeps_top_listing_of_each_base() -> None:
@@ -278,3 +281,14 @@ def test_session_treated_as_anonymous_asks_to_update_poesessid() -> None:
         client.search("Standard", {"query": {}})
     with Trade2Client(cookie="", transport=transport) as anon, pytest.raises(QueryTooComplexError):
         anon.search("Standard", {"query": {}})
+
+
+def test_infinite_ehp_is_reported_unknown_not_zero() -> None:
+    row = compact_listing(_ENTRY)
+    row.apply_eval(
+        {"valid": True, "scoreDelta": 0.01, "dpsPct": 1.5, "ehpPct": None, "ehpUnknown": "base_infinite"}
+    )
+    assert row.ehp_pct is None
+    assert pct_label(row.ehp_pct, row.ehp_unknown) == "原本无限→未知"
+    assert pct_label(None, "new_infinite") == "→无限"
+    assert pct_label(None) == "未知"

@@ -34,6 +34,7 @@ from .trade import (
     compact_listing,
     count_candidates,
     fetch_current_league,
+    pct_label,
     price_label,
     trade_item_text,
     trade_web_url,
@@ -72,7 +73,9 @@ def _render_link_md(res: JsonObj) -> str:
 def _candidates_label(total: object) -> str:
     if total is None:
         return "未校验"
-    return f"当前约 {total} 件同类别、带至少一条高权重词缀的挂单" if total else "**0 件，链接打开会是空的**"
+    if total:
+        return f"当前约 {total} 件同类别、带至少一条前 6 高权重词缀的挂单"
+    return "**0 件**带前 6 高权重词缀的挂单，链接打开可能是空的（加权搜索还会计入其余词缀）"
 
 
 def _weighted_filter_count(body: JsonObj) -> int:
@@ -89,7 +92,9 @@ def trade_group() -> None:
 @click.option(
     "--slot", required=True, help="Equipped PoE2 slot to find upgrades for (e.g. Helmet, Ring 1, Amulet)."
 )
-@click.option("--league", default=None, help="trade2 league (default: current softcore league, looked up online).")
+@click.option(
+    "--league", default=None, help="trade2 league (default: current softcore league, looked up online)."
+)
 @click.option("--stat", default=None, help="PoB2 power stat to weight by (default: FullDPS/CombinedDPS).")
 @click.option(
     "--ehp-weight",
@@ -128,7 +133,12 @@ def trade_group() -> None:
     default=None,
     help="Minimum weighted sum (default: none, results are only sorted by weight).",
 )
-@click.option("--no-check", is_flag=True, default=False, help="Skip the anonymous listing-count check (with --league, no network at all).")
+@click.option(
+    "--no-check",
+    is_flag=True,
+    default=False,
+    help="Skip the anonymous listing-count check (with --league, no network at all).",
+)
 @target_option(allow_slot_alias=False)
 @output_options
 @click.pass_context
@@ -182,7 +192,7 @@ def cmd_trade_link(
         warnings += [check_warning] if check_warning else []
         if candidates == 0:
             warnings.append(
-                "trade2 上没有符合条件的挂单：检查赛季（--league）、预算（--budget）或状态（--status）。"
+                "匿名校验没找到带前 6 高权重词缀的挂单，链接可能为空：检查赛季（--league）、预算（--budget）或状态（--status）。"
             )
     payload = stamp_game(
         {
@@ -213,26 +223,37 @@ def _kernel_rpc(target: str, method: str, params: JsonObj) -> JsonObj:
     return res
 
 
+_EVAL_BATCH = 10
+_INFINITE_EHP_WARNING = (
+    "当前构筑的 EHP 在 PoB2 里是无限大：PoB2 的加权把无限 EHP 记为 0，所以 --ehp-weight 实际不起作用，排序只看 DPS；"
+    "EHP 一列显示为「未知」而不是 0%。"
+)
+
+
 def _evaluate(
     target: str, slot: str, stat: str | None, ehp_weight: float, entries: list[JsonObj]
-) -> list[ListingRow]:
-    """PoB2 TradeQuery:GetResultEvaluation: swap each listing into the slot; usable ones, best first."""
+) -> tuple[list[ListingRow], bool]:
+    """PoB2 TradeQuery:GetResultEvaluation: swap each listing into the slot; usable ones, best first.
+
+    Runs in batches of ``_EVAL_BATCH`` so one RPC never holds the daemon slot for the whole --fetch.
+    Returns the rows and whether the build's base EHP is infinite.
+    """
     rows = [compact_listing(e) for e in entries]
-    if not rows:
-        return rows
-    items: list[object] = [
-        {"id": r.id, "itemText": trade_item_text(e)} for r, e in zip(rows, entries, strict=True)
-    ]
-    res = _kernel_rpc(
-        target,
-        "trade_eval_items",
-        {"slotName": slot, "stat": stat, "ehpWeight": ehp_weight, "items": items},
-    )
-    for row, ev in zip(rows, as_list(res.get("results")), strict=False):
-        row.apply_eval(as_obj(ev))
+    base_ehp_infinite = False
+    for start in range(0, len(rows), _EVAL_BATCH):
+        batch = list(zip(rows, entries, strict=True))[start : start + _EVAL_BATCH]
+        items: list[object] = [{"id": r.id, "itemText": trade_item_text(e)} for r, e in batch]
+        res = _kernel_rpc(
+            target,
+            "trade_eval_items",
+            {"slotName": slot, "stat": stat, "ehpWeight": ehp_weight, "items": items},
+        )
+        base_ehp_infinite = base_ehp_infinite or bool(res.get("baseEhpInfinite"))
+        for (row, _entry), ev in zip(batch, as_list(res.get("results")), strict=False):
+            row.apply_eval(as_obj(ev))
     usable = [r for r in rows if r.valid]
     usable.sort(key=lambda r: r.score_delta, reverse=True)
-    return usable
+    return usable, base_ehp_infinite
 
 
 def _best_per_base(rows: list[ListingRow]) -> list[ListingRow]:
@@ -272,7 +293,8 @@ def _render_recommend_md(res: JsonObj, rows: list[ListingRow], by_base: list[Lis
         f"- 当前装备：{res.get('equippedItem') or '-'}（底子 {res.get('equippedBase') or '-'}）",
         f"- 流程同 PoB2 登录后：trade2 按 PoB2 权重排序 → 取前 {res.get('evaluated') or 0} 件 → "
         f"每件换上用 PoB2 实算 `{res['stat']}` + TotalEHP×{res['ehpWeight']}",
-        f"- 命中 {res.get('total') or 0} 件，其中 {res.get('upgrades') or 0} 件比现在更好；[打开这次搜索]({res['searchUrl']})",
+        f"- 命中 {res.get('total') or 0} 件；只在权重前 {res.get('evaluated') or 0} 件里挑，不是全站最优，"
+        f"其中 {res.get('upgrades') or 0} 件比现在更好；[打开这次搜索]({res['searchUrl']})",
     ]
     skills = as_list(res.get("fullDpsSkills"))
     if skills:
@@ -290,7 +312,7 @@ def _render_recommend_md(res: JsonObj, rows: list[ListingRow], by_base: list[Lis
             mods = "<br>".join(row.mods[:7])
             lines.append(
                 f"| {row.rank} | {price_label(row)} | {row.name}{corrupt} "
-                f"| {row.dps_pct:+.1f}% | {row.ehp_pct:+.1f}% | {mods} |"
+                f"| {pct_label(row.dps_pct)} | {pct_label(row.ehp_pct, row.ehp_unknown)} | {mods} |"
             )
     else:
         lines.append(
@@ -305,9 +327,11 @@ def _render_recommend_md(res: JsonObj, rows: list[ListingRow], by_base: list[Lis
             "|---|---|---|---|---|",
         ]
         lines += [
-            f"| {r.base_type} | {r.dps_pct:+.1f}% | {r.ehp_pct:+.1f}% | {price_label(r)} | {r.name} |"
+            f"| {r.base_type} | {pct_label(r.dps_pct)} | {pct_label(r.ehp_pct, r.ehp_unknown)} "
+            f"| {price_label(r)} | {r.name} |"
             for r in by_base
         ]
+    lines += [f"\n> [WARN] {w}" for w in as_list(res.get("warnings"))]
     return "\n".join(lines)
 
 
@@ -368,8 +392,10 @@ def cmd_trade_recommend(
 ) -> None:
     """Recommend trade2 upgrades for the equipped `--slot`, the way PoB2's trade tab does when logged in.
 
-    trade2 runs PoB2's weighted-sum query and sorts by it; the top `--fetch` listings are swapped into the slot
-    and evaluated in PoB2. Needs POB2_POESESSID in the environment (never on the command line).
+    trade2 runs PoB2's weighted-sum query and sorts by it; only the top `--fetch` listings are swapped into the
+    slot and evaluated in PoB2 (best of those, not of the whole market). Needs POB2_POESESSID (or a full
+    POB2_POE_COOKIE) in the environment, never on the command line; it is sent only to pathofexile.com, so do
+    not route POB2_PROXY through a proxy you do not trust.
     """
     canon_slot = normalize_poe2_equipment_slot(slot, command="trade recommend")
     with Trade2Client() as client:
@@ -391,7 +417,10 @@ def cmd_trade_recommend(
         ids = [str(i) for i in as_list(found.get("result"))]
         entries = client.fetch(ids[:fetch], str(found.get("id") or ""))
     rank = {e.get("id"): n for n, e in enumerate(entries, 1)}
-    evaluated = _evaluate(eff_target, canon_slot, stat, ehp_weight, entries)
+    evaluated, base_ehp_infinite = _evaluate(eff_target, canon_slot, stat, ehp_weight, entries)
+    warnings = [league_warning] if league_warning else []
+    if base_ehp_infinite:
+        warnings.append(_INFINITE_EHP_WARNING)
     for row in evaluated:
         row.rank = rank.get(row.id, 0)
     upgrades = [r for r in evaluated if r.score_delta > 0]
@@ -411,7 +440,7 @@ def cmd_trade_recommend(
             "searchUrl": trade_web_url(eff_league, str(found.get("id") or "")),
             "byBase": [r.to_dict() for r in by_base],
             "results": [r.to_dict() for r in upgrades[:limit]],
-            "warnings": [league_warning] if league_warning else [],
+            "warnings": warnings,
         }
     )
     emit_output(
