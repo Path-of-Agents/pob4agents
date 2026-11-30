@@ -28,6 +28,7 @@ CHANGELOG_SEEN_FILENAME = "changelog_seen.txt"
 BEGIN_RELEASE_NOTES_MARKER = "--- BEGIN USER RELEASE NOTES ---"
 END_RELEASE_NOTES_MARKER = "--- END USER RELEASE NOTES ---"
 ANNOUNCE_MARKER = "<!-- announce -->"
+_ANNOUNCE_MARKER_RE = re.compile(r"^<!--\s*announce\s*-->$", re.IGNORECASE)
 
 _VERSION_RE = re.compile(r"^(?:poe2-)?v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 _HEADING_VERSION_RE = re.compile(
@@ -166,7 +167,7 @@ def parse_changelog(markdown: str) -> list[ChangelogEntry]:
             continue
 
         stripped = raw_line.strip()
-        if stripped.lower() == ANNOUNCE_MARKER:
+        if _ANNOUNCE_MARKER_RE.match(stripped) is not None:
             cur_announced = True
             continue
 

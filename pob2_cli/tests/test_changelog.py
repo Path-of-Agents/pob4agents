@@ -74,19 +74,22 @@ def test_parse_changelog_announce_headings_sorting_and_lang_fallback() -> None:
         "## v0.1.0\n\n"
         "### English\n\n- English only.\n\n"
         "## poe2-v0.2.0-rc.1\n\n"
-        "  <!-- announce -->  \n\n"
+        "  <!--  announce  -->  \n\n"
         "### 中文\n\n- 仅中文说明。\n\n"
+        "## v0.1.5\n\n"
+        "<!--announce-->\n\n"
+        "### English\n\n- Compact announce marker.\n\n"
         "## v0.2.0\n\n"
         "<!-- announce: false -->\n\n"
         "### 中文\n\n- 静默补丁。\n\n"
         "### English\n\n- Silent patch.\n"
     )
     entries = cl.parse_changelog(md)
-    assert [e.version for e in entries] == ["0.2.0", "0.2.0-rc.1", "0.1.0"]
-    assert [e.announced for e in entries] == [False, True, False]
+    assert [e.version for e in entries] == ["0.2.0", "0.2.0-rc.1", "0.1.5", "0.1.0"]
+    assert [e.announced for e in entries] == [False, True, True, False]
 
     # Language fallback: zh-CN falls back to English for 0.1.0; en falls back to Chinese for 0.2.0-rc.1
-    p_zh = cl.build_changelog_payload(lang="zh-CN", entries=[entries[2]])
+    p_zh = cl.build_changelog_payload(lang="zh-CN", entries=[entries[3]])
     assert p_zh["notes"][0]["text"] == "- English only."
     p_en = cl.build_changelog_payload(lang="en", entries=[entries[1]])
     assert p_en["notes"][0]["text"] == "- 仅中文说明。"
