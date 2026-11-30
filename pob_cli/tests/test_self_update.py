@@ -534,6 +534,21 @@ def test_self_update_surfaces_release_notes_text_and_json(
     assert data["updated"] is True
     assert data["releaseNotes"] == sample_notes
 
+    # When 0 announced notes match (no releaseNotes key), output stays clean and quiet
+    def downloaded_quiet(staging: Path, **_kw: object) -> dict[str, Any]:
+        (staging / "new").mkdir()
+        return {"tag": f"v{NEW}", "version": NEW, "dir": staging / "new"}
+
+    monkeypatch.setattr(self_update, "download_release", downloaded_quiet)
+    res_quiet_txt = CliRunner().invoke(main, ["self-update"])
+    assert res_quiet_txt.exit_code == 0, res_quiet_txt.output
+    assert res_quiet_txt.output.strip() == f"Updated pob {__version__} -> {NEW}."
+    res_quiet_json = CliRunner().invoke(main, ["self-update", "--json"])
+    assert res_quiet_json.exit_code == 0, res_quiet_json.output
+    quiet_data = json.loads(res_quiet_json.stdout)
+    assert quiet_data["updated"] is True
+    assert "releaseNotes" not in quiet_data
+
 
 def test_read_release_notes_handles_old_binary_and_timeout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -564,14 +579,25 @@ def test_read_release_notes_handles_old_binary_and_timeout(
     )
     assert self_update._read_release_notes(exe, "0.10.0") is None
 
-    # Healthy binary with release-notes marker -> returns trimmed UTF-8 notes
+    # Healthy binary with release-notes marker -> passes --announced-only --mark-seen and returns trimmed UTF-8 notes
     framed = "--- BEGIN USER RELEASE NOTES ---\nhello notes\n--- END USER RELEASE NOTES ---"
+    recorded_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        recorded_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, f"  {framed}\n", "")
+
+    monkeypatch.setattr(self_update.subprocess, "run", fake_run)
+    assert self_update._read_release_notes(exe, "0.10.0") == framed
+    assert recorded_cmds == [[str(exe), "changelog", "--since", "0.10.0", "--announced-only", "--mark-seen"]]
+
+    # Exit 0 with empty stdout (0 announced releases) -> returns None quietly
     monkeypatch.setattr(
         self_update.subprocess,
         "run",
-        lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, f"  {framed}\n", ""),
+        lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 0, "", ""),
     )
-    assert self_update._read_release_notes(exe, "0.10.0") == framed
+    assert self_update._read_release_notes(exe, "0.10.0") is None
 
 
 def test_download_release_skips_changelog_on_downgrade(

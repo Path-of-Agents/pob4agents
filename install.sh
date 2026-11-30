@@ -383,11 +383,8 @@ emit_post_install_notes() { # prev new tag pob_bin
   local notes=""
   if [ -z "$1" ]; then print_welcome_tip "$(detect_install_lang)"; return 0; fi
   if [ "$1" = "$2" ]; then return 0; fi
-  if [ -n "$4" ] && [ -x "$4" ]; then notes="$(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 "$4" changelog --since "$1" 2>/dev/null)" || notes=""; fi
-  if [[ "$notes" == *"--- BEGIN USER RELEASE NOTES ---"* ]]; then printf '\n%s\n' "$notes"; else
-    say ""; say "Release notes for $3: https://github.com/$REPO/releases/tag/$3"
-    say "Remember to refresh skills/pob from https://github.com/$REPO if you upgraded across versions."
-  fi
+  if [ -n "$4" ] && [ -x "$4" ]; then notes="$(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 "$4" changelog --since "$1" --announced-only --mark-seen 2>/dev/null)" || notes=""; fi
+  if [[ "$notes" == *"--- BEGIN USER RELEASE NOTES ---"* ]]; then printf '\n%s\n' "$notes"; fi
 }
 
 main() {

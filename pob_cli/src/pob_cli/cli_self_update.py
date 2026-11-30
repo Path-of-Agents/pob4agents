@@ -8,7 +8,14 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from . import __version__
-from .cli_common import DAEMON_FAILURE_EXIT_CODE, _echo_stderr_utf8, _emit_json, _emit_text, _output_options
+from .cli_common import (
+    DAEMON_FAILURE_EXIT_CODE,
+    _echo_stderr_utf8,
+    _echo_utf8,
+    _emit_json,
+    _emit_text,
+    _output_options,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,6 +24,11 @@ if TYPE_CHECKING:
 _QUIET_COMMANDS = frozenset({"_daemon", "_lua-host", "_release-check", "serve", "self-update", "changelog"})
 # Background commands, which nobody reads: a failed Windows swap is reported by the next other one.
 _BACKGROUND_COMMANDS = frozenset({"_daemon", "_lua-host", "_release-check"})
+# Startup changelog watermark guardrails: never print or advance `changelog_seen.txt` for these.
+_CHANGELOG_GUARDED_COMMANDS = frozenset(
+    {"_daemon", "_lua-host", "serve", "stop", "_release-check", "self-update", "changelog"}
+)
+_CHANGELOG_GUARDED_FLAGS = frozenset({"-h", "--help", "-V", "--version", "--json"})
 
 
 def _stderr_is_terminal() -> bool:
@@ -59,14 +71,55 @@ def _show_update_notice(ctx: click.Context) -> None:
         ctx.call_on_close(lambda: _echo_stderr_utf8(text))
 
 
+def _raw_cli_args(ctx: click.Context) -> tuple[str, ...]:
+    raw = ctx.find_root().meta.get("pob_raw_args")
+    if isinstance(raw, (list, tuple)):
+        return tuple(str(a) for a in raw)
+    return tuple(sys.argv[1:])
+
+
+def _is_changelog_guarded(ctx: click.Context) -> bool:
+    if ctx.resilient_parsing:
+        return True
+    sub = ctx.invoked_subcommand
+    if not sub or sub in _CHANGELOG_GUARDED_COMMANDS:
+        return True
+    if ctx.params.get("as_json"):
+        return True
+    return any(arg in _CHANGELOG_GUARDED_FLAGS for arg in _raw_cli_args(ctx))
+
+
+def _show_changelog_notice(ctx: click.Context) -> None:
+    if _is_changelog_guarded(ctx):
+        return
+    from .updater.changelog import changelog_notice_enabled, consume_startup_changelog_notice
+    from .updater.paths import get_runtime_dir
+
+    if not changelog_notice_enabled():
+        return
+
+    def _emit_if_ok() -> None:
+        if not ctx.meta.get("pob_cmd_ok", True):
+            return
+        try:
+            text = consume_startup_changelog_notice(get_runtime_dir())
+            if text:
+                _echo_utf8(f"\n{text}")
+        except Exception:
+            pass
+
+    ctx.call_on_close(_emit_if_ok)
+
+
 def maybe_show_update_notice(ctx: click.Context) -> None:
     """On an interactive terminal, mention a newer release on stderr after the command finishes.
 
     Reads a cache only; when the cache is a day old, a detached `pob _release-check` refreshes it
     for next time. Off with --offline, POB_OFFLINE=1 or POB_NO_UPDATE_NOTICE=1. Also reports a
-    Windows self-update whose swap failed. Neither may ever break the command the user ran.
+    Windows self-update whose swap failed, and runs the offline first-run startup changelog
+    watermark (off with POB_NO_CHANGELOG_NOTICE=1). None of these may ever break the user command.
     """
-    for step in (_report_windows_swap, _show_update_notice):
+    for step in (_report_windows_swap, _show_update_notice, _show_changelog_notice):
         try:
             step(ctx)
         except Exception:
@@ -241,21 +294,43 @@ def cmd_self_update(
     default=None,
     help="Max releases to show (default: 1 without --since, 3 with --since).",
 )
+@click.option(
+    "--announced-only",
+    "announced_only",
+    is_flag=True,
+    default=False,
+    help="Only show releases opted in with `<!-- announce -->` (silent when none match).",
+)
+@click.option(
+    "--mark-seen",
+    "mark_seen",
+    is_flag=True,
+    default=False,
+    help="Record the currently installed version in `changelog_seen.txt`.",
+)
 @click.option("--json", "as_json", is_flag=True, help="Output structured JSON.")
 @_output_options
 def cmd_changelog(
     since: str | None,
     lang: str | None,
     limit: int | None,
+    announced_only: bool,
+    mark_seen: bool,
     as_json: bool,
     compact: bool,
     out_path: str | None,
 ) -> None:
     """Show bilingual author release notes bundled with pob (zero network, zero daemon)."""
-    from .updater.changelog import build_changelog_payload, format_changelog_text
+    from .updater.changelog import build_changelog_payload, format_changelog_text, write_seen_version
+    from .updater.paths import get_runtime_dir
 
     try:
-        payload = build_changelog_payload(since=since, lang=lang, limit=limit)
+        payload = build_changelog_payload(
+            since=since,
+            lang=lang,
+            limit=limit,
+            announced_only=announced_only,
+        )
     except ValueError as exc:
         msg = str(exc)
         if "language" in msg.lower():
@@ -264,10 +339,15 @@ def cmd_changelog(
             raise click.BadParameter(msg, param_hint="--since") from exc
         raise click.BadParameter(msg) from exc
 
+    if mark_seen:
+        write_seen_version(get_runtime_dir(), __version__)
+
     if as_json:
         _emit_json(payload, compact=compact, out_path=out_path)
     else:
-        _emit_text(format_changelog_text(payload), out_path=out_path)
+        formatted = format_changelog_text(payload)
+        if formatted:
+            _emit_text(formatted, out_path=out_path)
 
 
 def register_self_update_commands(group: click.Group) -> None:

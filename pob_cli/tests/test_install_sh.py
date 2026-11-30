@@ -213,12 +213,14 @@ def test_upgrade_replaces_an_earlier_python_install(release: tuple[_Release, str
     assert reinstall.returncode == 0
     assert "BEGIN USER WELCOME TIPS" not in reinstall.stdout
     assert (tmp_path / "app" / "pob").is_file()
-    # Upgrade from an older version (9.9.9 -> 10.0.0): no welcome tip; falls back to release URL when changelog is absent.
+    # Upgrade from an older version (9.9.9 -> 10.0.0): no welcome tip; stays silent when 0 announced notes match.
     release[0].publish(version="10.0.0")
     upgrade = run_installer(POB_LANG="en")
     assert upgrade.returncode == 0
     assert "BEGIN USER WELCOME TIPS" not in upgrade.stdout
-    assert "releases/tag/v10.0.0" in upgrade.stdout
+    assert "BEGIN USER RELEASE NOTES" not in upgrade.stdout
+    assert "releases/tag/v10.0.0" not in upgrade.stdout
+    assert "Remember to refresh" not in upgrade.stdout
 
 
 @posix_only

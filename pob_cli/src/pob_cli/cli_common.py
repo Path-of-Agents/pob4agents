@@ -222,11 +222,16 @@ class GuardrailGroup(LazyGroup):
         from .guardrails import reset_cli_warnings, warning_context
 
         reset_cli_warnings()
-        if ctx.parent is None and self.name == "main" and not ctx.resilient_parsing:
+        is_root_main = ctx.parent is None and self.name == "main" and not ctx.resilient_parsing
+        if is_root_main:
+            ctx.meta["pob_cmd_ok"] = False
             ctx.call_on_close(lambda: _note_release(self, ctx))
         with warning_context():
             try:
-                return super().invoke(ctx)
+                result = super().invoke(ctx)
+                if is_root_main:
+                    ctx.meta["pob_cmd_ok"] = True
+                return result
             except (CrossGameHallucinationError, LegacyPatchTrapError) as exc:
                 as_json = _ctx_wants_json(ctx)
                 _echo_stderr_utf8(exc.format_human())

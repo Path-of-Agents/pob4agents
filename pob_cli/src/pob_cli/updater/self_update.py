@@ -271,7 +271,7 @@ def _read_release_notes(exe: Path, since: str) -> str | None:
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
     try:
         proc = subprocess.run(
-            [str(exe), "changelog", "--since", since],
+            [str(exe), "changelog", "--since", since, "--announced-only", "--mark-seen"],
             capture_output=True,
             text=True,
             encoding="utf-8",

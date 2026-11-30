@@ -240,7 +240,7 @@ function Show-PostInstallNotes([string]$PreviousVersion, [string]$NewVersion, [s
     try {
         try { $pe = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) } catch {}
         $env:PYTHONUTF8 = "1"; $env:PYTHONIOENCODING = "utf-8"
-        $raw = & $InstalledExe changelog --since $PreviousVersion 2>$null
+        $raw = & $InstalledExe changelog --since $PreviousVersion --announced-only --mark-seen 2>$null
         if ($LASTEXITCODE -eq 0 -and $raw) {
             $txt = ($raw -join "`n").Trim()
             if ($txt.Contains("--- BEGIN USER RELEASE NOTES ---")) { $notesOut = $txt }
@@ -249,11 +249,7 @@ function Show-PostInstallNotes([string]$PreviousVersion, [string]$NewVersion, [s
         $env:PYTHONUTF8 = $p1; $env:PYTHONIOENCODING = $p2
         if ($pe) { try { [Console]::OutputEncoding = $pe } catch {} }
     }
-    Write-Host ""
-    if ($notesOut) { Write-Host $notesOut } else {
-        Write-Host "Release notes for ${Tag}: https://github.com/$Repo/releases/tag/$Tag"
-        Write-Host "Remember to refresh skills/pob from https://github.com/$Repo if you upgraded across versions."
-    }
+    if ($notesOut) { Write-Host ""; Write-Host $notesOut }
 }
 
 if ($SelfTest) {

@@ -19,6 +19,7 @@ This is a small release focused on bug fixes:
 4. Added `pob changelog`: read the release notes right after a fresh install or an upgrade (bilingual, bundled in the package, no network).
 
 ## v0.11.0
+<!-- announce -->
 
 ### 中文
 
