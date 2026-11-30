@@ -269,13 +269,13 @@ def scan_gv_lut(
     node_meta = scope_info["nodeMeta"]
     matched: list[tuple[float, int, int, int, int]] = []
     for off, sc in scores.items():
-        if sc <= 0:
+        h_list = raw_hits.get(off) or []
+        if sc <= 0 and not (reqs and h_list):
             continue
         w_map = by_id_w[off]
         c_map = by_id_c[off]
         if any(w_map.get(rq.id, 0.0) + 1e-9 < rq.min_weight or c_map.get(rq.id, 0) < rq.min_count for rq in reqs):
             continue
-        h_list = raw_hits[off]
         alloc_hits = sum(1 for nid, _, _, _ in h_list if (node_meta.get(nid) or {}).get("allocated"))
         matched.append((sc, len(h_list), alloc_hits, -seeds[off], off))
 

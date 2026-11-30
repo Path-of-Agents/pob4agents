@@ -118,7 +118,7 @@ function M.scan_notables(prng, params, jt)
 				end
 			end
 		end
-		if score > 0 then
+		if score > 0 or (hit_cnt > 0 and #req_list > 0) then
 			local ok = true
 			for r = 1, #req_list do
 				local rq = req_list[r]

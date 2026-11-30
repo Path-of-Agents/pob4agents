@@ -195,19 +195,16 @@ def _load_zh_name_maps(game_dir_str: str) -> tuple[dict[str, str], dict[str, str
     return cn_map, tw_map
 
 
-@lru_cache(maxsize=4)
-def _load_zh_stat_dicts(game_dir_str: str) -> tuple[dict[str, str], dict[str, str]]:
-    """Lazily load raw EN->ZH stat dicts (~35ms once) without scanning 100k keys via regex."""
+@lru_cache(maxsize=8)
+def _load_zh_stat_dict(game_dir_str: str, locale: str) -> dict[str, str]:
+    """Lazily load one locale's EN->ZH stat dict (~35ms once) without scanning 100k keys via regex."""
     zh_dirs = {d.name: d for d in list_available_zh_dirs(Path(game_dir_str))}
-    cn_raw: dict[str, str] = {}
-    tw_raw: dict[str, str] = {}
-    if "zh-rCN" in zh_dirs:
-        for fn in ("stats.json", "tree_sd.json"):
-            cn_raw.update(_read_json_entries(zh_dirs["zh-rCN"] / fn))
-    if "zh-rTW" in zh_dirs:
-        for fn in ("stats.json", "passives.json"):
-            tw_raw.update(_read_json_entries(zh_dirs["zh-rTW"] / fn))
-    return cn_raw, tw_raw
+    raw: dict[str, str] = {}
+    if locale in zh_dirs:
+        files = ("stats.json", "tree_sd.json") if locale == "zh-rCN" else ("stats.json", "passives.json")
+        for fn in files:
+            raw.update(_read_json_entries(zh_dirs[locale] / fn))
+    return raw
 
 
 def _sd_lookup_keys(clean: str) -> list[str]:
@@ -280,23 +277,24 @@ class LegionPassiveCatalog:
         self.additions_count = len(additions)
         self.by_gid: dict[int, LegionPassiveEntry] = {e.global_id: e for e in (*additions, *nodes)}
         self.by_id: dict[str, LegionPassiveEntry] = {e.id: e for e in (*additions, *nodes)}
-        self._zh_stats_loaded = False
+        self._loaded_zh_locales: set[str] = set()
 
-    def ensure_zh_stats(self) -> None:
-        if self._zh_stats_loaded:
+    def ensure_zh_stats(self, locale: str = "zh-rCN") -> None:
+        if locale in self._loaded_zh_locales:
             return
-        self._zh_stats_loaded = True
-        cn_raw, tw_raw = _load_zh_stat_dicts(str(self.game_dir))
-        if not (cn_raw or tw_raw):
+        self._loaded_zh_locales.add(locale)
+        raw = _load_zh_stat_dict(str(self.game_dir), locale)
+        if not raw:
             return
         for gid, e in list(self.by_gid.items()):
-            cn_sd = tuple(t for ln in e.sd if (t := _translate_stat_line(ln, cn_raw)))
-            tw_sd = tuple(t for ln in e.sd if (t := _translate_stat_line(ln, tw_raw)))
-            if cn_sd or tw_sd:
+            tr = tuple(t for ln in e.sd if (t := _translate_stat_line(ln, raw)))
+            if tr:
                 upd = LegionPassiveEntry(
                     global_id=e.global_id, kind=e.kind, id=e.id, dn=e.dn, sd=e.sd,
                     is_notable=e.is_notable, is_keystone=e.is_keystone, stat_indices=e.stat_indices,
-                    name_zh_cn=e.name_zh_cn, name_zh_tw=e.name_zh_tw, sd_zh_cn=cn_sd, sd_zh_tw=tw_sd,
+                    name_zh_cn=e.name_zh_cn, name_zh_tw=e.name_zh_tw,
+                    sd_zh_cn=tr if locale == "zh-rCN" else e.sd_zh_cn,
+                    sd_zh_tw=tr if locale == "zh-rTW" else e.sd_zh_tw,
                 )
                 self.by_gid[gid] = upd
                 self.by_id[upd.id] = upd
@@ -407,7 +405,7 @@ def _parse_one_raw_spec(line: str) -> tuple[str, float, float, float, int, bool]
                 required = req1 or req2 or req3
                 eff_w1 = 1.0 if (req1 and (w1 or 0.0) <= 0.0) else float(w1 or 0.0)
                 eff_w2 = float(w2 or 0.0)
-                eff_mw = max(float(mw or 0.0), 0.001) if required else float(mw or 0.0)
+                eff_mw = float(mw or 0.0)
                 if eff_w1 < 0 or eff_w2 < 0 or eff_mw < 0:
                     raise ValueError(f"Notable weights/minimums must be >= 0: {line!r}")
                 return q, eff_w1, eff_w2, eff_mw, (1 if required else 0), required
@@ -473,8 +471,20 @@ def _resolve_single_query(
         raise ValueError(f"Ambiguous notable name {q!r} for {jewel_name}; specify the exact PoB ID:\n{cands}")
 
     if is_non_ascii:
-        catalog.ensure_zh_stats()
+        first_loc = "zh-rCN" if q == fold_han(q) else "zh-rTW"
+        second_loc = "zh-rTW" if first_loc == "zh-rCN" else "zh-rCN"
+        catalog.ensure_zh_stats(first_loc)
         entries = catalog.entries_for_jewel(jewel_name)
+        hit_first = [
+            e for e in entries
+            if any(
+                q_low in f or q_fold in f or _ZH_FILLER_RE.sub("", q_fold) in _ZH_FILLER_RE.sub("", f)
+                for f in [*(s.lower() for s in (*e.sd_zh_cn, *e.sd_zh_tw)), *(fold_han(s).lower() for s in (*e.sd_zh_cn, *e.sd_zh_tw))]
+            )
+        ]
+        if not hit_first:
+            catalog.ensure_zh_stats(second_loc)
+            entries = catalog.entries_for_jewel(jewel_name)
 
     # Tier 3: exact stat description line (EN or ZH)
     def _sd_forms(e: LegionPassiveEntry) -> list[str]:

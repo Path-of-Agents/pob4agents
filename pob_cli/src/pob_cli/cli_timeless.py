@@ -341,7 +341,7 @@ def cmd_timeless_search(
     _, eff_out = _resolve_output_flags(compact=compact, out_path=out_path)
     log = None if (as_json or eff_out is not None) else (lambda msg: _echo_stderr_utf8(f"[timeless] {msg}"))
 
-    if workers is not None and workers > MAX_WORKERS:
+    if workers is not None and workers > MAX_WORKERS and log is None:
         _echo_stderr_utf8(
             f"[timeless] Warning: --workers {workers} exceeds safe ceiling {MAX_WORKERS} "
             f"(~1.3 GB RAM/engine); clamping to {MAX_WORKERS}."

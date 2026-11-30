@@ -215,6 +215,37 @@ def _format_multi_search_markdown(res: dict[str, Any], stat: str, top: int) -> s
                 idx, sock_txt, _seed_preview(item.get("seeds") or [], limit=1, conqueror=item.get("conqueror")),
                 f"{float(item.get('lutScore') or 0):g}", int(item.get("hitCount") or 0), _format_hits_cell(item),
             ])
+    elif has_lut and extra_stat:
+        headers = ["#", "Socket", "Seed", "LUT Score", stat, "vs now", "Combined DPS", "vs now", "Total EHP", "vs now", "Matched Notables"]
+        rows = [
+            ["now", "-", "-", "-", fmt_num(base.get(stat)), "", fmt_num(base.get("CombinedDPS")), "", fmt_num(base.get("TotalEHP")), "", "build as loaded"]
+        ]
+        for idx, item in enumerate(top_seeds, 1):
+            s = item.get("stats") or {}
+            sock_txt = f"{item.get('socket')} ({item['socketLabel']})" if item.get("socketLabel") else str(item.get("socket"))
+            rows.append([
+                idx, sock_txt, _seed_preview(item.get("seeds") or [], limit=1, conqueror=item.get("conqueror")),
+                f"{float(item.get('lutScore') or 0):g}",
+                fmt_num(s.get(stat)), _pct(s.get(stat), base.get(stat)),
+                fmt_num(s.get("CombinedDPS")), _pct(s.get("CombinedDPS"), base.get("CombinedDPS")),
+                fmt_num(s.get("TotalEHP")), _pct(s.get("TotalEHP"), base.get("TotalEHP")),
+                _format_hits_cell(item),
+            ])
+    elif has_lut:
+        headers = ["#", "Socket", "Seed", "LUT Score", "Combined DPS", "vs now", "Total EHP", "vs now", "Matched Notables"]
+        rows = [
+            ["now", "-", "-", "-", fmt_num(base.get("CombinedDPS")), "", fmt_num(base.get("TotalEHP")), "", "build as loaded"]
+        ]
+        for idx, item in enumerate(top_seeds, 1):
+            s = item.get("stats") or {}
+            sock_txt = f"{item.get('socket')} ({item['socketLabel']})" if item.get("socketLabel") else str(item.get("socket"))
+            rows.append([
+                idx, sock_txt, _seed_preview(item.get("seeds") or [], limit=1, conqueror=item.get("conqueror")),
+                f"{float(item.get('lutScore') or 0):g}",
+                fmt_num(s.get("CombinedDPS")), _pct(s.get("CombinedDPS"), base.get("CombinedDPS")),
+                fmt_num(s.get("TotalEHP")), _pct(s.get("TotalEHP"), base.get("TotalEHP")),
+                _format_hits_cell(item),
+            ])
     elif extra_stat:
         headers = ["#", "Socket", stat, "vs now", "Combined DPS", "vs now", "Total EHP", "vs now", "Life", "Seeds", "Seed numbers"]
         rows = [

@@ -115,7 +115,7 @@ def _scan_flat_lut(
 
     matched: list[tuple[float, int, int, int, int]] = []
     for off, sc in enumerate(scores):
-        if sc <= 0:
+        if sc <= 0 and not (track_reqs and hit_counts[off] > 0):
             continue
         if track_reqs and by_id_w is not None and by_id_c is not None:
             w_map = by_id_w[off] or {}

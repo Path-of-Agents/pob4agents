@@ -54,7 +54,7 @@ pob timeless search --jewel "Lethal Pride" --socket 26725 --conqueror Kaom `
 ```
 
 - **Accepted `--notable` formats** (repeatable, newline/semicolon-separated, or `@path/to/list.txt`):
-  1. PoB native `searchList` 4-tuple: `id, primaryWeight, secondaryWeight, minWeight` (`required` sets `minWeight=0.001` / at least 1 hit; `secondaryWeight` weights the 2nd roll on 2-stat `Glorious Vanity` notables).
+  1. PoB native `searchList` 4-tuple: `id, primaryWeight, secondaryWeight, minWeight` (`required` enforces at least 1 hit (`minCount=1`), even with weight `0`; `secondaryWeight` weights the 2nd roll on 2-stat `Glorious Vanity` notables).
   2. Shorthand ID/name/stat with weight & min count: `id`, `id:10`, `id=10`, `id:10:min=2`, `Name>=2`.
   3. English notable names or stat text (case-insensitive exact -> substring; ambiguous/0-hit queries print candidate PoB IDs & descriptions).
   4. Simplified & Traditional Chinese notable names or stat text (e.g. `残暴处决` / `殘暴行動`, `魔力保留效能`, `双倍伤害`, `总力量`).

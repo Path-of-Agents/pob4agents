@@ -69,209 +69,46 @@ Historic
     )
 
     # 3 additions (global_id 0..2), 6 nodes (global_id 3..8)
-    (gd / "Data" / "TimelessJewelData" / "LegionPassives.lua").write_text(
-        """return {
-	["additions"] = {
-		[1] = {
-			["dn"] = "Fire Damage",
-			["id"] = "vaal_small_fire_damage",
-			["sd"] = {
-				[1] = "(7-12)% increased Fire Damage",
-			},
-			["sortedStats"] = {
-				[1] = "fire_damage_+%",
-			},
-			["stats"] = {
-				["fire_damage_+%"] = {
-					["index"] = 1,
-				},
-			},
-		},
-		[2] = {
-			["dn"] = "Add Double Damage",
-			["id"] = "karui_notable_add_double_damage",
-			["sd"] = {
-				[1] = "5% chance to deal Double Damage",
-			},
-			["sortedStats"] = {
-				[1] = "double_damage_chance_%",
-			},
-			["stats"] = {
-				["double_damage_chance_%"] = {
-					["index"] = 1,
-				},
-			},
-		},
-		[3] = {
-			["dn"] = "Add Strength",
-			["id"] = "karui_notable_add_strength",
-			["sd"] = {
-				[1] = "+20 to Strength",
-			},
-			["sortedStats"] = {
-				[1] = "base_strength",
-			},
-			["stats"] = {
-				["base_strength"] = {
-					["index"] = 1,
-				},
-			},
-		},
-	},
-	["nodes"] = {
-		[1] = {
-			["dn"] = "Ritual of Immolation",
-			["id"] = "vaal_notable_fire_damage_1",
-			["not"] = true,
-			["ks"] = false,
-			["sd"] = {
-				[1] = "(25-35)% increased Fire Damage",
-				[2] = "Damage Penetrates (2-4)% Fire Resistance",
-			},
-			["sortedStats"] = {
-				[1] = "fire_damage_+%",
-				[2] = "base_reduce_enemy_fire_resistance_%",
-			},
-			["stats"] = {
-				["fire_damage_+%"] = {
-					["index"] = 1,
-				},
-				["base_reduce_enemy_fire_resistance_%"] = {
-					["index"] = 2,
-				},
-			},
-		},
-		[2] = {
-			["dn"] = "Brutal Execution",
-			["id"] = "eternal_notable_crit_2",
-			["not"] = true,
-			["ks"] = false,
-			["sd"] = {
-				[1] = "+40% to Critical Strike Multiplier",
-			},
-			["sortedStats"] = {
-				[1] = "base_critical_strike_multiplier_+",
-			},
-			["stats"] = {
-				["base_critical_strike_multiplier_+"] = {
-					["index"] = 1,
-				},
-			},
-		},
-		[3] = {
-			["dn"] = "Flawless Execution",
-			["id"] = "eternal_notable_crit_1",
-			["not"] = true,
-			["ks"] = false,
-			["sd"] = {
-				[1] = "80% increased Critical Strike Chance",
-			},
-			["sortedStats"] = {
-				[1] = "critical_strike_chance_+%",
-			},
-			["stats"] = {
-				["critical_strike_chance_+%"] = {
-					["index"] = 1,
-				},
-			},
-		},
-		[4] = {
-			["dn"] = "Discerning Taste",
-			["id"] = "eternal_notable_rarity_1",
-			["not"] = true,
-			["ks"] = false,
-			["sd"] = {
-				[1] = "12% increased Mana Reservation Efficiency of Skills",
-			},
-			["sortedStats"] = {
-				[1] = "base_mana_reservation_efficiency_+%",
-			},
-			["stats"] = {
-				["base_mana_reservation_efficiency_+%"] = {
-					["index"] = 1,
-				},
-			},
-		},
-		[5] = {
-			["dn"] = "Rural Life",
-			["id"] = "eternal_notable_shock_2",
-			["not"] = true,
-			["ks"] = false,
-			["sd"] = {
-				[1] = "80% chance to Avoid being Shocked",
-			},
-			["sortedStats"] = {
-				[1] = "base_avoid_shock_%",
-			},
-			["stats"] = {
-				["base_avoid_shock_%"] = {
-					["index"] = 1,
-				},
-			},
-		},
-		[6] = {
-			["dn"] = "Secret Tunnels",
-			["id"] = "eternal_notable_dodge_1",
-			["not"] = true,
-			["ks"] = false,
-			["sd"] = {
-				[1] = "20% chance to Avoid Elemental Ailments",
-			},
-			["sortedStats"] = {
-				[1] = "avoid_all_elemental_status_%",
-			},
-			["stats"] = {
-				["avoid_all_elemental_status_%"] = {
-					["index"] = 1,
-				},
-			},
-		},
-	},
-}
-""",
-        encoding="utf-8",
-    )
+    def _lp_entry(i: int, dn: str, lid: str, sd: list[str], stats: list[str], *, notable: bool = False) -> str:
+        sd_s = ", ".join(f'[{k + 1}] = "{v}"' for k, v in enumerate(sd))
+        ss_s = ", ".join(f'[{k + 1}] = "{v}"' for k, v in enumerate(stats))
+        st_s = "\n".join(f'\t\t\t\t["{v}"] = {{\n\t\t\t\t\t["index"] = {k + 1},\n\t\t\t\t}},' for k, v in enumerate(stats))
+        nt = '\t\t\t["not"] = true,\n\t\t\t["ks"] = false,\n' if notable else ""
+        return (
+            f'\t\t[{i}] = {{\n\t\t\t["dn"] = "{dn}",\n\t\t\t["id"] = "{lid}",\n{nt}'
+            f'\t\t\t["sd"] = {{\n\t\t\t\t{sd_s},\n\t\t\t}},\n'
+            f'\t\t\t["sortedStats"] = {{\n\t\t\t\t{ss_s},\n\t\t\t}},\n'
+            f'\t\t\t["stats"] = {{\n{st_s}\n\t\t\t}},\n\t\t}},'
+        )
 
-    # 3 notables (101, 102, 103) + 1 small node (201), 5 seeds each
-    # GV sizes: node 101 -> 3+3+6+0+0=12, node 102 -> 0, node 103 -> 0, node 201 -> 2*5=10
-    (gd / "Data" / "TimelessJewelData" / "NodeIndexMapping.lua").write_text(
-        """nodeIDList = { }
-nodeIDList["size"] = 4
-nodeIDList["sizeNotable"] = 3
-nodeIDList[101] = { index = 0, size = 12 }
-nodeIDList[102] = { index = 1, size = 0 }
-nodeIDList[103] = { index = 2, size = 0 }
-nodeIDList[201] = { index = 3, size = 10 }
-nodeIDList["localIdToGlobalId"] = { }
-nodeIDList["localIdToGlobalId"][1] = { }
-nodeIDList["localIdToGlobalId"][1][0] = 0
-nodeIDList["localIdToGlobalId"][1][1] = 3
-nodeIDList["localIdToGlobalId"][2] = { }
-nodeIDList["localIdToGlobalId"][2][0] = 1
-nodeIDList["localIdToGlobalId"][2][1] = 2
-nodeIDList["localIdToGlobalId"][5] = { }
-nodeIDList["localIdToGlobalId"][5][0] = 4
-nodeIDList["localIdToGlobalId"][5][1] = 5
-nodeIDList["localIdToGlobalId"][5][2] = 6
-nodeIDList["localIdToGlobalId"][5][3] = 7
-nodeIDList["localIdToGlobalId"][5][4] = 8
-return nodeIDList
-""",
-        encoding="utf-8",
-    )
-
-    # ElegantHubris.bin (3 notables x 5 seeds = 15 bytes; seeds 2000, 2020, 2040, 2060, 2080)
-    # Local bytes: 0=crit_2 (w10), 1=crit_1 (0), 2=rarity_1 (w5), 3=shock_2 (w3), 4=dodge_1 (w1)
-    # Seed 2000 (off 0): 101=crit_2, 102=crit_2, 103=rarity_1 -> alloc(101,102)=20, radius(101,102,103)=25
-    # Seed 2020 (off 1): 101=rarity_1, 102=shock_2, 103=dodge_1 -> alloc=8, radius=9
-    # Seed 2040 (off 2): 101=crit_1, 102=crit_1, 103=crit_2 -> alloc=0, radius=10
-    # Seed 2060 (off 3): 101=crit_2, 102=dodge_1, 103=crit_2 -> alloc=11, radius=21
-    # Seed 2080 (off 4): 101=crit_1, 102=crit_1, 103=crit_1 -> alloc=0, radius=0
-    eh_bytes = bytes([
-        0, 2, 1, 0, 1,  # node 101
-        0, 3, 1, 4, 1,  # node 102
-        2, 4, 0, 0, 1,  # node 103 (unallocated)
+    adds_s = "\n".join([
+        _lp_entry(1, "Fire Damage", "vaal_small_fire_damage", ["(7-12)% increased Fire Damage"], ["fire_damage_+%"]),
+        _lp_entry(2, "Add Double Damage", "karui_notable_add_double_damage", ["5% chance to deal Double Damage"], ["double_damage_chance_%"]),
+        _lp_entry(3, "Add Strength", "karui_notable_add_strength", ["+20 to Strength"], ["base_strength"]),
     ])
+    nodes_s = "\n".join([
+        _lp_entry(1, "Ritual of Immolation", "vaal_notable_fire_damage_1", ["(25-35)% increased Fire Damage", "Damage Penetrates (2-4)% Fire Resistance"], ["fire_damage_+%", "base_reduce_enemy_fire_resistance_%"], notable=True),
+        _lp_entry(2, "Brutal Execution", "eternal_notable_crit_2", ["+40% to Critical Strike Multiplier"], ["base_critical_strike_multiplier_+"], notable=True),
+        _lp_entry(3, "Flawless Execution", "eternal_notable_crit_1", ["80% increased Critical Strike Chance"], ["critical_strike_chance_+%"], notable=True),
+        _lp_entry(4, "Discerning Taste", "eternal_notable_rarity_1", ["12% increased Mana Reservation Efficiency of Skills"], ["base_mana_reservation_efficiency_+%"], notable=True),
+        _lp_entry(5, "Rural Life", "eternal_notable_shock_2", ["80% chance to Avoid being Shocked"], ["base_avoid_shock_%"], notable=True),
+        _lp_entry(6, "Secret Tunnels", "eternal_notable_dodge_1", ["20% chance to Avoid Elemental Ailments"], ["avoid_all_elemental_status_%"], notable=True),
+    ])
+    (gd / "Data" / "TimelessJewelData" / "LegionPassives.lua").write_text(
+        f'return {{\n\t["additions"] = {{\n{adds_s}\n\t}},\n\t["nodes"] = {{\n{nodes_s}\n\t}},\n}}\n',
+        encoding="utf-8",
+    )
+
+    nim_lines = [
+        'nodeIDList = { }', 'nodeIDList["size"] = 4', 'nodeIDList["sizeNotable"] = 3',
+        *[f"nodeIDList[{n}] = {{ index = {i}, size = {sz} }}" for i, (n, sz) in enumerate(((101, 12), (102, 0), (103, 0), (201, 10)))],
+        'nodeIDList["localIdToGlobalId"] = { }',
+        *[f'nodeIDList["localIdToGlobalId"][{jt}][{k}] = {g}' for jt, mp in ((1, (0, 3)), (2, (1, 2)), (5, (4, 5, 6, 7, 8))) for k, g in enumerate(mp)],
+        "return nodeIDList",
+    ]
+    (gd / "Data" / "TimelessJewelData" / "NodeIndexMapping.lua").write_text("\n".join(nim_lines) + "\n", encoding="utf-8")
+
+    eh_bytes = bytes([0, 2, 1, 0, 1, 0, 3, 1, 4, 1, 2, 4, 0, 0, 1])
     (gd / "Data" / "TimelessJewelData" / "ElegantHubris.bin").write_bytes(eh_bytes)
     (gd / "Data" / "TimelessJewelData" / "ElegantHubris.zip").write_bytes(zlib.compress(eh_bytes))
 
@@ -494,7 +331,10 @@ def test_parse_notable_specs_all_formats_and_errors(tmp_path: Path) -> None:
     )
     by_id = {s.id: s for s in specs}
     assert by_id["eternal_notable_crit_2"].primary_weight == 10.0 and not by_id["eternal_notable_crit_2"].required
-    assert by_id["eternal_notable_rarity_1"].required and by_id["eternal_notable_rarity_1"].min_weight == 0.001
+    assert by_id["eternal_notable_rarity_1"].required and by_id["eternal_notable_rarity_1"].min_count == 1
+    assert by_id["eternal_notable_rarity_1"].min_weight == 0.0
+    zero_req, _ = notable_catalog.parse_notable_specs(["eternal_notable_crit_2, 0, 0, required"], "Elegant Hubris", gd)
+    assert zero_req[0].primary_weight == 0.0 and zero_req[0].min_weight == 0.0 and zero_req[0].min_count == 1
     assert by_id["eternal_notable_shock_2"].primary_weight == 3.0
     assert by_id["eternal_notable_dodge_1"].primary_weight == 1.0
 
@@ -614,6 +454,23 @@ def test_flat_and_gv_lut_scan_scoring_scope_and_constraints(tmp_path: Path) -> N
         (100, 85.0), (101, 55.0), (102, 40.0),
     ]
     assert res_gv["candidates"][0]["notableHits"][0]["rolls"] == [35, 4]
+
+    # Zero-weight required filter (`id, 0, 0, required`) must match in both flat LUT and GV LUT
+    res_eh_zr = notable_scan.scan_notables_for_socket(
+        jewel_name="Elegant Hubris", seeds=eh_seeds, socket=61834,
+        raw_notables=["eternal_notable_crit_2, 0, 0, required"],
+        game_dir=gd, tree_nodes=tree, allocated_set={61834, 101, 102}, notable_scope="radius", top_k=10,
+    )
+    assert [c["seed"] for c in res_eh_zr["candidates"]] == [2000, 2060, 2040]
+    assert all(c["lutScore"] == 0.0 and c["hitCount"] >= 1 for c in res_eh_zr["candidates"])
+
+    res_gv_zr = notable_scan.scan_notables_for_socket(
+        jewel_name="Glorious Vanity", seeds=list(range(100, 105)), socket=61834,
+        raw_notables=["vaal_notable_fire_damage_1, 0, 0, required"],
+        game_dir=gd, tree_nodes=tree, allocated_set={61834, 101, 201}, notable_scope="allocated", top_k=5,
+    )
+    assert [c["seed"] for c in res_gv_zr["candidates"]] == [100, 101]
+    assert all(c["lutScore"] == 0.0 and c["hitCount"] == 1 for c in res_gv_zr["candidates"])
 
 
 def test_slim_prng_fallback_and_trade_integration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -741,15 +598,38 @@ def test_slim_prng_fallback_and_trade_integration(tmp_path: Path, monkeypatch: p
     assert "LUT-only mode" in _format_search_markdown(res_lut_only, "CombinedDPS", 5)
 
 
-def test_cli_notable_option_guards_and_docs_fix() -> None:
+def test_cli_notable_option_guards_and_docs_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pob_cli import cli_timeless
+
     runner = CliRunner()
-    assert runner.invoke(main, ["timeless", "search", "--jewel", "Elegant Hubris", "--socket", "61834", "--lut-only"]).exit_code == 2
-    assert runner.invoke(main, ["timeless", "search", "--jewel", "Elegant Hubris", "--socket", "61834", "--lut-candidates", "20"]).exit_code == 2
-    assert runner.invoke(main, ["timeless", "search", "--jewel", "Elegant Hubris", "--socket", "61834", "--notable-scope", "radius"]).exit_code == 2
+    for opt in (["--lut-only"], ["--lut-candidates", "20"], ["--notable-scope", "radius"]):
+        assert runner.invoke(main, ["timeless", "search", "--jewel", "Elegant Hubris", "--socket", "61834", *opt]).exit_code == 2
+
+    errs: list[str] = []
+    monkeypatch.setattr(cli_timeless, "_daemon_call", lambda *_a, **_k: {"code": "C", "xml": "", "pobDir": None})
+    monkeypatch.setattr(cli_timeless, "_echo_stderr_utf8", errs.append)
+
+    def _fake_w16(*_a: Any, **kw: Any) -> dict[str, Any]:
+        b = resources.resolve_worker_budget(kw.get("workers"), 100, avail_bytes=24 * _GB, cpu_count=24)
+        for w in b["warnings"]:
+            if kw.get("progress"):
+                kw["progress"](f"Warning: {w}")
+        return {"jewel": "Lethal Pride", "conqueror": "Kaom", "socket": 61834, "stat": "CombinedDPS", "seedCount": 100, "groupCount": 100, "calculated": 100, "workers": b["workers"], "workerBudget": b, "baseline": {"CombinedDPS": 100, "TotalEHP": 100, "Life": 100}, "outcomes": [], "selfCheck": {"checked": 0, "mismatches": []}, "seconds": 0.1, "removed": []}
+
+    monkeypatch.setattr(cli_timeless, "search", _fake_w16)
+    assert runner.invoke(main, ["timeless", "search", "--jewel", "Lethal Pride", "--socket", "61834", "--workers", "16"]).exit_code == 0
+    assert sum("--workers 16 exceeds safe ceiling" in s for s in errs) == 1
+    errs.clear()
+    assert runner.invoke(main, ["timeless", "search", "--jewel", "Lethal Pride", "--socket", "61834", "--workers", "16", "--json"]).exit_code == 0
+    assert sum("--workers 16 exceeds safe ceiling" in s for s in errs) == 1
+
+    mres = {"jewel": "Elegant Hubris", "conqueror": "Caspiro", "sockets": [61834, 26725], "stat": "CombinedDPS", "workers": 2, "seconds": 0.5, "calculatedTotal": 2, "baseline": {"CombinedDPS": 1000, "TotalEHP": 5000}, "notableScan": {"targets": [], "lutOnly": False}, "topSeeds": [{"socket": 61834, "seeds": [18140], "lutScore": 50.0, "stats": {"CombinedDPS": 1300, "TotalEHP": 5100, "Armour": 9000}, "notableHits": [{"nodeId": 101, "treeNodeName": "Alpha", "allocated": True, "id": "eternal_notable_crit_2", "name": "Brutal Execution"}]}], "socketResults": []}
+    for st, hdr in (("CombinedDPS", "| # | Socket | Seed | LUT Score |"), ("Armour", "| # | Socket | Seed | LUT Score | Armour |")):
+        norm = " ".join(_format_search_markdown(mres, st, 5).split())
+        assert hdr in norm and "Matched Notables" in norm and "Brutal Execution @ Alpha" in norm
 
     ref_doc = (CHECKOUT_ROOT / "skills" / "pob" / "references" / "timeless.md").read_text(encoding="utf-8")
-    assert "filter specific notable mod lines" not in ref_doc
-    assert "--notable" in ref_doc and "--mod" in ref_doc
+    assert "filter specific notable mod lines" not in ref_doc and "--notable" in ref_doc and "--mod" in ref_doc
 
 
 # ---------------------------------------------------------------------------
@@ -857,5 +737,14 @@ def test_real_engine_p1_notable_lut_speed_and_prng_parity() -> None:
         assert [(c["seed"], c["lutScore"]) for c in lua_scan["candidates"]] == [
             (c["seed"], c["lutScore"]) for c in py_scan["candidates"]
         ]
+        # Zero-weight required filter parity between Python flat LUT and LuaJIT PRNG
+        zr_specs, _ = notable_catalog.parse_notable_specs(["eternal_notable_crit_2, 0, 0, required"], "Elegant Hubris", game_dir)
+        py_zr = notable_scan.scan_notables_for_socket(
+            jewel_name="Elegant Hubris", seeds=eh_seeds, socket=61834, raw_notables=["eternal_notable_crit_2, 0, 0, required"],
+            game_dir=game_dir, tree_nodes=tree_nodes, allocated_set=alloc, notable_scope="radius", top_k=5,
+        )
+        lua_zr = notable_scan._scan_via_prng_rpc(w, "Elegant Hubris", 5, eh_seeds, zr_specs, catalog, scope, 5, "zh-CN")
+        assert lua_zr is not None and py_zr["matchedSeeds"] > 0 and lua_zr["matchedSeeds"] == py_zr["matchedSeeds"]
+        assert [c["seed"] for c in lua_zr["candidates"]] == [c["seed"] for c in py_zr["candidates"]]
     finally:
         w.stop()
