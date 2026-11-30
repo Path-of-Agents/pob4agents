@@ -421,7 +421,9 @@ def consume_startup_changelog_notice(
     if cur_key <= seen_key:
         return None
 
-    _mark_seen_best_effort(norm_cur, runtime_dir=runtime_dir)
+    if entries is None and not bundled_changelog_path().is_file():
+        return None
+
     payload = build_changelog_payload(
         since=seen_raw,
         until=norm_cur,
@@ -430,9 +432,9 @@ def consume_startup_changelog_notice(
         entries=entries,
         current_version=norm_cur,
     )
-    if not payload["notes"]:
-        return None
-    return format_changelog_text(payload)
+    rendered = format_changelog_text(payload) if payload["notes"] else None
+    _mark_seen_best_effort(norm_cur, runtime_dir=runtime_dir)
+    return rendered
 
 
 __all__ = [

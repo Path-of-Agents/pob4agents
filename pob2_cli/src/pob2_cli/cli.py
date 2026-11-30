@@ -43,7 +43,18 @@ from .locale_cfg import SUPPORTED_LANGS, get_active_lang, set_active_lang
 
 _LOG = logging.getLogger(__name__)
 _QUIET_CHANGELOG_SUBCOMMANDS: frozenset[str] = frozenset(
-    {"_daemon", "_lua-host", "serve", "stop", "changelog", "bootstrap", "update"}
+    {
+        "_daemon",
+        "_lua-host",
+        "serve",
+        "stop",
+        "changelog",
+        "bootstrap",
+        "update",
+        "export",
+        "import",
+        "save",
+    }
 )
 _TRUTHY_ENV: frozenset[str] = frozenset({"1", "true", "yes", "on"})
 
@@ -90,12 +101,12 @@ _OPTIONAL_SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
 _HIDDEN_LAZY_SUBCOMMANDS: dict[str, tuple[str, str]] = {}
 
 
-def _args_request_json_format(raw_args: list[str] | tuple[str, ...]) -> bool:
+def _args_request_machine_output(raw_args: list[str] | tuple[str, ...]) -> bool:
     for idx, tok in enumerate(raw_args):
         if tok == "--":
             break
         low = tok.lower()
-        if low == "--format=json":
+        if low in ("--format=json", "--compact", "--out", "-o") or low.startswith(("--out=", "-o=")):
             return True
         if low == "--format" and idx + 1 < len(raw_args) and raw_args[idx + 1].lower() == "json":
             return True
@@ -112,11 +123,13 @@ def _maybe_emit_startup_changelog_notice(ctx: click.Context) -> None:
         return
     if ctx_wants_json(ctx):
         return
+    if isinstance(ctx.obj, dict) and (ctx.obj.get("compact") or ctx.obj.get("out") is not None):
+        return
     raw_args = ctx.meta.get("pob2_raw_args")
-    if isinstance(raw_args, (list, tuple)) and _args_request_json_format(raw_args):
+    if isinstance(raw_args, (list, tuple)) and _args_request_machine_output(raw_args):
         return
     active_raw = _RAW_ARGV_VAR.get()
-    if active_raw and _args_request_json_format(active_raw):
+    if active_raw and _args_request_machine_output(active_raw):
         return
 
     seen_path = resolve_runtime_dir() / "changelog_seen.txt"

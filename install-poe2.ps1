@@ -260,17 +260,7 @@ function Extract-Pob2Version([string]$VersionText) {
     return $null
 }
 
-function Get-InstalledPob2Version([string]$ExePath) {
-    if (-not $ExePath -or -not (Test-Path -LiteralPath $ExePath)) { return $null }
-    try {
-        $out = (& $ExePath --version 2>$null) -join "`n"
-        return Extract-Pob2Version $out
-    } catch {
-        return $null
-    }
-}
-
-function Invoke-Pob2ChangelogUtf8([string]$ExePath, [string[]]$CliArgs) {
+function Invoke-Pob2Utf8([string]$ExePath, [string[]]$CliArgs, [int]$TimeoutMs = 15000) {
     if (-not $ExePath -or -not (Test-Path -LiteralPath $ExePath)) { return $null }
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -286,26 +276,46 @@ function Invoke-Pob2ChangelogUtf8([string]$ExePath, [string[]]$CliArgs) {
         $psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"
         $proc = [System.Diagnostics.Process]::Start($psi)
         if ($null -eq $proc) { return $null }
-        $errTask = $proc.StandardError.ReadToEndAsync()
-        $stdout = $proc.StandardOutput.ReadToEnd()
-        $null = $errTask.GetAwaiter().GetResult()
-        $proc.WaitForExit()
-        if ($proc.ExitCode -ne 0) { return $null }
-        return $stdout
+        try {
+            $outTask = $proc.StandardOutput.ReadToEndAsync()
+            $errTask = $proc.StandardError.ReadToEndAsync()
+            if (-not $proc.WaitForExit($TimeoutMs)) {
+                try { $proc.Kill() } catch {}
+                return $null
+            }
+            if ($proc.ExitCode -ne 0) { return $null }
+            $stdout = $outTask.GetAwaiter().GetResult()
+            $null = $errTask.GetAwaiter().GetResult()
+            return $stdout
+        } finally {
+            $proc.Dispose()
+        }
     } catch {
         return $null
     }
 }
 
+function Get-InstalledPob2Version([string]$ExePath) {
+    $out = Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("--version") -TimeoutMs 5000
+    return Extract-Pob2Version $out
+}
+
 function Show-PostInstallChangelog([string]$ExePath, [string]$PrevVer, [string]$NewVer) {
     if ($PrevVer -and $NewVer -and ($PrevVer -ne $NewVer)) {
-        $notes = Invoke-Pob2ChangelogUtf8 -ExePath $ExePath -CliArgs @("changelog", "--since", $PrevVer, "--announced-only", "--mark-seen")
+        $notes = Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("changelog", "--since", $PrevVer, "--announced-only", "--mark-seen") -TimeoutMs 15000
         if ($notes -and $notes.Contains("--- BEGIN USER RELEASE NOTES ---")) {
-            Write-Host ""
-            Write-Host ($notes.Trim())
+            $prevEnc = $null
+            try { $prevEnc = [Console]::OutputEncoding } catch {}
+            try {
+                try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+                Write-Host ""
+                Write-Host ($notes.Trim())
+            } finally {
+                if ($null -ne $prevEnc) { try { [Console]::OutputEncoding = $prevEnc } catch {} }
+            }
         }
     } else {
-        $null = Invoke-Pob2ChangelogUtf8 -ExePath $ExePath -CliArgs @("changelog", "--mark-seen")
+        $null = Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("changelog", "--mark-seen") -TimeoutMs 15000
     }
 }
 
@@ -354,6 +364,7 @@ if ($SelfTest) {
     if (-not $badSrcRejected) { throw "Source self-test: invalid POB2_SOURCE was accepted" }
     if ((Extract-Pob2Version "pob2, version 0.1.0") -ne "0.1.0") { throw "Version self-test: basic semver extraction failed" }
     if ((Extract-Pob2Version "pob2, version 10.2.3-rc.1") -ne "10.2.3-rc.1") { throw "Version self-test: multi-digit prerelease extraction failed" }
+    if ((Extract-Pob2Version "pob2, version 0.1.0-rc.1.2.3") -ne "0.1.0-rc.1.2.3") { throw "Version self-test: dotted prerelease extraction failed" }
     if ((Extract-Pob2Version "poe2-v0.2.0") -ne "0.2.0") { throw "Version self-test: poe2-v tag extraction failed" }
     if ($null -ne (Extract-Pob2Version "no version")) { throw "Version self-test: non-version text unexpectedly matched" }
     Write-Host "Ed25519 + mirror + source self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."

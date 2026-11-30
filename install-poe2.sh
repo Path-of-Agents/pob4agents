@@ -110,7 +110,7 @@ sha256_of() {
 }
 
 extract_pob2_version() { # version-output
-  printf '%s\n' "$1" | sed -nE 's/^(.*[^0-9])?(poe2-)?v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?).*$/\3/p' | head -n 1
+  printf '%s\n' "$1" | { grep -oE '(poe2-)?v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' || true; } | head -n 1 | sed -E 's/^(poe2-)?v?//'
 }
 
 detect_existing_pob2_version() {
@@ -296,6 +296,7 @@ self_test() {
   fi
   [ "$(extract_pob2_version "pob2, version 0.1.0")" = "0.1.0" ] || die "Version self-test: basic semver extraction failed."
   [ "$(extract_pob2_version "pob2, version 10.2.3-rc.1")" = "10.2.3-rc.1" ] || die "Version self-test: multi-digit prerelease extraction failed."
+  [ "$(extract_pob2_version "pob2, version 0.1.0-rc.1.2.3")" = "0.1.0-rc.1.2.3" ] || die "Version self-test: dotted prerelease extraction failed."
   [ "$(extract_pob2_version "poe2-v0.2.0")" = "0.2.0" ] || die "Version self-test: poe2-v tag extraction failed."
   say "Ed25519 + mirror + source self-test passed."
 }

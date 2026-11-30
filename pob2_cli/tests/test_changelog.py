@@ -198,6 +198,87 @@ def test_watermark_lifecycle_unit(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert seen_file.read_text(encoding="utf-8").strip() == "0.1.0"
 
 
+def test_watermark_not_advanced_on_missing_bundled_file_or_payload_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("POB2_NO_CHANGELOG_NOTICE", raising=False)
+    seen_file = tmp_path / "changelog_seen.txt"
+    seen_file.write_text("0.1.0\n", encoding="utf-8")
+
+    # Missing bundled CHANGELOG.md must return None WITHOUT advancing watermark
+    monkeypatch.setattr(cl, "bundled_changelog_path", lambda: tmp_path / "missing_changelog.md")
+    assert cl.consume_startup_changelog_notice(current_version="0.1.2", runtime_dir=tmp_path) is None
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.1.0"
+    monkeypatch.undo()
+
+    # Failure inside build_changelog_payload must NOT advance watermark
+    def _boom_payload(**_kw: object) -> cl.ChangelogPayload:
+        raise RuntimeError("simulated parse failure")
+
+    monkeypatch.setattr(cl, "build_changelog_payload", _boom_payload)
+    with pytest.raises(RuntimeError, match="simulated parse failure"):
+        cl.consume_startup_changelog_notice(current_version="0.1.2", runtime_dir=tmp_path)
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.1.0"
+
+
+def test_cli_startup_hook_skips_export_import_out_and_compact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pob2_cli import cli_build_io
+
+    monkeypatch.setenv("POB2_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("POB2_LANG", "en")
+    monkeypatch.delenv("POB2_NO_CHANGELOG_NOTICE", raising=False)
+    seen_file = tmp_path / "changelog_seen.txt"
+    seen_file.write_text("0.0.9\n", encoding="utf-8")
+    runner = CliRunner()
+
+    # 1. `export` is quiet: clean stdout, zero release notes, watermark untouched
+    monkeypatch.setattr(
+        cli_build_io,
+        "daemon_call_cli",
+        lambda _action, _params=None, **_kw: {"code": "FAKE_SHARE_CODE"},
+    )
+    r_exp = runner.invoke(cli.main, ["export"])
+    assert r_exp.exit_code == 0, r_exp.output
+    assert r_exp.stdout.strip() == "FAKE_SHARE_CODE"
+    assert cl.BEGIN_RELEASE_NOTES_MARKER not in r_exp.stdout
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.0.9"
+
+    # 2. `import` is quiet: clean XML stdout, zero release notes, watermark untouched
+    sample_xml = '<PathOfBuilding2><Build level="1"/></PathOfBuilding2>'
+    sample_file = tmp_path / "build.xml"
+    sample_file.write_text(sample_xml, encoding="utf-8")
+    r_imp = runner.invoke(cli.main, ["import", str(sample_file)])
+    assert r_imp.exit_code == 0, r_imp.output
+    assert r_imp.stdout.strip() == sample_xml
+    assert cl.BEGIN_RELEASE_NOTES_MARKER not in r_imp.stdout
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.0.9"
+    assert "save" in cli._QUIET_CHANGELOG_SUBCOMMANDS
+
+    # 3. `--out`, `--out=*`, `-o`, and `--compact` skip notice and preserve watermark
+    out_file_1 = tmp_path / "about1.txt"
+    r_out1 = runner.invoke(cli.main, ["about", "--out", str(out_file_1)])
+    assert r_out1.exit_code == 0, r_out1.output
+    assert cl.BEGIN_RELEASE_NOTES_MARKER not in r_out1.stdout
+    assert cl.BEGIN_RELEASE_NOTES_MARKER not in out_file_1.read_text(encoding="utf-8")
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.0.9"
+
+    out_file_2 = tmp_path / "about2.txt"
+    r_out2 = runner.invoke(cli.main, ["about", f"--out={out_file_2}"])
+    assert r_out2.exit_code == 0, r_out2.output
+    assert cl.BEGIN_RELEASE_NOTES_MARKER not in r_out2.stdout
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.0.9"
+
+    r_compact = runner.invoke(cli.main, ["about", "--compact"])
+    assert r_compact.exit_code == 0, r_compact.output
+    assert cl.BEGIN_RELEASE_NOTES_MARKER not in r_compact.stdout
+    assert seen_file.read_text(encoding="utf-8").strip() == "0.0.9"
+
+    assert cli._args_request_machine_output(["about", "-o", "out.txt"]) is True
+    assert cli._args_request_machine_output(["about", "--", "--out", "ignored"]) is False
+
+
 def test_cli_startup_hook_respects_json_quiet_errors_and_env(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
