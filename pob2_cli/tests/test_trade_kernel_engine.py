@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +72,8 @@ def run_trade_kernel_checks(worker: Any) -> None:
     assert not auto.get("error"), auto.get("error")
     assert len(_weights(auto)) >= 2
     assert auto.get("autoFullDps") is True
-    assert auto.get("fullDpsSkills")
+    assert auto["stat"] == "FullDPS"
+    assert sorted(auto["fullDpsSkills"]) == ["Second", "Strike"]
     assert stat_drift(before, worker.call("get_stats", {})["stats"]) == []
     groups = worker.call("list_skills", {})["groups"]
     assert not any(g.get("includeInFullDPS") for g in groups)
@@ -89,7 +89,6 @@ def run_trade_kernel_checks(worker: Any) -> None:
         worker.call("trade_generate_query", {"slotName": "Ring 1"})
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows live PoB2 trade query generation")
 def test_live_trade_generate_query_weights_full_dps_and_restores(tmp_path: Path) -> None:
     eng, data_dir = _engine_env()
     if eng is None:
