@@ -29,7 +29,11 @@ local function pick_power_stat(build, preferred)
 		local full = find_power_stat("FullDPS")
 		if full then return full end
 	end
-	return find_power_stat("CombinedDPS") or find_power_stat("TotalEHP")
+	local fallback = find_power_stat("CombinedDPS") or find_power_stat("TotalEHP")
+	if not fallback then
+		error("PoB2 data.powerStatList has no FullDPS, CombinedDPS or TotalEHP entry to weight by", 0)
+	end
+	return fallback
 end
 
 local function build_stat_weights(build, params)
@@ -90,8 +94,9 @@ local function get_generator(build, league)
 		tqg = H.make_obj("TradeQueryGenerator", stub)
 		M._cached_tqg = tqg
 	end
-	-- Never inherit price/level caps from a previous call.
+	-- Never inherit price/level caps, a half-run calculation or a callback from a previous call.
 	tqg.lastMaxPrice, tqg.lastMaxPriceTypeIndex, tqg.lastMaxLevel = nil, nil, nil
+	tqg.calcContext, tqg.requesterCallback, tqg.requesterContext = {}, nil, nil
 	return tqg
 end
 

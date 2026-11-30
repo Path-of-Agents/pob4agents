@@ -80,7 +80,7 @@ def trade_group() -> None:
 @click.option(
     "--slot", required=True, help="Equipped PoE2 slot to find upgrades for (e.g. Helmet, Ring 1, Amulet)."
 )
-@click.option("--league", default=None, help="trade2 league (default: current softcore league).")
+@click.option("--league", default=None, help="trade2 league (default: current softcore league, looked up online).")
 @click.option("--stat", default=None, help="PoB2 power stat to weight by (default: FullDPS/CombinedDPS).")
 @click.option(
     "--ehp-weight",
@@ -119,7 +119,7 @@ def trade_group() -> None:
     default=None,
     help="Minimum weighted sum (default: none, results are only sorted by weight).",
 )
-@click.option("--no-check", is_flag=True, default=False, help="Skip the anonymous listing-count check.")
+@click.option("--no-check", is_flag=True, default=False, help="Skip the anonymous listing-count check (with --league, no network at all).")
 @target_option(allow_slot_alias=False)
 @output_options
 @click.pass_context
@@ -159,9 +159,12 @@ def cmd_trade_link(
     if gen.get("error") or not gen.get("queryJson"):
         reason = gen.get("error") or "empty query"
         raise DaemonRequestError(f"PoB2 could not generate a trade query for {canon_slot}: {reason}")
-    body = weighted_body(
-        as_obj(json.loads(str(gen["queryJson"]))), max_filters=max_filters, min_weight=min_weight
-    )
+    try:
+        body = weighted_body(
+            as_obj(json.loads(str(gen["queryJson"]))), max_filters=max_filters, min_weight=min_weight
+        )
+    except ValueError as exc:
+        raise DaemonRequestError(f"PoB2 could not generate a trade query for {canon_slot}: {exc}") from exc
     apply_trade_filters(body, status=status, budget=budget, currency=currency)
     warnings = [league_warning] if league_warning else []
     candidates: int | None = None

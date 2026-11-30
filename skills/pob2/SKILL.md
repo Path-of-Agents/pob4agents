@@ -54,6 +54,8 @@ pob2 spirit [--budget 220] [--apply]                          # Discrete Spirit 
 pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--status securable|online|any] [--min-weight W] [--no-check]
 #   PoB2 weights (total DPS of all enabled skills if none ticked for Full DPS) -> trade2 `?q=` link sorted by weight (no minimum by default);
 #   an anonymous count search first checks listings exist. Open in a browser logged in to pathofexile.com.
+#   Network: league lookup (no --league) + count check (no --no-check); `--league L --no-check` stays local.
+#   Generation runs in the daemon and blocks other calls on that slot until done (seconds; longer on big builds).
 ```
 
 ### PoE2 `0.5.5` Crafting Solver (Always use `--want`, NEVER `--target`)

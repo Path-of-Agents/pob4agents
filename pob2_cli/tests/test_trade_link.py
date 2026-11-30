@@ -7,6 +7,7 @@ import json
 from urllib.parse import unquote
 
 import httpx
+import pytest
 
 from pob2_cli.trade import (
     JsonObj,
@@ -124,6 +125,16 @@ def test_fetch_current_league_falls_back_to_standard() -> None:
     league, warning = fetch_current_league(transport=httpx.MockTransport(boom))
     assert league == "Standard"
     assert warning and "--league" in warning
+
+
+def test_weighted_body_rejects_query_without_weight_group() -> None:
+    query: JsonObj = json.loads(json.dumps(_POB_QUERY))
+    query["query"]["stats"][0]["type"] = "and"  # type: ignore[index]
+    with pytest.raises(ValueError, match="weighted stat group"):
+        weighted_body(query, max_filters=3)
+    query["query"]["stats"] = []  # type: ignore[index]
+    with pytest.raises(ValueError, match="no stat group"):
+        weighted_body(query, max_filters=3)
 
 
 def test_weighted_body_keeps_explicit_min_weight() -> None:

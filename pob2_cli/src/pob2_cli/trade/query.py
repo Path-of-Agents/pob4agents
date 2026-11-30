@@ -40,16 +40,19 @@ def weighted_body(pob_query: JsonObj, *, max_filters: int, min_weight: float | N
 
     PoB2's own minimum (half the equipped item's weighted gain) can exceed anything on sale when one
     slot carries the build, and a browser link cannot lower it like PoB2's API search does, so the
-    minimum is dropped unless ``min_weight`` is given.
+    minimum is dropped unless ``min_weight`` is given. Raises ``ValueError`` when the first stat group
+    is not a ``weight`` group, since the link would then not sort by PoB2's weights.
     """
     body = copy.deepcopy(pob_query)
     body.pop("engine", None)
     query = as_obj(body.get("query"))
     body["query"] = query
     groups = [g for g in _stat_groups(body) if as_list(g.get("filters"))]
-    if groups and groups[0].get("type") == "weight":
-        groups[0]["filters"] = as_list(groups[0].get("filters"))[: max(1, max_filters)]
-        groups[0]["value"] = {"min": min_weight} if min_weight is not None else {}
+    if not groups or groups[0].get("type") != "weight":
+        found = groups[0].get("type") if groups else "no stat group"
+        raise ValueError(f"PoB2 query has no weighted stat group first (found: {found})")
+    groups[0]["filters"] = as_list(groups[0].get("filters"))[: max(1, max_filters)]
+    groups[0]["value"] = {"min": min_weight} if min_weight is not None else {}
     query["stats"] = groups
     body["sort"] = {"statgroup.0": "desc"}
     return body
