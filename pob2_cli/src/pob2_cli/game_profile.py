@@ -62,6 +62,7 @@ ENV_DAEMON_PORT: str = "POB2_DAEMON_PORT"
 ENV_DAEMON_IDLE_SEC: str = "POB2_DAEMON_IDLE_SEC"
 ENV_OAUTH_CLIENT_ID: str = "POB2_OAUTH_CLIENT_ID"
 ENV_TEST_PERF_SLACK: str = "POB2_TEST_PERF_SLACK"
+ENV_NO_CHANGELOG_NOTICE: str = "POB2_NO_CHANGELOG_NOTICE"
 
 # PoE2 0.5.5 non-contiguous class integer IDs (TreeData/0_5/tree.lua -> PassiveTree.lua)
 POE2_CLASS_IDS: tuple[int, ...] = (1, 2, 6, 7, 8, 9, 10, 11)
@@ -105,6 +106,7 @@ __all__ = [
     "ENV_LANG",
     "ENV_LEGACY_DIR",
     "ENV_LUAJIT",
+    "ENV_NO_CHANGELOG_NOTICE",
     "ENV_OAUTH_CLIENT_ID",
     "ENV_OFFLINE",
     "ENV_PROXY",

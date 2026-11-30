@@ -22,6 +22,28 @@ from .paths import (
 )
 
 _BOOTSTRAP_EXPORTS: frozenset[str] = frozenset({"_apply_staged_files_with_gate", "bootstrap_engine"})
+_CHANGELOG_EXPORTS: frozenset[str] = frozenset(
+    {
+        "ANNOUNCE_MARKER",
+        "BEGIN_RELEASE_NOTES_MARKER",
+        "CHANGELOG_SEEN_FILENAME",
+        "END_RELEASE_NOTES_MARKER",
+        "RELEASES_URL",
+        "ChangelogEntry",
+        "ChangelogNoteDict",
+        "ChangelogPayload",
+        "build_changelog_payload",
+        "bundled_changelog_path",
+        "changelog_seen_path",
+        "consume_startup_changelog_notice",
+        "format_changelog_text",
+        "load_changelog",
+        "mark_changelog_seen",
+        "normalize_version",
+        "parse_changelog",
+        "parse_version_key",
+    }
+)
 _CONSTANTS_EXPORTS: frozenset[str] = frozenset(
     {
         "_ASSET_TIMEOUT_SPEC",
@@ -130,6 +152,8 @@ _STATE_EXPORTS: frozenset[str] = frozenset(
 def __getattr__(name: str) -> Any:
     if name in _BOOTSTRAP_EXPORTS:
         from . import bootstrap as _mod
+    elif name in _CHANGELOG_EXPORTS:
+        from . import changelog as _mod
     elif name in _CONSTANTS_EXPORTS:
         from . import constants as _mod
     elif name in _ENGINE_LOCK_EXPORTS:
@@ -161,7 +185,11 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "ALLOWED_RELEASE_ASSET_EXTS",
+    "ANNOUNCE_MARKER",
     "ASSET_MAX_RETRIES",
+    "BEGIN_RELEASE_NOTES_MARKER",
+    "CHANGELOG_SEEN_FILENAME",
+    "END_RELEASE_NOTES_MARKER",
     "GITHUB_MIRROR_PREFIXES",
     "OK_STATES",
     "POB2_CHANNEL_JSON_URL",
@@ -181,6 +209,7 @@ __all__ = [
     "POSIX_LUAUTF8_TAG",
     "POSIX_LUAUTF8_TARBALL_SHA256",
     "POSIX_LUAUTF8_TARBALL_URL",
+    "RELEASES_URL",
     "RELEASE_PUBLIC_KEYS",
     "RELEASE_SOURCES",
     "STATE_BOOTSTRAP_MISSING",
@@ -193,6 +222,9 @@ __all__ = [
     "_ASSET_TIMEOUT_SPEC",
     "_AUTO_CHECK_TIMEOUT_SPEC",
     "_CHECK_TIMEOUT_SPEC",
+    "ChangelogEntry",
+    "ChangelogNoteDict",
+    "ChangelogPayload",
     "EngineBusyError",
     "EngineGateError",
     "EngineLockError",
@@ -218,9 +250,13 @@ __all__ = [
     "_try_download_prebuilt_posix_runtime",
     "asset_url",
     "bootstrap_engine",
+    "build_changelog_payload",
     "build_engine_command",
     "build_manifest_file_url",
+    "bundled_changelog_path",
+    "changelog_seen_path",
     "check_and_apply_updates",
+    "consume_startup_changelog_notice",
     "detect_local_versions",
     "detect_source_checkout_root",
     "diff_pob_manifest",
@@ -229,6 +265,7 @@ __all__ = [
     "ensure_posix_runtime",
     "fetch_pob_manifest_remote",
     "fetch_pobtools_latest_info",
+    "format_changelog_text",
     "format_stderr_update_alert",
     "get_bundled_headless_runner_path",
     "get_posix_platform_tag",
@@ -241,9 +278,14 @@ __all__ = [
     "is_valid_engine_dir",
     "is_windows",
     "latest_release_tag",
+    "load_changelog",
     "load_update_state",
+    "mark_changelog_seen",
+    "normalize_version",
+    "parse_changelog",
     "parse_pob_manifest",
     "parse_version",
+    "parse_version_key",
     "posix_runtime_is_current",
     "probe_engine_gate",
     "recover_idle_engine",

@@ -252,6 +252,63 @@ function ConvertFrom-Hex([string]$Hex) {
     return , $bytes
 }
 
+function Extract-Pob2Version([string]$VersionText) {
+    if (-not $VersionText) { return $null }
+    if ($VersionText -match '(?:^|[^0-9])(?:poe2-)?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)') {
+        return $Matches[1]
+    }
+    return $null
+}
+
+function Get-InstalledPob2Version([string]$ExePath) {
+    if (-not $ExePath -or -not (Test-Path -LiteralPath $ExePath)) { return $null }
+    try {
+        $out = (& $ExePath --version 2>$null) -join "`n"
+        return Extract-Pob2Version $out
+    } catch {
+        return $null
+    }
+}
+
+function Invoke-Pob2ChangelogUtf8([string]$ExePath, [string[]]$CliArgs) {
+    if (-not $ExePath -or -not (Test-Path -LiteralPath $ExePath)) { return $null }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $ExePath
+        $psi.Arguments = ($CliArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join " "
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+        $psi.EnvironmentVariables["PYTHONUTF8"] = "1"
+        $psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        if ($null -eq $proc) { return $null }
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $stdout = $proc.StandardOutput.ReadToEnd()
+        $null = $errTask.GetAwaiter().GetResult()
+        $proc.WaitForExit()
+        if ($proc.ExitCode -ne 0) { return $null }
+        return $stdout
+    } catch {
+        return $null
+    }
+}
+
+function Show-PostInstallChangelog([string]$ExePath, [string]$PrevVer, [string]$NewVer) {
+    if ($PrevVer -and $NewVer -and ($PrevVer -ne $NewVer)) {
+        $notes = Invoke-Pob2ChangelogUtf8 -ExePath $ExePath -CliArgs @("changelog", "--since", $PrevVer, "--announced-only", "--mark-seen")
+        if ($notes -and $notes.Contains("--- BEGIN USER RELEASE NOTES ---")) {
+            Write-Host ""
+            Write-Host ($notes.Trim())
+        }
+    } else {
+        $null = Invoke-Pob2ChangelogUtf8 -ExePath $ExePath -CliArgs @("changelog", "--mark-seen")
+    }
+}
+
 if ($SelfTest) {
     # RFC 8032 section 7.1, TEST 1..3: public key, message, signature.
     $vectors = @(
@@ -295,6 +352,10 @@ if ($SelfTest) {
     $badSrcRejected = $false
     try { $null = Resolve-ReleaseSource "gitlab" } catch { $badSrcRejected = $true }
     if (-not $badSrcRejected) { throw "Source self-test: invalid POB2_SOURCE was accepted" }
+    if ((Extract-Pob2Version "pob2, version 0.1.0") -ne "0.1.0") { throw "Version self-test: basic semver extraction failed" }
+    if ((Extract-Pob2Version "pob2, version 10.2.3-rc.1") -ne "10.2.3-rc.1") { throw "Version self-test: multi-digit prerelease extraction failed" }
+    if ((Extract-Pob2Version "poe2-v0.2.0") -ne "0.2.0") { throw "Version self-test: poe2-v tag extraction failed" }
+    if ($null -ne (Extract-Pob2Version "no version")) { throw "Version self-test: non-version text unexpectedly matched" }
     Write-Host "Ed25519 + mirror + source self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
@@ -374,8 +435,10 @@ try {
         throw "Invalid archive layout: pob2.exe not found in $AssetName."
     }
 
+    $PrevVersion = $null
     $ExistingExe = Join-Path $InstallDir "pob2.exe"
     if (Test-Path -LiteralPath $ExistingExe) {
+        $PrevVersion = Get-InstalledPob2Version $ExistingExe
         Write-Host "Stopping existing pob2 daemon ($ExistingExe) before upgrading ..."
         try { & $ExistingExe stop 2>$null | Out-Null } catch {}
         Start-Sleep -Milliseconds 300
@@ -437,7 +500,8 @@ try {
     }
 
     $InstalledExe = Join-Path $InstallDir "pob2.exe"
-    $VerOut = & $InstalledExe --version
+    $VerOut = (& $InstalledExe --version) -join "`n"
+    $NewVersion = Extract-Pob2Version $VerOut
     Write-Host ""
     Write-Host "Installed successfully: $VerOut ($InstalledExe)"
     Write-Host "Next steps:"
@@ -446,6 +510,7 @@ try {
     Write-Host "       pob2 bootstrap"
     Write-Host "       pob2 bootstrap --proxy http://127.0.0.1:7890"
     Write-Host "  3. Verify with: pob2 about --json && pob2 status"
+    Show-PostInstallChangelog -ExePath $InstalledExe -PrevVer $PrevVersion -NewVer $NewVersion
 } finally {
     if (Test-Path -LiteralPath $TempDir) {
         Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue

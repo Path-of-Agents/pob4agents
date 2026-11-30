@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """PyInstaller --onedir spec for standalone ``pob2`` on Windows, macOS, and Linux.
 
-Bundles ``pob2_cli/lua/*.lua``, ``pob2_cli/data/*.{json,json.gz}``, ``ATTRIBUTION.md``, and all
+Bundles ``pob2_cli/lua/*.lua``, ``pob2_cli/data/*.{json,json.gz,md}``, ``ATTRIBUTION.md``, and all
 ``pob2_cli`` CLI/subpackage hidden imports. On macOS and Linux, set ``POB2_BUNDLE_RUNTIME`` to a
 directory holding ``bin/luajit`` and ``bin/lua-utf8.so`` (from ``build_posix_runtime.sh``) to
 embed the pinned 2460b3f LuaJIT runtime inside the standalone archive.
@@ -37,6 +37,7 @@ _LUA_ASSETS = (
     "zh_translate.lua",
 )
 _DATA_ASSETS = (
+    "CHANGELOG.md",
     "mechanics_facts.json",
     "modsview_weights.json.gz",
     "poe2_craft_l10n.json.gz",
@@ -48,6 +49,7 @@ _DATA_ASSETS = (
 _CLI_MODULES = (
     "pob2_cli.cli",
     "pob2_cli.cli_build_io",
+    "pob2_cli.cli_changelog",
     "pob2_cli.cli_common",
     "pob2_cli.cli_craft",
     "pob2_cli.cli_errors",

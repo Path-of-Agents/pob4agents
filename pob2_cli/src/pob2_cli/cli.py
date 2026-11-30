@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import logging
 import os
 import sys
 from typing import Any
@@ -24,8 +25,10 @@ import click
 
 from . import __version__
 from .cli_common import Pob2Group, ctx_wants_json, echo_utf8, emit_output, output_options
+from .cli_errors import _RAW_ARGV_VAR
 from .game_profile import (
     CLI_NAME,
+    ENV_NO_CHANGELOG_NOTICE,
     ENV_OFFLINE,
     GAME_ID,
     GAME_NAME,
@@ -38,9 +41,16 @@ from .game_profile import (
 )
 from .locale_cfg import SUPPORTED_LANGS, get_active_lang, set_active_lang
 
+_LOG = logging.getLogger(__name__)
+_QUIET_CHANGELOG_SUBCOMMANDS: frozenset[str] = frozenset(
+    {"_daemon", "_lua-host", "serve", "stop", "changelog", "bootstrap", "update"}
+)
+_TRUTHY_ENV: frozenset[str] = frozenset({"1", "true", "yes", "on"})
+
 # Core engine/lifecycle subcommands registered lazily (must exist when listed here).
 _LAZY_SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
     "help": (".cli_help", "cmd_help", "Show compact 1-screen PoE2 CLI cheat-sheet (--brief) or command help."),
+    "changelog": (".cli_changelog", "cmd_changelog", "Show bundled bilingual PoE2 release notes and seen watermark."),
     "bootstrap": (".cli_lifecycle", "cmd_bootstrap", "Install or seed the headless PoB2 Slim LuaJIT engine."),
     "status": (".cli_lifecycle", "cmd_status", "Show PoB2 daemon status, capabilities, and loaded slots."),
     "stop": (".cli_lifecycle", "cmd_stop", "Stop the running local PoB2 daemon cleanly."),
@@ -78,6 +88,51 @@ _OPTIONAL_SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
 }
 
 _HIDDEN_LAZY_SUBCOMMANDS: dict[str, tuple[str, str]] = {}
+
+
+def _args_request_json_format(raw_args: list[str] | tuple[str, ...]) -> bool:
+    for idx, tok in enumerate(raw_args):
+        if tok == "--":
+            break
+        low = tok.lower()
+        if low == "--format=json":
+            return True
+        if low == "--format" and idx + 1 < len(raw_args) and raw_args[idx + 1].lower() == "json":
+            return True
+    return False
+
+
+def _maybe_emit_startup_changelog_notice(ctx: click.Context) -> None:
+    if ctx.parent is not None or ctx.resilient_parsing:
+        return
+    sub = ctx.invoked_subcommand
+    if not sub or sub in _QUIET_CHANGELOG_SUBCOMMANDS:
+        return
+    if os.environ.get(ENV_NO_CHANGELOG_NOTICE, "").strip().lower() in _TRUTHY_ENV:
+        return
+    if ctx_wants_json(ctx):
+        return
+    raw_args = ctx.meta.get("pob2_raw_args")
+    if isinstance(raw_args, (list, tuple)) and _args_request_json_format(raw_args):
+        return
+    active_raw = _RAW_ARGV_VAR.get()
+    if active_raw and _args_request_json_format(active_raw):
+        return
+
+    seen_path = resolve_runtime_dir() / "changelog_seen.txt"
+    if seen_path.is_file():
+        try:
+            if seen_path.read_text(encoding="utf-8", errors="replace").strip() == __version__:
+                return
+        except OSError as exc:
+            _LOG.debug("Could not read changelog watermark %s: %s", seen_path, exc)
+            return
+
+    from .updater.changelog import consume_startup_changelog_notice
+
+    notice = consume_startup_changelog_notice(current_version=__version__)
+    if notice:
+        echo_utf8("\n" + notice)
 
 
 def _module_exists(mod_path: str) -> bool:
@@ -165,6 +220,11 @@ class ExtensibleLazyGroup(Pob2Group):
                 rows.append((subcommand, help_text))
             with formatter.section("Commands"):
                 formatter.write_dl(rows)
+
+    def invoke(self, ctx: click.Context) -> object:
+        result = super().invoke(ctx)
+        _maybe_emit_startup_changelog_notice(ctx)
+        return result
 
 
 @click.group(

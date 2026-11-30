@@ -52,7 +52,7 @@ version = { attr = "pob2_cli.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-pob2_cli = ["data/*.json", "data/*.json.gz", "lua/*.lua"]
+pob2_cli = ["data/*.json", "data/*.json.gz", "data/*.md", "lua/*.lua"]
 
 [tool.ruff]
 src = ["src"]
@@ -90,6 +90,7 @@ include = [
     "src/pob2_cli/game_data/fact_cards.py",
     "src/pob2_cli/importers/url_guard.py",
     "src/pob2_cli/importers/wegame_stat_patterns.py",
+    "src/pob2_cli/updater/changelog.py",
     "src/pob2_cli/updater/paths.py",
     "src/pob2_cli/updater/releases.py",
     "src/pob2_cli/updater/signature.py",

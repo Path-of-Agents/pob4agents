@@ -114,7 +114,7 @@ def check_spec_sync(
     actual_lua = {f.name for f in lua_dir.glob("*.lua")} if lua_dir.is_dir() else set()
     data_dir = pkg_root / "data"
     actual_data = (
-        {f.name for f in data_dir.iterdir() if f.is_file() and f.name.endswith((".json", ".json.gz", ".lua.gz"))}
+        {f.name for f in data_dir.iterdir() if f.is_file() and f.name.endswith((".json", ".json.gz", ".lua.gz", ".md"))}
         if data_dir.is_dir()
         else set()
     )

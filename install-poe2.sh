@@ -109,6 +109,44 @@ sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+extract_pob2_version() { # version-output
+  printf '%s\n' "$1" | sed -nE 's/^(.*[^0-9])?(poe2-)?v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?).*$/\3/p' | head -n 1
+}
+
+detect_existing_pob2_version() {
+  local install_dir bin_dir cand ver_out extracted
+  install_dir="${POB2_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pob24agents/bin}"
+  bin_dir="${POB2_BIN_DIR:-$HOME/.local/bin}"
+  for cand in "$install_dir/pob2" "$bin_dir/pob2" "$(command -v pob2 2>/dev/null || true)"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+      ver_out="$("$cand" --version 2>/dev/null || true)"
+      extracted="$(extract_pob2_version "$ver_out")"
+      if [ -n "$extracted" ]; then
+        printf '%s' "$extracted"
+        return 0
+      fi
+    fi
+  done
+  return 0
+}
+
+handle_post_install_changelog() { # installed-bin prev-version
+  local bin_path="$1" prev_ver="$2" new_ver_out new_ver notes
+  [ -n "$bin_path" ] && [ -x "$bin_path" ] || return 0
+  new_ver_out="$("$bin_path" --version 2>/dev/null || true)"
+  new_ver="$(extract_pob2_version "$new_ver_out")"
+  if [ -n "$prev_ver" ] && [ -n "$new_ver" ] && [ "$prev_ver" != "$new_ver" ]; then
+    notes="$(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 "$bin_path" changelog --since "$prev_ver" --announced-only --mark-seen 2>/dev/null || true)"
+    case "$notes" in
+      *"--- BEGIN USER RELEASE NOTES ---"*)
+        printf '\n%s\n' "$notes"
+        ;;
+    esac
+  else
+    PYTHONUTF8=1 PYTHONIOENCODING=utf-8 "$bin_path" changelog --mark-seen >/dev/null 2>&1 || true
+  fi
+}
+
 # --- Ed25519 (RFC 8032) ------------------------------------------------------------------------
 
 PY_ED25519='
@@ -256,6 +294,9 @@ self_test() {
   if (resolve_release_source "gitlab" >/dev/null 2>&1); then
     die "Source self-test: invalid POB2_SOURCE was accepted."
   fi
+  [ "$(extract_pob2_version "pob2, version 0.1.0")" = "0.1.0" ] || die "Version self-test: basic semver extraction failed."
+  [ "$(extract_pob2_version "pob2, version 10.2.3-rc.1")" = "10.2.3-rc.1" ] || die "Version self-test: multi-digit prerelease extraction failed."
+  [ "$(extract_pob2_version "poe2-v0.2.0")" = "0.2.0" ] || die "Version self-test: poe2-v tag extraction failed."
   say "Ed25519 + mirror + source self-test passed."
 }
 
@@ -385,12 +426,15 @@ main() {
     esac
   done
   command -v curl >/dev/null 2>&1 || die "curl is required."
-  local source
+  local source prev_version installed_bin
   source="$(resolve_release_source "$cli_source")"
+  prev_version="$(detect_existing_pob2_version)"
 
   if [ -n "${POB2_BRANCH:-}" ]; then
     say "Installing $REPO@$POB2_BRANCH (pob2_cli) from source."
     install_python_package "git+https://github.com/$REPO.git@$POB2_BRANCH#subdirectory=pob2_cli"
+    installed_bin="$(command -v pob2 2>/dev/null || printf '%s' "${POB2_BIN_DIR:-$HOME/.local/bin}/pob2")"
+    handle_post_install_changelog "$installed_bin" "$prev_version"
     return
   fi
 
@@ -448,8 +492,10 @@ main() {
       rc=0
       install_build "$tmp/$name" || rc=$?
       if [ "$rc" -eq 0 ]; then
+        installed_bin="${POB2_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pob24agents/bin}/pob2"
         say ""
         say "Next step, once: pob2 bootstrap   (uses POB2_GITHUB_MIRROR if set; or pass --proxy http://127.0.0.1:7890)"
+        handle_post_install_changelog "$installed_bin" "$prev_version"
         return
       fi
       [ "$rc" -eq 1 ] || die "Could not put the new build in place; the previous install was left as it was."
@@ -475,6 +521,8 @@ main() {
   fi
   say ""
   say "Next step, once: pob2 bootstrap   (uses POB2_GITHUB_MIRROR if set; or pass --proxy http://127.0.0.1:7890)"
+  installed_bin="$(command -v pob2 2>/dev/null || printf '%s' "${POB2_BIN_DIR:-$HOME/.local/bin}/pob2")"
+  handle_post_install_changelog "$installed_bin" "$prev_version"
 }
 
 main "$@"

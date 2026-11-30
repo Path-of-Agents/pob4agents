@@ -58,6 +58,7 @@ LAYER_MAP: dict[str, int] = {
     "cli_import": 4,
     "cli_lifecycle": 4,
     "cli_build_io": 4,
+    "cli_changelog": 4,
     "cli_inspect": 4,
     "cli_mutate": 4,
     "cli_what_if_helpers": 4,
