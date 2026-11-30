@@ -99,5 +99,5 @@ pob bench suggest --slot S --stat "<text|中文>" [--affix prefix|suffix] [--lim
 
 # Timeless Jewel Seed Search (hybrid PRNG+mmap in-engine synthesis for Legion & 3.30 Abyss, PoB-verified; other Historic jewels removed)
 pob timeless list [--target <slug>] [--json]                                           # 11 timeless jewels (EN/ZH) + build's allocated sockets
-pob timeless search --jewel "<name|中文>" --socket <nodeId|id1,id2|all> [--conqueror C] [--stat CombinedDPS|FullDPS|TotalEHP|...] [--mod "<ln>"]... [--top 15] [--workers N] [--exact] [--idle] [--target <slug>] [--json]
+pob timeless search --jewel "<name|中文>" --socket <nodeId|id1,id2|all> [--conqueror C|any] [--stat CombinedDPS|FullDPS|TotalEHP|...] [--mod "<jewel_explicit_ln>"]... [--notable "<id|name|中文[:w]|id,w1,w2,min>"]... [--notable-scope auto|allocated|radius] [--lut-candidates N] [--lut-only] [--top 15] [--workers N] [--exact] [--idle] [--trade ...] [--target <slug>] [--json] # --mod adds an explicit mod to the jewel item itself (e.g. Militant Faith devotion), NOT notable filtering; --notable runs <0.2s pure-LUT notable screening -> PoB Stage 2 -> --trade; auto workers cap at 8 with available-RAM guardrail (~2 GB/worker)
 ```

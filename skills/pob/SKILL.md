@@ -61,7 +61,8 @@ pob batch [--ref-target ref] --json-ops '[...]' [--return "skills,summary"] (ops
 pob weights [--preset bandit|jewels|pantheon-major|pantheon-minor] [--score STAT=W] [--floor STAT>=N] | pob rebalance [--try-item f --slot S] [--include-chaos] [--include-suppression] [--apply-plan N] | pob rank-nodes [--stat CombinedDPS|TotalEHP|Life] [--max-dist 5] | pob rank-gems [--group main] [--slot N|--add-link]
 pob bench suggest --slot boots --stat "抗性" | pob trade search --slot ring1 [--realm global|tw] [--name "<Unique>"] [--base "<Base>"] [--links 6] [--foulborn] [--es-min/--ar-min/--ev-min/--ward-min N] [--gem-level 21 --gem-quality 20] [--corrupted yes|no|any] [--securable] [--auto-query | --stat "生命>=60" --sum "火抗|冰抗|电抗>=80"] [--bench-craft "最大生命"] [--max-per-seller 2] [--normalize-quality auto|on|off] --budget 5 --currency divine
 pob trade shopping-list [--target SLOT] [--league L] [--realm global|tw] [--status securable] [--live] | pob trade appraise [--target SLOT] [--max-live-queries 8] | pob trade plan <search*.json> --budget C [--score dps=1,ehp=0.25] [--divine-rate R] | pob trade cluster --enchant "<E>" --notables "A,B" [--live] [--realm global|tw]
-pob timeless search --jewel "Lethal Pride" --socket <nodeId|id1,id2|all> --stat CombinedDPS | pob lang [zh-CN|zh-TW|en] [--realm global|tw]
+pob timeless search --jewel "Lethal Pride" --socket <nodeId|id1,id2|all> [--notable "<id|name|中文[:w]|id,w1,w2,min>"]... [--notable-scope auto|allocated|radius] [--lut-only] [--stat CombinedDPS] [--trade]
+pob lang [zh-CN|zh-TW|en] [--realm global|tw]
 pob map-regex ['@build.xml'] [--tier both|t16|t17] [--mode safe|brick] [--avoid "<id|kw>"] [--allow "<id|kw>"] [--min-quant 80] [--client-lang auto|zh-CN|zh-TW|en] # <=250-char 0-FP stash regex
 ```
 `--target SLUG` picks a build slot (`main`, `ref`); `--slot` is an equipment/socket slot only on `items`/`item`/`trade`/`bench`/`data`/`rank-gems`/`skill new-group` (elsewhere `--slot gloves` is refused with exit 1).
