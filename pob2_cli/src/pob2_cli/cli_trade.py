@@ -35,6 +35,7 @@ from .trade import (
     count_candidates,
     drop_session_env,
     fetch_current_league,
+    md_cell,
     pct_label,
     price_label,
     trade_item_text,
@@ -310,9 +311,9 @@ def _render_recommend_md(res: JsonObj, rows: list[ListingRow], by_base: list[Lis
         ]
         for row in rows:
             corrupt = "（已腐化）" if row.corrupted else ""
-            mods = "<br>".join(row.mods[:7])
+            mods = "<br>".join(md_cell(m) for m in row.mods[:7])
             lines.append(
-                f"| {row.rank} | {price_label(row)} | {row.name}{corrupt} "
+                f"| {row.rank} | {price_label(row)} | {md_cell(row.name)}{corrupt} "
                 f"| {pct_label(row.dps_pct)} | {pct_label(row.ehp_pct, row.ehp_unknown)} | {mods} |"
             )
     else:
@@ -328,8 +329,8 @@ def _render_recommend_md(res: JsonObj, rows: list[ListingRow], by_base: list[Lis
             "|---|---|---|---|---|",
         ]
         lines += [
-            f"| {r.base_type} | {pct_label(r.dps_pct)} | {pct_label(r.ehp_pct, r.ehp_unknown)} "
-            f"| {price_label(r)} | {r.name} |"
+            f"| {md_cell(r.base_type)} | {pct_label(r.dps_pct)} | {pct_label(r.ehp_pct, r.ehp_unknown)} "
+            f"| {price_label(r)} | {md_cell(r.name)} |"
             for r in by_base
         ]
     lines += [f"\n> [WARN] {w}" for w in as_list(res.get("warnings"))]
@@ -414,7 +415,10 @@ def cmd_trade_recommend(
         if gen.get("error") or not gen.get("queryJson"):
             reason = gen.get("error") or "empty query"
             raise DaemonRequestError(f"PoB2 could not generate a trade query for {canon_slot}: {reason}")
-        body = weighted_body(as_obj(json.loads(str(gen["queryJson"]))), max_filters=35)
+        try:
+            body = weighted_body(as_obj(json.loads(str(gen["queryJson"]))), max_filters=35)
+        except ValueError as exc:
+            raise DaemonRequestError(f"PoB2 could not generate a trade query for {canon_slot}: {exc}") from exc
         apply_trade_filters(body, status=status, budget=budget, currency=currency)
         found = _weighted_search(client, eff_league, body)
         ids = [str(i) for i in as_list(found.get("result"))]

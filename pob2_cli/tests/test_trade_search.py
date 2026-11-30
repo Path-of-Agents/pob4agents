@@ -311,3 +311,25 @@ def test_recommend_drops_session_env_before_any_daemon_call(monkeypatch: pytest.
     result = CliRunner().invoke(trade_group, ["recommend", "--slot", "Helmet", "--league", "Standard", "--json"])
     assert result.exit_code == 1
     assert seen_env == [{"POB2_POESESSID": None, "POB2_POE_COOKIE": None}]
+
+
+def test_recommend_maps_unusable_pob2_query_to_request_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pob2_cli.cli_trade as cli_trade
+
+    monkeypatch.delenv("POB2_POE_COOKIE", raising=False)
+    monkeypatch.setenv("POB2_POESESSID", "abc")
+    not_weighted = json.dumps({"query": {"stats": [{"type": "and", "filters": [{"id": "explicit.stat_1"}]}]}})
+
+    def fake_rpc(target: str, method: str, params: JsonObj) -> JsonObj:
+        return {"queryJson": not_weighted, "stat": "FullDPS"}
+
+    monkeypatch.setattr(cli_trade, "_kernel_rpc", fake_rpc)
+    result = CliRunner().invoke(trade_group, ["recommend", "--slot", "Helmet", "--league", "Standard", "--json"])
+    assert result.exit_code == 1  # request error, same as `trade link`, not a daemon fault (5)
+    assert "could not generate a trade query" in result.output
+
+
+def test_md_cell_keeps_marketplace_text_inside_one_table_cell() -> None:
+    from pob2_cli.trade import md_cell
+
+    assert md_cell("Foo | Bar\n<b>x</b>") == "Foo \\| Bar &lt;b&gt;x&lt;/b&gt;"

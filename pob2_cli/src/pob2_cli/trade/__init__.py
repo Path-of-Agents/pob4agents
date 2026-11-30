@@ -16,7 +16,7 @@ from .client import (
     trade_web_url,
 )
 from .item_text import trade_item_text
-from .listings import ListingRow, compact_listing, pct_label, price_label, strip_markup
+from .listings import ListingRow, compact_listing, md_cell, pct_label, price_label, strip_markup
 from .query import (
     PRICE_CURRENCIES,
     STATUS_OPTIONS,
@@ -56,6 +56,7 @@ __all__ = [
     "drop_session_env",
     "env_cookie",
     "fetch_current_league",
+    "md_cell",
     "pct_label",
     "pick_current_league",
     "price_label",

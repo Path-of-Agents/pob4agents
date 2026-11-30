@@ -247,9 +247,10 @@ end
 
 -- The DPS column always reports damage (FullDPS when the build has it, else CombinedDPS), whatever --stat
 -- the score uses; with --stat TotalEHP it would otherwise silently show an EHP change as "DPS".
-local function dps_value(out)
-	if finite(out.FullDPS) and (out.FullDPS or 0) > 0 then return out.FullDPS end
-	return out.CombinedDPS
+local function dps_key(base_out)
+	-- Pick the metric once from the base so both sides of the percentage use the same stat.
+	if finite(base_out.FullDPS) and (base_out.FullDPS or 0) > 0 then return "FullDPS" end
+	return "CombinedDPS"
 end
 
 -- PoB2 TradeQuery:GetResultEvaluation: swap each listing into the slot and compare outputs.
@@ -281,7 +282,8 @@ local function eval_items(build, slot_name, params)
 			else
 				row.valid = true
 				row.scoreDelta = weighted_ratio(build, base_out, out, stat_weights) - base_score
-				row.dpsPct = pct_delta(dps_value(base_out), dps_value(out))
+				local key = dps_key(base_out)
+				row.dpsPct = pct_delta(base_out[key], out[key])
 				row.ehpPct = pct_delta(base_out.TotalEHP, out.TotalEHP)
 				if row.ehpPct == nil then row.ehpUnknown = finite(base_out.TotalEHP) and "new_infinite" or "base_infinite" end
 			end

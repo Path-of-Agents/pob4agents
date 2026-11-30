@@ -103,10 +103,19 @@ def pct_label(value: float | None, unknown: str = "") -> str:
     return {"base_infinite": "原本无限→未知", "new_infinite": "→无限"}.get(unknown, "未知")
 
 
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def md_cell(text: str) -> str:
+    """Marketplace text made safe for one Markdown table cell (no control chars, line breaks, pipes or tags)."""
+    clean = _CONTROL_RE.sub(" ", text)
+    return clean.replace("\\", "\\\\").replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;").strip()
+
+
 def price_label(row: ListingRow) -> str:
     if row.price_amount is None or not row.price_currency:
         return "-"
-    return f"{row.price_amount:g} {row.price_currency}"
+    return f"{row.price_amount:g} {md_cell(row.price_currency)}"
 
 
-__all__ = ["ListingRow", "compact_listing", "pct_label", "price_label", "strip_markup"]
+__all__ = ["ListingRow", "compact_listing", "md_cell", "pct_label", "price_label", "strip_markup"]
