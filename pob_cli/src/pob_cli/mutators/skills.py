@@ -380,7 +380,12 @@ def _apply_set_gem_in_place(
         if val is not None:
             gem_params[k] = val
 
-    gem_result = w.call("set_gem", gem_params) if (len(gem_params) > 2 or (sp_val is None and sc_val is None)) else None
+    if len(gem_params) <= 2 and sp_val is None and sc_val is None:
+        raise ValueError(
+            f"Skill gem edit on group #{g_idx} gem #{gem_idx} performs zero mutations; "
+            "provide at least one of new_gem, level, quality, enabled, count, skill_part, or stage_count."
+        )
+    gem_result = w.call("set_gem", gem_params) if len(gem_params) > 2 else None
     state_entry = _build_explicit_gem_state(gem_idx, skill_part=sp_val, stage_count=sc_val)
     if state_entry is not None:
         ext_res = _apply_requested_gem_states(w, {"group": g_idx, "gemStates": [state_entry]}, asked=True)
@@ -408,6 +413,11 @@ def modify_skill(
     apply: bool = False,
 ) -> dict[str, Any]:
     """Modify a skill group or a specific gem within a skill group."""
+    if gem_selector is None and include_in_full_dps is None and group_enabled is None and enabled is None:
+        raise ValueError(
+            "modify_skill performs zero mutations; specify a gem or at least one of "
+            "include_in_full_dps, group_enabled, or enabled."
+        )
     sp_val = _parse_positive_int(skill_part, "skillPart")
     sc_val = _parse_positive_int(stage_count, "stageCount")
     pre_cautions = (

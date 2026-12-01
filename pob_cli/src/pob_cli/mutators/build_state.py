@@ -426,6 +426,23 @@ def switch_main(
     apply: bool = True,
 ) -> dict[str, Any]:
     """Switch active spec, main skill group, active skill/part, item/skill/config set, or synced loadout."""
+    if all(
+        v is None
+        for v in (
+            spec_index,
+            skill_group,
+            main_skill_index,
+            skill_part_index,
+            item_set_id,
+            skill_set_id,
+            config_set_id,
+            loadout_index,
+        )
+    ):
+        raise ValueError(
+            "switch_main performs zero mutations; provide at least one of spec, skillGroup, "
+            "mainSkill, skillPart, itemSet, skillSet, configSet, or loadout."
+        )
 
     def _do_switch(w: BridgeWorker) -> dict[str, Any]:
         return _apply_switch_main_in_place(

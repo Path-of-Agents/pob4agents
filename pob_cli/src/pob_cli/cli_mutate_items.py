@@ -140,8 +140,11 @@ def cmd_item_edit(
     """In-place replace, add, or remove mod lines on an equipped item (0-residue what-if by default)."""
     from .formatters import render_table
 
-    if not replace_mods and not add_mods and not remove_mods:
-        raise click.UsageError("Provide at least one of --replace-mod, --add-mod, or --remove-mod.")
+    has_replace = any(str(old).strip() for old, _ in replace_mods)
+    has_add = any(str(mod).strip() for mod in add_mods)
+    has_remove = any(str(pat).strip() for pat in remove_mods)
+    if not has_replace and not has_add and not has_remove:
+        raise click.ClickException("Provide at least one non-empty --replace-mod, --add-mod, or --remove-mod.")
 
     from .guardrails import GuardrailScope, check_input
 

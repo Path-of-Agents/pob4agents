@@ -35,6 +35,24 @@ _ITEM_HEADER_KEY_RE = re.compile(
 )
 
 
+def _format_existing_mods_overview(implicit_lines: list[str], explicit_lines: list[str], *, limit: int = 12) -> str:
+    """Format a concise overview of existing item mod lines for 0-match error messages."""
+    overview: list[str] = []
+    for line in implicit_lines:
+        clean = _clean_mod_line(line)
+        if clean:
+            overview.append(f"[implicit] {clean}")
+    for line in explicit_lines:
+        clean = _clean_mod_line(line)
+        if clean:
+            overview.append(clean)
+    if not overview:
+        return "Existing mods on item: (none)."
+    shown = overview[:limit]
+    extra = f" (+{len(overview) - limit} more)" if len(overview) > limit else ""
+    return f"Existing mods on item ({len(overview)}): " + "; ".join(repr(m) for m in shown) + extra + "."
+
+
 def _mod_line_matches(line: str, pattern: str) -> bool:
     pat = pattern.strip()
     if not pat:
@@ -131,7 +149,8 @@ def _edit_raw_item_mods(
                     implicit_lines[i] = repl
                     matched = True
         if not matched:
-            raise ValueError(f"Pattern '{pat}' did not match any mod line on the item.")
+            overview = _format_existing_mods_overview(implicit_lines, explicit_lines)
+            raise ValueError(f"Pattern '{pat}' did not match any mod line on the item (0 matched). {overview}")
 
     for pat in rem_list:
         kept_explicit: list[str] = []
@@ -155,7 +174,8 @@ def _edit_raw_item_mods(
             implicit_lines = kept_implicit
 
         if not removed_any:
-            raise ValueError(f"Pattern '{pat}' did not match any mod line to remove.")
+            overview = _format_existing_mods_overview(implicit_lines, explicit_lines)
+            raise ValueError(f"Pattern '{pat}' did not match any mod line to remove (0 matched). {overview}")
 
     for new_mod in add_list:
         for sub_line in new_mod.splitlines():

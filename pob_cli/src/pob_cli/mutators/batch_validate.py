@@ -384,6 +384,50 @@ def validate_batch_op(idx: int, kind: str, op: dict[str, Any]) -> dict[str, Any]
                 f"Batch step #{idx} ({kind}): borrows nothing; provide at least one of "
                 "'items' (or 'slot'), 'skill_group', or 'tree': true."
             )
+    if kind in ("config", "config_set"):
+        raw_set = norm.get("set")
+        raw_reset = norm.get("reset")
+        has_set = raw_set is not None and (not isinstance(raw_set, dict) or bool(raw_set))
+        has_reset = raw_reset is not None and (not isinstance(raw_reset, list) or bool(raw_reset))
+        has_assign = bool(norm.get("assignments"))
+        has_cm = norm.get("customMods") is not None or norm.get("custom_mods") is not None
+        has_acm = norm.get("appendCustomMods") is not None or norm.get("append_custom_mods") is not None
+        if not (has_set or has_reset or has_assign or has_cm or has_acm):
+            raise ValueError(
+                f"Batch step #{idx} ({kind}): config op performs zero mutations; "
+                "provide at least one non-empty 'set', 'reset', 'assignments', 'customMods', or 'appendCustomMods'."
+            )
+    if kind == "item_edit":
+        has_rep = bool(norm.get("replaceMods") or norm.get("replace_mods"))
+        has_add = any(str(m).strip() for m in (norm.get("addMods") or norm.get("add_mods") or ()))
+        has_rem = any(str(p).strip() for p in (norm.get("removeMods") or norm.get("remove_mods") or ()))
+        if not (has_rep or has_add or has_rem):
+            raise ValueError(
+                f"Batch step #{idx} ({kind}): item_edit performs zero mutations; "
+                "provide at least one of 'replaceMods', 'addMods', or 'removeMods'."
+            )
+    if kind in ("set_class", "tree_set_class"):
+        if not any(norm.get(k) is not None and str(norm[k]).strip() != "" for k in _SET_CLASS_KEYS):
+            raise ValueError(
+                f"Batch step #{idx} ({kind}): set_class performs zero mutations; "
+                "provide at least one of 'class', 'ascendancy', or 'secondaryAscendancy'."
+            )
+    if kind == "set_group":
+        _group_update_keys = (
+            "label",
+            "enabled",
+            "includeInFullDPS",
+            "include_in_full_dps",
+            "fullDps",
+            "slot",
+            "mainActiveSkill",
+            "main_active_skill",
+        )
+        if not any(norm.get(k) is not None for k in _group_update_keys):
+            raise ValueError(
+                f"Batch step #{idx} ({kind}): set_group performs zero mutations; "
+                "provide at least one of 'label', 'enabled', 'includeInFullDPS', 'slot', or 'mainActiveSkill'."
+            )
     if kind == "switch_main" and not any(op.get(k) is not None for k in _SWITCH_MAIN_KEYS):
         raise ValueError(
             f"Batch step #{idx} ({kind}): switches nothing; give at least one of spec, skillGroup, "

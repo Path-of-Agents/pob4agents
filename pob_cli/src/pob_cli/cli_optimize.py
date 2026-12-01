@@ -67,6 +67,8 @@ def cmd_batch(
     ops = parsed.get("ops") if isinstance(parsed, dict) else parsed
     if not isinstance(ops, list):
         raise click.UsageError('Batch input must be a JSON list of operation objects (or `{"ops": [...]}`).')
+    if not ops:
+        raise click.ClickException("Batch operations list cannot be empty.")
 
     json_keep = parsed.get("keep") if isinstance(parsed, dict) else None
     eff_keep = _merge_keep_tokens(json_keep, keep)
@@ -201,6 +203,8 @@ def cmd_sweep(
 
     if not isinstance(variants, list):
         raise click.UsageError('Sweep input must be a JSON list of variant objects (or `{"variants": [...]}`).')
+    if not variants:
+        raise click.ClickException("Sweep variants list cannot be empty.")
 
     if base_ops_str:
         parsed_base = _read_json_input(None, base_ops_str, label="--base-ops")

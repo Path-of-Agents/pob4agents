@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 import time
+import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,7 @@ from .constants import (
     _CHECK_TIMEOUT_SPEC,
     LEGACY_SEED_DIRS,
     LEGACY_SEED_FILES,
+    POBTOOLS_LATEST_URL,
     STATE_BOOTSTRAP_MISSING,
     STATE_DEGRADED_ROLLBACK,
     STATE_UPDATED,
@@ -27,6 +30,9 @@ from .constants import (
     UpdateError,
     _is_version_gte,
     _to_httpx_timeout,
+    resolve_mirror,
+    resolve_proxy,
+    rewrite_github_url,
 )
 from .engine_lock import (
     BACKUP_DIRNAME,
@@ -56,9 +62,88 @@ from .state import (
     save_update_state,
 )
 
+_PRECHECK_TIMEOUT_SEC = 5.0
+_URL_CREDENTIALS_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@]+)@")
+
 
 def _pkg() -> Any:
     return sys.modules["pob_cli.updater"]
+
+
+def _redact_url_credentials(text: str, *, proxy: str | None = None) -> str:
+    """Redact any embedded user:pass@ credentials in URLs or error text."""
+    out = str(text)
+    eff_proxy = resolve_proxy(proxy)
+    if eff_proxy:
+        parsed = urllib.parse.urlsplit(eff_proxy)
+        if parsed.username is not None or parsed.password is not None:
+            host = parsed.hostname or ""
+            if ":" in host and not host.startswith("["):
+                host = f"[{host}]"
+            port_part = f":{parsed.port}" if parsed.port is not None else ""
+            safe_netloc = f"***@{host}{port_part}"
+            redacted_proxy = urllib.parse.urlunsplit(
+                (parsed.scheme, safe_netloc, parsed.path, parsed.query, parsed.fragment)
+            )
+            out = out.replace(eff_proxy, redacted_proxy)
+            if parsed.password:
+                raw_pw = parsed.password
+                dec_pw = urllib.parse.unquote(raw_pw)
+                out = out.replace(f":{raw_pw}@", ":***@").replace(f":{dec_pw}@", ":***@")
+    return _URL_CREDENTIALS_RE.sub(r"\1***@", out)
+
+
+def _precheck_bootstrap_connectivity(
+    *,
+    proxy: str | None,
+    mirror: str | None,
+    timeout_sec: float = _PRECHECK_TIMEOUT_SEC,
+) -> str:
+    """Run a 5s HEAD connectivity precheck against GitHub (or configured mirror) before downloading."""
+    probe_url = rewrite_github_url(POBTOOLS_LATEST_URL, mirror=mirror)
+    try:
+        with _pkg()._make_http_client(
+            timeout=_to_httpx_timeout(timeout_sec),
+            proxy=proxy,
+            follow_redirects=False,
+            max_connections=2,
+        ) as client:
+            resp = client.head(probe_url)
+    except ValueError as exc:
+        raise UpdateError(f"Invalid proxy/HTTP configuration during connectivity precheck: {exc}") from exc
+    if resp.status_code == 407:
+        raise UpdateError("Proxy authentication required (HTTP 407) during connectivity precheck.")
+    return probe_url
+
+
+def _format_bootstrap_network_hint(
+    *,
+    stage: str,
+    target_url: str,
+    error_msg: str,
+    proxy: str | None,
+    mirror: str | None,
+) -> str:
+    """Format high-SNR, redacted bootstrap network failure guidance that blocks wheel-reinvention."""
+    safe_target = _redact_url_credentials(target_url, proxy=proxy)
+    safe_err = _redact_url_credentials(error_msg, proxy=proxy)
+    eff_proxy = resolve_proxy(proxy)
+    eff_mirror = resolve_mirror(mirror)
+    route_notes: list[str] = []
+    if eff_proxy:
+        route_notes.append(f"proxy={_redact_url_credentials(eff_proxy, proxy=proxy)}")
+    if eff_mirror:
+        route_notes.append(f"mirror={_redact_url_credentials(eff_mirror, proxy=proxy)}")
+    route_suffix = f" ({', '.join(route_notes)})" if route_notes else ""
+    return (
+        f"pob bootstrap 网络失败（阶段: {stage}，目标地址: {safe_target}{route_suffix}）：{safe_err}。\n"
+        "请仅使用以下 3 条合法途径之一解决：\n"
+        "  1. 配置代理：执行 `pob bootstrap --proxy http://127.0.0.1:<port>`，或设置环境变量 `POB_PROXY` / `HTTPS_PROXY`；\n"
+        "  2. 配置镜像：设置环境变量 `POB_GITHUB_MIRROR`（或传入 `--mirror <镜像URL>`）；\n"
+        '  3. 离线导入：由用户手动下载 PoB/PobTools 目录后执行 `pob bootstrap --from-dir "<dir>"`。\n'
+        "【严禁自造轮子】`pob bootstrap` 已内置官方 `manifest.xml` 双换行（LF/CRLF）SHA1 校验与原子替换，"
+        "严禁手写自定义下载脚本、自建本地代理或手工校验 SHA1；网络不通时请立即停止重试，并向用户询问代理/镜像或本地目录路径。"
+    )
 
 
 def _apply_staged_files_with_gate(
@@ -382,7 +467,11 @@ def _bootstrap_engine_locked(
 
     staging_dir = eng_dir / STAGING_DIRNAME
     check_timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC)
+    stage = "connectivity_precheck"
+    target_url = _redact_url_credentials(rewrite_github_url(POBTOOLS_LATEST_URL, mirror=mirror), proxy=proxy)
     try:
+        _precheck_bootstrap_connectivity(proxy=proxy, mirror=mirror)
+        stage = "download"
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             fut_tools = pool.submit(
                 pkg.fetch_pobtools_latest_info,
@@ -467,7 +556,14 @@ def _bootstrap_engine_locked(
         shutil.rmtree(staging_dir, ignore_errors=True)
         if is_permission_error(exc):
             raise enrich_permission_error(exc, target_path=eng_dir) from exc
-        err_msg = f"{type(exc).__name__}: {exc}"
+        err_msg = _redact_url_credentials(f"{type(exc).__name__}: {exc}", proxy=proxy)
+        user_hint = _format_bootstrap_network_hint(
+            stage=stage,
+            target_url=target_url,
+            error_msg=err_msg,
+            proxy=proxy,
+            mirror=mirror,
+        )
         state = {
             "state": STATE_BOOTSTRAP_MISSING,
             "localPobVersion": None,
@@ -476,8 +572,10 @@ def _bootstrap_engine_locked(
             "dataVersion": None,
             "checkedAt": time.time(),
             "engineDir": str(eng_dir),
+            "failureStage": stage,
+            "targetUrl": target_url,
             "networkError": err_msg,
-            "userHint": _build_user_hint(STATE_BOOTSTRAP_MISSING, None, err_msg),
+            "userHint": user_hint,
         }
         save_update_state(state, rt_dir)
         return state

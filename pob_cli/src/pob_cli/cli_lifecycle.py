@@ -238,6 +238,12 @@ def cmd_bootstrap(
             ["Updated Files", res.get("updatedFilesCount") if res.get("updatedFilesCount") is not None else "-"],
             ["Source", res.get("source") or "github"],
         ]
+        if res.get("failureStage"):
+            rows.append(["Failure Stage", res["failureStage"]])
+        if res.get("targetUrl"):
+            rows.append(["Target URL", res["targetUrl"]])
+        if res.get("networkError"):
+            rows.append(["Network Error", res["networkError"]])
         body = "### PoB Engine Bootstrap\n" + render_table(["Field", "Value"], rows)
         _emit_text(_prepend_warning(body, res), out_path=out_path)
 
