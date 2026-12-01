@@ -124,7 +124,13 @@ def _read_clipboard_build_source() -> str:
 
 def _read_stdin_build_source() -> str:
     """Read and validate a PoB build source from `sys.stdin` (`exit 1` on error, zero raw-text echo)."""
-    raw_text = sys.stdin.read()
+    stream = sys.stdin
+    isatty = getattr(stream, "isatty", None) if stream is not None else None
+    if stream is None or (callable(isatty) and isatty()):
+        raise click.ClickException(
+            "No stdin data: pipe a build in (`pbpaste | pob load -`) or pass --clipboard, @build.txt, or a URL."
+        )
+    raw_text = stream.read()
     return _validate_stream_build_source(raw_text, channel="Stdin")
 
 

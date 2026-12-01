@@ -512,3 +512,35 @@ def test_stdin_mutual_exclusion_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     assert r_diag_double_stdin.exit_code == 1
     assert "both SOURCE and --compare" in r_diag_double_stdin.output
     assert not calls
+
+
+def test_stdin_tty_and_none_fail_fast_without_blocking(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from pob_cli import cli_inputs
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+    _patch_daemon(monkeypatch, calls)
+
+    class _FakeTTY:
+        def isatty(self) -> bool:
+            return True
+
+        def read(self) -> str:
+            raise AssertionError("must not block reading TTY")
+
+    monkeypatch.setattr(cli_inputs, "sys", SimpleNamespace(stdin=_FakeTTY()))
+    runner = CliRunner()
+    for argv in (["load", "-"], ["diagnose", "-"]):
+        res = runner.invoke(cli_mod.main, argv)
+        assert res.exit_code == 1
+        assert "No stdin data:" in res.output
+        assert "pbpaste | pob load -" in res.output
+        assert "--clipboard" in res.output
+        assert "@build.txt" in res.output
+
+    monkeypatch.setattr(cli_inputs, "sys", SimpleNamespace(stdin=None))
+    res_none = runner.invoke(cli_mod.main, ["load", "-"])
+    assert res_none.exit_code == 1
+    assert "No stdin data:" in res_none.output
+    assert not calls
