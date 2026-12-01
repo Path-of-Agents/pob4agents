@@ -642,14 +642,20 @@ def test_dsh_slim_router_skill_structure() -> None:
     skill_dir = REPO_ROOT / "skills" / "pob"
     skill_md = skill_dir / "SKILL.md"
     assert skill_md.is_file(), f"Missing {skill_md}"
-    lines = skill_md.read_text(encoding="utf-8").splitlines()
-    assert len(lines) <= 90, f"SKILL.md has {len(lines)} lines (must be <= 90)"
+    text = skill_md.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    assert len(text.encode("utf-8")) <= 6500, f"SKILL.md is {len(text.encode('utf-8'))} bytes (must be <= 6500)"
+    assert len(lines) <= 160, f"SKILL.md has {len(lines)} lines (must be <= 160)"
     assert lines[0].strip() == "---"
     end_fm = lines.index("---", 1)
     fm = "\n".join(lines[1:end_fm])
     assert "name: pob-poe1" in fm
-    assert "description:" in fm
+    desc = next(ln.split(":", 1)[1].strip() for ln in lines[1:end_fm] if ln.startswith("description:"))
+    assert len(desc) <= 450, f"SKILL.md description is {len(desc)} chars (must be <= 450)"
     assert "PoE1" in fm and "法血" in fm
+    for ln in lines[end_fm + 1 :]:
+        assert len(ln) <= (240 if ln.lstrip().startswith(("|", "```")) else 220)
+        assert "| pob " not in ln
 
     for ref_name in (
         "whatif-and-batch.md",

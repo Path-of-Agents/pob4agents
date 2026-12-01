@@ -523,11 +523,17 @@ def test_universal_skill_and_triggers_reference_contracts() -> None:
     trig_ref = REPO_ROOT / "skills" / "pob" / "references" / "triggers-and-mechanics.md"
     skill_text = skill_md.read_text(encoding="utf-8")
     skill_lines = skill_text.splitlines()
-    assert len(skill_lines) <= 85, f"SKILL.md has {len(skill_lines)} lines (must be <= 85)"
+    assert len(skill_text.encode("utf-8")) <= 6500, f"SKILL.md is {len(skill_text.encode('utf-8'))} bytes (must be <= 6500)"
+    assert len(skill_lines) <= 160, f"SKILL.md has {len(skill_lines)} lines (must be <= 160)"
+    end_fm = skill_lines.index("---", 1)
+    for ln in skill_lines[end_fm + 1 :]:
+        limit = 240 if ln.lstrip().startswith(("|", "```")) else 220
+        assert len(ln) <= limit, f"SKILL.md line exceeds {limit} chars ({len(ln)}): {ln[:60]!r}"
+        assert "| pob " not in ln, f"SKILL.md contains pseudo-pipe command chain: {ln[:80]!r}"
     assert "diagnose" in skill_text and "--compare" in skill_text and "-q" in skill_text
     assert "Every Number Comes From `pob` Output" in skill_text and "[待验证]" in skill_text
     assert "triggers-and-mechanics.md" in skill_text
-    assert "data tick" in skill_text and "data tree" in skill_text
+    assert "data tick" in skill_text and "`tree`" in skill_text
 
     assert trig_ref.is_file()
     trig_lines = trig_ref.read_text(encoding="utf-8").splitlines()

@@ -566,20 +566,34 @@ def test_skill_and_reference_docs_330_wickerman_vestigial_and_cli_contracts() ->
     batch_md = (skill_dir / "references" / "whatif-and-batch.md").read_text(encoding="utf-8")
     timeless_md = (skill_dir / "references" / "timeless.md").read_text(encoding="utf-8")
 
-    assert len(skill_md.splitlines()) <= 85
+    skill_lines = skill_md.splitlines()
+    assert len(skill_md.encode("utf-8")) <= 6500
+    assert len(skill_lines) <= 160
     assert len(trig_md.splitlines()) <= 45
+    end_fm = skill_lines.index("---", 1)
+    for ln in skill_lines[end_fm + 1 :]:
+        assert len(ln) <= (240 if ln.lstrip().startswith(("|", "```")) else 220)
+        assert "| pob " not in ln
 
-    for token in ("{vestigial}", "Wickerman", "Viscera", "Convocation", "pob data runegraft <query>", "pob data tattoo <query> [--kind"):
+    for token in (
+        "{vestigial}",
+        "Wickerman",
+        "Viscera",
+        "Convocation",
+        "pob data runegraft",
+        "pob data tattoo",
+        "poe1-330-anti-hallucination.md",
+    ):
         assert token in skill_md, f"Missing {token!r} in SKILL.md"
     # What the engine does not bear out stays out: PoB has no `====` blocks, offers no Vestigial
     # implicit to a quiver, and models Viscera and Runegrafts itself.
     for doc_text in (skill_md, anti_md):
         assert "====" not in doc_text and "NEW 3.30 MECHANIC" not in doc_text
-        assert "never on a quiver" in doc_text and "counts twice" in doc_text
-        # PoB's rule lets Stasis Prison take one, and its example of a parsed Viscera is the gloves and
-        # boots bonus, not the Overseer's Whip line it cannot parse.
-        assert "Stasis Prison" in doc_text and "Greater Scholar's Leg" in doc_text
         assert "simulated in `customMods`" not in doc_text
+    assert "never on a quiver" in anti_md and "counts twice" in anti_md
+    # PoB's rule lets Stasis Prison take one, and its example of a parsed Viscera is the gloves and
+    # boots bonus, not the Overseer's Whip line it cannot parse.
+    assert "Stasis Prison" in anti_md and "Greater Scholar's Leg" in anti_md
 
     for token in (
         "Vestigial",

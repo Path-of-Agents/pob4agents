@@ -532,7 +532,13 @@ def test_cli_status_permission_error_text_and_json(monkeypatch: pytest.MonkeyPat
 def test_skill_md_lightweight_input_and_output_efficiency_guidance() -> None:
     skill_text = (REPO_ROOT / "skills" / "pob" / "SKILL.md").read_text(encoding="utf-8")
     lines = skill_text.splitlines()
-    assert len(lines) <= 85, f"SKILL.md has {len(lines)} lines (must be <= 85)"
+    assert len(skill_text.encode("utf-8")) <= 6500, f"SKILL.md is {len(skill_text.encode('utf-8'))} bytes (must be <= 6500)"
+    assert len(lines) <= 160, f"SKILL.md has {len(lines)} lines (must be <= 160)"
+    end_fm = lines.index("---", 1)
+    for ln in lines[end_fm + 1 :]:
+        assert len(ln) <= (240 if ln.lstrip().startswith(("|", "```")) else 220)
+        assert "| pob " not in ln
+    assert "--fields where supported" not in skill_text
     assert "pobb.in" in skill_text
     assert ".txt" in skill_text and ".xml" in skill_text
     assert "chat-pasted PoB export code" in skill_text

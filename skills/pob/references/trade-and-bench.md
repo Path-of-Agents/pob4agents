@@ -5,6 +5,7 @@
 - **Instant Buyout (`securable`) Locked**: All PoE1 trade searches, cluster lookups, shopping-list links, and build appraisals force `status: {"option": "securable"}` (Faustus Merchant's Tab Gold buyout) and filter out In-Person/whisper listings on return.
 - DPS/EHP columns come strictly from headless PoB (`-` = unverified; never claim `0` upgrade).
 - `POESESSID` / `POE_COOKIE` are env-only if GGG returns 401/403 (never print or pass on CLI).
+- **TW Realm Confirmation (`--realm tw`)**: Never auto-switch to `--realm tw` on `zh-TW`; ask **"你玩的是台服吗？"** first. Confirmed TW queries auto-map TW names, run reverse-ZH PoB eval, and use static `1d=150c` unless `POB_TW_DIVINE_CHAOS` is set.
 
 ## 1. Resolve Trade Stat IDs & Verify Slot Affix Existence (Official Trade = Ground Truth)
 ```powershell
@@ -16,7 +17,7 @@ pob trade stats "to Cold Resistance" --slot ring1
 # (PoB `pob data mod` has 0 spawn weights & incomplete slot tags for Delve/Incursion/league drop-only explicits!)
 pob trade search --slot gloves --stat "+# to Level of Socketed Minion Gems>=2" --fetch-limit 5 --pob off
 ```
-> **Hard Affix-Existence Rule**: Never conclude an affix cannot exist on `<slot>` solely from `pob data mod` (empty `Weights` / `0` `--slot` hits) or web search — drop-only explicits (Delve `Subterranean`, Incursion `Citaqualotl's`/`Tacati's`/`Matatl's`, Essence, Recombinator, current-league drops) have `0` currency roll weight in PoB `Mods.dat`. Always verify against the live official trade market with `--fetch-limit 5 --pob off` (explicit `>=<min>` when checking specific tiers like `+2`, or `--pob auto --pob-limit 5` when ranking DPS upgrades). When offline (`POB_OFFLINE=1` / no network / `401`/`403`), explicitly report `unverified (offline)` / `[待验证]` and never issue a negative verdict.
+> **Hard Affix-Existence Rule**: Never conclude an affix cannot exist on `<slot>` solely from `pob data mod` (empty `Weights` / `0` `--slot` hits) or web search — drop-only explicits (Delve `Subterranean`, Incursion `Citaqualotl's`/`Tacati's`/`Matatl's`, Essence, Veiled, Recombinator, current-league drops) have `0` currency roll weight in PoB `Mods.dat`. Always verify against the live official trade market with `--fetch-limit 5 --pob off` (explicit `>=<min>` when checking specific tiers like `+2`, or `--pob auto --pob-limit 5` when ranking DPS upgrades). When offline (`POB_OFFLINE=1` / no network / `401`/`403`), explicitly report `unverified (offline)` / `[待验证]` and never issue a negative verdict.
 
 ## 2. Search & Verify Live Listings in PoB
 ```powershell
