@@ -14,7 +14,8 @@ description: Path of Exile 1 (PoE1 3.30, 流放之路1) headless PoB build diagn
    Verify uncertain mechanics via `pob ground`, `pob data`, or `pob research "<entity>"`.
    Explicitly tag unsimulated or unverified claims `[PoB未模拟]` or `[待验证]`.
 3. **Input Anti-Rewrite**:
-   Prefer `pob load --clipboard` / `pob diagnose --clipboard`, `@build.txt`/`@build.xml`, or a `pobb.in`/character URL.
+   Prefer a `pobb.in`/character URL, `@build.txt`/`@build.xml`, or stdin (`pob load -` / `pob diagnose -`).
+   `--clipboard` is for Windows/non-sandboxed terminals (macOS sandboxes often block it: stop on first failure, never retry or use `osascript`).
    Inline raw codes >4,096 chars are hard-rejected (`exit 1`); never rewrite a chat-pasted PoB export code with a file-writing tool.
 4. **Fast Targeted Queries & CoW What-If**:
    Start with `pob diagnose` once (ranking off by default), then prefer `<0.3s` queries (`summary`, `items --slot <S>`, `skills`, `calc`, `tree`).
@@ -29,7 +30,7 @@ description: Path of Exile 1 (PoE1 3.30, 流放之路1) headless PoB build diagn
 
 ## Standard 5-Step Workflow
 
-1. **Load & baseline**: `pob diagnose '@build.xml' -q "<question>"` (or `--clipboard` / `pobb.in` / profile URL; cold start: `pob new ...; pob batch ... --apply`).
+1. **Load & baseline**: `pob diagnose '@build.xml' -q "<question>"` (or `pobb.in`/profile URL, `-` stdin, or `--clipboard` on Windows; cold start: `pob new ...; pob batch ... --apply`).
 2. **What-if (0-residue)**: `pob batch`, `pob sweep`, `pob item try`, `pob skill set`, `pob tree change` without `--apply`.
 3. **Apply**: rerun the winner with `--apply` (`pob undo` / `pob redo` supported).
 4. **Verify**: `pob summary` / `pob audit` and read the latest `[Env: ... (rev=N)]` numbers.

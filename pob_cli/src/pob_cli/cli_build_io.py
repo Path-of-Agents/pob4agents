@@ -13,6 +13,7 @@ from .cli_common import (
     _prepare_load_source_with_stage,
     _prepend_warning,
     _read_clipboard_build_source,
+    _read_stdin_build_source,
     _target_option,
     invoke_daemon,
 )
@@ -179,6 +180,13 @@ def cmd_load(
     if from_clipboard:
         clip_src = _read_clipboard_build_source()
         resolved_src, resolved_xml_code, frag_stages = _prepare_load_source_with_stage(clip_src, from_clipboard=True)
+        if resolved_xml_code is not None:
+            params["xml_code"] = resolved_xml_code
+        else:
+            params["source"] = resolved_src
+    elif source == "-":
+        stdin_src = _read_stdin_build_source()
+        resolved_src, resolved_xml_code, frag_stages = _prepare_load_source_with_stage(stdin_src, from_stdin=True)
         if resolved_xml_code is not None:
             params["xml_code"] = resolved_xml_code
         else:

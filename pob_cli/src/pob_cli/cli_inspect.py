@@ -14,6 +14,7 @@ from .cli_common import (
     _prepare_load_source_with_stage,
     _prepend_warning,
     _read_clipboard_build_source,
+    _read_stdin_build_source,
     _ref_stage_options,
     _target_option,
     invoke_daemon,
@@ -254,10 +255,17 @@ def cmd_diagnose(
         params["ask"] = ask_text.strip()
     if source and from_clipboard:
         raise click.ClickException("Cannot pass both SOURCE and --clipboard; provide either a build source or --clipboard.")
+    if source == "-" and compare_source == "-":
+        raise click.ClickException("Cannot read both SOURCE and --compare from stdin (`-`); pass at most one `-`.")
     if from_clipboard or source:
-        eff_input = _read_clipboard_build_source() if from_clipboard else str(source)
+        is_stdin = not from_clipboard and source == "-"
+        eff_input = (
+            _read_clipboard_build_source()
+            if from_clipboard
+            else (_read_stdin_build_source() if is_stdin else str(source))
+        )
         resolved_src, resolved_xml_code, src_frag = _prepare_load_source_with_stage(
-            eff_input, from_clipboard=from_clipboard
+            eff_input, from_clipboard=from_clipboard, from_stdin=is_stdin
         )
         if resolved_xml_code is not None:
             params["xml_code"] = resolved_xml_code
@@ -273,7 +281,9 @@ def cmd_diagnose(
     if compare_source:
         eff_ref = ref_target or ("ref" if target == "main" else f"{target}_ref")
         params["ref_target"] = eff_ref
-        cmp_src, cmp_xml_code, cmp_frag = _prepare_load_source_with_stage(compare_source)
+        cmp_is_stdin = compare_source == "-"
+        cmp_input = _read_stdin_build_source() if cmp_is_stdin else compare_source
+        cmp_src, cmp_xml_code, cmp_frag = _prepare_load_source_with_stage(cmp_input, from_stdin=cmp_is_stdin)
         if cmp_xml_code is not None:
             params["compare_xml_code"] = cmp_xml_code
         else:

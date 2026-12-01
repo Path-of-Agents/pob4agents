@@ -387,3 +387,128 @@ def test_windows_ctypes_clipboard_retries_and_cleans_up(monkeypatch: pytest.Monk
 
     assert os_util._read_clipboard_windows(retries=3, retry_delay=0.0) == "https://pobb.in/winOK"
     assert events == ["open", "open", "lock", "unlock", "close"]
+
+
+# ---------------------------------------------------------------------------
+# 4. macOS sandbox stop-loss & `pob load -` / `pob diagnose -` stdin channel
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout"),
+    [
+        (1, ""),
+        (0, ""),
+        (0, "   \n\t  "),
+    ],
+)
+def test_macos_clipboard_sandbox_failure_and_empty_emit_stop_loss_guidance(
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    stdout: str,
+) -> None:
+    monkeypatch.setattr(os_util.sys, "platform", "darwin")
+    monkeypatch.setattr(os_util.shutil, "which", lambda name: "/usr/bin/pbpaste" if name == "pbpaste" else None)
+
+    class _FakeSub:
+        @staticmethod
+        def run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr="sandbox denied")
+
+    with pytest.raises(os_util.ClipboardError) as exc_info:
+        os_util.read_clipboard_text(platform="darwin", sub=_FakeSub)
+    msg = str(exc_info.value)
+    assert "macOS sandbox" in msg
+    assert "Do not retry" in msg
+    assert "osascript" in msg
+    assert "pobb.in" in msg
+    assert "@build.txt" in msg
+    assert "pob load -" in msg
+
+    monkeypatch.setattr(os_util, "subprocess", _FakeSub)
+    monkeypatch.setattr(os_util, "_run_clipboard_cmd", lambda cmd, **_kw: (returncode == 0, stdout))
+    res = CliRunner().invoke(cli_mod.main, ["load", "--clipboard"])
+    assert res.exit_code == 1
+    assert "macOS sandbox" in res.output
+    assert "osascript" in res.output
+    assert "pob load -" in res.output
+
+
+def test_stdin_load_and_diagnose_accept_over_4096_code_and_xml_without_echo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    _patch_daemon(monkeypatch, calls)
+    big_code = _make_large_share_code()
+    big_xml = _make_poe1_xml(min_chars=MAX_INLINE_SOURCE_CHARS + 512, marker="STDIN_XML_MARKER")
+    assert len(big_code) > MAX_INLINE_SOURCE_CHARS
+    assert len(big_xml) > MAX_INLINE_SOURCE_CHARS
+
+    runner = CliRunner()
+    r_load_code = runner.invoke(cli_mod.main, ["load", "-"], input=big_code)
+    assert r_load_code.exit_code == 0, r_load_code.output
+    assert calls[-1][0] == "load" and calls[-1][1]["source"] == big_code
+    assert big_code[:32] not in r_load_code.output
+
+    r_load_xml = runner.invoke(cli_mod.main, ["load", "-"], input=big_xml)
+    assert r_load_xml.exit_code == 0, r_load_xml.output
+    assert calls[-1][0] == "load" and calls[-1][1].get("xml_code")
+    assert "STDIN_XML_MARKER" not in r_load_xml.output
+
+    r_diag_code = runner.invoke(cli_mod.main, ["diagnose", "-", "--json"], input=big_code)
+    assert r_diag_code.exit_code == 0, r_diag_code.output
+    assert calls[-1][0] == "diagnose" and calls[-1][1]["source"] == big_code
+
+    r_diag_cmp = runner.invoke(cli_mod.main, ["diagnose", "--compare", "-", "--json"], input=big_xml)
+    assert r_diag_cmp.exit_code == 0, r_diag_cmp.output
+    assert calls[-1][0] == "diagnose" and calls[-1][1].get("compare_xml_code")
+    assert "source" not in calls[-1][1] and "xml_code" not in calls[-1][1]
+
+
+@pytest.mark.parametrize("raw_stdin", ["", "   \r\n\t  "])
+def test_stdin_empty_or_whitespace_rejected(monkeypatch: pytest.MonkeyPatch, raw_stdin: str) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    _patch_daemon(monkeypatch, calls)
+    res = CliRunner().invoke(cli_mod.main, ["load", "-"], input=raw_stdin)
+    assert res.exit_code == 1
+    assert not calls
+    assert "empty" in res.output.lower()
+    assert "@build.txt" in res.output
+    assert "pobb.in" in res.output
+
+
+@pytest.mark.parametrize("extra_args", [[], ["--json"]])
+def test_stdin_secret_zero_leak_in_text_and_json(
+    monkeypatch: pytest.MonkeyPatch, extra_args: list[str]
+) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    _patch_daemon(monkeypatch, calls)
+    secret = "POESESSID=secret123"
+    res = CliRunner().invoke(cli_mod.main, ["load", "-", *extra_args], input=secret)
+    assert res.exit_code == 1
+    assert not calls
+    assert f"(read {len(secret)} chars)" in res.output
+    assert "@build.txt" in res.output
+    assert "POESESSID" not in res.output
+    assert "secret123" not in res.output
+
+
+def test_stdin_mutual_exclusion_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+    _patch_daemon(monkeypatch, calls)
+    runner = CliRunner()
+
+    r_load_both = runner.invoke(cli_mod.main, ["load", "-", "--clipboard"], input="https://pobb.in/abc")
+    assert r_load_both.exit_code == 1
+    assert "Cannot pass both SOURCE and --clipboard" in r_load_both.output
+
+    r_diag_both = runner.invoke(cli_mod.main, ["diagnose", "-", "--clipboard"], input="https://pobb.in/abc")
+    assert r_diag_both.exit_code == 1
+    assert "Cannot pass both SOURCE and --clipboard" in r_diag_both.output
+
+    r_diag_double_stdin = runner.invoke(
+        cli_mod.main, ["diagnose", "-", "--compare", "-"], input="https://pobb.in/abc"
+    )
+    assert r_diag_double_stdin.exit_code == 1
+    assert "both SOURCE and --compare" in r_diag_double_stdin.output
+    assert not calls

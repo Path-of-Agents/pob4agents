@@ -302,11 +302,21 @@ def _run_clipboard_cmd(cmd: Sequence[str], *, sub: Any = subprocess) -> tuple[bo
     return True, str(proc.stdout or "")
 
 
+_DARWIN_CLIPBOARD_SANDBOX_HINT = (
+    "macOS sandbox (Seatbelt) often blocks subprocess access to the system clipboard "
+    "(pbpaste may fail or silently return empty text). "
+    "Do not retry `--clipboard` or work around it with `osascript`. "
+    "Instead, ask the user for a `pobb.in`/character URL, have them save the code locally "
+    "(e.g. `pbpaste > build.txt`) and pass `pob load @build.txt`, "
+    "or pipe it in the user's terminal via `pbpaste | pob load -`."
+)
+
+
 def read_clipboard_text(*, platform: str | None = None, sub: Any = subprocess) -> str:
     """Read plain text from the OS clipboard without third-party dependencies.
 
     - Windows: Win32 `user32`/`kernel32` ctypes (`CF_UNICODETEXT`), zero subprocesses.
-    - macOS: `pbpaste`.
+    - macOS: `pbpaste` (with Seatbelt sandbox stop-loss guidance on failure or empty output).
     - Linux / WSL: probes `wl-paste`, `xclip`, `xsel`, and `powershell.exe` (WSL only).
     """
     plat = sys.platform if platform is None else platform
@@ -315,16 +325,12 @@ def read_clipboard_text(*, platform: str | None = None, sub: Any = subprocess) -
 
     if plat == "darwin":
         if not shutil.which("pbpaste"):
-            raise ClipboardError(
-                "Clipboard utility `pbpaste` not found. "
-                "Save the build code to a `.txt`/`.xml` file and pass `@build.txt`."
-            )
+            raise ClipboardError(f"Clipboard utility `pbpaste` not found. {_DARWIN_CLIPBOARD_SANDBOX_HINT}")
         ok, text = _run_clipboard_cmd(("pbpaste",), sub=sub)
         if not ok:
-            raise ClipboardError(
-                "Failed to read clipboard via `pbpaste`. "
-                "Save the build code to a `.txt`/`.xml` file and pass `@build.txt`."
-            )
+            raise ClipboardError(f"Failed to read clipboard via `pbpaste`. {_DARWIN_CLIPBOARD_SANDBOX_HINT}")
+        if not text.strip():
+            raise ClipboardError(f"Clipboard returned empty text via `pbpaste`. {_DARWIN_CLIPBOARD_SANDBOX_HINT}")
         return text
 
     candidates: list[tuple[str, ...]] = [

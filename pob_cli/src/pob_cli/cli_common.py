@@ -15,6 +15,7 @@ from .cli_inputs import (  # noqa: F401  (re-exported for CLI cmds)
     _prepare_load_source_with_stage,
     _read_clipboard_build_source,
     _read_json_input,
+    _read_stdin_build_source,
     _validate_clipboard_build_source,
     enforce_safe_input_path,
 )
