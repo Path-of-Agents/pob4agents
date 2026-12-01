@@ -10,9 +10,12 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from .cli_inputs import (  # noqa: F401  (re-exported for CLI cmds)
+    MAX_INLINE_SOURCE_CHARS,
     _prepare_load_source,
     _prepare_load_source_with_stage,
+    _read_clipboard_build_source,
     _read_json_input,
+    _validate_clipboard_build_source,
     enforce_safe_input_path,
 )
 from .compat import call_compat as _call_with_supported_kwargs  # noqa: F401  (re-exported for CLI cmds)

@@ -12,6 +12,7 @@ from .cli_common import (
     _output_options,
     _prepare_load_source_with_stage,
     _prepend_warning,
+    _read_clipboard_build_source,
     _target_option,
     invoke_daemon,
 )
@@ -117,6 +118,13 @@ def cmd_profile(
 
 @click.command("load")
 @click.argument("source", required=False, default=None)
+@click.option(
+    "--clipboard",
+    "from_clipboard",
+    is_flag=True,
+    default=False,
+    help="Read a PoB export code, XML, or build URL directly from the system clipboard.",
+)
 @click.option("--char", "char_name", default=None, help="Character name to import from an official profile URL.")
 @click.option("--league", "league", default=None, help="Optional league filter for official profile import.")
 @click.option(
@@ -134,6 +142,7 @@ def cmd_profile(
 @_output_options
 def cmd_load(
     source: str | None,
+    from_clipboard: bool,
     char_name: str | None,
     league: str | None,
     realm: str | None,
@@ -146,7 +155,7 @@ def cmd_load(
     compact: bool,
     out_path: str | None,
 ) -> None:
-    """Load a build from local .xml/.txt file (or @file), share/profile URL (pobb.in/poe.ninja/pathofexile.com/poe.game.qq.com), or Base64 code."""
+    """Load a build from local .xml/.txt file (or @file), --clipboard, share/profile URL, or Base64 code."""
     from .daemon import emit_stderr_update_alert
     from .errors import CrossGameHallucinationError
     from .formatters import format_bilingual, render_table, strip_pob_escapes
@@ -154,8 +163,10 @@ def cmd_load(
     from .formatters.tree_diff_md import format_progression_stages_markdown
     from .updater import load_update_state
 
-    if not source and (realm or "").lower() != "cn":
-        raise click.UsageError("Missing argument 'SOURCE' (provide a file/URL/code, or pass `--realm cn`).")
+    if source and from_clipboard:
+        raise click.ClickException("Cannot pass both SOURCE and --clipboard; provide either a build source or --clipboard.")
+    if not source and not from_clipboard and (realm or "").lower() != "cn":
+        raise click.ClickException("Missing build source: provide a file/URL/code, pass `--clipboard`, or pass `--realm cn`.")
 
     params: dict[str, Any] = {"target": target}
     if char_name and char_name.strip():
@@ -165,7 +176,14 @@ def cmd_load(
     if realm and realm.strip():
         params["realm"] = realm.strip().lower()
     frag_stages: dict[str, str | None] = {}
-    if source:
+    if from_clipboard:
+        clip_src = _read_clipboard_build_source()
+        resolved_src, resolved_xml_code, frag_stages = _prepare_load_source_with_stage(clip_src, from_clipboard=True)
+        if resolved_xml_code is not None:
+            params["xml_code"] = resolved_xml_code
+        else:
+            params["source"] = resolved_src
+    elif source:
         resolved_src, resolved_xml_code, frag_stages = _prepare_load_source_with_stage(source)
         if resolved_xml_code is not None:
             params["xml_code"] = resolved_xml_code
