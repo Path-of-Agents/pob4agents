@@ -70,26 +70,49 @@ def _pkg() -> Any:
     return sys.modules["pob_cli.updater"]
 
 
+def _redact_single_proxy_fallback(eff_proxy: str, out: str) -> str:
+    """Fallback credential redaction when `urlsplit` or `parsed.port` raises ValueError."""
+    if "@" not in eff_proxy:
+        return out
+    prefix, host_rest = eff_proxy.rsplit("@", 1)
+    if "://" in prefix:
+        scheme, userinfo = prefix.split("://", 1)
+        redacted_proxy = f"{scheme}://***@{host_rest}"
+    else:
+        userinfo = prefix
+        redacted_proxy = f"***@{host_rest}"
+    out = out.replace(eff_proxy, redacted_proxy)
+    if ":" in userinfo:
+        _, raw_pw = userinfo.split(":", 1)
+        if raw_pw:
+            dec_pw = urllib.parse.unquote(raw_pw)
+            out = out.replace(f":{raw_pw}@", ":***@").replace(f":{dec_pw}@", ":***@")
+    return out
+
+
 def _redact_url_credentials(text: str, *, proxy: str | None = None) -> str:
     """Redact any embedded user:pass@ credentials in URLs or error text."""
     out = str(text)
     eff_proxy = resolve_proxy(proxy)
     if eff_proxy:
-        parsed = urllib.parse.urlsplit(eff_proxy)
-        if parsed.username is not None or parsed.password is not None:
-            host = parsed.hostname or ""
-            if ":" in host and not host.startswith("["):
-                host = f"[{host}]"
-            port_part = f":{parsed.port}" if parsed.port is not None else ""
-            safe_netloc = f"***@{host}{port_part}"
-            redacted_proxy = urllib.parse.urlunsplit(
-                (parsed.scheme, safe_netloc, parsed.path, parsed.query, parsed.fragment)
-            )
-            out = out.replace(eff_proxy, redacted_proxy)
-            if parsed.password:
-                raw_pw = parsed.password
-                dec_pw = urllib.parse.unquote(raw_pw)
-                out = out.replace(f":{raw_pw}@", ":***@").replace(f":{dec_pw}@", ":***@")
+        try:
+            parsed = urllib.parse.urlsplit(eff_proxy)
+            if parsed.username is not None or parsed.password is not None:
+                host = parsed.hostname or ""
+                if ":" in host and not host.startswith("["):
+                    host = f"[{host}]"
+                port_part = f":{parsed.port}" if parsed.port is not None else ""
+                safe_netloc = f"***@{host}{port_part}"
+                redacted_proxy = urllib.parse.urlunsplit(
+                    (parsed.scheme, safe_netloc, parsed.path, parsed.query, parsed.fragment)
+                )
+                out = out.replace(eff_proxy, redacted_proxy)
+                if parsed.password:
+                    raw_pw = parsed.password
+                    dec_pw = urllib.parse.unquote(raw_pw)
+                    out = out.replace(f":{raw_pw}@", ":***@").replace(f":{dec_pw}@", ":***@")
+        except ValueError:
+            out = _redact_single_proxy_fallback(eff_proxy, out)
     return _URL_CREDENTIALS_RE.sub(r"\1***@", out)
 
 

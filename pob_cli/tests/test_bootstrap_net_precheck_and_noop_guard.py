@@ -338,3 +338,57 @@ def test_direct_mutator_noop_guards_switch_main_and_modify_skill() -> None:
         mutators.switch_main(None)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="zero mutations"):
         mutators.modify_skill(None, group_selector="main")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("malformed_proxy", "secret_user", "secret_pw", "expected_redacted_host"),
+    [
+        (
+            "http://alice:supersecret99@proxy.local:notaport",
+            "alice",
+            "supersecret99",
+            "http://***@proxy.local:notaport",
+        ),
+        (
+            "socks5://bob:topsecret77@proxy.local:99999",
+            "bob",
+            "topsecret77",
+            "socks5://***@proxy.local:99999",
+        ),
+        (
+            "http://carol:mysecret55@[invalid:ipv6",
+            "carol",
+            "mysecret55",
+            "http://***@[invalid:ipv6",
+        ),
+    ],
+)
+def test_redact_url_credentials_and_network_hint_survive_malformed_proxy_urls(
+    malformed_proxy: str,
+    secret_user: str,
+    secret_pw: str,
+    expected_redacted_host: str,
+) -> None:
+    from pob_cli.updater.bootstrap import _format_bootstrap_network_hint, _redact_url_credentials
+
+    raw_err = f"Invalid proxy URL {malformed_proxy} (raw cred :{secret_pw}@ failed)"
+    redacted = _redact_url_credentials(raw_err, proxy=malformed_proxy)
+    assert secret_pw not in redacted
+    assert f"{secret_user}:{secret_pw}" not in redacted
+    assert expected_redacted_host in redacted
+
+    hint = _format_bootstrap_network_hint(
+        stage="connectivity_precheck",
+        target_url=updater.POBTOOLS_LATEST_URL,
+        error_msg=raw_err,
+        proxy=malformed_proxy,
+        mirror=None,
+    )
+    _assert_high_snr_bootstrap_guidance(
+        hint,
+        expected_stage="connectivity_precheck",
+        expected_url=updater.POBTOOLS_LATEST_URL,
+    )
+    assert secret_pw not in hint
+    assert f"{secret_user}:{secret_pw}" not in hint
+    assert f"proxy={expected_redacted_host}" in hint
