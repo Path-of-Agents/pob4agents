@@ -1,0 +1,174 @@
+name: Engine (PR / Main)
+
+# Fast real-engine dev gate: runs against a live slim PoB engine with uv and POSIX LuaJIT caches.
+# Pull requests run Linux-x64 only; pushes to main and manual dispatches also run Windows-x64.
+# Clean cache-free 3-OS release gating stays in engine.yml.
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "pob_cli/**"
+      - ".github/workflows/engine-pr.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "pob_cli/**"
+      - ".github/workflows/engine-pr.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+# uv installs packages only; the interpreter is always the official CPython from setup-python.
+env:
+  UV_PYTHON_DOWNLOADS: never
+
+jobs:
+  linux:
+    name: Engine Dev (Linux-x64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: "pob_cli/uv.lock"
+
+      - name: Install package and dev tools from the lockfile
+        run: uv sync --project pob_cli --locked --extra dev --no-editable --active
+
+      - name: Restore cached POSIX LuaJIT + lua-utf8 runtime
+        id: luajit-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime-dist
+          key: pob-posix-luajit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pob_cli/packaging/build_posix_runtime.sh') }}
+
+      - name: Build native POSIX LuaJIT + lua-utf8 runtime
+        if: steps.luajit-cache.outputs.cache-hit != 'true'
+        run: |
+          chmod +x pob_cli/packaging/build_posix_runtime.sh
+          ./pob_cli/packaging/build_posix_runtime.sh runtime-dist
+
+      - name: Bootstrap live slim PoB engine and verify readiness
+        env:
+          POB_RUNTIME_DIR: ${{ runner.temp }}/pob-pr-rt
+          POB_LEGACY_DIR: ""
+        run: |
+          set -euo pipefail
+          trap 'echo "=== daemon.log ==="; cat "$POB_RUNTIME_DIR/daemon.log" 2>/dev/null || true' ERR
+          mkdir -p "$POB_RUNTIME_DIR/engine"
+          cp -R runtime-dist/bin "$POB_RUNTIME_DIR/engine/bin"
+
+          # raw.githubusercontent.com intermittently answers 503 under load; retry with backoff.
+          for attempt in 1 2 3; do
+            if pob bootstrap --json; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "pob bootstrap failed after $attempt attempts" >&2
+              exit 1
+            fi
+            echo "::warning::pob bootstrap attempt $attempt failed; retrying in $((attempt * 20))s"
+            sleep $((attempt * 20))
+          done
+
+          # Real-engine readiness assertion before running pytest.
+          test -f "$POB_RUNTIME_DIR/engine/PoE1/Data/Gems.lua"
+          test -x "$POB_RUNTIME_DIR/engine/bin/luajit"
+          pob status --json
+
+      # Loose dev floor: regular PRs never bump ratchets, while a broken/missing engine fails immediately.
+      - name: Run full gate against the real engine
+        env:
+          POB_ROOT: ${{ runner.temp }}/pob-pr-rt/engine
+          POB_LEGACY_DIR: ""
+          POB_TEST_PERF_SLACK: "4"
+        run: |
+          python3 pob_cli/scripts/check.py --min-passed 2000 --max-skipped 25
+
+  windows:
+    name: Engine Dev (Windows-x64)
+    runs-on: windows-latest
+    if: github.event_name != 'pull_request'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: "pob_cli/uv.lock"
+
+      - name: Install package and dev tools from the lockfile
+        run: uv sync --project pob_cli --locked --extra dev --no-editable --active
+
+      - name: Bootstrap live slim PoB engine and verify readiness
+        env:
+          POB_RUNTIME_DIR: ${{ runner.temp }}/pob-pr-win-rt
+          POB_LEGACY_DIR: ""
+        run: |
+          # GitHub release and raw downloads intermittently fail under load; retry with backoff.
+          foreach ($attempt in 1..3) {
+            pob bootstrap --json
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw "pob bootstrap failed after $attempt attempts" }
+            Write-Host "::warning::pob bootstrap attempt $attempt failed; retrying in $($attempt * 20)s"
+            Start-Sleep -Seconds ($attempt * 20)
+          }
+
+          # Real-engine readiness assertion before running pytest.
+          if (-not (Test-Path "$env:POB_RUNTIME_DIR/engine/PoE1/Data/Gems.lua")) {
+            throw "Slim Windows engine is missing PoE1/Data/Gems.lua"
+          }
+          if (-not (Test-Path "$env:POB_RUNTIME_DIR/engine/PoE1/lua51.dll")) {
+            throw "Slim Windows engine is missing PoE1/lua51.dll"
+          }
+          if (Test-Path "$env:POB_RUNTIME_DIR/engine/pob-zh.exe") {
+            throw "Slim Windows engine unexpectedly contains pob-zh.exe"
+          }
+          pob status --json
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "=== daemon.log ==="
+            Get-Content -LiteralPath "$env:POB_RUNTIME_DIR/daemon.log" -ErrorAction SilentlyContinue
+            throw "pob status --json failed with exit $LASTEXITCODE"
+          }
+
+      # Loose dev floor: regular PRs never bump ratchets, while a broken/missing engine fails immediately.
+      - name: Run full gate against the real engine
+        env:
+          POB_ROOT: ${{ runner.temp }}/pob-pr-win-rt/engine
+          POB_LEGACY_DIR: ""
+          POB_TEST_PERF_SLACK: "4"
+        run: |
+          python pob_cli/scripts/check.py --min-passed 2000 --max-skipped 45
+          if ($LASTEXITCODE -ne 0) { throw "check.py full gate failed (exit $LASTEXITCODE)" }

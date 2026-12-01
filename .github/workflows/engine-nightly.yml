@@ -5,7 +5,8 @@ name: Engine nightly
 # Separate from engine.yml so the release gate that calls engine.yml never needs issues: write.
 on:
   schedule:
-    - cron: "23 4 * * *"
+    - cron: "37 19 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
