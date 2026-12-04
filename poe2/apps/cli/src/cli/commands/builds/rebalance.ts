@@ -13,7 +13,7 @@ import {
 import { loadRuneInstillCatalog, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
-import { pickLocalizedField, resolveDisplayLang, zhLocaleKeys } from "../../display_lang.js";
+import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { extractOfflineFixGapsFromXml, loadOfflineBuildInput } from "./rebalance_xml.js";
@@ -475,10 +475,9 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
   lines.push("#### Solver Recommendations (求解器推荐方案)");
   const recLines: string[] = [];
   if (isUnknownArray(res.selected)) {
-    const zhKeys = ["labelZh", ...zhLocaleKeys(lang)] as const;
     for (const s of res.selected) {
       if (isRecord(s) && typeof s.label === "string") {
-        recLines.push(`- Recommended: ${pickLocalizedField(s, zhKeys, ["label"], lang)}`);
+        recLines.push(`- Recommended: ${pickLocalizedField(s, ["labelZh"], ["label"], lang)}`);
       }
     }
   }

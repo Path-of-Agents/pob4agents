@@ -7,11 +7,7 @@ import {
   readStringArray,
   readStringOr,
 } from "@pob4agents/core";
-import {
-  pickLocalizedField,
-  pickLocalizedNameList,
-  resolveDisplayLang,
-} from "../../display_lang.js";
+import { pickLocalizedField, pickLocalizedNameList } from "../../display_lang.js";
 
 const MAX_RANK_WHEELS_MD_ROWS = 20;
 
@@ -115,7 +111,7 @@ function formatPointsBreakdownLine(rawPoints: unknown): string | null {
 
 export function formatTreeInspectMarkdown(
   res: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const cls = pickLocalizedField(res, ["classNameZh"], ["className"], lang, "Unknown");
   const asc = pickLocalizedField(res, ["ascendClassNameZh"], ["ascendClassName"], lang, "None");
@@ -133,7 +129,7 @@ export function formatTreeInspectMarkdown(
 export function formatTreeRankWheelsMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const wheels: readonly unknown[] = isUnknownArray(res.wheels) ? res.wheels : [];
@@ -179,7 +175,7 @@ export function formatTreeRankWheelsMarkdown(
 export function formatTreePruneMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const cands: readonly unknown[] = isUnknownArray(res.candidates) ? res.candidates : [];

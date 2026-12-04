@@ -6,7 +6,9 @@ import {
   EXIT_CODES,
   echoArg,
   GAME_ID,
+  isRecord,
   isTruthyEnv,
+  readStringOr,
   translatePoe2ClassOrAscendancy,
 } from "@pob4agents/core";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
@@ -22,17 +24,17 @@ import { isZhDisplayLang, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
-function localizeClassName(enName: string, lang: string, zhFallback?: string): string {
+export function localizeClassName(enName: string, lang: string, zhName?: string): string {
   if (!isZhDisplayLang(lang)) {
     return enName;
   }
+  const provided = zhName?.trim() ?? "";
+  if (provided.length > 0) {
+    return provided;
+  }
   const locale = lang === "zh-TW" ? "tw" : "cn";
   const mapped = translatePoe2ClassOrAscendancy(enName, locale);
-  if (mapped !== undefined && mapped.length > 0) {
-    return mapped;
-  }
-  const fb = zhFallback?.trim() ?? "";
-  return fb.length > 0 ? fb : enName;
+  return mapped !== undefined && mapped.length > 0 ? mapped : enName;
 }
 
 type ImportOutputFormat = "xml" | "code" | "summary";
@@ -55,7 +57,7 @@ function parseImportFormat(raw: string | undefined): ImportOutputFormat {
 
 function formatLocalListMarkdown(
   scan: ReturnType<typeof scanLocalPob2Builds>,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const lines: string[] = [
     `### Local PoB2 Desktop Builds (${scan.count} found, skipped ${scan.skippedPoe1Count} PoE1)`,
@@ -220,17 +222,19 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
   }
 
   const lang = resolveDisplayLang(ctx);
-  const displayCls = localizeClassName(
-    extracted.summary.className,
-    lang,
-    extracted.summary.classNameZh,
-  );
+  const loadedBuildInfo =
+    loadedResult !== undefined && isRecord(loadedResult.buildInfo)
+      ? loadedResult.buildInfo
+      : undefined;
+  const engineClsZh =
+    loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "classNameZh").trim() : "";
+  const engineAscZh =
+    loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "ascendClassNameZh").trim() : "";
+  const payloadClsZh = engineClsZh || (lang === "zh-TW" ? "" : extracted.summary.classNameZh);
+  const payloadAscZh = engineAscZh || (lang === "zh-TW" ? "" : extracted.summary.ascendClassNameZh);
+  const displayCls = localizeClassName(extracted.summary.className, lang, payloadClsZh);
   const displayAsc = extracted.summary.ascendClassName
-    ? localizeClassName(
-        extracted.summary.ascendClassName,
-        lang,
-        extracted.summary.ascendClassNameZh,
-      )
+    ? localizeClassName(extracted.summary.ascendClassName, lang, payloadAscZh)
     : "None";
   const lines: string[] = [
     `### Imported PoE2 Build (${resolved.sourceKind}: ${resolved.sourceLabel})`,

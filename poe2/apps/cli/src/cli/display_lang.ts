@@ -18,10 +18,6 @@ export function isZhDisplayLang(lang: string | undefined): boolean {
   return lang !== undefined && lang !== "en";
 }
 
-export function zhLocaleKeys(lang: string): readonly ["zhTw", "zhCn"] | readonly ["zhCn", "zhTw"] {
-  return lang === "zh-TW" ? ["zhTw", "zhCn"] : ["zhCn", "zhTw"];
-}
-
 function readFirstNonBlank(
   obj: Readonly<Record<string, unknown>>,
   keys: readonly string[],
@@ -44,7 +40,7 @@ export function pickLocalizedField(
   obj: Readonly<Record<string, unknown>>,
   zhKeys: readonly string[],
   enKeys: readonly string[],
-  lang: string = resolveDisplayLang(),
+  lang = "en",
   fallback = "",
 ): string {
   if (isZhDisplayLang(lang)) {
@@ -64,7 +60,7 @@ export function pickLocalizedField(
 export function pickLocalizedNameList(
   enList: readonly string[],
   zhList: readonly string[] | undefined,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string[] {
   const cleanEn = enList.map((s) => s.trim());
   if (!isZhDisplayLang(lang) || zhList === undefined || zhList.length === 0) {

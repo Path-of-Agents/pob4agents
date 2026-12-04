@@ -368,6 +368,7 @@ end
 do
 	local zt = load_ext("zh_translate.lua")
 	if type(zt) == "table" and type(zt.install_pre_bridge) == "function" then
+		package.loaded.zh_translate = zt
 		local ok, res = pcall(zt.install_pre_bridge, data_root)
 		if ok and res ~= false then CAPS.localeSwitch = true; register_handlers(zt.rpc_handlers)
 		elseif not ok then log_stderr("[zh_translate] " .. tostring(res)) end

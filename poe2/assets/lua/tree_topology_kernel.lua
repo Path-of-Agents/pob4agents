@@ -9,10 +9,17 @@ local topology_cache = {}
 
 local function active_locale_key()
 	if type(PobToolsGetTranslate) == "function" and not PobToolsGetTranslate() then return "en" end
-	local ok, zt = pcall(require, "zh_translate")
-	if ok and type(zt) == "table" and type(zt.get_locale) == "function" then
-		local loc = zt.get_locale()
-		if type(loc) == "table" and type(loc.lang) == "string" and loc.lang ~= "" then return loc.lang end
+	local loc = nil
+	if type(PobToolsGetLocale) == "function" then
+		loc = PobToolsGetLocale()
+	elseif type(package.loaded.zh_translate) == "table" and type(package.loaded.zh_translate.get_locale) == "function" then
+		loc = package.loaded.zh_translate.get_locale()
+	end
+	if type(loc) == "table" then
+		if loc.translate == false or loc.lang == "en" then return "en" end
+		if type(loc.lang) == "string" and loc.lang ~= "" then
+			return loc.lang .. ":" .. (loc.dictLoaded == true and "1" or "0")
+		end
 	end
 	return (type(PobToolsTranslateDisplay) == "function") and "zh" or "en"
 end
@@ -188,7 +195,7 @@ local function rpc_get_tree_topology(params)
 		return cached.payload
 	end
 	local payload = build_topology_payload(tree, tree_ver)
-	topology_cache[cache_key] = { _treeRef = tree, payload = payload }
+	topology_cache[tree_ver .. "@" .. active_locale_key()] = { _treeRef = tree, payload = payload }
 	return payload
 end
 

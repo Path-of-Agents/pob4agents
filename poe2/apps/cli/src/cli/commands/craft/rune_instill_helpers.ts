@@ -2,12 +2,7 @@
 import { AppError, isRecord, isUnknownArray, readNumberOr, readStringOr } from "@pob4agents/core";
 import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon, readDaemonState, readSlotRecoveryFile } from "../../../daemon/index.js";
-import {
-  isZhDisplayLang,
-  pickLocalizedField,
-  resolveDisplayLang,
-  zhLocaleKeys,
-} from "../../display_lang.js";
+import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
 import type { CliCommandContext } from "../../types.js";
 import { isNoBuildError } from "../live_build.js";
 
@@ -33,16 +28,13 @@ function formatCandidateMetrics(row: Readonly<Record<string, unknown>>): string 
   return `gain=${formatSigned(gain, 2)} (${formatSigned(gainPct, 2)}%)${ehpPart} | cost=${cost.toFixed(1)} Ex`;
 }
 
-export function formatParetoMarkdown(
-  data: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
-): string {
+export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>, lang = "en"): string {
   const mode = readStringOr(data, "evalMode", "offline_heuristic");
   const kind = readStringOr(data, "kind", "rune");
   const metric = readStringOr(data, "metric", "CombinedDPS");
   const evaluated = readNumberOr(data, "evaluatedCount", 0);
   const slot = readStringOr(data, "slot");
-  const zhKeys = [...zhLocaleKeys(lang), "nameZh"] as const;
+  const zhKeys = ["nameZh", "zhCn"] as const;
   const lines = [
     `### PoE2 Pareto Ranking (${kind} | mode=${mode}${slot ? ` | slot=${slot}` : ""} | metric=${metric} | evaluated=${evaluated})`,
   ];

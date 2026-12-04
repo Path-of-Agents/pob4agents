@@ -8,7 +8,7 @@ import {
   readStringOr,
   VALID_POE2_EQUIPMENT_SLOTS,
 } from "@pob4agents/core";
-import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
+import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
   const v = obj[key];
@@ -33,7 +33,7 @@ function formatSingleResist(
 export function formatSummaryMarkdown(
   res: Readonly<Record<string, unknown>>,
   auditContext?: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const build = isRecord(res.build) ? res.build : {};
   const def = isRecord(res.defence) ? res.defence : {};
@@ -235,7 +235,7 @@ export function formatAuditMarkdown(
   res: Readonly<Record<string, unknown>>,
   options: { readonly includeBanner?: boolean; readonly lang?: string | undefined } = {},
 ): string {
-  const lang = options.lang ?? resolveDisplayLang();
+  const lang = options.lang ?? "en";
   const resAudit = isRecord(res.resistances) ? res.resistances : {};
   const policy = readStringOr(resAudit, "policy", "cap_plus_overcap_buffer_no_equalization");
   const findings: readonly unknown[] = isUnknownArray(res.findings) ? res.findings : [];
@@ -272,7 +272,7 @@ export function formatAuditMarkdown(
   return sections.join("\n\n");
 }
 
-export function formatNodePowerMarkdown(raw: unknown, lang: string = resolveDisplayLang()): string {
+export function formatNodePowerMarkdown(raw: unknown, lang = "en"): string {
   if (!isRecord(raw)) {
     return "";
   }
@@ -335,7 +335,7 @@ function findMatchingSkillTitleZh(
 
 export function resolveSkillGroupLabel(
   g: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): {
   readonly title: string;
   readonly gemSummary: string;
@@ -464,7 +464,7 @@ function formatCompactEmptySlotsLine(
 export function formatItemsMarkdown(
   res: Readonly<Record<string, unknown>>,
   canonSlot?: string,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const items: readonly unknown[] = isUnknownArray(res.items) ? res.items : [];
   const slots: readonly unknown[] = isUnknownArray(res.slots) ? res.slots : [];

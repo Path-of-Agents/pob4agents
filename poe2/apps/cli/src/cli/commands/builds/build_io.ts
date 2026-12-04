@@ -36,7 +36,7 @@ function resolveTargetSlotFlag(
 export function formatLoadMarkdown(
   res: Readonly<Record<string, unknown>>,
   target: string,
-  lang: string = resolveDisplayLang(),
+  lang = "en",
 ): string {
   const info = isRecord(res.buildInfo) ? res.buildInfo : {};
   const cls = pickLocalizedField(info, ["classNameZh"], ["className"], lang, "?");

@@ -807,4 +807,83 @@ io.stdout:flush()
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("emits localized *Zh under zh-CN and updates get_tree_topology cache on set_locale zh-TW / en", {
+    skip: !hasRealEngine,
+  }, async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-zh-"));
+    const client = new BridgeClient({
+      engineDir: liveEngineDir,
+      runtimeDir,
+      slotName: "live-zh-locale",
+      lang: "zh-CN",
+      env: { ...process.env, POB2_LANG: "zh-CN" },
+    });
+    const indexNodes = (topo: Readonly<Record<string, unknown>>) => {
+      const out = new Map<number, { readonly name: string; readonly nameZh: string | undefined }>();
+      const raw = ownValue(topo, "nodes");
+      assert.equal(isUnknownArray(raw), true);
+      if (!isUnknownArray(raw)) return out;
+      for (const item of raw) {
+        if (!isRecord(item)) continue;
+        const id = readOptionalNumber(item, "id");
+        const name = readOptionalString(item, "name");
+        if (id !== undefined && name !== undefined) {
+          out.set(id, { name, nameZh: readOptionalString(item, "nameZh") });
+        }
+      }
+      return out;
+    };
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      assert.equal(client.getCaps().localeSwitch, true);
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(LIVE_POE2_RANGER_XML), mode: "replace" },
+        30_000,
+      );
+
+      const infoCn = await client.call("get_build_info", {}, 20_000);
+      const clsEn = readOptionalString(infoCn, "className");
+      const clsCn = readOptionalString(infoCn, "classNameZh");
+      assert.ok(clsCn !== undefined && clsCn.length > 0 && clsCn !== clsEn);
+
+      const cnNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
+      assert.ok(cnNodes.size > 100);
+
+      const twSet = await client.call("set_locale", { lang: "zh-TW" }, 20_000);
+      assert.equal(readOptionalString(twSet, "lang"), "zh-TW");
+      const twNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
+
+      let diffNodeId: number | null = null;
+      for (const [id, cn] of cnNodes) {
+        const tw = twNodes.get(id);
+        if (
+          cn.nameZh !== undefined &&
+          cn.nameZh.length > 0 &&
+          cn.nameZh !== cn.name &&
+          tw?.nameZh !== undefined &&
+          tw.nameZh.length > 0 &&
+          tw.nameZh !== tw.name &&
+          tw.nameZh !== cn.nameZh
+        ) {
+          diffNodeId = id;
+          break;
+        }
+      }
+      assert.notEqual(
+        diffNodeId,
+        null,
+        "expected get_tree_topology to return distinct zh-CN vs zh-TW nameZh after set_locale",
+      );
+
+      await client.call("set_locale", { lang: "en" }, 20_000);
+      const enNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
+      assert.equal(enNodes.get(diffNodeId ?? -1)?.nameZh, undefined);
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

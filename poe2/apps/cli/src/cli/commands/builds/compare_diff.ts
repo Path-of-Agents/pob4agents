@@ -18,10 +18,7 @@ import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../d
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
-export function formatCompareMarkdown(
-  res: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
-): string {
+export function formatCompareMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
   const main = isRecord(res.main) ? res.main : {};
   const ref = isRecord(res.ref) ? res.ref : {};
   const gap = isRecord(res.gap) ? res.gap : {};
@@ -70,10 +67,7 @@ export function formatCompareMarkdown(
   return lines.join("\n");
 }
 
-export function formatDiffMarkdown(
-  res: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
-): string {
+export function formatDiffMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
   const before = isRecord(res.before) ? res.before : {};
   const after = isRecord(res.after) ? res.after : {};
   const treeDiff = isRecord(res.treeDiff) ? res.treeDiff : {};

@@ -303,6 +303,7 @@ function M.install_pre_bridge(data_root_path, opts)
 
 	function _G.PobToolsSetTranslate(on) translate_enabled = (on ~= false and on ~= nil) end
 	function _G.PobToolsGetTranslate() return translate_enabled and true or false end
+	_G.PobToolsGetLocale = M.get_locale
 	function _G.PobToolsSetDrawOverride(map) draw_override = type(map) == "table" and map or nil end
 	_G.PobToolsTranslateDisplay = translate_display
 	_G.PobToolsTranslate = translate_display

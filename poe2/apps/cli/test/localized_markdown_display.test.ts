@@ -20,6 +20,7 @@ import {
   formatCompareMarkdown,
   formatDiffMarkdown,
 } from "../src/cli/commands/builds/compare_diff.js";
+import { localizeClassName } from "../src/cli/commands/builds/import_cmd.js";
 import {
   formatAuditMarkdown,
   formatItemsMarkdown,
@@ -492,6 +493,18 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
       ["Heart of Thunder", "Lightning Quick"],
     );
 
+    // Default lang on pure helpers/formatters is strictly "en" (immune to POB2_LANG env).
+    assert.equal(pickLocalizedField(rec, ["nameZh"], ["name"]), "Spark");
+    assert.deepEqual(pickLocalizedNameList(["Heart of Thunder"], ["雷霆之心"]), [
+      "Heart of Thunder",
+    ]);
+
+    // import_cmd localizeClassName prefers engine/payload *Zh over static table, falling back on blank.
+    assert.equal(localizeClassName("Infernalist", "zh-CN", "引擎译名"), "引擎译名");
+    assert.equal(localizeClassName("Infernalist", "zh-CN", "   "), "驱炎使");
+    assert.equal(localizeClassName("Infernalist", "zh-TW"), "獄火師");
+    assert.equal(localizeClassName("Infernalist", "en", "引擎译名"), "Infernalist");
+
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-lang-cfg-"));
     try {
       fs.writeFileSync(path.join(tmpDir, "config.json"), JSON.stringify({ lang: "zh-TW" }), "utf8");
@@ -764,7 +777,6 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
       bisAnchor: {
         name: "Pure Power",
         zhCn: "纯粹力量",
-        zhTw: "純粹力量",
         gain: 100,
         gainPct: 5,
         costEx: 10,
@@ -773,8 +785,8 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
       paretoFrontier: [
         {
           name: "Pure Power",
+          nameZh: "純粹力量",
           zhCn: "纯粹力量",
-          zhTw: "純粹力量",
           gain: 100,
           gainPct: 5,
           costEx: 10,
@@ -782,9 +794,10 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
         },
       ],
     };
-    assert.ok(formatParetoMarkdown(paretoPayload, "zh-CN").includes("- 纯粹力量:"));
+    assert.ok(formatParetoMarkdown(paretoPayload, "zh-CN").includes("[BiS Anchor] 纯粹力量"));
     assert.ok(formatParetoMarkdown(paretoPayload, "zh-TW").includes("- 純粹力量:"));
     assert.ok(formatParetoMarkdown(paretoPayload, "en").includes("- Pure Power:"));
+    assert.ok(formatParetoMarkdown(paretoPayload).includes("- Pure Power:"));
   });
 
   it("renders Chinese default Markdown in zh-CN/zh-TW, English in en, and keeps --json backward-compatible end-to-end", async () => {

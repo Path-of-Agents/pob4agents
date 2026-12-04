@@ -22,7 +22,7 @@ import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
-import { pickLocalizedField, resolveDisplayLang, zhLocaleKeys } from "../../display_lang.js";
+import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
@@ -142,10 +142,7 @@ function formatLiveUniquesMarkdown(
   return lines.join("\n");
 }
 
-function formatAblationMarkdown(
-  res: Readonly<Record<string, unknown>>,
-  lang: string = resolveDisplayLang(),
-): string {
+function formatAblationMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
   const rows: readonly unknown[] = isUnknownArray(res.ablations) ? res.ablations : [];
   const itemName = pickLocalizedField(res, ["itemNameZh"], ["itemName"], lang);
   const lines = [
@@ -456,12 +453,11 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
     warnings: catalogRes.warnings,
   };
   const lang = resolveDisplayLang(ctx);
-  const zhKeys = [...zhLocaleKeys(lang), "nameZh"] as const;
   const lines = [
     `### PoE2 Unique Catalog Search (query=\`${echoArg(effectiveQuery) || "*"}\`, realm=${realm}, matches=${catalogRes.count})`,
   ];
   for (const item of catalogRes.items.slice(0, 15)) {
-    const uName = pickLocalizedField(item, zhKeys, ["name"], lang, "?");
+    const uName = pickLocalizedField(item, ["nameZh"], ["name"], lang, "?");
     const uBase = pickLocalizedField(item, ["baseNameZh"], ["baseType", "baseName"], lang, "");
     lines.push(`- ${uName} (${uBase})`);
   }
