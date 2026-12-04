@@ -27,6 +27,9 @@ export function topologyToTreeGraph(
     nodes.push({
       id: tn.nodeId,
       name: tn.name,
+      ...(tn.nameZh !== undefined && tn.nameZh.trim().length > 0
+        ? { nameZh: tn.nameZh.trim() }
+        : {}),
       kind: passiveKind(tn),
       isAscendancy: tn.isAscendancy,
       isClassStart: tn.isClassStart,

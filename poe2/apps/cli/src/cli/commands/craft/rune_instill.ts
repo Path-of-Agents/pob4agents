@@ -22,6 +22,7 @@ import {
 } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../../assets/data_loader.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { fetchLiveSlotRedTextGateWarning } from "../live_build.js";
@@ -276,7 +277,7 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
     };
   }
 
-  return emitCommandOutput(ctx, dataOut, formatParetoMarkdown(dataOut));
+  return emitCommandOutput(ctx, dataOut, formatParetoMarkdown(dataOut, resolveDisplayLang(ctx)));
 }
 
 function handleInstillLookup(ctx: CliCommandContext, args: readonly string[]): number {
@@ -472,7 +473,7 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
     };
   }
 
-  return emitCommandOutput(ctx, dataOut, formatParetoMarkdown(dataOut));
+  return emitCommandOutput(ctx, dataOut, formatParetoMarkdown(dataOut, resolveDisplayLang(ctx)));
 }
 
 async function handleRuneGroup(ctx: CliCommandContext): Promise<number> {

@@ -9,6 +9,12 @@ local now_ms, get_build = H.now_ms, H.get_build
 
 local M = {}
 
+local function tr_zh(s)
+	if type(s) ~= "string" or s == "" or type(PobToolsTranslateDisplay) ~= "function" then return nil end
+	local zh = PobToolsTranslateDisplay(s)
+	return (type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
+end
+
 local POE2_CLASS_IDS = { 1, 2, 6, 7, 8, 9, 10, 11 }
 local POE2_CLASSES = {
 	[1] = "Witch",
@@ -261,6 +267,7 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 				report[#report + 1] = {
 					id = nid,
 					name = node.dn,
+					nameZh = tr_zh(node.dn),
 					type = node.type,
 					allocated = is_alloc,
 					allocMode = node.allocMode or 0,
@@ -341,6 +348,7 @@ local function handle_eval_isolated_node(params)
 	return {
 		nodeId = nid,
 		name = node.dn,
+		nameZh = tr_zh(node.dn),
 		type = node.type,
 		sd = node.sd or {},
 		allocated = was_alloc,
@@ -388,6 +396,7 @@ local function handle_toggle_isolated_node(params)
 		ok = true,
 		nodeId = nid,
 		name = node.dn,
+		nameZh = tr_zh(node.dn),
 		type = node.type,
 		op = op,
 		allocated = node.alloc and true or false,
@@ -437,6 +446,7 @@ local function handle_node_power(params)
 			report[i] = {
 				id = row.id,
 				name = row.name,
+				nameZh = tr_zh(row.name),
 				type = row.type,
 				allocated = row.allocated and true or false,
 				allocMode = (nd and nd.allocMode) or 0,
@@ -462,6 +472,7 @@ local function handle_node_power(params)
 		stats = list_power_stat_names(),
 		classId = cid,
 		className = cname,
+		classNameZh = tr_zh(cname),
 		validPoe2Class = valid_cls,
 		validClassIds = POE2_CLASS_IDS,
 		weaponSet = collect_weapon_set_meta(build),

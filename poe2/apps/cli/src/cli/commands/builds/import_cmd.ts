@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { AppError, EXIT_CODES, echoArg, GAME_ID, isTruthyEnv } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoArg,
+  GAME_ID,
+  isTruthyEnv,
+  translatePoe2ClassOrAscendancy,
+} from "@pob4agents/core";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/updater";
 import {
@@ -11,8 +18,22 @@ import {
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { isZhDisplayLang, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+
+function localizeClassName(enName: string, lang: string, zhFallback?: string): string {
+  if (!isZhDisplayLang(lang)) {
+    return enName;
+  }
+  const locale = lang === "zh-TW" ? "tw" : "cn";
+  const mapped = translatePoe2ClassOrAscendancy(enName, locale);
+  if (mapped !== undefined && mapped.length > 0) {
+    return mapped;
+  }
+  const fb = zhFallback?.trim() ?? "";
+  return fb.length > 0 ? fb : enName;
+}
 
 type ImportOutputFormat = "xml" | "code" | "summary";
 
@@ -32,7 +53,10 @@ function parseImportFormat(raw: string | undefined): ImportOutputFormat {
   );
 }
 
-function formatLocalListMarkdown(scan: ReturnType<typeof scanLocalPob2Builds>): string {
+function formatLocalListMarkdown(
+  scan: ReturnType<typeof scanLocalPob2Builds>,
+  lang: string = resolveDisplayLang(),
+): string {
   const lines: string[] = [
     `### Local PoB2 Desktop Builds (${scan.count} found, skipped ${scan.skippedPoe1Count} PoE1)`,
     `- Searched dirs: ${scan.searchedDirs.join(", ") || "(none)"}`,
@@ -42,8 +66,8 @@ function formatLocalListMarkdown(scan: ReturnType<typeof scanLocalPob2Builds>): 
     return lines.join("\n");
   }
   for (const b of scan.builds.slice(0, 40)) {
-    const cls = b.className ?? "?";
-    const asc = b.ascendClassName ? ` / ${b.ascendClassName}` : "";
+    const cls = b.className ? localizeClassName(b.className, lang) : "?";
+    const asc = b.ascendClassName ? ` / ${localizeClassName(b.ascendClassName, lang)}` : "";
     const lvl = b.level !== null ? ` Lv${b.level}` : "";
     lines.push(`- \`${b.name}\` (${cls}${asc}${lvl}) — ${b.relativePath}`);
   }
@@ -79,7 +103,11 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
       homeDir: ctx.options.homeDir,
       platform: ctx.options.platform,
     });
-    return emitCommandOutput(ctx, { ...scan }, formatLocalListMarkdown(scan));
+    return emitCommandOutput(
+      ctx,
+      { ...scan },
+      formatLocalListMarkdown(scan, resolveDisplayLang(ctx)),
+    );
   }
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
@@ -191,9 +219,22 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     return emitCommandOutput(ctx, payload, resolved.code);
   }
 
+  const lang = resolveDisplayLang(ctx);
+  const displayCls = localizeClassName(
+    extracted.summary.className,
+    lang,
+    extracted.summary.classNameZh,
+  );
+  const displayAsc = extracted.summary.ascendClassName
+    ? localizeClassName(
+        extracted.summary.ascendClassName,
+        lang,
+        extracted.summary.ascendClassNameZh,
+      )
+    : "None";
   const lines: string[] = [
     `### Imported PoE2 Build (${resolved.sourceKind}: ${resolved.sourceLabel})`,
-    `- Class: ${extracted.summary.className} / ${extracted.summary.ascendClassName || "None"} | Lv${extracted.summary.level} | tree=${extracted.summary.treeVersion}`,
+    `- Class: ${displayCls} / ${displayAsc} | Lv${extracted.summary.level} | tree=${extracted.summary.treeVersion}`,
     `- Main Skill: ${extracted.summary.mainSkillLabel || `Group #${extracted.summary.mainSocketGroup}`} | Nodes: ${extracted.summary.allocatedNodesCount} | Equipped: ${extracted.summary.equippedItemsCount} | Skill Groups: ${extracted.summary.skillGroupsCount}`,
     `- XML: ${Buffer.byteLength(resolved.xml, "utf8")} bytes | Share code: ${resolved.code.length} chars | PlayerStats: ${Object.keys(mergedStats).length} (${statsSource})`,
   ];

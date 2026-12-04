@@ -22,6 +22,7 @@ import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { pickLocalizedField, resolveDisplayLang, zhLocaleKeys } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
@@ -123,10 +124,32 @@ async function delegateToTabletInspect(
   return emitCommandOutput(ctx, payload, md);
 }
 
-function formatAblationMarkdown(res: Readonly<Record<string, unknown>>): string {
-  const rows: readonly unknown[] = isUnknownArray(res.ablations) ? res.ablations : [];
+function formatLiveUniquesMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  canonSlot: string,
+  lang: string,
+): string {
+  const results: readonly unknown[] = isUnknownArray(res.results) ? res.results : [];
   const lines = [
-    `### PoE2 Affix Ablation (#37) — [${readStringOr(res, "slot")}] ${readStringOr(res, "itemName")}`,
+    `### PoE2 Live Unique Ranking — ${canonSlot} (stat=${readStringOr(res, "stat", "CombinedDPS")}, top ${results.length})`,
+  ];
+  for (const row of results.slice(0, 15)) {
+    if (!isRecord(row)) continue;
+    const uName = pickLocalizedField(row, ["nameZh"], ["name"], lang, "?");
+    const uBase = pickLocalizedField(row, ["baseNameZh"], ["baseName"], lang, "");
+    lines.push(`- ${uName} (${uBase}) | dStat=${readNumberOr(row, "deltaStatPct", 0).toFixed(2)}%`);
+  }
+  return lines.join("\n");
+}
+
+function formatAblationMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
+): string {
+  const rows: readonly unknown[] = isUnknownArray(res.ablations) ? res.ablations : [];
+  const itemName = pickLocalizedField(res, ["itemNameZh"], ["itemName"], lang);
+  const lines = [
+    `### PoE2 Affix Ablation (#37) — [${readStringOr(res, "slot")}] ${itemName}`,
     `- Mode: \`${readStringOr(res, "evaluationMode")}\` | Baseline DPS=${readNumberOr(res, "baselineDps", 0).toFixed(1)} | EHP=${readNumberOr(res, "baselineEhp", 0).toFixed(1)} | Affixes=${rows.length}`,
   ];
   for (const row of rows.slice(0, 12)) {
@@ -207,7 +230,11 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
         timeoutMs: 90_000,
       },
     );
-    return emitCommandOutput(ctx, ablateRes, formatAblationMarkdown(ablateRes));
+    return emitCommandOutput(
+      ctx,
+      ablateRes,
+      formatAblationMarkdown(ablateRes, resolveDisplayLang(ctx)),
+    );
   }
 
   let rawText: string;
@@ -366,17 +393,11 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
         timeoutMs: 90_000,
       },
     );
-    const results: readonly unknown[] = isUnknownArray(res.results) ? res.results : [];
-    const lines = [
-      `### PoE2 Live Unique Ranking — ${canonSlot} (stat=${readStringOr(res, "stat", "CombinedDPS")}, top ${results.length})`,
-    ];
-    for (const row of results.slice(0, 15)) {
-      if (!isRecord(row)) continue;
-      lines.push(
-        `- ${readStringOr(row, "name", "?")} (${readStringOr(row, "baseName", "")}) | dStat=${readNumberOr(row, "deltaStatPct", 0).toFixed(2)}%`,
-      );
-    }
-    return emitCommandOutput(ctx, res, lines.join("\n"));
+    return emitCommandOutput(
+      ctx,
+      res,
+      formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
+    );
   }
 
   if (
@@ -408,7 +429,7 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
     return emitCommandOutput(
       ctx,
       res,
-      `### PoE2 Live Unique Ranking — ${canonSlot} (${isUnknownArray(res.results) ? res.results.length : 0} results)`,
+      formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
     );
   }
 
@@ -434,11 +455,15 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
     results: catalogRes.items,
     warnings: catalogRes.warnings,
   };
+  const lang = resolveDisplayLang(ctx);
+  const zhKeys = [...zhLocaleKeys(lang), "nameZh"] as const;
   const lines = [
     `### PoE2 Unique Catalog Search (query=\`${echoArg(effectiveQuery) || "*"}\`, realm=${realm}, matches=${catalogRes.count})`,
   ];
   for (const item of catalogRes.items.slice(0, 15)) {
-    lines.push(`- ${readStringOr(item, "name", "?")} (${readStringOr(item, "baseType", "")})`);
+    const uName = pickLocalizedField(item, zhKeys, ["name"], lang, "?");
+    const uBase = pickLocalizedField(item, ["baseNameZh"], ["baseType", "baseName"], lang, "");
+    lines.push(`- ${uName} (${uBase})`);
   }
   return emitCommandOutput(ctx, payload, lines.join("\n"));
 }

@@ -7,6 +7,11 @@ import {
   readStringArray,
   readStringOr,
 } from "@pob4agents/core";
+import {
+  pickLocalizedField,
+  pickLocalizedNameList,
+  resolveDisplayLang,
+} from "../../display_lang.js";
 
 const MAX_RANK_WHEELS_MD_ROWS = 20;
 
@@ -108,9 +113,12 @@ function formatPointsBreakdownLine(rawPoints: unknown): string | null {
   return display.length > 0 ? `- Points: ${display}` : null;
 }
 
-export function formatTreeInspectMarkdown(res: Readonly<Record<string, unknown>>): string {
-  const cls = readStringOr(res, "className", "Unknown") || "Unknown";
-  const asc = readStringOr(res, "ascendClassName", "None") || "None";
+export function formatTreeInspectMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
+): string {
+  const cls = pickLocalizedField(res, ["classNameZh"], ["className"], lang, "Unknown");
+  const asc = pickLocalizedField(res, ["ascendClassNameZh"], ["ascendClassName"], lang, "None");
   const lines = [
     `### PoE2 Passive Tree — ${cls} / ${asc}`,
     `- Allocated nodes: ${Math.trunc(readNumberOr(res, "allocatedCount", 0))}`,
@@ -125,6 +133,7 @@ export function formatTreeInspectMarkdown(res: Readonly<Record<string, unknown>>
 export function formatTreeRankWheelsMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
+  lang: string = resolveDisplayLang(),
 ): string {
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
   const wheels: readonly unknown[] = isUnknownArray(res.wheels) ? res.wheels : [];
@@ -136,9 +145,11 @@ export function formatTreeRankWheelsMarkdown(
       const wheel = wheels[i];
       if (!isRecord(wheel)) continue;
       const wheelId = readStringOr(wheel, "wheelId").trim();
-      const notableNames = readStringArray(wheel, "notableNames")
-        .map((n) => n.trim())
-        .filter((n) => n.length > 0);
+      const enNames = readStringArray(wheel, "notableNames");
+      const zhNames = isUnknownArray(wheel.notableNamesZh)
+        ? readStringArray(wheel, "notableNamesZh")
+        : undefined;
+      const notableNames = pickLocalizedNameList(enNames, zhNames, lang);
       const label =
         notableNames.length > 0 ? notableNames.join(" + ") : wheelId || `wheel_${i + 1}`;
       const idTag = wheelId.length > 0 && notableNames.length > 0 ? ` (${wheelId})` : "";
@@ -163,4 +174,33 @@ export function formatTreeRankWheelsMarkdown(
     }
   }
   return lines.join("\n");
+}
+
+export function formatTreePruneMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  fallbackMetric: string,
+  lang: string = resolveDisplayLang(),
+): string {
+  const metric = readStringOr(res, "metric").trim() || fallbackMetric;
+  const cands: readonly unknown[] = isUnknownArray(res.candidates) ? res.candidates : [];
+  const warns = isUnknownArray(res.warnings)
+    ? res.warnings.filter((w): w is string => typeof w === "string" && w.length > 0)
+    : [];
+  const rows = cands.slice(0, 12).flatMap((c) => {
+    if (!isRecord(c)) return [];
+    const nid = readNumberOr(c, "nodeId", 0);
+    const name = pickLocalizedField(c, ["nameZh"], ["name"], lang, `Node_${nid}`);
+    const pts = readNumberOr(c, "pointsFreed", 1);
+    const loss = readNumberOr(c, "metricLoss", 0);
+    const lpp = readNumberOr(c, "lossPerPoint", 0);
+    const gold = readNumberOr(c, "goldRespecCost", 0);
+    return [
+      `- #${nid} ${name} (frees ${pts} pt, loss=${loss.toFixed(1)}, loss/pt=${lpp.toFixed(1)}, gold=${gold})`,
+    ];
+  });
+  return [
+    `### PoE2 Tree Prune Candidates (${metric}, ${cands.length} candidate(s))`,
+    ...rows,
+    ...warns.map((w) => `- [warning] ${w}`),
+  ].join("\n");
 }

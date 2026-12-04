@@ -232,11 +232,13 @@ export function rankWheels(opts: RankWheelsOptions): readonly WheelRankItem[] {
       totalGain += opts.nodeMetricGain.get(pid) ?? 0.0;
     }
 
+    const hasNotableZh = notables.some((n) => n.nameZh !== undefined && n.nameZh.trim().length > 0);
     items.push({
       wheelId: `group_${groupId}`,
       groupId,
       notableIds: notables.map((n) => n.id),
       notableNames: notables.map((n) => n.name),
+      ...(hasNotableZh ? { notableNamesZh: notables.map((n) => n.nameZh?.trim() || n.name) } : {}),
       pathNodeIds,
       pointsNeeded,
       metricName: opts.metricName,
@@ -351,9 +353,11 @@ export function pruneNodes(opts: PruneNodesOptions): readonly PruneCandidate[] {
       totalLoss += opts.nodeMetricLoss.get(rid) ?? 0.0;
     }
     const respec = computeGoldRespecCost(removedCluster, opts.graph, opts.characterLevel);
+    const nameZh = nd.nameZh?.trim();
     candidates.push({
       nodeId: id,
       name: nd.name,
+      ...(nameZh !== undefined && nameZh.length > 0 ? { nameZh } : {}),
       kind: nd.kind,
       isAscendancy: nd.isAscendancy,
       removedClusterIds: removedCluster,

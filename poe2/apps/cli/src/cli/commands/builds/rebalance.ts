@@ -13,6 +13,7 @@ import {
 import { loadRuneInstillCatalog, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { pickLocalizedField, resolveDisplayLang, zhLocaleKeys } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { extractOfflineFixGapsFromXml, loadOfflineBuildInput } from "./rebalance_xml.js";
@@ -399,6 +400,7 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
   const lines = [
     `### PoE2 Spirit Knapsack (slot=\`${target}\`, mode=${mode}) | reserved=${spRes}/${spTot} (${spUnres} unreserved) | target=${targetSp} | achieved=${achievedSp}`,
   ];
+  const lang = resolveDisplayLang(ctx);
   const activeReservations: string[] = [];
   let activeSum = 0;
   if (isUnknownArray(res.currentReservations)) {
@@ -415,7 +417,8 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
           r.noReservation === true && costNum === 0
             ? " (0 Spirit (item-granted, no reservation))"
             : ` (${costNum} Spirit)`;
-        activeReservations.push(`${gIdx}${r.name}${slotTag}${supTag}${costText}`);
+        const dispName = pickLocalizedField(r, ["nameZh"], ["name"], lang);
+        activeReservations.push(`${gIdx}${dispName}${slotTag}${supTag}${costText}`);
       }
     }
   }
@@ -454,8 +457,9 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
       const after = typeof dup.unreservedAfterDedup === "number" ? dup.unreservedAfterDedup : 0;
       const afterText = after >= 0 ? `+${after}` : `${after}`;
       const legalSuffix = after >= 0 ? " — resolves deficit" : "";
+      const dupSkillName = pickLocalizedField(dup, ["skillNameZh"], ["skillName"], lang);
       lines.push(
-        `- Dedup hint: Group #${mIdx} ${dup.skillName} duplicates item-granted Group #${fIdx} ${dup.skillName}${fSlot} (0 Spirit, no reservation); deleting manual Group #${mIdx} recovers ${recov} Spirit (unreserved: ${spUnres} -> ${afterText} Spirit${legalSuffix}).`,
+        `- Dedup hint: Group #${mIdx} ${dupSkillName} duplicates item-granted Group #${fIdx} ${dupSkillName}${fSlot} (0 Spirit, no reservation); deleting manual Group #${mIdx} recovers ${recov} Spirit (unreserved: ${spUnres} -> ${afterText} Spirit${legalSuffix}).`,
       );
     }
   }
@@ -471,9 +475,10 @@ async function handleSpiritCommand(ctx: CliCommandContext): Promise<number> {
   lines.push("#### Solver Recommendations (求解器推荐方案)");
   const recLines: string[] = [];
   if (isUnknownArray(res.selected)) {
+    const zhKeys = ["labelZh", ...zhLocaleKeys(lang)] as const;
     for (const s of res.selected) {
       if (isRecord(s) && typeof s.label === "string") {
-        recLines.push(`- Recommended: ${s.label}`);
+        recLines.push(`- Recommended: ${pickLocalizedField(s, zhKeys, ["label"], lang)}`);
       }
     }
   }

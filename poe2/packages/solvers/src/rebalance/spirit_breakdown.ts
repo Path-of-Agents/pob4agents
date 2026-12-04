@@ -10,7 +10,9 @@ import {
 export interface CurrentSpiritReservation {
   readonly groupIndex: number;
   readonly label: string;
+  readonly labelZh?: string | undefined;
   readonly name: string;
+  readonly nameZh?: string | undefined;
   readonly isSupport: boolean;
   readonly spiritCost: number;
   readonly totalGroupSpiritCost?: number | undefined;
@@ -18,11 +20,13 @@ export interface CurrentSpiritReservation {
   readonly fromItem?: boolean | undefined;
   readonly sourceSlot?: string | undefined;
   readonly sourceItemName?: string | undefined;
+  readonly sourceItemNameZh?: string | undefined;
   readonly reservedPercent?: number | undefined;
 }
 
 export interface DuplicateSpiritGroupHint {
   readonly skillName: string;
+  readonly skillNameZh?: string | undefined;
   readonly manualGroupIndex: number;
   readonly manualLabel: string;
   readonly freeGroupIndex: number;
@@ -53,6 +57,8 @@ export function parseEngineSpiritReservations(rawEntries: unknown): CurrentSpiri
     }
     const groupIndex = Math.max(0, Math.trunc(readOptionalNumber(item, "groupIndex") ?? 0));
     const label = readNonBlankString(item, "label") ?? name;
+    const labelZh = readNonBlankString(item, "labelZh");
+    const nameZh = readNonBlankString(item, "nameZh");
     const reservedFlat = Math.max(0, Math.round(readOptionalNumber(item, "reservedFlat") ?? 0));
     const rawGroupTotal = readOptionalNumber(item, "totalGroupReservedFlat");
     const totalGroupSpiritCost =
@@ -61,12 +67,15 @@ export function parseEngineSpiritReservations(rawEntries: unknown): CurrentSpiri
     const fromItem = readOptionalBoolean(item, "fromItem") === true;
     const sourceSlot = readNonBlankString(item, "sourceSlot");
     const sourceItemName = readNonBlankString(item, "sourceItemName");
+    const sourceItemNameZh = readNonBlankString(item, "sourceItemNameZh");
     const reservedPercent = readOptionalNumber(item, "reservedPercent");
 
     out.push({
       groupIndex,
       label,
+      ...(labelZh !== undefined ? { labelZh } : {}),
       name,
+      ...(nameZh !== undefined ? { nameZh } : {}),
       isSupport: false,
       spiritCost: reservedFlat,
       ...(totalGroupSpiritCost !== undefined ? { totalGroupSpiritCost } : {}),
@@ -74,6 +83,7 @@ export function parseEngineSpiritReservations(rawEntries: unknown): CurrentSpiri
       ...(fromItem ? { fromItem: true } : {}),
       ...(sourceSlot !== undefined ? { sourceSlot } : {}),
       ...(sourceItemName !== undefined ? { sourceItemName } : {}),
+      ...(sourceItemNameZh !== undefined ? { sourceItemNameZh } : {}),
       ...(reservedPercent !== undefined && reservedPercent > 0 ? { reservedPercent } : {}),
     });
 
@@ -83,12 +93,15 @@ export function parseEngineSpiritReservations(rawEntries: unknown): CurrentSpiri
           continue;
         }
         const supName = readNonBlankString(sup, "name");
+        const supNameZh = readNonBlankString(sup, "nameZh");
         const supCost = Math.max(0, Math.round(readOptionalNumber(sup, "reservedFlat") ?? 0));
         if (supName !== undefined && supCost > 0) {
           out.push({
             groupIndex,
             label,
+            ...(labelZh !== undefined ? { labelZh } : {}),
             name: supName,
+            ...(supNameZh !== undefined ? { nameZh: supNameZh } : {}),
             isSupport: true,
             spiritCost: supCost,
           });
@@ -157,8 +170,10 @@ export function detectDuplicateFreeSpiritGroups(
     if (res.groupIndex > 0) {
       seenManualGroups.add(res.groupIndex);
     }
+    const skillNameZh = res.nameZh ?? freeCopy.nameZh;
     hints.push({
       skillName: res.name,
+      ...(skillNameZh !== undefined ? { skillNameZh } : {}),
       manualGroupIndex: res.groupIndex,
       manualLabel: res.label,
       freeGroupIndex: freeCopy.groupIndex,

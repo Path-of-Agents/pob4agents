@@ -14,11 +14,13 @@ import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
   formatAuditMarkdown,
   formatItemsMarkdown,
+  formatNodePowerMarkdown,
   formatRedTextBanner,
   formatSummaryMarkdown,
   resolveSkillGroupLabel,
@@ -44,7 +46,11 @@ async function handleSummaryCommand(ctx: CliCommandContext): Promise<number> {
     { target, ...(full ? { full: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatSummaryMarkdown(res));
+  return emitCommandOutput(
+    ctx,
+    res,
+    formatSummaryMarkdown(res, undefined, resolveDisplayLang(ctx)),
+  );
 }
 
 async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
@@ -73,7 +79,7 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
     { target, overcap, chaos_floor: chaosFloor, ...(allRed ? { all_red: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatAuditMarkdown(res));
+  return emitCommandOutput(ctx, res, formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx) }));
 }
 
 async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
@@ -156,11 +162,14 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   const gateWarns = topWarns.filter(
     (w): w is string => typeof w === "string" && w.includes("[RED-TEXT-GATE]"),
   );
+  const lang = resolveDisplayLang(ctx);
+  const nodePowerMd = isRecord(res.nodePower) ? formatNodePowerMarkdown(res.nodePower, lang) : "";
   const mdParts = [
     ...(banner !== null ? [banner] : []),
     ...(gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
-    formatSummaryMarkdown(summaryRec, auditRec),
-    formatAuditMarkdown(auditForMd, { includeBanner: false }),
+    formatSummaryMarkdown(summaryRec, auditRec, lang),
+    formatAuditMarkdown(auditForMd, { includeBanner: false, lang }),
+    ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
   ];
   return emitCommandOutput(ctx, res, mdParts.join("\n\n"));
 }
@@ -191,7 +200,7 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatItemsMarkdown(res, canonSlot));
+  return emitCommandOutput(ctx, res, formatItemsMarkdown(res, canonSlot, resolveDisplayLang(ctx)));
 }
 
 async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
@@ -209,12 +218,13 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   );
   const groups: readonly unknown[] = isUnknownArray(res.groups) ? res.groups : [];
   const mainIdx = readNumberOr(res, "mainSocketGroup", 1);
+  const lang = resolveDisplayLang(ctx);
   const lines = [`### PoE2 Skill Groups (main=#${mainIdx}, total=${groups.length})`];
   for (let i = 0; i < groups.length; i += 1) {
     const g = groups[i];
     if (!isRecord(g)) continue;
     const marker = i + 1 === mainIdx ? "*" : " ";
-    const { title, gemSummary } = resolveSkillGroupLabel(g);
+    const { title, gemSummary } = resolveSkillGroupLabel(g, lang);
     const slotTag = readStringOr(g, "slot").trim();
     const slotSuffix = slotTag.length > 0 ? ` [${slotTag}]` : "";
     const detailSuffix = gemSummary.length > 0 ? ` — ${gemSummary}` : "";

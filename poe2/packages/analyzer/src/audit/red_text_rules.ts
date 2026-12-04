@@ -226,6 +226,7 @@ export function makeRedTextEntry(opts: {
   readonly tier: RedTextModEntry["tier"];
   readonly sourceKind: RedTextSourceKind;
   readonly sourceName: string;
+  readonly sourceNameZh?: string | undefined;
   readonly line: string;
   readonly slot?: string;
   readonly weaponSet?: 1 | 2 | null;
@@ -248,12 +249,14 @@ export function makeRedTextEntry(opts: {
       directionHint,
       opts.untranslatedLineCount,
     );
+  const sourceNameZh = opts.sourceNameZh?.trim();
   return {
     kind: opts.kind,
     tier: opts.tier,
     sourceKind: opts.sourceKind,
     ...(opts.slot ? { slot: opts.slot } : {}),
     sourceName: opts.sourceName,
+    ...(sourceNameZh !== undefined && sourceNameZh.length > 0 ? { sourceNameZh } : {}),
     ...(opts.weaponSet !== undefined ? { weaponSet: opts.weaponSet } : {}),
     ...(opts.inWeaponSetActive !== undefined ? { inWeaponSetActive: opts.inWeaponSetActive } : {}),
     line: opts.line,
@@ -301,9 +304,10 @@ export function buildConfirmPrompts(coreSuspects: readonly RedTextModEntry[]): r
   if (coreSuspects.length === 0) {
     return [];
   }
-  const labels = coreSuspects.map((entry) =>
-    entry.slot ? `${entry.slot}（${entry.sourceName}）` : entry.sourceName,
-  );
+  const labels = coreSuspects.map((entry) => {
+    const displayName = entry.sourceNameZh?.trim() || entry.sourceName;
+    return entry.slot ? `${entry.slot}（${displayName}）` : displayName;
+  });
   return [
     `请确认 ${labels.join("、")} 的红字/未模拟机制在实战中如何触发，以及哪些槽位或关键天赋在优化时必须锁死保护。`,
     "确认触发条件与保护范围后，是否继续按约束执行优化、换装或市集推荐？",

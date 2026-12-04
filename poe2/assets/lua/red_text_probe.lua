@@ -26,6 +26,35 @@ local UNSIMULATED_PATTERNS = {
 }
 
 local function fold_line(s) return (tostring(s or ""):gsub("\r\n", " "):gsub("[\r\n]", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")) end
+local function tr_zh(s)
+	if type(s) ~= "string" or s == "" or type(PobToolsTranslateDisplay) ~= "function" then return nil end
+	local zh = PobToolsTranslateDisplay(s)
+	return (type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
+end
+local function item_tr_zh(item, fallback_name)
+	if type(item) == "table" and type(PobToolsItemNameZh) == "function" then
+		local zh = PobToolsItemNameZh(item)
+		if type(zh) == "string" and zh ~= "" and zh ~= fallback_name then return zh end
+	end
+	return tr_zh(fallback_name)
+end
+local function gem_tr_zh(gem, name)
+	if type(name) ~= "string" or name == "" then return nil end
+	local gid = type(gem) == "table" and (gem.grantedEffectId or (gem.gemData and gem.gemData.grantedEffectId)) or nil
+	if type(PobToolsGemNameZh) == "function" then
+		local zh = PobToolsGemNameZh(gid, name)
+		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
+	end
+	return tr_zh(name)
+end
+local function asc_tr_zh(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	if type(PobToolsAscendancyNameZh) == "function" then
+		local zh = PobToolsAscendancyNameZh(nil, name)
+		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
+	end
+	return tr_zh(name)
+end
 local function is_zero_line(line) return itemLib and type(itemLib.isZeroValueLine) == "function" and itemLib.isZeroValueLine(line) and true or false end
 local function format_item_line(ml)
 	local raw = tostring(ml.line or "")
@@ -45,12 +74,13 @@ local function slot_item_id(itab, aset, slot_name)
 	local sl = itab.slots and itab.slots[slot_name]
 	return (sl and tonumber(sl.selItemId)) or 0
 end
-local function push_item(out, sn, iid, nm, rar, jw, fc, ws, in_ws, ln, frag, kind)
-	out[#out + 1] = { slot = sn, itemId = iid, itemName = nm, rarity = rar, isJewel = jw, isFlaskOrCharm = fc, weaponSet = ws, inWeaponSetActive = in_ws, line = ln, extraFragment = frag, parseFailure = kind }
+local function push_item(out, sn, iid, nm, nm_zh, rar, jw, fc, ws, in_ws, ln, frag, kind)
+	out[#out + 1] = { slot = sn, itemId = iid, itemName = nm, itemNameZh = nm_zh, rarity = rar, isJewel = jw, isFlaskOrCharm = fc, weaponSet = ws, inWeaponSetActive = in_ws, line = ln, extraFragment = frag, parseFailure = kind }
 end
 
 local function scan_item_mods(out, item, sn, iid, ws, in_ws, is_jw, is_fc)
 	local nm, rar = tostring(item.name or item.title or item.baseName or ("Item #" .. tostring(iid))), tostring(item.rarity or "NORMAL")
+	local nm_zh = item_tr_zh(item, nm)
 	local has_vf = type(item.GetModLineVariantCount) == "function"
 	for _, list in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
 		for _, ml in ipairs(type(list) == "table" and list or {}) do
@@ -58,7 +88,7 @@ local function scan_item_mods(out, item, sn, iid, ws, in_ws, is_jw, is_fc)
 				local ln = format_item_line(ml)
 				if ln ~= "" and not is_zero_line(ln) then
 					if type(ml.extra) == "string" and ml.extra ~= "" then
-						push_item(out, sn, iid, nm, rar, is_jw, is_fc, ws, in_ws, ln, fold_line(ml.extra), "extra")
+						push_item(out, sn, iid, nm, nm_zh, rar, is_jw, is_fc, ws, in_ws, ln, fold_line(ml.extra), "extra")
 					elseif is_jw and modLib and type(modLib.parseMod) == "function" then
 						local low = ln:lower()
 						local _, inner = low:match("^(%w+) passive skills in radius also grant (.*)$")
@@ -66,7 +96,7 @@ local function scan_item_mods(out, item, sn, iid, ws, in_ws, is_jw, is_fc)
 						if inner and inner ~= "" then
 							local mlist, extra = modLib.parseMod(inner)
 							if not mlist or (extra ~= nil and extra ~= "") or not mlist[1] then
-								push_item(out, sn, iid, nm, rar, true, false, ws, in_ws, ln, (type(extra) == "string" and extra ~= "") and fold_line(extra) or fold_line(inner), "radius_inner_dropped")
+								push_item(out, sn, iid, nm, nm_zh, rar, true, false, ws, in_ws, ln, (type(extra) == "string" and extra ~= "") and fold_line(extra) or fold_line(inner), "radius_inner_dropped")
 							end
 						end
 					end
@@ -78,7 +108,7 @@ local function scan_item_mods(out, item, sn, iid, ws, in_ws, is_jw, is_fc)
 		for _, ml in ipairs(item.buffModLines) do
 			if type(ml) == "table" and type(ml.extra) == "string" and ml.extra ~= "" then
 				local ln = fold_line(ml.line)
-				if ln ~= "" and not is_zero_line(ln) then push_item(out, sn, iid, nm, rar, false, true, ws, in_ws, ln, fold_line(ml.extra), "extra") end
+				if ln ~= "" and not is_zero_line(ln) then push_item(out, sn, iid, nm, nm_zh, rar, false, true, ws, in_ws, ln, fold_line(ml.extra), "extra") end
 			end
 		end
 	end
@@ -139,9 +169,11 @@ local function scan_allocated_passives(build, active_ws)
 				if type(line) == "string" and line ~= " " and line:match("%S") and type(m) == "table" then
 					local has_ex = (type(m.extra) == "string" and m.extra ~= "") or (m.extra ~= nil and m.extra ~= false and type(m.extra) ~= "string")
 					if has_ex or not m.list then
+						local dn_str = tostring(nd.dn or ("Node " .. tostring(nid)))
+						local asc_str = (type(nd.ascendancyName) == "string" and nd.ascendancyName ~= "") and nd.ascendancyName or nil
 						hits[#hits + 1] = {
-							nodeId = nid, dn = tostring(nd.dn or ("Node " .. tostring(nid))), nodeType = tostring(nd.type or "Normal"),
-							ascendancyName = (type(nd.ascendancyName) == "string" and nd.ascendancyName ~= "") and nd.ascendancyName or nil,
+							nodeId = nid, dn = dn_str, dnZh = tr_zh(dn_str), nodeType = tostring(nd.type or "Normal"),
+							ascendancyName = asc_str, ascendancyNameZh = asc_str and asc_tr_zh(asc_str) or nil,
 							allocMode = tonumber(nd.allocMode) or 0, activeWeaponSet = active_ws, line = fold_line(line),
 							extraFragment = (type(m.extra) == "string" and m.extra ~= "") and fold_line(m.extra) or nil,
 						}
@@ -192,7 +224,7 @@ local function scan_unsimulated_skills(build)
 						local k, prev = pat.issue .. "|" .. nm, seen_idx[pat.issue .. "|" .. nm]
 						if not prev then
 							seen_idx[k] = #hits + 1
-							hits[#hits + 1] = { tag = "[PoB2未模拟]", issue = pat.issue, skillName = nm, groupIndex = gi, isMainGroup = is_main, label = pat.name, reason = pat.reason }
+							hits[#hits + 1] = { tag = "[PoB2未模拟]", issue = pat.issue, skillName = nm, skillNameZh = gem_tr_zh(gem, nm), groupIndex = gi, isMainGroup = is_main, label = pat.name, reason = pat.reason }
 						elseif is_main and not hits[prev].isMainGroup then hits[prev].isMainGroup, hits[prev].groupIndex = true, gi end
 					end
 				end
@@ -230,7 +262,8 @@ local function scan_fox_idol_unsimulated(build, mod_db)
 	end
 	local loc, nr = {}, #(it.runes or {})
 	for _, bl in ipairs(blines) do if (#non_ib == 0 and nr > 0) or sock_ib[norm_b(bl)] or all_ba[norm_b(bl)] or nr == 0 then loc[#loc + 1] = fold_line(bl) end end
-	return { { slot = "Body Armour", itemId = iid, itemName = it.name or it.title or "Item", rarity = tostring(it.rarity or "RARE"), idolRunes = idols, bondedLines = loc, enablerDetected = true } }
+	local item_nm = it.name or it.title or "Item"
+	return { { slot = "Body Armour", itemId = iid, itemName = item_nm, itemNameZh = item_tr_zh(it, item_nm), rarity = tostring(it.rarity or "RARE"), idolRunes = idols, bondedLines = loc, enablerDetected = true } }
 end
 
 local CHARM_CORE_PASSIVES = {
@@ -272,7 +305,7 @@ local function handle_red_text_probe(_params)
 		can_use_bonded = mod_db:Flag(nil, "Condition:CanUseBondedModifiers") and true or false
 	end
 	local asc_name = tostring((build.spec and build.spec.curAscendClassName) or "")
-	return { game = "poe2", activeWeaponSet = active_ws, ascendClassName = asc_name, charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, items = scan_items_and_jewels(build, mod_db, output, active_ws), passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, mod_db), elapsedMs = now_ms() - t0 }
+	return { game = "poe2", activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, items = scan_items_and_jewels(build, mod_db, output, active_ws), passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, mod_db), elapsedMs = now_ms() - t0 }
 end
 M.rpc_handlers = { red_text_probe = handle_red_text_probe }
 return M

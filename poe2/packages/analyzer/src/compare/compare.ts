@@ -121,6 +121,8 @@ export interface CompareBuildsResult extends VersionStampMeta {
   readonly reference: string;
   readonly main: {
     readonly className: string;
+    readonly classNameZh?: string | undefined;
+    readonly ascendClassNameZh?: string | undefined;
     readonly level: number;
     readonly primaryDpsKey: string;
     readonly primaryDps: number;
@@ -129,6 +131,8 @@ export interface CompareBuildsResult extends VersionStampMeta {
   };
   readonly ref: {
     readonly className: string;
+    readonly classNameZh?: string | undefined;
+    readonly ascendClassNameZh?: string | undefined;
     readonly level: number;
     readonly primaryDpsKey: string;
     readonly primaryDps: number;
@@ -326,6 +330,11 @@ export async function compareBuilds(
     goldPrices: options.goldPrices,
   });
 
+  const mainClassNameZh = readStringOr(mainDigest.buildInfo, "classNameZh").trim() || undefined;
+  const mainAscZh = readStringOr(mainDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
+  const refClassNameZh = readStringOr(refDigest.buildInfo, "classNameZh").trim() || undefined;
+  const refAscZh = readStringOr(refDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
+
   return attachVersionStamp(
     {
       ok: true as const,
@@ -333,6 +342,8 @@ export async function compareBuilds(
       reference: refLabel,
       main: {
         className: readStringOr(mainDigest.buildInfo, "className") || "Unknown",
+        ...(mainClassNameZh !== undefined ? { classNameZh: mainClassNameZh } : {}),
+        ...(mainAscZh !== undefined ? { ascendClassNameZh: mainAscZh } : {}),
         level: mainLevel,
         primaryDpsKey: mainDigest.primaryDpsKey,
         primaryDps: roundTo(baseDps, 2),
@@ -341,6 +352,8 @@ export async function compareBuilds(
       },
       ref: {
         className: readStringOr(refDigest.buildInfo, "className") || "Unknown",
+        ...(refClassNameZh !== undefined ? { classNameZh: refClassNameZh } : {}),
+        ...(refAscZh !== undefined ? { ascendClassNameZh: refAscZh } : {}),
         level: readInteger(refDigest.buildInfo, "level", 1),
         primaryDpsKey: refDigest.primaryDpsKey,
         primaryDps: roundTo(refDps, 2),

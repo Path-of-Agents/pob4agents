@@ -2,6 +2,12 @@
 import { AppError, isRecord, isUnknownArray, readNumberOr, readStringOr } from "@pob4agents/core";
 import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon, readDaemonState, readSlotRecoveryFile } from "../../../daemon/index.js";
+import {
+  isZhDisplayLang,
+  pickLocalizedField,
+  resolveDisplayLang,
+  zhLocaleKeys,
+} from "../../display_lang.js";
 import type { CliCommandContext } from "../../types.js";
 import { isNoBuildError } from "../live_build.js";
 
@@ -27,16 +33,20 @@ function formatCandidateMetrics(row: Readonly<Record<string, unknown>>): string 
   return `gain=${formatSigned(gain, 2)} (${formatSigned(gainPct, 2)}%)${ehpPart} | cost=${cost.toFixed(1)} Ex`;
 }
 
-export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>): string {
+export function formatParetoMarkdown(
+  data: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
+): string {
   const mode = readStringOr(data, "evalMode", "offline_heuristic");
   const kind = readStringOr(data, "kind", "rune");
   const metric = readStringOr(data, "metric", "CombinedDPS");
   const evaluated = readNumberOr(data, "evaluatedCount", 0);
   const slot = readStringOr(data, "slot");
+  const zhKeys = [...zhLocaleKeys(lang), "nameZh"] as const;
   const lines = [
     `### PoE2 Pareto Ranking (${kind} | mode=${mode}${slot ? ` | slot=${slot}` : ""} | metric=${metric} | evaluated=${evaluated})`,
   ];
-  const currentAnoint = readStringOr(data, "currentAnoint");
+  const currentAnoint = pickLocalizedField(data, ["currentAnointZh"], ["currentAnoint"], lang);
   if (currentAnoint.length > 0) {
     const status = readStringOr(data, "currentAnointStatus");
     const note =
@@ -58,14 +68,18 @@ export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>): s
   }
   const bis = isRecord(data.bisAnchor) ? data.bisAnchor : null;
   if (bis !== null) {
-    lines.push(
-      `- [BiS Anchor] ${readStringOr(bis, "name")} (${readStringOr(bis, "zhCn")}) | ${formatCandidateMetrics(bis)}`,
-    );
+    const bisLabel = isZhDisplayLang(lang)
+      ? pickLocalizedField(bis, zhKeys, ["name"], lang)
+      : `${readStringOr(bis, "name")} (${readStringOr(bis, "zhCn")})`;
+    lines.push(`- [BiS Anchor] ${bisLabel} | ${formatCandidateMetrics(bis)}`);
   }
   const champ = isRecord(data.budgetChampion) ? data.budgetChampion : null;
   if (champ !== null) {
+    const champLabel = isZhDisplayLang(lang)
+      ? pickLocalizedField(champ, zhKeys, ["name"], lang)
+      : `${readStringOr(champ, "name")} (${readStringOr(champ, "zhCn")})`;
     lines.push(
-      `- [Budget Pareto] ${readStringOr(champ, "name")} (${readStringOr(champ, "zhCn")}) | ${readNumberOr(champ, "pctOfBis").toFixed(1)}% BiS | ${formatCandidateMetrics(champ)}`,
+      `- [Budget Pareto] ${champLabel} | ${readNumberOr(champ, "pctOfBis").toFixed(1)}% BiS | ${formatCandidateMetrics(champ)}`,
     );
   }
   const frontier: readonly unknown[] = isUnknownArray(data.paretoFrontier)
@@ -79,8 +93,9 @@ export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>): s
         : [];
   for (const row of displayRows) {
     if (!isRecord(row)) continue;
+    const rowName = pickLocalizedField(row, zhKeys, ["name"], lang);
     lines.push(
-      `- ${readStringOr(row, "name")}: ${formatCandidateMetrics(row)} (${readNumberOr(row, "pctOfBis").toFixed(1)}% BiS)`,
+      `- ${rowName}: ${formatCandidateMetrics(row)} (${readNumberOr(row, "pctOfBis").toFixed(1)}% BiS)`,
     );
   }
   const warnings: readonly unknown[] = isUnknownArray(data.warnings) ? data.warnings : [];

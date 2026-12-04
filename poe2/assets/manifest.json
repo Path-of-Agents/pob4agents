@@ -46,8 +46,8 @@
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
-      "bytes": 15790,
-      "sha256": "bcb5222f056dd18629c1f08f2c9964b7e2205be555e2fce63c46040f29afddc8"
+      "bytes": 17105,
+      "sha256": "34bf2afa58e5948f5f433ef2f3735fd7f2029371ea55711224bcba8d17a07b61"
     },
     {
       "file": "lua/direct_calc_kernel.lua",
@@ -66,8 +66,8 @@
     },
     {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 17243,
-      "sha256": "6c8dd11832abe074a41adab075c9e71b4f3e39407eb6cc65a1fe6993b4b4261f"
+      "bytes": 17629,
+      "sha256": "c73e3b631dcacdc4c872cb6d61e4ae740278af1c1a206c172304656d8503ea34"
     },
     {
       "file": "lua/pob_host.lua",
@@ -81,8 +81,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 16635,
-      "sha256": "9694adef64c7aa3629707d5cd87cf8e99be04f13f25d1fe14c61430469b55819"
+      "bytes": 18216,
+      "sha256": "2e6ec626b933be1670cbb1c491bc82a0c91007e25f782ae4e54ceac8f047ea92"
     },
     {
       "file": "lua/trade_kernel.lua",
@@ -91,13 +91,13 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 5951,
-      "sha256": "5ee8aa65d36ecd9e2ad4b4930a0e8772fc2f4d682b4e14ad25793919f71c85b2"
+      "bytes": 6806,
+      "sha256": "2c2029540e75e95404b3a7c195568b81efe2a7dae6a918e7723b583a0654bb71"
     },
     {
       "file": "lua/unique_rank_kernel.lua",
-      "bytes": 6711,
-      "sha256": "f5360368701eff225b87addd04580fc492f6baed48773ee952f147663ac1f21f"
+      "bytes": 7246,
+      "sha256": "55ca14b9cb4044d30b9c0fcc0203faf4e0d1f59c5999966905228a8ccf54322b"
     },
     {
       "file": "lua/win32_ffi.lua",

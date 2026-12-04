@@ -112,7 +112,9 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly game: "poe2";
   readonly classId: number;
   readonly className: string;
+  readonly classNameZh?: string | undefined;
   readonly ascendClassName: string;
+  readonly ascendClassNameZh?: string | undefined;
   readonly points: Readonly<Record<string, unknown>>;
   readonly allocatedCount: number;
   readonly allocatedNodes: readonly number[];
@@ -504,13 +506,17 @@ export async function inspectAllocatedTree(
   const info = await fetchBuildInfoOrEmpty(worker);
 
   const allocatedNodes = readNumberArray(state, "allocatedNodes").map((n) => Math.trunc(n));
+  const classNameZh = readStringOr(info, "classNameZh").trim() || undefined;
+  const ascendClassNameZh = readStringOr(info, "ascendClassNameZh").trim() || undefined;
   return attachVersionStamp(
     {
       ok: true as const,
       game: GAME_ID,
       classId: readInteger(info, "classId", 0),
       className: readStringOr(info, "className") || "Unknown",
+      ...(classNameZh !== undefined ? { classNameZh } : {}),
       ascendClassName: readStringOr(info, "ascendClassName"),
+      ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
       points: cleanPointsRecord(info.points),
       allocatedCount: allocatedNodes.length,
       allocatedNodes,

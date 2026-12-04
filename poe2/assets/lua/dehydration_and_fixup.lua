@@ -6,6 +6,29 @@ local H = require("pob_host")
 local now_ms, get_build = H.now_ms, H.get_build
 local M = {}
 
+local function tr_zh(s)
+	if type(s) ~= "string" or s == "" or type(PobToolsTranslateDisplay) ~= "function" then return nil end
+	local zh = PobToolsTranslateDisplay(s)
+	return (type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
+end
+
+local function gem_tr_zh(gid, name)
+	if type(name) ~= "string" or name == "" then return nil end
+	if type(PobToolsGemNameZh) == "function" then
+		local zh = PobToolsGemNameZh(gid, name)
+		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
+	end
+	return tr_zh(name)
+end
+
+local function item_tr_zh(item, fallback_name)
+	if type(item) == "table" and type(PobToolsItemNameZh) == "function" then
+		local zh = PobToolsItemNameZh(item)
+		if type(zh) == "string" and zh ~= "" and zh ~= fallback_name then return zh end
+	end
+	return tr_zh(fallback_name)
+end
+
 local function primary_dps(out)
 	if (out.FullDPS or 0) > 0 then return out.FullDPS, "FullDPS" end
 	return out.CombinedDPS or out.TotalDPS or 0, "CombinedDPS"
@@ -317,6 +340,7 @@ local function collect_spirit_breakdown(build)
 					for _, s in ipairs(raw_supports) do
 						supports_out[#supports_out + 1] = {
 							name = s.name,
+							nameZh = gem_tr_zh(s.skillId, s.name),
 							skillId = s.skillId,
 							baseFlat = s.baseFlat,
 							reservedFlat = s.baseFlat,
@@ -335,6 +359,7 @@ local function collect_spirit_breakdown(build)
 						remaining = math.max(0, remaining - alloc)
 						supports_out[#supports_out + 1] = {
 							name = s.name,
+							nameZh = gem_tr_zh(s.skillId, s.name),
 							skillId = s.skillId,
 							baseFlat = s.baseFlat,
 							reservedFlat = alloc,
@@ -348,6 +373,7 @@ local function collect_spirit_breakdown(build)
 						sup_alloc_sum = sup_alloc_sum + alloc
 						supports_out[#supports_out + 1] = {
 							name = s.name,
+							nameZh = gem_tr_zh(s.skillId, s.name),
 							skillId = s.skillId,
 							baseFlat = s.baseFlat,
 							reservedFlat = alloc,
@@ -359,10 +385,15 @@ local function collect_spirit_breakdown(build)
 				active_reserved_flat = 0
 			end
 
+			local skill_name_zh = gem_tr_zh(skill_id, skill_name)
+			local has_user_label = sg and type(sg.label) == "string" and sg.label ~= ""
+			local src_item_zh = (sg and sg.sourceItem and item_tr_zh(sg.sourceItem, src_item)) or tr_zh(src_item)
 			entries[#entries + 1] = {
 				groupIndex = group_idx,
 				label = grp_label,
+				labelZh = (not has_user_label) and skill_name_zh or nil,
 				name = skill_name,
+				nameZh = skill_name_zh,
 				skillId = skill_id,
 				reservedFlat = active_reserved_flat,
 				totalGroupReservedFlat = total_flat,
@@ -371,6 +402,7 @@ local function collect_spirit_breakdown(build)
 				fromItem = from_item,
 				sourceSlot = src_slot,
 				sourceItemName = src_item,
+				sourceItemNameZh = src_item_zh,
 				supports = supports_out,
 			}
 		end

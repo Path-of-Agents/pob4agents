@@ -14,27 +14,51 @@ import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
-function formatCompareMarkdown(res: Readonly<Record<string, unknown>>): string {
+export function formatCompareMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
+): string {
   const main = isRecord(res.main) ? res.main : {};
   const ref = isRecord(res.ref) ? res.ref : {};
   const gap = isRecord(res.gap) ? res.gap : {};
   const dims = Array.isArray(res.dimensions) ? res.dimensions : [];
+  const mainCls = pickLocalizedField(main, ["classNameZh"], ["className"], lang, "?");
+  const refCls = pickLocalizedField(ref, ["classNameZh"], ["className"], lang, "?");
+  const rawBottleneck = readStringOr(res, "topBottleneck", "none");
+  let bottleneckLabel = rawBottleneck;
+  if (isZhDisplayLang(lang)) {
+    const matched = dims.find(
+      (row): row is Readonly<Record<string, unknown>> =>
+        isRecord(row) && readStringOr(row, "dimension") === rawBottleneck,
+    );
+    if (matched !== undefined) {
+      bottleneckLabel = pickLocalizedField(
+        matched,
+        ["labelZh"],
+        ["label", "dimension"],
+        lang,
+        rawBottleneck,
+      );
+    }
+  }
   const lines = [
     `### PoE2 5-Dimension Compare Report (vs \`${readStringOr(res, "reference", "ref")}\`)`,
-    `- Main: ${readStringOr(main, "className", "?")} Lv${readNumberOr(main, "level", 1)} | DPS=${readNumberOr(main, "primaryDps", 0).toFixed(1)} | EHP=${readNumberOr(main, "totalEhp", 0).toFixed(1)}`,
-    `- Ref:  ${readStringOr(ref, "className", "?")} Lv${readNumberOr(ref, "level", 1)} | DPS=${readNumberOr(ref, "primaryDps", 0).toFixed(1)} | EHP=${readNumberOr(ref, "totalEhp", 0).toFixed(1)}`,
-    `- Gap:  dDPS ${readNumberOr(gap, "deltaDpsPct", 0) >= 0 ? "+" : ""}${readNumberOr(gap, "deltaDpsPct", 0).toFixed(1)}% | dEHP ${readNumberOr(gap, "deltaEhpPct", 0) >= 0 ? "+" : ""}${readNumberOr(gap, "deltaEhpPct", 0).toFixed(1)}% | Top bottleneck: \`${readStringOr(res, "topBottleneck", "none")}\``,
+    `- Main: ${mainCls} Lv${readNumberOr(main, "level", 1)} | DPS=${readNumberOr(main, "primaryDps", 0).toFixed(1)} | EHP=${readNumberOr(main, "totalEhp", 0).toFixed(1)}`,
+    `- Ref:  ${refCls} Lv${readNumberOr(ref, "level", 1)} | DPS=${readNumberOr(ref, "primaryDps", 0).toFixed(1)} | EHP=${readNumberOr(ref, "totalEhp", 0).toFixed(1)}`,
+    `- Gap:  dDPS ${readNumberOr(gap, "deltaDpsPct", 0) >= 0 ? "+" : ""}${readNumberOr(gap, "deltaDpsPct", 0).toFixed(1)}% | dEHP ${readNumberOr(gap, "deltaEhpPct", 0) >= 0 ? "+" : ""}${readNumberOr(gap, "deltaEhpPct", 0).toFixed(1)}% | Top bottleneck: \`${bottleneckLabel}\``,
     "",
     "| Rank | Dimension | dDPS % | dEHP % | Impact |",
     "|---:|---|---:|---:|---:|",
   ];
   for (const row of dims) {
     if (!isRecord(row)) continue;
+    const dimLabel = pickLocalizedField(row, ["labelZh"], ["label", "dimension"], lang, "");
     lines.push(
-      `| ${readNumberOr(row, "rank", 0)} | ${readStringOr(row, "label", readStringOr(row, "dimension", ""))} | ${readNumberOr(row, "deltaDpsPct", 0).toFixed(1)}% | ${readNumberOr(row, "deltaEhpPct", 0).toFixed(1)}% | ${readNumberOr(row, "impactScore", 0).toFixed(1)} |`,
+      `| ${readNumberOr(row, "rank", 0)} | ${dimLabel} | ${readNumberOr(row, "deltaDpsPct", 0).toFixed(1)}% | ${readNumberOr(row, "deltaEhpPct", 0).toFixed(1)}% | ${readNumberOr(row, "impactScore", 0).toFixed(1)} |`,
     );
   }
   const treeDiff = isRecord(res.treeDiff) ? res.treeDiff : null;
@@ -46,12 +70,16 @@ function formatCompareMarkdown(res: Readonly<Record<string, unknown>>): string {
   return lines.join("\n");
 }
 
-function formatDiffMarkdown(res: Readonly<Record<string, unknown>>): string {
+export function formatDiffMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
+): string {
   const before = isRecord(res.before) ? res.before : {};
   const after = isRecord(res.after) ? res.after : {};
   const treeDiff = isRecord(res.treeDiff) ? res.treeDiff : {};
+  const targetLabel = pickLocalizedField(res, ["targetSourceZh"], ["targetSource"], lang, "other");
   const lines = [
-    `### PoE2 Build Diff (target=\`${readStringOr(res, "targetSource", "other")}\`)`,
+    `### PoE2 Build Diff (target=\`${targetLabel}\`)`,
     `- Primary DPS (${readStringOr(before, "primaryDpsKey", "CombinedDPS")}): ${String(before.primaryDps ?? 0)} -> ${String(after.primaryDps ?? 0)}`,
     `- TotalEHP: ${String(before.totalEhp ?? 0)} -> ${String(after.totalEhp ?? 0)} | Life: ${String(before.life ?? 0)} -> ${String(after.life ?? 0)} | Spirit: ${String(before.spirit ?? 0)} -> ${String(after.spirit ?? 0)}`,
     `- Passive Tree: +${readNumberOr(treeDiff, "addedCount", 0)} / -${readNumberOr(treeDiff, "removedCount", 0)} nodes | Gold respec: ${readNumberOr(treeDiff, "goldRespecTotal", 0)}`,
@@ -147,7 +175,7 @@ async function handleCompareCommand(ctx: CliCommandContext): Promise<number> {
     platform: ctx.options.platform,
     timeoutMs: 120_000,
   });
-  return emitCommandOutput(ctx, res, formatCompareMarkdown(res));
+  return emitCommandOutput(ctx, res, formatCompareMarkdown(res, resolveDisplayLang(ctx)));
 }
 
 async function handleDiffCommand(ctx: CliCommandContext): Promise<number> {
@@ -187,7 +215,7 @@ async function handleDiffCommand(ctx: CliCommandContext): Promise<number> {
       timeoutMs: 120_000,
     },
   );
-  return emitCommandOutput(ctx, res, formatDiffMarkdown(res));
+  return emitCommandOutput(ctx, res, formatDiffMarkdown(res, resolveDisplayLang(ctx)));
 }
 
 export function registerCompareDiffCommands(registry: CliCommandRegistry): void {

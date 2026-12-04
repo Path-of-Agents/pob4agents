@@ -8,6 +8,7 @@ import {
   readStringOr,
   VALID_POE2_EQUIPMENT_SLOTS,
 } from "@pob4agents/core";
+import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
   const v = obj[key];
@@ -32,11 +33,12 @@ function formatSingleResist(
 export function formatSummaryMarkdown(
   res: Readonly<Record<string, unknown>>,
   auditContext?: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
 ): string {
   const build = isRecord(res.build) ? res.build : {};
   const def = isRecord(res.defence) ? res.defence : {};
-  const cls = readStringOr(build, "className", "Unknown");
-  const asc = readStringOr(build, "ascendClassName", "");
+  const cls = pickLocalizedField(build, ["classNameZh"], ["className"], lang, "Unknown");
+  const asc = pickLocalizedField(build, ["ascendClassNameZh"], ["ascendClassName"], lang, "");
   const lvl = readNumberOr(build, "level", 1);
   const dpsKey = readStringOr(res, "primaryDpsKey", "CombinedDPS");
   const dps = readNumberOr(res, "primaryDps", 0);
@@ -152,12 +154,12 @@ export function formatRedTextBanner(rawGate: unknown): string | null {
   return `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板（gateKey=\`${gateKey}\`）；优化/换装/改天赋/市集推荐前请先向用户确认保护范围（详见下方红字清单）；未获用户明确回复前严禁跑下游优化或自填 \`--red-text-ack\`。`;
 }
 
-function formatRedTextEntryLine(entry: unknown, tag: string): string | null {
+function formatRedTextEntryLine(entry: unknown, tag: string, lang: string): string | null {
   if (!isRecord(entry)) {
     return null;
   }
   const slot = readStringOr(entry, "slot");
-  const sourceName = readStringOr(entry, "sourceName", "Unknown");
+  const sourceName = pickLocalizedField(entry, ["sourceNameZh"], ["sourceName"], lang, "Unknown");
   const label = slot.length > 0 ? `${slot} / ${sourceName}` : sourceName;
   const line = readStringOr(entry, "line");
   const summary = readStringOr(entry, "impactSummary");
@@ -173,7 +175,7 @@ function formatRedTextEntryLine(entry: unknown, tag: string): string | null {
   return `- [${tag}] ${label}${flagSuffix}: ${line}${summary.length > 0 ? ` — ${summary}` : ""}`;
 }
 
-function formatUnsupportedModsMarkdown(raw: unknown): string {
+function formatUnsupportedModsMarkdown(raw: unknown, lang: string): string {
   if (!isRecord(raw)) {
     return "";
   }
@@ -192,13 +194,13 @@ function formatUnsupportedModsMarkdown(raw: unknown): string {
     `- 核心待确认: **${core.length}** | 中度影响: **${impactful.length}** | 低相关（非激活武器组）: **${lowCount}** | 已过滤低噪: ${filteredCount}`,
   ];
   for (const item of core) {
-    const formatted = formatRedTextEntryLine(item, "CORE");
+    const formatted = formatRedTextEntryLine(item, "CORE", lang);
     if (formatted !== null) {
       lines.push(formatted);
     }
   }
   for (const item of impactful.slice(0, 15)) {
-    const formatted = formatRedTextEntryLine(item, "IMPACT");
+    const formatted = formatRedTextEntryLine(item, "IMPACT", lang);
     if (formatted !== null) {
       lines.push(formatted);
     }
@@ -208,7 +210,7 @@ function formatUnsupportedModsMarkdown(raw: unknown): string {
   }
   if (lowRel !== null && lowRel.length > 0) {
     for (const item of lowRel.slice(0, 15)) {
-      const formatted = formatRedTextEntryLine(item, "LOW");
+      const formatted = formatRedTextEntryLine(item, "LOW", lang);
       if (formatted !== null) {
         lines.push(formatted);
       }
@@ -231,8 +233,9 @@ function formatUnsupportedModsMarkdown(raw: unknown): string {
 
 export function formatAuditMarkdown(
   res: Readonly<Record<string, unknown>>,
-  options: { readonly includeBanner?: boolean } = {},
+  options: { readonly includeBanner?: boolean; readonly lang?: string | undefined } = {},
 ): string {
+  const lang = options.lang ?? resolveDisplayLang();
   const resAudit = isRecord(res.resistances) ? res.resistances : {};
   const policy = readStringOr(resAudit, "policy", "cap_plus_overcap_buffer_no_equalization");
   const findings: readonly unknown[] = isUnknownArray(res.findings) ? res.findings : [];
@@ -246,7 +249,7 @@ export function formatAuditMarkdown(
   const lines = [
     `### PoE2 Deep Audit | Resistance Policy: \`${policy}\` | Findings: ${findings.length}`,
   ];
-  const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods);
+  const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang);
   if (redTextSection.length > 0) {
     lines.push("", redTextSection, "");
   }
@@ -269,7 +272,71 @@ export function formatAuditMarkdown(
   return sections.join("\n\n");
 }
 
-export function resolveSkillGroupLabel(g: Readonly<Record<string, unknown>>): {
+export function formatNodePowerMarkdown(raw: unknown, lang: string = resolveDisplayLang()): string {
+  if (!isRecord(raw)) {
+    return "";
+  }
+  const topNodes = isUnknownArray(raw.topNodes)
+    ? raw.topNodes
+    : isUnknownArray(raw.report)
+      ? raw.report.filter((r) => isRecord(r) && r.allocated !== true).slice(0, 10)
+      : [];
+  const stat = readStringOr(raw, "stat", "CombinedDPS");
+  const cls = pickLocalizedField(raw, ["classNameZh"], ["className"], lang, "");
+  const clsSuffix = cls.length > 0 ? ` | ${cls}` : "";
+  const lines = [`#### PoE2 Node Power (${stat}${clsSuffix}, top ${topNodes.length})`];
+  if (topNodes.length === 0) {
+    lines.push("- (no unallocated node power candidates)");
+    return lines.join("\n");
+  }
+  for (let i = 0; i < Math.min(topNodes.length, 10); i += 1) {
+    const row = topNodes[i];
+    if (!isRecord(row)) continue;
+    const nid = Math.trunc(readNumberOr(row, "id", readNumberOr(row, "nodeId", 0)));
+    const name = pickLocalizedField(row, ["nameZh"], ["name", "dn"], lang, `Node_${nid}`);
+    const powerStr =
+      readStringOr(row, "powerStr").trim() || readNumberOr(row, "power", 0).toFixed(1);
+    const pathPowerStr = readStringOr(row, "pathPowerStr").trim();
+    const pathDist = readFiniteOptional(row, "pathDist");
+    const distPart =
+      pathDist !== null && pathDist > 0
+        ? ` | ${Math.trunc(pathDist)} pt${Math.trunc(pathDist) === 1 ? "" : "s"}`
+        : "";
+    const pathPart = pathPowerStr.length > 0 ? ` | ${pathPowerStr}/pt` : "";
+    lines.push(`- #${i + 1} ${name} (#${nid}): ${powerStr}${distPart}${pathPart}`);
+  }
+  return lines.join("\n");
+}
+
+function findMatchingSkillTitleZh(
+  g: Readonly<Record<string, unknown>>,
+  rawDisplayLabel: string,
+  gemsRaw: readonly unknown[],
+): string {
+  const skillsRaw = isUnknownArray(g.skills) ? g.skills : [];
+  for (const sk of skillsRaw) {
+    if (!isRecord(sk)) continue;
+    const skName = readStringOr(sk, "name").trim();
+    const skZh = readStringOr(sk, "nameZh").trim();
+    if (skZh.length > 0 && (skName === rawDisplayLabel || skillsRaw.length === 1)) {
+      return skZh;
+    }
+  }
+  for (const gem of gemsRaw) {
+    if (!isRecord(gem) || gem.enabled === false) continue;
+    const enName = readStringOr(gem, "nameSpec").trim() || readStringOr(gem, "name").trim();
+    const zhName = readStringOr(gem, "nameZh").trim();
+    if (zhName.length > 0 && enName === rawDisplayLabel) {
+      return zhName;
+    }
+  }
+  return "";
+}
+
+export function resolveSkillGroupLabel(
+  g: Readonly<Record<string, unknown>>,
+  lang: string = resolveDisplayLang(),
+): {
   readonly title: string;
   readonly gemSummary: string;
 } {
@@ -278,7 +345,7 @@ export function resolveSkillGroupLabel(g: Readonly<Record<string, unknown>>): {
   const detailedGems: string[] = [];
   for (const gem of gemsRaw) {
     if (!isRecord(gem) || gem.enabled === false) continue;
-    const nm = readStringOr(gem, "nameSpec").trim() || readStringOr(gem, "name").trim();
+    const nm = pickLocalizedField(gem, ["nameZh"], ["nameSpec", "name"], lang);
     if (nm.length === 0) continue;
     enabledNames.push(nm);
     const lv = readFiniteOptional(gem, "level");
@@ -290,11 +357,19 @@ export function resolveSkillGroupLabel(g: Readonly<Record<string, unknown>>): {
       detailedGems.push(nm);
     }
   }
-  const title =
-    readStringOr(g, "label").trim() ||
-    readStringOr(g, "displayLabel").trim() ||
-    enabledNames.join(" + ") ||
-    "Skill Group";
+  const rawLabel = readStringOr(g, "label").trim();
+  const rawDisplayLabel = readStringOr(g, "displayLabel").trim();
+  let title = "";
+  if (isZhDisplayLang(lang)) {
+    title =
+      readStringOr(g, "labelZh").trim() ||
+      rawLabel ||
+      readStringOr(g, "displayLabelZh").trim() ||
+      (rawDisplayLabel.length > 0 ? findMatchingSkillTitleZh(g, rawDisplayLabel, gemsRaw) : "");
+  }
+  if (title.length === 0) {
+    title = rawLabel || rawDisplayLabel || enabledNames.join(" + ") || "Skill Group";
+  }
   const gemSummary = detailedGems.length > 1 ? detailedGems.join(", ") : "";
   return { title, gemSummary };
 }
@@ -389,6 +464,7 @@ function formatCompactEmptySlotsLine(
 export function formatItemsMarkdown(
   res: Readonly<Record<string, unknown>>,
   canonSlot?: string,
+  lang: string = resolveDisplayLang(),
 ): string {
   const items: readonly unknown[] = isUnknownArray(res.items) ? res.items : [];
   const slots: readonly unknown[] = isUnknownArray(res.slots) ? res.slots : [];
@@ -413,8 +489,13 @@ export function formatItemsMarkdown(
     const item = itemsById.get(selId);
     if (item === undefined) continue;
     const slotName = readStringOr(sl, "name").trim() || readStringOr(sl, "label").trim() || "Slot";
-    const itemName =
-      readStringOr(item, "name").trim() || readStringOr(item, "baseName").trim() || "Item";
+    const itemName = pickLocalizedField(
+      item,
+      ["nameZh", "baseNameZh"],
+      ["name", "baseName"],
+      lang,
+      "Item",
+    );
     equippedRows.push({ slotName, id: selId, name: itemName });
     equippedBySlot.set(slotName, item);
   }
@@ -428,9 +509,14 @@ export function formatItemsMarkdown(
   } else {
     for (const it of items.slice(0, 30)) {
       if (!isRecord(it)) continue;
-      lines.push(
-        `- #${String(it.id ?? "?")} ${readStringOr(it, "name").trim() || readStringOr(it, "baseName").trim() || "Item"}`,
+      const itemName = pickLocalizedField(
+        it,
+        ["nameZh", "baseNameZh"],
+        ["name", "baseName"],
+        lang,
+        "Item",
       );
+      lines.push(`- #${String(it.id ?? "?")} ${itemName}`);
     }
   }
 

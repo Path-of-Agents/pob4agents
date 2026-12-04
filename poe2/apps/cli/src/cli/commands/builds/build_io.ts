@@ -21,6 +21,7 @@ import { resolveEngineRoot, resolveProxy } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
+import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
@@ -32,10 +33,14 @@ function resolveTargetSlotFlag(
   return resolveTargetSlot(raw, env);
 }
 
-function formatLoadMarkdown(res: Readonly<Record<string, unknown>>, target: string): string {
+export function formatLoadMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  target: string,
+  lang: string = resolveDisplayLang(),
+): string {
   const info = isRecord(res.buildInfo) ? res.buildInfo : {};
-  const cls = readStringOr(info, "className", "?");
-  const asc = readStringOr(info, "ascendClassName", "None") || "None";
+  const cls = pickLocalizedField(info, ["classNameZh"], ["className"], lang, "?");
+  const asc = pickLocalizedField(info, ["ascendClassNameZh"], ["ascendClassName"], lang, "None");
   const lvl = typeof info.level === "number" ? String(info.level) : "?";
   const srcKind = readStringOr(res, "sourceKind", "build");
   const lines: string[] = [
@@ -238,7 +243,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     };
   }
 
-  return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target));
+  return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, resolveDisplayLang(ctx)));
 }
 
 async function handleExportCommand(ctx: CliCommandContext): Promise<number> {

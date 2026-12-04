@@ -20,6 +20,7 @@ import {
 export interface TopologyNode {
   readonly nodeId: number;
   readonly name: string;
+  readonly nameZh?: string | undefined;
   readonly x: number;
   readonly y: number;
   readonly isJewelSocket: boolean;
@@ -252,6 +253,7 @@ export async function discoverRuntimeTreeTopology(
           const nodeId = readInteger(rn, "id", readInteger(rn, "nodeId", 0));
           if (nodeId <= 0) continue;
           const name = readStringOr(rn, "name") || readStringOr(rn, "dn");
+          const nameZh = readStringOr(rn, "nameZh").trim();
           const isAsc = readBooleanOr(rn, "isAscendancy", false);
           const isJewelSocket =
             !isAsc &&
@@ -274,6 +276,7 @@ export async function discoverRuntimeTreeTopology(
           const node: TopologyNode = {
             nodeId,
             name,
+            ...(nameZh.length > 0 ? { nameZh } : {}),
             x: readFiniteNumber(rn, "x", 0),
             y: readFiniteNumber(rn, "y", 0),
             isJewelSocket,

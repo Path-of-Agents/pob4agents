@@ -60,6 +60,7 @@ interface CjkItemBucket {
   readonly sourceKind: RedTextSourceKind;
   readonly slot: string;
   readonly sourceName: string;
+  readonly sourceNameZh?: string | undefined;
   readonly weaponSet: 1 | 2 | null;
   readonly inWeaponSetActive: boolean;
   readonly firstLine: string;
@@ -164,6 +165,7 @@ function ingestFoxIdol(
       bondedLinesBySlot.set(slotLow, slotBonded);
     }
     const itemName = readStringOr(fox, "itemName") || slot;
+    const itemNameZh = readStringOr(fox, "itemNameZh").trim() || undefined;
     const rarity = readStringOr(fox, "rarity").toUpperCase();
     const sourceKind: RedTextSourceKind =
       rarity === "UNIQUE" ? "unique_item" : "rare_or_magic_item";
@@ -184,6 +186,7 @@ function ingestFoxIdol(
       sourceKind,
       slot,
       sourceName: itemName,
+      ...(itemNameZh !== undefined ? { sourceNameZh: itemNameZh } : {}),
       weaponSet: null,
       inWeaponSetActive: true,
       line,
@@ -251,6 +254,7 @@ function ingestItems(
     }
     const sourceKind = resolveItemSourceKind(item);
     const sourceName = readStringOr(item, "itemName") || slot || "Unknown Item";
+    const sourceNameZh = readStringOr(item, "itemNameZh").trim() || undefined;
     const weaponSet = readWeaponSet(item, "weaponSet");
     const inWeaponSetActive = readOptionalBoolean(item, "inWeaponSetActive") ?? true;
     if (hasCjk(line)) {
@@ -264,6 +268,7 @@ function ingestItems(
           sourceKind,
           slot,
           sourceName,
+          ...(sourceNameZh !== undefined ? { sourceNameZh } : {}),
           weaponSet,
           inWeaponSetActive,
           firstLine: line,
@@ -302,6 +307,7 @@ function ingestItems(
       sourceKind,
       ...(slot ? { slot } : {}),
       sourceName,
+      ...(sourceNameZh !== undefined ? { sourceNameZh } : {}),
       weaponSet,
       inWeaponSetActive,
       line,
@@ -328,6 +334,7 @@ function ingestItems(
       sourceKind: b.sourceKind,
       ...(b.slot ? { slot: b.slot } : {}),
       sourceName: b.sourceName,
+      ...(b.sourceNameZh !== undefined ? { sourceNameZh: b.sourceNameZh } : {}),
       weaponSet: b.weaponSet,
       inWeaponSetActive: b.inWeaponSetActive,
       line: b.firstLine,
@@ -355,8 +362,10 @@ function ingestPassives(probe: Readonly<Record<string, unknown>>, buckets: Triag
       continue;
     }
     const ascendancyName = readStringOr(node, "ascendancyName").trim();
+    const ascendancyNameZh = readStringOr(node, "ascendancyNameZh").trim();
     const nodeType = readStringOr(node, "nodeType");
     const dn = readStringOr(node, "dn") || `Node #${readInteger(node, "nodeId", 0)}`;
+    const dnZh = readStringOr(node, "dnZh").trim();
     const allocMode = readInteger(node, "allocMode", 0);
     const activeWs = readInteger(node, "activeWeaponSet", defaultActiveWs);
     const weaponSet: 1 | 2 | null = allocMode === 1 || allocMode === 2 ? allocMode : null;
@@ -382,11 +391,18 @@ function ingestPassives(probe: Readonly<Record<string, unknown>>, buckets: Triag
         ? "core_suspect"
         : "impactful";
     const extraFragment = readStringOr(node, "extraFragment").trim();
+    const passiveNameZh =
+      dnZh.length > 0 || ascendancyNameZh.length > 0
+        ? ascendancyName
+          ? `${ascendancyNameZh || ascendancyName}: ${dnZh || dn}`
+          : dnZh
+        : undefined;
     const entry = makeEntry({
       kind: "unparsed_red_text",
       tier,
       sourceKind,
       sourceName: ascendancyName ? `${ascendancyName}: ${dn}` : dn,
+      ...(passiveNameZh !== undefined ? { sourceNameZh: passiveNameZh } : {}),
       weaponSet,
       inWeaponSetActive,
       line,
@@ -429,6 +445,7 @@ function ingestCustomModsAndSkills(
     if (skillName.length === 0) {
       continue;
     }
+    const skillNameZh = readStringOr(sk, "skillNameZh").trim() || undefined;
     buckets.totalRawCount += 1;
     const isMain = readBooleanOr(sk, "isMainGroup", false);
     const reason = readStringOr(sk, "reason") || `${skillName} mechanic is not simulated by PoB2.`;
@@ -439,6 +456,7 @@ function ingestCustomModsAndSkills(
       tier: isMain ? "core_suspect" : "impactful",
       sourceKind: "skill_loop",
       sourceName: skillName,
+      ...(skillNameZh !== undefined ? { sourceNameZh: skillNameZh } : {}),
       line,
       parseFailure: "unsimulated",
     });
@@ -466,6 +484,7 @@ function ingestExtraUnsimulatedSkillRules(
         continue;
       }
       const name = (readStringOr(gem, "nameSpec") || readStringOr(gem, "name")).trim();
+      const nameZh = readStringOr(gem, "nameZh").trim() || undefined;
       const low = name.toLowerCase();
       if (low.length === 0) {
         continue;
@@ -479,6 +498,7 @@ function ingestExtraUnsimulatedSkillRules(
             tier: "impactful",
             sourceKind: "skill_loop",
             sourceName: name,
+            ...(nameZh !== undefined ? { sourceNameZh: nameZh } : {}),
             line: rule.reason,
             parseFailure: "unsimulated",
           });

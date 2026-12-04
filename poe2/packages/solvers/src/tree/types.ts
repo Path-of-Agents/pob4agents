@@ -16,6 +16,7 @@ export type WeaponSetAllocMode = 0 | 1 | 2;
 export interface TreeNode {
   readonly id: number;
   readonly name: string;
+  readonly nameZh?: string | undefined;
   readonly kind: PassiveNodeKind;
   readonly isAscendancy: boolean;
   readonly isClassStart: boolean;
@@ -47,6 +48,7 @@ export interface WheelRankItem {
   readonly groupId: number;
   readonly notableIds: readonly number[];
   readonly notableNames: readonly string[];
+  readonly notableNamesZh?: readonly string[] | undefined;
   readonly pathNodeIds: readonly number[];
   readonly pointsNeeded: number;
   readonly metricName: string;
@@ -57,6 +59,7 @@ export interface WheelRankItem {
 export interface PruneCandidate {
   readonly nodeId: number;
   readonly name: string;
+  readonly nameZh?: string | undefined;
   readonly kind: PassiveNodeKind;
   readonly isAscendancy: boolean;
   readonly removedClusterIds: readonly number[];

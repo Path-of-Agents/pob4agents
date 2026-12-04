@@ -327,10 +327,12 @@ export async function diagnoseBuild(
       const topNodes = readRecordArray(npRaw, "report")
         .filter((r) => !readBooleanOr(r, "allocated", false))
         .slice(0, 10);
+      const classNameZh = readStringOr(npRaw, "classNameZh").trim();
       nodePower = {
         stat: npRaw.stat,
         classId: npRaw.classId,
         className: npRaw.className,
+        ...(classNameZh.length > 0 ? { classNameZh } : {}),
         weaponSet: npRaw.weaponSet,
         topNodes,
       };

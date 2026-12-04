@@ -24,6 +24,7 @@ import {
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
+import { resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
@@ -31,7 +32,11 @@ import {
   parseTrade2RealmFlag,
   resolveDefaultLeagueForRealm,
 } from "../trade/helpers.js";
-import { formatTreeInspectMarkdown, formatTreeRankWheelsMarkdown } from "./tree_format.js";
+import {
+  formatTreeInspectMarkdown,
+  formatTreePruneMarkdown,
+  formatTreeRankWheelsMarkdown,
+} from "./tree_format.js";
 import { formatJewelRadarTradeMarkdown, runJewelRadarTradeSearch } from "./tree_jewel_trade.js";
 
 function parseIntCsv(raw: string | undefined, flagName: string): number[] {
@@ -97,9 +102,11 @@ function parseOfflineGraphDoc(rawDoc: unknown): {
           .map((n) => Math.trunc(n))
       : [];
     const kind = parseNodeKind(readStringOr(rawNode, "kind", "small"));
+    const nameZh = readStringOr(rawNode, "nameZh").trim();
     nodes.push({
       id,
       name: readStringOr(rawNode, "name", `Node_${id}`),
+      ...(nameZh.length > 0 ? { nameZh } : {}),
       kind,
       isAscendancy: rawNode.isAscendancy === true || kind === "ascendancy",
       isClassStart: rawNode.isClassStart === true || kind === "start",
@@ -172,7 +179,7 @@ async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]
     { target },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatTreeInspectMarkdown(res));
+  return emitCommandOutput(ctx, res, formatTreeInspectMarkdown(res, resolveDisplayLang(ctx)));
 }
 
 async function handleTreeRankWheels(
@@ -224,7 +231,11 @@ async function handleTreeRankWheels(
       allocatedCount: doc.allocatedIds.length,
       wheels,
     };
-    return emitCommandOutput(ctx, payload, formatTreeRankWheelsMarkdown(payload, metric));
+    return emitCommandOutput(
+      ctx,
+      payload,
+      formatTreeRankWheelsMarkdown(payload, metric, resolveDisplayLang(ctx)),
+    );
   }
 
   const target = resolveTargetSlot(
@@ -236,7 +247,11 @@ async function handleTreeRankWheels(
     { mode: "rank-wheels", target, metric, maxPoints, limit },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatTreeRankWheelsMarkdown(res, metric));
+  return emitCommandOutput(
+    ctx,
+    res,
+    formatTreeRankWheelsMarkdown(res, metric, resolveDisplayLang(ctx)),
+  );
 }
 
 async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
@@ -324,28 +339,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  const cands = Array.isArray(res.candidates) ? res.candidates : [];
-  const warns = Array.isArray(res.warnings)
-    ? res.warnings.filter((w): w is string => typeof w === "string" && w.length > 0)
-    : [];
-  const rows = cands.slice(0, 12).flatMap((c) => {
-    if (!isRecord(c)) return [];
-    const nid = readNumberOr(c, "nodeId", 0);
-    const name = readStringOr(c, "name", `Node_${nid}`);
-    const pts = readNumberOr(c, "pointsFreed", 1);
-    const loss = readNumberOr(c, "metricLoss", 0);
-    const lpp = readNumberOr(c, "lossPerPoint", 0);
-    const gold = readNumberOr(c, "goldRespecCost", 0);
-    return [
-      `- #${nid} ${name} (frees ${pts} pt, loss=${loss.toFixed(1)}, loss/pt=${lpp.toFixed(1)}, gold=${gold})`,
-    ];
-  });
-  const md = [
-    `### PoE2 Tree Prune Candidates (${metric}, ${cands.length} candidate(s))`,
-    ...rows,
-    ...warns.map((w) => `- [warning] ${w}`),
-  ].join("\n");
-  return emitCommandOutput(ctx, res, md);
+  return emitCommandOutput(ctx, res, formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx)));
 }
 
 async function handleTreeSteiner(ctx: CliCommandContext, args: readonly string[]): Promise<number> {

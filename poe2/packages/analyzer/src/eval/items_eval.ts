@@ -133,6 +133,7 @@ export interface AblateItemAffixesResult extends VersionStampMeta {
   readonly game: "poe2";
   readonly slot: string;
   readonly itemName: string;
+  readonly itemNameZh?: string | undefined;
   readonly evaluationMode: "trade_eval_batch" | "cow_single_batch";
   readonly baselineDps: number;
   readonly baselineEhp: number;
@@ -204,7 +205,11 @@ async function resolveTargetSlotItemRaw(
   worker: AnalyzerWorker,
   canonSlot: string,
   explicitRaw?: string,
-): Promise<{ readonly itemName: string; readonly rawText: string }> {
+): Promise<{
+  readonly itemName: string;
+  readonly itemNameZh?: string | undefined;
+  readonly rawText: string;
+}> {
   if (explicitRaw !== undefined && explicitRaw.trim().length > 0) {
     const firstNonHeader = explicitRaw
       .split(/\r?\n/)
@@ -254,7 +259,11 @@ async function resolveTargetSlotItemRaw(
   const itemName =
     (meta !== undefined ? readStringOr(meta, "name") || readStringOr(meta, "baseName") : "") ||
     `Item #${selId}`;
-  return { itemName, rawText };
+  const itemNameZh =
+    meta !== undefined
+      ? readStringOr(meta, "nameZh").trim() || readStringOr(meta, "baseNameZh").trim() || undefined
+      : undefined;
+  return { itemName, ...(itemNameZh !== undefined ? { itemNameZh } : {}), rawText };
 }
 
 export async function ablateItemAffixes(
@@ -263,7 +272,7 @@ export async function ablateItemAffixes(
 ): Promise<AblateItemAffixesResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const canonSlot = normalizePoe2EquipmentSlot(options.slot, { command: "item inspect --ablate" });
-  const { itemName, rawText } = await resolveTargetSlotItemRaw(
+  const { itemName, itemNameZh, rawText } = await resolveTargetSlotItemRaw(
     worker,
     canonSlot,
     options.rawItemText,
@@ -283,6 +292,7 @@ export async function ablateItemAffixes(
         game: GAME_ID,
         slot: canonSlot,
         itemName,
+        ...(itemNameZh !== undefined ? { itemNameZh } : {}),
         evaluationMode: "trade_eval_batch" as const,
         baselineDps: roundTo(baselineDps, 2),
         baselineEhp: roundTo(baselineEhp, 2),
@@ -408,6 +418,7 @@ export async function ablateItemAffixes(
       game: GAME_ID,
       slot: canonSlot,
       itemName,
+      ...(itemNameZh !== undefined ? { itemNameZh } : {}),
       evaluationMode,
       baselineDps: roundTo(baselineDps, 2),
       baselineEhp: roundTo(baselineEhp, 2),

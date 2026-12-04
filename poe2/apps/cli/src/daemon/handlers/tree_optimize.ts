@@ -19,6 +19,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import {
+  buildTreeGraph,
   planWeaponSetAllocation,
   pruneNodes,
   rankWheels,
@@ -180,13 +181,14 @@ export async function handleTreeOptimizeRpc(
       goldPrices = [];
     }
 
-    const { graph, nodes: graphNodes } = topologyToTreeGraph(topology, goldPrices);
+    const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices);
     const allocatedIds = treeState.allocatedNodes;
     const allocSet = new Set<number>(allocatedIds);
 
     const gainMap = new Map<number, number>();
     const pruneLossMap = new Map<number, number>();
-    for (const nd of graphNodes) {
+    const nodeNameZhMap = new Map<number, string>();
+    for (const nd of baseGraphNodes) {
       const offlineScore = scoreStatLinesOffline(nd.stats, metric);
       gainMap.set(nd.id, offlineScore);
       pruneLossMap.set(nd.id, offlineScore);
@@ -195,6 +197,10 @@ export async function handleTreeOptimizeRpc(
       const npRes = await worker.call("node_power", { maxDepth: 4 }, 30_000);
       for (const row of readRecordList(npRes, "report")) {
         const nid = readOptionalNumber(row, "id") ?? readOptionalNumber(row, "nodeId");
+        const nameZh = readNonBlankString(row, "nameZh");
+        if (nid !== undefined && nameZh !== undefined) {
+          nodeNameZhMap.set(Math.trunc(nid), nameZh);
+        }
         const val =
           readOptionalNumber(row, "dpsPct") ??
           readOptionalNumber(row, "power") ??
@@ -215,6 +221,18 @@ export async function handleTreeOptimizeRpc(
     } catch {
       // Offline stat heuristic fallback already populated.
     }
+
+    const needsNameZhMerge =
+      nodeNameZhMap.size > 0 &&
+      baseGraphNodes.some((nd) => nd.nameZh === undefined && nodeNameZhMap.has(nd.id));
+    const graphNodes = needsNameZhMerge
+      ? baseGraphNodes.map((nd) => {
+          if (nd.nameZh !== undefined) return nd;
+          const zh = nodeNameZhMap.get(nd.id);
+          return zh !== undefined ? { ...nd, nameZh: zh } : nd;
+        })
+      : baseGraphNodes;
+    const graph = needsNameZhMerge ? buildTreeGraph(graphNodes, goldPrices) : baseGraph;
 
     if (mode === "rank-wheels") {
       const wheels = rankWheels({

@@ -5,6 +5,12 @@ local H = require("pob_host")
 local now_ms, get_build = H.now_ms, H.get_build
 local M = {}
 
+local function tr_zh(s)
+	if type(s) ~= "string" or s == "" or type(PobToolsTranslateDisplay) ~= "function" then return nil end
+	local zh = PobToolsTranslateDisplay(s)
+	return (type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
+end
+
 local function primary_dps(out)
 	if (out.FullDPS or 0) > 0 then return out.FullDPS, "FullDPS" end
 	return out.CombinedDPS or out.TotalDPS or 0, "CombinedDPS"
@@ -137,6 +143,11 @@ local function handle_rank_uniques_slot(params)
 		local row = candidates[i]
 		local item = row._item
 		row._item = nil
+		local name_zh = tr_zh(row.name)
+		if name_zh ~= nil then row.nameZh = name_zh end
+		local base_clean = type(row.baseName) == "string" and row.baseName:gsub(" %(.+%)$", "") or ""
+		local base_zh = tr_zh(row.baseName) or tr_zh(base_clean)
+		if base_zh ~= nil then row.baseNameZh = base_zh end
 		if eval_sanctified and item then
 			local hi_item = build_corrupted_roll_variant(item, 1.22)
 			local lo_item = build_corrupted_roll_variant(item, 0.78)
