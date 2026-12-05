@@ -637,10 +637,11 @@ jobs:
           done
 
       - name: Wait for this tag's mirror run to succeed
-        # GitHub keeps a single pending run per concurrency group, so the queued tag run can be
-        # replaced by a later mirror run (merging the Scoop PR does exactly that), and an accepted
-        # dispatch alone must therefore never pass. The run name carries the request id, so only
-        # this attempt's run matches, and a skipped or failed mirror fails the release.
+        # mirror-gitcode.yml keys its concurrency group per tag/ref, so the tag run is no longer
+        # replaced by the main-push run that follows a publish; this watch is the backstop for what
+        # is left: the mirror itself failing (bad token, rejected push, API error) or the dispatched
+        # run never appearing at all. The run name carries this attempt's request id, so only the
+        # run dispatched here matches.
         run: |
           set -euo pipefail
           want="Mirror $TAG $REQUEST_ID"
