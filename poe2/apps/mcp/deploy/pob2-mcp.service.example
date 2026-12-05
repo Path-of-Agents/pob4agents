@@ -7,9 +7,11 @@ Wants=network-online.target
 Type=simple
 User=pob2mcp
 Group=pob2mcp
+StateDirectory=pob2-mcp
 WorkingDirectory=/opt/pob4agents/poe2
 Environment=NODE_ENV=production
 Environment=PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+Environment=POB2_RUNTIME_DIR=/var/lib/pob2-mcp/runtime
 EnvironmentFile=/etc/pob2-mcp/env
 ExecStart=/opt/node/bin/node /opt/pob4agents/poe2/apps/mcp/dist/src/cli.js
 Restart=on-failure

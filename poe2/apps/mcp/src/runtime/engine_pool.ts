@@ -5,6 +5,7 @@ import {
   type BridgeLoadWithFixupsResult,
   createBridgeClientWorkerAdapter,
   markSlotRedTextProbeDegraded,
+  type RedTextGateSlotState,
   refreshSlotRedTextGate,
   runBridgeLoadWithFixups,
 } from "@pob4agents/analyzer";
@@ -91,17 +92,27 @@ function buildTenantBuildKey(cached: CachedBuildRecord): string {
   return `${cached.userId}\0${cached.buildId}`;
 }
 
-function createLeaseAbortedError(): McpGuardError {
+function createLeaseAbortedError(poolClosed: boolean): McpGuardError {
+  if (poolClosed) {
+    return new McpGuardError(
+      "POE2-ENGINE-UNAVAILABLE",
+      "PoE2 engine pool is closed; subsequent RPCs on this lease are blocked.",
+    );
+  }
   return new McpGuardError(
     "POE2-REQUEST-TIMEOUT",
     "PoE2 engine lease was aborted after timeout; subsequent RPCs on this lease are blocked.",
   );
 }
 
-function createLeasedAnalyzerWorker(raw: AnalyzerWorker, isAborted: () => boolean): AnalyzerWorker {
+function createLeasedAnalyzerWorker(
+  raw: AnalyzerWorker,
+  isAborted: () => boolean,
+  getAbortError: () => McpGuardError,
+): AnalyzerWorker {
   const assertActive = (): void => {
     if (isAborted()) {
-      throw createLeaseAbortedError();
+      throw getAbortError();
     }
   };
 
@@ -169,14 +180,18 @@ function createLeasedAnalyzerWorker(raw: AnalyzerWorker, isAborted: () => boolea
   };
 }
 
-function createLeasedLoadClient(raw: BridgeLoadClient, isAborted: () => boolean): BridgeLoadClient {
+function createLeasedLoadClient(
+  raw: BridgeLoadClient,
+  isAborted: () => boolean,
+  getAbortError: () => McpGuardError,
+): BridgeLoadClient {
   const call: EngineCaller = async (method, params) => {
     if (isAborted()) {
-      throw createLeaseAbortedError();
+      throw getAbortError();
     }
     const res = await raw.call(method, params);
     if (isAborted()) {
-      throw createLeaseAbortedError();
+      throw getAbortError();
     }
     return res;
   };
@@ -275,9 +290,13 @@ export class McpEnginePool {
       }
     }
     if (this.slots.length < this.poolSize) {
-      const slot = this.createFreshSlot();
-      this.activeCount += 1;
-      return Promise.resolve(slot);
+      try {
+        const slot = this.createFreshSlot();
+        this.activeCount += 1;
+        return Promise.resolve(slot);
+      } catch (err) {
+        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      }
     }
     if (this.waiters.length >= this.maxQueueDepth) {
       return Promise.reject(
@@ -293,19 +312,33 @@ export class McpEnginePool {
   }
 
   private releaseSlot(slot: WorkerSlot): void {
+    if (this.closed) {
+      this.retireSlot(slot);
+      this.activeCount = Math.max(0, this.activeCount - 1);
+      return;
+    }
+
     if (slot.retired || !slot.worker.isAlive()) {
       this.retireSlot(slot);
-      const next = this.waiters.shift();
-      if (next !== undefined && !this.closed && this.slots.length < this.poolSize) {
-        next.resolve(this.createFreshSlot());
-        return;
+      while (!this.closed && this.slots.length < this.poolSize) {
+        const next = this.waiters.shift();
+        if (next === undefined) {
+          break;
+        }
+        try {
+          const fresh = this.createFreshSlot();
+          next.resolve(fresh);
+          return;
+        } catch (err) {
+          next.reject(err instanceof Error ? err : new Error(String(err)));
+        }
       }
       this.activeCount = Math.max(0, this.activeCount - 1);
       return;
     }
 
     const next = this.waiters.shift();
-    if (next !== undefined && !this.closed) {
+    if (next !== undefined) {
       next.resolve(slot);
       return;
     }
@@ -319,13 +352,19 @@ export class McpEnginePool {
       readonly analyzerWorker: AnalyzerWorker;
       readonly loadClient: BridgeLoadClient;
       readonly isAborted: () => boolean;
+      readonly getAbortError: () => McpGuardError;
     }) => Promise<T>,
   ): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     let leaseAborted = false;
-    const isAborted = (): boolean => leaseAborted;
-    const leasedAnalyzer = createLeasedAnalyzerWorker(slot.worker.analyzerWorker, isAborted);
-    const leasedLoader = createLeasedLoadClient(slot.worker.loadClient, isAborted);
+    const isAborted = (): boolean => leaseAborted || this.closed || slot.retired;
+    const getAbortError = (): McpGuardError => createLeaseAbortedError(this.closed);
+    const leasedAnalyzer = createLeasedAnalyzerWorker(
+      slot.worker.analyzerWorker,
+      isAborted,
+      getAbortError,
+    );
+    const leasedLoader = createLeasedLoadClient(slot.worker.loadClient, isAborted, getAbortError);
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
@@ -344,6 +383,7 @@ export class McpEnginePool {
       analyzerWorker: leasedAnalyzer,
       loadClient: leasedLoader,
       isAborted,
+      getAbortError,
     });
     // Suppress unhandled rejection if the aborted zombie coroutine rejects after timeout.
     workPromise.catch(() => {});
@@ -364,6 +404,8 @@ export class McpEnginePool {
 
   /**
    * Import and calibrate a fresh build on a pooled worker (used by `poe2_import_build`).
+   * Runs the red-text probe against a temporary state before invoking `onLoaded` so a probe
+   * timeout never commits or evicts entries in `BuildCacheStore`.
    */
   async importBuild(
     resolvedCode: string,
@@ -377,18 +419,30 @@ export class McpEnginePool {
     try {
       return await this.runLeaseWithTimeout(
         slot,
-        async ({ analyzerWorker, loadClient, isAborted }) => {
+        async ({ analyzerWorker, loadClient, isAborted, getAbortError }) => {
           slot.loadedBuildKey = null;
           const loadResult = await runBridgeLoadWithFixups(loadClient, resolvedCode, resolvedXml);
           if (isAborted()) {
-            throw createLeaseAbortedError();
+            throw getAbortError();
+          }
+          const tempRedTextState: RedTextGateSlotState = { rev: 1 };
+          if (onLoaded !== undefined) {
+            try {
+              await refreshSlotRedTextGate(tempRedTextState, analyzerWorker);
+            } catch (probeErr) {
+              if (isAborted()) {
+                throw probeErr;
+              }
+              markSlotRedTextProbeDegraded(tempRedTextState);
+            }
+            if (isAborted()) {
+              throw getAbortError();
+            }
           }
           const cached = onLoaded !== undefined ? onLoaded(loadResult) : null;
           if (cached !== null) {
+            Object.assign(cached.redTextState, tempRedTextState);
             slot.loadedBuildKey = buildTenantBuildKey(cached);
-            await refreshSlotRedTextGate(cached.redTextState, analyzerWorker).catch(() =>
-              markSlotRedTextProbeDegraded(cached.redTextState),
-            );
           }
           return { loadResult, cached };
         },
@@ -415,21 +469,29 @@ export class McpEnginePool {
     try {
       return await this.runLeaseWithTimeout(
         slot,
-        async ({ analyzerWorker, loadClient, isAborted }) => {
+        async ({ analyzerWorker, loadClient, isAborted, getAbortError }) => {
           if (slot.loadedBuildKey !== targetKey || !slot.worker.isAlive()) {
             slot.loadedBuildKey = null;
             await runBridgeLoadWithFixups(loadClient, cached.code, cached.xml);
             if (isAborted()) {
-              throw createLeaseAbortedError();
+              throw getAbortError();
+            }
+            try {
+              await refreshSlotRedTextGate(cached.redTextState, analyzerWorker);
+            } catch (probeErr) {
+              if (isAborted()) {
+                throw probeErr;
+              }
+              markSlotRedTextProbeDegraded(cached.redTextState);
+            }
+            if (isAborted()) {
+              throw getAbortError();
             }
             slot.loadedBuildKey = targetKey;
-            await refreshSlotRedTextGate(cached.redTextState, analyzerWorker).catch(() =>
-              markSlotRedTextProbeDegraded(cached.redTextState),
-            );
           }
           const result = await fn(analyzerWorker);
           if (isAborted()) {
-            throw createLeaseAbortedError();
+            throw getAbortError();
           }
           if (options.verifyCleanResult !== undefined && !options.verifyCleanResult(result)) {
             slot.loadedBuildKey = null;

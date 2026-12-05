@@ -45,6 +45,7 @@ export interface CreateUpstreamSessionInput {
 
 export interface AuthorizationCodeRecord {
   readonly userId: string;
+  readonly identityKeys: readonly string[];
   readonly clientId: string;
   readonly redirectUri: string;
   readonly codeChallenge: string;
@@ -64,6 +65,7 @@ export interface IssuedTokenPair {
 
 export interface VerifiedAccessToken {
   readonly userId: string;
+  readonly identityKeys: readonly string[];
   readonly clientId: string;
   readonly resource: string;
   readonly scopes: readonly string[];
@@ -80,7 +82,8 @@ export type RefreshRotationResult =
         | "expired"
         | "client_mismatch"
         | "resource_mismatch"
-        | "reused_revoked_family";
+        | "reused_revoked_family"
+        | "user_not_allowed";
     };
 
 export interface OAuthStoreOptions {
@@ -133,6 +136,7 @@ export const OAUTH_SQLITE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS oauth_codes (
     code_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
+    identity_keys_json TEXT NOT NULL DEFAULT '[]',
     client_id TEXT NOT NULL,
     redirect_uri TEXT NOT NULL,
     code_challenge TEXT NOT NULL,
@@ -149,6 +153,7 @@ export const OAUTH_SQLITE_SCHEMA = `
     token_type TEXT NOT NULL,
     family_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
+    identity_keys_json TEXT NOT NULL DEFAULT '[]',
     client_id TEXT NOT NULL,
     resource TEXT NOT NULL,
     scope TEXT NOT NULL,
@@ -218,6 +223,41 @@ export function parseRedirectUrisJson(rawJson: string): readonly string[] {
     return parsed.filter((entry): entry is string => typeof entry === "string");
   } catch {
     return [];
+  }
+}
+
+export function normalizeIdentityKeys(
+  userId: string,
+  identityKeys?: readonly string[] | undefined,
+): readonly string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string): void => {
+    const norm = raw.trim().toLowerCase();
+    if (norm.length > 0 && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  };
+  add(userId);
+  if (identityKeys !== undefined) {
+    for (const key of identityKeys) {
+      add(key);
+    }
+  }
+  return out;
+}
+
+export function parseIdentityKeysJson(rawJson: string, userId: string): readonly string[] {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) {
+      return normalizeIdentityKeys(userId);
+    }
+    const entries = parsed.filter((entry): entry is string => typeof entry === "string");
+    return normalizeIdentityKeys(userId, entries);
+  } catch {
+    return normalizeIdentityKeys(userId);
   }
 }
 

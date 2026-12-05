@@ -9,6 +9,8 @@ import {
   colString,
   generateOpaqueSecret,
   type IssuedTokenPair,
+  normalizeIdentityKeys,
+  parseIdentityKeysJson,
   type RefreshRotationResult,
   sha256Hex,
   splitOAuthScopes,
@@ -27,6 +29,7 @@ function insertTokenRow(
   tokenType: "access" | "refresh",
   familyId: string,
   userId: string,
+  identityKeysJson: string,
   clientId: string,
   resource: string,
   scope: string,
@@ -35,9 +38,20 @@ function insertTokenRow(
 ): void {
   db.prepare(
     `INSERT INTO oauth_tokens
-      (token_hash, token_type, family_id, user_id, client_id, resource, scope, created_at, expires_at, revoked_at, replaced_by_hash)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
-  ).run(tokenHash, tokenType, familyId, userId, clientId, resource, scope, createdAt, expiresAt);
+      (token_hash, token_type, family_id, user_id, identity_keys_json, client_id, resource, scope, created_at, expires_at, revoked_at, replaced_by_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+  ).run(
+    tokenHash,
+    tokenType,
+    familyId,
+    userId,
+    identityKeysJson,
+    clientId,
+    resource,
+    scope,
+    createdAt,
+    expiresAt,
+  );
 }
 
 export function createAuthorizationCodeInDb(
@@ -45,6 +59,7 @@ export function createAuthorizationCodeInDb(
   ttls: TokenStoreTtls,
   input: {
     readonly userId: string;
+    readonly identityKeys?: readonly string[] | undefined;
     readonly clientId: string;
     readonly redirectUri: string;
     readonly codeChallenge: string;
@@ -56,14 +71,16 @@ export function createAuthorizationCodeInDb(
 ): string {
   const now = input.nowMs ?? Date.now();
   const code = generateOpaqueSecret(32);
+  const identityKeysJson = JSON.stringify(normalizeIdentityKeys(input.userId, input.identityKeys));
   db.prepare(
     `INSERT INTO oauth_codes
-      (code_hash, user_id, client_id, redirect_uri, code_challenge, code_challenge_method,
+      (code_hash, user_id, identity_keys_json, client_id, redirect_uri, code_challenge, code_challenge_method,
        resource, scope, created_at, expires_at, consumed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
   ).run(
     sha256Hex(code),
     input.userId,
+    identityKeysJson,
     input.clientId,
     input.redirectUri,
     input.codeChallenge,
@@ -96,7 +113,7 @@ export function consumeAuthorizationCodeInDb(
     }
     const row = db
       .prepare(
-        `SELECT user_id, client_id, redirect_uri, code_challenge, code_challenge_method,
+        `SELECT user_id, identity_keys_json, client_id, redirect_uri, code_challenge, code_challenge_method,
                 resource, scope, expires_at
          FROM oauth_codes WHERE code_hash = ?`,
       )
@@ -105,8 +122,10 @@ export function consumeAuthorizationCodeInDb(
     if (row === undefined) {
       return null;
     }
+    const userId = colString(row, "user_id");
     return {
-      userId: colString(row, "user_id"),
+      userId,
+      identityKeys: parseIdentityKeysJson(colString(row, "identity_keys_json"), userId),
       clientId: colString(row, "client_id"),
       redirectUri: colString(row, "redirect_uri"),
       codeChallenge: colString(row, "code_challenge"),
@@ -126,6 +145,7 @@ export function issueTokenPairInDb(
   ttls: TokenStoreTtls,
   input: {
     readonly userId: string;
+    readonly identityKeys?: readonly string[] | undefined;
     readonly clientId: string;
     readonly resource: string;
     readonly scope: string;
@@ -137,6 +157,7 @@ export function issueTokenPairInDb(
   const familyId = input.familyId ?? `fam_${crypto.randomBytes(16).toString("base64url")}`;
   const accessToken = generateOpaqueSecret(32);
   const refreshToken = generateOpaqueSecret(32);
+  const identityKeysJson = JSON.stringify(normalizeIdentityKeys(input.userId, input.identityKeys));
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -146,6 +167,7 @@ export function issueTokenPairInDb(
       "access",
       familyId,
       input.userId,
+      identityKeysJson,
       input.clientId,
       input.resource,
       input.scope,
@@ -158,6 +180,7 @@ export function issueTokenPairInDb(
       "refresh",
       familyId,
       input.userId,
+      identityKeysJson,
       input.clientId,
       input.resource,
       input.scope,
@@ -190,7 +213,7 @@ export function verifyAccessTokenInDb(
   }
   const row = db
     .prepare(
-      `SELECT user_id, client_id, resource, scope, family_id, expires_at
+      `SELECT user_id, identity_keys_json, client_id, resource, scope, family_id, expires_at
        FROM oauth_tokens
        WHERE token_hash = ? AND token_type = 'access' AND revoked_at IS NULL AND expires_at > ?`,
     )
@@ -202,8 +225,10 @@ export function verifyAccessTokenInDb(
   if (resource !== expectedResource) {
     return null;
   }
+  const userId = colString(row, "user_id");
   return {
-    userId: colString(row, "user_id"),
+    userId,
+    identityKeys: parseIdentityKeysJson(colString(row, "identity_keys_json"), userId),
     clientId: colString(row, "client_id"),
     resource,
     scopes: splitOAuthScopes(colString(row, "scope")),
@@ -219,13 +244,14 @@ export function rotateRefreshTokenInDb(
   clientId: string,
   expectedResource: string | undefined,
   nowMs: number,
+  isUserAllowed?: ((identityKeys: readonly string[]) => boolean) | undefined,
 ): RefreshRotationResult {
   const oldHash = sha256Hex(rawRefreshToken);
   db.exec("BEGIN IMMEDIATE");
   try {
     const row = db
       .prepare(
-        `SELECT family_id, user_id, client_id, resource, scope, expires_at, revoked_at, replaced_by_hash
+        `SELECT family_id, user_id, identity_keys_json, client_id, resource, scope, expires_at, revoked_at, replaced_by_hash
          FROM oauth_tokens WHERE token_hash = ? AND token_type = 'refresh'`,
       )
       .get(oldHash);
@@ -259,6 +285,12 @@ export function rotateRefreshTokenInDb(
     }
 
     const userId = colString(row, "user_id");
+    const identityKeys = parseIdentityKeysJson(colString(row, "identity_keys_json"), userId);
+    if (isUserAllowed !== undefined && !isUserAllowed(identityKeys)) {
+      db.exec("ROLLBACK");
+      return { ok: false, reason: "user_not_allowed" };
+    }
+    const identityKeysJson = JSON.stringify(identityKeys);
     const scope = colString(row, "scope");
     const newAccess = generateOpaqueSecret(32);
     const newRefresh = generateOpaqueSecret(32);
@@ -272,6 +304,7 @@ export function rotateRefreshTokenInDb(
       "access",
       familyId,
       userId,
+      identityKeysJson,
       clientId,
       resource,
       scope,
@@ -284,6 +317,7 @@ export function rotateRefreshTokenInDb(
       "refresh",
       familyId,
       userId,
+      identityKeysJson,
       clientId,
       resource,
       scope,

@@ -34,6 +34,8 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
 | `POB2_MCP_PORT` | `38420` | Bind port |
 | `POB2_MCP_PUBLIC_URL` | *(required for OAuth)* | Canonical public HTTPS origin, e.g. `https://mcp.example.com` (never derived from `Host` header) |
 | `POB2_MCP_TRUST_PROXY` | `none` | `none` or `cloudflare` (trusts `CF-Connecting-IP` only from loopback peer) |
+| `POB2_MCP_CORS_ORIGIN` | `*` | `Access-Control-Allow-Origin` for `/mcp` (`*` or a single `http(s)` origin; never sets `Allow-Credentials`) |
+| `POB2_RUNTIME_DIR` | platform default | PoB2 runtime directory (set to `/var/lib/pob2-mcp/runtime` under systemd `ProtectHome=true`) |
 | `POB2_MCP_DATA_DIR` | `<runtimeDir>/mcp` | Storage directory for `builds/` cache and `oauth.sqlite` (`0700`) |
 | `POB2_ENGINE_DIR` | auto-resolved | Headless PoB2 engine directory |
 | `POB2_ASSETS_DIR` | auto-resolved | PoE2 `assets/` directory |
@@ -75,7 +77,7 @@ Configure at least one upstream identity provider using your canonical `POB2_MCP
    pnpm typecheck
    ```
 2. Create a dedicated service user (`pob2mcp`), write `/etc/pob2-mcp/env` (`chmod 600`) with `POB2_MCP_PUBLIC_URL`, `POB2_MCP_TRUST_PROXY=cloudflare`, `POB2_MCP_DATA_DIR=/var/lib/pob2-mcp`, and your GitHub/Google OAuth credentials.
-3. Install the systemd unit from [deploy/pob2-mcp.service.example](deploy/pob2-mcp.service.example):
+3. Install the systemd unit from [deploy/pob2-mcp.service.example](deploy/pob2-mcp.service.example) (which sets `StateDirectory=pob2-mcp` and `Environment=POB2_RUNTIME_DIR=/var/lib/pob2-mcp/runtime` so PoB2 runtime files stay under `/var/lib/pob2-mcp` with `ProtectHome=true`):
    ```bash
    sudo cp deploy/pob2-mcp.service.example /etc/systemd/system/pob2-mcp.service
    sudo systemctl daemon-reload

@@ -2,6 +2,7 @@
 import type { AuthMiddleware } from "../auth.js";
 import type { OAuthServerConfig } from "./config.js";
 import type { OAuthStore } from "./store.js";
+import { isAllowedIdentityKeys } from "./upstream.js";
 
 const BEARER_PREFIX = /^Bearer\s+(.+)$/i;
 
@@ -50,6 +51,15 @@ export function createOAuthBearerMiddleware(
         status: 401,
         error: "invalid_token",
         errorDescription: "Access token is invalid, expired, revoked, or audience-mismatched.",
+        wwwAuthenticate,
+      };
+    }
+    if (!isAllowedIdentityKeys(verified.identityKeys, config.allowedUsers)) {
+      return {
+        ok: false,
+        status: 401,
+        error: "invalid_token",
+        errorDescription: "User account is no longer permitted by server allowlist.",
         wwwAuthenticate,
       };
     }

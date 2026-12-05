@@ -4,8 +4,9 @@ import {
   DEFAULT_MCP_MAX_DCR_CLIENTS,
   DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
   DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN,
+  isLoopbackHost,
   nonEmptyEnv,
-  parseEnvInt,
+  resolveBoundedInt,
 } from "../config.js";
 
 export interface UpstreamProviderCredentials {
@@ -36,11 +37,6 @@ export interface OAuthServerConfigOverrides {
   readonly rateLimitDcrPerHour?: number | undefined;
   readonly rateLimitOAuthPerMin?: number | undefined;
   readonly allowHttpLoopback?: boolean | undefined;
-}
-
-function isLoopbackHostname(hostname: string): boolean {
-  const low = hostname.toLowerCase();
-  return low === "127.0.0.1" || low === "localhost" || low === "::1" || low === "[::1]";
 }
 
 /**
@@ -79,7 +75,7 @@ export function validateOAuthPublicUrl(rawUrl: string, allowHttpLoopback: boolea
   if (parsed.protocol === "https:") {
     return parsed.toString().replace(/\/+$/, "");
   }
-  if (parsed.protocol === "http:" && allowHttpLoopback && isLoopbackHostname(parsed.hostname)) {
+  if (parsed.protocol === "http:" && allowHttpLoopback && isLoopbackHost(parsed.hostname)) {
     return parsed.toString().replace(/\/+$/, "");
   }
   throw new AppError(
@@ -144,25 +140,19 @@ function parseAllowedUsers(raw: string | undefined): readonly string[] {
   return entries;
 }
 
-function resolveBoundedOverrideOrEnv(
-  override: number | undefined,
-  envRaw: string | undefined,
-  envName: string,
-  fallback: number,
-  bounds: { readonly min: number; readonly max: number },
-): number {
-  if (override !== undefined) {
-    if (!Number.isInteger(override) || override < bounds.min || override > bounds.max) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `${envName} must be an integer between ${bounds.min} and ${bounds.max}.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    return override;
+function parseAllowedUsersOverride(entries: readonly string[]): readonly string[] {
+  const normalized = entries
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+  if (entries.length > 0 && normalized.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "allowedUsers override was provided but contains no valid user entries (refusing to fall open).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
   }
-  return parseEnvInt(envRaw, envName, fallback, bounds);
+  return normalized;
 }
 
 /**
@@ -204,7 +194,7 @@ export function loadOAuthServerConfig(
   const publicUrl = validateOAuthPublicUrl(rawPublicUrl, allowHttpLoopback);
   const allowedUsers =
     overrides.allowedUsers !== undefined
-      ? overrides.allowedUsers.map((s) => s.trim().toLowerCase()).filter((s) => s.length > 0)
+      ? parseAllowedUsersOverride(overrides.allowedUsers)
       : parseAllowedUsers(env.POB2_MCP_ALLOWED_USERS);
 
   return {
@@ -215,21 +205,21 @@ export function loadOAuthServerConfig(
     github,
     google,
     allowedUsers,
-    maxDcrClients: resolveBoundedOverrideOrEnv(
+    maxDcrClients: resolveBoundedInt(
       overrides.maxDcrClients,
       env.POB2_MCP_MAX_DCR_CLIENTS,
       "POB2_MCP_MAX_DCR_CLIENTS",
       DEFAULT_MCP_MAX_DCR_CLIENTS,
       { min: 1, max: 50_000 },
     ),
-    rateLimitDcrPerHour: resolveBoundedOverrideOrEnv(
+    rateLimitDcrPerHour: resolveBoundedInt(
       overrides.rateLimitDcrPerHour,
       env.POB2_MCP_RATE_LIMIT_DCR_PER_HOUR,
       "POB2_MCP_RATE_LIMIT_DCR_PER_HOUR",
       DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
       { min: 1, max: 1_000 },
     ),
-    rateLimitOAuthPerMin: resolveBoundedOverrideOrEnv(
+    rateLimitOAuthPerMin: resolveBoundedInt(
       overrides.rateLimitOAuthPerMin,
       env.POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN,
       "POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN",

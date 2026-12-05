@@ -648,4 +648,99 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("emits Access-Control-Allow-Origin on /mcp OPTIONS, success, and errors without credentials, and rejects non-loopback dev-unauth", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-cors-"));
+    const customOrigin = "https://gemini.google.com";
+    const config = loadMcpServerConfig(
+      {
+        host: "127.0.0.1",
+        port: 0,
+        dataDir: dir,
+        runtimeDir: dir,
+        engineDir: dir,
+        corsOrigin: customOrigin,
+        rateLimitMcpPerMin: 2,
+      },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: (req) =>
+        req.headers.get("authorization") === "Bearer ok-token"
+          ? { ok: true, auth: { userId: "cors-user", scopes: ["mcp:tools"] } }
+          : {
+              ok: false,
+              status: 401,
+              error: "invalid_token",
+              errorDescription: "Unauthorized",
+              wwwAuthenticate:
+                'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
+            },
+      workerFactory: createMockEngineWorker,
+    });
+
+    try {
+      const optRes = await fetch(`${server.url}/mcp`, { method: "OPTIONS" });
+      assert.equal(optRes.status, 204);
+      assert.equal(optRes.headers.get("access-control-allow-origin"), customOrigin);
+      assert.equal(optRes.headers.get("access-control-allow-credentials"), null);
+      assert.equal(optRes.headers.get("vary"), "Origin");
+
+      const unauthRes = await fetch(`${server.url}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: "{}",
+      });
+      assert.equal(unauthRes.status, 401);
+      assert.equal(unauthRes.headers.get("access-control-allow-origin"), customOrigin);
+      assert.equal(unauthRes.headers.get("access-control-allow-credentials"), null);
+
+      const okRes = await fetch(`${server.url}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          authorization: "Bearer ok-token",
+          "mcp-protocol-version": "2026-07-28",
+          "mcp-method": "tools/list",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/list",
+          params: { _meta: MODERN_META },
+        }),
+      });
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.headers.get("access-control-allow-origin"), customOrigin);
+      assert.equal(okRes.headers.get("access-control-allow-credentials"), null);
+
+      const limitedRes = await fetch(`${server.url}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          authorization: "Bearer ok-token",
+        },
+        body: "{}",
+      });
+      assert.equal(limitedRes.status, 429);
+      assert.equal(limitedRes.headers.get("access-control-allow-origin"), customOrigin);
+      assert.equal(limitedRes.headers.get("access-control-allow-credentials"), null);
+
+      // Defense-in-depth: startMcpHttpServer refuses manually-constructed non-loopback dev-unauth config.
+      await assert.rejects(
+        () =>
+          startMcpHttpServer({
+            config: { ...config, host: "0.0.0.0", allowDevUnauthenticated: true },
+            workerFactory: createMockEngineWorker,
+          }),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+      );
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

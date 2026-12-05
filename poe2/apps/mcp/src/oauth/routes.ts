@@ -28,6 +28,7 @@ import {
 import { handleDcrRegister, handleRevokeEndpoint, handleTokenEndpoint } from "./routes_token.js";
 import { MAX_OAUTH_STATE_LENGTH, type OAuthClientRecord, type OAuthStore } from "./store.js";
 import {
+  extractNormalizedIdentityKeys,
   generatePkcePair,
   isAllowedUpstreamUser,
   type UpstreamIdentity,
@@ -201,7 +202,7 @@ async function handleProviderLogin(
   req: IncomingMessage,
   res: ServerResponse,
   deps: OAuthRouteDependencies,
-  nowMs: number,
+  nowFn: () => number,
 ): Promise<void> {
   let nonce = "";
   let providerNameRaw = "";
@@ -217,6 +218,7 @@ async function handleProviderLogin(
     writeOAuthJson(res, 400, { error: "invalid_request" });
     return;
   }
+  const nowMs = nowFn();
 
   const cookieToken = readCookieValue(req, LOGIN_BINDING_COOKIE_NAME);
   const provider =
@@ -347,13 +349,14 @@ async function handleUpstreamCallback(
 
   const localCode = deps.store.createAuthorizationCode({
     userId: identity.userId,
+    identityKeys: extractNormalizedIdentityKeys(identity),
     clientId: session.clientId,
     redirectUri: session.redirectUri,
     codeChallenge: session.codeChallenge,
     codeChallengeMethod: session.codeChallengeMethod,
     resource: session.resource,
     scope: session.scope,
-    nowMs,
+    nowMs: deps.nowProvider !== undefined ? deps.nowProvider() : Date.now(),
   });
 
   const redirectParams: Record<string, string> = {
@@ -445,7 +448,7 @@ export function createOAuthRouteHandler(deps: OAuthRouteDependencies): ExtraHttp
         writeRateLimited(res, dcrLimit.retryAfterSec);
         return true;
       }
-      await handleDcrRegister(req, res, deps, nowMs);
+      await handleDcrRegister(req, res, deps, nowFn);
       return true;
     }
 
@@ -473,7 +476,7 @@ export function createOAuthRouteHandler(deps: OAuthRouteDependencies): ExtraHttp
         writeRateLimited(res, limit.retryAfterSec);
         return true;
       }
-      await handleProviderLogin(req, res, deps, nowMs);
+      await handleProviderLogin(req, res, deps, nowFn);
       return true;
     }
 
@@ -507,7 +510,7 @@ export function createOAuthRouteHandler(deps: OAuthRouteDependencies): ExtraHttp
         writeRateLimited(res, limit.retryAfterSec);
         return true;
       }
-      await handleTokenEndpoint(req, res, deps, nowMs);
+      await handleTokenEndpoint(req, res, deps, nowFn);
       return true;
     }
 
@@ -525,7 +528,7 @@ export function createOAuthRouteHandler(deps: OAuthRouteDependencies): ExtraHttp
         writeRateLimited(res, limit.retryAfterSec);
         return true;
       }
-      await handleRevokeEndpoint(req, res, deps, nowMs);
+      await handleRevokeEndpoint(req, res, deps, nowFn);
       return true;
     }
 

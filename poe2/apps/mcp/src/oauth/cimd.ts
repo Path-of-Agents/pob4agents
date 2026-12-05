@@ -303,10 +303,50 @@ const defaultDnsLookup: DnsLookupAllFn = async (hostname: string) => {
   return results.map((entry) => ({ address: entry.address, family: entry.family }));
 };
 
+function resolveDnsWithinBudget(
+  dnsLookup: DnsLookupAllFn,
+  hostname: string,
+  budgetMs: number,
+): Promise<readonly DnsAddressRecord[]> {
+  if (budgetMs <= 0) {
+    return Promise.reject(new CimdError("fetch_failed", "Timed out resolving CIMD hostname DNS."));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(new CimdError("fetch_failed", "Timed out resolving CIMD hostname DNS."));
+    }, budgetMs);
+    timer.unref();
+
+    dnsLookup(hostname).then(
+      (records) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(records);
+      },
+      () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        reject(new CimdError("ssrf_blocked", "CIMD hostname failed DNS resolution."));
+      },
+    );
+  });
+}
+
 /**
  * Resolve and validate an MCP 2026-07-28 Client ID Metadata Document (CIMD)
  * with strict HTTPS, DNS SSRF blocking, pinned-IP TLS connection (no DNS Rebinding TOCTOU),
- * redirect blocking, timeout, and size cap.
+ * redirect blocking, end-to-end deadline (covering DNS + HTTPS), and size cap.
  */
 export async function resolveCimdClient(
   clientId: string,
@@ -331,13 +371,17 @@ export async function resolveCimdClient(
     return cached;
   }
 
+  const timeoutMs = Math.max(50, Math.trunc(options.timeoutMs ?? DEFAULT_CIMD_TIMEOUT_MS));
+  const maxBodyBytes = Math.max(1024, Math.trunc(options.maxBodyBytes ?? DEFAULT_CIMD_MAX_BYTES));
+  const deadlineMs = performance.now() + timeoutMs;
+
   const pinnedAddresses: PinnedDnsAddress[] = [];
   if (literalFamily === 4 || literalFamily === 6) {
     pinnedAddresses.push({ address: hostname, family: literalFamily });
   } else {
     const dnsLookup = options.dnsLookup ?? defaultDnsLookup;
-    const emptyRecords: readonly DnsAddressRecord[] = [];
-    const resolved = await dnsLookup(hostname).catch(() => emptyRecords);
+    const dnsBudgetMs = Math.floor(deadlineMs - performance.now());
+    const resolved = await resolveDnsWithinBudget(dnsLookup, hostname, dnsBudgetMs);
     if (resolved.length === 0) {
       throw new CimdError("ssrf_blocked", "CIMD hostname failed DNS resolution.");
     }
@@ -355,13 +399,15 @@ export async function resolveCimdClient(
     throw new CimdError("ssrf_blocked", "CIMD hostname resolved to no usable public IP addresses.");
   }
 
-  const timeoutMs = Math.max(500, Math.trunc(options.timeoutMs ?? DEFAULT_CIMD_TIMEOUT_MS));
-  const maxBodyBytes = Math.max(1024, Math.trunc(options.maxBodyBytes ?? DEFAULT_CIMD_MAX_BYTES));
+  const remainingMs = Math.floor(deadlineMs - performance.now());
+  if (remainingMs <= 0) {
+    throw new CimdError("fetch_failed", "Timed out resolving CIMD client metadata document.");
+  }
 
   const httpResult =
     options.fetchImpl !== undefined
-      ? await fetchCimdWithInjectedFetch(options.fetchImpl, clientId, timeoutMs, maxBodyBytes)
-      : await fetchCimdPinnedHttps(parsed, pinnedAddresses, timeoutMs, maxBodyBytes);
+      ? await fetchCimdWithInjectedFetch(options.fetchImpl, clientId, remainingMs, maxBodyBytes)
+      : await fetchCimdPinnedHttps(parsed, pinnedAddresses, remainingMs, maxBodyBytes);
 
   let jsonBody: unknown;
   try {

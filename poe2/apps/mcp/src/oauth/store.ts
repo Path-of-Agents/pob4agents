@@ -106,6 +106,18 @@ export class OAuthStore {
       }
     }
     this.db.exec(OAUTH_SQLITE_SCHEMA);
+    this.ensureIdentityKeysColumn("oauth_codes");
+    this.ensureIdentityKeysColumn("oauth_tokens");
+  }
+
+  private ensureIdentityKeysColumn(tableName: "oauth_codes" | "oauth_tokens"): void {
+    const columns = this.db.prepare(`PRAGMA table_info(${tableName})`).all();
+    const hasColumn = columns.some((row) => colString(row, "name") === "identity_keys_json");
+    if (!hasColumn) {
+      this.db.exec(
+        `ALTER TABLE ${tableName} ADD COLUMN identity_keys_json TEXT NOT NULL DEFAULT '[]'`,
+      );
+    }
   }
 
   close(): void {
@@ -415,6 +427,7 @@ export class OAuthStore {
 
   createAuthorizationCode(input: {
     readonly userId: string;
+    readonly identityKeys?: readonly string[] | undefined;
     readonly clientId: string;
     readonly redirectUri: string;
     readonly codeChallenge: string;
@@ -435,6 +448,7 @@ export class OAuthStore {
 
   issueTokenPair(input: {
     readonly userId: string;
+    readonly identityKeys?: readonly string[] | undefined;
     readonly clientId: string;
     readonly resource: string;
     readonly scope: string;
@@ -458,6 +472,7 @@ export class OAuthStore {
     clientId: string,
     expectedResource: string | undefined,
     nowMs: number = Date.now(),
+    isUserAllowed?: ((identityKeys: readonly string[]) => boolean) | undefined,
   ): RefreshRotationResult {
     return rotateRefreshTokenInDb(
       this.db,
@@ -466,6 +481,7 @@ export class OAuthStore {
       clientId,
       expectedResource,
       nowMs,
+      isUserAllowed,
     );
   }
 

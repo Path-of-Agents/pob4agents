@@ -18,6 +18,7 @@ export interface CachedBuildRecord {
   readonly sourceKind: string;
   readonly sourceLabel: string;
   readonly xmlBytes: number;
+  readonly recordBytes: number;
   readonly createdAtMs: number;
   lastAccessMs: number;
   readonly redTextState: RedTextGateSlotState;
@@ -159,9 +160,17 @@ export class BuildCacheStore {
       }
       const absPath = path.join(this.buildsDir, entry.name);
       try {
-        const parsed: unknown = JSON.parse(fs.readFileSync(absPath, "utf8"));
+        const rawText = fs.readFileSync(absPath, "utf8");
+        const recordBytes = Buffer.byteLength(rawText, "utf8");
+        const parsed: unknown = JSON.parse(rawText);
         const doc = parsePersistedFile(parsed);
-        if (doc === null || nowMs - doc.lastAccessMs > this.ttlMs) {
+        const actualXmlBytes = doc !== null ? Buffer.byteLength(doc.xml, "utf8") : -1;
+        if (
+          doc === null ||
+          actualXmlBytes > MAX_BUILD_XML_BYTES ||
+          recordBytes > this.maxTotalBytes ||
+          nowMs - doc.lastAccessMs > this.ttlMs
+        ) {
           safeUnlink(absPath);
           continue;
         }
@@ -173,7 +182,8 @@ export class BuildCacheStore {
           buildInfo: doc.buildInfo,
           sourceKind: doc.sourceKind,
           sourceLabel: doc.sourceLabel,
-          xmlBytes: doc.xmlBytes,
+          xmlBytes: actualXmlBytes,
+          recordBytes,
           createdAtMs: doc.createdAtMs,
           lastAccessMs: doc.lastAccessMs,
           redTextState: { rev: 1 },
@@ -185,14 +195,14 @@ export class BuildCacheStore {
     loaded.sort((a, b) => a.lastAccessMs - b.lastAccessMs);
     for (const rec of loaded) {
       this.entries.set(tenantKey(rec.userId, rec.buildId), rec);
-      this.totalBytes += rec.xmlBytes;
+      this.totalBytes += rec.recordBytes;
     }
     this.evictIfNeeded();
   }
 
   private removeRecord(key: string, rec: CachedBuildRecord): void {
     this.entries.delete(key);
-    this.totalBytes = Math.max(0, this.totalBytes - rec.xmlBytes);
+    this.totalBytes = Math.max(0, this.totalBytes - rec.recordBytes);
     safeUnlink(this.diskPath(rec.userId, rec.buildId));
   }
 
@@ -231,15 +241,10 @@ export class BuildCacheStore {
         `Build XML exceeds the ${MAX_BUILD_XML_BYTES} byte limit.`,
       );
     }
-    if (xmlBytes > this.maxTotalBytes) {
-      throw new McpGuardError(
-        "POE2-INVALID-ARGS",
-        `Build XML (${xmlBytes} bytes) exceeds cache capacity (${this.maxTotalBytes} bytes).`,
-      );
-    }
 
     const buildId = `bld_${randomBytes(8).toString("hex")}`;
-    const record: CachedBuildRecord = {
+    const persisted: PersistedBuildFile = {
+      version: 1,
       userId,
       buildId,
       code: input.code,
@@ -250,29 +255,38 @@ export class BuildCacheStore {
       xmlBytes,
       createdAtMs: nowMs,
       lastAccessMs: nowMs,
+    };
+    const serialized = JSON.stringify(persisted);
+    const recordBytes = Buffer.byteLength(serialized, "utf8");
+    if (recordBytes > this.maxTotalBytes) {
+      throw new McpGuardError(
+        "POE2-INVALID-ARGS",
+        `Build cache record (${recordBytes} bytes) exceeds cache capacity (${this.maxTotalBytes} bytes).`,
+      );
+    }
+
+    const record: CachedBuildRecord = {
+      userId,
+      buildId,
+      code: persisted.code,
+      xml: persisted.xml,
+      buildInfo: persisted.buildInfo,
+      sourceKind: persisted.sourceKind,
+      sourceLabel: persisted.sourceLabel,
+      xmlBytes,
+      recordBytes,
+      createdAtMs: nowMs,
+      lastAccessMs: nowMs,
       redTextState: { rev: 1 },
     };
 
     const key = tenantKey(userId, buildId);
-    const persisted: PersistedBuildFile = {
-      version: 1,
-      userId: record.userId,
-      buildId: record.buildId,
-      code: record.code,
-      xml: record.xml,
-      buildInfo: record.buildInfo,
-      sourceKind: record.sourceKind,
-      sourceLabel: record.sourceLabel,
-      xmlBytes: record.xmlBytes,
-      createdAtMs: record.createdAtMs,
-      lastAccessMs: record.lastAccessMs,
-    };
-    atomicWriteFile(this.diskPath(userId, buildId), JSON.stringify(persisted), {
+    atomicWriteFile(this.diskPath(userId, buildId), serialized, {
       guardRuntimePermission: false,
     });
 
     this.entries.set(key, record);
-    this.totalBytes += xmlBytes;
+    this.totalBytes += recordBytes;
     this.evictIfNeeded();
     return record;
   }

@@ -3,7 +3,12 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { type NodeIncomingMessageLike, toNodeHandler } from "@modelcontextprotocol/node";
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { type AuthMiddleware, authContextToSdkAuthInfo, DEV_LOCAL_AUTH_CONTEXT } from "../auth.js";
-import { MCP_SERVER_NAME, MCP_SERVER_VERSION, type McpServerConfig } from "../config.js";
+import {
+  isLoopbackHost,
+  MCP_SERVER_NAME,
+  MCP_SERVER_VERSION,
+  type McpServerConfig,
+} from "../config.js";
 import { BuildCacheStore } from "../runtime/build_cache.js";
 import { McpEnginePool, type McpEngineWorkerFactory } from "../runtime/engine_pool.js";
 import type { McpRuntimeServices } from "../tools/types.js";
@@ -44,6 +49,7 @@ export interface RunningMcpHttpServer {
 const CORS_ALLOW_METHODS = "POST, OPTIONS" as const;
 const CORS_ALLOW_HEADERS =
   "Content-Type, Authorization, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id" as const;
+const CORS_EXPOSE_HEADERS = "WWW-Authenticate, Mcp-Session-Id, Retry-After" as const;
 const MCP_BODY_MAX_BYTES = 2 * 1024 * 1024;
 const ONE_MINUTE_MS = 60 * 1_000;
 
@@ -52,6 +58,14 @@ export const HTTP_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
 };
+
+function buildMcpCorsHeaders(config: McpServerConfig): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": config.corsOrigin,
+    "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
+    ...(config.corsOrigin !== "*" ? { Vary: "Origin" } : {}),
+  };
+}
 
 function applySecurityHeaders(res: ServerResponse): void {
   for (const [key, val] of Object.entries(HTTP_SECURITY_HEADERS)) {
@@ -226,9 +240,12 @@ async function dispatchHttpRequest(
     return;
   }
 
+  const mcpCorsHeaders = buildMcpCorsHeaders(deps.config);
+
   if (method === "OPTIONS") {
     res.writeHead(204, {
       ...HTTP_SECURITY_HEADERS,
+      ...mcpCorsHeaders,
       "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
       "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
       "Access-Control-Max-Age": "600",
@@ -243,19 +260,24 @@ async function dispatchHttpRequest(
       res,
       429,
       { ok: false, error: "rate_limit_exceeded", retry_after: ipDecision.retryAfterSec },
-      { "Retry-After": String(ipDecision.retryAfterSec) },
+      { ...mcpCorsHeaders, "Retry-After": String(ipDecision.retryAfterSec) },
     );
     return;
   }
 
   if (hasOversizedContentLength(req, MCP_BODY_MAX_BYTES)) {
-    writeJson(res, 413, { ok: false, error: "payload_too_large" }, { Connection: "close" });
+    writeJson(
+      res,
+      413,
+      { ok: false, error: "payload_too_large" },
+      { ...mcpCorsHeaders, Connection: "close" },
+    );
     return;
   }
 
   const authResult = await deps.authenticator(buildAuthProbeRequest(req, deps.config));
   if (!authResult.ok) {
-    const extra: Record<string, string> = {};
+    const extra: Record<string, string> = { ...mcpCorsHeaders };
     if (authResult.wwwAuthenticate !== undefined) {
       extra["WWW-Authenticate"] = authResult.wwwAuthenticate;
     }
@@ -278,9 +300,13 @@ async function dispatchHttpRequest(
       res,
       429,
       { ok: false, error: "user_rate_limit_exceeded", retry_after: userDecision.retryAfterSec },
-      { "Retry-After": String(userDecision.retryAfterSec) },
+      { ...mcpCorsHeaders, "Retry-After": String(userDecision.retryAfterSec) },
     );
     return;
+  }
+
+  for (const [key, val] of Object.entries(mcpCorsHeaders)) {
+    res.setHeader(key, val);
   }
 
   const wrappedReq: NodeIncomingMessageLike = {
@@ -331,6 +357,18 @@ export async function startMcpHttpServer(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
       "Refusing to start MCP HTTP server without authenticateRequest. Supply an AuthMiddleware or explicitly enable allowDevUnauthenticated for local development.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (
+    options.authenticateRequest === undefined &&
+    config.allowDevUnauthenticated &&
+    !isLoopbackHost(config.host)
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Refusing to start unauthenticated MCP HTTP server on a non-loopback host.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -385,7 +423,8 @@ export async function startMcpHttpServer(
     void dispatchHttpRequest(req, res, deps).catch((err) => {
       options.onError?.(err instanceof Error ? err : new Error(String(err)));
       if (!res.headersSent) {
-        writeJson(res, 500, { ok: false, error: "internal_error" });
+        const extra = parsePathname(req.url) === "/mcp" ? buildMcpCorsHeaders(config) : {};
+        writeJson(res, 500, { ok: false, error: "internal_error" }, extra);
       } else if (!res.writableEnded) {
         res.end();
       }

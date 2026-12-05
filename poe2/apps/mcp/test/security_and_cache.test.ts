@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { xmlToShareCode } from "@pob4agents/core";
+import { isRecord, xmlToShareCode } from "@pob4agents/core";
 import {
   assertNoCookiesOrSecrets,
   assertNoLocalFilePath,
@@ -12,6 +12,7 @@ import {
   assertSafeBuildSource,
   BuildCacheStore,
   formatToolSuccess,
+  loadMcpServerConfig,
   MAX_BUILD_XML_BYTES,
   McpGuardError,
   sanitizeErrorMessage,
@@ -106,7 +107,12 @@ describe("MCP security guardrails", () => {
     assert.ok(textBlock !== undefined && textBlock.type === "text");
     assert.ok(!textBlock.text.includes(["", "home", "alice"].join("/")));
     assert.ok(textBlock.text.includes("<redacted-path>"));
-    assert.ok(textBlock.text.includes("https://www.pathofexile.com/trade2/search/poe2/Standard"));
+    const parsedToolRes: unknown = JSON.parse(textBlock.text);
+    assert.ok(isRecord(parsedToolRes));
+    assert.equal(
+      parsedToolRes.tradeUrl,
+      "https://www.pathofexile.com/trade2/search/poe2/Standard?q=abc",
+    );
   });
 });
 
@@ -160,7 +166,7 @@ describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () =
       const store = new BuildCacheStore({
         dataDir: dir,
         maxEntries: 2,
-        maxTotalBytes: 1500,
+        maxTotalBytes: 2200,
         ttlMs: 10_000,
       });
 
@@ -177,6 +183,8 @@ describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () =
         sourceLabel: "b1",
         nowMs: 1_000,
       });
+      assert.ok(b1.recordBytes > b1.xmlBytes);
+      assert.equal(store.stats().totalBytes, b1.recordBytes);
       const b2 = store.put({
         userId: "u1",
         code: xmlToShareCode(xml2),
@@ -190,7 +198,7 @@ describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () =
       // Touch b1 so b2 becomes least-recently-used.
       store.get("u1", b1.buildId, 1_200);
 
-      // Adding b3 exceeds maxEntries (2) and maxTotalBytes (~1700 > 1500), evicting b2.
+      // Adding b3 exceeds maxEntries (2) and maxTotalBytes, evicting b2.
       const b3 = store.put({
         userId: "u1",
         code: xmlToShareCode(xml3),
@@ -201,12 +209,43 @@ describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () =
         nowMs: 1_300,
       });
       assert.equal(store.stats().entries, 2);
-      assert.ok(store.stats().totalBytes <= 1500);
+      assert.equal(store.stats().totalBytes, b1.recordBytes + b3.recordBytes);
+      assert.ok(store.stats().totalBytes <= 2200);
       assert.equal(store.get("u1", b1.buildId, 1_400).buildId, b1.buildId);
       assert.equal(store.get("u1", b3.buildId, 1_400).buildId, b3.buildId);
       assert.throws(
         () => store.get("u1", b2.buildId, 1_400),
         (err: unknown) => err instanceof McpGuardError && err.code === "POE2-BUILD-NOT-FOUND",
+      );
+
+      // Re-hydrating from disk counts full serialized JSON record bytes consistently.
+      const tightStore = new BuildCacheStore({
+        dataDir: dir,
+        maxEntries: 10,
+        maxTotalBytes: b1.recordBytes + 50,
+        ttlMs: 10_000,
+      });
+      assert.ok(tightStore.stats().totalBytes <= b1.recordBytes + 50);
+
+      // Admission rejects a record whose serialized JSON exceeds maxTotalBytes even when XML alone fits.
+      const smallXml = padXml("M", 200);
+      const largeMetaStore = new BuildCacheStore({
+        dataDir: path.join(dir, "meta-cap"),
+        maxEntries: 4,
+        maxTotalBytes: 1024,
+        ttlMs: 60_000,
+      });
+      assert.throws(
+        () =>
+          largeMetaStore.put({
+            userId: "u1",
+            code: xmlToShareCode(smallXml),
+            xml: smallXml,
+            buildInfo: { blob: "z".repeat(900) },
+            sourceKind: "xml",
+            sourceLabel: "big-meta",
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-INVALID-ARGS",
       );
 
       // Past TTL (10_000ms) -> expires cleanly.
@@ -231,6 +270,45 @@ describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () =
       );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("McpServerConfig numeric override bounds, loopback dev-unauth guard, and CORS validation", () => {
+  it("validates programmatic numeric overrides, enforces loopback-only dev unauth, and validates corsOrigin", () => {
+    const validZeroQueue = loadMcpServerConfig(
+      { maxQueueDepth: 0, host: "127.0.0.1", allowDevUnauthenticated: true, corsOrigin: "*" },
+      {},
+    );
+    assert.equal(validZeroQueue.maxQueueDepth, 0);
+    assert.equal(validZeroQueue.corsOrigin, "*");
+
+    const validOrigin = loadMcpServerConfig(
+      { host: "::1", allowDevUnauthenticated: true, corsOrigin: "https://gemini.google.com" },
+      {},
+    );
+    assert.equal(validOrigin.corsOrigin, "https://gemini.google.com");
+
+    for (const badOverride of [
+      { maxQueueDepth: Number.NaN },
+      { maxQueueDepth: -1 },
+      { maxQueueDepth: 999 },
+      { requestTimeoutMs: 50 },
+      { cacheMaxEntries: 0 },
+      { cacheMaxTotalBytes: 100 },
+      { cacheTtlMs: 100 },
+      { maxResponseBytes: 100 },
+      { rateLimitMcpPerMin: 0 },
+      { rateLimitUserPerMin: 1.5 },
+      { rateLimitDcrPerHour: 0 },
+      { rateLimitOAuthPerMin: -5 },
+      { maxDcrClients: 0 },
+      { host: "0.0.0.0", allowDevUnauthenticated: true },
+      { host: "::", allowDevUnauthenticated: true },
+      { corsOrigin: "https://gemini.google.com/extra" },
+      { corsOrigin: "https://gemini.google.com\r\nX-Inject: 1" },
+    ]) {
+      assert.throws(() => loadMcpServerConfig(badOverride, {}));
     }
   });
 });

@@ -13,6 +13,7 @@ import {
   writeOAuthJson,
 } from "./routes_helpers.js";
 import type { OAuthStore } from "./store.js";
+import { isAllowedIdentityKeys } from "./upstream.js";
 
 export interface OAuthTokenHandlerContext {
   readonly config: OAuthServerConfig;
@@ -23,7 +24,7 @@ export async function handleDcrRegister(
   req: IncomingMessage,
   res: ServerResponse,
   ctx: OAuthTokenHandlerContext,
-  nowMs: number,
+  nowFn: () => number,
 ): Promise<void> {
   let rawText: string;
   try {
@@ -35,6 +36,7 @@ export async function handleDcrRegister(
     }
     throw err;
   }
+  const nowMs = nowFn();
 
   let parsed: unknown;
   try {
@@ -114,7 +116,7 @@ export async function handleTokenEndpoint(
   req: IncomingMessage,
   res: ServerResponse,
   ctx: OAuthTokenHandlerContext,
-  nowMs: number,
+  nowFn: () => number,
 ): Promise<void> {
   let body: Map<string, string>;
   try {
@@ -130,6 +132,7 @@ export async function handleTokenEndpoint(
     });
     return;
   }
+  const nowMs = nowFn();
 
   const grantType = (body.get("grant_type") ?? "").trim();
   const clientId = (body.get("client_id") ?? "").trim();
@@ -189,9 +192,17 @@ export async function handleTokenEndpoint(
         return;
       }
     }
+    if (!isAllowedIdentityKeys(record.identityKeys, ctx.config.allowedUsers)) {
+      writeOAuthJson(res, 403, {
+        error: "access_denied",
+        error_description: "User account is not permitted on this MCP server.",
+      });
+      return;
+    }
 
     const tokens = ctx.store.issueTokenPair({
       userId: record.userId,
+      identityKeys: record.identityKeys,
       clientId: record.clientId,
       resource: record.resource,
       scope: record.scope,
@@ -233,8 +244,21 @@ export async function handleTokenEndpoint(
       }
       expectedResource = normalized;
     }
-    const rotated = ctx.store.rotateRefreshToken(refreshToken, clientId, expectedResource, nowMs);
+    const rotated = ctx.store.rotateRefreshToken(
+      refreshToken,
+      clientId,
+      expectedResource,
+      nowMs,
+      (identityKeys) => isAllowedIdentityKeys(identityKeys, ctx.config.allowedUsers),
+    );
     if (!rotated.ok) {
+      if (rotated.reason === "user_not_allowed") {
+        writeOAuthJson(res, 403, {
+          error: "access_denied",
+          error_description: "User account is not permitted on this MCP server.",
+        });
+        return;
+      }
       writeOAuthJson(res, 400, {
         error: "invalid_grant",
         error_description: "Refresh token is invalid, expired, or revoked.",
@@ -261,7 +285,7 @@ export async function handleRevokeEndpoint(
   req: IncomingMessage,
   res: ServerResponse,
   ctx: OAuthTokenHandlerContext,
-  nowMs: number,
+  nowFn: () => number,
 ): Promise<void> {
   let body: Map<string, string>;
   try {
@@ -274,6 +298,7 @@ export async function handleRevokeEndpoint(
     writeOAuthJson(res, 400, { error: "invalid_request" });
     return;
   }
+  const nowMs = nowFn();
   const token = (body.get("token") ?? "").trim();
   if (token.length > 0) {
     ctx.store.revokeToken(token, nowMs);

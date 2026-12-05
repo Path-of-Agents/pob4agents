@@ -380,4 +380,181 @@ describe("McpEnginePool scheduling, bounded queue, timeout, and build reload ski
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("recovers queue on workerFactory failure in releaseSlot and blocks post-close lease RPCs", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-pool-resilience-"));
+    try {
+      const cache1 = new BuildCacheStore({
+        dataDir: path.join(dir, "c1"),
+        maxEntries: 4,
+        maxTotalBytes: 1024 * 1024,
+        ttlMs: 60_000,
+      });
+      const recA = cache1.put({
+        userId: "u1",
+        code: xmlToShareCode(BUILD_A_XML),
+        xml: BUILD_A_XML,
+        buildInfo: {},
+        sourceKind: "xml",
+        sourceLabel: "A",
+      });
+
+      // 1. releaseSlot catches createFreshSlot() error without swallowing original error or hanging next waiters.
+      let spawnIdx = 0;
+      const pool2 = new McpEnginePool({
+        poolSize: 1,
+        maxQueueDepth: 4,
+        requestTimeoutMs: 100,
+        engineDir: "/fake/engine",
+        runtimeDir: dir,
+        workerFactory: (id) => {
+          spawnIdx += 1;
+          if (spawnIdx === 2) {
+            throw new Error("worker spawn boom");
+          }
+          return makeTestWorker(id, {
+            customCall: (method) => {
+              if (id === "mcp-worker-1" && method === "get_notes") {
+                return new Promise<Record<string, unknown>>(() => {});
+              }
+              return undefined;
+            },
+          });
+        },
+      });
+      try {
+        const pHang = pool2.withLoadedBuild(recA, async (worker) => worker.call("get_notes", {}));
+        const pFailSpawn = pool2.withLoadedBuild(recA, async (worker) => worker.slotName);
+        const pRecover = pool2.withLoadedBuild(recA, async (worker) => worker.slotName);
+
+        await assert.rejects(
+          () => pHang,
+          (err: unknown) => err instanceof McpGuardError && err.code === "POE2-REQUEST-TIMEOUT",
+        );
+        await assert.rejects(
+          () => pFailSpawn,
+          (err: unknown) => err instanceof Error && err.message === "worker spawn boom",
+        );
+        assert.equal(await pRecover, "mcp-worker-3");
+        assert.equal(pool2.stats().active, 0);
+        assert.equal(pool2.stats().queued, 0);
+      } finally {
+        await pool2.close();
+      }
+
+      // 2. Lease liveness blocks subsequent RPCs when pool.close() is called mid-flight.
+      let releaseMidFlight: (() => void) | undefined;
+      let signalEntered: (() => void) | undefined;
+      const enteredMidFlight = new Promise<void>((resolve) => {
+        signalEntered = resolve;
+      });
+      let inUserCallback = false;
+      let postCloseRpcBlocked = false;
+      const postCloseCalls: string[] = [];
+      const pool3 = new McpEnginePool({
+        poolSize: 1,
+        maxQueueDepth: 2,
+        requestTimeoutMs: 5_000,
+        engineDir: "/fake/engine",
+        runtimeDir: dir,
+        workerFactory: (id) =>
+          makeTestWorker(id, {
+            customCall: (method) => {
+              if (inUserCallback) {
+                postCloseCalls.push(method);
+              }
+              if (inUserCallback && method === "get_notes") {
+                signalEntered?.();
+                return new Promise<Record<string, unknown>>((resolve) => {
+                  releaseMidFlight = () => resolve({ notes: "ok" });
+                });
+              }
+              return undefined;
+            },
+          }),
+      });
+      const midFlightPromise = pool3.withLoadedBuild(recA, async (worker) => {
+        inUserCallback = true;
+        try {
+          await worker.call("get_notes", {});
+        } catch {
+          // Expected after pool.close() invalidates the lease.
+        }
+        try {
+          await worker.call("eval_honest_dehydration", {});
+        } catch (err) {
+          if (err instanceof McpGuardError && err.code === "POE2-ENGINE-UNAVAILABLE") {
+            postCloseRpcBlocked = true;
+          }
+        }
+        return "done";
+      });
+      await enteredMidFlight;
+      await pool3.close();
+      releaseMidFlight?.();
+      await midFlightPromise.catch(() => {});
+      assert.equal(postCloseRpcBlocked, true);
+      assert.ok(!postCloseCalls.includes("eval_honest_dehydration"));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runs importBuild red-text probe before committing to BuildCacheStore so probe timeout never evicts cache", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-pool-probe-"));
+    const cacheProbe = new BuildCacheStore({
+      dataDir: dir,
+      maxEntries: 1,
+      maxTotalBytes: 1024 * 1024,
+      ttlMs: 60_000,
+    });
+    const existing = cacheProbe.put({
+      userId: "u1",
+      code: xmlToShareCode(BUILD_A_XML),
+      xml: BUILD_A_XML,
+      buildInfo: {},
+      sourceKind: "xml",
+      sourceLabel: "existing",
+    });
+    let onLoadedCalled = false;
+    const pool = new McpEnginePool({
+      poolSize: 1,
+      maxQueueDepth: 1,
+      requestTimeoutMs: 110,
+      engineDir: "/fake/engine",
+      runtimeDir: dir,
+      workerFactory: (id) =>
+        makeTestWorker(id, {
+          customCall: (method) => {
+            if (method === "red_text_probe") {
+              return new Promise<Record<string, unknown>>(() => {});
+            }
+            return undefined;
+          },
+        }),
+    });
+    try {
+      await assert.rejects(
+        () =>
+          pool.importBuild(xmlToShareCode(BUILD_B_XML), BUILD_B_XML, (res) => {
+            onLoadedCalled = true;
+            return cacheProbe.put({
+              userId: "u1",
+              code: res.effectiveCode,
+              xml: BUILD_B_XML,
+              buildInfo: res.buildInfo,
+              sourceKind: "xml",
+              sourceLabel: "new-build",
+            });
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-REQUEST-TIMEOUT",
+      );
+      assert.equal(onLoadedCalled, false);
+      assert.equal(cacheProbe.stats().entries, 1);
+      assert.equal(cacheProbe.get("u1", existing.buildId).buildId, existing.buildId);
+    } finally {
+      await pool.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

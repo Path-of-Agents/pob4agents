@@ -245,15 +245,36 @@ export function createGoogleUpstreamProvider(
   };
 }
 
-export function isAllowedUpstreamUser(
-  identity: UpstreamIdentity,
+export function extractNormalizedIdentityKeys(identity: UpstreamIdentity): readonly string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [identity.userId, identity.login, identity.email]) {
+    if (raw === undefined) {
+      continue;
+    }
+    const normalized = raw.trim().toLowerCase();
+    if (normalized.length > 0 && !seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
+    }
+  }
+  return out;
+}
+
+export function isAllowedIdentityKeys(
+  identityKeys: readonly string[],
   allowedUsers: readonly string[],
 ): boolean {
   if (allowedUsers.length === 0) {
     return true;
   }
-  const candidates = [identity.userId, identity.login, identity.email]
-    .filter((v): v is string => v !== undefined && v.trim().length > 0)
-    .map((v) => v.trim().toLowerCase());
-  return candidates.some((candidate) => allowedUsers.includes(candidate));
+  const allowed = new Set(allowedUsers.map((entry) => entry.trim().toLowerCase()));
+  return identityKeys.some((candidate) => allowed.has(candidate.trim().toLowerCase()));
+}
+
+export function isAllowedUpstreamUser(
+  identity: UpstreamIdentity,
+  allowedUsers: readonly string[],
+): boolean {
+  return isAllowedIdentityKeys(extractNormalizedIdentityKeys(identity), allowedUsers);
 }

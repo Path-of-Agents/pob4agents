@@ -1,20 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
+import { isRecord } from "@pob4agents/core";
 import {
   CimdError,
   createGoogleUpstreamProvider,
+  createOAuthRuntime,
   type DnsLookupAllFn,
   isAllowedUpstreamUser,
   isPrivateOrBlockedIp,
+  loadMcpServerConfig,
   loadOAuthServerConfig,
   OAuthStore,
   resolveCimdClient,
   sha256Hex,
+  startMcpHttpServer,
   validateOAuthPublicUrl,
 } from "../src/index.js";
 
@@ -59,6 +65,26 @@ describe("OAuth 2.1 configuration and SQLite store invariants", () => {
         },
       ),
     );
+    // Programmatic non-empty blank allowedUsers array also throws instead of falling open.
+    assert.throws(() =>
+      loadOAuthServerConfig(
+        {
+          publicUrl: "https://mcp.example.com",
+          github: { clientId: "gh-id", clientSecret: "gh-secret" },
+          allowedUsers: ["  ", ""],
+        },
+        {},
+      ),
+    );
+    const openExplicit = loadOAuthServerConfig(
+      {
+        publicUrl: "https://mcp.example.com",
+        github: { clientId: "gh-id", clientSecret: "gh-secret" },
+        allowedUsers: [],
+      },
+      {},
+    );
+    assert.deepEqual(openExplicit?.allowedUsers, []);
   });
 
   it("ignores unverified Google emails when matching POB2_MCP_ALLOWED_USERS", async () => {
@@ -410,8 +436,188 @@ describe("CIMD metadata discovery and SSRF defenses", () => {
       assert.equal(store.countCimdClients(), 2);
       assert.equal(store.getClient(clientId, 31_000), null);
       assert.ok(store.getClient("https://cimd-3.example.com/client.json", 31_000) !== null);
+
+      // End-to-end CIMD timeout starts BEFORE DNS lookup; hanging or slow DNS never connects.
+      let fetchCalledAfterDnsTimeout = false;
+      await assert.rejects(
+        () =>
+          resolveCimdClient("https://slow-dns.example.com/client.json", {
+            timeoutMs: 80,
+            dnsLookup: () => new Promise(() => {}),
+            fetchImpl: async () => {
+              fetchCalledAfterDnsTimeout = true;
+              return new Response("{}", { status: 200 });
+            },
+          }),
+        (err: unknown) => err instanceof CimdError && err.reason === "fetch_failed",
+      );
+      assert.equal(fetchCalledAfterDnsTimeout, false);
     } finally {
       store.close();
+    }
+  });
+
+  it("re-enforces allowedUsers on Bearer & refresh after restart and measures /oauth/token nowMs after body read", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-oauth-live-allow-"));
+    const dbPath = path.join(dir, "oauth.sqlite");
+    let nowMs = 1_000_000;
+    const baseCfg = loadOAuthServerConfig(
+      {
+        publicUrl: "http://127.0.0.1:38420",
+        github: { clientId: "gh-id", clientSecret: "gh-secret" },
+        allowedUsers: ["alice_gh"],
+        allowHttpLoopback: true,
+      },
+      {},
+    );
+    assert.ok(baseCfg !== null);
+
+    // Phase 1: Issue tokens for alice while allowed via login alias.
+    const rt1 = createOAuthRuntime({
+      dataDir: dir,
+      dbPath,
+      oauthConfig: baseCfg,
+      nowProvider: () => nowMs,
+    });
+    const dcr = rt1.store.registerDcrClient({
+      clientName: "Live Allowlist Client",
+      redirectUris: ["http://127.0.0.1:9999/cb"],
+      nowMs,
+    });
+    const pair = rt1.store.issueTokenPair({
+      userId: "github:501",
+      identityKeys: ["github:501", "alice_gh"],
+      clientId: dcr.clientId,
+      resource: baseCfg.resource,
+      scope: "mcp:tools",
+      nowMs,
+    });
+    const allowedCheck = await rt1.authenticateRequest(
+      new Request("http://127.0.0.1:38420/mcp", {
+        headers: { authorization: `Bearer ${pair.accessToken}` },
+      }),
+    );
+    assert.equal(allowedCheck.ok, true);
+    rt1.close();
+
+    // Phase 2: Restart with alice removed from allowedUsers; existing Bearer and refresh both fail immediately.
+    const restrictedCfg = loadOAuthServerConfig(
+      {
+        publicUrl: "http://127.0.0.1:38420",
+        github: { clientId: "gh-id", clientSecret: "gh-secret" },
+        allowedUsers: ["bob_gh"],
+        allowHttpLoopback: true,
+      },
+      {},
+    );
+    assert.ok(restrictedCfg !== null);
+    const rt2 = createOAuthRuntime({
+      dataDir: dir,
+      dbPath,
+      oauthConfig: restrictedCfg,
+      nowProvider: () => nowMs,
+    });
+    const server = await startMcpHttpServer({
+      config: loadMcpServerConfig(
+        {
+          host: "127.0.0.1",
+          port: 0,
+          dataDir: dir,
+          runtimeDir: dir,
+          engineDir: dir,
+          publicUrl: restrictedCfg.publicUrl,
+        },
+        {},
+      ),
+      authenticateRequest: rt2.authenticateRequest,
+      extraRoutes: rt2.extraRoutes,
+    });
+
+    try {
+      const deniedBearer = await rt2.authenticateRequest(
+        new Request("http://127.0.0.1:38420/mcp", {
+          headers: { authorization: `Bearer ${pair.accessToken}` },
+        }),
+      );
+      assert.equal(deniedBearer.ok, false);
+      if (!deniedBearer.ok) {
+        assert.equal(deniedBearer.status, 401);
+      }
+
+      const refreshRes = await fetch(`${server.url}/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: pair.refreshToken,
+          client_id: dcr.clientId,
+        }).toString(),
+      });
+      assert.equal(refreshRes.status, 403);
+      const refreshBody: unknown = await refreshRes.json();
+      assert.ok(isRecord(refreshBody) && refreshBody.error === "access_denied");
+
+      // Phase 3: Slow body streaming past auth code expiry is evaluated AFTER body completes.
+      const verifier = "slow-body-pkce-verifier-0123456789abcdefghijklmnopqrstuvwxyz";
+      const challenge = crypto.createHash("sha256").update(verifier, "ascii").digest("base64url");
+      const code = rt2.store.createAuthorizationCode({
+        userId: "github:502",
+        identityKeys: ["github:502", "bob_gh"],
+        clientId: dcr.clientId,
+        redirectUri: "http://127.0.0.1:9999/cb",
+        codeChallenge: challenge,
+        codeChallengeMethod: "S256",
+        resource: restrictedCfg.resource,
+        scope: "mcp:tools",
+        nowMs,
+      });
+
+      const payload = new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: dcr.clientId,
+        redirect_uri: "http://127.0.0.1:9999/cb",
+        code_verifier: verifier,
+      }).toString();
+
+      const slowResult = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(
+          {
+            hostname: server.host,
+            port: server.port,
+            path: "/oauth/token",
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Transfer-Encoding": "chunked",
+            },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (c: Buffer) => chunks.push(c));
+            res.on("end", () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString("utf8"),
+              }),
+            );
+          },
+        );
+        req.on("error", reject);
+        req.write(payload.slice(0, 16));
+        setTimeout(() => {
+          // Advance clock past the 5-minute auth code TTL before finishing the request body.
+          nowMs += 6 * 60 * 1_000;
+          req.end(payload.slice(16));
+        }, 40);
+      });
+      assert.equal(slowResult.status, 400);
+      const slowParsed: unknown = JSON.parse(slowResult.body);
+      assert.ok(isRecord(slowParsed) && slowParsed.error === "invalid_grant");
+    } finally {
+      await server.close();
+      rt2.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

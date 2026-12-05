@@ -13,6 +13,7 @@ export interface McpServerConfig {
   readonly port: number;
   readonly publicUrl: string | undefined;
   readonly trustProxy: TrustProxyMode;
+  readonly corsOrigin: string;
   readonly dataDir: string;
   readonly runtimeDir: string;
   readonly engineDir: string;
@@ -39,6 +40,7 @@ export interface McpServerConfigOverrides {
   readonly port?: number | undefined;
   readonly publicUrl?: string | undefined;
   readonly trustProxy?: TrustProxyMode | undefined;
+  readonly corsOrigin?: string | undefined;
   readonly dataDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
   readonly engineDir?: string | undefined;
@@ -61,6 +63,7 @@ export interface McpServerConfigOverrides {
 }
 
 export const DEFAULT_MCP_HOST = "127.0.0.1" as const;
+export const DEFAULT_MCP_CORS_ORIGIN = "*" as const;
 export const DEFAULT_MCP_PORT = 38420 as const;
 export const DEFAULT_MCP_POOL_SIZE = 1 as const;
 export const MAX_MCP_POOL_SIZE = 2 as const;
@@ -156,6 +159,80 @@ function parseTruthyFlag(raw: string | undefined): boolean {
   return low === "1" || low === "true" || low === "yes";
 }
 
+export function resolveBoundedInt(
+  override: number | undefined,
+  envRaw: string | undefined,
+  envName: string,
+  fallback: number,
+  bounds: { readonly min: number; readonly max: number },
+): number {
+  if (override !== undefined) {
+    if (!Number.isInteger(override) || override < bounds.min || override > bounds.max) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `${envName} must be an integer between ${bounds.min} and ${bounds.max}.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return override;
+  }
+  return parseEnvInt(envRaw, envName, fallback, bounds);
+}
+
+export function isLoopbackHost(host: string): boolean {
+  const low = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+  return low === "127.0.0.1" || low === "localhost" || low === "::1";
+}
+
+function normalizeCorsOrigin(raw: string | undefined): string {
+  if (raw === undefined || raw.trim().length === 0) {
+    return DEFAULT_MCP_CORS_ORIGIN;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "*") {
+    return "*";
+  }
+  if (/[\r\n\u2028\u2029\s,]/.test(trimmed)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "POB2_MCP_CORS_ORIGIN must be '*' or a single http(s) origin.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "POB2_MCP_CORS_ORIGIN must be '*' or a valid http(s) origin.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username.length > 0 ||
+    parsed.password.length > 0 ||
+    parsed.pathname !== "/" ||
+    parsed.search.length > 0 ||
+    parsed.hash.length > 0
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "POB2_MCP_CORS_ORIGIN must be '*' or a bare http(s) origin without path, query, or credentials.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return parsed.origin;
+}
+
 export function nonEmptyEnv(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
@@ -182,138 +259,119 @@ export function loadMcpServerConfig(
   );
 
   const host = nonEmptyEnv(overrides.host) ?? nonEmptyEnv(env.POB2_MCP_HOST) ?? DEFAULT_MCP_HOST;
-  const port =
-    overrides.port !== undefined
-      ? overrides.port
-      : parseEnvInt(env.POB2_MCP_PORT, "POB2_MCP_PORT", DEFAULT_MCP_PORT, { min: 0, max: 65535 });
-  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  const allowDevUnauthenticated =
+    overrides.allowDevUnauthenticated ??
+    (parseTruthyFlag(env.POB2_MCP_ALLOW_DEV_UNAUTH) || parseTruthyFlag(env.POB2_MCP_DEV_NO_AUTH));
+  if (allowDevUnauthenticated && !isLoopbackHost(host)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "MCP port must be an integer 0..65535.",
-      {
-        exitCode: EXIT_CODES.INVALID_ARGS,
-      },
-    );
-  }
-
-  const poolSize =
-    overrides.poolSize !== undefined
-      ? overrides.poolSize
-      : parseEnvInt(env.POB2_MCP_POOL_SIZE, "POB2_MCP_POOL_SIZE", DEFAULT_MCP_POOL_SIZE, {
-          min: 1,
-          max: MAX_MCP_POOL_SIZE,
-        });
-  if (!Number.isInteger(poolSize) || poolSize < 1 || poolSize > MAX_MCP_POOL_SIZE) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `MCP poolSize must be an integer 1..${MAX_MCP_POOL_SIZE}.`,
+      "allowDevUnauthenticated (POB2_MCP_ALLOW_DEV_UNAUTH) is only permitted on loopback hosts (127.0.0.1, localhost, ::1).",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
 
-  const maxQueueDepth =
-    overrides.maxQueueDepth !== undefined
-      ? overrides.maxQueueDepth
-      : parseEnvInt(env.POB2_MCP_MAX_QUEUE, "POB2_MCP_MAX_QUEUE", DEFAULT_MCP_MAX_QUEUE_DEPTH, {
-          min: 0,
-          max: 128,
-        });
-  const requestTimeoutMs =
-    overrides.requestTimeoutMs !== undefined
-      ? overrides.requestTimeoutMs
-      : parseEnvInt(
-          env.POB2_MCP_REQUEST_TIMEOUT_MS,
-          "POB2_MCP_REQUEST_TIMEOUT_MS",
-          DEFAULT_MCP_REQUEST_TIMEOUT_MS,
-          { min: 100, max: 120_000 },
-        );
-  const cacheMaxEntries =
-    overrides.cacheMaxEntries !== undefined
-      ? overrides.cacheMaxEntries
-      : parseEnvInt(
-          env.POB2_MCP_CACHE_MAX_ENTRIES,
-          "POB2_MCP_CACHE_MAX_ENTRIES",
-          DEFAULT_MCP_CACHE_MAX_ENTRIES,
-          { min: 1, max: 10_000 },
-        );
-  const cacheMaxTotalBytes =
-    overrides.cacheMaxTotalBytes !== undefined
-      ? overrides.cacheMaxTotalBytes
-      : parseEnvInt(
-          env.POB2_MCP_CACHE_MAX_BYTES,
-          "POB2_MCP_CACHE_MAX_BYTES",
-          DEFAULT_MCP_CACHE_MAX_TOTAL_BYTES,
-          { min: 4096, max: 1024 * 1024 * 1024 },
-        );
-  const cacheTtlMs =
-    overrides.cacheTtlMs !== undefined
-      ? overrides.cacheTtlMs
-      : parseEnvInt(env.POB2_MCP_CACHE_TTL_MS, "POB2_MCP_CACHE_TTL_MS", DEFAULT_MCP_CACHE_TTL_MS, {
-          min: 1_000,
-          max: 24 * 60 * 60 * 1000,
-        });
-  const maxResponseBytes =
-    overrides.maxResponseBytes !== undefined
-      ? overrides.maxResponseBytes
-      : parseEnvInt(
-          env.POB2_MCP_MAX_RESPONSE_BYTES,
-          "POB2_MCP_MAX_RESPONSE_BYTES",
-          DEFAULT_MCP_MAX_RESPONSE_BYTES,
-          { min: 512, max: 512_000 },
-        );
-  const rateLimitMcpPerMin =
-    overrides.rateLimitMcpPerMin !== undefined
-      ? overrides.rateLimitMcpPerMin
-      : parseEnvInt(
-          env.POB2_MCP_RATE_LIMIT_MCP_PER_MIN,
-          "POB2_MCP_RATE_LIMIT_MCP_PER_MIN",
-          DEFAULT_MCP_RATE_LIMIT_PER_MIN,
-          { min: 1, max: 10_000 },
-        );
-  const rateLimitUserPerMin =
-    overrides.rateLimitUserPerMin !== undefined
-      ? overrides.rateLimitUserPerMin
-      : parseEnvInt(
-          env.POB2_MCP_RATE_LIMIT_USER_PER_MIN,
-          "POB2_MCP_RATE_LIMIT_USER_PER_MIN",
-          DEFAULT_MCP_RATE_LIMIT_USER_PER_MIN,
-          { min: 1, max: 10_000 },
-        );
-  const rateLimitDcrPerHour =
-    overrides.rateLimitDcrPerHour !== undefined
-      ? overrides.rateLimitDcrPerHour
-      : parseEnvInt(
-          env.POB2_MCP_RATE_LIMIT_DCR_PER_HOUR,
-          "POB2_MCP_RATE_LIMIT_DCR_PER_HOUR",
-          DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
-          { min: 1, max: 1_000 },
-        );
-  const rateLimitOAuthPerMin =
-    overrides.rateLimitOAuthPerMin !== undefined
-      ? overrides.rateLimitOAuthPerMin
-      : parseEnvInt(
-          env.POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN,
-          "POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN",
-          DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN,
-          { min: 1, max: 10_000 },
-        );
-  const maxDcrClients =
-    overrides.maxDcrClients !== undefined
-      ? overrides.maxDcrClients
-      : parseEnvInt(
-          env.POB2_MCP_MAX_DCR_CLIENTS,
-          "POB2_MCP_MAX_DCR_CLIENTS",
-          DEFAULT_MCP_MAX_DCR_CLIENTS,
-          { min: 1, max: 50_000 },
-        );
+  const port = resolveBoundedInt(
+    overrides.port,
+    env.POB2_MCP_PORT,
+    "POB2_MCP_PORT",
+    DEFAULT_MCP_PORT,
+    {
+      min: 0,
+      max: 65535,
+    },
+  );
+  const poolSize = resolveBoundedInt(
+    overrides.poolSize,
+    env.POB2_MCP_POOL_SIZE,
+    "POB2_MCP_POOL_SIZE",
+    DEFAULT_MCP_POOL_SIZE,
+    { min: 1, max: MAX_MCP_POOL_SIZE },
+  );
+  const maxQueueDepth = resolveBoundedInt(
+    overrides.maxQueueDepth,
+    env.POB2_MCP_MAX_QUEUE,
+    "POB2_MCP_MAX_QUEUE",
+    DEFAULT_MCP_MAX_QUEUE_DEPTH,
+    { min: 0, max: 128 },
+  );
+  const requestTimeoutMs = resolveBoundedInt(
+    overrides.requestTimeoutMs,
+    env.POB2_MCP_REQUEST_TIMEOUT_MS,
+    "POB2_MCP_REQUEST_TIMEOUT_MS",
+    DEFAULT_MCP_REQUEST_TIMEOUT_MS,
+    { min: 100, max: 120_000 },
+  );
+  const cacheMaxEntries = resolveBoundedInt(
+    overrides.cacheMaxEntries,
+    env.POB2_MCP_CACHE_MAX_ENTRIES,
+    "POB2_MCP_CACHE_MAX_ENTRIES",
+    DEFAULT_MCP_CACHE_MAX_ENTRIES,
+    { min: 1, max: 10_000 },
+  );
+  const cacheMaxTotalBytes = resolveBoundedInt(
+    overrides.cacheMaxTotalBytes,
+    env.POB2_MCP_CACHE_MAX_BYTES,
+    "POB2_MCP_CACHE_MAX_BYTES",
+    DEFAULT_MCP_CACHE_MAX_TOTAL_BYTES,
+    { min: 4096, max: 1024 * 1024 * 1024 },
+  );
+  const cacheTtlMs = resolveBoundedInt(
+    overrides.cacheTtlMs,
+    env.POB2_MCP_CACHE_TTL_MS,
+    "POB2_MCP_CACHE_TTL_MS",
+    DEFAULT_MCP_CACHE_TTL_MS,
+    { min: 1_000, max: 24 * 60 * 60 * 1000 },
+  );
+  const maxResponseBytes = resolveBoundedInt(
+    overrides.maxResponseBytes,
+    env.POB2_MCP_MAX_RESPONSE_BYTES,
+    "POB2_MCP_MAX_RESPONSE_BYTES",
+    DEFAULT_MCP_MAX_RESPONSE_BYTES,
+    { min: 512, max: 512_000 },
+  );
+  const rateLimitMcpPerMin = resolveBoundedInt(
+    overrides.rateLimitMcpPerMin,
+    env.POB2_MCP_RATE_LIMIT_MCP_PER_MIN,
+    "POB2_MCP_RATE_LIMIT_MCP_PER_MIN",
+    DEFAULT_MCP_RATE_LIMIT_PER_MIN,
+    { min: 1, max: 10_000 },
+  );
+  const rateLimitUserPerMin = resolveBoundedInt(
+    overrides.rateLimitUserPerMin,
+    env.POB2_MCP_RATE_LIMIT_USER_PER_MIN,
+    "POB2_MCP_RATE_LIMIT_USER_PER_MIN",
+    DEFAULT_MCP_RATE_LIMIT_USER_PER_MIN,
+    { min: 1, max: 10_000 },
+  );
+  const rateLimitDcrPerHour = resolveBoundedInt(
+    overrides.rateLimitDcrPerHour,
+    env.POB2_MCP_RATE_LIMIT_DCR_PER_HOUR,
+    "POB2_MCP_RATE_LIMIT_DCR_PER_HOUR",
+    DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
+    { min: 1, max: 1_000 },
+  );
+  const rateLimitOAuthPerMin = resolveBoundedInt(
+    overrides.rateLimitOAuthPerMin,
+    env.POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN,
+    "POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN",
+    DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN,
+    { min: 1, max: 10_000 },
+  );
+  const maxDcrClients = resolveBoundedInt(
+    overrides.maxDcrClients,
+    env.POB2_MCP_MAX_DCR_CLIENTS,
+    "POB2_MCP_MAX_DCR_CLIENTS",
+    DEFAULT_MCP_MAX_DCR_CLIENTS,
+    { min: 1, max: 50_000 },
+  );
 
   return {
     host,
     port,
     publicUrl: normalizePublicUrl(overrides.publicUrl ?? env.POB2_MCP_PUBLIC_URL),
     trustProxy: overrides.trustProxy ?? parseTrustProxy(env.POB2_MCP_TRUST_PROXY),
+    corsOrigin: normalizeCorsOrigin(overrides.corsOrigin ?? env.POB2_MCP_CORS_ORIGIN),
     dataDir,
     runtimeDir,
     engineDir,
@@ -333,8 +391,6 @@ export function loadMcpServerConfig(
     rateLimitDcrPerHour,
     rateLimitOAuthPerMin,
     maxDcrClients,
-    allowDevUnauthenticated:
-      overrides.allowDevUnauthenticated ??
-      (parseTruthyFlag(env.POB2_MCP_ALLOW_DEV_UNAUTH) || parseTruthyFlag(env.POB2_MCP_DEV_NO_AUTH)),
+    allowDevUnauthenticated,
   };
 }
