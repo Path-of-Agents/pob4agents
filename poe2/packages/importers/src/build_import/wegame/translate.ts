@@ -104,8 +104,13 @@ export interface GemCandidate {
   readonly skillId: string;
   readonly variantId: string;
   readonly isItemGranted: boolean;
+  readonly baseTypeName?: string | undefined;
   readonly zhCn?: string | undefined;
   readonly zhTw?: string | undefined;
+}
+
+export interface TranslateGemOptions {
+  readonly preferItemGranted?: boolean | undefined;
 }
 
 export interface GemResolution {
@@ -193,6 +198,9 @@ export class WeGameTranslator {
     }
     for (const g of catalog.gems ?? []) {
       this.registerGem(g.name, g);
+      if (g.baseTypeName !== undefined && g.baseTypeName.length > 0 && g.baseTypeName !== g.name) {
+        this.registerGem(g.baseTypeName, g);
+      }
       if (g.zhTw !== undefined && g.zhTw.length > 0) {
         this.registerGem(g.zhTw, g);
       }
@@ -291,7 +299,11 @@ export class WeGameTranslator {
     return { translated: cleaned, matched: false };
   }
 
-  translateGem(rawName: string, isSupport: boolean): GemResolution {
+  translateGem(
+    rawName: string,
+    isSupport: boolean,
+    options?: TranslateGemOptions | undefined,
+  ): GemResolution {
     const cleaned = cleanWeGameText(rawName);
     if (cleaned.length === 0) {
       return {
@@ -318,18 +330,26 @@ export class WeGameTranslator {
       };
     }
 
+    const preferItemGranted = options?.preferItemGranted === true;
     const bySkill = new Map<string, GemCandidate>();
     for (const c of cands) {
       const prev = bySkill.get(c.skillId);
-      if (prev === undefined || (prev.isItemGranted && !c.isItemGranted)) {
+      const replace =
+        prev === undefined ||
+        (preferItemGranted
+          ? !prev.isItemGranted && c.isItemGranted
+          : prev.isItemGranted && !c.isItemGranted);
+      if (replace) {
         bySkill.set(c.skillId, c);
       }
     }
     let unique = [...bySkill.values()];
     if (unique.length > 1) {
-      const regular = unique.filter((c) => !c.isItemGranted);
-      if (regular.length > 0) {
-        unique = regular;
+      const preferred = unique.filter((c) =>
+        preferItemGranted ? c.isItemGranted : !c.isItemGranted,
+      );
+      if (preferred.length > 0) {
+        unique = preferred;
       }
     }
     const chosen = unique[0];

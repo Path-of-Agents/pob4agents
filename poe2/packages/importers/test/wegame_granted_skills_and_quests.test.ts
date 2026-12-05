@@ -5,6 +5,7 @@ import {
   convertWeGameBundleToPob2Xml,
   matchQuestRewardsFromStats,
   parseQuestRewardsLuaText,
+  parseSkillQualityStatsLuaText,
   sanitizeWeGameResponses,
   WeGameTranslator,
 } from "@pob4agents/importers/pure";
@@ -69,6 +70,8 @@ const SYNTHETIC_QUEST_REWARDS_LUA = `return {
       "+5% to all Elemental Resistances",
       "3% increased Movement Speed",
       "15% increased Global Armour, Evasion and Energy Shield",
+      "+5 to all Attributes",
+      "5% increased Experience Gain\\n\\t-5% to all Elemental Resistances\\n\\t3% reduced Movement Speed\\n\\t15% reduced Global Armour, Evasion and Energy Shield\\n\\t20% reduced Presence Area Of Effect\\n\\t12% reduced Cooldown Recovery Rate\\n\\t5% reduced Attributes",
     },
     ["useConfig"] = true
   },
@@ -342,7 +345,10 @@ describe("WeGame item/tree granted skill binding and data-driven quest reward co
       },
     );
 
-    // Must not drop the support gem attached to an ascendancy skill
+    // Disabled Tree:11641 anchor suppresses duplicate active skill; enabled group keeps supports active
+    assert.ok(res.xml.includes('enabled="false"') && res.xml.includes('source="Tree:11641"'));
+    assert.ok(res.xml.includes('mainSocketGroup="2"'));
+    assert.ok(res.xml.includes('label="Virtuous Barrier (Tree Supports)"'));
     assert.ok(res.xml.includes('nameSpec="Virtuous Barrier"'));
     assert.ok(res.xml.includes('nameSpec="Overreach"'));
   });
@@ -567,6 +573,331 @@ describe("WeGame item/tree granted skill binding and data-driven quest reward co
       converted.xml.includes(
         "Diamond\nItem Level: 76\nRadius: Variable\nImplicits: 0\n+15 to all Attributes\nCorrupted",
       ),
+    );
+  });
+
+  it("uses data-driven baseTypeName for Grants Skill, resolves Lightning Bolt isItemGranted, aligns level-less Raise Shield, and disambiguates dual-wield slots", () => {
+    const parsedSkills = parseSkillQualityStatsLuaText(`
+      skills["SummonSkeletalWarriorsPlayer"] = {
+        name = "Skeletal Warrior Minion",
+        baseTypeName = "Skeletal Warrior Minion",
+        fromItem = true,
+      }
+      skills["CrossbowRequiemAmmoPlayer"] = {
+        name = "Compose Requiem",
+        baseTypeName = "Compose Requiem",
+        fromItem = true,
+      }
+    `);
+    const baseTypeBySkillId = new Map(
+      parsedSkills
+        .filter((s) => s.fromItem === true && s.baseTypeName !== undefined)
+        .map((s) => [s.skillId, s.baseTypeName ?? s.name]),
+    );
+    assert.equal(baseTypeBySkillId.get("SummonSkeletalWarriorsPlayer"), "Skeletal Warrior Minion");
+    assert.equal(baseTypeBySkillId.get("CrossbowRequiemAmmoPlayer"), "Compose Requiem");
+
+    const translator = new WeGameTranslator({
+      gems: [
+        {
+          name: "Skeletal Warrior",
+          baseTypeName: baseTypeBySkillId.get("SummonSkeletalWarriorsPlayer"),
+          isSupport: false,
+          gemId: "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+          skillId: "SummonSkeletalWarriorsPlayer",
+          variantId: "SkeletalWarrior",
+          isItemGranted: true,
+          zhCn: "魔侍武士",
+        },
+        {
+          name: "Lightning Bolt",
+          isSupport: false,
+          gemId: "Metadata/Items/Gems/SkillGemLightningBolt",
+          skillId: "LightningBoltPlayer",
+          variantId: "LightningBolt",
+          isItemGranted: false,
+          zhCn: "闪电",
+        },
+        {
+          name: "Lightning Bolt",
+          isSupport: false,
+          gemId: "Metadata/Items/Gems/SkillGemUniqueBreachLightningBolt",
+          skillId: "UniqueBreachLightningBoltPlayer",
+          variantId: "UniqueBreachLightningBolt",
+          isItemGranted: true,
+          zhCn: "闪电",
+        },
+        {
+          name: "Raise Shield",
+          isSupport: false,
+          gemId: "Metadata/Items/Gem/SkillGemShieldBlock",
+          skillId: "ShieldBlockPlayer",
+          variantId: "ShieldBlock",
+          isItemGranted: false,
+          zhCn: "架盾",
+        },
+        {
+          name: "Overreach",
+          isSupport: true,
+          gemId: "Metadata/Items/Gem/SupportGemReach",
+          skillId: "SupportOverreachPlayer",
+          variantId: "OverreachSupport",
+          isItemGranted: false,
+          zhCn: "过度延伸",
+        },
+      ],
+    });
+
+    const converted = convertWeGameBundleToPob2Xml(
+      {
+        format: "wegame",
+        version: 1,
+        role: { level: 90, class_name: "Gemling Legionnaire" },
+        talent_tree: { hashes: [], specialisations: {}, skill_overrides: {}, quest_stats: [] },
+        equipments: [
+          {
+            inventoryId: "Weapon",
+            baseType: "Rattling Sceptre",
+            name: "Main Sceptre",
+            frameType: 2,
+            ilvl: 80,
+            grantedSkills: [{ name: "获得技能", values: [["等级 18 魔侍武士", 25]] }],
+          },
+          {
+            inventoryId: "Offhand",
+            baseType: "Hardwood Targe",
+            name: "Main Shield",
+            frameType: 3,
+            ilvl: 66,
+            grantedSkills: [{ name: "获得技能", values: [["架盾", 25]] }],
+          },
+          {
+            inventoryId: "Weapon2",
+            baseType: "Attuned Wand",
+            name: "Swap Wand A",
+            frameType: 2,
+            ilvl: 81,
+            grantedSkills: [{ name: "获得技能", values: [["等级 18 闪电", 25]] }],
+          },
+          {
+            inventoryId: "Offhand2",
+            baseType: "Attuned Wand",
+            name: "Swap Wand B",
+            frameType: 2,
+            ilvl: 81,
+            grantedSkills: [{ name: "获得技能", values: [["等级 18 闪电", 25]] }],
+          },
+        ],
+        jewel_data: "[]",
+        skills: [
+          {
+            typeLine: "魔侍武士",
+            inventoryId: "Weapon",
+            support: false,
+            properties: [{ type: 5, values: [["18", 0]] }],
+            socketedItems: [{ typeLine: "过度延伸", support: true }],
+          },
+          {
+            baseType: "架盾",
+            inventoryId: null,
+            support: false,
+            // Even when WeGame GetSkills reports level 18, level-less Grants Skill parses as level 1 in PoB2
+            properties: [{ type: 5, values: [["18", 0]] }],
+            socketedItems: [],
+          },
+          {
+            baseType: "闪电",
+            inventoryId: "Offhand2",
+            support: false,
+            properties: [{ type: 5, values: [["18", 0]] }],
+            socketedItems: [],
+          },
+          {
+            baseType: "闪电",
+            inventoryId: "Weapon2",
+            support: false,
+            properties: [{ type: 5, values: [["18", 0]] }],
+            socketedItems: [],
+          },
+          {
+            baseType: "闪电",
+            inventoryId: "SkillSlots",
+            support: false,
+            properties: [{ type: 5, values: [["18", 0]] }],
+            socketedItems: [],
+          },
+        ],
+      },
+      { translator },
+    );
+
+    // H1: baseTypeName emitted for Skeletal Warrior
+    assert.ok(converted.xml.includes("Grants Skill: Level 18 Skeletal Warrior Minion"));
+    // H1: Item-granted Lightning Bolt selects UniqueBreachLightningBoltPlayer while regular SkillSlots selects LightningBoltPlayer
+    assert.ok(
+      converted.xml.includes(
+        'slot="Weapon 2 Swap" source="Item:4:Swap Wand B, Attuned Wand">\n\t\t\t\t<Gem count="1" skillId="UniqueBreachLightningBoltPlayer"',
+      ),
+    );
+    assert.ok(
+      converted.xml.includes(
+        'slot="Weapon 1 Swap" source="Item:3:Swap Wand A, Attuned Wand">\n\t\t\t\t<Gem count="1" skillId="UniqueBreachLightningBoltPlayer"',
+      ),
+    );
+    assert.ok(converted.xml.includes('skillId="LightningBoltPlayer"'));
+    // H2: Level-less Raise Shield emits level="1" to match Grants Skill: Raise Shield
+    assert.ok(
+      converted.xml.includes(
+        'slot="Weapon 2" source="Item:2:Main Shield, Hardwood Targe">\n\t\t\t\t<Gem count="1" skillId="ShieldBlockPlayer" gemId="Metadata/Items/Gem/SkillGemShieldBlock" variantId="ShieldBlock" nameSpec="Raise Shield" level="1"',
+      ),
+    );
+    // M1: typeLine fallback preserved both active Skeletal Warrior and Overreach support
+    assert.ok(converted.xml.includes('label="Skeletal Warrior (Supports)" slot="Weapon 1"'));
+    assert.ok(converted.xml.includes('nameSpec="Overreach"'));
+  });
+
+  it("solves Qimah Option 7 negative-resist tradeoffs and Act 4 Tests vs Qimah competition via joint backtracking", () => {
+    const questRecords = parseQuestRewardsLuaText(SYNTHETIC_QUEST_REWARDS_LUA);
+
+    // Case 1: Act 1-3 (+10% each res) + Tribal Medicine (30% global def) + Qimah Option 7 (-5% all res, 15% red global def, etc.)
+    const opt7 = matchQuestRewardsFromStats(
+      [
+        "+5% to Fire Resistance",
+        "+5% to Cold Resistance",
+        "+5% to Lightning Resistance",
+        "15% increased Global Armour, Evasion and Energy Shield",
+        "5% increased Experience Gain",
+        "3% reduced Movement Speed",
+        "20% reduced Presence Area Of Effect",
+        "12% reduced Cooldown Recovery Rate",
+        "5% reduced Attributes",
+      ],
+      questRecords,
+    );
+    const opt7Bool = new Map(opt7.booleanEntries);
+    const opt7Opts = new Map(opt7.optionEntries);
+    assert.equal(opt7Bool.get("questAct 1ClearfellBeira"), true);
+    assert.equal(opt7Bool.get("questAct 2Spires of DesharSisters of Garukhan Shrine"), true);
+    assert.equal(opt7Bool.get("questAct 3Jiquani's MachinariumBlackjaw"), true);
+    assert.equal(
+      opt7Opts.get("questAct 4Eye of HinekoraTribal Medicine"),
+      "30% increased Global Armour, Evasion and Energy Shield",
+    );
+    assert.ok(
+      (opt7Opts.get("questInterlude 2QimahSeven Pillars") ?? "").includes(
+        "5% increased Experience Gain",
+      ),
+    );
+    assert.deepEqual(opt7.remainingCustomMods, []);
+
+    // Case 2: Ngamahu (+5 Str) + Qimah (+5% all ele res) without Tawhoa/Tasalio stealing Fire/Cold/Lightning
+    const compete = matchQuestRewardsFromStats(
+      [
+        "+5 to Strength",
+        "+5% to Fire Resistance",
+        "+5% to Cold Resistance",
+        "+5% to Lightning Resistance",
+      ],
+      questRecords,
+    );
+    const compOpts = new Map(compete.optionEntries);
+    assert.equal(compOpts.get("questAct 4Halls Of The DeadNgamahu's Test"), "+5 to Strength");
+    assert.equal(compOpts.get("questAct 4Halls Of The DeadTawhoa's Test"), "None");
+    assert.equal(compOpts.get("questAct 4Halls Of The DeadTasalio's Test"), "None");
+    assert.equal(
+      compOpts.get("questInterlude 2QimahSeven Pillars"),
+      "+5% to all Elemental Resistances",
+    );
+    assert.deepEqual(compete.remainingCustomMods, []);
+  });
+
+  it("enforces jewel hex-id & radius whitelist safety and translates Silver/Cleansing/Elemental/Golden charms verbatim", () => {
+    const translator = createSyntheticTranslator();
+    const converted = convertWeGameBundleToPob2Xml(
+      {
+        format: "wegame",
+        version: 1,
+        role: { level: 90, class_name: "Gemling Legionnaire" },
+        talent_tree: {
+          hashes: [46882, 2491],
+          specialisations: {},
+          skill_overrides: {},
+          quest_stats: [],
+          jewel_radius_meta: {
+            "15": { type: "JewelInt", radius: "BogusRadius" },
+          },
+        },
+        equipments: [
+          {
+            inventoryId: "Flask",
+            x: 2,
+            baseType: "Silver Charm",
+            frameType: 1,
+            implicitMods: [{ description: "被减速时自动使用" }],
+            utilityMods: ["你的速度不受减速影响"],
+          },
+          {
+            inventoryId: "Flask",
+            x: 3,
+            baseType: "Ruby Charm",
+            frameType: 1,
+            implicitMods: [{ description: "当你受到击中的火焰伤害时使用" }],
+            utilityMods: ["+25% 火焰抗性"],
+          },
+          {
+            inventoryId: "Flask",
+            x: 4,
+            baseType: "Golden Charm",
+            frameType: 1,
+            implicitMods: [{ description: "击败稀有或传奇敌人时自动使用" }],
+            utilityMods: ["物品稀有度提高 15%"],
+          },
+        ],
+        jewel_data: JSON.stringify([
+          {
+            socket_id: "PassiveJewel_12",
+            jewel: {
+              id: "c3e7f8901234567890abcdef1234567890abcdef1234567890abcdef12345678",
+              display_name: "Nameless Jewel",
+              name: "",
+              rarity: 2,
+              level: 65,
+              mod_descriptions: [{ type: 0, values: ["+20 生命上限"] }],
+            },
+          },
+          {
+            socket_id: "PassiveJewel_15",
+            jewel: {
+              id: "d4f8a901234567890abcdef1234567890abcdef1234567890abcdef123456789",
+              display_name: "Bad Radius Jewel",
+              name: "",
+              rarity: 2,
+              level: 70,
+              mod_descriptions: [{ type: 0, values: ["+20 魔力上限"] }],
+            },
+          },
+        ]),
+        skills: [],
+      },
+      { translator },
+    );
+
+    // M2: opaque hex hash NEVER emitted as jewel base; invalid string radius omitted
+    assert.equal(converted.xml.includes("c3e7f89012345678"), false);
+    assert.equal(converted.xml.includes("BogusRadius"), false);
+    assert.ok(converted.xml.includes("Nameless Jewel\nRuby\nItem Level: 65\nImplicits: 0"));
+    assert.ok(converted.xml.includes("Bad Radius Jewel\nSapphire\nItem Level: 70\nImplicits: 0"));
+
+    // M3: exact PoB2 Data/Bases/flask.lua charm implicits and buffs
+    assert.ok(converted.xml.includes("Used when you are affected by a Slow"));
+    assert.ok(converted.xml.includes("Your speed is unaffected by Slows"));
+    assert.ok(converted.xml.includes("Used when you take Fire damage from a Hit"));
+    assert.ok(converted.xml.includes("+25% to Fire Resistance"));
+    assert.ok(converted.xml.includes("Used when you kill a Rare or Unique enemy"));
+    assert.ok(converted.xml.includes("15% increased Rarity of Items found"));
+    assert.equal(
+      translator.translateStatLine("被诅咒时自动使用").translated,
+      "Used when you become Cursed",
     );
   });
 });

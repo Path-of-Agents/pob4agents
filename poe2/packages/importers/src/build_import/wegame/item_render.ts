@@ -56,6 +56,7 @@ export interface ParsedWeGameMod {
 export interface RenderedWeGameGrantedSkill {
   readonly skillId: string;
   readonly name: string;
+  readonly grantName: string;
   readonly level: number | null;
   readonly implicitLine: string;
 }
@@ -281,9 +282,12 @@ export function extractWeGameItemGrantedSkills(
     if (rawSkillName.length === 0) {
       continue;
     }
-    const gemRes = translator.translateGem(rawSkillName, false);
+    const gemRes = translator.translateGem(rawSkillName, false, { preferItemGranted: true });
     if (gemRes.candidate !== null) {
       const skillName = gemRes.candidate.name;
+      // PoB2 ModParser.lua:2178 looks up item-granted skills by grantedEffect.baseTypeName
+      // when fromItem=true (e.g. "Skeletal Warrior Minion", "Compose Requiem"), falling back to gem.name.
+      const grantName = gemRes.candidate.baseTypeName?.trim() || skillName;
       const level =
         parsedLevel !== null && Number.isInteger(parsedLevel) && parsedLevel > 0
           ? parsedLevel
@@ -291,11 +295,12 @@ export function extractWeGameItemGrantedSkills(
       out.push({
         skillId: gemRes.candidate.skillId,
         name: skillName,
+        grantName,
         level,
         implicitLine:
           level !== null
-            ? `Grants Skill: Level ${level} ${skillName}`
-            : `Grants Skill: ${skillName}`,
+            ? `Grants Skill: Level ${level} ${grantName}`
+            : `Grants Skill: ${grantName}`,
       });
     } else if (warnings !== undefined && gemRes.warning !== null) {
       warnings.add(gemRes.warning);
@@ -455,9 +460,11 @@ export function renderWeGameItemText(
   }
   const grantedSkillLines: string[] = [];
   for (const gs of extractWeGameItemGrantedSkills(item, translator, warnings)) {
-    const norm = gs.name.toLowerCase();
-    if (!existingGrantedNames.has(norm)) {
-      existingGrantedNames.add(norm);
+    const normName = gs.name.toLowerCase();
+    const normGrant = gs.grantName.toLowerCase();
+    if (!existingGrantedNames.has(normName) && !existingGrantedNames.has(normGrant)) {
+      existingGrantedNames.add(normName);
+      existingGrantedNames.add(normGrant);
       grantedSkillLines.push(gs.implicitLine);
     }
   }

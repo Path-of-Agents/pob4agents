@@ -22,6 +22,8 @@ export interface GemQualityStatEntry {
 export interface ParsedSkillQualityEntry {
   readonly skillId: string;
   readonly name: string;
+  readonly baseTypeName?: string | undefined;
+  readonly fromItem?: boolean | undefined;
   readonly support: boolean;
   readonly hidden: boolean;
   readonly qualityStats: readonly GemQualityStatEntry[];
@@ -269,15 +271,20 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
         csm = csRe.exec(csBody);
       }
     }
+    const baseTypeName = matchStringField(block, "baseTypeName");
+    const fromItem = matchBoolField(block, "fromItem") === true;
     if (
       combined.length > 0 ||
       description !== undefined ||
       spiritReservation !== undefined ||
-      skillTypes.length > 0
+      skillTypes.length > 0 ||
+      fromItem
     ) {
       out.push({
         skillId,
         name: matchStringField(block, "name") ?? skillId,
+        ...(baseTypeName !== undefined && baseTypeName.length > 0 ? { baseTypeName } : {}),
+        ...(fromItem ? { fromItem: true } : {}),
         support: matchBoolField(block, "support") === true,
         hidden: matchBoolField(block, "hidden") === true,
         qualityStats: combined,

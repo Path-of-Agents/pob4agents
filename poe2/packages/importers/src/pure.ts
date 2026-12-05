@@ -41,7 +41,6 @@ export {
 export {
   matchQuestRewardsFromStats,
   type QuestRewardSpecInput,
-  type QuestStatMatchResult,
 } from "./build_import/wegame/quest_config.js";
 export {
   type SanitizedWeGameBundle,

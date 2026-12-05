@@ -18,13 +18,13 @@ import {
   loadTreeGrantedSkillsFromTree,
   loadTreeNodeCatalog,
   parseGoldRespecPricesFromLua,
-  parseTreeGrantedSkillsFromLua,
   parseTreeGraphFromLua,
   parseTreeNodesFromLua,
   type SnapshotWorker,
   statDrift,
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
+import { parseTreeGrantedSkillsFromLua } from "../src/tree/runtime.js";
 
 interface MockBuildState {
   level: number;

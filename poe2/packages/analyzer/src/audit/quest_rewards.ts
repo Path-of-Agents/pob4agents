@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { escapeRegExp, readStringOr } from "@pob4agents/core";
+import { escapeRegExp } from "@pob4agents/core";
 import { getGameDataStore } from "@pob4agents/importers";
-import { matchQuestRewardsFromStats } from "@pob4agents/importers/pure";
+import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "@pob4agents/importers/pure";
 import { loadQuestKeysFromLua, type QuestRewardKeys } from "@pob4agents/lua-bridge";
-import { readRecord, readRecordArray } from "../worker_adapter.js";
+import { extractActiveCustomModLines, isCustomModCommentLine } from "../custom_mods.js";
+import { readRecord } from "../worker_adapter.js";
 import { extractConfigValuesFromSections } from "../xml_utils.js";
 
 export type PermanentQuestCategory = "spirit" | "resistance" | "skill_points" | "life" | "choice";
 
-export interface StructuredQuestRewardMetadata {
+export interface StructuredQuestRewardMetadata extends Omit<QuestRewardSpecInput, "configKey"> {
   readonly key?: string | undefined;
   readonly configKey?: string | null | undefined;
   readonly act: string;
@@ -17,13 +18,7 @@ export interface StructuredQuestRewardMetadata {
   readonly area: string;
   readonly info?: string | undefined;
   readonly type?: string | undefined;
-  readonly stat?: string | undefined;
-  readonly reward?: string | undefined;
   readonly questPoints?: number | undefined;
-  readonly options?: readonly string[] | undefined;
-  readonly hasOptions?: boolean | undefined;
-  readonly useConfig?: boolean | undefined;
-  readonly isPermanent?: boolean | undefined;
 }
 
 export interface CampaignQuestRewardSpec {
@@ -77,6 +72,10 @@ export interface AuditQuestRewardsOptions {
 const CATALYST_JEWEL_GUARD =
   "Breach Catalysts apply to jewellery (Rings/Amulets) only; never recommend Breach Catalysts on normal jewels.";
 
+function exactLineRegex(text: string): RegExp {
+  return new RegExp(`^\\s*${escapeRegExp(text.trim())}\\s*$`, "i");
+}
+
 function parseStructuredQuestSpec(meta: StructuredQuestRewardMetadata): CampaignQuestRewardSpec {
   const actLabel = (meta.description?.trim() || meta.act.trim() || "Campaign").trim();
   const area = meta.area.trim();
@@ -128,22 +127,13 @@ function parseStructuredQuestSpec(meta: StructuredQuestRewardMetadata): Campaign
     }
   }
 
+  // Anchored identity hints only: numeric stat/option lines are accounted for exclusively by
+  // matchQuestRewardsFromStats() to avoid double-counting or substring collisions (e.g. 125% vs 25%).
   const statHintPatterns: RegExp[] = [];
   if (info.length > 0) {
-    statHintPatterns.push(new RegExp(escapeRegExp(info), "i"));
+    statHintPatterns.push(exactLineRegex(info));
   }
-  if (statText.length > 0) {
-    statHintPatterns.push(new RegExp(escapeRegExp(statText), "i"));
-  }
-  for (const opt of options) {
-    const firstLine = (opt.split(/\r?\n/)[0] ?? "").trim();
-    if (firstLine.length > 0) {
-      statHintPatterns.push(new RegExp(escapeRegExp(firstLine), "i"));
-    }
-  }
-  if (statHintPatterns.length === 0) {
-    statHintPatterns.push(new RegExp(escapeRegExp(key), "i"));
-  }
+  statHintPatterns.push(exactLineRegex(key));
 
   const detailSuffix =
     statText.length > 0
@@ -180,7 +170,7 @@ function classifyLegacyQuestKey(key: string, kind: "boolean" | "option"): Campai
     label: `${act}: ${key.replace(/^quest/, "")}`,
     kind,
     category,
-    statHintPatterns: [new RegExp(escapeRegExp(key), "i")],
+    statHintPatterns: [exactLineRegex(key)],
   };
 }
 
@@ -257,41 +247,6 @@ function resolveQuestSpecs(options: AuditQuestRewardsOptions): {
   };
 }
 
-function extractCustomModLines(
-  configPayload: Readonly<Record<string, unknown>>,
-  inputsMap: ReadonlyMap<string, unknown>,
-): string[] {
-  const chunks: string[] = [];
-  const rawTop = configPayload.customMods;
-  if (typeof rawTop === "string" && rawTop.trim().length > 0) {
-    chunks.push(rawTop);
-  } else if (Array.isArray(rawTop)) {
-    for (const blk of readRecordArray(configPayload, "customMods")) {
-      if (blk.enabled === false) {
-        continue;
-      }
-      const txt = readStringOr(blk, "text");
-      if (txt.trim().length > 0) {
-        chunks.push(txt);
-      }
-    }
-  }
-  const fromInput = inputsMap.get("customMods");
-  if (typeof fromInput === "string" && fromInput.trim().length > 0 && chunks.length === 0) {
-    chunks.push(fromInput);
-  }
-  const lines: string[] = [];
-  for (const chunk of chunks) {
-    for (const ln of chunk.split(/\r?\n/)) {
-      const trimmed = ln.trim();
-      if (trimmed.length > 0) {
-        lines.push(trimmed);
-      }
-    }
-  }
-  return lines;
-}
-
 export function auditCampaignQuestRewards(
   configPayload: Readonly<Record<string, unknown>>,
   options: AuditQuestRewardsOptions = {},
@@ -318,10 +273,15 @@ export function auditCampaignQuestRewards(
   for (const [k, v] of Object.entries(readRecord(configPayload, "inputs"))) {
     inputsMap.set(k, v);
   }
-  const importedLines = [
-    ...(options.importedQuestStats ?? []),
-    ...extractCustomModLines(configPayload, inputsMap),
-  ];
+
+  const importedQuestLines = (options.importedQuestStats ?? [])
+    .map((ln) => ln.trim())
+    .filter((ln) => ln.length > 0 && !isCustomModCommentLine(ln));
+  const customModLines = extractActiveCustomModLines(configPayload, {
+    strictTopLevel: true,
+    inputsMap,
+  });
+  const importedLines = [...importedQuestLines, ...customModLines];
 
   const unsatisfiedSpecs: CampaignQuestRewardSpec[] = [];
   for (const spec of resolved.specs) {
@@ -335,11 +295,14 @@ export function auditCampaignQuestRewards(
     }
   }
 
-  const aggregatedMatches =
-    importedLines.length > 0 && unsatisfiedSpecs.length > 0
+  const structuredSpecs = unsatisfiedSpecs.filter(
+    (spec) => spec.stat !== undefined || (spec.options !== undefined && spec.options.length > 0),
+  );
+  const aggregatedResult =
+    importedLines.length > 0 && structuredSpecs.length > 0
       ? matchQuestRewardsFromStats(
           importedLines,
-          unsatisfiedSpecs.map((spec) => ({
+          structuredSpecs.map((spec) => ({
             configKey: spec.key,
             useConfig: true,
             isPermanent: true,
@@ -347,8 +310,13 @@ export function auditCampaignQuestRewards(
             options: spec.options,
             hasOptions: spec.kind === "option",
           })),
-        ).matchedKeys
-      : new Set<string>();
+          { requireExactTouchedTotals: true },
+        )
+      : null;
+
+  const aggregatedMatches = aggregatedResult?.matchedKeys ?? new Set<string>();
+  const remainingLines = aggregatedResult?.remainingCustomMods ?? importedLines;
+  const consumedRemaining = new Set<number>();
 
   const missedRewards: MissedQuestReward[] = [];
   let missingSpiritTotal = 0;
@@ -356,10 +324,17 @@ export function auditCampaignQuestRewards(
   const missingResists: Record<string, number> = {};
 
   for (const spec of unsatisfiedSpecs) {
-    const satisfiedInImported =
-      aggregatedMatches.has(spec.key) ||
-      (importedLines.length > 0 &&
-        spec.statHintPatterns.some((pat) => importedLines.some((ln) => pat.test(ln))));
+    let satisfiedInImported = aggregatedMatches.has(spec.key);
+    if (!satisfiedInImported && remainingLines.length > 0) {
+      const hitIdx = remainingLines.findIndex(
+        (ln, idx) =>
+          !consumedRemaining.has(idx) && spec.statHintPatterns.some((pat) => pat.test(ln)),
+      );
+      if (hitIdx >= 0) {
+        consumedRemaining.add(hitIdx);
+        satisfiedInImported = true;
+      }
+    }
 
     if (!satisfiedInImported) {
       missedRewards.push({

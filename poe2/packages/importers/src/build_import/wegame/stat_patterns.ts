@@ -84,8 +84,18 @@ const FIXED_STAT_EXACT: Readonly<Record<string, string>> = {
   流血时自动使用: "Used when you start Bleeding",
   当你开始流血时使用: "Used when you start Bleeding",
   被冰缓时自动使用: "Used when you become Chilled",
-  被减速时自动使用: "Used when you become Slowed",
-  被诅咒时自动使用: "Used when you are Cursed",
+  当你受到减速影响时使用: "Used when you are affected by a Slow",
+  受到减速影响时自动使用: "Used when you are affected by a Slow",
+  受减速影响时使用: "Used when you are affected by a Slow",
+  被减速时自动使用: "Used when you are affected by a Slow",
+  被减速时使用: "Used when you are affected by a Slow",
+  当你被诅咒时使用: "Used when you become Cursed",
+  被诅咒时自动使用: "Used when you become Cursed",
+  当你击败稀有或传奇敌人时使用: "Used when you kill a Rare or Unique enemy",
+  击败稀有或传奇敌人时自动使用: "Used when you kill a Rare or Unique enemy",
+  当你击杀稀有或传奇敌人时使用: "Used when you kill a Rare or Unique enemy",
+  击杀稀有或传奇敌人时自动使用: "Used when you kill a Rare or Unique enemy",
+  击杀稀有或暗金敌人时自动使用: "Used when you kill a Rare or Unique enemy",
   被暴击时自动使用: "Used when you take a Critical Hit",
   免疫晕眩: "Cannot be Stunned",
   可以免疫晕眩: "Cannot be Stunned",
@@ -405,7 +415,14 @@ const BUILTIN_PATTERNS: readonly StatPatternEntry[] = [
     (m) => `${m[1] ?? "0"}% increased Attribute Requirements`,
   ],
   [
-    new RegExp(`^物品稀有度提高\\s*${NUM}%$`),
+    /^(?:当你)?受到(?:击中的)?(火焰|冰霜|冰冷|闪电|混沌)(?:击中)?伤害时(?:自动)?使用$/,
+    (m) => {
+      const dt = DMG_TYPE_ZH[m[1] ?? ""];
+      return dt ? `Used when you take ${dt} damage from a Hit` : null;
+    },
+  ],
+  [
+    new RegExp(`^(?:发现|掉落)?物品的?稀有度提高\\s*${NUM}%$`),
     (m) => `${m[1] ?? "0"}% increased Rarity of Items found`,
   ],
   [

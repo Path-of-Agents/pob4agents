@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readOptionalBoolean, readOptionalNumber, readOptionalString } from "@pob4agents/core";
+import {
+  ownValue,
+  readOptionalBoolean,
+  readOptionalNumber,
+  readOptionalString,
+} from "@pob4agents/core";
 import { isRecord } from "../../shared/guards.js";
+import { EQUIPMENT_SLOT_MAP } from "./tables.js";
 import { type GemCandidate, parseLeadingInt, type WeGameTranslator } from "./translate.js";
 
 export interface RenderedGem {
@@ -12,6 +18,7 @@ export interface RenderedGem {
 
 export interface RenderedSkillGroup {
   readonly gems: readonly RenderedGem[];
+  readonly enabled?: boolean | undefined;
   readonly source?: string | undefined;
   readonly slot?: string | undefined;
   readonly label?: string | undefined;
@@ -23,6 +30,7 @@ export interface EquippedGrantedSkillRef {
   readonly slotName: string;
   readonly skillId: string;
   readonly name: string;
+  readonly grantName?: string | undefined;
   readonly level: number | null;
 }
 
@@ -54,6 +62,10 @@ function parseGemProperty(
   return null;
 }
 
+function readGemBaseName(gemObj: Readonly<Record<string, unknown>>): string {
+  return readOptionalString(gemObj, "baseType") ?? readOptionalString(gemObj, "typeLine") ?? "";
+}
+
 function extractSupportGems(
   skill: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
@@ -68,7 +80,7 @@ function extractSupportGems(
       continue;
     }
     const supRes = translator.translateGem(
-      readOptionalString(sup, "baseType") ?? "",
+      readGemBaseName(sup),
       readOptionalBoolean(sup, "support") ?? true,
     );
     if (supRes.warning !== null) {
@@ -90,11 +102,15 @@ function extractSupportGems(
 function matchItemGrantedSkill(
   cand: GemCandidate,
   rawLevel: number | null,
+  preferredSlot: string | null,
   itemSkills: readonly EquippedGrantedSkillRef[],
   usedIndices: Set<number>,
 ): EquippedGrantedSkillRef | null {
   const normName = cand.name.toLowerCase();
-  let fallbackIdx = -1;
+  const normBase = (cand.baseTypeName ?? "").toLowerCase();
+  let bestIdx = -1;
+  let bestScore = -1;
+
   for (let i = 0; i < itemSkills.length; i += 1) {
     if (usedIndices.has(i)) {
       continue;
@@ -103,21 +119,40 @@ function matchItemGrantedSkill(
     if (ref === undefined) {
       continue;
     }
-    const sameSkill = ref.skillId === cand.skillId || ref.name.toLowerCase() === normName;
+    const refNormName = ref.name.toLowerCase();
+    const refNormGrant = (ref.grantName ?? "").toLowerCase();
+    const sameSkill =
+      ref.skillId === cand.skillId ||
+      refNormName === normName ||
+      (normBase.length > 0 && (refNormGrant === normBase || refNormName === normBase)) ||
+      (refNormGrant.length > 0 && refNormGrant === normName);
     if (!sameSkill) {
       continue;
     }
-    if (rawLevel !== null && ref.level === rawLevel) {
-      usedIndices.add(i);
-      return ref;
+
+    // Score prefers exact slot match (dual-wield / WS1 vs WS2 disambiguation), then exact skillId,
+    // then exact level match; ties preserve deterministic equipment order.
+    let score = 0;
+    if (preferredSlot !== null && ref.slotName === preferredSlot) {
+      score += 8;
     }
-    if (fallbackIdx < 0) {
-      fallbackIdx = i;
+    if (ref.skillId === cand.skillId) {
+      score += 4;
+    }
+    if (rawLevel !== null && ref.level === rawLevel) {
+      score += 2;
+    } else if (ref.level === null && (rawLevel === null || rawLevel === 1)) {
+      score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
     }
   }
-  if (fallbackIdx >= 0) {
-    usedIndices.add(fallbackIdx);
-    return itemSkills[fallbackIdx] ?? null;
+
+  if (bestIdx >= 0) {
+    usedIndices.add(bestIdx);
+    return itemSkills[bestIdx] ?? null;
   }
   return null;
 }
@@ -145,11 +180,12 @@ function matchTreeGrantedSkill(
  * Bind WeGame `GetSkills` entries into native PoB2 `<Skill>` groups:
  * - Normal `SkillSlots` skills stay regular groups.
  * - Item-granted skills (`inventoryId !== "SkillSlots"` matching an equipped item's `grantedSkills`)
- *   bind `source="Item:<id>:<name>"` + `slot="<slot>"` (preventing false attribute requirements and
- *   duplicates); any linked support gems are preserved in a companion `<Skill slot="<slot>">` group
- *   so PoB2 `CalcSetup.lua` links them onto the granted skill without wiping `group.gemList`.
- * - Ascendancy/tree-granted skills matching an allocated tree node bind `source="Tree:<nodeId>"`
- *   when unsupported (preventing duplicate groups), while preserving linked supports when present.
+ *   prefer `isItemGranted` gem candidates, bind `source="Item:<id>:<name>"` + `slot="<slot>"` with
+ *   exact implicit level alignment (`itemMatch.level ?? 1`), and preserve any linked supports in a
+ *   companion `<Skill slot="<slot>">` group so PoB2 `CalcSetup.lua` links them without wiping `gemList`.
+ * - Ascendancy/tree-granted skills matching an allocated tree node bind `source="Tree:<nodeId>"`.
+ *   When supports are attached, a disabled `source="Tree:<nodeId>"` anchor suppresses PoB2's
+ *   auto-spawned duplicate while an enabled group keeps the linked supports active.
  */
 export function buildBoundWeGameSkillGroups(
   skills: readonly Record<string, unknown>[],
@@ -163,10 +199,48 @@ export function buildBoundWeGameSkillGroups(
   const usedTreeIndices = new Set<number>();
 
   for (const skill of skills) {
-    const activeRes = translator.translateGem(
-      readOptionalString(skill, "baseType") ?? "",
-      readOptionalBoolean(skill, "support") === true,
-    );
+    const rawName = readGemBaseName(skill);
+    const isSupport = readOptionalBoolean(skill, "support") === true;
+    const inventoryId = (readOptionalString(skill, "inventoryId") ?? "").trim();
+    const isRegularSlot = inventoryId === "SkillSlots";
+    const preferredSlot = ownValue(EQUIPMENT_SLOT_MAP, inventoryId) ?? null;
+
+    const rawLevel = parseGemProperty(skill, 5);
+    const quality = parseGemProperty(skill, 6) ?? 0;
+    const corrupted = readOptionalBoolean(skill, "corrupted") === true;
+
+    if (!isRegularSlot && inventoryId !== "AscendancySkills" && equippedGrantedSkills.length > 0) {
+      const itemGemRes = translator.translateGem(rawName, isSupport, { preferItemGranted: true });
+      if (itemGemRes.candidate !== null) {
+        const itemMatch = matchItemGrantedSkill(
+          itemGemRes.candidate,
+          rawLevel,
+          preferredSlot,
+          equippedGrantedSkills,
+          usedItemIndices,
+        );
+        if (itemMatch !== null) {
+          const supports = extractSupportGems(skill, translator, warnings);
+          // Match PoB2 ModParser.lua:2181-2188: level-less `Grants Skill: <Name>` parses as level 1.
+          const effLevel = itemMatch.level ?? 1;
+          groups.push({
+            source: `Item:${itemMatch.itemId}:${itemMatch.itemName}`,
+            slot: itemMatch.slotName,
+            gems: [{ cand: itemGemRes.candidate, level: effLevel, quality, corrupted }],
+          });
+          if (supports.length > 0) {
+            groups.push({
+              slot: itemMatch.slotName,
+              label: `${itemGemRes.candidate.name} (Supports)`,
+              gems: supports,
+            });
+          }
+          continue;
+        }
+      }
+    }
+
+    const activeRes = translator.translateGem(rawName, isSupport);
     if (activeRes.warning !== null) {
       warnings.add(activeRes.warning);
     }
@@ -175,41 +249,29 @@ export function buildBoundWeGameSkillGroups(
     }
 
     const cand = activeRes.candidate;
-    const rawLevel = parseGemProperty(skill, 5);
-    const quality = parseGemProperty(skill, 6) ?? 0;
-    const corrupted = readOptionalBoolean(skill, "corrupted") === true;
-    const inventoryId = (readOptionalString(skill, "inventoryId") ?? "").trim();
-    const isRegularSlot = inventoryId === "SkillSlots";
     const supports = extractSupportGems(skill, translator, warnings);
 
     if (!isRegularSlot) {
-      const itemMatch =
-        inventoryId !== "AscendancySkills"
-          ? matchItemGrantedSkill(cand, rawLevel, equippedGrantedSkills, usedItemIndices)
-          : null;
-      if (itemMatch !== null) {
-        const effLevel = itemMatch.level ?? rawLevel ?? 1;
-        groups.push({
-          source: `Item:${itemMatch.itemId}:${itemMatch.itemName}`,
-          slot: itemMatch.slotName,
-          gems: [{ cand, level: effLevel, quality, corrupted }],
-        });
-        if (supports.length > 0) {
+      const treeMatch = matchTreeGrantedSkill(cand, allocatedTreeGrantedSkills, usedTreeIndices);
+      if (treeMatch !== null) {
+        if (supports.length === 0) {
           groups.push({
-            slot: itemMatch.slotName,
-            label: `${cand.name} (Supports)`,
-            gems: supports,
+            source: `Tree:${treeMatch.nodeId}`,
+            gems: [{ cand, level: treeMatch.level, quality, corrupted }],
+          });
+        } else {
+          // PoB2 CalcSetup.lua:253 sets noSupports=true and auto-spawns `Tree:<nodeId>`.
+          // Anchor a disabled source group to prevent duplicates while keeping supports active.
+          groups.push({
+            enabled: false,
+            source: `Tree:${treeMatch.nodeId}`,
+            gems: [{ cand, level: treeMatch.level, quality, corrupted }],
+          });
+          groups.push({
+            label: `${cand.name} (Tree Supports)`,
+            gems: [{ cand, level: rawLevel ?? treeMatch.level, quality, corrupted }, ...supports],
           });
         }
-        continue;
-      }
-
-      const treeMatch = matchTreeGrantedSkill(cand, allocatedTreeGrantedSkills, usedTreeIndices);
-      if (treeMatch !== null && supports.length === 0) {
-        groups.push({
-          source: `Tree:${treeMatch.nodeId}`,
-          gems: [{ cand, level: treeMatch.level, quality, corrupted }],
-        });
         continue;
       }
     }

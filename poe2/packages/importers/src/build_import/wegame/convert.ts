@@ -112,6 +112,14 @@ const JEWEL_RADIUS_BY_OUTER: ReadonlyMap<number, string> = new Map([
   [1500, "Very Large"],
 ]);
 
+const VALID_JEWEL_RADIUS_LABELS: ReadonlyMap<string, string> = new Map([
+  ["small", "Small"],
+  ["medium", "Medium"],
+  ["large", "Large"],
+  ["very large", "Very Large"],
+  ["variable", "Variable"],
+]);
+
 function resolveJewelRadiusLabel(meta: Readonly<Record<string, unknown>> | null): string | null {
   if (meta === null) {
     return null;
@@ -124,8 +132,8 @@ function resolveJewelRadiusLabel(meta: Readonly<Record<string, unknown>> | null)
   if (radiusNum !== undefined) {
     return JEWEL_RADIUS_BY_OUTER.get(radiusNum) ?? null;
   }
-  const radiusStr = (readOptionalString(meta, "radius") ?? "").trim();
-  return radiusStr.length > 0 ? radiusStr : null;
+  const radiusStr = (readOptionalString(meta, "radius") ?? "").trim().toLowerCase();
+  return radiusStr.length > 0 ? (VALID_JEWEL_RADIUS_LABELS.get(radiusStr) ?? null) : null;
 }
 
 function resolveJewelSlotMeta(
@@ -262,10 +270,12 @@ function formatPob2Xml(params: {
 }): string {
   const csv = (nums: readonly number[]): string => nums.join(",");
   const ascInternal = params.spec.ascendancyInternalId || "nil";
+  const firstEnabledIdx = params.skillGroups.findIndex((g) => g.enabled !== false);
+  const mainGroupNum = firstEnabledIdx >= 0 ? firstEnabledIdx + 1 : 1;
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     "<PathOfBuilding2>",
-    `\t<Build level="${params.level}" targetVersion="0_1" mainSocketGroup="1" className=${pob2XmlAttr(params.spec.className)} ascendClassName=${pob2XmlAttr(params.spec.ascendancyName)} characterLevelAutoMode="false"/>`,
+    `\t<Build level="${params.level}" targetVersion="0_1" mainSocketGroup="${mainGroupNum}" className=${pob2XmlAttr(params.spec.className)} ascendClassName=${pob2XmlAttr(params.spec.ascendancyName)} characterLevelAutoMode="false"/>`,
     '\t<Tree activeSpec="1">',
     `\t\t<Spec treeVersion=${pob2XmlAttr(params.treeVersion)} classId="${params.spec.classId}" classInternalId="${params.spec.classId}" ascendClassId="${params.spec.ascendId}" secondaryAscendClassId="nil" ascendancyInternalId=${pob2XmlAttr(ascInternal)} nodes="${csv(params.tree.nodes)}" masteryEffects="">`,
     `\t\t\t<WeaponSet1 nodes="${csv(params.tree.ws1)}"/>`,
@@ -287,13 +297,16 @@ function formatPob2Xml(params: {
     if (grp === undefined) {
       continue;
     }
+    const isEnabled = grp.enabled !== false;
     const mainAttr =
-      idx === 0 ? ' mainActiveSkill="1" mainActiveSkillCalcs="1"' : ' mainActiveSkill="nil"';
+      idx === mainGroupNum - 1
+        ? ' mainActiveSkill="1" mainActiveSkillCalcs="1"'
+        : ' mainActiveSkill="nil"';
     const slotAttr = grp.slot !== undefined ? ` slot=${pob2XmlAttr(grp.slot)}` : "";
     const sourceAttr = grp.source !== undefined ? ` source=${pob2XmlAttr(grp.source)}` : "";
     const labelAttr = ` label=${pob2XmlAttr(grp.label ?? "")}`;
     lines.push(
-      `\t\t\t<Skill enabled="true"${mainAttr} includeInFullDPS="nil"${labelAttr}${slotAttr}${sourceAttr}>`,
+      `\t\t\t<Skill enabled="${isEnabled ? "true" : "false"}"${mainAttr} includeInFullDPS="nil"${labelAttr}${slotAttr}${sourceAttr}>`,
     );
     for (const g of grp.gems) {
       const corr = g.corrupted ? "true" : "nil";
@@ -389,6 +402,7 @@ function collectWeGameGear(
         slotName,
         skillId: gs.skillId,
         name: gs.name,
+        grantName: gs.grantName,
         level: gs.level,
       });
     }
@@ -428,11 +442,11 @@ function collectWeGameGear(
         : null;
     const rawJewelId = (readOptionalString(entry.jewel, "id") ?? "").trim();
     const rawJewelName = (readOptionalString(entry.jewel, "name") ?? "").trim();
+    // Never fall back to opaque hex `entry.jewel.id` hashes as an item base type.
     const jewelBase =
       resolveJewelBaseFromMetadataId(rawJewelId) ??
       (rawJewelName.length > 0 ? rawJewelName : null) ??
       metaTypeBase ??
-      (rawJewelId.length > 0 ? rawJewelId : null) ??
       "Ruby";
     const jewelLevel = readOptionalNumber(entry.jewel, "level");
     const jewelRadiusLabel = resolveJewelRadiusLabel(slotMeta);

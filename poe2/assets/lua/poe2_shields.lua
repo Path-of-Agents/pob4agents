@@ -298,7 +298,7 @@ local function wrap_skills_tab_class()
 						local grantedEffect = gemInstance.grantedEffect or (gemInstance.gemData and gemInstance.gemData.grantedEffect)
 						if not hasSource and not countGroup then
 							local isSupport = grantedEffect and grantedEffect.support
-							local provided = gemInstance.fromItem or gemInstance.fromTree or
+							local provided = gemInstance.fromItem or gemInstance.fromTree or gemInstance.fromNode or
 								(grantedEffect and (grantedEffect.fromItem or grantedEffect.fromTree))
 							if not isSupport and not provided then
 								countGroup = true

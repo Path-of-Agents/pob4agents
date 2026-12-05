@@ -228,10 +228,29 @@ export function createWeGameTranslatorFromStore(
   engineDir?: string | undefined,
   env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): WeGameTranslator {
-  const s = store ?? getGameDataStore();
+  const s =
+    store ??
+    (engineDir !== undefined && engineDir.trim().length > 0
+      ? getGameDataStore({ engineDir })
+      : getGameDataStore());
   const l10n = s.getCraftL10n();
   const runes = s.getRuneInstillData().runes;
-  const gems = s.getGems();
+  const rawGems = s.getGems();
+  const baseTypeBySkillId = new Map<string, string>();
+  if (s.engineDir !== undefined && s.engineDir.trim().length > 0) {
+    for (const sk of s.getGemLuaSource().skills) {
+      if (sk.fromItem === true && sk.baseTypeName !== undefined && sk.baseTypeName.length > 0) {
+        baseTypeBySkillId.set(sk.skillId, sk.baseTypeName);
+      }
+    }
+  }
+  const gems =
+    baseTypeBySkillId.size > 0
+      ? rawGems.map((g) => {
+          const baseTypeName = baseTypeBySkillId.get(g.skillId);
+          return baseTypeName !== undefined ? { ...g, baseTypeName } : g;
+        })
+      : rawGems;
 
   const validBases = Object.keys(l10n.baseToSlug);
   const validSet = new Set(validBases);
@@ -297,13 +316,26 @@ export function buildWeGameConvertOptionsFromEngine(
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   } = {},
 ): WeGameConvertOptions {
-  const translator = createWeGameTranslatorFromStore(options.store, options.engineDir, options.env);
   if (options.engineDir === undefined || options.engineDir.trim().length === 0) {
+    const translator = createWeGameTranslatorFromStore(
+      options.store,
+      options.engineDir,
+      options.env,
+    );
     return {
       translator,
       ...(options.treeVersion !== undefined ? { treeVersion: options.treeVersion } : {}),
     };
   }
+  const storeForEngine =
+    options.store !== undefined && options.store.engineDir === options.engineDir
+      ? options.store
+      : getGameDataStore({ engineDir: options.engineDir });
+  const translator = createWeGameTranslatorFromStore(
+    storeForEngine,
+    options.engineDir,
+    options.env,
+  );
   const treeVersion = options.treeVersion ?? discoverLatestTreeVersion(options.engineDir);
   const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion);
   const extraClassSpecs: ClassSpec[] | undefined = dynClasses
@@ -326,10 +358,6 @@ export function buildWeGameConvertOptionsFromEngine(
   }
 
   const dynQuests = loadQuestKeysFromLua(options.engineDir);
-  const storeForEngine =
-    options.store !== undefined && options.store.engineDir === options.engineDir
-      ? options.store
-      : getGameDataStore({ engineDir: options.engineDir });
   const questRewards = storeForEngine.getQuestRewards();
   const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion);
   return {
