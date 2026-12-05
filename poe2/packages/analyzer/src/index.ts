@@ -33,7 +33,7 @@ export {
   resolveDefaultLeagueFromMetaDir,
   type SsotFixtureFile,
 } from "./ssot_loaders.js";
-export { buildVersionStamp } from "./version_stamp.js";
+export { buildVersionStamp, TARGET_GAME_PATCH } from "./version_stamp.js";
 export {
   type AnalyzerWorker,
   createInMemorySlotHistory,
@@ -131,6 +131,65 @@ export {
   whatIfSkill,
   whatIfTree,
 } from "./what_if/what_if.js";
+
+// ============================================================================
+// `verify --expect up|down|flat` expectation maths (pure)
+// ============================================================================
+
+export {
+  DEFAULT_FLAT_TOLERANCE,
+  type ExpectationInput,
+  type ExpectationOptions,
+  type ExpectationOutcome,
+  evaluateExpectation,
+  PRIMARY_METRIC_ORDER,
+  parseExpectation,
+  resolveVerifyMetric,
+  selectPrimaryMetric,
+  type VerifyExpectation,
+} from "./verify/expectation.js";
+
+// ============================================================================
+// `ablate` — rank what the build loses without each contribution
+// ============================================================================
+
+export {
+  ABLATE_KINDS,
+  type AblateCandidate,
+  type AblateKind,
+  type AblateMetric,
+  type AblateState,
+  capCandidates,
+  collectCandidates,
+  configCandidates,
+  gemCandidates,
+  isAblateKind,
+  isAblateMetric,
+  itemCandidates,
+  nodeCandidates,
+} from "./ablate/candidates.js";
+export {
+  ABLATE_SKIP_RATIO_LIMIT,
+  type AblateOptions,
+  type AblateReport,
+  runAblate,
+} from "./ablate/index.js";
+export {
+  type AblateCoverage,
+  type AblateMeasurement,
+  type AblatePair,
+  type AblateRow,
+  coverageOf,
+  DPS_METRIC_KEYS,
+  EHP_METRIC_KEYS,
+  type HonestyFlags,
+  honestyFlags,
+  pairCombinations,
+  pairInteractions,
+  rankMeasurements,
+  readDpsDelta,
+  readEhpDelta,
+} from "./ablate/rank.js";
 
 // ============================================================================
 // #14 Anti-1.0 Special Jewel Radar & #23/#18 Buy-vs-Craft / Craft For-Slot

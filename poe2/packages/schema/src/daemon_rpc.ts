@@ -135,6 +135,17 @@ export const DAEMON_RPC_PARAMS = {
     red_text_ack: str,
   }),
   item_ablate: z.object({ ...target, slot: str, raw_item_text: str, include_implicits: bool }),
+  ablate: z.object({
+    ...target,
+    kind: str,
+    metric: str,
+    top: num,
+    pairs: num,
+    max_singles: num,
+    pair_pool: num,
+    dry_run: bool,
+    red_text_ack: str,
+  }),
   uniques: z.object({
     ...target,
     slot: str,

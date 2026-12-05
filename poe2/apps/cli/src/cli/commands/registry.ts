@@ -35,6 +35,8 @@ const COMMAND_GROUPS: ReadonlyArray<{
       "tree",
       "config",
       "what-if",
+      "verify",
+      "ablate",
     ],
   },
   {
@@ -47,7 +49,7 @@ const COMMAND_GROUPS: ReadonlyArray<{
   },
   {
     title: "Offline Mechanics Grounding & Encyclopedia",
-    names: ["ground", "data"],
+    names: ["ground", "data", "knowledge"],
   },
   {
     title: "Core, Locale & Agent Setup",

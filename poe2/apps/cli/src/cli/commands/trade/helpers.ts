@@ -18,6 +18,7 @@ import {
   getGGGRateLimiter,
   isOfflineEnv,
   loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
+  lockSecurableQuery,
   priceSingleItem,
   resolveCxPriceBook,
   type Trade2AuthProvider,
@@ -27,6 +28,7 @@ import {
   TRADE2_LOCKED_STATUS,
   type Trade2Currency,
   type Trade2DegradedReason,
+  type Trade2QueryBody,
   type Trade2Realm,
   type Trade2StatGroup,
 } from "@pob4agents/schema";
@@ -224,6 +226,23 @@ export function resolveDefaultLeagueForRealm(
     resolvedMetaDir = undefined;
   }
   return resolveDefaultLeagueFromMetaDir(resolvedMetaDir, realm, explicitLeague);
+}
+
+/** Normal (white) listings of one base: the base's own market price. */
+export function buildNormalBaseQuery(baseName: string): Trade2QueryBody {
+  return lockSecurableQuery({
+    query: {
+      status: { option: TRADE2_LOCKED_STATUS },
+      type: baseName,
+      filters: {
+        type_filters: {
+          filters: { rarity: { option: "normal" } },
+        },
+      },
+      stats: [],
+    },
+    sort: { price: "asc" },
+  });
 }
 
 export interface CliSecurableMarketPricer extends SecurableMarketPricer {

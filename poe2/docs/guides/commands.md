@@ -46,6 +46,14 @@ pob2 what-if skill --gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-qu
 pob2 what-if config [--level <n>] [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--target <slot>] [--apply]   # --custom-mods stamps hypothetical=true + label="[用户假设推演，非 PoB2 原生实算]"
 pob2 what-if apply (--spec <json|@file> | --spec-file <path> | --variants <json|@file>) [--target <slot>] [--apply|--commit]   # Several domains in one CoW transaction, or a variant batch
 # what-if rolls back unless --apply/--commit; an edit that changes nothing exits 1 with POE2-NO-OP (#TG-TS3); a non-empty restoreFallback means the build was re-imported to restore it.
+pob2 verify <item|tree|gem|config> ... --expect up|down|flat [--metric <stat>] [--tolerance N] [--fail-on-mismatch] [--target <slot>]   # Runs the same CoW transaction as what-if (apply=false) and checks the measured change against the prediction
+pob2 verify item --slot <S> (--text <T> | --file <F> | --clipboard)   # Compare equipping an item against the current slot
+pob2 verify tree (--node <id> [--deallocate] | --attribute-node <id> --attribute str|dex|int | --alloc-mode 0|1|2)   # Compare a passive allocation change
+pob2 verify gem [--group <n>] [--gem-index <n>] (--gem-level <n> | --gem-quality <n> | --gem-enabled true|false)   # Compare a gem edit
+pob2 verify config (--config-key <k> --config-value <v> | --custom-mods <txt>)   # Compare a config or custom-mods change
+# verify exits 0 with expectation.met=false when the prediction does not hold; --fail-on-mismatch turns that into exit 1 / POE2-EXPECT-MISMATCH. A failed prediction is a result, not an error, so scripts opt in.
+pob2 ablate [--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pairs K] [--max-singles N] [--pair-pool K] [--dry-run] [--target <slot>]   # Rank what the build loses without each contribution
+# A node removal is a path contribution (the engine also drops unreachable nodes); a gem result measures disabling it inside its group. The report carries complete / qualityComplete and lists skippedCandidates; a run that skips more than half fails with POE2-ABLATE-INCOMPLETE instead of returning a partial ranking. --dry-run lists candidates without measuring.
 
 # Items, crafting, runes, instills & rebalance
 pob2 item inspect [SLOT] [--slot <S> | --text <T> | --file <F> | --clipboard] [--base <B>] [--ilvl N] [--no-implicits] [--ablate] [--target <slot>]   # Affixes and 0.5.5+ legality; --ablate (needs a slot) measures each affix in the engine
@@ -59,6 +67,9 @@ pob2 craft next (--text <txt> | --file <path> | --clipboard) --want <mod>... [--
 pob2 craft next-v2 (--text <txt> | --file <path> | --clipboard) [--base <Base>] [--ilvl <N>] [--want <mod>]... [--flex "[K:]<a|b>"]... [--flex-min K] [other plan-v2 flags]   # Standalone Hypergraph SSP v2 next-step & multi-route stop-loss evaluator (uses the item's parsed base & ilvl unless overridden via --base/--ilvl; requires at least one --want or --flex)
 pob2 craft sweetspot --base <Base> --want <mod>... [--lever <L>] [--omen <O>]... [--max-ilvl 84] [--baseline-ilvl N] [--max-blocked N]   # Lowest item level that keeps high-level mods out
 pob2 craft buy-vs-craft --base <Base> [--ilvl 82] --want <mod>... [--exclude <mod>]... [--realm intl|tw|cn] [--league L] [--base-cost <ex>] [--fractured-target <mod>] [--sims N] [--seed N]   # Against securable Trade2 quotes
+pob2 craft omens [--modelled-only]   # Every crafting omen with modelled/unsupported status, its reason, and its price (0 network)
+pob2 craft base-price --base <Base> [--realm intl|tw|cn] --league <L>   # Live securable price of a normal base; a status instead of a guess when no cookie/listing
+pob2 craft plan ... --auto-target --slot <S>   # Derive up to 3 targets from that slot's trade weights; needs a running daemon (refuses instead of guessing)
 pob2 craft for-slot --slot <S> --budget <ex> (--base <B> [--ilvl N] --want <mod>... | --candidates <json|@file>) [--exclude <mod>]... [--realm R] [--league L] [--sims N] [--seed N] [--target <slot>]   # Rank crafting bundles for a slot; uses a running daemon if there is one
 pob2 rune rank [--type <ItemType>] [--slot <S>] [--base <B>] [--level N] [--metric CombinedDPS|TotalEHP|Spirit] [--budget <ex>] [--limit N] [--top-live N] [--shaman|--no-shaman] [--offline-heuristic] [--target <slot>]   # Pareto rank of legal runes, soul cores and idols: engine CoW with a running daemon, else an offline heuristic
 pob2 rune list [--kind <kind>] [--search <q>] [--limit 50]
@@ -81,6 +92,15 @@ pob2 trade link | search | price | recommend | shopping-list | appraise ...     
 # Offline grounding & encyclopedia (no daemon unless ground --verify probes a running one)
 pob2 ground [<query...>] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>] [--target <slot>]   # PoE2 mechanics cards, formulas, PoE1 traps, and --verify engine self-check (default exits 0 when needs_review=0 even with unprobed cards; drift or --strict with unprobed>0 emits ok:false, code:"POE2-DRIFT-CIRCUIT-BREAKER", failureReason and exits 1 per CONTRACT.md {0,1,5} exit-code contract)
 pob2 data gem|unique|mod|base|rune|companion|translate|tree [<query...>] [--realm intl|tw|cn] [--limit 20]   # companion also takes --tameable, --max-spirit <N>, --engine-dir <dir>, --spectres-lua <file>
+
+# Knowledge: bundled citations + locally learned memory (0 daemon, 0 network)
+pob2 knowledge status [--patch <p>] [--tree <t>] [--json]   # Fact cards by trust tier (official|manual|unverified) and memory health
+pob2 knowledge audit [--strict] [--json]   # Provenance gaps, stale memory, verified-without-evidence claims; --strict exits 1 on any finding
+pob2 knowledge show <topic|slug|id> [--json]   # Fact cards (with provenance) and memory entries (with stale/quotable flags)
+pob2 knowledge remember --topic <T> --text <S> (--command <C> | --url <U> | --doc <D>) [--quoted-text <Q>] [--expires YYYY-MM-DD]   # Append an UNVERIFIED note
+pob2 knowledge promote <id> --evidence <json|@file>   # Set verified only with engine evidence (command, metric, before/after, rev, statsDigest, patch, treeVersion)
+pob2 knowledge forget <id>
+# Memory is agent notes, never build facts: `ground` and `data` never read it, an unverified entry is never quoted, and an entry whose patch/tree differs from the engine is reported stale. The store is `POB2_MEMORY_DIR`, else `<runtime>/memory/memory.json` (0600).
 
 # Core, locale & agent setup
 pob2 help [--brief|-b] [command [subcommand]]
