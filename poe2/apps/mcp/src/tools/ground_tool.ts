@@ -5,15 +5,21 @@ import { z } from "zod";
 import { assertNoCookiesOrSecrets, formatToolError, formatToolSuccess } from "../security.js";
 import type { McpToolContext } from "./types.js";
 
-const GROUND_SCHEMA = z.object({
-  query: z.string().min(1).describe("PoE2 mechanics topic or keyword (EN or ZH)."),
-  category: z.string().min(1).optional().describe("Optional mechanics fact-card category filter."),
-  limit: z.number().int().min(1).max(20).optional().describe("Maximum cards to return (1..20)."),
-  verify: z
-    .boolean()
-    .optional()
-    .describe("Also verify matched fact cards against installed engine data."),
-});
+const GROUND_SCHEMA = z
+  .object({
+    query: z.string().min(1).describe("PoE2 mechanics topic or keyword (EN or ZH)."),
+    category: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Optional mechanics fact-card category filter."),
+    limit: z.number().int().min(1).max(20).optional().describe("Maximum cards to return (1..20)."),
+    verify: z
+      .boolean()
+      .optional()
+      .describe("Also verify matched fact cards against installed engine data."),
+  })
+  .strict();
 
 export function registerGroundTool(server: McpServer, ctx: McpToolContext): void {
   const { config } = ctx.services;

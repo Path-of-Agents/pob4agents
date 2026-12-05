@@ -5,12 +5,16 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import { AppError, xmlToShareCode } from "@pob4agents/core";
 import {
   applyPostLoadFixups,
   checkPublicHttpsUrl,
+  createNetHttpClient,
+  fetchPublicHttps,
   fetchWeGameShare,
   importLocalPob2Build,
+  isPublicIpAddress,
   parseBuildMetaFromXml,
   resolvePoe2BuildSource,
   scanLocalPob2Builds,
@@ -86,6 +90,12 @@ describe("@pob4agents/importers build importers, SSRF guard, WeGame, res_overrid
       "https://169.254.169.254/latest/meta-data/",
       "https://10.0.0.1/internal",
       "https://[::ffff:127.0.0.1]/secret",
+      "https://[::127.0.0.1]/secret",
+      "https://[::ffff:0:127.0.0.1]/secret",
+      "https://[0000:0000:0000:0000:0000:ffff:7f00:1]/secret",
+      "https://[2002:7f00:0001::]/secret",
+      "https://[2001:0000:4136:e378::1]/secret",
+      "https://198.18.0.1/secret",
       "https://0x7f000001/secret",
       "https://localhost/secret",
       "https://user:pass@pobb.in/secret",
@@ -97,6 +107,54 @@ describe("@pob4agents/importers build importers, SSRF guard, WeGame, res_overrid
         `Expected SSRF rejection for ${url}`,
       );
     }
+
+    for (const badIp of [
+      "::127.0.0.1",
+      "::7f00:1",
+      "::ffff:0:127.0.0.1",
+      "0000:0000:0000:0000:0000:ffff:7f00:1",
+      "2002:7f00:0001::",
+      "2001:0000:4136:e378::1",
+      "198.18.0.1",
+    ]) {
+      assert.equal(isPublicIpAddress(badIp), false, `Expected blocked IP: ${badIp}`);
+    }
+
+    // DNS pinning eliminates DNS rebinding TOCTOU: resolveHost is called once and lookup is pinned.
+    let dnsCalls = 0;
+    let capturedLookupPresent = false;
+    const pinnedClient = createNetHttpClient({
+      transport: async (req) => {
+        capturedLookupPresent = typeof req.lookup === "function";
+        return { status: 200, headers: {}, body: Buffer.from("ok") };
+      },
+    });
+    const pinnedRes = await fetchPublicHttps(pinnedClient, "https://pobb.in/demo", {
+      resolveHost: async () => {
+        dnsCalls += 1;
+        return ["93.184.216.34"];
+      },
+    });
+    assert.equal(pinnedRes.status, 200);
+    assert.equal(dnsCalls, 1);
+    assert.equal(capturedLookupPresent, true);
+
+    // Gzip zip-bomb decompression is capped by maxBytes (prevents OOM).
+    const bombPayload = zlib.gzipSync(Buffer.alloc(256 * 1024, 0x41));
+    assert.ok(bombPayload.byteLength < 4096);
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(200, { "Content-Type": "text/plain", "Content-Encoding": "gzip" });
+        res.end(bombPayload);
+      },
+      async (baseUrl) => {
+        const client = createNetHttpClient({});
+        await assert.rejects(
+          () => client.request({ method: "GET", url: `${baseUrl}/bomb`, maxBytes: 16 * 1024 }),
+          (err: unknown) => err instanceof AppError,
+        );
+      },
+    );
 
     const shareCode = xmlToShareCode(VALID_POE2_XML);
     await withLoopbackServer(

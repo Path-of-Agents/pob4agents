@@ -2,17 +2,12 @@
 import crypto from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isRecord } from "@pob4agents/core";
+import { HTTP_SECURITY_HEADERS } from "../http/server.js";
 import { timingSafeUtf8Equal } from "./store_types.js";
 import type { UpstreamProviderName } from "./upstream.js";
 
 export const OAUTH_BODY_MAX_BYTES = 64 * 1024;
 export const LOGIN_BINDING_COOKIE_NAME = "pob2_mcp_oauth_bind" as const;
-
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  "X-Content-Type-Options": "nosniff",
-  "X-Frame-Options": "DENY",
-  "Referrer-Policy": "no-referrer",
-};
 
 export const OAUTH_CORS_HEADERS: Readonly<Record<string, string>> = {
   "Access-Control-Allow-Origin": "*",
@@ -35,7 +30,7 @@ export function writeOAuthJson(
   extraHeaders: Readonly<Record<string, string>> = {},
 ): void {
   res.writeHead(status, {
-    ...SECURITY_HEADERS,
+    ...HTTP_SECURITY_HEADERS,
     ...OAUTH_CORS_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -51,7 +46,7 @@ export function writeOAuthRedirect(
   extraHeaders: Readonly<Record<string, string>> = {},
 ): void {
   res.writeHead(302, {
-    ...SECURITY_HEADERS,
+    ...HTTP_SECURITY_HEADERS,
     "Cache-Control": "no-store",
     Pragma: "no-cache",
     Location: location,
@@ -64,14 +59,17 @@ export function writeOAuthHtml(
   res: ServerResponse,
   status: number,
   html: string,
+  formActionOrigins: readonly string[],
   extraHeaders: Readonly<Record<string, string>> = {},
 ): void {
+  const uniqueOrigins = [...new Set(formActionOrigins.filter((o) => o.length > 0))].sort();
+  const formActionValue = ["'self'", ...uniqueOrigins].join(" ");
   res.writeHead(status, {
-    ...SECURITY_HEADERS,
+    ...HTTP_SECURITY_HEADERS,
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     Pragma: "no-cache",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formActionValue}`,
     ...extraHeaders,
   });
   res.end(html);
@@ -222,10 +220,14 @@ export function normalizeAndValidateResource(
 
 export function renderProviderSelectorPage(params: {
   readonly clientName: string;
+  readonly clientId: string;
+  readonly redirectOrigin: string;
   readonly nonce: string;
   readonly providers: readonly UpstreamProviderName[];
 }): string {
   const safeClient = escapeHtml(params.clientName);
+  const safeClientId = escapeHtml(params.clientId);
+  const safeRedirectOrigin = escapeHtml(params.redirectOrigin);
   const safeNonce = escapeHtml(params.nonce);
   const buttons = params.providers
     .map((provider) => {
@@ -243,12 +245,16 @@ export function renderProviderSelectorPage(params: {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Sign in to PoE2 MCP</title>
+<title>Authorize PoE2 MCP</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #111318; color: #f2f4f8; display: grid; place-items: center; min-height: 100vh; margin: 0; }
-  main { background: #1a1e26; border: 1px solid #2d3340; border-radius: 10px; padding: 28px; width: min(380px, 90vw); }
+  main { background: #1a1e26; border: 1px solid #2d3340; border-radius: 10px; padding: 28px; width: min(420px, 90vw); }
   h1 { margin: 0 0 8px; font-size: 20px; }
-  p { margin: 0 0 20px; color: #b5bece; font-size: 14px; line-height: 1.5; }
+  p { margin: 0 0 14px; color: #b5bece; font-size: 14px; line-height: 1.5; }
+  dl { margin: 0 0 18px; padding: 10px 12px; background: #131720; border: 1px solid #293040; border-radius: 8px; font-size: 12px; }
+  dt { color: #8c96ab; margin-top: 6px; }
+  dt:first-child { margin-top: 0; }
+  dd { margin: 2px 0 0; color: #e6ebf5; word-break: break-all; font-family: ui-monospace, monospace; }
   form { margin-bottom: 12px; }
   button { width: 100%; padding: 11px 16px; border-radius: 8px; border: 1px solid #3c4557; background: #263042; color: #ffffff; font-size: 15px; cursor: pointer; }
   button:hover { background: #32405a; }
@@ -256,8 +262,14 @@ export function renderProviderSelectorPage(params: {
 </head>
 <body>
   <main>
-    <h1>Sign in to PoE2 MCP</h1>
-    <p>Authorize <strong>${safeClient}</strong> to access your isolated PoE2 build analysis workspace.</p>
+    <h1>Authorize PoE2 MCP</h1>
+    <p>Confirm you want to sign in and grant <strong>${safeClient}</strong> access to your isolated PoE2 build analysis workspace.</p>
+    <dl>
+      <dt>Client ID</dt>
+      <dd>${safeClientId}</dd>
+      <dt>Redirect Origin</dt>
+      <dd>${safeRedirectOrigin}</dd>
+    </dl>
     ${buttons}
   </main>
 </body>

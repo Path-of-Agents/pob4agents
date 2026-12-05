@@ -273,21 +273,38 @@ describe("McpEnginePool scheduling, bounded queue, timeout, and build reload ski
     }
   });
 
-  it("times out hung worker operations with POE2-REQUEST-TIMEOUT and closes the worker", async () => {
+  it("aborts timed-out zombie leases, blocks rollback RPCs, and isolates the next tenant on a fresh worker", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-pool-timeout-"));
-    let closeCount = 0;
+    const createdWorkerIds: string[] = [];
+    const closedWorkerIds: string[] = [];
+    const callsByWorker = new Map<string, string[]>();
+    let releaseHungRpc: (() => void) | undefined;
+    let zombieRollbackBlocked = false;
+
     const pool = new McpEnginePool({
       poolSize: 1,
       maxQueueDepth: 2,
       requestTimeoutMs: 120,
       engineDir: "/fake/engine",
       runtimeDir: dir,
-      workerFactory: (id) =>
-        makeTestWorker(id, {
+      workerFactory: (id) => {
+        createdWorkerIds.push(id);
+        callsByWorker.set(id, []);
+        return makeTestWorker(id, {
           onClose: () => {
-            closeCount += 1;
+            closedWorkerIds.push(id);
           },
-        }),
+          customCall: (method) => {
+            callsByWorker.get(id)?.push(method);
+            if (id === "mcp-worker-1" && method === "eval_honest_dehydration") {
+              return new Promise<Record<string, unknown>>((resolve) => {
+                releaseHungRpc = () => resolve({ dpsInflationRatio: 1.0 });
+              });
+            }
+            return undefined;
+          },
+        });
+      },
     });
 
     try {
@@ -297,27 +314,67 @@ describe("McpEnginePool scheduling, bounded queue, timeout, and build reload ski
         maxTotalBytes: 1024 * 1024,
         ttlMs: 60_000,
       });
-      const rec = cache.put({
-        userId: "u1",
+      const recA = cache.put({
+        userId: "tenant-a",
         code: xmlToShareCode(BUILD_A_XML),
         xml: BUILD_A_XML,
         buildInfo: {},
         sourceKind: "xml",
         sourceLabel: "A",
       });
+      const recB = cache.put({
+        userId: "tenant-b",
+        code: xmlToShareCode(BUILD_B_XML),
+        xml: BUILD_B_XML,
+        buildInfo: {},
+        sourceKind: "xml",
+        sourceLabel: "B",
+      });
+
+      const hungPromise = pool.withLoadedBuild(recA, async (worker) => {
+        try {
+          await worker.call("eval_honest_dehydration", {});
+          return "should-not-finish";
+        } catch {
+          // Simulate CoW rollback microtask firing after lease timeout.
+          try {
+            await worker.call("cow_restore", { snapId: "snap-1", clearDerivedStats: [] });
+          } catch (rollbackErr) {
+            if (
+              rollbackErr instanceof McpGuardError &&
+              rollbackErr.code === "POE2-REQUEST-TIMEOUT"
+            ) {
+              zombieRollbackBlocked = true;
+            }
+          }
+          return "aborted";
+        }
+      });
+
+      // Queue tenant B right behind hung tenant A.
+      const tenantBPromise = pool.withLoadedBuild(recB, async (worker) => {
+        await worker.call("get_notes", {});
+        return worker.slotName;
+      });
 
       await assert.rejects(
-        () =>
-          pool.withLoadedBuild(
-            rec,
-            () =>
-              new Promise<string>((resolve) => {
-                setTimeout(() => resolve("too-late"), 600);
-              }),
-          ),
+        () => hungPromise,
         (err: unknown) => err instanceof McpGuardError && err.code === "POE2-REQUEST-TIMEOUT",
       );
-      assert.ok(closeCount >= 1);
+
+      // Release hung RPC so zombie catch block runs; rollback RPC must be blocked before reaching worker-1.
+      releaseHungRpc?.();
+      const tenantBWorkerId = await tenantBPromise;
+      await new Promise((r) => setTimeout(r, 20));
+
+      assert.equal(zombieRollbackBlocked, true);
+      assert.deepEqual(closedWorkerIds, ["mcp-worker-1"]);
+      assert.equal(tenantBWorkerId, "mcp-worker-2");
+      assert.deepEqual(createdWorkerIds, ["mcp-worker-1", "mcp-worker-2"]);
+      assert.ok(!(callsByWorker.get("mcp-worker-1") ?? []).includes("cow_restore"));
+      assert.ok(!(callsByWorker.get("mcp-worker-2") ?? []).includes("cow_restore"));
+      assert.equal(pool.stats().active, 0);
+      assert.equal(pool.stats().queued, 0);
     } finally {
       await pool.close();
       fs.rmSync(dir, { recursive: true, force: true });

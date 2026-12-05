@@ -7,7 +7,9 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
 import {
   CimdError,
+  createGoogleUpstreamProvider,
   type DnsLookupAllFn,
+  isAllowedUpstreamUser,
   isPrivateOrBlockedIp,
   loadOAuthServerConfig,
   OAuthStore,
@@ -45,6 +47,59 @@ describe("OAuth 2.1 configuration and SQLite store invariants", () => {
         },
       ),
     );
+    // P1-2: Non-empty POB2_MCP_ALLOWED_USERS with only commas/whitespace refuses startup instead of falling open.
+    assert.throws(() =>
+      loadOAuthServerConfig(
+        {},
+        {
+          POB2_MCP_PUBLIC_URL: "https://mcp.example.com",
+          POB2_MCP_GITHUB_CLIENT_ID: "gh-id",
+          POB2_MCP_GITHUB_CLIENT_SECRET: "gh-secret",
+          POB2_MCP_ALLOWED_USERS: " , , ",
+        },
+      ),
+    );
+  });
+
+  it("ignores unverified Google emails when matching POB2_MCP_ALLOWED_USERS", async () => {
+    const makeFetch = (emailVerified: boolean): typeof fetch => {
+      return async (url) => {
+        if (String(url).includes("token")) {
+          return new Response(JSON.stringify({ access_token: "g_tok" }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            sub: "sub-77",
+            email: "alice@example.com",
+            email_verified: emailVerified,
+          }),
+          { status: 200 },
+        );
+      };
+    };
+
+    const unverifiedProvider = createGoogleUpstreamProvider(
+      { clientId: "cid", clientSecret: "csec" },
+      { fetchImpl: makeFetch(false) },
+    );
+    const unverifiedId = await unverifiedProvider.exchangeCodeForIdentity({
+      code: "c",
+      redirectUri: "https://mcp.example.com/oauth/callback/google",
+    });
+    assert.equal(unverifiedId.email, undefined);
+    assert.equal(isAllowedUpstreamUser(unverifiedId, ["alice@example.com"]), false);
+    assert.equal(isAllowedUpstreamUser(unverifiedId, ["google:sub-77"]), true);
+
+    const verifiedProvider = createGoogleUpstreamProvider(
+      { clientId: "cid", clientSecret: "csec" },
+      { fetchImpl: makeFetch(true) },
+    );
+    const verifiedId = await verifiedProvider.exchangeCodeForIdentity({
+      code: "c",
+      redirectUri: "https://mcp.example.com/oauth/callback/google",
+    });
+    assert.equal(verifiedId.email, "alice@example.com");
+    assert.equal(isAllowedUpstreamUser(verifiedId, ["alice@example.com"]), true);
   });
 
   it("persists only SHA-256 hashes in SQLite, enforces single-use codes, and revokes token families on replay", () => {
@@ -165,10 +220,17 @@ describe("CIMD metadata discovery and SSRF defenses", () => {
       "172.31.255.255",
       "192.168.1.10",
       "169.254.169.254",
+      "198.18.0.1",
       "100.64.0.1",
       "0.0.0.0",
       "::1",
       "::",
+      "::127.0.0.1",
+      "::7f00:1",
+      "::ffff:0:127.0.0.1",
+      "0000:0000:0000:0000:0000:ffff:7f00:1",
+      "2002:7f00:0001::",
+      "2001:0000:4136:e378::1",
       "fc00::1",
       "fd12:3456::1",
       "fe80::1",
@@ -183,8 +245,8 @@ describe("CIMD metadata discovery and SSRF defenses", () => {
     }
   });
 
-  it("resolves valid CIMD documents with caching and blocks SSRF, HTTP, redirects, and mismatches", async () => {
-    const store = new OAuthStore({ dataDir: os.tmpdir(), dbPath: ":memory:" });
+  it("resolves valid CIMD documents with LRU caching and blocks SSRF, HTTP, redirects, stream errors, and mismatches", async () => {
+    const store = new OAuthStore({ dataDir: os.tmpdir(), dbPath: ":memory:", maxCimdClients: 2 });
     try {
       const publicDns: DnsLookupAllFn = async () => [{ address: "93.184.216.34", family: 4 }];
       let fetchCalls = 0;
@@ -292,6 +354,62 @@ describe("CIMD metadata discovery and SSRF defenses", () => {
           }),
         (err: unknown) => err instanceof CimdError && err.reason === "invalid_metadata",
       );
+
+      // P1-3: Mid-stream read error maps to CimdError('fetch_failed') and non-200 bodies are cancelled.
+      let cancelledNon200 = false;
+      await assert.rejects(
+        () =>
+          resolveCimdClient("https://err500.example.com/client.json", {
+            dnsLookup: publicDns,
+            fetchImpl: async () =>
+              new Response(
+                new ReadableStream({
+                  cancel() {
+                    cancelledNon200 = true;
+                  },
+                }),
+                { status: 500 },
+              ),
+          }),
+        (err: unknown) => err instanceof CimdError && err.reason === "fetch_failed",
+      );
+      assert.equal(cancelledNon200, true);
+
+      await assert.rejects(
+        () =>
+          resolveCimdClient("https://broken-stream.example.com/client.json", {
+            dnsLookup: publicDns,
+            fetchImpl: async () =>
+              new Response(
+                new ReadableStream({
+                  pull(controller) {
+                    controller.error(new Error("socket reset"));
+                  },
+                }),
+                { status: 200 },
+              ),
+          }),
+        (err: unknown) => err instanceof CimdError && err.reason === "fetch_failed",
+      );
+
+      // P2-1: CIMD cache enforces maxCimdClients=2 via LRU eviction.
+      store.upsertCimdClient({
+        clientId: "https://cimd-2.example.com/client.json",
+        clientName: "C2",
+        redirectUris: ["https://cimd-2.example.com/cb"],
+        ttlMs: 300_000,
+        nowMs: 25_000,
+      });
+      store.upsertCimdClient({
+        clientId: "https://cimd-3.example.com/client.json",
+        clientName: "C3",
+        redirectUris: ["https://cimd-3.example.com/cb"],
+        ttlMs: 300_000,
+        nowMs: 30_000,
+      });
+      assert.equal(store.countCimdClients(), 2);
+      assert.equal(store.getClient(clientId, 31_000), null);
+      assert.ok(store.getClient("https://cimd-3.example.com/client.json", 31_000) !== null);
     } finally {
       store.close();
     }

@@ -17,6 +17,7 @@ import {
   resolveFullPoe2BuildSource,
   runWhatIf,
   updateSlotRedTextGate,
+  type WhatIfMutationSpec,
 } from "@pob4agents/analyzer";
 import {
   GAME_ID,
@@ -48,65 +49,81 @@ const CORE_EQUIPMENT_SLOTS = [
   "Belt",
 ] as const;
 
-const IMPORT_BUILD_SCHEMA = z.object({
-  source: z
-    .string()
-    .min(1)
-    .describe("PoE2 share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe.ninja/WeGame)."),
-});
+const IMPORT_BUILD_SCHEMA = z
+  .object({
+    source: z
+      .string()
+      .min(1)
+      .describe(
+        "PoE2 share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe.ninja/WeGame).",
+      ),
+  })
+  .strict();
 
-const DIAGNOSE_BUILD_SCHEMA = z.object({
-  build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
-  overcap: z.number().min(0).max(100).optional().describe("Target elemental resistance overcap."),
-  chaos_floor: z.number().min(-60).max(90).optional().describe("Minimum Chaos resistance floor."),
-  node_power: z.boolean().optional().describe("Include passive node_power ranking (slower)."),
-});
+const DIAGNOSE_BUILD_SCHEMA = z
+  .object({
+    build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
+    overcap: z.number().min(0).max(100).optional().describe("Target elemental resistance overcap."),
+    chaos_floor: z.number().min(-60).max(90).optional().describe("Minimum Chaos resistance floor."),
+    node_power: z.boolean().optional().describe("Include passive node_power ranking (slower)."),
+  })
+  .strict();
 
-const INSPECT_BUILD_SCHEMA = z.object({
-  build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
-  view: z
-    .enum(["summary", "items", "skills", "tree", "config", "notes", "uniques", "item_ablate"])
-    .describe("Build view to inspect."),
-  slot: z
-    .string()
-    .min(1)
-    .optional()
-    .describe("Equipment slot (required for view='uniques' or view='item_ablate')."),
-});
+const INSPECT_BUILD_SCHEMA = z
+  .object({
+    build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
+    view: z
+      .enum(["summary", "items", "skills", "tree", "config", "notes", "uniques", "item_ablate"])
+      .describe("Build view to inspect."),
+    slot: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Equipment slot (required for view='uniques' or view='item_ablate')."),
+  })
+  .strict();
 
 const WHAT_IF_SCHEMA = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("equip"),
-    build_id: z.string().min(1),
-    slot: z.string().min(1),
-    item_text: z.string().min(1),
-  }),
-  z.object({
-    action: z.literal("tree"),
-    build_id: z.string().min(1),
-    add_nodes: z.array(z.number().int().positive()).optional(),
-    remove_nodes: z.array(z.number().int().positive()).optional(),
-    alloc_mode: z.number().int().min(0).max(2).optional(),
-  }),
-  z.object({
-    action: z.literal("skill"),
-    build_id: z.string().min(1),
-    gem_group: z.number().int().positive().optional(),
-    gem_index: z.number().int().positive().optional(),
-    gem_level: z.number().int().min(1).max(40).optional(),
-    gem_quality: z.number().int().min(0).max(30).optional(),
-    gem_enabled: z.boolean().optional(),
-    set1: z.boolean().optional(),
-    set2: z.boolean().optional(),
-  }),
-  z.object({
-    action: z.literal("config"),
-    build_id: z.string().min(1),
-    config_key: z.string().min(1).optional(),
-    config_value: z.union([z.string(), z.number(), z.boolean()]).optional(),
-    config_vars: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
-    custom_mods: z.string().optional(),
-  }),
+  z
+    .object({
+      action: z.literal("equip"),
+      build_id: z.string().min(1),
+      slot: z.string().min(1),
+      item_text: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("tree"),
+      build_id: z.string().min(1),
+      add_nodes: z.array(z.number().int().positive()).optional(),
+      remove_nodes: z.array(z.number().int().positive()).optional(),
+      alloc_mode: z.number().int().min(0).max(2).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("skill"),
+      build_id: z.string().min(1),
+      gem_group: z.number().int().positive().optional(),
+      gem_index: z.number().int().positive().optional(),
+      gem_level: z.number().int().min(1).max(40).optional(),
+      gem_quality: z.number().int().min(0).max(30).optional(),
+      gem_enabled: z.boolean().optional(),
+      set1: z.boolean().optional(),
+      set2: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("config"),
+      build_id: z.string().min(1),
+      config_key: z.string().min(1).optional(),
+      config_value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+      config_vars: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      custom_mods: z.string().optional(),
+    })
+    .strict(),
 ]);
 
 function detectMissingCoreSlots(xml: string): string[] {
@@ -150,10 +167,18 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
         const resolved = await resolveFullPoe2BuildSource(source, {
           engineDir: config.engineDir,
           buildsDirs: [],
+          disableLocalBuilds: true,
           env: {},
           timeoutMs: config.requestTimeoutMs,
         });
         assertNotPoe1Xml(resolved.xml);
+        const xmlBytes = Buffer.byteLength(resolved.xml, "utf8");
+        if (xmlBytes > cache.maxBuildXmlBytes) {
+          throw new McpGuardError(
+            "POE2-INVALID-ARGS",
+            `Build XML exceeds the ${cache.maxBuildXmlBytes} byte limit.`,
+          );
+        }
         validateBuildXml(resolved.xml, { expectedGame: "poe2", sourceHint: "mcp_import" });
 
         const { loadResult, cached } = await enginePool.importBuild(
@@ -323,7 +348,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
     async (args) => {
       try {
         const cached = cache.get(ctx.auth.userId, args.build_id);
-        let spec: Record<string, unknown>;
+        let spec: WhatIfMutationSpec;
         switch (args.action) {
           case "equip":
             assertSafeTextInput(args.item_text, "item_text");
@@ -357,6 +382,20 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
             };
             break;
           case "config":
+            if (args.config_key !== undefined) {
+              assertSafeTextInput(args.config_key, "config_key");
+            }
+            if (typeof args.config_value === "string") {
+              assertSafeTextInput(args.config_value, "config_value");
+            }
+            if (args.config_vars !== undefined) {
+              for (const [varKey, varVal] of Object.entries(args.config_vars)) {
+                assertSafeTextInput(varKey, "config_vars");
+                if (typeof varVal === "string") {
+                  assertSafeTextInput(varVal, "config_vars");
+                }
+              }
+            }
             if (args.custom_mods !== undefined) {
               assertSafeTextInput(args.custom_mods, "custom_mods");
             }

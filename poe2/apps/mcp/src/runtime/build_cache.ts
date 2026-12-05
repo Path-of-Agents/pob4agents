@@ -4,10 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { RedTextGateSlotState } from "@pob4agents/analyzer";
 import { isRecord, readOptionalNumber, readOptionalString } from "@pob4agents/core";
+import { atomicWriteFile } from "@pob4agents/updater";
 import { McpGuardError } from "../security.js";
 
 export const MAX_BUILD_XML_BYTES = 2 * 1024 * 1024;
-const WIN32_RENAME_RETRIES = 4;
 
 export interface CachedBuildRecord {
   readonly userId: string;
@@ -70,38 +70,6 @@ function safeDiskFileName(userId: string, buildId: string): string {
   return `${hash}.json`;
 }
 
-function atomicWriteJson(filePath: string, payload: PersistedBuildFile): void {
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.tmp.${randomBytes(6).toString("hex")}`;
-  const serialized = JSON.stringify(payload);
-  let moved = false;
-  try {
-    fs.writeFileSync(tmpPath, serialized, "utf8");
-    for (let attempt = 0; attempt <= WIN32_RENAME_RETRIES; attempt += 1) {
-      try {
-        fs.renameSync(tmpPath, filePath);
-        moved = true;
-        return;
-      } catch (err) {
-        const code = isRecord(err) && typeof err.code === "string" ? err.code : "";
-        const retryable = code === "EBUSY" || code === "EPERM" || code === "EACCES";
-        if (!retryable || attempt === WIN32_RENAME_RETRIES) {
-          throw err;
-        }
-      }
-    }
-  } finally {
-    if (!moved) {
-      try {
-        fs.rmSync(tmpPath, { force: true });
-      } catch {
-        // Ignore best-effort tmp cleanup errors.
-      }
-    }
-  }
-}
-
 function safeUnlink(filePath: string): void {
   try {
     fs.rmSync(filePath, { force: true });
@@ -160,6 +128,7 @@ function parsePersistedFile(raw: unknown): PersistedBuildFile | null {
  * isolation, 2 MiB XML limit, TTL expiration, and dual-bound (count + bytes) LRU eviction.
  */
 export class BuildCacheStore {
+  readonly maxBuildXmlBytes = MAX_BUILD_XML_BYTES;
   private readonly buildsDir: string;
   private readonly maxEntries: number;
   private readonly maxTotalBytes: number;
@@ -285,7 +254,7 @@ export class BuildCacheStore {
     };
 
     const key = tenantKey(userId, buildId);
-    atomicWriteJson(this.diskPath(userId, buildId), {
+    const persisted: PersistedBuildFile = {
       version: 1,
       userId: record.userId,
       buildId: record.buildId,
@@ -297,6 +266,9 @@ export class BuildCacheStore {
       xmlBytes: record.xmlBytes,
       createdAtMs: record.createdAtMs,
       lastAccessMs: record.lastAccessMs,
+    };
+    atomicWriteFile(this.diskPath(userId, buildId), JSON.stringify(persisted), {
+      guardRuntimePermission: false,
     });
 
     this.entries.set(key, record);

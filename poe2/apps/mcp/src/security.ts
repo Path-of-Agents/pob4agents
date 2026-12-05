@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { AppError, redactSecrets } from "@pob4agents/core";
+import { AppError, isRecord, redactSecrets } from "@pob4agents/core";
 
 export type McpGuardErrorCode =
   | "POE2-PATH-REJECTED"
@@ -155,8 +155,36 @@ export function truncateUtf8Text(text: string, maxBytes: number): string {
   return `${text.slice(0, cutIndex)}${suffix}`;
 }
 
+function sanitizeOutputString(raw: string): string {
+  if (HTTP_URL_RE.test(raw)) {
+    return redactSecrets(raw);
+  }
+  return redactSecrets(raw).replace(HOST_PATH_SANITIZE_RE, "<redacted-path>");
+}
+
+function sanitizeToolPayload(value: unknown, depth = 0): unknown {
+  if (depth > 16 || value === null || value === undefined) {
+    return value;
+  }
+  if (typeof value === "string") {
+    return sanitizeOutputString(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeToolPayload(item, depth + 1));
+  }
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = sanitizeToolPayload(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 export function formatToolSuccess(payload: unknown, maxResponseBytes: number): CallToolResult {
-  const raw = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const sanitized = sanitizeToolPayload(payload);
+  const raw = typeof sanitized === "string" ? sanitized : JSON.stringify(sanitized);
   const text = truncateUtf8Text(raw, maxResponseBytes);
   return {
     content: [{ type: "text", text }],

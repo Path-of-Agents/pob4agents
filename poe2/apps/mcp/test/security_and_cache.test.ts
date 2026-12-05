@@ -11,6 +11,7 @@ import {
   assertNotPoe1Xml,
   assertSafeBuildSource,
   BuildCacheStore,
+  formatToolSuccess,
   MAX_BUILD_XML_BYTES,
   McpGuardError,
   sanitizeErrorMessage,
@@ -91,6 +92,21 @@ describe("MCP security guardrails", () => {
     assert.ok(Buffer.byteLength(truncated, "utf8") <= 200);
     assert.ok(truncated.includes("[truncated to 200 bytes]"));
     assert.ok(!truncated.includes("\uFFFD"));
+
+    // formatToolSuccess also redacts embedded host paths in warnings while preserving https URLs.
+    const toolRes = formatToolSuccess(
+      {
+        ok: true,
+        tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard?q=abc",
+        warnings: [`degraded reading ${secretHomePath}`],
+      },
+      4096,
+    );
+    const textBlock = toolRes.content[0];
+    assert.ok(textBlock !== undefined && textBlock.type === "text");
+    assert.ok(!textBlock.text.includes(["", "home", "alice"].join("/")));
+    assert.ok(textBlock.text.includes("<redacted-path>"));
+    assert.ok(textBlock.text.includes("https://www.pathofexile.com/trade2/search/poe2/Standard"));
   });
 });
 

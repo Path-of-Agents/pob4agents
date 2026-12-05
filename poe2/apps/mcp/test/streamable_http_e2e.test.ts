@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -488,6 +489,160 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       assert.equal(bobRead.isError, true);
       assert.ok(isRecord(bobRead.payload.error));
       assert.equal(bobRead.payload.error.code, "POE2-BUILD-NOT-FOUND");
+
+      // P1-4: what_if blocks cookies inside config_value and config_vars.
+      const cookieVal = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "config",
+        build_id: buildId,
+        config_key: "note",
+        config_value: "POESESSID=deadbeef1234",
+      });
+      assert.equal(cookieVal.isError, true);
+      assert.ok(isRecord(cookieVal.payload.error));
+      assert.equal(cookieVal.payload.error.code, "POE2-COOKIE-REJECTED");
+
+      const cookieVars = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "config",
+        build_id: buildId,
+        config_vars: { leaked: "Cookie: POESESSID=abcd" },
+      });
+      assert.equal(cookieVars.isError, true);
+      assert.ok(isRecord(cookieVars.payload.error));
+      assert.equal(cookieVars.payload.error.code, "POE2-COOKIE-REJECTED");
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks local CWD/Builds reads, oversized >2MiB XML pre-engine, chunked >2MiB with 413, and strict schema violations", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-e2e-hardening-"));
+    const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
+    let workerCreatedCount = 0;
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tokenAuthMiddleware,
+      workerFactory: (id) => {
+        workerCreatedCount += 1;
+        return createMockEngineWorker(id);
+      },
+    });
+
+    try {
+      // P0-1: Short name "a" or existing CWD filename "package.json" cannot read local files or Builds/*.xml.
+      for (const localProbe of ["a", "package.json"]) {
+        const res = await callModernTool(server, "token-alice", "poe2_import_build", {
+          source: localProbe,
+        });
+        assert.equal(res.isError, true);
+      }
+
+      // P1-5: >2 MiB PoE2 XML compressed as a small share code is rejected BEFORE touching the engine pool.
+      const hugeXml = `<PathOfBuilding2><Build level="90" className="Witch"/><Notes>${"A".repeat(2 * 1024 * 1024 + 512)}</Notes></PathOfBuilding2>`;
+      const hugeCode = xmlToShareCode(hugeXml);
+      assert.ok(Buffer.byteLength(hugeCode, "utf8") < 64 * 1024);
+      const hugeImport = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: hugeCode,
+      });
+      assert.equal(hugeImport.isError, true);
+      assert.ok(isRecord(hugeImport.payload.error));
+      assert.equal(hugeImport.payload.error.code, "POE2-INVALID-ARGS");
+      assert.equal(workerCreatedCount, 0);
+
+      // P1-4 & P2-5: .strict() rejects unknown keys, sims > 1000, and invalid strategy/metric enums.
+      const unknownKeyRpc = await postModernMcp(
+        server,
+        "token-alice",
+        "tools/call",
+        {
+          name: "poe2_ground",
+          arguments: { query: "Spirit", unexpected_extra_key: true },
+        },
+        "poe2_ground",
+      );
+      assert.ok(
+        isRecord(unknownKeyRpc.body.error) ||
+          (isRecord(unknownKeyRpc.body.result) && unknownKeyRpc.body.result.isError === true),
+      );
+
+      const highSimsRpc = await postModernMcp(
+        server,
+        "token-alice",
+        "tools/call",
+        {
+          name: "poe2_craft_and_item",
+          arguments: { mode: "craft_plan_v2", base: "Gemini Bow", want: ["+1"], sims: 1001 },
+        },
+        "poe2_craft_and_item",
+      );
+      assert.ok(
+        isRecord(highSimsRpc.body.error) ||
+          (isRecord(highSimsRpc.body.result) && highSimsRpc.body.result.isError === true),
+      );
+
+      const badStratRpc = await postModernMcp(
+        server,
+        "token-alice",
+        "tools/call",
+        {
+          name: "poe2_trade_and_regex",
+          arguments: { mode: "tablet_regex", strategy: "not_a_real_strategy" },
+        },
+        "poe2_trade_and_regex",
+      );
+      assert.ok(
+        isRecord(badStratRpc.body.error) ||
+          (isRecord(badStratRpc.body.result) && badStratRpc.body.result.isError === true),
+      );
+
+      // P0-5: Chunked POST /mcp > 2 MiB (no Content-Length) returns HTTP 413, never 500.
+      const chunkedStatus = await new Promise<number>((resolve, reject) => {
+        let settled = false;
+        const done = (status: number): void => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          resolve(status);
+        };
+        const req = http.request(
+          {
+            hostname: server.host,
+            port: server.port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              Authorization: "Bearer token-alice",
+              "MCP-Protocol-Version": "2026-07-28",
+              "Transfer-Encoding": "chunked",
+            },
+          },
+          (res) => {
+            const status = res.statusCode ?? 0;
+            res.resume();
+            res.once("end", () => done(status));
+            res.once("close", () => done(status));
+          },
+        );
+        req.on("error", (err) => {
+          if (!settled) {
+            reject(err);
+          }
+        });
+        const chunk = Buffer.alloc(256 * 1024, 0x61);
+        for (let i = 0; i < 10; i += 1) {
+          if (req.destroyed || settled) {
+            break;
+          }
+          req.write(chunk);
+        }
+        if (!req.destroyed) {
+          req.end();
+        }
+      });
+      assert.equal(chunkedStatus, 413);
     } finally {
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });

@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import dns from "node:dns/promises";
+import https from "node:https";
 import net from "node:net";
+import {
+  createPinnedLookup,
+  isPrivateOrBlockedIp,
+  type PinnedDnsAddress,
+} from "@pob4agents/importers";
 import { z } from "zod";
 import type { OAuthClientRecord, OAuthStore } from "./store.js";
+
+export { isPrivateOrBlockedIp };
 
 export type CimdErrorReason =
   | "invalid_client_id"
@@ -50,174 +58,6 @@ const CIMD_DOC_SCHEMA = z.object({
   redirect_uris: z.array(z.string().min(1)).min(1).max(32),
   token_endpoint_auth_method: z.string().min(1).max(64).optional(),
 });
-
-function parseIpv4Octets(ip: string): readonly [number, number, number, number] | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) {
-    return null;
-  }
-  const nums: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) {
-      return null;
-    }
-    const n = Number.parseInt(part, 10);
-    if (n < 0 || n > 255) {
-      return null;
-    }
-    nums.push(n);
-  }
-  const [a, b, c, d] = nums;
-  if (a === undefined || b === undefined || c === undefined || d === undefined) {
-    return null;
-  }
-  return [a, b, c, d];
-}
-
-function isBlockedIpv4(ip: string): boolean {
-  const octets = parseIpv4Octets(ip);
-  if (octets === null) {
-    return true;
-  }
-  const [a, b] = octets;
-  if (a === 0 || a === 10 || a === 127) {
-    return true;
-  }
-  if (a === 100 && b >= 64 && b <= 127) {
-    return true; // CGNAT 100.64.0.0/10
-  }
-  if (a === 169 && b === 254) {
-    return true; // Link-local & cloud metadata 169.254.0.0/16
-  }
-  if (a === 172 && b >= 16 && b <= 31) {
-    return true; // Private 172.16.0.0/12
-  }
-  if (a === 192 && b === 168) {
-    return true; // Private 192.168.0.0/16
-  }
-  if (a === 192 && b === 0 && octets[2] === 0) {
-    return true; // IETF protocol assignments 192.0.0.0/24
-  }
-  if (a === 198 && (b === 18 || b === 19)) {
-    return true; // Benchmarking 198.18.0.0/15
-  }
-  if (a >= 224) {
-    return true; // Multicast & reserved 224.0.0.0/4+
-  }
-  return false;
-}
-
-function expandIpv6ToWords(rawIp: string): readonly number[] | null {
-  const zoneIdx = rawIp.indexOf("%");
-  const clean = (zoneIdx >= 0 ? rawIp.slice(0, zoneIdx) : rawIp).toLowerCase();
-  if (clean.includes(".")) {
-    const lastColon = clean.lastIndexOf(":");
-    if (lastColon < 0) {
-      return null;
-    }
-    const ipv4 = parseIpv4Octets(clean.slice(lastColon + 1));
-    if (ipv4 === null) {
-      return null;
-    }
-    const hi = ((ipv4[0] << 8) | ipv4[1]).toString(16);
-    const lo = ((ipv4[2] << 8) | ipv4[3]).toString(16);
-    return expandIpv6ToWords(`${clean.slice(0, lastColon)}:${hi}:${lo}`);
-  }
-  const halves = clean.split("::");
-  if (halves.length > 2) {
-    return null;
-  }
-  const parseSide = (side: string): number[] | null => {
-    if (side.length === 0) {
-      return [];
-    }
-    const parts = side.split(":");
-    const words: number[] = [];
-    for (const part of parts) {
-      if (!/^[0-9a-f]{1,4}$/.test(part)) {
-        return null;
-      }
-      words.push(Number.parseInt(part, 16));
-    }
-    return words;
-  };
-  const left = parseSide(halves[0] ?? "");
-  const right = halves.length === 2 ? parseSide(halves[1] ?? "") : [];
-  if (left === null || right === null) {
-    return null;
-  }
-  if (halves.length === 1) {
-    return left.length === 8 ? left : null;
-  }
-  const missing = 8 - (left.length + right.length);
-  if (missing < 1) {
-    return null;
-  }
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
-}
-
-function isBlockedIpv6(ip: string): boolean {
-  const words = expandIpv6ToWords(ip);
-  if (words === null || words.length !== 8) {
-    return true;
-  }
-  const w0 = words[0] ?? 0;
-  const w5 = words[5] ?? 0;
-  const w6 = words[6] ?? 0;
-  const w7 = words[7] ?? 0;
-  const firstSixZero =
-    words[0] === 0 &&
-    words[1] === 0 &&
-    words[2] === 0 &&
-    words[3] === 0 &&
-    words[4] === 0 &&
-    words[5] === 0;
-
-  if (firstSixZero && w6 === 0 && (w7 === 0 || w7 === 1)) {
-    return true; // :: (unspecified) and ::1 (loopback)
-  }
-  if (
-    words[0] === 0 &&
-    words[1] === 0 &&
-    words[2] === 0 &&
-    words[3] === 0 &&
-    words[4] === 0 &&
-    w5 === 0xffff
-  ) {
-    // IPv4-mapped IPv6 ::ffff:a.b.c.d
-    const ipv4 = `${(w6 >> 8) & 0xff}.${w6 & 0xff}.${(w7 >> 8) & 0xff}.${w7 & 0xff}`;
-    return isBlockedIpv4(ipv4);
-  }
-  if ((w0 & 0xfe00) === 0xfc00) {
-    return true; // ULA fc00::/7
-  }
-  if ((w0 & 0xffc0) === 0xfe80) {
-    return true; // Link-local fe80::/10
-  }
-  if ((w0 & 0xff00) === 0xff00) {
-    return true; // Multicast ff00::/8
-  }
-  if (w0 === 0x0064 && words[1] === 0xff9b && words[2] === 0 && words[3] === 0) {
-    return true; // NAT64 well-known prefix 64:ff9b::/96
-  }
-  return false;
-}
-
-/**
- * Returns `true` if `ip` is loopback, private, link-local/cloud metadata, CGNAT,
- * multicast, unspecified, or unparseable.
- */
-export function isPrivateOrBlockedIp(ip: string): boolean {
-  const trimmed = ip.trim().replace(/^\[|\]$/g, "");
-  const kind = net.isIP(trimmed);
-  if (kind === 4) {
-    return isBlockedIpv4(trimmed);
-  }
-  if (kind === 6) {
-    return isBlockedIpv6(trimmed);
-  }
-  return true;
-}
 
 /**
  * Check whether `clientId` conforms to MCP 2026-07-28 Client ID Metadata Document URL rules:
@@ -283,7 +123,7 @@ function parseCacheTtlMs(cacheControl: string | null): number {
   return Math.min(MAX_CACHE_TTL_MS, Math.max(MIN_CACHE_TTL_MS, seconds * 1_000));
 }
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+async function readBoundedFetchText(response: Response, maxBytes: number): Promise<string> {
   if (response.body === null) {
     return "";
   }
@@ -303,10 +143,159 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
       }
       chunks.push(step.value);
     }
+  } catch (err) {
+    if (err instanceof CimdError) {
+      throw err;
+    }
+    await reader.cancel().catch(() => {});
+    throw new CimdError("fetch_failed", "Failed reading CIMD metadata response stream.");
   } finally {
     reader.releaseLock();
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+interface RawCimdHttpResult {
+  readonly status: number;
+  readonly cacheControl: string | null;
+  readonly text: string;
+}
+
+/**
+ * Fetch a CIMD document over HTTPS pinned directly to pre-validated IP addresses
+ * (prevents DNS Rebinding TOCTOU while keeping original `Host` header and TLS SNI).
+ */
+function fetchCimdPinnedHttps(
+  parsed: URL,
+  pinnedAddresses: readonly PinnedDnsAddress[],
+  timeoutMs: number,
+  maxBodyBytes: number,
+): Promise<RawCimdHttpResult> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err: CimdError | null, value?: RawCimdHttpResult): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(deadline);
+      if (err !== null) {
+        reject(err);
+      } else if (value !== undefined) {
+        resolve(value);
+      }
+    };
+
+    const bareHost = parsed.hostname.replace(/^\[|\]$/g, "");
+    const req = https.request(
+      {
+        protocol: "https:",
+        hostname: bareHost,
+        servername: net.isIP(bareHost) === 0 ? bareHost : undefined,
+        port: parsed.port ? Number.parseInt(parsed.port, 10) : 443,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: "GET",
+        headers: {
+          Host: parsed.host,
+          Accept: "application/json",
+        },
+        lookup: createPinnedLookup(pinnedAddresses),
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        const ccRaw = res.headers["cache-control"];
+        const cacheControl = typeof ccRaw === "string" ? ccRaw : null;
+
+        if (status >= 300 && status < 400) {
+          res.destroy();
+          finish(new CimdError("redirect_blocked", "CIMD metadata endpoint must not redirect."));
+          return;
+        }
+        if (status !== 200) {
+          res.destroy();
+          finish(new CimdError("fetch_failed", `CIMD metadata endpoint returned HTTP ${status}.`));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer | string) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
+          total += buf.byteLength;
+          if (total > maxBodyBytes) {
+            res.destroy();
+            finish(
+              new CimdError(
+                "too_large",
+                `CIMD metadata response exceeded ${maxBodyBytes} byte limit.`,
+              ),
+            );
+            return;
+          }
+          chunks.push(buf);
+        });
+        res.on("end", () => {
+          finish(null, {
+            status,
+            cacheControl,
+            text: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+        res.on("error", () => {
+          finish(new CimdError("fetch_failed", "Failed reading CIMD metadata response stream."));
+        });
+      },
+    );
+
+    const deadline = setTimeout(() => {
+      req.destroy();
+      finish(new CimdError("fetch_failed", "Timed out fetching CIMD client metadata document."));
+    }, timeoutMs);
+
+    req.on("timeout", () => {
+      req.destroy();
+      finish(new CimdError("fetch_failed", "Timed out fetching CIMD client metadata document."));
+    });
+    req.on("error", () => {
+      finish(new CimdError("fetch_failed", "Failed to fetch CIMD client metadata document."));
+    });
+    req.end();
+  });
+}
+
+async function fetchCimdWithInjectedFetch(
+  fetchImpl: typeof fetch,
+  clientId: string,
+  timeoutMs: number,
+  maxBodyBytes: number,
+): Promise<RawCimdHttpResult> {
+  let response: Response;
+  try {
+    response = await fetchImpl(clientId, {
+      method: "GET",
+      redirect: "manual",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new CimdError("fetch_failed", "Failed to fetch CIMD client metadata document.");
+  }
+
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    throw new CimdError("redirect_blocked", "CIMD metadata endpoint must not redirect.");
+  }
+  if (response.status !== 200) {
+    await response.body?.cancel().catch(() => {});
+    throw new CimdError("fetch_failed", `CIMD metadata endpoint returned HTTP ${response.status}.`);
+  }
+  const text = await readBoundedFetchText(response, maxBodyBytes);
+  return {
+    status: response.status,
+    cacheControl: response.headers.get("cache-control"),
+    text,
+  };
 }
 
 const defaultDnsLookup: DnsLookupAllFn = async (hostname: string) => {
@@ -316,7 +305,8 @@ const defaultDnsLookup: DnsLookupAllFn = async (hostname: string) => {
 
 /**
  * Resolve and validate an MCP 2026-07-28 Client ID Metadata Document (CIMD)
- * with strict HTTPS, DNS SSRF blocking, redirect blocking, timeout, and size cap.
+ * with strict HTTPS, DNS SSRF blocking, pinned-IP TLS connection (no DNS Rebinding TOCTOU),
+ * redirect blocking, timeout, and size cap.
  */
 export async function resolveCimdClient(
   clientId: string,
@@ -331,7 +321,8 @@ export async function resolveCimdClient(
   }
   const parsed = new URL(clientId);
   const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
-  if (net.isIP(hostname) !== 0 && isPrivateOrBlockedIp(hostname)) {
+  const literalFamily = net.isIP(hostname);
+  if (literalFamily !== 0 && isPrivateOrBlockedIp(hostname)) {
     throw new CimdError("ssrf_blocked", "CIMD host IP address is blocked by SSRF policy.");
   }
 
@@ -340,45 +331,41 @@ export async function resolveCimdClient(
     return cached;
   }
 
-  const dnsLookup = options.dnsLookup ?? defaultDnsLookup;
-  const emptyRecords: readonly DnsAddressRecord[] = [];
-  const resolved = await dnsLookup(hostname).catch(() => emptyRecords);
-  if (resolved.length === 0) {
-    throw new CimdError("ssrf_blocked", "CIMD hostname failed DNS resolution.");
-  }
-  for (const addr of resolved) {
-    if (isPrivateOrBlockedIp(addr.address)) {
-      throw new CimdError("ssrf_blocked", "CIMD hostname resolved to a private or blocked IP.");
+  const pinnedAddresses: PinnedDnsAddress[] = [];
+  if (literalFamily === 4 || literalFamily === 6) {
+    pinnedAddresses.push({ address: hostname, family: literalFamily });
+  } else {
+    const dnsLookup = options.dnsLookup ?? defaultDnsLookup;
+    const emptyRecords: readonly DnsAddressRecord[] = [];
+    const resolved = await dnsLookup(hostname).catch(() => emptyRecords);
+    if (resolved.length === 0) {
+      throw new CimdError("ssrf_blocked", "CIMD hostname failed DNS resolution.");
+    }
+    for (const addr of resolved) {
+      if (isPrivateOrBlockedIp(addr.address)) {
+        throw new CimdError("ssrf_blocked", "CIMD hostname resolved to a private or blocked IP.");
+      }
+      const fam = net.isIP(addr.address);
+      if (fam === 4 || fam === 6) {
+        pinnedAddresses.push({ address: addr.address, family: fam });
+      }
     }
   }
+  if (pinnedAddresses.length === 0) {
+    throw new CimdError("ssrf_blocked", "CIMD hostname resolved to no usable public IP addresses.");
+  }
 
-  const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = Math.max(500, Math.trunc(options.timeoutMs ?? DEFAULT_CIMD_TIMEOUT_MS));
   const maxBodyBytes = Math.max(1024, Math.trunc(options.maxBodyBytes ?? DEFAULT_CIMD_MAX_BYTES));
 
-  let response: Response;
-  try {
-    response = await fetchImpl(clientId, {
-      method: "GET",
-      redirect: "manual",
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
-    throw new CimdError("fetch_failed", "Failed to fetch CIMD client metadata document.");
-  }
+  const httpResult =
+    options.fetchImpl !== undefined
+      ? await fetchCimdWithInjectedFetch(options.fetchImpl, clientId, timeoutMs, maxBodyBytes)
+      : await fetchCimdPinnedHttps(parsed, pinnedAddresses, timeoutMs, maxBodyBytes);
 
-  if (response.status >= 300 && response.status < 400) {
-    throw new CimdError("redirect_blocked", "CIMD metadata endpoint must not redirect.");
-  }
-  if (response.status !== 200) {
-    throw new CimdError("fetch_failed", `CIMD metadata endpoint returned HTTP ${response.status}.`);
-  }
-
-  const rawText = await readBoundedText(response, maxBodyBytes);
   let jsonBody: unknown;
   try {
-    jsonBody = JSON.parse(rawText);
+    jsonBody = JSON.parse(httpResult.text);
   } catch {
     throw new CimdError("invalid_metadata", "CIMD metadata response is not valid JSON.");
   }
@@ -400,7 +387,7 @@ export async function resolveCimdClient(
     }
   }
 
-  const ttlMs = parseCacheTtlMs(response.headers.get("cache-control"));
+  const ttlMs = parseCacheTtlMs(httpResult.cacheControl);
   const clientName = doc.client_name ?? parsed.hostname;
   const tokenEndpointAuthMethod = doc.token_endpoint_auth_method ?? "none";
 

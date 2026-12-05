@@ -28,6 +28,7 @@ export interface LocalBuildEntry {
 
 export interface ScanLocalBuildsOptions {
   readonly buildsDirs?: readonly string[] | undefined;
+  readonly disableLocalBuilds?: boolean | undefined;
   readonly includePoe1Entries?: boolean | undefined;
   readonly maxDepth?: number | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
@@ -64,12 +65,16 @@ const ATTR_TREE_VER_RE = /\btreeVersion\s*=\s*["']([^"']+)["']/i;
 export function discoverLocalPob2BuildDirs(
   options: {
     readonly buildsDirs?: readonly string[] | undefined;
+    readonly disableLocalBuilds?: boolean | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
     readonly homeDir?: string | undefined;
     readonly platform?: NodeJS.Platform | undefined;
   } = {},
 ): readonly string[] {
-  if (options.buildsDirs !== undefined && options.buildsDirs.length > 0) {
+  if (options.disableLocalBuilds === true) {
+    return [];
+  }
+  if (options.buildsDirs !== undefined) {
     return [...new Set(options.buildsDirs.map((d) => path.resolve(d)))];
   }
   const env = options.env ?? process.env;
@@ -256,6 +261,14 @@ export function importLocalPob2Build(
   fileOrName: string,
   options: ScanLocalBuildsOptions = {},
 ): ImportedLocalBuild {
+  if (options.disableLocalBuilds === true) {
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      "Local PoB2 build file access is disabled.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const raw = fileOrName.trim();
   if (raw.length === 0) {
     throw new AppError(

@@ -87,6 +87,7 @@ export interface OAuthStoreOptions {
   readonly dataDir: string;
   readonly dbPath?: string | undefined;
   readonly maxDcrClients?: number | undefined;
+  readonly maxCimdClients?: number | undefined;
   readonly accessTokenTtlMs?: number | undefined;
   readonly refreshTokenTtlMs?: number | undefined;
   readonly authCodeTtlMs?: number | undefined;

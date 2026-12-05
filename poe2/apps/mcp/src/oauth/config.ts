@@ -4,6 +4,8 @@ import {
   DEFAULT_MCP_MAX_DCR_CLIENTS,
   DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
   DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN,
+  nonEmptyEnv,
+  parseEnvInt,
 } from "../config.js";
 
 export interface UpstreamProviderCredentials {
@@ -34,11 +36,6 @@ export interface OAuthServerConfigOverrides {
   readonly rateLimitDcrPerHour?: number | undefined;
   readonly rateLimitOAuthPerMin?: number | undefined;
   readonly allowHttpLoopback?: boolean | undefined;
-}
-
-function nonEmpty(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -112,8 +109,8 @@ function parseProviderCredentials(
     }
     return { clientId, clientSecret };
   }
-  const clientId = nonEmpty(envId);
-  const clientSecret = nonEmpty(envSecret);
+  const clientId = nonEmptyEnv(envId);
+  const clientSecret = nonEmptyEnv(envSecret);
   if (clientId === undefined && clientSecret === undefined) {
     return undefined;
   }
@@ -132,53 +129,40 @@ function parseAllowedUsers(raw: string | undefined): readonly string[] {
   if (raw === undefined || raw.trim().length === 0) {
     return [];
   }
-  return raw
+  const entries = raw
     .split(",")
     .map((entry) => entry.trim().toLowerCase())
     .filter((entry) => entry.length > 0);
+  if (entries.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "POB2_MCP_ALLOWED_USERS was provided but contains no valid user entries (refusing to fall open).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return entries;
 }
 
-function parseBoundedInt(
+function resolveBoundedOverrideOrEnv(
   override: number | undefined,
   envRaw: string | undefined,
   envName: string,
   fallback: number,
-  min: number,
-  max: number,
+  bounds: { readonly min: number; readonly max: number },
 ): number {
   if (override !== undefined) {
-    if (!Number.isInteger(override) || override < min || override > max) {
+    if (!Number.isInteger(override) || override < bounds.min || override > bounds.max) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `${envName} must be an integer between ${min} and ${max}.`,
+        `${envName} must be an integer between ${bounds.min} and ${bounds.max}.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
     return override;
   }
-  if (envRaw === undefined || envRaw.trim().length === 0) {
-    return fallback;
-  }
-  const trimmed = envRaw.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Environment variable ${envName} must be an integer.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const value = Number.parseInt(trimmed, 10);
-  if (value < min || value > max) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Environment variable ${envName} must be between ${min} and ${max}.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  return value;
+  return parseEnvInt(envRaw, envName, fallback, bounds);
 }
 
 /**
@@ -207,7 +191,7 @@ export function loadOAuthServerConfig(
     return null;
   }
 
-  const rawPublicUrl = nonEmpty(overrides.publicUrl) ?? nonEmpty(env.POB2_MCP_PUBLIC_URL);
+  const rawPublicUrl = nonEmptyEnv(overrides.publicUrl) ?? nonEmptyEnv(env.POB2_MCP_PUBLIC_URL);
   if (rawPublicUrl === undefined) {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -231,29 +215,26 @@ export function loadOAuthServerConfig(
     github,
     google,
     allowedUsers,
-    maxDcrClients: parseBoundedInt(
+    maxDcrClients: resolveBoundedOverrideOrEnv(
       overrides.maxDcrClients,
       env.POB2_MCP_MAX_DCR_CLIENTS,
       "POB2_MCP_MAX_DCR_CLIENTS",
       DEFAULT_MCP_MAX_DCR_CLIENTS,
-      1,
-      50_000,
+      { min: 1, max: 50_000 },
     ),
-    rateLimitDcrPerHour: parseBoundedInt(
+    rateLimitDcrPerHour: resolveBoundedOverrideOrEnv(
       overrides.rateLimitDcrPerHour,
       env.POB2_MCP_RATE_LIMIT_DCR_PER_HOUR,
       "POB2_MCP_RATE_LIMIT_DCR_PER_HOUR",
       DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
-      1,
-      1_000,
+      { min: 1, max: 1_000 },
     ),
-    rateLimitOAuthPerMin: parseBoundedInt(
+    rateLimitOAuthPerMin: resolveBoundedOverrideOrEnv(
       overrides.rateLimitOAuthPerMin,
       env.POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN,
       "POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN",
       DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN,
-      1,
-      10_000,
+      { min: 1, max: 10_000 },
     ),
     allowHttpLoopback,
   };

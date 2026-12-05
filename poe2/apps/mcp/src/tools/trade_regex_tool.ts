@@ -14,7 +14,7 @@ import {
   lockSecurableQuery,
   parseItemTextToSecurableQuery,
 } from "@pob4agents/importers";
-import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
+import { TabletStrategySchema, TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
 import {
   compileTabletRegex,
   compileWaystoneRegex,
@@ -42,47 +42,54 @@ const REALM_ENUM = z.enum(["intl", "tw", "cn"]);
 const CURRENCY_ENUM = z.enum(["exalted", "chaos", "divine"]);
 
 const TRADE_AND_REGEX_SCHEMA = z.discriminatedUnion("mode", [
-  z.object({
-    mode: z.literal("trade_link"),
-    realm: REALM_ENUM.optional(),
-    league: z.string().min(1).optional(),
-    item_text: z.string().min(1).optional(),
-    base: z.string().min(1).optional(),
-    name: z.string().min(1).optional(),
-    slot: z.string().min(1).optional(),
-    budget: z.number().positive().optional(),
-    currency: CURRENCY_ENUM.optional(),
-    max_level: z.number().int().min(1).max(100).optional(),
-  }),
-  z.object({
-    mode: z.literal("tablet_plan"),
-    strategy: z
-      .string()
-      .min(1)
-      .describe("breach|ritual|abyss|delirium|expedition|boss|temple|xp|safe"),
-    realm: REALM_ENUM.optional(),
-    budget: z.enum(["starter", "mid", "endgame"]).optional(),
-    slots: z.number().int().min(1).max(6).optional(),
-    waystone_mods: z.number().int().min(0).max(12).optional(),
-    unique_name: z.string().min(1).optional(),
-  }),
-  z.object({
-    mode: z.literal("tablet_regex"),
-    strategy: z.string().min(1),
-    realm: REALM_ENUM.optional(),
-    preset: z.enum(["strategy", "full_charge", "safe_exclude"]).optional(),
-    max_chars: z.number().int().min(1).max(50).optional(),
-  }),
-  z.object({
-    mode: z.literal("waystone_regex"),
-    realm: REALM_ENUM.optional(),
-    avoid: z.array(z.string().min(1)).optional(),
-    build_id: z.string().min(1).optional(),
-    min_quant: z.number().int().min(0).optional(),
-    min_pack: z.number().int().min(0).optional(),
-    max_chars: z.number().int().min(1).max(50).optional(),
-    list_bricks: z.boolean().optional(),
-  }),
+  z
+    .object({
+      mode: z.literal("trade_link"),
+      realm: REALM_ENUM.optional(),
+      league: z.string().min(1).optional(),
+      item_text: z.string().min(1).optional(),
+      base: z.string().min(1).optional(),
+      name: z.string().min(1).optional(),
+      slot: z.string().min(1).optional(),
+      budget: z.number().positive().optional(),
+      currency: CURRENCY_ENUM.optional(),
+      max_level: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("tablet_plan"),
+      strategy: TabletStrategySchema.describe(
+        "breach|ritual|abyss|delirium|expedition|boss|temple|xp|safe",
+      ),
+      realm: REALM_ENUM.optional(),
+      budget: z.enum(["starter", "mid", "endgame"]).optional(),
+      slots: z.number().int().min(1).max(6).optional(),
+      waystone_mods: z.number().int().min(0).max(12).optional(),
+      unique_name: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("tablet_regex"),
+      strategy: TabletStrategySchema,
+      realm: REALM_ENUM.optional(),
+      preset: z.enum(["strategy", "full_charge", "safe_exclude"]).optional(),
+      max_chars: z.number().int().min(1).max(50).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("waystone_regex"),
+      realm: REALM_ENUM.optional(),
+      avoid: z.array(z.string().min(1)).optional(),
+      build_id: z.string().min(1).optional(),
+      min_quant: z.number().int().min(0).optional(),
+      min_pack: z.number().int().min(0).optional(),
+      max_chars: z.number().int().min(1).max(50).optional(),
+      list_bricks: z.boolean().optional(),
+    })
+    .strict(),
 ]);
 
 function deriveProfileFromSummary(summary: {

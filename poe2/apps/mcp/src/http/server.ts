@@ -47,14 +47,14 @@ const CORS_ALLOW_HEADERS =
 const MCP_BODY_MAX_BYTES = 2 * 1024 * 1024;
 const ONE_MINUTE_MS = 60 * 1_000;
 
-const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+export const HTTP_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
 };
 
 function applySecurityHeaders(res: ServerResponse): void {
-  for (const [key, val] of Object.entries(BASE_SECURITY_HEADERS)) {
+  for (const [key, val] of Object.entries(HTTP_SECURITY_HEADERS)) {
     res.setHeader(key, val);
   }
 }
@@ -85,7 +85,7 @@ function writeJson(
   extraHeaders: Readonly<Record<string, string>> = {},
 ): void {
   res.writeHead(status, {
-    ...BASE_SECURITY_HEADERS,
+    ...HTTP_SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     ...extraHeaders,
@@ -101,25 +101,6 @@ function parsePathname(rawUrl: string | undefined): string {
   return qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
 }
 
-class PayloadTooLargeError extends Error {
-  constructor() {
-    super(`MCP request body exceeded ${MCP_BODY_MAX_BYTES} byte limit.`);
-    this.name = "PayloadTooLargeError";
-  }
-}
-
-async function* boundedBodyStream(req: IncomingMessage): AsyncGenerator<Buffer> {
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk);
-    total += buf.byteLength;
-    if (total > MCP_BODY_MAX_BYTES) {
-      throw new PayloadTooLargeError();
-    }
-    yield buf;
-  }
-}
-
 function hasOversizedContentLength(req: IncomingMessage, maxBytes: number): boolean {
   const raw = req.headers["content-length"];
   if (typeof raw !== "string") {
@@ -127,6 +108,66 @@ function hasOversizedContentLength(req: IncomingMessage, maxBytes: number): bool
   }
   const trimmed = raw.trim();
   return /^\d+$/.test(trimmed) && Number.parseInt(trimmed, 10) > maxBytes;
+}
+
+/**
+ * Iterate `req` chunks without triggering Node's default `IncomingMessage` `.return() -> destroy()`
+ * behavior when `toWebRequest` aborts early on `> maxRequestBodySize`. Calling `req.resume()` on
+ * early exit drains kernel recv buffers so the `413` + `Connection: close` response flushes cleanly
+ * instead of racing a TCP RST (`ECONNRESET`) on loopback/Windows sockets.
+ */
+async function* iterateRequestBodyGracefully(req: IncomingMessage): AsyncGenerator<Buffer> {
+  const queue: Buffer[] = [];
+  let done = false;
+  let streamError: Error | null = null;
+  let notify: (() => void) | null = null;
+  const wake = (): void => {
+    const fn = notify;
+    notify = null;
+    fn?.();
+  };
+  const onData = (chunk: Buffer | string): void => {
+    queue.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8"));
+    wake();
+  };
+  const onEnd = (): void => {
+    done = true;
+    wake();
+  };
+  const onError = (err: Error): void => {
+    streamError = err;
+    done = true;
+    wake();
+  };
+  req.on("data", onData);
+  req.once("end", onEnd);
+  req.once("error", onError);
+  try {
+    while (true) {
+      while (queue.length > 0) {
+        const next = queue.shift();
+        if (next !== undefined) {
+          yield next;
+        }
+      }
+      if (streamError !== null) {
+        throw streamError;
+      }
+      if (done) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        notify = resolve;
+      });
+    }
+  } finally {
+    req.off("data", onData);
+    req.off("end", onEnd);
+    req.off("error", onError);
+    if (!done && !req.destroyed) {
+      req.resume();
+    }
+  }
 }
 
 interface HttpDispatchDeps {
@@ -164,7 +205,7 @@ async function dispatchHttpRequest(
     }
     if (method === "HEAD") {
       res.writeHead(200, {
-        ...BASE_SECURITY_HEADERS,
+        ...HTTP_SECURITY_HEADERS,
         "Content-Type": "application/json; charset=utf-8",
       });
       res.end();
@@ -187,7 +228,7 @@ async function dispatchHttpRequest(
 
   if (method === "OPTIONS") {
     res.writeHead(204, {
-      ...BASE_SECURITY_HEADERS,
+      ...HTTP_SECURITY_HEADERS,
       "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
       "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
       "Access-Control-Max-Age": "600",
@@ -208,7 +249,7 @@ async function dispatchHttpRequest(
   }
 
   if (hasOversizedContentLength(req, MCP_BODY_MAX_BYTES)) {
-    writeJson(res, 413, { ok: false, error: "payload_too_large" });
+    writeJson(res, 413, { ok: false, error: "payload_too_large" }, { Connection: "close" });
     return;
   }
 
@@ -247,16 +288,19 @@ async function dispatchHttpRequest(
     ...(req.url !== undefined ? { url: req.url } : {}),
     headers: req.headers,
     auth: authContextToSdkAuthInfo(authResult.auth),
-    [Symbol.asyncIterator]: () => boundedBodyStream(req),
+    [Symbol.asyncIterator]: () => iterateRequestBodyGracefully(req),
   };
-  try {
-    await deps.nodeMcpHandler(wrappedReq, res);
-  } catch (err) {
-    if (err instanceof PayloadTooLargeError && !res.headersSent) {
-      writeJson(res, 413, { ok: false, error: "payload_too_large" });
-      return;
-    }
-    throw err;
+  await deps.nodeMcpHandler(wrappedReq, res);
+  if (res.statusCode === 413 && !req.destroyed) {
+    // Drain in-flight kernel recv buffer while flushing 413 so peers see 413 instead of TCP RST,
+    // then hard-destroy if the peer does not close promptly.
+    req.resume();
+    const killTimer = setTimeout(() => {
+      if (!req.destroyed) {
+        req.destroy();
+      }
+    }, 200);
+    killTimer.unref();
   }
 }
 
@@ -313,9 +357,11 @@ export async function startMcpHttpServer(
     });
   const services: McpRuntimeServices = { config, cache, enginePool };
   const mcpHandler = createDualEraMcpHandler(services, {
+    maxRequestBodySize: MCP_BODY_MAX_BYTES,
     ...(options.onError !== undefined ? { onerror: options.onError } : {}),
   });
   const nodeMcpHandler = toNodeHandler(mcpHandler, {
+    maxRequestBodySize: MCP_BODY_MAX_BYTES,
     ...(options.onError !== undefined ? { onerror: options.onError } : {}),
   });
   const deps: HttpDispatchDeps = {
@@ -372,6 +418,7 @@ export async function startMcpHttpServer(
       }
       closed = true;
       await mcpHandler.close().catch(() => {});
+      httpServer.closeIdleConnections();
       await new Promise<void>((resolve) => {
         httpServer.close(() => resolve());
       });

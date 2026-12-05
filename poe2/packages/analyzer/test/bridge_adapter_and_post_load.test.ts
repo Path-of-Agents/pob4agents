@@ -230,6 +230,40 @@ describe("bridge adapter, build XML parsing, and source resolution", () => {
       assert.equal(fromLocalName.sourceKind, "local_builds_xml");
       assert.equal(fromLocalName.xml, SAMPLE_POE2_XML);
 
+      // Explicit buildsDirs: [] must never fall back to os.homedir(), and disableLocalBuilds blocks local files/CWD.
+      await assert.rejects(
+        () =>
+          resolveFullPoe2BuildSource("my_witch", {
+            buildsDirs: [],
+            disableLocalBuilds: true,
+          }),
+        (e: unknown) => e instanceof AppError,
+      );
+      await assert.rejects(
+        () =>
+          resolveFullPoe2BuildSource(xmlFile, {
+            buildsDirs: [tmpDir],
+            disableLocalBuilds: true,
+          }),
+        (e: unknown) => e instanceof AppError,
+      );
+      await assert.rejects(
+        () =>
+          resolveFullPoe2BuildSource(`@${xmlFile}`, {
+            buildsDirs: [tmpDir],
+            disableLocalBuilds: true,
+          }),
+        (e: unknown) => e instanceof AppError,
+      );
+      await assert.rejects(
+        () =>
+          resolveFullPoe2BuildSource("package.json", {
+            buildsDirs: [],
+            disableLocalBuilds: true,
+          }),
+        (e: unknown) => e instanceof AppError,
+      );
+
       await assert.rejects(
         () => resolveFullPoe2BuildSource("   "),
         (e: unknown) => e instanceof AppError && e.code === "POE2-INVALID-ARGS",

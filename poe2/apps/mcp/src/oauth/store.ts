@@ -46,6 +46,7 @@ export type {
 export { generateOpaqueSecret, MAX_OAUTH_STATE_LENGTH, sha256Hex } from "./store_types.js";
 
 const DEFAULT_MAX_DCR_CLIENTS = 500;
+const DEFAULT_MAX_CIMD_CLIENTS = 500;
 const DEFAULT_ACCESS_TTL_MS = 60 * 60 * 1_000;
 const DEFAULT_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 const DEFAULT_CODE_TTL_MS = 5 * 60 * 1_000;
@@ -59,12 +60,17 @@ export class OAuthStore {
   readonly dbPath: string;
   private readonly db: DatabaseSync;
   private readonly maxDcrClients: number;
+  private readonly maxCimdClients: number;
   private readonly ttls: TokenStoreTtls;
   private readonly upstreamSessionTtlMs: number;
   private closed = false;
 
   constructor(options: OAuthStoreOptions) {
     this.maxDcrClients = Math.max(1, Math.trunc(options.maxDcrClients ?? DEFAULT_MAX_DCR_CLIENTS));
+    this.maxCimdClients = Math.max(
+      1,
+      Math.trunc(options.maxCimdClients ?? DEFAULT_MAX_CIMD_CLIENTS),
+    );
     this.ttls = {
       accessTokenTtlMs: Math.max(
         1_000,
@@ -175,27 +181,56 @@ export class OAuthStore {
     const now = input.nowMs ?? Date.now();
     const expiresAt = now + Math.max(1_000, Math.trunc(input.ttlMs));
     const authMethod = input.tokenEndpointAuthMethod ?? "none";
-    this.db
-      .prepare(
-        `INSERT INTO oauth_clients
-          (client_id, kind, client_name, redirect_uris_json, token_endpoint_auth_method, created_at, last_used_at, expires_at)
-         VALUES (?, 'cimd', ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(client_id) DO UPDATE SET
-           client_name = excluded.client_name,
-           redirect_uris_json = excluded.redirect_uris_json,
-           token_endpoint_auth_method = excluded.token_endpoint_auth_method,
-           last_used_at = excluded.last_used_at,
-           expires_at = excluded.expires_at`,
-      )
-      .run(
-        input.clientId,
-        input.clientName,
-        JSON.stringify([...input.redirectUris]),
-        authMethod,
-        now,
-        now,
-        expiresAt,
-      );
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare(
+          "DELETE FROM oauth_clients WHERE kind = 'cimd' AND expires_at IS NOT NULL AND expires_at <= ?",
+        )
+        .run(now);
+      this.db
+        .prepare(
+          `INSERT INTO oauth_clients
+            (client_id, kind, client_name, redirect_uris_json, token_endpoint_auth_method, created_at, last_used_at, expires_at)
+           VALUES (?, 'cimd', ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(client_id) DO UPDATE SET
+             client_name = excluded.client_name,
+             redirect_uris_json = excluded.redirect_uris_json,
+             token_endpoint_auth_method = excluded.token_endpoint_auth_method,
+             last_used_at = excluded.last_used_at,
+             expires_at = excluded.expires_at`,
+        )
+        .run(
+          input.clientId,
+          input.clientName,
+          JSON.stringify([...input.redirectUris]),
+          authMethod,
+          now,
+          now,
+          expiresAt,
+        );
+      const countRow = this.db
+        .prepare("SELECT COUNT(*) AS cnt FROM oauth_clients WHERE kind = 'cimd'")
+        .get();
+      const overflow =
+        (countRow !== undefined ? colNumber(countRow, "cnt") : 0) - this.maxCimdClients;
+      if (overflow > 0) {
+        this.db
+          .prepare(
+            `DELETE FROM oauth_clients WHERE client_id IN (
+               SELECT client_id FROM oauth_clients WHERE kind = 'cimd'
+               ORDER BY last_used_at ASC, created_at ASC LIMIT ?
+             )`,
+          )
+          .run(overflow);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+
     return {
       clientId: input.clientId,
       kind: "cimd",
@@ -242,6 +277,13 @@ export class OAuthStore {
   countDcrClients(): number {
     const row = this.db
       .prepare("SELECT COUNT(*) AS cnt FROM oauth_clients WHERE kind = 'dcr'")
+      .get();
+    return row !== undefined ? colNumber(row, "cnt") : 0;
+  }
+
+  countCimdClients(): number {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM oauth_clients WHERE kind = 'cimd'")
       .get();
     return row !== undefined ? colNumber(row, "cnt") : 0;
   }

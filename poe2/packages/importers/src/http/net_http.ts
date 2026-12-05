@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
+import type net from "node:net";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
@@ -33,6 +34,7 @@ export interface HttpRequestSpec {
   readonly timeoutMs?: number | undefined;
   readonly maxBytes?: number | undefined;
   readonly signal?: AbortSignal | undefined;
+  readonly lookup?: net.LookupFunction | undefined;
 }
 
 export interface HttpResponsePayload {
@@ -94,21 +96,30 @@ function normalizeHeaders(raw: http.IncomingHttpHeaders): Readonly<Record<string
   return out;
 }
 
-function decompressBody(raw: Buffer, contentEncoding: string | undefined): Buffer {
+function decompressBody(
+  raw: Buffer,
+  contentEncoding: string | undefined,
+  maxBytes: number,
+): Buffer {
   const enc = (contentEncoding ?? "").trim().toLowerCase();
   if (enc === "" || enc === "identity") {
     return raw;
   }
+  const limit = Math.max(1, Math.trunc(maxBytes));
+  let decoded: Buffer;
   if (enc === "gzip") {
-    return zlib.gunzipSync(raw);
+    decoded = zlib.gunzipSync(raw, { maxOutputLength: limit });
+  } else if (enc === "deflate") {
+    decoded = zlib.inflateSync(raw, { maxOutputLength: limit });
+  } else if (enc === "br") {
+    decoded = zlib.brotliDecompressSync(raw, { maxOutputLength: limit });
+  } else {
+    return raw;
   }
-  if (enc === "deflate") {
-    return zlib.inflateSync(raw);
+  if (decoded.byteLength > limit) {
+    throw new Error(`Decompressed response exceeded max size (${limit} bytes).`);
   }
-  if (enc === "br") {
-    return zlib.brotliDecompressSync(raw);
-  }
-  return raw;
+  return decoded;
 }
 
 const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 600;
@@ -250,7 +261,11 @@ function dispatchHttpRequest(
     res.on("end", () => {
       const normHeaders = normalizeHeaders(res.headers);
       try {
-        const decoded = decompressBody(Buffer.concat(chunks), normHeaders["content-encoding"]);
+        const decoded = decompressBody(
+          Buffer.concat(chunks),
+          normHeaders["content-encoding"],
+          maxBytes,
+        );
         resolveOnce({ status: res.statusCode ?? 0, headers: normHeaders, body: decoded });
       } catch (err) {
         rejectOnce(err);
@@ -347,6 +362,7 @@ export function createNodeHttpTransport(
           headers,
           timeout: timeoutMs,
           ...(agent !== undefined ? { agent } : {}),
+          ...(agent === undefined && req.lookup !== undefined ? { lookup: req.lookup } : {}),
         },
         isHttps,
         bodyBuf,

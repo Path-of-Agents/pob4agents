@@ -16,6 +16,7 @@ export interface UpstreamIdentity {
 export interface UpstreamOAuthProvider {
   readonly name: UpstreamProviderName;
   readonly requiresPkce: boolean;
+  readonly authorizeOrigin: string;
   buildAuthorizationUrl(params: {
     readonly state: string;
     readonly redirectUri: string;
@@ -78,6 +79,7 @@ export function createGitHubUpstreamProvider(
   return {
     name: "github",
     requiresPkce: false,
+    authorizeOrigin: new URL(authorizeUrl).origin,
     buildAuthorizationUrl({ state, redirectUri }) {
       const url = new URL(authorizeUrl);
       url.searchParams.set("client_id", creds.clientId);
@@ -168,6 +170,7 @@ export function createGoogleUpstreamProvider(
   return {
     name: "google",
     requiresPkce: true,
+    authorizeOrigin: new URL(authorizeUrl).origin,
     buildAuthorizationUrl({ state, redirectUri, codeChallenge }) {
       const url = new URL(authorizeUrl);
       url.searchParams.set("client_id", creds.clientId);
@@ -228,7 +231,9 @@ export function createGoogleUpstreamProvider(
       if (sub === undefined || sub.length === 0) {
         throw new Error("Google userinfo response missing stable sub.");
       }
-      const email = readOptionalString(userPayload, "email");
+      const rawEmail = readOptionalString(userPayload, "email");
+      const emailVerified = userPayload.email_verified === true;
+      const email = emailVerified ? rawEmail : undefined;
       const name = readOptionalString(userPayload, "name");
       return {
         provider: "google",

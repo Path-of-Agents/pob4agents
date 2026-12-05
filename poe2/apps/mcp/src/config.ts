@@ -76,7 +76,7 @@ export const DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR = 10 as const;
 export const DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN = 30 as const;
 export const DEFAULT_MCP_MAX_DCR_CLIENTS = 500 as const;
 
-function parseEnvInt(
+export function parseEnvInt(
   raw: string | undefined,
   name: string,
   fallback: number,
@@ -156,7 +156,7 @@ function parseTruthyFlag(raw: string | undefined): boolean {
   return low === "1" || low === "true" || low === "yes";
 }
 
-function nonEmpty(value: string | undefined): string | undefined {
+export function nonEmptyEnv(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
 }
@@ -170,16 +170,18 @@ export function loadMcpServerConfig(
   env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): McpServerConfig {
   const runtimeDir = path.resolve(
-    nonEmpty(overrides.runtimeDir) ?? resolveRuntimeDir(undefined, env),
+    nonEmptyEnv(overrides.runtimeDir) ?? resolveRuntimeDir(undefined, env),
   );
   const engineDir = path.resolve(
-    nonEmpty(overrides.engineDir) ?? resolveEngineRoot(runtimeDir, { env }),
+    nonEmptyEnv(overrides.engineDir) ?? resolveEngineRoot(runtimeDir, { env }),
   );
   const dataDir = path.resolve(
-    nonEmpty(overrides.dataDir) ?? nonEmpty(env.POB2_MCP_DATA_DIR) ?? path.join(runtimeDir, "mcp"),
+    nonEmptyEnv(overrides.dataDir) ??
+      nonEmptyEnv(env.POB2_MCP_DATA_DIR) ??
+      path.join(runtimeDir, "mcp"),
   );
 
-  const host = nonEmpty(overrides.host) ?? nonEmpty(env.POB2_MCP_HOST) ?? DEFAULT_MCP_HOST;
+  const host = nonEmptyEnv(overrides.host) ?? nonEmptyEnv(env.POB2_MCP_HOST) ?? DEFAULT_MCP_HOST;
   const port =
     overrides.port !== undefined
       ? overrides.port
@@ -315,9 +317,10 @@ export function loadMcpServerConfig(
     dataDir,
     runtimeDir,
     engineDir,
-    assetsDir: nonEmpty(overrides.assetsDir) ?? nonEmpty(env.POB2_ASSETS_DIR),
-    metaDir: nonEmpty(overrides.metaDir) ?? nonEmpty(env.POB2_META_FIXTURE_DIR),
-    bricksPath: nonEmpty(overrides.bricksPath) ?? nonEmpty(env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]),
+    assetsDir: nonEmptyEnv(overrides.assetsDir) ?? nonEmptyEnv(env.POB2_ASSETS_DIR),
+    metaDir: nonEmptyEnv(overrides.metaDir) ?? nonEmptyEnv(env.POB2_META_FIXTURE_DIR),
+    bricksPath:
+      nonEmptyEnv(overrides.bricksPath) ?? nonEmptyEnv(env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]),
     poolSize,
     maxQueueDepth,
     requestTimeoutMs,

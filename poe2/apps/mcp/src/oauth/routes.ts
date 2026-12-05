@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { SlidingWindowRateLimiter } from "../http/rate_limit.js";
-import type { ExtraHttpRouteHandler } from "../http/server.js";
+import { type ExtraHttpRouteHandler, HTTP_SECURITY_HEADERS } from "../http/server.js";
 import {
   CimdError,
   isCimdClientId,
@@ -21,7 +21,6 @@ import {
   parseFormOrJsonBody,
   readCookieValue,
   renderProviderSelectorPage,
-  SECURITY_HEADERS,
   writeOAuthHtml,
   writeOAuthJson,
   writeOAuthRedirect,
@@ -48,7 +47,7 @@ const ONE_MINUTE_MS = 60 * 1_000;
 const ONE_HOUR_MS = 60 * 60 * 1_000;
 
 function writeCorsPreflight(res: ServerResponse): void {
-  res.writeHead(204, { ...SECURITY_HEADERS, ...OAUTH_CORS_HEADERS });
+  res.writeHead(204, { ...HTTP_SECURITY_HEADERS, ...OAUTH_CORS_HEADERS });
   res.end();
 }
 
@@ -167,32 +166,7 @@ async function handleAuthorize(
 
   const providerList = [...deps.providers.values()];
   const isHttps = deps.config.publicUrl.startsWith("https://");
-
-  if (providerList.length === 1 && providerList[0] !== undefined) {
-    const provider = providerList[0];
-    const pkce = provider.requiresPkce ? generatePkcePair() : null;
-    const session = deps.store.createUpstreamSession({
-      provider: provider.name,
-      clientId: client.clientId,
-      redirectUri,
-      codeChallenge,
-      codeChallengeMethod,
-      resource,
-      scope,
-      state,
-      ...(pkce !== null ? { pkceVerifier: pkce.verifier } : {}),
-      nowMs,
-    });
-    const upstreamUrl = provider.buildAuthorizationUrl({
-      state: session.nonce,
-      redirectUri: `${deps.config.publicUrl}/oauth/callback/${provider.name}`,
-      ...(pkce !== null ? { codeChallenge: pkce.challenge } : {}),
-    });
-    writeOAuthRedirect(res, upstreamUrl, {
-      "Set-Cookie": buildBindingSetCookie(session.cookieToken, isHttps),
-    });
-    return;
-  }
+  const redirectOrigin = new URL(redirectUri).origin;
 
   const session = deps.store.createUpstreamSession({
     provider: "pending",
@@ -207,40 +181,41 @@ async function handleAuthorize(
   });
   const html = renderProviderSelectorPage({
     clientName: client.clientName,
+    clientId: client.clientId,
+    redirectOrigin,
     nonce: session.nonce,
     providers: providerList.map((p) => p.name),
   });
-  writeOAuthHtml(res, 200, html, {
-    "Set-Cookie": buildBindingSetCookie(session.cookieToken, isHttps),
-  });
+  writeOAuthHtml(
+    res,
+    200,
+    html,
+    providerList.map((p) => p.authorizeOrigin),
+    {
+      "Set-Cookie": buildBindingSetCookie(session.cookieToken, isHttps),
+    },
+  );
 }
 
 async function handleProviderLogin(
   req: IncomingMessage,
   res: ServerResponse,
   deps: OAuthRouteDependencies,
-  method: string,
   nowMs: number,
 ): Promise<void> {
   let nonce = "";
   let providerNameRaw = "";
-  if (method === "POST") {
-    try {
-      const form = await parseFormOrJsonBody(req, OAUTH_BODY_MAX_BYTES);
-      nonce = (form.get("nonce") ?? "").trim();
-      providerNameRaw = (form.get("provider") ?? "").trim().toLowerCase();
-    } catch (err) {
-      if (err instanceof HttpBodyTooLargeError) {
-        writeOAuthJson(res, 413, { error: "invalid_request" });
-        return;
-      }
-      writeOAuthJson(res, 400, { error: "invalid_request" });
+  try {
+    const form = await parseFormOrJsonBody(req, OAUTH_BODY_MAX_BYTES);
+    nonce = (form.get("nonce") ?? "").trim();
+    providerNameRaw = (form.get("provider") ?? "").trim().toLowerCase();
+  } catch (err) {
+    if (err instanceof HttpBodyTooLargeError) {
+      writeOAuthJson(res, 413, { error: "invalid_request" });
       return;
     }
-  } else {
-    const url = new URL(req.url ?? "/oauth/login", deps.config.publicUrl);
-    nonce = (url.searchParams.get("nonce") ?? "").trim();
-    providerNameRaw = (url.searchParams.get("provider") ?? "").trim().toLowerCase();
+    writeOAuthJson(res, 400, { error: "invalid_request" });
+    return;
   }
 
   const cookieToken = readCookieValue(req, LOGIN_BINDING_COOKIE_NAME);
@@ -358,7 +333,15 @@ async function handleUpstreamCallback(
   }
 
   if (!isAllowedUpstreamUser(identity, deps.config.allowedUsers)) {
-    redirectErr("access_denied", "User account is not permitted on this MCP server.");
+    writeOAuthJson(
+      res,
+      403,
+      {
+        error: "access_denied",
+        error_description: "User account is not permitted on this MCP server.",
+      },
+      clearCookie,
+    );
     return;
   }
 
@@ -481,8 +464,8 @@ export function createOAuthRouteHandler(deps: OAuthRouteDependencies): ExtraHttp
     }
 
     if (pathname === "/oauth/login") {
-      if (method !== "POST" && method !== "GET") {
-        writeOAuthJson(res, 405, { error: "method_not_allowed" }, { Allow: "GET, POST" });
+      if (method !== "POST") {
+        writeOAuthJson(res, 405, { error: "method_not_allowed" }, { Allow: "POST" });
         return true;
       }
       const limit = oauthLimiter.consume(clientIp, nowMs);
@@ -490,7 +473,7 @@ export function createOAuthRouteHandler(deps: OAuthRouteDependencies): ExtraHttp
         writeRateLimited(res, limit.retryAfterSec);
         return true;
       }
-      await handleProviderLogin(req, res, deps, method, nowMs);
+      await handleProviderLogin(req, res, deps, nowMs);
       return true;
     }
 

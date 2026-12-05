@@ -4,34 +4,26 @@
 // ============================================================================
 
 export {
-  type BridgeClientWorkerOptions,
   createBridgeClientWorkerAdapter,
   createBuildSourceResolver,
-  type ExtractedBuildNotesFallback,
   ensureCodeAndXml,
   extractNotesFromXmlFallback,
-  type FullBuildResolutionOptions,
   parseBuildInfoFromXml,
   resolveFullPoe2BuildSource,
 } from "./bridge_adapter.js";
 export {
-  type AugmentPostLoadFixupsResult,
   augmentPostLoadFixups,
-  type BondedNonShamanFixup,
   type BridgeLoadClient,
   type BridgeLoadWithFixupsResult,
   buildLoadFixupExtras,
   computeTreeDisconnectedFixup,
   detectNonShamanBondedFromXml,
-  exportPostFixupCode,
   mergeUniqueWarnings,
   runBridgeLoadWithFixups,
-  type TreeDisconnectedFixup,
 } from "./load_fixups.js";
 export {
   cxToCraftPriceBook,
   findRepoSsotFile,
-  type LoadJackpotWhitelistFileOptions,
   loadCraftEngineFromDir,
   loadCraftJackpotWhitelistFromFile,
   loadRelicPoolFromFile,
@@ -46,7 +38,6 @@ export {
   type AnalyzerWorker,
   createInMemorySlotHistory,
   createTransportWorkerAdapter,
-  type InMemorySlotHistory,
   makeNoOpError,
   roundTo,
   type SlotHistoryAdapter,
@@ -108,7 +99,6 @@ export {
 // ============================================================================
 
 export {
-  type BuildSourceResolver,
   compareBuilds,
   diffBuilds,
   diffBuildXmls,
@@ -130,6 +120,7 @@ export {
 // CoW `what-if` (`equip | tree | skill | config | apply`) + #TG-TS3 `POE2-NO-OP`
 // ============================================================================
 
+export type { WhatIfMutationSpec } from "./what_if/spec.js";
 export {
   parseConfigValue,
   runWhatIf,

@@ -28,65 +28,93 @@ import {
 import { type McpToolContext, resolveMcpAssetsDataDir } from "./types.js";
 
 const REALM_ENUM = z.enum(["intl", "tw", "cn"]);
+const METRIC_ENUM = z.enum([
+  "CombinedDPS",
+  "TotalDPS",
+  "FullDPS",
+  "TotalEHP",
+  "Life",
+  "EnergyShield",
+  "Spirit",
+]);
+const MAX_MCP_CRAFT_SIMS = 1_000 as const;
 
 const CRAFT_AND_ITEM_SCHEMA = z.discriminatedUnion("mode", [
-  z.object({
-    mode: z.literal("item_inspect"),
-    item_text: z.string().min(1).describe("Raw PoE2 item text (EN, TW, or CN)."),
-    base: z.string().min(1).optional(),
-    ilvl: z.number().int().min(1).max(100).optional(),
-  }),
-  z.object({
-    mode: z.literal("craft_inspect"),
-    base: z.string().min(1).describe("PoE2 base item name (EN or ZH)."),
-    ilvl: z.number().int().min(1).max(100).optional(),
-    lever: z.string().min(1).optional(),
-  }),
-  z.object({
-    mode: z.literal("craft_odds"),
-    base: z.string().min(1).describe("PoE2 base item name (EN or ZH)."),
-    ilvl: z.number().int().min(1).max(100).optional(),
-    want: z.array(z.string().min(1)).min(1).describe("Target modifiers to compute hit odds for."),
-    item_text: z.string().min(1).optional(),
-    lever: z.string().min(1).optional(),
-    omens: z.array(z.string().min(1)).optional(),
-  }),
-  z.object({
-    mode: z.literal("craft_plan_v2"),
-    base: z.string().min(1).describe("PoE2 base item name."),
-    ilvl: z.number().int().min(1).max(100).optional(),
-    want: z.array(z.string().min(1)).min(1).describe("Must-have target modifiers."),
-    buy_price: z.number().min(0).optional().describe("Optional finished item buyout price in Ex."),
-    base_cost: z.number().min(0).optional().describe("Optional clean base cost in Ex."),
-    sims: z.number().int().min(20).max(10_000).optional(),
-    seed: z.number().int().optional(),
-    realm: REALM_ENUM.optional(),
-  }),
-  z.object({
-    mode: z.literal("craft_next_v2"),
-    item_text: z.string().min(1).describe("Current PoE2 item clipboard text."),
-    want: z.array(z.string().min(1)).min(1).describe("Must-have target modifiers."),
-    ilvl: z.number().int().min(1).max(100).optional(),
-    buy_price: z.number().min(0).optional(),
-    sims: z.number().int().min(20).max(10_000).optional(),
-    seed: z.number().int().optional(),
-    realm: REALM_ENUM.optional(),
-  }),
-  z.object({
-    mode: z.literal("instill_rank"),
-    build_id: z.string().min(1).describe("Cached PoE2 build_id."),
-    limit: z.number().int().min(1).max(30).optional(),
-    metric: z.string().min(1).optional(),
-    max_budget_ex: z.number().min(0).optional(),
-  }),
-  z.object({
-    mode: z.literal("rune_rank"),
-    build_id: z.string().min(1).describe("Cached PoE2 build_id."),
-    slot: z.string().min(1).optional().describe("Target equipment slot (default Weapon 1)."),
-    limit: z.number().int().min(1).max(30).optional(),
-    metric: z.string().min(1).optional(),
-    max_budget_ex: z.number().min(0).optional(),
-  }),
+  z
+    .object({
+      mode: z.literal("item_inspect"),
+      item_text: z.string().min(1).describe("Raw PoE2 item text (EN, TW, or CN)."),
+      base: z.string().min(1).optional(),
+      ilvl: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("craft_inspect"),
+      base: z.string().min(1).describe("PoE2 base item name (EN or ZH)."),
+      ilvl: z.number().int().min(1).max(100).optional(),
+      lever: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("craft_odds"),
+      base: z.string().min(1).describe("PoE2 base item name (EN or ZH)."),
+      ilvl: z.number().int().min(1).max(100).optional(),
+      want: z.array(z.string().min(1)).min(1).describe("Target modifiers to compute hit odds for."),
+      item_text: z.string().min(1).optional(),
+      lever: z.string().min(1).optional(),
+      omens: z.array(z.string().min(1)).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("craft_plan_v2"),
+      base: z.string().min(1).describe("PoE2 base item name."),
+      ilvl: z.number().int().min(1).max(100).optional(),
+      want: z.array(z.string().min(1)).min(1).describe("Must-have target modifiers."),
+      buy_price: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("Optional finished item buyout price in Ex."),
+      base_cost: z.number().min(0).optional().describe("Optional clean base cost in Ex."),
+      sims: z.number().int().min(20).max(MAX_MCP_CRAFT_SIMS).optional(),
+      seed: z.number().int().optional(),
+      realm: REALM_ENUM.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("craft_next_v2"),
+      item_text: z.string().min(1).describe("Current PoE2 item clipboard text."),
+      want: z.array(z.string().min(1)).min(1).describe("Must-have target modifiers."),
+      ilvl: z.number().int().min(1).max(100).optional(),
+      buy_price: z.number().min(0).optional(),
+      sims: z.number().int().min(20).max(MAX_MCP_CRAFT_SIMS).optional(),
+      seed: z.number().int().optional(),
+      realm: REALM_ENUM.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("instill_rank"),
+      build_id: z.string().min(1).describe("Cached PoE2 build_id."),
+      limit: z.number().int().min(1).max(30).optional(),
+      metric: METRIC_ENUM.optional(),
+      max_budget_ex: z.number().min(0).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("rune_rank"),
+      build_id: z.string().min(1).describe("Cached PoE2 build_id."),
+      slot: z.string().min(1).optional().describe("Target equipment slot (default Weapon 1)."),
+      limit: z.number().int().min(1).max(30).optional(),
+      metric: METRIC_ENUM.optional(),
+      max_budget_ex: z.number().min(0).optional(),
+    })
+    .strict(),
 ]);
 
 type CraftAndItemArgs = z.infer<typeof CRAFT_AND_ITEM_SCHEMA>;

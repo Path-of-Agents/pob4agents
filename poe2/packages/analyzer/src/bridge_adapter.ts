@@ -217,6 +217,7 @@ export function createBridgeClientWorkerAdapter(
 export interface FullBuildResolutionOptions {
   readonly engineDir?: string | undefined;
   readonly buildsDirs?: readonly string[] | undefined;
+  readonly disableLocalBuilds?: boolean | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly proxy?: string | undefined;
   readonly offline?: boolean | undefined;
@@ -242,13 +243,16 @@ export async function resolveFullPoe2BuildSource(
     );
   }
 
-  // Handle @file shorthand cleanly if passed directly via RPC.
+  // Handle @file shorthand cleanly if passed directly via local CLI/daemon RPC.
   const effectiveSource =
-    trimmed.startsWith("@") && trimmed.length > 1 ? trimmed.slice(1).trim() : trimmed;
+    options.disableLocalBuilds !== true && trimmed.startsWith("@") && trimmed.length > 1
+      ? trimmed.slice(1).trim()
+      : trimmed;
 
   try {
     return await resolvePoe2BuildSource(effectiveSource, {
       engineDir: options.engineDir,
+      disableLocalBuilds: options.disableLocalBuilds,
       env: options.env,
       proxy: options.proxy,
       offline: options.offline,
@@ -266,6 +270,9 @@ export async function resolveFullPoe2BuildSource(
     ) {
       throw err;
     }
+    if (options.disableLocalBuilds === true) {
+      throw err;
+    }
     const isUrlLike = /^https?:\/\/|^pob2?:\/\//i.test(effectiveSource);
     const isXmlLike = effectiveSource.startsWith("<");
     if (
@@ -277,6 +284,7 @@ export async function resolveFullPoe2BuildSource(
       try {
         const local = importLocalPob2Build(effectiveSource, {
           buildsDirs: options.buildsDirs,
+          disableLocalBuilds: options.disableLocalBuilds,
           env: options.env,
           platform: options.platform,
         });

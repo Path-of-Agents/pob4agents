@@ -90,7 +90,14 @@ async function startMockUpstreamIdP(): Promise<MockUpstreamServer> {
         return;
       }
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ sub: "sub-9999", email: "bob@example.com", name: "Bob Exile" }));
+      res.end(
+        JSON.stringify({
+          sub: "sub-9999",
+          email: "bob@example.com",
+          email_verified: true,
+          name: "Bob Exile",
+        }),
+      );
       return;
     }
     res.writeHead(404);
@@ -289,11 +296,24 @@ async function runCompleteOAuthLogin(params: {
   assert.equal(authRes.status, 200);
   const csp = authRes.headers.get("content-security-policy") ?? "";
   assert.ok(csp.includes("default-src 'none'"));
+  // P0-4: CSP form-action whitelists exact enabled upstream origin without wildcard '*'.
+  assert.ok(csp.includes(`form-action 'self' ${new URL(params.idp.url).origin}`));
+  assert.ok(!csp.includes("*"));
   const cookie = extractCookiePair(authRes);
   assert.ok(cookie.startsWith("pob2_mcp_oauth_bind="));
 
   const html = await authRes.text();
+  // P1-1: Consent page displays escaped clientId and redirectUri origin.
+  assert.ok(html.includes(params.clientId));
+  assert.ok(html.includes(new URL(params.redirectUri).origin));
   const nonce = extractHiddenInput(html, "nonce");
+
+  // P0-4: GET /oauth/login is rejected with 405 Method Not Allowed.
+  const getLogin = await fetch(
+    `${params.serverUrl}/oauth/login?nonce=${encodeURIComponent(nonce)}&provider=${params.provider}`,
+    { redirect: "manual", headers: { cookie } },
+  );
+  assert.equal(getLogin.status, 405);
 
   const loginRes = await fetch(`${params.serverUrl}/oauth/login`, {
     method: "POST",
@@ -361,6 +381,8 @@ async function startOAuthWiredServer(params: {
   readonly trustProxy?: "none" | "cloudflare" | undefined;
   readonly rateLimitMcpPerMin?: number | undefined;
   readonly rateLimitDcrPerHour?: number | undefined;
+  readonly enableGoogle?: boolean | undefined;
+  readonly allowedUsers?: readonly string[] | undefined;
 }): Promise<{ readonly server: RunningMcpHttpServer; closeAll(): Promise<void> }> {
   // Reserve a free loopback port so canonical publicUrl matches the listening port.
   const probe = http.createServer();
@@ -382,12 +404,16 @@ async function startOAuthWiredServer(params: {
     },
     {},
   );
+  const enableGoogle = params.enableGoogle !== false;
   const oauthConfig = loadOAuthServerConfig(
     {
       publicUrl,
       allowHttpLoopback: true,
       github: { clientId: "gh-test-id", clientSecret: "gh-test-secret" },
-      google: { clientId: "goog-test-id", clientSecret: "goog-test-secret" },
+      ...(enableGoogle
+        ? { google: { clientId: "goog-test-id", clientSecret: "goog-test-secret" } }
+        : {}),
+      ...(params.allowedUsers !== undefined ? { allowedUsers: params.allowedUsers } : {}),
       rateLimitDcrPerHour: params.rateLimitDcrPerHour ?? 10,
     },
     {},
@@ -604,6 +630,12 @@ describe("OAuth 2.1 end-to-end flow, cross-tenant isolation, and rate limiting",
         idp,
       });
       assert.ok(idp.lastGoogleCodeChallenge !== null && idp.lastGoogleCodeVerifier !== null);
+      // P2-6: Cryptographically verify SHA256(code_verifier) === code_challenge sent to Google.
+      const expectedGoogleChallenge = crypto
+        .createHash("sha256")
+        .update(idp.lastGoogleCodeVerifier, "ascii")
+        .digest("base64url");
+      assert.equal(expectedGoogleChallenge, idp.lastGoogleCodeChallenge);
 
       const bobProbe = await fetch(`${baseUrl}/mcp`, {
         method: "POST",
@@ -774,6 +806,87 @@ describe("OAuth 2.1 end-to-end flow, cross-tenant isolation, and rate limiting",
       await idp.close();
       fs.rmSync(dirNone, { recursive: true, force: true });
       fs.rmSync(dirCf, { recursive: true, force: true });
+    }
+  });
+
+  it("renders mandatory consent page for single-IdP GitHub and enforces allowedUsers allowlist with 403", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-single-idp-"));
+    const idp = await startMockUpstreamIdP();
+    const wiredAllow = await startOAuthWiredServer({
+      dataDir: dir,
+      idp,
+      enableGoogle: false,
+      allowedUsers: ["github:4242"],
+    });
+    const dirDeny = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-allow-deny-"));
+    const wiredDeny = await startOAuthWiredServer({
+      dataDir: dirDeny,
+      idp,
+      enableGoogle: false,
+      allowedUsers: ["github:999999"],
+    });
+
+    try {
+      const redirectUri = "https://client.example.com/cb";
+      const dcrAllow = parseJsonRecord(
+        await (
+          await fetch(`${wiredAllow.server.url}/oauth/register`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ client_name: "Solo Client", redirect_uris: [redirectUri] }),
+          })
+        ).text(),
+      );
+      const allowClientId = readOptionalString(dcrAllow, "client_id") ?? "";
+      // P1-1: Single-IdP still renders 200 HTML consent page (verified inside runCompleteOAuthLogin) and allows github:4242.
+      const loginOk = await runCompleteOAuthLogin({
+        serverUrl: wiredAllow.server.url,
+        clientId: allowClientId,
+        redirectUri,
+        provider: "github",
+        state: "single-idp-state",
+        resource: `${wiredAllow.server.url}/mcp`,
+        idp,
+      });
+      assert.ok(loginOk.accessToken.length >= 32);
+
+      // P1-2: Unlisted user receives HTTP 403 at callback.
+      const dcrDeny = parseJsonRecord(
+        await (
+          await fetch(`${wiredDeny.server.url}/oauth/register`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ client_name: "Deny Client", redirect_uris: [redirectUri] }),
+          })
+        ).text(),
+      );
+      const denyClientId = readOptionalString(dcrDeny, "client_id") ?? "";
+      const pkce = makePkce();
+      const authRes = await fetch(
+        `${wiredDeny.server.url}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(denyClientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${encodeURIComponent(pkce.challenge)}&code_challenge_method=S256&state=deny-test`,
+        { redirect: "manual" },
+      );
+      assert.equal(authRes.status, 200);
+      const cookie = extractCookiePair(authRes);
+      const nonce = extractHiddenInput(await authRes.text(), "nonce");
+      const loginRes = await fetch(`${wiredDeny.server.url}/oauth/login`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+        body: new URLSearchParams({ nonce, provider: "github" }).toString(),
+      });
+      assert.equal(loginRes.status, 302);
+      const cbDenied = await fetch(
+        `${wiredDeny.server.url}/oauth/callback/github?code=ok&state=${encodeURIComponent(nonce)}`,
+        { redirect: "manual", headers: { cookie } },
+      );
+      assert.equal(cbDenied.status, 403);
+    } finally {
+      await wiredAllow.closeAll();
+      await wiredDeny.closeAll();
+      await idp.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dirDeny, { recursive: true, force: true });
     }
   });
 });

@@ -8,7 +8,7 @@ import {
   refreshSlotRedTextGate,
   runBridgeLoadWithFixups,
 } from "@pob4agents/analyzer";
-import { BridgeClient } from "@pob4agents/lua-bridge";
+import { BridgeClient, type EngineCaller } from "@pob4agents/lua-bridge";
 import { McpGuardError } from "../security.js";
 import type { CachedBuildRecord } from "./build_cache.js";
 
@@ -56,6 +56,7 @@ interface WorkerSlot {
   readonly worker: McpEngineWorker;
   loadedBuildKey: string | null;
   busy: boolean;
+  retired: boolean;
 }
 
 interface PendingWaiter {
@@ -90,11 +91,113 @@ function buildTenantBuildKey(cached: CachedBuildRecord): string {
   return `${cached.userId}\0${cached.buildId}`;
 }
 
+function createLeaseAbortedError(): McpGuardError {
+  return new McpGuardError(
+    "POE2-REQUEST-TIMEOUT",
+    "PoE2 engine lease was aborted after timeout; subsequent RPCs on this lease are blocked.",
+  );
+}
+
+function createLeasedAnalyzerWorker(raw: AnalyzerWorker, isAborted: () => boolean): AnalyzerWorker {
+  const assertActive = (): void => {
+    if (isAborted()) {
+      throw createLeaseAbortedError();
+    }
+  };
+
+  return {
+    slotName: raw.slotName,
+    get lastGoodCode() {
+      return raw.lastGoodCode;
+    },
+    set lastGoodCode(val: string | null) {
+      if (!isAborted()) {
+        raw.lastGoodCode = val;
+      }
+    },
+    get hasLoadedBuild() {
+      return raw.hasLoadedBuild;
+    },
+    set hasLoadedBuild(val: boolean) {
+      if (!isAborted()) {
+        raw.hasLoadedBuild = val;
+      }
+    },
+    get pobVersion() {
+      return raw.pobVersion;
+    },
+    ...(raw.engineDir !== undefined ? { engineDir: raw.engineDir } : {}),
+    ...(raw.slotHistory !== undefined ? { slotHistory: raw.slotHistory } : {}),
+    isAlive() {
+      return !isAborted() && raw.isAlive();
+    },
+    getGeneration() {
+      return raw.getGeneration();
+    },
+    getRequestCount() {
+      return raw.getRequestCount();
+    },
+    getCaps() {
+      return raw.getCaps();
+    },
+    async call(method, params, timeoutMs) {
+      assertActive();
+      const res = await raw.call(method, params, timeoutMs);
+      assertActive();
+      return res;
+    },
+    ...(raw.callBatch !== undefined
+      ? {
+          callBatch: (async (calls, timeoutMs) => {
+            assertActive();
+            const res = await raw.callBatch?.(calls, timeoutMs);
+            assertActive();
+            return res ?? [];
+          }) satisfies NonNullable<AnalyzerWorker["callBatch"]>,
+        }
+      : {}),
+    ...(raw.getEngineDiagnostics !== undefined
+      ? {
+          async getEngineDiagnostics() {
+            assertActive();
+            const res = await raw.getEngineDiagnostics?.();
+            assertActive();
+            return res ?? {};
+          },
+        }
+      : {}),
+  };
+}
+
+function createLeasedLoadClient(raw: BridgeLoadClient, isAborted: () => boolean): BridgeLoadClient {
+  const call: EngineCaller = async (method, params) => {
+    if (isAborted()) {
+      throw createLeaseAbortedError();
+    }
+    const res = await raw.call(method, params);
+    if (isAborted()) {
+      throw createLeaseAbortedError();
+    }
+    return res;
+  };
+  return {
+    call,
+    getCaps() {
+      return raw.getCaps();
+    },
+    recordLoadedBuild(code) {
+      if (!isAborted()) {
+        raw.recordLoadedBuild(code);
+      }
+    },
+  };
+}
+
 /**
  * Bounded in-process LuaJIT bridge pool for multi-tenant MCP serving.
  * Caps concurrency (`poolSize`, default 1), enforces bounded queue depth (`POE2-POOL-BUSY`),
- * applies per-request timeout熔断 (`POE2-REQUEST-TIMEOUT`), and avoids redundant reloads when
- * consecutive requests target the same `(userId, buildId)`.
+ * aborts and permanently retires timed-out leases (`POE2-REQUEST-TIMEOUT`) so zombie coroutines
+ * can never interleave RPCs with subsequent tenants, and skips redundant reloads on same-build calls.
  */
 export class McpEnginePool {
   private readonly poolSize: number;
@@ -131,6 +234,33 @@ export class McpEnginePool {
     };
   }
 
+  private createFreshSlot(): WorkerSlot {
+    this.workerSeq += 1;
+    const workerId = `mcp-worker-${this.workerSeq}`;
+    const slot: WorkerSlot = {
+      workerId,
+      worker: this.workerFactory(workerId),
+      loadedBuildKey: null,
+      busy: true,
+      retired: false,
+    };
+    this.slots.push(slot);
+    return slot;
+  }
+
+  private retireSlot(slot: WorkerSlot): void {
+    if (slot.retired) {
+      return;
+    }
+    slot.retired = true;
+    slot.loadedBuildKey = null;
+    const idx = this.slots.indexOf(slot);
+    if (idx >= 0) {
+      this.slots.splice(idx, 1);
+    }
+    void slot.worker.close().catch(() => {});
+  }
+
   private acquireSlot(): Promise<WorkerSlot> {
     if (this.closed) {
       return Promise.reject(
@@ -138,22 +268,14 @@ export class McpEnginePool {
       );
     }
     for (const slot of this.slots) {
-      if (!slot.busy) {
+      if (!slot.busy && !slot.retired) {
         slot.busy = true;
         this.activeCount += 1;
         return Promise.resolve(slot);
       }
     }
     if (this.slots.length < this.poolSize) {
-      this.workerSeq += 1;
-      const workerId = `mcp-worker-${this.workerSeq}`;
-      const slot: WorkerSlot = {
-        workerId,
-        worker: this.workerFactory(workerId),
-        loadedBuildKey: null,
-        busy: true,
-      };
-      this.slots.push(slot);
+      const slot = this.createFreshSlot();
       this.activeCount += 1;
       return Promise.resolve(slot);
     }
@@ -171,6 +293,17 @@ export class McpEnginePool {
   }
 
   private releaseSlot(slot: WorkerSlot): void {
+    if (slot.retired || !slot.worker.isAlive()) {
+      this.retireSlot(slot);
+      const next = this.waiters.shift();
+      if (next !== undefined && !this.closed && this.slots.length < this.poolSize) {
+        next.resolve(this.createFreshSlot());
+        return;
+      }
+      this.activeCount = Math.max(0, this.activeCount - 1);
+      return;
+    }
+
     const next = this.waiters.shift();
     if (next !== undefined && !this.closed) {
       next.resolve(slot);
@@ -180,14 +313,24 @@ export class McpEnginePool {
     this.activeCount = Math.max(0, this.activeCount - 1);
   }
 
-  private async runWithTimeout<T>(slot: WorkerSlot, fn: () => Promise<T>): Promise<T> {
+  private async runLeaseWithTimeout<T>(
+    slot: WorkerSlot,
+    fn: (lease: {
+      readonly analyzerWorker: AnalyzerWorker;
+      readonly loadClient: BridgeLoadClient;
+      readonly isAborted: () => boolean;
+    }) => Promise<T>,
+  ): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
-    let timedOut = false;
+    let leaseAborted = false;
+    const isAborted = (): boolean => leaseAborted;
+    const leasedAnalyzer = createLeasedAnalyzerWorker(slot.worker.analyzerWorker, isAborted);
+    const leasedLoader = createLeasedLoadClient(slot.worker.loadClient, isAborted);
+
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        timedOut = true;
-        slot.loadedBuildKey = null;
-        void slot.worker.close().catch(() => {});
+        leaseAborted = true;
+        this.retireSlot(slot);
         reject(
           new McpGuardError(
             "POE2-REQUEST-TIMEOUT",
@@ -197,11 +340,19 @@ export class McpEnginePool {
       }, this.requestTimeoutMs);
     });
 
+    const workPromise = fn({
+      analyzerWorker: leasedAnalyzer,
+      loadClient: leasedLoader,
+      isAborted,
+    });
+    // Suppress unhandled rejection if the aborted zombie coroutine rejects after timeout.
+    workPromise.catch(() => {});
+
     try {
-      return await Promise.race([fn(), timeoutPromise]);
+      return await Promise.race([workPromise, timeoutPromise]);
     } catch (err) {
-      if (timedOut) {
-        slot.loadedBuildKey = null;
+      if (leaseAborted) {
+        this.retireSlot(slot);
       }
       throw err;
     } finally {
@@ -213,8 +364,6 @@ export class McpEnginePool {
 
   /**
    * Import and calibrate a fresh build on a pooled worker (used by `poe2_import_build`).
-   * Caller receives the post-fixup result and caches it; `loadedBuildKey` is bound via `bindLoadedBuild`
-   * if desired or stays ready for the newly issued build ID.
    */
   async importBuild(
     resolvedCode: string,
@@ -226,22 +375,24 @@ export class McpEnginePool {
   }> {
     const slot = await this.acquireSlot();
     try {
-      return await this.runWithTimeout(slot, async () => {
-        slot.loadedBuildKey = null;
-        const loadResult = await runBridgeLoadWithFixups(
-          slot.worker.loadClient,
-          resolvedCode,
-          resolvedXml,
-        );
-        const cached = onLoaded !== undefined ? onLoaded(loadResult) : null;
-        if (cached !== null) {
-          slot.loadedBuildKey = buildTenantBuildKey(cached);
-          await refreshSlotRedTextGate(cached.redTextState, slot.worker.analyzerWorker).catch(() =>
-            markSlotRedTextProbeDegraded(cached.redTextState),
-          );
-        }
-        return { loadResult, cached };
-      });
+      return await this.runLeaseWithTimeout(
+        slot,
+        async ({ analyzerWorker, loadClient, isAborted }) => {
+          slot.loadedBuildKey = null;
+          const loadResult = await runBridgeLoadWithFixups(loadClient, resolvedCode, resolvedXml);
+          if (isAborted()) {
+            throw createLeaseAbortedError();
+          }
+          const cached = onLoaded !== undefined ? onLoaded(loadResult) : null;
+          if (cached !== null) {
+            slot.loadedBuildKey = buildTenantBuildKey(cached);
+            await refreshSlotRedTextGate(cached.redTextState, analyzerWorker).catch(() =>
+              markSlotRedTextProbeDegraded(cached.redTextState),
+            );
+          }
+          return { loadResult, cached };
+        },
+      );
     } catch (err) {
       slot.loadedBuildKey = null;
       throw err;
@@ -262,22 +413,30 @@ export class McpEnginePool {
     const slot = await this.acquireSlot();
     const targetKey = buildTenantBuildKey(cached);
     try {
-      return await this.runWithTimeout(slot, async () => {
-        if (slot.loadedBuildKey !== targetKey || !slot.worker.isAlive()) {
-          slot.loadedBuildKey = null;
-          await runBridgeLoadWithFixups(slot.worker.loadClient, cached.code, cached.xml);
-          slot.loadedBuildKey = targetKey;
-          await refreshSlotRedTextGate(cached.redTextState, slot.worker.analyzerWorker).catch(() =>
-            markSlotRedTextProbeDegraded(cached.redTextState),
-          );
-        }
-        const result = await fn(slot.worker.analyzerWorker);
-        if (options.verifyCleanResult !== undefined && !options.verifyCleanResult(result)) {
-          // Non-destructive safeguard: force clean reload on the next request if restore was not verified.
-          slot.loadedBuildKey = null;
-        }
-        return result;
-      });
+      return await this.runLeaseWithTimeout(
+        slot,
+        async ({ analyzerWorker, loadClient, isAborted }) => {
+          if (slot.loadedBuildKey !== targetKey || !slot.worker.isAlive()) {
+            slot.loadedBuildKey = null;
+            await runBridgeLoadWithFixups(loadClient, cached.code, cached.xml);
+            if (isAborted()) {
+              throw createLeaseAbortedError();
+            }
+            slot.loadedBuildKey = targetKey;
+            await refreshSlotRedTextGate(cached.redTextState, analyzerWorker).catch(() =>
+              markSlotRedTextProbeDegraded(cached.redTextState),
+            );
+          }
+          const result = await fn(analyzerWorker);
+          if (isAborted()) {
+            throw createLeaseAbortedError();
+          }
+          if (options.verifyCleanResult !== undefined && !options.verifyCleanResult(result)) {
+            slot.loadedBuildKey = null;
+          }
+          return result;
+        },
+      );
     } catch (err) {
       slot.loadedBuildKey = null;
       throw err;
@@ -293,6 +452,7 @@ export class McpEnginePool {
       w?.reject(new McpGuardError("POE2-ENGINE-UNAVAILABLE", "PoE2 engine pool closed."));
     }
     const closers = this.slots.map((slot) => {
+      slot.retired = true;
       slot.loadedBuildKey = null;
       return slot.worker.close().catch(() => {});
     });
