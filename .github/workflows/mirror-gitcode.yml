@@ -1,7 +1,8 @@
 name: Mirror to GitCode
-# The run name carries the tag: release-poe2.yml finds the run it dispatched by this title, so a
-# replaced or failed mirror run fails that release instead of passing silently.
-run-name: Mirror ${{ inputs.tag || github.ref_name }}
+# The run name carries the tag and the caller's request id (its own run id when unset), so
+# release-poe2.yml can find the exact run it dispatched and fail that release when the mirror is
+# replaced, fails, or never runs.
+run-name: Mirror ${{ inputs.tag || github.ref_name }} ${{ inputs.request_id || github.run_id }}
 
 on:
   push:
@@ -23,6 +24,10 @@ on:
         description: "Parallel per-asset transfers: 1..6, clamped; 1 is strictly sequential"
         required: false
         default: "3"
+      request_id:
+        description: "Correlation token for the dispatcher; only used in the run name"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -44,8 +49,13 @@ jobs:
         id: check_secret
         env:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
           if [ -z "${GITCODE_TOKEN:-}" ]; then
+            if [ -n "${REQUESTED_TAG:-}" ]; then
+              echo "::error::GITCODE_TOKEN is not configured, so the requested release ${REQUESTED_TAG} cannot be mirrored."
+              exit 1
+            fi
             echo "GITCODE_TOKEN secret is not configured; skipping GitCode mirror."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else

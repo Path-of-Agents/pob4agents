@@ -612,6 +612,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.prepare.outputs.tag }}
+      # Unique per dispatch attempt, so a re-run never matches the previous attempt's mirror run.
+      REQUEST_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Dispatch mirror-gitcode.yml for $TAG
         # A release published with GITHUB_TOKEN never fires `release: published`, so the GitCode
@@ -621,8 +623,9 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if gh workflow run mirror-gitcode.yml -R "$GH_REPO" --ref main -f tag="$TAG"; then
-              echo "Dispatched the GitCode mirror for $TAG (attempt $attempt)."
+            if gh workflow run mirror-gitcode.yml -R "$GH_REPO" --ref main \
+              -f tag="$TAG" -f request_id="$REQUEST_ID"; then
+              echo "Dispatched the GitCode mirror for $TAG (attempt $attempt, request $REQUEST_ID)."
               exit 0
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -635,12 +638,12 @@ jobs:
 
       - name: Wait for this tag's mirror run to succeed
         # GitHub keeps a single pending run per concurrency group, so the queued tag run can be
-        # replaced by a later mirror run (merging the Scoop PR does exactly that). An accepted
-        # dispatch alone must therefore never pass: wait for the tag's own run, and stay red
-        # unless it actually succeeded.
+        # replaced by a later mirror run (merging the Scoop PR does exactly that), and an accepted
+        # dispatch alone must therefore never pass. The run name carries the request id, so only
+        # this attempt's run matches, and a skipped or failed mirror fails the release.
         run: |
           set -euo pipefail
-          want="Mirror $TAG"
+          want="Mirror $TAG $REQUEST_ID"
           run_id=""
           deadline=$((SECONDS + 300))
           while [ -z "$run_id" ] && [ "$SECONDS" -lt "$deadline" ]; do
