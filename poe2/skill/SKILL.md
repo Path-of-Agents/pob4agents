@@ -53,3 +53,4 @@ pob2 bootstrap [--proxy URL] [--mirror URL] | pob2 update [--check [--cli]] | po
 - I/O、CoW `what-if`、`restoreFallback`、WeGame `warnings`、求解器与沙箱：`references/audit-and-whatif.md`
 - `pob2 item`/`craft`、`0.2.1+` 词级地板、`0.5.5+` 合法性与 `stale-base`：`references/craft-and-items.md`
 - `pob2 trade`（`--ehp-weight`、`securable`、`POB2_*`）与 `pob2 tablet`/圣物：`references/trade-and-tablets.md`
+- 剧情开荒、分阶段天赋与升华、商店正则和 GGG `.build`：[Campaign leveling](references/campaign-leveling.md)
