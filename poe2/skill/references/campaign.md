@@ -4,6 +4,10 @@ If the client language is unknown, ask one question before planning: English, Si
 
 Identify the game version or league, starting class, campaign endpoint, main skills, and restrictions. Prefer the creator's campaign run, leveling notes, PoB, or character snapshots. Distinguish the starter setup, transition, and finished build. Preserve the core gem links when requested, and flag optional gems or upgrades that need more attributes, Spirit, or skill slots.
 
+When asked to recommend a campaign leveling route (开荒路线推荐), search the web for sources that match the requested patch, class, and campaign stage. Prefer creator-authored leveling guides, recorded runs, and linked PoB codes. If adapting a different class or an older patch, say which parts are borrowed and verify the relevant mechanics for the target version. Cite the sources used.
+
+Use PoB4Agents2 (`pob2`) to load the source build or a reconstructed campaign snapshot and verify the adapted route at its transition points. When comparing routes, use matched levels and point budgets and comparable gear. Report observations from guides separately from what the engine measured. Flag mechanics or stages you could not verify.
+
 ## 1. Build and export a staged PoB2 code
 
 Use PoB2 and `pob2` to prepare and evaluate a tree for each campaign stage. Follow the parent skill's diagnostics, data-access, and red-text rules. Deliver a PoB2 import code with clearly named campaign stages. Create separate diagrams or passive-tree links only when explicitly requested. Prefer a connected progression with minimal refunds. Record the character level, gem tiers, and equipment needed at each transition.

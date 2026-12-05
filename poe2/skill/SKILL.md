@@ -22,7 +22,7 @@ description: PoE2 (流放之路2/降临) headless PoB2 (`pob2`): diagnose, what-
    - `rc=1`：`POE2-REQUEST-ERROR`/`POE2-INVALID-ARGS`/`POE2-INVALID-FIELD`/`POE2-NO-BUILD`/`POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`/`POE2-CLI-MIGRATION`；`rc=5` 引擎故障（`status`/`stop`/`bootstrap`）。
 5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
 
-## 2. PoE2 `0.5.5+` / `1.0` 核心铁律
+## 2. PoE2 0.5.5+/1.0 规则
 - **实测唯一真源**：DPS/EHP/抗性/精魂/做装概率必出自 `pob2`，禁估算或套 PoE1。
 - **反 PoE1 脑补**：`pob2 items` 仅含名；未用 `item inspect`/`pob2 ground` 读原文的暗金/新基底（如 `Mageblood`/`Headhunter`/`Runeforged`/`Runemastered`）只列名，禁按 PoE1 或字面脑补。
 - **防御/转化/辅助**：护甲先于元素抗；格挡 50%；偏转；混沌对 ES 2x；流血/中毒穿 ES；两步终态转化；品质=1% MORE；常规辅助（如 Rapid Attacks II）仅同组同族限 1、跨组共用；全构筑限 1 仅血脉辅助（Lineage Support）与全局保留。
@@ -31,7 +31,7 @@ description: PoE2 (流放之路2/降临) headless PoB2 (`pob2`): diagnose, what-
 - **做装**：`T1` 最强；高阶/完美地板（蜕变·增幅 `55/70`，富豪·崇高·混沌 `35/50`）；点金白→4 词稀有；单件 1 `Crafted`（破裂占槽，`Desecrated` 限 1）；无重铸/改造/同化预兆/合成器；`Sanctified` `0.78-1.22x`。
 - **WeGame/Trade2**：WeGame 转述 `warnings`（断连/主技能/非萨满 Bonded/API 缺项）；`trade`/`tablet` 锁 `securable` 禁密语/`--status`；Cookie 用 `POB2_POESESSID`/`POB2_CN_POESESSID`。
 
-## 3. 核心命令速查（`--target` 构筑槽，`--slot` 装备槽）
+## 3. 命令（`--target` 构筑槽，`--slot` 装备槽）
 - 迁移：`uniques->item db`｜`rank-instill->instill rank`｜`what-if <equip|tree|skill|config|apply>`｜`craft --want`。
 ```powershell
 pob2 load <src> [--target main|ref] | pob2 import <src> [--load] [--xml-out f] # --clipboard/@file/-/URL/WeGame
@@ -53,4 +53,4 @@ pob2 bootstrap [--proxy URL] [--mirror URL] | pob2 update [--check [--cli]] | po
 - I/O、CoW `what-if`、`restoreFallback`、WeGame `warnings`、求解器与沙箱：`references/audit-and-whatif.md`
 - `pob2 item`/`craft`、`0.2.1+` 词级地板、`0.5.5+` 合法性与 `stale-base`：`references/craft-and-items.md`
 - `pob2 trade`（`--ehp-weight`、`securable`、`POB2_*`）与 `pob2 tablet`/圣物：`references/trade-and-tablets.md`
-- `references/campaign.md`
+- 开荒路线推荐：读 `references/campaign.md`
