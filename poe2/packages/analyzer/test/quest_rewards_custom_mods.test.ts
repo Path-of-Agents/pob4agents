@@ -288,4 +288,105 @@ describe("auditCampaignQuestRewards customMods accounting and boundary guards", 
     assert.equal(disabledArrayAudit.missingSpiritTotal, 100);
     assert.deepEqual(disabledArrayAudit.missingResists, { Cold: 10, Lightning: 10, Fire: 10 });
   });
+
+  it("handles opposing-sign cancellation across importedQuestStats + customMods and within pure customMods (Qimah Option 7)", () => {
+    const qimahOpt7Full = [
+      "+5% to Fire Resistance",
+      "+5% to Cold Resistance",
+      "+5% to Lightning Resistance",
+      "+5 to Strength",
+      "+5 to Dexterity",
+      "+5 to Intelligence",
+      "15% increased Global Armour, Evasion and Energy Shield",
+      "5% increased Experience Gain",
+      "3% reduced Movement Speed",
+      "20% reduced Presence Area Of Effect",
+      "12% reduced Cooldown Recovery Rate",
+      "5% reduced Attributes",
+    ];
+
+    // M-H2-3 Repro 1: importedQuestStats has Qimah Option 7 + Acts 1-4; customMods adds cancelling "3% increased Movement Speed"
+    const repro1 = auditCampaignQuestRewards(
+      { customMods: "3% increased Movement Speed" },
+      { questMetadata: FULL_QUEST_METADATA, importedQuestStats: qimahOpt7Full },
+    );
+    for (const key of [
+      "questAct 1ClearfellBeira",
+      "questAct 2Spires of DesharSisters of Garukhan Shrine",
+      "questAct 3Jiquani's MachinariumBlackjaw",
+      "questAct 4Eye of HinekoraTribal Medicine",
+      "questAct 4Halls Of The DeadTawhoa's Test",
+      "questAct 4Halls Of The DeadTasalio's Test",
+      "questAct 4Halls Of The DeadNgamahu's Test",
+      "questInterlude 2QimahSeven Pillars",
+    ]) {
+      assert.equal(
+        repro1.missedRewards.some((r) => r.key === key),
+        false,
+        `Repro 1 must not falsely miss ${key}`,
+      );
+    }
+
+    // M-H2-3 Repro 2: Blackjaw + Ngamahu (+5 Str) already checked in config; importedQuestStats has Qimah Option 7 + Beira + Sisters;
+    // customMods adds cancelling "+5% to Fire Resistance" (driving combined Fire net to 0)
+    const qimahWithoutBlackjaw = [
+      "-5% to Fire Resistance",
+      "+5% to Cold Resistance",
+      "+5% to Lightning Resistance",
+      "5% increased Experience Gain",
+      "3% reduced Movement Speed",
+      "15% reduced Global Armour, Evasion and Energy Shield",
+      "20% reduced Presence Area Of Effect",
+      "12% reduced Cooldown Recovery Rate",
+      "5% reduced Attributes",
+    ];
+    const repro2 = auditCampaignQuestRewards(
+      {
+        inputs: {
+          "questAct 3Jiquani's MachinariumBlackjaw": true,
+          "questAct 4Halls Of The DeadNgamahu's Test": "+5 to Strength",
+        },
+        customMods: "+5% to Fire Resistance",
+      },
+      { questMetadata: FULL_QUEST_METADATA, importedQuestStats: qimahWithoutBlackjaw },
+    );
+    for (const key of [
+      "questAct 1ClearfellBeira",
+      "questAct 2Spires of DesharSisters of Garukhan Shrine",
+      "questInterlude 2QimahSeven Pillars",
+    ]) {
+      assert.equal(
+        repro2.missedRewards.some((r) => r.key === key),
+        false,
+        `Repro 2 must not falsely miss ${key}`,
+      );
+    }
+
+    // M-H2-3 Repro 3: Pure customMods containing Qimah Option 7 + Beira + Sisters AND cancelling +5% Fire Res + 3% inc MS
+    const repro3 = auditCampaignQuestRewards(
+      {
+        inputs: {
+          "questAct 3Jiquani's MachinariumBlackjaw": true,
+          "questAct 4Halls Of The DeadNgamahu's Test": "+5 to Strength",
+        },
+        customMods: [
+          ...qimahWithoutBlackjaw,
+          "+5% to Fire Resistance",
+          "3% increased Movement Speed",
+        ].join("\n"),
+      },
+      { questMetadata: FULL_QUEST_METADATA },
+    );
+    for (const key of [
+      "questAct 1ClearfellBeira",
+      "questAct 2Spires of DesharSisters of Garukhan Shrine",
+      "questInterlude 2QimahSeven Pillars",
+    ]) {
+      assert.equal(
+        repro3.missedRewards.some((r) => r.key === key),
+        false,
+        `Pure customMods cancellation must not falsely miss ${key}`,
+      );
+    }
+  });
 });

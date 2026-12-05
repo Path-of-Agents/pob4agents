@@ -278,7 +278,6 @@ export function auditCampaignQuestRewards(
     .map((ln) => ln.trim())
     .filter((ln) => ln.length > 0 && !isCustomModCommentLine(ln));
   const customModLines = extractActiveCustomModLines(configPayload, { inputsMap });
-  const hasCandidateLines = importedQuestLines.length > 0 || customModLines.length > 0;
 
   const unsatisfiedSpecs: CampaignQuestRewardSpec[] = [];
   for (const spec of resolved.specs) {
@@ -292,30 +291,43 @@ export function auditCampaignQuestRewards(
     }
   }
 
+  const toSpecInput = (spec: CampaignQuestRewardSpec) => ({
+    configKey: spec.key,
+    useConfig: true,
+    isPermanent: true,
+    stat: spec.stat,
+    options: spec.options,
+    hasOptions: spec.kind === "option",
+  });
   const structuredSpecs = unsatisfiedSpecs.filter(
     (spec) => spec.stat !== undefined || (spec.options !== undefined && spec.options.length > 0),
   );
-  const aggregatedResult =
-    hasCandidateLines && structuredSpecs.length > 0
-      ? matchQuestRewardsFromStats(
-          importedQuestLines,
-          structuredSpecs.map((spec) => ({
-            configKey: spec.key,
-            useConfig: true,
-            isPermanent: true,
-            stat: spec.stat,
-            options: spec.options,
-            hasOptions: spec.kind === "option",
-          })),
-          { filteredCustomModLines: customModLines },
-        )
-      : null;
 
-  const aggregatedMatches = aggregatedResult?.matchedKeys ?? new Set<string>();
-  const remainingLines = aggregatedResult?.remainingCustomMods ?? [
-    ...importedQuestLines,
-    ...customModLines,
-  ];
+  // Layered attribution: solve importedQuestStats first so external customMods cannot cancel
+  // negative tradeoffs (e.g. Qimah Option 7) to zero; then solve remaining quests via customMods.
+  const aggregatedMatches = new Set<string>();
+  const remainingLines: string[] = [];
+
+  if (importedQuestLines.length > 0 && structuredSpecs.length > 0) {
+    const pass1 = matchQuestRewardsFromStats(importedQuestLines, structuredSpecs.map(toSpecInput));
+    for (const k of pass1.matchedKeys) aggregatedMatches.add(k);
+    remainingLines.push(...pass1.remainingCustomMods);
+  } else {
+    remainingLines.push(...importedQuestLines);
+  }
+
+  const stillUnsatisfiedStructured = structuredSpecs.filter(
+    (spec) => !aggregatedMatches.has(spec.key),
+  );
+  if (customModLines.length > 0 && stillUnsatisfiedStructured.length > 0) {
+    const pass2 = matchQuestRewardsFromStats([], stillUnsatisfiedStructured.map(toSpecInput), {
+      filteredCustomModLines: customModLines,
+    });
+    for (const k of pass2.matchedKeys) aggregatedMatches.add(k);
+    remainingLines.push(...pass2.remainingCustomMods);
+  } else {
+    remainingLines.push(...customModLines);
+  }
   const consumedRemaining = new Set<number>();
 
   const missedRewards: MissedQuestReward[] = [];

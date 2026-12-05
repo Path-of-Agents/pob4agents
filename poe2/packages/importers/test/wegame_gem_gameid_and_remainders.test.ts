@@ -135,6 +135,41 @@ describe("WeGame gem gameId fidelity, signed remainder direction, and blank base
       ],
     );
     assert.deepEqual(negOnly.remainingCustomMods, ["10% reduced Movement Speed"]);
+
+    // M-H2-1: composite remainder substitutes +# placeholders cleanly without literal `+#`
+    const allAttrRem = matchQuestRewardsFromStats(
+      ["+5 to all Attributes"],
+      [{ configKey: "qDex", useConfig: true, isPermanent: true, stat: "+5 to Dexterity" }],
+    );
+    assert.deepEqual(allAttrRem.remainingCustomMods, ["+5 to Strength", "+5 to Intelligence"]);
+
+    // L1: negative-only sample flipped to positive remainder preserves leading `+` sign
+    const negToPos = matchQuestRewardsFromStats(
+      ["-5% to Fire Resistance", "+10% to all Elemental Resistances"],
+      [{ configKey: "qCold", useConfig: true, isPermanent: true, stat: "+5% to Cold Resistance" }],
+    );
+    assert.deepEqual(negToPos.remainingCustomMods, [
+      "+5% to Fire Resistance",
+      "+5% to Cold Resistance",
+      "+10% to Lightning Resistance",
+    ]);
+
+    // M-H2-2: single-atom line + partially consumed composite line merges full Cold contribution
+    const mergedComposite = matchQuestRewardsFromStats(
+      ["+5% to Cold Resistance", "+5% to all Elemental Resistances"],
+      [
+        {
+          configKey: "questTest",
+          useConfig: true,
+          isPermanent: true,
+          stat: "+5% to Fire Resistance",
+        },
+      ],
+    );
+    assert.deepEqual(mergedComposite.remainingCustomMods, [
+      "+10% to Cold Resistance",
+      "+5% to Lightning Resistance",
+    ]);
   });
 
   it("falls back to typeLine when baseType is blank or whitespace on items, runes, active gems, and support gems", () => {

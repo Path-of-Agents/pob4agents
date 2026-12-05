@@ -96,9 +96,30 @@ function buildRawNormalizedQuests(
   return rawQuests;
 }
 
+function resolveFinalAssignedBounds(
+  tgt: number,
+  posCap: number,
+  negCap: number,
+  allowCancellation: boolean,
+): readonly [number, number] {
+  if (allowCancellation) {
+    return [Math.max(negCap, tgt - posCap), Math.min(posCap, tgt - negCap)];
+  }
+  if (tgt > EPS) {
+    return [0, tgt];
+  }
+  if (tgt < -EPS) {
+    return [tgt, 0];
+  }
+  return [0, 0];
+}
+
 function pruneSingleOwnerChoices(
   rawQuests: readonly NormalizedQuest[],
   targetTotals: ReadonlyMap<string, number>,
+  posBudgetByKey: ReadonlyMap<string, number>,
+  negBudgetByKey: ReadonlyMap<string, number>,
+  allowCancellation: boolean,
 ): NormalizedQuest[] {
   const keyOwners = new Map<string, number>();
   for (const q of rawQuests) {
@@ -117,9 +138,13 @@ function pruneSingleOwnerChoices(
       for (const [k, delta] of ch.deltas.entries()) {
         if ((keyOwners.get(k) ?? 0) === 1) {
           const tgt = targetTotals.get(k) ?? 0;
-          if (Math.abs(tgt) <= EPS) return false;
-          if (tgt > EPS && (delta < -EPS || delta > tgt + EPS)) return false;
-          if (tgt < -EPS && (delta > EPS || delta < tgt - EPS)) return false;
+          const [loBound, hiBound] = resolveFinalAssignedBounds(
+            tgt,
+            posBudgetByKey.get(k) ?? Math.max(tgt, 0),
+            negBudgetByKey.get(k) ?? Math.min(tgt, 0),
+            allowCancellation,
+          );
+          if (delta < loBound - EPS || delta > hiBound + EPS) return false;
         }
       }
       return true;
@@ -176,6 +201,9 @@ function partitionQuestComponents(quests: readonly NormalizedQuest[]): Normalize
 function solveQuestComponent(
   component: readonly NormalizedQuest[],
   targetTotals: ReadonlyMap<string, number>,
+  posBudgetByKey: ReadonlyMap<string, number>,
+  negBudgetByKey: ReadonlyMap<string, number>,
+  allowCancellation: boolean,
 ): Map<number, QuestChoice> {
   const ordered = [...component].sort(
     (a, b) => a.choices.length - b.choices.length || a.originalIdx - b.originalIdx,
@@ -196,9 +224,20 @@ function solveQuestComponent(
   const n = ordered.length;
   const kCount = compKeys.length;
   const targets = new Float64Array(kCount);
+  const minFinal = new Float64Array(kCount);
+  const maxFinal = new Float64Array(kCount);
   for (let ki = 0; ki < kCount; ki += 1) {
     const key = compKeys[ki];
-    targets[ki] = key !== undefined ? (targetTotals.get(key) ?? 0) : 0;
+    const tgt = key !== undefined ? (targetTotals.get(key) ?? 0) : 0;
+    targets[ki] = tgt;
+    const [loB, hiB] = resolveFinalAssignedBounds(
+      tgt,
+      key !== undefined ? (posBudgetByKey.get(key) ?? Math.max(tgt, 0)) : 0,
+      key !== undefined ? (negBudgetByKey.get(key) ?? Math.min(tgt, 0)) : 0,
+      allowCancellation,
+    );
+    minFinal[ki] = loB;
+    maxFinal[ki] = hiB;
   }
 
   const compiledChoices = ordered.map((q) =>
@@ -274,15 +313,10 @@ function solveQuestComponent(
     const sMax = suffixMax[nextStep];
     if (sMin === undefined || sMax === undefined) return true;
     for (let ki = 0; ki < kCount; ki += 1) {
-      const tgt = targets[ki] ?? 0;
-      const rem = tgt - (assigned[ki] ?? 0);
+      const cur = assigned[ki] ?? 0;
       const lo = sMin[ki] ?? 0;
       const hi = sMax[ki] ?? 0;
-      if (tgt > EPS) {
-        if (hi < rem - tgt - EPS || lo > rem + EPS) return false;
-      } else if (tgt < -EPS) {
-        if (hi < rem - EPS || lo > rem - tgt + EPS) return false;
-      } else if (lo > rem + EPS || hi < rem - EPS) {
+      if (cur + hi < (minFinal[ki] ?? 0) - EPS || cur + lo > (maxFinal[ki] ?? 0) + EPS) {
         return false;
       }
     }
@@ -362,7 +396,10 @@ export function matchQuestRewardsFromStats(
   const filteredExtras = options.filteredCustomModLines ?? [];
   const achievableSums = filteredExtras.length > 0 ? computeAchievableQuestSums(rawQuests) : null;
 
+  const allowCancellation = filteredExtras.length > 0;
   const targetTotals = new Map<string, number>();
+  const posBudgetByKey = new Map<string, number>();
+  const negBudgetByKey = new Map<string, number>();
   const posSampleByKey = new Map<string, string>();
   const negSampleByKey = new Map<string, string>();
   const atomicOrder: string[] = [];
@@ -388,6 +425,11 @@ export function matchQuestRewardsFromStats(
     for (const [k, v] of atoms.entries()) {
       if (!targetTotals.has(k)) atomicOrder.push(k);
       targetTotals.set(k, (targetTotals.get(k) ?? 0) + v);
+      if (v > EPS) {
+        posBudgetByKey.set(k, (posBudgetByKey.get(k) ?? 0) + v);
+      } else if (v < -EPS) {
+        negBudgetByKey.set(k, (negBudgetByKey.get(k) ?? 0) + v);
+      }
       if (!isComposite) {
         if (v < -EPS && !negSampleByKey.has(k)) negSampleByKey.set(k, norm);
         if (v >= -EPS && !posSampleByKey.has(k)) posSampleByKey.set(k, norm);
@@ -399,10 +441,22 @@ export function matchQuestRewardsFromStats(
   for (const rawLine of statLines) ingestLine(rawLine, false);
   for (const rawLine of filteredExtras) ingestLine(rawLine, true);
 
-  const normalized = pruneSingleOwnerChoices(rawQuests, targetTotals);
+  const normalized = pruneSingleOwnerChoices(
+    rawQuests,
+    targetTotals,
+    posBudgetByKey,
+    negBudgetByKey,
+    allowCancellation,
+  );
   const chosenByIdx = new Map<number, QuestChoice>();
   for (const comp of partitionQuestComponents(normalized)) {
-    for (const [idx, choice] of solveQuestComponent(comp, targetTotals).entries()) {
+    for (const [idx, choice] of solveQuestComponent(
+      comp,
+      targetTotals,
+      posBudgetByKey,
+      negBudgetByKey,
+      allowCancellation,
+    ).entries()) {
       chosenByIdx.set(idx, choice);
     }
   }
@@ -432,6 +486,11 @@ export function matchQuestRewardsFromStats(
     }
   }
 
+  const remainingByKey = new Map<string, number>();
+  for (const key of atomicOrder) {
+    remainingByKey.set(key, (targetTotals.get(key) ?? 0) - (assignedTotals.get(key) ?? 0));
+  }
+
   const remainingCustomMods: string[] = [];
   const emittedKeys = new Set<string>();
   for (const rec of incomingLines) {
@@ -439,14 +498,18 @@ export function matchQuestRewardsFromStats(
       remainingCustomMods.push(rec.line);
       continue;
     }
-    let completelyUntouched = true;
-    for (const k of rec.atoms.keys()) {
-      if (Math.abs(assignedTotals.get(k) ?? 0) > EPS) {
-        completelyUntouched = false;
+    let soleUntouched = true;
+    for (const [k, v] of rec.atoms.entries()) {
+      if (
+        emittedKeys.has(k) ||
+        Math.abs(assignedTotals.get(k) ?? 0) > EPS ||
+        Math.abs((remainingByKey.get(k) ?? 0) - v) > EPS
+      ) {
+        soleUntouched = false;
         break;
       }
     }
-    if (completelyUntouched) {
+    if (soleUntouched) {
       remainingCustomMods.push(rec.line);
       for (const k of rec.atoms.keys()) emittedKeys.add(k);
       continue;
@@ -454,7 +517,7 @@ export function matchQuestRewardsFromStats(
     for (const k of rec.atoms.keys()) {
       if (emittedKeys.has(k)) continue;
       emittedKeys.add(k);
-      const rem = (targetTotals.get(k) ?? 0) - (assignedTotals.get(k) ?? 0);
+      const rem = remainingByKey.get(k) ?? 0;
       if (Math.abs(rem) > EPS) {
         remainingCustomMods.push(
           formatRemainderLine(k, rem, posSampleByKey.get(k), negSampleByKey.get(k)),
@@ -465,7 +528,7 @@ export function matchQuestRewardsFromStats(
 
   for (const key of atomicOrder) {
     if (emittedKeys.has(key)) continue;
-    const rem = (targetTotals.get(key) ?? 0) - (assignedTotals.get(key) ?? 0);
+    const rem = remainingByKey.get(key) ?? 0;
     if (Math.abs(rem) <= EPS) continue;
     remainingCustomMods.push(
       formatRemainderLine(key, rem, posSampleByKey.get(key), negSampleByKey.get(key)),

@@ -17,6 +17,7 @@ export interface NormalizedQuestLike {
 export const QUEST_STAT_EPS = 1e-6;
 
 const STAT_NUM_RE = /([+-]?)(\d+(?:\.\d+)?)/;
+const STAT_PLACEHOLDER_RE = /([+-]?)#/;
 const REDUCED_PCT_RE = /^(\d+(?:\.\d+)?)%\s+reduced\s+(.+)$/i;
 const PCT_INC_RED_PREFIX_RE = /^\s*[+-]?\d+(?:\.\d+)?%\s+(?:increased|reduced)\s+/i;
 const MAX_ACHIEVABLE_SUMS_PER_KEY = 512;
@@ -137,12 +138,19 @@ export function formatRemainderLine(
   }
   const sample = rem < 0 ? (negSample ?? posSample) : (posSample ?? negSample);
   const baseLine = sample ?? ATOMIC_CANONICAL_TEMPLATES.get(key) ?? key;
+  const placeholder = STAT_PLACEHOLDER_RE.exec(baseLine);
+  if (placeholder !== null) {
+    const origSign = placeholder[1] ?? "";
+    const signPrefix = rem < 0 ? "-" : origSign === "+" || origSign === "-" ? "+" : "";
+    const absText = formatNumberValue(Math.abs(rem));
+    return `${baseLine.slice(0, placeholder.index)}${signPrefix}${absText}${baseLine.slice(placeholder.index + placeholder[0].length)}`;
+  }
   const m = STAT_NUM_RE.exec(baseLine);
   if (m === null) {
     return baseLine;
   }
   const origSign = m[1] ?? "";
-  const signPrefix = rem < 0 ? "-" : origSign === "+" || baseLine.includes("+#") ? "+" : "";
+  const signPrefix = rem < 0 ? "-" : origSign === "+" || origSign === "-" ? "+" : "";
   const absText = formatNumberValue(Math.abs(rem));
   return `${baseLine.slice(0, m.index)}${signPrefix}${absText}${baseLine.slice(m.index + m[0].length)}`;
 }
