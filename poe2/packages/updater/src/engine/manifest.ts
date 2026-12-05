@@ -392,3 +392,44 @@ export function diffPobManifest(
 
   return { toDownload, toDelete };
 }
+
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true when `manifest.xml` is missing/corrupt or any slim file listed in
+ * the local manifest is missing, non-regular, or fails its SHA-1 check.
+ */
+export function hasIncompleteLocalSlimFiles(
+  poe2Dir: string,
+  options: { readonly includeWin32Runtime?: boolean | undefined } = {},
+): boolean {
+  const poe2 = path.resolve(poe2Dir);
+  const localManifestPath = path.join(poe2, "manifest.xml");
+  if (!isRegularFile(localManifestPath)) {
+    return true;
+  }
+  try {
+    const localManifest = parsePobManifest(fs.readFileSync(localManifestPath, "utf8"), {
+      includeWin32Runtime: options.includeWin32Runtime,
+      slim: true,
+    });
+    for (const entry of Object.values(localManifest.files)) {
+      const localPath = path.join(poe2, entry.localRel);
+      if (!isRegularFile(localPath)) {
+        return true;
+      }
+      if (entry.sha1.length > 0 && !verifyPobSha1(fs.readFileSync(localPath), entry.sha1)) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}

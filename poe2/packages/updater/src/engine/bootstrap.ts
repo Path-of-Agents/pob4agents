@@ -33,7 +33,12 @@ import { isSignatureVerificationError, verifyLocalDirSignature } from "../net/si
 import { recoverIdleEngine, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
 import { bootstrapEngineFromGitCode, checkAndApplyGitCodeUpdates } from "./gitcode_bundle.js";
 import { bootstrapEngineFromGitHub } from "./github_bootstrap.js";
-import { diffPobManifest, type PobManifest, parsePobManifest } from "./manifest.js";
+import {
+  diffPobManifest,
+  hasIncompleteLocalSlimFiles,
+  type PobManifest,
+  parsePobManifest,
+} from "./manifest.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 import {
   applyStagedFilesWithGate,
@@ -322,35 +327,6 @@ async function applyIncrementalManifestUpdate(params: {
 
 const MANIFEST_CHECK_ACCEPT_STATUSES: ReadonlySet<number> = new Set([200, 304]);
 
-function isRegularFile(filePath: string): boolean {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function hasMissingLocalSlimFiles(poe2Dir: string, plat: NodeJS.Platform): boolean {
-  const localManifestPath = path.join(poe2Dir, "manifest.xml");
-  if (!isRegularFile(localManifestPath)) {
-    return true;
-  }
-  try {
-    const localManifest = parsePobManifest(fs.readFileSync(localManifestPath, "utf8"), {
-      includeWin32Runtime: plat === "win32",
-      slim: true,
-    });
-    for (const entry of Object.values(localManifest.files)) {
-      if (!isRegularFile(path.join(poe2Dir, entry.localRel))) {
-        return true;
-      }
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
-
 async function fetchRemoteManifestForCheck(params: {
   readonly fetcher: HttpFetcher;
   readonly manifestUrl: string;
@@ -429,7 +405,9 @@ async function checkAndApplyGithubUpdates(params: {
     enabled: options.rawDirectProbe,
   });
   const poe2Dir = resolveGameDir(activeDir);
-  const localSlimIncomplete = hasMissingLocalSlimFiles(poe2Dir, plat);
+  const localSlimIncomplete = hasIncompleteLocalSlimFiles(poe2Dir, {
+    includeWin32Runtime: plat === "win32",
+  });
   const prevEtag =
     options.force || localSlimIncomplete
       ? null
@@ -477,7 +455,7 @@ async function checkAndApplyGithubUpdates(params: {
   const needsUpdate =
     diff.toDownload.length > 0 ||
     diff.toDelete.length > 0 ||
-    (remoteManifest !== null && remoteVer !== localVers.localPobVersion);
+    (remoteManifest !== null && (remoteVer !== localVers.localPobVersion || localSlimIncomplete));
 
   if (!needsUpdate || options.checkOnly) {
     return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {

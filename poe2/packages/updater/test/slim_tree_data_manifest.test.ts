@@ -296,6 +296,225 @@ describe("@pob4agents/updater slim TreeData manifest & incremental healing", () 
     }
   });
 
+  it("repairs missing or corrupt manifest.xml when all payload files already match and resumes 304 ETag reuse", async () => {
+    for (const mode of ["missing", "corrupt"] as const) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `pob2-repair-manifest-only-${mode}-`));
+      try {
+        const rtDir = path.join(tmp, "runtime");
+        const engDir = path.join(rtDir, "engine");
+        const poe2Dir = path.join(engDir, "PoE2");
+        fs.mkdirSync(path.join(poe2Dir, "TreeData", "0_1"), { recursive: true });
+        fs.mkdirSync(path.join(engDir, "Data", "bridge"), { recursive: true });
+
+        const files = [
+          { name: "Launch.lua", part: "program", content: "-- launch 0.23.1\n" },
+          { name: "lua51.dll", part: "runtime", content: "MZ-lua51" },
+          { name: "zlib1.dll", part: "runtime", content: "MZ-zlib1" },
+          { name: "TreeData/0_1/tree.lua", part: "tree", content: "return { v = '0_1' }\n" },
+        ] as const;
+        const baseUrl = "https://example.invalid/pob2";
+        const manifestXml = buildMultiTreeManifestXml(baseUrl, files);
+
+        // All payload files already exist and match remote SHA-1; only manifest.xml is missing/corrupt.
+        fs.writeFileSync(path.join(poe2Dir, "Launch.lua"), files[0].content, "utf8");
+        fs.writeFileSync(path.join(poe2Dir, "lua51.dll"), files[1].content, "utf8");
+        fs.writeFileSync(path.join(poe2Dir, "zlib1.dll"), files[2].content, "utf8");
+        fs.writeFileSync(
+          path.join(poe2Dir, "TreeData", "0_1", "tree.lua"),
+          files[3].content,
+          "utf8",
+        );
+        fs.writeFileSync(path.join(engDir, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
+        if (mode === "corrupt") {
+          fs.writeFileSync(
+            path.join(poe2Dir, "manifest.xml"),
+            '<PoBVersion><Version number="0.23.1" />',
+            "utf8",
+          );
+        }
+
+        saveUpdateState(
+          {
+            game: "poe2",
+            state: STATE_UP_TO_DATE,
+            localPobVersion: "0.23.1",
+            remotePobVersion: "0.23.1",
+            checkedAt: Date.now() / 1000,
+            engineDir: engDir,
+            networkError: null,
+            userHint: null,
+            pobManifestEtag: '"etag-0231"',
+          },
+          rtDir,
+          {},
+        );
+
+        const seenInm: Array<string | undefined> = [];
+        const downloadedPayloadUrls: string[] = [];
+        const fetcher: HttpFetcher = async (url, init) => {
+          if (url === POB2_MANIFEST_URL) {
+            const inm = init?.headers?.["If-None-Match"];
+            seenInm.push(inm);
+            if (inm === '"etag-0231"') {
+              return { status: 304, url, headers: { etag: '"etag-0231"' }, body: new Uint8Array() };
+            }
+            return {
+              status: 200,
+              url,
+              headers: { etag: '"etag-0231"' },
+              body: Buffer.from(manifestXml, "utf8"),
+            };
+          }
+          if (url === `${POB2_MANIFEST_URL}.sig`) {
+            return { status: 404, url, headers: {}, body: new Uint8Array() };
+          }
+          downloadedPayloadUrls.push(url);
+          return { status: 404, url, headers: {}, body: new Uint8Array() };
+        };
+
+        const repaired = await checkAndApplyUpdates({
+          engineDir: engDir,
+          runtimeDir: rtDir,
+          source: "github",
+          platform: "win32",
+          env: {},
+          fetcher,
+          rawDirectProbe: false,
+          requireSignature: false,
+        });
+        assert.equal(repaired.state, STATE_UPDATED, `expected ${mode} manifest.xml to be written`);
+        assert.equal(repaired.updatedFilesCount, 1);
+        assert.equal(seenInm[0], undefined, `must bypass ETag when manifest.xml is ${mode}`);
+        assert.deepEqual(downloadedPayloadUrls, []);
+        assert.equal(fs.readFileSync(path.join(poe2Dir, "manifest.xml"), "utf8"), manifestXml);
+
+        // Next check must reuse the cached ETag and stay 304 up_to_date.
+        const steady = await checkAndApplyUpdates({
+          engineDir: engDir,
+          runtimeDir: rtDir,
+          source: "github",
+          platform: "win32",
+          env: {},
+          fetcher,
+          rawDirectProbe: false,
+          requireSignature: false,
+        });
+        assert.equal(steady.state, STATE_UP_TO_DATE);
+        assert.equal(seenInm[1], '"etag-0231"');
+        assert.deepEqual(downloadedPayloadUrls, []);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("bypasses cached ETag 304 to repair truncated or tampered local slim files via SHA-1 check", async () => {
+    for (const corruptBody of ["", "-- tampered tree data\n"] as const) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-heal-corrupt-tree-"));
+      try {
+        const rtDir = path.join(tmp, "runtime");
+        const engDir = path.join(rtDir, "engine");
+        const poe2Dir = path.join(engDir, "PoE2");
+        fs.mkdirSync(path.join(poe2Dir, "TreeData", "0_1"), { recursive: true });
+        fs.mkdirSync(path.join(engDir, "Data", "bridge"), { recursive: true });
+
+        const files = [
+          { name: "Launch.lua", part: "program", content: "-- launch 0.23.1\n" },
+          { name: "lua51.dll", part: "runtime", content: "MZ-lua51" },
+          { name: "zlib1.dll", part: "runtime", content: "MZ-zlib1" },
+          { name: "TreeData/0_1/tree.lua", part: "tree", content: "return { v = '0_1' }\n" },
+        ] as const;
+        const baseUrl = "https://example.invalid/pob2";
+        const manifestXml = buildMultiTreeManifestXml(baseUrl, files);
+
+        fs.writeFileSync(path.join(poe2Dir, "manifest.xml"), manifestXml, "utf8");
+        fs.writeFileSync(path.join(poe2Dir, "Launch.lua"), files[0].content, "utf8");
+        fs.writeFileSync(path.join(poe2Dir, "lua51.dll"), files[1].content, "utf8");
+        fs.writeFileSync(path.join(poe2Dir, "zlib1.dll"), files[2].content, "utf8");
+        fs.writeFileSync(path.join(poe2Dir, "TreeData", "0_1", "tree.lua"), corruptBody, "utf8");
+        fs.writeFileSync(path.join(engDir, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
+
+        saveUpdateState(
+          {
+            game: "poe2",
+            state: STATE_UP_TO_DATE,
+            localPobVersion: "0.23.1",
+            remotePobVersion: "0.23.1",
+            checkedAt: Date.now() / 1000,
+            engineDir: engDir,
+            networkError: null,
+            userHint: null,
+            pobManifestEtag: '"etag-0231"',
+          },
+          rtDir,
+          {},
+        );
+
+        const seenInm: Array<string | undefined> = [];
+        const downloadedUrls: string[] = [];
+        const fetcher: HttpFetcher = async (url, init) => {
+          if (url === POB2_MANIFEST_URL) {
+            const inm = init?.headers?.["If-None-Match"];
+            seenInm.push(inm);
+            if (inm === '"etag-0231"') {
+              return { status: 304, url, headers: { etag: '"etag-0231"' }, body: new Uint8Array() };
+            }
+            return {
+              status: 200,
+              url,
+              headers: { etag: '"etag-0231"' },
+              body: Buffer.from(manifestXml, "utf8"),
+            };
+          }
+          if (url === `${POB2_MANIFEST_URL}.sig`) {
+            return { status: 404, url, headers: {}, body: new Uint8Array() };
+          }
+          downloadedUrls.push(url);
+          if (url === `${baseUrl}/master/src/TreeData/0_1/tree.lua`) {
+            return { status: 200, url, headers: {}, body: Buffer.from(files[3].content, "utf8") };
+          }
+          return { status: 404, url, headers: {}, body: new Uint8Array() };
+        };
+
+        const healed = await checkAndApplyUpdates({
+          engineDir: engDir,
+          runtimeDir: rtDir,
+          source: "github",
+          platform: "win32",
+          env: {},
+          fetcher,
+          rawDirectProbe: false,
+          requireSignature: false,
+        });
+        assert.equal(healed.state, STATE_UPDATED);
+        assert.equal(seenInm[0], undefined, "must bypass ETag when a local slim file fails SHA-1");
+        assert.deepEqual(downloadedUrls, [`${baseUrl}/master/src/TreeData/0_1/tree.lua`]);
+        assert.equal(
+          fs.readFileSync(path.join(poe2Dir, "TreeData", "0_1", "tree.lua"), "utf8"),
+          files[3].content,
+        );
+
+        // Next check sends If-None-Match and receives 304 up_to_date.
+        downloadedUrls.length = 0;
+        const steady = await checkAndApplyUpdates({
+          engineDir: engDir,
+          runtimeDir: rtDir,
+          source: "github",
+          platform: "win32",
+          env: {},
+          fetcher,
+          rawDirectProbe: false,
+          requireSignature: false,
+        });
+        assert.equal(steady.state, STATE_UP_TO_DATE);
+        assert.equal(seenInm[1], '"etag-0231"');
+        assert.deepEqual(downloadedUrls, []);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
   it("matches pack-engine-upstream.mjs parseSlimManifest and blocks unsafe paths & prototype keys", () => {
     const manifestXml = buildMultiTreeManifestXml("https://example.invalid", [
       { name: "Launch.lua", part: "program", content: "-- launch\n" },

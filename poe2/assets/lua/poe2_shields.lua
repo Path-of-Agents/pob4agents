@@ -348,6 +348,7 @@ local function wrap_load_tree()
 		return true
 	end
 	local orig_load_tree = m.LoadTree
+	local resolving_tree_versions = {}
 	m.LoadTree = function(self, treeVersion)
 		if type(treeVersion) ~= "string" or treeVersion == "" then
 			return orig_load_tree(self, treeVersion)
@@ -372,13 +373,18 @@ local function wrap_load_tree()
 		end
 		if is_known_tree_version(treeVersion) and not has_tree_data_file(treeVersion) then
 			local fallback_ver = pick_fallback_tree_version(self, treeVersion)
-			if not fallback_ver then
+			if not fallback_ver or fallback_ver == treeVersion or resolving_tree_versions[fallback_ver] then
 				error(
 					"TreeData/" .. treeVersion .. "/tree.lua is missing and no fallback passive tree is available; run 'pob2 update' or 'pob2 bootstrap'",
 					0
 				)
 			end
-			local fallback_tree = (type(self.tree) == "table" and self.tree[fallback_ver]) or orig_load_tree(self, fallback_ver)
+			resolving_tree_versions[treeVersion] = true
+			local ok_fb, fallback_tree = pcall(self.LoadTree, self, fallback_ver)
+			resolving_tree_versions[treeVersion] = nil
+			if not ok_fb then
+				error(fallback_tree, 0)
+			end
 			if type(self.tree) == "table" then
 				self.tree[treeVersion] = fallback_tree
 			end

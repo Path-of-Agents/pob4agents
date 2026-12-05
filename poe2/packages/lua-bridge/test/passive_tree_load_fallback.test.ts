@@ -100,6 +100,7 @@ describe("@pob4agents/lua-bridge passive tree fallback shield", () => {
       const assets = locatePoe2Assets();
       const luaDir = assets.luaDir.replaceAll("\\", "/");
       fs.mkdirSync(path.join(workDir, "TreeData", "0_1"), { recursive: true });
+      fs.mkdirSync(path.join(workDir, "TreeData", "0_4"), { recursive: true });
       fs.mkdirSync(path.join(workDir, "TreeData", "0_5"), { recursive: true });
       fs.writeFileSync(path.join(workDir, "TreeData", "0_5", "tree.lua"), "return {}\n", "utf8");
 
@@ -151,23 +152,45 @@ local reloaded_01 = launch.main:LoadTree("0_1")
 TreeTabClass.Load({}, {}, nil)
 local t05 = launch.main:LoadTree("0_5")
 local clean_res = shields.attach_diagnostics("import_code", { buildName = "clean" })
+local orig_calls_before_recovery = {}
+for i = 1, #orig_calls do orig_calls_before_recovery[i] = orig_calls[i] end
+
+-- 3b. When a previously-aliased fallback target (0_5 -> 0_4) is restored on disk,
+-- another missing version (0_1) falling back to 0_5 routes through LoadTree("0_5")
+-- to evict the stale alias and load the real 0_5 tree.
+os.remove("TreeData/0_5/tree.lua")
+os.remove("TreeData/0_1/tree.lua")
+local f04 = assert(io.open("TreeData/0_4/tree.lua", "w"))
+f04:write("return {}\\n")
+f04:close()
+launch.main.tree = { ["0_4"] = { version = "0_4", classes = {} } }
+local aliased_05 = launch.main:LoadTree("0_5")
+local f05_restored = assert(io.open("TreeData/0_5/tree.lua", "w"))
+f05_restored:write("return {}\\n")
+f05_restored:close()
+local recovered_via_01 = launch.main:LoadTree("0_1")
+local cached_05_after = launch.main.tree["0_5"]
 
 -- 4. When no tree exists anywhere, raise an actionable error instead of indexing nil page.
 launch.main.tree = {}
 os.remove("TreeData/0_5/tree.lua")
+os.remove("TreeData/0_4/tree.lua")
 os.remove("TreeData/0_1/tree.lua")
 local ok_none, err_none = pcall(function() return launch.main:LoadTree("0_2") end)
 
 io.stdout:write(dkjson.encode({
   fallbackVersion = t01 and t01.version or nil,
   reloaded01Version = reloaded_01 and reloaded_01.version or nil,
-  origCalls = orig_calls,
+  origCalls = orig_calls_before_recovery,
   radiiCalls = radii_calls,
   importWarnings = import_res.engineWarnings or {},
   buildFileWarnings = build_file_res.engineWarnings or {},
   treeDataWarnings = tree_data_res.engineWarnings or {},
   activeSpecWarnings = active_spec_res.engineWarnings or {},
   cleanWarnings = clean_res.engineWarnings or {},
+  aliased05Version = aliased_05 and aliased_05.version or nil,
+  recoveredVia01Version = recovered_via_01 and recovered_via_01.version or nil,
+  cached05AfterVersion = cached_05_after and cached_05_after.version or nil,
   shieldInstalled = diag.missingTreeFallbackShield and diag.missingTreeFallbackShield.installed or false,
   noneOk = ok_none,
   noneErr = tostring(err_none or ""),
@@ -196,7 +219,10 @@ io.stdout:flush()
       assert.equal(ownValue(parsed, "fallbackVersion"), "0_5");
       assert.equal(ownValue(parsed, "reloaded01Version"), "0_1");
       assert.equal(ownValue(parsed, "shieldInstalled"), true);
-      assert.deepEqual(ownValue(parsed, "origCalls"), ["0_1", "0_5"]);
+      assert.deepEqual(ownValue(parsed, "origCalls"), ["0_5", "0_1", "0_5"]);
+      assert.equal(ownValue(parsed, "aliased05Version"), "0_4");
+      assert.equal(ownValue(parsed, "recoveredVia01Version"), "0_5");
+      assert.equal(ownValue(parsed, "cached05AfterVersion"), "0_5");
       for (const key of [
         "importWarnings",
         "buildFileWarnings",
