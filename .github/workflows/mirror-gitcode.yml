@@ -16,6 +16,10 @@ on:
         type: boolean
         required: false
         default: false
+      mirror_concurrency:
+        description: "Parallel per-asset transfers: 1..6, clamped; 1 is strictly sequential"
+        required: false
+        default: "3"
 
 permissions:
   contents: read
@@ -106,4 +110,5 @@ jobs:
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           SYNC_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
           FORCE_REUPLOAD: ${{ inputs.force_reupload == true }}
-        run: python3 .github/scripts/mirror_gitcode_release.py
+          MIRROR_CONCURRENCY: ${{ inputs.mirror_concurrency }}
+        run: python3 -u .github/scripts/mirror_gitcode_release.py
