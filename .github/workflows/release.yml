@@ -660,12 +660,13 @@ jobs:
           python poe1/cli/packaging/release_tools.py verify --dir "$RUNNER_TEMP/uploaded" --version "$VERSION"
 
       - name: Publish
-        # Prereleases never become "latest", so /releases/latest/download keeps serving the stable build.
+        # PoE1 releases never claim GitHub's repo-wide "latest" badge; installers and the updater
+        # resolve the latest PoE1 version from bucket/pob.json on main instead.
         run: |
           if [ "$PRERELEASE" = true ]; then
             gh release edit "$TAG" --draft=false --prerelease --latest=false
           else
-            gh release edit "$TAG" --draft=false --latest
+            gh release edit "$TAG" --draft=false --latest=false
           fi
 
   installer-posix:

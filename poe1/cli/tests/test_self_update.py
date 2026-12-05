@@ -21,9 +21,10 @@ from ed25519_sign import TEST_PUBLIC_KEY, sign_sums_text
 
 from pob_cli import __version__, cli_self_update
 from pob_cli.cli import main
-from pob_cli.updater import UpdateError, releases, self_update, signature
+from pob_cli.updater import UpdateError, constants, releases, self_update, signature
 
 BASE = "https://github.com/exilemoulei/pob4agents/releases"
+MANIFEST = constants.POB_AGENT_MANIFEST_URL
 NEW = "99.0.0"
 
 
@@ -75,7 +76,7 @@ def fake_release(monkeypatch: pytest.MonkeyPatch) -> dict[str, _Resp]:
     data = _build(NEW, platform)
     sums = f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
     routes = {
-        f"{BASE}/latest": _Resp(302, headers={"location": f"{BASE}/tag/v{NEW}"}),
+        MANIFEST: _Resp(200, json.dumps({"version": NEW}).encode()),
         f"{BASE}/download/v{NEW}/SHA256SUMS.txt": _Resp(200, sums),
         f"{BASE}/download/v{NEW}/SHA256SUMS.txt.sig": _Resp(200, sign_sums_text(sums).encode()),
         f"{BASE}/download/v{NEW}/{name}": _Resp(200, data),
@@ -96,7 +97,7 @@ def test_download_verifies_and_unpacks_the_new_build(fake_release: Any, tmp_path
 
 
 def test_nothing_newer_means_up_to_date(fake_release: Any, tmp_path: Path) -> None:
-    fake_release[f"{BASE}/latest"] = _Resp(302, headers={"location": f"{BASE}/tag/v{__version__}"})
+    fake_release[MANIFEST] = _Resp(200, json.dumps({"version": __version__}).encode())
     assert self_update.download_release(tmp_path / "s") == {"tag": f"v{__version__}", "upToDate": True}
 
 
@@ -623,3 +624,26 @@ def test_download_release_skips_changelog_on_downgrade(
     assert res["version"] == old
     assert "releaseNotes" not in res
     assert all("changelog" not in c for c in seen_cmds)
+
+
+def test_latest_release_tag_reads_manifest_and_supports_mirror() -> None:
+    mirror = "https://mirror.example"
+    mirrored = f"{mirror}/{MANIFEST}"
+    assert releases.latest_release_tag(_Client({MANIFEST: _Resp(200, b'{"version": "0.11.3"}')}), None) == "v0.11.3"
+    assert releases.latest_release_tag(_Client({MANIFEST: _Resp(200, b'\xef\xbb\xbf{"version": "v0.12.0-rc.1"}')}), None) == "v0.12.0-rc.1"
+    assert releases.latest_release_tag(_Client({mirrored: _Resp(200, b'{"version": "0.11.4"}')}), mirror) == "v0.11.4"
+    assert releases.latest_release_tag(_Client({MANIFEST: _Resp(404, b"")}), None) is None
+    assert releases.latest_release_tag(_Client({MANIFEST: _Resp(200, b"not json")}), None) is None
+    assert releases.latest_release_tag(_Client({MANIFEST: _Resp(200, b'{"version": "latest"}')}), None) is None
+    assert releases.latest_release_tag(_Client({MANIFEST: _Resp(200, b'{"version": 123}')}), None) is None
+
+
+def test_release_mark_matches_live_manifest_url_after_quiet_window(tmp_path: Path) -> None:
+    from pob_cli.guardrails import release_note
+
+    future = time.time() + 10 * 86400
+    live_parts = ["True", "True", constants.POB_AGENT_MANIFEST_URL, constants.POB_AGENT_DOWNLOAD_BASE]
+    assert release_note(live_parts, runtime_dir=tmp_path, now=future) is None
+    tampered = ["True", "True", "https://tampered.example/bucket/pob.json", constants.POB_AGENT_DOWNLOAD_BASE]
+    note = release_note(tampered, runtime_dir=tmp_path, now=future)
+    assert isinstance(note, str) and len(note) > 0

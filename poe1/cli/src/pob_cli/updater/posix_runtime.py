@@ -199,7 +199,7 @@ def _try_download_prebuilt_posix_runtime(
     """
     make_client = _pkg()._make_http_client
     try:
-        with make_client(timeout=_to_httpx_timeout(_CHECK_TIMEOUT_SPEC), proxy=proxy, follow_redirects=False) as c:
+        with make_client(timeout=_to_httpx_timeout(_CHECK_TIMEOUT_SPEC), proxy=proxy, follow_redirects=True) as c:
             tags = [f"v{__version__}"] if own_release_only else _release_tags(c, mirror)
         with make_client(timeout=_to_httpx_timeout(_ASSET_TIMEOUT_SPEC), proxy=proxy, follow_redirects=True) as c:
             for tag in tags:

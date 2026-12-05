@@ -25,6 +25,7 @@ $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = "exilemoulei/pob4agents"
+$ManifestUrl = "https://raw.githubusercontent.com/$Repo/main/bucket/pob.json"
 $LegacyInstallDir = $null
 if (-not $InstallDir) {
     if ($env:LOCALAPPDATA) {
@@ -38,35 +39,28 @@ if (-not $InstallDir) {
 
 function Apply-Mirror([string]$Url) {
     if (-not $Mirror) { return $Url }
-    $prefix = $Mirror.TrimEnd("/")
-    return "$prefix/$Url"
+    $p = $Mirror.TrimEnd("/")
+    if ($p.Contains("{url}")) { return $p.Replace("{url}", $Url) }
+    return "$p/$Url"
 }
 
 function Resolve-LatestTag([string]$ProxyUrl) {
-    $latestUrl = Apply-Mirror "https://github.com/$Repo/releases/latest"
-    $req = [System.Net.HttpWebRequest]::Create($latestUrl)
-    $req.Method = "GET"
-    $req.AllowAutoRedirect = $false
-    $req.UserAgent = "pob-installer/1.0"
-    $req.Timeout = 15000
-    if ($ProxyUrl) {
-        $req.Proxy = New-Object System.Net.WebProxy($ProxyUrl)
-    }
+    $u = Apply-Mirror $ManifestUrl
+    $p = @{ Uri = $u; Headers = @{ "User-Agent" = "pob-installer/1.0" }; TimeoutSec = 15 }
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $p["UseBasicParsing"] = $true }
+    if ($ProxyUrl) { $p["Proxy"] = $ProxyUrl }
+    $raw = (Invoke-WebRequest @p).Content
+    if ($raw -is [byte[]]) { $raw = [System.Text.Encoding]::UTF8.GetString($raw) }
+    $ver = ""
     try {
-        $resp = [System.Net.HttpWebResponse]$req.GetResponse()
-    } catch [System.Net.WebException] {
-        $resp = [System.Net.HttpWebResponse]$_.Exception.Response
-        if (-not $resp) { throw }
+        $d = ([string]$raw).TrimStart([char]0xFEFF) | ConvertFrom-Json
+        if ($d -and $d.version) { $ver = ([string]$d.version).Trim() }
+    } catch {
+        throw "Could not parse latest release manifest from ${u}: $($_.Exception.Message)"
     }
-    try {
-        $location = $resp.Headers["Location"]
-    } finally {
-        $resp.Close()
-    }
-    if ($location -and $location -match "/releases/tag/(v[^/\s\?#]+)") {
-        return $Matches[1]
-    }
-    throw "Could not resolve latest release tag from $latestUrl (Location: $location)."
+    if (-not $ver) { throw "Could not resolve latest release version from $u." }
+    if ($ver.StartsWith("v")) { return $ver }
+    return "v$ver"
 }
 
 function Download-File([string]$Url, [string]$OutFile, [string]$ProxyUrl) {

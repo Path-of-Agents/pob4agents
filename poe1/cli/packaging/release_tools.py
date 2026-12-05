@@ -3,9 +3,9 @@
 
 Every asset name a release carries is defined here, so release.yml, the installers and the tests
 agree on one list. Assets are `pob4agents-<version>-<platform>.<ext>`, with a version-free alias
-`pob4agents-<platform>.<ext>` for `/releases/latest/download/<name>`. Windows also keeps the names
-releases up to v0.8.0 used (`pob-v<version>-windows-x64.zip`, `pob-windows-x64.zip`), because
-saved install scripts, pinned versions and README links still request them. macOS and Linux get
+`pob4agents-<platform>.<ext>` kept for backward-compatible saved scripts and direct tag downloads.
+Windows also keeps the names releases up to v0.8.0 used (`pob-v<version>-windows-x64.zip`,
+`pob-windows-x64.zip`), because saved install scripts and pinned versions still request them. macOS and Linux get
 `.tar.gz` builds plus `pob4agents-runtime-<version>-<platform>.tar.gz`, the LuaJIT + lua-utf8 runtime
 pob downloads during `pob bootstrap` when it runs from Python rather than a standalone binary.
 

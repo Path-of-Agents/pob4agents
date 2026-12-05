@@ -229,7 +229,7 @@ def cmd_self_update(
 
         try:
             timeout = _to_httpx_timeout(_CHECK_TIMEOUT_SPEC)
-            with _make_http_client(timeout=timeout, proxy=proxy, follow_redirects=False) as c:
+            with _make_http_client(timeout=timeout, proxy=proxy, follow_redirects=True) as c:
                 latest = latest_release_tag(c, mirror)
         except (OSError, ValueError) as exc:
             raise _fault(f"Could not look up the latest pob4agents release: {exc}") from exc

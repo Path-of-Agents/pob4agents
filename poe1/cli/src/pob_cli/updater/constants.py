@@ -23,7 +23,7 @@ _POB_SEMVER_RE = re.compile(r"^[vV]?(\d+)\.(\d+)(?:\.(\d+))?(?:[.\-+_].*)?$")
 POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/releases/latest"
 POBTOOLS_DOWNLOAD_BASE = "https://github.com/Hsiung-Shao/PobTools-zh/releases/download"
 POB_MANIFEST_URL = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/master/manifest.xml"
-POB_AGENT_RELEASES_LATEST_URL = "https://github.com/exilemoulei/pob4agents/releases/latest"
+POB_AGENT_MANIFEST_URL = "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob.json"
 POB_AGENT_DOWNLOAD_BASE = "https://github.com/exilemoulei/pob4agents/releases/download"
 
 # Exact upstream LuaJIT & luautf8 revisions matching PoB 2.68+ SimpleGraphic

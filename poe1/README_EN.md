@@ -181,7 +181,7 @@ It writes the Skill (`SKILL.md` and `references/`) into the skills folders of th
   uv tool install pob4agents
   # or: pip install pob4agents
   ```
-- **GitHub Releases portable archives**: download the archive for your OS from the [latest Release](https://github.com/exilemoulei/pob4agents/releases/latest) (ships with `SHA256SUMS.txt` and Ed25519 signature `SHA256SUMS.txt.sig`), extract it, and add the directory containing `pob` to `PATH`.
+- **GitHub Releases portable archives**: download the archive for your OS from the latest `v*` release on [GitHub Releases](https://github.com/exilemoulei/pob4agents/releases) (ships with `SHA256SUMS.txt` and Ed25519 signature `SHA256SUMS.txt.sig`), extract it, and add the directory containing `pob` to `PATH`.
 - **macOS / Linux source-build fallback**: if the prebuilt runtime does not fit the host, compile with [`cli/packaging/build_posix_runtime.sh`](cli/packaging/build_posix_runtime.sh).
 
 ### Troubleshooting Env Vars & Repository Docs

@@ -71,7 +71,7 @@ def test_windows_names_keep_the_legacy_ones(rt: ModuleType) -> None:
         "pob4agents-0.9.0-windows-x64.zip",
         "pob4agents-windows-x64.zip",
         "pob-v0.9.0-windows-x64.zip",  # releases up to v0.8.0; install.ps1 pins and saved scripts
-        "pob-windows-x64.zip",  # README /releases/latest/download links
+        "pob-windows-x64.zip",  # legacy version-free alias for saved scripts
     ]
     with pytest.raises(ValueError):
         rt.check_version("v0.9.0")
@@ -150,6 +150,10 @@ def test_scoop_manifest_points_at_new_name(rt: ModuleType, tmp_path: Path) -> No
     assert data["autoupdate"]["architecture"]["64bit"]["url"] == (
         f"{base}/v$version/pob4agents-$version-windows-x64.zip"
     )
+    assert data["checkver"] == {
+        "url": "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob.json",
+        "jsonpath": "$.version",
+    }
 
 
 def test_cli_verify_exit_codes(rt: ModuleType, tmp_path: Path) -> None:

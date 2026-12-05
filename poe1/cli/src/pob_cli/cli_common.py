@@ -189,7 +189,7 @@ def _note_release(group: click.Group, ctx: click.Context) -> None:
         try:
             from .updater import constants as _c
 
-            urls = (_c.POB_AGENT_RELEASES_LATEST_URL, _c.POB_AGENT_DOWNLOAD_BASE)
+            urls = (_c.POB_AGENT_MANIFEST_URL, _c.POB_AGENT_DOWNLOAD_BASE)
             parts = [str(kept), "True", *urls]
         except Exception:
             parts = [str(kept), "False", "", ""]

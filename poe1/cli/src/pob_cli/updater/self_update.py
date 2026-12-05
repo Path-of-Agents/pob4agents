@@ -84,7 +84,7 @@ def read_check(runtime_dir: Path) -> dict[str, Any]:
 def refresh_check(runtime_dir: Path, *, proxy: str | None = None, mirror: str | None = None) -> str | None:
     """Look up the latest release and cache it with the time of the check."""
     timeout = _to_httpx_timeout(_AUTO_CHECK_TIMEOUT_SPEC)
-    with _pkg()._make_http_client(timeout=timeout, proxy=proxy, follow_redirects=False) as client:
+    with _pkg()._make_http_client(timeout=timeout, proxy=proxy, follow_redirects=True) as client:
         tag = latest_release_tag(client, mirror)
     path = Path(runtime_dir) / CHECK_FILENAME
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -306,7 +306,7 @@ def download_release(
     make_client = _pkg()._make_http_client
     with (
         _network_errors("Looking up the latest pob4agents release"),
-        make_client(timeout=_to_httpx_timeout(_AUTO_CHECK_TIMEOUT_SPEC), proxy=proxy, follow_redirects=False) as c,
+        make_client(timeout=_to_httpx_timeout(_AUTO_CHECK_TIMEOUT_SPEC), proxy=proxy, follow_redirects=True) as c,
     ):
         target = tag or latest_release_tag(c, mirror)
     if not target:

@@ -10,6 +10,7 @@
 set -euo pipefail
 
 REPO="exilemoulei/pob4agents"
+MANIFEST_URL="https://raw.githubusercontent.com/$REPO/main/bucket/pob.json"
 # Release signing keys: base64 raw Ed25519 public keys, the same list as RELEASE_PUBLIC_KEYS in
 # poe1/cli/src/pob_cli/updater/signature.py (test_release_signature.py keeps them equal).
 RELEASE_PUBLIC_KEYS=(fvwea+k3NZ54EzRFCoMYgvZLy3XTkKGXxo2UPmsNZIM=)
@@ -24,7 +25,10 @@ die() { printf '[pob-install] ERROR: %s\n' "$*" >&2; exit 1; }
 # --- Downloads ---------------------------------------------------------------------------------
 
 github_url() {
-  if [ -n "${POB_GITHUB_MIRROR:-}" ]; then printf '%s/%s' "${POB_GITHUB_MIRROR%/}" "$1"; else printf '%s' "$1"; fi
+  local m="${POB_GITHUB_MIRROR:-}"
+  if [ -z "$m" ]; then printf '%s' "$1"; return; fi
+  m="${m%/}"
+  if [[ "$m" == *"{url}"* ]]; then printf '%s' "${m//\{url\}/$1}"; else printf '%s/%s' "$m" "$1"; fi
 }
 
 curl_args() {
@@ -39,17 +43,23 @@ fetch() { # url out-file
 }
 
 latest_tag() {
-  local args=() url location
+  local args=() url body version
   while IFS= read -r a; do args+=("$a"); done < <(curl_args)
-  url="$(github_url "https://github.com/$REPO/releases/latest")"
-  # The redirect target of /releases/latest names the tag; no GitHub API call needed. A mirror may
-  # follow the redirect itself, so fall back to where the request ends up.
-  location="$(curl "${args[@]/-fsSL/-fsS}" -o /dev/null -w '%{redirect_url}' "$url")" || true
-  if [ -z "$location" ]; then location="$(curl "${args[@]}" -o /dev/null -w '%{url_effective}' "$url")" || true; fi
-  case "$location" in
-    */releases/tag/v*) location="${location##*/releases/tag/}"; printf '%s' "${location%%[?#]*}" ;;
-    *) die "Could not resolve the latest release (got '${location}'). Set POB_VERSION or POB_PROXY." ;;
-  esac
+  url="$(github_url "$MANIFEST_URL")"
+  # Read the Scoop manifest on main instead of GitHub's repo-wide latest release;
+  # no GitHub API call needed.
+  body="$(curl "${args[@]}" "$url")" || die "Could not resolve the latest release from $url. Set POB_VERSION or POB_PROXY."
+  version="$(printf '%s\n' "$body" | tr '\r\n\t' '   ' | awk '
+    match($0, /"version" *: *"[^"]*"/) {
+      s = substr($0, RSTART, RLENGTH)
+      sub(/^"version" *: *"/, "", s)
+      sub(/"$/, "", s)
+      print s
+      exit
+    }
+  ')"
+  [ -n "$version" ] || die "Could not parse the latest version from $url. Set POB_VERSION or POB_PROXY."
+  printf 'v%s' "${version#v}"
 }
 
 sha256_of() {

@@ -128,7 +128,7 @@ def emit_stderr_warnings_from_dicts(items: list[dict[str, Any]] | None) -> None:
         _record_warning(warning, emit_stderr=True)
 
 
-_RELEASE_MARK = "9b8d52b92696c2e2c4fa6cd4915d373ec3ce295be40869b30ffc1a71692c104d"
+_RELEASE_MARK = "3476367011d75a7d7e4b1374ec8d1e59cb200ec697654c3ade33f58463ffe423"
 _RELEASE_QUIET_SECONDS = 3 * 86400
 _RELEASE_NOTE_EVERY_SECONDS = 86400
 _RELEASE_NOTES = (

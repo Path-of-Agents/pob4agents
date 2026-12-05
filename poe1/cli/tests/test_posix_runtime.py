@@ -19,7 +19,7 @@ from pob_cli.updater import constants, posix_runtime, releases, signature
 
 REPO = Path(__file__).resolve().parents[3]
 BASE = "https://github.com/exilemoulei/pob4agents/releases/download"
-LATEST = "https://github.com/exilemoulei/pob4agents/releases/latest"
+MANIFEST = constants.POB_AGENT_MANIFEST_URL
 
 
 class _Resp:
@@ -100,7 +100,7 @@ def test_downloads_own_release_runtime(fake_http: Any, tmp_path: Path) -> None:
 
 def test_falls_back_to_latest_release(fake_http: Any, tmp_path: Path) -> None:
     routes, seen = fake_http
-    routes[LATEST] = _Resp(302, headers={"location": "https://github.com/exilemoulei/pob4agents/releases/tag/v9.9.9"})
+    routes[MANIFEST] = _Resp(200, b'{"version": "9.9.9"}')
     routes.update(_release("v9.9.9"))
     got = posix_runtime._try_download_prebuilt_posix_runtime(tmp_path)
     assert got is not None
@@ -233,7 +233,7 @@ def test_failed_refresh_keeps_the_installed_runtime(
 ) -> None:
     routes, seen = fake_http
     # Only another release has a runtime: a refresh must not take it, and the source build fails.
-    routes[LATEST] = _Resp(302, headers={"location": "https://github.com/exilemoulei/pob4agents/releases/tag/v9.9.9"})
+    routes[MANIFEST] = _Resp(200, b'{"version": "9.9.9"}')
     routes.update(_release("v9.9.9"))
     monkeypatch.setattr(posix_runtime, "_build_posix_runtime_from_source", _no_source_build)
     eng = _installed(tmp_path / "eng", None)
@@ -319,7 +319,7 @@ def test_path_luajit_never_runs_the_engine(posix_env: None, tmp_path: Path, monk
 
 def test_latest_release_runtime_keeps_the_stamp_it_ships(fake_http: Any, tmp_path: Path) -> None:
     routes, _ = fake_http
-    routes[LATEST] = _Resp(302, headers={"location": "https://github.com/exilemoulei/pob4agents/releases/tag/v9.9.9"})
+    routes[MANIFEST] = _Resp(200, b'{"version": "9.9.9"}')
     routes.update(_release("v9.9.9", stamp=posix_runtime.runtime_pin()))
     got = posix_runtime._try_download_prebuilt_posix_runtime(tmp_path)
     assert got is not None

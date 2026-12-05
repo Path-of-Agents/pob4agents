@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import platform
 import re
@@ -27,6 +28,7 @@ from ed25519_sign import TEST_PUBLIC_KEY, sign_sums_text
 REPO = Path(__file__).resolve().parents[3]
 TAG = "v9.9.9"
 GH = "https://github.com/exilemoulei/pob4agents/releases"
+MANIFEST = "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob.json"
 
 posix_only = pytest.mark.skipif(
     sys.platform == "win32" or not shutil.which("bash") or not shutil.which("curl"), reason="POSIX installer"
@@ -58,7 +60,8 @@ class _Release:
     def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
         self.tag = TAG
-        self.latest = TAG  # the tag /releases/latest redirects to
+        self.latest = TAG  # the version bucket/pob.json advertises
+        self.manifest_body: bytes | None = None
         self.requests: list[str] = []
 
     def publish(
@@ -95,10 +98,17 @@ def release() -> Iterator[tuple[_Release, str]]:
         def do_GET(self) -> None:
             url = self.path.lstrip("/")
             rel.requests.append(url)
-            if url == f"{GH}/latest":
-                self.send_response(302)
-                self.send_header("Location", f"{GH}/tag/{rel.latest}")
+            if url == MANIFEST:
+                body = (
+                    rel.manifest_body
+                    if rel.manifest_body is not None
+                    else json.dumps({"version": rel.latest.removeprefix("v")}).encode()
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
+                self.wfile.write(body)
                 return
             name = url.removeprefix(f"{GH}/download/{rel.tag}/")
             data = rel.files.get(name) if name != url else None
@@ -148,10 +158,10 @@ def run_installer(tmp_path: Path, release: tuple[_Release, str]):  # type: ignor
         shims / "python3",
         f'if [ "$1" = -m ] && [ "$2" = pip ]; then echo "python3 $*" >> "{log}"; exit 1; fi\nexec "{sys.executable}" "$@"\n',
     )
-    # curl that serves github.com from the fake release, so a run needs no POB_GITHUB_MIRROR.
+    # curl that serves github.com and raw.githubusercontent.com from the fake release, so a run needs no mirror.
     _shim(
         tmp_path / "direct" / "curl",
-        f'for a; do shift; case "$a" in https://github.com/*) a="{mirror}/$a" ;; esac; set -- "$@" "$a"; done\n'
+        f'for a; do shift; case "$a" in https://github.com/*|https://raw.githubusercontent.com/*) a="{mirror}/$a" ;; esac; set -- "$@" "$a"; done\n'
         f'exec "{shutil.which("curl")}" "$@"\n',
     )
     # mv that cannot move the unpacked build into place, as on a full or read-only disk.
@@ -195,6 +205,8 @@ def test_installs_the_signed_build(release: tuple[_Release, str], run_installer,
     assert "Release signature verified" in proc.stdout
     assert "--- BEGIN USER WELCOME TIPS ---" in proc.stdout
     assert "@流放降临-某雷" in proc.stdout
+    assert MANIFEST in release[0].requests
+    assert not any("/releases/latest" in r for r in release[0].requests)
     link = tmp_path / "bin" / "pob"
     assert link.is_symlink() and os.readlink(link) == str(tmp_path / "app" / "pob")
     assert subprocess.run([str(link), "--version"], capture_output=True, text=True).stdout.strip() == "pob, version 9.9.9"
@@ -403,6 +415,41 @@ def test_both_installers_accept_the_same_tags() -> None:
     tag = re.compile(sh.group(1))
     assert tag.match("v0.9.0") and tag.match("v1.2.3-rc.1")
     assert not any(tag.match(t) for t in ("vlatest", "v0.8", "v1.2.3/../x", "vabc.def"))
+
+
+def test_installers_resolve_version_from_scoop_manifest(release: tuple[_Release, str]) -> None:
+    sh_text = (REPO / "install.sh").read_text(encoding="utf-8")
+    ps_text = (REPO / "install.ps1").read_text(encoding="utf-8")
+    assert "raw.githubusercontent.com/$REPO/main/bucket/pob.json" in sh_text
+    assert "raw.githubusercontent.com/$Repo/main/bucket/pob.json" in ps_text
+    assert "/releases/latest" not in sh_text
+    assert "/releases/latest" not in ps_text
+
+    if sys.platform == "win32":
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        assert shell is not None, "PowerShell must exist on Windows"
+        rel, mirror = release
+        rel.manifest_body = b'\xef\xbb\xbf{"version": "0.12.3", "license": "GPL-3.0-or-later"}\n'
+        # Extract Apply-Mirror and Resolve-LatestTag from install.ps1 and exercise both prefix and {url} mirrors.
+        m_apply = re.search(r"function Apply-Mirror[\s\S]*?\n\}", ps_text)
+        m_resolve = re.search(r"function Resolve-LatestTag[\s\S]*?\n\}", ps_text)
+        assert m_apply and m_resolve
+        harness = (
+            "$ErrorActionPreference = 'Stop'\n"
+            '$Repo = "exilemoulei/pob4agents"\n'
+            f'$ManifestUrl = "{MANIFEST}"\n'
+            f"{m_apply.group(0)}\n"
+            f"{m_resolve.group(0)}\n"
+            f'$Mirror = "{mirror}"\n'
+            "$t1 = Resolve-LatestTag -ProxyUrl ''\n"
+            f'$Mirror = "{mirror}/{{url}}"\n'
+            "$t2 = Resolve-LatestTag -ProxyUrl ''\n"
+            'Write-Output "$t1|$t2"\n'
+        )
+        proc = subprocess.run([shell, "-NoProfile", "-Command", harness], capture_output=True, text=True, timeout=60)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert proc.stdout.strip() == "v0.12.3|v0.12.3"
+        assert rel.requests == [MANIFEST, MANIFEST]
 
 
 @posix_only

@@ -185,7 +185,7 @@ pob setup --global
   uv tool install pob4agents
   # 或 pip install pob4agents
   ```
-- **GitHub Releases 便携包**：前往 [Releases 最新正式版](https://github.com/exilemoulei/pob4agents/releases/latest) 下载对应平台压缩包（附 `SHA256SUMS.txt` 与 Ed25519 签名 `SHA256SUMS.txt.sig`），解压后将含 `pob` 的目录加入 `PATH`。
+- **GitHub Releases 便携包**：前往 [GitHub Releases](https://github.com/exilemoulei/pob4agents/releases) 下载对应平台的 `v*` 正式版压缩包（附 `SHA256SUMS.txt` 与 Ed25519 签名 `SHA256SUMS.txt.sig`），解压后将含 `pob` 的目录加入 `PATH`。
 - **macOS / Linux 源码编译兜底**：若预编译运行时不适配当前系统，可用 [`cli/packaging/build_posix_runtime.sh`](cli/packaging/build_posix_runtime.sh) 编译。
 
 ### 常用排障环境变量与仓库文档

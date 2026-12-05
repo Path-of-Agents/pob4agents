@@ -16,7 +16,10 @@
         "Run `pob bootstrap` (or `pob bootstrap --proxy http://127.0.0.1:7890`) once to install the headless PoB engine.",
         "Runtime state and managed engine are stored in %LOCALAPPDATA%\\pob4agents (existing %LOCALAPPDATA%\\pob-agent-tools data is auto-reused; override with POB_RUNTIME_DIR)."
     ],
-    "checkver": "github",
+    "checkver": {
+        "url": "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob.json",
+        "jsonpath": "$.version"
+    },
     "autoupdate": {
         "architecture": {
             "64bit": {

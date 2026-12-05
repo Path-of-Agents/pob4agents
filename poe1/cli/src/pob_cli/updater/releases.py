@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """pob4agents releases on GitHub: the latest tag, signed checksums, platform names.
 
-The latest tag comes from the redirect of /releases/latest (no api.github.com call). Files are
-trusted only through the release's SHA256SUMS.txt whose Ed25519 signature verifies (signature.py).
+The latest tag comes from `bucket/pob.json` on main (no api.github.com call, and independent of
+GitHub's repo-wide Latest release badge). Files are trusted only through the release's
+SHA256SUMS.txt whose Ed25519 signature verifies (signature.py).
 """
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
-from .constants import POB_AGENT_DOWNLOAD_BASE, POB_AGENT_RELEASES_LATEST_URL, rewrite_github_url
+from .constants import POB_AGENT_DOWNLOAD_BASE, POB_AGENT_MANIFEST_URL, rewrite_github_url
 from .paths import get_posix_platform_tag, is_windows
-from .remote import _extract_tag_from_location
 from .signature import SIG_NAME, SUMS_NAME, verify_sums
 
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
@@ -39,16 +40,23 @@ def is_newer(candidate: str, current: str) -> bool:
 
 
 def latest_release_tag(client: Any, mirror: str | None) -> str | None:
-    """Tag of the latest (non-prerelease) release, from a client that does not follow redirects."""
+    """Tag of the latest stable release (`vX.Y.Z`), parsed from `bucket/pob.json` on main."""
     try:
-        resp = client.get(rewrite_github_url(POB_AGENT_RELEASES_LATEST_URL, mirror=mirror))
-        if resp.status_code in (301, 302, 303, 307, 308):
-            return _extract_tag_from_location(resp.headers.get("location", ""))
-        if resp.status_code == 200 and "/tag/" in str(resp.url):
-            return _extract_tag_from_location(str(resp.url))  # a mirror that follows redirects itself
+        resp = client.get(rewrite_github_url(POB_AGENT_MANIFEST_URL, mirror=mirror))
+        if resp.status_code != 200:
+            return None
+        data = json.loads(resp.text.lstrip("\ufeff"))
+        if not isinstance(data, dict):
+            return None
+        raw = data.get("version")
+        if not isinstance(raw, str):
+            return None
+        ver = raw.strip()
+        if not _VERSION_RE.match(ver):
+            return None
+        return ver if ver.startswith("v") else f"v{ver}"
     except Exception:
         return None
-    return None
 
 
 def asset_url(tag: str, name: str, mirror: str | None) -> str:
