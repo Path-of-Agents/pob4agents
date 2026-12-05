@@ -52,7 +52,7 @@ const SLIM_WIN32_RUNTIME_DLLS = new Set([
   "vcruntime140.dll",
   "msvcp140.dll",
 ]);
-const TREE_LUA_VER_RE = /^TreeData\/(\d+)_(\d+)\/tree\.lua$/i;
+const TREE_DATA_LUA_RE = /^treedata\/\d+_\d+(?:_[a-z0-9]+)?\/(?:tree|sprites|assets)\.lua$/i;
 const TAG_ATTR_RE = /([A-Za-z_][A-Za-z0-9_:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const SAFE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 const SAFE_ASSET_RE = /^[A-Za-z0-9][A-Za-z0-9._+()[\]-]{0,199}$/;
@@ -104,24 +104,7 @@ function parseXmlAttrs(attrText) {
   return out;
 }
 
-function detectLatestTreeVersions(rawNames, count = 2) {
-  const found = [];
-  const seen = new Set();
-  for (const raw of rawNames) {
-    const m = TREE_LUA_VER_RE.exec(raw.replaceAll("\\", "/"));
-    if (m?.[1] && m[2]) {
-      const ver = `${m[1]}_${m[2]}`;
-      if (!seen.has(ver)) {
-        seen.add(ver);
-        found.push({ major: Number.parseInt(m[1], 10), minor: Number.parseInt(m[2], 10), ver });
-      }
-    }
-  }
-  found.sort((a, b) => (b.major !== a.major ? b.major - a.major : b.minor - a.minor));
-  return found.slice(0, count).map((x) => x.ver);
-}
-
-function isSlimEngineFile(localRel, latestTrees) {
+function isSlimEngineFile(localRel) {
   const posix = localRel.replaceAll("\\", "/");
   const low = posix.toLowerCase();
   for (const ext of SLIM_IMAGE_EXTS) {
@@ -151,17 +134,7 @@ function isSlimEngineFile(localRel, latestTrees) {
     if (low.endsWith(".lua") && parts.length === 3 && (parts[1] ?? "").toLowerCase() === "legion") {
       return true;
     }
-    for (const ver of latestTrees) {
-      const lv = ver.toLowerCase();
-      if (
-        low === `treedata/${lv}/tree.lua` ||
-        low === `treedata/${lv}/sprites.lua` ||
-        low === `treedata/${lv}/assets.lua`
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return TREE_DATA_LUA_RE.test(low);
   }
   return false;
 }
@@ -211,16 +184,12 @@ export function parseSlimManifest(xmlText) {
       sha1,
     });
   }
-  const latestTrees = detectLatestTreeVersions(
-    rawEntries.map((e) => e.rawName),
-    2,
-  );
   const files = [];
   for (const e of rawEntries) {
     if (pathEscapes(e.localRel)) {
       throw new Error(`Unsafe manifest path: ${e.rawName}`);
     }
-    if (isSlimEngineFile(e.localRel, latestTrees)) {
+    if (isSlimEngineFile(e.localRel)) {
       files.push(e);
     }
   }

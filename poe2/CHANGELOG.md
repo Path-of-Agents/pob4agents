@@ -1,5 +1,21 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.5
+
+### 中文
+
+- 修复精简引擎缺天赋树数据导致 `pob2 load` 崩溃：`Classes/PassiveTree.lua` 在缺少 `TreeData/<ver>/tree.lua` 且 `main.allowTreeDownload == nil` 时 `page` 为 nil，载入任何含旧 `<Spec>`（缺省 `treeVersion` 取 `0_1`）的构筑即报 `attempt to index local 'page' (a nil value)`。精简引擎清单与上游打包脚本现保留全部 `TreeData/<ver>/(tree|sprites|assets).lua`（继续剔除贴图与 `tree.json`），清单键改用 null-prototype 记录并拦截前导斜杠与 UNC 路径。
+- 已有安装自动自愈：`pob2 update` 发现本地精简文件缺失或 `manifest.xml` 缺失/损坏时绕过 `pobManifestEtag` 的 304 缓存重新下载落盘（兼容 flat 与 nested 引擎布局），并补齐 `</PoBVersion>` 闭合标签校验与 TreeData 文件 SHA-1 校验。
+- 运行时兜底与可见告警：`poe2_shields.lua` 在 `main:LoadTree` 拦截缺失树版本并回退到最新可用树（文件补齐后清理过时回退缓存），诊断随 `load_build_file` / `tree_data` / `set_active_spec` 返回，默认 `pob2 load` Markdown 会透出 `[engine]` 提示并引导执行 `pob2 update`。
+- 稳定化：`updater` 中触发 CodeQL ReDoS 告警的两处多项式正则改为 O(n) 解析；新增精简清单与 ETag 自愈、`parseSlimManifest` 与 `parsePobManifest` 一致性、残缺 slim 真引擎回退等回归测试。
+
+### English
+
+- Fixed the `pob2 load` crash on slim engines whose passive tree data was stripped: `Classes/PassiveTree.lua` left `page` nil when `TreeData/<ver>/tree.lua` was missing and `main.allowTreeDownload == nil`, so loading any build that carries an older `<Spec>` (missing `treeVersion` defaults to `0_1`) failed with `attempt to index local 'page' (a nil value)`. Both the slim engine manifest and the upstream packing script now keep every `TreeData/<ver>/(tree|sprites|assets).lua` (textures and `tree.json` are still stripped), use null-prototype records for manifest lookups, and reject leading-slash and UNC paths.
+- Existing installs self-heal on `pob2 update`: when local slim files are missing or `manifest.xml` is missing or corrupt, the cached `pobManifestEtag` 304 is bypassed and the files are downloaded and written again (works for both nested and flat engine layouts), with `</PoBVersion>` closure and TreeData SHA-1 checks.
+- Runtime fallback with a visible warning: `poe2_shields.lua` intercepts missing tree versions in `main:LoadTree`, falls back to the newest available tree (clearing the stale fallback cache once files appear), attaches diagnostics to `load_build_file` / `tree_data` / `set_active_spec`, and default `pob2 load` Markdown now prints an `[engine]` hint pointing at `pob2 update`.
+- Hardening: the two polynomial regular expressions that tripped the CodeQL ReDoS alert in `updater` were replaced with an O(n) parser; added regression tests for the slim manifest and ETag self-heal, `parseSlimManifest`/`parsePobManifest` parity, and the partial-slim real-engine fallback.
+
 ## v0.1.4
 
 ### 中文

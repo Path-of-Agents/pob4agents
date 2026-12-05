@@ -79,6 +79,16 @@ export const DaemonStatusOutputSchema = z.object({
 
 export type DaemonStatusOutput = z.infer<typeof DaemonStatusOutputSchema>;
 
+export const EngineWarningSchema = z.looseObject({
+  code: z.string().min(1),
+  severity: z.enum(["critical", "warning", "advisory", "info"]).optional(),
+  issue: z.string().min(1).optional(),
+  message: z.string().min(1).optional(),
+  reason: z.string().min(1).optional(),
+});
+
+export type EngineWarning = z.infer<typeof EngineWarningSchema>;
+
 export const LoadOutputSchema = z.object({
   ok: z.literal(true),
   game: GameIdSchema,
@@ -89,6 +99,7 @@ export const LoadOutputSchema = z.object({
   warnings: z.array(z.string()).optional(),
   fixupWarnings: z.array(z.string()).optional(),
   importWarnings: z.array(z.string()).optional(),
+  engineWarnings: z.array(EngineWarningSchema).optional(),
   disconnectedNodesDropped: z.number().int().nonnegative().optional(),
   requestedNodeCount: z.number().int().nonnegative().optional(),
   loadedNodeCount: z.number().int().nonnegative().optional(),

@@ -23,6 +23,7 @@ export interface DownloadStagingOptions {
   readonly fetcher: HttpFetcher;
   readonly mirror?: string | null | undefined;
   readonly skipRawMirror?: boolean | undefined;
+  readonly gameSubdir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly concurrency?: number | undefined;
@@ -171,6 +172,7 @@ export async function downloadManifestEntriesToStaging(
   removeIfNonDirectory(poe2StagingDir);
   fs.mkdirSync(poe2StagingDir, { recursive: true });
 
+  const gameSubdir = options.gameSubdir ?? "PoE2";
   const resolvedTargets: Array<{
     readonly entry: ManifestFileEntry;
     readonly rel: string;
@@ -179,7 +181,8 @@ export async function downloadManifestEntriesToStaging(
   const expectedPathKeys = new Set<string>();
   for (const entry of entries) {
     const outPath = resolveSafeStagingPath(poe2StagingDir, entry.localRel);
-    const rel = path.posix.join("PoE2", entry.localRel.replaceAll("\\", "/"));
+    const normRel = entry.localRel.replaceAll("\\", "/");
+    const rel = gameSubdir.length > 0 ? path.posix.join(gameSubdir, normRel) : normRel;
     expectedPathKeys.add(normalizePathKey(outPath, platform));
     resolvedTargets.push({ entry, rel, outPath });
   }

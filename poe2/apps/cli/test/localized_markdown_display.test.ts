@@ -765,9 +765,28 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
         ascendClassNameZh: "驱炎使",
         level: 95,
       },
+      engineWarnings: [
+        {
+          code: "missing_tree_version_fallback",
+          severity: "warning",
+          message:
+            "TreeData/0_3/tree.lua is missing in this slim PoB2 engine; fell back to tree version '0_5'. Run `pob2 update` to install all passive tree versions.",
+        },
+        {
+          code: "missing_tree_version_fallback",
+          severity: "warning",
+          message:
+            "TreeData/0_3/tree.lua is missing in this slim PoB2 engine; fell back to tree version '0_5'. Run `pob2 update` to install all passive tree versions.",
+        },
+      ],
     };
-    assert.ok(formatLoadMarkdown(loadPayload, "main", "zh-CN").includes("女巫 / 驱炎使 Lv95"));
-    assert.ok(formatLoadMarkdown(loadPayload, "main", "en").includes("Witch / Infernalist Lv95"));
+    const loadMdZh = formatLoadMarkdown(loadPayload, "main", "zh-CN");
+    const loadMdEn = formatLoadMarkdown(loadPayload, "main", "en");
+    assert.ok(loadMdZh.includes("女巫 / 驱炎使 Lv95"));
+    assert.ok(loadMdEn.includes("Witch / Infernalist Lv95"));
+    assert.ok(loadMdEn.includes("[engine] TreeData/0_3/tree.lua is missing"));
+    assert.ok(loadMdEn.includes("pob2 update"));
+    assert.equal(loadMdEn.split("[engine]").length - 1, 1);
 
     const paretoPayload = {
       kind: "instill",

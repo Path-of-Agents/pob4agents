@@ -6,6 +6,7 @@ name: Release (PoE2 Pure SEA)
 #   -> sign (tag runs only, environment "release-poe2": sign with POE2_RELEASE_SIGNING_KEY and verify)
 #   -> publish (draft, attest, upload, verify uploaded, publish with --latest=false so PoE1 /releases/latest
 #      is never hijacked)
+#   -> mirror-gitcode (dispatch the GitCode mirror: a GITHUB_TOKEN-published release never triggers it)
 #   -> latest-check (verify /releases/latest still names a PoE1 v* release) + installer tests
 #   -> Scoop PR (bucket/pob2.json).
 on:
@@ -597,6 +598,70 @@ jobs:
             gh release edit "$TAG" --draft=false --prerelease --latest=false
           else
             gh release edit "$TAG" --draft=false --latest=false
+          fi
+
+  mirror-gitcode:
+    name: Dispatch the GitCode mirror (PoE2)
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.dry_run == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      # Unique per dispatch attempt, so a re-run never matches the previous attempt's mirror run.
+      REQUEST_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Dispatch mirror-gitcode.yml for $TAG
+        # A release published with GITHUB_TOKEN never fires `release: published`, so the GitCode
+        # mirror (10m25s for the 18 assets of poe2-v0.1.4) is dispatched here instead of waiting
+        # for a human. Retries cover transient API failures; the last one is red on purpose,
+        # because a published release with a stale GitCode mirror must never look green.
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh workflow run mirror-gitcode.yml -R "$GH_REPO" --ref main \
+              -f tag="$TAG" -f request_id="$REQUEST_ID"; then
+              echo "Dispatched the GitCode mirror for $TAG (attempt $attempt, request $REQUEST_ID)."
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not dispatch mirror-gitcode.yml for $TAG after 3 attempts; the GitCode mirror is stale."
+              exit 1
+            fi
+            echo "::warning::mirror-gitcode.yml dispatch attempt $attempt failed; retrying in $((attempt * 15))s"
+            sleep $((attempt * 15))
+          done
+
+      - name: Wait for this tag's mirror run to succeed
+        # mirror-gitcode.yml keys its concurrency group per tag/ref, so the tag run is no longer
+        # replaced by the main-push run that follows a publish; this watch is the backstop for what
+        # is left: the mirror itself failing (bad token, rejected push, API error) or the dispatched
+        # run never appearing at all. The run name carries this attempt's request id, so only the
+        # run dispatched here matches.
+        run: |
+          set -euo pipefail
+          want="Mirror $TAG $REQUEST_ID"
+          run_id=""
+          deadline=$((SECONDS + 300))
+          while [ -z "$run_id" ] && [ "$SECONDS" -lt "$deadline" ]; do
+            run_id="$(gh run list -R "$GH_REPO" --workflow mirror-gitcode.yml --limit 50 \
+              --json databaseId,displayTitle \
+              --jq "map(select(.displayTitle == \"$want\")) | first | .databaseId // empty" || true)"
+            [ -n "$run_id" ] || sleep 10
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error::The dispatched GitCode mirror run for $TAG never appeared; the mirror is stale."
+            exit 1
+          fi
+          if timeout 1200 gh run watch "$run_id" -R "$GH_REPO" --exit-status --interval 20; then
+            echo "GitCode mirror run $run_id for $TAG succeeded."
+          else
+            echo "::error::GitCode mirror run $run_id for $TAG did not succeed; the mirror is stale."
+            exit 1
           fi
 
   latest-check:

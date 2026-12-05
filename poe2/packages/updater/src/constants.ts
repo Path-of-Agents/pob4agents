@@ -13,7 +13,7 @@ import { UpdateAppError } from "./errors.js";
 
 export { POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG };
 
-export const PACKAGE_VERSION = "0.1.4" as const;
+export const PACKAGE_VERSION = "0.1.5" as const;
 export const USER_AGENT = `pob4agents2/${PACKAGE_VERSION} (+https://github.com/exilemoulei/pob4agents)`;
 
 export const POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/releases/latest";
@@ -133,8 +133,41 @@ const SHARED_PROXY_ENV_VARS = [
   "all_proxy",
 ] as const;
 
-const MIRROR_SCHEME_HOST_RE = /^(https?):\/\/([^/?#]+)(.*)$/i;
 const HOST_PORT_RE = /^(\[[0-9a-fA-F:]+\]|[^:\s]+)(?::([^/]*))?$/;
+
+interface HttpUrlParts {
+  readonly scheme: "http" | "https";
+  readonly authority: string;
+  readonly rest: string;
+}
+
+function splitHttpSchemeAuthorityRest(cleaned: string): HttpUrlParts | null {
+  const sepIdx = cleaned.indexOf("://");
+  if (sepIdx < 0) {
+    return null;
+  }
+  const schemeLower = cleaned.slice(0, sepIdx).toLowerCase();
+  if (schemeLower !== "http" && schemeLower !== "https") {
+    return null;
+  }
+  const authorityStart = sepIdx + 3;
+  let authorityEnd = cleaned.length;
+  for (let i = authorityStart; i < cleaned.length; i += 1) {
+    const code = cleaned.charCodeAt(i);
+    if (code === 47 || code === 63 || code === 35) {
+      authorityEnd = i;
+      break;
+    }
+  }
+  if (authorityEnd === authorityStart) {
+    return null;
+  }
+  return {
+    scheme: schemeLower,
+    authority: cleaned.slice(authorityStart, authorityEnd),
+    rest: cleaned.slice(authorityEnd),
+  };
+}
 
 function hasControlOrWhitespace(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
@@ -193,8 +226,8 @@ export function validateProxyUrl(proxy: string): string {
       "POE2-INVALID-ARGS",
     );
   }
-  const schemeMatch = /^(https?):\/\/([^/?#]+)(.*)$/i.exec(cleaned);
-  if (schemeMatch === null) {
+  const urlParts = splitHttpSchemeAuthorityRest(cleaned);
+  if (urlParts === null) {
     throw new UpdateAppError(
       "POE2-INVALID-ARGS",
       `Invalid proxy URL '${safe}': expected an http:// or https:// scheme with host.`,
@@ -202,7 +235,7 @@ export function validateProxyUrl(proxy: string): string {
       "POE2-INVALID-ARGS",
     );
   }
-  const authority = schemeMatch[2] ?? "";
+  const { authority } = urlParts;
   const atIdx = authority.lastIndexOf("@");
   if (atIdx >= 0) {
     try {
@@ -318,16 +351,15 @@ export function resolveMirror(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  const m = MIRROR_SCHEME_HOST_RE.exec(cleaned);
-  if (m === null) {
+  const urlParts = splitHttpSchemeAuthorityRest(cleaned);
+  if (urlParts === null) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
       `Invalid GitHub mirror prefix '${safe}': expected http(s)://host[/path].`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  const authority = m[2] ?? "";
-  const rest = m[3] ?? "";
+  const { authority, rest } = urlParts;
   if (rest.includes("?") || rest.includes("#")) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",

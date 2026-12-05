@@ -272,4 +272,50 @@ describe("@pob4agents/updater #TG-TS2 Guards (Permissions, 5s Precheck, Safe Pro
     });
     assert.equal(rejected, null);
   });
+
+  it("parses proxy and mirror URLs in linear time across valid, malformed, and long adversarial inputs", () => {
+    assert.equal(validateProxyUrl("HTTP://proxy.local:8080/path"), "HTTP://proxy.local:8080/path");
+    assert.equal(validateProxyUrl("https://[::1]:8443"), "https://[::1]:8443");
+    assert.equal(
+      resolveMirror("HTTPS://mirror.example:8443/prefix///"),
+      "HTTPS://mirror.example:8443/prefix",
+    );
+    assert.equal(resolveMirror("http://[::1]:8080/gh/"), "http://[::1]:8080/gh");
+
+    for (const bad of [
+      "http://",
+      "http:///path",
+      "http://?a=1",
+      "http://#frag",
+      "ftp://host:21",
+      "no-scheme",
+    ]) {
+      assert.throws(() => validateProxyUrl(bad), UpdateAppError);
+      assert.throws(() => resolveMirror(bad), UpdateAppError);
+    }
+    for (const badMirror of ["https://mirror.example/p?a=1", "https://mirror.example/p#frag"]) {
+      assert.throws(
+        () => resolveMirror(badMirror),
+        (err: unknown) =>
+          err instanceof UpdateAppError && /query strings and fragments/.test(err.message),
+      );
+    }
+
+    const repeatedQuotes = '"'.repeat(50_000);
+    const longValid = `http://${repeatedQuotes}`;
+    assert.equal(validateProxyUrl(longValid), longValid);
+    assert.equal(resolveMirror(`${longValid}/`), longValid);
+
+    const longBadPort = `http://${repeatedQuotes}:notaport`;
+    assert.throws(() => validateProxyUrl(longBadPort), UpdateAppError);
+    assert.throws(() => resolveMirror(longBadPort), UpdateAppError);
+
+    const longWithNewline = `http://${repeatedQuotes}\nx`;
+    assert.throws(() => validateProxyUrl(longWithNewline), UpdateAppError);
+    assert.throws(() => resolveMirror(longWithNewline), UpdateAppError);
+
+    const longWithQuery = `https://${repeatedQuotes}?x=1`;
+    assert.equal(validateProxyUrl(longWithQuery), longWithQuery);
+    assert.throws(() => resolveMirror(longWithQuery), UpdateAppError);
+  });
 });

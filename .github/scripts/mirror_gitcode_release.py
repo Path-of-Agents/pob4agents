@@ -11,21 +11,42 @@ Dual-track guardrails:
      `*.txt`, `*.json`). Emit a `::warning::` annotation on skip; download & verify new
      assets to `tmp_file` BEFORE deleting existing GitCode attachments.
   3. `FORCE_REUPLOAD=true` (or `--force-reupload`) disables skip logic and forces reupload.
+  4. Transfers run through a bounded pool (`MIRROR_CONCURRENCY`, default 3, clamped to 1..6;
+     width 1 is the old strictly sequential path, one asset at a time). The first failure stops
+     new work, in-flight work settles, and the run exits non-zero naming every failed asset. The
+     final exact-match verification only runs once every upload has settled.
+  5. `--download-only` exercises that same parallel download path (size + SHA256 verification
+     against SHA256SUMS.txt) with no GitCode call, so it needs no GITCODE_TOKEN.
 """
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import sys
 import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
-import uuid
+import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+
+from mirror_asset_pool import (
+    AssetFailure,
+    PoolResult,
+    log,
+    log_asset,
+    parse_concurrency,
+    run_bounded,
+)
+from mirror_gitcode_api import (
+    DEFAULT_GH_REPO,
+    GitCodeClient,
+    GithubAsset,
+    collect_release_assets,
+    download_to,
+    fetch_github_release,
+    sha256_of,
+)
 
 NEVER_SKIP_EXACT = frozenset({"SHA256SUMS.txt", "SHA256SUMS.txt.sig"})
 NEVER_SKIP_SUFFIXES = (".sig", ".sha256", ".txt", ".json")
@@ -33,6 +54,12 @@ POE2_REQUIRED_BUNDLES = frozenset({"pob2-engine.zip", "pob2-zh-pack.zip"})
 POE2_LEGACY_16_ASSET_TAGS = frozenset({"poe2-v0.1.2"})
 POE2_LEGACY_ASSET_COUNT = 16
 POE2_MIN_ASSET_COUNT = 18
+
+USAGE = (
+    "usage: mirror_gitcode_release.py [--force-reupload] [--concurrency N] [--tag TAG]\n"
+    "       mirror_gitcode_release.py --download-only [--concurrency N] [--tag TAG]\n"
+    "       mirror_gitcode_release.py --self-test"
+)
 
 
 def parse_bool_env(raw: str | None) -> bool:
@@ -90,8 +117,9 @@ def should_skip_reupload(
     return remote_size == gh_size
 
 
-def parse_sha256sums_filenames(sha256sums_text: str, tag: str) -> set[str]:
-    parsed: set[str] = set()
+def parse_sha256sums_entries(sha256sums_text: str, tag: str) -> dict[str, str]:
+    """Parse SHA256SUMS.txt into asset name -> lowercase hex digest."""
+    parsed: dict[str, str] = {}
     for raw_line in sha256sums_text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
@@ -108,8 +136,12 @@ def parse_sha256sums_filenames(sha256sums_text: str, tag: str) -> set[str]:
             raise SystemExit(f"Malformed SHA256SUMS.txt entry for {tag}: {raw_line!r}")
         if fname in parsed:
             raise SystemExit(f"Duplicate SHA256SUMS.txt entry for {tag}: {fname}")
-        parsed.add(fname)
+        parsed[fname] = digest.lower()
     return parsed
+
+
+def parse_sha256sums_filenames(sha256sums_text: str, tag: str) -> set[str]:
+    return set(parse_sha256sums_entries(sha256sums_text, tag))
 
 
 def format_skip_warning(name: str, gh_size: int) -> str:
@@ -210,334 +242,233 @@ def verify_mirrored_release(
         )
     return (
         f"Verified all {len(required_poe2)} PoE2 SEA/runtime/bundle/checksum assets "
-        f"(exact match with GitHub Release and SHA256SUMS.txt) mirrored for {tag}."
+        f"(exact match with GitHub Release and SHA256SUMS.txt) for {tag}."
     )
 
 
-def req_json(
-    method: str,
-    url: str,
-    headers: Mapping[str, str],
-    body: dict[str, object] | None = None,
-) -> tuple[int, object]:
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    hdrs = dict(headers)
-    if data is not None:
-        hdrs.setdefault("Content-Type", "application/json")
-    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw = resp.read()
-            return resp.status, (json.loads(raw.decode("utf-8")) if raw else {})
-    except urllib.error.HTTPError as exc:
-        raw_err = exc.read().decode("utf-8", errors="replace")
-        return exc.code, raw_err
+def raise_pool_failures(result: PoolResult, tag: str, action: str) -> None:
+    """Turn a partial run into a visible failure: every failed and never-attempted asset is named."""
+    if result.ok:
+        return
+    for name in result.unscheduled:
+        log(f"::error::{action} never started for {name} (stopped after the earlier failure).")
+    raise SystemExit(
+        f"{action} for {tag} is incomplete: {len(result.failures)} asset(s) failed, "
+        f"{len(result.unscheduled)} not attempted."
+    )
 
 
-def sync_release_from_env(force_reupload_cli: bool = False) -> None:
+def verify_downloaded_digest(path: Path, name: str, expected: str | None) -> str:
+    """Hash a downloaded asset and compare it with its SHA256SUMS.txt entry, when it has one."""
+    actual = sha256_of(path)
+    if expected is not None and actual != expected:
+        raise AssetFailure(
+            f"SHA256 mismatch for {name}: SHA256SUMS.txt says {expected}, the download hashes to {actual}."
+        )
+    return actual
+
+
+def download_only_from_env(tag: str, concurrency: int) -> None:
+    """Download every asset of `tag` and verify size + SHA256, without touching GitCode."""
+    if not tag:
+        raise SystemExit("Pass --tag <release tag> (or set SYNC_TAG) together with --download-only.")
+    repo = os.environ.get("GITHUB_REPOSITORY") or DEFAULT_GH_REPO
+    token = os.environ.get("GITHUB_TOKEN") or None
+    assets = collect_release_assets(fetch_github_release(repo, token, tag), tag)
+    by_name: dict[str, GithubAsset] = {asset.name: asset for asset in assets}
+    if "SHA256SUMS.txt" not in by_name:
+        raise SystemExit(f"Release {tag} has no SHA256SUMS.txt; there is nothing to verify against.")
+    started = time.monotonic()
+
+    with tempfile.TemporaryDirectory(prefix="gc-download-only-") as tmp:
+        root = Path(tmp)
+        sums_asset = by_name["SHA256SUMS.txt"]
+        sums_path = root / sums_asset.name
+        download_to(sums_asset.download_url, sums_path, token)
+        sums_text = sums_path.read_text(encoding="utf-8")
+        if sums_path.stat().st_size != sums_asset.size:
+            raise SystemExit(
+                f"Downloaded {sums_asset.name} is {sums_path.stat().st_size} bytes, "
+                f"but the release reports {sums_asset.size}."
+            )
+        sums_path.unlink(missing_ok=True)
+        entries = parse_sha256sums_entries(sums_text, tag)
+
+        def verify_download(name: str) -> None:
+            asset = by_name[name]
+            began = time.monotonic()
+            dest = root / name
+            try:
+                download_to(asset.download_url, dest, token)
+                size = dest.stat().st_size
+                if not is_valid_positive_size(asset.size) or size != asset.size:
+                    raise AssetFailure(
+                        f"{name} downloaded {size} bytes but the release reports {asset.size}."
+                    )
+                expected = entries.get(name)
+                if expected is None and not is_never_skip_asset(name):
+                    raise AssetFailure(
+                        f"{name} has no SHA256SUMS.txt entry, so its bytes cannot be verified."
+                    )
+                if expected is not None:
+                    verify_downloaded_digest(dest, name, expected)
+            except SystemExit as exc:
+                raise AssetFailure(str(exc) or f"download failed for {name}") from exc
+            finally:
+                dest.unlink(missing_ok=True)
+            log_asset("Verified download", name, size, time.monotonic() - began)
+
+        pending = [name for name in by_name if name != "SHA256SUMS.txt"]
+        result = run_bounded(pending, verify_download, concurrency)
+
+    raise_pool_failures(result, tag, "Verified download")
+    summary = verify_mirrored_release(tag, set(by_name), set(by_name), sums_text)
+    if summary:
+        log(summary)
+    total_bytes = sum(asset.size for asset in assets if is_valid_positive_size(asset.size))
+    log(
+        f"Download-only check of {tag} passed at concurrency {concurrency}: "
+        f"{len(by_name)} assets, {total_bytes} bytes, {time.monotonic() - started:.1f}s."
+    )
+
+
+def sync_release_from_env(
+    force_reupload_cli: bool = False,
+    concurrency: int | None = None,
+    tag_override: str = "",
+) -> None:
     gh_repo = os.environ["GITHUB_REPOSITORY"]
     gh_token = os.environ["GITHUB_TOKEN"]
     gc_owner = os.environ["GITCODE_OWNER"]
     gc_repo = os.environ["GITCODE_REPO"]
     gc_token = os.environ["GITCODE_TOKEN"]
-    tag = os.environ["SYNC_TAG"].strip()
+    tag = (tag_override or os.environ.get("SYNC_TAG") or "").strip()
     force_reupload = force_reupload_cli or parse_bool_env(os.environ.get("FORCE_REUPLOAD"))
+    width = concurrency if concurrency is not None else parse_concurrency(os.environ.get("MIRROR_CONCURRENCY"))
     if not tag:
         raise SystemExit("SYNC_TAG is empty.")
 
-    gc_base = f"https://api.gitcode.com/api/v5/repos/{gc_owner}/{gc_repo}"
-    tag_q = urllib.parse.quote(tag, safe="")
+    client = GitCodeClient(owner=gc_owner, repo=gc_repo, token=gc_token)
+    gh_rel = fetch_github_release(gh_repo, gh_token, tag)
+    gc_rel, listed = client.ensure_release(tag, gh_rel)
+    remote_attachments = extract_remote_attachments(listed, gc_rel)
 
-    gh_headers = {
-        "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {gh_token}",
-        "User-Agent": "pob4agents-gitcode-mirror/1.0",
-    }
-    gc_headers = {
-        "Accept": "application/json",
-        "PRIVATE-TOKEN": gc_token,
-        "User-Agent": "pob4agents-gitcode-mirror/1.0",
-    }
-
-    st, gh_rel = req_json("GET", f"https://api.github.com/repos/{gh_repo}/releases/tags/{tag_q}", gh_headers)
-    if st != 200 or not isinstance(gh_rel, dict):
-        raise SystemExit(f"Failed to fetch GitHub release {tag}: HTTP {st}")
-
-    rel_payload: dict[str, object] = {
-        "tag_name": tag,
-        "target_commitish": gh_rel.get("target_commitish") or "main",
-        "name": gh_rel.get("name") or tag,
-        "body": gh_rel.get("body") or f"Mirrored from GitHub release {tag}.",
-        "prerelease": bool(gh_rel.get("prerelease", False)),
-    }
-
-    st_get, gc_rel = req_json("GET", f"{gc_base}/releases/tags/{tag_q}", gc_headers)
-    if st_get == 200 and isinstance(gc_rel, dict):
-        print(f"Reusing existing GitCode release for {tag}")
-        req_json("PATCH", f"{gc_base}/releases/{tag_q}", gc_headers, rel_payload)
-    else:
-        st_new, _created = req_json("POST", f"{gc_base}/releases", gc_headers, rel_payload)
-        if st_new not in (200, 201):
-            raise SystemExit(f"Failed to create GitCode release {tag}: HTTP {st_new}")
-        print(f"Created GitCode release for {tag}")
-
-    st_list, listed = req_json("GET", f"{gc_base}/releases/{tag_q}/attach_files", gc_headers)
-    remote_attachments = extract_remote_attachments(listed if st_list == 200 else None, gc_rel)
-
-    def upload_via_presigned(file_name: str, file_path: Path) -> bool:
-        name_q = urllib.parse.quote(file_name, safe="")
-        st_u, info = req_json(
-            "GET", f"{gc_base}/releases/{tag_q}/upload_url?file_name={name_q}", gc_headers
-        )
-        if st_u in (404, 405):
-            return False
-        if st_u != 200 or not isinstance(info, dict):
-            raise SystemExit(f"Failed to get GitCode upload_url for {file_name}: HTTP {st_u}")
-        put_url = str(info.get("url") or info.get("upload_url") or "").strip()
-        if not put_url:
-            raise SystemExit(f"GitCode upload_url response missing url for {file_name}")
-        put_headers = {
-            str(k): str(v)
-            for k, v in (info.get("headers") or {}).items()
-            if str(k).lower() not in ("authorization", "private-token")
-        }
-        put_headers.setdefault("Content-Type", "application/octet-stream")
-        put_headers["Content-Length"] = str(file_path.stat().st_size)
-        try:
-            with file_path.open("rb") as fh:
-                put_req = urllib.request.Request(put_url, data=fh, headers=put_headers, method="PUT")
-                with urllib.request.urlopen(put_req, timeout=300) as resp:
-                    if resp.status not in (200, 201, 204):
-                        raise SystemExit(f"OBS PUT failed for {file_name}: HTTP {resp.status}")
-        except urllib.error.HTTPError as exc:
-            raise SystemExit(f"OBS PUT failed for {file_name}: HTTP {exc.code}") from exc
-        return True
-
-    def upload_via_multipart(file_name: str, file_path: Path) -> None:
-        file_bytes = file_path.read_bytes()
-        boundary = f"----pob4agents-{uuid.uuid4().hex}"
-        body = (
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="{file_name}"\r\n'
-            "Content-Type: application/octet-stream\r\n\r\n"
-        ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
-        hdrs = {**gc_headers, "Content-Type": f"multipart/form-data; boundary={boundary}"}
-        req = urllib.request.Request(
-            f"{gc_base}/releases/{tag_q}/attach_files", data=body, headers=hdrs, method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=300) as resp:
-                if resp.status not in (200, 201):
-                    raise SystemExit(f"Multipart upload failed for {file_name}: HTTP {resp.status}")
-        except urllib.error.HTTPError as exc:
-            raise SystemExit(f"Multipart upload failed for {file_name}: HTTP {exc.code}") from exc
-
-    raw_assets = gh_rel.get("assets") or []
-    github_asset_names: set[str] = set()
+    assets = collect_release_assets(gh_rel, tag)
+    by_name: dict[str, GithubAsset] = {asset.name: asset for asset in assets}
+    github_asset_names = set(by_name)
     mirrored_names: set[str] = set()
-    sha256sums_text: str | None = None
+    state: dict[str, str | None] = {"sums_text": None}
+    state_lock = threading.Lock()
     skipped_count = 0
+    pending: list[str] = []
+    for asset in assets:
+        if should_skip_reupload(asset.name, asset.size, remote_attachments, force_reupload):
+            mirrored_names.add(asset.name)
+            skipped_count += 1
+            log(format_skip_warning(asset.name, int(asset.size)))
+            continue
+        pending.append(asset.name)
 
     with tempfile.TemporaryDirectory(prefix="gc-mirror-") as tmp:
-        for asset in raw_assets:
-            if not isinstance(asset, Mapping):
-                continue
-            name = str(asset.get("name") or "").strip()
-            dl_url = str(asset.get("browser_download_url") or "").strip()
-            if not name or not dl_url:
-                continue
-            if "/" in name or "\\" in name or name in (".", "..") or Path(name).name != name:
-                raise SystemExit(f"Refusing unsafe GitHub release asset name for {tag}: {name!r}")
-            github_asset_names.add(name)
-            gh_size = asset.get("size")
-            if should_skip_reupload(name, gh_size, remote_attachments, force_reupload):
+
+        def transfer(name: str) -> None:
+            asset = by_name[name]
+            began = time.monotonic()
+            try:
+                size, sums_text = sync_asset_download_first(
+                    name,
+                    asset.size,
+                    tag,
+                    Path(tmp) / name,
+                    name in remote_attachments,
+                    lambda dest, url=asset.download_url: download_to(url, dest, gh_token),
+                    lambda asset_name=name: client.delete_attachment(tag, asset_name),
+                    lambda src, asset_name=name: client.upload(tag, asset_name, src),
+                )
+            except SystemExit as exc:
+                raise AssetFailure(str(exc) or f"transfer failed for {name}") from exc
+            with state_lock:
                 mirrored_names.add(name)
-                skipped_count += 1
-                print(format_skip_warning(name, int(gh_size)))
-                continue
+                if sums_text is not None:
+                    state["sums_text"] = sums_text
+            log_asset("Synced asset", name, size, time.monotonic() - began)
 
-            dl_req = urllib.request.Request(
-                dl_url,
-                headers={
-                    "Authorization": f"Bearer {gh_token}",
-                    "User-Agent": "pob4agents-gitcode-mirror/1.0",
-                },
-            )
-            tmp_file = Path(tmp) / name
+        result = run_bounded(pending, transfer, width)
 
-            def _download(dest: Path, req: urllib.request.Request = dl_req) -> None:
-                with urllib.request.urlopen(req, timeout=300) as resp, dest.open("wb") as dst:
-                    shutil.copyfileobj(resp, dst, length=1024 * 1024)
-
-            def _delete(asset_name: str = name) -> None:
-                name_q = urllib.parse.quote(asset_name, safe="")
-                req_json("DELETE", f"{gc_base}/releases/{tag_q}/attach_files/{name_q}", gc_headers)
-
-            def _upload(src: Path, asset_name: str = name) -> None:
-                if not upload_via_presigned(asset_name, src):
-                    upload_via_multipart(asset_name, src)
-
-            size, sums_text = sync_asset_download_first(
-                name,
-                gh_size,
-                tag,
-                tmp_file,
-                name in remote_attachments,
-                _download,
-                _delete,
-                _upload,
-            )
-            if sums_text is not None:
-                sha256sums_text = sums_text
-            mirrored_names.add(name)
-            print(f"Synced asset: {name} ({size} bytes)")
-
-    summary = verify_mirrored_release(tag, github_asset_names, mirrored_names, sha256sums_text)
+    raise_pool_failures(result, tag, "GitCode mirror")
+    # Verification runs only here, once every upload in the pool has settled.
+    summary = verify_mirrored_release(tag, github_asset_names, mirrored_names, state["sums_text"])
     if summary:
-        print(summary)
-    print(
+        log(summary)
+    log(
         f"GitCode release sync complete for {tag} "
-        f"({len(mirrored_names)} assets, {skipped_count} skipped, force_reupload={force_reupload})."
+        f"({len(mirrored_names)} assets, {skipped_count} skipped, "
+        f"concurrency {width}, force_reupload={force_reupload})."
     )
 
 
-def _assert_exits(fn, expected_substr: str) -> None:
-    try:
-        fn()
-    except SystemExit as exc:
-        if expected_substr not in str(exc):
-            raise AssertionError(f"Expected {expected_substr!r} in {str(exc)!r}") from exc
-        return
-    raise AssertionError(f"Expected SystemExit containing {expected_substr!r}, but succeeded")
+@dataclass(frozen=True)
+class CliOptions:
+    force_reupload: bool = False
+    download_only: bool = False
+    concurrency: int | None = None
+    tag: str = ""
 
 
-def run_self_test() -> None:
-    # Guardrail 2 & 3: skip logic, never-skip metadata/sigs, fail-closed size check, force_reupload
-    remote = extract_remote_attachments(
-        [
-            {"name": "pob2-engine.zip", "size": 12_000_000},
-            {"name": "pob2-zh-pack.zip", "size": 0},
-            {"name": "bad-bool.zip", "size": True},
-            {"name": "bad-str.zip", "size": "4096"},
-            {"name": "bad-neg.zip", "size": -10},
-            {"name": "missing-size.zip"},
-            {"name": "SHA256SUMS.txt", "size": 2048},
-            {"name": "SHA256SUMS.txt.sig", "size": 89},
-            {"name": "extra.sig", "size": 89},
-            {"name": "extra.sha256", "size": 64},
-            {"name": "notes.txt", "size": 128},
-            {"name": "pob2.json", "size": 512},
-        ],
-        None,
-    )
-    assert remote["pob2-engine.zip"] == 12_000_000
-    assert remote["pob2-zh-pack.zip"] is None
-    assert remote["bad-bool.zip"] is None
-    assert remote["bad-str.zip"] is None
-    assert remote["bad-neg.zip"] is None
-    assert remote["missing-size.zip"] is None
-
-    assert should_skip_reupload("pob2-engine.zip", 12_000_000, remote, False) is True
-    assert should_skip_reupload("pob2-engine.zip", 12_000_001, remote, False) is False
-    assert should_skip_reupload("pob2-engine.zip", 12_000_000, remote, True) is False
-    assert should_skip_reupload("pob2-zh-pack.zip", 0, remote, False) is False
-    assert should_skip_reupload("bad-bool.zip", True, remote, False) is False
-    assert should_skip_reupload("bad-str.zip", 4096, remote, False) is False
-    assert should_skip_reupload("bad-neg.zip", -10, remote, False) is False
-    assert should_skip_reupload("missing-size.zip", 100, remote, False) is False
-    for protected, sz in [
-        ("SHA256SUMS.txt", 2048),
-        ("SHA256SUMS.txt.sig", 89),
-        ("extra.sig", 89),
-        ("extra.sha256", 64),
-        ("notes.txt", 128),
-        ("pob2.json", 512),
-    ]:
-        assert should_skip_reupload(protected, sz, remote, False) is False
-
-    # Guardrail 1: PoE2 18-asset (v0.1.3+), legacy v0.1.2 (16-asset), PoE1 untouched
-    digest = "a" * 64
-    posix = ("macos-arm64", "macos-x64", "linux-x64", "linux-arm64")
-    poe2_hashed = [
-        "pob4agents2-0.2.0-windows-x64.zip",
-        "pob4agents2-windows-x64.zip",
-        *[f"pob4agents2-0.2.0-{p}.tar.gz" for p in posix],
-        *[f"pob4agents2-{p}.tar.gz" for p in posix],
-        *[f"pob4agents2-runtime-0.2.0-{p}.tar.gz" for p in posix],
-        "pob2-engine.zip",
-        "pob2-zh-pack.zip",
-    ]
-    all_18 = set(poe2_hashed) | {"SHA256SUMS.txt", "SHA256SUMS.txt.sig"}
-    sums_18 = "\n".join(f"{digest}  {name}" for name in poe2_hashed) + "\n"
-    msg = verify_mirrored_release("poe2-v0.2.0", all_18, set(all_18), sums_18)
-    assert msg is not None and "18" in msg
-    _assert_exits(
-        lambda: verify_mirrored_release("poe2-v0.2.0", all_18 | {"stray.zip"}, set(all_18), sums_18),
-        "missing from SHA256SUMS.txt: stray.zip",
-    )
-    old_14 = [n for n in poe2_hashed if n not in POE2_REQUIRED_BUNDLES]
-    old_16 = set(old_14) | {"SHA256SUMS.txt", "SHA256SUMS.txt.sig"}
-    sums_14 = "\n".join(f"{digest}  {name}" for name in old_14) + "\n"
-    for strict_tag in ("poe2-v0.1.3", "poe2-v0.2.0"):
-        _assert_exits(
-            lambda t=strict_tag: verify_mirrored_release(t, old_16, set(old_16), sums_14),
-            "missing required dual bundle",
-        )
-    legacy_msg = verify_mirrored_release("poe2-v0.1.2", old_16, set(old_16), sums_14)
-    assert legacy_msg is not None and "16" in legacy_msg
-    _assert_exits(
-        lambda: verify_mirrored_release("poe2-v0.1.2", old_16, old_16 - {old_14[0]}, sums_14),
-        old_14[0],
-    )
-    _assert_exits(
-        lambda: verify_mirrored_release("poe2-v0.2.0", all_18, all_18 - {"pob2-engine.zip"}, sums_18),
-        "pob2-engine.zip",
-    )
-    assert verify_mirrored_release("v0.11.0", {"pob-win.zip"}, {"pob-win.zip"}, None) is None
-
-    # Warning annotation & download-before-delete order
-    warn_line = format_skip_warning("pob2-engine.zip", 12_000_000)
-    assert warn_line.startswith("::warning::") and "FORCE_REUPLOAD" in warn_line
-    with tempfile.TemporaryDirectory(prefix="gc-mirror-selftest-") as td:
-        events: list[str] = []
-        f1 = Path(td) / "pob2-engine.zip"
-        sz, _ = sync_asset_download_first(
-            "pob2-engine.zip", 5, "poe2-v0.2.0", f1, True,
-            lambda p: (events.append("download"), p.write_bytes(b"hello")),
-            lambda: events.append("delete"),
-            lambda p: events.append(f"upload:{p.stat().st_size}"),
-        )
-        assert sz == 5 and events == ["download", "delete", "upload:5"] and not f1.exists()
-        bad_events: list[str] = []
-        f2 = Path(td) / "pob2-zh-pack.zip"
-        _assert_exits(
-            lambda: sync_asset_download_first(
-                "pob2-zh-pack.zip", 10, "poe2-v0.2.0", f2, True,
-                lambda p: (bad_events.append("download"), p.write_bytes(b"short")),
-                lambda: bad_events.append("delete"),
-                lambda _p: bad_events.append("upload"),
-            ),
-            "size mismatch",
-        )
-        assert bad_events == ["download"] and not f2.exists()
-
-    print(
-        "mirror_gitcode_release self-test passed "
-        "(PoE2 18-asset + v0.1.2 16-asset, PoE1 untouched, download-before-delete, ::warning:: skip)."
-    )
+def parse_cli_options(argv: Sequence[str]) -> CliOptions:
+    force_reupload = False
+    download_only = False
+    concurrency: int | None = None
+    tag = ""
+    args = list(argv)
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        value = ""
+        if "=" in arg:
+            arg, _, value = arg.partition("=")
+            if arg in ("--force-reupload", "--download-only", "-h", "--help"):
+                raise SystemExit(f"{arg} does not take a value. {USAGE}")
+        if arg in ("--concurrency", "--tag") and not value:
+            index += 1
+            if index >= len(args) or args[index].startswith("--"):
+                raise SystemExit(f"{arg} needs a value. {USAGE}")
+            value = args[index]
+        if arg == "--force-reupload":
+            force_reupload = True
+        elif arg == "--download-only":
+            download_only = True
+        elif arg == "--concurrency":
+            concurrency = parse_concurrency(value)
+        elif arg == "--tag":
+            tag = value.strip()
+        elif arg in ("-h", "--help"):
+            print(USAGE, flush=True)
+            raise SystemExit(0)
+        else:
+            raise SystemExit(f"Unknown argument: {args[index]}. {USAGE}")
+        index += 1
+    return CliOptions(force_reupload, download_only, concurrency, tag)
 
 
 def main(argv: Sequence[str]) -> int:
     if len(argv) > 0 and argv[0] in ("--self-test", "self-test"):
-        run_self_test()
+        from mirror_gitcode_selftest import run_self_test
+
+        run_self_test(sys.modules[__name__])
         return 0
-    force_cli = False
-    for arg in argv:
-        if arg == "--force-reupload":
-            force_cli = True
-        else:
-            raise SystemExit(f"Unknown argument: {arg}")
-    sync_release_from_env(force_reupload_cli=force_cli)
+    options = parse_cli_options(argv)
+    width = (
+        options.concurrency
+        if options.concurrency is not None
+        else parse_concurrency(os.environ.get("MIRROR_CONCURRENCY"))
+    )
+    if options.download_only:
+        download_only_from_env(options.tag or os.environ.get("SYNC_TAG", ""), width)
+        return 0
+    sync_release_from_env(
+        force_reupload_cli=options.force_reupload, concurrency=width, tag_override=options.tag
+    )
     return 0
 
 

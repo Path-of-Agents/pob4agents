@@ -70,6 +70,22 @@ export function formatLoadMarkdown(
   for (const w of merged) {
     pushWarn("", w);
   }
+  const engWarns = Array.isArray(res.engineWarnings) ? res.engineWarnings : [];
+  for (const w of engWarns) {
+    if (!isRecord(w)) {
+      continue;
+    }
+    const msg = typeof w.message === "string" ? w.message.trim() : "";
+    const reason = typeof w.reason === "string" ? w.reason.trim() : "";
+    const code = typeof w.code === "string" ? w.code.trim() : "";
+    if (msg.length > 0) {
+      pushWarn("[engine]", msg);
+    } else if (code.length > 0 && reason.length > 0) {
+      pushWarn("[engine]", `${code}: ${reason}`);
+    } else if (code.length > 0) {
+      pushWarn("[engine]", code);
+    }
+  }
   if (
     typeof res.disconnectedNodesDropped === "number" &&
     res.disconnectedNodesDropped > 0 &&

@@ -76,8 +76,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 15419,
-      "sha256": "b783ac3e3cd5a0260a7939c9e77f197bcc77a4a54b991f6f4c29088f8332ffe2"
+      "bytes": 20813,
+      "sha256": "f205f8a71c48375ed41ee4a7877e9ce58f5c252bfaa61bb0cce02112325b9579"
     },
     {
       "file": "lua/red_text_probe.lua",
@@ -121,8 +121,8 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 10196,
-      "sha256": "57b95d14cf0c590f26a45e7d4554d5232e0db523d140648d9cb6331f0869882e"
+      "bytes": 13217,
+      "sha256": "404d23be8f0bbb062022d53c7bf9c6487a4475b742bb5191ea1bb106d1d85f5b"
     },
     {
       "file": "data/han_fold.json",
