@@ -29,6 +29,17 @@ Verify the ascendancy belongs to the requested class and matches the game versio
 
 Deliver one UTF-8 vendor regex text file with three labeled sections: English (`intl`), Simplified Chinese (`cn`), and Traditional Chinese (`tw`). Include paste-ready searches for the same gear targets in each section so the player can choose their client language. Verify each locale against its own item base and modifier text. Use `pob2 regex starter --realm <realm>` for generic vendor checks and add build-specific terms where needed. Provide a combined line per locale when it fits the in-game limit and preserves the intended matches. Keep quotation marks, explain whether the player still needs to check the base type, and test representative matches when item text is available. Disclose whether the searches were tried in-game.
 
+Use this layout, one `<target>: <regex>` line per gear target and the same targets in every section; list the chosen locale's section first:
+
+```text
+## English (intl)
+<target>: "<regex>"
+## 简体中文 (cn)
+<target>: "<regex>"
+## 繁體中文 (tw)
+<target>: "<regex>"
+```
+
 ## 4. Export in-game build files
 
 Deliver UTF-8 JSON `.build` files. Prefer a native exporter. When generating JSON directly, use the [GGG Build Planner format](https://www.pathofexile.com/developer/docs/game#buildplanner) and compare it with a native export known to load in the same game version if available. Map PoB hashes to `PassiveSkills` IDs with the [official passive tree data](https://github.com/grindinggear/poe2-skilltree-export). Use game data IDs for skills and supports.
