@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { xmlToShareCode } from "@pob4agents/core";
+import {
+  assertNoCookiesOrSecrets,
+  assertNoLocalFilePath,
+  assertNotPoe1Xml,
+  assertSafeBuildSource,
+  BuildCacheStore,
+  MAX_BUILD_XML_BYTES,
+  McpGuardError,
+  sanitizeErrorMessage,
+  truncateUtf8Text,
+} from "../src/index.js";
+
+const SAMPLE_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  "<PathOfBuilding2>",
+  '  <Build level="92" className="Witch" ascendClassName="Infernalist" />',
+  '  <Tree activeSpec="1"><Spec treeVersion="0_5" nodes="1,2,3" /></Tree>',
+  "</PathOfBuilding2>",
+].join("\n");
+
+describe("MCP security guardrails", () => {
+  it("rejects local filesystem paths, drive letters, UNC paths, and @file shorthands", () => {
+    const winDriveForward = ["C:", "secret", "build.xml"].join("/");
+    const winDriveAlt = ["D:", "builds", "my_build.xml"].join("/");
+    const winDriveBack = ["C:", "Windows", "win.ini"].join("\\");
+    const blocked = [
+      "@./build.xml",
+      `@${winDriveForward}`,
+      winDriveBack,
+      winDriveAlt,
+      "\\\\fileserver\\share\\build.xml",
+      "//fileserver/share/build.xml",
+      "/etc/passwd",
+      "./local.xml",
+      "../parent.xml",
+      "file:///tmp/build.xml",
+      "subdir/build.xml",
+    ];
+    for (const candidate of blocked) {
+      assert.throws(
+        () => assertNoLocalFilePath(candidate),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-PATH-REJECTED",
+        `Expected POE2-PATH-REJECTED for: ${candidate}`,
+      );
+    }
+
+    assert.doesNotThrow(() => assertSafeBuildSource(SAMPLE_XML));
+    assert.doesNotThrow(() => assertSafeBuildSource(xmlToShareCode(SAMPLE_XML)));
+    assert.doesNotThrow(() => assertSafeBuildSource("https://pobb.in/exampleBuildCode123"));
+  });
+
+  it("rejects PoE1 XML and session cookies or credential headers", () => {
+    assert.throws(
+      () => assertNotPoe1Xml("<PathOfBuilding><Build level='90'/></PathOfBuilding>"),
+      (err: unknown) => err instanceof McpGuardError && err.code === "POE2-POE1-XML",
+    );
+    assert.doesNotThrow(() => assertNotPoe1Xml(SAMPLE_XML));
+
+    for (const leaked of [
+      "POESESSID=deadbeef1234567890",
+      "POB2_POESESSID=abc",
+      "POB2_CN_POESESSID=xyz",
+      "Cookie: POESESSID=1234",
+      "cf_clearance=tokenvalue",
+    ]) {
+      assert.throws(
+        () => assertNoCookiesOrSecrets(leaked),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-COOKIE-REJECTED",
+        `Expected POE2-COOKIE-REJECTED for: ${leaked}`,
+      );
+    }
+  });
+
+  it("sanitizes host paths/newlines in error messages and truncates UTF-8 cleanly", () => {
+    const secretHomePath = ["", "home", "alice", "secret.xml"].join("/");
+    const raw = new Error(`Failed reading ${secretHomePath}\r\nPOESESSID=abcdef1234567890`);
+    const safe = sanitizeErrorMessage(raw);
+    assert.ok(!safe.includes(["", "home", "alice"].join("/")));
+    assert.ok(!safe.includes("abcdef1234567890"));
+    assert.ok(!safe.includes("\n"));
+
+    const cjk = "流放之路2测试文本".repeat(60);
+    const truncated = truncateUtf8Text(cjk, 200);
+    assert.ok(Buffer.byteLength(truncated, "utf8") <= 200);
+    assert.ok(truncated.includes("[truncated to 200 bytes]"));
+    assert.ok(!truncated.includes("\uFFFD"));
+  });
+});
+
+describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () => {
+  it("isolates build_ids strictly by userId and persists across store restarts", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-cache-iso-"));
+    try {
+      const store = new BuildCacheStore({
+        dataDir: dir,
+        maxEntries: 10,
+        maxTotalBytes: 1024 * 1024,
+        ttlMs: 60_000,
+      });
+      const code = xmlToShareCode(SAMPLE_XML);
+      const rec = store.put({
+        userId: "user-alpha",
+        code,
+        xml: SAMPLE_XML,
+        buildInfo: { level: 92, className: "Witch" },
+        sourceKind: "xml",
+        sourceLabel: "inline",
+      });
+
+      assert.equal(store.get("user-alpha", rec.buildId).buildId, rec.buildId);
+      assert.throws(
+        () => store.get("user-beta", rec.buildId),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-BUILD-NOT-FOUND",
+      );
+      assert.throws(
+        () => store.get("user-alpha", "bld_nonexistent"),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-BUILD-NOT-FOUND",
+      );
+
+      const reloaded = new BuildCacheStore({
+        dataDir: dir,
+        maxEntries: 10,
+        maxTotalBytes: 1024 * 1024,
+        ttlMs: 60_000,
+      });
+      assert.equal(reloaded.get("user-alpha", rec.buildId).xml, SAMPLE_XML);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("evicts expired entries by TTL and oldest entries by count and byte limits", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-cache-lru-"));
+    try {
+      const padXml = (tag: string, padLen: number): string =>
+        `<PathOfBuilding2><Notes>${tag}${"x".repeat(padLen)}</Notes></PathOfBuilding2>`;
+      const store = new BuildCacheStore({
+        dataDir: dir,
+        maxEntries: 2,
+        maxTotalBytes: 1500,
+        ttlMs: 10_000,
+      });
+
+      const xml1 = padXml("A", 500);
+      const xml2 = padXml("B", 500);
+      const xml3 = padXml("C", 500);
+
+      const b1 = store.put({
+        userId: "u1",
+        code: xmlToShareCode(xml1),
+        xml: xml1,
+        buildInfo: {},
+        sourceKind: "xml",
+        sourceLabel: "b1",
+        nowMs: 1_000,
+      });
+      const b2 = store.put({
+        userId: "u1",
+        code: xmlToShareCode(xml2),
+        xml: xml2,
+        buildInfo: {},
+        sourceKind: "xml",
+        sourceLabel: "b2",
+        nowMs: 1_100,
+      });
+
+      // Touch b1 so b2 becomes least-recently-used.
+      store.get("u1", b1.buildId, 1_200);
+
+      // Adding b3 exceeds maxEntries (2) and maxTotalBytes (~1700 > 1500), evicting b2.
+      const b3 = store.put({
+        userId: "u1",
+        code: xmlToShareCode(xml3),
+        xml: xml3,
+        buildInfo: {},
+        sourceKind: "xml",
+        sourceLabel: "b3",
+        nowMs: 1_300,
+      });
+      assert.equal(store.stats().entries, 2);
+      assert.ok(store.stats().totalBytes <= 1500);
+      assert.equal(store.get("u1", b1.buildId, 1_400).buildId, b1.buildId);
+      assert.equal(store.get("u1", b3.buildId, 1_400).buildId, b3.buildId);
+      assert.throws(
+        () => store.get("u1", b2.buildId, 1_400),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-BUILD-NOT-FOUND",
+      );
+
+      // Past TTL (10_000ms) -> expires cleanly.
+      assert.throws(
+        () => store.get("u1", b1.buildId, 20_000),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-BUILD-NOT-FOUND",
+      );
+
+      // Oversized XML (> 2 MiB) is rejected upfront.
+      const hugeXml = `<PathOfBuilding2><Notes>${"a".repeat(MAX_BUILD_XML_BYTES + 10)}</Notes></PathOfBuilding2>`;
+      assert.throws(
+        () =>
+          store.put({
+            userId: "u1",
+            code: "dummy",
+            xml: hugeXml,
+            buildInfo: {},
+            sourceKind: "xml",
+            sourceLabel: "huge",
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-INVALID-ARGS",
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
