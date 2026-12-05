@@ -8,10 +8,24 @@ import { BuildCacheStore } from "../runtime/build_cache.js";
 import { McpEnginePool, type McpEngineWorkerFactory } from "../runtime/engine_pool.js";
 import type { McpRuntimeServices } from "../tools/types.js";
 import { createDualEraMcpHandler } from "./mcp_handler.js";
+import { resolveClientIp, SlidingWindowRateLimiter } from "./rate_limit.js";
+
+export interface ExtraHttpRouteContext {
+  readonly pathname: string;
+  readonly method: string;
+  readonly clientIp: string;
+}
+
+export type ExtraHttpRouteHandler = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  context: ExtraHttpRouteContext,
+) => Promise<boolean> | boolean;
 
 export interface McpHttpServerOptions {
   readonly config: McpServerConfig;
   readonly authenticateRequest?: AuthMiddleware | undefined;
+  readonly extraRoutes?: ExtraHttpRouteHandler | undefined;
   readonly workerFactory?: McpEngineWorkerFactory | undefined;
   readonly cache?: BuildCacheStore | undefined;
   readonly enginePool?: McpEnginePool | undefined;
@@ -30,6 +44,20 @@ export interface RunningMcpHttpServer {
 const CORS_ALLOW_METHODS = "POST, OPTIONS" as const;
 const CORS_ALLOW_HEADERS =
   "Content-Type, Authorization, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id" as const;
+const MCP_BODY_MAX_BYTES = 2 * 1024 * 1024;
+const ONE_MINUTE_MS = 60 * 1_000;
+
+const BASE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+};
+
+function applySecurityHeaders(res: ServerResponse): void {
+  for (const [key, val] of Object.entries(BASE_SECURITY_HEADERS)) {
+    res.setHeader(key, val);
+  }
+}
 
 function buildAuthProbeRequest(req: IncomingMessage, config: McpServerConfig): Request {
   const headers = new Headers();
@@ -46,8 +74,7 @@ function buildAuthProbeRequest(req: IncomingMessage, config: McpServerConfig): R
     }
   }
   const base = config.publicUrl ?? `http://${config.host}:${config.port}`;
-  const reqPath = req.url ?? "/";
-  const url = new URL(reqPath, base).toString();
+  const url = new URL(req.url ?? "/", base).toString();
   return new Request(url, { method: "GET", headers });
 }
 
@@ -57,13 +84,13 @@ function writeJson(
   body: Record<string, unknown>,
   extraHeaders: Readonly<Record<string, string>> = {},
 ): void {
-  const raw = JSON.stringify(body);
   res.writeHead(status, {
+    ...BASE_SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     ...extraHeaders,
   });
-  res.end(raw);
+  res.end(JSON.stringify(body));
 }
 
 function parsePathname(rawUrl: string | undefined): string {
@@ -74,8 +101,167 @@ function parsePathname(rawUrl: string | undefined): string {
   return qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl;
 }
 
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super(`MCP request body exceeded ${MCP_BODY_MAX_BYTES} byte limit.`);
+    this.name = "PayloadTooLargeError";
+  }
+}
+
+async function* boundedBodyStream(req: IncomingMessage): AsyncGenerator<Buffer> {
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk);
+    total += buf.byteLength;
+    if (total > MCP_BODY_MAX_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+    yield buf;
+  }
+}
+
+function hasOversizedContentLength(req: IncomingMessage, maxBytes: number): boolean {
+  const raw = req.headers["content-length"];
+  if (typeof raw !== "string") {
+    return false;
+  }
+  const trimmed = raw.trim();
+  return /^\d+$/.test(trimmed) && Number.parseInt(trimmed, 10) > maxBytes;
+}
+
+interface HttpDispatchDeps {
+  readonly config: McpServerConfig;
+  readonly cache: BuildCacheStore;
+  readonly enginePool: McpEnginePool;
+  readonly authenticator: AuthMiddleware;
+  readonly extraRoutes: ExtraHttpRouteHandler | undefined;
+  readonly ipLimiter: SlidingWindowRateLimiter;
+  readonly userLimiter: SlidingWindowRateLimiter;
+  readonly nodeMcpHandler: (req: NodeIncomingMessageLike, res: ServerResponse) => Promise<void>;
+}
+
+async function dispatchHttpRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  deps: HttpDispatchDeps,
+): Promise<void> {
+  const method = (req.method ?? "GET").toUpperCase();
+  const pathname = parsePathname(req.url);
+  const clientIp = resolveClientIp(req, deps.config.trustProxy);
+  applySecurityHeaders(res);
+
+  if (deps.extraRoutes !== undefined) {
+    const handled = await deps.extraRoutes(req, res, { pathname, method, clientIp });
+    if (handled) {
+      return;
+    }
+  }
+
+  if (pathname === "/health") {
+    if (method !== "GET" && method !== "HEAD") {
+      writeJson(res, 405, { ok: false, error: "method_not_allowed" }, { Allow: "GET, HEAD" });
+      return;
+    }
+    if (method === "HEAD") {
+      res.writeHead(200, {
+        ...BASE_SECURITY_HEADERS,
+        "Content-Type": "application/json; charset=utf-8",
+      });
+      res.end();
+      return;
+    }
+    writeJson(res, 200, {
+      ok: true,
+      service: MCP_SERVER_NAME,
+      version: MCP_SERVER_VERSION,
+      pool: deps.enginePool.stats(),
+      cache: deps.cache.stats(),
+    });
+    return;
+  }
+
+  if (pathname !== "/mcp") {
+    writeJson(res, 404, { ok: false, error: "not_found" });
+    return;
+  }
+
+  if (method === "OPTIONS") {
+    res.writeHead(204, {
+      ...BASE_SECURITY_HEADERS,
+      "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
+      "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
+      "Access-Control-Max-Age": "600",
+    });
+    res.end();
+    return;
+  }
+
+  const ipDecision = deps.ipLimiter.consume(clientIp);
+  if (!ipDecision.allowed) {
+    writeJson(
+      res,
+      429,
+      { ok: false, error: "rate_limit_exceeded", retry_after: ipDecision.retryAfterSec },
+      { "Retry-After": String(ipDecision.retryAfterSec) },
+    );
+    return;
+  }
+
+  if (hasOversizedContentLength(req, MCP_BODY_MAX_BYTES)) {
+    writeJson(res, 413, { ok: false, error: "payload_too_large" });
+    return;
+  }
+
+  const authResult = await deps.authenticator(buildAuthProbeRequest(req, deps.config));
+  if (!authResult.ok) {
+    const extra: Record<string, string> = {};
+    if (authResult.wwwAuthenticate !== undefined) {
+      extra["WWW-Authenticate"] = authResult.wwwAuthenticate;
+    }
+    writeJson(
+      res,
+      authResult.status,
+      {
+        ok: false,
+        error: authResult.error,
+        error_description: authResult.errorDescription,
+      },
+      extra,
+    );
+    return;
+  }
+
+  const userDecision = deps.userLimiter.consume(authResult.auth.userId);
+  if (!userDecision.allowed) {
+    writeJson(
+      res,
+      429,
+      { ok: false, error: "user_rate_limit_exceeded", retry_after: userDecision.retryAfterSec },
+      { "Retry-After": String(userDecision.retryAfterSec) },
+    );
+    return;
+  }
+
+  const wrappedReq: NodeIncomingMessageLike = {
+    ...(req.method !== undefined ? { method: req.method } : {}),
+    ...(req.url !== undefined ? { url: req.url } : {}),
+    headers: req.headers,
+    auth: authContextToSdkAuthInfo(authResult.auth),
+    [Symbol.asyncIterator]: () => boundedBodyStream(req),
+  };
+  try {
+    await deps.nodeMcpHandler(wrappedReq, res);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError && !res.headersSent) {
+      writeJson(res, 413, { ok: false, error: "payload_too_large" });
+      return;
+    }
+    throw err;
+  }
+}
+
 /**
- * Start the stateless PoE2 MCP Streamable HTTP server (`GET /health`, `POST /mcp`).
+ * Start the stateless PoE2 MCP Streamable HTTP server (`GET /health`, `POST /mcp`, plus optional `extraRoutes`).
  * Refuses to start unauthenticated unless `config.allowDevUnauthenticated` is explicitly true.
  */
 export async function startMcpHttpServer(
@@ -132,77 +318,25 @@ export async function startMcpHttpServer(
   const nodeMcpHandler = toNodeHandler(mcpHandler, {
     ...(options.onError !== undefined ? { onerror: options.onError } : {}),
   });
-
-  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    const method = (req.method ?? "GET").toUpperCase();
-    const pathname = parsePathname(req.url);
-
-    if (pathname === "/health") {
-      if (method !== "GET" && method !== "HEAD") {
-        writeJson(res, 405, { ok: false, error: "method_not_allowed" }, { Allow: "GET, HEAD" });
-        return;
-      }
-      if (method === "HEAD") {
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end();
-        return;
-      }
-      writeJson(res, 200, {
-        ok: true,
-        service: MCP_SERVER_NAME,
-        version: MCP_SERVER_VERSION,
-        pool: enginePool.stats(),
-        cache: cache.stats(),
-      });
-      return;
-    }
-
-    if (pathname !== "/mcp") {
-      writeJson(res, 404, { ok: false, error: "not_found" });
-      return;
-    }
-
-    if (method === "OPTIONS") {
-      res.writeHead(204, {
-        "Access-Control-Allow-Methods": CORS_ALLOW_METHODS,
-        "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
-        "Access-Control-Max-Age": "600",
-      });
-      res.end();
-      return;
-    }
-
-    const authResult = await authenticator(buildAuthProbeRequest(req, config));
-    if (!authResult.ok) {
-      const extra: Record<string, string> = {};
-      if (authResult.wwwAuthenticate !== undefined) {
-        extra["WWW-Authenticate"] = authResult.wwwAuthenticate;
-      }
-      writeJson(
-        res,
-        authResult.status,
-        {
-          ok: false,
-          error: authResult.error,
-          error_description: authResult.errorDescription,
-        },
-        extra,
-      );
-      return;
-    }
-
-    const wrappedReq: NodeIncomingMessageLike = {
-      ...(req.method !== undefined ? { method: req.method } : {}),
-      ...(req.url !== undefined ? { url: req.url } : {}),
-      headers: req.headers,
-      auth: authContextToSdkAuthInfo(authResult.auth),
-      [Symbol.asyncIterator]: () => req[Symbol.asyncIterator](),
-    };
-    await nodeMcpHandler(wrappedReq, res);
+  const deps: HttpDispatchDeps = {
+    config,
+    cache,
+    enginePool,
+    authenticator,
+    extraRoutes: options.extraRoutes,
+    ipLimiter: new SlidingWindowRateLimiter({
+      limit: config.rateLimitMcpPerMin,
+      windowMs: ONE_MINUTE_MS,
+    }),
+    userLimiter: new SlidingWindowRateLimiter({
+      limit: config.rateLimitUserPerMin,
+      windowMs: ONE_MINUTE_MS,
+    }),
+    nodeMcpHandler,
   };
 
   const httpServer = http.createServer((req, res) => {
-    void handleRequest(req, res).catch((err) => {
+    void dispatchHttpRequest(req, res, deps).catch((err) => {
       options.onError?.(err instanceof Error ? err : new Error(String(err)));
       if (!res.headersSent) {
         writeJson(res, 500, { ok: false, error: "internal_error" });

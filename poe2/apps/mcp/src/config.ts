@@ -26,6 +26,11 @@ export interface McpServerConfig {
   readonly cacheMaxTotalBytes: number;
   readonly cacheTtlMs: number;
   readonly maxResponseBytes: number;
+  readonly rateLimitMcpPerMin: number;
+  readonly rateLimitUserPerMin: number;
+  readonly rateLimitDcrPerHour: number;
+  readonly rateLimitOAuthPerMin: number;
+  readonly maxDcrClients: number;
   readonly allowDevUnauthenticated: boolean;
 }
 
@@ -47,6 +52,11 @@ export interface McpServerConfigOverrides {
   readonly cacheMaxTotalBytes?: number | undefined;
   readonly cacheTtlMs?: number | undefined;
   readonly maxResponseBytes?: number | undefined;
+  readonly rateLimitMcpPerMin?: number | undefined;
+  readonly rateLimitUserPerMin?: number | undefined;
+  readonly rateLimitDcrPerHour?: number | undefined;
+  readonly rateLimitOAuthPerMin?: number | undefined;
+  readonly maxDcrClients?: number | undefined;
   readonly allowDevUnauthenticated?: boolean | undefined;
 }
 
@@ -60,6 +70,11 @@ export const DEFAULT_MCP_CACHE_MAX_ENTRIES = 200 as const;
 export const DEFAULT_MCP_CACHE_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 export const DEFAULT_MCP_CACHE_TTL_MS = 30 * 60 * 1000;
 export const DEFAULT_MCP_MAX_RESPONSE_BYTES = 24_000 as const;
+export const DEFAULT_MCP_RATE_LIMIT_PER_MIN = 60 as const;
+export const DEFAULT_MCP_RATE_LIMIT_USER_PER_MIN = 30 as const;
+export const DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR = 10 as const;
+export const DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN = 30 as const;
+export const DEFAULT_MCP_MAX_DCR_CLIENTS = 500 as const;
 
 function parseEnvInt(
   raw: string | undefined,
@@ -246,6 +261,51 @@ export function loadMcpServerConfig(
           DEFAULT_MCP_MAX_RESPONSE_BYTES,
           { min: 512, max: 512_000 },
         );
+  const rateLimitMcpPerMin =
+    overrides.rateLimitMcpPerMin !== undefined
+      ? overrides.rateLimitMcpPerMin
+      : parseEnvInt(
+          env.POB2_MCP_RATE_LIMIT_MCP_PER_MIN,
+          "POB2_MCP_RATE_LIMIT_MCP_PER_MIN",
+          DEFAULT_MCP_RATE_LIMIT_PER_MIN,
+          { min: 1, max: 10_000 },
+        );
+  const rateLimitUserPerMin =
+    overrides.rateLimitUserPerMin !== undefined
+      ? overrides.rateLimitUserPerMin
+      : parseEnvInt(
+          env.POB2_MCP_RATE_LIMIT_USER_PER_MIN,
+          "POB2_MCP_RATE_LIMIT_USER_PER_MIN",
+          DEFAULT_MCP_RATE_LIMIT_USER_PER_MIN,
+          { min: 1, max: 10_000 },
+        );
+  const rateLimitDcrPerHour =
+    overrides.rateLimitDcrPerHour !== undefined
+      ? overrides.rateLimitDcrPerHour
+      : parseEnvInt(
+          env.POB2_MCP_RATE_LIMIT_DCR_PER_HOUR,
+          "POB2_MCP_RATE_LIMIT_DCR_PER_HOUR",
+          DEFAULT_MCP_RATE_LIMIT_DCR_PER_HOUR,
+          { min: 1, max: 1_000 },
+        );
+  const rateLimitOAuthPerMin =
+    overrides.rateLimitOAuthPerMin !== undefined
+      ? overrides.rateLimitOAuthPerMin
+      : parseEnvInt(
+          env.POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN,
+          "POB2_MCP_RATE_LIMIT_OAUTH_PER_MIN",
+          DEFAULT_MCP_RATE_LIMIT_OAUTH_PER_MIN,
+          { min: 1, max: 10_000 },
+        );
+  const maxDcrClients =
+    overrides.maxDcrClients !== undefined
+      ? overrides.maxDcrClients
+      : parseEnvInt(
+          env.POB2_MCP_MAX_DCR_CLIENTS,
+          "POB2_MCP_MAX_DCR_CLIENTS",
+          DEFAULT_MCP_MAX_DCR_CLIENTS,
+          { min: 1, max: 50_000 },
+        );
 
   return {
     host,
@@ -265,7 +325,13 @@ export function loadMcpServerConfig(
     cacheMaxTotalBytes,
     cacheTtlMs,
     maxResponseBytes,
+    rateLimitMcpPerMin,
+    rateLimitUserPerMin,
+    rateLimitDcrPerHour,
+    rateLimitOAuthPerMin,
+    maxDcrClients,
     allowDevUnauthenticated:
-      overrides.allowDevUnauthenticated ?? parseTruthyFlag(env.POB2_MCP_DEV_NO_AUTH),
+      overrides.allowDevUnauthenticated ??
+      (parseTruthyFlag(env.POB2_MCP_ALLOW_DEV_UNAUTH) || parseTruthyFlag(env.POB2_MCP_DEV_NO_AUTH)),
   };
 }
