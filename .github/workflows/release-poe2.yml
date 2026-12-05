@@ -6,6 +6,7 @@ name: Release (PoE2 Pure SEA)
 #   -> sign (tag runs only, environment "release-poe2": sign with POE2_RELEASE_SIGNING_KEY and verify)
 #   -> publish (draft, attest, upload, verify uploaded, publish with --latest=false so PoE1 /releases/latest
 #      is never hijacked)
+#   -> mirror-gitcode (dispatch the GitCode mirror: a GITHUB_TOKEN-published release never triggers it)
 #   -> latest-check (verify /releases/latest still names a PoE1 v* release) + installer tests
 #   -> Scoop PR (bucket/pob2.json).
 on:
@@ -598,6 +599,39 @@ jobs:
           else
             gh release edit "$TAG" --draft=false --latest=false
           fi
+
+  mirror-gitcode:
+    name: Dispatch the GitCode mirror (PoE2)
+    needs: [prepare, publish]
+    if: needs.prepare.outputs.dry_run == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Dispatch mirror-gitcode.yml for $TAG
+        # A release published with GITHUB_TOKEN never fires `release: published`, so the GitCode
+        # mirror (10m25s for the 18 assets of poe2-v0.1.4) is dispatched here instead of waiting
+        # for a human. Retries cover transient API failures; the last one is red on purpose,
+        # because a published release with a stale GitCode mirror must never look green.
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gh workflow run mirror-gitcode.yml -R "$GH_REPO" --ref main -f tag="$TAG"; then
+              echo "Dispatched the GitCode mirror for $TAG (attempt $attempt)."
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not dispatch mirror-gitcode.yml for $TAG after 3 attempts; the GitCode mirror is stale."
+              exit 1
+            fi
+            echo "::warning::mirror-gitcode.yml dispatch attempt $attempt failed; retrying in $((attempt * 15))s"
+            sleep $((attempt * 15))
+          done
 
   latest-check:
     name: Check /releases/latest still names a PoE1 release
