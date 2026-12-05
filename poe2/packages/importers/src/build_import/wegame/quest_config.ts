@@ -1,4 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {
+  computeAchievableQuestSums,
+  formatRemainderLine,
+  isLineAttributableToQuests,
+  normalizeQuestStatText,
+  parseMultiLineDeltas,
+  parseQuestStatAtoms,
+  QUEST_STAT_EPS,
+} from "./quest_atoms.js";
 
 export interface QuestRewardSpecInput {
   readonly configKey: string | null;
@@ -12,11 +21,11 @@ export interface QuestRewardSpecInput {
 
 export interface QuestStatMatchOptions {
   /**
-   * When true (used by `auditCampaignQuestRewards` over user `customMods`), every stat key touched
-   * by selected quests must match the incoming total exactly (preventing e.g. `125% increased Stun
-   * Threshold` or `23% increased Movement Speed` from falsely satisfying 25% / 3% quest rewards).
+   * Optional candidate lines from user `customMods`. Each line is checked against exact achievable
+   * campaign quest subset sums before entering the solver pool; unattributable lines are preserved
+   * in `remainingCustomMods` without poisoning valid quest matches.
    */
-  readonly requireExactTouchedTotals?: boolean | undefined;
+  readonly filteredCustomModLines?: readonly string[] | undefined;
 }
 
 export interface QuestStatMatchResult {
@@ -26,17 +35,10 @@ export interface QuestStatMatchResult {
   readonly remainingCustomMods: readonly string[];
 }
 
-interface ParsedStatToken {
-  readonly key: string;
-  readonly value: number;
-  readonly hasNumber: boolean;
-}
-
 interface IncomingLineRecord {
   readonly line: string;
   readonly atoms: ReadonlyMap<string, number>;
-  readonly isComposite: boolean;
-  readonly hasNumber: boolean;
+  readonly pooled: boolean;
 }
 
 interface QuestChoice {
@@ -53,135 +55,17 @@ interface NormalizedQuest {
   readonly choices: readonly QuestChoice[];
 }
 
-const STAT_NUM_RE = /([+-]?)(\d+(?:\.\d+)?)/;
-const REDUCED_PCT_RE = /^(\d+(?:\.\d+)?)%\s+reduced\s+(.+)$/i;
-const EPS = 1e-6;
+const EPS = QUEST_STAT_EPS;
 const MAX_COMPONENT_NODES = 20_000;
 const EMPTY_DELTAS: ReadonlyMap<string, number> = new Map();
 
-const COMPOSITE_STAT_EXPANSIONS: ReadonlyMap<string, readonly string[]> = new Map([
-  [
-    "#% to all elemental resistances",
-    ["#% to fire resistance", "#% to cold resistance", "#% to lightning resistance"],
-  ],
-  ["# to all attributes", ["# to strength", "# to dexterity", "# to intelligence"]],
-]);
-
-const ATOMIC_CANONICAL_TEMPLATES: ReadonlyMap<string, string> = new Map([
-  ["#% to fire resistance", "+#% to Fire Resistance"],
-  ["#% to cold resistance", "+#% to Cold Resistance"],
-  ["#% to lightning resistance", "+#% to Lightning Resistance"],
-  ["# to strength", "+# to Strength"],
-  ["# to dexterity", "+# to Dexterity"],
-  ["# to intelligence", "+# to Intelligence"],
-]);
-
-function normalizeStatText(raw: string): string {
-  return raw.trim().replace(/\s+/g, " ");
-}
-
-function parseQuestStatAtoms(raw: string): {
-  readonly tokens: readonly ParsedStatToken[];
-  readonly isComposite: boolean;
-} {
-  const norm = normalizeStatText(raw);
-  if (norm.length === 0) {
-    return { tokens: [], isComposite: false };
-  }
-  const red = REDUCED_PCT_RE.exec(norm);
-  if (red?.[1] !== undefined && red[2] !== undefined) {
-    const absVal = Number.parseFloat(red[1]);
-    if (Number.isFinite(absVal) && absVal > EPS) {
-      return {
-        tokens: [{ key: `#% increased ${red[2].toLowerCase()}`, value: -absVal, hasNumber: true }],
-        isComposite: false,
-      };
-    }
-    return { tokens: [], isComposite: false };
-  }
-  const m = STAT_NUM_RE.exec(norm);
-  if (m === null || m[2] === undefined) {
-    return {
-      tokens: [{ key: norm.toLowerCase(), value: 1, hasNumber: false }],
-      isComposite: false,
-    };
-  }
-  const absVal = Number.parseFloat(m[2]);
-  if (!Number.isFinite(absVal)) {
-    return { tokens: [], isComposite: false };
-  }
-  const signedVal = m[1] === "-" ? -absVal : absVal;
-  const template = `${norm.slice(0, m.index)}#${norm.slice(m.index + m[0].length)}`.toLowerCase();
-  const expanded = COMPOSITE_STAT_EXPANSIONS.get(template);
-  if (expanded !== undefined) {
-    return {
-      tokens: expanded.map((subKey) => ({ key: subKey, value: signedVal, hasNumber: true })),
-      isComposite: true,
-    };
-  }
-  return {
-    tokens: [{ key: template, value: signedVal, hasNumber: true }],
-    isComposite: false,
-  };
-}
-
-function parseMultiLineDeltas(text: string): {
-  readonly deltas: Map<string, number>;
-  readonly tokenCount: number;
-} {
-  const deltas = new Map<string, number>();
-  let tokenCount = 0;
-  for (const part of text.split(/\r?\n/)) {
-    const { tokens } = parseQuestStatAtoms(part);
-    for (const tok of tokens) {
-      const next = (deltas.get(tok.key) ?? 0) + tok.value;
-      if (Math.abs(next) > EPS) {
-        deltas.set(tok.key, next);
-      } else {
-        deltas.delete(tok.key);
-      }
-      tokenCount += 1;
-    }
-  }
-  return { deltas, tokenCount };
-}
-
-function formatNumberValue(val: number): string {
-  if (Math.abs(val - Math.round(val)) < EPS) {
-    return String(Math.round(val));
-  }
-  return String(Number(val.toFixed(4)));
-}
-
-function formatRemainderLine(key: string, rem: number, sampleLine: string | undefined): string {
-  if (rem < -EPS && key.startsWith("#% increased ")) {
-    const rest =
-      sampleLine !== undefined
-        ? sampleLine.replace(/^\s*\d+(?:\.\d+)?%\s+(?:increased|reduced)\s+/i, "")
-        : key.slice("#% increased ".length);
-    return `${formatNumberValue(-rem)}% reduced ${rest}`;
-  }
-  const baseLine = sampleLine ?? ATOMIC_CANONICAL_TEMPLATES.get(key) ?? key;
-  const m = STAT_NUM_RE.exec(baseLine);
-  if (m === null) {
-    return baseLine;
-  }
-  const origSign = m[1] ?? "";
-  const signPrefix = rem < 0 ? "-" : origSign === "+" || baseLine.includes("+#") ? "+" : "";
-  const absText = formatNumberValue(Math.abs(rem));
-  return `${baseLine.slice(0, m.index)}${signPrefix}${absText}${baseLine.slice(m.index + m[0].length)}`;
-}
-
-function buildNormalizedQuests(
+function buildRawNormalizedQuests(
   activeQuests: readonly QuestRewardSpecInput[],
-  targetTotals: ReadonlyMap<string, number>,
 ): NormalizedQuest[] {
   const rawQuests: NormalizedQuest[] = [];
   for (let i = 0; i < activeQuests.length; i += 1) {
     const q = activeQuests[i];
-    if (q === undefined) {
-      continue;
-    }
+    if (q === undefined) continue;
     const configKey = q.configKey?.trim() ?? "";
     const options = q.options ?? [];
     const isOption = options.length > 0 || q.hasOptions === true;
@@ -209,15 +93,18 @@ function buildNormalizedQuests(
     }
     rawQuests.push({ originalIdx: i, configKey, isOption, choices });
   }
+  return rawQuests;
+}
 
-  // Count how many quests can modify each stat key so single-owner irrelevant choices prune upfront.
+function pruneSingleOwnerChoices(
+  rawQuests: readonly NormalizedQuest[],
+  targetTotals: ReadonlyMap<string, number>,
+): NormalizedQuest[] {
   const keyOwners = new Map<string, number>();
   for (const q of rawQuests) {
     const seen = new Set<string>();
     for (const ch of q.choices) {
-      for (const k of ch.deltas.keys()) {
-        seen.add(k);
-      }
+      for (const k of ch.deltas.keys()) seen.add(k);
     }
     for (const k of seen) {
       keyOwners.set(k, (keyOwners.get(k) ?? 0) + 1);
@@ -226,21 +113,13 @@ function buildNormalizedQuests(
 
   return rawQuests.map((q) => {
     const filtered = q.choices.filter((ch) => {
-      if (!ch.matched) {
-        return true;
-      }
+      if (!ch.matched) return true;
       for (const [k, delta] of ch.deltas.entries()) {
         if ((keyOwners.get(k) ?? 0) === 1) {
           const tgt = targetTotals.get(k) ?? 0;
-          if (Math.abs(tgt) <= EPS) {
-            return false;
-          }
-          if (tgt > EPS && (delta < -EPS || delta > tgt + EPS)) {
-            return false;
-          }
-          if (tgt < -EPS && (delta > EPS || delta < tgt - EPS)) {
-            return false;
-          }
+          if (Math.abs(tgt) <= EPS) return false;
+          if (tgt > EPS && (delta < -EPS || delta > tgt + EPS)) return false;
+          if (tgt < -EPS && (delta > EPS || delta < tgt - EPS)) return false;
         }
       }
       return true;
@@ -297,9 +176,7 @@ function partitionQuestComponents(quests: readonly NormalizedQuest[]): Normalize
 function solveQuestComponent(
   component: readonly NormalizedQuest[],
   targetTotals: ReadonlyMap<string, number>,
-  requireExactTouchedTotals: boolean,
 ): Map<number, QuestChoice> {
-  // MRV order: fewest choices first for rapid pruning; ties preserve QuestRewards.lua order.
   const ordered = [...component].sort(
     (a, b) => a.choices.length - b.choices.length || a.originalIdx - b.originalIdx,
   );
@@ -335,7 +212,6 @@ function solveQuestComponent(
     }),
   );
 
-  // Suffix min/max per key allow negative tradeoffs (e.g. Qimah Option 7) to cancel positive quests.
   const suffixMin: Float64Array[] = Array.from({ length: n + 1 }, () => new Float64Array(kCount));
   const suffixMax: Float64Array[] = Array.from({ length: n + 1 }, () => new Float64Array(kCount));
   for (let i = n - 1; i >= 0; i -= 1) {
@@ -383,8 +259,11 @@ function solveQuestComponent(
       },
   );
   let bestAbsRes = 0;
+  let bestExactZero = 0;
   for (let ki = 0; ki < kCount; ki += 1) {
-    bestAbsRes += Math.abs(targets[ki] ?? 0);
+    const t = Math.abs(targets[ki] ?? 0);
+    bestAbsRes += t;
+    if (t <= EPS) bestExactZero += 1;
   }
   let bestMatched = 0;
   let bestTokens = 0;
@@ -411,30 +290,28 @@ function solveQuestComponent(
   };
 
   const dfs = (step: number, matched: number, tokens: number): void => {
-    if (nodesVisited >= MAX_COMPONENT_NODES) {
-      return;
-    }
+    if (nodesVisited >= MAX_COMPONENT_NODES) return;
     nodesVisited += 1;
-    if (bestAbsRes <= EPS && matched + (n - step) < bestMatched) {
-      return;
-    }
+    if (bestAbsRes <= EPS && matched + (n - step) < bestMatched) return;
     if (step === n) {
       let absRes = 0;
+      let exactZero = 0;
       for (let ki = 0; ki < kCount; ki += 1) {
-        const aVal = assigned[ki] ?? 0;
-        const diff = Math.abs((targets[ki] ?? 0) - aVal);
-        if (requireExactTouchedTotals && Math.abs(aVal) > EPS && diff > EPS) {
-          return;
-        }
+        const diff = Math.abs((targets[ki] ?? 0) - (assigned[ki] ?? 0));
         absRes += diff;
+        if (diff <= EPS) exactZero += 1;
       }
       const better =
         absRes + EPS < bestAbsRes ||
         (Math.abs(absRes - bestAbsRes) <= EPS &&
-          (matched > bestMatched || (matched === bestMatched && tokens > bestTokens)));
+          (matched > bestMatched ||
+            (matched === bestMatched &&
+              (exactZero > bestExactZero ||
+                (exactZero === bestExactZero && tokens > bestTokens)))));
       if (better) {
         bestAbsRes = absRes;
         bestMatched = matched;
+        bestExactZero = exactZero;
         bestTokens = tokens;
         bestSel = currentSel.slice();
       }
@@ -443,16 +320,12 @@ function solveQuestComponent(
 
     const qChoices = compiledChoices[step] ?? [];
     for (const { ch, pairs } of qChoices) {
-      for (const [ki, d] of pairs) {
-        assigned[ki] = (assigned[ki] ?? 0) + d;
-      }
+      for (const [ki, d] of pairs) assigned[ki] = (assigned[ki] ?? 0) + d;
       if (isFeasible(step + 1)) {
         currentSel[step] = ch;
         dfs(step + 1, matched + (ch.matched ? 1 : 0), tokens + ch.tokenCount);
       }
-      for (const [ki, d] of pairs) {
-        assigned[ki] = (assigned[ki] ?? 0) - d;
-      }
+      for (const [ki, d] of pairs) assigned[ki] = (assigned[ki] ?? 0) - d;
     }
   };
 
@@ -462,9 +335,7 @@ function solveQuestComponent(
   for (let i = 0; i < n; i += 1) {
     const q = ordered[i];
     const sel = bestSel[i];
-    if (q !== undefined && sel !== undefined) {
-      out.set(q.originalIdx, sel);
-    }
+    if (q !== undefined && sel !== undefined) out.set(q.originalIdx, sel);
   }
   return out;
 }
@@ -480,35 +351,6 @@ export function matchQuestRewardsFromStats(
   questRecords: readonly QuestRewardSpecInput[],
   options: QuestStatMatchOptions = {},
 ): QuestStatMatchResult {
-  const targetTotals = new Map<string, number>();
-  const directSampleByKey = new Map<string, string>();
-  const atomicOrder: string[] = [];
-  const incomingLines: IncomingLineRecord[] = [];
-
-  for (const rawLine of statLines) {
-    const norm = normalizeStatText(rawLine);
-    if (norm.length === 0) continue;
-    const { tokens, isComposite } = parseQuestStatAtoms(norm);
-    if (tokens.length === 0) continue;
-    const atoms = new Map<string, number>();
-    for (const tok of tokens) {
-      atoms.set(tok.key, (atoms.get(tok.key) ?? 0) + tok.value);
-      if (!targetTotals.has(tok.key)) {
-        atomicOrder.push(tok.key);
-      }
-      targetTotals.set(tok.key, (targetTotals.get(tok.key) ?? 0) + tok.value);
-      if (!isComposite && !directSampleByKey.has(tok.key)) {
-        directSampleByKey.set(tok.key, norm);
-      }
-    }
-    incomingLines.push({
-      line: norm,
-      atoms,
-      isComposite,
-      hasNumber: tokens[0]?.hasNumber === true,
-    });
-  }
-
   const activeQuests = questRecords.filter(
     (q) =>
       q.useConfig !== false &&
@@ -516,11 +358,51 @@ export function matchQuestRewardsFromStats(
       q.configKey !== null &&
       q.configKey.trim().length > 0,
   );
-  const requireExact = options.requireExactTouchedTotals === true;
-  const normalized = buildNormalizedQuests(activeQuests, targetTotals);
+  const rawQuests = buildRawNormalizedQuests(activeQuests);
+  const filteredExtras = options.filteredCustomModLines ?? [];
+  const achievableSums = filteredExtras.length > 0 ? computeAchievableQuestSums(rawQuests) : null;
+
+  const targetTotals = new Map<string, number>();
+  const posSampleByKey = new Map<string, string>();
+  const negSampleByKey = new Map<string, string>();
+  const atomicOrder: string[] = [];
+  const incomingLines: IncomingLineRecord[] = [];
+
+  const ingestLine = (rawLine: string, requireAttributable: boolean): void => {
+    const norm = normalizeQuestStatText(rawLine);
+    if (norm.length === 0) return;
+    const { tokens, isComposite } = parseQuestStatAtoms(norm);
+    if (tokens.length === 0) return;
+    const atoms = new Map<string, number>();
+    for (const tok of tokens) {
+      atoms.set(tok.key, (atoms.get(tok.key) ?? 0) + tok.value);
+    }
+    if (
+      requireAttributable &&
+      achievableSums !== null &&
+      !isLineAttributableToQuests(atoms, achievableSums)
+    ) {
+      incomingLines.push({ line: norm, atoms, pooled: false });
+      return;
+    }
+    for (const [k, v] of atoms.entries()) {
+      if (!targetTotals.has(k)) atomicOrder.push(k);
+      targetTotals.set(k, (targetTotals.get(k) ?? 0) + v);
+      if (!isComposite) {
+        if (v < -EPS && !negSampleByKey.has(k)) negSampleByKey.set(k, norm);
+        if (v >= -EPS && !posSampleByKey.has(k)) posSampleByKey.set(k, norm);
+      }
+    }
+    incomingLines.push({ line: norm, atoms, pooled: true });
+  };
+
+  for (const rawLine of statLines) ingestLine(rawLine, false);
+  for (const rawLine of filteredExtras) ingestLine(rawLine, true);
+
+  const normalized = pruneSingleOwnerChoices(rawQuests, targetTotals);
   const chosenByIdx = new Map<number, QuestChoice>();
   for (const comp of partitionQuestComponents(normalized)) {
-    for (const [idx, choice] of solveQuestComponent(comp, targetTotals, requireExact).entries()) {
+    for (const [idx, choice] of solveQuestComponent(comp, targetTotals).entries()) {
       chosenByIdx.set(idx, choice);
     }
   }
@@ -553,6 +435,10 @@ export function matchQuestRewardsFromStats(
   const remainingCustomMods: string[] = [];
   const emittedKeys = new Set<string>();
   for (const rec of incomingLines) {
+    if (!rec.pooled) {
+      remainingCustomMods.push(rec.line);
+      continue;
+    }
     let completelyUntouched = true;
     for (const k of rec.atoms.keys()) {
       if (Math.abs(assignedTotals.get(k) ?? 0) > EPS) {
@@ -570,7 +456,9 @@ export function matchQuestRewardsFromStats(
       emittedKeys.add(k);
       const rem = (targetTotals.get(k) ?? 0) - (assignedTotals.get(k) ?? 0);
       if (Math.abs(rem) > EPS) {
-        remainingCustomMods.push(formatRemainderLine(k, rem, directSampleByKey.get(k)));
+        remainingCustomMods.push(
+          formatRemainderLine(k, rem, posSampleByKey.get(k), negSampleByKey.get(k)),
+        );
       }
     }
   }
@@ -579,7 +467,9 @@ export function matchQuestRewardsFromStats(
     if (emittedKeys.has(key)) continue;
     const rem = (targetTotals.get(key) ?? 0) - (assignedTotals.get(key) ?? 0);
     if (Math.abs(rem) <= EPS) continue;
-    remainingCustomMods.push(formatRemainderLine(key, rem, directSampleByKey.get(key)));
+    remainingCustomMods.push(
+      formatRemainderLine(key, rem, posSampleByKey.get(key), negSampleByKey.get(key)),
+    );
   }
 
   return { booleanEntries, optionEntries, matchedKeys, remainingCustomMods };

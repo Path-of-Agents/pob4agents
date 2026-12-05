@@ -2,6 +2,7 @@
 import { matchingBraceEnd } from "@pob4agents/core";
 export interface ParsedGemLuaEntry {
   readonly gemId: string;
+  readonly gameId?: string | undefined;
   readonly name: string;
   readonly grantedEffectId: string;
   readonly secondaryGrantedEffectId?: string | undefined;
@@ -169,6 +170,7 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
     }
     const block = rootBody.slice(openIdx + 1, closeIdx);
     const name = matchStringField(block, "name") ?? "";
+    const gameId = matchStringField(block, "gameId");
     const grantedEffectId = matchStringField(block, "grantedEffectId") ?? "";
     if (name.length > 0 && grantedEffectId.length > 0) {
       const secondaryGrantedEffectId = matchStringField(block, "secondaryGrantedEffectId");
@@ -199,6 +201,7 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
 
       out.push({
         gemId,
+        ...(gameId !== undefined && gameId.length > 0 ? { gameId } : {}),
         name,
         grantedEffectId,
         ...(secondaryGrantedEffectId !== undefined ? { secondaryGrantedEffectId } : {}),

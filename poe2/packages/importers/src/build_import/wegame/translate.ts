@@ -101,6 +101,7 @@ export interface GemCandidate {
   readonly name: string;
   readonly isSupport: boolean;
   readonly gemId: string;
+  readonly gameId?: string | undefined;
   readonly skillId: string;
   readonly variantId: string;
   readonly isItemGranted: boolean;

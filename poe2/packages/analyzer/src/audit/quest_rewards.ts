@@ -277,11 +277,8 @@ export function auditCampaignQuestRewards(
   const importedQuestLines = (options.importedQuestStats ?? [])
     .map((ln) => ln.trim())
     .filter((ln) => ln.length > 0 && !isCustomModCommentLine(ln));
-  const customModLines = extractActiveCustomModLines(configPayload, {
-    strictTopLevel: true,
-    inputsMap,
-  });
-  const importedLines = [...importedQuestLines, ...customModLines];
+  const customModLines = extractActiveCustomModLines(configPayload, { inputsMap });
+  const hasCandidateLines = importedQuestLines.length > 0 || customModLines.length > 0;
 
   const unsatisfiedSpecs: CampaignQuestRewardSpec[] = [];
   for (const spec of resolved.specs) {
@@ -299,9 +296,9 @@ export function auditCampaignQuestRewards(
     (spec) => spec.stat !== undefined || (spec.options !== undefined && spec.options.length > 0),
   );
   const aggregatedResult =
-    importedLines.length > 0 && structuredSpecs.length > 0
+    hasCandidateLines && structuredSpecs.length > 0
       ? matchQuestRewardsFromStats(
-          importedLines,
+          importedQuestLines,
           structuredSpecs.map((spec) => ({
             configKey: spec.key,
             useConfig: true,
@@ -310,12 +307,15 @@ export function auditCampaignQuestRewards(
             options: spec.options,
             hasOptions: spec.kind === "option",
           })),
-          { requireExactTouchedTotals: true },
+          { filteredCustomModLines: customModLines },
         )
       : null;
 
   const aggregatedMatches = aggregatedResult?.matchedKeys ?? new Set<string>();
-  const remainingLines = aggregatedResult?.remainingCustomMods ?? importedLines;
+  const remainingLines = aggregatedResult?.remainingCustomMods ?? [
+    ...importedQuestLines,
+    ...customModLines,
+  ];
   const consumedRemaining = new Set<number>();
 
   const missedRewards: MissedQuestReward[] = [];

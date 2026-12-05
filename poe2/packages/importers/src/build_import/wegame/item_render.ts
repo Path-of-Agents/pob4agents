@@ -3,6 +3,7 @@ import {
   AppError,
   EXIT_CODES,
   ownValue,
+  readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
@@ -313,11 +314,8 @@ export function resolveWeGameItemDisplayName(
   item: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
 ): string {
-  const rawBase = (
-    readOptionalString(item, "baseType") ??
-    readOptionalString(item, "typeLine") ??
-    ""
-  ).trim();
+  const rawBase =
+    readNonBlankString(item, "baseType") ?? readNonBlankString(item, "typeLine") ?? "";
   const baseRes = translator.translateItemName(rawBase, false);
   const frameType = readOptionalNumber(item, "frameType") ?? 2;
   const rarity = RARITY_MAP[Math.trunc(frameType)] ?? "RARE";
@@ -341,11 +339,8 @@ export function renderWeGameItemText(
   warnings: Set<string>,
   isShaman: boolean,
 ): string {
-  const rawBase = (
-    readOptionalString(item, "baseType") ??
-    readOptionalString(item, "typeLine") ??
-    ""
-  ).trim();
+  const rawBase =
+    readNonBlankString(item, "baseType") ?? readNonBlankString(item, "typeLine") ?? "";
   const baseRes = translator.translateItemName(rawBase, false);
   if (baseRes.translated.length === 0) {
     throw new AppError(
@@ -422,7 +417,7 @@ export function renderWeGameItemText(
       );
       if (isRecord(runeObj)) {
         const rawRune =
-          readOptionalString(runeObj, "baseType") ?? readOptionalString(runeObj, "typeLine") ?? "";
+          readNonBlankString(runeObj, "baseType") ?? readNonBlankString(runeObj, "typeLine") ?? "";
         const runeRes = translator.translateRune(rawRune);
         if (!runeRes.matched) {
           warnings.add(`Untranslated rune preserved: ${runeRes.translated}`);

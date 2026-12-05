@@ -3,7 +3,6 @@ import { isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import { readRecordArray } from "./worker_adapter.js";
 
 export interface ExtractCustomModsOptions {
-  readonly strictTopLevel?: boolean | undefined;
   readonly inputsMap?: ReadonlyMap<string, unknown> | undefined;
 }
 
@@ -18,23 +17,23 @@ export function isCustomModCommentLine(trimmedLine: string): boolean {
 /**
  * Shared `customMods` extractor across `analyzer` (`inspect`, `what_if`, `audit/quest_rewards`).
  * - Handles both string `customMods` and `bridge.lua` array blocks (`{ title, text, enabled }`).
- * - Non-empty arrays whose entries are all `enabled: false` NEVER fall through to `inputs.customMods`.
- * - When `strictTopLevel` is true, any defined top-level `cfg.customMods` is authoritative and
- *   never falls through to `inputs`/`sections`.
+ * - Non-empty arrays (including all `enabled: false` blocks) and non-empty top-level strings
+ *   are authoritative and NEVER fall through to `inputs`/`sections`.
+ * - Empty top-level `[]` (emitted by `bridge.lua` when `customMods` lives in `sections[].items[]`)
+ *   and `""`/`undefined` fall through to `inputsMap`/`input`/`inputs`/`sections`.
  */
 export function extractNormalizedCustomMods(
   cfg: Readonly<Record<string, unknown>>,
   options: ExtractCustomModsOptions = {},
 ): string {
-  const strictTop = options.strictTopLevel === true;
   const raw = ownValue(cfg, "customMods");
   if (raw !== undefined) {
     if (typeof raw === "string") {
       const normalized = normalizeMultilineText(raw);
-      if (strictTop || normalized.length > 0) {
+      if (normalized.length > 0) {
         return normalized;
       }
-    } else if (Array.isArray(raw)) {
+    } else if (Array.isArray(raw) && raw.length > 0) {
       const parts: string[] = [];
       for (const entry of raw) {
         if (!isRecord(entry) || entry.enabled === false) {
@@ -45,12 +44,7 @@ export function extractNormalizedCustomMods(
           parts.push(text);
         }
       }
-      const normalized = normalizeMultilineText(parts.join("\n"));
-      if (strictTop || raw.length > 0 || normalized.length > 0) {
-        return normalized;
-      }
-    } else if (strictTop) {
-      return "";
+      return normalizeMultilineText(parts.join("\n"));
     }
   }
 

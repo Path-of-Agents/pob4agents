@@ -237,18 +237,37 @@ export function createWeGameTranslatorFromStore(
   const runes = s.getRuneInstillData().runes;
   const rawGems = s.getGems();
   const baseTypeBySkillId = new Map<string, string>();
+  const gameIdByGemId = new Map<string, string>();
+  const gameIdBySkillId = new Map<string, string>();
   if (s.engineDir !== undefined && s.engineDir.trim().length > 0) {
-    for (const sk of s.getGemLuaSource().skills) {
+    const luaSource = s.getGemLuaSource();
+    for (const sk of luaSource.skills) {
       if (sk.fromItem === true && sk.baseTypeName !== undefined && sk.baseTypeName.length > 0) {
         baseTypeBySkillId.set(sk.skillId, sk.baseTypeName);
       }
     }
+    for (const lg of luaSource.gems) {
+      if (lg.gameId !== undefined && lg.gameId.length > 0) {
+        gameIdByGemId.set(lg.gemId, lg.gameId);
+        if (!gameIdBySkillId.has(lg.grantedEffectId)) {
+          gameIdBySkillId.set(lg.grantedEffectId, lg.gameId);
+        }
+      }
+    }
   }
   const gems =
-    baseTypeBySkillId.size > 0
+    baseTypeBySkillId.size > 0 || gameIdByGemId.size > 0
       ? rawGems.map((g) => {
           const baseTypeName = baseTypeBySkillId.get(g.skillId);
-          return baseTypeName !== undefined ? { ...g, baseTypeName } : g;
+          const gameId = gameIdByGemId.get(g.gemId) ?? gameIdBySkillId.get(g.skillId);
+          if (baseTypeName === undefined && gameId === undefined) {
+            return g;
+          }
+          return {
+            ...g,
+            ...(baseTypeName !== undefined ? { baseTypeName } : {}),
+            ...(gameId !== undefined ? { gameId } : {}),
+          };
         })
       : rawGems;
 

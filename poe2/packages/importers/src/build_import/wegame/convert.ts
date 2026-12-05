@@ -310,8 +310,9 @@ function formatPob2Xml(params: {
     );
     for (const g of grp.gems) {
       const corr = g.corrupted ? "true" : "nil";
+      const xmlGemId = g.cand.gameId ?? g.cand.gemId;
       lines.push(
-        `\t\t\t\t<Gem count="1" skillId=${pob2XmlAttr(g.cand.skillId)} gemId=${pob2XmlAttr(g.cand.gemId)} variantId=${pob2XmlAttr(g.cand.variantId)} nameSpec=${pob2XmlAttr(g.cand.name)} level="${g.level}" quality="${g.quality}" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="${corr}"/>`,
+        `\t\t\t\t<Gem count="1" skillId=${pob2XmlAttr(g.cand.skillId)} gemId=${pob2XmlAttr(xmlGemId)} variantId=${pob2XmlAttr(g.cand.variantId)} nameSpec=${pob2XmlAttr(g.cand.name)} level="${g.level}" quality="${g.quality}" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="${corr}"/>`,
       );
     }
     lines.push("\t\t\t</Skill>");

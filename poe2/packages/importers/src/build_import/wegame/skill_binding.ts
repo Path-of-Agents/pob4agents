@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   ownValue,
+  readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
@@ -63,7 +64,7 @@ function parseGemProperty(
 }
 
 function readGemBaseName(gemObj: Readonly<Record<string, unknown>>): string {
-  return readOptionalString(gemObj, "baseType") ?? readOptionalString(gemObj, "typeLine") ?? "";
+  return readNonBlankString(gemObj, "baseType") ?? readNonBlankString(gemObj, "typeLine") ?? "";
 }
 
 function extractSupportGems(
