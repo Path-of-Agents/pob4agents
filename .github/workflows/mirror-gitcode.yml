@@ -37,11 +37,12 @@ concurrency:
   # queued one when a newer run enters the same group: the release-time tag mirror (10m25s for the
   # 18 assets of poe2-v0.1.4) would otherwise be replaced by the main-push run that follows within a
   # minute (merging the Scoop PR does exactly that). A tag run and a main run now never queue
-  # against each other, while two runs for the same target still serialize: a repeated dispatch of
-  # one tag joins that tag's group, and the untagged full sync (manual dispatch, push/release) joins
-  # the ref it runs on. Keys: workflow_dispatch with a tag -> the tag; `release: published` ->
-  # refs/tags/<tag>; push main -> refs/heads/main.
-  group: mirror-gitcode-${{ inputs.tag || github.ref }}
+  # against each other, while two runs for the same target still serialize. A dispatch is folded into
+  # the tag's own ref first, so a manual dispatch for tag X and a `release: published` for tag X share
+  # one group instead of running side by side; the untagged full sync joins the ref it runs on. Keys:
+  # workflow_dispatch with a tag -> refs/tags/<tag>; `release: published` -> refs/tags/<tag>; push
+  # main -> refs/heads/main.
+  group: mirror-gitcode-${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
   cancel-in-progress: false
 
 jobs:
