@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -81,12 +82,23 @@ def collect_release_assets(release: Mapping[str, object], tag: str) -> list[Gith
 
 
 def download_to(url: str, dest: Path, token: str | None = None) -> None:
+    """Stream one asset into `dest`, retrying a transient network failure three times."""
     headers = {"User-Agent": USER_AGENT}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=300) as resp, dest.open("wb") as dst:
-        shutil.copyfileobj(resp, dst, length=1024 * 1024)
+    for attempt in (1, 2, 3):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=300) as resp, dest.open("wb") as dst:
+                shutil.copyfileobj(resp, dst, length=1024 * 1024)
+            return
+        except urllib.error.HTTPError as exc:
+            raise SystemExit(f"Download failed for {url}: HTTP {exc.code}") from exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 3:
+                raise SystemExit(f"Download failed for {url} after 3 attempts: {exc}") from exc
+            print(f"::warning::Download attempt {attempt} failed ({exc}); retrying", flush=True)
+            time.sleep(attempt * 5)
 
 
 def sha256_of(path: Path) -> str:

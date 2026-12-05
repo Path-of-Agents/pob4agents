@@ -17,6 +17,7 @@ Contracts:
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -92,17 +93,25 @@ def run_bounded(names: Sequence[str], worker: Callable[[str], None], concurrency
     in_flight: dict[Future[None], str] = {}
     failures: list[tuple[str, str]] = []
     completed = 0
-    stopped = False
+    stop = threading.Event()
+
+    def guarded(name: str) -> None:
+        try:
+            worker(name)
+        except BaseException:
+            # Recorded where it happens, not when the coordinator next looks: no asset admitted
+            # after this instant may start, even if its own future completed in between.
+            stop.set()
+            raise
 
     with ThreadPoolExecutor(max_workers=width, thread_name_prefix="mirror") as pool:
 
         def fill() -> None:
-            nonlocal stopped
-            while not stopped and len(in_flight) < width:
+            while not stop.is_set() and len(in_flight) < width:
                 name = next(remaining, None)
                 if name is None:
                     return
-                in_flight[pool.submit(worker, name)] = name
+                in_flight[pool.submit(guarded, name)] = name
 
         fill()
         while in_flight:
@@ -115,7 +124,7 @@ def run_bounded(names: Sequence[str], worker: Callable[[str], None], concurrency
                     continue
                 reason = describe_failure(exc)
                 failures.append((name, reason))
-                stopped = True
+                stop.set()
                 log(f"::error::Mirror failed for {name}: {reason}")
             fill()
 

@@ -233,16 +233,36 @@ def _check_bounded_pool() -> None:
     assert reported.failures == (("only.zip", "system exit inside a worker"),), reported
 
 
+def _check_cli(mirror) -> None:
+    assert mirror.parse_cli_options([]) == mirror.CliOptions()
+    opts = mirror.parse_cli_options(["--download-only", "--tag", "poe2-v0.1.4", "--concurrency", "4"])
+    assert opts.download_only and opts.tag == "poe2-v0.1.4" and opts.concurrency == 4
+    opts = mirror.parse_cli_options(["--tag=poe2-v0.1.4", "--concurrency=1", "--force-reupload"])
+    assert opts.force_reupload and not opts.download_only and opts.concurrency == 1
+    assert mirror.parse_cli_options(["--concurrency", "-3"]).concurrency == 1
+    for argv, expected in [
+        (["--force-reupload=false"], "does not take a value"),
+        (["--download-only=1"], "does not take a value"),
+        (["--concurrency"], "needs a value"),
+        (["--tag"], "needs a value"),
+        (["--concurrency", "--download-only"], "needs a value"),
+        (["--tag", "--download-only"], "needs a value"),
+        (["--nope"], "Unknown argument"),
+    ]:
+        _assert_exits(lambda b=argv: mirror.parse_cli_options(b), expected)
+
+
 def run_self_test(mirror) -> None:
     _check_skip_rules(mirror)
     _check_closed_set(mirror)
     _check_transfer_order(mirror)
     _check_concurrency_parsing()
     _check_bounded_pool()
+    _check_cli(mirror)
     print(
         "mirror_gitcode_release self-test passed "
         "(PoE2 18-asset + v0.1.2 16-asset, PoE1 untouched, download-before-delete, ::warning:: skip, "
-        "SHA256SUMS digests, MIRROR_CONCURRENCY 1..6, bounded pool fail-stop)."
+        "SHA256SUMS digests, MIRROR_CONCURRENCY 1..6, bounded pool fail-stop, CLI parsing)."
     )
 
 

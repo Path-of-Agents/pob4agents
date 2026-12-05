@@ -306,6 +306,10 @@ def download_only_from_env(tag: str, concurrency: int) -> None:
                         f"{name} downloaded {size} bytes but the release reports {asset.size}."
                     )
                 expected = entries.get(name)
+                if expected is None and not is_never_skip_asset(name):
+                    raise AssetFailure(
+                        f"{name} has no SHA256SUMS.txt entry, so its bytes cannot be verified."
+                    )
                 if expected is not None:
                     verify_downloaded_digest(dest, name, expected)
             except SystemExit as exc:
@@ -423,9 +427,11 @@ def parse_cli_options(argv: Sequence[str]) -> CliOptions:
         value = ""
         if "=" in arg:
             arg, _, value = arg.partition("=")
+            if arg in ("--force-reupload", "--download-only", "-h", "--help"):
+                raise SystemExit(f"{arg} does not take a value. {USAGE}")
         if arg in ("--concurrency", "--tag") and not value:
             index += 1
-            if index >= len(args):
+            if index >= len(args) or args[index].startswith("--"):
                 raise SystemExit(f"{arg} needs a value. {USAGE}")
             value = args[index]
         if arg == "--force-reupload":

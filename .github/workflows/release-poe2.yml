@@ -633,6 +633,33 @@ jobs:
             sleep $((attempt * 15))
           done
 
+      - name: Wait for this tag's mirror run to succeed
+        # GitHub keeps a single pending run per concurrency group, so the queued tag run can be
+        # replaced by a later mirror run (merging the Scoop PR does exactly that). An accepted
+        # dispatch alone must therefore never pass: wait for the tag's own run, and stay red
+        # unless it actually succeeded.
+        run: |
+          set -euo pipefail
+          want="Mirror $TAG"
+          run_id=""
+          deadline=$((SECONDS + 300))
+          while [ -z "$run_id" ] && [ "$SECONDS" -lt "$deadline" ]; do
+            run_id="$(gh run list -R "$GH_REPO" --workflow mirror-gitcode.yml --limit 50 \
+              --json databaseId,displayTitle \
+              --jq "map(select(.displayTitle == \"$want\")) | first | .databaseId // empty" || true)"
+            [ -n "$run_id" ] || sleep 10
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error::The dispatched GitCode mirror run for $TAG never appeared; the mirror is stale."
+            exit 1
+          fi
+          if timeout 1200 gh run watch "$run_id" -R "$GH_REPO" --exit-status --interval 20; then
+            echo "GitCode mirror run $run_id for $TAG succeeded."
+          else
+            echo "::error::GitCode mirror run $run_id for $TAG did not succeed; the mirror is stale."
+            exit 1
+          fi
+
   latest-check:
     name: Check /releases/latest still names a PoE1 release
     needs: [prepare, publish]

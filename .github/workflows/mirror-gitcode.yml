@@ -1,4 +1,7 @@
 name: Mirror to GitCode
+# The run name carries the tag: release-poe2.yml finds the run it dispatched by this title, so a
+# replaced or failed mirror run fails that release instead of passing silently.
+run-name: Mirror ${{ inputs.tag || github.ref_name }}
 
 on:
   push:
