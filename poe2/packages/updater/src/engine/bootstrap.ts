@@ -244,8 +244,13 @@ export async function bootstrapEngine(
   });
 }
 
+function resolveGameSubdir(activeDir: string, poe2Dir: string): string {
+  return path.resolve(poe2Dir) === path.resolve(activeDir) ? "" : "PoE2";
+}
+
 async function applyIncrementalManifestUpdate(params: {
   readonly activeDir: string;
+  readonly poe2Dir: string;
   readonly rtDir: string;
   readonly env: Readonly<NodeJS.ProcessEnv>;
   readonly plat: NodeJS.Platform;
@@ -262,6 +267,7 @@ async function applyIncrementalManifestUpdate(params: {
 }): Promise<UpdateStateSnapshot> {
   const {
     activeDir,
+    poe2Dir,
     rtDir,
     env,
     plat,
@@ -276,6 +282,7 @@ async function applyIncrementalManifestUpdate(params: {
     skipRawMirror,
     options,
   } = params;
+  const gameSubdir = resolveGameSubdir(activeDir, poe2Dir);
   const stagingDir = path.join(activeDir, STAGING_DIRNAME);
   prepareResumableStagingDir(stagingDir);
   const staged = await downloadManifestEntriesToStaging(
@@ -286,6 +293,7 @@ async function applyIncrementalManifestUpdate(params: {
       fetcher,
       mirror: effMirror,
       skipRawMirror,
+      gameSubdir,
       env,
       platform: plat,
       concurrency: options.concurrency,
@@ -299,7 +307,9 @@ async function applyIncrementalManifestUpdate(params: {
   const manifestOut = path.join(stagingDir, "PoE2", "manifest.xml");
   fs.mkdirSync(path.dirname(manifestOut), { recursive: true });
   fs.writeFileSync(manifestOut, remoteManifest.rawXml, "utf8");
-  staged.set("PoE2/manifest.xml", manifestOut);
+  const manifestRel =
+    gameSubdir.length > 0 ? path.posix.join(gameSubdir, "manifest.xml") : "manifest.xml";
+  staged.set(manifestRel, manifestOut);
 
   const applyRes = await applyStagedFilesWithGate(activeDir, staged, {
     deletedRelPaths: diff.toDelete,
@@ -405,6 +415,7 @@ async function checkAndApplyGithubUpdates(params: {
     enabled: options.rawDirectProbe,
   });
   const poe2Dir = resolveGameDir(activeDir);
+  const gameSubdir = resolveGameSubdir(activeDir, poe2Dir);
   const localSlimIncomplete = hasIncompleteLocalSlimFiles(poe2Dir, {
     includeWin32Runtime: plat === "win32",
   });
@@ -449,6 +460,7 @@ async function checkAndApplyGithubUpdates(params: {
           verifyLocalSha1: true,
           slim: true,
           includeWin32Runtime: plat === "win32",
+          gameSubdir,
         })
       : { toDownload: [], toDelete: [] };
   const remoteVer = remoteManifest?.version ?? localVers.localPobVersion;
@@ -478,6 +490,7 @@ async function checkAndApplyGithubUpdates(params: {
       }
       return applyIncrementalManifestUpdate({
         activeDir,
+        poe2Dir,
         rtDir,
         env,
         plat,

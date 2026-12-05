@@ -173,13 +173,54 @@ function isUnsafeManifestPath(localRel: string): boolean {
   return parts.some((p) => p === "..");
 }
 
+function stripXmlComments(text: string): string {
+  let out = "";
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf("<!--", cursor);
+    if (start < 0) {
+      out += text.slice(cursor);
+      break;
+    }
+    out += text.slice(cursor, start);
+    const end = text.indexOf("-->", start + 4);
+    if (end < 0) {
+      throw new UpdateAppError(
+        "POE2-UPDATE-ERROR",
+        "Malformed PoB2 manifest: unterminated XML comment.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    cursor = end + 3;
+  }
+  return out;
+}
+
+function hasClosingRootTag(stripped: string, tagName: string): boolean {
+  if (!stripped.endsWith(">")) {
+    return false;
+  }
+  const openIdx = stripped.lastIndexOf("</");
+  if (openIdx < 0) {
+    return false;
+  }
+  return stripped.slice(openIdx + 2, -1).trim() === tagName;
+}
+
 export function parsePobManifest(xmlText: string, options: ParseManifestOptions = {}): PobManifest {
-  const stripped = xmlText.replace(/<\?xml[\s\S]*?\?>/gi, "").trim();
+  const stripped = stripXmlComments(xmlText.replace(/<\?xml[\s\S]*?\?>/gi, "")).trim();
   const rootMatch = ROOT_TAG_RE.exec(stripped);
   if (rootMatch === null || rootMatch[1] !== "PoBVersion") {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
       `Invalid PoB2 manifest root element: ${rootMatch?.[1] ?? "<empty>"}`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (!hasClosingRootTag(stripped, "PoBVersion")) {
+    throw new UpdateAppError(
+      "POE2-UPDATE-ERROR",
+      "Truncated or malformed PoB2 manifest: missing closing </PoBVersion> tag.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -310,11 +351,13 @@ export function diffPobManifest(
     readonly verifyLocalSha1?: boolean | undefined;
     readonly slim?: boolean | undefined;
     readonly includeWin32Runtime?: boolean | undefined;
+    readonly gameSubdir?: string | undefined;
   } = {},
 ): ManifestDiffResult {
   const poe2 = path.resolve(poe2Dir);
   const verifyLocalSha1 = options.verifyLocalSha1 ?? true;
   const slim = options.slim ?? false;
+  const gameSubdir = options.gameSubdir ?? "PoE2";
 
   let localManifest: PobManifest | null = null;
   const localManifestPath = path.join(poe2, "manifest.xml");
@@ -385,7 +428,8 @@ export function diffPobManifest(
         !remoteRels.has(oldEntry.localRel.toLowerCase()) &&
         fs.existsSync(path.join(poe2, oldEntry.localRel))
       ) {
-        toDelete.push(path.posix.join("PoE2", oldEntry.localRel.replaceAll("\\", "/")));
+        const normRel = oldEntry.localRel.replaceAll("\\", "/");
+        toDelete.push(gameSubdir.length > 0 ? path.posix.join(gameSubdir, normRel) : normRel);
       }
     }
   }
@@ -393,17 +437,23 @@ export function diffPobManifest(
   return { toDownload, toDelete };
 }
 
-function isRegularFile(filePath: string): boolean {
+function isNonEmptyRegularFile(filePath: string): boolean {
   try {
-    return fs.statSync(filePath).isFile();
+    const stat = fs.statSync(filePath);
+    return stat.isFile() && stat.size > 0;
   } catch {
     return false;
   }
 }
 
+function isTreeDataLuaRel(localRel: string): boolean {
+  return TREE_DATA_LUA_RE.test(localRel.replaceAll("\\", "/").toLowerCase());
+}
+
 /**
- * Returns true when `manifest.xml` is missing/corrupt or any slim file listed in
- * the local manifest is missing, non-regular, or fails its SHA-1 check.
+ * Returns true when `manifest.xml` is missing/corrupt/truncated, any slim file
+ * listed in the local manifest is missing or empty, or any `TreeData/<ver>/*.lua`
+ * file fails its SHA-1 check.
  */
 export function hasIncompleteLocalSlimFiles(
   poe2Dir: string,
@@ -411,7 +461,7 @@ export function hasIncompleteLocalSlimFiles(
 ): boolean {
   const poe2 = path.resolve(poe2Dir);
   const localManifestPath = path.join(poe2, "manifest.xml");
-  if (!isRegularFile(localManifestPath)) {
+  if (!isNonEmptyRegularFile(localManifestPath)) {
     return true;
   }
   try {
@@ -421,10 +471,14 @@ export function hasIncompleteLocalSlimFiles(
     });
     for (const entry of Object.values(localManifest.files)) {
       const localPath = path.join(poe2, entry.localRel);
-      if (!isRegularFile(localPath)) {
+      if (!isNonEmptyRegularFile(localPath)) {
         return true;
       }
-      if (entry.sha1.length > 0 && !verifyPobSha1(fs.readFileSync(localPath), entry.sha1)) {
+      if (
+        isTreeDataLuaRel(entry.localRel) &&
+        entry.sha1.length > 0 &&
+        !verifyPobSha1(fs.readFileSync(localPath), entry.sha1)
+      ) {
         return true;
       }
     }
