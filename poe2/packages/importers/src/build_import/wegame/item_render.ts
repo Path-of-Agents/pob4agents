@@ -53,6 +53,16 @@ export interface ParsedWeGameMod {
   readonly flags: Record<string, boolean>;
 }
 
+export interface RenderedWeGameGrantedSkill {
+  readonly skillId: string;
+  readonly name: string;
+  readonly level: number | null;
+  readonly implicitLine: string;
+}
+
+const GRANTED_SKILL_LEVEL_RE = /^(?:等级|等級|Level)\s*(\d+)\s+(.+)$/i;
+const GRANTS_SKILL_IMPLICIT_RE = /^Grants\s+Skill:\s*(?:Level\s+\d+\s+)?(.+)$/i;
+
 function renderParsedModLines(mod: ParsedWeGameMod, fieldName: string): string[] {
   const tags: string[] = [];
   if (fieldName === "enchantMods") {
@@ -247,6 +257,76 @@ function formatRequirementLines(item: Readonly<Record<string, unknown>>): string
   return lines;
 }
 
+export function extractWeGameItemGrantedSkills(
+  item: Readonly<Record<string, unknown>>,
+  translator: WeGameTranslator,
+  warnings?: Set<string> | undefined,
+): RenderedWeGameGrantedSkill[] {
+  const rawList = item.grantedSkills;
+  if (!isUnknownArray(rawList)) {
+    return [];
+  }
+  const out: RenderedWeGameGrantedSkill[] = [];
+  for (const entry of rawList) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const val0 = cleanWeGameText(firstNestedString(entry.values));
+    if (val0.length === 0) {
+      continue;
+    }
+    const lvlMatch = GRANTED_SKILL_LEVEL_RE.exec(val0);
+    const parsedLevel = lvlMatch?.[1] !== undefined ? Number.parseInt(lvlMatch[1], 10) : null;
+    const rawSkillName = (lvlMatch?.[2] ?? val0).trim();
+    if (rawSkillName.length === 0) {
+      continue;
+    }
+    const gemRes = translator.translateGem(rawSkillName, false);
+    if (gemRes.candidate !== null) {
+      const skillName = gemRes.candidate.name;
+      const level =
+        parsedLevel !== null && Number.isInteger(parsedLevel) && parsedLevel > 0
+          ? parsedLevel
+          : null;
+      out.push({
+        skillId: gemRes.candidate.skillId,
+        name: skillName,
+        level,
+        implicitLine:
+          level !== null
+            ? `Grants Skill: Level ${level} ${skillName}`
+            : `Grants Skill: ${skillName}`,
+      });
+    } else if (warnings !== undefined && gemRes.warning !== null) {
+      warnings.add(gemRes.warning);
+    }
+  }
+  return out;
+}
+
+export function resolveWeGameItemDisplayName(
+  item: Readonly<Record<string, unknown>>,
+  translator: WeGameTranslator,
+): string {
+  const rawBase = (
+    readOptionalString(item, "baseType") ??
+    readOptionalString(item, "typeLine") ??
+    ""
+  ).trim();
+  const baseRes = translator.translateItemName(rawBase, false);
+  const frameType = readOptionalNumber(item, "frameType") ?? 2;
+  const rarity = RARITY_MAP[Math.trunc(frameType)] ?? "RARE";
+  if (rarity === "RARE" || rarity === "UNIQUE") {
+    const rawName = (readOptionalString(item, "name") ?? "").trim();
+    const nameRes = translator.translateItemName(rawName, rarity === "UNIQUE");
+    const title = nameRes.translated.length > 0 ? nameRes.translated : baseRes.translated;
+    if (title.length > 0 && baseRes.translated.length > 0) {
+      return `${title}, ${baseRes.translated}`;
+    }
+  }
+  return baseRes.translated;
+}
+
 /**
  * Pure renderer converting a WeGame equipment/jewel object into native PoB2 `<Item>` body text.
  */
@@ -314,6 +394,10 @@ export function renderWeGameItemText(
     lines.push(`Item Level: ${ilvl}`);
   }
   lines.push(...formatRequirementLines(item));
+  const radiusLabel = (readOptionalString(item, "jewelRadiusLabel") ?? "").trim();
+  if (radiusLabel.length > 0) {
+    lines.push(`Radius: ${radiusLabel}`);
+  }
 
   const sockets = isUnknownArray(item.sockets) ? item.sockets : [];
   const socketedItems = isUnknownArray(item.socketedItems) ? item.socketedItems : [];
@@ -362,14 +446,43 @@ export function renderWeGameItemText(
     warnings,
     isShaman,
   ).flatMap((m) => renderParsedModLines(m, "implicitMods"));
-  const allImplicits = [...enchantLines, ...runeLines, ...implicitLines];
+  const existingGrantedNames = new Set<string>();
+  for (const ln of implicitLines) {
+    const gm = GRANTS_SKILL_IMPLICIT_RE.exec(ln.trim());
+    if (gm?.[1] !== undefined) {
+      existingGrantedNames.add(gm[1].trim().toLowerCase());
+    }
+  }
+  const grantedSkillLines: string[] = [];
+  for (const gs of extractWeGameItemGrantedSkills(item, translator, warnings)) {
+    const norm = gs.name.toLowerCase();
+    if (!existingGrantedNames.has(norm)) {
+      existingGrantedNames.add(norm);
+      grantedSkillLines.push(gs.implicitLine);
+    }
+  }
+  const allImplicits = [...enchantLines, ...runeLines, ...grantedSkillLines, ...implicitLines];
   lines.push(`Implicits: ${allImplicits.length}`);
   lines.push(...allImplicits);
 
+  for (const m of extractWeGameItemMods(item, "utilityMods", translator, warnings, isShaman)) {
+    lines.push(...renderParsedModLines(m, "utilityMods"));
+  }
   for (const m of collectWeGameExplicitMods(item, translator, warnings, isShaman)) {
     lines.push(...renderParsedModLines(m, "explicitMods"));
   }
-  if (readOptionalBoolean(item, "corrupted") === true) {
+  // PoB2 Item.lua:433-444 & 1590-1600 recognizes Mirrored / Sanctified / Twice Corrupted / Corrupted
+  // footers. Top-level `mutated: true` has no standalone footer in Item.lua (it would become fake red
+  // text); PoB2 derives `self.mutated` strictly from `{mutated}` per-mod tags.
+  if (readOptionalBoolean(item, "mirrored") === true) {
+    lines.push("Mirrored");
+  }
+  if (readOptionalBoolean(item, "sanctified") === true) {
+    lines.push("Sanctified");
+  }
+  if (readOptionalBoolean(item, "doubleCorrupted") === true) {
+    lines.push("Twice Corrupted");
+  } else if (readOptionalBoolean(item, "corrupted") === true) {
     lines.push("Corrupted");
   }
   return lines.join("\n");

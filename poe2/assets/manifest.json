@@ -76,8 +76,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 12292,
-      "sha256": "92b4ce60138447b246cde341399d760a2f37c66b6ef29848bdb6e8f214424261"
+      "bytes": 15395,
+      "sha256": "292c529768cdf69ce21a9858467fb305933d99f45e3cc6825d8efb1e2240b7c5"
     },
     {
       "file": "lua/red_text_probe.lua",

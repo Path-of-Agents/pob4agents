@@ -87,6 +87,21 @@ const FIXED_STAT_EXACT: Readonly<Record<string, string>> = {
   被减速时自动使用: "Used when you become Slowed",
   被诅咒时自动使用: "Used when you are Cursed",
   被暴击时自动使用: "Used when you take a Critical Hit",
+  免疫晕眩: "Cannot be Stunned",
+  可以免疫晕眩: "Cannot be Stunned",
+  无法被晕眩: "Cannot be Stunned",
+  可以免疫点燃: "Immune to Ignite",
+  免疫点燃: "Immune to Ignite",
+  可以免疫冻结: "Immune to Freeze",
+  免疫冻结: "Immune to Freeze",
+  可以免疫感电: "Immune to Shock",
+  免疫感电: "Immune to Shock",
+  可以免疫中毒: "Immune to Poison",
+  免疫中毒: "Immune to Poison",
+  可以免疫流血: "You are Immune to Bleeding",
+  免疫流血: "You are Immune to Bleeding",
+  你的速度不受减速影响: "Your speed is unaffected by Slows",
+  速度不受减速影响: "Your speed is unaffected by Slows",
 };
 
 type StatPatternEntry = readonly [RegExp, (m: RegExpExecArray) => string | null];

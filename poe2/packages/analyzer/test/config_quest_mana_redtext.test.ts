@@ -200,6 +200,90 @@ describe("Config XML inputs, quest rewards alignment, mainSocketGroup mana, boun
       assert.equal(audit.missedRewards.length, 1);
       assert.equal(audit.missedRewards[0]?.key, "questAct 4Eye of HinekoraSilent Hall");
       assert.equal(audit.missingSpiritTotal, 0);
+
+      // Array-format customMods from bridge.lua list_config with aggregated WeGame stats (+100 Spirit, +15% Cold Res)
+      const aggregatedAudit = auditCampaignQuestRewards(
+        {
+          sections: [
+            {
+              title: "Quest Rewards",
+              items: [
+                { var: "questAct 1ClearfellBeira", value: false },
+                { var: "questAct 1FreythornKing In The Mists", value: false },
+                { var: "questAct 3Azak BogIgnagduk", value: false },
+                { var: "questInterlude 3Kriar VillageLythara", value: false },
+                { var: "questAct 4Eye of HinekoraSilent Hall", value: false },
+                { var: "questAct 4Halls Of The DeadTasalio's Test", value: "" },
+              ],
+            },
+          ],
+          customMods: [
+            {
+              title: "Default",
+              enabled: true,
+              text: "+100 to Spirit\n+15% to Cold Resistance",
+            },
+            {
+              title: "Disabled",
+              enabled: false,
+              text: "5% increased Maximum Mana",
+            },
+          ],
+        },
+        {
+          questMetadata: [
+            {
+              key: "questAct 1ClearfellBeira",
+              act: "Act 1",
+              area: "Clearfell",
+              info: "Beira",
+              stat: "+10% to Cold Resistance",
+            },
+            {
+              key: "questAct 1FreythornKing In The Mists",
+              act: "Act 1",
+              area: "Freythorn",
+              info: "King In The Mists",
+              stat: "+30 to Spirit",
+            },
+            {
+              key: "questAct 3Azak BogIgnagduk",
+              act: "Act 3",
+              area: "Azak Bog",
+              info: "Ignagduk",
+              stat: "+30 to Spirit",
+            },
+            {
+              key: "questInterlude 3Kriar VillageLythara",
+              act: "Interlude 3",
+              area: "Kriar Village",
+              info: "Lythara",
+              stat: "+40 to Spirit",
+            },
+            {
+              key: "questAct 4Eye of HinekoraSilent Hall",
+              act: "Act 4",
+              area: "Eye of Hinekora",
+              info: "Silent Hall",
+              stat: "5% increased Maximum Mana",
+            },
+            {
+              key: "questAct 4Halls Of The DeadTasalio's Test",
+              act: "Act 4",
+              area: "Halls Of The Dead",
+              info: "Tasalio's Test",
+              options: ["+5 to Intelligence", "+5% to Cold Resistance"],
+              hasOptions: true,
+            },
+          ],
+        },
+      );
+      assert.equal(aggregatedAudit.missingSpiritTotal, 0);
+      assert.deepEqual(aggregatedAudit.missingResists, {});
+      assert.deepEqual(
+        aggregatedAudit.missedRewards.map((r) => r.key),
+        ["questAct 4Eye of HinekoraSilent Hall"],
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

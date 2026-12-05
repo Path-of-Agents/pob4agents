@@ -265,10 +265,83 @@ local function wrap_items_tab_class()
 	return true
 end
 
+local function wrap_skills_tab_class()
+	local cls = (type(common) == "table" and type(common.classes) == "table" and common.classes["SkillsTab"])
+		or (type(SkillsTabClass) == "table" and SkillsTabClass)
+		or nil
+	if not cls then
+		local b = H.get_build({ rebuild = false, optional = true })
+		local st = b and b.skillsTab
+		local mt = st and getmetatable(st)
+		cls = (type(mt) == "table" and type(mt.__index) == "table") and mt.__index or st
+	end
+	if type(cls) ~= "table" or type(cls.UpdateGlobalGemCountAssignments) ~= "function" then return false end
+	if cls._pob2_gem_group_count_shield then return true end
+	-- Upstream PoB2 0.23.1 SkillsTab:UpdateGlobalGemCountAssignments counts support-only groups
+	-- (such as slot-linked supports for item-granted skills) and support gems inside granted-skill
+	-- groups toward GemGroupCount (9-slot SkillSlots cap). Keep Lineage tracking intact while
+	-- counting only enabled non-source groups that contain a non-support, non-granted active gem.
+	cls.UpdateGlobalGemCountAssignments = function(self)
+		if type(GlobalGemAssignments) ~= "table" then return end
+		if type(wipeTable) == "function" then
+			wipeTable(GlobalGemAssignments)
+		else
+			for k in pairs(GlobalGemAssignments) do GlobalGemAssignments[k] = nil end
+		end
+		local countSocketGroups = 0
+		for _, socketGroup in ipairs(self.socketGroupList or {}) do
+			local countGroup = false
+			if socketGroup.enabled then
+				local hasSource = socketGroup.source ~= nil and socketGroup.source ~= ""
+				for _, gemInstance in ipairs(socketGroup.gemList or {}) do
+					if gemInstance.enabled then
+						local grantedEffect = gemInstance.grantedEffect or (gemInstance.gemData and gemInstance.gemData.grantedEffect)
+						if not hasSource and not countGroup then
+							local isSupport = grantedEffect and grantedEffect.support
+							local provided = gemInstance.fromItem or gemInstance.fromTree or
+								(grantedEffect and (grantedEffect.fromItem or grantedEffect.fromTree))
+							if not isSupport and not provided then
+								countGroup = true
+							end
+						end
+						if gemInstance.gemData then
+							local entry = GlobalGemAssignments[gemInstance.gemData.name]
+							if entry then
+								entry.count = entry.count + 1
+								if socketGroup.displayLabel then
+									table.insert(entry.groups, socketGroup.displayLabel)
+								end
+							else
+								local groups = {}
+								if socketGroup.displayLabel then
+									table.insert(groups, socketGroup.displayLabel)
+								end
+								GlobalGemAssignments[gemInstance.gemData.name] = {
+									count = 1,
+									support = (gemInstance.gemData.grantedEffect and gemInstance.gemData.grantedEffect.support) or false,
+									lineage = (gemInstance.gemData.grantedEffect and gemInstance.gemData.grantedEffect.isLineage) or false,
+									groups = groups,
+								}
+							end
+						end
+					end
+				end
+			end
+			if countGroup then
+				countSocketGroups = countSocketGroups + 1
+			end
+		end
+		GlobalGemAssignments["GemGroupCount"] = countSocketGroups
+	end
+	cls._pob2_gem_group_count_shield = true
+	return true
+end
+
 function M.ensure_hooks()
 	local ok1 = wrap_calcs_tab_class()
 	local ok2 = wrap_items_tab_class()
 	wrap_item_class()
+	wrap_skills_tab_class()
 	return ok1, ok2
 end
 

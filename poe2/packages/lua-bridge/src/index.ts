@@ -81,12 +81,15 @@ export {
   loadJewelSlotsFromTree,
   loadJewelSocketsFromTree,
   loadQuestKeysFromLua,
+  loadTreeGrantedSkillsFromTree,
   loadTreeNodeCatalog,
   parseGoldRespecPricesFromLua,
   parseJewelSlotsFromLua,
+  parseTreeGrantedSkillsFromLua,
   parseTreeNodesFromLua,
   type QuestRewardKeys,
   type RespecCostEstimate,
+  type TreeGrantedSkillEntry,
   type TreeNodeMeta,
 } from "./tree/runtime.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";

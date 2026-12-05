@@ -54,6 +54,8 @@ export interface TreeLuaNode {
   readonly y: number | null;
   /** Node ids in `connections`, in file order. */
   readonly connections: readonly number[];
+  /** Quoted stat lines from `stats`, in file order. */
+  readonly stats: readonly string[];
 }
 
 function readNumber(re: RegExp, block: string): number | null {
@@ -108,6 +110,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
       x: readNumber(RE_X, block),
       y: readNumber(RE_Y, block),
       connections: readConnections(entry),
+      stats: readQuoted(extractLuaTableBody(entry, "stats")),
     });
   });
   return nodes;

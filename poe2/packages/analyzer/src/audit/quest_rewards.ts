@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeRegExp, readStringOr } from "@pob4agents/core";
 import { getGameDataStore } from "@pob4agents/importers";
+import { matchQuestRewardsFromStats } from "@pob4agents/importers/pure";
 import { loadQuestKeysFromLua, type QuestRewardKeys } from "@pob4agents/lua-bridge";
-import { readRecord } from "../worker_adapter.js";
+import { readRecord, readRecordArray } from "../worker_adapter.js";
 import { extractConfigValuesFromSections } from "../xml_utils.js";
 
 export type PermanentQuestCategory = "spirit" | "resistance" | "skill_points" | "life" | "choice";
@@ -32,6 +33,8 @@ export interface CampaignQuestRewardSpec {
   readonly label: string;
   readonly kind: "boolean" | "option";
   readonly category: PermanentQuestCategory;
+  readonly stat?: string | undefined;
+  readonly options?: readonly string[] | undefined;
   readonly spiritBonus?: number | undefined;
   readonly skillPointsBonus?: number | undefined;
   readonly resistBonus?: Readonly<Record<string, number>> | undefined;
@@ -157,6 +160,8 @@ function parseStructuredQuestSpec(meta: StructuredQuestRewardMetadata): Campaign
     label,
     kind,
     category,
+    ...(statText.length > 0 ? { stat: statText } : {}),
+    ...(options.length > 0 ? { options } : {}),
     ...(spiritBonus !== undefined ? { spiritBonus } : {}),
     ...(skillPointsBonus !== undefined ? { skillPointsBonus } : {}),
     ...(resistBonus !== undefined ? { resistBonus } : {}),
@@ -252,6 +257,41 @@ function resolveQuestSpecs(options: AuditQuestRewardsOptions): {
   };
 }
 
+function extractCustomModLines(
+  configPayload: Readonly<Record<string, unknown>>,
+  inputsMap: ReadonlyMap<string, unknown>,
+): string[] {
+  const chunks: string[] = [];
+  const rawTop = configPayload.customMods;
+  if (typeof rawTop === "string" && rawTop.trim().length > 0) {
+    chunks.push(rawTop);
+  } else if (Array.isArray(rawTop)) {
+    for (const blk of readRecordArray(configPayload, "customMods")) {
+      if (blk.enabled === false) {
+        continue;
+      }
+      const txt = readStringOr(blk, "text");
+      if (txt.trim().length > 0) {
+        chunks.push(txt);
+      }
+    }
+  }
+  const fromInput = inputsMap.get("customMods");
+  if (typeof fromInput === "string" && fromInput.trim().length > 0 && chunks.length === 0) {
+    chunks.push(fromInput);
+  }
+  const lines: string[] = [];
+  for (const chunk of chunks) {
+    for (const ln of chunk.split(/\r?\n/)) {
+      const trimmed = ln.trim();
+      if (trimmed.length > 0) {
+        lines.push(trimmed);
+      }
+    }
+  }
+  return lines;
+}
+
 export function auditCampaignQuestRewards(
   configPayload: Readonly<Record<string, unknown>>,
   options: AuditQuestRewardsOptions = {},
@@ -278,28 +318,50 @@ export function auditCampaignQuestRewards(
   for (const [k, v] of Object.entries(readRecord(configPayload, "inputs"))) {
     inputsMap.set(k, v);
   }
-  const customMods = readStringOr(configPayload, "customMods");
   const importedLines = [
     ...(options.importedQuestStats ?? []),
-    ...customMods.split(/\r?\n/).filter((ln) => ln.trim().length > 0),
+    ...extractCustomModLines(configPayload, inputsMap),
   ];
 
-  const missedRewards: MissedQuestReward[] = [];
-  let missingSpiritTotal = 0;
-  let missingSkillPointsTotal = 0;
-  const missingResists: Record<string, number> = {};
-
+  const unsatisfiedSpecs: CampaignQuestRewardSpec[] = [];
   for (const spec of resolved.specs) {
     const val = inputsMap.get(spec.key);
     const satisfiedInConfig =
       spec.kind === "boolean"
         ? val === true
         : typeof val === "string" && val.trim().length > 0 && val.trim().toLowerCase() !== "none";
-    const satisfiedInImported =
-      importedLines.length > 0 &&
-      spec.statHintPatterns.some((pat) => importedLines.some((ln) => pat.test(ln)));
+    if (!satisfiedInConfig) {
+      unsatisfiedSpecs.push(spec);
+    }
+  }
 
-    if (!satisfiedInConfig && !satisfiedInImported) {
+  const aggregatedMatches =
+    importedLines.length > 0 && unsatisfiedSpecs.length > 0
+      ? matchQuestRewardsFromStats(
+          importedLines,
+          unsatisfiedSpecs.map((spec) => ({
+            configKey: spec.key,
+            useConfig: true,
+            isPermanent: true,
+            stat: spec.stat,
+            options: spec.options,
+            hasOptions: spec.kind === "option",
+          })),
+        ).matchedKeys
+      : new Set<string>();
+
+  const missedRewards: MissedQuestReward[] = [];
+  let missingSpiritTotal = 0;
+  let missingSkillPointsTotal = 0;
+  const missingResists: Record<string, number> = {};
+
+  for (const spec of unsatisfiedSpecs) {
+    const satisfiedInImported =
+      aggregatedMatches.has(spec.key) ||
+      (importedLines.length > 0 &&
+        spec.statHintPatterns.some((pat) => importedLines.some((ln) => pat.test(ln))));
+
+    if (!satisfiedInImported) {
       missedRewards.push({
         key: spec.key,
         act: spec.act,

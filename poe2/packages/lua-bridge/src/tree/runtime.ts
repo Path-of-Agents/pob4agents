@@ -72,6 +72,14 @@ export interface QuestRewardKeys {
   readonly optionKeys: readonly string[];
 }
 
+export interface TreeGrantedSkillEntry {
+  readonly nodeId: number;
+  readonly skillName: string;
+  readonly level: number;
+}
+
+const TREE_GRANTS_SKILL_RE = /^Grants\s+Skill:\s*(?:Level\s+(\d+)\s+)?(.+)$/i;
+
 export interface TreeLuaLocation {
   readonly version: string;
   readonly filePath: string;
@@ -468,6 +476,40 @@ export function loadGoldRespecPrices(engineDir: string): Map<number, number> | n
   }
   const prices = parseGoldRespecPricesFromLua(fs.readFileSync(miscPath, "utf8"));
   return prices.size > 0 ? prices : null;
+}
+
+export function parseTreeGrantedSkillsFromLua(
+  treeLuaText: string,
+): readonly TreeGrantedSkillEntry[] {
+  const out: TreeGrantedSkillEntry[] = [];
+  for (const node of readTreeLuaNodes(treeLuaText)) {
+    for (const stat of node.stats) {
+      const m = TREE_GRANTS_SKILL_RE.exec(stat.trim());
+      const rawName = m?.[2]?.trim() ?? "";
+      if (rawName.length === 0) {
+        continue;
+      }
+      const level = m?.[1] !== undefined ? Number.parseInt(m[1], 10) : 1;
+      out.push({
+        nodeId: node.id,
+        skillName: rawName,
+        level: Number.isInteger(level) && level > 0 ? level : 1,
+      });
+    }
+  }
+  return out;
+}
+
+export function loadTreeGrantedSkillsFromTree(
+  engineDir: string,
+  treeVersion?: string | undefined,
+): readonly TreeGrantedSkillEntry[] | null {
+  const found = findTreeLua(engineDir, treeVersion);
+  if (found === null) {
+    return null;
+  }
+  const entries = parseTreeGrantedSkillsFromLua(fs.readFileSync(found.filePath, "utf8"));
+  return entries.length > 0 ? entries : null;
 }
 
 export function loadQuestKeysFromLua(engineDir: string): QuestRewardKeys | null {

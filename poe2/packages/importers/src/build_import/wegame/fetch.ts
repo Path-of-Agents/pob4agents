@@ -7,6 +7,7 @@ import {
   loadClassSpecsFromTree,
   loadJewelSlotsFromTree,
   loadQuestKeysFromLua,
+  loadTreeGrantedSkillsFromTree,
 } from "@pob4agents/lua-bridge";
 import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
@@ -325,6 +326,12 @@ export function buildWeGameConvertOptionsFromEngine(
   }
 
   const dynQuests = loadQuestKeysFromLua(options.engineDir);
+  const storeForEngine =
+    options.store !== undefined && options.store.engineDir === options.engineDir
+      ? options.store
+      : getGameDataStore({ engineDir: options.engineDir });
+  const questRewards = storeForEngine.getQuestRewards();
+  const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion);
   return {
     translator,
     treeVersion,
@@ -333,5 +340,7 @@ export function buildWeGameConvertOptionsFromEngine(
     ...(dynQuests !== null
       ? { questBooleanKeys: dynQuests.booleanKeys, questOptionKeys: dynQuests.optionKeys }
       : {}),
+    ...(questRewards.length > 0 ? { questRewards } : {}),
+    ...(treeGrantedSkills !== null ? { treeGrantedSkills } : {}),
   };
 }
