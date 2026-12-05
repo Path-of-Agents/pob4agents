@@ -7,6 +7,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
+import { runBridgeLoadWithFixups } from "@pob4agents/analyzer";
 import { isRecord, xmlToShareCode } from "@pob4agents/core";
 import {
   type BridgeChildProcess,
@@ -20,7 +21,6 @@ import {
   runCli,
   startDaemonServer,
 } from "@pob4agents/pob2-cli";
-import { runBridgeLoadWithFixups } from "../src/daemon/handlers/load_fixups.js";
 import { captureCli } from "./support/cli.js";
 
 const SAMPLE_XML = [

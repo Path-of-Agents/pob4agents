@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractNotesFromXmlFallback } from "../src/daemon/handlers/worker_bridge.js";
+import { extractNotesFromXmlFallback } from "@pob4agents/analyzer";
 
 describe("@pob4agents/pob2-cli XML notes extraction", () => {
   it("extracts case-insensitive Notes tags with optional whitespace and strips PoB color codes", () => {

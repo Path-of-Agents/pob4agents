@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import type {
-  SecurableMarketPricer,
-  SecurablePriceQuote,
-  SecurableQuoteRequest,
+import {
+  resolveDefaultLeagueFromMetaDir,
+  type SecurableMarketPricer,
+  type SecurablePriceQuote,
+  type SecurableQuoteRequest,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, echoArg, ownValue } from "@pob4agents/core";
-import { PriceBook } from "@pob4agents/craft";
+import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import {
   assertNoCookieCliArgs,
+  buildItemPricerQuery,
   buildTrade2Shortlink,
   type CxPriceBook,
   createNetHttpClient,
@@ -17,7 +18,6 @@ import {
   getGGGRateLimiter,
   isOfflineEnv,
   loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
-  lockSecurableQuery,
   priceSingleItem,
   resolveCxPriceBook,
   type Trade2AuthProvider,
@@ -27,11 +27,10 @@ import {
   TRADE2_LOCKED_STATUS,
   type Trade2Currency,
   type Trade2DegradedReason,
-  type Trade2QueryBody,
   type Trade2Realm,
   type Trade2StatGroup,
 } from "@pob4agents/schema";
-import { loadTrade2MetaBundle } from "../../../assets/data_loader.js";
+import { resolveTrade2MetaDir } from "../../../assets/data_loader.js";
 import type { CliCommandContext } from "../../types.js";
 import {
   buildCraftTargetStatGroups,
@@ -75,26 +74,6 @@ export async function resolveCliCxPriceBook(
     env: ctx.env,
     cacheDir,
     timeoutMs: 5_000,
-  });
-}
-
-/**
- * Convert an importers `CxPriceBook` into `@pob4agents/craft`'s anti-poisoning `PriceBook`.
- */
-export function cxToCraftPriceBook(
-  cxBook: CxPriceBook,
-  excluded?: readonly string[] | undefined,
-): PriceBook {
-  const volumesDiv: Record<string, number> = {};
-  for (const [key, quote] of Object.entries(cxBook.quotesByKey)) {
-    volumesDiv[key] = quote.volumeDiv;
-  }
-  const hasLivePrices = cxBook.sourceSummary !== "offline_baseline";
-  return PriceBook.build(hasLivePrices ? cxBook.pricesByKey : undefined, {
-    volumesDiv,
-    sourceSummary: cxBook.sourceSummary,
-    extraWarnings: cxBook.warnings,
-    ...(excluded !== undefined && excluded.length > 0 ? { excluded } : {}),
   });
 }
 
@@ -234,132 +213,17 @@ export function resolveDefaultLeagueForRealm(
   if (explicitLeague !== undefined && explicitLeague.trim().length > 0) {
     return explicitLeague.trim();
   }
+  let resolvedMetaDir: string | undefined;
   try {
-    const bundle = loadTrade2MetaBundle(realm, {
+    resolvedMetaDir = resolveTrade2MetaDir({
       metaDir: metaDir ?? ctx.options.metaDir,
       cwd: ctx.cwd,
       env: ctx.env,
     });
-    if (bundle.targetMeta.league.trim().length > 0) {
-      return bundle.targetMeta.league.trim();
-    }
   } catch {
-    // Fallback when offline Trade2 metadata fixtures are unavailable.
+    resolvedMetaDir = undefined;
   }
-  return "Standard";
-}
-
-const SLOT_TO_CATEGORY: Readonly<Record<string, string>> = {
-  helmet: "armour.helmet",
-  "body armour": "armour.chest",
-  gloves: "armour.gloves",
-  boots: "armour.boots",
-  amulet: "accessory.amulet",
-  "ring 1": "accessory.ring",
-  "ring 2": "accessory.ring",
-  belt: "accessory.belt",
-  "weapon 1": "weapon",
-  "weapon 2": "armour.shield",
-};
-
-export function buildBasicSecurableQuery(options: {
-  readonly slot?: string | undefined;
-  readonly type?: string | undefined;
-  readonly name?: string | undefined;
-}): Trade2QueryBody {
-  const category =
-    options.slot !== undefined ? ownValue(SLOT_TO_CATEGORY, options.slot.toLowerCase()) : undefined;
-  const queryObj: Record<string, unknown> = {
-    status: { option: TRADE2_LOCKED_STATUS },
-    stats: [],
-  };
-  if (options.name !== undefined && options.name.trim().length > 0) {
-    queryObj.name = options.name.trim();
-  }
-  if (options.type !== undefined && options.type.trim().length > 0) {
-    queryObj.type = options.type.trim();
-  }
-  if (category !== undefined) {
-    queryObj.filters = {
-      type_filters: {
-        filters: { category: { option: category } },
-      },
-    };
-  }
-  return lockSecurableQuery({
-    query: queryObj,
-    sort: { price: "asc" },
-  });
-}
-
-export function parseItemTextToSecurableQuery(rawText: string): Trade2QueryBody {
-  const lines = rawText
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  let rarity = "Rare";
-  let headerLines: string[] = [];
-  for (const ln of lines) {
-    if (ln.startsWith("--------")) {
-      break;
-    }
-    const rarMatch = /^(?:Rarity|稀有度|稀\s*有\s*度)\s*[:：]\s*(.+)$/i.exec(ln);
-    if (rarMatch?.[1] !== undefined) {
-      rarity = rarMatch[1].trim();
-      continue;
-    }
-    if (/^(?:Item Class|物品类别|物品種類)\s*[:：]/i.test(ln)) {
-      continue;
-    }
-    headerLines.push(ln);
-  }
-  headerLines = headerLines.slice(0, 2);
-  const isUnique = /unique|传奇|傳奇/i.test(rarity);
-  const name = isUnique && headerLines.length >= 2 ? headerLines[0] : undefined;
-  const type = headerLines.length >= 2 ? headerLines[1] : headerLines[0];
-  return buildBasicSecurableQuery({ name, type });
-}
-
-export function buildItemPricerQuery(options: {
-  readonly baseName: string;
-  readonly ilvl: number;
-  readonly fracturedOnly: boolean;
-  readonly rarityOption?: "normal" | "magic" | "nonunique" | undefined;
-  readonly excludeCorruptedAndMirrored?: boolean | undefined;
-  readonly stats?: readonly Trade2StatGroup[] | undefined;
-}): Trade2QueryBody {
-  return lockSecurableQuery({
-    query: {
-      status: { option: TRADE2_LOCKED_STATUS },
-      type: options.baseName,
-      filters: {
-        ...(options.rarityOption !== undefined
-          ? {
-              type_filters: {
-                filters: {
-                  rarity: { option: options.rarityOption },
-                },
-              },
-            }
-          : {}),
-        misc_filters: {
-          filters: {
-            ilvl: { min: options.ilvl },
-            ...(options.excludeCorruptedAndMirrored === true
-              ? {
-                  corrupted: { option: "false" },
-                  mirrored: { option: "false" },
-                }
-              : {}),
-            ...(options.fracturedOnly ? { fractured_item: { option: "true" } } : {}),
-          },
-        },
-      },
-      stats: options.stats !== undefined ? [...options.stats] : [],
-    },
-    sort: { price: "asc" },
-  });
+  return resolveDefaultLeagueFromMetaDir(resolvedMetaDir, realm, explicitLeague);
 }
 
 export interface CliSecurableMarketPricer extends SecurableMarketPricer {

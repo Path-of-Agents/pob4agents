@@ -3,6 +3,7 @@ import {
   type BuyVsCraftOrchestratorReport,
   type CraftForSlotReport,
   type CraftSlotCandidateBundle,
+  cxToCraftPriceBook,
   optimizeCraftForSlot,
   orchestrateBuyVsCraft,
 } from "@pob4agents/analyzer";
@@ -16,7 +17,6 @@ import type { CliCommandContext } from "../../types.js";
 import { fetchLiveSlotRedTextGateWarning, isNoBuildError } from "../live_build.js";
 import {
   createCliSecurableMarketPricer,
-  cxToCraftPriceBook,
   mergeDeduplicatedWarnings,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,

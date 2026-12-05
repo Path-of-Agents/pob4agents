@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { orchestrateBuyVsCraft } from "@pob4agents/analyzer";
+import { cxToCraftPriceBook, orchestrateBuyVsCraft } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import {
   CraftMdpSolver,
@@ -20,7 +20,6 @@ import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
   createCliSecurableMarketPricer,
-  cxToCraftPriceBook,
   mergeDeduplicatedWarnings,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,

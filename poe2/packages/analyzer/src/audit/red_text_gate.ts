@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type AnalyzerWorker, probeAndTriageRedText } from "@pob4agents/analyzer";
 import { type BridgeTransport, isUnknownArray } from "@pob4agents/core";
 import type { RedTextGateSummary } from "@pob4agents/schema";
-import type { DaemonSlotRecord } from "../types.js";
+import type { AnalyzerWorker } from "../worker_adapter.js";
+import { probeAndTriageRedText } from "./red_text.js";
+
+/** Minimal slot state required to track red-text gate verification, acks, and probe degradation. */
+export interface RedTextGateSlotState {
+  readonly rev: number;
+  redTextGate?: { readonly rev: number; readonly summary: RedTextGateSummary } | undefined;
+  redTextProbeDegradedRev?: number | undefined;
+  ackedGateKey?: string | undefined;
+}
 
 export const RED_TEXT_PROBE_DEGRADED_PREFIX = "[red-text-probe-degraded]" as const;
 export const RED_TEXT_PROBE_DEGRADED_WARNING =
@@ -12,13 +20,16 @@ function formatRedTextGateWarning(summary: RedTextGateSummary): string {
   return `[RED-TEXT-GATE] ${summary.coreCount} core red-text lines unconfirmed (gateKey=${summary.gateKey ?? "none"}; see pob2 audit; pass --red-text-ack <gateKey> ONLY after explicit user reply, never self-fill)`;
 }
 
-export function clearSlotRedTextGate(rec: DaemonSlotRecord): void {
+export function clearSlotRedTextGate(rec: RedTextGateSlotState): void {
   rec.redTextGate = undefined;
   rec.redTextProbeDegradedRev = undefined;
   rec.ackedGateKey = undefined;
 }
 
-export function updateSlotRedTextGate(rec: DaemonSlotRecord, summary: RedTextGateSummary): void {
+export function updateSlotRedTextGate(
+  rec: RedTextGateSlotState,
+  summary: RedTextGateSummary,
+): void {
   rec.redTextGate = { rev: rec.rev, summary };
   rec.redTextProbeDegradedRev = undefined;
   if (summary.gateKey === null || rec.ackedGateKey !== summary.gateKey) {
@@ -26,7 +37,7 @@ export function updateSlotRedTextGate(rec: DaemonSlotRecord, summary: RedTextGat
   }
 }
 
-export function markSlotRedTextProbeDegraded(rec: DaemonSlotRecord): void {
+export function markSlotRedTextProbeDegraded(rec: RedTextGateSlotState): void {
   if (rec.redTextGate !== undefined && rec.redTextGate.rev === rec.rev) {
     return;
   }
@@ -35,7 +46,7 @@ export function markSlotRedTextProbeDegraded(rec: DaemonSlotRecord): void {
 }
 
 export async function refreshSlotRedTextGate(
-  rec: DaemonSlotRecord,
+  rec: RedTextGateSlotState,
   worker: AnalyzerWorker | BridgeTransport,
 ): Promise<RedTextGateSummary> {
   const { audit, probeOk } = await probeAndTriageRedText(worker);
@@ -51,7 +62,7 @@ export async function refreshSlotRedTextGate(
 }
 
 export async function ensureSlotRedTextGate(
-  rec: DaemonSlotRecord,
+  rec: RedTextGateSlotState,
   worker: AnalyzerWorker | BridgeTransport,
 ): Promise<RedTextGateSummary> {
   if (rec.redTextGate !== undefined && rec.redTextGate.rev === rec.rev) {
@@ -61,7 +72,7 @@ export async function ensureSlotRedTextGate(
 }
 
 export function recordSlotRedTextAck(
-  rec: DaemonSlotRecord,
+  rec: RedTextGateSlotState,
   summary: RedTextGateSummary,
   ack: string | undefined,
 ): void {
@@ -74,7 +85,7 @@ export function recordSlotRedTextAck(
 }
 
 export function resolveSlotRedTextGateWarning(
-  rec: DaemonSlotRecord,
+  rec: RedTextGateSlotState,
   summary: RedTextGateSummary,
   expectedRev: number = rec.rev,
 ): string | null {
@@ -91,7 +102,7 @@ export function resolveSlotRedTextGateWarning(
 }
 
 export function appendRedTextGateWarningIfNeeded(
-  rec: DaemonSlotRecord,
+  rec: RedTextGateSlotState,
   summary: RedTextGateSummary,
   ack: string | undefined,
   payload: Record<string, unknown>,

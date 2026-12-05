@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type CraftBaseQuoteRarity, orchestrateCraftV2 } from "@pob4agents/analyzer";
+import {
+  type CraftBaseQuoteRarity,
+  cxToCraftPriceBook,
+  orchestrateCraftV2,
+} from "@pob4agents/analyzer";
 import { AppError, checkInputItemRaw, EXIT_CODES, echoArg } from "@pob4agents/core";
 import {
   DEFAULT_V2_GATE_CONFIG,
@@ -19,7 +23,6 @@ import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
   createCliSecurableMarketPricer,
-  cxToCraftPriceBook,
   mergeDeduplicatedWarnings,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,

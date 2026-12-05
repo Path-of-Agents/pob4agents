@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { parseBuildInfoFromXml } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, echoPath, shareCodeToXml, validateBuildXml } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers/pure";
 import {
@@ -10,7 +11,6 @@ import {
   resolveItemAugmentTypes,
   type StatSnapshot,
 } from "@pob4agents/solvers";
-import { parseBuildInfoFromXml } from "../../../daemon/handlers/worker_bridge.js";
 
 const PLAYER_STAT_RE =
   /<\s*PlayerStat\b[^>]*\bstat\s*=\s*["']([^"']+)["'][^>]*\bvalue\s*=\s*["']([^"']+)["'][^>]*\/?>/gi;

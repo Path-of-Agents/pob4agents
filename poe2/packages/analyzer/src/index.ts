@@ -3,6 +3,44 @@
 // Worker Adapter & Version Stamp
 // ============================================================================
 
+export {
+  type BridgeClientWorkerOptions,
+  createBridgeClientWorkerAdapter,
+  createBuildSourceResolver,
+  type ExtractedBuildNotesFallback,
+  ensureCodeAndXml,
+  extractNotesFromXmlFallback,
+  type FullBuildResolutionOptions,
+  parseBuildInfoFromXml,
+  resolveFullPoe2BuildSource,
+} from "./bridge_adapter.js";
+export {
+  type AugmentPostLoadFixupsResult,
+  augmentPostLoadFixups,
+  type BondedNonShamanFixup,
+  type BridgeLoadClient,
+  type BridgeLoadWithFixupsResult,
+  buildLoadFixupExtras,
+  computeTreeDisconnectedFixup,
+  detectNonShamanBondedFromXml,
+  exportPostFixupCode,
+  mergeUniqueWarnings,
+  runBridgeLoadWithFixups,
+  type TreeDisconnectedFixup,
+} from "./load_fixups.js";
+export {
+  cxToCraftPriceBook,
+  findRepoSsotFile,
+  type LoadJackpotWhitelistFileOptions,
+  loadCraftEngineFromDir,
+  loadCraftJackpotWhitelistFromFile,
+  loadRelicPoolFromFile,
+  loadRuneInstillCatalogFromDir,
+  loadTrade2MetaBundleFromDir,
+  loadWaystoneBricksFromFile,
+  resolveDefaultLeagueFromMetaDir,
+  type SsotFixtureFile,
+} from "./ssot_loaders.js";
 export { buildVersionStamp } from "./version_stamp.js";
 export {
   type AnalyzerWorker,
@@ -44,6 +82,19 @@ export {
   evaluateManaSustainabilityCurve,
 } from "./audit/mana_limbs.js";
 export { probeAndTriageRedText, triageRedTextProbe } from "./audit/red_text.js";
+export {
+  appendRedTextGateWarningIfNeeded,
+  clearSlotRedTextGate,
+  ensureSlotRedTextGate,
+  markSlotRedTextProbeDegraded,
+  RED_TEXT_PROBE_DEGRADED_PREFIX,
+  RED_TEXT_PROBE_DEGRADED_WARNING,
+  type RedTextGateSlotState,
+  recordSlotRedTextAck,
+  refreshSlotRedTextGate,
+  resolveSlotRedTextGateWarning,
+  updateSlotRedTextGate,
+} from "./audit/red_text_gate.js";
 export { detectWorkerResOverrideLines } from "./audit/res_override.js";
 export {
   auditDirtyConfigAttribution,

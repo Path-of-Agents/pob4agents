@@ -2,23 +2,32 @@
 import {
   type AnalyzerWorker,
   ablateItemAffixes,
+  appendRedTextGateWarningIfNeeded,
   buildSummary,
   compareBuilds,
+  createBuildSourceResolver,
   diagnoseBuild,
   diffBuilds,
+  ensureCodeAndXml,
+  ensureSlotRedTextGate,
   extractBuildNotes,
+  extractNotesFromXmlFallback,
   inspectAllocatedTree,
   inspectBuildConfig,
   inspectEquippedItems,
   inspectSkillGroups,
   JEWEL_RADIUS_SIZES,
+  markSlotRedTextProbeDegraded,
+  RED_TEXT_PROBE_DEGRADED_PREFIX,
   rankUniquesForBuild,
+  refreshSlotRedTextGate,
   runDeepAudit,
   runWhatIf,
   runWhatIfVariants,
   SPECIAL_JEWEL_FAMILIES,
   type SpecialJewelFamily,
   scanSpecialJewelRadar,
+  updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -32,22 +41,8 @@ import {
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
-import {
-  appendRedTextGateWarningIfNeeded,
-  ensureSlotRedTextGate,
-  markSlotRedTextProbeDegraded,
-  RED_TEXT_PROBE_DEGRADED_PREFIX,
-  refreshSlotRedTextGate,
-  updateSlotRedTextGate,
-} from "./red_text_gate.js";
 import { handleTreeOptimizeRpc } from "./tree_optimize.js";
-import {
-  createDaemonBuildSourceResolver,
-  ensureCodeAndXml,
-  extractNotesFromXmlFallback,
-  runKeepingRev,
-  wrapBridgeClientAsAnalyzerWorker,
-} from "./worker_bridge.js";
+import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
 async function runAnalyzerOnSlot<T extends object>(
   host: DaemonRpcHost,
@@ -157,7 +152,7 @@ async function handleCompareRpc(
   const refTarget = readNonBlankString(params, "ref_target");
   host.requireLoadedSlot(target);
   const offline = readOptionalBoolean(params, "offline") ?? (host.offline ? true : undefined);
-  const sourceResolver = createDaemonBuildSourceResolver({
+  const sourceResolver = createBuildSourceResolver({
     engineDir: host.engineDir,
     env: host.getEnv(),
     offline,
@@ -286,7 +281,7 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
 
 export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   const buildResolver = (offline?: boolean) =>
-    createDaemonBuildSourceResolver({
+    createBuildSourceResolver({
       engineDir: host.engineDir,
       env: host.getEnv(),
       offline,

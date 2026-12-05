@@ -1,5 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  augmentPostLoadFixups,
+  buildLoadFixupExtras,
+  clearSlotRedTextGate,
+  ensureCodeAndXml,
+  extractNotesFromXmlFallback,
+  markSlotRedTextProbeDegraded,
+  mergeUniqueWarnings,
+  parseBuildInfoFromXml,
+  refreshSlotRedTextGate,
+  resolveFullPoe2BuildSource,
+  runBridgeLoadWithFixups,
+} from "@pob4agents/analyzer";
+import {
   AppError,
   EXIT_CODES,
   GAME_ID,
@@ -19,24 +32,7 @@ import {
   pushUndoEntry,
   stepHistory,
 } from "@pob4agents/lua-bridge";
-import {
-  augmentPostLoadFixups,
-  buildLoadFixupExtras,
-  mergeUniqueWarnings,
-  runBridgeLoadWithFixups,
-} from "./handlers/load_fixups.js";
-import {
-  clearSlotRedTextGate,
-  markSlotRedTextProbeDegraded,
-  refreshSlotRedTextGate,
-} from "./handlers/red_text_gate.js";
-import {
-  ensureCodeAndXml,
-  extractNotesFromXmlFallback,
-  parseBuildInfoFromXml,
-  resolveFullPoe2BuildSource,
-  slotHistoryEntry,
-} from "./handlers/worker_bridge.js";
+import { slotHistoryEntry } from "./handlers/worker_bridge.js";
 import type { DaemonSlotRecord } from "./types.js";
 
 export interface DaemonSlotOpsHost {

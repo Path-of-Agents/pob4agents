@@ -8,6 +8,12 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import {
+  appendRedTextGateWarningIfNeeded,
+  RED_TEXT_PROBE_DEGRADED_WARNING,
+  refreshSlotRedTextGate,
+  updateSlotRedTextGate,
+} from "@pob4agents/analyzer";
+import {
   AppError,
   type BridgeTransport,
   err,
@@ -25,12 +31,6 @@ import {
 } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
 import { DiagnoseOutputSchema, WhatIfOutputSchema } from "@pob4agents/schema";
-import {
-  appendRedTextGateWarningIfNeeded,
-  RED_TEXT_PROBE_DEGRADED_WARNING,
-  refreshSlotRedTextGate,
-  updateSlotRedTextGate,
-} from "../src/daemon/handlers/red_text_gate.js";
 import type { DaemonSlotRecord } from "../src/daemon/types.js";
 import { captureCli } from "./support/cli.js";
 

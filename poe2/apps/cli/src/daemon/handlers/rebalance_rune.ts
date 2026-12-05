@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   type AnalyzerWorker,
+  appendRedTextGateWarningIfNeeded,
   type CraftSlotCandidateBundle,
+  ensureSlotRedTextGate,
   evaluateInstillsLive,
   evaluateRunesLive,
   inspectSkillGroups,
+  markSlotRedTextProbeDegraded,
   optimizeCraftForSlot,
+  refreshSlotRedTextGate,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -32,12 +36,6 @@ import { loadCraftEngine, loadRuneInstillCatalog } from "../../assets/data_loade
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
 import { runLiveFixGaps } from "./live_rebalance.js";
-import {
-  appendRedTextGateWarningIfNeeded,
-  ensureSlotRedTextGate,
-  markSlotRedTextProbeDegraded,
-  refreshSlotRedTextGate,
-} from "./red_text_gate.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
 async function runOnSlot<T extends object>(
