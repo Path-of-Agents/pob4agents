@@ -106,7 +106,11 @@ function matchItemGrantedSkill(
   preferredSlot: string | null,
   itemSkills: readonly EquippedGrantedSkillRef[],
   usedIndices: Set<number>,
+  requirePreferredSlot = false,
 ): EquippedGrantedSkillRef | null {
+  if (requirePreferredSlot && preferredSlot === null) {
+    return null;
+  }
   const normName = cand.name.toLowerCase();
   const normBase = (cand.baseTypeName ?? "").toLowerCase();
   let bestIdx = -1;
@@ -118,6 +122,9 @@ function matchItemGrantedSkill(
     }
     const ref = itemSkills[i];
     if (ref === undefined) {
+      continue;
+    }
+    if (requirePreferredSlot && ref.slotName !== preferredSlot) {
       continue;
     }
     const refNormName = ref.name.toLowerCase();
@@ -188,6 +195,86 @@ function matchTreeGrantedSkill(
  *   When supports are attached, a disabled `source="Tree:<nodeId>"` anchor suppresses PoB2's
  *   auto-spawned duplicate while an enabled group keeps the linked supports active.
  */
+interface PreMatchedItemSkill {
+  readonly cand: GemCandidate;
+  readonly itemMatch: EquippedGrantedSkillRef;
+}
+
+/**
+ * Two-phase item-granted skill matching so explicit equipment-slot entries claim their exact
+ * slot before unslotted entries bind remaining unused equipped items, while callers still emit
+ * groups in the original `skills` order.
+ */
+function preMatchItemGrantedSkills(
+  skills: readonly Record<string, unknown>[],
+  translator: WeGameTranslator,
+  equippedGrantedSkills: readonly EquippedGrantedSkillRef[],
+): Map<number, PreMatchedItemSkill> {
+  const matched = new Map<number, PreMatchedItemSkill>();
+  if (equippedGrantedSkills.length === 0) {
+    return matched;
+  }
+
+  const eligible: Array<{
+    readonly idx: number;
+    readonly cand: GemCandidate;
+    readonly rawLevel: number | null;
+    readonly preferredSlot: string | null;
+  }> = [];
+
+  for (let i = 0; i < skills.length; i += 1) {
+    const skill = skills[i];
+    if (skill === undefined) continue;
+    const inventoryId = (readOptionalString(skill, "inventoryId") ?? "").trim();
+    if (inventoryId === "SkillSlots" || inventoryId === "AscendancySkills") {
+      continue;
+    }
+    const rawName = readGemBaseName(skill);
+    const isSupport = readOptionalBoolean(skill, "support") === true;
+    const itemGemRes = translator.translateGem(rawName, isSupport, { preferItemGranted: true });
+    if (itemGemRes.candidate === null) {
+      continue;
+    }
+    eligible.push({
+      idx: i,
+      cand: itemGemRes.candidate,
+      rawLevel: parseGemProperty(skill, 5),
+      preferredSlot: ownValue(EQUIPMENT_SLOT_MAP, inventoryId) ?? null,
+    });
+  }
+
+  const usedItemIndices = new Set<number>();
+  for (const entry of eligible) {
+    if (entry.preferredSlot === null) continue;
+    const itemMatch = matchItemGrantedSkill(
+      entry.cand,
+      entry.rawLevel,
+      entry.preferredSlot,
+      equippedGrantedSkills,
+      usedItemIndices,
+      true,
+    );
+    if (itemMatch !== null) {
+      matched.set(entry.idx, { cand: entry.cand, itemMatch });
+    }
+  }
+  for (const entry of eligible) {
+    if (matched.has(entry.idx)) continue;
+    const itemMatch = matchItemGrantedSkill(
+      entry.cand,
+      entry.rawLevel,
+      entry.preferredSlot,
+      equippedGrantedSkills,
+      usedItemIndices,
+      false,
+    );
+    if (itemMatch !== null) {
+      matched.set(entry.idx, { cand: entry.cand, itemMatch });
+    }
+  }
+  return matched;
+}
+
 export function buildBoundWeGameSkillGroups(
   skills: readonly Record<string, unknown>[],
   translator: WeGameTranslator,
@@ -196,49 +283,39 @@ export function buildBoundWeGameSkillGroups(
   allocatedTreeGrantedSkills: readonly TreeGrantedSkillRef[],
 ): RenderedSkillGroup[] {
   const groups: RenderedSkillGroup[] = [];
-  const usedItemIndices = new Set<number>();
+  const preMatchedItems = preMatchItemGrantedSkills(skills, translator, equippedGrantedSkills);
   const usedTreeIndices = new Set<number>();
 
-  for (const skill of skills) {
+  for (let i = 0; i < skills.length; i += 1) {
+    const skill = skills[i];
+    if (skill === undefined) continue;
     const rawName = readGemBaseName(skill);
     const isSupport = readOptionalBoolean(skill, "support") === true;
     const inventoryId = (readOptionalString(skill, "inventoryId") ?? "").trim();
     const isRegularSlot = inventoryId === "SkillSlots";
-    const preferredSlot = ownValue(EQUIPMENT_SLOT_MAP, inventoryId) ?? null;
 
     const rawLevel = parseGemProperty(skill, 5);
     const quality = parseGemProperty(skill, 6) ?? 0;
     const corrupted = readOptionalBoolean(skill, "corrupted") === true;
 
-    if (!isRegularSlot && inventoryId !== "AscendancySkills" && equippedGrantedSkills.length > 0) {
-      const itemGemRes = translator.translateGem(rawName, isSupport, { preferItemGranted: true });
-      if (itemGemRes.candidate !== null) {
-        const itemMatch = matchItemGrantedSkill(
-          itemGemRes.candidate,
-          rawLevel,
-          preferredSlot,
-          equippedGrantedSkills,
-          usedItemIndices,
-        );
-        if (itemMatch !== null) {
-          const supports = extractSupportGems(skill, translator, warnings);
-          // Match PoB2 ModParser.lua:2181-2188: level-less `Grants Skill: <Name>` parses as level 1.
-          const effLevel = itemMatch.level ?? 1;
-          groups.push({
-            source: `Item:${itemMatch.itemId}:${itemMatch.itemName}`,
-            slot: itemMatch.slotName,
-            gems: [{ cand: itemGemRes.candidate, level: effLevel, quality, corrupted }],
-          });
-          if (supports.length > 0) {
-            groups.push({
-              slot: itemMatch.slotName,
-              label: `${itemGemRes.candidate.name} (Supports)`,
-              gems: supports,
-            });
-          }
-          continue;
-        }
+    const preMatch = preMatchedItems.get(i);
+    if (preMatch !== undefined) {
+      const supports = extractSupportGems(skill, translator, warnings);
+      // Match PoB2 ModParser.lua:2181-2188: level-less `Grants Skill: <Name>` parses as level 1.
+      const effLevel = preMatch.itemMatch.level ?? 1;
+      groups.push({
+        source: `Item:${preMatch.itemMatch.itemId}:${preMatch.itemMatch.itemName}`,
+        slot: preMatch.itemMatch.slotName,
+        gems: [{ cand: preMatch.cand, level: effLevel, quality, corrupted }],
+      });
+      if (supports.length > 0) {
+        groups.push({
+          slot: preMatch.itemMatch.slotName,
+          label: `${preMatch.cand.name} (Supports)`,
+          gems: supports,
+        });
       }
+      continue;
     }
 
     const activeRes = translator.translateGem(rawName, isSupport);

@@ -508,6 +508,10 @@ export function loadTreeGrantedSkillsFromTree(
   if (found === null) {
     return null;
   }
+  const reqVer = treeVersion?.trim();
+  if (reqVer !== undefined && reqVer.length > 0 && found.version !== reqVer) {
+    return null;
+  }
   const entries = parseTreeGrantedSkillsFromLua(fs.readFileSync(found.filePath, "utf8"));
   return entries.length > 0 ? entries : null;
 }

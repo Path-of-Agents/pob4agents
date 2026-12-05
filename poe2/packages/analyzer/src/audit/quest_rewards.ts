@@ -275,6 +275,7 @@ export function auditCampaignQuestRewards(
   }
 
   const importedQuestLines = (options.importedQuestStats ?? [])
+    .flatMap((raw) => raw.split(/\r?\n/))
     .map((ln) => ln.trim())
     .filter((ln) => ln.length > 0 && !isCustomModCommentLine(ln));
   const customModLines = extractActiveCustomModLines(configPayload, { inputsMap });
@@ -291,14 +292,23 @@ export function auditCampaignQuestRewards(
     }
   }
 
-  const toSpecInput = (spec: CampaignQuestRewardSpec) => ({
-    configKey: spec.key,
-    useConfig: true,
-    isPermanent: true,
-    stat: spec.stat,
-    options: spec.options,
-    hasOptions: spec.kind === "option",
-  });
+  const toSpecInput = (spec: CampaignQuestRewardSpec) => {
+    const fallbackStat = spec.stat?.trim() ?? "";
+    const effectiveOptions =
+      spec.options !== undefined && spec.options.length > 0
+        ? spec.options
+        : spec.kind === "option" && fallbackStat.length > 0
+          ? [fallbackStat]
+          : spec.options;
+    return {
+      configKey: spec.key,
+      useConfig: true,
+      isPermanent: true,
+      stat: spec.stat,
+      options: effectiveOptions,
+      hasOptions: spec.kind === "option",
+    };
+  };
   const structuredSpecs = unsatisfiedSpecs.filter(
     (spec) => spec.stat !== undefined || (spec.options !== undefined && spec.options.length > 0),
   );

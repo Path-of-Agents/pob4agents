@@ -388,6 +388,8 @@ export function buildWeGameConvertOptionsFromEngine(
       ? { questBooleanKeys: dynQuests.booleanKeys, questOptionKeys: dynQuests.optionKeys }
       : {}),
     ...(questRewards.length > 0 ? { questRewards } : {}),
-    ...(treeGrantedSkills !== null ? { treeGrantedSkills } : {}),
+    ...(treeGrantedSkills !== null
+      ? { treeGrantedSkills, treeGrantedSkillsVersion: treeVersion }
+      : {}),
   };
 }

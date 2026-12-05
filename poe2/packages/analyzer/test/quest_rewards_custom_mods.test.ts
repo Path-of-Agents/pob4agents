@@ -389,4 +389,80 @@ describe("auditCampaignQuestRewards customMods accounting and boundary guards", 
       );
     }
   });
+
+  it("requires a joint quest witness for composite customMods and synthesizes option fallback when options is empty", () => {
+    const fourResistQuests = [
+      {
+        key: "questAct 3Jiquani's MachinariumBlackjaw",
+        act: "Act 3",
+        area: "Jiquani's Machinarium",
+        info: "Blackjaw",
+        stat: "+10% to Fire Resistance",
+      },
+      {
+        key: "questAct 4Halls Of The DeadTasalio's Test",
+        act: "Act 4",
+        area: "Halls Of The Dead",
+        info: "Tasalio's Test",
+        options: ["+5 to Intelligence", "+5% to Cold Resistance"],
+        hasOptions: true,
+      },
+      {
+        key: "questAct 4Halls Of The DeadTawhoa's Test",
+        act: "Act 4",
+        area: "Halls Of The Dead",
+        info: "Tawhoa's Test",
+        options: ["+5 to Dexterity", "+5% to Lightning Resistance"],
+        hasOptions: true,
+      },
+      {
+        key: "questInterlude 2QimahSeven Pillars",
+        act: "Interlude 2",
+        area: "Qimah",
+        info: "Seven Pillars",
+        options: ["+5% to all Elemental Resistances", "3% increased Movement Speed"],
+        hasOptions: true,
+      },
+    ] as const;
+
+    // Each element individually can reach 10 (Fire=Blackjaw, Cold=Tasalio+Qimah, Light=Tawhoa+Qimah),
+    // yet no compatible assignment yields (Fire=10, Cold=10, Light=10) simultaneously.
+    const impossibleComposite = auditCampaignQuestRewards(
+      { customMods: "+10% to all Elemental Resistances" },
+      { questMetadata: fourResistQuests },
+    );
+    assert.equal(impossibleComposite.missedRewards.length, 4);
+
+    // +5% to all Elemental Resistances has an exact joint witness (Qimah).
+    const validComposite = auditCampaignQuestRewards(
+      { customMods: "+5% to all Elemental Resistances" },
+      { questMetadata: fourResistQuests },
+    );
+    assert.equal(
+      validComposite.missedRewards.some((r) => r.key === "questInterlude 2QimahSeven Pillars"),
+      false,
+    );
+    assert.equal(
+      validComposite.missedRewards.some((r) => r.key === "questAct 3Jiquani's MachinariumBlackjaw"),
+      true,
+    );
+
+    // hasOptions: true with empty options + stat still builds a matchable option choice
+    const emptyOptionSpec = [
+      {
+        key: "questTestEmptyOpt",
+        act: "Act 1",
+        area: "Clearfell",
+        info: "Single Fallback Option",
+        stat: "+10% to Cold Resistance",
+        options: [] as const,
+        hasOptions: true,
+      },
+    ];
+    const matchedEmptyOpt = auditCampaignQuestRewards(
+      { customMods: "+10% to Cold Resistance" },
+      { questMetadata: emptyOptionSpec },
+    );
+    assert.equal(matchedEmptyOpt.missedRewards.length, 0);
+  });
 });

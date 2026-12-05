@@ -77,7 +77,10 @@ function buildRawNormalizedQuests(
       }
       choices.push({ choiceValue: false, matched: false, tokenCount: 0, deltas: EMPTY_DELTAS });
     } else {
-      const parsedOpts = options
+      const fallbackStat = (q.stat ?? q.reward ?? "").trim();
+      const effectiveOptions =
+        options.length > 0 ? options : fallbackStat.length > 0 ? [fallbackStat] : [];
+      const parsedOpts = effectiveOptions
         .map((opt, idx) => ({ opt, idx, ...parseMultiLineDeltas(opt) }))
         .filter((e) => e.deltas.size > 0)
         .sort((a, b) => b.tokenCount - a.tokenCount || a.idx - b.idx);
@@ -396,7 +399,7 @@ export function matchQuestRewardsFromStats(
   const filteredExtras = options.filteredCustomModLines ?? [];
   const achievableSums = filteredExtras.length > 0 ? computeAchievableQuestSums(rawQuests) : null;
 
-  const allowCancellation = filteredExtras.length > 0;
+  let pooledFilteredCount = 0;
   const targetTotals = new Map<string, number>();
   const posBudgetByKey = new Map<string, number>();
   const negBudgetByKey = new Map<string, number>();
@@ -417,10 +420,13 @@ export function matchQuestRewardsFromStats(
     if (
       requireAttributable &&
       achievableSums !== null &&
-      !isLineAttributableToQuests(atoms, achievableSums)
+      !isLineAttributableToQuests(atoms, achievableSums, isComposite ? rawQuests : undefined)
     ) {
       incomingLines.push({ line: norm, atoms, pooled: false });
       return;
+    }
+    if (requireAttributable) {
+      pooledFilteredCount += 1;
     }
     for (const [k, v] of atoms.entries()) {
       if (!targetTotals.has(k)) atomicOrder.push(k);
@@ -438,8 +444,18 @@ export function matchQuestRewardsFromStats(
     incomingLines.push({ line: norm, atoms, pooled: true });
   };
 
-  for (const rawLine of statLines) ingestLine(rawLine, false);
-  for (const rawLine of filteredExtras) ingestLine(rawLine, true);
+  for (const rawEntry of statLines) {
+    for (const part of rawEntry.split(/\r?\n/)) {
+      ingestLine(part, false);
+    }
+  }
+  for (const rawEntry of filteredExtras) {
+    for (const part of rawEntry.split(/\r?\n/)) {
+      ingestLine(part, true);
+    }
+  }
+
+  const allowCancellation = pooledFilteredCount > 0;
 
   const normalized = pruneSingleOwnerChoices(
     rawQuests,

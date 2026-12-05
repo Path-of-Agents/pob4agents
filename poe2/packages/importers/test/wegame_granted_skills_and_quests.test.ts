@@ -305,18 +305,26 @@ describe("WeGame item/tree granted skill binding and data-driven quest reward co
     assert.ok(
       res.xml.includes('slot="Weapon 1" source="Item:1:Double Vision, Runemastered Dyad Crossbow"'),
     );
-    assert.ok(res.xml.includes('label="Gemini Surge (Supports)" slot="Weapon 1"'));
-    assert.ok(res.xml.includes('nameSpec="Overreach"'));
-    assert.ok(res.xml.includes('nameSpec="Culling Strike II"'));
+    const geminiSupportsBlock =
+      /<Skill[^>]*label="Gemini Surge \(Supports\)"[^>]*slot="Weapon 1"[^>]*>([\s\S]*?)<\/Skill>/.exec(
+        res.xml,
+      )?.[1] ?? "";
+    assert.ok(geminiSupportsBlock.length > 0, "Expected Gemini Surge (Supports) block on Weapon 1");
+    assert.ok(geminiSupportsBlock.includes('nameSpec="Overreach"'));
+    assert.ok(geminiSupportsBlock.includes('nameSpec="Culling Strike II"'));
     assert.ok(res.xml.includes('slot="Weapon 1 Swap" source="Item:2:Test Wand, Attuned Wand"'));
     assert.ok(
       res.xml.includes('slot="Weapon 2 Swap" source="Item:3:Arvil&apos;s Wheel, Hardwood Targe"'),
     );
 
-    // Regular SkillSlots gem stays unsourced and unslotted
-    const glacialSkill = /<Skill([^>]*)>[\s\S]*?nameSpec="Glacial Bolt"/.exec(res.xml)?.[1] ?? "";
-    assert.equal(glacialSkill.includes("source="), false);
-    assert.equal(glacialSkill.includes("slot="), false);
+    // Regular SkillSlots gem stays unsourced and unslotted (inspect its own opening <Skill> tag)
+    const glacialMatch = /<Skill([^>]*)>(?:(?!<\/Skill>)[\s\S])*?nameSpec="Glacial Bolt"/.exec(
+      res.xml,
+    );
+    assert.ok(glacialMatch !== null, "Expected a <Skill> block containing Glacial Bolt");
+    const glacialSkillAttrs = glacialMatch[1] ?? "";
+    assert.equal(glacialSkillAttrs.includes("source="), false);
+    assert.equal(glacialSkillAttrs.includes("slot="), false);
   });
 
   it("keeps linked supports when an ascendancy skill has socketed supports", () => {

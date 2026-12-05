@@ -508,6 +508,9 @@ ${jewelLines}
       fs.writeFileSync(path.join(tmpDir, "GameVersions.lua"), "", "utf8");
       fs.writeFileSync(path.join(td, "tree.lua"), treeLua, "utf8");
       assert.deepEqual(loadTreeGrantedSkillsFromTree(tmpDir, "0_5"), parsed);
+      // Must not cross-version fallback when an explicit older treeVersion is missing
+      assert.equal(loadTreeGrantedSkillsFromTree(tmpDir, "0_4"), null);
+      assert.deepEqual(loadTreeGrantedSkillsFromTree(tmpDir), parsed);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

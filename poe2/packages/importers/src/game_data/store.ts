@@ -382,6 +382,8 @@ export class GameDataStore {
     if (this.engineDir !== undefined) {
       skillsDirCandidates.push(path.join(resolveGameDir(this.engineDir), "Data", "Skills"));
     }
+    const skillsById = new Map<string, ParsedSkillQualityEntry>();
+    let hasQualityStats = false;
     for (const dir of skillsDirCandidates) {
       if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
         continue;
@@ -392,12 +394,29 @@ export class GameDataStore {
         .sort();
       for (const f of files) {
         const parsed = parseSkillQualityStatsLuaText(fs.readFileSync(path.join(dir, f), "utf8"));
-        skills.push(...parsed);
+        for (const entry of parsed) {
+          if (entry.qualityStats.length > 0) {
+            hasQualityStats = true;
+          }
+          const existing = skillsById.get(entry.skillId);
+          if (existing === undefined) {
+            skillsById.set(entry.skillId, entry);
+          } else if (existing.qualityStats.length === 0 && entry.qualityStats.length > 0) {
+            skillsById.set(entry.skillId, {
+              ...entry,
+              ...(existing.baseTypeName !== undefined && entry.baseTypeName === undefined
+                ? { baseTypeName: existing.baseTypeName }
+                : {}),
+              ...(existing.fromItem === true && entry.fromItem !== true ? { fromItem: true } : {}),
+            });
+          }
+        }
       }
-      if (skills.length > 0) {
+      if (hasQualityStats) {
         break;
       }
     }
+    skills.push(...skillsById.values());
 
     this.gemQualitySourceCache = { gems, skills };
     return this.gemQualitySourceCache;

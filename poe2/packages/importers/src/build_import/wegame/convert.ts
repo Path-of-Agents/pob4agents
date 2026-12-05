@@ -52,6 +52,7 @@ export interface WeGameConvertOptions {
   readonly questOptionKeys?: readonly string[] | undefined;
   readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
   readonly treeGrantedSkills?: readonly TreeGrantedSkillRef[] | undefined;
+  readonly treeGrantedSkillsVersion?: string | undefined;
 }
 
 function escapeXmlText(value: string): string {
@@ -228,15 +229,21 @@ function parseTreeSection(
   const questMods: string[] = [];
   if (Array.isArray(tree.quest_stats)) {
     for (const rawQ of tree.quest_stats) {
-      if (typeof rawQ !== "string" || rawQ.trim().length === 0 || isProgressCounterStat(rawQ)) {
+      if (typeof rawQ !== "string") {
         continue;
       }
-      const res = translator.translateStatLine(rawQ);
-      if (!res.matched) {
-        warnings.add(`Untranslated quest_stat preserved: ${res.translated}`);
-      }
-      if (res.translated.length > 0) {
-        questMods.push(res.translated);
+      for (const part of rawQ.split(/\r?\n/)) {
+        const trimmed = part.trim();
+        if (trimmed.length === 0 || isProgressCounterStat(trimmed)) {
+          continue;
+        }
+        const res = translator.translateStatLine(trimmed);
+        if (!res.matched) {
+          warnings.add(`Untranslated quest_stat preserved: ${res.translated}`);
+        }
+        if (res.translated.length > 0) {
+          questMods.push(res.translated);
+        }
       }
     }
   }
@@ -543,9 +550,13 @@ export function convertWeGameBundleToPob2Xml(
   const gear = collectWeGameGear(rawBundle, treeObj, jewelSlots, translator, warnings, isShaman);
 
   const allocatedNodeSet = new Set(tree.nodes);
-  const allocatedTreeGrantedSkills = (options.treeGrantedSkills ?? []).filter((entry) =>
-    allocatedNodeSet.has(entry.nodeId),
-  );
+  const treeGrantedSkillsMatchVersion =
+    options.treeGrantedSkillsVersion === undefined ||
+    options.treeGrantedSkillsVersion.trim().length === 0 ||
+    options.treeGrantedSkillsVersion.trim() === effTreeVersion;
+  const allocatedTreeGrantedSkills = treeGrantedSkillsMatchVersion
+    ? (options.treeGrantedSkills ?? []).filter((entry) => allocatedNodeSet.has(entry.nodeId))
+    : [];
   const rawSkills = Array.isArray(rawBundle.skills)
     ? rawBundle.skills.filter((s): s is Record<string, unknown> => isRecord(s))
     : [];

@@ -18,9 +18,12 @@ export const QUEST_STAT_EPS = 1e-6;
 
 const STAT_NUM_RE = /([+-]?)(\d+(?:\.\d+)?)/;
 const STAT_PLACEHOLDER_RE = /([+-]?)#/;
-const REDUCED_PCT_RE = /^(\d+(?:\.\d+)?)%\s+reduced\s+(.+)$/i;
-const PCT_INC_RED_PREFIX_RE = /^\s*[+-]?\d+(?:\.\d+)?%\s+(?:increased|reduced)\s+/i;
+// Input to both regexes is pre-normalized via normalizeQuestStatText (trimmed, single spaces),
+// eliminating overlapping whitespace quantifiers (CodeQL polynomial ReDoS guard).
+const REDUCED_PCT_RE = /^(\d+(?:\.\d+)?)% reduced (\S.*)$/i;
+const PCT_INC_RED_PREFIX_RE = /^[+-]?\d+(?:\.\d+)?% (?:increased|reduced) /i;
 const MAX_ACHIEVABLE_SUMS_PER_KEY = 512;
+const MAX_COMPOSITE_WITNESS_NODES = 2_000;
 
 const COMPOSITE_STAT_EXPANSIONS: ReadonlyMap<string, readonly string[]> = new Map([
   [
@@ -130,7 +133,7 @@ export function formatRemainderLine(
     const preferred = rem < 0 ? (negSample ?? posSample) : (posSample ?? negSample);
     const rest =
       preferred !== undefined
-        ? preferred.replace(PCT_INC_RED_PREFIX_RE, "")
+        ? normalizeQuestStatText(preferred).replace(PCT_INC_RED_PREFIX_RE, "")
         : key.slice("#% increased ".length);
     return rem < -QUEST_STAT_EPS
       ? `${formatNumberValue(-rem)}% reduced ${rest}`
@@ -202,9 +205,118 @@ export function computeAchievableQuestSums(
   return out;
 }
 
+function hasJointQuestWitness(
+  atoms: ReadonlyMap<string, number>,
+  quests: readonly NormalizedQuestLike[],
+): boolean {
+  const keys = [...atoms.keys()];
+  const kCount = keys.length;
+  const targets = new Float64Array(kCount);
+  const keyIdx = new Map<string, number>();
+  for (let i = 0; i < kCount; i += 1) {
+    const k = keys[i];
+    if (k !== undefined) {
+      keyIdx.set(k, i);
+      targets[i] = atoms.get(k) ?? 0;
+    }
+  }
+
+  // Keep only quests that can alter at least one target atom key.
+  const relevant: Array<Array<ReadonlyArray<readonly [number, number]>>> = [];
+  for (const q of quests) {
+    const seen = new Set<string>();
+    const options: Array<ReadonlyArray<readonly [number, number]>> = [];
+    let touchesTarget = false;
+    for (const ch of q.choices) {
+      const pairs: Array<readonly [number, number]> = [];
+      for (const [k, d] of ch.deltas.entries()) {
+        const ki = keyIdx.get(k);
+        if (ki !== undefined && Math.abs(d) > QUEST_STAT_EPS) {
+          pairs.push([ki, d]);
+          touchesTarget = true;
+        }
+      }
+      const sig = pairs.map(([i, v]) => `${i}:${quantizeSum(v)}`).join(",");
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        options.push(pairs);
+      }
+    }
+    if (touchesTarget) {
+      relevant.push(options);
+    }
+  }
+
+  const n = relevant.length;
+  const suffixMin: Float64Array[] = Array.from({ length: n + 1 }, () => new Float64Array(kCount));
+  const suffixMax: Float64Array[] = Array.from({ length: n + 1 }, () => new Float64Array(kCount));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const opts = relevant[i] ?? [];
+    const cMin = suffixMin[i];
+    const cMax = suffixMax[i];
+    const nMin = suffixMin[i + 1];
+    const nMax = suffixMax[i + 1];
+    if (!cMin || !cMax || !nMin || !nMax) continue;
+    for (let ki = 0; ki < kCount; ki += 1) {
+      let lo = Number.POSITIVE_INFINITY;
+      let hi = Number.NEGATIVE_INFINITY;
+      for (const pairs of opts) {
+        let d = 0;
+        for (const [idx, val] of pairs) {
+          if (idx === ki) {
+            d = val;
+            break;
+          }
+        }
+        if (d < lo) lo = d;
+        if (d > hi) hi = d;
+      }
+      cMin[ki] = (nMin[ki] ?? 0) + (Number.isFinite(lo) ? lo : 0);
+      cMax[ki] = (nMax[ki] ?? 0) + (Number.isFinite(hi) ? hi : 0);
+    }
+  }
+
+  const acc = new Float64Array(kCount);
+  let visited = 0;
+  const dfs = (step: number): boolean => {
+    if (visited >= MAX_COMPOSITE_WITNESS_NODES) return false;
+    visited += 1;
+    if (step === n) {
+      for (let ki = 0; ki < kCount; ki += 1) {
+        if (Math.abs((targets[ki] ?? 0) - (acc[ki] ?? 0)) > QUEST_STAT_EPS) return false;
+      }
+      return true;
+    }
+    const opts = relevant[step] ?? [];
+    const sMin = suffixMin[step + 1];
+    const sMax = suffixMax[step + 1];
+    for (const pairs of opts) {
+      for (const [ki, d] of pairs) acc[ki] = (acc[ki] ?? 0) + d;
+      let feasible = true;
+      if (sMin !== undefined && sMax !== undefined) {
+        for (let ki = 0; ki < kCount; ki += 1) {
+          const need = (targets[ki] ?? 0) - (acc[ki] ?? 0);
+          if (need < (sMin[ki] ?? 0) - QUEST_STAT_EPS || need > (sMax[ki] ?? 0) + QUEST_STAT_EPS) {
+            feasible = false;
+            break;
+          }
+        }
+      }
+      if (feasible && dfs(step + 1)) {
+        return true;
+      }
+      for (const [ki, d] of pairs) acc[ki] = (acc[ki] ?? 0) - d;
+    }
+    return false;
+  };
+
+  return dfs(0);
+}
+
 export function isLineAttributableToQuests(
   atoms: ReadonlyMap<string, number>,
   achievableSumsByKey: ReadonlyMap<string, ReadonlySet<number>>,
+  jointWitnessQuests?: readonly NormalizedQuestLike[] | undefined,
 ): boolean {
   if (atoms.size === 0) {
     return false;
@@ -214,6 +326,9 @@ export function isLineAttributableToQuests(
     if (allowed === undefined || !allowed.has(quantizeSum(val))) {
       return false;
     }
+  }
+  if (jointWitnessQuests !== undefined && atoms.size > 1) {
+    return hasJointQuestWitness(atoms, jointWitnessQuests);
   }
   return true;
 }
