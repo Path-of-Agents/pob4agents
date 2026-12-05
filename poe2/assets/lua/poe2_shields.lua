@@ -20,6 +20,9 @@ local state = {
 	},
 	droppedItems = {},
 	missingBaseInstalled = false,
+	missingTreeInstalled = false,
+	missingTreeFallbacks = {},
+	fallbackTreeVersions = {},
 }
 
 local function trim(s)
@@ -265,10 +268,140 @@ local function wrap_items_tab_class()
 	return true
 end
 
+local function has_tree_data_file(ver)
+	if type(ver) ~= "string" or ver == "" then return false end
+	local f = io.open("TreeData/" .. ver .. "/tree.lua", "r")
+	if f then f:close(); return true end
+	local j = io.open("TreeData/" .. ver .. "/data.json", "r")
+	if j then j:close(); return true end
+	return false
+end
+
+local function is_known_tree_version(ver)
+	if type(ver) ~= "string" or ver == "" or type(treeVersionList) ~= "table" then return false end
+	for i = 1, #treeVersionList do
+		if treeVersionList[i] == ver then return true end
+	end
+	return false
+end
+
+local function pick_fallback_tree_version(main_obj, requested)
+	local cached = type(main_obj) == "table" and type(main_obj.tree) == "table" and main_obj.tree or nil
+	local function usable(ver)
+		if type(ver) ~= "string" or ver == "" or ver == requested then return false end
+		if cached and type(cached[ver]) == "table" and state.fallbackTreeVersions[ver] == nil then return true end
+		return has_tree_data_file(ver)
+	end
+	if usable(latestTreeVersion) then return latestTreeVersion end
+	if type(treeVersionList) == "table" then
+		for i = #treeVersionList, 1, -1 do
+			local ver = treeVersionList[i]
+			if usable(ver) then return ver end
+		end
+	end
+	return nil
+end
+
+local function record_missing_tree_fallback(requested, fallback)
+	local req = tostring(requested or "")
+	local fb = tostring(fallback or "")
+	for i = 1, #state.missingTreeFallbacks do
+		if state.missingTreeFallbacks[i].requestedTreeVersion == req then return end
+	end
+	state.missingTreeFallbacks[#state.missingTreeFallbacks + 1] = {
+		issue = "#tree-data-missing",
+		code = "missing_tree_version_fallback",
+		severity = "warning",
+		requestedTreeVersion = req,
+		fallbackTreeVersion = fb,
+		message = string.format(
+			"TreeData/%s/tree.lua is missing in this slim PoB2 engine; fell back to tree version '%s'. Run `pob2 update` to install all passive tree versions.",
+			req, fb
+		),
+	}
+end
+
+local function wrap_tree_tab_class()
+	local cls = type(TreeTabClass) == "table" and TreeTabClass or nil
+	if not cls then
+		local b = H.get_build({ rebuild = false, optional = true })
+		local tt = b and b.treeTab
+		local mt = tt and getmetatable(tt)
+		cls = (type(mt) == "table" and type(mt.__index) == "table") and mt.__index or tt
+	end
+	if type(cls) ~= "table" or type(cls.Load) ~= "function" then return false end
+	if cls._pob2_tree_fallback_reset then return true end
+	local orig_load = cls.Load
+	cls.Load = function(self, xml, dbFileName)
+		state.missingTreeFallbacks = {}
+		return orig_load(self, xml, dbFileName)
+	end
+	cls._pob2_tree_fallback_reset = true
+	return true
+end
+
+local function wrap_load_tree()
+	local m = type(launch) == "table" and launch.main or nil
+	if type(m) ~= "table" or type(m.LoadTree) ~= "function" then return false end
+	if m._pob2_tree_fallback_shield then
+		state.missingTreeInstalled = true
+		return true
+	end
+	local orig_load_tree = m.LoadTree
+	m.LoadTree = function(self, treeVersion)
+		if type(treeVersion) ~= "string" or treeVersion == "" then
+			return orig_load_tree(self, treeVersion)
+		end
+		local mapped = state.fallbackTreeVersions[treeVersion]
+		if mapped then
+			if has_tree_data_file(treeVersion) then
+				state.fallbackTreeVersions[treeVersion] = nil
+				if type(self.tree) == "table" then
+					self.tree[treeVersion] = nil
+				end
+			elseif type(self.tree) == "table" and self.tree[treeVersion] ~= nil then
+				record_missing_tree_fallback(treeVersion, mapped)
+				if type(data) == "table" and type(data.setJewelRadiiGlobally) == "function" then
+					data.setJewelRadiiGlobally(mapped)
+				end
+				return self.tree[treeVersion]
+			end
+		end
+		if type(self.tree) == "table" and self.tree[treeVersion] ~= nil then
+			return orig_load_tree(self, treeVersion)
+		end
+		if is_known_tree_version(treeVersion) and not has_tree_data_file(treeVersion) then
+			local fallback_ver = pick_fallback_tree_version(self, treeVersion)
+			if not fallback_ver then
+				error(
+					"TreeData/" .. treeVersion .. "/tree.lua is missing and no fallback passive tree is available; run 'pob2 update' or 'pob2 bootstrap'",
+					0
+				)
+			end
+			local fallback_tree = (type(self.tree) == "table" and self.tree[fallback_ver]) or orig_load_tree(self, fallback_ver)
+			if type(self.tree) == "table" then
+				self.tree[treeVersion] = fallback_tree
+			end
+			state.fallbackTreeVersions[treeVersion] = fallback_ver
+			if type(data) == "table" and type(data.setJewelRadiiGlobally) == "function" then
+				data.setJewelRadiiGlobally(fallback_ver)
+			end
+			record_missing_tree_fallback(treeVersion, fallback_ver)
+			return fallback_tree
+		end
+		return orig_load_tree(self, treeVersion)
+	end
+	m._pob2_tree_fallback_shield = true
+	state.missingTreeInstalled = true
+	return true
+end
+
 function M.ensure_hooks()
 	local ok1 = wrap_calcs_tab_class()
 	local ok2 = wrap_items_tab_class()
 	wrap_item_class()
+	wrap_tree_tab_class()
+	wrap_load_tree()
 	return ok1, ok2
 end
 
@@ -286,6 +419,9 @@ function M.get_diagnostics()
 	for _, d in ipairs(state.droppedItems) do
 		warnings[#warnings + 1] = d
 	end
+	for _, fb in ipairs(state.missingTreeFallbacks) do
+		warnings[#warnings + 1] = fb
+	end
 	return {
 		ok = true,
 		game = "poe2",
@@ -302,13 +438,18 @@ function M.get_diagnostics()
 			droppedCount = #state.droppedItems,
 			droppedItems = state.droppedItems,
 		},
+		missingTreeFallbackShield = {
+			installed = state.missingTreeInstalled,
+			fallbackCount = #state.missingTreeFallbacks,
+			fallbacks = state.missingTreeFallbacks,
+		},
 		engineWarnings = warnings,
 	}
 end
 
 function M.attach_diagnostics(method, result)
 	if type(result) ~= "table" then return result end
-	if method == "import_code" or method == "load_xml" or method == "list_items" or method == "get_build_info" or method == "get_stats" or method == "get_calcs" or method == "direct_calc" then
+	if method == "import_code" or method == "load_xml" or method == "load_build_file" or method == "tree_data" or method == "set_active_spec" or method == "list_items" or method == "get_build_info" or method == "get_stats" or method == "get_calcs" or method == "direct_calc" then
 		if #state.droppedItems > 0 then
 			result.droppedItems = state.droppedItems
 		end

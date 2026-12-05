@@ -322,6 +322,35 @@ async function applyIncrementalManifestUpdate(params: {
 
 const MANIFEST_CHECK_ACCEPT_STATUSES: ReadonlySet<number> = new Set([200, 304]);
 
+function isRegularFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function hasMissingLocalSlimFiles(poe2Dir: string, plat: NodeJS.Platform): boolean {
+  const localManifestPath = path.join(poe2Dir, "manifest.xml");
+  if (!isRegularFile(localManifestPath)) {
+    return true;
+  }
+  try {
+    const localManifest = parsePobManifest(fs.readFileSync(localManifestPath, "utf8"), {
+      includeWin32Runtime: plat === "win32",
+      slim: true,
+    });
+    for (const entry of Object.values(localManifest.files)) {
+      if (!isRegularFile(path.join(poe2Dir, entry.localRel))) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 async function fetchRemoteManifestForCheck(params: {
   readonly fetcher: HttpFetcher;
   readonly manifestUrl: string;
@@ -377,6 +406,126 @@ async function fetchRemoteManifestForCheck(params: {
     };
   }
   throw new UpdateAppError("POE2-UPDATE-ERROR", `HTTP ${resp.status} fetching PoB2 manifest`);
+}
+
+async function checkAndApplyGithubUpdates(params: {
+  readonly activeDir: string;
+  readonly rtDir: string;
+  readonly env: Readonly<NodeJS.ProcessEnv>;
+  readonly plat: NodeJS.Platform;
+  readonly fetcher: HttpFetcher;
+  readonly effMirror: string | null;
+  readonly localVers: ReturnType<typeof detectLocalVersions>;
+  readonly prev: Readonly<Record<string, unknown>>;
+  readonly options: IncrementalUpdateOptions;
+}): Promise<UpdateStateSnapshot> {
+  const { activeDir, rtDir, env, plat, fetcher, effMirror, localVers, prev, options } = params;
+  const skipRawMirror = await probeRawDirectReachability({
+    fetcher,
+    mirror: effMirror,
+    env,
+    probeUrl: options.rawDirectProbeUrl,
+    timeoutMs: options.rawDirectProbeTimeoutMs,
+    enabled: options.rawDirectProbe,
+  });
+  const poe2Dir = resolveGameDir(activeDir);
+  const localSlimIncomplete = hasMissingLocalSlimFiles(poe2Dir, plat);
+  const prevEtag =
+    options.force || localSlimIncomplete
+      ? null
+      : (readOptionalString(prev, "pobManifestEtag") ?? null);
+  const manifestUrl = rewriteGithubUrl(POB2_MANIFEST_URL, effMirror, env, { skipRawMirror });
+
+  let remoteManifest: PobManifest | null = null;
+  let newEtag: string | null = prevEtag;
+  let manifestSigVerified = false;
+  try {
+    const fetched = await fetchRemoteManifestForCheck({
+      fetcher,
+      manifestUrl,
+      prevEtag,
+      plat,
+      options,
+    });
+    remoteManifest = fetched.remoteManifest;
+    newEtag = fetched.newEtag;
+    manifestSigVerified = fetched.manifestSigVerified;
+  } catch (err) {
+    if (
+      isProgrammingError(err) ||
+      isSignatureVerificationError(err) ||
+      (err instanceof AppError && err.code === "POE2-INVALID-ARGS")
+    ) {
+      throw err;
+    }
+    const detail = err instanceof Error ? err.message : String(err);
+    return makeSnapshotRecord(STATE_DEGRADED_NETWORK, activeDir, rtDir, env, {
+      localPobVersion: localVers.localPobVersion,
+      networkError: detail,
+    });
+  }
+
+  const diff =
+    remoteManifest !== null
+      ? diffPobManifest(poe2Dir, remoteManifest, {
+          verifyLocalSha1: true,
+          slim: true,
+          includeWin32Runtime: plat === "win32",
+        })
+      : { toDownload: [], toDelete: [] };
+  const remoteVer = remoteManifest?.version ?? localVers.localPobVersion;
+  const needsUpdate =
+    diff.toDownload.length > 0 ||
+    diff.toDelete.length > 0 ||
+    (remoteManifest !== null && remoteVer !== localVers.localPobVersion);
+
+  if (!needsUpdate || options.checkOnly) {
+    return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
+      localPobVersion: localVers.localPobVersion,
+      remotePobVersion: remoteVer,
+      pobManifestEtag: options.checkOnly ? prevEtag : newEtag,
+      updateAvailable: needsUpdate,
+      pobFilesChanged: diff.toDownload.length,
+      pobFilesDeleted: diff.toDelete.length,
+    });
+  }
+
+  try {
+    return await withEngineUpdateLock(activeDir, async () => {
+      if (remoteManifest === null) {
+        return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
+          localPobVersion: localVers.localPobVersion,
+          remotePobVersion: remoteVer,
+        });
+      }
+      return applyIncrementalManifestUpdate({
+        activeDir,
+        rtDir,
+        env,
+        plat,
+        localPobVersion: localVers.localPobVersion,
+        remoteManifest,
+        remoteVer,
+        newEtag,
+        manifestSigVerified,
+        diff,
+        fetcher,
+        effMirror,
+        skipRawMirror,
+        options,
+      });
+    });
+  } catch (err) {
+    if (err instanceof EngineLockError) {
+      return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
+        localPobVersion: localVers.localPobVersion,
+        remotePobVersion: remoteVer,
+        updateAvailable: true,
+        updateSkipped: err.message,
+      });
+    }
+    throw err;
+  }
 }
 
 export async function checkAndApplyUpdates(
@@ -472,106 +621,15 @@ export async function checkAndApplyUpdates(
       sleep: options.sleep,
     });
   }
-  const skipRawMirror = await probeRawDirectReachability({
-    fetcher,
-    mirror: effMirror,
+  return checkAndApplyGithubUpdates({
+    activeDir,
+    rtDir,
     env,
-    probeUrl: options.rawDirectProbeUrl,
-    timeoutMs: options.rawDirectProbeTimeoutMs,
-    enabled: options.rawDirectProbe,
+    plat,
+    fetcher,
+    effMirror,
+    localVers,
+    prev,
+    options,
   });
-  const prevEtag = options.force ? null : (readOptionalString(prev, "pobManifestEtag") ?? null);
-  const manifestUrl = rewriteGithubUrl(POB2_MANIFEST_URL, effMirror, env, { skipRawMirror });
-
-  let remoteManifest: PobManifest | null = null;
-  let newEtag: string | null = prevEtag;
-  let manifestSigVerified = false;
-  try {
-    const fetched = await fetchRemoteManifestForCheck({
-      fetcher,
-      manifestUrl,
-      prevEtag,
-      plat,
-      options,
-    });
-    remoteManifest = fetched.remoteManifest;
-    newEtag = fetched.newEtag;
-    manifestSigVerified = fetched.manifestSigVerified;
-  } catch (err) {
-    if (
-      isProgrammingError(err) ||
-      isSignatureVerificationError(err) ||
-      (err instanceof AppError && err.code === "POE2-INVALID-ARGS")
-    ) {
-      throw err;
-    }
-    const detail = err instanceof Error ? err.message : String(err);
-    return makeSnapshotRecord(STATE_DEGRADED_NETWORK, activeDir, rtDir, env, {
-      localPobVersion: localVers.localPobVersion,
-      networkError: detail,
-    });
-  }
-
-  const poe2Dir = resolveGameDir(activeDir);
-  const diff =
-    remoteManifest !== null
-      ? diffPobManifest(poe2Dir, remoteManifest, {
-          verifyLocalSha1: true,
-          slim: true,
-          includeWin32Runtime: plat === "win32",
-        })
-      : { toDownload: [], toDelete: [] };
-  const remoteVer = remoteManifest?.version ?? localVers.localPobVersion;
-  const needsUpdate =
-    diff.toDownload.length > 0 ||
-    diff.toDelete.length > 0 ||
-    (remoteManifest !== null && remoteVer !== localVers.localPobVersion);
-
-  if (!needsUpdate || options.checkOnly) {
-    return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
-      localPobVersion: localVers.localPobVersion,
-      remotePobVersion: remoteVer,
-      pobManifestEtag: options.checkOnly ? prevEtag : newEtag,
-      updateAvailable: needsUpdate,
-      pobFilesChanged: diff.toDownload.length,
-      pobFilesDeleted: diff.toDelete.length,
-    });
-  }
-
-  try {
-    return await withEngineUpdateLock(activeDir, async () => {
-      if (remoteManifest === null) {
-        return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
-          localPobVersion: localVers.localPobVersion,
-          remotePobVersion: remoteVer,
-        });
-      }
-      return applyIncrementalManifestUpdate({
-        activeDir,
-        rtDir,
-        env,
-        plat,
-        localPobVersion: localVers.localPobVersion,
-        remoteManifest,
-        remoteVer,
-        newEtag,
-        manifestSigVerified,
-        diff,
-        fetcher,
-        effMirror,
-        skipRawMirror,
-        options,
-      });
-    });
-  } catch (err) {
-    if (err instanceof EngineLockError) {
-      return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
-        localPobVersion: localVers.localPobVersion,
-        remotePobVersion: remoteVer,
-        updateAvailable: true,
-        updateSkipped: err.message,
-      });
-    }
-    throw err;
-  }
 }

@@ -172,8 +172,20 @@ describe("@pob4agents/schema", () => {
         ascendClassName: "Gemling Legionnaire",
         treeVersion: "0_5",
       },
+      engineWarnings: [
+        {
+          issue: "#tree-data-missing",
+          code: "missing_tree_version_fallback",
+          severity: "warning",
+          requestedTreeVersion: "0_3",
+          fallbackTreeVersion: "0_5",
+          message:
+            "TreeData/0_3/tree.lua is missing in this slim PoB2 engine; fell back to tree version '0_5'. Run `pob2 update` to install all passive tree versions.",
+        },
+      ],
     });
     assert.equal(load.buildInfo.level, 92);
+    assert.equal(load.engineWarnings?.[0]?.code, "missing_tree_version_fallback");
 
     const summary = SummaryOutputSchema.parse({
       ok: true,

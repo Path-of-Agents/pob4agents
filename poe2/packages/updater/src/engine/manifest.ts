@@ -2,7 +2,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { EXIT_CODES } from "@pob4agents/core";
+import { EXIT_CODES, ownValue } from "@pob4agents/core";
 import { POB2_DEFAULT_BRANCH, rewriteGithubUrl } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
 
@@ -27,7 +27,7 @@ export const SLIM_WIN32_RUNTIME_DLLS: ReadonlySet<string> = new Set([
   "msvcp140.dll",
 ]);
 
-const TREE_LUA_VER_RE = /^TreeData\/(\d+)_(\d+)\/tree\.lua$/i;
+const TREE_DATA_LUA_RE = /^treedata\/\d+_\d+(?:_[a-z0-9]+)?\/(?:tree|sprites|assets)\.lua$/i;
 const TAG_ATTR_RE = /([A-Za-z_][A-Za-z0-9_:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const VERSION_TAG_RE = /<Version\b([^>]*)\/?>/i;
 const SOURCE_TAG_RE = /<Source\b([^>]*)\/?>/gi;
@@ -62,8 +62,13 @@ export interface ManifestDiffResult {
   readonly toDelete: readonly string[];
 }
 
+function createNullProtoRecord<T>(): Record<string, T> {
+  const out: Record<string, T> = Object.create(null);
+  return out;
+}
+
 function parseXmlAttrs(attrText: string): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out = createNullProtoRecord<string>();
   TAG_ATTR_RE.lastIndex = 0;
   let match = TAG_ATTR_RE.exec(attrText);
   while (match !== null) {
@@ -77,31 +82,9 @@ function parseXmlAttrs(attrText: string): Record<string, string> {
   return out;
 }
 
-function detectLatestTreeVersions(rawNames: readonly string[], count = 2): readonly string[] {
-  const found: Array<{ major: number; minor: number; ver: string }> = [];
-  const seen = new Set<string>();
-  for (const name of rawNames) {
-    const normalized = name.replaceAll("\\", "/");
-    const m = TREE_LUA_VER_RE.exec(normalized);
-    if (m?.[1] && m[2]) {
-      const ver = `${m[1]}_${m[2]}`;
-      if (!seen.has(ver)) {
-        seen.add(ver);
-        found.push({
-          major: Number.parseInt(m[1], 10),
-          minor: Number.parseInt(m[2], 10),
-          ver,
-        });
-      }
-    }
-  }
-  found.sort((a, b) => (b.major !== a.major ? b.major - a.major : b.minor - a.minor));
-  return found.slice(0, count).map((item) => item.ver);
-}
-
 export function isSlimManifestEntry(
   localRel: string,
-  options: { readonly keepWin32: boolean; readonly latestTrees: readonly string[] },
+  options: { readonly keepWin32: boolean },
 ): boolean {
   const posix = localRel.replaceAll("\\", "/");
   const low = posix.toLowerCase();
@@ -135,14 +118,9 @@ export function isSlimManifestEntry(
     if (low.endsWith(".lua") && parts.length === 3 && (parts[1] ?? "").toLowerCase() === "legion") {
       return true;
     }
-    const allowed = new Set<string>();
-    for (const ver of options.latestTrees) {
-      const lv = ver.toLowerCase();
-      allowed.add(`treedata/${lv}/tree.lua`);
-      allowed.add(`treedata/${lv}/sprites.lua`);
-      allowed.add(`treedata/${lv}/assets.lua`);
-    }
-    return allowed.has(low);
+    // Keep every tree version's Lua table (0_1..latest) so PoB2 TreeTab:Load never
+    // crashes in PassiveTree.lua on builds with legacy specs or omitted treeVersion.
+    return TREE_DATA_LUA_RE.test(low);
   }
   return false;
 }
@@ -187,10 +165,11 @@ export function verifyPobSha1(data: Uint8Array, expectedSha1: string): boolean {
 }
 
 function isUnsafeManifestPath(localRel: string): boolean {
-  if (path.isAbsolute(localRel) || /^[A-Za-z]:/.test(localRel)) {
+  const posix = localRel.replaceAll("\\", "/");
+  if (posix.startsWith("/") || path.isAbsolute(localRel) || /^[A-Za-z]:/.test(localRel)) {
     return true;
   }
-  const parts = localRel.replaceAll("\\", "/").split("/");
+  const parts = posix.split("/");
   return parts.some((p) => p === "..");
 }
 
@@ -206,29 +185,30 @@ export function parsePobManifest(xmlText: string, options: ParseManifestOptions 
   }
 
   const verMatch = VERSION_TAG_RE.exec(stripped);
-  const verAttrs = verMatch?.[1] ? parseXmlAttrs(verMatch[1]) : {};
-  const version = (verAttrs.number ?? "").trim();
+  const verAttrs = verMatch?.[1] ? parseXmlAttrs(verMatch[1]) : createNullProtoRecord<string>();
+  const version = (ownValue(verAttrs, "number") ?? "").trim();
   if (version.length === 0) {
     throw new UpdateAppError("POE2-UPDATE-ERROR", "PoB2 manifest is missing <Version number=...>", {
       exitCode: EXIT_CODES.INVALID_ARGS,
     });
   }
 
-  const branch = (verAttrs.branch ?? POB2_DEFAULT_BRANCH).trim() || POB2_DEFAULT_BRANCH;
-  const platform = (verAttrs.platform ?? "win32").trim() || "win32";
+  const branch =
+    (ownValue(verAttrs, "branch") ?? POB2_DEFAULT_BRANCH).trim() || POB2_DEFAULT_BRANCH;
+  const platform = (ownValue(verAttrs, "platform") ?? "win32").trim() || "win32";
   const keepWin32 = options.includeWin32Runtime ?? process.platform === "win32";
   const slim = options.slim ?? false;
 
-  const sources: Record<string, Record<string, string>> = {};
+  const sources = createNullProtoRecord<Record<string, string>>();
   SOURCE_TAG_RE.lastIndex = 0;
   let srcMatch = SOURCE_TAG_RE.exec(stripped);
   while (srcMatch !== null) {
     const attrs = parseXmlAttrs(srcMatch[1] ?? "");
-    const part = (attrs.part ?? "").trim();
-    const url = (attrs.url ?? "").trim();
-    const plat = (attrs.platform ?? "any").trim() || "any";
+    const part = (ownValue(attrs, "part") ?? "").trim();
+    const url = (ownValue(attrs, "url") ?? "").trim();
+    const plat = (ownValue(attrs, "platform") ?? "any").trim() || "any";
     if (part.length > 0 && url.length > 0) {
-      const partMap = sources[part] ?? {};
+      const partMap = ownValue(sources, part) ?? createNullProtoRecord<string>();
       partMap[plat] = url;
       sources[part] = partMap;
     }
@@ -240,10 +220,10 @@ export function parsePobManifest(xmlText: string, options: ParseManifestOptions 
   let fileMatch = FILE_TAG_RE.exec(stripped);
   while (fileMatch !== null) {
     const attrs = parseXmlAttrs(fileMatch[1] ?? "");
-    const rawName = (attrs.name ?? "").trim();
-    const sha1 = (attrs.sha1 ?? "").trim().toLowerCase();
-    const plat = attrs.platform?.trim() ?? "";
-    const runtime = attrs.runtime?.trim() ?? "";
+    const rawName = (ownValue(attrs, "name") ?? "").trim();
+    const sha1 = (ownValue(attrs, "sha1") ?? "").trim().toLowerCase();
+    const plat = ownValue(attrs, "platform")?.trim() ?? "";
+    const runtime = ownValue(attrs, "runtime")?.trim() ?? "";
     if (rawName.length > 0 && sha1.length > 0) {
       const eligible = keepWin32
         ? !((plat.length > 0 && plat !== "win32") || (runtime.length > 0 && runtime !== "win32"))
@@ -255,25 +235,18 @@ export function parsePobManifest(xmlText: string, options: ParseManifestOptions 
     fileMatch = FILE_TAG_RE.exec(stripped);
   }
 
-  const latestTrees = slim
-    ? detectLatestTreeVersions(
-        rawEntries.map((e) => (e.name ?? "").trim()),
-        2,
-      )
-    : [];
-
-  const files: Record<string, ManifestFileEntry> = {};
+  const files = createNullProtoRecord<ManifestFileEntry>();
   for (const attrs of rawEntries) {
-    const rawName = (attrs.name ?? "").trim();
-    const part = (attrs.part ?? "program").trim() || "program";
-    const sha1 = (attrs.sha1 ?? "").trim().toLowerCase();
+    const rawName = (ownValue(attrs, "name") ?? "").trim();
+    const part = (ownValue(attrs, "part") ?? "program").trim() || "program";
+    const sha1 = (ownValue(attrs, "sha1") ?? "").trim().toLowerCase();
     const localRel = rawName.replaceAll("{space}", " ");
     if (isUnsafeManifestPath(localRel)) {
       throw new UpdateAppError("POE2-UPDATE-ERROR", `Unsafe manifest path: ${rawName}`, {
         exitCode: EXIT_CODES.INVALID_ARGS,
       });
     }
-    if (slim && !isSlimManifestEntry(localRel, { keepWin32, latestTrees })) {
+    if (slim && !isSlimManifestEntry(localRel, { keepWin32 })) {
       continue;
     }
     files[rawName] = {
@@ -281,8 +254,8 @@ export function parsePobManifest(xmlText: string, options: ParseManifestOptions 
       localRel,
       part,
       sha1,
-      runtime: attrs.runtime?.trim() || null,
-      platform: attrs.platform?.trim() || null,
+      runtime: ownValue(attrs, "runtime")?.trim() || null,
+      platform: ownValue(attrs, "platform")?.trim() || null,
     };
   }
 
@@ -304,7 +277,7 @@ export function buildManifestFileUrl(
     readonly skipRawMirror?: boolean | undefined;
   } = {},
 ): string {
-  const partSources = manifest.sources[entry.part];
+  const partSources = ownValue(manifest.sources, entry.part);
   if (!partSources) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
@@ -312,7 +285,7 @@ export function buildManifestFileUrl(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  const baseRaw = partSources[manifest.platform] ?? partSources.any;
+  const baseRaw = ownValue(partSources, manifest.platform) ?? ownValue(partSources, "any");
   if (!baseRaw) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
@@ -380,7 +353,7 @@ export function diffPobManifest(
         toDownload.push(entry);
       }
     } else if (localManifest !== null) {
-      const localEntry = localManifest.files[entry.rawName];
+      const localEntry = ownValue(localManifest.files, entry.rawName);
       if (!localEntry || localEntry.sha1 !== entry.sha1) {
         toDownload.push(entry);
       }
