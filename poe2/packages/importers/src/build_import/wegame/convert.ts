@@ -277,7 +277,11 @@ function formatPob2Xml(params: {
 }): string {
   const csv = (nums: readonly number[]): string => nums.join(",");
   const ascInternal = params.spec.ascendancyInternalId || "nil";
-  const firstEnabledIdx = params.skillGroups.findIndex((g) => g.enabled !== false);
+  const firstActiveIdx = params.skillGroups.findIndex(
+    (g) => g.enabled !== false && g.gems.some((gem) => !gem.cand.isSupport),
+  );
+  const firstEnabledIdx =
+    firstActiveIdx >= 0 ? firstActiveIdx : params.skillGroups.findIndex((g) => g.enabled !== false);
   const mainGroupNum = firstEnabledIdx >= 0 ? firstEnabledIdx + 1 : 1;
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',

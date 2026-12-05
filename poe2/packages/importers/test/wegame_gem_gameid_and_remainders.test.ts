@@ -601,4 +601,61 @@ describe("WeGame gem gameId fidelity, signed remainder direction, and blank base
     });
     assert.equal(matched.xml.includes('source="Tree:11641"'), true);
   });
+
+  it("picks the first enabled group with an active non-support gem as mainSocketGroup", () => {
+    const translator = new WeGameTranslator({
+      gems: [
+        {
+          name: "Overreach",
+          isSupport: true,
+          gemId: "Metadata/Items/Gem/SupportGemReach",
+          skillId: "SupportOverreachPlayer",
+          variantId: "OverreachSupport",
+          isItemGranted: false,
+          zhCn: "过度延伸",
+        },
+        {
+          name: "Glacial Bolt",
+          isSupport: false,
+          gemId: "Metadata/Items/Gem/SkillGemGlacialBolt",
+          skillId: "GlacialBoltAmmoPlayer",
+          variantId: "GlacialBolt",
+          isItemGranted: false,
+          zhCn: "冰川弩箭",
+        },
+      ],
+    });
+    const res = convertWeGameBundleToPob2Xml(
+      {
+        format: "wegame",
+        version: 1,
+        role: { level: 90, class_name: "Gemling Legionnaire" },
+        talent_tree: { hashes: [], specialisations: {}, skill_overrides: {}, quest_stats: [] },
+        equipments: [],
+        jewel_data: "[]",
+        skills: [
+          {
+            baseType: "过度延伸",
+            inventoryId: "SkillSlots",
+            support: true,
+            properties: [{ type: 5, values: [["1", 0]] }],
+            socketedItems: [],
+          },
+          {
+            baseType: "冰川弩箭",
+            inventoryId: "SkillSlots",
+            support: false,
+            properties: [{ type: 5, values: [["20", 0]] }],
+            socketedItems: [],
+          },
+        ],
+      },
+      { translator },
+    );
+    assert.ok(res.xml.includes('mainSocketGroup="2"'));
+    assert.match(
+      res.xml,
+      /<Skill[^>]*mainActiveSkill="1" mainActiveSkillCalcs="1"[^>]*>\s*<Gem[^>]*nameSpec="Glacial Bolt"/,
+    );
+  });
 });

@@ -20,6 +20,7 @@ local state = {
 	},
 	droppedItems = {},
 	missingBaseInstalled = false,
+	skillsTabShield = { installed = false },
 	missingTreeInstalled = false,
 	missingTreeFallbacks = {},
 	fallbackTreeVersions = {},
@@ -279,11 +280,15 @@ local function wrap_skills_tab_class()
 		cls = (type(mt) == "table" and type(mt.__index) == "table") and mt.__index or st
 	end
 	if type(cls) ~= "table" or type(cls.UpdateGlobalGemCountAssignments) ~= "function" then return false end
-	if cls._pob2_gem_group_count_shield then return true end
-	-- Upstream PoB2 0.23.1 SkillsTab:UpdateGlobalGemCountAssignments counts support-only groups
-	-- (such as slot-linked supports for item-granted skills) and support gems inside granted-skill
-	-- groups toward GemGroupCount (9-slot SkillSlots cap). Keep Lineage tracking intact while
-	-- counting only enabled non-source groups that contain a non-support, non-granted active gem.
+	if cls._pob2_gem_group_count_shield then
+		state.skillsTabShield.installed = true
+		return true
+	end
+	-- Aligns with upstream PoB2 0.23.1 Classes/SkillsTab.lua:1570-1608 (UpdateGlobalGemCountAssignments),
+	-- which counts support-only groups (such as slot-linked supports for item-granted skills) and
+	-- support gems inside granted-skill groups toward GemGroupCount (9-slot SkillSlots cap).
+	-- Keeps Lineage tracking intact while counting only enabled non-source groups containing a
+	-- non-support, non-granted active gem.
 	cls.UpdateGlobalGemCountAssignments = function(self)
 		if type(GlobalGemAssignments) ~= "table" then return end
 		if type(wipeTable) == "function" then
@@ -337,6 +342,7 @@ local function wrap_skills_tab_class()
 		GlobalGemAssignments["GemGroupCount"] = countSocketGroups
 	end
 	cls._pob2_gem_group_count_shield = true
+	state.skillsTabShield.installed = true
 	return true
 end
 
@@ -516,6 +522,9 @@ function M.get_diagnostics()
 			installed = state.missingBaseInstalled,
 			droppedCount = #state.droppedItems,
 			droppedItems = state.droppedItems,
+		},
+		skillsTabShield = {
+			installed = state.skillsTabShield.installed,
 		},
 		missingTreeFallbackShield = {
 			installed = state.missingTreeInstalled,
