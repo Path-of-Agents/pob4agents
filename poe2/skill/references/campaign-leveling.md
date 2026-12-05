@@ -4,9 +4,9 @@ If the client language is unknown, ask one question before planning: English, Si
 
 Identify the game version or league, starting class, campaign endpoint, main skills, and restrictions. Prefer the creator's campaign run, leveling notes, PoB, or character snapshots. Distinguish the starter setup, transition, and finished build. Preserve the core gem links when requested, and flag optional gems or upgrades that need more attributes, Spirit, or skill slots.
 
-## 1. Map the passive tree
+## 1. Build and export a staged PoB2 code
 
-Use PoB2 and `pob2` to prepare and evaluate a tree for each campaign stage. Follow the parent skill's diagnostics, data-access, and red-text rules. Provide a visual tree or a viewable tree link for each stage. Prefer a connected progression with minimal refunds. Record the character level, gem tiers, and equipment needed at each transition.
+Use PoB2 and `pob2` to prepare and evaluate a tree for each campaign stage. Follow the parent skill's diagnostics, data-access, and red-text rules. Deliver a PoB2 import code with clearly named campaign stages. Create separate diagrams or passive-tree links only when explicitly requested. Prefer a connected progression with minimal refunds. Record the character level, gem tiers, and equipment needed at each transition.
 
 Check the active tree, character level, skill set, item set, and weapon sets together. Read candidate passive modifiers before allocating them. Dual wielding, melee weapons, melee hits, strike skills, and projectile skills have distinct conditions. Compare trees at equal point budgets with comparable campaign gear. Check clear and boss skills separately, and report mechanics the engine does not model, such as some triggers or overlapping hits. Verify weapon compatibility, attributes, Spirit, skill slots, and gem availability after loading the build.
 
