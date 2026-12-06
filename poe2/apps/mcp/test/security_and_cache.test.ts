@@ -19,7 +19,7 @@ import {
   sanitizeErrorMessage,
   truncateUtf8Text,
 } from "../src/index.js";
-import { redactSecretsForXml } from "../src/security.js";
+import { assertNoCookiesOrSecretsInBuildXml, redactSecretsForXml } from "../src/security.js";
 
 const SAMPLE_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',
@@ -133,18 +133,63 @@ describe("MCP security guardrails", () => {
     );
   });
 
-  it("redacts secrets in XML using XML-safe [REDACTED] tokens without corrupting tags or attributes", () => {
-    const rawXml =
-      '<PathOfBuilding2><Notes>Bearer sample-token-123456\nCookie: POESESSID=deadbeef1234; sid=xyz\nhttps://user:pass@example.com/build\nhttps://pobb.in/ok123</Notes><Build level="94" className="Witch"/></PathOfBuilding2>';
+  it("redacts secrets in XML using XML-safe [REDACTED] tokens without corrupting tags, query @, or URL paths", () => {
+    const rawXml = [
+      "<PathOfBuilding2><Notes>",
+      "Bearer sample-token-123456",
+      "Cookie: POESESSID=deadbeef1234; sid=xyz",
+      "Authorization: Bearer header-secret-1",
+      "Authorization=kv-secret-2",
+      '"Authorization": "quoted-secret-3"',
+      "https://user:pass@example.com/path",
+      "https://example.com?contact=alice@example.org",
+      "https://example.com/page#mention@user",
+      "https://example.com/docs/Authorization=Guide",
+      "https://pobb.in/ok123",
+      '</Notes><Build level="94" className="Witch"/></PathOfBuilding2>',
+    ].join("\n");
     const safeXml = redactSecretsForXml(rawXml);
     assert.ok(!safeXml.includes("<REDACTED>"));
     assert.ok(!safeXml.includes("sample-token-123456"));
     assert.ok(!safeXml.includes("deadbeef1234"));
+    assert.ok(!safeXml.includes("header-secret-1"));
+    assert.ok(!safeXml.includes("kv-secret-2"));
+    assert.ok(!safeXml.includes("quoted-secret-3"));
     assert.ok(!safeXml.includes("user:pass"));
     assert.equal(
       safeXml,
-      '<PathOfBuilding2><Notes>Bearer [REDACTED]\nCookie: POESESSID=[REDACTED]; sid=[REDACTED]\nhttps://***@example.com/build\nhttps://pobb.in/ok123</Notes><Build level="94" className="Witch"/></PathOfBuilding2>',
+      [
+        "<PathOfBuilding2><Notes>",
+        "Bearer [REDACTED]",
+        "Cookie: POESESSID=[REDACTED]; sid=[REDACTED]",
+        "Authorization: [REDACTED]",
+        "Authorization=[REDACTED]",
+        '"Authorization": "[REDACTED]"',
+        "https://***@example.com/path",
+        "https://example.com?contact=alice@example.org",
+        "https://example.com/page#mention@user",
+        "https://example.com/docs/Authorization=Guide",
+        "https://pobb.in/ok123",
+        '</Notes><Build level="94" className="Witch"/></PathOfBuilding2>',
+      ].join("\n"),
     );
+
+    // Narrow XML cookie guard allows prose mentioning POESESSID while rejecting real assignments/headers.
+    assert.doesNotThrow(() =>
+      assertNoCookiesOrSecretsInBuildXml(
+        "<PathOfBuilding2><Notes>Never share your POESESSID</Notes></PathOfBuilding2>",
+      ),
+    );
+    for (const leakedXml of [
+      "<PathOfBuilding2><Notes>POESESSID=deadbeef1234</Notes></PathOfBuilding2>",
+      '<PathOfBuilding2><Notes>"cf_clearance": "tok123"</Notes></PathOfBuilding2>',
+      "<PathOfBuilding2><Notes>Cookie: sid=abc</Notes></PathOfBuilding2>",
+    ]) {
+      assert.throws(
+        () => assertNoCookiesOrSecretsInBuildXml(leakedXml),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-COOKIE-REJECTED",
+      );
+    }
   });
 
   it("classifies AppError client/bridge codes without falling through to POE2-INTERNAL-ERROR", () => {

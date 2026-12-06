@@ -33,11 +33,13 @@ const FILE_EXT_PATH_RE = /[/\\][^/\\]+\.(?:xml|json|txt|lua|gz|env|pem|key|sqlit
 const POE1_XML_ROOT_RE = /<\s*PathOfBuilding(?:\s|>|\/)/i;
 const COOKIE_OR_SECRET_RE =
   /\b(?:POESESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance)\b|(?:^|\s)(?:set-)?cookie\s*:/im;
+const BUILD_XML_COOKIE_OR_SECRET_RE =
+  /\b(?:POESESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance)["']?\s*[:=]\s*["']?[^\s;"'<>]+|(?:^|[\s>])(?:set-)?cookie\s*:/im;
 
 const HOST_PATH_SANITIZE_RE =
   /(?:(?<![a-zA-Z0-9_])[a-zA-Z]:(?:\\|\/(?!\/))[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:/])\/(?:Users|home|root|var|etc|opt|srv|tmp|proc|mnt)\/[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:])\\\\[^\s"'`<>|]+)/g;
 
-const XML_URL_USERINFO_SECRET_RE = /:\/\/[^/@\s<>]+@/g;
+const XML_URL_USERINFO_SECRET_RE = /:\/\/[^/@?#\s<>]+@/g;
 const XML_COOKIE_QUOTED_HEADER_RE = /(\bCookie["']\s*[:=]\s*["'])([^\r\n"'<>]+)/gi;
 const XML_COOKIE_PLAIN_HEADER_RE = /(\bCookie\s*:\s*)([^\r\n<>]+)/gi;
 const XML_COOKIE_PAIR_RE = /\b([A-Za-z0-9_.-]+)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/g;
@@ -45,7 +47,7 @@ const XML_POESESSID_RE = /\b(POESESSID)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>
 const XML_OTHER_COOKIE_SECRET_RE =
   /\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/gi;
 const XML_AUTH_HEADER_RE =
-  /(\b(?:Authorization|Proxy-Authorization|X-PoB2?-Token)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s,;"'<>}]+/gi;
+  /((?<![a-zA-Z0-9_./\\?#&-])(?:Authorization|Proxy-Authorization|X-PoB2?-Token)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s,;"'<>}]+/gi;
 const XML_BEARER_RE = /\bBearer\s+[^\s,;"'<>]+/gi;
 
 const CLIENT_INPUT_ERROR_CATEGORIES: ReadonlySet<string> = new Set([
@@ -123,8 +125,21 @@ export function assertNoCookiesOrSecrets(rawValue: string, fieldName = "input"):
   }
 }
 
+export function assertNoCookiesOrSecretsInBuildXml(xml: string, fieldName = "source"): void {
+  if (BUILD_XML_COOKIE_OR_SECRET_RE.test(xml)) {
+    throw new McpGuardError(
+      "POE2-COOKIE-REJECTED",
+      `Session cookies or credential headers are forbidden in remote MCP parameter '${fieldName}'.`,
+    );
+  }
+}
+
 export function assertSafeBuildSource(rawSource: string): void {
-  assertNoCookiesOrSecrets(rawSource, "source");
+  if (rawSource.trimStart().startsWith("<")) {
+    assertNoCookiesOrSecretsInBuildXml(rawSource, "source");
+  } else {
+    assertNoCookiesOrSecrets(rawSource, "source");
+  }
   assertNoLocalFilePath(rawSource, "source");
   assertNotPoe1Xml(rawSource);
 }

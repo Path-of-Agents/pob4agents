@@ -23,7 +23,7 @@ import { GAME_ID, readStringOr, translatePoe2ClassOrAscendancy } from "@pob4agen
 import { classifyImportInput, extractEquippedItemsFromXml } from "@pob4agents/importers";
 import { z } from "zod";
 import {
-  assertNoCookiesOrSecrets,
+  assertNoCookiesOrSecretsInBuildXml,
   assertSafeBuildSource,
   assertValidatedPoe2BuildXml,
   formatToolError,
@@ -129,7 +129,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           env: {},
           timeoutMs: config.requestTimeoutMs,
         });
-        assertNoCookiesOrSecrets(resolved.xml, "source");
+        assertNoCookiesOrSecretsInBuildXml(resolved.xml, "source");
         assertValidatedPoe2BuildXml(resolved.xml, cache.maxBuildXmlBytes, "mcp_import");
 
         const { loadResult, cached } = await enginePool.importBuild(

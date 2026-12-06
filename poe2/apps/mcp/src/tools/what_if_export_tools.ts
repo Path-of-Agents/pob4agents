@@ -378,6 +378,12 @@ async function executeCommittedWhatIf(
   assertValidatedPoe2BuildXml(xml, cache.maxBuildXmlBytes, "mcp_what_if_commit");
   const decodedCodePair = ensureCodeAndXml(exported.code);
   assertValidatedPoe2BuildXml(decodedCodePair.xml, cache.maxBuildXmlBytes, "mcp_what_if_commit");
+  if (decodedCodePair.xml.trim() !== xml.trim()) {
+    throw new McpGuardError(
+      "POE2-INTERNAL-ERROR",
+      "Committed what_if worker save_xml and export_code outputs diverged.",
+    );
+  }
 
   const parsedInfo = parseBuildInfoFromXml(xml);
   const workerInfo = await worker.call("get_build_info", {}).catch((err: unknown) => {

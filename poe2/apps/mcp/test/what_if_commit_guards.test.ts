@@ -16,6 +16,7 @@ import {
 import { verifyPostMutationRedTextGate } from "../src/tools/what_if_export_tools.js";
 import {
   BUILD_A_XML,
+  BUILD_B_XML,
   buildTestXml,
   callModernTool,
   createStatefulTestWorker,
@@ -342,7 +343,7 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
     }
   });
 
-  it("protects cache and worker coherency on commit serialization failures, >2MiB / PoE1 / path / cookie / skill / tree guards, and revision checks", async () => {
+  it("protects cache and worker coherency on commit serialization failures, >2MiB, PoE1, and save_xml/export_code divergence", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-guards-"));
     let forcedSaveXml: string | undefined;
     let forcedExportCode: string | undefined;
@@ -423,7 +424,51 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
       assert.equal(poe1CodeCommit.payload.error.code, "POE2-POE1-XML");
       assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
 
-      // 2c. action='skill' rejects gem edits without both gem_group & gem_index; action='tree' allows alloc_mode-only.
+      // 2b2. Divergent valid PoE2 save_xml vs export_code outputs fail closed with POE2-INTERNAL-ERROR.
+      forcedExportCode = xmlToShareCode(BUILD_B_XML);
+      const divergedCommit = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      forcedExportCode = undefined;
+      assert.equal(divergedCommit.isError, true);
+      assert.ok(isRecord(divergedCommit.payload.error));
+      assert.equal(divergedCommit.payload.error.code, "POE2-INTERNAL-ERROR");
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+      assert.ok(server.services.cache.get(TENANT_A_ID, buildId).xml.includes("Doom Bow"));
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces skill, tree, config, cookie, prose-mention, path, and export schema guards", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-input-guards-"));
+    let forcedExportCode: string | undefined;
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) =>
+        createStatefulTestWorker(id, {
+          exportCodeOverride: () => forcedExportCode,
+        }),
+    });
+
+    try {
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+
+      // 1. action='skill' rejects gem edits without both gem_group & gem_index; action='tree' allows alloc_mode-only.
       const partialSkillMissingBoth = await callModernTool(server, "token-alice", "poe2_what_if", {
         action: "skill",
         build_id: buildId,
@@ -478,6 +523,24 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
       assert.equal(cookieShareImport.isError, true);
       assert.ok(isRecord(cookieShareImport.payload.error));
       assert.equal(cookieShareImport.payload.error.code, "POE2-COOKIE-REJECTED");
+
+      // Prose mentioning POESESSID without credential assignment is permitted in both raw XML and share code imports.
+      const proseMentionXml = buildTestXml({
+        level: 94,
+        className: "Witch",
+        ascendClassName: "Infernalist",
+        classId: 1,
+        weaponText: STORM_BOW_TEXT,
+        notes: "Never share your POESESSID",
+      });
+      const proseRawImport = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: proseMentionXml,
+      });
+      assert.equal(proseRawImport.isError, false);
+      const proseCodeImport = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: xmlToShareCode(proseMentionXml),
+      });
+      assert.equal(proseCodeImport.isError, false);
 
       forcedExportCode = `  ${xmlToShareCode(BUILD_A_XML)}\n`;
       const trimmedExport = await callModernTool(server, "token-alice", "poe2_export_build", {
