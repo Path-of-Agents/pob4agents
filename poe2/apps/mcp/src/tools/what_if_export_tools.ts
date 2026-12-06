@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
   appendRedTextGateWarningIfNeeded,
   ensureCodeAndXml,
@@ -13,13 +13,13 @@ import {
   runWhatIf,
   type WhatIfMutationSpec,
 } from "@pob4agents/analyzer";
-import { GAME_ID, validateBuildXml } from "@pob4agents/core";
+import { GAME_ID, redactSecrets } from "@pob4agents/core";
 import { z } from "zod";
 import {
   assertNoCookiesOrSecrets,
   assertNoLocalFilePath,
-  assertNotPoe1Xml,
   assertSafeTextInput,
+  assertValidatedPoe2BuildXml,
   formatToolError,
   formatToolSuccess,
   McpGuardError,
@@ -111,11 +111,12 @@ function buildWhatIfSpec(args: WhatIfArgs): WhatIfMutationSpec {
     case "tree":
       if (
         (args.add_nodes === undefined || args.add_nodes.length === 0) &&
-        (args.remove_nodes === undefined || args.remove_nodes.length === 0)
+        (args.remove_nodes === undefined || args.remove_nodes.length === 0) &&
+        args.alloc_mode === undefined
       ) {
         throw new McpGuardError(
           "POE2-INVALID-ARGS",
-          "what_if action='tree' requires add_nodes or remove_nodes.",
+          "what_if action='tree' requires add_nodes, remove_nodes, or alloc_mode.",
         );
       }
       return {
@@ -123,7 +124,17 @@ function buildWhatIfSpec(args: WhatIfArgs): WhatIfMutationSpec {
         ...(args.remove_nodes !== undefined ? { removeNodes: args.remove_nodes } : {}),
         ...(args.alloc_mode !== undefined ? { allocMode: args.alloc_mode } : {}),
       };
-    case "skill":
+    case "skill": {
+      const hasGemField =
+        args.gem_level !== undefined ||
+        args.gem_quality !== undefined ||
+        args.gem_enabled !== undefined;
+      if (hasGemField && (args.gem_group === undefined || args.gem_index === undefined)) {
+        throw new McpGuardError(
+          "POE2-INVALID-ARGS",
+          "what_if action='skill' with gem_level, gem_quality, or gem_enabled requires both gem_group and gem_index.",
+        );
+      }
       return {
         ...(args.gem_group !== undefined ? { gemGroup: args.gem_group } : {}),
         ...(args.gem_index !== undefined ? { gemIndex: args.gem_index } : {}),
@@ -133,6 +144,7 @@ function buildWhatIfSpec(args: WhatIfArgs): WhatIfMutationSpec {
         ...(args.set1 !== undefined ? { set1: args.set1 } : {}),
         ...(args.set2 !== undefined ? { set2: args.set2 } : {}),
       };
+    }
     case "config":
       if (args.config_key !== undefined) {
         assertSafeTextInput(args.config_key, "config_key");
@@ -160,6 +172,22 @@ function buildWhatIfSpec(args: WhatIfArgs): WhatIfMutationSpec {
   }
 }
 
+function formatValidatedExportResult(
+  payload: Readonly<Record<string, unknown>>,
+  maxJsonBytes: number,
+): CallToolResult {
+  const text = JSON.stringify(payload);
+  if (Buffer.byteLength(text, "utf8") > maxJsonBytes) {
+    throw new McpGuardError(
+      "POE2-INVALID-ARGS",
+      `Exported build payload exceeds the ${maxJsonBytes} byte response limit.`,
+    );
+  }
+  return {
+    content: [{ type: "text", text }],
+  };
+}
+
 function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool } = ctx.services;
 
@@ -179,134 +207,144 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
     },
     async (args) => {
       try {
-        const cached = cache.get(ctx.auth.userId, args.build_id);
         const spec = buildWhatIfSpec(args);
         const commit = args.commit === true;
 
-        const result = await enginePool.withLoadedBuild(
-          cached,
-          async (worker) => {
-            const gate = await ensureSlotRedTextGate(cached.redTextState, worker);
-            if (!commit) {
-              const sim = await runWhatIf(worker, spec, { apply: false, verifyRestore: true });
-              return {
-                verified: sim.verified,
-                committed: false,
-                payload: appendRedTextGateWarningIfNeeded(
-                  cached.redTextState,
-                  gate,
-                  args.red_text_ack,
-                  {
-                    ...sim,
-                    build_id: cached.buildId,
-                    action: args.action,
-                    committed: false,
-                    revision: cached.revision,
-                  },
-                ),
-              };
-            }
+        const result = await cache.withBuildLock(ctx.auth.userId, args.build_id, async () => {
+          const cached = cache.get(ctx.auth.userId, args.build_id);
+          return enginePool.withLoadedBuild(
+            cached,
+            async (worker) => {
+              const gate = await ensureSlotRedTextGate(cached.redTextState, worker);
+              if (!commit) {
+                const sim = await runWhatIf(worker, spec, { apply: false, verifyRestore: true });
+                return {
+                  verified: sim.verified,
+                  committed: false,
+                  payload: appendRedTextGateWarningIfNeeded(
+                    cached.redTextState,
+                    gate,
+                    args.red_text_ack,
+                    {
+                      ...sim,
+                      build_id: cached.buildId,
+                      action: args.action,
+                      committed: false,
+                      revision: cached.revision,
+                    },
+                  ),
+                };
+              }
 
-            if (gate.required && gate.gateKey !== null) {
-              const providedAck = args.red_text_ack?.trim();
-              if (providedAck !== gate.gateKey) {
+              if (
+                cached.redTextState.redTextProbeDegradedRev === cached.redTextState.rev ||
+                cached.redTextState.redTextGate?.rev !== cached.redTextState.rev
+              ) {
                 throw new McpGuardError(
                   "POE2-RED-TEXT-GATE",
-                  `[RED-TEXT-GATE] Cannot commit what_if while ${gate.coreCount} core red-text lines are unconfirmed (gateKey=${gate.gateKey}). Pass red_text_ack='${gate.gateKey}' ONLY after explicit user confirmation; never auto-fill.`,
+                  "[RED-TEXT-GATE] Cannot commit what_if because red_text_probe degraded and the core red-text gate could not be verified. Retry or run poe2_diagnose_build once the probe recovers.",
                 );
               }
-            }
-
-            const sim = await runWhatIf(worker, spec, { apply: true, verifyRestore: true });
-            const exported = await exportBuildFromWorker(worker, {
-              includeXml: true,
-              requireWorkerExport: true,
-              sourceHint: "mcp_what_if_commit",
-            });
-            const xml = exported.xml ?? "";
-            if (xml.length === 0 || exported.code.length === 0) {
-              throw new McpGuardError(
-                "POE2-INTERNAL-ERROR",
-                "Committed what_if mutation produced an empty build export.",
-              );
-            }
-            assertNotPoe1Xml(xml);
-            const xmlBytes = Buffer.byteLength(xml, "utf8");
-            if (xmlBytes > cache.maxBuildXmlBytes) {
-              throw new McpGuardError(
-                "POE2-INVALID-ARGS",
-                `Build XML exceeds the ${cache.maxBuildXmlBytes} byte limit.`,
-              );
-            }
-            validateBuildXml(xml, { expectedGame: "poe2", sourceHint: "mcp_what_if_commit" });
-
-            const parsedInfo = parseBuildInfoFromXml(xml);
-            const workerInfo = await worker.call("get_build_info", {}).catch((err: unknown) => {
-              if (err instanceof McpGuardError) {
-                throw err;
+              if (gate.required && gate.gateKey !== null) {
+                const providedAck = args.red_text_ack?.trim();
+                if (providedAck !== gate.gateKey) {
+                  throw new McpGuardError(
+                    "POE2-RED-TEXT-GATE",
+                    `[RED-TEXT-GATE] Cannot commit what_if while ${gate.coreCount} core red-text lines are unconfirmed (gateKey=${gate.gateKey}). Pass red_text_ack='${gate.gateKey}' ONLY after explicit user confirmation; never auto-fill.`,
+                  );
+                }
               }
-              return {};
-            });
-            const mergedBuildInfo: Record<string, unknown> = {
-              ...cached.buildInfo,
-              ...parsedInfo,
-              ...workerInfo,
-            };
 
-            const tempRedTextState: RedTextGateSlotState = { rev: cached.revision + 1 };
-            try {
-              await refreshSlotRedTextGate(tempRedTextState, worker);
-            } catch (probeErr) {
-              if (probeErr instanceof McpGuardError) {
-                throw probeErr;
+              const sim = await runWhatIf(worker, spec, { apply: true, verifyRestore: true });
+              const exported = await exportBuildFromWorker(worker, {
+                includeXml: true,
+                requireWorkerExport: true,
+                sourceHint: "mcp_what_if_commit",
+              });
+              const xml = exported.xml ?? "";
+              if (xml.length === 0 || exported.code.length === 0) {
+                throw new McpGuardError(
+                  "POE2-INTERNAL-ERROR",
+                  "Committed what_if mutation produced an empty build export.",
+                );
               }
-              markSlotRedTextProbeDegraded(tempRedTextState);
-            }
-
-            if (!worker.isAlive()) {
-              throw new McpGuardError(
-                "POE2-REQUEST-TIMEOUT",
-                "PoE2 engine lease ended before committed build could be written back.",
+              assertValidatedPoe2BuildXml(xml, cache.maxBuildXmlBytes, "mcp_what_if_commit");
+              const decodedCodePair = ensureCodeAndXml(exported.code);
+              assertValidatedPoe2BuildXml(
+                decodedCodePair.xml,
+                cache.maxBuildXmlBytes,
+                "mcp_what_if_commit",
               );
-            }
 
-            const updated = cache.put({
-              userId: ctx.auth.userId,
-              buildId: cached.buildId,
-              code: exported.code,
-              xml,
-              buildInfo: mergedBuildInfo,
-              sourceKind: cached.sourceKind,
-              sourceLabel: cached.sourceLabel,
-            });
-            Object.assign(updated.redTextState, tempRedTextState);
-            const postGate = updated.redTextState.redTextGate?.summary;
-            if (postGate !== undefined) {
-              recordSlotRedTextAck(updated.redTextState, postGate, args.red_text_ack);
-            }
+              const parsedInfo = parseBuildInfoFromXml(xml);
+              const workerInfo = await worker.call("get_build_info", {}).catch((err: unknown) => {
+                if (err instanceof McpGuardError) {
+                  throw err;
+                }
+                return {};
+              });
+              const mergedBuildInfo: Record<string, unknown> = {
+                ...cached.buildInfo,
+                ...parsedInfo,
+                ...workerInfo,
+              };
 
-            const payload = appendRedTextGateWarningIfNeeded(
-              updated.redTextState,
-              postGate ?? { required: false, coreCount: 0, gateKey: null },
-              args.red_text_ack,
-              {
-                ...sim,
-                build_id: updated.buildId,
-                action: args.action,
-                committed: true,
-                revision: updated.revision,
-                xmlBytes: updated.xmlBytes,
-                buildInfo: updated.buildInfo,
-                redTextGate: postGate ?? null,
-              },
-            );
-            return { verified: sim.verified, committed: true, payload };
-          },
-          {
-            invalidateAfter: commit,
-            verifyCleanResult: (res) => !res.committed && res.verified,
-          },
-        );
+              const tempRedTextState: RedTextGateSlotState = { rev: cached.revision + 1 };
+              try {
+                await refreshSlotRedTextGate(tempRedTextState, worker);
+              } catch (probeErr) {
+                if (probeErr instanceof McpGuardError) {
+                  throw probeErr;
+                }
+                markSlotRedTextProbeDegraded(tempRedTextState);
+              }
+
+              if (!worker.isAlive()) {
+                throw new McpGuardError(
+                  "POE2-REQUEST-TIMEOUT",
+                  "PoE2 engine lease ended before committed build could be written back.",
+                );
+              }
+
+              const updated = cache.put({
+                userId: ctx.auth.userId,
+                buildId: cached.buildId,
+                expectedRevision: cached.revision,
+                code: exported.code,
+                xml,
+                buildInfo: mergedBuildInfo,
+                sourceKind: cached.sourceKind,
+                sourceLabel: cached.sourceLabel,
+              });
+              Object.assign(updated.redTextState, tempRedTextState);
+              const postGate = updated.redTextState.redTextGate?.summary;
+              if (postGate !== undefined) {
+                recordSlotRedTextAck(updated.redTextState, postGate, args.red_text_ack);
+              }
+
+              const payload = appendRedTextGateWarningIfNeeded(
+                updated.redTextState,
+                postGate ?? { required: false, coreCount: 0, gateKey: null },
+                args.red_text_ack,
+                {
+                  ...sim,
+                  build_id: updated.buildId,
+                  action: args.action,
+                  committed: true,
+                  revision: updated.revision,
+                  xmlBytes: updated.xmlBytes,
+                  buildInfo: updated.buildInfo,
+                  redTextGate: postGate ?? null,
+                },
+              );
+              return { verified: sim.verified, committed: true, payload };
+            },
+            {
+              invalidateAfter: commit,
+              verifyCleanResult: (res) => !res.committed && res.verified,
+            },
+          );
+        });
         return formatToolSuccess(result.payload, config.maxResponseBytes);
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
@@ -336,65 +374,59 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
       try {
         assertNoCookiesOrSecrets(build_id, "build_id");
         assertNoLocalFilePath(build_id, "build_id");
-        const cached = cache.get(ctx.auth.userId, build_id);
         const exportFormat = format ?? "code";
         const includeXml = exportFormat === "xml";
-
-        const exported = await enginePool.withLoadedBuild(cached, (worker) =>
-          exportBuildFromWorker(worker, {
-            includeXml,
-            requireWorkerExport: true,
-            sourceHint: "mcp_export",
-          }),
+        const maxExportJsonBytes = Math.max(
+          config.maxResponseBytes,
+          cache.maxBuildXmlBytes * 6 + 4096,
         );
 
-        const exportResponseBudget = Math.max(config.maxResponseBytes, cache.maxBuildXmlBytes * 2);
-        if (includeXml) {
-          const xml = exported.xml ?? "";
-          assertNotPoe1Xml(xml);
-          const xmlBytes = Buffer.byteLength(xml, "utf8");
-          if (xmlBytes > cache.maxBuildXmlBytes) {
-            throw new McpGuardError(
-              "POE2-INVALID-ARGS",
-              `Build XML exceeds the ${cache.maxBuildXmlBytes} byte limit.`,
+        return await cache.withBuildLock(ctx.auth.userId, build_id, async () => {
+          const cached = cache.get(ctx.auth.userId, build_id);
+          const exported = await enginePool.withLoadedBuild(cached, (worker) =>
+            exportBuildFromWorker(worker, {
+              includeXml,
+              requireWorkerExport: true,
+              sourceHint: "mcp_export",
+            }),
+          );
+
+          if (includeXml) {
+            const safeXml = redactSecrets(exported.xml ?? "");
+            const xmlBytes = assertValidatedPoe2BuildXml(
+              safeXml,
+              cache.maxBuildXmlBytes,
+              "mcp_export",
+            );
+            return formatValidatedExportResult(
+              {
+                ok: true,
+                game: GAME_ID,
+                build_id: cached.buildId,
+                revision: cached.revision,
+                format: "xml",
+                xml: safeXml,
+                xmlBytes,
+              },
+              maxExportJsonBytes,
             );
           }
-          validateBuildXml(xml, { expectedGame: "poe2", sourceHint: "mcp_export" });
-          return formatToolSuccess(
+
+          const validatedPair = ensureCodeAndXml(exported.code);
+          assertValidatedPoe2BuildXml(validatedPair.xml, cache.maxBuildXmlBytes, "mcp_export");
+          return formatValidatedExportResult(
             {
               ok: true,
               game: GAME_ID,
               build_id: cached.buildId,
               revision: cached.revision,
-              format: "xml",
-              xml,
-              xmlBytes,
+              format: "code",
+              code: exported.code,
+              codeBytes: Buffer.byteLength(exported.code, "utf8"),
             },
-            exportResponseBudget,
+            maxExportJsonBytes,
           );
-        }
-
-        const validatedPair = ensureCodeAndXml(exported.code);
-        assertNotPoe1Xml(validatedPair.xml);
-        const xmlBytes = Buffer.byteLength(validatedPair.xml, "utf8");
-        if (xmlBytes > cache.maxBuildXmlBytes) {
-          throw new McpGuardError(
-            "POE2-INVALID-ARGS",
-            `Build XML exceeds the ${cache.maxBuildXmlBytes} byte limit.`,
-          );
-        }
-        return formatToolSuccess(
-          {
-            ok: true,
-            game: GAME_ID,
-            build_id: cached.buildId,
-            revision: cached.revision,
-            format: "code",
-            code: exported.code,
-            codeBytes: Buffer.byteLength(exported.code, "utf8"),
-          },
-          exportResponseBudget,
-        );
+        });
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

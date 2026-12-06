@@ -16,17 +16,12 @@ import {
   resolveFullPoe2BuildSource,
   updateSlotRedTextGate,
 } from "@pob4agents/analyzer";
-import {
-  GAME_ID,
-  readStringOr,
-  translatePoe2ClassOrAscendancy,
-  validateBuildXml,
-} from "@pob4agents/core";
+import { GAME_ID, readStringOr, translatePoe2ClassOrAscendancy } from "@pob4agents/core";
 import { classifyImportInput, extractEquippedItemsFromXml } from "@pob4agents/importers";
 import { z } from "zod";
 import {
-  assertNotPoe1Xml,
   assertSafeBuildSource,
+  assertValidatedPoe2BuildXml,
   formatToolError,
   formatToolSuccess,
   McpGuardError,
@@ -130,15 +125,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           env: {},
           timeoutMs: config.requestTimeoutMs,
         });
-        assertNotPoe1Xml(resolved.xml);
-        const xmlBytes = Buffer.byteLength(resolved.xml, "utf8");
-        if (xmlBytes > cache.maxBuildXmlBytes) {
-          throw new McpGuardError(
-            "POE2-INVALID-ARGS",
-            `Build XML exceeds the ${cache.maxBuildXmlBytes} byte limit.`,
-          );
-        }
-        validateBuildXml(resolved.xml, { expectedGame: "poe2", sourceHint: "mcp_import" });
+        assertValidatedPoe2BuildXml(resolved.xml, cache.maxBuildXmlBytes, "mcp_import");
 
         const { loadResult, cached } = await enginePool.importBuild(
           resolved.code,
@@ -221,24 +208,26 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
     },
     async ({ build_id, overcap, chaos_floor, node_power }) => {
       try {
-        const cached = cache.get(ctx.auth.userId, build_id);
-        const result = await enginePool.withLoadedBuild(cached, async (worker) => {
-          const diag = await diagnoseBuild(worker, {
-            overcapTarget: overcap,
-            chaosFloor: chaos_floor,
-            includeNodePower: node_power,
-            engineDir: config.engineDir,
+        const result = await cache.withBuildLock(ctx.auth.userId, build_id, async () => {
+          const cached = cache.get(ctx.auth.userId, build_id);
+          return enginePool.withLoadedBuild(cached, async (worker) => {
+            const diag = await diagnoseBuild(worker, {
+              overcapTarget: overcap,
+              chaosFloor: chaos_floor,
+              includeNodePower: node_power,
+              engineDir: config.engineDir,
+            });
+            updateSlotRedTextGate(cached.redTextState, diag.redTextGate);
+            return appendRedTextGateWarningIfNeeded(
+              cached.redTextState,
+              diag.redTextGate,
+              undefined,
+              {
+                ...diag,
+                build_id: cached.buildId,
+              },
+            );
           });
-          updateSlotRedTextGate(cached.redTextState, diag.redTextGate);
-          return appendRedTextGateWarningIfNeeded(
-            cached.redTextState,
-            diag.redTextGate,
-            undefined,
-            {
-              ...diag,
-              build_id: cached.buildId,
-            },
-          );
         });
         return formatToolSuccess(result, config.maxResponseBytes);
       } catch (err) {
@@ -267,37 +256,37 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
     },
     async ({ build_id, view, slot }) => {
       try {
-        const cached = cache.get(ctx.auth.userId, build_id);
         if ((view === "uniques" || view === "item_ablate") && (!slot || slot.trim().length === 0)) {
           throw new McpGuardError(
             "POE2-INVALID-ARGS",
             `Parameter 'slot' is required when view='${view}'.`,
           );
         }
-        const result = await enginePool.withLoadedBuild(cached, async (worker) => {
-          switch (view) {
-            case "summary":
-              return buildSummary(worker);
-            case "items":
-              return inspectEquippedItems(worker);
-            case "skills":
-              return inspectSkillGroups(worker);
-            case "tree":
-              return inspectAllocatedTree(worker);
-            case "config":
-              return inspectBuildConfig(worker);
-            case "notes":
-              return extractBuildNotes(worker);
-            case "uniques":
-              return rankUniquesForBuild(worker, { slot: slot ?? "" });
-            case "item_ablate":
-              return ablateItemAffixes(worker, { slot: slot ?? "" });
-          }
+        const payload = await cache.withBuildLock(ctx.auth.userId, build_id, async () => {
+          const cached = cache.get(ctx.auth.userId, build_id);
+          const result = await enginePool.withLoadedBuild(cached, async (worker) => {
+            switch (view) {
+              case "summary":
+                return buildSummary(worker);
+              case "items":
+                return inspectEquippedItems(worker);
+              case "skills":
+                return inspectSkillGroups(worker);
+              case "tree":
+                return inspectAllocatedTree(worker);
+              case "config":
+                return inspectBuildConfig(worker);
+              case "notes":
+                return extractBuildNotes(worker);
+              case "uniques":
+                return rankUniquesForBuild(worker, { slot: slot ?? "" });
+              case "item_ablate":
+                return ablateItemAffixes(worker, { slot: slot ?? "" });
+            }
+          });
+          return { build_id: cached.buildId, view, ...result };
         });
-        return formatToolSuccess(
-          { build_id: cached.buildId, view, ...result },
-          config.maxResponseBytes,
-        );
+        return formatToolSuccess(payload, config.maxResponseBytes);
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

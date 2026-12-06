@@ -22,6 +22,7 @@ export {
   assertNoLocalFilePath,
   assertNotPoe1Xml,
   assertSafeBuildSource,
+  classifyErrorCode,
   formatToolSuccess,
   McpGuardError,
   sanitizeErrorMessage,

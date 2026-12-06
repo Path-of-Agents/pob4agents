@@ -4,13 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { isRecord, xmlToShareCode } from "@pob4agents/core";
+import { AppError, isRecord, xmlToShareCode } from "@pob4agents/core";
 import {
   assertNoCookiesOrSecrets,
   assertNoLocalFilePath,
   assertNotPoe1Xml,
   assertSafeBuildSource,
   BuildCacheStore,
+  classifyErrorCode,
   formatToolSuccess,
   loadMcpServerConfig,
   MAX_BUILD_XML_BYTES,
@@ -112,6 +113,46 @@ describe("MCP security guardrails", () => {
     assert.equal(
       parsedToolRes.tradeUrl,
       "https://www.pathofexile.com/trade2/search/poe2/Standard?q=abc",
+    );
+
+    // Embedded http(s) URLs inside prose/XML text are preserved while Windows/Unix host paths are redacted.
+    const mixedRes = formatToolSuccess(
+      {
+        notes: `Guide: https://pobb.in/abc123 and http://youtu.be/xyz plus https://example.com/home/docs vs ${secretHomePath}`,
+      },
+      4096,
+    );
+    const mixedBlock = mixedRes.content[0];
+    assert.ok(mixedBlock !== undefined && mixedBlock.type === "text");
+    assert.ok(mixedBlock.text.includes("https://pobb.in/abc123"));
+    assert.ok(mixedBlock.text.includes("http://youtu.be/xyz"));
+    assert.ok(mixedBlock.text.includes("https://example.com/home/docs"));
+    assert.ok(!mixedBlock.text.includes(["", "home", "alice"].join("/")));
+    assert.ok(mixedBlock.text.includes("<redacted-path>"));
+  });
+
+  it("classifies AppError client/bridge codes without falling through to POE2-INTERNAL-ERROR", () => {
+    assert.equal(
+      classifyErrorCode(new AppError("POE2-NO-OP", "NoOp", "no op")),
+      "POE2-INVALID-ARGS",
+    );
+    assert.equal(
+      classifyErrorCode(new AppError("POE2-INVALID-SLOT", "InvalidSlot", "bad slot")),
+      "POE2-INVALID-ARGS",
+    );
+    assert.equal(
+      classifyErrorCode(
+        new AppError("POE2-INVALID-CLIPBOARD", "InvalidClipboard", "bad clipboard"),
+      ),
+      "POE2-INVALID-ARGS",
+    );
+    assert.equal(
+      classifyErrorCode(new AppError("POE2-BRIDGE-ERROR", "BridgeError", "bridge down")),
+      "POE2-ENGINE-UNAVAILABLE",
+    );
+    assert.equal(
+      classifyErrorCode(new AppError("POE2-COOKIE-LEAK-BLOCK", "SecurityBlock", "cookie leak")),
+      "POE2-COOKIE-REJECTED",
     );
   });
 });

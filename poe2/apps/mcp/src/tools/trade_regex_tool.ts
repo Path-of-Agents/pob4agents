@@ -261,10 +261,11 @@ export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext
             }
             let derivedKeys: readonly string[] = [];
             if (args.build_id !== undefined) {
-              const cached = cache.get(ctx.auth.userId, args.build_id);
-              const summary = await enginePool.withLoadedBuild(cached, (worker) =>
-                buildSummary(worker),
-              );
+              const buildId = args.build_id;
+              const summary = await cache.withBuildLock(ctx.auth.userId, buildId, async () => {
+                const cached = cache.get(ctx.auth.userId, buildId);
+                return enginePool.withLoadedBuild(cached, (worker) => buildSummary(worker));
+              });
               derivedKeys = deriveWaystoneBricksForBuild(deriveProfileFromSummary(summary));
             }
             const avoidKeys = [...(args.avoid ?? []), ...derivedKeys];

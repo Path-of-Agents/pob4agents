@@ -96,4 +96,4 @@ Configure at least one upstream identity provider using your canonical `POB2_MCP
 1. Open your MCP client's remote server configuration (e.g., Gemini web MCP / custom connector settings).
 2. Enter the MCP endpoint URL: `https://mcp.example.com/mcp`.
 3. Select OAuth authentication; the client automatically discovers `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`, registers via CIMD or `/oauth/register`, and opens the GitHub/Google sign-in screen.
-4. Once authorized, invoke `poe2_import_build`, `poe2_diagnose_build`, `poe2_craft_and_item`, or `poe2_trade_and_regex` directly in chat.
+4. Once authorized, invoke `poe2_import_build`, `poe2_diagnose_build`, `poe2_inspect_build`, `poe2_what_if`, `poe2_export_build`, `poe2_ground`, `poe2_craft_and_item`, or `poe2_trade_and_regex` directly in chat.

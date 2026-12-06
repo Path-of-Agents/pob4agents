@@ -104,9 +104,35 @@ function parseStateFromXml(xml: string): StatefulWorkerState {
 
 export interface StatefulWorkerHooks {
   readonly redTextItems?: readonly Readonly<Record<string, unknown>>[] | undefined;
+  readonly failRedTextProbe?: (() => boolean) | undefined;
   readonly saveXmlOverride?: (() => string | undefined) | undefined;
   readonly exportCodeOverride?: (() => string | undefined) | undefined;
   readonly onImport?: (() => void) | undefined;
+  readonly mutateDelayMs?: number | undefined;
+}
+
+function computeMockBuildStats(state: StatefulWorkerState): Record<string, unknown> {
+  const baseDps = state.className === "Monk" ? 95_000 : 120_000;
+  const equipBonus = state.weaponText.includes("Storm Bow") ? 15_000 : 0;
+  const modBonus = state.customMods.length > 0 ? 25_000 : 0;
+  return {
+    stats: {
+      CombinedDPS: baseDps + equipBonus + modBonus,
+      TotalDPS: baseDps + equipBonus + modBonus,
+      TotalEHP: 22_000,
+      Life: 2400,
+      EnergyShield: 1100,
+      Mana: 800,
+      Spirit: 140,
+      SpiritUnreserved: 30,
+      FireResist: 75,
+      ColdResist: 75,
+      LightningResist: 75,
+      ChaosResist: 35,
+      Armour: 1200,
+      Evasion: 1800,
+    },
+  };
 }
 
 export function createStatefulTestWorker(
@@ -155,29 +181,8 @@ export function createStatefulTestWorker(
           pointsTotal: 120,
           ascUsed: 8,
         };
-      case "get_stats": {
-        const baseDps = state.className === "Monk" ? 95_000 : 120_000;
-        const equipBonus = state.weaponText.includes("Storm Bow") ? 15_000 : 0;
-        const modBonus = state.customMods.length > 0 ? 25_000 : 0;
-        return {
-          stats: {
-            CombinedDPS: baseDps + equipBonus + modBonus,
-            TotalDPS: baseDps + equipBonus + modBonus,
-            TotalEHP: 22_000,
-            Life: 2400,
-            EnergyShield: 1100,
-            Mana: 800,
-            Spirit: 140,
-            SpiritUnreserved: 30,
-            FireResist: 75,
-            ColdResist: 75,
-            LightningResist: 75,
-            ChaosResist: 35,
-            Armour: 1200,
-            Evasion: 1800,
-          },
-        };
-      }
+      case "get_stats":
+        return computeMockBuildStats(state);
       case "get_notes":
         return { text: state.notes };
       case "save_xml":
@@ -204,6 +209,9 @@ export function createStatefulTestWorker(
       case "list_skills":
         return { mainSocketGroup: 1, groups: [] };
       case "add_item": {
+        if (hooks.mutateDelayMs !== undefined && hooks.mutateDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, hooks.mutateDelayMs));
+        }
         const raw = readOptionalString(p, "raw");
         if (raw !== undefined) {
           state = { ...state, weaponText: raw };
@@ -211,12 +219,17 @@ export function createStatefulTestWorker(
         return { ok: true, id: 1 };
       }
       case "set_custom_mods": {
+        if (hooks.mutateDelayMs !== undefined && hooks.mutateDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, hooks.mutateDelayMs));
+        }
         const text = readOptionalString(p, "text");
         if (text !== undefined) {
           state = { ...state, customMods: text };
         }
         return { ok: true };
       }
+      case "set_alloc_mode":
+        return { ok: true, changed: true };
       case "cow_snapshot": {
         snapSeq += 1;
         const snapId = `snap-${snapSeq}`;
@@ -234,6 +247,9 @@ export function createStatefulTestWorker(
         snaps.delete(readOptionalString(p, "snapId") ?? "");
         return { ok: true };
       case "red_text_probe":
+        if (hooks.failRedTextProbe?.() === true) {
+          throw new Error("simulated red_text_probe failure");
+        }
         return {
           ascendClassName: state.ascendClassName,
           items: hooks.redTextItems ?? [],

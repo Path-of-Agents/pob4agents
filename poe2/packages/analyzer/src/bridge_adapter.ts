@@ -372,22 +372,17 @@ export async function exportBuildFromWorker(
   const requireWorkerExport = options.requireWorkerExport === true;
   const sourceHint = options.sourceHint ?? "slot_export";
 
-  let code = "";
+  const callExportMethod = (
+    method: "export_code" | "save_xml",
+  ): Promise<Record<string, unknown>> =>
+    requireWorkerExport ? caller.call(method, {}) : caller.call(method, {}).catch(() => ({}));
+
+  const codeRes = await callExportMethod("export_code");
+  let code = readNonBlankString(codeRes, "code") ?? "";
   let xml = "";
-  if (requireWorkerExport) {
-    const codeRes = await caller.call("export_code", {});
-    code = readNonBlankString(codeRes, "code") ?? "";
-    if (includeXml || code.length === 0) {
-      const xmlRes = await caller.call("save_xml", {});
-      xml = readNonBlankString(xmlRes, "xml") ?? "";
-    }
-  } else {
-    const codeRes = await caller.call("export_code", {}).catch(() => ({}));
-    code = readNonBlankString(codeRes, "code") ?? "";
-    if (includeXml || code.length === 0) {
-      const xmlRes = await caller.call("save_xml", {}).catch(() => ({}));
-      xml = readNonBlankString(xmlRes, "xml") ?? "";
-    }
+  if (includeXml || code.length === 0) {
+    const xmlRes = await callExportMethod("save_xml");
+    xml = readNonBlankString(xmlRes, "xml") ?? "";
   }
 
   if (code.length === 0 && xml.length === 0) {

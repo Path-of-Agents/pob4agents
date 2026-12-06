@@ -29,6 +29,7 @@ export interface CachedBuildRecord {
 export interface PutCachedBuildInput {
   readonly userId: string;
   readonly buildId?: string | undefined;
+  readonly expectedRevision?: number | undefined;
   readonly code: string;
   readonly xml: string;
   readonly buildInfo: Readonly<Record<string, unknown>>;
@@ -145,6 +146,7 @@ export class BuildCacheStore {
   private readonly maxTotalBytes: number;
   private readonly ttlMs: number;
   private readonly entries = new Map<string, CachedBuildRecord>();
+  private readonly buildLocks = new Map<string, Promise<void>>();
   private totalBytes = 0;
 
   constructor(options: BuildCacheStoreOptions) {
@@ -238,6 +240,30 @@ export class BuildCacheStore {
     return removed;
   }
 
+  /**
+   * Serialize operations targeting the same `(userId, buildId)` so concurrent commits, exports,
+   * and reads always observe the latest committed revision and never suffer lost updates.
+   */
+  async withBuildLock<T>(userId: string, buildId: string, fn: () => Promise<T>): Promise<T> {
+    const key = tenantKey(userId.trim(), buildId.trim());
+    const prev = this.buildLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => gate);
+    this.buildLocks.set(key, tail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.buildLocks.get(key) === tail) {
+        this.buildLocks.delete(key);
+      }
+    }
+  }
+
   put(input: PutCachedBuildInput): CachedBuildRecord {
     const nowMs = input.nowMs ?? Date.now();
     this.purgeExpired(nowMs);
@@ -261,6 +287,20 @@ export class BuildCacheStore {
     const buildId = customBuildId ?? `bld_${randomBytes(8).toString("hex")}`;
     const key = tenantKey(userId, buildId);
     const existing = this.entries.get(key);
+    if (input.expectedRevision !== undefined) {
+      if (existing === undefined) {
+        throw new McpGuardError(
+          "POE2-BUILD-NOT-FOUND",
+          "Build not found or expired before commit could be written back.",
+        );
+      }
+      if (existing.revision !== input.expectedRevision) {
+        throw new McpGuardError(
+          "POE2-INVALID-ARGS",
+          `Concurrent modification detected for build '${buildId}' (expected revision ${input.expectedRevision}, found ${existing.revision}).`,
+        );
+      }
+    }
     const revision = existing !== undefined ? existing.revision + 1 : 1;
     const createdAtMs = existing !== undefined ? existing.createdAtMs : nowMs;
     const contentHash = sha256Digest(input.xml);

@@ -330,4 +330,97 @@ describe("PoE2 MCP what_if commit write-back, export_build, tenant isolation, an
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("preserves http(s) URLs verbatim in exported XML with exact xmlBytes and serializes concurrent commits without lost updates", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-url-conc-"));
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id, { mutateDelayMs: 25 }),
+    });
+
+    try {
+      const notesWithUrls =
+        "Guide: https://pobb.in/example123\nVideo: http://youtu.be/xyz\nDocs: https://example.com/home/guide";
+      const xmlWithUrls = buildTestXml({
+        level: 94,
+        className: "Witch",
+        ascendClassName: "Infernalist",
+        classId: 1,
+        weaponText: "Rarity: RARE\nDoom Bow\nGemini Bow\nImplicits: 0\n+80 to maximum Life",
+        notes: notesWithUrls,
+      });
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: xmlWithUrls,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+
+      // Fire 2 concurrent commits (equip + custom_mods) and a concurrent export on the same (userId, buildId).
+      const [c1, c2, concExport] = await Promise.all([
+        callModernTool(server, "token-alice", "poe2_what_if", {
+          action: "equip",
+          build_id: buildId,
+          slot: "Weapon 1",
+          item_text: STORM_BOW_TEXT,
+          commit: true,
+        }),
+        callModernTool(server, "token-alice", "poe2_what_if", {
+          action: "config",
+          build_id: buildId,
+          custom_mods: "+20% more Damage",
+          commit: true,
+        }),
+        callModernTool(server, "token-alice", "poe2_export_build", {
+          build_id: buildId,
+          format: "xml",
+        }),
+      ]);
+      assert.equal(c1.isError, false);
+      assert.equal(c2.isError, false);
+      assert.equal(concExport.isError, false);
+      assert.deepEqual(
+        [Number(c1.payload.revision), Number(c2.payload.revision)].sort((a, b) => a - b),
+        [2, 3],
+      );
+
+      // Final export MUST contain BOTH committed mutations AND preserve all URLs verbatim with exact xmlBytes.
+      const finalExport = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "xml",
+      });
+      assert.equal(finalExport.isError, false);
+      assert.equal(finalExport.payload.revision, 3);
+      const finalXml = String(finalExport.payload.xml ?? "");
+      assert.equal(finalExport.payload.xmlBytes, Buffer.byteLength(finalXml, "utf8"));
+      assert.ok(finalXml.includes("Storm Bow"));
+      assert.ok(finalXml.includes("+20% more Damage"));
+      assert.ok(finalXml.includes("https://pobb.in/example123"));
+      assert.ok(finalXml.includes("http://youtu.be/xyz"));
+      assert.ok(finalXml.includes("https://example.com/home/guide"));
+      assert.ok(!finalXml.includes("<redacted-path>"));
+
+      // Re-import exported XML and confirm verified round-trip with URLs & both edits preserved.
+      const reimp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: finalXml,
+      });
+      assert.equal(reimp.isError, false);
+      const reimpId = String(reimp.payload.build_id ?? "");
+      const verifyDry = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "config",
+        build_id: reimpId,
+        custom_mods: "+5% more Damage",
+        commit: false,
+      });
+      assert.equal(verifyDry.isError, false);
+      assert.equal(verifyDry.payload.verified, true);
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

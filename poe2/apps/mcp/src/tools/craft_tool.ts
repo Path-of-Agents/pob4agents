@@ -119,11 +119,42 @@ const CRAFT_AND_ITEM_SCHEMA = z.discriminatedUnion("mode", [
 
 type CraftAndItemArgs = z.infer<typeof CRAFT_AND_ITEM_SCHEMA>;
 
+type LiveRankArgs = Extract<CraftAndItemArgs, { mode: "instill_rank" | "rune_rank" }>;
+
+async function executeLiveAugmentRank(
+  args: LiveRankArgs,
+  ctx: McpToolContext,
+  dataDir: string,
+): Promise<Record<string, unknown>> {
+  const { cache, enginePool } = ctx.services;
+  const catalog = loadRuneInstillCatalogFromDir(dataDir);
+  return cache.withBuildLock(ctx.auth.userId, args.build_id, async () => {
+    const cached = cache.get(ctx.auth.userId, args.build_id);
+    const report = await enginePool.withLoadedBuild(cached, (worker) =>
+      args.mode === "instill_rank"
+        ? evaluateInstillsLive(worker, {
+            catalog,
+            metric: args.metric ?? "CombinedDPS",
+            limit: args.limit ?? 10,
+            maxBudgetEx: args.max_budget_ex,
+          })
+        : evaluateRunesLive(worker, {
+            catalog,
+            slot: args.slot ?? "Weapon 1",
+            metric: args.metric ?? "CombinedDPS",
+            limit: args.limit ?? 10,
+            maxBudgetEx: args.max_budget_ex,
+          }),
+    );
+    return { ok: true, mode: args.mode, build_id: cached.buildId, ...report };
+  });
+}
+
 async function executeCraftAndItem(
   args: CraftAndItemArgs,
   ctx: McpToolContext,
 ): Promise<Record<string, unknown>> {
-  const { config, cache, enginePool } = ctx.services;
+  const { config } = ctx.services;
   const dataDir = resolveMcpAssetsDataDir(config);
 
   switch (args.mode) {
@@ -289,34 +320,9 @@ async function executeCraftAndItem(
       return { ...res, mode: args.mode };
     }
 
-    case "instill_rank": {
-      const cached = cache.get(ctx.auth.userId, args.build_id);
-      const catalog = loadRuneInstillCatalogFromDir(dataDir);
-      const report = await enginePool.withLoadedBuild(cached, (worker) =>
-        evaluateInstillsLive(worker, {
-          catalog,
-          metric: args.metric ?? "CombinedDPS",
-          limit: args.limit ?? 10,
-          maxBudgetEx: args.max_budget_ex,
-        }),
-      );
-      return { ok: true, mode: args.mode, build_id: cached.buildId, ...report };
-    }
-
-    case "rune_rank": {
-      const cached = cache.get(ctx.auth.userId, args.build_id);
-      const catalog = loadRuneInstillCatalogFromDir(dataDir);
-      const report = await enginePool.withLoadedBuild(cached, (worker) =>
-        evaluateRunesLive(worker, {
-          catalog,
-          slot: args.slot ?? "Weapon 1",
-          metric: args.metric ?? "CombinedDPS",
-          limit: args.limit ?? 10,
-          maxBudgetEx: args.max_budget_ex,
-        }),
-      );
-      return { ok: true, mode: args.mode, build_id: cached.buildId, ...report };
-    }
+    case "instill_rank":
+    case "rune_rank":
+      return executeLiveAugmentRank(args, ctx, dataDir);
   }
 }
 

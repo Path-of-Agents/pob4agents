@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { AppError, isRecord, redactSecrets } from "@pob4agents/core";
+import { AppError, isRecord, redactSecrets, validateBuildXml } from "@pob4agents/core";
 
 export type McpGuardErrorCode =
   | "POE2-PATH-REJECTED"
@@ -35,7 +35,29 @@ const COOKIE_OR_SECRET_RE =
   /\b(?:POESESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance)\b|(?:^|\s)(?:set-)?cookie\s*:/im;
 
 const HOST_PATH_SANITIZE_RE =
-  /(?:[a-zA-Z]:[/\\][^\s"'`<>|]+|\/(?:Users|home|root|var|etc|opt|srv|tmp|proc|mnt)\/[^\s"'`<>|]+|\\\\[^\s"'`<>|]+)/g;
+  /(?:(?<![a-zA-Z0-9_])[a-zA-Z]:(?:\\|\/(?!\/))[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:/])\/(?:Users|home|root|var|etc|opt|srv|tmp|proc|mnt)\/[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:])\\\\[^\s"'`<>|]+)/g;
+
+const CLIENT_INPUT_ERROR_CATEGORIES: ReadonlySet<string> = new Set([
+  "InvalidArgs",
+  "SchemaValidationError",
+  "NoOp",
+  "InvalidSlot",
+  "InvalidClipboard",
+  "InvalidField",
+  "InvalidSection",
+  "UnknownBase",
+  "UnknownTarget",
+  "CraftRuleViolation",
+  "InputTooLarge",
+  "LegacyPatchTrap",
+  "ImportError",
+]);
+
+const ENGINE_UNAVAILABLE_CATEGORIES: ReadonlySet<string> = new Set([
+  "EngineUnavailable",
+  "AssetMissing",
+  "BridgeError",
+]);
 
 export function assertNoLocalFilePath(rawValue: string, fieldName = "source"): void {
   const trimmed = rawValue.trim();
@@ -101,6 +123,23 @@ export function assertSafeTextInput(rawText: string, fieldName = "item_text"): v
   assertNotPoe1Xml(rawText);
 }
 
+export function assertValidatedPoe2BuildXml(
+  xml: string,
+  maxBuildXmlBytes: number,
+  sourceHint: string,
+): number {
+  assertNotPoe1Xml(xml);
+  const xmlBytes = Buffer.byteLength(xml, "utf8");
+  if (xmlBytes > maxBuildXmlBytes) {
+    throw new McpGuardError(
+      "POE2-INVALID-ARGS",
+      `Build XML exceeds the ${maxBuildXmlBytes} byte limit.`,
+    );
+  }
+  validateBuildXml(xml, { expectedGame: "poe2", sourceHint });
+  return xmlBytes;
+}
+
 export function sanitizeErrorMessage(err: unknown, maxChars = 400): string {
   const raw = err instanceof Error ? err.message : String(err);
   const redacted = redactSecrets(raw)
@@ -121,10 +160,18 @@ export function classifyErrorCode(err: unknown): McpGuardErrorCode {
     if (err.code === "POE2-CROSS-GAME-BLOCK" || err.category === "CrossGameBlock") {
       return "POE2-POE1-XML";
     }
-    if (err.category === "EngineUnavailable" || err.category === "AssetMissing") {
+    if (err.code === "POE2-COOKIE-LEAK-BLOCK") {
+      return "POE2-COOKIE-REJECTED";
+    }
+    if (err.code === "POE2-BRIDGE-ERROR" || ENGINE_UNAVAILABLE_CATEGORIES.has(err.category)) {
       return "POE2-ENGINE-UNAVAILABLE";
     }
-    if (err.category === "InvalidArgs" || err.category === "SchemaValidationError") {
+    if (
+      err.code === "POE2-NO-OP" ||
+      err.code === "POE2-INVALID-SLOT" ||
+      err.code === "POE2-INVALID-CLIPBOARD" ||
+      CLIENT_INPUT_ERROR_CATEGORIES.has(err.category)
+    ) {
       return "POE2-INVALID-ARGS";
     }
   }
