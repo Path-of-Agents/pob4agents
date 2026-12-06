@@ -37,6 +37,17 @@ const COOKIE_OR_SECRET_RE =
 const HOST_PATH_SANITIZE_RE =
   /(?:(?<![a-zA-Z0-9_])[a-zA-Z]:(?:\\|\/(?!\/))[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:/])\/(?:Users|home|root|var|etc|opt|srv|tmp|proc|mnt)\/[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:])\\\\[^\s"'`<>|]+)/g;
 
+const XML_URL_USERINFO_SECRET_RE = /:\/\/[^/@\s<>]+@/g;
+const XML_COOKIE_QUOTED_HEADER_RE = /(\bCookie["']\s*[:=]\s*["'])([^\r\n"'<>]+)/gi;
+const XML_COOKIE_PLAIN_HEADER_RE = /(\bCookie\s*:\s*)([^\r\n<>]+)/gi;
+const XML_COOKIE_PAIR_RE = /\b([A-Za-z0-9_.-]+)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/g;
+const XML_POESESSID_RE = /\b(POESESSID)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/gi;
+const XML_OTHER_COOKIE_SECRET_RE =
+  /\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/gi;
+const XML_AUTH_HEADER_RE =
+  /(\b(?:Authorization|Proxy-Authorization|X-PoB2?-Token)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s,;"'<>}]+/gi;
+const XML_BEARER_RE = /\bBearer\s+[^\s,;"'<>]+/gi;
+
 const CLIENT_INPUT_ERROR_CATEGORIES: ReadonlySet<string> = new Set([
   "InvalidArgs",
   "SchemaValidationError",
@@ -203,6 +214,36 @@ export function truncateUtf8Text(text: string, maxBytes: number): string {
   return `${text.slice(0, cutIndex)}${suffix}`;
 }
 
+/**
+ * Redact credentials, cookies, and bearer tokens inside XML text using XML-safe `[REDACTED]`
+ * placeholders (never `<REDACTED>`) and stopping before `<`/`>` so XML tags and attributes
+ * stay well-formed.
+ */
+export function redactSecretsForXml(xml: string): string {
+  if (xml.length === 0) {
+    return "";
+  }
+  const redactPairs = (body: string): string => body.replace(XML_COOKIE_PAIR_RE, "$1=[REDACTED]");
+  try {
+    return xml
+      .replace(XML_URL_USERINFO_SECRET_RE, "://***@")
+      .replace(
+        XML_COOKIE_QUOTED_HEADER_RE,
+        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
+      )
+      .replace(
+        XML_COOKIE_PLAIN_HEADER_RE,
+        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
+      )
+      .replace(XML_POESESSID_RE, "$1=[REDACTED]")
+      .replace(XML_OTHER_COOKIE_SECRET_RE, "$1=[REDACTED]")
+      .replace(XML_AUTH_HEADER_RE, "$1[REDACTED]")
+      .replace(XML_BEARER_RE, "Bearer [REDACTED]");
+  } catch {
+    return "[REDACTED]";
+  }
+}
+
 function sanitizeOutputString(raw: string): string {
   if (HTTP_URL_RE.test(raw)) {
     return redactSecrets(raw);
@@ -210,7 +251,7 @@ function sanitizeOutputString(raw: string): string {
   return redactSecrets(raw).replace(HOST_PATH_SANITIZE_RE, "<redacted-path>");
 }
 
-function sanitizeToolPayload(value: unknown, depth = 0): unknown {
+export function sanitizeToolPayload(value: unknown, depth = 0): unknown {
   if (depth > 16 || value === null || value === undefined) {
     return value;
   }

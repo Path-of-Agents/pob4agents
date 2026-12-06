@@ -19,6 +19,7 @@ import {
   sanitizeErrorMessage,
   truncateUtf8Text,
 } from "../src/index.js";
+import { redactSecretsForXml } from "../src/security.js";
 
 const SAMPLE_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',
@@ -124,11 +125,26 @@ describe("MCP security guardrails", () => {
     );
     const mixedBlock = mixedRes.content[0];
     assert.ok(mixedBlock !== undefined && mixedBlock.type === "text");
-    assert.ok(mixedBlock.text.includes("https://pobb.in/abc123"));
-    assert.ok(mixedBlock.text.includes("http://youtu.be/xyz"));
-    assert.ok(mixedBlock.text.includes("https://example.com/home/docs"));
-    assert.ok(!mixedBlock.text.includes(["", "home", "alice"].join("/")));
-    assert.ok(mixedBlock.text.includes("<redacted-path>"));
+    const parsedMixed: unknown = JSON.parse(mixedBlock.text);
+    assert.ok(isRecord(parsedMixed));
+    assert.equal(
+      parsedMixed.notes,
+      "Guide: https://pobb.in/abc123 and http://youtu.be/xyz plus https://example.com/home/docs vs <redacted-path>",
+    );
+  });
+
+  it("redacts secrets in XML using XML-safe [REDACTED] tokens without corrupting tags or attributes", () => {
+    const rawXml =
+      '<PathOfBuilding2><Notes>Bearer sample-token-123456\nCookie: POESESSID=deadbeef1234; sid=xyz\nhttps://user:pass@example.com/build\nhttps://pobb.in/ok123</Notes><Build level="94" className="Witch"/></PathOfBuilding2>';
+    const safeXml = redactSecretsForXml(rawXml);
+    assert.ok(!safeXml.includes("<REDACTED>"));
+    assert.ok(!safeXml.includes("sample-token-123456"));
+    assert.ok(!safeXml.includes("deadbeef1234"));
+    assert.ok(!safeXml.includes("user:pass"));
+    assert.equal(
+      safeXml,
+      '<PathOfBuilding2><Notes>Bearer [REDACTED]\nCookie: POESESSID=[REDACTED]; sid=[REDACTED]\nhttps://***@example.com/build\nhttps://pobb.in/ok123</Notes><Build level="94" className="Witch"/></PathOfBuilding2>',
+    );
   });
 
   it("classifies AppError client/bridge codes without falling through to POE2-INTERNAL-ERROR", () => {
@@ -309,6 +325,66 @@ describe("BuildCacheStore multi-tenant isolation, TTL, and dual-bound LRU", () =
           }),
         (err: unknown) => err instanceof McpGuardError && err.code === "POE2-INVALID-ARGS",
       );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("caps per-build lock queue depth with POE2-POOL-BUSY and recovers after in-flight work settles", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-cache-lock-"));
+    try {
+      const store = new BuildCacheStore({
+        dataDir: dir,
+        maxEntries: 10,
+        maxTotalBytes: 1024 * 1024,
+        ttlMs: 60_000,
+        maxLockQueueDepth: 1,
+      });
+
+      const order: string[] = [];
+      let releaseFirst!: () => void;
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let firstEntered!: () => void;
+      const firstStarted = new Promise<void>((resolve) => {
+        firstEntered = resolve;
+      });
+
+      const firstTask = store.withBuildLock("u1", "bld_busy", async () => {
+        order.push("first:start");
+        firstEntered();
+        await firstGate;
+        order.push("first:end");
+        return "first";
+      });
+      await firstStarted;
+
+      // Second caller occupies the single allowed waiting slot (maxLockQueueDepth=1).
+      const secondTask = store.withBuildLock("u1", "bld_busy", async () => {
+        order.push("second");
+        return "second";
+      });
+
+      // Third concurrent caller exceeds maxLockQueueDepth -> immediately rejected with POE2-POOL-BUSY.
+      await assert.rejects(
+        () => store.withBuildLock("u1", "bld_busy", async () => "third"),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-POOL-BUSY",
+      );
+
+      // Independent build_id is unaffected by bld_busy's lock queue.
+      const otherResult = await store.withBuildLock("u1", "bld_other", async () => "other");
+      assert.equal(otherResult, "other");
+
+      releaseFirst();
+      const [r1, r2] = await Promise.all([firstTask, secondTask]);
+      assert.equal(r1, "first");
+      assert.equal(r2, "second");
+      assert.deepEqual(order, ["first:start", "first:end", "second"]);
+
+      // Queue depth resets cleanly once in-flight tasks finish.
+      const recovered = await store.withBuildLock("u1", "bld_busy", async () => "recovered");
+      assert.equal(recovered, "recovered");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -4,6 +4,7 @@ import {
   ablateItemAffixes,
   appendRedTextGateWarningIfNeeded,
   buildSummary,
+  clearSlotRedTextGate,
   diagnoseBuild,
   extractBuildNotes,
   inspectAllocatedTree,
@@ -225,6 +226,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
               w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX),
             );
             if (probeDegraded) {
+              clearSlotRedTextGate(cached.redTextState);
               markSlotRedTextProbeDegraded(cached.redTextState);
             } else {
               updateSlotRedTextGate(cached.redTextState, diag.redTextGate);

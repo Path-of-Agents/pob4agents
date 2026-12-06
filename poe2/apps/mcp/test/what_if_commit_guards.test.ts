@@ -10,8 +10,10 @@ import {
   loadMcpServerConfig,
   MAX_BUILD_XML_BYTES,
   McpEnginePool,
+  McpGuardError,
   startMcpHttpServer,
 } from "../src/index.js";
+import { verifyPostMutationRedTextGate } from "../src/tools/what_if_export_tools.js";
 import {
   BUILD_A_XML,
   buildTestXml,
@@ -189,6 +191,151 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
       assert.equal(recoveredCommit.isError, false);
       assert.equal(recoveredCommit.payload.committed, true);
       assert.equal(recoveredCommit.payload.revision, 2);
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("invalidates a previously healthy gate when poe2_diagnose_build degrades and recovers once diagnose succeeds", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-diag-degrade-"));
+    let probeBroken = false;
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id, { failRedTextProbe: () => probeBroken }),
+    });
+
+    try {
+      // 1. Healthy import populates rev=1 gate.
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+      assert.equal(
+        server.services.cache.get(TENANT_A_ID, buildId).redTextState.redTextGate?.rev,
+        1,
+      );
+
+      // 2. Probe degrades -> poe2_diagnose_build invalidates old gate and marks degraded.
+      probeBroken = true;
+      const diagDegraded = await callModernTool(server, "token-alice", "poe2_diagnose_build", {
+        build_id: buildId,
+      });
+      assert.equal(diagDegraded.isError, false);
+      const degradedState = server.services.cache.get(TENANT_A_ID, buildId).redTextState;
+      assert.equal(degradedState.redTextGate, undefined);
+      assert.equal(degradedState.redTextProbeDegradedRev, 1);
+
+      // 3. commit=true is blocked by POE2-RED-TEXT-GATE instead of reusing stale healthy gate.
+      const blocked = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      assert.equal(blocked.isError, true);
+      assert.ok(isRecord(blocked.payload.error));
+      assert.equal(blocked.payload.error.code, "POE2-RED-TEXT-GATE");
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+      assert.ok(server.services.cache.get(TENANT_A_ID, buildId).xml.includes("Doom Bow"));
+
+      // 4. Probe recovers -> poe2_diagnose_build restores gate -> commit=true succeeds.
+      probeBroken = false;
+      const diagRecovered = await callModernTool(server, "token-alice", "poe2_diagnose_build", {
+        build_id: buildId,
+      });
+      assert.equal(diagRecovered.isError, false);
+      assert.equal(
+        server.services.cache.get(TENANT_A_ID, buildId).redTextState.redTextGate?.rev,
+        1,
+      );
+
+      const committed = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      assert.equal(committed.isError, false);
+      assert.equal(committed.payload.committed, true);
+      assert.equal(committed.payload.revision, 2);
+      assert.ok(server.services.cache.get(TENANT_A_ID, buildId).xml.includes("Storm Bow"));
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed before cache.put when post-mutation red_text_probe degrades or throws", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-post-degrade-"));
+    let probeBroken = false;
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id, { failRedTextProbe: () => probeBroken }),
+    });
+
+    try {
+      // Pre-mutation healthy import on rev=1.
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+
+      // Flip probe to degraded before commit so pre-mutation gate is cached-healthy while
+      // post-mutation refreshSlotRedTextGate receives probeOk=false.
+      probeBroken = true;
+      const postDegradedCommit = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      assert.equal(postDegradedCommit.isError, true);
+      assert.ok(isRecord(postDegradedCommit.payload.error));
+      assert.equal(postDegradedCommit.payload.error.code, "POE2-RED-TEXT-GATE");
+
+      // Cache revision and content must remain untouched at rev=1.
+      const unchanged = server.services.cache.get(TENANT_A_ID, buildId);
+      assert.equal(unchanged.revision, 1);
+      assert.ok(unchanged.xml.includes("Doom Bow"));
+      assert.ok(!unchanged.xml.includes("Storm Bow"));
+
+      // Subsequent export reloads clean baseline from cache (dirty worker slot was invalidated).
+      probeBroken = false;
+      const expAfterFail = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "xml",
+      });
+      assert.equal(expAfterFail.isError, false);
+      assert.equal(expAfterFail.payload.revision, 1);
+      assert.ok(String(expAfterFail.payload.xml).includes("Doom Bow"));
+      assert.ok(!String(expAfterFail.payload.xml).includes("Storm Bow"));
+
+      // Direct post-mutation throw path (non-McpGuardError from refreshSlotRedTextGate) also fails closed.
+      const fakeWorker = createStatefulTestWorker("post-throw-worker");
+      await assert.rejects(
+        () =>
+          verifyPostMutationRedTextGate(2, fakeWorker.analyzerWorker, async () => {
+            throw new Error("unexpected post-mutation probe exception");
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-RED-TEXT-GATE",
+      );
+      await fakeWorker.close();
     } finally {
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });

@@ -381,6 +381,7 @@ export async function startMcpHttpServer(
       maxEntries: config.cacheMaxEntries,
       maxTotalBytes: config.cacheMaxTotalBytes,
       ttlMs: config.cacheTtlMs,
+      maxLockQueueDepth: config.maxQueueDepth,
     });
   const enginePool =
     options.enginePool ??

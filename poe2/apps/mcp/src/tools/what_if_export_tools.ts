@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
+  type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
@@ -13,8 +14,10 @@ import {
   runWhatIf,
   type WhatIfMutationSpec,
 } from "@pob4agents/analyzer";
-import { GAME_ID, redactSecrets } from "@pob4agents/core";
+import { GAME_ID, xmlToShareCode } from "@pob4agents/core";
+import type { RedTextGateSummary } from "@pob4agents/schema";
 import { z } from "zod";
+import type { CachedBuildRecord } from "../runtime/build_cache.js";
 import {
   assertNoCookiesOrSecrets,
   assertNoLocalFilePath,
@@ -23,6 +26,8 @@ import {
   formatToolError,
   formatToolSuccess,
   McpGuardError,
+  redactSecretsForXml,
+  sanitizeToolPayload,
 } from "../security.js";
 import type { McpToolContext } from "./types.js";
 
@@ -184,6 +189,23 @@ function buildWhatIfSpec(args: WhatIfArgs): WhatIfMutationSpec {
   }
 }
 
+interface WhatIfCommitReceipt {
+  readonly build_id: string;
+  readonly action: WhatIfArgs["action"];
+  readonly revision: number;
+  readonly xmlBytes: number;
+  readonly verified: boolean;
+  readonly redTextGate: RedTextGateSummary | null;
+  readonly warnings: readonly string[];
+}
+
+interface WhatIfExecutionResult {
+  readonly verified: boolean;
+  readonly committed: boolean;
+  readonly payload: Record<string, unknown>;
+  readonly receipt?: WhatIfCommitReceipt | undefined;
+}
+
 function formatValidatedExportResult(
   payload: Readonly<Record<string, unknown>>,
   maxJsonBytes: number,
@@ -197,6 +219,225 @@ function formatValidatedExportResult(
   }
   return {
     content: [{ type: "text", text }],
+  };
+}
+
+function readStringWarnings(payload: Readonly<Record<string, unknown>>): string[] {
+  return Array.isArray(payload.warnings)
+    ? payload.warnings.filter((w): w is string => typeof w === "string")
+    : [];
+}
+
+function buildCompactCommitReceipt(
+  receipt: WhatIfCommitReceipt,
+  warnings: readonly string[],
+): Record<string, unknown> {
+  return {
+    ok: true,
+    build_id: receipt.build_id,
+    action: receipt.action,
+    committed: true,
+    revision: receipt.revision,
+    xmlBytes: receipt.xmlBytes,
+    verified: receipt.verified,
+    redTextGate: receipt.redTextGate,
+    warnings,
+    truncated: true,
+  };
+}
+
+function formatBoundedCommitResult(
+  payload: Readonly<Record<string, unknown>>,
+  receipt: WhatIfCommitReceipt,
+  maxResponseBytes: number,
+): CallToolResult {
+  const limit = Math.max(128, Math.trunc(maxResponseBytes));
+  const fullText = JSON.stringify(sanitizeToolPayload(payload));
+  if (Buffer.byteLength(fullText, "utf8") <= limit) {
+    return { content: [{ type: "text", text: fullText }] };
+  }
+
+  const sanitizedWarnings = readStringWarnings({
+    warnings: sanitizeToolPayload([...receipt.warnings]),
+  });
+  const compactAll = JSON.stringify(
+    sanitizeToolPayload(buildCompactCommitReceipt(receipt, sanitizedWarnings)),
+  );
+  if (Buffer.byteLength(compactAll, "utf8") <= limit) {
+    return { content: [{ type: "text", text: compactAll }] };
+  }
+
+  const fittedWarnings: string[] = [];
+  for (const warning of sanitizedWarnings) {
+    const candidate = JSON.stringify(
+      sanitizeToolPayload(buildCompactCommitReceipt(receipt, [...fittedWarnings, warning])),
+    );
+    if (Buffer.byteLength(candidate, "utf8") <= limit) {
+      fittedWarnings.push(warning);
+    } else {
+      break;
+    }
+  }
+  const text = JSON.stringify(
+    sanitizeToolPayload(buildCompactCommitReceipt(receipt, fittedWarnings)),
+  );
+  return { content: [{ type: "text", text }] };
+}
+
+/**
+ * Re-probe the mutated worker before `cache.put` and fail closed (`POE2-RED-TEXT-GATE`) whenever
+ * the post-mutation probe throws or degrades, leaving the prior cached revision untouched while
+ * `enginePool.withLoadedBuild` invalidates the dirty worker slot.
+ */
+export async function verifyPostMutationRedTextGate(
+  nextRev: number,
+  worker: AnalyzerWorker,
+  refreshFn: (
+    rec: RedTextGateSlotState,
+    w: AnalyzerWorker,
+  ) => Promise<unknown> = refreshSlotRedTextGate,
+): Promise<RedTextGateSlotState> {
+  const tempRedTextState: RedTextGateSlotState = { rev: nextRev };
+  let probeThrew = false;
+  try {
+    await refreshFn(tempRedTextState, worker);
+  } catch {
+    probeThrew = true;
+    markSlotRedTextProbeDegraded(tempRedTextState);
+  }
+
+  if (!worker.isAlive()) {
+    throw new McpGuardError(
+      "POE2-REQUEST-TIMEOUT",
+      "PoE2 engine lease ended before committed build could be written back.",
+    );
+  }
+
+  if (
+    probeThrew ||
+    tempRedTextState.redTextProbeDegradedRev === tempRedTextState.rev ||
+    tempRedTextState.redTextGate?.rev !== tempRedTextState.rev
+  ) {
+    throw new McpGuardError(
+      "POE2-RED-TEXT-GATE",
+      "[RED-TEXT-GATE] Cannot commit what_if because post-mutation red_text_probe degraded and the updated core red-text gate could not be verified. Retry once the probe recovers.",
+    );
+  }
+  return tempRedTextState;
+}
+
+/**
+ * Commit contract (aligned with the local CLI red-text gate):
+ * 1. Pre-mutation validates the current revision's red-text gate (blocking degraded or unacked builds).
+ * 2. Post-mutation probe degradation fails closed before `cache.put` so prior cache state is untouched.
+ * 3. If the mutation introduces new core red-text lines while the probe is healthy, the new revision
+ *    is written back, surfaced via `redTextGate` + `warnings`, and locked behind the new `gateKey`
+ *    for subsequent commits (avoiding pre/post gateKey deadlock).
+ */
+async function executeCommittedWhatIf(
+  ctx: McpToolContext,
+  cached: CachedBuildRecord,
+  worker: AnalyzerWorker,
+  args: WhatIfArgs,
+  spec: WhatIfMutationSpec,
+  gate: RedTextGateSummary,
+): Promise<WhatIfExecutionResult> {
+  const { cache } = ctx.services;
+  if (
+    cached.redTextState.redTextProbeDegradedRev === cached.redTextState.rev ||
+    cached.redTextState.redTextGate?.rev !== cached.redTextState.rev
+  ) {
+    throw new McpGuardError(
+      "POE2-RED-TEXT-GATE",
+      "[RED-TEXT-GATE] Cannot commit what_if because red_text_probe degraded and the core red-text gate could not be verified. Retry or run poe2_diagnose_build once the probe recovers.",
+    );
+  }
+  if (gate.required && gate.gateKey !== null) {
+    const providedAck = args.red_text_ack?.trim();
+    if (providedAck !== gate.gateKey) {
+      throw new McpGuardError(
+        "POE2-RED-TEXT-GATE",
+        `[RED-TEXT-GATE] Cannot commit what_if while ${gate.coreCount} core red-text lines are unconfirmed (gateKey=${gate.gateKey}). Pass red_text_ack='${gate.gateKey}' ONLY after explicit user confirmation; never auto-fill.`,
+      );
+    }
+  }
+
+  const sim = await runWhatIf(worker, spec, { apply: true, verifyRestore: true });
+  const exported = await exportBuildFromWorker(worker, {
+    includeXml: true,
+    requireWorkerExport: true,
+    sourceHint: "mcp_what_if_commit",
+  });
+  const xml = exported.xml ?? "";
+  if (xml.length === 0 || exported.code.length === 0) {
+    throw new McpGuardError(
+      "POE2-INTERNAL-ERROR",
+      "Committed what_if mutation produced an empty build export.",
+    );
+  }
+  assertValidatedPoe2BuildXml(xml, cache.maxBuildXmlBytes, "mcp_what_if_commit");
+  const decodedCodePair = ensureCodeAndXml(exported.code);
+  assertValidatedPoe2BuildXml(decodedCodePair.xml, cache.maxBuildXmlBytes, "mcp_what_if_commit");
+
+  const parsedInfo = parseBuildInfoFromXml(xml);
+  const workerInfo = await worker.call("get_build_info", {}).catch((err: unknown) => {
+    if (err instanceof McpGuardError) {
+      throw err;
+    }
+    return {};
+  });
+  const mergedBuildInfo: Record<string, unknown> = {
+    ...cached.buildInfo,
+    ...parsedInfo,
+    ...workerInfo,
+  };
+
+  const tempRedTextState = await verifyPostMutationRedTextGate(cached.revision + 1, worker);
+
+  const updated = cache.put({
+    userId: ctx.auth.userId,
+    buildId: cached.buildId,
+    expectedRevision: cached.revision,
+    code: decodedCodePair.code,
+    xml,
+    buildInfo: mergedBuildInfo,
+    sourceKind: cached.sourceKind,
+    sourceLabel: cached.sourceLabel,
+  });
+  Object.assign(updated.redTextState, tempRedTextState);
+  const postGate = updated.redTextState.redTextGate?.summary;
+  if (postGate !== undefined) {
+    recordSlotRedTextAck(updated.redTextState, postGate, args.red_text_ack);
+  }
+
+  const payload = appendRedTextGateWarningIfNeeded(
+    updated.redTextState,
+    postGate ?? { required: false, coreCount: 0, gateKey: null },
+    args.red_text_ack,
+    {
+      ...sim,
+      build_id: updated.buildId,
+      action: args.action,
+      committed: true,
+      revision: updated.revision,
+      xmlBytes: updated.xmlBytes,
+      buildInfo: updated.buildInfo,
+      redTextGate: postGate ?? null,
+    },
+  );
+  return {
+    verified: sim.verified,
+    committed: true,
+    payload,
+    receipt: {
+      build_id: updated.buildId,
+      action: args.action,
+      revision: updated.revision,
+      xmlBytes: updated.xmlBytes,
+      verified: sim.verified,
+      redTextGate: postGate ?? null,
+      warnings: readStringWarnings(payload),
+    },
   };
 }
 
@@ -226,7 +467,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
           const cached = cache.get(ctx.auth.userId, args.build_id);
           return enginePool.withLoadedBuild(
             cached,
-            async (worker) => {
+            async (worker): Promise<WhatIfExecutionResult> => {
               const gate = await ensureSlotRedTextGate(cached.redTextState, worker);
               if (!commit) {
                 const sim = await runWhatIf(worker, spec, { apply: false, verifyRestore: true });
@@ -247,109 +488,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
                   ),
                 };
               }
-
-              if (
-                cached.redTextState.redTextProbeDegradedRev === cached.redTextState.rev ||
-                cached.redTextState.redTextGate?.rev !== cached.redTextState.rev
-              ) {
-                throw new McpGuardError(
-                  "POE2-RED-TEXT-GATE",
-                  "[RED-TEXT-GATE] Cannot commit what_if because red_text_probe degraded and the core red-text gate could not be verified. Retry or run poe2_diagnose_build once the probe recovers.",
-                );
-              }
-              if (gate.required && gate.gateKey !== null) {
-                const providedAck = args.red_text_ack?.trim();
-                if (providedAck !== gate.gateKey) {
-                  throw new McpGuardError(
-                    "POE2-RED-TEXT-GATE",
-                    `[RED-TEXT-GATE] Cannot commit what_if while ${gate.coreCount} core red-text lines are unconfirmed (gateKey=${gate.gateKey}). Pass red_text_ack='${gate.gateKey}' ONLY after explicit user confirmation; never auto-fill.`,
-                  );
-                }
-              }
-
-              const sim = await runWhatIf(worker, spec, { apply: true, verifyRestore: true });
-              const exported = await exportBuildFromWorker(worker, {
-                includeXml: true,
-                requireWorkerExport: true,
-                sourceHint: "mcp_what_if_commit",
-              });
-              const xml = exported.xml ?? "";
-              if (xml.length === 0 || exported.code.length === 0) {
-                throw new McpGuardError(
-                  "POE2-INTERNAL-ERROR",
-                  "Committed what_if mutation produced an empty build export.",
-                );
-              }
-              assertValidatedPoe2BuildXml(xml, cache.maxBuildXmlBytes, "mcp_what_if_commit");
-              const decodedCodePair = ensureCodeAndXml(exported.code);
-              assertValidatedPoe2BuildXml(
-                decodedCodePair.xml,
-                cache.maxBuildXmlBytes,
-                "mcp_what_if_commit",
-              );
-
-              const parsedInfo = parseBuildInfoFromXml(xml);
-              const workerInfo = await worker.call("get_build_info", {}).catch((err: unknown) => {
-                if (err instanceof McpGuardError) {
-                  throw err;
-                }
-                return {};
-              });
-              const mergedBuildInfo: Record<string, unknown> = {
-                ...cached.buildInfo,
-                ...parsedInfo,
-                ...workerInfo,
-              };
-
-              const tempRedTextState: RedTextGateSlotState = { rev: cached.revision + 1 };
-              try {
-                await refreshSlotRedTextGate(tempRedTextState, worker);
-              } catch (probeErr) {
-                if (probeErr instanceof McpGuardError) {
-                  throw probeErr;
-                }
-                markSlotRedTextProbeDegraded(tempRedTextState);
-              }
-
-              if (!worker.isAlive()) {
-                throw new McpGuardError(
-                  "POE2-REQUEST-TIMEOUT",
-                  "PoE2 engine lease ended before committed build could be written back.",
-                );
-              }
-
-              const updated = cache.put({
-                userId: ctx.auth.userId,
-                buildId: cached.buildId,
-                expectedRevision: cached.revision,
-                code: decodedCodePair.code,
-                xml,
-                buildInfo: mergedBuildInfo,
-                sourceKind: cached.sourceKind,
-                sourceLabel: cached.sourceLabel,
-              });
-              Object.assign(updated.redTextState, tempRedTextState);
-              const postGate = updated.redTextState.redTextGate?.summary;
-              if (postGate !== undefined) {
-                recordSlotRedTextAck(updated.redTextState, postGate, args.red_text_ack);
-              }
-
-              const payload = appendRedTextGateWarningIfNeeded(
-                updated.redTextState,
-                postGate ?? { required: false, coreCount: 0, gateKey: null },
-                args.red_text_ack,
-                {
-                  ...sim,
-                  build_id: updated.buildId,
-                  action: args.action,
-                  committed: true,
-                  revision: updated.revision,
-                  xmlBytes: updated.xmlBytes,
-                  buildInfo: updated.buildInfo,
-                  redTextGate: postGate ?? null,
-                },
-              );
-              return { verified: sim.verified, committed: true, payload };
+              return executeCommittedWhatIf(ctx, cached, worker, args, spec, gate);
             },
             {
               invalidateAfter: commit,
@@ -357,6 +496,9 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
             },
           );
         });
+        if (result.committed && result.receipt !== undefined) {
+          return formatBoundedCommitResult(result.payload, result.receipt, config.maxResponseBytes);
+        }
         return formatToolSuccess(result.payload, config.maxResponseBytes);
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
@@ -365,6 +507,11 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
   );
 }
 
+/**
+ * Export contract: `poe2_export_build` returns the current tenant's own build source with XML-safe
+ * credential/cookie redaction only (`[REDACTED]`), intentionally skipping host-path rewriting so
+ * `<Notes>` links and verbatim user build metadata stay intact.
+ */
 function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
   const { config, cache, enginePool } = ctx.services;
 
@@ -404,7 +551,7 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
           );
 
           if (includeXml) {
-            const safeXml = redactSecrets(exported.xml ?? "");
+            const safeXml = redactSecretsForXml(exported.xml ?? "");
             const xmlBytes = assertValidatedPoe2BuildXml(
               safeXml,
               cache.maxBuildXmlBytes,
@@ -425,7 +572,12 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
           }
 
           const validatedPair = ensureCodeAndXml(exported.code);
-          assertValidatedPoe2BuildXml(validatedPair.xml, cache.maxBuildXmlBytes, "mcp_export");
+          const safeDecodedXml = redactSecretsForXml(validatedPair.xml);
+          assertValidatedPoe2BuildXml(safeDecodedXml, cache.maxBuildXmlBytes, "mcp_export");
+          const safeCode =
+            safeDecodedXml === validatedPair.xml
+              ? validatedPair.code
+              : xmlToShareCode(safeDecodedXml);
           return formatValidatedExportResult(
             {
               ok: true,
@@ -433,8 +585,8 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
               build_id: cached.buildId,
               revision: cached.revision,
               format: "code",
-              code: validatedPair.code,
-              codeBytes: Buffer.byteLength(validatedPair.code, "utf8"),
+              code: safeCode,
+              codeBytes: Buffer.byteLength(safeCode, "utf8"),
             },
             maxExportJsonBytes,
           );

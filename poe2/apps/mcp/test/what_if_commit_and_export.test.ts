@@ -399,9 +399,9 @@ describe("PoE2 MCP what_if commit write-back, export_build, tenant isolation, an
       assert.equal(finalExport.payload.xmlBytes, Buffer.byteLength(finalXml, "utf8"));
       assert.ok(finalXml.includes("Storm Bow"));
       assert.ok(finalXml.includes("+20% more Damage"));
-      assert.ok(finalXml.includes("https://pobb.in/example123"));
-      assert.ok(finalXml.includes("http://youtu.be/xyz"));
-      assert.ok(finalXml.includes("https://example.com/home/guide"));
+      const notesMatch = /<Notes>([\s\S]*?)<\/Notes>/.exec(finalXml);
+      assert.ok(notesMatch !== null);
+      assert.equal(notesMatch[1], notesWithUrls);
       assert.ok(!finalXml.includes("<redacted-path>"));
 
       // Re-import exported XML and confirm verified round-trip with URLs & both edits preserved.
@@ -418,6 +418,133 @@ describe("PoE2 MCP what_if commit write-back, export_build, tenant isolation, an
       });
       assert.equal(verifyDry.isError, false);
       assert.equal(verifyDry.payload.verified, true);
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("redacts Bearer tokens in exported XML and share codes with XML-safe [REDACTED] and allows clean re-import", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-xml-redact-"));
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+
+    try {
+      const xmlWithBearer = buildTestXml({
+        level: 94,
+        className: "Witch",
+        ascendClassName: "Infernalist",
+        classId: 1,
+        weaponText: STORM_BOW_TEXT,
+        notes: "Auth note: Bearer sample-token-123456",
+      });
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: xmlWithBearer,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+
+      const expXml = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "xml",
+      });
+      assert.equal(expXml.isError, false);
+      const safeXml = String(expXml.payload.xml ?? "");
+      assert.ok(!safeXml.includes("<REDACTED>"));
+      assert.ok(!safeXml.includes("sample-token-123456"));
+      const notesMatch = /<Notes>([\s\S]*?)<\/Notes>/.exec(safeXml);
+      assert.ok(notesMatch !== null);
+      assert.equal(notesMatch[1], "Auth note: Bearer [REDACTED]");
+
+      // Re-importing the redacted XML succeeds cleanly.
+      const reimpXml = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: safeXml,
+      });
+      assert.equal(reimpXml.isError, false);
+
+      // Code export applies the same XML-safe redaction before encoding.
+      const expCode = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "code",
+      });
+      assert.equal(expCode.isError, false);
+      const decodedFromCode = shareCodeToXml(String(expCode.payload.code ?? ""));
+      assert.ok(!decodedFromCode.includes("<REDACTED>"));
+      assert.ok(!decodedFromCode.includes("sample-token-123456"));
+      const codeNotesMatch = /<Notes>([\s\S]*?)<\/Notes>/.exec(decodedFromCode);
+      assert.ok(codeNotesMatch !== null);
+      assert.equal(codeNotesMatch[1], "Auth note: Bearer [REDACTED]");
+
+      const reimpCode = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: String(expCode.payload.code ?? ""),
+      });
+      assert.equal(reimpCode.isError, false);
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns a compact valid JSON commit receipt when full commit payload exceeds maxResponseBytes", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-compact-receipt-"));
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1, maxResponseBytes: 512 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+
+    try {
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      // With maxResponseBytes=512, import response may be truncated; read build_id from cache.
+      const cacheFiles = fs.readdirSync(path.join(dir, "builds"));
+      assert.equal(cacheFiles.length, 1);
+      const rawCache: unknown = JSON.parse(
+        fs.readFileSync(path.join(dir, "builds", cacheFiles[0] ?? ""), "utf8"),
+      );
+      assert.ok(isRecord(rawCache));
+      const buildId = String(rawCache.buildId ?? "");
+      assert.ok(buildId.startsWith("bld_"));
+
+      const committed = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      assert.equal(committed.isError, false);
+      assert.equal(committed.payload.rawText, undefined);
+      assert.equal(committed.payload.ok, true);
+      assert.equal(committed.payload.build_id, buildId);
+      assert.equal(committed.payload.action, "equip");
+      assert.equal(committed.payload.committed, true);
+      assert.equal(committed.payload.revision, 2);
+      assert.equal(committed.payload.verified, true);
+      assert.equal(committed.payload.truncated, true);
+      assert.ok(typeof committed.payload.xmlBytes === "number" && committed.payload.xmlBytes > 0);
+      assert.ok(isRecord(committed.payload.redTextGate));
+      assert.ok(Array.isArray(committed.payload.warnings));
+
+      // Verify raw JSON text stays within the configured maxResponseBytes budget.
+      const rpcResult = committed.rawRpc.result;
+      assert.ok(isRecord(rpcResult) && Array.isArray(rpcResult.content));
+      const firstBlock = rpcResult.content[0];
+      assert.ok(isRecord(firstBlock) && typeof firstBlock.text === "string");
+      assert.ok(Buffer.byteLength(firstBlock.text, "utf8") <= 512);
     } finally {
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });

@@ -8,6 +8,7 @@ import { atomicWriteFile } from "@pob4agents/updater";
 import { McpGuardError } from "../security.js";
 
 export const MAX_BUILD_XML_BYTES = 2 * 1024 * 1024;
+export const DEFAULT_MAX_LOCK_QUEUE_DEPTH = 16 as const;
 
 export interface CachedBuildRecord {
   readonly userId: string;
@@ -43,6 +44,7 @@ export interface BuildCacheStoreOptions {
   readonly maxEntries: number;
   readonly maxTotalBytes: number;
   readonly ttlMs: number;
+  readonly maxLockQueueDepth?: number | undefined;
 }
 
 export interface BuildCacheStats {
@@ -145,8 +147,10 @@ export class BuildCacheStore {
   private readonly maxEntries: number;
   private readonly maxTotalBytes: number;
   private readonly ttlMs: number;
+  private readonly maxLockQueueDepth: number;
   private readonly entries = new Map<string, CachedBuildRecord>();
   private readonly buildLocks = new Map<string, Promise<void>>();
+  private readonly buildLockDepths = new Map<string, number>();
   private totalBytes = 0;
 
   constructor(options: BuildCacheStoreOptions) {
@@ -154,6 +158,10 @@ export class BuildCacheStore {
     this.maxEntries = Math.max(1, Math.trunc(options.maxEntries));
     this.maxTotalBytes = Math.max(1024, Math.trunc(options.maxTotalBytes));
     this.ttlMs = Math.max(1000, Math.trunc(options.ttlMs));
+    this.maxLockQueueDepth = Math.max(
+      0,
+      Math.trunc(options.maxLockQueueDepth ?? DEFAULT_MAX_LOCK_QUEUE_DEPTH),
+    );
     this.hydrateFromDisk(Date.now());
   }
 
@@ -241,11 +249,21 @@ export class BuildCacheStore {
   }
 
   /**
-   * Serialize operations targeting the same `(userId, buildId)` so concurrent commits, exports,
-   * and reads always observe the latest committed revision and never suffer lost updates.
+   * Serialize operations targeting the same `(userId, buildId)` with a bounded per-build wait
+   * queue (`maxLockQueueDepth`) so concurrent commits, exports, and reads observe the latest
+   * committed revision without lost updates or unbounded queue bypass of engine pool limits.
    */
   async withBuildLock<T>(userId: string, buildId: string, fn: () => Promise<T>): Promise<T> {
     const key = tenantKey(userId.trim(), buildId.trim());
+    const currentDepth = this.buildLockDepths.get(key) ?? 0;
+    if (currentDepth >= 1 + this.maxLockQueueDepth) {
+      throw new McpGuardError(
+        "POE2-POOL-BUSY",
+        `Too many concurrent requests queued for this build (queued=${Math.max(0, currentDepth - 1)}/${this.maxLockQueueDepth}); retry shortly.`,
+      );
+    }
+    this.buildLockDepths.set(key, currentDepth + 1);
+
     const prev = this.buildLocks.get(key) ?? Promise.resolve();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -253,13 +271,19 @@ export class BuildCacheStore {
     });
     const tail = prev.then(() => gate);
     this.buildLocks.set(key, tail);
-    await prev;
     try {
+      await prev;
       return await fn();
     } finally {
       release();
       if (this.buildLocks.get(key) === tail) {
         this.buildLocks.delete(key);
+      }
+      const remaining = (this.buildLockDepths.get(key) ?? 1) - 1;
+      if (remaining <= 0) {
+        this.buildLockDepths.delete(key);
+      } else {
+        this.buildLockDepths.set(key, remaining);
       }
     }
   }

@@ -27,6 +27,11 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
   7. `poe2_craft_and_item`
   8. `poe2_trade_and_regex`
 
+### Commit & Export Contracts
+
+- **`poe2_export_build` verbatim tenant export**: Returns the current tenant's own build source with XML-safe credential and cookie redaction (`[REDACTED]`), intentionally preserving host-path-like text and `<Notes>` URLs verbatim rather than rewriting paths.
+- **`poe2_what_if(commit: true)` red-text gate parity**: Aligns with the local CLI contract—pre-mutation validates the current revision's red-text gate, and post-mutation probe degradation fails closed (`POE2-RED-TEXT-GATE`) before `cache.put` so the prior cache revision remains intact. When a mutation introduces new core red-text lines while the probe is healthy, the new revision is persisted, surfaced via `redTextGate` + `warnings`, and locked behind the new `gateKey` for subsequent commits (avoiding pre/post `gateKey` deadlock).
+
 ## Environment Variables
 
 | Variable | Default | Description |
