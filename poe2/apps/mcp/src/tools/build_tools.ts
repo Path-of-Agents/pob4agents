@@ -10,8 +10,10 @@ import {
   inspectBuildConfig,
   inspectEquippedItems,
   inspectSkillGroups,
+  markSlotRedTextProbeDegraded,
   mergeUniqueWarnings,
   parseBuildInfoFromXml,
+  RED_TEXT_PROBE_DEGRADED_PREFIX,
   rankUniquesForBuild,
   resolveFullPoe2BuildSource,
   updateSlotRedTextGate,
@@ -20,6 +22,7 @@ import { GAME_ID, readStringOr, translatePoe2ClassOrAscendancy } from "@pob4agen
 import { classifyImportInput, extractEquippedItemsFromXml } from "@pob4agents/importers";
 import { z } from "zod";
 import {
+  assertNoCookiesOrSecrets,
   assertSafeBuildSource,
   assertValidatedPoe2BuildXml,
   formatToolError,
@@ -125,6 +128,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           env: {},
           timeoutMs: config.requestTimeoutMs,
         });
+        assertNoCookiesOrSecrets(resolved.xml, "source");
         assertValidatedPoe2BuildXml(resolved.xml, cache.maxBuildXmlBytes, "mcp_import");
 
         const { loadResult, cached } = await enginePool.importBuild(
@@ -217,7 +221,14 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
               includeNodePower: node_power,
               engineDir: config.engineDir,
             });
-            updateSlotRedTextGate(cached.redTextState, diag.redTextGate);
+            const probeDegraded = diag.audit.warnings.some((w) =>
+              w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX),
+            );
+            if (probeDegraded) {
+              markSlotRedTextProbeDegraded(cached.redTextState);
+            } else {
+              updateSlotRedTextGate(cached.redTextState, diag.redTextGate);
+            }
             return appendRedTextGateWarningIfNeeded(
               cached.redTextState,
               diag.redTextGate,

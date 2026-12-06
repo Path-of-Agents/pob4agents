@@ -142,7 +142,13 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
       assert.equal(imp.isError, false);
       const buildId = String(imp.payload.build_id ?? "");
 
-      // Degraded probe -> commit=true fails closed with POE2-RED-TEXT-GATE, cache untouched.
+      // Calling poe2_diagnose_build while probe is degraded MUST NOT clear probe-degraded state.
+      const diagDegraded = await callModernTool(server, "token-alice", "poe2_diagnose_build", {
+        build_id: buildId,
+      });
+      assert.equal(diagDegraded.isError, false);
+
+      // Degraded probe -> commit=true still fails closed with POE2-RED-TEXT-GATE, cache untouched.
       const blockedDegraded = await callModernTool(server, "token-alice", "poe2_what_if", {
         action: "equip",
         build_id: buildId,
@@ -167,8 +173,12 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
       assert.equal(dryDegraded.isError, false);
       assert.equal(dryDegraded.payload.committed, false);
 
-      // Once probe recovers, commit=true succeeds cleanly.
+      // Once probe recovers, re-diagnosing clears degraded state and commit=true succeeds cleanly.
       probeBroken = false;
+      const diagRecovered = await callModernTool(server, "token-alice", "poe2_diagnose_build", {
+        build_id: buildId,
+      });
+      assert.equal(diagRecovered.isError, false);
       const recoveredCommit = await callModernTool(server, "token-alice", "poe2_what_if", {
         action: "equip",
         build_id: buildId,
@@ -294,6 +304,44 @@ describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", (
       });
       assert.equal(allocModeOnlyTree.isError, false);
       assert.equal(allocModeOnlyTree.payload.applied, false);
+
+      // 2d. action='config' rejects config_key without config_value; import rejects cookies inside decoded share codes; export trims code.
+      const configMissingVal = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "config",
+        build_id: buildId,
+        config_key: "enemyIsBoss",
+      });
+      assert.equal(configMissingVal.isError, true);
+      assert.ok(isRecord(configMissingVal.payload.error));
+      assert.equal(configMissingVal.payload.error.code, "POE2-INVALID-ARGS");
+
+      const cookieXmlCode = xmlToShareCode(
+        buildTestXml({
+          level: 94,
+          className: "Witch",
+          ascendClassName: "Infernalist",
+          classId: 1,
+          weaponText: STORM_BOW_TEXT,
+          notes: "leaked POESESSID=deadbeef1234567890",
+        }),
+      );
+      const cookieShareImport = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: cookieXmlCode,
+      });
+      assert.equal(cookieShareImport.isError, true);
+      assert.ok(isRecord(cookieShareImport.payload.error));
+      assert.equal(cookieShareImport.payload.error.code, "POE2-COOKIE-REJECTED");
+
+      forcedExportCode = `  ${xmlToShareCode(BUILD_A_XML)}\n`;
+      const trimmedExport = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "code",
+      });
+      forcedExportCode = undefined;
+      assert.equal(trimmedExport.isError, false);
+      const exportedTrimmedCode = String(trimmedExport.payload.code ?? "");
+      assert.equal(exportedTrimmedCode, exportedTrimmedCode.trim());
+      assert.equal(trimmedExport.payload.codeBytes, Buffer.byteLength(exportedTrimmedCode, "utf8"));
 
       // 3. Export rejects local paths, cookies, and unknown output_path keys.
       for (const badPath of [

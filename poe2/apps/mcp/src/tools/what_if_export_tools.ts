@@ -146,6 +146,18 @@ function buildWhatIfSpec(args: WhatIfArgs): WhatIfMutationSpec {
       };
     }
     case "config":
+      if (args.config_key !== undefined && args.config_value === undefined) {
+        throw new McpGuardError(
+          "POE2-INVALID-ARGS",
+          "what_if action='config' with config_key requires config_value.",
+        );
+      }
+      if (args.config_value !== undefined && args.config_key === undefined) {
+        throw new McpGuardError(
+          "POE2-INVALID-ARGS",
+          "what_if action='config' with config_value requires config_key.",
+        );
+      }
       if (args.config_key !== undefined) {
         assertSafeTextInput(args.config_key, "config_key");
       }
@@ -310,7 +322,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
                 userId: ctx.auth.userId,
                 buildId: cached.buildId,
                 expectedRevision: cached.revision,
-                code: exported.code,
+                code: decodedCodePair.code,
                 xml,
                 buildInfo: mergedBuildInfo,
                 sourceKind: cached.sourceKind,
@@ -421,8 +433,8 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
               build_id: cached.buildId,
               revision: cached.revision,
               format: "code",
-              code: exported.code,
-              codeBytes: Buffer.byteLength(exported.code, "utf8"),
+              code: validatedPair.code,
+              codeBytes: Buffer.byteLength(validatedPair.code, "utf8"),
             },
             maxExportJsonBytes,
           );
