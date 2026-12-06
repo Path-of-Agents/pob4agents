@@ -1,0 +1,35 @@
+[Unit]
+Description=PoE2 Remote MCP Server (pob2-mcp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pob2mcp
+Group=pob2mcp
+StateDirectory=pob2-mcp
+WorkingDirectory=/opt/pob4agents/poe2
+Environment=NODE_ENV=production
+Environment=PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+Environment=POB2_RUNTIME_DIR=/var/lib/pob2-mcp/runtime
+EnvironmentFile=/etc/pob2-mcp/env
+ExecStart=/opt/node/bin/node /opt/pob4agents/poe2/apps/mcp/dist/src/cli.js
+Restart=on-failure
+RestartSec=3
+
+# Resource & OOM protection for low-memory VPS deployments
+MemoryMax=900M
+MemorySwapMax=512M
+CPUQuota=80%
+OOMScoreAdjust=500
+
+# Process hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pob2-mcp
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

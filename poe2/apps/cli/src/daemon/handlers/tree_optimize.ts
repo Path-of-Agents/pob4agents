@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   type AnalyzerWorker,
+  appendRedTextGateWarningIfNeeded,
   discoverRuntimeTreeTopology,
+  ensureSlotRedTextGate,
   findNodesInRadius,
   inspectAllocatedTree,
   inspectEquippedItems,
@@ -29,7 +31,6 @@ import {
 } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
-import { appendRedTextGateWarningIfNeeded, ensureSlotRedTextGate } from "./red_text_gate.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 

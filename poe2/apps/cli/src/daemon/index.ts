@@ -10,13 +10,7 @@ export {
 export { registerAnalysisRpcHandlers } from "./handlers/analysis.js";
 export { registerRebalanceRuneRpcHandlers } from "./handlers/rebalance_rune.js";
 export {
-  createDaemonBuildSourceResolver,
   createSlotHistoryBridge,
-  ensureCodeAndXml,
-  extractNotesFromXmlFallback,
-  type FullBuildResolutionOptions,
-  parseBuildInfoFromXml,
-  resolveFullPoe2BuildSource,
   wrapBridgeClientAsAnalyzerWorker,
 } from "./handlers/worker_bridge.js";
 export { DaemonManager } from "./manager.js";

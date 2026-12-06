@@ -173,6 +173,15 @@ catalogs:
     '@biomejs/biome':
       specifier: 2.6.9
       version: 2.6.9
+    '@modelcontextprotocol/core':
+      specifier: ^2.4.0
+      version: 2.4.0
+    '@modelcontextprotocol/node':
+      specifier: ^2.1.2
+      version: 2.1.2
+    '@modelcontextprotocol/server':
+      specifier: ^2.4.0
+      version: 2.4.0
     '@types/node':
       specifier: ^26.6.11
       version: 26.6.11
@@ -242,6 +251,49 @@ importers:
       postject:
         specifier: 'catalog:'
         version: 1.0.0-alpha.6
+
+  apps/mcp:
+    dependencies:
+      '@modelcontextprotocol/core':
+        specifier: 'catalog:'
+        version: 2.4.0
+      '@modelcontextprotocol/node':
+        specifier: 'catalog:'
+        version: 2.1.2(@modelcontextprotocol/server@2.4.0)
+      '@modelcontextprotocol/server':
+        specifier: 'catalog:'
+        version: 2.4.0
+      '@pob4agents/analyzer':
+        specifier: workspace:*
+        version: link:../../packages/analyzer
+      '@pob4agents/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@pob4agents/craft':
+        specifier: workspace:*
+        version: link:../../packages/craft
+      '@pob4agents/importers':
+        specifier: workspace:*
+        version: link:../../packages/importers
+      '@pob4agents/lua-bridge':
+        specifier: workspace:*
+        version: link:../../packages/lua-bridge
+      '@pob4agents/schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
+      '@pob4agents/solvers':
+        specifier: workspace:*
+        version: link:../../packages/solvers
+      '@pob4agents/updater':
+        specifier: workspace:*
+        version: link:../../packages/updater
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
 
   packages/analyzer:
     dependencies:
@@ -638,6 +690,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@hono/node-server@2.1.11':
+    resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: ^4 || ^5.0.0-0
+
   '@koromix/koffi-android-arm64@3.3.8':
     resolution: {integrity: sha512-Y0lt2JexRGXlg1PxFuegfi5p6bIcLMj7Mig0WapZRKEM3Yv2L9J3Ej4XHPYMsB0TRNttBRHiliaJOH6EedEIXg==}
     cpu: [arm64]
@@ -737,6 +795,20 @@ packages:
     resolution: {integrity: sha512-Ef9XpIn/AfnZWMI1lvA6IOjCsTVRlako+BXosp4cRaLZZXkgjwiBVqYXXhqZix1G8e+27UAv97XBTmDEyfS7jA==}
     cpu: [x64]
     os: [win32]
+
+  '@modelcontextprotocol/core@2.4.0':
+    resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/node@2.1.2':
+    resolution: {integrity: sha512-IIcIqBpr6NCQQs5DgJTgvbSOAw+3iaR/uquqg+e0nXCdudfjPg/80x0TseUnQx14AUAtE4fsJCEpJKPyb6WPVA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+
+  '@modelcontextprotocol/server@2.4.0':
+    resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
+    engines: {node: '>=20'}
 
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
@@ -869,6 +941,10 @@ packages:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
     engines: {node: '>=18'}
     hasBin: true
+
+  hono@4.13.23:
+    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+    engines: {node: '>=16.9.0'}
 
   koffi@3.3.8:
     resolution: {integrity: sha512-CTDlV3BDh8LFyCgv9vamD+5eu49HQ5wBetAJ9wxERAoAy6rfodahgo28tqhz010l2OGcZvrnBC6MOTyQUt4EIQ==}
@@ -1025,6 +1101,10 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@hono/node-server@2.1.11(hono@4.13.23)':
+    dependencies:
+      hono: 4.13.23
+
   '@koromix/koffi-android-arm64@3.3.8':
     optional: true
 
@@ -1084,6 +1164,21 @@ snapshots:
 
   '@koromix/koffi-win32-x64@3.3.8':
     optional: true
+
+  '@modelcontextprotocol/core@2.4.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0)':
+    dependencies:
+      '@hono/node-server': 2.1.11(hono@4.13.23)
+      '@modelcontextprotocol/server': 2.4.0
+      hono: 4.13.23
+
+  '@modelcontextprotocol/server@2.4.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.4.0
+      zod: 4.6.7
 
   '@types/node@26.6.11':
     dependencies:
@@ -1179,6 +1274,8 @@ snapshots:
       '@esbuild/win32-arm64': 0.28.2
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
+
+  hono@4.13.23: {}
 
   koffi@3.3.8:
     optionalDependencies:

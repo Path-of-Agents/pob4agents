@@ -6,9 +6,9 @@
   - `pob2 load @build.xml` (existing local file reference)
   - `pob2 import -` (read from stdin)
 - **Supported Sources for `load` / `import`**: `pobb.in`, `poe2db.tw`, `poe.ninja/poe2` (character `/builds/<league>/character/<account>/<name>`, `/profile/<account>/<league>/character/<name>`, or `/pob/<id>`; if a character is not in poe.ninja's public snapshot, click `Copy PoB Code` and run `pob2 load --clipboard`), `maxroll`, passwordless CN WeGame share link, local XML (`@file`), or PoB2 share code (`--clipboard` / `-`).
-- **WeGame Import Disclosure**: When importing CN WeGame builds, always report every item in `warnings` honestly (missing passive nodes, main-skill calibration, rune thresholds, API gaps); NEVER claim lossless import.
+- **WeGame Import Disclosure**: When importing CN WeGame builds, always report every item in `warnings` honestly (disconnected/missing passive nodes, main-skill calibration, non-Shaman `Bonded` lines, rune thresholds, API gaps); NEVER claim lossless import.
 - **Missing Local File Stop-Loss**: If a local file path returns `not found`, stop after 1 attempt, report the missing path, and ask the user for the exact path — do not retry blindly or fabricate contents.
-- **Single-Command Execution (No `;`/`&&` Chaining)**: Run each `pob2` command separately (never chain multiple `pob2` calls with `;` or `&&`), especially slow commands (`pob2 load <url>`, `pob2 diagnose --node-power`, `pob2 trade recommend`). Prefer default Markdown; if output is truncated to a file, narrow via `--fields`/`--section` rather than reading the entire dump.
+- **Single-Command Execution, Triage Budget & Output Discipline**: Run each `pob2` command separately (never chain multiple `pob2` calls with `;` or `&&`), especially slow commands (`pob2 load <url>`, `pob2 diagnose --node-power`, `pob2 trade recommend`). Prefer default Markdown and finish initial triage in 5–8 steps (`load` -> `diagnose` -> `items`/`skills`/`spirit`; cap initial `item inspect` to 1–2 slots; stop on `RED-TEXT-GATE` without chaining `summary`/`audit`/`--help`). Never redirect `--json`/`--fields` to `/tmp/*.json` to parse with `python -c`/`node -e` (prone to path mismatch and guessed field names); if output is truncated to a file, narrow via `--fields`/`--section` or minimal slices rather than reading the entire dump.
 - **Core Read Commands & Projection**:
   ```powershell
   pob2 load <source> [--target main|ref]
@@ -32,6 +32,14 @@
    - Lock user-confirmed core uniques/key passives as hard constraints (e.g., `pob2 tree prune --protect <ids>`, skipping protected slots in `trade recommend` / `craft for-slot`), and pass `--red-text-ack <gateKey>` to silence the passive `[RED-TEXT-GATE]` warning on downstream commands (`trade recommend`, `tree prune`, `what-if`, `craft for-slot`, `rune rank`).
    - Only run `pob2 what-if config --custom-mods "<txt>"` when the user explicitly requests a hypothetical projection with explicit assumptions; ALWAYS preserve its `hypothetical: true` / `[用户假设推演，非 PoB2 原生实算]` label side-by-side with native calculations.
    - **Enemy-Side Mod Hard Ban (`wont-do E-01`)**: PoB2 `customMods` injects strictly into player `modList` and completely ignores `enemyModList` (`ConfigOptions.lua:2280-2296`). Never put monster-side or map-damage red-text lines into `--custom-mods`, even for hypothetical runs.
+
+## 1.6 JSON Envelope, Exit Codes & CLI Migration
+- **Envelope Contract**:
+  - Success (`rc=0`): `{"ok":true,"game":"poe2",...}`
+  - Failure (`rc=1`): `{"ok":false,"game":"poe2","errorKind":"...","code":"POE2-...","error":"..."}`
+- **Common `rc=1` Error Codes**: `POE2-REQUEST-ERROR`, `POE2-INVALID-ARGS`, `POE2-INVALID-FIELD`, `POE2-NO-BUILD`, `POE2-UNKNOWN-BASE`, `POE2-CROSS-GAME-BLOCK`, `POE2-NO-OP`, `POE2-CLI-MIGRATION`, `POE2-RUNTIME-DIR-PERMISSION`, `POE2-INPUT-TOO-LARGE`, `POE2-INVALID-CLIPBOARD`, `POE2-OFFLINE-BLOCKED`.
+- **Engine / Daemon Failure (`rc=5`)**: Check/recover with `pob2 status --no-start`, `pob2 stop`, or `pob2 bootstrap`.
+- **CLI Migration Map**: `uniques` -> `item db` | `rank-instill` -> `instill rank` | `what-if <equip|tree|skill|config|apply>` | `craft --want` (never `--target`, which selects the daemon build slot).
 
 ## 2. CoW Zero-Residue What-If
 All `what-if` subcommands execute inside an in-memory CoW snapshot (`applied=false`) and roll back by default. Pass `--apply` to persist the mutation, and use `pob2 undo` / `pob2 redo` to revert. No-op mutations fail fast (`POE2-NO-OP`, exit `1`) instead of silently reporting zero delta.
@@ -63,13 +71,17 @@ pob2 instill bridge "<emotion>"
 pob2 rune rank --slot S [--type T] [--base B] [--shaman]
 pob2 rune inspect "<name>"
 ```
-- **Resistance Policy Lock (`cap_plus_overcap_buffer_no_equalization`)**: Always cap elemental resistances and add overcap headroom (`--overcap 20` default) against exposure, curses, and minus-max maps; never waste affixes equalizing three resistances.
-- **Spirit & Dual Weapon Set Audit**: Unreserved Spirit `< 0` means the build cannot enter maps as-is; always flag it immediately and audit Weapon Set 1 / Weapon Set 2 (`set1`/`set2`, `allocMode 0|1|2`) spirit allocations.
+- **Resistance Policy Lock (`cap_plus_overcap_buffer_no_equalization`)**: Always cap elemental resistances and add overcap headroom (`--overcap 20` default, `--chaos-floor`, `--chaos-target`) against exposure, curses, and minus-max maps; never waste affixes equalizing three resistances.
+- **Spirit, Dual Weapon Set & Charm Audit**: Unreserved Spirit `< 0` means the build cannot enter maps as-is — first verify Weapon Set 1 / Weapon Set 2 (`set1`/`set2`) and de-duplicated skill groups before flagging a deficit, and audit node `allocMode 0|1|2` plus `Charm 1..3`.
+
+## 3.5 PoE2 `0.5.5+` / `1.0` Core Mechanics (Defense, Conversion & Supports)
+- **Defense & Conversion**: Armour applies **before** elemental resistance; base block cap is **50%**; **Deflection** applies; Chaos deals **2x** damage to Energy Shield, and Bleed/Poison bypass ES; damage conversion is **two-step final-only**; gem Quality = **1% MORE**.
+- **Support Gem Rules**: Normal supports (e.g., `Rapid Attacks II`) are limited to 1 per `gemFamily` within the same skill group and **can be shared across different skill groups**; build-wide 1-copy uniqueness applies **only** to Lineage Supports (`isLineage`) and global reservation supports.
 
 ## 4. Lifecycle, Sandbox Recovery & CN Mirror Install
 ```powershell
 pob2 bootstrap [--proxy URL] [--mirror URL]
-pob2 status | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check [--cli]] [--mirror URL] | pob2 stop | pob2 help --brief
+pob2 status [--no-start] | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check [--cli]] [--mirror URL] | pob2 stop | pob2 help --brief
 ```
 - **Restricted Sandbox Permissions**: If default user data directory (`%LOCALAPPDATA%` / `~/.local/share`) returns `EACCES`/`EPERM`/`WinError 5`, set `POB2_RUNTIME_DIR=<workspace-writable-dir>` and retry. Never fabricate downloaders or hand-compute SHA1 manifests if `pob2 bootstrap` fails connectivity precheck; configure `POB2_PROXY`, `POB2_SOURCE=gitcode`, `POB2_GITHUB_MIRROR`, or `--from-dir` instead.
 - **CN Direct Install via Official GitCode Mirror (Ed25519 + SHA256 enforced)**:

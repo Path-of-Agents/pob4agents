@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/**
+ * `item_ablate`, `uniques` and `item_db`: engine-backed item evaluation actions.
+ *
+ * Split out of `analysis.ts` to keep both files inside the code budget. The
+ * caller supplies the slot runner, so nothing here reaches into the host.
+ */
+import { type AnalyzerWorker, ablateItemAffixes, rankUniquesForBuild } from "@pob4agents/analyzer";
+import {
+  AppError,
+  EXIT_CODES,
+  readNonBlankString,
+  readOptionalBoolean,
+  readOptionalNumber,
+} from "@pob4agents/core";
+
+export interface ItemEvalHost {
+  registerRpcHandler(
+    action: string,
+    handler: (params: Readonly<Record<string, unknown>>) => Promise<Record<string, unknown>>,
+  ): void;
+}
+
+export type ItemEvalSlotRunner = (
+  rawTarget: string | undefined,
+  run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
+) => Promise<Record<string, unknown>>;
+
+export function registerItemEvalHandlers(host: ItemEvalHost, runOnSlot: ItemEvalSlotRunner): void {
+  host.registerRpcHandler("item_ablate", async (params) => {
+    const slot = readNonBlankString(params, "slot");
+    if (slot === undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "item_ablate requires a non-empty 'slot' parameter.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return runOnSlot(readNonBlankString(params, "target"), async (worker) =>
+      Object.fromEntries(
+        Object.entries(
+          await ablateItemAffixes(worker, {
+            slot,
+            rawItemText: readNonBlankString(params, "raw_item_text"),
+            includeImplicits: readOptionalBoolean(params, "include_implicits"),
+          }),
+        ),
+      ),
+    );
+  });
+
+  const uniquesHandler = async (
+    params: Readonly<Record<string, unknown>>,
+  ): Promise<Record<string, unknown>> => {
+    const slot = readNonBlankString(params, "slot");
+    if (slot === undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "uniques / item_db requires a non-empty 'slot' parameter.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return runOnSlot(readNonBlankString(params, "target"), async (worker) =>
+      Object.fromEntries(
+        Object.entries(
+          await rankUniquesForBuild(worker, {
+            slot,
+            stat: readNonBlankString(params, "stat"),
+            top: readOptionalNumber(params, "top"),
+            evalSanctified: readOptionalBoolean(params, "eval_sanctified"),
+            maxScan: readOptionalNumber(params, "max_scan"),
+          }),
+        ),
+      ),
+    );
+  };
+  host.registerRpcHandler("uniques", uniquesHandler);
+  host.registerRpcHandler("item_db", uniquesHandler);
+}

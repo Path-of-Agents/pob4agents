@@ -39,6 +39,7 @@ pob2 tablet plan [--strategy breach|ritual|abyss|delirium|expedition|boss|temple
 pob2 tablet inspect (--text "<txt>" | --file f) [--realm intl|tw|cn] [--price]
 pob2 tablet regex [--realm intl|tw|cn] [filters...]  # Hard-capped <= 50 Unicode runes
 pob2 relic plan [--pool <path>] [--realm intl|tw|cn] [--shape <shape>] [--stat <expr>] [--budget N] [--currency exalted|chaos|divine]
+pob2 regex waystone [--avoid "<词>" | --list] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--max-chars 50]  # Does not use --target; <= 50 chars, decoy-safe
 ```
 - **8 Tri-Realm Tablet Bases** (`INTL: Tablet` / `TW: 碑牌` / `CN: 石板`):
   - `Irradiated Tablet` (`輻照碑牌` / `能量辐照石板`), `Breach Tablet` (`裂痕碑牌` / `裂隙石板`), `Ritual Tablet` (`祭祀碑牌` / `驱灵仪式石板`), `Delirium Tablet` (`譫妄碑牌` / `惊悸迷雾石板`), `Expedition Tablet` (`探險碑牌` / `先祖秘藏石板`), `Abyss Tablet` (`深淵碑牌` / `深渊石板`), `Overseer Tablet` (`總督碑牌` / `霸主石板`), `Temple Tablet` (`神廟碑牌` / `神庙石板`).

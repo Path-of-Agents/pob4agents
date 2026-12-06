@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type dnsTypes from "node:dns";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { AppError, EXIT_CODES, MAX_SHARE_XML_BYTES, redactSecrets } from "@pob4agents/core";
@@ -13,6 +14,11 @@ const BLOCKED_HOSTS: ReadonlySet<string> = new Set([
 ]);
 const NUMERIC_IPV4_OBFUSCATION_RE = /^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){0,3}$/i;
 
+export interface PinnedDnsAddress {
+  readonly address: string;
+  readonly family: 4 | 6;
+}
+
 export interface UrlGuardOptions {
   readonly allowLoopbackForTest?: boolean | undefined;
   readonly resolveHost?: ((host: string) => Promise<readonly string[]>) | undefined;
@@ -25,7 +31,7 @@ function parseIpv4Octets(addr: string): readonly [number, number, number, number
   }
   const nums: number[] = [];
   for (const p of parts) {
-    if (!/^\d+$/.test(p)) {
+    if (!/^\d{1,3}$/.test(p)) {
       return null;
     }
     const n = Number.parseInt(p, 10);
@@ -40,94 +46,204 @@ function parseIpv4Octets(addr: string): readonly [number, number, number, number
     : null;
 }
 
-function isPublicIpv4(addr: string, resolved: boolean): boolean {
+function isPublicIpv4(addr: string): boolean {
   const oct = parseIpv4Octets(addr);
   if (oct === null) {
     return false;
   }
-  const [a, b] = oct;
-  // Clash / sing-box fake-ip benchmark range 198.18.0.0/15 allowed ONLY for DNS-resolved names.
-  if (resolved && a === 198 && (b === 18 || b === 19)) {
-    return true;
-  }
+  const [a, b, c] = oct;
   if (a === 0 || a === 10 || a === 127) {
-    return false;
+    return false; // Unspecified, RFC1918 10/8, Loopback 127/8
   }
   if (a === 100 && b >= 64 && b <= 127) {
     return false; // CGNAT 100.64.0.0/10
   }
   if (a === 169 && b === 254) {
-    return false; // Link-local
+    return false; // Link-local & cloud metadata 169.254.0.0/16
   }
   if (a === 172 && b >= 16 && b <= 31) {
-    return false; // RFC1918
+    return false; // RFC1918 172.16.0.0/12
+  }
+  if (a === 192 && b === 0 && c === 0) {
+    return false; // IETF protocol assignments 192.0.0.0/24
   }
   if (a === 192 && b === 168) {
-    return false; // RFC1918
+    return false; // RFC1918 192.168.0.0/16
   }
   if (a === 198 && (b === 18 || b === 19)) {
-    return false; // Literal benchmark range
+    return false; // Benchmark range 198.18.0.0/15
   }
   if (a >= 224) {
-    return false; // Multicast & reserved
+    return false; // Multicast & reserved 224.0.0.0/4+
   }
   return true;
 }
 
-function isPublicIpv6(rawAddr: string, resolved: boolean): boolean {
-  const addr = rawAddr.split("%")[0]?.toLowerCase() ?? "";
-  if (
-    addr === "::" ||
-    addr === "::1" ||
-    /^0(?::0){6}:0?1$/.test(addr) ||
-    /^0(?::0){7}$/.test(addr)
-  ) {
+function expandIpv6ToWords(rawAddr: string): readonly number[] | null {
+  const zoneIdx = rawAddr.indexOf("%");
+  const clean = (zoneIdx >= 0 ? rawAddr.slice(0, zoneIdx) : rawAddr).toLowerCase();
+  if (clean.includes(".")) {
+    const lastColon = clean.lastIndexOf(":");
+    if (lastColon < 0) {
+      return null;
+    }
+    const ipv4 = parseIpv4Octets(clean.slice(lastColon + 1));
+    if (ipv4 === null) {
+      return null;
+    }
+    const hi = ((ipv4[0] << 8) | ipv4[1]).toString(16);
+    const lo = ((ipv4[2] << 8) | ipv4[3]).toString(16);
+    return expandIpv6ToWords(`${clean.slice(0, lastColon)}:${hi}:${lo}`);
+  }
+  const halves = clean.split("::");
+  if (halves.length > 2) {
+    return null;
+  }
+  const parseSide = (side: string): number[] | null => {
+    if (side.length === 0) {
+      return [];
+    }
+    const parts = side.split(":");
+    const words: number[] = [];
+    for (const part of parts) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) {
+        return null;
+      }
+      words.push(Number.parseInt(part, 16));
+    }
+    return words;
+  };
+  const left = parseSide(halves[0] ?? "");
+  const right = halves.length === 2 ? parseSide(halves[1] ?? "") : [];
+  if (left === null || right === null) {
+    return null;
+  }
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) {
+    return null;
+  }
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isPublicIpv6(rawAddr: string): boolean {
+  const words = expandIpv6ToWords(rawAddr);
+  if (words === null || words.length !== 8) {
     return false;
   }
-  const v4Dotted = /^(?:::ffff:|0:0:0:0:0:ffff:)(\d+\.\d+\.\d+\.\d+)$/i.exec(addr);
-  if (v4Dotted?.[1] !== undefined) {
-    return isPublicIpv4(v4Dotted[1], resolved);
-  }
-  const v4Hex = /^(?:::ffff:|0:0:0:0:0:ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(
-    addr,
-  );
-  if (v4Hex?.[1] !== undefined && v4Hex[2] !== undefined) {
-    const hi = Number.parseInt(v4Hex[1], 16);
-    const lo = Number.parseInt(v4Hex[2], 16);
-    const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-    return isPublicIpv4(ipv4, resolved);
-  }
-  if (addr.startsWith("::ffff:") || addr.startsWith("64:ff9b::") || addr.startsWith("100::")) {
+  const w0 = words[0] ?? 0;
+  const w1 = words[1] ?? 0;
+  const w2 = words[2] ?? 0;
+  const w3 = words[3] ?? 0;
+  const w4 = words[4] ?? 0;
+  const w5 = words[5] ?? 0;
+  const w6 = words[6] ?? 0;
+  const w7 = words[7] ?? 0;
+
+  // ::/96 (unspecified ::, loopback ::1, deprecated IPv4-compatible ::a.b.c.d / ::7f00:1)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
     return false;
   }
-  // fc00::/18 fake-ip ULA allowed ONLY for DNS-resolved hostnames
-  if (addr.startsWith("fc") || addr.startsWith("fd")) {
-    return resolved && addr.startsWith("fc00:");
+  // ::ffff:0:0/96 (IPv4-mapped) & ::ffff:0:0:0/96 (SIIT IPv4-translated)
+  const isV4Mapped = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0xffff;
+  const isV4Translated = w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0;
+  if (isV4Mapped || isV4Translated) {
+    const ipv4 = `${(w6 >> 8) & 0xff}.${w6 & 0xff}.${(w7 >> 8) & 0xff}.${w7 & 0xff}`;
+    return isPublicIpv4(ipv4);
   }
-  if (
-    addr.startsWith("fe8") ||
-    addr.startsWith("fe9") ||
-    addr.startsWith("fea") ||
-    addr.startsWith("feb")
-  ) {
-    return false; // Link-local fe80::/10
+  // NAT64 64:ff9b::/96 and 64:ff9b:1::/48
+  if (w0 === 0x0064 && w1 === 0xff9b && (w2 === 0 || w2 === 1)) {
+    return false;
   }
-  if (addr.startsWith("ff")) {
-    return false; // Multicast
+  // Discard-only 100::/64
+  if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) {
+    return false;
+  }
+  // Teredo 2001:0000::/32 & Documentation 2001:db8::/32
+  if (w0 === 0x2001 && (w1 === 0x0000 || w1 === 0x0db8)) {
+    return false;
+  }
+  // 6to4 2002::/16 (embeds arbitrary IPv4 in w1:w2)
+  if (w0 === 0x2002) {
+    return false;
+  }
+  // ULA fc00::/7
+  if ((w0 & 0xfe00) === 0xfc00) {
+    return false;
+  }
+  // Link-local fe80::/10
+  if ((w0 & 0xffc0) === 0xfe80) {
+    return false;
+  }
+  // Multicast ff00::/8
+  if ((w0 & 0xff00) === 0xff00) {
+    return false;
   }
   return true;
 }
 
-export function isPublicIpAddress(addr: string, resolved = true): boolean {
-  const bare = addr.replace(/^\[|\]$/g, "").split("%")[0] ?? "";
+/**
+ * Authoritative single-source-of-truth public IP check used by both build URL SSRF guards
+ * and OAuth 2.1 CIMD discovery.
+ */
+export function isPublicIpAddress(addr: string): boolean {
+  const bare =
+    addr
+      .trim()
+      .replace(/^\[|\]$/g, "")
+      .split("%")[0] ?? "";
   const kind = net.isIP(bare);
   if (kind === 4) {
-    return isPublicIpv4(bare, resolved);
+    return isPublicIpv4(bare);
   }
   if (kind === 6) {
-    return isPublicIpv6(bare, resolved);
+    return isPublicIpv6(bare);
   }
   return false;
+}
+
+export function isPrivateOrBlockedIp(addr: string): boolean {
+  return !isPublicIpAddress(addr);
+}
+
+/**
+ * Build a Node `net.LookupFunction` pinned to pre-validated IP addresses so `https.request`
+ * never performs a second DNS lookup (eliminates DNS Rebinding TOCTOU while keeping Host + TLS SNI).
+ */
+export function createPinnedLookup(addresses: readonly PinnedDnsAddress[]): net.LookupFunction {
+  const list: dnsTypes.LookupAddress[] = addresses.map((entry) => ({
+    address: entry.address,
+    family: entry.family,
+  }));
+  return (_hostname, options, callback) => {
+    const first = list[0];
+    if (first === undefined) {
+      const err: NodeJS.ErrnoException = new Error("No pinned IP addresses available.");
+      err.code = "ENOTFOUND";
+      callback(err, "");
+      return;
+    }
+    if (options.all === true) {
+      callback(null, list);
+      return;
+    }
+    callback(null, first.address, first.family);
+  };
+}
+
+function toPinnedAddress(addr: string): PinnedDnsAddress | null {
+  const bare =
+    addr
+      .trim()
+      .replace(/^\[|\]$/g, "")
+      .split("%")[0] ?? "";
+  const family = net.isIP(bare);
+  if (family === 4 || family === 6) {
+    return { address: bare, family };
+  }
+  return null;
 }
 
 async function defaultResolveHost(host: string): Promise<readonly string[]> {
@@ -141,12 +257,13 @@ async function defaultResolveHost(host: string): Promise<readonly string[]> {
 
 /**
  * Outbound anti-SSRF guard: public `https://` only (rejects loopback, RFC1918, link-local,
- * obfuscated numeric IPs, and embedded credentials) unless `allowLoopbackForTest: true`.
+ * IPv6 tunneling/mapping/compatible bypasses, obfuscated numeric IPs, and embedded credentials)
+ * unless `allowLoopbackForTest: true`. Returns the validated pinned IP addresses for connection binding.
  */
 export async function checkPublicHttpsUrl(
   rawUrl: string,
   options: UrlGuardOptions = {},
-): Promise<void> {
+): Promise<readonly PinnedDnsAddress[]> {
   const safe = redactSecrets(rawUrl);
   let parsed: URL;
   try {
@@ -178,7 +295,8 @@ export async function checkPublicHttpsUrl(
     (scheme === "http:" || scheme === "https:") &&
     (bareHost === "127.0.0.1" || bareHost === "::1")
   ) {
-    return;
+    const pinned = toPinnedAddress(bareHost);
+    return pinned !== null ? [pinned] : [];
   }
 
   if (scheme !== "https:" || bareHost.length === 0) {
@@ -205,7 +323,7 @@ export async function checkPublicHttpsUrl(
 
   const ipKind = net.isIP(bareHost);
   if (ipKind !== 0) {
-    if (!isPublicIpAddress(bareHost, false)) {
+    if (!isPublicIpAddress(bareHost)) {
       throw new AppError(
         "POE2-IMPORT-ERROR",
         "ImportError",
@@ -213,7 +331,8 @@ export async function checkPublicHttpsUrl(
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    return;
+    const pinned = toPinnedAddress(bareHost);
+    return pinned !== null ? [pinned] : [];
   }
 
   if (NUMERIC_IPV4_OBFUSCATION_RE.test(bareHost)) {
@@ -227,8 +346,17 @@ export async function checkPublicHttpsUrl(
 
   const resolver = options.resolveHost ?? defaultResolveHost;
   const resolved = await resolver(bareHost);
+  if (resolved.length === 0) {
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      `Refusing to fetch '${safe}': host '${bareHost}' failed DNS resolution.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const pinned: PinnedDnsAddress[] = [];
   for (const addr of resolved) {
-    if (!isPublicIpAddress(addr, true)) {
+    if (!isPublicIpAddress(addr)) {
       throw new AppError(
         "POE2-IMPORT-ERROR",
         "ImportError",
@@ -236,7 +364,20 @@ export async function checkPublicHttpsUrl(
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const entry = toPinnedAddress(addr);
+    if (entry !== null) {
+      pinned.push(entry);
+    }
   }
+  if (pinned.length === 0) {
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      `Refusing to fetch '${safe}': host '${bareHost}' resolved to no valid IP addresses.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return pinned;
 }
 
 export async function fetchPublicHttps(
@@ -251,13 +392,14 @@ export async function fetchPublicHttps(
   const maxBytes = options.maxBytes ?? MAX_SHARE_XML_BYTES;
   let current = url;
   for (let hop = 0; hop <= MAX_URL_REDIRECTS; hop += 1) {
-    await checkPublicHttpsUrl(current, options);
+    const pinnedAddrs = await checkPublicHttpsUrl(current, options);
     const resp = await client.request({
       method: "GET",
       url: current,
       headers: options.headers,
       timeoutMs: options.timeoutMs,
       maxBytes,
+      ...(pinnedAddrs.length > 0 ? { lookup: createPinnedLookup(pinnedAddrs) } : {}),
     });
     if (resp.status >= 300 && resp.status < 400) {
       const loc = (resp.headers.location ?? "").trim();

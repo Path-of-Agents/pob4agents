@@ -9,6 +9,7 @@ import {
 } from "@pob4agents/core";
 import {
   applyTradeFilters,
+  buildBasicSecurableQuery,
   type EvaluatedCandidateItem,
   extractWeightedBodyFromPobQuery,
   lockSecurableQuery,
@@ -22,7 +23,6 @@ import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import { fetchLiveSlotRedTextGateWarning, isNoBuildError } from "../live_build.js";
 import {
-  buildBasicSecurableQuery,
   collectRedactedTradeWarnings,
   createCliTrade2Session,
   parseTrade2CurrencyFlag,

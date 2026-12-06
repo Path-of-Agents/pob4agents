@@ -54,6 +54,7 @@ export interface ResolveBuildSourceOptions extends UrlGuardOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly proxy?: string | undefined;
   readonly offline?: boolean | undefined;
+  readonly disableLocalBuilds?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   readonly engineDir?: string | undefined;
   readonly store?: GameDataStore | undefined;
@@ -85,7 +86,6 @@ async function fetchRemoteBuildText(
       offline: options.offline,
     });
   assertNotOffline(client, url);
-  await checkPublicHttpsUrl(url, options);
   const resp = await fetchPublicHttps(client, url, {
     allowLoopbackForTest: options.allowLoopbackForTest,
     resolveHost: options.resolveHost,
@@ -300,7 +300,13 @@ export async function resolvePoe2BuildSource(
   }
 
   // 3. Local file (XML or sanitized WeGame JSON bundle)
-  if (!raw.startsWith("<") && raw.length < 260 && !raw.includes("\n") && fs.existsSync(raw)) {
+  if (
+    options.disableLocalBuilds !== true &&
+    !raw.startsWith("<") &&
+    raw.length < 260 &&
+    !raw.includes("\n") &&
+    fs.existsSync(raw)
+  ) {
     return resolveLocalFileBuildSource(raw, options);
   }
 
@@ -322,7 +328,9 @@ export async function resolvePoe2BuildSource(
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",
-      `Build file not found: ${echoPath(raw)}`,
+      options.disableLocalBuilds === true
+        ? "Local filesystem build paths are disabled."
+        : `Build file not found: ${echoPath(raw)}`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
       },

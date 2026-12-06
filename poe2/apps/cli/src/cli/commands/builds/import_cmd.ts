@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { parseBuildInfoFromXml, resolveFullPoe2BuildSource } from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
@@ -13,10 +14,6 @@ import {
 } from "@pob4agents/core";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/updater";
-import {
-  parseBuildInfoFromXml,
-  resolveFullPoe2BuildSource,
-} from "../../../daemon/handlers/worker_bridge.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";

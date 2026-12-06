@@ -44,6 +44,32 @@ export {
   validateUrl,
 } from "./gates.js";
 export {
+  auditFactKnowledge,
+  classifyFactProvenance,
+  type FactKnowledgeCoverage,
+  type FactProvenance,
+  type KnowledgeSourceKind,
+  type KnowledgeTrust,
+  unquotableFactSlugs,
+} from "./knowledge_facts.js";
+export {
+  auditMemory,
+  isMemoryStale,
+  isQuotable,
+  type MemoryAudit,
+  type MemoryContext,
+  type MemoryEntry,
+  type MemoryEvidence,
+  type MemorySource,
+  type MemorySourceKind,
+  type MemoryTrust,
+  memoryStaleness,
+  parseMemoryStore,
+  parsePromotionEvidence,
+  selectMemoryForTopic,
+  validateMemoryEntry,
+} from "./knowledge_memory.js";
+export {
   extractScannableItemParts,
   GUARDRAIL_SCOPES,
   type GuardrailScope,

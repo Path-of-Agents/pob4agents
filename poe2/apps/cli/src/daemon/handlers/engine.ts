@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  ensureSlotRedTextGate,
+  markSlotRedTextProbeDegraded,
+  recordSlotRedTextAck,
+  resolveSlotRedTextGateWarning,
+} from "@pob4agents/analyzer";
+import {
   AppError,
   EXIT_CODES,
   GAME_ID,
@@ -13,12 +19,6 @@ import { type BridgePool, normalizeSlotName, validateRpcMethod } from "@pob4agen
 import type { RedTextGateSummary } from "@pob4agents/schema";
 import { checkAndApplyUpdates, getActiveLang, setActiveLang } from "@pob4agents/updater";
 import type { DaemonRpcHost } from "../types.js";
-import {
-  ensureSlotRedTextGate,
-  markSlotRedTextProbeDegraded,
-  recordSlotRedTextAck,
-  resolveSlotRedTextGateWarning,
-} from "./red_text_gate.js";
 
 // Methods that create or replace a build, or only read the engine, so they
 // need no loaded build in the slot first.

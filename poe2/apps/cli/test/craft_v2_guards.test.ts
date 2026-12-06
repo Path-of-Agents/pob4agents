@@ -7,16 +7,14 @@ import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { orchestrateCraftV2 } from "@pob4agents/analyzer";
 import { createCraftingState } from "@pob4agents/craft";
+import { buildItemPricerQuery } from "@pob4agents/importers";
 import { loadCraftEngine, loadCraftJackpotWhitelist } from "../src/assets/data_loader.js";
 import {
   buildCraftTargetStatGroups,
   buildExplicitStatIndex,
   normalizeTrade2StatTemplate,
 } from "../src/cli/commands/trade/craft_pricer_stats.js";
-import {
-  buildItemPricerQuery,
-  createCliSecurableMarketPricer,
-} from "../src/cli/commands/trade/helpers.js";
+import { createCliSecurableMarketPricer } from "../src/cli/commands/trade/helpers.js";
 import type { CliCommandContext } from "../src/cli/types.js";
 import { captureCli } from "./support/cli.js";
 

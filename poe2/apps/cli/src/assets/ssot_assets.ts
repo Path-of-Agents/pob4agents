@@ -2,14 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { findRepoSsotFile, type SsotFixtureFile } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, POB2_ENV_KEYS } from "@pob4agents/core";
 import { findPackagedTrade2MetaDir, findRepoTrade2MetaDir } from "@pob4agents/importers";
-import {
-  findUpDir,
-  isRunningAsSea,
-  locatePoe2Assets,
-  resolveRealExecPath,
-} from "@pob4agents/lua-bridge";
+import { isRunningAsSea, locatePoe2Assets, resolveRealExecPath } from "@pob4agents/lua-bridge";
 import { ERROR_CODES, type ErrorCode } from "@pob4agents/schema";
 
 import {
@@ -153,9 +149,6 @@ export function resolvePackagedTrade2MetaDir(
   });
 }
 
-/** Workload and build fixtures a packaged pob2 ships under `assets/ssot/`, as POSIX paths. */
-export type SsotFixtureFile = "builds/waystone_bricks.json" | "workloads/relic_pool_45.json";
-
 /** A packaged fixture: `<assetsDir or POB2_ASSETS_DIR>/<rel>`, then the executable's bundle. */
 function findPackagedSsotFile(
   rel: SsotFixtureFile,
@@ -169,16 +162,6 @@ function findPackagedSsotFile(
   }
   roots.push(...getPackagedSsotCandidateDirs(options.execPath));
   return roots.map((root) => path.join(root, ...rel.split("/"))).find(isFile);
-}
-
-/** The checkout's copy of a fixture, under `tools/golden-parity/fixtures/`. */
-export function findRepoSsotFile(
-  rel: SsotFixtureFile,
-  anchors: readonly string[],
-): string | undefined {
-  const marker = path.join("tools", "golden-parity", "fixtures", ...rel.split("/"));
-  const root = findUpDir(marker, [...anchors]);
-  return root === undefined ? undefined : path.join(root, marker);
 }
 
 export function resolvePackagedWaystoneBricksPath(

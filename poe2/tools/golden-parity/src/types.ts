@@ -66,6 +66,7 @@ export type TighteningId =
   | "TG-TS8"
   | "TG-TS9"
   | "TG-TS10"
+  | "TG-TS11"
   | "34-B1"
   | "34-B2"
   | "34-B3"
@@ -74,7 +75,7 @@ export type TighteningId =
   | "34-B6";
 
 /**
- * Declares an intentional TS hardening contract (`#TG-TS1 ~ #TG-TS10`) or empirical bugfix
+ * Declares an intentional TS hardening contract (`#TG-TS1 ~ #TG-TS11`) or empirical bugfix
  * improvement (`#34-B1 ~ #34-B6`) where the TypeScript CLI intentionally diverges from the
  * frozen Python Oracle so parity validates the improved TS invariant without false regressions.
  */
@@ -90,6 +91,18 @@ export interface IntentionalTighteningRule {
 }
 
 export const INTENTIONAL_TIGHTENING_RULES = {
+  TG_TS11_TS_ONLY_COMMANDS: {
+    id: "TG-TS11",
+    // The frozen Python has no `knowledge`, `verify`, `ablate`, `craft omens` or
+    // `craft base-price`; where it answers "unknown command" the TS track defines
+    // the contract, so the fixture pins the TS side instead of the oracle's exit.
+    oracleExitCode: 1,
+    candidateExitCode: 0,
+    expectedCandidateCodes: [],
+    candidateExpectOk: true,
+    description:
+      "TS-only surfaces keep their documented envelopes: verify exits 0 with expectation.met=false on a failed prediction (only --fail-on-mismatch exits 1), ablate fails with POE2-ABLATE-INCOMPLETE when it skips over half its candidates, knowledge audit --strict exits 1 with an ok:false envelope, memory is never a fact source, craft omens always names a reason for an unmodelled omen, and craft base-price reports a status instead of an estimated price.",
+  },
   TG_TS1_INLINE_INPUT_GUARD: {
     id: "TG-TS1",
     oracleExitCode: 0,

@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { augmentPostLoadFixups, detectNonShamanBondedFromXml } from "@pob4agents/analyzer";
 import { isRecord, readOptionalString } from "@pob4agents/core";
 import type { EngineCaller } from "@pob4agents/lua-bridge";
-import {
-  augmentPostLoadFixups,
-  detectNonShamanBondedFromXml,
-} from "../src/daemon/handlers/load_fixups.js";
 
 const MULTI_ITEM_SET_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>

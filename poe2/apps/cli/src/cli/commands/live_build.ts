@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { RED_TEXT_PROBE_DEGRADED_WARNING } from "@pob4agents/analyzer";
 import { AppError, readStringOr } from "@pob4agents/core";
-import { RED_TEXT_PROBE_DEGRADED_WARNING } from "../../daemon/handlers/red_text_gate.js";
 import { callDaemon, readDaemonState } from "../../daemon/index.js";
 import type { CliCommandContext } from "../types.js";
 

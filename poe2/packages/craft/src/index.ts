@@ -164,6 +164,13 @@ export { inspectBasePool, inspectItemText } from "./item/inspector.js";
 
 export { ModPoolEngine } from "./pool/engine.js";
 export type { ParsedOmens } from "./pool/math.js";
+export {
+  buildOmenCatalog,
+  OMEN_UNMODELLED_REASONS,
+  type OmenCatalogEntry,
+  type OmenCatalogSummary,
+  summarizeOmenCatalog,
+} from "./pool/omens.js";
 export type {
   NextStepOutcomesReport,
   OutcomeFamilyEntry,

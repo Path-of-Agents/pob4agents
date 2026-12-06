@@ -45,6 +45,11 @@ export {
   resolveTrade2MetaFixtureDir,
 } from "./meta_store.js";
 export {
+  buildBasicSecurableQuery,
+  buildItemPricerQuery,
+  parseItemTextToSecurableQuery,
+} from "./query_builders.js";
+export {
   applyTradeFilters,
   assertSecurableStatusOnly,
   buildTrade2Shortlink,
