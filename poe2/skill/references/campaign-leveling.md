@@ -2,10 +2,11 @@
 
 > **Iron Law: Simulation Only Through `pob2`**
 > 1. Every simulated figure (DPS, EHP, resistances, attributes, Spirit, level and point budgets, stage-to-stage deltas) MUST come from `pob2` output. NEVER estimate, copy numbers from guides or videos, or compute them by hand.
-> 2. Every campaign stage MUST be run in `pob2` before it is delivered: `pob2 load` → `pob2 what-if config --level N` and `pob2 what-if tree --tree-node <id>` for that stage → `pob2 diagnose`. A stage without a `pob2` run is not deliverable.
+> 2. Every campaign stage MUST be run in `pob2` before it is delivered. Because `pob2 what-if` rolls back in CoW by default (`applied=false`), pass `--apply` before running `pob2 diagnose` or `pob2 export` for that stage: `pob2 load` → `pob2 what-if config --level N --apply` and `pob2 what-if tree --tree-node <id> --apply` (or one combined call: `pob2 what-if apply --spec '{"config":{"level":N},"tree":{"tree_node":<id>}}' --apply`) → `pob2 diagnose`. If the loaded snapshot is already at that stage's level and passive state, run `pob2 diagnose` directly instead of forcing an unchanged `what-if` (which exits `1` with `POE2-NO-OP`). A stage without a `pob2` run is not deliverable.
 > 3. Web guides, videos, and creator PoBs are candidate inputs only. When a guide and `pob2` disagree, report the `pob2` result and name the discrepancy.
 > 4. If the engine is unavailable (`rc=5`, or `pob2 status`/`bootstrap` fails), or a stage still cannot be modeled after 2 attempts, STOP: tell the user simulation did not run and deliver at most a route draft labeled `[PoB2未模拟]`, containing no figures.
 > 5. Tag mechanics `pob2` does not model (some triggers, overlapping hits) `[PoB2未模拟]`; NEVER fill them with estimates.
+> 6. **Step-budget exception**: This multi-stage campaign workflow is an explicit exception to the parent `SKILL.md` 5–8 step triage limit (scoped strictly to multi-stage campaign simulation; normal single-build audits still obey the 5–8 step limit).
 
 If the client language is unknown, ask one question before planning: English, Simplified Chinese, or Traditional Chinese? Skip the question when the user has already specified it. Use the answer for in-game names and show that language first in the regex file.
 
@@ -13,11 +14,11 @@ Identify the game version or league, starting class, campaign endpoint, main ski
 
 When asked to recommend a campaign leveling route (开荒路线推荐), search the web for sources that match the requested patch, class, and campaign stage. Prefer creator-authored leveling guides, recorded runs, and linked PoB codes. If adapting a different class or an older patch, say which parts are borrowed and verify the relevant mechanics for the target version. Cite the sources used.
 
-Load the source build or a reconstructed campaign snapshot with `pob2 load` and simulate the adapted route at every transition point. When comparing routes, load the alternative with `pob2 load <src> --target ref` and run `pob2 compare` at matched levels, point budgets, and comparable gear. Report observations from guides separately from what `pob2` measured.
+Load the source build or a reconstructed campaign snapshot with `pob2 load` and simulate the adapted route at every transition point. When comparing routes, load the alternative with `pob2 load <src> --target ref` and run `pob2 compare --ref-target ref` (or load directly into `--target compare` and run `pob2 compare`, since bare `pob2 compare` defaults `main` against the `compare` slot) at matched levels, point budgets, and comparable gear. Report observations from guides separately from what `pob2` measured.
 
 ## 1. Build and export a staged PoB2 code
 
-Build and simulate the tree for each campaign stage in `pob2`. Follow the parent skill's diagnostics, data-access, and red-text rules. Deliver a PoB2 import code with clearly named campaign stages. Create separate diagrams or passive-tree links only when explicitly requested. Prefer a connected progression with minimal refunds. Record the character level, gem tiers, and equipment needed at each transition.
+Build and simulate the tree for each campaign stage in `pob2`. Follow the parent skill's diagnostics, data-access, and red-text rules. Deliver a PoB2 import code with clearly named campaign stages. When the source build does not already contain multiple preset stage configurations, apply each key transition stage with `--apply` and run `pob2 export` per stage to deliver separate stage import codes; NEVER run `pob2 export --xml` to hand-edit XML into a single combined code. Create separate diagrams or passive-tree links only when explicitly requested. Prefer a connected progression with minimal refunds. Record the character level, gem tiers, and equipment needed at each transition.
 
 Check the active tree, character level, skill set, item set, and weapon sets together. Read candidate passive modifiers before allocating them. Dual wielding, melee weapons, melee hits, strike skills, and projectile skills have distinct conditions. Compare trees at equal point budgets with comparable campaign gear. Check clear and boss skills separately, and report mechanics the engine does not model, such as some triggers or overlapping hits. Verify weapon compatibility, attributes, Spirit, skill slots, and gem availability after loading the build.
 

@@ -49,4 +49,4 @@ pob2 bootstrap | pob2 status [--no-start] | pob2 update [--check] | pob2 lang | 
 - `item`/`craft`、`0.2.1+` 地板、`0.5.5+` 合法性与 `stale-base`：`references/craft-and-items.md`
 - `trade`（`securable`/`POB2_*`）、`tablet`/圣物与 `regex waystone`：`references/trade-and-tablets.md`
 - 验证/消融/记忆、`craft omens`/`base-price`：`references/knowledge-and-verify.md`
-- 开荒：`references/lv.md`
+- 开荒/练级路线、商人正则与 `.build`：`references/campaign-leveling.md`
