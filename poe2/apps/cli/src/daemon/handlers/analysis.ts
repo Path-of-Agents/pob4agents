@@ -7,8 +7,10 @@ import {
   createBuildSourceResolver,
   diagnoseBuild,
   diffBuilds,
+  type ExportedBuildData,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
+  exportBuildFromWorker,
   extractBuildNotes,
   extractNotesFromXmlFallback,
   inspectAllocatedTree,
@@ -103,33 +105,26 @@ async function handleExportRpc(
   const rec = host.requireLoadedSlot(target);
   const pool = host.getBridgePool();
 
-  let code = "";
-  let xml = "";
+  let exported: ExportedBuildData | null = null;
   if (pool?.hasSlot(target)) {
-    await pool.runOnSlot(target, async (client) => {
+    exported = await pool.runOnSlot(target, async (client) => {
       await host.ensureSlotRehydrated(target, client);
-      if (client.hasLoadedBuild) {
-        const codeRes = await client.call("export_code", {}).catch(() => ({}));
-        code = readNonBlankString(codeRes, "code") ?? "";
-        if (includeXml) {
-          const xmlRes = await client.call("save_xml", {}).catch(() => ({}));
-          xml = readNonBlankString(xmlRes, "xml") ?? "";
-        }
+      if (!client.hasLoadedBuild) {
+        return null;
       }
+      return exportBuildFromWorker(client, {
+        includeXml,
+        fallbackCodeOrXml: rec.committedCode ?? "",
+      });
     });
   }
 
-  if (code.length === 0 && xml.length === 0) {
+  if (exported === null) {
     if (rec.committedCode === null) {
       host.requireLoadedSlot(target);
     }
     const pair = ensureCodeAndXml(rec.committedCode ?? "");
-    code = pair.code;
-    xml = pair.xml;
-  } else if (includeXml && xml.length === 0 && code.length > 0) {
-    xml = ensureCodeAndXml(code).xml;
-  } else if (code.length === 0 && xml.length > 0) {
-    code = ensureCodeAndXml(xml).code;
+    exported = includeXml ? { code: pair.code, xml: pair.xml } : { code: pair.code };
   }
 
   return {
@@ -137,8 +132,8 @@ async function handleExportRpc(
     game: GAME_ID,
     target,
     format: includeXml ? "xml" : "code",
-    code,
-    ...(includeXml ? { xml } : {}),
+    code: exported.code,
+    ...(includeXml && exported.xml !== undefined ? { xml: exported.xml } : {}),
   };
 }
 

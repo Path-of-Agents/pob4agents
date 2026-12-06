@@ -303,7 +303,7 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
     }
   });
 
-  it("serves Dual-Era (2026-07-28 & 2025-11-25), lists all 7 tools, and runs engine-free SSOT tools", async () => {
+  it("serves Dual-Era (2026-07-28 & 2025-11-25), lists all 8 tools with annotations, and runs engine-free SSOT tools", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-e2e-ssot-"));
     const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
     const server = await startMcpHttpServer({
@@ -335,10 +335,21 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       const listed = await postModernMcp(server, "token-alice", "tools/list");
       assert.equal(listed.status, 200);
       assert.ok(isRecord(listed.body.result) && Array.isArray(listed.body.result.tools));
-      const toolNames = listed.body.result.tools
-        .filter((t): t is Record<string, unknown> => isRecord(t))
-        .map((t) => String(t.name));
+      const toolList = listed.body.result.tools.filter((t): t is Record<string, unknown> =>
+        isRecord(t),
+      );
+      const toolNames = toolList.map((t) => String(t.name));
       assert.deepEqual(toolNames, [...POE2_MCP_TOOL_NAMES]);
+      const annotationsByName = new Map<string, Record<string, unknown>>();
+      for (const tool of toolList) {
+        if (typeof tool.name === "string" && isRecord(tool.annotations)) {
+          annotationsByName.set(tool.name, tool.annotations);
+        }
+      }
+      assert.equal(annotationsByName.get("poe2_export_build")?.readOnlyHint, true);
+      assert.equal(annotationsByName.get("poe2_diagnose_build")?.readOnlyHint, true);
+      assert.equal(annotationsByName.get("poe2_what_if")?.readOnlyHint, false);
+      assert.equal(annotationsByName.get("poe2_import_build")?.openWorldHint, true);
 
       // Legacy 2025-11-25 with single Accept: application/json (no 406).
       const legacyInit = await fetch(`${server.url}/mcp`, {

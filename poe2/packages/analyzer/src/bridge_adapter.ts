@@ -3,6 +3,7 @@ import {
   AppError,
   EXIT_CODES,
   ownValue,
+  readNonBlankString,
   shareCodeToXml,
   stripPobColorCodes,
   validateBuildXml,
@@ -13,7 +14,7 @@ import {
   importLocalPob2Build,
   resolvePoe2BuildSource,
 } from "@pob4agents/importers";
-import type { BridgeClient } from "@pob4agents/lua-bridge";
+import type { BridgeClient, EngineCaller } from "@pob4agents/lua-bridge";
 import type { BuildInfo } from "@pob4agents/schema";
 import type {
   ResolvedBuildSource as AnalyzerResolvedBuildSource,
@@ -343,4 +344,71 @@ export function ensureCodeAndXml(codeOrXml: string): {
   const xml = shareCodeToXml(trimmed);
   validateBuildXml(xml, { expectedGame: "poe2", sourceHint: "slot_export" });
   return { xml, code: trimmed };
+}
+
+export interface ExportBuildFromWorkerOptions {
+  readonly includeXml?: boolean | undefined;
+  readonly fallbackCodeOrXml?: string | null | undefined;
+  readonly requireWorkerExport?: boolean | undefined;
+  readonly sourceHint?: string | undefined;
+}
+
+export interface ExportedBuildData {
+  readonly code: string;
+  readonly xml?: string | undefined;
+}
+
+/**
+ * Export the currently loaded PoE2 build from an engine worker (`export_code` and optional
+ * `save_xml`), filling any missing side via `ensureCodeAndXml` and validating PoE2 XML.
+ * When `requireWorkerExport` is true, RPC errors propagate and empty worker output throws
+ * instead of falling back to `fallbackCodeOrXml`.
+ */
+export async function exportBuildFromWorker(
+  caller: { readonly call: EngineCaller },
+  options: ExportBuildFromWorkerOptions = {},
+): Promise<ExportedBuildData> {
+  const includeXml = options.includeXml === true;
+  const requireWorkerExport = options.requireWorkerExport === true;
+  const sourceHint = options.sourceHint ?? "slot_export";
+
+  let code = "";
+  let xml = "";
+  if (requireWorkerExport) {
+    const codeRes = await caller.call("export_code", {});
+    code = readNonBlankString(codeRes, "code") ?? "";
+    if (includeXml || code.length === 0) {
+      const xmlRes = await caller.call("save_xml", {});
+      xml = readNonBlankString(xmlRes, "xml") ?? "";
+    }
+  } else {
+    const codeRes = await caller.call("export_code", {}).catch(() => ({}));
+    code = readNonBlankString(codeRes, "code") ?? "";
+    if (includeXml || code.length === 0) {
+      const xmlRes = await caller.call("save_xml", {}).catch(() => ({}));
+      xml = readNonBlankString(xmlRes, "xml") ?? "";
+    }
+  }
+
+  if (code.length === 0 && xml.length === 0) {
+    if (requireWorkerExport) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        "PoB2 engine worker returned empty build export output.",
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
+    const pair = ensureCodeAndXml(options.fallbackCodeOrXml ?? "");
+    code = pair.code;
+    xml = pair.xml;
+  } else if (includeXml && xml.length === 0 && code.length > 0) {
+    xml = ensureCodeAndXml(code).xml;
+  } else if (code.length === 0 && xml.length > 0) {
+    code = ensureCodeAndXml(xml).code;
+  } else if (includeXml && xml.length > 0) {
+    validateBuildXml(xml, { expectedGame: "poe2", sourceHint });
+  }
+
+  return includeXml ? { code, xml } : { code };
 }

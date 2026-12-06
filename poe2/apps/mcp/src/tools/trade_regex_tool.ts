@@ -126,6 +126,12 @@ export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext
       description:
         "Generate Instant-Buyout (securable) Trade2 links, plan Precursor Tablets, or compile <=50-rune tri-realm Tablet / Waystone regex filters.",
       inputSchema: TRADE_AND_REGEX_SCHEMA,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (args) => {
       try {

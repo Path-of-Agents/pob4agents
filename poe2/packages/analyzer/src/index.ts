@@ -6,7 +6,10 @@
 export {
   createBridgeClientWorkerAdapter,
   createBuildSourceResolver,
+  type ExportBuildFromWorkerOptions,
+  type ExportedBuildData,
   ensureCodeAndXml,
+  exportBuildFromWorker,
   extractNotesFromXmlFallback,
   parseBuildInfoFromXml,
   resolveFullPoe2BuildSource,

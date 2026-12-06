@@ -330,6 +330,12 @@ export function registerCraftAndItemTool(server: McpServer, ctx: McpToolContext)
       description:
         "Inspect PoE2 items/base pools, compute crafting odds, plan CraftSolver v2 routes (craft_plan_v2 / craft_next_v2), or rank live instillations and runes for a cached build.",
       inputSchema: CRAFT_AND_ITEM_SCHEMA,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (args) => {
       try {

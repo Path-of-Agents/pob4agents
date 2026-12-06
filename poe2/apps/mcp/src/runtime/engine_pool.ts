@@ -89,7 +89,7 @@ export function createLiveBridgeEngineWorker(
 }
 
 function buildTenantBuildKey(cached: CachedBuildRecord): string {
-  return `${cached.userId}\0${cached.buildId}`;
+  return `${cached.userId}\0${cached.buildId}\0${cached.revision}\0${cached.contentHash}`;
 }
 
 function createLeaseAbortedError(poolClosed: boolean): McpGuardError {
@@ -456,13 +456,19 @@ export class McpEnginePool {
   }
 
   /**
-   * Run an analysis or CoW `what_if` operation with `cached` guaranteed loaded on the leased worker.
-   * Skips redundant XML reload when the leased worker already holds the exact `(userId, buildId)`.
+   * Run an analysis, export, or CoW `what_if` operation with `cached` guaranteed loaded on the
+   * leased worker. Skips redundant XML reload only when the leased worker already holds the
+   * exact `(userId, buildId, revision, contentHash)`. Pass `invalidateAfter: true` (or return
+   * `false` from `verifyCleanResult`) whenever an operation mutates worker state so committed
+   * state is never relied upon as dangling worker memory across requests or tenants.
    */
   async withLoadedBuild<T>(
     cached: CachedBuildRecord,
     fn: (worker: AnalyzerWorker) => Promise<T>,
-    options: { readonly verifyCleanResult?: ((res: T) => boolean) | undefined } = {},
+    options: {
+      readonly verifyCleanResult?: ((res: T) => boolean) | undefined;
+      readonly invalidateAfter?: boolean | undefined;
+    } = {},
   ): Promise<T> {
     const slot = await this.acquireSlot();
     const targetKey = buildTenantBuildKey(cached);
@@ -493,7 +499,10 @@ export class McpEnginePool {
           if (isAborted()) {
             throw getAbortError();
           }
-          if (options.verifyCleanResult !== undefined && !options.verifyCleanResult(result)) {
+          if (
+            options.invalidateAfter === true ||
+            (options.verifyCleanResult !== undefined && !options.verifyCleanResult(result))
+          ) {
             slot.loadedBuildKey = null;
           }
           return result;

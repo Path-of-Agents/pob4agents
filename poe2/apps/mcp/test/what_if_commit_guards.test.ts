@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { isRecord, xmlToShareCode } from "@pob4agents/core";
+import {
+  BuildCacheStore,
+  loadMcpServerConfig,
+  MAX_BUILD_XML_BYTES,
+  McpEnginePool,
+  startMcpHttpServer,
+} from "../src/index.js";
+import {
+  BUILD_A_XML,
+  buildTestXml,
+  callModernTool,
+  createStatefulTestWorker,
+  STORM_BOW_TEXT,
+  TENANT_A_ID,
+  tenantAuthMiddleware,
+} from "./helpers/stateful_mcp_worker.js";
+
+describe("PoE2 MCP what_if commit gates, security guards, and pool coherency", () => {
+  it("enforces red-text gate strictly on commit=true without auto-fill and keeps dry-run non-mutating", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-redtext-"));
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const coreRedTextItems = [
+      {
+        slot: "Weapon 1",
+        itemName: "Death's Harp",
+        rarity: "UNIQUE",
+        inWeaponSetActive: true,
+        line: "Gain 25% of Damage as Extra Chaos Damage",
+      },
+    ];
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id, { redTextItems: coreRedTextItems }),
+    });
+
+    try {
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+      assert.ok(isRecord(imp.payload.redTextGate));
+      assert.equal(imp.payload.redTextGate.required, true);
+      const realGateKey = String(imp.payload.redTextGate.gateKey ?? "");
+      assert.match(realGateKey, /^[0-9a-f]{12}$/);
+
+      // 1. commit=true WITHOUT red_text_ack -> blocked with POE2-RED-TEXT-GATE, cache untouched.
+      const blockedNoAck = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      assert.equal(blockedNoAck.isError, true);
+      assert.ok(isRecord(blockedNoAck.payload.error));
+      assert.equal(blockedNoAck.payload.error.code, "POE2-RED-TEXT-GATE");
+      assert.ok(String(blockedNoAck.payload.error.message).includes(realGateKey));
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+      assert.ok(server.services.cache.get(TENANT_A_ID, buildId).xml.includes("Doom Bow"));
+
+      // 2. commit=true with WRONG red_text_ack -> still blocked, cache untouched.
+      const blockedWrongAck = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+        red_text_ack: "000000000000",
+      });
+      assert.equal(blockedWrongAck.isError, true);
+      assert.ok(isRecord(blockedWrongAck.payload.error));
+      assert.equal(blockedWrongAck.payload.error.code, "POE2-RED-TEXT-GATE");
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+
+      // 3. Dry-run (commit=false) without ack remains non-mutating and emits [RED-TEXT-GATE] warning.
+      const dryRunWarn = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: false,
+      });
+      assert.equal(dryRunWarn.isError, false);
+      assert.equal(dryRunWarn.payload.committed, false);
+      assert.equal(dryRunWarn.payload.applied, false);
+      assert.ok(
+        Array.isArray(dryRunWarn.payload.warnings) &&
+          dryRunWarn.payload.warnings.some(
+            (w) => typeof w === "string" && w.includes("[RED-TEXT-GATE]"),
+          ),
+      );
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+
+      // 4. commit=true WITH explicit matching red_text_ack succeeds and persists.
+      const committedWithAck = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+        red_text_ack: realGateKey,
+      });
+      assert.equal(committedWithAck.isError, false);
+      assert.equal(committedWithAck.payload.committed, true);
+      assert.equal(committedWithAck.payload.revision, 2);
+      assert.ok(server.services.cache.get(TENANT_A_ID, buildId).xml.includes("Storm Bow"));
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("protects cache and worker coherency on commit serialization failures, >2MiB / PoE1 / path / cookie guards, and revision updates", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-v21-guards-"));
+    let forcedSaveXml: string | undefined;
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir: dir, poolSize: 1 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) =>
+        createStatefulTestWorker(id, {
+          saveXmlOverride: () => forcedSaveXml,
+        }),
+    });
+
+    try {
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+
+      // 1. Oversized (>2 MiB) serialized XML on commit=true is rejected without corrupting cache or worker.
+      forcedSaveXml = `<PathOfBuilding2><Build level="94" className="Witch"/><Notes>${"X".repeat(MAX_BUILD_XML_BYTES + 64)}</Notes></PathOfBuilding2>`;
+      const hugeCommit = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      forcedSaveXml = undefined;
+      assert.equal(hugeCommit.isError, true);
+      assert.ok(isRecord(hugeCommit.payload.error));
+      assert.equal(hugeCommit.payload.error.code, "POE2-INVALID-ARGS");
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+
+      // Next export MUST reload clean Doom Bow baseline from cache (worker was not left dirty).
+      const afterHugeFail = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "xml",
+      });
+      assert.equal(afterHugeFail.isError, false);
+      assert.ok(String(afterHugeFail.payload.xml).includes("Doom Bow"));
+      assert.ok(!String(afterHugeFail.payload.xml).includes("Storm Bow"));
+
+      // 2. PoE1 XML returned during commit=true is rejected with POE2-POE1-XML, cache untouched.
+      forcedSaveXml = '<PathOfBuilding><Build level="94" className="Witch"/></PathOfBuilding>';
+      const poe1Commit = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "equip",
+        build_id: buildId,
+        slot: "Weapon 1",
+        item_text: STORM_BOW_TEXT,
+        commit: true,
+      });
+      forcedSaveXml = undefined;
+      assert.equal(poe1Commit.isError, true);
+      assert.ok(isRecord(poe1Commit.payload.error));
+      assert.equal(poe1Commit.payload.error.code, "POE2-POE1-XML");
+      assert.equal(server.services.cache.get(TENANT_A_ID, buildId).revision, 1);
+
+      // 3. Export rejects local paths, cookies, and unknown output_path keys.
+      for (const badPath of [
+        ["C:", "secret", "build.xml"].join("\\"),
+        "@./build.xml",
+        "\\\\fileserver\\share\\build.xml",
+      ]) {
+        const pathRes = await callModernTool(server, "token-alice", "poe2_export_build", {
+          build_id: badPath,
+          format: "xml",
+        });
+        assert.equal(pathRes.isError, true);
+        assert.ok(isRecord(pathRes.payload.error));
+        assert.equal(pathRes.payload.error.code, "POE2-PATH-REJECTED");
+      }
+
+      const cookieExport = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: "POESESSID=deadbeef1234",
+      });
+      assert.equal(cookieExport.isError, true);
+      assert.ok(isRecord(cookieExport.payload.error));
+      assert.equal(cookieExport.payload.error.code, "POE2-COOKIE-REJECTED");
+
+      const cookieAck = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "config",
+        build_id: buildId,
+        custom_mods: "+10% more Damage",
+        red_text_ack: "POESESSID=deadbeef1234",
+      });
+      assert.equal(cookieAck.isError, true);
+      assert.ok(isRecord(cookieAck.payload.error));
+      assert.equal(cookieAck.payload.error.code, "POE2-COOKIE-REJECTED");
+
+      const strictReject = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "xml",
+        output_path: "local.xml",
+      });
+      assert.equal(strictReject.isError, true);
+
+      // 4. Pool coherency & atomic cache overwrite accounting.
+      let importCount = 0;
+      const poolDir = path.join(dir, "pool-coherency");
+      const cache = new BuildCacheStore({
+        dataDir: poolDir,
+        maxEntries: 10,
+        maxTotalBytes: 2 * 1024 * 1024,
+        ttlMs: 60_000,
+      });
+      const pool = new McpEnginePool({
+        poolSize: 1,
+        maxQueueDepth: 2,
+        requestTimeoutMs: 5_000,
+        engineDir: "/fake/engine",
+        runtimeDir: poolDir,
+        workerFactory: (id) =>
+          createStatefulTestWorker(id, {
+            onImport: () => {
+              importCount += 1;
+            },
+          }),
+      });
+      try {
+        const rev1 = cache.put({
+          userId: TENANT_A_ID,
+          buildId: "bld_rev_check",
+          code: xmlToShareCode(BUILD_A_XML),
+          xml: BUILD_A_XML,
+          buildInfo: { level: 94 },
+          sourceKind: "xml",
+          sourceLabel: "r1",
+        });
+        await pool.withLoadedBuild(rev1, (w) => w.call("get_notes", {}));
+        assert.equal(importCount, 1);
+        await pool.withLoadedBuild(rev1, (w) => w.call("get_notes", {}));
+        assert.equal(importCount, 1);
+
+        const updatedXml = buildTestXml({
+          level: 94,
+          className: "Witch",
+          ascendClassName: "Infernalist",
+          classId: 1,
+          weaponText: STORM_BOW_TEXT,
+          notes: "Updated rev2 notes",
+        });
+        const rev2 = cache.put({
+          userId: TENANT_A_ID,
+          buildId: "bld_rev_check",
+          code: xmlToShareCode(updatedXml),
+          xml: updatedXml,
+          buildInfo: { level: 94 },
+          sourceKind: "xml",
+          sourceLabel: "r2",
+        });
+        assert.equal(rev2.revision, 2);
+        assert.equal(cache.stats().entries, 1);
+        assert.equal(cache.stats().totalBytes, rev2.recordBytes);
+
+        // Oversized overwrite fails cleanly without corrupting rev2 in memory or on disk.
+        assert.throws(() =>
+          cache.put({
+            userId: TENANT_A_ID,
+            buildId: "bld_rev_check",
+            code: xmlToShareCode(updatedXml),
+            xml: `<PathOfBuilding2><Notes>${"Z".repeat(MAX_BUILD_XML_BYTES + 16)}</Notes></PathOfBuilding2>`,
+            buildInfo: { level: 94 },
+            sourceKind: "xml",
+            sourceLabel: "too-big",
+          }),
+        );
+        assert.equal(cache.get(TENANT_A_ID, "bld_rev_check").revision, 2);
+        assert.equal(cache.stats().totalBytes, rev2.recordBytes);
+
+        const notesAfterRev2 = await pool.withLoadedBuild(rev2, (w) => w.call("get_notes", {}));
+        assert.equal(importCount, 2);
+        assert.equal(notesAfterRev2.text, "Updated rev2 notes");
+      } finally {
+        await pool.close();
+      }
+    } finally {
+      await server.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

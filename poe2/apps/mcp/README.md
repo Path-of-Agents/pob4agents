@@ -17,14 +17,15 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
   - Bounded LuaJIT bridge pool (`poolSize` default `1`, max `2`) with bounded wait queue (`POE2-POOL-BUSY`) and per-request timeout (`POE2-REQUEST-TIMEOUT`)
   - Strict `(userId, buildId)` cache isolation, 2 MiB XML limit, TTL + dual count/bytes LRU eviction
   - Security guardrails rejecting local filesystem paths (`POE2-PATH-REJECTED`), cross-game XML (`POE2-POE1-XML`), and session cookies (`POE2-COOKIE-REJECTED`)
-- **7 Strongly-Typed Tools**:
+- **8 Strongly-Typed Tools**:
   1. `poe2_import_build`
   2. `poe2_diagnose_build`
   3. `poe2_inspect_build`
-  4. `poe2_what_if`
-  5. `poe2_ground`
-  6. `poe2_craft_and_item`
-  7. `poe2_trade_and_regex`
+  4. `poe2_what_if` (supports dry-run default `commit: false` and tenant-isolated cache write-back `commit: true` with strict `red_text_ack` gate)
+  5. `poe2_export_build` (`format: "code" | "xml"`, direct MCP payload without local paths)
+  6. `poe2_ground`
+  7. `poe2_craft_and_item`
+  8. `poe2_trade_and_regex`
 
 ## Environment Variables
 

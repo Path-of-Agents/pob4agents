@@ -31,6 +31,12 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
       description:
         "Query verified PoE2 0.5.5+ mechanics fact cards from SSOT assets/data (with optional engine fact verification).",
       inputSchema: GROUND_SCHEMA,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async ({ query, category, limit, verify }) => {
       try {
