@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type BridgeTransport, ok } from "@pob4agents/core";
+import { AppError, type BridgeTransport, err, ok } from "@pob4agents/core";
 import { DiagnoseOutputSchema, UnsupportedModsAuditSchema } from "@pob4agents/schema";
 import { classifyWeaponSetSwapFinding } from "../src/audit/rules.js";
 import { diagnoseBuild, triageRedTextProbe } from "../src/index.js";
@@ -240,6 +240,16 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
         expectedDims: ["ehp"],
       },
       { line: "药剂每秒充能 +0.15", expectedStats: ["药剂"], expectedDims: ["mechanics"] },
+      {
+        line: "击中时回复 20 点生命",
+        expectedStats: ["生命", "回复/偷取"],
+        expectedDims: ["ehp", "sustain"],
+      },
+      {
+        line: "击败敌人时恢复 5% 能量护盾",
+        expectedStats: ["能量护盾", "回复/偷取"],
+        expectedDims: ["ehp", "sustain"],
+      },
       { line: "冰冻累积提高 30%", expectedStats: ["异常状态"], expectedDims: ["mechanics"] },
       { line: "移动速度提高 20%", expectedStats: ["移动"], expectedDims: ["mechanics"] },
       { line: "所有技能石等级 +2", expectedStats: ["技能等级"], expectedDims: ["mechanics"] },
@@ -340,6 +350,7 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
       readonly notesText: string;
       readonly level: number;
       readonly customMods?: string;
+      readonly failListConfig?: boolean;
     }): BridgeTransport => {
       const base = createStatefulMockBridge();
       return {
@@ -365,6 +376,9 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
             return ok({ id: req.id, ok: true, durationMs: 0, result: { text: opts.notesText } });
           }
           if (req.method === "list_config") {
+            if (opts.failListConfig === true) {
+              return err(new AppError("POE2-BRIDGE-ERROR", "BridgeError", "list_config failed"));
+            }
             return ok({
               id: req.id,
               ok: true,
@@ -473,5 +487,36 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
     assert.ok(compQuest !== undefined);
     assert.equal(compQuest.details?.missingSpiritTotal, 0);
     assert.equal(compQuest.details?.spiritQuestCommand, undefined);
+
+    // When list_config fails, never emit a what-if apply command or false +100 Spirit deficit.
+    const configFailed = await diagnoseBuild(
+      makeTransport({
+        notesText: "WeGame PoE2 CN Import\n[import] ...",
+        level: 92,
+        failListConfig: true,
+      }),
+      { questMetadata: SAMPLE_QUEST_METADATA, target: "alt" },
+    );
+    DiagnoseOutputSchema.parse(configFailed);
+    assert.equal(configFailed.audit.questRewards.skipped, true);
+    assert.equal(configFailed.audit.questRewards.source, "skipped");
+    assert.equal(configFailed.audit.questRewards.missingSpiritTotal, 0);
+    const failedQuest = configFailed.findings.find(
+      (f) => f.category === "missing_campaign_quest_rewards",
+    );
+    assert.ok(failedQuest !== undefined);
+    assert.equal(failedQuest.severity, "info");
+    assert.equal(failedQuest.code, "config_unavailable");
+    assert.equal(failedQuest.details?.configPayloadOk, false);
+    assert.equal(failedQuest.details?.missingSpiritTotal, 0);
+    assert.equal(failedQuest.details?.spiritQuestCommand, undefined);
+    assert.match(failedQuest.message, /配置读取失败/);
+    assert.match(failedQuest.message, /未生成补齐命令/);
+    assert.equal(failedQuest.message.includes("pob2 what-if apply"), false);
+    assert.equal(failedQuest.message.includes("+100"), false);
+    assert.equal(
+      configFailed.findings.some((f) => f.message.includes("pob2 what-if apply")),
+      false,
+    );
   });
 });

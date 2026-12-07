@@ -3,6 +3,7 @@ import { escapeRegExp } from "@pob4agents/core";
 import { getGameDataStore } from "@pob4agents/importers";
 import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "@pob4agents/importers/pure";
 import { loadQuestKeysFromLua, type QuestRewardKeys } from "@pob4agents/lua-bridge";
+import type { DiagnoseFinding } from "@pob4agents/schema";
 import { extractActiveCustomModLines, isCustomModCommentLine } from "../custom_mods.js";
 import { readRecord } from "../worker_adapter.js";
 import { extractConfigValuesFromSections } from "../xml_utils.js";
@@ -67,6 +68,14 @@ export interface AuditQuestRewardsOptions {
   readonly importedQuestStats?: readonly string[] | undefined;
   readonly expectedCampaignSkillPoints?: number | undefined;
   readonly reportedCampaignSkillPoints?: number | undefined;
+  readonly configUnavailable?: boolean | undefined;
+}
+
+export interface CampaignQuestFindingContext {
+  readonly isWeGameImport?: boolean | undefined;
+  readonly charLevel?: number | undefined;
+  readonly target?: string | undefined;
+  readonly configPayloadOk?: boolean | undefined;
 }
 
 const CATALYST_JEWEL_GUARD =
@@ -330,6 +339,20 @@ export function auditCampaignQuestRewards(
   configPayload: Readonly<Record<string, unknown>>,
   options: AuditQuestRewardsOptions = {},
 ): CampaignQuestRewardsAudit {
+  if (options.configUnavailable === true) {
+    return {
+      source: "skipped",
+      skipped: true,
+      skipReason:
+        "list_config failed; skipped campaign quest reward audit to avoid false missing Spirit claims.",
+      checkedCount: 0,
+      missedRewards: [],
+      missingSpiritTotal: 0,
+      missingSkillPointsTotal: 0,
+      missingResists: {},
+      catalystJewelGuard: CATALYST_JEWEL_GUARD,
+    };
+  }
   const resolved = resolveQuestSpecs(options);
   if (resolved.source === "skipped") {
     return {
@@ -488,5 +511,83 @@ export function auditCampaignQuestRewards(
       ? { expectedQuestPointsFromLua: resolved.expectedQuestPointsFromLua }
       : {}),
     catalystJewelGuard: CATALYST_JEWEL_GUARD,
+  };
+}
+
+function formatWhatIfTargetSlot(rawTarget: string | undefined): string {
+  const trimmed = rawTarget?.trim() ?? "";
+  return trimmed.length > 0 && /^[a-zA-Z0-9._-]+$/.test(trimmed) ? trimmed : "main";
+}
+
+function buildCampaignSpiritQuestGuidance(
+  questRewards: CampaignQuestRewardsAudit,
+  context: CampaignQuestFindingContext,
+): { readonly note: string; readonly command: string; readonly keys: readonly string[] } | null {
+  if (context.configPayloadOk === false || questRewards.missingSpiritTotal <= 0) {
+    return null;
+  }
+  const isWeGame = context.isWeGameImport === true;
+  const charLevel = context.charLevel;
+  const isEndgame = charLevel !== undefined && charLevel >= 65;
+  if (!isWeGame && !isEndgame) {
+    return null;
+  }
+  const spiritKeys = questRewards.missedRewards
+    .filter((r) => r.category === "spirit" && r.kind === "boolean")
+    .map((r) => r.key);
+  if (spiritKeys.length === 0) {
+    return null;
+  }
+  const configVars = Object.fromEntries(spiritKeys.map((key) => [key, true] as const));
+  const targetSlot = formatWhatIfTargetSlot(context.target);
+  const command = `pob2 what-if apply --target ${targetSlot} --spec '${JSON.stringify({ configVars })}' --apply`;
+  const sourceLead = isWeGame
+    ? "WeGame 导入未导出主线任务奖励"
+    : `终局角色（Lv${charLevel}）未勾选主线精魂奖励`;
+  const note = ` （${sourceLead}：上述 +${questRewards.missingSpiritTotal} 精魂均为无分支必得项，其余含分支选择的任务奖励不会静默代填。可一键补齐精魂任务：\`${command}\`）`;
+  return { note, command, keys: spiritKeys };
+}
+
+export function buildCampaignQuestRewardsFinding(
+  questRewards: CampaignQuestRewardsAudit,
+  context: CampaignQuestFindingContext = {},
+): DiagnoseFinding | null {
+  if (context.configPayloadOk === false) {
+    return {
+      category: "missing_campaign_quest_rewards",
+      severity: "info",
+      code: "config_unavailable",
+      message: "配置读取失败，无法核对主线精魂奖励，未生成补齐命令。",
+      details: {
+        source: "skipped",
+        configPayloadOk: false,
+        missingSpiritTotal: 0,
+        ...(context.isWeGameImport === true ? { isWeGameImport: true } : {}),
+        ...(context.charLevel !== undefined ? { charLevel: context.charLevel } : {}),
+      },
+    };
+  }
+  if (questRewards.missedRewards.length === 0) {
+    return null;
+  }
+  const spiritGuidance = buildCampaignSpiritQuestGuidance(questRewards, context);
+  return {
+    category: "missing_campaign_quest_rewards",
+    severity: questRewards.missingSpiritTotal > 0 ? "warning" : "advisory",
+    message: `Missed ${questRewards.missedRewards.length} permanent campaign quest reward(s) (${questRewards.missingSpiritTotal} Spirit, ${questRewards.missingSkillPointsTotal} skill pts).${spiritGuidance?.note ?? ""}`,
+    details: {
+      source: questRewards.source,
+      missedKeys: questRewards.missedRewards.map((r) => r.key),
+      missingSpiritTotal: questRewards.missingSpiritTotal,
+      missingResists: questRewards.missingResists,
+      ...(spiritGuidance !== null
+        ? {
+            missingSpiritKeys: spiritGuidance.keys,
+            spiritQuestCommand: spiritGuidance.command,
+          }
+        : {}),
+      ...(context.isWeGameImport === true ? { isWeGameImport: true } : {}),
+      ...(context.charLevel !== undefined ? { charLevel: context.charLevel } : {}),
+    },
   };
 }

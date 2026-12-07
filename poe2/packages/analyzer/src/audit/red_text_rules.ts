@@ -135,6 +135,10 @@ interface UntranslatedStatRule {
   readonly label: string;
   readonly dimension: RedTextAffectedDimension;
   readonly keywords: readonly string[];
+  readonly coOccurrence?: {
+    readonly left: readonly string[];
+    readonly right: readonly string[];
+  };
 }
 
 /**
@@ -301,35 +305,11 @@ const UNTRANSLATED_STAT_RULES: readonly UntranslatedStatRule[] = [
   {
     label: "回复/偷取",
     dimension: "sustain",
-    keywords: [
-      "生命回复",
-      "生命回復",
-      "生命恢复",
-      "生命恢復",
-      "魔力回复",
-      "魔力回復",
-      "魔力恢复",
-      "魔力恢復",
-      "法力回复",
-      "法力回復",
-      "回复生命",
-      "回復生命",
-      "回复魔力",
-      "回復魔力",
-      "恢复生命",
-      "恢復生命",
-      "恢复魔力",
-      "恢復魔力",
-      "护盾充能",
-      "護盾充能",
-      "秒回",
-      "再生",
-      "偷取",
-      "吸取",
-      "recover",
-      "leech",
-      "regen",
-    ],
+    keywords: ["护盾充能", "護盾充能", "秒回", "再生", "偷取", "吸取", "recover", "leech", "regen"],
+    coOccurrence: {
+      left: ["回复", "恢复", "回復", "恢復"],
+      right: ["生命", "魔力", "法力", "能量护盾", "能量護盾", "血", "蓝", "藍"],
+    },
   },
   {
     label: "药剂",
@@ -357,6 +337,21 @@ const UNTRANSLATED_STAT_RULES: readonly UntranslatedStatRule[] = [
   },
 ];
 
+function matchesUntranslatedRule(loweredLine: string, rule: UntranslatedStatRule): boolean {
+  for (const kw of rule.keywords) {
+    if (loweredLine.includes(kw)) {
+      return true;
+    }
+  }
+  if (rule.coOccurrence !== undefined) {
+    const hasLeft = rule.coOccurrence.left.some((kw) => loweredLine.includes(kw));
+    if (hasLeft && rule.coOccurrence.right.some((kw) => loweredLine.includes(kw))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function classifyUntranslatedStatDirections(lines: readonly string[]): {
   readonly labels: readonly string[];
   readonly dimensions: readonly RedTextAffectedDimension[];
@@ -367,13 +362,8 @@ export function classifyUntranslatedStatDirections(lines: readonly string[]): {
   for (const rule of UNTRANSLATED_STAT_RULES) {
     let matched = false;
     for (const ln of lowered) {
-      for (const kw of rule.keywords) {
-        if (ln.includes(kw)) {
-          matched = true;
-          break;
-        }
-      }
-      if (matched) {
+      if (matchesUntranslatedRule(ln, rule)) {
+        matched = true;
         break;
       }
     }

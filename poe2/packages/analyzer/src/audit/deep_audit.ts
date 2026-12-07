@@ -138,14 +138,14 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly nodePower?: Readonly<Record<string, unknown>> | undefined;
 }
 
-export async function runDeepAudit(
-  workerOrTransport: AnalyzerWorker | BridgeTransport,
-  options: DeepAuditOptions = {},
-): Promise<DeepAuditResult> {
-  const worker = ensureAnalyzerWorker(workerOrTransport);
-  const probe = await worker.call("deep_audit_probe", {}, 45_000);
-  const dehydration = await worker.call("eval_honest_dehydration", {}, 45_000);
-
+async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
+  readonly diag: Record<string, unknown>;
+  readonly itemsPayload: Record<string, unknown>;
+  readonly skillsPayload: Record<string, unknown>;
+  readonly configPayload: Record<string, unknown>;
+  readonly configPayloadOk: boolean;
+  readonly statsPayload: Record<string, unknown>;
+}> {
   let diag: Record<string, unknown> = {};
   try {
     diag =
@@ -171,10 +171,13 @@ export async function runDeepAudit(
   }
 
   let configPayload: Record<string, unknown> = {};
+  let configPayloadOk = false;
   try {
     configPayload = await worker.call("list_config", {});
+    configPayloadOk = true;
   } catch {
     configPayload = {};
+    configPayloadOk = false;
   }
 
   let statsPayload: Record<string, unknown> = {};
@@ -184,6 +187,19 @@ export async function runDeepAudit(
   } catch {
     statsPayload = {};
   }
+
+  return { diag, itemsPayload, skillsPayload, configPayload, configPayloadOk, statsPayload };
+}
+
+export async function runDeepAudit(
+  workerOrTransport: AnalyzerWorker | BridgeTransport,
+  options: DeepAuditOptions = {},
+): Promise<DeepAuditResult> {
+  const worker = ensureAnalyzerWorker(workerOrTransport);
+  const probe = await worker.call("deep_audit_probe", {}, 45_000);
+  const dehydration = await worker.call("eval_honest_dehydration", {}, 45_000);
+  const { diag, itemsPayload, skillsPayload, configPayload, configPayloadOk, statsPayload } =
+    await fetchDeepAuditRpcInputs(worker);
 
   const equippedItemDetails = await collectEquippedItemRecords(worker, itemsPayload);
   const resOverride = scanResOverrideLinesInItems(
@@ -220,6 +236,7 @@ export async function runDeepAudit(
     questMetadata: options.questMetadata,
     questKeysOverride: options.questKeysOverride,
     importedQuestStats: options.importedQuestStats,
+    configUnavailable: !configPayloadOk,
   });
   const lineageSupports = auditLineageSupportConflicts(skillGroups);
   const manaSustainability = await evaluateManaSustainabilityCurve(
@@ -286,7 +303,7 @@ export async function runDeepAudit(
     incursionLimbs,
     findings,
     herbalismSynergies,
-    { isWeGameImport, charLevel, target: options.target },
+    { isWeGameImport, charLevel, target: options.target, configPayloadOk },
   );
 
   const warnings: string[] = [...resOverride.warnings];
