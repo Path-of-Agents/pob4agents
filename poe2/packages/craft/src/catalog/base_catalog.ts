@@ -425,22 +425,15 @@ export function getLocalizedBaseName(canonicalEn: string, realm: CraftRealm): st
   return null;
 }
 
+const EQUIPMENT_ITEM_CLASS_RE =
+  /\b(?:swords?|daggers?|traps?|claws?|axes?|maces?|sceptres?|spears?|flails?|bows?|staves|staff|quarterstaves|quarterstaff|crossbows?|wands?|talismans?|quivers?|foci|focus|shields?|targes?|bucklers?|helmets?|body\s+armours?|gloves?|boots?|rings?|amulets?|belts?)\b|塔盾|纹章盾|紋章盾|圆盾|圓盾|轻盾|輕盾|盾牌|单手剑|單手劍|双手剑|雙手劍|剑|劍|匕首|陷阱|詭雷|法杖|长杖|長杖|细杖|細杖|节杖|節杖|权杖|權杖|弓|弩|战弩|戰弩|长矛|長矛|战矛|戰矛|锤|錘|斧|爪|箭袋|法器|聚能器|魔符|胸甲|头盔|頭盔|手套|护手|護手|鞋子|战靴|戰靴|戒指|项链|項鍊|护身符|護身符|腰带|腰帶/i;
+
 export function classifyItemCategory(slug: string, itemClass?: string): ItemCategory {
-  if (slug.includes("Tablet")) {
-    return "tablet";
-  }
-  if (slug.includes("Relic")) {
-    return "relic";
-  }
-  if (slug.startsWith("Waystones")) {
-    return "waystone";
-  }
-  if (slug === "Charms") {
-    return "charm";
-  }
-  if (slug.includes("Flask")) {
-    return "flask";
-  }
+  if (slug.includes("Tablet")) return "tablet";
+  if (slug.includes("Relic")) return "relic";
+  if (slug.startsWith("Waystones")) return "waystone";
+  if (slug === "Charms") return "charm";
+  if (slug.includes("Flask")) return "flask";
   if (
     slug === "Ruby" ||
     slug === "Emerald" ||
@@ -450,26 +443,25 @@ export function classifyItemCategory(slug: string, itemClass?: string): ItemCate
   ) {
     return "jewel";
   }
-  const clsLow = (itemClass ?? "").toLowerCase();
-  if (clsLow.includes("tablet") || clsLow.includes("碑牌") || clsLow.includes("石板")) {
+  const clsRaw = itemClass ?? "";
+  const clsLow = clsRaw.toLowerCase();
+  if (clsLow.includes("tablet") || clsLow.includes("碑牌") || clsLow.includes("石板"))
     return "tablet";
-  }
-  if (clsLow.includes("relic") || clsLow.includes("圣物") || clsLow.includes("聖物")) {
+  if (clsLow.includes("relic") || clsLow.includes("圣物") || clsLow.includes("聖物"))
     return "relic";
-  }
   if (clsLow.includes("waystone") || clsLow.includes("引路石") || clsLow.includes("換界石")) {
     return "waystone";
   }
-  if (clsLow.includes("charm") || clsLow.includes("咒符") || clsLow.includes("護符")) {
+  if (clsLow.includes("charm") || clsLow.includes("咒符") || clsLow.includes("護符"))
     return "charm";
-  }
-  if (clsLow.includes("flask") || clsLow.includes("药剂") || clsLow.includes("藥劑")) {
+  if (clsLow.includes("flask") || clsLow.includes("药剂") || clsLow.includes("藥劑"))
     return "flask";
-  }
-  if (clsLow.includes("jewel") || clsLow.includes("珠宝") || clsLow.includes("珠寶")) {
+  if (clsLow.includes("jewel") || clsLow.includes("珠宝") || clsLow.includes("珠寶"))
     return "jewel";
+  if (slug.length > 0 || (clsRaw.length > 0 && EQUIPMENT_ITEM_CLASS_RE.test(clsRaw))) {
+    return "equipment";
   }
-  return slug.length > 0 ? "equipment" : "unknown";
+  return "unknown";
 }
 
 /** #34-B5: Explicit honest boundary disclosure for Tablet and Relic items. */

@@ -69,6 +69,57 @@ export interface CraftVersionRules {
   readonly disabledLegacyCurrencies: Readonly<Record<string, DisabledCraftingCurrencyRule>>;
 }
 
+export const JAWBONE_SLUGS: ReadonlySet<string> = new Set([
+  "Claws",
+  "Daggers",
+  "Wands",
+  "One_Hand_Swords",
+  "One_Hand_Axes",
+  "One_Hand_Maces",
+  "Sceptres",
+  "Spears",
+  "Flails",
+  "Bows",
+  "Staves",
+  "Two_Hand_Swords",
+  "Two_Hand_Axes",
+  "Two_Hand_Maces",
+  "Quarterstaves",
+  "Crossbows",
+  "Talismans",
+  "Quivers",
+  "Traps",
+]);
+
+const RIB_PREFIXES: readonly string[] = [
+  "Body_Armours",
+  "Helmets",
+  "Gloves",
+  "Boots",
+  "Shields",
+  "Bucklers",
+  "Foci",
+];
+
+/** Single source of truth for Abyssal Bone family mapping across MDP and SSP v2 solvers. */
+export function boneFamilyForSlug(slug: string): string | null {
+  if (slug === "Amulets" || slug === "Rings" || slug === "Belts") {
+    return "Collarbone";
+  }
+  for (const pref of RIB_PREFIXES) {
+    if (slug.startsWith(pref)) {
+      return "Rib";
+    }
+  }
+  if (slug.includes("Shield") || slug === "Targes") {
+    return "Rib";
+  }
+  if (JAWBONE_SLUGS.has(slug)) {
+    return "Jawbone";
+  }
+  return null;
+}
+
 export const MARTIAL_WEAPON_SLUGS: ReadonlySet<string> = new Set([
   "Claws",
   "Daggers",
@@ -277,6 +328,7 @@ export function collectCraft10ItemAdvisories(params: {
   readonly baseSlug: string;
   readonly corrupted: boolean;
   readonly sanctified: boolean;
+  readonly mirrored?: boolean;
   readonly mods: readonly Craft10InspectedModLike[];
   readonly rules?: CraftVersionRules;
 }): string[] {
@@ -291,6 +343,7 @@ export function collectCraft10ItemAdvisories(params: {
     params.rarity === "RARE" &&
     !params.corrupted &&
     !params.sanctified &&
+    params.mirrored !== true &&
     !hasFrac &&
     desecratedCount > 0
   ) {

@@ -429,6 +429,7 @@ export function inspectItemText(
     doc.rarity === "RARE" &&
     !doc.corrupted &&
     !doc.sanctified &&
+    !doc.mirrored &&
     !hasFracturedMod(state) &&
     fracturableCount >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
   const fracCraftLocked = hasFracturedCraftedMod(state);
@@ -483,6 +484,7 @@ export function inspectItemText(
     baseSlug: base.poe2dbSlug,
     corrupted: doc.corrupted,
     sanctified: doc.sanctified,
+    mirrored: doc.mirrored,
     mods: [...prefixes, ...suffixes],
   })) {
     warnings.push(note);

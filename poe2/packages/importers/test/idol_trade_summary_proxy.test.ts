@@ -14,6 +14,7 @@ import {
   extractCleanUniqueName,
   extractXmlImportSummaryAndStats,
   fetchPoeNinjaUniquePrices,
+  formatFoxIdolUnsimulatedWarning,
   groundQuery,
   parsePoeNinjaUniqueOverviewPayload,
   parseUniquesLuaText,
@@ -147,6 +148,20 @@ Implicits: 2
     assert.deepEqual(partFoxOnly.inactiveBondedLines, [
       "{rune}Bonded: +5% to Quality of all Skills",
     ]);
+    assert.equal(
+      formatFoxIdolUnsimulatedWarning(
+        "Smith of Kitava",
+        partFoxOnly.localIdolBondedLines.length,
+        partFoxOnly.idolRunes,
+        opts10,
+      ),
+      "",
+    );
+    // Default 0.5.5 formatting behavior remains unchanged when options are omitted
+    assert.match(
+      formatFoxIdolUnsimulatedWarning("Smith of Kitava", 1, ["Fox Idol"]),
+      /\[fox-idol-bonded-unsimulated\].*all Idols socketed in Body Armour/,
+    );
 
     // 2. Body Armour with Fox Idol + Panther Idol + Carved Majesty: other Idols stay active, Fox self excluded
     const baFoxAndOtherIdols = [
@@ -172,6 +187,15 @@ Implicits: 2
       "{rune}Bonded: 5% increased Spirit",
     ]);
     assert.deepEqual(partOther.inactiveBondedLines, ["{rune}Bonded: +5% to Quality of all Skills"]);
+    assert.match(
+      formatFoxIdolUnsimulatedWarning(
+        "Smith of Kitava",
+        partOther.localIdolBondedLines.length,
+        partOther.idolRunes,
+        opts10,
+      ),
+      /excluding Fox Idol's own Bonded modifier.*2 line\(s\)/,
+    );
 
     // 3. Body Armour with Fox Idol + non-Idol Rune: both Fox self and non-Idol Rune stay inactive
     const baFoxAndRune = [

@@ -71,9 +71,6 @@ const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
     .split(" "),
 );
 
-const EQUIPMENT_ITEM_CLASS_RE =
-  /\b(?:swords?|daggers?|traps?|claws?|axes?|maces?|sceptres?|spears?|flails?|bows?|staves|staff|quarterstaves|quarterstaff|crossbows?|wands?|talismans?|quivers?|foci|focus|shields?|targes?|bucklers?|helmets?|body\s+armours?|gloves?|boots?|rings?|amulets?|belts?)\b|塔盾|纹章盾|紋章盾|圆盾|圓盾|轻盾|輕盾|盾牌|单手剑|單手劍|双手剑|雙手劍|剑|劍|匕首|陷阱|詭雷|法杖|长杖|長杖|细杖|細杖|节杖|節杖|权杖|權杖|弓|弩|战弩|戰弩|长矛|長矛|战矛|戰矛|锤|錘|斧|爪|箭袋|法器|聚能器|魔符|胸甲|头盔|頭盔|手套|护手|護手|鞋子|战靴|戰靴|戒指|项链|項鍊|护身符|護身符|腰带|腰帶/i;
-
 export interface ParsedModLine {
   readonly rawLine: string;
   readonly sideHint: AffixSide | null;
@@ -564,13 +561,7 @@ export function parseItemDocument(
   const itemName = headerNames[0] ?? "";
   const baseRaw = headerNames.length >= 2 ? (headerNames[1] ?? "") : (headerNames[0] ?? "");
   const realmHint = detectRealmHint(rawText);
-  const baseCategory = classifyItemCategory("", meta.itemClass ?? undefined);
-  const itemCategory: ItemCategory =
-    baseCategory !== "unknown"
-      ? baseCategory
-      : meta.itemClass !== null && EQUIPMENT_ITEM_CLASS_RE.test(meta.itemClass)
-        ? "equipment"
-        : "unknown";
+  const itemCategory = classifyItemCategory("", meta.itemClass ?? undefined);
 
   return {
     rawText,

@@ -21,6 +21,7 @@ import {
   lowestConfidence,
 } from "../rules/state_helpers.js";
 import {
+  boneFamilyForSlug,
   CRAFT_VERSION_RULES,
   countFracturableMods,
   selectBoneTierForIlvl,
@@ -42,7 +43,6 @@ import {
   solveBellmanPolicy,
 } from "./bellman.js";
 import {
-  boneFamilyForSlug,
   createFreshMdpState,
   encodeMdpState,
   type MdpState,

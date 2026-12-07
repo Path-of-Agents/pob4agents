@@ -13,7 +13,7 @@ import {
   solveCraftWorkloadCase,
   Xorshift64Star,
 } from "../src/index.js";
-import { boneFamilyForSlug } from "../src/mdp/cache.js";
+import { boneFamilyForSlug } from "../src/rules/version_rules.js";
 import { loadRealCatalog, loadRealEngine, loadWorkloadCraftCases } from "./ssot_fixture_loader.js";
 
 describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver", () => {
@@ -285,6 +285,31 @@ describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver"
       false,
     );
 
+    // 5 total mods with 1 Desecrated + only 1 hit -> conservatively omitted (cannot prove single hit is non-Desecrated)
+    const st5OneHitDes: MdpState = {
+      rarity: "RARE",
+      hitMask: 1,
+      nPref: 3,
+      nSuff: 2,
+      hasCrafted: false,
+      hasDesecrated: true,
+      hasFracturedTarget: false,
+      hasAbyssMark: false,
+    };
+    const acts5OneHitDes = actionsForMdpState(
+      st5OneHitDes,
+      freshKey,
+      ring,
+      82,
+      targets,
+      cache,
+      2.0,
+    );
+    assert.equal(
+      acts5OneHitDes.some((a) => a.leverName === "Fracturing Orb"),
+      false,
+    );
+
     // 5 total mods with 1 Desecrated = 4 fracturable + 2 hit targets -> Fracturing Orb allowed with >= 1 guaranteed fracturable hit
     const st5WithDes: MdpState = {
       rarity: "RARE",
@@ -301,6 +326,28 @@ describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver"
     assert.ok(frac5 !== undefined);
     const lockProb = frac5.transitions.find(([ns]) => ns.hasFracturedTarget)?.[1] ?? 0;
     assert.ok(Math.abs(lockProb - 0.25) < 1e-6);
+
+    // 5 and 6 fracturable mods without Desecrated also allow Fracturing Orb with denominators 5 and 6
+    for (const [nPref, nSuff, expectedDenom] of [
+      [3, 2, 5],
+      [3, 3, 6],
+    ] as const) {
+      const stMulti: MdpState = {
+        rarity: "RARE",
+        hitMask: 1,
+        nPref,
+        nSuff,
+        hasCrafted: false,
+        hasDesecrated: false,
+        hasFracturedTarget: false,
+        hasAbyssMark: false,
+      };
+      const actsMulti = actionsForMdpState(stMulti, freshKey, ring, 82, targets, cache, 2.0);
+      const fracMulti = actsMulti.find((a) => a.leverName === "Fracturing Orb");
+      assert.ok(fracMulti !== undefined, `Expected Fracturing Orb at ${expectedDenom} mods`);
+      const pMulti = fracMulti.transitions.find(([ns]) => ns.hasFracturedTarget)?.[1] ?? 0;
+      assert.ok(Math.abs(pMulti - 1 / expectedDenom) < 1e-6);
+    }
 
     // Concrete CraftMdpSolver.evaluateNextActions: 3 normal + 1 Desecrated omits Fracturing Orb
     const normalMods = engine.getModTiers("Rings", "normal");

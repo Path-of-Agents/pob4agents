@@ -275,6 +275,9 @@ export function formatFoxIdolUnsimulatedWarning(
   idolRunes: readonly string[],
   options?: PartitionItemBondedOptions,
 ): string {
+  if (options?.excludeFoxIdolSelfBonded === true && localIdolBondedCount <= 0) {
+    return "";
+  }
   const ascLabel = ascendClassName.trim() || "None";
   const idolSummary = idolRunes.length > 0 ? ` (${idolRunes.join(", ")})` : "";
   const scopeText =

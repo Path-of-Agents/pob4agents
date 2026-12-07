@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
+import { classifyItemCategory } from "../src/catalog/base_catalog.js";
 import {
   CrossGameBaseError,
   getLocalizedBaseName,
@@ -483,6 +484,12 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
       "物品类别: 陷阱",
     ];
     for (const clsLine of classes) {
+      const clsVal = clsLine.split(/[:：]/)[1]?.trim();
+      assert.equal(
+        classifyItemCategory("", clsVal),
+        "equipment",
+        `classifyItemCategory ${clsLine}`,
+      );
       const doc = parseItemDocument(
         [clsLine, "Rarity: Rare", "Sample Name", "Sample Base", "--------", "Item Level: 82"].join(
           "\n",
@@ -490,6 +497,27 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
       );
       assert.equal(doc.itemCategory, "equipment", `Expected equipment for ${clsLine}`);
     }
+
+    // Mirrored 4-mod Rare Ring cannot be fractured even with 4 fracturable mods
+    const mirroredRing = [
+      "Item Class: Rings",
+      "Rarity: Rare",
+      "Mirrored Band",
+      "Amethyst Ring",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+105 to maximum Life",
+      "+42% to Fire Resistance",
+      "+40% to Cold Resistance",
+      "+38% to Lightning Resistance",
+      "--------",
+      "Mirrored",
+    ].join("\n");
+    const repMirrored = inspectItemText(mirroredRing, engine);
+    assert.equal(repMirrored.document.mirrored, true);
+    assert.equal(repMirrored.fracturableModCount, 4);
+    assert.equal(repMirrored.canFracture, false);
 
     // 3 normal + 1 Desecrated (CN 1.0 渎灵 tag) -> fracturableModCount=3, canFracture=false + warning
     const ring3PlusDes = [

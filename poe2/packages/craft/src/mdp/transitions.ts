@@ -8,6 +8,7 @@
 
 import {
   AUGMENT_ORB_FLOORS,
+  boneFamilyForSlug,
   CHAOS_ORB_FLOORS,
   CRAFT_VERSION_RULES,
   EXALT_ORB_FLOORS,
@@ -24,7 +25,6 @@ import type {
 } from "../types.js";
 import {
   type AddProbSummary,
-  boneFamilyForSlug,
   type MdpAction,
   type MdpState,
   mdpStatesEqual,
@@ -374,8 +374,11 @@ function appendDesecrateAndFractureActions(
   const nonFracturableCount =
     !CRAFT_VERSION_RULES.singleItemModCaps.desecratedFracturable && st.hasDesecrated ? 1 : 0;
   const fracturableCount = st.nPref + st.nSuff - nonFracturableCount;
+  // Conservative lower bound: compressed MdpState does not track which hit target is Desecrated,
+  // so when `hasDesecrated` is true (e.g. `hitP + hitS === 1`), subtract 1 potential Desecrated
+  // hit to avoid treating an unfracturable Desecrated target as fracturable.
   const fracturableHits = Math.max(0, hitP + hitS - nonFracturableCount);
-  if (fracturableCount === minFracturable && !st.hasFracturedTarget && fracturableHits > 0) {
+  if (fracturableCount >= minFracturable && !st.hasFracturedTarget && fracturableHits > 0) {
     const c = cache.leverCost("Fracturing Orb");
     if (c !== null) {
       const pLock = Math.min(1.0, fracturableHits / fracturableCount);
