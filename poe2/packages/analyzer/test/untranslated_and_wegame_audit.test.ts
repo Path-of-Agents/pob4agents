@@ -147,6 +147,86 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
     assert.deepEqual(shield?.affectedDimensions, ["ehp", "sustain"]);
   });
 
+  it("promotes standalone untranslated rare gear to CORE without evicting 3 higher-priority Ascendancy/Skill/Unique core mechanics", () => {
+    const untranslatedRares = [
+      {
+        slot: "Helmet",
+        itemId: 21,
+        itemName: "未译头盔",
+        rarity: "RARE",
+        inWeaponSetActive: true,
+        line: "生命上限 +85",
+      },
+      {
+        slot: "Gloves",
+        itemId: 22,
+        itemName: "未译手套",
+        rarity: "RARE",
+        inWeaponSetActive: true,
+        line: "攻击速度提高 12%",
+      },
+      {
+        slot: "Boots",
+        itemId: 23,
+        itemName: "未译鞋子",
+        rarity: "RARE",
+        inWeaponSetActive: true,
+        line: "火焰抗性 +30%",
+      },
+    ];
+
+    // Standalone: enters coreSuspects (CORE) immediately.
+    const solo = triageRedTextProbe({ items: [untranslatedRares[0]] });
+    assert.equal(solo.coreSuspects.length, 1);
+    assert.equal(solo.coreSuspects[0]?.kind, "untranslated_item");
+    assert.equal(solo.gate.required, true);
+
+    // Alongside 3 higher-priority core entries (Ascendancy=1, Main Unsimulated Skill=2, English Unique=3):
+    // untranslated rares (priority 5) must NOT evict any of the 3 higher-priority core suspects.
+    const crowded = triageRedTextProbe({
+      passives: [
+        {
+          nodeId: 201,
+          dn: "Core Ascendancy",
+          nodeType: "Notable",
+          ascendancyName: "Invoker",
+          allocMode: 0,
+          activeWeaponSet: 1,
+          line: "Unmodeled Ascendancy Core Rule",
+        },
+      ],
+      unsimulatedSkills: [
+        {
+          skillName: "Tempest Bell",
+          groupIndex: 1,
+          isMainGroup: true,
+          reason: "Bell cadence unsimulated.",
+        },
+      ],
+      items: [
+        ...untranslatedRares,
+        {
+          slot: "Amulet",
+          itemId: 24,
+          itemName: "Core Unique Amulet",
+          rarity: "UNIQUE",
+          inWeaponSetActive: true,
+          line: "All Lightning Damage is Converted to Chaos instead",
+        },
+      ],
+    });
+
+    assert.equal(crowded.coreSuspects.length, 3);
+    const coreNames = new Set(crowded.coreSuspects.map((e) => e.sourceName));
+    assert.equal(coreNames.has("Invoker: Core Ascendancy"), true);
+    assert.equal(coreNames.has("Tempest Bell"), true);
+    assert.equal(coreNames.has("Core Unique Amulet"), true);
+
+    const demotedCjk = crowded.impactful.filter((e) => e.kind === "untranslated_item");
+    assert.equal(demotedCjk.length, 3);
+    assert.ok(demotedCjk.every((e) => e.demotedFromCore === true));
+  });
+
   it("annotates critical weapon_set_swap_gap with WeGame weapon-set binding source hint only for WeGame imports", () => {
     const swapPayload = {
       checked: true,

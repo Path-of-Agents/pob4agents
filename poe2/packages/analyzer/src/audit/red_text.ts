@@ -344,7 +344,8 @@ function ingestItems(
       untranslatedLines: sortedLines,
       parseFailure: "extra",
     });
-    recordEntry(buckets, entry, 2);
+    const untranslatedPriority = b.sourceKind === "unique_item" ? 4 : 5;
+    recordEntry(buckets, entry, untranslatedPriority);
   }
 }
 

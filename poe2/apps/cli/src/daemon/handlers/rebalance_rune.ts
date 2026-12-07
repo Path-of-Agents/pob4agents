@@ -186,6 +186,38 @@ function buildSpiritAuditWarnings(params: {
   return warnings;
 }
 
+function detectMainSkillDamageStyle(
+  groups: readonly Readonly<Record<string, unknown>>[],
+  mainIdx: number,
+): { readonly mainSkillIsAttack: boolean; readonly mainSkillIsSpell: boolean } {
+  let mainSkillIsAttack = false;
+  let mainSkillIsSpell = false;
+  const mainGroup = groups[mainIdx - 1];
+  if (mainGroup !== undefined && mainGroup.enabled !== false && isUnknownArray(mainGroup.gems)) {
+    for (const g of mainGroup.gems) {
+      if (!isRecord(g) || g.enabled === false || g.isSupport === true) {
+        continue;
+      }
+      const gName = readNonBlankString(g, "name") ?? readNonBlankString(g, "nameSpec") ?? "";
+      if (
+        /\b(?:slam|strike|shot|arrow|boneshatter|sunder|stampede|hammer|earthquake|whirling|flurry|shards|cleave|attack)\b/i.test(
+          gName,
+        )
+      ) {
+        mainSkillIsAttack = true;
+      }
+      if (
+        /\b(?:spark|arc|fireball|comet|frostbolt|ice nova|essence drain|contagion|detonate|hexblast|conduit|eye of winter|ball lightning|flame wall|ember|incinerate|cold snap|spell)\b/i.test(
+          gName,
+        )
+      ) {
+        mainSkillIsSpell = true;
+      }
+    }
+  }
+  return { mainSkillIsAttack, mainSkillIsSpell };
+}
+
 async function handleLiveSpiritRpc(
   host: DaemonRpcHost,
   params: Readonly<Record<string, unknown>>,
@@ -267,33 +299,9 @@ async function handleLiveSpiritRpc(
       readOptionalBoolean(breakdownRes, "ws2Populated") === true || skillWs2Exclusive;
     const ws2TreeConfigured = readOptionalBoolean(breakdownRes, "ws2TreeConfigured") === true;
 
-    let mainSkillIsAttack = false;
-    let mainSkillIsSpell = false;
     const groups = skills?.groups ?? [];
     const mainIdx = skills?.mainSocketGroup ?? 1;
-    const mainGroup = groups[mainIdx - 1];
-    if (mainGroup !== undefined && mainGroup.enabled !== false && isUnknownArray(mainGroup.gems)) {
-      for (const g of mainGroup.gems) {
-        if (!isRecord(g) || g.enabled === false || g.isSupport === true) {
-          continue;
-        }
-        const gName = readNonBlankString(g, "name") ?? readNonBlankString(g, "nameSpec") ?? "";
-        if (
-          /\b(?:slam|strike|shot|arrow|boneshatter|sunder|stampede|hammer|earthquake|whirling|flurry|shards|cleave|attack)\b/i.test(
-            gName,
-          )
-        ) {
-          mainSkillIsAttack = true;
-        }
-        if (
-          /\b(?:spark|arc|fireball|comet|frostbolt|ice nova|essence drain|contagion|detonate|hexblast|conduit|eye of winter|ball lightning|flame wall|ember|incinerate|cold snap|spell)\b/i.test(
-            gName,
-          )
-        ) {
-          mainSkillIsSpell = true;
-        }
-      }
-    }
+    const { mainSkillIsAttack, mainSkillIsSpell } = detectMainSkillDamageStyle(groups, mainIdx);
 
     const deficit = spiritDeficit(snap);
     const rawOptions = buildOfflineSpiritPackOptions(catalog.spiritSupports, metric);
@@ -338,7 +346,11 @@ async function handleLiveSpiritRpc(
             ),
           })}' --apply`
         : undefined;
-    const unaccountedSpirit = expectedDemanded - reservationsSum;
+    const rawUnaccountedSpirit = expectedDemanded - reservationsSum;
+    // PoB2 CalcDefence.lua:314 applies math.ceil per skill while :339 applies math.ceil to the
+    // combined percentage pool, so 2+ percentage skills can sum 1 Spirit above total reserved (-1).
+    const unaccountedSpirit =
+      rawUnaccountedSpirit < 0 && Math.abs(rawUnaccountedSpirit) <= 1 ? 0 : rawUnaccountedSpirit;
     const warnings = buildSpiritAuditWarnings({
       baseWarnings: plan.warnings,
       breakdownProbeOk,

@@ -99,20 +99,139 @@ const SAMPLE_SPIRIT_BREAKDOWN: Readonly<Record<string, unknown>> = {
   ],
 };
 
+type MockBreakdownMode =
+  | "normal"
+  | "empty"
+  | "fail"
+  | "fail_positive"
+  | "tree_only"
+  | "wegame_missing_quests"
+  | "wegame_compensated_quests"
+  | "unaccounted_gap"
+  | "percent_ceil_minus_one";
+
+function buildMockSpiritBreakdown(breakdownMode: MockBreakdownMode): Record<string, unknown> {
+  if (breakdownMode === "empty") {
+    return {
+      game: "poe2",
+      spiritTotal: 150,
+      spiritReserved: 150,
+      spiritDemanded: 245,
+      spiritUnreserved: -95,
+      entries: [],
+      breakdownReservations: [],
+    };
+  }
+  if (breakdownMode === "tree_only") {
+    return { ...SAMPLE_SPIRIT_BREAKDOWN, ws2Populated: false, ws2TreeConfigured: true };
+  }
+  if (breakdownMode === "unaccounted_gap") {
+    return {
+      game: "poe2",
+      spiritTotal: 200,
+      spiritReserved: 146,
+      spiritDemanded: 146,
+      spiritUnreserved: 54,
+      ws2Populated: false,
+      entries: [
+        {
+          groupIndex: 1,
+          label: "Withering Presence",
+          name: "Withering Presence",
+          skillId: "WitheringPresencePlayer",
+          reservedFlat: 30,
+          totalGroupReservedFlat: 30,
+          reservedPercent: 0,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+        {
+          groupIndex: 2,
+          label: "Wind Dancer",
+          name: "Wind Dancer",
+          skillId: "WindDancerPlayer",
+          reservedFlat: 30,
+          totalGroupReservedFlat: 30,
+          reservedPercent: 0,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+        {
+          groupIndex: 3,
+          label: "Arctic Armour",
+          name: "Arctic Armour",
+          skillId: "ArcticArmourPlayer",
+          reservedFlat: 30,
+          totalGroupReservedFlat: 30,
+          reservedPercent: 0,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+        {
+          groupIndex: 4,
+          label: "Herald of Ash",
+          name: "Herald of Ash",
+          skillId: "HeraldOfAshPlayer",
+          reservedFlat: 30,
+          totalGroupReservedFlat: 30,
+          reservedPercent: 0,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+      ],
+      breakdownReservations: [],
+    };
+  }
+  if (breakdownMode === "percent_ceil_minus_one") {
+    return {
+      game: "poe2",
+      spiritTotal: 101,
+      spiritReserved: 51,
+      spiritDemanded: 51,
+      spiritUnreserved: 50,
+      ws2Populated: false,
+      entries: [
+        {
+          groupIndex: 1,
+          label: "Companion A",
+          name: "Companion A",
+          skillId: "CompanionA",
+          reservedFlat: 26,
+          totalGroupReservedFlat: 26,
+          reservedPercent: 25,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+        {
+          groupIndex: 2,
+          label: "Companion B",
+          name: "Companion B",
+          skillId: "CompanionB",
+          reservedFlat: 26,
+          totalGroupReservedFlat: 26,
+          reservedPercent: 25,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+      ],
+      breakdownReservations: [],
+    };
+  }
+  return { ...SAMPLE_SPIRIT_BREAKDOWN };
+}
+
 function respondMockRpc(
   method: string,
   params: Readonly<Record<string, unknown>>,
   getLastCode: () => string,
   setLastCode: (code: string) => void,
-  breakdownMode:
-    | "normal"
-    | "empty"
-    | "fail"
-    | "fail_positive"
-    | "tree_only"
-    | "wegame_missing_quests"
-    | "wegame_compensated_quests"
-    | "unaccounted_gap" = "normal",
+  breakdownMode: MockBreakdownMode = "normal",
 ): Record<string, unknown> {
   switch (method) {
     case "version":
@@ -178,15 +297,28 @@ function respondMockRpc(
           Life: 2400,
           Mana: 720,
           EnergyShield: 0,
-          Spirit: breakdownMode === "unaccounted_gap" ? 200 : 150,
+          Spirit:
+            breakdownMode === "unaccounted_gap"
+              ? 200
+              : breakdownMode === "percent_ceil_minus_one"
+                ? 101
+                : 150,
           SpiritReserved:
             breakdownMode === "fail_positive"
               ? 60
               : breakdownMode === "unaccounted_gap"
                 ? 146
-                : 150,
+                : breakdownMode === "percent_ceil_minus_one"
+                  ? 51
+                  : 150,
           SpiritUnreserved:
-            breakdownMode === "fail_positive" ? 90 : breakdownMode === "unaccounted_gap" ? 54 : -95,
+            breakdownMode === "fail_positive"
+              ? 90
+              : breakdownMode === "unaccounted_gap"
+                ? 54
+                : breakdownMode === "percent_ceil_minus_one"
+                  ? 50
+                  : -95,
         },
       };
     case "list_skills":
@@ -202,86 +334,7 @@ function respondMockRpc(
         ],
       };
     case "get_spirit_breakdown":
-      if (breakdownMode === "empty") {
-        return {
-          game: "poe2",
-          spiritTotal: 150,
-          spiritReserved: 150,
-          spiritDemanded: 245,
-          spiritUnreserved: -95,
-          entries: [],
-          breakdownReservations: [],
-        };
-      }
-      if (breakdownMode === "tree_only") {
-        return {
-          ...SAMPLE_SPIRIT_BREAKDOWN,
-          ws2Populated: false,
-          ws2TreeConfigured: true,
-        };
-      }
-      if (breakdownMode === "unaccounted_gap") {
-        return {
-          game: "poe2",
-          spiritTotal: 200,
-          spiritReserved: 146,
-          spiritDemanded: 146,
-          spiritUnreserved: 54,
-          ws2Populated: false,
-          entries: [
-            {
-              groupIndex: 1,
-              label: "Withering Presence",
-              name: "Withering Presence",
-              skillId: "WitheringPresencePlayer",
-              reservedFlat: 30,
-              totalGroupReservedFlat: 30,
-              reservedPercent: 0,
-              noReservation: false,
-              fromItem: false,
-              supports: [],
-            },
-            {
-              groupIndex: 2,
-              label: "Wind Dancer",
-              name: "Wind Dancer",
-              skillId: "WindDancerPlayer",
-              reservedFlat: 30,
-              totalGroupReservedFlat: 30,
-              reservedPercent: 0,
-              noReservation: false,
-              fromItem: false,
-              supports: [],
-            },
-            {
-              groupIndex: 3,
-              label: "Arctic Armour",
-              name: "Arctic Armour",
-              skillId: "ArcticArmourPlayer",
-              reservedFlat: 30,
-              totalGroupReservedFlat: 30,
-              reservedPercent: 0,
-              noReservation: false,
-              fromItem: false,
-              supports: [],
-            },
-            {
-              groupIndex: 4,
-              label: "Herald of Ash",
-              name: "Herald of Ash",
-              skillId: "HeraldOfAshPlayer",
-              reservedFlat: 30,
-              totalGroupReservedFlat: 30,
-              reservedPercent: 0,
-              noReservation: false,
-              fromItem: false,
-              supports: [],
-            },
-          ],
-          breakdownReservations: [],
-        };
-      }
-      return { ...SAMPLE_SPIRIT_BREAKDOWN };
+      return buildMockSpiritBreakdown(breakdownMode);
     case "list_items":
       return { slots: [], items: [] };
     case "save_xml":
@@ -295,15 +348,7 @@ function respondMockRpc(
 
 function createSpiritBreakdownMockFactory(
   runtimeDir: string,
-  breakdownMode:
-    | "normal"
-    | "empty"
-    | "fail"
-    | "fail_positive"
-    | "tree_only"
-    | "wegame_missing_quests"
-    | "wegame_compensated_quests"
-    | "unaccounted_gap" = "normal",
+  breakdownMode: MockBreakdownMode = "normal",
 ): BridgeClientFactory {
   return (slotName) => {
     const spawner: BridgeChildSpawner = () => {
@@ -760,6 +805,55 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
       assert.equal(mdRun.code, 0);
       assert.match(mdRun.stdout, /\[spirit-breakdown-gap\]/);
       assert.match(mdRun.stdout, /unaccounted delta: \+26 Spirit/);
+    } finally {
+      await running.stop().catch(() => {});
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores -1 ceil rounding delta when multiple percentage reservations sum 1 Spirit above total reserved", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-ceil1-"));
+    const xmlPath = path.join(tmp, "ceil1.xml");
+    fs.writeFileSync(
+      xmlPath,
+      '<PathOfBuilding2><Build level="92" className="Witch" ascendClassName="Infernalist"/></PathOfBuilding2>',
+      "utf8",
+    );
+    const env: NodeJS.ProcessEnv = { POB2_RUNTIME_DIR: tmp, POB2_NO_CHANGELOG_NOTICE: "1" };
+    const running = await startDaemonServer({
+      runtimeDir: tmp,
+      disableGlobalIdle: true,
+      offline: true,
+      env,
+      bridgeClientFactory: createSpiritBreakdownMockFactory(tmp, "percent_ceil_minus_one"),
+    });
+    try {
+      const loadRun = await captureCli(["load", xmlPath, "--target", "ceil1", "--json"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(loadRun.code, 0, loadRun.stdout);
+
+      const jsonRun = await captureCli(["spirit", "--target", "ceil1", "--json"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(jsonRun.code, 0);
+      const doc: unknown = JSON.parse(jsonRun.stdout);
+      assert.ok(isRecord(doc));
+      assert.equal(doc.spiritTotal, 101);
+      assert.equal(doc.spiritReserved, 51);
+      assert.equal(doc.reservationsSum, 52);
+      assert.equal(doc.unaccountedSpirit, undefined);
+      assert.equal(
+        isUnknownArray(doc.warnings) &&
+          doc.warnings.some((w) => typeof w === "string" && w.includes("[spirit-breakdown-gap]")),
+        false,
+      );
+
+      const mdRun = await captureCli(["spirit", "--target", "ceil1"], { runtimeDir: tmp, env });
+      assert.equal(mdRun.code, 0);
+      assert.doesNotMatch(mdRun.stdout, /\[spirit-breakdown-gap\]/);
     } finally {
       await running.stop().catch(() => {});
       fs.rmSync(tmp, { recursive: true, force: true });

@@ -459,6 +459,7 @@ describe("@pob4agents/analyzer — PoE2 red-text triage, single-source dedup & w
     });
 
     assert.equal(run1.coreSuspects.length, 3);
+    assert.ok(run1.coreSuspects.some((e) => e.sourceName === "Tempest Bell"));
     assert.equal(run1.gate.gateKey, run2.gate.gateKey);
     assert.ok(run1.confirmPrompts.length >= 1 && run1.confirmPrompts.length <= 2);
 
@@ -468,9 +469,10 @@ describe("@pob4agents/analyzer — PoE2 red-text triage, single-source dedup & w
     assert.ok(
       run1.impactful.some((e) => e.sourceName === "Infernal Cry" && e.demotedFromCore !== true),
     );
-    // CJK item aggregated into 1 CORE untranslated_item with untranslatedLineCount = 2 and direction hints.
-    const cjk = run1.coreSuspects.filter((e) => e.kind === "untranslated_item");
+    // CJK rare item is a core candidate (priority 5) that overflows cleanly without evicting higher-priority core entries.
+    const cjk = run1.impactful.filter((e) => e.kind === "untranslated_item");
     assert.equal(cjk.length, 1);
+    assert.equal(cjk[0]?.demotedFromCore, true);
     assert.equal(cjk[0]?.untranslatedLineCount, 2);
     assert.equal(cjk[0]?.directionHint, "likely_understated");
     assert.deepEqual(cjk[0]?.suspectedAffectedStats, ["伤害", "暴击"]);
