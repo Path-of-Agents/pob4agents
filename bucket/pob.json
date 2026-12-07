@@ -1,12 +1,12 @@
 {
-    "version": "0.11.3",
+    "version": "0.11.4",
     "description": "Headless Path of Building (PoE 1) daemon, offline Lua game-data index, and high-SNR CLI for AI agents",
     "homepage": "https://github.com/exilemoulei/pob4agents",
     "license": "GPL-3.0-or-later",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/exilemoulei/pob4agents/releases/download/v0.11.3/pob4agents-0.11.3-windows-x64.zip",
-            "hash": "6556926ab138eba48e6882b4eb519b5589253f448c1cd9a3c3394ae7199799e8"
+            "url": "https://github.com/exilemoulei/pob4agents/releases/download/v0.11.4/pob4agents-0.11.4-windows-x64.zip",
+            "hash": "a88c2068aa88d9624c3c5c5043179cf2c2ea97659c56d115c3fdeaeafd5d570c"
         }
     },
     "bin": "pob.exe",
