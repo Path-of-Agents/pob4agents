@@ -111,6 +111,10 @@ interface MultiSetMockState {
   failOnMethod?: string | undefined;
   failRestoreOnMethod?: string | undefined;
   emptyExportCode?: boolean | undefined;
+  driftAfterRestore?: "recoverable" | "persistent" | undefined;
+  driftedActive?: boolean | undefined;
+  failStatsAfterRestore?: boolean | undefined;
+  restoreCompleted?: boolean | undefined;
   switchCalls: Array<{ readonly method: string; readonly value: unknown }>;
 }
 
@@ -119,10 +123,11 @@ function computeMultiSetStats(state: MultiSetMockState): Record<string, number> 
   const skillMult = state.activeSkillSetId === 2 ? 1.15 : 1.0;
   const specMult = state.activeSpec === 2 ? 1.1 : 1.0;
   const cfgMult = state.activeConfigSetId === 2 ? 1.2 : 1.0;
+  const driftOffset = state.driftedActive === true ? -7500 : 0;
   const totalMult = itemMult * skillMult * specMult * cfgMult;
   return {
-    CombinedDPS: Math.round(100_000 * totalMult),
-    TotalDPS: Math.round(100_000 * totalMult),
+    CombinedDPS: Math.round(100_000 * totalMult) + driftOffset,
+    TotalDPS: Math.round(100_000 * totalMult) + driftOffset,
     TotalEHP: Math.round(20_000 * (state.activeItemSetId === 2 ? 0.9 : 1.0)),
     Life: 2400,
     EnergyShield: 1200,
@@ -258,6 +263,9 @@ function handleMultiSetRequest(
       state.activeSkillSetId = 1;
       state.activeSpec = 1;
       state.activeConfigSetId = 1;
+      if (state.driftAfterRestore === "recoverable") {
+        state.driftedActive = false;
+      }
       state.switchCalls.push({ method: "import_code", value: p.code });
       return { ok: true };
     default:
@@ -278,6 +286,22 @@ function createMultiSetTransport(state: MultiSetMockState): BridgeTransport {
           }),
         );
       }
+      if (
+        req.method === "get_stats" &&
+        state.failStatsAfterRestore === true &&
+        state.restoreCompleted === true
+      ) {
+        return err(
+          new AppError(
+            "POE2-BRIDGE-ERROR",
+            "BridgeError",
+            "Injected post-restore get_stats failure",
+            {
+              exitCode: 2,
+            },
+          ),
+        );
+      }
       if (req.method === "set_item_set") {
         const nextId = Number(p.id);
         if (state.failRestoreOnMethod === "set_item_set" && nextId === 1) {
@@ -288,6 +312,15 @@ function createMultiSetTransport(state: MultiSetMockState): BridgeTransport {
           );
         }
         state.activeItemSetId = nextId;
+        if (
+          nextId === 1 &&
+          state.switchCalls.some((c) => c.method === "set_item_set" && c.value === 2)
+        ) {
+          state.restoreCompleted = true;
+          if (state.driftAfterRestore !== undefined) {
+            state.driftedActive = true;
+          }
+        }
         state.switchCalls.push({ method: "set_item_set", value: nextId });
         return ok({ id: req.id, ok: true, durationMs: 1, result: { ok: true } });
       }
@@ -689,6 +722,79 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
         e instanceof AppError &&
         e.code === "POE2-BRIDGE-ERROR" &&
         /original active set ID was unavailable/.test(e.message),
+    );
+  });
+
+  it("verifies post-restore digest on commit=false, recovers via import_code on drift, and marks restored=false with warning if drift persists or capture fails", async () => {
+    // 1. Direct restore returns ok but leaves stat drift -> import_code reload clears drift -> restored=true with fallback warning.
+    const recoverable: MultiSetMockState = {
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      driftAfterRestore: "recoverable",
+      switchCalls: [],
+    };
+    const wRecoverable = createTransportWorkerAdapter(createMultiSetTransport(recoverable), {
+      lastGoodCode: "RECOVERABLE_CODE",
+    });
+    const recRes = await evaluateSetSwitch(wRecoverable, { itemSetId: 2 });
+    assert.equal(recRes.restored, true);
+    assert.match(recRes.restoreFallback ?? "", /Post-restore state drift detected/);
+    assert.match(recRes.restoreFallback ?? "", /import_code fallback/);
+    assert.ok(recRes.warnings?.some((w) => w.includes("Post-restore state drift detected")));
+    assert.ok(recoverable.switchCalls.some((c) => c.method === "import_code"));
+
+    // 2. Direct restore returns ok and digest stays drifted even after import_code reload -> restored=false + [set-restore-unverified] warning.
+    const persistent: MultiSetMockState = {
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      driftAfterRestore: "persistent",
+      switchCalls: [],
+    };
+    const wPersistent = createTransportWorkerAdapter(createMultiSetTransport(persistent), {
+      lastGoodCode: "PERSISTENT_CODE",
+    });
+    const persRes = await evaluateSetSwitch(wPersistent, { itemSetId: 2 });
+    SetSwitchOutputSchema.parse({
+      ok: persRes.ok,
+      game: persRes.game,
+      target: persRes.target,
+      committed: persRes.committed,
+      restored: persRes.restored,
+      switches: persRes.switches,
+      delta: persRes.delta,
+    });
+    assert.equal(persRes.committed, false);
+    assert.equal(persRes.restored, false);
+    assert.ok(persRes.warnings?.some((w) => w.startsWith("[set-restore-unverified]")));
+    assert.ok(persistent.switchCalls.some((c) => c.method === "import_code"));
+
+    // 3. Direct restore returns ok, post-restore captureDigest throws, and no fallbackCode exists -> restored=false + warning.
+    const unverifiable: MultiSetMockState = {
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      emptyExportCode: true,
+      failStatsAfterRestore: true,
+      switchCalls: [],
+    };
+    const wUnverifiable = createTransportWorkerAdapter(createMultiSetTransport(unverifiable));
+    const unvRes = await evaluateSetSwitch(wUnverifiable, { itemSetId: 2 });
+    assert.equal(unvRes.committed, false);
+    assert.equal(unvRes.restored, false);
+    assert.ok(
+      unvRes.warnings?.some(
+        (w) =>
+          w.startsWith("[set-restore-unverified]") &&
+          w.includes("post-restore captureDigest failed"),
+      ),
     );
   });
 });
