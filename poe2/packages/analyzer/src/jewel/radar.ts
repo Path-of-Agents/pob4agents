@@ -11,6 +11,13 @@ import {
   roundTo,
 } from "../worker_adapter.js";
 import {
+  applySocketPathPenalty,
+  computeOverlapHotspots,
+  type JewelOverlapHotspot,
+  selectBoundedCandidates,
+  selectStage2Indices,
+} from "./radar_cluster.js";
+import {
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
   findNodesInRadius,
@@ -27,6 +34,7 @@ import {
   type SpecialJewelFamily,
 } from "./trade_descriptor.js";
 
+export type { JewelOverlapHotspot } from "./radar_cluster.js";
 export {
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
@@ -53,6 +61,8 @@ export interface SpecialJewelCandidate {
   readonly rank: number;
   readonly jewelFamily: SpecialJewelFamily;
   readonly socketNodeId: number | null;
+  readonly allocated?: boolean | undefined;
+  readonly pathCost?: number | null | undefined;
   readonly anchorName?: string | undefined;
   readonly radiusTier?: string | undefined;
   readonly prefilterScore: number;
@@ -75,6 +85,7 @@ export interface SpecialJewelRadarOptions {
   readonly engineDir?: string | undefined;
   readonly radiusTier?: keyof typeof JEWEL_RADIUS_SIZES | undefined;
   readonly topStage2?: number | undefined;
+  readonly maxHotspots?: number | undefined;
   readonly includeTimelessQuery?: boolean | undefined;
   readonly mainSkillName?: string | undefined;
 }
@@ -90,6 +101,7 @@ export interface SpecialJewelRadarReport extends VersionStampMeta {
   readonly r01Disclosure: string;
   readonly stage1CandidateCount: number;
   readonly stage2EvaluatedCount: number;
+  readonly overlapHotspots: readonly JewelOverlapHotspot[];
   readonly candidates: readonly SpecialJewelCandidate[];
   readonly tradeDescriptors: readonly JewelTradeQueryDescriptor[];
   readonly warnings: readonly string[];
@@ -98,6 +110,8 @@ export interface SpecialJewelRadarReport extends VersionStampMeta {
 interface Stage1Draft {
   readonly jewelFamily: SpecialJewelFamily;
   readonly socketNodeId: number | null;
+  readonly allocated?: boolean | undefined;
+  readonly pathCost?: number | null | undefined;
   readonly anchorName?: string | undefined;
   readonly radiusTier?: string | undefined;
   readonly prefilterScore: number;
@@ -122,8 +136,16 @@ function prefilterRadiusSockets(
 ): void {
   const radSpec = resolveJewelRadius(topology, radiusTier);
   const radiusOpt = radiusTierToTradeOption(radiusTier);
+  const allocatedList = [...allocatedIds];
+  const hasAllocatedTree = allocatedList.length > 0;
 
   for (const sock of topology.jewelSockets) {
+    const allocated = allocatedIds.has(sock.nodeId);
+    const pathCost = allocated
+      ? 0
+      : hasAllocatedTree
+        ? computeShortestPathHops(topology, allocatedList, sock.nodeId)
+        : null;
     const inRad = findNodesInRadius(topology, sock.x, sock.y, radSpec.outer, radSpec.inner);
     const allocInRad = inRad.filter((n) => allocatedIds.has(n.nodeId));
     const allocNotables = allocInRad.filter((n) => n.isNotable);
@@ -131,11 +153,14 @@ function prefilterRadiusSockets(
     const unallocNotables = inRad.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
 
     if (families.has("Time-Lost")) {
-      const score = roundTo(allocNotables.length * 4 + allocSmalls.length * 1.5, 2);
+      const baseScore = allocNotables.length * 4 + allocSmalls.length * 1.5;
+      const score = applySocketPathPenalty(baseScore, pathCost, hasAllocatedTree);
       if (score > 0 || inRad.length > 0) {
         drafts.push({
           jewelFamily: "Time-Lost",
           socketNodeId: sock.nodeId,
+          allocated,
+          pathCost,
           radiusTier,
           prefilterScore: score,
           affectedNodeCount: inRad.length,
@@ -166,11 +191,14 @@ function prefilterRadiusSockets(
     }
 
     if (families.has("Against the Darkness")) {
-      const score = roundTo(allocNotables.length * 5 + allocSmalls.length * 1.2, 2);
+      const baseScore = allocNotables.length * 5 + allocSmalls.length * 1.2;
+      const score = applySocketPathPenalty(baseScore, pathCost, hasAllocatedTree);
       if (allocInRad.length > 0) {
         drafts.push({
           jewelFamily: "Against the Darkness",
           socketNodeId: sock.nodeId,
+          allocated,
+          pathCost,
           radiusTier: "large",
           prefilterScore: score,
           affectedNodeCount: inRad.length,
@@ -207,8 +235,14 @@ function prefilterRadiusSockets(
         drafts.push({
           jewelFamily: "Controlled Metamorphosis",
           socketNodeId: sock.nodeId,
+          allocated,
+          pathCost,
           radiusTier: "ring_large",
-          prefilterScore: roundTo(ringNotables.length * 3.5, 2),
+          prefilterScore: applySocketPathPenalty(
+            ringNotables.length * 3.5,
+            pathCost,
+            hasAllocatedTree,
+          ),
           affectedNodeCount: ringNodes.length,
           allocatedInRadiusCount: ringNodes.filter((n) => allocatedIds.has(n.nodeId)).length,
           unallocatedNotablesInRadius: ringNotables
@@ -239,9 +273,11 @@ function prefilterRadiusSockets(
         drafts.push({
           jewelFamily: "Split Personality",
           socketNodeId: sock.nodeId,
-          prefilterScore: roundTo(hops * 1.25, 2),
+          allocated,
+          pathCost,
+          prefilterScore: applySocketPathPenalty(hops * 1.25, pathCost, hasAllocatedTree),
           affectedNodeCount: 1,
-          allocatedInRadiusCount: allocatedIds.has(sock.nodeId) ? 1 : 0,
+          allocatedInRadiusCount: allocated ? 1 : 0,
           unallocatedNotablesInRadius: [],
           probeNodeIds: [],
           pathHopsFromStart: hops,
@@ -493,8 +529,15 @@ export async function scanSpecialJewelRadar(
 
   drafts.sort((a, b) => b.prefilterScore - a.prefilterScore);
   const topStage2 = Math.max(1, options.topStage2 ?? 12);
+  const stage2Selected = selectStage2Indices(drafts, topStage2);
+  const overlapHotspots = computeOverlapHotspots(
+    topology,
+    allocatedIds,
+    radiusTier,
+    options.maxHotspots,
+  );
 
-  // Stage 2: Exact bridge evaluation (`eval_isolated_node` on probe nodes) for top-K drafts.
+  // Stage 2: Exact bridge evaluation (`eval_isolated_node` on probe nodes) for family-balanced top-K drafts.
   const evaluated: Array<Omit<SpecialJewelCandidate, "rank">> = [];
   let stage2Count = 0;
 
@@ -507,7 +550,7 @@ export async function scanSpecialJewelRadar(
     let deltaEhpPct = 0;
     let evaluatedInStage2 = false;
 
-    if (i < topStage2 && draft.probeNodeIds.length > 0) {
+    if (stage2Selected.has(i) && draft.probeNodeIds.length > 0) {
       try {
         for (const nid of draft.probeNodeIds) {
           const iso = await worker.call("eval_isolated_node", { id: nid });
@@ -527,6 +570,8 @@ export async function scanSpecialJewelRadar(
     evaluated.push({
       jewelFamily: draft.jewelFamily,
       socketNodeId: draft.socketNodeId,
+      ...(draft.allocated !== undefined ? { allocated: draft.allocated } : {}),
+      ...(draft.pathCost !== undefined ? { pathCost: draft.pathCost } : {}),
       ...(draft.anchorName !== undefined ? { anchorName: draft.anchorName } : {}),
       ...(draft.radiusTier !== undefined ? { radiusTier: draft.radiusTier } : {}),
       prefilterScore: draft.prefilterScore,
@@ -552,7 +597,9 @@ export async function scanSpecialJewelRadar(
       b.deltaEhpPct - a.deltaEhpPct ||
       b.prefilterScore - a.prefilterScore,
   );
-  const candidates: SpecialJewelCandidate[] = evaluated.map((row, idx) => ({
+  const maxCandidates = Math.max(topStage2 * 2, 24);
+  const bounded = selectBoundedCandidates(evaluated, maxCandidates);
+  const candidates: SpecialJewelCandidate[] = bounded.map((row, idx) => ({
     ...row,
     rank: idx + 1,
   }));
@@ -572,6 +619,7 @@ export async function scanSpecialJewelRadar(
       r01Disclosure: R01_DISCLOSURE,
       stage1CandidateCount: drafts.length,
       stage2EvaluatedCount: stage2Count,
+      overlapHotspots,
       candidates,
       tradeDescriptors,
       warnings,
