@@ -17,8 +17,9 @@ export interface OversizedPostOptions {
    */
   readonly declareContentLength?: boolean | undefined;
   /**
-   * Yield to the event loop between 256 KiB writes, so the server rejects the body while the
-   * client is still writing it — the timing that matters for the shutdown behaviour.
+   * Yield to the event loop before every 256 KiB write, so the server's rejection and its socket
+   * teardown land while the client still owes the request bytes — the timing a loaded runner
+   * produces, and the one that used to turn the 413 into a reset.
    */
   readonly paceWrites?: boolean | undefined;
 }
@@ -41,10 +42,23 @@ function readErrorCode(err: unknown): string | null {
   return typeof code === "string" ? code : null;
 }
 
-function nextTick(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
+function macrotasks(count: number): Promise<void> {
+  let chain = Promise.resolve();
+  for (let i = 0; i < count; i += 1) {
+    chain = chain.then(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  }
+  return chain;
+}
+
+function once(fn: () => void): () => void {
+  let called = false;
+  return (): void => {
+    if (called) {
+      return;
+    }
+    called = true;
+    fn();
+  };
 }
 
 /**
@@ -56,28 +70,35 @@ function nextTick(): Promise<void> {
  * recorded but not turned into a failure: it is the expected outcome of a peer being cut off, and
  * the tests still verify the 413 and its JSON error body. Any other error, or a reset before the
  * response, fails the call.
+ *
+ * The whole exchange is awaited — response body *and* request socket closure — so `writeErrors`
+ * covers the shutdown too, not just the arrival of the response line.
  */
 export async function postOversizedBody(
   server: { readonly host: string; readonly port: number },
   headers: Readonly<Record<string, string>>,
   options: OversizedPostOptions = {},
 ): Promise<OversizedPostResult> {
-  let settled = false;
   let status = 0;
   let body = "";
   let responseReceived = false;
   let failure: Error | null = null;
   const writeErrors: string[] = [];
-  let finish: () => void = () => {};
-  const completed = new Promise<void>((resolve) => {
-    finish = (): void => {
-      if (settled) {
-        return;
+  // The response and the request socket close independently: a response `end` can land before the
+  // socket reports its reset, so both have to be awaited before the caller trusts `writeErrors`.
+  let outstanding = 2;
+  let releaseOne: () => void = () => {};
+  const exchangeOver = new Promise<void>((resolve) => {
+    releaseOne = (): void => {
+      outstanding -= 1;
+      if (outstanding === 0) {
+        resolve();
       }
-      settled = true;
-      resolve();
     };
   });
+  const releaseResponse = once(releaseOne);
+  const releaseRequest = once(releaseOne);
+
   const framing =
     options.declareContentLength === true
       ? { "Content-Length": String(WRITE_COUNT * CHUNK_BYTES) }
@@ -97,8 +118,8 @@ export async function postOversizedBody(
       res.on("data", (chunk: string) => {
         body += chunk;
       });
-      res.once("end", finish);
-      res.once("close", finish);
+      res.once("end", releaseResponse);
+      res.once("close", releaseResponse);
     },
   );
   req.on("error", (err: Error) => {
@@ -108,30 +129,32 @@ export async function postOversizedBody(
       return;
     }
     failure ??= err;
-    finish();
+    // No response line will follow a failure: stop waiting for one.
+    releaseResponse();
   });
-  // A reset socket still ends the client request. Without a response line there is nothing to
-  // assert, so settle with status 0 and let the caller's assertion report it.
+  // A reset socket still ends the client request, which is the last thing to wait for.
   req.once("close", () => {
     if (!responseReceived) {
-      finish();
+      // No response line: nothing left to wait for on the response side.
+      releaseResponse();
     }
+    releaseRequest();
   });
 
   const chunk = Buffer.alloc(CHUNK_BYTES, 0x61);
   for (let i = 0; i < WRITE_COUNT; i += 1) {
-    if (req.destroyed || settled) {
+    if (req.destroyed) {
       break;
     }
     req.write(chunk);
     if (options.paceWrites === true) {
-      await nextTick();
+      await macrotasks(1);
     }
   }
   if (!req.destroyed) {
     req.end();
   }
-  await completed;
+  await exchangeOver;
   if (failure !== null) {
     throw failure;
   }

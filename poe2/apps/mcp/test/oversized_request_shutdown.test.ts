@@ -45,7 +45,9 @@ describe("PoE2 MCP oversized request rejection", () => {
       // Paced writes: the server answers while our socket still has 256 KiB chunks to flush. That is
       // the timing that used to end as a TCP reset instead of the 413 — a fast loopback hides it,
       // because there the response wins the race.
-      const chunked = await postOversizedBody(server, MODERN_HEADERS, { paceWrites: true });
+      const chunked = await postOversizedBody(server, MODERN_HEADERS, {
+        paceWrites: true,
+      });
       assert.equal(chunked.status, 413);
       assert.match(readRejection(chunked.body), /Payload Too Large/);
       assert.deepEqual(
