@@ -13,10 +13,10 @@
       "dot"
     ],
     "poe1_or_stale_trap": "Assuming PoE1's Phys->Lightning->Cold->Fire->Chaos multi-step conversion chain and scaling converted damage with BOTH source (% increased Physical) and target (% increased Lightning) modifiers.",
-    "poe2_live_rule": "PoE2 conversion is strictly a two-step process: (1) Skill-inherent conversion applies first, then (2) all non-skill conversion (gear, passives, Avatar of Fire) applies simultaneously to remaining unconverted damage. Damage can NEVER be converted twice, Damage over Time cannot be converted, and converted damage scales ONLY with modifiers to the final damage type (global % increased Physical grants 0% to converted Elemental damage; only local weapon % Physical increases base weapon roll prior to conversion).",
+    "poe2_live_rule": "PoE2 conversion is strictly a two-step process: (1) Skill-inherent conversion applies first, then (2) all non-skill conversion (gear, passives, Avatar of Fire) applies simultaneously to remaining unconverted damage. Damage can NEVER be converted twice, Damage over Time cannot be converted, and converted damage scales ONLY with modifiers to the final damage type (global % increased Physical grants 0% to converted Elemental damage; only local weapon % Physical increases base weapon roll prior to conversion). Patch 1.0 damage-shift updates: Infernalist Altered Flesh now converts 15% of Physical Damage taken as Fire (was 20% as Chaos); Acolyte of Chayula Gift of Chayula now also grants 20% of Physical Damage taken as Chaos; Infernalist Pyromantic Pact reworked (+5% Gain as Extra Fire plus Mana-based extra cost/Fire damage on non-channeling spells, doubled at High Mana).",
     "formula_expr": "FinalTypeScaling = Mods(TargetType); SourceGlobalMods = 0",
-    "source_ref": "RePoE keywords.min.json[Conversion]; PoB2 v0.23.1 CalcOffence.lua",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[Conversion]; PoB2 v0.23.1 CalcOffence.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "gain_as_extra_scaling",
@@ -48,10 +48,10 @@
       "more"
     ],
     "poe1_or_stale_trap": "Treating +20% Quality on a Martial Weapon or Armour as additive with local '% increased Physical Damage' or '% increased Armour/Evasion/ES' like PoE1.",
-    "poe2_live_rule": "In PoE2, Martial Weapons gain 1% MORE Physical Damage per 1% Quality (1.20x at 20% default cap; up to 1.30x with Vaal Infusers), multiplying local % increased Physical Damage! Armours similarly gain 1% MORE local Armour, Evasion, Energy Shield, and Runic Ward per 1% Quality.",
+    "poe2_live_rule": "In PoE2, Martial Weapons gain 1% MORE Physical Damage per 1% Quality (1.20x at 20% default cap; up to 1.30x with Vaal Infusers), multiplying local % increased Physical Damage! Armours similarly gain 1% MORE local Armour, Evasion, Energy Shield, and Runic Ward per 1% Quality. Patch 1.0: Persistent Minion skill gem quality now also applies to skills used by minions on command; Gemling Legionnaire Thaumaturgical Infusion extra quality bonuses were overhauled across 50+ skills.",
     "formula_expr": "LocalPhys = round((BasePhys + FlatPhys) * (1 + LocalIncPhys) * (1 + Quality / 100))",
-    "source_ref": "RePoE keywords.min.json[Quality]; PoB2 v0.23.1 CalcSetup.lua",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[Quality]; PoB2 v0.23.1 CalcSetup.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "base_crit_damage_bonus_100",
@@ -61,13 +61,17 @@
       "critical",
       "crit multi",
       "crit bonus",
+      "critical weakness",
+      "暴击弱点",
+      "gloves",
+      "oracle",
       "damage"
     ],
-    "poe1_or_stale_trap": "Using PoE1's +50% base critical strike multiplier (150% total crit damage) or confusing 'increased critical damage bonus' with flat PoE1 '+% to Critical Strike Multiplier'.",
-    "poe2_live_rule": "Players in PoE2 have an inherent +100% Critical Hit Damage Bonus (200% total damage on crit; monsters have +30%, player minions +70%). Modifiers to '% increased Critical Damage Bonus' scale that +100% base bonus multiplicatively unless stated as flat '+X% to Critical Damage Bonus'.",
-    "formula_expr": "CritMult = 1 + (BaseCritBonus_1.00 + FlatCritBonus) * (1 + IncCritBonus)",
-    "source_ref": "PoB2 Data/Misc.lua:159 (`base_critical_hit_damage_bonus=100`)",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Using PoE1's +50% base critical strike multiplier (150% total crit damage), confusing 'increased critical damage bonus' with flat PoE1 '+% to Critical Strike Multiplier', or assuming Critical Weakness still adds +1% base crit (20 stacks / 4s) or that Martial Weapons/Jewels/Gloves keep 0.5.5 crit affixes.",
+    "poe2_live_rule": "Players in PoE2 have an inherent +100% Critical Hit Damage Bonus (200% total damage on crit; monsters +30%, player minions +70%). Patch 1.0 critical rules: (1) Critical Weakness now adds +1% to TOTAL Critical Hit Chance per stack (no longer scaled by % increased crit chance), max 10 stacks (was 20), 8s base duration (was 4s); (2) Martial Weapon crit mods changed from flat +base crit to local % increased Critical Hit Chance (T1 57-66%; Celestial Alloy grants 5-8% crit chance on Martial Weapons); (3) Crit Damage Bonus removed from Gloves while Crit Chance added to Gloves; Crit Chance removed from Jewels and almost all Passive Tree nodes; (4) Oracle Fated Crit now applies 50% less Critical Damage Bonus per missed crit (was 30% less).",
+    "formula_expr": "CritMult = 1 + (BaseCritBonus_1.00 + FlatCritBonus) * (1 + IncCritBonus); CritWeakness = +1% total crit/stack (max 10, 8s)",
+    "source_ref": "PoB2 Data/Misc.lua:159 (`base_critical_hit_damage_bonus=100`); PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "attribute_inherent_bonuses",
@@ -78,15 +82,21 @@
       "dexterity",
       "intelligence",
       "attributes",
+      "charges",
+      "endurance charge",
+      "frenzy charge",
+      "power charge",
+      "能量球",
+      "passive tree",
       "life",
       "accuracy",
       "mana"
     ],
-    "poe1_or_stale_trap": "Assuming Strength grants Melee Physical Damage %, Dexterity grants Evasion %, and Intelligence grants Energy Shield % like PoE1.",
-    "poe2_live_rule": "Characters gain 0 attributes per level (+12 Life, +4 Mana, +6 Accuracy per level). Inherent attribute bonuses are strictly single-stat: 1 Strength = +2 Maximum Life; 1 Dexterity = +6 Accuracy Rating (AccuracyPerDexBase = 6); 1 Intelligence = +2 Maximum Mana. Attribute highway nodes on the passive tree allow choosing Str, Dex, or Int freely.",
-    "formula_expr": "Life_Str = 2*Str; Acc_Dex = 6*Dex; Mana_Int = 2*Int",
-    "source_ref": "PoB2 v0.23.1 Data/Misc.lua & Modules/Data.lua",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Assuming Strength grants Melee Physical Damage %, Dexterity grants Evasion %, Intelligence grants Energy Shield % like PoE1, or assuming Passive Tree notables still grant +2 max Charges and Poison/Blind/Impale/Crit Chance.",
+    "poe2_live_rule": "Characters gain 0 attributes per level (+12 Life, +4 Mana, +6 Accuracy per level). Inherent attribute bonuses are strictly single-stat: 1 Strength = +2 Maximum Life; 1 Dexterity = +6 Accuracy Rating (AccuracyPerDexBase = 6); 1 Intelligence = +2 Maximum Mana. Patch 1.0 Passive Tree rules: (1) Max Endurance/Frenzy/Power Charge sources on the tree were removed except notables that previously gave +2 max Charges, which now grant +1 (old +1 notables now boost companion stats); (2) Poison chance, Blind/Daze chance, Impale chance, Armour Break sources, and almost all Crit Chance were removed from the Passive Tree; (3) Existing characters received one free Passive Tree reset.",
+    "formula_expr": "Life_Str = 2*Str; Acc_Dex = 6*Dex; Mana_Int = 2*Int; TreeMaxChargeNotable = +1 (was +2)",
+    "source_ref": "PoB2 v0.23.1 Data/Misc.lua & Modules/Data.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "accuracy_distance_penalty",
@@ -96,13 +106,21 @@
       "accuracy",
       "distance",
       "projectile",
-      "hit chance"
+      "hit chance",
+      "close range",
+      "2m",
+      "dual wield",
+      "two-handed",
+      "combo",
+      "power",
+      "mace",
+      "added attack time"
     ],
-    "poe1_or_stale_trap": "Assuming Projectile Attacks have uniform Accuracy at all screen distances like PoE1.",
-    "poe2_live_rule": "PoE2 applies a distance penalty to Accuracy Rating starting beyond 20 units and reaching up to 90% less Accuracy Rating at 90 units (AccuracyFalloffStart = 20, AccuracyFalloffEnd = 90, MaxAccuracyRangePenalty = 90%).",
-    "formula_expr": "AccPenalty(d) = 0 if d<=20 else min(0.90, 0.90 * (d - 20) / 70)",
-    "source_ref": "PoB2 v0.23.1 Data/Misc.lua & Modules/Data.lua",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Assuming Projectile Attacks have uniform Accuracy at all screen distances like PoE1, or assuming 0.5.5 2H 1.4x damage ratio, per-skill Combo decay, inconsistent dual-wield speeds, or player Power = 5.",
+    "poe2_live_rule": "PoE2 applies a distance penalty to Accuracy Rating starting beyond 20 units and reaching up to 90% less Accuracy Rating at 90 units (AccuracyFalloffStart = 20, AccuracyFalloffEnd = 90, MaxAccuracyRangePenalty = 90%). Patch 1.0 global combat rules: (1) 'Close Range' wording is replaced by explicit 2m (effect unchanged); (2) Two-Handed Martial Weapons (Quarterstaves, 2H Maces, Crossbows) base damage lowered from ~1.4x to ~1.3x 1H weapons with ~9% lower explicit flat phys/ele mods; many Mace skills replace attack-speed penalties with scaling Added Attack Time; (3) Dual Wielding attacks hitting with both weapons simultaneously always use the average attack speed of both weapons (alternating skills use the active weapon), and attacks triggered by a weapon hit use that weapon's damage (other triggered attacks alternate); (4) Combo uniformly begins decaying after 6s; (5) Player Power is now 1 (was 5).",
+    "formula_expr": "AccPenalty(d) = 0 if d<=20 else min(0.90, 0.90 * (d - 20) / 70); 2H_Ratio ~= 1.3x; ComboDecay = 6s; PlayerPower = 1",
+    "source_ref": "PoB2 v0.23.1 Data/Misc.lua & Modules/Data.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "uncut_gems_and_jewellers_sockets",
@@ -115,12 +133,23 @@
       "uncut gem",
       "six link",
       "fusing",
-      "chromatic"
+      "chromatic",
+      "crossbow",
+      "grenade",
+      "banner",
+      "glory",
+      "totem",
+      "ancestral boost",
+      "战弩",
+      "榴弹",
+      "旗帜",
+      "图腾",
+      "先祖加持"
     ],
-    "poe1_or_stale_trap": "Telling players to use Chromatic Orbs or Orbs of Fusing on Body Armour/Weapons to 6-link their skills.",
-    "poe2_live_rule": "Chromatic Orbs and Orbs of Fusing do NOT exist in PoE2. Active Skill Gems inherently hold 2 Support Gem sockets and upgrade deterministically via Lesser Jeweller's Orb (->3 support sockets), Greater Jeweller's Orb (->4), and Perfect Jeweller's Orb (->5 support sockets = 6-link), or Vaal Orb corruption (+1 socket). Uncut Skill, Support, and Spirit Gems engrave any eligible gem up to their drop level.",
-    "formula_expr": "GemSupportSockets in {2, 3 (Lesser), 4 (Greater), 5 (Perfect/Vaal)}",
-    "source_ref": "RePoE base_items.min.json[CurrencyAddSkillGemSocket3..5]",
+    "poe1_or_stale_trap": "Telling players to use Chromatic Orbs or Orbs of Fusing on gear to 6-link skills, or assuming 0.5.5 shared Banner limit / 200 Glory, simultaneous Grenade launches, self-paying Totems, or 1-Ancestor Ancestral Boost.",
+    "poe2_live_rule": "Chromatic Orbs and Orbs of Fusing do NOT exist in PoE2. Active Skill Gems inherently hold 2 Support sockets and upgrade via Lesser (->3), Greater (->4), and Perfect (->5 = 6-link) Jeweller's Orbs or Vaal corruption (+1). Patch 1.0 skill system updates (+51 active skills, +68 supports, +12 Lineage supports; first Trial of Sekhemas Rattlecage kill drops an Uncut Spirit Gem): (1) Crossbows/Grenades: inactive ammo skills reload on their own timer, each Grenade fired consumes 1 cooldown use (extra grenades fire in rapid succession), Poison clouds no longer detonate on Ignited enemies, Rapid Shot keeps firing at max Heat; (2) Banners: max 1 of each Banner with NO shared global cap (now baseline; Tactician Whoever Pays Best stores 2x max Glory), cost 100 Glory (was 200), 10s fixed duration, 4.5-6.1m radius (Lv4-20), 50% less Glory vs Unique enemies; (3) Totems/proxies: players now pay the skill cost, share cooldowns with Totems, and Totems can spend player Charges/Infusions; (4) Ancestral Boost spawns 2 Ancestors dealing 50% less damage each and now works on channeling Strikes.",
+    "formula_expr": "GemSupportSockets in {2, 3, 4, 5}; BannerCost = 100 Glory (1 per type, 10s); AncestralBoost = 2 ancestors * 0.50x dmg",
+    "source_ref": "RePoE base_items.min.json[CurrencyAddSkillGemSocket3..5]; PoE2 Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -132,13 +161,19 @@
       "limit",
       "one per character",
       "tiered supports",
-      "lineage"
+      "lineage",
+      "elemental penetration",
+      "trigger support",
+      "non-hit",
+      "traps",
+      "元素穿透",
+      "触发辅助"
     ],
-    "poe1_or_stale_trap": "Repeating PoE2 0.1.0's obsolete rule that 'you can only equip 1 copy of each Support Gem across your entire character', or thinking unmet support gem attributes disable the entire active skill.",
-    "poe2_live_rule": "Patch 0.3.0 REMOVED the 1-per-character restriction on standard Support Gems and introduced Tiers I/II/III. In 0.5.5: (1) standard supports CAN be repeated across different skills; (2) max 1 support per `gemFamily` inside the SAME skill group; (3) max 1 copy across your character ONLY for `isLineage` Lineage Supports and supports granting global benefits to persistent reservation skills.",
-    "formula_expr": "StandardSupportMaxPerChar = Unlimited (max 1 per Category per Skill); LineageSupportMaxPerChar = 1",
-    "source_ref": "PoB2 Classes/SkillsTab.lua:1593 (`isLineage`); Data/Gems.lua (`gemFamily`); PoE2 Patch 0.3.0 Notes",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Repeating PoE2 0.1.0's obsolete 1-per-character Support rule, recommending supports purged in Patch 1.0 (Poison I-III, Bleed I-IV, Cold/Fire/Lightning Penetration, Relentless/Precision Crit), or slotting hit-only supports onto Traps / Void Illusion.",
+    "poe2_live_rule": "Standard Support Gems can be repeated across different skills (max 1 per `gemFamily` inside the same skill group; max 1 copy per character ONLY for `isLineage` Lineage Supports and global-benefit reservation supports). Patch 1.0 Support Gem overhaul: (1) Trigger-effect supports that previously dealt only attack or spell damage now support BOTH attacks and spells with matching damage type; (2) Supports no longer assume all attacks hit — non-hitting attacks (e.g. Void Illusion, thrown Traps) cannot be supported by hit-requiring supports (which still support socketed/triggered skills); (3) Major support purge: Poison I-III, Bleed I-IV, Armour Break I-III (converted to Endurance Break), Relentless Crit I-II, Precision Crit, Cold/Fire/Lightning Penetration (merged into new Elemental Penetration), Pin II-III, Lacerate/Wound, Rapid Attacks III, etc. are no longer obtainable; crafting a higher-tier Support upgrades a socketed copy in place.",
+    "formula_expr": "StandardSupportMaxPerChar = Unlimited (max 1 per gemFamily/skill); LineageSupportMaxPerChar = 1; ElePen replaces Fire/Cold/Light Pen",
+    "source_ref": "PoB2 Classes/SkillsTab.lua:1593 (`isLineage`); Data/Gems.lua (`gemFamily`); PoE2 Patch 0.3.0 & Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "lineage_supports_endgame",
@@ -151,10 +186,10 @@
       "uncut support"
     ],
     "poe1_or_stale_trap": "Confusing PoE2 Lineage Supports with PoE1 Awakened Support Gems or trying to engrave them from Uncut Support Gems.",
-    "poe2_live_rule": "Lineage Supports (70+ variants in 0.5.5) are transformative drop-only endgame Support Gems from maps and specific bosses; they CANNOT be engraved from Uncut Support Gems, trade on the Currency Exchange (poe2scout/poe.ninja category 'lineagesupportgems'), and are strictly limited to 1 copy per Lineage Support across all character skills.",
+    "poe2_live_rule": "Lineage Supports (70+ in 0.5.5 plus 12 new Lineage Supports added in Patch 1.0) are transformative drop-only endgame Support Gems from maps and specific bosses; they CANNOT be engraved from Uncut Support Gems, trade on the Currency Exchange (poe2scout/poe.ninja category 'lineagesupportgems'), and remain strictly limited to 1 copy per Lineage Support across all character skills.",
     "formula_expr": "Count(LineageSupport_X across all skills) <= 1",
-    "source_ref": "RePoE keywords.min.json[LineageSupports]",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[LineageSupports]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "spirit_reservation_and_weapon_sets",
@@ -167,12 +202,19 @@
       "minions",
       "heralds",
       "sceptre",
-      "weapon set"
+      "weapon set",
+      "embrace the night",
+      "nightward",
+      "拥抱黑夜",
+      "夜卫",
+      "companion",
+      "undead archon",
+      "against the darkness"
     ],
-    "poe1_or_stale_trap": "Reserving Mana for Heralds/Auras/Banners like PoE1, or forgetting that swapping away from a Sceptre changes available Spirit.",
-    "poe2_live_rule": "Mana is NOT used for standard persistent reservations; Spirit powers Permanent Minions, Heralds, Persistent Buffs, and Meta-Gems (0 base Spirit; +100 from campaign bosses; flat/percent Spirit rolls on Sceptres, Solar Amulets, and 0.5 Body Armour/Amulet BaseSpirit prefixes). Weapon Sets 1 & 2 swap instantaneously (0ms base swap delay) and maintain independent Spirit totals, active persistent toggles, and Weapon Set Passive Skill Points.",
-    "formula_expr": "AvailableSpirit(ws) = Floor((CampaignSpirit + GearSpirit(ws)) * (1 + IncSpirit)) - ReservedSpirit(ws)",
-    "source_ref": "RePoE keywords.min.json[Spirit, WeaponSets, WeaponSetPassiveSkillPoints]",
+    "poe1_or_stale_trap": "Reserving Mana for Heralds/Auras/Banners like PoE1, assuming Early Access Interlude 3 Lythara (+40 Spirit) still exists in 1.0, or ignoring Embrace the Night's 0-Spirit branch and 1.0 Spirit unique nerfs.",
+    "poe2_live_rule": "Mana is NOT used for standard persistent reservations; Spirit powers Permanent Minions, Heralds, Persistent Buffs, and Meta-Gems (Weapon Sets 1 & 2 swap instantaneously with independent Spirit totals, toggles, and Weapon Set passives). Patch 1.0 Spirit & Minion updates: (1) Full 6-Act campaign replaced/removed Early Access Interludes (Act 1 +30 & Act 3 +30 remain baseline; Act 5-6 permanent Spirit rewards pending 1.0 QuestRewards.lua unpack); (2) New keystone Embrace the Night (Shadow/Monk NE) sets Spirit to 0 and grants Nightward (100 base + 10/level; incoming damage is reserved from Nightward for 5s before Life/ES); (3) Unique nerfs: Arctic Eye Spirit +100 -> +60; Against the Darkness Notable Spirit +8-12 -> +6-8; (4) Companions now have an independent 15s revival timer (non-companion minions remain 7.5s); Undead Archon grants 25% more damage to Undead minions only (was all minions) and 100% increased command cooldown recovery (was 200% more).",
+    "formula_expr": "AvailableSpirit(ws) = 0 if EmbraceTheNight else Floor((CampaignSpirit + GearSpirit(ws)) * (1 + IncSpirit)) - ReservedSpirit(ws)",
+    "source_ref": "RePoE keywords.min.json[Spirit, WeaponSets, WeaponSetPassiveSkillPoints]; PoE2 Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -188,9 +230,9 @@
       "trigger"
     ],
     "poe1_or_stale_trap": "Assuming Cast on Crit / Cast on Shock triggers on a fixed 0.15s cooldown with no Energy bar like PoE1.",
-    "poe2_live_rule": "Meta-Gems (Cast on Shock, Cast on Freeze, Cast on Critical, Cast on Minion Death, etc.) reserve Spirit, hold both triggered Skill Gems and Support Gems in their sockets, and build an independent Energy pool per Meta-Gem. Maximum Energy required to trigger scales directly with the cast/use time of socketed spells, and monster Power scales Energy gained.",
-    "formula_expr": "Trigger fires when Energy >= MaxEnergy(TriggeredSpellUseTimes)",
-    "source_ref": "RePoE keywords.min.json[Meta, Energy]",
+    "poe2_live_rule": "Meta-Gems (Cast on Shock, Cast on Freeze, Cast on Critical, Cast on Minion Death, etc.) reserve Spirit, hold both triggered Skill Gems and Support Gems in their sockets, and build an independent Energy pool per Meta-Gem. Maximum Energy required to trigger scales directly with the cast/use time of socketed spells, and monster Power scales Energy gained. Patch 1.0: Player Power is now 1 (was 5); trigger-effect supports now support both attacks and spells matching the supported skill's damage type; Uhtred's Augury can no longer support Trigger gems (150% cost multiplier).",
+    "formula_expr": "Trigger fires when Energy >= MaxEnergy(TriggeredSpellUseTimes); PlayerPower = 1",
+    "source_ref": "RePoE keywords.min.json[Meta, Energy]; PoE2 Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -202,12 +244,16 @@
       "physical damage reduction",
       "elemental resistance",
       "armour break",
+      "fully broken armour",
+      "sundered armour",
+      "护甲粉碎",
+      "护甲撕裂",
       "overbreak"
     ],
-    "poe1_or_stale_trap": "Using PoE1's 5x hit divisor, early beta 12x rumours, or assuming 'Armour applies to Elemental Damage' mitigates the smaller post-resistance elemental hit like PoE1 Transcendence/Juggernaut.",
-    "poe2_live_rule": "PoE2 Armour uses a 10x raw-hit divisor (90% PDR cap): DR = A / (A + 10 * Hit). Crucially, when modifiers grant '% of Armour also applies to Fire/Cold/Lightning/Chaos Damage', Armour mitigation is calculated against the LARGE pre-resistance hit BEFORE Elemental/Chaos Resistances multiply it! Also, Armour Break below 0 (Overbreak) turns Armour negative, causing targets to take MORE Physical hit damage.",
-    "formula_expr": "Taken = RawHit * (1 - min(0.90, A / (A + 10 * RawHit))) * (1 - Resistance)",
-    "source_ref": "PoB2 Modules/CalcDefence.lua:61-63,2364-2367; Data/Misc.lua (ArmourRatio=10)",
+    "poe1_or_stale_trap": "Using PoE1's 5x hit divisor, early beta 12x rumours, assuming 'Armour applies to Elemental Damage' mitigates post-resistance hits, or quoting 0.5.5 Armour Break 12s / 20% Fully Broken & Sundered numbers.",
+    "poe2_live_rule": "PoE2 Armour uses a 10x raw-hit divisor (90% PDR cap): DR = A / (A + 10 * Hit) [core Lua constant pending 1.0 unpack verification]. When modifiers grant '% of Armour also applies to Fire/Cold/Lightning/Chaos Damage', Armour mitigates the LARGE pre-resistance hit BEFORE Resistances multiply it! Patch 1.0 Armour Break updates: Armour Break and Fully Broken Armour base duration on enemies increased 12s -> 15s; Fully Broken Armour increases Physical damage taken by 25% (was 20%); Sundered Armour adds 25% extra Physical damage taken (was 20%); Passive Tree sources of Armour Break were removed.",
+    "formula_expr": "Taken = RawHit * (1 - min(0.90, A / (A + 10 * RawHit))) * (1 - Resistance); 1.0 FullyBroken/Sundered = +25% Phys (15s)",
+    "source_ref": "PoB2 Modules/CalcDefence.lua:61-63,2364-2367; Data/Misc.lua (ArmourRatio=10); PoE2 Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -252,17 +298,26 @@
     "tags": [
       "block",
       "shield",
+      "tower shield",
+      "crest shield",
+      "round shield",
+      "塔盾",
+      "纹章盾",
+      "圆盾",
       "buckler",
       "parry",
       "raise shield",
       "heavy stun",
+      "sorcery ward",
+      "witchhunter",
+      "元素结界",
       "block cap"
     ],
-    "poe1_or_stale_trap": "Assuming base maximum passive Block chance is 75% (from PoE1 or PoE2 0.1.0), or assuming all boss slams can be passively blocked without investment.",
-    "poe2_live_rule": "Base maximum passive Block chance in PoE2 0.5.5 is 50% (object_inherent_base_maximum_block_%_from_ot = 50; absolute hard cap 90% with +max block passives/uniques). Blocked hits deal 0 damage, still apply Light/Heavy Stun buildup, and cannot occur while Stunned/Frozen; red-glow Boss Windup attacks are Unblockable by default. Shields grant Active 'Raise Shield' and Bucklers grant 'Parry' (100% block in 210° front arc at the cost of Heavy Stun bar buildup).",
-    "formula_expr": "PassiveBlockCap_Base = 50%; HardCap = 90%; ActiveBlockArc = 210 deg",
-    "source_ref": "PoB2 Data/Misc.lua:150,215 (`object_inherent_base_maximum_block_%_from_ot=50`); RePoE keywords.min.json[Block]",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Assuming base maximum passive Block chance is 75% (PoE1/0.1), assuming all Shields grant Raise Shield (missing 1.0 Round Shield -> Parry split), or assuming Witchhunter Sorcery Ward still caps at 32,000.",
+    "poe2_live_rule": "Base maximum passive Block chance in PoE2 is 50% (hard cap 90% with +max block); blocked hits deal 0 damage, still build Stun, and red-glow boss windups are Unblockable by default. Patch 1.0 Shield & Ward updates: (1) Shields are subdivided into Tower Shields, Crest Shields, and Round Shields (all three plus Bucklers still count as Shields); (2) Round Shields now grant Parry instead of Raise Shield; both Parry and Raise Shield gain inherent Lv1-20 gem scaling (existing items unaffected); (3) Witchhunter Sorcery Ward (Obsessive Rituals) now absorbs 30% of Armour + Evasion as elemental damage, capped at 5,000 (was 32,000).",
+    "formula_expr": "PassiveBlockCap_Base = 50%; HardCap = 90%; RoundShield/Buckler -> Parry (Lv1-20); SorceryWardCap = 5000",
+    "source_ref": "PoB2 Data/Misc.lua:150,215 (`object_inherent_base_maximum_block_%_from_ot=50`); RePoE keywords.min.json[Block]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "energy_shield_chaos_2x_and_bleed_poison_bypass",
@@ -273,14 +328,22 @@
       "chaos damage",
       "bleeding",
       "poison",
+      "corrupted blood",
+      "腐化之血",
+      "withered",
+      "死亡凋零",
+      "withering collapse",
+      "凋零崩解",
+      "impale",
+      "穿刺",
       "bypass",
       "recharge"
     ],
-    "poe1_or_stale_trap": "Saying 'Chaos hit damage bypasses Energy Shield and hits Life directly, while Bleeding damages Energy Shield first' (the PoE1 rule).",
-    "poe2_live_rule": "PoE2 completely inverted PoE1's ES bypass rules: (1) Non-poison Chaos hit/DoT damage does NOT bypass Energy Shield — instead it removes TWICE (2x) as much Energy Shield! (2) Damage from BOTH Bleeding AND Poison bypasses Energy Shield to remove Life directly! Base ES Recharge is 12.5% per second after a 4.0-second delay without losing ES.",
-    "formula_expr": "ESLoss(ChaosHit) = 2 * MitigatedChaosHit; LifeLoss(Bleed | Poison) = DirectToLife",
-    "source_ref": "RePoE keywords.min.json[EnergyShield, ESRecharge] & PoB2 v0.23.1 CalcDefence.lua",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Saying Chaos hit damage bypasses ES like PoE1, treating 1.0 Corrupted Blood as a Bleed DoT, quoting 2s Poison / 60-stack Impale, or assuming Withered still increases Chaos hit damage by default without Withering Collapse.",
+    "poe2_live_rule": "PoE2 ES rules: Non-poison Chaos hits/DoT remove 2x Energy Shield (do NOT bypass); BOTH Bleeding and Poison bypass ES directly to Life; base ES Recharge is 12.5%/s after a 4.0s delay. Patch 1.0 DoT/Debuff/Impale reworks: (1) Corrupted Blood reworked — accumulates up to 50% of Max Life; when taking damage that loses Life, an equal amount of Corrupted Blood is consumed to DOUBLE that Life loss (excess not doubled), overhealing harmlessly removes it, and hits inflicting Corrupted Blood cannot remove it; (2) Poison base duration is 3s (was 2s), and Passive Tree/corrupted implicits/Jewels no longer grant Poison chance; Bleeding base duration on monsters is 8s (was 5s; players/minions unchanged); (3) Withered now increases Damage over Time taken by +5%/stack (was Chaos damage, still 10 stacks; new keystone Withering Collapse makes it also apply to Chaos hits at the cost of dealing no DoT); (4) Impale default cap is 20 stacks (was 60), hits that can inflict Impale can NEVER extract it, and extracting Impale from a Poisoned target triggers a 1.5m secondary Physical explosion (unscaled by damage mods).",
+    "formula_expr": "ESLoss(ChaosHit) = 2 * MitigatedChaosHit; PoisonDur = 3s; Withered = +5% DoT taken (max 10); ImpaleMax = 20; CB_Cap = 0.5 * MaxLife",
+    "source_ref": "RePoE keywords.min.json[EnergyShield, ESRecharge]; PoB2 v0.23.1 CalcDefence.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "grim_feast_minion_revival_rework",
@@ -294,9 +357,9 @@
       "spirit"
     ],
     "poe1_or_stale_trap": "Recommending 'Grim Feast' as a mandatory Spirit gem to double Energy Shield via ES overflow remnants (its broken 0.1.0 behavior).",
-    "poe2_live_rule": "GGG disabled and completely reworked Grim Feast: it NO LONGER grants or overflows Energy Shield. In 0.5.5, Grim Feast is a Minion persistent skill that collects Remnants when your reviving minions die/expire (storing minion maximum life) and activates to mass-revive fallen minions.",
-    "formula_expr": "GrimFeast_ES_Bonus = 0 (Minion Revival Skill in 0.5.5)",
-    "source_ref": "PoB2 v0.23.1 Skills/ & Patch 0.2-0.5 Skill Gems",
+    "poe2_live_rule": "GGG disabled and reworked Grim Feast: it NO LONGER grants or overflows Energy Shield. It is a Minion persistent skill that collects Remnants when reviving minions die/expire to mass-revive fallen minions. Patch 1.0 Minion/Companion timing: Companions now have an independent 15s revival timer while non-companion minions remain 7.5s; Undead Archon grants 25% more damage to Undead minions only (was all minions) and 100% increased command cooldown recovery (was 200% more); Infernalist Loyal Hellhound is no longer a Companion.",
+    "formula_expr": "GrimFeast_ES_Bonus = 0; CompanionRevive = 15s; NonCompanionMinionRevive = 7.5s",
+    "source_ref": "PoB2 v0.23.1 Skills/; PoE2 Patch 0.2-0.5 & Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -309,13 +372,17 @@
       "bleeding",
       "chaos",
       "keystone",
+      "withering collapse",
+      "凋零崩解",
+      "unwavering will",
+      "不屈意志",
       "energy shield"
     ],
     "poe1_or_stale_trap": "Worrying that Bleeding will instantly kill a 1-Life CI character because Bleeding bypasses Energy Shield in PoE2, or forgetting CI grants Bleed immunity.",
-    "poe2_live_rule": "In PoE2, Chaos Inoculation sets Maximum Life to 1 and grants complete Immunity to BOTH Chaos Damage AND Bleeding!",
+    "poe2_live_rule": "In PoE2, Chaos Inoculation sets Maximum Life to 1 and grants complete Immunity to BOTH Chaos Damage AND Bleeding! Patch 1.0 also added two Witch/Sorceress-side keystones affecting ES/Chaos builds: (1) Withering Collapse (NE) — your Withered also increases Chaos Hit damage taken, but you cannot deal Damage over Time; (2) Unwavering Will (NW) — modifiers adding % of Maximum Energy Shield to Stun or Ailment Threshold instead add the same % of Maximum Mana.",
     "formula_expr": "MaxLife = 1; ChaosImmune = true; BleedImmune = true",
-    "source_ref": "RePoE keywords.min.json[ChaosInoculation]",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[ChaosInoculation]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "keystone_eldritch_battery",
@@ -327,13 +394,19 @@
       "energy shield",
       "mana",
       "mind over matter",
+      "unwavering will",
+      "不屈意志",
+      "embrace the night",
+      "拥抱黑夜",
+      "nightward",
+      "夜卫",
       "keystone"
     ],
     "poe1_or_stale_trap": "Assuming Eldritch Battery moves Energy Shield to protect Mana with zero cost penalty like PoE1.",
-    "poe2_live_rule": "In PoE2, Eldritch Battery converts 100% of Maximum Energy Shield into Maximum Mana (before % increased ES/Mana scaling rules apply) AND Doubles all Skill Mana Costs!",
-    "formula_expr": "ES -> Mana (100% conversion); ManaCostMultiplier = 2.0x",
-    "source_ref": "RePoE keywords.min.json[EldritchBattery]",
-    "patch_verified": "0.5.5"
+    "poe2_live_rule": "In PoE2, Eldritch Battery converts 100% of Maximum Energy Shield into Maximum Mana (before % increased ES/Mana scaling rules apply) AND Doubles all Skill Mana Costs! Patch 1.0 related resource keystones: (1) Unwavering Will (Witch/Sorceress NW) turns % Max ES Stun/Ailment Threshold modifiers into % Max Mana (synergizing with EB/MoM); (2) Embrace the Night (Shadow/Monk NE) removes your reservation pool in exchange for Nightward (100 base + 10 per level; damage taken is reserved from Nightward for 5s before hitting Life or ES).",
+    "formula_expr": "ES -> Mana (100% conversion); ManaCostMultiplier = 2.0x; Nightward = 100 + 10*Level (5s reserve)",
+    "source_ref": "RePoE keywords.min.json[EldritchBattery]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "keystone_mind_over_matter",
@@ -344,14 +417,18 @@
       "mom",
       "mana",
       "recovery",
+      "emergency aid",
+      "紧急救护",
+      "martyr's will",
+      "烈士意志",
       "keystone",
       "archmage"
     ],
     "poe1_or_stale_trap": "Using PoE1's '40% of Hit Damage taken from Mana before Life' with no Mana recovery penalty.",
-    "poe2_live_rule": "In PoE2, Mind Over Matter causes 100% of ALL Damage to be taken from Mana before Life, paired with a massive '50% less Mana Recovery Rate' penalty!",
+    "poe2_live_rule": "In PoE2, Mind Over Matter causes 100% of ALL Damage to be taken from Mana before Life, paired with a massive '50% less Mana Recovery Rate' penalty! Patch 1.0 also added keystone Emergency Aid (Duelist/Mercenary SE: your Companions use your Life Flask when they reach Low Life) and reworked Martyr's Will (immune to Light Stun; hits while Sprinting build 35% Heavy Stun instead of instant Heavy Stun; Sprint bonus halved).",
     "formula_expr": "DamageToManaBeforeLife = 100%; ManaRecoveryRate *= 0.50",
-    "source_ref": "RePoE keywords.min.json[MindOverMatter]",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[MindOverMatter]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "keystone_glancing_blows",
@@ -413,15 +490,18 @@
       "shock",
       "chill",
       "freeze",
+      "pin",
+      "定身",
+      "immobilise",
       "electrocute",
       "ailment threshold",
       "energy shield"
     ],
-    "poe1_or_stale_trap": "Assuming Shock scales continuously from 5% to 50% by default or assuming all Lightning skills cause Electrocute.",
-    "poe2_live_rule": "Shock applies a flat 20% increased damage taken base magnitude (8s on monsters, 4s on players; scaled by Shock Magnitude mods), with Shock chance proportional to Lightning hit vs Elemental Ailment Threshold. Chill slows by 30%-50% (<30% ignored). Freeze (Cold) and Electrocute (ONLY Lightning skills/supports explicitly stating Electrocute!) fill cumulative buildup bars against Freeze/Electrocute Thresholds. Base player Ailment Threshold is 50% of Max Life (1-Life CI characters MUST get '+Ailment/Stun Threshold from % of Max ES' passives/mods!).",
-    "formula_expr": "PlayerBaseAilmentThreshold = 0.50 * MaxLife; BaseShock = 20%; ChillRange = [30%, 50%]",
-    "source_ref": "RePoE keywords.min.json[Shock, Chill, Freeze, Electrocute, AilmentThreshold] & PoB2 Misc.lua",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Assuming Shock scales continuously from 5% to 50% by default, assuming all Lightning skills cause Electrocute, or assuming Freeze/Pin can only ever be consumed once on Rare/Unique enemies.",
+    "poe2_live_rule": "Shock applies a flat 20% increased damage taken base magnitude (8s on monsters, 4s on players; scaled by Shock Magnitude), Chill slows by 30%-50% (<30% ignored), and Freeze/Electrocute fill buildup bars against thresholds (base player Ailment Threshold = 50% Max Life; CI builds need % Max ES or 1.0 Unwavering Will % Max Mana threshold mods). Patch 1.0 Freeze/Pin & Ailment updates: (1) Freeze and Pin can now be consumed multiple times before removing Immobilisation — Normal/Magic = 1, Rare = 2, Unique = 3 consumptions (immunity applies only after max consumptions remove the debuff); (2) Acolyte of Chayula Unravelling (4-choice node after Lucid Dreaming) can let Chaos damage contribute to Freeze buildup, Flammability/Ignite magnitude, or Shock chance.",
+    "formula_expr": "PlayerBaseAilmentThreshold = 0.50 * MaxLife; BaseShock = 20%; ChillRange = [30%, 50%]; FreezePinConsumes = {Norm/Mag:1, Rare:2, Unique:3}",
+    "source_ref": "RePoE keywords.min.json[Shock, Chill, Freeze, Electrocute, AilmentThreshold] & PoB2 Misc.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "light_stun_vs_heavy_stun_mechanics",
@@ -437,28 +517,31 @@
       "bleeding"
     ],
     "poe1_or_stale_trap": "Treating Stun as a single mechanic or assuming Moving always causes Bleeding targets to take 3x damage without Aggravation.",
-    "poe2_live_rule": "PoE2 has TWO stun mechanics: (1) Light Stun (0.5s interrupt; <15% chance treated as 0%; each recent stun within 4s raises player Light Stun threshold by +50% more) and (2) Heavy Stun (3.0s incapacitation when the Heavy Stun poise bar fills; players cannot be Heavy Stunned except during Raise Shield, Parry, Sprint end, or Mounted combat). Player Physical damage and Melee damage each grant 50% MORE Stun chance/buildup multiplicatively (2.25x combined).",
-    "formula_expr": "PhysMeleeStunMult = 1.50 * 1.50 = 2.25x; LightStunFloor = 15%",
-    "source_ref": "RePoE keywords.min.json[Stun, HeavyStunPlayer] & PoB2 Data/Misc.lua",
-    "patch_verified": "0.5.5"
+    "poe2_live_rule": "PoE2 has TWO stun mechanics: (1) Light Stun (0.5s interrupt; <15% chance treated as 0%; each recent stun within 4s raises player Light Stun threshold by +50% more) and (2) Heavy Stun (3.0s incapacitation when the Heavy Stun poise bar fills; players cannot be Heavy Stunned except during Raise Shield, Parry, Sprint, or Mounted combat). Player Physical damage and Melee damage each grant 50% MORE Stun chance/buildup multiplicatively (2.25x combined). Patch 1.0 updates: reworked Martyr's Will grants Light Stun immunity and converts Sprint hits into 35% Heavy Stun buildup (halving Sprint bonus); Unwavering Will converts % Max ES stun/ailment threshold mods to % Max Mana; Jagged Ground has a 4s base duration and 40% default enemy movement speed slow.",
+    "formula_expr": "PhysMeleeStunMult = 1.50 * 1.50 = 2.25x; LightStunFloor = 15%; JaggedGround = 4s / -40% MS",
+    "source_ref": "RePoE keywords.min.json[Stun, HeavyStunPlayer] & PoB2 Data/Misc.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "charms_replace_utility_flasks",
-    "title": "Utility Flasks Do NOT Exist — 1 Life Flask + 1 Mana Flask + Up to 3 Belt Charms",
+    "title": "No Utility Flasks or Mageblood — 1 Life + 1 Mana Flask + Up to 6 Belt Charms (1.0)",
     "category": "defence",
     "tags": [
       "flasks",
       "charms",
       "quicksilver flask",
       "mageblood",
+      "魔血",
       "belt",
+      "rune of liberation",
+      "解放符文",
       "charges"
     ],
-    "poe1_or_stale_trap": "Recommending Quicksilver, Granite, Jade, or Quartz Utility Flasks, Enkindling/Instilling Orbs, or piano-flask setups.",
-    "poe2_live_rule": "Utility Flasks (and Quicksilver Flasks) do NOT exist in PoE2! Every character has strictly 1 Life Flask slot, 1 Mana Flask slot, and up to 3 Charm slots unlocked by Belt implicits/affixes (capped at 3). Charms trigger defensive effects automatically when their condition occurs (e.g. taking Fire damage, being Frozen/Stunned) using charges gained from monster Power kills, Checkpoints, and Town Wells.",
-    "formula_expr": "FlaskSlots = 1 Life + 1 Mana; CharmSlots <= 3 (unlocked via Belt)",
-    "source_ref": "RePoE keywords.min.json[Charm]",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Recommending PoE1 Utility Flasks (Quicksilver/Granite/Jade/Quartz), Enkindling/Instilling Orbs, or PoE1's unique belt Mageblood, or assuming PoE2 Charm slots are still capped at 3 (0.5.5 cap).",
+    "poe2_live_rule": "Utility Flasks (Quicksilver/Granite/Jade/Quartz) and PoE1's unique belt Mageblood do NOT exist in PoE2! Every character has strictly 1 Life Flask slot, 1 Mana Flask slot, and Belt Charm slots. Patch 1.0 Charm & Flask updates: (1) Maximum Charm slots increased from 3 to 6; (2) Belt implicits now grant +1-2 Charm slots (was +1-3), and Rune of Liberation (renamed from Acrobatics Rune) socketed in weapons grants +1 Charm slot; (3) Passive tree bonuses that previously applied 'during Flask Effect' now grant fixed-duration buffs so faster flask recovery no longer shortens them. Charms trigger automatically on their defensive condition using charges from monster kills, Checkpoints, and Town Wells.",
+    "formula_expr": "FlaskSlots = 1 Life + 1 Mana (No Utility Flasks / No Mageblood); CharmSlots <= 6 (Belt implicit +1-2; Rune of Liberation weapon +1)",
+    "source_ref": "RePoE keywords.min.json[Charm]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "waystone_revives_portal_scaling",
@@ -473,9 +556,9 @@
       "six mod"
     ],
     "poe1_or_stale_trap": "Assuming every map grants 6 death portals regardless of how juiced the map is (PoE1), or assuming every PoE2 map is strictly 1-portal regardless of rarity (stale 0.1 rule).",
-    "poe2_live_rule": "In PoE2 0.2-0.5.5, available revives per Waystone scale inversely with modifier count: Normal (0 mods) = 5 revives; Magic (2 mods) = 4 revives; 4-mod Rare = 2 revives; 6-mod Rare = 0 revives (dying once bricks the map). Boss Atlas Difficulty above 0 also reduces boss respawn attempts (capped at Difficulty 4).",
-    "formula_expr": "Revives(0 mods)=5, Revives(2 mods)=4, Revives(4 mods)=2, Revives(6 mods)=0",
-    "source_ref": "RePoE keywords.min.json[Waystone, AtlasDifficulty] & Patch 0.2-0.5 Atlas rules",
+    "poe2_live_rule": "In PoE2 0.2-0.5.5, available revives per Waystone scale inversely with modifier count: Normal (0 mods) = 5 revives; Magic (2 mods) = 4 revives; 4-mod Rare = 2 revives; 6-mod Rare = 0 revives [pending 1.0 Lua verify]. Patch 1.0 Waystone & Map updates: (1) 6 specific maps now fail permanently on death (Jade Isles, Sacred Reservoir, Abandoned Mansion, Sealed Vault, Elder's Hall, Matron's Hall); (2) Waystone tooltips now display target area monster level; (3) Conquerors of Wraeclast introduces a real-time Commander system allowing you to assign Waystones and troops to Commanders to clear Atlas maps for rewards.",
+    "formula_expr": "Revives(0 mods)=5, Revives(2 mods)=4, Revives(4 mods)=2, Revives(6 mods)=0 (pending 1.0 verify)",
+    "source_ref": "RePoE keywords.min.json[Waystone, AtlasDifficulty] & Patch 0.2-0.5 Atlas rules; PoE2 Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
@@ -490,14 +573,14 @@
       "juicing"
     ],
     "poe1_or_stale_trap": "Telling players to slot Precursor Tablets inside completed Lost Towers on the Atlas (the obsolete 0.1-0.3 mechanic) or calling them Scarabs.",
-    "poe2_live_rule": "In PoE2 0.5.5, Tablets (Breach, Ritual, Delirium, Expedition, Abyss, Irradiated, Overseer, Temple) are placed DIRECTLY into the Map Device alongside your Waystone to add mechanics and multipliers to your maps! Precursor Towers on the Atlas are run to defeat the boss and activate the Precursor Beacon, revealing a large fog radius and dropping a Tablet.",
-    "formula_expr": "MapDeviceInputs = Waystone + Tablet(s)",
-    "source_ref": "RePoE keywords.min.json[Tablet, PrecursorTower]",
-    "patch_verified": "0.5.5"
+    "poe2_live_rule": "In PoE2 (including Patch 1.0), Tablets (Breach, Ritual, Delirium, Expedition, Abyss, Irradiated, Overseer, Temple) remain slotted DIRECTLY into the Map Device alongside your Waystone to add mechanics and multipliers! Patch 1.0 Tablet & Endgame rules: (1) 5 Boss Fragments (Ancient/Faded/Weathered Crisis Fragments, Cradle of Origin, Spark of Origin) drop rates are NO LONGER affected by Tablet 'increased quantity of Waystones found' mods (only the Waystone's own mods still apply); (2) Random league-mechanic spawn chance is lowered for smoother transition, but ceases to apply when Waystones + Tablets are used together; (3) Delirium Tablet drop rate is reduced in Grand Mirror and permanent Delirium maps; (4) Ancient modifiers no longer appear in City biomes; Runic mod rarity bonus lowered to 1/3 (Normal) and 1/2 (Magic); Amanamu's Void Omen drop is now chance-based (was 100%).",
+    "formula_expr": "MapDeviceInputs = Waystone + Tablet(s); BossFragmentDrops != f(TabletWaystoneQty)",
+    "source_ref": "RePoE keywords.min.json[Tablet, PrecursorTower]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "atlas_masters_and_pinnacles_0_5",
-    "title": "Patch 0.5 Masters of the Atlas (Jado, Hilda, Doryani), Trials & Pinnacle Bosses",
+    "title": "PoE2 1.0 Campaign (6 Acts), Atlas Masters, Pinnacle Bosses (3 Points) & Conquerors League",
     "category": "atlas",
     "tags": [
       "atlas",
@@ -508,13 +591,20 @@
       "arbiter of ash",
       "ascendancy",
       "sekhemas",
-      "trial of chaos"
+      "trial of chaos",
+      "acts 5-6",
+      "interlude removed",
+      "commander",
+      "pinnacle 3 points",
+      "macos",
+      "瓦尔克拉斯征服者",
+      "指挥官"
     ],
-    "poe1_or_stale_trap": "Referencing Kirac, Maven, Searing Exarch, Eater of Worlds, or the Lord's Labyrinth for Ascendancy points.",
-    "poe2_live_rule": "PoE2 0.5.5 features the Infinite Atlas with Masters of the Atlas (Jado, Hilda, Doryani) and mechanic-specific Atlas Passive Trees. Ascendancy Points 1-8 come from Trial of the Sekhemas (Honour) and/or Trial of Chaos (overhauled in 0.5.5) — there is NO Labyrinth. Core Pinnacles: Arbiter of Ash (+ Uber Arbiter via Crisis/Calamity fragments in Burning Monolith), Xesht (Breach), Olroth (Expedition), King in the Mists (Ritual), Simulacrum (Delirium), and Abyss Lords (Amanamu, Kurgal, Ulaman).",
-    "formula_expr": "AscendancyPoints = 8 max (4 sets of 2 via Sekhemas / Trial of Chaos)",
-    "source_ref": "PoE2 Patch 0.3-0.5.5 Atlas & Pinnacle progression",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Referencing Kirac, Maven, Searing Exarch, Eater of Worlds, the Lord's Labyrinth, Early Access Interludes (removed in 1.0), or assuming league Pinnacle Bosses still award 6 Atlas points.",
+    "poe2_live_rule": "Patch 1.0 ships the full 6-Act Campaign (Acts 5 & 6 with 24+ zones and 18 bosses; Early Access Interludes removed/disabled) and official macOS support (standalone & Steam), plus Infinite Atlas with Masters (Jado, Hilda, Doryani) and Ascendancy via Trial of the Sekhemas / Trial of Chaos (NO Labyrinth). Patch 1.0 Endgame changes: (1) Defeating league Pinnacle Bosses now awards 3 Atlas Passive Points (was 6; Expedition unchanged); (2) Doryani options updated: Cut the River adds +15% Item Rarity to Azmeri Wisp monsters, Aged Corruption gives 13% chance for an extra corruption when corrupting Essences, Head of the Viper clarified to 'Players cannot revive in Pinnacle Boss encounters'; (3) Conquerors of Wraeclast league adds 3 factions, 100+ conquerable castles (faction castles serve as Atlas starting points), and real-time Commander map clearing consuming Waystones.",
+    "formula_expr": "Campaign = 6 Acts (Interludes removed); PinnacleAtlasPoints = 3 (Expedition unchanged); AscendancyPoints = 8 max",
+    "source_ref": "PoE2 Patch 0.3-0.5.5 Atlas & PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_no_scour_no_alteration_no_bench",
@@ -525,13 +615,15 @@
       "alteration",
       "crafting bench",
       "prefixes cannot be changed",
-      "reforging bench"
+      "reforging bench",
+      "forgemaster's bench",
+      "锻造大师工作台"
     ],
     "poe1_or_stale_trap": "Advising 'Alt-spam for +2 skills, Imprint, Regal, then craft Prefixes Cannot Be Changed + Scour' — NONE of those exist in PoE2!",
-    "poe2_live_rule": "Orb of Scouring, Orb of Alteration, Eternal Imprints, and the PoE1 Crafting Bench ('Prefixes/Suffixes Cannot Be Changed', 'Cannot Roll Attack/Caster Mods') DO NOT EXIST in PoE2! Dormant rows in raw BaseItemTypes.datc64 are unobtainable PoE1 leftovers. PoE2 crafting uses Forward Progression + In-Place Surgery (Tiered Orbs, Essences, Perfect Essences, Alloys, Desecration Bones, and Ritual/Abyss Omens) plus the 3-to-1 Reforging Bench.",
+    "poe2_live_rule": "Orb of Scouring, Orb of Alteration, Eternal Imprints, and the PoE1 Crafting Bench ('Prefixes/Suffixes Cannot Be Changed', 'Cannot Roll Attack/Caster Mods') DO NOT EXIST in PoE2! Dormant rows in raw BaseItemTypes.datc64 are unobtainable PoE1 leftovers. PoE2 crafting uses Forward Progression + In-Place Surgery (Tiered Orbs, Essences, Perfect Essences, Alloys, Desecration Bones, Ritual/Abyss Omens, and 1.0 Conquerors castle vault reforging material that replaces unwanted mods with random Fractured mods) plus the 3-to-1 Forgemaster's Bench (renamed from Reforging Bench in Patch 1.0).",
     "formula_expr": "Available(Scouring, Alteration, BenchMetaMods) = FALSE",
-    "source_ref": "EE2 items.ndjson live item whitelist vs RePoE base_items.min.json",
-    "patch_verified": "0.5.5"
+    "source_ref": "EE2 items.ndjson live item whitelist vs RePoE base_items.min.json; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_tier_numbering_t1_is_best",
@@ -588,22 +680,30 @@
   },
   {
     "slug": "crafting_verisium_alloys_and_runeforging_0_5",
-    "title": "Patch 0.5 Verisium Anvil Runeforging & 13 Deterministic Alloys",
+    "title": "Verisium Anvil Runeforging (Runeforged / Runemastered), Alloys & 1.0 Solvent Rules",
     "category": "crafting",
     "tags": [
       "verisium",
       "runeforging",
+      "runeforged",
+      "runemastered",
+      "符文锻造",
+      "符文师匠",
       "alloys",
+      "celestial alloy",
+      "swift alloy",
+      "solvents",
+      "溶剂",
       "runes of aldur",
       "remnants",
       "adaptive alloy",
       "transcendent alloy"
     ],
-    "poe1_or_stale_trap": "Missing Patch 0.5's Verisium Anvil / Runeforging system or recommending phased-out Recombinators instead.",
-    "poe2_live_rule": "Patch 0.5 (Return of the Ancients / Runes of Aldur) introduced Kalguuran Remnants & Verisium Runeforging: combining exact sequences of Runes (tracked in VerisiumCrafts.lua & remnants.json) crafts advanced Runes, Runeforged bases, Unique upgrades, and 13 Verisium Alloys (Runic, Adaptive, Protective, Expansive, Swift, Cyclonic, Prismatic, Mystic, Sovereign, Celestial, Transcendent, Runebinder's, Runefather's). Each Alloy acts on a Rare item to remove 1 random modifier and add 1 guaranteed high-end modifier.",
-    "formula_expr": "Alloy: Rare -> Rare (-1 random mod, +1 guaranteed Alloy mod)",
-    "source_ref": "PoB2 v0.23.1 Data/VerisiumCrafts.lua, EE2 remnants.json & RePoE base_items.min.json",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Missing Verisium Anvil / Runeforging (Runeforged & Runemastered bases), recommending phased-out Recombinators, or assuming Celestial Alloy still rolls attack speed on weapons or that Solvents can convert multiple mods at once.",
+    "poe2_live_rule": "Verisium Runeforging combines sequences of Runes (tracked in VerisiumCrafts.lua & remnants.json) to craft advanced Runes, Runeforged / Runemastered bases (Runemastered is the higher-tier Runeforged variant), Unique upgrades, and 13 Verisium Alloys (remove 1 random mod, add 1 guaranteed Alloy mod; Sinistral/Dextral Crystallisation Omens also apply to Alloys). Patch 1.0 Alloy/Solvent/Legacy updates: (1) Celestial Alloy on Martial Weapons now grants 5-8% Critical Hit Chance (was 5-8% Attack Speed); (2) Swift Alloy on Belts no longer grants 0.75-1 Flask charges/sec; (3) Cold, Flame, Thunder, and Void Solvents each convert strictly 1 random modifier to that type (can no longer generate multiple matching mods); (4) Aldur's Legacy adds 7 new Runes and Legacy runes can no longer be socketed into the same-named Unique.",
+    "formula_expr": "Alloy: Rare -> Rare (-1 random mod, +1 guaranteed Alloy mod); Solvent: converts exactly 1 random mod",
+    "source_ref": "PoB2 v0.23.1 Data/VerisiumCrafts.lua, EE2 remnants.json, RePoE base_items.min.json; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_homogenising_and_recombinators_removed",
@@ -616,11 +716,11 @@
       "legacy",
       "omen"
     ],
-    "poe1_or_stale_trap": "Building crafting plans around 'Omen of Homogenising Exaltation' (0.1-0.3 meta) or 'Recombinators' (0.2-0.4 meta) in a live 0.5.5 league.",
-    "poe2_live_rule": "GGG removed Omen of Homogenising Exaltation and Omen of Homogenising Coronation from drop pools in Patch 0.4 because tag-matching Exalts made crafting too deterministic, and phased out Recombinators in Patch 0.5 alongside the Verisium Runeforging overhaul. Legacy copies still appear in Standard trade dictionaries, so active-league planners MUST exclude them by default.",
-    "formula_expr": "ActiveInLeague_0_5_5(HomogenisingOmens, Recombinator) = FALSE",
-    "source_ref": "PoE2 Patch 0.4 & 0.5 Crafting Notes",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Building crafting plans around 'Omen of Homogenising Exaltation' (0.1-0.3 meta) or 'Recombinators' (0.2-0.4 meta) in live PoE2.",
+    "poe2_live_rule": "GGG removed Omen of Homogenising Exaltation and Omen of Homogenising Coronation from drop pools in Patch 0.4 because tag-matching Exalts made crafting too deterministic, and phased out Recombinators in Patch 0.5 alongside the Verisium Runeforging overhaul (neither returned in Patch 1.0). Legacy copies still appear in Standard trade dictionaries, so active-league planners MUST exclude them by default.",
+    "formula_expr": "ActiveInLiveLeague(HomogenisingOmens, Recombinator) = FALSE",
+    "source_ref": "PoE2 Patch 0.4, 0.5 & Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_omens_sinistral_dextral_whittling_catalysing",
@@ -636,10 +736,10 @@
       "catalysing exaltation"
     ],
     "poe1_or_stale_trap": "Confusing Sinistral vs Dextral sides or forgetting Omen of Whittling removes by lowest modifier required_level (not display tier number!).",
-    "poe2_live_rule": "Right-clicked active Omens in inventory modify the next orb: 'Sinistral' ALWAYS targets Prefixes; 'Dextral' ALWAYS targets Suffixes — covering Exaltation (Exalt), Coronation (Regal), Alchemy (max P or S), Annulment (Annul), Erasure (Chaos removal), Crystallisation (Perfect/Corrupted Essence removal), and Necromancy (Desecration). Omen of Greater Exaltation/Annulment adds/removes 2 mods. Omen of Catalysing Exaltation consumes Ring/Amulet/Jewel Catalyst quality to boost matching mod tag weights. Omen of Whittling forces a Chaos Orb to remove the modifier with the LOWEST required_level (ties broken uniformly).",
+    "poe2_live_rule": "Right-clicked active Omens in inventory modify the next orb: 'Sinistral' ALWAYS targets Prefixes; 'Dextral' ALWAYS targets Suffixes — covering Exaltation (Exalt), Coronation (Regal), Alchemy (max P or S), Annulment (Annul), Erasure (Chaos removal), Crystallisation (Perfect/Corrupted Essence AND Verisium Alloy removal, clarified in Patch 1.0), and Necromancy (Desecration). Omen of Greater Exaltation/Annulment adds/removes 2 mods. Omen of Catalysing Exaltation consumes Ring/Amulet/Jewel Catalyst quality to boost matching mod tag weights. Omen of Whittling forces a Chaos Orb to remove the modifier with the LOWEST required_level (ties broken uniformly). In Patch 1.0, Amanamu's Void Omen is now chance-based (was 100%).",
     "formula_expr": "Sinistral -> Prefix; Dextral -> Suffix; Whittling -> argmin_m(m.required_level)",
-    "source_ref": "RePoE base_items.min.json[Omen*]",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE base_items.min.json[Omen*]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_abyssal_desecration_bones_and_well",
@@ -661,10 +761,10 @@
       "omen of light"
     ],
     "poe1_or_stale_trap": "Confusing Desecration with PoE1 Aisling/Veiled Chaos Orbs, trying to use Gnawed Bones on ilvl 82 endgame bases, or thinking an item can hold multiple Desecrated mods naturally.",
-    "poe2_live_rule": "Abyssal Bones Desecrate a Rare item by slot: Jawbones (Weapon/Quiver), Ribs (Armour), Collarbones (Amulets/Rings/Belts). Bone tiers: Gnawed (ilvl <= 64 ONLY), Preserved (any ilvl, floor=1), Ancient (any ilvl, minimum modifier level = 40!). If 6 mods are full, Desecration removes 1 random mod first; items with a Desecrated mod cannot be Desecrated again (unless removed via Annul + Omen of Light, which removes Desecrated mods with 100% certainty!). Unveiling at the Well of Souls presents 3 choices without replacement (rerollable once via Omen of Abyssal Echoes); Omen of the Liege / Blackblooded / Sovereign guarantees Amanamu / Kurgal / Ulaman faction mods.",
-    "formula_expr": "HitProb_Well = 1 - P(3 misses w/o replacement); w/ Echoes = 1 - (1 - HitProb_Well)^2",
-    "source_ref": "RePoE keywords.min.json[Abyssalify] & base_items.min.json[AbyssalBenchTicket*, Omen*]",
-    "patch_verified": "0.5.5"
+    "poe2_live_rule": "Abyssal Bones Desecrate a Rare item by slot: Jawbones (Weapon/Quiver), Ribs (Armour), Collarbones (Amulets/Rings/Belts). Bone tiers: Gnawed (ilvl <= 64 ONLY), Preserved (any ilvl, floor=1), Ancient (any ilvl, minimum modifier level = 40!). If 6 mods are full, Desecration removes 1 random mod first; items with a Desecrated mod cannot be Desecrated again (unless removed via Annul + Omen of Light, which removes Desecrated mods with 100% certainty!). Unveiling at the Well of Souls presents 3 choices without replacement (rerollable once via Omen of Abyssal Echoes); Omen of the Liege / Blackblooded / Sovereign guarantees Amanamu / Kurgal / Ulaman faction mods. Patch 1.0 updates: Desecrated modifiers explicitly CANNOT be Fractured; Bleed chance and Wound modifiers were removed from Desecrated pools; Wand Desecrated Bleed magnitude prefix (27-38%) was replaced with Damage over Time (74-89%).",
+    "formula_expr": "HitProb_Well = 1 - P(3 misses w/o replacement); w/ Echoes = 1 - (1 - HitProb_Well)^2; DesecratedFracturable = FALSE",
+    "source_ref": "RePoE keywords.min.json[Abyssalify] & base_items.min.json[AbyssalBenchTicket*, Omen*]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_essence_of_the_abyss_mark_loop",
@@ -684,19 +784,20 @@
   },
   {
     "slug": "crafting_fracturing_orb_4_mod_rule",
-    "title": "Fracturing Orb Locks 1 Random Mod on a Rare Item with >= 4 Modifiers (25% Optimal)",
+    "title": "Fracturing Orb Requires >= 4 Fracturable Modifiers (Desecrated Mods Cannot Be Fractured)",
     "category": "crafting",
     "tags": [
       "fracturing orb",
       "fractured",
+      "desecrated",
       "four mods",
       "lock"
     ],
-    "poe1_or_stale_trap": "Attempting to use a Fracturing Orb on a 2-mod Magic or 3-mod Regal'd Rare item.",
-    "poe2_live_rule": "Fracturing Orb requires a Rare item with AT LEAST 4 modifiers and permanently fractures 1 random modifier (probability 1/k for k in {4, 5, 6}; always fracture at exactly 4 mods for 25% max odds unless using placeholder manipulation). A Fractured mod can never be removed or altered by Annul, Chaos, Perfect Essence, or Desecration, and permanently blocks its mod family.",
-    "formula_expr": "P(Fracture target) = 1 / k where k = ModCount >= 4 (max 0.25 at k=4)",
-    "source_ref": "RePoE base_items.min.json[CurrencyFractureRare] & keywords.min.json[Fracture]",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Attempting to use a Fracturing Orb on a 2-mod Magic / 3-mod Rare item, or assuming a 4-mod Rare containing an unfracturable Desecrated modifier still qualifies in Patch 1.0.",
+    "poe2_live_rule": "Patch 1.0 Fracturing Orb rule: requires a Rare item with AT LEAST 4 FRACTURABLE modifiers (previously 4 total modifiers), and Desecrated modifiers explicitly CANNOT be fractured! Permanently fractures 1 random fracturable modifier (probability 1/k_fracturable; optimal 25% at exactly 4 fracturable mods). A Fractured mod can never be removed or altered by Annul, Chaos, Perfect Essence, or Desecration, and permanently blocks its mod family. Also in 1.0, Potent/Ancient Liquid Contempt's '+1 max Prefix/Suffix' on Jewels counts as a Fractured modifier.",
+    "formula_expr": "P(Fracture target) = 1 / k_fracturable where k_fracturable >= 4 (Desecrated mods are NOT fracturable)",
+    "source_ref": "RePoE base_items.min.json[CurrencyFractureRare] & keywords.min.json[Fracture]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_sanctification_and_corruption_finishers",
@@ -718,28 +819,31 @@
   },
   {
     "slug": "crafting_augment_sockets_overwrite_and_bonded",
-    "title": "Equipment Augment Sockets: Runes/Soul Cores/Idols CAN Be Overwritten (Stale 0.1 Trap!) + Shaman & Fox Idol Body Armour Bonded Mods",
+    "title": "Equipment Augment Sockets: Overwrite Rules + 1.0 Fox Idol Body Armour Bonded Change",
     "category": "crafting",
     "tags": [
       "runes",
       "soul cores",
       "idols",
       "fox idol",
+      "狐狸雕像",
       "talisman",
       "artificers orb",
       "socket-bound",
       "bonded",
-      "shaman"
+      "shaman",
+      "rune of liberation",
+      "解放符文"
     ],
-    "poe1_or_stale_trap": "Warning players that 'once you socket a Rune into armour/weapons in PoE2, it is permanent forever and bricks the socket' (stale 0.1.0 launch behavior), or assuming Bonded modifiers are ONLY ever active on Shaman (missing the Body Armour Fox Idol exception).",
-    "poe2_live_rule": "In PoE2 0.5.5, standard Augments (Runes, Soul Cores, Azmeri Idols, Ancient Augments — max 1 Ancient Augment equipped at once) placed into Artificer's Orb sockets CANNOT be retrieved, but CAN be overwritten/replaced by socketing a new Augment! The ONLY exception is 'Socket-bound' Augments (such as Atziri's Soul Cores), which explicitly state they cannot be removed or replaced. Secondary 'Bonded' modifiers on Runes and Idols are globally activated by Druid Shaman's 'Wisdom of the Maji' notable (CanUseBondedModifiers). Body Armour Fox Idol exception: socketing a Fox Idol into Body Armour grants 'Idols socketed in this item gain the benefits of their Bonded modifiers', activating Bonded modifiers for all Idols (including Fox Idol itself and other Idols, but NOT non-Idol Runes/Soul Cores or other equipment slots) socketed in that same Body Armour on ANY ascendancy (upstream PoB2 0.23.1 [PoB2未模拟]).",
-    "formula_expr": "StandardAugmentOverwrite = Allowed; SocketBoundOverwrite = Forbidden; BondedActive = ShamanWisdomOfTheMaji || (Slot == BodyArmour && HasFoxIdol && SocketableType == Idol)",
-    "source_ref": "RePoE keywords.min.json[Augment, SocketBound, Ancient, ShamanOnlyMods], augments.min.json & ModRunes.lua[Fox Idol]",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Warning players that socketed Runes are permanent forever (stale 0.1 trap), assuming Bonded mods only work on Shaman, OR assuming Body Armour Fox Idol still activates its OWN Bonded modifier (nerfed in Patch 1.0!).",
+    "poe2_live_rule": "Standard Augments (Runes, Soul Cores, Azmeri Idols, Ancient Augments — max 1 Ancient equipped) CANNOT be retrieved, but CAN be overwritten by socketing a new Augment (only 'Socket-bound' Augments such as Atziri's Soul Cores cannot be replaced). Secondary 'Bonded' modifiers are globally activated by Druid Shaman's 'Wisdom of the Maji'. Patch 1.0 Fox Idol & Rune updates: (1) Fox Idol socketed in Body Armour NO LONGER grants the benefit of its OWN Bonded modifier (it still activates Bonded modifiers of OTHER Idols socketed in that same Body Armour, not non-Idol Runes/Soul Cores or other slots); (2) Acrobatics Rune renamed to Rune of Liberation (+1 Charm Slot when socketed in weapons); (3) Aldur's Legacy runes can no longer be socketed into the same-named Unique (+7 new Legacy runes; Royal Guard's Legacy disabled; Illusion Rune unobtainable; new Vizoma's Soul Core added).",
+    "formula_expr": "StandardAugmentOverwrite = Allowed; SocketBoundOverwrite = Forbidden; BondedActive = ShamanWisdomOfTheMaji || (Slot == BodyArmour && HasFoxIdol && SocketableType == Idol && Self != FoxIdol)",
+    "source_ref": "RePoE keywords.min.json[Augment, SocketBound, Ancient, ShamanOnlyMods], augments.min.json, ModRunes.lua[Fox Idol]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "crafting_liquid_emotions_jewel_crafting",
-    "title": "Distilled / Liquid Emotions: Amulet Instilling AND Rare Jewel Deterministic Crafting",
+    "title": "Liquid Emotions, Rare Jewel Crafting & Patch 1.0 Radius/Pool Overhaul (-30% Radius)",
     "category": "crafting",
     "tags": [
       "liquid emotions",
@@ -748,13 +852,17 @@
       "instill",
       "anoint",
       "jewel",
-      "time-lost jewel"
+      "time-lost jewel",
+      "radius jewel",
+      "jewel radius",
+      "范围珠宝",
+      "against the darkness"
     ],
-    "poe1_or_stale_trap": "Assuming Delirium Distilled/Liquid Emotions are ONLY used to anoint/instill Amulets and Waystones.",
-    "poe2_live_rule": "In PoE2 0.5.5, 3-combinations of Liquid Emotions instill Notable passives onto Amulets (and Delirium layers onto Waystones), AND individual Liquid Emotions (Diluted/Normal/Concentrated/Potent) apply directly to Rare Basic Jewels (and Ancient Liquid Emotions to Rare Time-Lost Jewels) to remove 1 random modifier and augment 1 guaranteed crafted Jewel modifier!",
-    "formula_expr": "LiquidEmotion on Rare Jewel: -1 random mod, +1 guaranteed Delirium Jewel mod",
-    "source_ref": "RePoE base_items.min.json[DistilledEmotion*] & PoE2DB ModsView[liquid]",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Assuming Liquid Emotions only anoint Amulets, rolling Jewels for 0.5.5 Crit/Poison/Bleed/Blind/Daze/Wound mods removed in 1.0, or using pre-1.0 Jewel radii.",
+    "poe2_live_rule": "3-combinations of Liquid Emotions instill Notable passives onto Amulets (and Delirium layers onto Waystones), and individual Liquid Emotions apply to Rare Basic/Time-Lost Jewels (-1 random mod, +1 guaranteed Delirium Jewel mod). Patch 1.0 Jewel & Liquid Emotion overhaul: (1) ALL radius jewels (including Uniques and existing items) have their radius reduced by 30%; Against the Darkness Notable Spirit lowered +8-12 -> +6-8; (2) Jewel mod pool removed Crit Chance, Poison chance, Bleed chance, Blind, Daze, and Wound; Jewel Attack Speed now applies to ALL weapon classes (weapon-specific AS removed); +16 basic & +14 Time-Lost mods added for Duelist/Shadow/Warrior; (3) Concentrated/Ancient Liquid Despair now grants Ailment Magnitude on Emeralds (was Attack Crit) and Skill Effect Duration on Sapphires (was Spell Crit); Liquid Fear grants Crit Damage on all jewels; Ancient Potent Liquid Sorrow upgrades Time-Lost radius to Large with 25% reduced small passive effect; Potent/Ancient Liquid Contempt '+1 max Prefix/Suffix' now counts as Fractured.",
+    "formula_expr": "LiquidEmotion on Rare Jewel: -1 random, +1 Delirium mod; RadiusJewel_1_0 = 0.70 * Radius_0_5_5",
+    "source_ref": "RePoE base_items.min.json[DistilledEmotion*] & PoE2DB ModsView[liquid]; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "culling_strike_rarity_thresholds",
@@ -801,10 +909,10 @@
       "sprint"
     ],
     "poe1_or_stale_trap": "Ignoring hidden movement speed penalties on Strength Body Armours and Tower Shields, or forgetting PoE2's Sprint mechanic.",
-    "poe2_live_rule": "Body Armours and Shields apply inherent hidden movement speed penalties based on attribute requirements (pure Str Body Armour has the largest penalty, Dex/Int lightest). Holding Dodge Roll transitions into Sprint (+50% movement speed, dodge_roll_sprint_minimum_time_ms=100), but getting Hit while Sprinting causes heavy stun vulnerability.",
-    "formula_expr": "SprintSpeedBonus = +50% movement speed (stun vulnerable if hit)",
-    "source_ref": "RePoE keywords.min.json[ArmourPenalties] & PoB2 Data/Misc.lua",
-    "patch_verified": "0.5.5"
+    "poe2_live_rule": "Body Armours and Shields (subdivided in 1.0 into Tower/Crest/Round Shields plus Bucklers) apply inherent hidden movement speed penalties based on attribute requirements (pure Str Body Armour largest, Dex/Int lightest). Holding Dodge Roll transitions into Sprint (+50% movement speed, dodge_roll_sprint_minimum_time_ms=100), but getting Hit while Sprinting causes heavy stun vulnerability (Patch 1.0 reworked Martyr's Will changes Sprint hits to 35% Heavy Stun buildup while halving the Sprint bonus). Patch 1.0 also reworked animation-driven attack displacement: forward movement at skill start scales with movement speed, shortens with skill speed, and can partially navigate around obstacles.",
+    "formula_expr": "SprintSpeedBonus = +50% movement speed (stun vulnerable if hit; Martyr's Will = 35% Heavy Stun buildup & half Sprint bonus)",
+    "source_ref": "RePoE keywords.min.json[ArmourPenalties] & PoB2 Data/Misc.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "druid_shapeshifting_and_talismans_0_4",
@@ -827,7 +935,7 @@
   },
   {
     "slug": "classes_released_vs_1_0_upcoming",
-    "title": "Playable Classes in Patch 0.5.5 (8 Classes / 23 Ascendancies)",
+    "title": "Playable Classes in Patch 1.0 (10 Classes / 27 Ascendancies; Marauder/Templar/Scion Unreleased)",
     "category": "combat",
     "tags": [
       "classes",
@@ -841,13 +949,21 @@
       "huntress",
       "druid",
       "shadow",
-      "duelist"
+      "duelist",
+      "决斗者",
+      "暗影",
+      "witchhunter",
+      "tactician",
+      "infernalist",
+      "blood mage",
+      "acolyte of chayula",
+      "oracle"
     ],
-    "poe1_or_stale_trap": "Recommending Shadow (Assassin/Trickster/Saboteur), Duelist (Slayer/Gladiator/Champion), Marauder, or Scion builds in PoE2 0.5.5, or saying Huntress/Druid aren't out yet.",
-    "poe2_live_rule": "Through Patch 0.5.5, PoE2 has 8 playable classes (Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid) across 23 Ascendancies in `TreeData/0_5/tree.lua`. Marauder, Templar, Shadow, Duelist, and Scion are NOT playable in 0.5.5.",
-    "formula_expr": "LiveClasses_0_5_5 = {Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid}",
-    "source_ref": "PoB2 TreeData/0_5/tree.lua (`classes` table: integerId 1,2,6,7,8,9,10,11)",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Saying Duelist and Shadow are still unreleased (stale 0.5.5 rule), recommending unreleased Marauder/Templar/Scion, or quoting pre-1.0 Witchhunter/Tactician/Infernalist/Blood Mage/Acolyte of Chayula/Oracle ascendancy numbers.",
+    "poe2_live_rule": "Patch 1.0 expands PoE2 from 8 to 10 playable classes (27 Ascendancies): Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid, PLUS Duelist (Knight / Weapon Master; CN 决斗者: 骑士/武器大师) and Shadow (Assassin / Stalker; CN 暗影: 刺客/潜行者) — EN IDs pending TreeData/1_0 unpack (0.5.5 engine still has 8 classes). Marauder, Templar, and Scion remain unreleased. Patch 1.0 Ascendancy reworks: Witchhunter Sorcery Ward cap 32,000 -> 5,000; Tactician no banner limit is now baseline & Whoever Pays Best stores 2x max Glory; Infernalist Pyromantic Pact/Loyal Hellhound (no longer a Companion)/Infernal Pacts reworked, Beidat nodes reserve 33% Life (was 25%), Altered Flesh 15% Phys taken as Fire (was 20% Chaos); Blood Mage Blood Dominance/Crimson Beam/Blood Vessel reworked (Blood Barbs removed); Acolyte of Chayula Order of Keepers/4-choice Unravelling/Gift of Chayula +20% Phys taken as Chaos; Oracle Fated Crit -50% crit damage bonus per non-crit (was -30%) & Harmony Within +50% Totem cost efficiency.",
+    "formula_expr": "LiveClasses_1_0 = 10 classes / 27 ascendancies (+Duelist, +Shadow); Engine_0_5_5 = 8 classes until TreeData/1_0",
+    "source_ref": "PoB2 TreeData/0_5/tree.lua; PoE2 Patch 1.0 Notes",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "vaal_temple_incursion_currencies_0_4",
@@ -880,14 +996,14 @@
       "alva"
     ],
     "poe1_or_stale_trap": "Telling players to buy Orbs of Regret to respec their passive tree.",
-    "poe2_live_rule": "Orbs of Regret do NOT drop in PoE2! Passive Tree and Ascendancy respecs cost Gold (scaling from 15 Gold at level 1 up to ~10,129 Gold per point at high level; Atlas passive respec = 5,000 Gold). Non-tradable Gold also pays Alva's Currency Exchange fees, Asynchronous Instant Buyout trade fees, and NPC Gambling.",
+    "poe2_live_rule": "Orbs of Regret do NOT drop in PoE2! Passive Tree and Ascendancy respecs cost Gold (0.5.5 curve: 15 Gold at Lv1 up to ~10,129 Gold/point at high level; Atlas passive respec = 5,000 Gold; pending 1.0 Misc.lua verify). Patch 1.0 granted all existing characters one free Passive Tree reset due to the large tree overhaul. Non-tradable Gold also pays Alva's Currency Exchange fees, Asynchronous Instant Buyout trade fees, and NPC Gambling.",
     "formula_expr": "PassiveRespecCurrency = Gold (NO Orbs of Regret)",
-    "source_ref": "PoB2 v0.23.1 Data/Misc.lua goldRespecPrices & AtlasPassiveRespecCost",
+    "source_ref": "PoB2 v0.23.1 Data/Misc.lua goldRespecPrices & AtlasPassiveRespecCost; PoE2 Patch 1.0 Notes",
     "patch_verified": "0.5.5"
   },
   {
     "slug": "crafting_single_crafted_mod_cap_0_5",
-    "title": "Patch 0.5.0+ Single Crafted Modifier Cap (Fractured Still Occupies Slot; Desecrated Independent)",
+    "title": "Single Crafted Modifier Cap (Fractured Still Occupies Slot; Desecrated Independent & Unfracturable)",
     "category": "crafting",
     "tags": [
       "crafted",
@@ -899,13 +1015,13 @@
       "desecrated",
       "limit",
       "0.5.0",
-      "0.5.5"
+      "1.0.0"
     ],
-    "poe1_or_stale_trap": "Stacking two Essences/Alloys on one item, or fracturing an Essence mod and applying a second Perfect Essence or Alloy.",
-    "poe2_live_rule": "In PoE2 0.5.0+, Regular/Greater/Perfect/Corrupted Essences, Verisium Alloys, and Liquid Emotions share the single `Crafted` modifier slot: an item can have AT MOST 1 Crafted modifier, and even if that Crafted modifier is locked by a Fracturing Orb it PERMANENTLY occupies the sole Crafted slot! Abyssal Desecrated modifiers occupy a separate independent slot (max 1 Desecrated mod per item).",
-    "formula_expr": "Count(CraftedMods including Fractured) <= 1; Count(DesecratedMods) <= 1",
-    "source_ref": "PoE2 Patch 0.5.0 Notes; poe2db.tw/us/Modifiers",
-    "patch_verified": "0.5.5"
+    "poe1_or_stale_trap": "Stacking two Essences/Alloys on one item, fracturing an Essence mod to apply a second Perfect Essence/Alloy, or trying to fracture a Desecrated modifier in Patch 1.0.",
+    "poe2_live_rule": "Regular/Greater/Perfect/Corrupted Essences, Verisium Alloys, and Liquid Emotions share the single `Crafted` modifier slot: an item can have AT MOST 1 Crafted modifier, and even if locked by a Fracturing Orb it PERMANENTLY occupies that sole Crafted slot (Patch 1.0 improved visual distinction for mods that are both Crafted and Fractured). Abyssal Desecrated modifiers occupy a separate independent slot (max 1 Desecrated mod per item) and explicitly CANNOT be Fractured in Patch 1.0.",
+    "formula_expr": "Count(CraftedMods including Fractured) <= 1; Count(DesecratedMods) <= 1; Fracturable(Desecrated) = FALSE",
+    "source_ref": "PoE2 Patch 0.5.0 & Patch 1.0 Notes; poe2db.tw/us/Modifiers",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "resistances_cap_and_overcap_buffer",

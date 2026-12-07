@@ -181,7 +181,10 @@ return {
     }
     assert.throws(
       () => checkPoe1BaseHallucination("Vaal Regalia"),
-      (caught: unknown) => caught instanceof AppError && caught.code === "POE2-CROSS-GAME-BLOCK",
+      (caught: unknown) =>
+        caught instanceof AppError &&
+        caught.code === "POE2-CROSS-GAME-BLOCK" &&
+        caught.message.includes("PoE2 1.0+"),
     );
     // Object.prototype names are not table keys.
     for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
@@ -195,6 +198,8 @@ return {
     assert.equal(stale.kind, "stale-base");
     assert.equal(stale.legacyPrefix, "Expert");
     assert.equal(stale.canonicalBase, "Hexer's Robe");
+    assert.ok(stale.message.includes("PoE2 1.0+"));
+    assert.ok(stale.remediation.includes("PoE2 1.0+"));
     assert.equal(detectStaleBase("Vile Robe"), null);
 
     const staleFromItem = detectStaleBaseInItemText(
@@ -379,6 +384,26 @@ return {
     const idx = buildFactCardIndex(allCards);
     const armourRes = queryFactCards(idx, "护甲");
     assert.ok(armourRes.cards.some((c) => c.slug === "armour_formula_and_before_resistances"));
+
+    const runemasteredRes = queryFactCards(idx, "runemastered");
+    assert.equal(runemasteredRes.cards[0]?.slug, "crafting_verisium_alloys_and_runeforging_0_5");
+    assert.ok(runemasteredRes.cards[0]?.tags.includes("runeforged"));
+
+    const charmCard = allCards.find((c) => c.slug === "charms_replace_utility_flasks");
+    assert.ok(charmCard !== undefined);
+    assert.ok(charmCard.poe2LiveRule.includes("Mageblood"));
+    assert.ok(charmCard.formulaExpr.includes("CharmSlots <= 6"));
+
+    const foxCard = allCards.find(
+      (c) => c.slug === "crafting_augment_sockets_overwrite_and_bonded",
+    );
+    assert.ok(foxCard !== undefined);
+    assert.ok(foxCard.formulaExpr.includes("Self != FoxIdol"));
+
+    const classesCard = allCards.find((c) => c.slug === "classes_released_vs_1_0_upcoming");
+    assert.ok(classesCard !== undefined);
+    assert.ok(classesCard.poe2LiveRule.includes("Duelist"));
+    assert.ok(classesCard.poe2LiveRule.includes("Shadow"));
 
     // Verify chaos_payloads.json C21/C22/C23 directly against @pob4agents/core helpers
     const chaosPath = path.join(

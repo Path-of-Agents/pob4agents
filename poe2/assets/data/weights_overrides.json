@@ -1,6 +1,6 @@
 {
-  "patch": "0.5.5",
-  "updated_at": "2026-11-23T03:26:00Z",
+  "patch": "1.0.0",
+  "updated_at": "2026-12-07T00:00:00Z",
   "defaults": {
     "desecrated_unomen_weight": 2500,
     "unmeasured_normal_pool_weight": 1000,
