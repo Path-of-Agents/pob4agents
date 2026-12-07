@@ -61,6 +61,7 @@ export interface RedTextModEntry {
   readonly inWeaponSetActive?: boolean;
   readonly line: string;
   readonly untranslatedLineCount?: number;
+  readonly suspectedAffectedStats?: readonly string[];
   readonly parseFailure?: RedTextParseFailure;
   readonly extraFragment?: string;
   readonly demotedFromCore?: boolean;
@@ -84,6 +85,7 @@ export const RedTextModEntrySchema = z
     inWeaponSetActive: z.boolean().exactOptional(),
     line: z.string().min(1),
     untranslatedLineCount: z.number().int().positive().exactOptional(),
+    suspectedAffectedStats: z.array(z.string().min(1)).min(1).readonly().exactOptional(),
     parseFailure: RedTextParseFailureSchema.exactOptional(),
     extraFragment: z.string().min(1).exactOptional(),
     demotedFromCore: z.boolean().exactOptional(),

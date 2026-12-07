@@ -27,6 +27,7 @@ import {
   annotateWs2MetAttributeWarnings,
   appendCoreProbeFindings,
   appendExtensionFindings,
+  isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
 import {
   detectConstantLifeFlaskSynergy,
@@ -71,6 +72,8 @@ export interface DeepAuditOptions {
   readonly liveManaProbe?: boolean | undefined;
   readonly evaluateLimbDehydration?: boolean | undefined;
   readonly allRed?: boolean | undefined;
+  readonly charLevel?: number | undefined;
+  readonly notesText?: string | undefined;
 }
 
 export interface DeepAuditResult extends VersionStampMeta {
@@ -233,6 +236,29 @@ export async function runDeepAudit(
     evaluateCowDehydration: options.evaluateLimbDehydration,
   });
 
+  let notesText = options.notesText;
+  if (notesText === undefined) {
+    try {
+      const notesRes = await worker.call("get_notes", {});
+      notesText = readStringOr(notesRes, "text");
+    } catch {
+      notesText = "";
+    }
+  }
+  let charLevel = options.charLevel;
+  if (charLevel === undefined) {
+    try {
+      const infoRes = await worker.call("get_build_info", {});
+      const lvl = readInteger(infoRes, "level", 0);
+      if (lvl > 0) {
+        charLevel = lvl;
+      }
+    } catch {
+      charLevel = undefined;
+    }
+  }
+  const isWeGameImport = isWeGameImportedNotes(notesText);
+
   const currentPrimaryDps =
     readFiniteNumber(statsPayload, "CombinedDPS", 0) ||
     readFiniteNumber(statsPayload, "TotalDPS", 0);
@@ -245,6 +271,7 @@ export async function runDeepAudit(
     currentPrimaryDps,
     evadeChance,
     redTextRun.hasFoxIdol,
+    isWeGameImport,
   );
   appendExtensionFindings(
     resAudit,
@@ -258,6 +285,7 @@ export async function runDeepAudit(
     incursionLimbs,
     findings,
     herbalismSynergies,
+    { isWeGameImport, charLevel },
   );
 
   const warnings: string[] = [...resOverride.warnings];
@@ -315,9 +343,13 @@ export async function diagnoseBuild(
   const full = options.full === true;
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const rawSummary = await buildSummary(worker, { full });
-  const audit = await runDeepAudit(worker, options);
-  const summary = annotateWs2MetAttributeWarnings(rawSummary, audit.weaponSetSwapAudit);
   const notes = await fetchCleanNotesData(worker);
+  const audit = await runDeepAudit(worker, {
+    ...options,
+    charLevel: options.charLevel ?? rawSummary.build.level,
+    notesText: options.notesText ?? notes.text,
+  });
+  const summary = annotateWs2MetAttributeWarnings(rawSummary, audit.weaponSetSwapAudit);
   const diagWarnings = [...audit.warnings];
 
   let nodePower: Record<string, unknown> | undefined;

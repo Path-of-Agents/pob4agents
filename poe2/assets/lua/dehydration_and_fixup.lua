@@ -335,20 +335,33 @@ local function collect_spirit_breakdown(build)
 
 			local raw_supports = {}
 			local sup_base_sum = 0
-			for _, eff in ipairs(active_skill.effectList or {}) do
-				local sge = eff and eff.grantedEffect
-				if sge and sge.support then
-					local slvl = sge.levels and eff.level and sge.levels[eff.level] or nil
-					local sflat = slvl and tonumber(slvl.spiritReservationFlat) or 0
-					if sflat > 0 then
-						sup_base_sum = sup_base_sum + sflat
-						raw_supports[#raw_supports + 1] = {
-							name = (type(sge.name) == "string" and sge.name ~= "" and sge.name)
-								or (eff.srcInstance and tostring(eff.srcInstance.nameSpec or ""))
-								or "",
-							skillId = tostring(sge.id or ""),
-							baseFlat = sflat,
-						}
+			-- PoB2 CalcActiveSkill.lua returns before merging support ExtraSpirit mods when
+			-- a skill is disabled (e.g. Wind Dancer without a valid weapon), so verify
+			-- ExtraSpirit > 0 on skillModList whenever present.
+			local has_mod_list = type(active_skill.skillModList) == "table"
+				and type(active_skill.skillModList.Sum) == "function"
+			local extra_spirit = has_mod_list
+				and (tonumber(active_skill.skillModList:Sum("BASE", active_skill.skillCfg, "ExtraSpirit")) or 0)
+				or nil
+			if (not disabled) and (extra_spirit == nil or extra_spirit > 0) then
+				for _, eff in ipairs(active_skill.effectList or {}) do
+					local sge = eff and eff.grantedEffect
+					if sge and sge.support then
+						local slvl = eff.grantedEffectLevel
+							or (sge.levels and eff.level and sge.levels[eff.level])
+							or (sge.levels and sge.levels[1])
+							or nil
+						local sflat = slvl and tonumber(slvl.spiritReservationFlat) or 0
+						if sflat > 0 then
+							sup_base_sum = sup_base_sum + sflat
+							raw_supports[#raw_supports + 1] = {
+								name = (type(sge.name) == "string" and sge.name ~= "" and sge.name)
+									or (eff.srcInstance and tostring(eff.srcInstance.nameSpec or ""))
+									or "",
+								skillId = tostring(sge.id or ""),
+								baseFlat = sflat,
+							}
+						end
 					end
 				end
 			end

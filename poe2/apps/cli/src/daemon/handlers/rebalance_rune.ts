@@ -2,6 +2,7 @@
 import {
   type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
+  auditCampaignQuestRewards,
   type CraftSlotCandidateBundle,
   ensureSlotRedTextGate,
   evaluateInstillsLive,
@@ -24,6 +25,7 @@ import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import {
   buildDeficitOptionsFromReservations,
   buildOfflineSpiritPackOptions,
+  CAMPAIGN_SPIRIT_QUESTS,
   detectDuplicateFreeSpiritGroups,
   filterCompatibleSpiritOptions,
   isUnknownArray,
@@ -84,6 +86,106 @@ function parseCandidateBundles(raw: unknown): CraftSlotCandidateBundle[] {
   return out;
 }
 
+function extractCampaignSpiritFlags(
+  configPayload: Readonly<Record<string, unknown>>,
+  isWeGameImport: boolean,
+  charLevel: number,
+  engineDir?: string | undefined,
+): Readonly<Record<string, boolean>> {
+  const rawValues = new Map<string, unknown>();
+  if (isUnknownArray(configPayload.sections)) {
+    for (const sec of configPayload.sections) {
+      if (!isRecord(sec) || !isUnknownArray(sec.items)) continue;
+      for (const item of sec.items) {
+        if (!isRecord(item)) continue;
+        const varName = readNonBlankString(item, "var");
+        if (varName !== undefined && Object.hasOwn(item, "value")) {
+          rawValues.set(varName, item.value);
+        }
+      }
+    }
+  }
+  for (const bagKey of ["vars", "inputs"] as const) {
+    const bag = configPayload[bagKey];
+    if (isRecord(bag)) {
+      for (const [k, v] of Object.entries(bag)) {
+        rawValues.set(k, v);
+      }
+    }
+  }
+
+  const hasExplicitQuestState = CAMPAIGN_SPIRIT_QUESTS.some(([varName]) => rawValues.has(varName));
+  if (!hasExplicitQuestState && !(isWeGameImport && charLevel >= 65)) {
+    return {};
+  }
+
+  // Delegate customMods attribution to auditCampaignQuestRewards so users who already added
+  // `+100 to Spirit` in customMods are not falsely flagged as missing campaign Spirit quests.
+  const spiritQuestMeta = CAMPAIGN_SPIRIT_QUESTS.map(([key, label, gain]) => ({
+    key,
+    configKey: key,
+    act: label.split(":")[0]?.trim() ?? "Campaign",
+    area: label,
+    stat: `+${gain} to Spirit`,
+    useConfig: true,
+    isPermanent: true,
+  }));
+  const audited = auditCampaignQuestRewards(configPayload, {
+    engineDir,
+    questMetadata: spiritQuestMeta,
+  });
+  const missedSet = new Set(audited.missedRewards.map((r) => r.key));
+  const flags: Record<string, boolean> = {};
+  for (const [varName] of CAMPAIGN_SPIRIT_QUESTS) {
+    if (missedSet.has(varName) && (rawValues.get(varName) === false || isWeGameImport)) {
+      flags[varName] = false;
+    } else if (rawValues.get(varName) === true) {
+      flags[varName] = true;
+    }
+  }
+  return flags;
+}
+
+function buildSpiritAuditWarnings(params: {
+  readonly baseWarnings: readonly string[];
+  readonly breakdownProbeOk: boolean;
+  readonly emptyWithReserved: boolean;
+  readonly breakdownDegraded: boolean;
+  readonly isDeficit: boolean;
+  readonly hasDeficitOptions: boolean;
+  readonly spiritTotal: number;
+  readonly spiritReserved: number;
+  readonly spiritUnreserved: number;
+  readonly expectedDemanded: number;
+  readonly reservationsSum: number;
+  readonly unaccountedSpirit: number;
+}): string[] {
+  const warnings = [...params.baseWarnings];
+  if (!params.breakdownProbeOk) {
+    warnings.push(
+      "[spirit-breakdown-degraded] Engine get_spirit_breakdown probe failed or returned an invalid payload; active Spirit reservations could not be verified.",
+    );
+  } else if (params.emptyWithReserved) {
+    warnings.push(
+      `[spirit-breakdown-degraded] Engine reported reserved Spirit (${params.spiritReserved}/${params.spiritTotal}) but get_spirit_breakdown returned 0 active reservations (sum=${params.reservationsSum}); inspect enabled auras manually.`,
+    );
+  } else if (params.unaccountedSpirit !== 0) {
+    const deltaStr =
+      params.unaccountedSpirit > 0
+        ? `+${params.unaccountedSpirit}`
+        : String(params.unaccountedSpirit);
+    warnings.push(
+      `[spirit-breakdown-gap] Engine reports ${params.expectedDemanded} Spirit reserved (${params.spiritTotal} total, ${params.spiritUnreserved} unreserved), while listed active skills + Spirit supports sum to ${params.reservationsSum} Spirit (unaccounted delta: ${deltaStr} Spirit; inspect extra item/tree Spirit reservations or reservation-multiplier supports).`,
+    );
+  }
+  if (params.isDeficit && !params.hasDeficitOptions && !params.breakdownDegraded) {
+    warnings.push(
+      `[spirit-deficit-no-removable] Spirit is in deficit (${params.spiritUnreserved} unreserved) with no removable reservation entries detected; not recommending additional Spirit reservations.`,
+    );
+  }
+  return warnings;
+}
+
 async function handleLiveSpiritRpc(
   host: DaemonRpcHost,
   params: Readonly<Record<string, unknown>>,
@@ -99,6 +201,26 @@ async function handleLiveSpiritRpc(
     const statsRes = await worker.call("get_stats", {});
     const rawStats = isRecord(statsRes.stats) ? statsRes.stats : {};
     const skills = await inspectSkillGroups(worker).catch(() => null);
+    let configPayload: Record<string, unknown> = {};
+    try {
+      const cfgRes = await worker.call("list_config", {});
+      if (isRecord(cfgRes)) {
+        configPayload = cfgRes;
+      }
+    } catch {
+      configPayload = {};
+    }
+    let notesText = "";
+    try {
+      const notesRes = await worker.call("get_notes", {});
+      notesText = isRecord(notesRes) ? (readNonBlankString(notesRes, "text") ?? "") : "";
+    } catch {
+      notesText = "";
+    }
+    const isWeGameImport =
+      notesText.includes("WeGame PoE2 CN Import") ||
+      notesText.includes("WeGame does not export skill weapon-set bindings");
+    const charLevel = readOptionalNumber(info, "level") ?? 90;
     let breakdownProbeOk = true;
     let breakdownRes: Record<string, unknown> = {};
     try {
@@ -196,26 +318,41 @@ async function handleLiveSpiritRpc(
       ? buildDeficitOptionsFromReservations(currentReservations, duplicateFreeGroups)
       : [];
     const packOptions = breakdownDegraded ? [] : compatible;
+    const spiritConfigFlags = extractCampaignSpiritFlags(
+      configPayload,
+      isWeGameImport,
+      charLevel,
+      host.engineDir,
+    );
     const plan = solveSpiritPlan({
       mode: isDeficit ? "deficit" : "pack",
       targetSpirit: isDeficit ? deficit : budgetForPack,
       options: isDeficit ? deficitOptions : packOptions,
+      configFlags: spiritConfigFlags,
     });
-    const warnings = [...plan.warnings];
-    if (!breakdownProbeOk) {
-      warnings.push(
-        "[spirit-breakdown-degraded] Engine get_spirit_breakdown probe failed or returned an invalid payload; active Spirit reservations could not be verified.",
-      );
-    } else if (emptyWithReserved) {
-      warnings.push(
-        `[spirit-breakdown-degraded] Engine reported reserved Spirit (${snap.spiritReserved}/${snap.spiritTotal}) but get_spirit_breakdown returned 0 active reservations (sum=${reservationsSum}); inspect enabled auras manually.`,
-      );
-    }
-    if (isDeficit && deficitOptions.length === 0 && !breakdownDegraded) {
-      warnings.push(
-        `[spirit-deficit-no-removable] Spirit is in deficit (${snap.spiritUnreserved} unreserved) with no removable reservation entries detected; not recommending additional Spirit reservations.`,
-      );
-    }
+    const missingSpiritCommand =
+      plan.missingCampaignSpirit.length > 0 && (isWeGameImport || charLevel >= 65)
+        ? `pob2 what-if apply --spec '${JSON.stringify({
+            configVars: Object.fromEntries(
+              plan.missingCampaignSpirit.map((q) => [q.configVar, true] as const),
+            ),
+          })}' --apply`
+        : undefined;
+    const unaccountedSpirit = expectedDemanded - reservationsSum;
+    const warnings = buildSpiritAuditWarnings({
+      baseWarnings: plan.warnings,
+      breakdownProbeOk,
+      emptyWithReserved,
+      breakdownDegraded,
+      isDeficit,
+      hasDeficitOptions: deficitOptions.length > 0,
+      spiritTotal: snap.spiritTotal,
+      spiritReserved: snap.spiritReserved,
+      spiritUnreserved: snap.spiritUnreserved,
+      expectedDemanded,
+      reservationsSum,
+      unaccountedSpirit,
+    });
 
     return {
       ...plan,
@@ -228,6 +365,10 @@ async function handleLiveSpiritRpc(
       spiritReserved: snap.spiritReserved,
       spiritUnreserved: snap.spiritUnreserved,
       reservationsSum,
+      ...(unaccountedSpirit !== 0 ? { unaccountedSpirit } : {}),
+      ...(isWeGameImport ? { isWeGameImport: true } : {}),
+      ...(missingSpiritCommand !== undefined ? { missingSpiritCommand } : {}),
+      charLevel,
       mana,
       life,
       energyShield,

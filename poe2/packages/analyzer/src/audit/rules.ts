@@ -171,6 +171,10 @@ export interface WeaponSetSwapFinding {
   readonly details: Readonly<Record<string, unknown>>;
 }
 
+export interface ClassifyWeaponSetSwapOptions {
+  readonly isWeGameImport?: boolean | undefined;
+}
+
 function recordsEqualShallow(
   a: Readonly<Record<string, unknown>>,
   b: Readonly<Record<string, unknown>>,
@@ -194,6 +198,7 @@ function recordsEqualShallow(
 
 export function classifyWeaponSetSwapFinding(
   wsSwap: Readonly<Record<string, unknown>>,
+  options: ClassifyWeaponSetSwapOptions = {},
 ): WeaponSetSwapFinding | null {
   if (!readBooleanOr(wsSwap, "checked", false)) {
     return null;
@@ -269,16 +274,21 @@ export function classifyWeaponSetSwapFinding(
     if (introducesAttr) reasons.push("new attribute deficit");
     if (introducesSpirit) reasons.push(`SpiritUnreserved drops to ${othSp.toFixed(0)}`);
     if (disablesAura) reasons.push("disables active aura/reservation");
+    const weGameNote =
+      options.isWeGameImport === true
+        ? " （来源提示：WeGame 导出不包含技能 WS1/WS2 武器组绑定，请先核对技能武器组归属，勿直接误判为切套无法进图。）"
+        : "";
     return {
       category: "weapon_set_swap_gap",
       severity: "critical",
-      message: `Swapping between Weapon Set 1 and Weapon Set 2 causes ${reasons.join(", ")}.`,
+      message: `Swapping between Weapon Set 1 and Weapon Set 2 causes ${reasons.join(", ")}.${weGameNote}`,
       details: {
         hasSwapSpiritDrop: introducesSpirit || disablesAura,
         hasSwapAttrRedText: introducesAttr,
         introducesNewAttrDeficit: introducesAttr,
         introducesSpiritDeficit: introducesSpirit,
         disablesAuraOnSwap: disablesAura,
+        ...(options.isWeGameImport === true ? { isWeGameImport: true } : {}),
         ws1,
         ws2,
       },

@@ -354,12 +354,15 @@ describe("3-state Bonded silence matrix and Charm 1..3 red-text noise filtering"
       ],
     });
 
-    assert.equal(triaged.coreSuspects.length, 0);
+    assert.equal(triaged.coreSuspects.length, 2);
     assert.equal(triaged.filteredByRule.qol, 4);
-    assert.equal(triaged.impactful.length, 2);
-    const slots = triaged.impactful.map((e) => e.slot).sort();
+    assert.equal(triaged.impactful.length, 0);
+    const slots = triaged.coreSuspects.map((e) => e.slot).sort();
     assert.deepEqual(slots, ["Charm 3", "Helmet"]);
-    assert.ok(triaged.impactful.every((e) => e.kind === "untranslated_item"));
+    assert.ok(triaged.coreSuspects.every((e) => e.kind === "untranslated_item"));
+    assert.ok(triaged.coreSuspects.every((e) => e.directionHint === "likely_understated"));
+    const helmet = triaged.coreSuspects.find((e) => e.slot === "Helmet");
+    assert.deepEqual(helmet?.suspectedAffectedStats, ["伤害"]);
   });
 
   it("falls back to affectedItems.length when bondedRunes omits affectedItemCount on Fox Idol builds", async () => {

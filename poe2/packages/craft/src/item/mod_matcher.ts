@@ -5,7 +5,7 @@
  */
 
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
-import type { AffixSide, ModEntry } from "../types.js";
+import type { AffixSide, CraftStructuredWarning, ItemRarity, ModEntry } from "../types.js";
 import { extractBounds, extractValues } from "./clipboard_parser.js";
 
 export function pickBestModEntry(
@@ -148,4 +148,46 @@ export function checkOutOfRangeWarning(
 export function extractRollValues(lookupMod: string, rawMod: string): number[] {
   const fromLookup = extractValues(lookupMod);
   return fromLookup.length > 0 ? fromLookup : extractValues(rawMod);
+}
+
+/**
+ * Format an unresolved crafting-pool warning without misleading users into thinking PoB2 drops
+ * valid Unique/exclusive affixes that merely fall outside the base's rollable crafting pool.
+ */
+export function buildUnresolvedModWarning(params: {
+  readonly cleanMod: string;
+  readonly baseSlug: string;
+  readonly rarity: ItemRarity;
+  readonly translated: boolean;
+  readonly inGlobalModPool: boolean;
+}): CraftStructuredWarning {
+  const { cleanMod, baseSlug, rarity, translated, inGlobalModPool } = params;
+  if (!translated) {
+    return {
+      code: "UNRECOGNIZED_MOD",
+      severity: "warning",
+      message: `[unrecognized] 未能翻译中文词缀（保留原文）: ${cleanMod}`,
+    };
+  }
+  if (rarity === "UNIQUE") {
+    return {
+      code: "NOT_IN_BASE_POOL",
+      severity: "info",
+      message: `[not-in-base-pool] 暗金/专属词缀，PoB2 正常参与计算，仅不可通过 \`${baseSlug}\` 常规做装词缀池洗出: ${cleanMod}`,
+      details: { isUniqueExclusive: true, pob2Calculated: true, baseSlug },
+    };
+  }
+  if (inGlobalModPool) {
+    return {
+      code: "NOT_IN_BASE_POOL",
+      severity: "warning",
+      message: `[not-in-base-pool] 词缀不在 \`${baseSlug}\` 的 0.5.5 常规做装词缀池中（若为专属/限定词缀，PoB2 仍正常参与计算，仅不可通过常规做装词缀池洗出）: ${cleanMod}`,
+      details: { isUniqueExclusive: false, pob2Calculated: true, baseSlug },
+    };
+  }
+  return {
+    code: "UNRECOGNIZED_MOD",
+    severity: "warning",
+    message: `[unrecognized] 未能从 0.5.5 词缀池精确匹配（保留原文）: ${cleanMod}`,
+  };
 }

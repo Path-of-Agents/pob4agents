@@ -8,6 +8,7 @@
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";
 import {
+  buildUnresolvedModWarning,
   checkOutOfRangeWarning,
   extractRollValues,
   hybridValsPlausible,
@@ -304,19 +305,15 @@ function resolveDocumentModLines(
         resolved: false,
         weightConfidence: "unmeasured",
       };
-      if (!tr.translated) {
-        const msg = `[unrecognized] 未能翻译中文词缀（保留原文）: ${cleanMod}`;
-        warnings.push(msg);
-        structuredWarnings.push({ code: "UNRECOGNIZED_MOD", severity: "warning", message: msg });
-      } else if (engine.store.getGlobalModPatterns().has(stripNumbersToPattern(lookupMod))) {
-        const msg = `[not-in-base-pool] 词缀不在 \`${base.poe2dbSlug}\` 的 0.5.5 可制作词缀池中（保留原文）: ${cleanMod}`;
-        warnings.push(msg);
-        structuredWarnings.push({ code: "NOT_IN_BASE_POOL", severity: "warning", message: msg });
-      } else {
-        const msg = `[unrecognized] 未能从 0.5.5 词缀池精确匹配（保留原文）: ${cleanMod}`;
-        warnings.push(msg);
-        structuredWarnings.push({ code: "UNRECOGNIZED_MOD", severity: "warning", message: msg });
-      }
+      const sw = buildUnresolvedModWarning({
+        cleanMod,
+        baseSlug: base.poe2dbSlug,
+        rarity: doc.rarity,
+        translated: tr.translated,
+        inGlobalModPool: engine.store.getGlobalModPatterns().has(stripNumbersToPattern(lookupMod)),
+      });
+      warnings.push(sw.message);
+      structuredWarnings.push(sw);
     }
 
     craftMods.push(cm);

@@ -267,6 +267,15 @@ local fake_build = {
               { grantedEffect = { support = true, name = "Herbalism I", id = "SupHerb", levels = { [1] = { spiritReservationFlat = 15 } } }, level = 1 },
             },
           },
+          {
+            socketGroup = sg2,
+            activeEffect = { grantedEffect = { name = "Wind Dancer", id = "WindDancerPlayer" }, level = 20, srcInstance = {} },
+            skillData = { SpiritReservedBase = 30, SpiritReservedPercent = 0, spiritReservationFlat = 30 },
+            skillModList = { Sum = function() return 0 end },
+            effectList = {
+              { grantedEffect = { support = true, name = "Cannibalism I", id = "SupCann", levels = { [1] = { spiritReservationFlat = 15 } } }, level = 1 },
+            },
+          },
         },
       },
     },
@@ -288,10 +297,11 @@ io.stdout:flush()
   assert.equal(ownValue(emptyWs, "ws2Populated"), false);
   assert.equal(ownValue(emptyWs, "ws2TreeConfigured"), false);
   const entries = ownValue(emptyWs, "entries");
-  assert.ok(isUnknownArray(entries) && entries.length === 2);
+  assert.ok(isUnknownArray(entries) && entries.length === 3);
   const e0 = entries[0];
   const e1 = entries[1];
-  assert.ok(isRecord(e0) && isRecord(e1));
+  const e2 = entries[2];
+  assert.ok(isRecord(e0) && isRecord(e1) && isRecord(e2));
   assert.equal(e0.reservedFlat, 60);
   assert.equal(e0.totalGroupReservedFlat, 85);
   assert.ok(isUnknownArray(e0.supports) && e0.supports.length === 2);
@@ -302,6 +312,9 @@ io.stdout:flush()
   assert.ok(isUnknownArray(e1.supports) && e1.supports.length === 2);
   assert.equal(isRecord(e1.supports[0]) ? e1.supports[0].reservedFlat : -1, 8);
   assert.equal(isRecord(e1.supports[1]) ? e1.supports[1].reservedFlat : -1, 12);
+  assert.equal(e2.reservedFlat, 30);
+  assert.equal(e2.totalGroupReservedFlat, 30);
+  assert.ok(isUnknownArray(e2.supports) && e2.supports.length === 0);
 
   const treeOnlyWs = runLuajitHarness(engineDir, runtimeDir, "sp-tree", spiritLuaBody, {
     POB2_TEST_WS_MODE: "tree_only",
@@ -319,7 +332,14 @@ io.stdout:flush()
     POB2_TEST_WS_MODE: "ws2_skill",
   });
   assert.equal(ownValue(ws2SkillWs, "ws2Populated"), true);
+  verifySpiritBreakdownShieldFallbacks(engineDir, runtimeDir, luaDir);
+}
 
+function verifySpiritBreakdownShieldFallbacks(
+  engineDir: string,
+  runtimeDir: string,
+  luaDir: string,
+): void {
   // dehydration_and_fixup.lua fallback shield: records mainOutputShield fault when CALCS buildOutput throws or returns nil.
   const spiritShieldBody = `
 local mode = os.getenv("POB2_TEST_CALCS_MODE") or "throw"

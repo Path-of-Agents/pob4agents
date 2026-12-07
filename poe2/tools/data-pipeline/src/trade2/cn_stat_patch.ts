@@ -75,6 +75,7 @@ const STAT_GROUP_PRIORITY: ReadonlyMap<string, number> = new Map([
 const POB2_ENGINE_SPELLING_OVERRIDES: ReadonlyMap<string, string> = new Map([
   [
     "Runic Ward recovery can Overflow maximum Runic Ward",
+    // Upstream PoE2/Data/ModItemExclusive.lua:5474 literal spelling ("can can Overflow")
     "Runic Ward recovery can can Overflow maximum Runic Ward",
   ],
 ]);

@@ -9,6 +9,7 @@ export { inspectAugmentSideEffects } from "./rebalance/rune_effects.js";
 export {
   buildDeficitOptionsFromReservations,
   buildOfflineSpiritPackOptions,
+  CAMPAIGN_SPIRIT_QUESTS,
   filterCompatibleSpiritOptions,
   solveDeficitKnapsack,
   solveForwardSpiritKnapsack,

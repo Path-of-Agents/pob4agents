@@ -301,9 +301,10 @@ describe("WeGame engine full-corpus coverage regression gate (runs when local Po
       `Instills spaced Allocates exact matches regressed: ${exactSpaced}/${instills.length} < 870`,
     );
 
-    // Zero-placeholder real lines zero-regression floor (>= 99.0%, resilient to minor upstream Data/poe2 drift)
+    // Zero-placeholder real lines zero-regression floor (>= 99.6%, resilient to minor upstream Data/poe2 drift)
     let zpTotal = 0;
     let zpMatched = 0;
+    const zpMisses: string[] = [];
     for (const dict of [cnStats, twStats]) {
       for (const [en, zh] of Object.entries(dict)) {
         if (
@@ -320,14 +321,16 @@ describe("WeGame engine full-corpus coverage regression gate (runs when local Po
         zpTotal += 1;
         if (tr.translateStatLine(zh).matched) {
           zpMatched += 1;
+        } else if (zpMisses.length < 20) {
+          zpMisses.push(`${zh} (en: ${en})`);
         }
       }
     }
     assert.ok(zpTotal >= 14_000, `Expected >=14000 zero-placeholder lines, got ${zpTotal}`);
     const zpRatio = zpMatched / zpTotal;
     assert.ok(
-      zpRatio >= 0.99,
-      `Zero-placeholder coverage regressed: ${zpMatched}/${zpTotal} (${(zpRatio * 100).toFixed(2)}%) < 99.0%`,
+      zpRatio >= 0.996,
+      `Zero-placeholder coverage regressed: ${zpMatched}/${zpTotal} (${(zpRatio * 100).toFixed(2)}%) < 99.6%; first ${zpMisses.length} unmatched:\n  - ${zpMisses.join("\n  - ")}`,
     );
   });
 });

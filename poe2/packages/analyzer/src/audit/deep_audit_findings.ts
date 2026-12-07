@@ -27,6 +27,50 @@ import {
 const ATTR_REQ_WARNING_RE =
   /do not meet the (?:Strength|Dexterity|Intelligence|attribute) requirement/i;
 
+export function isWeGameImportedNotes(notesText: string | undefined): boolean {
+  if (notesText === undefined || notesText.length === 0) {
+    return false;
+  }
+  return (
+    notesText.includes("WeGame PoE2 CN Import") ||
+    notesText.includes("WeGame does not export skill weapon-set bindings")
+  );
+}
+
+function buildCampaignSpiritQuestGuidance(
+  questRewards: CampaignQuestRewardsAudit,
+  context: {
+    readonly isWeGameImport?: boolean | undefined;
+    readonly charLevel?: number | undefined;
+  },
+): { readonly note: string; readonly command: string; readonly keys: readonly string[] } | null {
+  if (questRewards.missingSpiritTotal <= 0) {
+    return null;
+  }
+  const isWeGame = context.isWeGameImport === true;
+  const charLevel = context.charLevel;
+  const isEndgame = charLevel !== undefined && charLevel >= 65;
+  if (!isWeGame && !isEndgame) {
+    return null;
+  }
+  const spiritKeys = questRewards.missedRewards
+    .filter((r) => r.category === "spirit" && r.kind === "boolean")
+    .map((r) => r.key);
+  if (spiritKeys.length === 0) {
+    return null;
+  }
+  const configVars: Record<string, true> = {};
+  for (const key of spiritKeys) {
+    configVars[key] = true;
+  }
+  const command = `pob2 what-if apply --spec '${JSON.stringify({ configVars })}' --apply`;
+  const sourceLead = isWeGame
+    ? "WeGame 导入未导出主线任务奖励"
+    : `终局角色（Lv${charLevel}）未勾选主线精魂奖励`;
+  const note = ` （${sourceLead}：上述 +${questRewards.missingSpiritTotal} 精魂均为无分支必得项，其余含分支选择的任务奖励不会静默代填。可一键补齐精魂任务：\`${command}\`）`;
+  return { note, command, keys: spiritKeys };
+}
+
 export function annotateWs2MetAttributeWarnings(
   summary: BuildSummaryResult,
   weaponSetSwapAudit: Readonly<Record<string, unknown>>,
@@ -155,6 +199,7 @@ export function appendCoreProbeFindings(
   currentPrimaryDps = 0,
   evadeChance = 0,
   hasFoxIdolFromRedText = false,
+  isWeGameImport = false,
 ): void {
   const conv = readRecord(probe, "conversion");
   for (const dm of readRecordArray(conv, "deadMods")) {
@@ -264,7 +309,7 @@ export function appendCoreProbeFindings(
     findings.push(buildSpiritOverloadedFinding(sp, wsSwap));
   }
 
-  const wsFinding = classifyWeaponSetSwapFinding(wsSwap);
+  const wsFinding = classifyWeaponSetSwapFinding(wsSwap, { isWeGameImport });
   if (wsFinding !== null) {
     findings.push({
       category: wsFinding.category,
@@ -355,6 +400,10 @@ export function appendExtensionFindings(
   limbsAudit: IncursionLimbsAudit,
   findings: DiagnoseFinding[],
   herbalismSynergies: readonly HerbalismSynergyNote[] = [],
+  buildContext: {
+    readonly isWeGameImport?: boolean | undefined;
+    readonly charLevel?: number | undefined;
+  } = {},
 ): void {
   for (const iss of resAudit.issues) {
     findings.push({
@@ -419,15 +468,24 @@ export function appendExtensionFindings(
     findings.push(redTextFinding);
   }
   if (questRewards.missedRewards.length > 0) {
+    const spiritGuidance = buildCampaignSpiritQuestGuidance(questRewards, buildContext);
     findings.push({
       category: "missing_campaign_quest_rewards",
       severity: questRewards.missingSpiritTotal > 0 ? "warning" : "advisory",
-      message: `Missed ${questRewards.missedRewards.length} permanent campaign quest reward(s) (${questRewards.missingSpiritTotal} Spirit, ${questRewards.missingSkillPointsTotal} skill pts).`,
+      message: `Missed ${questRewards.missedRewards.length} permanent campaign quest reward(s) (${questRewards.missingSpiritTotal} Spirit, ${questRewards.missingSkillPointsTotal} skill pts).${spiritGuidance?.note ?? ""}`,
       details: {
         source: questRewards.source,
         missedKeys: questRewards.missedRewards.map((r) => r.key),
         missingSpiritTotal: questRewards.missingSpiritTotal,
         missingResists: questRewards.missingResists,
+        ...(spiritGuidance !== null
+          ? {
+              missingSpiritKeys: spiritGuidance.keys,
+              spiritQuestCommand: spiritGuidance.command,
+            }
+          : {}),
+        ...(buildContext.isWeGameImport === true ? { isWeGameImport: true } : {}),
+        ...(buildContext.charLevel !== undefined ? { charLevel: buildContext.charLevel } : {}),
       },
     });
   }

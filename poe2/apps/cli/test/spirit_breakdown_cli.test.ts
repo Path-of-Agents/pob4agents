@@ -104,7 +104,15 @@ function respondMockRpc(
   params: Readonly<Record<string, unknown>>,
   getLastCode: () => string,
   setLastCode: (code: string) => void,
-  breakdownMode: "normal" | "empty" | "fail" | "fail_positive" | "tree_only" = "normal",
+  breakdownMode:
+    | "normal"
+    | "empty"
+    | "fail"
+    | "fail_positive"
+    | "tree_only"
+    | "wegame_missing_quests"
+    | "wegame_compensated_quests"
+    | "unaccounted_gap" = "normal",
 ): Record<string, unknown> {
   switch (method) {
     case "version":
@@ -129,7 +137,35 @@ function respondMockRpc(
     case "get_sidebar":
       return { warnings: [] };
     case "get_notes":
-      return { text: "" };
+      return {
+        text:
+          breakdownMode === "wegame_missing_quests" || breakdownMode === "wegame_compensated_quests"
+            ? "WeGame PoE2 CN Import\n[import] ..."
+            : "",
+      };
+    case "list_config":
+      if (breakdownMode === "wegame_missing_quests") {
+        return {
+          inputs: {
+            "questAct 1FreythornKing In The Mists": false,
+            "questAct 3Azak BogIgnagduk": false,
+            "questInterlude 3Kriar VillageLythara": false,
+          },
+          customMods: "",
+        };
+      }
+      if (breakdownMode === "wegame_compensated_quests") {
+        return {
+          inputs: {
+            "questAct 1FreythornKing In The Mists": false,
+            "questAct 3Azak BogIgnagduk": false,
+            "questInterlude 3Kriar VillageLythara": false,
+            customMods: "+100 to Spirit",
+          },
+          customMods: "+100 to Spirit",
+        };
+      }
+      return {};
     case "get_weapon_set_state":
       return { useSecondWeaponSet: false, skillWeaponSets: [] };
     case "get_engine_diagnostics":
@@ -142,9 +178,15 @@ function respondMockRpc(
           Life: 2400,
           Mana: 720,
           EnergyShield: 0,
-          Spirit: 150,
-          SpiritReserved: breakdownMode === "fail_positive" ? 60 : 150,
-          SpiritUnreserved: breakdownMode === "fail_positive" ? 90 : -95,
+          Spirit: breakdownMode === "unaccounted_gap" ? 200 : 150,
+          SpiritReserved:
+            breakdownMode === "fail_positive"
+              ? 60
+              : breakdownMode === "unaccounted_gap"
+                ? 146
+                : 150,
+          SpiritUnreserved:
+            breakdownMode === "fail_positive" ? 90 : breakdownMode === "unaccounted_gap" ? 54 : -95,
         },
       };
     case "list_skills":
@@ -178,6 +220,67 @@ function respondMockRpc(
           ws2TreeConfigured: true,
         };
       }
+      if (breakdownMode === "unaccounted_gap") {
+        return {
+          game: "poe2",
+          spiritTotal: 200,
+          spiritReserved: 146,
+          spiritDemanded: 146,
+          spiritUnreserved: 54,
+          ws2Populated: false,
+          entries: [
+            {
+              groupIndex: 1,
+              label: "Withering Presence",
+              name: "Withering Presence",
+              skillId: "WitheringPresencePlayer",
+              reservedFlat: 30,
+              totalGroupReservedFlat: 30,
+              reservedPercent: 0,
+              noReservation: false,
+              fromItem: false,
+              supports: [],
+            },
+            {
+              groupIndex: 2,
+              label: "Wind Dancer",
+              name: "Wind Dancer",
+              skillId: "WindDancerPlayer",
+              reservedFlat: 30,
+              totalGroupReservedFlat: 30,
+              reservedPercent: 0,
+              noReservation: false,
+              fromItem: false,
+              supports: [],
+            },
+            {
+              groupIndex: 3,
+              label: "Arctic Armour",
+              name: "Arctic Armour",
+              skillId: "ArcticArmourPlayer",
+              reservedFlat: 30,
+              totalGroupReservedFlat: 30,
+              reservedPercent: 0,
+              noReservation: false,
+              fromItem: false,
+              supports: [],
+            },
+            {
+              groupIndex: 4,
+              label: "Herald of Ash",
+              name: "Herald of Ash",
+              skillId: "HeraldOfAshPlayer",
+              reservedFlat: 30,
+              totalGroupReservedFlat: 30,
+              reservedPercent: 0,
+              noReservation: false,
+              fromItem: false,
+              supports: [],
+            },
+          ],
+          breakdownReservations: [],
+        };
+      }
       return { ...SAMPLE_SPIRIT_BREAKDOWN };
     case "list_items":
       return { slots: [], items: [] };
@@ -192,7 +295,15 @@ function respondMockRpc(
 
 function createSpiritBreakdownMockFactory(
   runtimeDir: string,
-  breakdownMode: "normal" | "empty" | "fail" | "fail_positive" | "tree_only" = "normal",
+  breakdownMode:
+    | "normal"
+    | "empty"
+    | "fail"
+    | "fail_positive"
+    | "tree_only"
+    | "wegame_missing_quests"
+    | "wegame_compensated_quests"
+    | "unaccounted_gap" = "normal",
 ): BridgeClientFactory {
   return (slotName) => {
     const spawner: BridgeChildSpawner = () => {
@@ -541,6 +652,114 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
       assert.equal(mdRun.code, 0);
       assert.match(mdRun.stdout, /Spirit breakdown probe degraded; inspect active reservations/);
       assert.doesNotMatch(mdRun.stdout, /Archmage|Grim Feast|Clarity/);
+    } finally {
+      await running.stop().catch(() => {});
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("surfaces non-branching +100 Spirit quest guidance on WeGame endgame builds and skips it when customMods compensates", async () => {
+    for (const mode of ["wegame_missing_quests", "wegame_compensated_quests"] as const) {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `pob2-spirit-q-${mode}-`));
+      const xmlPath = path.join(tmp, "wg.xml");
+      fs.writeFileSync(
+        xmlPath,
+        '<PathOfBuilding2><Build level="96" className="Mercenary" ascendClassName="Gemling Legionnaire"/></PathOfBuilding2>',
+        "utf8",
+      );
+      const env: NodeJS.ProcessEnv = { POB2_RUNTIME_DIR: tmp, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const running = await startDaemonServer({
+        runtimeDir: tmp,
+        disableGlobalIdle: true,
+        offline: true,
+        env,
+        bridgeClientFactory: createSpiritBreakdownMockFactory(tmp, mode),
+      });
+      try {
+        const loadRun = await captureCli(["load", xmlPath, "--target", "wg", "--json"], {
+          runtimeDir: tmp,
+          env,
+        });
+        assert.equal(loadRun.code, 0, loadRun.stdout);
+
+        const jsonRun = await captureCli(["spirit", "--target", "wg", "--json"], {
+          runtimeDir: tmp,
+          env,
+        });
+        assert.equal(jsonRun.code, 0);
+        const doc: unknown = JSON.parse(jsonRun.stdout);
+        assert.ok(isRecord(doc));
+        assert.equal(doc.isWeGameImport, true);
+
+        const mdRun = await captureCli(["spirit", "--target", "wg"], { runtimeDir: tmp, env });
+        assert.equal(mdRun.code, 0);
+
+        if (mode === "wegame_missing_quests") {
+          assert.ok(isUnknownArray(doc.missingCampaignSpirit));
+          assert.equal(doc.missingCampaignSpirit.length, 3);
+          assert.match(
+            String(doc.missingSpiritCommand ?? ""),
+            /pob2 what-if apply --spec '.*"configVars":\{.*\}'.*--apply/,
+          );
+          assert.match(mdRun.stdout, /Campaign Spirit quests missing \(\+100 Spirit\)/);
+          assert.match(mdRun.stdout, /WeGame 导入未导出主线任务奖励/);
+          assert.match(mdRun.stdout, /One-shot fix \(补齐无分支主线精魂\):/);
+        } else {
+          assert.ok(isUnknownArray(doc.missingCampaignSpirit));
+          assert.equal(doc.missingCampaignSpirit.length, 0);
+          assert.equal(doc.missingSpiritCommand, undefined);
+          assert.doesNotMatch(mdRun.stdout, /Campaign Spirit quests missing/);
+        }
+      } finally {
+        await running.stop().catch(() => {});
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("emits [spirit-breakdown-gap] warning and unaccountedSpirit when engine reserved Spirit exceeds listed entries", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-gap-"));
+    const xmlPath = path.join(tmp, "gap.xml");
+    fs.writeFileSync(
+      xmlPath,
+      '<PathOfBuilding2><Build level="92" className="Mercenary" ascendClassName="Gemling Legionnaire"/></PathOfBuilding2>',
+      "utf8",
+    );
+    const env: NodeJS.ProcessEnv = { POB2_RUNTIME_DIR: tmp, POB2_NO_CHANGELOG_NOTICE: "1" };
+    const running = await startDaemonServer({
+      runtimeDir: tmp,
+      disableGlobalIdle: true,
+      offline: true,
+      env,
+      bridgeClientFactory: createSpiritBreakdownMockFactory(tmp, "unaccounted_gap"),
+    });
+    try {
+      const loadRun = await captureCli(["load", xmlPath, "--target", "gap", "--json"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(loadRun.code, 0, loadRun.stdout);
+
+      const jsonRun = await captureCli(["spirit", "--target", "gap", "--json"], {
+        runtimeDir: tmp,
+        env,
+      });
+      assert.equal(jsonRun.code, 0);
+      const doc: unknown = JSON.parse(jsonRun.stdout);
+      assert.ok(isRecord(doc));
+      assert.equal(doc.spiritTotal, 200);
+      assert.equal(doc.spiritReserved, 146);
+      assert.equal(doc.reservationsSum, 120);
+      assert.equal(doc.unaccountedSpirit, 26);
+      assert.ok(
+        isUnknownArray(doc.warnings) &&
+          doc.warnings.some((w) => typeof w === "string" && w.includes("[spirit-breakdown-gap]")),
+      );
+
+      const mdRun = await captureCli(["spirit", "--target", "gap"], { runtimeDir: tmp, env });
+      assert.equal(mdRun.code, 0);
+      assert.match(mdRun.stdout, /\[spirit-breakdown-gap\]/);
+      assert.match(mdRun.stdout, /unaccounted delta: \+26 Spirit/);
     } finally {
       await running.stop().catch(() => {});
       fs.rmSync(tmp, { recursive: true, force: true });

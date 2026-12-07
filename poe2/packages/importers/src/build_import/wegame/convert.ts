@@ -8,6 +8,7 @@ import {
   validateBuildXml,
 } from "@pob4agents/core";
 import { isRecord } from "../../shared/guards.js";
+import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
 import { extractEquipmentJewelBindings } from "./equipment_jewels.js";
 import {
   extractWeGameItemGrantedSkills,
@@ -56,20 +57,6 @@ export interface WeGameConvertOptions {
   readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
   readonly treeGrantedSkills?: readonly TreeGrantedSkillRef[] | undefined;
   readonly treeGrantedSkillsVersion?: string | undefined;
-}
-
-function escapeXmlText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function pob2XmlAttr(value: string): string {
-  const escaped = value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
-  return `"${escaped}"`;
 }
 
 function mapEquipmentSlot(item: Readonly<Record<string, unknown>>): string | null {

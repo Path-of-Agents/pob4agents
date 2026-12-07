@@ -13,6 +13,57 @@ function isXmlChar(cp: number): boolean {
   );
 }
 
+/**
+ * Strip illegal XML 1.0 control characters (`\x00-\x08`, `\x0B`, `\x0C`, `\x0E-\x1F`, `\uFFFE`,
+ * `\uFFFF`) and unpaired UTF-16 surrogates while preserving valid astral surrogate pairs.
+ * Single linear O(N) pass with zero allocations when the input is already clean.
+ */
+export function stripIllegalXmlChars(value: string): string {
+  let out = "";
+  let chunkStart = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (i + 1 < value.length) {
+        const next = value.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          i += 1;
+          continue;
+        }
+      }
+      out += value.slice(chunkStart, i);
+      chunkStart = i + 1;
+      continue;
+    }
+    if (!isXmlChar(code)) {
+      out += value.slice(chunkStart, i);
+      chunkStart = i + 1;
+    }
+  }
+  if (chunkStart === 0) {
+    return value;
+  }
+  return out + value.slice(chunkStart);
+}
+
+/**
+ * Sanitize illegal XML 1.0 characters / lone surrogates and escape all five XML entities
+ * (`& < > " '`), matching PoB2 `lua/xml.lua` `encodeContent` / `decodeContent`.
+ */
+export function escapeXmlText(value: string): string {
+  return stripIllegalXmlChars(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+/** Format a double-quoted XML attribute value sanitized for PoB2 `lua/xml.lua`. */
+export function pob2XmlAttr(value: string): string {
+  return `"${escapeXmlText(value)}"`;
+}
+
 function fromCodePointOr(cp: number, fallback: string): string {
   return Number.isInteger(cp) && isXmlChar(cp) ? String.fromCodePoint(cp) : fallback;
 }

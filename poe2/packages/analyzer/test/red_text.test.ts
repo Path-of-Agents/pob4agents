@@ -463,15 +463,18 @@ describe("@pob4agents/analyzer — PoE2 red-text triage, single-source dedup & w
     assert.ok(run1.confirmPrompts.length >= 1 && run1.confirmPrompts.length <= 2);
 
     const demoted = run1.impactful.filter((e) => e.demotedFromCore === true);
-    assert.equal(demoted.length, 2);
+    assert.equal(demoted.length, 3);
     // Non-main-group Infernal Cry lands in impactful (not demoted).
     assert.ok(
       run1.impactful.some((e) => e.sourceName === "Infernal Cry" && e.demotedFromCore !== true),
     );
-    // CJK item aggregated into 1 untranslated_item with untranslatedLineCount = 2.
-    const cjk = run1.impactful.filter((e) => e.kind === "untranslated_item");
+    // CJK item aggregated into 1 CORE untranslated_item with untranslatedLineCount = 2 and direction hints.
+    const cjk = run1.coreSuspects.filter((e) => e.kind === "untranslated_item");
     assert.equal(cjk.length, 1);
     assert.equal(cjk[0]?.untranslatedLineCount, 2);
+    assert.equal(cjk[0]?.directionHint, "likely_understated");
+    assert.deepEqual(cjk[0]?.suspectedAffectedStats, ["伤害", "暴击"]);
+    assert.match(cjk[0]?.impactSummary ?? "", /当前面板数值可能因 2 条未翻译词条被低估/);
     // Inactive WS2 passive goes to low_relevance.
     assert.equal(run1.lowRelevanceCount, 1);
   });
