@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -16,6 +15,7 @@ import {
   type RunningMcpHttpServer,
   startMcpHttpServer,
 } from "../src/index.js";
+import { postOversizedBody } from "./helpers/oversized_body.js";
 
 const MODERN_META = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -622,53 +622,20 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       );
 
       // P0-5: Chunked POST /mcp > 2 MiB (no Content-Length) returns HTTP 413, never 500.
-      const chunkedStatus = await new Promise<number>((resolve, reject) => {
-        let settled = false;
-        const done = (status: number): void => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          resolve(status);
-        };
-        const req = http.request(
-          {
-            hostname: server.host,
-            port: server.port,
-            path: "/mcp",
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              Authorization: "Bearer token-alice",
-              "MCP-Protocol-Version": "2026-07-28",
-              "Transfer-Encoding": "chunked",
-            },
-          },
-          (res) => {
-            const status = res.statusCode ?? 0;
-            res.resume();
-            res.once("end", () => done(status));
-            res.once("close", () => done(status));
-          },
-        );
-        req.on("error", (err) => {
-          if (!settled) {
-            reject(err);
-          }
-        });
-        const chunk = Buffer.alloc(256 * 1024, 0x61);
-        for (let i = 0; i < 10; i += 1) {
-          if (req.destroyed || settled) {
-            break;
-          }
-          req.write(chunk);
-        }
-        if (!req.destroyed) {
-          req.end();
-        }
+      const chunked = await postOversizedBody(server, {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: "Bearer token-alice",
+        "MCP-Protocol-Version": "2026-07-28",
       });
-      assert.equal(chunkedStatus, 413);
+      assert.equal(chunked.status, 413);
+      const chunkedPayload: unknown = JSON.parse(chunked.body);
+      assert.ok(isRecord(chunkedPayload) && isRecord(chunkedPayload.error));
+      const chunkedMessage = readOptionalString(chunkedPayload.error, "message");
+      assert.ok(
+        chunkedMessage !== undefined && /Payload Too Large/.test(chunkedMessage),
+        `expected a Payload Too Large JSON-RPC error, got ${chunked.body}`,
+      );
     } finally {
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });

@@ -6,6 +6,7 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
 
 - **MCP 2026-07-28 + Dual-Era Compatibility**: Uses official `@modelcontextprotocol/server` v2 (`2026-07-28` stateless `server/discover` + `tools/list` + `tools/call`) alongside a stateless compatibility leg for `2025-11-25` / `2025-03-26` clients (accepting `Accept: application/json`, `Accept: text/event-stream`, `*/*`, or omitted `Accept`, advertising `capabilities.tools.listChanged: false`, and returning `Allow: POST, OPTIONS` on HTTP `405`).
 - **Structured Observability**: Emits single-line secret-safe JSON access/error logs to `stderr` for every `/mcp`, `/oauth/*`, and non-200 `/health` request (`ts`, `method`, `path`, `status`, `durationMs`, `clientIp`, `accept`, `protocolVersion`, `rpcMethod`, `toolName`, `isError`, `errorCode`, `respBytes`).
+- **Deterministic Oversized-Body Rejection**: A `POST /mcp` body over 2 MiB — declared by `Content-Length` or discovered while reading a chunked body — is answered with `413` on a `Connection: close` socket that is drained first (`apps/mcp/src/http/request_body.ts`), so a client that is still writing reads the JSON error body instead of a TCP reset, at any machine speed.
 - **Built-in OAuth 2.1 Authorization Server**:
   - RFC 9728 Protected Resource Metadata (`/.well-known/oauth-protected-resource/mcp`)
   - RFC 8414 Authorization Server Metadata (`/.well-known/oauth-authorization-server`)
