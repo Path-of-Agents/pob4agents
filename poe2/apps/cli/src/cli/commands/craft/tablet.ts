@@ -14,6 +14,7 @@ import {
   planTablet,
   STRATEGY_BASES,
   TABLET_UNIQUE_BASE_MAP,
+  TABLET_VERSION_CONFIG,
   type TabletRegexPreset,
 } from "@pob4agents/solvers";
 import { loadTrade2MetaBundle, parseJsonOrFile } from "../../../assets/data_loader.js";
@@ -214,6 +215,10 @@ async function handleTabletPlan(ctx: CliCommandContext, args: readonly string[])
   ];
   if (plan.fallbackApplied) {
     lines.push(`- [1.0 Drift Fallback] ${plan.driftWarnings.join(" ; ")}`);
+  }
+  const strategyNote = TABLET_VERSION_CONFIG.strategyNotes[plan.strategy];
+  if (strategyNote.length > 0) {
+    lines.push(`- [1.0 note] ${strategyNote}`);
   }
   for (const hint of plan.mapHints) {
     lines.push(`- [hint] ${hint}`);
@@ -459,7 +464,7 @@ export function registerTabletCommands(registry: CliCommandRegistry): void {
         usage:
           "--strategy <S> [--realm intl|tw|cn] [--slots 1..6] [--waystone-mods N] [--budget starter|mid|endgame] [--build-summary <path|json> | --build <file> | --target <slot>] [--unique <name>] [--unique-map] [--tower] [--min-uses N]",
         summary:
-          "Plan tablet slots, build conflict hints, and securable Trade2 links (with 1.0 drift fallback).",
+          "Plan PoE2 1.0 tablet slots, endgame strategy notes, build conflict hints, and securable Trade2 links.",
       },
       {
         name: "inspect",

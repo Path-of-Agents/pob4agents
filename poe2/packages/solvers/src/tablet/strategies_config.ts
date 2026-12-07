@@ -16,13 +16,14 @@ export interface TabletVersionConfig {
     readonly uniqueMap: string;
     readonly grandProjectTower: string;
   };
+  readonly strategyNotes: Readonly<Record<TabletStrategy, string>>;
 }
 
 export const DEFAULT_TABLET_SLOTS = 3;
 export const MAX_ELASTIC_TABLET_SLOTS = 6;
 
 export const TABLET_VERSION_CONFIG: TabletVersionConfig = {
-  patch: "0.5.5",
+  patch: "1.0.0",
   defaultSlots: DEFAULT_TABLET_SLOTS,
   minElasticSlots: 1,
   maxElasticSlots: MAX_ELASTIC_TABLET_SLOTS,
@@ -32,9 +33,26 @@ export const TABLET_VERSION_CONFIG: TabletVersionConfig = {
   ],
   mapHintTemplates: {
     uniqueMap:
-      "Map hint: in current PoE2 rules, Unique Maps generally do not accept Map Device Tablets (verify in-game if 1.0 changes map rules).",
+      "Map hint: in PoE2 1.0 rules, Unique Maps generally do not accept Map Device Tablets.",
     grandProjectTower:
       "Map hint: 'The Grand Project' is typically restricted to Precursor Tower maps (pass --tower when targeting a Tower).",
+  },
+  strategyNotes: {
+    breach:
+      "1.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); lowered random league spawns do not apply when Waystones + Tablets are used together.",
+    ritual:
+      "1.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); lowered random league spawns do not apply when Waystones + Tablets are used together.",
+    abyss:
+      "1.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); Amanamu's Void Omen drop is now chance-based (was 100%).",
+    delirium:
+      "1.0 PN: Delirium Tablet drop rate is reduced in Grand Mirror and permanent Delirium maps; league Pinnacle Atlas points lowered 6 -> 3.",
+    expedition:
+      "1.0 PN: Expedition Pinnacle Atlas Passive Points are unchanged (other league Pinnacles lowered 6 -> 3).",
+    boss: "1.0 PN: 5 Boss Fragments (Ancient/Faded/Weathered Crisis Fragments, Cradle/Spark of Origin) are NO LONGER boosted by Tablet 'increased Waystone drop quantity' mods (only Waystone mods apply); league Pinnacle Bosses award 3 Atlas points (Expedition unchanged).",
+    temple:
+      "1.0 PN: Ancient modifiers no longer appear in City biomes; Doryani options updated (Cut the River +15% spirit monster rarity, Aged Corruption 13% extra essence corruption).",
+    xp: "1.0 PN: Ancient modifiers no longer appear in City biomes; Conquerors of Wraeclast also adds Commander Atlas clearing as an alternative Waystone sink.",
+    safe: "1.0 PN: 6 specific maps now fail permanently on death (Jade Isles, Sacred Reservoir, Abandoned Mansion, Sealed Vault, Elder's Hall, Matron's Hall); Conquerors of Wraeclast also adds Commander Atlas map clearing for Waystones.",
   },
 };
 
