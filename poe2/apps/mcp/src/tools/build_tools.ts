@@ -9,6 +9,7 @@ import {
   extractBuildNotes,
   inspectAllocatedTree,
   inspectBuildConfig,
+  inspectBuildSets,
   inspectEquippedItems,
   inspectSkillGroups,
   markSlotRedTextProbeDegraded,
@@ -30,6 +31,9 @@ import {
   formatToolSuccess,
   McpGuardError,
 } from "../security.js";
+import { projectDiagnoseForMcp } from "./diagnose_projection.js";
+import { MCP_COMPACT_AGENT_RULES } from "./guide_tool.js";
+import { projectInspectForMcp } from "./inspect_projection.js";
 import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
@@ -69,13 +73,27 @@ const INSPECT_BUILD_SCHEMA = z
   .object({
     build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
     view: z
-      .enum(["summary", "items", "skills", "tree", "config", "notes", "uniques", "item_ablate"])
-      .describe("Build view to inspect."),
+      .enum([
+        "summary",
+        "items",
+        "skills",
+        "tree",
+        "config",
+        "notes",
+        "sets",
+        "uniques",
+        "item_ablate",
+      ])
+      .describe(
+        "Build view: summary, items, skills, tree, config, notes, sets (4-domain Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot).",
+      ),
     slot: z
       .string()
       .min(1)
       .optional()
-      .describe("Equipment slot (required for view='uniques' or view='item_ablate')."),
+      .describe(
+        "Equipment slot (required for view='uniques' or view='item_ablate'; optional filter for view='items').",
+      ),
   })
   .strict();
 
@@ -120,7 +138,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
     {
       title: "Import PoE2 Build",
       description:
-        "Import a PoE2 build from a share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links), run post-load calibration, and return a tenant-isolated build_id.",
+        "Import a PoE2 build from a share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links), run post-load calibration, and return a tenant-isolated build_id. Report only returned tool truth; never guess unseen mods, passives, or stats—follow with poe2_diagnose_build and poe2_inspect_build.",
       inputSchema: wrapGeminiCompatibleInputSchema(IMPORT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: false,
@@ -184,6 +202,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
           game: GAME_ID,
           build_id: cached.buildId,
           summary_zh: buildChineseSummaryLine(mergedInfo),
+          agent_rules: MCP_COMPACT_AGENT_RULES,
           sourceKind: resolved.sourceKind,
           sourceLabel: resolved.sourceLabel,
           buildInfo: mergedInfo,
@@ -201,6 +220,8 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
                 gateSummary,
                 undefined,
                 basePayload,
+                cached.redTextState.rev,
+                "mcp",
               )
             : basePayload;
         return formatToolSuccess(payload, config.maxResponseBytes);
@@ -219,7 +240,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
     {
       title: "Diagnose PoE2 Build",
       description:
-        "Run full PoE2 build diagnostics (summary, resistances, dehydration, red-text gate, findings, optional node_power) for a previously imported build_id.",
+        "Run PoE2 build diagnostics and return a budget-safe compact MCP projection preserving summary, aggregated red-text coreSuspects (with verbatim lines and PoB2 nativeConfigHints), redTextGate, resistances/dehydration, and prioritized findings. STOP and confirm with the user whenever redTextGate.required=true; NEVER auto-fill red_text_ack or guess custom_mods. Call poe2_inspect_build for full gear, ascendancy/keystone, skill quality, or multi-set details.",
       inputSchema: wrapGeminiCompatibleInputSchema(DIAGNOSE_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: true,
@@ -245,6 +266,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
               ...(overcap !== undefined ? { overcap } : {}),
               ...(chaos_floor !== undefined ? { chaos_floor } : {}),
               ...(node_power !== undefined ? { node_power } : {}),
+              max_bytes: config.maxResponseBytes,
             },
           },
           () =>
@@ -280,15 +302,22 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                 ) {
                   cacheable = false;
                 }
-                return appendRedTextGateWarningIfNeeded(
+                const withGateWarning = appendRedTextGateWarningIfNeeded(
                   cached.redTextState,
                   diag.redTextGate,
                   undefined,
-                  {
-                    ...diag,
-                    build_id: cached.buildId,
-                  },
+                  { warnings: diag.warnings ?? [] },
+                  cached.redTextState.rev,
+                  "mcp",
                 );
+                const effectiveWarnings = Array.isArray(withGateWarning.warnings)
+                  ? withGateWarning.warnings.filter((w): w is string => typeof w === "string")
+                  : (diag.warnings ?? []);
+                return projectDiagnoseForMcp(diag, {
+                  buildId: cached.buildId,
+                  maxResponseBytes: config.maxResponseBytes,
+                  warnings: effectiveWarnings,
+                });
               });
             }),
           { shouldCache: () => cacheable },
@@ -309,7 +338,7 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
     {
       title: "Inspect PoE2 Build",
       description:
-        "Inspect a specific view of a cached PoE2 build: summary, items, skills, tree, config, notes, uniques (requires slot), or item_ablate (requires slot).",
+        "Inspect a specific view of a cached PoE2 build: summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails distinguishing inherentQualityStats vs externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
       inputSchema: wrapGeminiCompatibleInputSchema(INSPECT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: true,
@@ -346,6 +375,9 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
               ...(normalizedSlot !== undefined && normalizedSlot.length > 0
                 ? { slot: normalizedSlot }
                 : {}),
+              ...(view === "tree" || view === "skills" || view === "items"
+                ? { max_bytes: config.maxResponseBytes }
+                : {}),
             },
           },
           () =>
@@ -362,15 +394,22 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
                   case "summary":
                     return buildSummary(worker);
                   case "items":
-                    return inspectEquippedItems(worker);
+                    return inspectEquippedItems(
+                      worker,
+                      normalizedSlot !== undefined && normalizedSlot.length > 0
+                        ? { slot: normalizedSlot, includeRaw: true }
+                        : {},
+                    );
                   case "skills":
-                    return inspectSkillGroups(worker);
+                    return inspectSkillGroups(worker, { engineDir: config.engineDir });
                   case "tree":
-                    return inspectAllocatedTree(worker);
+                    return inspectAllocatedTree(worker, { engineDir: config.engineDir });
                   case "config":
                     return inspectBuildConfig(worker);
                   case "notes":
                     return extractBuildNotes(worker);
+                  case "sets":
+                    return inspectBuildSets(worker);
                   case "uniques":
                     return rankUniquesForBuild(worker, { slot: normalizedSlot ?? "" });
                   case "item_ablate":
@@ -380,7 +419,11 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
               if ("warnings" in result && hasDegradedWarning(result.warnings)) {
                 cacheable = false;
               }
-              return { build_id: cached.buildId, view, ...result };
+              return projectInspectForMcp(
+                view,
+                { build_id: cached.buildId, view, ...result },
+                config.maxResponseBytes,
+              );
             }),
           { shouldCache: () => cacheable },
         );

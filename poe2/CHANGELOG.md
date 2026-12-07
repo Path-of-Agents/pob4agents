@@ -1,5 +1,17 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.10
+
+### 中文
+
+- 远程 MCP 服务端返回 413 时，会先把被拒的请求体读完再结束响应：用 chunked 上传超大 body 的客户端不会再撞上连接被重置，而是稳定读到 413 与 JSON 错误体（此前 Node 在响应结束时拆连接，把对端仍在写的字节变成写侧 ECONNRESET）。
+- 这个读空动作带着 8 MiB / 5 秒上限，超限立即断开，不会为恶意请求无限读盘；回归用例覆盖了限速写入的客户端与写侧零错误。
+
+### English
+
+- The remote MCP server now drains a rejected request body before it ends the response: clients that stream an oversized chunked body no longer hit a connection reset and reliably read the 413 with its JSON error body (Node used to tear the socket down on response finish, turning bytes the peer still had queued into a write-side ECONNRESET).
+- That drain is bounded at 8 MiB / 5 s and disconnects the moment it is exceeded, so a hostile request cannot keep it reading forever; regression tests cover a paced writer and assert zero write errors.
+
 ## v0.1.9
 
 ### 中文

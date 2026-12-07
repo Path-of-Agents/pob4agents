@@ -171,6 +171,15 @@ function formatRedTextEntryLine(entry: unknown, tag: string, lang: string): stri
   if (untranslatedCount > 0) {
     extraFlags.push(`${untranslatedCount}条未译`);
   }
+  const configHints = isUnknownArray(entry.nativeConfigHints)
+    ? entry.nativeConfigHints
+        .filter((h): h is Record<string, unknown> => isRecord(h))
+        .map((h) => readStringOr(h, "var").trim())
+        .filter((v) => v.length > 0)
+    : [];
+  if (configHints.length > 0) {
+    extraFlags.push(`PoB2原生开关: ${configHints.join(", ")}`);
+  }
   const flagSuffix = extraFlags.length > 0 ? ` [${extraFlags.join(" / ")}]` : "";
   return `- [${tag}] ${label}${flagSuffix}: ${line}${summary.length > 0 ? ` — ${summary}` : ""}`;
 }
@@ -552,6 +561,18 @@ export function formatItemsMarkdown(
     if (summaryLine !== null) {
       lines.push(summaryLine);
     }
+  }
+
+  const itemSets = isUnknownArray(res.itemSets)
+    ? res.itemSets.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  if (itemSets.length > 1) {
+    const parts = itemSets.map((s) => {
+      const id = s.id !== undefined ? String(s.id) : "?";
+      const title = readStringOr(s, "title").trim() || `#${id}`;
+      return `${s.active === true ? "*" : ""}#${id} ${title}`;
+    });
+    lines.push(`- Item Sets (${itemSets.length}): ${parts.join(" | ")}`);
   }
 
   return lines.join("\n");

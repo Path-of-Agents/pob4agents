@@ -180,6 +180,44 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
     }
   });
 
+  it("strips Lua line and block comments when parsing gem levels and numeric fields without altering quoted strings", () => {
+    const commentedSkillsLua = [
+      "local skills = ...",
+      'skills["CommentedBoltPlayer"] = {',
+      '  name = "Commented Bolt",',
+      '  description = "Fires a bolt -- keeps literal dashes",',
+      "  -- castTime = 99,",
+      "  castTime = 0.75,",
+      "  levels = {",
+      "    -- [1] = { Mana = 999, critChance = 99 },",
+      "    [1] = {",
+      "      -- critChance = 99,",
+      "      --[[ baseMultiplier = 9.9, ]]",
+      "      levelRequirement = 12,",
+      "      Mana = 24, -- Mana = 888",
+      "      critChance = 8.5,",
+      "      baseMultiplier = 1.4,",
+      "    },",
+      "  },",
+      "  qualityStats = {",
+      '    { "base_cast_speed_+%", 1, { 0 } },',
+      "  },",
+      "}",
+    ].join("\n");
+
+    const parsed = parseSkillQualityStatsLuaText(commentedSkillsLua);
+    assert.equal(parsed.length, 1);
+    const bolt = parsed[0];
+    assert.ok(bolt !== undefined);
+    assert.equal(bolt.description, "Fires a bolt -- keeps literal dashes");
+    assert.equal(bolt.castTime, 0.75);
+    assert.equal(bolt.manaCost, 24);
+    assert.equal(bolt.critChance, 8.5);
+    assert.equal(bolt.baseMultiplier, 1.4);
+    assert.equal(bolt.levels?.[1]?.critChance, 8.5);
+    assert.equal(bolt.levels?.[1]?.manaCost, 24);
+  });
+
   it("exposes structured act, stat, questPoints, options, and exact PoB2 configKey from QuestRewards.lua", () => {
     const records = parseQuestRewardsLuaText(REAL_FORMAT_QUEST_REWARDS_LUA);
     assert.equal(records.length, 4);

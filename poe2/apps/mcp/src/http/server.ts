@@ -26,6 +26,7 @@ import {
 } from "./access_log.js";
 import { createDualEraMcpHandler } from "./mcp_handler.js";
 import { resolveClientIp, SlidingWindowRateLimiter, UserMcpRateLimiter } from "./rate_limit.js";
+import { drainRejectedRequestBody, iterateRequestBodyGracefully } from "./request_body.js";
 
 export interface ExtraHttpRouteContext {
   readonly pathname: string;
@@ -108,7 +109,8 @@ function buildAuthProbeRequest(req: IncomingMessage, config: McpServerConfig): R
   return new Request(url, { method: "GET", headers });
 }
 
-function writeJson(
+/** Write the JSON headers and body but leave the response open — see `writeJson` for the usual case. */
+function writeJsonHead(
   res: ServerResponse,
   status: number,
   body: Record<string, unknown>,
@@ -123,7 +125,18 @@ function writeJson(
     "Cache-Control": "no-store",
     ...extraHeaders,
   });
-  res.end(serialized);
+  res.write(serialized);
+  return respBytes;
+}
+
+function writeJson(
+  res: ServerResponse,
+  status: number,
+  body: Record<string, unknown>,
+  extraHeaders: Readonly<Record<string, string>> = {},
+): number {
+  const respBytes = writeJsonHead(res, status, body, extraHeaders);
+  res.end();
   return respBytes;
 }
 
@@ -150,66 +163,6 @@ function hasOversizedContentLength(req: IncomingMessage, maxBytes: number): bool
   }
   const trimmed = raw.trim();
   return /^\d+$/.test(trimmed) && Number.parseInt(trimmed, 10) > maxBytes;
-}
-
-/**
- * Iterate `req` chunks without triggering Node's default `IncomingMessage` `.return() -> destroy()`
- * behavior when `toWebRequest` aborts early on `> maxRequestBodySize`. Calling `req.resume()` on
- * early exit drains kernel recv buffers so the `413` + `Connection: close` response flushes cleanly
- * instead of racing a TCP RST (`ECONNRESET`) on loopback/Windows sockets.
- */
-async function* iterateRequestBodyGracefully(req: IncomingMessage): AsyncGenerator<Buffer> {
-  const queue: Buffer[] = [];
-  let done = false;
-  let streamError: Error | null = null;
-  let notify: (() => void) | null = null;
-  const wake = (): void => {
-    const fn = notify;
-    notify = null;
-    fn?.();
-  };
-  const onData = (chunk: Buffer | string): void => {
-    queue.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8"));
-    wake();
-  };
-  const onEnd = (): void => {
-    done = true;
-    wake();
-  };
-  const onError = (err: Error): void => {
-    streamError = err;
-    done = true;
-    wake();
-  };
-  req.on("data", onData);
-  req.once("end", onEnd);
-  req.once("error", onError);
-  try {
-    while (true) {
-      while (queue.length > 0) {
-        const next = queue.shift();
-        if (next !== undefined) {
-          yield next;
-        }
-      }
-      if (streamError !== null) {
-        throw streamError;
-      }
-      if (done) {
-        return;
-      }
-      await new Promise<void>((resolve) => {
-        notify = resolve;
-      });
-    }
-  } finally {
-    req.off("data", onData);
-    req.off("end", onEnd);
-    req.off("error", onError);
-    if (!done && !req.destroyed) {
-      req.resume();
-    }
-  }
 }
 
 interface HttpDispatchDeps {
@@ -383,12 +336,17 @@ async function dispatchHttpRequest(
 
     if (hasOversizedContentLength(req, MCP_BODY_MAX_BYTES)) {
       directErrorCode = "payload_too_large";
-      writeJson(
+      // Answer first so the peer learns immediately, then read off what it already queued before
+      // the response finishes: ending a `Connection: close` response on a half-sent body makes
+      // Node reset the socket, and that RST is what eats the 413 on slow/loaded machines.
+      writeJsonHead(
         res,
         413,
         { ok: false, error: "payload_too_large" },
         { ...mcpCorsHeaders, Connection: "close" },
       );
+      await drainRejectedRequestBody(req);
+      res.end();
       return;
     }
 
@@ -433,16 +391,11 @@ async function dispatchHttpRequest(
     } else {
       await deps.nodeMcpHandler(wrappedReq, res);
     }
-    if (res.statusCode === 413 && !req.destroyed) {
-      // Drain in-flight kernel recv buffer while flushing 413 so peers see 413 instead of TCP RST,
-      // then hard-destroy if the peer does not close promptly.
-      req.resume();
-      const killTimer = setTimeout(() => {
-        if (!req.destroyed) {
-          req.destroy();
-        }
-      }, 200);
-      killTimer.unref();
+    if (res.statusCode === 413 && !req.destroyed && !req.readableEnded) {
+      // Fallback for a 413 that did not come from the drained iterator (the transport rejects a
+      // declared oversized Content-Length before reading): never leave the peer's bytes queued
+      // in the kernel, where its pending writes would turn our 413 into a reset.
+      await drainRejectedRequestBody(req);
     }
   } catch (err) {
     try {
