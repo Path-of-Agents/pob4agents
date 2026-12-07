@@ -278,9 +278,91 @@ function buildMockResistancesAudit(): DiagnoseBuildOutput["audit"]["resistances"
   };
 }
 
+function buildMockRealDehydrationAndSpirit(hugeProbeTable: Record<string, unknown>): {
+  readonly dehydration: Record<string, unknown>;
+  readonly spirit: Record<string, unknown>;
+} {
+  return {
+    dehydration: {
+      game: "poe2",
+      preservedQuestRewards: true,
+      preservedResistancePenalty: true,
+      strippedCharmAndUtopiaBloat: true,
+      scenarios: {
+        Raw: {
+          dps: 1_845_200,
+          dpsKey: "CombinedDPS",
+          totalEhp: 84_500,
+          spirit: 220,
+          spiritUnreserved: 15,
+          physMaxHit: 18_200,
+          eleMinMaxHit: 42_000,
+          chaosMaxHit: 999_999,
+        },
+        PinnacleSustained: {
+          dps: 1_337_100,
+          dpsKey: "CombinedDPS",
+          totalEhp: 75_446,
+          spirit: 220,
+          spiritUnreserved: 15,
+          physMaxHit: 16_100,
+          eleMinMaxHit: 38_000,
+          chaosMaxHit: 999_999,
+        },
+        Burst: {
+          dps: 1_620_000,
+          dpsKey: "CombinedDPS",
+          totalEhp: 75_446,
+          spirit: 220,
+          spiritUnreserved: 15,
+          physMaxHit: 16_100,
+          eleMinMaxHit: 38_000,
+          chaosMaxHit: 999_999,
+        },
+        WorstHit: {
+          dps: 1_337_100,
+          dpsKey: "CombinedDPS",
+          totalEhp: 68_900,
+          spirit: 220,
+          spiritUnreserved: 15,
+          physMaxHit: 14_300,
+          eleMinMaxHit: 33_500,
+          chaosMaxHit: 999_999,
+        },
+      },
+      dpsInflationRatio: 1.38,
+      ehpInflationRatio: 1.12,
+      elapsedMs: 14,
+      rawSnapshotDump: hugeProbeTable,
+    },
+    spirit: {
+      total: 220,
+      unreserved: 15,
+      demanded: 205,
+      overloaded: false,
+      reservations: [
+        {
+          groupIndex: 2,
+          label: "Herald of Thunder",
+          name: "Herald of Thunder",
+          nameZh: "闪电之捷",
+          skillId: "HeraldOfThunderPlayer",
+          reservedFlat: 30,
+          totalGroupReservedFlat: 30,
+          reservedPercent: 0,
+          noReservation: false,
+          fromItem: false,
+          supports: [],
+        },
+      ],
+    },
+  };
+}
+
 function buildRealisticOversizedDiagnosePayload(): DiagnoseBuildOutput {
   const coreSuspects = buildMockCoreSuspects();
   const { impactful, lowRelevance, findings, hugeProbeTable } = buildMockRedTextAndFindings();
+  const { dehydration, spirit } = buildMockRealDehydrationAndSpirit(hugeProbeTable);
   const longNotesText = Array.from(
     { length: 120 },
     (_, i) =>
@@ -336,16 +418,7 @@ function buildRealisticOversizedDiagnosePayload(): DiagnoseBuildOutput {
       game: "poe2",
       ...stampMeta,
       redTextGate: { required: true, coreCount: coreSuspects.length, gateKey: "a1b2c3d4e5f6" },
-      dehydration: {
-        flagged: true,
-        dpsInflationRatio: 1.38,
-        ehpInflationRatio: 1.12,
-        rawPrimaryDps: 1_845_200,
-        dehydratedPrimaryDps: 1_337_100,
-        inflatedStats: ["conditionKilledRecently", "conditionUsingCharm"],
-        notes: ["Boss-incompatible recent kill config inflated DPS by 38%."],
-        rawSnapshotDump: hugeProbeTable,
-      },
+      dehydration,
       conversion: hugeProbeTable,
       tabulateAttribution: Array.from({ length: 40 }, (_, i) => ({
         stat: `Stat_${i}`,
@@ -358,7 +431,7 @@ function buildRealisticOversizedDiagnosePayload(): DiagnoseBuildOutput {
       esChaosCi: { ci: true },
       pinnacleBuildup: { freeze: 0.4, electrocute: 0.2 },
       crossbow: null,
-      spirit: { spiritTotal: 220, spiritReserved: 205, spiritUnreserved: 15, overReserved: false },
+      spirit,
       charmBloat: { activeCharms: 3 },
       bondedRunes: { count: 0 },
       weaponSetSwapAudit: { hasSwap: true },
@@ -528,6 +601,22 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
         assert.equal(res.payload.guide, getMcpGuideContent(topic));
       }
 
+      // Guide copy accuracy assertions (Spirit overload, trade_link/tablet_regex args, diagnose projection notes).
+      const mechGuide = getMcpGuideContent("mechanics");
+      assert.ok(mechGuide.includes("SpiritUnreserved < 0"));
+      assert.ok(!mechGuide.includes("Spirit - SpiritUnreserved < 0"));
+
+      const tradeGuide = getMcpGuideContent("trade");
+      assert.ok(!tradeGuide.includes("`want`"));
+      assert.ok(tradeGuide.includes("item_text"));
+      assert.ok(tradeGuide.includes("tablet_plan"));
+      assert.ok(tradeGuide.includes("tablet_regex"));
+      assert.ok(tradeGuide.includes("不要传 `budget`"));
+
+      const auditGuide = getMcpGuideContent("audit");
+      assert.ok(auditGuide.includes("findingsOmitted"));
+      assert.ok(auditGuide.includes("projection"));
+
       const badGuide = await callModernTool(server, "token-alice", "poe2_get_guide", {
         topic: "nonexistent",
       });
@@ -600,6 +689,31 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     assert.equal(projected.summary.totalEhp, 84_500);
 
     assert.ok(isRecord(projected.audit) && isRecord(projected.audit.unsupportedMods));
+    // Real Lua dehydration scenarios (Raw / PinnacleSustained) and spirit fields stay intact.
+    assert.ok(isRecord(projected.audit.dehydration));
+    assert.equal(projected.audit.dehydration.dpsInflationRatio, 1.38);
+    assert.equal(projected.audit.dehydration.ehpInflationRatio, 1.12);
+    assert.ok(isRecord(projected.audit.dehydration.scenarios));
+    assert.ok(isRecord(projected.audit.dehydration.scenarios.Raw));
+    assert.equal(projected.audit.dehydration.scenarios.Raw.dps, 1_845_200);
+    assert.equal(projected.audit.dehydration.scenarios.Raw.totalEhp, 84_500);
+    assert.ok(isRecord(projected.audit.dehydration.scenarios.PinnacleSustained));
+    assert.equal(projected.audit.dehydration.scenarios.PinnacleSustained.dps, 1_337_100);
+    assert.equal(projected.audit.dehydration.scenarios.PinnacleSustained.totalEhp, 75_446);
+    assert.equal(projected.audit.dehydration.rawSnapshotDump, undefined);
+
+    assert.ok(isRecord(projected.audit.spirit));
+    assert.equal(projected.audit.spirit.total, 220);
+    assert.equal(projected.audit.spirit.unreserved, 15);
+    assert.equal(projected.audit.spirit.demanded, 205);
+    assert.equal(projected.audit.spirit.overloaded, false);
+    assert.ok(
+      Array.isArray(projected.audit.spirit.reservations) &&
+        projected.audit.spirit.reservations.length === 1 &&
+        isRecord(projected.audit.spirit.reservations[0]) &&
+        projected.audit.spirit.reservations[0].name === "Herald of Thunder",
+    );
+
     const um = projected.audit.unsupportedMods;
     assert.equal(um.impactfulCount, 36);
     assert.equal(um.lowRelevanceCount, 40);
@@ -638,6 +752,12 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     assert.ok(tightBytes <= 5_000, `Tight projection exceeded 5000B: ${tightBytes}B`);
     assert.equal(tight.truncated, undefined);
     assert.ok(isRecord(tight.audit) && isRecord(tight.audit.unsupportedMods));
+    assert.ok(
+      isRecord(tight.audit.dehydration) &&
+        isRecord(tight.audit.dehydration.scenarios) &&
+        isRecord(tight.audit.dehydration.scenarios.PinnacleSustained) &&
+        tight.audit.dehydration.scenarios.PinnacleSustained.dps === 1_337_100,
+    );
     assert.ok(Array.isArray(tight.audit.unsupportedMods.coreSuspects));
     assert.equal(tight.audit.unsupportedMods.coreSuspects.length, 3);
     assert.ok(Array.isArray(tight.warnings));

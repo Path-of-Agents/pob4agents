@@ -629,13 +629,17 @@ describe("MCP enriched inspect views (tree/skills/items/sets) and what_if switch
       assert.ok(isRecord(missingSet.payload.error));
       assert.equal(missingSet.payload.error.code, "POE2-INVALID-ARGS");
 
-      // Zero and negative numeric set IDs are rejected consistently across string and number inputs.
+      // Zero, negative, fractional, whitespace, and non-safe integer set/spec IDs are rejected consistently.
       for (const badPayload of [
         { itemSetId: "0" },
         { itemSetId: 0 },
+        { itemSetId: "1.5" },
+        { itemSetId: "   " },
+        { itemSetId: "9007199254740993" },
         { skillSetId: "00" },
         { configSetId: "-1" },
         { specId: "0" },
+        { specId: "9007199254740993" },
       ] as const) {
         const rejected = await callModernTool(server, "token-alice", "poe2_what_if", {
           action: "switch_set",

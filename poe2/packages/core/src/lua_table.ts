@@ -16,6 +16,27 @@ export function luaTokenScanner(): RegExp {
   return new RegExp(LUA_SCAN_RE.source, "g");
 }
 
+/**
+ * Strip Lua line (`-- ...`) and long-bracket (`--[=[...]=]`) comments while leaving
+ * quoted strings and long-bracket string literals untouched.
+ */
+export function stripLuaComments(text: string): string {
+  const scan = luaTokenScanner();
+  let out = "";
+  let copyFrom = 0;
+  for (let m = scan.exec(text); m !== null; m = scan.exec(text)) {
+    const tok = m[0];
+    if (tok.startsWith("--")) {
+      out += text.slice(copyFrom, m.index);
+      if (tok.includes("\n")) {
+        out += tok.replace(/[^\r\n]/g, " ");
+      }
+      copyFrom = m.index + tok.length;
+    }
+  }
+  return copyFrom === 0 ? text : out + text.slice(copyFrom);
+}
+
 /** Index of the `}` closing the table opened at `braceStart`, skipping strings and comments. */
 export function matchingBraceEnd(text: string, braceStart: number): number {
   const scan = luaTokenScanner();

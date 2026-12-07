@@ -185,6 +185,56 @@ export const SetSwitchAppliedEntrySchema = z
   })
   .strict();
 
+export const VersionStampSchema = z
+  .object({
+    pob2Version: z.string().min(1),
+    gamePatch: z.string().min(1),
+    targetGamePatch: z.string().min(1),
+    treeVersion: z.string().min(1),
+    patchMismatch: z.boolean(),
+    reviewStatus: z.enum(["ok", "[待复核]"]),
+    reviewFlag: z.literal("[待复核]").exactOptional(),
+    reviewReason: z.string().min(1).exactOptional(),
+  })
+  .strict();
+
+export const HeadlineDigestSchema = z
+  .object({
+    primaryDpsKey: z.string().min(1),
+    primaryDps: z.union([z.number().finite(), z.string()]),
+    totalEhp: z.union([z.number().finite(), z.string()]),
+    life: z.union([z.number().finite(), z.string()]),
+    spirit: z.union([z.number().finite(), z.string()]),
+    points: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+export const StatDeltaRowSchema = z
+  .object({
+    stat: z.string().min(1),
+    label: z.string(),
+    unit: z.string(),
+    before: z.union([z.number().finite(), z.string()]),
+    after: z.union([z.number().finite(), z.string()]),
+    delta: z.number().finite().nullable(),
+    pct: z.number().finite().nullable(),
+    beforeStr: z.string(),
+    afterStr: z.string(),
+    deltaStr: z.string(),
+  })
+  .strict();
+
+export const DigestDiffSchema = z
+  .object({
+    deltas: z.array(StatDeltaRowSchema).readonly(),
+    newWarnings: z.array(z.string()).readonly(),
+    resolvedWarnings: z.array(z.string()).readonly(),
+    allWarningsAfter: z.array(z.string()).readonly(),
+    pointsBefore: z.record(z.string(), z.unknown()),
+    pointsAfter: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
 export const SetSwitchOutputSchema = z
   .object({
     ok: z.literal(true),
@@ -194,6 +244,14 @@ export const SetSwitchOutputSchema = z
     restored: z.boolean(),
     switches: z.array(SetSwitchAppliedEntrySchema).min(1).readonly(),
     delta: z.record(z.string(), WhatIfMetricDeltaSchema),
+    before: HeadlineDigestSchema,
+    after: HeadlineDigestSchema,
+    diff: DigestDiffSchema,
+    pob2Version: z.string().min(1),
+    gamePatch: z.string().min(1),
+    versionStamp: VersionStampSchema,
+    reviewFlag: z.literal("[待复核]").exactOptional(),
+    rev: z.number().int().nonnegative().exactOptional(),
     restoreFallback: z.string().min(1).exactOptional(),
     undoDepth: z.number().int().nonnegative().exactOptional(),
     redoDepth: z.number().int().nonnegative().exactOptional(),

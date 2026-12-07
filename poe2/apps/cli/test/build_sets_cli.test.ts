@@ -14,7 +14,7 @@ import {
   BridgeClient,
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
-import { startDaemonServer } from "@pob4agents/pob2-cli";
+import { callDaemon, startDaemonServer } from "@pob4agents/pob2-cli";
 import { BuildSetsSummarySchema, SetSwitchOutputSchema } from "@pob4agents/schema";
 import { captureCli } from "./support/cli.js";
 
@@ -34,6 +34,7 @@ interface MockEngineState {
   activeSkillSetId: number;
   activeSpec: number;
   activeConfigSetId: number;
+  overrideListSkills?: Readonly<Record<string, unknown>> | undefined;
 }
 
 function parseJsonObj(raw: string): Record<string, unknown> {
@@ -109,6 +110,9 @@ function dispatchMockMultiSetRpc(
       state.activeItemSetId = Number(params.id);
       return { ok: true };
     case "list_skills":
+      if (state.overrideListSkills !== undefined) {
+        return { ...state.overrideListSkills };
+      }
       return {
         mainSocketGroup: 1,
         activeSkillSetId: state.activeSkillSetId,
@@ -335,15 +339,7 @@ describe("@pob4agents/pob2-cli — multi-set inspection and what-if set trial/co
       const trialRes = await captureCli(["what-if", "set", "--item-set", "2", "--json"], { env });
       assert.equal(trialRes.code, 0, trialRes.stdout + trialRes.stderr);
       const trialJson = parseJsonObj(trialRes.stdout);
-      SetSwitchOutputSchema.parse({
-        ok: trialJson.ok,
-        game: trialJson.game,
-        target: trialJson.target,
-        committed: trialJson.committed,
-        restored: trialJson.restored,
-        switches: trialJson.switches,
-        delta: trialJson.delta,
-      });
+      SetSwitchOutputSchema.parse(trialJson);
       assert.equal(trialJson.committed, false);
       assert.equal(trialJson.restored, true);
       assert.equal(trialJson.rev, revBefore);
@@ -356,6 +352,7 @@ describe("@pob4agents/pob2-cli — multi-set inspection and what-if set trial/co
       );
       assert.equal(commitRes.code, 0, commitRes.stdout + commitRes.stderr);
       const commitJson = parseJsonObj(commitRes.stdout);
+      SetSwitchOutputSchema.parse(commitJson);
       assert.equal(commitJson.committed, true);
       assert.equal(commitJson.restored, false);
       assert.equal(state.activeItemSetId, 2);
@@ -366,10 +363,148 @@ describe("@pob4agents/pob2-cli — multi-set inspection and what-if set trial/co
       assert.equal(undoRes.code, 0, undoRes.stdout + undoRes.stderr);
       assert.equal(state.activeItemSetId, 1);
 
-      // 6. Empty what-if set fails fast with POE2-NO-OP
+      // 6. Empty what-if set fails fast with POE2-NO-OP; malformed set/spec IDs fail with POE2-INVALID-ARGS
       const emptySet = await captureCli(["what-if", "set", "--json"], { env });
       assert.equal(emptySet.code, 1);
       assert.equal(parseJsonObj(emptySet.stdout).code, "POE2-NO-OP");
+
+      for (const badArgs of [
+        ["what-if", "set", "--item-set", "1.5", "--json"],
+        ["what-if", "set", "--item-set", "9007199254740993", "--json"],
+        ["what-if", "set", "--item-set", "   ", "--json"],
+      ] as const) {
+        const badRes = await captureCli([...badArgs], { env });
+        assert.equal(badRes.code, 1, `Expected failure for ${badArgs.join(" ")}`);
+        assert.equal(parseJsonObj(badRes.stdout).code, "POE2-INVALID-ARGS");
+      }
+
+      await assert.rejects(
+        () =>
+          callDaemon(
+            "switch_set",
+            { target: "main", spec_id: 1.5 },
+            { runtimeDir: tmpDir, autoStart: false, env },
+          ),
+        /POE2-INVALID-ARGS|Invalid/i,
+      );
+      await assert.rejects(
+        () =>
+          callDaemon(
+            "switch_set",
+            { target: "main", item_set_id: "   " },
+            { runtimeDir: tmpDir, autoStart: false, env },
+          ),
+        /POE2-INVALID-ARGS|Invalid/i,
+      );
+    } finally {
+      await server.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("respects POB2_LANG for activeSkillDetails names and emits a truncation notice when more than 6 active skills exist", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skills-md-cli-"));
+    const skillCount = 7;
+    const skillsDir = path.join(tmpDir, "PoE2", "Data", "Skills");
+    fs.mkdirSync(skillsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "PoE2", "Data", "Gems.lua"),
+      `return {\n${Array.from(
+        { length: skillCount },
+        (_, i) =>
+          `  ["Metadata/Items/Gems/SkillGemTest${i + 1}"] = { name = "Arcane Skill ${i + 1}", grantedEffectId = "ArcaneSkill${i + 1}Player", gemType = "Spell", tags = { grants_active_skill = true } },`,
+      ).join("\n")}\n}\n`,
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(skillsDir, "act_int.lua"),
+      `local skills = ...\n${Array.from(
+        { length: skillCount },
+        (_, i) =>
+          `skills["ArcaneSkill${i + 1}Player"] = { name = "Arcane Skill ${i + 1}", qualityStats = { { "spell_damage_+%", 1, { 0 } } } }`,
+      ).join("\n")}\n`,
+      "utf8",
+    );
+
+    const skillsGroups = Array.from({ length: skillCount }, (_, i) => ({
+      label: `Arcane Skill ${i + 1}`,
+      enabled: true,
+      gems: [
+        {
+          name: `Arcane Skill ${i + 1}`,
+          nameSpec: `Arcane Skill ${i + 1}`,
+          nameZh: `奥术技能${i + 1}`,
+          skillId: `ArcaneSkill${i + 1}Player`,
+          level: 20,
+          quality: 20,
+          enabled: true,
+        },
+      ],
+    }));
+    const state: MockEngineState = {
+      xml: SAMPLE_BUILD_XML,
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      overrideListSkills: {
+        mainSocketGroup: 1,
+        activeSkillSetId: 1,
+        skillSets: [{ id: 1, title: "Default" }],
+        groups: skillsGroups,
+      },
+    };
+    const spawner = createMockMultiSetSpawner(state);
+
+    const clientFactory: BridgeClientFactory = (slotName) =>
+      new BridgeClient({
+        engineDir: tmpDir,
+        runtimeDir: tmpDir,
+        slotName,
+        spawnChild: spawner,
+        launchSpecOverride: {
+          exe: "mock",
+          args: [],
+          cwd: tmpDir,
+          env: {},
+          gameDir: tmpDir,
+          dataRoot: tmpDir,
+          bridgeLua: path.join(tmpDir, "bridge.lua"),
+          runnerLua: path.join(tmpDir, "runner.lua"),
+          backend: "custom-cmd",
+        },
+        skipVersionProbe: true,
+      });
+
+    const server = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      bridgeClientFactory: clientFactory,
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
+    });
+
+    try {
+      const code = xmlToShareCode(SAMPLE_BUILD_XML);
+      const baseEnv = {
+        POB2_RUNTIME_DIR: tmpDir,
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const loadRes = await captureCli(["load", code, "--json"], { env: baseEnv });
+      assert.equal(loadRes.code, 0, loadRes.stdout + loadRes.stderr);
+
+      const enMd = await captureCli(["skills"], { env: { ...baseEnv, POB2_LANG: "en" } });
+      assert.equal(enMd.code, 0, enMd.stderr);
+      assert.ok(enMd.stdout.includes("Arcane Skill 1"));
+      assert.ok(!enMd.stdout.includes("奥术技能1"));
+      assert.match(enMd.stdout, /1 more active skill detail\(s\) omitted; use `--json`/);
+
+      const zhMd = await captureCli(["skills"], { env: { ...baseEnv, POB2_LANG: "zh-CN" } });
+      assert.equal(zhMd.code, 0, zhMd.stderr);
+      assert.ok(zhMd.stdout.includes("奥术技能1"));
+      assert.match(zhMd.stdout, /其余 1 条主动技能详情已省略，请用 `--json`/);
     } finally {
       await server.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

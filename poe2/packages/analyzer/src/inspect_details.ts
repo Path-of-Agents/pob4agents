@@ -61,8 +61,28 @@ export interface ResolveActiveSkillsOptions {
   readonly gemsZh?: ReadonlyMap<string, string> | undefined;
 }
 
-const treeHighlightsCache = new Map<string, ReadonlyMap<number, TreeHighlightNode>>();
-const l10nDictCache = new Map<string, ReadonlyMap<string, string>>();
+interface CachedTreeHighlights {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly nodes: ReadonlyMap<number, TreeHighlightNode>;
+}
+
+interface CachedL10nDict {
+  readonly stamp: string;
+  readonly dict: ReadonlyMap<string, string>;
+}
+
+const treeHighlightsCache = new Map<string, CachedTreeHighlights>();
+const l10nDictCache = new Map<string, CachedL10nDict>();
+
+function fileStatStamp(filePath: string): string {
+  try {
+    const st = fs.statSync(filePath);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "missing";
+  }
+}
 
 const QUALITY_MOD_RE = /\bquality\b/i;
 
@@ -107,25 +127,28 @@ function loadL10nDict(
   }
   const dataRoot = resolveDataRoot(engineDir || path.dirname(dataDir ?? "."), dataDir, options.env);
   const preferTw = langRaw.includes("tw") || langRaw.includes("hk") || langRaw.includes("cht");
+  const poe2Dir = path.join(dataRoot, "poe2");
+  const primaryPath = path.join(poe2Dir, preferTw ? "zh-rTW" : "zh-rCN", `${kind}.json`);
+  const fallbackTwPath = path.join(poe2Dir, "zh-rTW", `${kind}.json`);
+  const stamp = preferTw
+    ? fileStatStamp(primaryPath)
+    : `${fileStatStamp(primaryPath)}|${fileStatStamp(fallbackTwPath)}`;
   const cacheKey = `${dataRoot}|${preferTw ? "zh-rTW" : "zh-rCN"}|${kind}`;
   const cached = l10nDictCache.get(cacheKey);
-  if (cached !== undefined) {
-    return cached;
+  if (cached !== undefined && cached.stamp === stamp) {
+    return cached.dict;
   }
 
-  const poe2Dir = path.join(dataRoot, "poe2");
-  const primary = readJsonEntriesMap(
-    path.join(poe2Dir, preferTw ? "zh-rTW" : "zh-rCN", `${kind}.json`),
-  );
+  const primary = readJsonEntriesMap(primaryPath);
   if (!preferTw) {
-    const tw = readJsonEntriesMap(path.join(poe2Dir, "zh-rTW", `${kind}.json`));
+    const tw = readJsonEntriesMap(fallbackTwPath);
     for (const [k, v] of tw) {
       if (!primary.has(k)) {
         primary.set(k, foldHan(v));
       }
     }
   }
-  l10nDictCache.set(cacheKey, primary);
+  l10nDictCache.set(cacheKey, { stamp, dict: primary });
   return primary;
 }
 
@@ -167,13 +190,18 @@ function loadTreeHighlights(options: {
   if (found === null) {
     return new Map();
   }
-  const cached = treeHighlightsCache.get(found.filePath);
-  if (cached !== undefined) {
-    return cached;
-  }
   try {
+    const stat = fs.statSync(found.filePath);
+    const cached = treeHighlightsCache.get(found.filePath);
+    if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.nodes;
+    }
     const parsed = parseTreeHighlightsFromLua(fs.readFileSync(found.filePath, "utf8"));
-    treeHighlightsCache.set(found.filePath, parsed);
+    treeHighlightsCache.set(found.filePath, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      nodes: parsed,
+    });
     return parsed;
   } catch {
     return new Map();

@@ -10,8 +10,35 @@ import { z } from "zod";
 
 const str = z.string().nullish();
 const num = z.number().nullish();
+const posInt = z.number().int().positive().nullish();
 const bool = z.boolean().nullish();
-const idVal = z.union([z.number(), z.string()]).nullish();
+
+const NUMERIC_ID_TEXT_RE = /^-?\d+(?:\.\d+)?$/;
+const POSITIVE_INT_TEXT_RE = /^[1-9]\d*$/;
+
+function isValidRpcSetIdString(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  if (NUMERIC_ID_TEXT_RE.test(trimmed)) {
+    if (!POSITIVE_INT_TEXT_RE.test(trimmed)) {
+      return false;
+    }
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && String(parsed) === trimmed;
+  }
+  return true;
+}
+
+const idVal = z
+  .union([
+    z.number().int().positive(),
+    z.string().refine(isValidRpcSetIdString, {
+      message: "Set ID must be a positive safe integer or a non-empty identifier.",
+    }),
+  ])
+  .nullish();
 const record = z.record(z.string(), z.unknown()).nullish();
 
 /** The slot an action works on; the daemon normalises the name. */
@@ -114,7 +141,7 @@ export const DAEMON_RPC_PARAMS = {
     ...target,
     item_set_id: idVal,
     skill_set_id: idVal,
-    spec_id: num,
+    spec_id: posInt,
     config_set_id: idVal,
     commit: bool,
     apply: bool,

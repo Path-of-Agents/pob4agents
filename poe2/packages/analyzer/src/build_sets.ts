@@ -132,11 +132,14 @@ function resolvePlannedSwitch(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  if (domain === "tree_spec" && (typeof requested !== "number" || requested <= 0)) {
+  if (
+    domain === "tree_spec" &&
+    (typeof requested !== "number" || !Number.isSafeInteger(requested) || requested <= 0)
+  ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      `Invalid ${label} index '${echoArg(String(requestedRaw))}'; expected positive 1-based integer.`,
+      `Invalid ${label} index '${echoArg(String(requestedRaw))}'; expected positive safe 1-based integer.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -298,25 +301,35 @@ export async function evaluateSetSwitch(
     throw error;
   } finally {
     if (!committed && appliedSwitches.length > 0) {
-      const outcome = await restoreAndVerifySetSwitch(
-        worker,
-        appliedSwitches,
-        fallbackCode,
-        beforeDigest,
-        caughtErr === undefined,
-      );
-      restored = outcome.restored;
-      restoreFallback = outcome.restoreFallback;
-      restoreWarning = outcome.warning;
-      if (!outcome.restored && outcome.warning === undefined && caughtErr === undefined) {
-        pendingRestoreErr =
-          outcome.error ??
-          new AppError(
-            "POE2-BRIDGE-ERROR",
-            "BridgeError",
-            "Failed to restore build sets after trial switch.",
-            { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
-          );
+      try {
+        const outcome = await restoreAndVerifySetSwitch(
+          worker,
+          appliedSwitches,
+          fallbackCode,
+          beforeDigest,
+          caughtErr === undefined,
+        );
+        restored = outcome.restored;
+        restoreFallback = outcome.restoreFallback;
+        restoreWarning = outcome.warning;
+        if (!outcome.restored) {
+          worker.hasLoadedBuild = false;
+        }
+        if (!outcome.restored && outcome.warning === undefined && caughtErr === undefined) {
+          pendingRestoreErr =
+            outcome.error ??
+            new AppError(
+              "POE2-BRIDGE-ERROR",
+              "BridgeError",
+              "Failed to restore build sets after trial switch.",
+              { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+            );
+        }
+      } catch (restoreCrash) {
+        worker.hasLoadedBuild = false;
+        if (caughtErr === undefined) {
+          pendingRestoreErr = restoreCrash;
+        }
       }
     }
   }

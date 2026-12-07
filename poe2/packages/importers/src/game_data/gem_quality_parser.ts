@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { matchingBraceEnd } from "@pob4agents/core";
+import { matchingBraceEnd, stripLuaComments } from "@pob4agents/core";
 export interface ParsedGemLuaEntry {
   readonly gemId: string;
   readonly gameId?: string | undefined;
@@ -157,17 +157,18 @@ function parseQualityEntriesFromBlock(
  * Pure parser for PoB2 `Data/Gems.lua` (anti-1.0: zero hardcoded gem lists).
  */
 export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
+  const cleanSource = stripLuaComments(source);
   const out: ParsedGemLuaEntry[] = [];
-  const retIdx = source.indexOf("return");
-  const rootOpen = source.indexOf("{", Math.max(0, retIdx));
+  const retIdx = cleanSource.indexOf("return");
+  const rootOpen = cleanSource.indexOf("{", Math.max(0, retIdx));
   if (rootOpen < 0) {
     return out;
   }
-  const rootClose = matchingBraceEnd(source, rootOpen);
+  const rootClose = matchingBraceEnd(cleanSource, rootOpen);
   if (rootClose <= rootOpen) {
     return out;
   }
-  const rootBody = source.slice(rootOpen + 1, rootClose);
+  const rootBody = cleanSource.slice(rootOpen + 1, rootClose);
   const entryRe = /\[\s*"([^"]+)"\s*\]\s*=\s*\{/g;
   let pos = 0;
 
@@ -288,23 +289,24 @@ function parseLevelsBlock(
  * per skill entry without evaluating Lua.
  */
 export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualityEntry[] {
+  const cleanSource = stripLuaComments(source);
   const out: ParsedSkillQualityEntry[] = [];
   const entryRe = /skills\s*\[\s*"([^"]+)"\s*\]\s*=\s*\{/g;
   let pos = 0;
 
-  while (pos < source.length) {
+  while (pos < cleanSource.length) {
     entryRe.lastIndex = pos;
-    const match = entryRe.exec(source);
+    const match = entryRe.exec(cleanSource);
     if (match === null || match[1] === undefined) {
       break;
     }
     const skillId = match[1];
     const openIdx = match.index + match[0].length - 1;
-    const closeIdx = matchingBraceEnd(source, openIdx);
+    const closeIdx = matchingBraceEnd(cleanSource, openIdx);
     if (closeIdx <= openIdx) {
       break;
     }
-    const block = source.slice(openIdx + 1, closeIdx);
+    const block = cleanSource.slice(openIdx + 1, closeIdx);
     const qEntries = parseQualityEntriesFromBlock(extractBraceBlock(block, "qualityStats"), false);
     const altEntries = parseQualityEntriesFromBlock(
       extractBraceBlock(block, "altQualityStats"),

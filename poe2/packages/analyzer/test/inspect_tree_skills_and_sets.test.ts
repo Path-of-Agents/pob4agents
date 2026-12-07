@@ -526,15 +526,7 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
       skillSetId: 2,
       configSetId: 2,
     });
-    SetSwitchOutputSchema.parse({
-      ok: trial.ok,
-      game: trial.game,
-      target: trial.target,
-      committed: trial.committed,
-      restored: trial.restored,
-      switches: trial.switches,
-      delta: trial.delta,
-    });
+    SetSwitchOutputSchema.parse(trial);
 
     assert.equal(trial.committed, false);
     assert.equal(trial.restored, true);
@@ -579,6 +571,29 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
     );
     assert.equal(failMid.activeSpec, 1);
     assert.equal(failMid.activeItemSetId, 1);
+    assert.equal(w1.hasLoadedBuild, true);
+
+    // When both mid-switch AND rollback fail, mark worker.hasLoadedBuild = false so slot rehydrates cleanly.
+    const failMidAndRestore: MultiSetMockState = {
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      failOnMethod: "set_skill_set",
+      failRestoreOnMethod: "set_item_set",
+      emptyExportCode: true,
+      switchCalls: [],
+    };
+    const wFailedRollback = createTransportWorkerAdapter(
+      createMultiSetTransport(failMidAndRestore),
+    );
+    assert.equal(wFailedRollback.hasLoadedBuild, true);
+    await assert.rejects(
+      () => evaluateSetSwitch(wFailedRollback, { specId: 2, itemSetId: 2, skillSetId: 2 }),
+      /Injected failure on set_skill_set/,
+    );
+    assert.equal(wFailedRollback.hasLoadedBuild, false);
 
     const failRestore: MultiSetMockState = {
       activeItemSetId: 1,
@@ -629,11 +644,22 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
       () => evaluateSetSwitch(worker, {}),
       (e: unknown) => e instanceof AppError && e.code === "POE2-NO-OP",
     );
-    // Invalid ID rejected cleanly
-    await assert.rejects(
-      () => evaluateSetSwitch(worker, { itemSetId: 99 }),
-      (e: unknown) => e instanceof AppError && e.code === "POE2-INVALID-ARGS",
-    );
+    // Invalid IDs (unknown, fractional, empty, unsafe integer) rejected cleanly without truncation
+    for (const badSpec of [
+      { itemSetId: 99 },
+      { itemSetId: 1.5 },
+      { itemSetId: "1.5" },
+      { itemSetId: "   " },
+      { itemSetId: "9007199254740993" },
+      { specId: 1.5 },
+      { specId: 0 },
+    ]) {
+      await assert.rejects(
+        () => evaluateSetSwitch(worker, badSpec),
+        (e: unknown) => e instanceof AppError && e.code === "POE2-INVALID-ARGS",
+        `Expected POE2-INVALID-ARGS for ${JSON.stringify(badSpec)}`,
+      );
+    }
 
     // Export failure during commit must roll back set switch and keep history intact
     state.failOnMethod = "export_code";
@@ -760,17 +786,10 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
       lastGoodCode: "PERSISTENT_CODE",
     });
     const persRes = await evaluateSetSwitch(wPersistent, { itemSetId: 2 });
-    SetSwitchOutputSchema.parse({
-      ok: persRes.ok,
-      game: persRes.game,
-      target: persRes.target,
-      committed: persRes.committed,
-      restored: persRes.restored,
-      switches: persRes.switches,
-      delta: persRes.delta,
-    });
+    SetSwitchOutputSchema.parse(persRes);
     assert.equal(persRes.committed, false);
     assert.equal(persRes.restored, false);
+    assert.equal(wPersistent.hasLoadedBuild, false);
     assert.ok(persRes.warnings?.some((w) => w.startsWith("[set-restore-unverified]")));
     assert.ok(persistent.switchCalls.some((c) => c.method === "import_code"));
 

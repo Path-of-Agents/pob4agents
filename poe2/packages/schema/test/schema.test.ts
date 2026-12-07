@@ -16,6 +16,8 @@ import {
   CraftPlanOutputSchema,
   checkJsonDepth,
   createEnvelopeSchema,
+  DAEMON_PROTOCOL_VERSION,
+  DAEMON_RPC_PARAMS,
   DaemonStatusOutputSchema,
   DataFingerprintSchema,
   DataManifestSchema,
@@ -829,7 +831,9 @@ describe("@pob4agents/schema", () => {
       configSets: [{ id: 1, title: "Default", active: true }],
     });
     assert.equal(buildSets.itemSets.length, 2);
+  });
 
+  it("validates strict SetSwitchOutputSchema and daemon RPC v3 set/spec ID params", () => {
     const switchOut = SetSwitchOutputSchema.parse({
       ok: true,
       game: "poe2",
@@ -842,11 +846,84 @@ describe("@pob4agents/schema", () => {
       delta: {
         CombinedDPS: { before: 100000, after: 145000, delta: 45000, deltaPct: 45 },
       },
+      before: {
+        primaryDpsKey: "CombinedDPS",
+        primaryDps: 100000,
+        totalEhp: 25000,
+        life: 2400,
+        spirit: 160,
+        points: { used: 112 },
+      },
+      after: {
+        primaryDpsKey: "CombinedDPS",
+        primaryDps: 145000,
+        totalEhp: 24000,
+        life: 2400,
+        spirit: 160,
+        points: { used: 112 },
+      },
+      diff: {
+        deltas: [
+          {
+            stat: "CombinedDPS",
+            label: "Combined DPS",
+            unit: "",
+            before: 100000,
+            after: 145000,
+            delta: 45000,
+            pct: 45,
+            beforeStr: "100,000",
+            afterStr: "145,000",
+            deltaStr: "+45,000 (+45.0%)",
+          },
+        ],
+        newWarnings: [],
+        resolvedWarnings: [],
+        allWarningsAfter: [],
+        pointsBefore: { used: 112 },
+        pointsAfter: { used: 112 },
+      },
+      pob2Version: "0.23.1",
+      gamePatch: "0.5.5",
+      versionStamp: {
+        pob2Version: "0.23.1",
+        gamePatch: "0.5.5",
+        targetGamePatch: "0.5.5",
+        treeVersion: "0_5",
+        patchMismatch: false,
+        reviewStatus: "ok",
+      },
     });
     assert.equal(switchOut.restored, true);
     assert.equal(
       SetSwitchOutputSchema.safeParse({ ...switchOut, unknownKey: true }).success,
       false,
     );
+
+    // Daemon protocol version reflects sets / switch_set RPC additions and strict ID validation.
+    assert.equal(DAEMON_PROTOCOL_VERSION, 3);
+    assert.equal(DAEMON_RPC_PARAMS.sets.safeParse({ target: "main" }).success, true);
+    assert.equal(
+      DAEMON_RPC_PARAMS.switch_set.safeParse({ item_set_id: 2, spec_id: 1, config_set_id: "boss" })
+        .success,
+      true,
+    );
+    for (const invalid of [
+      { spec_id: 0 },
+      { spec_id: -1 },
+      { spec_id: 1.5 },
+      { item_set_id: "" },
+      { item_set_id: "   " },
+      { item_set_id: 0 },
+      { item_set_id: 1.5 },
+      { item_set_id: "1.5" },
+      { item_set_id: "9007199254740993" },
+    ]) {
+      assert.equal(
+        DAEMON_RPC_PARAMS.switch_set.safeParse(invalid).success,
+        false,
+        `Expected switch_set rejection for ${JSON.stringify(invalid)}`,
+      );
+    }
   });
 });

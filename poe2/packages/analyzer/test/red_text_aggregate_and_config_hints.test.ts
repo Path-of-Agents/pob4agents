@@ -442,6 +442,119 @@ describe("@pob4agents/analyzer — red-text source aggregation and ConfigOptions
     assert.deepEqual(stacks.mults, ["AstralCharge"]);
   });
 
+  it("ignores commented ConfigOptions.lua lines, extracts fields placed after apply = function(...) end, and invalidates engine caches on in-place file updates", () => {
+    const commentedAndPostApplyLua = [
+      "return {",
+      '\t-- { var = "commentedOutEntireEntry", type = "check", label = "Never Parse" },',
+      "\t{",
+      '\t\t-- var = "commentedVarShadow",',
+      '\t\t--[[ label = "blockCommentLabel", ifCond = "BlockCommentCond" ]]',
+      "\t\tapply = function(val, modList)",
+      "\t\t\tif val then",
+      "\t\t\t\tfor i = 1, 2 do",
+      '\t\t\t\t\tmodList:NewMod("Condition:PostApply", "FLAG", true, "Config", { var = "NestedApplyVar" })',
+      "\t\t\t\tend",
+      "\t\t\tend",
+      "\t\tend,",
+      '\t\tvar = "conditionPostApplySwitch",',
+      '\t\ttype = "check",',
+      '\t\tlabel = "Label After Apply -- Literal",',
+      '\t\ttooltip = "Tooltip After Apply",',
+      '\t\tifCond = { "PostApplyCond" },',
+      "\t},",
+      "}",
+    ].join("\r\n");
+
+    const parsed = parseConfigOptionsLuaText(commentedAndPostApplyLua);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0]?.var, "conditionPostApplySwitch");
+    assert.equal(parsed[0]?.label, "Label After Apply -- Literal");
+    assert.equal(parsed[0]?.tooltip, "Tooltip After Apply");
+    assert.deepEqual(parsed[0]?.conditions, ["PostApplyCond"]);
+
+    // Hot-update cache invalidation for ConfigOptions.lua, tree.lua, and passives.json
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-hot-cache-"));
+    try {
+      const modulesDir = path.join(tmpRoot, "PoE2", "Modules");
+      const treeDir = path.join(tmpRoot, "PoE2", "TreeData", "0_5");
+      const zhCnDir = path.join(tmpRoot, "PoE2", "Data", "poe2", "zh-rCN");
+      fs.mkdirSync(modulesDir, { recursive: true });
+      fs.mkdirSync(treeDir, { recursive: true });
+      fs.mkdirSync(zhCnDir, { recursive: true });
+
+      const cfgPath = path.join(modulesDir, "ConfigOptions.lua");
+      fs.writeFileSync(
+        cfgPath,
+        'return { { var = "v1Switch", type = "check", label = "V1 Label" } }\n',
+        "utf8",
+      );
+      const cfgV1 = loadConfigOptionsFromEngine({ engineDir: tmpRoot });
+      assert.deepEqual(
+        cfgV1.map((o) => o.var),
+        ["v1Switch"],
+      );
+
+      fs.writeFileSync(
+        cfgPath,
+        'return { { var = "v2SwitchUpdated", type = "check", label = "V2 Label Updated" } }\n',
+        "utf8",
+      );
+      const nextTime = new Date(Date.now() + 5_000);
+      fs.utimesSync(cfgPath, nextTime, nextTime);
+      const cfgV2 = loadConfigOptionsFromEngine({ engineDir: tmpRoot });
+      assert.deepEqual(
+        cfgV2.map((o) => o.var),
+        ["v2SwitchUpdated"],
+      );
+
+      const treePath = path.join(treeDir, "tree.lua");
+      const passivesZhPath = path.join(zhCnDir, "passives.json");
+      fs.writeFileSync(
+        treePath,
+        'return { nodes = { [70001] = { skill = 70001, name = "Alpha Keystone", isKeystone = true, stats = { "V1 Stat" } } } }\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        passivesZhPath,
+        JSON.stringify({ entries: { "Alpha Keystone": "旧译基石" } }),
+        "utf8",
+      );
+      const treeV1 = resolveAllocatedTreeHighlights({
+        allocatedNodes: [70001],
+        overrides: {},
+        engineDir: tmpRoot,
+        dataDir: path.join(tmpRoot, "PoE2", "Data"),
+        lang: "zh-CN",
+      });
+      assert.equal(treeV1.keystones[0]?.nameZh, "旧译基石");
+      assert.deepEqual(treeV1.keystones[0]?.stats, ["V1 Stat"]);
+
+      fs.writeFileSync(
+        treePath,
+        'return { nodes = { [70001] = { skill = 70001, name = "Alpha Keystone", isKeystone = true, stats = { "V2 Updated Stat Line" } } } }\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        passivesZhPath,
+        JSON.stringify({ entries: { "Alpha Keystone": "新译基石已更新" } }),
+        "utf8",
+      );
+      fs.utimesSync(treePath, nextTime, nextTime);
+      fs.utimesSync(passivesZhPath, nextTime, nextTime);
+      const treeV2 = resolveAllocatedTreeHighlights({
+        allocatedNodes: [70001],
+        overrides: {},
+        engineDir: tmpRoot,
+        dataDir: path.join(tmpRoot, "PoE2", "Data"),
+        lang: "zh-CN",
+      });
+      assert.equal(treeV2.keystones[0]?.nameZh, "新译基石已更新");
+      assert.deepEqual(treeV2.keystones[0]?.stats, ["V2 Updated Stat Line"]);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
   const envEngineDir = process.env.POB2_ENGINE_DIR?.trim() ?? "";
   const hasRealEngine = envEngineDir.length > 0 && isValidEngineDir(envEngineDir);
 

@@ -10,6 +10,7 @@ import {
   readOptionalBoolean,
   readStringOr,
   splitTopLevelLuaEntries,
+  stripLuaComments,
   stripPobColorCodes,
 } from "@pob4agents/core";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
@@ -34,7 +35,15 @@ export interface LoadConfigOptionsParams {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
-const configOptionsFileCache = new Map<string, readonly NativeConfigOptionMeta[]>();
+interface CachedConfigOptionsEntry {
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly options: readonly NativeConfigOptionMeta[];
+}
+
+const configOptionsFileCache = new Map<string, CachedConfigOptionsEntry>();
+const LUA_FN_SCAN_RE =
+  /\[(=*)\[[\s\S]*?\]\1\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\b(?:function|if|do|end)\b/g;
 const LEADING_TAGS_RE = /^(?:\{[^{}]*\}\s*)+/;
 
 const GENERIC_PHRASE_WORDS: ReadonlySet<string> = new Set([
@@ -176,44 +185,64 @@ function extractConfigOptionsTableBody(source: string): string {
   return source;
 }
 
+function stripLuaFunctionBodies(commentFree: string): string {
+  const scan = new RegExp(LUA_FN_SCAN_RE.source, "g");
+  let out = "";
+  let copyFrom = 0;
+  let fnDepth = 0;
+  for (let m = scan.exec(commentFree); m !== null; m = scan.exec(commentFree)) {
+    const tok = m[0];
+    if (tok === "function") {
+      if (fnDepth === 0) {
+        out += `${commentFree.slice(copyFrom, m.index)}nil`;
+      }
+      fnDepth += 1;
+    } else if (fnDepth > 0 && (tok === "if" || tok === "do")) {
+      fnDepth += 1;
+    } else if (fnDepth > 0 && tok === "end") {
+      fnDepth -= 1;
+      if (fnDepth === 0) {
+        copyFrom = m.index + tok.length;
+      }
+    }
+  }
+  return fnDepth === 0 ? out + commentFree.slice(copyFrom) : out;
+}
+
 /**
  * Pure parser for PoB2 `Modules/ConfigOptions.lua`.
- * Extracts real native config switch metadata (`var`, `type`, `label`, `tooltip`,
- * and conditional gates `ifCond`/`ifEnemyCond`/`ifFlag`/`ifNode`/`ifSkill`/`ifMult`)
- * without executing Lua, resilient to arbitrary field ordering inside each entry table.
+ * Strips Lua comments and `function ... end` bodies so all top-level entry metadata is
+ * preserved regardless of field order (including fields placed after `apply = function(...)`).
  */
 export function parseConfigOptionsLuaText(source: string): NativeConfigOptionMeta[] {
   const out: NativeConfigOptionMeta[] = [];
   const seen = new Set<string>();
-  const tableBody = extractConfigOptionsTableBody(source);
+  const cleanSource = stripLuaComments(source);
+  const tableBody = extractConfigOptionsTableBody(cleanSource);
 
   for (const block of splitTopLevelLuaEntries(tableBody)) {
-    const applyIdx = block.search(/\bapply\s*=\s*function\b/);
-    const header = applyIdx >= 0 ? block.slice(0, applyIdx) : block;
-    const headerTopFields = luaTopLevelFields(header);
-    const rawVar =
-      matchTopLevelStringField(headerTopFields, "var") ??
-      (applyIdx >= 0 ? matchTopLevelStringField(luaTopLevelFields(block), "var") : undefined);
-    const varName = rawVar?.trim() ?? "";
+    const cleanBlock = stripLuaFunctionBodies(block);
+    const topFields = luaTopLevelFields(cleanBlock);
+    const varName = matchTopLevelStringField(topFields, "var")?.trim() ?? "";
     if (varName.length === 0 || seen.has(varName)) {
       continue;
     }
 
-    const optType = matchTopLevelStringField(headerTopFields, "type") ?? "check";
-    const label = matchTopLevelStringField(headerTopFields, "label") ?? varName;
-    const tooltip = matchTopLevelStringField(headerTopFields, "tooltip");
+    const optType = matchTopLevelStringField(topFields, "type") ?? "check";
+    const label = matchTopLevelStringField(topFields, "label") ?? varName;
+    const tooltip = matchTopLevelStringField(topFields, "tooltip");
     const conditions = [
-      ...matchStringOrListField(header, "ifCond"),
-      ...matchStringOrListField(header, "ifEnemyCond"),
-      ...matchStringOrListField(header, "ifMinionCond"),
+      ...matchStringOrListField(cleanBlock, "ifCond"),
+      ...matchStringOrListField(cleanBlock, "ifEnemyCond"),
+      ...matchStringOrListField(cleanBlock, "ifMinionCond"),
     ];
     const flags = [
-      ...matchStringOrListField(header, "ifFlag"),
-      ...matchStringOrListField(header, "ifEnemyFlag"),
+      ...matchStringOrListField(cleanBlock, "ifFlag"),
+      ...matchStringOrListField(cleanBlock, "ifEnemyFlag"),
     ];
-    const skills = matchStringOrListField(header, "ifSkill");
-    const nodes = matchStringOrListField(header, "ifNode");
-    const mults = matchStringOrListField(header, "ifMult");
+    const skills = matchStringOrListField(cleanBlock, "ifSkill");
+    const nodes = matchStringOrListField(cleanBlock, "ifNode");
+    const mults = matchStringOrListField(cleanBlock, "ifMult");
 
     seen.add(varName);
     out.push({
@@ -267,13 +296,18 @@ export function loadConfigOptionsFromEngine(
   if (filePath === null) {
     return [];
   }
-  const cached = configOptionsFileCache.get(filePath);
-  if (cached !== undefined) {
-    return cached;
-  }
   try {
+    const stat = fs.statSync(filePath);
+    const cached = configOptionsFileCache.get(filePath);
+    if (cached !== undefined && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached.options;
+    }
     const parsed = parseConfigOptionsLuaText(fs.readFileSync(filePath, "utf8"));
-    configOptionsFileCache.set(filePath, parsed);
+    configOptionsFileCache.set(filePath, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      options: parsed,
+    });
     return parsed;
   } catch {
     return [];

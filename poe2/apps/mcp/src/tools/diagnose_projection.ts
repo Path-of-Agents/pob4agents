@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { diagnoseBuild } from "@pob4agents/analyzer";
-import { ownValue } from "@pob4agents/core";
+import { isRecord, ownValue } from "@pob4agents/core";
 import type {
   DiagnoseFinding,
   RedTextModEntry,
@@ -141,12 +141,48 @@ function compactUnsupportedMods(
   };
 }
 
+const DEHYDRATION_SCENARIO_KEYS = [
+  "dps",
+  "dpsKey",
+  "totalEhp",
+  "spirit",
+  "spiritUnreserved",
+  "physMaxHit",
+  "eleMinMaxHit",
+  "chaosMaxHit",
+] as const;
+
+const SPIRIT_RESERVATION_KEYS = [
+  "groupIndex",
+  "name",
+  "nameZh",
+  "reservedFlat",
+  "totalGroupReservedFlat",
+  "reservedPercent",
+  "noReservation",
+  "fromItem",
+  "sourceSlot",
+] as const;
+
+function pickOwnKeys(
+  raw: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    const val = ownValue(raw, key);
+    if (val !== undefined) {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
 function compactDehydration(
   raw: Readonly<Record<string, unknown>>,
   includeNotes: boolean,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of [
+  const out = pickOwnKeys(raw, [
     "flagged",
     "dpsInflationRatio",
     "ehpInflationRatio",
@@ -155,10 +191,26 @@ function compactDehydration(
     "rawTotalEhp",
     "dehydratedTotalEhp",
     "inflatedStats",
-  ] as const) {
-    const val = ownValue(raw, key);
-    if (val !== undefined) {
-      out[key] = val;
+    "preservedQuestRewards",
+    "preservedResistancePenalty",
+    "strippedCharmAndUtopiaBloat",
+  ]);
+  const rawScenarios = ownValue(raw, "scenarios");
+  if (isRecord(rawScenarios)) {
+    const scenarioNames = includeNotes
+      ? (["Raw", "PinnacleSustained", "Burst", "WorstHit"] as const)
+      : (["Raw", "PinnacleSustained"] as const);
+    const scenarios: Record<string, unknown> = {};
+    for (const scName of scenarioNames) {
+      const scVal = ownValue(rawScenarios, scName);
+      if (!isRecord(scVal)) continue;
+      const compactSc = pickOwnKeys(scVal, DEHYDRATION_SCENARIO_KEYS);
+      if (Object.keys(compactSc).length > 0) {
+        scenarios[scName] = compactSc;
+      }
+    }
+    if (Object.keys(scenarios).length > 0) {
+      out.scenarios = scenarios;
     }
   }
   const notes = includeNotes ? ownValue(raw, "notes") : undefined;
@@ -175,8 +227,11 @@ function compactDehydration(
 }
 
 function compactSpiritAudit(raw: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of [
+  const out = pickOwnKeys(raw, [
+    "total",
+    "unreserved",
+    "demanded",
+    "overloaded",
     "spiritTotal",
     "spiritReserved",
     "spiritUnreserved",
@@ -185,10 +240,20 @@ function compactSpiritAudit(raw: Readonly<Record<string, unknown>>): Record<stri
     "status",
     "weaponSet1Unreserved",
     "weaponSet2Unreserved",
-  ] as const) {
-    const val = ownValue(raw, key);
-    if (val !== undefined) {
-      out[key] = val;
+  ]);
+  const rawReservations = ownValue(raw, "reservations");
+  if (Array.isArray(rawReservations)) {
+    const compacted: Record<string, unknown>[] = [];
+    for (const entry of rawReservations.slice(0, 12)) {
+      if (!isRecord(entry)) continue;
+      const item = pickOwnKeys(entry, SPIRIT_RESERVATION_KEYS);
+      if (Object.keys(item).length > 0) {
+        compacted.push(item);
+      }
+    }
+    out.reservations = compacted;
+    if (rawReservations.length > 12) {
+      out.reservationsOmitted = rawReservations.length - 12;
     }
   }
   return out;

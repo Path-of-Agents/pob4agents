@@ -27,11 +27,25 @@ function parseSetIdFlag(raw: string | undefined, flagName: string): number | str
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  if (/^\d+$/.test(trimmed)) {
-    const parsed = Number.parseInt(trimmed, 10);
-    if (Number.isSafeInteger(parsed) && parsed > 0) {
-      return parsed;
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    if (!/^[1-9]\d*$/.test(trimmed)) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Option '${flagName}' expects a positive integer or non-numeric set ID (got '${echoArg(raw)}').`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
     }
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || String(parsed) !== trimmed) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Option '${flagName}' exceeds safe integer range (got '${echoArg(raw)}').`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return parsed;
   }
   return trimmed;
 }

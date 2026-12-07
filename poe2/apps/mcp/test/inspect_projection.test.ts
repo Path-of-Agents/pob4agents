@@ -126,6 +126,21 @@ describe("MCP inspect budget projection for skills and items views", () => {
         wire.groups.some((g) => isRecord(g) && g.label === "Main Spark"),
     );
 
+    // When budget pruning drops the preceding disabled group (Step 2), retained groups preserve their original 1-based index.
+    const midBudget = 12_000;
+    const mid = projectInspectForMcp("skills", bloatedSkills, midBudget);
+    const midWire = parseFormattedPayload(mid, midBudget);
+    assert.equal(midWire.truncated, undefined);
+    assert.equal(midWire.mainSocketGroup, 2);
+    assert.ok(typeof midWire.groupsOmitted === "number" && midWire.groupsOmitted >= 1);
+    const midMain = Array.isArray(midWire.groups)
+      ? midWire.groups.find(
+          (g): g is Record<string, unknown> => isRecord(g) && g.label === "Main Spark",
+        )
+      : undefined;
+    assert.ok(midMain !== undefined);
+    assert.equal(midMain.index, 2);
+
     // Under an ultra-tight 2.5 KB budget, main skill detail and skillSets still survive without fallback truncation.
     const tight = projectInspectForMcp("skills", bloatedSkills, 2_500);
     const tightWire = parseFormattedPayload(tight, 2_500);
@@ -135,6 +150,10 @@ describe("MCP inspect budget projection for skills and items views", () => {
     assert.ok(
       Array.isArray(tightWire.activeSkillDetails) && tightWire.activeSkillDetails.length === 1,
     );
+    const tightMain = Array.isArray(tightWire.groups)
+      ? tightWire.groups.find((g): g is Record<string, unknown> => isRecord(g) && g.index === 2)
+      : undefined;
+    assert.ok(tightMain !== undefined);
   });
 
   it("progressively trims >24 KB inspect(view='items') payloads while preserving itemSets, activeItemSetId, and core gear", () => {
@@ -213,5 +232,69 @@ describe("MCP inspect budget projection for skills and items views", () => {
     assert.equal(tightWire.truncated, undefined);
     assert.equal(tightWire.activeItemSetId, 1);
     assert.ok(Array.isArray(tightWire.itemSets) && tightWire.itemSets.length === 2);
+  });
+
+  it("trims non-core slot records before evicting core items and bounds escape-heavy single-slot raw preview by JSON UTF-8 bytes", () => {
+    const coreSlotNames = [
+      "Weapon 1",
+      "Helmet",
+      "Body Armour",
+      "Gloves",
+      "Boots",
+      "Amulet",
+      "Ring 1",
+      "Ring 2",
+      "Belt",
+    ] as const;
+    const slotHeavyPayload: Record<string, unknown> = {
+      ok: true,
+      game: "poe2",
+      build_id: "bld_slot_heavy",
+      view: "items",
+      activeItemSetId: 1,
+      itemSets: [{ id: 1, title: "Main", active: true }],
+      slots: [
+        ...coreSlotNames.map((name, idx) => ({ name, selItemId: idx + 1, shown: true })),
+        ...Array.from({ length: 30 }, (_, idx) => ({
+          name: `Jewel ${idx + 1}`,
+          selItemId: 0,
+          shown: true,
+          note: "extra_non_core_slot_metadata_padding_value",
+        })),
+      ],
+      items: coreSlotNames.map((slotName, idx) => ({
+        id: idx + 1,
+        slot: slotName,
+        name: `Core ${slotName}`,
+        baseName: `Base ${slotName}`,
+        rarity: "RARE",
+      })),
+    };
+
+    const budget = 2_400;
+    const projected = projectInspectForMcp("items", slotHeavyPayload, budget);
+    const wire = parseFormattedPayload(projected, budget);
+    assert.equal(wire.truncated, undefined);
+    assert.ok(typeof wire.slotsOmitted === "number" && wire.slotsOmitted > 0);
+    assert.ok(Array.isArray(wire.items) && wire.items.length === 9);
+
+    // Escape-heavy raw text (\n, quotes, backslashes expand ~2x in JSON) must converge strictly within byte budget.
+    const escapeHeavyRaw = Array.from({ length: 180 }, (_, i) => `Line "${i}"\\path\n`).join("");
+    const singleSlotPayload: Record<string, unknown> = {
+      ok: true,
+      game: "poe2",
+      build_id: "bld_escape_raw",
+      view: "items",
+      slot: "Body Armour",
+      raw: escapeHeavyRaw,
+    };
+    const rawLimit = 1_200;
+    const projectedRaw = projectInspectForMcp("items", singleSlotPayload, rawLimit);
+    const jsonBytes = Buffer.byteLength(JSON.stringify(projectedRaw), "utf8");
+    assert.ok(jsonBytes <= rawLimit, `Expected <= ${rawLimit}B, got ${jsonBytes}B`);
+    assert.equal(projectedRaw.rawTruncated, true);
+    const rawWire = parseFormattedPayload(projectedRaw, rawLimit);
+    assert.equal(rawWire.truncated, undefined);
+    assert.equal(rawWire.rawTruncated, true);
   });
 });

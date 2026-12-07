@@ -34,6 +34,7 @@ import {
 import {
   AppError,
   EXIT_CODES,
+  echoArg,
   GAME_ID,
   isRecord,
   readNonBlankString,
@@ -189,18 +190,85 @@ async function handleCompareRpc(
   );
 }
 
+const NUMERIC_SET_ID_RE = /^-?\d+(?:\.\d+)?$/;
+const POSITIVE_INT_SET_ID_RE = /^[1-9]\d*$/;
+
 function readOptionalSetId(
   params: Readonly<Record<string, unknown>>,
   key: string,
 ): number | string | undefined {
   const val = params[key];
-  if (typeof val === "number" && Number.isFinite(val)) {
-    return Math.trunc(val);
+  if (val === undefined || val === null) {
+    return undefined;
   }
-  if (typeof val === "string" && val.trim().length > 0) {
-    return val.trim();
+  if (typeof val === "number") {
+    if (!Number.isSafeInteger(val) || val < 1) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Invalid ${key} '${echoArg(String(val))}'; expected a positive safe integer or non-empty identifier.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return val;
   }
-  return undefined;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed.length === 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Invalid ${key}: expected a non-empty set identifier.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    if (NUMERIC_SET_ID_RE.test(trimmed)) {
+      if (!POSITIVE_INT_SET_ID_RE.test(trimmed)) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `Invalid ${key} '${echoArg(val)}'; numeric set IDs must be positive integers.`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isSafeInteger(parsed) || String(parsed) !== trimmed) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `Invalid ${key} '${echoArg(val)}'; numeric set ID exceeds safe integer range.`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+      return parsed;
+    }
+    return trimmed;
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Invalid ${key}: expected a positive safe integer or non-empty string.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
+function readOptionalSpecId(
+  params: Readonly<Record<string, unknown>>,
+  key: string,
+): number | undefined {
+  const val = params[key];
+  if (val === undefined || val === null) {
+    return undefined;
+  }
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 1) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid ${key} '${echoArg(String(val))}'; expected a positive safe integer.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return val;
 }
 
 function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
@@ -219,7 +287,7 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
     const rec = host.requireLoadedSlot(target);
     const itemSetId = readOptionalSetId(params, "item_set_id");
     const skillSetId = readOptionalSetId(params, "skill_set_id");
-    const specId = readOptionalNumber(params, "spec_id");
+    const specId = readOptionalSpecId(params, "spec_id");
     const configSetId = readOptionalSetId(params, "config_set_id");
     return runAnalyzerOnSlot(host, target, async (worker) => {
       const gateRev = rec.rev;
@@ -230,7 +298,7 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
           {
             ...(itemSetId !== undefined ? { itemSetId } : {}),
             ...(skillSetId !== undefined ? { skillSetId } : {}),
-            ...(specId !== undefined ? { specId: Math.trunc(specId) } : {}),
+            ...(specId !== undefined ? { specId } : {}),
             ...(configSetId !== undefined ? { configSetId } : {}),
           },
           { commit, target },

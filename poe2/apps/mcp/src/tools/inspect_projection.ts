@@ -71,6 +71,39 @@ function truncateUtf8Plain(text: string, maxBytes: number): string {
   return `${text.slice(0, cut)}${suffix}`;
 }
 
+function truncateJsonUtf8String(text: string, maxJsonBytes: number): string {
+  if (utf8JsonBytes(text) <= maxJsonBytes) {
+    return text;
+  }
+  const suffix = "...";
+  if (maxJsonBytes < utf8JsonBytes(suffix)) {
+    return "";
+  }
+  const chars = Array.from(text);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidateText = `${chars.slice(0, mid).join("")}${suffix}`;
+    if (utf8JsonBytes(candidateText) <= maxJsonBytes) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return `${chars.slice(0, lo).join("")}${suffix}`;
+}
+
+function attachGroupIndex(value: unknown, groupIndex: number): unknown {
+  if (!isRecord(value)) {
+    return value;
+  }
+  if (readPositiveInt(value, "index") === groupIndex) {
+    return value;
+  }
+  return { index: groupIndex, ...value };
+}
+
 function readPositiveInt(obj: Readonly<Record<string, unknown>>, key: string): number {
   const val = ownValue(obj, key);
   if (typeof val === "number" && Number.isFinite(val) && val > 0) {
@@ -194,12 +227,17 @@ function projectSkillsView(
     candidate.groups = indexed.map((item) => item.value);
     if (utf8JsonBytes(candidate) <= limit) return candidate;
 
-    // Step 2: drop disabled non-main groups first.
+    // Step 2: drop disabled non-main groups first, preserving each kept group's original 1-based index.
+    let prunedGroups = false;
     const enabledOrMain = indexed.filter(
       (item) => item.isMain || !isRecord(item.value) || item.value.enabled !== false,
     );
     if (enabledOrMain.length < indexed.length) {
-      indexed = enabledOrMain;
+      prunedGroups = true;
+      indexed = enabledOrMain.map((item) => ({
+        ...item,
+        value: attachGroupIndex(item.value, item.groupIndex),
+      }));
       candidate.groups = indexed.map((item) => item.value);
       candidate.groupsTotal = originalTotal;
       candidate.groupsOmitted = originalTotal - indexed.length;
@@ -208,17 +246,25 @@ function projectSkillsView(
 
     // Step 3: summarize non-main groups while keeping the main socket group intact.
     indexed = indexed.map((item) =>
-      item.isMain ? item : { ...item, value: summarizeSkillGroup(item.value, item.groupIndex) },
+      item.isMain
+        ? prunedGroups
+          ? { ...item, value: attachGroupIndex(item.value, item.groupIndex) }
+          : item
+        : { ...item, value: summarizeSkillGroup(item.value, item.groupIndex) },
     );
     candidate.groups = indexed.map((item) => item.value);
     if (utf8JsonBytes(candidate) <= limit) return candidate;
 
-    // Step 4: progressively trim non-main groups while keeping main group pinned.
-    const mainItems = indexed.filter((item) => item.isMain);
-    const otherItems = indexed.filter((item) => !item.isMain);
+    // Step 4: progressively trim non-main groups while keeping main group pinned with its original 1-based index.
+    const mainItems = indexed
+      .filter((item) => item.isMain)
+      .map((item) => ({ ...item, value: attachGroupIndex(item.value, item.groupIndex) }));
+    const otherItems = indexed
+      .filter((item) => !item.isMain)
+      .map((item) => ({ ...item, value: attachGroupIndex(item.value, item.groupIndex) }));
     while (otherItems.length > 0) {
       otherItems.pop();
-      const nextItems = [...mainItems, ...otherItems];
+      const nextItems = [...mainItems, ...otherItems].sort((a, b) => a.groupIndex - b.groupIndex);
       candidate.groups = nextItems.map((item) => item.value);
       candidate.groupsTotal = originalTotal;
       candidate.groupsOmitted = originalTotal - nextItems.length;
@@ -328,6 +374,21 @@ function compactItemRecord(
   return out;
 }
 
+function trimNonCoreSlots(candidate: Record<string, unknown>): boolean {
+  if (!Array.isArray(candidate.slots)) {
+    return false;
+  }
+  const coreSlots = candidate.slots.filter(
+    (s) => isRecord(s) && isCoreSlotName(readStringOr(s, "name")),
+  );
+  if (coreSlots.length < candidate.slots.length) {
+    candidate.slotsOmitted = candidate.slots.length - coreSlots.length;
+    candidate.slots = coreSlots;
+    return true;
+  }
+  return false;
+}
+
 function projectItemsView(
   candidate: Record<string, unknown>,
   limit: number,
@@ -414,7 +475,12 @@ function projectItemsView(
       if (utf8JsonBytes(candidate) <= limit) return candidate;
     }
 
-    // Step 5: summarize remaining items to metadata-only (no verbose mod arrays).
+    // Step 5: drop non-core slot records BEFORE summarizing/evicting core items.
+    if (!hasSlotFilter && trimNonCoreSlots(candidate) && utf8JsonBytes(candidate) <= limit) {
+      return candidate;
+    }
+
+    // Step 6: summarize remaining core items to metadata-only (no verbose mod arrays).
     items = items.map((it) =>
       compactItemRecord(it, resolveItemSlot(it), {
         maxModsPerBucket: 0,
@@ -426,7 +492,7 @@ function projectItemsView(
     candidate.itemModsOmitted = true;
     if (utf8JsonBytes(candidate) <= limit) return candidate;
 
-    // Step 6: drop trailing items one-by-one under extreme tight budgets to protect itemSets.
+    // Step 7: drop trailing core items one-by-one only after non-core slots are already trimmed.
     const mutableItems = [...items];
     while (mutableItems.length > 0 && utf8JsonBytes(candidate) > limit) {
       mutableItems.pop();
@@ -437,26 +503,22 @@ function projectItemsView(
     if (utf8JsonBytes(candidate) <= limit) return candidate;
   }
 
-  // Step 7: if top-level single-slot `raw` exceeds budget, truncate it cleanly.
-  if (typeof candidate.raw === "string" && candidate.raw.length > 256) {
+  // Step 8: if top-level single-slot `raw` exceeds budget, converge on exact JSON-serialized UTF-8 bytes.
+  if (
+    typeof candidate.raw === "string" &&
+    candidate.raw.length > 0 &&
+    utf8JsonBytes(candidate) > limit
+  ) {
     const rawStr = candidate.raw;
-    const overhead = utf8JsonBytes({ ...candidate, raw: "" });
-    const rawBudget = Math.max(128, limit - overhead - 64);
-    candidate.raw = truncateUtf8Plain(rawStr, rawBudget);
+    const baseOverhead = utf8JsonBytes({ ...candidate, raw: "", rawTruncated: true });
+    const maxRawJsonBytes = Math.max(2, limit - baseOverhead + 2);
+    candidate.raw = truncateJsonUtf8String(rawStr, maxRawJsonBytes);
     candidate.rawTruncated = true;
     if (utf8JsonBytes(candidate) <= limit) return candidate;
   }
 
-  // Step 8: trim non-core slots if still over budget, keeping itemSets/activeItemSetId intact.
-  if (Array.isArray(candidate.slots)) {
-    const coreSlots = candidate.slots.filter(
-      (s) => isRecord(s) && isCoreSlotName(readStringOr(s, "name")),
-    );
-    if (coreSlots.length < candidate.slots.length) {
-      candidate.slotsOmitted = candidate.slots.length - coreSlots.length;
-      candidate.slots = coreSlots;
-    }
-  }
+  // Fallback for non-list views that still carry non-core slot records.
+  trimNonCoreSlots(candidate);
 
   return candidate;
 }

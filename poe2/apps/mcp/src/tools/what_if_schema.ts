@@ -173,26 +173,43 @@ const RUNTIME_CONFIG_VARS_RECORD = z.custom<Readonly<Record<string, string | num
 );
 
 const POSITIVE_INT_TEXT_RE = /^[1-9]\d*$/;
-const SIGNED_INT_TEXT_RE = /^-?\d+$/;
+const NUMERIC_TEXT_RE = /^-?\d+(?:\.\d+)?$/;
+
+function parsePositiveSafeIntString(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!POSITIVE_INT_TEXT_RE.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && String(parsed) === trimmed ? parsed : null;
+}
 
 function isValidSetIdString(raw: string): boolean {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return false;
   }
-  if (SIGNED_INT_TEXT_RE.test(trimmed)) {
-    return POSITIVE_INT_TEXT_RE.test(trimmed);
+  if (NUMERIC_TEXT_RE.test(trimmed)) {
+    return parsePositiveSafeIntString(trimmed) !== null;
   }
   return true;
 }
 
 const RUNTIME_SET_ID_SCHEMA = z.union([
   z.string().min(1).refine(isValidSetIdString, {
-    message: "Set ID must be a positive integer (>= 1) or a non-numeric set identifier.",
+    message: "Set ID must be a positive safe integer (>= 1) or a non-numeric set identifier.",
   }),
   z.number().int().min(1),
 ]);
-const RUNTIME_SPEC_ID_SCHEMA = z.union([z.number().int().min(1), z.string().regex(/^[1-9]\d*$/)]);
+const RUNTIME_SPEC_ID_SCHEMA = z.union([
+  z.number().int().min(1),
+  z
+    .string()
+    .min(1)
+    .refine((s) => parsePositiveSafeIntString(s) !== null, {
+      message: "Parameter 'specId' must be a positive safe integer.",
+    }),
+]);
 
 const WHAT_IF_RUNTIME_SCHEMA = z
   .object({
@@ -308,8 +325,11 @@ function normalizeSetTargetId(
     return undefined;
   }
   if (typeof raw === "number") {
-    if (!Number.isInteger(raw) || raw < 1) {
-      throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be >= 1.`);
+    if (!Number.isSafeInteger(raw) || raw < 1) {
+      throw new McpGuardError(
+        "POE2-INVALID-ARGS",
+        `Parameter '${fieldName}' must be a positive safe integer (>= 1).`,
+      );
     }
     return raw;
   }
@@ -318,11 +338,15 @@ function normalizeSetTargetId(
   if (trimmed.length === 0) {
     throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be non-empty.`);
   }
-  if (SIGNED_INT_TEXT_RE.test(trimmed)) {
-    if (!POSITIVE_INT_TEXT_RE.test(trimmed)) {
-      throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be >= 1.`);
+  if (NUMERIC_TEXT_RE.test(trimmed)) {
+    const parsed = parsePositiveSafeIntString(trimmed);
+    if (parsed === null) {
+      throw new McpGuardError(
+        "POE2-INVALID-ARGS",
+        `Parameter '${fieldName}' must be a positive safe integer (>= 1).`,
+      );
     }
-    return Number.parseInt(trimmed, 10);
+    return parsed;
   }
   return trimmed;
 }
@@ -332,20 +356,23 @@ function normalizeSpecTargetId(raw: string | number | undefined): number | undef
     return undefined;
   }
   if (typeof raw === "number") {
-    if (!Number.isInteger(raw) || raw < 1) {
+    if (!Number.isSafeInteger(raw) || raw < 1) {
       throw new McpGuardError(
         "POE2-INVALID-ARGS",
-        "Parameter 'specId' must be a positive integer.",
+        "Parameter 'specId' must be a positive safe integer.",
       );
     }
     return raw;
   }
   assertSafeTextInput(raw, "specId");
-  const trimmed = raw.trim();
-  if (!/^[1-9]\d*$/.test(trimmed)) {
-    throw new McpGuardError("POE2-INVALID-ARGS", "Parameter 'specId' must be a positive integer.");
+  const parsed = parsePositiveSafeIntString(raw);
+  if (parsed === null) {
+    throw new McpGuardError(
+      "POE2-INVALID-ARGS",
+      "Parameter 'specId' must be a positive safe integer.",
+    );
   }
-  return Number.parseInt(trimmed, 10);
+  return parsed;
 }
 
 export function parseWhatIfCommand(args: WhatIfRuntimeArgs): ParsedWhatIfCommand {

@@ -145,6 +145,7 @@ export {
   matchingBraceEnd,
   parseLuaIntTable,
   splitTopLevelLuaEntries,
+  stripLuaComments,
 } from "./lua_table.js";
 export {
   parseCsvTokens,

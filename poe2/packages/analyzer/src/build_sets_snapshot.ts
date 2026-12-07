@@ -32,14 +32,24 @@ export interface RestoreSetSwitchOutcome {
   readonly error?: unknown;
 }
 
+const NUMERIC_ID_TEXT_RE = /^-?\d+(?:\.\d+)?$/;
+const POSITIVE_INT_TEXT_RE = /^[1-9]\d*$/;
+
 export function readSetId(raw: unknown): number | string | null {
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    return Math.trunc(raw);
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
   }
-  if (typeof raw === "string" && raw.trim().length > 0) {
+  if (typeof raw === "string") {
     const trimmed = raw.trim();
-    if (/^\d+$/.test(trimmed)) {
-      return Number.parseInt(trimmed, 10);
+    if (trimmed.length === 0) {
+      return null;
+    }
+    if (NUMERIC_ID_TEXT_RE.test(trimmed)) {
+      if (!POSITIVE_INT_TEXT_RE.test(trimmed)) {
+        return null;
+      }
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) && String(parsed) === trimmed ? parsed : null;
     }
     return trimmed;
   }

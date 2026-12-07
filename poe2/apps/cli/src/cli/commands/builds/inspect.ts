@@ -14,7 +14,7 @@ import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
-import { resolveDisplayLang } from "../../display_lang.js";
+import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
@@ -249,7 +249,7 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   if (activeDetails.length > 0) {
     lines.push("#### Active Skill Inherent Properties & Quality");
     for (const det of activeDetails.slice(0, 6)) {
-      const nm = readStringOr(det, "nameZh").trim() || readStringOr(det, "name", "Skill");
+      const nm = pickLocalizedField(det, ["nameZh"], ["name"], lang, "Skill");
       const qStats = isUnknownArray(det.inherentQualityStats)
         ? det.inherentQualityStats
             .filter((q): q is Record<string, unknown> => isRecord(q))
@@ -259,6 +259,14 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
       const qPart = qStats.length > 0 ? ` | inherent Q: ${qStats.join("; ")}` : "";
       lines.push(
         `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/Q${readNumberOr(det, "gemQuality", 0)})${qPart}`,
+      );
+    }
+    if (activeDetails.length > 6) {
+      const omitted = activeDetails.length - 6;
+      lines.push(
+        isZhDisplayLang(lang)
+          ? `- … 其余 ${omitted} 条主动技能详情已省略，请用 \`--json\` 查看完整列表。`
+          : `- ... ${omitted} more active skill detail(s) omitted; use \`--json\` to view all.`,
       );
     }
   }
