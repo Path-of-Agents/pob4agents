@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 21,
+    "lua": 22,
     "data": 11,
-    "total": 32
+    "total": 33
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -82,8 +82,13 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 19188,
-      "sha256": "272770db38f8182962384e7136ff79292732c5f17ce2cbc20020ce44738598ff"
+      "bytes": 19488,
+      "sha256": "ced5d610be8266bd52495db98930296371b186c37dc8449c11d68bde6b817c5a"
+    },
+    {
+      "file": "lua/poe2_timelost_overlap_shield.lua",
+      "bytes": 10422,
+      "sha256": "fd25d0fae385aa1d54863e023cba10835a8c747f7f818a179edbc6e8b9d17c6f"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",
