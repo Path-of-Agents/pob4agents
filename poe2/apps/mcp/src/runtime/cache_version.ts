@@ -3,6 +3,12 @@ import { buildVersionStamp } from "@pob4agents/analyzer";
 import { findTreeLua } from "@pob4agents/lua-bridge";
 import { detectLocalVersions } from "@pob4agents/updater";
 
+/**
+ * Bumped whenever MCP read-only response projection shapes (`poe2_diagnose_build`,
+ * `poe2_inspect_build`) evolve so stale cached payloads invalidate automatically.
+ */
+export const MCP_RESULT_PAYLOAD_SCHEMA_VERSION = "2" as const;
+
 export interface RuntimeCacheVersion {
   readonly engineVersion: string;
   readonly treeVersion: string;

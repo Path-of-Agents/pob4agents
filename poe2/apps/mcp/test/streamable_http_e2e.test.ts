@@ -303,7 +303,7 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
     }
   });
 
-  it("serves Dual-Era (2026-07-28 & 2025-11-25), lists all 8 tools with annotations, and runs engine-free SSOT tools", async () => {
+  it("serves Dual-Era (2026-07-28 & 2025-11-25), lists all 9 tools with annotations, and runs engine-free SSOT tools", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-e2e-ssot-"));
     const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
     const server = await startMcpHttpServer({

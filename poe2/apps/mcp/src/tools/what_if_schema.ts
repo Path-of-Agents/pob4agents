@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { WhatIfMutationSpec } from "@pob4agents/analyzer";
+import type { SetSwitchTargetSpec, WhatIfMutationSpec } from "@pob4agents/analyzer";
 import { isRecord } from "@pob4agents/core";
 import { z } from "zod";
 import { assertNoCookiesOrSecrets, assertSafeTextInput, McpGuardError } from "../security.js";
@@ -9,8 +9,12 @@ import {
   wrapDualGeminiInputSchema,
 } from "./schema_compat.js";
 
-const WHAT_IF_ACTIONS = ["equip", "tree", "skill", "config"] as const;
+const WHAT_IF_ACTIONS = ["equip", "tree", "skill", "config", "switch_set"] as const;
 export type WhatIfAction = (typeof WHAT_IF_ACTIONS)[number];
+
+export type ParsedWhatIfCommand =
+  | { readonly kind: "mutation"; readonly spec: WhatIfMutationSpec }
+  | { readonly kind: "switch_set"; readonly targetSpec: SetSwitchTargetSpec };
 
 const CONFIG_VAR_ENTRY_SCHEMA = z
   .object({
@@ -24,7 +28,9 @@ const CONFIG_VAR_ENTRY_SCHEMA = z
   .strict();
 
 const WHAT_IF_JSON_FIELDS = {
-  action: z.enum(WHAT_IF_ACTIONS).describe("Mutation type: 'equip', 'tree', 'skill', or 'config'."),
+  action: z
+    .enum(WHAT_IF_ACTIONS)
+    .describe("Mutation type: 'equip', 'tree', 'skill', 'config', or 'switch_set'."),
   build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
   commit: z
     .boolean()
@@ -105,6 +111,33 @@ const WHAT_IF_JSON_FIELDS = {
     .optional()
     .describe("Batch PoB2 config key/value entries [{ key, value }] (action='config')."),
   custom_mods: z.string().optional().describe("Custom modifier lines (action='config')."),
+  itemSetId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Target ItemSet ID to switch to (action='switch_set'; numeric string or ID from view='sets').",
+    ),
+  skillSetId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Target SkillSet ID to switch to (action='switch_set'; numeric string or ID from view='sets').",
+    ),
+  specId: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe("Target 1-based passive TreeSpec index to switch to (action='switch_set')."),
+  configSetId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Target ConfigSet ID to switch to (action='switch_set'; numeric string or ID from view='sets').",
+    ),
 } as const;
 
 const WHAT_IF_JSON_SCHEMA = z.object(WHAT_IF_JSON_FIELDS).strict();
@@ -139,6 +172,9 @@ const RUNTIME_CONFIG_VARS_RECORD = z.custom<Readonly<Record<string, string | num
   },
 );
 
+const RUNTIME_SET_ID_SCHEMA = z.union([z.string().min(1), z.number().int().min(1)]);
+const RUNTIME_SPEC_ID_SCHEMA = z.union([z.number().int().min(1), z.string().regex(/^[1-9]\d*$/)]);
+
 const WHAT_IF_RUNTIME_SCHEMA = z
   .object({
     ...WHAT_IF_JSON_FIELDS,
@@ -146,6 +182,10 @@ const WHAT_IF_RUNTIME_SCHEMA = z
     config_vars: z
       .union([z.array(RUNTIME_CONFIG_VAR_ENTRY), RUNTIME_CONFIG_VARS_RECORD])
       .optional(),
+    itemSetId: RUNTIME_SET_ID_SCHEMA.optional(),
+    skillSetId: RUNTIME_SET_ID_SCHEMA.optional(),
+    specId: RUNTIME_SPEC_ID_SCHEMA.optional(),
+    configSetId: RUNTIME_SET_ID_SCHEMA.optional(),
   })
   .strict();
 
@@ -171,6 +211,7 @@ const ALLOWED_KEYS_BY_ACTION: Readonly<Record<WhatIfAction, ReadonlySet<string>>
     "set2",
   ]),
   config: new Set([...COMMON_KEYS, "config_key", "config_value", "config_vars", "custom_mods"]),
+  switch_set: new Set([...COMMON_KEYS, "itemSetId", "skillSetId", "specId", "configSetId"]),
 };
 
 const FINITE_NUMBER_TEXT_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
@@ -240,7 +281,49 @@ function normalizeConfigVars(
   throw new McpGuardError("POE2-INVALID-ARGS", "Parameter 'config_vars' must be an array.");
 }
 
-export function buildWhatIfSpec(args: WhatIfRuntimeArgs): WhatIfMutationSpec {
+function normalizeSetTargetId(
+  raw: string | number | undefined,
+  fieldName: string,
+): number | string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw === "number") {
+    if (!Number.isInteger(raw) || raw < 1) {
+      throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be >= 1.`);
+    }
+    return raw;
+  }
+  assertSafeTextInput(raw, fieldName);
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be non-empty.`);
+  }
+  return /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : trimmed;
+}
+
+function normalizeSpecTargetId(raw: string | number | undefined): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw === "number") {
+    if (!Number.isInteger(raw) || raw < 1) {
+      throw new McpGuardError(
+        "POE2-INVALID-ARGS",
+        "Parameter 'specId' must be a positive integer.",
+      );
+    }
+    return raw;
+  }
+  assertSafeTextInput(raw, "specId");
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new McpGuardError("POE2-INVALID-ARGS", "Parameter 'specId' must be a positive integer.");
+  }
+  return Number.parseInt(trimmed, 10);
+}
+
+export function parseWhatIfCommand(args: WhatIfRuntimeArgs): ParsedWhatIfCommand {
   assertAllowedBranchKeys(args, "action", args.action, ALLOWED_KEYS_BY_ACTION, "poe2_what_if");
   if (args.red_text_ack !== undefined) {
     assertNoCookiesOrSecrets(args.red_text_ack, "red_text_ack");
@@ -251,7 +334,7 @@ export function buildWhatIfSpec(args: WhatIfRuntimeArgs): WhatIfMutationSpec {
       const slot = requireNonEmptyParam(args.slot, "slot", "what_if action='equip'");
       const itemText = requireNonEmptyParam(args.item_text, "item_text", "what_if action='equip'");
       assertSafeTextInput(itemText, "item_text");
-      return { slot, itemText };
+      return { kind: "mutation", spec: { slot, itemText } };
     }
 
     case "tree":
@@ -266,9 +349,12 @@ export function buildWhatIfSpec(args: WhatIfRuntimeArgs): WhatIfMutationSpec {
         );
       }
       return {
-        ...(args.add_nodes !== undefined ? { addNodes: args.add_nodes } : {}),
-        ...(args.remove_nodes !== undefined ? { removeNodes: args.remove_nodes } : {}),
-        ...(args.alloc_mode !== undefined ? { allocMode: args.alloc_mode } : {}),
+        kind: "mutation",
+        spec: {
+          ...(args.add_nodes !== undefined ? { addNodes: args.add_nodes } : {}),
+          ...(args.remove_nodes !== undefined ? { removeNodes: args.remove_nodes } : {}),
+          ...(args.alloc_mode !== undefined ? { allocMode: args.alloc_mode } : {}),
+        },
       };
 
     case "skill": {
@@ -283,13 +369,16 @@ export function buildWhatIfSpec(args: WhatIfRuntimeArgs): WhatIfMutationSpec {
         );
       }
       return {
-        ...(args.gem_group !== undefined ? { gemGroup: args.gem_group } : {}),
-        ...(args.gem_index !== undefined ? { gemIndex: args.gem_index } : {}),
-        ...(args.gem_level !== undefined ? { gemLevel: args.gem_level } : {}),
-        ...(args.gem_quality !== undefined ? { gemQuality: args.gem_quality } : {}),
-        ...(args.gem_enabled !== undefined ? { gemEnabled: args.gem_enabled } : {}),
-        ...(args.set1 !== undefined ? { set1: args.set1 } : {}),
-        ...(args.set2 !== undefined ? { set2: args.set2 } : {}),
+        kind: "mutation",
+        spec: {
+          ...(args.gem_group !== undefined ? { gemGroup: args.gem_group } : {}),
+          ...(args.gem_index !== undefined ? { gemIndex: args.gem_index } : {}),
+          ...(args.gem_level !== undefined ? { gemLevel: args.gem_level } : {}),
+          ...(args.gem_quality !== undefined ? { gemQuality: args.gem_quality } : {}),
+          ...(args.gem_enabled !== undefined ? { gemEnabled: args.gem_enabled } : {}),
+          ...(args.set1 !== undefined ? { set1: args.set1 } : {}),
+          ...(args.set2 !== undefined ? { set2: args.set2 } : {}),
+        },
       };
     }
 
@@ -319,10 +408,40 @@ export function buildWhatIfSpec(args: WhatIfRuntimeArgs): WhatIfMutationSpec {
         assertSafeTextInput(args.custom_mods, "custom_mods");
       }
       return {
-        ...(cleanConfigKey !== undefined ? { configKey: cleanConfigKey } : {}),
-        ...(coercedVal !== undefined ? { configValue: coercedVal } : {}),
-        ...(normalizedVars !== undefined ? { configVars: normalizedVars } : {}),
-        ...(args.custom_mods !== undefined ? { customMods: args.custom_mods } : {}),
+        kind: "mutation",
+        spec: {
+          ...(cleanConfigKey !== undefined ? { configKey: cleanConfigKey } : {}),
+          ...(coercedVal !== undefined ? { configValue: coercedVal } : {}),
+          ...(normalizedVars !== undefined ? { configVars: normalizedVars } : {}),
+          ...(args.custom_mods !== undefined ? { customMods: args.custom_mods } : {}),
+        },
+      };
+    }
+
+    case "switch_set": {
+      const itemSetId = normalizeSetTargetId(args.itemSetId, "itemSetId");
+      const skillSetId = normalizeSetTargetId(args.skillSetId, "skillSetId");
+      const specId = normalizeSpecTargetId(args.specId);
+      const configSetId = normalizeSetTargetId(args.configSetId, "configSetId");
+      if (
+        itemSetId === undefined &&
+        skillSetId === undefined &&
+        specId === undefined &&
+        configSetId === undefined
+      ) {
+        throw new McpGuardError(
+          "POE2-INVALID-ARGS",
+          "what_if action='switch_set' requires at least one of itemSetId, skillSetId, specId, or configSetId.",
+        );
+      }
+      return {
+        kind: "switch_set",
+        targetSpec: {
+          ...(itemSetId !== undefined ? { itemSetId } : {}),
+          ...(skillSetId !== undefined ? { skillSetId } : {}),
+          ...(specId !== undefined ? { specId } : {}),
+          ...(configSetId !== undefined ? { configSetId } : {}),
+        },
       };
     }
   }

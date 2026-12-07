@@ -10,6 +10,8 @@ export const HANDSHAKE_MCP_RPC_METHODS: ReadonlySet<string> = new Set([
   "initialize",
   "notifications/initialized",
   "tools/list",
+  "resources/list",
+  "resources/templates/list",
   "ping",
   "server/discover",
 ]);

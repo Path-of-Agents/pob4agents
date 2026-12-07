@@ -126,7 +126,7 @@ function assertToolListGeminiCompatible(toolsRaw: unknown): void {
 }
 
 describe("Gemini tool schema compatibility, flat tool validation, transport hardening, and access logs", () => {
-  it("emits Gemini-compatible flat JSON Schemas across all 8 tools and disables tools.listChanged in both eras", async () => {
+  it("emits Gemini-compatible flat JSON Schemas across all 9 tools and disables tools.listChanged in both eras", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-gemini-schema-"));
     const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
     assert.equal(config.requestTimeoutMs, 60_000);

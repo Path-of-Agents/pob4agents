@@ -5,6 +5,7 @@ import { MCP_SERVER_VERSION } from "../config.js";
 import { registerBuildTools } from "./build_tools.js";
 import { registerCraftAndItemTool } from "./craft_tool.js";
 import { registerGroundTool } from "./ground_tool.js";
+import { MCP_SERVER_INSTRUCTIONS, registerGuideToolAndResources } from "./guide_tool.js";
 import { registerTradeAndRegexTool } from "./trade_regex_tool.js";
 import type { McpRuntimeServices, McpToolContext } from "./types.js";
 import { registerWhatIfAndExportTools } from "./what_if_export_tools.js";
@@ -18,11 +19,13 @@ export const POE2_MCP_TOOL_NAMES = [
   "poe2_ground",
   "poe2_craft_and_item",
   "poe2_trade_and_regex",
+  "poe2_get_guide",
 ] as const;
 
 /**
- * Construct a fresh per-request `McpServer` instance bound to `auth` (multi-tenant isolation)
- * and register all 8 strongly-typed `poe2-v0.1.10` tools.
+ * Construct a fresh per-request `McpServer` instance bound to `auth` (multi-tenant isolation),
+ * attach anti-hallucination server `instructions`, read-only guide resources, and register
+ * all 9 strongly-typed `poe2-v0.1.10` tools.
  */
 export function createPoe2McpServer(services: McpRuntimeServices, auth: AuthContext): McpServer {
   const server = new McpServer(
@@ -32,8 +35,12 @@ export function createPoe2McpServer(services: McpRuntimeServices, auth: AuthCont
       version: MCP_SERVER_VERSION,
     },
     {
+      instructions: MCP_SERVER_INSTRUCTIONS,
       capabilities: {
         tools: {
+          listChanged: false,
+        },
+        resources: {
           listChanged: false,
         },
       },
@@ -45,5 +52,6 @@ export function createPoe2McpServer(services: McpRuntimeServices, auth: AuthCont
   registerGroundTool(server, ctx);
   registerCraftAndItemTool(server, ctx);
   registerTradeAndRegexTool(server, ctx);
+  registerGuideToolAndResources(server, ctx);
   return server;
 }
