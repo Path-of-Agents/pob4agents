@@ -12,6 +12,7 @@ import {
   inspectBuildSets,
   inspectEquippedItems,
   inspectSkillGroups,
+  resolveActiveSkillDetails,
 } from "@pob4agents/analyzer";
 import { AppError, type BridgeTransport, err, isRecord, ok } from "@pob4agents/core";
 import {
@@ -102,13 +103,14 @@ skills["SupportArcaneTempoPlayer"] = {
 }`;
 
 interface MultiSetMockState {
-  activeItemSetId: number;
+  activeItemSetId: number | null;
   activeSkillSetId: number;
   activeSpec: number;
   activeConfigSetId: number;
   codeSeq: number;
   failOnMethod?: string | undefined;
   failRestoreOnMethod?: string | undefined;
+  emptyExportCode?: boolean | undefined;
   switchCalls: Array<{ readonly method: string; readonly value: unknown }>;
 }
 
@@ -247,6 +249,9 @@ function handleMultiSetRequest(
       return { allocatedNodes: [1001, 1002, 1003, 1004, 1005, 1006], overrides: {} };
     case "export_code":
       state.codeSeq += 1;
+      if (state.emptyExportCode === true) {
+        return { code: "" };
+      }
       return { code: `MOCK_CODE_${state.activeItemSetId}_${state.codeSeq}` };
     case "import_code":
       state.activeItemSetId = 1;
@@ -409,6 +414,30 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
         "Gemling Legionnaire: Crystalline Potential — +14% to Quality of all Skills",
       ]);
       assert.match(spark.qualitySourceNote, /请勿将其误判为该技能固有品质属性/);
+
+      // Gems flagged with isSupport=true (without legacy support=true) must be skipped as supports.
+      const skippedSupportOnly = resolveActiveSkillDetails({
+        groups: [
+          {
+            label: "Support Flag Check",
+            enabled: true,
+            gems: [
+              {
+                name: "Spark",
+                nameSpec: "Spark",
+                skillId: "SparkPlayer",
+                level: 20,
+                quality: 20,
+                enabled: true,
+                isSupport: true,
+              },
+            ],
+          },
+        ],
+        mainSocketGroup: 1,
+        engineDir,
+      });
+      assert.equal(skippedSupportOnly.length, 0);
     } finally {
       fs.rmSync(engineDir, { recursive: true, force: true });
     }
@@ -581,5 +610,85 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
     );
     assert.equal(state.activeItemSetId, 2);
     assert.equal(history.getDepths().undoDepth, 1);
+
+    // Empty export_code during commit must reject with POE2-BRIDGE-ERROR and roll back cleanly
+    state.failOnMethod = undefined;
+    state.emptyExportCode = true;
+    const prevGoodCode = worker.lastGoodCode;
+    await assert.rejects(
+      () => evaluateSetSwitch(worker, { itemSetId: 1 }, { commit: true }),
+      (e: unknown) =>
+        e instanceof AppError &&
+        e.code === "POE2-BRIDGE-ERROR" &&
+        /empty build share code/i.test(e.message),
+    );
+    assert.equal(state.activeItemSetId, 2);
+    assert.equal(worker.lastGoodCode, prevGoodCode);
+    assert.equal(history.getDepths().undoDepth, 1);
+  });
+
+  it("fails closed when a requested domain snapshot RPC throws before mutating the worker", async () => {
+    const state: MultiSetMockState = {
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      failOnMethod: "list_items",
+      switchCalls: [],
+    };
+    const worker = createTransportWorkerAdapter(createMultiSetTransport(state), {
+      lastGoodCode: "GOOD_CODE",
+    });
+
+    await assert.rejects(
+      () => evaluateSetSwitch(worker, { itemSetId: 2 }),
+      (e: unknown) =>
+        e instanceof AppError &&
+        e.code === "POE2-BRIDGE-ERROR" &&
+        /Injected failure on list_items/.test(e.message),
+    );
+    assert.equal(state.activeItemSetId, 1);
+    assert.equal(state.switchCalls.length, 0);
+  });
+
+  it("forces import_code rollback when fromId is null and rejects instead of claiming restored=true when no fallback code exists", async () => {
+    // 1. Missing activeItemSetId (fromId=null) with valid fallback code -> must trigger import_code fallback.
+    const withFallback: MultiSetMockState = {
+      activeItemSetId: null,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      switchCalls: [],
+    };
+    const wWithFallback = createTransportWorkerAdapter(createMultiSetTransport(withFallback), {
+      lastGoodCode: "SNAPSHOT_CODE",
+    });
+    const trial = await evaluateSetSwitch(wWithFallback, { itemSetId: 2 });
+    assert.equal(trial.restored, true);
+    assert.match(trial.restoreFallback ?? "", /original active set ID was unavailable/);
+    assert.match(trial.restoreFallback ?? "", /import_code fallback/);
+    assert.equal(withFallback.activeItemSetId, 1);
+    assert.ok(withFallback.switchCalls.some((c) => c.method === "import_code"));
+
+    // 2. Missing activeItemSetId (fromId=null) with NO fallback code -> must throw instead of reporting restored=true.
+    const noFallback: MultiSetMockState = {
+      activeItemSetId: null,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      codeSeq: 0,
+      emptyExportCode: true,
+      switchCalls: [],
+    };
+    const wNoFallback = createTransportWorkerAdapter(createMultiSetTransport(noFallback));
+    await assert.rejects(
+      () => evaluateSetSwitch(wNoFallback, { itemSetId: 2 }),
+      (e: unknown) =>
+        e instanceof AppError &&
+        e.code === "POE2-BRIDGE-ERROR" &&
+        /original active set ID was unavailable/.test(e.message),
+    );
   });
 });

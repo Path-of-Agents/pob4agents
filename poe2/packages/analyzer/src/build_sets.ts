@@ -181,58 +181,94 @@ function buildDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
   return out;
 }
 
-async function fetchSetsSnapshot(worker: AnalyzerWorker): Promise<BuildSetsSummary> {
+function wrapSnapshotError(label: string, error: unknown): AppError {
+  if (error instanceof AppError) {
+    return error;
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  return new AppError(
+    "POE2-BRIDGE-ERROR",
+    "BridgeError",
+    `Failed to inspect ${label} before set switch: ${msg}`,
+    { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE, cause: error },
+  );
+}
+
+async function fetchSetsSnapshot(
+  worker: AnalyzerWorker,
+  requiredDomains?: ReadonlySet<SetSwitchDomain>,
+): Promise<BuildSetsSummary> {
+  const shouldFetch = (domain: SetSwitchDomain): boolean =>
+    requiredDomains === undefined || requiredDomains.has(domain);
+
   let activeItemSetId: number | string | null = null;
   let itemSets: readonly BuildSetEntry[] = [];
-  try {
-    const res = await worker.call("list_items", {});
-    activeItemSetId = readSetId(res.activeItemSetId);
-    itemSets = normalizeBuildSetEntries(
-      readRecordArray(res, "itemSets"),
-      activeItemSetId,
-      "Item Set",
-    );
-  } catch {
-    // Graceful fallback when RPC is unavailable in minimal mocks.
+  if (shouldFetch("item_set")) {
+    try {
+      const res = await worker.call("list_items", {});
+      activeItemSetId = readSetId(res.activeItemSetId);
+      itemSets = normalizeBuildSetEntries(
+        readRecordArray(res, "itemSets"),
+        activeItemSetId,
+        "Item Set",
+      );
+    } catch (error) {
+      if (requiredDomains?.has("item_set")) {
+        throw wrapSnapshotError("ItemSet", error);
+      }
+      // Graceful fallback when RPC is unavailable in minimal mocks during read-only inspection.
+    }
   }
 
   let activeSkillSetId: number | string | null = null;
   let skillSets: readonly BuildSetEntry[] = [];
-  try {
-    const res = await worker.call("list_skills", {});
-    activeSkillSetId = readSetId(res.activeSkillSetId);
-    skillSets = normalizeBuildSetEntries(
-      readRecordArray(res, "skillSets"),
-      activeSkillSetId,
-      "Skill Set",
-    );
-  } catch {
-    // Graceful fallback.
+  if (shouldFetch("skill_set")) {
+    try {
+      const res = await worker.call("list_skills", {});
+      activeSkillSetId = readSetId(res.activeSkillSetId);
+      skillSets = normalizeBuildSetEntries(
+        readRecordArray(res, "skillSets"),
+        activeSkillSetId,
+        "Skill Set",
+      );
+    } catch (error) {
+      if (requiredDomains?.has("skill_set")) {
+        throw wrapSnapshotError("SkillSet", error);
+      }
+    }
   }
 
   let activeSpecId: number | null = null;
   let specs: readonly TreeSpecEntry[] = [];
-  try {
-    const res = await worker.call("list_specs", {});
-    const rawActive = readInteger(res, "activeSpec", 0);
-    activeSpecId = rawActive > 0 ? rawActive : null;
-    specs = normalizeTreeSpecEntries(readRecordArray(res, "specs"), activeSpecId);
-  } catch {
-    // Graceful fallback.
+  if (shouldFetch("tree_spec")) {
+    try {
+      const res = await worker.call("list_specs", {});
+      const rawActive = readInteger(res, "activeSpec", 0);
+      activeSpecId = rawActive > 0 ? rawActive : null;
+      specs = normalizeTreeSpecEntries(readRecordArray(res, "specs"), activeSpecId);
+    } catch (error) {
+      if (requiredDomains?.has("tree_spec")) {
+        throw wrapSnapshotError("TreeSpec", error);
+      }
+    }
   }
 
   let activeConfigSetId: number | string | null = null;
   let configSets: readonly BuildSetEntry[] = [];
-  try {
-    const res = await worker.call("list_config", {});
-    activeConfigSetId = readSetId(res.activeConfigSetId);
-    configSets = normalizeBuildSetEntries(
-      readRecordArray(res, "configSets"),
-      activeConfigSetId,
-      "Config Set",
-    );
-  } catch {
-    // Graceful fallback.
+  if (shouldFetch("config_set")) {
+    try {
+      const res = await worker.call("list_config", {});
+      activeConfigSetId = readSetId(res.activeConfigSetId);
+      configSets = normalizeBuildSetEntries(
+        readRecordArray(res, "configSets"),
+        activeConfigSetId,
+        "Config Set",
+      );
+    } catch (error) {
+      if (requiredDomains?.has("config_set")) {
+        throw wrapSnapshotError("ConfigSet", error);
+      }
+    }
   }
 
   return {
@@ -344,33 +380,19 @@ async function applyDomainSwitchRpc(
   }
 }
 
-/**
- * Trial-switch (default `commit: false`) or commit (`commit: true`) any combination of
- * `ItemSet`, `SkillSet`, `TreeSpec`, and `ConfigSet`, computing before/after headline deltas.
- * When `commit: false` (or if switching/exporting throws), all switched sets are reliably
- * restored in reverse order inside `finally` with `import_code` fallback.
- */
-export async function evaluateSetSwitch(
-  workerOrTransport: AnalyzerWorker | BridgeTransport,
+function collectRequestedDomains(targetSpec: SetSwitchTargetSpec): Set<SetSwitchDomain> {
+  const domains = new Set<SetSwitchDomain>();
+  if (targetSpec.specId !== undefined) domains.add("tree_spec");
+  if (targetSpec.itemSetId !== undefined) domains.add("item_set");
+  if (targetSpec.skillSetId !== undefined) domains.add("skill_set");
+  if (targetSpec.configSetId !== undefined) domains.add("config_set");
+  return domains;
+}
+
+function planSetSwitches(
   targetSpec: SetSwitchTargetSpec,
-  options: EvaluateSetSwitchOptions = {},
-): Promise<SetSwitchResult> {
-  const worker = ensureAnalyzerWorker(workerOrTransport);
-  const commit = options.commit === true;
-  const target = options.target ?? worker.slotName;
-
-  if (
-    targetSpec.itemSetId === undefined &&
-    targetSpec.skillSetId === undefined &&
-    targetSpec.specId === undefined &&
-    targetSpec.configSetId === undefined
-  ) {
-    throw makeNoOpError(
-      "No set switch target specified; pass at least one of itemSetId, skillSetId, specId, or configSetId (POE2-NO-OP).",
-    );
-  }
-
-  const currentSets = await fetchSetsSnapshot(worker);
+  currentSets: BuildSetsSummary,
+): PlannedSwitch[] {
   const planned: PlannedSwitch[] = [];
   if (targetSpec.specId !== undefined) {
     const sw = resolvePlannedSwitch(
@@ -412,25 +434,102 @@ export async function evaluateSetSwitch(
     );
     if (sw !== null) planned.push(sw);
   }
+  return planned;
+}
 
+async function captureFallbackCode(worker: AnalyzerWorker): Promise<string | null> {
+  if (worker.lastGoodCode !== null && worker.lastGoodCode.length > 0) {
+    return worker.lastGoodCode;
+  }
+  try {
+    const exp = await worker.call("export_code", {});
+    const codeStr = readStringOr(exp, "code").trim();
+    return codeStr.length > 0 ? codeStr : null;
+  } catch {
+    return null;
+  }
+}
+
+async function restoreAppliedSwitches(
+  worker: AnalyzerWorker,
+  appliedSwitches: readonly PlannedSwitch[],
+  fallbackCode: string | null,
+): Promise<{
+  readonly restored: boolean;
+  readonly restoreFallback?: string | undefined;
+  readonly error?: unknown;
+}> {
+  let restoreErr: unknown;
+  for (let i = appliedSwitches.length - 1; i >= 0; i -= 1) {
+    const sw = appliedSwitches[i];
+    if (sw === undefined) {
+      continue;
+    }
+    if (sw.fromId === null) {
+      restoreErr = new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        `Cannot directly restore ${sw.domain}: original active set ID was unavailable.`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+      break;
+    }
+    try {
+      await applyDomainSwitchRpc(worker, sw.domain, sw.fromId);
+    } catch (err) {
+      restoreErr = err;
+      break;
+    }
+  }
+  if (restoreErr === undefined) {
+    return { restored: true };
+  }
+  if (fallbackCode !== null && fallbackCode.length > 0) {
+    try {
+      await worker.call("import_code", { code: fallbackCode, mode: "replace" });
+      const reason = restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
+      return {
+        restored: true,
+        restoreFallback: `Direct set restore failed (${reason}); restored via import_code fallback.`,
+      };
+    } catch (fbErr) {
+      return { restored: false, error: fbErr };
+    }
+  }
+  return { restored: false, error: restoreErr };
+}
+
+/**
+ * Trial-switch (default `commit: false`) or commit (`commit: true`) any combination of
+ * `ItemSet`, `SkillSet`, `TreeSpec`, and `ConfigSet`, computing before/after headline deltas.
+ * When `commit: false` (or if switching/exporting throws), all switched sets are reliably
+ * restored in reverse order inside `finally` with `import_code` fallback.
+ */
+export async function evaluateSetSwitch(
+  workerOrTransport: AnalyzerWorker | BridgeTransport,
+  targetSpec: SetSwitchTargetSpec,
+  options: EvaluateSetSwitchOptions = {},
+): Promise<SetSwitchResult> {
+  const worker = ensureAnalyzerWorker(workerOrTransport);
+  const commit = options.commit === true;
+  const target = options.target ?? worker.slotName;
+  const requestedDomains = collectRequestedDomains(targetSpec);
+
+  if (requestedDomains.size === 0) {
+    throw makeNoOpError(
+      "No set switch target specified; pass at least one of itemSetId, skillSetId, specId, or configSetId (POE2-NO-OP).",
+    );
+  }
+
+  const currentSets = await fetchSetsSnapshot(worker, requestedDomains);
+  const planned = planSetSwitches(targetSpec, currentSets);
   if (planned.length === 0) {
     throw makeNoOpError("All requested set targets are already active (POE2-NO-OP).");
   }
 
   const beforeDigest = await captureDigest(worker);
   const beforeCodeForHistory = commit ? worker.lastGoodCode : null;
-  let fallbackCode = worker.lastGoodCode;
-  if (!fallbackCode) {
-    try {
-      const exp = await worker.call("export_code", {});
-      const codeStr = readStringOr(exp, "code").trim();
-      if (codeStr.length > 0) {
-        fallbackCode = codeStr;
-      }
-    } catch {
-      fallbackCode = null;
-    }
-  }
+  const fallbackCode = await captureFallbackCode(worker);
 
   const appliedSwitches: PlannedSwitch[] = [];
   let committed = false;
@@ -452,12 +551,18 @@ export async function evaluateSetSwitch(
     if (commit) {
       const exported = await worker.call("export_code", {});
       const afterCode = readStringOr(exported, "code").trim();
-      if (afterCode.length > 0) {
-        worker.lastGoodCode = afterCode;
-        worker.hasLoadedBuild = true;
+      if (afterCode.length === 0) {
+        throw new AppError(
+          "POE2-BRIDGE-ERROR",
+          "BridgeError",
+          "Committed set switch produced an empty build share code from export_code; rolling back.",
+          { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+        );
       }
+      worker.lastGoodCode = afterCode;
+      worker.hasLoadedBuild = true;
       if (worker.slotHistory !== undefined) {
-        worker.slotHistory.recordCommit(beforeCodeForHistory, worker.lastGoodCode);
+        worker.slotHistory.recordCommit(beforeCodeForHistory, afterCode);
         const depths = worker.slotHistory.getDepths();
         undoDepth = depths.undoDepth;
         redoDepth = depths.redoDepth;
@@ -469,33 +574,18 @@ export async function evaluateSetSwitch(
     throw error;
   } finally {
     if (!committed && appliedSwitches.length > 0) {
-      let restoreErr: unknown;
-      for (let i = appliedSwitches.length - 1; i >= 0; i -= 1) {
-        const sw = appliedSwitches[i];
-        if (sw === undefined || sw.fromId === null) {
-          continue;
-        }
-        try {
-          await applyDomainSwitchRpc(worker, sw.domain, sw.fromId);
-        } catch (err) {
-          restoreErr = err;
-          break;
-        }
-      }
-      if (restoreErr === undefined) {
-        restored = true;
-      } else if (fallbackCode) {
-        try {
-          await worker.call("import_code", { code: fallbackCode, mode: "replace" });
-          restored = true;
-          restoreFallback = `Direct set restore failed (${restoreErr instanceof Error ? restoreErr.message : String(restoreErr)}); restored via import_code fallback.`;
-        } catch (fbErr) {
-          if (caughtErr === undefined) {
-            pendingRestoreErr = fbErr;
-          }
-        }
-      } else if (caughtErr === undefined) {
-        pendingRestoreErr = restoreErr;
+      const outcome = await restoreAppliedSwitches(worker, appliedSwitches, fallbackCode);
+      restored = outcome.restored;
+      restoreFallback = outcome.restoreFallback;
+      if (!outcome.restored && caughtErr === undefined) {
+        pendingRestoreErr =
+          outcome.error ??
+          new AppError(
+            "POE2-BRIDGE-ERROR",
+            "BridgeError",
+            "Failed to restore build sets after trial switch.",
+            { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+          );
       }
     }
   }

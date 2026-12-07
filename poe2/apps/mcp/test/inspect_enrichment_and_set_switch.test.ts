@@ -4,11 +4,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import type { AnalyzerWorker, BridgeLoadClient } from "@pob4agents/analyzer";
+import {
+  type AnalyzerWorker,
+  appendRedTextGateWarningIfNeeded,
+  type BridgeLoadClient,
+  markSlotRedTextProbeDegraded,
+  type RedTextGateSlotState,
+} from "@pob4agents/analyzer";
 import { isRecord, readOptionalString, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
 import type { EngineCaller } from "@pob4agents/lua-bridge";
 import { loadMcpServerConfig, type McpEngineWorker, startMcpHttpServer } from "../src/index.js";
-import { projectInspectForMcp } from "../src/tools/diagnose_projection.js";
+import { projectInspectForMcp } from "../src/tools/inspect_projection.js";
 import { callModernTool, tenantAuthMiddleware } from "./helpers/stateful_mcp_worker.js";
 
 function createMockEngineWithTreeAndSkills(rootDir: string): string {
@@ -623,6 +629,26 @@ describe("MCP enriched inspect views (tree/skills/items/sets) and what_if switch
       assert.ok(isRecord(missingSet.payload.error));
       assert.equal(missingSet.payload.error.code, "POE2-INVALID-ARGS");
 
+      // Zero and negative numeric set IDs are rejected consistently across string and number inputs.
+      for (const badPayload of [
+        { itemSetId: "0" },
+        { itemSetId: 0 },
+        { skillSetId: "00" },
+        { configSetId: "-1" },
+        { specId: "0" },
+      ] as const) {
+        const rejected = await callModernTool(server, "token-alice", "poe2_what_if", {
+          action: "switch_set",
+          build_id: buildId,
+          ...badPayload,
+        });
+        assert.equal(
+          rejected.isError,
+          true,
+          `Expected rejection for ${JSON.stringify(badPayload)}`,
+        );
+      }
+
       // Set management write verbs (create/rename/delete) are never exposed.
       for (const forbiddenAction of ["create_set", "rename_set", "delete_set"] as const) {
         const res = await callModernTool(server, "token-alice", "poe2_what_if", {
@@ -675,6 +701,64 @@ describe("MCP enriched inspect views (tree/skills/items/sets) and what_if switch
       assert.ok(isRecord(imp.payload.redTextGate));
       assert.equal(imp.payload.redTextGate.required, true);
       const gateKey = String(imp.payload.redTextGate.gateKey);
+
+      // MCP warnings use MCP tool/parameter names and never leak CLI flags.
+      assert.ok(Array.isArray(imp.payload.warnings));
+      const importGateWarn = imp.payload.warnings.find(
+        (w): w is string => typeof w === "string" && w.startsWith("[RED-TEXT-GATE]"),
+      );
+      assert.ok(importGateWarn !== undefined);
+      assert.ok(importGateWarn.includes("poe2_diagnose_build"));
+      assert.ok(importGateWarn.includes("red_text_ack"));
+      assert.ok(!importGateWarn.includes("pob2 audit"));
+      assert.ok(!importGateWarn.includes("--red-text-ack"));
+
+      const diag = await callModernTool(server, "token-alice", "poe2_diagnose_build", {
+        build_id: buildId,
+      });
+      assert.equal(diag.isError, false);
+      assert.ok(Array.isArray(diag.payload.warnings));
+      for (const warn of diag.payload.warnings) {
+        assert.ok(typeof warn === "string");
+        assert.ok(
+          !warn.includes("pob2 audit"),
+          `CLI wording leaked into diagnose warning: ${warn}`,
+        );
+        assert.ok(
+          !warn.includes("--red-text-ack"),
+          `CLI flag leaked into diagnose warning: ${warn}`,
+        );
+      }
+
+      const dryWarnRes = await callModernTool(server, "token-alice", "poe2_what_if", {
+        action: "switch_set",
+        build_id: buildId,
+        itemSetId: "2",
+      });
+      assert.equal(dryWarnRes.isError, false);
+      assert.ok(Array.isArray(dryWarnRes.payload.warnings));
+      const dryGateWarn = dryWarnRes.payload.warnings.find(
+        (w): w is string => typeof w === "string" && w.startsWith("[RED-TEXT-GATE]"),
+      );
+      assert.ok(dryGateWarn !== undefined);
+      assert.ok(dryGateWarn.includes("red_text_ack"));
+      assert.ok(!dryGateWarn.includes("--red-text-ack"));
+      assert.ok(!dryGateWarn.includes("pob2 audit"));
+
+      // Degraded probe warning on MCP surface also omits CLI commands.
+      const degradedState: RedTextGateSlotState = { rev: 1 };
+      markSlotRedTextProbeDegraded(degradedState);
+      const degradedMcp = appendRedTextGateWarningIfNeeded(
+        degradedState,
+        { required: false, coreCount: 0, gateKey: null },
+        undefined,
+        {},
+        1,
+        "mcp",
+      );
+      assert.ok(Array.isArray(degradedMcp.warnings));
+      assert.ok(String(degradedMcp.warnings[0]).includes("poe2_diagnose_build"));
+      assert.ok(!String(degradedMcp.warnings[0]).includes("pob2 audit"));
 
       const blocked = await callModernTool(server, "token-alice", "poe2_what_if", {
         action: "switch_set",

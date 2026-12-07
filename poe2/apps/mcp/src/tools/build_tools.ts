@@ -31,8 +31,9 @@ import {
   formatToolSuccess,
   McpGuardError,
 } from "../security.js";
-import { projectDiagnoseForMcp, projectInspectForMcp } from "./diagnose_projection.js";
+import { projectDiagnoseForMcp } from "./diagnose_projection.js";
 import { MCP_COMPACT_AGENT_RULES } from "./guide_tool.js";
+import { projectInspectForMcp } from "./inspect_projection.js";
 import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 
@@ -219,6 +220,8 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
                 gateSummary,
                 undefined,
                 basePayload,
+                cached.redTextState.rev,
+                "mcp",
               )
             : basePayload;
         return formatToolSuccess(payload, config.maxResponseBytes);
@@ -304,6 +307,8 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                   diag.redTextGate,
                   undefined,
                   { warnings: diag.warnings ?? [] },
+                  cached.redTextState.rev,
+                  "mcp",
                 );
                 const effectiveWarnings = Array.isArray(withGateWarning.warnings)
                   ? withGateWarning.warnings.filter((w): w is string => typeof w === "string")
@@ -370,7 +375,7 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
               ...(normalizedSlot !== undefined && normalizedSlot.length > 0
                 ? { slot: normalizedSlot }
                 : {}),
-              ...(view === "tree" || view === "skills"
+              ...(view === "tree" || view === "skills" || view === "items"
                 ? { max_bytes: config.maxResponseBytes }
                 : {}),
             },

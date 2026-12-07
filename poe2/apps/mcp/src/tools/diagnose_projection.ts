@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { diagnoseBuild } from "@pob4agents/analyzer";
-import { isRecord, ownValue } from "@pob4agents/core";
+import { ownValue } from "@pob4agents/core";
 import type {
   DiagnoseFinding,
   RedTextModEntry,
@@ -572,58 +572,4 @@ export function projectDiagnoseForMcp(
     },
   };
   return utf8JsonBytes(withMeta) <= limit ? withMeta : payload;
-}
-
-/**
- * Budget guard for `poe2_inspect_build` views (`tree`, `skills`, etc.) so high-value
- * verbatim slices (`ascendancyNotables`, `keystones`, `activeSkillDetails`, `specs`, `skillSets`)
- * stay intact instead of being wiped by the fallback truncation envelope.
- */
-export function projectInspectForMcp(
-  view: string,
-  payload: Record<string, unknown>,
-  maxResponseBytes: number,
-): Record<string, unknown> {
-  const limit = normalizeResponseLimit(maxResponseBytes);
-  if (utf8JsonBytes(payload) <= limit) {
-    return payload;
-  }
-
-  const candidate: Record<string, unknown> = { ...payload };
-  if (view === "tree") {
-    if (Object.hasOwn(candidate, "weaponSetState")) {
-      delete candidate.weaponSetState;
-      candidate.weaponSetStateOmitted = true;
-      if (utf8JsonBytes(candidate) <= limit) return candidate;
-    }
-    if (Object.hasOwn(candidate, "overrides")) {
-      delete candidate.overrides;
-      candidate.overridesOmitted = true;
-      if (utf8JsonBytes(candidate) <= limit) return candidate;
-    }
-    if (Array.isArray(candidate.allocatedNodes)) {
-      delete candidate.allocatedNodes;
-      candidate.allocatedNodesOmitted = true;
-      if (utf8JsonBytes(candidate) <= limit) return candidate;
-    }
-  } else if (view === "skills") {
-    if (Object.hasOwn(candidate, "skillWeaponSets")) {
-      delete candidate.skillWeaponSets;
-      candidate.skillWeaponSetsOmitted = true;
-      if (utf8JsonBytes(candidate) <= limit) return candidate;
-    }
-    if (Array.isArray(candidate.activeSkillDetails)) {
-      const trimmedDetails = candidate.activeSkillDetails.map((entry) => {
-        if (!isRecord(entry)) return entry;
-        const copy: Record<string, unknown> = { ...entry };
-        delete copy.description;
-        delete copy.skillTypes;
-        return copy;
-      });
-      candidate.activeSkillDetails = trimmedDetails;
-      if (utf8JsonBytes(candidate) <= limit) return candidate;
-    }
-  }
-
-  return candidate;
 }

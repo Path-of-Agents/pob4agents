@@ -308,6 +308,8 @@ async function executeCommittedWhatIf(
       buildInfo: updated.buildInfo,
       redTextGate: postGate ?? null,
     },
+    updated.redTextState.rev,
+    "mcp",
   );
   return {
     verified,
@@ -373,6 +375,8 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
                         verified,
                         revision: cached.revision,
                       },
+                      cached.redTextState.rev,
+                      "mcp",
                     ),
                   };
                 }
@@ -394,6 +398,8 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
                       committed: false,
                       revision: cached.revision,
                     },
+                    cached.redTextState.rev,
+                    "mcp",
                   ),
                 };
               }

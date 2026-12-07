@@ -403,6 +403,45 @@ describe("@pob4agents/analyzer — red-text source aggregation and ConfigOptions
     assert.match(hit?.nativeConfigHints?.[0]?.note ?? "", /已在 Configuration 中显示/);
   });
 
+  it("parses ConfigOptions.lua entries regardless of field order and ignores nested NewMod var tags", () => {
+    const reorderedLua = [
+      "local configSettings = {",
+      '\t{ section = "Combat" },',
+      '\t{ label = "Enemy has Reordered Debuff?", list = {{ val = 0, label = "Wrong Nested Label" }}, type = "list", ifCond = { "EnemyReorderedDebuff" }, var = "conditionEnemyReorderedDebuff", apply = function(val, modList, enemyModList)',
+      '\t\tmodList:NewMod("Condition:EnemyReorderedDebuff", "FLAG", true, "Config", { type = "Condition", var = "ShouldNeverBeExtracted" })',
+      "\tend },",
+      "\t{",
+      '\t\ttype = "count",',
+      '\t\ttooltip = "Stacks of ^x88FFFFAstral Charge^7.",',
+      '\t\tlabel = "Astral Charge Stacks",',
+      '\t\tifMult = "AstralCharge",',
+      '\t\tvar = "multiplierAstralCharge",',
+      "\t},",
+      "}",
+      "return configSettings",
+    ].join("\r\n");
+
+    const parsed = parseConfigOptionsLuaText(reorderedLua);
+    assert.equal(parsed.length, 2);
+    assert.equal(
+      parsed.some((o) => o.var === "ShouldNeverBeExtracted"),
+      false,
+    );
+
+    const debuff = parsed.find((o) => o.var === "conditionEnemyReorderedDebuff");
+    assert.ok(debuff !== undefined);
+    assert.equal(debuff.type, "list");
+    assert.equal(debuff.label, "Enemy has Reordered Debuff?");
+    assert.deepEqual(debuff.conditions, ["EnemyReorderedDebuff"]);
+
+    const stacks = parsed.find((o) => o.var === "multiplierAstralCharge");
+    assert.ok(stacks !== undefined);
+    assert.equal(stacks.type, "count");
+    assert.equal(stacks.label, "Astral Charge Stacks");
+    assert.equal(stacks.tooltip, "Stacks of Astral Charge.");
+    assert.deepEqual(stacks.mults, ["AstralCharge"]);
+  });
+
   const envEngineDir = process.env.POB2_ENGINE_DIR?.trim() ?? "";
   const hasRealEngine = envEngineDir.length > 0 && isValidEngineDir(envEngineDir);
 

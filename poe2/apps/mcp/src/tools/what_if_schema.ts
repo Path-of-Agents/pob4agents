@@ -172,7 +172,26 @@ const RUNTIME_CONFIG_VARS_RECORD = z.custom<Readonly<Record<string, string | num
   },
 );
 
-const RUNTIME_SET_ID_SCHEMA = z.union([z.string().min(1), z.number().int().min(1)]);
+const POSITIVE_INT_TEXT_RE = /^[1-9]\d*$/;
+const SIGNED_INT_TEXT_RE = /^-?\d+$/;
+
+function isValidSetIdString(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return false;
+  }
+  if (SIGNED_INT_TEXT_RE.test(trimmed)) {
+    return POSITIVE_INT_TEXT_RE.test(trimmed);
+  }
+  return true;
+}
+
+const RUNTIME_SET_ID_SCHEMA = z.union([
+  z.string().min(1).refine(isValidSetIdString, {
+    message: "Set ID must be a positive integer (>= 1) or a non-numeric set identifier.",
+  }),
+  z.number().int().min(1),
+]);
 const RUNTIME_SPEC_ID_SCHEMA = z.union([z.number().int().min(1), z.string().regex(/^[1-9]\d*$/)]);
 
 const WHAT_IF_RUNTIME_SCHEMA = z
@@ -299,7 +318,13 @@ function normalizeSetTargetId(
   if (trimmed.length === 0) {
     throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be non-empty.`);
   }
-  return /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : trimmed;
+  if (SIGNED_INT_TEXT_RE.test(trimmed)) {
+    if (!POSITIVE_INT_TEXT_RE.test(trimmed)) {
+      throw new McpGuardError("POE2-INVALID-ARGS", `Parameter '${fieldName}' must be >= 1.`);
+    }
+    return Number.parseInt(trimmed, 10);
+  }
+  return trimmed;
 }
 
 function normalizeSpecTargetId(raw: string | number | undefined): number | undefined {

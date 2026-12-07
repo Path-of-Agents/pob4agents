@@ -421,7 +421,12 @@ export function resolveActiveSkillDetails(
 
     for (let ji = 0; ji < gems.length; ji += 1) {
       const gem = gems[ji];
-      if (gem === undefined || gem.enabled === false || gem.support === true) {
+      if (
+        gem === undefined ||
+        gem.enabled === false ||
+        gem.support === true ||
+        gem.isSupport === true
+      ) {
         continue;
       }
       const name = (readStringOr(gem, "name") || readStringOr(gem, "nameSpec")).trim();

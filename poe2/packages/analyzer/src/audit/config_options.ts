@@ -3,10 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   escapeRegExp,
+  extractLuaTableBody,
   isRecord,
+  luaTopLevelFields,
   matchingBraceEnd,
   readOptionalBoolean,
   readStringOr,
+  splitTopLevelLuaEntries,
   stripPobColorCodes,
 } from "@pob4agents/core";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
@@ -157,41 +160,48 @@ function matchStringOrListField(header: string, field: string): string[] {
   return out;
 }
 
+function extractConfigOptionsTableBody(source: string): string {
+  const byVar = extractLuaTableBody(source, "configSettings");
+  if (byVar !== null) {
+    return byVar;
+  }
+  const retMatch = /\breturn\s*\{/.exec(source);
+  if (retMatch !== null) {
+    const openIdx = retMatch.index + retMatch[0].length - 1;
+    const closeIdx = matchingBraceEnd(source, openIdx);
+    if (closeIdx > openIdx) {
+      return source.slice(openIdx + 1, closeIdx);
+    }
+  }
+  return source;
+}
+
 /**
  * Pure parser for PoB2 `Modules/ConfigOptions.lua`.
  * Extracts real native config switch metadata (`var`, `type`, `label`, `tooltip`,
  * and conditional gates `ifCond`/`ifEnemyCond`/`ifFlag`/`ifNode`/`ifSkill`/`ifMult`)
- * without executing Lua.
+ * without executing Lua, resilient to arbitrary field ordering inside each entry table.
  */
 export function parseConfigOptionsLuaText(source: string): NativeConfigOptionMeta[] {
   const out: NativeConfigOptionMeta[] = [];
   const seen = new Set<string>();
-  const varRe = /\{\s*var\s*=\s*"([^"]+)"/g;
-  let pos = 0;
+  const tableBody = extractConfigOptionsTableBody(source);
 
-  while (pos < source.length) {
-    varRe.lastIndex = pos;
-    const match = varRe.exec(source);
-    if (match === null || match[1] === undefined) {
-      break;
-    }
-    const varName = match[1].trim();
-    const openIdx = match.index;
-    const closeIdx = matchingBraceEnd(source, openIdx);
-    if (closeIdx <= openIdx) {
-      break;
-    }
-    pos = closeIdx + 1;
+  for (const block of splitTopLevelLuaEntries(tableBody)) {
+    const applyIdx = block.search(/\bapply\s*=\s*function\b/);
+    const header = applyIdx >= 0 ? block.slice(0, applyIdx) : block;
+    const headerTopFields = luaTopLevelFields(header);
+    const rawVar =
+      matchTopLevelStringField(headerTopFields, "var") ??
+      (applyIdx >= 0 ? matchTopLevelStringField(luaTopLevelFields(block), "var") : undefined);
+    const varName = rawVar?.trim() ?? "";
     if (varName.length === 0 || seen.has(varName)) {
       continue;
     }
-    const block = source.slice(openIdx + 1, closeIdx);
-    const applyIdx = block.search(/\bapply\s*=\s*function\b/);
-    const header = applyIdx >= 0 ? block.slice(0, applyIdx) : block;
 
-    const optType = matchTopLevelStringField(header, "type") ?? "check";
-    const label = matchTopLevelStringField(header, "label") ?? varName;
-    const tooltip = matchTopLevelStringField(header, "tooltip");
+    const optType = matchTopLevelStringField(headerTopFields, "type") ?? "check";
+    const label = matchTopLevelStringField(headerTopFields, "label") ?? varName;
+    const tooltip = matchTopLevelStringField(headerTopFields, "tooltip");
     const conditions = [
       ...matchStringOrListField(header, "ifCond"),
       ...matchStringOrListField(header, "ifEnemyCond"),
