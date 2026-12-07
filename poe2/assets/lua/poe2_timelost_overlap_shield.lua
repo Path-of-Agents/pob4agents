@@ -270,6 +270,29 @@ function M.create(resolve_tab_class)
 		return true
 	end
 
+	local function wrap_loaded_calcs()
+		if type(package) ~= "table" or type(package.loaded) ~= "table" then return end
+		for _, mod_key in ipairs({ "Modules.Calcs", "Modules/Calcs" }) do
+			local loaded = package.loaded[mod_key]
+			if type(loaded) == "table" then
+				wrap_calcs_table(loaded)
+			end
+		end
+	end
+
+	local function wrap_require()
+		if type(_G.require) ~= "function" or _G._pob2_2619_require_hooked then return end
+		local orig_require = _G.require
+		_G.require = function(modname, ...)
+			local res = orig_require(modname, ...)
+			if (modname == "Modules.Calcs" or modname == "Modules/Calcs") and type(res) == "table" then
+				wrap_calcs_table(res)
+			end
+			return res
+		end
+		_G._pob2_2619_require_hooked = true
+	end
+
 	local function wrap_calcs_tab_entries()
 		if type(resolve_tab_class) ~= "function" then return end
 		local cls = resolve_tab_class(CalcsTabClass, "calcsTab", "CalcsTab")
@@ -281,6 +304,7 @@ function M.create(resolve_tab_class)
 					if type(self) == "table" and type(self.calcs) == "table" then
 						wrap_calcs_table(self.calcs)
 					end
+					wrap_loaded_calcs()
 					return orig(self, ...)
 				end
 			end
@@ -298,10 +322,12 @@ function M.create(resolve_tab_class)
 		-- Keep exact 5-parameter arity expected by bridge.lua's startup check.
 		build.Init = function(self, dbFileName, buildName, buildXML, convertBuild, importLink)
 			st.triggeredCount = 0
+			wrap_loaded_calcs()
 			local res = orig_init(self, dbFileName, buildName, buildXML, convertBuild, importLink)
 			if type(self) == "table" and type(self.calcsTab) == "table" and type(self.calcsTab.calcs) == "table" then
 				wrap_calcs_table(self.calcsTab.calcs)
 			end
+			wrap_loaded_calcs()
 			return res
 		end
 		build._pob2_2619_build_init_hooked = true
@@ -310,6 +336,7 @@ function M.create(resolve_tab_class)
 	return {
 		wrap_calcs = wrap_calcs_table,
 		ensure_hooks = function()
+			wrap_require()
 			wrap_build_init()
 			wrap_calcs_tab_entries()
 			local b = H.get_build({ rebuild = false, optional = true })
@@ -319,6 +346,7 @@ function M.create(resolve_tab_class)
 			if type(_G.calcs) == "table" then
 				wrap_calcs_table(_G.calcs)
 			end
+			wrap_loaded_calcs()
 		end,
 		get_diagnostics = function()
 			return {

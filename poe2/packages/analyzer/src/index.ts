@@ -220,6 +220,7 @@ export {
   findNodesInRadius,
   JEWEL_RADIUS_SIZES,
   type JewelTradeQueryDescriptor,
+  normalizeJewelRadiusTierKey,
   parseTreeTopologyFromLua,
   type RuntimeTreeTopology,
   resolveJewelRadius,

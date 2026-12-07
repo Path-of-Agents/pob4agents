@@ -7,6 +7,7 @@ import {
   findNodesInRadius,
   inspectAllocatedTree,
   inspectEquippedItems,
+  normalizeJewelRadiusTierKey,
   resolveJewelRadius,
   topologyToTreeGraph,
 } from "@pob4agents/analyzer";
@@ -72,7 +73,7 @@ const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
 
 function resolveFromNothingRadiusOuter(topology: DiscoveredTopology, rawText: string): number {
   const m = JEWEL_RADIUS_LINE_RE.exec(rawText);
-  const tierKey = (m?.[1] ?? "small").trim().toLowerCase().replace(/\s+/g, "_");
+  const tierKey = normalizeJewelRadiusTierKey(m?.[1] ?? "small");
   return resolveJewelRadius(topology, tierKey, "small").outer;
 }
 

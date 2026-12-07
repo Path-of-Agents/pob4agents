@@ -387,4 +387,39 @@ describe("60-socket cluster jewel-radar path cost, Stage-2 family quota, and ove
       "expected 3-circle overlap to disappear when runtime radius shrinks below socket spacing",
     );
   });
+
+  it("handles non-finite topStage2 and maxHotspots boundaries safely", async () => {
+    const { topology, allocatedNodes } = buildSixtySocketClusterTopology(1.2);
+    const { transport } = createStatefulMockBridge({
+      treeVersion: "1_0",
+      allocatedNodes,
+    });
+
+    const nanReport = await scanSpecialJewelRadar(transport, {
+      topologyOverride: topology,
+      radiusTier: "large",
+      topStage2: Number.NaN,
+      maxHotspots: Number.NaN,
+    });
+    assert.equal(nanReport.stage2EvaluatedCount, 12);
+    assert.equal(nanReport.overlapHotspots.length, 5);
+
+    const infHotspots = await scanSpecialJewelRadar(transport, {
+      topologyOverride: topology,
+      families: ["Time-Lost"],
+      radiusTier: "large",
+      topStage2: Number.POSITIVE_INFINITY,
+      maxHotspots: Number.POSITIVE_INFINITY,
+    });
+    assert.equal(infHotspots.stage2EvaluatedCount, 12);
+    assert.equal(infHotspots.overlapHotspots.length, 5);
+
+    const zeroHotspots = await scanSpecialJewelRadar(transport, {
+      topologyOverride: topology,
+      families: ["Time-Lost"],
+      radiusTier: "large",
+      maxHotspots: 0,
+    });
+    assert.equal(zeroHotspots.overlapHotspots.length, 0);
+  });
 });

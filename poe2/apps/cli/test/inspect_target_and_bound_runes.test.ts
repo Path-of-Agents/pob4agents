@@ -18,6 +18,7 @@ import {
 import { readDaemonState, startDaemonServer } from "@pob4agents/pob2-cli";
 import { formatSummaryMarkdown } from "../src/cli/commands/builds/inspect_format.js";
 import { formatParetoMarkdown } from "../src/cli/commands/craft/rune_instill_helpers.js";
+import { parseRadiusTier } from "../src/daemon/handlers/analysis.js";
 import { discoverIndependentJumpRoots } from "../src/daemon/handlers/tree_optimize.js";
 import { captureCli } from "./support/cli.js";
 
@@ -578,6 +579,21 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
     assert.deepEqual(
       [...expandedRoots].sort((a, b) => a - b),
       [21784, 21785],
+    );
+
+    // Verify parseRadiusTier normalizes whitespace/hyphens and rejects unknown tiers with POE2-INVALID-ARGS.
+    assert.equal(parseRadiusTier(undefined), undefined);
+    assert.equal(parseRadiusTier("   "), undefined);
+    assert.equal(parseRadiusTier("Very Large"), "very_large");
+    assert.equal(parseRadiusTier("very-large"), "very_large");
+    assert.equal(parseRadiusTier("Ring-Large"), "ring_large");
+    assert.throws(
+      () => parseRadiusTier("unknown-tier\nwith-newline"),
+      (err: unknown) =>
+        isRecord(err) &&
+        err.code === "POE2-INVALID-ARGS" &&
+        typeof err.message === "string" &&
+        !err.message.includes("\n"),
     );
   });
 

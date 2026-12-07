@@ -89,7 +89,7 @@ const TIER_TO_POB_RADIUS_INDEX: Readonly<Record<string, number>> = {
   ring_massive: 12,
 };
 
-function normalizeRadiusTierKey(tier: string): string {
+export function normalizeJewelRadiusTierKey(tier: string): string {
   return tier
     .trim()
     .toLowerCase()
@@ -103,7 +103,7 @@ function lookupRuntimeJewelRadius(
   const radii = topology?.jewelRadii;
   if (radii !== undefined && radii.length > 0) {
     for (const entry of radii) {
-      if (normalizeRadiusTierKey(entry.label) === normKey) {
+      if (normalizeJewelRadiusTierKey(entry.label) === normKey) {
         return { outer: entry.effectiveOuter, inner: entry.effectiveInner };
       }
     }
@@ -143,7 +143,7 @@ export function resolveJewelRadius(
   tier: string,
   fallbackTier: keyof typeof JEWEL_RADIUS_SIZES = "large",
 ): ResolvedJewelRadius {
-  const normKey = normalizeRadiusTierKey(tier);
+  const normKey = normalizeJewelRadiusTierKey(tier);
   const live = lookupRuntimeJewelRadius(topology, normKey);
   if (live !== null) {
     return live;
@@ -152,7 +152,7 @@ export function resolveJewelRadius(
   if (offline !== undefined) {
     return offline;
   }
-  const fallbackKey = normalizeRadiusTierKey(String(fallbackTier));
+  const fallbackKey = normalizeJewelRadiusTierKey(String(fallbackTier));
   const liveFallback = lookupRuntimeJewelRadius(topology, fallbackKey);
   if (liveFallback !== null) {
     return liveFallback;
@@ -486,14 +486,9 @@ export function findNodesInRadius(
   return matched;
 }
 
-export function computeShortestPathHops(
-  topology: RuntimeTreeTopology,
-  startIds: readonly number[],
-  targetId: number,
-): number | null {
-  if (startIds.length === 0 || !topology.nodes.has(targetId)) {
-    return null;
-  }
+export type TopologyAdjacency = ReadonlyMap<number, ReadonlySet<number>>;
+
+export function buildTopologyAdjacency(topology: RuntimeTreeTopology): TopologyAdjacency {
   const adj = new Map<number, Set<number>>();
   for (const node of topology.nodes.values()) {
     let setA = adj.get(node.nodeId);
@@ -511,6 +506,19 @@ export function computeShortestPathHops(
       setB.add(node.nodeId);
     }
   }
+  return adj;
+}
+
+export function computeShortestPathHops(
+  topology: RuntimeTreeTopology,
+  startIds: readonly number[],
+  targetId: number,
+  precomputedAdjacency?: TopologyAdjacency,
+): number | null {
+  if (startIds.length === 0 || !topology.nodes.has(targetId)) {
+    return null;
+  }
+  const adj = precomputedAdjacency ?? buildTopologyAdjacency(topology);
 
   const visited = new Set<number>();
   const queue: Array<readonly [number, number]> = [];

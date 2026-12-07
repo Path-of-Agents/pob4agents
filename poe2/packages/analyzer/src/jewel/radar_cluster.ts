@@ -6,7 +6,28 @@ import {
   resolveJewelRadius,
   type TopologyNode,
 } from "./topology.js";
-import type { SpecialJewelFamily } from "./trade_descriptor.js";
+import {
+  buildSecurableJewelDescriptor,
+  type JewelTradeQueryDescriptor,
+  type SpecialJewelFamily,
+} from "./trade_descriptor.js";
+
+export interface Stage1Draft {
+  readonly jewelFamily: SpecialJewelFamily;
+  readonly socketNodeId: number | null;
+  readonly allocated?: boolean | undefined;
+  readonly pathCost?: number | null | undefined;
+  readonly anchorName?: string | undefined;
+  readonly radiusTier?: string | undefined;
+  readonly prefilterScore: number;
+  readonly affectedNodeCount: number;
+  readonly allocatedInRadiusCount: number;
+  readonly unallocatedNotablesInRadius: readonly string[];
+  readonly probeNodeIds: readonly number[];
+  readonly pathHopsFromStart?: number | undefined;
+  readonly notes: string;
+  readonly tradeQuery: JewelTradeQueryDescriptor;
+}
 
 export interface JewelOverlapHotspot {
   readonly socketNodeIds: readonly number[];
@@ -56,7 +77,7 @@ export function applySocketPathPenalty(
 export function selectStage2Indices<
   T extends { readonly jewelFamily: SpecialJewelFamily; readonly probeNodeIds: readonly number[] },
 >(drafts: readonly T[], topStage2: number): Set<number> {
-  const budget = Math.max(1, Math.trunc(topStage2));
+  const budget = Number.isFinite(topStage2) ? Math.max(1, Math.trunc(topStage2)) : 12;
   const byFamily = new Map<SpecialJewelFamily, number[]>();
   const eligibleOrder: number[] = [];
 
@@ -104,7 +125,7 @@ export function selectStage2Indices<
 export function selectBoundedCandidates<
   T extends { readonly jewelFamily: SpecialJewelFamily; readonly evaluatedInStage2: boolean },
 >(sortedCandidates: readonly T[], maxCandidates: number): T[] {
-  const cap = Math.max(1, Math.trunc(maxCandidates));
+  const cap = Number.isFinite(maxCandidates) ? Math.max(1, Math.trunc(maxCandidates)) : 24;
   if (sortedCandidates.length <= cap) {
     return [...sortedCandidates];
   }
@@ -154,7 +175,10 @@ export function computeOverlapHotspots(
   radiusTier: string,
   maxHotspots = DEFAULT_MAX_OVERLAP_HOTSPOTS,
 ): JewelOverlapHotspot[] {
-  if (topology.jewelSockets.length < 2 || maxHotspots <= 0) {
+  const limit = Number.isFinite(maxHotspots)
+    ? Math.max(0, Math.trunc(maxHotspots))
+    : DEFAULT_MAX_OVERLAP_HOTSPOTS;
+  if (topology.jewelSockets.length < 2 || limit <= 0) {
     return [];
   }
   const radSpec = resolveJewelRadius(topology, radiusTier);
@@ -253,5 +277,193 @@ export function computeOverlapHotspots(
       b.allocatedSocketCount - a.allocatedSocketCount ||
       compareSocketIdLists(a.socketNodeIds, b.socketNodeIds),
   );
-  return hotspots.slice(0, Math.max(0, Math.trunc(maxHotspots)));
+  return hotspots.slice(0, limit);
+}
+
+export function prefilterGlobalAndKeystoneJewels(
+  topology: RuntimeTreeTopology,
+  allocatedIds: ReadonlySet<number>,
+  families: ReadonlySet<SpecialJewelFamily>,
+  mainSkillName: string,
+  drafts: Stage1Draft[],
+): void {
+  const firstSocketId = topology.jewelSockets[0]?.nodeId ?? null;
+
+  if (families.has("From Nothing")) {
+    const ksRadius = resolveJewelRadius(topology, "small").outer;
+    for (const ks of topology.keystones) {
+      const near = findNodesInRadius(topology, ks.x, ks.y, ksRadius, 0);
+      const unallocNotables = near.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
+      if (unallocNotables.length === 0) continue;
+      const ksHash = ks.hash ?? String(ks.nodeId);
+      const anchorName = ks.name || `Keystone #${ks.nodeId}`;
+      drafts.push({
+        jewelFamily: "From Nothing",
+        socketNodeId: firstSocketId,
+        anchorName,
+        radiusTier: "small",
+        prefilterScore: roundTo(unallocNotables.length * 4.5, 2),
+        affectedNodeCount: near.length,
+        allocatedInRadiusCount: near.filter((n) => allocatedIds.has(n.nodeId)).length,
+        unallocatedNotablesInRadius: unallocNotables
+          .slice(0, 6)
+          .map((n) => n.name || String(n.nodeId)),
+        probeNodeIds: unallocNotables.slice(0, 3).map((n) => n.nodeId),
+        notes: `From Nothing (${ks.name || ks.nodeId}) unlocks ${unallocNotables.length} disconnected notable(s) without pathing.`,
+        tradeQuery: buildSecurableJewelDescriptor({
+          jewelFamily: "From Nothing",
+          jewelKind: "from_nothing",
+          uniqueName: "From Nothing",
+          baseType: "Diamond",
+          socketNodeId: firstSocketId,
+          anchorName,
+          keystoneHash: ksHash,
+          statMatchMode: "and",
+          queryMode: "special_builder",
+          statFilters: [
+            {
+              id: `explicit.stat_2422708892|${ksHash}`,
+              label: `Passives in radius of ${ks.name || ks.nodeId} can be Allocated without being connected`,
+            },
+          ],
+        }),
+      });
+    }
+  }
+
+  if (families.has("Megalomaniac")) {
+    const unallocNotables: TopologyNode[] = [];
+    for (const node of topology.nodes.values()) {
+      if (node.isNotable && !node.isAscendancy && !allocatedIds.has(node.nodeId)) {
+        unallocNotables.push(node);
+      }
+    }
+    const sampleNotables = unallocNotables.slice(0, 6);
+    if (sampleNotables.length > 0) {
+      const top3 = sampleNotables.slice(0, 3);
+      const hashes = top3.map((n) => n.hash ?? String(n.nodeId));
+      drafts.push({
+        jewelFamily: "Megalomaniac",
+        socketNodeId: firstSocketId,
+        prefilterScore: roundTo(sampleNotables.length * 3.0, 2),
+        affectedNodeCount: sampleNotables.length,
+        allocatedInRadiusCount: 0,
+        unallocatedNotablesInRadius: sampleNotables.map((n) => n.name || String(n.nodeId)),
+        probeNodeIds: top3.map((n) => n.nodeId),
+        notes:
+          "Megalomaniac queries strictly use `explicit.stat_2954116742|<notableHash>` (`explicit` domain, NEVER `enchant`!).",
+        tradeQuery: buildSecurableJewelDescriptor({
+          jewelFamily: "Megalomaniac",
+          jewelKind: "megalomaniac",
+          uniqueName: "Megalomaniac",
+          baseType: "Diamond",
+          socketNodeId: firstSocketId,
+          statMatchMode: "count",
+          minMatch: Math.min(2, hashes.length),
+          notableHashes: hashes,
+          queryMode: "special_builder",
+          statFilters: top3.map((n) => ({
+            id: `explicit.stat_2954116742|${n.hash ?? String(n.nodeId)}`,
+            label: `Allocates ${n.name || n.nodeId} (explicit domain)`,
+          })),
+        }),
+      });
+    }
+  }
+
+  if (families.has("Prism of Belief")) {
+    drafts.push({
+      jewelFamily: "Prism of Belief",
+      socketNodeId: firstSocketId,
+      anchorName: mainSkillName,
+      prefilterScore: 18.0,
+      affectedNodeCount: 1,
+      allocatedInRadiusCount: 0,
+      unallocatedNotablesInRadius: [],
+      probeNodeIds: [],
+      notes: `Prism of Belief (+1..+3 to Level of all ${mainSkillName} Skills) directly scales main skill gem level.`,
+      tradeQuery: buildSecurableJewelDescriptor({
+        jewelFamily: "Prism of Belief",
+        jewelKind: "prism_of_belief",
+        uniqueName: "Prism of Belief",
+        baseType: "Diamond",
+        socketNodeId: firstSocketId,
+        anchorName: mainSkillName,
+        statMatchMode: "and",
+        queryMode: "unique_base_only",
+        statFilters: [],
+      }),
+    });
+  }
+
+  if (families.has("Heart of the Well")) {
+    drafts.push({
+      jewelFamily: "Heart of the Well",
+      socketNodeId: firstSocketId,
+      prefilterScore: 14.0,
+      affectedNodeCount: 1,
+      allocatedInRadiusCount: 0,
+      unallocatedNotablesInRadius: [],
+      probeNodeIds: [],
+      notes:
+        "Heart of the Well provides multi-mod synergy combinations evaluated in any open jewel socket.",
+      tradeQuery: buildSecurableJewelDescriptor({
+        jewelFamily: "Heart of the Well",
+        jewelKind: "heart_of_the_well",
+        uniqueName: "Heart of the Well",
+        baseType: "Diamond",
+        socketNodeId: firstSocketId,
+        statMatchMode: "and",
+        queryMode: "unique_base_only",
+        statFilters: [],
+      }),
+    });
+  }
+
+  if (families.has("Flesh Crucible")) {
+    drafts.push({
+      jewelFamily: "Flesh Crucible",
+      socketNodeId: firstSocketId,
+      prefilterScore: 11.0,
+      affectedNodeCount: 1,
+      allocatedInRadiusCount: 0,
+      unallocatedNotablesInRadius: [],
+      probeNodeIds: [],
+      notes:
+        "Flesh Crucible grants a Keystone directly in a jewel socket; verify downside before equipping.",
+      tradeQuery: buildSecurableJewelDescriptor({
+        jewelFamily: "Flesh Crucible",
+        jewelKind: "flesh_crucible",
+        uniqueName: "Flesh Crucible",
+        baseType: "Diamond",
+        socketNodeId: firstSocketId,
+        statMatchMode: "and",
+        queryMode: "unique_base_only",
+        statFilters: [],
+      }),
+    });
+  }
+
+  if (families.has("Voices")) {
+    drafts.push({
+      jewelFamily: "Voices",
+      socketNodeId: firstSocketId,
+      prefilterScore: 8.0,
+      affectedNodeCount: topology.jewelSockets.length,
+      allocatedInRadiusCount: 0,
+      unallocatedNotablesInRadius: [],
+      probeNodeIds: [],
+      notes: `Voices multi-socket expansion audited against ${topology.jewelSockets.length} dynamically discovered runtime jewel socket(s).`,
+      tradeQuery: buildSecurableJewelDescriptor({
+        jewelFamily: "Voices",
+        jewelKind: "voices",
+        uniqueName: "Voices",
+        baseType: "Diamond",
+        socketNodeId: firstSocketId,
+        statMatchMode: "and",
+        queryMode: "unique_base_only",
+        statFilters: [],
+      }),
+    });
+  }
 }

@@ -42,7 +42,6 @@ import {
   Trade2AuthContextSchema,
   Trade2QueryBodySchema,
   Trade2StatI18nDocSchema,
-  type TreeTopologyPayload,
   TreeTopologyPayloadSchema,
   toJsonSchema,
   type UnsupportedModsAudit,
@@ -52,6 +51,7 @@ import {
   WhatIfOutputSchema,
 } from "@pob4agents/schema";
 import { z } from "zod";
+import type { TreeTopologyPayload } from "../src/tree_topology.js";
 
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type SameKeys<A, B> =

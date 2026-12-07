@@ -134,8 +134,10 @@ local function resolve_tree_and_version(params)
 	if (not req_ver or req_ver == cur_ver) and type(spec) == "table" and type(spec.tree) == "table" and type(spec.tree.nodes) == "table" then
 		return spec.tree, tostring(cur_ver or latestTreeVersion or "runtime"), true
 	end
-	local ver = req_ver or cur_ver or latestTreeVersion or "runtime"
-	local is_active = (cur_ver == nil or cur_ver == ver)
+	local base_ver = cur_ver
+		or (type(latestTreeVersion) == "string" and latestTreeVersion ~= "" and latestTreeVersion or nil)
+	local ver = req_ver or base_ver or "runtime"
+	local is_active = (base_ver == nil or base_ver == ver)
 	local m = type(launch) == "table" and launch.main or nil
 	if type(m) == "table" and type(m.tree) == "table" then
 		local cached_tree = m.tree[ver]
@@ -146,15 +148,15 @@ local function resolve_tree_and_version(params)
 	if type(m) == "table" and type(m.LoadTree) == "function" then
 		local ok, loaded = pcall(m.LoadTree, m, ver)
 		local restore_ok, restore_err = true, nil
-		if cur_ver ~= nil and cur_ver ~= ver then
-			restore_ok, restore_err = restore_jewel_radii(cur_ver)
+		if base_ver ~= nil and base_ver ~= ver then
+			restore_ok, restore_err = restore_jewel_radii(base_ver)
 		end
 		if not ok then
 			if not restore_ok then
 				error(
 					tostring(loaded)
 						.. "; failed to restore jewel radii for "
-						.. tostring(cur_ver)
+						.. tostring(base_ver)
 						.. ": "
 						.. tostring(restore_err),
 					0
@@ -165,7 +167,7 @@ local function resolve_tree_and_version(params)
 		if not restore_ok then
 			error(
 				"failed to restore jewel radii for "
-					.. tostring(cur_ver)
+					.. tostring(base_ver)
 					.. " after loading tree "
 					.. tostring(ver)
 					.. ": "

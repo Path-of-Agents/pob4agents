@@ -62,8 +62,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22365,
-      "sha256": "7976868d559e2d93406138d66c96697549235f74d9fa6dfb96220cba7cdaf792"
+      "bytes": 22486,
+      "sha256": "fbabc7e66af5ee9cb207483295bf63d3650d5c103182680fbc68966b4a71d2fc"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -87,8 +87,8 @@
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
-      "bytes": 10422,
-      "sha256": "fd25d0fae385aa1d54863e023cba10835a8c747f7f818a179edbc6e8b9d17c6f"
+      "bytes": 11265,
+      "sha256": "3b4b4fb4e2d33af7526a68a5f524242fb1c3bb0e36f0d035795271937862f5db"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",
@@ -107,8 +107,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 10274,
-      "sha256": "5f7972642381c588a306fe6faab6ba0653551b63ff0b252ec9c5601084e8107d"
+      "bytes": 10387,
+      "sha256": "ca1270447d4f421a46a92d7c012b310dfb11884e6d00fb26d6efdffe3ed89745"
     },
     {
       "file": "lua/unique_rank_kernel.lua",

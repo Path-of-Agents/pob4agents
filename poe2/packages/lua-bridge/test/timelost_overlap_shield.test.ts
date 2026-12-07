@@ -36,16 +36,111 @@ function resolveLiveEngineDir(): string {
   return "";
 }
 
-const MINIMAL_RANGER_XML = `<?xml version="1.0" encoding="UTF-8"?>
+const OVERLAPPING_WITCH_0_5_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
-  <Build level="90" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+  <Build level="90" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="2" ascendClassId="1" nodes="50459,13828,1140"/>
+    <Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="54447,4739,22419,18407,47555,53697,3041,19240,46358,30979,44733,1433,31238,48552,7960,15782,46628,44872,11248,21568,26196,23382,59093,4140,296,30959,31778,2344"/>
   </Tree>
-  <Skills activeSkillSet="1"/>
-  <Items activeItemSet="1"/>
-  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1">
+        <Gem nameSpec="Spark" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Test Wand
+Withered Wand
+Implicits: 0
++20 to Intelligence
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><Input name="enemyIsBoss" string="Pinnacle"/></ConfigSet></Config>
 </PathOfBuilding2>`;
+
+function linkOrCopyDir(src: string, dst: string): void {
+  try {
+    fs.symlinkSync(src, dst, process.platform === "win32" ? "junction" : "dir");
+  } catch {
+    fs.cpSync(src, dst, { recursive: true });
+  }
+}
+
+/**
+ * Stage a lightweight temp engine view where `PoE2/Modules/Data.lua` sets Very Large
+ * `outer = 3200` (effective `3840` with 1.2x multiplier) so real 0_5 regular sockets
+ * 7960 & 26196 naturally overlap on shared allocated Small (296/30959/31778) + Notable (2344)
+ * passives through real PassiveTree + ModParser (without tripping upstream Data.lua:650 clipping).
+ */
+function stageOverlappingRadiusEngine(fullEngineDir: string, dstEngineDir: string): void {
+  const srcGame = path.join(fullEngineDir, "PoE2");
+  const dstGame = path.join(dstEngineDir, "PoE2");
+  fs.mkdirSync(dstGame, { recursive: true });
+  for (const entry of fs.readdirSync(srcGame, { withFileTypes: true })) {
+    const srcPath = path.join(srcGame, entry.name);
+    const dstPath = path.join(dstGame, entry.name);
+    if (entry.name.toLowerCase() === "modules" && entry.isDirectory()) {
+      fs.mkdirSync(dstPath, { recursive: true });
+      for (const modEntry of fs.readdirSync(srcPath, { withFileTypes: true })) {
+        const mSrc = path.join(srcPath, modEntry.name);
+        const mDst = path.join(dstPath, modEntry.name);
+        if (modEntry.name.toLowerCase() === "data.lua" && modEntry.isFile()) {
+          const origData = fs.readFileSync(mSrc, "utf8");
+          const patchedData = origData.replace(
+            /\{\s*inner\s*=\s*0,\s*outer\s*=\s*1500,\s*col\s*=\s*"\^xC100FF",\s*label\s*=\s*"Very Large"\s*\}/,
+            '{ inner = 0, outer = 3200, col = "^xC100FF", label = "Very Large" }',
+          );
+          assert.notEqual(patchedData, origData, "expected Very Large jewelRadius in Data.lua");
+          fs.writeFileSync(mDst, patchedData, "utf8");
+        } else if (modEntry.isDirectory()) {
+          linkOrCopyDir(mSrc, mDst);
+        } else {
+          fs.copyFileSync(mSrc, mDst);
+        }
+      }
+      continue;
+    }
+    if (entry.isDirectory()) {
+      linkOrCopyDir(srcPath, dstPath);
+    } else {
+      fs.copyFileSync(srcPath, dstPath);
+    }
+  }
+  linkOrCopyDir(path.join(fullEngineDir, "Data"), path.join(dstEngineDir, "Data"));
+}
+
+function makeTimeLostJewelRaw(opts: {
+  readonly title: string;
+  readonly base: string;
+  readonly smallSpellPct: number;
+  readonly notableSpellPct: number;
+  readonly smallFireRes: number;
+}): string {
+  return [
+    "Rarity: RARE",
+    opts.title,
+    opts.base,
+    "Radius: Very Large",
+    "Implicits: 0",
+    "Upgrades Radius to Very Large",
+    `Small Passive Skills in Radius also grant ${opts.smallSpellPct}% increased Spell Damage`,
+    `Notable Passive Skills in Radius also grant ${opts.notableSpellPct}% increased Spell Damage`,
+    `Small Passive Skills in Radius also grant +${opts.smallFireRes}% to Fire Resistance`,
+  ].join("\n");
+}
+
+function readNumField(obj: unknown, key: string): number {
+  assert.equal(isRecord(obj), true, `expected record when reading ${key}`);
+  if (!isRecord(obj)) return 0;
+  const val = ownValue(obj, key);
+  assert.equal(typeof val === "number" && Number.isFinite(val), true, `expected finite ${key}`);
+  return typeof val === "number" ? val : 0;
+}
 
 function buildRealCalcSetupOverlapLua(luaDir: string): string {
   return `
@@ -433,42 +528,183 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
     }
   });
 
-  it("exposes timeLostOverlapShield in live BridgeClient get_engine_diagnostics", {
+  it("stacks 2 real ModParser-parsed overlapping Time-Lost jewels end-to-end across get_stats, direct_calc, eval_scenario_envelope, and stale jewelHash edits", {
     skip: !hasRealEngine,
   }, async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tl-bridge-"));
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tl-bridge-"));
+    const runtimeDir = path.join(tmpRoot, "runtime");
+    const stagedEngineDir = path.join(tmpRoot, "engine");
+    fs.mkdirSync(runtimeDir, { recursive: true });
+    stageOverlappingRadiusEngine(liveEngineDir, stagedEngineDir);
     const client = new BridgeClient({
-      engineDir: liveEngineDir,
+      engineDir: stagedEngineDir,
       runtimeDir,
-      slotName: "tl_diag",
+      slotName: "tl_e2e",
       startupTimeoutMs: 30_000,
     });
     try {
       await client.start();
       await client.call(
         "import_code",
-        { code: xmlToShareCode(MINIMAL_RANGER_XML), mode: "replace" },
+        { code: xmlToShareCode(OVERLAPPING_WITCH_0_5_XML), mode: "replace" },
         20_000,
       );
-      const diag = await client.call("get_engine_diagnostics", {}, 10_000);
-      const tlShield = ownValue(diag, "timeLostOverlapShield");
-      assert.equal(
-        isRecord(tlShield),
-        true,
-        "expected timeLostOverlapShield in get_engine_diagnostics",
+
+      // Baseline (0 Time-Lost jewels)
+      const stats0 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
+      const baseFireRes = readNumField(stats0, "FireResistTotal");
+      const baseDps = readNumField(stats0, "CombinedDPS");
+      assert.ok(baseDps > 0, `expected positive baseline Spark DPS, got ${baseDps}`);
+
+      // Equip ONLY Jewel 1 in socket 7960 to measure exact standalone delta1.
+      const jewel1Raw = makeTimeLostJewelRaw({
+        title: "Chrono Shard One",
+        base: "Time-Lost Sapphire",
+        smallSpellPct: 10,
+        notableSpellPct: 20,
+        smallFireRes: 4,
+      });
+      await client.call("add_item", { slotName: "Jewel 7960", raw: jewel1Raw }, 15_000);
+      const stats1 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
+      const fire1 = readNumField(stats1, "FireResistTotal");
+      const dps1 = readNumField(stats1, "CombinedDPS");
+      const delta1 = fire1 - baseFireRes;
+      assert.ok(
+        delta1 > 0,
+        `expected Jewel 1 to raise FireResistTotal (${fire1} > ${baseFireRes})`,
       );
+      assert.ok(dps1 > baseDps, `expected Jewel 1 to raise CombinedDPS (${dps1} > ${baseDps})`);
+
+      const env1Res = await client.callRaw("eval_scenario_envelope", {}, 20_000);
+      const env1Scenarios = ownValue(env1Res, "scenarios");
+      const env1PinDps = readNumField(
+        isRecord(env1Scenarios) ? ownValue(env1Scenarios, "PinnacleSustained") : undefined,
+        "combinedDps",
+      );
+      assert.ok(
+        Math.abs(env1PinDps - dps1) < 1e-2,
+        `expected 1-jewel eval_scenario_envelope PinnacleSustained DPS (${env1PinDps}) == get_stats (${dps1})`,
+      );
+
+      // Measure standalone Jewel 2 delta2 by unequipping Jewel 1 first, then re-equip both.
+      await client.call("unequip_slot", { slotName: "Jewel 7960" }, 15_000);
+      await client.call(
+        "add_item",
+        {
+          slotName: "Jewel 26196",
+          raw: makeTimeLostJewelRaw({
+            title: "Chrono Shard Two",
+            base: "Time-Lost Emerald",
+            smallSpellPct: 12,
+            notableSpellPct: 25,
+            smallFireRes: 6,
+          }),
+        },
+        15_000,
+      );
+      const statsOnly2 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
+      const delta2 = readNumField(statsOnly2, "FireResistTotal") - baseFireRes;
+      assert.ok(
+        delta2 >= 18,
+        `expected Jewel 2 standalone delta2 >= 18 across 3+ smalls, got ${delta2}`,
+      );
+
+      // Equip Jewel 1 alongside Jewel 2 (overlapping on shared smalls 296/30959/31778 + shared notable 2344).
+      await client.call("add_item", { slotName: "Jewel 7960", raw: jewel1Raw }, 15_000);
+      const stats2 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
+      const fire2 = readNumField(stats2, "FireResistTotal");
+      const dps2 = readNumField(stats2, "CombinedDPS");
+      // Exact additive equality proves neither jewel was swallowed nor double-counted.
+      assert.equal(
+        fire2,
+        baseFireRes + delta1 + delta2,
+        `expected exact additive FireResistTotal (${baseFireRes} + ${delta1} + ${delta2}), got ${fire2}`,
+      );
+      assert.ok(
+        dps2 > dps1,
+        `expected overlapping Jewel 2 to strictly increase CombinedDPS (${dps2} > ${dps1})`,
+      );
+
+      const diag2 = await client.call("get_engine_diagnostics", {}, 10_000);
+      const tlShield = ownValue(diag2, "timeLostOverlapShield");
+      assert.equal(isRecord(tlShield), true, "expected timeLostOverlapShield in diagnostics");
       if (isRecord(tlShield)) {
-        assert.equal(typeof ownValue(tlShield, "installed"), "boolean");
-        assert.equal(typeof ownValue(tlShield, "nativeFixed"), "boolean");
-        assert.equal(typeof ownValue(tlShield, "triggeredCount"), "number");
-        assert.equal(
-          ownValue(tlShield, "installed") === true || ownValue(tlShield, "nativeFixed") === true,
-          true,
-        );
+        const installed = ownValue(tlShield, "installed");
+        const nativeFixed = ownValue(tlShield, "nativeFixed");
+        const triggeredCount = readNumField(tlShield, "triggeredCount");
+        assert.equal(installed === true || nativeFixed === true, true);
+        if (installed === true) {
+          assert.ok(
+            triggeredCount > 0,
+            `expected triggeredCount > 0 on overlapping Time-Lost build, got ${triggeredCount}`,
+          );
+        }
       }
+
+      // direct_calc and eval_scenario_envelope (which uses package.loaded["Modules.Calcs"]) must agree with get_stats.
+      const direct2 = ownValue(await client.call("direct_calc", {}, 15_000), "stats");
+      assert.ok(
+        Math.abs(readNumField(direct2, "CombinedDPS") - dps2) < 1e-2,
+        "expected direct_calc CombinedDPS to match get_stats with 2 overlapping Time-Lost jewels",
+      );
+      assert.equal(readNumField(direct2, "FireResistTotal"), fire2);
+
+      const env2Res = await client.callRaw("eval_scenario_envelope", {}, 20_000);
+      const env2Scenarios = ownValue(env2Res, "scenarios");
+      const env2PinDps = readNumField(
+        isRecord(env2Scenarios) ? ownValue(env2Scenarios, "PinnacleSustained") : undefined,
+        "combinedDps",
+      );
+      assert.ok(
+        Math.abs(env2PinDps - dps2) < 1e-2,
+        `expected 2-jewel eval_scenario_envelope PinnacleSustained DPS (${env2PinDps}) == get_stats (${dps2})`,
+      );
+      assert.ok(
+        env2PinDps > env1PinDps,
+        `expected eval_scenario_envelope PinnacleSustained DPS to increase with overlapping Jewel 2 (${env2PinDps} > ${env1PinDps})`,
+      );
+
+      // Mutate Jewel 2 in-place to verify ensure_cache_fresh invalidates stale jewelHash and recalculates.
+      await client.call(
+        "add_item",
+        {
+          slotName: "Jewel 26196",
+          raw: makeTimeLostJewelRaw({
+            title: "Chrono Shard Two Upgraded",
+            base: "Time-Lost Emerald",
+            smallSpellPct: 24,
+            notableSpellPct: 50,
+            smallFireRes: 11,
+          }),
+        },
+        15_000,
+      );
+      const stats3 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
+      const fire3 = readNumField(stats3, "FireResistTotal");
+      const dps3 = readNumField(stats3, "CombinedDPS");
+      const expectedDelta2Upgraded = (delta2 / 6) * 11;
+      assert.equal(
+        fire3,
+        baseFireRes + delta1 + expectedDelta2Upgraded,
+        `expected exact stale jewelHash refresh FireResistTotal (${baseFireRes + delta1 + expectedDelta2Upgraded}), got ${fire3}`,
+      );
+      assert.ok(
+        dps3 > dps2,
+        `expected stale jewelHash refresh to increase CombinedDPS (${dps3} > ${dps2})`,
+      );
+      const env3Res = await client.callRaw("eval_scenario_envelope", {}, 20_000);
+      const env3Scenarios = ownValue(env3Res, "scenarios");
+      const env3PinDps = readNumField(
+        isRecord(env3Scenarios) ? ownValue(env3Scenarios, "PinnacleSustained") : undefined,
+        "combinedDps",
+      );
+      assert.ok(
+        Math.abs(env3PinDps - dps3) < 1e-2,
+        `expected updated eval_scenario_envelope PinnacleSustained DPS (${env3PinDps}) == get_stats (${dps3})`,
+      );
     } finally {
       await client.close();
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
+      fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
   });
 });
