@@ -221,6 +221,8 @@ export {
   JEWEL_RADIUS_SIZES,
   type JewelTradeQueryDescriptor,
   parseTreeTopologyFromLua,
+  type RuntimeTreeTopology,
+  resolveJewelRadius,
   SPECIAL_JEWEL_FAMILIES,
   type SpecialJewelFamily,
   scanSpecialJewelRadar,

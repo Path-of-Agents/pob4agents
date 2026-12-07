@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, ownValue, readStringOr } from "@pob4agents/core";
+import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -14,8 +14,9 @@ import {
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
   findNodesInRadius,
-  JEWEL_RADIUS_SIZES,
+  type JEWEL_RADIUS_SIZES,
   type RuntimeTreeTopology,
+  resolveJewelRadius,
   type TopologyNode,
 } from "./topology.js";
 import {
@@ -34,6 +35,7 @@ export {
   loadTreeTopologyFromEngineDir,
   parseTreeTopologyFromLua,
   type RuntimeTreeTopology,
+  resolveJewelRadius,
   type TopologyNode,
 } from "./topology.js";
 export {
@@ -118,7 +120,7 @@ function prefilterRadiusSockets(
   radiusTier: string,
   drafts: Stage1Draft[],
 ): void {
-  const radSpec = ownValue(JEWEL_RADIUS_SIZES, radiusTier) ?? { outer: 1560, inner: 0 };
+  const radSpec = resolveJewelRadius(topology, radiusTier);
   const radiusOpt = radiusTierToTradeOption(radiusTier);
 
   for (const sock of topology.jewelSockets) {
@@ -198,7 +200,7 @@ function prefilterRadiusSockets(
     }
 
     if (families.has("Controlled Metamorphosis")) {
-      const ringSpec = JEWEL_RADIUS_SIZES.ring_large ?? { outer: 1860, inner: 1500 };
+      const ringSpec = resolveJewelRadius(topology, "ring_large");
       const ringNodes = findNodesInRadius(topology, sock.x, sock.y, ringSpec.outer, ringSpec.inner);
       const ringNotables = ringNodes.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
       if (ringNotables.length > 0) {
@@ -270,7 +272,7 @@ function prefilterGlobalAndKeystoneJewels(
   const firstSocketId = topology.jewelSockets[0]?.nodeId ?? null;
 
   if (families.has("From Nothing")) {
-    const ksRadius = JEWEL_RADIUS_SIZES.small?.outer ?? 1200;
+    const ksRadius = resolveJewelRadius(topology, "small").outer;
     for (const ks of topology.keystones) {
       const near = findNodesInRadius(topology, ks.x, ks.y, ksRadius, 0);
       const unallocNotables = near.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));

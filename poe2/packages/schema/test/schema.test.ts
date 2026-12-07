@@ -17,6 +17,8 @@ import {
   ERROR_CODES,
   ErrorEnvelopeSchema,
   exportAllJsonSchemas,
+  type JewelRadiusTier,
+  JewelRadiusTierSchema,
   LoadOutputSchema,
   MechanicsFactsDocSchema,
   QuestSpectreCatalogSchema,
@@ -40,6 +42,8 @@ import {
   Trade2AuthContextSchema,
   Trade2QueryBodySchema,
   Trade2StatI18nDocSchema,
+  type TreeTopologyPayload,
+  TreeTopologyPayloadSchema,
   toJsonSchema,
   type UnsupportedModsAudit,
   UnsupportedModsAuditSchema,
@@ -73,6 +77,11 @@ const redTextTypesMatch: readonly true[] = [
   true satisfies Same<RedTextModEntry, z.infer<typeof RedTextModEntrySchema>>,
   true satisfies Same<RedTextGateSummary, z.infer<typeof RedTextGateSummarySchema>>,
   true satisfies Same<UnsupportedModsAudit, z.infer<typeof UnsupportedModsAuditSchema>>,
+];
+
+const treeTopologyTypesMatch: readonly true[] = [
+  true satisfies Same<JewelRadiusTier, z.infer<typeof JewelRadiusTierSchema>>,
+  true satisfies Same<TreeTopologyPayload, z.infer<typeof TreeTopologyPayloadSchema>>,
 ];
 
 describe("@pob4agents/schema", () => {
@@ -739,5 +748,62 @@ describe("@pob4agents/schema", () => {
     });
     assert.equal(hypoWhatIf.hypothetical, true);
     assert.equal(hypoWhatIf.label, "[用户假设推演，非 PoB2 原生实算]");
+  });
+
+  it("validates strict TreeTopologyPayloadSchema with runtime jewelRadii and maxJewelRadius", () => {
+    assert.equal(treeTopologyTypesMatch.length, 2);
+    const samplePayload: TreeTopologyPayload = {
+      game: "poe2",
+      treeVersion: "0_5",
+      nodeCount: 1,
+      nodes: [
+        {
+          id: 46882,
+          name: "Jewel Socket",
+          type: "Socket",
+          x: 100,
+          y: -200,
+          isJewelSocket: true,
+          isKeystone: false,
+          isNotable: false,
+          isClassStart: false,
+          isAscendancyStart: false,
+          isAscendancy: false,
+          group: 12,
+          stats: [],
+          neighbors: [101],
+        },
+      ],
+      jewelRadii: [
+        {
+          index: 1,
+          label: "Small",
+          inner: 0,
+          outer: 1000,
+          effectiveInner: 0,
+          effectiveOuter: 1200,
+        },
+      ],
+      maxJewelRadius: 1200,
+    };
+
+    const parsed = TreeTopologyPayloadSchema.parse(samplePayload);
+    assert.deepEqual(parsed, samplePayload);
+    assert.equal(
+      TreeTopologyPayloadSchema.safeParse({ ...samplePayload, rogueField: true }).success,
+      false,
+    );
+    assert.equal(
+      JewelRadiusTierSchema.safeParse({
+        index: 1,
+        label: "Small",
+        inner: 0,
+        outer: 1000,
+        effectiveInner: 0,
+        effectiveOuter: 1200,
+        unexpected: 1,
+      }).success,
+      false,
+    );
   });
 });

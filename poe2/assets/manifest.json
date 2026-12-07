@@ -102,8 +102,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 7080,
-      "sha256": "1b4ad0bc272ed001dda332b5630cdca7486dfbe6f905460905a6468edde3d2fc"
+      "bytes": 10274,
+      "sha256": "5f7972642381c588a306fe6faab6ba0653551b63ff0b252ec9c5601084e8107d"
     },
     {
       "file": "lua/unique_rank_kernel.lua",

@@ -4,11 +4,14 @@ import fs from "node:fs";
 import {
   extractLuaTableBody,
   forEachLuaIdBlock,
+  ownValue,
   parseLuaIntTable,
   readBooleanOr,
+  readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
 import { findTreeLua, parseJewelSlotsFromLua, readTreeLuaNodes } from "@pob4agents/lua-bridge";
+import { type JewelRadiusTier, JewelRadiusTierSchema } from "@pob4agents/schema";
 import {
   type AnalyzerWorker,
   readFiniteNumber,
@@ -44,21 +47,149 @@ export interface RuntimeTreeTopology {
   readonly jewelSockets: readonly TopologyNode[];
   readonly keystones: readonly TopologyNode[];
   readonly classStartNodeIds: readonly number[];
+  readonly jewelRadii?: readonly JewelRadiusTier[] | undefined;
+  readonly maxJewelRadius?: number | undefined;
 }
 
-// PoE2 engine effective radii: Modules/Data.lua:657-673 * Data/Misc.lua:36 (PassiveTreeJewelDistanceMultiplier = 1.2).
-export const JEWEL_RADIUS_SIZES: Readonly<
-  Record<string, { readonly outer: number; readonly inner: number }>
-> = {
+export interface ResolvedJewelRadius {
+  readonly outer: number;
+  readonly inner: number;
+}
+
+// PoE2 engine effective radii: Modules/Data.lua:657-673 * Data/Misc.lua:36 (PassiveTreeJewelDistanceMultiplier = 1.2),
+// with ring index mapping from Modules/ModParser.lua:5512-5527. Used only as offline fallback when runtime jewelRadii are unavailable.
+export const JEWEL_RADIUS_SIZES: Readonly<Record<string, ResolvedJewelRadius>> = {
   small: { outer: 1200, inner: 0 },
   medium: { outer: 1380, inner: 0 },
   large: { outer: 1560, inner: 0 },
   very_large: { outer: 1800, inner: 0 },
   massive: { outer: 2520, inner: 0 },
-  ring_medium: { outer: 1320, inner: 960 },
-  ring_large: { outer: 1860, inner: 1500 },
+  ring_very_small: { outer: 1140, inner: 780 },
+  ring_small: { outer: 1320, inner: 960 },
+  ring_medium_small: { outer: 1500, inner: 1140 },
+  ring_medium: { outer: 1680, inner: 1320 },
+  ring_medium_large: { outer: 1860, inner: 1500 },
+  ring_large: { outer: 2040, inner: 1680 },
+  ring_very_large: { outer: 2340, inner: 1980 },
   ring_massive: { outer: 2520, inner: 2160 },
 } as const;
+
+const TIER_TO_POB_RADIUS_INDEX: Readonly<Record<string, number>> = {
+  small: 1,
+  medium: 2,
+  large: 3,
+  very_large: 4,
+  ring_very_small: 5,
+  ring_small: 6,
+  ring_medium_small: 7,
+  ring_medium: 8,
+  ring_medium_large: 9,
+  ring_large: 10,
+  ring_very_large: 11,
+  ring_massive: 12,
+};
+
+function normalizeRadiusTierKey(tier: string): string {
+  return tier
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+}
+
+function lookupRuntimeJewelRadius(
+  topology: Pick<RuntimeTreeTopology, "jewelRadii" | "maxJewelRadius"> | undefined,
+  normKey: string,
+): ResolvedJewelRadius | null {
+  const radii = topology?.jewelRadii;
+  if (radii !== undefined && radii.length > 0) {
+    for (const entry of radii) {
+      if (normalizeRadiusTierKey(entry.label) === normKey) {
+        return { outer: entry.effectiveOuter, inner: entry.effectiveInner };
+      }
+    }
+    if (normKey === "massive") {
+      const maxOuter =
+        topology?.maxJewelRadius !== undefined &&
+        Number.isFinite(topology.maxJewelRadius) &&
+        topology.maxJewelRadius > 0
+          ? topology.maxJewelRadius
+          : Math.max(...radii.map((r) => r.effectiveOuter));
+      return { outer: maxOuter, inner: 0 };
+    }
+    const idx = ownValue(TIER_TO_POB_RADIUS_INDEX, normKey);
+    if (idx !== undefined) {
+      const byIndex = radii.find((entry) => entry.index === idx);
+      if (byIndex !== undefined) {
+        return { outer: byIndex.effectiveOuter, inner: byIndex.effectiveInner };
+      }
+    }
+  } else if (
+    normKey === "massive" &&
+    topology?.maxJewelRadius !== undefined &&
+    Number.isFinite(topology.maxJewelRadius) &&
+    topology.maxJewelRadius > 0
+  ) {
+    return { outer: topology.maxJewelRadius, inner: 0 };
+  }
+  return null;
+}
+
+/**
+ * Resolve effective jewel outer/inner radius for `tier`, preferring live engine `topology.jewelRadii`
+ * and falling back to static `JEWEL_RADIUS_SIZES` only for offline `tree.lua` topologies.
+ */
+export function resolveJewelRadius(
+  topology: Pick<RuntimeTreeTopology, "jewelRadii" | "maxJewelRadius"> | undefined,
+  tier: string,
+  fallbackTier: keyof typeof JEWEL_RADIUS_SIZES = "large",
+): ResolvedJewelRadius {
+  const normKey = normalizeRadiusTierKey(tier);
+  const live = lookupRuntimeJewelRadius(topology, normKey);
+  if (live !== null) {
+    return live;
+  }
+  const offline = ownValue(JEWEL_RADIUS_SIZES, normKey);
+  if (offline !== undefined) {
+    return offline;
+  }
+  const fallbackKey = normalizeRadiusTierKey(String(fallbackTier));
+  const liveFallback = lookupRuntimeJewelRadius(topology, fallbackKey);
+  if (liveFallback !== null) {
+    return liveFallback;
+  }
+  return (
+    ownValue(JEWEL_RADIUS_SIZES, fallbackKey) ??
+    ownValue(JEWEL_RADIUS_SIZES, "large") ?? { outer: 1560, inner: 0 }
+  );
+}
+
+function parseRuntimeJewelRadii(res: Readonly<Record<string, unknown>>): {
+  readonly jewelRadii?: readonly JewelRadiusTier[];
+  readonly maxJewelRadius?: number;
+} {
+  const rawRadii = ownValue(res, "jewelRadii");
+  const parsed: JewelRadiusTier[] = [];
+  if (Array.isArray(rawRadii)) {
+    for (const item of rawRadii) {
+      const checked = JewelRadiusTierSchema.safeParse(item);
+      if (checked.success) {
+        parsed.push(checked.data);
+      }
+    }
+  }
+  const rawMax = readOptionalNumber(res, "maxJewelRadius");
+  const computedMax = parsed.length > 0 ? Math.max(...parsed.map((r) => r.effectiveOuter)) : 0;
+  const maxJewelRadius =
+    rawMax !== undefined && Number.isFinite(rawMax) && rawMax > 0
+      ? Math.max(rawMax, computedMax)
+      : computedMax > 0
+        ? computedMax
+        : undefined;
+  return {
+    ...(parsed.length > 0 ? { jewelRadii: parsed } : {}),
+    ...(maxJewelRadius !== undefined ? { maxJewelRadius } : {}),
+  };
+}
 
 const NUM_FIELD = (field: string): RegExp =>
   new RegExp(`(?:\\[\\s*"${field}"\\s*\\]|\\b${field}\\b)\\s*=\\s*(-?\\d+(?:\\.\\d+)?)`);
@@ -300,6 +431,7 @@ export async function discoverRuntimeTreeTopology(
         jewelSockets.sort((a, b) => a.nodeId - b.nodeId);
         keystones.sort((a, b) => a.nodeId - b.nodeId);
         classStartNodeIds.sort((a, b) => a - b);
+        const runtimeRadii = parseRuntimeJewelRadii(res);
         return {
           source: "bridge_runtime",
           treeVersion: readStringOr(res, "treeVersion") || options.treeVersion || "runtime",
@@ -307,6 +439,7 @@ export async function discoverRuntimeTreeTopology(
           jewelSockets,
           keystones,
           classStartNodeIds,
+          ...runtimeRadii,
         };
       }
     } catch {
