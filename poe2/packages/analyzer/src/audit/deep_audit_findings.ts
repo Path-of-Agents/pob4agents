@@ -37,11 +37,17 @@ export function isWeGameImportedNotes(notesText: string | undefined): boolean {
   );
 }
 
+function formatWhatIfTargetSlot(rawTarget: string | undefined): string {
+  const trimmed = rawTarget?.trim() ?? "";
+  return trimmed.length > 0 && /^[a-zA-Z0-9._-]+$/.test(trimmed) ? trimmed : "main";
+}
+
 function buildCampaignSpiritQuestGuidance(
   questRewards: CampaignQuestRewardsAudit,
   context: {
     readonly isWeGameImport?: boolean | undefined;
     readonly charLevel?: number | undefined;
+    readonly target?: string | undefined;
   },
 ): { readonly note: string; readonly command: string; readonly keys: readonly string[] } | null {
   if (questRewards.missingSpiritTotal <= 0) {
@@ -63,7 +69,8 @@ function buildCampaignSpiritQuestGuidance(
   for (const key of spiritKeys) {
     configVars[key] = true;
   }
-  const command = `pob2 what-if apply --spec '${JSON.stringify({ configVars })}' --apply`;
+  const targetSlot = formatWhatIfTargetSlot(context.target);
+  const command = `pob2 what-if apply --target ${targetSlot} --spec '${JSON.stringify({ configVars })}' --apply`;
   const sourceLead = isWeGame
     ? "WeGame 导入未导出主线任务奖励"
     : `终局角色（Lv${charLevel}）未勾选主线精魂奖励`;
@@ -403,6 +410,7 @@ export function appendExtensionFindings(
   buildContext: {
     readonly isWeGameImport?: boolean | undefined;
     readonly charLevel?: number | undefined;
+    readonly target?: string | undefined;
   } = {},
 ): void {
   for (const iss of resAudit.issues) {

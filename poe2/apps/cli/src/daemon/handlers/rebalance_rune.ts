@@ -89,7 +89,7 @@ function parseCandidateBundles(raw: unknown): CraftSlotCandidateBundle[] {
 function extractCampaignSpiritFlags(
   configPayload: Readonly<Record<string, unknown>>,
   isWeGameImport: boolean,
-  charLevel: number,
+  charLevel: number | undefined,
   engineDir?: string | undefined,
 ): Readonly<Record<string, boolean>> {
   const rawValues = new Map<string, unknown>();
@@ -115,7 +115,7 @@ function extractCampaignSpiritFlags(
   }
 
   const hasExplicitQuestState = CAMPAIGN_SPIRIT_QUESTS.some(([varName]) => rawValues.has(varName));
-  if (!hasExplicitQuestState && !(isWeGameImport && charLevel >= 65)) {
+  if (!hasExplicitQuestState && !(isWeGameImport && charLevel !== undefined && charLevel >= 65)) {
     return {};
   }
 
@@ -222,7 +222,7 @@ async function handleLiveSpiritRpc(
   host: DaemonRpcHost,
   params: Readonly<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
-  const target = readNonBlankString(params, "target");
+  const target = normalizeSlotName(readNonBlankString(params, "target"));
   host.requireLoadedSlot(target);
   const metric = readNonBlankString(params, "metric") ?? "CombinedDPS";
   const fullRepack = readOptionalBoolean(params, "full_repack") === true;
@@ -234,10 +234,12 @@ async function handleLiveSpiritRpc(
     const rawStats = isRecord(statsRes.stats) ? statsRes.stats : {};
     const skills = await inspectSkillGroups(worker).catch(() => null);
     let configPayload: Record<string, unknown> = {};
+    let configReadOk = false;
     try {
       const cfgRes = await worker.call("list_config", {});
       if (isRecord(cfgRes)) {
         configPayload = cfgRes;
+        configReadOk = true;
       }
     } catch {
       configPayload = {};
@@ -252,7 +254,8 @@ async function handleLiveSpiritRpc(
     const isWeGameImport =
       notesText.includes("WeGame PoE2 CN Import") ||
       notesText.includes("WeGame does not export skill weapon-set bindings");
-    const charLevel = readOptionalNumber(info, "level") ?? 90;
+    const rawLevel = readOptionalNumber(info, "level");
+    const charLevel = rawLevel !== undefined && rawLevel > 0 ? rawLevel : undefined;
     let breakdownProbeOk = true;
     let breakdownRes: Record<string, unknown> = {};
     try {
@@ -266,7 +269,7 @@ async function handleLiveSpiritRpc(
       breakdownProbeOk = false;
     }
     const snap = statSnapshotFromPobStats(rawStats, {
-      level: readOptionalNumber(info, "level") ?? 90,
+      level: charLevel ?? 90,
       ascendancy: readNonBlankString(info, "ascendClassName") ?? "",
     });
 
@@ -326,21 +329,22 @@ async function handleLiveSpiritRpc(
       ? buildDeficitOptionsFromReservations(currentReservations, duplicateFreeGroups)
       : [];
     const packOptions = breakdownDegraded ? [] : compatible;
-    const spiritConfigFlags = extractCampaignSpiritFlags(
-      configPayload,
-      isWeGameImport,
-      charLevel,
-      host.engineDir,
-    );
+    const spiritConfigFlags = configReadOk
+      ? extractCampaignSpiritFlags(configPayload, isWeGameImport, charLevel, host.engineDir)
+      : {};
     const plan = solveSpiritPlan({
       mode: isDeficit ? "deficit" : "pack",
       targetSpirit: isDeficit ? deficit : budgetForPack,
       options: isDeficit ? deficitOptions : packOptions,
       configFlags: spiritConfigFlags,
     });
+    const safeTarget = /^[a-zA-Z0-9._-]+$/.test(target) ? target : "main";
     const missingSpiritCommand =
-      plan.missingCampaignSpirit.length > 0 && (isWeGameImport || charLevel >= 65)
-        ? `pob2 what-if apply --spec '${JSON.stringify({
+      configReadOk &&
+      plan.missingCampaignSpirit.length > 0 &&
+      charLevel !== undefined &&
+      charLevel >= 65
+        ? `pob2 what-if apply --target ${safeTarget} --spec '${JSON.stringify({
             configVars: Object.fromEntries(
               plan.missingCampaignSpirit.map((q) => [q.configVar, true] as const),
             ),
@@ -380,7 +384,7 @@ async function handleLiveSpiritRpc(
       ...(unaccountedSpirit !== 0 ? { unaccountedSpirit } : {}),
       ...(isWeGameImport ? { isWeGameImport: true } : {}),
       ...(missingSpiritCommand !== undefined ? { missingSpiritCommand } : {}),
-      charLevel,
+      ...(charLevel !== undefined ? { charLevel } : {}),
       mana,
       life,
       energyShield,

@@ -345,7 +345,9 @@ function ingestItems(
       parseFailure: "extra",
     });
     const untranslatedPriority = b.sourceKind === "unique_item" ? 4 : 5;
-    recordEntry(buckets, entry, untranslatedPriority);
+    const dedupLines = sortedLines.map(normalizeRedTextLine).join("\n");
+    const cjkDedupKey = `untranslated\0${b.slot.toLowerCase()}\0${b.sourceName.toLowerCase()}\0${dedupLines}`;
+    recordEntry(buckets, entry, untranslatedPriority, cjkDedupKey);
   }
 }
 

@@ -271,6 +271,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         chaosFloor: readOptionalNumber(params, "chaos_floor"),
         engineDir: host.engineDir,
         allRed: readOptionalBoolean(params, "all_red"),
+        target,
       });
       const probeDegraded = res.warnings.some((w) => w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX));
       if (probeDegraded) {
@@ -308,6 +309,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         engineDir: host.engineDir,
         allRed: readOptionalBoolean(params, "all_red"),
         full: readOptionalBoolean(params, "full") === true,
+        target,
       });
       const probeDegraded = res.audit.warnings.some((w) =>
         w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX),

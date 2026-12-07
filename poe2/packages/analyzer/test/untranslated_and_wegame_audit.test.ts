@@ -227,6 +227,87 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
     assert.ok(demotedCjk.every((e) => e.demotedFromCore === true));
   });
 
+  it("avoids false positives on speed/extra-ES/flask-charge/ailment/movement lines and classifies skill gem level lines", () => {
+    const cases: ReadonlyArray<{
+      readonly line: string;
+      readonly expectedStats: readonly string[];
+      readonly expectedDims: readonly string[];
+    }> = [
+      { line: "攻击速度提高 12%", expectedStats: ["速度"], expectedDims: ["dps"] },
+      {
+        line: "获得相当于最大生命 5% 的额外能量护盾",
+        expectedStats: ["生命", "能量护盾"],
+        expectedDims: ["ehp"],
+      },
+      { line: "药剂每秒充能 +0.15", expectedStats: ["药剂"], expectedDims: ["mechanics"] },
+      { line: "冰冻累积提高 30%", expectedStats: ["异常状态"], expectedDims: ["mechanics"] },
+      { line: "移动速度提高 20%", expectedStats: ["移动"], expectedDims: ["mechanics"] },
+      { line: "所有技能石等级 +2", expectedStats: ["技能等级"], expectedDims: ["mechanics"] },
+    ];
+    for (const tc of cases) {
+      const res = triageRedTextProbe({
+        items: [
+          {
+            slot: "Amulet",
+            itemId: 50,
+            itemName: "Sample Item",
+            rarity: "RARE",
+            inWeaponSetActive: true,
+            line: tc.line,
+          },
+        ],
+      });
+      assert.equal(res.coreSuspects.length, 1, tc.line);
+      assert.deepEqual(res.coreSuspects[0]?.suspectedAffectedStats, tc.expectedStats, tc.line);
+      assert.deepEqual(res.coreSuspects[0]?.affectedDimensions, tc.expectedDims, tc.line);
+    }
+  });
+
+  it("preserves both same-named rings when they share the first sorted untranslated line but differ on other lines", () => {
+    const res = triageRedTextProbe({
+      items: [
+        {
+          slot: "Ring 1",
+          itemId: 61,
+          itemName: "Prismatic Ring",
+          rarity: "RARE",
+          inWeaponSetActive: true,
+          line: "全元素抗性 +10%",
+        },
+        {
+          slot: "Ring 1",
+          itemId: 61,
+          itemName: "Prismatic Ring",
+          rarity: "RARE",
+          inWeaponSetActive: true,
+          line: "生命上限 +50",
+        },
+        {
+          slot: "Ring 2",
+          itemId: 62,
+          itemName: "Prismatic Ring",
+          rarity: "RARE",
+          inWeaponSetActive: true,
+          line: "全元素抗性 +10%",
+        },
+        {
+          slot: "Ring 2",
+          itemId: 62,
+          itemName: "Prismatic Ring",
+          rarity: "RARE",
+          inWeaponSetActive: true,
+          line: "精魂 +20",
+        },
+      ],
+    });
+    assert.equal(res.coreSuspects.length, 2);
+    const ring1 = res.coreSuspects.find((e) => e.slot === "Ring 1");
+    const ring2 = res.coreSuspects.find((e) => e.slot === "Ring 2");
+    assert.ok(ring1 !== undefined && ring2 !== undefined);
+    assert.deepEqual(ring1.suspectedAffectedStats, ["抗性", "生命"]);
+    assert.deepEqual(ring2.suspectedAffectedStats, ["抗性", "精魂"]);
+  });
+
   it("annotates critical weapon_set_swap_gap with WeGame weapon-set binding source hint only for WeGame imports", () => {
     const swapPayload = {
       checked: true,
@@ -342,7 +423,7 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
 
     const weGameDiag = await diagnoseBuild(
       makeTransport({ notesText: "WeGame PoE2 CN Import\n[import] ...", level: 92 }),
-      { questMetadata: SAMPLE_QUEST_METADATA },
+      { questMetadata: SAMPLE_QUEST_METADATA, target: "alt" },
     );
     DiagnoseOutputSchema.parse(weGameDiag);
 
@@ -358,11 +439,24 @@ describe("untranslated CJK CORE promotion and WeGame diagnose UX guidance", () =
     assert.match(questFinding.message, /\+100 精魂均为无分支必得项/);
     assert.match(questFinding.message, /含分支选择的任务奖励不会静默代填/);
     const cmd = String(questFinding.details?.spiritQuestCommand ?? "");
-    assert.match(cmd, /pob2 what-if apply --spec '.*"configVars":\{.*\}'.*--apply/);
+    assert.match(cmd, /pob2 what-if apply --target alt --spec '.*"configVars":\{.*\}'.*--apply/);
     assert.ok(cmd.includes("questAct 1FreythornKing In The Mists"));
     assert.ok(cmd.includes("questAct 3Azak BogIgnagduk"));
     assert.ok(cmd.includes("questInterlude 3Kriar VillageLythara"));
     assert.equal(cmd.includes("Venom Draught"), false);
+
+    // Default target falls back explicitly to --target main.
+    const defaultTargetDiag = await diagnoseBuild(
+      makeTransport({ notesText: "WeGame PoE2 CN Import", level: 92 }),
+      { questMetadata: SAMPLE_QUEST_METADATA },
+    );
+    const defaultQuest = defaultTargetDiag.findings.find(
+      (f) => f.category === "missing_campaign_quest_rewards",
+    );
+    assert.match(
+      String(defaultQuest?.details?.spiritQuestCommand ?? ""),
+      /pob2 what-if apply --target main --spec /,
+    );
 
     // When customMods already supplies `+100 to Spirit`, no Spirit quest guidance is emitted.
     const compensated = await diagnoseBuild(

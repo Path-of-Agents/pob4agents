@@ -74,6 +74,7 @@ export interface DeepAuditOptions {
   readonly allRed?: boolean | undefined;
   readonly charLevel?: number | undefined;
   readonly notesText?: string | undefined;
+  readonly target?: string | undefined;
 }
 
 export interface DeepAuditResult extends VersionStampMeta {
@@ -285,7 +286,7 @@ export async function runDeepAudit(
     incursionLimbs,
     findings,
     herbalismSynergies,
-    { isWeGameImport, charLevel },
+    { isWeGameImport, charLevel, target: options.target },
   );
 
   const warnings: string[] = [...resOverride.warnings];

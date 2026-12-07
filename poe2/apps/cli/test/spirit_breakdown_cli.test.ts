@@ -107,6 +107,8 @@ type MockBreakdownMode =
   | "tree_only"
   | "wegame_missing_quests"
   | "wegame_compensated_quests"
+  | "wegame_config_error"
+  | "wegame_no_level"
   | "unaccounted_gap"
   | "percent_ceil_minus_one";
 
@@ -245,7 +247,7 @@ function respondMockRpc(
       return { code: getLastCode() };
     case "get_build_info":
       return {
-        level: 96,
+        ...(breakdownMode === "wegame_no_level" ? {} : { level: 96 }),
         classId: 8,
         className: "Huntress",
         ascendClassName: "Amazon",
@@ -258,12 +260,15 @@ function respondMockRpc(
     case "get_notes":
       return {
         text:
-          breakdownMode === "wegame_missing_quests" || breakdownMode === "wegame_compensated_quests"
+          breakdownMode === "wegame_missing_quests" ||
+          breakdownMode === "wegame_compensated_quests" ||
+          breakdownMode === "wegame_config_error" ||
+          breakdownMode === "wegame_no_level"
             ? "WeGame PoE2 CN Import\n[import] ..."
             : "",
       };
     case "list_config":
-      if (breakdownMode === "wegame_missing_quests") {
+      if (breakdownMode === "wegame_missing_quests" || breakdownMode === "wegame_no_level") {
         return {
           inputs: {
             "questAct 1FreythornKing In The Mists": false,
@@ -377,8 +382,9 @@ function createSpiritBreakdownMockFactory(
             ) {
               const p = isRecord(parsed.params) ? parsed.params : {};
               if (
-                parsed.method === "get_spirit_breakdown" &&
-                (breakdownMode === "fail" || breakdownMode === "fail_positive")
+                (parsed.method === "get_spirit_breakdown" &&
+                  (breakdownMode === "fail" || breakdownMode === "fail_positive")) ||
+                (parsed.method === "list_config" && breakdownMode === "wegame_config_error")
               ) {
                 stdout.write(
                   `${JSON.stringify({
@@ -703,10 +709,15 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
     }
   });
 
-  it("surfaces non-branching +100 Spirit quest guidance on WeGame endgame builds and skips it when customMods compensates", async () => {
-    for (const mode of ["wegame_missing_quests", "wegame_compensated_quests"] as const) {
+  it("surfaces non-branching +100 Spirit quest guidance with --target on WeGame endgame builds and skips on customMods, list_config failure, or missing level", async () => {
+    for (const mode of [
+      "wegame_missing_quests",
+      "wegame_compensated_quests",
+      "wegame_config_error",
+      "wegame_no_level",
+    ] as const) {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `pob2-spirit-q-${mode}-`));
-      const xmlPath = path.join(tmp, "wg.xml");
+      const xmlPath = path.join(tmp, "alt.xml");
       fs.writeFileSync(
         xmlPath,
         '<PathOfBuilding2><Build level="96" className="Mercenary" ascendClassName="Gemling Legionnaire"/></PathOfBuilding2>',
@@ -721,13 +732,13 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
         bridgeClientFactory: createSpiritBreakdownMockFactory(tmp, mode),
       });
       try {
-        const loadRun = await captureCli(["load", xmlPath, "--target", "wg", "--json"], {
+        const loadRun = await captureCli(["load", xmlPath, "--target", "alt", "--json"], {
           runtimeDir: tmp,
           env,
         });
         assert.equal(loadRun.code, 0, loadRun.stdout);
 
-        const jsonRun = await captureCli(["spirit", "--target", "wg", "--json"], {
+        const jsonRun = await captureCli(["spirit", "--target", "alt", "--json"], {
           runtimeDir: tmp,
           env,
         });
@@ -736,7 +747,7 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
         assert.ok(isRecord(doc));
         assert.equal(doc.isWeGameImport, true);
 
-        const mdRun = await captureCli(["spirit", "--target", "wg"], { runtimeDir: tmp, env });
+        const mdRun = await captureCli(["spirit", "--target", "alt"], { runtimeDir: tmp, env });
         assert.equal(mdRun.code, 0);
 
         if (mode === "wegame_missing_quests") {
@@ -744,16 +755,18 @@ describe("live spirit CLI formatting with engine SpiritReserved breakdown", () =
           assert.equal(doc.missingCampaignSpirit.length, 3);
           assert.match(
             String(doc.missingSpiritCommand ?? ""),
-            /pob2 what-if apply --spec '.*"configVars":\{.*\}'.*--apply/,
+            /pob2 what-if apply --target alt --spec '.*"configVars":\{.*\}'.*--apply/,
           );
           assert.match(mdRun.stdout, /Campaign Spirit quests missing \(\+100 Spirit\)/);
           assert.match(mdRun.stdout, /WeGame 导入未导出主线任务奖励/);
           assert.match(mdRun.stdout, /One-shot fix \(补齐无分支主线精魂\):/);
         } else {
-          assert.ok(isUnknownArray(doc.missingCampaignSpirit));
-          assert.equal(doc.missingCampaignSpirit.length, 0);
           assert.equal(doc.missingSpiritCommand, undefined);
-          assert.doesNotMatch(mdRun.stdout, /Campaign Spirit quests missing/);
+          assert.doesNotMatch(mdRun.stdout, /One-shot fix \(补齐无分支主线精魂\):/);
+          if (mode !== "wegame_no_level") {
+            assert.ok(isUnknownArray(doc.missingCampaignSpirit));
+            assert.equal(doc.missingCampaignSpirit.length, 0);
+          }
         }
       } finally {
         await running.stop().catch(() => {});
