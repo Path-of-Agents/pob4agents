@@ -2,7 +2,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  type ActiveSkillDetail,
+  ActiveSkillDetailSchema,
+  type AllocatedTreeNotableEntry,
+  AllocatedTreeNotableEntrySchema,
   BuildAmplifierWarningCodeSchema,
+  type BuildSetEntry,
+  type BuildSetEntrySchema,
+  type BuildSetsSummary,
+  BuildSetsSummarySchema,
   CliErrorEnvelopeSchema,
   CraftL10nDocSchema,
   CraftPlanOutputSchema,
@@ -25,11 +33,18 @@ import {
   RedTextGateSummarySchema,
   type RedTextModEntry,
   type RedTextModEntrySchema,
+  type RedTextNativeConfigHint,
+  type RedTextNativeConfigHintSchema,
   ResistanceAuditSchema,
   RuneInstillCatalogSchema,
   SCHEMA_REGISTRY,
   SCHEMA_VERSION,
   SchemaDriftReportSchema,
+  type SetSwitchAppliedEntry,
+  type SetSwitchAppliedEntrySchema,
+  SetSwitchOutputSchema,
+  type SkillInherentQualityStat,
+  type SkillInherentQualityStatSchema,
   StaleBaseWarningSchema,
   StopOutputSchema,
   SummaryOutputSchema,
@@ -40,6 +55,8 @@ import {
   Trade2AuthContextSchema,
   Trade2QueryBodySchema,
   Trade2StatI18nDocSchema,
+  type TreeSpecEntry,
+  type TreeSpecEntrySchema,
   toJsonSchema,
   type UnsupportedModsAudit,
   UnsupportedModsAuditSchema,
@@ -70,9 +87,17 @@ type Same<A, B> =
     : false;
 
 const redTextTypesMatch: readonly true[] = [
+  true satisfies Same<RedTextNativeConfigHint, z.infer<typeof RedTextNativeConfigHintSchema>>,
   true satisfies Same<RedTextModEntry, z.infer<typeof RedTextModEntrySchema>>,
   true satisfies Same<RedTextGateSummary, z.infer<typeof RedTextGateSummarySchema>>,
   true satisfies Same<UnsupportedModsAudit, z.infer<typeof UnsupportedModsAuditSchema>>,
+  true satisfies Same<AllocatedTreeNotableEntry, z.infer<typeof AllocatedTreeNotableEntrySchema>>,
+  true satisfies Same<SkillInherentQualityStat, z.infer<typeof SkillInherentQualityStatSchema>>,
+  true satisfies Same<ActiveSkillDetail, z.infer<typeof ActiveSkillDetailSchema>>,
+  true satisfies Same<BuildSetEntry, z.infer<typeof BuildSetEntrySchema>>,
+  true satisfies Same<TreeSpecEntry, z.infer<typeof TreeSpecEntrySchema>>,
+  true satisfies Same<BuildSetsSummary, z.infer<typeof BuildSetsSummarySchema>>,
+  true satisfies Same<SetSwitchAppliedEntry, z.infer<typeof SetSwitchAppliedEntrySchema>>,
 ];
 
 describe("@pob4agents/schema", () => {
@@ -667,7 +692,7 @@ describe("@pob4agents/schema", () => {
   });
 
   it("enforces strict RedText schemas, Same<> type equality, round-trip, and WhatIf hypothetical fields", () => {
-    assert.equal(redTextTypesMatch.length, 3);
+    assert.equal(redTextTypesMatch.length, 11);
 
     const sampleAudit: UnsupportedModsAudit = {
       totalRawCount: 5,
@@ -684,11 +709,20 @@ describe("@pob4agents/schema", () => {
           weaponSet: null,
           inWeaponSetActive: true,
           line: "Damage is taken from Mana before Life",
+          lines: ["Damage is taken from Mana before Life"],
           parseFailure: "extra",
           extraFragment: "Damage is taken from Mana before Life",
           affectedDimensions: ["ehp", "mechanics"],
           directionHint: "uncertain",
           impactSummary: "Qualitative EHP/mechanics impact not modeled by PoB2.",
+          nativeConfigHints: [
+            {
+              var: "conditionEnemyHasOpenWeakness",
+              label: "Does enemy have Open Weakness?",
+              type: "check",
+              note: "PoB2 ConfigOptions.lua native toggle.",
+            },
+          ],
         },
       ],
       impactful: [
@@ -739,5 +773,80 @@ describe("@pob4agents/schema", () => {
     });
     assert.equal(hypoWhatIf.hypothetical, true);
     assert.equal(hypoWhatIf.label, "[用户假设推演，非 PoB2 原生实算]");
+
+    const treeNotable = AllocatedTreeNotableEntrySchema.parse({
+      nodeId: 55796,
+      kind: "ascendancy_notable",
+      name: "Predatory Instinct",
+      nameZh: "掠食本能",
+      ascendancyName: "Amazon",
+      ascendancyNameZh: "亚马逊",
+      stats: ["Reveal Weaknesses against Rare and Unique enemies"],
+    });
+    assert.equal(treeNotable.nodeId, 55796);
+    assert.equal(
+      AllocatedTreeNotableEntrySchema.safeParse({ ...treeNotable, extra: 1 }).success,
+      false,
+    );
+
+    const activeSkill = ActiveSkillDetailSchema.parse({
+      groupIndex: 1,
+      gemIndex: 1,
+      isMainGroup: true,
+      name: "Spark",
+      nameZh: "电球",
+      skillId: "SparkPlayer",
+      level: 20,
+      gemQuality: 20,
+      castTime: 0.7,
+      critChance: 9,
+      manaCost: 56,
+      inherentQualityStats: [
+        {
+          stat: "base_projectile_speed_+%",
+          label: "+1.5 projectile speed +% per 1% Q",
+          valuePerQuality: 1.5,
+          totalAtGemQuality: 30,
+          isAltQuality: false,
+          source: "skill_inherent_quality",
+        },
+      ],
+      qualitySourceNote: "Inherent skill quality only.",
+    });
+    assert.equal(activeSkill.inherentQualityStats[0]?.source, "skill_inherent_quality");
+
+    const buildSets = BuildSetsSummarySchema.parse({
+      activeItemSetId: 1,
+      itemSets: [
+        { id: 1, title: "Mapping", active: true },
+        { id: 2, title: "Bossing", active: false },
+      ],
+      activeSkillSetId: 1,
+      skillSets: [{ id: 1, title: "Default", active: true }],
+      activeSpecId: 1,
+      specs: [{ id: 1, title: "Endgame", active: true, treeVersion: "0_5", points: 112 }],
+      activeConfigSetId: 1,
+      configSets: [{ id: 1, title: "Default", active: true }],
+    });
+    assert.equal(buildSets.itemSets.length, 2);
+
+    const switchOut = SetSwitchOutputSchema.parse({
+      ok: true,
+      game: "poe2",
+      target: "main",
+      committed: false,
+      restored: true,
+      switches: [
+        { domain: "item_set", fromId: 1, toId: 2, fromTitle: "Mapping", toTitle: "Bossing" },
+      ],
+      delta: {
+        CombinedDPS: { before: 100000, after: 145000, delta: 45000, deltaPct: 45 },
+      },
+    });
+    assert.equal(switchOut.restored, true);
+    assert.equal(
+      SetSwitchOutputSchema.safeParse({ ...switchOut, unknownKey: true }).success,
+      false,
+    );
   });
 });

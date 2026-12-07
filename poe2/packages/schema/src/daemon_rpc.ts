@@ -11,6 +11,7 @@ import { z } from "zod";
 const str = z.string().nullish();
 const num = z.number().nullish();
 const bool = z.boolean().nullish();
+const idVal = z.union([z.number(), z.string()]).nullish();
 const record = z.record(z.string(), z.unknown()).nullish();
 
 /** The slot an action works on; the daemon normalises the name. */
@@ -108,6 +109,17 @@ export const DAEMON_RPC_PARAMS = {
   config: z.object({ ...target, full: bool }),
   config_list: z.object({ ...target, full: bool }),
   tree: TargetOnly,
+  sets: TargetOnly,
+  switch_set: z.object({
+    ...target,
+    item_set_id: idVal,
+    skill_set_id: idVal,
+    spec_id: num,
+    config_set_id: idVal,
+    commit: bool,
+    apply: bool,
+    red_text_ack: str,
+  }),
   tree_jewel_radar: z.object({
     ...target,
     families: z.array(z.string()).readonly().nullish(),

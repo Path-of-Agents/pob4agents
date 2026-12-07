@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeRegExp } from "./text.js";
 
-// `\\[\s\S]` so an escaped newline (valid Lua) stays inside its string. Not global: every scan
-// takes its own copy from luaTokenScanner, so no two scans share a lastIndex.
-const LUA_SCAN_RE = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|--[^\n]*|[{}]/;
+// Skip Lua long comments (`--[[...]]`, `--[=[...]=]`), line comments, long-bracket strings
+// (`[[...]]`, `[=[...]=]`), and quoted strings (`\\[\s\S]` keeps escaped newlines inside).
+// Not global: every scan takes its own copy from luaTokenScanner, so no two scans share lastIndex.
+const LUA_SCAN_RE =
+  /--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[{}]/;
 const LUA_RETURN_RE = /\breturn\s*\{/;
 const KEYED_INT_RE = /\[\s*(\d+)\s*\]\s*=\s*(\d+)/g;
 const BARE_INT_RE = /\b(\d+)\b/g;

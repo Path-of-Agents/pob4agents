@@ -50,6 +50,22 @@ export const RedTextDirectionHintSchema = z.enum([
 ]);
 export type RedTextDirectionHint = z.infer<typeof RedTextDirectionHintSchema>;
 
+export interface RedTextNativeConfigHint {
+  readonly var: string;
+  readonly label: string;
+  readonly type: string;
+  readonly note: string;
+}
+
+export const RedTextNativeConfigHintSchema = z
+  .object({
+    var: z.string().min(1),
+    label: z.string().min(1),
+    type: z.string().min(1),
+    note: z.string().min(1),
+  })
+  .strict();
+
 export interface RedTextModEntry {
   readonly kind: RedTextModKind;
   readonly tier: RedTextModTier;
@@ -60,6 +76,7 @@ export interface RedTextModEntry {
   readonly weaponSet?: 1 | 2 | null;
   readonly inWeaponSetActive?: boolean;
   readonly line: string;
+  readonly lines?: readonly string[];
   readonly untranslatedLineCount?: number;
   readonly suspectedAffectedStats?: readonly string[];
   readonly parseFailure?: RedTextParseFailure;
@@ -68,6 +85,7 @@ export interface RedTextModEntry {
   readonly affectedDimensions: readonly RedTextAffectedDimension[];
   readonly directionHint: RedTextDirectionHint;
   readonly impactSummary: string;
+  readonly nativeConfigHints?: readonly RedTextNativeConfigHint[];
 }
 
 export const RedTextModEntrySchema = z
@@ -84,6 +102,7 @@ export const RedTextModEntrySchema = z
       .exactOptional(),
     inWeaponSetActive: z.boolean().exactOptional(),
     line: z.string().min(1),
+    lines: z.array(z.string().min(1)).min(1).readonly().exactOptional(),
     untranslatedLineCount: z.number().int().positive().exactOptional(),
     suspectedAffectedStats: z.array(z.string().min(1)).min(1).readonly().exactOptional(),
     parseFailure: RedTextParseFailureSchema.exactOptional(),
@@ -92,6 +111,7 @@ export const RedTextModEntrySchema = z
     affectedDimensions: z.array(RedTextAffectedDimensionSchema).min(1).readonly(),
     directionHint: RedTextDirectionHintSchema,
     impactSummary: z.string().min(1),
+    nativeConfigHints: z.array(RedTextNativeConfigHintSchema).min(1).readonly().exactOptional(),
   })
   .strict();
 

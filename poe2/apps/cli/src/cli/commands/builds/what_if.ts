@@ -15,6 +15,7 @@ import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { handleWhatIfSet } from "./what_if_set.js";
 
 const LEGACY_WHATIF_FLAG_DOMAIN: Readonly<Record<string, string>> = {
   "--tree-node": "tree",
@@ -438,6 +439,8 @@ async function handleWhatIfGroup(ctx: CliCommandContext): Promise<number> {
       return handleWhatIfSkill(ctx, rest);
     case "config":
       return handleWhatIfConfig(ctx, rest);
+    case "set":
+      return handleWhatIfSet(ctx, rest);
     case "apply":
       return handleWhatIfApply(ctx, rest);
     default: {
@@ -453,10 +456,10 @@ async function handleWhatIfGroup(ctx: CliCommandContext): Promise<number> {
             throw new AppError(
               resolveSchemaErrorCode("POE2-CLI-MIGRATION", "POE2-INVALID-ARGS"),
               "InvalidArgs",
-              `Legacy flat 'pob2 what-if ${flagName}' syntax requires an explicit domain subcommand (equip|tree|skill|config|apply).`,
+              `Legacy flat 'pob2 what-if ${flagName}' syntax requires an explicit domain subcommand (equip|tree|skill|config|set|apply).`,
               {
                 exitCode: EXIT_CODES.INVALID_ARGS,
-                hint: "Use 'pob2 what-if <tree|equip|skill|config|apply> ...'.",
+                hint: "Use 'pob2 what-if <tree|equip|skill|config|set|apply> ...'.",
                 equivalentCommand: `pob2 what-if ${suggestedDomain} ${ctx.subArgs.map(echoArg).join(" ")}`,
                 ruleId: "POE2_CLI_WHATIF_DOMAIN_SUBCOMMAND",
               },
@@ -468,11 +471,11 @@ async function handleWhatIfGroup(ctx: CliCommandContext): Promise<number> {
         "POE2-INVALID-ARGS",
         "InvalidArgs",
         sub === undefined
-          ? "Missing what-if subcommand. Expected one of: equip, tree, skill, config, apply."
-          : `Unknown what-if subcommand '${echoArg(sub)}'. Expected one of: equip, tree, skill, config, apply.`,
+          ? "Missing what-if subcommand. Expected one of: equip, tree, skill, config, set, apply."
+          : `Unknown what-if subcommand '${echoArg(sub)}'. Expected one of: equip, tree, skill, config, set, apply.`,
         {
           exitCode: EXIT_CODES.INVALID_ARGS,
-          hint: "Use 'pob2 what-if <tree|equip|skill|config|apply> ...'.",
+          hint: "Use 'pob2 what-if <tree|equip|skill|config|set|apply> ...'.",
         },
       );
     }
@@ -483,8 +486,8 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "what-if",
     summary:
-      "Run CoW what-if mutations by domain (equip|tree|skill|config|apply) with strict #TG-TS3 POE2-NO-OP exit 1.",
-    usage: "<equip|tree|skill|config|apply> [options]",
+      "Run CoW what-if mutations by domain (equip|tree|skill|config|set|apply) with strict #TG-TS3 POE2-NO-OP exit 1.",
+    usage: "<equip|tree|skill|config|set|apply> [options]",
     subcommands: [
       {
         name: "equip",
@@ -510,6 +513,13 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
           "[--level <n>] [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--apply]",
         summary:
           "Test character level, Configuration toggles, or custom mods (zero Tribute drift).",
+      },
+      {
+        name: "set",
+        usage:
+          "[--list] [--item-set <id>] [--skill-set <id>] [--spec-id <n>] [--config-set <id>] [--apply|--commit]",
+        summary:
+          "List build sets or trial-switch/compare ItemSet, SkillSet, TreeSpec, and ConfigSet (reverts unless --apply/--commit).",
       },
       {
         name: "apply",

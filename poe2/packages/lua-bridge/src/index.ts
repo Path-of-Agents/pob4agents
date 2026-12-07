@@ -57,6 +57,7 @@ export {
   type DigestDiff,
   diffDigest,
   type HeadlineDigest,
+  headlineFromDigest,
   parseNumericOrNull,
   restoreSnapshot,
   type SnapshotWorker,

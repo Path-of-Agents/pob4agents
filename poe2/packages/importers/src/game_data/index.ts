@@ -9,7 +9,10 @@ export {
 export { GROUND_1_0_RISK_SLUGS, getGround10RiskSummary } from "./ground_risk_1_0.js";
 export {
   buildGemQualityRulesFromLua,
+  formatQualityStatLabel,
   type GemQualityRuleRecord,
+  type ParsedGemLuaEntry,
+  type ParsedSkillQualityEntry,
   parseGemsLuaText,
   parseQuestRewardsLuaText,
   parseSkillQualityStatsLuaText,

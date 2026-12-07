@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { createHash } from "node:crypto";
 import {
   type BridgeTransport,
   hasCjk,
@@ -21,8 +20,9 @@ import {
   readRecordArray,
   readStringArray,
 } from "../worker_adapter.js";
+import type { NativeConfigOptionMeta } from "./config_options.js";
+import { type CoreCandidateRecord, finalizeRedTextAudit } from "./red_text_aggregate.js";
 import {
-  buildConfirmPrompts,
   EXTRA_UNSIMULATED_SKILL_RULES,
   INACTIVE_NON_SHAMAN_BONDED_SUMMARY,
   isBondedPrefixedLine,
@@ -34,8 +34,6 @@ import {
   makeRedTextEntry as makeEntry,
   normalizeBondedLine,
   normalizeRedTextLine,
-  RED_TEXT_CORE_CAP,
-  RED_TEXT_GUARDRAIL_NOTICE,
 } from "./red_text_rules.js";
 import {
   buildItemSemanticComboIndex,
@@ -49,11 +47,11 @@ export interface RedTextTriageOptions {
   readonly mainSocketGroup?: number | undefined;
   readonly ascendClassName?: string | undefined;
   readonly hasCharmCorePassive?: boolean | undefined;
-}
-
-interface CandidateEntry {
-  readonly entry: RedTextModEntry;
-  readonly corePriority: number;
+  readonly engineDir?: string | undefined;
+  readonly dataDir?: string | undefined;
+  readonly configOptions?: readonly NativeConfigOptionMeta[] | undefined;
+  readonly configSections?: readonly Readonly<Record<string, unknown>>[] | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
 interface CjkItemBucket {
@@ -80,7 +78,7 @@ interface TriageBuckets {
   duplicate: number;
   comboConsumed: number;
   readonly seenEntries: Map<string, SeenEntryRecord>;
-  readonly coreCandidates: CandidateEntry[];
+  readonly coreCandidates: CoreCandidateRecord[];
   readonly impactful: RedTextModEntry[];
   readonly lowRelevance: RedTextModEntry[];
 }
@@ -515,18 +513,6 @@ function ingestExtraUnsimulatedSkillRules(
   }
 }
 
-function compareEntries(a: RedTextModEntry, b: RedTextModEntry): number {
-  const demotedDiff = (b.demotedFromCore ? 1 : 0) - (a.demotedFromCore ? 1 : 0);
-  if (demotedDiff !== 0) {
-    return demotedDiff;
-  }
-  return (
-    a.sourceKind.localeCompare(b.sourceKind) ||
-    a.sourceName.localeCompare(b.sourceName) ||
-    a.line.localeCompare(b.line)
-  );
-}
-
 export function triageRedTextProbe(
   probe: Readonly<Record<string, unknown>>,
   options: RedTextTriageOptions = {},
@@ -550,71 +536,7 @@ export function triageRedTextProbe(
   ingestCustomModsAndSkills(probe, buckets);
   ingestExtraUnsimulatedSkillRules(options, buckets);
 
-  buckets.coreCandidates.sort(
-    (a, b) => a.corePriority - b.corePriority || compareEntries(a.entry, b.entry),
-  );
-
-  const coreSuspects: RedTextModEntry[] = [];
-  for (let i = 0; i < buckets.coreCandidates.length; i += 1) {
-    const cand = buckets.coreCandidates[i];
-    if (!cand) {
-      continue;
-    }
-    if (i < RED_TEXT_CORE_CAP) {
-      coreSuspects.push(cand.entry);
-    } else {
-      buckets.impactful.push({
-        ...cand.entry,
-        tier: "impactful",
-        demotedFromCore: true,
-      });
-    }
-  }
-
-  buckets.impactful.sort(compareEntries);
-  buckets.lowRelevance.sort(compareEntries);
-
-  const gateKey =
-    coreSuspects.length > 0
-      ? createHash("sha256")
-          .update(
-            coreSuspects
-              .map(
-                (e) =>
-                  `${e.sourceKind}|${e.slot ?? ""}|${e.weaponSet ?? ""}|${e.sourceName}|${normalizeRedTextLine(e.line)}`,
-              )
-              .sort()
-              .join("\n"),
-          )
-          .digest("hex")
-          .slice(0, 12)
-      : null;
-
-  const gate = {
-    required: coreSuspects.length > 0,
-    coreCount: coreSuspects.length,
-    gateKey,
-  } as const;
-
-  return {
-    totalRawCount: buckets.totalRawCount,
-    filteredLowNoiseCount:
-      buckets.qol + buckets.comment + buckets.zero + buckets.duplicate + buckets.comboConsumed,
-    filteredByRule: {
-      qol: buckets.qol,
-      comment: buckets.comment,
-      zero: buckets.zero,
-      duplicate: buckets.duplicate,
-      comboConsumed: buckets.comboConsumed,
-    },
-    lowRelevanceCount: buckets.lowRelevance.length,
-    coreSuspects,
-    impactful: buckets.impactful,
-    ...(options.allRed === true ? { lowRelevance: buckets.lowRelevance } : {}),
-    gate,
-    confirmPrompts: buildConfirmPrompts(coreSuspects),
-    guardrailNotice: RED_TEXT_GUARDRAIL_NOTICE,
-  };
+  return finalizeRedTextAudit(buckets, options);
 }
 
 export interface RedTextProbeRunResult {
@@ -628,14 +550,18 @@ export async function probeAndTriageRedText(
   options: RedTextTriageOptions = {},
 ): Promise<RedTextProbeRunResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
+  const effectiveOpts: RedTextTriageOptions = {
+    ...options,
+    engineDir: options.engineDir ?? worker.engineDir,
+  };
   try {
     const probe = await worker.call("red_text_probe", {}, 45_000);
     return {
-      audit: triageRedTextProbe(probe, options),
+      audit: triageRedTextProbe(probe, effectiveOpts),
       probeOk: true,
       hasFoxIdol: readRecordArray(probe, "foxIdolUnsimulated").length > 0,
     };
   } catch {
-    return { audit: triageRedTextProbe({}, options), probeOk: false, hasFoxIdol: false };
+    return { audit: triageRedTextProbe({}, effectiveOpts), probeOk: false, hasFoxIdol: false };
   }
 }

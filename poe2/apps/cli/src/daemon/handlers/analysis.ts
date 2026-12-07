@@ -10,11 +10,13 @@ import {
   type ExportedBuildData,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
+  evaluateSetSwitch,
   exportBuildFromWorker,
   extractBuildNotes,
   extractNotesFromXmlFallback,
   inspectAllocatedTree,
   inspectBuildConfig,
+  inspectBuildSets,
   inspectEquippedItems,
   inspectSkillGroups,
   JEWEL_RADIUS_SIZES,
@@ -187,7 +189,67 @@ async function handleCompareRpc(
   );
 }
 
+function readOptionalSetId(
+  params: Readonly<Record<string, unknown>>,
+  key: string,
+): number | string | undefined {
+  const val = params[key];
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return Math.trunc(val);
+  }
+  if (typeof val === "string" && val.trim().length > 0) {
+    return val.trim();
+  }
+  return undefined;
+}
+
 function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
+  host.registerRpcHandler("sets", async (params) =>
+    runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+      inspectBuildSets(worker),
+    ),
+  );
+
+  host.registerRpcHandler("switch_set", async (params) => {
+    const target = normalizeSlotName(readNonBlankString(params, "target"));
+    const commit =
+      readOptionalBoolean(params, "commit") === true ||
+      readOptionalBoolean(params, "apply") === true;
+    const ack = readNonBlankString(params, "red_text_ack");
+    const rec = host.requireLoadedSlot(target);
+    const itemSetId = readOptionalSetId(params, "item_set_id");
+    const skillSetId = readOptionalSetId(params, "skill_set_id");
+    const specId = readOptionalNumber(params, "spec_id");
+    const configSetId = readOptionalSetId(params, "config_set_id");
+    return runAnalyzerOnSlot(host, target, async (worker) => {
+      const gateRev = rec.rev;
+      const gate = await ensureSlotRedTextGate(rec, worker);
+      const run = () =>
+        evaluateSetSwitch(
+          worker,
+          {
+            ...(itemSetId !== undefined ? { itemSetId } : {}),
+            ...(skillSetId !== undefined ? { skillSetId } : {}),
+            ...(specId !== undefined ? { specId: Math.trunc(specId) } : {}),
+            ...(configSetId !== undefined ? { configSetId } : {}),
+          },
+          { commit, target },
+        );
+      const out = await (commit ? run() : runKeepingRev(rec, run));
+      const stamped = appendRedTextGateWarningIfNeeded(
+        rec,
+        gate,
+        ack,
+        { ...out, rev: rec.rev },
+        gateRev,
+      );
+      if (commit) {
+        await refreshSlotRedTextGate(rec, worker).catch(() => markSlotRedTextProbeDegraded(rec));
+      }
+      return stamped;
+    });
+  });
+
   host.registerRpcHandler("what_if", async (params) => {
     const target = normalizeSlotName(readNonBlankString(params, "target"));
     const apply = readOptionalBoolean(params, "apply") === true;

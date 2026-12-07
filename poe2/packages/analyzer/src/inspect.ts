@@ -8,17 +8,12 @@ import {
   stripPobColorCodes,
 } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers";
-import {
-  captureDigest,
-  cleanPointsRecord,
-  compactDigestSummary,
-  parseNumericOrNull,
-} from "@pob4agents/lua-bridge";
-import type { BuildInfo, BuildPoints } from "@pob4agents/schema";
+import { captureDigest, compactDigestSummary, parseNumericOrNull } from "@pob4agents/lua-bridge";
+import type { BuildInfo, BuildPoints, BuildSetEntry } from "@pob4agents/schema";
+import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
   hasEngineDiagnosticIssues,
   slimItemSlot,
-  slimSkillGroup,
   slimWeaponSetState,
   slotSelectedItemId,
 } from "./inspect_slim.js";
@@ -30,7 +25,6 @@ import {
   fetchBuildInfoOrEmpty,
   readFiniteNumber,
   readInteger,
-  readNumberArray,
   readOptionalRecord,
   readRecord,
   readRecordArray,
@@ -91,35 +85,9 @@ export interface EquippedItemsResult extends VersionStampMeta {
   readonly slots: ReadonlyArray<Readonly<Record<string, unknown>>>;
   readonly items: ReadonlyArray<Readonly<Record<string, unknown>>>;
   readonly activeItemSetId: number | string | null;
+  readonly itemSets: readonly BuildSetEntry[];
   readonly slot?: string | undefined;
   readonly raw?: string | null | undefined;
-}
-
-export interface InspectSkillsOptions {
-  readonly full?: boolean | undefined;
-}
-
-export interface SkillGroupsResult extends VersionStampMeta {
-  readonly ok: true;
-  readonly game: "poe2";
-  readonly mainSocketGroup: number;
-  readonly groups: ReadonlyArray<Readonly<Record<string, unknown>>>;
-  readonly skillWeaponSets: ReadonlyArray<Readonly<Record<string, unknown>>>;
-}
-
-export interface AllocatedTreeResult extends VersionStampMeta {
-  readonly ok: true;
-  readonly game: "poe2";
-  readonly classId: number;
-  readonly className: string;
-  readonly classNameZh?: string | undefined;
-  readonly ascendClassName: string;
-  readonly ascendClassNameZh?: string | undefined;
-  readonly points: Readonly<Record<string, unknown>>;
-  readonly allocatedCount: number;
-  readonly allocatedNodes: readonly number[];
-  readonly overrides: Readonly<Record<string, unknown>>;
-  readonly weaponSetState: Readonly<Record<string, unknown>>;
 }
 
 export interface InspectConfigOptions {
@@ -441,6 +409,11 @@ export async function inspectEquippedItems(
   const rawSetId = res.activeItemSetId;
   const activeItemSetId =
     typeof rawSetId === "number" || typeof rawSetId === "string" ? rawSetId : null;
+  const itemSets = normalizeBuildSetEntries(
+    readRecordArray(res, "itemSets"),
+    activeItemSetId,
+    "Item Set",
+  );
 
   const full = options.full === true;
   const outputSlots = full
@@ -457,71 +430,9 @@ export async function inspectEquippedItems(
       slots: outputSlots,
       items,
       activeItemSetId,
+      itemSets,
       ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
       ...(options.includeRaw ? { raw: rawText } : {}),
-    },
-    workerStampOptions(worker, info),
-  );
-}
-
-export async function inspectSkillGroups(
-  workerOrTransport: AnalyzerWorker | BridgeTransport,
-  options: InspectSkillsOptions = {},
-): Promise<SkillGroupsResult> {
-  const worker = ensureAnalyzerWorker(workerOrTransport);
-  const res = await worker.call("list_skills", {});
-  let ws: Record<string, unknown> = {};
-  try {
-    ws = await worker.call("get_weapon_set_state", {});
-  } catch {
-    ws = {};
-  }
-  const info = await fetchBuildInfoOrEmpty(worker);
-  const rawGroups = readRecordArray(res, "groups");
-  const groups = options.full === true ? rawGroups : rawGroups.map(slimSkillGroup);
-
-  return attachVersionStamp(
-    {
-      ok: true as const,
-      game: GAME_ID,
-      mainSocketGroup: readInteger(res, "mainSocketGroup", 1),
-      groups,
-      skillWeaponSets: readRecordArray(ws, "skillWeaponSets"),
-    },
-    workerStampOptions(worker, info),
-  );
-}
-
-export async function inspectAllocatedTree(
-  workerOrTransport: AnalyzerWorker | BridgeTransport,
-): Promise<AllocatedTreeResult> {
-  const worker = ensureAnalyzerWorker(workerOrTransport);
-  const state = await worker.call("get_tree_state", {});
-  let ws: Record<string, unknown> = {};
-  try {
-    ws = await worker.call("get_weapon_set_state", {});
-  } catch {
-    ws = {};
-  }
-  const info = await fetchBuildInfoOrEmpty(worker);
-
-  const allocatedNodes = readNumberArray(state, "allocatedNodes").map((n) => Math.trunc(n));
-  const classNameZh = readStringOr(info, "classNameZh").trim() || undefined;
-  const ascendClassNameZh = readStringOr(info, "ascendClassNameZh").trim() || undefined;
-  return attachVersionStamp(
-    {
-      ok: true as const,
-      game: GAME_ID,
-      classId: readInteger(info, "classId", 0),
-      className: readStringOr(info, "className") || "Unknown",
-      ...(classNameZh !== undefined ? { classNameZh } : {}),
-      ascendClassName: readStringOr(info, "ascendClassName"),
-      ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
-      points: cleanPointsRecord(info.points),
-      allocatedCount: allocatedNodes.length,
-      allocatedNodes,
-      overrides: readRecord(state, "overrides"),
-      weaponSetState: ws,
     },
     workerStampOptions(worker, info),
   );

@@ -191,5 +191,7 @@ describe("@pob4agents/core matchingBraceEnd", () => {
     assert.equal(matchingBraceEnd("{ open", 0), -1);
     const escapedNewline = '{ a = "x\\\n}", b = 1 }';
     assert.equal(matchingBraceEnd(escapedNewline, 0), escapedNewline.length - 1);
+    const longBracket = `{ tooltip = [[players' character } still inside]], --[[ comment { ' ]] ok = 1 }`;
+    assert.equal(matchingBraceEnd(longBracket, 0), longBracket.length - 1);
   });
 });

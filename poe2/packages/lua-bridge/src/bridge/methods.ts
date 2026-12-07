@@ -49,6 +49,7 @@ export type EngineMethodParams = {
 
   // Skills and config
   list_skills: NoParams;
+  set_skill_set: { readonly id: number | string };
   set_gem: {
     readonly group: number;
     readonly index: number;
@@ -65,6 +66,7 @@ export type EngineMethodParams = {
     readonly set2?: boolean;
   };
   list_config: NoParams;
+  set_config_set: { readonly id: number | string };
   set_config: { readonly var: string; readonly value: unknown };
   // fast_calc_cow.lua overrides set_custom_mods for PoB2 (reading `text` or `list`); bridge.lua fallback reads `list`.
   set_custom_mods: {
@@ -78,6 +80,7 @@ export type EngineMethodParams = {
 
   // Items
   list_items: NoParams;
+  set_item_set: { readonly id: number | string };
   item_raw: { readonly id: number | string };
   item_tooltip: { readonly raw: string; readonly slotName: string; readonly compare: boolean };
   add_item: { readonly raw: string; readonly slotName?: string };
@@ -102,6 +105,8 @@ export type EngineMethodParams = {
 
   // Passive tree
   get_tree_state: NoParams;
+  list_specs: NoParams;
+  set_active_spec: { readonly index: number };
   // Provided by tree_topology_kernel.lua (advertised via `caps.treeTopology`); callers fall back to tree.lua.
   get_tree_topology: { readonly version?: string };
   tree_data: NoParams;
