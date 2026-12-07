@@ -462,4 +462,87 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     assert.equal(doc.ilvl, 84);
     assert.equal(doc.rawModLines.length, 1);
   });
+
+  it("parses PoE2 1.0 subdivided shields, swords, daggers, traps, and CN fracture/desecrated tags", () => {
+    const classes = [
+      "Item Class: Tower Shields",
+      "Item Class: Crest Shields",
+      "Item Class: Targes",
+      "Item Class: Bucklers",
+      "Item Class: One Hand Swords",
+      "Item Class: Two Hand Swords",
+      "Item Class: Daggers",
+      "Item Class: Traps",
+      "物品类别: 塔盾",
+      "物品类别: 纹章盾",
+      "物品类别: 圆盾",
+      "物品类别: 轻盾",
+      "物品類別: 紋章盾",
+      "物品類別: 單手劍",
+      "物品类别: 匕首",
+      "物品类别: 陷阱",
+    ];
+    for (const clsLine of classes) {
+      const doc = parseItemDocument(
+        [clsLine, "Rarity: Rare", "Sample Name", "Sample Base", "--------", "Item Level: 82"].join(
+          "\n",
+        ),
+      );
+      assert.equal(doc.itemCategory, "equipment", `Expected equipment for ${clsLine}`);
+    }
+
+    // 3 normal + 1 Desecrated (CN 1.0 渎灵 tag) -> fracturableModCount=3, canFracture=false + warning
+    const ring3PlusDes = [
+      "物品类别: 戒指",
+      "稀有度: 稀有",
+      "测试指环",
+      "Amethyst Ring",
+      "--------",
+      "物品等级: 82",
+      "--------",
+      "+105 to maximum Life",
+      "+42% to Fire Resistance",
+      "+40% to Cold Resistance",
+      "+38% to Lightning Resistance (渎灵)",
+    ].join("\n");
+    const repBlocked = inspectItemText(ring3PlusDes, engine);
+    assert.equal(repBlocked.desecratedModCount, 1);
+    assert.equal(repBlocked.fracturableModCount, 3);
+    assert.equal(repBlocked.canFracture, false);
+    assert.ok(repBlocked.warnings.some((w) => w.includes("[1.0 破溃宝珠规则]")));
+
+    // 4 normal + 1 Desecrated -> fracturableModCount=4, canFracture=true
+    const ring4PlusDes = `${ring3PlusDes}\n+95 to maximum Mana`;
+    const repReady = inspectItemText(ring4PlusDes, engine);
+    assert.equal(repReady.desecratedModCount, 1);
+    assert.equal(repReady.fracturableModCount, 4);
+    assert.equal(repReady.canFracture, true);
+
+    // Martial weapon legacy flat local crit triggers 1.0 local crit advisory
+    const bowFlatCrit = [
+      "Item Class: Bows",
+      "Rarity: Rare",
+      "Old Bow",
+      "Warmonger Bow",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+3% to Critical Hit Chance",
+    ].join("\n");
+    const repBow = inspectItemText(bowFlatCrit, engine);
+    assert.ok(repBow.warnings.some((w) => w.includes("[1.0 词缀变更]")));
+
+    // Base pool inspection surfaces 1.0 alloy advisories for Celestial Alloy on weapons and Swift Alloy on belts
+    const celPool = inspectBasePool("Warmonger Bow", engine, {
+      ilvl: 82,
+      leverName: "Celestial Alloy",
+    });
+    assert.ok(celPool.warnings.some((w) => w.includes("天界合金")));
+
+    const swiftPool = inspectBasePool("Heavy Belt", engine, {
+      ilvl: 82,
+      leverName: "Swift Alloy",
+    });
+    assert.ok(swiftPool.warnings.some((w) => w.includes("迅捷合金")));
+  });
 });

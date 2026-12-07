@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
- * Compressed-state MDP Bellman transition synthesis for PoE2 0.5.5+ crafting.
- * Enforces 0.5.0+ max-1 Crafted slot lock, independent max-1 Desecrated slot,
+ * Compressed-state MDP Bellman transition synthesis for PoE2 1.0 crafting.
+ * Enforces max-1 Crafted slot lock, independent max-1 Desecrated slot (unfracturable in 1.0),
  * and fractured-target immunity on both Annulment and Perfect Essence / Alloy.
  * Pure isomorphic module (0 node:* imports).
  */
@@ -370,14 +370,15 @@ function appendDesecrateAndFractureActions(
     }
   }
 
-  if (
-    st.nPref + st.nSuff === CRAFT_VERSION_RULES.singleItemModCaps.fractureMinMods &&
-    !st.hasFracturedTarget &&
-    st.hitMask !== 0
-  ) {
+  const minFracturable = CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
+  const nonFracturableCount =
+    !CRAFT_VERSION_RULES.singleItemModCaps.desecratedFracturable && st.hasDesecrated ? 1 : 0;
+  const fracturableCount = st.nPref + st.nSuff - nonFracturableCount;
+  const fracturableHits = Math.max(0, hitP + hitS - nonFracturableCount);
+  if (fracturableCount === minFracturable && !st.hasFracturedTarget && fracturableHits > 0) {
     const c = cache.leverCost("Fracturing Orb");
     if (c !== null) {
-      const pLock = (hitP + hitS) / 4.0;
+      const pLock = Math.min(1.0, fracturableHits / fracturableCount);
       actions.push({
         kind: "lever",
         leverName: "Fracturing Orb",

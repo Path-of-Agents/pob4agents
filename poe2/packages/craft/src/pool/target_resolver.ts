@@ -10,6 +10,7 @@ import { REMOVED_LEVER_MESSAGES, ZH_TARGET_ALIASES } from "../catalog/base_catal
 import type { CraftDataStore } from "../catalog/data_store.js";
 import { normKey } from "../catalog/slug_compiler.js";
 import { RemovedLeverError, UnknownTargetError } from "../rules/errors.js";
+import { getCraft10LeverNote, isElementalSolventName } from "../rules/version_rules.js";
 import type { LeverEntry, ModEntry, TargetSpec } from "../types.js";
 import { rankTargetSuggestions } from "./math.js";
 
@@ -52,6 +53,11 @@ export const LEVER_ALIASES: Readonly<Record<string, string>> = {
   alchemy: "orb_of_alchemy",
   fracture: "fracturing_orb",
   fracturing: "fracturing_orb",
+  破溃宝珠: "fracturing_orb",
+  破潰寶珠: "fracturing_orb",
+  破裂石: "fracturing_orb",
+  天界合金: "celestial_alloy",
+  迅捷合金: "swift_alloy",
   whittling: "omen_of_whittling",
   削切预兆: "omen_of_whittling",
 };
@@ -114,8 +120,8 @@ export function resolveLeverEntry(
     if (store.dormantPoe1Orbs.has(key)) {
       throw new RemovedLeverError(
         raw,
-        `${JSON.stringify(raw)} 属于 PoE1 遗留通货，在 PoE2 0.5.5 中不存在。`,
-        "改用 PoE2 0.5.5 合法通货（三阶基础通货、精华/合金、深渊骨头、预兆、破裂石）。",
+        `${JSON.stringify(raw)} 属于 PoE1 遗留通货，在 PoE2 中不存在。`,
+        "改用 PoE2 合法通货（三阶基础通货、精华/合金、深渊骨头、预兆、破溃宝珠/破裂石）。",
       );
     }
   }
@@ -130,18 +136,27 @@ export function resolveLeverEntry(
     }
   }
   if (entry === undefined) {
+    if (isElementalSolventName(raw)) {
+      const solventNote = getCraft10LeverNote(raw) ?? "";
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Crafting lever ${JSON.stringify(echoText(nameOrId))} is not yet modeled in the offline weight pool. ${solventNote}`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     // A user typo, not a fault: invalid arguments (exit 1), like an unknown base or target.
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      `Unknown PoE2 0.5.5 crafting lever: ${JSON.stringify(echoText(nameOrId))}`,
+      `Unknown PoE2 crafting lever: ${JSON.stringify(echoText(nameOrId))}`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
   if (!entry.isActiveDropInPatch && !allowLegacy) {
     const msg = ownValue(REMOVED_LEVER_MESSAGES, entry.leverId) ?? [
       `${JSON.stringify(entry.name)} 已在 PoE2 0.4/0.5 移除。`,
-      "请改用 0.5.5 合法通货/预兆组合。",
+      "请改用当前 PoE2 合法通货/预兆组合。",
     ];
     throw new RemovedLeverError(entry.name, msg[0], msg[1]);
   }

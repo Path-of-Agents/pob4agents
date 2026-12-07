@@ -107,6 +107,7 @@ const JAWBONE_SLUGS: ReadonlySet<string> = new Set([
   "Crossbows",
   "Talismans",
   "Quivers",
+  "Traps",
 ]);
 
 const RIB_PREFIXES: readonly string[] = [
@@ -127,6 +128,9 @@ export function boneFamilyForSlug(slug: string): string | null {
     if (slug.startsWith(pref)) {
       return "Rib";
     }
+  }
+  if (slug.includes("Shield") || slug === "Targes") {
+    return "Rib";
   }
   if (JAWBONE_SLUGS.has(slug)) {
     return "Jawbone";

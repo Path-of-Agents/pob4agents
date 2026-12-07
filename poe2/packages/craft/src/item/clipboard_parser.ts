@@ -57,64 +57,22 @@ const CATALYST_ZH_MAP: Readonly<Record<string, string>> = {
   速度: "speed",
 };
 
-const IGNORED_META_KEYS: ReadonlySet<string> = new Set([
-  "itemclass",
-  "物品类别",
-  "物品類別",
-  "物品种类",
-  "物品種類",
-  "sockets",
-  "插槽",
-  "levelreq",
-  "level",
-  "str",
-  "dex",
-  "int",
-  "armour",
-  "evasion",
-  "evasionrating",
-  "energyshield",
-  "ward",
-  "spirit",
-  "uniqueid",
-  "rune",
-  "charmslots",
-  "requirements",
-  "requires",
-  "catalyst",
-  "catalystquality",
-  "limitedto",
-  "radius",
-  "blockchance",
-  "block",
-  "physicaldamage",
-  "elementaldamage",
-  "chaosdamage",
-  "criticalhitchance",
-  "attackspersecond",
-  "weaponrange",
-  "duration",
-  "charges",
-  "uses",
-  "usesremaining",
-  "物理伤害",
-  "元素伤害",
-  "混沌伤害",
-  "护甲",
-  "闪避值",
-  "能量护盾",
-  "需求",
-  "等级",
-  "需求等级",
-  "需求等級",
-  "暴击几率",
-  "每秒攻击次数",
-  "武器范围",
-  "精魂",
-  "插槽数",
-  "剩余使用次数",
-  "剩餘使用次數",
-]);
+const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
+  [
+    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int",
+    "armour evasion evasionrating energyshield ward spirit uniqueid rune charmslots requirements",
+    "requires catalyst catalystquality limitedto radius blockchance block 格挡几率 格擋機率",
+    "physicaldamage elementaldamage chaosdamage criticalhitchance attackspersecond weaponrange",
+    "reloadtime trapthrowingtime duration charges uses usesremaining 物理伤害 元素伤害 混沌伤害",
+    "护甲 闪避值 能量护盾 需求 等级 需求等级 需求等級 暴击几率 暴击率 暴擊機率 暴擊率",
+    "每秒攻击次数 武器范围 精魂 装填时间 裝填時間 投掷时间 投擲時間 剩余使用次数 剩餘使用次數",
+  ]
+    .join(" ")
+    .split(" "),
+);
+
+const EQUIPMENT_ITEM_CLASS_RE =
+  /\b(?:swords?|daggers?|traps?|claws?|axes?|maces?|sceptres?|spears?|flails?|bows?|staves|staff|quarterstaves|quarterstaff|crossbows?|wands?|talismans?|quivers?|foci|focus|shields?|targes?|bucklers?|helmets?|body\s+armours?|gloves?|boots?|rings?|amulets?|belts?)\b|塔盾|纹章盾|紋章盾|圆盾|圓盾|轻盾|輕盾|盾牌|单手剑|單手劍|双手剑|雙手劍|剑|劍|匕首|陷阱|詭雷|法杖|长杖|長杖|细杖|細杖|节杖|節杖|权杖|權杖|弓|弩|战弩|戰弩|长矛|長矛|战矛|戰矛|锤|錘|斧|爪|箭袋|法器|聚能器|魔符|胸甲|头盔|頭盔|手套|护手|護手|鞋子|战靴|戰靴|戒指|项链|項鍊|护身符|護身符|腰带|腰帶/i;
 
 export interface ParsedModLine {
   readonly rawLine: string;
@@ -219,7 +177,7 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
   let isDesecrated = false;
   let domain: ModDomain = "explicit";
 
-  for (const tag of ["{fractured}", "(fractured)", "(破裂)", "（破裂）"]) {
+  for (const tag of ["{fractured}", "(fractured)", "(破裂)", "（破裂）", "(分裂)", "（分裂）"]) {
     const r = stripTagCaseInsensitive(s, tag);
     if (r.matched) {
       fractured = true;
@@ -233,7 +191,18 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
       s = r.text;
     }
   }
-  for (const tag of ["{desecrated}", "(desecrated)", "(亵渎)", "（亵渎）", "(褻瀆)", "（褻瀆）"]) {
+  for (const tag of [
+    "{desecrated}",
+    "(desecrated)",
+    "(亵渎)",
+    "（亵渎）",
+    "(褻瀆)",
+    "（褻瀆）",
+    "(渎灵)",
+    "（渎灵）",
+    "(瀆靈)",
+    "（瀆靈）",
+  ]) {
     const r = stripTagCaseInsensitive(s, tag);
     if (r.matched) {
       isDesecrated = true;
@@ -351,7 +320,7 @@ export function splitClipboardItems(rawText: string): string[] {
   for (const line of lines) {
     const clean = line.trim();
     const isItemClass =
-      /^(?:Item\s+Class\s*:|物\s*品\s*类\s*别\s*[:：]|物\s*品\s*類\s*別\s*[:：])/i.test(clean);
+      /^(?:Item\s+Class\s*:|物\s*品\s*(?:类\s*别|類\s*別|种\s*类|種\s*類)\s*[:：])/i.test(clean);
     const isRarity = /^(?:Rarity\s*:|稀\s*有\s*度\s*[:：])/i.test(clean);
 
     const startsNewItem =
@@ -522,7 +491,7 @@ export function parseItemDocument(
       }
       if (POE1_ILLEGAL_LINE_RE.test(cleanLn)) {
         meta.inHeader = false;
-        legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 0.5.5 不存在）: ${cleanLn}`);
+        legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 不存在）: ${cleanLn}`);
         continue;
       }
       if (low === "corrupted" || low === "已腐化" || low === "已污染" || low === "已汙染") {
@@ -595,7 +564,13 @@ export function parseItemDocument(
   const itemName = headerNames[0] ?? "";
   const baseRaw = headerNames.length >= 2 ? (headerNames[1] ?? "") : (headerNames[0] ?? "");
   const realmHint = detectRealmHint(rawText);
-  const itemCategory = classifyItemCategory("", meta.itemClass ?? undefined);
+  const baseCategory = classifyItemCategory("", meta.itemClass ?? undefined);
+  const itemCategory: ItemCategory =
+    baseCategory !== "unknown"
+      ? baseCategory
+      : meta.itemClass !== null && EQUIPMENT_ITEM_CLASS_RE.test(meta.itemClass)
+        ? "equipment"
+        : "unknown";
 
   return {
     rawText,
