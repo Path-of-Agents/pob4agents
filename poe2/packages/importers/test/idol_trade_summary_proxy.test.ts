@@ -126,6 +126,89 @@ Implicits: 2
     );
   });
 
+  it("excludes Fox Idol self Bonded on Body Armour when excludeFoxIdolSelfBonded 1.0 gate is enabled", () => {
+    const opts10 = { excludeFoxIdolSelfBonded: true } as const;
+
+    // 1. Body Armour with ONLY Fox Idol: Fox Idol's own Bonded line moves to inactiveBondedLines
+    const baFoxOnly = [
+      "Rarity: RARE",
+      "Brimstone Shell",
+      "Expert Hexer's Robe",
+      "Sockets: S",
+      "Rune: Fox Idol",
+      "Implicits: 2",
+      "{rune}Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "{rune}Bonded: +5% to Quality of all Skills",
+      "+95 to maximum Life",
+    ].join("\n");
+    const partFoxOnly = partitionItemBondedLines("Body Armour", baFoxOnly, opts10);
+    assert.equal(partFoxOnly.hasFoxIdolOnBodyArmour, true);
+    assert.deepEqual(partFoxOnly.localIdolBondedLines, []);
+    assert.deepEqual(partFoxOnly.inactiveBondedLines, [
+      "{rune}Bonded: +5% to Quality of all Skills",
+    ]);
+
+    // 2. Body Armour with Fox Idol + Panther Idol + Carved Majesty: other Idols stay active, Fox self excluded
+    const baFoxAndOtherIdols = [
+      "Rarity: RARE",
+      "Brimstone Shell",
+      "Expert Hexer's Robe",
+      "Sockets: S S S",
+      "Rune: Fox Idol",
+      "Rune: Panther Idol",
+      "Rune: Carved Majesty",
+      "Implicits: 6",
+      "{rune}Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "{rune}Bonded: +5% to Quality of all Skills",
+      "{rune}+10% of Armour also applies to Chaos Damage",
+      "{rune}Bonded: +8% to Chaos Resistance",
+      "{rune}10% increased Mana Regeneration Rate",
+      "{rune}Bonded: 5% increased Spirit",
+      "+95 to maximum Life",
+    ].join("\n");
+    const partOther = partitionItemBondedLines("Body Armour", baFoxAndOtherIdols, opts10);
+    assert.deepEqual(partOther.localIdolBondedLines, [
+      "{rune}Bonded: +8% to Chaos Resistance",
+      "{rune}Bonded: 5% increased Spirit",
+    ]);
+    assert.deepEqual(partOther.inactiveBondedLines, ["{rune}Bonded: +5% to Quality of all Skills"]);
+
+    // 3. Body Armour with Fox Idol + non-Idol Rune: both Fox self and non-Idol Rune stay inactive
+    const baFoxAndRune = [
+      "Rarity: RARE",
+      "Brimstone Shell",
+      "Expert Hexer's Robe",
+      "Sockets: S S",
+      "Rune: Fox Idol",
+      "Rune: Legacy of Foxshade",
+      "Implicits: 4",
+      "{rune}Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "{rune}Bonded: +5% to Quality of all Skills",
+      "{rune}10% increased Movement Speed when on Full Life",
+      "{rune}Bonded: 20% increased Evasion Rating",
+    ].join("\n");
+    const partMixed = partitionItemBondedLines("Body Armour", baFoxAndRune, opts10);
+    assert.deepEqual(partMixed.localIdolBondedLines, []);
+    assert.deepEqual(partMixed.inactiveBondedLines, [
+      "{rune}Bonded: +5% to Quality of all Skills",
+      "{rune}Bonded: 20% increased Evasion Rating",
+    ]);
+
+    // 4. Raw paste without Rune: headers: Fox Idol self excluded, other Idol Bonded preserved
+    const baRaw = [
+      "Rarity: RARE",
+      "Raw Chest",
+      "Expert Hexer's Robe",
+      "Implicits: 3",
+      "Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "Bonded: +5% to Quality of all Skills",
+      "Bonded: +8% to Chaos Resistance",
+    ].join("\n");
+    const partRaw = partitionItemBondedLines("Body Armour", baRaw, opts10);
+    assert.deepEqual(partRaw.localIdolBondedLines, ["Bonded: +8% to Chaos Resistance"]);
+    assert.deepEqual(partRaw.inactiveBondedLines, ["Bonded: +5% to Quality of all Skills"]);
+  });
+
   it("P1-2: extracts clean unique title, strips consumables with quality/anoint/runes, and parses poe.ninja L0 unique prices", async () => {
     assert.equal(
       extractCleanUniqueName({

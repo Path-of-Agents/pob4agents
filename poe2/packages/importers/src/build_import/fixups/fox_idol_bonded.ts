@@ -82,6 +82,16 @@ const ALL_BODY_ARMOUR_IDOL_BONDED_SET: ReadonlySet<string> = new Set(
   Object.values(BODY_ARMOUR_IDOL_BONDED_LINES).flat(),
 );
 
+const FOX_IDOL_SELF_BONDED_LINES: ReadonlySet<string> = new Set(
+  BODY_ARMOUR_IDOL_BONDED_LINES["fox idol"] ?? [],
+);
+
+const OTHER_BODY_ARMOUR_IDOL_BONDED_SET: ReadonlySet<string> = new Set(
+  Object.entries(BODY_ARMOUR_IDOL_BONDED_LINES)
+    .filter(([name]) => !FOX_IDOL_NAME_KEYS.has(name))
+    .flatMap(([, lines]) => lines),
+);
+
 export function normalizeBondedModText(line: string): string {
   return line.trim().replace(LEADING_BRACE_TAGS_RE, "").replace(/\s+/g, " ").toLowerCase();
 }
@@ -125,17 +135,30 @@ export interface PartitionedBodyArmourBonded {
   readonly cleanedWithoutInactive: string;
 }
 
+export interface PartitionItemBondedOptions {
+  /**
+   * PoE2 1.0 version gate: when `true`, `Fox Idol` socketed in `Body Armour` no longer activates
+   * its own `Bonded:` modifier and only activates other socketed Idols.
+   * Defaults to `false` so live PoE2 0.5.5 behavior stays 100% compatible.
+   */
+  readonly excludeFoxIdolSelfBonded?: boolean;
+}
+
 /**
  * Partition `Bonded:` lines on an equipped item into:
  * - `localIdolBondedLines`: Idol `Bonded:` lines activated in-game by `Fox Idol` on `Body Armour`
- *   (preserved on load; never stripped; flagged `[PoB2未模拟]`).
- * - `inactiveBondedLines`: Truly inactive `Bonded:` lines (non-Idol Runes/Soul Cores on Body Armour,
- *   or any `Bonded:` lines on non-Body-Armour slots).
+ *   (preserved on load; never stripped; flagged `[PoB2未模拟]`). Under the explicit 1.0 gate
+ *   (`excludeFoxIdolSelfBonded: true`), Fox Idol's own `Bonded:` line is excluded.
+ * - `inactiveBondedLines`: Truly inactive `Bonded:` lines (non-Idol Runes/Soul Cores on Body
+ *   Armour, any `Bonded:` lines on non-Body-Armour slots, and under the 1.0 gate Fox Idol's own
+ *   `Bonded:` line on Body Armour for non-Shaman builds).
  */
 export function partitionItemBondedLines(
   slotName: string,
   rawText: string,
+  options?: PartitionItemBondedOptions,
 ): PartitionedBodyArmourBonded {
+  const excludeFoxSelf = options?.excludeFoxIdolSelfBonded === true;
   const lines = rawText.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
   const runeHeaders: string[] = [];
   for (const ln of lines) {
@@ -150,6 +173,7 @@ export function partitionItemBondedLines(
 
   const hasRuneHeader = runeHeaders.length > 0;
   const idolRunes = runeHeaders.filter((r) => isIdolSocketableName(r));
+  const activeIdolRunes = excludeFoxSelf ? idolRunes.filter((r) => !isFoxIdolName(r)) : idolRunes;
   const nonIdolRunes = runeHeaders.filter((r) => !isIdolSocketableName(r));
   const hasFoxIdolOnBodyArmour =
     isBodyArmourSlotName(slotName) &&
@@ -157,13 +181,16 @@ export function partitionItemBondedLines(
 
   const socketedIdolBondedSet = new Set<string>();
   if (hasFoxIdolOnBodyArmour) {
-    for (const r of idolRunes) {
+    for (const r of activeIdolRunes) {
       const key = foldHan(r.trim()).toLowerCase();
       for (const bl of ownValue(BODY_ARMOUR_IDOL_BONDED_LINES, key) ?? []) {
         socketedIdolBondedSet.add(bl);
       }
     }
   }
+  const fallbackIdolBondedSet = excludeFoxSelf
+    ? OTHER_BODY_ARMOUR_IDOL_BONDED_SET
+    : ALL_BODY_ARMOUR_IDOL_BONDED_SET;
 
   const localIdolBondedLines: string[] = [];
   const inactiveBondedLines: string[] = [];
@@ -187,16 +214,21 @@ export function partitionItemBondedLines(
       let isLocalIdolBonded = false;
       if (hasFoxIdolOnBodyArmour) {
         const norm = normalizeBondedModText(stripped);
-        if (hasRuneHeader) {
-          if (nonIdolRunes.length === 0) {
-            isLocalIdolBonded = true;
-          } else if (socketedIdolBondedSet.has(norm) || ALL_BODY_ARMOUR_IDOL_BONDED_SET.has(norm)) {
+        const blockedByFoxSelfRule = excludeFoxSelf && FOX_IDOL_SELF_BONDED_LINES.has(norm);
+        if (!blockedByFoxSelfRule) {
+          if (hasRuneHeader) {
+            if (!excludeFoxSelf || activeIdolRunes.length > 0) {
+              if (nonIdolRunes.length === 0) {
+                isLocalIdolBonded = true;
+              } else if (socketedIdolBondedSet.has(norm) || fallbackIdolBondedSet.has(norm)) {
+                isLocalIdolBonded = true;
+              }
+            }
+          } else {
+            // Raw paste without `Rune:` headers where Fox Idol enabler line is present:
+            // preserve eligible Idol Bonded lines (excluding Fox Idol self only under 1.0 gate).
             isLocalIdolBonded = true;
           }
-        } else {
-          // Raw paste without `Rune:` headers where Fox Idol enabler line is present:
-          // preserve Idol Bonded lines (and unattributable lines) so we never falsely strip Idols.
-          isLocalIdolBonded = true;
         }
       }
 
@@ -241,13 +273,18 @@ export function formatFoxIdolUnsimulatedWarning(
   ascendClassName: string,
   localIdolBondedCount: number,
   idolRunes: readonly string[],
+  options?: PartitionItemBondedOptions,
 ): string {
   const ascLabel = ascendClassName.trim() || "None";
   const idolSummary = idolRunes.length > 0 ? ` (${idolRunes.join(", ")})` : "";
+  const scopeText =
+    options?.excludeFoxIdolSelfBonded === true
+      ? "other Idols socketed in Body Armour (excluding Fox Idol's own Bonded modifier in PoE2 1.0+)"
+      : "all Idols socketed in Body Armour";
   return (
     `[fox-idol-bonded-unsimulated] [PoB2未模拟] Non-Shaman build (${ascLabel}) sockets Fox Idol in Body Armour` +
-    `${idolSummary}: in-game this activates Bonded modifiers of all Idols socketed in Body Armour ` +
-    `(${localIdolBondedCount} line(s); preserved on load, not stripped), but upstream PoB2 0.23.1 does not yet ` +
+    `${idolSummary}: in-game this activates Bonded modifiers of ${scopeText} ` +
+    `(${localIdolBondedCount} line(s); preserved on load, not stripped), but upstream PoB2 does not yet ` +
     "simulate local Idol Bonded activation."
   );
 }
