@@ -7,7 +7,8 @@ import {
   findNodesInRadius,
   inspectAllocatedTree,
   inspectEquippedItems,
-  JEWEL_RADIUS_SIZES,
+  normalizeJewelRadiusTierKey,
+  resolveJewelRadius,
   topologyToTreeGraph,
 } from "@pob4agents/analyzer";
 import {
@@ -15,7 +16,6 @@ import {
   EXIT_CODES,
   GAME_ID,
   isRecord,
-  ownValue,
   readNonBlankString,
   readOptionalNumber,
   readStringOr,
@@ -71,11 +71,10 @@ function readRecordList(
 
 const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
 
-function resolveFromNothingRadiusOuter(rawText: string): number {
+function resolveFromNothingRadiusOuter(topology: DiscoveredTopology, rawText: string): number {
   const m = JEWEL_RADIUS_LINE_RE.exec(rawText);
-  const tierKey = (m?.[1] ?? "small").trim().toLowerCase().replace(/\s+/g, "_");
-  const entry = ownValue(JEWEL_RADIUS_SIZES, tierKey);
-  return entry !== undefined ? entry.outer : (JEWEL_RADIUS_SIZES.small?.outer ?? 1200);
+  const tierKey = normalizeJewelRadiusTierKey(m?.[1] ?? "small");
+  return resolveJewelRadius(topology, tierKey, "small").outer;
 }
 
 export async function discoverIndependentJumpRoots(
@@ -138,7 +137,7 @@ export async function discoverIndependentJumpRoots(
     if (keystone === undefined) {
       continue;
     }
-    const outerRadius = resolveFromNothingRadiusOuter(raw);
+    const outerRadius = resolveFromNothingRadiusOuter(topology, raw);
     for (const nd of findNodesInRadius(topology, keystone.x, keystone.y, outerRadius)) {
       if (allocSet.has(nd.nodeId)) {
         roots.add(nd.nodeId);

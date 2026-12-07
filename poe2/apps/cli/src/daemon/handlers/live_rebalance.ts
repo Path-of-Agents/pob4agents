@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import type { AnalyzerWorker } from "@pob4agents/analyzer";
-import { isRecord, readNonBlankString, readOptionalNumber } from "@pob4agents/core";
+import {
+  type AnalyzerWorker,
+  discoverRuntimeTreeTopology,
+  type RuntimeTreeTopology,
+  resolveJewelRadius,
+} from "@pob4agents/analyzer";
+import { isRecord, ownValue, readNonBlankString, readOptionalNumber } from "@pob4agents/core";
 import { BuildTransaction, captureDigest } from "@pob4agents/lua-bridge";
 import {
   type AttributeKey,
@@ -119,10 +124,11 @@ function collectAttributeNodes(
   ws1Set: ReadonlySet<number>,
   ws2Set: ReadonlySet<number>,
   radiusJewelNodes: readonly number[],
+  radiusProtection: number,
 ): AttributeNodeInfo[] {
   const jewelCoords: Array<readonly [number, number]> = [];
   for (const jnid of radiusJewelNodes) {
-    const jnd = nodesMap[String(jnid)];
+    const jnd = ownValue(nodesMap, String(jnid));
     if (isRecord(jnd)) {
       const x = readOptionalNumber(jnd, "x");
       const y = readOptionalNumber(jnd, "y");
@@ -138,11 +144,11 @@ function collectAttributeNodes(
       continue;
     }
     const nid = Math.trunc(rawNid);
-    const nd = nodesMap[String(nid)];
+    const nd = ownValue(nodesMap, String(nid));
     if (!isRecord(nd) || nd.attribute !== true) {
       continue;
     }
-    const curAttr = parseOverrideAttr(overrides[String(nid)]);
+    const curAttr = parseOverrideAttr(ownValue(overrides, String(nid)));
     if (curAttr === null) {
       continue;
     }
@@ -156,7 +162,7 @@ function collectAttributeNodes(
     const ny = readOptionalNumber(nd, "y");
     if (jewelCoords.length > 0 && nx !== undefined && ny !== undefined) {
       for (const [jx, jy] of jewelCoords) {
-        if (Math.hypot(nx - jx, ny - jy) <= 1600.0) {
+        if (Math.hypot(nx - jx, ny - jy) <= radiusProtection) {
           inRadiusJewel = true;
           break;
         }
@@ -171,6 +177,7 @@ export interface RunLiveFixGapsOptions {
   readonly overcapTarget: number;
   readonly chaosTarget: number;
   readonly apply?: boolean | undefined;
+  readonly topologyOverride?: RuntimeTreeTopology | undefined;
 }
 
 export interface LiveFixGapsResult extends FixGapsReport {
@@ -538,6 +545,16 @@ export async function runLiveFixGaps(
       ? wsState.weaponSet2Nodes.filter((n): n is number => typeof n === "number")
       : [],
   );
+  let radiusProtection = resolveJewelRadius(options.topologyOverride, "massive").outer;
+  if (slotAudit.radiusJewelNodes.length > 0) {
+    const treeVersion = readNonBlankString(info, "treeVersion");
+    const topology = await discoverRuntimeTreeTopology(worker, {
+      topologyOverride: options.topologyOverride,
+      treeVersion,
+    });
+    radiusProtection = topology.maxJewelRadius ?? resolveJewelRadius(topology, "massive").outer;
+  }
+
   const attrNodes = collectAttributeNodes(
     nodesMap,
     allocatedNodes,
@@ -546,6 +563,7 @@ export async function runLiveFixGaps(
     ws1Set,
     ws2Set,
     slotAudit.radiusJewelNodes,
+    radiusProtection,
   );
 
   const txOut = await executeLiveFixGapsTransaction(worker, {

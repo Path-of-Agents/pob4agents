@@ -22,6 +22,7 @@ import {
   statDrift,
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
+import { type JewelRadiusTier, TreeTopologyPayloadSchema } from "@pob4agents/schema";
 import { digestFromStats, verifyBuildRestored } from "../src/snapshot/index.js";
 import { runLuajitHarness, verifyIsolatedLuaEdgeCases } from "./live_engine_lua_harness.js";
 
@@ -356,11 +357,115 @@ async function verifyDirectCalcParity(client: BridgeClient, worker: SnapshotWork
   assert.equal(verifiedDirect.verified, true, verifiedDirect.detail);
 }
 
+function readEngineExpectedJewelRadii(liveEngineDir: string): {
+  readonly multiplier: number;
+  readonly entries: readonly {
+    readonly index: number;
+    readonly label: string;
+    readonly inner: number;
+    readonly outer: number;
+    readonly effectiveInner: number;
+    readonly effectiveOuter: number;
+  }[];
+  readonly maxEffectiveOuter: number;
+} {
+  const engineRoot = fs.existsSync(path.join(liveEngineDir, "PoE2", "Modules", "Data.lua"))
+    ? path.join(liveEngineDir, "PoE2")
+    : liveEngineDir;
+  const dataLuaPath = path.join(engineRoot, "Modules", "Data.lua");
+  const miscLuaPath = path.join(engineRoot, "Data", "Misc.lua");
+  const dataText = fs.readFileSync(dataLuaPath, "utf8");
+  const miscText = fs.readFileSync(miscLuaPath, "utf8");
+  const multMatch = /\["PassiveTreeJewelDistanceMultiplier"\]\s*=\s*([0-9.]+)/.exec(miscText);
+  assert.ok(
+    multMatch?.[1] !== undefined,
+    "expected PassiveTreeJewelDistanceMultiplier in Misc.lua",
+  );
+  const multiplier = Number.parseFloat(multMatch[1]);
+  assert.ok(Number.isFinite(multiplier) && multiplier > 0);
+
+  const blockStart = dataText.indexOf("data.jewelRadii");
+  assert.ok(blockStart >= 0, "expected data.jewelRadii in Data.lua");
+  const blockEnd = dataText.indexOf("data.setJewelRadiiGlobally(latestTreeVersion)", blockStart);
+  assert.ok(blockEnd > blockStart, "expected end of data.jewelRadii block in Data.lua");
+  const block = dataText.slice(blockStart, blockEnd);
+
+  const entryRe =
+    /\{\s*inner\s*=\s*([0-9.]+)\s*,\s*outer\s*=\s*([0-9.]+)\s*,[^}]*label\s*=\s*"([^"]+)"\s*\}/g;
+  const entries: {
+    readonly index: number;
+    readonly label: string;
+    readonly inner: number;
+    readonly outer: number;
+    readonly effectiveInner: number;
+    readonly effectiveOuter: number;
+  }[] = [];
+  let maxEffectiveOuter = 0;
+  let match: RegExpExecArray | null = entryRe.exec(block);
+  while (match !== null) {
+    const inner = Number.parseFloat(match[1] ?? "0");
+    const outer = Number.parseFloat(match[2] ?? "0");
+    const label = match[3] ?? "";
+    const effectiveInner = inner * multiplier;
+    const effectiveOuter = outer * multiplier;
+    if (effectiveOuter > maxEffectiveOuter) {
+      maxEffectiveOuter = effectiveOuter;
+    }
+    entries.push({
+      index: entries.length + 1,
+      label,
+      inner,
+      outer,
+      effectiveInner,
+      effectiveOuter,
+    });
+    match = entryRe.exec(block);
+  }
+  assert.ok(entries.length >= 4, `expected jewelRadii entries in Data.lua, got ${entries.length}`);
+  return { multiplier, entries, maxEffectiveOuter };
+}
+
 async function verifyRuntimeTreeTopology(
   client: BridgeClient,
   liveEngineDir: string,
 ): Promise<void> {
   const topoRes = await client.call("get_tree_topology", {}, 30_000);
+  const schemaRes = TreeTopologyPayloadSchema.safeParse(topoRes);
+  assert.equal(
+    schemaRes.success,
+    true,
+    schemaRes.success ? "" : `TreeTopologyPayloadSchema failed: ${schemaRes.error.message}`,
+  );
+  if (schemaRes.success) {
+    const expected = readEngineExpectedJewelRadii(liveEngineDir);
+    const actualRadii: readonly JewelRadiusTier[] | undefined = schemaRes.data.jewelRadii;
+    if (actualRadii === undefined || actualRadii.length !== expected.entries.length) {
+      assert.fail(
+        `expected ${expected.entries.length} jewelRadii entries, got ${actualRadii?.length ?? 0}`,
+      );
+    }
+    for (let i = 0; i < expected.entries.length; i += 1) {
+      const actual: JewelRadiusTier | undefined = actualRadii[i];
+      const exp = expected.entries[i];
+      if (actual === undefined || exp === undefined) {
+        assert.fail(`missing jewelRadii entry at index ${i}`);
+      }
+      assert.equal(actual.index, exp.index);
+      assert.equal(actual.label, exp.label);
+      assert.equal(actual.inner, exp.inner);
+      assert.equal(actual.outer, exp.outer);
+      assert.ok(Math.abs(actual.effectiveInner - exp.effectiveInner) < 1e-6);
+      assert.ok(Math.abs(actual.effectiveOuter - exp.effectiveOuter) < 1e-6);
+    }
+    const maxRadius: number | undefined = schemaRes.data.maxJewelRadius;
+    if (maxRadius === undefined) {
+      assert.fail("expected maxJewelRadius in get_tree_topology payload");
+    }
+    assert.ok(
+      Math.abs(maxRadius - expected.maxEffectiveOuter) < 1e-6,
+      `expected maxJewelRadius=${expected.maxEffectiveOuter}, got ${maxRadius}`,
+    );
+  }
   const treeVer = readOptionalString(topoRes, "treeVersion");
   assert.ok(treeVer && treeVer.length > 0, "expected non-empty treeVersion");
   const rawNodes = ownValue(topoRes, "nodes");

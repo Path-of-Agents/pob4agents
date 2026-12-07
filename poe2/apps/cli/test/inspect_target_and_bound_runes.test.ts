@@ -18,6 +18,7 @@ import {
 import { readDaemonState, startDaemonServer } from "@pob4agents/pob2-cli";
 import { formatSummaryMarkdown } from "../src/cli/commands/builds/inspect_format.js";
 import { formatParetoMarkdown } from "../src/cli/commands/craft/rune_instill_helpers.js";
+import { parseRadiusTier } from "../src/daemon/handlers/analysis.js";
 import { discoverIndependentJumpRoots } from "../src/daemon/handlers/tree_optimize.js";
 import { captureCli } from "./support/cli.js";
 
@@ -532,6 +533,68 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
       [46882, 21784],
     );
     assert.deepEqual([...activeRoots], [21784]);
+
+    // Custom runtime jewelRadii shrinking Small effectiveOuter to 900 excludes node at distance 1050.
+    const shrunkRoots = await discoverIndependentJumpRoots(
+      makeWorker([{ name: "Jewel 46882", selItemId: 1, nodeId: 46882 }]),
+      {
+        ...topology,
+        jewelRadii: [
+          {
+            index: 1,
+            label: "Small",
+            inner: 0,
+            outer: 750,
+            effectiveInner: 0,
+            effectiveOuter: 900,
+          },
+        ],
+        maxJewelRadius: 900,
+      },
+      [46882, 21784],
+    );
+    assert.equal(shrunkRoots.size, 0);
+
+    // Custom runtime jewelRadii expanding Small effectiveOuter to 1400 captures a node at distance 1300.
+    const farIslandNode = { ...islandNode, nodeId: 21785, x: 1300, y: 0 };
+    const expandedRoots = await discoverIndependentJumpRoots(
+      makeWorker([{ name: "Jewel 46882", selItemId: 1, nodeId: 46882 }]),
+      {
+        ...topology,
+        nodes: new Map([...topology.nodes, [21785, farIslandNode]]),
+        jewelRadii: [
+          {
+            index: 1,
+            label: "Small",
+            inner: 0,
+            outer: 1400,
+            effectiveInner: 0,
+            effectiveOuter: 1400,
+          },
+        ],
+        maxJewelRadius: 1400,
+      },
+      [46882, 21784, 21785],
+    );
+    assert.deepEqual(
+      [...expandedRoots].sort((a, b) => a - b),
+      [21784, 21785],
+    );
+
+    // Verify parseRadiusTier normalizes whitespace/hyphens and rejects unknown tiers with POE2-INVALID-ARGS.
+    assert.equal(parseRadiusTier(undefined), undefined);
+    assert.equal(parseRadiusTier("   "), undefined);
+    assert.equal(parseRadiusTier("Very Large"), "very_large");
+    assert.equal(parseRadiusTier("very-large"), "very_large");
+    assert.equal(parseRadiusTier("Ring-Large"), "ring_large");
+    assert.throws(
+      () => parseRadiusTier("unknown-tier\nwith-newline"),
+      (err: unknown) =>
+        isRecord(err) &&
+        err.code === "POE2-INVALID-ARGS" &&
+        typeof err.message === "string" &&
+        !err.message.includes("\n"),
+    );
   });
 
   it("routes skills/items/config/spirit/diagnose --node-power/rune rank cleanly on non-main --target ztw", async () => {
