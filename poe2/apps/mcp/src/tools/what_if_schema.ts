@@ -110,7 +110,12 @@ const WHAT_IF_JSON_FIELDS = {
     .array(CONFIG_VAR_ENTRY_SCHEMA)
     .optional()
     .describe("Batch PoB2 config key/value entries [{ key, value }] (action='config')."),
-  custom_mods: z.string().optional().describe("Custom modifier lines (action='config')."),
+  custom_mods: z
+    .string()
+    .optional()
+    .describe(
+      "Hypothetical player-side custom modifier lines (action='config'; injects into player modList only—never pass enemy/map mods or unconfirmed red-text guesses).",
+    ),
   itemSetId: z
     .string()
     .min(1)
