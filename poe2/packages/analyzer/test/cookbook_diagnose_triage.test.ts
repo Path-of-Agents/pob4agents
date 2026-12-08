@@ -42,6 +42,93 @@ function makeOverrideTransport(
   };
 }
 
+function buildNotableAndSwapFixtureBundle(): CookbookRuntimeBundle {
+  return {
+    schemaVersion: 1,
+    generatedFrom: "test",
+    counts: { total: 4, active: 4, needsReverify: 0, upstreamFixed: 0, retired: 0 },
+    entries: [
+      {
+        slug: "regular-notable-note",
+        title: "Regular Notable Note",
+        title_zh: "普通天赋大点备注",
+        category: "interaction",
+        severity: "advisory",
+        status: "active",
+        triggers: { passives: ["heart of ice"] },
+        misconception: "Ignores regular notable interaction.",
+        misconception_zh: "忽略普通天赋大点机制。",
+        summary: "Heart of Ice cold penetration edge case.",
+        summary_zh: "冰霜之心冰穿透边界提醒。",
+        evidence_tier: "empirical_verified",
+        patch_verified: "0.5.5",
+        verified_at: "2026-12-08",
+        contributor: "tester",
+        sources: [{ type: "ingame_test", ref: "In-game cold hit test" }],
+      },
+      {
+        slug: "inactive-ws2-notable-gate",
+        title: "Inactive WS2 Notable Gate",
+        title_zh: "未激活武器组2天赋大点闸门",
+        category: "interaction",
+        severity: "gate",
+        status: "active",
+        triggers: { passives: ["heart of flame"] },
+        misconception: "Should not trigger from inactive WS2-only notable.",
+        misconception_zh: "不应由未激活的武器组2天赋触发。",
+        summary: "Heart of Flame WS2-only gate.",
+        summary_zh: "火焰之心仅武器组2生效。",
+        gate_question: "Is Weapon Set 2 active?",
+        gate_question_zh: "武器组2当前是否激活？",
+        evidence_tier: "empirical_verified",
+        patch_verified: "0.5.5",
+        verified_at: "2026-12-08",
+        contributor: "tester",
+        sources: [{ type: "ingame_test", ref: "In-game WS2 notable test" }],
+      },
+      {
+        slug: "compound-skill-notable-note",
+        title: "Compound Skill + Notable",
+        title_zh: "技能与大点组合备注",
+        category: "interaction",
+        severity: "advisory",
+        status: "active",
+        triggers: {
+          all_of: [{ skills: ["frostbolt"], passives: ["heart of ice"] }],
+        },
+        misconception: "Assumes full scaling.",
+        misconception_zh: "误以为全额生效。",
+        summary: "Verify Frostbolt + Heart of Ice interaction.",
+        summary_zh: "核对寒冰弹配冰霜之心实测。",
+        evidence_tier: "empirical_verified",
+        patch_verified: "0.5.5",
+        verified_at: "2026-12-08",
+        contributor: "tester",
+        sources: [{ type: "ingame_test", ref: "In-game Frostbolt test" }],
+      },
+      {
+        slug: "inactive-swap-weapon-note",
+        title: "Inactive Swap Weapon",
+        title_zh: "未激活副手武器",
+        category: "unique",
+        severity: "advisory",
+        status: "active",
+        triggers: { items: ["widowhail"] },
+        misconception: "Should not trigger from inactive WS2 swap.",
+        misconception_zh: "不应由未激活的武器组2副手触发。",
+        summary: "Widowhail note.",
+        summary_zh: "黑寡妇备注。",
+        evidence_tier: "empirical_verified",
+        patch_verified: "0.5.5",
+        verified_at: "2026-12-08",
+        contributor: "tester",
+        sources: [{ type: "ingame_test", ref: "In-game swap test" }],
+      },
+    ],
+    archived: [],
+  };
+}
+
 describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade", () => {
   it("routes Glacial Bolt to redTextGate (cookbook_gate) and Verglas / Verisium Manifestations to cookbookNotes", () => {
     const res = triageRedTextWithCookbook(
@@ -390,76 +477,14 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
           "return {",
           "  nodes = {",
           '    [7001] = { name = "Heart of Ice", isNotable = true, stats = { "30% increased Cold Damage" } },',
+          '    [7002] = { name = "Heart of Flame", isNotable = true, stats = { "30% increased Fire Damage" } },',
           "  },",
           "}",
         ].join("\n"),
         "utf8",
       );
 
-      const bundle: CookbookRuntimeBundle = {
-        schemaVersion: 1,
-        generatedFrom: "test",
-        counts: { total: 3, active: 3, needsReverify: 0, upstreamFixed: 0, retired: 0 },
-        entries: [
-          {
-            slug: "regular-notable-note",
-            title: "Regular Notable Note",
-            title_zh: "普通天赋大点备注",
-            category: "interaction",
-            severity: "advisory",
-            status: "active",
-            triggers: { passives: ["heart of ice"] },
-            misconception: "Ignores regular notable interaction.",
-            misconception_zh: "忽略普通天赋大点机制。",
-            summary: "Heart of Ice cold penetration edge case.",
-            summary_zh: "冰霜之心冰穿透边界提醒。",
-            evidence_tier: "empirical_verified",
-            patch_verified: "0.5.5",
-            verified_at: "2026-12-08",
-            contributor: "tester",
-            sources: [{ type: "ingame_test", ref: "In-game cold hit test" }],
-          },
-          {
-            slug: "compound-skill-notable-note",
-            title: "Compound Skill + Notable",
-            title_zh: "技能与大点组合备注",
-            category: "interaction",
-            severity: "advisory",
-            status: "active",
-            triggers: {
-              all_of: [{ skills: ["frostbolt"], passives: ["heart of ice"] }],
-            },
-            misconception: "Assumes full scaling.",
-            misconception_zh: "误以为全额生效。",
-            summary: "Verify Frostbolt + Heart of Ice interaction.",
-            summary_zh: "核对寒冰弹配冰霜之心实测。",
-            evidence_tier: "empirical_verified",
-            patch_verified: "0.5.5",
-            verified_at: "2026-12-08",
-            contributor: "tester",
-            sources: [{ type: "ingame_test", ref: "In-game Frostbolt test" }],
-          },
-          {
-            slug: "inactive-swap-weapon-note",
-            title: "Inactive Swap Weapon",
-            title_zh: "未激活副手武器",
-            category: "unique",
-            severity: "advisory",
-            status: "active",
-            triggers: { items: ["widowhail"] },
-            misconception: "Should not trigger from inactive WS2 swap.",
-            misconception_zh: "不应由未激活的武器组2副手触发。",
-            summary: "Widowhail note.",
-            summary_zh: "黑寡妇备注。",
-            evidence_tier: "empirical_verified",
-            patch_verified: "0.5.5",
-            verified_at: "2026-12-08",
-            contributor: "tester",
-            sources: [{ type: "ingame_test", ref: "In-game swap test" }],
-          },
-        ],
-        archived: [],
-      };
+      const bundle = buildNotableAndSwapFixtureBundle();
 
       const base = createStatefulMockBridge();
       const transport = makeOverrideTransport(
@@ -509,7 +534,8 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
             ],
           },
           get_tree_state: {
-            allocatedNodes: [7001],
+            allocatedNodes: [7001, 7002],
+            nodeModes: { "7001": 0, "7002": 2 },
             overrides: {},
           },
           red_text_probe: {
@@ -542,6 +568,19 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
         false,
         "Inactive Weapon 1 Swap item must NOT trigger Cookbook notes under activeWeaponSet=1",
       );
+      assert.equal(
+        diag.redTextGate.required,
+        false,
+        "Inactive WS2-only notable (allocMode=2) must NOT trigger Cookbook gate under activeWeaponSet=1",
+      );
+      const slotStateWs: RedTextGateSlotState = { rev: 3 };
+      const gateWs = await refreshSlotRedTextGate(slotStateWs, worker, {
+        engineDir: tmpEngine,
+        enginePatch: "0.5.5",
+        cookbookBundle: bundle,
+      });
+      assert.equal(gateWs.required, false);
+      assert.equal(gateWs.gateKey, diag.redTextGate.gateKey);
     } finally {
       fs.rmSync(tmpEngine, { recursive: true, force: true });
     }

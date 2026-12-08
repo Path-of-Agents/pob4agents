@@ -170,6 +170,7 @@ describe("Cookbook schema & security validation guardrails", () => {
 
   it("blocks trailing-dot/comma/subdomain guide-farm refs linearly without polynomial backtracking", () => {
     assert.equal(isDenylistedCookbookSourceRef("https://fextralife.com./Guide"), true);
+    assert.equal(isDenylistedCookbookSourceRef("https://fextra\u200blife.com/Guide"), true);
     assert.equal(isDenylistedCookbookSourceRef("https://www.mobalytics.gg, backup"), true);
     assert.equal(isDenylistedCookbookSourceRef("poe2.fextralife.com"), true);
     assert.equal(isDenylistedCookbookSourceRef("https://poe2db.tw/us/Glacial_Bolt"), false);

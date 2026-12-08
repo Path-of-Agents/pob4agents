@@ -5,7 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { POE1_INSTALL_URL, poe1Redirect } from "@pob4agents/core";
+import { POE1_INSTALL_URL, poe1Redirect, xmlToShareCode } from "@pob4agents/core";
+import { createNetHttpClient, resolvePoe2BuildSource } from "@pob4agents/importers";
+import { emitCliError, parseGlobalArgs } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
 import { captureCli } from "./support/cli.js";
 
@@ -58,6 +60,85 @@ describe("PoE1 input refusals", () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("attaches details.otherProduct and zero forbidden tokens for Solved Exile PoE1 refusals and enforces offline/profile gates in CLI", async () => {
+    const poe1Code = xmlToShareCode(POE1_XML);
+    const poe1Fixtures = [
+      `<!doctype html><html><head><script>window.__SE_SHARED_BUILD__=${JSON.stringify({ code: poe1Code, gameId: "poe1", name: "PoE1 Build" })};var c={"a":"}"};</script></head></html>`,
+      `<!doctype html><html><head><script>window.__SE_SHARED_BUILD__=${JSON.stringify({ code: poe1Code, name: "Missing GameId PoE1 Build" })};var c={"a":"}"};</script></head></html>`,
+    ] as const;
+
+    for (const fixtureHtml of poe1Fixtures) {
+      const client = createNetHttpClient({
+        offline: false,
+        transport: async () => ({
+          status: 200,
+          headers: { "content-type": "text/html" },
+          body: Buffer.from(fixtureHtml, "utf8"),
+        }),
+      });
+
+      let caught: unknown;
+      try {
+        await resolvePoe2BuildSource("https://app.solvedexile.com/b/poe1demo", {
+          client,
+          resolveHost: async () => ["93.184.216.34"],
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      let jsonOut = "";
+      const jsonCode = emitCliError(caught, {
+        flags: parseGlobalArgs(["--json"]).flags,
+        io: {
+          stdout: (s) => {
+            jsonOut += s;
+          },
+          stderr: () => {},
+        },
+      });
+      assert.equal(jsonCode, 1);
+      const env = CliErrorEnvelopeSchema.parse(JSON.parse(jsonOut));
+      assert.equal(env.code, "POE2-CROSS-GAME-BLOCK");
+      assert.deepEqual(env.details?.otherProduct, {
+        name: "pob4agents",
+        installUrl: POE1_INSTALL_URL,
+      });
+      assert.equal(env.equivalentCommand, undefined);
+      assert.equal(/[`'"]pob [a-z]|[`'"]POB_[A-Z]|env\.POB_/.test(jsonOut), false, jsonOut);
+
+      let humanErr = "";
+      const humanCode = emitCliError(caught, {
+        flags: parseGlobalArgs([]).flags,
+        io: {
+          stdout: () => {},
+          stderr: (s) => {
+            humanErr += s;
+          },
+        },
+      });
+      assert.equal(humanCode, 1);
+      assert.ok(humanErr.includes(POE1_INSTALL_URL), humanErr);
+    }
+
+    // Real CLI offline + profile-page fast-fail (zero network)
+    const offlineCli = await captureCli([
+      "import",
+      "--offline",
+      "https://app.solvedexile.com/b/9p9gqfa",
+      "--json",
+    ]);
+    assert.equal(offlineCli.code, 1);
+    const offlineEnv = CliErrorEnvelopeSchema.parse(JSON.parse(offlineCli.stdout));
+    assert.equal(offlineEnv.code, "POE2-OFFLINE-BLOCKED");
+
+    const profileCli = await captureCli(["import", "https://solvedexile.com/u/zamo", "--json"]);
+    assert.equal(profileCli.code, 1);
+    const profileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(profileCli.stdout));
+    assert.equal(profileEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(profileEnv.details?.reason, "solvedexile_profile_page_unsupported");
   });
 
   it("never tells the agent to run a pob command or set a POB_ variable", () => {

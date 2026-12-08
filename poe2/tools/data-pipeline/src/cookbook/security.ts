@@ -219,18 +219,19 @@ function extractHostnameLinear(rawToken: string): string | null {
 }
 
 export function isDenylistedSourceRef(ref: string): boolean {
-  const len = ref.length;
+  const cleanRef = ref.replace(INVISIBLE_CHARS_RE, "");
+  const len = cleanRef.length;
   let i = 0;
   while (i < len) {
-    while (i < len && isTokenDelimiter(ref.charCodeAt(i))) {
+    while (i < len && isTokenDelimiter(cleanRef.charCodeAt(i))) {
       i += 1;
     }
     const start = i;
-    while (i < len && !isTokenDelimiter(ref.charCodeAt(i))) {
+    while (i < len && !isTokenDelimiter(cleanRef.charCodeAt(i))) {
       i += 1;
     }
     if (i > start) {
-      const token = ref.slice(start, i);
+      const token = cleanRef.slice(start, i);
       const host = extractHostnameLinear(token);
       if (host !== null) {
         for (const blocked of GUIDE_FARM_DOMAINS) {

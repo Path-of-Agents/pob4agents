@@ -3,6 +3,7 @@ import {
   type CookbookBuildSignals,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   matchCookbookForBuild,
+  ownValue,
   readOptionalBoolean,
   readStringOr,
 } from "@pob4agents/core";
@@ -126,20 +127,40 @@ export function extractEquippedItemsFromListing(
   return out;
 }
 
+function isNodeActiveForWeaponSet(
+  nodeId: number,
+  nodeModes: Readonly<Record<string, unknown>>,
+  activeWeaponSet: number,
+): boolean {
+  const rawMode = ownValue(nodeModes, String(nodeId));
+  if (typeof rawMode !== "number" || !Number.isFinite(rawMode)) {
+    return true;
+  }
+  const mode = Math.trunc(rawMode);
+  return mode === 0 || mode === activeWeaponSet;
+}
+
 export function extractAllocatedPassivesFromTreePayload(
   treePayload: Readonly<Record<string, unknown>>,
   options: {
+    readonly activeWeaponSet?: number | undefined;
     readonly treeVersion?: string | undefined;
     readonly engineDir?: string | undefined;
     readonly dataDir?: string | undefined;
     readonly lang?: string | undefined;
   },
 ): readonly string[] {
+  const activeWs = options.activeWeaponSet ?? 1;
   const out: string[] = [];
   for (const directName of readStringArray(treePayload, "allocatedPassiveNames")) {
     pushNonEmpty(out, directName);
   }
-  const treeNodeIds = readNumberArray(treePayload, "allocatedNodes").map((n) => Math.trunc(n));
+  const nodeModesRaw = readRecord(treePayload, "nodeModes");
+  const allocModesRaw = readRecord(treePayload, "allocModes");
+  const nodeModes = Object.keys(nodeModesRaw).length > 0 ? nodeModesRaw : allocModesRaw;
+  const treeNodeIds = readNumberArray(treePayload, "allocatedNodes")
+    .map((n) => Math.trunc(n))
+    .filter((id) => isNodeActiveForWeaponSet(id, nodeModes, activeWs));
   if (treeNodeIds.length > 0 && options.engineDir !== undefined) {
     try {
       const resolved = resolveAllocatedPassiveNames({
@@ -180,6 +201,7 @@ export async function resolveCookbookContextFromWorker(
     readonly skillGroups?: readonly Readonly<Record<string, unknown>>[] | undefined;
     readonly equippedItems?: readonly EquippedItemTriggerInfo[] | undefined;
     readonly allocatedPassives?: readonly string[] | undefined;
+    readonly preloadedTreePayload?: Readonly<Record<string, unknown>> | undefined;
     readonly engineDir?: string | undefined;
     readonly enginePatch?: string | undefined;
     readonly assetsDir?: string | undefined;
@@ -252,12 +274,14 @@ export async function resolveCookbookContextFromWorker(
       TARGET_GAME_PATCH;
   }
 
+  const activeWs = readInteger(probe, "activeWeaponSet", 1);
   const probeHasPassives = Array.isArray(probe.allocatedPassiveHighlights);
   let allocatedPassives = options.allocatedPassives;
   if (allocatedPassives === undefined && !probeHasPassives && needsPassiveFallback) {
     try {
-      const treeRes = await worker.call("get_tree_state", {});
+      const treeRes = options.preloadedTreePayload ?? (await worker.call("get_tree_state", {}));
       const parsedPassives = extractAllocatedPassivesFromTreePayload(treeRes, {
+        activeWeaponSet: activeWs,
         treeVersion,
         engineDir: options.engineDir,
         dataDir: options.dataDir,

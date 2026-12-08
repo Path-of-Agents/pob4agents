@@ -60,6 +60,8 @@ pob2 update --check --source gitcode  # check for updates only
 
 Optionally pin a specific release tag with `POB2_RELEASE_TAG=poe2-vX.Y.Z`.
 
+For Runic Ward calculations on the preview engine, save your build, run `pob2 stop`, then `pob2 bootstrap --source github --engine-ref df551300d039b920fb5306e5d1aa77bf4a2a6afb` and reload the build. To return to the stable engine, repeat with `--engine-ref master`. The preview is an upstream development snapshot. The engine stays on that `--engine-ref` until a later `pob2 update` without `--engine-ref` returns it to stable; pass the same `--source github --engine-ref <commit>` when updating to remain on the snapshot.
+
 - **Engine & updates**: `pob2 bootstrap` fetches the slim headless PoB2 calculation engine (honors `--source gitcode`, `--proxy`, `--mirror <url>` / `POB2_GITHUB_MIRROR`, and offline `--from-dir "<local-path>"`). If your default app-data folder is blocked by a sandbox or antivirus, point `POB2_RUNTIME_DIR` to a writable workspace directory. `pob2 update` applies incremental engine updates; `pob2 update --check --cli` only checks whether the `pob2` CLI itself has a newer release (reads `bucket/pob2.json`, never touches the engine or starts a daemon; with `--json` it returns `cli: {current, latest, upToDate, releasesUrl}`, with `latest`/`upToDate` set to `null` offline or on read failure).
 - **Weak-network & mirror tuning**:
   - `pob2 bootstrap --mirror <mirror_url>` (or `POB2_GITHUB_MIRROR`) automatically probes direct `raw.githubusercontent.com` reachability by default: when direct access works, raw engine files bypass the public mirror to prevent HTTP 429 rate limits. Set `POB2_RAW_DIRECT=0` to disable this probe.

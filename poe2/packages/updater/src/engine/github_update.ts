@@ -292,6 +292,7 @@ async function applyIncrementalManifestUpdate(params: {
   return makeSnapshotRecord(STATE_UPDATED, activeDir, rtDir, env, {
     localPobVersion: needsEngineUpdate ? remoteVer : localVers.localPobVersion,
     remotePobVersion: remoteVer,
+    source: "github",
     engineRef: params.effEngineRef,
     pobManifestEtag: params.newEtag,
     pobToolsVersion: pobToolsRes !== null ? pobToolsRes.pobToolsVersion : localVers.pobToolsVersion,

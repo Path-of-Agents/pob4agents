@@ -358,10 +358,12 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       const importTool = toolList.find((t) => t.name === "poe2_import_build");
       assert.ok(importTool !== undefined && typeof importTool.description === "string");
       assert.ok(importTool.description.includes("poe2db.tw"));
+      assert.ok(importTool.description.includes("Solved Exile"));
       assert.ok(isRecord(importTool.inputSchema) && isRecord(importTool.inputSchema.properties));
       const sourceProp = importTool.inputSchema.properties.source;
       assert.ok(isRecord(sourceProp) && typeof sourceProp.description === "string");
       assert.ok(sourceProp.description.includes("poe2db.tw"));
+      assert.ok(sourceProp.description.includes("Solved Exile"));
 
       // Legacy 2025-11-25 with single Accept: application/json (no 406).
       const legacyInit = await fetch(`${server.url}/mcp`, {
@@ -478,6 +480,42 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       assert.equal(cookieBlocked.isError, true);
       assert.ok(isRecord(cookieBlocked.payload.error));
       assert.equal(cookieBlocked.payload.error.code, "POE2-COOKIE-REJECTED");
+
+      // Solved Exile profile & /api/ URLs fail fast via shared importer with zero network requests.
+      const solvedExileProfileBlocked = await callModernTool(
+        server,
+        "token-alice",
+        "poe2_import_build",
+        {
+          source: "https://solvedexile.com/u/zamo",
+        },
+      );
+      assert.equal(solvedExileProfileBlocked.isError, true);
+      assert.ok(isRecord(solvedExileProfileBlocked.payload.error));
+      assert.equal(solvedExileProfileBlocked.payload.error.code, "POE2-INVALID-ARGS");
+      assert.ok(
+        String(solvedExileProfileBlocked.payload.error.message).includes("/u/<handle>/<slug>"),
+      );
+      assert.ok(String(solvedExileProfileBlocked.payload.error.message).includes("/b/<id>"));
+
+      const solvedExileApiBlocked = await callModernTool(
+        server,
+        "token-alice",
+        "poe2_import_build",
+        {
+          source: "https://app.solvedexile.com/api/builds/9p9gqfa",
+        },
+      );
+      assert.equal(solvedExileApiBlocked.isError, true);
+      assert.ok(isRecord(solvedExileApiBlocked.payload.error));
+      assert.equal(solvedExileApiBlocked.payload.error.code, "POE2-INVALID-ARGS");
+
+      // Valid PoB2 share code (as carried by Solved Exile SSR payload) imports end-to-end via MCP.
+      const importedCode = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: xmlToShareCode(SAMPLE_POE2_XML),
+      });
+      assert.equal(importedCode.isError, false);
+      assert.ok(String(importedCode.payload.build_id ?? "").startsWith("bld_"));
 
       const imported = await callModernTool(server, "token-alice", "poe2_import_build", {
         source: SAMPLE_POE2_XML,

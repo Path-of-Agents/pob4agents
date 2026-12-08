@@ -53,6 +53,7 @@ export interface RedTextTriageOptions {
   readonly mainSocketGroup?: number | undefined;
   readonly equippedItems?: readonly EquippedItemTriggerInfo[] | undefined;
   readonly allocatedPassives?: readonly string[] | undefined;
+  readonly preloadedTreePayload?: Readonly<Record<string, unknown>> | undefined;
   readonly ascendClassName?: string | undefined;
   readonly hasCharmCorePassive?: boolean | undefined;
   readonly engineDir?: string | undefined;
@@ -556,6 +557,7 @@ export async function probeAndTriageRedText(
       skillGroups: options.skillGroups,
       equippedItems: options.equippedItems,
       allocatedPassives: options.allocatedPassives,
+      preloadedTreePayload: options.preloadedTreePayload,
       engineDir: resolvedEngineDir,
       enginePatch: options.enginePatch,
       assetsDir: options.assetsDir,

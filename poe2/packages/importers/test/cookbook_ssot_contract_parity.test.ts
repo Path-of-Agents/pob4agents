@@ -196,6 +196,9 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
       makeNegativeFixture("denylist_trailing_dot", {
         sources: [{ type: "wiki", ref: "https://fextralife.com./Guide" }],
       }),
+      makeNegativeFixture("denylist_zero_width_hostname", {
+        sources: [{ type: "wiki", ref: "https://fextra\u200blife.com/Guide" }],
+      }),
       makeNegativeFixture("denylist_comma_delimiter", {
         sources: [{ type: "wiki", ref: "https://www.mobalytics.gg, mirror" }],
       }),

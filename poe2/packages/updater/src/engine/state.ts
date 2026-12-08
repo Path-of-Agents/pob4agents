@@ -13,12 +13,14 @@ import { isValidEngineDir, resolveDataRoot, resolveGameDir } from "@pob4agents/l
 import {
   OK_STATES,
   POBTOOLS_META_FILENAME,
+  type ReleaseSource,
   resolveRuntimeDir,
   SEED_DATA_SUBDIRS,
   SEED_POE2_SUBDIRS,
   STATE_BOOTSTRAP_MISSING,
   STATE_DEGRADED_NETWORK,
   STATE_DEGRADED_ROLLBACK,
+  STATE_UPDATED,
   UPDATE_STATE_FILENAME,
 } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
@@ -37,6 +39,10 @@ const SLIM_ROOT_RUNTIME_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export interface LocalEngineVersions {
+  /** Ref recorded by a successful install for this engine directory. */
+  readonly installedEngineRef?: string | null | undefined;
+  /** Release source recorded by a successful install for this engine directory. */
+  readonly installedEngineSource?: ReleaseSource | null | undefined;
   readonly localPobVersion: string | null;
   readonly pobToolsVersion: string | null;
   readonly pobToolsTag: string | null;
@@ -128,6 +134,8 @@ export function detectLocalVersions(
   let pobtoolsTag: string | null = null;
   let dataVer: string | null = null;
   let persistedEngineRef: string | null = null;
+  let installedEngineRef: string | null = null;
+  let installedEngineSource: ReleaseSource | null = null;
 
   if (engineDir) {
     const eng = path.resolve(engineDir);
@@ -184,6 +192,17 @@ export function detectLocalVersions(
     if (prevRef && prevRef.length > 0) {
       persistedEngineRef = prevRef;
     }
+    if (prev.state === STATE_UPDATED && prev.source !== "offline-seed") {
+      if (prevRef && prevRef.length > 0) {
+        installedEngineRef = prevRef;
+      }
+      const prevSource = readOptionalString(prev, "source")?.trim().toLowerCase();
+      if (prevSource === "gitcode") {
+        installedEngineSource = "gitcode";
+      } else if (prevSource === undefined || prevSource.length === 0 || prevSource === "github") {
+        installedEngineSource = "github";
+      }
+    }
   }
 
   return {
@@ -192,6 +211,8 @@ export function detectLocalVersions(
     pobToolsTag: pobtoolsTag,
     dataVersion: dataVer,
     engineRef: persistedEngineRef ?? manifestBranch,
+    installedEngineRef,
+    installedEngineSource,
   };
 }
 

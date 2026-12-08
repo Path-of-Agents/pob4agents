@@ -4,14 +4,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { xmlToShareCode } from "@pob4agents/core";
+import { AppError, xmlToShareCode } from "@pob4agents/core";
+import { createNetHttpClient, resolvePoe2BuildSource } from "@pob4agents/importers";
 import {
   type ClipboardExecRunner,
+  emitCliError,
+  parseGlobalArgs,
   readSystemClipboard,
   resolveCliInput,
   validateClipboardPayload,
 } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
+import { sanitizeClipboardBuildImportError } from "../src/cli/clipboard.js";
 import { captureCli } from "./support/cli.js";
 
 const SAMPLE_TABLET_TEXT = [
@@ -100,6 +104,11 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
       ).kind,
       "url",
     );
+    assert.equal(
+      validateClipboardPayload("https://app.solvedexile.com/u/zamo/gemlingmanastacker").kind,
+      "url",
+    );
+    assert.equal(validateClipboardPayload("https://solvedexile.com/b/9p9gqfa").kind, "url");
     assert.throws(
       () => validateClipboardPayload("https://poe2.ninja.evil.example/foo"),
       (err: unknown) => err instanceof Error && err.message.includes("not a supported"),
@@ -225,6 +234,128 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("redacts Solved Exile clipboard errors and enforces load pre-resolution gates", async () => {
+    const solvedExileProfileSecret = "SECRET_SE_HANDLE_CANARY_99";
+    const seProfileRunner: ClipboardExecRunner = () => ({
+      status: 0,
+      stdout: `https://solvedexile.com/u/${solvedExileProfileSecret}`,
+      stderr: "",
+    });
+    const seProfileRes = await captureCli(["load", "--clipboard", "--json"], {
+      platform: "win32",
+      clipboardRunner: seProfileRunner,
+    });
+    assert.equal(seProfileRes.code, 1);
+    assert.equal(
+      seProfileRes.stdout.includes(solvedExileProfileSecret),
+      false,
+      "must NOT echo Solved Exile clipboard URL handle",
+    );
+    const seProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(seProfileRes.stdout));
+    assert.equal(seProfileEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(seProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+    assert.ok(seProfileEnv.error.includes("/u/<handle>/<slug>"));
+
+    const solvedExileApiSecret = "SECRET_SE_API_TOKEN_88";
+    const seApiRunner: ClipboardExecRunner = () => ({
+      status: 0,
+      stdout: `https://app.solvedexile.com/api/builds/${solvedExileApiSecret}`,
+      stderr: "",
+    });
+    const seApiRes = await captureCli(["load", "--clipboard", "--json"], {
+      platform: "win32",
+      clipboardRunner: seApiRunner,
+    });
+    assert.equal(seApiRes.code, 1);
+    assert.equal(
+      seApiRes.stdout.includes(solvedExileApiSecret),
+      false,
+      "must NOT echo Solved Exile clipboard /api/ URL",
+    );
+    const seApiEnv = CliErrorEnvelopeSchema.parse(JSON.parse(seApiRes.stdout));
+    assert.equal(seApiEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(seApiEnv.details?.reason, "solvedexile_unsupported_url");
+
+    const loadOfflineRes = await captureCli([
+      "load",
+      "--offline",
+      "https://app.solvedexile.com/b/9p9gqfa",
+      "--json",
+    ]);
+    assert.equal(loadOfflineRes.code, 1);
+    assert.equal(
+      CliErrorEnvelopeSchema.parse(JSON.parse(loadOfflineRes.stdout)).code,
+      "POE2-OFFLINE-BLOCKED",
+    );
+
+    const loadProfileRes = await captureCli(["load", "https://solvedexile.com/u/zamo", "--json"]);
+    assert.equal(loadProfileRes.code, 1);
+    const loadProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(loadProfileRes.stdout));
+    assert.equal(loadProfileEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(loadProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+
+    // `pob2 import --clipboard --json` also redacts Solved Exile profile URL handle
+    const importProfileSecret = "SECRET_IMPORT_HANDLE_77";
+    const importProfileRes = await captureCli(["import", "--clipboard", "--json"], {
+      platform: "win32",
+      clipboardRunner: () => ({
+        status: 0,
+        stdout: `https://solvedexile.com/u/${importProfileSecret}`,
+        stderr: "",
+      }),
+    });
+    assert.equal(importProfileRes.code, 1);
+    assert.equal(importProfileRes.stdout.includes(importProfileSecret), false);
+    const importProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(importProfileRes.stdout));
+    assert.equal(importProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+
+    // Solved Exile fetch/payload errors (404, 403, 500, missing payload) redact canary handle/slug and details.url
+    const canaryHandle = "CANARY_CLIP_HANDLE_404";
+    const canarySlug = "CANARY_CLIP_SLUG_500";
+    const canaryUrl = `https://app.solvedexile.com/u/${canaryHandle}/${canarySlug}`;
+    const resolveHost = async () => ["93.184.216.34"];
+    const fetchCases: ReadonlyArray<readonly [number, string, string]> = [
+      [404, "not found", "solvedexile_not_found"],
+      [403, "blocked", "solvedexile_fetch_blocked"],
+      [500, "internal error", "solvedexile_http_error"],
+      [200, "<!doctype html><html><body>SPA shell</body></html>", "solvedexile_payload_missing"],
+    ];
+
+    for (const [status, body, expectedReason] of fetchCases) {
+      const client = createNetHttpClient({
+        offline: false,
+        transport: async () => ({ status, headers: {}, body: Buffer.from(body, "utf8") }),
+      });
+      let caught: unknown;
+      try {
+        await resolvePoe2BuildSource(canaryUrl, { client, resolveHost });
+      } catch (err) {
+        caught = err;
+      }
+      assert.ok(caught instanceof AppError);
+      const sanitized = sanitizeClipboardBuildImportError(caught);
+      let jsonOut = "";
+      emitCliError(sanitized, {
+        flags: parseGlobalArgs(["--json"]).flags,
+        io: {
+          stdout: (s) => {
+            jsonOut += s;
+          },
+          stderr: () => {},
+        },
+      });
+      assert.equal(jsonOut.includes(canaryHandle), false, `status=${status} echoed handle`);
+      assert.equal(jsonOut.includes(canarySlug), false, `status=${status} echoed slug`);
+      const env = CliErrorEnvelopeSchema.parse(JSON.parse(jsonOut));
+      assert.equal(env.code, "POE2-IMPORT-ERROR");
+      assert.equal(env.details?.reason, expectedReason);
+      assert.equal(env.details?.url, undefined, `status=${status} leaked details.url`);
+      if (status !== 200) {
+        assert.equal(env.details?.status, status);
+      }
     }
   });
 });

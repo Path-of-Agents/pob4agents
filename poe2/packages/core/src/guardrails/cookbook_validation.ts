@@ -225,18 +225,19 @@ function extractHostnameLinear(rawToken: string): string | null {
  * Handles FQDN trailing dots (`fextralife.com.`), punctuation delimiters, subdomains, and URLs.
  */
 export function isDenylistedCookbookSourceRef(ref: string): boolean {
-  const len = ref.length;
+  const cleanRef = ref.replace(INVISIBLE_CHARS_RE, "");
+  const len = cleanRef.length;
   let i = 0;
   while (i < len) {
-    while (i < len && isTokenDelimiter(ref.charCodeAt(i))) {
+    while (i < len && isTokenDelimiter(cleanRef.charCodeAt(i))) {
       i += 1;
     }
     const start = i;
-    while (i < len && !isTokenDelimiter(ref.charCodeAt(i))) {
+    while (i < len && !isTokenDelimiter(cleanRef.charCodeAt(i))) {
       i += 1;
     }
     if (i > start) {
-      const token = ref.slice(start, i);
+      const token = cleanRef.slice(start, i);
       const host = extractHostnameLinear(token);
       if (host !== null) {
         for (const blocked of COOKBOOK_GUIDE_FARM_DOMAINS) {

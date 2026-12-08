@@ -17,6 +17,7 @@ local function load_sibling(mod_name)
 end
 local TF = load_sibling("poe2_tree_fallback_shield")
 local KR = load_sibling("poe2_keystone_radius_shield")
+local WP = load_sibling("poe2_ward_probe")
 local M = {}
 
 local state = {
@@ -62,6 +63,7 @@ end
 
 local tree_fallback = TF.create(resolve_tab_class)
 local keystone_radius = KR.create()
+local ward_probe = WP.create(H)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -440,6 +442,11 @@ function M.get_diagnostics()
 	for _, w in ipairs(keystone_radius.get_warnings()) do
 		warnings[#warnings + 1] = w
 	end
+	local ward_ok, ward_diag, ward_warning = pcall(ward_probe.inspect)
+	if not ward_ok then
+		ward_diag, ward_warning = ward_probe.make_error_fallback(ward_diag)
+	end
+	if ward_warning then warnings[#warnings + 1] = ward_warning end
 	return {
 		ok = true,
 		game = "poe2",
@@ -463,6 +470,7 @@ function M.get_diagnostics()
 		},
 		missingTreeFallbackShield = tree_fallback.get_diagnostics(),
 		keystoneRadiusShield = keystone_radius.get_diagnostics(),
+		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
 end

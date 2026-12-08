@@ -9,11 +9,13 @@ import type {
   CookbookRuntimeBundle,
   DiagnoseCookbookNote,
   DiagnoseFinding,
+  EngineDiagnostics,
   RedTextGateSummary,
   ResistanceAudit,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
+import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import {
   attachVersionStamp,
   inferPatchFromTreeVersion,
@@ -29,7 +31,6 @@ import {
   readRecordArray,
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
-import { extractAllocatedPassivesFromTreePayload } from "./cookbook_triage.js";
 import {
   annotateWs2MetAttributeWarnings,
   appendCoreProbeFindings,
@@ -116,7 +117,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly manaSustainability: ManaSustainabilityAudit;
   readonly qualityBreakpoints: QualityBreakpointsAudit;
   readonly incursionLimbs: IncursionLimbsAudit;
-  readonly engineDiagnostics: Readonly<Record<string, unknown>>;
+  readonly engineDiagnostics: EngineDiagnostics;
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings: readonly string[];
 }
@@ -132,7 +133,7 @@ export type DiagnoseAuditResult = Omit<
   "findings" | "engineDiagnostics" | "cookbookNotes"
 > & {
   readonly findings?: readonly DiagnoseFinding[] | undefined;
-  readonly engineDiagnostics?: Readonly<Record<string, unknown>> | undefined;
+  readonly engineDiagnostics?: EngineDiagnostics | undefined;
   readonly cookbookNotes?: readonly DiagnoseCookbookNote[] | undefined;
 };
 
@@ -156,7 +157,7 @@ export interface DiagnoseResult extends VersionStampMeta {
 }
 
 async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
-  readonly diag: Record<string, unknown>;
+  readonly diag: EngineDiagnostics;
   readonly itemsPayload: Record<string, unknown>;
   readonly skillsPayload: Record<string, unknown>;
   readonly configPayload: Record<string, unknown>;
@@ -164,12 +165,13 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   readonly statsPayload: Record<string, unknown>;
   readonly treePayload: Record<string, unknown>;
 }> {
-  let diag: Record<string, unknown> = {};
+  let diag: EngineDiagnostics = {};
   try {
-    diag =
+    const rawDiag =
       typeof worker.getEngineDiagnostics === "function"
         ? await worker.getEngineDiagnostics()
         : await worker.call("get_engine_diagnostics", {});
+    diag = normalizeEngineDiagnostics(rawDiag);
   } catch {
     diag = {};
   }
@@ -264,11 +266,6 @@ export async function runDeepAudit(
     readStringOr(diag, "engineDir").trim() || readStringOr(diag, "gameDir").trim() || undefined;
   const resolvedEngineDir = options.engineDir ?? worker.engineDir ?? diagEngineDir;
   const treeVer = readStringOr(probe, "treeVersion").trim();
-  const allocatedPassives = extractAllocatedPassivesFromTreePayload(treePayload, {
-    treeVersion: treeVer || undefined,
-    engineDir: resolvedEngineDir,
-    lang: options.lang,
-  });
   const effectiveEnginePatch =
     options.enginePatch ?? (treeVer.length > 0 ? inferPatchFromTreeVersion(treeVer) : undefined);
   const redTextRun = await probeAndTriageRedText(worker, {
@@ -276,7 +273,7 @@ export async function runDeepAudit(
     skillGroups,
     mainSocketGroup,
     equippedItems: equippedItemDetails,
-    allocatedPassives,
+    preloadedTreePayload: treePayload,
     ascendClassName: readStringOr(bondedProbe, "ascendClassName"),
     hasCharmCorePassive: readBooleanOr(charmProbe, "hasForUtopia", false),
     engineDir: resolvedEngineDir,
