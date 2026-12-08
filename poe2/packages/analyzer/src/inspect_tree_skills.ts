@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
+import { cleanPointsRecord } from "@pob4agents/lua-bridge";
+import type {
+  ActiveSkillDetail,
+  AllocatedTreeNotableEntry,
+  BuildSetEntry,
+  TreeSpecEntry,
+} from "@pob4agents/schema";
+import { normalizeBuildSetEntries, normalizeTreeSpecEntries } from "./build_sets.js";
+import { resolveActiveSkillDetails, resolveAllocatedTreeHighlights } from "./inspect_details.js";
+import { slimSkillGroup } from "./inspect_slim.js";
+import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
+import {
+  type AnalyzerWorker,
+  ensureAnalyzerWorker,
+  fetchBuildInfoOrEmpty,
+  readInteger,
+  readNumberArray,
+  readRecord,
+  readRecordArray,
+  workerStampOptions,
+} from "./worker_adapter.js";
+
+export interface InspectSkillsOptions {
+  readonly full?: boolean | undefined;
+  readonly engineDir?: string | undefined;
+  readonly dataDir?: string | undefined;
+  readonly lang?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+}
+
+export interface SkillGroupsResult extends VersionStampMeta {
+  readonly ok: true;
+  readonly game: "poe2";
+  readonly mainSocketGroup: number;
+  readonly groups: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  readonly skillWeaponSets: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  readonly activeSkillSetId: number | string | null;
+  readonly skillSets: readonly BuildSetEntry[];
+  readonly activeSkillDetails: readonly ActiveSkillDetail[];
+}
+
+export interface InspectTreeOptions {
+  readonly engineDir?: string | undefined;
+  readonly dataDir?: string | undefined;
+  readonly lang?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly treeLuaText?: string | undefined;
+  readonly passivesZh?: ReadonlyMap<string, string> | undefined;
+}
+
+export interface AllocatedTreeResult extends VersionStampMeta {
+  readonly ok: true;
+  readonly game: "poe2";
+  readonly classId: number;
+  readonly className: string;
+  readonly classNameZh?: string | undefined;
+  readonly ascendClassName: string;
+  readonly ascendClassNameZh?: string | undefined;
+  readonly points: Readonly<Record<string, unknown>>;
+  readonly allocatedCount: number;
+  readonly allocatedNodes: readonly number[];
+  readonly ascendancyNotables: readonly AllocatedTreeNotableEntry[];
+  readonly keystones: readonly AllocatedTreeNotableEntry[];
+  readonly overrides: Readonly<Record<string, unknown>>;
+  readonly weaponSetState: Readonly<Record<string, unknown>>;
+  readonly activeSpecId: number | null;
+  readonly specs: readonly TreeSpecEntry[];
+}
+
+export async function inspectSkillGroups(
+  workerOrTransport: AnalyzerWorker | BridgeTransport,
+  options: InspectSkillsOptions = {},
+): Promise<SkillGroupsResult> {
+  const worker = ensureAnalyzerWorker(workerOrTransport);
+  const res = await worker.call("list_skills", {});
+  let ws: Record<string, unknown> = {};
+  try {
+    ws = await worker.call("get_weapon_set_state", {});
+  } catch {
+    ws = {};
+  }
+  const info = await fetchBuildInfoOrEmpty(worker);
+  const rawGroups = readRecordArray(res, "groups");
+  const groups = options.full === true ? rawGroups : rawGroups.map(slimSkillGroup);
+  const mainSocketGroup = readInteger(res, "mainSocketGroup", 1);
+
+  const rawSkillSetId = res.activeSkillSetId;
+  const activeSkillSetId =
+    typeof rawSkillSetId === "number" || typeof rawSkillSetId === "string" ? rawSkillSetId : null;
+  const skillSets = normalizeBuildSetEntries(
+    readRecordArray(res, "skillSets"),
+    activeSkillSetId,
+    "Skill Set",
+  );
+
+  const engineDir = options.engineDir ?? worker.engineDir;
+  let allocatedAscendancyNotables: readonly AllocatedTreeNotableEntry[] | undefined;
+  if (engineDir !== undefined && engineDir.trim().length > 0) {
+    try {
+      const treeState = await worker.call("get_tree_state", {});
+      const allocNodes = readNumberArray(treeState, "allocatedNodes").map((n) => Math.trunc(n));
+      allocatedAscendancyNotables = resolveAllocatedTreeHighlights({
+        allocatedNodes: allocNodes,
+        overrides: readRecord(treeState, "overrides"),
+        treeVersion: readStringOr(info, "treeVersion") || undefined,
+        engineDir,
+        dataDir: options.dataDir,
+        lang: options.lang,
+        env: options.env,
+      }).ascendancyNotables;
+    } catch {
+      allocatedAscendancyNotables = undefined;
+    }
+  }
+
+  const activeSkillDetails = resolveActiveSkillDetails({
+    groups: rawGroups,
+    mainSocketGroup,
+    engineDir,
+    dataDir: options.dataDir,
+    lang: options.lang,
+    env: options.env,
+    allocatedAscendancyNotables,
+  });
+
+  return attachVersionStamp(
+    {
+      ok: true as const,
+      game: GAME_ID,
+      mainSocketGroup,
+      groups,
+      skillWeaponSets: readRecordArray(ws, "skillWeaponSets"),
+      activeSkillSetId,
+      skillSets,
+      activeSkillDetails,
+    },
+    workerStampOptions(worker, info),
+  );
+}
+
+export async function inspectAllocatedTree(
+  workerOrTransport: AnalyzerWorker | BridgeTransport,
+  options: InspectTreeOptions = {},
+): Promise<AllocatedTreeResult> {
+  const worker = ensureAnalyzerWorker(workerOrTransport);
+  const state = await worker.call("get_tree_state", {});
+  let ws: Record<string, unknown> = {};
+  try {
+    ws = await worker.call("get_weapon_set_state", {});
+  } catch {
+    ws = {};
+  }
+  let activeSpecId: number | null = null;
+  let specs: readonly TreeSpecEntry[] = [];
+  try {
+    const specsRes = await worker.call("list_specs", {});
+    const rawActive = readInteger(specsRes, "activeSpec", 0);
+    activeSpecId = rawActive > 0 ? rawActive : null;
+    specs = normalizeTreeSpecEntries(readRecordArray(specsRes, "specs"), activeSpecId);
+  } catch {
+    activeSpecId = null;
+    specs = [];
+  }
+  const info = await fetchBuildInfoOrEmpty(worker);
+
+  const allocatedNodes = readNumberArray(state, "allocatedNodes").map((n) => Math.trunc(n));
+  const overrides = readRecord(state, "overrides");
+  const { ascendancyNotables, keystones } = resolveAllocatedTreeHighlights({
+    allocatedNodes,
+    overrides,
+    treeVersion: readStringOr(info, "treeVersion") || undefined,
+    engineDir: options.engineDir ?? worker.engineDir,
+    dataDir: options.dataDir,
+    lang: options.lang,
+    env: options.env,
+    treeLuaText: options.treeLuaText,
+    passivesZh: options.passivesZh,
+  });
+  const classNameZh = readStringOr(info, "classNameZh").trim() || undefined;
+  const ascendClassNameZh = readStringOr(info, "ascendClassNameZh").trim() || undefined;
+  return attachVersionStamp(
+    {
+      ok: true as const,
+      game: GAME_ID,
+      classId: readInteger(info, "classId", 0),
+      className: readStringOr(info, "className") || "Unknown",
+      ...(classNameZh !== undefined ? { classNameZh } : {}),
+      ascendClassName: readStringOr(info, "ascendClassName"),
+      ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
+      points: cleanPointsRecord(info.points),
+      allocatedCount: allocatedNodes.length,
+      allocatedNodes,
+      ascendancyNotables,
+      keystones,
+      overrides,
+      weaponSetState: ws,
+      activeSpecId,
+      specs,
+    },
+    workerStampOptions(worker, info),
+  );
+}

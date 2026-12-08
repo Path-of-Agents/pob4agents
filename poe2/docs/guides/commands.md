@@ -31,10 +31,10 @@ pob2 diagnose [<source>] [--clipboard] [--file <path>] [--target <slot>] [--over
 pob2 audit [--target <slot>] [--overcap 15] [--chaos-floor 0] [--all-red]        # 4-dimension dewatering, red-text/unsimulated triage (--all-red expands inactive weapon-set lowRelevance), quest rewards, Lineage conflicts, mana curve; resistances use cap + overcap and are never equalized
 pob2 compare [<other-source>] [--clipboard] [--file <path>] [--ref-target <slot>] [--target <slot>]   # 5-dimension power report (items, tree, main skill, supports, config) + treeDiff
 pob2 diff <other-source> [--clipboard] [--file <path>] [--target <slot>]         # Stats, passives, WS1/WS2 and gold respec against another build
-pob2 items [--slot <equipment slot>] [--include-raw] [--full] [--target <slot>]  # Active/occupied slots without valid[] matrix (--full returns all hidden empty slots & valid[])
-pob2 skills [--target <slot>] [--full]                                           # Skill groups, gems, weapon-set bindings (--full restores UI-only gem fields)
-pob2 config [--target <slot>] [--full]                                           # Configuration toggles and custom mods (--full restores the full UI sections catalog & raw)
-pob2 tree [inspect] [--target <slot>]                                            # Allocated nodes, overrides, weapon-set state
+pob2 items [--slot <equipment slot>] [--include-raw] [--full] [--target <slot>]  # Active/occupied slots, itemSets, and activeItemSetId without valid[] matrix (--full returns all hidden empty slots & valid[])
+pob2 skills [--target <slot>] [--full]                                           # Skill groups, skillSets, active skill inherent base/quality text, and weapon-set bindings (--full restores UI-only gem fields)
+pob2 config [--target <slot>] [--full]                                           # Configuration toggles, configSets, and custom mods (--full restores the full UI sections catalog & raw)
+pob2 tree [inspect] [--target <slot>]                                            # Allocated nodes, Ascendancy Notables & Keystones text, tree specs, overrides, weapon-set state
 pob2 tree rank-wheels [--target <slot>] [--metric CombinedDPS] [--max-points 12] [--limit N] [--graph-file <json>]   # Reachable wheels by gain per point
 pob2 tree prune [--target <slot>] [--metric CombinedDPS] [--level N] [--max-cluster 6] [--protect <ids>] [--limit N] [--graph-file <json>]   # Lowest-loss clusters with gold respec cost
 pob2 tree steiner --targets <id1,id2,...> [--allocated <ids>] [--target <slot>] [--graph-file <json>]   # Shortest path connecting the targets
@@ -44,6 +44,7 @@ pob2 what-if equip [--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [-
 pob2 what-if tree [--tree-node <id>] [--alloc-mode 0|1|2] [--isolated-node] [--anoint-preview] [--attribute-node <id> --attribute str|dex|int] [--target <slot>] [--apply]
 pob2 what-if skill --gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--target <slot>] [--apply]
 pob2 what-if config [--level <n>] [--config-key <k> --config-value <v>] [--custom-mods <txt>] [--target <slot>] [--apply]   # --custom-mods stamps hypothetical=true + label="[用户假设推演，非 PoB2 原生实算]"
+pob2 what-if set [--list] [--item-set <id>] [--skill-set <id>] [--spec-id <n>] [--config-set <id>] [--target <slot>] [--apply|--commit]   # List build sets or trial-switch/compare ItemSet, SkillSet, TreeSpec, and ConfigSet (reverts unless --apply/--commit)
 pob2 what-if apply (--spec <json|@file> | --spec-file <path> | --variants <json|@file>) [--target <slot>] [--apply|--commit]   # Several domains in one CoW transaction, or a variant batch
 # what-if rolls back unless --apply/--commit; an edit that changes nothing exits 1 with POE2-NO-OP (#TG-TS3); a non-empty restoreFallback means the build was re-imported to restore it.
 pob2 verify <item|tree|gem|config> ... --expect up|down|flat [--metric <stat>] [--tolerance N] [--fail-on-mismatch] [--target <slot>]   # Runs the same CoW transaction as what-if (apply=false) and checks the measured change against the prediction

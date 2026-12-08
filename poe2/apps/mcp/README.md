@@ -4,8 +4,9 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
 
 ## Architecture & Highlights
 
-- **MCP 2026-07-28 + Dual-Era Compatibility**: Uses official `@modelcontextprotocol/server` v2 (`2026-07-28` stateless `server/discover` + `tools/list` + `tools/call`) alongside a stateless compatibility leg for `2025-11-25` / `2025-03-26` clients (accepting `Accept: application/json`, `Accept: text/event-stream`, `*/*`, or omitted `Accept`, advertising `capabilities.tools.listChanged: false`, and returning `Allow: POST, OPTIONS` on HTTP `405`).
+- **MCP 2026-07-28 + Dual-Era Compatibility**: Uses official `@modelcontextprotocol/server` v2 (`2026-07-28` stateless `server/discover` + `tools/list` + `tools/call` + read-only `resources/list` / `resources/read`) alongside a stateless compatibility leg for `2025-11-25` / `2025-03-26` clients (accepting `Accept: application/json`, `Accept: text/event-stream`, `*/*`, or omitted `Accept`, advertising `capabilities.tools.listChanged: false` and `capabilities.resources.listChanged: false`, emitting concise anti-hallucination server `instructions`, and returning `Allow: POST, OPTIONS` on HTTP `405`).
 - **Structured Observability**: Emits single-line secret-safe JSON access/error logs to `stderr` for every `/mcp`, `/oauth/*`, and non-200 `/health` request (`ts`, `method`, `path`, `status`, `durationMs`, `clientIp`, `accept`, `protocolVersion`, `rpcMethod`, `toolName`, `isError`, `errorCode`, `respBytes`).
+- **Deterministic Oversized-Body Rejection**: A `POST /mcp` body over 2 MiB — declared by `Content-Length` or discovered while reading a chunked body — is answered with `413` on a `Connection: close` socket that is drained before the response ends (`apps/mcp/src/http/request_body.ts`), so a client that is still writing reads the JSON error body instead of a TCP reset. The drain is bounded (8 MiB / 5 s past the rejected prefix) so a peer that keeps streaming after its rejection still gets cut off, at the cost of a reset it provoked.
 - **Built-in OAuth 2.1 Authorization Server**:
   - RFC 9728 Protected Resource Metadata (`/.well-known/oauth-protected-resource/mcp`)
   - RFC 8414 Authorization Server Metadata (`/.well-known/oauth-authorization-server`)
@@ -18,15 +19,16 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
   - Bounded LuaJIT bridge pool (`poolSize` default `1`, max `2`) with non-blocking startup pre-warm of 1 idle worker, bounded wait queue (`POE2-POOL-BUSY`), and per-request timeout (`POE2-REQUEST-TIMEOUT`, default `60000` ms)
   - Strict `(userId, buildId)` cache isolation, 2 MiB XML limit, TTL + dual count/bytes LRU eviction
   - Security guardrails rejecting local filesystem paths (`POE2-PATH-REJECTED`), cross-game XML (`POE2-POE1-XML`), and session cookies (`POE2-COOKIE-REJECTED`), plus structured valid-JSON truncation envelopes when responses exceed `POB2_MCP_MAX_RESPONSE_BYTES`
-- **8 Gemini-Compatible Flat-Schema Tools** (every `tools/list` `inputSchema` is a flat `type: "object"` with `properties`, free of `oneOf`/`anyOf`/`allOf`/`const`/`$schema`/`additionalProperties`/`propertyNames`/`exclusiveMinimum`/multi-type arrays; strict branch and unknown-key checks run inside each handler):
-  1. `poe2_import_build`
-  2. `poe2_diagnose_build`
-  3. `poe2_inspect_build`
-  4. `poe2_what_if` (flat `action: "equip" | "tree" | "skill" | "config"`, dry-run default `commit: false` and tenant-isolated cache write-back `commit: true` with strict `red_text_ack` gate; `action: "config"` takes string `config_value` with auto-coercion for `"true"`/`"false"`/finite numbers and `config_vars: [{ key, value }]`)
+- **9 Gemini-Compatible Flat-Schema Tools** (every `tools/list` `inputSchema` is a flat `type: "object"` with `properties`, free of `oneOf`/`anyOf`/`allOf`/`const`/`$schema`/`additionalProperties`/`propertyNames`/`exclusiveMinimum`/multi-type arrays; strict branch and unknown-key checks run inside each handler):
+  1. `poe2_import_build` (returns tenant-isolated `build_id`, calibration warnings, missing core slots, and compact inline `agent_rules`)
+  2. `poe2_diagnose_build` (budget-safe compact MCP projection preserving `summary`, aggregated red-text `coreSuspects` with verbatim `lines` & `nativeConfigHints`, `redTextGate`, resistances/dehydration, prioritized `findings`, and inline `agent_rules`)
+  3. `poe2_inspect_build` (`summary`, `items` with `itemSets`, `skills` with `activeSkillDetails` distinguishing `inherentQualityStats` vs `externalQualitySources` and `skillSets`, `tree` with verbatim `ascendancyNotables`/`keystones`/`specs`, `config`, `notes`, `sets` for all 4 build set domains, `uniques`, `item_ablate`)
+  4. `poe2_what_if` (flat `action: "equip" | "tree" | "skill" | "config" | "switch_set"`, dry-run default `commit: false` and tenant-isolated cache write-back `commit: true` with strict `red_text_ack` gate; `action: "switch_set"` takes flat `itemSetId`/`skillSetId`/`specId`/`configSetId` without exposing set-create/rename/delete; `action: "config"` takes string `config_value` with auto-coercion for `"true"`/`"false"`/finite numbers and `config_vars: [{ key, value }]`)
   5. `poe2_export_build` (`format: "code" | "xml"`, direct MCP payload without local paths)
   6. `poe2_ground`
   7. `poe2_craft_and_item` (flat `mode`-dispatched item inspect, craft odds, CraftSolver v2, instill/rune rank)
   8. `poe2_trade_and_regex` (flat `mode`-dispatched securable Trade2 link with string/number `budget`, tablet plan/regex, waystone regex)
+  9. `poe2_get_guide` (zero-engine read-only topic guide: `core` default, `audit`, `craft`, `trade`, `mechanics`; complemented by static read-only MCP resources `pob2://guide/*`)
 
 ### Commit & Export Contracts
 
@@ -104,4 +106,4 @@ Configure at least one upstream identity provider using your canonical `POB2_MCP
 1. Open your MCP client's remote server configuration (e.g., Gemini web MCP / custom connector settings).
 2. Enter the MCP endpoint URL: `https://mcp.example.com/mcp`.
 3. Select OAuth authentication; the client automatically discovers `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-authorization-server`, registers via CIMD or `/oauth/register`, and opens the GitHub/Google sign-in screen.
-4. Once authorized, invoke `poe2_import_build`, `poe2_diagnose_build`, `poe2_inspect_build`, `poe2_what_if`, `poe2_export_build`, `poe2_ground`, `poe2_craft_and_item`, or `poe2_trade_and_regex` directly in chat.
+4. Once authorized, invoke `poe2_import_build`, `poe2_diagnose_build`, `poe2_inspect_build`, `poe2_what_if`, `poe2_export_build`, `poe2_ground`, `poe2_craft_and_item`, `poe2_trade_and_regex`, or `poe2_get_guide` directly in chat.

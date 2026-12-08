@@ -47,6 +47,39 @@ ${bodyLua}
   }
 }
 
+function verifyTopologyNoBuildRadiiRestore(
+  engineDir: string,
+  runtimeDir: string,
+  luaDir: string,
+): void {
+  const topoNoBuildBody = `
+local radii_log = {}
+_G.latestTreeVersion = "0_5"
+_G.data = { setJewelRadiiGlobally = function(v) radii_log[#radii_log + 1] = v end }
+local fake_tree_04 = { nodes = { [2] = { dn = "N2", type = "Normal", x = 1, y = 1 } }, groups = {} }
+_G.launch = {
+  main = {
+    tree = {},
+    LoadTree = function(self, ver)
+      data.setJewelRadiiGlobally(ver)
+      if ver == "0_4" then self.tree[ver] = fake_tree_04; return fake_tree_04 end
+      return nil
+    end,
+  },
+}
+package.loaded.pob_host = {
+  get_build = function() return nil end,
+}
+local ttk = dofile(${JSON.stringify(`${luaDir}/tree_topology_kernel.lua`)})
+local r = ttk.rpc_handlers.get_tree_topology({ version = "0_4" })
+io.stdout:write(dkjson.encode({ ver = r.treeVersion, radiiLog = radii_log }), "\\n")
+io.stdout:flush()
+`;
+  const topoNoBuild = runLuajitHarness(engineDir, runtimeDir, "topo-nobuild", topoNoBuildBody);
+  assert.equal(ownValue(topoNoBuild, "ver"), "0_4");
+  assert.deepEqual(ownValue(topoNoBuild, "radiiLog"), ["0_4", "0_5"]);
+}
+
 function verifyDeepAuditAndTopologyEdgeCases(
   engineDir: string,
   runtimeDir: string,
@@ -175,6 +208,7 @@ io.stdout:flush()
   assert.equal(ownValue(topoRo, "loadCalls"), 2);
   assert.equal(ownValue(topoRo, "boomFailed"), true);
   assert.deepEqual(ownValue(topoRo, "radiiLog"), ["0_4", "0_5", "boom", "0_5"]);
+  verifyTopologyNoBuildRadiiRestore(engineDir, runtimeDir, luaDir);
 
   // 6. tree_topology_kernel.lua surfaces setJewelRadiiGlobally restore errors (both success & error paths).
   const topoRestoreErrBody = `

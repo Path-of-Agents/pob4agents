@@ -138,6 +138,7 @@ describe("daemon client transport failures", () => {
     for (const handshake of [
       {},
       { ...CURRENT, cli_version: "0.0.1" },
+      { ...CURRENT, protocol: 2 },
       { ...CURRENT, protocol: 99 },
     ]) {
       const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-daemon-client-"));

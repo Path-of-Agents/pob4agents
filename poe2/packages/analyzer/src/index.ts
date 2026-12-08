@@ -47,23 +47,49 @@ export {
 } from "./worker_adapter.js";
 
 // ============================================================================
-// Core Build Inspection (`summary`, `notes`, `items`, `skills`, `tree`, `config`)
+// Core Build Inspection (`summary`, `notes`, `items`, `skills`, `tree`, `config`, `sets`)
 // ============================================================================
 
 export {
+  type BuildSetsResult,
+  type EvaluateSetSwitchOptions,
+  evaluateSetSwitch,
+  inspectBuildSets,
+  type SetSwitchResult,
+  type SetSwitchTargetSpec,
+} from "./build_sets.js";
+export {
+  type BuildConfigResult,
   buildSummary,
+  type EquippedItemsResult,
   extractBuildNotes,
-  inspectAllocatedTree,
+  type InspectItemsOptions,
   inspectBaseline,
   inspectBuildConfig,
   inspectEquippedItems,
-  inspectSkillGroups,
 } from "./inspect.js";
+export {
+  resolveActiveSkillDetails,
+  resolveAllocatedTreeHighlights,
+} from "./inspect_details.js";
+export {
+  type AllocatedTreeResult,
+  type InspectSkillsOptions,
+  type InspectTreeOptions,
+  inspectAllocatedTree,
+  inspectSkillGroups,
+  type SkillGroupsResult,
+} from "./inspect_tree_skills.js";
 
 // ============================================================================
 // Deep Audit, 4-Dim Dehydration, #36, #19, #15 & `diagnose`
 // ============================================================================
 
+export {
+  loadConfigOptionsFromEngine,
+  type NativeConfigOptionMeta,
+  parseConfigOptionsLuaText,
+} from "./audit/config_options.js";
 export { diagnoseBuild, runDeepAudit } from "./audit/deep_audit.js";
 export {
   auditCampaignQuestRewards,
@@ -220,7 +246,10 @@ export {
   findNodesInRadius,
   JEWEL_RADIUS_SIZES,
   type JewelTradeQueryDescriptor,
+  normalizeJewelRadiusTierKey,
   parseTreeTopologyFromLua,
+  type RuntimeTreeTopology,
+  resolveJewelRadius,
   SPECIAL_JEWEL_FAMILIES,
   type SpecialJewelFamily,
   scanSpecialJewelRadar,

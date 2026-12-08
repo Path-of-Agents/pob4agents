@@ -14,7 +14,10 @@ import {
   McpGuardError,
   startMcpHttpServer,
 } from "../src/index.js";
-import { resolveRuntimeCacheVersion } from "../src/runtime/cache_version.js";
+import {
+  MCP_RESULT_PAYLOAD_SCHEMA_VERSION,
+  resolveRuntimeCacheVersion,
+} from "../src/runtime/cache_version.js";
 import { buildResultCacheKey, ReadOnlyResultCache } from "../src/runtime/result_cache.js";
 import {
   BUILD_A_XML,
@@ -305,6 +308,32 @@ describe("ReadOnlyResultCache engine/tree version scoping and invalidation", () 
       key10,
       buildResultCacheKey({ ...baseKey, engineVersion: " 1.0.0 ", treeVersion: " 1_0 " }),
     );
+    assert.equal(MCP_RESULT_PAYLOAD_SCHEMA_VERSION, "2");
+    const keyPayloadV1 = buildResultCacheKey({
+      ...baseKey,
+      engineVersion: "1.0.0",
+      treeVersion: "1_0",
+      payloadVersion: "1",
+    });
+    assert.notEqual(key10, keyPayloadV1);
+    const cacheV1 = new ReadOnlyResultCache({
+      maxEntries: 8,
+      ttlMs: 60_000,
+      engineVersion: "1.0.0",
+      treeVersion: "1_0",
+      payloadVersion: "1",
+    });
+    const cacheV2 = new ReadOnlyResultCache({
+      maxEntries: 8,
+      ttlMs: 60_000,
+      engineVersion: "1.0.0",
+      treeVersion: "1_0",
+    });
+    await cacheV1.getOrCompute(baseKey, async () => ({ shape: "v1" }));
+    await cacheV2.getOrCompute(baseKey, async () => ({ shape: "v2" }));
+    assert.deepEqual(cacheV1.get(baseKey), { shape: "v1" });
+    assert.deepEqual(cacheV2.get(baseKey), { shape: "v2" });
+    assert.equal(cacheV2.get({ ...baseKey, payloadVersion: "1" }), null);
 
     let calls = 0;
     const res05First = await cache.getOrCompute(

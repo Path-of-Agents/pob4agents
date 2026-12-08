@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -23,6 +22,7 @@ import {
 } from "../src/index.js";
 import { ReadOnlyResultCache } from "../src/runtime/result_cache.js";
 import { formatToolError } from "../src/security.js";
+import { postOversizedBody } from "./helpers/oversized_body.js";
 import {
   BUILD_A_XML,
   callModernTool,
@@ -126,7 +126,7 @@ function assertToolListGeminiCompatible(toolsRaw: unknown): void {
 }
 
 describe("Gemini tool schema compatibility, flat tool validation, transport hardening, and access logs", () => {
-  it("emits Gemini-compatible flat JSON Schemas across all 8 tools and disables tools.listChanged in both eras", async () => {
+  it("emits Gemini-compatible flat JSON Schemas across all 9 tools and disables tools.listChanged in both eras", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-gemini-schema-"));
     const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
     assert.equal(config.requestTimeoutMs, 60_000);
@@ -535,52 +535,14 @@ describe("Gemini tool schema compatibility, flat tool validation, transport hard
       assert.ok(errors.some((m) => m.includes("simulated route crash")));
 
       // Chunked POST /mcp > 2 MiB logs real non-zero respBytes.
-      const chunkedStatus = await new Promise<number>((resolve, reject) => {
-        let settled = false;
-        const done = (code: number): void => {
-          if (!settled) {
-            settled = true;
-            resolve(code);
-          }
-        };
-        const req = http.request(
-          {
-            hostname: server.host,
-            port: server.port,
-            path: "/mcp",
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              Authorization: "Bearer token-alice",
-              "MCP-Protocol-Version": "2026-07-28",
-              "Transfer-Encoding": "chunked",
-            },
-          },
-          (res) => {
-            const status = res.statusCode ?? 0;
-            res.resume();
-            res.once("end", () => done(status));
-            res.once("close", () => done(status));
-          },
-        );
-        req.on("error", (err) => {
-          if (!settled) {
-            reject(err);
-          }
-        });
-        const chunk = Buffer.alloc(256 * 1024, 0x61);
-        for (let i = 0; i < 10; i += 1) {
-          if (req.destroyed || settled) {
-            break;
-          }
-          req.write(chunk);
-        }
-        if (!req.destroyed) {
-          req.end();
-        }
+      const chunked = await postOversizedBody(server, {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Authorization: "Bearer token-alice",
+        "MCP-Protocol-Version": "2026-07-28",
       });
-      assert.equal(chunkedStatus, 413);
+      assert.equal(chunked.status, 413);
+      assert.ok(chunked.body.length > 0);
       const chunkedLog = logs.at(-1);
       assert.ok(chunkedLog !== undefined);
       assert.equal(chunkedLog.status, 413);

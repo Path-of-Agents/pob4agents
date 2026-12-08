@@ -437,6 +437,9 @@ do
 		register_handlers(trk.rpc_handlers)
 		CAPS.tradeKernel = true
 	end
+	if type(shields_mod) == "table" and type(shields_mod.ensure_hooks) == "function" then
+		shields_mod.ensure_hooks()
+	end
 end
 
 -- Blocking NDJSON stdin/stdout RPC loop

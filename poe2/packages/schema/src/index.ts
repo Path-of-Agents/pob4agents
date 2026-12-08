@@ -196,6 +196,28 @@ export {
   SchemaDriftReportSchema,
 } from "./fingerprint.js";
 export {
+  type ActiveSkillDetail,
+  ActiveSkillDetailSchema,
+  type AllocatedTreeNotableEntry,
+  AllocatedTreeNotableEntrySchema,
+  type AllocatedTreeNotableKind,
+  AllocatedTreeNotableKindSchema,
+  type BuildSetEntry,
+  BuildSetEntrySchema,
+  type BuildSetsSummary,
+  BuildSetsSummarySchema,
+  type SetSwitchAppliedEntry,
+  SetSwitchAppliedEntrySchema,
+  type SetSwitchDomain,
+  SetSwitchDomainSchema,
+  type SetSwitchOutput,
+  SetSwitchOutputSchema,
+  type SkillInherentQualityStat,
+  SkillInherentQualityStatSchema,
+  type TreeSpecEntry,
+  TreeSpecEntrySchema,
+} from "./inspect.js";
+export {
   exportAllJsonSchemas,
   type JsonSchemaTarget,
   SCHEMA_REGISTRY,
@@ -211,6 +233,8 @@ export {
   type RedTextModEntry,
   RedTextModEntrySchema,
   type RedTextModKind,
+  type RedTextNativeConfigHint,
+  RedTextNativeConfigHintSchema,
   type RedTextParseFailure,
   type RedTextSourceKind,
   type UnsupportedModsAudit,
@@ -279,3 +303,8 @@ export {
   type Trade2Status,
   Trade2StatusSchema,
 } from "./trade.js";
+export {
+  type JewelRadiusTier,
+  JewelRadiusTierSchema,
+  TreeTopologyPayloadSchema,
+} from "./tree_topology.js";

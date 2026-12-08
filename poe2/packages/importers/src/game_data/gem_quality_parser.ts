@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { matchingBraceEnd } from "@pob4agents/core";
+import { matchingBraceEnd, stripLuaComments } from "@pob4agents/core";
 export interface ParsedGemLuaEntry {
   readonly gemId: string;
   readonly gameId?: string | undefined;
@@ -20,6 +20,16 @@ export interface GemQualityStatEntry {
   readonly isAltQuality: boolean;
 }
 
+export interface SkillLevelStats {
+  readonly levelRequirement?: number | undefined;
+  readonly manaCost?: number | undefined;
+  readonly spiritReservation?: number | undefined;
+  readonly critChance?: number | undefined;
+  readonly attackSpeedMultiplier?: number | undefined;
+  readonly baseMultiplier?: number | undefined;
+  readonly cooldown?: number | undefined;
+}
+
 export interface ParsedSkillQualityEntry {
   readonly skillId: string;
   readonly name: string;
@@ -30,9 +40,14 @@ export interface ParsedSkillQualityEntry {
   readonly qualityStats: readonly GemQualityStatEntry[];
   readonly description?: string | undefined;
   readonly castTime?: number | undefined;
+  readonly critChance?: number | undefined;
+  readonly attackSpeedMultiplier?: number | undefined;
+  readonly baseMultiplier?: number | undefined;
+  readonly cooldown?: number | undefined;
   readonly spiritReservation?: number | undefined;
   readonly manaCost?: number | undefined;
   readonly levelRequirement?: number | undefined;
+  readonly levels?: Readonly<Record<number, SkillLevelStats>> | undefined;
   readonly skillTypes?: readonly string[] | undefined;
   readonly statLines?: readonly string[] | undefined;
 }
@@ -142,17 +157,18 @@ function parseQualityEntriesFromBlock(
  * Pure parser for PoB2 `Data/Gems.lua` (anti-1.0: zero hardcoded gem lists).
  */
 export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
+  const cleanSource = stripLuaComments(source);
   const out: ParsedGemLuaEntry[] = [];
-  const retIdx = source.indexOf("return");
-  const rootOpen = source.indexOf("{", Math.max(0, retIdx));
+  const retIdx = cleanSource.indexOf("return");
+  const rootOpen = cleanSource.indexOf("{", Math.max(0, retIdx));
   if (rootOpen < 0) {
     return out;
   }
-  const rootClose = matchingBraceEnd(source, rootOpen);
+  const rootClose = matchingBraceEnd(cleanSource, rootOpen);
   if (rootClose <= rootOpen) {
     return out;
   }
-  const rootBody = source.slice(rootOpen + 1, rootClose);
+  const rootBody = cleanSource.slice(rootOpen + 1, rootClose);
   const entryRe = /\[\s*"([^"]+)"\s*\]\s*=\s*\{/g;
   let pos = 0;
 
@@ -218,28 +234,79 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
   return out;
 }
 
+function parseLevelsBlock(
+  levelsBody: string,
+): Readonly<Record<number, SkillLevelStats>> | undefined {
+  if (levelsBody.trim().length === 0) {
+    return undefined;
+  }
+  const levels: Record<number, SkillLevelStats> = {};
+  const levelRe = /\[\s*(\d+)\s*\]\s*=\s*\{/g;
+  let pos = 0;
+  let count = 0;
+  while (pos < levelsBody.length) {
+    levelRe.lastIndex = pos;
+    const m = levelRe.exec(levelsBody);
+    if (m === null || m[1] === undefined) {
+      break;
+    }
+    const lvl = Number.parseInt(m[1], 10);
+    const openIdx = m.index + m[0].length - 1;
+    const closeIdx = matchingBraceEnd(levelsBody, openIdx);
+    if (closeIdx <= openIdx) {
+      break;
+    }
+    if (Number.isInteger(lvl) && lvl >= 1 && lvl <= 60) {
+      const inner = levelsBody.slice(openIdx + 1, closeIdx);
+      const levelRequirement = matchNumberField(inner, "levelRequirement");
+      const manaCost = matchNumberField(inner, "Mana");
+      const spiritReservation = matchNumberField(inner, "spiritReservationFlat");
+      const critChance = matchNumberField(inner, "critChance");
+      const attackSpeedMultiplier = matchNumberField(inner, "attackSpeedMultiplier");
+      const baseMultiplier = matchNumberField(inner, "baseMultiplier");
+      const cooldown = matchNumberField(inner, "cooldown");
+      const stats: SkillLevelStats = {
+        ...(levelRequirement !== undefined ? { levelRequirement } : {}),
+        ...(manaCost !== undefined ? { manaCost } : {}),
+        ...(spiritReservation !== undefined ? { spiritReservation } : {}),
+        ...(critChance !== undefined ? { critChance } : {}),
+        ...(attackSpeedMultiplier !== undefined ? { attackSpeedMultiplier } : {}),
+        ...(baseMultiplier !== undefined ? { baseMultiplier } : {}),
+        ...(cooldown !== undefined ? { cooldown } : {}),
+      };
+      if (Object.keys(stats).length > 0) {
+        levels[lvl] = stats;
+        count += 1;
+      }
+    }
+    pos = closeIdx + 1;
+  }
+  return count > 0 ? levels : undefined;
+}
+
 /**
  * Pure parser for PoB2 `Data/Skills/*.lua` extracting `qualityStats` & `altQualityStats`
  * per skill entry without evaluating Lua.
  */
 export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualityEntry[] {
+  const cleanSource = stripLuaComments(source);
   const out: ParsedSkillQualityEntry[] = [];
   const entryRe = /skills\s*\[\s*"([^"]+)"\s*\]\s*=\s*\{/g;
   let pos = 0;
 
-  while (pos < source.length) {
+  while (pos < cleanSource.length) {
     entryRe.lastIndex = pos;
-    const match = entryRe.exec(source);
+    const match = entryRe.exec(cleanSource);
     if (match === null || match[1] === undefined) {
       break;
     }
     const skillId = match[1];
     const openIdx = match.index + match[0].length - 1;
-    const closeIdx = matchingBraceEnd(source, openIdx);
+    const closeIdx = matchingBraceEnd(cleanSource, openIdx);
     if (closeIdx <= openIdx) {
       break;
     }
-    const block = source.slice(openIdx + 1, closeIdx);
+    const block = cleanSource.slice(openIdx + 1, closeIdx);
     const qEntries = parseQualityEntriesFromBlock(extractBraceBlock(block, "qualityStats"), false);
     const altEntries = parseQualityEntriesFromBlock(
       extractBraceBlock(block, "altQualityStats"),
@@ -249,9 +316,18 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
     const description = matchStringField(block, "description");
     const castTime = matchNumberField(block, "castTime");
     const levelsBody = extractBraceBlock(block, "levels") ?? "";
-    const spiritReservation = matchNumberField(levelsBody, "spiritReservationFlat");
-    const manaCost = matchNumberField(levelsBody, "Mana");
-    const levelRequirement = matchNumberField(levelsBody, "levelRequirement");
+    const levels = parseLevelsBlock(levelsBody);
+    const level1 = levels?.[1];
+    const spiritReservation =
+      level1?.spiritReservation ?? matchNumberField(levelsBody, "spiritReservationFlat");
+    const manaCost = level1?.manaCost ?? matchNumberField(levelsBody, "Mana");
+    const levelRequirement =
+      level1?.levelRequirement ?? matchNumberField(levelsBody, "levelRequirement");
+    const critChance = level1?.critChance ?? matchNumberField(levelsBody, "critChance");
+    const attackSpeedMultiplier =
+      level1?.attackSpeedMultiplier ?? matchNumberField(levelsBody, "attackSpeedMultiplier");
+    const baseMultiplier = level1?.baseMultiplier ?? matchNumberField(levelsBody, "baseMultiplier");
+    const cooldown = level1?.cooldown ?? matchNumberField(levelsBody, "cooldown");
     const skillTypesBody = extractBraceBlock(block, "skillTypes") ?? "";
     const skillTypes: string[] = [];
     const stRe = /\[SkillType\.([A-Za-z0-9_]+)\]\s*=\s*true/g;
@@ -293,9 +369,14 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
         qualityStats: combined,
         ...(description !== undefined && description.length > 0 ? { description } : {}),
         ...(castTime !== undefined ? { castTime } : {}),
+        ...(critChance !== undefined ? { critChance } : {}),
+        ...(attackSpeedMultiplier !== undefined ? { attackSpeedMultiplier } : {}),
+        ...(baseMultiplier !== undefined ? { baseMultiplier } : {}),
+        ...(cooldown !== undefined ? { cooldown } : {}),
         ...(spiritReservation !== undefined ? { spiritReservation } : {}),
         ...(manaCost !== undefined ? { manaCost } : {}),
         ...(levelRequirement !== undefined ? { levelRequirement } : {}),
+        ...(levels !== undefined ? { levels } : {}),
         ...(skillTypes.length > 0 ? { skillTypes } : {}),
         ...(statLines.length > 0 ? { statLines } : {}),
       });

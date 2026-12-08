@@ -5,6 +5,7 @@ import {
   appendRedTextGateWarningIfNeeded,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
+  evaluateSetSwitch,
   exportBuildFromWorker,
   markSlotRedTextProbeDegraded,
   parseBuildInfoFromXml,
@@ -12,7 +13,6 @@ import {
   recordSlotRedTextAck,
   refreshSlotRedTextGate,
   runWhatIf,
-  type WhatIfMutationSpec,
 } from "@pob4agents/analyzer";
 import { GAME_ID, xmlToShareCode } from "@pob4agents/core";
 import type { RedTextGateSummary } from "@pob4agents/schema";
@@ -32,7 +32,8 @@ import {
 import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
 import type { McpToolContext } from "./types.js";
 import {
-  buildWhatIfSpec,
+  type ParsedWhatIfCommand,
+  parseWhatIfCommand,
   WHAT_IF_TOOL_INPUT_SCHEMA,
   type WhatIfAction,
   type WhatIfRuntimeArgs,
@@ -205,7 +206,7 @@ async function executeCommittedWhatIf(
   cached: CachedBuildRecord,
   worker: AnalyzerWorker,
   args: WhatIfRuntimeArgs,
-  spec: WhatIfMutationSpec,
+  command: ParsedWhatIfCommand,
   gate: RedTextGateSummary,
 ): Promise<WhatIfExecutionResult> {
   const { cache } = ctx.services;
@@ -228,7 +229,18 @@ async function executeCommittedWhatIf(
     }
   }
 
-  const sim = await runWhatIf(worker, spec, { apply: true, verifyRestore: true });
+  let simFields: Record<string, unknown>;
+  let verified: boolean;
+  if (command.kind === "switch_set") {
+    const sw = await evaluateSetSwitch(worker, command.targetSpec, { commit: true });
+    verified = sw.committed;
+    simFields = { ...sw, applied: sw.committed, verified };
+  } else {
+    const sim = await runWhatIf(worker, command.spec, { apply: true, verifyRestore: true });
+    verified = sim.verified;
+    simFields = { ...sim };
+  }
+
   const exported = await exportBuildFromWorker(worker, {
     includeXml: true,
     requireWorkerExport: true,
@@ -287,7 +299,7 @@ async function executeCommittedWhatIf(
     postGate ?? { required: false, coreCount: 0, gateKey: null },
     args.red_text_ack,
     {
-      ...sim,
+      ...simFields,
       build_id: updated.buildId,
       action: args.action,
       committed: true,
@@ -296,9 +308,11 @@ async function executeCommittedWhatIf(
       buildInfo: updated.buildInfo,
       redTextGate: postGate ?? null,
     },
+    updated.redTextState.rev,
+    "mcp",
   );
   return {
-    verified: sim.verified,
+    verified,
     committed: true,
     payload,
     receipt: {
@@ -306,7 +320,7 @@ async function executeCommittedWhatIf(
       action: args.action,
       revision: updated.revision,
       xmlBytes: updated.xmlBytes,
-      verified: sim.verified,
+      verified,
       redTextGate: postGate ?? null,
       warnings: readStringWarnings(payload),
     },
@@ -321,7 +335,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
     {
       title: "PoE2 What-If Simulation & Commit",
       description:
-        "Run a Copy-on-Write what-if simulation (action='equip'|'tree'|'skill'|'config') on a cached PoE2 build. Defaults to dry-run (commit=false); set commit=true to persist the validated build back to your tenant-isolated cache (requires explicit red_text_ack when the red-text gate applies). For action='config', pass config_value as string ('true'/'false'/number auto-coerced) and config_vars as [{ key, value }].",
+        "Run a Copy-on-Write what-if simulation (action='equip'|'tree'|'skill'|'config'|'switch_set') on a cached PoE2 build. Defaults to non-destructive dry-run (commit=false); set commit=true ONLY when the user explicitly requests saving changes (requires explicit user-confirmed red_text_ack when the red-text gate applies; never auto-fill). Use action='switch_set' with itemSetId/skillSetId/specId/configSetId (discovered via poe2_inspect_build(view='sets')) to trial-switch or commit sets. For action='config', pass config_value as string and config_vars as [{ key, value }].",
       inputSchema: WHAT_IF_TOOL_INPUT_SCHEMA,
       annotations: {
         readOnlyHint: false,
@@ -332,7 +346,7 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
     },
     async (args) => {
       try {
-        const spec = buildWhatIfSpec(args);
+        const command = parseWhatIfCommand(args);
         const commit = args.commit === true;
 
         const result = await cache.withBuildLock(ctx.auth.userId, args.build_id, async () => {
@@ -342,7 +356,34 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
             async (worker): Promise<WhatIfExecutionResult> => {
               const gate = await ensureSlotRedTextGate(cached.redTextState, worker);
               if (!commit) {
-                const sim = await runWhatIf(worker, spec, { apply: false, verifyRestore: true });
+                if (command.kind === "switch_set") {
+                  const sw = await evaluateSetSwitch(worker, command.targetSpec, { commit: false });
+                  const verified = sw.restored;
+                  return {
+                    verified,
+                    committed: false,
+                    payload: appendRedTextGateWarningIfNeeded(
+                      cached.redTextState,
+                      gate,
+                      args.red_text_ack,
+                      {
+                        ...sw,
+                        build_id: cached.buildId,
+                        action: args.action,
+                        committed: false,
+                        applied: false,
+                        verified,
+                        revision: cached.revision,
+                      },
+                      cached.redTextState.rev,
+                      "mcp",
+                    ),
+                  };
+                }
+                const sim = await runWhatIf(worker, command.spec, {
+                  apply: false,
+                  verifyRestore: true,
+                });
                 return {
                   verified: sim.verified,
                   committed: false,
@@ -357,10 +398,12 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
                       committed: false,
                       revision: cached.revision,
                     },
+                    cached.redTextState.rev,
+                    "mcp",
                   ),
                 };
               }
-              return executeCommittedWhatIf(ctx, cached, worker, args, spec, gate);
+              return executeCommittedWhatIf(ctx, cached, worker, args, command, gate);
             },
             {
               invalidateAfter: commit,

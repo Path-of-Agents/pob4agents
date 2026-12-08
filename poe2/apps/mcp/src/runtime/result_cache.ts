@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord } from "@pob4agents/core";
-import { normalizeRuntimeCacheVersion, type RuntimeCacheVersion } from "./cache_version.js";
+import {
+  MCP_RESULT_PAYLOAD_SCHEMA_VERSION,
+  normalizeRuntimeCacheVersion,
+  type RuntimeCacheVersion,
+} from "./cache_version.js";
 
 export const DEFAULT_RESULT_CACHE_MAX_ENTRIES = 128 as const;
 export const DEFAULT_RESULT_CACHE_MAX_TOTAL_BYTES = 8 * 1024 * 1024;
@@ -15,6 +19,7 @@ export interface ResultCacheKeyInput {
   readonly params: Readonly<Record<string, unknown>>;
   readonly engineVersion?: string | undefined;
   readonly treeVersion?: string | undefined;
+  readonly payloadVersion?: string | undefined;
 }
 
 export interface ReadOnlyResultCacheOptions {
@@ -24,6 +29,7 @@ export interface ReadOnlyResultCacheOptions {
   readonly now?: (() => number) | undefined;
   readonly engineVersion?: string | undefined;
   readonly treeVersion?: string | undefined;
+  readonly payloadVersion?: string | undefined;
 }
 
 export interface ReadOnlyResultCacheStats {
@@ -104,7 +110,9 @@ export function buildResultCacheKey(input: ResultCacheKeyInput): string {
     engineVersion: input.engineVersion,
     treeVersion: input.treeVersion,
   });
+  const payloadVersion = input.payloadVersion?.trim() || MCP_RESULT_PAYLOAD_SCHEMA_VERSION;
   return JSON.stringify([
+    payloadVersion,
     version.engineVersion,
     version.treeVersion,
     input.userId.trim(),
@@ -131,6 +139,7 @@ export class ReadOnlyResultCache {
   private readonly now: () => number;
   private readonly entries = new Map<string, ResultCacheEntry>();
   private readonly inflight = new Map<string, Promise<Record<string, unknown>>>();
+  private readonly payloadVersion: string;
   private currentVersion: RuntimeCacheVersion;
   private totalBytes = 0;
   private clearEpoch = 0;
@@ -146,6 +155,7 @@ export class ReadOnlyResultCache {
     );
     this.ttlMs = Math.max(1, Math.trunc(options.ttlMs ?? DEFAULT_RESULT_CACHE_TTL_MS));
     this.now = options.now ?? (() => Date.now());
+    this.payloadVersion = options.payloadVersion?.trim() || MCP_RESULT_PAYLOAD_SCHEMA_VERSION;
     this.currentVersion = normalizeRuntimeCacheVersion({
       engineVersion: options.engineVersion,
       treeVersion: options.treeVersion,
@@ -178,8 +188,13 @@ export class ReadOnlyResultCache {
   private resolveKey(keyInput: ResultCacheKeyInput): string {
     const engineVersion = keyInput.engineVersion?.trim();
     const treeVersion = keyInput.treeVersion?.trim();
+    const payloadVersion = keyInput.payloadVersion?.trim();
     return buildResultCacheKey({
       ...keyInput,
+      payloadVersion:
+        payloadVersion !== undefined && payloadVersion.length > 0
+          ? payloadVersion
+          : this.payloadVersion,
       engineVersion:
         engineVersion !== undefined && engineVersion.length > 0
           ? engineVersion

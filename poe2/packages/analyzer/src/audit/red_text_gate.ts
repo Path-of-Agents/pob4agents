@@ -12,11 +12,21 @@ export interface RedTextGateSlotState {
   ackedGateKey?: string | undefined;
 }
 
+export type RedTextGateWarningSurface = "cli" | "mcp";
+
 export const RED_TEXT_PROBE_DEGRADED_PREFIX = "[red-text-probe-degraded]" as const;
 export const RED_TEXT_PROBE_DEGRADED_WARNING =
   "[red-text-probe-degraded] PoB2 red_text_probe failed; core red-text gate could not be verified (run pob2 audit)" as const;
+export const RED_TEXT_PROBE_DEGRADED_WARNING_MCP =
+  "[red-text-probe-degraded] PoB2 red_text_probe failed; core red-text gate could not be verified (retry poe2_diagnose_build)" as const;
 
-function formatRedTextGateWarning(summary: RedTextGateSummary): string {
+function formatRedTextGateWarning(
+  summary: RedTextGateSummary,
+  surface: RedTextGateWarningSurface = "cli",
+): string {
+  if (surface === "mcp") {
+    return `[RED-TEXT-GATE] ${summary.coreCount} core red-text lines unconfirmed (gateKey=${summary.gateKey ?? "none"}; inspect via poe2_diagnose_build; pass red_text_ack <gateKey> ONLY after explicit user reply, never self-fill)`;
+  }
   return `[RED-TEXT-GATE] ${summary.coreCount} core red-text lines unconfirmed (gateKey=${summary.gateKey ?? "none"}; see pob2 audit; pass --red-text-ack <gateKey> ONLY after explicit user reply, never self-fill)`;
 }
 
@@ -88,15 +98,18 @@ export function resolveSlotRedTextGateWarning(
   rec: RedTextGateSlotState,
   summary: RedTextGateSummary,
   expectedRev: number = rec.rev,
+  surface: RedTextGateWarningSurface = "cli",
 ): string | null {
   if (summary.required && summary.gateKey !== null) {
     if (rec.ackedGateKey === summary.gateKey) {
       return null;
     }
-    return formatRedTextGateWarning(summary);
+    return formatRedTextGateWarning(summary, surface);
   }
   if (rec.redTextProbeDegradedRev === expectedRev) {
-    return RED_TEXT_PROBE_DEGRADED_WARNING;
+    return surface === "mcp"
+      ? RED_TEXT_PROBE_DEGRADED_WARNING_MCP
+      : RED_TEXT_PROBE_DEGRADED_WARNING;
   }
   return null;
 }
@@ -107,9 +120,10 @@ export function appendRedTextGateWarningIfNeeded(
   ack: string | undefined,
   payload: Record<string, unknown>,
   expectedRev: number = rec.rev,
+  surface: RedTextGateWarningSurface = "cli",
 ): Record<string, unknown> {
   recordSlotRedTextAck(rec, summary, ack);
-  const warning = resolveSlotRedTextGateWarning(rec, summary, expectedRev);
+  const warning = resolveSlotRedTextGateWarning(rec, summary, expectedRev, surface);
   if (warning === null) {
     return payload;
   }
