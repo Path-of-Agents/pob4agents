@@ -484,6 +484,7 @@ function ingestCustomModsAndSkills(
 export interface RedTextWithCookbookResult {
   readonly audit: UnsupportedModsAudit;
   readonly cookbookNotes: readonly DiagnoseCookbookNote[];
+  readonly cookbookWarnings: readonly string[];
 }
 
 export function triageRedTextWithCookbook(
@@ -522,12 +523,14 @@ export function triageRedTextWithCookbook(
   });
   for (const hit of cookbook.gateEntries) {
     buckets.totalRawCount += 1;
-    recordEntry(buckets, hit.entry, 2, `cookbook_gate\0${hit.slug}`);
+    // Highest core priority (0) so curated Cookbook gates are never crowded out by item/passive red-text.
+    recordEntry(buckets, hit.entry, 0, `cookbook_gate\0${hit.slug}`);
   }
 
   return {
     audit: finalizeRedTextAudit(buckets, options),
     cookbookNotes: cookbook.notes,
+    cookbookWarnings: cookbook.warnings,
   };
 }
 
@@ -541,6 +544,7 @@ export function triageRedTextProbe(
 export interface RedTextProbeRunResult {
   readonly audit: UnsupportedModsAudit;
   readonly cookbookNotes: readonly DiagnoseCookbookNote[];
+  readonly cookbookWarnings: readonly string[];
   readonly probeOk: boolean;
   readonly hasFoxIdol: boolean;
 }
@@ -577,6 +581,7 @@ export async function probeAndTriageRedText(
     return {
       audit: triaged.audit,
       cookbookNotes: triaged.cookbookNotes,
+      cookbookWarnings: triaged.cookbookWarnings,
       probeOk: true,
       hasFoxIdol: readRecordArray(probe, "foxIdolUnsimulated").length > 0,
     };
@@ -589,6 +594,7 @@ export async function probeAndTriageRedText(
     return {
       audit: triaged.audit,
       cookbookNotes: triaged.cookbookNotes,
+      cookbookWarnings: triaged.cookbookWarnings,
       probeOk: false,
       hasFoxIdol: false,
     };

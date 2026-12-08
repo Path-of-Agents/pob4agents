@@ -585,4 +585,101 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
       fs.rmSync(tmpEngine, { recursive: true, force: true });
     }
   });
+
+  it("prioritizes cookbook_gate (priority 0) above 3+ item/passive red-text core suspects so gate_question is never crowded out", () => {
+    const res = triageRedTextWithCookbook(
+      {
+        activeWeaponSet: 1,
+        canUseBonded: false,
+        items: [
+          {
+            slot: "Weapon 1",
+            itemName: "Unique Alpha",
+            rarity: "UNIQUE",
+            inWeaponSetActive: true,
+            line: "Gain 25% of Damage as Extra Chaos Damage",
+          },
+          {
+            slot: "Body Armour",
+            itemName: "Unique Beta",
+            rarity: "UNIQUE",
+            inWeaponSetActive: true,
+            line: "Gain 30% of Damage as Extra Fire Damage",
+          },
+          {
+            slot: "Helmet",
+            itemName: "Unique Gamma",
+            rarity: "UNIQUE",
+            inWeaponSetActive: true,
+            line: "Gain 20% of Damage as Extra Cold Damage",
+          },
+        ],
+        passives: [
+          {
+            nodeId: 99,
+            dn: "Custom Keystone",
+            nodeType: "Keystone",
+            allocMode: 0,
+            activeWeaponSet: 1,
+            line: "Hits deal 50% more Damage against Chilled enemies",
+          },
+        ],
+      },
+      {
+        enginePatch: "0.5.5",
+        skillGroups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [{ name: "Glacial Bolt", enabled: true, isSupport: false }],
+          },
+        ],
+      },
+    );
+
+    assert.equal(res.audit.gate.required, true);
+    assert.equal(res.audit.coreSuspects.length, 3);
+    assert.equal(res.audit.coreSuspects[0]?.kind, "cookbook_gate");
+    assert.equal(res.audit.coreSuspects[0]?.cookbookSlug, "glacial-bolt-crystal-overlap-500ms");
+    assert.ok(
+      res.audit.confirmPrompts.some((p) => p.includes("500ms")),
+      "Expected Glacial Bolt gate_question to remain in confirmPrompts despite 4 other core suspects",
+    );
+    assert.equal(
+      res.audit.impactful.some((e) => e.cookbookSlug === "glacial-bolt-crystal-overlap-500ms"),
+      false,
+    );
+  });
+
+  it("degrades gracefully with an observable [cookbook-degraded] warning when mechanics_cookbook.json.gz is corrupted", () => {
+    const tmpAssets = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-corrupt-"));
+    try {
+      const dataDir = path.join(tmpAssets, "data");
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(path.join(dataDir, "mechanics_cookbook.json.gz"), "not-valid-gzip", "utf8");
+
+      const res = triageRedTextWithCookbook(
+        { activeWeaponSet: 1 },
+        {
+          assetsDir: tmpAssets,
+          enginePatch: "0.5.5",
+          skillGroups: [
+            {
+              index: 1,
+              enabled: true,
+              gems: [{ name: "Glacial Bolt", enabled: true, isSupport: false }],
+            },
+          ],
+        },
+      );
+      assert.equal(res.audit.gate.required, false);
+      assert.deepEqual(res.cookbookNotes, []);
+      assert.ok(
+        res.cookbookWarnings.some((w) => w.startsWith("[cookbook-degraded]")),
+        `Expected [cookbook-degraded] warning, got: ${JSON.stringify(res.cookbookWarnings)}`,
+      );
+    } finally {
+      fs.rmSync(tmpAssets, { recursive: true, force: true });
+    }
+  });
 });

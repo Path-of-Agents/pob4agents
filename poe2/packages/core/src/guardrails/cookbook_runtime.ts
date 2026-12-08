@@ -261,17 +261,19 @@ export function matchCookbookForBuild(
     });
   }
 
-  gates.sort((a, b) => a.entry.slug.localeCompare(b.entry.slug));
+  const compareCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  gates.sort((a, b) => compareCodeUnits(a.entry.slug, b.entry.slug));
   allNotes.sort((a, b) => {
-    const staleDiff = (a.stale ? 1 : 0) - (b.stale ? 1 : 0);
-    if (staleDiff !== 0) {
-      return staleDiff;
+    if (a.stale !== b.stale) {
+      return a.stale ? 1 : -1;
     }
-    const downgradedDiff = (b.downgradedFromGate ? 1 : 0) - (a.downgradedFromGate ? 1 : 0);
-    if (downgradedDiff !== 0) {
-      return downgradedDiff;
+    if (a.stale) {
+      const downgradedDiff = (b.downgradedFromGate ? 1 : 0) - (a.downgradedFromGate ? 1 : 0);
+      if (downgradedDiff !== 0) {
+        return downgradedDiff;
+      }
     }
-    return a.slug.localeCompare(b.slug);
+    return compareCodeUnits(a.slug, b.slug);
   });
 
   return {

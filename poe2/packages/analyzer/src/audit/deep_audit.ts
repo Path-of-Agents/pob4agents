@@ -360,7 +360,7 @@ export async function runDeepAudit(
     { isWeGameImport, charLevel, target: options.target, configPayloadOk },
   );
 
-  const warnings: string[] = [...resOverride.warnings];
+  const warnings: string[] = [...resOverride.warnings, ...redTextRun.cookbookWarnings];
   if (!redTextRun.probeOk) {
     warnings.push(
       "[red-text-probe-degraded] red_text_probe failed; red-text gate cache skipped for this call.",

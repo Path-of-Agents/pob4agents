@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import {
   buildCookbookAsset,
@@ -262,6 +264,70 @@ describe("Cookbook markdown compiler & drift verification", () => {
       assert.ok(res.violations.some((v) => v.message.includes("triggers.all_of[0].items[0]")));
       assert.ok(res.violations.some((v) => v.message.includes("misconception_zh")));
       assert.ok(res.violations.some((v) => v.message.includes("sources[1].ref")));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces the 1.5 MiB TOTAL_BUNDLE_BUDGET_BYTES cap in both build and --check CLI", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-budget-"));
+    try {
+      const entriesDir = path.join(tmpDir, "entries");
+      const dataDir = path.join(tmpDir, "data");
+      fs.mkdirSync(entriesDir, { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true });
+      writeEntryFile(
+        entriesDir,
+        "budget-ok-entry.md",
+        [
+          "---",
+          "slug: budget-ok-entry",
+          'title: "Budget Ok Entry"',
+          'title_zh: "预算校验条目"',
+          "category: skill",
+          "severity: advisory",
+          "status: active",
+          "triggers:",
+          '  skills: ["spark"]',
+          'misconception: "Sample misconception."',
+          'misconception_zh: "示例误解。"',
+          'summary: "Sample summary."',
+          'summary_zh: "示例摘要。"',
+          "evidence_tier: empirical_verified",
+          'patch_verified: "0.5.5"',
+          'verified_at: "2026-12-08"',
+          'contributor: "tester"',
+          "sources:",
+          "  - type: ingame_test",
+          '    ref: "PoE2 0.5.5 test log"',
+          "---",
+        ].join("\n"),
+      );
+      const outPath = path.join(dataDir, "mechanics_cookbook.json.gz");
+      buildCookbookAsset({ entriesDir, outPath, syncManifest: false });
+      assert.equal(checkCookbookDrift({ entriesDir, outPath }).ok, true);
+
+      // Push assets/data directory over the 1.5 MiB hard ceiling (1_572_864 B).
+      fs.writeFileSync(path.join(dataDir, "oversize.bin"), Buffer.alloc(1_600_000, 0x41));
+      const checkOver = checkCookbookDrift({ entriesDir, outPath });
+      assert.equal(checkOver.ok, false);
+      assert.ok(checkOver.violations.some((v) => v.message.includes("exceeds hard budget")));
+      assert.throws(
+        () => buildCookbookAsset({ entriesDir, outPath, syncManifest: false }),
+        /exceeds hard budget/,
+      );
+
+      const cliJs = path.resolve(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "../src/cookbook/cli.js",
+      );
+      const cliRun = spawnSync(
+        process.execPath,
+        [cliJs, "--check", "--entries-dir", entriesDir, "--out", outPath],
+        { encoding: "utf8", windowsHide: true },
+      );
+      assert.notEqual(cliRun.status, 0);
+      assert.match(cliRun.stderr, /exceeds hard budget/);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

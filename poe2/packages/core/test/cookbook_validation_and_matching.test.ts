@@ -266,6 +266,10 @@ describe("Cookbook build trigger matcher, cross-patch anti-rot downgrade & audit
     assert.equal(isCookbookPatchStale("0.5.5", "0.5.9"), false);
     assert.equal(isCookbookPatchStale("0.5.5", "1.0.0"), true);
     assert.equal(isCookbookPatchStale("0.5.5", "0.6.0"), true);
+    // Unknown/unparseable engine patch conservatively keeps gating (stale = false).
+    assert.equal(isCookbookPatchStale("0.5.5", undefined), false);
+    assert.equal(isCookbookPatchStale("0.5.5", ""), false);
+    assert.equal(isCookbookPatchStale("0.5.5", "unknown"), false);
 
     const gateEntry = makeRuntimeEntry({
       slug: "glacial-gate",
@@ -378,5 +382,49 @@ describe("Cookbook build trigger matcher, cross-patch anti-rot downgrade & audit
 
     const audit10 = auditCookbookKnowledge(bundle, "1.0.0");
     assert.equal(audit10.staleByPatch, 7);
+  });
+
+  it("orders matched cookbookNotes deterministically: fresh advisories, then downgraded stale gates, then ordinary stale advisories", () => {
+    const bundle: CookbookRuntimeBundle = {
+      schemaVersion: 1,
+      generatedFrom: "test",
+      counts: { total: 3, active: 3, needsReverify: 0, upstreamFixed: 0, retired: 0 },
+      entries: [
+        makeRuntimeEntry({
+          slug: "aaa-stale-advisory",
+          severity: "advisory",
+          patch_verified: "0.5.5",
+          triggers: { skills: ["spark"] },
+        }),
+        makeRuntimeEntry({
+          slug: "zzz-fresh-advisory",
+          severity: "advisory",
+          patch_verified: "1.0.0",
+          triggers: { skills: ["spark"] },
+        }),
+        makeRuntimeEntry({
+          slug: "mmm-stale-gate",
+          severity: "gate",
+          patch_verified: "0.5.5",
+          gate_question: "Confirm?",
+          gate_question_zh: "确认？",
+          triggers: { skills: ["spark"] },
+        }),
+      ],
+      archived: [],
+    };
+    const matched = matchCookbookForBuild(
+      bundle,
+      { skills: ["Spark"], items: [], passives: [] },
+      { enginePatch: "1.0.0" },
+    );
+    assert.equal(matched.gates.length, 0);
+    assert.deepEqual(
+      matched.notes.map((n) => n.slug),
+      ["zzz-fresh-advisory", "mmm-stale-gate", "aaa-stale-advisory"],
+    );
+    assert.equal(matched.notes[0]?.stale, false);
+    assert.equal(matched.notes[1]?.downgradedFromGate, true);
+    assert.equal(matched.notes[2]?.downgradedFromGate, undefined);
   });
 });

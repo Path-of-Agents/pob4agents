@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
+import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import { parseCookbookMarkdown } from "./frontmatter.js";
 import { type CookbookCompileViolation, validateEntrySecurity } from "./security.js";
 
@@ -323,6 +324,22 @@ export interface CookbookBuildOutput {
   readonly counts: CompiledCookbookRuntimeBundle["counts"];
 }
 
+function computeDataDirBundleBytes(outPath: string, candidateDiskBytes: number): number {
+  const dataDir = path.dirname(outPath);
+  const targetBase = path.basename(outPath).toLowerCase();
+  let total = candidateDiskBytes;
+  if (!fs.existsSync(dataDir) || !fs.statSync(dataDir).isDirectory()) {
+    return total;
+  }
+  for (const dirent of fs.readdirSync(dataDir, { withFileTypes: true })) {
+    if (!dirent.isFile() || dirent.name.toLowerCase() === targetBase) {
+      continue;
+    }
+    total += fs.statSync(path.join(dataDir, dirent.name)).size;
+  }
+  return total;
+}
+
 export function buildCookbookAsset(options: CookbookBuildOptions = {}): CookbookBuildOutput {
   const workspaceRoot = resolvePoe2WorkspaceRoot();
   const entriesDir = options.entriesDir ?? path.join(workspaceRoot, "cookbook", "entries");
@@ -336,6 +353,14 @@ export function buildCookbookAsset(options: CookbookBuildOptions = {}): Cookbook
       .join("\n");
     throw new Error(
       `Cookbook validation failed (${compiled.violations.length} issue(s)):\n${details}`,
+    );
+  }
+
+  const staged = deterministicGzip(compiled.bundle);
+  const totalDataDirBytes = computeDataDirBundleBytes(outPath, staged.gzBuffer.byteLength);
+  if (totalDataDirBytes > TOTAL_BUNDLE_BUDGET_BYTES) {
+    throw new Error(
+      `BLOCK_FATAL: Total SSOT assets/data bundle size ${totalDataDirBytes} bytes exceeds hard budget ${TOTAL_BUNDLE_BUDGET_BYTES} bytes (1.50 MiB).`,
     );
   }
 
@@ -362,6 +387,8 @@ export interface CookbookDriftCheckResult {
   readonly actualSha256: string | null;
   readonly diskBytes: number;
   readonly uncompressedBytes: number;
+  readonly totalDataDirBytes: number;
+  readonly budgetBytes: number;
   readonly fileCount: number;
   readonly counts: CompiledCookbookRuntimeBundle["counts"];
   readonly violations: readonly CookbookCompileViolation[];
@@ -381,6 +408,15 @@ export function checkCookbookDrift(
     uncompressedBytes,
     sha256: expectedSha256,
   } = deterministicGzip(compiled.bundle);
+  const totalDataDirBytes = computeDataDirBundleBytes(outPath, gzBuffer.byteLength);
+  const violations: CookbookCompileViolation[] = [...compiled.violations];
+  if (totalDataDirBytes > TOTAL_BUNDLE_BUDGET_BYTES) {
+    violations.push({
+      file: path.basename(outPath),
+      slug: "bundle-budget",
+      message: `Total SSOT assets/data bundle size ${totalDataDirBytes} bytes exceeds hard budget ${TOTAL_BUNDLE_BUDGET_BYTES} bytes (1.50 MiB).`,
+    });
+  }
 
   if (!fs.existsSync(outPath)) {
     return {
@@ -391,24 +427,28 @@ export function checkCookbookDrift(
       actualSha256: null,
       diskBytes: gzBuffer.byteLength,
       uncompressedBytes,
+      totalDataDirBytes,
+      budgetBytes: TOTAL_BUNDLE_BUDGET_BYTES,
       fileCount: compiled.fileCount,
       counts: compiled.bundle.counts,
-      violations: compiled.violations,
+      violations,
     };
   }
 
   const onDisk = fs.readFileSync(outPath);
   const drifted = !onDisk.equals(gzBuffer);
   return {
-    ok: compiled.ok && !drifted,
+    ok: violations.length === 0 && !drifted,
     drifted,
     missingOutput: false,
     expectedSha256,
     actualSha256: drifted ? "mismatch" : expectedSha256,
     diskBytes: gzBuffer.byteLength,
     uncompressedBytes,
+    totalDataDirBytes,
+    budgetBytes: TOTAL_BUNDLE_BUDGET_BYTES,
     fileCount: compiled.fileCount,
     counts: compiled.bundle.counts,
-    violations: compiled.violations,
+    violations,
   };
 }

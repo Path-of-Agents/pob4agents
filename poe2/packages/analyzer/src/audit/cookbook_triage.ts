@@ -51,6 +51,7 @@ export interface CookbookTriageInput {
 export interface CookbookTriageOutput {
   readonly gateEntries: readonly { readonly slug: string; readonly entry: RedTextModEntry }[];
   readonly notes: readonly DiagnoseCookbookNote[];
+  readonly warnings: readonly string[];
 }
 
 function pushNonEmpty(target: string[], raw: string | undefined): void {
@@ -210,7 +211,7 @@ export async function resolveCookbookContextFromWorker(
     readonly lang?: string | undefined;
   },
 ): Promise<ResolvedCookbookWorkerContext> {
-  const bundle = resolveRuntimeCookbookBundle({
+  const { bundle } = resolveRuntimeCookbookBundle({
     probe,
     assetsDir: options.assetsDir,
     engineDir: options.engineDir,
@@ -401,28 +402,42 @@ function mapCookbookCategoryToSourceKind(category: CookbookCategory): RedTextSou
   }
 }
 
-function resolveRuntimeCookbookBundle(input: CookbookTriageInput): CookbookRuntimeBundle {
+function resolveRuntimeCookbookBundle(input: CookbookTriageInput): {
+  readonly bundle: CookbookRuntimeBundle;
+  readonly loadWarning?: string | undefined;
+} {
   if (input.cookbookBundle !== undefined) {
-    return input.cookbookBundle;
+    return { bundle: input.cookbookBundle };
   }
   try {
-    return getGameDataStore({
-      assetsDir: input.assetsDir,
-      engineDir: input.engineDir,
-    }).getCookbookBundle();
-  } catch {
-    return EMPTY_COOKBOOK_RUNTIME_BUNDLE;
+    return {
+      bundle: getGameDataStore({
+        assetsDir: input.assetsDir,
+        engineDir: input.engineDir,
+      }).getCookbookBundle(),
+    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const reason = rawMsg
+      .replace(/[\r\n\u2028\u2029]+/g, " ")
+      .trim()
+      .slice(0, 160);
+    return {
+      bundle: EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+      loadWarning: `[cookbook-degraded] Failed to load mechanics_cookbook.json.gz (${reason || "unreadable"}); Cookbook gate/notes skipped for this call.`,
+    };
   }
 }
 
 export function evaluateCookbookForBuild(input: CookbookTriageInput): CookbookTriageOutput {
-  const bundle = resolveRuntimeCookbookBundle(input);
+  const { bundle, loadWarning } = resolveRuntimeCookbookBundle(input);
+  const warnings = loadWarning !== undefined ? [loadWarning] : [];
   if (bundle.entries.length === 0) {
-    return { gateEntries: [], notes: [] };
+    return { gateEntries: [], notes: [], warnings };
   }
   const signals = collectCookbookSignalsFromBuild(input);
   if (signals.skills.length === 0 && signals.items.length === 0 && signals.passives.length === 0) {
-    return { gateEntries: [], notes: [] };
+    return { gateEntries: [], notes: [], warnings };
   }
 
   const probeTreeVer = readStringOr(input.probe, "treeVersion").trim();
@@ -455,5 +470,6 @@ export function evaluateCookbookForBuild(input: CookbookTriageInput): CookbookTr
   return {
     gateEntries,
     notes: matched.notes,
+    warnings,
   };
 }

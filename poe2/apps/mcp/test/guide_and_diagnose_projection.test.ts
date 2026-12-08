@@ -745,13 +745,52 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     assert.equal(firstFinding.details, undefined);
 
     // Progressive trimming under tight 5 KB budget still protects summary, gate, coreSuspects, and nativeConfigHints.
-    const tight = projectDiagnoseForMcp(rawDiag, {
+    const rawDiagWithCookbook: DiagnoseBuildOutput = {
+      ...rawDiag,
+      cookbookNotes: Array.from({ length: 5 }, (_, idx) => ({
+        slug: `tight-advisory-${idx + 1}`,
+        title: `Tight Advisory ${idx + 1}`,
+        titleZh: `紧预算实测备注 ${idx + 1}`,
+        summary: `Long advisory text #${idx + 1} `.repeat(6).trim(),
+        summaryZh: `较长实测备注内容 ${idx + 1}`.repeat(4),
+        category: "support",
+        patchVerified: "0.5.5",
+        stale: false,
+        evidenceTier: "empirical_verified",
+        matchedBy: [`skill:tight-${idx + 1}`],
+      })),
+      audit: {
+        ...rawDiag.audit,
+        unsupportedMods: {
+          ...rawDiag.audit.unsupportedMods,
+          coreSuspects: rawDiag.audit.unsupportedMods.coreSuspects.map((s, idx) =>
+            idx === 0
+              ? {
+                  ...s,
+                  kind: "cookbook_gate" as const,
+                  cookbookSlug: "glacial-bolt-crystal-overlap-500ms",
+                  gateQuestion: "Self shatter or minion shatter within 500ms?",
+                  gateQuestionZh: "实战中冰晶由自身还是召唤物击碎？",
+                }
+              : s,
+          ),
+        },
+      },
+    };
+    const tight = projectDiagnoseForMcp(rawDiagWithCookbook, {
       buildId: "bld_real_tight",
       maxResponseBytes: 5_000,
     });
     const tightBytes = Buffer.byteLength(JSON.stringify(tight), "utf8");
     assert.ok(tightBytes <= 5_000, `Tight projection exceeded 5000B: ${tightBytes}B`);
     assert.equal(tight.truncated, undefined);
+    // Tight budget trims cookbookNotes down to 0 while keeping redTextGate and coreSuspects[].gateQuestion intact.
+    assert.equal(
+      tight.cookbookNotes === undefined ||
+        (Array.isArray(tight.cookbookNotes) && tight.cookbookNotes.length === 0),
+      true,
+    );
+    assert.ok(isRecord(tight.redTextGate) && tight.redTextGate.required === true);
     assert.ok(isRecord(tight.audit) && isRecord(tight.audit.unsupportedMods));
     assert.ok(
       isRecord(tight.audit.dehydration) &&
@@ -761,6 +800,10 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     );
     assert.ok(Array.isArray(tight.audit.unsupportedMods.coreSuspects));
     assert.equal(tight.audit.unsupportedMods.coreSuspects.length, 3);
+    const tightFirstCore = tight.audit.unsupportedMods.coreSuspects[0];
+    assert.ok(isRecord(tightFirstCore));
+    assert.equal(tightFirstCore.gateQuestion, "Self shatter or minion shatter within 500ms?");
+    assert.equal(tightFirstCore.gateQuestionZh, "实战中冰晶由自身还是召唤物击碎？");
     assert.ok(Array.isArray(tight.warnings));
     assert.ok(String(tight.warnings[0] ?? "").startsWith("[RED-TEXT-GATE]"));
   });
