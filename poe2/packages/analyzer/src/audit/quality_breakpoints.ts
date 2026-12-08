@@ -33,6 +33,12 @@ export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
     source: "builtin",
   },
   {
+    gemPattern: "shockburst shards",
+    statLabel: "+1 Bolt Loaded",
+    valuePerQuality: 0.1,
+    source: "builtin",
+  },
+  {
     gemPattern: "explosive shot",
     statLabel: "+1 Bolt Loaded",
     valuePerQuality: 0.1,
@@ -125,6 +131,15 @@ export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
   },
 ];
 
+/**
+ * Default gem quality inspection tiers (`20%` base, `23%` corrupted, `30%` with external
+ * gem quality sources such as Gemling Legionnaire / Dialla's / socketed Idols).
+ * All gem quality formulas are read dynamically from the engine Lua data when available,
+ * avoiding any hardcoded `Advanced Thaumaturgy` overrides.
+ * Note: PoE2 1.0 raised the intrinsic item quality hard cap from `40%` (0.5.5) to `50%`
+ * (applying strictly to an item's own quality, excluding external quality sources); custom
+ * `targetTiers` up to `50` are honored via `maxTargetTier`.
+ */
 export const QUALITY_TARGET_TIERS: readonly number[] = [20, 23, 30] as const;
 
 export interface QualityBreakpointJump {
@@ -159,9 +174,9 @@ export interface DetectQualityBreakpointsOptions {
   readonly targetTiers?: readonly number[] | undefined;
 }
 
-function normalizeGemLookupKey(raw: string): string {
+export function normalizeGemLookupKey(raw: string): string {
   const collapsed = raw.trim().toLowerCase().replace(/\s+/g, " ");
-  return collapsed.endsWith(" support") ? collapsed.slice(0, -" support".length) : collapsed;
+  return collapsed.endsWith(" support") ? collapsed.slice(0, -" support".length).trim() : collapsed;
 }
 
 function isFractionalBreakpointValue(val: number): boolean {
@@ -261,6 +276,7 @@ export function detectQualityBreakpoints(
   options: DetectQualityBreakpointsOptions = {},
 ): QualityBreakpointsAudit {
   const tiers = options.targetTiers ?? QUALITY_TARGET_TIERS;
+  const maxTargetTier = tiers.length > 0 ? Math.max(...tiers) : 30;
 
   let dynamicRules: readonly QualityBreakpointRule[] = [];
   let catalogSource: QualityBreakpointsAudit["catalogSource"] = "builtin_fallback";
@@ -406,7 +422,7 @@ export function detectQualityBreakpoints(
             currentFloorValue: curFloor,
             jumps,
             nextExactBreakpointQuality:
-              Number.isFinite(nextExactQ) && nextExactQ <= 30 ? nextExactQ : null,
+              Number.isFinite(nextExactQ) && nextExactQ <= maxTargetTier ? nextExactQ : null,
           });
         }
       }

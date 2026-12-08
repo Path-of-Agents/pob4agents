@@ -9,6 +9,12 @@ import type {
   RedTextSourceKind,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
+import {
+  classifyPatch10ExtraDimensions,
+  isPatch10CoreMechanicLine,
+  isPatch10TradeOffLine,
+  PATCH_1_0_UNTRANSLATED_STAT_RULES,
+} from "./red_text_patch10.js";
 
 export const RED_TEXT_CORE_CAP = 3;
 
@@ -57,7 +63,7 @@ export function normalizeRedTextLine(line: string): string {
   return line.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-function stripLeadingModTags(line: string): string {
+export function stripLeadingModTags(line: string): string {
   return line.trim().replace(LEADING_MOD_TAGS_RE, "").trim();
 }
 
@@ -107,7 +113,10 @@ export function isNonCoreAscendancyQolLine(line: string): boolean {
   if (DPS_RE.test(trimmed) || EHP_RE.test(trimmed)) {
     return false;
   }
-  if (CORE_MECHANIC_VERB_RE.test(trimmed)) {
+  if (classifyPatch10ExtraDimensions(trimmed).some((d) => d === "dps" || d === "ehp")) {
+    return false;
+  }
+  if (CORE_MECHANIC_VERB_RE.test(trimmed) || isPatch10CoreMechanicLine(trimmed)) {
     return false;
   }
   return ASCENDANCY_QOL_DEMOTE_PATTERNS.some((re) => re.test(trimmed));
@@ -124,7 +133,7 @@ export function isZeroValueRedLine(line: string): boolean {
 }
 
 export function isCoreMechanicLine(line: string): boolean {
-  return CORE_MECHANIC_VERB_RE.test(line);
+  return CORE_MECHANIC_VERB_RE.test(line) || isPatch10CoreMechanicLine(line);
 }
 
 export function isFoxIdolEnablerLine(line: string): boolean {
@@ -359,7 +368,11 @@ export function classifyUntranslatedStatDirections(lines: readonly string[]): {
   const labels: string[] = [];
   const dimSet = new Set<RedTextAffectedDimension>();
   const lowered = lines.map((ln) => ln.toLowerCase());
-  for (const rule of UNTRANSLATED_STAT_RULES) {
+  const allRules: readonly UntranslatedStatRule[] = [
+    ...UNTRANSLATED_STAT_RULES,
+    ...PATCH_1_0_UNTRANSLATED_STAT_RULES,
+  ];
+  for (const rule of allRules) {
     let matched = false;
     for (const ln of lowered) {
       if (matchesUntranslatedRule(ln, rule)) {
@@ -397,18 +410,27 @@ export function classifyAffectedDimensions(
       untranslatedLines !== undefined && untranslatedLines.length > 0 ? untranslatedLines : [line];
     return classifyUntranslatedStatDirections(srcLines).dimensions;
   }
-  const dims: RedTextAffectedDimension[] = [];
+  const dimSet = new Set<RedTextAffectedDimension>();
   if (DPS_RE.test(line)) {
-    dims.push("dps");
+    dimSet.add("dps");
   }
   if (EHP_RE.test(line)) {
-    dims.push("ehp");
+    dimSet.add("ehp");
   }
   if (SUSTAIN_RE.test(line)) {
-    dims.push("sustain");
+    dimSet.add("sustain");
   }
-  if (dims.length === 0 || CORE_MECHANIC_VERB_RE.test(line) || kind === "unsimulated_mechanic") {
-    dims.push("mechanics");
+  for (const extraDim of classifyPatch10ExtraDimensions(line)) {
+    dimSet.add(extraDim);
+  }
+  if (dimSet.size === 0 || isCoreMechanicLine(line) || kind === "unsimulated_mechanic") {
+    dimSet.add("mechanics");
+  }
+  const dims: RedTextAffectedDimension[] = [];
+  for (const d of ["dps", "ehp", "sustain", "mechanics"] as const) {
+    if (dimSet.has(d)) {
+      dims.push(d);
+    }
   }
   return dims;
 }
@@ -419,6 +441,9 @@ export function classifyDirectionHint(line: string, kind: RedTextModKind): RedTe
   }
   if (kind === "untranslated_item" || kind === "unsimulated_mechanic") {
     return "likely_understated";
+  }
+  if (isPatch10TradeOffLine(line)) {
+    return "uncertain";
   }
   const hasDown = DOWNSIDE_RE.test(line);
   const hasUp = UPSIDE_RE.test(line);

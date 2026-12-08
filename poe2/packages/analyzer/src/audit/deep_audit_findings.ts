@@ -371,6 +371,7 @@ export function appendExtensionFindings(
   findings: DiagnoseFinding[],
   herbalismSynergies: readonly HerbalismSynergyNote[] = [],
   buildContext: CampaignQuestFindingContext = {},
+  patch10MigrationFindings: readonly DiagnoseFinding[] = [],
 ): void {
   for (const iss of resAudit.issues) {
     findings.push({
@@ -469,5 +470,8 @@ export function appendExtensionFindings(
         attrBrickOnDeath: limbsAudit.attrBrickOnDeath,
       },
     });
+  }
+  for (const mig of patch10MigrationFindings) {
+    findings.push(mig);
   }
 }
