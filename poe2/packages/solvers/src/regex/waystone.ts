@@ -47,6 +47,9 @@ const REALM_LEVEL_PREFIX: Readonly<Record<Realm, string>> = {
   cn: "需求.*等级",
 };
 
+// Patch 1.0 keeps 10-use Tablets, Waystones, and Map Device slotting; Waystone tooltips also
+// display target area monster level, City biomes no longer roll Ancient modifiers, and
+// Conquerors of Wraeclast adds Commander Atlas clearing as an additional Waystone consumption path.
 const REALM_FULL_CHARGE_REGEX: Readonly<Record<Realm, string>> = {
   intl: '"10 uses"',
   tw: '"剩餘10次"',
@@ -59,6 +62,8 @@ const STRATEGY_REGEX_INTENTS: Readonly<Record<TabletStrategy, readonly string[]>
   abyss: ["abyss_desecrated", "abyss_double_rewards", "abyss_depths", "abyss_extra"],
   delirium: ["delirium_pause", "delirium_splinters", "delirium_duration"],
   expedition: ["expedition_duplicate_runic", "expedition_logbooks", "expedition_verisium"],
+  // Note (1.0 PN): Tablet waystone-quantity mods no longer boost the 5 Boss Fragment drops
+  // (only Waystone's own mods apply); boss_waystones remains for general map/waystone sustain.
   boss: ["boss_quantity", "boss_rarity", "boss_waystones"],
   temple: ["temple_crystal", "temple_pack_size", "temple_rare_chests"],
   xp: ["experience", "pack_size", "magic_monsters"],

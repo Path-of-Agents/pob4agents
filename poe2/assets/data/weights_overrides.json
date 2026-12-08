@@ -1,6 +1,6 @@
 {
-  "patch": "0.5.5",
-  "updated_at": "2026-11-23T03:26:00Z",
+  "patch": "1.0.0",
+  "updated_at": "2026-12-08T00:00:00Z",
   "defaults": {
     "desecrated_unomen_weight": 2500,
     "unmeasured_normal_pool_weight": 1000,
@@ -10,7 +10,11 @@
   "removed_levers_in_patch": [
     "Omen of Homogenising Exaltation",
     "Omen of Homogenising Coronation",
-    "Omen of Recombination"
+    "Omen of Recombination",
+    "Omen of Chaotic Rarity",
+    "Omen of Chaotic Quantity",
+    "Omen of Chaotic Monsters",
+    "Omen of Chaotic Effectiveness"
   ],
   "dormant_poe1_currencies_blacklist": [
     "Orb of Scouring",

@@ -401,6 +401,6 @@ export function extractOfflineFixGapsFromXml(
     baselineSource: hasPlayerStats ? "xml_player_stats" : "xml_item_estimate",
     warning: hasPlayerStats
       ? null
-      : "[offline-xml-estimate] Input XML had no cached <PlayerStat> resistance/attribute totals; estimated baseline from equipped items (-50% endgame elemental penalty). Run 'pob2 load <xml> && pob2 fix-gaps' for exact engine-verified stats.",
+      : "[offline-xml-estimate] Input XML had no cached <PlayerStat> resistance/attribute totals; estimated baseline from equipped items (-50% elemental fallback, 100 Spirit baseline; 1.0 Acts 5-6 campaign rewards/penalties require live engine). Run 'pob2 load <xml> && pob2 fix-gaps' for exact engine-verified stats.",
   };
 }
