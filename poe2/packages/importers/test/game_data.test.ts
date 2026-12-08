@@ -75,13 +75,26 @@ Variant: Current
 `;
 
 describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
-  it("loads SSOT mechanics_facts.json (54 cards) and executes warm groundQuery in <15ms with #38 1.0 risk hook", () => {
+  it("finds the Witchhunter barrier cap for both patches in English and Chinese", () => {
+    const store = new GameDataStore();
+    for (const [query, patch] of [
+      ["Sorcery Ward", "0.5.5"],
+      ["元素结界", "1.0.0"],
+    ] as const) {
+      const card = groundQuery(query, { store, activeEnginePatch: patch }).cards[0];
+      assert.equal(card?.slug, "sorcery_ward_barrier_cap");
+      assert.match(card.poe2LiveRule, /32,000 for 0\.5\.5 and 5,000 for 1\.0\.0/);
+      assert.match(card.sourceRef, /https:\/\/pathofexile2\.com\/community\/post\/683/);
+    }
+  });
+
+  it("loads SSOT mechanics_facts.json and executes warm groundQuery in <15ms with #38 1.0 risk hook", () => {
     const store = new GameDataStore();
     const index = store.getFactCardIndex();
-    assert.equal(index.cards.length, 54);
+    assert.equal(index.cards.length, 55);
 
     const summary = getGround10RiskSummary();
-    assert.equal(summary.total, 54);
+    assert.equal(summary.total, index.cards.length);
     assert.equal(summary.high, 16);
 
     // Warm up once with the same options so V8 JIT compiles the hot path, then sample 7 warm calls

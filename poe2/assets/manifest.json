@@ -82,8 +82,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 19188,
-      "sha256": "272770db38f8182962384e7136ff79292732c5f17ce2cbc20020ce44738598ff"
+      "bytes": 20841,
+      "sha256": "ed6c361e2738dc489f4d0c10d26954c0641938a38d2102e0c63a1463c813db34"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",
@@ -147,8 +147,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 59032,
-      "sha256": "6971c0ca0f35ebdcac61e13b3464b353db68514ff7beaeb64f4e53497d902689"
+      "bytes": 60013,
+      "sha256": "11bd770171a78e6a1031e23b89c73b95a29d68e9af4ffb70852d0792610a67df"
     },
     {
       "file": "data/modsview_weights.json.gz",

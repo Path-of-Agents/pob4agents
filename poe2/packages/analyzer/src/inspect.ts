@@ -215,6 +215,12 @@ export async function buildSummary(
       typeof worker.getEngineDiagnostics === "function"
         ? await worker.getEngineDiagnostics()
         : await worker.call("get_engine_diagnostics", {});
+    const wardWarning = readRecordArray(engineDiagnostics, "engineWarnings").find(
+      (warning) => warning.code === "legacy_runic_ward",
+    );
+    if (wardWarning && typeof wardWarning.message === "string") {
+      warnings.push(wardWarning.message);
+    }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     warnings.push(`[summary-degraded] get_engine_diagnostics failed (${msg}).`);

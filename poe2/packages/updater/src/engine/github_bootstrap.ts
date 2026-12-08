@@ -33,7 +33,7 @@ import {
   downloadManifestEntriesToStaging,
   prepareResumableStagingDir,
 } from "./staging_download.js";
-import type { UpdateStateSnapshot } from "./state.js";
+import { detectLocalVersions, loadUpdateState, type UpdateStateSnapshot } from "./state.js";
 
 export interface GitHubBootstrapParams {
   readonly engDir: string;
@@ -172,7 +172,14 @@ export async function bootstrapEngineFromGitHub(
   });
   if (!applyRes.ok) {
     const errMsg = applyRes.error ?? "gate_result failed";
+    const local = detectLocalVersions(engDir, rtDir, { env });
+    const previous = loadUpdateState(rtDir, env);
     makeSnapshotRecord(STATE_DEGRADED_ROLLBACK, engDir, rtDir, env, {
+      localPobVersion: local.localPobVersion,
+      engineRef: local.installedEngineRef ?? undefined,
+      ...(previous.engineDir === engDir && typeof previous.pobManifestEtag === "string"
+        ? { pobManifestEtag: previous.pobManifestEtag }
+        : {}),
       remotePobVersion: manifest.version,
       remoteEngineRef: effEngineRef,
       networkError: errMsg,

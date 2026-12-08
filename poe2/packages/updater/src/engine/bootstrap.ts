@@ -151,17 +151,6 @@ export async function bootstrapEngine(
   const engDir = path.resolve(options.targetDir ?? path.join(rtDir, "engine"));
 
   return withEngineUpdateLock(engDir, async () => {
-    if (!options.force && !options.fromDir && isValidEngineDir(engDir, { env, platform: plat })) {
-      ensurePosixPermissions(engDir, plat);
-      const vers = detectLocalVersions(engDir, rtDir, { env });
-      return makeSnapshotRecord(STATE_UP_TO_DATE, engDir, rtDir, env, {
-        localPobVersion: vers.localPobVersion,
-        remotePobVersion: vers.localPobVersion,
-        engineRef: vers.engineRef ?? POB2_DEFAULT_BRANCH,
-        source: "existing",
-      });
-    }
-
     if (options.fromDir) {
       const localSig = verifyLocalDirSignature(options.fromDir, {
         publicKeys: options.publicKeys,
@@ -193,10 +182,29 @@ export async function bootstrapEngine(
       });
     }
 
-    // Online bootstrap: enforce mandatory <= 5s connectivity precheck BEFORE manifest download!
-    // The precheck validates the proxy first, so it fails as a precheck error.
     const effSource = resolveReleaseSource(options.source, env);
     assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
+    if (!options.force && isValidEngineDir(engDir, { env, platform: plat })) {
+      const vers = detectLocalVersions(engDir, rtDir, { env });
+      if (options.engineRef == null || vers.installedEngineRef === effEngineRef) {
+        ensurePosixPermissions(engDir, plat);
+        return makeSnapshotRecord(
+          STATE_UP_TO_DATE,
+          engDir,
+          rtDir,
+          env,
+          {
+            localPobVersion: vers.localPobVersion,
+            remotePobVersion: vers.localPobVersion,
+            engineRef: vers.engineRef ?? POB2_DEFAULT_BRANCH,
+            source: "existing",
+          },
+          { persist: false },
+        );
+      }
+    }
+
+    // Validate connectivity before downloading a new install or switching refs.
     await runBootstrapPrecheck({
       fetcher: options.fetcher,
       proxy: options.proxy,

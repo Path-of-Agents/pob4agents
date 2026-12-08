@@ -335,6 +335,12 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "75% cap + overcap buffer (never equalizing) is a stable defensive rule.",
     "Verify resistance audit policy on diagnose/fix-gaps",
   ],
+  sorcery_ward_barrier_cap: [
+    "MEDIUM",
+    ["S3"],
+    "GGG reduced Sorcery Ward's maximum barrier from 32,000 to 5,000 in 1.0.0.",
+    "Check Sorcery Ward on a Witchhunter whose combined Armour and Evasion exceeds 16,667.",
+  ],
   verglas_ice_crystal_extra_cold: [
     "MEDIUM",
     ["S3"],

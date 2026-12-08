@@ -930,6 +930,17 @@
     "patch_verified": "0.5.5"
   },
   {
+    "slug": "sorcery_ward_barrier_cap",
+    "title": "Witchhunter Sorcery Ward (元素结界) barrier cap by game version",
+    "category": "combat",
+    "tags": ["sorcery ward", "witchhunter", "obsessive rituals", "barrier", "元素结界", "痴狂仪式"],
+    "poe1_or_stale_trap": "Applying the 0.5.5 cap to a 1.0 build, or applying this skill's cap to the separate Runic Ward resource.",
+    "poe2_live_rule": "Obsessive Rituals grants Sorcery Ward, a barrier that absorbs elemental damage from hits by default. Its base capacity is 30% of combined Armour and Evasion. GGG lists a cap of 32,000 for 0.5.5 and 5,000 for 1.0.0. These are game rules; check the installed engine before using its barrier value.",
+    "formula_expr": "Base barrier = min(0.30 * (Armour + Evasion), cap); cap = 32,000 (0.5.5) or 5,000 (1.0.0)",
+    "source_ref": "GGG Patch 1.0.0, Ascendancy Changes, Witchhunter: https://pathofexile2.com/community/post/683",
+    "patch_verified": "1.0.0"
+  },
+  {
     "slug": "verglas_ice_crystal_extra_cold",
     "title": "Verglas (雨淞) Support: +1% Gain as Extra Cold per 2,000 Ice Crystal Life Destroyed (Unsimulated in PoB2)",
     "category": "gems",

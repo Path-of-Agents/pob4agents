@@ -19,6 +19,7 @@ import {
   STATE_BOOTSTRAP_MISSING,
   STATE_DEGRADED_NETWORK,
   STATE_DEGRADED_ROLLBACK,
+  STATE_UPDATED,
   UPDATE_STATE_FILENAME,
 } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
@@ -37,6 +38,8 @@ const SLIM_ROOT_RUNTIME_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 export interface LocalEngineVersions {
+  /** Ref recorded by a successful install for this engine directory. */
+  readonly installedEngineRef?: string | null | undefined;
   readonly localPobVersion: string | null;
   readonly pobToolsVersion: string | null;
   readonly pobToolsTag: string | null;
@@ -128,6 +131,7 @@ export function detectLocalVersions(
   let pobtoolsTag: string | null = null;
   let dataVer: string | null = null;
   let persistedEngineRef: string | null = null;
+  let installedEngineRef: string | null = null;
 
   if (engineDir) {
     const eng = path.resolve(engineDir);
@@ -183,6 +187,9 @@ export function detectLocalVersions(
     const prevRef = readOptionalString(prev, "engineRef")?.trim();
     if (prevRef && prevRef.length > 0) {
       persistedEngineRef = prevRef;
+      if (prev.state === STATE_UPDATED && prev.source !== "offline-seed") {
+        installedEngineRef = prevRef;
+      }
     }
   }
 
@@ -192,6 +199,7 @@ export function detectLocalVersions(
     pobToolsTag: pobtoolsTag,
     dataVersion: dataVer,
     engineRef: persistedEngineRef ?? manifestBranch,
+    installedEngineRef,
   };
 }
 

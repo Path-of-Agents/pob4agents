@@ -33,6 +33,19 @@ function withMethodOverrides(
 }
 
 describe("@pob4agents/analyzer — default slim inspection and --full opt-in", () => {
+  it("keeps the Runic Ward engine warning in default summary and diagnose output", async () => {
+    const message = "This engine consumes Runic Ward before Life.";
+    const worker = createTransportWorkerAdapter(
+      withMethodOverrides({
+        get_engine_diagnostics: {
+          engineWarnings: [{ code: "legacy_runic_ward", severity: "warning", message }],
+        },
+      }),
+    );
+    assert.ok((await buildSummary(worker)).warnings.includes(message));
+    assert.ok((await diagnoseBuild(worker)).summary.warnings.includes(message));
+  });
+
   it("slims config by omitting sections/raw by default and restores them with full=true", async () => {
     const transport = withMethodOverrides({
       list_config: {

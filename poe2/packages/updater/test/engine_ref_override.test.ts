@@ -192,6 +192,103 @@ function makeDualBranchFixture() {
 }
 
 describe("@pob4agents/updater --engine-ref override", () => {
+  it("switches an installed engine on explicit bootstrap and reuses the selected ref offline", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-bootstrap-ref-"));
+    try {
+      const { ptKp, fetcher, seenRequests, masterLaunch, devLaunch } = makeDualBranchFixture();
+      const options = {
+        runtimeDir,
+        fetcher,
+        env: {},
+        platform: "win32" as const,
+        pobToolsPublicKeys: [ptKp.publicKeyHex],
+      };
+      const initial = await bootstrapEngine(options);
+      const launchFile = path.join(initial.engineDir, "PoE2", "Launch.lua");
+      assert.equal(fs.readFileSync(launchFile, "utf8"), masterLaunch);
+
+      seenRequests.length = 0;
+      await assert.rejects(
+        bootstrapEngine({ ...options, engineRef: "dev", source: "gitcode" }),
+        (err: unknown) => err instanceof UpdateAppError && err.code === "POE2-INVALID-ARGS",
+      );
+      assert.equal(seenRequests.length, 0);
+
+      const switched = await bootstrapEngine({ ...options, engineRef: "dev" });
+      assert.equal(switched.state, STATE_UPDATED);
+      assert.equal(switched.localPobVersion, initial.localPobVersion);
+      assert.equal(switched.engineRef, "dev");
+      assert.equal(fs.readFileSync(launchFile, "utf8"), devLaunch);
+
+      seenRequests.length = 0;
+      assert.equal(
+        (await bootstrapEngine({ ...options, engineRef: "dev" })).state,
+        STATE_UP_TO_DATE,
+      );
+      assert.equal((await bootstrapEngine(options)).engineRef, "dev");
+      assert.equal(seenRequests.length, 0);
+      assert.equal(loadUpdateState(runtimeDir, {}).pobManifestEtag, '"etag-dev"');
+
+      // A local copy of the dev manifest advertises master despite containing dev's files.
+      const seedRuntime = path.join(runtimeDir, "offline-seed");
+      const seed = await bootstrapEngine({
+        ...options,
+        runtimeDir: seedRuntime,
+        fromDir: switched.engineDir,
+      });
+      assert.equal(seed.source, "offline-seed");
+      const seededMaster = await bootstrapEngine({
+        ...options,
+        runtimeDir: seedRuntime,
+        engineRef: "master",
+      });
+      assert.equal(seededMaster.state, STATE_UPDATED);
+      assert.equal(
+        fs.readFileSync(path.join(seededMaster.engineDir, "PoE2", "Launch.lua"), "utf8"),
+        masterLaunch,
+      );
+
+      // Two files retired by master, one with local edits. A third belongs to the user.
+      const poeDir = path.join(initial.engineDir, "PoE2");
+      const manifestPath = path.join(poeDir, "manifest.xml");
+      const oldContents = "-- old engine module\n";
+      const retired = ["Retired.lua", "Edited.lua"].map(
+        (name) => `<File name="${name}" part="program" sha1="${sha1(oldContents)}"/>`,
+      );
+      const devManifest = fs.readFileSync(manifestPath, "utf8");
+      fs.writeFileSync(
+        manifestPath,
+        devManifest.replace("</PoBVersion>", `${retired.join("\n")}</PoBVersion>`),
+      );
+      fs.writeFileSync(path.join(poeDir, "Retired.lua"), oldContents);
+      fs.writeFileSync(path.join(poeDir, "Edited.lua"), "-- edited\n");
+      fs.writeFileSync(path.join(poeDir, "Personal.lua"), "-- personal\n");
+
+      await assert.rejects(
+        bootstrapEngine({
+          ...options,
+          engineRef: "master",
+          probeFn: () => ({ ok: false, error: "test probe rejected switch" }),
+        }),
+      );
+      assert.equal(fs.readFileSync(launchFile, "utf8"), devLaunch);
+      assert.equal(fs.readFileSync(path.join(poeDir, "Retired.lua"), "utf8"), oldContents);
+      assert.equal(fs.readFileSync(path.join(poeDir, "Edited.lua"), "utf8"), "-- edited\n");
+      assert.equal(fs.readFileSync(path.join(poeDir, "Personal.lua"), "utf8"), "-- personal\n");
+      assert.equal(loadUpdateState(runtimeDir, {}).engineRef, "dev");
+      assert.equal(loadUpdateState(runtimeDir, {}).pobManifestEtag, '"etag-dev"');
+
+      const restored = await bootstrapEngine({ ...options, engineRef: "master" });
+      assert.equal(restored.state, STATE_UPDATED);
+      assert.equal(fs.readFileSync(launchFile, "utf8"), masterLaunch);
+      assert.equal(fs.readFileSync(path.join(poeDir, "Retired.lua"), "utf8"), oldContents);
+      assert.equal(fs.readFileSync(path.join(poeDir, "Edited.lua"), "utf8"), "-- edited\n");
+      assert.equal(fs.readFileSync(path.join(poeDir, "Personal.lua"), "utf8"), "-- personal\n");
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
   it("defaults strictly to master, builds valid ref URLs, and rejects unsafe refs", () => {
     assert.equal(resolveEngineRef(undefined), POB2_DEFAULT_BRANCH);
     assert.equal(resolveEngineRef(null), "master");

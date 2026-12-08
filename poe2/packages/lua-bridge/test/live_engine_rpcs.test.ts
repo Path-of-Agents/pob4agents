@@ -438,6 +438,47 @@ describe("@pob4agents/lua-bridge Live LuaJIT Engine RPCs", () => {
   const liveEngineDir = resolveLiveEngineDir();
   const hasRealEngine = liveEngineDir.length > 0;
 
+  it("warns only for an active Runic Ward pool on the legacy hit model", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ward-probe-"));
+    try {
+      const body = `
+local output = { Life = 500, Ward = 0 }
+local calls = 0
+local tab = { mainOutput = output, calcs = {} }
+package.loaded.pob_host = { get_build = function() return { calcsTab = tab } end }
+local shields = require("poe2_shields")
+local function warned()
+  for _, w in ipairs(shields.get_diagnostics().engineWarnings) do
+    if w.code == "legacy_runic_ward" then return true end
+  end
+  return false
+end
+tab.calcs.reducePoolsByDamage = function(_, damage, actor)
+  calls = calls + 1
+  assert(actor.output ~= output and actor.output.Life == 3 and actor.output.Ward == 2)
+  assert(damage.Physical == 1)
+  return { Life = 3, Ward = 0 }
+end
+assert(not warned() and calls == 0)
+output.Ward = 100
+assert(warned() and warned() and calls == 1)
+output.Ward = 0
+assert(not warned())
+output.Ward = 100
+tab.calcs.reducePoolsByDamage = function() return { Life = 2, Ward = 2 } end
+assert(not warned())
+tab.calcs.reducePoolsByDamage = function() error("different engine interface") end
+assert(not warned())
+io.write(dkjson.encode({ ok = true }))
+`;
+      assert.equal(runLuajitHarness(liveEngineDir, runtimeDir, "ward", body).ok, true);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
   it("verifies clear_derived_cache, direct_calc, get_tree_topology, and red_text_probe on real LuaJIT", {
     skip: !hasRealEngine,
   }, async () => {

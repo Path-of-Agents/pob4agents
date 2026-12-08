@@ -267,6 +267,18 @@ describe("@pob4agents/updater GitCode dual-archive bootstrap and update (zero Gi
       });
       assert.equal(snap1.state, STATE_UPDATED);
       assert.equal(snap1.source, "gitcode");
+      assert.equal(snap1.engineRef, "master");
+      const sameRef = await bootstrapEngine({
+        runtimeDir: rt1,
+        source: "gitcode",
+        engineRef: "master",
+        platform: "win32",
+        env: {},
+        fetcher: async () => {
+          throw new Error("Should reuse installed GitCode bundle");
+        },
+      });
+      assert.equal(sameRef.state, STATE_UP_TO_DATE);
       assert.equal(snap1.releaseTag, "poe2-v0.2.0");
       assert.equal(snap1.localPobVersion, "0.24.0");
       assert.equal(snap1.pobToolsVersion, "1.9.0");
