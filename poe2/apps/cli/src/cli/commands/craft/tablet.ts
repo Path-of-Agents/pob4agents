@@ -216,7 +216,7 @@ async function handleTabletPlan(ctx: CliCommandContext, args: readonly string[])
   if (plan.fallbackApplied) {
     lines.push(`- [1.0 Drift Fallback] ${plan.driftWarnings.join(" ; ")}`);
   }
-  const strategyNote = TABLET_VERSION_CONFIG.strategyNotes[plan.strategy];
+  const strategyNote = ownValue(TABLET_VERSION_CONFIG.strategyNotes, plan.strategy) ?? "";
   if (strategyNote.length > 0) {
     lines.push(`- [1.0 note] ${strategyNote}`);
   }

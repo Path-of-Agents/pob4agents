@@ -39,20 +39,20 @@ export const TABLET_VERSION_CONFIG: TabletVersionConfig = {
   },
   strategyNotes: {
     breach:
-      "1.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); lowered random league spawns do not apply when Waystones + Tablets are used together.",
+      "1.0.0 PN: Core Atlas Tree recreated (75 points max); league Pinnacle Bosses award 3 Atlas Passive Points (was 6).",
     ritual:
-      "1.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); lowered random league spawns do not apply when Waystones + Tablets are used together.",
+      "1.0.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); Omen of Chaotic Rarity/Quantity/Monsters/Effectiveness are no longer obtainable.",
     abyss:
-      "1.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); Amanamu's Void Omen drop is now chance-based (was 100%).",
+      "1.0.0 PN: League Pinnacle Bosses award 3 Atlas Passive Points (was 6); Amanamu's Void Omen is now chance-based (was 100%) and Abyssal Omens scale with quantity.",
     delirium:
-      "1.0 PN: Delirium Tablet drop rate is reduced in Grand Mirror and permanent Delirium maps; league Pinnacle Atlas points lowered 6 -> 3.",
+      "1.0.0 PN: Simulacrum Splinter drops are no longer withheld until the end of Delirium Encounters; league Pinnacle Atlas points lowered 6 -> 3.",
     expedition:
-      "1.0 PN: Expedition Pinnacle Atlas Passive Points are unchanged (other league Pinnacles lowered 6 -> 3).",
-    boss: "1.0 PN: 5 Boss Fragments (Ancient/Faded/Weathered Crisis Fragments, Cradle/Spark of Origin) are NO LONGER boosted by Tablet 'increased Waystone drop quantity' mods (only Waystone mods apply); league Pinnacle Bosses award 3 Atlas points (Expedition unchanged).",
+      "1.0.0 PN: Expedition Pinnacle Atlas Passive Points are unchanged (other league Pinnacles lowered 6 -> 3).",
+    boss: "1.0.0 PN: 5 Boss Fragments (Ancient/Faded/Weathered Crisis Fragments, Origin Cradle, Origin Spark) no longer scale with Tablet 'increased Waystones found' mods (only Waystone mods apply); league Pinnacle Bosses award 3 Atlas points (Expedition unchanged).",
     temple:
-      "1.0 PN: Ancient modifiers no longer appear in City biomes; Doryani options updated (Cut the River +15% spirit monster rarity, Aged Corruption 13% extra essence corruption).",
-    xp: "1.0 PN: Ancient modifiers no longer appear in City biomes; Conquerors of Wraeclast also adds Commander Atlas clearing as an alternative Waystone sink.",
-    safe: "1.0 PN: 6 specific maps now fail permanently on death (Jade Isles, Sacred Reservoir, Abandoned Mansion, Sealed Vault, Elder's Hall, Matron's Hall); Conquerors of Wraeclast also adds Commander Atlas map clearing for Waystones.",
+      "1.0.0 PN: Ancient modifiers no longer appear in City Biomes; Doryani options updated (Dam the River lets Azmeri Spirits influence Rare Monsters; Archaic Corruption gives 13% chance for an extra Essence corruption).",
+    xp: "1.0.0 PN: Ancient modifiers no longer appear in City Biomes; Conquerors of Wraeclast also adds Commander Atlas clearing as an alternative Waystone sink.",
+    safe: "1.0.0 PN: 6 maps now fail permanently on death (The Jade Isles, Sacred Reservoir, Derelict Mansion, Sealed Vault, The Patriarch Halls, The Matriarch Halls); Conquerors of Wraeclast adds Commander Atlas clearing for Waystones.",
   },
 };
 

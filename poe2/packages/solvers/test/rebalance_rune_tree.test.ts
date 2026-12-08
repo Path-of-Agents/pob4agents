@@ -315,6 +315,8 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     assert.equal(plan.remainingDeficit, 0);
     assert.equal(plan.missingCampaignSpirit.length, 1);
     assert.ok(plan.azcapaHint !== null);
+    assert.ok(plan.azcapaHint.includes("Alpha's Howl"));
+    assert.ok(plan.azcapaHint.includes("Nightguard"));
 
     // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) until 1.0 unpack.
     assert.equal(CAMPAIGN_SPIRIT_QUESTS.length, 3);
@@ -323,14 +325,14 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
       100,
     );
 
-    // Patch 1.0 Embrace the Night keystone removes Spirit entirely (Nightward branch).
-    const nightwardFiltered = filterCompatibleSpiritOptions(packOpts, {
+    // Patch 1.0.0 Embrace the Night keystone removes Spirit entirely (Nightguard branch).
+    const nightguardFiltered = filterCompatibleSpiritOptions(packOpts, {
       hasEmbraceTheNight: true,
     });
-    assert.equal(nightwardFiltered.compatible.length, 0);
+    assert.equal(nightguardFiltered.compatible.length, 0);
     assert.ok(
-      nightwardFiltered.excluded.length > 0 &&
-        nightwardFiltered.excluded.every(
+      nightguardFiltered.excluded.length > 0 &&
+        nightguardFiltered.excluded.every(
           (e) => e.reason === "incompatible_embrace_the_night_zero_spirit",
         ),
     );

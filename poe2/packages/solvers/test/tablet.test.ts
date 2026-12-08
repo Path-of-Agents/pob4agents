@@ -150,10 +150,12 @@ describe("Gate 2 (#25) Map Device Tablet Pure Kernel", () => {
     assert.equal(DEFAULT_TABLET_SLOTS, 3);
     assert.equal(TABLET_VERSION_CONFIG.patch, "1.0.0");
     assert.equal(TABLET_VERSION_CONFIG.maxElasticSlots, 6);
-    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.boss.includes("5 Boss Fragments"));
-    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.delirium.includes("Grand Mirror"));
+    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.boss.includes("Origin Cradle"));
+    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.delirium.includes("Simulacrum Splinter"));
     assert.ok(TABLET_VERSION_CONFIG.strategyNotes.expedition.includes("unchanged"));
-    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.xp.includes("City biomes"));
+    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.xp.includes("City Biomes"));
+    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.temple.includes("Dam the River"));
+    assert.ok(TABLET_VERSION_CONFIG.strategyNotes.safe.includes("Derelict Mansion"));
     assert.equal(unlockedSlotsForWaystone(0), 1);
     assert.equal(unlockedSlotsForWaystone(2), 1);
     assert.equal(unlockedSlotsForWaystone(3), 2);

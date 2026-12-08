@@ -283,7 +283,7 @@ export function detectMissingCampaignSpiritQuests(
 
 export interface SpiritCompatibilityContext {
   readonly hasBloodMagic?: boolean | undefined;
-  /** Patch 1.0 keystone Embrace the Night: removes Spirit entirely (replaced by Nightward). */
+  /** Patch 1.0.0 keystone Embrace the Night: removes Spirit entirely (replaced by Nightguard). */
   readonly hasEmbraceTheNight?: boolean | undefined;
   readonly mana?: number | undefined;
   readonly life?: number | undefined;
@@ -541,7 +541,7 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
       ),
       missingCampaignSpirit: missing,
       azcapaHint:
-        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), campaign +100 Spirit rewards (0.5.5 Acts 1/3/Interlude 3; shifting to Acts 5-6 in 1.0; Arctic Eye +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightward) before cutting buffs.",
+        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), campaign +100 Spirit rewards (0.5.5 Acts 1/3/Interlude 3; shifting to Acts 5-6 in 1.0; Alpha's Howl +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightguard) before cutting buffs.",
       warnings: [],
     };
   }

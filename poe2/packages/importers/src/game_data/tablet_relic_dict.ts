@@ -48,10 +48,10 @@ export interface RelicBaseEntry {
 }
 
 /**
- * PoE2 1.0 Map Device Tablet bases (8 bases, 10 base uses unchanged in 1.0 PN).
- * 1.0 PN notes: 5 Boss Fragments no longer scale with Tablet waystone-quantity mods; Pinnacle Atlas
- * points lowered 6 -> 3 (Expedition unchanged); Delirium Tablet drops reduced in Grand Mirror and
- * permanent Delirium maps; Ancient modifiers no longer appear in City biomes.
+ * PoE2 1.0.0 Map Device Tablet bases (8 bases, 10 base uses unchanged in 1.0.0 PN).
+ * 1.0.0 PN notes: 5 Boss Fragments no longer scale with Tablet waystone-quantity mods; Pinnacle
+ * Atlas points lowered 6 -> 3 (Expedition unchanged); Simulacrum Splinter drops are no longer
+ * withheld until the end of Delirium Encounters; Ancient modifiers no longer appear in City Biomes.
  */
 export const TABLET_BASES: readonly TabletBaseEntry[] = [
   {
@@ -138,7 +138,7 @@ export const TABLET_UNIQUES: readonly TabletUniqueEntry[] = [
     reverseBetterRoll: true,
     realmNames: { intl: "Clear Skies", tw: "蒼空", cn: "万里晴空" },
     riskNote:
-      "(-10 to 10)% reduced Deliriousness: positive values lower delirium risk. (1.0: Delirium Tablet drops reduced in Grand Mirror / permanent Delirium maps.)",
+      "(-10 to 10)% reduced Deliriousness: positive values lower delirium risk. (1.0.0: Simulacrum Splinter drops are no longer withheld until the end of Delirium Encounters.)",
   },
   {
     canonicalEn: "Cruel Hegemony",
@@ -159,7 +159,7 @@ export const TABLET_UNIQUES: readonly TabletUniqueEntry[] = [
     reverseBetterRoll: false,
     realmNames: { intl: "Season of the Hunt", tw: "狩獵季節", cn: "狩猎时节" },
     riskNote:
-      "Map Boss possessed by Azmeri spirit; high lethality amplifier. (1.0: Doryani Cut the River adds +15% rarity on spirit-affected monsters; Azmeri spirit release tree reworked.)",
+      "Map Boss possessed by Azmeri spirit; high lethality amplifier. (1.0.0: Doryani Dam the River lets Azmeri Spirits influence Rare Monsters; Azmeri spirit release passives reworked.)",
   },
   {
     canonicalEn: "Forgotten By Time",
