@@ -2,7 +2,7 @@
 import type { CookbookOverlapWarning } from "@pob4agents/core";
 import { COOKBOOK_SUBMISSION_LIMITS } from "@pob4agents/schema";
 import { escapeHtml, isSafeHttpUrl } from "../cookbook/markdown_html.js";
-import { renderPageShell } from "./html.js";
+import { renderPageShell, renderValidationErrorListHtml } from "./html.js";
 import { formatCategoryLabel, getUiStrings, type UiLang, type UiStrings } from "./i18n.js";
 
 const DEFAULT_PATCH_CHOICES: readonly string[] = ["1.0.0", "0.5.5"] as const;
@@ -425,17 +425,7 @@ export function renderSubmissionErrorHtml(options: {
   const submitHref = lang === "en" ? "/submit?lang=en" : "/submit";
   const switchLangHref = lang === "en" ? "/submit" : "/submit?lang=en";
 
-  const detailItems: string[] = [];
-  for (const err of formErrors ?? []) {
-    detailItems.push(`<li>${escapeHtml(err)}</li>`);
-  }
-  for (const [field, msgs] of Object.entries(fieldErrors ?? {})) {
-    for (const msg of msgs) {
-      detailItems.push(`<li><code>${escapeHtml(field)}</code>: ${escapeHtml(msg)}</li>`);
-    }
-  }
-  const detailsHtml =
-    detailItems.length > 0 ? `<ul class="field-error-list">${detailItems.join("")}</ul>` : "";
+  const detailsHtml = renderValidationErrorListHtml(fieldErrors, formErrors);
 
   const mainHtml = [
     '<section class="editorial-sheet">',

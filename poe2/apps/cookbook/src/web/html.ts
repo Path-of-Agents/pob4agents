@@ -14,6 +14,25 @@ export interface PageShellOptions {
   readonly mainHtml: string;
 }
 
+export function renderValidationErrorListHtml(
+  fieldErrors?: Readonly<Record<string, readonly string[]>> | undefined,
+  formErrors?: readonly string[] | undefined,
+): string {
+  const items: string[] = [];
+  for (const err of formErrors ?? []) {
+    items.push(`<li>${escapeHtml(err)}</li>`);
+  }
+  for (const [field, msgs] of Object.entries(fieldErrors ?? {})) {
+    for (const msg of msgs) {
+      items.push(`<li><code>${escapeHtml(field)}</code>: ${escapeHtml(msg)}</li>`);
+    }
+  }
+  if (items.length === 0) {
+    return "";
+  }
+  return `<ul class="field-error-list">${items.join("")}</ul>`;
+}
+
 export function renderPageShell(options: PageShellOptions): string {
   const s = getUiStrings(options.lang);
   const langAttr = options.lang === "en" ? "en" : "zh-CN";

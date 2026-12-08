@@ -134,7 +134,15 @@ export const CLIENT_APP_JS = `"use strict";
     var fd = new FormData(form);
     if (mode === "prefill") {
       var rawPrefill = fd.get("_prefill_payload");
-      var parsed = typeof rawPrefill === "string" ? JSON.parse(rawPrefill) : {};
+      var parsed;
+      try {
+        parsed = typeof rawPrefill === "string" ? JSON.parse(rawPrefill) : {};
+      } catch (_prefillErr) {
+        throw new Error("PREFILL_PARSE_ERROR");
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("PREFILL_PARSE_ERROR");
+      }
       parsed._form_token = typeof fd.get("_form_token") === "string" ? fd.get("_form_token") : "";
       parsed.website_url = typeof fd.get("website_url") === "string" ? fd.get("website_url") : "";
       parsed.lang = typeof fd.get("lang") === "string" ? fd.get("lang") : "zh";
@@ -150,9 +158,15 @@ export const CLIENT_APP_JS = `"use strict";
     if (passives.length > 0) triggers.passives = passives;
     var allOfRaw = fd.get("triggers_all_of");
     if (typeof allOfRaw === "string" && allOfRaw.trim().length > 0) {
-      triggers.all_of = JSON.parse(allOfRaw.trim());
+      try {
+        triggers.all_of = JSON.parse(allOfRaw.trim());
+      } catch (_allOfErr) {
+        throw new Error("ALL_OF_PARSE_ERROR");
+      }
     }
 
+    var severityVal = fd.get("severity");
+    var isGateSeverity = severityVal === "gate";
     var payload = { triggers: triggers };
     var skip = Object.create(null);
     skip.triggers_skills = true;
@@ -162,6 +176,7 @@ export const CLIENT_APP_JS = `"use strict";
 
     fd.forEach(function (val, key) {
       if (skip[key] || typeof val !== "string") return;
+      if (key === "gate_question_zh" && !isGateSeverity) return;
       if (
         (key === "entity_name_en" ||
           key === "entity_name_zh" ||
@@ -199,9 +214,6 @@ export const CLIENT_APP_JS = `"use strict";
       if (gateGroup) {
         gateGroup.classList.toggle("is-optional-dim", !isGate);
       }
-      if (!isGate) {
-        gateInput.value = "";
-      }
     }
     if (severitySel && gateInput) {
       syncGateRequired();
@@ -216,15 +228,23 @@ export const CLIENT_APP_JS = `"use strict";
       var payload;
       try {
         payload = buildJsonPayloadFromForm(form);
-      } catch (_err) {
+      } catch (err) {
         clearChildren(resultBox);
         resultBox.hidden = false;
         resultBox.className = "alert alert-err";
         var parseP = document.createElement("p");
-        parseP.textContent =
-          lang === "en"
-            ? "Invalid JSON in triggers.all_of field."
-            : "联动触发器 triggers.all_of 字段不是合法 JSON。";
+        var errCode = err && typeof err.message === "string" ? err.message : "";
+        if (errCode === "PREFILL_PARSE_ERROR") {
+          parseP.textContent =
+            lang === "en"
+              ? "Pre-filled submission payload could not be parsed. Please reload the link or use the blank form."
+              : "预填投稿数据解析失败，请重新打开预填链接或改用空白表单。";
+        } else {
+          parseP.textContent =
+            lang === "en"
+              ? "Invalid JSON in triggers.all_of field."
+              : "联动触发器 triggers.all_of 字段不是合法 JSON。";
+        }
         resultBox.appendChild(parseP);
         focusResultBox(resultBox);
         return;
@@ -239,13 +259,37 @@ export const CLIENT_APP_JS = `"use strict";
         body: JSON.stringify(payload),
       })
         .then(function (resp) {
-          return resp.json().then(function (body) {
-            return { ok: resp.ok, body: body };
+          var contentType = (resp.headers.get("content-type") || "").toLowerCase();
+          return resp.text().then(function (rawText) {
+            var parsedBody = null;
+            if (contentType.indexOf("application/json") !== -1 || rawText.trim().charAt(0) === "{") {
+              try {
+                parsedBody = JSON.parse(rawText);
+              } catch (_jsonErr) {
+                parsedBody = null;
+              }
+            }
+            return { ok: resp.ok, status: resp.status, body: parsedBody, nonJson: parsedBody === null };
           });
         })
         .then(function (res) {
           clearChildren(resultBox);
           resultBox.hidden = false;
+          if (res.nonJson) {
+            resultBox.className = "alert alert-err";
+            var nonJsonP = document.createElement("p");
+            nonJsonP.textContent =
+              lang === "en"
+                ? "Unexpected server response (HTTP " +
+                  res.status +
+                  "). Security challenge may have expired or service is temporarily unavailable; please reload and retry."
+                : "服务器返回了非 JSON 响应（HTTP " +
+                  res.status +
+                  "），可能是安全校验过期或服务暂时不可用，请刷新页面后重试。";
+            resultBox.appendChild(nonJsonP);
+            focusResultBox(resultBox);
+            return;
+          }
           var body = res.body || {};
           if (res.ok && body.ok) {
             resultBox.className = "alert alert-ok";

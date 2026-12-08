@@ -108,7 +108,7 @@ const EN_STRINGS: UiStrings = {
   navSubmit: "→\u00A0Submit",
   submitPageTitle: "Submit Entry",
   switchLangLabel: "中文",
-  searchPlaceholder: "Search skills, uniques, passives, mechanics...",
+  searchPlaceholder: "Search skills, uniques, mechanics...",
   filterAllCategories: "All categories",
   filterAllSeverities: "All levels",
   filterAllPatches: "All patches",

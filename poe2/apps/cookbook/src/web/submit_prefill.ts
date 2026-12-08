@@ -2,27 +2,8 @@
 import type { CookbookOverlapWarning } from "@pob4agents/core";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import { escapeHtml } from "../cookbook/markdown_html.js";
-import { renderPageShell } from "./html.js";
+import { renderPageShell, renderValidationErrorListHtml } from "./html.js";
 import { formatCategoryLabel, formatSeverityLabel, getUiStrings, type UiLang } from "./i18n.js";
-
-function renderErrorListHtml(
-  fieldErrors: Readonly<Record<string, readonly string[]>>,
-  formErrors: readonly string[],
-): string {
-  const items: string[] = [];
-  for (const err of formErrors) {
-    items.push(`<li>${escapeHtml(err)}</li>`);
-  }
-  for (const [field, msgs] of Object.entries(fieldErrors)) {
-    for (const msg of msgs) {
-      items.push(`<li><code>${escapeHtml(field)}</code>: ${escapeHtml(msg)}</li>`);
-    }
-  }
-  if (items.length === 0) {
-    return "";
-  }
-  return `<ul class="field-error-list">${items.join("")}</ul>`;
-}
 
 function renderOverlapWarningsHtml(
   warnings: readonly CookbookOverlapWarning[],
@@ -195,7 +176,7 @@ export function renderPrefillErrorPage(options: {
     `<h2 class="page-heading">${escapeHtml(heading)}</h2>`,
     '<div class="alert alert-err">',
     `<p>${escapeHtml(summary)}</p>`,
-    renderErrorListHtml(fieldErrors, formErrors),
+    renderValidationErrorListHtml(fieldErrors, formErrors),
     "</div>",
     `<div class="sheet-actions"><a class="btn btn-primary" href="${escapeHtml(cleanSubmitHref)}">${escapeHtml(openCleanLabel)}</a></div>`,
     "</section>",

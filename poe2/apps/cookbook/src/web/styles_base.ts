@@ -187,7 +187,7 @@ textarea { resize: vertical; }
 
 .text-action {
   font-size: var(--text-sm);
-  color: var(--ink-muted);
+  color: var(--note-bar);
   text-decoration: none;
   padding: 4px 2px;
 }

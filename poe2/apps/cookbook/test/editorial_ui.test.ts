@@ -84,6 +84,19 @@ describe("Swiss editorial typography, palette & human-readable copy contract", (
     assert.equal(enHtml.includes("Gate Confirmation Question"), false);
     assert.equal(enHtml.includes('data-severity="gate"'), true);
     assert.equal(enHtml.includes('data-severity="advisory"'), true);
+    assert.equal(zhHtml.includes('<h3 class="details-subhead">'), true);
+    assert.equal(zhHtml.includes('<h4 class="details-subhead">'), false);
+    assert.equal(zhHtml.includes("@media (max-width: 960px)"), true);
+    assert.equal(zhHtml.includes("repeat(2, minmax(0, 1fr))"), true);
+    assert.equal(zhHtml.includes("color: var(--note-bar);"), true);
+    assert.equal(enHtml.includes('placeholder="Search skills, uniques, mechanics..."'), true);
+
+    const jsText = await (await fetch(`${running.url}/assets/app.js`)).text();
+    assert.equal(jsText.includes("PREFILL_PARSE_ERROR"), true);
+    assert.equal(jsText.includes("ALL_OF_PARSE_ERROR"), true);
+    assert.equal(jsText.includes('key === "gate_question_zh" && !isGateSeverity'), true);
+    assert.equal(jsText.includes('gateInput.value = ""'), false);
+    assert.equal(jsText.includes("res.nonJson"), true);
   });
 
   it("renders needs_reverify marker in #9A3412 style and Swiss left-rail submit form cleanly", async () => {

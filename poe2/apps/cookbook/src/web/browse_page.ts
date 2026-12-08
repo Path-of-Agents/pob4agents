@@ -107,7 +107,7 @@ function renderEntryRow(entry: LoadedCookbookEntry, index: number, lang: UiLang)
     '<div class="entry-body">',
     `<p class="entry-alt-meta">${escapeHtml(altTitle)} · <code>${escapeHtml(fm.slug)}</code></p>`,
     entry.bodyHtml,
-    `<h4 class="details-subhead">${escapeHtml(s.labelSources)}</h4>`,
+    `<h3 class="details-subhead">${escapeHtml(s.labelSources)}</h3>`,
     `<ul class="source-list">${sourcesHtml}</ul>`,
     '<div class="meta-footer">',
     `<span>${escapeHtml(s.labelContributor)}${colon}${escapeHtml(fm.contributor)}</span>`,
