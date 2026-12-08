@@ -373,6 +373,13 @@ describe("Solved Exile PoE2 build share import", () => {
       "https://user:pass@app.solvedexile.com/b/9p9gqfa",
       "https://app.solvedexile.com:8443/b/9p9gqfa",
       "ftp://app.solvedexile.com/b/9p9gqfa",
+      "https://app.solvedexile.com/u/zamo/%2e%2e",
+      "https://app.solvedexile.com/b/%2e%2e",
+      "https://app.solvedexile.com/b/foo%2fbar",
+      "https://app.solvedexile.com/b/foo%5cbar",
+      "https://app.solvedexile.com/b/bad%ZZid",
+      "https://app.solvedexile.com//b/9p9gqfa",
+      "https://app.solvedexile.com/u//gemlingmanastacker",
     ];
     for (const url of otherInvalidUrls) {
       await assert.rejects(
@@ -447,15 +454,26 @@ describe("Solved Exile PoE2 build share import", () => {
       code: POE1_CODE,
       name: "PoE1 Necromancer",
     });
+    const poe1MixedCaseGameIdHtml = buildSolvedExileHtml({
+      gameId: "PoE1",
+      code: VALID_POE2_CODE,
+      name: "Mixed Case PoE1 Build",
+    });
     const poe1XmlWithPoe2GameIdHtml = buildSolvedExileHtml({
       gameId: "poe2",
       code: POE1_CODE,
       name: "Mislabeled PoE1 Build",
     });
+    const poe1XmlMissingGameIdHtml = buildSolvedExileHtml({
+      code: POE1_CODE,
+      name: "No GameId PoE1 Build",
+    });
 
     for (const [label, bodyHtml] of [
       ["gameId=poe1", poe1GameIdHtml],
+      ["gameId=PoE1 (mixed case)", poe1MixedCaseGameIdHtml],
       ["PoE1 XML under gameId=poe2", poe1XmlWithPoe2GameIdHtml],
+      ["PoE1 XML with missing gameId", poe1XmlMissingGameIdHtml],
     ] as const) {
       const client = createNetHttpClient({
         offline: false,
@@ -507,6 +525,216 @@ describe("Solved Exile PoE2 build share import", () => {
         err.code === "POE2-IMPORT-ERROR" &&
         err.details?.reason === "solvedexile_unsupported_game",
     );
+
+    // Non-<PathOfBuilding2> XML root fails with solvedexile_invalid_xml_root.
+    const invalidRootCode = xmlToShareCode(
+      '<?xml version="1.0" encoding="UTF-8"?><OtherRoot><PathOfBuilding2/></OtherRoot>',
+    );
+    const invalidRootHtml = buildSolvedExileHtml({
+      gameId: "poe2",
+      code: invalidRootCode,
+    });
+    assert.throws(
+      () => decodeSolvedExileHtmlBuild(invalidRootHtml, "https://app.solvedexile.com/b/badroot"),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-IMPORT-ERROR" &&
+        err.details?.reason === "solvedexile_invalid_xml_root" &&
+        err.message.includes("--clipboard"),
+    );
+  });
+
+  it("ignores decoy HTML comments, <meta> attributes, and preceding null/broken <script> blocks before real payload", () => {
+    const realJson = JSON.stringify({
+      code: VALID_POE2_CODE,
+      gameId: "poe2",
+      name: "Real Build After Decoys",
+    });
+    const decoyHtml = `<!doctype html>
+<html>
+<head>
+  <!-- window.__SE_SHARED_BUILD__={broken -->
+  <meta name="description" content='window.__SE_SHARED_BUILD__={demo}'>
+  <script>window.__SE_SHARED_BUILD__ = null;</script>
+  <script>window.__SE_SHARED_BUILD__={broken_unclosed;</script>
+  <script>window.__SE_SHARED_BUILD__={not_valid_json};</script>
+  <script>window.__SE_SHARED_BUILD__=${realJson};var c="</script>";</script>
+</head>
+<body>
+  <p>window.__SE_SHARED_BUILD__={"code":"body_decoy"}</p>
+</body>
+</html>`;
+
+    const extracted = extractSolvedExileSharedBuildJson(decoyHtml);
+    assert.equal(extracted, realJson);
+    const decoded = decodeSolvedExileHtmlBuild(
+      decoyHtml,
+      "https://app.solvedexile.com/b/afterdecoy",
+    );
+    assert.ok(decoded.xml.includes("<PathOfBuilding2>"));
+    assert.equal(decoded.metadata.name, "Real Build After Decoys");
+  });
+
+  it("enforces 4 MiB HTML size cap, maps 403/429/503/cf-mitigated to fetch_blocked, and maps 500 to http_error", async () => {
+    const resolveHost = async () => ["93.184.216.34"];
+
+    // 1. > 4 MiB HTML rejected via textFetcher and via loopback HTTP server
+    const oversizedHtml = `<!doctype html><html><body>${"A".repeat(4 * 1024 * 1024 + 1024)}</body></html>`;
+    await assert.rejects(
+      () =>
+        resolvePoe2BuildSource("https://app.solvedexile.com/b/huge1", {
+          resolveHost,
+          textFetcher: async () => oversizedHtml,
+        }),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-ZIP-BOMB",
+    );
+
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(oversizedHtml);
+      },
+      async (baseUrl) => {
+        await assert.rejects(
+          () =>
+            resolvePoe2BuildSource("https://app.solvedexile.com/b/huge2", {
+              solvedExileBaseUrl: baseUrl,
+              allowLoopbackForTest: true,
+            }),
+          (err: unknown) => err instanceof AppError,
+        );
+      },
+    );
+
+    // 2. 403, 429, 503, and cf-mitigated -> solvedexile_fetch_blocked
+    const blockedCases: ReadonlyArray<readonly [string, number, Readonly<Record<string, string>>]> =
+      [
+        ["HTTP 403", 403, {}],
+        ["HTTP 429", 429, {}],
+        ["HTTP 503", 503, {}],
+        ["cf-mitigated", 200, { "cf-mitigated": "challenge" }],
+      ];
+    for (const [label, status, headers] of blockedCases) {
+      const client = createNetHttpClient({
+        offline: false,
+        transport: async () => ({ status, headers, body: Buffer.from("blocked") }),
+      });
+      await assert.rejects(
+        () =>
+          resolvePoe2BuildSource("https://app.solvedexile.com/b/blocked1", {
+            client,
+            resolveHost,
+          }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.details?.reason === "solvedexile_fetch_blocked" &&
+          err.message.includes("[POE2-FETCH-BLOCKED]") &&
+          err.message.includes("'C'") &&
+          err.message.includes("--clipboard"),
+        label,
+      );
+    }
+
+    // 3. HTTP 500 -> solvedexile_http_error
+    const err500Client = createNetHttpClient({
+      offline: false,
+      transport: async () => ({ status: 500, headers: {}, body: Buffer.from("boom") }),
+    });
+    await assert.rejects(
+      () =>
+        resolvePoe2BuildSource("https://app.solvedexile.com/b/err500", {
+          client: err500Client,
+          resolveHost,
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-IMPORT-ERROR" &&
+        err.details?.reason === "solvedexile_http_error" &&
+        err.details?.status === 500 &&
+        err.message.includes("--clipboard"),
+    );
+  });
+
+  it("blocks 302 redirects to private IPs, external domains, or /api/ with 0 target requests while allowing valid same-site redirects", async () => {
+    const resolveHost = async () => ["93.184.216.34"];
+
+    const disallowedRedirects: ReadonlyArray<readonly [string, string]> = [
+      ["private IPv4", "http://127.0.0.1/secret"],
+      ["cloud metadata IP", "https://169.254.169.254/latest/meta-data/"],
+      ["off-domain host", "https://evil.example/b/fake"],
+      ["disallowed /api/ path", "/api/builds/9p9gqfa"],
+      ["disallowed profile page", "https://app.solvedexile.com/u/zamo"],
+    ];
+
+    for (const [label, location] of disallowedRedirects) {
+      const seenUrls: string[] = [];
+      const client = createNetHttpClient({
+        offline: false,
+        transport: async (req) => {
+          seenUrls.push(req.url);
+          if (seenUrls.length === 1) {
+            return { status: 302, headers: { location }, body: Buffer.alloc(0) };
+          }
+          throw new Error(`Unexpected second request to disallowed redirect target: ${req.url}`);
+        },
+      });
+
+      await assert.rejects(
+        () =>
+          resolvePoe2BuildSource("https://app.solvedexile.com/b/9p9gqfa", {
+            client,
+            resolveHost,
+          }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.details?.reason === "solvedexile_redirect_blocked" &&
+          err.message.includes("--clipboard"),
+        label,
+      );
+      assert.equal(
+        seenUrls.length,
+        1,
+        `${label}: must issue 0 requests to rejected redirect target`,
+      );
+    }
+
+    // Valid same-site redirect (/b/9p9gqfa -> /u/zamo/gemlingmanastacker) succeeds.
+    const validHtml = buildSolvedExileHtml({
+      code: VALID_POE2_CODE,
+      gameId: "poe2",
+      name: "Redirected Build",
+    });
+    const seenValid: string[] = [];
+    const validRedirectClient = createNetHttpClient({
+      offline: false,
+      transport: async (req) => {
+        seenValid.push(req.url);
+        if (seenValid.length === 1) {
+          return {
+            status: 302,
+            headers: { location: "https://app.solvedexile.com/u/zamo/gemlingmanastacker" },
+            body: Buffer.alloc(0),
+          };
+        }
+        return {
+          status: 200,
+          headers: { "content-type": "text/html" },
+          body: Buffer.from(validHtml, "utf8"),
+        };
+      },
+    });
+    const okRedirect = await resolvePoe2BuildSource("https://app.solvedexile.com/b/9p9gqfa", {
+      client: validRedirectClient,
+      resolveHost,
+    });
+    assert.ok(okRedirect.xml.includes("<PathOfBuilding2>"));
+    assert.equal(okRedirect.summary.name, "Redirected Build");
+    assert.deepEqual(seenValid, [
+      "https://app.solvedexile.com/b/9p9gqfa",
+      "https://app.solvedexile.com/u/zamo/gemlingmanastacker",
+    ]);
   });
 
   it("blocks Solved Exile network fetches in --offline / POB2_OFFLINE=1 mode with 0 HTTP and 0 DNS calls", async () => {

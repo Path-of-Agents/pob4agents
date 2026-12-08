@@ -34,7 +34,12 @@ import {
   classifySolvedExileUrl,
   createSolvedExileUnsupportedUrlError,
 } from "./solved_exile_pure.js";
-import { checkPublicHttpsUrl, fetchPublicHttps, type UrlGuardOptions } from "./url_guard.js";
+import {
+  checkPublicHttpsUrl,
+  fetchPublicHttps,
+  isBlockedFetchResponse,
+  type UrlGuardOptions,
+} from "./url_guard.js";
 import { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
 import {
   buildWeGameConvertOptionsFromEngine,
@@ -99,12 +104,7 @@ async function fetchRemoteBuildText(
     timeoutMs,
     maxBytes: MAX_SHARE_XML_BYTES,
   });
-  if (
-    resp.status === 403 ||
-    resp.status === 429 ||
-    resp.status === 503 ||
-    resp.headers["cf-mitigated"]
-  ) {
+  if (isBlockedFetchResponse(resp)) {
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",

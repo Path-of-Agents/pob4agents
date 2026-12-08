@@ -11,17 +11,24 @@ import {
 import {
   assertNotOffline,
   createNetHttpClient,
-  type HttpResponsePayload,
   isOfflineEnv,
   type NetHttpClient,
 } from "../http/net_http.js";
 import { decodeBuildPayloadPure } from "./classify.js";
 import {
+  classifySolvedExileUrl,
   extractSolvedExileSharedBuildPayload,
   type ParsedSolvedExileBuildUrl,
+  SOLVED_EXILE_CANONICAL_ORIGIN,
   SOLVED_EXILE_COPY_GUIDANCE,
+  SOLVED_EXILE_HOSTS,
 } from "./solved_exile_pure.js";
-import { checkPublicHttpsUrl, fetchPublicHttps, type UrlGuardOptions } from "./url_guard.js";
+import {
+  checkPublicHttpsUrl,
+  fetchPublicHttps,
+  isBlockedFetchResponse,
+  type UrlGuardOptions,
+} from "./url_guard.js";
 
 /**
  * Solved Exile SSR pages are ~111 KB; cap at 4 MiB (matching WeGame) to allow large builds
@@ -56,16 +63,6 @@ export interface ResolvedSolvedExileBuild {
   readonly summary: Readonly<Record<string, unknown>>;
 }
 
-function isBlockedFetchResponse(resp: HttpResponsePayload): boolean {
-  const cfMitigated = resp.headers["cf-mitigated"];
-  return (
-    resp.status === 403 ||
-    resp.status === 429 ||
-    resp.status === 503 ||
-    (cfMitigated !== undefined && cfMitigated.trim().length > 0)
-  );
-}
-
 function resolveFetchUrl(
   parsed: ParsedSolvedExileBuildUrl,
   baseUrlOverride?: string | undefined,
@@ -76,6 +73,87 @@ function resolveFetchUrl(
   const base = trimTrailingChars(baseUrlOverride.trim(), "/");
   const canonicalPath = new URL(parsed.canonicalUrl).pathname;
   return `${base}${canonicalPath}`;
+}
+
+function isDisallowedApiPath(pathname: string): boolean {
+  const clean = trimTrailingChars(pathname, "/").toLowerCase();
+  return clean === "/api" || clean.startsWith("/api/");
+}
+
+function buildSolvedExileRedirectValidator(
+  client: NetHttpClient,
+  baseUrlOverride?: string | undefined,
+): (nextUrl: URL) => void {
+  const overrideTrimmed = baseUrlOverride?.trim() ?? "";
+  const overrideParsed =
+    overrideTrimmed.length > 0 ? new URL(trimTrailingChars(overrideTrimmed, "/")) : null;
+  const overrideBasePath =
+    overrideParsed !== null ? trimTrailingChars(overrideParsed.pathname, "/") : "";
+
+  const reject = (nextUrl: URL, detail: string): never => {
+    const safeNext = echoUrl(client.redact(nextUrl.toString()));
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      `Refusing to follow Solved Exile redirect to '${safeNext}' (${detail}). ${SOLVED_EXILE_COPY_GUIDANCE}`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: SOLVED_EXILE_COPY_GUIDANCE,
+        details: {
+          reason: "solvedexile_redirect_blocked",
+          url: safeNext,
+        },
+      },
+    );
+  };
+
+  return (nextUrl: URL): void => {
+    if (nextUrl.username.length > 0 || nextUrl.password.length > 0) {
+      reject(nextUrl, "embedded URL credentials are not allowed");
+    }
+
+    if (overrideParsed !== null) {
+      if (nextUrl.origin !== overrideParsed.origin) {
+        reject(nextUrl, "redirect leaves the allowed Solved Exile origin");
+      }
+      let relPath = nextUrl.pathname;
+      if (overrideBasePath.length > 0) {
+        if (relPath === overrideBasePath) {
+          relPath = "/";
+        } else if (relPath.startsWith(`${overrideBasePath}/`)) {
+          relPath = relPath.slice(overrideBasePath.length);
+        } else {
+          reject(nextUrl, "redirect leaves the allowed Solved Exile base path");
+        }
+      }
+      if (isDisallowedApiPath(relPath)) {
+        reject(nextUrl, "Solved Exile /api/ routes are disallowed");
+      }
+      const checked = classifySolvedExileUrl(`${SOLVED_EXILE_CANONICAL_ORIGIN}${relPath}`);
+      if (checked === null || checked.status !== "valid") {
+        reject(nextUrl, "redirect target is not a Solved Exile build share page");
+      }
+      return;
+    }
+
+    if (nextUrl.protocol.toLowerCase() !== "https:") {
+      reject(nextUrl, "only https:// redirects within Solved Exile are allowed");
+    }
+    if (nextUrl.port.length > 0) {
+      reject(nextUrl, "non-standard port is not allowed");
+    }
+    const host = nextUrl.hostname.replace(/\.+$/, "").toLowerCase();
+    if (!SOLVED_EXILE_HOSTS.has(host)) {
+      reject(nextUrl, "redirect leaves Solved Exile hosts");
+    }
+    if (isDisallowedApiPath(nextUrl.pathname)) {
+      reject(nextUrl, "Solved Exile /api/ routes are disallowed");
+    }
+    const checked = classifySolvedExileUrl(nextUrl.toString());
+    if (checked === null || checked.status !== "valid") {
+      reject(nextUrl, "redirect target is not a Solved Exile build share page");
+    }
+  };
 }
 
 /**
@@ -196,6 +274,7 @@ export async function resolveSolvedExileBuild(
       headers: SOLVED_EXILE_HTML_HEADERS,
       timeoutMs,
       maxBytes: MAX_SOLVED_EXILE_HTML_BYTES,
+      validateRedirectUrl: buildSolvedExileRedirectValidator(client, options.solvedExileBaseUrl),
     });
 
     const safeUrl = echoUrl(client.redact(fetchUrl));

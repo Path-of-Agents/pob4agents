@@ -380,6 +380,16 @@ export async function checkPublicHttpsUrl(
   return pinned;
 }
 
+export function isBlockedFetchResponse(resp: HttpResponsePayload): boolean {
+  const cfMitigated = resp.headers["cf-mitigated"];
+  return (
+    resp.status === 403 ||
+    resp.status === 429 ||
+    resp.status === 503 ||
+    (cfMitigated !== undefined && cfMitigated.trim().length > 0)
+  );
+}
+
 export async function fetchPublicHttps(
   client: NetHttpClient,
   url: string,
@@ -387,6 +397,7 @@ export async function fetchPublicHttps(
     readonly timeoutMs?: number | undefined;
     readonly maxBytes?: number | undefined;
     readonly headers?: Readonly<Record<string, string>> | undefined;
+    readonly validateRedirectUrl?: ((nextUrl: URL, fromUrl: URL) => void) | undefined;
   } = {},
 ): Promise<HttpResponsePayload> {
   const maxBytes = options.maxBytes ?? MAX_SHARE_XML_BYTES;
@@ -404,7 +415,20 @@ export async function fetchPublicHttps(
     if (resp.status >= 300 && resp.status < 400) {
       const loc = (resp.headers.location ?? "").trim();
       if (loc.length > 0) {
-        current = new URL(loc, current).toString();
+        const fromParsed = new URL(current);
+        let nextParsed: URL;
+        try {
+          nextParsed = new URL(loc, fromParsed);
+        } catch (cause) {
+          throw new AppError(
+            "POE2-IMPORT-ERROR",
+            "ImportError",
+            `Refusing to follow invalid redirect from '${redactSecrets(current)}'.`,
+            { exitCode: EXIT_CODES.INVALID_ARGS, cause },
+          );
+        }
+        options.validateRedirectUrl?.(nextParsed, fromParsed);
+        current = nextParsed.toString();
         continue;
       }
     }

@@ -232,6 +232,67 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("redacts Solved Exile clipboard errors and enforces load pre-resolution gates", async () => {
+    const solvedExileProfileSecret = "SECRET_SE_HANDLE_CANARY_99";
+    const seProfileRunner: ClipboardExecRunner = () => ({
+      status: 0,
+      stdout: `https://solvedexile.com/u/${solvedExileProfileSecret}`,
+      stderr: "",
+    });
+    const seProfileRes = await captureCli(["load", "--clipboard", "--json"], {
+      platform: "win32",
+      clipboardRunner: seProfileRunner,
+    });
+    assert.equal(seProfileRes.code, 1);
+    assert.equal(
+      seProfileRes.stdout.includes(solvedExileProfileSecret),
+      false,
+      "must NOT echo Solved Exile clipboard URL handle",
+    );
+    const seProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(seProfileRes.stdout));
+    assert.equal(seProfileEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(seProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+    assert.ok(seProfileEnv.error.includes("/u/<handle>/<slug>"));
+
+    const solvedExileApiSecret = "SECRET_SE_API_TOKEN_88";
+    const seApiRunner: ClipboardExecRunner = () => ({
+      status: 0,
+      stdout: `https://app.solvedexile.com/api/builds/${solvedExileApiSecret}`,
+      stderr: "",
+    });
+    const seApiRes = await captureCli(["load", "--clipboard", "--json"], {
+      platform: "win32",
+      clipboardRunner: seApiRunner,
+    });
+    assert.equal(seApiRes.code, 1);
+    assert.equal(
+      seApiRes.stdout.includes(solvedExileApiSecret),
+      false,
+      "must NOT echo Solved Exile clipboard /api/ URL",
+    );
+    const seApiEnv = CliErrorEnvelopeSchema.parse(JSON.parse(seApiRes.stdout));
+    assert.equal(seApiEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(seApiEnv.details?.reason, "solvedexile_unsupported_url");
+
+    const loadOfflineRes = await captureCli([
+      "load",
+      "--offline",
+      "https://app.solvedexile.com/b/9p9gqfa",
+      "--json",
+    ]);
+    assert.equal(loadOfflineRes.code, 1);
+    assert.equal(
+      CliErrorEnvelopeSchema.parse(JSON.parse(loadOfflineRes.stdout)).code,
+      "POE2-OFFLINE-BLOCKED",
+    );
+
+    const loadProfileRes = await captureCli(["load", "https://solvedexile.com/u/zamo", "--json"]);
+    assert.equal(loadProfileRes.code, 1);
+    const loadProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(loadProfileRes.stdout));
+    assert.equal(loadProfileEnv.code, "POE2-IMPORT-ERROR");
+    assert.equal(loadProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+  });
 });
 
 describe("#TG-TS5 pob2 setup offline skill deployment", () => {
