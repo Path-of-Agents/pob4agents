@@ -4,10 +4,14 @@ const DAY_MS = 86_400_000;
 const DEFAULT_MAX_TRACKED_IPS = 5_000;
 const DEFAULT_POST_IP_HOURLY_LIMIT = 30;
 const DEFAULT_POST_GLOBAL_HOURLY_LIMIT = 120;
+const DEFAULT_AGENT_HOURLY_LIMIT = 2;
+const DEFAULT_AGENT_DAILY_LIMIT = 3;
 
 export type RateLimitScope =
   | "ip_hourly"
   | "ip_daily"
+  | "user_hourly"
+  | "user_daily"
   | "global_hourly"
   | "post_ip_hourly"
   | "post_global_hourly";
@@ -23,6 +27,8 @@ export type RateLimitDecision =
 export interface SubmissionRateLimiterOptions {
   readonly ipHourlyLimit: number;
   readonly ipDailyLimit: number;
+  readonly agentHourlyLimit?: number | undefined;
+  readonly agentDailyLimit?: number | undefined;
   readonly globalHourlyLimit: number;
   readonly postIpHourlyLimit?: number | undefined;
   readonly postGlobalHourlyLimit?: number | undefined;
@@ -59,6 +65,8 @@ function computeRetryAfterSec(oldestTs: number | undefined, windowMs: number, no
 export class SubmissionRateLimiter {
   private readonly ipHourlyLimit: number;
   private readonly ipDailyLimit: number;
+  private readonly agentHourlyLimit: number;
+  private readonly agentDailyLimit: number;
   private readonly globalHourlyLimit: number;
   private readonly postIpHourlyLimit: number;
   private readonly postGlobalHourlyLimit: number;
@@ -67,6 +75,8 @@ export class SubmissionRateLimiter {
 
   /** clientIp -> sorted accepted submission timestamps within last 24h. */
   private readonly ipBuckets = new Map<string, number[]>();
+  /** agent userId -> sorted accepted submission timestamps within last 24h. */
+  private readonly userBuckets = new Map<string, number[]>();
   /** Site-wide sorted accepted submission timestamps within last 1h. */
   private globalHourly: number[] = [];
   private opsSinceFullSweep = 0;
@@ -80,6 +90,8 @@ export class SubmissionRateLimiter {
   constructor(options: SubmissionRateLimiterOptions) {
     this.ipHourlyLimit = Math.max(1, options.ipHourlyLimit);
     this.ipDailyLimit = Math.max(1, options.ipDailyLimit);
+    this.agentHourlyLimit = Math.max(1, options.agentHourlyLimit ?? DEFAULT_AGENT_HOURLY_LIMIT);
+    this.agentDailyLimit = Math.max(1, options.agentDailyLimit ?? DEFAULT_AGENT_DAILY_LIMIT);
     this.globalHourlyLimit = Math.max(1, options.globalHourlyLimit);
     this.postIpHourlyLimit = Math.max(1, options.postIpHourlyLimit ?? DEFAULT_POST_IP_HOURLY_LIMIT);
     this.postGlobalHourlyLimit = Math.max(
@@ -94,24 +106,32 @@ export class SubmissionRateLimiter {
     this.opsSinceFullSweep += 1;
     const dayCutoff = currentNow - DAY_MS;
 
-    if (this.opsSinceFullSweep >= 128 || this.ipBuckets.size > this.maxTrackedIps) {
+    if (
+      this.opsSinceFullSweep >= 128 ||
+      this.ipBuckets.size > this.maxTrackedIps ||
+      this.userBuckets.size > this.maxTrackedIps
+    ) {
       this.opsSinceFullSweep = 0;
-      for (const [ip, list] of this.ipBuckets) {
-        const trimmed = pruneSortedTimestamps(list, dayCutoff);
-        if (trimmed.length === 0) {
-          this.ipBuckets.delete(ip);
-        } else if (trimmed.length !== list.length) {
-          this.ipBuckets.set(ip, trimmed);
+      for (const bucketMap of [this.ipBuckets, this.userBuckets]) {
+        for (const [key, list] of bucketMap) {
+          const trimmed = pruneSortedTimestamps(list, dayCutoff);
+          if (trimmed.length === 0) {
+            bucketMap.delete(key);
+          } else if (trimmed.length !== list.length) {
+            bucketMap.set(key, trimmed);
+          }
         }
       }
     }
 
-    while (this.ipBuckets.size > this.maxTrackedIps) {
-      const oldestIp = this.ipBuckets.keys().next().value;
-      if (oldestIp === undefined) {
-        break;
+    for (const bucketMap of [this.ipBuckets, this.userBuckets]) {
+      while (bucketMap.size > this.maxTrackedIps) {
+        const oldestKey = bucketMap.keys().next().value;
+        if (oldestKey === undefined) {
+          break;
+        }
+        bucketMap.delete(oldestKey);
       }
-      this.ipBuckets.delete(oldestIp);
     }
   }
 
@@ -164,6 +184,60 @@ export class SubmissionRateLimiter {
     // Refresh insertion order for LRU-like eviction under high IP churn.
     this.ipBuckets.delete(clientIp);
     this.ipBuckets.set(clientIp, dailyList);
+    this.globalHourly.push(currentNow);
+    this.sweepIfNeeded(currentNow);
+
+    return { allowed: true };
+  }
+
+  /**
+   * Atomically checks per-user hourly/daily limits AND the shared site-wide global hourly
+   * circuit breaker for authenticated MCP agent submissions.
+   */
+  tryConsumeAgentSubmission(userId: string): RateLimitDecision {
+    const currentNow = this.now();
+    const hourCutoff = currentNow - HOUR_MS;
+    const dayCutoff = currentNow - DAY_MS;
+
+    this.globalHourly = pruneSortedTimestamps(this.globalHourly, hourCutoff);
+    const existing = this.userBuckets.get(userId);
+    const dailyList = existing !== undefined ? pruneSortedTimestamps(existing, dayCutoff) : [];
+    const hourlyList = pruneSortedTimestamps(dailyList, hourCutoff);
+
+    if (hourlyList.length >= this.agentHourlyLimit) {
+      if (dailyList.length > 0) {
+        this.userBuckets.set(userId, dailyList);
+      }
+      return {
+        allowed: false,
+        scope: "user_hourly",
+        retryAfterSec: computeRetryAfterSec(hourlyList[0], HOUR_MS, currentNow),
+      };
+    }
+
+    if (dailyList.length >= this.agentDailyLimit) {
+      this.userBuckets.set(userId, dailyList);
+      return {
+        allowed: false,
+        scope: "user_daily",
+        retryAfterSec: computeRetryAfterSec(dailyList[0], DAY_MS, currentNow),
+      };
+    }
+
+    if (this.globalHourly.length >= this.globalHourlyLimit) {
+      if (dailyList.length > 0) {
+        this.userBuckets.set(userId, dailyList);
+      }
+      return {
+        allowed: false,
+        scope: "global_hourly",
+        retryAfterSec: computeRetryAfterSec(this.globalHourly[0], HOUR_MS, currentNow),
+      };
+    }
+
+    dailyList.push(currentNow);
+    this.userBuckets.delete(userId);
+    this.userBuckets.set(userId, dailyList);
     this.globalHourly.push(currentNow);
     this.sweepIfNeeded(currentNow);
 

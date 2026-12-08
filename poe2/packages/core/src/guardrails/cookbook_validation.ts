@@ -221,6 +221,23 @@ function extractHostnameLinear(rawToken: string): string | null {
 }
 
 /**
+ * Returns `true` when a normalized lowercased hostname matches or is a subdomain of a
+ * denylisted secondary guide-farm domain.
+ */
+export function isGuideFarmHost(hostname: string): boolean {
+  const normalized = stripTrailingDots(hostname.trim().toLowerCase());
+  if (normalized.length === 0) {
+    return false;
+  }
+  for (const blocked of COOKBOOK_GUIDE_FARM_DOMAINS) {
+    if (normalized === blocked || normalized.endsWith(`.${blocked}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Strictly linear O(n) check for denylisted secondary guide-farm domains.
  * Handles FQDN trailing dots (`fextralife.com.`), punctuation delimiters, subdomains, and URLs.
  */
@@ -239,12 +256,8 @@ export function isDenylistedCookbookSourceRef(ref: string): boolean {
     if (i > start) {
       const token = cleanRef.slice(start, i);
       const host = extractHostnameLinear(token);
-      if (host !== null) {
-        for (const blocked of COOKBOOK_GUIDE_FARM_DOMAINS) {
-          if (host === blocked || host.endsWith(`.${blocked}`)) {
-            return true;
-          }
-        }
+      if (host !== null && isGuideFarmHost(host)) {
+        return true;
       }
     }
   }

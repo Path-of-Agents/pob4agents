@@ -7,6 +7,7 @@ export {
   COOKBOOK_SUMMARY_ZH_MAX_CHARS,
   type CookbookArchivedEntry,
   type CookbookCategory,
+  CookbookCategorySchema,
   type CookbookCompoundTrigger,
   type CookbookEntryFrontmatter,
   CookbookEntryFrontmatterSchema,
@@ -15,11 +16,24 @@ export {
   CookbookRuntimeBundleSchema,
   type CookbookRuntimeEntry,
   type CookbookSeverity,
+  CookbookSeveritySchema,
   type CookbookSource,
   type CookbookTriggers,
   type DiagnoseCookbookNote,
   DiagnoseCookbookNoteSchema,
 } from "./cookbook.js";
+export {
+  COOKBOOK_SUBMISSION_LIMITS,
+  type CookbookEntityKind,
+  CookbookEntityKindSchema,
+  type CookbookEvidenceType,
+  CookbookEvidenceTypeSchema,
+  type CookbookSubmissionV2,
+  CookbookSubmissionV2Schema,
+  type CookbookSubmittedVia,
+  CookbookSubmittedViaSchema,
+  isGenericCookbookEntityName,
+} from "./cookbook_submission.js";
 export {
   type AffixSide,
   AffixSideSchema,
