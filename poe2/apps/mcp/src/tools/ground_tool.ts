@@ -8,7 +8,7 @@ import type { McpToolContext } from "./types.js";
 
 const GROUND_SCHEMA = z
   .object({
-    query: z.string().min(1).describe("PoE2 mechanics topic or keyword (EN or ZH)."),
+    query: z.string().min(1).describe("PoE2 1.0 mechanics topic or keyword (EN or ZH)."),
     category: z
       .string()
       .min(1)
@@ -18,7 +18,9 @@ const GROUND_SCHEMA = z
     verify: z
       .boolean()
       .optional()
-      .describe("Also verify matched fact cards against installed engine data."),
+      .describe(
+        "Also verify matched fact cards against installed PoB2 engine data (0.5.5 baseline probes until TreeData/1_0 unpack).",
+      ),
   })
   .strict();
 
@@ -28,9 +30,9 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
   server.registerTool(
     "poe2_ground",
     {
-      title: "Query PoE2 Grounding Facts",
+      title: "Query PoE2 1.0 Grounding Facts",
       description:
-        "Query verified PoE2 mechanics fact cards from SSOT assets/data (with optional engine verification). Always call this instead of guessing from PoE1 memory or unverified patch assumptions; if still unmodeled after checking, state [PoB2未模拟] and never fabricate.",
+        "Query verified PoE2 1.0 mechanics fact cards from SSOT assets/data (EN 1.0.0 patch notes reconciled, with 0.5.5 engine-constant probe compatibility until TreeData/1_0 unpack). Always call this instead of guessing from PoE1 memory or stale patch assumptions; if still unmodeled after checking, state [PoB2未模拟] and never fabricate.",
       inputSchema: wrapGeminiCompatibleInputSchema(GROUND_SCHEMA),
       annotations: {
         readOnlyHint: true,

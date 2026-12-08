@@ -67,7 +67,7 @@ const CRAFT_AND_ITEM_FLAT_SCHEMA = z
       .min(1)
       .optional()
       .describe(
-        "Raw PoE2 item clipboard text (EN, TW, or CN; required for item_inspect / craft_next_v2, optional for craft_odds).",
+        "Raw PoE2 1.0 item clipboard text (EN, TW, or CN; required for item_inspect / craft_next_v2, optional for craft_odds).",
       ),
     base: z
       .string()
@@ -87,7 +87,9 @@ const CRAFT_AND_ITEM_FLAT_SCHEMA = z
       .string()
       .min(1)
       .optional()
-      .describe("Crafting currency/lever name (craft_inspect / craft_odds)."),
+      .describe(
+        "Crafting currency/lever name, e.g. Exalted Orb, Fracturing Orb, Verisium Alloy, or Flux (craft_inspect / craft_odds).",
+      ),
     want: z
       .array(z.string().min(1))
       .min(1)
@@ -533,9 +535,9 @@ export function registerCraftAndItemTool(server: McpServer, ctx: McpToolContext)
   server.registerTool(
     "poe2_craft_and_item",
     {
-      title: "PoE2 Crafting v2 & Augment Optimizer",
+      title: "PoE2 1.0 Crafting v2 & Augment Optimizer",
       description:
-        "Inspect PoE2 items/base pools, compute crafting odds, plan CraftSolver v2 routes (craft_plan_v2 / craft_next_v2), or rank live instillations and runes for a cached build.",
+        "Inspect PoE2 1.0 items/base pools (50% item quality cap, >=4 fracturable mods / unfracturable Desecrated, single-mod Fluxes, Alloy/Spell-prefix advisories; 0.5.5 weight snapshots until 1.0 unpack), compute crafting odds, plan CraftSolver v2 routes (craft_plan_v2 / craft_next_v2), or rank live instillations and runes for a cached build.",
       inputSchema: CRAFT_AND_ITEM_TOOL_SCHEMA,
       annotations: {
         readOnlyHint: true,

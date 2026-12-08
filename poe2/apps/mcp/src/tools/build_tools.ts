@@ -136,9 +136,9 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
   server.registerTool(
     "poe2_import_build",
     {
-      title: "Import PoE2 Build",
+      title: "Import PoE2 1.0 Build",
       description:
-        "Import a PoE2 build from a share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links), run post-load calibration, and return a tenant-isolated build_id. Report only returned tool truth; never guess unseen mods, passives, or stats—follow with poe2_diagnose_build and poe2_inspect_build.",
+        "Import a PoE2 build (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack) from a share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links), run post-load calibration, and return a tenant-isolated build_id. Report only returned tool truth; never guess unseen mods, passives, or stats—follow with poe2_diagnose_build and poe2_inspect_build.",
       inputSchema: wrapGeminiCompatibleInputSchema(IMPORT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: false,
@@ -238,9 +238,9 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
   server.registerTool(
     "poe2_diagnose_build",
     {
-      title: "Diagnose PoE2 Build",
+      title: "Diagnose PoE2 1.0 Build",
       description:
-        "Run PoE2 build diagnostics and return a budget-safe compact MCP projection preserving summary, aggregated red-text coreSuspects (with verbatim lines and PoB2 nativeConfigHints), redTextGate, resistances/dehydration, and prioritized findings. STOP and confirm with the user whenever redTextGate.required=true; NEVER auto-fill red_text_ack or guess custom_mods. Call poe2_inspect_build for full gear, ascendancy/keystone, skill quality, or multi-set details.",
+        "Run PoE2 build diagnostics (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack) and return a budget-safe compact MCP projection preserving summary, versionStamp, aggregated red-text coreSuspects (with verbatim lines and PoB2 nativeConfigHints), redTextGate, resistances/dehydration, and prioritized findings. STOP and confirm with the user whenever redTextGate.required=true; NEVER auto-fill red_text_ack or guess custom_mods. Call poe2_inspect_build for full gear, ascendancy/keystone, skill quality, or multi-set details.",
       inputSchema: wrapGeminiCompatibleInputSchema(DIAGNOSE_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: true,
@@ -336,9 +336,9 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
   server.registerTool(
     "poe2_inspect_build",
     {
-      title: "Inspect PoE2 Build",
+      title: "Inspect PoE2 1.0 Build",
       description:
-        "Inspect a specific view of a cached PoE2 build: summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails distinguishing inherentQualityStats vs externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
+        "Inspect a specific view of a cached PoE2 build (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack): summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails distinguishing inherentQualityStats vs externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
       inputSchema: wrapGeminiCompatibleInputSchema(INSPECT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: true,
