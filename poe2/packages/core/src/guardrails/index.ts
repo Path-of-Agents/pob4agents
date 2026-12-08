@@ -26,7 +26,6 @@ export {
   parseFactCards,
   type QueryFactCardsOptions,
   queryFactCards,
-  resolveProbeExpected,
   type VerifiedFactCardEntry,
   validateFactProvenance,
 } from "./fact_cards.js";

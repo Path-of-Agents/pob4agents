@@ -12,6 +12,7 @@ import {
   type GroundVerificationReport,
   getFactCardProbeAssertions,
   parseClassesFromTreeLua,
+  parseTreeVersionTuple,
   type VerifiedFactCardEntry,
 } from "@pob4agents/core";
 import { findTreeLua, resolveGameDir } from "@pob4agents/lua-bridge";
@@ -39,9 +40,9 @@ export function detectInstalledEnginePatch(engineDir?: string | undefined): stri
   try {
     const foundTree = findTreeLua(engineDir);
     if (foundTree !== null) {
-      const m = /^(\d+)_(\d+)/.exec(foundTree.version);
-      if (m?.[1] !== undefined && m[2] !== undefined) {
-        return `${m[1]}.${m[2]}`;
+      const tuple = parseTreeVersionTuple(foundTree.version);
+      if (tuple !== null) {
+        return `${tuple[0]}.${tuple[1]}`;
       }
       return foundTree.version;
     }

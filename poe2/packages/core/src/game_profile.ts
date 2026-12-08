@@ -140,6 +140,39 @@ export function parseTreeVersionTuple(version: string): readonly [number, number
   return parsed === null ? null : ([parsed.major, parsed.minor] as const);
 }
 
+const SUFFIX_SEG_RE = /\d+|[a-z]+/g;
+
+function compareTreeSuffixes(a: string, b: string): number {
+  const partsA = a.match(SUFFIX_SEG_RE) ?? [];
+  const partsB = b.match(SUFFIX_SEG_RE) ?? [];
+  const len = Math.min(partsA.length, partsB.length);
+  for (let i = 0; i < len; i += 1) {
+    const sa = partsA[i] ?? "";
+    const sb = partsB[i] ?? "";
+    if (sa === sb) {
+      continue;
+    }
+    const aIsNum = sa.charCodeAt(0) >= 48 && sa.charCodeAt(0) <= 57;
+    const bIsNum = sb.charCodeAt(0) >= 48 && sb.charCodeAt(0) <= 57;
+    if (aIsNum && bIsNum) {
+      const na = sa.replace(/^0+/, "") || "0";
+      const nb = sb.replace(/^0+/, "") || "0";
+      if (na.length !== nb.length) {
+        return na.length < nb.length ? -1 : 1;
+      }
+      if (na !== nb) {
+        return na < nb ? -1 : 1;
+      }
+      if (sa.length !== sb.length) {
+        return sa.length < sb.length ? -1 : 1;
+      }
+      continue;
+    }
+    return sa < sb ? -1 : 1;
+  }
+  return partsA.length < partsB.length ? -1 : partsA.length > partsB.length ? 1 : 0;
+}
+
 export function compareTreeVersions(a: string, b: string): number {
   const pa = parseTreeVersion(a);
   const pb = parseTreeVersion(b);
@@ -167,7 +200,7 @@ export function compareTreeVersions(a: string, b: string): number {
   if (pb.suffix === null) {
     return -1;
   }
-  return pa.suffix < pb.suffix ? -1 : 1;
+  return compareTreeSuffixes(pa.suffix, pb.suffix);
 }
 
 export function selectLatestTreeVersion(

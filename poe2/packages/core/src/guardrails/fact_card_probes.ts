@@ -328,7 +328,7 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
 
 const PATCH_MAJOR_MINOR_RE = /^v?(\d+)[._](\d+)/i;
 
-export function resolveProbeExpected(
+function resolveProbeExpected(
   assertion: FactCardProbeAssertion,
   activeEnginePatch?: string | null,
 ): FactCardProbeValue {

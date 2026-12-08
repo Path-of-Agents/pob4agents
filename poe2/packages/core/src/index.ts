@@ -29,7 +29,6 @@ export {
   APP_DIR_NAME,
   buildPoe2ClassNameToIdMap,
   CLI_NAME,
-  compareTreeVersions,
   DAEMON_BOOT_ERROR_FILENAME,
   DAEMON_LOCK_FILENAME,
   DAEMON_LOG_FILENAME,
@@ -101,7 +100,6 @@ export {
   parseMemoryStore,
   parsePromotionEvidence,
   queryFactCards,
-  resolveProbeExpected,
   selectMemoryForTopic,
   stripPobColorCodes,
   unquotableFactSlugs,
@@ -144,6 +142,7 @@ export {
 } from "./io/output_valve.js";
 export { redactJsonValue, redactSecrets, redactUrlCredentials } from "./io/redact.js";
 export {
+  extractLuaReturnTableBody,
   extractLuaTableBody,
   forEachLuaIdBlock,
   luaTopLevelFields,

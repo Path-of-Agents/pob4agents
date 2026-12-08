@@ -147,6 +147,18 @@ const SKIPPED_SKILLS_LUA_FILES: ReadonlySet<string> = new Set([
   "spectre.lua",
 ]);
 
+function applyBaseRenameAliases(baseToSlug: Record<string, string>): void {
+  for (const [legacy, current] of POE2_BASE_RENAME_PAIRS) {
+    const legacySlug = ownValue(baseToSlug, legacy);
+    const currentSlug = ownValue(baseToSlug, current);
+    if (legacySlug !== undefined && currentSlug === undefined) {
+      baseToSlug[current] = legacySlug;
+    } else if (currentSlug !== undefined && legacySlug === undefined) {
+      baseToSlug[legacy] = currentSlug;
+    }
+  }
+}
+
 function readJsonFileSync(filePath: string): unknown {
   const buf = fs.readFileSync(filePath);
   const text = filePath.endsWith(".gz")
@@ -228,15 +240,7 @@ export class GameDataStore {
       }
     }
     // Bidirectional 0.5.5 <-> 1.0 base rename aliases (e.g. Sword Spear <-> Bladed Spear).
-    for (const [legacy, current] of POE2_BASE_RENAME_PAIRS) {
-      const legacySlug = ownValue(out, legacy);
-      const currentSlug = ownValue(out, current);
-      if (legacySlug !== undefined && currentSlug === undefined) {
-        out[current] = legacySlug;
-      } else if (currentSlug !== undefined && legacySlug === undefined) {
-        out[legacy] = currentSlug;
-      }
-    }
+    applyBaseRenameAliases(out);
     // #34-B6: Always include all 8 Tablet bases & 7 Relic bases.
     for (const t of TABLET_BASES) {
       out[t.canonicalEn] = t.slug;
@@ -279,6 +283,8 @@ export class GameDataStore {
         }
       }
     }
+    // Also synthesize base rename aliases when base_to_slug comes solely from poe2_craft_l10n.json.gz.
+    applyBaseRenameAliases(baseToSlug);
     // #34-B6 overlay: ensure all 8 Tablet bases & 7 Relic bases tri-realm names resolve.
     for (const [zh, en] of Object.entries(buildTabletRelicZhToEnMap())) {
       zhToBase[zh] = en;

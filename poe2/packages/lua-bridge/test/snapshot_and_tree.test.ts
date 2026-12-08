@@ -569,8 +569,11 @@ ${jewelLines}
       makeTree("Legion");
       assert.equal(discoverLatestTreeVersion(tmpDir), "1_0_beta");
 
-      makeTree("1_0_rc1");
-      assert.equal(discoverLatestTreeVersion(tmpDir), "1_0_rc1");
+      makeTree("1_0_rc2");
+      assert.equal(discoverLatestTreeVersion(tmpDir), "1_0_rc2");
+
+      makeTree("1_0_rc10");
+      assert.equal(discoverLatestTreeVersion(tmpDir), "1_0_rc10");
 
       makeTree("1_0");
       assert.equal(discoverLatestTreeVersion(tmpDir), "1_0");
@@ -579,13 +582,16 @@ ${jewelLines}
     }
   });
 
-  it("extracts quest reward keys from flat, nested Act tables, and comment/brace edge cases with deterministic dedup", () => {
+  it("extracts quest reward keys from flat, nested Act tables, quoted return headers, and escaped quotes with deterministic dedup", () => {
     const nestedQuestLua = `
 -- return { { ["Act"] = 99, ["Type"] = "Fake", ["Area"] = "Commented", ["useConfig"] = true } }
+local docBanner = "return { { ['Description'] = 'Fake', ['Area'] = 'Quoted', ['Info'] = 'Hijack', ['useConfig'] = true } }"
+local rawBanner = [[return { { Description = "FakeLong", Area = "Long", Info = "Hijack", useConfig = true } }]]
 --[[
   { ["Description"] = "Act 9", ["Area"] = "BlockComment", ["Info"] = "Skip", ["UseConfig"] = true }
 ]]
-return {
+return -- trailing header comment before opening brace
+{
   -- Flat 0.5.5 entry
   {
     ["Act"] = 1,
@@ -601,8 +607,16 @@ return {
     ["Description"] = "Act 1",
     ["Area"] = "Hunting Grounds",
     ["Info"] = "Crowbell",
-    ["Stat"] = "Tooltip mentions useConfig = true and Options = { none }",
+    ["Stat"] = [[Tooltip mentions useConfig = true and Options = { none }]],
     ["useConfig"] = false,
+  },
+  -- Single-quoted and escaped-quote entry
+  {
+    ['Act'] = 3,
+    ['Description'] = 'Act 3',
+    ['Area'] = 'Beira\\'s Clearing',
+    ["Info"] = "The \\"Iron\\" Shrine",
+    ['useConfig'] = true,
   },
   -- Nested Act 5 / sub-group layout for 1.0
   ["Act 5"] = {
@@ -640,6 +654,7 @@ return {
     const parsed = parseQuestRewardKeysFromLua(nestedQuestLua);
     assert.deepEqual(parsed.booleanKeys, [
       "questAct 1ClearfellBeira",
+      `questAct 3Beira's ClearingThe "Iron" Shrine`,
       "questAct 5Oriath DocksBoss",
     ]);
     assert.deepEqual(parsed.optionKeys, ["questAct 5Sunken VaultAltar"]);

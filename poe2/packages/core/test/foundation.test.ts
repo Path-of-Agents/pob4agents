@@ -13,7 +13,6 @@ import {
   checkInlineInputGuard,
   checkInput,
   checkPoe1BaseHallucination,
-  compareTreeVersions,
   countCodepoints,
   DOMAIN_GUARDRAIL_RULES,
   detectStaleBase,
@@ -47,6 +46,7 @@ import {
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { compareTreeVersions } from "../src/game_profile.js";
 
 describe("@pob4agents/core foundation (game_profile, han_fold, share_codec, guardrails, token-guard)", () => {
   it("extracts PoE2 1.0 classes and dynamic jewel sockets from tree.lua without hardcoded counts", () => {
@@ -79,16 +79,22 @@ return {
     assert.deepEqual(parseTreeVersionTuple("1_0_beta"), [1, 0]);
     assert.deepEqual(parseTreeVersionTuple("0_5"), [0, 5]);
     assert.equal(parseTreeVersionTuple("1_0_bad_extra"), null);
-    assert.equal(compareTreeVersions("1_0", "1_0_rc1"), 1);
+    assert.equal(compareTreeVersions("1_0", "1_0_rc10"), 1);
+    assert.equal(compareTreeVersions("1_0_rc10", "1_0_rc2"), 1);
+    assert.equal(compareTreeVersions("1_0_rc2", "1_0_rc10"), -1);
+    assert.equal(compareTreeVersions("1_0_rc2", "1_0_beta"), 1);
     assert.equal(compareTreeVersions("1_0_rc1", "1_0_beta"), 1);
     assert.equal(compareTreeVersions("1_0_beta", "0_5"), 1);
     assert.equal(compareTreeVersions("0_5", "0_5_pre"), 1);
     assert.equal(compareTreeVersions("1_0_beta", "1_0_beta"), 0);
     assert.equal(
-      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0_rc1", "invalid"]),
-      "1_0_rc1",
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0_rc2", "1_0_rc10", "invalid"]),
+      "1_0_rc10",
     );
-    assert.equal(selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0", "1_0_rc1"]), "1_0");
+    assert.equal(
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0", "1_0_rc10", "1_0_rc2"]),
+      "1_0",
+    );
     assert.equal(selectLatestTreeVersion(["0_5_pre", "0_5"]), "0_5");
     assert.equal(selectLatestTreeVersion([]), "0_5");
   });
