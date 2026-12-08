@@ -202,6 +202,22 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
           }
           if (
             err.code === "POE2-IMPORT-ERROR" &&
+            (err.details?.reason === "solvedexile_profile_page_unsupported" ||
+              err.details?.reason === "solvedexile_unsupported_url")
+          ) {
+            throw new AppError(
+              "POE2-IMPORT-ERROR",
+              "ImportError",
+              "Clipboard URL points to an unsupported Solved Exile page. Copy a specific build share URL (/u/<handle>/<slug> or /b/<id>) or press 'C' on Solved Exile and run `pob2 load --clipboard`.",
+              {
+                exitCode: EXIT_CODES.INVALID_ARGS,
+                ...(err.hint !== undefined ? { hint: err.hint } : {}),
+                details: { reason: err.details.reason },
+              },
+            );
+          }
+          if (
+            err.code === "POE2-IMPORT-ERROR" &&
             err.details?.reason === "poe_ninja_overview_page_unsupported"
           ) {
             throw new AppError(
@@ -339,7 +355,7 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "load",
     summary:
-      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/WeGame, or local Builds/*.xml).",
+      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/WeGame, or local Builds/*.xml).",
     usage: "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>]",
     handler: handleLoadCommand,
   });

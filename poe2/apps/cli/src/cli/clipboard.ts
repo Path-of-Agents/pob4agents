@@ -19,7 +19,7 @@ const POE2_XML_ROOT_RE = /<PathOfBuilding2(?:\s|>)/i;
 const HTTP_URL_RE = /^https?:\/\/\S+$/i;
 const SHARE_CODE_SHAPE_RE = /^[A-Za-z0-9+/_=-]{32,}$/;
 const SUPPORTED_URL_HOST_RE =
-  /^https?:\/\/(?:[a-z0-9-]+\.)?(?:pobb\.in|poe2db\.tw|poe\.ninja|poe2\.ninja|maxroll\.gg|mobalytics\.gg|pathofexile\.com|pathofexile\.tw|poe\.game\.qq\.com|wegame\.com\.cn|wegame\.com|pastebin\.com)(?=[/?#:]|$)/i;
+  /^https?:\/\/(?:[a-z0-9-]+\.)?(?:pobb\.in|poe2db\.tw|poe\.ninja|poe2\.ninja|maxroll\.gg|mobalytics\.gg|solvedexile\.com|pathofexile\.com|pathofexile\.tw|poe\.game\.qq\.com|wegame\.com\.cn|wegame\.com|pastebin\.com)(?=[/?#:]|$)/i;
 
 const ITEM_TEXT_HEADER_RE =
   /^(?:Item Class|Rarity|物品種類|物品类别|稀有度|稀\s*有\s*度)\s*[:：]/im;
@@ -211,7 +211,7 @@ export function validateClipboardPayload(raw: string): ValidatedClipboardPayload
     return { content: trimmed, kind: "xml", charCount };
   }
 
-  // 2. Supported URL (including WeGame, pobb.in, poe2db, poe.ninja, maxroll, official Trade2)
+  // 2. Supported URL (including WeGame, pobb.in, poe2db, poe.ninja, maxroll, solvedexile, official Trade2)
   if (HTTP_URL_RE.test(trimmed)) {
     // Run PoE1 URL guardrail without echoing clipboard plaintext
     try {

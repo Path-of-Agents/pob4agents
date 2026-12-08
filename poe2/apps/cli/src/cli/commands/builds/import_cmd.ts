@@ -252,7 +252,7 @@ export function registerImportCommand(registry: CliCommandRegistry): void {
   registry.register({
     name: "import",
     summary:
-      "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), WeGame, pobb.in/poe2db/poe.ninja/maxroll, XML, or share code.",
+      "Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), WeGame, pobb.in/poe2db/poe.ninja/maxroll/solvedexile, XML, or share code.",
     usage:
       "[<source>] [--clipboard] [--list-local] [--builds-dir <dir>] [--format xml|code|summary] [--xml-out <file>] [--load]",
     handler: handleImportCommand,

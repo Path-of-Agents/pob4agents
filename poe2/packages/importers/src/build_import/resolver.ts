@@ -29,6 +29,11 @@ import {
   createPoeNinjaOverviewUnsupportedError,
   resolvePoeNinjaCharacterBuild,
 } from "./poe_ninja.js";
+import { resolveSolvedExileBuild } from "./solved_exile.js";
+import {
+  classifySolvedExileUrl,
+  createSolvedExileUnsupportedUrlError,
+} from "./solved_exile_pure.js";
 import { checkPublicHttpsUrl, fetchPublicHttps, type UrlGuardOptions } from "./url_guard.js";
 import { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
 import {
@@ -62,6 +67,7 @@ export interface ResolveBuildSourceOptions extends UrlGuardOptions {
   readonly wegamePoster?: WeGameEndpointPoster | undefined;
   readonly wegameApiBaseUrl?: string | undefined;
   readonly poeNinjaBaseUrl?: string | undefined;
+  readonly solvedExileBaseUrl?: string | undefined;
 }
 
 const DEFAULT_FETCH_HEADERS: Readonly<Record<string, string>> = {
@@ -188,7 +194,7 @@ function resolveLocalFileBuildSource(
  * - PoB2 share codes (zlib/gzip/raw base64url) & `<PathOfBuilding2>` XML (rejecting `<PathOfBuilding>` PoE1 XML!)
  * - Local XML & sanitized WeGame JSON files
  * - CN WeGame zero-auth 5-endpoint share links
- * - SSRF-guarded remote URLs (`pobb.in`, `poe2db`, `poe.ninja`, `maxroll`, `mobalytics`, `pastebin`, `rentry`, `pob2://`)
+ * - SSRF-guarded remote URLs (`pobb.in`, `poe2db`, `poe.ninja`, `maxroll`, `mobalytics`, `solvedexile`, `pastebin`, `rentry`, `pob2://`)
  */
 export async function resolvePoe2BuildSource(
   rawInput: string,
@@ -265,6 +271,25 @@ export async function resolvePoe2BuildSource(
 
   if (isPoeNinjaOverviewPageUrl(raw)) {
     throw createPoeNinjaOverviewUnsupportedError(raw);
+  }
+
+  // 1.6 Solved Exile build share pages (/u/<handle>/<slug> and /b/<id>)
+  const solvedExile = classifySolvedExileUrl(raw);
+  if (solvedExile !== null) {
+    if (solvedExile.status === "unsupported") {
+      throw createSolvedExileUnsupportedUrlError(raw, solvedExile);
+    }
+    return resolveSolvedExileBuild(raw, solvedExile, {
+      client: options.client,
+      env: options.env,
+      proxy: options.proxy,
+      offline: options.offline,
+      timeoutMs: options.timeoutMs,
+      textFetcher: options.textFetcher,
+      solvedExileBaseUrl: options.solvedExileBaseUrl,
+      allowLoopbackForTest: options.allowLoopbackForTest,
+      resolveHost: options.resolveHost,
+    });
   }
 
   // 2. Supported remote share sites & generic public HTTPS URLs (anti-SSRF guarded)

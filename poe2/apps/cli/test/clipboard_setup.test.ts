@@ -100,6 +100,11 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
       ).kind,
       "url",
     );
+    assert.equal(
+      validateClipboardPayload("https://app.solvedexile.com/u/zamo/gemlingmanastacker").kind,
+      "url",
+    );
+    assert.equal(validateClipboardPayload("https://solvedexile.com/b/9p9gqfa").kind, "url");
     assert.throws(
       () => validateClipboardPayload("https://poe2.ninja.evil.example/foo"),
       (err: unknown) => err instanceof Error && err.message.includes("not a supported"),

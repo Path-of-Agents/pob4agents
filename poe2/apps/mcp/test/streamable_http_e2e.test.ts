@@ -358,10 +358,12 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
       const importTool = toolList.find((t) => t.name === "poe2_import_build");
       assert.ok(importTool !== undefined && typeof importTool.description === "string");
       assert.ok(importTool.description.includes("poe2db.tw"));
+      assert.ok(importTool.description.includes("solvedexile.com"));
       assert.ok(isRecord(importTool.inputSchema) && isRecord(importTool.inputSchema.properties));
       const sourceProp = importTool.inputSchema.properties.source;
       assert.ok(isRecord(sourceProp) && typeof sourceProp.description === "string");
       assert.ok(sourceProp.description.includes("poe2db.tw"));
+      assert.ok(sourceProp.description.includes("solvedexile.com"));
 
       // Legacy 2025-11-25 with single Accept: application/json (no 406).
       const legacyInit = await fetch(`${server.url}/mcp`, {
