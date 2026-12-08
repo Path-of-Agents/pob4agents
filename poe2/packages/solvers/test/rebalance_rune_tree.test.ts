@@ -20,6 +20,7 @@ import {
   inspectAugmentSideEffects,
   isExcludedJewelEmotion,
   lookupInstillByRecipe,
+  lookupRune,
   MAX_WEAPON_SET_POINTS,
   normalizeEmotionName,
   POE2_CATALYSTS,
@@ -421,6 +422,49 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     });
     assert.ok(instillReport.evaluatedCount > 50);
     assert.notEqual(instillReport.bisAnchor, null);
+
+    // Bidirectional 1.0 rename alias: Rune of Acrobatics <-> Rune of Liberation
+    const libLookup = lookupRune(catalog, "Rune of Liberation");
+    assert.notEqual(libLookup, null);
+    assert.equal(libLookup?.name, "Rune of Acrobatics");
+    const appliedLib = applyRunesToItemRaw(
+      "Rarity: RARE\nTest Boots\nSockets: S\nImplicits: 0",
+      ["Rune of Liberation"],
+      catalog,
+      { itemType: "Boots" },
+    );
+    assert.equal(appliedLib.ok, true);
+
+    const synthetic10 = parseRuneInstillCatalog({
+      version: "1.0.0",
+      runes: [
+        {
+          name: "Rune of Liberation",
+          zh_cn: "解放符文",
+          zh_tw: "解放符文",
+          kind: "Rune",
+          is_socket_bound: false,
+          req_level: 15,
+          slots: {
+            weapon: {
+              kind: "Rune",
+              req_level: 15,
+              is_socket_bound: false,
+              stats: ["+1 Charm Slot"],
+              bonded: [],
+            },
+          },
+        },
+      ],
+      emotions: [],
+      instills: [],
+      gold_respec_prices: [100],
+      spirit_supports: [],
+    });
+    assert.equal(synthetic10.ok, true);
+    if (synthetic10.ok) {
+      assert.equal(lookupRune(synthetic10.value, "Rune of Acrobatics")?.name, "Rune of Liberation");
+    }
   });
 
   it("#29 pure tree optimizers: 1x/5x respec gold, rankWheels, pruneNodes, and exact Steiner shared-trunk", () => {

@@ -639,5 +639,23 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     ].join("\n");
     const repGloves = inspectItemText(glovesText, engine);
     assert.ok(repGloves.warnings.some((w) => w.includes("[1.0 词缀变更]") && w.includes("手套")));
+
+    // 1.0 base rename compatibility: Sword Spear <-> Bladed Spear both resolve to Spears
+    assert.equal(engine.resolveBase("Sword Spear").poe2dbSlug, "Spears");
+    assert.equal(engine.resolveBase("Bladed Spear").poe2dbSlug, "Spears");
+    const bladedSpearText = [
+      "Item Class: Spears",
+      "Rarity: Rare",
+      "Viper Pike",
+      "Bladed Spear",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "120% increased Physical Damage",
+    ].join("\n");
+    const repSpear = inspectItemText(bladedSpearText, engine);
+    assert.equal(repSpear.baseType, "Bladed Spear");
+    assert.equal(repSpear.baseSlug, "Spears");
+    assert.equal(repSpear.itemCategory, "equipment");
   });
 });

@@ -279,6 +279,22 @@ Magic Utility Flasks cannot be Used
       const runeRes = queryGameData("rune", "Rune", { store });
       assert.ok(runeRes.count > 0);
 
+      // Bidirectional 1.0 rename aliases: Bladed Spear <-> Sword Spear & Rune of Liberation <-> Rune of Acrobatics
+      const bladedSpear = queryGameData("base", "Bladed Spear", { store });
+      assert.ok(
+        bladedSpear.items.some((h) => h.name === "Bladed Spear" && h.slug === "Spears"),
+        "expected Bladed Spear to resolve to Spears",
+      );
+      assert.deepEqual(store.resolveBaseName("Bladed Spear"), {
+        canonicalEn: "Bladed Spear",
+        slug: "Spears",
+      });
+      const liberationRune = queryGameData("rune", "Rune of Liberation", { store });
+      assert.ok(
+        liberationRune.items.some((h) => h.name === "Rune of Acrobatics"),
+        "expected Rune of Liberation alias query to match Rune of Acrobatics on 0.5.5 catalog",
+      );
+
       const treeRes = queryGameData("tree", "Witch", { store });
       assert.equal(treeRes.ok, true);
 

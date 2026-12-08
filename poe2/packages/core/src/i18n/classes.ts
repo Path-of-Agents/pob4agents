@@ -11,12 +11,13 @@ export interface Poe2ClassI18nEntry {
 }
 
 /**
- * Complete PoE2 0.5.5+ Class (8) & Ascendancy (23) tri-realm i18n dictionary (EN / ZH-CN / ZH-TW).
- * Official CN/TW strings verified against PoB2 `Data/poe2/zh-rCN` & `zh-rTW` (`passives.json` / `ui.json`),
- * plus common community/WeGame aliases for bidirectional search.
+ * Complete PoE2 1.0 Class (10) & Ascendancy (27) tri-realm i18n dictionary (EN / ZH-CN / ZH-TW).
+ * 0.5.5 (8 classes / 23 ascendancies) verified against PoB2 `Data/poe2/zh-rCN` & `zh-rTW`
+ * (`passives.json` / `ui.json`); 1.0 additions (Duelist / Shadow + 4 ascendancies) grounded in
+ * official EN 1.0 Patch Notes plus official CN/TW preview names and common aliases.
  */
 export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] = [
-  // 8 Base Classes
+  // 10 Base Classes
   { kind: "class", en: "Witch", cn: "女巫", tw: "女巫", className: "Witch", aliases: [] },
   { kind: "class", en: "Ranger", cn: "游侠", tw: "遊俠", className: "Ranger", aliases: [] },
   { kind: "class", en: "Warrior", cn: "战士", tw: "戰士", className: "Warrior", aliases: [] },
@@ -46,6 +47,22 @@ export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] =
   },
   { kind: "class", en: "Monk", cn: "武僧", tw: "僧侶", className: "Monk", aliases: [] },
   { kind: "class", en: "Druid", cn: "德鲁伊", tw: "德魯伊", className: "Druid", aliases: [] },
+  {
+    kind: "class",
+    en: "Duelist",
+    cn: "决斗者",
+    tw: "決鬥者",
+    className: "Duelist",
+    aliases: ["The Duelist"],
+  },
+  {
+    kind: "class",
+    en: "Shadow",
+    cn: "暗影",
+    tw: "暗影",
+    className: "Shadow",
+    aliases: ["The Shadow", "暗影刺客"],
+  },
 
   // Witch Ascendancies
   {
@@ -218,11 +235,58 @@ export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] =
     aliases: ["先知"],
   },
   { kind: "ascendancy", en: "Shaman", cn: "萨满", tw: "薩滿", className: "Druid", aliases: [] },
+
+  // Duelist Ascendancies (PoE2 1.0)
+  {
+    kind: "ascendancy",
+    en: "Knight",
+    cn: "骑士",
+    tw: "騎士",
+    className: "Duelist",
+    aliases: ["The Knight"],
+  },
+  {
+    kind: "ascendancy",
+    en: "Master at Arms",
+    cn: "武器大师",
+    tw: "武器大師",
+    className: "Duelist",
+    aliases: ["The Master at Arms"],
+  },
+
+  // Shadow Ascendancies (PoE2 1.0)
+  {
+    kind: "ascendancy",
+    en: "Assassin",
+    cn: "刺客",
+    tw: "刺客",
+    className: "Shadow",
+    aliases: ["The Assassin"],
+  },
+  {
+    kind: "ascendancy",
+    en: "Infiltrator",
+    cn: "潜行者",
+    tw: "潛行者",
+    className: "Shadow",
+    aliases: ["The Infiltrator"],
+  },
 ] as const;
 
-const BY_EN_LOWER = new Map<string, Poe2ClassI18nEntry>(
-  POE2_CLASSES_AND_ASCENDANCIES_I18N.map((e) => [e.en.toLowerCase(), e]),
-);
+const BY_EN_LOWER = new Map<string, Poe2ClassI18nEntry>();
+for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+  BY_EN_LOWER.set(entry.en.toLowerCase(), entry);
+}
+for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+  for (const alias of entry.aliases) {
+    if (!/[^\x20-\x7e]/.test(alias)) {
+      const key = alias.toLowerCase();
+      if (!BY_EN_LOWER.has(key)) {
+        BY_EN_LOWER.set(key, entry);
+      }
+    }
+  }
+}
 
 export function translatePoe2ClassOrAscendancy(
   enName: string,

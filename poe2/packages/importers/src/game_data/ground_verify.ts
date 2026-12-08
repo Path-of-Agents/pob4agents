@@ -116,8 +116,20 @@ export function createEngineDirFactProbeRunner(
   };
 
   let cachedClassCount: number | null | undefined;
+  let cachedDetectedPatch: string | null | undefined;
 
-  return (assertion: FactCardProbeAssertion): FactCardProbeOutcome => {
+  const getDetectedPatch = (): string | null => {
+    if (cachedDetectedPatch === undefined) {
+      cachedDetectedPatch = detectInstalledEnginePatch(engineDir);
+    }
+    return cachedDetectedPatch;
+  };
+
+  return (
+    assertion: FactCardProbeAssertion,
+    _card?: FactCard,
+    activeEnginePatch?: string | null,
+  ): FactCardProbeOutcome => {
     if (engineDir === undefined || engineDir.trim().length === 0) {
       return {
         assertionId: assertion.id,
@@ -127,6 +139,8 @@ export function createEngineDirFactProbeRunner(
         detail: "No local PoB2 engineDir available; probe skipped.",
       };
     }
+
+    const effectivePatch = activeEnginePatch ?? getDetectedPatch();
 
     if (assertion.kind === "tree_classes") {
       if (cachedClassCount === undefined) {
@@ -147,7 +161,7 @@ export function createEngineDirFactProbeRunner(
           detail: "TreeData/<ver>/tree.lua not found locally; probe skipped.",
         };
       }
-      return evaluateFactCardAssertionValue(assertion, cachedClassCount);
+      return evaluateFactCardAssertionValue(assertion, cachedClassCount, undefined, effectivePatch);
     }
 
     const source = readEngineFile(assertion.target);
@@ -163,12 +177,12 @@ export function createEngineDirFactProbeRunner(
 
     if (assertion.kind === "misc_constant") {
       const actual = extractLuaNumericConstant(source, assertion.key);
-      return evaluateFactCardAssertionValue(assertion, actual);
+      return evaluateFactCardAssertionValue(assertion, actual, undefined, effectivePatch);
     }
 
     if (assertion.kind === "gems_field" || assertion.kind === "lua_pattern") {
       const exists = source.includes(assertion.key);
-      return evaluateFactCardAssertionValue(assertion, exists);
+      return evaluateFactCardAssertionValue(assertion, exists, undefined, effectivePatch);
     }
 
     return {
@@ -239,7 +253,7 @@ export async function verifyGroundFactCards(
     for (const assertion of assertions) {
       let outcome: FactCardProbeOutcome;
       try {
-        outcome = await runner(assertion, card);
+        outcome = await runner(assertion, card, activeEnginePatch);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         outcome = {

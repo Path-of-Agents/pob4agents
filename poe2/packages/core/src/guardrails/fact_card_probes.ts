@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { ownValue } from "../guards.js";
 import type { FactCard } from "./fact_cards.js";
 
 export type FactCardProbeKind =
@@ -10,6 +11,7 @@ export type FactCardProbeKind =
   | "lua_pattern";
 
 export type FactCardProbeComparator = "eq" | "gte" | "lte" | "contains" | "exists";
+export type FactCardProbeValue = string | number | boolean;
 
 export interface FactCardProbeAssertion {
   readonly id: string;
@@ -18,7 +20,8 @@ export interface FactCardProbeAssertion {
   readonly description: string;
   readonly target: string;
   readonly key: string;
-  readonly expected: string | number | boolean;
+  readonly expected: FactCardProbeValue;
+  readonly expectedByMajorMinor?: Readonly<Record<string, FactCardProbeValue>> | undefined;
   readonly comparator: FactCardProbeComparator;
 }
 
@@ -33,6 +36,7 @@ export interface FactCardProbeOutcome {
 export type FactCardProbeRunner = (
   assertion: FactCardProbeAssertion,
   card: FactCard,
+  activeEnginePatch?: string | null,
 ) => Promise<FactCardProbeOutcome> | FactCardProbeOutcome;
 
 export type FactCardSelfCheckStatus = "verified" | "needs_review" | "unprobed";
@@ -171,10 +175,11 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
     id: "ignite_duration_4s",
     slug: "ignite_flammability_system",
     kind: "misc_constant",
-    description: "BaseIgniteDuration == 4 in Data/Misc.lua",
+    description: "BaseIgniteDuration == 4 (0.5) / 5 (1.0) in Data/Misc.lua",
     target: "Data/Misc.lua",
     key: "BaseIgniteDuration",
     expected: 4,
+    expectedByMajorMinor: { "1.0": 5 },
     comparator: "eq",
   },
   {
@@ -271,10 +276,12 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
     id: "tree_classes_count_8",
     slug: "classes_released_vs_1_0_upcoming",
     kind: "tree_classes",
-    description: "Runtime TreeData/tree.lua playable class count matches verified 0.5.5 count (8)",
+    description:
+      "Runtime TreeData/tree.lua playable class count matches active patch (8 in 0.5, 10 in 1.0)",
     target: "TreeData/tree.lua",
     key: "classCount",
     expected: 8,
+    expectedByMajorMinor: { "1.0": 10 },
     comparator: "eq",
   },
   {
@@ -319,6 +326,24 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
   },
 ];
 
+const PATCH_MAJOR_MINOR_RE = /^v?(\d+)[._](\d+)/i;
+
+export function resolveProbeExpected(
+  assertion: FactCardProbeAssertion,
+  activeEnginePatch?: string | null,
+): FactCardProbeValue {
+  const overrides = assertion.expectedByMajorMinor;
+  if (overrides === undefined || activeEnginePatch === undefined || activeEnginePatch === null) {
+    return assertion.expected;
+  }
+  const match = PATCH_MAJOR_MINOR_RE.exec(activeEnginePatch.trim());
+  if (match === null || match[1] === undefined || match[2] === undefined) {
+    return assertion.expected;
+  }
+  const majorMinor = `${match[1]}.${match[2]}`;
+  return ownValue(overrides, majorMinor) ?? assertion.expected;
+}
+
 export function getFactCardProbeAssertions(slug?: string): readonly FactCardProbeAssertion[] {
   if (slug === undefined) {
     return FACT_CARD_PROBE_ASSERTIONS;
@@ -330,6 +355,7 @@ export function evaluateFactCardAssertionValue(
   assertion: FactCardProbeAssertion,
   actual: string | number | boolean | null | undefined,
   detail?: string,
+  activeEnginePatch?: string | null,
 ): FactCardProbeOutcome {
   if (actual === undefined || actual === null) {
     return {
@@ -340,32 +366,27 @@ export function evaluateFactCardAssertionValue(
     };
   }
 
+  const expected = resolveProbeExpected(assertion, activeEnginePatch);
   let passed = false;
   switch (assertion.comparator) {
     case "eq":
-      if (typeof assertion.expected === "number" && typeof actual === "number") {
-        passed = Math.abs(actual - assertion.expected) < 1e-6;
+      if (typeof expected === "number" && typeof actual === "number") {
+        passed = Math.abs(actual - expected) < 1e-6;
       } else {
-        passed = actual === assertion.expected;
+        passed = actual === expected;
       }
       break;
     case "gte":
-      passed =
-        typeof assertion.expected === "number" &&
-        typeof actual === "number" &&
-        actual >= assertion.expected;
+      passed = typeof expected === "number" && typeof actual === "number" && actual >= expected;
       break;
     case "lte":
-      passed =
-        typeof assertion.expected === "number" &&
-        typeof actual === "number" &&
-        actual <= assertion.expected;
+      passed = typeof expected === "number" && typeof actual === "number" && actual <= expected;
       break;
     case "contains":
-      passed = String(actual).toLowerCase().includes(String(assertion.expected).toLowerCase());
+      passed = String(actual).toLowerCase().includes(String(expected).toLowerCase());
       break;
     case "exists":
-      passed = Boolean(actual) === Boolean(assertion.expected);
+      passed = Boolean(actual) === Boolean(expected);
       break;
   }
 
@@ -378,7 +399,7 @@ export function evaluateFactCardAssertionValue(
       : passed
         ? {}
         : {
-            detail: `Expected ${assertion.key} (${assertion.comparator}) ${String(assertion.expected)}, got ${String(actual)}`,
+            detail: `Expected ${assertion.key} (${assertion.comparator}) ${String(expected)}, got ${String(actual)}`,
           }),
   };
 }

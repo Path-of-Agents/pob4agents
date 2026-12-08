@@ -7,6 +7,7 @@ import {
   type FactCardIndex,
   foldHan,
   ownValue,
+  POE2_BASE_RENAME_PAIRS,
   parseFactCards,
   readOptionalString,
 } from "@pob4agents/core";
@@ -224,6 +225,16 @@ export class GameDataStore {
             out[k] = v;
           }
         }
+      }
+    }
+    // Bidirectional 0.5.5 <-> 1.0 base rename aliases (e.g. Sword Spear <-> Bladed Spear).
+    for (const [legacy, current] of POE2_BASE_RENAME_PAIRS) {
+      const legacySlug = ownValue(out, legacy);
+      const currentSlug = ownValue(out, current);
+      if (legacySlug !== undefined && currentSlug === undefined) {
+        out[current] = legacySlug;
+      } else if (currentSlug !== undefined && legacySlug === undefined) {
+        out[legacy] = currentSlug;
       }
     }
     // #34-B6: Always include all 8 Tablet bases & 7 Relic bases.

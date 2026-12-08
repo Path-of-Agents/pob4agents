@@ -5,6 +5,7 @@ import {
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,
   getFactCardProbeAssertions,
+  resolveProbeExpected,
 } from "@pob4agents/core";
 
 describe("@pob4agents/core #38 fact card probe assertions", () => {
@@ -57,5 +58,40 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
       "+30 to Spirit",
     );
     assert.equal(containsPass.passed, true);
+  });
+
+  it("resolves patch-versioned expected values for 0.5.5 vs 1.0.0 and blocks prototype-chain lookups", () => {
+    const ignite = getFactCardProbeAssertions("ignite_flammability_system")[0];
+    const classes = getFactCardProbeAssertions("classes_released_vs_1_0_upcoming")[0];
+    const armour = getFactCardProbeAssertions("armour_formula_and_before_resistances")[0];
+    assert.ok(ignite !== undefined && classes !== undefined && armour !== undefined);
+
+    // 0.5.5 / unset defaults stay unchanged
+    assert.equal(resolveProbeExpected(ignite), 4);
+    assert.equal(resolveProbeExpected(ignite, null), 4);
+    assert.equal(resolveProbeExpected(ignite, "0.5.5"), 4);
+    assert.equal(resolveProbeExpected(ignite, "0_5"), 4);
+    assert.equal(resolveProbeExpected(classes, "0.5.5"), 8);
+    assert.equal(evaluateFactCardAssertionValue(ignite, 4, undefined, "0.5.5").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(ignite, 5, undefined, "0.5.5").passed, false);
+    assert.equal(evaluateFactCardAssertionValue(classes, 8, undefined, "0.5.5").passed, true);
+
+    // 1.0 / 1.0.0 / 1_0 / 1_0_beta resolve 1.0 expected values
+    for (const patch10 of ["1.0", "1.0.0", "1_0", "1_0_beta", "v1.0.0-rc1"]) {
+      assert.equal(resolveProbeExpected(ignite, patch10), 5, patch10);
+      assert.equal(resolveProbeExpected(classes, patch10), 10, patch10);
+      assert.equal(resolveProbeExpected(armour, patch10), 10, patch10);
+    }
+    assert.equal(evaluateFactCardAssertionValue(ignite, 5, undefined, "1.0.0").passed, true);
+    const igniteDrifted10 = evaluateFactCardAssertionValue(ignite, 4, undefined, "1.0.0");
+    assert.equal(igniteDrifted10.passed, false);
+    assert.ok((igniteDrifted10.detail ?? "").includes("5"));
+    assert.equal(evaluateFactCardAssertionValue(classes, 10, undefined, "1_0").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(classes, 8, undefined, "1_0").passed, false);
+
+    // Prototype-chain keys must never override expected
+    for (const protoKey of ["constructor", "__proto__", "toString", "valueOf"]) {
+      assert.equal(resolveProbeExpected(ignite, protoKey), 4, protoKey);
+    }
   });
 });
