@@ -190,6 +190,20 @@ function makeSignedReleaseFixture(
   return { engineZip, zhZip, sumsText, sigText };
 }
 
+async function assertGitCodeMasterReusedOffline(runtimeDir: string): Promise<void> {
+  const sameRef = await bootstrapEngine({
+    runtimeDir,
+    source: "gitcode",
+    engineRef: "master",
+    platform: "win32",
+    env: {},
+    fetcher: async () => {
+      throw new Error("Should reuse installed GitCode bundle");
+    },
+  });
+  assert.equal(sameRef.state, STATE_UP_TO_DATE);
+}
+
 describe("@pob4agents/updater GitCode dual-archive bootstrap and update (zero GitHub)", () => {
   it("installs and updates via --source gitcode and POB2_SOURCE=gitcode with 0 GitHub requests", async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-gitcode-ok-"));
@@ -268,17 +282,7 @@ describe("@pob4agents/updater GitCode dual-archive bootstrap and update (zero Gi
       assert.equal(snap1.state, STATE_UPDATED);
       assert.equal(snap1.source, "gitcode");
       assert.equal(snap1.engineRef, "master");
-      const sameRef = await bootstrapEngine({
-        runtimeDir: rt1,
-        source: "gitcode",
-        engineRef: "master",
-        platform: "win32",
-        env: {},
-        fetcher: async () => {
-          throw new Error("Should reuse installed GitCode bundle");
-        },
-      });
-      assert.equal(sameRef.state, STATE_UP_TO_DATE);
+      await assertGitCodeMasterReusedOffline(rt1);
       assert.equal(snap1.releaseTag, "poe2-v0.2.0");
       assert.equal(snap1.localPobVersion, "0.24.0");
       assert.equal(snap1.pobToolsVersion, "1.9.0");
