@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, POB2_ENV_KEYS } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isLoopbackHost, POB2_ENV_KEYS } from "@pob4agents/core";
 import { resolveEngineRoot, resolveRuntimeDir } from "@pob4agents/updater";
 
 export const MCP_HEALTH_SERVICE_NAME = "pob2-mcp" as const;
@@ -193,14 +193,6 @@ export function resolveBoundedInt(
     return override;
   }
   return parseEnvInt(envRaw, envName, fallback, bounds);
-}
-
-export function isLoopbackHost(host: string): boolean {
-  const low = host
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  return low === "127.0.0.1" || low === "localhost" || low === "::1";
 }
 
 export function normalizeLoopbackCookbookInternalUrl(raw: string | undefined): string | undefined {

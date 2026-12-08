@@ -11,7 +11,6 @@ export {
 } from "./advisories.js";
 export {
   COOKBOOK_PREFILL_MAX_CHARS,
-  type CookbookPrefillEncodeResult,
   decodeCookbookPrefill,
   encodeCookbookPrefill,
 } from "./cookbook_prefill.js";
@@ -28,20 +27,14 @@ export {
   type CookbookOverlapCandidate,
   type CookbookOverlapWarning,
   type CookbookSubmissionErrorCode,
-  type CookbookSubmissionValidationResult,
-  type EvidenceUrlValidationResult,
-  findCookbookSubmissionOverlaps,
   hasForbiddenSubmissionControlChars,
   hasPrototypePollutionKey,
-  type ValidateCookbookSubmissionOptions,
-  validateCookbookEvidenceUrl,
   validateCookbookSubmissionV2,
 } from "./cookbook_submission.js";
 export {
   type CookbookValidationIssue,
   isCookbookPatchStale,
   isDenylistedCookbookSourceRef,
-  isGuideFarmHost,
   scanCookbookInjection,
   validateCookbookCollection,
   validateCookbookEntry,

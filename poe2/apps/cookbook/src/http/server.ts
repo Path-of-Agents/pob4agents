@@ -28,6 +28,7 @@ export interface CookbookHttpServerOptions {
   readonly now?: (() => number) | undefined;
   readonly githubFetchImpl?: typeof fetch | undefined;
   readonly onError?: ((err: unknown) => void) | undefined;
+  readonly onWarning?: ((message: string) => void) | undefined;
 }
 
 export interface RunningCookbookServer {
@@ -310,6 +311,16 @@ export function createCookbookRequestHandler(options: CookbookHttpServerOptions)
 export async function startCookbookServer(
   options: CookbookHttpServerOptions,
 ): Promise<RunningCookbookServer> {
+  if (options.config.agentToken !== undefined && options.config.trustCfProxy) {
+    const warn =
+      options.onWarning ??
+      ((msg: string) => {
+        process.stderr.write(`${msg}\n`);
+      });
+    warn(
+      "[pob2-cookbook] warning: POB2_COOKBOOK_AGENT_TOKEN and POB2_COOKBOOK_TRUST_CF_PROXY are both enabled; ensure upstream Anubis explicitly DENYs ^/internal/ as the primary edge barrier (Node also rejects proxy-forwarded headers on /internal/agent-submissions).",
+    );
+  }
   const { handler, catalog } = createCookbookRequestHandler(options);
   const server = http.createServer(handler);
   server.requestTimeout = 15_000;

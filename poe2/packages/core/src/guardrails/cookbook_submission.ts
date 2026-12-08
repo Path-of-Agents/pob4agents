@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  COOKBOOK_SUBMISSION_LIMITS,
   type CookbookSubmissionV2,
   CookbookSubmissionV2Schema,
   type CookbookSubmittedVia,
   type CookbookTriggers,
+  validateCookbookEvidenceUrl,
 } from "@pob4agents/schema";
 import { isRecord, ownValue } from "../guards.js";
 import { foldHan } from "../i18n/han_fold.js";
-import { countCodepoints } from "../io/output_valve.js";
 import { normalizeLookupKey } from "../text.js";
-import { isGuideFarmHost, scanCookbookInjection } from "./cookbook_validation.js";
+import { scanCookbookInjection } from "./cookbook_validation.js";
 
 const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
   "__proto__",
@@ -26,10 +25,6 @@ const OPTIONAL_BLANK_STRIP_KEYS: ReadonlySet<string> = new Set([
   "evidence_url",
   "contributor",
 ]);
-
-const HOST_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const ALPHA_RE = /[a-z]/;
-const DIGITS_RE = /^\d+$/;
 
 export interface CookbookOverlapCandidate {
   readonly slug: string;
@@ -69,18 +64,6 @@ export type CookbookSubmissionValidationResult =
       readonly code: CookbookSubmissionErrorCode;
       readonly fieldErrors: Readonly<Record<string, readonly string[]>>;
       readonly formErrors: readonly string[];
-    };
-
-export type EvidenceUrlValidationResult =
-  | {
-      readonly ok: true;
-      readonly normalizedUrl: string;
-      readonly hostname: string;
-    }
-  | {
-      readonly ok: false;
-      readonly denylisted: boolean;
-      readonly reason: string;
     };
 
 export function hasPrototypePollutionKey(value: unknown, depth = 0): boolean {
@@ -126,119 +109,6 @@ export function hasForbiddenSubmissionControlChars(text: string, allowNewlines: 
     }
   }
   return false;
-}
-
-/**
- * Pure ES2023 RFC 3986 strict `https://` URL validator with parsed hostname denylist check.
- * Rejects non-HTTPS schemes, embedded credentials (`user:pass@`), whitespace, backslashes,
- * bare IP literals, malformed hostnames/ports, and denylisted secondary guide-farm domains.
- */
-export function validateCookbookEvidenceUrl(rawUrl: string): EvidenceUrlValidationResult {
-  const trimmed = rawUrl.trim();
-  if (trimmed.length === 0) {
-    return { ok: false, denylisted: false, reason: "evidence_url must not be empty." };
-  }
-  if (countCodepoints(trimmed) > COOKBOOK_SUBMISSION_LIMITS.evidenceUrlMax) {
-    return {
-      ok: false,
-      denylisted: false,
-      reason: `evidence_url exceeds ${COOKBOOK_SUBMISSION_LIMITS.evidenceUrlMax} characters.`,
-    };
-  }
-  if (hasForbiddenSubmissionControlChars(trimmed, false) || /\s/.test(trimmed)) {
-    return {
-      ok: false,
-      denylisted: false,
-      reason: "evidence_url must not contain whitespace or control characters.",
-    };
-  }
-  if (trimmed.includes("\\")) {
-    return {
-      ok: false,
-      denylisted: false,
-      reason: "evidence_url must not contain backslashes.",
-    };
-  }
-  if (!trimmed.toLowerCase().startsWith("https://")) {
-    return {
-      ok: false,
-      denylisted: false,
-      reason: "evidence_url must use the https:// scheme.",
-    };
-  }
-
-  const afterScheme = trimmed.slice("https://".length);
-  let authorityEnd = afterScheme.length;
-  for (let i = 0; i < afterScheme.length; i += 1) {
-    const ch = afterScheme.charCodeAt(i);
-    if (ch === 47 || ch === 63 || ch === 35) {
-      authorityEnd = i;
-      break;
-    }
-  }
-  const authority = afterScheme.slice(0, authorityEnd);
-  if (authority.length === 0) {
-    return { ok: false, denylisted: false, reason: "evidence_url is missing a hostname." };
-  }
-  if (authority.includes("@")) {
-    return {
-      ok: false,
-      denylisted: false,
-      reason: "evidence_url must not contain embedded userinfo credentials.",
-    };
-  }
-
-  const colonIdx = authority.indexOf(":");
-  if (colonIdx >= 0 && authority.indexOf(":", colonIdx + 1) >= 0) {
-    return { ok: false, denylisted: false, reason: "evidence_url has an invalid authority." };
-  }
-  const rawHost = colonIdx >= 0 ? authority.slice(0, colonIdx) : authority;
-  if (colonIdx >= 0) {
-    const portStr = authority.slice(colonIdx + 1);
-    if (!DIGITS_RE.test(portStr)) {
-      return { ok: false, denylisted: false, reason: "evidence_url has an invalid port." };
-    }
-    const portNum = Number.parseInt(portStr, 10);
-    if (!Number.isSafeInteger(portNum) || portNum < 1 || portNum > 65_535) {
-      return { ok: false, denylisted: false, reason: "evidence_url port must be 1..65535." };
-    }
-  }
-
-  let hostname = rawHost.toLowerCase();
-  while (hostname.endsWith(".")) {
-    hostname = hostname.slice(0, -1);
-  }
-  if (hostname.length === 0 || hostname.length > 253 || !hostname.includes(".")) {
-    return { ok: false, denylisted: false, reason: "evidence_url must specify a valid domain." };
-  }
-  const labels = hostname.split(".");
-  for (const label of labels) {
-    if (!HOST_LABEL_RE.test(label)) {
-      return { ok: false, denylisted: false, reason: "evidence_url contains an invalid hostname." };
-    }
-  }
-  const tld = labels[labels.length - 1] ?? "";
-  if (!ALPHA_RE.test(tld)) {
-    return {
-      ok: false,
-      denylisted: false,
-      reason: "evidence_url must use a public domain name, not a bare IP literal.",
-    };
-  }
-
-  if (isGuideFarmHost(hostname)) {
-    return {
-      ok: false,
-      denylisted: true,
-      reason: `Domain '${hostname}' is on the secondary guide-farm denylist. Provide primary in-game test, video, PoE2 Wiki, Reddit, or PoB2 Lua evidence instead.`,
-    };
-  }
-
-  return {
-    ok: true,
-    normalizedUrl: `https://${afterScheme}`,
-    hostname,
-  };
 }
 
 function normalizeMatchTerm(raw: string): string {
@@ -470,9 +340,17 @@ export function validateCookbookSubmissionV2(
         addFieldError(fieldErrors, issue.path.join("."), issue.message);
       }
     }
+    const rawUrl = ownValue(clean, "evidence_url");
+    let hasDenylistedUrl = false;
+    if (typeof rawUrl === "string" && rawUrl.trim().length > 0) {
+      const urlCheck = validateCookbookEvidenceUrl(rawUrl);
+      if (!urlCheck.ok && urlCheck.denylisted) {
+        hasDenylistedUrl = true;
+      }
+    }
     return {
       ok: false,
-      code: "INVALID_FIELDS",
+      code: hasDenylistedUrl ? "DENYLISTED_URL" : "INVALID_FIELDS",
       fieldErrors: mapToRecord(fieldErrors),
       formErrors,
     };
@@ -482,7 +360,6 @@ export function validateCookbookSubmissionV2(
   const fieldErrors = new Map<string, string[]>();
   const formErrors: string[] = [];
   let hasInjection = false;
-  let hasDenylistedUrl = false;
 
   for (const [field, value, allowNewlines] of collectSubmissionTextTargets(data)) {
     if (hasForbiddenSubmissionControlChars(value, allowNewlines)) {
@@ -501,24 +378,10 @@ export function validateCookbookSubmissionV2(
     }
   }
 
-  if (data.evidence_url !== undefined) {
-    const urlCheck = validateCookbookEvidenceUrl(data.evidence_url);
-    if (!urlCheck.ok) {
-      if (urlCheck.denylisted) {
-        hasDenylistedUrl = true;
-      }
-      addFieldError(fieldErrors, "evidence_url", urlCheck.reason);
-    }
-  }
-
   if (fieldErrors.size > 0 || formErrors.length > 0) {
     return {
       ok: false,
-      code: hasInjection
-        ? "INJECTION_REJECTED"
-        : hasDenylistedUrl
-          ? "DENYLISTED_URL"
-          : "INVALID_FIELDS",
+      code: hasInjection ? "INJECTION_REJECTED" : "INVALID_FIELDS",
       fieldErrors: mapToRecord(fieldErrors),
       formErrors,
     };

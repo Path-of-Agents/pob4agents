@@ -104,6 +104,22 @@ describe("pob2 cookbook draft CLI workflow", () => {
         );
       }
 
+      // 1b. Unambiguous `--draft -` and `--draft @file` aliases.
+      const draftPath = path.join(tmpDir, "alias-draft.json");
+      fs.writeFileSync(draftPath, JSON.stringify(makeValidDraftJson()), "utf8");
+      const draftFileRes = await captureCli(
+        ["--json", "cookbook", "draft", "--draft", `@${draftPath}`],
+        {
+          env: baseEnv,
+        },
+      );
+      assert.equal(draftFileRes.code, 0, draftFileRes.stderr + draftFileRes.stdout);
+      const draftStdinRes = await captureCli(["--json", "cookbook", "draft", "--draft", "-"], {
+        env: baseEnv,
+        stdin: JSON.stringify(makeValidDraftJson()),
+      });
+      assert.equal(draftStdinRes.code, 0, draftStdinRes.stderr + draftStdinRes.stdout);
+
       // 2. Named flags with category=interaction and --trigger-all-of shorthand.
       const flagsRes = await captureCli(
         [
@@ -152,12 +168,35 @@ describe("pob2 cookbook draft CLI workflow", () => {
         }
       }
 
-      // 3. Reject non-loopback http:// POB2_COOKBOOK_URL override.
-      const badBase = await captureCli(["--json", "cookbook", "draft", "--input", "-"], {
-        env: { ...baseEnv, POB2_COOKBOOK_URL: "http://example.com" },
-        stdin: JSON.stringify(makeValidDraftJson()),
-      });
-      assert.equal(badBase.code, 1);
+      // 3. Reject non-loopback http://, credentials, and query strings in POB2_COOKBOOK_URL.
+      for (const badUrl of [
+        "http://example.com",
+        "https://user:pass@cookbook.moulei.win",
+        "https://cookbook.moulei.win?extra=1",
+      ]) {
+        const badBase = await captureCli(["--json", "cookbook", "draft", "--input", "-"], {
+          env: { ...baseEnv, POB2_COOKBOOK_URL: badUrl },
+          stdin: JSON.stringify(makeValidDraftJson()),
+        });
+        assert.equal(badBase.code, 1, `Expected POB2_COOKBOOK_URL='${badUrl}' to be rejected`);
+      }
+
+      // 4. Reject malformed --trigger-all-of JSON and shorthand clauses.
+      for (const badClause of ["{not-json", "unknown:Glacial Bolt", "missing-colon"]) {
+        const badAllOf = await captureCli(
+          [
+            "--json",
+            "cookbook",
+            "draft",
+            "--category",
+            "interaction",
+            "--trigger-all-of",
+            badClause,
+          ],
+          { env: baseEnv },
+        );
+        assert.equal(badAllOf.code, 1, `Expected --trigger-all-of='${badClause}' to fail`);
+      }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

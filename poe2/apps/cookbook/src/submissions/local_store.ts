@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdir, open } from "node:fs/promises";
 import path from "node:path";
 import type { CookbookOverlapWarning } from "@pob4agents/core";
@@ -48,8 +48,11 @@ export function hashClientIp(clientIp: string, salt: Buffer): string {
   return createHmac("sha256", salt).update(clientIp, "utf8").digest("hex").slice(0, 16);
 }
 
-export function hashAgentUserId(userId: string): string {
-  return createHash("sha256").update(userId, "utf8").digest("hex").slice(0, 16);
+export function hashAgentUserId(userId: string, salt: Buffer): string {
+  return createHmac("sha256", salt)
+    .update(`agent-user:${userId}`, "utf8")
+    .digest("hex")
+    .slice(0, 16);
 }
 
 export class LocalSubmissionStore {
@@ -110,7 +113,7 @@ export class LocalSubmissionStore {
         ? { clientIpHash: hashClientIp(input.clientIp, this.ipHashSalt) }
         : {}),
       ...(input.agentUserId !== undefined
-        ? { user_id_hash: hashAgentUserId(input.agentUserId) }
+        ? { user_id_hash: hashAgentUserId(input.agentUserId, this.ipHashSalt) }
         : {}),
       ...(input.overlapWarnings !== undefined && input.overlapWarnings.length > 0
         ? { overlapWarnings: input.overlapWarnings }

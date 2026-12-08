@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { encodeCookbookPrefill, isRecord } from "@pob4agents/core";
+import { COOKBOOK_PREFILL_MAX_CHARS, encodeCookbookPrefill, isRecord } from "@pob4agents/core";
 import {
   createCookbookRequestHandler,
   loadCookbookServerConfig,
@@ -465,8 +465,237 @@ describe("Cookbook v2 strict API, ?prefill= confirmation card, and loopback /int
       );
       assert.equal(isRecord(parsed403) && parsed403.code === "FORBIDDEN_NON_LOOPBACK", true);
       sock.destroy();
+
+      // Loopback peer with control-char X-Pob2-User-Id -> 400 MISSING_USER_ID.
+      const ctrlChunks: Buffer[] = [];
+      const ctrlSock = new SyntheticPeerSocket("127.0.0.1");
+      ctrlSock._write = (chunk, _enc, cb) => {
+        ctrlChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8"));
+        cb(null);
+      };
+      const ctrlReq = new http.IncomingMessage(ctrlSock);
+      ctrlReq.method = "POST";
+      ctrlReq.url = "/internal/agent-submissions";
+      ctrlReq.headers = {
+        authorization: `Bearer ${agentSecret}`,
+        "x-pob2-user-id": "oauth\u0007bad",
+      };
+      const ctrlRes = new http.ServerResponse(ctrlReq);
+      ctrlRes.assignSocket(ctrlSock);
+      await new Promise<void>((resolve) => {
+        ctrlRes.once("finish", () => resolve());
+        handler(ctrlReq, ctrlRes);
+      });
+      assert.equal(ctrlRes.statusCode, 400);
+      const ctrlRaw = Buffer.concat(ctrlChunks).toString("utf8");
+      const ctrlStart = ctrlRaw.indexOf("\r\n\r\n");
+      const ctrlParsed: unknown = JSON.parse(
+        ctrlStart >= 0 ? ctrlRaw.slice(ctrlStart + 4) : ctrlRaw,
+      );
+      assert.equal(isRecord(ctrlParsed) && ctrlParsed.code === "MISSING_USER_ID", true);
+      ctrlSock.destroy();
     } finally {
       fs.rmSync(nonLoopbackDir, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates internal pre-validation throttle from public POST floods, rejects proxy headers/bad inputs, returns 202 for queued_local, and warns on trustCfProxy+agentToken", async () => {
+    const agentSecret = "isolated-internal-secret-32-byte";
+    const warnings: string[] = [];
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-iso-"));
+    const running = await startCookbookServer({
+      config: loadCookbookServerConfig({
+        host: "127.0.0.1",
+        port: 0,
+        entriesDir: REAL_ENTRIES_DIR,
+        dataDir,
+        trustCfProxy: true,
+        formSecret: "iso-secret-key-32-bytes-long!!!!",
+        agentToken: agentSecret,
+        postIpHourlyLimit: 2,
+        postGlobalHourlyLimit: 3,
+        minFillMs: 0,
+      }),
+      onWarning: (msg) => warnings.push(msg),
+    });
+
+    try {
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0]?.includes("Anubis"), true);
+
+      // 1. Exhaust public POST global throttle (3 invalid public POSTs -> 4th gets 429).
+      for (let i = 0; i < 3; i += 1) {
+        const res = await fetch(`${running.url}/api/submissions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": `198.51.100.${i + 10}`,
+          },
+          body: JSON.stringify({ _form_token: "bad" }),
+        });
+        assert.equal(res.status, 400);
+      }
+      const pubFlood429 = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.99" },
+        body: JSON.stringify({ _form_token: "bad" }),
+      });
+      assert.equal(pubFlood429.status, 429);
+
+      // 2. Reverse-proxy forwarding headers on /internal/agent-submissions -> immediate 403.
+      for (const headerPair of [
+        { "CF-Connecting-IP": "198.51.100.5" },
+        { "X-Forwarded-For": "198.51.100.5" },
+      ] as const) {
+        const proxy403 = await fetch(`${running.url}/internal/agent-submissions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${agentSecret}`,
+            "X-Pob2-User-Id": "oauth-alice",
+            "Content-Type": "application/json",
+            ...headerPair,
+          },
+          body: JSON.stringify(makeValidV2Payload()),
+        });
+        assert.equal(proxy403.status, 403);
+        const body403: unknown = await proxy403.json();
+        assert.equal(isRecord(body403) && body403.code === "INTERNAL_PROXY_HEADER_REJECTED", true);
+      }
+
+      // 3. Overlong (>128) or control-char X-Pob2-User-Id -> 400.
+      const overlongUser = await fetch(`${running.url}/internal/agent-submissions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${agentSecret}`,
+          "X-Pob2-User-Id": "u".repeat(129),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(makeValidV2Payload()),
+      });
+      assert.equal(overlongUser.status, 400);
+
+      // 4. Unknown key -> 400; >16KB body -> 413.
+      const unknownKey = await fetch(`${running.url}/internal/agent-submissions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${agentSecret}`,
+          "X-Pob2-User-Id": "oauth-alice",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(makeValidV2Payload({ stray_key: "nope" })),
+      });
+      assert.equal(unknownKey.status, 400);
+
+      const tooBig = await fetch(`${running.url}/internal/agent-submissions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${agentSecret}`,
+          "X-Pob2-User-Id": "oauth-alice",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(makeValidV2Payload({ repro_steps: "A".repeat(20_000) })),
+      });
+      assert.equal(tooBig.status, 413);
+
+      // 5. Public POST flood does NOT starve authenticated internal MCP submission; local-only returns 202.
+      const ok202 = await fetch(`${running.url}/internal/agent-submissions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${agentSecret}`,
+          "X-Pob2-User-Id": "oauth-bob",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(makeValidV2Payload()),
+      });
+      assert.equal(ok202.status, 202);
+      const body202: unknown = await ok202.json();
+      assert.equal(
+        isRecord(body202) && body202.ok === true && body202.status === "queued_local",
+        true,
+      );
+    } finally {
+      await running.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces oversized ?prefill= rejection, minFillMs on cli_prefill, sticky honeypot, and form-urlencoded __proto__ 400", async () => {
+    let clockMs = 1_766_300_000_000;
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-form-hard-"));
+    const running = await startCookbookServer({
+      config: loadCookbookServerConfig({
+        host: "127.0.0.1",
+        port: 0,
+        entriesDir: REAL_ENTRIES_DIR,
+        dataDir,
+        formSecret: "form-hardening-secret-32-bytes!!",
+        minFillMs: 2_000,
+      }),
+      now: () => clockMs,
+    });
+
+    try {
+      // 1. Oversized ?prefill= (> 6144 chars) -> 400 safe error banner.
+      const bigPrefill = await fetch(
+        `${running.url}/submit?prefill=${"A".repeat(COOKBOOK_PREFILL_MAX_CHARS + 10)}`,
+      );
+      assert.equal(bigPrefill.status, 400);
+      const bigHtml = await bigPrefill.text();
+      assert.equal(bigHtml.includes("INVALID_FIELDS"), true);
+
+      // 2. minFillMs still enforces 429 TOKEN_TOO_FAST on cli_prefill tokens.
+      const encoded = encodeCookbookPrefill(makeValidV2Payload());
+      assert.equal(encoded.ok, true);
+      if (!encoded.ok) return;
+      const prefillToken = await fetchFormToken(
+        `${running.url}/submit?prefill=${encodeURIComponent(encoded.encoded)}`,
+      );
+      const fastPrefill = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: new URLSearchParams({
+          _form_token: prefillToken,
+          website_url: "",
+          _prefill_payload: JSON.stringify(encoded.data),
+        }).toString(),
+      });
+      assert.equal(fastPrefill.status, 429);
+      const fastJson: unknown = await fastPrefill.json();
+      assert.equal(isRecord(fastJson) && fastJson.code === "TOKEN_TOO_FAST", true);
+
+      // 3. Duplicate website_url=bot&website_url= keeps honeypot sticky -> 400 HONEYPOT.
+      const tokHp = await fetchFormToken(`${running.url}/submit`);
+      clockMs += 3_000;
+      const stickyHp = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: `_form_token=${encodeURIComponent(tokHp)}&website_url=bot&website_url=`,
+      });
+      assert.equal(stickyHp.status, 400);
+      const hpJson: unknown = await stickyHp.json();
+      assert.equal(isRecord(hpJson) && hpJson.code === "HONEYPOT", true);
+
+      // 4. Form-urlencoded __proto__=x returns 400 INVALID_FIELDS instead of silently skipping.
+      const protoForm = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: `_form_token=${encodeURIComponent(tokHp)}&__proto__=x`,
+      });
+      assert.equal(protoForm.status, 400);
+      const protoJson: unknown = await protoForm.json();
+      assert.equal(isRecord(protoJson) && protoJson.code === "INVALID_FIELDS", true);
+    } finally {
+      await running.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
 });

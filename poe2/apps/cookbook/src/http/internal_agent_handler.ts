@@ -19,6 +19,22 @@ import {
 
 const BEARER_HEADER_RE = /^Bearer\s+(\S+)$/i;
 const MAX_USER_ID_LEN = 128;
+const PROXY_FORWARDING_HEADERS = [
+  "cf-connecting-ip",
+  "cf-ray",
+  "x-forwarded-for",
+  "forwarded",
+  "x-real-ip",
+] as const;
+
+function hasReverseProxyForwardingHeader(headers: IncomingMessage["headers"]): boolean {
+  for (const name of PROXY_FORWARDING_HEADERS) {
+    if (headers[name] !== undefined) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function sha256Digest(value: string): Buffer {
   return createHash("sha256").update(value, "utf8").digest();
@@ -66,6 +82,22 @@ function authenticateInternalAgentRequest(
         ok: false,
         code: "FORBIDDEN_NON_LOOPBACK",
         error: "Internal agent submissions are restricted to loopback peers.",
+      },
+      { "Cache-Control": "no-store" },
+    );
+    return { ok: false };
+  }
+
+  // 1b. Defense-in-depth: reject reverse-proxy forwarded traffic (Cloudflare Tunnel / Anubis)
+  // even when forwarded over loopback; direct local pob2-mcp calls never attach proxy headers.
+  if (hasReverseProxyForwardingHeader(req.headers)) {
+    sendJson(
+      res,
+      403,
+      {
+        ok: false,
+        code: "INTERNAL_PROXY_HEADER_REJECTED",
+        error: "Internal agent submissions reject reverse-proxy forwarded requests.",
       },
       { "Cache-Control": "no-store" },
     );
@@ -248,8 +280,8 @@ export async function handleInternalAgentSubmissionPost(
   }
   const { userId } = auth;
 
-  // 5. Coarse pre-validation throttle.
-  const postLimitCheck = deps.rateLimiter.tryConsumePostAttempt(`agent:${userId}`);
+  // 5. Coarse pre-validation throttle (isolated from public POST flood bucket).
+  const postLimitCheck = deps.rateLimiter.tryConsumeInternalPostAttempt(userId);
   if (!postLimitCheck.allowed) {
     const msgs = rateLimitMessages(postLimitCheck.scope);
     sendJson(
@@ -333,9 +365,11 @@ export async function handleInternalAgentSubmissionPost(
     agentUserId: userId,
   });
 
+  const statusCode = persisted.status === "bridged_github" ? 201 : 202;
+
   sendJson(
     res,
-    201,
+    statusCode,
     {
       ok: true,
       id: persisted.submissionId,

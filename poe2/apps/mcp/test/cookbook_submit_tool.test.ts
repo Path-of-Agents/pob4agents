@@ -173,7 +173,7 @@ describe("MCP poe2_submit_cookbook tool", () => {
 
   it("enforces user_confirmed, local v2 validation, unconfigured fallback, and delivers with server-injected X-Pob2-User-Id", async () => {
     const agentSecret = "mcp-to-cookbook-secret-token-32b";
-    let mode: "ok" | "rate_limit" | "disabled" = "ok";
+    let mode: "ok" | "rate_limit" | "disabled" | "unauthorized" | "server_error" = "ok";
     const upstream = await startLocalInternalCookbookServer((_req, res) => {
       if (mode === "rate_limit") {
         res.writeHead(429, {
@@ -192,6 +192,16 @@ describe("MCP poe2_submit_cookbook tool", () => {
       if (mode === "disabled") {
         res.writeHead(503, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: false, code: "AGENT_SUBMISSIONS_DISABLED" }));
+        return;
+      }
+      if (mode === "unauthorized") {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, code: "UNAUTHORIZED" }));
+        return;
+      }
+      if (mode === "server_error") {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, code: "INTERNAL_ERROR" }));
         return;
       }
       res.writeHead(201, { "Content-Type": "application/json" });
@@ -297,6 +307,19 @@ describe("MCP poe2_submit_cookbook tool", () => {
       assert.equal(disabled.isError, true);
       assert.equal(disabled.payload.code, "COOKBOOK_SUBMISSION_DISABLED");
       assert.equal(disabled.payload.fallbackUrl, "https://cookbook.moulei.win/submit");
+
+      // 5b. Upstream 401 and 500 -> structured COOKBOOK_SUBMISSION_FAILED without leaking Bearer token.
+      for (const errMode of ["unauthorized", "server_error"] as const) {
+        mode = errMode;
+        const errRes = await callSubmitCookbookTool(
+          configuredServer,
+          "token-alice",
+          makeValidToolArgs(),
+        );
+        assert.equal(errRes.isError, true);
+        assert.equal(errRes.payload.code, "COOKBOOK_SUBMISSION_FAILED");
+        assert.equal(JSON.stringify(errRes.payload).includes(agentSecret), false);
+      }
     } finally {
       await configuredServer.close();
       await upstream.close();

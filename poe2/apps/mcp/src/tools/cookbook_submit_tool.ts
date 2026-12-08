@@ -2,6 +2,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import {
   GAME_ID,
+  isLoopbackHost,
   isRecord,
   ownValue,
   readOptionalString,
@@ -14,7 +15,6 @@ import {
   CookbookSeveritySchema,
 } from "@pob4agents/schema";
 import { z } from "zod";
-import { isLoopbackHost } from "../config.js";
 import {
   assertNoCookiesOrSecrets,
   formatToolError,

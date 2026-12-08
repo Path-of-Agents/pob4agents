@@ -10,10 +10,13 @@ import {
   decodeCookbookPrefill,
   encodeCookbookPrefill,
   hasPrototypePollutionKey,
-  validateCookbookEvidenceUrl,
   validateCookbookSubmissionV2,
 } from "@pob4agents/core";
-import { CookbookRuntimeBundleSchema, CookbookSubmissionV2Schema } from "@pob4agents/schema";
+import {
+  CookbookRuntimeBundleSchema,
+  CookbookSubmissionV2Schema,
+  validateCookbookEvidenceUrl,
+} from "@pob4agents/schema";
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REAL_COOKBOOK_GZ = path.resolve(
@@ -214,13 +217,22 @@ describe("Cookbook v2 submission schema, strict guardrails, overlap check & pref
     );
     assert.equal(httpUrl.ok, false);
 
-    // Reject embedded credentials, backslashes, and bare IPs.
-    assert.equal(
-      validateCookbookEvidenceUrl("https://user:pass@www.poe2wiki.net/wiki/Skill").ok,
-      false,
-    );
-    assert.equal(validateCookbookEvidenceUrl("https://127.0.0.1/clip").ok, false);
-    assert.equal(validateCookbookEvidenceUrl("https://evil.example\\@poe2wiki.net").ok, false);
+    // Reject embedded credentials, backslashes, and bare IPs directly in CookbookSubmissionV2Schema as well.
+    for (const badUrl of [
+      "https://user:pass@www.poe2wiki.net/wiki/Skill",
+      "https://127.0.0.1/clip",
+      "https://evil.example\\@poe2wiki.net",
+      "https://poe2.fextralife.com/Glacial+Bolt",
+    ]) {
+      assert.equal(validateCookbookEvidenceUrl(badUrl).ok, false);
+      assert.equal(
+        CookbookSubmissionV2Schema.safeParse(
+          makeValidGateSubmission({ evidence_type: "wiki_reddit", evidence_url: badUrl }),
+        ).success,
+        false,
+        `Expected CookbookSubmissionV2Schema.safeParse to directly reject ${badUrl}`,
+      );
+    }
 
     // Reject guide-farm domains including subdomains & trailing FQDN dot.
     for (const blockedUrl of [

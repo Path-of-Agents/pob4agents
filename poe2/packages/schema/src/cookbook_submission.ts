@@ -10,6 +10,7 @@ import {
   type CookbookTriggers,
   CookbookTriggersSchema,
 } from "./cookbook.js";
+import { COOKBOOK_EVIDENCE_URL_MAX_CHARS, validateCookbookEvidenceUrl } from "./cookbook_url.js";
 
 export const COOKBOOK_SUBMISSION_LIMITS = {
   entityNameEnMin: 2,
@@ -29,7 +30,7 @@ export const COOKBOOK_SUBMISSION_LIMITS = {
   summaryEnMax: COOKBOOK_SUMMARY_MAX_CHARS,
   reproStepsMin: 20,
   reproStepsMax: 1_200,
-  evidenceUrlMax: 500,
+  evidenceUrlMax: COOKBOOK_EVIDENCE_URL_MAX_CHARS,
   contributorMax: 32,
   maxTriggersPerBucket: 16,
   maxAllOfClauses: 8,
@@ -282,6 +283,17 @@ const CookbookSubmissionV2BaseSchema = z
   })
   .strict();
 
+/**
+ * Strict PoE2 Cookbook v2 submission contract.
+ *
+ * Enforces field structure, `.strict()` unknown-key rejection, concrete entity/trigger rules,
+ * `game_patch` format, `severity` / `gate_question_zh` coupling, and strict RFC 3986 `https://`
+ * + secondary guide-farm hostname denylist validation on `evidence_url`.
+ *
+ * For full runtime intake security (recursive prototype-pollution key checks, control-character
+ * checks, EN/ZH prompt-injection / HTML scanning via `scanCookbookInjection`, and `mechanics_cookbook`
+ * overlap warnings), call `validateCookbookSubmissionV2` in `@pob4agents/core`.
+ */
 export const CookbookSubmissionV2Schema = CookbookSubmissionV2BaseSchema.superRefine(
   (entry, ctx) => {
     const enVal = entry.entity_name_en;
@@ -421,18 +433,12 @@ export const CookbookSubmissionV2Schema = CookbookSubmissionV2BaseSchema.superRe
         message: `evidence_url is required when evidence_type is '${entry.evidence_type}'.`,
       });
     } else if (urlVal !== undefined && urlVal.length > 0) {
-      if (codepointLength(urlVal) > COOKBOOK_SUBMISSION_LIMITS.evidenceUrlMax) {
+      const urlCheck = validateCookbookEvidenceUrl(urlVal);
+      if (!urlCheck.ok) {
         ctx.addIssue({
           code: "custom",
           path: ["evidence_url"],
-          message: `evidence_url must be <= ${COOKBOOK_SUBMISSION_LIMITS.evidenceUrlMax} characters.`,
-        });
-      }
-      if (!urlVal.toLowerCase().startsWith("https://")) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["evidence_url"],
-          message: "evidence_url must be a valid https:// URL.",
+          message: urlCheck.reason,
         });
       }
     }

@@ -239,7 +239,7 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
           category: "skill",
           entity_kind: "active_skill",
           entity_name_en: "Ping @octocat Mechanic",
-          triggers: { skills: ["Ping @octocat Mechanic"] },
+          triggers: { skills: ["Ping @octocat Mechanic", "a`[click](https://evil.example)"] },
           trigger_condition: "Triggered when testing GitHub mention sanitization in body",
           game_patch: "1.0.0",
           severity: "gate",
@@ -285,6 +285,8 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
         assert.equal(issueBody.includes("```"), false);
         assert.equal(issueBody.includes("<tag>"), false);
         assert.equal(issueBody.includes("&lt;tag&gt;"), true);
+        assert.equal(issueBody.includes("[click](https://evil.example)"), false);
+        assert.equal(issueBody.includes("`a'(click)(https://evil.example)`"), true);
       }
 
       // Verify both submission and bridge_update records exist in submissions.jsonl.

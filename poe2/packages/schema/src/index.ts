@@ -24,16 +24,13 @@ export {
 } from "./cookbook.js";
 export {
   COOKBOOK_SUBMISSION_LIMITS,
-  type CookbookEntityKind,
   CookbookEntityKindSchema,
-  type CookbookEvidenceType,
   CookbookEvidenceTypeSchema,
   type CookbookSubmissionV2,
   CookbookSubmissionV2Schema,
   type CookbookSubmittedVia,
-  CookbookSubmittedViaSchema,
-  isGenericCookbookEntityName,
 } from "./cookbook_submission.js";
+export { isGuideFarmHost, validateCookbookEvidenceUrl } from "./cookbook_url.js";
 export {
   type AffixSide,
   AffixSideSchema,

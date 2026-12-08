@@ -9,6 +9,7 @@ import {
   echoArg,
   encodeCookbookPrefill,
   hasPrototypePollutionKey,
+  isLoopbackHost,
   isRecord,
   POB2_ENV_KEYS,
   validateCookbookSubmissionV2,
@@ -48,14 +49,6 @@ const NAMED_MULTI_FLAGS = [
   "--trigger-passive",
   "--trigger-all-of",
 ] as const;
-
-function isLoopbackHost(host: string): boolean {
-  const low = host
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  return low === "127.0.0.1" || low === "::1" || low === "localhost";
-}
 
 export function resolveCookbookBaseUrl(env: Readonly<NodeJS.ProcessEnv>): string {
   const raw = env[POB2_ENV_KEYS.COOKBOOK_URL]?.trim();
@@ -342,6 +335,7 @@ function handleDraft(ctx: CliCommandContext, rest: readonly string[]): number {
     {
       strings: ["--input", ...NAMED_STRING_FLAGS],
       multiples: [...NAMED_MULTI_FLAGS],
+      aliases: { "--draft": "--input" },
     },
     "cookbook draft",
   );
@@ -355,7 +349,7 @@ function handleDraft(ctx: CliCommandContext, rest: readonly string[]): number {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "Pass either '--input/--json <@file|->' OR named draft flags, not both.",
+      "Pass either '--draft/--input/--json <@file|->' OR named draft flags, not both.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -363,7 +357,7 @@ function handleDraft(ctx: CliCommandContext, rest: readonly string[]): number {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "cookbook draft requires '--input @<file>' / '--json @<file>' / '-' (stdin) or named v2 draft flags.",
+      "cookbook draft requires '--draft @<file>' / '--input @<file>' / '--json @<file>' / '-' (stdin) or named v2 draft flags.",
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
         hint: "Run 'pob2 help cookbook draft' to inspect required v2 fields.",
@@ -451,12 +445,13 @@ export function registerCookbookCommands(registry: CliCommandRegistry): void {
     name: "cookbook",
     summary:
       "Validate a PoE2 empirical mechanics submission (v2) locally and generate a pre-filled confirmation URL.",
-    usage: "draft (--json @<file>|- | --input @<file>|- | --category <c> ...) [--json]",
+    usage:
+      "draft (--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> ...) [--json]",
     subcommands: [
       {
         name: "draft",
         usage:
-          "(--json @<file>|- | --input @<file>|- | --category <c> --entity-kind <k> --entity-name-en <en> --entity-name-zh <zh> --trigger-skill <s> --trigger-item <i> --trigger-passive <p> --trigger-all-of <clause> --trigger-condition <c> --game-patch <ver> --severity <gate|advisory> [--gate-question-zh <q>] --pob-behavior <p> --actual-behavior <a> --summary-zh <zh> [--summary-en <en>] --evidence-type <t> --repro-steps <r> [--evidence-url <https>] [--contributor <name>])",
+          "(--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> --entity-kind <k> --entity-name-en <en> --entity-name-zh <zh> --trigger-skill <s> --trigger-item <i> --trigger-passive <p> --trigger-all-of <clause> --trigger-condition <c> --game-patch <ver> --severity <gate|advisory> [--gate-question-zh <q>] --pob-behavior <p> --actual-behavior <a> --summary-zh <zh> [--summary-en <en>] --evidence-type <t> --repro-steps <r> [--evidence-url <https>] [--contributor <name>])",
         summary: "Validate a v2 Cookbook draft locally and emit a prefill confirmation link.",
       },
     ],

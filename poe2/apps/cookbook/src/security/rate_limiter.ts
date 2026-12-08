@@ -14,7 +14,9 @@ export type RateLimitScope =
   | "user_daily"
   | "global_hourly"
   | "post_ip_hourly"
-  | "post_global_hourly";
+  | "post_global_hourly"
+  | "internal_post_user_hourly"
+  | "internal_post_global_hourly";
 
 export type RateLimitDecision =
   | { readonly allowed: true }
@@ -83,9 +85,15 @@ export class SubmissionRateLimiter {
 
   /** clientIp -> sorted pre-validation POST attempt timestamps within last 1h. */
   private readonly postIpBuckets = new Map<string, number[]>();
-  /** Site-wide sorted pre-validation POST attempt timestamps within last 1h. */
+  /** Site-wide sorted pre-validation public POST attempt timestamps within last 1h. */
   private postGlobalHourly: number[] = [];
   private postOpsSinceFullSweep = 0;
+
+  /** agent userId -> sorted pre-validation internal POST attempt timestamps within last 1h. */
+  private readonly internalPostUserBuckets = new Map<string, number[]>();
+  /** Separate internal pre-validation POST attempt timestamps within last 1h (isolated from public POST floods). */
+  private internalPostGlobalHourly: number[] = [];
+  private internalPostOpsSinceFullSweep = 0;
 
   constructor(options: SubmissionRateLimiterOptions) {
     this.ipHourlyLimit = Math.max(1, options.ipHourlyLimit);
@@ -306,6 +314,80 @@ export class SubmissionRateLimiter {
     this.postIpBuckets.set(clientIp, ipHourlyList);
     this.postGlobalHourly.push(currentNow);
     this.sweepPostBucketsIfNeeded(currentNow);
+
+    return { allowed: true };
+  }
+
+  private sweepInternalPostBucketsIfNeeded(currentNow: number): void {
+    this.internalPostOpsSinceFullSweep += 1;
+    const hourCutoff = currentNow - HOUR_MS;
+
+    if (
+      this.internalPostOpsSinceFullSweep >= 128 ||
+      this.internalPostUserBuckets.size > this.maxTrackedIps
+    ) {
+      this.internalPostOpsSinceFullSweep = 0;
+      for (const [userId, list] of this.internalPostUserBuckets) {
+        const trimmed = pruneSortedTimestamps(list, hourCutoff);
+        if (trimmed.length === 0) {
+          this.internalPostUserBuckets.delete(userId);
+        } else if (trimmed.length !== list.length) {
+          this.internalPostUserBuckets.set(userId, trimmed);
+        }
+      }
+    }
+
+    while (this.internalPostUserBuckets.size > this.maxTrackedIps) {
+      const oldestUser = this.internalPostUserBuckets.keys().next().value;
+      if (oldestUser === undefined) {
+        break;
+      }
+      this.internalPostUserBuckets.delete(oldestUser);
+    }
+  }
+
+  /**
+   * Pre-validation POST throttle dedicated to authenticated `/internal/agent-submissions`.
+   * Completely isolated from the public `postGlobalHourly` bucket so unauthenticated public
+   * invalid-POST floods cannot starve internal MCP agent requests.
+   */
+  tryConsumeInternalPostAttempt(userId: string): RateLimitDecision {
+    const currentNow = this.now();
+    const hourCutoff = currentNow - HOUR_MS;
+
+    this.internalPostGlobalHourly = pruneSortedTimestamps(
+      this.internalPostGlobalHourly,
+      hourCutoff,
+    );
+    const existing = this.internalPostUserBuckets.get(userId);
+    const userHourlyList =
+      existing !== undefined ? pruneSortedTimestamps(existing, hourCutoff) : [];
+
+    if (userHourlyList.length >= this.postIpHourlyLimit) {
+      this.internalPostUserBuckets.set(userId, userHourlyList);
+      return {
+        allowed: false,
+        scope: "internal_post_user_hourly",
+        retryAfterSec: computeRetryAfterSec(userHourlyList[0], HOUR_MS, currentNow),
+      };
+    }
+
+    if (this.internalPostGlobalHourly.length >= this.postGlobalHourlyLimit) {
+      if (userHourlyList.length > 0) {
+        this.internalPostUserBuckets.set(userId, userHourlyList);
+      }
+      return {
+        allowed: false,
+        scope: "internal_post_global_hourly",
+        retryAfterSec: computeRetryAfterSec(this.internalPostGlobalHourly[0], HOUR_MS, currentNow),
+      };
+    }
+
+    userHourlyList.push(currentNow);
+    this.internalPostUserBuckets.delete(userId);
+    this.internalPostUserBuckets.set(userId, userHourlyList);
+    this.internalPostGlobalHourly.push(currentNow);
+    this.sweepInternalPostBucketsIfNeeded(currentNow);
 
     return { allowed: true };
   }

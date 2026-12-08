@@ -70,6 +70,7 @@ pob2 craft plan --base "Prismatic Ring" --ilvl 82 --auto-target --slot "Ring 1"
 3. **本地强校验 + 预填确认链接**：
 
 ```powershell
+pob2 cookbook draft --draft @draft.json
 pob2 cookbook draft --json @draft.json
 pob2 cookbook draft --category skill --entity-kind active_skill --entity-name-en "Glacial Bolt" ...
 ```

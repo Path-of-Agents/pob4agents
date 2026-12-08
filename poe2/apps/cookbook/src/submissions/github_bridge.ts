@@ -64,30 +64,36 @@ export function buildGithubIssueTitle(submission: CookbookSubmissionV2): string 
   return rawTitle.length > 200 ? `${rawTitle.slice(0, 197)}...` : rawTitle;
 }
 
+function sanitizeInlineCodeSpan(raw: string): string {
+  return sanitizeMarkdownForGithubIssue(raw)
+    .replaceAll("`", "'")
+    .replaceAll("\n", " ")
+    .replaceAll("[", "(")
+    .replaceAll("]", ")");
+}
+
 function formatTriggersForIssue(triggers: CookbookSubmissionV2["triggers"]): readonly string[] {
   const rows: string[] = [];
   if (triggers.skills !== undefined && triggers.skills.length > 0) {
     rows.push(
-      `- **Skills**: ${triggers.skills.map((s) => `\`${sanitizeMarkdownForGithubIssue(s)}\``).join(", ")}`,
+      `- **Skills**: ${triggers.skills.map((s) => `\`${sanitizeInlineCodeSpan(s)}\``).join(", ")}`,
     );
   }
   if (triggers.items !== undefined && triggers.items.length > 0) {
     rows.push(
-      `- **Items**: ${triggers.items.map((s) => `\`${sanitizeMarkdownForGithubIssue(s)}\``).join(", ")}`,
+      `- **Items**: ${triggers.items.map((s) => `\`${sanitizeInlineCodeSpan(s)}\``).join(", ")}`,
     );
   }
   if (triggers.passives !== undefined && triggers.passives.length > 0) {
     rows.push(
-      `- **Passives**: ${triggers.passives.map((s) => `\`${sanitizeMarkdownForGithubIssue(s)}\``).join(", ")}`,
+      `- **Passives**: ${triggers.passives.map((s) => `\`${sanitizeInlineCodeSpan(s)}\``).join(", ")}`,
     );
   }
   if (triggers.all_of !== undefined && triggers.all_of.length > 0) {
     for (let i = 0; i < triggers.all_of.length; i += 1) {
       const clause = triggers.all_of[i];
       if (clause === undefined) continue;
-      rows.push(
-        `- **all_of[${i}]**: \`${sanitizeMarkdownForGithubIssue(JSON.stringify(clause))}\``,
-      );
+      rows.push(`- **all_of[${i}]**: \`${sanitizeInlineCodeSpan(JSON.stringify(clause))}\``);
     }
   }
   return rows;

@@ -127,15 +127,25 @@ function parseRequestPayload(
 ):
   | { readonly kind: "form"; readonly value: Record<string, unknown> }
   | { readonly kind: "json"; readonly value: unknown }
+  | { readonly kind: "forbidden_key" }
   | null {
   const mediaType = (contentTypeHeader ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   if (mediaType === "application/x-www-form-urlencoded") {
     const params = new URLSearchParams(bodyText);
     const out: Record<string, unknown> = Object.create(null);
     for (const [key, value] of params.entries()) {
-      if (!FORBIDDEN_FORM_KEYS.has(key)) {
-        out[key] = value;
+      if (FORBIDDEN_FORM_KEYS.has(key)) {
+        return { kind: "forbidden_key" };
       }
+      if (
+        key === "website_url" &&
+        typeof out.website_url === "string" &&
+        out.website_url.trim().length > 0 &&
+        value.trim().length === 0
+      ) {
+        continue;
+      }
+      out[key] = value;
     }
     return { kind: "form", value: out };
   }
@@ -211,11 +221,13 @@ export function rateLimitMessages(scope: RateLimitScope): {
         messageEn: "Global hourly submission circuit breaker reached. Please try again later.",
       };
     case "post_ip_hourly":
+    case "internal_post_user_hourly":
       return {
         messageZh: "当前来源提交请求过于频繁，请稍后再试。",
         messageEn: "Too many submission requests. Please try again later.",
       };
     case "post_global_hourly":
+    case "internal_post_global_hourly":
       return {
         messageZh: "当前全站提交请求过于频繁，已触发流量保护，请稍后再试。",
         messageEn: "Global submission request rate limit reached. Please try again later.",
@@ -273,7 +285,11 @@ function sendSubmissionError(
 async function readAndParsePublicBody(
   req: IncomingMessage,
   res: ServerResponse,
-): Promise<NonNullable<ReturnType<typeof parseRequestPayload>> | undefined> {
+): Promise<
+  | { readonly kind: "form"; readonly value: Record<string, unknown> }
+  | { readonly kind: "json"; readonly value: unknown }
+  | undefined
+> {
   const bodyRead = await readBoundedRequestBody(req, MAX_SUBMISSION_BODY_BYTES);
   if (!bodyRead.ok) {
     if (bodyRead.reason === "too_large") {
@@ -316,6 +332,17 @@ async function readAndParsePublicBody(
       code: "UNSUPPORTED_MEDIA_TYPE",
       messageZh: "仅支持 JSON 或表单格式提交。",
       messageEn: "Unsupported Content-Type; use application/json or form-urlencoded.",
+    });
+    return undefined;
+  }
+  if (parsedBody.kind === "forbidden_key") {
+    sendSubmissionError(req, res, 400, "zh", {
+      code: "INVALID_FIELDS",
+      error: "Forbidden prototype-pollution key.",
+      messageZh: "请求包含非法保留字段名。",
+      messageEn: "Forbidden prototype-pollution key.",
+      fieldErrors: Object.create(null),
+      formErrors: ["Forbidden prototype-pollution key (__proto__, constructor, prototype)."],
     });
     return undefined;
   }
