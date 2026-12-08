@@ -2,10 +2,11 @@
 import { readStringOr } from "@pob4agents/core";
 import type { DiagnoseFinding, UnsupportedModsAudit } from "@pob4agents/schema";
 import { readRecord, readRecordArray } from "../worker_adapter.js";
+import { normalizeGemLookupKey } from "./quality_breakpoints.js";
 
-export type Patch10MigrationStatus = "deleted_on_login" | "converted" | "unobtainable" | "reworked";
+type Patch10MigrationStatus = "deleted_on_login" | "converted" | "unobtainable" | "reworked";
 
-export interface Patch10GemMigrationSpec {
+interface Patch10GemMigrationSpec {
   readonly status: Patch10MigrationStatus;
   readonly code:
     | "patch_1_0_volatility_removed"
@@ -19,11 +20,6 @@ export interface Patch10GemMigrationSpec {
 
 const VOLATILITY_WORD_RE = /\bvolatility\b/i;
 const VOLATILITY_VAR_RE = /volatility/i;
-
-function normalizeGemLookupName(raw: string): string {
-  const collapsed = raw.trim().toLowerCase().replace(/\s+/g, " ");
-  return collapsed.endsWith(" support") ? collapsed.slice(0, -" support".length).trim() : collapsed;
-}
 
 const DELETED_VOLATILITY_SPEC: Patch10GemMigrationSpec = {
   status: "deleted_on_login",
@@ -208,7 +204,7 @@ export function buildPatch10MigrationFindings(
       if (gemName.length === 0) {
         continue;
       }
-      const norm = normalizeGemLookupName(gemName);
+      const norm = normalizeGemLookupKey(gemName);
       const spec = PATCH_1_0_MIGRATION_GEMS.get(norm);
       if (spec === undefined) {
         continue;
@@ -273,22 +269,30 @@ export function buildPatch10MigrationFindings(
             status: "deleted_on_login",
           },
         });
-      } else if (
-        varName === "customMods" &&
-        typeof val === "string" &&
-        VOLATILITY_WORD_RE.test(val)
-      ) {
-        pushUnique("cfg_vol:customMods", {
-          category: "patch_1_0_migration",
-          severity: "warning",
-          code: "patch_1_0_volatility_removed",
-          message: `[PoE2 1.0 迁移提示] Configuration \`customMods\` 含 1.0 已移除的 Volatility 词条：${DELETED_VOLATILITY_SPEC.note}`,
-          details: {
-            source: "custom_mods",
-            varName: "customMods",
-            status: "deleted_on_login",
-          },
-        });
+      } else if (varName === "customMods" && typeof val === "string") {
+        const hasActiveVolatility = val
+          .split(/\r?\n/)
+          .map((ln) => ln.trim())
+          .some(
+            (ln) =>
+              ln.length > 0 &&
+              !ln.startsWith("#") &&
+              !ln.startsWith("//") &&
+              VOLATILITY_WORD_RE.test(ln),
+          );
+        if (hasActiveVolatility) {
+          pushUnique("cfg_vol:customMods", {
+            category: "patch_1_0_migration",
+            severity: "warning",
+            code: "patch_1_0_volatility_removed",
+            message: `[PoE2 1.0 迁移提示] Configuration \`customMods\` 含 1.0 已移除的 Volatility 词条：${DELETED_VOLATILITY_SPEC.note}`,
+            details: {
+              source: "custom_mods",
+              varName: "customMods",
+              status: "deleted_on_login",
+            },
+          });
+        }
       }
     };
 

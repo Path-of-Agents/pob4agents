@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeRegExp } from "@pob4agents/core";
 import type { RedTextModEntry, RedTextNativeConfigHint } from "@pob4agents/schema";
+import { stripLeadingModTags } from "./red_text_rules.js";
 
 export interface NativeConfigOptionMeta {
   readonly var: string;
@@ -14,7 +15,12 @@ export interface NativeConfigOptionMeta {
   readonly mults: readonly string[];
 }
 
-const LEADING_TAGS_RE = /^(?:\{[^{}]*\}\s*)+/;
+const NON_PLAYER_SUBJECT_RE = /\b(?:enem(?:y|ies)|targets?|companions?|minions?|all(?:y|ies))\b/i;
+const ENEMY_VAR_TOKEN_RE = /(?:^enemy|Enemy)(?=[A-Z]|$)/;
+const ENEMY_LABEL_RE =
+  /\b(?:the\s+enemy|does\s+enemy|enemy\s+(?:has|is|on|in|affected|exited|entered|armour|base)|on\s+enemy)\b/i;
+const PLAYER_ONLY_LABEL_RE = /\b(?:are\s+you|do\s+you|have\s+you|on\s+you|your\s+hits)\b/i;
+const ENEMY_CONTEXT_RE = /\b(?:enem(?:y|ies)|targets?|foes?|monsters?|boss(?:es)?)\b/i;
 
 const GENERIC_PHRASE_WORDS: ReadonlySet<string> = new Set([
   "a",
@@ -182,22 +188,32 @@ const VERIFIED_PHRASING_BRIDGES: readonly PhrasingBridgeRule[] = [
   },
   {
     pattern:
-      /\b(?:when\s+you\s+(?:are\s+)?(?:on|at)|while\s+(?:you\s+are\s+)?(?:on|at)|when\s+on|counts?\s+as)\s+low\s+life\b|\byou\s+(?:are|count\s+as)\s+(?:on\s+)?low\s+life\b/i,
+      /\b(?:when|while)\s+you\s+(?:are\s+)?(?:on|at)\s+low\s+life\b|\byou\s+(?:are|count\s+as)\s+(?:on\s+)?low\s+life\b|\byou\s+are\s+hit\s+by\s+an\s+enemy\s+when\s+on\s+low\s+life\b/i,
+    vars: ["conditionLowLife"],
+  },
+  {
+    pattern: /\b(?:when\s+(?:on|at)|while\s+(?:on|at)|counts?\s+as)\s+low\s+life\b/i,
+    excludePattern: NON_PLAYER_SUBJECT_RE,
     vars: ["conditionLowLife"],
   },
   {
     pattern:
-      /\b(?:enemies?|targets?)\s+(?:that\s+are\s+)?(?:on|at)\s+low\s+life\b|\bagainst\s+(?:enemies?|targets?)\s+(?:on|at)\s+low\s+life\b|\blow\s+life\s+(?:enemies?|targets?)\b/i,
+      /\b(?:enem(?:y|ies)|targets?)\s+(?:that\s+are\s+)?(?:on|at|counts?\s+as)\s+low\s+life\b|\bagainst\s+(?:enem(?:y|ies)|targets?)\s+(?:on|at)\s+low\s+life\b|\blow\s+life\s+(?:enem(?:y|ies)|targets?)\b/i,
     vars: ["conditionEnemyLowLife"],
   },
   {
     pattern:
-      /\b(?:when\s+you\s+(?:are\s+)?(?:on|at)|while\s+(?:you\s+are\s+)?(?:on|at)|when\s+on|counts?\s+as)\s+full\s+life\b|\byou\s+(?:are|count\s+as)\s+(?:on\s+)?full\s+life\b/i,
+      /\b(?:when|while)\s+you\s+(?:are\s+)?(?:on|at)\s+full\s+life\b|\byou\s+(?:are|count\s+as)\s+(?:on\s+)?full\s+life\b|\byou\s+are\s+hit\s+by\s+an\s+enemy\s+when\s+on\s+full\s+life\b/i,
+    vars: ["conditionFullLife"],
+  },
+  {
+    pattern: /\b(?:when\s+(?:on|at)|while\s+(?:on|at)|counts?\s+as)\s+full\s+life\b/i,
+    excludePattern: NON_PLAYER_SUBJECT_RE,
     vars: ["conditionFullLife"],
   },
   {
     pattern:
-      /\b(?:enemies?|targets?)\s+(?:that\s+are\s+)?(?:on|at)\s+full\s+life\b|\bagainst\s+(?:enemies?|targets?)\s+(?:on|at)\s+full\s+life\b|\bfull\s+life\s+(?:enemies?|targets?)\b|\bopening\s+blows?\b/i,
+      /\b(?:enem(?:y|ies)|targets?)\s+(?:that\s+are\s+)?(?:on|at|counts?\s+as)\s+full\s+life\b|\bagainst\s+(?:enem(?:y|ies)|targets?)\s+(?:on|at)\s+full\s+life\b|\bfull\s+life\s+(?:enem(?:y|ies)|targets?)\b|\bopening\s+blows?\b/i,
     vars: ["conditionEnemyFullLife"],
   },
   {
@@ -214,7 +230,14 @@ const VERIFIED_PHRASING_BRIDGES: readonly PhrasingBridgeRule[] = [
   },
   {
     pattern: /\bconsecrated\s+ground\b/i,
-    vars: ["conditionOnConsecratedGround", "conditionEnemyOnConsecratedGround"],
+    excludePattern: /\b(?:enem(?:y|ies)|targets?)\s+(?:are\s+)?on\s+consecrated\s+ground\b/i,
+    vars: ["conditionOnConsecratedGround"],
+  },
+  {
+    pattern: /\bconsecrated\s+ground\b/i,
+    requirePresence: ENEMY_CONTEXT_RE,
+    excludePattern: /\b(?:(?:while|when)\s+)?you\s+are\s+on\s+consecrated\s+ground\b/i,
+    vars: ["conditionEnemyOnConsecratedGround"],
   },
   {
     pattern: /\bcovered\s+in\s+ash\b/i,
@@ -263,7 +286,7 @@ const VERIFIED_PHRASING_BRIDGES: readonly PhrasingBridgeRule[] = [
   },
   {
     pattern:
-      /\b(?:infusion\s+consumed|consume(?:s|d)?\s+(?:an?\s+)?(?:cold|fire|lightning|elemental)?\s*infusion)\b/i,
+      /\b(?:infusion\s+consumed|consume[sd]?\s+(?:an?\s+)?(?:(?:cold|fire|lightning|elemental)\s+)?infusion)\b/i,
     vars: ["conditionInfusionConsumedRecently"],
   },
   {
@@ -321,7 +344,7 @@ const VERIFIED_PHRASING_BRIDGES: readonly PhrasingBridgeRule[] = [
   },
   {
     pattern:
-      /\b(?:per\s+(?:active|summoned)\s+totem|while\s+you\s+have\s+a\s+totem|summoned\s+a?\s*totem\s+recently)\b/i,
+      /\b(?:per\s+(?:active|summoned)\s+totem|while\s+you\s+have\s+a\s+totem|summoned\s+(?:a\s+)?totem\s+recently)\b/i,
     vars: ["conditionHaveTotem", "TotemsSummoned", "conditionSummonedTotemRecently"],
   },
   {
@@ -361,6 +384,14 @@ function isDistinctivePhrase(phrase: string): boolean {
   return words.length === 1 && meaningful.length === 1 && (meaningful[0]?.length ?? 0) >= 9;
 }
 
+function isEnemyTargetedOption(opt: NativeConfigOptionMeta): boolean {
+  return ENEMY_VAR_TOKEN_RE.test(opt.var) || ENEMY_LABEL_RE.test(opt.label);
+}
+
+function isPlayerOnlyOption(opt: NativeConfigOptionMeta): boolean {
+  return !isEnemyTargetedOption(opt) && PLAYER_ONLY_LABEL_RE.test(opt.label);
+}
+
 function containsWholePhrase(haystackLower: string, phrase: string): boolean {
   const norm = phrase.trim().toLowerCase();
   if (norm.length < 4 || !haystackLower.includes(norm)) {
@@ -368,6 +399,45 @@ function containsWholePhrase(haystackLower: string, phrase: string): boolean {
   }
   const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(norm)}(?![a-z0-9])`, "i");
   return re.test(haystackLower);
+}
+
+function matchesDynamicPhraseForScope(
+  haystackLower: string,
+  phrase: string,
+  enemyTargeted: boolean,
+  playerOnly: boolean,
+  hasEnemyContext: boolean,
+): boolean {
+  if (!containsWholePhrase(haystackLower, phrase)) {
+    return false;
+  }
+  const escaped = escapeRegExp(phrase.trim().toLowerCase());
+  if (enemyTargeted) {
+    if (!hasEnemyContext) {
+      return false;
+    }
+    const playerClauseRe = new RegExp(`\\byou (?:are|have) ${escaped}(?![a-z0-9])`, "i");
+    const nonPlayerClauseRe = new RegExp(
+      `(?<!\\byou are )(?<!\\byou have )(?<![a-z0-9])${escaped}(?![a-z0-9])`,
+      "i",
+    );
+    if (playerClauseRe.test(haystackLower) && !nonPlayerClauseRe.test(haystackLower)) {
+      return false;
+    }
+  } else if (playerOnly) {
+    const enemyClauseRe = new RegExp(
+      `\\b(?:enem(?:y|ies)|targets?|companions?|minions?|all(?:y|ies)) (?:are )?${escaped}(?![a-z0-9])`,
+      "i",
+    );
+    const nonEnemyClauseRe = new RegExp(
+      `(?<!\\benemies )(?<!\\benemy )(?<!\\benemies are )(?<!\\benemy is )(?<!\\btargets )(?<!\\btarget )(?<![a-z0-9])${escaped}(?![a-z0-9])`,
+      "i",
+    );
+    if (enemyClauseRe.test(haystackLower) && !nonEnemyClauseRe.test(haystackLower)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function buildConfigHintNote(meta: NativeConfigOptionMeta, visible: boolean | undefined): string {
@@ -394,13 +464,14 @@ export function matchRedTextToNativeConfigHints(
   }
 
   const allLines = entry.lines !== undefined && entry.lines.length > 0 ? entry.lines : [entry.line];
-  const cleanedLines = allLines.map((ln) => ln.trim().replace(LEADING_TAGS_RE, "").trim());
+  const cleanedLines = allLines.map((ln) => stripLeadingModTags(ln));
   const sourceShort = entry.sourceName.includes(":")
     ? entry.sourceName.split(":").slice(1).join(":").trim() || entry.sourceName
     : entry.sourceName;
   const searchText = `${sourceShort}\n${cleanedLines.join("\n")}`;
-  const searchLower = searchText.toLowerCase();
+  const searchLower = searchText.toLowerCase().replace(/[ \t]+/g, " ");
   const sourceLower = sourceShort.toLowerCase();
+  const hasEnemyContext = ENEMY_CONTEXT_RE.test(searchText);
 
   const matchedVars = new Map<string, number>();
   const addMatch = (varName: string, score: number): void => {
@@ -432,6 +503,8 @@ export function matchRedTextToNativeConfigHints(
   // 2. Dynamic anchor discovery directly from parsed ConfigOptions.lua (1.0 forward-compatible)
   for (const opt of catalog) {
     const isVisible = visibleByVar?.get(opt.var) === true;
+    const enemyTargeted = isEnemyTargetedOption(opt);
+    const playerOnly = isPlayerOnlyOption(opt);
     for (const nodeName of opt.nodes) {
       if (nodeName.length >= 4 && containsWholePhrase(sourceLower, nodeName)) {
         addMatch(opt.var, isVisible ? 130 : 110);
@@ -448,12 +521,30 @@ export function matchRedTextToNativeConfigHints(
     }
     for (const rawAnchor of [...opt.flags, ...opt.conditions, ...opt.mults]) {
       const phrase = splitCamelToPhrase(rawAnchor);
-      if (isDistinctivePhrase(phrase) && containsWholePhrase(searchLower, phrase)) {
+      if (
+        isDistinctivePhrase(phrase) &&
+        matchesDynamicPhraseForScope(
+          searchLower,
+          phrase,
+          enemyTargeted,
+          playerOnly,
+          hasEnemyContext,
+        )
+      ) {
         addMatch(opt.var, isVisible ? 95 : 80);
       }
     }
     const varPhrase = splitCamelToPhrase(opt.var);
-    if (isDistinctivePhrase(varPhrase) && containsWholePhrase(searchLower, varPhrase)) {
+    if (
+      isDistinctivePhrase(varPhrase) &&
+      matchesDynamicPhraseForScope(
+        searchLower,
+        varPhrase,
+        enemyTargeted,
+        playerOnly,
+        hasEnemyContext,
+      )
+    ) {
       addMatch(opt.var, isVisible ? 90 : 75);
     }
   }

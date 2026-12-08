@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readBooleanOr, readOptionalBoolean, readStringOr } from "@pob4agents/core";
 import { readInteger, readRecordArray, readStringArray } from "../worker_adapter.js";
+import { stripLeadingModTags } from "./red_text_rules.js";
 
 const CHARM_SLOT_RE = /^(?:charm\s*[1-6]|护符\s*[1-6]|護符\s*[1-6])$/i;
 
@@ -88,14 +89,13 @@ export function shouldKeepCharmRedTextLine(
   if (readStringOr(item, "rarity").trim().toUpperCase() === "UNIQUE") {
     return true;
   }
-  return CHARM_KEEP_MECHANIC_RE.test(stripTags(line));
+  return CHARM_KEEP_MECHANIC_RE.test(stripLeadingModTags(line));
 }
 
 const REVERIE_CONSTANT_FLASK_RE =
   /non-unique\s+life\s+flasks\s+apply\s+their\s+effects\s+constantly/i;
 const REVERIE_COMPANION_LINE_RE =
   /(?:^cannot\s+use\s+life\s+flasks$|(?:^|\s)\d{1,3}%\s+less\s+life\s+flask\s+recovery\b|recovery\s+from\s+life\s+flasks\s+cannot\s+be\s+instant|recovery\s+from\s+your\s+life\s+flasks\s+cannot\s+be\s+applied\s+to\s+anything\s+other\s+than\s+you)/i;
-const LEADING_TAGS_RE = /^(?:\{[^{}]*\}\s*)+/;
 
 export const REVERIE_COMBO_IMPACT_SUMMARY =
   "组合联动机制（Reverie 常驻生命药剂）：牺牲手动喝药与部分药剂回复量（该 % less Life Flask Recovery 未被 PoB2 建模），换取非暗金生命药剂效果常驻生效（与 Herbalism 等药剂回复加成联动提供常驻生命回复）；属收益与代价并存的机制置换，不可单向判为纯负面或面板纯虚高。";
@@ -110,10 +110,6 @@ export interface SemanticComboMatch {
 export interface ItemSemanticComboIndex {
   readonly primaryByIndex: ReadonlyMap<number, SemanticComboMatch>;
   readonly skipIndices: ReadonlySet<number>;
-}
-
-function stripTags(line: string): string {
-  return line.trim().replace(LEADING_TAGS_RE, "").trim();
 }
 
 /**
@@ -138,7 +134,7 @@ export function buildItemSemanticComboIndex(
     if (rawLine.length === 0) {
       continue;
     }
-    const clean = stripTags(rawLine);
+    const clean = stripLeadingModTags(rawLine);
     const isAnchor = REVERIE_CONSTANT_FLASK_RE.test(clean);
     const isCompanion = !isAnchor && REVERIE_COMPANION_LINE_RE.test(clean);
     if (!isAnchor && !isCompanion) {

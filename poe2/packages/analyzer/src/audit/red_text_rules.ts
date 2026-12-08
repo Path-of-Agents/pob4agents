@@ -63,7 +63,7 @@ export function normalizeRedTextLine(line: string): string {
   return line.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-function stripLeadingModTags(line: string): string {
+export function stripLeadingModTags(line: string): string {
   return line.trim().replace(LEADING_MOD_TAGS_RE, "").trim();
 }
 
