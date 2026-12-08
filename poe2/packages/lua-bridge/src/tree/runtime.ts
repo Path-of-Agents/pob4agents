@@ -3,20 +3,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  compareTreeVersions,
   extractLuaTableBody,
+  luaTopLevelFields,
+  matchingBraceEnd,
   ownValue,
   parseLuaIntTable,
+  parseTreeVersionTuple,
   splitTopLevelLuaEntries,
+  stripLuaComments,
 } from "@pob4agents/core";
 import { resolveGameDir } from "../engine_command.js";
 import { readTreeLuaNodes } from "./nodes.js";
 
-const TREE_DIR_VER_RE = /^(\d+)_(\d+)$/;
 const LUA_INT_ID_RE = /(?:\[\s*"integerId"\s*\]|\bintegerId\b)\s*=\s*(\d+)/;
-const LUA_USE_CONFIG_RE = /(?:\[\s*"useConfig"\s*\]|\buseConfig\b)\s*=\s*true\b/;
+const LUA_USE_CONFIG_RE = /(?:\[\s*"[uU]seConfig"\s*\]|\b[uU]seConfig\b)\s*=\s*true\b/;
 const LUA_OPTIONS_RE = /(?:\[\s*"Options"\s*\]|\bOptions\b)\s*=\s*\{/;
 const LUA_QUEST_ACT_RE = /(?:\[\s*"Act"\s*\]|\bAct\b)\s*=\s*(?:"([^"]*)"|(\d+))/;
 const LUA_RESPEC_TABLE_RE = /\bgoldRespecPrices\s*=\s*\{/;
+const LUA_RETURN_BRACE_RE = /\breturn\s*\{/;
+const LUA_ASSIGNED_STRING_VALUE_RE =
+  /=\s*(?:\[(=*)\[[\s\S]*?\]\1\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')/g;
+const MAX_QUEST_TABLE_DEPTH = 16;
 
 const FIELD_STR_RE: Readonly<Record<string, RegExp>> = {
   name: /(?:\[\s*"name"\s*\]|\bname\b)\s*=\s*"([^"]*)"/,
@@ -227,40 +235,78 @@ export function parseGoldRespecPricesFromLua(miscLuaText: string): Map<number, n
   return parseLuaIntTable(miscLuaText.slice(start + 1, endIdx));
 }
 
+function stripAssignedStringValues(luaFields: string): string {
+  return luaFields.replace(LUA_ASSIGNED_STRING_VALUE_RE, '=""');
+}
+
+function collectQuestRewardKeys(
+  tableBody: string,
+  depth: number,
+  booleanKeys: string[],
+  optionKeys: string[],
+  seenBoolean: Set<string>,
+  seenOption: Set<string>,
+): void {
+  if (depth > MAX_QUEST_TABLE_DEPTH) {
+    return;
+  }
+  for (const entry of splitTopLevelLuaEntries(tableBody)) {
+    const ownFields = luaTopLevelFields(entry);
+    const ownFlags = stripAssignedStringValues(ownFields);
+    if (LUA_USE_CONFIG_RE.test(ownFlags)) {
+      const actMatch = LUA_QUEST_ACT_RE.exec(ownFields);
+      const descVal = matchStrField(ownFields, "Description");
+      const infoVal = matchStrField(ownFields, "Info");
+      const typeVal = matchStrField(ownFields, "Type");
+      const areaVal = matchStrField(ownFields, "Area");
+      const actVal = (actMatch?.[1] ?? actMatch?.[2] ?? "").trim();
+      let qKey = "";
+      if (descVal && areaVal && infoVal) {
+        // Exact PoB2 Modules/ConfigOptions.lua:72 formula: "quest" .. Description .. Area .. Info
+        qKey = `quest${descVal}${areaVal}${infoVal}`;
+      } else if (actVal && typeVal && areaVal) {
+        qKey = `questAct${actVal}${typeVal}${areaVal}`;
+      }
+      if (qKey) {
+        if (LUA_OPTIONS_RE.test(ownFlags)) {
+          if (!seenOption.has(qKey)) {
+            seenOption.add(qKey);
+            optionKeys.push(qKey);
+          }
+        } else if (!seenBoolean.has(qKey)) {
+          seenBoolean.add(qKey);
+          booleanKeys.push(qKey);
+        }
+      }
+      continue;
+    }
+    if (entry.includes("{")) {
+      collectQuestRewardKeys(entry, depth + 1, booleanKeys, optionKeys, seenBoolean, seenOption);
+    }
+  }
+}
+
 export function parseQuestRewardKeysFromLua(questLuaText: string): QuestRewardKeys {
-  const retIdx = questLuaText.indexOf("return");
-  const braceIdx = questLuaText.indexOf("{", Math.max(retIdx, 0));
+  const cleaned = stripLuaComments(questLuaText);
+  const retMatch = LUA_RETURN_BRACE_RE.exec(cleaned);
+  const braceIdx =
+    retMatch !== null ? retMatch.index + retMatch[0].length - 1 : cleaned.indexOf("{");
   if (braceIdx < 0) {
     return { booleanKeys: [], optionKeys: [] };
   }
+  const endIdx = matchingBraceEnd(cleaned, braceIdx);
+  const rootBody =
+    endIdx > braceIdx ? cleaned.slice(braceIdx + 1, endIdx) : cleaned.slice(braceIdx + 1);
   const booleanKeys: string[] = [];
   const optionKeys: string[] = [];
-  for (const entry of splitTopLevelLuaEntries(questLuaText.slice(braceIdx + 1))) {
-    if (!LUA_USE_CONFIG_RE.test(entry)) {
-      continue;
-    }
-    const actMatch = LUA_QUEST_ACT_RE.exec(entry);
-    const descVal = matchStrField(entry, "Description");
-    const infoVal = matchStrField(entry, "Info");
-    const typeVal = matchStrField(entry, "Type");
-    const areaVal = matchStrField(entry, "Area");
-    const actVal = (actMatch?.[1] ?? actMatch?.[2] ?? "").trim();
-    let qKey = "";
-    if (descVal && areaVal && infoVal) {
-      // Exact PoB2 Modules/ConfigOptions.lua:72 formula: "quest" .. Description .. Area .. Info
-      qKey = `quest${descVal}${areaVal}${infoVal}`;
-    } else if (actVal && typeVal && areaVal) {
-      qKey = `questAct${actVal}${typeVal}${areaVal}`;
-    }
-    if (!qKey) {
-      continue;
-    }
-    if (LUA_OPTIONS_RE.test(entry)) {
-      optionKeys.push(qKey);
-    } else {
-      booleanKeys.push(qKey);
-    }
-  }
+  collectQuestRewardKeys(
+    rootBody,
+    0,
+    booleanKeys,
+    optionKeys,
+    new Set<string>(),
+    new Set<string>(),
+  );
   return { booleanKeys, optionKeys };
 }
 
@@ -395,26 +441,24 @@ export function findTreeLua(
   } catch {
     return null;
   }
-  let best: { major: number; minor: number; loc: TreeLuaLocation } | null = null;
+  let best: TreeLuaLocation | null = null;
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-    const verMatch = TREE_DIR_VER_RE.exec(entry.name);
-    if (!verMatch?.[1] || !verMatch[2]) {
+    if (
+      !entry.isDirectory() ||
+      entry.name.trim() !== entry.name ||
+      parseTreeVersionTuple(entry.name) === null
+    ) {
       continue;
     }
     const luaPath = path.join(tdRoot, entry.name, "tree.lua");
     if (!fs.existsSync(luaPath)) {
       continue;
     }
-    const major = Number.parseInt(verMatch[1], 10);
-    const minor = Number.parseInt(verMatch[2], 10);
-    if (best === null || major > best.major || (major === best.major && minor > best.minor)) {
-      best = { major, minor, loc: { version: entry.name, filePath: luaPath } };
+    if (best === null || compareTreeVersions(entry.name, best.version) > 0) {
+      best = { version: entry.name, filePath: luaPath };
     }
   }
-  return best?.loc ?? null;
+  return best;
 }
 
 export function discoverLatestTreeVersion(engineDir: string, defaultVersion = "0_5"): string {

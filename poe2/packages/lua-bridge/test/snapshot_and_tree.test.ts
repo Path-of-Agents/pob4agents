@@ -24,7 +24,7 @@ import {
   statDrift,
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
-import { parseTreeGrantedSkillsFromLua } from "../src/tree/runtime.js";
+import { parseQuestRewardKeysFromLua, parseTreeGrantedSkillsFromLua } from "../src/tree/runtime.js";
 
 interface MockBuildState {
   level: number;
@@ -554,5 +554,94 @@ ${jewelLines}
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("orders suffixed tree versions deterministically when discovering TreeData directories", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-suffix-"));
+    try {
+      const makeTree = (dirName: string): void => {
+        const dir = path.join(tmpDir, "PoE2", "TreeData", dirName);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "tree.lua"), "return { nodes = {} }\n", "utf8");
+      };
+      makeTree("0_5");
+      makeTree("1_0_beta");
+      makeTree("Legion");
+      assert.equal(discoverLatestTreeVersion(tmpDir), "1_0_beta");
+
+      makeTree("1_0_rc1");
+      assert.equal(discoverLatestTreeVersion(tmpDir), "1_0_rc1");
+
+      makeTree("1_0");
+      assert.equal(discoverLatestTreeVersion(tmpDir), "1_0");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts quest reward keys from flat, nested Act tables, and comment/brace edge cases with deterministic dedup", () => {
+    const nestedQuestLua = `
+-- return { { ["Act"] = 99, ["Type"] = "Fake", ["Area"] = "Commented", ["useConfig"] = true } }
+--[[
+  { ["Description"] = "Act 9", ["Area"] = "BlockComment", ["Info"] = "Skip", ["UseConfig"] = true }
+]]
+return {
+  -- Flat 0.5.5 entry
+  {
+    ["Act"] = 1,
+    ["Description"] = "Act 1",
+    ["Area"] = "Clearfell",
+    ["Info"] = "Beira",
+    ["Stat"] = "Grants {cold} -- not a comment; useConfig = true",
+    ["useConfig"] = true,
+  },
+  -- Disabled entry whose string mentions useConfig = true and Options = {
+  {
+    ["Act"] = 1,
+    ["Description"] = "Act 1",
+    ["Area"] = "Hunting Grounds",
+    ["Info"] = "Crowbell",
+    ["Stat"] = "Tooltip mentions useConfig = true and Options = { none }",
+    ["useConfig"] = false,
+  },
+  -- Nested Act 5 / sub-group layout for 1.0
+  ["Act 5"] = {
+    {
+      ["Act"] = 5,
+      ["Description"] = "Act 5",
+      ["Area"] = "Oriath Docks",
+      ["Info"] = "Boss",
+      ["UseConfig"] = true,
+    },
+    ["Optional"] = {
+      {
+        ["Act"] = 5,
+        ["Description"] = "Act 5",
+        ["Area"] = "Sunken Vault",
+        ["Info"] = "Altar",
+        ["Options"] = {
+          "Choice {A} }",
+          "Choice {B} {",
+        },
+        ["UseConfig"] = true,
+      },
+      -- Duplicate of Act 1 Beira to verify dedup preserves first-seen order
+      {
+        ["Act"] = 1,
+        ["Description"] = "Act 1",
+        ["Area"] = "Clearfell",
+        ["Info"] = "Beira",
+        ["useConfig"] = true,
+      },
+    },
+  },
+}
+`;
+    const parsed = parseQuestRewardKeysFromLua(nestedQuestLua);
+    assert.deepEqual(parsed.booleanKeys, [
+      "questAct 1ClearfellBeira",
+      "questAct 5Oriath DocksBoss",
+    ]);
+    assert.deepEqual(parsed.optionKeys, ["questAct 5Sunken VaultAltar"]);
   });
 });

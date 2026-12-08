@@ -92,7 +92,7 @@ export const POE2_FALLBACK_CLASS_NAMES: Readonly<Record<number, string>> = {
   11: "Druid",
 } as const;
 
-const TREE_DIR_VER_RE = /^(\d+)_(\d+)$/;
+const TREE_DIR_VER_RE = /^(\d+)_(\d+)(?:_([a-z0-9]+))?$/i;
 const LUA_CLASS_HEADER_RE = /(?:\[\s*"name"\s*\]|\bname)\s*=\s*"([^"]+)"/;
 const LUA_INT_ID_RE = /(?:\[\s*"integerId"\s*\]|\bintegerId)\s*=\s*(\d+)/;
 const LUA_NODE_ENTRY_RE = /(?:\[\s*(\d+)\s*\]|\[\s*"(\d+)"\s*\])\s*=\s*$/;
@@ -101,17 +101,38 @@ const LUA_CLASS_START_RE = /(?:\[\s*"classStartIndex"\s*\]|\bclassStartIndex)\s*
 const LUA_ASC_START_RE = /(?:\[\s*"isAscendancyStart"\s*\]|\bisAscendancyStart)\s*=\s*true\b/;
 const LUA_SKILL_ID_RE = /(?:\[\s*"skill"\s*\]|\bskill)\s*=\s*(\d+)/;
 
-export function parseTreeVersionTuple(version: string): readonly [number, number] | null {
+interface ParsedTreeVersion {
+  readonly major: number;
+  readonly minor: number;
+  readonly suffix: string | null;
+}
+
+function parseTreeVersion(version: string): ParsedTreeVersion | null {
   const match = TREE_DIR_VER_RE.exec(version.trim());
   if (match === null || match[1] === undefined || match[2] === undefined) {
     return null;
   }
-  return [Number.parseInt(match[1], 10), Number.parseInt(match[2], 10)] as const;
+  const major = Number.parseInt(match[1], 10);
+  const minor = Number.parseInt(match[2], 10);
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor)) {
+    return null;
+  }
+  const rawSuffix = match[3];
+  return {
+    major,
+    minor,
+    suffix: rawSuffix !== undefined ? rawSuffix.toLowerCase() : null,
+  };
+}
+
+export function parseTreeVersionTuple(version: string): readonly [number, number] | null {
+  const parsed = parseTreeVersion(version);
+  return parsed === null ? null : ([parsed.major, parsed.minor] as const);
 }
 
 export function compareTreeVersions(a: string, b: string): number {
-  const pa = parseTreeVersionTuple(a);
-  const pb = parseTreeVersionTuple(b);
+  const pa = parseTreeVersion(a);
+  const pb = parseTreeVersion(b);
   if (pa === null && pb === null) {
     return 0;
   }
@@ -121,13 +142,22 @@ export function compareTreeVersions(a: string, b: string): number {
   if (pb === null) {
     return 1;
   }
-  if (pa[0] !== pb[0]) {
-    return pa[0] < pb[0] ? -1 : 1;
+  if (pa.major !== pb.major) {
+    return pa.major < pb.major ? -1 : 1;
   }
-  if (pa[1] !== pb[1]) {
-    return pa[1] < pb[1] ? -1 : 1;
+  if (pa.minor !== pb.minor) {
+    return pa.minor < pb.minor ? -1 : 1;
   }
-  return 0;
+  if (pa.suffix === pb.suffix) {
+    return 0;
+  }
+  if (pa.suffix === null) {
+    return 1;
+  }
+  if (pb.suffix === null) {
+    return -1;
+  }
+  return pa.suffix < pb.suffix ? -1 : 1;
 }
 
 export function selectLatestTreeVersion(

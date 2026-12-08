@@ -13,6 +13,7 @@ import {
   checkInlineInputGuard,
   checkInput,
   checkPoe1BaseHallucination,
+  compareTreeVersions,
   countCodepoints,
   DOMAIN_GUARDRAIL_RULES,
   detectStaleBase,
@@ -31,6 +32,7 @@ import {
   parseClassesFromTreeLua,
   parseFactCards,
   parseJewelSocketsFromTreeLua,
+  parseTreeVersionTuple,
   queryFactCards,
   redactJsonValue,
   redactSecrets,
@@ -72,7 +74,20 @@ return {
     assert.equal(byName.get("shadow"), 12);
     assert.equal(byName.get("constructor"), undefined);
     assert.deepEqual(parseJewelSocketsFromTreeLua(mockTreeLua), [1001, 2002]);
-    assert.equal(selectLatestTreeVersion(["0_4", "0_5", "1_0", "invalid"]), "1_0");
+    assert.deepEqual(parseTreeVersionTuple("1_0_beta"), [1, 0]);
+    assert.deepEqual(parseTreeVersionTuple("0_5"), [0, 5]);
+    assert.equal(parseTreeVersionTuple("1_0_bad_extra"), null);
+    assert.equal(compareTreeVersions("1_0", "1_0_rc1"), 1);
+    assert.equal(compareTreeVersions("1_0_rc1", "1_0_beta"), 1);
+    assert.equal(compareTreeVersions("1_0_beta", "0_5"), 1);
+    assert.equal(compareTreeVersions("0_5", "0_5_pre"), 1);
+    assert.equal(compareTreeVersions("1_0_beta", "1_0_beta"), 0);
+    assert.equal(
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0_rc1", "invalid"]),
+      "1_0_rc1",
+    );
+    assert.equal(selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0", "1_0_rc1"]), "1_0");
+    assert.equal(selectLatestTreeVersion(["0_5_pre", "0_5"]), "0_5");
     assert.equal(selectLatestTreeVersion([]), "0_5");
   });
 
