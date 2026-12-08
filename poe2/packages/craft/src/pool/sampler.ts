@@ -15,7 +15,11 @@ import {
   hasFracturedMod,
   withFracturedMod,
 } from "../rules/state_helpers.js";
-import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
+import {
+  CRAFT_VERSION_RULES,
+  isModFracturable,
+  leverAppliesFracturedMod,
+} from "../rules/version_rules.js";
 import type { AffixSide, CraftingState, ModEntry } from "../types.js";
 import type { PoolActionHost } from "./actions.js";
 import { parseOmens } from "./outcomes.js";
@@ -185,7 +189,12 @@ export function sampleTransitionImpl(
       const idx = rem[rng.nextInt(rem.length)];
       if (idx !== undefined) nxt.mods.splice(idx, 1);
       if (!forced.families.some((f) => blockedFamiliesOf(nxt).has(f))) {
-        nxt.mods.push(craftingModFromEntry(forced, { isCrafted: !isMark }));
+        nxt.mods.push(
+          craftingModFromEntry(forced, {
+            isCrafted: !isMark,
+            fractured: leverAppliesFracturedMod(lever.name),
+          }),
+        );
       }
     }
     return nxt;

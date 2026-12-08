@@ -435,6 +435,10 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.fractureMinMods, 4);
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods, 4);
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.desecratedFracturable, false);
+    assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.onItemHardCap, 50);
+    assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.previousHardCap, 40);
+    assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.breachEssenceFracturedMaxQualityBonus, 20);
+    assert.equal(CRAFT_VERSION_RULES.patch10Notes.benchNameEn, "Forgemaster's Bench");
     assert.equal(CRAFT_VERSION_RULES.patch10Notes.benchNameZh, "锻造大师工作台");
     assert.equal(CRAFT_VERSION_RULES.boneMaxItemLevels.gnawed, 64);
     assert.deepEqual(selectBoneTierForIlvl(35, "Jawbone"), {
@@ -452,8 +456,12 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
       "omen_of_homogenising_coronation",
       "omen_of_recombination",
       "recombinator",
+      "omen_of_chaotic_rarity",
+      "omen_of_chaotic_quantity",
+      "omen_of_chaotic_monsters",
+      "omen_of_chaotic_effectiveness",
     ]) {
-      assert.ok(CRAFT_VERSION_RULES.disabledLegacyCurrencies[removedId] !== undefined);
+      assert.ok(CRAFT_VERSION_RULES.disabledLegacyCurrencies[removedId] !== undefined, removedId);
     }
     assert.equal(engine.resolveLever("Greater Orb of Transmutation").minModLevelFloor, 55);
     assert.equal(engine.resolveLever("Perfect Orb of Transmutation").minModLevelFloor, 70);
@@ -563,27 +571,109 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
     }
   });
 
-  it("surfaces PoE2 1.0 alloy, solvent, CN lever alias, and Forgemaster's Bench wording", () => {
+  it("aligns PoE2 1.0 Flux names, alloys, Essence of the Breach, Liquid Contempt, removed Ritual Omens, and Forgemaster's Bench wording", () => {
     assert.equal(engine.resolveLever("破溃宝珠").name, "Fracturing Orb");
     assert.equal(engine.resolveLever("天界合金").name, "Celestial Alloy");
     assert.equal(engine.resolveLever("迅捷合金").name, "Swift Alloy");
+    assert.equal(engine.resolveLever("Swift Allow").name, "Swift Alloy");
+    assert.equal(engine.resolveLever("裂隙精华").name, "Essence of the Breach");
 
-    for (const solvent of [
-      "Frigid Solvent",
-      "Blazing Solvent",
-      "Voltaic Solvent",
-      "Void Solvent",
+    for (const flux of [
+      "Chilling Flux",
+      "Blazing Flux",
+      "Crackling Flux",
+      "Void Flux",
       "冰寒溶剂",
+      "炽焰溶剂",
+      "雷霆溶剂",
+      "虚空溶剂",
     ]) {
       assert.throws(
-        () => engine.resolveLever(solvent),
+        () => engine.resolveLever(flux),
         (err: unknown) =>
           err instanceof AppError &&
           err.code === "POE2-INVALID-ARGS" &&
+          err.message.includes("Chilling / Blazing / Crackling / Void Flux") &&
           err.message.includes("1 条随机词缀"),
-        solvent,
+        flux,
       );
     }
+
+    // Mistranslated non-official Solvent names are rejected as plain unknown levers, not Fluxes
+    assert.throws(
+      () => engine.resolveLever("Frigid Solvent"),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Unknown PoE2 crafting lever"),
+    );
+
+    // 1.0 removed Ritual Omens are blocked with RemovedLeverError
+    for (const removedOmen of [
+      "Omen of Chaotic Rarity",
+      "Omen of Chaotic Quantity",
+      "Omen of Chaotic Monsters",
+      "Omen of Chaotic Effectiveness",
+    ]) {
+      assert.throws(() => engine.resolveLever(removedOmen), RemovedLeverError, removedOmen);
+    }
+
+    // Essence of the Breach applies +20% to Maximum Quality as a Fractured Modifier in 1.0
+    const ring = engine.resolveBase("Amethyst Ring");
+    const ringMod = engine.getModTiers("Rings", "normal")[0];
+    assert.ok(ringMod);
+    const ringRare = createCraftingState(ring, 82, {
+      rarity: "RARE",
+      mods: [craftingModFromEntry(ringMod)],
+    });
+    const breachLever = engine.resolveLever("Essence of the Breach");
+    const breachModId = breachLever.forcedMods.Rings;
+    assert.ok(breachModId);
+    const evBreach = engine.evaluateAction(
+      ringRare,
+      new Set([breachModId]),
+      "Essence of the Breach",
+    );
+    assert.match(evBreach.notes, /Essence of the Breach.*Fractured Modifier/);
+    const sampledBreach = engine.sampleTransition(
+      ringRare,
+      "Essence of the Breach",
+      [],
+      new Set([breachModId]),
+      Xorshift64Star.fromSeed(7),
+    );
+    const breachApplied = sampledBreach.mods.find((m) => m.modId === breachModId);
+    assert.ok(breachApplied !== undefined);
+    assert.equal(breachApplied.fractured, true);
+    assert.equal(breachApplied.isCrafted, true);
+
+    // Ancient Potent Liquid Contempt applies its Jewel +1 Prefix/Suffix mod as Fractured in 1.0
+    const tlRuby = engine.resolveBase("Time-Lost Ruby");
+    const tlMod = engine.getModTiers("Time-Lost_Ruby", "normal")[0];
+    assert.ok(tlMod);
+    const tlRare = createCraftingState(tlRuby, 82, {
+      rarity: "RARE",
+      mods: [craftingModFromEntry(tlMod)],
+    });
+    const contemptLever = engine.resolveLever("Ancient Potent Liquid Contempt");
+    const contemptModId = contemptLever.forcedMods["Time-Lost_Ruby"];
+    assert.ok(contemptModId);
+    const evContempt = engine.evaluateAction(
+      tlRare,
+      new Set([contemptModId]),
+      "Ancient Potent Liquid Contempt",
+    );
+    assert.match(evContempt.notes, /Ancient Potent Liquid Contempt.*Fractured Modifier/);
+    const sampledContempt = engine.sampleTransition(
+      tlRare,
+      "Ancient Potent Liquid Contempt",
+      [],
+      new Set([contemptModId]),
+      Xorshift64Star.fromSeed(11),
+    );
+    const contemptApplied = sampledContempt.mods.find((m) => m.modId === contemptModId);
+    assert.ok(contemptApplied !== undefined);
+    assert.equal(contemptApplied.fractured, true);
 
     const bow = engine.resolveBase("Warmonger Bow");
     const bowNormal = engine.getModTiers("Bows", "normal");
@@ -615,6 +705,6 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
     const sweet = computeIlvlSweetspot(engine, "Amethyst Ring", ["T3 Maximum Life"], {
       baselineIlvl: 84,
     });
-    assert.match(sweet.reforgeNote, /锻造大师工作台/);
+    assert.match(sweet.reforgeNote, /锻造大师工作台.*Forgemaster's Bench/);
   });
 });

@@ -61,7 +61,7 @@ const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
   [
     "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int",
     "armour evasion evasionrating energyshield ward spirit uniqueid rune charmslots requirements",
-    "requires catalyst catalystquality limitedto radius blockchance block 格挡几率 格擋機率",
+    "requires catalyst catalystquality limitedto radius blockchance chancetoblock block 格挡几率 格擋機率",
     "physicaldamage elementaldamage chaosdamage criticalhitchance attackspersecond weaponrange",
     "reloadtime trapthrowingtime duration charges uses usesremaining 物理伤害 元素伤害 混沌伤害",
     "护甲 闪避值 能量护盾 需求 等级 需求等级 需求等級 暴击几率 暴击率 暴擊機率 暴擊率",

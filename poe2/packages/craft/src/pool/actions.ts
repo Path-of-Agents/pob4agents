@@ -4,6 +4,7 @@
  * for `ModPoolEngine`. Pure isomorphic module (0 node:* imports).
  */
 
+import { getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
   blockedFamiliesOf,
   cloneCraftingState,
@@ -17,11 +18,7 @@ import {
   lowestConfidence,
   MARK_OF_ABYSS_MOD_ID,
 } from "../rules/state_helpers.js";
-import {
-  CRAFT_VERSION_RULES,
-  getCraft10LeverNote,
-  isModFracturable,
-} from "../rules/version_rules.js";
+import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
 import type {
   AffixSide,
   CraftingState,

@@ -10,7 +10,7 @@ import { REMOVED_LEVER_MESSAGES, ZH_TARGET_ALIASES } from "../catalog/base_catal
 import type { CraftDataStore } from "../catalog/data_store.js";
 import { normKey } from "../catalog/slug_compiler.js";
 import { RemovedLeverError, UnknownTargetError } from "../rules/errors.js";
-import { getCraft10LeverNote, isElementalSolventName } from "../rules/version_rules.js";
+import { getCraft10LeverNote, isElementalFluxName } from "../rules/patch10_advisories.js";
 import type { LeverEntry, ModEntry, TargetSpec } from "../types.js";
 import { rankTargetSuggestions } from "./math.js";
 
@@ -58,6 +58,10 @@ export const LEVER_ALIASES: Readonly<Record<string, string>> = {
   破裂石: "fracturing_orb",
   天界合金: "celestial_alloy",
   迅捷合金: "swift_alloy",
+  // Official EN 1.0 patch notes typo ("Swift Allow") mapped to canonical "Swift Alloy"
+  swift_allow: "swift_alloy",
+  裂隙精华: "essence_of_the_breach",
+  裂痕精華: "essence_of_the_breach",
   whittling: "omen_of_whittling",
   削切预兆: "omen_of_whittling",
 };
@@ -136,12 +140,12 @@ export function resolveLeverEntry(
     }
   }
   if (entry === undefined) {
-    if (isElementalSolventName(raw)) {
-      const solventNote = getCraft10LeverNote(raw) ?? "";
+    if (isElementalFluxName(raw)) {
+      const fluxNote = getCraft10LeverNote(raw) ?? "";
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Crafting lever ${JSON.stringify(echoText(nameOrId))} is not yet modeled in the offline weight pool. ${solventNote}`,
+        `Crafting lever ${JSON.stringify(echoText(nameOrId))} is not yet modeled in the offline weight pool. ${fluxNote}`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
@@ -155,7 +159,7 @@ export function resolveLeverEntry(
   }
   if (!entry.isActiveDropInPatch && !allowLegacy) {
     const msg = ownValue(REMOVED_LEVER_MESSAGES, entry.leverId) ?? [
-      `${JSON.stringify(entry.name)} 已在 PoE2 0.4/0.5 移除。`,
+      `${JSON.stringify(entry.name)} 已在 PoE2 0.4/0.5/1.0 移除。`,
       "请改用当前 PoE2 合法通货/预兆组合。",
     ];
     throw new RemovedLeverError(entry.name, msg[0], msg[1]);

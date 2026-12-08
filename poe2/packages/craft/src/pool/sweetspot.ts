@@ -274,7 +274,7 @@ export function computeIlvlSweetspot(
   }
 
   const reforgeNote =
-    `${CRAFT_VERSION_RULES.patch10Notes.benchNameZh}（原重铸台）3 合 1 规则：输出物品物等 = min(ilvl_1, ilvl_2, ilvl_3)。` +
+    `${CRAFT_VERSION_RULES.patch10Notes.benchNameZh}（${CRAFT_VERSION_RULES.patch10Notes.benchNameEn}，原重铸台）3 合 1 规则：输出物品物等 = min(ilvl_1, ilvl_2, ilvl_3)。` +
     `若用 3 合 1 回收胚子，请确保三件胚子均 >= ${optimalMinIlvl}（避免单件低物等拉低卡掉目标档位）；` +
     `反之，将 2 件高物等胚子与 1 件 ilvl ${optimalMaxIlvl} 胚子 3 合 1，可精确把成品物等压回甜点上限 ilvl ${optimalMaxIlvl}。`;
 

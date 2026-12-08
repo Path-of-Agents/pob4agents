@@ -32,6 +32,7 @@ export const OMEN_UNMODELLED_REASONS: Readonly<Record<string, string>> = {
   omen_of_chaotic_rarity: "waystone-only",
   omen_of_chaotic_monsters: "waystone-only",
   omen_of_chaotic_quantity: "waystone-only",
+  omen_of_chaotic_effectiveness: "waystone-only",
   omen_of_sinistral_crystallisation: "requires-essence",
   omen_of_dextral_crystallisation: "requires-essence",
   omen_of_putrefaction: "requires-desecration",

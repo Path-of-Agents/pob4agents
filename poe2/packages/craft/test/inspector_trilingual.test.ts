@@ -572,5 +572,72 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
       leverName: "Swift Alloy",
     });
     assert.ok(swiftPool.warnings.some((w) => w.includes("迅捷合金")));
+
+    const breachPool = inspectBasePool("Amethyst Ring", engine, {
+      ilvl: 82,
+      leverName: "Essence of the Breach",
+    });
+    assert.ok(breachPool.warnings.some((w) => w.includes("Essence of the Breach")));
+  });
+
+  it("emits non-blocking PoE2 1.0 advisories for quality cap > 50%, spell gear prefixes, and Gloves crit swap", () => {
+    // On-item quality 50% is within the 1.0 hard cap; 55% emits non-blocking advisory
+    const ringAt50 = [
+      "Item Class: Rings",
+      "Rarity: Rare",
+      "Quality Ring",
+      "Amethyst Ring",
+      "--------",
+      "Quality: +50%",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+105 to maximum Life",
+    ].join("\n");
+    const rep50 = inspectItemText(ringAt50, engine);
+    assert.equal(rep50.quality, 50);
+    assert.equal(rep50.isLegal055, true);
+    assert.equal(
+      rep50.warnings.some((w) => w.includes("[1.0 品质规则]")),
+      false,
+    );
+
+    const ringAt55 = ringAt50.replace("Quality: +50%", "Quality: +55%");
+    const rep55 = inspectItemText(ringAt55, engine);
+    assert.equal(rep55.quality, 55);
+    assert.equal(rep55.isLegal055, true);
+    assert.ok(rep55.warnings.some((w) => w.includes("[1.0 品质规则]") && w.includes("50%")));
+
+    // Wand with +Level of Spell Skills and increased Spell Damage emits both 1.0 spell gear advisories
+    const wandText = [
+      "Item Class: Wands",
+      "Rarity: Rare",
+      "Storm Spire",
+      "Attuned Wand",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "110% increased Spell Damage",
+      "+4 to Level of all Spell Skills",
+    ].join("\n");
+    const repWand = inspectItemText(wandText, engine);
+    assert.ok(
+      repWand.warnings.some((w) => w.includes("[1.0 法系词缀变更]") && w.includes("后缀改为前缀")),
+    );
+    assert.ok(repWand.warnings.some((w) => w.includes("[1.0 法系词缀变更]") && w.includes("more")));
+
+    // Gloves with Critical Damage Bonus emit 1.0 gloves crit swap advisory
+    const glovesText = [
+      "Item Class: Gloves",
+      "Rarity: Rare",
+      "Legacy Grip",
+      "Sirenscale Gloves",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+25% to Critical Damage Bonus",
+    ].join("\n");
+    const repGloves = inspectItemText(glovesText, engine);
+    assert.ok(repGloves.warnings.some((w) => w.includes("[1.0 词缀变更]") && w.includes("手套")));
   });
 });

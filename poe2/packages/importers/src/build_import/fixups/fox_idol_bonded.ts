@@ -137,8 +137,9 @@ export interface PartitionedBodyArmourBonded {
 
 export interface PartitionItemBondedOptions {
   /**
-   * PoE2 1.0 version gate: when `true`, `Fox Idol` socketed in `Body Armour` no longer activates
-   * its own `Bonded:` modifier and only activates other socketed Idols.
+   * PoE2 1.0 version gate: "Fox Idol no longer grants the benefits of its own Bonded Modifier
+   * when socketed into Body Armour." (PoE2 1.0：狐狸魔偶镶嵌在胸甲时不再提供其自身的绑定词缀效果，
+   * 仅激活同胸甲内其他已镶嵌魔偶的绑定词缀。)
    * Defaults to `false` so live PoE2 0.5.5 behavior stays 100% compatible.
    */
   readonly excludeFoxIdolSelfBonded?: boolean;

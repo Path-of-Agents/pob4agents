@@ -2,8 +2,9 @@
 /**
  * Centralized versioned crafting rules table for PoE2 (Owner Ruling 3-4).
  * Consolidates currency minimum mod-level floors (`35/50/55/70`), bone ilvl floors/caps,
- * single-item `Crafted` / `Desecrated` mod caps, PoE2 1.0 Fracturing Orb / alloy / solvent
- * rules, and disabled legacy currencies into one Pure Isomorphic config module (`0 node:*`, `0 any`).
+ * single-item `Crafted` / `Desecrated` mod caps, PoE2 1.0 quality / Fracturing Orb / alloy /
+ * flux / spell-gear / gloves rules, and disabled legacy currencies into one Pure Isomorphic
+ * config module (`0 node:*`, `0 any`).
  */
 
 export interface TieredOrbFloors {
@@ -29,13 +30,30 @@ export interface SingleItemModCaps {
   readonly desecratedFracturable: boolean;
 }
 
+export interface ItemQualityCaps {
+  /** PoE2 1.0: Hard cap on quality on the item itself (external sources like Gemling excluded). */
+  readonly onItemHardCap: number;
+  /** Hard cap on item quality prior to PoE2 1.0. */
+  readonly previousHardCap: number;
+  /** PoE2 1.0: Essence of the Breach applies +20% to Maximum Quality as a Fractured Modifier. */
+  readonly breachEssenceFracturedMaxQualityBonus: number;
+}
+
 export interface Craft10RuleNotes {
-  /** PoE2 1.0: Reforging Bench ("重铸台") renamed to "锻造大师工作台". */
+  /** PoE2 1.0: Reforging Bench renamed to Forgemaster's Bench ("锻造大师工作台"). */
+  readonly benchNameEn: string;
   readonly benchNameZh: string;
+  readonly itemQualityHardCap: string;
+  readonly essenceOfTheBreach: string;
   readonly celestialAlloyMartialWeapons: string;
   readonly swiftAlloyBelts: string;
-  readonly elementalSolvents: string;
+  readonly elementalFluxes: string;
+  readonly crystallisationOmenAlloys: string;
+  readonly liquidContemptJewels: string;
+  readonly spellGearGemLevels: string;
+  readonly spellGearMoreDamage: string;
   readonly martialWeaponLocalCrit: string;
+  readonly glovesCritSwap: string;
 }
 
 export interface DisabledCraftingCurrencyRule {
@@ -65,6 +83,7 @@ export interface CraftVersionRules {
     readonly gnawed: number;
   };
   readonly singleItemModCaps: SingleItemModCaps;
+  readonly itemQualityCaps: ItemQualityCaps;
   readonly patch10Notes: Craft10RuleNotes;
   readonly disabledLegacyCurrencies: Readonly<Record<string, DisabledCraftingCurrencyRule>>;
 }
@@ -111,7 +130,7 @@ export function boneFamilyForSlug(slug: string): string | null {
       return "Rib";
     }
   }
-  if (slug.includes("Shield") || slug === "Targes") {
+  if (slug.includes("Shield") || slug.startsWith("Targes")) {
     return "Rib";
   }
   if (JAWBONE_SLUGS.has(slug)) {
@@ -137,21 +156,6 @@ export const MARTIAL_WEAPON_SLUGS: ReadonlySet<string> = new Set([
   "Talismans",
 ]);
 
-const ELEMENTAL_SOLVENT_KEYS: ReadonlySet<string> = new Set([
-  "frigid_solvent",
-  "blazing_solvent",
-  "voltaic_solvent",
-  "void_solvent",
-  "冰寒溶剂",
-  "冰寒溶劑",
-  "炽焰溶剂",
-  "熾焰溶劑",
-  "雷霆溶剂",
-  "雷霆溶劑",
-  "虚空溶剂",
-  "虛空溶劑",
-]);
-
 export const CRAFT_VERSION_RULES: CraftVersionRules = {
   patch: "0.5.5",
   rulesPatch: "1.0.0",
@@ -174,16 +178,36 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
     fractureMinFracturableMods: 4,
     desecratedFracturable: false,
   },
+  itemQualityCaps: {
+    onItemHardCap: 50,
+    previousHardCap: 40,
+    breachEssenceFracturedMaxQualityBonus: 20,
+  },
   patch10Notes: {
+    benchNameEn: "Forgemaster's Bench",
     benchNameZh: "锻造大师工作台",
+    itemQualityHardCap:
+      "PoE2 1.0 起物品自身品质硬上限提升至 50%（原为 40%）；该上限仅作用于物品本体品质，不限制由外部来源（如古灵使徒等）赋予该物品的品质。",
+    essenceOfTheBreach:
+      "PoE2 1.0 起「裂隙精华（Essence of the Breach）」施加的「+20% 最大品质（+20% to Maximum Quality）」现作为分裂词缀（Fractured Modifier）锁定在物品上。",
     celestialAlloyMartialWeapons:
-      "PoE2 1.0 起「天界合金（Celestial Alloy）」用于战斗武器改为使暴击率提高 5–8%（原为攻击速度提高 5–8%）。",
+      "PoE2 1.0 起「天界合金（Celestial Alloy）」用于战斗武器改为使暴击率提高 5–8%（5-8% increased Critical Hit Chance，原为攻击速度提高 5–8%）。",
     swiftAlloyBelts:
-      "PoE2 1.0 起「迅捷合金（Swift Alloy）」用于腰带不再提供药剂每秒获得 0.75–1 点充能。",
-    elementalSolvents:
-      "PoE2 1.0 起冰寒/炽焰/雷霆/虚空溶剂每次各仅将 1 条随机词缀转化为对应类型，不再能生成多条同类型词缀。",
+      "PoE2 1.0 起「迅捷合金（Swift Alloy）」用于腰带不再提供药剂每秒获得 0.75–1 点充能（Flasks Gain 0.75-1 Charges per Second）。",
+    elementalFluxes:
+      "PoE2 1.0 起四种元素溶剂（Chilling / Blazing / Crackling / Void Flux，冰寒/炽焰/雷霆/虚空溶剂）每次各仅将 1 条随机词缀转化为对应类型，不再能生成多条同类型词缀。",
+    crystallisationOmenAlloys:
+      "PoE2 1.0 起左/右结晶预兆（Omen of Sinistral / Dextral Crystallisation）文案明确同样适用于合金（Alloys，纯文案补充，机制一致）。",
+    liquidContemptJewels:
+      "PoE2 1.0 起远古/远古强效液化轻蔑（Ancient / Ancient Potent Liquid Contempt）赋予珠宝的「+1 前缀上限 / +1 后缀上限」现视为分裂词缀（Fractured Modifier）。",
+    spellGearGemLevels:
+      "PoE2 1.0 起法系武器/法器的法术技能等级词缀均由后缀改为前缀且上限下调：长杖全法术上限 +4（原 +6）/ 单标签上限 +5（原 +7），法杖全法术上限 +3（原 +4）/ 单标签上限 +4（原 +5），法器全法术 +1（原 +2）。",
+    spellGearMoreDamage:
+      "PoE2 1.0 起长杖（Staves）、法杖（Wands）与法器（Foci）上提供「提高法术伤害 / 提高特定类型伤害（increased）」的前缀已改为「额外总增伤害（more）」，具体档位数值待 1.0 客户端解包更新。",
     martialWeaponLocalCrit:
       "PoE2 1.0 起战斗武器暴击率词缀已改为提高局部暴击率（T1 57–66%，原为固定 +4.41–5%）；现有物品不受影响。",
+    glovesCritSwap:
+      "PoE2 1.0 起手套（Gloves）不再可洗出暴击伤害加成（Critical Damage Bonus）词缀，改为可洗出暴击率（Critical Hit Chance）词缀。",
   },
   disabledLegacyCurrencies: {
     orb_of_scouring: {
@@ -240,6 +264,42 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
       alternative:
         "改用至少 4 条可分裂词缀的破溃宝珠锁定最稀缺词缀（渎灵词缀不可分裂）+ 完美精华/维里西姆合金（单件限 1 Crafted）+ 削切预兆/深渊渎灵。",
     },
+    omen_of_chaotic_rarity: {
+      leverId: "omen_of_chaotic_rarity",
+      name: "Omen of Chaotic Rarity",
+      category: "omen",
+      removedInPatch: "removed_1.0",
+      reason:
+        "混沌稀有度预兆（Omen of Chaotic Rarity）已于 PoE2 1.0 从驱灵仪式奖励池移除，不再可获得。",
+      alternative: "改用当前可用的引路石/石板策略或常规通货制作流程。",
+    },
+    omen_of_chaotic_quantity: {
+      leverId: "omen_of_chaotic_quantity",
+      name: "Omen of Chaotic Quantity",
+      category: "omen",
+      removedInPatch: "removed_1.0",
+      reason:
+        "混沌数量预兆（Omen of Chaotic Quantity）已于 PoE2 1.0 从驱灵仪式奖励池移除，不再可获得。",
+      alternative: "改用当前可用的引路石/石板策略或常规通货制作流程。",
+    },
+    omen_of_chaotic_monsters: {
+      leverId: "omen_of_chaotic_monsters",
+      name: "Omen of Chaotic Monsters",
+      category: "omen",
+      removedInPatch: "removed_1.0",
+      reason:
+        "混沌怪物预兆（Omen of Chaotic Monsters）已于 PoE2 1.0 从驱灵仪式奖励池移除，不再可获得。",
+      alternative: "改用当前可用的引路石/石板策略或常规通货制作流程。",
+    },
+    omen_of_chaotic_effectiveness: {
+      leverId: "omen_of_chaotic_effectiveness",
+      name: "Omen of Chaotic Effectiveness",
+      category: "omen",
+      removedInPatch: "removed_1.0",
+      reason:
+        "混沌效能预兆（Omen of Chaotic Effectiveness）已于 PoE2 1.0 从驱灵仪式奖励池移除，不再可获得。",
+      alternative: "改用当前可用的引路石/石板策略或常规通货制作流程。",
+    },
   },
 };
 
@@ -261,6 +321,23 @@ export function isModFracturable(
   return true;
 }
 
+const FRACTURED_RESULT_LEVERS: ReadonlySet<string> = new Set([
+  "essence of the breach",
+  "essence_of_the_breach",
+  "ancient liquid contempt",
+  "ancient_liquid_contempt",
+  "ancient potent liquid contempt",
+  "ancient_potent_liquid_contempt",
+]);
+
+/**
+ * PoE2 1.0: Essence of the Breach (+20% to Maximum Quality) and Ancient / Ancient Potent
+ * Liquid Contempt (+1 Prefix/Suffix Modifier Allowed on Jewels) apply Fractured Modifiers.
+ */
+export function leverAppliesFracturedMod(leverName: string): boolean {
+  return FRACTURED_RESULT_LEVERS.has(leverName.trim().toLowerCase());
+}
+
 export function countFracturableMods(
   mods: readonly FracturableModLike[],
   rules: CraftVersionRules = CRAFT_VERSION_RULES,
@@ -272,120 +349,6 @@ export function countFracturableMods(
     }
   }
   return count;
-}
-
-export function isElementalSolventName(name: string): boolean {
-  const trimmed = name.trim();
-  if (ELEMENTAL_SOLVENT_KEYS.has(trimmed)) {
-    return true;
-  }
-  const normalized = trimmed
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return ELEMENTAL_SOLVENT_KEYS.has(normalized);
-}
-
-export function getCraft10LeverNote(
-  leverName: string,
-  baseSlug?: string,
-  rules: CraftVersionRules = CRAFT_VERSION_RULES,
-): string | null {
-  const low = leverName.trim().toLowerCase();
-  if (isElementalSolventName(leverName)) {
-    return rules.patch10Notes.elementalSolvents;
-  }
-  if (
-    (low === "celestial alloy" || low === "celestial_alloy" || leverName.includes("天界合金")) &&
-    (baseSlug === undefined || MARTIAL_WEAPON_SLUGS.has(baseSlug))
-  ) {
-    return rules.patch10Notes.celestialAlloyMartialWeapons;
-  }
-  if (
-    (low === "swift alloy" || low === "swift_alloy" || leverName.includes("迅捷合金")) &&
-    (baseSlug === undefined || baseSlug === "Belts")
-  ) {
-    return rules.patch10Notes.swiftAlloyBelts;
-  }
-  return null;
-}
-
-export interface Craft10InspectedModLike {
-  readonly modId: string;
-  readonly translatedText: string;
-  readonly sourcePool: string;
-  readonly isCrafted: boolean;
-  readonly fractured: boolean;
-  readonly isDesecrated: boolean;
-}
-
-const FLAT_LOCAL_CRIT_RE = /^\+[\d.]+%\s+to\s+critical\s+hit\s+chance$/i;
-const BELT_FLASK_CHARGES_RE = /flasks\s+gain\s+.*charges?\s+per\s+second/i;
-const LOCAL_ATTACK_SPEED_RE = /increased\s+attack\s+speed/i;
-
-export function collectCraft10ItemAdvisories(params: {
-  readonly rarity: string;
-  readonly baseSlug: string;
-  readonly corrupted: boolean;
-  readonly sanctified: boolean;
-  readonly mirrored?: boolean;
-  readonly mods: readonly Craft10InspectedModLike[];
-  readonly rules?: CraftVersionRules;
-}): string[] {
-  const rules = params.rules ?? CRAFT_VERSION_RULES;
-  const out: string[] = [];
-  const hasFrac = params.mods.some((m) => m.fractured);
-  const desecratedCount = params.mods.filter((m) => m.isDesecrated).length;
-  const fracturableCount = countFracturableMods(params.mods, rules);
-  const minFrac = rules.singleItemModCaps.fractureMinFracturableMods;
-
-  if (
-    params.rarity === "RARE" &&
-    !params.corrupted &&
-    !params.sanctified &&
-    params.mirrored !== true &&
-    !hasFrac &&
-    desecratedCount > 0
-  ) {
-    if (params.mods.length >= minFrac && fracturableCount < minFrac) {
-      out.push(
-        `[1.0 破溃宝珠规则] 当前共 ${params.mods.length} 条显式词缀，但仅 ${fracturableCount}/${minFrac} 条可分裂词缀：PoE2 1.0 起渎灵词缀不可分裂且不计入破溃宝珠（Fracturing Orb）的 ${minFrac} 条门槛，须先补足至少 ${minFrac} 条非渎灵词缀。`,
-      );
-    } else if (fracturableCount >= minFrac) {
-      out.push(
-        `[1.0 破溃宝珠规则] 物品含 ${desecratedCount} 条渎灵词缀（不可分裂），当前可分裂词缀为 ${fracturableCount} 条（满足 >= ${minFrac} 门槛，破溃宝珠仅在该 ${fracturableCount} 条中随机锁定 1 条）。`,
-      );
-    }
-  }
-
-  if (MARTIAL_WEAPON_SLUGS.has(params.baseSlug)) {
-    const hasFlatLocalCrit = params.mods.some(
-      (m) =>
-        m.modId.startsWith("LocalCriticalStrikeChance") ||
-        FLAT_LOCAL_CRIT_RE.test(m.translatedText.trim()),
-    );
-    if (hasFlatLocalCrit) {
-      out.push(`[1.0 词缀变更] ${rules.patch10Notes.martialWeaponLocalCrit}`);
-    }
-    const hasLegacyCelestialAs = params.mods.some(
-      (m) => m.sourcePool === "alloy" && LOCAL_ATTACK_SPEED_RE.test(m.translatedText),
-    );
-    if (hasLegacyCelestialAs) {
-      out.push(`[1.0 合金变更] ${rules.patch10Notes.celestialAlloyMartialWeapons}`);
-    }
-  }
-
-  if (params.baseSlug === "Belts") {
-    const hasLegacySwiftBelt = params.mods.some(
-      (m) =>
-        (m.isCrafted || m.sourcePool === "alloy") && BELT_FLASK_CHARGES_RE.test(m.translatedText),
-    );
-    if (hasLegacySwiftBelt) {
-      out.push(`[1.0 合金变更] ${rules.patch10Notes.swiftAlloyBelts}`);
-    }
-  }
-
-  return out;
 }
 
 export const TRANSMUTE_ORB_FLOORS: ReadonlyArray<readonly [string, number]> = [

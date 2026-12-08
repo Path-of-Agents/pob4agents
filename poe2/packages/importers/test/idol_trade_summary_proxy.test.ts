@@ -231,6 +231,37 @@ Implicits: 2
     const partRaw = partitionItemBondedLines("Body Armour", baRaw, opts10);
     assert.deepEqual(partRaw.localIdolBondedLines, ["Bonded: +8% to Chaos Resistance"]);
     assert.deepEqual(partRaw.inactiveBondedLines, ["Bonded: +5% to Quality of all Skills"]);
+
+    // 5. Two Fox Idols in Body Armour with no other Idols: both self Bonded lines are inactive under 1.0 gate,
+    //    while 0.5.5 default (options omitted) keeps both active.
+    const baDoubleFox = [
+      "Rarity: RARE",
+      "Twin Fox Chest",
+      "Expert Hexer's Robe",
+      "Sockets: S S",
+      "Rune: Fox Idol",
+      "Rune: Fox Idol",
+      "Implicits: 4",
+      "{rune}Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "{rune}Bonded: +5% to Quality of all Skills",
+      "{rune}Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "{rune}Bonded: +5% to Quality of all Skills",
+    ].join("\n");
+    const partDouble10 = partitionItemBondedLines("Body Armour", baDoubleFox, opts10);
+    assert.deepEqual(partDouble10.localIdolBondedLines, []);
+    assert.equal(partDouble10.inactiveBondedLines.length, 2);
+    assert.equal(
+      formatFoxIdolUnsimulatedWarning(
+        "Smith of Kitava",
+        partDouble10.localIdolBondedLines.length,
+        partDouble10.idolRunes,
+        opts10,
+      ),
+      "",
+    );
+    const partDouble055 = partitionItemBondedLines("Body Armour", baDoubleFox);
+    assert.equal(partDouble055.localIdolBondedLines.length, 2);
+    assert.equal(partDouble055.inactiveBondedLines.length, 0);
   });
 
   it("P1-2: extracts clean unique title, strips consumables with quality/anoint/runes, and parses poe.ninja L0 unique prices", async () => {

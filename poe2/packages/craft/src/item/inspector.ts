@@ -23,6 +23,7 @@ import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import type { ModPoolEngine } from "../pool/engine.js";
 import { computeNextStepOutcomes, type NextStepOutcomesReport } from "../pool/outcomes.js";
 import { UnknownBaseError } from "../rules/errors.js";
+import { collectCraft10ItemAdvisories, getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
   countCraftedMods,
   countDesecratedMods,
@@ -32,12 +33,7 @@ import {
   hasFracturedMod,
   maxSlotsForRarity,
 } from "../rules/state_helpers.js";
-import {
-  CRAFT_VERSION_RULES,
-  collectCraft10ItemAdvisories,
-  countFracturableMods,
-  getCraft10LeverNote,
-} from "../rules/version_rules.js";
+import { CRAFT_VERSION_RULES, countFracturableMods } from "../rules/version_rules.js";
 import type {
   AffixSide,
   BaseItemEntry,
@@ -482,6 +478,7 @@ export function inspectItemText(
   for (const note of collectCraft10ItemAdvisories({
     rarity: doc.rarity,
     baseSlug: base.poe2dbSlug,
+    quality: doc.quality,
     corrupted: doc.corrupted,
     sanctified: doc.sanctified,
     mirrored: doc.mirrored,
