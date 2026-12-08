@@ -64,7 +64,7 @@ Exit codes: `0` success; `1` usage / validation / field / cross-game / token-gua
 - Spawn flags: `CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB` (`0x08000000 | 0x01000000`) + `SW_HIDE`. On `ERROR_ACCESS_DENIED (5)` retry without `CREATE_BREAKAWAY_FROM_JOB`. **NEVER** use `DETACHED_PROCESS` (`0x00000008`).
 - Bind `127.0.0.1:0`, authenticate `POST /rpc` via `X-PoB2-Token`, persist `<runtime-dir>/daemon_poe2.json`:
   `{"game":"poe2","pid":1234,"host":"127.0.0.1","port":54321,"token":"...","started_at":"...","pob_dir":"..."}`.
-  The TS daemon adds `"protocol":2,"cli_version":"..."` (`DAEMON_PROTOCOL_VERSION = 2`); a TS CLI that would start a daemon sends `stop` to, and replaces, a live daemon whose pair differs from its own (an oracle daemon has neither, so it is replaced too); a look-only call (`status --no-start`) leaves it running and reports `compatible: false`.
+  The TS daemon adds `"protocol":3,"cli_version":"..."` (`DAEMON_PROTOCOL_VERSION = 3`); a TS CLI that would start a daemon sends `stop` to, and replaces, a live daemon whose pair differs from its own (an oracle daemon has neither, so it is replaced too); a look-only call (`status --no-start`) leaves it running and reports `compatible: false`.
 
 ### 3.3 Core Daemon Subcommands
 - `status [--no-start] --json`:

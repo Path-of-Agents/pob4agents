@@ -14,7 +14,7 @@ import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
-import { resolveDisplayLang } from "../../display_lang.js";
+import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import {
@@ -232,6 +232,44 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
       `- [${marker}#${i + 1}] ${title}${slotSuffix} (enabled=${String(g.enabled ?? true)})${detailSuffix}`,
     );
   }
+  const skillSets = isUnknownArray(res.skillSets)
+    ? res.skillSets.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  if (skillSets.length > 1) {
+    const parts = skillSets.map((s) => {
+      const id = s.id !== undefined ? String(s.id) : "?";
+      const title = readStringOr(s, "title").trim() || `#${id}`;
+      return `${s.active === true ? "*" : ""}#${id} ${title}`;
+    });
+    lines.push(`- Skill Sets (${skillSets.length}): ${parts.join(" | ")}`);
+  }
+  const activeDetails = isUnknownArray(res.activeSkillDetails)
+    ? res.activeSkillDetails.filter((d): d is Record<string, unknown> => isRecord(d))
+    : [];
+  if (activeDetails.length > 0) {
+    lines.push("#### Active Skill Inherent Properties & Quality");
+    for (const det of activeDetails.slice(0, 6)) {
+      const nm = pickLocalizedField(det, ["nameZh"], ["name"], lang, "Skill");
+      const qStats = isUnknownArray(det.inherentQualityStats)
+        ? det.inherentQualityStats
+            .filter((q): q is Record<string, unknown> => isRecord(q))
+            .map((q) => readStringOr(q, "label").trim())
+            .filter((l) => l.length > 0)
+        : [];
+      const qPart = qStats.length > 0 ? ` | inherent Q: ${qStats.join("; ")}` : "";
+      lines.push(
+        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/Q${readNumberOr(det, "gemQuality", 0)})${qPart}`,
+      );
+    }
+    if (activeDetails.length > 6) {
+      const omitted = activeDetails.length - 6;
+      lines.push(
+        isZhDisplayLang(lang)
+          ? `- … 其余 ${omitted} 条主动技能详情已省略，请用 \`--json\` 查看完整列表。`
+          : `- ... ${omitted} more active skill detail(s) omitted; use \`--json\` to view all.`,
+      );
+    }
+  }
   return emitCommandOutput(ctx, res, lines.join("\n"));
 }
 
@@ -257,6 +295,18 @@ async function handleConfigCommand(ctx: CliCommandContext): Promise<number> {
     lines.push(`- \`${k}\` = ${rendered}`);
   }
   lines.push(customMods.length > 0 ? `- Custom Mods:\n${customMods}` : "- Custom Mods: (none)");
+  const configSets = isUnknownArray(res.configSets)
+    ? res.configSets.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  if (configSets.length > 1) {
+    const activeCfgId = res.activeConfigSetId !== undefined ? String(res.activeConfigSetId) : "";
+    const parts = configSets.map((s) => {
+      const id = s.id !== undefined ? String(s.id) : "?";
+      const title = readStringOr(s, "title").trim() || `#${id}`;
+      return `${id === activeCfgId ? "*" : ""}#${id} ${title}`;
+    });
+    lines.push(`- Config Sets (${configSets.length}): ${parts.join(" | ")}`);
+  }
   return emitCommandOutput(ctx, res, lines.join("\n"));
 }
 

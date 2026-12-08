@@ -220,17 +220,19 @@ export async function runDeepAudit(
   const herbalismSynergies = findHerbalismConstantFlaskSynergies(skillGroups, constantLifeFlask);
   const bondedProbe = readRecord(probe, "bondedRunes");
   const charmProbe = readRecord(probe, "charmBloat");
+  const diagEngineDir =
+    readStringOr(diag, "engineDir").trim() || readStringOr(diag, "gameDir").trim() || undefined;
+  const resolvedEngineDir = options.engineDir ?? worker.engineDir ?? diagEngineDir;
   const redTextRun = await probeAndTriageRedText(worker, {
     allRed: options.allRed,
     skillGroups,
     mainSocketGroup,
     ascendClassName: readStringOr(bondedProbe, "ascendClassName"),
     hasCharmCorePassive: readBooleanOr(charmProbe, "hasForUtopia", false),
+    engineDir: resolvedEngineDir,
+    configSections: readRecordArray(configPayload, "sections"),
   });
   const unsupportedMods = redTextRun.audit;
-  const diagEngineDir =
-    readStringOr(diag, "engineDir").trim() || readStringOr(diag, "gameDir").trim() || undefined;
-  const resolvedEngineDir = options.engineDir ?? worker.engineDir ?? diagEngineDir;
   const questRewards = auditCampaignQuestRewards(configPayload, {
     engineDir: resolvedEngineDir,
     questMetadata: options.questMetadata,

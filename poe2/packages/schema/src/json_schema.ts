@@ -32,8 +32,15 @@ import { ErrorEnvelopeSchema } from "./envelope.js";
 import { CliErrorEnvelopeSchema } from "./error.js";
 import { DataFingerprintSchema, SchemaDriftReportSchema } from "./fingerprint.js";
 import {
+  ActiveSkillDetailSchema,
+  AllocatedTreeNotableEntrySchema,
+  BuildSetsSummarySchema,
+  SetSwitchOutputSchema,
+} from "./inspect.js";
+import {
   RedTextGateSummarySchema,
   RedTextModEntrySchema,
+  RedTextNativeConfigHintSchema,
   UnsupportedModsAuditSchema,
 } from "./red_text.js";
 import {
@@ -49,6 +56,7 @@ import {
   Trade2QueryBodySchema,
   Trade2SearchOutputSchema,
 } from "./trade.js";
+import { JewelRadiusTierSchema, TreeTopologyPayloadSchema } from "./tree_topology.js";
 
 export type JsonSchemaTarget = "draft-2020-12" | "draft-7";
 
@@ -84,8 +92,13 @@ export const SCHEMA_REGISTRY = {
   ResistanceAudit: ResistanceAuditSchema,
   DiagnoseOutput: DiagnoseOutputSchema,
   RedTextModEntry: RedTextModEntrySchema,
+  RedTextNativeConfigHint: RedTextNativeConfigHintSchema,
   RedTextGateSummary: RedTextGateSummarySchema,
   UnsupportedModsAudit: UnsupportedModsAuditSchema,
+  AllocatedTreeNotableEntry: AllocatedTreeNotableEntrySchema,
+  ActiveSkillDetail: ActiveSkillDetailSchema,
+  BuildSetsSummary: BuildSetsSummarySchema,
+  SetSwitchOutput: SetSwitchOutputSchema,
   StopOutput: StopOutputSchema,
   Trade2AuthContext: Trade2AuthContextSchema,
   Trade2QueryBody: Trade2QueryBodySchema,
@@ -111,6 +124,8 @@ export const SCHEMA_REGISTRY = {
   Trade2StatI18nDoc: Trade2StatI18nDocSchema,
   QuestSpectreCatalog: QuestSpectreCatalogSchema,
   DataManifest: DataManifestSchema,
+  JewelRadiusTier: JewelRadiusTierSchema,
+  TreeTopologyPayload: TreeTopologyPayloadSchema,
 } as const;
 
 export type SchemaRegistryName = keyof typeof SCHEMA_REGISTRY;

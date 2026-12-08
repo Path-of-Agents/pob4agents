@@ -2,12 +2,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  type ActiveSkillDetail,
+  ActiveSkillDetailSchema,
+  type AllocatedTreeNotableEntry,
+  AllocatedTreeNotableEntrySchema,
   BuildAmplifierWarningCodeSchema,
+  type BuildSetEntry,
+  type BuildSetEntrySchema,
+  type BuildSetsSummary,
+  BuildSetsSummarySchema,
   CliErrorEnvelopeSchema,
   CraftL10nDocSchema,
   CraftPlanOutputSchema,
   checkJsonDepth,
   createEnvelopeSchema,
+  DAEMON_PROTOCOL_VERSION,
+  DAEMON_RPC_PARAMS,
   DaemonStatusOutputSchema,
   DataFingerprintSchema,
   DataManifestSchema,
@@ -17,6 +27,8 @@ import {
   ERROR_CODES,
   ErrorEnvelopeSchema,
   exportAllJsonSchemas,
+  type JewelRadiusTier,
+  JewelRadiusTierSchema,
   LoadOutputSchema,
   MechanicsFactsDocSchema,
   QuestSpectreCatalogSchema,
@@ -25,11 +37,18 @@ import {
   RedTextGateSummarySchema,
   type RedTextModEntry,
   type RedTextModEntrySchema,
+  type RedTextNativeConfigHint,
+  type RedTextNativeConfigHintSchema,
   ResistanceAuditSchema,
   RuneInstillCatalogSchema,
   SCHEMA_REGISTRY,
   SCHEMA_VERSION,
   SchemaDriftReportSchema,
+  type SetSwitchAppliedEntry,
+  type SetSwitchAppliedEntrySchema,
+  SetSwitchOutputSchema,
+  type SkillInherentQualityStat,
+  type SkillInherentQualityStatSchema,
   StaleBaseWarningSchema,
   StopOutputSchema,
   SummaryOutputSchema,
@@ -40,6 +59,9 @@ import {
   Trade2AuthContextSchema,
   Trade2QueryBodySchema,
   Trade2StatI18nDocSchema,
+  type TreeSpecEntry,
+  type TreeSpecEntrySchema,
+  TreeTopologyPayloadSchema,
   toJsonSchema,
   type UnsupportedModsAudit,
   UnsupportedModsAuditSchema,
@@ -48,6 +70,7 @@ import {
   WhatIfOutputSchema,
 } from "@pob4agents/schema";
 import { z } from "zod";
+import type { TreeTopologyPayload } from "../src/tree_topology.js";
 
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type SameKeys<A, B> =
@@ -70,9 +93,22 @@ type Same<A, B> =
     : false;
 
 const redTextTypesMatch: readonly true[] = [
+  true satisfies Same<RedTextNativeConfigHint, z.infer<typeof RedTextNativeConfigHintSchema>>,
   true satisfies Same<RedTextModEntry, z.infer<typeof RedTextModEntrySchema>>,
   true satisfies Same<RedTextGateSummary, z.infer<typeof RedTextGateSummarySchema>>,
   true satisfies Same<UnsupportedModsAudit, z.infer<typeof UnsupportedModsAuditSchema>>,
+  true satisfies Same<AllocatedTreeNotableEntry, z.infer<typeof AllocatedTreeNotableEntrySchema>>,
+  true satisfies Same<SkillInherentQualityStat, z.infer<typeof SkillInherentQualityStatSchema>>,
+  true satisfies Same<ActiveSkillDetail, z.infer<typeof ActiveSkillDetailSchema>>,
+  true satisfies Same<BuildSetEntry, z.infer<typeof BuildSetEntrySchema>>,
+  true satisfies Same<TreeSpecEntry, z.infer<typeof TreeSpecEntrySchema>>,
+  true satisfies Same<BuildSetsSummary, z.infer<typeof BuildSetsSummarySchema>>,
+  true satisfies Same<SetSwitchAppliedEntry, z.infer<typeof SetSwitchAppliedEntrySchema>>,
+];
+
+const treeTopologyTypesMatch: readonly true[] = [
+  true satisfies Same<JewelRadiusTier, z.infer<typeof JewelRadiusTierSchema>>,
+  true satisfies Same<TreeTopologyPayload, z.infer<typeof TreeTopologyPayloadSchema>>,
 ];
 
 describe("@pob4agents/schema", () => {
@@ -667,7 +703,7 @@ describe("@pob4agents/schema", () => {
   });
 
   it("enforces strict RedText schemas, Same<> type equality, round-trip, and WhatIf hypothetical fields", () => {
-    assert.equal(redTextTypesMatch.length, 3);
+    assert.equal(redTextTypesMatch.length, 11);
 
     const sampleAudit: UnsupportedModsAudit = {
       totalRawCount: 5,
@@ -684,11 +720,20 @@ describe("@pob4agents/schema", () => {
           weaponSet: null,
           inWeaponSetActive: true,
           line: "Damage is taken from Mana before Life",
+          lines: ["Damage is taken from Mana before Life"],
           parseFailure: "extra",
           extraFragment: "Damage is taken from Mana before Life",
           affectedDimensions: ["ehp", "mechanics"],
           directionHint: "uncertain",
           impactSummary: "Qualitative EHP/mechanics impact not modeled by PoB2.",
+          nativeConfigHints: [
+            {
+              var: "conditionEnemyHasOpenWeakness",
+              label: "Does enemy have Open Weakness?",
+              type: "check",
+              note: "PoB2 ConfigOptions.lua native toggle.",
+            },
+          ],
         },
       ],
       impactful: [
@@ -739,5 +784,212 @@ describe("@pob4agents/schema", () => {
     });
     assert.equal(hypoWhatIf.hypothetical, true);
     assert.equal(hypoWhatIf.label, "[用户假设推演，非 PoB2 原生实算]");
+
+    const treeNotable = AllocatedTreeNotableEntrySchema.parse({
+      nodeId: 55796,
+      kind: "ascendancy_notable",
+      name: "Predatory Instinct",
+      nameZh: "掠食本能",
+      ascendancyName: "Amazon",
+      ascendancyNameZh: "亚马逊",
+      stats: ["Reveal Weaknesses against Rare and Unique enemies"],
+    });
+    assert.equal(treeNotable.nodeId, 55796);
+    assert.equal(
+      AllocatedTreeNotableEntrySchema.safeParse({ ...treeNotable, extra: 1 }).success,
+      false,
+    );
+
+    const activeSkill = ActiveSkillDetailSchema.parse({
+      groupIndex: 1,
+      gemIndex: 1,
+      isMainGroup: true,
+      name: "Spark",
+      nameZh: "电球",
+      skillId: "SparkPlayer",
+      level: 20,
+      gemQuality: 20,
+      castTime: 0.7,
+      critChance: 9,
+      manaCost: 56,
+      inherentQualityStats: [
+        {
+          stat: "base_projectile_speed_+%",
+          label: "+1.5 projectile speed +% per 1% Q",
+          valuePerQuality: 1.5,
+          totalAtGemQuality: 30,
+          isAltQuality: false,
+          source: "skill_inherent_quality",
+        },
+      ],
+      qualitySourceNote: "Inherent skill quality only.",
+    });
+    assert.equal(activeSkill.inherentQualityStats[0]?.source, "skill_inherent_quality");
+
+    const buildSets = BuildSetsSummarySchema.parse({
+      activeItemSetId: 1,
+      itemSets: [
+        { id: 1, title: "Mapping", active: true },
+        { id: 2, title: "Bossing", active: false },
+      ],
+      activeSkillSetId: 1,
+      skillSets: [{ id: 1, title: "Default", active: true }],
+      activeSpecId: 1,
+      specs: [{ id: 1, title: "Endgame", active: true, treeVersion: "0_5", points: 112 }],
+      activeConfigSetId: 1,
+      configSets: [{ id: 1, title: "Default", active: true }],
+    });
+    assert.equal(buildSets.itemSets.length, 2);
+  });
+
+  it("validates strict SetSwitchOutputSchema and daemon RPC v3 set/spec ID params", () => {
+    const switchOut = SetSwitchOutputSchema.parse({
+      ok: true,
+      game: "poe2",
+      target: "main",
+      committed: false,
+      restored: true,
+      switches: [
+        { domain: "item_set", fromId: 1, toId: 2, fromTitle: "Mapping", toTitle: "Bossing" },
+      ],
+      delta: {
+        CombinedDPS: { before: 100000, after: 145000, delta: 45000, deltaPct: 45 },
+      },
+      before: {
+        primaryDpsKey: "CombinedDPS",
+        primaryDps: 100000,
+        totalEhp: 25000,
+        life: 2400,
+        spirit: 160,
+        points: { used: 112 },
+      },
+      after: {
+        primaryDpsKey: "CombinedDPS",
+        primaryDps: 145000,
+        totalEhp: 24000,
+        life: 2400,
+        spirit: 160,
+        points: { used: 112 },
+      },
+      diff: {
+        deltas: [
+          {
+            stat: "CombinedDPS",
+            label: "Combined DPS",
+            unit: "",
+            before: 100000,
+            after: 145000,
+            delta: 45000,
+            pct: 45,
+            beforeStr: "100,000",
+            afterStr: "145,000",
+            deltaStr: "+45,000 (+45.0%)",
+          },
+        ],
+        newWarnings: [],
+        resolvedWarnings: [],
+        allWarningsAfter: [],
+        pointsBefore: { used: 112 },
+        pointsAfter: { used: 112 },
+      },
+      pob2Version: "0.23.1",
+      gamePatch: "0.5.5",
+      versionStamp: {
+        pob2Version: "0.23.1",
+        gamePatch: "0.5.5",
+        targetGamePatch: "0.5.5",
+        treeVersion: "0_5",
+        patchMismatch: false,
+        reviewStatus: "ok",
+      },
+    });
+    assert.equal(switchOut.restored, true);
+    assert.equal(
+      SetSwitchOutputSchema.safeParse({ ...switchOut, unknownKey: true }).success,
+      false,
+    );
+
+    // Daemon protocol version reflects sets / switch_set RPC additions and strict ID validation.
+    assert.equal(DAEMON_PROTOCOL_VERSION, 3);
+    assert.equal(DAEMON_RPC_PARAMS.sets.safeParse({ target: "main" }).success, true);
+    assert.equal(
+      DAEMON_RPC_PARAMS.switch_set.safeParse({ item_set_id: 2, spec_id: 1, config_set_id: "boss" })
+        .success,
+      true,
+    );
+    for (const invalid of [
+      { spec_id: 0 },
+      { spec_id: -1 },
+      { spec_id: 1.5 },
+      { item_set_id: "" },
+      { item_set_id: "   " },
+      { item_set_id: 0 },
+      { item_set_id: 1.5 },
+      { item_set_id: "1.5" },
+      { item_set_id: "9007199254740993" },
+    ]) {
+      assert.equal(
+        DAEMON_RPC_PARAMS.switch_set.safeParse(invalid).success,
+        false,
+        `Expected switch_set rejection for ${JSON.stringify(invalid)}`,
+      );
+    }
+  });
+
+  it("validates strict TreeTopologyPayloadSchema with runtime jewelRadii and maxJewelRadius", () => {
+    assert.equal(treeTopologyTypesMatch.length, 2);
+    const samplePayload: TreeTopologyPayload = {
+      game: "poe2",
+      treeVersion: "0_5",
+      nodeCount: 1,
+      nodes: [
+        {
+          id: 46882,
+          name: "Jewel Socket",
+          type: "Socket",
+          x: 100,
+          y: -200,
+          isJewelSocket: true,
+          isKeystone: false,
+          isNotable: false,
+          isClassStart: false,
+          isAscendancyStart: false,
+          isAscendancy: false,
+          group: 12,
+          stats: [],
+          neighbors: [101],
+        },
+      ],
+      jewelRadii: [
+        {
+          index: 1,
+          label: "Small",
+          inner: 0,
+          outer: 1000,
+          effectiveInner: 0,
+          effectiveOuter: 1200,
+        },
+      ],
+      maxJewelRadius: 1200,
+    };
+
+    const parsed = TreeTopologyPayloadSchema.parse(samplePayload);
+    assert.deepEqual(parsed, samplePayload);
+    assert.equal(
+      TreeTopologyPayloadSchema.safeParse({ ...samplePayload, rogueField: true }).success,
+      false,
+    );
+    assert.equal(
+      JewelRadiusTierSchema.safeParse({
+        index: 1,
+        label: "Small",
+        inner: 0,
+        outer: 1000,
+        effectiveInner: 0,
+        effectiveOuter: 1200,
+        unexpected: 1,
+      }).success,
+      false,
+    );
   });
 });

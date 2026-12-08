@@ -123,6 +123,32 @@ export function formatTreeInspectMarkdown(
   if (pointsLine !== null) {
     lines.push(pointsLine);
   }
+  const specs = isUnknownArray(res.specs)
+    ? res.specs.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  if (specs.length > 1) {
+    const parts = specs.map((s) => {
+      const id = s.id !== undefined ? String(s.id) : "?";
+      const title = readStringOr(s, "title").trim() || `#${id}`;
+      return `${s.active === true ? "*" : ""}#${id} ${title}`;
+    });
+    lines.push(`- Tree Specs (${specs.length}): ${parts.join(" | ")}`);
+  }
+  const renderNotableGroup = (heading: string, raw: unknown): void => {
+    const items = isUnknownArray(raw)
+      ? raw.filter((n): n is Record<string, unknown> => isRecord(n))
+      : [];
+    if (items.length === 0) return;
+    lines.push(`- ${heading} (${items.length}):`);
+    for (const item of items) {
+      const nm = pickLocalizedField(item, ["nameZh"], ["name"], lang, "Notable");
+      const stats = readStringArray(item, "stats");
+      const statPart = stats.length > 0 ? ` — ${stats.join("; ")}` : "";
+      lines.push(`  - ${nm}${statPart}`);
+    }
+  };
+  renderNotableGroup("Ascendancy Notables", res.ascendancyNotables);
+  renderNotableGroup("Keystones", res.keystones);
   return lines.join("\n");
 }
 

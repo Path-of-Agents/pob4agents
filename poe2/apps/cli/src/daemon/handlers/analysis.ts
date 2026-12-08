@@ -10,15 +10,18 @@ import {
   type ExportedBuildData,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
+  evaluateSetSwitch,
   exportBuildFromWorker,
   extractBuildNotes,
   extractNotesFromXmlFallback,
   inspectAllocatedTree,
   inspectBuildConfig,
+  inspectBuildSets,
   inspectEquippedItems,
   inspectSkillGroups,
   JEWEL_RADIUS_SIZES,
   markSlotRedTextProbeDegraded,
+  normalizeJewelRadiusTierKey,
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   refreshSlotRedTextGate,
   runDeepAudit,
@@ -32,6 +35,7 @@ import {
 import {
   AppError,
   EXIT_CODES,
+  echoArg,
   GAME_ID,
   isRecord,
   readNonBlankString,
@@ -83,15 +87,26 @@ function parseJewelFamilies(raw: unknown): readonly SpecialJewelFamily[] | undef
   return out.length > 0 ? out : undefined;
 }
 
-function parseRadiusTier(raw: string | undefined): keyof typeof JEWEL_RADIUS_SIZES | undefined {
-  if (raw === undefined) {
+export function parseRadiusTier(
+  raw: string | undefined,
+): keyof typeof JEWEL_RADIUS_SIZES | undefined {
+  if (raw === undefined || raw.trim().length === 0) {
     return undefined;
   }
-  const low = raw.trim().toLowerCase();
-  if (Object.hasOwn(JEWEL_RADIUS_SIZES, low)) {
-    return low;
+  const norm = normalizeJewelRadiusTierKey(raw);
+  if (Object.hasOwn(JEWEL_RADIUS_SIZES, norm)) {
+    return norm;
   }
-  return undefined;
+  const safeInput = raw
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .trim()
+    .slice(0, 64);
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unknown jewel radius tier '${safeInput}'. Valid tiers: ${Object.keys(JEWEL_RADIUS_SIZES).join(", ")}.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
 }
 
 async function handleExportRpc(
@@ -187,7 +202,134 @@ async function handleCompareRpc(
   );
 }
 
+const NUMERIC_SET_ID_RE = /^-?\d+(?:\.\d+)?$/;
+const POSITIVE_INT_SET_ID_RE = /^[1-9]\d*$/;
+
+function readOptionalSetId(
+  params: Readonly<Record<string, unknown>>,
+  key: string,
+): number | string | undefined {
+  const val = params[key];
+  if (val === undefined || val === null) {
+    return undefined;
+  }
+  if (typeof val === "number") {
+    if (!Number.isSafeInteger(val) || val < 1) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Invalid ${key} '${echoArg(String(val))}'; expected a positive safe integer or non-empty identifier.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return val;
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed.length === 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Invalid ${key}: expected a non-empty set identifier.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    if (NUMERIC_SET_ID_RE.test(trimmed)) {
+      if (!POSITIVE_INT_SET_ID_RE.test(trimmed)) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `Invalid ${key} '${echoArg(val)}'; numeric set IDs must be positive integers.`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isSafeInteger(parsed) || String(parsed) !== trimmed) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `Invalid ${key} '${echoArg(val)}'; numeric set ID exceeds safe integer range.`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+      return parsed;
+    }
+    return trimmed;
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Invalid ${key}: expected a positive safe integer or non-empty string.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
+function readOptionalSpecId(
+  params: Readonly<Record<string, unknown>>,
+  key: string,
+): number | undefined {
+  const val = params[key];
+  if (val === undefined || val === null) {
+    return undefined;
+  }
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 1) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid ${key} '${echoArg(String(val))}'; expected a positive safe integer.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return val;
+}
+
 function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
+  host.registerRpcHandler("sets", async (params) =>
+    runAnalyzerOnSlot(host, readNonBlankString(params, "target"), (worker) =>
+      inspectBuildSets(worker),
+    ),
+  );
+
+  host.registerRpcHandler("switch_set", async (params) => {
+    const target = normalizeSlotName(readNonBlankString(params, "target"));
+    const commit =
+      readOptionalBoolean(params, "commit") === true ||
+      readOptionalBoolean(params, "apply") === true;
+    const ack = readNonBlankString(params, "red_text_ack");
+    const rec = host.requireLoadedSlot(target);
+    const itemSetId = readOptionalSetId(params, "item_set_id");
+    const skillSetId = readOptionalSetId(params, "skill_set_id");
+    const specId = readOptionalSpecId(params, "spec_id");
+    const configSetId = readOptionalSetId(params, "config_set_id");
+    return runAnalyzerOnSlot(host, target, async (worker) => {
+      const gateRev = rec.rev;
+      const gate = await ensureSlotRedTextGate(rec, worker);
+      const run = () =>
+        evaluateSetSwitch(
+          worker,
+          {
+            ...(itemSetId !== undefined ? { itemSetId } : {}),
+            ...(skillSetId !== undefined ? { skillSetId } : {}),
+            ...(specId !== undefined ? { specId } : {}),
+            ...(configSetId !== undefined ? { configSetId } : {}),
+          },
+          { commit, target },
+        );
+      const out = await (commit ? run() : runKeepingRev(rec, run));
+      const stamped = appendRedTextGateWarningIfNeeded(
+        rec,
+        gate,
+        ack,
+        { ...out, rev: rec.rev },
+        gateRev,
+      );
+      if (commit) {
+        await refreshSlotRedTextGate(rec, worker).catch(() => markSlotRedTextProbeDegraded(rec));
+      }
+      return stamped;
+    });
+  });
+
   host.registerRpcHandler("what_if", async (params) => {
     const target = normalizeSlotName(readNonBlankString(params, "target"));
     const apply = readOptionalBoolean(params, "apply") === true;
