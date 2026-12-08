@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import {
   createTransportWorkerAdapter,
   diagnoseBuild,
+  type RedTextGateSlotState,
+  recordSlotRedTextAck,
+  refreshSlotRedTextGate,
   triageRedTextWithCookbook,
 } from "@pob4agents/analyzer";
 import { type BridgeTransport, ok } from "@pob4agents/core";
@@ -226,5 +232,318 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
     });
     assert.equal(diag.cookbookNotes.length, 1);
     assert.equal(diag.cookbookNotes[0]?.slug, "custom-unique-note");
+  });
+
+  it("keeps refreshSlotRedTextGate and diagnoseBuild identical on 1_0 stale downgrade and item/passive gate ack preservation", async () => {
+    // (a) 1_0 build with 0.5.5 Glacial Bolt gate entry -> BOTH auto-downgrade to required=false.
+    const baseStale = createStatefulMockBridge();
+    const staleTransport = makeOverrideTransport(
+      {
+        get_build_info: { level: 92, className: "Mercenary", treeVersion: "1_0" },
+        deep_audit_probe: {
+          treeVersion: "1_0",
+          pob2Version: "0.15.0",
+          resists: {
+            Fire: { final: 75, total: 95, cap: 75 },
+            Cold: { final: 75, total: 95, cap: 75 },
+            Lightning: { final: 75, total: 95, cap: 75 },
+            Chaos: { final: 25, total: 25, cap: 75 },
+          },
+        },
+        list_skills: {
+          mainSocketGroup: 1,
+          groups: [
+            {
+              index: 1,
+              enabled: true,
+              gems: [{ name: "Glacial Bolt", enabled: true, isSupport: false }],
+            },
+          ],
+        },
+        red_text_probe: {
+          treeVersion: "1_0",
+          activeWeaponSet: 1,
+          items: [],
+          passives: [],
+          customMods: [],
+          unsimulatedSkills: [],
+          foxIdolUnsimulated: [],
+        },
+      },
+      baseStale.transport,
+    );
+    const staleWorker = createTransportWorkerAdapter(staleTransport);
+    const slotStateStale: RedTextGateSlotState = { rev: 1 };
+    const gateFromRefresh = await refreshSlotRedTextGate(slotStateStale, staleWorker);
+    const diagStale = await diagnoseBuild(staleWorker);
+    assert.equal(gateFromRefresh.required, false);
+    assert.equal(diagStale.redTextGate.required, false);
+    assert.equal(gateFromRefresh.gateKey, diagStale.redTextGate.gateKey);
+
+    // (b) Item + passive triggered Cookbook gate -> identical gateKey & ackedGateKey preserved across refresh.
+    const gateBundle: CookbookRuntimeBundle = {
+      schemaVersion: 1,
+      generatedFrom: "test",
+      counts: { total: 1, active: 1, needsReverify: 0, upstreamFixed: 0, retired: 0 },
+      entries: [
+        {
+          slug: "item-passive-combo-gate",
+          title: "Item + Passive Combo Gate",
+          title_zh: "装备与大点联动闸门",
+          category: "interaction",
+          severity: "gate",
+          status: "active",
+          triggers: {
+            all_of: [{ items: ["widowhail"], passives: ["falcon dive"] }],
+          },
+          misconception: "Assumes PoB2 applies quiver multiplier to attack speed notable.",
+          misconception_zh: "误以为 PoB2 同步放大箭袋攻速大点。",
+          summary: "Confirm in-game attack speed with Widowhail + Falcon Dive.",
+          summary_zh: "请确认黑寡妇配猎鹰俯冲的实测攻速。",
+          gate_question: "Does your in-game attack speed match PoB2?",
+          gate_question_zh: "游戏内实际攻速与 PoB2 面板一致吗？",
+          evidence_tier: "empirical_verified",
+          patch_verified: "0.5.5",
+          verified_at: "2026-12-08",
+          contributor: "tester",
+          sources: [{ type: "ingame_test", ref: "In-game attack speed frame count" }],
+        },
+      ],
+      archived: [],
+    };
+    const baseCombo = createStatefulMockBridge();
+    const comboTransport = makeOverrideTransport(
+      {
+        get_build_info: { level: 90, className: "Ranger", treeVersion: "0_5" },
+        deep_audit_probe: {
+          treeVersion: "0_5",
+          pob2Version: "0.14.0",
+          resists: {
+            Fire: { final: 75, total: 95, cap: 75 },
+            Cold: { final: 75, total: 95, cap: 75 },
+            Lightning: { final: 75, total: 95, cap: 75 },
+            Chaos: { final: 25, total: 25, cap: 75 },
+          },
+        },
+        list_items: {
+          slots: [{ name: "Weapon 1", selItemId: 1 }],
+          items: [
+            {
+              id: 1,
+              name: "Widowhail",
+              baseName: "Crude Bow",
+              rarity: "UNIQUE",
+              type: "Bow",
+              raw: "Rarity: UNIQUE\nWidowhail\nCrude Bow",
+            },
+          ],
+        },
+        get_tree_state: {
+          allocatedNodes: [501],
+          allocatedPassiveNames: ["Falcon Dive"],
+          overrides: {},
+        },
+        red_text_probe: {
+          treeVersion: "0_5",
+          activeWeaponSet: 1,
+          items: [],
+          passives: [],
+          customMods: [],
+          unsimulatedSkills: [],
+          foxIdolUnsimulated: [],
+        },
+      },
+      baseCombo.transport,
+    );
+    const comboWorker = createTransportWorkerAdapter(comboTransport);
+    const diagCombo = await diagnoseBuild(comboWorker, { cookbookBundle: gateBundle });
+    assert.equal(diagCombo.redTextGate.required, true);
+    assert.ok(diagCombo.redTextGate.gateKey !== null);
+
+    const slotStateCombo: RedTextGateSlotState = { rev: 2 };
+    const refreshed1 = await refreshSlotRedTextGate(slotStateCombo, comboWorker, {
+      cookbookBundle: gateBundle,
+    });
+    assert.equal(refreshed1.required, true);
+    assert.equal(refreshed1.gateKey, diagCombo.redTextGate.gateKey);
+
+    // Ack the gate and re-run refreshSlotRedTextGate -> ackedGateKey must remain intact.
+    recordSlotRedTextAck(slotStateCombo, refreshed1, refreshed1.gateKey ?? undefined);
+    assert.equal(slotStateCombo.ackedGateKey, diagCombo.redTextGate.gateKey);
+    const refreshed2 = await refreshSlotRedTextGate(slotStateCombo, comboWorker, {
+      cookbookBundle: gateBundle,
+    });
+    assert.equal(refreshed2.gateKey, diagCombo.redTextGate.gateKey);
+    assert.equal(slotStateCombo.ackedGateKey, diagCombo.redTextGate.gateKey);
+  });
+
+  it("matches regular passive notables and all_of triggers in diagnoseBuild while excluding inactive weapon-swap items", async () => {
+    const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-tree-"));
+    try {
+      const treeDir = path.join(tmpEngine, "TreeData", "0_5");
+      fs.mkdirSync(treeDir, { recursive: true });
+      fs.writeFileSync(path.join(tmpEngine, "Launch.lua"), "-- stub\n", "utf8");
+      fs.writeFileSync(path.join(tmpEngine, "GameVersions.lua"), "-- stub\n", "utf8");
+      fs.writeFileSync(
+        path.join(treeDir, "tree.lua"),
+        [
+          "return {",
+          "  nodes = {",
+          '    [7001] = { name = "Heart of Ice", isNotable = true, stats = { "30% increased Cold Damage" } },',
+          "  },",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+
+      const bundle: CookbookRuntimeBundle = {
+        schemaVersion: 1,
+        generatedFrom: "test",
+        counts: { total: 3, active: 3, needsReverify: 0, upstreamFixed: 0, retired: 0 },
+        entries: [
+          {
+            slug: "regular-notable-note",
+            title: "Regular Notable Note",
+            title_zh: "普通天赋大点备注",
+            category: "interaction",
+            severity: "advisory",
+            status: "active",
+            triggers: { passives: ["heart of ice"] },
+            misconception: "Ignores regular notable interaction.",
+            misconception_zh: "忽略普通天赋大点机制。",
+            summary: "Heart of Ice cold penetration edge case.",
+            summary_zh: "冰霜之心冰穿透边界提醒。",
+            evidence_tier: "empirical_verified",
+            patch_verified: "0.5.5",
+            verified_at: "2026-12-08",
+            contributor: "tester",
+            sources: [{ type: "ingame_test", ref: "In-game cold hit test" }],
+          },
+          {
+            slug: "compound-skill-notable-note",
+            title: "Compound Skill + Notable",
+            title_zh: "技能与大点组合备注",
+            category: "interaction",
+            severity: "advisory",
+            status: "active",
+            triggers: {
+              all_of: [{ skills: ["frostbolt"], passives: ["heart of ice"] }],
+            },
+            misconception: "Assumes full scaling.",
+            misconception_zh: "误以为全额生效。",
+            summary: "Verify Frostbolt + Heart of Ice interaction.",
+            summary_zh: "核对寒冰弹配冰霜之心实测。",
+            evidence_tier: "empirical_verified",
+            patch_verified: "0.5.5",
+            verified_at: "2026-12-08",
+            contributor: "tester",
+            sources: [{ type: "ingame_test", ref: "In-game Frostbolt test" }],
+          },
+          {
+            slug: "inactive-swap-weapon-note",
+            title: "Inactive Swap Weapon",
+            title_zh: "未激活副手武器",
+            category: "unique",
+            severity: "advisory",
+            status: "active",
+            triggers: { items: ["widowhail"] },
+            misconception: "Should not trigger from inactive WS2 swap.",
+            misconception_zh: "不应由未激活的武器组2副手触发。",
+            summary: "Widowhail note.",
+            summary_zh: "黑寡妇备注。",
+            evidence_tier: "empirical_verified",
+            patch_verified: "0.5.5",
+            verified_at: "2026-12-08",
+            contributor: "tester",
+            sources: [{ type: "ingame_test", ref: "In-game swap test" }],
+          },
+        ],
+        archived: [],
+      };
+
+      const base = createStatefulMockBridge();
+      const transport = makeOverrideTransport(
+        {
+          deep_audit_probe: {
+            treeVersion: "0_5",
+            pob2Version: "0.14.0",
+            resists: {
+              Fire: { final: 75, total: 95, cap: 75 },
+              Cold: { final: 75, total: 95, cap: 75 },
+              Lightning: { final: 75, total: 95, cap: 75 },
+              Chaos: { final: 25, total: 25, cap: 75 },
+            },
+          },
+          list_skills: {
+            mainSocketGroup: 1,
+            groups: [
+              {
+                index: 1,
+                enabled: true,
+                gems: [{ name: "Frostbolt", enabled: true, isSupport: false }],
+              },
+            ],
+          },
+          list_items: {
+            slots: [
+              { name: "Weapon 1", selItemId: 1 },
+              { name: "Weapon 1 Swap", selItemId: 2 },
+            ],
+            items: [
+              {
+                id: 1,
+                name: "Active Wand",
+                baseName: "Withered Wand",
+                rarity: "RARE",
+                type: "Wand",
+                raw: "Rarity: RARE\nActive Wand\nWithered Wand",
+              },
+              {
+                id: 2,
+                name: "Widowhail",
+                baseName: "Crude Bow",
+                rarity: "UNIQUE",
+                type: "Bow",
+                raw: "Rarity: UNIQUE\nWidowhail\nCrude Bow",
+              },
+            ],
+          },
+          get_tree_state: {
+            allocatedNodes: [7001],
+            overrides: {},
+          },
+          red_text_probe: {
+            treeVersion: "0_5",
+            activeWeaponSet: 1,
+            items: [],
+            passives: [],
+            customMods: [],
+            unsimulatedSkills: [],
+            foxIdolUnsimulated: [],
+          },
+        },
+        base.transport,
+      );
+      const worker = createTransportWorkerAdapter(transport);
+      const diag = await diagnoseBuild(worker, {
+        engineDir: tmpEngine,
+        enginePatch: "0.5.5",
+        cookbookBundle: bundle,
+      });
+
+      const slugs = diag.cookbookNotes.map((n) => n.slug);
+      assert.ok(
+        slugs.includes("regular-notable-note"),
+        `Expected regular notable hit, got ${slugs}`,
+      );
+      assert.ok(slugs.includes("compound-skill-notable-note"), `Expected all_of hit, got ${slugs}`);
+      assert.equal(
+        slugs.includes("inactive-swap-weapon-note"),
+        false,
+        "Inactive Weapon 1 Swap item must NOT trigger Cookbook notes under activeWeaponSet=1",
+      );
+    } finally {
+      fs.rmSync(tmpEngine, { recursive: true, force: true });
+    }
   });
 });

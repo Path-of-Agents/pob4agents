@@ -246,18 +246,30 @@ export function createStatefulTestWorker(
       case "cow_drop":
         snaps.delete(readOptionalString(p, "snapId") ?? "");
         return { ok: true };
-      case "red_text_probe":
+      case "red_text_probe": {
         if (hooks.failRedTextProbe?.() === true) {
           throw new Error("simulated red_text_probe failure");
         }
+        const weaponLines = state.weaponText.split("\n");
         return {
+          treeVersion: "0_5",
+          activeWeaponSet: 1,
           ascendClassName: state.ascendClassName,
+          equippedActiveItems: [
+            {
+              slot: "Weapon 1",
+              itemName: weaponLines[1] ?? "Unknown",
+              baseName: weaponLines[2] ?? "Unknown",
+            },
+          ],
+          allocatedPassiveHighlights: [],
           items: hooks.redTextItems ?? [],
           passives: [],
           customMods: [],
           unsimulatedSkills: [],
           foxIdolUnsimulated: [],
         };
+      }
       case "eval_honest_dehydration":
         return { dpsInflationRatio: 1.0, ehpInflationRatio: 1.0 };
       case "get_engine_diagnostics":

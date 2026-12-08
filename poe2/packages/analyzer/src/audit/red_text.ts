@@ -23,7 +23,11 @@ import {
   readStringArray,
 } from "../worker_adapter.js";
 import type { NativeConfigOptionMeta } from "./config_options.js";
-import { type EquippedItemTriggerInfo, evaluateCookbookForBuild } from "./cookbook_triage.js";
+import {
+  type EquippedItemTriggerInfo,
+  evaluateCookbookForBuild,
+  resolveCookbookContextFromWorker,
+} from "./cookbook_triage.js";
 import { type CoreCandidateRecord, finalizeRedTextAudit } from "./red_text_aggregate.js";
 import {
   INACTIVE_NON_SHAMAN_BONDED_SUMMARY,
@@ -545,25 +549,28 @@ export async function probeAndTriageRedText(
   options: RedTextTriageOptions = {},
 ): Promise<RedTextProbeRunResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  let skillGroups = options.skillGroups;
-  if (skillGroups === undefined) {
-    try {
-      const skRes = await worker.call("list_skills", {});
-      const parsedGroups = readRecordArray(skRes, "groups");
-      if (parsedGroups.length > 0) {
-        skillGroups = parsedGroups;
-      }
-    } catch {
-      skillGroups = undefined;
-    }
-  }
-  const effectiveOpts: RedTextTriageOptions = {
-    ...options,
-    skillGroups,
-    engineDir: options.engineDir ?? worker.engineDir,
-  };
+  const resolvedEngineDir = options.engineDir ?? worker.engineDir;
   try {
     const probe = await worker.call("red_text_probe", {}, 45_000);
+    const ctx = await resolveCookbookContextFromWorker(worker, probe, {
+      skillGroups: options.skillGroups,
+      equippedItems: options.equippedItems,
+      allocatedPassives: options.allocatedPassives,
+      engineDir: resolvedEngineDir,
+      enginePatch: options.enginePatch,
+      assetsDir: options.assetsDir,
+      cookbookBundle: options.cookbookBundle,
+      dataDir: options.dataDir,
+      lang: options.lang,
+    });
+    const effectiveOpts: RedTextTriageOptions = {
+      ...options,
+      skillGroups: ctx.skillGroups,
+      equippedItems: ctx.equippedItems,
+      allocatedPassives: ctx.allocatedPassives,
+      engineDir: resolvedEngineDir,
+      enginePatch: ctx.enginePatch,
+    };
     const triaged = triageRedTextWithCookbook(probe, effectiveOpts);
     return {
       audit: triaged.audit,
@@ -572,6 +579,10 @@ export async function probeAndTriageRedText(
       hasFoxIdol: readRecordArray(probe, "foxIdolUnsimulated").length > 0,
     };
   } catch {
+    const effectiveOpts: RedTextTriageOptions = {
+      ...options,
+      engineDir: resolvedEngineDir,
+    };
     const triaged = triageRedTextWithCookbook({}, effectiveOpts);
     return {
       audit: triaged.audit,

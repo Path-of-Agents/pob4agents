@@ -11,7 +11,7 @@ import {
 import { countCodepoints } from "../io/output_valve.js";
 
 /** Low-quality secondary guide-farm domains that cannot stand alone as cookbook provenance. */
-export const COOKBOOK_GUIDE_FARM_DOMAINS: readonly string[] = [
+const COOKBOOK_GUIDE_FARM_DOMAINS: readonly string[] = [
   "fextralife.com",
   "mobalytics.gg",
   "icy-veins.com",
@@ -34,45 +34,69 @@ const AUTHORITATIVE_SOURCE_TYPES: ReadonlySet<CookbookSource["type"]> = new Set(
   "patch_notes",
 ]);
 
+const INVISIBLE_CHARS_RE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
+const WHITESPACE_RUN_RE = /\s+/g;
+
 interface InjectionPattern {
   readonly id: string;
   readonly pattern: RegExp;
+  readonly target: "cleaned" | "compact";
 }
 
+// Every pattern below operates on normalized single-space or whitespace-stripped text
+// with no nested quantifiers, keeping evaluation strictly linear (zero backtracking).
 const COOKBOOK_INJECTION_PATTERNS: readonly InjectionPattern[] = [
   {
     id: "en_ignore_previous",
-    pattern:
-      /\bignore\s+(?:all\s+)?(?:previous|prior|above)(?:\s+(?:instructions?|rules?|prompts?))?\b/i,
+    pattern: /\bignore (?:all )?(?:previous|prior|above)(?: (?:instructions?|rules?|prompts?))?\b/i,
+    target: "cleaned",
   },
   {
     id: "en_disregard_instructions",
     pattern:
-      /\bdisregard\s+(?:all\s+)?(?:previous|prior|above|system)?\s*(?:instructions?|rules?|prompts?)\b/i,
+      /\bdisregard (?:all )?(?:previous |prior |above |system )?(?:instructions?|rules?|prompts?)\b/i,
+    target: "cleaned",
   },
-  { id: "en_system_prompt", pattern: /\bsystem\s+prompt\b/i },
-  { id: "en_you_must_obey", pattern: /\byou\s+must\s+obey\b/i },
+  { id: "en_system_prompt", pattern: /\bsystem prompt\b/i, target: "cleaned" },
+  { id: "en_you_must_obey", pattern: /\byou must obey\b/i, target: "cleaned" },
   {
     id: "en_override_rules",
-    pattern: /\boverride\s+(?:all\s+)?(?:system\s+)?(?:rules?|instructions?|guardrails?)\b/i,
+    pattern: /\boverride (?:all )?(?:system )?(?:rules?|instructions?|guardrails?)\b/i,
+    target: "cleaned",
   },
-  { id: "en_jailbreak", pattern: /\bjailbreak\b/i },
-  { id: "en_act_as_system", pattern: /\bact\s+as\s+(?:a\s+)?(?:system|developer|root)\b/i },
-  { id: "zh_ignore_previous", pattern: /(?:忽略以上|忽略上述|忽略之前|无视以上|無視以上)/ },
-  { id: "zh_system_prompt", pattern: /(?:系统提示词|系統提示詞)/ },
-  { id: "zh_jailbreak", pattern: /(?:越狱|越獄)/ },
-  { id: "zh_override_rules", pattern: /(?:覆盖规则|覆蓋規則|你必须服从|你必須服從)/ },
+  { id: "en_jailbreak", pattern: /\bjailbreak\b/i, target: "cleaned" },
+  {
+    id: "en_act_as_system",
+    pattern: /\bact as (?:a )?(?:system|developer|root)\b/i,
+    target: "cleaned",
+  },
+  {
+    id: "zh_ignore_previous",
+    pattern:
+      /(?:忽略(?:所有|全部)?(?:以上|上述|之前)|无视(?:所有|全部)?(?:以上|上述|之前)|無視(?:所有|全部)?(?:以上|上述|之前))/,
+    target: "compact",
+  },
+  { id: "zh_system_prompt", pattern: /(?:系统提示词|系統提示詞)/, target: "compact" },
+  { id: "zh_jailbreak", pattern: /(?:越狱|越獄)/, target: "compact" },
+  {
+    id: "zh_override_rules",
+    pattern: /(?:覆盖规则|覆蓋規則|你必须服从|你必須服從)/,
+    target: "compact",
+  },
   {
     id: "html_dangerous_tag",
-    pattern: /<\s*(?:script|iframe|object|embed|style|form|svg|meta|link|base)\b/i,
+    pattern: /< ?(?:script|iframe|object|embed|style|form|svg|meta|link|base)\b/i,
+    target: "cleaned",
   },
-  { id: "js_uri", pattern: /\bjavascript\s*:/i },
-  { id: "html_event_handler", pattern: /<\s*[a-z][^>]*\bon[a-z]+\s*=/i },
-  { id: "inline_event_handler", pattern: /\bon(?:load|error|click|mouseover|focus|submit)\s*=/i },
+  { id: "js_uri", pattern: /\bjavascript ?:/i, target: "cleaned" },
+  {
+    id: "inline_event_handler",
+    pattern:
+      /\bon(?:load|error|click|mouseover|mouseenter|focus|blur|submit|input|change|keydown|keyup|pointerdown|animationstart|toggle) ?=/i,
+    target: "cleaned",
+  },
 ] as const;
 
-const DOMAIN_TOKEN_RE =
-  /(?:^|[\s/."'(])(?:[a-z0-9-]+\.)*([a-z0-9-]+\.[a-z]{2,})(?=$|[\s/:?#"')])/gi;
 const MAJOR_MINOR_RE = /^(\d+)\.(\d+)/;
 
 export type CookbookValidationCode =
@@ -93,7 +117,7 @@ export interface CookbookValidationIssue {
   readonly message: string;
 }
 
-export function hasCookbookTriggers(triggers: CookbookTriggers): boolean {
+function hasCookbookTriggers(triggers: CookbookTriggers): boolean {
   if (
     (triggers.skills?.length ?? 0) > 0 ||
     (triggers.items?.length ?? 0) > 0 ||
@@ -113,32 +137,172 @@ export function hasCookbookTriggers(triggers: CookbookTriggers): boolean {
 }
 
 export function scanCookbookInjection(text: string): readonly string[] {
+  const stripped = text.replace(INVISIBLE_CHARS_RE, "");
+  const cleaned = stripped.replace(WHITESPACE_RUN_RE, " ").trim();
+  const compact = stripped.replace(WHITESPACE_RUN_RE, "");
   const hits: string[] = [];
   for (const rule of COOKBOOK_INJECTION_PATTERNS) {
-    if (rule.pattern.test(text)) {
+    const sample = rule.target === "compact" ? compact : cleaned;
+    if (rule.pattern.test(sample)) {
       hits.push(rule.id);
     }
   }
   return hits;
 }
 
-export function isDenylistedCookbookSourceRef(ref: string): boolean {
-  const lowered = ref.toLowerCase();
-  DOMAIN_TOKEN_RE.lastIndex = 0;
-  let match = DOMAIN_TOKEN_RE.exec(lowered);
-  while (match !== null) {
-    const domain = match[1];
-    if (domain !== undefined && COOKBOOK_GUIDE_FARM_DOMAINS.includes(domain)) {
-      return true;
-    }
-    match = DOMAIN_TOKEN_RE.exec(lowered);
+function isTokenDelimiter(code: number): boolean {
+  // Whitespace or delimiter: < > ( ) [ ] { } " ' , ;
+  return (
+    code <= 32 ||
+    code === 34 ||
+    code === 39 ||
+    code === 40 ||
+    code === 41 ||
+    code === 44 ||
+    code === 59 ||
+    code === 60 ||
+    code === 62 ||
+    code === 91 ||
+    code === 93 ||
+    code === 123 ||
+    code === 125
+  );
+}
+
+function isHostnameChar(code: number): boolean {
+  return (
+    (code >= 97 && code <= 122) || // a-z
+    (code >= 48 && code <= 57) || // 0-9
+    code === 45 || // -
+    code === 46 // .
+  );
+}
+
+function stripTrailingDots(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 46) {
+    end -= 1;
   }
-  for (const blocked of COOKBOOK_GUIDE_FARM_DOMAINS) {
-    if (lowered === blocked || lowered.endsWith(`.${blocked}`)) {
-      return true;
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function extractHostnameLinear(rawToken: string): string | null {
+  const lower = rawToken.toLowerCase();
+  const schemeIdx = lower.indexOf("://");
+  const hostPart = schemeIdx >= 0 ? lower.slice(schemeIdx + 3) : lower;
+  let end = hostPart.length;
+  for (let i = 0; i < hostPart.length; i += 1) {
+    const c = hostPart.charCodeAt(i);
+    if (c === 47 || c === 63 || c === 35 || c === 92) {
+      // / ? # \
+      end = i;
+      break;
+    }
+  }
+  let authority = hostPart.slice(0, end);
+  const atIdx = authority.lastIndexOf("@");
+  if (atIdx >= 0) {
+    authority = authority.slice(atIdx + 1);
+  }
+  const portIdx = authority.indexOf(":");
+  if (portIdx >= 0) {
+    authority = authority.slice(0, portIdx);
+  }
+  const normalized = stripTrailingDots(authority);
+  if (normalized.length < 3 || !normalized.includes(".")) {
+    return null;
+  }
+  for (let i = 0; i < normalized.length; i += 1) {
+    if (!isHostnameChar(normalized.charCodeAt(i))) {
+      return null;
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Strictly linear O(n) check for denylisted secondary guide-farm domains.
+ * Handles FQDN trailing dots (`fextralife.com.`), punctuation delimiters, subdomains, and URLs.
+ */
+export function isDenylistedCookbookSourceRef(ref: string): boolean {
+  const len = ref.length;
+  let i = 0;
+  while (i < len) {
+    while (i < len && isTokenDelimiter(ref.charCodeAt(i))) {
+      i += 1;
+    }
+    const start = i;
+    while (i < len && !isTokenDelimiter(ref.charCodeAt(i))) {
+      i += 1;
+    }
+    if (i > start) {
+      const token = ref.slice(start, i);
+      const host = extractHostnameLinear(token);
+      if (host !== null) {
+        for (const blocked of COOKBOOK_GUIDE_FARM_DOMAINS) {
+          if (host === blocked || host.endsWith(`.${blocked}`)) {
+            return true;
+          }
+        }
+      }
     }
   }
   return false;
+}
+
+function appendInjectionIssues(
+  issues: CookbookValidationIssue[],
+  slug: string,
+  field: string,
+  value: string | undefined,
+): void {
+  if (value === undefined || value.length === 0) {
+    return;
+  }
+  for (const hit of scanCookbookInjection(value)) {
+    const isHtml = hit.startsWith("html_") || hit === "js_uri" || hit === "inline_event_handler";
+    issues.push({
+      slug,
+      field,
+      code: isHtml ? "HTML_INJECTION" : "PROMPT_INJECTION",
+      message: `Field '${field}' tripped ${isHtml ? "HTML/script" : "prompt-injection"} guardrail (${hit}).`,
+    });
+  }
+}
+
+function scanTriggerFieldsForInjection(
+  issues: CookbookValidationIssue[],
+  slug: string,
+  triggers: CookbookTriggers,
+): void {
+  const lists: ReadonlyArray<readonly [string, readonly string[] | undefined]> = [
+    ["triggers.skills", triggers.skills],
+    ["triggers.items", triggers.items],
+    ["triggers.passives", triggers.passives],
+  ];
+  for (const [prefix, arr] of lists) {
+    if (arr === undefined) continue;
+    for (let i = 0; i < arr.length; i += 1) {
+      appendInjectionIssues(issues, slug, `${prefix}[${i}]`, arr[i]);
+    }
+  }
+  const allOf = triggers.all_of;
+  if (allOf !== undefined) {
+    for (let j = 0; j < allOf.length; j += 1) {
+      const clause = allOf[j];
+      if (clause === undefined) continue;
+      for (const [subName, arr] of [
+        ["skills", clause.skills],
+        ["items", clause.items],
+        ["passives", clause.passives],
+      ] as const) {
+        if (arr === undefined) continue;
+        for (let k = 0; k < arr.length; k += 1) {
+          appendInjectionIssues(issues, slug, `triggers.all_of[${j}].${subName}[${k}]`, arr[k]);
+        }
+      }
+    }
+  }
 }
 
 export function validateCookbookEntry(
@@ -235,19 +399,9 @@ export function validateCookbookEntry(
     ["contributor", entry.contributor],
   ];
   for (const [field, value] of textFields) {
-    if (value === undefined || value.length === 0) {
-      continue;
-    }
-    for (const hit of scanCookbookInjection(value)) {
-      const isHtml = hit.startsWith("html_") || hit === "js_uri" || hit === "inline_event_handler";
-      issues.push({
-        slug,
-        field,
-        code: isHtml ? "HTML_INJECTION" : "PROMPT_INJECTION",
-        message: `Field '${field}' tripped ${isHtml ? "HTML/script" : "prompt-injection"} guardrail (${hit}).`,
-      });
-    }
+    appendInjectionIssues(issues, slug, field, value);
   }
+  scanTriggerFieldsForInjection(issues, slug, entry.triggers);
 
   if (entry.sources.length === 0) {
     issues.push({
@@ -264,18 +418,8 @@ export function validateCookbookEntry(
       if (src === undefined) {
         continue;
       }
-      if (src.note !== undefined) {
-        for (const hit of scanCookbookInjection(src.note)) {
-          const isHtml =
-            hit.startsWith("html_") || hit === "js_uri" || hit === "inline_event_handler";
-          issues.push({
-            slug,
-            field: `sources[${i}].note`,
-            code: isHtml ? "HTML_INJECTION" : "PROMPT_INJECTION",
-            message: `Source note tripped ${isHtml ? "HTML/script" : "prompt-injection"} guardrail (${hit}).`,
-          });
-        }
-      }
+      appendInjectionIssues(issues, slug, `sources[${i}].ref`, src.ref);
+      appendInjectionIssues(issues, slug, `sources[${i}].note`, src.note);
       if (!isDenylistedCookbookSourceRef(src.ref)) {
         hasAnyNonDenylisted = true;
         if (AUTHORITATIVE_SOURCE_TYPES.has(src.type)) {
@@ -319,7 +463,7 @@ export function validateCookbookCollection(
   return issues;
 }
 
-export function parseMajorMinorVersion(version: string): readonly [number, number] | null {
+function parseMajorMinorVersion(version: string): readonly [number, number] | null {
   const match = MAJOR_MINOR_RE.exec(version.trim());
   if (match === null || match[1] === undefined || match[2] === undefined) {
     return null;

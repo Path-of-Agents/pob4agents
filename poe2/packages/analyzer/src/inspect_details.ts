@@ -24,7 +24,7 @@ import { readInteger, readRecordArray, readStringArray, roundTo } from "./worker
 
 interface TreeHighlightNode {
   readonly nodeId: number;
-  readonly kind: "ascendancy_notable" | "keystone";
+  readonly kind: "ascendancy_notable" | "keystone" | "notable";
   readonly name: string;
   readonly ascendancyName: string;
   readonly stats: readonly string[];
@@ -160,12 +160,14 @@ function parseTreeHighlightsFromLua(treeLuaText: string): ReadonlyMap<number, Tr
     }
     const isAscNotable =
       node.ascendancyName.length > 0 && node.isNotable && !node.isAscendancyStart;
-    if (!isAscNotable && !node.isKeystone) {
+    const isRegularNotable =
+      node.ascendancyName.length === 0 && node.isNotable && !node.isAscendancyStart;
+    if (!isAscNotable && !node.isKeystone && !isRegularNotable) {
       continue;
     }
     out.set(node.id, {
       nodeId: node.id,
-      kind: isAscNotable ? "ascendancy_notable" : "keystone",
+      kind: isAscNotable ? "ascendancy_notable" : node.isKeystone ? "keystone" : "notable",
       name: node.name,
       ascendancyName: node.ascendancyName,
       stats: node.stats,
@@ -245,7 +247,7 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
     }
     seen.add(nodeId);
     const meta = catalog.get(nodeId);
-    if (meta === undefined) {
+    if (meta === undefined || meta.kind === "notable") {
       continue;
     }
 
@@ -315,6 +317,62 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
   ascendancyNotables.sort(cmp);
   keystones.sort(cmp);
   return { ascendancyNotables, keystones };
+}
+
+/**
+ * Resolve bilingual names of all allocated Keystones, Ascendancy Notables, and regular
+ * Passive Notables from `tree.lua` (used for Cookbook `passives` trigger matching).
+ */
+export function resolveAllocatedPassiveNames(
+  options: ResolveTreeHighlightsOptions,
+): readonly string[] {
+  if (options.allocatedNodes.length === 0) {
+    return [];
+  }
+  const catalog = loadTreeHighlights({
+    engineDir: options.engineDir,
+    treeVersion: options.treeVersion,
+    treeLuaText: options.treeLuaText,
+  });
+  if (catalog.size === 0) {
+    return [];
+  }
+  const passivesDict = options.passivesZh ?? loadL10nDict("passives", options);
+  const out: string[] = [];
+  const seenIds = new Set<number>();
+  const seenNames = new Set<string>();
+  const pushName = (raw: string | undefined): void => {
+    if (raw === undefined) {
+      return;
+    }
+    const trimmed = raw.trim();
+    if (trimmed.length > 0 && !seenNames.has(trimmed)) {
+      seenNames.add(trimmed);
+      out.push(trimmed);
+    }
+  };
+  for (const rawId of options.allocatedNodes) {
+    const nodeId = Math.trunc(rawId);
+    if (seenIds.has(nodeId)) {
+      continue;
+    }
+    seenIds.add(nodeId);
+    const meta = catalog.get(nodeId);
+    if (meta === undefined) {
+      continue;
+    }
+    const ovRaw = ownValue(options.overrides, String(nodeId));
+    const ov = isRecord(ovRaw) ? ovRaw : undefined;
+    const ovName = ov !== undefined ? readStringOr(ov, "name").trim() : "";
+    const ovNameZh = ov !== undefined ? readStringOr(ov, "nameZh").trim() : "";
+    const name = ovName.length > 0 ? ovName : meta.name;
+    pushName(name);
+    pushName(
+      (ovNameZh.length > 0 && ovNameZh !== name ? ovNameZh : undefined) ??
+        translateIfDifferent(name, passivesDict),
+    );
+  }
+  return out;
 }
 
 function normalizeGemNameKey(raw: string): string {

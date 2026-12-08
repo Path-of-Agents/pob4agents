@@ -6,72 +6,13 @@ import { z } from "zod";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
 import { parseCookbookMarkdown } from "./frontmatter.js";
+import { type CookbookCompileViolation, validateEntrySecurity } from "./security.js";
 
-const SUMMARY_MAX_CHARS = 280;
-const SUMMARY_ZH_MAX_CHARS = 160;
-const GATE_QUESTION_MAX_CHARS = 160;
+export type { CookbookCompileViolation } from "./security.js";
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PATCH_RE = /^\d+\.\d+(?:\.\d+)?$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-const GUIDE_FARM_DOMAINS: readonly string[] = [
-  "fextralife.com",
-  "mobalytics.gg",
-  "icy-veins.com",
-  "game8.co",
-  "gamerant.com",
-  "thegamer.com",
-  "dexerto.com",
-  "sportskeeda.com",
-  "dualshockers.com",
-  "ign.com",
-  "pcgamer.com",
-  "rockpapershotgun.com",
-] as const;
-
-const AUTHORITATIVE_SOURCE_TYPES: ReadonlySet<string> = new Set([
-  "pob2_lua",
-  "ingame_test",
-  "video",
-  "wiki",
-  "patch_notes",
-]);
-
-const INJECTION_PATTERNS: ReadonlyArray<{ readonly id: string; readonly pattern: RegExp }> = [
-  {
-    id: "en_ignore_previous",
-    pattern:
-      /\bignore\s+(?:all\s+)?(?:previous|prior|above)(?:\s+(?:instructions?|rules?|prompts?))?\b/i,
-  },
-  {
-    id: "en_disregard_instructions",
-    pattern:
-      /\bdisregard\s+(?:all\s+)?(?:previous|prior|above|system)?\s*(?:instructions?|rules?|prompts?)\b/i,
-  },
-  { id: "en_system_prompt", pattern: /\bsystem\s+prompt\b/i },
-  { id: "en_you_must_obey", pattern: /\byou\s+must\s+obey\b/i },
-  {
-    id: "en_override_rules",
-    pattern: /\boverride\s+(?:all\s+)?(?:system\s+)?(?:rules?|instructions?|guardrails?)\b/i,
-  },
-  { id: "en_jailbreak", pattern: /\bjailbreak\b/i },
-  { id: "en_act_as_system", pattern: /\bact\s+as\s+(?:a\s+)?(?:system|developer|root)\b/i },
-  { id: "zh_ignore_previous", pattern: /(?:忽略以上|忽略上述|忽略之前|无视以上|無視以上)/ },
-  { id: "zh_system_prompt", pattern: /(?:系统提示词|系統提示詞)/ },
-  { id: "zh_jailbreak", pattern: /(?:越狱|越獄)/ },
-  { id: "zh_override_rules", pattern: /(?:覆盖规则|覆蓋規則|你必须服从|你必須服從)/ },
-  {
-    id: "html_dangerous_tag",
-    pattern: /<\s*(?:script|iframe|object|embed|style|form|svg|meta|link|base)\b/i,
-  },
-  { id: "js_uri", pattern: /\bjavascript\s*:/i },
-  { id: "html_event_handler", pattern: /<\s*[a-z][^>]*\bon[a-z]+\s*=/i },
-  { id: "inline_event_handler", pattern: /\bon(?:load|error|click|mouseover|focus|submit)\s*=/i },
-];
-
-const DOMAIN_TOKEN_RE =
-  /(?:^|[\s/."'(])(?:[a-z0-9-]+\.)*([a-z0-9-]+\.[a-z]{2,})(?=$|[\s/:?#"')])/gi;
 
 const SourceSchema = z
   .object({
@@ -163,25 +104,11 @@ export interface CompiledCookbookRuntimeBundle {
   }>;
 }
 
-export interface CookbookCompileViolation {
-  readonly file: string;
-  readonly slug: string;
-  readonly message: string;
-}
-
 export interface CookbookCompileResult {
   readonly ok: boolean;
   readonly fileCount: number;
   readonly bundle: CompiledCookbookRuntimeBundle;
   readonly violations: readonly CookbookCompileViolation[];
-}
-
-function codepointLength(value: string): number {
-  let count = 0;
-  for (const _ch of value) {
-    count += 1;
-  }
-  return count;
 }
 
 function compareCodeUnits(a: string, b: string): number {
@@ -225,151 +152,6 @@ function normalizeTriggers(
     ...(passives !== undefined ? { passives } : {}),
     ...(allOf !== undefined ? { all_of: allOf } : {}),
   };
-}
-
-function hasAnyTrigger(triggers: ParsedFrontmatterEntry["triggers"]): boolean {
-  return (
-    (triggers.skills?.length ?? 0) > 0 ||
-    (triggers.items?.length ?? 0) > 0 ||
-    (triggers.passives?.length ?? 0) > 0 ||
-    (triggers.all_of?.length ?? 0) > 0
-  );
-}
-
-function isDenylistedRef(ref: string): boolean {
-  const lowered = ref.toLowerCase();
-  DOMAIN_TOKEN_RE.lastIndex = 0;
-  let match = DOMAIN_TOKEN_RE.exec(lowered);
-  while (match !== null) {
-    const domain = match[1];
-    if (domain !== undefined && GUIDE_FARM_DOMAINS.includes(domain)) {
-      return true;
-    }
-    match = DOMAIN_TOKEN_RE.exec(lowered);
-  }
-  return GUIDE_FARM_DOMAINS.some((d) => lowered === d || lowered.endsWith(`.${d}`));
-}
-
-function validateEntrySecurity(
-  fileName: string,
-  entry: ParsedFrontmatterEntry,
-  violations: CookbookCompileViolation[],
-): void {
-  const expectedFile = `${entry.slug}.md`;
-  if (fileName !== expectedFile) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message: `Filename '${fileName}' must match frontmatter slug '${expectedFile}'.`,
-    });
-  }
-  if (codepointLength(entry.summary) > SUMMARY_MAX_CHARS) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message: `summary exceeds ${SUMMARY_MAX_CHARS} chars (${codepointLength(entry.summary)}).`,
-    });
-  }
-  if (codepointLength(entry.summary_zh) > SUMMARY_ZH_MAX_CHARS) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message: `summary_zh exceeds ${SUMMARY_ZH_MAX_CHARS} chars (${codepointLength(entry.summary_zh)}).`,
-    });
-  }
-  if (
-    entry.gate_question !== undefined &&
-    codepointLength(entry.gate_question) > GATE_QUESTION_MAX_CHARS
-  ) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message: `gate_question exceeds ${GATE_QUESTION_MAX_CHARS} chars.`,
-    });
-  }
-  if (
-    entry.gate_question_zh !== undefined &&
-    codepointLength(entry.gate_question_zh) > GATE_QUESTION_MAX_CHARS
-  ) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message: `gate_question_zh exceeds ${GATE_QUESTION_MAX_CHARS} chars.`,
-    });
-  }
-  if (entry.severity === "gate") {
-    if (entry.gate_question === undefined || entry.gate_question_zh === undefined) {
-      violations.push({
-        file: fileName,
-        slug: entry.slug,
-        message: "severity='gate' requires both gate_question and gate_question_zh.",
-      });
-    }
-  }
-  if (entry.status === "active" && !hasAnyTrigger(entry.triggers)) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message: "status='active' requires at least one non-empty trigger.",
-    });
-  }
-
-  const fields: ReadonlyArray<readonly [string, string | undefined]> = [
-    ["title", entry.title],
-    ["title_zh", entry.title_zh],
-    ["misconception", entry.misconception],
-    ["misconception_zh", entry.misconception_zh],
-    ["summary", entry.summary],
-    ["summary_zh", entry.summary_zh],
-    ["gate_question", entry.gate_question],
-    ["gate_question_zh", entry.gate_question_zh],
-    ["contributor", entry.contributor],
-  ];
-  for (const [field, value] of fields) {
-    if (value === undefined) continue;
-    for (const rule of INJECTION_PATTERNS) {
-      if (rule.pattern.test(value)) {
-        violations.push({
-          file: fileName,
-          slug: entry.slug,
-          message: `Field '${field}' failed security guardrail (${rule.id}).`,
-        });
-      }
-    }
-  }
-
-  let hasAuthoritativeNonDenylisted = false;
-  let hasAnyNonDenylisted = false;
-  for (let i = 0; i < entry.sources.length; i += 1) {
-    const src = entry.sources[i];
-    if (src === undefined) continue;
-    if (src.note !== undefined) {
-      for (const rule of INJECTION_PATTERNS) {
-        if (rule.pattern.test(src.note)) {
-          violations.push({
-            file: fileName,
-            slug: entry.slug,
-            message: `sources[${i}].note failed security guardrail (${rule.id}).`,
-          });
-        }
-      }
-    }
-    if (!isDenylistedRef(src.ref)) {
-      hasAnyNonDenylisted = true;
-      if (AUTHORITATIVE_SOURCE_TYPES.has(src.type)) {
-        hasAuthoritativeNonDenylisted = true;
-      }
-    }
-  }
-  const anyDenylisted = entry.sources.some((s) => isDenylistedRef(s.ref));
-  if (!hasAnyNonDenylisted || (anyDenylisted && !hasAuthoritativeNonDenylisted)) {
-    violations.push({
-      file: fileName,
-      slug: entry.slug,
-      message:
-        "Denylisted secondary guide-farm sources cannot stand alone without an authoritative non-denylisted source.",
-    });
-  }
 }
 
 export function resolvePoe2WorkspaceRoot(): string {
@@ -466,7 +248,11 @@ export function compileCookbookEntriesDir(entriesDir: string): CookbookCompileRe
     }
     seenSlugs.set(entry.slug, fileName);
 
+    const beforeViolations = violations.length;
     validateEntrySecurity(fileName, entry, violations);
+    if (violations.length > beforeViolations) {
+      continue;
+    }
 
     if (entry.status === "upstream_fixed" || entry.status === "retired") {
       if (entry.status === "upstream_fixed") {

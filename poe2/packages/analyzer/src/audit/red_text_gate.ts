@@ -2,7 +2,7 @@
 import { type BridgeTransport, isUnknownArray } from "@pob4agents/core";
 import type { RedTextGateSummary } from "@pob4agents/schema";
 import type { AnalyzerWorker } from "../worker_adapter.js";
-import { probeAndTriageRedText } from "./red_text.js";
+import { probeAndTriageRedText, type RedTextTriageOptions } from "./red_text.js";
 
 /** Minimal slot state required to track red-text gate verification, acks, and probe degradation. */
 export interface RedTextGateSlotState {
@@ -58,8 +58,9 @@ export function markSlotRedTextProbeDegraded(rec: RedTextGateSlotState): void {
 export async function refreshSlotRedTextGate(
   rec: RedTextGateSlotState,
   worker: AnalyzerWorker | BridgeTransport,
+  options?: RedTextTriageOptions,
 ): Promise<RedTextGateSummary> {
-  const { audit, probeOk } = await probeAndTriageRedText(worker);
+  const { audit, probeOk } = await probeAndTriageRedText(worker, options);
   if (probeOk) {
     updateSlotRedTextGate(rec, audit.gate);
     return audit.gate;

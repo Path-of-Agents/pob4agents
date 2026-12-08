@@ -6,6 +6,7 @@ export interface EquippedItemDetail {
   readonly slotName: string;
   readonly itemName: string;
   readonly baseName: string;
+  readonly nameZh?: string | undefined;
   readonly rarity: string;
   readonly type: string;
   readonly rawText: string;

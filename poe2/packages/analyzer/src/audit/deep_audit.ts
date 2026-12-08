@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { type BridgeTransport, GAME_ID, readBooleanOr, readStringOr } from "@pob4agents/core";
-import { detectInstalledEnginePatch } from "@pob4agents/importers";
 import {
   type ResOverrideScanResult,
   scanResOverrideLinesInItems,
@@ -15,11 +14,9 @@ import type {
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
-import { resolveAllocatedTreeHighlights } from "../inspect_details.js";
 import {
   attachVersionStamp,
   inferPatchFromTreeVersion,
-  TARGET_GAME_PATCH,
   type VersionStampMeta,
 } from "../version_stamp.js";
 import {
@@ -27,12 +24,12 @@ import {
   ensureAnalyzerWorker,
   readFiniteNumber,
   readInteger,
-  readNumberArray,
   readOptionalRecord,
   readRecord,
   readRecordArray,
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
+import { extractAllocatedPassivesFromTreePayload } from "./cookbook_triage.js";
 import {
   annotateWs2MetAttributeWarnings,
   appendCoreProbeFindings,
@@ -227,35 +224,6 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   };
 }
 
-function resolveAllocatedPassiveTriggerNames(
-  treePayload: Readonly<Record<string, unknown>>,
-  probe: Readonly<Record<string, unknown>>,
-  resolvedEngineDir: string | undefined,
-): readonly string[] {
-  const allocatedPassives: string[] = [];
-  const treeNodeIds = readNumberArray(treePayload, "allocatedNodes").map((n) => Math.trunc(n));
-  if (treeNodeIds.length === 0 || resolvedEngineDir === undefined) {
-    return allocatedPassives;
-  }
-  try {
-    const highlights = resolveAllocatedTreeHighlights({
-      allocatedNodes: treeNodeIds,
-      overrides: readRecord(treePayload, "overrides"),
-      treeVersion: readStringOr(probe, "treeVersion") || undefined,
-      engineDir: resolvedEngineDir,
-    });
-    for (const h of [...highlights.ascendancyNotables, ...highlights.keystones]) {
-      allocatedPassives.push(h.name);
-      if (h.nameZh !== undefined && h.nameZh.trim().length > 0) {
-        allocatedPassives.push(h.nameZh);
-      }
-    }
-  } catch {
-    // Best-effort passive highlight lookup for Cookbook triggers.
-  }
-  return allocatedPassives;
-}
-
 export async function runDeepAudit(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DeepAuditOptions = {},
@@ -295,17 +263,14 @@ export async function runDeepAudit(
   const diagEngineDir =
     readStringOr(diag, "engineDir").trim() || readStringOr(diag, "gameDir").trim() || undefined;
   const resolvedEngineDir = options.engineDir ?? worker.engineDir ?? diagEngineDir;
-  const allocatedPassives = resolveAllocatedPassiveTriggerNames(
-    treePayload,
-    probe,
-    resolvedEngineDir,
-  );
   const treeVer = readStringOr(probe, "treeVersion").trim();
+  const allocatedPassives = extractAllocatedPassivesFromTreePayload(treePayload, {
+    treeVersion: treeVer || undefined,
+    engineDir: resolvedEngineDir,
+    lang: options.lang,
+  });
   const effectiveEnginePatch =
-    options.enginePatch ??
-    (treeVer.length > 0 ? inferPatchFromTreeVersion(treeVer) : undefined) ??
-    detectInstalledEnginePatch(resolvedEngineDir) ??
-    TARGET_GAME_PATCH;
+    options.enginePatch ?? (treeVer.length > 0 ? inferPatchFromTreeVersion(treeVer) : undefined);
   const redTextRun = await probeAndTriageRedText(worker, {
     allRed: options.allRed,
     skillGroups,

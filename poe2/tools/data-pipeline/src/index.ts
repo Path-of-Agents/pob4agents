@@ -122,20 +122,12 @@ export {
   resolveTabletUnique,
   TRI_REALM_TABLET_RELIC_DICT,
 } from "./common/tablet_relic_dict.js";
-export { runCookbookCli } from "./cookbook/cli.js";
 export {
   buildCookbookAsset,
-  type CompiledCookbookRuntimeBundle,
-  type CookbookBuildOptions,
-  type CookbookBuildOutput,
-  type CookbookCompileResult,
-  type CookbookCompileViolation,
-  type CookbookDriftCheckResult,
   checkCookbookDrift,
   compileCookbookEntriesDir,
-  type ParsedFrontmatterEntry,
 } from "./cookbook/compiler.js";
-export { type ParsedCookbookMarkdown, parseCookbookMarkdown } from "./cookbook/frontmatter.js";
+export { parseCookbookMarkdown } from "./cookbook/frontmatter.js";
 export {
   assertJsonDepth,
   DepthGuardError,

@@ -7,9 +7,26 @@ function assertSafeKey(key: string, lineNo: number): void {
   }
 }
 
+function setUniqueKey(
+  obj: Record<string, unknown>,
+  key: string,
+  value: unknown,
+  lineNo: number,
+): void {
+  assertSafeKey(key, lineNo);
+  if (Object.hasOwn(obj, key)) {
+    throw new Error(`Duplicate YAML key '${key}' at frontmatter line ${lineNo}`);
+  }
+  obj[key] = value;
+}
+
 function makeSafeRecord(): Record<string, unknown> {
   const obj: Record<string, unknown> = Object.create(null);
   return obj;
+}
+
+function isSeqItemText(text: string): boolean {
+  return text === "-" || text.startsWith("- ");
 }
 
 function stripInlineComment(raw: string): string {
@@ -135,8 +152,7 @@ function parseScalarOrInline(raw: string, lineNo: number): unknown {
         throw new Error(`Invalid inline mapping entry '${pair}' at frontmatter line ${lineNo}`);
       }
       const key = pair.slice(0, colon).trim();
-      assertSafeKey(key, lineNo);
-      obj[key] = parseScalarOrInline(pair.slice(colon + 1), lineNo);
+      setUniqueKey(obj, key, parseScalarOrInline(pair.slice(colon + 1), lineNo), lineNo);
     }
     return obj;
   }
@@ -158,7 +174,7 @@ function parseBlock(
   if (first === undefined) {
     return { value: makeSafeRecord(), nextIdx: startIdx };
   }
-  if (first.text.startsWith("- ") || first.text === "-") {
+  if (isSeqItemText(first.text)) {
     return parseSequenceBlock(lines, startIdx, first.indent);
   }
   return parseMappingBlock(lines, startIdx, minIndent);
@@ -176,7 +192,7 @@ function parseSequenceBlock(
     if (line === undefined || line.indent < seqIndent) {
       break;
     }
-    if (line.indent !== seqIndent || !(line.text.startsWith("- ") || line.text === "-")) {
+    if (line.indent !== seqIndent || !isSeqItemText(line.text)) {
       break;
     }
     const afterDash = line.text === "-" ? "" : line.text.slice(2).trim();
@@ -196,19 +212,22 @@ function parseSequenceBlock(
     if (colon > 0 && !afterDash.startsWith("{") && !afterDash.startsWith("[")) {
       const obj = makeSafeRecord();
       const firstKey = afterDash.slice(0, colon).trim();
-      assertSafeKey(firstKey, line.lineNo);
       const firstRest = afterDash.slice(colon + 1).trim();
+      const keyIndent = seqIndent + 2;
       if (firstRest.length > 0) {
-        obj[firstKey] = parseScalarOrInline(firstRest, line.lineNo);
+        setUniqueKey(obj, firstKey, parseScalarOrInline(firstRest, line.lineNo), line.lineNo);
         idx += 1;
       } else {
         const next = lines[idx + 1];
-        if (next !== undefined && next.indent > seqIndent + 2) {
+        if (
+          next !== undefined &&
+          (next.indent > keyIndent || (next.indent >= keyIndent && isSeqItemText(next.text)))
+        ) {
           const nested = parseBlock(lines, idx + 1, next.indent);
-          obj[firstKey] = nested.value;
+          setUniqueKey(obj, firstKey, nested.value, line.lineNo);
           idx = nested.nextIdx;
         } else {
-          obj[firstKey] = [];
+          setUniqueKey(obj, firstKey, [], line.lineNo);
           idx += 1;
         }
       }
@@ -222,19 +241,21 @@ function parseSequenceBlock(
           throw new Error(`Invalid nested mapping line at frontmatter line ${cont.lineNo}`);
         }
         const subKey = cont.text.slice(0, subColon).trim();
-        assertSafeKey(subKey, cont.lineNo);
         const subRest = cont.text.slice(subColon + 1).trim();
         if (subRest.length > 0) {
-          obj[subKey] = parseScalarOrInline(subRest, cont.lineNo);
+          setUniqueKey(obj, subKey, parseScalarOrInline(subRest, cont.lineNo), cont.lineNo);
           idx += 1;
         } else {
           const next = lines[idx + 1];
-          if (next !== undefined && next.indent > cont.indent) {
+          if (
+            next !== undefined &&
+            (next.indent > cont.indent || (next.indent >= cont.indent && isSeqItemText(next.text)))
+          ) {
             const nested = parseBlock(lines, idx + 1, next.indent);
-            obj[subKey] = nested.value;
+            setUniqueKey(obj, subKey, nested.value, cont.lineNo);
             idx = nested.nextIdx;
           } else {
-            obj[subKey] = [];
+            setUniqueKey(obj, subKey, [], cont.lineNo);
             idx += 1;
           }
         }
@@ -268,19 +289,21 @@ function parseMappingBlock(
       throw new Error(`Expected 'key: value' at frontmatter line ${line.lineNo}`);
     }
     const key = line.text.slice(0, colon).trim();
-    assertSafeKey(key, line.lineNo);
     const rest = line.text.slice(colon + 1).trim();
     if (rest.length > 0) {
-      out[key] = parseScalarOrInline(rest, line.lineNo);
+      setUniqueKey(out, key, parseScalarOrInline(rest, line.lineNo), line.lineNo);
       idx += 1;
     } else {
       const next = lines[idx + 1];
-      if (next !== undefined && next.indent > mapIndent) {
+      if (
+        next !== undefined &&
+        (next.indent > mapIndent || (next.indent === mapIndent && isSeqItemText(next.text)))
+      ) {
         const nested = parseBlock(lines, idx + 1, next.indent);
-        out[key] = nested.value;
+        setUniqueKey(out, key, nested.value, line.lineNo);
         idx = nested.nextIdx;
       } else {
-        out[key] = makeSafeRecord();
+        setUniqueKey(out, key, makeSafeRecord(), line.lineNo);
         idx += 1;
       }
     }

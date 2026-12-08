@@ -116,24 +116,37 @@ end
 
 local function scan_items_and_jewels(build, mod_db, output, active_ws)
 	local itab = build.itemsTab
-	if type(itab) ~= "table" or type(itab.items) ~= "table" then return {} end
+	if type(itab) ~= "table" or type(itab.items) ~= "table" then return {}, {} end
 	local aset, cl = itab.activeItemSet, tonumber(output.CharmLimit)
 	if cl == nil and mod_db then cl = math.min(mod_db:Override(nil, "CharmLimit") or mod_db:Sum("BASE", nil, "CharmLimit") or 0, 3) end
 	cl = math.max(0, math.min(3, math.floor(cl or 0)))
-	local has_r3, hits = (not mod_db) or (mod_db:Flag(nil, "AdditionalRingSlot") and true or false), {}
+	local has_r3, hits, active_items = (not mod_db) or (mod_db:Flag(nil, "AdditionalRingSlot") and true or false), {}, {}
+	local function push_active_item(sn, item)
+		local nm = tostring(item.name or item.title or item.baseName or "")
+		local bnm = tostring(item.baseName or "")
+		if nm ~= "" or bnm ~= "" then
+			active_items[#active_items + 1] = { slot = sn, itemName = nm ~= "" and nm or nil, baseName = bnm ~= "" and bnm or nil, itemNameZh = item_tr_zh(item, nm ~= "" and nm or bnm) }
+		end
+	end
 	for _, sn in ipairs(BASE_SLOTS) do
 		local c_idx = tonumber(sn:match("^Charm (%d+)$"))
 		if not ((c_idx and c_idx > cl) or (sn == "Ring 3" and not has_r3)) then
 			local ws = (sn == "Weapon 1" or sn == "Weapon 2") and 1 or ((sn == "Weapon 1 Swap" or sn == "Weapon 2 Swap") and 2 or nil)
 			local in_ws, is_fc = (ws == nil) or (ws == active_ws), (c_idx ~= nil) or sn == "Flask 1" or sn == "Flask 2"
 			local iid = slot_item_id(itab, aset, sn)
-			if iid > 0 and type(itab.items[iid]) == "table" then scan_item_mods(hits, itab.items[iid], sn, iid, ws, in_ws, false, is_fc) end
+			if iid > 0 and type(itab.items[iid]) == "table" then
+				if in_ws then push_active_item(sn, itab.items[iid]) end
+				scan_item_mods(hits, itab.items[iid], sn, iid, ws, in_ws, false, is_fc)
+			end
 			local sl = itab.slots and itab.slots[sn]
 			for _, js in ipairs(type(sl) == "table" and type(sl.jewelSocketList) == "table" and sl.jewelSocketList or {}) do
 				if type(js) == "table" and js.inactive ~= true then
 					local j_slot = tostring(js.slotName or "")
 					local j_iid = slot_item_id(itab, aset, j_slot)
-					if j_iid > 0 and type(itab.items[j_iid]) == "table" then scan_item_mods(hits, itab.items[j_iid], j_slot, j_iid, ws, in_ws, true, false) end
+					if j_iid > 0 and type(itab.items[j_iid]) == "table" then
+						if in_ws then push_active_item(j_slot, itab.items[j_iid]) end
+						scan_item_mods(hits, itab.items[j_iid], j_slot, j_iid, ws, in_ws, true, false)
+					end
 				end
 			end
 		end
@@ -148,11 +161,14 @@ local function scan_items_and_jewels(build, mod_db, output, active_ws)
 			if j_iid > 0 and type(itab.items[j_iid]) == "table" then
 				local am = (type(alloc_nd) == "table" and tonumber(alloc_nd.allocMode)) or 0
 				local ws = (am == 1 or am == 2) and am or nil
-				scan_item_mods(hits, itab.items[j_iid], tostring(sl.slotName or ("Jewel " .. tostring(nid))), j_iid, ws, (ws == nil) or (ws == active_ws), true, false)
+				local in_ws = (ws == nil) or (ws == active_ws)
+				local j_sn = tostring(sl.slotName or ("Jewel " .. tostring(nid)))
+				if in_ws then push_active_item(j_sn, itab.items[j_iid]) end
+				scan_item_mods(hits, itab.items[j_iid], j_sn, j_iid, ws, in_ws, true, false)
 			end
 		end
 	end
-	return hits
+	return hits, active_items
 end
 
 local function scan_allocated_passives(build, active_ws)
@@ -295,6 +311,22 @@ local function collect_charm_core_passives(build)
 	return out
 end
 
+local function collect_allocated_passive_highlights(build, active_ws)
+	local out, seen = {}, {}
+	for _, nd in pairs((build.spec and build.spec.allocNodes) or {}) do
+		if type(nd) == "table" and nd.allMasteryOptions ~= true and type(nd.dn) == "string" and nd.dn ~= "" then
+			local nt = tostring(nd.type or "")
+			local am = tonumber(nd.allocMode) or 0
+			if (nt == "Keystone" or nt == "Notable") and (am == 0 or am == active_ws) and not seen[nd.dn] then
+				seen[nd.dn] = true
+				out[#out + 1] = { name = nd.dn, nameZh = tr_zh(nd.dn) }
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.name < b.name end)
+	return out
+end
+
 local function handle_red_text_probe(_params)
 	local build, t0 = get_build(), now_ms()
 	local env = build.calcsTab and build.calcsTab.mainEnv
@@ -305,7 +337,9 @@ local function handle_red_text_probe(_params)
 		can_use_bonded = mod_db:Flag(nil, "Condition:CanUseBondedModifiers") and true or false
 	end
 	local asc_name = tostring((build.spec and build.spec.curAscendClassName) or "")
-	return { game = "poe2", activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, items = scan_items_and_jewels(build, mod_db, output, active_ws), passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, mod_db), elapsedMs = now_ms() - t0 }
+	local tree_ver = tostring((build.spec and build.spec.treeVersion) or "")
+	local item_hits, active_items = scan_items_and_jewels(build, mod_db, output, active_ws)
+	return { game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = collect_allocated_passive_highlights(build, active_ws), items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, mod_db), elapsedMs = now_ms() - t0 }
 end
 M.rpc_handlers = { red_text_probe = handle_red_text_probe }
 return M

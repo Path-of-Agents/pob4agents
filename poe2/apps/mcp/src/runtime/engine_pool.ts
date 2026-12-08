@@ -509,13 +509,18 @@ export class McpEnginePool {
               if (isAborted()) {
                 throw getAbortError();
               }
-              try {
-                await refreshSlotRedTextGate(cached.redTextState, analyzerWorker);
-              } catch (probeErr) {
-                if (isAborted()) {
-                  throw probeErr;
+              const gateAlreadyFresh =
+                cached.redTextState.redTextGate !== undefined &&
+                cached.redTextState.redTextGate.rev === cached.redTextState.rev;
+              if (!gateAlreadyFresh) {
+                try {
+                  await refreshSlotRedTextGate(cached.redTextState, analyzerWorker);
+                } catch (probeErr) {
+                  if (isAborted()) {
+                    throw probeErr;
+                  }
+                  markSlotRedTextProbeDegraded(cached.redTextState);
                 }
-                markSlotRedTextProbeDegraded(cached.redTextState);
               }
               if (isAborted()) {
                 throw getAbortError();
