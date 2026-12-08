@@ -221,10 +221,8 @@ export {
 } from "./price_book.js";
 export type {
   BoneLevelFloors,
-  Craft10RuleNotes,
   CraftVersionRules,
   DisabledCraftingCurrencyRule,
-  ItemQualityCaps,
   SingleItemModCaps,
   TieredOrbFloors,
 } from "./rules/version_rules.js";
