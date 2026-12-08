@@ -156,10 +156,7 @@ export class GithubIssueBridge {
       if (!response.ok) {
         return {
           ok: false,
-          error: scrubTokenAndBound(
-            `GitHub API returned HTTP ${response.status}: ${responseText.slice(0, 160)}`,
-            this.token,
-          ),
+          error: `GitHub API returned HTTP ${response.status}: ${scrubTokenAndBound(responseText.slice(0, 160), this.token)}`,
         };
       }
 
@@ -190,7 +187,7 @@ export class GithubIssueBridge {
       const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       return {
         ok: false,
-        error: scrubTokenAndBound(`GitHub bridge request failed: ${msg}`, this.token),
+        error: `GitHub bridge request failed: ${scrubTokenAndBound(msg, this.token)}`,
       };
     }
   }

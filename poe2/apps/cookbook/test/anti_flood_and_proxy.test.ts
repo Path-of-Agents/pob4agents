@@ -23,7 +23,16 @@ async function fetchFormToken(baseUrl: string): Promise<string> {
   const res = await fetch(`${baseUrl}/submit`);
   assert.equal(res.status, 200);
   const html = await res.text();
-  assert.equal(html.includes("challenges.cloudflare.com"), false);
+  assert.equal(/https?:\/\//i.test(html), false);
+  assert.equal(html.toLowerCase().includes("turnstile"), false);
+  for (const match of html.matchAll(/\b(?:src|href)="([^"]+)"/gi)) {
+    const target = match[1] ?? "";
+    assert.equal(
+      target.startsWith("/"),
+      true,
+      `Expected local asset/link in /submit, got ${target}`,
+    );
+  }
   const match = TOKEN_INPUT_RE.exec(html);
   assert.notEqual(match, null, "Expected hidden _form_token in /submit HTML");
   return match?.[1] ?? "";
@@ -371,8 +380,10 @@ describe("anti-flood guardrails, signed tokens, body caps & proxy trust boundary
     });
     for (let i = 0; i < 80; i += 1) {
       limiter.tryConsume(`198.51.100.${i}`);
+      limiter.tryConsumePostAttempt(`198.51.100.${i}`);
     }
     assert.equal(limiter.trackedIpCount <= 32, true);
+    assert.equal(limiter.trackedPostIpCount <= 32, true);
 
     const tokens = new FormTokenManager({
       secret: Buffer.from("bounded-nonce-secret-32-bytes!!!"),
@@ -394,5 +405,111 @@ describe("anti-flood guardrails, signed tokens, body caps & proxy trust boundary
     const fresh = tokens.issue();
     assert.equal(tokens.verify(fresh).ok, true);
     assert.equal(tokens.trackedNonceCount, 0);
+  });
+
+  it("enforces pre-validation coarse POST rate limits, maxConnections, bounded unknown-key echo, and /healthz fallback telemetry", async () => {
+    const clockMs = 1_765_250_000_000;
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-coarse-"));
+    const running = await startCookbookServer({
+      config: loadCookbookServerConfig({
+        host: "127.0.0.1",
+        port: 0,
+        entriesDir: REAL_ENTRIES_DIR,
+        dataDir,
+        trustCfProxy: true,
+        formSecret: "coarse-rate-limit-secret-32byte!",
+        minFillMs: 0,
+        postIpHourlyLimit: 3,
+        postGlobalHourlyLimit: 5,
+        maxConnections: 32,
+      }),
+      now: () => clockMs,
+    });
+
+    try {
+      assert.equal(running.server.maxConnections, 32);
+
+      // /healthz itself does not increment loopbackFallbackCount.
+      const health0: unknown = await (await fetch(`${running.url}/healthz`)).json();
+      assert.equal(
+        isRecord(health0) && health0.trustCfProxy === true && health0.loopbackFallbackCount === 0,
+        true,
+      );
+
+      // 1. Unknown multiline/long field key is bounded in 400 error message.
+      const validToken = await fetchFormToken(running.url);
+      // /submit above had no CF-Connecting-IP over loopback -> loopbackFallbackCount === 1.
+      const badKey = `evil\n${"x".repeat(80)}`;
+      const badKeyRes = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.70" },
+        body: JSON.stringify({ ...makeValidPayload(validToken), [badKey]: "1" }),
+      });
+      assert.equal(badKeyRes.status, 400);
+      const badKeyBody = await badKeyRes.text();
+      assert.equal(badKeyBody.includes("evil\n"), false);
+      assert.equal(badKeyBody.includes("x".repeat(50)), false);
+
+      // 2. Two more bad-token POSTs from the same IP consume the remaining coarse per-IP budget (3/3).
+      for (let i = 0; i < 2; i += 1) {
+        const res = await fetch(`${running.url}/api/submissions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.70" },
+          body: JSON.stringify({ _form_token: "invalid-token", mechanicName: "spam" }),
+        });
+        assert.equal(res.status, 400);
+      }
+
+      // 3. 4th invalid POST from same IP hits 429 RATE_LIMIT_POST_IP_HOURLY with Retry-After.
+      const ipBlocked = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.70" },
+        body: JSON.stringify({ _form_token: "invalid-token" }),
+      });
+      assert.equal(ipBlocked.status, 429);
+      assert.notEqual(ipBlocked.headers.get("retry-after"), null);
+      const ipBlockedJson: unknown = await ipBlocked.json();
+      assert.equal(
+        isRecord(ipBlockedJson) && ipBlockedJson.code === "RATE_LIMIT_POST_IP_HOURLY",
+        true,
+      );
+
+      // 4. Two more bad-token POSTs from another IP reach global coarse cap (5/5).
+      for (let i = 0; i < 2; i += 1) {
+        const res = await fetch(`${running.url}/api/submissions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.71" },
+          body: JSON.stringify({ _form_token: "invalid-token" }),
+        });
+        assert.equal(res.status, 400);
+      }
+
+      // 5. Third IP hits 429 RATE_LIMIT_POST_GLOBAL_HOURLY with Retry-After.
+      const globalBlocked = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.72" },
+        body: JSON.stringify({ _form_token: "invalid-token" }),
+      });
+      assert.equal(globalBlocked.status, 429);
+      assert.notEqual(globalBlocked.headers.get("retry-after"), null);
+      const globalBlockedJson: unknown = await globalBlocked.json();
+      assert.equal(
+        isRecord(globalBlockedJson) && globalBlockedJson.code === "RATE_LIMIT_POST_GLOBAL_HOURLY",
+        true,
+      );
+
+      // 6. Loopback request with invalid CF-Connecting-IP increments loopbackFallbackCount to 2.
+      await fetch(`${running.url}/api/entries`, {
+        headers: { "CF-Connecting-IP": "not-an-ip" },
+      });
+      const health1: unknown = await (await fetch(`${running.url}/healthz`)).json();
+      assert.equal(
+        isRecord(health1) && health1.trustCfProxy === true && health1.loopbackFallbackCount === 2,
+        true,
+      );
+    } finally {
+      await running.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });

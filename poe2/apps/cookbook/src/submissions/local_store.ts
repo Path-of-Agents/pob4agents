@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createHmac, randomBytes } from "node:crypto";
-import { appendFile, mkdir } from "node:fs/promises";
+import { mkdir, open } from "node:fs/promises";
 import path from "node:path";
 import type { ValidatedSubmission } from "../security/submission_schema.js";
 
-export type SubmissionRecordStatus = "queued_local" | "bridged_github" | "local_only";
+export type SubmissionRecordStatus = "queued_local" | "bridged_github";
+export type SubmissionBridgeState = "disabled" | "bridged" | "fallback";
 
 export interface StoredSubmissionRecord {
   readonly recordType: "submission";
   readonly submissionId: string;
   readonly receivedAt: string;
   readonly status: SubmissionRecordStatus;
+  readonly bridgeState?: SubmissionBridgeState | undefined;
   readonly clientIpHash: string;
   readonly mechanicName: string;
   readonly gamePatch: string;
@@ -26,6 +28,7 @@ export interface StoredBridgeUpdateRecord {
   readonly submissionId: string;
   readonly updatedAt: string;
   readonly status: SubmissionRecordStatus;
+  readonly bridgeState: "bridged" | "fallback";
   readonly issueNumber?: number | undefined;
   readonly issueUrl?: string | undefined;
   readonly bridgeError?: string | undefined;
@@ -53,6 +56,7 @@ export class LocalSubmissionStore {
   private readonly dataDir: string;
   private readonly ipHashSalt: Buffer;
   private dirEnsured = false;
+  private writeChain: Promise<void> = Promise.resolve();
 
   constructor(dataDir: string, ipHashSalt: Buffer) {
     this.dataDir = dataDir;
@@ -68,19 +72,36 @@ export class LocalSubmissionStore {
     this.dirEnsured = true;
   }
 
+  private appendLineDurable(line: string): Promise<void> {
+    const run = async (): Promise<void> => {
+      await this.ensureDir();
+      const handle = await open(this.filePath, "a", 0o600);
+      try {
+        await handle.writeFile(line, { encoding: "utf8" });
+        await handle.datasync();
+      } finally {
+        await handle.close();
+      }
+    };
+    const next = this.writeChain.then(run, run);
+    this.writeChain = next.catch(() => {});
+    return next;
+  }
+
   async appendSubmission(input: {
     readonly submissionId: string;
     readonly receivedAt: string;
     readonly status: SubmissionRecordStatus;
+    readonly bridgeState?: SubmissionBridgeState | undefined;
     readonly clientIp: string;
     readonly submission: ValidatedSubmission;
   }): Promise<StoredSubmissionRecord> {
-    await this.ensureDir();
     const record: StoredSubmissionRecord = {
       recordType: "submission",
       submissionId: input.submissionId,
       receivedAt: input.receivedAt,
       status: input.status,
+      ...(input.bridgeState !== undefined ? { bridgeState: input.bridgeState } : {}),
       clientIpHash: hashClientIp(input.clientIp, this.ipHashSalt),
       mechanicName: input.submission.mechanicName,
       gamePatch: input.submission.gamePatch,
@@ -92,8 +113,7 @@ export class LocalSubmissionStore {
         ? { contributor: input.submission.contributor }
         : {}),
     };
-    const line = `${JSON.stringify(record)}\n`;
-    await appendFile(this.filePath, line, { encoding: "utf8", mode: 0o600 });
+    await this.appendLineDurable(`${JSON.stringify(record)}\n`);
     return record;
   }
 
@@ -101,22 +121,22 @@ export class LocalSubmissionStore {
     readonly submissionId: string;
     readonly updatedAt: string;
     readonly status: SubmissionRecordStatus;
+    readonly bridgeState: "bridged" | "fallback";
     readonly issueNumber?: number | undefined;
     readonly issueUrl?: string | undefined;
     readonly bridgeError?: string | undefined;
   }): Promise<StoredBridgeUpdateRecord> {
-    await this.ensureDir();
     const record: StoredBridgeUpdateRecord = {
       recordType: "bridge_update",
       submissionId: input.submissionId,
       updatedAt: input.updatedAt,
       status: input.status,
+      bridgeState: input.bridgeState,
       ...(input.issueNumber !== undefined ? { issueNumber: input.issueNumber } : {}),
       ...(input.issueUrl !== undefined ? { issueUrl: input.issueUrl } : {}),
       ...(input.bridgeError !== undefined ? { bridgeError: input.bridgeError } : {}),
     };
-    const line = `${JSON.stringify(record)}\n`;
-    await appendFile(this.filePath, line, { encoding: "utf8", mode: 0o600 });
+    await this.appendLineDurable(`${JSON.stringify(record)}\n`);
     return record;
   }
 }

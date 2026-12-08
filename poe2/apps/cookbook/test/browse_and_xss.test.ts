@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -25,9 +26,47 @@ function assertSecurityHeaders(headers: Headers): void {
   }
   const csp = headers.get("content-security-policy") ?? "";
   assert.equal(csp, COOKBOOK_CSP_HEADER);
-  assert.equal(csp.includes("challenges.cloudflare.com"), false);
-  assert.equal(csp.includes("http://"), false);
-  assert.equal(csp.includes("https://"), false);
+  const directives = csp
+    .split(";")
+    .map((d) => d.trim())
+    .filter((d) => d.length > 0);
+  assert.equal(directives.length > 0, true);
+  for (const directive of directives) {
+    const tokens = directive.split(/\s+/).slice(1);
+    for (const token of tokens) {
+      assert.equal(
+        /^(?:https?:|\/\/)/i.test(token),
+        false,
+        `Unexpected external scheme in CSP directive: ${directive}`,
+      );
+      assert.equal(
+        token.includes("."),
+        false,
+        `Unexpected external host in CSP directive: ${directive}`,
+      );
+    }
+  }
+}
+
+function assertOnlyLocalAssetsAndSafeExternalLinks(html: string): void {
+  assert.equal(html.toLowerCase().includes("turnstile"), false);
+  for (const match of html.matchAll(/\bsrc="([^"]+)"/gi)) {
+    const src = match[1] ?? "";
+    assert.equal(src.startsWith("/"), true, `Expected local src attribute, got ${src}`);
+  }
+  const safeExternalAnchorRe =
+    /^<a\s+href="https?:\/\/[^"]+"\s+target="_blank"\s+rel="noopener noreferrer nofollow">$/;
+  for (const match of html.matchAll(/<([a-z0-9]+)\b[^>]*\bhref="([^"]+)"[^>]*>/gi)) {
+    const fullTag = match[0];
+    const href = match[2] ?? "";
+    if (!href.startsWith("/")) {
+      assert.equal(
+        safeExternalAnchorRe.test(fullTag),
+        true,
+        `Unexpected external href attribute outside safe anchor: ${fullTag}`,
+      );
+    }
+  }
 }
 
 describe("public cookbook browser, API & XSS defenses", () => {
@@ -65,6 +104,8 @@ describe("public cookbook browser, API & XSS defenses", () => {
     assert.equal(typeof json.entriesLoaded === "number" && json.entriesLoaded >= 3, true);
     assert.equal(typeof json.activeCount === "number" && json.activeCount >= 3, true);
     assert.equal(json.githubBridgeConfigured, false);
+    assert.equal(json.trustCfProxy, false);
+    assert.equal(json.loopbackFallbackCount, 0);
     assert.equal(typeof json.uptimeSec, "number");
   });
 
@@ -77,7 +118,7 @@ describe("public cookbook browser, API & XSS defenses", () => {
     assert.equal(zhHtml.includes("冰川弩箭"), true);
     assert.equal(zhHtml.includes("雨淞辅助"), true);
     assert.equal(zhHtml.includes("维金化形"), true);
-    assert.equal(zhHtml.includes("challenges.cloudflare.com"), false);
+    assertOnlyLocalAssetsAndSafeExternalLinks(zhHtml);
     // Only self-hosted defer script; zero inline script blocks.
     assert.equal(zhHtml.includes("<script>"), false);
     assert.equal(zhHtml.includes('<script src="/assets/app.js" defer></script>'), true);
@@ -128,7 +169,8 @@ describe("public cookbook browser, API & XSS defenses", () => {
     assert.equal(jsRes.headers.get("content-type"), "application/javascript; charset=utf-8");
     assertSecurityHeaders(jsRes.headers);
     const jsText = await jsRes.text();
-    assert.equal(jsText.includes("challenges.cloudflare.com"), false);
+    assert.equal(/https?:\/\//i.test(jsText), false);
+    assert.equal(jsText.toLowerCase().includes("turnstile"), false);
     assert.equal(jsText.includes("innerHTML"), false);
 
     const notFound = await fetch(`${running.url}/no-such-route`);
@@ -138,6 +180,53 @@ describe("public cookbook browser, API & XSS defenses", () => {
     const methodNotAllowed = await fetch(`${running.url}/healthz`, { method: "POST" });
     assert.equal(methodNotAllowed.status, 405);
     assertSecurityHeaders(methodNotAllowed.headers);
+  });
+
+  it("returns 400 Bad Request with security headers on malformed request-target URLs without invoking onError", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-badurl-"));
+    let errorCount = 0;
+    const srv = await startCookbookServer({
+      config: loadCookbookServerConfig({
+        host: "127.0.0.1",
+        port: 0,
+        entriesDir: REAL_ENTRIES_DIR,
+        dataDir: tmpDir,
+        formSecret: "bad-url-secret-key-32-bytes!!!!!",
+      }),
+      onError: () => {
+        errorCount += 1;
+      },
+    });
+    try {
+      const rawResponse = await new Promise<string>((resolve, reject) => {
+        const socket = net.createConnection({ host: "127.0.0.1", port: srv.port });
+        const chunks: Buffer[] = [];
+        socket.once("error", reject);
+        socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+        socket.once("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+        socket.write(
+          "GET http://127.0.0.1:99999/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        );
+      });
+      const headEnd = rawResponse.indexOf("\r\n\r\n");
+      assert.equal(headEnd > 0, true);
+      const headerBlock = rawResponse.slice(0, headEnd);
+      const headerLines = headerBlock.split("\r\n");
+      assert.equal(headerLines[0]?.startsWith("HTTP/1.1 400 "), true);
+      const headers = new Headers();
+      for (const line of headerLines.slice(1)) {
+        const sep = line.indexOf(":");
+        if (sep > 0) {
+          headers.set(line.slice(0, sep).trim(), line.slice(sep + 1).trim());
+        }
+      }
+      assert.equal(headers.get("cache-control"), "no-store");
+      assertSecurityHeaders(headers);
+      assert.equal(errorCount, 0);
+    } finally {
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("escapes 100% of XSS/HTML/javascript: payloads in entry metadata and markdown body", async () => {

@@ -55,23 +55,38 @@ export interface ClientIpResolutionInput {
   readonly trustCfProxy: boolean;
 }
 
+export interface ClientIpResolution {
+  readonly ip: string;
+  /** True when `trustCfProxy` is enabled on a loopback peer but no valid `CF-Connecting-IP` was present. */
+  readonly loopbackFallback: boolean;
+}
+
 /**
- * Resolves the effective client IP for rate limiting.
+ * Resolves the effective client IP for rate limiting along with proxy fallback telemetry.
  *
  * Security invariant: `CF-Connecting-IP` is honored ONLY when `trustCfProxy` is true AND
  * the underlying TCP peer (`remoteAddress`) is a loopback address (`127.0.0.1`, `::1`,
  * or `::ffff:127.0.0.1`). Direct non-loopback peers can NEVER spoof `CF-Connecting-IP`.
  */
-export function resolveClientIp(input: ClientIpResolutionInput): string {
+export function resolveClientIpDetailed(input: ClientIpResolutionInput): ClientIpResolution {
   if (input.trustCfProxy && isLoopbackAddress(input.remoteAddress)) {
     const rawHeader = input.headers["cf-connecting-ip"];
     if (typeof rawHeader === "string") {
       const parsed = parseValidIpLiteral(rawHeader);
       if (parsed !== null) {
-        return parsed;
+        return { ip: parsed, loopbackFallback: false };
       }
     }
+    const fallback = parseValidIpLiteral(input.remoteAddress);
+    return { ip: fallback ?? "unknown", loopbackFallback: true };
   }
   const fallback = parseValidIpLiteral(input.remoteAddress);
-  return fallback ?? "unknown";
+  return { ip: fallback ?? "unknown", loopbackFallback: false };
+}
+
+/**
+ * Resolves the effective client IP for rate limiting.
+ */
+export function resolveClientIp(input: ClientIpResolutionInput): string {
+  return resolveClientIpDetailed(input).ip;
 }

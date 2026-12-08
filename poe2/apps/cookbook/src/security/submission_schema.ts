@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { countCodepoints, isRecord, ownValue, scanCookbookInjection } from "@pob4agents/core";
+import {
+  countCodepoints,
+  echoArg,
+  isRecord,
+  ownValue,
+  scanCookbookInjection,
+} from "@pob4agents/core";
 import { z } from "zod";
 
 export const SUBMISSION_FIELD_LIMITS = {
@@ -136,11 +142,14 @@ export function validateSubmissionInput(raw: unknown): SubmissionParseOutcome {
 
   for (const key of Object.keys(raw)) {
     if (!allowedKeys.some((allowed) => allowed === key)) {
+      const safeKey = hasForbiddenControlChars(key, false)
+        ? `<${countCodepoints(key)}-char argument>`
+        : echoArg(key);
       return {
         ok: false,
         code: "INVALID_FIELDS",
-        messageZh: `包含未知表单字段：${key}`,
-        messageEn: `Unexpected submission field: ${key}`,
+        messageZh: `包含未知表单字段：${safeKey}`,
+        messageEn: `Unexpected submission field: ${safeKey}`,
       };
     }
     cleanObj[key] = ownValue(raw, key);
@@ -280,6 +289,7 @@ function isMentionStartChar(ch: string): boolean {
  * - Breaks triple backticks so user input cannot close/spoof fenced blocks
  * - Escapes HTML angle brackets (`<`, `>`)
  * - Neutralizes GitHub `@mentions` (`@user` -> `@\u200Buser`) so submissions cannot ping users/teams
+ * - Neutralizes GitHub `#123` cross-reference autolinks (`#123` -> `#\u200B123`) so submissions cannot spam unrelated timelines
  */
 export function sanitizeMarkdownForGithubIssue(raw: string): string {
   const normalized = normalizeNewlines(raw).replaceAll("```", "` ` `");
@@ -297,6 +307,13 @@ export function sanitizeMarkdownForGithubIssue(raw: string): string {
         out.push("@\u200B");
       } else {
         out.push("@");
+      }
+    } else if (ch === "#") {
+      const nextCode = i + 1 < normalized.length ? normalized.charCodeAt(i + 1) : 0;
+      if (nextCode >= 48 && nextCode <= 57) {
+        out.push("#\u200B");
+      } else {
+        out.push("#");
       }
     } else {
       out.push(ch);

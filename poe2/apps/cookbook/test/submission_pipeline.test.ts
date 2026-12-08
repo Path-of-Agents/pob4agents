@@ -133,9 +133,42 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       assert.equal(isRecord(parsed), true);
       if (!isRecord(parsed)) return;
       assert.equal(parsed.recordType, "submission");
-      assert.equal(parsed.status, "local_only");
+      assert.equal(parsed.status, "queued_local");
+      assert.equal(parsed.bridgeState, "disabled");
       assert.equal(parsed.mechanicName, "测试未收录暗金机制");
       assert.equal(typeof parsed.clientIpHash, "string");
+
+      // Submit via JSON in local-only mode and verify HTTP receipt status matches JSONL status strictly.
+      const token2 = await fetchFormToken(running.url);
+      clockMs += 250;
+      const jsonRes = await fetch(`${running.url}/api/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          _form_token: token2,
+          website_url: "",
+          lang: "en",
+          mechanicName: "Unified Local Queue Status Check",
+          gamePatch: "1.0.0",
+          suggestedSeverity: "advisory",
+          misconception: "Status mismatch check misconception",
+          conclusion: "Status mismatch check conclusion",
+          reproAndEvidence: "Status mismatch check evidence",
+        }),
+      });
+      assert.equal(jsonRes.status, 202);
+      const httpReceipt: unknown = await jsonRes.json();
+      assert.equal(isRecord(httpReceipt), true);
+      if (!isRecord(httpReceipt)) return;
+      const rawLinesAfter = fs.readFileSync(jsonlPath, "utf8").trim().split("\n");
+      assert.equal(rawLinesAfter.length, 2);
+      const persistedSecond: unknown = JSON.parse(rawLinesAfter[1] ?? "{}");
+      assert.equal(isRecord(persistedSecond), true);
+      if (!isRecord(persistedSecond)) return;
+      assert.equal(httpReceipt.status, "queued_local");
+      assert.equal(httpReceipt.status, persistedSecond.status);
+      assert.equal(httpReceipt.bridgeState, "disabled");
+      assert.equal(persistedSecond.bridgeState, "disabled");
 
       // Entries directory and public GET / remain untouched.
       assert.deepEqual(fs.readdirSync(REAL_ENTRIES_DIR).sort(), entriesBefore);
@@ -193,8 +226,8 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
           mechanicName: "Ping @octocat Mechanic",
           gamePatch: "1.0.0",
           suggestedSeverity: "gate",
-          misconception: "Mentions @maintainer and breaks ```fence``` with <tag>.",
-          conclusion: "Verified with @org/team safely neutralized.",
+          misconception: "Mentions @maintainer, cross-ref #123 and breaks ```fence``` with <tag>.",
+          conclusion: "Verified with @org/team and other/repo#456 safely neutralized.",
           reproAndEvidence: "Steps:\n```lua\nfoo()\n```\nRef: https://example.com/clip",
           contributor: "@tester",
         }),
@@ -205,6 +238,7 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       if (!isRecord(body)) return;
       assert.equal(body.ok, true);
       assert.equal(body.status, "bridged_github");
+      assert.equal(body.bridgeState, "bridged");
       assert.equal(body.issueNumber, 987);
       assert.equal(body.issueUrl, "https://github.com/exilemoulei/pob4agents/issues/987");
 
@@ -224,6 +258,10 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
         assert.equal(issueBody.includes("@maintainer"), false);
         assert.equal(issueBody.includes("@org"), false);
         assert.equal(issueBody.includes("@tester"), false);
+        assert.equal(issueBody.includes("#123"), false);
+        assert.equal(issueBody.includes("#\u200B123"), true);
+        assert.equal(issueBody.includes("#456"), false);
+        assert.equal(issueBody.includes("#\u200B456"), true);
         assert.equal(issueBody.includes("```"), false);
         assert.equal(issueBody.includes("<tag>"), false);
         assert.equal(issueBody.includes("&lt;tag&gt;"), true);
@@ -237,6 +275,8 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       assert.equal(lines.length, 2);
       const updateRec: unknown = JSON.parse(lines[1] ?? "{}");
       assert.equal(isRecord(updateRec) && updateRec.recordType === "bridge_update", true);
+      assert.equal(isRecord(updateRec) && updateRec.status === "bridged_github", true);
+      assert.equal(isRecord(updateRec) && updateRec.bridgeState === "bridged", true);
       assert.equal(isRecord(updateRec) && updateRec.issueNumber === 987, true);
     } finally {
       await running.close();
@@ -414,14 +454,95 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       await hangingGh.close();
       fs.rmSync(slowDataDir, { recursive: true, force: true });
     }
+
+    // Case C: GitHub returns HTTP 422 Unprocessable Entity (e.g. missing label or permission error).
+    const unprocessableDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-422-"));
+    const unprocessableGh = await startMockGithubServer((_req, res) => {
+      res.writeHead(422, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          message: "Validation Failed",
+          errors: [{ resource: "Issue", code: "missing_field", field: "labels" }],
+          debugToken: secretPat,
+        }),
+      );
+    });
+    const unprocessableServer = await startCookbookServer({
+      config: loadCookbookServerConfig({
+        host: "127.0.0.1",
+        port: 0,
+        entriesDir: REAL_ENTRIES_DIR,
+        dataDir: unprocessableDataDir,
+        formSecret: "unprocessable-secret-32-bytes!!!",
+        minFillMs: 100,
+        githubToken: secretPat,
+        githubApiBaseUrl: unprocessableGh.baseUrl,
+      }),
+      now: () => clockMs,
+    });
+    try {
+      const token = await fetchFormToken(unprocessableServer.url);
+      clockMs += 200;
+      const res = await fetch(`${unprocessableServer.url}/api/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          _form_token: token,
+          mechanicName: "Upstream 422 Resilience",
+          gamePatch: "1.0.0",
+          suggestedSeverity: "advisory",
+          misconception: "422 test misconception",
+          conclusion: "422 test conclusion",
+          reproAndEvidence: "422 test evidence",
+        }),
+      });
+      assert.equal(res.status, 202);
+      const rawResponse = await res.text();
+      assert.equal(rawResponse.includes(secretPat), false);
+      const body: unknown = JSON.parse(rawResponse);
+      assert.equal(
+        isRecord(body) &&
+          body.ok === true &&
+          body.status === "queued_local" &&
+          body.bridgeState === "fallback",
+        true,
+      );
+      const jsonlRaw = fs.readFileSync(
+        path.join(unprocessableDataDir, "submissions.jsonl"),
+        "utf8",
+      );
+      assert.equal(jsonlRaw.includes(secretPat), false);
+      const lines = jsonlRaw.trim().split("\n");
+      assert.equal(lines.length, 2);
+      const updateRec: unknown = JSON.parse(lines[1] ?? "{}");
+      assert.equal(
+        isRecord(updateRec) &&
+          updateRec.recordType === "bridge_update" &&
+          updateRec.status === "queued_local" &&
+          updateRec.bridgeState === "fallback" &&
+          typeof updateRec.bridgeError === "string" &&
+          updateRec.bridgeError.includes("HTTP 422"),
+        true,
+      );
+    } finally {
+      await unprocessableServer.close();
+      await unprocessableGh.close();
+      fs.rmSync(unprocessableDataDir, { recursive: true, force: true });
+    }
   });
 
-  it("sanitizes markdown mentions, triple backticks, and HTML brackets while preserving emails", () => {
+  it("sanitizes markdown mentions, issue cross-refs, triple backticks, and HTML brackets while preserving emails and headings", () => {
     const out = sanitizeMarkdownForGithubIssue(
-      "Ping @user1, (@team-a), email test@example.com, ```code```, and <b>bold</b>",
+      "# Heading\nPing @user1, (@team-a), ref #123 and org/repo#456, C#, email test@example.com, ```code```, and <b>bold</b>",
     );
+    assert.equal(out.includes("# Heading"), true);
+    assert.equal(out.includes("C#"), true);
     assert.equal(out.includes("@user1"), false);
     assert.equal(out.includes("@team-a"), false);
+    assert.equal(out.includes("#123"), false);
+    assert.equal(out.includes("#\u200B123"), true);
+    assert.equal(out.includes("#456"), false);
+    assert.equal(out.includes("#\u200B456"), true);
     assert.equal(out.includes("test@example.com"), true);
     assert.equal(out.includes("```"), false);
     assert.equal(out.includes("<b>"), false);

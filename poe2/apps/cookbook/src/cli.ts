@@ -6,9 +6,9 @@ import { startCookbookServer } from "./http/server.js";
 
 const MIN_NODE_MAJOR = 26;
 
-function formatSafeError(err: unknown): string {
+function formatSafeError(err: unknown, extraSecrets: readonly string[] = []): string {
   const raw = err instanceof Error ? err.message : String(err);
-  return echoText(redactSecrets(raw));
+  return echoText(redactSecrets(raw, extraSecrets));
 }
 
 async function main(): Promise<void> {
@@ -22,10 +22,13 @@ async function main(): Promise<void> {
   }
 
   const config = loadCookbookServerConfig();
+  const extraSecrets = config.githubToken !== undefined ? [config.githubToken] : [];
   const running = await startCookbookServer({
     config,
     onError: (err) => {
-      process.stderr.write(`[pob2-cookbook] request error: ${formatSafeError(err)}\n`);
+      process.stderr.write(
+        `[pob2-cookbook] request error: ${formatSafeError(err, extraSecrets)}\n`,
+      );
     },
   });
 
@@ -54,6 +57,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  process.stderr.write(`[pob2-cookbook] fatal: ${formatSafeError(err)}\n`);
+  const envToken = process.env.POB2_COOKBOOK_GITHUB_TOKEN?.trim();
+  const extraSecrets = envToken !== undefined && envToken.length > 0 ? [envToken] : [];
+  process.stderr.write(`[pob2-cookbook] fatal: ${formatSafeError(err, extraSecrets)}\n`);
   process.exitCode = 1;
 });

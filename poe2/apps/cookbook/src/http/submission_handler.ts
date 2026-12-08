@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CookbookServerConfig } from "../config.js";
-import { resolveClientIp } from "../security/client_ip.js";
 import type { FormTokenManager, FormTokenRejectReason } from "../security/form_token.js";
 import type { RateLimitScope, SubmissionRateLimiter } from "../security/rate_limiter.js";
 import {
@@ -9,7 +8,11 @@ import {
   validateSubmissionInput,
 } from "../security/submission_schema.js";
 import type { GithubIssueBridge } from "../submissions/github_bridge.js";
-import { generateSubmissionId, type LocalSubmissionStore } from "../submissions/local_store.js";
+import {
+  generateSubmissionId,
+  type LocalSubmissionStore,
+  type SubmissionBridgeState,
+} from "../submissions/local_store.js";
 import type { UiLang } from "../web/i18n.js";
 import { renderSubmissionErrorHtml, renderSubmissionReceiptHtml } from "../web/submit_page.js";
 import { sendHtml, sendJson } from "./headers.js";
@@ -104,6 +107,16 @@ function rateLimitMessages(scope: RateLimitScope): {
         messageZh: "当前全站投稿队列繁忙，已触发每小时总量保护，请稍后再试。",
         messageEn: "Global hourly submission circuit breaker reached. Please try again later.",
       };
+    case "post_ip_hourly":
+      return {
+        messageZh: "当前 IP 提交请求过于频繁，请稍后再试。",
+        messageEn: "Too many submission requests from your IP. Please try again later.",
+      };
+    case "post_global_hourly":
+      return {
+        messageZh: "当前全站提交请求过于频繁，已触发流量保护，请稍后再试。",
+        messageEn: "Global submission request rate limit reached. Please try again later.",
+      };
   }
 }
 
@@ -140,17 +153,19 @@ async function persistAndBridgeSubmission(
   const currentNow = now();
   const receivedAt = new Date(currentNow).toISOString();
   const submissionId = generateSubmissionId(currentNow);
-  const initialStatus = githubBridge !== null ? "queued_local" : "local_only";
+  const bridgeDisabled = githubBridge === null;
 
   await localStore.appendSubmission({
     submissionId,
     receivedAt,
-    status: initialStatus,
+    status: "queued_local",
+    bridgeState: bridgeDisabled ? "disabled" : undefined,
     clientIp,
     submission,
   });
 
   let finalStatus: "bridged_github" | "queued_local" = "queued_local";
+  let bridgeState: SubmissionBridgeState = bridgeDisabled ? "disabled" : "fallback";
   let issueNumber: number | undefined;
   let issueUrl: string | undefined;
 
@@ -163,20 +178,24 @@ async function persistAndBridgeSubmission(
     const updatedAt = new Date(now()).toISOString();
     if (bridgeResult.ok) {
       finalStatus = "bridged_github";
+      bridgeState = "bridged";
       issueNumber = bridgeResult.issueNumber;
       issueUrl = bridgeResult.issueUrl;
       await localStore.appendBridgeUpdate({
         submissionId,
         updatedAt,
         status: "bridged_github",
+        bridgeState: "bridged",
         issueNumber,
         issueUrl,
       });
     } else {
+      bridgeState = "fallback";
       await localStore.appendBridgeUpdate({
         submissionId,
         updatedAt,
         status: "queued_local",
+        bridgeState: "fallback",
         bridgeError: bridgeResult.error,
       });
     }
@@ -217,6 +236,7 @@ async function persistAndBridgeSubmission(
       ok: true,
       submissionId,
       status: finalStatus,
+      bridgeState,
       ...(issueNumber !== undefined ? { issueNumber } : {}),
       ...(publicIssueUrl !== undefined ? { issueUrl: publicIssueUrl } : {}),
       messageZh,
@@ -230,8 +250,27 @@ export async function handleSubmissionPost(
   req: IncomingMessage,
   res: ServerResponse,
   deps: SubmissionHandlerDeps,
+  clientIp: string,
 ): Promise<void> {
-  const { config, formTokens, rateLimiter } = deps;
+  const { formTokens, rateLimiter } = deps;
+
+  const postLimitCheck = rateLimiter.tryConsumePostAttempt(clientIp);
+  if (!postLimitCheck.allowed) {
+    const msgs = rateLimitMessages(postLimitCheck.scope);
+    sendSubmissionError(
+      req,
+      res,
+      429,
+      "zh",
+      {
+        code: `RATE_LIMIT_${postLimitCheck.scope.toUpperCase()}`,
+        messageZh: msgs.messageZh,
+        messageEn: msgs.messageEn,
+      },
+      { "Retry-After": String(postLimitCheck.retryAfterSec), Connection: "close" },
+    );
+    return;
+  }
 
   const bodyRead = await readBoundedRequestBody(req, MAX_SUBMISSION_BODY_BYTES);
   if (!bodyRead.ok) {
@@ -323,12 +362,6 @@ export async function handleSubmissionPost(
     });
     return;
   }
-
-  const clientIp = resolveClientIp({
-    remoteAddress: req.socket.remoteAddress,
-    headers: req.headers,
-    trustCfProxy: config.trustCfProxy,
-  });
 
   const limitCheck = rateLimiter.tryConsume(clientIp);
   if (!limitCheck.allowed) {

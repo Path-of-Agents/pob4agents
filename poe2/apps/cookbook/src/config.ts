@@ -15,6 +15,9 @@ export const DEFAULT_TOKEN_TTL_MS = 7_200_000 as const;
 export const DEFAULT_IP_HOURLY_LIMIT = 5 as const;
 export const DEFAULT_IP_DAILY_LIMIT = 15 as const;
 export const DEFAULT_GLOBAL_HOURLY_LIMIT = 30 as const;
+export const DEFAULT_POST_IP_HOURLY_LIMIT = 30 as const;
+export const DEFAULT_POST_GLOBAL_HOURLY_LIMIT = 120 as const;
+export const DEFAULT_MAX_CONNECTIONS = 64 as const;
 export const DEFAULT_GITHUB_REPO = "exilemoulei/pob4agents" as const;
 export const DEFAULT_COOKBOOK_PATCH = "1.0.0" as const;
 
@@ -30,6 +33,9 @@ export interface CookbookServerConfig {
   readonly ipHourlyLimit: number;
   readonly ipDailyLimit: number;
   readonly globalHourlyLimit: number;
+  readonly postIpHourlyLimit: number;
+  readonly postGlobalHourlyLimit: number;
+  readonly maxConnections: number;
   readonly githubToken: string | undefined;
   readonly githubRepo: string;
   readonly githubApiBaseUrl: string | undefined;
@@ -50,6 +56,9 @@ export interface CookbookServerConfigOverrides {
   readonly ipHourlyLimit?: number | undefined;
   readonly ipDailyLimit?: number | undefined;
   readonly globalHourlyLimit?: number | undefined;
+  readonly postIpHourlyLimit?: number | undefined;
+  readonly postGlobalHourlyLimit?: number | undefined;
+  readonly maxConnections?: number | undefined;
   readonly githubToken?: string | undefined;
   readonly githubRepo?: string | undefined;
   readonly githubApiBaseUrl?: string | undefined;
@@ -237,6 +246,33 @@ export function loadCookbookServerConfig(
       { min: 1, max: 100_000 },
     );
 
+  const postIpHourlyLimit =
+    overrides.postIpHourlyLimit ??
+    parseEnvInt(
+      env.POB2_COOKBOOK_POST_IP_HOURLY_LIMIT,
+      "POB2_COOKBOOK_POST_IP_HOURLY_LIMIT",
+      DEFAULT_POST_IP_HOURLY_LIMIT,
+      { min: 1, max: 100_000 },
+    );
+
+  const postGlobalHourlyLimit =
+    overrides.postGlobalHourlyLimit ??
+    parseEnvInt(
+      env.POB2_COOKBOOK_POST_GLOBAL_HOURLY_LIMIT,
+      "POB2_COOKBOOK_POST_GLOBAL_HOURLY_LIMIT",
+      DEFAULT_POST_GLOBAL_HOURLY_LIMIT,
+      { min: 1, max: 1_000_000 },
+    );
+
+  const maxConnections =
+    overrides.maxConnections ??
+    parseEnvInt(
+      env.POB2_COOKBOOK_MAX_CONNECTIONS,
+      "POB2_COOKBOOK_MAX_CONNECTIONS",
+      DEFAULT_MAX_CONNECTIONS,
+      { min: 1, max: 10_000 },
+    );
+
   const rawToken = overrides.githubToken ?? env.POB2_COOKBOOK_GITHUB_TOKEN;
   const githubToken =
     rawToken !== undefined && rawToken.trim().length > 0 ? rawToken.trim() : undefined;
@@ -274,6 +310,9 @@ export function loadCookbookServerConfig(
     ipHourlyLimit,
     ipDailyLimit,
     globalHourlyLimit,
+    postIpHourlyLimit,
+    postGlobalHourlyLimit,
+    maxConnections,
     githubToken,
     githubRepo,
     githubApiBaseUrl: overrides.githubApiBaseUrl,
