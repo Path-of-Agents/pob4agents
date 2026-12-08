@@ -20,7 +20,7 @@ import {
 import { resolveEngineRoot, resolveProxy } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
-import { resolveCliInput } from "../../clipboard.js";
+import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
@@ -192,45 +192,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
         });
       } catch (err) {
         if (resolvedInput.fromClipboard && err instanceof AppError) {
-          if (err.code === "POE2-OFFLINE-BLOCKED") {
-            throw new AppError(
-              "POE2-OFFLINE-BLOCKED",
-              "OfflineBlocked",
-              "Network request blocked because offline mode is enabled (clipboard URL).",
-              { exitCode: EXIT_CODES.INVALID_ARGS },
-            );
-          }
-          if (
-            err.code === "POE2-IMPORT-ERROR" &&
-            (err.details?.reason === "solvedexile_profile_page_unsupported" ||
-              err.details?.reason === "solvedexile_unsupported_url")
-          ) {
-            throw new AppError(
-              "POE2-IMPORT-ERROR",
-              "ImportError",
-              "Clipboard URL points to an unsupported Solved Exile page. Copy a specific build share URL (/u/<handle>/<slug> or /b/<id>) or press 'C' on Solved Exile and run `pob2 load --clipboard`.",
-              {
-                exitCode: EXIT_CODES.INVALID_ARGS,
-                ...(err.hint !== undefined ? { hint: err.hint } : {}),
-                details: { reason: err.details.reason },
-              },
-            );
-          }
-          if (
-            err.code === "POE2-IMPORT-ERROR" &&
-            err.details?.reason === "poe_ninja_overview_page_unsupported"
-          ) {
-            throw new AppError(
-              "POE2-IMPORT-ERROR",
-              "ImportError",
-              "Clipboard URL points to an unsupported poe.ninja page (R-08: no HTML scraping). Copy a single character URL or click 'Copy PoB Code' and run `pob2 load --clipboard`.",
-              {
-                exitCode: EXIT_CODES.INVALID_ARGS,
-                ...(err.hint !== undefined ? { hint: err.hint } : {}),
-                details: { reason: "poe_ninja_overview_page_unsupported" },
-              },
-            );
-          }
+          throw sanitizeClipboardBuildImportError(err);
         }
         throw err;
       }

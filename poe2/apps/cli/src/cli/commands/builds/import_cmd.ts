@@ -16,7 +16,7 @@ import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agent
 import { resolveEngineRoot } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
-import { resolveCliInput } from "../../clipboard.js";
+import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
 import { isZhDisplayLang, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
@@ -133,17 +133,25 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     fs.existsSync(resolvedInput.sourceLabel);
 
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
-  const resolved = await resolveFullPoe2BuildSource(
-    isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content,
-    {
-      engineDir,
-      buildsDirs,
-      env: ctx.env,
-      offline: isOffline ? true : undefined,
-      platform: ctx.options.platform,
-      timeoutMs: timeoutSec !== undefined ? Math.round(timeoutSec * 1000) : undefined,
-    },
-  );
+  let resolved: Awaited<ReturnType<typeof resolveFullPoe2BuildSource>>;
+  try {
+    resolved = await resolveFullPoe2BuildSource(
+      isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content,
+      {
+        engineDir,
+        buildsDirs,
+        env: ctx.env,
+        offline: isOffline ? true : undefined,
+        platform: ctx.options.platform,
+        timeoutMs: timeoutSec !== undefined ? Math.round(timeoutSec * 1000) : undefined,
+      },
+    );
+  } catch (err) {
+    if (resolvedInput.fromClipboard && err instanceof AppError) {
+      throw sanitizeClipboardBuildImportError(err);
+    }
+    throw err;
+  }
 
   const fmt = parseImportFormat(parsed.strings.get("--format"));
   const xmlOutRaw = parsed.strings.get("--xml-out");

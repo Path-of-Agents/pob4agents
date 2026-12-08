@@ -221,7 +221,7 @@ describe("Solved Exile PoE2 build share import", () => {
         assert.equal(
           req.url.includes("/api/"),
           false,
-          "must never request robots-disallowed /api/",
+          "must fetch only public share HTML pages and never call private /api/ endpoints",
         );
         return {
           status: 200,
@@ -380,6 +380,7 @@ describe("Solved Exile PoE2 build share import", () => {
       "https://app.solvedexile.com/b/bad%ZZid",
       "https://app.solvedexile.com//b/9p9gqfa",
       "https://app.solvedexile.com/u//gemlingmanastacker",
+      "https://app.solvedexile.com/poe2/b/9p9gqfa",
     ];
     for (const url of otherInvalidUrls) {
       await assert.rejects(
@@ -389,7 +390,8 @@ describe("Solved Exile PoE2 build share import", () => {
           err.code === "POE2-IMPORT-ERROR" &&
           err.details?.reason === "solvedexile_unsupported_url" &&
           err.message.includes("/u/<handle>/<slug>") &&
-          err.message.includes("/b/<id>"),
+          err.message.includes("/b/<id>") &&
+          err.message.includes("Share"),
         url,
       );
     }
@@ -573,6 +575,31 @@ describe("Solved Exile PoE2 build share import", () => {
     );
     assert.ok(decoded.xml.includes("<PathOfBuilding2>"));
     assert.equal(decoded.metadata.name, "Real Build After Decoys");
+
+    // Fallback linear pass handles a JS regex literal containing a bare quote (`/"/`) in the same <script>,
+    // and live PoE2 payloads carrying legacy `ruleset: "poe1"` are accepted because only `gameId` gates.
+    const regexQuotePayload = JSON.stringify({
+      code: VALID_POE2_CODE,
+      gameId: "poe2",
+      ruleset: "poe1",
+      name: "Regex Quote Fallback Build",
+    });
+    const regexQuoteHtml = `<!doctype html>
+<html>
+<head>
+  <!-- window.__SE_SHARED_BUILD__={comment_decoy -->
+  <meta name="og:title" content='window.__SE_SHARED_BUILD__={meta_decoy}'>
+  <script>var re=/"/;window.__SE_SHARED_BUILD__=${regexQuotePayload};var c={"a":"}"};</script>
+</head>
+</html>`;
+    assert.equal(extractSolvedExileSharedBuildJson(regexQuoteHtml), regexQuotePayload);
+    const decodedFallback = decodeSolvedExileHtmlBuild(
+      regexQuoteHtml,
+      "https://app.solvedexile.com/b/regexquote",
+    );
+    assert.ok(decodedFallback.xml.includes("<PathOfBuilding2>"));
+    assert.equal(decodedFallback.metadata.name, "Regex Quote Fallback Build");
+    assert.equal(decodedFallback.metadata.ruleset, "poe1");
   });
 
   it("enforces 4 MiB HTML size cap, maps 403/429/503/cf-mitigated to fetch_blocked, and maps 500 to http_error", async () => {

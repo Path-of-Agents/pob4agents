@@ -4,14 +4,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { xmlToShareCode } from "@pob4agents/core";
+import { AppError, xmlToShareCode } from "@pob4agents/core";
+import { createNetHttpClient, resolvePoe2BuildSource } from "@pob4agents/importers";
 import {
   type ClipboardExecRunner,
+  emitCliError,
+  parseGlobalArgs,
   readSystemClipboard,
   resolveCliInput,
   validateClipboardPayload,
 } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
+import { sanitizeClipboardBuildImportError } from "../src/cli/clipboard.js";
 import { captureCli } from "./support/cli.js";
 
 const SAMPLE_TABLET_TEXT = [
@@ -292,6 +296,67 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
     const loadProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(loadProfileRes.stdout));
     assert.equal(loadProfileEnv.code, "POE2-IMPORT-ERROR");
     assert.equal(loadProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+
+    // `pob2 import --clipboard --json` also redacts Solved Exile profile URL handle
+    const importProfileSecret = "SECRET_IMPORT_HANDLE_77";
+    const importProfileRes = await captureCli(["import", "--clipboard", "--json"], {
+      platform: "win32",
+      clipboardRunner: () => ({
+        status: 0,
+        stdout: `https://solvedexile.com/u/${importProfileSecret}`,
+        stderr: "",
+      }),
+    });
+    assert.equal(importProfileRes.code, 1);
+    assert.equal(importProfileRes.stdout.includes(importProfileSecret), false);
+    const importProfileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(importProfileRes.stdout));
+    assert.equal(importProfileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+
+    // Solved Exile fetch/payload errors (404, 403, 500, missing payload) redact canary handle/slug and details.url
+    const canaryHandle = "CANARY_CLIP_HANDLE_404";
+    const canarySlug = "CANARY_CLIP_SLUG_500";
+    const canaryUrl = `https://app.solvedexile.com/u/${canaryHandle}/${canarySlug}`;
+    const resolveHost = async () => ["93.184.216.34"];
+    const fetchCases: ReadonlyArray<readonly [number, string, string]> = [
+      [404, "not found", "solvedexile_not_found"],
+      [403, "blocked", "solvedexile_fetch_blocked"],
+      [500, "internal error", "solvedexile_http_error"],
+      [200, "<!doctype html><html><body>SPA shell</body></html>", "solvedexile_payload_missing"],
+    ];
+
+    for (const [status, body, expectedReason] of fetchCases) {
+      const client = createNetHttpClient({
+        offline: false,
+        transport: async () => ({ status, headers: {}, body: Buffer.from(body, "utf8") }),
+      });
+      let caught: unknown;
+      try {
+        await resolvePoe2BuildSource(canaryUrl, { client, resolveHost });
+      } catch (err) {
+        caught = err;
+      }
+      assert.ok(caught instanceof AppError);
+      const sanitized = sanitizeClipboardBuildImportError(caught);
+      let jsonOut = "";
+      emitCliError(sanitized, {
+        flags: parseGlobalArgs(["--json"]).flags,
+        io: {
+          stdout: (s) => {
+            jsonOut += s;
+          },
+          stderr: () => {},
+        },
+      });
+      assert.equal(jsonOut.includes(canaryHandle), false, `status=${status} echoed handle`);
+      assert.equal(jsonOut.includes(canarySlug), false, `status=${status} echoed slug`);
+      const env = CliErrorEnvelopeSchema.parse(JSON.parse(jsonOut));
+      assert.equal(env.code, "POE2-IMPORT-ERROR");
+      assert.equal(env.details?.reason, expectedReason);
+      assert.equal(env.details?.url, undefined, `status=${status} leaked details.url`);
+      if (status !== 200) {
+        assert.equal(env.details?.status, status);
+      }
+    }
   });
 });
 

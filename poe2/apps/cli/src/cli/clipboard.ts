@@ -387,3 +387,98 @@ export function resolveCliInput(options: ResolveInputOptions): ResolvedCliInput 
   assertNotPoe1Xml(trimmed, "inline");
   return { content: trimmed, sourceLabel: "inline", fromClipboard: false };
 }
+
+/**
+ * Sanitize remote build-import errors originating from `--clipboard` so clipboard URLs,
+ * handles, or slugs are never echoed in error messages or `details.url`.
+ */
+export function sanitizeClipboardBuildImportError(err: AppError): AppError {
+  if (err.code === "POE2-OFFLINE-BLOCKED") {
+    return new AppError(
+      "POE2-OFFLINE-BLOCKED",
+      "OfflineBlocked",
+      "Network request blocked because offline mode is enabled (clipboard URL).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (err instanceof CrossGameError) {
+    return new CrossGameError({
+      game: err.game,
+      detectedGame: err.detectedGame,
+      trigger: "clipboard URL",
+      error:
+        "Clipboard build belongs to Path of Exile 1; PoE2 CLI (`pob2`) supports Path of Exile 2 only.",
+      remediation: err.remediation ?? "Import a Path of Exile 2 build or copy a PoB2 share code.",
+      ...(err.ruleId !== undefined ? { ruleId: err.ruleId } : {}),
+    });
+  }
+  if (err.code === "POE2-ZIP-BOMB") {
+    return new AppError(
+      "POE2-ZIP-BOMB",
+      "SecurityBlock",
+      "Clipboard URL response exceeded the allowed size limit.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (err.code === "POE2-IMPORT-ERROR" && err.details !== undefined) {
+    const reason = typeof err.details.reason === "string" ? err.details.reason : "";
+    if (reason === "poe_ninja_overview_page_unsupported") {
+      return new AppError(
+        "POE2-IMPORT-ERROR",
+        "ImportError",
+        "Clipboard URL points to an unsupported poe.ninja page (R-08: no HTML scraping). Copy a single character URL or click 'Copy PoB Code' and run `pob2 load --clipboard`.",
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          ...(err.hint !== undefined ? { hint: err.hint } : {}),
+          details: { reason },
+        },
+      );
+    }
+    if (reason.startsWith("solvedexile_")) {
+      const status = typeof err.details.status === "number" ? err.details.status : undefined;
+      const cfMitigated =
+        typeof err.details.cfMitigated === "string" ? err.details.cfMitigated : undefined;
+      const gameId = typeof err.details.gameId === "string" ? err.details.gameId : undefined;
+      const safeDetails: Record<string, unknown> = { reason };
+      if (status !== undefined) {
+        safeDetails.status = status;
+      }
+      if (cfMitigated !== undefined) {
+        safeDetails.cfMitigated = cfMitigated;
+      }
+      if (gameId !== undefined) {
+        safeDetails.gameId = gameId;
+      }
+      let message: string;
+      if (
+        reason === "solvedexile_profile_page_unsupported" ||
+        reason === "solvedexile_unsupported_url"
+      ) {
+        message =
+          "Clipboard URL points to an unsupported Solved Exile page. Use the page's Share button to copy a build link (/u/<handle>/<slug> or /b/<id>) rather than the browser address bar, or press 'C' on Solved Exile and run `pob2 load --clipboard`.";
+      } else if (reason === "solvedexile_not_found") {
+        message =
+          "Solved Exile build from clipboard URL was not found (HTTP 404). Open the build page, press 'C' to copy the PoB code, and run `pob2 load --clipboard`.";
+      } else if (reason === "solvedexile_fetch_blocked") {
+        const detail =
+          cfMitigated !== undefined
+            ? `HTTP ${status ?? "?"}, cf-mitigated=${cfMitigated}`
+            : `HTTP ${status ?? "?"}`;
+        message = `[POE2-FETCH-BLOCKED] Solved Exile build fetch from clipboard URL was blocked (${detail}). Open the build page, press 'C' to copy the PoB code, and run \`pob2 load --clipboard\`.`;
+      } else if (reason === "solvedexile_http_error") {
+        message = `[POE2-FETCH-HTTP-ERROR] Solved Exile build fetch from clipboard URL returned HTTP ${status ?? "?"}. Open the build page, press 'C' to copy the PoB code, and run \`pob2 load --clipboard\`.`;
+      } else if (reason === "solvedexile_redirect_blocked") {
+        message =
+          "Solved Exile clipboard URL redirected to a disallowed target. Open the build page, press 'C' to copy the PoB code, and run `pob2 load --clipboard`.";
+      } else {
+        message = `Solved Exile clipboard URL did not yield a valid PoE2 build payload (${reason}). Open the build page, press 'C' to copy the PoB code, and run \`pob2 load --clipboard\`.`;
+      }
+      return new AppError("POE2-IMPORT-ERROR", "ImportError", message, {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        ...(err.hint !== undefined ? { hint: err.hint } : {}),
+        details: safeDetails,
+      });
+    }
+  }
+  return err;
+}
