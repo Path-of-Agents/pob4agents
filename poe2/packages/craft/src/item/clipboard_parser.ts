@@ -57,64 +57,19 @@ const CATALYST_ZH_MAP: Readonly<Record<string, string>> = {
   速度: "speed",
 };
 
-const IGNORED_META_KEYS: ReadonlySet<string> = new Set([
-  "itemclass",
-  "物品类别",
-  "物品類別",
-  "物品种类",
-  "物品種類",
-  "sockets",
-  "插槽",
-  "levelreq",
-  "level",
-  "str",
-  "dex",
-  "int",
-  "armour",
-  "evasion",
-  "evasionrating",
-  "energyshield",
-  "ward",
-  "spirit",
-  "uniqueid",
-  "rune",
-  "charmslots",
-  "requirements",
-  "requires",
-  "catalyst",
-  "catalystquality",
-  "limitedto",
-  "radius",
-  "blockchance",
-  "block",
-  "physicaldamage",
-  "elementaldamage",
-  "chaosdamage",
-  "criticalhitchance",
-  "attackspersecond",
-  "weaponrange",
-  "duration",
-  "charges",
-  "uses",
-  "usesremaining",
-  "物理伤害",
-  "元素伤害",
-  "混沌伤害",
-  "护甲",
-  "闪避值",
-  "能量护盾",
-  "需求",
-  "等级",
-  "需求等级",
-  "需求等級",
-  "暴击几率",
-  "每秒攻击次数",
-  "武器范围",
-  "精魂",
-  "插槽数",
-  "剩余使用次数",
-  "剩餘使用次數",
-]);
+const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
+  [
+    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int",
+    "armour evasion evasionrating energyshield ward spirit uniqueid rune charmslots requirements",
+    "requires catalyst catalystquality limitedto radius blockchance chancetoblock block 格挡几率 格擋機率",
+    "physicaldamage elementaldamage chaosdamage criticalhitchance attackspersecond weaponrange",
+    "reloadtime trapthrowingtime duration charges uses usesremaining 物理伤害 元素伤害 混沌伤害",
+    "护甲 闪避值 能量护盾 需求 等级 需求等级 需求等級 暴击几率 暴击率 暴擊機率 暴擊率",
+    "每秒攻击次数 武器范围 精魂 装填时间 裝填時間 投掷时间 投擲時間 剩余使用次数 剩餘使用次數",
+  ]
+    .join(" ")
+    .split(" "),
+);
 
 export interface ParsedModLine {
   readonly rawLine: string;
@@ -219,7 +174,7 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
   let isDesecrated = false;
   let domain: ModDomain = "explicit";
 
-  for (const tag of ["{fractured}", "(fractured)", "(破裂)", "（破裂）"]) {
+  for (const tag of ["{fractured}", "(fractured)", "(破裂)", "（破裂）", "(分裂)", "（分裂）"]) {
     const r = stripTagCaseInsensitive(s, tag);
     if (r.matched) {
       fractured = true;
@@ -233,7 +188,18 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
       s = r.text;
     }
   }
-  for (const tag of ["{desecrated}", "(desecrated)", "(亵渎)", "（亵渎）", "(褻瀆)", "（褻瀆）"]) {
+  for (const tag of [
+    "{desecrated}",
+    "(desecrated)",
+    "(亵渎)",
+    "（亵渎）",
+    "(褻瀆)",
+    "（褻瀆）",
+    "(渎灵)",
+    "（渎灵）",
+    "(瀆靈)",
+    "（瀆靈）",
+  ]) {
     const r = stripTagCaseInsensitive(s, tag);
     if (r.matched) {
       isDesecrated = true;
@@ -351,7 +317,7 @@ export function splitClipboardItems(rawText: string): string[] {
   for (const line of lines) {
     const clean = line.trim();
     const isItemClass =
-      /^(?:Item\s+Class\s*:|物\s*品\s*类\s*别\s*[:：]|物\s*品\s*類\s*別\s*[:：])/i.test(clean);
+      /^(?:Item\s+Class\s*:|物\s*品\s*(?:类\s*别|類\s*別|种\s*类|種\s*類)\s*[:：])/i.test(clean);
     const isRarity = /^(?:Rarity\s*:|稀\s*有\s*度\s*[:：])/i.test(clean);
 
     const startsNewItem =
@@ -522,7 +488,7 @@ export function parseItemDocument(
       }
       if (POE1_ILLEGAL_LINE_RE.test(cleanLn)) {
         meta.inHeader = false;
-        legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 0.5.5 不存在）: ${cleanLn}`);
+        legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 不存在）: ${cleanLn}`);
         continue;
       }
       if (low === "corrupted" || low === "已腐化" || low === "已污染" || low === "已汙染") {

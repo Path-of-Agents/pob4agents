@@ -13,9 +13,15 @@ import {
   parseJackpotWhitelistDoc,
   resolveGoalSet,
 } from "../src/index.js";
+import { boneFamilyForSlug } from "../src/rules/version_rules.js";
 import { evaluateAffineMetric } from "../src/ssp_v2/affine_eval.js";
-import { computeJackpotNetRestartCost } from "../src/ssp_v2/jackpot_whitelist.js";
+import { synthesizeHyperedgeActions } from "../src/ssp_v2/hypergraph_actions.js";
+import {
+  compileJackpotPoolForBase,
+  computeJackpotNetRestartCost,
+} from "../src/ssp_v2/jackpot_whitelist.js";
 import { OrderBookPriceModel } from "../src/ssp_v2/orderbook_prices.js";
+import { V2PoolCache } from "../src/ssp_v2/pool_cache.js";
 import {
   craftingStateToV2State,
   createFreshV2State,
@@ -723,5 +729,94 @@ describe("@pob4agents/craft ssp_v2 standalone alternative engine", () => {
       (vals[0] ?? 0) >= 1e12,
       `0.0001 chance into closed non-goal loop must stay AFFINE_INF_COST, got ${vals[0]}`,
     );
+  });
+
+  it("enforces PoE2 1.0 Fracturing Orb desecrated exclusion and shared 1.0 bone family mapping in ssp_v2", () => {
+    for (const slug of ["Traps", "Daggers", "One_Hand_Swords", "Two_Hand_Swords"]) {
+      assert.equal(boneFamilyForSlug(slug), "Jawbone", slug);
+    }
+    for (const slug of ["Tower_Shields", "Crest_Shields", "Targes", "Bucklers", "Shields_str"]) {
+      assert.equal(boneFamilyForSlug(slug), "Rib", slug);
+    }
+
+    const engine = loadRealEngine();
+    const base = engine.resolveBase("Amethyst Ring");
+    const { resolved } = resolveGoalSet(engine, base.poe2dbSlug, 82, {
+      mustHave: ["T2 Maximum Life", "T2 Fire Resistance", "T2 Cold Resistance"],
+    });
+    const cache = new V2PoolCache(
+      engine,
+      base,
+      82,
+      resolved,
+      new OrderBookPriceModel(PriceBook.build()),
+      compileJackpotPoolForBase(null, false, base.poe2dbSlug, [], resolved.allTargets),
+    );
+    const fresh = createFreshV2State();
+
+    // 3 normal + 1 Desecrated (totalMods=4, fracturable=3) -> Fracturing Orb MUST be excluded
+    const st3PlusDes: SspV2State = {
+      rarity: "RARE",
+      hitMask: 0b011,
+      nPref: 2,
+      nSuff: 2,
+      whittleState: 3,
+      heavyPad: false,
+      hasCrafted: false,
+      hasDesecrated: true,
+      fracturedTargetIdx: -1,
+    };
+    const acts3PlusDes = synthesizeHyperedgeActions(
+      st3PlusDes,
+      fresh,
+      cache,
+      2,
+      DEFAULT_V2_GATE_CONFIG,
+    ).actions;
+    assert.equal(
+      acts3PlusDes.some((a) => a.leverName === "Fracturing Orb"),
+      false,
+    );
+
+    // 4 normal + 1 Desecrated with only 1 hit -> conservatively excluded (cannot guarantee hit is non-Desecrated)
+    const st4PlusDesOneHit: SspV2State = {
+      ...st3PlusDes,
+      hitMask: 0b001,
+      nPref: 3,
+      nSuff: 2,
+    };
+    const acts4OneHit = synthesizeHyperedgeActions(
+      st4PlusDesOneHit,
+      fresh,
+      cache,
+      2,
+      DEFAULT_V2_GATE_CONFIG,
+    ).actions;
+    assert.equal(
+      acts4OneHit.some((a) => a.leverName === "Fracturing Orb"),
+      false,
+    );
+
+    // 4 normal + 1 Desecrated with 2 hits -> allowed with denominator 4 (lock total = 1/4, miss = 3/4)
+    const st4PlusDesTwoHits: SspV2State = {
+      ...st3PlusDes,
+      hitMask: 0b011,
+      nPref: 3,
+      nSuff: 2,
+    };
+    const acts4TwoHits = synthesizeHyperedgeActions(
+      st4PlusDesTwoHits,
+      fresh,
+      cache,
+      2,
+      DEFAULT_V2_GATE_CONFIG,
+    ).actions;
+    const frac4 = acts4TwoHits.find((a) => a.leverName === "Fracturing Orb");
+    assert.ok(frac4 !== undefined);
+    const totalLockProb = frac4.transitions
+      .filter(([ns]) => ns.fracturedTargetIdx >= 0)
+      .reduce((acc, [, p]) => acc + p, 0);
+    assert.ok(Math.abs(totalLockProb - 0.25) < 1e-6, `Expected 0.25, got ${totalLockProb}`);
+    assert.ok(Math.abs(frac4.replacementReturnProb - 0.75) < 1e-6);
   });
 });

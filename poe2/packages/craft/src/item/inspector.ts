@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
- * Trilingual (EN / TW / CN) PoE2 item affix inspector, base pool inspector, and 0.5.5+ legality audit.
+ * Trilingual (EN / TW / CN) PoE2 item affix inspector, base pool inspector, and legality audit (1.0 rules aligned).
  * Integrates fixes #34-B1, #34-B2, #34-B3, #34-B5, #34-B6.
  * Pure isomorphic module (0 node:* imports).
  */
@@ -8,8 +8,10 @@
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";
 import {
+  appendRuneAndCorruptionWarnings,
   buildUnresolvedModWarning,
   checkOutOfRangeWarning,
+  extractItemRuneSockets,
   extractRollValues,
   hybridValsPlausible,
   pickBestModEntry,
@@ -21,15 +23,17 @@ import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import type { ModPoolEngine } from "../pool/engine.js";
 import { computeNextStepOutcomes, type NextStepOutcomesReport } from "../pool/outcomes.js";
 import { UnknownBaseError } from "../rules/errors.js";
+import { collectCraft10ItemAdvisories, getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
   countCraftedMods,
   countDesecratedMods,
   craftingModFromEntry,
   createCraftingState,
   hasFracturedCraftedMod,
+  hasFracturedMod,
   maxSlotsForRarity,
 } from "../rules/state_helpers.js";
-import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
+import { CRAFT_VERSION_RULES, countFracturableMods } from "../rules/version_rules.js";
 import type {
   AffixSide,
   BaseItemEntry,
@@ -96,6 +100,8 @@ export interface ItemInspectionReport {
   readonly craftedModCount: number;
   readonly craftedSlot: CraftedSlotSummary;
   readonly desecratedModCount: number;
+  readonly fracturableModCount: number;
+  readonly canFracture: boolean;
   readonly fracturedCraftedLocked: boolean;
   readonly isLegal055: boolean;
   readonly legalityIssues: readonly string[];
@@ -331,59 +337,6 @@ export interface InspectItemOptions {
   readonly socketBoundRuneNames?: ReadonlySet<string>;
 }
 
-function extractItemRuneSockets(
-  rawText: string,
-  socketBoundRuneNames?: ReadonlySet<string>,
-): {
-  readonly runeSocketCount: number;
-  readonly existingRunes: readonly string[];
-  readonly socketBoundRunes: readonly string[];
-  readonly replaceableRuneSockets: number | null;
-} {
-  let runeSocketCount = 0;
-  const existingRunes: string[] = [];
-  for (const line of rawText.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    const lower = trimmed.toLowerCase();
-    if (lower.startsWith("implicits:")) {
-      const rest = trimmed.slice("implicits:".length).trim();
-      if (rest.length > 0 && /^\d+$/.test(rest)) {
-        break;
-      }
-    }
-    if (lower.startsWith("sockets:")) {
-      const rest = trimmed.slice("sockets:".length).trim();
-      if (rest.length > 0) {
-        runeSocketCount = rest
-          .split(/[\s-]+/)
-          .map((t) => t.trim().toUpperCase())
-          .filter((t) => t === "S").length;
-      }
-    } else if (lower.startsWith("rune:")) {
-      const rname = trimmed.slice("rune:".length).trim();
-      if (rname.length > 0 && rname.toLowerCase() !== "none") {
-        existingRunes.push(rname);
-      }
-    }
-  }
-  const effectiveSockets = runeSocketCount > 0 ? runeSocketCount : existingRunes.length;
-  const boundLower = new Set<string>();
-  if (socketBoundRuneNames !== undefined) {
-    for (const nm of socketBoundRuneNames) {
-      boundLower.add(nm.trim().toLowerCase());
-    }
-  }
-  const socketBoundRunes = existingRunes.filter((r) => boundLower.has(r.toLowerCase()));
-  const replaceableRuneSockets =
-    effectiveSockets > 0 ? Math.max(0, effectiveSockets - socketBoundRunes.length) : null;
-  return {
-    runeSocketCount: effectiveSockets,
-    existingRunes,
-    socketBoundRunes,
-    replaceableRuneSockets,
-  };
-}
-
 export function inspectItemText(
   rawText: string,
   engine: ModPoolEngine,
@@ -467,6 +420,14 @@ export function inspectItemText(
   const [maxP, maxS] = maxSlotsForRarity(state);
   const craftedCount = countCraftedMods(state);
   const desecratedCount = countDesecratedMods(state);
+  const fracturableCount = countFracturableMods(craftMods);
+  const canFracture =
+    doc.rarity === "RARE" &&
+    !doc.corrupted &&
+    !doc.sanctified &&
+    !doc.mirrored &&
+    !hasFracturedMod(state) &&
+    fracturableCount >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
   const fracCraftLocked = hasFracturedCraftedMod(state);
 
   if (
@@ -484,7 +445,7 @@ export function inspectItemText(
     structuredWarnings.push({ code: "CRAFTED_SLOT_OVERFLOW", severity: "error", message: msg });
   }
   if (desecratedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated) {
-    const msg = `[0.5.5 违例] 检测到 ${desecratedCount} 条 Desecrated 亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
+    const msg = `[PoE2 违例] 检测到 ${desecratedCount} 条 Desecrated 渎灵/亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
     legalityIssues.push(msg);
     structuredWarnings.push({ code: "DESECRATED_SLOT_OVERFLOW", severity: "error", message: msg });
   }
@@ -506,34 +467,24 @@ export function inspectItemText(
     });
   }
   const runeState = extractItemRuneSockets(rawText, options?.socketBoundRuneNames);
-  if (runeState.socketBoundRunes.length > 0) {
-    const lockedCount = runeState.socketBoundRunes.length;
-    const replaceable = runeState.replaceableRuneSockets ?? 0;
-    const msg =
-      replaceable === 0
-        ? `检测到插槽绑定符文（isSocketBound=true，插槽绑定、不可覆盖）：${runeState.socketBoundRunes.join("、")}；当前 ${runeState.runeSocketCount} 孔已全部锁死（0 个可替换插槽）。`
-        : `检测到插槽绑定符文（isSocketBound=true，插槽绑定、不可覆盖）：${runeState.socketBoundRunes.join("、")}（已锁 ${lockedCount}/${runeState.runeSocketCount} 孔，剩余 ${replaceable} 个未锁定插槽可替换普通符文/灵核）。`;
-    warnings.push(msg);
-    structuredWarnings.push({
-      code: "SOCKET_BOUND_RUNE",
-      severity: "warning",
-      message: msg,
-      details: {
-        socketBoundRunes: runeState.socketBoundRunes,
-        runeSocketCount: runeState.runeSocketCount,
-        replaceableRuneSockets: replaceable,
-      },
-    });
-  }
-  if (doc.corrupted || doc.sanctified) {
-    const msg =
-      runeState.socketBoundRunes.length > 0 && (runeState.replaceableRuneSockets ?? 0) === 0
-        ? "物品已腐化或神圣化，制作通货已锁定；且全部符文插槽已被绑定型符文（插槽绑定、不可覆盖）锁死。"
-        : runeState.socketBoundRunes.length > 0
-          ? "物品已腐化或神圣化，制作通货已锁定（未锁定的插槽仍可覆盖普通非绑定符文/灵核；绑定型符文插槽绑定、不可覆盖）。"
-          : "物品已腐化或神圣化，制作通货已锁定（普通非绑定符文/灵核仍可覆盖插槽；isSocketBound 绑定型符文插槽绑定、不可覆盖）。";
-    warnings.push(msg);
-    structuredWarnings.push({ code: "CORRUPTED_OR_SANCTIFIED", severity: "info", message: msg });
+  appendRuneAndCorruptionWarnings(
+    runeState,
+    doc.corrupted,
+    doc.sanctified,
+    warnings,
+    structuredWarnings,
+  );
+
+  for (const note of collectCraft10ItemAdvisories({
+    rarity: doc.rarity,
+    baseSlug: base.poe2dbSlug,
+    quality: doc.quality,
+    corrupted: doc.corrupted,
+    sanctified: doc.sanctified,
+    mirrored: doc.mirrored,
+    mods: [...prefixes, ...suffixes],
+  })) {
+    warnings.push(note);
   }
 
   const whittlingPreview =
@@ -571,6 +522,8 @@ export function inspectItemText(
       occupied: craftedCount >= 1,
     },
     desecratedModCount: desecratedCount,
+    fracturableModCount: fracturableCount,
+    canFracture,
     fracturedCraftedLocked: fracCraftLocked,
     isLegal055: legalityIssues.length === 0,
     legalityIssues,
@@ -623,6 +576,10 @@ export function inspectBasePool(
     ...(opts?.omens !== undefined ? { omens: opts.omens } : {}),
   };
   const outcomesReport = computeNextStepOutcomes(engine, state, outcomeOpts);
+  const leverNote10 = getCraft10LeverNote(outcomesReport.lever, base.poe2dbSlug);
+  if (leverNote10 !== null) {
+    warnings.push(`[1.0 规则提示] ${leverNote10}`);
+  }
 
   return {
     game: "poe2",

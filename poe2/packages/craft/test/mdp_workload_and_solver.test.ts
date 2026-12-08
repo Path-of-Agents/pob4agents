@@ -13,6 +13,7 @@ import {
   solveCraftWorkloadCase,
   Xorshift64Star,
 } from "../src/index.js";
+import { boneFamilyForSlug } from "../src/rules/version_rules.js";
 import { loadRealCatalog, loadRealEngine, loadWorkloadCraftCases } from "./ssot_fixture_loader.js";
 
 describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver", () => {
@@ -240,5 +241,155 @@ describe("Normative PRNG, Workload S1 Golden Parity & Production CraftMdpSolver"
     });
     assert.equal(planDone.expectedCostEx, 0);
     assert.equal(planDone.policySteps.length, 0);
+  });
+
+  it("maps 1.0 weapon/trap/subdivided-shield slugs to bone families and gates MDP Fracturing Orb on fracturable mods", () => {
+    for (const slug of ["Traps", "Daggers", "One_Hand_Swords", "Two_Hand_Swords"]) {
+      assert.equal(boneFamilyForSlug(slug), "Jawbone", slug);
+    }
+    for (const slug of [
+      "Shields_str",
+      "Shields_str_dex",
+      "Shields_str_int",
+      "Bucklers",
+      "Tower_Shields",
+      "Crest_Shields",
+      "Targes",
+    ]) {
+      assert.equal(boneFamilyForSlug(slug), "Rib", slug);
+    }
+
+    const ring = engine.resolveBase("Amethyst Ring");
+    const pb = PriceBook.build();
+    const tLife = engine.resolveTarget("Rings", "T2 Maximum Life", 82);
+    const tFire = engine.resolveTarget("Rings", "T2 Fire Resistance", 82);
+    const tCold = engine.resolveTarget("Rings", "T2 Cold Resistance", 82);
+    const targets = [tLife, tFire, tCold];
+    const cache = new PoolStatsCache(engine, ring, 82, targets, pb);
+    const freshKey = createFreshMdpState();
+
+    // 4 total mods with 1 Desecrated = only 3 fracturable -> Fracturing Orb MUST be omitted
+    const st4WithDes: MdpState = {
+      rarity: "RARE",
+      hitMask: 1,
+      nPref: 2,
+      nSuff: 2,
+      hasCrafted: false,
+      hasDesecrated: true,
+      hasFracturedTarget: false,
+      hasAbyssMark: false,
+    };
+    const acts4WithDes = actionsForMdpState(st4WithDes, freshKey, ring, 82, targets, cache, 2.0);
+    assert.equal(
+      acts4WithDes.some((a) => a.leverName === "Fracturing Orb"),
+      false,
+    );
+
+    // 5 total mods with 1 Desecrated + only 1 hit -> conservatively omitted (cannot prove single hit is non-Desecrated)
+    const st5OneHitDes: MdpState = {
+      rarity: "RARE",
+      hitMask: 1,
+      nPref: 3,
+      nSuff: 2,
+      hasCrafted: false,
+      hasDesecrated: true,
+      hasFracturedTarget: false,
+      hasAbyssMark: false,
+    };
+    const acts5OneHitDes = actionsForMdpState(
+      st5OneHitDes,
+      freshKey,
+      ring,
+      82,
+      targets,
+      cache,
+      2.0,
+    );
+    assert.equal(
+      acts5OneHitDes.some((a) => a.leverName === "Fracturing Orb"),
+      false,
+    );
+
+    // 5 total mods with 1 Desecrated = 4 fracturable + 2 hit targets -> Fracturing Orb allowed with >= 1 guaranteed fracturable hit
+    const st5WithDes: MdpState = {
+      rarity: "RARE",
+      hitMask: 3,
+      nPref: 3,
+      nSuff: 2,
+      hasCrafted: false,
+      hasDesecrated: true,
+      hasFracturedTarget: false,
+      hasAbyssMark: false,
+    };
+    const acts5WithDes = actionsForMdpState(st5WithDes, freshKey, ring, 82, targets, cache, 2.0);
+    const frac5 = acts5WithDes.find((a) => a.leverName === "Fracturing Orb");
+    assert.ok(frac5 !== undefined);
+    const lockProb = frac5.transitions.find(([ns]) => ns.hasFracturedTarget)?.[1] ?? 0;
+    assert.ok(Math.abs(lockProb - 0.25) < 1e-6);
+
+    // 5 and 6 fracturable mods without Desecrated also allow Fracturing Orb with denominators 5 and 6
+    for (const [nPref, nSuff, expectedDenom] of [
+      [3, 2, 5],
+      [3, 3, 6],
+    ] as const) {
+      const stMulti: MdpState = {
+        rarity: "RARE",
+        hitMask: 1,
+        nPref,
+        nSuff,
+        hasCrafted: false,
+        hasDesecrated: false,
+        hasFracturedTarget: false,
+        hasAbyssMark: false,
+      };
+      const actsMulti = actionsForMdpState(stMulti, freshKey, ring, 82, targets, cache, 2.0);
+      const fracMulti = actsMulti.find((a) => a.leverName === "Fracturing Orb");
+      assert.ok(fracMulti !== undefined, `Expected Fracturing Orb at ${expectedDenom} mods`);
+      const pMulti = fracMulti.transitions.find(([ns]) => ns.hasFracturedTarget)?.[1] ?? 0;
+      assert.ok(Math.abs(pMulti - 1 / expectedDenom) < 1e-6);
+    }
+
+    // Concrete CraftMdpSolver.evaluateNextActions: 3 normal + 1 Desecrated omits Fracturing Orb
+    const normalMods = engine.getModTiers("Rings", "normal");
+    const lifeEntry = normalMods.find((m) => tLife.matchingModIds.has(m.modId));
+    const fireEntry = normalMods.find((m) => tFire.matchingModIds.has(m.modId));
+    const coldEntry = normalMods.find((m) => m.familyId === "ColdResistance");
+    const manaEntry = normalMods.find((m) => m.familyId === "IncreasedMana");
+    const desEntry = engine.getModTiers("Rings", "desecrated")[0];
+    assert.ok(lifeEntry && fireEntry && coldEntry && manaEntry && desEntry);
+
+    const state3PlusDes = createCraftingState(ring, 82, {
+      rarity: "RARE",
+      mods: [
+        craftingModFromEntry(lifeEntry),
+        craftingModFromEntry(coldEntry),
+        craftingModFromEntry(manaEntry),
+        craftingModFromEntry(desEntry, { isDesecrated: true }),
+      ],
+    });
+    const nextBlocked = solver.evaluateNextActions(state3PlusDes, targets, pb);
+    assert.equal(
+      nextBlocked.some((a) => a.lever === "Fracturing Orb"),
+      false,
+    );
+
+    const state4PlusDes = createCraftingState(ring, 82, {
+      rarity: "RARE",
+      mods: [
+        craftingModFromEntry(lifeEntry),
+        craftingModFromEntry(fireEntry),
+        craftingModFromEntry(coldEntry),
+        craftingModFromEntry(manaEntry),
+        craftingModFromEntry(desEntry, { isDesecrated: true }),
+      ],
+    });
+    const nextAllowed = solver.evaluateNextActions(
+      state4PlusDes,
+      [tLife, engine.resolveTarget("Rings", "T2 Lightning Resistance", 82)],
+      pb,
+    );
+    const fracNext = nextAllowed.find((a) => a.lever === "Fracturing Orb");
+    assert.ok(fracNext !== undefined);
+    assert.equal(fracNext.hitProbability, 0.25);
   });
 });

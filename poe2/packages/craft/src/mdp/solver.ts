@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
- * Clean-room PoE2 0.5.5+ Crafting MDP Solver (`planCraft` & `evaluateNextActions`)
+ * Clean-room PoE2 1.0 Crafting MDP Solver (`planCraft` & `evaluateNextActions`)
  * with #23 deterministic Buy-vs-Craft comparison hook (ZERO market arbitrage per B-01~B-05).
  * Pure isomorphic module (0 node:* imports).
  */
@@ -20,6 +20,12 @@ import {
   isTargetSatisfied,
   lowestConfidence,
 } from "../rules/state_helpers.js";
+import {
+  boneFamilyForSlug,
+  CRAFT_VERSION_RULES,
+  countFracturableMods,
+  selectBoneTierForIlvl,
+} from "../rules/version_rules.js";
 import type {
   ActionEval,
   BaseItemEntry,
@@ -37,7 +43,6 @@ import {
   solveBellmanPolicy,
 } from "./bellman.js";
 import {
-  boneFamilyForSlug,
   createFreshMdpState,
   encodeMdpState,
   type MdpState,
@@ -101,8 +106,12 @@ export class CraftMdpSolver {
     protectedModIds?: ReadonlySet<string>,
   ): ActionEval[] {
     const unhitIds = new Set<string>();
+    const hitTargetIds = new Set<string>();
     for (const t of targets) {
-      if (isTargetSatisfied(t, state)) continue;
+      if (isTargetSatisfied(t, state)) {
+        for (const mid of t.matchingModIds) hitTargetIds.add(mid);
+        continue;
+      }
       for (const mid of t.matchingModIds) unhitIds.add(mid);
     }
     const protectedSet = protectedModIds ?? new Set<string>();
@@ -155,7 +164,11 @@ export class CraftMdpSolver {
       if (hasDesecratedMod(state)) {
         cands.push(["Orb of Annulment", ["Omen of Light"]]);
       }
-      if (state.mods.length >= 4 && !hasFracturedMod(state)) {
+      if (
+        countFracturableMods(state.mods) >=
+          CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods &&
+        !hasFracturedMod(state)
+      ) {
         cands.push(["Fracturing Orb", []]);
       }
       const craftedLevers = [
@@ -174,7 +187,7 @@ export class CraftMdpSolver {
       }
       const bfam = boneFamilyForSlug(state.base.poe2dbSlug);
       if (bfam !== null && !hasDesecratedMod(state)) {
-        const bname = state.ilvl >= 40 ? `Ancient ${bfam}` : `Preserved ${bfam}`;
+        const bname = selectBoneTierForIlvl(state.ilvl, bfam).name;
         cands.push([bname, []], [bname, ["Omen of Abyssal Echoes"]]);
       }
     }
@@ -183,7 +196,8 @@ export class CraftMdpSolver {
     for (const [lname, omens] of cands) {
       const c = this.actionCost(priceBook, lname, omens);
       if (c === null) continue;
-      const ev = this.engine.evaluateAction(state, unhitIds, lname, omens, protectedSet);
+      const targetSet = lname === "Fracturing Orb" ? hitTargetIds : unhitIds;
+      const ev = this.engine.evaluateAction(state, targetSet, lname, omens, protectedSet);
       if (ev.hitProbability <= 0.0 && ev.whittling === null) continue;
       const expC = ev.hitProbability > 0 ? c / ev.hitProbability : null;
       results.push({

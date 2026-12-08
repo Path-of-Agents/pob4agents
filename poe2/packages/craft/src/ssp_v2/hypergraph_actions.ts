@@ -6,6 +6,7 @@
 
 import {
   AUGMENT_ORB_FLOORS,
+  boneFamilyForSlug,
   CHAOS_ORB_FLOORS,
   CRAFT_VERSION_RULES,
   EXALT_ORB_FLOORS,
@@ -23,12 +24,7 @@ import {
   pushNormalAddWithOptionalLiquidation,
 } from "./action_pruning.js";
 import { computeJackpotNetRestartCost } from "./jackpot_whitelist.js";
-import {
-  boneFamilyForBaseSlug,
-  buildAddTransitions,
-  mergeTransitions,
-  type V2PoolCache,
-} from "./pool_cache.js";
+import { buildAddTransitions, mergeTransitions, type V2PoolCache } from "./pool_cache.js";
 import { countJunkSides, encodeV2State } from "./state_codec.js";
 import type { HumanGateConfig, SspV2State } from "./types.js";
 
@@ -71,7 +67,7 @@ function appendRareExaltAndDesecrate(
     }
   }
 
-  const bfam = boneFamilyForBaseSlug(base.poe2dbSlug);
+  const bfam = boneFamilyForSlug(base.poe2dbSlug);
   if (bfam !== null && !st.hasDesecrated) {
     const boneTiers: Array<{ readonly name: string; readonly minModLevelFloor: number }> = [];
     if (cache.ilvl <= CRAFT_VERSION_RULES.boneMaxItemLevels.gnawed) {
@@ -119,19 +115,30 @@ function appendRareExaltAndDesecrate(
   }
 
   const totalMods = st.nPref + st.nSuff;
+  const { fractureMinFracturableMods, desecratedFracturable } =
+    CRAFT_VERSION_RULES.singleItemModCaps;
+  const nonFracturableCount = !desecratedFracturable && st.hasDesecrated ? 1 : 0;
+  const fracturableCount = totalMods - nonFracturableCount;
+  const hitIndices: number[] = [];
+  for (let i = 0; i < goalSet.allTargets.length; i += 1) {
+    if ((st.hitMask & (1 << i)) !== 0) {
+      hitIndices.push(i);
+    }
+  }
+  // Conservative lower bound: compressed SspV2State does not track which hit target is Desecrated,
+  // so subtract at most 1 potential Desecrated hit when Desecrated modifiers cannot be fractured.
+  const fracturableHitCount = Math.max(0, hitIndices.length - nonFracturableCount);
   if (
-    totalMods >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinMods &&
+    fracturableCount >= fractureMinFracturableMods &&
     st.fracturedTargetIdx < 0 &&
-    st.hitMask !== 0
+    fracturableHitCount > 0
   ) {
     const fracDist: Array<readonly [SspV2State, number]> = [];
-    let lockedCount = 0;
-    for (let i = 0; i < goalSet.allTargets.length; i += 1) {
-      if ((st.hitMask & (1 << i)) === 0) continue;
-      lockedCount += 1;
-      fracDist.push([{ ...st, fracturedTargetIdx: i }, 1.0 / totalMods]);
+    const perHitProb = fracturableHitCount / hitIndices.length / fracturableCount;
+    for (const i of hitIndices) {
+      fracDist.push([{ ...st, fracturedTargetIdx: i }, perHitProb]);
     }
-    const missProb = Math.max(0, (totalMods - lockedCount) / totalMods);
+    const missProb = Math.max(0, (fracturableCount - fracturableHitCount) / fracturableCount);
     if (missProb > 1e-12) {
       fracDist.push([freshState, missProb]);
     }

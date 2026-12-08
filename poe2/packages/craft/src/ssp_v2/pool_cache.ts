@@ -14,45 +14,6 @@ import type { OrderBookPriceModel } from "./orderbook_prices.js";
 import { encodeV2State, HEAVY_PAD_WEIGHT_THRESHOLD } from "./state_codec.js";
 import type { ResolvedGoalSet, SspV2Rarity, SspV2State, WhittleSafetyCode } from "./types.js";
 
-const JAWBONE_SLUGS: ReadonlySet<string> = new Set([
-  "Claws",
-  "Daggers",
-  "Wands",
-  "One_Hand_Swords",
-  "One_Hand_Axes",
-  "One_Hand_Maces",
-  "Sceptres",
-  "Spears",
-  "Flails",
-  "Bows",
-  "Staves",
-  "Two_Hand_Swords",
-  "Two_Hand_Axes",
-  "Two_Hand_Maces",
-  "Quarterstaves",
-  "Crossbows",
-  "Talismans",
-  "Quivers",
-]);
-
-const RIB_PREFIXES: readonly string[] = [
-  "Body_Armours",
-  "Helmets",
-  "Gloves",
-  "Boots",
-  "Shields",
-  "Bucklers",
-  "Foci",
-];
-
-export function boneFamilyForBaseSlug(slug: string): string | null {
-  if (slug === "Amulets" || slug === "Rings" || slug === "Belts") return "Collarbone";
-  for (const pref of RIB_PREFIXES) {
-    if (slug.startsWith(pref)) return "Rib";
-  }
-  return JAWBONE_SLUGS.has(slug) ? "Jawbone" : null;
-}
-
 export interface V2AddProbs {
   readonly hitProbs: ReadonlyMap<number, number>;
   readonly missPrefLowLvl: number;

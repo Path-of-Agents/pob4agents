@@ -88,52 +88,6 @@ export function mdpStatesEqual(a: MdpState, b: MdpState): boolean {
   return encodeMdpState(a) === encodeMdpState(b);
 }
 
-const JAWBONE_SLUGS: ReadonlySet<string> = new Set([
-  "Claws",
-  "Daggers",
-  "Wands",
-  "One_Hand_Swords",
-  "One_Hand_Axes",
-  "One_Hand_Maces",
-  "Sceptres",
-  "Spears",
-  "Flails",
-  "Bows",
-  "Staves",
-  "Two_Hand_Swords",
-  "Two_Hand_Axes",
-  "Two_Hand_Maces",
-  "Quarterstaves",
-  "Crossbows",
-  "Talismans",
-  "Quivers",
-]);
-
-const RIB_PREFIXES: readonly string[] = [
-  "Body_Armours",
-  "Helmets",
-  "Gloves",
-  "Boots",
-  "Shields",
-  "Bucklers",
-  "Foci",
-];
-
-export function boneFamilyForSlug(slug: string): string | null {
-  if (slug === "Amulets" || slug === "Rings" || slug === "Belts") {
-    return "Collarbone";
-  }
-  for (const pref of RIB_PREFIXES) {
-    if (slug.startsWith(pref)) {
-      return "Rib";
-    }
-  }
-  if (JAWBONE_SLUGS.has(slug)) {
-    return "Jawbone";
-  }
-  return null;
-}
-
 export function stateToMdpKey(state: CraftingState, targets: readonly TargetSpec[]): MdpState {
   let mask = 0;
   let hasFracTarget = false;

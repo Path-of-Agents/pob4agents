@@ -7,6 +7,7 @@
  * says whether the solver models it, and an unmodelled omen always carries a
  * reason instead of disappearing from the list.
  */
+import { ownValue } from "@pob4agents/core";
 import type { PriceBook } from "../price_book.js";
 import type { AffixSide, LeverEntry } from "../types.js";
 
@@ -32,6 +33,7 @@ export const OMEN_UNMODELLED_REASONS: Readonly<Record<string, string>> = {
   omen_of_chaotic_rarity: "waystone-only",
   omen_of_chaotic_monsters: "waystone-only",
   omen_of_chaotic_quantity: "waystone-only",
+  omen_of_chaotic_effectiveness: "waystone-only",
   omen_of_sinistral_crystallisation: "requires-essence",
   omen_of_dextral_crystallisation: "requires-essence",
   omen_of_putrefaction: "requires-desecration",
@@ -58,7 +60,7 @@ function modelledReason(lever: LeverEntry): string | null {
   if (lever.omenSideConstraint !== null || lever.omenBossConstraint !== null) {
     return null;
   }
-  return OMEN_UNMODELLED_REASONS[lever.leverId] ?? "not-modelled";
+  return ownValue(OMEN_UNMODELLED_REASONS, lever.leverId) ?? "not-modelled";
 }
 
 function priceOf(lever: LeverEntry, priceBook: PriceBook | undefined): number | null {
