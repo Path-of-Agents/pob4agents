@@ -181,7 +181,10 @@ return {
     }
     assert.throws(
       () => checkPoe1BaseHallucination("Vaal Regalia"),
-      (caught: unknown) => caught instanceof AppError && caught.code === "POE2-CROSS-GAME-BLOCK",
+      (caught: unknown) =>
+        caught instanceof AppError &&
+        caught.code === "POE2-CROSS-GAME-BLOCK" &&
+        caught.message.includes("PoE2 1.0+"),
     );
     // Object.prototype names are not table keys.
     for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
@@ -195,6 +198,8 @@ return {
     assert.equal(stale.kind, "stale-base");
     assert.equal(stale.legacyPrefix, "Expert");
     assert.equal(stale.canonicalBase, "Hexer's Robe");
+    assert.ok(stale.message.includes("PoE2 1.0+"));
+    assert.ok(stale.remediation.includes("PoE2 1.0+"));
     assert.equal(detectStaleBase("Vile Robe"), null);
 
     const staleFromItem = detectStaleBaseInItemText(
@@ -379,6 +384,71 @@ return {
     const idx = buildFactCardIndex(allCards);
     const armourRes = queryFactCards(idx, "护甲");
     assert.ok(armourRes.cards.some((c) => c.slug === "armour_formula_and_before_resistances"));
+
+    const runemasteredRes = queryFactCards(idx, "runemastered");
+    assert.equal(runemasteredRes.cards[0]?.slug, "crafting_verisium_alloys_and_runeforging_0_5");
+    assert.ok(runemasteredRes.cards[0]?.tags.includes("runeforged"));
+
+    const charmCard = allCards.find((c) => c.slug === "charms_replace_utility_flasks");
+    assert.ok(charmCard !== undefined);
+    assert.ok(charmCard.poe2LiveRule.includes("Mageblood"));
+    assert.ok(charmCard.formulaExpr.includes("CharmSlots <= 6"));
+
+    const foxCard = allCards.find(
+      (c) => c.slug === "crafting_augment_sockets_overwrite_and_bonded",
+    );
+    assert.ok(foxCard !== undefined);
+    assert.ok(foxCard.formulaExpr.includes("Self != FoxIdol"));
+
+    const classesCard = allCards.find((c) => c.slug === "classes_released_vs_1_0_upcoming");
+    assert.ok(classesCard !== undefined);
+    assert.ok(classesCard.poe2LiveRule.includes("The Duelist"));
+    assert.ok(classesCard.poe2LiveRule.includes("The Master at Arms"));
+    assert.ok(classesCard.poe2LiveRule.includes("The Shadow"));
+    assert.ok(classesCard.poe2LiveRule.includes("The Infiltrator"));
+
+    const esCard = allCards.find(
+      (c) => c.slug === "energy_shield_chaos_2x_and_bleed_poison_bypass",
+    );
+    assert.ok(esCard !== undefined);
+    assert.ok(esCard.formulaExpr.includes("PoisonDur = 4s"));
+    assert.ok(esCard.poe2LiveRule.includes("Necrotic Poison"));
+    assert.ok(esCard.poe2LiveRule.includes("Decay"));
+    assert.ok(esCard.poe2LiveRule.includes("Volatility"));
+
+    const qualityCard = allCards.find((c) => c.slug === "quality_multiplicative_more");
+    assert.ok(qualityCard !== undefined);
+    assert.ok(qualityCard.formulaExpr.includes("ItemQualityHardCap = 50%"));
+
+    const igniteCard = allCards.find((c) => c.slug === "ignite_flammability_system");
+    assert.ok(igniteCard !== undefined);
+    assert.ok(igniteCard.formulaExpr.includes("Duration = 5s"));
+
+    const resCard = allCards.find((c) => c.slug === "resistances_cap_and_overcap_buffer");
+    assert.ok(resCard !== undefined);
+    assert.ok(resCard.formulaExpr.includes("Exposure = -30%"));
+
+    const blockCard = allCards.find((c) => c.slug === "passive_block_cap_50_and_active_block");
+    assert.ok(blockCard !== undefined);
+    assert.ok(blockCard.poe2LiveRule.includes("Targes"));
+
+    const fluxCard = allCards.find(
+      (c) => c.slug === "crafting_verisium_alloys_and_runeforging_0_5",
+    );
+    assert.ok(fluxCard !== undefined);
+    assert.ok(fluxCard.poe2LiveRule.includes("Chilling Flux"));
+
+    const cullCard = allCards.find((c) => c.slug === "culling_strike_rarity_thresholds");
+    assert.ok(cullCard !== undefined);
+    assert.ok(cullCard.poe2LiveRule.includes("Opening Blows"));
+
+    const tierCard = allCards.find((c) => c.slug === "crafting_tier_numbering_t1_is_best");
+    assert.ok(tierCard !== undefined);
+    assert.ok(tierCard.formulaExpr.includes("+SpellGems = Prefix"));
+
+    const jewelCard = allCards.find((c) => c.slug === "crafting_liquid_emotions_jewel_crafting");
+    assert.ok(jewelCard !== undefined);
+    assert.ok(jewelCard.formulaExpr.includes("JewelSockets_1_0 = 63"));
 
     // Verify chaos_payloads.json C21/C22/C23 directly against @pob4agents/core helpers
     const chaosPath = path.join(

@@ -4,12 +4,18 @@ import { compareAscii } from "../shared/guards.js";
 import type { CurrentSpiritReservation, DuplicateSpiritGroupHint } from "./spirit_breakdown.js";
 import type { MissingSpiritQuest, SpiritKnapsackPlan, SpiritOption } from "./types.js";
 
+/**
+ * Campaign permanent +Spirit boss rewards (30 + 30 + 40 = +100 Spirit).
+ * Preserves 0.5.5 live compatibility including Interlude 3 Lythara (+40) until 1.0 launches and
+ * Stage 2 switches to dynamic Act 5-6 QuestRewards.lua parsing (Interludes retire into Acts 5-6).
+ */
 export const CAMPAIGN_SPIRIT_QUESTS: ReadonlyArray<readonly [string, string, number]> = [
   ["questAct 1FreythornKing In The Mists", "Act 1 Freythorn: King in the Mists", 30],
   ["questAct 3Azak BogIgnagduk", "Act 3 Azak Bog: Ignagduk", 30],
   ["questInterlude 3Kriar VillageLythara", "Interlude 3 Kriar Village: Lythara", 40],
 ];
 
+// Heuristic offline Spirit pack fallback presets (pending 1.0 gem/Spirit data unpack).
 const OFFLINE_SPIRIT_BUFF_PRESETS: ReadonlyArray<
   readonly [string, string, number, number, number]
 > = [
@@ -277,6 +283,8 @@ export function detectMissingCampaignSpiritQuests(
 
 export interface SpiritCompatibilityContext {
   readonly hasBloodMagic?: boolean | undefined;
+  /** Patch 1.0.0 keystone Embrace the Night: removes Spirit entirely (replaced by Nightguard). */
+  readonly hasEmbraceTheNight?: boolean | undefined;
   readonly mana?: number | undefined;
   readonly life?: number | undefined;
   readonly energyShield?: number | undefined;
@@ -337,6 +345,14 @@ export function filterCompatibleSpiritOptions(
   const excluded: ExcludedSpiritOption[] = [];
 
   for (const opt of options) {
+    if (context.hasEmbraceTheNight === true && opt.spiritDelta > 0) {
+      excluded.push({
+        optionId: opt.optionId,
+        label: opt.label,
+        reason: "incompatible_embrace_the_night_zero_spirit",
+      });
+      continue;
+    }
     const baseName = normalizeSpiritOptionBaseName(opt.label);
     if (activeNames.has(baseName)) {
       excluded.push({
@@ -525,7 +541,7 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
       ),
       missingCampaignSpirit: missing,
       azcapaHint:
-        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal) and campaign +100 Spirit rewards before cutting buffs.",
+        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), campaign +100 Spirit rewards (0.5.5 Acts 1/3/Interlude 3; shifting to Acts 5-6 in 1.0; Alpha's Howl +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightguard) before cutting buffs.",
       warnings: [],
     };
   }

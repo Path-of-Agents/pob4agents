@@ -53,11 +53,11 @@ export function detectStaleBase(rawBase: string | null | undefined): StaleBaseWa
     rawBase: trimmed,
     ...(canonicalBase.length > 0 ? { canonicalBase } : {}),
     patchRemoved: "0.2.0",
-    message: `Legacy PoE2 0.1 '${legacyPrefix}' base prefix in '${echoArg(trimmed)}' was removed in Patch 0.2.0+; base item stats and modifier tiers may no longer match live PoE2 0.5.5+ items.`,
+    message: `Legacy PoE2 0.1 '${legacyPrefix}' base prefix in '${echoArg(trimmed)}' was removed in Patch 0.2.0+; base item stats and modifier tiers may no longer match live PoE2 1.0+ items.`,
     remediation:
       canonicalBase.length > 0
-        ? `Re-copy the item from a live PoE2 0.5.5+ client or check the updated base tier (stripped name: '${echoArg(canonicalBase)}').`
-        : "Re-copy the item from a live PoE2 0.5.5+ client.",
+        ? `Re-copy the item from a live PoE2 1.0+ client or check the updated base tier (stripped name: '${echoArg(canonicalBase)}').`
+        : "Re-copy the item from a live PoE2 1.0+ client.",
   };
 }
 
@@ -137,8 +137,10 @@ export const POE1_ONLY_BASES: Readonly<Record<string, string>> = {
   "thicket bow": "PoE1 bow base; PoE2 uses Dualstring Bow / Gemini Bow / Obliterator Bow.",
   "imperial bow": "PoE1 bow base; PoE2 uses Dualstring Bow / Gemini Bow.",
   "spine bow": "PoE1 bow base; PoE2 uses Dualstring Bow / Gemini Bow.",
-  "jeweled foil": "PoE1 thrusting sword base; not in PoE2.",
-  "jewelled foil": "PoE1 thrusting sword base; not in PoE2.",
+  "jeweled foil":
+    "PoE1 thrusting sword base; not verified in PoE2 (if a same-named 1.0 sword base ships, recalibrate after 1.0 client unpack).",
+  "jewelled foil":
+    "PoE1 thrusting sword base; not verified in PoE2 (if a same-named 1.0 sword base ships, recalibrate after 1.0 client unpack).",
   "quicksilver flask": "PoE1 Utility Flask; PoE2 only has Life/Mana Flasks and Belt Charms.",
   "granite flask": "PoE1 Utility Flask; PoE2 only has Life/Mana Flasks and Belt Charms.",
   "jade flask": "PoE1 Utility Flask; PoE2 only has Life/Mana Flasks and Belt Charms.",
@@ -201,9 +203,9 @@ export function checkPoe1BaseHallucination(rawBase: string): void {
       game: "poe2",
       detectedGame: "poe1",
       trigger: echoArg(s),
-      error: `'${echoArg(s)}' is a PoE1-only base/item and does not exist in PoE2 0.5.5. ${detail}`,
+      error: `'${echoArg(s)}' is a PoE1-only base/item and does not exist in PoE2 1.0+. ${detail}`,
       remediation:
-        "Use a valid PoE2 0.5.5 base item (e.g. Vile Robe, Attuned Wand, Emerald, Breach Ring, Solar Amulet).",
+        "Use a valid PoE2 1.0+ base item (e.g. Vile Robe, Attuned Wand, Emerald, Breach Ring, Solar Amulet).",
       equivalentCommand: 'pob2 craft odds --base "Vile Robe" --want "T1 Energy Shield"',
       ruleId: "CRAFT_POE1_BASE",
     });
