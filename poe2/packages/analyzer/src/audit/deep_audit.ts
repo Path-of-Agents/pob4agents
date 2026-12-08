@@ -49,6 +49,7 @@ import {
   type QualityBreakpointRule,
   type QualityBreakpointsAudit,
 } from "./mana_limbs.js";
+import { buildPatch10MigrationFindings } from "./patch10_migration.js";
 import { probeAndTriageRedText } from "./red_text.js";
 import { collectEquippedItemRecords } from "./res_override.js";
 import {
@@ -293,6 +294,12 @@ export async function runDeepAudit(
     redTextRun.hasFoxIdol,
     isWeGameImport,
   );
+  const patch10MigrationFindings = buildPatch10MigrationFindings({
+    skillGroups,
+    equippedItems: equippedItemDetails,
+    configPayload,
+    unsupportedMods,
+  });
   appendExtensionFindings(
     resAudit,
     resOverride,
@@ -306,6 +313,7 @@ export async function runDeepAudit(
     findings,
     herbalismSynergies,
     { isWeGameImport, charLevel, target: options.target, configPayloadOk },
+    patch10MigrationFindings,
   );
 
   const warnings: string[] = [...resOverride.warnings];
