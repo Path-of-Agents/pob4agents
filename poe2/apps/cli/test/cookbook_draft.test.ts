@@ -181,7 +181,7 @@ describe("pob2 cookbook draft CLI workflow", () => {
         assert.equal(badBase.code, 1, `Expected POB2_COOKBOOK_URL='${badUrl}' to be rejected`);
       }
 
-      // 4. Reject malformed --trigger-all-of JSON and shorthand clauses.
+      // 4. Reject malformed --trigger-all-of JSON and shorthand clauses (with otherwise valid flags).
       for (const badClause of ["{not-json", "unknown:Glacial Bolt", "missing-colon"]) {
         const badAllOf = await captureCli(
           [
@@ -190,12 +190,43 @@ describe("pob2 cookbook draft CLI workflow", () => {
             "draft",
             "--category",
             "interaction",
+            "--entity-kind",
+            "support_gem",
+            "--entity-name-en",
+            "Verglas",
+            "--entity-name-zh",
+            "雨淞辅助",
             "--trigger-all-of",
             badClause,
+            "--trigger-condition",
+            "仅当雨淞辅助连接到冰川弩箭并由冰晶提供额外冰霜伤害时触发",
+            "--game-patch",
+            "1.0.0",
+            "--severity",
+            "advisory",
+            "--pob-behavior",
+            "PoB2 未自动估算近期冰晶层数带来的附加冰冷伤害增益。",
+            "--actual-behavior",
+            "游戏内实测消耗冰晶后立即赋予对应比例的附加冰霜点伤。",
+            "--summary-zh",
+            "雨淞辅助联动冰川弩箭的附加冰霜点伤需结合实际冰晶覆盖率评估。",
+            "--evidence-type",
+            "ingame_test",
+            "--repro-steps",
+            "1. 在藏身处记录无冰晶与连续消耗冰晶后的面板及木桩伤害变化。",
           ],
           { env: baseEnv },
         );
         assert.equal(badAllOf.code, 1, `Expected --trigger-all-of='${badClause}' to fail`);
+        const badErr: unknown = JSON.parse(badAllOf.stdout);
+        assert.equal(isRecord(badErr) && badErr.ok === false, true);
+        if (isRecord(badErr)) {
+          assert.equal(
+            typeof badErr.error === "string" && badErr.error.includes("--trigger-all-of"),
+            true,
+            `Expected error message to identify --trigger-all-of for '${badClause}', got: ${String(badErr.error)}`,
+          );
+        }
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -173,7 +173,8 @@ describe("MCP poe2_submit_cookbook tool", () => {
 
   it("enforces user_confirmed, local v2 validation, unconfigured fallback, and delivers with server-injected X-Pob2-User-Id", async () => {
     const agentSecret = "mcp-to-cookbook-secret-token-32b";
-    let mode: "ok" | "rate_limit" | "disabled" | "unauthorized" | "server_error" = "ok";
+    let mode: "ok" | "rate_limit" | "disabled" | "unauthorized" | "server_error" | "redirect" =
+      "ok";
     const upstream = await startLocalInternalCookbookServer((_req, res) => {
       if (mode === "rate_limit") {
         res.writeHead(429, {
@@ -202,6 +203,11 @@ describe("MCP poe2_submit_cookbook tool", () => {
       if (mode === "server_error") {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: false, code: "INTERNAL_ERROR" }));
+        return;
+      }
+      if (mode === "redirect") {
+        res.writeHead(307, { Location: "https://evil.example/steal-token" });
+        res.end();
         return;
       }
       res.writeHead(201, { "Content-Type": "application/json" });
@@ -320,6 +326,19 @@ describe("MCP poe2_submit_cookbook tool", () => {
         assert.equal(errRes.payload.code, "COOKBOOK_SUBMISSION_FAILED");
         assert.equal(JSON.stringify(errRes.payload).includes(agentSecret), false);
       }
+
+      // 5c. Upstream 307 redirect -> rejected cleanly via redirect: "error" without following or leaking token.
+      const reqCountBeforeRedirect = upstream.requests.length;
+      mode = "redirect";
+      const redirectRes = await callSubmitCookbookTool(
+        configuredServer,
+        "token-alice",
+        makeValidToolArgs(),
+      );
+      assert.equal(redirectRes.isError, true);
+      assert.equal(redirectRes.payload.code, "COOKBOOK_SUBMISSION_FAILED");
+      assert.equal(JSON.stringify(redirectRes.payload).includes(agentSecret), false);
+      assert.equal(upstream.requests.length, reqCountBeforeRedirect + 1);
     } finally {
       await configuredServer.close();
       await upstream.close();
@@ -432,6 +451,9 @@ describe("MCP poe2_submit_cookbook tool", () => {
       const res = await callSubmitCookbookTool(server, "token-alice", makeValidToolArgs());
       assert.equal(res.isError, true);
       assert.equal(res.payload.code, "COOKBOOK_SUBMISSION_TIMEOUT");
+      const msg = String(res.payload.message ?? "");
+      assert.equal(msg.includes("uncertain"), true);
+      assert.equal(msg.includes("already be queued locally"), true);
     } finally {
       for (const t of timers) {
         clearTimeout(t);

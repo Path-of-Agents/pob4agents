@@ -47,6 +47,7 @@ export async function persistAndBridgeSubmissionRecord(
     readonly overlapWarnings: readonly CookbookOverlapWarning[];
     readonly clientIp?: string | undefined;
     readonly agentUserId?: string | undefined;
+    readonly githubTimeoutCapMs?: number | undefined;
   },
 ): Promise<PersistedSubmissionOutcome> {
   const { config, now, localStore, githubBridge } = deps;
@@ -77,6 +78,7 @@ export async function persistAndBridgeSubmissionRecord(
       receivedAt,
       submission: input.submission,
       overlapWarnings: input.overlapWarnings,
+      ...(input.githubTimeoutCapMs !== undefined ? { timeoutMs: input.githubTimeoutCapMs } : {}),
     });
     const updatedAt = new Date(now()).toISOString();
     if (bridgeResult.ok) {

@@ -698,4 +698,79 @@ describe("Cookbook v2 strict API, ?prefill= confirmation card, and loopback /int
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it("caps internal agent GitHub bridge timeout at 2500ms so slow GitHub degrades cleanly to 202 queued_local", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-gh-cap-"));
+    const agentToken = "internal-gh-cap-secret-32-bytes!";
+    let signalAborted = false;
+    const stalledGithubFetch: typeof fetch = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal === null || signal === undefined) {
+          reject(new Error("Expected AbortSignal on GitHub bridge fetch"));
+          return;
+        }
+        if (signal.aborted) {
+          signalAborted = true;
+          reject(new Error("TimeoutError: already aborted"));
+          return;
+        }
+        signal.addEventListener(
+          "abort",
+          () => {
+            signalAborted = true;
+            const err = new Error("GitHub bridge request timed out");
+            err.name = "TimeoutError";
+            reject(err);
+          },
+          { once: true },
+        );
+      });
+
+    const running = await startCookbookServer({
+      config: loadCookbookServerConfig({
+        host: "127.0.0.1",
+        port: 0,
+        entriesDir: REAL_ENTRIES_DIR,
+        dataDir,
+        formSecret: "internal-gh-cap-form-secret-32!!",
+        agentToken,
+        githubToken: "github_pat_stalled_test_token_1234",
+        githubTimeoutMs: 10_000,
+      }),
+      githubFetchImpl: stalledGithubFetch,
+    });
+
+    try {
+      const startedAt = Date.now();
+      const res = await fetch(`${running.url}/internal/agent-submissions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${agentToken}`,
+          "X-Pob2-User-Id": "oauth-slow-gh-user",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(makeValidV2Payload()),
+      });
+      const elapsedMs = Date.now() - startedAt;
+      assert.equal(res.status, 202);
+      assert.equal(signalAborted, true);
+      assert.equal(
+        elapsedMs < 6_000,
+        true,
+        `Expected internal bridge timeout cap (~2500ms), got ${elapsedMs}ms`,
+      );
+      const body: unknown = await res.json();
+      assert.equal(
+        isRecord(body) &&
+          body.ok === true &&
+          body.status === "queued_local" &&
+          body.bridgeState === "fallback",
+        true,
+      );
+    } finally {
+      await running.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -19,6 +19,7 @@ import {
 
 const BEARER_HEADER_RE = /^Bearer\s+(\S+)$/i;
 const MAX_USER_ID_LEN = 128;
+const INTERNAL_AGENT_GITHUB_TIMEOUT_CAP_MS = 2_500 as const;
 const PROXY_FORWARDING_HEADERS = [
   "cf-connecting-ip",
   "cf-ray",
@@ -358,11 +359,17 @@ export async function handleInternalAgentSubmissionPost(
     return;
   }
 
-  // 9. Persist with non-PII user_id_hash + optional GitHub Issue bridge.
+  // 9. Persist with non-PII user_id_hash + optional GitHub Issue bridge (capped to 2500ms so slow
+  // GitHub responses degrade cleanly to queued_local well inside MCP's 5000ms delivery timeout).
+  const githubTimeoutCapMs =
+    deps.config.githubTimeoutMs !== undefined
+      ? Math.min(deps.config.githubTimeoutMs, INTERNAL_AGENT_GITHUB_TIMEOUT_CAP_MS)
+      : INTERNAL_AGENT_GITHUB_TIMEOUT_CAP_MS;
   const persisted = await persistAndBridgeSubmissionRecord(deps, {
     submission: validated.data,
     overlapWarnings: validated.overlapWarnings,
     agentUserId: userId,
+    githubTimeoutCapMs,
   });
 
   const statusCode = persisted.status === "bridged_github" ? 201 : 202;

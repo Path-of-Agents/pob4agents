@@ -226,8 +226,13 @@ export class GithubIssueBridge {
     readonly receivedAt: string;
     readonly submission: CookbookSubmissionV2;
     readonly overlapWarnings?: readonly CookbookOverlapWarning[] | undefined;
+    readonly timeoutMs?: number | undefined;
   }): Promise<GithubBridgeResult> {
     const endpoint = `${this.apiBaseUrl}/repos/${this.repo}/issues`;
+    const effectiveTimeoutMs =
+      input.timeoutMs !== undefined
+        ? Math.max(100, Math.min(this.timeoutMs, Math.trunc(input.timeoutMs)))
+        : this.timeoutMs;
     const payload = {
       title: buildGithubIssueTitle(input.submission),
       body: buildGithubIssueBody(
@@ -250,7 +255,7 @@ export class GithubIssueBridge {
           "User-Agent": "pob2-cookbook",
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(effectiveTimeoutMs),
       });
 
       const responseText = await response.text();

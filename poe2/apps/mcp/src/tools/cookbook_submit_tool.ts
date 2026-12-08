@@ -202,6 +202,7 @@ async function deliverToInternalCookbook(
         Accept: "application/json",
       },
       body: JSON.stringify(body),
+      redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
@@ -209,7 +210,7 @@ async function deliverToInternalCookbook(
       return formatStructuredToolError(
         {
           code: "COOKBOOK_SUBMISSION_TIMEOUT",
-          message: `Cookbook submission service did not respond within ${timeoutMs}ms. Please retry later or submit at ${COOKBOOK_PUBLIC_SUBMIT_URL}.`,
+          message: `Cookbook submission service did not respond within ${timeoutMs}ms. Delivery outcome is uncertain: the submission may already be queued locally on the server, so avoid immediately resubmitting duplicates; if needed, verify or submit manually later at ${COOKBOOK_PUBLIC_SUBMIT_URL}.`,
           fallbackUrl: COOKBOOK_PUBLIC_SUBMIT_URL,
         },
         maxResponseBytes,
