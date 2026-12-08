@@ -5,6 +5,54 @@
  */
 export const CLIENT_APP_JS = `"use strict";
 (function () {
+  function clearChildren(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function appendStatNum(parent, value) {
+    var span = document.createElement("span");
+    span.className = "stat-num";
+    span.textContent = String(value);
+    parent.appendChild(span);
+  }
+
+  function renderStatsLine(stats, shown, total, gateShown, lang) {
+    clearChildren(stats);
+    if (lang === "en") {
+      if (shown < total) {
+        stats.appendChild(document.createTextNode("Showing "));
+        appendStatNum(stats, shown);
+        stats.appendChild(document.createTextNode(" of "));
+        appendStatNum(stats, total);
+        stats.appendChild(document.createTextNode(" entries \u00B7 "));
+        appendStatNum(stats, gateShown);
+        stats.appendChild(document.createTextNode(" critical"));
+      } else {
+        stats.appendChild(document.createTextNode("Total "));
+        appendStatNum(stats, total);
+        stats.appendChild(document.createTextNode(" entries \u00B7 "));
+        appendStatNum(stats, gateShown);
+        stats.appendChild(document.createTextNode(" critical"));
+      }
+      return;
+    }
+    if (shown < total) {
+      stats.appendChild(document.createTextNode("当前显示 "));
+      appendStatNum(stats, shown);
+      stats.appendChild(document.createTextNode(" / "));
+      appendStatNum(stats, total);
+      stats.appendChild(document.createTextNode(" 条 \u00B7 "));
+      appendStatNum(stats, gateShown);
+      stats.appendChild(document.createTextNode(" 条关键避坑"));
+    } else {
+      stats.appendChild(document.createTextNode("共 "));
+      appendStatNum(stats, total);
+      stats.appendChild(document.createTextNode(" 条 \u00B7 "));
+      appendStatNum(stats, gateShown);
+      stats.appendChild(document.createTextNode(" 条关键避坑"));
+    }
+  }
+
   function initBrowseFilters() {
     var form = document.getElementById("cookbook-filter-form");
     var list = document.getElementById("entries-list");
@@ -28,6 +76,7 @@ export const CLIENT_APP_JS = `"use strict";
       var patchVal = patchSel ? patchSel.value : "";
       var statusVal = statusSel ? statusSel.value : "";
       var shown = 0;
+      var gateShown = 0;
 
       for (var i = 0; i < cards.length; i += 1) {
         var card = cards[i];
@@ -46,16 +95,20 @@ export const CLIENT_APP_JS = `"use strict";
           }
         }
         card.hidden = !ok;
-        if (ok) shown += 1;
+        if (ok) {
+          shown += 1;
+          if (card.getAttribute("data-severity") === "gate") {
+            gateShown += 1;
+          }
+        }
       }
 
-      var total = stats.getAttribute("data-total") || String(cards.length);
-      var active = stats.getAttribute("data-active") || "0";
+      var totalAttr = Number(stats.getAttribute("data-total"));
+      var total = Number.isFinite(totalAttr) && totalAttr > 0 ? totalAttr : cards.length;
       var lang = stats.getAttribute("data-lang") || "zh";
-      stats.textContent =
-        lang === "en"
-          ? "Showing " + shown + " of " + total + " entries (" + active + " active)"
-          : "当前显示 " + shown + " / " + total + " 条机制（其中 " + active + " 条生效中）";
+      stats.setAttribute("data-gate", String(gateShown));
+      renderStatsLine(stats, shown, total, gateShown, lang);
+      list.hidden = shown === 0;
       if (emptyBanner) emptyBanner.hidden = shown > 0;
     }
 
@@ -64,10 +117,6 @@ export const CLIENT_APP_JS = `"use strict";
     if (sevSel) sevSel.addEventListener("change", applyFilter);
     if (patchSel) patchSel.addEventListener("change", applyFilter);
     if (statusSel) statusSel.addEventListener("change", applyFilter);
-  }
-
-  function clearChildren(el) {
-    while (el.firstChild) el.removeChild(el.firstChild);
   }
 
   function splitCsv(raw) {
@@ -105,12 +154,12 @@ export const CLIENT_APP_JS = `"use strict";
     }
 
     var payload = { triggers: triggers };
-    var skip = {
-      triggers_skills: true,
-      triggers_items: true,
-      triggers_passives: true,
-      triggers_all_of: true,
-    };
+    var skip = Object.create(null);
+    skip.triggers_skills = true;
+    skip.triggers_items = true;
+    skip.triggers_passives = true;
+    skip.triggers_all_of = true;
+
     fd.forEach(function (val, key) {
       if (skip[key] || typeof val !== "string") return;
       if (
@@ -129,6 +178,11 @@ export const CLIENT_APP_JS = `"use strict";
     return payload;
   }
 
+  function focusResultBox(resultBox) {
+    resultBox.setAttribute("tabindex", "-1");
+    resultBox.focus();
+  }
+
   function initSubmitForm() {
     var form = document.getElementById("cookbook-submit-form");
     var resultBox = document.getElementById("submit-result");
@@ -137,10 +191,14 @@ export const CLIENT_APP_JS = `"use strict";
 
     var severitySel = document.getElementById("severity");
     var gateInput = document.getElementById("gate_question_zh");
+    var gateGroup = document.getElementById("gate-question-group");
     function syncGateRequired() {
       if (!severitySel || !gateInput) return;
       var isGate = severitySel.value === "gate";
       gateInput.required = isGate;
+      if (gateGroup) {
+        gateGroup.classList.toggle("is-optional-dim", !isGate);
+      }
       if (!isGate) {
         gateInput.value = "";
       }
@@ -168,6 +226,7 @@ export const CLIENT_APP_JS = `"use strict";
             ? "Invalid JSON in triggers.all_of field."
             : "联动触发器 triggers.all_of 字段不是合法 JSON。";
         resultBox.appendChild(parseP);
+        focusResultBox(resultBox);
         return;
       }
 
@@ -210,6 +269,7 @@ export const CLIENT_APP_JS = `"use strict";
               resultBox.appendChild(p3);
             }
             form.hidden = true;
+            focusResultBox(resultBox);
           } else {
             resultBox.className = "alert alert-err";
             var errP = document.createElement("p");
@@ -247,6 +307,7 @@ export const CLIENT_APP_JS = `"use strict";
             if (count > 0) {
               resultBox.appendChild(list);
             }
+            focusResultBox(resultBox);
           }
         })
         .catch(function () {
@@ -259,6 +320,7 @@ export const CLIENT_APP_JS = `"use strict";
               ? "Network error while submitting. Please retry."
               : "网络异常，提交失败，请稍后重试。";
           resultBox.appendChild(errP);
+          focusResultBox(resultBox);
         })
         .finally(function () {
           submitBtn.disabled = false;
