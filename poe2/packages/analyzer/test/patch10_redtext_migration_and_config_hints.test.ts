@@ -84,6 +84,11 @@ describe("@pob4agents/analyzer — PoE2 1.0 red-text mechanics, migration audits
         expectDims: ["dps", "mechanics"],
       },
       {
+        name: "Legacy Slam Maul",
+        line: "30% chance for Slam Skills to cause an Aftershock",
+        expectDims: ["dps", "mechanics"],
+      },
+      {
         name: "Impale Gloves",
         line: "Extracting Impale from a Poisoned target causes an explosion; Hits that inflict Impale cannot extract Impale",
         expectDims: ["dps", "mechanics"],

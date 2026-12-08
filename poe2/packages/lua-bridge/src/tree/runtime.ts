@@ -3,30 +3,30 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  extractLuaReturnTableBody,
   extractLuaTableBody,
+  luaTopLevelFields,
   ownValue,
   parseLuaIntTable,
+  parseTreeVersionTuple,
+  selectLatestTreeVersion,
   splitTopLevelLuaEntries,
+  stripLuaComments,
 } from "@pob4agents/core";
 import { resolveGameDir } from "../engine_command.js";
 import { readTreeLuaNodes } from "./nodes.js";
 
-const TREE_DIR_VER_RE = /^(\d+)_(\d+)$/;
 const LUA_INT_ID_RE = /(?:\[\s*"integerId"\s*\]|\bintegerId\b)\s*=\s*(\d+)/;
-const LUA_USE_CONFIG_RE = /(?:\[\s*"useConfig"\s*\]|\buseConfig\b)\s*=\s*true\b/;
-const LUA_OPTIONS_RE = /(?:\[\s*"Options"\s*\]|\bOptions\b)\s*=\s*\{/;
-const LUA_QUEST_ACT_RE = /(?:\[\s*"Act"\s*\]|\bAct\b)\s*=\s*(?:"([^"]*)"|(\d+))/;
 const LUA_RESPEC_TABLE_RE = /\bgoldRespecPrices\s*=\s*\{/;
+const LUA_OWN_FIELD_SCAN_RE =
+  /(?:\[\s*(?:"([^"\\]*)"|'([^'\\]*)')\s*\]|\b([A-Za-z_][A-Za-z0-9_]*)\b)\s*=\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|\[(=*)\[[\s\S]*?\]\6\]|(\d+(?:\.\d+)?)|\b(true|false)\b|(\{))|\[(=*)\[[\s\S]*?\]\10\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g;
+const MAX_QUEST_TABLE_DEPTH = 16;
 
 const FIELD_STR_RE: Readonly<Record<string, RegExp>> = {
   name: /(?:\[\s*"name"\s*\]|\bname\b)\s*=\s*"([^"]*)"/,
   id: /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*"([^"]*)"/,
   internalId: /(?:\[\s*"internalId"\s*\]|\binternalId\b)\s*=\s*"([^"]*)"/,
   ascendancyName: /(?:\[\s*"ascendancyName"\s*\]|\bascendancyName\b)\s*=\s*"([^"]*)"/,
-  Description: /(?:\[\s*"Description"\s*\]|\bDescription\b)\s*=\s*"([^"]*)"/,
-  Info: /(?:\[\s*"Info"\s*\]|\bInfo\b)\s*=\s*"([^"]*)"/,
-  Type: /(?:\[\s*"Type"\s*\]|\bType\b)\s*=\s*"([^"]*)"/,
-  Area: /(?:\[\s*"Area"\s*\]|\bArea\b)\s*=\s*"([^"]*)"/,
 };
 
 export interface RuntimeClassEntry {
@@ -227,40 +227,125 @@ export function parseGoldRespecPricesFromLua(miscLuaText: string): Map<number, n
   return parseLuaIntTable(miscLuaText.slice(start + 1, endIdx));
 }
 
+function unescapeLuaQuotedString(raw: string): string {
+  return raw.replace(/\\([\s\S])/g, (_m, ch: string) => {
+    if (ch === "n") {
+      return "\n";
+    }
+    if (ch === "t") {
+      return "\t";
+    }
+    if (ch === "r") {
+      return "\r";
+    }
+    return ch;
+  });
+}
+
+interface ParsedOwnQuestFields {
+  readonly useConfig: boolean;
+  readonly hasOptions: boolean;
+  readonly scalars: ReadonlyMap<string, string>;
+}
+
+function parseLuaOwnQuestFields(ownFields: string): ParsedOwnQuestFields {
+  const scalars = new Map<string, string>();
+  let useConfig = false;
+  let hasOptions = false;
+  const scan = new RegExp(LUA_OWN_FIELD_SCAN_RE.source, "g");
+  for (let m = scan.exec(ownFields); m !== null; m = scan.exec(ownFields)) {
+    const key = m[1] ?? m[2] ?? m[3];
+    if (key === undefined) {
+      continue;
+    }
+    const strRaw = m[4] ?? m[5];
+    if (strRaw !== undefined) {
+      if (!scalars.has(key)) {
+        scalars.set(key, unescapeLuaQuotedString(strRaw).trim());
+      }
+      continue;
+    }
+    const numRaw = m[7];
+    if (numRaw !== undefined) {
+      if (!scalars.has(key)) {
+        scalars.set(key, numRaw.trim());
+      }
+      continue;
+    }
+    const boolRaw = m[8];
+    if (boolRaw !== undefined && (key === "useConfig" || key === "UseConfig")) {
+      useConfig = boolRaw === "true";
+      continue;
+    }
+    if (m[9] === "{" && key === "Options") {
+      hasOptions = true;
+    }
+  }
+  return { useConfig, hasOptions, scalars };
+}
+
+function collectQuestRewardKeys(
+  tableBody: string,
+  depth: number,
+  booleanKeys: string[],
+  optionKeys: string[],
+  seenBoolean: Set<string>,
+  seenOption: Set<string>,
+): void {
+  if (depth > MAX_QUEST_TABLE_DEPTH) {
+    return;
+  }
+  for (const entry of splitTopLevelLuaEntries(tableBody)) {
+    const ownFields = luaTopLevelFields(entry);
+    const parsed = parseLuaOwnQuestFields(ownFields);
+    if (parsed.useConfig) {
+      const descVal = parsed.scalars.get("Description") ?? "";
+      const infoVal = parsed.scalars.get("Info") ?? "";
+      const typeVal = parsed.scalars.get("Type") ?? "";
+      const areaVal = parsed.scalars.get("Area") ?? "";
+      const actVal = parsed.scalars.get("Act") ?? "";
+      let qKey = "";
+      if (descVal && areaVal && infoVal) {
+        // Exact PoB2 Modules/ConfigOptions.lua:72 formula: "quest" .. Description .. Area .. Info
+        qKey = `quest${descVal}${areaVal}${infoVal}`;
+      } else if (actVal && typeVal && areaVal) {
+        qKey = `questAct${actVal}${typeVal}${areaVal}`;
+      }
+      if (qKey) {
+        if (parsed.hasOptions) {
+          if (!seenOption.has(qKey)) {
+            seenOption.add(qKey);
+            optionKeys.push(qKey);
+          }
+        } else if (!seenBoolean.has(qKey)) {
+          seenBoolean.add(qKey);
+          booleanKeys.push(qKey);
+        }
+      }
+      continue;
+    }
+    if (entry.includes("{")) {
+      collectQuestRewardKeys(entry, depth + 1, booleanKeys, optionKeys, seenBoolean, seenOption);
+    }
+  }
+}
+
 export function parseQuestRewardKeysFromLua(questLuaText: string): QuestRewardKeys {
-  const retIdx = questLuaText.indexOf("return");
-  const braceIdx = questLuaText.indexOf("{", Math.max(retIdx, 0));
-  if (braceIdx < 0) {
+  const rawRootBody = extractLuaReturnTableBody(questLuaText, { allowBareTable: true });
+  if (rawRootBody === null) {
     return { booleanKeys: [], optionKeys: [] };
   }
+  const rootBody = stripLuaComments(rawRootBody);
   const booleanKeys: string[] = [];
   const optionKeys: string[] = [];
-  for (const entry of splitTopLevelLuaEntries(questLuaText.slice(braceIdx + 1))) {
-    if (!LUA_USE_CONFIG_RE.test(entry)) {
-      continue;
-    }
-    const actMatch = LUA_QUEST_ACT_RE.exec(entry);
-    const descVal = matchStrField(entry, "Description");
-    const infoVal = matchStrField(entry, "Info");
-    const typeVal = matchStrField(entry, "Type");
-    const areaVal = matchStrField(entry, "Area");
-    const actVal = (actMatch?.[1] ?? actMatch?.[2] ?? "").trim();
-    let qKey = "";
-    if (descVal && areaVal && infoVal) {
-      // Exact PoB2 Modules/ConfigOptions.lua:72 formula: "quest" .. Description .. Area .. Info
-      qKey = `quest${descVal}${areaVal}${infoVal}`;
-    } else if (actVal && typeVal && areaVal) {
-      qKey = `questAct${actVal}${typeVal}${areaVal}`;
-    }
-    if (!qKey) {
-      continue;
-    }
-    if (LUA_OPTIONS_RE.test(entry)) {
-      optionKeys.push(qKey);
-    } else {
-      booleanKeys.push(qKey);
-    }
-  }
+  collectQuestRewardKeys(
+    rootBody,
+    0,
+    booleanKeys,
+    optionKeys,
+    new Set<string>(),
+    new Set<string>(),
+  );
   return { booleanKeys, optionKeys };
 }
 
@@ -395,26 +480,26 @@ export function findTreeLua(
   } catch {
     return null;
   }
-  let best: { major: number; minor: number; loc: TreeLuaLocation } | null = null;
+  const candidates = new Map<string, string>();
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-    const verMatch = TREE_DIR_VER_RE.exec(entry.name);
-    if (!verMatch?.[1] || !verMatch[2]) {
+    if (
+      !entry.isDirectory() ||
+      entry.name.trim() !== entry.name ||
+      parseTreeVersionTuple(entry.name) === null
+    ) {
       continue;
     }
     const luaPath = path.join(tdRoot, entry.name, "tree.lua");
-    if (!fs.existsSync(luaPath)) {
-      continue;
-    }
-    const major = Number.parseInt(verMatch[1], 10);
-    const minor = Number.parseInt(verMatch[2], 10);
-    if (best === null || major > best.major || (major === best.major && minor > best.minor)) {
-      best = { major, minor, loc: { version: entry.name, filePath: luaPath } };
+    if (fs.existsSync(luaPath)) {
+      candidates.set(entry.name, luaPath);
     }
   }
-  return best?.loc ?? null;
+  if (candidates.size === 0) {
+    return null;
+  }
+  const bestVersion = selectLatestTreeVersion([...candidates.keys()], "");
+  const bestPath = bestVersion.length > 0 ? candidates.get(bestVersion) : undefined;
+  return bestPath !== undefined ? { version: bestVersion, filePath: bestPath } : null;
 }
 
 export function discoverLatestTreeVersion(engineDir: string, defaultVersion = "0_5"): string {

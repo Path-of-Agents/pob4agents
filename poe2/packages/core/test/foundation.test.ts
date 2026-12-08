@@ -31,18 +31,22 @@ import {
   parseClassesFromTreeLua,
   parseFactCards,
   parseJewelSocketsFromTreeLua,
+  parseTreeVersionTuple,
   queryFactCards,
   redactJsonValue,
   redactSecrets,
   redactUrlCredentials,
+  searchPoe2ClassOrAscendancyI18n,
   selectLatestTreeVersion,
   shareCodeToXml,
   sliceCodepoints,
   stripLocalModPrefixes,
+  translatePoe2ClassOrAscendancy,
   validateBuildXml,
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { compareTreeVersions } from "../src/game_profile.js";
 
 describe("@pob4agents/core foundation (game_profile, han_fold, share_codec, guardrails, token-guard)", () => {
   it("extracts PoE2 1.0 classes and dynamic jewel sockets from tree.lua without hardcoded counts", () => {
@@ -72,7 +76,26 @@ return {
     assert.equal(byName.get("shadow"), 12);
     assert.equal(byName.get("constructor"), undefined);
     assert.deepEqual(parseJewelSocketsFromTreeLua(mockTreeLua), [1001, 2002]);
-    assert.equal(selectLatestTreeVersion(["0_4", "0_5", "1_0", "invalid"]), "1_0");
+    assert.deepEqual(parseTreeVersionTuple("1_0_beta"), [1, 0]);
+    assert.deepEqual(parseTreeVersionTuple("0_5"), [0, 5]);
+    assert.equal(parseTreeVersionTuple("1_0_bad_extra"), null);
+    assert.equal(compareTreeVersions("1_0", "1_0_rc10"), 1);
+    assert.equal(compareTreeVersions("1_0_rc10", "1_0_rc2"), 1);
+    assert.equal(compareTreeVersions("1_0_rc2", "1_0_rc10"), -1);
+    assert.equal(compareTreeVersions("1_0_rc2", "1_0_beta"), 1);
+    assert.equal(compareTreeVersions("1_0_rc1", "1_0_beta"), 1);
+    assert.equal(compareTreeVersions("1_0_beta", "0_5"), 1);
+    assert.equal(compareTreeVersions("0_5", "0_5_pre"), 1);
+    assert.equal(compareTreeVersions("1_0_beta", "1_0_beta"), 0);
+    assert.equal(
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0_rc2", "1_0_rc10", "invalid"]),
+      "1_0_rc10",
+    );
+    assert.equal(
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0", "1_0_rc10", "1_0_rc2"]),
+      "1_0",
+    );
+    assert.equal(selectLatestTreeVersion(["0_5_pre", "0_5"]), "0_5");
     assert.equal(selectLatestTreeVersion([]), "0_5");
   });
 
@@ -489,5 +512,41 @@ return {
         );
       }
     }
+  });
+
+  it("supports complete 10-class / 27-ascendancy tri-realm i18n with foldHan and zero 0.5.5 regression", () => {
+    const all = searchPoe2ClassOrAscendancyI18n("");
+    const classes = all.filter((e) => e.kind === "class");
+    const ascendancies = all.filter((e) => e.kind === "ascendancy");
+    assert.equal(classes.length, 10);
+    assert.equal(ascendancies.length, 27);
+
+    // 0.5.5 existing entries remain intact
+    assert.equal(translatePoe2ClassOrAscendancy("Witch", "cn"), "女巫");
+    assert.equal(translatePoe2ClassOrAscendancy("Sorceress", "tw"), "女術者");
+    assert.equal(translatePoe2ClassOrAscendancy("Gemling Legionnaire", "cn"), "古灵使徒");
+    assert.equal(translatePoe2ClassOrAscendancy("Smith of Kitava", "tw"), "奇塔弗工匠");
+
+    // 1.0 new classes & ascendancies (EN, CN, TW, and official "The ..." aliases)
+    assert.equal(translatePoe2ClassOrAscendancy("Duelist", "cn"), "决斗者");
+    assert.equal(translatePoe2ClassOrAscendancy("Duelist", "tw"), "決鬥者");
+    assert.equal(translatePoe2ClassOrAscendancy("The Duelist", "cn"), "决斗者");
+    assert.equal(translatePoe2ClassOrAscendancy("Shadow", "cn"), "暗影");
+    assert.equal(translatePoe2ClassOrAscendancy("The Shadow", "tw"), "暗影");
+    assert.equal(translatePoe2ClassOrAscendancy("Knight", "cn"), "骑士");
+    assert.equal(translatePoe2ClassOrAscendancy("The Knight", "tw"), "騎士");
+    assert.equal(translatePoe2ClassOrAscendancy("Master at Arms", "cn"), "武器大师");
+    assert.equal(translatePoe2ClassOrAscendancy("The Master at Arms", "tw"), "武器大師");
+    assert.equal(translatePoe2ClassOrAscendancy("Assassin", "cn"), "刺客");
+    assert.equal(translatePoe2ClassOrAscendancy("The Assassin", "tw"), "刺客");
+    assert.equal(translatePoe2ClassOrAscendancy("Infiltrator", "cn"), "潜行者");
+    assert.equal(translatePoe2ClassOrAscendancy("The Infiltrator", "tw"), "潛行者");
+
+    // Bidirectional search with Traditional/Simplified foldHan and community aliases
+    assert.ok(searchPoe2ClassOrAscendancyI18n("決鬥者").some((e) => e.en === "Duelist"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("暗影刺客").some((e) => e.en === "Shadow"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("武器大師").some((e) => e.en === "Master at Arms"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("潛行者").some((e) => e.en === "Infiltrator"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("The Knight").some((e) => e.en === "Knight"));
   });
 });

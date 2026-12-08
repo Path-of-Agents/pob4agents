@@ -6,6 +6,7 @@ import {
   EXIT_CODES,
   foldHan,
   ownValue,
+  POE2_RUNE_RENAME_PAIRS,
   searchPoe2ClassOrAscendancyI18n,
 } from "@pob4agents/core";
 import { loadClassSpecsFromTree, loadJewelSocketsFromTree } from "@pob4agents/lua-bridge";
@@ -213,6 +214,24 @@ function queryBases(
   return { items, ...(stale !== null ? { staleBaseWarning: stale } : {}), warnings };
 }
 
+const RUNE_RENAME_ALIASES_BY_LOWER: ReadonlyMap<string, readonly string[]> = (() => {
+  const map = new Map<string, string[]>();
+  const add = (from: string, to: string): void => {
+    const key = from.toLowerCase();
+    const list = map.get(key);
+    if (list === undefined) {
+      map.set(key, [to]);
+    } else if (!list.includes(to)) {
+      list.push(to);
+    }
+  };
+  for (const [legacy, current] of POE2_RUNE_RENAME_PAIRS) {
+    add(legacy, current);
+    add(current, legacy);
+  }
+  return map;
+})();
+
 function queryRunes(
   store: GameDataStore,
   needleLow: string,
@@ -221,13 +240,18 @@ function queryRunes(
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (const rune of store.getRuneInstillData().runes) {
+    const aliases = RUNE_RENAME_ALIASES_BY_LOWER.get(rune.name.toLowerCase());
     if (
       matchesNeedle(rune.name, needleLow, needleFolded) ||
       matchesNeedle(rune.zhCn, needleLow, needleFolded) ||
       matchesNeedle(rune.zhTw, needleLow, needleFolded) ||
-      matchesNeedle(rune.kind, needleLow, needleFolded)
+      matchesNeedle(rune.kind, needleLow, needleFolded) ||
+      aliases?.some((a) => matchesNeedle(a, needleLow, needleFolded)) === true
     ) {
-      out.push({ ...rune });
+      out.push({
+        ...rune,
+        ...(aliases !== undefined ? { aliases } : {}),
+      });
       if (out.length >= limit) {
         break;
       }

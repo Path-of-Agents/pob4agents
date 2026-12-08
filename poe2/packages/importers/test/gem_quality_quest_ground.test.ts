@@ -346,4 +346,80 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
       fs.rmSync(tmpEng, { recursive: true, force: true });
     }
   });
+
+  it("branches fact-card probe expectations across 0.5.5 vs 1.0.0 in verifyGroundFactCards", async () => {
+    const store = new GameDataStore();
+    const makeClassesLua = (count: number): string => {
+      const entries = Array.from(
+        { length: count },
+        (_, i) => `[${i + 1}] = { name = "Class${i + 1}", integerId = ${i + 1} }`,
+      ).join(",\n");
+      return `return {\n  classes = {\n${entries}\n  },\n}\n`;
+    };
+
+    const tmp055 = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ground-055-"));
+    const tmp100 = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ground-100-"));
+    try {
+      // 0.5.5 engine: BaseIgniteDuration = 4, 8 classes -> both pass on 0.5.5
+      fs.mkdirSync(path.join(tmp055, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(tmp055, "PoE2", "TreeData", "0_5"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmp055, "PoE2", "Data", "Misc.lua"),
+        '["BaseIgniteDuration"] = 4,\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(tmp055, "PoE2", "TreeData", "0_5", "tree.lua"),
+        makeClassesLua(8),
+        "utf8",
+      );
+
+      // 1.0.0 engine: BaseIgniteDuration = 5, 10 classes -> both pass on 1.0.0, fail if forced to 0.5.5
+      fs.mkdirSync(path.join(tmp100, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(tmp100, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmp100, "PoE2", "Data", "Misc.lua"),
+        '["BaseIgniteDuration"] = 5,\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(tmp100, "PoE2", "TreeData", "1_0", "tree.lua"),
+        makeClassesLua(10),
+        "utf8",
+      );
+
+      const slugs = ["ignite_flammability_system", "classes_released_vs_1_0_upcoming"];
+
+      const rep055 = await verifyGroundFactCards(undefined, {
+        store,
+        engineDir: tmp055,
+        slugs,
+        activeEnginePatch: "0.5.5",
+      });
+      assert.equal(rep055.verifiedCount, 2);
+      assert.equal(rep055.needsReviewCount, 0);
+
+      const rep100 = await verifyGroundFactCards(undefined, {
+        store,
+        engineDir: tmp100,
+        slugs,
+        activeEnginePatch: "1.0.0",
+      });
+      assert.equal(rep100.verifiedCount, 2);
+      assert.equal(rep100.needsReviewCount, 0);
+
+      // Mismatched patch (0.5.5 engine evaluated under 1.0.0 expectations) must flag both as needs_review
+      const repMismatch = await verifyGroundFactCards(undefined, {
+        store,
+        engineDir: tmp055,
+        slugs,
+        activeEnginePatch: "1.0.0",
+      });
+      assert.equal(repMismatch.verifiedCount, 0);
+      assert.equal(repMismatch.needsReviewCount, 2);
+    } finally {
+      fs.rmSync(tmp055, { recursive: true, force: true });
+      fs.rmSync(tmp100, { recursive: true, force: true });
+    }
+  });
 });
