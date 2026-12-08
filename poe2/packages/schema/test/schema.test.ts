@@ -23,6 +23,7 @@ import {
   DataManifestSchema,
   DepthGuardSchema,
   DiagnoseOutputSchema,
+  EngineDiagnosticsSchema,
   ERROR_CATEGORIES,
   ERROR_CODES,
   ErrorEnvelopeSchema,
@@ -39,6 +40,7 @@ import {
   type RedTextNativeConfigHintSchema,
   ResistanceAuditSchema,
   RuneInstillCatalogSchema,
+  RunicWardDiagnosticSchema,
   SCHEMA_REGISTRY,
   SCHEMA_VERSION,
   SchemaDriftReportSchema,
@@ -226,8 +228,32 @@ describe("@pob4agents/schema", () => {
       offence: { CombinedDPS: 123729.47 },
       defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 50 },
       warnings: [],
+      engineDiagnostics: EngineDiagnosticsSchema.parse({
+        ok: true,
+        game: "poe2",
+        runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+        engineWarnings: [
+          {
+            issue: "#2146",
+            code: "runic_ward_model_unknown",
+            severity: "warning",
+            status: "unknown",
+            message: "Unable to verify PoE2 Runic Ward hit model (#2146).",
+          },
+        ],
+      }),
     });
     assert.equal(summary.life, 2409);
+    assert.equal(summary.engineDiagnostics?.runicWardModel?.status, "unknown");
+    assert.equal(
+      RunicWardDiagnosticSchema.safeParse({
+        active: true,
+        status: "current",
+        method: "probe",
+        unexpectedKey: true,
+      }).success,
+      false,
+    );
 
     const resAudit = ResistanceAuditSchema.parse({
       policy: RESISTANCE_POLICY,

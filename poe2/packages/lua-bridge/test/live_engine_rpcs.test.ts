@@ -438,22 +438,74 @@ describe("@pob4agents/lua-bridge Live LuaJIT Engine RPCs", () => {
   const liveEngineDir = resolveLiveEngineDir();
   const hasRealEngine = liveEngineDir.length > 0;
 
-  it("warns only for an active Runic Ward pool on the legacy hit model", {
+  it("classifies Runic Ward hit models via fast-path probe and CalcDefence.lua fingerprint", {
     skip: !hasRealEngine,
   }, () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ward-probe-"));
     try {
+      const currentCalcDef = path.join(runtimeDir, "current", "CalcDefence.lua");
+      const legacyCalcDef = path.join(runtimeDir, "legacy", "CalcDefence.lua");
+      fs.mkdirSync(path.dirname(currentCalcDef), { recursive: true });
+      fs.mkdirSync(path.dirname(legacyCalcDef), { recursive: true });
+      fs.writeFileSync(
+        currentCalcDef,
+        [
+          "local calcs = {}",
+          "function calcs.reducePoolsByDamage(changedSignature)",
+          '  error("changed signature")',
+          "  damageRemaindersBeforeES[damageType] = damageRemainder",
+          "  if life > 0 then",
+          "    local tempDamage = m_min(damageRemainder, life - 1)",
+          "    if ward > 0 and wardApplies then",
+          "      resourcesLostToTypeDamage[damageType].runicWard = tempDamage",
+          "    end",
+          "  end",
+          "  return { Ward = ward }",
+          "end",
+          "return calcs.reducePoolsByDamage",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        legacyCalcDef,
+        [
+          "local calcs = {}",
+          "function calcs.reducePoolsByDamage(changedSignature)",
+          '  error("changed signature")',
+          "  if ward > 0 then",
+          "    ward = ward - tempDamage",
+          "  end",
+          "  damageRemaindersBeforeES[damageType] = damageRemainder",
+          "  if life > 0 then",
+          "    life = life - tempDamage",
+          "  end",
+          "  return { Ward = restoreWard }",
+          "end",
+          "function calcs.unrelatedGlobalAfterReducer()",
+          "  if life > 0 then local x = life - 1; if ward > 0 then resourcesLostToTypeDamage.Physical.runicWard = x end end",
+          "end",
+          "local function laterLocalHelper() end",
+          "return calcs.reducePoolsByDamage",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const relRoot = path.join(runtimeDir, "relroot");
+      const relCalcDef = path.join(relRoot, "RelOnlySubdir", "CalcDefence.lua");
+      fs.mkdirSync(path.dirname(relCalcDef), { recursive: true });
+      fs.copyFileSync(currentCalcDef, relCalcDef);
       const body = `
 local output = { Life = 500, Ward = 0 }
 local calls = 0
 local tab = { mainOutput = output, calcs = {} }
 package.loaded.pob_host = { get_build = function() return { calcsTab = tab } end }
 local shields = require("poe2_shields")
-local function warned()
-  for _, w in ipairs(shields.get_diagnostics().engineWarnings) do
-    if w.code == "legacy_runic_ward" then return true end
+local function find_warn(diag, code)
+  for _, w in ipairs(diag.engineWarnings) do
+    if w.code == code then return w end
   end
-  return false
+  return nil
 end
 tab.calcs.reducePoolsByDamage = function(_, damage, actor)
   calls = calls + 1
@@ -461,19 +513,108 @@ tab.calcs.reducePoolsByDamage = function(_, damage, actor)
   assert(damage.Physical == 1)
   return { Life = 3, Ward = 0 }
 end
-assert(not warned() and calls == 0)
+local d0 = shields.get_diagnostics()
+assert(d0.runicWardModel.active == false and d0.runicWardModel.method == "inactive" and d0.runicWardModel.status == nil)
+assert(not find_warn(d0, "legacy_runic_ward") and calls == 0)
+
 output.Ward = 100
-assert(warned() and warned() and calls == 1)
+local d1 = shields.get_diagnostics()
+local d2 = shields.get_diagnostics()
+assert(d1.runicWardModel.status == "legacy" and d1.runicWardModel.method == "probe")
+assert(find_warn(d1, "legacy_runic_ward") and find_warn(d2, "legacy_runic_ward") and calls == 1)
+
 output.Ward = 0
-assert(not warned())
+assert(not find_warn(shields.get_diagnostics(), "legacy_runic_ward"))
+
 output.Ward = 100
 tab.calcs.reducePoolsByDamage = function() return { Life = 2, Ward = 2 } end
-assert(not warned())
-tab.calcs.reducePoolsByDamage = function() error("different engine interface") end
-assert(not warned())
+local dCur = shields.get_diagnostics()
+assert(dCur.runicWardModel.status == "current" and dCur.runicWardModel.method == "probe")
+assert(#dCur.engineWarnings == 0)
+
+-- Fallback to CalcDefence.lua source fingerprint when fast-path signature fails.
+tab.calcs.reducePoolsByDamage = dofile(${JSON.stringify(currentCalcDef.replaceAll("\\", "/"))})
+local dFpCur = shields.get_diagnostics()
+assert(dFpCur.runicWardModel.status == "current" and dFpCur.runicWardModel.method == "source_fingerprint")
+assert(#dFpCur.engineWarnings == 0)
+
+-- Global function appearing before a later local function must terminate the slice cleanly.
+tab.calcs.reducePoolsByDamage = dofile(${JSON.stringify(legacyCalcDef.replaceAll("\\", "/"))})
+local dFpLeg = shields.get_diagnostics()
+assert(dFpLeg.runicWardModel.status == "legacy" and dFpLeg.runicWardModel.method == "source_fingerprint")
+assert(find_warn(dFpLeg, "legacy_runic_ward") ~= nil)
+
+-- Relative @RelOnlySubdir/CalcDefence.lua resolves via GetScriptPath() fallback when cwd and arg[1] have no match.
+local orig_arg1 = arg and arg[1]
+if type(arg) == "table" then arg[1] = ${JSON.stringify(path.join(runtimeDir, "empty-arg1").replaceAll("\\", "/"))} end
+_G.GetScriptPath = function() return ${JSON.stringify(relRoot.replaceAll("\\", "/"))} end
+local rel_chunk = assert(loadstring(io.open(${JSON.stringify(relCalcDef.replaceAll("\\", "/"))}, "rb"):read("*a"), "@RelOnlySubdir/CalcDefence.lua"))
+tab.calcs.reducePoolsByDamage = rel_chunk()
+local dFpRel = shields.get_diagnostics()
+assert(dFpRel.runicWardModel.status == "current" and dFpRel.runicWardModel.method == "source_fingerprint")
+assert(#dFpRel.engineWarnings == 0)
+_G.GetScriptPath = nil
+if type(arg) == "table" then arg[1] = orig_arg1 end
+
 io.write(dkjson.encode({ ok = true }))
 `;
       assert.equal(runLuajitHarness(liveEngineDir, runtimeDir, "ward", body).ok, true);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("emits unknown Runic Ward diagnostic instead of failing open when reducer signature and source fingerprint do not match", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ward-unknown-"));
+    try {
+      const body = `
+local output = { Life = 500, Ward = 150 }
+local tab = { mainOutput = output, calcs = {} }
+local throw_host = false
+package.loaded.pob_host = {
+  get_build = function()
+    if throw_host then error("simulated host fault") end
+    return { calcsTab = tab }
+  end,
+}
+local shields = require("poe2_shields")
+local function assert_unknown(diag)
+  assert(diag.ok == true)
+  assert(type(diag.runicWardModel) == "table")
+  assert(diag.runicWardModel.status == "unknown")
+  assert(diag.runicWardModel.method == "inconclusive")
+  local found = nil
+  for _, w in ipairs(diag.engineWarnings) do
+    if w.code == "runic_ward_model_unknown" then found = w end
+  end
+  assert(found ~= nil and found.status == "unknown" and found.severity == "warning")
+end
+
+-- 1. Reducer with incompatible signature throwing an error (not in CalcDefence.lua).
+tab.calcs.reducePoolsByDamage = function(newSignature) error("incompatible reducer signature") end
+assert_unknown(shields.get_diagnostics())
+
+-- 2. Reducer mutating in-place and returning nil.
+tab.calcs.reducePoolsByDamage = function() return nil end
+assert_unknown(shields.get_diagnostics())
+
+-- 3. Reducer returning unrecognized pool values.
+tab.calcs.reducePoolsByDamage = function() return { Life = 1, Ward = 1 } end
+assert_unknown(shields.get_diagnostics())
+
+-- 4. Missing reducer function with active Ward.
+tab.calcs.reducePoolsByDamage = nil
+assert_unknown(shields.get_diagnostics())
+
+-- 5. Unexpected error inside Ward probe is caught by pcall without breaking get_diagnostics().
+throw_host = true
+assert_unknown(shields.get_diagnostics())
+
+io.write(dkjson.encode({ ok = true }))
+`;
+      assert.equal(runLuajitHarness(liveEngineDir, runtimeDir, "ward-unknown", body).ok, true);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

@@ -10,6 +10,7 @@ import {
   bootstrapEngine,
   buildPob2ManifestUrl,
   checkAndApplyUpdates,
+  detectLocalVersions,
   type HttpFetcher,
   loadUpdateState,
   POB2_MANIFEST_URL,
@@ -21,7 +22,14 @@ import {
   STATE_UPDATED,
   UpdateAppError,
 } from "@pob4agents/updater";
-import { POB2_DEFAULT_BRANCH } from "../src/constants.js";
+import {
+  POB2_DEFAULT_BRANCH,
+  POB2_ENGINE_BUNDLE_NAME,
+  POB2_ZH_PACK_BUNDLE_NAME,
+  POBTOOLS_META_FILENAME,
+} from "../src/constants.js";
+import { saveUpdateState } from "../src/engine/state.js";
+import { SIG_NAME, SUMS_NAME } from "../src/net/signature.js";
 import { makePobToolsTestKeypair } from "./pobtools_test_keys.js";
 
 function sha1(text: string): string {
@@ -481,6 +489,195 @@ describe("@pob4agents/updater --engine-ref override", () => {
         fs.readFileSync(path.join(devBoot.engineDir, "PoE2", "Launch.lua"), "utf8"),
         masterLaunch,
       );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("switches across gitcode and github on explicit --source even when both use master", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cross-source-ref-"));
+    try {
+      const {
+        ptKp,
+        masterLaunch,
+        masterManifestUrl,
+        seenRequests,
+        fetcher: ghFetcher,
+      } = makeDualBranchFixture();
+      const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+      const spkiDer = publicKey.export({ format: "der", type: "spki" });
+      const pubB64 = spkiDer.subarray(spkiDer.length - 32).toString("base64");
+
+      const gitcodeLaunch = "-- gitcode bundled launch\n";
+      const gitcodeXml = makeManifestXml("0.25.0", "master", gitcodeLaunch);
+      const engineZip = buildZip([
+        { name: "PoE2/manifest.xml", content: gitcodeXml },
+        { name: "PoE2/Launch.lua", content: gitcodeLaunch },
+        { name: "PoE2/lua51.dll", content: "MZ" },
+        { name: "PoE2/zlib1.dll", content: "MZ" },
+      ]);
+      const zhZip = buildZip([
+        { name: "Data/bridge/bridge.lua", content: "-- bridge gitcode\n" },
+        {
+          name: POBTOOLS_META_FILENAME,
+          content: JSON.stringify({
+            pobToolsVersion: "1.9.0",
+            pobToolsTag: "v1.9.0",
+            dataVersion: "data-1.9.0",
+          }),
+        },
+      ]);
+      const sumsText =
+        `${sha256(engineZip)}  ${POB2_ENGINE_BUNDLE_NAME}\n` +
+        `${sha256(zhZip)}  ${POB2_ZH_PACK_BUNDLE_NAME}\n`;
+      const sigText = `${crypto.sign(null, Buffer.from(sumsText, "utf8"), privateKey).toString("base64")}\n`;
+
+      const gcChannelUrl = "https://gitcode.example/raw/main/bucket/pob2.json";
+      const gcDownloadBase = "https://gitcode.example/releases/download";
+      const seenGitCodeUrls: string[] = [];
+      const combinedFetcher: HttpFetcher = async (url, init) => {
+        if (url.startsWith("https://gitcode.example/")) {
+          seenGitCodeUrls.push(url);
+          if (url.startsWith(`${gcChannelUrl}?t=`)) {
+            return {
+              status: 200,
+              url,
+              headers: { "content-type": "application/json" },
+              body: Buffer.from(JSON.stringify({ version: "0.2.0" }), "utf8"),
+            };
+          }
+          if (url === `${gcDownloadBase}/poe2-v0.2.0/${SUMS_NAME}`) {
+            return { status: 200, url, headers: {}, body: Buffer.from(sumsText, "utf8") };
+          }
+          if (url === `${gcDownloadBase}/poe2-v0.2.0/${SIG_NAME}`) {
+            return { status: 200, url, headers: {}, body: Buffer.from(sigText, "utf8") };
+          }
+          if (url === `${gcDownloadBase}/poe2-v0.2.0/${POB2_ENGINE_BUNDLE_NAME}`) {
+            return { status: 200, url, headers: {}, body: engineZip };
+          }
+          if (url === `${gcDownloadBase}/poe2-v0.2.0/${POB2_ZH_PACK_BUNDLE_NAME}`) {
+            return { status: 200, url, headers: {}, body: zhZip };
+          }
+          return { status: 404, url, headers: {}, body: new Uint8Array() };
+        }
+        return ghFetcher(url, init);
+      };
+
+      const rtDir = path.join(tmpRoot, "rt");
+      const baseOpts = {
+        runtimeDir: rtDir,
+        fetcher: combinedFetcher,
+        gitcodeChannelUrl: gcChannelUrl,
+        gitcodeDownloadBase: gcDownloadBase,
+        publicKeys: [pubB64],
+        pobToolsPublicKeys: [ptKp.publicKeyHex],
+        platform: "win32" as const,
+        env: {},
+      };
+
+      // 1. Install from GitCode (records engineRef="master", source="gitcode").
+      const gcInstall = await bootstrapEngine({ ...baseOpts, source: "gitcode" });
+      assert.equal(gcInstall.state, STATE_UPDATED);
+      assert.equal(gcInstall.source, "gitcode");
+      assert.equal(gcInstall.engineRef, "master");
+      const launchPath = path.join(gcInstall.engineDir, "PoE2", "Launch.lua");
+      assert.equal(fs.readFileSync(launchPath, "utf8"), gitcodeLaunch);
+      const localAfterGc = detectLocalVersions(gcInstall.engineDir, rtDir, { env: {} });
+      assert.equal(localAfterGc.installedEngineRef, "master");
+      assert.equal(localAfterGc.installedEngineSource, "gitcode");
+
+      // 2. Same source + same ref and default auto cache reuse offline with zero network calls.
+      seenRequests.length = 0;
+      seenGitCodeUrls.length = 0;
+      const gcReuse = await bootstrapEngine({
+        ...baseOpts,
+        source: "gitcode",
+        engineRef: "master",
+      });
+      assert.equal(gcReuse.state, STATE_UP_TO_DATE);
+      const autoReuse = await bootstrapEngine(baseOpts);
+      assert.equal(autoReuse.state, STATE_UP_TO_DATE);
+      assert.equal(seenRequests.length, 0);
+      assert.equal(seenGitCodeUrls.length, 0);
+
+      // 3. Explicit --source github --engine-ref master must switch rather than false-positive up_to_date.
+      const ghSwitched = await bootstrapEngine({
+        ...baseOpts,
+        source: "github",
+        engineRef: "master",
+      });
+      assert.equal(ghSwitched.state, STATE_UPDATED);
+      assert.equal(ghSwitched.source, "github");
+      assert.equal(ghSwitched.engineRef, "master");
+      assert.ok(seenRequests.some((r) => r.url === masterManifestUrl));
+      assert.equal(fs.readFileSync(launchPath, "utf8"), masterLaunch);
+      const localAfterGh = detectLocalVersions(ghSwitched.engineDir, rtDir, { env: {} });
+      assert.equal(localAfterGh.installedEngineRef, "master");
+      assert.equal(localAfterGh.installedEngineSource, "github");
+
+      // 4. Repeating --source github --engine-ref master reuses offline.
+      seenRequests.length = 0;
+      const ghReuse = await bootstrapEngine({
+        ...baseOpts,
+        source: "github",
+        engineRef: "master",
+      });
+      assert.equal(ghReuse.state, STATE_UP_TO_DATE);
+      assert.equal(seenRequests.length, 0);
+
+      // 5. Legacy GitHub snapshot without a persisted source field still resolves as github.
+      const legacyState = loadUpdateState(rtDir, {});
+      delete legacyState.source;
+      saveUpdateState(legacyState, rtDir, {});
+      assert.equal(
+        detectLocalVersions(ghSwitched.engineDir, rtDir, { env: {} }).installedEngineSource,
+        "github",
+      );
+      const legacyGhReuse = await bootstrapEngine({
+        ...baseOpts,
+        source: "github",
+        engineRef: "master",
+      });
+      assert.equal(legacyGhReuse.state, STATE_UP_TO_DATE);
+      assert.equal(seenRequests.length, 0);
+
+      // 6. Reverse switch: --source gitcode --engine-ref master switches from GitHub back to GitCode.
+      seenGitCodeUrls.length = 0;
+      const backToGc = await bootstrapEngine({
+        ...baseOpts,
+        source: "gitcode",
+        engineRef: "master",
+      });
+      assert.equal(backToGc.state, STATE_UPDATED);
+      assert.equal(backToGc.source, "gitcode");
+      assert.ok(seenGitCodeUrls.length > 0);
+      assert.equal(fs.readFileSync(launchPath, "utf8"), gitcodeLaunch);
+
+      // 7. Legacy GitCode state file without engineRef still reuses on --source gitcode
+      //    and switches on explicit --source github --engine-ref master.
+      const legacyGcState = loadUpdateState(rtDir, {});
+      delete legacyGcState.engineRef;
+      saveUpdateState(legacyGcState, rtDir, {});
+      const localLegacyGc = detectLocalVersions(backToGc.engineDir, rtDir, { env: {} });
+      assert.equal(localLegacyGc.installedEngineRef, null);
+      assert.equal(localLegacyGc.installedEngineSource, "gitcode");
+
+      seenRequests.length = 0;
+      seenGitCodeUrls.length = 0;
+      const legacyGcReuse = await bootstrapEngine({ ...baseOpts, source: "gitcode" });
+      assert.equal(legacyGcReuse.state, STATE_UP_TO_DATE);
+      assert.equal(seenGitCodeUrls.length, 0);
+      assert.equal(seenRequests.length, 0);
+
+      const legacyGcToGh = await bootstrapEngine({
+        ...baseOpts,
+        source: "github",
+        engineRef: "master",
+      });
+      assert.equal(legacyGcToGh.state, STATE_UPDATED);
+      assert.equal(legacyGcToGh.source, "github");
+      assert.ok(seenRequests.some((r) => r.url === masterManifestUrl));
+      assert.equal(fs.readFileSync(launchPath, "utf8"), masterLaunch);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

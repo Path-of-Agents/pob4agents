@@ -7,11 +7,13 @@ import {
 import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
 import type {
   DiagnoseFinding,
+  EngineDiagnostics,
   RedTextGateSummary,
   ResistanceAudit,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
+import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -104,7 +106,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly manaSustainability: ManaSustainabilityAudit;
   readonly qualityBreakpoints: QualityBreakpointsAudit;
   readonly incursionLimbs: IncursionLimbsAudit;
-  readonly engineDiagnostics: Readonly<Record<string, unknown>>;
+  readonly engineDiagnostics: EngineDiagnostics;
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings: readonly string[];
 }
@@ -117,7 +119,7 @@ export interface DiagnoseOptions extends DeepAuditOptions {
 
 export type DiagnoseAuditResult = Omit<DeepAuditResult, "findings" | "engineDiagnostics"> & {
   readonly findings?: readonly DiagnoseFinding[] | undefined;
-  readonly engineDiagnostics?: Readonly<Record<string, unknown>> | undefined;
+  readonly engineDiagnostics?: EngineDiagnostics | undefined;
 };
 
 export interface DiagnoseResult extends VersionStampMeta {
@@ -139,19 +141,20 @@ export interface DiagnoseResult extends VersionStampMeta {
 }
 
 async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
-  readonly diag: Record<string, unknown>;
+  readonly diag: EngineDiagnostics;
   readonly itemsPayload: Record<string, unknown>;
   readonly skillsPayload: Record<string, unknown>;
   readonly configPayload: Record<string, unknown>;
   readonly configPayloadOk: boolean;
   readonly statsPayload: Record<string, unknown>;
 }> {
-  let diag: Record<string, unknown> = {};
+  let diag: EngineDiagnostics = {};
   try {
-    diag =
+    const rawDiag =
       typeof worker.getEngineDiagnostics === "function"
         ? await worker.getEngineDiagnostics()
         : await worker.call("get_engine_diagnostics", {});
+    diag = normalizeEngineDiagnostics(rawDiag);
   } catch {
     diag = {};
   }

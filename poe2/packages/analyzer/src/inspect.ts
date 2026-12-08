@@ -9,10 +9,11 @@ import {
 } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers";
 import { captureDigest, compactDigestSummary, parseNumericOrNull } from "@pob4agents/lua-bridge";
-import type { BuildInfo, BuildPoints, BuildSetEntry } from "@pob4agents/schema";
+import type { BuildInfo, BuildPoints, BuildSetEntry, EngineDiagnostics } from "@pob4agents/schema";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
   hasEngineDiagnosticIssues,
+  normalizeEngineDiagnostics,
   slimItemSlot,
   slimWeaponSetState,
   slotSelectedItemId,
@@ -59,7 +60,7 @@ export interface BuildSummaryResult extends VersionStampMeta {
   readonly defence: Readonly<Record<string, number | null>>;
   readonly coreStats: Readonly<Record<string, number | string>>;
   readonly warnings: readonly string[];
-  readonly engineDiagnostics?: Readonly<Record<string, unknown>> | undefined;
+  readonly engineDiagnostics?: EngineDiagnostics | undefined;
   readonly weaponSetState?: Readonly<Record<string, unknown>> | undefined;
 }
 
@@ -209,18 +210,13 @@ export async function buildSummary(
   const buildRaw = readRecord(compact, "build");
   const warnings = [...readStringArray(compact, "warnings")];
 
-  let engineDiagnostics: Record<string, unknown> | undefined;
+  let engineDiagnostics: EngineDiagnostics | undefined;
   try {
-    engineDiagnostics =
+    const rawDiagnostics =
       typeof worker.getEngineDiagnostics === "function"
         ? await worker.getEngineDiagnostics()
         : await worker.call("get_engine_diagnostics", {});
-    const wardWarning = readRecordArray(engineDiagnostics, "engineWarnings").find(
-      (warning) => warning.code === "legacy_runic_ward",
-    );
-    if (wardWarning && typeof wardWarning.message === "string") {
-      warnings.push(wardWarning.message);
-    }
+    engineDiagnostics = normalizeEngineDiagnostics(rawDiagnostics);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     warnings.push(`[summary-degraded] get_engine_diagnostics failed (${msg}).`);

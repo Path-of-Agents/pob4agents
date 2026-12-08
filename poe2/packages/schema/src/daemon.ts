@@ -79,15 +79,60 @@ export const DaemonStatusOutputSchema = z.object({
 
 export type DaemonStatusOutput = z.infer<typeof DaemonStatusOutputSchema>;
 
+export const RunicWardModelStatusSchema = z.enum(["legacy", "current", "unknown"]);
+export type RunicWardModelStatus = z.infer<typeof RunicWardModelStatusSchema>;
+
+export const RunicWardProbeMethodSchema = z.enum([
+  "probe",
+  "source_fingerprint",
+  "inconclusive",
+  "inactive",
+]);
+export type RunicWardProbeMethod = z.infer<typeof RunicWardProbeMethodSchema>;
+
+export const RunicWardDiagnosticSchema = z.strictObject({
+  active: z.boolean(),
+  status: RunicWardModelStatusSchema.exactOptional(),
+  method: RunicWardProbeMethodSchema,
+});
+export type RunicWardDiagnostic = z.infer<typeof RunicWardDiagnosticSchema>;
+
 export const EngineWarningSchema = z.looseObject({
   code: z.string().min(1),
   severity: z.enum(["critical", "warning", "advisory", "info"]).optional(),
   issue: z.string().min(1).optional(),
+  status: RunicWardModelStatusSchema.optional(),
   message: z.string().min(1).optional(),
   reason: z.string().min(1).optional(),
 });
 
 export type EngineWarning = z.infer<typeof EngineWarningSchema>;
+
+export const MainOutputShieldDiagnosticSchema = z.looseObject({
+  installed: z.boolean().optional(),
+  triggered: z.boolean().optional(),
+  triggerCount: z.number().int().nonnegative().optional(),
+  recovered: z.boolean().optional(),
+  lastError: z.string().nullable().optional(),
+  status: z.string().optional(),
+});
+
+export const MissingBaseDetectorDiagnosticSchema = z.looseObject({
+  installed: z.boolean().optional(),
+  droppedCount: z.number().int().nonnegative().optional(),
+  droppedItems: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+
+export const EngineDiagnosticsSchema = z.looseObject({
+  ok: z.boolean().optional(),
+  game: GameIdSchema.optional(),
+  mainOutputShield: MainOutputShieldDiagnosticSchema.optional(),
+  missingBaseDetector: MissingBaseDetectorDiagnosticSchema.optional(),
+  runicWardModel: RunicWardDiagnosticSchema.exactOptional(),
+  engineWarnings: z.array(EngineWarningSchema).optional(),
+});
+
+export type EngineDiagnostics = z.infer<typeof EngineDiagnosticsSchema>;
 
 export const LoadOutputSchema = z.object({
   ok: z.literal(true),
@@ -121,6 +166,7 @@ export const SummaryOutputSchema = z.object({
   offence: z.record(z.string(), z.number().finite().nullable()),
   defence: z.record(z.string(), z.number().finite().nullable()),
   warnings: z.array(z.string()),
+  engineDiagnostics: EngineDiagnosticsSchema.exactOptional(),
 });
 
 export type SummaryOutput = z.infer<typeof SummaryOutputSchema>;

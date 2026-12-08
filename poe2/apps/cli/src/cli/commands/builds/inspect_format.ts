@@ -9,6 +9,7 @@ import {
   VALID_POE2_EQUIPMENT_SLOTS,
 } from "@pob4agents/core";
 import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
+import { collectEngineDiagnosticWarningTexts } from "./engine_warnings_format.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
   const v = obj[key];
@@ -134,10 +135,18 @@ export function formatSummaryMarkdown(
     ...(maxHitParts.length > 0 ? [`- MaxHit: ${maxHitParts.join(" / ")}`] : []),
   ];
   const warns: readonly unknown[] = isUnknownArray(res.warnings) ? res.warnings : [];
+  const seenWarns = new Set<string>();
   for (const w of warns) {
-    if (typeof w === "string" && w.length > 0) {
-      lines.push(`- [warning] ${w}`);
+    if (typeof w === "string") {
+      const text = w.trim();
+      if (text.length > 0 && !seenWarns.has(text)) {
+        seenWarns.add(text);
+        lines.push(`- [warning] ${text}`);
+      }
     }
+  }
+  for (const text of collectEngineDiagnosticWarningTexts(res.engineDiagnostics, seenWarns)) {
+    lines.push(`- [engine] ${text}`);
   }
   return lines.join("\n");
 }

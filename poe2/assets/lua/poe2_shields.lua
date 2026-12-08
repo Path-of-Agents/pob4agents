@@ -17,6 +17,7 @@ local function load_sibling(mod_name)
 end
 local TF = load_sibling("poe2_tree_fallback_shield")
 local KR = load_sibling("poe2_keystone_radius_shield")
+local WP = load_sibling("poe2_ward_probe")
 local M = {}
 
 local state = {
@@ -62,39 +63,7 @@ end
 
 local tree_fallback = TF.create(resolve_tab_class)
 local keystone_radius = KR.create()
-
--- Upstream PoB2 #2146 changed reducePoolsByDamage on the beta channel while stable
--- still reported the same base version. Probe the loaded reducer once using an isolated
--- actor: a hit for 1 leaves 2 Life / 2 Ward in PoE2, and 3 Life / 0 Ward in the old model.
-local probed_reducer, legacy_ward
-local function runic_ward_warning()
-	local build = H.get_build({ rebuild = false, optional = true })
-	local tab = build and build.calcsTab
-	if not (tab and tab.mainOutput and (tab.mainOutput.Ward or 0) > 0) then return end
-	local reduce = tab.calcs and tab.calcs.reducePoolsByDamage
-	if type(reduce) ~= "function" then return end
-	if probed_reducer ~= reduce then
-		local actor = {
-			output = {
-				Life = 3, LifeRecoverable = 3, Ward = 2, EnergyShieldRecoveryCap = 0,
-				PhysicalEnergyShieldBypass = 0, PhysicalMindOverMatter = 0, sharedMindOverMatter = 0,
-				preventedLifeLoss = 0, preventedLifeLossTotal = 0,
-			},
-			modDB = { Flag = function() return false end, Sum = function() return 0 end },
-		}
-		local ok, after = pcall(reduce, nil, { Physical = 1 }, actor)
-		probed_reducer = reduce
-		legacy_ward = ok and type(after) == "table" and after.Life == 3 and after.Ward == 0
-	end
-	if legacy_ward then
-		return {
-			issue = "#2146", code = "legacy_runic_ward", severity = "warning",
-			message = "This engine consumes Runic Ward before Life and clears remaining Ward after a hit. " ..
-				"Total EHP and maximum hits involving damage conversion can be inaccurate. " ..
-				"Use a PoB2 engine containing upstream fix #2146.",
-		}
-	end
-end
+local ward_probe = WP.create(H)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -473,7 +442,10 @@ function M.get_diagnostics()
 	for _, w in ipairs(keystone_radius.get_warnings()) do
 		warnings[#warnings + 1] = w
 	end
-	local ward_warning = runic_ward_warning()
+	local ward_ok, ward_diag, ward_warning = pcall(ward_probe.inspect)
+	if not ward_ok then
+		ward_diag, ward_warning = ward_probe.make_error_fallback(ward_diag)
+	end
 	if ward_warning then warnings[#warnings + 1] = ward_warning end
 	return {
 		ok = true,
@@ -498,6 +470,7 @@ function M.get_diagnostics()
 		},
 		missingTreeFallbackShield = tree_fallback.get_diagnostics(),
 		keystoneRadiusShield = keystone_radius.get_diagnostics(),
+		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
 end

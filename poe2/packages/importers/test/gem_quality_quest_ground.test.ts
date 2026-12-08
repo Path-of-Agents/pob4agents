@@ -250,7 +250,9 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
   it("verifies mechanics_facts coverage and #38 verifyGroundFactCards auto-marks drift as needs_review ([待复核])", async () => {
     const store = new GameDataStore();
     const cards = store.getFactCardIndex().cards;
+    assert.ok(cards.length >= 55);
     const riskSet = new Set(GROUND_1_0_RISK_SLUGS);
+    assert.ok(riskSet.size >= 55);
     assert.equal(riskSet.size, cards.length);
     for (const c of cards) {
       assert.equal(riskSet.has(c.slug), true, `Missing 1.0 risk entry for card '${c.slug}'`);

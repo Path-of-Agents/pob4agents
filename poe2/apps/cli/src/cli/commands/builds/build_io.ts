@@ -24,6 +24,7 @@ import { resolveCliInput } from "../../clipboard.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { formatEngineWarningText } from "./engine_warnings_format.js";
 
 function resolveTargetSlotFlag(
   parsed: ReturnType<typeof parseSubFlags>,
@@ -72,18 +73,9 @@ export function formatLoadMarkdown(
   }
   const engWarns = Array.isArray(res.engineWarnings) ? res.engineWarnings : [];
   for (const w of engWarns) {
-    if (!isRecord(w)) {
-      continue;
-    }
-    const msg = typeof w.message === "string" ? w.message.trim() : "";
-    const reason = typeof w.reason === "string" ? w.reason.trim() : "";
-    const code = typeof w.code === "string" ? w.code.trim() : "";
-    if (msg.length > 0) {
-      pushWarn("[engine]", msg);
-    } else if (code.length > 0 && reason.length > 0) {
-      pushWarn("[engine]", `${code}: ${reason}`);
-    } else if (code.length > 0) {
-      pushWarn("[engine]", code);
+    const text = formatEngineWarningText(w);
+    if (text !== null) {
+      pushWarn("[engine]", text);
     }
   }
   if (

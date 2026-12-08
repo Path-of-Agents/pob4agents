@@ -177,6 +177,7 @@ export async function bootstrapEngineFromGitHub(
     makeSnapshotRecord(STATE_DEGRADED_ROLLBACK, engDir, rtDir, env, {
       localPobVersion: local.localPobVersion,
       engineRef: local.installedEngineRef ?? undefined,
+      ...(local.installedEngineSource ? { source: local.installedEngineSource } : {}),
       ...(previous.engineDir === engDir && typeof previous.pobManifestEtag === "string"
         ? { pobManifestEtag: previous.pobManifestEtag }
         : {}),
@@ -194,6 +195,7 @@ export async function bootstrapEngineFromGitHub(
   return makeSnapshotRecord(STATE_UPDATED, engDir, rtDir, env, {
     localPobVersion: manifest.version,
     remotePobVersion: manifest.version,
+    source: "github",
     engineRef: effEngineRef,
     pobToolsVersion: pobToolsRes.pobToolsVersion,
     pobToolsTag: pobToolsRes.pobToolsTag,

@@ -184,9 +184,19 @@ export async function bootstrapEngine(
 
     const effSource = resolveReleaseSource(options.source, env);
     assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
+    const explicitSourceRequested =
+      (options.source !== undefined &&
+        options.source !== null &&
+        options.source.trim().length > 0) ||
+      (env.POB2_SOURCE ?? "").trim().length > 0;
+    const explicitRefRequested = options.engineRef !== undefined && options.engineRef !== null;
     if (!options.force && isValidEngineDir(engDir, { env, platform: plat })) {
       const vers = detectLocalVersions(engDir, rtDir, { env });
-      if (options.engineRef == null || vers.installedEngineRef === effEngineRef) {
+      const refMatches = !explicitRefRequested || vers.installedEngineRef === effEngineRef;
+      const sourceMatches =
+        (!explicitSourceRequested && !explicitRefRequested) ||
+        vers.installedEngineSource === effSource;
+      if (refMatches && sourceMatches) {
         ensurePosixPermissions(engDir, plat);
         return makeSnapshotRecord(
           STATE_UP_TO_DATE,

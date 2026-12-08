@@ -300,6 +300,9 @@ function compactSummary(
     defence: summary.defence,
     ...(options.includeCoreStats ? { coreStats: summary.coreStats } : {}),
     warnings: summary.warnings,
+    ...(summary.engineDiagnostics !== undefined
+      ? { engineDiagnostics: summary.engineDiagnostics }
+      : {}),
     ...(options.includeWeaponSetState && summary.weaponSetState !== undefined
       ? { weaponSetState: summary.weaponSetState }
       : {}),

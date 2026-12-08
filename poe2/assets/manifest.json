@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 21,
+    "lua": 22,
     "data": 11,
-    "total": 32
+    "total": 33
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -82,13 +82,18 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 20841,
-      "sha256": "ed6c361e2738dc489f4d0c10d26954c0641938a38d2102e0c63a1463c813db34"
+      "bytes": 19522,
+      "sha256": "8391a93c032caa5a372bf344367346ae6e7a45858ef928ccaf5702e7c206620e"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",
       "bytes": 5385,
       "sha256": "f1160082efbe61053cd16b974f419d3968c70dbc8a51d4cc7f52b1cd9eec0038"
+    },
+    {
+      "file": "lua/poe2_ward_probe.lua",
+      "bytes": 7052,
+      "sha256": "720c7d2247765296c2ee5680e15a59ffd7dcf719d0f060c07a3fac43be8b5cf2"
     },
     {
       "file": "lua/red_text_probe.lua",
@@ -147,8 +152,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 60013,
-      "sha256": "11bd770171a78e6a1031e23b89c73b95a29d68e9af4ffb70852d0792610a67df"
+      "bytes": 60181,
+      "sha256": "6c9f7ef3d3a47373fd40322c2e3c321ac289254652fc2a4ded8219e2a30aca36"
     },
     {
       "file": "data/modsview_weights.json.gz",

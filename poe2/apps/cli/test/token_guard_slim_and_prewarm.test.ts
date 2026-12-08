@@ -21,6 +21,7 @@ import {
   runCli,
   startDaemonServer,
 } from "@pob4agents/pob2-cli";
+import { formatSummaryMarkdown } from "../src/cli/commands/builds/inspect_format.js";
 import { captureCli } from "./support/cli.js";
 
 const SAMPLE_XML = [
@@ -38,6 +39,7 @@ const SAMPLE_CODE = xmlToShareCode(SAMPLE_XML);
 function makeMockBridgeSpawner(options: {
   readonly startupDelayMs?: number | undefined;
   readonly onSpawn?: (() => void) | undefined;
+  readonly overrideReply?: ((method: string) => Record<string, unknown> | undefined) | undefined;
 }): BridgeChildSpawner {
   return () => {
     options.onSpawn?.();
@@ -63,7 +65,7 @@ function makeMockBridgeSpawner(options: {
             typeof parsed.id === "number" &&
             typeof parsed.method === "string"
           ) {
-            const result = mockRpcReply(parsed.method);
+            const result = options.overrideReply?.(parsed.method) ?? mockRpcReply(parsed.method);
             stdout.write(`${JSON.stringify({ id: parsed.id, ok: true, result })}\n`);
           }
         }
@@ -500,6 +502,163 @@ describe("CLI/daemon slim inspection (--full), >16KB JSON stderr hint, load dedu
     } finally {
       await quietServer.stop();
       fs.rmSync(noPrewarmDir, { recursive: true, force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("renders Runic Ward legacy and unknown engine warnings in CLI summary/diagnose text without duplicating summary.warnings in JSON", async () => {
+    const legacyMsg = "This engine consumes Runic Ward before Life.";
+    const unknownMsg = "Unable to verify PoE2 Runic Ward hit model (#2146).";
+
+    const legacyMd = formatSummaryMarkdown({
+      build: { className: "Mercenary", ascendClassName: "Witchhunter", level: 90 },
+      primaryDpsKey: "CombinedDPS",
+      primaryDps: 1000,
+      totalEhp: 5000,
+      life: 2000,
+      spirit: 100,
+      defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 0 },
+      warnings: [],
+      engineDiagnostics: {
+        runicWardModel: { active: true, status: "legacy", method: "probe" },
+        engineWarnings: [
+          { code: "legacy_runic_ward", severity: "warning", status: "legacy", message: legacyMsg },
+        ],
+      },
+    });
+    assert.ok(legacyMd.includes(`- [engine] ${legacyMsg}`));
+
+    const unknownMd = formatSummaryMarkdown({
+      build: { className: "Mercenary", ascendClassName: "Witchhunter", level: 90 },
+      primaryDpsKey: "CombinedDPS",
+      primaryDps: 1000,
+      totalEhp: 5000,
+      life: 2000,
+      spirit: 100,
+      defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 0 },
+      warnings: [],
+      engineDiagnostics: {
+        runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+        engineWarnings: [
+          {
+            code: "runic_ward_model_unknown",
+            severity: "warning",
+            status: "unknown",
+            message: unknownMsg,
+          },
+        ],
+      },
+    });
+    assert.ok(unknownMd.includes(`- [engine] ${unknownMsg}`));
+
+    const statusOnlyUnknownMd = formatSummaryMarkdown({
+      build: { className: "Mercenary", ascendClassName: "Witchhunter", level: 90 },
+      primaryDpsKey: "CombinedDPS",
+      primaryDps: 1000,
+      totalEhp: 5000,
+      life: 2000,
+      spirit: 100,
+      defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 0 },
+      warnings: [],
+      engineDiagnostics: {
+        runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+        engineWarnings: [],
+      },
+    });
+    assert.ok(
+      statusOnlyUnknownMd.includes("- [engine] Unable to verify PoE2 Runic Ward hit model"),
+    );
+
+    const cleanCurrentMd = formatSummaryMarkdown({
+      build: { className: "Mercenary", ascendClassName: "Witchhunter", level: 90 },
+      primaryDpsKey: "CombinedDPS",
+      primaryDps: 1000,
+      totalEhp: 5000,
+      life: 2000,
+      spirit: 100,
+      defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 0 },
+      warnings: [],
+      engineDiagnostics: {
+        runicWardModel: { active: true, status: "current", method: "probe" },
+        engineWarnings: [],
+      },
+    });
+    assert.equal(cleanCurrentMd.includes("[engine]"), false);
+
+    // End-to-end daemon CLI check: diagnose --json keeps the warning once in engineDiagnostics (not duplicated in summary.warnings)
+    // while diagnose text renders it clearly.
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ward-cli-"));
+    const customSpawner = makeMockBridgeSpawner({
+      overrideReply: (method) =>
+        method === "get_engine_diagnostics"
+          ? {
+              ok: true,
+              game: "poe2",
+              mainOutputShield: { installed: true, triggered: false, status: "healthy" },
+              missingBaseDetector: { installed: true, droppedCount: 0, droppedItems: [] },
+              runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+              engineWarnings: [
+                {
+                  issue: "#2146",
+                  code: "runic_ward_model_unknown",
+                  severity: "warning",
+                  status: "unknown",
+                  message: unknownMsg,
+                },
+              ],
+            }
+          : undefined,
+    });
+    const factory: BridgeClientFactory = (slotName) =>
+      new BridgeClient({
+        slotName,
+        engineDir: tmpDir,
+        runtimeDir: tmpDir,
+        spawnChild: customSpawner,
+        launchSpecOverride: {
+          exe: "mock",
+          args: [],
+          cwd: tmpDir,
+          env: {},
+          gameDir: tmpDir,
+          dataRoot: tmpDir,
+          bridgeLua: path.join(tmpDir, "bridge.lua"),
+          runnerLua: path.join(tmpDir, "runner.lua"),
+          backend: "custom-cmd",
+        },
+        skipVersionProbe: true,
+      });
+    const server = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      bridgeClientFactory: factory,
+      disableGlobalIdle: true,
+      offline: true,
+      prewarmMainWorker: false,
+      announceStderr: () => {},
+    });
+    const env = { ...process.env, POB2_RUNTIME_DIR: tmpDir, POB2_OFFLINE: "1" };
+    try {
+      const loaded = await captureCli(["load", SAMPLE_CODE, "--json"], { runtimeDir: tmpDir, env });
+      assert.equal(loaded.code, 0);
+
+      const diagJsonRes = await captureCli(["diagnose", "--json"], { runtimeDir: tmpDir, env });
+      assert.equal(diagJsonRes.code, 0);
+      const diagJson: unknown = JSON.parse(diagJsonRes.stdout);
+      assert.ok(isRecord(diagJson) && isRecord(diagJson.summary));
+      const sumWarnings = Array.isArray(diagJson.summary.warnings) ? diagJson.summary.warnings : [];
+      assert.equal(sumWarnings.includes(unknownMsg), false);
+      assert.ok(isRecord(diagJson.summary.engineDiagnostics));
+      assert.ok(isRecord(diagJson.summary.engineDiagnostics.runicWardModel));
+      assert.equal(diagJson.summary.engineDiagnostics.runicWardModel.status, "unknown");
+      assert.equal(diagJsonRes.stdout.split(unknownMsg).length - 1, 1);
+
+      const diagTextRes = await captureCli(["diagnose"], { runtimeDir: tmpDir, env });
+      assert.equal(diagTextRes.code, 0);
+      assert.ok(diagTextRes.stdout.includes(`- [engine] ${unknownMsg}`));
+      assert.equal(diagTextRes.stdout.split(unknownMsg).length - 1, 1);
+    } finally {
+      await server.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });

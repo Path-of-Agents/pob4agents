@@ -33,17 +33,93 @@ function withMethodOverrides(
 }
 
 describe("@pob4agents/analyzer — default slim inspection and --full opt-in", () => {
-  it("keeps the Runic Ward engine warning in default summary and diagnose output", async () => {
-    const message = "This engine consumes Runic Ward before Life.";
-    const worker = createTransportWorkerAdapter(
+  it("surfaces legacy and unknown Runic Ward diagnostics once in engineDiagnostics without duplicating summary.warnings, while keeping current #2146 clean", async () => {
+    const legacyMessage = "This engine consumes Runic Ward before Life.";
+    const legacyWorker = createTransportWorkerAdapter(
       withMethodOverrides({
         get_engine_diagnostics: {
-          engineWarnings: [{ code: "legacy_runic_ward", severity: "warning", message }],
+          ok: true,
+          game: "poe2",
+          runicWardModel: { active: true, status: "legacy", method: "probe" },
+          engineWarnings: [
+            {
+              code: "legacy_runic_ward",
+              severity: "warning",
+              status: "legacy",
+              message: legacyMessage,
+            },
+          ],
         },
       }),
     );
-    assert.ok((await buildSummary(worker)).warnings.includes(message));
-    assert.ok((await diagnoseBuild(worker)).summary.warnings.includes(message));
+    const legacySum = await buildSummary(legacyWorker);
+    SummaryOutputSchema.parse(legacySum);
+    assert.equal(legacySum.warnings.includes(legacyMessage), false);
+    assert.equal(legacySum.engineDiagnostics?.runicWardModel?.status, "legacy");
+    assert.equal(legacySum.engineDiagnostics?.engineWarnings?.[0]?.message, legacyMessage);
+
+    const legacyDiag = await diagnoseBuild(legacyWorker);
+    DiagnoseOutputSchema.parse(legacyDiag);
+    assert.equal(legacyDiag.summary.warnings.includes(legacyMessage), false);
+    assert.equal(legacyDiag.summary.engineDiagnostics?.runicWardModel?.status, "legacy");
+    assert.equal(legacyDiag.summary.engineDiagnostics?.engineWarnings?.[0]?.message, legacyMessage);
+
+    const unknownMessage = "Unable to verify PoE2 Runic Ward hit model (#2146).";
+    const unknownWorker = createTransportWorkerAdapter(
+      withMethodOverrides({
+        get_engine_diagnostics: {
+          ok: true,
+          game: "poe2",
+          runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+          engineWarnings: [
+            {
+              code: "runic_ward_model_unknown",
+              severity: "warning",
+              status: "unknown",
+              message: unknownMessage,
+            },
+          ],
+        },
+      }),
+    );
+    const unknownSum = await buildSummary(unknownWorker);
+    SummaryOutputSchema.parse(unknownSum);
+    assert.equal(unknownSum.warnings.includes(unknownMessage), false);
+    assert.equal(unknownSum.engineDiagnostics?.runicWardModel?.status, "unknown");
+    assert.equal(
+      unknownSum.engineDiagnostics?.engineWarnings?.[0]?.code,
+      "runic_ward_model_unknown",
+    );
+
+    // Status-only unknown diagnostic (even with empty engineWarnings) must remain visible in slim output.
+    const statusOnlyUnknown = await buildSummary(
+      withMethodOverrides({
+        get_engine_diagnostics: {
+          ok: true,
+          game: "poe2",
+          runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+          engineWarnings: [],
+        },
+      }),
+    );
+    assert.equal(statusOnlyUnknown.engineDiagnostics?.runicWardModel?.status, "unknown");
+
+    // Confirmed #2146 current engine remains completely clean and omitted in default slim output.
+    const currentSum = await buildSummary(
+      withMethodOverrides({
+        get_engine_diagnostics: {
+          ok: true,
+          game: "poe2",
+          mainOutputShield: { installed: true, triggered: false, status: "healthy" },
+          missingBaseDetector: { installed: true, droppedCount: 0, droppedItems: [] },
+          runicWardModel: { active: true, status: "current", method: "probe" },
+          engineWarnings: [],
+        },
+      }),
+    );
+    SummaryOutputSchema.parse(currentSum);
+    assert.equal(Object.hasOwn(currentSum, "engineDiagnostics"), false);
+    assert.equal(currentSum.warnings.length, 0);
   });
 
   it("slims config by omitting sections/raw by default and restores them with full=true", async () => {
