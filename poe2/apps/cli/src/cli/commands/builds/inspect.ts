@@ -17,11 +17,10 @@ import { resolveCliInput } from "../../clipboard.js";
 import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { formatAuditMarkdown, formatRedTextBanner } from "./audit_format.js";
 import {
-  formatAuditMarkdown,
   formatItemsMarkdown,
   formatNodePowerMarkdown,
-  formatRedTextBanner,
   formatSummaryMarkdown,
   resolveSkillGroupLabel,
 } from "./inspect_format.js";
@@ -154,9 +153,17 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   });
   const summaryRec = isRecord(res.summary) ? res.summary : {};
   const auditRec = isRecord(res.audit) ? res.audit : {};
-  const auditForMd = isUnknownArray(auditRec.findings)
-    ? auditRec
-    : { ...auditRec, findings: isUnknownArray(res.findings) ? res.findings : [] };
+  const auditForMd = {
+    ...auditRec,
+    ...(isUnknownArray(auditRec.findings)
+      ? {}
+      : { findings: isUnknownArray(res.findings) ? res.findings : [] }),
+    ...(isUnknownArray(auditRec.cookbookNotes)
+      ? {}
+      : isUnknownArray(res.cookbookNotes)
+        ? { cookbookNotes: res.cookbookNotes }
+        : {}),
+  };
   const banner = formatRedTextBanner(res.redTextGate ?? auditRec.redTextGate);
   const topWarns: readonly unknown[] = isUnknownArray(res.warnings) ? res.warnings : [];
   const gateWarns = topWarns.filter(

@@ -30,7 +30,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
     {
       title: "Query PoE2 Grounding Facts",
       description:
-        "Query verified PoE2 mechanics fact cards from SSOT assets/data (with optional engine verification). Always call this instead of guessing from PoE1 memory or unverified patch assumptions; if still unmodeled after checking, state [PoB2未模拟] and never fabricate.",
+        "Query verified PoE2 mechanics fact cards and the compiled Mechanics Cookbook from SSOT assets/data (with optional engine verification). Always call this instead of guessing from PoE1 memory or unverified patch assumptions; if still unmodeled after checking, state [PoB2未模拟] and never fabricate.",
       inputSchema: wrapGeminiCompatibleInputSchema(GROUND_SCHEMA),
       annotations: {
         readOnlyHint: true,

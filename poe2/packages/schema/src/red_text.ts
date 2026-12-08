@@ -4,6 +4,7 @@ import { z } from "zod";
 export const RedTextModKindSchema = z.enum([
   "unparsed_red_text",
   "unsimulated_mechanic",
+  "cookbook_gate",
   "invalid_custom_mod",
   "untranslated_item",
 ]);
@@ -85,6 +86,9 @@ export interface RedTextModEntry {
   readonly affectedDimensions: readonly RedTextAffectedDimension[];
   readonly directionHint: RedTextDirectionHint;
   readonly impactSummary: string;
+  readonly cookbookSlug?: string;
+  readonly gateQuestion?: string;
+  readonly gateQuestionZh?: string;
   readonly nativeConfigHints?: readonly RedTextNativeConfigHint[];
 }
 
@@ -111,6 +115,9 @@ export const RedTextModEntrySchema = z
     affectedDimensions: z.array(RedTextAffectedDimensionSchema).min(1).readonly(),
     directionHint: RedTextDirectionHintSchema,
     impactSummary: z.string().min(1),
+    cookbookSlug: z.string().min(1).exactOptional(),
+    gateQuestion: z.string().min(1).exactOptional(),
+    gateQuestionZh: z.string().min(1).exactOptional(),
     nativeConfigHints: z.array(RedTextNativeConfigHintSchema).min(1).readonly().exactOptional(),
   })
   .strict();

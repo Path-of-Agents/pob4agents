@@ -1,288 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { diagnoseBuild } from "@pob4agents/analyzer";
-import { isRecord, ownValue } from "@pob4agents/core";
-import type {
-  DiagnoseFinding,
-  RedTextModEntry,
-  RedTextNativeConfigHint,
-  UnsupportedModsAudit,
-} from "@pob4agents/schema";
 import { normalizeResponseLimit } from "../security.js";
+import {
+  compactCookbookNotes,
+  compactDehydration,
+  compactFindings,
+  compactSpiritAudit,
+  compactUnsupportedMods,
+  truncateUtf8Plain,
+  utf8JsonBytes,
+} from "./diagnose_projection_parts.js";
 import { MCP_COMPACT_AGENT_RULES } from "./guide_tool.js";
 
 export type DiagnoseBuildOutput = Awaited<ReturnType<typeof diagnoseBuild>>;
-
-const INSPECT_DRILLDOWN_HINT =
-  "Use poe2_inspect_build(view='items'|'skills'|'tree'|'sets'|'config'|'notes') for full gear, ascendancy/keystone text, active skill inherent quality, or multi-set lists." as const;
-
-const SEVERITY_RANK: ReadonlyMap<string, number> = new Map([
-  ["critical", 0],
-  ["warning", 1],
-  ["advisory", 2],
-  ["info", 3],
-]);
-
-interface CompactFinding {
-  readonly category: string;
-  readonly severity: DiagnoseFinding["severity"];
-  readonly code?: string;
-  readonly message: string;
-}
-
-interface CompactImpactfulEntry {
-  readonly sourceKind: RedTextModEntry["sourceKind"];
-  readonly slot?: string;
-  readonly sourceName: string;
-  readonly sourceNameZh?: string;
-  readonly line: string;
-  readonly directionHint: RedTextModEntry["directionHint"];
-  readonly nativeConfigHints?: readonly RedTextNativeConfigHint[];
-}
 
 export interface ProjectDiagnoseOptions {
   readonly buildId: string;
   readonly maxResponseBytes: number;
   readonly warnings?: readonly string[] | undefined;
-}
-
-function utf8JsonBytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value), "utf8");
-}
-
-function truncateUtf8Plain(text: string, maxBytes: number): string {
-  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
-    return text;
-  }
-  const suffix = "...";
-  const budget = Math.max(0, maxBytes - suffix.length);
-  let bytes = 0;
-  let cut = 0;
-  for (const ch of text) {
-    const chBytes = Buffer.byteLength(ch, "utf8");
-    if (bytes + chBytes > budget) {
-      break;
-    }
-    bytes += chBytes;
-    cut += ch.length;
-  }
-  return `${text.slice(0, cut)}${suffix}`;
-}
-
-function compactCoreSuspect(
-  entry: RedTextModEntry,
-  includeImpactSummary = true,
-): Record<string, unknown> {
-  return {
-    kind: entry.kind,
-    sourceKind: entry.sourceKind,
-    ...(entry.slot !== undefined ? { slot: entry.slot } : {}),
-    sourceName: entry.sourceName,
-    ...(entry.sourceNameZh !== undefined ? { sourceNameZh: entry.sourceNameZh } : {}),
-    ...(entry.weaponSet !== undefined ? { weaponSet: entry.weaponSet } : {}),
-    ...(entry.inWeaponSetActive !== undefined
-      ? { inWeaponSetActive: entry.inWeaponSetActive }
-      : {}),
-    line: entry.line,
-    ...(entry.lines !== undefined ? { lines: entry.lines } : {}),
-    ...(entry.untranslatedLineCount !== undefined
-      ? { untranslatedLineCount: entry.untranslatedLineCount }
-      : {}),
-    affectedDimensions: entry.affectedDimensions,
-    directionHint: entry.directionHint,
-    ...(includeImpactSummary ? { impactSummary: entry.impactSummary } : {}),
-    ...(entry.nativeConfigHints !== undefined
-      ? { nativeConfigHints: entry.nativeConfigHints }
-      : {}),
-  };
-}
-
-function compactImpactfulEntry(entry: RedTextModEntry): CompactImpactfulEntry {
-  return {
-    sourceKind: entry.sourceKind,
-    ...(entry.slot !== undefined ? { slot: entry.slot } : {}),
-    sourceName: entry.sourceName,
-    ...(entry.sourceNameZh !== undefined ? { sourceNameZh: entry.sourceNameZh } : {}),
-    line: truncateUtf8Plain(entry.line, 160),
-    directionHint: entry.directionHint,
-    ...(entry.nativeConfigHints !== undefined
-      ? { nativeConfigHints: entry.nativeConfigHints }
-      : {}),
-  };
-}
-
-function compactUnsupportedMods(
-  unsupported: UnsupportedModsAudit,
-  maxImpactfulSummary: number,
-  options: {
-    readonly includeImpactSummary: boolean;
-    readonly includeHintsAndNotice: boolean;
-  },
-): Record<string, unknown> {
-  const impactfulSummary =
-    maxImpactfulSummary > 0
-      ? unsupported.impactful.slice(0, maxImpactfulSummary).map(compactImpactfulEntry)
-      : [];
-  return {
-    totalRawCount: unsupported.totalRawCount,
-    filteredLowNoiseCount: unsupported.filteredLowNoiseCount,
-    lowRelevanceCount: unsupported.lowRelevanceCount,
-    gate: unsupported.gate,
-    coreSuspects: unsupported.coreSuspects.map((entry) =>
-      compactCoreSuspect(entry, options.includeImpactSummary),
-    ),
-    impactfulCount: unsupported.impactful.length,
-    ...(impactfulSummary.length > 0 ? { impactfulSummary } : {}),
-    ...(options.includeHintsAndNotice
-      ? {
-          guardrailNotice: unsupported.guardrailNotice,
-          inspectHint: INSPECT_DRILLDOWN_HINT,
-        }
-      : {}),
-  };
-}
-
-const DEHYDRATION_SCENARIO_KEYS = [
-  "dps",
-  "dpsKey",
-  "totalEhp",
-  "spirit",
-  "spiritUnreserved",
-  "physMaxHit",
-  "eleMinMaxHit",
-  "chaosMaxHit",
-] as const;
-
-const SPIRIT_RESERVATION_KEYS = [
-  "groupIndex",
-  "name",
-  "nameZh",
-  "reservedFlat",
-  "totalGroupReservedFlat",
-  "reservedPercent",
-  "noReservation",
-  "fromItem",
-  "sourceSlot",
-] as const;
-
-function pickOwnKeys(
-  raw: Readonly<Record<string, unknown>>,
-  keys: readonly string[],
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of keys) {
-    const val = ownValue(raw, key);
-    if (val !== undefined) {
-      out[key] = val;
-    }
-  }
-  return out;
-}
-
-function compactDehydration(
-  raw: Readonly<Record<string, unknown>>,
-  includeNotes: boolean,
-): Record<string, unknown> {
-  const out = pickOwnKeys(raw, [
-    "flagged",
-    "dpsInflationRatio",
-    "ehpInflationRatio",
-    "rawPrimaryDps",
-    "dehydratedPrimaryDps",
-    "rawTotalEhp",
-    "dehydratedTotalEhp",
-    "inflatedStats",
-    "preservedQuestRewards",
-    "preservedResistancePenalty",
-    "strippedCharmAndUtopiaBloat",
-  ]);
-  const rawScenarios = ownValue(raw, "scenarios");
-  if (isRecord(rawScenarios)) {
-    const scenarioNames = includeNotes
-      ? (["Raw", "PinnacleSustained", "Burst", "WorstHit"] as const)
-      : (["Raw", "PinnacleSustained"] as const);
-    const scenarios: Record<string, unknown> = {};
-    for (const scName of scenarioNames) {
-      const scVal = ownValue(rawScenarios, scName);
-      if (!isRecord(scVal)) continue;
-      const compactSc = pickOwnKeys(scVal, DEHYDRATION_SCENARIO_KEYS);
-      if (Object.keys(compactSc).length > 0) {
-        scenarios[scName] = compactSc;
-      }
-    }
-    if (Object.keys(scenarios).length > 0) {
-      out.scenarios = scenarios;
-    }
-  }
-  const notes = includeNotes ? ownValue(raw, "notes") : undefined;
-  if (Array.isArray(notes)) {
-    const cleanNotes = notes
-      .filter((n): n is string => typeof n === "string" && n.trim().length > 0)
-      .slice(0, 4)
-      .map((n) => truncateUtf8Plain(n, 160));
-    if (cleanNotes.length > 0) {
-      out.notes = cleanNotes;
-    }
-  }
-  return out;
-}
-
-function compactSpiritAudit(raw: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out = pickOwnKeys(raw, [
-    "total",
-    "unreserved",
-    "demanded",
-    "overloaded",
-    "spiritTotal",
-    "spiritReserved",
-    "spiritUnreserved",
-    "overReserved",
-    "flagged",
-    "status",
-    "weaponSet1Unreserved",
-    "weaponSet2Unreserved",
-  ]);
-  const rawReservations = ownValue(raw, "reservations");
-  if (Array.isArray(rawReservations)) {
-    const compacted: Record<string, unknown>[] = [];
-    for (const entry of rawReservations.slice(0, 12)) {
-      if (!isRecord(entry)) continue;
-      const item = pickOwnKeys(entry, SPIRIT_RESERVATION_KEYS);
-      if (Object.keys(item).length > 0) {
-        compacted.push(item);
-      }
-    }
-    out.reservations = compacted;
-    if (rawReservations.length > 12) {
-      out.reservationsOmitted = rawReservations.length - 12;
-    }
-  }
-  return out;
-}
-
-function compactFindings(
-  findings: readonly DiagnoseFinding[],
-  maxCount: number,
-  allowedSeverities?: ReadonlySet<string>,
-): { readonly items: readonly CompactFinding[]; readonly omitted: number } {
-  const sorted = [...findings].sort(
-    (a, b) => (SEVERITY_RANK.get(a.severity) ?? 9) - (SEVERITY_RANK.get(b.severity) ?? 9),
-  );
-  const filtered =
-    allowedSeverities !== undefined
-      ? sorted.filter((f) => allowedSeverities.has(f.severity))
-      : sorted;
-  const kept = filtered.slice(0, maxCount).map(
-    (f): CompactFinding => ({
-      category: f.category,
-      severity: f.severity,
-      ...(f.code !== undefined ? { code: f.code } : {}),
-      message: truncateUtf8Plain(f.message, 240),
-    }),
-  );
-  return {
-    items: kept,
-    omitted: Math.max(0, findings.length - kept.length),
-  };
 }
 
 function compactSummary(
@@ -386,6 +121,7 @@ interface ProjectionBudgetState {
   includeSecondaryAudit: boolean;
   includeNotesPreview: boolean;
   impactfulSummaryLimit: number;
+  cookbookNotesLimit: number;
   nodePowerLimit: number;
   findingsLimit: number;
   allowedSeverities: ReadonlySet<string> | undefined;
@@ -426,6 +162,7 @@ function assembleProjectedDiagnose(
     ...(state.includeSecondaryAudit ? buildSecondaryAuditSignals(diag) : {}),
   };
 
+  const cookbookNotes = compactCookbookNotes(diag.cookbookNotes ?? [], state.cookbookNotesLimit);
   const compactNodePower =
     diag.nodePower !== undefined && state.nodePowerLimit > 0
       ? {
@@ -453,6 +190,7 @@ function assembleProjectedDiagnose(
       includeWeaponSetState: state.includeWeaponSetState,
     }),
     audit: auditObj,
+    ...(cookbookNotes.length > 0 ? { cookbookNotes } : {}),
     notes: {
       hasNotes: diag.notes.hasNotes,
       lineCount: diag.notes.lineCount,
@@ -515,6 +253,14 @@ function buildProjectionTrimSteps(
       },
     },
     {
+      label: "cookbookNotes(2)",
+      apply: () => {
+        if (state.cookbookNotesLimit <= 2) return false;
+        state.cookbookNotesLimit = 2;
+        return true;
+      },
+    },
+    {
       label: "findings(critical+warning)",
       apply: () => {
         if (state.allowedSeverities !== undefined) return false;
@@ -531,6 +277,14 @@ function buildProjectionTrimSteps(
         }
         state.allowedSeverities = new Set(["critical"]);
         state.findingsLimit = 5;
+        return true;
+      },
+    },
+    {
+      label: "cookbookNotes(0)",
+      apply: () => {
+        if (state.cookbookNotesLimit <= 0) return false;
+        state.cookbookNotesLimit = 0;
         return true;
       },
     },
@@ -586,8 +340,8 @@ function buildProjectionTrimSteps(
  *
  * Strict priority order preserved under tight budgets:
  * 1. `summary` core metrics, `redTextGate`, `audit.unsupportedMods.coreSuspects` (including
- *    `lines` and `nativeConfigHints`), `agent_rules`, and `[RED-TEXT-GATE]` warnings.
- * 2. `audit.resistances`, `audit.dehydration`, critical/warning `findings`.
+ *    `lines`, Cookbook gate questions, and `nativeConfigHints`), `agent_rules`, and `[RED-TEXT-GATE]` warnings.
+ * 2. `audit.resistances`, `audit.dehydration`, critical/warning `findings`, `cookbookNotes`.
  * 3. `impactfulSummary`, secondary audit flags, `notes.preview`, `nodePower`, low-severity findings.
  */
 export function projectDiagnoseForMcp(
@@ -603,6 +357,7 @@ export function projectDiagnoseForMcp(
     includeSecondaryAudit: true,
     includeNotesPreview: diag.notes.hasNotes,
     impactfulSummaryLimit: 8,
+    cookbookNotesLimit: Math.min(5, (diag.cookbookNotes ?? []).length),
     nodePowerLimit: diag.nodePower !== undefined ? 10 : 0,
     findingsLimit: 20,
     allowedSeverities: undefined,

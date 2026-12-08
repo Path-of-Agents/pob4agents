@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
+import { DiagnoseCookbookNoteSchema } from "./cookbook.js";
 import { GameIdSchema } from "./envelope.js";
 import { RedTextGateSummarySchema, UnsupportedModsAuditSchema } from "./red_text.js";
 
@@ -213,6 +214,7 @@ export const DiagnoseOutputSchema = z.object({
     unsupportedMods: UnsupportedModsAuditSchema.exactOptional(),
   }),
   redTextGate: RedTextGateSummarySchema.exactOptional(),
+  cookbookNotes: z.array(DiagnoseCookbookNoteSchema).readonly().exactOptional(),
   findings: z.array(DiagnoseFindingSchema),
   warnings: z.array(z.string()).optional(),
 });

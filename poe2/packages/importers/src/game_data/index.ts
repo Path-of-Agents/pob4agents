@@ -3,6 +3,9 @@ export { type DataQueryKind, queryGameData } from "./data_query.js";
 export {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
+  type EnrichedFactCard,
+  type GroundLookupOptions,
+  type GroundLookupResult,
   groundQuery,
   verifyGroundFactCards,
 } from "./ground_query.js";

@@ -29,6 +29,8 @@ const KNOWN_POE2_STATIC_DATA_BASENAMES: ReadonlySet<string> = new Set([
   "wegame_cn_stat_patch.json",
   "wegame_cn_stat_patch.json.gz",
   "mechanics_facts.json",
+  "mechanics_cookbook.json",
+  "mechanics_cookbook.json.gz",
   "han_fold.json",
   "weights_overrides.json",
   "craft_jackpot_whitelist.json",

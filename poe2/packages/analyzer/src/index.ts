@@ -101,7 +101,11 @@ export {
   detectQualityBreakpoints,
   evaluateManaSustainabilityCurve,
 } from "./audit/mana_limbs.js";
-export { probeAndTriageRedText, triageRedTextProbe } from "./audit/red_text.js";
+export {
+  probeAndTriageRedText,
+  triageRedTextProbe,
+  triageRedTextWithCookbook,
+} from "./audit/red_text.js";
 export {
   appendRedTextGateWarningIfNeeded,
   clearSlotRedTextGate,

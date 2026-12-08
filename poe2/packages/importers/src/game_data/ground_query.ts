@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { performance } from "node:perf_hooks";
-import { type FactCard, queryFactCards } from "@pob4agents/core";
+import {
+  type FactCard,
+  type GroundCookbookMatch,
+  queryCookbookEntries,
+  queryFactCards,
+} from "@pob4agents/core";
 import type { HallucinationWarning } from "@pob4agents/schema";
 import {
   type Ground10RiskMeta,
@@ -41,6 +46,8 @@ export interface GroundLookupResult {
   readonly elapsedMs: number;
   readonly count: number;
   readonly cards: readonly EnrichedFactCard[];
+  readonly cookbookCount: number;
+  readonly cookbookEntries: readonly GroundCookbookMatch[];
   readonly warnings: readonly HallucinationWarning[];
 }
 
@@ -71,6 +78,12 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
       ...(risk10?.status === "needs_review_1_0" ? { reviewBadge: "[待复核]" as const } : {}),
     };
   });
+  const cookbookBundle = store.getCookbookBundle();
+  const cookbookEntries = queryCookbookEntries(cookbookBundle, query, {
+    category: options.category,
+    limit: options.limit,
+    activeEnginePatch: effectiveEnginePatch,
+  });
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
     ok: true,
@@ -82,6 +95,8 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
     elapsedMs,
     count: cards.length,
     cards,
+    cookbookCount: cookbookEntries.length,
+    cookbookEntries,
     warnings: base.warnings,
   };
 }

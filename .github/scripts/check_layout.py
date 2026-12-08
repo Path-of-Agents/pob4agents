@@ -81,9 +81,11 @@ PRODUCT_FILES = {
         "assets/manifest.json",
         "assets/lua/headless_runner.lua",
         "assets/data/mechanics_facts.json",
+        "assets/data/mechanics_cookbook.json.gz",
         "assets/data/modsview_weights.json.gz",
         "assets/data/craft_jackpot_whitelist.json",
         "assets/data/CHANGELOG.md",
+        "cookbook/README.md",
         "docs/unverified-mechanics.md",
     ),
 }

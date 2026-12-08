@@ -381,6 +381,7 @@ function buildRealisticOversizedDiagnosePayload(): DiagnoseBuildOutput {
     game: "poe2",
     ...stampMeta,
     redTextGate: { required: true, coreCount: coreSuspects.length, gateKey: "a1b2c3d4e5f6" },
+    cookbookNotes: [],
     summary: {
       ok: true,
       game: "poe2",

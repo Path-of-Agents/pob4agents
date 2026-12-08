@@ -15,6 +15,7 @@ import {
   type BridgeClientFactory,
 } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
+import { formatAuditMarkdown } from "../src/cli/commands/builds/audit_format.js";
 import { formatLoadMarkdown } from "../src/cli/commands/builds/build_io.js";
 import {
   formatCompareMarkdown,
@@ -22,7 +23,6 @@ import {
 } from "../src/cli/commands/builds/compare_diff.js";
 import { localizeClassName } from "../src/cli/commands/builds/import_cmd.js";
 import {
-  formatAuditMarkdown,
   formatItemsMarkdown,
   formatNodePowerMarkdown,
   formatSummaryMarkdown,

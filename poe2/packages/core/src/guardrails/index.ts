@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
 export {
   type FalseFriendRule,
   POE1_ZH_TO_POE2_ALIAS,
@@ -8,6 +9,31 @@ export {
   ZH_COLLISION_ADVISORIES,
   type ZhCollisionAdvisory,
 } from "./advisories.js";
+export {
+  auditCookbookKnowledge,
+  type CookbookBuildSignals,
+  type CookbookGateHit,
+  type CookbookKnowledgeCoverage,
+  type CookbookMatchOptions,
+  type CookbookMatchResult,
+  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+  type GroundCookbookMatch,
+  matchCookbookForBuild,
+  type QueryCookbookOptions,
+  queryCookbookEntries,
+} from "./cookbook_runtime.js";
+export {
+  COOKBOOK_GUIDE_FARM_DOMAINS,
+  type CookbookValidationCode,
+  type CookbookValidationIssue,
+  hasCookbookTriggers,
+  isCookbookPatchStale,
+  isDenylistedCookbookSourceRef,
+  parseMajorMinorVersion,
+  scanCookbookInjection,
+  validateCookbookCollection,
+  validateCookbookEntry,
+} from "./cookbook_validation.js";
 export {
   buildFactCardIndex,
   evaluateFactCardAssertionValue,

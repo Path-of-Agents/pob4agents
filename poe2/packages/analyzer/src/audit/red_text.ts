@@ -8,6 +8,8 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import type {
+  CookbookRuntimeBundle,
+  DiagnoseCookbookNote,
   RedTextModEntry,
   RedTextParseFailure,
   RedTextSourceKind,
@@ -21,9 +23,9 @@ import {
   readStringArray,
 } from "../worker_adapter.js";
 import type { NativeConfigOptionMeta } from "./config_options.js";
+import { type EquippedItemTriggerInfo, evaluateCookbookForBuild } from "./cookbook_triage.js";
 import { type CoreCandidateRecord, finalizeRedTextAudit } from "./red_text_aggregate.js";
 import {
-  EXTRA_UNSIMULATED_SKILL_RULES,
   INACTIVE_NON_SHAMAN_BONDED_SUMMARY,
   isBondedPrefixedLine,
   isCoreMechanicLine,
@@ -45,13 +47,19 @@ export interface RedTextTriageOptions {
   readonly allRed?: boolean | undefined;
   readonly skillGroups?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly mainSocketGroup?: number | undefined;
+  readonly equippedItems?: readonly EquippedItemTriggerInfo[] | undefined;
+  readonly allocatedPassives?: readonly string[] | undefined;
   readonly ascendClassName?: string | undefined;
   readonly hasCharmCorePassive?: boolean | undefined;
   readonly engineDir?: string | undefined;
+  readonly enginePatch?: string | undefined;
+  readonly assetsDir?: string | undefined;
+  readonly cookbookBundle?: CookbookRuntimeBundle | undefined;
   readonly dataDir?: string | undefined;
   readonly configOptions?: readonly NativeConfigOptionMeta[] | undefined;
   readonly configSections?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly lang?: string | undefined;
 }
 
 interface CjkItemBucket {
@@ -468,55 +476,15 @@ function ingestCustomModsAndSkills(
   }
 }
 
-function ingestExtraUnsimulatedSkillRules(
-  options: RedTextTriageOptions,
-  buckets: TriageBuckets,
-): void {
-  const groups = options.skillGroups;
-  if (groups === undefined || groups.length === 0) {
-    return;
-  }
-  const seenMatches = new Set<string>();
-  for (const grp of groups) {
-    if (grp.enabled === false) {
-      continue;
-    }
-    const g1 = readRecordArray(grp, "gems");
-    const gems = g1.length > 0 ? g1 : readRecordArray(grp, "gemList");
-    for (const gem of gems) {
-      if (gem.enabled === false) {
-        continue;
-      }
-      const name = (readStringOr(gem, "nameSpec") || readStringOr(gem, "name")).trim();
-      const nameZh = readStringOr(gem, "nameZh").trim() || undefined;
-      const low = name.toLowerCase();
-      if (low.length === 0) {
-        continue;
-      }
-      for (const rule of EXTRA_UNSIMULATED_SKILL_RULES) {
-        if (low.includes(rule.match) && !seenMatches.has(rule.match)) {
-          seenMatches.add(rule.match);
-          buckets.totalRawCount += 1;
-          const entry = makeEntry({
-            kind: "unsimulated_mechanic",
-            tier: "impactful",
-            sourceKind: "skill_loop",
-            sourceName: name,
-            ...(nameZh !== undefined ? { sourceNameZh: nameZh } : {}),
-            line: rule.reason,
-            parseFailure: "unsimulated",
-          });
-          recordEntry(buckets, entry, 3, `extra_unsim\0${rule.match}`);
-        }
-      }
-    }
-  }
+export interface RedTextWithCookbookResult {
+  readonly audit: UnsupportedModsAudit;
+  readonly cookbookNotes: readonly DiagnoseCookbookNote[];
 }
 
-export function triageRedTextProbe(
+export function triageRedTextWithCookbook(
   probe: Readonly<Record<string, unknown>>,
   options: RedTextTriageOptions = {},
-): UnsupportedModsAudit {
+): RedTextWithCookbookResult {
   const buckets: TriageBuckets = {
     totalRawCount: 0,
     qol: 0,
@@ -534,13 +502,40 @@ export function triageRedTextProbe(
   ingestItems(probe, foxIndex, options, buckets);
   ingestPassives(probe, buckets);
   ingestCustomModsAndSkills(probe, buckets);
-  ingestExtraUnsimulatedSkillRules(options, buckets);
 
-  return finalizeRedTextAudit(buckets, options);
+  const cookbook = evaluateCookbookForBuild({
+    probe,
+    skillGroups: options.skillGroups,
+    equippedItems: options.equippedItems,
+    allocatedPassives: options.allocatedPassives,
+    ascendClassName: options.ascendClassName,
+    engineDir: options.engineDir,
+    enginePatch: options.enginePatch,
+    assetsDir: options.assetsDir,
+    cookbookBundle: options.cookbookBundle,
+    lang: options.lang,
+  });
+  for (const hit of cookbook.gateEntries) {
+    buckets.totalRawCount += 1;
+    recordEntry(buckets, hit.entry, 2, `cookbook_gate\0${hit.slug}`);
+  }
+
+  return {
+    audit: finalizeRedTextAudit(buckets, options),
+    cookbookNotes: cookbook.notes,
+  };
+}
+
+export function triageRedTextProbe(
+  probe: Readonly<Record<string, unknown>>,
+  options: RedTextTriageOptions = {},
+): UnsupportedModsAudit {
+  return triageRedTextWithCookbook(probe, options).audit;
 }
 
 export interface RedTextProbeRunResult {
   readonly audit: UnsupportedModsAudit;
+  readonly cookbookNotes: readonly DiagnoseCookbookNote[];
   readonly probeOk: boolean;
   readonly hasFoxIdol: boolean;
 }
@@ -550,18 +545,39 @@ export async function probeAndTriageRedText(
   options: RedTextTriageOptions = {},
 ): Promise<RedTextProbeRunResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
+  let skillGroups = options.skillGroups;
+  if (skillGroups === undefined) {
+    try {
+      const skRes = await worker.call("list_skills", {});
+      const parsedGroups = readRecordArray(skRes, "groups");
+      if (parsedGroups.length > 0) {
+        skillGroups = parsedGroups;
+      }
+    } catch {
+      skillGroups = undefined;
+    }
+  }
   const effectiveOpts: RedTextTriageOptions = {
     ...options,
+    skillGroups,
     engineDir: options.engineDir ?? worker.engineDir,
   };
   try {
     const probe = await worker.call("red_text_probe", {}, 45_000);
+    const triaged = triageRedTextWithCookbook(probe, effectiveOpts);
     return {
-      audit: triageRedTextProbe(probe, effectiveOpts),
+      audit: triaged.audit,
+      cookbookNotes: triaged.cookbookNotes,
       probeOk: true,
       hasFoxIdol: readRecordArray(probe, "foxIdolUnsimulated").length > 0,
     };
   } catch {
-    return { audit: triageRedTextProbe({}, effectiveOpts), probeOk: false, hasFoxIdol: false };
+    const triaged = triageRedTextWithCookbook({}, effectiveOpts);
+    return {
+      audit: triaged.audit,
+      cookbookNotes: triaged.cookbookNotes,
+      probeOk: false,
+      hasFoxIdol: false,
+    };
   }
 }

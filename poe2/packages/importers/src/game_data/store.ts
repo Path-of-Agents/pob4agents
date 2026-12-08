@@ -4,6 +4,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import {
   buildFactCardIndex,
+  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   type FactCardIndex,
   foldHan,
   ownValue,
@@ -11,7 +12,11 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4agents/lua-bridge";
-import type { Trade2Realm } from "@pob4agents/schema";
+import {
+  type CookbookRuntimeBundle,
+  CookbookRuntimeBundleSchema,
+  type Trade2Realm,
+} from "@pob4agents/schema";
 import { isRecord, normalizeLookupKey } from "../shared/guards.js";
 import {
   parseGemsFromWegamePayload,
@@ -169,6 +174,7 @@ export class GameDataStore {
   private readonly skillsDir: string | undefined;
 
   private factIndexCache: FactCardIndex | null = null;
+  private cookbookCache: CookbookRuntimeBundle | null = null;
   private craftL10nCache: CraftL10nCatalog | null = null;
   private enBasesCache: Readonly<Record<string, string>> | null = null;
   private runeInstillCache: RuneInstillData | null = null;
@@ -208,6 +214,20 @@ export class GameDataStore {
     const cards = parseFactCards(raw);
     this.factIndexCache = buildFactCardIndex(cards);
     return this.factIndexCache;
+  }
+
+  getCookbookBundle(): CookbookRuntimeBundle {
+    if (this.cookbookCache !== null) {
+      return this.cookbookCache;
+    }
+    const filePath = path.join(this.dataDir, "mechanics_cookbook.json.gz");
+    if (!fs.existsSync(filePath)) {
+      this.cookbookCache = EMPTY_COOKBOOK_RUNTIME_BUNDLE;
+      return this.cookbookCache;
+    }
+    const raw = readJsonFileSync(filePath);
+    this.cookbookCache = CookbookRuntimeBundleSchema.parse(raw);
+    return this.cookbookCache;
   }
 
   getEnBases(): Readonly<Record<string, string>> {

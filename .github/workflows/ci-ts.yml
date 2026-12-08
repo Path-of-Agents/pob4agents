@@ -150,8 +150,11 @@ jobs:
       - name: Run TypeScript composite build & typecheck
         run: pnpm typecheck
 
-      - name: Run offline Trade2 data-pipeline drift check
+      - name: Run offline Trade2 & Cookbook data-pipeline drift check
         run: pnpm data-pipeline
+
+      - name: Run Cookbook validation & drift gate
+        run: pnpm cookbook:check
 
       - name: Run the release-tools self-test
         run: node apps/cli/scripts/release-tools.mjs --self-test
