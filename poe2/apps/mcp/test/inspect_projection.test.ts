@@ -50,12 +50,21 @@ describe("MCP inspect budget projection for skills and items views", () => {
           skillTypes: ["Spell", "Projectile", "Lightning"],
           inherentQualityStats: [
             {
-              stat: "base_number_of_projectiles",
-              label: "+0.2 projectiles per 1% quality",
-              valuePerQuality: 0.2,
-              totalAtGemQuality: 4,
-              isAltQuality: false,
+              stat: "base_projectile_speed_+%",
+              label: "+1.5 projectile speed +% per 1% Q",
+              valuePerQuality: 1.5,
+              totalAtGemQuality: 30,
               source: "skill_inherent_quality",
+            },
+          ],
+          gemlingAltQualityStats: [
+            {
+              stat: "base_number_of_projectiles",
+              label: "+1 number of projectiles (per 5% Q)",
+              valuePerQuality: 0.2,
+              totalAtGemQuality: 0,
+              active: false,
+              source: "ascendancy_gemling_alt_quality",
             },
           ],
           qualitySourceNote: "inherentQualityStats only.",
@@ -150,6 +159,17 @@ describe("MCP inspect budget projection for skills and items views", () => {
     assert.ok(
       Array.isArray(tightWire.activeSkillDetails) && tightWire.activeSkillDetails.length === 1,
     );
+    const tightDetail = tightWire.activeSkillDetails[0];
+    assert.ok(isRecord(tightDetail));
+    assert.ok(
+      Array.isArray(tightDetail.gemlingAltQualityStats) &&
+        tightDetail.gemlingAltQualityStats.length === 1,
+    );
+    const tightAlt = tightDetail.gemlingAltQualityStats[0];
+    assert.ok(isRecord(tightAlt));
+    assert.equal(tightAlt.active, false);
+    assert.equal(tightAlt.totalAtGemQuality, 0);
+    assert.equal(tightAlt.source, "ascendancy_gemling_alt_quality");
     const tightMain = Array.isArray(tightWire.groups)
       ? tightWire.groups.find((g): g is Record<string, unknown> => isRecord(g) && g.index === 2)
       : undefined;

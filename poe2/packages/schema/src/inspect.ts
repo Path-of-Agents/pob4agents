@@ -35,7 +35,6 @@ export interface SkillInherentQualityStat {
   readonly label: string;
   readonly valuePerQuality: number;
   readonly totalAtGemQuality: number;
-  readonly isAltQuality: boolean;
   readonly source: "skill_inherent_quality";
 }
 
@@ -45,10 +44,67 @@ export const SkillInherentQualityStatSchema = z
     label: z.string().min(1),
     valuePerQuality: z.number().finite(),
     totalAtGemQuality: z.number().finite(),
-    isAltQuality: z.boolean(),
     source: z.literal("skill_inherent_quality"),
   })
   .strict();
+
+export type SkillGemlingAltQualityStat =
+  | {
+      readonly stat: string;
+      readonly label: string;
+      readonly valuePerQuality: number;
+      readonly totalAtGemQuality: number;
+      readonly active: true;
+      readonly source: "ascendancy_gemling_alt_quality";
+    }
+  | {
+      readonly stat: string;
+      readonly label: string;
+      readonly valuePerQuality: number;
+      readonly totalAtGemQuality: 0;
+      readonly active: false;
+      readonly source: "ascendancy_gemling_alt_quality";
+    };
+
+const SkillGemlingAltQualityBaseFields = {
+  stat: z.string().min(1),
+  label: z.string().min(1),
+  valuePerQuality: z.number().finite(),
+  source: z.literal("ascendancy_gemling_alt_quality"),
+};
+
+export const SkillGemlingAltQualityStatSchema = z.discriminatedUnion("active", [
+  z
+    .object({
+      ...SkillGemlingAltQualityBaseFields,
+      active: z.literal(true),
+      totalAtGemQuality: z.number().finite(),
+    })
+    .strict(),
+  z
+    .object({
+      ...SkillGemlingAltQualityBaseFields,
+      active: z.literal(false),
+      totalAtGemQuality: z.literal(0),
+    })
+    .strict(),
+]);
+
+export interface BridgeListSkillsGemMeta {
+  readonly effectiveQuality?: number;
+}
+
+export const BridgeListSkillsGemMetaSchema = z.object({
+  effectiveQuality: z.number().int().nonnegative().exactOptional(),
+});
+
+export interface BridgeListSkillsMeta {
+  readonly useAltGemQualityStats?: boolean;
+}
+
+export const BridgeListSkillsMetaSchema = z.object({
+  useAltGemQualityStats: z.boolean().exactOptional(),
+});
 
 export interface ActiveSkillDetail {
   readonly groupIndex: number;
@@ -60,6 +116,7 @@ export interface ActiveSkillDetail {
   readonly gemId?: string;
   readonly level: number;
   readonly gemQuality: number;
+  readonly effectiveQuality?: number;
   readonly description?: string;
   readonly castTime?: number;
   readonly critChance?: number;
@@ -70,6 +127,7 @@ export interface ActiveSkillDetail {
   readonly cooldown?: number;
   readonly skillTypes?: readonly string[];
   readonly inherentQualityStats: readonly SkillInherentQualityStat[];
+  readonly gemlingAltQualityStats: readonly SkillGemlingAltQualityStat[];
   readonly qualitySourceNote: string;
   readonly externalQualitySources?: readonly string[];
 }
@@ -85,6 +143,7 @@ export const ActiveSkillDetailSchema = z
     gemId: z.string().min(1).exactOptional(),
     level: z.number().int().nonnegative(),
     gemQuality: z.number().int().nonnegative(),
+    effectiveQuality: z.number().int().nonnegative().exactOptional(),
     description: z.string().min(1).exactOptional(),
     castTime: z.number().finite().exactOptional(),
     critChance: z.number().finite().exactOptional(),
@@ -95,6 +154,7 @@ export const ActiveSkillDetailSchema = z
     cooldown: z.number().finite().exactOptional(),
     skillTypes: z.array(z.string().min(1)).min(1).readonly().exactOptional(),
     inherentQualityStats: z.array(SkillInherentQualityStatSchema).readonly(),
+    gemlingAltQualityStats: z.array(SkillGemlingAltQualityStatSchema).readonly(),
     qualitySourceNote: z.string().min(1),
     externalQualitySources: z.array(z.string().min(1)).min(1).readonly().exactOptional(),
   })

@@ -510,4 +510,165 @@ describe("@pob4agents/pob2-cli — multi-set inspection and what-if set trial/co
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("renders inherent Q separately from Gemling alt Q in `pob2 skills` and `pob2 data gem` Markdown", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-gemling-cli-md-"));
+    const skillsDir = path.join(tmpDir, "PoE2", "Data", "Skills");
+    const treeDir = path.join(tmpDir, "PoE2", "TreeData", "0_5");
+    fs.mkdirSync(skillsDir, { recursive: true });
+    fs.mkdirSync(treeDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(treeDir, "tree.lua"),
+      `return {
+        nodes = {
+          [14429] = {
+            name = "Advanced Thaumaturgy",
+            ascendancyName = "Gemling Legionnaire",
+            isNotable = true,
+            stats = { "Gem Quality grants Socketed Skills an additional effect" },
+          },
+          [20686] = {
+            name = "Paragon",
+            isNotable = true,
+            stats = { "+5% to Quality of all Skills" },
+          },
+        },
+      }`,
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, "PoE2", "Data", "Gems.lua"),
+      `return {
+        ["Metadata/Items/Gems/SkillGemIceShards"] = {
+          name = "Ice Shards",
+          grantedEffectId = "IceShardsAmmoPlayer",
+          additionalGrantedEffectId1 = "IceShardsPlayer",
+          gemType = "Crossbow",
+          tags = { grants_active_skill = true },
+        },
+      }`,
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(skillsDir, "act_str.lua"),
+      `local skills = ...
+      skills["IceShardsAmmoPlayer"] = { name = "Load Ice Shards", qualityStats = {}, altQualityStats = {} }
+      skills["IceShardsPlayer"] = {
+        name = "Ice Shards",
+        hidden = true,
+        qualityStats = { { "active_skill_chill_as_though_damage_+%_final", 5, { 1 } } },
+        altQualityStats = { { "active_skill_hit_damage_freeze_multiplier_+%_final", 10, { 1 } } },
+      }`,
+      "utf8",
+    );
+
+    const state: MockEngineState = {
+      xml: SAMPLE_BUILD_XML,
+      activeItemSetId: 1,
+      activeSkillSetId: 1,
+      activeSpec: 1,
+      activeConfigSetId: 1,
+      overrideListSkills: {
+        mainSocketGroup: 1,
+        activeSkillSetId: 1,
+        useAltGemQualityStats: false,
+        skillSets: [{ id: 1, title: "Default" }],
+        groups: [
+          {
+            label: "Ice Shards",
+            enabled: true,
+            gems: [
+              {
+                name: "Load Ice Shards",
+                nameSpec: "Ice Shards",
+                skillId: "IceShardsAmmoPlayer",
+                level: 20,
+                quality: 20,
+                effectiveQuality: 25,
+                enabled: true,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const spawner = createMockMultiSetSpawner(state);
+    const clientFactory: BridgeClientFactory = (slotName) =>
+      new BridgeClient({
+        engineDir: tmpDir,
+        runtimeDir: tmpDir,
+        slotName,
+        spawnChild: spawner,
+        launchSpecOverride: {
+          exe: "mock",
+          args: [],
+          cwd: tmpDir,
+          env: {},
+          gameDir: tmpDir,
+          dataRoot: tmpDir,
+          bridgeLua: path.join(tmpDir, "bridge.lua"),
+          runnerLua: path.join(tmpDir, "runner.lua"),
+          backend: "custom-cmd",
+        },
+        skipVersionProbe: true,
+      });
+
+    const server = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      bridgeClientFactory: clientFactory,
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
+    });
+
+    try {
+      const code = xmlToShareCode(SAMPLE_BUILD_XML);
+      const baseEnv = {
+        POB2_RUNTIME_DIR: tmpDir,
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+        POB2_LANG: "en",
+      };
+      const loadRes = await captureCli(["load", code, "--json"], { env: baseEnv });
+      assert.equal(loadRes.code, 0, loadRes.stdout + loadRes.stderr);
+
+      // Inactive Gemling alt quality: MUST show inherent Q, MUST NOT show gemling alt Q line.
+      const offMd = await captureCli(["skills"], { env: baseEnv });
+      assert.equal(offMd.code, 0, offMd.stderr);
+      assert.ok(offMd.stdout.includes("Q20 (eff Q25)"));
+      assert.ok(offMd.stdout.includes("inherent Q: +5 chill as though damage +% final per 1% Q"));
+      assert.ok(!offMd.stdout.includes("gemling alt Q"));
+
+      // Active Gemling alt quality: shows BOTH inherent Q and gemling alt Q separately.
+      if (state.overrideListSkills !== undefined) {
+        state.overrideListSkills = { ...state.overrideListSkills, useAltGemQualityStats: true };
+      }
+      const onMd = await captureCli(["skills"], { env: baseEnv });
+      assert.equal(onMd.code, 0, onMd.stderr);
+      assert.ok(onMd.stdout.includes("inherent Q: +5 chill as though damage +% final per 1% Q"));
+      assert.ok(
+        onMd.stdout.includes(
+          "gemling alt Q (Advanced Thaumaturgy): +10 hit damage freeze multiplier +% final per 1% Q",
+        ),
+      );
+
+      // `pob2 data gem` separates inherent vs Gemling alt quality.
+      const dataMd = await captureCli(["data", "gem", "Ice Shards", "--engine-dir", tmpDir], {
+        env: baseEnv,
+      });
+      assert.equal(dataMd.code, 0, dataMd.stderr);
+      assert.ok(
+        dataMd.stdout.includes("Quality (inherent): +5 chill as though damage +% final per 1% Q"),
+      );
+      assert.ok(
+        dataMd.stdout.includes(
+          "Gemling Alt Quality (requires Advanced Thaumaturgy): +10 hit damage freeze multiplier +% final per 1% Q",
+        ),
+      );
+    } finally {
+      await server.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

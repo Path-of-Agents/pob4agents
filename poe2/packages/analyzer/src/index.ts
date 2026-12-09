@@ -69,7 +69,11 @@ export {
   inspectEquippedItems,
 } from "./inspect.js";
 export {
+  type ResolveActiveSkillsOptions,
   resolveActiveSkillDetails,
+} from "./inspect_active_skills.js";
+export {
+  type AllocatedQualitySourceNode,
   resolveAllocatedTreeHighlights,
 } from "./inspect_details.js";
 export {

@@ -339,6 +339,17 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
         gemFamily = { "Clarity" },
         levels = { [1] = { levelRequirement = 0, spiritReservationFlat = 20 } },
       }
+      skills["IceShardsAmmoPlayer"] = {
+        name = "Load Ice Shards",
+        qualityStats = { { "dummy_stat_display_nothing", 0.001, { 1 } } },
+        altQualityStats = {},
+      }
+      skills["IceShardsPlayer"] = {
+        name = "Ice Shards",
+        hidden = true,
+        qualityStats = { { "active_skill_chill_as_though_damage_+%_final", 5, { 1 } } },
+        altQualityStats = { { "active_skill_hit_damage_freeze_multiplier_+%_final", 10, { 1 } } },
+      }
       skills["SupportFortressLineage"] = {
         name = "Aul's Fortress",
         support = true,
@@ -349,6 +360,7 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
     const rawGems = parseGemsLua(`
       return {
         ["GemIceNova"] = { name = "Ice Nova", grantedEffectId = "IceNovaPlayer", tags = { spell = true } },
+        ["GemIceShards"] = { name = "Ice Shards", grantedEffectId = "IceShardsAmmoPlayer", additionalGrantedEffectId1 = "IceShardsPlayer", tags = { attack = true } },
         ["GemClarity1"] = { name = "Clarity I", grantedEffectId = "SupportClarityPlayer", tags = { support = true } },
         ["GemClarity2"] = { name = "Clarity II", grantedEffectId = "SupportClarityPlayerTwo", tags = { support = true } },
         ["GemFortress"] = { name = "Aul's Fortress", grantedEffectId = "SupportFortressLineage", tags = { support = true } },
@@ -357,6 +369,14 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
     const enriched = enrichGemsWithSkills(rawGems, skills);
     const iceNova = enriched.gems.find((g) => g.name === "Ice Nova");
     assert.deepEqual(iceNova?.qualityStats, [{ stat: "number_of_chains", perQuality: 0.1 }]);
+    const iceShards = enriched.gems.find((g) => g.name === "Ice Shards");
+    assert.deepEqual(iceShards?.additionalGrantedEffectIds, ["IceShardsPlayer"]);
+    assert.deepEqual(iceShards?.qualityStats, [
+      { stat: "active_skill_chill_as_though_damage_+%_final", perQuality: 5 },
+    ]);
+    assert.deepEqual(iceShards?.altQualityStats, [
+      { stat: "active_skill_hit_damage_freeze_multiplier_+%_final", perQuality: 10 },
+    ]);
     const fortress = enriched.gems.find((g) => g.name === "Aul's Fortress");
     assert.equal(fortress?.isLineage, true);
     const clarity2 = enriched.spiritSupports.find((s) => s.name === "Clarity II");

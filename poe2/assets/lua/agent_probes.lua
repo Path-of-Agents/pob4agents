@@ -347,10 +347,51 @@ local function handle_compute_grad_build(params)
 	}
 end
 
+local function handle_list_skills(params, bridge_dispatcher)
+	local out = bridge_dispatcher("list_skills", params)
+	if type(out) ~= "table" then return out end
+	local ok_b, build = pcall(get_build, { rebuild = false, optional = true })
+	if not ok_b or type(build) ~= "table" then return out end
+	local main_env = build.calcsTab and build.calcsTab.mainEnv
+	local use_alt = false
+	if type(main_env) == "table" then
+		if main_env.useAltGemQualityStats == true then
+			use_alt = true
+		else
+			local db = main_env.modDB or (main_env.player and main_env.player.modDB)
+			if type(db) == "table" and type(db.Flag) == "function" then
+				local ok_f, flag_val = pcall(db.Flag, db, nil, "GemlingQuality")
+				if ok_f and flag_val == true then use_alt = true end
+			end
+		end
+	end
+	out.useAltGemQualityStats = use_alt
+	local sock_groups = build.skillsTab and build.skillsTab.socketGroupList
+	if type(out.groups) == "table" and type(sock_groups) == "table" then
+		for gi, grp_out in ipairs(out.groups) do
+			local grp_raw = sock_groups[gi]
+			if type(grp_out) == "table" and type(grp_out.gems) == "table"
+				and type(grp_raw) == "table" and type(grp_raw.gemList) == "table" then
+				for ji, gem_out in ipairs(grp_out.gems) do
+					local gem_raw = grp_raw.gemList[ji]
+					if type(gem_out) == "table" and type(gem_raw) == "table" then
+						local eff_q = gem_raw.displayEffect and gem_raw.displayEffect.quality
+						if type(eff_q) == "number" and eff_q == eff_q and eff_q >= 0 then
+							gem_out.effectiveQuality = math.floor(eff_q)
+						end
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
 M.rpc_handlers = {
 	agent_probe_build = handle_agent_probe_build,
 	eval_scenario_envelope = handle_eval_scenario_envelope,
 	compute_grad_build = handle_compute_grad_build,
+	list_skills = handle_list_skills,
 }
 
 return M

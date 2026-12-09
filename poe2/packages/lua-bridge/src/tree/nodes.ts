@@ -24,6 +24,7 @@ const RE_IS_NOTABLE = luaField("isNotable", TRUE);
 const RE_IS_KEYSTONE = luaField("isKeystone", TRUE);
 const RE_IS_JEWEL_SOCKET = luaField("isJewelSocket", TRUE);
 const RE_IS_ASC_START = luaField("isAscendancyStart", TRUE);
+const RE_IS_MULTIPLE_CHOICE_OPTION = luaField("isMultipleChoiceOption", TRUE);
 // tree.lua stores each edge as `[i]={ id=N, orbit=K }`; only `id` is a node id.
 const RE_CONNECTION_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/g;
 const RE_QUOTED = /"([^"]+)"/g;
@@ -42,6 +43,7 @@ export interface TreeLuaNode {
   /** The `isJewelSocket` flag only; `jewelSlots` membership is the caller's to add. */
   readonly isJewelSocket: boolean;
   readonly isAscendancyStart: boolean;
+  readonly isMultipleChoiceOption: boolean;
   /** A non-blank `classesStart` table. */
   readonly hasClassesStart: boolean;
   /** Trimmed class names quoted in `classesStart`. */
@@ -101,6 +103,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
       isKeystone: RE_IS_KEYSTONE.test(block),
       isJewelSocket: RE_IS_JEWEL_SOCKET.test(block),
       isAscendancyStart: RE_IS_ASC_START.test(block),
+      isMultipleChoiceOption: RE_IS_MULTIPLE_CHOICE_OPTION.test(block),
       hasClassesStart: classesStartBody !== null && classesStartBody.trim().length > 0,
       classesStart: readQuoted(classesStartBody),
       classStartIndex: readNumber(RE_CLASS_START_INDEX, block),

@@ -47,8 +47,10 @@ import {
   type SetSwitchAppliedEntry,
   type SetSwitchAppliedEntrySchema,
   SetSwitchOutputSchema,
+  type SkillGemlingAltQualityStat,
+  SkillGemlingAltQualityStatSchema,
   type SkillInherentQualityStat,
-  type SkillInherentQualityStatSchema,
+  SkillInherentQualityStatSchema,
   StaleBaseWarningSchema,
   StopOutputSchema,
   SummaryOutputSchema,
@@ -97,6 +99,7 @@ const redTextTypesMatch: readonly true[] = [
   true satisfies Same<UnsupportedModsAudit, z.infer<typeof UnsupportedModsAuditSchema>>,
   true satisfies Same<AllocatedTreeNotableEntry, z.infer<typeof AllocatedTreeNotableEntrySchema>>,
   true satisfies Same<SkillInherentQualityStat, z.infer<typeof SkillInherentQualityStatSchema>>,
+  true satisfies Same<SkillGemlingAltQualityStat, z.infer<typeof SkillGemlingAltQualityStatSchema>>,
   true satisfies Same<ActiveSkillDetail, z.infer<typeof ActiveSkillDetailSchema>>,
   true satisfies Same<BuildSetEntry, z.infer<typeof BuildSetEntrySchema>>,
   true satisfies Same<TreeSpecEntry, z.infer<typeof TreeSpecEntrySchema>>,
@@ -720,7 +723,7 @@ describe("@pob4agents/schema", () => {
   });
 
   it("enforces strict RedText schemas, Same<> type equality, round-trip, and WhatIf hypothetical fields", () => {
-    assert.equal(redTextTypesMatch.length, 11);
+    assert.equal(redTextTypesMatch.length, 12);
 
     const sampleAudit: UnsupportedModsAudit = {
       totalRawCount: 5,
@@ -826,6 +829,7 @@ describe("@pob4agents/schema", () => {
       skillId: "SparkPlayer",
       level: 20,
       gemQuality: 20,
+      effectiveQuality: 25,
       castTime: 0.7,
       critChance: 9,
       manaCost: 56,
@@ -834,14 +838,42 @@ describe("@pob4agents/schema", () => {
           stat: "base_projectile_speed_+%",
           label: "+1.5 projectile speed +% per 1% Q",
           valuePerQuality: 1.5,
-          totalAtGemQuality: 30,
-          isAltQuality: false,
+          totalAtGemQuality: 37.5,
           source: "skill_inherent_quality",
+        },
+      ],
+      gemlingAltQualityStats: [
+        {
+          stat: "base_number_of_projectiles",
+          label: "+1 number of projectiles (per 5% Q)",
+          valuePerQuality: 0.2,
+          totalAtGemQuality: 0,
+          active: false,
+          source: "ascendancy_gemling_alt_quality",
         },
       ],
       qualitySourceNote: "Inherent skill quality only.",
     });
     assert.equal(activeSkill.inherentQualityStats[0]?.source, "skill_inherent_quality");
+    assert.equal(activeSkill.gemlingAltQualityStats[0]?.active, false);
+    assert.equal(
+      SkillInherentQualityStatSchema.safeParse({
+        ...activeSkill.inherentQualityStats[0],
+        isAltQuality: true,
+      }).success,
+      false,
+    );
+    assert.equal(
+      SkillGemlingAltQualityStatSchema.safeParse({
+        stat: "base_number_of_projectiles",
+        label: "+1 number of projectiles (per 5% Q)",
+        valuePerQuality: 0.2,
+        totalAtGemQuality: 4,
+        active: false,
+        source: "ascendancy_gemling_alt_quality",
+      }).success,
+      false,
+    );
 
     const buildSets = BuildSetsSummarySchema.parse({
       activeItemSetId: 1,

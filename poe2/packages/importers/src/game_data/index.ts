@@ -13,7 +13,9 @@ export { GROUND_1_0_RISK_SLUGS, getGround10RiskSummary } from "./ground_risk_1_0
 export {
   buildGemQualityRulesFromLua,
   formatQualityStatLabel,
+  type GemGrantedEffectCarrier,
   type GemQualityRuleRecord,
+  getGemGrantedEffectIds,
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
   parseGemsLuaText,

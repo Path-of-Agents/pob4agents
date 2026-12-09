@@ -9,11 +9,13 @@ import {
   detectInstalledEnginePatch,
   GameDataStore,
   groundQuery,
+  queryGameData,
   verifyGroundFactCards,
 } from "@pob4agents/importers";
 import {
   buildGemQualityRulesFromLua,
   GROUND_1_0_RISK_SLUGS,
+  getGemGrantedEffectIds,
   parseGemsLuaText,
   parseQuestRewardsLuaText,
   parseSkillQualityStatsLuaText,
@@ -216,6 +218,146 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
     assert.equal(bolt.baseMultiplier, 1.4);
     assert.equal(bolt.levels?.[1]?.critChance, 8.5);
     assert.equal(bolt.levels?.[1]?.manaCost, 24);
+  });
+
+  it("splits qualityStats vs altQualityStats, filters dummy_ stats, and aggregates additionalGrantedEffectId1..N for crossbow ammo gems", () => {
+    const multiEffectGemsLua = `return {
+      ["Metadata/Items/Gems/SkillGemIceShards"] = {
+        name = "Ice Shards",
+        grantedEffectId = "IceShardsAmmoPlayer",
+        additionalGrantedEffectId2 = "IceShardsExtraPlayer",
+        additionalGrantedEffectId1 = "IceShardsPlayer",
+        gemType = "Crossbow",
+        tags = { strength = true, dexterity = true, grants_active_skill = true },
+        naturalMaxLevel = 20,
+      },
+      ["Metadata/Items/Gems/SkillGemGalvanicShards"] = {
+        name = "Galvanic Shards",
+        grantedEffectId = "GalvanicShardsAmmoPlayer",
+        additionalGrantedEffectId1 = "GalvanicShardsPlayer",
+        gemType = "Crossbow",
+        tags = { dexterity = true, grants_active_skill = true },
+        naturalMaxLevel = 20,
+      },
+    }`;
+    const multiEffectSkillsLua = `local skills = ...
+      skills["IceShardsAmmoPlayer"] = {
+        name = "Load Ice Shards",
+        qualityStats = {},
+        altQualityStats = {},
+      }
+      skills["IceShardsPlayer"] = {
+        name = "Ice Shards",
+        hidden = true,
+        qualityStats = { { "active_skill_chill_as_though_damage_+%_final", 5, { 1 } } },
+        altQualityStats = { { "active_skill_hit_damage_freeze_multiplier_+%_final", 10, { 1 } } },
+      }
+      skills["GalvanicShardsAmmoPlayer"] = {
+        name = "Load Galvanic Shards",
+        qualityStats = { { "dummy_stat_display_nothing", 0.001, { 1 } } },
+        altQualityStats = { { "base_number_of_crossbow_bolts", 0.1, { 1 } } },
+      }
+      skills["GalvanicShardsPlayer"] = {
+        name = "Galvanic Shards",
+        hidden = true,
+        qualityStats = { { "base_number_of_projectiles", 0.1, { 1 } } },
+        altQualityStats = {},
+      }`;
+
+    const gems = parseGemsLuaText(multiEffectGemsLua);
+    const iceGem = gems.find((g) => g.name === "Ice Shards");
+    assert.ok(iceGem !== undefined);
+    assert.deepEqual(iceGem.additionalGrantedEffectIds, [
+      "IceShardsPlayer",
+      "IceShardsExtraPlayer",
+    ]);
+    assert.deepEqual(getGemGrantedEffectIds(iceGem), [
+      "IceShardsAmmoPlayer",
+      "IceShardsPlayer",
+      "IceShardsExtraPlayer",
+    ]);
+
+    const skills = parseSkillQualityStatsLuaText(multiEffectSkillsLua);
+    const icePlayer = skills.find((s) => s.skillId === "IceShardsPlayer");
+    assert.equal(icePlayer?.qualityStats.length, 1);
+    assert.equal(icePlayer?.qualityStats[0]?.isAltQuality, false);
+    assert.equal(icePlayer?.altQualityStats.length, 1);
+    assert.equal(icePlayer?.altQualityStats[0]?.isAltQuality, true);
+
+    const galvAmmo = skills.find((s) => s.skillId === "GalvanicShardsAmmoPlayer");
+    assert.deepEqual(galvAmmo?.qualityStats, []);
+    assert.equal(galvAmmo?.altQualityStats.length, 1);
+
+    // Regular rules include hidden sub-effects, exclude altQualityStats by default.
+    const regularRules = buildGemQualityRulesFromLua(gems, skills);
+    assert.equal(
+      regularRules.some(
+        (r) =>
+          r.gemName === "Ice Shards" && r.stat === "active_skill_chill_as_though_damage_+%_final",
+      ),
+      true,
+    );
+    assert.equal(
+      regularRules.some(
+        (r) => r.gemName === "Galvanic Shards" && r.stat === "base_number_of_projectiles",
+      ),
+      true,
+    );
+    assert.equal(
+      regularRules.some((r) => r.isAltQuality),
+      false,
+    );
+
+    const allWithAlt = buildGemQualityRulesFromLua(gems, skills, { includeAltQuality: true });
+    assert.equal(
+      allWithAlt.some(
+        (r) =>
+          r.gemName === "Galvanic Shards" &&
+          r.stat === "base_number_of_crossbow_bolts" &&
+          r.isAltQuality === true,
+      ),
+      true,
+    );
+
+    // queryGameData('gem') aggregates hidden sub-effects and separates inherent vs gemling alt quality.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-data-query-gem-"));
+    try {
+      fs.mkdirSync(path.join(tmp, "PoE2", "Data", "Skills"), { recursive: true });
+      fs.writeFileSync(path.join(tmp, "PoE2", "Data", "Gems.lua"), multiEffectGemsLua, "utf8");
+      fs.writeFileSync(
+        path.join(tmp, "PoE2", "Data", "Skills", "act_str.lua"),
+        multiEffectSkillsLua,
+        "utf8",
+      );
+      const store = new GameDataStore({ engineDir: tmp });
+      const iceQuery = queryGameData("gem", "Ice Shards", { store });
+      const iceItem = iceQuery.items.find((it) => it.name === "Ice Shards");
+      assert.ok(iceItem !== undefined);
+      assert.ok(
+        Array.isArray(iceItem.qualityStats) &&
+          iceItem.qualityStats.some((s) => typeof s === "string" && s.includes("chill")),
+      );
+      assert.ok(
+        Array.isArray(iceItem.gemlingAltQualityStats) &&
+          iceItem.gemlingAltQualityStats.some((s) => typeof s === "string" && s.includes("freeze")),
+      );
+
+      const galvQuery = queryGameData("gem", "Galvanic Shards", { store });
+      const galvItem = galvQuery.items.find((it) => it.name === "Galvanic Shards");
+      assert.ok(galvItem !== undefined);
+      assert.ok(
+        Array.isArray(galvItem.qualityStats) &&
+          galvItem.qualityStats.some((s) => typeof s === "string" && s.includes("projectiles")),
+      );
+      assert.ok(
+        Array.isArray(galvItem.gemlingAltQualityStats) &&
+          galvItem.gemlingAltQualityStats.some(
+            (s) => typeof s === "string" && s.includes("crossbow bolts"),
+          ),
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("exposes structured act, stat, questPoints, options, and exact PoB2 configKey from QuestRewards.lua", () => {

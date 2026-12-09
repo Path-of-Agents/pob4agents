@@ -14,113 +14,142 @@ export interface QualityBreakpointRule {
   readonly statId?: string | undefined;
   readonly statLabel: string;
   readonly valuePerQuality: number;
+  readonly isAltQuality?: boolean | undefined;
   readonly source?: "worker" | "engine_lua" | "extra" | "builtin" | undefined;
 }
 
+const GEMLING_ALT_LABEL_SUFFIX = " [Gemling: Advanced Thaumaturgy]";
+
+function formatBreakpointLabel(statLabel: string, isAltQuality: boolean): string {
+  if (!isAltQuality) {
+    return statLabel;
+  }
+  return statLabel.includes("Advanced Thaumaturgy")
+    ? statLabel
+    : `${statLabel}${GEMLING_ALT_LABEL_SUFFIX}`;
+}
+
+/**
+ * Offline-only fallback table containing ONLY verified PoE2 0.5.5 regular inherent `qualityStats`
+ * fractional rules (zero Gemling Legionnaire `altQualityStats` such as Spark +0.2 proj or
+ * Galvanic Shards / Explosive Shot +0.1 crossbow bolts). Never used when `engine_lua` rules load.
+ */
 export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
-  { gemPattern: "spark", statLabel: "+1 Projectile", valuePerQuality: 0.2, source: "builtin" },
-  { gemPattern: "arc", statLabel: "+1 Chain", valuePerQuality: 0.1, source: "builtin" },
   {
-    gemPattern: "lightning arrow",
-    statLabel: "+1 Additional Beam",
+    gemPattern: "arc",
+    exactGemName: "Arc",
+    statId: "number_of_chains",
+    statLabel: "+1 Chain",
     valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
   {
     gemPattern: "galvanic shards",
-    statLabel: "+1 Bolt Loaded",
+    exactGemName: "Galvanic Shards",
+    statId: "base_number_of_projectiles",
+    statLabel: "+1 Projectile",
     valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "explosive shot",
-    statLabel: "+1 Bolt Loaded",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "tempest flurry",
-    statLabel: "+1 Max Combo Stage",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "ice strike",
-    statLabel: "+1% Base Crit / Shatter Step",
-    valuePerQuality: 0.05,
-    source: "builtin",
-  },
-  {
-    gemPattern: "bonestorm",
-    statLabel: "+1 Bone Projectile",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "ember fusillade",
-    statLabel: "+1 Ember Projectile",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "ball lightning",
-    statLabel: "+1 Additional Projectile",
-    valuePerQuality: 0.05,
-    source: "builtin",
-  },
-  {
-    gemPattern: "eye of winter",
-    statLabel: "+1 Final Shard",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "raise zombie",
-    statLabel: "+1 Maximum Zombie",
-    valuePerQuality: 0.05,
+    isAltQuality: false,
     source: "builtin",
   },
   {
     gemPattern: "raging spirits",
+    exactGemName: "Raging Spirits",
+    statId: "base_number_of_raging_spirits_allowed",
     statLabel: "+1 Maximum Raging Spirit",
     valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "skeletal",
-    statLabel: "-1% Spirit Reservation Step",
-    valuePerQuality: 0.5,
+    gemPattern: "herald of thunder",
+    exactGemName: "Herald of Thunder",
+    statId: "herald_of_thunder_storm_max_hits",
+    statLabel: "+1 Max Storm Hit",
+    valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "herald of",
-    statLabel: "+1 Integer Secondary Target/Step",
+    gemPattern: "arctic armour",
+    exactGemName: "Arctic Armour",
+    statId: "maximum_number_of_arctic_armour_stationary_stacks",
+    statLabel: "+1 Maximum Stationary Stack",
     valuePerQuality: 0.05,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "tempest flurry",
+    exactGemName: "Tempest Flurry",
+    statId: "melee_range_+",
+    statLabel: "+1 Melee Range (per 5% Q)",
+    valuePerQuality: 0.2,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "ball lightning",
+    exactGemName: "Ball Lightning",
+    statId: "active_skill_base_area_of_effect_radius",
+    statLabel: "+1 Base Area of Effect Radius (per 5% Q)",
+    valuePerQuality: 0.2,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "herald of ice",
+    exactGemName: "Herald of Ice",
+    statId: "active_skill_base_area_of_effect_radius",
+    statLabel: "+1 Base Area of Effect Radius (per 5% Q)",
+    valuePerQuality: 0.2,
+    isAltQuality: false,
     source: "builtin",
   },
   {
     gemPattern: "comet",
-    statLabel: "+1% Base Crit / Meteor Step",
-    valuePerQuality: 0.1,
+    exactGemName: "Comet",
+    statId: "base_spell_%_chance_to_echo",
+    statLabel: "+1% Spell Echo Chance (per 2% Q)",
+    valuePerQuality: 0.5,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "frost wall",
-    statLabel: "+1 Ice Crystal Segment",
-    valuePerQuality: 0.1,
+    gemPattern: "bonestorm",
+    exactGemName: "Bonestorm",
+    statId: "active_skill_cast_speed_+%_final",
+    statLabel: "+1% More Cast Speed (per 2% Q)",
+    valuePerQuality: 0.5,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "flameblast",
-    statLabel: "+1 Maximum Stage",
+    gemPattern: "ember fusillade",
+    exactGemName: "Ember Fusillade",
+    statId: "ember_fusillade_damage_+%_final_per_ember_fired",
+    statLabel: "+1% More Damage per Ember (per 10% Q)",
     valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
-  { gemPattern: "chain", statLabel: "+1 Chain", valuePerQuality: 0.05, source: "builtin" },
   {
-    gemPattern: "scattershot",
-    statLabel: "+1 Projectile Threshold",
-    valuePerQuality: 0.05,
+    gemPattern: "temporal chains",
+    exactGemName: "Temporal Chains",
+    statId: "curse_effect_+%",
+    statLabel: "+1% Curse Effect (per 2% Q)",
+    valuePerQuality: 0.5,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "barrage",
+    exactGemName: "Barrage",
+    statId: "empower_barrage_damage_-%_final_with_repeated_projectiles",
+    statLabel: "-1% Less Damage with Repeated Projectiles (per 4% Q)",
+    valuePerQuality: -0.25,
+    isAltQuality: false,
     source: "builtin",
   },
 ];
@@ -134,6 +163,8 @@ export interface QualityBreakpointJump {
   readonly statLabel: string;
   readonly statId?: string | undefined;
   readonly valuePerQuality: number;
+  readonly isAltQuality?: boolean | undefined;
+  readonly qualitySource?: "skill_inherent_quality" | "ascendancy_gemling_alt_quality" | undefined;
   readonly currentFloorValue: number;
   readonly jumps: ReadonlyArray<{
     readonly targetQuality: number;
@@ -157,6 +188,7 @@ export interface DetectQualityBreakpointsOptions {
   readonly extraRules?: readonly QualityBreakpointRule[] | undefined;
   readonly engineDir?: string | undefined;
   readonly targetTiers?: readonly number[] | undefined;
+  readonly useAltGemQualityStats?: boolean | undefined;
 }
 
 function normalizeGemLookupKey(raw: string): string {
@@ -188,8 +220,9 @@ export function qualityRulesFromGemRecords(
       exactGemName: rec.gemName,
       grantedEffectId: rec.grantedEffectId,
       statId: rec.stat,
-      statLabel: rec.statLabel || rec.stat,
+      statLabel: formatBreakpointLabel(rec.statLabel || rec.stat, rec.isAltQuality),
       valuePerQuality: rec.valuePerQuality,
+      isAltQuality: rec.isAltQuality,
       source: "engine_lua",
     });
   }
@@ -234,26 +267,38 @@ function resolveDynamicRulesForGem(
   skillId: string,
   index: DynamicRuleIndex,
 ): readonly QualityBreakpointRule[] {
+  const combined: QualityBreakpointRule[] = [];
+  const seen = new Set<string>();
+  const pushRule = (rule: QualityBreakpointRule): void => {
+    const key = `${rule.statId ?? rule.statLabel.toLowerCase()}:${rule.valuePerQuality}:${rule.isAltQuality === true ? "alt" : "std"}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    combined.push(rule);
+  };
+
   const effKey = skillId.trim().toLowerCase();
   if (effKey.length > 0) {
-    const byEff = index.byEffectId.get(effKey);
-    if (byEff !== undefined && byEff.length > 0) {
-      return byEff;
+    for (const r of index.byEffectId.get(effKey) ?? []) {
+      pushRule(r);
     }
   }
   const normName = normalizeGemLookupKey(gemName);
-  const byName = index.byExactName.get(normName);
-  if (byName !== undefined && byName.length > 0) {
-    return byName;
+  for (const r of index.byExactName.get(normName) ?? []) {
+    pushRule(r);
   }
+  if (combined.length > 0) {
+    return combined;
+  }
+
   const lowName = gemName.toLowerCase();
-  const matched: QualityBreakpointRule[] = [];
   for (const rule of index.patternRules) {
     if (lowName.includes(rule.gemPattern.toLowerCase())) {
-      matched.push(rule);
+      pushRule(rule);
     }
   }
-  return matched;
+  return combined;
 }
 
 export function detectQualityBreakpoints(
@@ -261,17 +306,21 @@ export function detectQualityBreakpoints(
   options: DetectQualityBreakpointsOptions = {},
 ): QualityBreakpointsAudit {
   const tiers = options.targetTiers ?? QUALITY_TARGET_TIERS;
+  const includeAltQuality = options.useAltGemQualityStats === true;
 
   let dynamicRules: readonly QualityBreakpointRule[] = [];
   let catalogSource: QualityBreakpointsAudit["catalogSource"] = "builtin_fallback";
 
   if (options.qualityRules !== undefined && options.qualityRules.length > 0) {
-    dynamicRules = options.qualityRules;
+    dynamicRules = options.qualityRules.filter((r) => includeAltQuality || r.isAltQuality !== true);
     catalogSource = "injected_dynamic";
   } else if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
     try {
       const store = getGameDataStore({ engineDir: options.engineDir });
-      const luaRecords = store.getGemQualityRules({ integerBreakpointsOnly: true });
+      const luaRecords = store.getGemQualityRules({
+        integerBreakpointsOnly: true,
+        includeAltQuality,
+      });
       const converted = qualityRulesFromGemRecords(luaRecords);
       if (converted.length > 0) {
         dynamicRules = converted;
@@ -283,7 +332,17 @@ export function detectQualityBreakpoints(
   }
 
   const dynamicIndex = buildDynamicRuleIndex(dynamicRules);
-  const fallbackRules = [...(options.extraRules ?? []), ...BUILTIN_INTEGER_QUALITY_RULES];
+  const filteredExtraRules = (options.extraRules ?? []).filter(
+    (r) => includeAltQuality || r.isAltQuality !== true,
+  );
+  // NEVER fall back to BUILTIN_INTEGER_QUALITY_RULES when authoritative engine_lua (or injected)
+  // dynamic rules are loaded — otherwise non-breakpoint skills (e.g. non-Gemling Spark) would get
+  // false breakpoint jumps from static fallback patterns.
+  const fallbackRules =
+    catalogSource === "builtin_fallback"
+      ? [...filteredExtraRules, ...BUILTIN_INTEGER_QUALITY_RULES]
+      : filteredExtraRules;
+  const fallbackIndex = buildDynamicRuleIndex(fallbackRules);
   const breakpoints: QualityBreakpointJump[] = [];
   let gemsInspected = 0;
 
@@ -318,12 +377,20 @@ export function detectQualityBreakpoints(
         statId?: string | undefined;
         statLabel: string;
         valuePerQuality: number;
+        isAltQuality: boolean;
       }> = [];
 
       for (const qs of workerStats) {
         const perQ = readFiniteNumber(qs, "perQuality", readFiniteNumber(qs, "valuePerQuality", 0));
         const rawStatId = readStringOr(qs, "statId") || readStringOr(qs, "stat");
-        const label = readStringOr(qs, "label") || rawStatId || "Quality Stat";
+        const isAlt = qs.isAltQuality === true;
+        if (isAlt && !includeAltQuality) {
+          continue;
+        }
+        const label = formatBreakpointLabel(
+          readStringOr(qs, "label") || rawStatId || "Quality Stat",
+          isAlt,
+        );
         if (rawStatId.startsWith("dummy_")) {
           continue;
         }
@@ -332,39 +399,38 @@ export function detectQualityBreakpoints(
             ...(rawStatId.length > 0 ? { statId: rawStatId } : {}),
             statLabel: label,
             valuePerQuality: perQ,
+            isAltQuality: isAlt,
           });
         }
       }
 
       if (matchedSpecs.length === 0 && dynamicRules.length > 0) {
         for (const rule of resolveDynamicRulesForGem(gemName, skillId, dynamicIndex)) {
+          const isAlt = rule.isAltQuality === true;
           matchedSpecs.push({
             ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
-            statLabel: rule.statLabel,
+            statLabel: formatBreakpointLabel(rule.statLabel, isAlt),
             valuePerQuality: rule.valuePerQuality,
+            isAltQuality: isAlt,
           });
         }
       }
 
-      if (matchedSpecs.length === 0) {
-        const low = gemName.toLowerCase();
-        for (const rule of fallbackRules) {
-          if (
-            isFractionalBreakpointValue(rule.valuePerQuality) &&
-            low.includes(rule.gemPattern.toLowerCase())
-          ) {
-            matchedSpecs.push({
-              ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
-              statLabel: rule.statLabel,
-              valuePerQuality: rule.valuePerQuality,
-            });
-          }
+      if (matchedSpecs.length === 0 && fallbackRules.length > 0) {
+        for (const rule of resolveDynamicRulesForGem(gemName, skillId, fallbackIndex)) {
+          const isAlt = rule.isAltQuality === true;
+          matchedSpecs.push({
+            ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
+            statLabel: formatBreakpointLabel(rule.statLabel, isAlt),
+            valuePerQuality: rule.valuePerQuality,
+            isAltQuality: isAlt,
+          });
         }
       }
 
       const seenSpec = new Set<string>();
       for (const spec of matchedSpecs) {
-        const dedupeKey = `${spec.statId ?? spec.statLabel.toLowerCase()}:${spec.valuePerQuality}`;
+        const dedupeKey = `${spec.statId ?? spec.statLabel.toLowerCase()}:${spec.valuePerQuality}:${spec.isAltQuality ? "alt" : "std"}`;
         if (seenSpec.has(dedupeKey)) {
           continue;
         }
@@ -403,6 +469,15 @@ export function detectQualityBreakpoints(
             statLabel: spec.statLabel,
             ...(spec.statId !== undefined ? { statId: spec.statId } : {}),
             valuePerQuality: spec.valuePerQuality,
+            ...(spec.isAltQuality
+              ? {
+                  isAltQuality: true,
+                  qualitySource: "ascendancy_gemling_alt_quality" as const,
+                }
+              : {
+                  isAltQuality: false,
+                  qualitySource: "skill_inherent_quality" as const,
+                }),
             currentFloorValue: curFloor,
             jumps,
             nextExactBreakpointQuality:

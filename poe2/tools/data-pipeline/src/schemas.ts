@@ -96,6 +96,7 @@ export const Pob2GemSchema = z.object({
   gameId: z.string().min(1),
   variantId: z.string().min(1),
   grantedEffectId: z.string().min(1),
+  additionalGrantedEffectIds: z.array(z.string().min(1)).optional(),
   gemKind: Pob2GemKindSchema,
   isSupport: z.boolean(),
   isLineage: z.boolean(),
@@ -108,6 +109,7 @@ export const Pob2GemSchema = z.object({
   reqInt: z.number().int().nonnegative(),
   spiritCost: z.number().int().nonnegative().optional(),
   qualityStats: z.array(Pob2SkillQualityStatSchema).optional(),
+  altQualityStats: z.array(Pob2SkillQualityStatSchema).optional(),
 });
 export type Pob2Gem = z.infer<typeof Pob2GemSchema>;
 

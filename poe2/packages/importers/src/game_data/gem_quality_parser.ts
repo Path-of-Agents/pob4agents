@@ -6,11 +6,46 @@ export interface ParsedGemLuaEntry {
   readonly name: string;
   readonly grantedEffectId: string;
   readonly secondaryGrantedEffectId?: string | undefined;
+  readonly additionalGrantedEffectIds?: readonly string[] | undefined;
   readonly isSupport: boolean;
   readonly isLineage: boolean;
   readonly gemType: string;
   readonly naturalMaxLevel: number;
   readonly tags?: readonly string[] | undefined;
+}
+
+export interface GemGrantedEffectCarrier {
+  readonly grantedEffectId: string;
+  readonly secondaryGrantedEffectId?: string | undefined;
+  readonly additionalGrantedEffectIds?: readonly string[] | undefined;
+}
+
+/**
+ * Returns deduplicated granted effect IDs for a gem in declaration order:
+ * primary `grantedEffectId`, optional `secondaryGrantedEffectId`, then `additionalGrantedEffectId1..N`.
+ */
+export function getGemGrantedEffectIds(gem: GemGrantedEffectCarrier): readonly string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushId = (raw: string | undefined): void => {
+    if (raw === undefined) {
+      return;
+    }
+    const id = raw.trim();
+    if (id.length === 0 || seen.has(id)) {
+      return;
+    }
+    seen.add(id);
+    out.push(id);
+  };
+  pushId(gem.grantedEffectId);
+  pushId(gem.secondaryGrantedEffectId);
+  if (gem.additionalGrantedEffectIds !== undefined) {
+    for (const id of gem.additionalGrantedEffectIds) {
+      pushId(id);
+    }
+  }
+  return out;
 }
 
 export interface GemQualityStatEntry {
@@ -38,6 +73,7 @@ export interface ParsedSkillQualityEntry {
   readonly support: boolean;
   readonly hidden: boolean;
   readonly qualityStats: readonly GemQualityStatEntry[];
+  readonly altQualityStats: readonly GemQualityStatEntry[];
   readonly description?: string | undefined;
   readonly castTime?: number | undefined;
   readonly critChance?: number | undefined;
@@ -108,6 +144,34 @@ function extractBraceBlock(source: string, field: string): string | null {
   return source.slice(openIdx + 1, closeIdx);
 }
 
+function matchAdditionalGrantedEffectIds(block: string): string[] {
+  const pairs: Array<{ readonly order: number; readonly id: string }> = [];
+  const re =
+    /(?:\[\s*"additionalGrantedEffectId(\d+)"\s*\]|\badditionalGrantedEffectId(\d+)\b)\s*=\s*"([^"]+)"/g;
+  let m = re.exec(block);
+  while (m !== null) {
+    const rawOrder = m[1] ?? m[2];
+    const id = m[3]?.trim() ?? "";
+    if (rawOrder !== undefined && id.length > 0) {
+      const order = Number.parseInt(rawOrder, 10);
+      if (Number.isInteger(order)) {
+        pairs.push({ order, id });
+      }
+    }
+    m = re.exec(block);
+  }
+  pairs.sort((a, b) => a.order - b.order);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const p of pairs) {
+    if (!seen.has(p.id)) {
+      seen.add(p.id);
+      out.push(p.id);
+    }
+  }
+  return out;
+}
+
 function parseQualityEntriesFromBlock(
   body: string | null,
   isAltQuality: boolean,
@@ -128,7 +192,7 @@ function parseQualityEntriesFromBlock(
     }
     const inner = body.slice(openIdx + 1, closeIdx);
     const m = /^\s*"([^"]+)"\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*\{([^}]*)\})?/.exec(inner);
-    if (m?.[1] !== undefined && m[2] !== undefined) {
+    if (m?.[1] !== undefined && m[2] !== undefined && !m[1].startsWith("dummy_")) {
       const valuePerQuality = Number(m[2]);
       if (Number.isFinite(valuePerQuality) && Math.abs(valuePerQuality) > 1e-9) {
         const statSetIndices: number[] = [];
@@ -190,6 +254,7 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
     const grantedEffectId = matchStringField(block, "grantedEffectId") ?? "";
     if (name.length > 0 && grantedEffectId.length > 0) {
       const secondaryGrantedEffectId = matchStringField(block, "secondaryGrantedEffectId");
+      const additionalGrantedEffectIds = matchAdditionalGrantedEffectIds(block);
       const gemType = matchStringField(block, "gemType") ?? "";
       const tagsBody = extractBraceBlock(block, "tags") ?? "";
       const isSupport =
@@ -221,6 +286,7 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
         name,
         grantedEffectId,
         ...(secondaryGrantedEffectId !== undefined ? { secondaryGrantedEffectId } : {}),
+        ...(additionalGrantedEffectIds.length > 0 ? { additionalGrantedEffectIds } : {}),
         isSupport,
         isLineage,
         gemType,
@@ -312,7 +378,6 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
       extractBraceBlock(block, "altQualityStats"),
       true,
     );
-    const combined = [...qEntries, ...altEntries];
     const description = matchStringField(block, "description");
     const castTime = matchNumberField(block, "castTime");
     const levelsBody = extractBraceBlock(block, "levels") ?? "";
@@ -353,7 +418,8 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
     const baseTypeName = matchStringField(block, "baseTypeName");
     const fromItem = matchBoolField(block, "fromItem") === true;
     if (
-      combined.length > 0 ||
+      qEntries.length > 0 ||
+      altEntries.length > 0 ||
       description !== undefined ||
       spiritReservation !== undefined ||
       skillTypes.length > 0 ||
@@ -366,7 +432,8 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
         ...(fromItem ? { fromItem: true } : {}),
         support: matchBoolField(block, "support") === true,
         hidden: matchBoolField(block, "hidden") === true,
-        qualityStats: combined,
+        qualityStats: qEntries,
+        altQualityStats: altEntries,
         ...(description !== undefined && description.length > 0 ? { description } : {}),
         ...(castTime !== undefined ? { castTime } : {}),
         ...(critChance !== undefined ? { critChance } : {}),
@@ -461,29 +528,20 @@ export function buildGemQualityRulesFromLua(
 
   if (gems.length > 0) {
     for (const gem of gems) {
-      const primary = skillById.get(gem.grantedEffectId);
-      if (primary !== undefined) {
+      for (const effectId of getGemGrantedEffectIds(gem)) {
+        const sk = skillById.get(effectId);
+        if (sk === undefined) {
+          continue;
+        }
+        const entries = includeAlt ? [...sk.qualityStats, ...sk.altQualityStats] : sk.qualityStats;
         pushRulesFor(
           gem.gemId,
           gem.name,
-          gem.grantedEffectId,
-          gem.isSupport || primary.support,
+          effectId,
+          gem.isSupport || sk.support,
           gem.isLineage,
-          primary.qualityStats,
+          entries,
         );
-      }
-      if (gem.secondaryGrantedEffectId !== undefined) {
-        const secondary = skillById.get(gem.secondaryGrantedEffectId);
-        if (secondary !== undefined) {
-          pushRulesFor(
-            gem.gemId,
-            gem.name,
-            gem.secondaryGrantedEffectId,
-            gem.isSupport || secondary.support,
-            gem.isLineage,
-            secondary.qualityStats,
-          );
-        }
       }
     }
   } else {
@@ -491,7 +549,8 @@ export function buildGemQualityRulesFromLua(
       if (sk.hidden) {
         continue;
       }
-      pushRulesFor(sk.skillId, sk.name, sk.skillId, sk.support, false, sk.qualityStats);
+      const entries = includeAlt ? [...sk.qualityStats, ...sk.altQualityStats] : sk.qualityStats;
+      pushRulesFor(sk.skillId, sk.name, sk.skillId, sk.support, false, entries);
     }
   }
 
