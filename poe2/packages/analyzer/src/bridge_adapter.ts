@@ -17,7 +17,7 @@ import {
   resolvePoe2BuildSource,
 } from "@pob4agents/importers";
 import { readXmlAttr } from "@pob4agents/importers/pure";
-import type { BridgeClient, EngineCaller } from "@pob4agents/lua-bridge";
+import type { EngineCaller, EngineClient } from "@pob4agents/lua-bridge";
 import type { BuildInfo } from "@pob4agents/schema";
 import type {
   ResolvedBuildSource as AnalyzerResolvedBuildSource,
@@ -356,7 +356,7 @@ export interface BridgeClientWorkerOptions {
  * without coupling to daemon HTTP or slot-persistence types.
  */
 export function createBridgeClientWorkerAdapter(
-  client: BridgeClient,
+  client: EngineClient,
   options: BridgeClientWorkerOptions = {},
 ): AnalyzerWorker {
   return {

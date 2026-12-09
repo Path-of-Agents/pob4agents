@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readBooleanOr, readStringOr } from "@pob4agents/core";
+import {
+  AppError,
+  type BridgeTransport,
+  GAME_ID,
+  readBooleanOr,
+  readStringOr,
+} from "@pob4agents/core";
 import {
   type ResOverrideScanResult,
   scanResOverrideLinesInItems,
@@ -226,13 +232,75 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   };
 }
 
+function isTsUnsupportedError(error: unknown): boolean {
+  return error instanceof AppError && error.code === "POE2-TS-ENGINE-UNSUPPORTED";
+}
+
+function buildResistsFromStatsPayload(
+  stats: Readonly<Record<string, unknown>>,
+): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const elem of ["Fire", "Cold", "Lightning", "Chaos"] as const) {
+    const finalVal = readFiniteNumber(stats, `${elem}Resist`, 0);
+    const overcap = readFiniteNumber(stats, `${elem}ResistOverCap`, 0);
+    const cap = readFiniteNumber(stats, `${elem}ResistMax`, 75);
+    out[elem] = {
+      final: finalVal,
+      total: overcap > 0 ? cap + overcap : finalVal,
+      cap,
+    };
+  }
+  return out;
+}
+
+async function fetchDeepAuditProbes(worker: AnalyzerWorker): Promise<{
+  readonly probe: Record<string, unknown>;
+  readonly dehydration: Record<string, unknown>;
+  readonly probeNotPorted: boolean;
+  readonly tsPartialWarnings: readonly string[];
+}> {
+  const tsPartialWarnings: string[] = [];
+  const allowTsPartial = worker.getCaps().deepAuditProbe === false;
+
+  let probe: Record<string, unknown>;
+  let probeNotPorted = false;
+  try {
+    probe = await worker.call("deep_audit_probe", {}, 45_000);
+  } catch (error) {
+    if (!allowTsPartial || !isTsUnsupportedError(error)) {
+      throw error;
+    }
+    probeNotPorted = true;
+    probe = {};
+    tsPartialWarnings.push(
+      "[ts-engine-partial] deep_audit_probe is not ported on the experimental TS engine; Lua-only deep probes are marked notPorted.",
+    );
+  }
+
+  let dehydration: Record<string, unknown>;
+  try {
+    dehydration = await worker.call("eval_honest_dehydration", {}, 45_000);
+  } catch (error) {
+    if (!allowTsPartial || !isTsUnsupportedError(error)) {
+      throw error;
+    }
+    dehydration = { notPorted: true, engine: "ts", method: "eval_honest_dehydration" };
+    tsPartialWarnings.push(
+      "[ts-engine-partial] eval_honest_dehydration is not ported on the experimental TS engine; 4-dim dehydration skipped.",
+    );
+  }
+
+  return { probe, dehydration, probeNotPorted, tsPartialWarnings };
+}
+
 export async function runDeepAudit(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DeepAuditOptions = {},
 ): Promise<DeepAuditResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const probe = await worker.call("deep_audit_probe", {}, 45_000);
-  const dehydration = await worker.call("eval_honest_dehydration", {}, 45_000);
+  const { probe, dehydration, probeNotPorted, tsPartialWarnings } =
+    await fetchDeepAuditProbes(worker);
+
   const {
     diag,
     itemsPayload,
@@ -250,7 +318,10 @@ export async function runDeepAudit(
       .map((d) => ({ slotName: d.slotName, itemName: d.itemName, rawText: d.rawText })),
   );
   const constantLifeFlask = detectConstantLifeFlaskSynergy(equippedItemDetails);
-  const resAudit = evaluateResistancesCapOvercap(readRecord(probe, "resists"), {
+  const rawResists = probeNotPorted
+    ? buildResistsFromStatsPayload(statsPayload)
+    : readRecord(probe, "resists");
+  const resAudit = evaluateResistancesCapOvercap(rawResists, {
     overcapTarget: options.overcapTarget ?? DEFAULT_OVERCAP_TARGET,
     chaosFloor: options.chaosFloor ?? 0,
   });
@@ -360,7 +431,11 @@ export async function runDeepAudit(
     { isWeGameImport, charLevel, target: options.target, configPayloadOk },
   );
 
-  const warnings: string[] = [...resOverride.warnings, ...redTextRun.cookbookWarnings];
+  const warnings: string[] = [
+    ...tsPartialWarnings,
+    ...resOverride.warnings,
+    ...redTextRun.cookbookWarnings,
+  ];
   if (!redTextRun.probeOk) {
     warnings.push(
       "[red-text-probe-degraded] red_text_probe failed; red-text gate cache skipped for this call.",
@@ -370,23 +445,32 @@ export async function runDeepAudit(
     warnings.push(incursionLimbs.lostOnDeathWarning);
   }
 
+  const unportedProbe = (section: string): Record<string, unknown> => ({
+    notPorted: true,
+    engine: "ts",
+    section,
+  });
   const basePayload = {
     ok: true as const,
     game: GAME_ID,
     redTextGate: unsupportedMods.gate,
     dehydration,
-    conversion: readRecord(probe, "conversion"),
+    conversion: probeNotPorted ? unportedProbe("conversion") : readRecord(probe, "conversion"),
     tabulateAttribution: readRecordArray(probe, "tabulateAttribution"),
-    armour: readRecord(probe, "armour"),
-    deflection: readRecord(probe, "deflection"),
-    block: readRecord(probe, "block"),
-    esChaosCi: readRecord(probe, "esChaosCi"),
-    pinnacleBuildup: readRecord(probe, "pinnacleBuildup"),
+    armour: probeNotPorted ? unportedProbe("armour") : readRecord(probe, "armour"),
+    deflection: probeNotPorted ? unportedProbe("deflection") : readRecord(probe, "deflection"),
+    block: probeNotPorted ? unportedProbe("block") : readRecord(probe, "block"),
+    esChaosCi: probeNotPorted ? unportedProbe("esChaosCi") : readRecord(probe, "esChaosCi"),
+    pinnacleBuildup: probeNotPorted
+      ? unportedProbe("pinnacleBuildup")
+      : readRecord(probe, "pinnacleBuildup"),
     crossbow: readOptionalRecord(probe, "crossbow") ?? null,
-    spirit: readRecord(probe, "spirit"),
-    charmBloat: readRecord(probe, "charmBloat"),
-    bondedRunes: readRecord(probe, "bondedRunes"),
-    weaponSetSwapAudit: readRecord(probe, "weaponSetSwapAudit"),
+    spirit: probeNotPorted ? unportedProbe("spirit") : readRecord(probe, "spirit"),
+    charmBloat: probeNotPorted ? unportedProbe("charmBloat") : readRecord(probe, "charmBloat"),
+    bondedRunes: probeNotPorted ? unportedProbe("bondedRunes") : readRecord(probe, "bondedRunes"),
+    weaponSetSwapAudit: probeNotPorted
+      ? unportedProbe("weaponSetSwapAudit")
+      : readRecord(probe, "weaponSetSwapAudit"),
     resistances: resAudit,
     resOverride,
     unsupportedMods,

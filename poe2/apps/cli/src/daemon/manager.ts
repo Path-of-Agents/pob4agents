@@ -10,10 +10,16 @@ import {
   POB2_ENV_KEYS,
 } from "@pob4agents/core";
 import {
-  type BridgeClient,
   BridgePool,
+  type EngineBackendKind,
+  type EngineClient,
   isValidEngineDir,
+  loadTsEngineRuntime,
   normalizeSlotName,
+  resolveEngineBackend,
+  resolveTsEngineConfig,
+  TsEngineClient,
+  type TsEngineRuntime,
 } from "@pob4agents/lua-bridge";
 import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob4agents/schema";
 import { getActiveLang, resolveEngineRoot } from "@pob4agents/updater";
@@ -67,11 +73,13 @@ export class DaemonManager implements DaemonRpcHost {
   readonly idleTimeoutSec: number;
   readonly disableGlobalIdle: boolean;
   readonly offline: boolean;
+  readonly engineBackend: EngineBackendKind;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
   private readonly platform: NodeJS.Platform;
   private readonly slots = new Map<string, DaemonSlotRecord>();
   private readonly customHandlers = new Map<DaemonRpcAction, DaemonRpcHandler>();
   private readonly bridgePool: BridgePool | null;
+  private sharedTsRuntimePromise: Promise<TsEngineRuntime> | null = null;
   private readonly prewarmTasks = new Map<string, Promise<void>>();
   private readonly cpuPool: CpuWorkerPool;
   private readonly warmMainWorker: boolean;
@@ -104,16 +112,34 @@ export class DaemonManager implements DaemonRpcHost {
     this.ensureSlotRecord("compare");
     restoreSlotsFromRecoveryFile(this.runtimeDir, this.slots);
 
-    const engineReady =
-      options.bridgeClientFactory !== undefined ||
-      isValidEngineDir(this.engineDir, { env: this.env, platform: this.platform });
+    this.engineBackend = resolveEngineBackend(this.env);
+    const activeLang = getActiveLang(this.runtimeDir, this.env).lang;
 
     if (options.bridgeClientFactory !== undefined) {
       this.bridgePool = new BridgePool({
         clientFactory: options.bridgeClientFactory,
         initialSlots: ["main"],
       });
-    } else if (engineReady) {
+    } else if (this.engineBackend === "ts") {
+      const tsConfig = resolveTsEngineConfig({ env: this.env });
+      const getSharedTsRuntime = (): Promise<TsEngineRuntime> => {
+        if (this.sharedTsRuntimePromise === null) {
+          this.sharedTsRuntimePromise = loadTsEngineRuntime(tsConfig);
+        }
+        return this.sharedTsRuntimePromise;
+      };
+      this.bridgePool = new BridgePool({
+        clientFactory: (slotName: string) =>
+          new TsEngineClient({
+            slotName,
+            config: tsConfig,
+            runtimeProvider: getSharedTsRuntime,
+            env: this.env,
+            lang: activeLang,
+          }),
+        initialSlots: ["main"],
+      });
+    } else if (isValidEngineDir(this.engineDir, { env: this.env, platform: this.platform })) {
       this.bridgePool = new BridgePool({
         clientOptions: {
           engineDir: this.engineDir,
@@ -123,7 +149,7 @@ export class DaemonManager implements DaemonRpcHost {
           dataDir: this.dataDir,
           env: this.env,
           platform: this.platform,
-          lang: getActiveLang(this.runtimeDir, this.env).lang,
+          lang: activeLang,
         },
         initialSlots: ["main"],
       });
@@ -179,7 +205,7 @@ export class DaemonManager implements DaemonRpcHost {
   getSlotRecord(rawSlot?: string | null): DaemonSlotRecord {
     return this.ensureSlotRecord(rawSlot);
   }
-  async ensureSlotRehydrated(rawSlot: string, client: BridgeClient): Promise<void> {
+  async ensureSlotRehydrated(rawSlot: string, client: EngineClient): Promise<void> {
     await rehydrateSlotClientIfNeeded(this.slots.get(normalizeSlotName(rawSlot)), client);
   }
   persistSlotsRecovery(): void {
@@ -349,6 +375,7 @@ export class DaemonManager implements DaemonRpcHost {
       uptimeSec: Number(((nowMs - this.startedMs) / 1000).toFixed(1)),
       idleSec: Number(((nowMs - this.lastActiveMs) / 1000).toFixed(1)),
       engineAvailable: this.bridgePool !== null,
+      engineBackend: this.engineBackend,
       main: slotsStatus.main ?? this.buildSlotStatus("main"),
       compare: slotsStatus.compare ?? this.buildSlotStatus("compare"),
       slots: slotsStatus,
@@ -432,6 +459,13 @@ export class DaemonManager implements DaemonRpcHost {
     removeDaemonStateIfOwned(this.runtimeDir, process.pid);
     if (this.bridgePool !== null) {
       await this.bridgePool.closeAll();
+    }
+    if (this.sharedTsRuntimePromise !== null) {
+      const rt = await this.sharedTsRuntimePromise.catch(() => null);
+      this.sharedTsRuntimePromise = null;
+      if (rt !== null) {
+        await rt.close().catch(() => undefined);
+      }
     }
     if (this.prewarmTasks.size > 0) {
       await Promise.allSettled([...this.prewarmTasks.values()]);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type http from "node:http";
-import type { BridgeClient, BridgeClientFactory, BridgePool } from "@pob4agents/lua-bridge";
+import type { BridgeClientFactory, BridgePool, EngineClient } from "@pob4agents/lua-bridge";
 import type { DaemonRpcAction, DaemonStateFile, RedTextGateSummary } from "@pob4agents/schema";
 import type { CpuWorkerPool, CpuWorkerPoolOptions } from "../workers/cpu_pool.js";
 import type { WorkerInitData } from "../workers/cpu_worker_protocol.js";
@@ -104,7 +104,7 @@ export interface DaemonRpcHost {
   hasLoadedSlot(rawSlot?: string | null): boolean;
   requireLoadedSlot(rawSlot?: string | null): DaemonSlotRecord;
   getSlotRecord(rawSlot?: string | null): DaemonSlotRecord;
-  ensureSlotRehydrated(rawSlot: string, client: BridgeClient): Promise<void>;
+  ensureSlotRehydrated(rawSlot: string, client: EngineClient): Promise<void>;
   persistSlotsRecovery(): void;
   loadIntoSlot(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
   runBridgeRpc(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;

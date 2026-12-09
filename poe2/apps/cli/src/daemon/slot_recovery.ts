@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isRecord } from "@pob4agents/core";
-import type { BridgeClient } from "@pob4agents/lua-bridge";
+import type { EngineClient } from "@pob4agents/lua-bridge";
 import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "@pob4agents/updater";
 import type { DaemonSlotRecord } from "./types.js";
 
@@ -129,7 +129,7 @@ export function restoreSlotsFromRecoveryFile(
 
 export function buildSlotStatusSnapshot(
   rec: DaemonSlotRecord,
-  client: BridgeClient | undefined,
+  client: EngineClient | undefined,
 ): Record<string, unknown> {
   const alive = client?.isAlive() ?? false;
   const hasLoadedBuild = rec.committedCode !== null || client?.hasLoadedBuild === true;
@@ -157,7 +157,7 @@ export function buildSlotStatusSnapshot(
 
 export async function rehydrateSlotClientIfNeeded(
   rec: DaemonSlotRecord | undefined,
-  client: BridgeClient,
+  client: EngineClient,
 ): Promise<void> {
   if (rec === undefined || rec.pendingRehydrate !== true || rec.committedCode === null) {
     return;

@@ -25,8 +25,8 @@ import {
 } from "@pob4agents/core";
 import { isWeGameShareUrl } from "@pob4agents/importers";
 import {
-  type BridgeClient,
   type BridgePool,
+  type EngineClient,
   normalizeSlotName,
   peekHistory,
   pushUndoEntry,
@@ -175,7 +175,7 @@ export async function executeDaemonSlotUndoRedo(
   );
   // Runs under the slot lock, and the stacks move only after the engine has
   // accepted the restored build, so a failed import leaves history intact.
-  const apply = async (client: BridgeClient | null): Promise<Record<string, unknown>> => {
+  const apply = async (client: EngineClient | null): Promise<Record<string, unknown>> => {
     const rec = host.requireLoadedSlot(target);
     const nextEntry = peekHistory(rec, direction);
     if (nextEntry === undefined) {

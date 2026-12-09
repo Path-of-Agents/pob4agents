@@ -4,7 +4,7 @@ import {
   createBridgeClientWorkerAdapter,
   type SlotHistoryAdapter,
 } from "@pob4agents/analyzer";
-import { type BridgeClient, pushUndoEntry } from "@pob4agents/lua-bridge";
+import { type EngineClient, pushUndoEntry } from "@pob4agents/lua-bridge";
 import type { DaemonSlotRecord, SlotSnapshotEntry } from "../types.js";
 
 /**
@@ -71,7 +71,7 @@ export function createSlotHistoryBridge(
 }
 
 export function wrapBridgeClientAsAnalyzerWorker(
-  client: BridgeClient,
+  client: EngineClient,
   rec: DaemonSlotRecord,
   engineDir: string,
   onMutated?: () => void,
