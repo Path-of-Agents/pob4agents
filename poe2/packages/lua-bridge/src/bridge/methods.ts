@@ -123,6 +123,31 @@ export type EngineMethodParams = {
   eval_honest_dehydration: NoParams;
   get_spirit_breakdown: NoParams;
   red_text_probe: NoParams;
+
+  // Experimental TS engine native passthrough methods
+  close_build: NoParams;
+  ts_evaluate: {
+    readonly mode?: "MAIN" | "CALCS" | undefined;
+    readonly stage?: "perform" | "final" | undefined;
+    readonly breakdowns?: boolean | undefined;
+    readonly modQueries?: ReadonlyArray<Readonly<Record<string, unknown>>> | undefined;
+    readonly partial?: boolean | undefined;
+    readonly mainSkill?:
+      | {
+          readonly group: number;
+          readonly skill?: number | undefined;
+          readonly part?: number | undefined;
+        }
+      | undefined;
+  };
+  ts_diff: {
+    readonly targetCode?: string | undefined;
+    readonly targetXml?: string | undefined;
+    readonly keys?: readonly string[] | undefined;
+  };
+  ts_apply_edits: {
+    readonly edits: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  };
 };
 
 export type EngineMethod = keyof EngineMethodParams;

@@ -5,7 +5,6 @@ import {
   type BridgeHealth,
   type BridgeRequest,
   type BridgeResponse,
-  type BridgeTransport,
   EXIT_CODES,
   err,
   isRecord,
@@ -17,6 +16,7 @@ import {
 import { buildEngineLaunchSpec, type EngineLaunchSpec } from "../engine_command.js";
 import { BuildStateTracker } from "./build_state.js";
 import { type EngineCaps, parseEngineCaps } from "./caps.js";
+import type { EngineClient } from "./engine_client.js";
 import type { EngineCall, EngineMethod, EngineMethodParams } from "./methods.js";
 import {
   type BatchCallItem,
@@ -42,7 +42,7 @@ export type {
   BridgeClientOptions,
 } from "./protocol.js";
 
-export class BridgeClient implements BridgeTransport {
+export class BridgeClient implements EngineClient {
   readonly slotName: string;
   private readonly options: BridgeClientOptions;
   private readonly startupTimeoutMs: number;

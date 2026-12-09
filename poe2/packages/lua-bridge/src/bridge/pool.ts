@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 import { BridgeClient, type BridgeClientOptions } from "./client.js";
+import type { EngineClient } from "./engine_client.js";
 
 const SLOT_NAME_RE = /^[a-zA-Z0-9._-]{1,48}$/;
 
@@ -65,7 +66,7 @@ export class AsyncMutex {
   }
 }
 
-export type BridgeClientFactory = (slotName: string) => BridgeClient;
+export type BridgeClientFactory = (slotName: string) => EngineClient;
 
 export interface BridgePoolOptions {
   readonly clientFactory?: BridgeClientFactory | undefined;
@@ -76,20 +77,20 @@ export interface BridgePoolOptions {
 
 export interface PooledWorkerLease {
   readonly workerId: string;
-  readonly client: BridgeClient;
+  readonly client: EngineClient;
   release(): void;
 }
 
 interface PoolWorkerEntry {
   readonly workerId: string;
-  readonly client: BridgeClient;
+  readonly client: EngineClient;
   busy: boolean;
 }
 
 export class BridgePool {
   private readonly factory: BridgeClientFactory;
   private readonly maxWorkers: number;
-  private readonly namedSlots = new Map<string, BridgeClient>();
+  private readonly namedSlots = new Map<string, EngineClient>();
   private readonly slotMutexes = new Map<string, AsyncMutex>();
   private readonly poolWorkers: PoolWorkerEntry[] = [];
   private readonly poolWaiters: Array<(entry: PoolWorkerEntry) => void> = [];
@@ -155,7 +156,7 @@ export class BridgePool {
     return mutex;
   }
 
-  getSlot(slot = "main"): BridgeClient {
+  getSlot(slot = "main"): EngineClient {
     this.assertOpen();
     const norm = normalizeSlotName(slot);
     let client = this.namedSlots.get(norm);
@@ -206,7 +207,7 @@ export class BridgePool {
     }
   }
 
-  async runOnSlot<T>(slot: string, fn: (client: BridgeClient) => Promise<T>): Promise<T> {
+  async runOnSlot<T>(slot: string, fn: (client: EngineClient) => Promise<T>): Promise<T> {
     this.assertOpen();
     // No await between this check and taking the slot mutex below.
     while (this.exclusive !== null) {
@@ -223,7 +224,7 @@ export class BridgePool {
   async runOnDualSlots<T>(
     slotA: string,
     slotB: string,
-    fn: (clientA: BridgeClient, clientB: BridgeClient) => Promise<T>,
+    fn: (clientA: EngineClient, clientB: EngineClient) => Promise<T>,
   ): Promise<T> {
     this.assertOpen();
     while (this.exclusive !== null) {
@@ -296,7 +297,7 @@ export class BridgePool {
     };
   }
 
-  async withPoolWorker<T>(fn: (client: BridgeClient) => Promise<T>): Promise<T> {
+  async withPoolWorker<T>(fn: (client: EngineClient) => Promise<T>): Promise<T> {
     const lease = await this.acquireWorker();
     try {
       return await fn(lease.client);

@@ -7,6 +7,7 @@ export {
   type BridgeChildSpawner,
   BridgeClient,
 } from "./bridge/client.js";
+export type { EngineBackendKind, EngineClient } from "./bridge/engine_client.js";
 export type {
   EngineCall,
   EngineCaller,
@@ -30,6 +31,10 @@ export {
   resolvePinnedLuajitBinary,
   stripSessionSecretsFromEnv,
 } from "./engine_command.js";
+export {
+  type CreateEngineClientOptions,
+  createEngineClient,
+} from "./engine_factory.js";
 export {
   BridgeContractError,
   detectDroppedItemsAgainstLoaded,
@@ -91,6 +96,23 @@ export {
   type RespecCostEstimate,
   type TreeNodeMeta,
 } from "./tree/runtime.js";
+export {
+  TsEngineClient,
+  type TsEngineClientOptions,
+} from "./ts_engine/client.js";
+export {
+  resolveEngineBackend,
+  resolveTsEngineConfig,
+  type TsDataSourceKind,
+  type TsEngineConfig,
+} from "./ts_engine/config.js";
+export {
+  createFilesystemSnapshotSource,
+  loadTsEngineRuntime,
+  makeTsUnsupportedError,
+  type TsEngineRuntime,
+  UNSUPPORTED_METHOD_REASONS,
+} from "./ts_engine/protocol.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";
 export { runLuaHostCli } from "./win/lua_host.js";
 export {

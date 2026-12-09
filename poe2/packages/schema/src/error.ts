@@ -52,6 +52,7 @@ export const ERROR_CODES = [
   "POE2-MEMORY-INVALID",
   "POE2-EXPECT-MISMATCH",
   "POE2-ABLATE-INCOMPLETE",
+  "POE2-TS-ENGINE-UNSUPPORTED",
 ] as const;
 
 export const ErrorCodeSchema = z.enum(ERROR_CODES);
