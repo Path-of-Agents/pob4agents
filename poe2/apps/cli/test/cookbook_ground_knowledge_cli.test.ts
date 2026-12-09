@@ -95,14 +95,24 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     assert.ok(
       slamParsed.cookbookEntries.some((e) => e.slug === "surpassing-slam-aftershocks-unsimulated"),
     );
+
+    for (const q of ["hollow form", "shield wall", "虚空魅影", "盾墙"]) {
+      const hfRes = await captureCli(["ground", q, "--json"], { env, runtimeDir });
+      assert.equal(hfRes.code, 0, hfRes.stderr);
+      const hfParsed = GroundCookbookJsonSchema.parse(JSON.parse(hfRes.stdout));
+      assert.ok(
+        hfParsed.cookbookEntries.some((e) => e.slug === "hollow-form-shield-wall-mainhand-aps"),
+        `Expected pob2 ground '${q}' to hit hollow-form-shield-wall-mainhand-aps`,
+      );
+    }
   });
 
   it("reports Cookbook evidence tiers and stale counts in `pob2 knowledge status/audit/show`", async () => {
     const statusJson = await captureCli(["knowledge", "status", "--json"], { env, runtimeDir });
     assert.equal(statusJson.code, 0, statusJson.stderr);
     const statusParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(statusJson.stdout));
-    assert.equal(statusParsed.cookbook.active, 12);
-    assert.equal(statusParsed.cookbook.byEvidenceTier.engine_verified, 9);
+    assert.equal(statusParsed.cookbook.active, 13);
+    assert.equal(statusParsed.cookbook.byEvidenceTier.engine_verified, 10);
     assert.equal(statusParsed.cookbook.byEvidenceTier.empirical_verified, 3);
 
     const statusText = await captureCli(["knowledge", "status"], { env, runtimeDir });
@@ -115,7 +125,7 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     });
     assert.equal(auditStale.code, 0, auditStale.stderr);
     const auditParsed = KnowledgeAuditCookbookSchema.parse(JSON.parse(auditStale.stdout));
-    assert.equal(auditParsed.cookbook.staleByPatch, 11);
+    assert.equal(auditParsed.cookbook.staleByPatch, 12);
     assert.equal(
       auditParsed.cookbook.staleSlugs.includes("surpassing-slam-aftershocks-unsimulated"),
       false,

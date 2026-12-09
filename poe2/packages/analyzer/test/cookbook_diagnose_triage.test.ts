@@ -729,4 +729,111 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
       ),
     );
   });
+
+  it("gates Martial Artist Hollow Form + Shield Wall while avoiding false positives on plain Shield Wall builds", () => {
+    // 1. Plain Shield Wall build (Warrior/Titan without Hollow Form or Martial Artist): zero cookbook_gate or note.
+    const plainShieldWall = triageRedTextWithCookbook(
+      { activeWeaponSet: 1, canUseBonded: false, ascendClassName: "Titan" },
+      {
+        enginePatch: "0.5.5",
+        skillGroups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [
+              { name: "Shield Wall", enabled: true, isSupport: false },
+              { name: "Earthquake", enabled: true, isSupport: false },
+            ],
+          },
+        ],
+      },
+    );
+    assert.equal(plainShieldWall.audit.gate.required, false);
+    assert.equal(
+      plainShieldWall.audit.coreSuspects.some(
+        (e) => e.cookbookSlug === "hollow-form-shield-wall-mainhand-aps",
+      ),
+      false,
+    );
+    assert.equal(
+      plainShieldWall.cookbookNotes.some((n) => n.slug === "hollow-form-shield-wall-mainhand-aps"),
+      false,
+    );
+
+    // 2. Martial Artist + Hollow Form without Shield Wall: zero false positive.
+    const martialArtistNoSw = triageRedTextWithCookbook(
+      { activeWeaponSet: 1, canUseBonded: false, ascendClassName: "Martial Artist" },
+      {
+        enginePatch: "0.5.5",
+        allocatedPassives: ["Hollow Form Technique"],
+        skillGroups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [{ name: "Hollow Form", enabled: true, isSupport: false }],
+          },
+        ],
+      },
+    );
+    assert.equal(martialArtistNoSw.audit.gate.required, false);
+    assert.equal(
+      martialArtistNoSw.cookbookNotes.some(
+        (n) => n.slug === "hollow-form-shield-wall-mainhand-aps",
+      ),
+      false,
+    );
+
+    // 3. Martial Artist + Hollow Form + Shield Wall under 0.5.5 -> triggers cookbook_gate.
+    const hollowFormSw055 = triageRedTextWithCookbook(
+      { activeWeaponSet: 1, canUseBonded: false, ascendClassName: "Martial Artist" },
+      {
+        enginePatch: "0.5.5",
+        allocatedPassives: ["Hollow Form Technique"],
+        skillGroups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [
+              { name: "Hollow Form", enabled: true, isSupport: false },
+              { name: "Shield Wall", enabled: true, isSupport: false },
+              { name: "Earthquake", enabled: true, isSupport: false },
+            ],
+          },
+        ],
+      },
+    );
+    assert.equal(hollowFormSw055.audit.gate.required, true);
+    const hfGate = hollowFormSw055.audit.coreSuspects.find(
+      (e) =>
+        e.kind === "cookbook_gate" && e.cookbookSlug === "hollow-form-shield-wall-mainhand-aps",
+    );
+    assert.ok(hfGate !== undefined);
+    assert.ok((hfGate.gateQuestionZh ?? "").includes("虚空魅影"));
+
+    // 4. Same build under 1.0.0 -> auto-downgrades from cookbook_gate to stale cookbookNotes.
+    const hollowFormSw100 = triageRedTextWithCookbook(
+      { activeWeaponSet: 1, canUseBonded: false, ascendClassName: "Martial Artist" },
+      {
+        enginePatch: "1.0.0",
+        allocatedPassives: ["Hollow Form Technique"],
+        skillGroups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [
+              { name: "Hollow Form", enabled: true, isSupport: false },
+              { name: "Shield Wall", enabled: true, isSupport: false },
+            ],
+          },
+        ],
+      },
+    );
+    assert.equal(hollowFormSw100.audit.gate.required, false);
+    const hfStale = hollowFormSw100.cookbookNotes.find(
+      (n) => n.slug === "hollow-form-shield-wall-mainhand-aps",
+    );
+    assert.ok(hfStale !== undefined);
+    assert.equal(hfStale.stale, true);
+    assert.equal(hfStale.downgradedFromGate, true);
+  });
 });

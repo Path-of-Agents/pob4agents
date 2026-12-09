@@ -165,9 +165,9 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
       return;
     }
     const bundle = parsed.data;
-    assert.equal(bundle.entries.length, 12);
-    assert.equal(bundle.counts.active, 12);
-    assert.equal(bundle.entries.filter((e) => e.severity === "gate").length, 4);
+    assert.equal(bundle.entries.length, 13);
+    assert.equal(bundle.counts.active, 13);
+    assert.equal(bundle.entries.filter((e) => e.severity === "gate").length, 5);
     assert.equal(bundle.entries.filter((e) => e.severity === "advisory").length, 8);
     const rawBundleText = JSON.stringify(bundle).toLowerCase();
     assert.equal(rawBundleText.includes("undying hate"), false);
@@ -232,11 +232,71 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
     assert.ok(slamNote !== undefined);
     assert.equal(slamNote.stale, false);
 
+    // Hollow Form + Shield Wall uses all_of (Shield Wall skill AND Hollow Form Technique / Martial Artist passive):
+    // triggers gate under 0.5.5, downgrades under 1.0.0, and avoids false positives on plain Shield Wall or non-SW Martial Artist.
+    const hfSwHit055 = matchCookbookForBuild(
+      bundle,
+      { skills: ["Hollow Form", "Shield Wall"], items: [], passives: ["Hollow Form Technique"] },
+      { enginePatch: "0.5.5" },
+    );
+    assert.ok(
+      hfSwHit055.gates.some((g) => g.entry.slug === "hollow-form-shield-wall-mainhand-aps"),
+      "Expected Hollow Form + Shield Wall to match gate under 0.5.5",
+    );
+    const hfSwHit100 = matchCookbookForBuild(
+      bundle,
+      { skills: ["盾墙"], items: [], passives: ["武圣"] },
+      { enginePatch: "1.0.0" },
+    );
+    assert.equal(hfSwHit100.gates.length, 0);
+    const hfSwDowngraded = hfSwHit100.notes.find(
+      (n) => n.slug === "hollow-form-shield-wall-mainhand-aps",
+    );
+    assert.ok(hfSwDowngraded !== undefined);
+    assert.equal(hfSwDowngraded.stale, true);
+    assert.equal(hfSwDowngraded.downgradedFromGate, true);
+
+    const plainSwOnly = matchCookbookForBuild(
+      bundle,
+      { skills: ["Shield Wall", "Earthquake"], items: [], passives: ["Titan"] },
+      { enginePatch: "0.5.5" },
+    );
+    assert.equal(
+      plainSwOnly.gates.some((g) => g.entry.slug === "hollow-form-shield-wall-mainhand-aps"),
+      false,
+      "Plain Shield Wall build without Hollow Form / Martial Artist must NOT trigger hollow-form-shield-wall-mainhand-aps gate",
+    );
+    assert.equal(
+      plainSwOnly.notes.some((n) => n.slug === "hollow-form-shield-wall-mainhand-aps"),
+      false,
+    );
+
+    const martialArtistNoSw = matchCookbookForBuild(
+      bundle,
+      {
+        skills: ["Hollow Form", "Ice Strike"],
+        items: [],
+        passives: ["Martial Artist", "Hollow Form Technique"],
+      },
+      { enginePatch: "0.5.5" },
+    );
+    assert.equal(
+      martialArtistNoSw.gates.some((g) => g.entry.slug === "hollow-form-shield-wall-mainhand-aps"),
+      false,
+    );
+
     // EN and ZH grounding queries hit the new exemplars cleanly.
     const groundCases: ReadonlyArray<readonly [string, string]> = [
       ["Rampage", "rampage-stomp-cadence-speed-scaling"],
       ["风雷钟", "tempest-bell-shockwave-and-ailment-extra"],
       ["余震溢出", "surpassing-slam-aftershocks-unsimulated"],
+      ["hollow form", "hollow-form-shield-wall-mainhand-aps"],
+      ["shield wall", "hollow-form-shield-wall-mainhand-aps"],
+      ["虚空魅影", "hollow-form-shield-wall-mainhand-aps"],
+      ["盾墙", "hollow-form-shield-wall-mainhand-aps"],
+      ["武圣", "hollow-form-shield-wall-mainhand-aps"],
+      ["Martial Artist", "hollow-form-shield-wall-mainhand-aps"],
+      ["NonWeaponAttack", "hollow-form-shield-wall-mainhand-aps"],
     ];
     for (const [query, expectedSlug] of groundCases) {
       const res = groundQuery(query, { limit: 5 });
