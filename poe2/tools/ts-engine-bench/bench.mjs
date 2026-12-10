@@ -15,6 +15,14 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const POE2_ROOT = path.resolve(HERE, "..", "..");
 
+function requireFlagValue(argv, index, flag) {
+  const next = argv[index + 1];
+  if (next === undefined || next.startsWith("--")) {
+    throw new Error(`Option '${flag}' requires a value.`);
+  }
+  return next;
+}
+
 function parseCliArgs(argv) {
   const opts = {
     tsEntry: process.env.POB2_TS_ENGINE_ENTRY,
@@ -31,38 +39,44 @@ function parseCliArgs(argv) {
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    const next = argv[i + 1];
-    if (arg === "--ts-entry" && next) {
-      opts.tsEntry = next;
+    if (arg === "--ts-entry") {
+      opts.tsEntry = requireFlagValue(argv, i, arg);
       i += 1;
-    } else if (arg === "--snapshots-dir" && next) {
-      opts.snapshotsDir = next;
+    } else if (arg === "--snapshots-dir") {
+      opts.snapshotsDir = requireFlagValue(argv, i, arg);
       i += 1;
-    } else if (arg === "--db-path" && next) {
-      opts.dbPath = next;
+    } else if (arg === "--db-path") {
+      opts.dbPath = requireFlagValue(argv, i, arg);
       i += 1;
-    } else if (arg === "--db-entry" && next) {
-      opts.dbEntry = next;
+    } else if (arg === "--db-entry") {
+      opts.dbEntry = requireFlagValue(argv, i, arg);
       i += 1;
-    } else if (arg === "--lua-engine-dir" && next) {
-      opts.luaEngineDir = next;
+    } else if (arg === "--lua-engine-dir") {
+      opts.luaEngineDir = requireFlagValue(argv, i, arg);
       i += 1;
-    } else if (arg === "--builds-dir" && next) {
-      opts.buildsDir = next;
+    } else if (arg === "--builds-dir") {
+      opts.buildsDir = requireFlagValue(argv, i, arg);
       i += 1;
-    } else if (arg === "--build" && next) {
-      opts.buildFiles.push(next);
+    } else if (arg === "--build") {
+      opts.buildFiles.push(requireFlagValue(argv, i, arg));
       i += 1;
-    } else if (arg === "--hot-runs" && next) {
-      opts.hotRuns = Math.max(1, Number.parseInt(next, 10) || 5);
+    } else if (arg === "--hot-runs") {
+      const raw = requireFlagValue(argv, i, arg);
+      const parsed = Number.parseInt(raw, 10);
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(parsed) || parsed < 1) {
+        throw new Error(`Option '--hot-runs' must be a positive integer, got '${raw}'.`);
+      }
+      opts.hotRuns = parsed;
       i += 1;
     } else if (arg === "--compare-beyond-upstream") {
       opts.compareBeyondUpstream = true;
     } else if (arg === "--skip-lua") {
       opts.skipLua = true;
-    } else if (arg === "--out" && next) {
-      opts.outPath = next;
+    } else if (arg === "--out") {
+      opts.outPath = requireFlagValue(argv, i, arg);
       i += 1;
+    } else {
+      throw new Error(`Unknown CLI argument '${arg}'.`);
     }
   }
   return opts;
@@ -88,7 +102,8 @@ async function runSingleEnginePass(client, code, hotRuns, withNodePower, isTs) {
   const statsRes = await client.call("get_stats", {});
   const tFirstEval = performance.now();
 
-  const hotTimes = [];
+  // Repeated evaluate on the same immutable handle hits @pob2/engine's internal WeakMap cache.
+  const memoizedHotTimes = [];
   for (let i = 0; i < hotRuns; i += 1) {
     const t0 = performance.now();
     if (isTs) {
@@ -101,18 +116,20 @@ async function runSingleEnginePass(client, code, hotRuns, withNodePower, isTs) {
     } else {
       await client.call("get_stats", {});
     }
-    hotTimes.push(performance.now() - t0);
+    memoizedHotTimes.push(performance.now() - t0);
   }
-  hotTimes.sort((a, b) => a - b);
+  memoizedHotTimes.sort((a, b) => a - b);
 
-  // Measure CoW what-if (level toggle + rollback)
+  // Measure CoW what-if (level toggle + fresh uncached recalculation + rollback).
   const info = await client.call("get_build_info", {});
   const curLevel = typeof info.level === "number" ? info.level : 90;
   const targetLevel = curLevel < 100 ? curLevel + 1 : curLevel - 1;
   const tWi0 = performance.now();
   const snap = await client.call("cow_snapshot", { isolateDerivedStats: ["Tribute", "Devotion"] });
   await client.call("set_build_field", { field: "level", value: targetLevel });
+  const tRecomp0 = performance.now();
   await client.call("get_stats", {});
+  const tRecomp1 = performance.now();
   if (typeof snap.snapId === "string" && snap.snapId.length > 0) {
     await client.call("cow_restore", {
       snapId: snap.snapId,
@@ -155,8 +172,9 @@ async function runSingleEnginePass(client, code, hotRuns, withNodePower, isTs) {
       coldEvalMs: Number((tFirstEval - tImp0).toFixed(2)),
       importMs: Number((tImp1 - tImp0).toFixed(2)),
       firstEvalMs: Number((tFirstEval - tImp1).toFixed(2)),
-      hotEvalP50Ms: percentile(hotTimes, 50),
-      hotEvalP95Ms: percentile(hotTimes, 95),
+      memoizedHotEvalP50Ms: percentile(memoizedHotTimes, 50),
+      memoizedHotEvalP95Ms: percentile(memoizedHotTimes, 95),
+      uncachedRecomputeMs: Number((tRecomp1 - tRecomp0).toFixed(2)),
       whatIfMs: Number((tWi1 - tWi0).toFixed(2)),
       nodePowerMs,
       nodePowerCount,
