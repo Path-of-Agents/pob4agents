@@ -6,6 +6,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { AppError, isRecord, POB2_ENV_KEYS, xmlToShareCode } from "@pob4agents/core";
 import { DaemonManager } from "../src/daemon/manager.js";
+import { readSlotRecoveryFile, resolveSlotRecoveryPath } from "../src/daemon/slot_recovery.js";
 
 const SAMPLE_XML = `<PathOfBuilding2>
   <Build targetVersion="0_1" level="80" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
@@ -242,6 +243,173 @@ describe("DaemonManager POB2_ENGINE backend switching", () => {
           }),
         (err: unknown) => err instanceof AppError && err.code === "POE2-TS-ENGINE-UNSUPPORTED",
       );
+    } finally {
+      await manager.shutdownAll();
+    }
+  });
+
+  it("derives +MaxRes resistance caps accurately from ResistTotal/OverCap/Missing without fabricating 75", async () => {
+    const maxResEntry = path.join(tmpDir, "maxres-engine.mjs");
+    fs.writeFileSync(
+      maxResEntry,
+      MINIMAL_UPSTREAM_ESM.replace(
+        `            FireResist: 75,
+            FireResistOverCap: 18,
+            FireResistMax: 75,
+            ColdResist: 75,
+            ColdResistOverCap: 16,
+            ColdResistMax: 75,
+            LightningResist: 75,
+            LightningResistOverCap: 15,
+            LightningResistMax: 75,
+            ChaosResist: 25,
+            ChaosResistOverCap: 0,
+            ChaosResistMax: 75,`,
+        `            FireResist: 75,
+            FireResistTotal: 75,
+            FireResistOverCap: 0,
+            MissingFireResist: 5,
+            ColdResist: 80,
+            ColdResistTotal: 95,
+            ColdResistOverCap: 15,
+            MissingColdResist: 0,
+            LightningResist: 75,
+            LightningResistTotal: 90,
+            LightningResistOverCap: 15,
+            MissingLightningResist: 0,
+            ChaosResist: 25,
+            ChaosResistTotal: 25,
+            ChaosResistOverCap: 0,`,
+      ),
+      "utf8",
+    );
+
+    const maxResRuntime = path.join(tmpDir, "rt-maxres");
+    fs.mkdirSync(maxResRuntime, { recursive: true });
+    const manager = new DaemonManager({
+      runtimeDir: maxResRuntime,
+      token: "tok",
+      offline: true,
+      env: {
+        [POB2_ENV_KEYS.ENGINE]: "ts",
+        [POB2_ENV_KEYS.TS_ENGINE_ENTRY]: maxResEntry,
+        [POB2_ENV_KEYS.TS_SNAPSHOTS_DIR]: snapDir,
+      },
+    });
+    try {
+      await manager.dispatch("load", { code: xmlToShareCode(SAMPLE_XML), target: "main" });
+      const diag = await manager.dispatch("diagnose", { target: "main" });
+      assert.equal(diag.ok, true);
+      assert.equal(
+        isRecord(diag.audit) &&
+          isRecord(diag.audit.resistances) &&
+          isRecord(diag.audit.resistances.elements),
+        true,
+      );
+      if (
+        isRecord(diag.audit) &&
+        isRecord(diag.audit.resistances) &&
+        isRecord(diag.audit.resistances.elements)
+      ) {
+        assert.equal(diag.audit.resistances.allElementalCapped, false);
+        const fire = diag.audit.resistances.elements.Fire;
+        const cold = diag.audit.resistances.elements.Cold;
+        assert.equal(isRecord(fire) ? fire.cap : 0, 80);
+        assert.equal(isRecord(fire) ? fire.final : 0, 75);
+        assert.equal(isRecord(fire) ? fire.total : 0, 75);
+        assert.equal(isRecord(fire) ? fire.capped : true, false);
+        assert.equal(isRecord(fire) ? fire.status : "", "uncapped");
+        assert.equal(isRecord(cold) ? cold.cap : 0, 80);
+        assert.equal(isRecord(cold) ? cold.total : 0, 95);
+        assert.equal(isRecord(cold) ? cold.overcapBuffer : 0, 15);
+        assert.equal(isRecord(cold) ? cold.capped : false, true);
+      }
+    } finally {
+      await manager.shutdownAll();
+    }
+  });
+
+  it("recovers from transient TS runtime startup failure and rejects prototype keys in slot recovery JSON", async () => {
+    const flakyEntry = path.join(tmpDir, "flaky-engine.mjs");
+    fs.writeFileSync(
+      flakyEntry,
+      `let attempts = 0;
+export const ENGINE_VERSION = "0.5.5-flaky";
+export const ENGINE_UPSTREAM = { tag: "v0.23.1", commit: "beef" };
+export const ENGINE_METHODS = ["hello", "importBuild", "closeBuild", "evaluate", "getBuildView"];
+export function createEngine(opts) {
+  attempts += 1;
+  if (attempts === 1) {
+    throw new Error("transient init failure");
+  }
+  return {
+    async handle(req) {
+      const ok = (result) => ({ protocolVersion: req.protocolVersion, id: req.id, result });
+      if (req.method === "hello") {
+        return ok({ engineVersion: ENGINE_VERSION, upstream: ENGINE_UPSTREAM, gameVersions: await opts.snapshots.versions() });
+      }
+      if (req.method === "importBuild") {
+        return ok({ build: "f_1", gameVersion: "0.5.5", warnings: [], unparsedLines: [], beyondUpstream: [] });
+      }
+      if (req.method === "closeBuild") return ok({});
+      if (req.method === "getBuildView") {
+        return ok({
+          build: "f_1",
+          gameVersion: "0.5.5",
+          treeVersion: "0_5",
+          character: { level: 80, classId: 1, className: "Witch", ascendancyName: "" },
+          nodes: [],
+          items: [],
+          skills: { groups: [], mainSkill: { group: 1, skill: 1 } },
+          config: [],
+        });
+      }
+      if (req.method === "evaluate") {
+        return ok({ gameVersion: "0.5.5", stage: "final", output: { Life: 2000, CombinedDPS: 1000 }, warnings: [] });
+      }
+      return { protocolVersion: req.protocolVersion, id: req.id, error: { code: "not_implemented", params: {} } };
+    },
+  };
+}
+`,
+      "utf8",
+    );
+
+    const flakyRt = path.join(tmpDir, "rt-flaky");
+    fs.mkdirSync(flakyRt, { recursive: true });
+    // Seed a malicious slot recovery file with prototype keys before creating DaemonManager.
+    fs.writeFileSync(
+      resolveSlotRecoveryPath(flakyRt),
+      '{"version":1,"slots":{"__proto__":{"committedCode":"evil"},"constructor":{"committedCode":"evil"},"../bad":{"committedCode":"evil"},"main":{"committedCode":"validCode","rev":2}}}',
+      "utf8",
+    );
+    const recovered = readSlotRecoveryFile(flakyRt);
+    assert.equal(Object.hasOwn(recovered, "__proto__"), false);
+    assert.equal(Object.hasOwn(recovered, "constructor"), false);
+    assert.equal(Object.hasOwn(recovered, "../bad"), false);
+    assert.equal(recovered.main?.committedCode, "validCode");
+    assert.equal(Object.hasOwn(Object.prototype, "committedCode"), false);
+
+    const manager = new DaemonManager({
+      runtimeDir: flakyRt,
+      token: "tok",
+      offline: true,
+      env: {
+        [POB2_ENV_KEYS.ENGINE]: "ts",
+        [POB2_ENV_KEYS.TS_ENGINE_ENTRY]: flakyEntry,
+        [POB2_ENV_KEYS.TS_SNAPSHOTS_DIR]: snapDir,
+      },
+    });
+    try {
+      await assert.rejects(() =>
+        manager.dispatch("load", { code: xmlToShareCode(SAMPLE_XML), target: "main" }),
+      );
+      const secondTry = await manager.dispatch("load", {
+        code: xmlToShareCode(SAMPLE_XML),
+        target: "main",
+      });
+      assert.equal(secondTry.ok, true);
+      assert.equal(secondTry.loaded, true);
     } finally {
       await manager.shutdownAll();
     }

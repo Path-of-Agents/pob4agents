@@ -115,7 +115,7 @@ export function requireBridgePool(host: DaemonRpcHost): BridgePool {
     throw new AppError(
       "POE2-ENGINE-NOT-FOUND",
       "EngineUnavailable",
-      `No valid PoB2 LuaJIT engine found at '${host.engineDir}'. Run 'pob2 bootstrap' first.`,
+      `No valid PoB2 engine found at '${host.engineDir}'. Run 'pob2 bootstrap' (or configure POB2_ENGINE=ts) first.`,
       { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
     );
   }

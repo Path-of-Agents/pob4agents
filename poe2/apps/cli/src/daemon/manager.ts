@@ -124,7 +124,13 @@ export class DaemonManager implements DaemonRpcHost {
       const tsConfig = resolveTsEngineConfig({ env: this.env });
       const getSharedTsRuntime = (): Promise<TsEngineRuntime> => {
         if (this.sharedTsRuntimePromise === null) {
-          this.sharedTsRuntimePromise = loadTsEngineRuntime(tsConfig);
+          const pending = loadTsEngineRuntime(tsConfig).catch((error: unknown) => {
+            if (this.sharedTsRuntimePromise === pending) {
+              this.sharedTsRuntimePromise = null;
+            }
+            throw error;
+          });
+          this.sharedTsRuntimePromise = pending;
         }
         return this.sharedTsRuntimePromise;
       };
@@ -356,10 +362,11 @@ export class DaemonManager implements DaemonRpcHost {
 
   buildStatusPayload(): Record<string, unknown> {
     const langInfo = getActiveLang(this.runtimeDir, this.env);
-    const slotsStatus: Record<string, unknown> = {};
+    const slotsMap = new Map<string, Record<string, unknown>>();
     for (const name of [...this.slots.keys()].sort()) {
-      slotsStatus[name] = this.buildSlotStatus(name);
+      slotsMap.set(name, this.buildSlotStatus(name));
     }
+    const slotsStatus = Object.fromEntries(slotsMap);
     const nowMs = Date.now();
     return {
       ok: true,
@@ -376,8 +383,8 @@ export class DaemonManager implements DaemonRpcHost {
       idleSec: Number(((nowMs - this.lastActiveMs) / 1000).toFixed(1)),
       engineAvailable: this.bridgePool !== null,
       engineBackend: this.engineBackend,
-      main: slotsStatus.main ?? this.buildSlotStatus("main"),
-      compare: slotsStatus.compare ?? this.buildSlotStatus("compare"),
+      main: slotsMap.get("main") ?? this.buildSlotStatus("main"),
+      compare: slotsMap.get("compare") ?? this.buildSlotStatus("compare"),
       slots: slotsStatus,
     };
   }

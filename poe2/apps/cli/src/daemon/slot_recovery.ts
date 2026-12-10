@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isRecord } from "@pob4agents/core";
-import type { EngineClient } from "@pob4agents/lua-bridge";
+import { type EngineClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "@pob4agents/updater";
 import type { DaemonSlotRecord } from "./types.js";
 
@@ -21,6 +21,22 @@ export function resolveSlotRecoveryPath(runtimeDir: string): string {
   return path.join(path.resolve(runtimeDir), SLOT_RECOVERY_FILENAME);
 }
 
+function normalizeRecoveredSlotKey(rawKey: string): string | null {
+  const trimmed = rawKey.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "__proto__" || lower === "constructor" || lower === "prototype") {
+    return null;
+  }
+  try {
+    return normalizeSlotName(trimmed);
+  } catch {
+    return null;
+  }
+}
+
 export function readSlotRecoveryFile(runtimeDir: string): Record<string, SlotRecoveryEntry> {
   const filePath = resolveSlotRecoveryPath(runtimeDir);
   const raw = readJsonRecord(filePath);
@@ -28,9 +44,10 @@ export function readSlotRecoveryFile(runtimeDir: string): Record<string, SlotRec
     return {};
   }
   const source = isRecord(raw.slots) ? raw.slots : raw;
-  const out: Record<string, SlotRecoveryEntry> = {};
-  for (const [slotName, entry] of Object.entries(source)) {
-    if (!isRecord(entry)) {
+  const out = new Map<string, SlotRecoveryEntry>();
+  for (const [rawSlotName, entry] of Object.entries(source)) {
+    const slotName = normalizeRecoveredSlotKey(rawSlotName);
+    if (slotName === null || !isRecord(entry)) {
       continue;
     }
     const committedCode = typeof entry.committedCode === "string" ? entry.committedCode.trim() : "";
@@ -47,9 +64,9 @@ export function readSlotRecoveryFile(runtimeDir: string): Record<string, SlotRec
         ? entry.updatedAt
         : new Date().toISOString();
     const buildInfo = isRecord(entry.buildInfo) ? { ...entry.buildInfo } : null;
-    out[slotName] = { committedCode, sourceLabel, rev, updatedAt, buildInfo };
+    out.set(slotName, { committedCode, sourceLabel, rev, updatedAt, buildInfo });
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 export function removeSlotRecoveryFile(runtimeDir: string): void {
@@ -67,20 +84,21 @@ export function persistSlotsToRecoveryFile(
   runtimeDir: string,
   slots: ReadonlyMap<string, DaemonSlotRecord>,
 ): void {
-  const payloadSlots: Record<string, SlotRecoveryEntry> = {};
+  const payloadEntries = new Map<string, SlotRecoveryEntry>();
   const nowIso = new Date().toISOString();
-  for (const [slotName, rec] of slots.entries()) {
-    if (rec.committedCode !== null && rec.committedCode.trim().length > 0) {
-      payloadSlots[slotName] = {
+  for (const [rawSlotName, rec] of slots.entries()) {
+    const slotName = normalizeRecoveredSlotKey(rawSlotName);
+    if (slotName !== null && rec.committedCode !== null && rec.committedCode.trim().length > 0) {
+      payloadEntries.set(slotName, {
         committedCode: rec.committedCode,
         sourceLabel: rec.sourceLabel,
         rev: rec.rev,
         updatedAt: nowIso,
         buildInfo: rec.buildInfo !== null ? { ...rec.buildInfo } : null,
-      };
+      });
     }
   }
-  if (Object.keys(payloadSlots).length === 0) {
+  if (payloadEntries.size === 0) {
     removeSlotRecoveryFile(runtimeDir);
     return;
   }
@@ -88,7 +106,7 @@ export function persistSlotsToRecoveryFile(
     const rtDir = ensureWritableDir(runtimeDir, { checkWrite: false });
     atomicWriteJson(
       resolveSlotRecoveryPath(rtDir),
-      { version: 1, slots: payloadSlots },
+      { version: 1, slots: Object.fromEntries(payloadEntries) },
       { mode: 0o600 },
     );
   } catch {
@@ -102,7 +120,11 @@ export function restoreSlotsFromRecoveryFile(
 ): number {
   const recovered = readSlotRecoveryFile(runtimeDir);
   let count = 0;
-  for (const [slotName, entry] of Object.entries(recovered)) {
+  for (const [rawSlotName, entry] of Object.entries(recovered)) {
+    const slotName = normalizeRecoveredSlotKey(rawSlotName);
+    if (slotName === null) {
+      continue;
+    }
     const existing = slots.get(slotName);
     if (existing !== undefined) {
       existing.committedCode = entry.committedCode;
