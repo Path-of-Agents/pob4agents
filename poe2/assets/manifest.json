@@ -28,8 +28,8 @@
   "files": [
     {
       "file": "lua/agent_probes.lua",
-      "bytes": 21749,
-      "sha256": "504349c8c09b0e1274b2994ddf6189bfcd61cb90f5dd30f8001d8d1a747958ed"
+      "bytes": 21753,
+      "sha256": "17fe8b5eb94849f1048d9f969401ba59966171e614a84dcde5071ffd7c0d927b"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -58,8 +58,8 @@
     },
     {
       "file": "lua/enemy_resist_probe.lua",
-      "bytes": 10570,
-      "sha256": "e56205b0f6a3a7ca2e0cc96f41119ad11b332e62573f453fb316dd75594b1b18"
+      "bytes": 10631,
+      "sha256": "6c4270fb46f62e4bda41c072e3467f41ec56a484c9dc5c734f5a6f20ce395be9"
     },
     {
       "file": "lua/fast_calc_cow.lua",

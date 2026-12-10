@@ -39,7 +39,7 @@ import {
   appendExtensionFindings,
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
-import { parseEnemyEleResists } from "./enemy_resist_audit.js";
+import { getEffectiveInversionChance, parseEnemyEleResists } from "./enemy_resist_audit.js";
 import {
   detectConstantLifeFlaskSynergy,
   findHerbalismConstantFlaskSynergies,
@@ -322,7 +322,7 @@ export async function runDeepAudit(
     qualityRules: options.qualityRules,
     extraRules: options.extraQualityRules,
     useAltGemQualityStats,
-    hitsInvertEleResChance: enemyEleResists?.hitsInvertEleResChance,
+    hitsInvertEleResChance: getEffectiveInversionChance(enemyEleResists),
   });
   const incursionLimbs = await auditIncursionLimbs(worker, itemsPayload, statsPayload, {
     evaluateCowDehydration: options.evaluateLimbDehydration,

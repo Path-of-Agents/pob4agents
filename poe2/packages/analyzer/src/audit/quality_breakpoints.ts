@@ -3,6 +3,9 @@ import { readStringOr } from "@pob4agents/core";
 import { type GemQualityRuleRecord, getGameDataStore } from "@pob4agents/importers";
 import { BridgeListSkillsGemMetaSchema } from "@pob4agents/schema";
 import { readFiniteNumber, readInteger, readRecordArray } from "../worker_adapter.js";
+import { isExposureQualityStat } from "./enemy_resist_audit.js";
+
+export { isExposureQualityStat };
 
 // ============================================================================
 // #19 Dynamic ~159 Integer Quality (20% / 23% / 30% Q) Breakpoint Jump Detector
@@ -157,37 +160,6 @@ export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
 ];
 
 export const QUALITY_TARGET_TIERS: readonly number[] = [20, 23, 30] as const;
-
-const KNOWN_EXPOSURE_QUALITY_STAT_IDS = new Set<string>([
-  "skill_base_oil_exposure_-_to_total_elemental_resistance",
-  "active_skill_all_elemental_exposure_compounding_magnitude_cap",
-  "active_skill_all_elemental_exposure_magnitude",
-  "all_exposure_on_hit_magnitude",
-  "exposure_effect_+%",
-  "inflict_exposure_on_hit_%_chance",
-  "base_inflict_fire_exposure_on_hit_%_chance",
-  "base_inflict_cold_exposure_on_hit_%_chance",
-  "base_inflict_lightning_exposure_on_hit_%_chance",
-]);
-
-const EXPOSURE_NON_MAGNITUDE_RE = /(?:duration|avoid|immune|on_self|taken)/i;
-
-/**
- * Returns true when a gem quality stat scales or inflicts enemy Elemental Exposure
- * (lowering pre-inversion enemy elemental resistance, which becomes a DPS loss under
- * `HitsInvertEleResChance > 0` such as Rakiata's Flow).
- */
-export function isExposureQualityStat(statId: string | undefined, statLabel?: string): boolean {
-  const id = statId?.trim().toLowerCase() ?? "";
-  if (id.length > 0) {
-    if (KNOWN_EXPOSURE_QUALITY_STAT_IDS.has(id)) {
-      return true;
-    }
-    return id.includes("exposure") && !EXPOSURE_NON_MAGNITUDE_RE.test(id);
-  }
-  const label = statLabel?.trim() ?? "";
-  return /\bexposure\b/i.test(label) && !EXPOSURE_NON_MAGNITUDE_RE.test(label);
-}
 
 export interface QualityNegativeSynergyEntry {
   readonly gemName: string;
@@ -452,7 +424,7 @@ export function detectQualityBreakpoints(
   const hasResistanceInversion =
     typeof options.hitsInvertEleResChance === "number" &&
     Number.isFinite(options.hitsInvertEleResChance) &&
-    options.hitsInvertEleResChance > 0;
+    options.hitsInvertEleResChance > 0.5;
 
   let dynamicRules: readonly QualityBreakpointRule[] = [];
   let catalogSource: QualityBreakpointsAudit["catalogSource"] = "builtin_fallback";

@@ -420,11 +420,11 @@ local function attach_statset_fields(target, meta)
 	if type(target) ~= "table" or type(meta) ~= "table" then
 		return
 	end
-	target.statSetIndex = meta.index
-	if type(meta.label) == "string" and meta.label ~= "" then
-		target.statSetLabel = meta.label
-	end
 	if type(meta.count) == "number" and meta.count > 1 then
+		target.statSetIndex = meta.index
+		if type(meta.label) == "string" and meta.label ~= "" then
+			target.statSetLabel = meta.label
+		end
 		target.statSetCount = meta.count
 		target.availableStatSets = meta.available
 	end

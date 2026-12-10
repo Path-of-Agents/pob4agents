@@ -153,8 +153,9 @@ function M.scan_enemy_ele_resists(build, env, output)
 	end
 	local ele_d = fire_d + cold_d + light_d
 	local tot_d = ele_d + phys_d + chaos_d
+	local has_hit_dmg = tot_d > 0
 	local has_ele_dmg = ele_d > 0
-	local ele_share_pct = (tot_d > 0) and round_n((ele_d / tot_d) * 100, 1) or nil
+	local ele_share_pct = has_hit_dmg and round_n((ele_d / tot_d) * 100, 1) or nil
 
 	local all_exp_srcs, seen_all_exp = {}, {}
 	local all_curse_srcs, seen_all_curse = {}, {}
@@ -277,6 +278,7 @@ function M.scan_enemy_ele_resists(build, env, output)
 		hasInversion = inv_chance > 0,
 		elementalPenetration = shared_ele_pen,
 		penetration = pen_summary,
+		hasHitDamage = has_hit_dmg,
 		hasElementalDamage = has_ele_dmg,
 		activeExposureSources = all_exp_srcs,
 		activeCurseSources = all_curse_srcs,

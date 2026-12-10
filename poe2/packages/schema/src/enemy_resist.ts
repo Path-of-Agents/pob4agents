@@ -69,6 +69,7 @@ export interface EnemyEleResistsContext {
   readonly hasInversion: boolean;
   readonly elementalPenetration: number;
   readonly penetration: EnemyElePenetrationSummary;
+  readonly hasHitDamage?: boolean;
   readonly hasElementalDamage: boolean;
   readonly elementalDamageSharePct?: number;
   readonly activeExposureSources: readonly string[];
@@ -88,6 +89,7 @@ export const EnemyEleResistsContextSchema = z
     hasInversion: z.boolean(),
     elementalPenetration: z.number().finite(),
     penetration: EnemyElePenetrationSummarySchema,
+    hasHitDamage: z.boolean().exactOptional(),
     hasElementalDamage: z.boolean(),
     elementalDamageSharePct: z.number().finite().min(0).max(100).exactOptional(),
     activeExposureSources: z.array(z.string().min(1)).readonly(),

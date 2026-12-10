@@ -130,8 +130,6 @@ function createSkillStatSetDaemonFactory(
                       displayLabel: "Lightning Arrow",
                       enabled: true,
                       mainActiveSkill: 1,
-                      statSetIndex: 1,
-                      statSetLabel: "Lightning Arrow",
                       gems: [
                         {
                           index: 1,
@@ -142,8 +140,6 @@ function createSkillStatSetDaemonFactory(
                           quality: 20,
                           enabled: true,
                           support: false,
-                          statSetIndex: 1,
-                          statSetLabel: "Lightning Arrow",
                         },
                       ],
                     },
@@ -317,6 +313,13 @@ describe("@pob4agents/pob2-cli — skills StatSet visibility and audit enemy res
           assert.equal(oilDet.statSetIndex, expectedIdx);
           assert.equal(oilDet.statSetLabel, expectedLabel);
           assert.equal(oilDet.statSetCount, 3);
+          const laDet = parsed.activeSkillDetails.find(
+            (d) => isRecord(d) && d.name === "Lightning Arrow",
+          );
+          assert.ok(isRecord(laDet));
+          assert.equal(laDet.statSetIndex, undefined);
+          assert.equal(laDet.statSetLabel, undefined);
+          assert.equal(laDet.statSetCount, undefined);
         } finally {
           await server.stop();
         }

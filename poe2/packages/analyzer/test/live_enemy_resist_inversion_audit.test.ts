@@ -157,6 +157,7 @@ describe("@pob4agents/analyzer — live PoB2 engine enemy resist, inversion & st
       assert.equal(pinRes.hasInversion, true);
       assert.equal(pinRes.elementalPenetration, 15);
       assert.equal(pinRes.penetration.Lightning, 15);
+      assert.equal(pinRes.hasHitDamage, true);
       assert.equal(pinRes.hasElementalDamage, true);
       assert.equal(pinRes.elements.Lightning.baseResist, 50);
       assert.equal(pinRes.elements.Lightning.exposureMagnitude, 12);
@@ -226,6 +227,13 @@ describe("@pob4agents/analyzer — live PoB2 engine enemy resist, inversion & st
       assert.ok(oilEmp !== undefined);
       assert.equal(oilEmp.statSetIndex, 3);
       assert.equal(oilEmp.statSetLabel, "Empowered");
+      // Single-statSet skill Elemental Weakness omits redundant statSetIndex/statSetCount metadata.
+      const curseDetail = skillsEmpowered.activeSkillDetails.find(
+        (d) => d.name === "Elemental Weakness",
+      );
+      assert.ok(curseDetail !== undefined);
+      assert.equal(curseDetail.statSetIndex, undefined);
+      assert.equal(curseDetail.statSetCount, undefined);
 
       // 3. Mapping (enemyIsBoss = None): 0% base res, ExposureEffectOnSelf = 1.0, full -25% Exposure -> -25% pre -> +25% eff!
       await client.call(
@@ -267,6 +275,13 @@ describe("@pob4agents/analyzer — live PoB2 engine enemy resist, inversion & st
         false,
         "Attack-only Forces of Nature penetration must NOT falsely fire on Spell skill Spark",
       );
+      // Multi-statSet Spell skill Spark (Base vs Cold-Infused) reports its active statSet cleanly.
+      const sparkSkills = await inspectSkillGroups(worker, { engineDir });
+      const sparkDetail = sparkSkills.activeSkillDetails.find((d) => d.name === "Spark");
+      assert.ok(sparkDetail !== undefined);
+      assert.equal(sparkDetail.statSetIndex, 1);
+      assert.equal(sparkDetail.statSetLabel, "Base");
+      assert.equal(sparkDetail.statSetCount, 2);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

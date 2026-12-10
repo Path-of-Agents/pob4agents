@@ -11,6 +11,59 @@ import type { QualityBreakpointsAudit } from "./quality_breakpoints.js";
 
 const ELE_ORDER: readonly EnemyEleResistElement[] = ["Fire", "Cold", "Lightning"] as const;
 
+const KNOWN_EXPOSURE_QUALITY_STAT_IDS = new Set<string>([
+  "skill_base_oil_exposure_-_to_total_elemental_resistance",
+  "active_skill_all_elemental_exposure_compounding_magnitude_cap",
+  "active_skill_all_elemental_exposure_magnitude",
+  "all_exposure_on_hit_magnitude",
+  "exposure_effect_+%",
+  "inflict_exposure_on_hit_%_chance",
+  "base_inflict_fire_exposure_on_hit_%_chance",
+  "base_inflict_cold_exposure_on_hit_%_chance",
+  "base_inflict_lightning_exposure_on_hit_%_chance",
+]);
+
+const EXPOSURE_NON_MAGNITUDE_RE = /(?:duration|avoid|immune|on_self|taken)/i;
+
+/**
+ * Returns true when a gem quality stat scales or inflicts enemy Elemental Exposure
+ * (lowering pre-inversion enemy elemental resistance, which becomes a net DPS loss under
+ * `HitsInvertEleResChance > 0.5` such as Rakiata's Flow).
+ */
+export function isExposureQualityStat(statId: string | undefined, statLabel?: string): boolean {
+  const id = statId?.trim().toLowerCase() ?? "";
+  if (id.length > 0) {
+    if (KNOWN_EXPOSURE_QUALITY_STAT_IDS.has(id)) {
+      return true;
+    }
+    return id.includes("exposure") && !EXPOSURE_NON_MAGNITUDE_RE.test(id);
+  }
+  const label = statLabel?.trim() ?? "";
+  return /\bexposure\b/i.test(label) && !EXPOSURE_NON_MAGNITUDE_RE.test(label);
+}
+
+/**
+ * Returns the effective `HitsInvertEleResChance` (`0..1`) that actually applies to the main
+ * skill's elemental hit damage. Pure DoT / zero-hit skills (`hasHitDamage === false`), pure
+ * non-elemental hit skills (`hasElementalDamage === false && elementalDamageSharePct === 0`),
+ * and skills whose elemental hits all ignore enemy resistance return `0`.
+ */
+export function getEffectiveInversionChance(ctx: EnemyEleResistsContext | null): number {
+  if (ctx === null || !(ctx.hitsInvertEleResChance > 0)) {
+    return 0;
+  }
+  if (ctx.hasHitDamage === false) {
+    return 0;
+  }
+  if (!ctx.hasElementalDamage && ctx.elementalDamageSharePct === 0) {
+    return 0;
+  }
+  if (ELE_ORDER.every((el) => ctx.elements[el].ignoresResistance === true)) {
+    return 0;
+  }
+  return ctx.hitsInvertEleResChance;
+}
+
 export function parseEnemyEleResists(raw: unknown): EnemyEleResistsContext | null {
   const parsed = EnemyEleResistsContextSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
@@ -130,6 +183,7 @@ function appendExposureAndCurseAntiSynergy(
     return;
   }
   const hasNegativePreInvert = affectedElems.some((el) => ctx.elements[el].preInversionResist < 0);
+  const isNetNegativeDirection = ctx.hitsInvertEleResChance > 0.5;
   const invertPct = formatPct(ctx.hitsInvertEleResChance * 100);
   const exposureSources = collectUniqueSources(ctx, affectedElems, "exposure");
   const curseSources = collectUniqueSources(ctx, affectedElems, "curse");
@@ -147,14 +201,24 @@ function appendExposureAndCurseAntiSynergy(
   const tierWarning =
     "目标分档差异显著: Pinnacle (50% 基础抗 + Boss 曝晒×0.5 减半) vs Map Boss (30% 基础抗 + ×0.5 曝晒) vs Mapping (enemyIsBoss=None, 0% 基础抗且无×0.5 曝晒减半 -> 负抗性反转为正抗性导致 DPS 负收益/倒扣伤害)。";
 
+  const severity = isNetNegativeDirection
+    ? hasNegativePreInvert
+      ? "critical"
+      : "warning"
+    : "advisory";
+  const message = isNetNegativeDirection
+    ? `抗性反转 (${invertPct} HitsInvertEleResChance) 与 ${sourceSegments.join(" + ")} 冲突 — PoB2 结算顺序为「先曝晒/诅咒 → 再抗性反转 → 最后穿透」(Exposure/Curses -> Resistance Inversion -> Penetration)。当前 ${ctx.enemyIsBoss} (ExposureEffectOnSelf=×${ctx.exposureEffectOnSelf}): ${elemSummary}。降低敌人反转前抗性会直接削弱反转收益；${tierWarning}`
+    : `部分抗性反转 (${invertPct} HitsInvertEleResChance <= 50%) 与 ${sourceSegments.join(" + ")} 存在局部抵消 — PoB2 结算顺序为「先曝晒/诅咒 → 再抗性反转 → 最后穿透」(Exposure/Curses -> Resistance Inversion -> Penetration)。当前 ${ctx.enemyIsBoss} (ExposureEffectOnSelf=×${ctx.exposureEffectOnSelf}): ${elemSummary}。由于反转概率 <= 50%（dDPS/dResist 仍为正降抗方向），降低敌人抗性整体仍为正收益，仅在 ${invertPct} 反转命中占比上反向抵消部分收益，未导致总 DPS 倒扣。`;
+
   findings.push({
     category: "rakiata_exposure_anti_synergy",
-    severity: hasNegativePreInvert ? "critical" : "warning",
+    severity,
     code: "rakiata_exposure_anti_synergy",
-    message: `抗性反转 (${invertPct} HitsInvertEleResChance) 与 ${sourceSegments.join(" + ")} 冲突 — PoB2 结算顺序为「先曝晒/诅咒 → 再抗性反转 → 最后穿透」(Exposure/Curses -> Resistance Inversion -> Penetration)。当前 ${ctx.enemyIsBoss} (ExposureEffectOnSelf=×${ctx.exposureEffectOnSelf}): ${elemSummary}。降低敌人反转前抗性会直接削弱反转收益；${tierWarning}`,
+    message,
     details: {
       enemyIsBoss: ctx.enemyIsBoss,
       hitsInvertEleResChance: ctx.hitsInvertEleResChance,
+      isNetNegativeExposureDirection: isNetNegativeDirection,
       exposureEffectOnSelf: ctx.exposureEffectOnSelf,
       exposureSources,
       curseSources,
@@ -187,13 +251,43 @@ function appendWastedPenetrationFinding(
   const isPartialInversion = ctx.hitsInvertEleResChance < 1;
   const penText = formatPenetrationSummary(ctx, wastedElems);
   const minPenFloor = Math.min(...wastedElems.map((el) => ctx.elements[el].penetrationMin));
+  const positivePreElems = wastedElems.filter((el) => ctx.elements[el].preInversionResist > 0);
+  const zeroResistElems = wastedElems.filter(
+    (el) => ctx.elements[el].preInversionResist === 0 && ctx.elements[el].penetrationMin === 0,
+  );
+  const nonInvertedActiveElems = wastedElems.filter(
+    (el) => ctx.elements[el].preInversionResist > ctx.elements[el].penetrationMin,
+  );
+  const nonInvertedBlockedElems = wastedElems.filter(
+    (el) => ctx.elements[el].preInversionResist <= ctx.elements[el].penetrationMin,
+  );
+  const allZeroResistInherent =
+    positivePreElems.length === 0 && zeroResistElems.length === wastedElems.length;
 
-  const mechanismNote = isPartialInversion
-    ? `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效），在反转命中占比（${invertPct}）上穿透被截断浪费，其余非反转命中占比（${nonInvertPct}）穿透仍生效。`
-    : `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效），${invertPct} 反转下该穿透无法继续压低负抗性而被截断浪费。`;
-  const lead = isPartialInversion
-    ? `部分抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 在反转命中占比（${invertPct}）上被截断浪费`
-    : `抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 失效/浪费`;
+  let lead: string;
+  let mechanismNote: string;
+  if (allZeroResistInherent) {
+    lead = `当前 ${ctx.enemyIsBoss} 下主技能 ${penText} 未生效（目标反转前抗性为 0% 且 minPen=${formatPct(minPenFloor)}）`;
+    mechanismNote = `在 0% 抗性下按 PoB2 固有穿透规则（calcPenResist 仅在 resist > minPen 时生效），反转与非反转两端均不吃穿透，并非仅由抗性反转造成；切至正抗性 Boss 时 ${invertPct} 抗性反转会把正抗性翻为负值，同样在反转命中上截断该穿透。`;
+  } else if (isPartialInversion) {
+    if (nonInvertedActiveElems.length === 0) {
+      lead = `部分抗性反转 (${invertPct} HitsInvertEleResChance) 下主技能 ${penText} 在反转与非反转两端均未生效`;
+      mechanismNote = `目标反转前抗性已不高于 minPen=${formatPct(minPenFloor)}（不满足 resist > minPen），反转命中占比（${invertPct}）与非反转命中占比（${nonInvertPct}）两端穿透均未生效。`;
+    } else if (nonInvertedBlockedElems.length > 0) {
+      lead = `部分抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 在反转命中占比（${invertPct}）上被截断浪费`;
+      mechanismNote = `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效）；在非反转命中占比（${nonInvertPct}）上仅 ${nonInvertedActiveElems.join("/")} 穿透仍生效，而 ${nonInvertedBlockedElems.join("/")} 因反转前抗性不高于 minPen 在两端均未生效。`;
+    } else {
+      lead = `部分抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 在反转命中占比（${invertPct}）上被截断浪费`;
+      mechanismNote = `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效），在反转命中占比（${invertPct}）上穿透被截断浪费，其余非反转命中占比（${nonInvertPct}）穿透仍生效。`;
+    }
+  } else {
+    lead = `抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 失效/浪费`;
+    const zeroNote =
+      zeroResistElems.length > 0
+        ? `（注：${zeroResistElems.join("/")} 当前反转前抗性为 0%，按 PoB2 固有 resist > 0 规则本身也不吃穿透。）`
+        : "";
+    mechanismNote = `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效），${invertPct} 反转下该穿透无法继续压低负抗性而被截断浪费。${zeroNote}`;
+  }
 
   findings.push({
     category: "rakiata_wasted_penetration",
@@ -206,6 +300,10 @@ function appendWastedPenetrationFinding(
       elementalPenetration: ctx.elementalPenetration,
       penetration: ctx.penetration,
       wastedElements: wastedElems,
+      zeroResistElements: zeroResistElems,
+      zeroResistInherentLimit: allZeroResistInherent,
+      nonInvertedPenActiveElements: nonInvertedActiveElems,
+      nonInvertedPenBlockedElements: nonInvertedBlockedElems,
       penetrationMinFloor: minPenFloor,
       elements: ctx.elements,
     },
@@ -215,7 +313,7 @@ function appendWastedPenetrationFinding(
 function appendPanelInversionFinding(
   dehydration: Readonly<Record<string, unknown>>,
   ctx: EnemyEleResistsContext | null,
-  isPureNonElemental: boolean,
+  effectiveInvertChance: number,
   findings: DiagnoseFinding[],
 ): void {
   const scenarios = readRecord(dehydration, "scenarios");
@@ -234,10 +332,7 @@ function appendPanelInversionFinding(
     return;
   }
 
-  const allIgnoreRes =
-    ctx !== null && ELE_ORDER.every((el) => ctx.elements[el].ignoresResistance === true);
-  const hasInversion =
-    ctx !== null && ctx.hitsInvertEleResChance > 0 && !isPureNonElemental && !allIgnoreRes;
+  const hasInversion = effectiveInvertChance > 0;
   const ratioStr = effectiveRatio.toFixed(2);
   const dpsDetail =
     rawDps > 0 && pinDps > 0
@@ -245,7 +340,7 @@ function appendPanelInversionFinding(
       : `dpsInflationRatio=${ratioStr}x (< 1.0)`;
 
   const message = hasInversion
-    ? `原档脱水后高于原面板 / 抗性反转导致目标抗性分档倒挂：${dpsDetail}。抗性反转 (${formatPct(ctx.hitsInvertEleResChance * 100)}) 在 Pinnacle 50% 抗性下反转成高额增伤，而在 Mapping (None 0% 基础抗 + 全额曝晒) 下反而反转成正抗性倒扣 DPS，切勿用 Pinnacle 收益代表刷图或常规地图 Boss。`
+    ? `原档脱水后高于原面板 / 抗性反转导致目标抗性分档倒挂：${dpsDetail}。抗性反转 (${formatPct(effectiveInvertChance * 100)}) 在 Pinnacle 50% 抗性下反转成高额增伤，而在 Mapping (None 0% 基础抗 + 全额曝晒) 下反而反转成正抗性倒扣 DPS，切勿用 Pinnacle 收益代表刷图或常规地图 Boss。`
     : `原档脱水后高于原面板 / 目标分档倒挂：${dpsDetail}。PinnacleSustained 脱水 DPS 高于 Raw 面板，请核查抗性反转或仅对 Boss/Unique 生效的条件词缀。`;
 
   findings.push({
@@ -267,16 +362,20 @@ function appendPanelInversionFinding(
 function appendNegativeQualitySynergyFinding(
   ctx: EnemyEleResistsContext | null,
   qualityBreakpoints: QualityBreakpointsAudit | undefined,
+  effectiveInvertChance: number,
   findings: DiagnoseFinding[],
 ): void {
   const negList = qualityBreakpoints?.negativeSynergies ?? [];
   if (negList.length === 0) {
     return;
   }
+  if (ctx !== null && effectiveInvertChance <= 0.5) {
+    return;
+  }
   const hasActiveQuality = negList.some(
     (entry) => (entry.effectiveQuality ?? entry.currentQuality) > 0,
   );
-  const invertPct = ctx !== null ? formatPct(ctx.hitsInvertEleResChance * 100) : "100%";
+  const invertPct = ctx !== null ? formatPct(effectiveInvertChance * 100) : "100%";
   const gemDesc = negList
     .map((entry) => {
       const effQ = entry.effectiveQuality ?? entry.currentQuality;
@@ -298,7 +397,7 @@ function appendNegativeQualitySynergyFinding(
     code: "rakiata_negative_quality_synergy",
     message: `抗性反转 (${invertPct}) 下曝晒品质为负收益：${gemDesc}。提高品质会增大元素曝晒幅度，降低敌人反转前抗性，从而在抗性反转下降低 Boss DPS；${advice}`,
     details: {
-      hitsInvertEleResChance: ctx?.hitsInvertEleResChance ?? 0,
+      hitsInvertEleResChance: ctx !== null ? effectiveInvertChance : 0,
       suppressedEntries: negList,
     },
   });
@@ -311,15 +410,14 @@ export function appendEnemyResistAndInversionFindings(
   qualityBreakpoints?: QualityBreakpointsAudit,
 ): EnemyEleResistsContext | null {
   const ctx = parseEnemyEleResists(probe.enemyEleResists);
-  const isPureNonElemental =
-    ctx !== null && !ctx.hasElementalDamage && ctx.elementalDamageSharePct === 0;
+  const effectiveInvertChance = getEffectiveInversionChance(ctx);
 
-  if (ctx !== null && ctx.hitsInvertEleResChance > 0 && !isPureNonElemental) {
+  if (ctx !== null && effectiveInvertChance > 0) {
     appendExposureAndCurseAntiSynergy(ctx, findings);
     appendWastedPenetrationFinding(ctx, findings);
   }
 
-  appendPanelInversionFinding(dehydration, ctx, isPureNonElemental, findings);
-  appendNegativeQualitySynergyFinding(ctx, qualityBreakpoints, findings);
+  appendPanelInversionFinding(dehydration, ctx, effectiveInvertChance, findings);
+  appendNegativeQualitySynergyFinding(ctx, qualityBreakpoints, effectiveInvertChance, findings);
   return ctx;
 }

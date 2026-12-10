@@ -51,6 +51,20 @@ describe("@pob4agents/schema — enemy elemental resist & skill statSet strict s
     assert.equal(parsed.elements.Fire.effectiveResist, -38);
     assert.equal(parsed.elements.Fire.ignoresResistance, undefined);
 
+    // Optional hasHitDamage boolean is accepted when true/false and rejects non-booleans.
+    assert.equal(
+      EnemyEleResistsContextSchema.parse({ ...valid, hasHitDamage: true }).hasHitDamage,
+      true,
+    );
+    assert.equal(
+      EnemyEleResistsContextSchema.parse({ ...valid, hasHitDamage: false }).hasHitDamage,
+      false,
+    );
+    assert.equal(
+      EnemyEleResistsContextSchema.safeParse({ ...valid, hasHitDamage: "yes" }).success,
+      false,
+    );
+
     // Optional ignoresResistance boolean is accepted when true and rejects non-booleans.
     const parsedIgnore = EnemyEleResistsContextSchema.parse({
       ...valid,

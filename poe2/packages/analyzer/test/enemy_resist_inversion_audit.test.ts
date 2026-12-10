@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DiagnoseFinding, EnemyEleResistsContext } from "@pob4agents/schema";
 import { appendCoreProbeFindings } from "../src/audit/deep_audit_findings.js";
-import { parseEnemyEleResists } from "../src/audit/enemy_resist_audit.js";
+import {
+  getEffectiveInversionChance,
+  parseEnemyEleResists,
+} from "../src/audit/enemy_resist_audit.js";
 import {
   detectQualityBreakpoints,
   isExposureQualityStat,
@@ -427,6 +430,165 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
     assert.match(partialIgnorePen.message, /12% Cold Penetration/);
   });
 
+  it("handles zero-resist inherent limit, both-branch blocked partial inversion, <=0.5 advisory exposure, and pure DoT zero-hit gate", () => {
+    // 5. Zero-resist boundary (preInversionResist === 0, penetrationMin === 0):
+    // must attribute to PoB2's inherent resist > minPen rule rather than solely inversion.
+    const zeroPreElem = {
+      baseResist: 0,
+      exposureMagnitude: 0,
+      exposureSources: [],
+      curseReduction: 0,
+      curseSources: [],
+      preInversionResist: 0,
+      penetration: 15,
+      penetrationMin: 0,
+      effectiveResist: 0,
+    };
+    const zeroPreFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          enemyIsBoss: "None",
+          exposureEffectOnSelf: 1,
+          activeExposureSources: [],
+          elements: {
+            Fire: { ...zeroPreElem },
+            Cold: { ...zeroPreElem },
+            Lightning: { ...zeroPreElem },
+          },
+        }),
+      },
+      {},
+      zeroPreFindings,
+    );
+    const zeroPrePen = zeroPreFindings.find((f) => f.category === "rakiata_wasted_penetration");
+    assert.ok(zeroPrePen !== undefined);
+    assert.equal(zeroPrePen.details?.zeroResistInherentLimit, true);
+    assert.match(zeroPrePen.message, /PoB2 固有穿透规则/);
+    assert.match(zeroPrePen.message, /并非仅由抗性反转造成/);
+
+    // 6. Partial inversion (0.15) where non-inverted branch ALSO fails resist > minPen (pre=5, minPen=10):
+    // must report both branches blocked and must NOT claim non-inverted hits still use penetration.
+    const bothBlockedElem = {
+      baseResist: 5,
+      exposureMagnitude: 0,
+      exposureSources: [],
+      curseReduction: 0,
+      curseSources: [],
+      preInversionResist: 5,
+      penetration: 15,
+      penetrationMin: 10,
+      effectiveResist: 3.5,
+    };
+    const bothBlockedFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          hitsInvertEleResChance: 0.15,
+          activeExposureSources: [],
+          elements: {
+            Fire: { ...bothBlockedElem },
+            Cold: { ...bothBlockedElem },
+            Lightning: { ...bothBlockedElem },
+          },
+        }),
+      },
+      {},
+      bothBlockedFindings,
+    );
+    const bothBlockedPen = bothBlockedFindings.find(
+      (f) => f.category === "rakiata_wasted_penetration",
+    );
+    assert.ok(bothBlockedPen !== undefined);
+    assert.deepEqual(bothBlockedPen.details?.nonInvertedPenActiveElements, []);
+    assert.deepEqual(bothBlockedPen.details?.nonInvertedPenBlockedElements, [
+      "Fire",
+      "Cold",
+      "Lightning",
+    ]);
+    assert.match(bothBlockedPen.message, /两端穿透均未生效/);
+    assert.doesNotMatch(bothBlockedPen.message, /穿透仍生效/);
+
+    // 7. Partial inversion (0.15 <= 0.5) with negative pre-inversion resist:
+    // stays advisory (not critical) and does not assert net DPS loss.
+    const partialExpElem = {
+      baseResist: 0,
+      exposureMagnitude: 25,
+      rawExposureMagnitude: 25,
+      exposureSources: ["Oil Barrage"],
+      curseReduction: 0,
+      curseSources: [],
+      preInversionResist: -25,
+      penetration: 0,
+      penetrationMin: 0,
+      effectiveResist: -17.5,
+    };
+    const partialExpFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          enemyIsBoss: "None",
+          exposureEffectOnSelf: 1,
+          hitsInvertEleResChance: 0.15,
+          elementalPenetration: 0,
+          penetration: { elemental: 0, Fire: 0, Cold: 0, Lightning: 0 },
+          elements: {
+            Fire: { ...partialExpElem },
+            Cold: { ...partialExpElem },
+            Lightning: { ...partialExpElem },
+          },
+        }),
+      },
+      {},
+      partialExpFindings,
+    );
+    const partialExp = partialExpFindings.find(
+      (f) => f.category === "rakiata_exposure_anti_synergy",
+    );
+    assert.ok(partialExp !== undefined);
+    assert.equal(partialExp.severity, "advisory");
+    assert.equal(partialExp.details?.isNetNegativeExposureDirection, false);
+    assert.match(partialExp.message, /未导致总 DPS 倒扣/);
+
+    // 8. Pure DoT / zero-hit main skill (hasHitDamage: false, elementalDamageSharePct omitted):
+    // must suppress ALL inversion anti-synergy / wasted-pen / panel-inversion attribution.
+    const dotCtx = makeEnemyEleResists({
+      hasHitDamage: false,
+      hasElementalDamage: false,
+    });
+    const dotCtxNoShare: EnemyEleResistsContext = {
+      enemyIsBoss: dotCtx.enemyIsBoss,
+      exposureEffectOnSelf: dotCtx.exposureEffectOnSelf,
+      hitsInvertEleResChance: dotCtx.hitsInvertEleResChance,
+      hasInversion: dotCtx.hasInversion,
+      elementalPenetration: dotCtx.elementalPenetration,
+      penetration: dotCtx.penetration,
+      hasHitDamage: false,
+      hasElementalDamage: false,
+      activeExposureSources: dotCtx.activeExposureSources,
+      activeCurseSources: dotCtx.activeCurseSources,
+      elements: dotCtx.elements,
+    };
+    assert.equal(getEffectiveInversionChance(dotCtxNoShare), 0);
+    const dotFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      { enemyEleResists: dotCtxNoShare },
+      { dpsInflationRatio: 0.85 },
+      dotFindings,
+    );
+    assert.equal(
+      dotFindings.some((f) => f.category === "rakiata_exposure_anti_synergy"),
+      false,
+    );
+    assert.equal(
+      dotFindings.some((f) => f.category === "rakiata_wasted_penetration"),
+      false,
+    );
+    const dotInv = dotFindings.find((f) => f.category === "panel_inversion_warning");
+    assert.ok(dotInv !== undefined);
+    assert.equal(dotInv.details?.causedByResistanceInversion, false);
+  });
+
   it("suppresses Oil Barrage Q20->Q30 exposure upgrade under Rakiata (including Gemling) while preserving non-exposure altQualityStats", () => {
     const groups = [
       {
@@ -530,7 +692,54 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
       true,
     );
 
-    // 4. Principled exposure quality stat classifier checks.
+    // 4. Partial inversion <= 0.5 (0.15 and exact 0.5 boundary), pure DoT (hasHitDamage=false),
+    // and all-ignored-resist contexts must NOT suppress exposure quality breakpoints.
+    for (const invChance of [0.15, 0.5]) {
+      const partialQAudit = detectQualityBreakpoints(groups, {
+        qualityRules: OIL_BARRAGE_QUALITY_RULES,
+        useAltGemQualityStats: false,
+        hitsInvertEleResChance: invChance,
+      });
+      assert.equal(partialQAudit.breakpoints.length, 1);
+      assert.equal(partialQAudit.negativeSynergies, undefined);
+    }
+    const overHalfAudit = detectQualityBreakpoints(groups, {
+      qualityRules: OIL_BARRAGE_QUALITY_RULES,
+      useAltGemQualityStats: false,
+      hitsInvertEleResChance: 0.51,
+    });
+    assert.equal(overHalfAudit.breakpoints.length, 0);
+    assert.equal(overHalfAudit.negativeSynergies?.length, 1);
+
+    const allIgnoreCtx = makeEnemyEleResists({
+      elements: {
+        Fire: {
+          ...makeEnemyEleResists().elements.Fire,
+          effectiveResist: 0,
+          ignoresResistance: true,
+        },
+        Cold: {
+          ...makeEnemyEleResists().elements.Cold,
+          effectiveResist: 0,
+          ignoresResistance: true,
+        },
+        Lightning: {
+          ...makeEnemyEleResists().elements.Lightning,
+          effectiveResist: 0,
+          ignoresResistance: true,
+        },
+      },
+    });
+    assert.equal(getEffectiveInversionChance(allIgnoreCtx), 0);
+    const allIgnoreQAudit = detectQualityBreakpoints(groups, {
+      qualityRules: OIL_BARRAGE_QUALITY_RULES,
+      useAltGemQualityStats: false,
+      hitsInvertEleResChance: getEffectiveInversionChance(allIgnoreCtx),
+    });
+    assert.equal(allIgnoreQAudit.breakpoints.length, 1);
+    assert.equal(allIgnoreQAudit.negativeSynergies, undefined);
+
+    // 5. Principled exposure quality stat classifier checks.
     assert.equal(
       isExposureQualityStat("skill_base_oil_exposure_-_to_total_elemental_resistance"),
       true,
