@@ -517,15 +517,12 @@ export class GGGRateLimiter {
         const nowSec = this.nowMs() / 1000;
         const state = this.loadStateUnlocked();
         const parsed = headers !== undefined ? parseRateLimitHeaders(headers, fallbackKey) : null;
-        const policyKey = parsed?.policy ?? fallbackKey;
-        const target = state.policies[policyKey] ?? defaultPolicyState(policyKey);
-        state.policies[policyKey] = target;
-
-        // Release placeholder from both fallbackKey and policyKey if header renamed it.
-        const fallbackPolicy = state.policies[fallbackKey];
-        if (fallbackPolicy !== undefined) {
-          fallbackPolicy.inFlight = fallbackPolicy.inFlight.filter((f) => f.id !== inFlightId);
-        }
+        // Always merge into the caller's key, the one `beforeRequest` reads. GGG names the policy
+        // `trade-search-request-limit` / `trade-fetch-request-limit` in `X-Rate-Limit-Policy`;
+        // storing under that name would hide the server's rules, curHits, and Retry-After from
+        // the next `beforeRequest("search" | "fetch")`.
+        const target = state.policies[fallbackKey] ?? defaultPolicyState(fallbackKey);
+        state.policies[fallbackKey] = target;
         target.inFlight = target.inFlight.filter((f) => f.id !== inFlightId);
 
         if (parsed !== null) {

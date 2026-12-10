@@ -79,8 +79,9 @@ describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX
 
       const slotId = await limA.beforeRequest("search");
       // An active 300 s penalty recorded by process A makes process B fail at once.
+      // GGG's real policy name, not the caller's "search" key.
       await limA.afterResponse("search", slotId, {
-        "x-rate-limit-policy": "search",
+        "x-rate-limit-policy": "trade-search-request-limit",
         "x-rate-limit-rules": "Ip",
         "x-rate-limit-ip": "5:10:60",
         "x-rate-limit-ip-state": "6:10:300",
@@ -93,6 +94,33 @@ describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX
       );
       // A wall-clock bound flaked on loaded CI runners; the promise is that it never waits.
       assert.deepEqual(slept, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("applies Retry-After from GGG's named fetch policy to the next beforeRequest('fetch')", async () => {
+    const tmp = makeTempDir("pob2-rl-fetch-");
+    try {
+      const lim = new GGGRateLimiter("intl", {
+        cacheDir: tmp,
+        nowMs: () => 1_700_000_000_000,
+        sleepMs: async () => {},
+      });
+      const slotId = await lim.beforeRequest("fetch");
+      await lim.afterResponse("fetch", slotId, {
+        "x-rate-limit-policy": "trade-fetch-request-limit",
+        "x-rate-limit-rules": "Ip",
+        "x-rate-limit-ip": "12:4:10",
+        "x-rate-limit-ip-state": "13:4:60",
+        "retry-after": "60",
+      });
+      await assert.rejects(
+        () => lim.beforeRequest("fetch"),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-RATE-LIMITED",
+      );
+      // The search policy is separate and stays usable.
+      await lim.beforeRequest("search");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
