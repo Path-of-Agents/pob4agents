@@ -1,5 +1,25 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.15
+
+### 中文
+
+- `ground` 支持原生批量查询：`pob2 ground -q "<词1>" -q "<词2>"`（`-q` / `--query`，最多 10 个自动去重），MCP 侧对应 `poe2_ground({ queries: [...] })`。一次调用返回逐词 `hit`/`miss` 状态、`missedQueries`、`hitQueryCount` 与 `activeEnginePatch`，结果在词间公平分配后按引用完整性裁剪；与位置参数或 `--verify` 混用即拒绝，超出 10 词提示分批。紧凑预算下批量元数据不再被截断丢弃。另需注意：`ground` 之后的 `-q` 是 `--query` 的简写，要安静输出请用 `--quiet` 或把 `-q` 放在 `ground` 之前。
+- 新增版本落差止损规则（token guard）：技能文档与 MCP 下发指令都要求，当工具返回的 `enginePatch` / `activeEnginePatch` 低于玩家提问的版本时，新版本专属内容跨主题查 1–2 次无果即停手标 `[PoB2未模拟]`，改用玩家提供的 PN/截图推演，不再换近义词空转。同时把「慢命令必须单跑」的适用范围收紧到真正会拉起 Daemon 的命令（含 `ground --verify`），无 Daemon 的 `ground` 与 `data` 允许串跑，多词查询优先走原生批量。
+- 修掉 GGG 限流头记到错误策略键的根因：`X-Rate-Limit-*` 规则、当前命中数与 `Retry-After` 过去按响应头里的 policy 名（`trade-search-request-limit` / `trade-fetch-request-limit`）落盘，而发请求前读的是调用方键（`search` / `fetch`），服务器的惩罚与已用计数因此从未被下一次请求看到，冷却期内仍会继续发包。现在一律并入调用方键，search 与 fetch 各补了回归用例。
+- 同一处还修掉一个反向隐患：只带 `X-Rate-Limit-<rule>-State` 而没有对应限值头的响应，过去会把默认滑动窗口整体替换成空限值、让限流形同关闭；现在只有在至少一条规则带真实限值时才替换策略并重锚状态时间戳，`Retry-After` 仍单独生效。
+- Trade2 的通用 `code 2` 不再注销会话：`/fetch` 阶段只有 HTTP 401/403、`code 8` 或带登录/授权措辞的 `code 2` 才算会话被拒，未知词缀、非法查询一类纯查询错误只把当次调用降级成 L0，本地配置的 cookie 继续有效。
+- 会话过期判定与 `/search` 契约对齐：`/search` 与 `/fetch` 共用同一分类器，`code 2` 的登录/授权措辞覆盖英文与简繁中文（「未登录」「请先登录」「登录已过期」「未授权」），错误文本先脱敏、折成单行并按 240 码点截断后才写进 `warnings[]`。多批取回中后续批次失败时不再丢弃已成功批次，返回部分 L1 条目并在 `warnings[]` 写明保留条数与请求条数；一条都未取到才降级 L0。
+
+### English
+
+- `ground` gains native batch queries: `pob2 ground -q "<term1>" -q "<term2>"` (`-q` / `--query`, up to 10 deduplicated terms), mirrored by MCP `poe2_ground({ queries: [...] })`. One call returns per-term `hit`/`miss` status, `missedQueries`, `hitQueryCount` and `activeEnginePatch`, with results shared fairly across terms and then trimmed under referential integrity; mixing batch terms with positionals or `--verify` is rejected, and more than 10 terms returns a split-the-batch hint. Batch metadata is no longer the first thing dropped when the response has to fit a tight budget. Note that after `ground`, `-q` is shorthand for `--query`; for quiet output use `--quiet` or put `-q` before `ground`.
+- New version-lag stop-loss rules (token guard): the skill docs and the MCP-delivered instructions now both require that, when the tool's `enginePatch` / `activeEnginePatch` is lower than the patch the player asked about, content specific to the newer version is dropped after 1-2 misses across topics and marked `[PoB2未模拟]`, falling back to the player's patch notes or screenshots instead of rotating through synonyms. The "slow commands must run alone" rule is narrowed to the commands that really bring up the Daemon (including `ground --verify`); daemon-free `ground` and `data` may be chained, and multi-term lookups should use the native batch form.
+- Fixes the root cause behind GGG rate-limit headers landing under the wrong policy key: the `X-Rate-Limit-*` rules, current hit counts and `Retry-After` were stored under the policy name in the response header (`trade-search-request-limit` / `trade-fetch-request-limit`), while the pre-request check reads the caller's key (`search` / `fetch`), so the server's penalty and hit counts were never seen by the next request and the client kept sending through an active timeout. Everything now merges into the caller's key, with regression tests for both the search and fetch policies.
+- The same code fixes the opposite hazard: a reply carrying `X-Rate-Limit-<rule>-State` without the matching limit header used to replace the default sliding windows with empty limits, quietly switching rate limiting off. Policy rules are now replaced only when at least one parsed rule carries real limits (and only then is the state timestamp re-anchored); `Retry-After` still applies on its own.
+- A generic Trade2 `code 2` no longer expires the session: during `/fetch` only HTTP 401/403, `code 8`, or a `code 2` whose message carries login/authorization wording counts as a rejected session, while pure query errors (unknown stat filter, invalid query) only degrade that single call to L0 and leave the configured cookie alive.
+- Session-expiry detection now matches the `/search` contract: `/search` and `/fetch` share one classifier, `code 2` login/authorization wording covers English and Simplified/Traditional Chinese ("未登录", "请先登录", "登录已过期", "未授权"), and error text is redacted, folded to one line and bounded to 240 codepoints before it reaches `warnings[]`. When a later batch of a multi-batch fetch fails, the listings from earlier successful batches are kept and `warnings[]` states how many of the requested ids survived; only a total miss still degrades to L0.
+
 ## v0.1.14
 
 ### 中文
