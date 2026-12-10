@@ -146,6 +146,18 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
         `${item.cookbookCount} cookbook: ${item.cookbookSlugs.map((s) => `\`${s}\``).join(", ")}`,
       );
     }
+    const omittedCards = item.omittedCardCount ?? 0;
+    const omittedCookbook = item.omittedCookbookCount ?? 0;
+    if (omittedCards > 0 || omittedCookbook > 0) {
+      const omittedParts: string[] = [];
+      if (omittedCards > 0) {
+        omittedParts.push(`${omittedCards} card(s)`);
+      }
+      if (omittedCookbook > 0) {
+        omittedParts.push(`${omittedCookbook} cookbook`);
+      }
+      parts.push(`omitted by cap: ${omittedParts.join(", ")}`);
+    }
     lines.push(`  - \`${echoArg(item.query)}\` — hit (${parts.join("; ")})`);
   }
   if (res.missedQueries.length > 0) {

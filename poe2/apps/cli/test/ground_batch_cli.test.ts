@@ -199,7 +199,7 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
   });
 
   it("rejects mixed positional + -q, empty queries, >10 queries, and --verify with -q/--query", async () => {
-    // 1. Mixed positional and -q
+    // 1. Mixed positional and -q (includes --quiet guidance)
     const mixed = await captureCli(["ground", "armour", "-q", "spirit", "--json"], {
       env,
       runtimeDir,
@@ -208,13 +208,26 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
     const mixedErr = CliErrorEnvelopeSchema.parse(JSON.parse(mixed.stdout));
     assert.equal(mixedErr.code, "POE2-INVALID-ARGS");
     assert.match(mixedErr.error, /mix positional/i);
+    assert.match(mixedErr.hint ?? "", /--quiet/);
 
-    // 2. Empty and whitespace-only query
+    // 2. Trailing -q without value (`ground spirit -q` / `ground -q`) explains --quiet migration
+    for (const trailingQArgv of [
+      ["ground", "spirit", "-q", "--json"],
+      ["ground", "-q", "--json"],
+    ]) {
+      const res = await captureCli(trailingQArgv, { env, runtimeDir });
+      assert.equal(res.code, 1, `Expected exit 1 for ${trailingQArgv.join(" ")}`);
+      const err = CliErrorEnvelopeSchema.parse(JSON.parse(res.stdout));
+      assert.equal(err.code, "POE2-INVALID-ARGS");
+      assert.match(err.hint ?? "", /--quiet/);
+      assert.match(err.hint ?? "", /before 'ground'/);
+    }
+
+    // 3. Empty and whitespace-only query
     for (const badArgv of [
       ["ground", "-q", "", "--json"],
       ["ground", "--query", "   ", "--json"],
       ["ground", "-q", "armour", "-q", "   ", "--json"],
-      ["ground", "-q", "--json"],
     ]) {
       const res = await captureCli(badArgv, { env, runtimeDir });
       assert.equal(res.code, 1, `Expected exit 1 for ${badArgv.join(" ")}`);
@@ -222,7 +235,7 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
       assert.equal(err.code, "POE2-INVALID-ARGS");
     }
 
-    // 3. Exceeding MAX_GROUND_BATCH_QUERIES (11 terms)
+    // 4. Exceeding MAX_GROUND_BATCH_QUERIES (11 terms)
     const tooManyArgv: string[] = ["ground"];
     for (let i = 0; i < MAX_GROUND_BATCH_QUERIES + 1; i += 1) {
       tooManyArgv.push("-q", `term_${i}`);
@@ -234,7 +247,7 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
     assert.equal(overErr.code, "POE2-INVALID-ARGS");
     assert.match(overErr.error, /at most 10/i);
 
-    // 4. --verify rejected for both multi -q and single -q
+    // 5. --verify rejected for both multi -q and single -q
     for (const verifyArgv of [
       ["ground", "-q", "armour", "-q", "spirit", "--verify", "--json"],
       ["ground", "--query", "armour", "--verify", "--json"],
@@ -246,6 +259,64 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
       assert.match(err.error, /--verify/i);
       assert.match(err.hint ?? "", /pob2 ground "<term>" --verify/);
     }
+  });
+
+  it("supports --fields and --section projection on batch ground output", async () => {
+    const projectedFields = await captureCli(
+      [
+        "ground",
+        "-q",
+        "armour",
+        "-q",
+        "qzxv_unmodeled_topic",
+        "--fields",
+        "activeEnginePatch,missedQueries,results.query,results.hit",
+        "--json",
+      ],
+      { env, runtimeDir },
+    );
+    assert.equal(projectedFields.code, 0, projectedFields.stderr);
+    const fieldsObj: unknown = JSON.parse(projectedFields.stdout);
+    assert.ok(isRecord(fieldsObj));
+    assert.equal(fieldsObj.ok, true);
+    assert.equal(fieldsObj.game, "poe2");
+    assert.equal(fieldsObj.activeEnginePatch, "0.5");
+    assert.deepEqual(fieldsObj.missedQueries, ["qzxv_unmodeled_topic"]);
+    assert.equal("cards" in fieldsObj, false);
+    assert.ok(isRecord(fieldsObj.results));
+    assert.deepEqual(fieldsObj.results.query, ["armour", "qzxv_unmodeled_topic"]);
+    assert.deepEqual(fieldsObj.results.hit, [true, false]);
+
+    const invalidField = await captureCli(
+      ["ground", "-q", "armour", "--fields", "nonexistent_batch_field", "--json"],
+      { env, runtimeDir },
+    );
+    assert.equal(invalidField.code, 1);
+    assert.equal(
+      CliErrorEnvelopeSchema.parse(JSON.parse(invalidField.stdout)).code,
+      "POE2-INVALID-FIELD",
+    );
+
+    const projectedSection = await captureCli(
+      [
+        "ground",
+        "-q",
+        "armour",
+        "-q",
+        "qzxv_unmodeled_topic",
+        "--section",
+        "results,missedQueries",
+        "--json",
+      ],
+      { env, runtimeDir },
+    );
+    assert.equal(projectedSection.code, 0, projectedSection.stderr);
+    const sectionObj: unknown = JSON.parse(projectedSection.stdout);
+    assert.ok(isRecord(sectionObj));
+    assert.equal(sectionObj.ok, true);
+    assert.equal("cards" in sectionObj, false);
+    assert.deepEqual(sectionObj.missedQueries, ["qzxv_unmodeled_topic"]);
+    assert.ok(Array.isArray(sectionObj.results) && sectionObj.results.length === 2);
   });
 
   it("keeps read-only ground/data exemption and enginePatch stop-loss synced in skill docs", () => {

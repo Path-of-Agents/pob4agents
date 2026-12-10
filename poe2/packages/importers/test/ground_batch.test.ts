@@ -121,8 +121,21 @@ describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () =
       assert.equal(capped.truncated, true);
     }
     const mergedSlugSet = new Set(capped.cards.map((c) => c.slug));
-    // Every hitting query's top card is preserved under round-robin capping.
+    // Every hitting query's top card is preserved under round-robin capping,
+    // and per-query cardSlugs/cardCount stay strictly consistent with delivered cards.
+    let sawOmitted = false;
     for (const item of capped.results) {
+      assert.equal(item.cardCount, item.cardSlugs.length);
+      for (const slug of item.cardSlugs) {
+        assert.ok(
+          mergedSlugSet.has(slug),
+          `Expected reconciled slug '${slug}' for query '${item.query}' to exist in delivered cards`,
+        );
+      }
+      if ((item.omittedCardCount ?? 0) > 0) {
+        sawOmitted = true;
+        assert.equal(item.hit, true);
+      }
       const topSlug = item.cardSlugs[0];
       if (topSlug !== undefined) {
         assert.ok(
@@ -130,6 +143,9 @@ describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () =
           `Expected top card '${topSlug}' for query '${item.query}' to survive capping`,
         );
       }
+    }
+    if (capped.totalUniqueCards > 3) {
+      assert.equal(sawOmitted, true);
     }
   });
 });

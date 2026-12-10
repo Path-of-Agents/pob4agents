@@ -295,7 +295,7 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
       "Cannot mix positional query arguments with '-q'/'--query'.",
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
-        hint: 'Use either positional `pob2 ground "<term>"` or repeatable `pob2 ground -q "<k1>" -q "<k2>"`.',
+        hint: 'Use either positional `pob2 ground "<term>"` or repeatable `pob2 ground -q "<k1>" -q "<k2>"`. For quiet output use `--quiet` or place `-q` before `ground`.',
       },
     );
   }

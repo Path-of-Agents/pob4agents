@@ -10,6 +10,8 @@ const FORBIDDEN_SECRET_FLAGS: ReadonlySet<string> = new Set([
   "--session-cookie",
 ]);
 
+const SUBCOMMANDS_OWNING_SHORT_Q: ReadonlySet<string> = new Set(["ground"]);
+
 export interface ParsedGlobalArgs {
   readonly flags: GlobalCliFlags;
   readonly command: string | undefined;
@@ -43,11 +45,17 @@ function assertAllowedFlag(token: string): void {
   }
 }
 
-function readNextValue(argv: readonly string[], index: number, flag: string): string {
+function readNextValue(
+  argv: readonly string[],
+  index: number,
+  flag: string,
+  hint?: string,
+): string {
   const val = argv[index + 1];
   if (val === undefined) {
     throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", `Option '${flag}' requires a value.`, {
       exitCode: EXIT_CODES.INVALID_ARGS,
+      ...(hint !== undefined ? { hint } : {}),
     });
   }
   return val;
@@ -112,7 +120,10 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       offline = true;
       continue;
     }
-    if (token === "--quiet" || (token === "-q" && rest[0] !== "ground")) {
+    if (
+      token === "--quiet" ||
+      (token === "-q" && (rest[0] === undefined || !SUBCOMMANDS_OWNING_SHORT_Q.has(rest[0])))
+    ) {
       quiet = true;
       continue;
     }
@@ -274,7 +285,12 @@ export function parseSubFlags(
     }
 
     if (strSet.has(canon) || multiSet.has(canon)) {
-      const value = inlineVal !== undefined ? inlineVal : readNextValue(args, i, rawKey);
+      const missingValueHint =
+        rawKey === "-q" && SUBCOMMANDS_OWNING_SHORT_Q.has(commandLabel)
+          ? "On 'ground', '-q' is shorthand for '--query <term>'; for quiet output use '--quiet' or place '-q' before 'ground'."
+          : undefined;
+      const value =
+        inlineVal !== undefined ? inlineVal : readNextValue(args, i, rawKey, missingValueHint);
       if (inlineVal === undefined) {
         i += 1;
       }

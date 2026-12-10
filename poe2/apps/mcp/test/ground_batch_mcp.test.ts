@@ -56,6 +56,67 @@ function assertGeminiCompatibleNode(node: unknown, pathLabel: string): void {
   }
 }
 
+function assertBatchReferentialIntegrity(payload: Record<string, unknown>, label: string): void {
+  assert.ok(Array.isArray(payload.cards), `${label}: expected cards array`);
+  assert.ok(Array.isArray(payload.cookbookEntries), `${label}: expected cookbookEntries array`);
+  assert.ok(Array.isArray(payload.results), `${label}: expected results array`);
+
+  const deliveredCards = new Set(
+    payload.cards
+      .filter((c): c is Record<string, unknown> => isRecord(c))
+      .map((c) => String(c.slug).toLowerCase()),
+  );
+  const deliveredCookbook = new Set(
+    payload.cookbookEntries
+      .filter((e): e is Record<string, unknown> => isRecord(e))
+      .map((e) => String(e.slug).toLowerCase()),
+  );
+  assert.equal(payload.count, payload.cards.length, `${label}: count mismatch`);
+  assert.equal(
+    payload.cookbookCount,
+    payload.cookbookEntries.length,
+    `${label}: cookbookCount mismatch`,
+  );
+
+  for (const rawItem of payload.results) {
+    assert.ok(isRecord(rawItem), `${label}: expected result item object`);
+    const q = String(rawItem.query);
+    const cardSlugs = Array.isArray(rawItem.cardSlugs)
+      ? rawItem.cardSlugs.filter((s): s is string => typeof s === "string")
+      : [];
+    const cookbookSlugs = Array.isArray(rawItem.cookbookSlugs)
+      ? rawItem.cookbookSlugs.filter((s): s is string => typeof s === "string")
+      : [];
+    assert.equal(rawItem.cardCount, cardSlugs.length, `${label} (${q}): cardCount mismatch`);
+    assert.equal(
+      rawItem.cookbookCount,
+      cookbookSlugs.length,
+      `${label} (${q}): cookbookCount mismatch`,
+    );
+    for (const slug of cardSlugs) {
+      assert.ok(
+        deliveredCards.has(slug.toLowerCase()),
+        `${label} (${q}): unshipped card slug '${slug}' referenced in results`,
+      );
+    }
+    for (const slug of cookbookSlugs) {
+      assert.ok(
+        deliveredCookbook.has(slug.toLowerCase()),
+        `${label} (${q}): unshipped cookbook slug '${slug}' referenced in results`,
+      );
+    }
+    if (rawItem.hit === true && cardSlugs.length === 0 && cookbookSlugs.length === 0) {
+      const omittedTotal =
+        (typeof rawItem.omittedCardCount === "number" ? rawItem.omittedCardCount : 0) +
+        (typeof rawItem.omittedCookbookCount === "number" ? rawItem.omittedCookbookCount : 0);
+      assert.ok(
+        omittedTotal > 0,
+        `${label} (${q}): hitting query trimmed to 0 delivered items must expose omitted count`,
+      );
+    }
+  }
+}
+
 async function listModernTools(server: RunningMcpHttpServer): Promise<Record<string, unknown>[]> {
   const res = await fetch(`${server.url}/mcp`, {
     method: "POST",
@@ -272,6 +333,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
       assert.equal(res.payload.activeEnginePatch, "0.5");
       assert.equal(res.payload.truncated, true);
       assert.ok(Buffer.byteLength(JSON.stringify(res.payload), "utf8") <= 12_000);
+      assertBatchReferentialIntegrity(res.payload, "12000B");
 
       assert.ok(Array.isArray(res.payload.cards));
       assert.ok(Array.isArray(res.payload.cookbookEntries));
@@ -351,6 +413,7 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
       assert.equal(tight.payload.missQueryCount, 1);
       assert.deepEqual(tight.payload.missedQueries, ["qzxv_missing_xyz"]);
       assert.ok(Buffer.byteLength(JSON.stringify(tight.payload), "utf8") <= 1_024);
+      assertBatchReferentialIntegrity(tight.payload, "1024B");
 
       // Direct security.ts hard-truncation fallback also preserves activeEnginePatch and missedQueries.
       const fallbackRes = formatToolSuccess(
@@ -380,9 +443,8 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
     }
   });
 
-  it("fits large batch payloads within a tight maxResponseBytes budget while preserving activeEnginePatch and results", async () => {
+  it("maintains 100% results-to-cards referential integrity across 4096B and 2048B Phase-2 cliff budgets", async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-budget-"));
-    const dataDir = path.join(tmpRoot, "data");
     const mockEngineDir = path.join(tmpRoot, "engine");
     fs.mkdirSync(path.join(mockEngineDir, "PoE2", "TreeData", "0_5"), { recursive: true });
     fs.writeFileSync(
@@ -391,31 +453,64 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
       "utf8",
     );
 
-    const config = loadMcpServerConfig(
-      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 4_096 },
-      {},
-    );
-    const server = await startMcpHttpServer({
-      config,
-      authenticateRequest: tenantAuthMiddleware,
-      workerFactory: (id) => createStatefulTestWorker(id),
-    });
-
     try {
-      const tight = await callModernTool(server, "token-alice", "poe2_ground", {
-        queries: ["armour", "spirit", "block", "deflection", "glacial bolt", "qzxv_missing_xyz"],
-        limit: 5,
-      });
-      assert.equal(tight.isError, false);
-      assert.equal(tight.payload.ok, true);
-      assert.equal(tight.payload.batch, true);
-      assert.equal(tight.payload.activeEnginePatch, "0.5");
-      assert.equal(tight.payload.truncated, true);
-      assert.deepEqual(tight.payload.missedQueries, ["qzxv_missing_xyz"]);
-      assert.ok(Array.isArray(tight.payload.results) && tight.payload.results.length === 6);
-      assert.ok(Buffer.byteLength(JSON.stringify(tight.payload), "utf8") <= 4_096);
+      for (const budget of [4_096, 2_048] as const) {
+        const dataDir = path.join(tmpRoot, `data-${budget}`);
+        const config = loadMcpServerConfig(
+          {
+            host: "127.0.0.1",
+            port: 0,
+            dataDir,
+            engineDir: mockEngineDir,
+            maxResponseBytes: budget,
+          },
+          {},
+        );
+        const server = await startMcpHttpServer({
+          config,
+          authenticateRequest: tenantAuthMiddleware,
+          workerFactory: (id) => createStatefulTestWorker(id),
+        });
+        try {
+          const res = await callModernTool(server, "token-alice", "poe2_ground", {
+            queries: [
+              "armour",
+              "spirit",
+              "block",
+              "deflection",
+              "glacial bolt",
+              "qzxv_missing_xyz",
+            ],
+            limit: 5,
+          });
+          assert.equal(res.isError, false);
+          assert.equal(res.payload.ok, true);
+          assert.equal(res.payload.batch, true);
+          assert.equal(res.payload.activeEnginePatch, "0.5");
+          assert.equal(res.payload.truncated, true);
+          assert.equal(res.payload.hitQueryCount, 5);
+          assert.equal(res.payload.missQueryCount, 1);
+          assert.deepEqual(res.payload.missedQueries, ["qzxv_missing_xyz"]);
+          assert.ok(Array.isArray(res.payload.results) && res.payload.results.length === 6);
+          assert.ok(Buffer.byteLength(JSON.stringify(res.payload), "utf8") <= budget);
+          assertBatchReferentialIntegrity(res.payload, `${budget}B`);
+
+          const omittedQueries = res.payload.results.filter(
+            (r): r is Record<string, unknown> =>
+              isRecord(r) &&
+              r.hit === true &&
+              ((typeof r.omittedCardCount === "number" && r.omittedCardCount > 0) ||
+                (typeof r.omittedCookbookCount === "number" && r.omittedCookbookCount > 0)),
+          );
+          assert.ok(
+            omittedQueries.length >= 1,
+            `Expected at least one hitting query to report omitted count at ${budget}B`,
+          );
+        } finally {
+          await server.close();
+        }
+      }
     } finally {
-      await server.close();
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });

@@ -10,6 +10,7 @@ export {
   groundBatchQuery,
   groundQuery,
   MAX_GROUND_BATCH_QUERIES,
+  reconcileBatchQueryStatuses,
   verifyGroundFactCards,
 } from "./ground_query.js";
 export { GROUND_1_0_RISK_SLUGS, getGround10RiskSummary } from "./ground_risk_1_0.js";

@@ -5,6 +5,7 @@ import {
   groundBatchQuery,
   groundQuery,
   MAX_GROUND_BATCH_QUERIES,
+  reconcileBatchQueryStatuses,
   verifyGroundFactCards,
 } from "@pob4agents/importers";
 import { z } from "zod";
@@ -63,7 +64,7 @@ function fitsUtf8Budget(payload: unknown, budget: number): boolean {
   return Buffer.byteLength(JSON.stringify(payload), "utf8") <= budget;
 }
 
-function fitBatchResultToBudget(
+function shrinkBatchResultToBudget(
   result: GroundBatchLookupResult,
   maxResponseBytes: number,
 ): GroundBatchLookupResult {
@@ -94,15 +95,20 @@ function fitBatchResultToBudget(
 
   const rebuild = (
     overrides: Partial<Pick<GroundBatchLookupResult, "results" | "warnings">> = {},
-  ): GroundBatchLookupResult => ({
-    ...result,
-    count: cards.length,
-    cards,
-    cookbookCount: cookbookEntries.length,
-    cookbookEntries,
-    truncated: true,
-    ...overrides,
-  });
+  ): GroundBatchLookupResult => {
+    const baseResults = overrides.results ?? result.results;
+    const reconciledResults = reconcileBatchQueryStatuses(baseResults, cards, cookbookEntries);
+    return {
+      ...result,
+      count: cards.length,
+      cards,
+      cookbookCount: cookbookEntries.length,
+      cookbookEntries,
+      truncated: true,
+      ...overrides,
+      results: reconciledResults,
+    };
+  };
 
   // Phase 1: trim lower-rank (non-primary) cards and cookbook entries first so no later query starves.
   while (cards.length > 0 || cookbookEntries.length > 0) {
@@ -141,8 +147,8 @@ function fitBatchResultToBudget(
     }
   }
 
-  // Phase 3: under extreme tight budgets (e.g. 1024B), strip warnings and per-query slug arrays
-  // before falling through so activeEnginePatch, missedQueries, and per-query hit counts survive.
+  // Phase 3: under extreme tight budgets (e.g. 1024B), strip warnings and secondary result fields
+  // while keeping reconciled 0-delivered counts + omitted counts, activeEnginePatch, and missedQueries.
   let warnings = result.warnings;
   if (warnings.length > 0) {
     warnings = [];
@@ -153,16 +159,12 @@ function fitBatchResultToBudget(
   }
 
   const emptyStrings: readonly string[] = [];
-  const slimResults = result.results.map((item) => ({
-    query: item.query,
-    normalizedQuery: item.normalizedQuery,
-    hit: item.hit,
-    cardCount: item.cardCount,
-    cookbookCount: item.cookbookCount,
-    cardSlugs: emptyStrings,
-    cookbookSlugs: emptyStrings,
-    warningRuleIds: emptyStrings,
-  }));
+  const slimResults = reconcileBatchQueryStatuses(result.results, cards, cookbookEntries).map(
+    (item) => ({
+      ...item,
+      warningRuleIds: emptyStrings,
+    }),
+  );
   candidate = rebuild({ warnings, results: slimResults });
   if (fitsUtf8Budget(candidate, budget)) {
     return candidate;
@@ -231,7 +233,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
             maxTotalCards: MCP_BATCH_MAX_CARDS,
             maxTotalCookbookEntries: MCP_BATCH_MAX_COOKBOOK,
           });
-          const fitted = fitBatchResultToBudget(batchLookup, config.maxResponseBytes);
+          const fitted = shrinkBatchResultToBudget(batchLookup, config.maxResponseBytes);
           return formatToolSuccess(fitted, config.maxResponseBytes);
         }
 

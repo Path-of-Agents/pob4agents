@@ -70,6 +70,8 @@ export interface GroundBatchQueryItemStatus {
   readonly cookbookCount: number;
   readonly cardSlugs: readonly string[];
   readonly cookbookSlugs: readonly string[];
+  readonly omittedCardCount?: number | undefined;
+  readonly omittedCookbookCount?: number | undefined;
   readonly warningRuleIds: readonly string[];
 }
 
@@ -183,6 +185,42 @@ function selectUniqueBoundedItems<T>(
   }
   const totalUnique = seenAll.size;
   return { items, totalUnique, truncated: totalUnique > maxTotal };
+}
+
+/**
+ * Reconcile per-query `results` against the actually delivered `cards` and `cookbookEntries`
+ * so `cardSlugs`/`cookbookSlugs` never reference omitted items while preserving each query's
+ * true `hit` status and exposing `omittedCardCount`/`omittedCookbookCount` when trimmed.
+ */
+export function reconcileBatchQueryStatuses(
+  statuses: readonly GroundBatchQueryItemStatus[],
+  cards: readonly EnrichedFactCard[],
+  cookbookEntries: readonly GroundCookbookMatch[],
+): readonly GroundBatchQueryItemStatus[] {
+  const keptCardSlugs = new Set(cards.map((c) => c.slug.toLowerCase()));
+  const keptCookbookSlugs = new Set(cookbookEntries.map((e) => e.slug.toLowerCase()));
+  return statuses.map((item) => {
+    const totalMatchedCards = item.cardSlugs.length + (item.omittedCardCount ?? 0);
+    const totalMatchedCookbook = item.cookbookSlugs.length + (item.omittedCookbookCount ?? 0);
+    const keptCards = item.cardSlugs.filter((slug) => keptCardSlugs.has(slug.toLowerCase()));
+    const keptCookbook = item.cookbookSlugs.filter((slug) =>
+      keptCookbookSlugs.has(slug.toLowerCase()),
+    );
+    const omittedCardCount = Math.max(0, totalMatchedCards - keptCards.length);
+    const omittedCookbookCount = Math.max(0, totalMatchedCookbook - keptCookbook.length);
+    return {
+      query: item.query,
+      normalizedQuery: item.normalizedQuery,
+      hit: item.hit,
+      cardCount: keptCards.length,
+      cookbookCount: keptCookbook.length,
+      cardSlugs: keptCards,
+      cookbookSlugs: keptCookbook,
+      ...(omittedCardCount > 0 ? { omittedCardCount } : {}),
+      ...(omittedCookbookCount > 0 ? { omittedCookbookCount } : {}),
+      warningRuleIds: item.warningRuleIds,
+    };
+  });
 }
 
 /**
@@ -309,8 +347,17 @@ export function groundBatchQuery(
     maxTotalCookbookEntries,
   );
 
+  const reconciledStatuses =
+    cardMerge.truncated || cookbookMerge.truncated
+      ? reconcileBatchQueryStatuses(statuses, cardMerge.items, cookbookMerge.items)
+      : statuses;
+
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
-  const patch = perQueryResults[0]?.patch ?? options.patch ?? "0.5.5";
+  const firstResult = perQueryResults[0];
+  const patch =
+    firstResult !== undefined
+      ? firstResult.patch
+      : (options.patch ?? store.getFactCardIndex().cards[0]?.patchVerified ?? "unknown");
 
   return {
     ok: true,
@@ -325,7 +372,7 @@ export function groundBatchQuery(
     missQueryCount: missedQueries.length,
     missedQueries,
     limitPerQuery,
-    results: statuses,
+    results: reconciledStatuses,
     elapsedMs,
     count: cardMerge.items.length,
     totalUniqueCards: cardMerge.totalUnique,
