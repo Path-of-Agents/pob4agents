@@ -188,8 +188,9 @@ Applies to all Trade2 surfaces (`pob2 trade link|recommend|shopping-list|apprais
    - **Guest L1** (INTL/TW default without cookie): `count` group only, complexity budget `<= 45` (zero `weight` group) + local 24-dim rerank + full L0 `securable` shortlink.
    - **L0 Shortlink** (CN default without cookie, or auth/rate-limit/offline fallback): `0` Search API calls, hard-locked `securable`.
    - **Graceful Degradation (never crash)**:
-     - INTL/TW missing cookie or `HTTP 401`/`403` or `code === 2` containing `"logging in"` -> degrade to Guest L1 / L0 shortlink with `degradedReason: "intl_session_expired"`.
-     - CN missing cookie or `HTTP 401`/`403` or `error.code === 8` -> degrade to L0 shortlink with `degradedReason: "cn_session_expired"`.
+     - INTL/TW missing cookie or `HTTP 401`/`403`, `error.code === 8`, or `error.code === 2` with login/authorization rejection wording (e.g. `"logging in"`, `"not authorized"`) -> degrade to Guest L1 / L0 shortlink with `degradedReason: "intl_session_expired"`.
+     - CN missing cookie or `HTTP 401`/`403`, `error.code === 8`, or `error.code === 2` with login/authorization rejection wording -> degrade to L0 shortlink with `degradedReason: "cn_session_expired"`.
+     - Generic `error.code === 2` without login/authorization wording (e.g. `"Unknown stat filter"`, `"Invalid query"`, or exhausted pure complexity rejections) MUST NOT expire a valid session (degrade only that call to L0 `http_error`, or keep partial L1 listings with a truncation warning in `warnings[]` when a later fetch batch fails).
 4. **Security Lifecycle Invariants**:
    - CLI parsers MUST forbid `--cookie` / `--poesessid` argv flags.
    - Immediately after reading cookies into memory, purge process environment (`delete process.env.POB2_POESESSID`, `POB2_POE_COOKIE`, `POB2_CN_POESESSID`, matching Python `drop_session_env()`) so spawned LuaJIT workers and background daemons cannot inherit them.

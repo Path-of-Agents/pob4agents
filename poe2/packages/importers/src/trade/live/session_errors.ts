@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {
+  countCodepoints,
+  readOptionalNumber,
+  readOptionalString,
+  sliceCodepoints,
+} from "@pob4agents/core";
+import type { Trade2AuthTier } from "@pob4agents/schema";
+import { isRecord } from "../../shared/guards.js";
+
+export const MAX_TRADE2_ERROR_MESSAGE_CHARS = 240;
+
+/**
+ * Tightened linear O(n) pattern for Trade2 `error.code === 2` login/authorization rejections.
+ * Zero nested quantifiers (ReDoS-free); `\b` avoids false matches on words like "author",
+ * "authority", or "catalog in". Excludes overly broad terms ("session", "authenticated",
+ * "authentication") so generic query errors cannot poison a valid cookie.
+ */
+const CODE2_SESSION_REJECTED_RE =
+  /\b(?:logging\s+in|logged\s+in|log\s*in|unauthori[sz]ed|not\s+authori[sz]ed|unauthenticated)\b/i;
+
+const LINE_BREAK_RUN_RE = /[\r\n\u2028\u2029]+/g;
+
+export interface Trade2ErrorSnapshot {
+  readonly httpStatus: number;
+  readonly errorCode?: number | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly classificationMessage?: string | undefined;
+}
+
+export interface ExtractedTrade2PayloadError {
+  readonly hasError: boolean;
+  readonly errorCode?: number | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly classificationMessage?: string | undefined;
+}
+
+/**
+ * Redact secrets first and fold all line breaks (`\r`, `\n`, `\u2028`, `\u2029`) into single
+ * spaces without truncating, preserving full text for classification only (never emit verbatim
+ * into user-facing warnings).
+ */
+export function sanitizeTrade2ErrorMessage(
+  rawMessage: string | undefined,
+  redact: (text: string) => string,
+): string | undefined {
+  if (rawMessage === undefined) {
+    return undefined;
+  }
+  const singleLine = redact(rawMessage).replace(LINE_BREAK_RUN_RE, " ").trim();
+  return singleLine.length > 0 ? singleLine : undefined;
+}
+
+function boundTrade2ErrorMessage(
+  sanitized: string | undefined,
+  maxChars = MAX_TRADE2_ERROR_MESSAGE_CHARS,
+): string | undefined {
+  if (sanitized === undefined) {
+    return undefined;
+  }
+  if (countCodepoints(sanitized) <= maxChars) {
+    return sanitized;
+  }
+  const suffix = "...";
+  const budget = Math.max(1, maxChars - suffix.length);
+  return `${sliceCodepoints(sanitized, budget).trimEnd()}${suffix}`;
+}
+
+/**
+ * Redact secrets first, fold all line breaks (`\r`, `\n`, `\u2028`, `\u2029`) into single
+ * spaces, and bound the message length in Unicode codepoints for safe single-line warnings.
+ */
+export function formatTrade2ErrorMessage(
+  rawMessage: string | undefined,
+  redact: (text: string) => string,
+  maxChars = MAX_TRADE2_ERROR_MESSAGE_CHARS,
+): string | undefined {
+  return boundTrade2ErrorMessage(sanitizeTrade2ErrorMessage(rawMessage, redact), maxChars);
+}
+
+/**
+ * Extract structured `{ code, message }` from a Trade2 JSON payload's `error` object:
+ * - `classificationMessage`: full redacted single-line text for accurate classification before truncation.
+ * - `errorMessage`: bounded (`<= 240` codepoints) single-line text safe for `warnings[]`.
+ */
+export function extractTrade2PayloadError(
+  payload: Record<string, unknown>,
+  redact: (text: string) => string,
+): ExtractedTrade2PayloadError {
+  const errObj = isRecord(payload.error) ? payload.error : null;
+  if (errObj === null) {
+    return { hasError: false };
+  }
+  const errorCode = readOptionalNumber(errObj, "code");
+  const classificationMessage = sanitizeTrade2ErrorMessage(
+    readOptionalString(errObj, "message"),
+    redact,
+  );
+  const errorMessage = boundTrade2ErrorMessage(classificationMessage);
+  return {
+    hasError: true,
+    ...(errorCode !== undefined ? { errorCode } : {}),
+    ...(errorMessage !== undefined ? { errorMessage } : {}),
+    ...(classificationMessage !== undefined ? { classificationMessage } : {}),
+  };
+}
+
+/**
+ * Unified Trade2 session-rejection classifier shared by both `/search` and `/fetch`.
+ *
+ * Fail-safe trade-off:
+ * - Only returns `true` when an authenticated cookie was actually sent (`authTier === "auth"`).
+ * - HTTP 401/403 or Trade2 `error.code === 8` unambiguously indicate session rejection.
+ * - `error.code === 2` is overloaded by GGG across generic query errors (e.g. "Unknown stat
+ *   filter", "Invalid query", or pure complexity rejections after retry caps are exhausted) and
+ *   anonymous-tier auth fallbacks. Missing `message` or generic `code === 2` errors MUST NOT
+ *   trigger `markSessionExpired`; they degrade only the current call to L0 `http_error` while
+ *   keeping a valid configured session cookie alive for subsequent requests.
+ */
+export function isTrade2SessionRejected(
+  authTier: Trade2AuthTier,
+  error: Trade2ErrorSnapshot,
+): boolean {
+  if (authTier !== "auth") {
+    return false;
+  }
+  if (error.httpStatus === 401 || error.httpStatus === 403 || error.errorCode === 8) {
+    return true;
+  }
+  const msg = error.classificationMessage ?? error.errorMessage;
+  return (
+    error.errorCode === 2 &&
+    msg !== undefined &&
+    msg.length > 0 &&
+    CODE2_SESSION_REJECTED_RE.test(msg)
+  );
+}
+
+/**
+ * Detect retryable Trade2 query-complexity rejections (`code === 2` mentioning "complex"
+ * while delegating session-rejection exclusion to `isTrade2SessionRejected`).
+ */
+export function isTrade2ComplexityError(error: Trade2ErrorSnapshot): boolean {
+  if (isTrade2SessionRejected("auth", error)) {
+    return false;
+  }
+  const msg = error.classificationMessage ?? error.errorMessage ?? "";
+  return error.errorCode === 2 && msg.toLowerCase().includes("complex");
+}
