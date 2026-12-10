@@ -1,5 +1,25 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.14
+
+### 中文
+
+- 仓库搬到 `Path-of-Agents/pob4agents`：四个安装脚本、`bucket/pob.json` 与 `bucket/pob2.json`、PoE1 与 PoE2 的自更新常量、发版工具链、Issue 模板与全部 README/文档里的 GitHub 侧地址一次性改到新 slug，不再依赖旧路径的 301 重定向（旧名一旦被新仓占用，重定向即永久失效）。GitCode 镜像侧仍指向 `gitcode.com/exilemoulei/pob4agents`，不重建、不弃用。
+- `poe1` 的官方构建标记（`guardrails/warnings.py` 的 `_RELEASE_MARK`）按新的 manifest 与下载基址常量重新计算，避免搬仓后新装用户三天后被告知「非官方构建」；`install.ps1` 内嵌的中文首装提示同步换成新地址并保持纯 ASCII。
+- Trade2 元数据改为实时取：`leagues` 不再走磁盘缓存，新区/新挑战联赛立刻可见；物品与词缀仍按 TTL 缓存，任一项取到陈旧数据即不复用（不再静默回退到 stale_cache）。`pob2 trade recommend` 输出补一行快照时间戳，标注该结果是 live point-in-time、不可缓存或复用。
+- 新增敌方抗性反转反协同审计：识别「把敌人抗性堆成负值以吃暴露/穿透」与正抗性收益互斥的构筑写反情形，纯 DoT 构筑与阈值以下不误报。
+- 品质断点审计新增负向协同条目（`negativeSynergies`）：暴露类品质在存在抗性反转时按 `lower_quality_or_0q` 报出，并标注品质来源是固有品质还是古灵异质品质。
+- 引擎侧新增 `enemy_resist_probe.lua`，`builds inspect` 与 MCP 的 inspect/diagnose 投影在既有 24 KB / 2.5 KB 预算内透出敌方抗性与 statSet 可见性；新的真引擎用例已并入 `ci-ts.yml` 的 live 引擎门禁。
+
+### English
+
+- The repository moved to `Path-of-Agents/pob4agents`: all four installers, `bucket/pob.json` and `bucket/pob2.json`, the PoE1 and PoE2 self-update constants, the release tooling, the issue templates and every README/doc reference now point at the new slug instead of relying on the old path's 301 redirect (which dies for good if the old name is ever reused). The GitCode mirror side still targets `gitcode.com/exilemoulei/pob4agents` and is neither rebuilt nor retired.
+- The PoE1 official-build mark (`_RELEASE_MARK` in `guardrails/warnings.py`) is recomputed from the new manifest and download-base constants, so users are not told their build is unofficial three days after installing it; the embedded Chinese welcome tip in `install.ps1` carries the new address and the file stays pure ASCII.
+- Trade2 metadata is fetched live: `leagues` no longer goes through the disk cache, so a new league or challenge league is visible immediately; items and stats keep their TTL cache, and any stale result is no longer reused (no silent `stale_cache` fallback). `pob2 trade recommend` now prints a snapshot timestamp marking the result as a live point-in-time that must not be cached or reused.
+- A new enemy resistance inversion anti-synergy audit flags builds where pushing enemy resistance negative for exposure/penetration contradicts positive-resistance scaling; pure-DoT builds and values below the threshold are not reported.
+- Quality-breakpoint audits gain negative-synergy entries (`negativeSynergies`): exposure-type quality is reported with `lower_quality_or_0q` when resistance inversion is present, tagged with whether the source is inherent or Gemling alternate quality.
+- The engine side adds `enemy_resist_probe.lua`; `builds inspect` and the MCP inspect/diagnose projections surface enemy resistances and statSet visibility inside the existing 24 KB and 2.5 KB budgets, and the new real-engine test joins the live-engine gate in `ci-ts.yml`.
+
 ## v0.1.13
 
 ### 中文
