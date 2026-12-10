@@ -25,7 +25,7 @@ Stateless, multi-tenant **Model Context Protocol (MCP)** remote server for **Pat
   3. `poe2_inspect_build` (`summary`, `items` with `itemSets`, `skills` with `activeSkillDetails` strictly separating `inherentQualityStats`, Gemling `Advanced Thaumaturgy`-gated `gemlingAltQualityStats` with `totalAtGemQuality` / `totalAtEffectiveQuality`, `externalQualitySources`, and `skillSets`, `tree` with verbatim `ascendancyNotables`/`keystones`/`specs`, `config`, `notes`, `sets` for all 4 build set domains, `uniques`, `item_ablate`)
   4. `poe2_what_if` (flat `action: "equip" | "tree" | "skill" | "config" | "switch_set"`, dry-run default `commit: false` and tenant-isolated cache write-back `commit: true` with strict `red_text_ack` gate; `action: "switch_set"` takes flat `itemSetId`/`skillSetId`/`specId`/`configSetId` without exposing set-create/rename/delete; `action: "config"` takes string `config_value` with auto-coercion for `"true"`/`"false"`/finite numbers and `config_vars: [{ key, value }]`)
   5. `poe2_export_build` (`format: "code" | "xml"`, direct MCP payload without local paths)
-  6. `poe2_ground`
+  6. `poe2_ground` (single `query` or batch `queries: [...]` for 1..10 deduplicated topics in one call, with `activeEnginePatch` and per-query hit/miss status)
   7. `poe2_craft_and_item` (flat `mode`-dispatched item inspect, craft odds, CraftSolver v2, instill/rune rank)
   8. `poe2_trade_and_regex` (flat `mode`-dispatched securable Trade2 link with string/number `budget`, tablet plan/regex, waystone regex)
   9. `poe2_get_guide` (zero-engine read-only topic guide: `core` default, `audit`, `craft`, `trade`, `mechanics`; complemented by static read-only MCP resources `pob2://guide/*`)

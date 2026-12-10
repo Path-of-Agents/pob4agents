@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, echoArg, POB2_ENV_KEYS } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, ownValue, POB2_ENV_KEYS } from "@pob4agents/core";
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { GlobalCliFlags } from "./types.js";
 
@@ -112,7 +112,7 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       offline = true;
       continue;
     }
-    if (token === "--quiet" || token === "-q") {
+    if (token === "--quiet" || (token === "-q" && rest[0] !== "ground")) {
       quiet = true;
       continue;
     }
@@ -258,7 +258,7 @@ export function parseSubFlags(
     const eqIdx = token.indexOf("=");
     const rawKey = eqIdx >= 0 ? token.slice(0, eqIdx) : token;
     const inlineVal = eqIdx >= 0 ? token.slice(eqIdx + 1) : undefined;
-    const canon = aliases[rawKey] ?? rawKey;
+    const canon = ownValue(aliases, rawKey) ?? rawKey;
 
     if (boolSet.has(canon)) {
       if (inlineVal !== undefined) {
