@@ -384,5 +384,51 @@ describe("@pob4agents/pob2-cli — skills StatSet visibility and audit enemy res
     assert.match(md, /All Ele 50% -12% Expo -> 38% pre -> -38% eff/);
     assert.match(md, /\[WARNING rakiata_exposure_anti_synergy\]/);
     assert.match(md, /\[WARNING rakiata_wasted_penetration\]/);
+
+    // Single-element penetration (elementalPenetration === 0, Fire.penetration === 12) must surface FirePen=12%.
+    const singlePenMd = formatAuditMarkdown({
+      resistances: { policy: "cap_plus_overcap_buffer_no_equalization" },
+      enemyEleResists: {
+        enemyIsBoss: "Pinnacle",
+        exposureEffectOnSelf: 0.5,
+        hitsInvertEleResChance: 0,
+        hasInversion: false,
+        elementalPenetration: 0,
+        activeExposureSources: [],
+        activeCurseSources: [],
+        elements: {
+          Fire: {
+            baseResist: 50,
+            exposureMagnitude: 0,
+            curseReduction: 0,
+            preInversionResist: 50,
+            penetration: 12,
+            effectiveResist: 38,
+          },
+          Cold: {
+            baseResist: 50,
+            exposureMagnitude: 0,
+            curseReduction: 0,
+            preInversionResist: 50,
+            penetration: 0,
+            effectiveResist: 50,
+          },
+          Lightning: {
+            baseResist: 50,
+            exposureMagnitude: 0,
+            curseReduction: 0,
+            preInversionResist: 50,
+            penetration: 0,
+            effectiveResist: 50,
+          },
+        },
+      },
+      findings: [],
+    });
+    assert.match(
+      singlePenMd,
+      /Enemy Ele Resists \(tier=Pinnacle, ExposureEffectOnSelf=×0\.5, FirePen=12%\)/,
+    );
+    assert.doesNotMatch(singlePenMd, /ElePen=/);
   });
 });

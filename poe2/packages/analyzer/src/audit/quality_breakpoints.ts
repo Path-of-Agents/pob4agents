@@ -584,9 +584,7 @@ export function detectQualityBreakpoints(
         }
         seenSpec.add(dedupeKey);
         const suppressForInversion =
-          hasResistanceInversion &&
-          isExposureQualityStat(spec.statId, spec.statLabel) &&
-          !(includeAltQuality && !spec.isAltQuality);
+          hasResistanceInversion && isExposureQualityStat(spec.statId, spec.statLabel);
         if (suppressForInversion) {
           const absPerQ = Math.abs(spec.valuePerQuality);
           const sign = spec.valuePerQuality < 0 ? -1 : 1;

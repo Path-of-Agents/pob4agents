@@ -197,6 +197,12 @@ function formatEnemyEleResistsMarkdown(raw: unknown): string {
   if (elePen > 0) {
     metaParts.push(`ElePen=${elePen}%`);
   }
+  const perElemPenParts = rows
+    .filter((r) => r.pen > 0 && r.pen !== elePen)
+    .map((r) => `${r.name}Pen=${r.pen}%`);
+  if (perElemPenParts.length > 0) {
+    metaParts.push(...perElemPenParts);
+  }
   if (expSrcs.length > 0) {
     metaParts.push(`Exposure=${expSrcs.join(",")}`);
   }

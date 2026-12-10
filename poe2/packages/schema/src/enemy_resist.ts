@@ -15,6 +15,7 @@ export interface EnemyElementResistDetail {
   readonly penetration: number;
   readonly penetrationMin: number;
   readonly effectiveResist: number;
+  readonly ignoresResistance?: boolean;
 }
 
 export const EnemyElementResistDetailSchema = z
@@ -29,6 +30,7 @@ export const EnemyElementResistDetailSchema = z
     penetration: z.number().finite(),
     penetrationMin: z.number().finite(),
     effectiveResist: z.number().finite(),
+    ignoresResistance: z.boolean().exactOptional(),
   })
   .strict();
 

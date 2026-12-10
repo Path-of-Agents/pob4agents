@@ -217,7 +217,8 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
     assert.ok(nonRakInv !== undefined);
     assert.equal(nonRakInv.details?.causedByResistanceInversion, false);
 
-    // Pure non-elemental control (0% elemental damage share).
+    // Pure non-elemental control (0% elemental damage share) — even with panel inversion < 1.0,
+    // must NOT attribute panel_inversion_warning to resistance inversion.
     const purePhysFindings: DiagnoseFinding[] = [];
     appendCoreProbeFindings(
       {
@@ -226,7 +227,10 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
           elementalDamageSharePct: 0,
         }),
       },
-      {},
+      {
+        dpsInflationRatio: 0.85,
+        scenarios: { Raw: { dps: 85_000 }, PinnacleSustained: { dps: 100_000 } },
+      },
       purePhysFindings,
     );
     assert.equal(
@@ -237,9 +241,193 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
       purePhysFindings.some((f) => f.category === "rakiata_wasted_penetration"),
       false,
     );
+    const purePhysInv = purePhysFindings.find((f) => f.category === "panel_inversion_warning");
+    assert.ok(purePhysInv !== undefined);
+    assert.equal(purePhysInv.details?.causedByResistanceInversion, false);
+    assert.doesNotMatch(purePhysInv.message, /抗性反转导致目标抗性分档倒挂/);
   });
 
-  it("suppresses Oil Barrage Q20->Q30 upgrade and emits rakiata_negative_quality_synergy on non-Gemling Rakiata, while keeping non-Rakiata and Gemling untouched", () => {
+  it("handles negative penetrationMin (-50), partial inversion (0.15), and ignoresResistance elements accurately", () => {
+    // 1. Negative minPen (-50): -pre (-38) > -50 -> penetration IS active on inverted branch; no wasted pen warning.
+    const negMinPenElem = {
+      baseResist: 50,
+      exposureMagnitude: 12,
+      rawExposureMagnitude: 25,
+      exposureSources: ["Oil Barrage"],
+      curseReduction: 0,
+      curseSources: [],
+      preInversionResist: 38,
+      penetration: 15,
+      penetrationMin: -50,
+      effectiveResist: -50,
+    };
+    const negMinPenFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          elements: {
+            Fire: { ...negMinPenElem },
+            Cold: { ...negMinPenElem },
+            Lightning: { ...negMinPenElem },
+          },
+        }),
+      },
+      {},
+      negMinPenFindings,
+    );
+    assert.equal(
+      negMinPenFindings.some((f) => f.category === "rakiata_wasted_penetration"),
+      false,
+      "penetration active down to minPen=-50 must not falsely report wasted penetration",
+    );
+
+    // 2. Partial inversion (hitsInvertEleResChance = 0.15): wording scopes waste to 15% inverted hit share.
+    const partialFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          hitsInvertEleResChance: 0.15,
+          activeExposureSources: [],
+          elements: {
+            Fire: {
+              baseResist: 50,
+              exposureMagnitude: 0,
+              exposureSources: [],
+              curseReduction: 0,
+              curseSources: [],
+              preInversionResist: 50,
+              penetration: 15,
+              penetrationMin: 0,
+              effectiveResist: 22.25,
+            },
+            Cold: {
+              baseResist: 50,
+              exposureMagnitude: 0,
+              exposureSources: [],
+              curseReduction: 0,
+              curseSources: [],
+              preInversionResist: 50,
+              penetration: 15,
+              penetrationMin: 0,
+              effectiveResist: 22.25,
+            },
+            Lightning: {
+              baseResist: 50,
+              exposureMagnitude: 0,
+              exposureSources: [],
+              curseReduction: 0,
+              curseSources: [],
+              preInversionResist: 50,
+              penetration: 15,
+              penetrationMin: 0,
+              effectiveResist: 22.25,
+            },
+          },
+        }),
+      },
+      {},
+      partialFindings,
+    );
+    const partialPen = partialFindings.find((f) => f.category === "rakiata_wasted_penetration");
+    assert.ok(partialPen !== undefined, "expected partial-inversion wasted penetration finding");
+    assert.match(partialPen.message, /在反转命中占比（15%）上/);
+    assert.match(partialPen.message, /其余非反转命中占比（85%）穿透仍生效/);
+    assert.doesNotMatch(partialPen.message, /完全浪费/);
+
+    // 3. All elements ignore resistance -> skip anti-synergy & wasted pen, and do not blame inversion on panel flip.
+    const ignoredElem = {
+      baseResist: 50,
+      exposureMagnitude: 12,
+      rawExposureMagnitude: 25,
+      exposureSources: ["Oil Barrage"],
+      curseReduction: 0,
+      curseSources: [],
+      preInversionResist: 38,
+      penetration: 15,
+      penetrationMin: 0,
+      effectiveResist: 0,
+      ignoresResistance: true,
+    };
+    const allIgnoreFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          elements: {
+            Fire: { ...ignoredElem },
+            Cold: { ...ignoredElem },
+            Lightning: { ...ignoredElem },
+          },
+        }),
+      },
+      { dpsInflationRatio: 0.9 },
+      allIgnoreFindings,
+    );
+    assert.equal(
+      allIgnoreFindings.some((f) => f.category === "rakiata_exposure_anti_synergy"),
+      false,
+    );
+    assert.equal(
+      allIgnoreFindings.some((f) => f.category === "rakiata_wasted_penetration"),
+      false,
+    );
+    const ignoreInv = allIgnoreFindings.find((f) => f.category === "panel_inversion_warning");
+    assert.ok(ignoreInv !== undefined);
+    assert.equal(ignoreInv.details?.causedByResistanceInversion, false);
+
+    // 4. Partial element ignore: Fire ignores resistance, Cold does not -> only Cold is flagged.
+    const partialIgnoreFindings: DiagnoseFinding[] = [];
+    appendCoreProbeFindings(
+      {
+        enemyEleResists: makeEnemyEleResists({
+          elementalPenetration: 0,
+          penetration: { elemental: 0, Fire: 15, Cold: 12, Lightning: 0 },
+          activeExposureSources: ["Fire Exposure", "Frost Bomb"],
+          elements: {
+            Fire: { ...ignoredElem, exposureSources: ["Fire Exposure"] },
+            Cold: {
+              baseResist: 50,
+              exposureMagnitude: 12,
+              rawExposureMagnitude: 24,
+              exposureSources: ["Frost Bomb"],
+              curseReduction: 0,
+              curseSources: [],
+              preInversionResist: 38,
+              penetration: 12,
+              penetrationMin: 0,
+              effectiveResist: -38,
+            },
+            Lightning: {
+              baseResist: 50,
+              exposureMagnitude: 0,
+              exposureSources: [],
+              curseReduction: 0,
+              curseSources: [],
+              preInversionResist: 50,
+              penetration: 0,
+              penetrationMin: 0,
+              effectiveResist: -50,
+            },
+          },
+        }),
+      },
+      {},
+      partialIgnoreFindings,
+    );
+    const partialIgnoreExp = partialIgnoreFindings.find(
+      (f) => f.category === "rakiata_exposure_anti_synergy",
+    );
+    assert.ok(partialIgnoreExp !== undefined);
+    assert.deepEqual(partialIgnoreExp.details?.affectedElements, ["Cold"]);
+    assert.deepEqual(partialIgnoreExp.details?.exposureSources, ["Frost Bomb"]);
+    const partialIgnorePen = partialIgnoreFindings.find(
+      (f) => f.category === "rakiata_wasted_penetration",
+    );
+    assert.ok(partialIgnorePen !== undefined);
+    assert.deepEqual(partialIgnorePen.details?.wastedElements, ["Cold"]);
+    assert.match(partialIgnorePen.message, /12% Cold Penetration/);
+  });
+
+  it("suppresses Oil Barrage Q20->Q30 exposure upgrade under Rakiata (including Gemling) while preserving non-exposure altQualityStats", () => {
     const groups = [
       {
         label: "Oil Barrage Main",
@@ -252,6 +440,19 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
             enabled: true,
           },
         ],
+      },
+    ];
+    const gemlingRules: readonly QualityBreakpointRule[] = [
+      ...OIL_BARRAGE_QUALITY_RULES,
+      {
+        gemPattern: "oil barrage",
+        exactGemName: "Oil Barrage",
+        grantedEffectId: "OilBarragePlayer",
+        statId: "charge_skip_consume_chance_%",
+        statLabel: "+1% Charge Skip Consume Chance (per 2% Q)",
+        valuePerQuality: 0.5,
+        isAltQuality: true,
+        source: "engine_lua",
       },
     ];
 
@@ -295,14 +496,24 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
     assert.equal(noRakAudit.breakpoints[0]?.nextExactBreakpointQuality, 24);
     assert.equal(noRakAudit.negativeSynergies, undefined);
 
-    // 3. Gemling Advanced Thaumaturgy (useAltGemQualityStats=true) -> must NOT falsely suppress or emit.
+    // 3. Gemling Advanced Thaumaturgy (useAltGemQualityStats=true) adds altQualityStats ON TOP OF
+    // inherent qualityStats (CalcTools.lua:138-153): inherent exposure is STILL suppressed into
+    // negativeSynergies while non-exposure altQualityStats stay in breakpoints.
     const gemlingAudit = detectQualityBreakpoints(groups, {
-      qualityRules: OIL_BARRAGE_QUALITY_RULES,
+      qualityRules: gemlingRules,
       useAltGemQualityStats: true,
       hitsInvertEleResChance: 1,
     });
+    assert.equal(gemlingAudit.negativeSynergies?.length, 1);
+    assert.equal(
+      gemlingAudit.negativeSynergies?.[0]?.statId,
+      "skill_base_oil_exposure_-_to_total_elemental_resistance",
+    );
+    assert.equal(gemlingAudit.negativeSynergies?.[0]?.isAltQuality, false);
     assert.equal(gemlingAudit.breakpoints.length, 1);
-    assert.equal(gemlingAudit.negativeSynergies, undefined);
+    assert.equal(gemlingAudit.breakpoints[0]?.statId, "charge_skip_consume_chance_%");
+    assert.equal(gemlingAudit.breakpoints[0]?.isAltQuality, true);
+
     const gemlingFindings: DiagnoseFinding[] = [];
     appendCoreProbeFindings(
       { enemyEleResists: makeEnemyEleResists() },
@@ -316,7 +527,7 @@ describe("@pob4agents/analyzer — resistance inversion anti-synergy & negative 
     );
     assert.equal(
       gemlingFindings.some((f) => f.category === "rakiata_negative_quality_synergy"),
-      false,
+      true,
     );
 
     // 4. Principled exposure quality stat classifier checks.

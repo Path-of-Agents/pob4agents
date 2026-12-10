@@ -5,8 +5,8 @@ import {
   ActiveSkillDetailSchema,
   BridgeListSkillsGemMetaSchema,
   EnemyEleResistsContextSchema,
-  SkillStatSetOptionSchema,
 } from "../src/index.js";
+import { SkillStatSetOptionSchema } from "../src/inspect.js";
 
 function makeValidEnemyEleResists(): Record<string, unknown> {
   const elem = {
@@ -49,6 +49,30 @@ describe("@pob4agents/schema — enemy elemental resist & skill statSet strict s
     assert.equal(parsed.exposureEffectOnSelf, 0.5);
     assert.equal(parsed.elements.Fire.preInversionResist, 38);
     assert.equal(parsed.elements.Fire.effectiveResist, -38);
+    assert.equal(parsed.elements.Fire.ignoresResistance, undefined);
+
+    // Optional ignoresResistance boolean is accepted when true and rejects non-booleans.
+    const parsedIgnore = EnemyEleResistsContextSchema.parse({
+      ...valid,
+      elements: {
+        Fire: { ...parsed.elements.Fire, effectiveResist: 0, ignoresResistance: true },
+        Cold: { ...parsed.elements.Cold },
+        Lightning: { ...parsed.elements.Lightning },
+      },
+    });
+    assert.equal(parsedIgnore.elements.Fire.ignoresResistance, true);
+    assert.equal(parsedIgnore.elements.Fire.effectiveResist, 0);
+    assert.equal(
+      EnemyEleResistsContextSchema.safeParse({
+        ...valid,
+        elements: {
+          Fire: { ...parsed.elements.Fire, ignoresResistance: "yes" },
+          Cold: { ...parsed.elements.Cold },
+          Lightning: { ...parsed.elements.Lightning },
+        },
+      }).success,
+      false,
+    );
 
     // Reject 100x scaling bug (> 1.0 probability fraction).
     assert.equal(

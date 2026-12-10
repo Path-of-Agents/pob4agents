@@ -96,18 +96,29 @@ function buildSecondaryAuditSignals(diag: DiagnoseBuildOutput): Record<string, u
     extra.qualityNegativeSynergyCount = negQualityCount;
   }
   const enemyRes = diag.audit.enemyEleResists;
+  const hasAnyPen =
+    enemyRes !== undefined &&
+    (enemyRes.elementalPenetration > 0 ||
+      enemyRes.penetration.Fire > 0 ||
+      enemyRes.penetration.Cold > 0 ||
+      enemyRes.penetration.Lightning > 0);
   if (
     enemyRes !== undefined &&
     (enemyRes.hasInversion ||
       enemyRes.activeExposureSources.length > 0 ||
       enemyRes.activeCurseSources.length > 0 ||
-      enemyRes.elementalPenetration > 0)
+      hasAnyPen)
   ) {
+    const hasPerElemPenDiff =
+      enemyRes.penetration.Fire !== enemyRes.elementalPenetration ||
+      enemyRes.penetration.Cold !== enemyRes.elementalPenetration ||
+      enemyRes.penetration.Lightning !== enemyRes.elementalPenetration;
     extra.enemyEleResists = {
       enemyIsBoss: enemyRes.enemyIsBoss,
       exposureEffectOnSelf: enemyRes.exposureEffectOnSelf,
       hitsInvertEleResChance: enemyRes.hitsInvertEleResChance,
       elementalPenetration: enemyRes.elementalPenetration,
+      ...(hasPerElemPenDiff ? { penetration: enemyRes.penetration } : {}),
       ...(enemyRes.activeExposureSources.length > 0
         ? { activeExposureSources: enemyRes.activeExposureSources }
         : {}),

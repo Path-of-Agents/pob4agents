@@ -88,18 +88,19 @@ local function calc_effective_resist(enemy_db, sml, hit_cfg, elem, resist, pen, 
 		and not (enemy_db and enemy_db:Flag(nil, "SelfIgnore" .. elem .. "Resistance"))
 	local cannot_pen = sml and sml:Flag(hit_cfg, "CannotElePenIgnore") or false
 	if cannot_pen then
-		return (invert_chance > 0) and (resist - 2 * invert_chance * resist) or resist
+		return (invert_chance > 0) and (resist - 2 * invert_chance * resist) or resist, false
 	end
 	if not use_res then
-		return resist
+		-- CalcOffence.lua:4196-4206 skips (1 - effectiveResist / 100), equivalent to 0% effective resist.
+		return 0, true
 	end
 	local function calc_pen(r)
 		return (r > min_pen) and math.max(r - pen, min_pen) or r
 	end
 	if invert_chance > 0 then
-		return calc_pen(resist) * (1 - invert_chance) + calc_pen(-resist) * invert_chance
+		return calc_pen(resist) * (1 - invert_chance) + calc_pen(-resist) * invert_chance, false
 	end
-	return calc_pen(resist)
+	return calc_pen(resist), false
 end
 
 function M.scan_enemy_ele_resists(build, env, output)
@@ -237,10 +238,17 @@ function M.scan_enemy_ele_resists(build, env, output)
 		pen_summary[elem] = pen
 
 		local pre_res = round_n(calc_pre_inversion_resist(env, enemy_db, output, hit_cfg, elem), 2)
-		local eff_res = round_n(
-			calc_effective_resist(enemy_db, sml, hit_cfg, elem, pre_res, pen, min_pen, inv_chance),
-			2
+		local eff_raw, ignores_res = calc_effective_resist(
+			enemy_db,
+			sml,
+			hit_cfg,
+			elem,
+			pre_res,
+			pen,
+			min_pen,
+			inv_chance
 		)
+		local eff_res = round_n(eff_raw, 2)
 
 		local detail = {
 			baseResist = round_n(base_res, 2),
@@ -253,6 +261,9 @@ function M.scan_enemy_ele_resists(build, env, output)
 			penetrationMin = min_pen,
 			effectiveResist = eff_res,
 		}
+		if ignores_res then
+			detail.ignoresResistance = true
+		end
 		if raw_exp_max ~= nil then
 			detail.rawExposureMagnitude = round_n(raw_exp_max, 2)
 		end

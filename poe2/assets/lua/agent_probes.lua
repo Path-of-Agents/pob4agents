@@ -480,9 +480,11 @@ local function handle_list_skills(params, bridge_dispatcher)
 							if type(eff_q) == "number" and eff_q == eff_q and eff_q >= 0 then
 								gem_out.effectiveQuality = math.floor(eff_q)
 							end
-							local ge = gem_raw.grantedEffect or (gem_raw.gemData and gem_raw.gemData.grantedEffect)
+							local matched_ae = (type(main_ae) == "table" and main_ae.srcInstance == gem_raw) and main_ae or nil
+							local ge = (type(matched_ae) == "table" and matched_ae.grantedEffect)
+								or gem_raw.grantedEffect
+								or (gem_raw.gemData and gem_raw.gemData.grantedEffect)
 							if type(ge) == "table" and not ge.support then
-								local matched_ae = (type(main_ae) == "table" and main_ae.srcInstance == gem_raw) and main_ae or nil
 								local gem_meta = resolve_statset_meta(ge, gem_raw, matched_ae)
 								if gem_meta then
 									attach_statset_fields(gem_out, gem_meta)

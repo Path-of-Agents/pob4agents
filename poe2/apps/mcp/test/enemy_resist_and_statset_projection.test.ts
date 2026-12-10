@@ -282,6 +282,55 @@ describe("@pob4agents/pob2-mcp — enemyEleResists & statSet projection budgets"
     });
     const bytesTight = Buffer.byteLength(JSON.stringify(projectedTight), "utf8");
     assert.ok(bytesTight <= 2560, `2.5KB budget exceeded: ${bytesTight}`);
+
+    // Single-element penetration (elementalPenetration=0, Fire=12) without inversion/exposure/curse
+    // must still keep audit.enemyEleResists and preserve per-element penetration.
+    const baseAudit = makeRakiataAuditPayload();
+    const zeroElem = {
+      baseResist: 50,
+      exposureMagnitude: 0,
+      exposureSources: [],
+      curseReduction: 0,
+      curseSources: [],
+      preInversionResist: 50,
+      penetration: 0,
+      penetrationMin: 0,
+      effectiveResist: 50,
+    };
+    const singlePenDiag: DiagnoseBuildOutput = {
+      ...diag,
+      findings: [],
+      audit: {
+        ...baseAudit,
+        enemyEleResists: {
+          enemyIsBoss: "Pinnacle",
+          exposureEffectOnSelf: 0.5,
+          hitsInvertEleResChance: 0,
+          hasInversion: false,
+          elementalPenetration: 0,
+          penetration: { elemental: 0, Fire: 12, Cold: 0, Lightning: 0 },
+          hasElementalDamage: true,
+          elementalDamageSharePct: 100,
+          activeExposureSources: [],
+          activeCurseSources: [],
+          elements: {
+            Fire: { ...zeroElem, penetration: 12, effectiveResist: 38 },
+            Cold: { ...zeroElem },
+            Lightning: { ...zeroElem },
+          },
+        },
+      },
+    };
+    const singlePenProjected = projectDiagnoseForMcp(singlePenDiag, {
+      buildId: "bld_single_pen",
+      maxResponseBytes: DEFAULT_MCP_MAX_RESPONSE_BYTES,
+    });
+    assert.ok(isRecord(singlePenProjected.audit));
+    assert.ok(isRecord(singlePenProjected.audit.enemyEleResists));
+    assert.equal(singlePenProjected.audit.enemyEleResists.elementalPenetration, 0);
+    assert.ok(isRecord(singlePenProjected.audit.enemyEleResists.penetration));
+    assert.equal(singlePenProjected.audit.enemyEleResists.penetration.Fire, 12);
+    assert.equal(singlePenProjected.audit.enemyEleResists.penetration.Cold, 0);
   });
 
   it("preserves multi-statSet metadata on inspect(view='skills') even under aggressive budget trimming", () => {

@@ -65,25 +65,56 @@ function summarizeElementsBrief(
   return parts.join("; ");
 }
 
-function formatPenetrationSummary(ctx: EnemyEleResistsContext): string {
-  const { elemental, Fire, Cold, Lightning } = ctx.penetration;
-  if (Fire === Cold && Cold === Lightning && Fire > 0) {
-    return `${formatPct(Fire)} Elemental Penetration`;
+function formatPenetrationSummary(
+  ctx: EnemyEleResistsContext,
+  elements: readonly EnemyEleResistElement[],
+): string {
+  const firstEl = elements[0];
+  const allElemsSame =
+    elements.length === 3 &&
+    firstEl !== undefined &&
+    ctx.elements[firstEl].penetration > 0 &&
+    elements.every((el) => ctx.elements[el].penetration === ctx.elements[firstEl].penetration);
+  if (allElemsSame && firstEl !== undefined) {
+    return `${formatPct(ctx.elements[firstEl].penetration)} Elemental Penetration`;
   }
-  const parts: string[] = [];
-  if (elemental > 0) {
-    parts.push(`${formatPct(elemental)} Ele`);
+  const parts = elements
+    .filter((el) => ctx.elements[el].penetration > 0)
+    .map((el) => `${formatPct(ctx.elements[el].penetration)} ${el}`);
+  return parts.length > 0
+    ? `${parts.join(" / ")} Penetration`
+    : `${formatPct(ctx.penetration.elemental)} Pen`;
+}
+
+function collectUniqueSources(
+  ctx: EnemyEleResistsContext,
+  elements: readonly EnemyEleResistElement[],
+  kind: "exposure" | "curse",
+): readonly string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const el of elements) {
+    const list =
+      kind === "exposure" ? ctx.elements[el].exposureSources : ctx.elements[el].curseSources;
+    for (const src of list) {
+      if (src.length > 0 && !seen.has(src)) {
+        seen.add(src);
+        out.push(src);
+      }
+    }
   }
-  if (Fire > 0 && Fire !== elemental) {
-    parts.push(`${formatPct(Fire)} Fire`);
+  if (out.length > 0) {
+    return out;
   }
-  if (Cold > 0 && Cold !== elemental) {
-    parts.push(`${formatPct(Cold)} Cold`);
+  const hasMag = elements.some((el) =>
+    kind === "exposure"
+      ? ctx.elements[el].exposureMagnitude > 0
+      : ctx.elements[el].curseReduction > 0,
+  );
+  if (!hasMag) {
+    return [];
   }
-  if (Lightning > 0 && Lightning !== elemental) {
-    parts.push(`${formatPct(Lightning)} Lightning`);
-  }
-  return parts.length > 0 ? `${parts.join(" / ")} Penetration` : `${formatPct(elemental)} Pen`;
+  return kind === "exposure" ? ctx.activeExposureSources : ctx.activeCurseSources;
 }
 
 function appendExposureAndCurseAntiSynergy(
@@ -91,23 +122,26 @@ function appendExposureAndCurseAntiSynergy(
   findings: DiagnoseFinding[],
 ): void {
   const affectedElems = ELE_ORDER.filter(
-    (el) => ctx.elements[el].exposureMagnitude > 0 || ctx.elements[el].curseReduction > 0,
+    (el) =>
+      ctx.elements[el].ignoresResistance !== true &&
+      (ctx.elements[el].exposureMagnitude > 0 || ctx.elements[el].curseReduction > 0),
   );
   if (affectedElems.length === 0) {
     return;
   }
   const hasNegativePreInvert = affectedElems.some((el) => ctx.elements[el].preInversionResist < 0);
   const invertPct = formatPct(ctx.hitsInvertEleResChance * 100);
-  const expSrcText =
-    ctx.activeExposureSources.length > 0 ? ctx.activeExposureSources.join(", ") : "None";
-  const curseSrcText =
-    ctx.activeCurseSources.length > 0 ? ctx.activeCurseSources.join(", ") : "None";
+  const exposureSources = collectUniqueSources(ctx, affectedElems, "exposure");
+  const curseSources = collectUniqueSources(ctx, affectedElems, "curse");
   const sourceSegments: string[] = [];
-  if (ctx.activeExposureSources.length > 0) {
-    sourceSegments.push(`Exposure [${expSrcText}]`);
+  if (exposureSources.length > 0) {
+    sourceSegments.push(`Exposure [${exposureSources.join(", ")}]`);
   }
-  if (ctx.activeCurseSources.length > 0) {
-    sourceSegments.push(`Curse [${curseSrcText}]`);
+  if (curseSources.length > 0) {
+    sourceSegments.push(`Curse [${curseSources.join(", ")}]`);
+  }
+  if (sourceSegments.length === 0) {
+    sourceSegments.push("Exposure/Curse");
   }
   const elemSummary = summarizeElementsBrief(ctx, affectedElems);
   const tierWarning =
@@ -122,8 +156,8 @@ function appendExposureAndCurseAntiSynergy(
       enemyIsBoss: ctx.enemyIsBoss,
       hitsInvertEleResChance: ctx.hitsInvertEleResChance,
       exposureEffectOnSelf: ctx.exposureEffectOnSelf,
-      exposureSources: ctx.activeExposureSources,
-      curseSources: ctx.activeCurseSources,
+      exposureSources,
+      curseSources,
       affectedElements: affectedElems,
       hasNegativePreInversionResist: hasNegativePreInvert,
       calculationOrder: "exposure_and_curses -> resistance_inversion -> penetration",
@@ -136,40 +170,42 @@ function appendWastedPenetrationFinding(
   ctx: EnemyEleResistsContext,
   findings: DiagnoseFinding[],
 ): void {
-  const maxElemPen = Math.max(
-    ctx.penetration.elemental,
-    ctx.penetration.Fire,
-    ctx.penetration.Cold,
-    ctx.penetration.Lightning,
-  );
-  if (maxElemPen <= 0) {
+  const wastedElems = ELE_ORDER.filter((el) => {
+    const d = ctx.elements[el];
+    return (
+      d.penetration > 0 &&
+      d.ignoresResistance !== true &&
+      d.preInversionResist >= 0 &&
+      -d.preInversionResist <= d.penetrationMin
+    );
+  });
+  if (wastedElems.length === 0) {
     return;
   }
   const invertPct = formatPct(ctx.hitsInvertEleResChance * 100);
-  const penText = formatPenetrationSummary(ctx);
-  const penElems = ELE_ORDER.filter((el) => ctx.elements[el].penetration > 0);
-  const anyPositivePre = penElems.some((el) => ctx.elements[el].preInversionResist > 0);
-  const anyNegativePre = penElems.some((el) => ctx.elements[el].preInversionResist < 0);
-  const minPenVals = penElems.map((el) => ctx.elements[el].penetrationMin);
-  const minPenFloor = minPenVals.length > 0 ? Math.min(...minPenVals) : 0;
+  const nonInvertPct = formatPct((1 - ctx.hitsInvertEleResChance) * 100);
+  const isPartialInversion = ctx.hitsInvertEleResChance < 1;
+  const penText = formatPenetrationSummary(ctx, wastedElems);
+  const minPenFloor = Math.min(...wastedElems.map((el) => ctx.elements[el].penetrationMin));
 
-  let mechanismNote: string;
-  if (anyNegativePre && !anyPositivePre) {
-    mechanismNote = `当前 ${ctx.enemyIsBoss} 下敌人反转前抗性已为负值，反转后变为正抗性，${penText} 仅在部分抵消反转自身造成的 DPS 负收益；对正抗性 Boss（反转后为负抗性）时穿透会被 minPen=${formatPct(minPenFloor)} 下限截断而完全浪费。`;
-  } else {
-    mechanismNote = `对正抗性目标反转后敌人抗性已为负值，PoB2 穿透受 minPen=${formatPct(minPenFloor)} 下限限制（calcPenResist 仅在 resist > minPen 时生效），${invertPct} 反转下该穿透无法继续压低负抗性而完全浪费。`;
-  }
+  const mechanismNote = isPartialInversion
+    ? `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效），在反转命中占比（${invertPct}）上穿透被截断浪费，其余非反转命中占比（${nonInvertPct}）穿透仍生效。`
+    : `对正抗性目标反转后敌人抗性已降至 minPen=${formatPct(minPenFloor)} 及以下（calcPenResist 仅在 resist > minPen 时生效），${invertPct} 反转下该穿透无法继续压低负抗性而被截断浪费。`;
+  const lead = isPartialInversion
+    ? `部分抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 在反转命中占比（${invertPct}）上被截断浪费`
+    : `抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 失效/浪费`;
 
   findings.push({
     category: "rakiata_wasted_penetration",
     severity: "warning",
     code: "rakiata_wasted_penetration",
-    message: `抗性反转 (${invertPct} HitsInvertEleResChance) 导致主技能 ${penText} 失效/浪费 — 结算顺序为「先曝晒/诅咒 → 再抗性反转 → 最后穿透」：${mechanismNote}`,
+    message: `${lead} — 结算顺序为「先曝晒/诅咒 → 再抗性反转 → 最后穿透」：${mechanismNote}`,
     details: {
       enemyIsBoss: ctx.enemyIsBoss,
       hitsInvertEleResChance: ctx.hitsInvertEleResChance,
       elementalPenetration: ctx.elementalPenetration,
       penetration: ctx.penetration,
+      wastedElements: wastedElems,
       penetrationMinFloor: minPenFloor,
       elements: ctx.elements,
     },
@@ -179,6 +215,7 @@ function appendWastedPenetrationFinding(
 function appendPanelInversionFinding(
   dehydration: Readonly<Record<string, unknown>>,
   ctx: EnemyEleResistsContext | null,
+  isPureNonElemental: boolean,
   findings: DiagnoseFinding[],
 ): void {
   const scenarios = readRecord(dehydration, "scenarios");
@@ -197,7 +234,10 @@ function appendPanelInversionFinding(
     return;
   }
 
-  const hasInversion = ctx !== null && ctx.hitsInvertEleResChance > 0;
+  const allIgnoreRes =
+    ctx !== null && ELE_ORDER.every((el) => ctx.elements[el].ignoresResistance === true);
+  const hasInversion =
+    ctx !== null && ctx.hitsInvertEleResChance > 0 && !isPureNonElemental && !allIgnoreRes;
   const ratioStr = effectiveRatio.toFixed(2);
   const dpsDetail =
     rawDps > 0 && pinDps > 0
@@ -279,7 +319,7 @@ export function appendEnemyResistAndInversionFindings(
     appendWastedPenetrationFinding(ctx, findings);
   }
 
-  appendPanelInversionFinding(dehydration, ctx, findings);
+  appendPanelInversionFinding(dehydration, ctx, isPureNonElemental, findings);
   appendNegativeQualitySynergyFinding(ctx, qualityBreakpoints, findings);
   return ctx;
 }
