@@ -89,6 +89,9 @@ interface FetchEntriesOutcome {
   readonly errorMessage?: string | undefined;
 }
 
+const FETCH_CODE2_SESSION_RE =
+  /\b(?:logging\s+in|logged\s+in|log\s*in|session|unauthori[sz]ed|unauthenticated|authenticat(?:ion|ed))\b/i;
+
 function classifySessionFailure(authTier: Trade2AuthTier, outcome: RawSearchCallOutcome): boolean {
   // Only classify as an expired/rejected configured cookie when an authenticated session was actually sent.
   if (authTier !== "auth") {
@@ -100,6 +103,21 @@ function classifySessionFailure(authTier: Trade2AuthTier, outcome: RawSearchCall
     outcome.errorCode === 8 ||
     outcome.errorCode === 2
   );
+}
+
+function classifyFetchSessionFailure(
+  authTier: Trade2AuthTier,
+  httpStatus: number,
+  errorCode: number | undefined,
+  errorMessage: string | undefined,
+): boolean {
+  if (authTier !== "auth") {
+    return false;
+  }
+  if (httpStatus === 401 || httpStatus === 403 || errorCode === 8) {
+    return true;
+  }
+  return errorCode === 2 && errorMessage !== undefined && FETCH_CODE2_SESSION_RE.test(errorMessage);
 }
 
 function isComplexityError(outcome: RawSearchCallOutcome): boolean {
@@ -276,10 +294,7 @@ export class Trade2Client {
           errObj !== null
             ? this.auth.redact(readOptionalString(errObj, "message") ?? "")
             : undefined;
-        if (
-          authRes.authTier === "auth" &&
-          (resp.status === 401 || resp.status === 403 || errCode === 8 || errCode === 2)
-        ) {
+        if (classifyFetchSessionFailure(authRes.authTier, resp.status, errCode, errMsg)) {
           this.auth.markSessionExpired(realm);
           return {
             entries: out,
