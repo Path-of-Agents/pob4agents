@@ -536,4 +536,263 @@ describe("@pob4agents/importers Stage 1 consolidation, Special Jewels live + 1.0
       },
     );
   });
+
+  it("preserves auth session on generic Trade2 fetch error code 2 while expiring on explicit login rejection", async () => {
+    const genericSecret = "VALID_INTL_SESSION_KEEP_ALIVE_7711";
+    const expiredSecret = "EXPIRED_INTL_SESSION_LOGIN_REQ_8822";
+    type FetchMode = "generic_code2" | "auth_ok" | "login_required_code2";
+    let fetchMode: FetchMode = "generic_code2";
+    const observedCookies: Array<{ path: string; cookie: string | undefined }> = [];
+
+    await withLoopbackServer(
+      (req, res) => {
+        const url = req.url ?? "";
+        const cookie = req.headers.cookie;
+        observedCookies.push({ path: url, cookie });
+
+        if (url.includes("/api/trade2/search/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ id: "q_fetch_code2", total: 1, result: ["item_stale"] }));
+          return;
+        }
+        if (url.includes("/api/trade2/fetch/") && cookie !== undefined) {
+          if (fetchMode === "generic_code2") {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: { code: 2, message: "Invalid query" } }));
+            return;
+          }
+          if (fetchMode === "login_required_code2") {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: { code: 2, message: "Invalid query; requires logging in" },
+              }),
+            );
+            return;
+          }
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            result: [
+              {
+                id: "item_stale",
+                listing: {
+                  account: { name: cookie !== undefined ? "auth_seller" : "guest_seller" },
+                  price: { amount: 15, currency: "exalted" },
+                },
+                item: { name: "Valid Ring", typeLine: "Amethyst Ring", ilvl: 82 },
+              },
+            ],
+          }),
+        );
+      },
+      async (baseUrl) => {
+        const tmp = makeTempDir("pob2-fetch-code2-");
+        try {
+          const queryBody = lockSecurableQuery({
+            query: { status: { option: "securable" }, stats: [] },
+          });
+          const makeClient = (secret: string) =>
+            createTrade2Client({
+              authProvider: createTrade2AuthProvider({
+                env: { POB2_POESESSID: secret },
+                secretsPath: null,
+                testLoopbackBaseUrls: { intl: baseUrl },
+              }),
+              httpClient: createNetHttpClient({ cacheDir: tmp }),
+              rateLimiterFactory: (realm) =>
+                new GGGRateLimiter(realm, { cacheDir: tmp, disableDiskPersistence: true }),
+            });
+
+          // Scenario 1: Generic code 2 on fetch degrades to L0 without poisoning the configured session
+          const keepAliveClient = makeClient(genericSecret);
+          fetchMode = "generic_code2";
+          const degraded = await keepAliveClient.search({
+            realm: "intl",
+            league: "Standard",
+            queryBody,
+          });
+          assert.equal(degraded.tier, "L0");
+          assert.equal(degraded.authTier, "auth");
+          assert.equal(degraded.authFallback, false);
+          assert.equal(degraded.httpStatus, 400);
+          assert.equal(degraded.degradedReason, "http_error");
+          assert.equal(
+            degraded.warnings.some(
+              (w) => w.includes("POB2_POESESSID") || w.toLowerCase().includes("expired"),
+            ),
+            false,
+          );
+          assert.equal(JSON.stringify(degraded).includes(genericSecret), false);
+          assert.equal(keepAliveClient.getAuthTier("intl"), "auth");
+
+          // Direct fetchEntries on generic code 2 also leaves session intact
+          const directEntries = await keepAliveClient.fetchEntries(
+            "intl",
+            ["item_stale"],
+            "q_fetch_code2",
+          );
+          assert.equal(directEntries.length, 0);
+          assert.equal(keepAliveClient.getAuthTier("intl"), "auth");
+
+          // Subsequent search on the SAME client still authenticates with Cookie and completes Auth L1
+          observedCookies.length = 0;
+          fetchMode = "auth_ok";
+          const recovered = await keepAliveClient.search({
+            realm: "intl",
+            league: "Standard",
+            queryBody,
+          });
+          assert.equal(recovered.tier, "L1");
+          assert.equal(recovered.authTier, "auth");
+          assert.equal(recovered.authFallback, false);
+          assert.equal(recovered.degradedReason, undefined);
+          assert.equal(recovered.listings.length, 1);
+          assert.equal(recovered.listings[0]?.accountKey, "auth_seller");
+          assert.equal(observedCookies.length, 2);
+          assert.equal(
+            observedCookies.every((r) => r.cookie === `POESESSID=${genericSecret}`),
+            true,
+          );
+
+          // Scenario 2: Fetch code 2 with explicit login rejection expires session and retries as Guest L1
+          const expiringClient = makeClient(expiredSecret);
+          fetchMode = "login_required_code2";
+          const fallback = await expiringClient.search({
+            realm: "intl",
+            league: "Standard",
+            queryBody,
+          });
+          assert.equal(fallback.tier, "L1");
+          assert.equal(fallback.authTier, "guest");
+          assert.equal(fallback.authFallback, true);
+          assert.equal(fallback.degradedReason, "intl_session_expired");
+          assert.equal(fallback.listings.length, 1);
+          assert.equal(fallback.listings[0]?.accountKey, "guest_seller");
+          assert.ok(
+            fallback.warnings.some(
+              (w) => w.includes("POB2_POESESSID") && w.toLowerCase().includes("expired"),
+            ),
+          );
+          assert.equal(JSON.stringify(fallback).includes(expiredSecret), false);
+          assert.equal(expiringClient.getAuthTier("intl"), "guest");
+        } finally {
+          fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      },
+    );
+  });
+
+  it("retains first-batch listings and keeps auth session alive when a later fetch batch returns generic code 2", async () => {
+    const batchSecret = "MULTI_BATCH_AUTH_SECRET_9933";
+    const twelveIds = Array.from({ length: 12 }, (_, idx) => `item_${idx + 1}`);
+    let failSecondBatch = true;
+    const secondSearchCookies: Array<string | undefined> = [];
+    let recordingFollowUp = false;
+
+    await withLoopbackServer(
+      (req, res) => {
+        const url = req.url ?? "";
+        const cookie = req.headers.cookie;
+        if (recordingFollowUp) {
+          secondSearchCookies.push(cookie);
+        }
+
+        if (url.includes("/api/trade2/search/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id: "q_multi_batch",
+              total: recordingFollowUp ? 1 : twelveIds.length,
+              result: recordingFollowUp ? ["item_1"] : twelveIds,
+            }),
+          );
+          return;
+        }
+        if (url.includes("/api/trade2/fetch/item_11,item_12") && failSecondBatch) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { code: 2, message: "Invalid query" } }));
+          return;
+        }
+        const match = /\/api\/trade2\/fetch\/([^?]+)/.exec(url);
+        const requestedIds = match?.[1]?.split(",") ?? [];
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            result: requestedIds.map((id, idx) => ({
+              id,
+              listing: {
+                account: { name: `seller_${id}` },
+                price: { amount: 10 + idx, currency: "exalted" },
+              },
+              item: { name: `Ring ${id}`, typeLine: "Ruby Ring", ilvl: 82 },
+            })),
+          }),
+        );
+      },
+      async (baseUrl) => {
+        const tmp = makeTempDir("pob2-fetch-multibatch-");
+        try {
+          const queryBody = lockSecurableQuery({
+            query: { status: { option: "securable" }, stats: [] },
+          });
+          const client = createTrade2Client({
+            authProvider: createTrade2AuthProvider({
+              env: { POB2_POESESSID: batchSecret },
+              secretsPath: null,
+              testLoopbackBaseUrls: { intl: baseUrl },
+            }),
+            httpClient: createNetHttpClient({ cacheDir: tmp }),
+            rateLimiterFactory: (realm) =>
+              new GGGRateLimiter(realm, { cacheDir: tmp, disableDiskPersistence: true }),
+          });
+
+          const partial = await client.search({
+            realm: "intl",
+            league: "Standard",
+            queryBody,
+            fetchLimit: 15,
+          });
+          assert.equal(partial.tier, "L1");
+          assert.equal(partial.authTier, "auth");
+          assert.equal(partial.authFallback, false);
+          assert.equal(partial.rawFetchedCount, 10);
+          assert.equal(partial.listings.length, 10);
+          assert.equal(
+            partial.warnings.some(
+              (w) => w.includes("POB2_POESESSID") || w.toLowerCase().includes("expired"),
+            ),
+            false,
+          );
+          assert.equal(client.getAuthTier("intl"), "auth");
+
+          // Direct fetchEntries preserves batch 1 entries without expiring session
+          const directPartial = await client.fetchEntries("intl", twelveIds, "q_multi_batch", 2);
+          assert.equal(directPartial.length, 10);
+          assert.equal(client.getAuthTier("intl"), "auth");
+
+          // Follow-up search continues using Auth L1 with Cookie intact
+          failSecondBatch = false;
+          recordingFollowUp = true;
+          const followUp = await client.search({
+            realm: "intl",
+            league: "Standard",
+            queryBody,
+          });
+          assert.equal(followUp.tier, "L1");
+          assert.equal(followUp.authTier, "auth");
+          assert.equal(followUp.authFallback, false);
+          assert.equal(followUp.listings.length, 1);
+          assert.equal(secondSearchCookies.length, 2);
+          assert.equal(
+            secondSearchCookies.every((c) => c === `POESESSID=${batchSecret}`),
+            true,
+          );
+        } finally {
+          fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      },
+    );
+  });
 });
