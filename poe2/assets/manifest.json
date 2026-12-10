@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 22,
+    "lua": 23,
     "data": 12,
-    "total": 34
+    "total": 35
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -28,8 +28,8 @@
   "files": [
     {
       "file": "lua/agent_probes.lua",
-      "bytes": 19132,
-      "sha256": "9e7e057b4bebff11e235da1eee60510e26dff1c98600f35cd4a06af94756c7a6"
+      "bytes": 21753,
+      "sha256": "17fe8b5eb94849f1048d9f969401ba59966171e614a84dcde5071ffd7c0d927b"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -43,8 +43,8 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 21474,
-      "sha256": "4191bb28e7e4b375943d96d28ac82c6a95b2a3af687b8730bdd3025a18328f9d"
+      "bytes": 21848,
+      "sha256": "3db83f3696aa25c6121802c3199ccf3501541a1ff69d907778b8386bd8fb69ca"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -55,6 +55,11 @@
       "file": "lua/direct_calc_kernel.lua",
       "bytes": 4798,
       "sha256": "d763b5239b59a4929ae1dbb3bb055b0bc0ddb5932d51c4c16eb9ab6b18d36283"
+    },
+    {
+      "file": "lua/enemy_resist_probe.lua",
+      "bytes": 10631,
+      "sha256": "6c4270fb46f62e4bda41c072e3467f41ec56a484c9dc5c734f5a6f20ce395be9"
     },
     {
       "file": "lua/fast_calc_cow.lua",

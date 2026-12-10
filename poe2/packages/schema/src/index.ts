@@ -196,6 +196,12 @@ export {
   WeightsOverridesSchema,
 } from "./data_assets.js";
 export {
+  type EnemyElementResistDetail,
+  type EnemyEleResistElement,
+  type EnemyEleResistsContext,
+  EnemyEleResistsContextSchema,
+} from "./enemy_resist.js";
+export {
   createCliSuccessEnvelopeSchema,
   createEnvelopeSchema,
   createSuccessEnvelopeSchema,

@@ -383,6 +383,53 @@ local function find_matching_raw_gem(gem_out, raw_list, ji_key)
 	return match_count == 1 and matched or nil
 end
 
+local function resolve_statset_meta(ge, src_inst, active_effect)
+	if type(ge) ~= "table" or type(ge.statSets) ~= "table" or #ge.statSets < 1 then
+		return nil
+	end
+	local count = #ge.statSets
+	local raw_idx = nil
+	if type(src_inst) == "table" and type(src_inst.statSet) == "table" then
+		raw_idx = tonumber(src_inst.statSet[ge.id]) or tonumber(src_inst.statSet.index)
+	end
+	if (raw_idx == nil or raw_idx < 1 or raw_idx > count)
+		and type(active_effect) == "table" and type(active_effect.statSet) == "table" then
+		raw_idx = tonumber(active_effect.statSet.index)
+	end
+	local idx = (raw_idx ~= nil and raw_idx >= 1 and raw_idx <= count) and math.floor(raw_idx) or 1
+	local active_ss = ge.statSets[idx]
+	local label = (type(active_ss) == "table" and type(active_ss.label) == "string" and active_ss.label ~= "")
+		and active_ss.label
+		or nil
+	local meta = { index = idx, label = label, count = count }
+	if count > 1 then
+		local avail = {}
+		for si = 1, count do
+			local ss = ge.statSets[si]
+			local sl = (type(ss) == "table" and type(ss.label) == "string" and ss.label ~= "")
+				and ss.label
+				or ("StatSet #" .. tostring(si))
+			avail[#avail + 1] = { index = si, label = sl }
+		end
+		meta.available = avail
+	end
+	return meta
+end
+
+local function attach_statset_fields(target, meta)
+	if type(target) ~= "table" or type(meta) ~= "table" then
+		return
+	end
+	if type(meta.count) == "number" and meta.count > 1 then
+		target.statSetIndex = meta.index
+		if type(meta.label) == "string" and meta.label ~= "" then
+			target.statSetLabel = meta.label
+		end
+		target.statSetCount = meta.count
+		target.availableStatSets = meta.available
+	end
+end
+
 local function handle_list_skills(params, bridge_dispatcher)
 	local out = bridge_dispatcher("list_skills", params)
 	if type(out) ~= "table" then return out end
@@ -411,6 +458,17 @@ local function handle_list_skills(params, bridge_dispatcher)
 			local gi_key = type(grp_out) == "table" and (tonumber(grp_out.index) or gi) or gi
 			local grp_raw = sock_groups[gi_key]
 			local gems_out = type(grp_out) == "table" and (grp_out.gems or grp_out.gemList) or nil
+			local main_ae = nil
+			if type(grp_raw) == "table" and type(grp_raw.displaySkillList) == "table" then
+				local main_as = grp_raw.displaySkillList[grp_raw.mainActiveSkill or 1]
+				main_ae = type(main_as) == "table" and main_as.activeEffect or nil
+				if type(main_ae) == "table" then
+					local grp_meta = resolve_statset_meta(main_ae.grantedEffect, main_ae.srcInstance, main_ae)
+					if grp_meta then
+						attach_statset_fields(grp_out, grp_meta)
+					end
+				end
+			end
 			if type(gems_out) == "table" and type(grp_raw) == "table" and type(grp_raw.gemList) == "table"
 				and (gi_key == main_sg or (grp_raw.enabled and grp_raw.slotEnabled ~= false)) then
 				for ji, gem_out in ipairs(gems_out) do
@@ -421,6 +479,16 @@ local function handle_list_skills(params, bridge_dispatcher)
 							local eff_q = gem_raw.displayEffect and gem_raw.displayEffect.quality
 							if type(eff_q) == "number" and eff_q == eff_q and eff_q >= 0 then
 								gem_out.effectiveQuality = math.floor(eff_q)
+							end
+							local matched_ae = (type(main_ae) == "table" and main_ae.srcInstance == gem_raw) and main_ae or nil
+							local ge = (type(matched_ae) == "table" and matched_ae.grantedEffect)
+								or gem_raw.grantedEffect
+								or (gem_raw.gemData and gem_raw.gemData.grantedEffect)
+							if type(ge) == "table" and not ge.support then
+								local gem_meta = resolve_statset_meta(ge, gem_raw, matched_ae)
+								if gem_meta then
+									attach_statset_fields(gem_out, gem_meta)
+								end
 							end
 						end
 					end

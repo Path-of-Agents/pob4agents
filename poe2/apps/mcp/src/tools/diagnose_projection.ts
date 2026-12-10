@@ -91,6 +91,52 @@ function buildSecondaryAuditSignals(diag: DiagnoseBuildOutput): Record<string, u
   if (diag.audit.qualityBreakpoints.breakpoints.length > 0) {
     extra.qualityBreakpointCount = diag.audit.qualityBreakpoints.breakpoints.length;
   }
+  const negQualityCount = diag.audit.qualityBreakpoints.negativeSynergies?.length ?? 0;
+  if (negQualityCount > 0) {
+    extra.qualityNegativeSynergyCount = negQualityCount;
+  }
+  const enemyRes = diag.audit.enemyEleResists;
+  const hasAnyPen =
+    enemyRes !== undefined &&
+    (enemyRes.elementalPenetration > 0 ||
+      enemyRes.penetration.Fire > 0 ||
+      enemyRes.penetration.Cold > 0 ||
+      enemyRes.penetration.Lightning > 0);
+  if (
+    enemyRes !== undefined &&
+    (enemyRes.hasInversion ||
+      enemyRes.activeExposureSources.length > 0 ||
+      enemyRes.activeCurseSources.length > 0 ||
+      hasAnyPen)
+  ) {
+    const hasPerElemPenDiff =
+      enemyRes.penetration.Fire !== enemyRes.elementalPenetration ||
+      enemyRes.penetration.Cold !== enemyRes.elementalPenetration ||
+      enemyRes.penetration.Lightning !== enemyRes.elementalPenetration;
+    extra.enemyEleResists = {
+      enemyIsBoss: enemyRes.enemyIsBoss,
+      exposureEffectOnSelf: enemyRes.exposureEffectOnSelf,
+      hitsInvertEleResChance: enemyRes.hitsInvertEleResChance,
+      elementalPenetration: enemyRes.elementalPenetration,
+      ...(hasPerElemPenDiff ? { penetration: enemyRes.penetration } : {}),
+      ...(enemyRes.activeExposureSources.length > 0
+        ? { activeExposureSources: enemyRes.activeExposureSources }
+        : {}),
+      ...(enemyRes.activeCurseSources.length > 0
+        ? { activeCurseSources: enemyRes.activeCurseSources }
+        : {}),
+      preInversionResist: {
+        Fire: enemyRes.elements.Fire.preInversionResist,
+        Cold: enemyRes.elements.Cold.preInversionResist,
+        Lightning: enemyRes.elements.Lightning.preInversionResist,
+      },
+      effectiveResist: {
+        Fire: enemyRes.elements.Fire.effectiveResist,
+        Cold: enemyRes.elements.Cold.effectiveResist,
+        Lightning: enemyRes.elements.Lightning.effectiveResist,
+      },
+    };
+  }
   if (diag.audit.manaSustainability.firstOomLevelDelta !== null) {
     extra.manaSustainability = {
       skillName: diag.audit.manaSustainability.skillName,

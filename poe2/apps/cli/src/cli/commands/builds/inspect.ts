@@ -210,6 +210,36 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, res, formatItemsMarkdown(res, canonSlot, resolveDisplayLang(ctx)));
 }
 
+function formatMultiStatSetTag(
+  record: Readonly<Record<string, unknown>>,
+  includeAvailable: boolean,
+): string {
+  const idx = typeof record.statSetIndex === "number" ? Math.trunc(record.statSetIndex) : 0;
+  const count = typeof record.statSetCount === "number" ? Math.trunc(record.statSetCount) : 0;
+  const avail = isUnknownArray(record.availableStatSets)
+    ? record.availableStatSets.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  const totalCount = Math.max(count, avail.length);
+  if (idx <= 0 || totalCount <= 1) {
+    return "";
+  }
+  const label = readStringOr(record, "statSetLabel").trim();
+  const base =
+    label.length > 0 ? `StatSet #${idx}/${totalCount}: ${label}` : `StatSet #${idx}/${totalCount}`;
+  if (!includeAvailable || avail.length <= 1) {
+    return ` [${base}]`;
+  }
+  const availText = avail
+    .map((opt) => {
+      const oi = readNumberOr(opt, "index", 0);
+      const ol = readStringOr(opt, "label").trim();
+      return oi > 0 && ol.length > 0 ? `#${oi} ${ol}` : ol;
+    })
+    .filter((s) => s.length > 0)
+    .join(", ");
+  return availText.length > 0 ? ` [${base}; avail: ${availText}]` : ` [${base}]`;
+}
+
 async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -234,9 +264,10 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
     const { title, gemSummary } = resolveSkillGroupLabel(g, lang);
     const slotTag = readStringOr(g, "slot").trim();
     const slotSuffix = slotTag.length > 0 ? ` [${slotTag}]` : "";
+    const statSetSuffix = formatMultiStatSetTag(g, false);
     const detailSuffix = gemSummary.length > 0 ? ` — ${gemSummary}` : "";
     lines.push(
-      `- [${marker}#${i + 1}] ${title}${slotSuffix} (enabled=${String(g.enabled ?? true)})${detailSuffix}`,
+      `- [${marker}#${i + 1}] ${title}${slotSuffix}${statSetSuffix} (enabled=${String(g.enabled ?? true)})${detailSuffix}`,
     );
   }
   const skillSets = isUnknownArray(res.skillSets)
@@ -282,13 +313,14 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
             .map((q) => readStringOr(q, "label").trim())
             .filter((l) => l.length > 0)
         : [];
+      const statSetPart = formatMultiStatSetTag(det, true);
       const qPart = qStats.length > 0 ? ` | inherent Q: ${qStats.join("; ")}` : "";
       const altPart =
         activeAltStats.length > 0
           ? ` | gemling alt Q (Advanced Thaumaturgy): ${activeAltStats.join("; ")}`
           : "";
       lines.push(
-        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/${qualText})${qPart}${altPart}`,
+        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/${qualText})${statSetPart}${qPart}${altPart}`,
       );
     }
     if (activeDetails.length > 6) {
