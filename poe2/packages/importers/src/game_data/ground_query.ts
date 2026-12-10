@@ -37,7 +37,7 @@ export interface GroundLookupOptions extends GameDataStoreOptions {
   readonly category?: string | null | undefined;
   readonly limit?: number | undefined;
   readonly patch?: string | undefined;
-  readonly activeEnginePatch?: string | undefined;
+  readonly activeEnginePatch?: string | null | undefined;
   readonly riskHook?: GroundRiskOverrideHook | undefined;
   readonly store?: GameDataStore | undefined;
 }
@@ -155,30 +155,12 @@ function selectUniqueBoundedItems<T>(
   getKey: (item: T) => string,
   maxTotal: number,
 ): { readonly items: readonly T[]; readonly totalUnique: number; readonly truncated: boolean } {
-  const orderedUnique = new Map<string, T>();
-  for (const list of lists) {
-    for (const item of list) {
-      const key = getKey(item);
-      if (!orderedUnique.has(key)) {
-        orderedUnique.set(key, item);
-      }
-    }
-  }
-
-  const totalUnique = orderedUnique.size;
-  if (totalUnique <= maxTotal) {
-    return {
-      items: Array.from(orderedUnique.values()),
-      totalUnique,
-      truncated: false,
-    };
-  }
-
-  // Round-robin selection across queries guarantees every hitting query keeps its top match(es),
-  // then re-ordered in deterministic first-seen query order.
-  const selectedKeys = new Set<string>();
+  // Emit unique items in round-robin rank order (rank 0 across all queries first, then rank 1...)
+  // so every hitting query keeps its primary match ahead of secondary matches under any cap/trim.
+  const seenAll = new Set<string>();
+  const items: T[] = [];
   let rank = 0;
-  while (selectedKeys.size < maxTotal) {
+  while (true) {
     let progressed = false;
     for (const list of lists) {
       const item = list[rank];
@@ -187,10 +169,10 @@ function selectUniqueBoundedItems<T>(
       }
       progressed = true;
       const key = getKey(item);
-      if (!selectedKeys.has(key)) {
-        selectedKeys.add(key);
-        if (selectedKeys.size >= maxTotal) {
-          break;
+      if (!seenAll.has(key)) {
+        seenAll.add(key);
+        if (items.length < maxTotal) {
+          items.push(item);
         }
       }
     }
@@ -199,14 +181,8 @@ function selectUniqueBoundedItems<T>(
     }
     rank += 1;
   }
-
-  const items: T[] = [];
-  for (const [key, value] of orderedUnique) {
-    if (selectedKeys.has(key)) {
-      items.push(value);
-    }
-  }
-  return { items, totalUnique, truncated: true };
+  const totalUnique = seenAll.size;
+  return { items, totalUnique, truncated: totalUnique > maxTotal };
 }
 
 /**
@@ -218,7 +194,9 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
   const store = options.store ?? getGameDataStore(options);
   const index = store.getFactCardIndex();
   const effectiveEnginePatch =
-    options.activeEnginePatch ?? detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
+    options.activeEnginePatch !== undefined
+      ? options.activeEnginePatch
+      : detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
   const base = queryFactCards(index, query, {
     category: options.category,
     limit: options.limit,
@@ -272,7 +250,9 @@ export function groundBatchQuery(
   const queries = normalizeGroundBatchQueries(rawQueries);
   const store = options.store ?? getGameDataStore(options);
   const effectiveEnginePatch =
-    options.activeEnginePatch ?? detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
+    options.activeEnginePatch !== undefined
+      ? options.activeEnginePatch
+      : detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
   const limitPerQuery = Math.max(1, options.limit ?? 5);
   const maxTotalCards =
     options.maxTotalCards !== undefined
@@ -293,7 +273,7 @@ export function groundBatchQuery(
       ...options,
       store,
       limit: limitPerQuery,
-      activeEnginePatch: effectiveEnginePatch ?? undefined,
+      activeEnginePatch: effectiveEnginePatch,
     });
     perQueryResults.push(single);
     const hit = single.cards.length > 0 || single.cookbookEntries.length > 0;

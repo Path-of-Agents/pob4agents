@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
 import { MAX_GROUND_BATCH_QUERIES } from "@pob4agents/importers";
 import {
+  formatToolSuccess,
   loadMcpServerConfig,
   type RunningMcpHttpServer,
   startMcpHttpServer,
@@ -233,6 +234,146 @@ describe("@pob4agents/pob2-mcp poe2_ground batch queries, Gemini schema, and gui
       assert.equal(secretInBatch.isError, true);
       assert.ok(isRecord(secretInBatch.payload.error));
       assert.equal(secretInBatch.payload.error.code, "POE2-COOKIE-REJECTED");
+    } finally {
+      await server.close();
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("retains every hitting query's primary match under moderate 12000B budget without starving later queries", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-fair-budget-"));
+    const dataDir = path.join(tmpRoot, "data");
+    const mockEngineDir = path.join(tmpRoot, "engine");
+    fs.mkdirSync(path.join(mockEngineDir, "PoE2", "TreeData", "0_5"), { recursive: true });
+    fs.writeFileSync(
+      path.join(mockEngineDir, "PoE2", "TreeData", "0_5", "tree.lua"),
+      "return { classes = {} }\n",
+      "utf8",
+    );
+
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 12_000 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+
+    try {
+      const res = await callModernTool(server, "token-alice", "poe2_ground", {
+        queries: ["armour", "spirit", "block", "deflection", "glacial bolt", "qzxv_missing_xyz"],
+        limit: 5,
+      });
+      assert.equal(res.isError, false);
+      assert.equal(res.payload.ok, true);
+      assert.equal(res.payload.batch, true);
+      assert.equal(res.payload.activeEnginePatch, "0.5");
+      assert.equal(res.payload.truncated, true);
+      assert.ok(Buffer.byteLength(JSON.stringify(res.payload), "utf8") <= 12_000);
+
+      assert.ok(Array.isArray(res.payload.cards));
+      assert.ok(Array.isArray(res.payload.cookbookEntries));
+      assert.ok(Array.isArray(res.payload.results));
+
+      const retainedCards = new Set(
+        res.payload.cards
+          .filter((c): c is Record<string, unknown> => isRecord(c))
+          .map((c) => String(c.slug)),
+      );
+      const retainedCookbook = new Set(
+        res.payload.cookbookEntries
+          .filter((e): e is Record<string, unknown> => isRecord(e))
+          .map((e) => String(e.slug)),
+      );
+
+      // Every hitting query — including later terms (block, deflection, glacial bolt) — retains its rank-0 match.
+      for (const rawItem of res.payload.results) {
+        if (!isRecord(rawItem) || rawItem.hit !== true) {
+          continue;
+        }
+        const q = String(rawItem.query);
+        const cardSlugs = Array.isArray(rawItem.cardSlugs)
+          ? rawItem.cardSlugs.filter((s): s is string => typeof s === "string")
+          : [];
+        const cookbookSlugs = Array.isArray(rawItem.cookbookSlugs)
+          ? rawItem.cookbookSlugs.filter((s): s is string => typeof s === "string")
+          : [];
+        const topCard = cardSlugs[0];
+        const topCookbook = cookbookSlugs[0];
+        const keptTopCard = topCard !== undefined && retainedCards.has(topCard);
+        const keptTopCookbook = topCookbook !== undefined && retainedCookbook.has(topCookbook);
+        assert.ok(
+          keptTopCard || keptTopCookbook,
+          `Expected query '${q}' to keep its primary card/cookbook match under 12000B budget`,
+        );
+      }
+      assert.ok(retainedCookbook.has("glacial-bolt-crystal-overlap-500ms"));
+    } finally {
+      await server.close();
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves activeEnginePatch and missedQueries under extreme 1024B budget and security fallback", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-ground-extreme-budget-"));
+    const dataDir = path.join(tmpRoot, "data");
+    const mockEngineDir = path.join(tmpRoot, "engine");
+    fs.mkdirSync(path.join(mockEngineDir, "PoE2", "TreeData", "0_5"), { recursive: true });
+    fs.writeFileSync(
+      path.join(mockEngineDir, "PoE2", "TreeData", "0_5", "tree.lua"),
+      "return { classes = {} }\n",
+      "utf8",
+    );
+
+    const config = loadMcpServerConfig(
+      { host: "127.0.0.1", port: 0, dataDir, engineDir: mockEngineDir, maxResponseBytes: 1_024 },
+      {},
+    );
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+    });
+
+    try {
+      const tight = await callModernTool(server, "token-alice", "poe2_ground", {
+        queries: ["armour", "spirit", "block", "deflection", "glacial bolt", "qzxv_missing_xyz"],
+        limit: 5,
+      });
+      assert.equal(tight.isError, false);
+      assert.equal(tight.payload.ok, true);
+      assert.equal(tight.payload.batch, true);
+      assert.equal(tight.payload.activeEnginePatch, "0.5");
+      assert.equal(tight.payload.truncated, true);
+      assert.equal(tight.payload.hitQueryCount, 5);
+      assert.equal(tight.payload.missQueryCount, 1);
+      assert.deepEqual(tight.payload.missedQueries, ["qzxv_missing_xyz"]);
+      assert.ok(Buffer.byteLength(JSON.stringify(tight.payload), "utf8") <= 1_024);
+
+      // Direct security.ts hard-truncation fallback also preserves activeEnginePatch and missedQueries.
+      const fallbackRes = formatToolSuccess(
+        {
+          ok: true,
+          game: "poe2",
+          batch: true,
+          activeEnginePatch: "0.5",
+          hitQueryCount: 1,
+          missQueryCount: 1,
+          missedQueries: ["qzxv_missing_xyz"],
+          giantBlob: "x".repeat(4_096),
+        },
+        512,
+      );
+      const firstBlock = fallbackRes.content[0];
+      assert.ok(firstBlock !== undefined && firstBlock.type === "text");
+      assert.ok(Buffer.byteLength(firstBlock.text, "utf8") <= 512);
+      const parsedFallback: unknown = JSON.parse(firstBlock.text);
+      assert.ok(isRecord(parsedFallback));
+      assert.equal(parsedFallback.truncated, true);
+      assert.equal(parsedFallback.activeEnginePatch, "0.5");
+      assert.deepEqual(parsedFallback.missedQueries, ["qzxv_missing_xyz"]);
     } finally {
       await server.close();
       fs.rmSync(tmpRoot, { recursive: true, force: true });

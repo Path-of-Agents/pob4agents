@@ -4,15 +4,12 @@ export {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
   type EnrichedFactCard,
-  type GroundBatchLookupOptions,
   type GroundBatchLookupResult,
-  type GroundBatchQueryItemStatus,
   type GroundLookupOptions,
   type GroundLookupResult,
   groundBatchQuery,
   groundQuery,
   MAX_GROUND_BATCH_QUERIES,
-  normalizeGroundBatchQueries,
   verifyGroundFactCards,
 } from "./ground_query.js";
 export { GROUND_1_0_RISK_SLUGS, getGround10RiskSummary } from "./ground_risk_1_0.js";

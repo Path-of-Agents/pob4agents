@@ -2,12 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import {
-  GameDataStore,
-  groundBatchQuery,
-  MAX_GROUND_BATCH_QUERIES,
-  normalizeGroundBatchQueries,
-} from "@pob4agents/importers";
+import { GameDataStore, groundBatchQuery, MAX_GROUND_BATCH_QUERIES } from "@pob4agents/importers";
+import { normalizeGroundBatchQueries } from "../src/game_data/ground_query.js";
 
 describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () => {
   const store = new GameDataStore();
@@ -100,20 +96,33 @@ describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () =
     assert.ok(driftBatch.cards.some((c) => c.reviewBadge === "[待复核]"));
   });
 
-  it("applies fair round-robin capping across queries when maxTotalCards is reached", () => {
-    const res = groundBatchQuery(["armour", "spirit", "block"], {
+  it("orders merged cards in round-robin rank order and preserves explicit null activeEnginePatch", () => {
+    const full = groundBatchQuery(["armour", "spirit", "block"], {
+      store,
+      limit: 5,
+      activeEnginePatch: null,
+    });
+    assert.equal(full.activeEnginePatch, null);
+    const rank0Slugs = full.results
+      .map((item) => item.cardSlugs[0])
+      .filter((slug): slug is string => slug !== undefined);
+    const uniqueRank0 = Array.from(new Set(rank0Slugs));
+    const headSlugs = full.cards.slice(0, uniqueRank0.length).map((c) => c.slug);
+    assert.deepEqual(headSlugs, uniqueRank0);
+
+    const capped = groundBatchQuery(["armour", "spirit", "block"], {
       store,
       limit: 5,
       maxTotalCards: 3,
     });
-    assert.equal(res.count, 3);
-    assert.ok(res.totalUniqueCards >= 3);
-    if (res.totalUniqueCards > 3) {
-      assert.equal(res.truncated, true);
+    assert.equal(capped.count, 3);
+    assert.ok(capped.totalUniqueCards >= 3);
+    if (capped.totalUniqueCards > 3) {
+      assert.equal(capped.truncated, true);
     }
-    const mergedSlugSet = new Set(res.cards.map((c) => c.slug));
+    const mergedSlugSet = new Set(capped.cards.map((c) => c.slug));
     // Every hitting query's top card is preserved under round-robin capping.
-    for (const item of res.results) {
+    for (const item of capped.results) {
       const topSlug = item.cardSlugs[0];
       if (topSlug !== undefined) {
         assert.ok(

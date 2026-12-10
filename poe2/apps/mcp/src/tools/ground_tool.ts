@@ -59,36 +59,125 @@ const GROUND_SCHEMA = z
   })
   .strict();
 
+function fitsUtf8Budget(payload: unknown, budget: number): boolean {
+  return Buffer.byteLength(JSON.stringify(payload), "utf8") <= budget;
+}
+
 function fitBatchResultToBudget(
   result: GroundBatchLookupResult,
   maxResponseBytes: number,
 ): GroundBatchLookupResult {
   const budget = normalizeResponseLimit(maxResponseBytes);
-  if (Buffer.byteLength(JSON.stringify(result), "utf8") <= budget) {
+  if (fitsUtf8Budget(result, budget)) {
     return result;
   }
+
+  // `groundBatchQuery` emits cards/cookbookEntries in round-robin rank order, so each hitting
+  // query's rank-0 match is placed at the front. Trim non-rank-0 tail items across both lists
+  // before touching any query's primary match.
+  const topCardSlugs = new Set<string>();
+  const topCookbookSlugs = new Set<string>();
+  for (const item of result.results) {
+    const firstCard = item.cardSlugs[0];
+    if (firstCard !== undefined) {
+      topCardSlugs.add(firstCard.toLowerCase());
+    }
+    const firstCookbook = item.cookbookSlugs[0];
+    if (firstCookbook !== undefined) {
+      topCookbookSlugs.add(firstCookbook.toLowerCase());
+    }
+  }
+
   const cards = [...result.cards];
   const cookbookEntries = [...result.cookbookEntries];
   let candidate: GroundBatchLookupResult = result;
+
+  const rebuild = (
+    overrides: Partial<Pick<GroundBatchLookupResult, "results" | "warnings">> = {},
+  ): GroundBatchLookupResult => ({
+    ...result,
+    count: cards.length,
+    cards,
+    cookbookCount: cookbookEntries.length,
+    cookbookEntries,
+    truncated: true,
+    ...overrides,
+  });
+
+  // Phase 1: trim lower-rank (non-primary) cards and cookbook entries first so no later query starves.
+  while (cards.length > 0 || cookbookEntries.length > 0) {
+    const excessCards = cards.length - topCardSlugs.size;
+    const excessCookbook = cookbookEntries.length - topCookbookSlugs.size;
+    const lastCard = cards[cards.length - 1];
+    const lastCookbook = cookbookEntries[cookbookEntries.length - 1];
+    const canDropSecondaryCard =
+      lastCard !== undefined && !topCardSlugs.has(lastCard.slug.toLowerCase());
+    const canDropSecondaryCookbook =
+      lastCookbook !== undefined && !topCookbookSlugs.has(lastCookbook.slug.toLowerCase());
+    if (!canDropSecondaryCard && !canDropSecondaryCookbook) {
+      break;
+    }
+    if (canDropSecondaryCard && (!canDropSecondaryCookbook || excessCards >= excessCookbook)) {
+      cards.pop();
+    } else {
+      cookbookEntries.pop();
+    }
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+
+  // Phase 2: if primary matches alone still exceed budget, trim remaining items from the tail.
   while (cards.length > 0 || cookbookEntries.length > 0) {
     if (cards.length >= cookbookEntries.length && cards.length > 0) {
       cards.pop();
     } else if (cookbookEntries.length > 0) {
       cookbookEntries.pop();
     }
-    candidate = {
-      ...result,
-      count: cards.length,
-      cards,
-      cookbookCount: cookbookEntries.length,
-      cookbookEntries,
-      truncated: true,
-    };
-    if (Buffer.byteLength(JSON.stringify(candidate), "utf8") <= budget) {
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
       return candidate;
     }
   }
-  return candidate;
+
+  // Phase 3: under extreme tight budgets (e.g. 1024B), strip warnings and per-query slug arrays
+  // before falling through so activeEnginePatch, missedQueries, and per-query hit counts survive.
+  let warnings = result.warnings;
+  if (warnings.length > 0) {
+    warnings = [];
+    candidate = rebuild({ warnings });
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+
+  const emptyStrings: readonly string[] = [];
+  const slimResults = result.results.map((item) => ({
+    query: item.query,
+    normalizedQuery: item.normalizedQuery,
+    hit: item.hit,
+    cardCount: item.cardCount,
+    cookbookCount: item.cookbookCount,
+    cardSlugs: emptyStrings,
+    cookbookSlugs: emptyStrings,
+    warningRuleIds: emptyStrings,
+  }));
+  candidate = rebuild({ warnings, results: slimResults });
+  if (fitsUtf8Budget(candidate, budget)) {
+    return candidate;
+  }
+
+  const minimalResults = slimResults.map((item) => ({
+    ...item,
+    normalizedQuery: "",
+  }));
+  candidate = rebuild({ warnings, results: minimalResults });
+  if (fitsUtf8Budget(candidate, budget)) {
+    return candidate;
+  }
+
+  return rebuild({ warnings, results: [] });
 }
 
 export function registerGroundTool(server: McpServer, ctx: McpToolContext): void {

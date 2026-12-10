@@ -10,25 +10,25 @@ export const MCP_GUIDE_TOPICS = ["core", "audit", "craft", "trade", "mechanics"]
 export type McpGuideTopic = (typeof MCP_GUIDE_TOPICS)[number];
 
 /**
- * Concise MCP-wide anti-hallucination and workflow instructions (~1.5 KB UTF-8).
+ * Concise MCP-wide anti-hallucination and workflow instructions (~1.6 KB UTF-8).
  * Delivered via MCP `instructions` during `initialize` / `server/discover`.
  */
 export const MCP_SERVER_INSTRUCTIONS = [
   "PoE2 Headless PoB2 MCP Rules (mandatory across all tools):",
-  "1. Tool Truth Only: Report DPS, EHP, resists, Spirit, passives, skills, and item mods ONLY from tool outputs; never guess from memory.",
-  "2. Verbatim Guard: Never fabricate unseen gem, quality, ascendancy, keystone, or unique text. Separate `inherentQualityStats`, `gemlingAltQualityStats` (`Advanced Thaumaturgy`, `active=true`), and `externalQualitySources`. Verify via `poe2_inspect_build`/`poe2_ground` (use batch `queries` for multi-term); if `enginePatch` lags the asked patch, stop after 1-2 misses and mark `[PoB2未模拟]`.",
-  "3. Red-Text Two-Stage Gate: When `redTextGate.required=true` or `coreSuspects` is non-empty, STOP before optimization/commit. Present source, verbatim `lines`, and `nativeConfigHints` (existing PoB2 native toggles) and wait for explicit user confirmation. NEVER auto-fill `red_text_ack` or guess `custom_mods`.",
-  "4. Non-Destructive Trials: `poe2_what_if` defaults to `commit=false` (dry-run); pass `commit=true` ONLY when saving is explicitly requested. Use `poe2_inspect_build(view='sets')` and `poe2_what_if(action='switch_set')` for multi-set builds.",
-  "5. Chinese-First & PoE2 Mechanics: Reply in Chinese for Chinese prompts. Follow PoE2 rules (Spirit pool, Charms, Armour before elemental resist, two-step final conversion, Lineage/global-reservation supports 1-per-build, normal supports stack across groups, no Scouring/Alteration/Homogenising/Recombinator); never assume PoE1 or unreleased patch values. Call `poe2_get_guide` for topic details.",
-  "6. Cookbook Submission: Call `poe2_submit_cookbook` ONLY when PoB2 miscalculates or omits a verified in-game mechanic AND the player explicitly approved the shown structured draft; never fabricate `game_patch` or `repro_steps`.",
+  "1. Tool Truth Only: Report DPS, EHP, resists, Spirit, passives, skills, and item mods ONLY from tool outputs; never guess.",
+  "2. Verbatim Guard: Never fabricate unseen gem, quality, ascendancy, keystone, or unique text. Separate `inherentQualityStats`, `gemlingAltQualityStats` (`Advanced Thaumaturgy`, `active=true`), and `externalQualitySources`. Verify via `poe2_inspect_build`/`poe2_ground` (batch `queries` for multi-term); if `enginePatch` lags the asked patch, stop after 1-2 misses and mark `[PoB2未模拟]`.",
+  "3. Red-Text Two-Stage Gate: When `redTextGate.required=true` or `coreSuspects` is non-empty, STOP before optimization/commit. Show source, verbatim `lines`, and `nativeConfigHints` (PoB2 native toggles) and wait for explicit confirmation. NEVER auto-fill `red_text_ack` or guess `custom_mods`.",
+  "4. Non-Destructive Trials: `poe2_what_if` defaults to `commit=false`; pass `commit=true` ONLY when saving is requested. Use `poe2_inspect_build(view='sets')` and `poe2_what_if(action='switch_set')` for multi-set builds.",
+  "5. Chinese-First & PoE2 Mechanics: Reply in Chinese for Chinese prompts. Follow PoE2 rules (Spirit pool, Charms, Armour before ele resist, two-step conversion, Lineage/global-reservation supports 1-per-build, normal supports stack across groups, no Scouring/Alteration/Homogenising/Recombinator); never assume PoE1 or unreleased patch values. Call `poe2_get_guide` for details.",
+  "6. Cookbook Submission: Call `poe2_submit_cookbook` ONLY when PoB2 miscalculates/omits a verified mechanic AND the player approved the shown draft; never fabricate `game_patch` or `repro_steps`.",
 ].join("\n");
 
 /**
- * Compact inline reminder (~440 bytes UTF-8) injected into `poe2_import_build`
+ * Compact inline reminder (~460 bytes UTF-8) injected into `poe2_import_build`
  * and `poe2_diagnose_build` payloads for web clients that ignore server `instructions`.
  */
 export const MCP_COMPACT_AGENT_RULES =
-  "1.仅以工具真值为准，禁编升华/基石/品质/暗金（严分inherentQualityStats、古灵Advanced Thaumaturgy专属gemlingAltQualityStats须查active=true、externalQualitySources），多词用poe2_ground(queries)，enginePatch落后1-2次无果标[PoB2未模拟]；2.redTextGate.required=true先列coreSuspects与nativeConfigHints停机，禁自填red_text_ack/custom_mods；3.poe2_what_if默认commit=false；4.中文优先，禁套PoE1，详规调poe2_get_guide。";
+  "1.以工具真值为准，禁编升华/基石/品质/暗金（分inherentQualityStats、古灵Advanced Thaumaturgy专属gemlingAltQualityStats查active=true、externalQualitySources）；多词用poe2_ground(queries)，enginePatch落后1-2查无果标[PoB2未模拟]；2.redTextGate.required=true列coreSuspects/nativeConfigHints停机，禁自填red_text_ack/custom_mods；3.what_if默认commit=false；4.中文优先，禁套PoE1，详规调poe2_get_guide。";
 
 const GUIDE_CORE = [
   "# PoE2 MCP 核心防幻觉与工作流总纲",
