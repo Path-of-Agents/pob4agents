@@ -395,6 +395,10 @@ export function resolveActiveSkillDetails(
       const gemQuality = Math.max(0, readInteger(gem, "quality", 0));
       const bridgeMeta = BridgeListSkillsGemMetaSchema.safeParse(gem);
       const effectiveQuality = bridgeMeta.success ? bridgeMeta.data.effectiveQuality : undefined;
+      const statSetIndex = bridgeMeta.success ? bridgeMeta.data.statSetIndex : undefined;
+      const statSetLabel = bridgeMeta.success ? bridgeMeta.data.statSetLabel : undefined;
+      const statSetCount = bridgeMeta.success ? bridgeMeta.data.statSetCount : undefined;
+      const availableStatSets = bridgeMeta.success ? bridgeMeta.data.availableStatSets : undefined;
 
       const { inherentQualityStats, gemlingAltQualityStats } = buildSkillQualityStatsBuckets(
         relatedSkills,
@@ -433,6 +437,10 @@ export function resolveActiveSkillDetails(
         level,
         gemQuality,
         ...(effectiveQuality !== undefined ? { effectiveQuality } : {}),
+        ...(statSetIndex !== undefined ? { statSetIndex } : {}),
+        ...(statSetLabel !== undefined ? { statSetLabel } : {}),
+        ...(statSetCount !== undefined ? { statSetCount } : {}),
+        ...(availableStatSets !== undefined ? { availableStatSets } : {}),
         ...(anchorSkill.description !== undefined ? { description: anchorSkill.description } : {}),
         ...(anchorSkill.castTime !== undefined ? { castTime: anchorSkill.castTime } : {}),
         ...(critChance !== undefined ? { critChance } : {}),

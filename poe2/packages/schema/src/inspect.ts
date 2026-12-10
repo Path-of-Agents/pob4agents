@@ -94,12 +94,32 @@ export const SkillGemlingAltQualityStatSchema = z.discriminatedUnion("active", [
     .strict(),
 ]);
 
+export interface SkillStatSetOption {
+  readonly index: number;
+  readonly label: string;
+}
+
+export const SkillStatSetOptionSchema = z
+  .object({
+    index: z.number().int().positive(),
+    label: z.string().min(1),
+  })
+  .strict();
+
 export interface BridgeListSkillsGemMeta {
   readonly effectiveQuality?: number;
+  readonly statSetIndex?: number;
+  readonly statSetLabel?: string;
+  readonly statSetCount?: number;
+  readonly availableStatSets?: readonly SkillStatSetOption[];
 }
 
 export const BridgeListSkillsGemMetaSchema = z.object({
   effectiveQuality: z.number().int().nonnegative().exactOptional(),
+  statSetIndex: z.number().int().positive().exactOptional(),
+  statSetLabel: z.string().min(1).exactOptional(),
+  statSetCount: z.number().int().positive().exactOptional(),
+  availableStatSets: z.array(SkillStatSetOptionSchema).min(2).readonly().exactOptional(),
 });
 
 export interface BridgeListSkillsMeta {
@@ -121,6 +141,10 @@ export interface ActiveSkillDetail {
   readonly level: number;
   readonly gemQuality: number;
   readonly effectiveQuality?: number;
+  readonly statSetIndex?: number;
+  readonly statSetLabel?: string;
+  readonly statSetCount?: number;
+  readonly availableStatSets?: readonly SkillStatSetOption[];
   readonly description?: string;
   readonly castTime?: number;
   readonly critChance?: number;
@@ -148,6 +172,10 @@ export const ActiveSkillDetailSchema = z
     level: z.number().int().nonnegative(),
     gemQuality: z.number().int().nonnegative(),
     effectiveQuality: z.number().int().nonnegative().exactOptional(),
+    statSetIndex: z.number().int().positive().exactOptional(),
+    statSetLabel: z.string().min(1).exactOptional(),
+    statSetCount: z.number().int().positive().exactOptional(),
+    availableStatSets: z.array(SkillStatSetOptionSchema).min(2).readonly().exactOptional(),
     description: z.string().min(1).exactOptional(),
     castTime: z.number().finite().exactOptional(),
     critChance: z.number().finite().exactOptional(),

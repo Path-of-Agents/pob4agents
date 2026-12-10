@@ -9,6 +9,7 @@ import type {
   CookbookRuntimeBundle,
   DiagnoseCookbookNote,
   DiagnoseFinding,
+  EnemyEleResistsContext,
   EngineDiagnostics,
   RedTextGateSummary,
   ResistanceAudit,
@@ -38,6 +39,7 @@ import {
   appendExtensionFindings,
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
+import { parseEnemyEleResists } from "./enemy_resist_audit.js";
 import {
   detectConstantLifeFlaskSynergy,
   findHerbalismConstantFlaskSynergies,
@@ -107,6 +109,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly charmBloat: Readonly<Record<string, unknown>>;
   readonly bondedRunes: Readonly<Record<string, unknown>>;
   readonly weaponSetSwapAudit: Readonly<Record<string, unknown>>;
+  readonly enemyEleResists?: EnemyEleResistsContext | undefined;
   readonly resistances: ResistanceAudit;
   readonly resOverride: ResOverrideScanResult;
   readonly unsupportedMods: UnsupportedModsAudit;
@@ -313,11 +316,13 @@ export async function runDeepAudit(
   } catch {
     useAltGemQualityStats = false;
   }
+  const enemyEleResists = parseEnemyEleResists(probe.enemyEleResists);
   const qualityBreakpoints = detectQualityBreakpoints(skillGroups, {
     engineDir: resolvedEngineDir,
     qualityRules: options.qualityRules,
     extraRules: options.extraQualityRules,
     useAltGemQualityStats,
+    hitsInvertEleResChance: enemyEleResists?.hitsInvertEleResChance,
   });
   const incursionLimbs = await auditIncursionLimbs(worker, itemsPayload, statsPayload, {
     evaluateCowDehydration: options.evaluateLimbDehydration,
@@ -359,6 +364,7 @@ export async function runDeepAudit(
     evadeChance,
     redTextRun.hasFoxIdol,
     isWeGameImport,
+    qualityBreakpoints,
   );
   appendExtensionFindings(
     resAudit,
@@ -402,6 +408,7 @@ export async function runDeepAudit(
     charmBloat: readRecord(probe, "charmBloat"),
     bondedRunes: readRecord(probe, "bondedRunes"),
     weaponSetSwapAudit: readRecord(probe, "weaponSetSwapAudit"),
+    ...(enemyEleResists !== null ? { enemyEleResists } : {}),
     resistances: resAudit,
     resOverride,
     unsupportedMods,

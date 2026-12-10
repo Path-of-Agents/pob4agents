@@ -196,6 +196,16 @@ export {
   WeightsOverridesSchema,
 } from "./data_assets.js";
 export {
+  type EnemyElementResistDetail,
+  EnemyElementResistDetailSchema,
+  type EnemyElePenetrationSummary,
+  EnemyElePenetrationSummarySchema,
+  type EnemyEleResistElement,
+  EnemyEleResistElementSchema,
+  type EnemyEleResistsContext,
+  EnemyEleResistsContextSchema,
+} from "./enemy_resist.js";
+export {
   createCliSuccessEnvelopeSchema,
   createEnvelopeSchema,
   createSuccessEnvelopeSchema,
@@ -257,6 +267,8 @@ export {
   SkillGemlingAltQualityStatSchema,
   type SkillInherentQualityStat,
   SkillInherentQualityStatSchema,
+  type SkillStatSetOption,
+  SkillStatSetOptionSchema,
   type TreeSpecEntry,
   TreeSpecEntrySchema,
 } from "./inspect.js";

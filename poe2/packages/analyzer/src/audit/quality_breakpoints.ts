@@ -158,6 +158,52 @@ export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
 
 export const QUALITY_TARGET_TIERS: readonly number[] = [20, 23, 30] as const;
 
+const KNOWN_EXPOSURE_QUALITY_STAT_IDS = new Set<string>([
+  "skill_base_oil_exposure_-_to_total_elemental_resistance",
+  "active_skill_all_elemental_exposure_compounding_magnitude_cap",
+  "active_skill_all_elemental_exposure_magnitude",
+  "all_exposure_on_hit_magnitude",
+  "exposure_effect_+%",
+  "inflict_exposure_on_hit_%_chance",
+  "base_inflict_fire_exposure_on_hit_%_chance",
+  "base_inflict_cold_exposure_on_hit_%_chance",
+  "base_inflict_lightning_exposure_on_hit_%_chance",
+]);
+
+const EXPOSURE_NON_MAGNITUDE_RE = /(?:duration|avoid|immune|on_self|taken)/i;
+
+/**
+ * Returns true when a gem quality stat scales or inflicts enemy Elemental Exposure
+ * (lowering pre-inversion enemy elemental resistance, which becomes a DPS loss under
+ * `HitsInvertEleResChance > 0` such as Rakiata's Flow).
+ */
+export function isExposureQualityStat(statId: string | undefined, statLabel?: string): boolean {
+  const id = statId?.trim().toLowerCase() ?? "";
+  if (id.length > 0) {
+    if (KNOWN_EXPOSURE_QUALITY_STAT_IDS.has(id)) {
+      return true;
+    }
+    return id.includes("exposure") && !EXPOSURE_NON_MAGNITUDE_RE.test(id);
+  }
+  const label = statLabel?.trim() ?? "";
+  return /\bexposure\b/i.test(label) && !EXPOSURE_NON_MAGNITUDE_RE.test(label);
+}
+
+export interface QualityNegativeSynergyEntry {
+  readonly gemName: string;
+  readonly groupIndex: number;
+  readonly currentQuality: number;
+  readonly effectiveQuality?: number | undefined;
+  readonly statLabel: string;
+  readonly statId?: string | undefined;
+  readonly valuePerQuality: number;
+  readonly isAltQuality: boolean;
+  readonly qualitySource: "skill_inherent_quality" | "ascendancy_gemling_alt_quality";
+  readonly currentFloorValue: number;
+  readonly reason: "resistance_inversion_exposure_anti_synergy";
+  readonly recommendedDirection: "lower_quality_or_0q";
+}
+
 export interface QualityBreakpointJump {
   readonly gemName: string;
   readonly groupIndex: number;
@@ -181,6 +227,7 @@ export interface QualityBreakpointJump {
 export interface QualityBreakpointsAudit {
   readonly gemsInspected: number;
   readonly breakpoints: readonly QualityBreakpointJump[];
+  readonly negativeSynergies?: readonly QualityNegativeSynergyEntry[] | undefined;
   readonly catalogRuleCount: number;
   readonly dynamicRuleCount: number;
   readonly catalogSource: "engine_lua" | "injected_dynamic" | "builtin_fallback";
@@ -192,6 +239,7 @@ export interface DetectQualityBreakpointsOptions {
   readonly engineDir?: string | undefined;
   readonly targetTiers?: readonly number[] | undefined;
   readonly useAltGemQualityStats?: boolean | undefined;
+  readonly hitsInvertEleResChance?: number | undefined;
 }
 
 function normalizeGemLookupKey(raw: string): string {
@@ -401,6 +449,10 @@ export function detectQualityBreakpoints(
 ): QualityBreakpointsAudit {
   const tiers = options.targetTiers ?? QUALITY_TARGET_TIERS;
   const includeAltQuality = options.useAltGemQualityStats === true;
+  const hasResistanceInversion =
+    typeof options.hitsInvertEleResChance === "number" &&
+    Number.isFinite(options.hitsInvertEleResChance) &&
+    options.hitsInvertEleResChance > 0;
 
   let dynamicRules: readonly QualityBreakpointRule[] = [];
   let catalogSource: QualityBreakpointsAudit["catalogSource"] = "builtin_fallback";
@@ -439,6 +491,7 @@ export function detectQualityBreakpoints(
       ? buildDynamicRuleIndex(BUILTIN_INTEGER_QUALITY_RULES)
       : null;
   const breakpoints: QualityBreakpointJump[] = [];
+  const negativeSynergies: QualityNegativeSynergyEntry[] = [];
   let gemsInspected = 0;
 
   for (let gi = 0; gi < skillGroups.length; gi += 1) {
@@ -530,6 +583,32 @@ export function detectQualityBreakpoints(
           continue;
         }
         seenSpec.add(dedupeKey);
+        const suppressForInversion =
+          hasResistanceInversion &&
+          isExposureQualityStat(spec.statId, spec.statLabel) &&
+          !(includeAltQuality && !spec.isAltQuality);
+        if (suppressForInversion) {
+          const absPerQ = Math.abs(spec.valuePerQuality);
+          const sign = spec.valuePerQuality < 0 ? -1 : 1;
+          const curFloor = sign * Math.floor(effectiveQuality * absPerQ + 1e-9);
+          negativeSynergies.push({
+            gemName,
+            groupIndex: gi + 1,
+            currentQuality,
+            ...(effectiveQuality !== currentQuality ? { effectiveQuality } : {}),
+            statLabel: spec.statLabel,
+            ...(spec.statId !== undefined ? { statId: spec.statId } : {}),
+            valuePerQuality: spec.valuePerQuality,
+            isAltQuality: spec.isAltQuality,
+            qualitySource: spec.isAltQuality
+              ? "ascendancy_gemling_alt_quality"
+              : "skill_inherent_quality",
+            currentFloorValue: curFloor,
+            reason: "resistance_inversion_exposure_anti_synergy",
+            recommendedDirection: "lower_quality_or_0q",
+          });
+          continue;
+        }
         const jump = evaluateBreakpointSpec(
           gemName,
           gi + 1,
@@ -548,6 +627,7 @@ export function detectQualityBreakpoints(
   return {
     gemsInspected,
     breakpoints,
+    ...(negativeSynergies.length > 0 ? { negativeSynergies } : {}),
     catalogRuleCount:
       dynamicRules.length > 0
         ? dynamicRules.length + filteredExtraRules.length

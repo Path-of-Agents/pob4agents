@@ -2,6 +2,7 @@
 import {
   isRecord,
   isUnknownArray,
+  ownValue,
   readBooleanOr,
   readNumberOr,
   readStringOr,
@@ -139,6 +140,96 @@ function formatUnsupportedModsMarkdown(raw: unknown, lang: string): string {
   return lines.join("\n");
 }
 
+function formatEnemyEleResistsMarkdown(raw: unknown): string {
+  if (!isRecord(raw) || !isRecord(raw.elements)) {
+    return "";
+  }
+  const enemyIsBoss = readStringOr(raw, "enemyIsBoss", "None");
+  const invertChance = readNumberOr(raw, "hitsInvertEleResChance", 0);
+  const expEff = readNumberOr(raw, "exposureEffectOnSelf", 1);
+  const elePen = readNumberOr(raw, "elementalPenetration", 0);
+  const expSrcs = isUnknownArray(raw.activeExposureSources)
+    ? raw.activeExposureSources.filter((s): s is string => typeof s === "string" && s.length > 0)
+    : [];
+  const curseSrcs = isUnknownArray(raw.activeCurseSources)
+    ? raw.activeCurseSources.filter((s): s is string => typeof s === "string" && s.length > 0)
+    : [];
+  const elemNames = ["Fire", "Cold", "Lightning"] as const;
+  const rows: Array<{
+    readonly name: string;
+    readonly base: number;
+    readonly expo: number;
+    readonly curse: number;
+    readonly pre: number;
+    readonly pen: number;
+    readonly eff: number;
+  }> = [];
+  for (const name of elemNames) {
+    const el = ownValue(raw.elements, name);
+    if (!isRecord(el)) continue;
+    rows.push({
+      name,
+      base: readNumberOr(el, "baseResist", 0),
+      expo: readNumberOr(el, "exposureMagnitude", 0),
+      curse: readNumberOr(el, "curseReduction", 0),
+      pre: readNumberOr(el, "preInversionResist", 0),
+      pen: readNumberOr(el, "penetration", 0),
+      eff: readNumberOr(el, "effectiveResist", 0),
+    });
+  }
+  if (rows.length === 0) {
+    return "";
+  }
+  const hasInterestingSignal =
+    invertChance > 0 ||
+    elePen > 0 ||
+    expSrcs.length > 0 ||
+    curseSrcs.length > 0 ||
+    rows.some((r) => r.expo > 0 || r.curse > 0 || r.pen > 0);
+  if (!hasInterestingSignal) {
+    return "";
+  }
+
+  const metaParts = [`tier=${enemyIsBoss}`, `ExposureEffectOnSelf=×${expEff}`];
+  if (invertChance > 0) {
+    metaParts.push(`Invert=${Math.round(invertChance * 100)}%`);
+  }
+  if (elePen > 0) {
+    metaParts.push(`ElePen=${elePen}%`);
+  }
+  if (expSrcs.length > 0) {
+    metaParts.push(`Exposure=${expSrcs.join(",")}`);
+  }
+  if (curseSrcs.length > 0) {
+    metaParts.push(`Curse=${curseSrcs.join(",")}`);
+  }
+
+  const fmtRow = (label: string, r: (typeof rows)[number]): string => {
+    const mods: string[] = [];
+    if (r.expo > 0) mods.push(`-${r.expo}% Expo`);
+    if (r.curse > 0) mods.push(`-${r.curse}% Curse`);
+    const modStr = mods.length > 0 ? ` ${mods.join(" ")}` : "";
+    return `${label} ${r.base}%${modStr} -> ${r.pre}% pre -> ${r.eff}% eff`;
+  };
+  const first = rows[0];
+  const allSame =
+    rows.length === 3 &&
+    first !== undefined &&
+    rows.every(
+      (r) =>
+        r.base === first.base &&
+        r.expo === first.expo &&
+        r.curse === first.curse &&
+        r.pre === first.pre &&
+        r.eff === first.eff,
+    );
+  const body =
+    allSame && first !== undefined
+      ? fmtRow("All Ele", first)
+      : rows.map((r) => fmtRow(r.name, r)).join(" | ");
+  return `- Enemy Ele Resists (${metaParts.join(", ")}): ${body}`;
+}
+
 export function formatAuditMarkdown(
   res: Readonly<Record<string, unknown>>,
   options: { readonly includeBanner?: boolean; readonly lang?: string | undefined } = {},
@@ -157,6 +248,10 @@ export function formatAuditMarkdown(
   const lines = [
     `### PoE2 Deep Audit | Resistance Policy: \`${policy}\` | Findings: ${findings.length}`,
   ];
+  const enemyResLine = formatEnemyEleResistsMarkdown(res.enemyEleResists);
+  if (enemyResLine.length > 0) {
+    lines.push(enemyResLine);
+  }
   const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang);
   if (redTextSection.length > 0) {
     lines.push("", redTextSection, "");
