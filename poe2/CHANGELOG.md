@@ -1,5 +1,25 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.13
+
+### 中文
+
+- 修掉 PoE2 技能品质误报的根因：古灵军团（Gemling Legionnaire）升华专属的异质品质 `altQualityStats`（`Advanced Thaumaturgy`）不再被混进技能固有品质，`pob2 skills` 把 `inherent Q` 与仅在升华生效时的 `gemling alt Q` 分开列出，未点升华时该组恒为 0 并标注未激活。
+- 补齐弩弹与多效果宝石：解析 `additionalGrantedEffectId1..N` 并对隐藏子效果做反向聚合，`Ice Shards`、`Galvanic Shards` 一类此前丢掉固有品质的宝石现在固有与异质品质都能正常报出。
+- 品质断点审计（`quality_breakpoints`）修正：动态 `engine_lua` 规则加载后不再回退到内置整数品质表；异质品质断点按 `useAltGemQualityStats` 门控并标 `[Gemling: Advanced Thaumaturgy]`；存在外部品质加成（如 `Paragon +5%`、`Skill Gem Quality +2%`）时按 `effectiveQuality` 计算跳变与增量，不再漏报或误报。
+- 引擎侧（`agent_probes.lua` + Lua bridge）透出 `useAltGemQualityStats` 与受激活技能组约束的 `effectiveQuality`；天赋树扫描识别 `isMultipleChoiceOption`，覆盖升华小点 `Skill Gem Quality` 与常规大点 `Paragon`，并区分 `[Gemling Alt Quality Unlock]` 与 `[Quality Bonus]`。
+- CLI / MCP / Skill 文档同步：`pob2 data gem` 分开固有品质与古灵异质品质，MCP 投影在 24 KB 与 2.5 KB 预算内保留 `active` / `source` 标记，`audit-and-whatif` 修正 `1% MORE` 措辞（实际指武器/护甲品质）并补古灵异质品质的边界说明。
+- 菜谱新增 `hollow-form-shield-wall-mainhand-aps` 条目（空形 + 盾墙主手攻速实测），整包重建为 13 条。
+
+### English
+
+- Fixes the root cause behind PoE2 skill-quality misreporting: Gemling Legionnaire ascendancy-only `altQualityStats` (`Advanced Thaumaturgy`) are no longer merged into inherent skill quality; `pob2 skills` lists `inherent Q` and `gemling alt Q` separately, and the latter stays at 0 and is marked inactive unless the ascendancy node is taken.
+- Crossbow ammo and multi-effect gems are covered: `additionalGrantedEffectId1..N` are parsed and hidden sub-effects aggregated through a reverse lookup, so gems such as `Ice Shards` and `Galvanic Shards` that previously lost their inherent quality now report both inherent and alternate quality.
+- Quality-breakpoint audits (`quality_breakpoints`) are corrected: the builtin integer quality table is no longer used as a fallback once dynamic `engine_lua` rules are loaded; alternate-quality breakpoints are gated on `useAltGemQualityStats` and tagged `[Gemling: Advanced Thaumaturgy]`; jumps and deltas are computed against `effectiveQuality` when external quality bonuses (for example `Paragon +5%`, `Skill Gem Quality +2%`) are present, so they are neither missed nor invented.
+- The engine side (`agent_probes.lua` plus the Lua bridge) now exposes `useAltGemQualityStats` and an active-group-guarded `effectiveQuality`; tree scanning recognises `isMultipleChoiceOption` and collects both ascendancy small `Skill Gem Quality` nodes and regular `Paragon` notables as external quality sources, distinguishing `[Gemling Alt Quality Unlock]` from `[Quality Bonus]`.
+- CLI, MCP and skill docs are kept in step: `pob2 data gem` separates inherent from Gemling alternate quality, MCP projections keep the `active` / `source` markers inside the 24 KB and 2.5 KB budgets, and `audit-and-whatif` corrects the `1% MORE` wording (it is weapon/armour quality) and adds the Gemling alternate-quality boundary.
+- A new cookbook entry, `hollow-form-shield-wall-mainhand-aps`, records the Hollow Form plus Shield Wall main-hand attack-speed measurements; the bundle is rebuilt at 13 entries.
+
 ## v0.1.12
 
 ### 中文
