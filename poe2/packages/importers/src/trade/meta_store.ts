@@ -192,6 +192,32 @@ export function readTrade2RealmDocs(
   };
 }
 
+async function fetchLiveJson(client: NetHttpClient, url: string): Promise<unknown> {
+  const resp = await client.request({ method: "GET", url });
+  if (resp.status >= 200 && resp.status < 300) {
+    const payload: unknown = JSON.parse(resp.body.toString("utf8"));
+    return payload;
+  }
+  throw new AppError(
+    "POE2-IMPORT-ERROR",
+    "ImportError",
+    `HTTP ${resp.status} fetching ${client.redact(url)}`,
+    { exitCode: EXIT_CODES.INVALID_ARGS, details: { status: resp.status } },
+  );
+}
+
+function wrapMetaLoadError(realm: Trade2Realm, err: unknown): AppError {
+  if (err instanceof AppError) {
+    return err;
+  }
+  return new AppError(
+    "POE2-IMPORT-ERROR",
+    "ImportError",
+    `Failed to load Trade2 metadata for realm '${realm}': ${err instanceof Error ? err.message : String(err)}`,
+    { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
+  );
+}
+
 async function fetchOrLoadRealmDocs(
   realm: Trade2Realm,
   options: LoadTrade2MetaOptions,
@@ -200,7 +226,7 @@ async function fetchOrLoadRealmDocs(
   readonly source: "fixture" | "cache" | "live" | "stale_cache";
 }> {
   const env = options.env ?? process.env;
-  const offline = options.offline ?? isOfflineEnv(env);
+  const offline = options.offline ?? options.client?.offline ?? isOfflineEnv(env);
   const explicitFixture =
     options.fixtureDir !== undefined || (env.POB2_META_FIXTURE_DIR ?? "").trim().length > 0;
   const fixtureDir = resolveTrade2MetaFixtureDir({ fixtureDir: options.fixtureDir, env });
@@ -221,63 +247,69 @@ async function fetchOrLoadRealmDocs(
     });
   const base = TRADE2_REALM_HOSTS[realm];
 
-  try {
-    const [leaguesRes, itemsRes, statsRes] = await Promise.all([
-      client.getCachedJson({
-        url: `${base}/api/trade2/data/leagues`,
-        cacheKey: `trade2_meta_${realm}_leagues`,
-        ttlMs: TRADE2_META_TTL_MS,
-        forceRefresh: options.refresh,
-        nowMs: options.nowMs,
-      }),
-      client.getCachedJson({
-        url: `${base}/api/trade2/data/items`,
-        cacheKey: `trade2_meta_${realm}_items`,
-        ttlMs: TRADE2_META_TTL_MS,
-        forceRefresh: options.refresh,
-        nowMs: options.nowMs,
-      }),
-      client.getCachedJson({
-        url: `${base}/api/trade2/data/stats`,
-        cacheKey: `trade2_meta_${realm}_stats`,
-        ttlMs: TRADE2_META_TTL_MS,
-        forceRefresh: options.refresh,
-        nowMs: options.nowMs,
-      }),
-    ]);
+  const [leaguesRes, itemsRes, statsRes] = await Promise.allSettled([
+    fetchLiveJson(client, `${base}/api/trade2/data/leagues`),
+    client.getCachedJson({
+      url: `${base}/api/trade2/data/items`,
+      cacheKey: `trade2_meta_${realm}_items`,
+      ttlMs: TRADE2_META_TTL_MS,
+      forceRefresh: options.refresh,
+      nowMs: options.nowMs,
+    }),
+    client.getCachedJson({
+      url: `${base}/api/trade2/data/stats`,
+      cacheKey: `trade2_meta_${realm}_stats`,
+      ttlMs: TRADE2_META_TTL_MS,
+      forceRefresh: options.refresh,
+      nowMs: options.nowMs,
+    }),
+  ]);
 
-    const anyStale = leaguesRes.stale || itemsRes.stale || statsRes.stale;
-    const allCache = leaguesRes.fromCache && itemsRes.fromCache && statsRes.fromCache;
+  if (
+    leaguesRes.status === "fulfilled" &&
+    itemsRes.status === "fulfilled" &&
+    statsRes.status === "fulfilled"
+  ) {
+    const anyStale = itemsRes.value.stale || statsRes.value.stale;
+    const allCache = itemsRes.value.fromCache && statsRes.value.fromCache;
     return {
       docs: {
-        leagues: leaguesRes.data,
-        items: itemsRes.data,
-        stats: statsRes.data,
+        leagues: leaguesRes.value,
+        items: itemsRes.value.data,
+        stats: statsRes.value.data,
       },
       source: anyStale ? "stale_cache" : allCache ? "cache" : "live",
     };
-  } catch (err) {
-    // Graceful fallback to repo bundled fixtures if available
-    if (fixtureDir !== null) {
-      const docs = readTrade2RealmDocs(fixtureDir, realm);
-      if (docs !== null) {
-        return { docs, source: "fixture" };
-      }
-    }
-    if (err instanceof AppError) {
-      throw err;
-    }
-    throw new AppError(
-      "POE2-IMPORT-ERROR",
-      "ImportError",
-      `Failed to load Trade2 metadata for realm '${realm}': ${err instanceof Error ? err.message : String(err)}`,
-      { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
-    );
   }
+
+  const firstErr: unknown =
+    leaguesRes.status === "rejected"
+      ? leaguesRes.reason
+      : itemsRes.status === "rejected"
+        ? itemsRes.reason
+        : statsRes.status === "rejected"
+          ? statsRes.reason
+          : new Error("Unknown Trade2 metadata error");
+
+  // Graceful fallback to repo bundled fixtures if available
+  const fixtureDocs = fixtureDir !== null ? readTrade2RealmDocs(fixtureDir, realm) : null;
+  if (fixtureDocs !== null) {
+    return {
+      docs: {
+        leagues: leaguesRes.status === "fulfilled" ? leaguesRes.value : fixtureDocs.leagues,
+        items: itemsRes.status === "fulfilled" ? itemsRes.value.data : fixtureDocs.items,
+        stats: statsRes.status === "fulfilled" ? statsRes.value.data : fixtureDocs.stats,
+      },
+      source: "fixture",
+    };
+  }
+
+  throw wrapMetaLoadError(realm, firstErr);
 }
 
 /**
- * 3-realm Trade2 metadata store (`POB2_META_FIXTURE_DIR` + 24h TTL atomic cache + English fallback).
+ * 3-realm Trade2 metadata store (`leagues` always live without disk cache + 24h TTL atomic cache
+ * for `items`/`stats` + bundled fixture fallback + English fallback).
  * Returns `RawTrade2RealmDocs` directly consumable by `@pob4agents/solvers`'s `resolveRealmMetaBundle`.
  */
 export async function loadTrade2MetaBundle(

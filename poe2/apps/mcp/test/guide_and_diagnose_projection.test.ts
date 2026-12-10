@@ -613,6 +613,8 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
       assert.ok(tradeGuide.includes("tablet_plan"));
       assert.ok(tradeGuide.includes("tablet_regex"));
       assert.ok(tradeGuide.includes("不要传 `budget`"));
+      assert.ok(tradeGuide.includes("`.md`"));
+      assert.ok(tradeGuide.includes("重新实时查询"));
 
       const auditGuide = getMcpGuideContent("audit");
       assert.ok(auditGuide.includes("findingsOmitted"));

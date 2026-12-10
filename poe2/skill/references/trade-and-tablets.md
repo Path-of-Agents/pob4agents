@@ -3,6 +3,8 @@
 ## 1. Trade2 Commands & Behavioral Rules (`pob2 trade`)
 > **Global Iron Law**: ALL PoE2 Trade2 links, live searches, recommendations, and tablet queries hard-lock **Instant Buyout (`query.status.option = "securable"`)**. In-Person whisper listings are permanently disabled; never ask for or expose `--status` overrides.
 
+- **Live Snapshot Only (Zero `.md`/Note Reuse)**: NEVER write `pob2 trade` listings or price quotes into `.md` files/notes to reuse across later turns or time windows. Whenever the user asks again to check the market, compare prices, or recommend gear upgrades, always re-run `pob2 trade` live; never read saved files or prior conversation history as current market state.
+
 ### `pob2 trade link` (L0 / Anonymous Weight-Sorted Buyout Link)
 ```powershell
 pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--min-weight W] [--no-check]

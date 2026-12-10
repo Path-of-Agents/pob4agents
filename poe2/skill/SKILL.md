@@ -28,7 +28,7 @@ description: PoE2 (流放之路2/降临) headless PoB2 (`pob2`): diagnose, what-
 - **防御/辅助**：护甲先于元抗/两步转化等细则见 §4；常规辅助（如 Rapid Attacks II）仅同组同族限 1 可跨组，全构筑限 1 仅血脉辅助（Lineage Support）与全局保留。
 - **抗性/精魂**：满抗+溢抗禁三抗配平；未保留精魂 `<0` 不可进图，先核双武器组与重复组及护符。
 - **做装**：`T1` 最强，无重铸/改造/同化预兆/合成器，单件限 1 `Crafted`（破裂占槽，`Desecrated` 限 1）；先锁后做/先可撤销后不可撤销（定序见 `references/craft-playbook.md`），优先 `plan-v2`（支持 `--auto-target --slot` 与 `--compare-market` 买/做比价）。
-- **WeGame/Trade2**：WeGame 必转述 `warnings`；`trade`/`tablet` 锁 `securable` 禁密语/`--status`；Cookie 仅走 `POB2_POESESSID`/`POB2_CN_POESESSID`。
+- **WeGame/Trade2**：WeGame 必转述 `warnings`；`trade`/`tablet` 锁 `securable` 禁密语/`--status`；Cookie 仅走 `POB2_POESESSID`/`POB2_CN_POESESSID`；实时市集搜索/估价结果禁落盘 `.md`/笔记复用，每次查价必现跑。
 
 ## 3. 核心命令速查（`--target` 构筑槽，`--slot` 装备槽，做装目标用 `--want`）
 ```powershell
