@@ -5,11 +5,12 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { AppError } from "@pob4agents/core";
+import { AppError, isRecord } from "@pob4agents/core";
 import {
   buildGggCxHourUrl,
   computeClosedHourTs,
   createNetHttpClient,
+  DEFAULT_POE2_SEARCH_WINDOWS,
   fetchOfficialCxPriceBook,
   GGGRateLimiter,
   parseRateLimitHeaders,
@@ -121,6 +122,64 @@ describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX
       );
       // The search policy is separate and stays usable.
       await lim.beforeRequest("search");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("honors a bare Retry-After with no -state header", async () => {
+    const tmp = makeTempDir("pob2-rl-retry-");
+    try {
+      const lim = new GGGRateLimiter("intl", {
+        cacheDir: tmp,
+        nowMs: () => 1_700_000_000_000,
+        sleepMs: async () => {},
+      });
+      const slotId = await lim.beforeRequest("fetch");
+      // No `x-rate-limit-ip-state`: the 60 s block can only come from Retry-After itself.
+      await lim.afterResponse("fetch", slotId, {
+        "x-rate-limit-policy": "trade-fetch-request-limit",
+        "x-rate-limit-rules": "Ip",
+        "x-rate-limit-ip": "12:4:10",
+        "retry-after": "60",
+      });
+      await assert.rejects(
+        () => lim.beforeRequest("fetch"),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-RATE-LIMITED",
+      );
+      await lim.beforeRequest("search");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the default windows when a response carries -state without -limit (fail-open guard)", async () => {
+    const tmp = makeTempDir("pob2-rl-state-only-");
+    try {
+      const lim = new GGGRateLimiter("intl", {
+        cacheDir: tmp,
+        nowMs: () => 1_700_000_000_000,
+        sleepMs: async () => {},
+      });
+      const slotId = await lim.beforeRequest("search");
+      // Deliberately no `x-rate-limit-ip`: a state-only response must never clear the windows.
+      await lim.afterResponse("search", slotId, {
+        "x-rate-limit-policy": "trade-search-request-limit",
+        "x-rate-limit-rules": "Ip",
+        "x-rate-limit-ip-state": "0:10:0",
+      });
+      const persisted: unknown = JSON.parse(
+        fs.readFileSync(path.join(tmp, "trade2_ratelimit_intl.json"), "utf8"),
+      );
+      assert.ok(isRecord(persisted) && isRecord(persisted.policies));
+      const search = persisted.policies.search;
+      assert.ok(isRecord(search) && Array.isArray(search.rules));
+      const firstRule: unknown = search.rules[0];
+      assert.ok(isRecord(firstRule) && Array.isArray(firstRule.limits));
+      assert.equal(firstRule.limits.length, DEFAULT_POE2_SEARCH_WINDOWS.length);
+      // State-only headers are dropped with the limits they would have been indexed against.
+      assert.deepEqual(firstRule.states, []);
+      assert.equal(search.updatedAtSec, 0);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

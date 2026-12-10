@@ -526,13 +526,19 @@ export class GGGRateLimiter {
         target.inFlight = target.inFlight.filter((f) => f.id !== inFlightId);
 
         if (parsed !== null) {
-          target.updatedAtSec = nowSec;
-          if (parsed.rules.length > 0) {
+          // Fail-open guard: GGG can send `X-Rate-Limit-<rule>-State` without the matching
+          // `X-Rate-Limit-<rule>` header, so a parsed rule may carry states but no limits. Swapping
+          // those in would erase the caller's default sliding windows (see `computeWaitSec`) and a
+          // single malformed response would disable rate limiting, so only rules with real limits
+          // replace the policy. Without limits, `updatedAtSec` stays put too: states are indexed
+          // against limits, and a missing limit must not re-anchor stale buckets to `now`.
+          if (parsed.rules.some((r) => r.limits.length > 0)) {
             target.rules = parsed.rules.map((r) => ({
               rule: r.rule,
               limits: [...r.limits],
               states: [...r.states],
             }));
+            target.updatedAtSec = nowSec;
           }
           if (parsed.retryAfterSec !== null && parsed.retryAfterSec > 0) {
             target.retryAfterEpochSec = nowSec + parsed.retryAfterSec;
