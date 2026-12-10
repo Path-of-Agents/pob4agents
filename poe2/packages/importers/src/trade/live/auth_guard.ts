@@ -418,7 +418,7 @@ export function createTrade2AuthProvider(
 
     getSessionExpiredNotice(realm: Trade2Realm): string {
       if (realm === "cn") {
-        return "Configured POB2_CN_POESESSID expired or was rejected by Trade2 (HTTP 401/403/code 8); downgraded to L0 shortlink mode. Refresh or unset local POB2_CN_POESESSID.";
+        return "Configured POB2_CN_POESESSID expired or was rejected by Trade2; downgraded to L0 shortlink mode. Refresh or unset local POB2_CN_POESESSID.";
       }
       return "Configured POB2_POESESSID expired or was rejected by Trade2; downgraded to Guest L1 + L0 shortlink mode. Refresh or unset local POB2_POESESSID.";
     },

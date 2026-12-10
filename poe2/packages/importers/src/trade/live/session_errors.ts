@@ -11,13 +11,21 @@ import { isRecord } from "../../shared/guards.js";
 export const MAX_TRADE2_ERROR_MESSAGE_CHARS = 240;
 
 /**
- * Tightened linear O(n) pattern for Trade2 `error.code === 2` login/authorization rejections.
- * Zero nested quantifiers (ReDoS-free); `\b` avoids false matches on words like "author",
- * "authority", or "catalog in". Excludes overly broad terms ("session", "authenticated",
- * "authentication") so generic query errors cannot poison a valid cookie.
+ * Tightened linear O(n) patterns for Trade2 `error.code === 2` login/authorization rejections.
+ * Zero nested quantifiers (ReDoS-free); English pattern uses `\b` to avoid false matches on
+ * words like "author", "authority", or "catalog in", and excludes broad terms ("session",
+ * "authenticated", "authentication") so generic query errors cannot poison a valid cookie.
+ * Chinese pattern covers Simplified CN and Traditional TW wording (including TW "登入").
  */
-const CODE2_SESSION_REJECTED_RE =
-  /\b(?:logging\s+in|logged\s+in|log\s*in|unauthori[sz]ed|not\s+authori[sz]ed|unauthenticated)\b/i;
+const CODE2_SESSION_REJECTED_EN_RE =
+  /\b(?:logging\s+in|logged\s+in|log\s*in|re[-\s]?log|unauthori[sz]ed|not\s+authori[sz]ed|unauthenticated)\b/i;
+
+const CODE2_SESSION_REJECTED_ZH_RE =
+  /(?:未登[录錄入]|[请請](?:先|重新)?登[录錄入]|登[录錄入](?:已)?(?:[过過]期|失效)|未授[权權])/;
+
+function matchesCode2SessionRejection(msg: string): boolean {
+  return CODE2_SESSION_REJECTED_EN_RE.test(msg) || CODE2_SESSION_REJECTED_ZH_RE.test(msg);
+}
 
 const LINE_BREAK_RUN_RE = /[\r\n\u2028\u2029]+/g;
 
@@ -132,7 +140,7 @@ export function isTrade2SessionRejected(
     error.errorCode === 2 &&
     msg !== undefined &&
     msg.length > 0 &&
-    CODE2_SESSION_REJECTED_RE.test(msg)
+    matchesCode2SessionRejection(msg)
   );
 }
 

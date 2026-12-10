@@ -472,7 +472,7 @@ export class Trade2Client {
         );
       }
       state.warnings.push(
-        `Trade2 fetch truncated after ${fetchOutcome.entries.length}/${pickedIds.length} listing(s) on HTTP ${fetchStatus}${errDetail}; returning partial L1 results.`,
+        `Trade2 fetch partially failed on HTTP ${fetchStatus}${errDetail}; kept ${fetchOutcome.entries.length} listing(s) from earlier batch(es) out of ${pickedIds.length} requested id(s).`,
       );
     }
 
