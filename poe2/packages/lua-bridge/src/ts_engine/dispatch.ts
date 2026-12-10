@@ -2,13 +2,15 @@
 import {
   AppError,
   EXIT_CODES,
+  echoArg,
   isRecord,
   isUnknownArray,
-  readOptionalBoolean,
+  ownValue,
   readOptionalNumber,
   readOptionalString,
   readStringOr,
 } from "@pob4agents/core";
+import type { TsEvaluateMainSkill, TsModQuery, TsModQueryType } from "../bridge/methods.js";
 import {
   extractEvaluateNotPorted,
   mapBuildViewToBuildInfo,
@@ -62,7 +64,7 @@ async function handleNodePower(
   const treeView = await host
     .getTreeForVersion(cur.gameVersion, readOptionalString(view, "treeVersion"))
     .catch(() => null);
-  const baselineRaw = stats[statKey];
+  const baselineRaw = ownValue(stats, statKey);
   const baselineVal = typeof baselineRaw === "number" ? baselineRaw : undefined;
   return mapNodePowerToBridgeResult(npRes, view, treeView, statKey, baselineVal);
 }
@@ -103,23 +105,176 @@ async function handleTsDiff(
   }
 }
 
+const ALLOWED_MOD_QUERY_TYPES: ReadonlySet<TsModQueryType> = new Set([
+  "BASE",
+  "INC",
+  "MORE",
+  "FLAG",
+  "OVERRIDE",
+  "LIST",
+  "SUM",
+  "MAX",
+  "MIN",
+  "TABULATE",
+]);
+
+function badTsEvalArgs(message: string): AppError {
+  return new AppError("POE2-INVALID-ARGS", "InvalidArgs", message, {
+    exitCode: EXIT_CODES.INVALID_ARGS,
+  });
+}
+
+function parseModQueryType(raw: unknown): TsModQueryType | undefined {
+  if (typeof raw !== "string") return undefined;
+  for (const candidate of ALLOWED_MOD_QUERY_TYPES) {
+    if (candidate === raw) return candidate;
+  }
+  return undefined;
+}
+
+function validatePositiveIntField(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+  label: string,
+  required: boolean,
+): number | undefined {
+  const raw = ownValue(obj, key);
+  if (raw === undefined) {
+    if (required) throw badTsEvalArgs(`${label} requires positive integer '${key}'.`);
+    return undefined;
+  }
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+    throw badTsEvalArgs(`${label}.${key} must be a positive integer.`);
+  }
+  return raw;
+}
+
+function validateMainSkillParam(raw: unknown): TsEvaluateMainSkill {
+  if (!isRecord(raw)) {
+    throw badTsEvalArgs("ts_evaluate.mainSkill must be an object.");
+  }
+  const group = validatePositiveIntField(raw, "group", "ts_evaluate.mainSkill", true);
+  if (group === undefined) {
+    throw badTsEvalArgs("ts_evaluate.mainSkill requires positive integer 'group'.");
+  }
+  const skill = validatePositiveIntField(raw, "skill", "ts_evaluate.mainSkill", false);
+  const part = validatePositiveIntField(raw, "part", "ts_evaluate.mainSkill", false);
+  return {
+    group,
+    ...(skill !== undefined ? { skill } : {}),
+    ...(part !== undefined ? { part } : {}),
+  };
+}
+
+function validateModQueriesParam(raw: unknown): readonly TsModQuery[] {
+  if (!isUnknownArray(raw)) {
+    throw badTsEvalArgs("ts_evaluate.modQueries must be an array.");
+  }
+  const out: TsModQuery[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) {
+      throw badTsEvalArgs("Each ts_evaluate.modQueries entry must be an object.");
+    }
+    const qType = parseModQueryType(ownValue(entry, "type"));
+    if (qType === undefined) {
+      throw badTsEvalArgs(
+        `Invalid ts_evaluate.modQueries[].type '${echoArg(String(ownValue(entry, "type") ?? ""))}'.`,
+      );
+    }
+    const nameRaw = ownValue(entry, "name");
+    const namesRaw = ownValue(entry, "names");
+    const name = typeof nameRaw === "string" && nameRaw.length > 0 ? nameRaw : undefined;
+    let names: readonly string[] | undefined;
+    if (namesRaw !== undefined) {
+      if (
+        !isUnknownArray(namesRaw) ||
+        namesRaw.length === 0 ||
+        !namesRaw.every((n): n is string => typeof n === "string" && n.length > 0)
+      ) {
+        throw badTsEvalArgs("ts_evaluate.modQueries[].names must be a non-empty string array.");
+      }
+      names = namesRaw;
+    }
+    if (name === undefined && names === undefined) {
+      throw badTsEvalArgs("ts_evaluate.modQueries[] requires 'name' or 'names'.");
+    }
+    const flagsRaw = ownValue(entry, "flags");
+    const kwFlagsRaw = ownValue(entry, "keywordFlags");
+    const sourceRaw = ownValue(entry, "source");
+    if (flagsRaw !== undefined && (typeof flagsRaw !== "number" || !Number.isFinite(flagsRaw))) {
+      throw badTsEvalArgs("ts_evaluate.modQueries[].flags must be a finite number.");
+    }
+    if (
+      kwFlagsRaw !== undefined &&
+      (typeof kwFlagsRaw !== "number" || !Number.isFinite(kwFlagsRaw))
+    ) {
+      throw badTsEvalArgs("ts_evaluate.modQueries[].keywordFlags must be a finite number.");
+    }
+    if (sourceRaw !== undefined && typeof sourceRaw !== "string") {
+      throw badTsEvalArgs("ts_evaluate.modQueries[].source must be a string.");
+    }
+    out.push({
+      type: qType,
+      ...(name !== undefined ? { name } : {}),
+      ...(names !== undefined ? { names } : {}),
+      ...(flagsRaw !== undefined ? { flags: flagsRaw } : {}),
+      ...(kwFlagsRaw !== undefined ? { keywordFlags: kwFlagsRaw } : {}),
+      ...(sourceRaw !== undefined ? { source: sourceRaw } : {}),
+    });
+  }
+  return out;
+}
+
 async function handleTsEvaluate(
   host: TsReadDispatchHost,
   params: Readonly<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
+  const modeRaw = ownValue(params, "mode");
+  let mode: "MAIN" | "CALCS" = "MAIN";
+  if (modeRaw !== undefined) {
+    if (modeRaw !== "MAIN" && modeRaw !== "CALCS") {
+      throw badTsEvalArgs(
+        `ts_evaluate.mode must be 'MAIN' or 'CALCS', got '${echoArg(String(modeRaw))}'.`,
+      );
+    }
+    mode = modeRaw;
+  }
+
+  const stageRaw = ownValue(params, "stage");
+  let stage: "perform" | "final" = "final";
+  if (stageRaw !== undefined) {
+    if (stageRaw !== "perform" && stageRaw !== "final") {
+      throw badTsEvalArgs(
+        `ts_evaluate.stage must be 'perform' or 'final', got '${echoArg(String(stageRaw))}'.`,
+      );
+    }
+    stage = stageRaw;
+  }
+
+  const partialRaw = ownValue(params, "partial");
+  if (partialRaw !== undefined && typeof partialRaw !== "boolean") {
+    throw badTsEvalArgs("ts_evaluate.partial must be a boolean.");
+  }
+  const breakdownsRaw = ownValue(params, "breakdowns");
+  if (breakdownsRaw !== undefined && typeof breakdownsRaw !== "boolean") {
+    throw badTsEvalArgs("ts_evaluate.breakdowns must be a boolean.");
+  }
+
   const opts: Record<string, unknown> = {
-    mode: readOptionalString(params, "mode") ?? "MAIN",
-    stage: readOptionalString(params, "stage") ?? "final",
-    partial: readOptionalBoolean(params, "partial") ?? true,
+    mode,
+    stage,
+    partial: partialRaw ?? true,
   };
-  if (readOptionalBoolean(params, "breakdowns") === true) {
+  if (breakdownsRaw === true) {
     opts.breakdowns = true;
   }
-  if (isUnknownArray(params.modQueries)) {
-    opts.modQueries = params.modQueries;
+  const modQueriesRaw = ownValue(params, "modQueries");
+  if (modQueriesRaw !== undefined) {
+    opts.modQueries = validateModQueriesParam(modQueriesRaw);
   }
-  if (isRecord(params.mainSkill)) {
-    opts.mainSkill = params.mainSkill;
+  const mainSkillRaw = ownValue(params, "mainSkill");
+  if (mainSkillRaw !== undefined) {
+    opts.mainSkill = validateMainSkillParam(mainSkillRaw);
   }
   const res = await host.getActiveEvaluate(opts);
   return { ok: true, ...res };

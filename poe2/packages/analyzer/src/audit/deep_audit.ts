@@ -3,6 +3,7 @@ import {
   AppError,
   type BridgeTransport,
   GAME_ID,
+  ownValue,
   readBooleanOr,
   readStringOr,
 } from "@pob4agents/core";
@@ -236,18 +237,37 @@ function isTsUnsupportedError(error: unknown): boolean {
   return error instanceof AppError && error.code === "POE2-TS-ENGINE-UNSUPPORTED";
 }
 
+function readOwnFiniteNumber(
+  stats: Readonly<Record<string, unknown>>,
+  key: string,
+): number | undefined {
+  const raw = ownValue(stats, key);
+  return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
+}
+
 function buildResistsFromStatsPayload(
   stats: Readonly<Record<string, unknown>>,
 ): Record<string, Record<string, number>> {
   const out: Record<string, Record<string, number>> = {};
   for (const elem of ["Fire", "Cold", "Lightning", "Chaos"] as const) {
-    const finalVal = readFiniteNumber(stats, `${elem}Resist`, 0);
-    const overcap = readFiniteNumber(stats, `${elem}ResistOverCap`, 0);
-    const cap = readFiniteNumber(stats, `${elem}ResistMax`, 75);
+    const finalVal = readOwnFiniteNumber(stats, `${elem}Resist`) ?? 0;
+    const totalRaw = readOwnFiniteNumber(stats, `${elem}ResistTotal`);
+    const totalVal = totalRaw ?? finalVal;
+    const explicitCap = readOwnFiniteNumber(stats, `${elem}ResistMax`);
+    const overcap = readOwnFiniteNumber(stats, `${elem}ResistOverCap`);
+    const missing = readOwnFiniteNumber(stats, `Missing${elem}Resist`);
+    let cap: number | undefined;
+    if (explicitCap !== undefined) {
+      cap = explicitCap;
+    } else if (overcap !== undefined && overcap > 0) {
+      cap = totalRaw !== undefined ? totalRaw - overcap : finalVal;
+    } else if (missing !== undefined) {
+      cap = finalVal + missing;
+    }
     out[elem] = {
       final: finalVal,
-      total: overcap > 0 ? cap + overcap : finalVal,
-      cap,
+      total: totalVal,
+      ...(cap !== undefined ? { cap } : {}),
     };
   }
   return out;

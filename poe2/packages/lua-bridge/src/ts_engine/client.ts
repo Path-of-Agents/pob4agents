@@ -19,15 +19,13 @@ import { BuildStateTracker } from "../bridge/build_state.js";
 import type { EngineCaps } from "../bridge/caps.js";
 import type { EngineClient } from "../bridge/engine_client.js";
 import type { EngineCall, EngineMethod, EngineMethodParams } from "../bridge/methods.js";
+import { AsyncMutex } from "../bridge/pool.js";
 import { type BatchCallItem, toBridgeAppError, validateBatchCalls } from "../bridge/protocol.js";
 import { decodeShareCodeXml } from "../guards.js";
+import { extractNotesTextFromXml, extractRawItemsBySlotFromXml } from "../xml_extract.js";
 import { resolveTsEngineConfig, type TsEngineConfig } from "./config.js";
 import { dispatchTsReadMethod, type TsReadDispatchHost } from "./dispatch.js";
-import {
-  extractNotesTextFromXml,
-  extractRawItemsBySlotFromXml,
-  mapBuildWarningsToStrings,
-} from "./mappers.js";
+import { isEditIgnoredWarning, mapBuildWarningsToStrings } from "./mappers.js";
 import { dispatchTsMutationMethod, type TsMutationHost } from "./mutations.js";
 import {
   invokeUpstreamEnvelope,
@@ -68,11 +66,13 @@ export class TsEngineClient implements EngineClient {
   private readonly ownsRuntime: boolean;
   private readonly runtimeProvider: (() => Promise<TsEngineRuntime>) | undefined;
   private readonly build = new BuildStateTracker();
+  private readonly opMutex = new AsyncMutex();
 
   private runtime: TsEngineRuntime | null;
   private startPromise: Promise<void> | null = null;
   private alive = false;
   private closed = false;
+  private closeSeq = 0;
   private generation = 0;
   private requestCount = 0;
   private snapSeq = 0;
@@ -184,13 +184,23 @@ export class TsEngineClient implements EngineClient {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.closeSeq += 1;
     this.alive = false;
-    await this.closeAllTrackedHandles();
-    this.build.noteProcessGone();
-    if (this.ownsRuntime && this.runtime !== null) {
-      await this.runtime.close();
-      this.runtime = null;
+    const pendingStart = this.startPromise;
+    if (pendingStart !== null) {
+      await pendingStart.catch(() => undefined);
     }
+    await this.opMutex.runExclusive(async () => {
+      await this.closeAllTrackedHandles();
+      this.build.noteProcessGone();
+      if (this.runtime !== null) {
+        const rt = this.runtime;
+        this.runtime = null;
+        if (this.ownsRuntime) {
+          await rt.close().catch(() => undefined);
+        }
+      }
+    });
   }
 
   abort(): void {
@@ -198,6 +208,10 @@ export class TsEngineClient implements EngineClient {
   }
 
   async restoreLastGoodBuild(_timeoutMs?: number): Promise<boolean> {
+    return this.opMutex.runExclusive(() => this.restoreLastGoodBuildUnlocked());
+  }
+
+  private async restoreLastGoodBuildUnlocked(): Promise<boolean> {
     if (this.hasLoadedBuild && this.isAlive() && this.active !== null) {
       return true;
     }
@@ -257,14 +271,39 @@ export class TsEngineClient implements EngineClient {
   }
 
   private async performStart(): Promise<void> {
+    const startCloseSeq = this.closeSeq;
     this.closed = false;
+    let loadedRuntime: TsEngineRuntime | null = null;
     if (this.runtime === null) {
-      this.runtime =
+      loadedRuntime =
         this.runtimeProvider !== undefined
           ? await this.runtimeProvider()
           : await loadTsEngineRuntime(this.config);
+      if (this.closed || this.closeSeq !== startCloseSeq) {
+        if (this.ownsRuntime) {
+          await loadedRuntime.close().catch(() => undefined);
+        }
+        this.alive = false;
+        throw new AppError("POE2-BRIDGE-ERROR", "BridgeError", "TS engine closed during startup.", {
+          exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+        });
+      }
+      this.runtime = loadedRuntime;
     }
     const hello = await this.invokeUpstream("hello", {});
+    if (this.closed || this.closeSeq !== startCloseSeq || this.runtime === null) {
+      if (this.ownsRuntime && this.runtime !== null) {
+        const rt = this.runtime;
+        this.runtime = null;
+        await rt.close().catch(() => undefined);
+      } else if (this.closed || this.closeSeq !== startCloseSeq) {
+        this.runtime = null;
+      }
+      this.alive = false;
+      throw new AppError("POE2-BRIDGE-ERROR", "BridgeError", "TS engine closed during startup.", {
+        exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+      });
+    }
     const info = this.runtime.moduleInfo;
     const engineVersion = readOptionalString(hello, "engineVersion") ?? info.engineVersion;
     const upstreamObj = isRecord(hello.upstream) ? hello.upstream : info.engineUpstream;
@@ -317,18 +356,25 @@ export class TsEngineClient implements EngineClient {
   ): Promise<Array<Record<string, unknown>>> {
     if (calls.length === 0) return [];
     const isReplacing = validateBatchCalls(calls);
-    await this.ensureStarted();
-    if (!isReplacing && !this.hasLoadedBuild && this.lastGoodCode !== null) {
-      await this.restoreLastGoodBuild();
-    }
-    if (isReplacing) this.build.noteReplacing();
-    const results: Array<Record<string, unknown>> = [];
-    for (const item of calls) {
-      const res = await this.dispatchMethod(item.method, item.params ?? {});
-      this.build.noteResult(item.method);
-      results.push(res);
-    }
-    return results;
+    return this.opMutex.runExclusive(async () => {
+      await this.ensureStarted();
+      if (!isReplacing && !this.hasLoadedBuild && this.lastGoodCode !== null) {
+        await this.restoreLastGoodBuildUnlocked();
+      }
+      if (isReplacing) this.build.noteReplacing();
+      const results: Array<Record<string, unknown>> = [];
+      for (const item of calls) {
+        if (this.closed) {
+          throw new AppError("POE2-BRIDGE-ERROR", "BridgeError", "TS engine client is closed.", {
+            exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+          });
+        }
+        const res = await this.dispatchMethod(item.method, item.params ?? {});
+        this.build.noteResult(item.method);
+        results.push(res);
+      }
+      return results;
+    });
   }
 
   private requireActive(): TsBuildRecord {
@@ -422,15 +468,17 @@ export class TsEngineClient implements EngineClient {
         const res = await this.invokeUpstream("applyEdits", { build: prev.handle, edits });
         const nextHandle = readStringOr(res, "build");
         const nextRawBySlot = new Map<string, string>(prev.rawItemsBySlot);
-        if (rawSlotUpdates?.set !== undefined) {
-          nextRawBySlot.set(rawSlotUpdates.set[0], rawSlotUpdates.set[1]);
-        }
-        if (rawSlotUpdates?.remove !== undefined) {
-          nextRawBySlot.delete(rawSlotUpdates.remove);
-        }
         const unparsedLines = isUnknownArray(res.unparsedLines) ? res.unparsedLines : [];
         const beyondUpstream = isUnknownArray(res.beyondUpstream) ? res.beyondUpstream : [];
         const warnings = isUnknownArray(res.warnings) ? res.warnings : [];
+        if (isEditIgnoredWarning(warnings) === null) {
+          if (rawSlotUpdates?.set !== undefined) {
+            nextRawBySlot.set(rawSlotUpdates.set[0], rawSlotUpdates.set[1]);
+          }
+          if (rawSlotUpdates?.remove !== undefined) {
+            nextRawBySlot.delete(rawSlotUpdates.remove);
+          }
+        }
         this.active = {
           handle: nextHandle,
           gameVersion: prev.gameVersion,

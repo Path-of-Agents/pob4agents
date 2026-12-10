@@ -2,8 +2,10 @@
 import {
   AppError,
   EXIT_CODES,
+  echoArg,
   isRecord,
   isUnknownArray,
+  ownValue,
   readBooleanOr,
   readNumberOr,
   readOptionalBoolean,
@@ -11,6 +13,7 @@ import {
   readOptionalString,
   readStringOr,
 } from "@pob4agents/core";
+import type { TsAttributeName, TsEditOp } from "../bridge/methods.js";
 import {
   isEditIgnoredWarning,
   mapAttributeIdToName,
@@ -117,16 +120,55 @@ async function handleSetGem(
   const curLevel = readNumberOr(rawGem, "level", 1);
   const curQuality = readNumberOr(rawGem, "quality", 0);
   const curEnabled = readBooleanOr(rawGem, "enabled", true);
-  const level = readOptionalNumber(params, "level") ?? curLevel;
-  const quality = readOptionalNumber(params, "quality") ?? curQuality;
+  const levelRaw = ownValue(params, "level");
+  const qualityRaw = ownValue(params, "quality");
+  let level = curLevel;
+  if (levelRaw !== undefined) {
+    if (
+      typeof levelRaw !== "number" ||
+      !Number.isInteger(levelRaw) ||
+      levelRaw < 1 ||
+      levelRaw > 40
+    ) {
+      throw badArgs("set_gem 'level' must be an integer between 1 and 40.");
+    }
+    level = levelRaw;
+  }
+  let quality = curQuality;
+  if (qualityRaw !== undefined) {
+    if (
+      typeof qualityRaw !== "number" ||
+      !Number.isInteger(qualityRaw) ||
+      qualityRaw < 0 ||
+      qualityRaw > 100
+    ) {
+      throw badArgs("set_gem 'quality' must be an integer between 0 and 100.");
+    }
+    quality = qualityRaw;
+  }
   const enabled = readOptionalBoolean(params, "enabled") ?? curEnabled;
 
   if (level === curLevel && quality === curQuality && enabled === curEnabled) {
     return { ok: true, changed: false, noOp: true, group, index };
   }
-  await host.applyUpstreamEdits([
+  const res = await host.applyUpstreamEdits([
     { op: "setGem", group, index, gem: gemId, level, quality, enabled },
   ]);
+  const ignored = isEditIgnoredWarning(res.warnings);
+  if (ignored !== null) {
+    return {
+      ok: true,
+      changed: false,
+      noOp: true,
+      blocked: ignored,
+      group,
+      index,
+      gem: gemId,
+      level,
+      quality,
+      enabled,
+    };
+  }
   return { ok: true, changed: true, group, index, gem: gemId, level, quality, enabled };
 }
 
@@ -145,6 +187,17 @@ async function handleAddItem(
   const res = await host.applyUpstreamEdits([{ op: "setItem", slot: slotName, itemText: raw }], {
     set: [slotName, raw],
   });
+  const ignored = isEditIgnoredWarning(res.warnings);
+  if (ignored !== null) {
+    return {
+      ok: true,
+      changed: false,
+      noOp: true,
+      blocked: ignored,
+      slotName,
+      unparsedLines: res.unparsedLines,
+    };
+  }
   const nextView = await host.getBuildView();
   const mapped = mapBuildViewToItems(nextView, host.getRawItemsBySlot());
   const slots = isUnknownArray(mapped.payload.slots) ? mapped.payload.slots : [];
@@ -230,26 +283,177 @@ async function handleTreeAttribute(
   if (attrName === undefined) {
     throw badArgs("tree_attribute requires attribute 1 (str), 2 (dex), or 3 (int).");
   }
-  await host.applyUpstreamEdits([
+  const res = await host.applyUpstreamEdits([
     { op: "setAttribute", nodeId: Math.trunc(rawId), attribute: attrName },
   ]);
+  const ignored = isEditIgnoredWarning(res.warnings);
+  if (ignored !== null) {
+    return {
+      ok: true,
+      changed: false,
+      noOp: true,
+      blocked: ignored,
+      id: Math.trunc(rawId),
+      attribute: rawAttr,
+    };
+  }
   return { ok: true, changed: true, id: Math.trunc(rawId), attribute: rawAttr };
+}
+
+function reqIntInRange(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+  min: number,
+  max: number,
+  op: string,
+): number {
+  const val = ownValue(obj, key);
+  if (typeof val !== "number" || !Number.isInteger(val) || val < min || val > max) {
+    throw badArgs(`ts_apply_edits(${op}) requires integer '${key}' in [${min}, ${max}].`);
+  }
+  return val;
+}
+
+function optIntInRange(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+  min: number,
+  max: number,
+  op: string,
+): number | undefined {
+  const val = ownValue(obj, key);
+  if (val === undefined) return undefined;
+  if (typeof val !== "number" || !Number.isInteger(val) || val < min || val > max) {
+    throw badArgs(
+      `ts_apply_edits(${op}) optional '${key}' must be an integer in [${min}, ${max}].`,
+    );
+  }
+  return val;
+}
+
+function reqNonEmptyStr(obj: Readonly<Record<string, unknown>>, key: string, op: string): string {
+  const val = ownValue(obj, key);
+  if (typeof val !== "string" || val.trim().length === 0) {
+    throw badArgs(`ts_apply_edits(${op}) requires non-empty string '${key}'.`);
+  }
+  return val;
+}
+
+function optWeaponSet(obj: Readonly<Record<string, unknown>>, op: string): 1 | 2 | undefined {
+  const val = ownValue(obj, "weaponSet");
+  if (val === undefined) return undefined;
+  if (val === 1 || val === 2) return val;
+  throw badArgs(`ts_apply_edits(${op}) optional 'weaponSet' must be 1 or 2.`);
+}
+
+function parseTsAttribute(val: unknown): TsAttributeName | undefined {
+  if (val === "str" || val === "dex" || val === "int") return val;
+  return undefined;
+}
+
+function validateTsEditOp(raw: unknown): TsEditOp {
+  if (!isRecord(raw)) {
+    throw badArgs("Each entry in ts_apply_edits 'edits' must be an object.");
+  }
+  const op = ownValue(raw, "op");
+  if (typeof op !== "string") {
+    throw badArgs("Each entry in ts_apply_edits 'edits' requires string 'op'.");
+  }
+  switch (op) {
+    case "allocateNode":
+    case "deallocateNode": {
+      const nodeId = reqIntInRange(raw, "nodeId", 1, 1_000_000, op);
+      const weaponSet = optWeaponSet(raw, op);
+      return weaponSet !== undefined ? { op, nodeId, weaponSet } : { op, nodeId };
+    }
+    case "setAttribute": {
+      const nodeId = reqIntInRange(raw, "nodeId", 1, 1_000_000, op);
+      const attribute = parseTsAttribute(ownValue(raw, "attribute"));
+      if (attribute === undefined) {
+        throw badArgs(
+          "ts_apply_edits(setAttribute) requires 'attribute' of 'str' | 'dex' | 'int'.",
+        );
+      }
+      return { op, nodeId, attribute };
+    }
+    case "setLevel":
+      return { op, level: reqIntInRange(raw, "level", 1, 100, op) };
+    case "setClass": {
+      const classId = reqIntInRange(raw, "classId", 0, 100, op);
+      const ascendancyId = optIntInRange(raw, "ascendancyId", 0, 100, op);
+      return ascendancyId !== undefined ? { op, classId, ascendancyId } : { op, classId };
+    }
+    case "setItem":
+      return {
+        op,
+        slot: reqNonEmptyStr(raw, "slot", op),
+        itemText: reqNonEmptyStr(raw, "itemText", op),
+      };
+    case "removeItem":
+      return { op, slot: reqNonEmptyStr(raw, "slot", op) };
+    case "setGem": {
+      const group = reqIntInRange(raw, "group", 1, 1000, op);
+      const index = reqIntInRange(raw, "index", 1, 1000, op);
+      const gem = reqNonEmptyStr(raw, "gem", op);
+      const level = optIntInRange(raw, "level", 1, 40, op);
+      const quality = optIntInRange(raw, "quality", 0, 100, op);
+      const enabledRaw = ownValue(raw, "enabled");
+      if (enabledRaw !== undefined && typeof enabledRaw !== "boolean") {
+        throw badArgs("ts_apply_edits(setGem) optional 'enabled' must be a boolean.");
+      }
+      return {
+        op,
+        group,
+        index,
+        gem,
+        ...(level !== undefined ? { level } : {}),
+        ...(quality !== undefined ? { quality } : {}),
+        ...(enabledRaw !== undefined ? { enabled: enabledRaw } : {}),
+      };
+    }
+    case "removeGem":
+      return {
+        op,
+        group: reqIntInRange(raw, "group", 1, 1000, op),
+        index: reqIntInRange(raw, "index", 1, 1000, op),
+      };
+    case "setMainSkill": {
+      const group = reqIntInRange(raw, "group", 1, 1000, op);
+      const skill = optIntInRange(raw, "skill", 1, 1000, op);
+      const part = optIntInRange(raw, "part", 1, 1000, op);
+      return {
+        op,
+        group,
+        ...(skill !== undefined ? { skill } : {}),
+        ...(part !== undefined ? { part } : {}),
+      };
+    }
+    case "setConfig": {
+      const option = reqNonEmptyStr(raw, "option", op);
+      const value = readOptionalFiniteOrBoolean(raw, "value");
+      if (value === undefined) {
+        throw badArgs(
+          "ts_apply_edits(setConfig) requires finite number, boolean, or string 'value'.",
+        );
+      }
+      return { op, option, value };
+    }
+    default:
+      throw badArgs(`Unsupported ts_apply_edits op '${echoArg(op)}'.`);
+  }
 }
 
 async function handleTsApplyEdits(
   host: TsMutationHost,
   params: Readonly<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
-  const rawEdits = params.edits;
+  const rawEdits = ownValue(params, "edits");
   if (!isUnknownArray(rawEdits) || rawEdits.length === 0) {
     throw badArgs("ts_apply_edits requires a non-empty 'edits' array.");
   }
-  const edits: Record<string, unknown>[] = [];
+  const edits: TsEditOp[] = [];
   for (const item of rawEdits) {
-    if (!isRecord(item)) {
-      throw badArgs("Each entry in ts_apply_edits 'edits' must be an object.");
-    }
-    edits.push(item);
+    edits.push(validateTsEditOp(item));
   }
   const res = await host.applyUpstreamEdits(edits);
   return {

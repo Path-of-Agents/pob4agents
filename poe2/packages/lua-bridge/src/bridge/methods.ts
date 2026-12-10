@@ -130,15 +130,9 @@ export type EngineMethodParams = {
     readonly mode?: "MAIN" | "CALCS" | undefined;
     readonly stage?: "perform" | "final" | undefined;
     readonly breakdowns?: boolean | undefined;
-    readonly modQueries?: ReadonlyArray<Readonly<Record<string, unknown>>> | undefined;
+    readonly modQueries?: readonly TsModQuery[] | undefined;
     readonly partial?: boolean | undefined;
-    readonly mainSkill?:
-      | {
-          readonly group: number;
-          readonly skill?: number | undefined;
-          readonly part?: number | undefined;
-        }
-      | undefined;
+    readonly mainSkill?: TsEvaluateMainSkill | undefined;
   };
   ts_diff: {
     readonly targetCode?: string | undefined;
@@ -146,9 +140,76 @@ export type EngineMethodParams = {
     readonly keys?: readonly string[] | undefined;
   };
   ts_apply_edits: {
-    readonly edits: ReadonlyArray<Readonly<Record<string, unknown>>>;
+    readonly edits: readonly TsEditOp[];
   };
 };
+
+export type TsAttributeName = "str" | "dex" | "int";
+
+export interface TsEvaluateMainSkill {
+  readonly group: number;
+  readonly skill?: number | undefined;
+  readonly part?: number | undefined;
+}
+
+export type TsModQueryType =
+  | "BASE"
+  | "INC"
+  | "MORE"
+  | "FLAG"
+  | "OVERRIDE"
+  | "LIST"
+  | "SUM"
+  | "MAX"
+  | "MIN"
+  | "TABULATE";
+
+export interface TsModQuery {
+  readonly name?: string | undefined;
+  readonly names?: readonly string[] | undefined;
+  readonly type: TsModQueryType;
+  readonly flags?: number | undefined;
+  readonly keywordFlags?: number | undefined;
+  readonly source?: string | undefined;
+}
+
+export type TsEditOp =
+  | { readonly op: "allocateNode"; readonly nodeId: number; readonly weaponSet?: 1 | 2 | undefined }
+  | {
+      readonly op: "deallocateNode";
+      readonly nodeId: number;
+      readonly weaponSet?: 1 | 2 | undefined;
+    }
+  | { readonly op: "setAttribute"; readonly nodeId: number; readonly attribute: TsAttributeName }
+  | { readonly op: "setLevel"; readonly level: number }
+  | {
+      readonly op: "setClass";
+      readonly classId: number;
+      readonly ascendancyId?: number | undefined;
+    }
+  | { readonly op: "setItem"; readonly slot: string; readonly itemText: string }
+  | { readonly op: "removeItem"; readonly slot: string }
+  | {
+      readonly op: "setGem";
+      readonly group: number;
+      readonly index: number;
+      readonly gem: string;
+      readonly level?: number | undefined;
+      readonly quality?: number | undefined;
+      readonly enabled?: boolean | undefined;
+    }
+  | { readonly op: "removeGem"; readonly group: number; readonly index: number }
+  | {
+      readonly op: "setMainSkill";
+      readonly group: number;
+      readonly skill?: number | undefined;
+      readonly part?: number | undefined;
+    }
+  | {
+      readonly op: "setConfig";
+      readonly option: string;
+      readonly value: number | boolean | string;
+    };
 
 export type EngineMethod = keyof EngineMethodParams;
 

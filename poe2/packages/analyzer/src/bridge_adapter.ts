@@ -17,7 +17,12 @@ import {
   resolvePoe2BuildSource,
 } from "@pob4agents/importers";
 import { readXmlAttr } from "@pob4agents/importers/pure";
-import type { EngineCaller, EngineClient } from "@pob4agents/lua-bridge";
+import {
+  type EngineCaller,
+  type EngineClient,
+  extractNotesTagInner,
+  stripXmlComments,
+} from "@pob4agents/lua-bridge";
 import type { BuildInfo } from "@pob4agents/schema";
 import type {
   ResolvedBuildSource as AnalyzerResolvedBuildSource,
@@ -51,68 +56,6 @@ function buildClassIdToNameMap(
 
 const DEFAULT_CLASS_ID_TO_NAME: ReadonlyMap<number, string> =
   buildClassIdToNameMap(POE2_FALLBACK_CLASS_NAMES);
-
-function stripXmlCommentsOnce(text: string): string {
-  let out = "";
-  let cursor = 0;
-  let removed = false;
-  while (cursor < text.length) {
-    const open = text.indexOf("<!--", cursor);
-    if (open < 0) {
-      out += text.slice(cursor);
-      break;
-    }
-    const close = text.indexOf("-->", open + 4);
-    if (close < 0) {
-      out += text.slice(cursor, open);
-      removed = true;
-      break;
-    }
-    out += text.slice(cursor, open);
-    cursor = close + 3;
-    removed = true;
-  }
-  return removed ? out : text;
-}
-
-function collapseDeepXmlCommentSplices(text: string): string {
-  const out: number[] = [];
-  let openPos = -1;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text.charCodeAt(i);
-    out.push(ch);
-    const n = out.length;
-    if (openPos === -1) {
-      if (ch === 45 && n >= 4 && out[n - 4] === 60 && out[n - 3] === 33 && out[n - 2] === 45) {
-        openPos = n - 4;
-      }
-    } else if (ch === 62 && n - openPos >= 7 && out[n - 3] === 45 && out[n - 2] === 45) {
-      out.length = openPos;
-      openPos = -1;
-    }
-  }
-  let result = "";
-  const chunkSize = 8192;
-  for (let start = 0; start < out.length; start += chunkSize) {
-    result += String.fromCharCode(...out.slice(start, start + chunkSize));
-  }
-  return result;
-}
-
-function stripXmlComments(xml: string): string {
-  let cur = xml;
-  for (let pass = 0; pass < 8; pass += 1) {
-    if (!cur.includes("<!--")) {
-      return cur;
-    }
-    const next = stripXmlCommentsOnce(cur);
-    if (next === cur) {
-      return cur;
-    }
-    cur = next;
-  }
-  return cur.includes("<!--") ? collapseDeepXmlCommentSplices(cur) : cur;
-}
 
 function readNonNegativeIntXmlAttr(attrs: string, name: string): number | null {
   const raw = readXmlAttr(attrs, name)?.trim();
@@ -223,79 +166,6 @@ function resolveClassLookupMaps(options?: ParseBuildInfoOptions): {
     nameToId: buildPoe2ClassNameToIdMap(merged),
     idToName: buildClassIdToNameMap(merged),
   };
-}
-
-function matchesAsciiLowerAt(text: string, offset: number, lowerWord: string): boolean {
-  if (offset + lowerWord.length > text.length) {
-    return false;
-  }
-  for (let k = 0; k < lowerWord.length; k += 1) {
-    const code = text.charCodeAt(offset + k);
-    const lowered = code >= 65 && code <= 90 ? code + 32 : code;
-    if (lowered !== lowerWord.charCodeAt(k)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function extractNotesTagInner(xml: string): string {
-  const target = "notes";
-  const len = xml.length;
-  let pos = 0;
-  let openEnd = -1;
-  while (pos < len) {
-    const lt = xml.indexOf("<", pos);
-    if (lt < 0) {
-      return "";
-    }
-    let i = lt + 1;
-    while (i < len && /\s/.test(xml.charAt(i))) {
-      i += 1;
-    }
-    if (matchesAsciiLowerAt(xml, i, target)) {
-      let j = i + target.length;
-      while (j < len && /\s/.test(xml.charAt(j))) {
-        j += 1;
-      }
-      if (j < len && xml.charCodeAt(j) === 62) {
-        openEnd = j + 1;
-        break;
-      }
-    }
-    pos = lt + 1;
-  }
-  if (openEnd < 0) {
-    return "";
-  }
-  pos = openEnd;
-  while (pos < len) {
-    const lt = xml.indexOf("<", pos);
-    if (lt < 0) {
-      return "";
-    }
-    let i = lt + 1;
-    while (i < len && /\s/.test(xml.charAt(i))) {
-      i += 1;
-    }
-    if (i < len && xml.charCodeAt(i) === 47) {
-      i += 1;
-      while (i < len && /\s/.test(xml.charAt(i))) {
-        i += 1;
-      }
-      if (matchesAsciiLowerAt(xml, i, target)) {
-        let j = i + target.length;
-        while (j < len && /\s/.test(xml.charAt(j))) {
-          j += 1;
-        }
-        if (j < len && xml.charCodeAt(j) === 62) {
-          return xml.slice(openEnd, lt);
-        }
-      }
-    }
-    pos = lt + 1;
-  }
-  return "";
 }
 
 export function parseBuildInfoFromXml(xml: string, options?: ParseBuildInfoOptions): BuildInfo {

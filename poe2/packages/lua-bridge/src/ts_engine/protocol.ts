@@ -169,6 +169,14 @@ export function createFilesystemSnapshotSource(snapshotsDir: string): TsSnapshot
     async read(version: string, file: string, maxBytes: number): Promise<Uint8Array> {
       assertSafePathSegment(version, "version");
       assertSafePathSegment(file, "file");
+      if (isSingleVersionDir && version !== singleVersionName) {
+        throw new AppError(
+          "POE2-BRIDGE-ERROR",
+          "BridgeError",
+          `Unknown TS snapshot version '${echoArg(version)}' (expected '${echoArg(singleVersionName)}').`,
+          { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+        );
+      }
       const filePath = isSingleVersionDir ? path.join(root, file) : path.join(root, version, file);
       const stat = await fs.promises.stat(filePath);
       if (stat.size > maxBytes) {
@@ -185,6 +193,10 @@ export function createFilesystemSnapshotSource(snapshotsDir: string): TsSnapshot
 
 function isCreateEngineFn(value: unknown): value is TsUpstreamModule["createEngine"] {
   return typeof value === "function";
+}
+
+function isUpstreamEngine(value: unknown): value is TsUpstreamEngine {
+  return isRecord(value) && typeof value.handle === "function";
 }
 
 function narrowUpstreamModule(raw: unknown, entryPath: string): TsUpstreamModule {
@@ -304,10 +316,16 @@ export async function invokeUpstreamEnvelope(
       errCode === "too_large" ||
       errCode === "unknown_tree_version" ||
       errCode === "unknown_game_version";
+    let paramsSummary = "{}";
+    try {
+      paramsSummary = echoArg(JSON.stringify(errParams));
+    } catch {
+      paramsSummary = "<unserializable>";
+    }
     throw new AppError(
       isBadInput ? "POE2-INVALID-ARGS" : "POE2-BRIDGE-ERROR",
       isBadInput ? "InvalidArgs" : "BridgeError",
-      `TS engine '${method}' failed (${errCode}): ${JSON.stringify(errParams)}`,
+      `TS engine '${echoArg(method)}' failed (${echoArg(errCode)}): ${paramsSummary}`,
       {
         exitCode: isBadInput ? EXIT_CODES.INVALID_ARGS : EXIT_CODES.ENGINE_UNAVAILABLE,
         details: { engine: "ts", upstreamMethod: method, upstreamCode: errCode, ...errParams },
@@ -350,10 +368,31 @@ export async function loadTsEngineRuntime(config: TsEngineConfig): Promise<TsEng
     );
   }
 
-  const engine = mod.createEngine({
-    snapshots,
-    beyondUpstream: config.beyondUpstream,
-  });
+  let rawEngine: unknown;
+  try {
+    rawEngine = mod.createEngine({
+      snapshots,
+      beyondUpstream: config.beyondUpstream,
+    });
+  } catch (error) {
+    if (dbStore !== null) {
+      await dbStore.close().catch(() => undefined);
+    }
+    throw error;
+  }
+
+  if (!isUpstreamEngine(rawEngine)) {
+    if (dbStore !== null) {
+      await dbStore.close().catch(() => undefined);
+    }
+    throw new AppError(
+      "POE2-ENGINE-NOT-FOUND",
+      "EngineUnavailable",
+      `Module at '${echoArg(config.engineEntry)}' createEngine() did not return an engine with handle().`,
+      { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+    );
+  }
+  const engine = rawEngine;
 
   let closed = false;
   return {

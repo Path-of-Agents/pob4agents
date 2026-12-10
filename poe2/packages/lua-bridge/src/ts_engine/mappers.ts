@@ -5,18 +5,10 @@ import {
   ownValue,
   readBooleanOr,
   readNumberOr,
-  readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
   readStringOr,
 } from "@pob4agents/core";
-
-const ITEM_BLOCK_RE = /<Item\b([^>]*)>([\s\S]*?)<\/Item>/gi;
-const SLOT_TAG_RE = /<Slot\b([^>]*)\/?>/gi;
-const ATTR_ID_RE = /\bid\s*=\s*["'](\d+)["']/i;
-const ATTR_NAME_RE = /\bname\s*=\s*["']([^"']+)["']/i;
-const ATTR_ITEM_ID_RE = /\bitemId\s*=\s*["'](\d+)["']/i;
-const NOTES_TAG_RE = /<Notes\b[^>]*>([\s\S]*?)<\/Notes>/i;
 
 const ATTRIBUTE_STRING_TO_ID: Readonly<Record<string, 1 | 2 | 3>> = {
   str: 1,
@@ -30,17 +22,12 @@ const ATTRIBUTE_ID_TO_STRING: Readonly<Record<string, "str" | "dex" | "int">> = 
   "3": "int",
 } as const;
 
-export function mapAttributeIdToName(attrId: number): "str" | "dex" | "int" | undefined {
-  return ownValue(ATTRIBUTE_ID_TO_STRING, String(attrId));
+function isDangerousObjectKey(key: string): boolean {
+  return key === "__proto__" || key === "constructor" || key === "prototype";
 }
 
-function decodeBasicXmlEntities(text: string): string {
-  return text
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'")
-    .replaceAll("&amp;", "&");
+export function mapAttributeIdToName(attrId: number): "str" | "dex" | "int" | undefined {
+  return ownValue(ATTRIBUTE_ID_TO_STRING, String(attrId));
 }
 
 /** Decode an upstream `OutputValue` (`number | boolean | string | { $num }`) for `get_stats`. */
@@ -61,14 +48,17 @@ export function decodeOutputValue(raw: unknown): number | string | boolean | und
 export function mapEvaluateOutputToStats(
   output: Readonly<Record<string, unknown>>,
 ): Record<string, number | string | boolean> {
-  const stats: Record<string, number | string | boolean> = {};
+  const entries = new Map<string, number | string | boolean>();
   for (const [key, value] of Object.entries(output)) {
+    if (isDangerousObjectKey(key)) {
+      continue;
+    }
     const decoded = decodeOutputValue(value);
     if (decoded !== undefined) {
-      stats[key] = decoded;
+      entries.set(key, decoded);
     }
   }
-  return stats;
+  return Object.fromEntries(entries);
 }
 
 /** Format upstream `evaluate.warnings` into plain sidebar warning strings. */
@@ -114,47 +104,6 @@ export function mapBuildWarningsToStrings(rawWarnings: unknown): string[] {
     }
   }
   return out;
-}
-
-export function extractRawItemsBySlotFromXml(xml: string): Map<string, string> {
-  const byId = new Map<number, string>();
-  ITEM_BLOCK_RE.lastIndex = 0;
-  let itemMatch = ITEM_BLOCK_RE.exec(xml);
-  while (itemMatch !== null) {
-    const attrs = itemMatch[1] ?? "";
-    const body = decodeBasicXmlEntities((itemMatch[2] ?? "").trim());
-    const idRaw = ATTR_ID_RE.exec(attrs)?.[1];
-    if (idRaw !== undefined && body.length > 0) {
-      const id = Number.parseInt(idRaw, 10);
-      if (Number.isSafeInteger(id) && id > 0) {
-        byId.set(id, body);
-      }
-    }
-    itemMatch = ITEM_BLOCK_RE.exec(xml);
-  }
-
-  const bySlot = new Map<string, string>();
-  SLOT_TAG_RE.lastIndex = 0;
-  let slotMatch = SLOT_TAG_RE.exec(xml);
-  while (slotMatch !== null) {
-    const attrs = slotMatch[1] ?? "";
-    const slotName = ATTR_NAME_RE.exec(attrs)?.[1];
-    const itemIdRaw = ATTR_ITEM_ID_RE.exec(attrs)?.[1];
-    if (slotName !== undefined && itemIdRaw !== undefined) {
-      const id = Number.parseInt(itemIdRaw, 10);
-      const raw = byId.get(id);
-      if (raw !== undefined && !bySlot.has(slotName)) {
-        bySlot.set(slotName, raw);
-      }
-    }
-    slotMatch = SLOT_TAG_RE.exec(xml);
-  }
-  return bySlot;
-}
-
-export function extractNotesTextFromXml(xml: string): string {
-  const match = NOTES_TAG_RE.exec(xml);
-  return match?.[1] !== undefined ? decodeBasicXmlEntities(match[1]) : "";
 }
 
 export function mapBuildViewToBuildInfo(
@@ -283,10 +232,15 @@ export function mapBuildViewToSkills(
     const slot = readOptionalString(rawGroup, "slot");
     const label = readOptionalString(rawGroup, "label");
     const firstActive = gems.find((g) => g.isSupport !== true);
+    const trimmedLabel = label?.trim() ?? "";
+    const firstActiveName =
+      firstActive !== undefined ? readStringOr(firstActive, "name").trim() : "";
     const displayLabel =
-      label ??
-      (firstActive !== undefined ? readStringOr(firstActive, "name") : "") ??
-      `Group #${groupIdx}`;
+      trimmedLabel.length > 0
+        ? trimmedLabel
+        : firstActiveName.length > 0
+          ? firstActiveName
+          : `Group #${groupIdx}`;
 
     groups.push({
       index: groupIdx,
@@ -311,23 +265,28 @@ export function mapBuildViewToConfig(
   view: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
   const entries = isUnknownArray(view.config) ? view.config : [];
-  const inputs: Record<string, unknown> = {};
-  const vars: Record<string, unknown> = {};
+  const inputsMap = new Map<string, unknown>();
+  const varsMap = new Map<string, unknown>();
+  let customMods =
+    typeof ownValue(view, "customMods") === "string" ? String(ownValue(view, "customMods")) : "";
   for (const entry of entries) {
     if (!isRecord(entry)) {
       continue;
     }
     const option = readStringOr(entry, "option").trim();
-    if (option.length === 0) {
+    if (option.length === 0 || isDangerousObjectKey(option)) {
       continue;
     }
-    inputs[option] = entry.value;
-    vars[option] = entry.value;
+    if (option === "customMods" && typeof entry.value === "string") {
+      customMods = entry.value;
+    }
+    inputsMap.set(option, entry.value);
+    varsMap.set(option, entry.value);
   }
   return {
-    inputs,
-    vars,
-    customMods: "",
+    inputs: Object.fromEntries(inputsMap),
+    vars: Object.fromEntries(varsMap),
+    customMods,
     activeConfigSetId: 1,
     configSets: [{ id: 1, title: "Default", active: true }],
   };
@@ -495,7 +454,9 @@ export function mapNodePowerToBridgeResult(
     const id = Math.trunc(nodeId);
     const cost = readNumberOr(row, "cost", 0);
     const deltas = isRecord(row.deltas) ? row.deltas : {};
-    const deltaVal = readOptionalNumber(deltas, statKey);
+    const rawDelta = ownValue(deltas, statKey);
+    const deltaVal =
+      typeof rawDelta === "number" && Number.isFinite(rawDelta) ? rawDelta : undefined;
     const dpsPct =
       deltaVal !== undefined && baselineValue !== undefined && Math.abs(baselineValue) > 1e-6
         ? (deltaVal / Math.abs(baselineValue)) * 100
@@ -596,7 +557,7 @@ export function readOptionalFiniteOrBoolean(
   params: Readonly<Record<string, unknown>>,
   key: string,
 ): number | boolean | string | undefined {
-  const val = params[key];
+  const val = ownValue(params, key);
   if (typeof val === "number" && Number.isFinite(val)) return val;
   if (typeof val === "boolean" || typeof val === "string") return val;
   return undefined;
@@ -614,11 +575,4 @@ export function isEditIgnoredWarning(rawWarnings: unknown): string | null {
     return readOptionalString(params, "reason") ?? "edit_ignored";
   }
   return null;
-}
-
-export function isBoolField(
-  obj: Readonly<Record<string, unknown>>,
-  key: string,
-): boolean | undefined {
-  return readOptionalBoolean(obj, key);
 }

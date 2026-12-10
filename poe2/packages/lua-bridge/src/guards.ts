@@ -12,6 +12,7 @@ import {
   POB2_ENV_KEYS,
 } from "@pob4agents/core";
 import { ERROR_CODES, type ErrorCategory, type ErrorCode } from "@pob4agents/schema";
+import { extractXmlItemBases, type XmlItemBaseRecord } from "./xml_extract.js";
 
 export const MAX_UNDO_STEPS = 30;
 
@@ -168,20 +169,7 @@ const REMEDIATION_HINTS: ReadonlyArray<readonly [string, string]> = [
   ["unknown method", "Check supported PoB2 bridge RPC methods via `pob2 status`."],
 ];
 
-const ITEM_BLOCK_RE = /<Item\b([^>]*)>([\s\S]*?)<\/Item>/gi;
-const SLOT_TAG_RE = /<Slot\b([^>]*)\/?>/gi;
-const ATTR_ID_RE = /\bid\s*=\s*["'](\d+)["']/i;
-const ATTR_NAME_RE = /\bname\s*=\s*["']([^"']+)["']/i;
-const ATTR_ITEM_ID_RE = /\bitemId\s*=\s*["'](\d+)["']/i;
-
-export interface XmlItemBaseRecord {
-  readonly itemId: number;
-  readonly rarity: string;
-  readonly title: string;
-  readonly baseName: string;
-  readonly slots: readonly string[];
-  readonly isWeaponSlot: boolean;
-}
+export { extractXmlItemBases, type XmlItemBaseRecord };
 
 export interface DroppedItemAlert {
   readonly issue: "#2582";
@@ -370,88 +358,6 @@ export function validatePoe2XmlRoot(codeOrXml: string): void {
       },
     );
   }
-}
-
-export function extractXmlItemBases(xmlText: string): readonly XmlItemBaseRecord[] {
-  const slotRefs = new Map<number, string[]>();
-  SLOT_TAG_RE.lastIndex = 0;
-  let slotMatch = SLOT_TAG_RE.exec(xmlText);
-  while (slotMatch !== null) {
-    const attrs = slotMatch[1] ?? "";
-    const nameMatch = ATTR_NAME_RE.exec(attrs);
-    const idMatch = ATTR_ITEM_ID_RE.exec(attrs);
-    if (nameMatch?.[1] && idMatch?.[1]) {
-      const iid = Number.parseInt(idMatch[1], 10);
-      if (iid > 0) {
-        const list = slotRefs.get(iid) ?? [];
-        if (!list.includes(nameMatch[1])) {
-          list.push(nameMatch[1]);
-        }
-        slotRefs.set(iid, list);
-      }
-    }
-    slotMatch = SLOT_TAG_RE.exec(xmlText);
-  }
-
-  const parsed: XmlItemBaseRecord[] = [];
-  ITEM_BLOCK_RE.lastIndex = 0;
-  let itemMatch = ITEM_BLOCK_RE.exec(xmlText);
-  while (itemMatch !== null) {
-    const attrs = itemMatch[1] ?? "";
-    const body = itemMatch[2] ?? "";
-    const idMatch = ATTR_ID_RE.exec(attrs);
-    if (idMatch?.[1]) {
-      const iid = Number.parseInt(idMatch[1], 10);
-      const rawLines = body
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-      let rarity = "Normal";
-      const headerLines: string[] = [];
-      for (const ln of rawLines) {
-        if (ln.startsWith("Rarity:")) {
-          rarity = ln.slice("Rarity:".length).trim();
-          continue;
-        }
-        if (ln.startsWith("--------")) {
-          break;
-        }
-        if (
-          ln.startsWith("Item Class:") ||
-          ln.startsWith("Unique ID:") ||
-          ln.startsWith("Item Level:") ||
-          ln.startsWith("Quality:") ||
-          ln.startsWith("Sockets:")
-        ) {
-          continue;
-        }
-        headerLines.push(ln);
-        if (headerLines.length >= 2) {
-          break;
-        }
-      }
-      const upperRarity = rarity.toUpperCase();
-      let title = "";
-      let baseName = "";
-      if ((upperRarity === "RARE" || upperRarity === "UNIQUE") && headerLines.length >= 2) {
-        title = headerLines[0] ?? "";
-        baseName = headerLines[1] ?? "";
-      } else if (headerLines.length > 0) {
-        baseName = headerLines[0] ?? "";
-      }
-      const slots = slotRefs.get(iid) ?? [];
-      parsed.push({
-        itemId: iid,
-        rarity,
-        title,
-        baseName,
-        slots,
-        isWeaponSlot: slots.some((s) => s.startsWith("Weapon")),
-      });
-    }
-    itemMatch = ITEM_BLOCK_RE.exec(xmlText);
-  }
-  return parsed;
 }
 
 export function detectDroppedItemsAgainstLoaded(
