@@ -69,7 +69,7 @@ never committed into this repository.
 ## 6. `pob4agents` Contributors
 
 `pob2` shares the layered architecture, slim LuaJIT host pattern, CoW transaction design, and CI
-supply-chain standards pioneered by `exilemoulei/pob4agents` and its contributors, including:
+supply-chain standards pioneered by `Path-of-Agents/pob4agents` and its contributors, including:
 
 - `@exilemoulei`
 - `@restartgr`

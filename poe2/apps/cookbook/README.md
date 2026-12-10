@@ -63,7 +63,7 @@ Completely isolated from `@pob4agents/pob2-mcp` (zero LuaJIT workers, zero OAuth
 | `POB2_COOKBOOK_POST_GLOBAL_HOURLY_LIMIT` | `120` | Pre-validation site-wide hourly `POST /api/submissions` attempt cap |
 | `POB2_COOKBOOK_MAX_CONNECTIONS` | `64` | Node `http.Server.maxConnections` cap to protect `MemoryMax=160M` |
 | `POB2_COOKBOOK_GITHUB_TOKEN` | *(unset = local-only)* | Optional fine-grained GitHub PAT (`Issues: Read & Write` on single repo) |
-| `POB2_COOKBOOK_GITHUB_REPO` | `exilemoulei/pob4agents` | Target `owner/repo` for review Issues |
+| `POB2_COOKBOOK_GITHUB_REPO` | `Path-of-Agents/pob4agents` | Target `owner/repo` for review Issues |
 | `POB2_COOKBOOK_EXPOSE_ISSUE_URL` | `1` | Set `0`/`false` to return submission ID only without exposing the public GitHub Issue URL |
 | `POB2_COOKBOOK_DEFAULT_PATCH` | `1.0.0` | Default selected patch option in the submission form |
 
@@ -92,7 +92,7 @@ Cloudflare Named Tunnel (cookbook.example.com)
    POB2_COOKBOOK_TRUST_CF_PROXY=1
    POB2_COOKBOOK_FORM_SECRET=<32-byte-random-secret>
    POB2_COOKBOOK_GITHUB_TOKEN=<fine-grained-issues-only-pat>
-   POB2_COOKBOOK_GITHUB_REPO=exilemoulei/pob4agents
+   POB2_COOKBOOK_GITHUB_REPO=Path-of-Agents/pob4agents
    ```
 3. Install the systemd unit from [deploy/pob2-cookbook.service.example](deploy/pob2-cookbook.service.example):
    ```bash

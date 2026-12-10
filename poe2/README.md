@@ -14,16 +14,16 @@
 
 - **Windows x64（一键脚本）**：
   ```powershell
-  irm https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1 | iex
+  irm https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1 | iex
   ```
 - **Windows x64（Scoop）**：
   ```powershell
-  scoop bucket add pob https://github.com/exilemoulei/pob4agents
+  scoop bucket add pob https://github.com/Path-of-Agents/pob4agents
   scoop install pob2
   ```
 - **macOS / Linux（arm64 & x64）**：
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh | bash
   ```
 
 > [!TIP]

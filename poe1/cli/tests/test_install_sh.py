@@ -27,8 +27,8 @@ from ed25519_sign import TEST_PUBLIC_KEY, sign_sums_text
 
 REPO = Path(__file__).resolve().parents[3]
 TAG = "v9.9.9"
-GH = "https://github.com/exilemoulei/pob4agents/releases"
-MANIFEST = "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob.json"
+GH = "https://github.com/Path-of-Agents/pob4agents/releases"
+MANIFEST = "https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/bucket/pob.json"
 
 posix_only = pytest.mark.skipif(
     sys.platform == "win32" or not shutil.which("bash") or not shutil.which("curl"), reason="POSIX installer"
@@ -436,7 +436,7 @@ def test_installers_resolve_version_from_scoop_manifest(release: tuple[_Release,
         assert m_apply and m_resolve
         harness = (
             "$ErrorActionPreference = 'Stop'\n"
-            '$Repo = "exilemoulei/pob4agents"\n'
+            '$Repo = "Path-of-Agents/pob4agents"\n'
             f'$ManifestUrl = "{MANIFEST}"\n'
             f"{m_apply.group(0)}\n"
             f"{m_resolve.group(0)}\n"

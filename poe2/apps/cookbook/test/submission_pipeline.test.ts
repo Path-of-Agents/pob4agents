@@ -201,7 +201,7 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       res.end(
         JSON.stringify({
           number: 987,
-          html_url: "https://github.com/exilemoulei/pob4agents/issues/987",
+          html_url: "https://github.com/Path-of-Agents/pob4agents/issues/987",
         }),
       );
     });
@@ -216,7 +216,7 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
         formSecret: "bridge-secret-key-32-bytes-long!",
         minFillMs: 100,
         githubToken: secretPat,
-        githubRepo: "exilemoulei/pob4agents",
+        githubRepo: "Path-of-Agents/pob4agents",
         githubApiBaseUrl: mockGh.baseUrl,
         exposeIssueUrl: true,
       }),
@@ -260,13 +260,13 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       assert.equal(body.status, "bridged_github");
       assert.equal(body.bridgeState, "bridged");
       assert.equal(body.issueNumber, 987);
-      assert.equal(body.issueUrl, "https://github.com/exilemoulei/pob4agents/issues/987");
+      assert.equal(body.issueUrl, "https://github.com/Path-of-Agents/pob4agents/issues/987");
 
       // Inspect exact HTTP request received by mock GitHub server.
       assert.equal(mockGh.requests.length, 1);
       const ghReq = mockGh.requests[0];
       assert.equal(ghReq?.method, "POST");
-      assert.equal(ghReq?.url, "/repos/exilemoulei/pob4agents/issues");
+      assert.equal(ghReq?.url, "/repos/Path-of-Agents/pob4agents/issues");
       assert.equal(ghReq?.authorization, `Bearer ${secretPat}`);
       assert.equal(isRecord(ghReq?.body), true);
       if (isRecord(ghReq?.body)) {
@@ -313,7 +313,7 @@ describe("submission persistence & least-privilege GitHub Issue bridge", () => {
       res.end(
         JSON.stringify({
           number: 988,
-          html_url: "https://github.com/exilemoulei/pob4agents/issues/988",
+          html_url: "https://github.com/Path-of-Agents/pob4agents/issues/988",
         }),
       );
     });

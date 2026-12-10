@@ -14,7 +14,7 @@ import { UpdateAppError } from "./errors.js";
 export { POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG };
 
 export const PACKAGE_VERSION = "0.1.13" as const;
-export const USER_AGENT = `pob4agents2/${PACKAGE_VERSION} (+https://github.com/exilemoulei/pob4agents)`;
+export const USER_AGENT = `pob4agents2/${PACKAGE_VERSION} (+https://github.com/Path-of-Agents/pob4agents)`;
 
 export const POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/releases/latest";
 export const POBTOOLS_DOWNLOAD_BASE =
@@ -25,8 +25,8 @@ export const POB2_DEFAULT_BRANCH = "master" as const;
 export const POB2_MANIFEST_URL = `${POB2_RAW_BASE_URL}/${POB2_DEFAULT_BRANCH}/manifest.xml`;
 
 export const POB2_CHANNEL_JSON_URL =
-  "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob2.json";
-export const POB2_DOWNLOAD_BASE = "https://github.com/exilemoulei/pob4agents/releases/download";
+  "https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/bucket/pob2.json";
+export const POB2_DOWNLOAD_BASE = "https://github.com/Path-of-Agents/pob4agents/releases/download";
 export const POB2_GITCODE_CHANNEL_JSON_URL =
   "https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/bucket/pob2.json";
 export const POB2_GITCODE_RELEASES_URL = "https://gitcode.com/exilemoulei/pob4agents/releases";

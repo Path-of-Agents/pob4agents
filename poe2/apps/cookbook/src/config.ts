@@ -20,7 +20,7 @@ export const DEFAULT_GLOBAL_HOURLY_LIMIT = 30 as const;
 export const DEFAULT_POST_IP_HOURLY_LIMIT = 30 as const;
 export const DEFAULT_POST_GLOBAL_HOURLY_LIMIT = 120 as const;
 export const DEFAULT_MAX_CONNECTIONS = 64 as const;
-export const DEFAULT_GITHUB_REPO = "exilemoulei/pob4agents" as const;
+export const DEFAULT_GITHUB_REPO = "Path-of-Agents/pob4agents" as const;
 export const DEFAULT_COOKBOOK_PATCH = "1.0.0" as const;
 
 export interface CookbookServerConfig {

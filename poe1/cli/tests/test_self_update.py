@@ -23,7 +23,7 @@ from pob_cli import __version__, cli_self_update
 from pob_cli.cli import main
 from pob_cli.updater import UpdateError, constants, releases, self_update, signature
 
-BASE = "https://github.com/exilemoulei/pob4agents/releases"
+BASE = "https://github.com/Path-of-Agents/pob4agents/releases"
 MANIFEST = constants.POB_AGENT_MANIFEST_URL
 NEW = "99.0.0"
 

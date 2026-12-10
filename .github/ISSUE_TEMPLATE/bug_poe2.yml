@@ -7,7 +7,7 @@ body:
     id: preflight
     attributes:
       label: Before you file
-      description: Reports from an older build may be closed without investigation. Check the [latest release](https://github.com/exilemoulei/pob4agents/releases) first.
+      description: Reports from an older build may be closed without investigation. Check the [latest release](https://github.com/Path-of-Agents/pob4agents/releases) first.
       options:
         - label: "`pob2 update --check --cli` reports the latest release, I ran `pob2 update` for the engine, and the bug still happens on both"
           required: true

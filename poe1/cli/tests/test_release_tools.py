@@ -140,7 +140,7 @@ def test_scoop_manifest_points_at_new_name(rt: ModuleType, tmp_path: Path) -> No
     manifest.write_text((REPO / "bucket" / "pob.json").read_text(encoding="utf-8"), encoding="utf-8")
     rt.update_scoop_manifest(manifest, VERSION, "AB" * 32)
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    base = "https://github.com/exilemoulei/pob4agents/releases/download"
+    base = "https://github.com/Path-of-Agents/pob4agents/releases/download"
     assert data["version"] == VERSION
     assert data["bin"] == "pob.exe"
     assert data["architecture"]["64bit"] == {
@@ -151,7 +151,7 @@ def test_scoop_manifest_points_at_new_name(rt: ModuleType, tmp_path: Path) -> No
         f"{base}/v$version/pob4agents-$version-windows-x64.zip"
     )
     assert data["checkver"] == {
-        "url": "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob.json",
+        "url": "https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/bucket/pob.json",
         "jsonpath": "$.version",
     }
 

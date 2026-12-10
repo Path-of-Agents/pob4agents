@@ -280,7 +280,7 @@ describe("Cookbook v2 strict API, ?prefill= confirmation card, and loopback /int
         res.end(
           JSON.stringify({
             number: 501,
-            html_url: "https://github.com/exilemoulei/pob4agents/issues/501",
+            html_url: "https://github.com/Path-of-Agents/pob4agents/issues/501",
           }),
         );
       });
@@ -371,7 +371,7 @@ describe("Cookbook v2 strict API, ?prefill= confirmation card, and loopback /int
       if (isRecord(body1)) {
         assert.equal(typeof body1.id, "string");
         assert.equal(Array.isArray(body1.overlapWarnings), true);
-        assert.equal(body1.issueUrl, "https://github.com/exilemoulei/pob4agents/issues/501");
+        assert.equal(body1.issueUrl, "https://github.com/Path-of-Agents/pob4agents/issues/501");
       }
 
       const jsonlText = fs.readFileSync(jsonlPath, "utf8");

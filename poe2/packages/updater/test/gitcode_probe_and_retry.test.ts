@@ -367,7 +367,7 @@ describe("@pob4agents/updater GitCode cold-cache HEAD guard, empty-body retry, a
       assert.equal(releasesPageUrl({ env: { POB2_SOURCE: "gitcode" } }), POB2_GITCODE_RELEASES_URL);
       assert.equal(
         releasesPageUrl({ source: "github", env: { POB2_SOURCE: "gitcode" } }),
-        "https://github.com/exilemoulei/pob4agents/releases",
+        "https://github.com/Path-of-Agents/pob4agents/releases",
       );
     } finally {
       await server.close();

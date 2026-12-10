@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 USER_AGENT = "pob4agents-gitcode-mirror/1.0"
-DEFAULT_GH_REPO = "exilemoulei/pob4agents"
+DEFAULT_GH_REPO = "Path-of-Agents/pob4agents"
 GITCODE_API = "https://api.gitcode.com/api/v5/repos"
 
 
