@@ -374,4 +374,84 @@ describe("@pob4agents/analyzer — Gemling alt quality separation, multi-effect 
       fs.rmSync(engineDir, { recursive: true, force: true });
     }
   });
+
+  it("evaluates integer quality breakpoints against gem.effectiveQuality to prevent false Q20 jumps and missed Q23 jumps", () => {
+    const engineDir = createTemp055Engine();
+    try {
+      // Case (a): Arc (0.1/Q) at raw gem Q16 + Paragon (+5% external -> effectiveQuality=21, already 2 chains).
+      // Upgrading gem Q16->Q20 (eff 21->25) or Q23 (eff 21->28) yields 0 chain gain; only Q30 (eff 35 -> 3) gains +1.
+      const arcWithParagon = detectQualityBreakpoints(
+        [
+          {
+            label: "Arc Main",
+            enabled: true,
+            gems: [
+              {
+                nameSpec: "Arc",
+                skillId: "ArcPlayer",
+                quality: 16,
+                effectiveQuality: 21,
+                enabled: true,
+              },
+            ],
+          },
+        ],
+        { engineDir, useAltGemQualityStats: false },
+      );
+      const arcJump = arcWithParagon.breakpoints.find((b) => b.gemName === "Arc");
+      assert.ok(arcJump !== undefined);
+      assert.equal(arcJump.currentQuality, 16);
+      assert.equal(arcJump.effectiveQuality, 21);
+      assert.equal(arcJump.currentFloorValue, 2);
+      assert.equal(
+        arcJump.jumps.some((j) => j.targetQuality === 20),
+        false,
+      );
+      assert.equal(
+        arcJump.jumps.some((j) => j.targetQuality === 23),
+        false,
+      );
+      const arcQ30 = arcJump.jumps.find((j) => j.targetQuality === 30);
+      assert.ok(arcQ30 !== undefined);
+      assert.equal(arcQ30.gain, 1);
+      assert.equal(arcQ30.nextFloorValue, 3);
+      assert.equal(arcQ30.qualityNeeded, 14);
+      assert.equal(arcJump.nextExactBreakpointQuality, 25);
+
+      // Case (b): Gemling Spark (alt 0.2/Q) at raw gem Q20 + 2x Skill Gem Quality (+4% -> effectiveQuality=24, 4 proj).
+      // Corrupting to Q23 pushes effectiveQuality to 27 (5 proj, +1 gain), and exact next breakpoint is gem Q21 (eff 25).
+      const sparkWithGemlingBonus = detectQualityBreakpoints(
+        [
+          {
+            label: "Spark Main",
+            enabled: true,
+            gems: [
+              {
+                nameSpec: "Spark",
+                skillId: "SparkPlayer",
+                quality: 20,
+                effectiveQuality: 24,
+                enabled: true,
+              },
+            ],
+          },
+        ],
+        { engineDir, useAltGemQualityStats: true },
+      );
+      const sparkJump = sparkWithGemlingBonus.breakpoints.find((b) => b.gemName === "Spark");
+      assert.ok(sparkJump !== undefined);
+      assert.equal(sparkJump.currentQuality, 20);
+      assert.equal(sparkJump.effectiveQuality, 24);
+      assert.equal(sparkJump.currentFloorValue, 4);
+      assert.equal(sparkJump.isAltQuality, true);
+      const sparkQ23 = sparkJump.jumps.find((j) => j.targetQuality === 23);
+      assert.ok(sparkQ23 !== undefined);
+      assert.equal(sparkQ23.gain, 1);
+      assert.equal(sparkQ23.nextFloorValue, 5);
+      assert.equal(sparkQ23.qualityNeeded, 3);
+      assert.equal(sparkJump.nextExactBreakpointQuality, 21);
+    } finally {
+      fs.rmSync(engineDir, { recursive: true, force: true });
+    }
+  });
 });

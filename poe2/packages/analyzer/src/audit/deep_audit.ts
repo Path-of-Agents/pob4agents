@@ -5,18 +5,17 @@ import {
   scanResOverrideLinesInItems,
 } from "@pob4agents/importers/pure";
 import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
-import {
-  BridgeListSkillsMetaSchema,
-  type CookbookRuntimeBundle,
-  type DiagnoseCookbookNote,
-  type DiagnoseFinding,
-  type EngineDiagnostics,
-  type RedTextGateSummary,
-  type ResistanceAudit,
-  type UnsupportedModsAudit,
+import type {
+  CookbookRuntimeBundle,
+  DiagnoseCookbookNote,
+  DiagnoseFinding,
+  EngineDiagnostics,
+  RedTextGateSummary,
+  ResistanceAudit,
+  UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
-import { resolveAllocatedTreeHighlights } from "../inspect_details.js";
+import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import {
   attachVersionStamp,
@@ -28,7 +27,6 @@ import {
   ensureAnalyzerWorker,
   readFiniteNumber,
   readInteger,
-  readNumberArray,
   readOptionalRecord,
   readRecord,
   readRecordArray,
@@ -229,34 +227,6 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   };
 }
 
-function resolveDeepAuditUseAltGemQuality(
-  skillsPayload: Readonly<Record<string, unknown>>,
-  treePayload: Readonly<Record<string, unknown>>,
-  resolvedEngineDir: string | undefined,
-  treeVersion: string,
-  lang: string | undefined,
-): boolean {
-  const skillsBridgeMeta = BridgeListSkillsMetaSchema.safeParse(skillsPayload);
-  if (skillsBridgeMeta.success && skillsBridgeMeta.data.useAltGemQualityStats !== undefined) {
-    return skillsBridgeMeta.data.useAltGemQualityStats;
-  }
-  if (resolvedEngineDir === undefined || resolvedEngineDir.trim().length === 0) {
-    return false;
-  }
-  const allocNodes = readNumberArray(treePayload, "allocatedNodes").map((n) => Math.trunc(n));
-  if (allocNodes.length === 0) {
-    return false;
-  }
-  const treeHighlights = resolveAllocatedTreeHighlights({
-    allocatedNodes: allocNodes,
-    overrides: readRecord(treePayload, "overrides"),
-    treeVersion: treeVersion || undefined,
-    engineDir: resolvedEngineDir,
-    lang,
-  });
-  return treeHighlights.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
-}
-
 export async function runDeepAudit(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DeepAuditOptions = {},
@@ -330,13 +300,14 @@ export async function runDeepAudit(
     skillGroups,
     { liveProbe: options.liveManaProbe, mainSocketGroup },
   );
-  const useAltGemQualityStats = resolveDeepAuditUseAltGemQuality(
-    skillsPayload,
-    treePayload,
-    resolvedEngineDir,
-    treeVer,
-    options.lang,
-  );
+  const useAltGemQualityStats =
+    resolveUseAltGemQualityFromPayloads({
+      skillsPayload,
+      treePayload,
+      engineDir: resolvedEngineDir,
+      treeVersion: treeVer || undefined,
+      lang: options.lang,
+    }) ?? false;
   const qualityBreakpoints = detectQualityBreakpoints(skillGroups, {
     engineDir: resolvedEngineDir,
     qualityRules: options.qualityRules,

@@ -3,6 +3,7 @@ import { foldHan } from "@pob4agents/core";
 import {
   formatQualityStatLabel,
   getGemGrantedEffectIds,
+  type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
 } from "./gem_quality_parser.js";
 import type { GameDataStore } from "./store.js";
@@ -24,6 +25,15 @@ export function queryGemsData(
   const luaSrc = store.getGemLuaSource();
   const gemLuaByName = new Map(luaSrc.gems.map((g) => [g.name.toLowerCase(), g]));
   const gemLuaById = new Map(luaSrc.gems.map((g) => [g.gemId, g]));
+  const gemLuaByGrantedEffectId = new Map<string, ParsedGemLuaEntry>();
+  for (const g of luaSrc.gems) {
+    for (const effId of getGemGrantedEffectIds(g)) {
+      const key = effId.toLowerCase();
+      if (!gemLuaByGrantedEffectId.has(key)) {
+        gemLuaByGrantedEffectId.set(key, g);
+      }
+    }
+  }
   const skillById = new Map(luaSrc.skills.map((s) => [s.skillId, s]));
   const skillByName = new Map(luaSrc.skills.map((s) => [s.name.toLowerCase(), s]));
   const spiritSupByName = new Map(
@@ -41,7 +51,10 @@ export function queryGemsData(
       continue;
     }
 
-    const luaGem = gemLuaById.get(gem.gemId) ?? gemLuaByName.get(gem.name.toLowerCase());
+    const luaGem =
+      gemLuaById.get(gem.gemId) ??
+      gemLuaByName.get(gem.name.toLowerCase()) ??
+      (gem.skillId.length > 0 ? gemLuaByGrantedEffectId.get(gem.skillId.toLowerCase()) : undefined);
     const effectIds =
       luaGem !== undefined
         ? getGemGrantedEffectIds(luaGem)

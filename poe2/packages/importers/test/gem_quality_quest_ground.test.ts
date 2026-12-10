@@ -355,6 +355,34 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
             (s) => typeof s === "string" && s.includes("crossbow bolts"),
           ),
       );
+
+      // Third fallback via grantedEffectId when gemId and display name differ from Gems.lua.
+      const renamedGemsLua = `return {
+        ["Metadata/Items/Gems/SkillGemIceShardsRenamed"] = {
+          name = "Ice Shards Canonical",
+          grantedEffectId = "IceShardsAmmoPlayer",
+          additionalGrantedEffectId1 = "IceShardsPlayer",
+          gemType = "Crossbow",
+          tags = { strength = true, grants_active_skill = true },
+          naturalMaxLevel = 20,
+        },
+      }`;
+      fs.writeFileSync(path.join(tmp, "PoE2", "Data", "Gems.lua"), renamedGemsLua, "utf8");
+      const fallbackStore = new GameDataStore({ engineDir: tmp });
+      const byEffectHit = queryGameData("gem", "Ice Shards", { store: fallbackStore }).items.find(
+        (it) => it.name === "Ice Shards",
+      );
+      assert.ok(byEffectHit !== undefined);
+      assert.ok(
+        Array.isArray(byEffectHit.qualityStats) &&
+          byEffectHit.qualityStats.some((s) => typeof s === "string" && s.includes("chill")),
+      );
+      assert.ok(
+        Array.isArray(byEffectHit.gemlingAltQualityStats) &&
+          byEffectHit.gemlingAltQualityStats.some(
+            (s) => typeof s === "string" && s.includes("freeze"),
+          ),
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

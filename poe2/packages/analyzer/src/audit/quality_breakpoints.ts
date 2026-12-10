@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readStringOr } from "@pob4agents/core";
 import { type GemQualityRuleRecord, getGameDataStore } from "@pob4agents/importers";
+import { BridgeListSkillsGemMetaSchema } from "@pob4agents/schema";
 import { readFiniteNumber, readInteger, readRecordArray } from "../worker_adapter.js";
 
 // ============================================================================
@@ -160,6 +161,7 @@ export interface QualityBreakpointJump {
   readonly gemName: string;
   readonly groupIndex: number;
   readonly currentQuality: number;
+  readonly effectiveQuality?: number | undefined;
   readonly statLabel: string;
   readonly statId?: string | undefined;
   readonly valuePerQuality: number;
@@ -301,6 +303,75 @@ function resolveDynamicRulesForGem(
   return combined;
 }
 
+interface MatchedQualitySpec {
+  readonly statId?: string | undefined;
+  readonly statLabel: string;
+  readonly valuePerQuality: number;
+  readonly isAltQuality: boolean;
+}
+
+function evaluateBreakpointSpec(
+  gemName: string,
+  groupIndex: number,
+  currentQuality: number,
+  effectiveQuality: number,
+  spec: MatchedQualitySpec,
+  tiers: readonly number[],
+): QualityBreakpointJump | null {
+  const absPerQ = Math.abs(spec.valuePerQuality);
+  const sign = spec.valuePerQuality < 0 ? -1 : 1;
+  const externalBonus = effectiveQuality - currentQuality;
+  const curMag = Math.floor(effectiveQuality * absPerQ + 1e-9);
+  const curFloor = sign * curMag;
+  const jumps: Array<{
+    readonly targetQuality: number;
+    readonly nextFloorValue: number;
+    readonly gain: number;
+    readonly qualityNeeded: number;
+  }> = [];
+  for (const targetQ of tiers) {
+    if (targetQ <= currentQuality) {
+      continue;
+    }
+    const targetEffQ = Math.max(0, targetQ + externalBonus);
+    const nextMag = Math.floor(targetEffQ * absPerQ + 1e-9);
+    if (nextMag > curMag) {
+      jumps.push({
+        targetQuality: targetQ,
+        nextFloorValue: sign * nextMag,
+        gain: nextMag - curMag,
+        qualityNeeded: targetQ - currentQuality,
+      });
+    }
+  }
+  if (jumps.length === 0) {
+    return null;
+  }
+  const nextEffQ = Math.ceil((curMag + 1 - 1e-9) / absPerQ);
+  const nextGemQ = Math.max(currentQuality + 1, nextEffQ - externalBonus);
+  return {
+    gemName,
+    groupIndex,
+    currentQuality,
+    ...(effectiveQuality !== currentQuality ? { effectiveQuality } : {}),
+    statLabel: spec.statLabel,
+    ...(spec.statId !== undefined ? { statId: spec.statId } : {}),
+    valuePerQuality: spec.valuePerQuality,
+    ...(spec.isAltQuality
+      ? {
+          isAltQuality: true,
+          qualitySource: "ascendancy_gemling_alt_quality" as const,
+        }
+      : {
+          isAltQuality: false,
+          qualitySource: "skill_inherent_quality" as const,
+        }),
+    currentFloorValue: curFloor,
+    jumps,
+    nextExactBreakpointQuality: Number.isFinite(nextGemQ) && nextGemQ <= 30 ? nextGemQ : null,
+  };
+}
+
 export function detectQualityBreakpoints(
   skillGroups: readonly Readonly<Record<string, unknown>>[],
   options: DetectQualityBreakpointsOptions = {},
@@ -371,14 +442,14 @@ export function detectQualityBreakpoints(
         readStringOr(gem, "gemId")
       ).trim();
       const currentQuality = Math.max(0, readInteger(gem, "quality", 0));
+      const gemBridgeMeta = BridgeListSkillsGemMetaSchema.safeParse(gem);
+      const effectiveQuality =
+        gemBridgeMeta.success && gemBridgeMeta.data.effectiveQuality !== undefined
+          ? gemBridgeMeta.data.effectiveQuality
+          : currentQuality;
 
       const workerStats = readRecordArray(gem, "qualityStats");
-      const matchedSpecs: Array<{
-        statId?: string | undefined;
-        statLabel: string;
-        valuePerQuality: number;
-        isAltQuality: boolean;
-      }> = [];
+      const matchedSpecs: MatchedQualitySpec[] = [];
 
       for (const qs of workerStats) {
         const perQ = readFiniteNumber(qs, "perQuality", readFiniteNumber(qs, "valuePerQuality", 0));
@@ -435,54 +506,16 @@ export function detectQualityBreakpoints(
           continue;
         }
         seenSpec.add(dedupeKey);
-
-        const absPerQ = Math.abs(spec.valuePerQuality);
-        const sign = spec.valuePerQuality < 0 ? -1 : 1;
-        const curMag = Math.floor(currentQuality * absPerQ + 1e-9);
-        const curFloor = sign * curMag;
-        const jumps: Array<{
-          readonly targetQuality: number;
-          readonly nextFloorValue: number;
-          readonly gain: number;
-          readonly qualityNeeded: number;
-        }> = [];
-        for (const targetQ of tiers) {
-          if (targetQ <= currentQuality) {
-            continue;
-          }
-          const nextMag = Math.floor(targetQ * absPerQ + 1e-9);
-          if (nextMag > curMag) {
-            jumps.push({
-              targetQuality: targetQ,
-              nextFloorValue: sign * nextMag,
-              gain: nextMag - curMag,
-              qualityNeeded: targetQ - currentQuality,
-            });
-          }
-        }
-        const nextExactQ = Math.ceil((curMag + 1 - 1e-9) / absPerQ);
-        if (jumps.length > 0) {
-          breakpoints.push({
-            gemName,
-            groupIndex: gi + 1,
-            currentQuality,
-            statLabel: spec.statLabel,
-            ...(spec.statId !== undefined ? { statId: spec.statId } : {}),
-            valuePerQuality: spec.valuePerQuality,
-            ...(spec.isAltQuality
-              ? {
-                  isAltQuality: true,
-                  qualitySource: "ascendancy_gemling_alt_quality" as const,
-                }
-              : {
-                  isAltQuality: false,
-                  qualitySource: "skill_inherent_quality" as const,
-                }),
-            currentFloorValue: curFloor,
-            jumps,
-            nextExactBreakpointQuality:
-              Number.isFinite(nextExactQ) && nextExactQ <= 30 ? nextExactQ : null,
-          });
+        const jump = evaluateBreakpointSpec(
+          gemName,
+          gi + 1,
+          currentQuality,
+          effectiveQuality,
+          spec,
+          tiers,
+        );
+        if (jump !== null) {
+          breakpoints.push(jump);
         }
       }
     }

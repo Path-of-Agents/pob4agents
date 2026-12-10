@@ -9,8 +9,8 @@ import {
   translatePoe2ClassOrAscendancy,
 } from "@pob4agents/core";
 import { findTreeLua, readTreeLuaNodes, resolveDataRoot } from "@pob4agents/lua-bridge";
-import type { AllocatedTreeNotableEntry } from "@pob4agents/schema";
-import { readStringArray } from "./worker_adapter.js";
+import { type AllocatedTreeNotableEntry, BridgeListSkillsMetaSchema } from "@pob4agents/schema";
+import { readNumberArray, readRecord, readStringArray } from "./worker_adapter.js";
 
 type TreeHighlightKind =
   | "ascendancy_notable"
@@ -85,6 +85,52 @@ export function isGemlingAltQualityNode(node: {
     return true;
   }
   return node.stats.some((s) => s.toLowerCase().includes(GEMLING_ALT_QUALITY_STAT_NEEDLE));
+}
+
+/**
+ * Resolves whether Gemling Legionnaire's `Advanced Thaumaturgy` alt-quality is active by
+ * preferring the live bridge `list_skills.useAltGemQualityStats` flag and falling back to
+ * pre-resolved `qualitySourceNodes` or passive tree highlight inspection.
+ */
+export function resolveUseAltGemQualityFromPayloads(options: {
+  readonly skillsPayload: Readonly<Record<string, unknown>>;
+  readonly treePayload?: Readonly<Record<string, unknown>> | undefined;
+  readonly qualitySourceNodes?: readonly AllocatedQualitySourceNode[] | undefined;
+  readonly engineDir?: string | undefined;
+  readonly treeVersion?: string | undefined;
+  readonly dataDir?: string | undefined;
+  readonly lang?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+}): boolean | undefined {
+  const bridgeMeta = BridgeListSkillsMetaSchema.safeParse(options.skillsPayload);
+  if (bridgeMeta.success && bridgeMeta.data.useAltGemQualityStats !== undefined) {
+    return bridgeMeta.data.useAltGemQualityStats;
+  }
+  if (options.qualitySourceNodes !== undefined) {
+    return options.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
+  }
+  if (
+    options.treePayload !== undefined &&
+    options.engineDir !== undefined &&
+    options.engineDir.trim().length > 0
+  ) {
+    const allocNodes = readNumberArray(options.treePayload, "allocatedNodes").map((n) =>
+      Math.trunc(n),
+    );
+    if (allocNodes.length > 0) {
+      const highlights = resolveAllocatedTreeHighlights({
+        allocatedNodes: allocNodes,
+        overrides: readRecord(options.treePayload, "overrides"),
+        treeVersion: options.treeVersion,
+        engineDir: options.engineDir,
+        dataDir: options.dataDir,
+        lang: options.lang,
+        env: options.env,
+      });
+      return highlights.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
+    }
+  }
+  return undefined;
 }
 
 function readJsonEntriesMap(filePath: string): Map<string, string> {

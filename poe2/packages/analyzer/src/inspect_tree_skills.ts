@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
 import { cleanPointsRecord } from "@pob4agents/lua-bridge";
-import {
-  type ActiveSkillDetail,
-  type AllocatedTreeNotableEntry,
-  BridgeListSkillsMetaSchema,
-  type BuildSetEntry,
-  type TreeSpecEntry,
+import type {
+  ActiveSkillDetail,
+  AllocatedTreeNotableEntry,
+  BuildSetEntry,
+  TreeSpecEntry,
 } from "@pob4agents/schema";
 import { normalizeBuildSetEntries, normalizeTreeSpecEntries } from "./build_sets.js";
 import { resolveActiveSkillDetails } from "./inspect_active_skills.js";
 import {
   type AllocatedQualitySourceNode,
   resolveAllocatedTreeHighlights,
+  resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
@@ -101,11 +101,6 @@ export async function inspectSkillGroups(
     "Skill Set",
   );
 
-  const bridgeMeta = BridgeListSkillsMetaSchema.safeParse(res);
-  const bridgeUseAltQuality = bridgeMeta.success
-    ? bridgeMeta.data.useAltGemQualityStats
-    : undefined;
-
   const engineDir = options.engineDir ?? worker.engineDir;
   let allocatedAscendancyNotables: readonly AllocatedTreeNotableEntry[] | undefined;
   let allocatedQualitySourceNodes: readonly AllocatedQualitySourceNode[] | undefined;
@@ -130,12 +125,10 @@ export async function inspectSkillGroups(
     }
   }
 
-  const effectiveUseAltQuality =
-    bridgeUseAltQuality !== undefined
-      ? bridgeUseAltQuality
-      : allocatedQualitySourceNodes !== undefined
-        ? allocatedQualitySourceNodes.some((n) => n.unlocksGemlingAltQuality)
-        : undefined;
+  const effectiveUseAltQuality = resolveUseAltGemQualityFromPayloads({
+    skillsPayload: res,
+    qualitySourceNodes: allocatedQualitySourceNodes,
+  });
 
   const activeSkillDetails = resolveActiveSkillDetails({
     groups: rawGroups,
@@ -144,7 +137,7 @@ export async function inspectSkillGroups(
     dataDir: options.dataDir,
     lang: options.lang,
     env: options.env,
-    useAltGemQualityStats: bridgeUseAltQuality,
+    useAltGemQualityStats: effectiveUseAltQuality,
     allocatedAscendancyNotables,
     allocatedQualitySourceNodes,
   });

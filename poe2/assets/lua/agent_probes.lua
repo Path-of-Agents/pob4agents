@@ -366,15 +366,17 @@ local function handle_list_skills(params, bridge_dispatcher)
 		end
 	end
 	out.useAltGemQualityStats = use_alt
+	local main_sg = build.mainSocketGroup or 1
 	local sock_groups = build.skillsTab and build.skillsTab.socketGroupList
 	if type(out.groups) == "table" and type(sock_groups) == "table" then
 		for gi, grp_out in ipairs(out.groups) do
 			local grp_raw = sock_groups[gi]
 			if type(grp_out) == "table" and type(grp_out.gems) == "table"
-				and type(grp_raw) == "table" and type(grp_raw.gemList) == "table" then
+				and type(grp_raw) == "table" and type(grp_raw.gemList) == "table"
+				and (gi == main_sg or (grp_raw.enabled and grp_raw.slotEnabled ~= false)) then
 				for ji, gem_out in ipairs(grp_out.gems) do
 					local gem_raw = grp_raw.gemList[ji]
-					if type(gem_out) == "table" and type(gem_raw) == "table" then
+					if type(gem_out) == "table" and type(gem_raw) == "table" and gem_raw.enabled then
 						local eff_q = gem_raw.displayEffect and gem_raw.displayEffect.quality
 						if type(eff_q) == "number" and eff_q == eff_q and eff_q >= 0 then
 							gem_out.effectiveQuality = math.floor(eff_q)

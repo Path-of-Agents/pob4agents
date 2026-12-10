@@ -101,12 +101,19 @@ function buildSkillLookup(
   return { bySkillId, byGemId, byGrantedEffectId, byGemName, bySkillName };
 }
 
+interface FormattedExternalQualityEntry {
+  readonly key: string;
+  readonly tag: string;
+  readonly prefix: string;
+  readonly statsText: string;
+}
+
 function formatExternalQualityLabel(node: {
   readonly name: string;
   readonly ascendancyName?: string | undefined;
   readonly stats: readonly string[];
   readonly unlocksGemlingAltQuality: boolean;
-}): string | null {
+}): FormattedExternalQualityEntry | null {
   const matchingStats = node.stats.filter((s) => QUALITY_MOD_RE.test(s));
   if (matchingStats.length === 0 && !node.unlocksGemlingAltQuality) {
     return null;
@@ -117,7 +124,7 @@ function formatExternalQualityLabel(node: {
       ? `${node.ascendancyName}: ${node.name}`
       : node.name;
   const statsText = (matchingStats.length > 0 ? matchingStats : node.stats).join("; ");
-  return `${tag} ${prefix} — ${statsText}`;
+  return { key: `${tag} ${prefix} — ${statsText}`, tag, prefix, statsText };
 }
 
 function collectExternalQualitySources(
@@ -139,37 +146,20 @@ function collectExternalQualitySources(
           unlocksGemlingAltQuality: isGemlingAltQualityNode(n),
         }));
 
-  const counts = new Map<
-    string,
-    {
-      readonly tag: string;
-      readonly prefix: string;
-      readonly statsText: string;
-      count: number;
-    }
-  >();
+  const counts = new Map<string, FormattedExternalQualityEntry & { count: number }>();
   const order: string[] = [];
 
   for (const node of rawNodes) {
-    const formatted = formatExternalQualityLabel(node);
-    if (formatted === null) {
+    const entry = formatExternalQualityLabel(node);
+    if (entry === null) {
       continue;
     }
-    const existing = counts.get(formatted);
+    const existing = counts.get(entry.key);
     if (existing !== undefined) {
       existing.count += 1;
     } else {
-      const matchingStats = node.stats.filter((s) => QUALITY_MOD_RE.test(s));
-      const tag = node.unlocksGemlingAltQuality
-        ? "[Gemling Alt Quality Unlock]"
-        : "[Quality Bonus]";
-      const prefix =
-        node.ascendancyName !== undefined && node.ascendancyName.length > 0
-          ? `${node.ascendancyName}: ${node.name}`
-          : node.name;
-      const statsText = (matchingStats.length > 0 ? matchingStats : node.stats).join("; ");
-      counts.set(formatted, { tag, prefix, statsText, count: 1 });
-      order.push(formatted);
+      counts.set(entry.key, { ...entry, count: 1 });
+      order.push(entry.key);
     }
   }
 
@@ -231,6 +221,62 @@ function collectRelatedSkills(
     out.unshift(primarySkill);
   }
   return out;
+}
+
+function buildSkillQualityStatsBuckets(
+  relatedSkills: readonly ParsedSkillQualityEntry[],
+  calcQuality: number,
+  useAltGemQualityStats: boolean,
+): {
+  readonly inherentQualityStats: readonly SkillInherentQualityStat[];
+  readonly gemlingAltQualityStats: readonly SkillGemlingAltQualityStat[];
+} {
+  const inherentQualityStats: SkillInherentQualityStat[] = [];
+  const seenInherentStats = new Set<string>();
+  const gemlingAltQualityStats: SkillGemlingAltQualityStat[] = [];
+  const seenAltStats = new Set<string>();
+
+  for (const sk of relatedSkills) {
+    for (const q of sk.qualityStats) {
+      if (q.stat.startsWith("dummy_") || seenInherentStats.has(q.stat)) {
+        continue;
+      }
+      seenInherentStats.add(q.stat);
+      inherentQualityStats.push({
+        stat: q.stat,
+        label: formatQualityStatLabel(q.stat, q.valuePerQuality),
+        valuePerQuality: q.valuePerQuality,
+        totalAtGemQuality: roundTo(calcQuality * q.valuePerQuality, 2),
+        source: "skill_inherent_quality",
+      });
+    }
+    for (const q of sk.altQualityStats) {
+      if (q.stat.startsWith("dummy_") || seenAltStats.has(q.stat)) {
+        continue;
+      }
+      seenAltStats.add(q.stat);
+      if (useAltGemQualityStats) {
+        gemlingAltQualityStats.push({
+          stat: q.stat,
+          label: formatQualityStatLabel(q.stat, q.valuePerQuality),
+          valuePerQuality: q.valuePerQuality,
+          totalAtGemQuality: roundTo(calcQuality * q.valuePerQuality, 2),
+          active: true,
+          source: "ascendancy_gemling_alt_quality",
+        });
+      } else {
+        gemlingAltQualityStats.push({
+          stat: q.stat,
+          label: formatQualityStatLabel(q.stat, q.valuePerQuality),
+          valuePerQuality: q.valuePerQuality,
+          totalAtGemQuality: 0,
+          active: false,
+          source: "ascendancy_gemling_alt_quality",
+        });
+      }
+    }
+  }
+  return { inherentQualityStats, gemlingAltQualityStats };
 }
 
 /**
@@ -341,51 +387,11 @@ export function resolveActiveSkillDetails(
       const effectiveQuality = bridgeMeta.success ? bridgeMeta.data.effectiveQuality : undefined;
       const calcQuality = effectiveQuality ?? gemQuality;
 
-      const inherentQualityStats: SkillInherentQualityStat[] = [];
-      const seenInherentStats = new Set<string>();
-      const gemlingAltQualityStats: SkillGemlingAltQualityStat[] = [];
-      const seenAltStats = new Set<string>();
-
-      for (const sk of relatedSkills) {
-        for (const q of sk.qualityStats) {
-          if (q.stat.startsWith("dummy_") || seenInherentStats.has(q.stat)) {
-            continue;
-          }
-          seenInherentStats.add(q.stat);
-          inherentQualityStats.push({
-            stat: q.stat,
-            label: formatQualityStatLabel(q.stat, q.valuePerQuality),
-            valuePerQuality: q.valuePerQuality,
-            totalAtGemQuality: roundTo(calcQuality * q.valuePerQuality, 2),
-            source: "skill_inherent_quality",
-          });
-        }
-        for (const q of sk.altQualityStats) {
-          if (q.stat.startsWith("dummy_") || seenAltStats.has(q.stat)) {
-            continue;
-          }
-          seenAltStats.add(q.stat);
-          if (useAltGemQualityStats) {
-            gemlingAltQualityStats.push({
-              stat: q.stat,
-              label: formatQualityStatLabel(q.stat, q.valuePerQuality),
-              valuePerQuality: q.valuePerQuality,
-              totalAtGemQuality: roundTo(calcQuality * q.valuePerQuality, 2),
-              active: true,
-              source: "ascendancy_gemling_alt_quality",
-            });
-          } else {
-            gemlingAltQualityStats.push({
-              stat: q.stat,
-              label: formatQualityStatLabel(q.stat, q.valuePerQuality),
-              valuePerQuality: q.valuePerQuality,
-              totalAtGemQuality: 0,
-              active: false,
-              source: "ascendancy_gemling_alt_quality",
-            });
-          }
-        }
-      }
+      const { inherentQualityStats, gemlingAltQualityStats } = buildSkillQualityStatsBuckets(
+        relatedSkills,
+        calcQuality,
+        useAltGemQualityStats,
+      );
 
       const displayName = name.length > 0 ? name : (matchedGem?.name ?? anchorSkill.name);
       const rawNameZh = readStringOr(gem, "nameZh").trim();
