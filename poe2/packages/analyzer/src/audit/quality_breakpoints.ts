@@ -12,6 +12,7 @@ export interface QualityBreakpointRule {
   readonly gemPattern: string;
   readonly exactGemName?: string | undefined;
   readonly grantedEffectId?: string | undefined;
+  readonly grantedEffectIds?: readonly string[] | undefined;
   readonly statId?: string | undefined;
   readonly statLabel: string;
   readonly valuePerQuality: number;
@@ -221,6 +222,9 @@ export function qualityRulesFromGemRecords(
       gemPattern: rec.gemName.toLowerCase(),
       exactGemName: rec.gemName,
       grantedEffectId: rec.grantedEffectId,
+      ...(rec.gemGrantedEffectIds !== undefined && rec.gemGrantedEffectIds.length > 0
+        ? { grantedEffectIds: rec.gemGrantedEffectIds }
+        : {}),
       statId: rec.stat,
       statLabel: formatBreakpointLabel(rec.statLabel || rec.stat, rec.isAltQuality),
       valuePerQuality: rec.valuePerQuality,
@@ -246,8 +250,19 @@ function buildDynamicRuleIndex(rules: readonly QualityBreakpointRule[]): Dynamic
     if (!isFractionalBreakpointValue(rule.valuePerQuality)) {
       continue;
     }
+    const effectKeys = new Set<string>();
     if (rule.grantedEffectId !== undefined && rule.grantedEffectId.trim().length > 0) {
-      const ek = rule.grantedEffectId.trim().toLowerCase();
+      effectKeys.add(rule.grantedEffectId.trim().toLowerCase());
+    }
+    if (rule.grantedEffectIds !== undefined) {
+      for (const eid of rule.grantedEffectIds) {
+        const trimmed = eid.trim().toLowerCase();
+        if (trimmed.length > 0) {
+          effectKeys.add(trimmed);
+        }
+      }
+    }
+    for (const ek of effectKeys) {
       const arr = byEffectId.get(ek) ?? [];
       arr.push(rule);
       byEffectId.set(ek, arr);
@@ -280,10 +295,15 @@ function resolveDynamicRulesForGem(
     combined.push(rule);
   };
 
+  // Multi-effect gems index all sub-effect rules under every gemGrantedEffectId, so an
+  // effectId hit is authoritative and does not bleed unrelated same-name rules from byExactName.
   const effKey = skillId.trim().toLowerCase();
   if (effKey.length > 0) {
     for (const r of index.byEffectId.get(effKey) ?? []) {
       pushRule(r);
+    }
+    if (combined.length > 0) {
+      return combined;
     }
   }
   const normName = normalizeGemLookupKey(gemName);
@@ -318,6 +338,9 @@ function evaluateBreakpointSpec(
   spec: MatchedQualitySpec,
   tiers: readonly number[],
 ): QualityBreakpointJump | null {
+  if (!isFractionalBreakpointValue(spec.valuePerQuality)) {
+    return null;
+  }
   const absPerQ = Math.abs(spec.valuePerQuality);
   const sign = spec.valuePerQuality < 0 ? -1 : 1;
   const externalBonus = effectiveQuality - currentQuality;
@@ -406,14 +429,15 @@ export function detectQualityBreakpoints(
   const filteredExtraRules = (options.extraRules ?? []).filter(
     (r) => includeAltQuality || r.isAltQuality !== true,
   );
+  const extraRulesIndex = buildDynamicRuleIndex(filteredExtraRules);
   // NEVER fall back to BUILTIN_INTEGER_QUALITY_RULES when authoritative engine_lua (or injected)
   // dynamic rules are loaded — otherwise non-breakpoint skills (e.g. non-Gemling Spark) would get
-  // false breakpoint jumps from static fallback patterns.
-  const fallbackRules =
+  // false breakpoint jumps from static fallback patterns. Keep caller extraRules indexed separately
+  // so builtin exact names never shadow caller overrides.
+  const builtinFallbackIndex =
     catalogSource === "builtin_fallback"
-      ? [...filteredExtraRules, ...BUILTIN_INTEGER_QUALITY_RULES]
-      : filteredExtraRules;
-  const fallbackIndex = buildDynamicRuleIndex(fallbackRules);
+      ? buildDynamicRuleIndex(BUILTIN_INTEGER_QUALITY_RULES)
+      : null;
   const breakpoints: QualityBreakpointJump[] = [];
   let gemsInspected = 0;
 
@@ -475,8 +499,8 @@ export function detectQualityBreakpoints(
         }
       }
 
-      if (matchedSpecs.length === 0 && dynamicRules.length > 0) {
-        for (const rule of resolveDynamicRulesForGem(gemName, skillId, dynamicIndex)) {
+      const pushResolvedRules = (rules: readonly QualityBreakpointRule[]): void => {
+        for (const rule of rules) {
           const isAlt = rule.isAltQuality === true;
           matchedSpecs.push({
             ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
@@ -484,19 +508,19 @@ export function detectQualityBreakpoints(
             valuePerQuality: rule.valuePerQuality,
             isAltQuality: isAlt,
           });
+        }
+      };
+
+      if (matchedSpecs.length === 0) {
+        if (dynamicRules.length > 0) {
+          pushResolvedRules(resolveDynamicRulesForGem(gemName, skillId, dynamicIndex));
+        } else if (builtinFallbackIndex !== null) {
+          pushResolvedRules(resolveDynamicRulesForGem(gemName, skillId, builtinFallbackIndex));
         }
       }
 
-      if (matchedSpecs.length === 0 && fallbackRules.length > 0) {
-        for (const rule of resolveDynamicRulesForGem(gemName, skillId, fallbackIndex)) {
-          const isAlt = rule.isAltQuality === true;
-          matchedSpecs.push({
-            ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
-            statLabel: formatBreakpointLabel(rule.statLabel, isAlt),
-            valuePerQuality: rule.valuePerQuality,
-            isAltQuality: isAlt,
-          });
-        }
+      if (filteredExtraRules.length > 0) {
+        pushResolvedRules(resolveDynamicRulesForGem(gemName, skillId, extraRulesIndex));
       }
 
       const seenSpec = new Set<string>();
@@ -526,8 +550,8 @@ export function detectQualityBreakpoints(
     breakpoints,
     catalogRuleCount:
       dynamicRules.length > 0
-        ? dynamicRules.length + (options.extraRules?.length ?? 0)
-        : fallbackRules.length,
+        ? dynamicRules.length + filteredExtraRules.length
+        : filteredExtraRules.length + BUILTIN_INTEGER_QUALITY_RULES.length,
     dynamicRuleCount: dynamicRules.length,
     catalogSource,
   };

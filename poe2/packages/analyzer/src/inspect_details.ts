@@ -72,7 +72,8 @@ function fileStatStamp(filePath: string): string {
   }
 }
 
-export const QUALITY_MOD_RE = /\bquality\b/i;
+export const QUALITY_MOD_RE =
+  /\b(?:(?:skill|gem)s?\b[^.\n]*\bquality\b|\bquality\b[^.\n]*\b(?:skill|gem)s?\b)/i;
 
 const GEMLING_ALT_QUALITY_NOTABLE_NAME = "advanced thaumaturgy";
 const GEMLING_ALT_QUALITY_STAT_NEEDLE = "gem quality grants socketed skills an additional effect";
@@ -96,6 +97,7 @@ export function resolveUseAltGemQualityFromPayloads(options: {
   readonly skillsPayload: Readonly<Record<string, unknown>>;
   readonly treePayload?: Readonly<Record<string, unknown>> | undefined;
   readonly qualitySourceNodes?: readonly AllocatedQualitySourceNode[] | undefined;
+  readonly treeCatalogAvailable?: boolean | undefined;
   readonly engineDir?: string | undefined;
   readonly treeVersion?: string | undefined;
   readonly dataDir?: string | undefined;
@@ -107,6 +109,9 @@ export function resolveUseAltGemQualityFromPayloads(options: {
     return bridgeMeta.data.useAltGemQualityStats;
   }
   if (options.qualitySourceNodes !== undefined) {
+    if (options.treeCatalogAvailable === false) {
+      return undefined;
+    }
     return options.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
   }
   if (
@@ -117,18 +122,22 @@ export function resolveUseAltGemQualityFromPayloads(options: {
     const allocNodes = readNumberArray(options.treePayload, "allocatedNodes").map((n) =>
       Math.trunc(n),
     );
-    if (allocNodes.length > 0) {
-      const highlights = resolveAllocatedTreeHighlights({
-        allocatedNodes: allocNodes,
-        overrides: readRecord(options.treePayload, "overrides"),
-        treeVersion: options.treeVersion,
-        engineDir: options.engineDir,
-        dataDir: options.dataDir,
-        lang: options.lang,
-        env: options.env,
-      });
-      return highlights.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
+    if (allocNodes.length === 0) {
+      return false;
     }
+    const highlights = resolveAllocatedTreeHighlights({
+      allocatedNodes: allocNodes,
+      overrides: readRecord(options.treePayload, "overrides"),
+      treeVersion: options.treeVersion,
+      engineDir: options.engineDir,
+      dataDir: options.dataDir,
+      lang: options.lang,
+      env: options.env,
+    });
+    if (!highlights.catalogAvailable) {
+      return undefined;
+    }
+    return highlights.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
   }
   return undefined;
 }
@@ -289,9 +298,15 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
   readonly ascendancyNotables: readonly AllocatedTreeNotableEntry[];
   readonly keystones: readonly AllocatedTreeNotableEntry[];
   readonly qualitySourceNodes: readonly AllocatedQualitySourceNode[];
+  readonly catalogAvailable: boolean;
 } {
   if (options.allocatedNodes.length === 0) {
-    return { ascendancyNotables: [], keystones: [], qualitySourceNodes: [] };
+    return {
+      ascendancyNotables: [],
+      keystones: [],
+      qualitySourceNodes: [],
+      catalogAvailable: true,
+    };
   }
   const catalog = loadTreeHighlights({
     engineDir: options.engineDir,
@@ -299,7 +314,12 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
     treeLuaText: options.treeLuaText,
   });
   if (catalog.size === 0) {
-    return { ascendancyNotables: [], keystones: [], qualitySourceNodes: [] };
+    return {
+      ascendancyNotables: [],
+      keystones: [],
+      qualitySourceNodes: [],
+      catalogAvailable: false,
+    };
   }
   const passivesDict = options.passivesZh ?? loadL10nDict("passives", options);
 
@@ -407,7 +427,7 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
       a.name.localeCompare(b.name) ||
       a.nodeId - b.nodeId,
   );
-  return { ascendancyNotables, keystones, qualitySourceNodes };
+  return { ascendancyNotables, keystones, qualitySourceNodes, catalogAvailable: true };
 }
 
 /**

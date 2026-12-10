@@ -187,7 +187,7 @@ function buildQualitySourceNote(
   externalSources: readonly string[],
 ): string {
   const inherentRule =
-    "inherentQualityStats 仅反映该主动技能宝石自身的常规固有品质效果（来自 PoB2 Data/Skills/*.lua qualityStats，全职业通用）。";
+    "inherentQualityStats 仅反映该主动技能宝石自身的常规固有品质效果（来自 PoB2 Data/Skills/*.lua qualityStats，全职业通用）；totalAtGemQuality 按宝石自身 gemQuality 计算，存在外部品质加值时另在 totalAtEffectiveQuality 给出 effectiveQuality 下的合计值。";
   const altRule = useAltGemQualityStats
     ? "gemlingAltQualityStats 反映古灵使徒升华大点 Advanced Thaumaturgy 解锁的异质品质效果（altQualityStats），当前构筑已激活（active=true），但仍属升华赋予而非技能固有品质。"
     : "gemlingAltQualityStats 仅为古灵使徒升华大点 Advanced Thaumaturgy 专属异质品质（altQualityStats）；当前构筑未激活（active=false，totalAtGemQuality=0），严禁将其当作已生效效果或技能固有品质。";
@@ -225,7 +225,8 @@ function collectRelatedSkills(
 
 function buildSkillQualityStatsBuckets(
   relatedSkills: readonly ParsedSkillQualityEntry[],
-  calcQuality: number,
+  gemQuality: number,
+  effectiveQuality: number | undefined,
   useAltGemQualityStats: boolean,
 ): {
   readonly inherentQualityStats: readonly SkillInherentQualityStat[];
@@ -235,32 +236,41 @@ function buildSkillQualityStatsBuckets(
   const seenInherentStats = new Set<string>();
   const gemlingAltQualityStats: SkillGemlingAltQualityStat[] = [];
   const seenAltStats = new Set<string>();
+  const hasEffectiveDelta = effectiveQuality !== undefined && effectiveQuality !== gemQuality;
 
   for (const sk of relatedSkills) {
     for (const q of sk.qualityStats) {
-      if (q.stat.startsWith("dummy_") || seenInherentStats.has(q.stat)) {
+      const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
+      if (q.stat.startsWith("dummy_") || seenInherentStats.has(dedupeKey)) {
         continue;
       }
-      seenInherentStats.add(q.stat);
+      seenInherentStats.add(dedupeKey);
       inherentQualityStats.push({
         stat: q.stat,
         label: formatQualityStatLabel(q.stat, q.valuePerQuality),
         valuePerQuality: q.valuePerQuality,
-        totalAtGemQuality: roundTo(calcQuality * q.valuePerQuality, 2),
+        totalAtGemQuality: roundTo(gemQuality * q.valuePerQuality, 2),
+        ...(hasEffectiveDelta
+          ? { totalAtEffectiveQuality: roundTo(effectiveQuality * q.valuePerQuality, 2) }
+          : {}),
         source: "skill_inherent_quality",
       });
     }
     for (const q of sk.altQualityStats) {
-      if (q.stat.startsWith("dummy_") || seenAltStats.has(q.stat)) {
+      const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
+      if (q.stat.startsWith("dummy_") || seenAltStats.has(dedupeKey)) {
         continue;
       }
-      seenAltStats.add(q.stat);
+      seenAltStats.add(dedupeKey);
       if (useAltGemQualityStats) {
         gemlingAltQualityStats.push({
           stat: q.stat,
           label: formatQualityStatLabel(q.stat, q.valuePerQuality),
           valuePerQuality: q.valuePerQuality,
-          totalAtGemQuality: roundTo(calcQuality * q.valuePerQuality, 2),
+          totalAtGemQuality: roundTo(gemQuality * q.valuePerQuality, 2),
+          ...(hasEffectiveDelta
+            ? { totalAtEffectiveQuality: roundTo(effectiveQuality * q.valuePerQuality, 2) }
+            : {}),
           active: true,
           source: "ascendancy_gemling_alt_quality",
         });
@@ -385,11 +395,11 @@ export function resolveActiveSkillDetails(
       const gemQuality = Math.max(0, readInteger(gem, "quality", 0));
       const bridgeMeta = BridgeListSkillsGemMetaSchema.safeParse(gem);
       const effectiveQuality = bridgeMeta.success ? bridgeMeta.data.effectiveQuality : undefined;
-      const calcQuality = effectiveQuality ?? gemQuality;
 
       const { inherentQualityStats, gemlingAltQualityStats } = buildSkillQualityStatsBuckets(
         relatedSkills,
-        calcQuality,
+        gemQuality,
+        effectiveQuality,
         useAltGemQualityStats,
       );
 

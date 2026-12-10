@@ -92,6 +92,7 @@ export interface GemQualityRuleRecord {
   readonly gemId: string;
   readonly gemName: string;
   readonly grantedEffectId: string;
+  readonly gemGrantedEffectIds?: readonly string[] | undefined;
   readonly isSupport: boolean;
   readonly isLineage: boolean;
   readonly stat: string;
@@ -492,6 +493,7 @@ export function buildGemQualityRulesFromLua(
     gemId: string,
     gemName: string,
     grantedEffectId: string,
+    gemGrantedEffectIds: readonly string[] | undefined,
     isSupport: boolean,
     isLineage: boolean,
     entries: readonly GemQualityStatEntry[],
@@ -505,7 +507,7 @@ export function buildGemQualityRulesFromLua(
       if (integerOnly && !isIntegerBreakpoint) {
         continue;
       }
-      const dedupeKey = `${gemName.toLowerCase()}|${q.stat}|${q.isAltQuality ? "alt" : "std"}`;
+      const dedupeKey = `${gemName.toLowerCase()}|${q.stat}|${q.valuePerQuality}|${q.isAltQuality ? "alt" : "std"}`;
       if (seen.has(dedupeKey)) {
         continue;
       }
@@ -514,6 +516,9 @@ export function buildGemQualityRulesFromLua(
         gemId,
         gemName,
         grantedEffectId,
+        ...(gemGrantedEffectIds !== undefined && gemGrantedEffectIds.length > 0
+          ? { gemGrantedEffectIds }
+          : {}),
         isSupport,
         isLineage,
         stat: q.stat,
@@ -528,7 +533,8 @@ export function buildGemQualityRulesFromLua(
 
   if (gems.length > 0) {
     for (const gem of gems) {
-      for (const effectId of getGemGrantedEffectIds(gem)) {
+      const effectIds = getGemGrantedEffectIds(gem);
+      for (const effectId of effectIds) {
         const sk = skillById.get(effectId);
         if (sk === undefined) {
           continue;
@@ -538,6 +544,7 @@ export function buildGemQualityRulesFromLua(
           gem.gemId,
           gem.name,
           effectId,
+          effectIds,
           gem.isSupport || sk.support,
           gem.isLineage,
           entries,
@@ -550,7 +557,7 @@ export function buildGemQualityRulesFromLua(
         continue;
       }
       const entries = includeAlt ? [...sk.qualityStats, ...sk.altQualityStats] : sk.qualityStats;
-      pushRulesFor(sk.skillId, sk.name, sk.skillId, sk.support, false, entries);
+      pushRulesFor(sk.skillId, sk.name, sk.skillId, undefined, sk.support, false, entries);
     }
   }
 

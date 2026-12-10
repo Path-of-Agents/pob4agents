@@ -8,7 +8,7 @@ import {
 } from "./gem_quality_parser.js";
 import type { GameDataStore } from "./store.js";
 
-function matchesGemNeedle(haystack: string, needleLow: string, needleFolded: string): boolean {
+export function matchesNeedle(haystack: string, needleLow: string, needleFolded: string): boolean {
   if (needleLow.length === 0) {
     return true;
   }
@@ -43,10 +43,10 @@ export function queryGemsData(
   const out: Record<string, unknown>[] = [];
   for (const gem of store.getGems()) {
     if (
-      !matchesGemNeedle(gem.name, needleLow, needleFolded) &&
-      !matchesGemNeedle(gem.zhCn, needleLow, needleFolded) &&
-      !matchesGemNeedle(gem.zhTw, needleLow, needleFolded) &&
-      !matchesGemNeedle(gem.skillId, needleLow, needleFolded)
+      !matchesNeedle(gem.name, needleLow, needleFolded) &&
+      !matchesNeedle(gem.zhCn, needleLow, needleFolded) &&
+      !matchesNeedle(gem.zhTw, needleLow, needleFolded) &&
+      !matchesNeedle(gem.skillId, needleLow, needleFolded)
     ) {
       continue;
     }
@@ -89,17 +89,19 @@ export function queryGemsData(
     const seenAltQualityStatIds = new Set<string>();
     for (const sk of relatedSkills) {
       for (const q of sk.qualityStats) {
-        if (q.stat.startsWith("dummy_") || seenQualityStatIds.has(q.stat)) {
+        const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
+        if (q.stat.startsWith("dummy_") || seenQualityStatIds.has(dedupeKey)) {
           continue;
         }
-        seenQualityStatIds.add(q.stat);
+        seenQualityStatIds.add(dedupeKey);
         qualityStats.push(formatQualityStatLabel(q.stat, q.valuePerQuality));
       }
       for (const q of sk.altQualityStats) {
-        if (q.stat.startsWith("dummy_") || seenAltQualityStatIds.has(q.stat)) {
+        const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
+        if (q.stat.startsWith("dummy_") || seenAltQualityStatIds.has(dedupeKey)) {
           continue;
         }
-        seenAltQualityStatIds.add(q.stat);
+        seenAltQualityStatIds.add(dedupeKey);
         gemlingAltQualityStats.push(formatQualityStatLabel(q.stat, q.valuePerQuality));
       }
     }

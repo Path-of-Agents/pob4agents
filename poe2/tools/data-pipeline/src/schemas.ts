@@ -96,6 +96,7 @@ export const Pob2GemSchema = z.object({
   gameId: z.string().min(1),
   variantId: z.string().min(1),
   grantedEffectId: z.string().min(1),
+  secondaryGrantedEffectId: z.string().min(1).optional(),
   additionalGrantedEffectIds: z.array(z.string().min(1)).optional(),
   gemKind: Pob2GemKindSchema,
   isSupport: z.boolean(),

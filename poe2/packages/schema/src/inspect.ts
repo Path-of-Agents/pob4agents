@@ -35,6 +35,7 @@ export interface SkillInherentQualityStat {
   readonly label: string;
   readonly valuePerQuality: number;
   readonly totalAtGemQuality: number;
+  readonly totalAtEffectiveQuality?: number;
   readonly source: "skill_inherent_quality";
 }
 
@@ -44,6 +45,7 @@ export const SkillInherentQualityStatSchema = z
     label: z.string().min(1),
     valuePerQuality: z.number().finite(),
     totalAtGemQuality: z.number().finite(),
+    totalAtEffectiveQuality: z.number().finite().exactOptional(),
     source: z.literal("skill_inherent_quality"),
   })
   .strict();
@@ -54,6 +56,7 @@ export type SkillGemlingAltQualityStat =
       readonly label: string;
       readonly valuePerQuality: number;
       readonly totalAtGemQuality: number;
+      readonly totalAtEffectiveQuality?: number;
       readonly active: true;
       readonly source: "ascendancy_gemling_alt_quality";
     }
@@ -79,6 +82,7 @@ export const SkillGemlingAltQualityStatSchema = z.discriminatedUnion("active", [
       ...SkillGemlingAltQualityBaseFields,
       active: z.literal(true),
       totalAtGemQuality: z.number().finite(),
+      totalAtEffectiveQuality: z.number().finite().exactOptional(),
     })
     .strict(),
   z

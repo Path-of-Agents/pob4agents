@@ -392,6 +392,7 @@ export function parseGemsLua(source: string): Pob2Gem[] {
     const isSupport = gemKind === "Support";
     const isLineage = luaBoolean(e.isLineage) ?? tags.includes("lineage");
     const gemFamily = luaString(e.gemFamily);
+    const secondaryGrantedEffectId = luaString(e.secondaryGrantedEffectId)?.trim();
     const additionalPairs: Array<{ readonly order: number; readonly effectId: string }> = [];
     for (const [fieldKey, fieldVal] of Object.entries(e)) {
       const m = /^additionalGrantedEffectId(\d+)$/.exec(fieldKey);
@@ -410,6 +411,9 @@ export function parseGemsLua(source: string): Pob2Gem[] {
         gameId: luaString(e.gameId) ?? id,
         variantId: luaString(e.variantId) ?? luaString(e.grantedEffectId) ?? id,
         grantedEffectId: luaString(e.grantedEffectId) ?? "",
+        ...(secondaryGrantedEffectId !== undefined && secondaryGrantedEffectId.length > 0
+          ? { secondaryGrantedEffectId }
+          : {}),
         ...(additionalGrantedEffectIds.length > 0 ? { additionalGrantedEffectIds } : {}),
         gemKind,
         isSupport,

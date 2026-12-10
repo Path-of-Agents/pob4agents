@@ -339,7 +339,7 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
     {
       title: "Inspect PoE2 Build",
       description:
-        "Inspect a specific view of a cached PoE2 build: summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails strictly distinguishing inherentQualityStats, Gemling Advanced Thaumaturgy gemlingAltQualityStats where active=true is required, and externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
+        "Inspect a specific view of a cached PoE2 build: summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails strictly distinguishing inherentQualityStats, Gemling Advanced Thaumaturgy gemlingAltQualityStats where active=true is required, totalAtGemQuality vs totalAtEffectiveQuality when effectiveQuality differs, and externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
       inputSchema: wrapGeminiCompatibleInputSchema(INSPECT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: true,

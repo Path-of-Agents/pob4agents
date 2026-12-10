@@ -11,6 +11,7 @@ import {
 } from "@pob4agents/analyzer";
 import { ActiveSkillDetailSchema } from "@pob4agents/schema";
 import { BUILTIN_INTEGER_QUALITY_RULES } from "../src/audit/quality_breakpoints.js";
+import { resolveUseAltGemQualityFromPayloads } from "../src/inspect_details.js";
 
 const REAL_0_5_5_TREE_LUA = `return {
   nodes = {
@@ -40,6 +41,11 @@ const REAL_0_5_5_TREE_LUA = `return {
       ascendancyName = "Gemling Legionnaire",
       isMultipleChoiceOption = true,
       stats = { "+2 to Level of all Skills with an Intelligence requirement" },
+    },
+    [90001] = {
+      name = "Item Quality Decoy",
+      isNotable = true,
+      stats = { "10% increased Quality of items found", "20% increased Flask Quality" },
     },
   },
 }`;
@@ -281,14 +287,44 @@ describe("@pob4agents/analyzer — Gemling alt quality separation, multi-effect 
         iceOn.inherentQualityStats.map((s) => s.stat),
         ["active_skill_chill_as_though_damage_+%_final"],
       );
-      assert.equal(iceOn.inherentQualityStats[0]?.totalAtGemQuality, 145);
+      assert.equal(iceOn.inherentQualityStats[0]?.totalAtGemQuality, 100);
+      assert.equal(iceOn.inherentQualityStats[0]?.totalAtEffectiveQuality, 145);
       assert.equal(iceOn.gemlingAltQualityStats[0]?.active, true);
-      assert.equal(iceOn.gemlingAltQualityStats[0]?.totalAtGemQuality, 290);
+      assert.equal(iceOn.gemlingAltQualityStats[0]?.totalAtGemQuality, 200);
+      assert.equal(iceOn.gemlingAltQualityStats[0]?.totalAtEffectiveQuality, 290);
       assert.deepEqual(iceOn.externalQualitySources, [
         "[Gemling Alt Quality Unlock] Gemling Legionnaire: Advanced Thaumaturgy — Gem Quality grants Socketed Skills an additional effect",
         "[Quality Bonus] Paragon — +5% to Quality of all Skills",
         "[Quality Bonus] Gemling Legionnaire: Skill Gem Quality (×2) — +2% to Quality of all Skills",
       ]);
+
+      // Non-skill quality nodes (item/flask quality) must never enter qualitySourceNodes.
+      const decoyTree = resolveAllocatedTreeHighlights({
+        allocatedNodes: [90001],
+        overrides: {},
+        engineDir,
+      });
+      assert.equal(decoyTree.catalogAvailable, true);
+      assert.deepEqual(decoyTree.qualitySourceNodes, []);
+
+      // Missing tree catalog with allocated nodes must yield undefined (not fake false).
+      const emptyEngineDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-empty-tree-"));
+      try {
+        const missingTree = resolveUseAltGemQualityFromPayloads({
+          skillsPayload: { groups: [] },
+          treePayload: { allocatedNodes: [14429], overrides: {} },
+          engineDir: emptyEngineDir,
+        });
+        assert.equal(missingTree, undefined);
+      } finally {
+        fs.rmSync(emptyEngineDir, { recursive: true, force: true });
+      }
+      const readableNoAt = resolveUseAltGemQualityFromPayloads({
+        skillsPayload: { groups: [] },
+        treePayload: { allocatedNodes: [20686], overrides: {} },
+        engineDir,
+      });
+      assert.equal(readableNoAt, false);
     } finally {
       fs.rmSync(engineDir, { recursive: true, force: true });
     }
@@ -452,6 +488,116 @@ describe("@pob4agents/analyzer — Gemling alt quality separation, multi-effect 
       assert.equal(sparkJump.nextExactBreakpointQuality, 21);
     } finally {
       fs.rmSync(engineDir, { recursive: true, force: true });
+    }
+  });
+
+  it("never falls back to builtin Arc when engine_lua defines Arc without integer breakpoints, keeps extraRules unshadowed, and filters continuous worker stats", () => {
+    const continuousArcRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-arc-cont-"));
+    try {
+      fs.mkdirSync(path.join(continuousArcRoot, "PoE2", "Data", "Skills"), { recursive: true });
+      fs.writeFileSync(
+        path.join(continuousArcRoot, "PoE2", "Data", "Gems.lua"),
+        `return {
+          ["Metadata/Items/Gems/SkillGemArc"] = {
+            name = "Arc",
+            grantedEffectId = "ArcPlayer",
+            gemType = "Spell",
+            naturalMaxLevel = 20,
+            tags = { grants_active_skill = true, intelligence = true },
+          },
+          ["Metadata/Items/Gems/SkillGemGalvanicShards"] = {
+            name = "Galvanic Shards",
+            grantedEffectId = "GalvanicShardsAmmoPlayer",
+            additionalGrantedEffectId1 = "GalvanicShardsPlayer",
+            gemType = "Crossbow",
+            naturalMaxLevel = 20,
+            tags = { grants_active_skill = true, dexterity = true },
+          },
+        }`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(continuousArcRoot, "PoE2", "Data", "Skills", "act_all.lua"),
+        `local skills = ...
+        skills["ArcPlayer"] = {
+          name = "Arc",
+          qualityStats = { { "spell_damage_+%", 1, { 0 } } },
+          altQualityStats = {},
+        }
+        skills["GalvanicShardsAmmoPlayer"] = {
+          name = "Load Galvanic Shards",
+          qualityStats = {},
+          altQualityStats = {},
+        }
+        skills["GalvanicShardsPlayer"] = {
+          name = "Galvanic Shards",
+          hidden = true,
+          qualityStats = { { "base_number_of_projectiles", 0.1, { 1 } } },
+          altQualityStats = {},
+        }`,
+        "utf8",
+      );
+
+      // Independent control: BUILTIN_INTEGER_QUALITY_RULES has Arc (0.1/Q), but engine_lua Arc is continuous (1%/Q).
+      const engineArcAudit = detectQualityBreakpoints(
+        [
+          {
+            label: "Arc + Continuous Worker Stat",
+            enabled: true,
+            gems: [
+              {
+                nameSpec: "Arc",
+                skillId: "ArcPlayer",
+                quality: 16,
+                enabled: true,
+                qualityStats: [
+                  {
+                    stat: "base_projectile_speed_+%",
+                    label: "+1.5% proj speed",
+                    valuePerQuality: 1.5,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        { engineDir: continuousArcRoot, useAltGemQualityStats: false },
+      );
+      assert.equal(engineArcAudit.catalogSource, "engine_lua");
+      assert.deepEqual(engineArcAudit.breakpoints, []);
+
+      // Caller extraRules for Arc must NOT be shadowed by BUILTIN_INTEGER_QUALITY_RULES under builtin_fallback.
+      const extraRuleAudit = detectQualityBreakpoints(
+        [
+          {
+            label: "Arc Extra",
+            enabled: true,
+            gems: [{ nameSpec: "Arc", skillId: "ArcPlayer", quality: 16, enabled: true }],
+          },
+        ],
+        {
+          engineDir: path.join(continuousArcRoot, "nonexistent"),
+          extraRules: [
+            {
+              gemPattern: "arc",
+              statId: "custom_arc_split",
+              statLabel: "+1 Custom Arc Split (per 5% Q)",
+              valuePerQuality: 0.2,
+            },
+          ],
+        },
+      );
+      assert.equal(extraRuleAudit.catalogSource, "builtin_fallback");
+      assert.equal(
+        extraRuleAudit.breakpoints.some((b) => b.statId === "custom_arc_split"),
+        true,
+      );
+      assert.equal(
+        extraRuleAudit.breakpoints.some((b) => b.statId === "number_of_chains"),
+        true,
+      );
+    } finally {
+      fs.rmSync(continuousArcRoot, { recursive: true, force: true });
     }
   });
 });

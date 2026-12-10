@@ -15,14 +15,18 @@ import {
 } from "@pob4agents/core";
 import {
   BridgeClient,
+  discoverLatestTreeVersion,
   isValidEngineDir,
+  loadClassSpecsFromTree,
   loadTreeNodeCatalog,
   locatePoe2Assets,
   type SnapshotWorker,
   statDrift,
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
+import { resolveGameDir } from "../src/engine_command.js";
 import { digestFromStats, verifyBuildRestored } from "../src/snapshot/index.js";
+import { readTreeLuaNodes } from "../src/tree/nodes.js";
 import { runLuajitHarness, verifyIsolatedLuaEdgeCases } from "./live_engine_lua_harness.js";
 
 // Ranger start (50459) plus 4 connected normal passive nodes so points.used === 4 (> 0).
@@ -797,6 +801,94 @@ io.stdout:flush()
       await client.call("set_locale", { lang: "en" }, 20_000);
       const enNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
       assert.equal(enNodes.get(diffNodeId ?? -1)?.nameZh, undefined);
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports useAltGemQualityStats and effectiveQuality on real non-Gemling vs Gemling builds", {
+    skip: !hasRealEngine,
+  }, async () => {
+    const treeVer = discoverLatestTreeVersion(liveEngineDir);
+    const treeLuaPath = path.join(resolveGameDir(liveEngineDir), "TreeData", treeVer, "tree.lua");
+    const nodes = readTreeLuaNodes(fs.readFileSync(treeLuaPath, "utf8"));
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const gemlingStart = nodes.find(
+      (n) => n.isAscendancyStart && n.ascendancyName === "Gemling Legionnaire",
+    );
+    const advThaum = nodes.find(
+      (n) => n.name === "Advanced Thaumaturgy" && n.ascendancyName === "Gemling Legionnaire",
+    );
+    const gemlingSpec = (loadClassSpecsFromTree(liveEngineDir) ?? []).find(
+      (c) => c.ascendancyName === "Gemling Legionnaire",
+    );
+    assert.ok(gemlingStart !== undefined && advThaum !== undefined && gemlingSpec !== undefined);
+    const prev = new Map<number, number | null>([[gemlingStart.id, null]]);
+    const queue = [gemlingStart.id];
+    while (queue.length > 0 && !prev.has(advThaum.id)) {
+      const cur = queue.shift();
+      if (cur === undefined) break;
+      for (const nxt of byId.get(cur)?.connections ?? []) {
+        if (!prev.has(nxt) && byId.get(nxt)?.ascendancyName === "Gemling Legionnaire") {
+          prev.set(nxt, cur);
+          queue.push(nxt);
+        }
+      }
+    }
+    const pathIds: number[] = [];
+    for (let c: number | null | undefined = advThaum.id; c != null; c = prev.get(c)) {
+      pathIds.push(c);
+    }
+    pathIds.reverse();
+    assert.ok(pathIds.length >= 2 && pathIds[0] === gemlingStart.id);
+    const gemlingXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="${gemlingSpec.className}" ascendClassName="Gemling Legionnaire" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="${treeVer}" classId="${gemlingSpec.classId}" ascendClassId="${gemlingSpec.ascendId}" nodes="${pathIds.join(",")}"/>
+  </Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1">
+    <Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" level="20" quality="20" enabled="true"/></Skill>
+  </SkillSet></Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-gemling-"));
+    const client = new BridgeClient({
+      engineDir: liveEngineDir,
+      runtimeDir,
+      slotName: "live-gemling",
+    });
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(LIVE_POE2_RANGER_XML), mode: "replace" },
+        30_000,
+      );
+      const nonGemlingSkills = await client.call("list_skills", {}, 20_000);
+      assert.equal(readOptionalBoolean(nonGemlingSkills, "useAltGemQualityStats"), false);
+
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(gemlingXml), mode: "replace" },
+        30_000,
+      );
+      const gemlingSkills = await client.call("list_skills", {}, 20_000);
+      assert.equal(readOptionalBoolean(gemlingSkills, "useAltGemQualityStats"), true);
+      const groups = ownValue(gemlingSkills, "groups");
+      assert.equal(isUnknownArray(groups) && groups.length >= 1, true);
+      const firstGroup = isUnknownArray(groups) && isRecord(groups[0]) ? groups[0] : {};
+      const gems = ownValue(firstGroup, "gems");
+      assert.equal(isUnknownArray(gems) && gems.length >= 1, true);
+      const spark = isUnknownArray(gems) && isRecord(gems[0]) ? gems[0] : {};
+      const q = readOptionalNumber(spark, "quality") ?? 0;
+      const effQ = readOptionalNumber(spark, "effectiveQuality") ?? 0;
+      assert.equal(q, 20);
+      assert.ok(effQ > q, `expected Gemling effectiveQuality (${effQ}) > quality (${q})`);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

@@ -59,7 +59,7 @@ const GUIDE_AUDIT = [
   "   - 仅在用户明确回复确认后，才可传对应的 `red_text_ack` 或按用户指令调整配置。",
   "4. **升华、基石与技能品质防串台**：",
   "   - 调用 `poe2_inspect_build(view='tree')` 读取 `ascendancyNotables`、`keystones` 与 `specs` 原文。",
-  "   - 调用 `poe2_inspect_build(view='skills')` 读取 `activeSkillDetails`：分别核对 `inherentQualityStats`（技能自身常规固有品质）、`gemlingAltQualityStats`（古灵使徒 `Advanced Thaumaturgy` 专属异质品质，仅当 `active === true` 时生效，`active === false` 时 `totalAtGemQuality === 0`）与 `externalQualitySources`（升华/天赋外部品质来源），切勿把古灵异质品质或外部品质加值误说成技能固有品质。",
+  "   - 调用 `poe2_inspect_build(view='skills')` 读取 `activeSkillDetails`：分别核对 `inherentQualityStats`（技能自身常规固有品质）、`gemlingAltQualityStats`（古灵使徒 `Advanced Thaumaturgy` 专属异质品质，仅当 `active === true` 时生效，`active === false` 时 `totalAtGemQuality === 0`）与 `externalQualitySources`（升华/天赋外部品质来源）；注意 `totalAtGemQuality` 严格对应宝石自身品质，若存在外部品质加成则会额外提供 `effectiveQuality` 与 `totalAtEffectiveQuality`，切勿把古灵异质品质或外部品质加值误说成技能固有品质。",
   "5. **多套配置核验**：调用 `poe2_inspect_build(view='sets')` 查看 `itemSets`/`skillSets`/`specs`/`configSets`，用 `poe2_what_if(action='switch_set', commit=false)` 试算切套前后变化。",
 ].join("\n");
 

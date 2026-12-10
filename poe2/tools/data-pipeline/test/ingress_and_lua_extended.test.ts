@@ -350,6 +350,11 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
         qualityStats = { { "active_skill_chill_as_though_damage_+%_final", 5, { 1 } } },
         altQualityStats = { { "active_skill_hit_damage_freeze_multiplier_+%_final", 10, { 1 } } },
       }
+      skills["IceShardsSecondary"] = {
+        name = "Ice Shards Secondary",
+        hidden = true,
+        qualityStats = { { "active_skill_chill_as_though_damage_+%_final", 8, { 2 } } },
+      }
       skills["SupportFortressLineage"] = {
         name = "Aul's Fortress",
         support = true,
@@ -360,7 +365,7 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
     const rawGems = parseGemsLua(`
       return {
         ["GemIceNova"] = { name = "Ice Nova", grantedEffectId = "IceNovaPlayer", tags = { spell = true } },
-        ["GemIceShards"] = { name = "Ice Shards", grantedEffectId = "IceShardsAmmoPlayer", additionalGrantedEffectId1 = "IceShardsPlayer", tags = { attack = true } },
+        ["GemIceShards"] = { name = "Ice Shards", grantedEffectId = "IceShardsAmmoPlayer", secondaryGrantedEffectId = "IceShardsSecondary", additionalGrantedEffectId1 = "IceShardsPlayer", tags = { attack = true } },
         ["GemClarity1"] = { name = "Clarity I", grantedEffectId = "SupportClarityPlayer", tags = { support = true } },
         ["GemClarity2"] = { name = "Clarity II", grantedEffectId = "SupportClarityPlayerTwo", tags = { support = true } },
         ["GemFortress"] = { name = "Aul's Fortress", grantedEffectId = "SupportFortressLineage", tags = { support = true } },
@@ -370,8 +375,10 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
     const iceNova = enriched.gems.find((g) => g.name === "Ice Nova");
     assert.deepEqual(iceNova?.qualityStats, [{ stat: "number_of_chains", perQuality: 0.1 }]);
     const iceShards = enriched.gems.find((g) => g.name === "Ice Shards");
+    assert.equal(iceShards?.secondaryGrantedEffectId, "IceShardsSecondary");
     assert.deepEqual(iceShards?.additionalGrantedEffectIds, ["IceShardsPlayer"]);
     assert.deepEqual(iceShards?.qualityStats, [
+      { stat: "active_skill_chill_as_though_damage_+%_final", perQuality: 8 },
       { stat: "active_skill_chill_as_though_damage_+%_final", perQuality: 5 },
     ]);
     assert.deepEqual(iceShards?.altQualityStats, [

@@ -284,8 +284,13 @@ export function enrichGemsWithSkills(
   const seenSkillIds = new Set<string>();
 
   for (const gem of gems) {
+    // Matches `getGemGrantedEffectIds` in `@pob4agents/importers` (tools/* has zero workspace deps).
     const effectIds = [
-      ...new Set([gem.grantedEffectId, ...(gem.additionalGrantedEffectIds ?? [])]),
+      ...new Set([
+        gem.grantedEffectId,
+        ...(gem.secondaryGrantedEffectId !== undefined ? [gem.secondaryGrantedEffectId] : []),
+        ...(gem.additionalGrantedEffectIds ?? []),
+      ]),
     ].filter((id) => id.length > 0);
     const relatedSkills = effectIds
       .map((id) => skills.get(id))
@@ -302,14 +307,16 @@ export function enrichGemsWithSkills(
     const seenAltQ = new Set<string>();
     for (const sk of relatedSkills) {
       for (const q of sk.qualityStats) {
-        if (!q.stat.startsWith("dummy_") && !seenQ.has(q.stat)) {
-          seenQ.add(q.stat);
+        const dedupeKey = `${q.stat}:${q.perQuality}`;
+        if (!q.stat.startsWith("dummy_") && !seenQ.has(dedupeKey)) {
+          seenQ.add(dedupeKey);
           mergedQualityStats.push(q);
         }
       }
       for (const q of sk.altQualityStats ?? []) {
-        if (!q.stat.startsWith("dummy_") && !seenAltQ.has(q.stat)) {
-          seenAltQ.add(q.stat);
+        const dedupeKey = `${q.stat}:${q.perQuality}`;
+        if (!q.stat.startsWith("dummy_") && !seenAltQ.has(dedupeKey)) {
+          seenAltQ.add(dedupeKey);
           mergedAltQualityStats.push(q);
         }
       }

@@ -280,7 +280,7 @@ function projectSkillsView(
   }
 
   // Step 6: trim secondary activeSkillDetails notes / non-main entries only as last resort.
-  // Never strip `active` or `source` markers from `gemlingAltQualityStats` entries.
+  // Never strip `active`, `source`, or `totalAtEffectiveQuality` markers from quality stat entries.
   if (Array.isArray(candidate.activeSkillDetails)) {
     let details: unknown[] = candidate.activeSkillDetails.map((entry) => {
       if (!isRecord(entry)) return entry;

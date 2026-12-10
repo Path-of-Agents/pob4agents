@@ -11,7 +11,7 @@ import {
 import { loadClassSpecsFromTree, loadJewelSocketsFromTree } from "@pob4agents/lua-bridge";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { normalizeLookupKey } from "../shared/guards.js";
-import { queryGemsData } from "./data_query_gems.js";
+import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import {
   type GameDataStore,
   type GameDataStoreOptions,
@@ -55,14 +55,6 @@ export interface DataQueryResult {
   readonly staleBaseWarning?: StaleBaseWarning | undefined;
   readonly missingTranslations: readonly MissingTranslationEntry[];
   readonly r05Disclosure?: string | undefined;
-}
-
-function matchesNeedle(haystack: string, needleLow: string, needleFolded: string): boolean {
-  if (needleLow.length === 0) {
-    return true;
-  }
-  const low = haystack.toLowerCase();
-  return low.includes(needleLow) || foldHan(low).includes(needleFolded);
 }
 
 function queryBases(

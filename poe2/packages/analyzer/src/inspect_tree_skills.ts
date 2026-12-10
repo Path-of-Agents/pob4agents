@@ -104,6 +104,7 @@ export async function inspectSkillGroups(
   const engineDir = options.engineDir ?? worker.engineDir;
   let allocatedAscendancyNotables: readonly AllocatedTreeNotableEntry[] | undefined;
   let allocatedQualitySourceNodes: readonly AllocatedQualitySourceNode[] | undefined;
+  let treeCatalogAvailable: boolean | undefined;
   if (engineDir !== undefined && engineDir.trim().length > 0) {
     try {
       const treeState = await worker.call("get_tree_state", {});
@@ -119,15 +120,18 @@ export async function inspectSkillGroups(
       });
       allocatedAscendancyNotables = highlights.ascendancyNotables;
       allocatedQualitySourceNodes = highlights.qualitySourceNodes;
+      treeCatalogAvailable = highlights.catalogAvailable;
     } catch {
       allocatedAscendancyNotables = undefined;
       allocatedQualitySourceNodes = undefined;
+      treeCatalogAvailable = false;
     }
   }
 
   const effectiveUseAltQuality = resolveUseAltGemQualityFromPayloads({
     skillsPayload: res,
     qualitySourceNodes: allocatedQualitySourceNodes,
+    treeCatalogAvailable,
   });
 
   const activeSkillDetails = resolveActiveSkillDetails({

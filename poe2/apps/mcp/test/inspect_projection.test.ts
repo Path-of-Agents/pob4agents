@@ -46,6 +46,7 @@ describe("MCP inspect budget projection for skills and items views", () => {
           name: "Spark",
           level: 20,
           gemQuality: 20,
+          effectiveQuality: 25,
           description: "Long skill description ".repeat(20),
           skillTypes: ["Spell", "Projectile", "Lightning"],
           inherentQualityStats: [
@@ -54,6 +55,7 @@ describe("MCP inspect budget projection for skills and items views", () => {
               label: "+1.5 projectile speed +% per 1% Q",
               valuePerQuality: 1.5,
               totalAtGemQuality: 30,
+              totalAtEffectiveQuality: 37.5,
               source: "skill_inherent_quality",
             },
           ],
@@ -161,6 +163,15 @@ describe("MCP inspect budget projection for skills and items views", () => {
     );
     const tightDetail = tightWire.activeSkillDetails[0];
     assert.ok(isRecord(tightDetail));
+    assert.equal(tightDetail.effectiveQuality, 25);
+    assert.ok(
+      Array.isArray(tightDetail.inherentQualityStats) &&
+        tightDetail.inherentQualityStats.length === 1,
+    );
+    const tightInherent = tightDetail.inherentQualityStats[0];
+    assert.ok(isRecord(tightInherent));
+    assert.equal(tightInherent.totalAtGemQuality, 30);
+    assert.equal(tightInherent.totalAtEffectiveQuality, 37.5);
     assert.ok(
       Array.isArray(tightDetail.gemlingAltQualityStats) &&
         tightDetail.gemlingAltQualityStats.length === 1,

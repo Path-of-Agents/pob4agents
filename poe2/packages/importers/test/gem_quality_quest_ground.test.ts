@@ -383,6 +383,29 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
             (s) => typeof s === "string" && s.includes("freeze"),
           ),
       );
+
+      // GameDataStore must preserve pure-altQualityStats skills and distinct stat:valuePerQuality entries.
+      const altOnlySkillsLua = `local skills = ...
+        skills["PureAltOnlyPlayer"] = {
+          name = "Pure Alt Only",
+          qualityStats = {},
+          altQualityStats = {
+            { "base_number_of_projectiles", 0.1, { 1 } },
+            { "base_number_of_projectiles", 0.2, { 2 } },
+          },
+        }`;
+      fs.writeFileSync(
+        path.join(tmp, "PoE2", "Data", "Skills", "act_alt_only.lua"),
+        altOnlySkillsLua,
+        "utf8",
+      );
+      const altOnlyStore = new GameDataStore({ engineDir: tmp });
+      const altOnlySkill = altOnlyStore
+        .getGemLuaSource()
+        .skills.find((s) => s.skillId === "PureAltOnlyPlayer");
+      assert.ok(altOnlySkill !== undefined);
+      assert.deepEqual(altOnlySkill.qualityStats, []);
+      assert.equal(altOnlySkill.altQualityStats.length, 2);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

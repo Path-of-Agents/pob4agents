@@ -300,14 +300,19 @@ export async function runDeepAudit(
     skillGroups,
     { liveProbe: options.liveManaProbe, mainSocketGroup },
   );
-  const useAltGemQualityStats =
-    resolveUseAltGemQualityFromPayloads({
-      skillsPayload,
-      treePayload,
-      engineDir: resolvedEngineDir,
-      treeVersion: treeVer || undefined,
-      lang: options.lang,
-    }) ?? false;
+  let useAltGemQualityStats = false;
+  try {
+    useAltGemQualityStats =
+      resolveUseAltGemQualityFromPayloads({
+        skillsPayload,
+        treePayload,
+        engineDir: resolvedEngineDir,
+        treeVersion: treeVer || undefined,
+        lang: options.lang,
+      }) ?? false;
+  } catch {
+    useAltGemQualityStats = false;
+  }
   const qualityBreakpoints = detectQualityBreakpoints(skillGroups, {
     engineDir: resolvedEngineDir,
     qualityRules: options.qualityRules,

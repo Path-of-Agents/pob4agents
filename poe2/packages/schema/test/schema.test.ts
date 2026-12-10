@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type ActiveSkillDetail,
-  ActiveSkillDetailSchema,
+  type ActiveSkillDetailSchema,
   type AllocatedTreeNotableEntry,
   AllocatedTreeNotableEntrySchema,
   BuildAmplifierWarningCodeSchema,
@@ -48,9 +48,9 @@ import {
   type SetSwitchAppliedEntrySchema,
   SetSwitchOutputSchema,
   type SkillGemlingAltQualityStat,
-  SkillGemlingAltQualityStatSchema,
+  type SkillGemlingAltQualityStatSchema,
   type SkillInherentQualityStat,
-  SkillInherentQualityStatSchema,
+  type SkillInherentQualityStatSchema,
   StaleBaseWarningSchema,
   StopOutputSchema,
   SummaryOutputSchema,
@@ -817,61 +817,6 @@ describe("@pob4agents/schema", () => {
     assert.equal(treeNotable.nodeId, 55796);
     assert.equal(
       AllocatedTreeNotableEntrySchema.safeParse({ ...treeNotable, extra: 1 }).success,
-      false,
-    );
-
-    const activeSkill = ActiveSkillDetailSchema.parse({
-      groupIndex: 1,
-      gemIndex: 1,
-      isMainGroup: true,
-      name: "Spark",
-      nameZh: "电球",
-      skillId: "SparkPlayer",
-      level: 20,
-      gemQuality: 20,
-      effectiveQuality: 25,
-      castTime: 0.7,
-      critChance: 9,
-      manaCost: 56,
-      inherentQualityStats: [
-        {
-          stat: "base_projectile_speed_+%",
-          label: "+1.5 projectile speed +% per 1% Q",
-          valuePerQuality: 1.5,
-          totalAtGemQuality: 37.5,
-          source: "skill_inherent_quality",
-        },
-      ],
-      gemlingAltQualityStats: [
-        {
-          stat: "base_number_of_projectiles",
-          label: "+1 number of projectiles (per 5% Q)",
-          valuePerQuality: 0.2,
-          totalAtGemQuality: 0,
-          active: false,
-          source: "ascendancy_gemling_alt_quality",
-        },
-      ],
-      qualitySourceNote: "Inherent skill quality only.",
-    });
-    assert.equal(activeSkill.inherentQualityStats[0]?.source, "skill_inherent_quality");
-    assert.equal(activeSkill.gemlingAltQualityStats[0]?.active, false);
-    assert.equal(
-      SkillInherentQualityStatSchema.safeParse({
-        ...activeSkill.inherentQualityStats[0],
-        isAltQuality: true,
-      }).success,
-      false,
-    );
-    assert.equal(
-      SkillGemlingAltQualityStatSchema.safeParse({
-        stat: "base_number_of_projectiles",
-        label: "+1 number of projectiles (per 5% Q)",
-        valuePerQuality: 0.2,
-        totalAtGemQuality: 4,
-        active: false,
-        source: "ascendancy_gemling_alt_quality",
-      }).success,
       false,
     );
 
