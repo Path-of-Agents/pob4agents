@@ -8,26 +8,33 @@ import {
   readStringOr,
   translatePoe2ClassOrAscendancy,
 } from "@pob4agents/core";
-import {
-  formatQualityStatLabel,
-  getGameDataStore,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-} from "@pob4agents/importers";
 import { findTreeLua, readTreeLuaNodes, resolveDataRoot } from "@pob4agents/lua-bridge";
-import type {
-  ActiveSkillDetail,
-  AllocatedTreeNotableEntry,
-  SkillInherentQualityStat,
-} from "@pob4agents/schema";
-import { readInteger, readRecordArray, readStringArray, roundTo } from "./worker_adapter.js";
+import { type AllocatedTreeNotableEntry, BridgeListSkillsMetaSchema } from "@pob4agents/schema";
+import { readNumberArray, readRecord, readStringArray } from "./worker_adapter.js";
+
+type TreeHighlightKind =
+  | "ascendancy_notable"
+  | "ascendancy_minor"
+  | "keystone"
+  | "notable"
+  | "passive";
 
 interface TreeHighlightNode {
   readonly nodeId: number;
-  readonly kind: "ascendancy_notable" | "keystone" | "notable";
+  readonly kind: TreeHighlightKind;
   readonly name: string;
   readonly ascendancyName: string;
+  readonly isMultipleChoiceOption: boolean;
   readonly stats: readonly string[];
+}
+
+export interface AllocatedQualitySourceNode {
+  readonly nodeId: number;
+  readonly kind: TreeHighlightKind;
+  readonly name: string;
+  readonly ascendancyName?: string | undefined;
+  readonly stats: readonly string[];
+  readonly unlocksGemlingAltQuality: boolean;
 }
 
 export interface ResolveTreeHighlightsOptions {
@@ -40,25 +47,6 @@ export interface ResolveTreeHighlightsOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly treeLuaText?: string | undefined;
   readonly passivesZh?: ReadonlyMap<string, string> | undefined;
-}
-
-export interface ResolveActiveSkillsOptions {
-  readonly groups: readonly Readonly<Record<string, unknown>>[];
-  readonly mainSocketGroup: number;
-  readonly engineDir?: string | undefined;
-  readonly dataDir?: string | undefined;
-  readonly gemsLuaPath?: string | undefined;
-  readonly skillsDir?: string | undefined;
-  readonly lang?: string | undefined;
-  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
-  readonly allocatedAscendancyNotables?: readonly AllocatedTreeNotableEntry[] | undefined;
-  readonly gemLuaSource?:
-    | {
-        readonly gems: readonly ParsedGemLuaEntry[];
-        readonly skills: readonly ParsedSkillQualityEntry[];
-      }
-    | undefined;
-  readonly gemsZh?: ReadonlyMap<string, string> | undefined;
 }
 
 interface CachedTreeHighlights {
@@ -84,7 +72,75 @@ function fileStatStamp(filePath: string): string {
   }
 }
 
-const QUALITY_MOD_RE = /\bquality\b/i;
+export const QUALITY_MOD_RE =
+  /\b(?:(?:skill|gem)s?\b[^.\n]*\bquality\b|\bquality\b[^.\n]*\b(?:skill|gem)s?\b)/i;
+
+const GEMLING_ALT_QUALITY_NOTABLE_NAME = "advanced thaumaturgy";
+const GEMLING_ALT_QUALITY_STAT_NEEDLE = "gem quality grants socketed skills an additional effect";
+
+export function isGemlingAltQualityNode(node: {
+  readonly name: string;
+  readonly stats: readonly string[];
+}): boolean {
+  if (node.name.trim().toLowerCase() === GEMLING_ALT_QUALITY_NOTABLE_NAME) {
+    return true;
+  }
+  return node.stats.some((s) => s.toLowerCase().includes(GEMLING_ALT_QUALITY_STAT_NEEDLE));
+}
+
+/**
+ * Resolves whether Gemling Legionnaire's `Advanced Thaumaturgy` alt-quality is active by
+ * preferring the live bridge `list_skills.useAltGemQualityStats` flag and falling back to
+ * pre-resolved `qualitySourceNodes` or passive tree highlight inspection.
+ */
+export function resolveUseAltGemQualityFromPayloads(options: {
+  readonly skillsPayload: Readonly<Record<string, unknown>>;
+  readonly treePayload?: Readonly<Record<string, unknown>> | undefined;
+  readonly qualitySourceNodes?: readonly AllocatedQualitySourceNode[] | undefined;
+  readonly treeCatalogAvailable?: boolean | undefined;
+  readonly engineDir?: string | undefined;
+  readonly treeVersion?: string | undefined;
+  readonly dataDir?: string | undefined;
+  readonly lang?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+}): boolean | undefined {
+  const bridgeMeta = BridgeListSkillsMetaSchema.safeParse(options.skillsPayload);
+  if (bridgeMeta.success && bridgeMeta.data.useAltGemQualityStats !== undefined) {
+    return bridgeMeta.data.useAltGemQualityStats;
+  }
+  if (options.qualitySourceNodes !== undefined) {
+    if (options.treeCatalogAvailable === false) {
+      return undefined;
+    }
+    return options.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
+  }
+  if (
+    options.treePayload !== undefined &&
+    options.engineDir !== undefined &&
+    options.engineDir.trim().length > 0
+  ) {
+    const allocNodes = readNumberArray(options.treePayload, "allocatedNodes").map((n) =>
+      Math.trunc(n),
+    );
+    if (allocNodes.length === 0) {
+      return false;
+    }
+    const highlights = resolveAllocatedTreeHighlights({
+      allocatedNodes: allocNodes,
+      overrides: readRecord(options.treePayload, "overrides"),
+      treeVersion: options.treeVersion,
+      engineDir: options.engineDir,
+      dataDir: options.dataDir,
+      lang: options.lang,
+      env: options.env,
+    });
+    if (!highlights.catalogAvailable) {
+      return undefined;
+    }
+    return highlights.qualitySourceNodes.some((n) => n.unlocksGemlingAltQuality);
+  }
+  return undefined;
+}
 
 function readJsonEntriesMap(filePath: string): Map<string, string> {
   const out = new Map<string, string>();
@@ -107,7 +163,7 @@ function readJsonEntriesMap(filePath: string): Map<string, string> {
   return out;
 }
 
-function loadL10nDict(
+export function loadL10nDict(
   kind: "passives" | "gems",
   options: {
     readonly engineDir?: string | undefined;
@@ -155,21 +211,36 @@ function loadL10nDict(
 function parseTreeHighlightsFromLua(treeLuaText: string): ReadonlyMap<number, TreeHighlightNode> {
   const out = new Map<number, TreeHighlightNode>();
   for (const node of readTreeLuaNodes(treeLuaText)) {
-    if (node.isOnlyImage || node.name.length === 0) {
+    if (node.isOnlyImage || node.name.length === 0 || node.isAscendancyStart) {
       continue;
     }
-    const isAscNotable =
-      node.ascendancyName.length > 0 && node.isNotable && !node.isAscendancyStart;
-    const isRegularNotable =
-      node.ascendancyName.length === 0 && node.isNotable && !node.isAscendancyStart;
-    if (!isAscNotable && !node.isKeystone && !isRegularNotable) {
+    const isAscNotable = node.ascendancyName.length > 0 && node.isNotable;
+    const isRegularNotable = node.ascendancyName.length === 0 && node.isNotable;
+    const hasQualityMod =
+      node.stats.some((s) => QUALITY_MOD_RE.test(s)) || isGemlingAltQualityNode(node);
+    const isTrackedMinor =
+      !isAscNotable &&
+      !node.isKeystone &&
+      !isRegularNotable &&
+      (hasQualityMod || node.isMultipleChoiceOption);
+    if (!isAscNotable && !node.isKeystone && !isRegularNotable && !isTrackedMinor) {
       continue;
     }
+    const kind: TreeHighlightKind = isAscNotable
+      ? "ascendancy_notable"
+      : node.isKeystone
+        ? "keystone"
+        : isRegularNotable
+          ? "notable"
+          : node.ascendancyName.length > 0
+            ? "ascendancy_minor"
+            : "passive";
     out.set(node.id, {
       nodeId: node.id,
-      kind: isAscNotable ? "ascendancy_notable" : node.isKeystone ? "keystone" : "notable",
+      kind,
       name: node.name,
       ascendancyName: node.ascendancyName,
+      isMultipleChoiceOption: node.isMultipleChoiceOption,
       stats: node.stats,
     });
   }
@@ -210,21 +281,32 @@ function loadTreeHighlights(options: {
   }
 }
 
-function translateIfDifferent(text: string, dict: ReadonlyMap<string, string>): string | undefined {
+export function translateIfDifferent(
+  text: string,
+  dict: ReadonlyMap<string, string>,
+): string | undefined {
   const hit = dict.get(text);
   return hit !== undefined && hit.length > 0 && hit !== text ? hit : undefined;
 }
 
 /**
- * Resolve allocated Ascendancy Notables & Keystones with bilingual names and original stat
- * text from PoB2 `TreeData/<ver>/tree.lua` + localization dicts (zero hardcoded 0.5.5 node IDs).
+ * Resolve allocated Ascendancy Notables, Keystones, and quality-affecting tree nodes
+ * (including small Ascendancy quality nodes, multiple-choice options, and regular notables
+ * such as Paragon) from PoB2 `TreeData/<ver>/tree.lua` + localization dicts.
  */
 export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOptions): {
   readonly ascendancyNotables: readonly AllocatedTreeNotableEntry[];
   readonly keystones: readonly AllocatedTreeNotableEntry[];
+  readonly qualitySourceNodes: readonly AllocatedQualitySourceNode[];
+  readonly catalogAvailable: boolean;
 } {
   if (options.allocatedNodes.length === 0) {
-    return { ascendancyNotables: [], keystones: [] };
+    return {
+      ascendancyNotables: [],
+      keystones: [],
+      qualitySourceNodes: [],
+      catalogAvailable: true,
+    };
   }
   const catalog = loadTreeHighlights({
     engineDir: options.engineDir,
@@ -232,12 +314,18 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
     treeLuaText: options.treeLuaText,
   });
   if (catalog.size === 0) {
-    return { ascendancyNotables: [], keystones: [] };
+    return {
+      ascendancyNotables: [],
+      keystones: [],
+      qualitySourceNodes: [],
+      catalogAvailable: false,
+    };
   }
   const passivesDict = options.passivesZh ?? loadL10nDict("passives", options);
 
   const ascendancyNotables: AllocatedTreeNotableEntry[] = [];
   const keystones: AllocatedTreeNotableEntry[] = [];
+  const qualitySourceNodes: AllocatedQualitySourceNode[] = [];
   const seen = new Set<number>();
 
   for (const rawId of options.allocatedNodes) {
@@ -247,7 +335,7 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
     }
     seen.add(nodeId);
     const meta = catalog.get(nodeId);
-    if (meta === undefined || meta.kind === "notable") {
+    if (meta === undefined) {
       continue;
     }
 
@@ -260,6 +348,24 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
 
     const name = ovName.length > 0 ? ovName : meta.name;
     const stats = ovStats.length > 0 ? ovStats : meta.stats;
+    const ascendancyName = meta.ascendancyName.length > 0 ? meta.ascendancyName : undefined;
+    const unlocksGemlingAltQuality = isGemlingAltQualityNode({ name, stats });
+
+    if (unlocksGemlingAltQuality || stats.some((s) => QUALITY_MOD_RE.test(s))) {
+      qualitySourceNodes.push({
+        nodeId,
+        kind: meta.kind,
+        name,
+        ...(ascendancyName !== undefined ? { ascendancyName } : {}),
+        stats,
+        unlocksGemlingAltQuality,
+      });
+    }
+
+    if (meta.kind !== "ascendancy_notable" && meta.kind !== "keystone") {
+      continue;
+    }
+
     const nameZh =
       (ovNameZh.length > 0 && ovNameZh !== name ? ovNameZh : undefined) ??
       translateIfDifferent(name, passivesDict);
@@ -284,7 +390,6 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
 
     const langLow = (options.lang ?? "zh-CN").trim().toLowerCase();
     const preferTw = langLow.includes("tw") || langLow.includes("hk") || langLow.includes("cht");
-    const ascendancyName = meta.ascendancyName.length > 0 ? meta.ascendancyName : undefined;
     const ascendancyNameZh =
       ascendancyName !== undefined
         ? (translateIfDifferent(ascendancyName, passivesDict) ??
@@ -316,7 +421,13 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
     a.name.localeCompare(b.name) || a.nodeId - b.nodeId;
   ascendancyNotables.sort(cmp);
   keystones.sort(cmp);
-  return { ascendancyNotables, keystones };
+  qualitySourceNodes.sort(
+    (a, b) =>
+      Number(b.unlocksGemlingAltQuality) - Number(a.unlocksGemlingAltQuality) ||
+      a.name.localeCompare(b.name) ||
+      a.nodeId - b.nodeId,
+  );
+  return { ascendancyNotables, keystones, qualitySourceNodes, catalogAvailable: true };
 }
 
 /**
@@ -358,7 +469,10 @@ export function resolveAllocatedPassiveNames(
     }
     seenIds.add(nodeId);
     const meta = catalog.get(nodeId);
-    if (meta === undefined) {
+    if (
+      meta === undefined ||
+      (meta.kind !== "ascendancy_notable" && meta.kind !== "keystone" && meta.kind !== "notable")
+    ) {
       continue;
     }
     const ovRaw = ownValue(options.overrides, String(nodeId));
@@ -373,229 +487,4 @@ export function resolveAllocatedPassiveNames(
     );
   }
   return out;
-}
-
-function normalizeGemNameKey(raw: string): string {
-  return raw.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function buildSkillLookup(
-  gems: readonly ParsedGemLuaEntry[],
-  skills: readonly ParsedSkillQualityEntry[],
-): {
-  readonly bySkillId: ReadonlyMap<string, ParsedSkillQualityEntry>;
-  readonly byGemId: ReadonlyMap<string, ParsedSkillQualityEntry>;
-  readonly byName: ReadonlyMap<string, ParsedSkillQualityEntry>;
-} {
-  const bySkillId = new Map<string, ParsedSkillQualityEntry>();
-  const byName = new Map<string, ParsedSkillQualityEntry>();
-  for (const sk of skills) {
-    bySkillId.set(sk.skillId.toLowerCase(), sk);
-    if (!sk.support && !sk.hidden) {
-      const nk = normalizeGemNameKey(sk.name);
-      if (nk.length > 0 && !byName.has(nk)) {
-        byName.set(nk, sk);
-      }
-      if (sk.baseTypeName !== undefined) {
-        const bk = normalizeGemNameKey(sk.baseTypeName);
-        if (bk.length > 0 && !byName.has(bk)) {
-          byName.set(bk, sk);
-        }
-      }
-    }
-  }
-  const byGemId = new Map<string, ParsedSkillQualityEntry>();
-  for (const g of gems) {
-    if (g.isSupport) {
-      continue;
-    }
-    const sk = bySkillId.get(g.grantedEffectId.toLowerCase());
-    if (sk !== undefined) {
-      byGemId.set(g.gemId.toLowerCase(), sk);
-      const nk = normalizeGemNameKey(g.name);
-      if (nk.length > 0 && !byName.has(nk)) {
-        byName.set(nk, sk);
-      }
-    }
-  }
-  return { bySkillId, byGemId, byName };
-}
-
-function collectExternalQualitySources(
-  notables: readonly AllocatedTreeNotableEntry[] | undefined,
-): readonly string[] {
-  if (notables === undefined || notables.length === 0) {
-    return [];
-  }
-  const out: string[] = [];
-  for (const node of notables) {
-    const matchingStats = node.stats.filter((s) => QUALITY_MOD_RE.test(s));
-    if (matchingStats.length === 0) {
-      continue;
-    }
-    const prefix = node.ascendancyName ? `${node.ascendancyName}: ${node.name}` : node.name;
-    out.push(`${prefix} — ${matchingStats.join("; ")}`);
-  }
-  return out;
-}
-
-function buildQualitySourceNote(externalSources: readonly string[]): string {
-  const base =
-    "inherentQualityStats 仅反映该主动技能宝石自身的固有品质效果（来自 PoB2 Data/Skills/*.lua），不包含升华、装备或符文赋予的外部品质加成。";
-  if (externalSources.length === 0) {
-    return base;
-  }
-  return `${base} 当前构筑已点升华中存在外部品质加成来源（见 externalQualitySources），请勿将其误判为该技能固有品质属性。`;
-}
-
-/**
- * Resolve active/main skill base properties and inherent quality effect text from PoB2
- * `Data/Gems.lua` + `Data/Skills/*.lua`, prioritizing the main socket group first and clearly
- * separating inherent gem quality effects from ascendancy/external quality bonuses.
- */
-export function resolveActiveSkillDetails(
-  options: ResolveActiveSkillsOptions,
-): readonly ActiveSkillDetail[] {
-  let source = options.gemLuaSource;
-  if (source === undefined) {
-    const engineDir = options.engineDir?.trim();
-    if (!engineDir && !options.gemsLuaPath && !options.skillsDir) {
-      return [];
-    }
-    try {
-      const store = getGameDataStore({
-        engineDir,
-        gemsLuaPath: options.gemsLuaPath,
-        skillsDir: options.skillsDir,
-      });
-      source = store.getGemLuaSource();
-    } catch {
-      return [];
-    }
-  }
-  if (source.skills.length === 0) {
-    return [];
-  }
-
-  const lookup = buildSkillLookup(source.gems, source.skills);
-  const gemsDict = options.gemsZh ?? loadL10nDict("gems", options);
-  const externalQualitySources = collectExternalQualitySources(options.allocatedAscendancyNotables);
-  const qualitySourceNote = buildQualitySourceNote(externalQualitySources);
-
-  // Order groups so the mainSocketGroup comes first, followed by remaining enabled groups.
-  const orderedIndices: number[] = [];
-  if (options.mainSocketGroup >= 1 && options.mainSocketGroup <= options.groups.length) {
-    orderedIndices.push(options.mainSocketGroup - 1);
-  }
-  for (let i = 0; i < options.groups.length; i += 1) {
-    if (i !== options.mainSocketGroup - 1) {
-      orderedIndices.push(i);
-    }
-  }
-
-  const details: ActiveSkillDetail[] = [];
-  const seenSkillKeys = new Set<string>();
-
-  for (const gi of orderedIndices) {
-    const grp = options.groups[gi];
-    if (grp === undefined || grp.enabled === false) {
-      continue;
-    }
-    const isMainGroup = gi + 1 === options.mainSocketGroup;
-    const rawGems = readRecordArray(grp, "gems");
-    const gems = rawGems.length > 0 ? rawGems : readRecordArray(grp, "gemList");
-
-    for (let ji = 0; ji < gems.length; ji += 1) {
-      const gem = gems[ji];
-      if (
-        gem === undefined ||
-        gem.enabled === false ||
-        gem.support === true ||
-        gem.isSupport === true
-      ) {
-        continue;
-      }
-      const name = (readStringOr(gem, "name") || readStringOr(gem, "nameSpec")).trim();
-      const skillId = readStringOr(gem, "skillId").trim();
-      const gemId = readStringOr(gem, "gemId").trim();
-      if (name.length === 0 && skillId.length === 0) {
-        continue;
-      }
-
-      const matched =
-        (skillId.length > 0 ? lookup.bySkillId.get(skillId.toLowerCase()) : undefined) ??
-        (gemId.length > 0 ? lookup.byGemId.get(gemId.toLowerCase()) : undefined) ??
-        lookup.byName.get(normalizeGemNameKey(name));
-      if (matched === undefined || matched.support) {
-        continue;
-      }
-
-      const dedupeKey = `${gi + 1}:${matched.skillId}`;
-      if (seenSkillKeys.has(dedupeKey)) {
-        continue;
-      }
-      seenSkillKeys.add(dedupeKey);
-
-      const level = Math.max(0, readInteger(gem, "level", 1));
-      const gemQuality = Math.max(0, readInteger(gem, "quality", 0));
-      const lvlStats = matched.levels?.[level] ?? matched.levels?.[1];
-
-      const inherentQualityStats: SkillInherentQualityStat[] = [];
-      for (const q of matched.qualityStats) {
-        if (q.stat.startsWith("dummy_")) {
-          continue;
-        }
-        inherentQualityStats.push({
-          stat: q.stat,
-          label: formatQualityStatLabel(q.stat, q.valuePerQuality),
-          valuePerQuality: q.valuePerQuality,
-          totalAtGemQuality: roundTo(gemQuality * q.valuePerQuality, 2),
-          isAltQuality: q.isAltQuality,
-          source: "skill_inherent_quality",
-        });
-      }
-
-      const displayName = name.length > 0 ? name : matched.name;
-      const rawNameZh = readStringOr(gem, "nameZh").trim();
-      const nameZh =
-        (rawNameZh.length > 0 && rawNameZh !== displayName ? rawNameZh : undefined) ??
-        translateIfDifferent(displayName, gemsDict);
-
-      const critChance = lvlStats?.critChance ?? matched.critChance;
-      const attackSpeedMultiplier =
-        lvlStats?.attackSpeedMultiplier ?? matched.attackSpeedMultiplier;
-      const baseMultiplier = lvlStats?.baseMultiplier ?? matched.baseMultiplier;
-      const manaCost = lvlStats?.manaCost ?? matched.manaCost;
-      const spiritReservation = lvlStats?.spiritReservation ?? matched.spiritReservation;
-      const cooldown = lvlStats?.cooldown ?? matched.cooldown;
-
-      details.push({
-        groupIndex: gi + 1,
-        gemIndex: ji + 1,
-        isMainGroup,
-        name: displayName,
-        ...(nameZh !== undefined ? { nameZh } : {}),
-        ...(matched.skillId.length > 0 ? { skillId: matched.skillId } : {}),
-        ...(gemId.length > 0 ? { gemId } : {}),
-        level,
-        gemQuality,
-        ...(matched.description !== undefined ? { description: matched.description } : {}),
-        ...(matched.castTime !== undefined ? { castTime: matched.castTime } : {}),
-        ...(critChance !== undefined ? { critChance } : {}),
-        ...(attackSpeedMultiplier !== undefined ? { attackSpeedMultiplier } : {}),
-        ...(baseMultiplier !== undefined ? { baseMultiplier } : {}),
-        ...(manaCost !== undefined ? { manaCost } : {}),
-        ...(spiritReservation !== undefined ? { spiritReservation } : {}),
-        ...(cooldown !== undefined ? { cooldown } : {}),
-        ...(matched.skillTypes !== undefined && matched.skillTypes.length > 0
-          ? { skillTypes: matched.skillTypes }
-          : {}),
-        inherentQualityStats,
-        qualitySourceNote,
-        ...(externalQualitySources.length > 0 ? { externalQualitySources } : {}),
-      });
-    }
-  }
-
-  return details;
 }

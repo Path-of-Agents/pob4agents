@@ -15,6 +15,7 @@ import type {
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
+import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import {
   attachVersionStamp,
@@ -299,10 +300,24 @@ export async function runDeepAudit(
     skillGroups,
     { liveProbe: options.liveManaProbe, mainSocketGroup },
   );
+  let useAltGemQualityStats = false;
+  try {
+    useAltGemQualityStats =
+      resolveUseAltGemQualityFromPayloads({
+        skillsPayload,
+        treePayload,
+        engineDir: resolvedEngineDir,
+        treeVersion: treeVer || undefined,
+        lang: options.lang,
+      }) ?? false;
+  } catch {
+    useAltGemQualityStats = false;
+  }
   const qualityBreakpoints = detectQualityBreakpoints(skillGroups, {
     engineDir: resolvedEngineDir,
     qualityRules: options.qualityRules,
     extraRules: options.extraQualityRules,
+    useAltGemQualityStats,
   });
   const incursionLimbs = await auditIncursionLimbs(worker, itemsPayload, statsPayload, {
     evaluateCowDehydration: options.evaluateLimbDehydration,

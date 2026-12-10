@@ -255,17 +255,40 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
     : [];
   if (activeDetails.length > 0) {
     lines.push("#### Active Skill Inherent Properties & Quality");
+    const externalQualitySet = new Set<string>();
+    for (const det of activeDetails) {
+      if (isUnknownArray(det.externalQualitySources)) {
+        for (const src of det.externalQualitySources) {
+          if (typeof src === "string" && src.trim().length > 0) {
+            externalQualitySet.add(src.trim());
+          }
+        }
+      }
+    }
     for (const det of activeDetails.slice(0, 6)) {
       const nm = pickLocalizedField(det, ["nameZh"], ["name"], lang, "Skill");
+      const gemQ = readNumberOr(det, "gemQuality", 0);
+      const effQ = typeof det.effectiveQuality === "number" ? det.effectiveQuality : undefined;
+      const qualText = effQ !== undefined && effQ !== gemQ ? `Q${gemQ} (eff Q${effQ})` : `Q${gemQ}`;
       const qStats = isUnknownArray(det.inherentQualityStats)
         ? det.inherentQualityStats
             .filter((q): q is Record<string, unknown> => isRecord(q))
             .map((q) => readStringOr(q, "label").trim())
             .filter((l) => l.length > 0)
         : [];
+      const activeAltStats = isUnknownArray(det.gemlingAltQualityStats)
+        ? det.gemlingAltQualityStats
+            .filter((q): q is Record<string, unknown> => isRecord(q) && q.active === true)
+            .map((q) => readStringOr(q, "label").trim())
+            .filter((l) => l.length > 0)
+        : [];
       const qPart = qStats.length > 0 ? ` | inherent Q: ${qStats.join("; ")}` : "";
+      const altPart =
+        activeAltStats.length > 0
+          ? ` | gemling alt Q (Advanced Thaumaturgy): ${activeAltStats.join("; ")}`
+          : "";
       lines.push(
-        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/Q${readNumberOr(det, "gemQuality", 0)})${qPart}`,
+        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/${qualText})${qPart}${altPart}`,
       );
     }
     if (activeDetails.length > 6) {
@@ -275,6 +298,12 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
           ? `- … 其余 ${omitted} 条主动技能详情已省略，请用 \`--json\` 查看完整列表。`
           : `- ... ${omitted} more active skill detail(s) omitted; use \`--json\` to view all.`,
       );
+    }
+    if (externalQualitySet.size > 0) {
+      lines.push("#### External Quality Sources");
+      for (const src of externalQualitySet) {
+        lines.push(`- ${src}`);
+      }
     }
   }
   return emitCommandOutput(ctx, res, lines.join("\n"));

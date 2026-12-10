@@ -28,8 +28,8 @@
   "files": [
     {
       "file": "lua/agent_probes.lua",
-      "bytes": 15581,
-      "sha256": "b9bf7c609a7fe2592a261861b16946241947883e98ab016e8fb63331c29b1063"
+      "bytes": 19132,
+      "sha256": "9e7e057b4bebff11e235da1eee60510e26dff1c98600f35cd4a06af94756c7a6"
     },
     {
       "file": "lua/cow_derived_cache.lua",

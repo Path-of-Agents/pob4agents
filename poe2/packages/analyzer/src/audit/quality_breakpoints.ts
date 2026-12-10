@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readStringOr } from "@pob4agents/core";
 import { type GemQualityRuleRecord, getGameDataStore } from "@pob4agents/importers";
+import { BridgeListSkillsGemMetaSchema } from "@pob4agents/schema";
 import { readFiniteNumber, readInteger, readRecordArray } from "../worker_adapter.js";
 
 // ============================================================================
@@ -11,116 +12,146 @@ export interface QualityBreakpointRule {
   readonly gemPattern: string;
   readonly exactGemName?: string | undefined;
   readonly grantedEffectId?: string | undefined;
+  readonly grantedEffectIds?: readonly string[] | undefined;
   readonly statId?: string | undefined;
   readonly statLabel: string;
   readonly valuePerQuality: number;
+  readonly isAltQuality?: boolean | undefined;
   readonly source?: "worker" | "engine_lua" | "extra" | "builtin" | undefined;
 }
 
+const GEMLING_ALT_LABEL_SUFFIX = " [Gemling: Advanced Thaumaturgy]";
+
+function formatBreakpointLabel(statLabel: string, isAltQuality: boolean): string {
+  if (!isAltQuality) {
+    return statLabel;
+  }
+  return statLabel.includes("Advanced Thaumaturgy")
+    ? statLabel
+    : `${statLabel}${GEMLING_ALT_LABEL_SUFFIX}`;
+}
+
+/**
+ * Offline-only fallback table containing ONLY verified PoE2 0.5.5 regular inherent `qualityStats`
+ * fractional rules (zero Gemling Legionnaire `altQualityStats` such as Spark +0.2 proj or
+ * Galvanic Shards / Explosive Shot +0.1 crossbow bolts). Never used when `engine_lua` rules load.
+ */
 export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
-  { gemPattern: "spark", statLabel: "+1 Projectile", valuePerQuality: 0.2, source: "builtin" },
-  { gemPattern: "arc", statLabel: "+1 Chain", valuePerQuality: 0.1, source: "builtin" },
   {
-    gemPattern: "lightning arrow",
-    statLabel: "+1 Additional Beam",
+    gemPattern: "arc",
+    exactGemName: "Arc",
+    statId: "number_of_chains",
+    statLabel: "+1 Chain",
     valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
   {
     gemPattern: "galvanic shards",
-    statLabel: "+1 Bolt Loaded",
+    exactGemName: "Galvanic Shards",
+    statId: "base_number_of_projectiles",
+    statLabel: "+1 Projectile",
     valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "explosive shot",
-    statLabel: "+1 Bolt Loaded",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "tempest flurry",
-    statLabel: "+1 Max Combo Stage",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "ice strike",
-    statLabel: "+1% Base Crit / Shatter Step",
-    valuePerQuality: 0.05,
-    source: "builtin",
-  },
-  {
-    gemPattern: "bonestorm",
-    statLabel: "+1 Bone Projectile",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "ember fusillade",
-    statLabel: "+1 Ember Projectile",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "ball lightning",
-    statLabel: "+1 Additional Projectile",
-    valuePerQuality: 0.05,
-    source: "builtin",
-  },
-  {
-    gemPattern: "eye of winter",
-    statLabel: "+1 Final Shard",
-    valuePerQuality: 0.1,
-    source: "builtin",
-  },
-  {
-    gemPattern: "raise zombie",
-    statLabel: "+1 Maximum Zombie",
-    valuePerQuality: 0.05,
+    isAltQuality: false,
     source: "builtin",
   },
   {
     gemPattern: "raging spirits",
+    exactGemName: "Raging Spirits",
+    statId: "base_number_of_raging_spirits_allowed",
     statLabel: "+1 Maximum Raging Spirit",
     valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "skeletal",
-    statLabel: "-1% Spirit Reservation Step",
-    valuePerQuality: 0.5,
+    gemPattern: "herald of thunder",
+    exactGemName: "Herald of Thunder",
+    statId: "herald_of_thunder_storm_max_hits",
+    statLabel: "+1 Max Storm Hit",
+    valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "herald of",
-    statLabel: "+1 Integer Secondary Target/Step",
+    gemPattern: "arctic armour",
+    exactGemName: "Arctic Armour",
+    statId: "maximum_number_of_arctic_armour_stationary_stacks",
+    statLabel: "+1 Maximum Stationary Stack",
     valuePerQuality: 0.05,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "tempest flurry",
+    exactGemName: "Tempest Flurry",
+    statId: "melee_range_+",
+    statLabel: "+1 Melee Range (per 5% Q)",
+    valuePerQuality: 0.2,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "ball lightning",
+    exactGemName: "Ball Lightning",
+    statId: "active_skill_base_area_of_effect_radius",
+    statLabel: "+1 Base Area of Effect Radius (per 5% Q)",
+    valuePerQuality: 0.2,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "herald of ice",
+    exactGemName: "Herald of Ice",
+    statId: "active_skill_base_area_of_effect_radius",
+    statLabel: "+1 Base Area of Effect Radius (per 5% Q)",
+    valuePerQuality: 0.2,
+    isAltQuality: false,
     source: "builtin",
   },
   {
     gemPattern: "comet",
-    statLabel: "+1% Base Crit / Meteor Step",
-    valuePerQuality: 0.1,
+    exactGemName: "Comet",
+    statId: "base_spell_%_chance_to_echo",
+    statLabel: "+1% Spell Echo Chance (per 2% Q)",
+    valuePerQuality: 0.5,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "frost wall",
-    statLabel: "+1 Ice Crystal Segment",
-    valuePerQuality: 0.1,
+    gemPattern: "bonestorm",
+    exactGemName: "Bonestorm",
+    statId: "active_skill_cast_speed_+%_final",
+    statLabel: "+1% More Cast Speed (per 2% Q)",
+    valuePerQuality: 0.5,
+    isAltQuality: false,
     source: "builtin",
   },
   {
-    gemPattern: "flameblast",
-    statLabel: "+1 Maximum Stage",
+    gemPattern: "ember fusillade",
+    exactGemName: "Ember Fusillade",
+    statId: "ember_fusillade_damage_+%_final_per_ember_fired",
+    statLabel: "+1% More Damage per Ember (per 10% Q)",
     valuePerQuality: 0.1,
+    isAltQuality: false,
     source: "builtin",
   },
-  { gemPattern: "chain", statLabel: "+1 Chain", valuePerQuality: 0.05, source: "builtin" },
   {
-    gemPattern: "scattershot",
-    statLabel: "+1 Projectile Threshold",
-    valuePerQuality: 0.05,
+    gemPattern: "temporal chains",
+    exactGemName: "Temporal Chains",
+    statId: "curse_effect_+%",
+    statLabel: "+1% Curse Effect (per 2% Q)",
+    valuePerQuality: 0.5,
+    isAltQuality: false,
+    source: "builtin",
+  },
+  {
+    gemPattern: "barrage",
+    exactGemName: "Barrage",
+    statId: "empower_barrage_damage_-%_final_with_repeated_projectiles",
+    statLabel: "-1% Less Damage with Repeated Projectiles (per 4% Q)",
+    valuePerQuality: -0.25,
+    isAltQuality: false,
     source: "builtin",
   },
 ];
@@ -131,9 +162,12 @@ export interface QualityBreakpointJump {
   readonly gemName: string;
   readonly groupIndex: number;
   readonly currentQuality: number;
+  readonly effectiveQuality?: number | undefined;
   readonly statLabel: string;
   readonly statId?: string | undefined;
   readonly valuePerQuality: number;
+  readonly isAltQuality?: boolean | undefined;
+  readonly qualitySource?: "skill_inherent_quality" | "ascendancy_gemling_alt_quality" | undefined;
   readonly currentFloorValue: number;
   readonly jumps: ReadonlyArray<{
     readonly targetQuality: number;
@@ -157,6 +191,7 @@ export interface DetectQualityBreakpointsOptions {
   readonly extraRules?: readonly QualityBreakpointRule[] | undefined;
   readonly engineDir?: string | undefined;
   readonly targetTiers?: readonly number[] | undefined;
+  readonly useAltGemQualityStats?: boolean | undefined;
 }
 
 function normalizeGemLookupKey(raw: string): string {
@@ -187,9 +222,13 @@ export function qualityRulesFromGemRecords(
       gemPattern: rec.gemName.toLowerCase(),
       exactGemName: rec.gemName,
       grantedEffectId: rec.grantedEffectId,
+      ...(rec.gemGrantedEffectIds !== undefined && rec.gemGrantedEffectIds.length > 0
+        ? { grantedEffectIds: rec.gemGrantedEffectIds }
+        : {}),
       statId: rec.stat,
-      statLabel: rec.statLabel || rec.stat,
+      statLabel: formatBreakpointLabel(rec.statLabel || rec.stat, rec.isAltQuality),
       valuePerQuality: rec.valuePerQuality,
+      isAltQuality: rec.isAltQuality,
       source: "engine_lua",
     });
   }
@@ -211,8 +250,19 @@ function buildDynamicRuleIndex(rules: readonly QualityBreakpointRule[]): Dynamic
     if (!isFractionalBreakpointValue(rule.valuePerQuality)) {
       continue;
     }
+    const effectKeys = new Set<string>();
     if (rule.grantedEffectId !== undefined && rule.grantedEffectId.trim().length > 0) {
-      const ek = rule.grantedEffectId.trim().toLowerCase();
+      effectKeys.add(rule.grantedEffectId.trim().toLowerCase());
+    }
+    if (rule.grantedEffectIds !== undefined) {
+      for (const eid of rule.grantedEffectIds) {
+        const trimmed = eid.trim().toLowerCase();
+        if (trimmed.length > 0) {
+          effectKeys.add(trimmed);
+        }
+      }
+    }
+    for (const ek of effectKeys) {
       const arr = byEffectId.get(ek) ?? [];
       arr.push(rule);
       byEffectId.set(ek, arr);
@@ -234,26 +284,115 @@ function resolveDynamicRulesForGem(
   skillId: string,
   index: DynamicRuleIndex,
 ): readonly QualityBreakpointRule[] {
+  const combined: QualityBreakpointRule[] = [];
+  const seen = new Set<string>();
+  const pushRule = (rule: QualityBreakpointRule): void => {
+    const key = `${rule.statId ?? rule.statLabel.toLowerCase()}:${rule.valuePerQuality}:${rule.isAltQuality === true ? "alt" : "std"}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    combined.push(rule);
+  };
+
+  // Multi-effect gems index all sub-effect rules under every gemGrantedEffectId, so an
+  // effectId hit is authoritative and does not bleed unrelated same-name rules from byExactName.
   const effKey = skillId.trim().toLowerCase();
   if (effKey.length > 0) {
-    const byEff = index.byEffectId.get(effKey);
-    if (byEff !== undefined && byEff.length > 0) {
-      return byEff;
+    for (const r of index.byEffectId.get(effKey) ?? []) {
+      pushRule(r);
+    }
+    if (combined.length > 0) {
+      return combined;
     }
   }
   const normName = normalizeGemLookupKey(gemName);
-  const byName = index.byExactName.get(normName);
-  if (byName !== undefined && byName.length > 0) {
-    return byName;
+  for (const r of index.byExactName.get(normName) ?? []) {
+    pushRule(r);
   }
+  if (combined.length > 0) {
+    return combined;
+  }
+
   const lowName = gemName.toLowerCase();
-  const matched: QualityBreakpointRule[] = [];
   for (const rule of index.patternRules) {
     if (lowName.includes(rule.gemPattern.toLowerCase())) {
-      matched.push(rule);
+      pushRule(rule);
     }
   }
-  return matched;
+  return combined;
+}
+
+interface MatchedQualitySpec {
+  readonly statId?: string | undefined;
+  readonly statLabel: string;
+  readonly valuePerQuality: number;
+  readonly isAltQuality: boolean;
+}
+
+function evaluateBreakpointSpec(
+  gemName: string,
+  groupIndex: number,
+  currentQuality: number,
+  effectiveQuality: number,
+  spec: MatchedQualitySpec,
+  tiers: readonly number[],
+): QualityBreakpointJump | null {
+  if (!isFractionalBreakpointValue(spec.valuePerQuality)) {
+    return null;
+  }
+  const absPerQ = Math.abs(spec.valuePerQuality);
+  const sign = spec.valuePerQuality < 0 ? -1 : 1;
+  const externalBonus = effectiveQuality - currentQuality;
+  const curMag = Math.floor(effectiveQuality * absPerQ + 1e-9);
+  const curFloor = sign * curMag;
+  const jumps: Array<{
+    readonly targetQuality: number;
+    readonly nextFloorValue: number;
+    readonly gain: number;
+    readonly qualityNeeded: number;
+  }> = [];
+  for (const targetQ of tiers) {
+    if (targetQ <= currentQuality) {
+      continue;
+    }
+    const targetEffQ = Math.max(0, targetQ + externalBonus);
+    const nextMag = Math.floor(targetEffQ * absPerQ + 1e-9);
+    if (nextMag > curMag) {
+      jumps.push({
+        targetQuality: targetQ,
+        nextFloorValue: sign * nextMag,
+        gain: nextMag - curMag,
+        qualityNeeded: targetQ - currentQuality,
+      });
+    }
+  }
+  if (jumps.length === 0) {
+    return null;
+  }
+  const nextEffQ = Math.ceil((curMag + 1 - 1e-9) / absPerQ);
+  const nextGemQ = Math.max(currentQuality + 1, nextEffQ - externalBonus);
+  return {
+    gemName,
+    groupIndex,
+    currentQuality,
+    ...(effectiveQuality !== currentQuality ? { effectiveQuality } : {}),
+    statLabel: spec.statLabel,
+    ...(spec.statId !== undefined ? { statId: spec.statId } : {}),
+    valuePerQuality: spec.valuePerQuality,
+    ...(spec.isAltQuality
+      ? {
+          isAltQuality: true,
+          qualitySource: "ascendancy_gemling_alt_quality" as const,
+        }
+      : {
+          isAltQuality: false,
+          qualitySource: "skill_inherent_quality" as const,
+        }),
+    currentFloorValue: curFloor,
+    jumps,
+    nextExactBreakpointQuality: Number.isFinite(nextGemQ) && nextGemQ <= 30 ? nextGemQ : null,
+  };
 }
 
 export function detectQualityBreakpoints(
@@ -261,17 +400,21 @@ export function detectQualityBreakpoints(
   options: DetectQualityBreakpointsOptions = {},
 ): QualityBreakpointsAudit {
   const tiers = options.targetTiers ?? QUALITY_TARGET_TIERS;
+  const includeAltQuality = options.useAltGemQualityStats === true;
 
   let dynamicRules: readonly QualityBreakpointRule[] = [];
   let catalogSource: QualityBreakpointsAudit["catalogSource"] = "builtin_fallback";
 
   if (options.qualityRules !== undefined && options.qualityRules.length > 0) {
-    dynamicRules = options.qualityRules;
+    dynamicRules = options.qualityRules.filter((r) => includeAltQuality || r.isAltQuality !== true);
     catalogSource = "injected_dynamic";
   } else if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
     try {
       const store = getGameDataStore({ engineDir: options.engineDir });
-      const luaRecords = store.getGemQualityRules({ integerBreakpointsOnly: true });
+      const luaRecords = store.getGemQualityRules({
+        integerBreakpointsOnly: true,
+        includeAltQuality,
+      });
       const converted = qualityRulesFromGemRecords(luaRecords);
       if (converted.length > 0) {
         dynamicRules = converted;
@@ -283,7 +426,18 @@ export function detectQualityBreakpoints(
   }
 
   const dynamicIndex = buildDynamicRuleIndex(dynamicRules);
-  const fallbackRules = [...(options.extraRules ?? []), ...BUILTIN_INTEGER_QUALITY_RULES];
+  const filteredExtraRules = (options.extraRules ?? []).filter(
+    (r) => includeAltQuality || r.isAltQuality !== true,
+  );
+  const extraRulesIndex = buildDynamicRuleIndex(filteredExtraRules);
+  // NEVER fall back to BUILTIN_INTEGER_QUALITY_RULES when authoritative engine_lua (or injected)
+  // dynamic rules are loaded — otherwise non-breakpoint skills (e.g. non-Gemling Spark) would get
+  // false breakpoint jumps from static fallback patterns. Keep caller extraRules indexed separately
+  // so builtin exact names never shadow caller overrides.
+  const builtinFallbackIndex =
+    catalogSource === "builtin_fallback"
+      ? buildDynamicRuleIndex(BUILTIN_INTEGER_QUALITY_RULES)
+      : null;
   const breakpoints: QualityBreakpointJump[] = [];
   let gemsInspected = 0;
 
@@ -312,18 +466,26 @@ export function detectQualityBreakpoints(
         readStringOr(gem, "gemId")
       ).trim();
       const currentQuality = Math.max(0, readInteger(gem, "quality", 0));
+      const gemBridgeMeta = BridgeListSkillsGemMetaSchema.safeParse(gem);
+      const effectiveQuality =
+        gemBridgeMeta.success && gemBridgeMeta.data.effectiveQuality !== undefined
+          ? gemBridgeMeta.data.effectiveQuality
+          : currentQuality;
 
       const workerStats = readRecordArray(gem, "qualityStats");
-      const matchedSpecs: Array<{
-        statId?: string | undefined;
-        statLabel: string;
-        valuePerQuality: number;
-      }> = [];
+      const matchedSpecs: MatchedQualitySpec[] = [];
 
       for (const qs of workerStats) {
         const perQ = readFiniteNumber(qs, "perQuality", readFiniteNumber(qs, "valuePerQuality", 0));
         const rawStatId = readStringOr(qs, "statId") || readStringOr(qs, "stat");
-        const label = readStringOr(qs, "label") || rawStatId || "Quality Stat";
+        const isAlt = qs.isAltQuality === true;
+        if (isAlt && !includeAltQuality) {
+          continue;
+        }
+        const label = formatBreakpointLabel(
+          readStringOr(qs, "label") || rawStatId || "Quality Stat",
+          isAlt,
+        );
         if (rawStatId.startsWith("dummy_")) {
           continue;
         }
@@ -332,82 +494,52 @@ export function detectQualityBreakpoints(
             ...(rawStatId.length > 0 ? { statId: rawStatId } : {}),
             statLabel: label,
             valuePerQuality: perQ,
+            isAltQuality: isAlt,
           });
         }
       }
 
-      if (matchedSpecs.length === 0 && dynamicRules.length > 0) {
-        for (const rule of resolveDynamicRulesForGem(gemName, skillId, dynamicIndex)) {
+      const pushResolvedRules = (rules: readonly QualityBreakpointRule[]): void => {
+        for (const rule of rules) {
+          const isAlt = rule.isAltQuality === true;
           matchedSpecs.push({
             ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
-            statLabel: rule.statLabel,
+            statLabel: formatBreakpointLabel(rule.statLabel, isAlt),
             valuePerQuality: rule.valuePerQuality,
+            isAltQuality: isAlt,
           });
+        }
+      };
+
+      if (matchedSpecs.length === 0) {
+        if (dynamicRules.length > 0) {
+          pushResolvedRules(resolveDynamicRulesForGem(gemName, skillId, dynamicIndex));
+        } else if (builtinFallbackIndex !== null) {
+          pushResolvedRules(resolveDynamicRulesForGem(gemName, skillId, builtinFallbackIndex));
         }
       }
 
-      if (matchedSpecs.length === 0) {
-        const low = gemName.toLowerCase();
-        for (const rule of fallbackRules) {
-          if (
-            isFractionalBreakpointValue(rule.valuePerQuality) &&
-            low.includes(rule.gemPattern.toLowerCase())
-          ) {
-            matchedSpecs.push({
-              ...(rule.statId !== undefined ? { statId: rule.statId } : {}),
-              statLabel: rule.statLabel,
-              valuePerQuality: rule.valuePerQuality,
-            });
-          }
-        }
+      if (filteredExtraRules.length > 0) {
+        pushResolvedRules(resolveDynamicRulesForGem(gemName, skillId, extraRulesIndex));
       }
 
       const seenSpec = new Set<string>();
       for (const spec of matchedSpecs) {
-        const dedupeKey = `${spec.statId ?? spec.statLabel.toLowerCase()}:${spec.valuePerQuality}`;
+        const dedupeKey = `${spec.statId ?? spec.statLabel.toLowerCase()}:${spec.valuePerQuality}:${spec.isAltQuality ? "alt" : "std"}`;
         if (seenSpec.has(dedupeKey)) {
           continue;
         }
         seenSpec.add(dedupeKey);
-
-        const absPerQ = Math.abs(spec.valuePerQuality);
-        const sign = spec.valuePerQuality < 0 ? -1 : 1;
-        const curMag = Math.floor(currentQuality * absPerQ + 1e-9);
-        const curFloor = sign * curMag;
-        const jumps: Array<{
-          readonly targetQuality: number;
-          readonly nextFloorValue: number;
-          readonly gain: number;
-          readonly qualityNeeded: number;
-        }> = [];
-        for (const targetQ of tiers) {
-          if (targetQ <= currentQuality) {
-            continue;
-          }
-          const nextMag = Math.floor(targetQ * absPerQ + 1e-9);
-          if (nextMag > curMag) {
-            jumps.push({
-              targetQuality: targetQ,
-              nextFloorValue: sign * nextMag,
-              gain: nextMag - curMag,
-              qualityNeeded: targetQ - currentQuality,
-            });
-          }
-        }
-        const nextExactQ = Math.ceil((curMag + 1 - 1e-9) / absPerQ);
-        if (jumps.length > 0) {
-          breakpoints.push({
-            gemName,
-            groupIndex: gi + 1,
-            currentQuality,
-            statLabel: spec.statLabel,
-            ...(spec.statId !== undefined ? { statId: spec.statId } : {}),
-            valuePerQuality: spec.valuePerQuality,
-            currentFloorValue: curFloor,
-            jumps,
-            nextExactBreakpointQuality:
-              Number.isFinite(nextExactQ) && nextExactQ <= 30 ? nextExactQ : null,
-          });
+        const jump = evaluateBreakpointSpec(
+          gemName,
+          gi + 1,
+          currentQuality,
+          effectiveQuality,
+          spec,
+          tiers,
+        );
+        if (jump !== null) {
+          breakpoints.push(jump);
         }
       }
     }
@@ -418,8 +550,8 @@ export function detectQualityBreakpoints(
     breakpoints,
     catalogRuleCount:
       dynamicRules.length > 0
-        ? dynamicRules.length + (options.extraRules?.length ?? 0)
-        : fallbackRules.length,
+        ? dynamicRules.length + filteredExtraRules.length
+        : filteredExtraRules.length + BUILTIN_INTEGER_QUALITY_RULES.length,
     dynamicRuleCount: dynamicRules.length,
     catalogSource,
   };

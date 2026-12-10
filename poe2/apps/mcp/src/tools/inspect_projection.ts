@@ -22,6 +22,7 @@ const COMPACT_GEM_KEYS = [
   "skillId",
   "level",
   "quality",
+  "effectiveQuality",
   "enabled",
   "support",
   "isSupport",
@@ -279,6 +280,7 @@ function projectSkillsView(
   }
 
   // Step 6: trim secondary activeSkillDetails notes / non-main entries only as last resort.
+  // Never strip `active`, `source`, or `totalAtEffectiveQuality` markers from quality stat entries.
   if (Array.isArray(candidate.activeSkillDetails)) {
     let details: unknown[] = candidate.activeSkillDetails.map((entry) => {
       if (!isRecord(entry)) return entry;

@@ -435,20 +435,29 @@ export class GameDataStore {
       for (const f of files) {
         const parsed = parseSkillQualityStatsLuaText(fs.readFileSync(path.join(dir, f), "utf8"));
         for (const entry of parsed) {
-          if (entry.qualityStats.length > 0) {
+          if (entry.qualityStats.length > 0 || entry.altQualityStats.length > 0) {
             hasQualityStats = true;
           }
           const existing = skillsById.get(entry.skillId);
           if (existing === undefined) {
             skillsById.set(entry.skillId, entry);
-          } else if (existing.qualityStats.length === 0 && entry.qualityStats.length > 0) {
-            skillsById.set(entry.skillId, {
-              ...entry,
-              ...(existing.baseTypeName !== undefined && entry.baseTypeName === undefined
-                ? { baseTypeName: existing.baseTypeName }
-                : {}),
-              ...(existing.fromItem === true && entry.fromItem !== true ? { fromItem: true } : {}),
-            });
+          } else {
+            const needsQ = existing.qualityStats.length === 0 && entry.qualityStats.length > 0;
+            const needsAlt =
+              existing.altQualityStats.length === 0 && entry.altQualityStats.length > 0;
+            if (needsQ || needsAlt) {
+              skillsById.set(entry.skillId, {
+                ...(needsQ ? entry : existing),
+                qualityStats: needsQ ? entry.qualityStats : existing.qualityStats,
+                altQualityStats: needsAlt ? entry.altQualityStats : existing.altQualityStats,
+                ...(existing.baseTypeName !== undefined && entry.baseTypeName === undefined
+                  ? { baseTypeName: existing.baseTypeName }
+                  : {}),
+                ...(existing.fromItem === true || entry.fromItem === true
+                  ? { fromItem: true }
+                  : {}),
+              });
+            }
           }
         }
       }

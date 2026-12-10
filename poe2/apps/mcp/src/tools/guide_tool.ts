@@ -16,7 +16,7 @@ export type McpGuideTopic = (typeof MCP_GUIDE_TOPICS)[number];
 export const MCP_SERVER_INSTRUCTIONS = [
   "PoE2 Headless PoB2 MCP Rules (mandatory across all tools):",
   "1. Tool Truth Only: Report DPS, EHP, resists, Spirit, passives, skills, and item mods ONLY from tool outputs; never guess from memory.",
-  "2. Verbatim Guard: Never fabricate unseen gem, inherent skill quality, ascendancy, keystone, or unique text. Distinguish skill inherent quality (`inherentQualityStats`) from ascendancy/external bonuses (`externalQualitySources`). Verify via `poe2_inspect_build` (`tree`/`skills`/`items`/`sets`) or `poe2_ground`; if unmodeled after checking, mark `[PoB2未模拟]`.",
+  "2. Verbatim Guard: Never fabricate unseen gem, quality, ascendancy, keystone, or unique text. Separate `inherentQualityStats` (inherent), `gemlingAltQualityStats` (Gemling `Advanced Thaumaturgy` only; `active=true` required), and `externalQualitySources`. Verify via `poe2_inspect_build`/`poe2_ground`; mark unmodeled `[PoB2未模拟]`.",
   "3. Red-Text Two-Stage Gate: When `redTextGate.required=true` or `coreSuspects` is non-empty, STOP before optimization/commit. Present source, verbatim `lines`, and `nativeConfigHints` (existing PoB2 native toggles) and wait for explicit user confirmation. NEVER auto-fill `red_text_ack` or guess `custom_mods`.",
   "4. Non-Destructive Trials: `poe2_what_if` defaults to `commit=false` (dry-run); pass `commit=true` ONLY when saving is explicitly requested. Use `poe2_inspect_build(view='sets')` and `poe2_what_if(action='switch_set')` for multi-set builds.",
   "5. Chinese-First & PoE2 Mechanics: Reply in Chinese for Chinese prompts. Follow PoE2 rules (Spirit pool, Charms, Armour before elemental resist, two-step final conversion, Lineage/global-reservation supports 1-per-build, normal supports stack across groups, no Scouring/Alteration/Homogenising/Recombinator); never assume PoE1 or unreleased patch values. Call `poe2_get_guide` for topic details.",
@@ -28,14 +28,14 @@ export const MCP_SERVER_INSTRUCTIONS = [
  * and `poe2_diagnose_build` payloads for web clients that ignore server `instructions`.
  */
 export const MCP_COMPACT_AGENT_RULES =
-  "1.仅以工具返回真值为准，未见原文的升华/基石/技能固有品质/暗金绝不编造（区分inherentQualityStats与externalQualitySources），缺原文调poe2_inspect_build或poe2_ground；2.redTextGate.required=true时先列coreSuspects原文与nativeConfigHints停机待确认，禁自填red_text_ack/custom_mods；3.poe2_what_if默认commit=false试算；4.中文优先汇报，禁套PoE1机制，详规调poe2_get_guide。";
+  "1.仅以工具真值为准，严禁编造升华/基石/品质/暗金（严分inherentQualityStats、古灵Advanced Thaumaturgy专属gemlingAltQualityStats须查active=true、externalQualitySources），缺原文调poe2_inspect_build或poe2_ground；2.redTextGate.required=true先列coreSuspects原文与nativeConfigHints停机待确认，禁自填red_text_ack/custom_mods；3.poe2_what_if默认commit=false；4.中文优先，禁套PoE1，详规调poe2_get_guide。";
 
 const GUIDE_CORE = [
   "# PoE2 MCP 核心防幻觉与工作流总纲",
   "",
   "## 核心铁律",
   "1. **仅以工具返回真值为准**：严禁凭记忆猜测 DPS、EHP、抗性、精魂、技能倍率、天赋或装备词缀。",
-  "2. **未见原文绝不编造**：技能宝石固有品质（`inherentQualityStats`）、升华大点（`ascendancyNotables`）、基石（`keystones`）与暗金词条必须来自 `poe2_inspect_build` 或 `poe2_ground` 的实查原文；务必区分技能固有品质加成与升华/装备外部赋予的加成（`externalQualitySources`）。核实两次仍无建模则标 `[PoB2未模拟]`。",
+  "2. **未见原文绝不编造**：技能宝石固有品质（`inherentQualityStats`）、古灵使徒异质品质（`gemlingAltQualityStats`，仅升华大点 `Advanced Thaumaturgy` 解锁，必须核对 `active === true`）、升华大点（`ascendancyNotables`）、基石（`keystones`）与暗金词条必须来自 `poe2_inspect_build` 或 `poe2_ground` 的实查原文；务必区分技能固有品质、古灵异质品质与升华/天赋外部品质来源（`externalQualitySources`）。核实两次仍无建模则标 `[PoB2未模拟]`。",
   "3. **红字两段停机确认闸门**：当 `redTextGate.required=true` 或 `coreSuspects` 非空时，先完整列出红字来源、`lines` 原文与 `nativeConfigHints`（提示 PoB2 已有原生配置开关可优先勾选），停机等待用户确认后再做优化或提交；严禁自填 `red_text_ack` 或猜测 `custom_mods`。",
   "4. **变更默认非破坏性试算**：`poe2_what_if` 默认 `commit=false` 试算对比，仅在明确需要落盘保存时传 `commit=true`；切套前先用 `poe2_inspect_build(view='sets')` 查看，再用 `poe2_what_if(action='switch_set')` 试算。",
   "5. **中文汇报与 PoE2 机制边界**：中文提问默认全中文作答，严禁套用 PoE1 经验或硬写未开服版本专属数值。",
@@ -59,7 +59,7 @@ const GUIDE_AUDIT = [
   "   - 仅在用户明确回复确认后，才可传对应的 `red_text_ack` 或按用户指令调整配置。",
   "4. **升华、基石与技能品质防串台**：",
   "   - 调用 `poe2_inspect_build(view='tree')` 读取 `ascendancyNotables`、`keystones` 与 `specs` 原文。",
-  "   - 调用 `poe2_inspect_build(view='skills')` 读取 `activeSkillDetails`：分别核对 `inherentQualityStats`（技能自身品质）与 `externalQualitySources`（升华等外部加成），切勿把升华效果误说成技能固有品质。",
+  "   - 调用 `poe2_inspect_build(view='skills')` 读取 `activeSkillDetails`：分别核对 `inherentQualityStats`（技能自身常规固有品质）、`gemlingAltQualityStats`（古灵使徒 `Advanced Thaumaturgy` 专属异质品质，仅当 `active === true` 时生效，`active === false` 时 `totalAtGemQuality === 0`）与 `externalQualitySources`（升华/天赋外部品质来源）；注意 `totalAtGemQuality` 严格对应宝石自身品质，若存在外部品质加成则会额外提供 `effectiveQuality` 与 `totalAtEffectiveQuality`，切勿把古灵异质品质或外部品质加值误说成技能固有品质。",
   "5. **多套配置核验**：调用 `poe2_inspect_build(view='sets')` 查看 `itemSets`/`skillSets`/`specs`/`configSets`，用 `poe2_what_if(action='switch_set', commit=false)` 试算切套前后变化。",
 ].join("\n");
 
@@ -99,7 +99,7 @@ const GUIDE_MECHANICS = [
   "   - 存在偏斜（Deflection）、50% 基础格挡上限、护符（Charms）与双武器组天赋分配（`allocMode` 0/1/2）。",
   "   - 混沌伤害对能量护盾造成 2 倍伤害，流血与中毒无视能量护盾。",
   "3. **品质与触发机制**：",
-  "   - 技能具体品质效果必须以 `poe2_inspect_build(view='skills')` 返回的 `inherentQualityStats` 原文为准，切勿主观套用旧规则或把升华效果混为品质效果。",
+  "   - 技能具体品质效果必须以 `poe2_inspect_build(view='skills')` 返回的 `inherentQualityStats`（常规固有）与 `gemlingAltQualityStats`（古灵 `Advanced Thaumaturgy` 专属，须核对 `active === true`）原文为准；武器/护甲品质为本地 1% MORE，切勿套用到技能宝石或把升华异质品质混为技能固有品质。",
   "   - PoE2 无 PoE1 的 0.033s CoC 档位（改用元能量 Meta Energy 等机制）；遇到不确定机制先调 `poe2_ground`，不硬套未开服版本数值。",
 ].join("\n");
 

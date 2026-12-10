@@ -370,7 +370,13 @@ function formatDataItemLines(
     }
     const qualityStats = readStrArray(item, "qualityStats");
     if (qualityStats.length > 0) {
-      lines.push(`  - Quality: ${qualityStats.join("; ")}`);
+      lines.push(`  - Quality (inherent): ${qualityStats.join("; ")}`);
+    }
+    const gemlingAltQualityStats = readStrArray(item, "gemlingAltQualityStats");
+    if (gemlingAltQualityStats.length > 0) {
+      lines.push(
+        `  - Gemling Alt Quality (requires Advanced Thaumaturgy): ${gemlingAltQualityStats.join("; ")}`,
+      );
     }
     const desc = readStringOr(item, "description");
     if (desc.length > 0) {

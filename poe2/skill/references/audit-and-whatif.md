@@ -75,7 +75,8 @@ pob2 rune inspect "<name>"
 - **Spirit, Dual Weapon Set & Charm Audit**: Unreserved Spirit `< 0` means the build cannot enter maps as-is — first verify Weapon Set 1 / Weapon Set 2 (`set1`/`set2`) and de-duplicated skill groups before flagging a deficit, and audit node `allocMode 0|1|2` plus `Charm 1..3`.
 
 ## 3.5 PoE2 `0.5.5+` / `1.0` Core Mechanics (Defense, Conversion & Supports)
-- **Defense & Conversion**: Armour applies **before** elemental resistance; base block cap is **50%**; **Deflection** applies; Chaos deals **2x** damage to Energy Shield, and Bleed/Poison bypass ES; damage conversion is **two-step final-only**; gem Quality = **1% MORE**.
+- **Defense & Conversion**: Armour applies **before** elemental resistance; base block cap is **50%**; **Deflection** applies; Chaos deals **2x** damage to Energy Shield, and Bleed/Poison bypass ES; damage conversion is **two-step final-only**; **weapon/armour Quality** = **1% MORE** local physical damage or local Armour/Evasion/ES/Runic Ward (NOT skill gems — always inspect skill gem quality verbatim via `pob2 skills` / `pob2 data gem`).
+- **Gem Quality vs Gemling Alt Quality**: Always separate a skill's regular `inherentQualityStats` (all classes, from `Data/Skills/*.lua` `qualityStats`) from Gemling Legionnaire `Advanced Thaumaturgy` alt-quality effects (`gemlingAltQualityStats`, active **only** when `active === true`; `totalAtGemQuality === 0` when inactive) and external tree/ascendancy bonuses (`externalQualitySources`, e.g., `Skill Gem Quality` `+2%`, `Paragon` `+5%`).
 - **Support Gem Rules**: Normal supports (e.g., `Rapid Attacks II`) are limited to 1 per `gemFamily` within the same skill group and **can be shared across different skill groups**; build-wide 1-copy uniqueness applies **only** to Lineage Supports (`isLineage`) and global reservation supports.
 
 ## 4. Lifecycle, Sandbox Recovery & CN Mirror Install
