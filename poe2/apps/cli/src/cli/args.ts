@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, echoArg, POB2_ENV_KEYS } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, ownValue, POB2_ENV_KEYS } from "@pob4agents/core";
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { GlobalCliFlags } from "./types.js";
 
@@ -9,6 +9,8 @@ const FORBIDDEN_SECRET_FLAGS: ReadonlySet<string> = new Set([
   "--cn-poesessid",
   "--session-cookie",
 ]);
+
+const SUBCOMMANDS_OWNING_SHORT_Q: ReadonlySet<string> = new Set(["ground"]);
 
 export interface ParsedGlobalArgs {
   readonly flags: GlobalCliFlags;
@@ -43,11 +45,17 @@ function assertAllowedFlag(token: string): void {
   }
 }
 
-function readNextValue(argv: readonly string[], index: number, flag: string): string {
+function readNextValue(
+  argv: readonly string[],
+  index: number,
+  flag: string,
+  hint?: string,
+): string {
   const val = argv[index + 1];
   if (val === undefined) {
     throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", `Option '${flag}' requires a value.`, {
       exitCode: EXIT_CODES.INVALID_ARGS,
+      ...(hint !== undefined ? { hint } : {}),
     });
   }
   return val;
@@ -112,7 +120,10 @@ export function parseGlobalArgs(argv: readonly string[]): ParsedGlobalArgs {
       offline = true;
       continue;
     }
-    if (token === "--quiet" || token === "-q") {
+    if (
+      token === "--quiet" ||
+      (token === "-q" && (rest[0] === undefined || !SUBCOMMANDS_OWNING_SHORT_Q.has(rest[0])))
+    ) {
       quiet = true;
       continue;
     }
@@ -258,7 +269,7 @@ export function parseSubFlags(
     const eqIdx = token.indexOf("=");
     const rawKey = eqIdx >= 0 ? token.slice(0, eqIdx) : token;
     const inlineVal = eqIdx >= 0 ? token.slice(eqIdx + 1) : undefined;
-    const canon = aliases[rawKey] ?? rawKey;
+    const canon = ownValue(aliases, rawKey) ?? rawKey;
 
     if (boolSet.has(canon)) {
       if (inlineVal !== undefined) {
@@ -274,7 +285,12 @@ export function parseSubFlags(
     }
 
     if (strSet.has(canon) || multiSet.has(canon)) {
-      const value = inlineVal !== undefined ? inlineVal : readNextValue(args, i, rawKey);
+      const missingValueHint =
+        rawKey === "-q" && SUBCOMMANDS_OWNING_SHORT_Q.has(commandLabel)
+          ? "On 'ground', '-q' is shorthand for '--query <term>'; for quiet output use '--quiet' or place '-q' before 'ground'."
+          : undefined;
+      const value =
+        inlineVal !== undefined ? inlineVal : readNextValue(args, i, rawKey, missingValueHint);
       if (inlineVal === undefined) {
         i += 1;
       }

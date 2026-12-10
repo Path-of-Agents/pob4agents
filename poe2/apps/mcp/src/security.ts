@@ -253,6 +253,10 @@ const TRUNCATION_HINT =
 const PRESERVED_SCALAR_KEYS = [
   "ok",
   "game",
+  "batch",
+  "activeEnginePatch",
+  "hitQueryCount",
+  "missQueryCount",
   "build_id",
   "view",
   "action",
@@ -316,6 +320,8 @@ function buildTruncatedJsonEnvelope(
       const val = sanitized[key];
       if (typeof val === "boolean" || typeof val === "number") {
         tryAttachEnvelopeField(envelope, key, val, limit);
+      } else if (val === null && key === "activeEnginePatch") {
+        tryAttachEnvelopeField(envelope, key, null, limit);
       } else if (typeof val === "string") {
         if (key === "tradeUrl") {
           tryAttachEnvelopeField(envelope, key, val, limit);
@@ -333,6 +339,19 @@ function buildTruncatedJsonEnvelope(
     for (const structuredKey of ["summary", "buildInfo", "redTextGate"] as const) {
       if (Object.hasOwn(sanitized, structuredKey) && sanitized[structuredKey] !== undefined) {
         tryAttachEnvelopeField(envelope, structuredKey, sanitized[structuredKey], limit);
+      }
+    }
+    if (Object.hasOwn(sanitized, "missedQueries") && Array.isArray(sanitized.missedQueries)) {
+      const fittedMissed: string[] = [];
+      for (const item of sanitized.missedQueries) {
+        if (typeof item !== "string") {
+          continue;
+        }
+        if (tryAttachEnvelopeField(envelope, "missedQueries", [...fittedMissed, item], limit)) {
+          fittedMissed.push(item);
+        } else {
+          break;
+        }
       }
     }
     if (Object.hasOwn(sanitized, "warnings") && Array.isArray(sanitized.warnings)) {

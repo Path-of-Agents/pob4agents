@@ -18,6 +18,7 @@ import {
   createEngineDirFactProbeRunner,
   type DataQueryKind,
   detectInstalledEnginePatch,
+  groundBatchQuery,
   groundQuery,
   queryGameData,
   verifyGroundFactCards,
@@ -28,7 +29,11 @@ import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
-import { renderGroundLookupMarkdown, renderGroundVerifyMarkdown } from "./ground_format.js";
+import {
+  renderGroundBatchLookupMarkdown,
+  renderGroundLookupMarkdown,
+  renderGroundVerifyMarkdown,
+} from "./ground_format.js";
 import { parseTrade2RealmFlag } from "./trade/helpers.js";
 
 const VALID_DATA_SUBCOMMANDS: ReadonlySet<string> = new Set([
@@ -158,6 +163,112 @@ async function buildDaemonAwareFactProbe(
   return { daemonProbed, daemonEngineDir, daemonPatch, runner };
 }
 
+interface GroundVerifyParams {
+  readonly query: string;
+  readonly strict: boolean;
+  readonly limit: number;
+  readonly category: string | undefined;
+  readonly patch: string | undefined;
+  readonly engineDir: string;
+  readonly effectiveAssetsDir: string | undefined;
+  readonly targetSlotRaw: string | undefined;
+}
+
+async function handleGroundVerify(
+  ctx: CliCommandContext,
+  params: GroundVerifyParams,
+): Promise<number> {
+  const { query, strict, limit, category, patch, engineDir, effectiveAssetsDir, targetSlotRaw } =
+    params;
+  const slot = resolveTargetSlot(targetSlotRaw, ctx.env);
+  const probe = await buildDaemonAwareFactProbe(ctx, engineDir, slot);
+  const effectiveEngineDir = fs.existsSync(engineDir)
+    ? engineDir
+    : (probe.daemonEngineDir ?? engineDir);
+  const localVersions = detectLocalVersions(effectiveEngineDir, ctx.runtimeDir, {
+    env: ctx.env,
+  });
+  const activeEnginePatch =
+    patch ??
+    detectInstalledEnginePatch(effectiveEngineDir) ??
+    probe.daemonPatch ??
+    localVersions.dataVersion ??
+    localVersions.localPobVersion ??
+    undefined;
+
+  let slugs: readonly string[] | undefined;
+  if (query.length > 0) {
+    const matched = groundQuery(query, {
+      assetsDir: effectiveAssetsDir,
+      engineDir: effectiveEngineDir,
+      category,
+      limit,
+      patch,
+      activeEnginePatch,
+    });
+    slugs = matched.cards.map((c) => c.slug);
+  }
+
+  const report: GroundVerificationReport =
+    slugs !== undefined && slugs.length === 0
+      ? {
+          ok: true,
+          game: "poe2",
+          activeEnginePatch: activeEnginePatch ?? null,
+          totalCards: 0,
+          verifiedCount: 0,
+          needsReviewCount: 0,
+          unprobedCount: 0,
+          entries: [],
+        }
+      : await verifyGroundFactCards(probe.runner, {
+          assetsDir: effectiveAssetsDir,
+          engineDir: effectiveEngineDir,
+          activeEnginePatch,
+          slugs,
+          category,
+        });
+
+  const hasLocalEngine = fs.existsSync(effectiveEngineDir);
+  const probeMode = probe.daemonProbed
+    ? "daemon+engine_fs"
+    : hasLocalEngine
+      ? "engine_fs"
+      : "offline_unprobed";
+  const md = renderGroundVerifyMarkdown(report, probeMode, query, strict);
+  const hasDrift = report.needsReviewCount > 0;
+  const hasStrictUnprobed = strict && report.unprobedCount > 0;
+  const hasFailures = hasDrift || hasStrictUnprobed;
+  const failureReason =
+    hasDrift && hasStrictUnprobed
+      ? "drift_and_unprobed"
+      : hasDrift
+        ? "drift_detected"
+        : hasStrictUnprobed
+          ? "strict_unprobed"
+          : undefined;
+  emitCommandOutput(
+    ctx,
+    {
+      ...report,
+      ok: !hasFailures,
+      ...(hasFailures
+        ? {
+            code: "POE2-DRIFT-CIRCUIT-BREAKER",
+            errorKind: "DriftCircuitBreaker",
+            failureReason,
+          }
+        : {}),
+      strict,
+      probeMode,
+      daemonProbed: probe.daemonProbed,
+      ...(query.length > 0 ? { query } : {}),
+    },
+    md,
+  );
+  return hasFailures ? EXIT_CODES.VERIFICATION_FAILED : EXIT_CODES.OK;
+}
+
 async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -165,12 +276,29 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
       positionals: Number.POSITIVE_INFINITY,
       booleans: ["--verify", "--strict"],
       strings: ["--category", "--limit", "--patch", "--engine-dir", "--target", "--slot"],
+      multiples: ["--query"],
+      aliases: { "-q": "--query" },
     },
     "ground",
   );
   const verify = parsed.booleans.get("--verify") === true;
   const strict = parsed.booleans.get("--strict") === true;
+  const batchQueries = parsed.multiples.get("--query") ?? [];
+  const hasBatchQueries = batchQueries.length > 0;
+  const hasPositionals = parsed.positionals.length > 0;
   const query = parsed.positionals.join(" ").trim();
+
+  if (hasPositionals && hasBatchQueries) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Cannot mix positional query arguments with '-q'/'--query'.",
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: 'Use either positional `pob2 ground "<term>"` or repeatable `pob2 ground -q "<k1>" -q "<k2>"`. For quiet output use `--quiet` or place `-q` before `ground`.',
+      },
+    );
+  }
   if (strict && !verify) {
     throw new AppError(
       "POE2-INVALID-ARGS",
@@ -182,11 +310,22 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
       },
     );
   }
-  if (!verify && query.length === 0) {
+  if (verify && hasBatchQueries) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "ground requires a query string (e.g. `pob2 ground armour` or `pob2 ground spirit`) or `--verify`.",
+      "Option '--verify' touches the daemon/engine and is not supported with batch '-q'/'--query'.",
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: 'Run single-query `pob2 ground "<term>" --verify` or `pob2 ground --verify` instead.',
+      },
+    );
+  }
+  if (!verify && !hasBatchQueries && query.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "ground requires a query string (e.g. `pob2 ground armour`), repeatable `-q`/`--query`, or `--verify`.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -207,100 +346,33 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   });
 
   if (verify) {
-    const slot = resolveTargetSlot(
-      parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
-      ctx.env,
-    );
-    const probe = await buildDaemonAwareFactProbe(ctx, engineDir, slot);
-    const effectiveEngineDir = fs.existsSync(engineDir)
-      ? engineDir
-      : (probe.daemonEngineDir ?? engineDir);
-    const localVersions = detectLocalVersions(effectiveEngineDir, ctx.runtimeDir, {
-      env: ctx.env,
+    return handleGroundVerify(ctx, {
+      query,
+      strict,
+      limit,
+      category,
+      patch,
+      engineDir,
+      effectiveAssetsDir,
+      targetSlotRaw: parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
     });
-    const activeEnginePatch =
-      patch ??
-      detectInstalledEnginePatch(effectiveEngineDir) ??
-      probe.daemonPatch ??
-      localVersions.dataVersion ??
-      localVersions.localPobVersion ??
-      undefined;
-
-    let slugs: readonly string[] | undefined;
-    if (query.length > 0) {
-      const matched = groundQuery(query, {
-        assetsDir: effectiveAssetsDir,
-        engineDir: effectiveEngineDir,
-        category,
-        limit,
-        patch,
-        activeEnginePatch,
-      });
-      slugs = matched.cards.map((c) => c.slug);
-    }
-
-    const report: GroundVerificationReport =
-      slugs !== undefined && slugs.length === 0
-        ? {
-            ok: true,
-            game: "poe2",
-            activeEnginePatch: activeEnginePatch ?? null,
-            totalCards: 0,
-            verifiedCount: 0,
-            needsReviewCount: 0,
-            unprobedCount: 0,
-            entries: [],
-          }
-        : await verifyGroundFactCards(probe.runner, {
-            assetsDir: effectiveAssetsDir,
-            engineDir: effectiveEngineDir,
-            activeEnginePatch,
-            slugs,
-            category,
-          });
-
-    const hasLocalEngine = fs.existsSync(effectiveEngineDir);
-    const probeMode = probe.daemonProbed
-      ? "daemon+engine_fs"
-      : hasLocalEngine
-        ? "engine_fs"
-        : "offline_unprobed";
-    const md = renderGroundVerifyMarkdown(report, probeMode, query, strict);
-    const hasDrift = report.needsReviewCount > 0;
-    const hasStrictUnprobed = strict && report.unprobedCount > 0;
-    const hasFailures = hasDrift || hasStrictUnprobed;
-    const failureReason =
-      hasDrift && hasStrictUnprobed
-        ? "drift_and_unprobed"
-        : hasDrift
-          ? "drift_detected"
-          : hasStrictUnprobed
-            ? "strict_unprobed"
-            : undefined;
-    emitCommandOutput(
-      ctx,
-      {
-        ...report,
-        ok: !hasFailures,
-        ...(hasFailures
-          ? {
-              code: "POE2-DRIFT-CIRCUIT-BREAKER",
-              errorKind: "DriftCircuitBreaker",
-              failureReason,
-            }
-          : {}),
-        strict,
-        probeMode,
-        daemonProbed: probe.daemonProbed,
-        ...(query.length > 0 ? { query } : {}),
-      },
-      md,
-    );
-    return hasFailures ? EXIT_CODES.VERIFICATION_FAILED : EXIT_CODES.OK;
   }
 
   const detectedPatch = detectInstalledEnginePatch(engineDir);
   const activeEnginePatch = patch ?? detectedPatch ?? undefined;
+
+  if (hasBatchQueries) {
+    const batchRes = groundBatchQuery(batchQueries, {
+      assetsDir: effectiveAssetsDir,
+      engineDir,
+      category,
+      limit,
+      patch,
+      activeEnginePatch,
+    });
+    return emitCommandOutput(ctx, { ...batchRes }, renderGroundBatchLookupMarkdown(batchRes));
+  }
+
   const res = groundQuery(query, {
     assetsDir: effectiveAssetsDir,
     engineDir,
@@ -491,9 +563,9 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
   registry.register({
     name: "ground",
     summary:
-      "Fast (<15ms, daemon-free) PoE2 mechanics grounding, formulas, trap checks, and `--verify` self-check.",
+      "Fast (<15ms, daemon-free) PoE2 mechanics grounding (single or `-q`/`--query` batch), formulas, trap checks, and `--verify` self-check.",
     usage:
-      "[<query...>] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]",
+      "[<query...>] [-q|--query <term>]... [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]",
     handler: handleGroundCommand,
   });
 
