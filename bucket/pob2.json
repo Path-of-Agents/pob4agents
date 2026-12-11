@@ -1,12 +1,12 @@
 {
-    "version": "0.1.16",
+    "version": "0.1.17",
     "description": "Path of Building (PoE2) headless daemon, craft solver, and high-SNR CLI for AI agents",
     "homepage": "https://github.com/Path-of-Agents/pob4agents",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/Path-of-Agents/pob4agents/releases/download/poe2-v0.1.16/pob4agents2-0.1.16-windows-x64.zip",
-            "hash": "68ef1a9ffe752a6cc1cd2aeb0fa2c6b6cbe2931f4490f49b207992eb6004cb8a"
+            "url": "https://github.com/Path-of-Agents/pob4agents/releases/download/poe2-v0.1.17/pob4agents2-0.1.17-windows-x64.zip",
+            "hash": "803e00bd08e94af1eb3fa37e08f3b9289da6bd9af98d569b8783fb967708d2ca"
         }
     },
     "bin": "pob2.exe",
