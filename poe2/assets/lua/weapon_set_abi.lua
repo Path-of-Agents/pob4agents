@@ -29,26 +29,19 @@ function M.is_v025_weapon_set(aset, items_tab)
 	return false
 end
 
-function M.get_weapon_set_count(aset, items_tab)
+function M.get_weapon_set_count(aset, items_tab, mod_db)
 	if type(items_tab) == "table" and type(items_tab.GetWeaponSetCount) == "function" then
-		local ok, cnt = pcall(items_tab.GetWeaponSetCount, items_tab)
+		local ok, cnt = pcall(items_tab.GetWeaponSetCount, items_tab, mod_db)
 		local n = ok and tonumber(cnt) or nil
 		if n and n >= 2 then
 			return math.min(3, math.floor(n))
 		end
 	end
-	if type(aset) == "table" then
-		if type(aset.weaponSet) == "number" and aset.weaponSet >= 3 then
-			return 3
-		end
-		if type(aset["Weapon 1 Set 3"]) == "table" or type(aset["Weapon 2 Set 3"]) == "table" then
-			return 3
-		end
+	if type(aset) == "table" and type(aset.weaponSet) == "number" and aset.weaponSet >= 3 then
+		return 3
 	end
-	if type(items_tab) == "table" and type(items_tab.slots) == "table" then
-		if items_tab.slots["Weapon 1 Set 3"] ~= nil or items_tab.slots["Weapon 2 Set 3"] ~= nil then
-			return 3
-		end
+	if M.weapon_set_has_item(items_tab, aset, 3) then
+		return 3
 	end
 	return 2
 end

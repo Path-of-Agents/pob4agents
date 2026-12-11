@@ -434,6 +434,106 @@ io.stdout:flush()
 `;
 }
 
+function buildStandardV025EmptySet3Lua(luaDir: string): string {
+  return `
+local WS = require("weapon_set_abi")
+local mod_db_std = {
+  Flag = function(_, _, name) return false end,
+  Override = function() return nil end,
+  Sum = function() return 0 end,
+  More = function() return 1 end,
+}
+_G.calcLib = { mod = function() return 1 end }
+local mod_db_extra = { Flag = function(_, _, name) return name == "AdditionalWeaponSet" end }
+local aset = {
+  weaponSet = 1,
+  ["Weapon 1"] = { selItemId = 1, active = false },
+  ["Weapon 1 Swap"] = { selItemId = 0, active = false },
+  ["Weapon 1 Set 3"] = { selItemId = 0, active = false },
+  ["Weapon 2 Set 3"] = { selItemId = 0, active = false },
+}
+local itab = {
+  activeItemSetId = 1, itemSetOrderList = { 1 }, activeItemSet = aset,
+  GetWeaponSetCount = function(_, mdb)
+    return (type(mdb) == "table" and mdb:Flag(nil, "AdditionalWeaponSet")) and 3 or 2
+  end,
+  items = { [1] = { id = 1, name = "Alpha Wand", rarity = "RARE", raw = "Rarity: RARE\\nAlpha Wand" } },
+  itemOrderList = { 1 },
+  slots = {
+    ["Weapon 1"] = { selItemId = 1, active = false },
+    ["Weapon 1 Swap"] = { selItemId = 0, active = false },
+    ["Weapon 1 Set 3"] = { selItemId = 0, active = false },
+    ["Weapon 2 Set 3"] = { selItemId = 0, active = false },
+  },
+  sockets = {},
+}
+local itab_no_fn = { activeItemSet = aset, slots = itab.slots }
+local cnt_with_std_moddb = WS.get_weapon_set_count(aset, itab, mod_db_std)
+local cnt_with_extra_moddb = WS.get_weapon_set_count(aset, itab, mod_db_extra)
+local cnt_without_fn_empty_slots = WS.get_weapon_set_count(aset, itab_no_fn, nil)
+
+local build = {
+  characterLevel = 90, mainSocketGroup = 1, outputRevision = 1,
+  treeTab = { activeSpec = 1, specList = {}, BuildPowerReportList = function() return {} end },
+  spec = {
+    curClassId = 1, curAscendClassId = 0, curClassName = "Witch", curAscendClassName = "",
+    treeVersion = "1_0", allocMode = 0, attributeIndex = 1,
+    nodes = {}, allocNodes = {}, jewels = {}, hashOverrides = {},
+    CountAllocNodes = function() return 0, 0, 0, 0, 0, 0, 0 end,
+  },
+  itemsTab = itab,
+  skillsTab = { activeSkillSetId = 1, skillSetOrderList = { 1 }, socketGroupList = {} },
+  configTab = { activeConfigSetId = 1, configSetOrderList = { 1 }, input = {}, BuildModList = function() end },
+  calcsTab = {
+    input = { skill_number = 1 },
+    mainEnv = { player = { output = { Spirit = 100, SpiritUnreserved = 100 }, modDB = mod_db_std, activeSkillList = {} } },
+    mainOutput = { CombinedDPS = 1000, Spirit = 100, SpiritUnreserved = 100 },
+    BuildOutput = function() end,
+    PowerBuilder = function() end,
+  },
+}
+_G.data = { powerStatList = { { stat = "CombinedDPS", label = "Combined DPS" } }, misc = {} }
+package.loaded.pob_host = {
+  now_ms = function() return 0 end,
+  json_obj = function(t) return t or {} end,
+  frame = function() end,
+  get_build = function() return build end,
+}
+local measured_sets = {}
+package.loaded["Modules.Calcs"] = {
+  buildOutput = function(b, mode)
+    if mode == "MAIN" then
+      measured_sets[#measured_sets + 1] = b.itemsTab.activeItemSet.weaponSet
+    end
+    return { player = { output = { Spirit = 100, SpiritUnreserved = 100, Str = 50, ReqStr = 10, CombinedDPS = 1000 }, activeSkillList = {} } }
+  end,
+}
+
+local da = dofile(${JSON.stringify(`${luaDir}/deep_audit_probe.lua`)})
+local ap = dofile(${JSON.stringify(`${luaDir}/agent_probes.lua`)})
+local cow = dofile(${JSON.stringify(`${luaDir}/fast_calc_cow.lua`)})
+local npk = dofile(${JSON.stringify(`${luaDir}/node_power_kernel.lua`)})
+
+local da_res = da.rpc_handlers.deep_audit_probe({})
+local ap_res = ap.rpc_handlers.agent_probe_build({})
+local ws_state = cow.rpc_handlers.get_weapon_set_state({})
+local np_res = npk.rpc_handlers.node_power({ stat = "CombinedDPS" })
+
+io.stdout:write(dkjson.encode({
+  cntWithStdModDb = cnt_with_std_moddb,
+  cntWithExtraModDb = cnt_with_extra_moddb,
+  cntWithoutFnEmptySlots = cnt_without_fn_empty_slots,
+  measuredSets = measured_sets,
+  hasWs3Block = da_res.weaponSetSwapAudit.ws3 ~= nil,
+  hasWs3Populated = da_res.weaponSetSwapAudit.ws3Populated ~= nil,
+  apHasWs3Used = ap_res.weaponSet.weaponSet3Used ~= nil,
+  wsStateHasWs3Used = ws_state.weaponSet3Used ~= nil,
+  npHasWs3Used = np_res.weaponSet.weaponSet3Used ~= nil,
+}), "\\n")
+io.stdout:flush()
+`;
+}
+
 describe("@pob4agents/lua-bridge PoB2 0.25.0 dual-ABI compatibility", () => {
   const liveEngineDir = resolveLiveEngineDir();
   const hasRealEngine = liveEngineDir.length > 0;
@@ -591,6 +691,33 @@ describe("@pob4agents/lua-bridge PoB2 0.25.0 dual-ABI compatibility", () => {
         assert.equal(ownValue(cowRes, "restoredLegacyNil"), true);
         assert.equal(ownValue(cowRes, "removedExtraSet3Slot"), true);
       }
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("skips empty Set 3 measurement and omits ws3 blocks on standard 0.25.0 builds with empty Set 3 slots", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-025-empty-set3-"));
+    try {
+      const assets = locatePoe2Assets();
+      const luaDir = assets.luaDir.replaceAll("\\", "/");
+      const out = runLuajitHarness(
+        liveEngineDir,
+        runtimeDir,
+        "ws-empty-set3",
+        buildStandardV025EmptySet3Lua(luaDir),
+      );
+      assert.equal(ownValue(out, "cntWithStdModDb"), 2);
+      assert.equal(ownValue(out, "cntWithExtraModDb"), 3);
+      assert.equal(ownValue(out, "cntWithoutFnEmptySlots"), 2);
+      assert.deepEqual(ownValue(out, "measuredSets"), [1, 2]);
+      assert.equal(ownValue(out, "hasWs3Block"), false);
+      assert.equal(ownValue(out, "hasWs3Populated"), false);
+      assert.equal(ownValue(out, "apHasWs3Used"), false);
+      assert.equal(ownValue(out, "wsStateHasWs3Used"), false);
+      assert.equal(ownValue(out, "npHasWs3Used"), false);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

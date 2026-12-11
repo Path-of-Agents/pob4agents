@@ -28,8 +28,8 @@
   "files": [
     {
       "file": "lua/agent_probes.lua",
-      "bytes": 21808,
-      "sha256": "5d30d801289a9a46b376cdf5d84e0119d74c5010f3ec7fd85eb61e152462514a"
+      "bytes": 21816,
+      "sha256": "b38696f3c1af91eb0da074e8d99cc4cf4b10facc00ebca7dd4a2a8974682b132"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -38,13 +38,13 @@
     },
     {
       "file": "lua/cow_spec_snapshot.lua",
-      "bytes": 16385,
-      "sha256": "0e2f3be9b710a689df59f9da60a8a97e0b50355659b2493f77ab31fe42c9170e"
+      "bytes": 16572,
+      "sha256": "051792f122ddcb5e76243b8aec6a095d7b1aa248dda7c3ebddcdf8e516f98517"
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 22014,
-      "sha256": "fdd44bbc058882ca6f37bc3ca275ba62e9b0e62ce7e0e6960eb773b5d9325082"
+      "bytes": 22140,
+      "sha256": "df7676e4b7db1139d06d4999aec8fc5c7e99752a43e0b45eb677d044ae5966d0"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -73,8 +73,8 @@
     },
     {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 17405,
-      "sha256": "ae21c42d94b3910bf33e8e6d6d21a41500a5261818e2efe1a20f1ad1b614caaf"
+      "bytes": 17541,
+      "sha256": "30888e6caecbb938cfd03626336d8fd47a08641297db877529cfab26b75e885e"
     },
     {
       "file": "lua/pob_host.lua",
@@ -93,8 +93,8 @@
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
-      "bytes": 12255,
-      "sha256": "00d3928a6518e674dc620e0df8c32ec85dded14c7295557dcfc681fd17fbfd4b"
+      "bytes": 12254,
+      "sha256": "33384edd97fd419c576e0b293c8476f5aad982a7427c36535a09231b250b9453"
     },
     {
       "file": "lua/poe2_tree_1_0_overlay_shield.lua",
@@ -138,8 +138,8 @@
     },
     {
       "file": "lua/weapon_set_abi.lua",
-      "bytes": 4849,
-      "sha256": "fe2c00b1acf70767983995d8c34b9396efd47aac2119bc9beb84fd0b3b171df2"
+      "bytes": 4617,
+      "sha256": "85949e09c9aedc035034e0570a644a8f92b08d52d8c48c2968f01c5af68fe782"
     },
     {
       "file": "lua/win32_ffi.lua",

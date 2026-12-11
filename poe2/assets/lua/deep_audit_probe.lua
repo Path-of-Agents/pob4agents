@@ -243,7 +243,9 @@ local function check_weapon_set_swap_gaps(build)
 	local ws2_pop = ws2_has or ws2_excl_skill
 	local ws3_pop = ws3_has or ws3_excl_skill
 	local ws2_tree_configured, ws3_tree_configured = ws2_nodes > 0, ws3_nodes > 0
-	local has_ws3 = ws3_pop or ws3_tree_configured or orig_ws == 3 or WS.get_weapon_set_count(aset, itab) >= 3
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	local mod_db = env and env.player and env.player.modDB or nil
+	local has_ws3 = ws3_pop or ws3_tree_configured or orig_ws == 3 or WS.get_weapon_set_count(aset, itab, mod_db) >= 3
 	local pop_by_ws = { ws1_pop, ws2_pop, ws3_pop }
 
 	local function measure(ws_num)

@@ -321,6 +321,11 @@ function M.rpc_set_skill_weapon_set(params)
 	return res
 end
 
+local function get_mod_db(b)
+	local env = b and b.calcsTab and b.calcsTab.mainEnv
+	return env and env.player and env.player.modDB or nil
+end
+
 function M.rpc_set_weapon_swap(params, bridge_dispatcher)
 	params = type(params) == "table" and params or {}
 	local b = H.get_build({ rebuild = false })
@@ -331,7 +336,7 @@ function M.rpc_set_weapon_swap(params, bridge_dispatcher)
 	if not is_v25 and params.weaponSet == nil and type(bridge_dispatcher) == "function" then
 		return bridge_dispatcher("set_weapon_swap", params)
 	end
-	local max_ws = WS.get_weapon_set_count(aset, it)
+	local max_ws = WS.get_weapon_set_count(aset, it, get_mod_db(b))
 	local target_ws
 	if params.weaponSet ~= nil then
 		local n = tonumber(params.weaponSet)
@@ -370,7 +375,7 @@ function M.rpc_set_alloc_mode(params, bridge_dispatcher)
 		local b = H.get_build({ rebuild = false })
 		local it = b.itemsTab
 		local aset = it and it.activeItemSet
-		if WS.get_weapon_set_count(aset, it) >= 3 or WS.is_v025_weapon_set(aset, it) then
+		if WS.get_weapon_set_count(aset, it, get_mod_db(b)) >= 3 or WS.is_v025_weapon_set(aset, it) then
 			b.spec.allocMode = 3
 			if type(b.spec.BuildAllDependsAndPaths) == "function" then
 				b.spec:BuildAllDependsAndPaths()
@@ -430,7 +435,7 @@ function M.rpc_get_weapon_set_state(_)
 		weaponSet1Used = ws1_cnt, weaponSet2Used = ws2_cnt,
 		nodeModes = node_modes, hashOverrides = attr_overrides, skillWeaponSets = skill_sets,
 	}
-	if ws3_cnt > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, it) >= 3 then
+	if ws3_cnt > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, it, get_mod_db(b)) >= 3 then
 		out.weaponSet3Used = ws3_cnt
 	end
 	return out

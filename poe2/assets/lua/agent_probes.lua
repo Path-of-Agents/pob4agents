@@ -180,7 +180,7 @@ local function handle_agent_probe_build(_params)
 		weaponSet1Used = ws1,
 		weaponSet2Used = ws2,
 	}
-	if ws3 > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, build.itemsTab) >= 3 then
+	if ws3 > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, build.itemsTab, mod_db) >= 3 then
 		weapon_set_out.weaponSet3Used = ws3
 	end
 	return {

@@ -92,7 +92,7 @@ local function detect_reuse_abi(build_fn, probe_env, probe_node)
 			return true
 		end
 	end
-	return false
+	return true
 end
 
 local function call_build_internal(build_fn, env, node, has_reuse)

@@ -91,7 +91,9 @@ local function collect_weapon_set_meta(build)
 		weaponSet1Used = ws1,
 		weaponSet2Used = ws2,
 	}
-	if ws3 > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, itab) >= 3 then
+	local env = build and build.calcsTab and build.calcsTab.mainEnv
+	local mod_db = env and env.player and env.player.modDB or nil
+	if ws3 > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, itab, mod_db) >= 3 then
 		meta.weaponSet3Used = ws3
 	end
 	return meta

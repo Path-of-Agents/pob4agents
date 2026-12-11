@@ -255,14 +255,12 @@ export function materializeTree10Overlay(
     try {
       atomicWriteFile(targetPath, luaBuf);
     } catch {
-      if (!isNonEmptyFile(targetPath)) {
-        try {
-          fs.rmSync(targetPath, { force: true });
-        } catch {
-          // Best-effort cleanup of partial target file.
-        }
-        return null;
+      try {
+        fs.rmSync(targetPath, { force: true });
+      } catch {
+        // Best-effort cleanup of partial target file.
       }
+      return null;
     }
   }
 
