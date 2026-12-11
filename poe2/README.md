@@ -62,7 +62,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 
 要用预览引擎试算符文结界，先保存构筑并运行 `pob2 stop`，再运行 `pob2 bootstrap --source github --engine-ref df551300d039b920fb5306e5d1aa77bf4a2a6afb`，然后重新导入构筑。这是上游的开发版本。切回稳定引擎时，重复上述步骤并改用 `--engine-ref master`。引擎会保持停在该 `--engine-ref`，直到后续运行不带 `--engine-ref` 的 `pob2 update` 才会切回稳定版；更新时若要继续留在预览版本，请再次传入相同的 `--source github --engine-ref <提交哈希>`。
 
-- **引擎与更新**：`pob2 bootstrap` 自动下载精简版 PoB2 计算引擎（支持 `--source gitcode`、`--proxy`、`--mirror <url>` 或 `--from-dir "<本地目录>"` 离线导入）；如默认数据目录被杀软或沙箱拦截，将 `POB2_RUNTIME_DIR` 指向当前工作区可写目录即可。`pob2 update` 增量更新引擎；只想确认 CLI 自己有没有新版跑 `pob2 update --check --cli`（读 `bucket/pob2.json` 的发布版本，不碰引擎、不启动守护进程；`--json` 输出 `cli: {current, latest, upToDate, releasesUrl}`，离线或读不到渠道时 `latest`/`upToDate` 为 `null`）。
+- **引擎与更新**：`pob2 bootstrap` 自动下载精简版 PoB2 计算引擎（支持 `--source gitcode`、`--proxy`、`--mirror <url>` 或 `--from-dir "<本地目录>"` 离线导入；`--target-dir <dir>` 可指定安装目录）；如默认数据目录被杀软或沙箱拦截，将 `POB2_RUNTIME_DIR` 指向当前工作区可写目录即可。**离线 seed 必须两包合并**：把 `pob2-engine.zip` 与 `pob2-zh-pack.zip` 解压到**同一个目录**，该目录要同时含 `PoE2/` 与 `Data/bridge`（只有 `PoE2/` 是缺汉化桥接，只有 `Data/bridge` 是缺引擎，两种情况都会以 `Offline PoE2 seed directory is invalid or incomplete` 中止），然后用 `pob2 bootstrap --from-dir <该目录>`。POSIX（Linux / macOS）的 seed 还要求 `bin/luajit`（即 `<该目录>/bin/luajit`）；用 SEA 安装时程序会直接从可执行文件旁的 `runtime/bin/luajit` 取，一般无需手动准备。`pob2 update` 增量更新引擎；只想确认 CLI 自己有没有新版跑 `pob2 update --check --cli`（读 `bucket/pob2.json` 的发布版本，不碰引擎、不启动守护进程；`--json` 输出 `cli: {current, latest, upToDate, releasesUrl}`，离线或读不到渠道时 `latest`/`upToDate` 为 `null`）。
 - **弱网与公益镜像调优**：
   - `pob2 bootstrap --mirror <mirror_url>`（或 `POB2_GITHUB_MIRROR`）默认会自动探测 `raw.githubusercontent.com` 能否直连——直连通时引擎原始文件直接走 `raw`，不把高并发小文件打给公益镜像，避免触发 HTTP 429；如需强制关闭直连探测，设置 `POB2_RAW_DIRECT=0`。
   - `POB2_DOWNLOAD_CONCURRENCY=<1..16>` 控制下载并发（默认 `12`）。遇 HTTP 429 时会自动解析 `Retry-After` / 指数退避并降档；中断重跑时 `.staging` 会按 SHA-1 自动断点续传，大包采用 25 秒空闲读超时。
@@ -90,6 +90,8 @@ pob2 --help
 ```
 
 三服市集检索硬锁即时一口价（`securable`），登录凭证仅从环境变量 `POB2_POESESSID`（国际/台服）或 `POB2_CN_POESESSID`（国服）读取，绝不写入命令行参数或日志。
+
+`pob2 summary` / `pob2 diagnose` 的 `versionStamp` 里，`pob2Version` 是引擎自身的版本号，`targetGamePatch` 是该引擎模拟的目标补丁（两者不是一回事）。构筑不在引擎模拟的目标补丁上时（例如 `1.0` 被动树遇上按 `0.5.5` 模拟的引擎），文本输出末尾会多出一行 `[待复核] <reviewReason>`，来源与 `--json` 的 `versionStamp` 完全相同；`0_5` 构筑的文本输出不受影响。
 
 ## 文档与开源协议
 

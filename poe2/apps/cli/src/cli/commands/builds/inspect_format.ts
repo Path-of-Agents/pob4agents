@@ -36,6 +36,29 @@ function formatSingleResist(
   return `${label} ${val}%`;
 }
 
+/**
+ * PoE2 1.0 transition boundary footer, read from the same `versionStamp` the `--json` envelope
+ * carries (`buildVersionStamp` in `@pob4agents/analyzer`). A build on the simulated target
+ * (`reviewStatus === "ok"`) emits nothing, so `0_5` text output stays byte-identical.
+ */
+export function formatReviewBoundaryLine(res: Readonly<Record<string, unknown>>): string | null {
+  const stamp = isRecord(res.versionStamp) ? res.versionStamp : null;
+  if (stamp === null || stamp.reviewStatus !== "[待复核]") {
+    return null;
+  }
+  const reason = readStringOr(stamp, "reviewReason").trim();
+  return reason.length > 0 ? `[待复核] ${reason}` : "[待复核]";
+}
+
+/** Appends the transition boundary footer as the last text line (no-op when the build is on target). */
+export function appendReviewBoundaryLine(
+  text: string,
+  res: Readonly<Record<string, unknown>>,
+): string {
+  const line = formatReviewBoundaryLine(res);
+  return line === null ? text : `${text}\n\n${line}`;
+}
+
 export function formatSummaryMarkdown(
   res: Readonly<Record<string, unknown>>,
   auditContext?: Readonly<Record<string, unknown>>,

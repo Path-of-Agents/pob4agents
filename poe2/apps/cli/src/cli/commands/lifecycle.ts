@@ -319,7 +319,7 @@ export function registerLifecycleCommands(registry: CliCommandRegistry): void {
     name: "bootstrap",
     summary: "Install or seed the headless PoB2 Slim LuaJIT engine.",
     usage:
-      "[--from-dir <dir>] [--proxy <url>] [--mirror <url>] [--source <src>] [--engine-ref <branch>] [--force]",
+      "[--from-dir <dir>] [--target-dir <dir>] [--proxy <url>] [--mirror <url>] [--source <src>] [--engine-ref <branch>] [--force]",
     handler: handleBootstrapCommand,
   });
 

@@ -19,6 +19,7 @@ import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { formatAuditMarkdown, formatRedTextBanner } from "./audit_format.js";
 import {
+  appendReviewBoundaryLine,
   formatItemsMarkdown,
   formatNodePowerMarkdown,
   formatSummaryMarkdown,
@@ -48,7 +49,7 @@ async function handleSummaryCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(
     ctx,
     res,
-    formatSummaryMarkdown(res, undefined, resolveDisplayLang(ctx)),
+    appendReviewBoundaryLine(formatSummaryMarkdown(res, undefined, resolveDisplayLang(ctx)), res),
   );
 }
 
@@ -187,7 +188,12 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
     ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
     ...(treeHintsLines.length > 0 ? [treeHintsLines.join("\n")] : []),
   ];
-  return emitCommandOutput(ctx, res, mdParts.join("\n\n"));
+  const mdText = mdParts.join("\n\n");
+  return emitCommandOutput(
+    ctx,
+    res,
+    appendReviewBoundaryLine(mdText, isRecord(res.summary) ? res.summary : res),
+  );
 }
 
 async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
