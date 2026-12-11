@@ -74,15 +74,20 @@ export async function verifyPobToolsManifest(
     readonly label: string;
     readonly publicKeys?: readonly string[] | undefined;
     readonly timeoutMs?: number | undefined;
+    readonly signal?: AbortSignal | undefined;
   },
 ): Promise<SignatureVerificationResult> {
   let sigResp: HttpFetchResponse;
   try {
-    sigResp = await fetcher(`${url}.sig`, { timeoutMs: options.timeoutMs ?? 5_000 });
+    sigResp = await fetcher(`${url}.sig`, {
+      timeoutMs: options.timeoutMs ?? 5_000,
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    });
   } catch (err) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
       `Failed to fetch the PobTools-zh signature for '${options.label}': ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
   if (sigResp.status !== 200 && sigResp.status !== 404) {

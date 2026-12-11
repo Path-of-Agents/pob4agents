@@ -12,6 +12,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   fetchBufferWithRetry,
+  fetchVerifiedPobToolsManifest,
+  isVersionGte,
   POB2_MANIFEST_URL,
   POBTOOLS_DOWNLOAD_BASE,
   POBTOOLS_LATEST_URL,
@@ -19,11 +21,14 @@ import {
   parseSlimManifest,
   pickZipAsset,
   readPobToolsPublicKeys,
+  resolveLatestCompatibleDataManifest,
+  runPobToolsDataAdvanceSelfTest,
   sha1Hex,
   sha256Hex,
   validateSafeName,
   verifyP256Signature,
   verifyPobSha1,
+  ZH_PACK_APP_PREFIXES,
   ZH_PACK_PREFIXES,
 } from "./pack-engine-upstream.mjs";
 import {
@@ -231,30 +236,6 @@ export async function packZhPackFromDir(zhSrcDir, outZipPath, maxBytes) {
   }
 }
 
-async function fetchVerifiedPobToolsManifest(tag, expectedLine, publicKeys, options = {}) {
-  const downloadBase = options.downloadBase ?? POBTOOLS_DOWNLOAD_BASE;
-  const allowNotFound = options.allowNotFound === true;
-  const url = `${downloadBase}/${encodeURIComponent(tag)}/PobTools-manifest-${encodeURIComponent(tag)}.json`;
-  const mResp = await fetchBufferWithRetry(url, {
-    timeoutMs: 30_000,
-    acceptStatuses: allowNotFound ? new Set([200, 404]) : new Set([200]),
-  });
-  if (allowNotFound && mResp.status === 404) {
-    return null;
-  }
-  const sResp = await fetchBufferWithRetry(`${url}.sig`, { timeoutMs: 30_000 });
-  if (!verifyP256Signature(mResp.body, sResp.body.toString("utf8"), publicKeys)) {
-    throw new Error(`PobTools-zh ECDSA P-256 verification failed for ${tag}`);
-  }
-  const parsed = JSON.parse(mResp.body.toString("utf8"));
-  if (!parsed || typeof parsed !== "object" || parsed.tag !== tag || parsed.line !== expectedLine) {
-    throw new Error(
-      `PobTools-zh manifest identity mismatch for ${tag} (expected line=${expectedLine})`,
-    );
-  }
-  return parsed;
-}
-
 export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {}) {
   const publicKeys = options.publicKeys ?? readPobToolsPublicKeys();
   const latestUrl = options.latestUrl ?? POBTOOLS_LATEST_URL;
@@ -262,6 +243,7 @@ export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {})
   const latestResp = await fetchBufferWithRetry(latestUrl, {
     redirect: "manual",
     timeoutMs: 30_000,
+    maxAttempts: options.maxAttempts,
     acceptStatuses: new Set([200, 301, 302, 303, 307, 308]),
   });
   const loc = latestResp.headers.get("location") ?? latestResp.url ?? "";
@@ -275,7 +257,10 @@ export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {})
     tagEnd -= 1;
   }
   const tag = validateSafeName(decodeURIComponent(rawTagPart.slice(0, tagEnd)), true);
-  const appManifest = await fetchVerifiedPobToolsManifest(tag, "app", publicKeys, { downloadBase });
+  const appManifest = await fetchVerifiedPobToolsManifest(tag, "app", publicKeys, {
+    downloadBase,
+    maxAttempts: options.maxAttempts,
+  });
   const version = String(appManifest.version ?? tag.replace(/^v/i, "")).trim();
   const appAsset = pickZipAsset(appManifest, "app");
   if (appAsset?.sha256.length !== 64) {
@@ -284,7 +269,7 @@ export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {})
   const appName = validateSafeName(appAsset.name, false);
   const appZipResp = await fetchBufferWithRetry(
     `${downloadBase}/${encodeURIComponent(tag)}/${encodeURIComponent(appName)}`,
-    { timeoutMs: 120_000 },
+    { timeoutMs: 120_000, maxAttempts: options.maxAttempts },
   );
   if (sha256Hex(appZipResp.body) !== appAsset.sha256) {
     throw new Error(`SHA-256 mismatch for PobTools-zh asset '${appName}'`);
@@ -292,28 +277,31 @@ export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {})
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pack-zh-up-"));
   try {
-    extractZipEntriesSafe(appZipResp.body, tmp, { onlyPrefixes: ZH_PACK_PREFIXES });
+    extractZipEntriesSafe(appZipResp.body, tmp, { onlyPrefixes: ZH_PACK_APP_PREFIXES });
     const rawDataTag = typeof appManifest.dataTag === "string" ? appManifest.dataTag.trim() : "";
     let dataVersion = null;
-    if (rawDataTag) {
-      const dataTag = validateSafeName(rawDataTag, true);
-      const dataManifest = await fetchVerifiedPobToolsManifest(dataTag, "data", publicKeys, {
-        downloadBase,
-        allowNotFound: true,
-      });
-      if (dataManifest !== null) {
-        const dataAsset = pickZipAsset(dataManifest, "data");
+    const resolvedData = await resolveLatestCompatibleDataManifest(
+      rawDataTag,
+      version,
+      publicKeys,
+      { downloadBase, maxAttempts: options.maxAttempts },
+    );
+    if (resolvedData !== null) {
+      const dataMinApp =
+        typeof resolvedData.manifest.minApp === "string" ? resolvedData.manifest.minApp : undefined;
+      if (isVersionGte(version, dataMinApp)) {
+        const dataAsset = pickZipAsset(resolvedData.manifest, "data");
         if (dataAsset && dataAsset.sha256.length === 64) {
           const dataName = validateSafeName(dataAsset.name, false);
           const dataResp = await fetchBufferWithRetry(
-            `${downloadBase}/${encodeURIComponent(dataTag)}/${encodeURIComponent(dataName)}`,
-            { timeoutMs: 120_000 },
+            `${downloadBase}/${encodeURIComponent(resolvedData.tag)}/${encodeURIComponent(dataName)}`,
+            { timeoutMs: 120_000, maxAttempts: options.maxAttempts },
           );
           if (sha256Hex(dataResp.body) !== dataAsset.sha256) {
             throw new Error(`SHA-256 mismatch for PobTools-zh data asset '${dataName}'`);
           }
           extractZipEntriesSafe(dataResp.body, tmp, { onlyPrefixes: ZH_PACK_PREFIXES });
-          dataVersion = dataTag;
+          dataVersion = resolvedData.tag;
         }
       }
     }
@@ -539,8 +527,15 @@ async function runSelfTest() {
       "SHA-1 check",
     );
     await runUpstreamHttpSelfTest(tmp, pubHex, privateKey);
+    await runPobToolsDataAdvanceSelfTest(
+      tmp,
+      pubHex,
+      privateKey,
+      packZhPackFromUpstream,
+      DEFAULT_MAX_BUNDLE_BYTES,
+    );
     process.stdout.write(
-      "pack-engine-bundles self-test passed (engine+zh pack, P-256 sig, SHA-1 guard, 50 MiB cap, 404/encoding/dataTag).\n",
+      "pack-engine-bundles self-test passed (engine+zh pack, P-256 sig, SHA-1 guard, 50 MiB cap, 404/encoding/dataTag advance).\n",
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

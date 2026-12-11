@@ -4,7 +4,6 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   compareSemver,
-  isRecord,
   parseSemverTuple,
   readOptionalString,
   redactUrlCredentials,
@@ -24,44 +23,32 @@ import {
 import { UpdateAppError } from "../errors.js";
 import { atomicWriteFile } from "../json_io.js";
 import { fetchWithRetry, type SleepFn } from "../net/download_throttle.js";
-import { decodeResponseText, type HttpFetcher, type HttpFetchInit } from "../net/releases.js";
-import { isSignatureVerificationError } from "../net/signature.js";
+import type { HttpFetcher } from "../net/releases.js";
+import {
+  fetchPobToolsMetadata,
+  isPobToolsIntegrityError,
+  isVersionGte,
+  type PobToolsAssetDescriptor,
+  parseManifestObjectJson,
+  pickPobToolsDataAsset,
+  readZipAssets,
+  requireManifestIdentity,
+  resolvePobToolsDataManifest,
+  validateSafeTag,
+  validateSafeZipAssetName,
+} from "./data_tag_advance.js";
 import { verifyPobToolsManifest } from "./trust.js";
 import { type ExtractZipOptions, extractZipSafely } from "./zip_extract.js";
 
-export { type ExtractZipOptions, extractZipSafely };
+export {
+  type ExtractZipOptions,
+  extractZipSafely,
+  isPobToolsIntegrityError,
+  type PobToolsAssetDescriptor,
+};
 
-const SAFE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
-const SAFE_ASSET_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._+()[\]-]{0,199}$/;
-const WINDOWS_DEVICE_RE = /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?$/i;
 const REDIRECT_OR_OK_STATUSES: ReadonlySet<number> = new Set([200, 301, 302, 303, 307, 308]);
-const OK_OR_NOT_FOUND_STATUSES: ReadonlySet<number> = new Set([200, 404]);
-const METADATA_RETRY_ATTEMPTS = 3;
-const METADATA_BACKOFF_BASE_MS = 200;
 const DATA_TAG_NUM_RE = /^data-(\d+)$/i;
-const POBTOOLS_INTEGRITY_REASONS: ReadonlySet<string> = new Set([
-  "pobtools_unsafe_tag",
-  "pobtools_unsafe_asset",
-  "pobtools_manifest_identity_mismatch",
-  "pobtools_sha256_mismatch",
-  "zip_security",
-]);
-
-export function isPobToolsIntegrityError(err: unknown): boolean {
-  if (isSignatureVerificationError(err)) {
-    return true;
-  }
-  if (err instanceof UpdateAppError && isRecord(err.details)) {
-    const reason = readOptionalString(err.details, "reason");
-    return reason !== undefined && POBTOOLS_INTEGRITY_REASONS.has(reason);
-  }
-  return false;
-}
-
-export interface PobToolsAssetDescriptor {
-  readonly name: string;
-  readonly sha256: string;
-}
 
 export interface PobToolsLatestInfo {
   readonly tag: string;
@@ -79,39 +66,6 @@ export interface StagePobToolsResult {
   readonly signatureVerified?: boolean | undefined;
 }
 
-function validateSafeTag(rawTag: string): string {
-  const tag = rawTag.trim();
-  if (tag.length === 0 || tag.includes("..") || !SAFE_TAG_RE.test(tag)) {
-    throw new UpdateAppError(
-      "POE2-UPDATE-ERROR",
-      `Refusing PobTools-zh release with unsafe tag: '${tag.slice(0, 80)}'`,
-      { details: { reason: "pobtools_unsafe_tag" } },
-    );
-  }
-  return tag;
-}
-
-function validateSafeZipAssetName(rawName: unknown): string {
-  const name = typeof rawName === "string" ? rawName.trim() : "";
-  if (
-    name.length === 0 ||
-    name.includes("/") ||
-    name.includes("\\") ||
-    name.includes("..") ||
-    path.basename(name) !== name ||
-    !SAFE_ASSET_NAME_RE.test(name) ||
-    WINDOWS_DEVICE_RE.test(name) ||
-    !name.toLowerCase().endsWith(".zip")
-  ) {
-    throw new UpdateAppError(
-      "POE2-UPDATE-ERROR",
-      `Refusing release asset with unsafe filename: '${String(rawName ?? "").slice(0, 80)}'`,
-      { details: { reason: "pobtools_unsafe_asset" } },
-    );
-  }
-  return name;
-}
-
 function extractTagFromLocation(location: string): string {
   const markerIdx = location.lastIndexOf("/tag/");
   if (markerIdx >= 0) {
@@ -123,35 +77,6 @@ function extractTagFromLocation(location: string): string {
     "POE2-UPDATE-ERROR",
     `Could not extract safe PobTools-zh release tag from Location: '${redactUrlCredentials(location)}'`,
   );
-}
-
-function isVersionGte(verA: string, verB: string | undefined): boolean {
-  if (!verB || verB.trim().length === 0) {
-    return true;
-  }
-  if (parseSemverTuple(verA) === null || parseSemverTuple(verB) === null) {
-    return true;
-  }
-  return compareSemver(verA, verB) >= 0;
-}
-
-function readZipAssets(manifest: Readonly<Record<string, unknown>>): PobToolsAssetDescriptor[] {
-  const rawAssets = manifest.assets;
-  if (!Array.isArray(rawAssets)) {
-    return [];
-  }
-  const out: PobToolsAssetDescriptor[] = [];
-  for (const item of rawAssets) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    const name = readOptionalString(item, "name")?.trim() ?? "";
-    const sha256 = (readOptionalString(item, "sha256") ?? "").trim().toLowerCase();
-    if (name.toLowerCase().endsWith(".zip")) {
-      out.push({ name, sha256 });
-    }
-  }
-  return out;
 }
 
 function pickPobToolsAppAsset(
@@ -170,62 +95,6 @@ function pickPobToolsAppAsset(
     return !low.includes("update") && !low.includes("datav2");
   });
   return regular ?? zips[0] ?? null;
-}
-
-function pickPobToolsDataAsset(
-  dataManifest: Readonly<Record<string, unknown>>,
-): PobToolsAssetDescriptor | null {
-  const zips = readZipAssets(dataManifest);
-  const dataV2 = zips.find((a) => a.name.toLowerCase().includes("datav2"));
-  return dataV2 ?? zips[0] ?? null;
-}
-
-/**
- * A signed manifest stays valid forever, so check that it is the one that was
- * asked for: a mirror must not replay an older release or swap app for data.
- */
-function requireManifestIdentity(
-  manifest: Readonly<Record<string, unknown>>,
-  expectedTag: string,
-  expectedLine: "app" | "data",
-): void {
-  const tag = readOptionalString(manifest, "tag");
-  const line = readOptionalString(manifest, "line");
-  if (tag !== expectedTag || line !== expectedLine) {
-    throw new UpdateAppError(
-      "POE2-UPDATE-ERROR",
-      `PobTools-zh manifest for '${expectedTag}' names tag '${tag ?? ""}' and line '${line ?? ""}' (expected '${expectedTag}' / '${expectedLine}').`,
-      { details: { reason: "pobtools_manifest_identity_mismatch" } },
-    );
-  }
-}
-
-async function fetchMetadata(
-  fetcher: HttpFetcher,
-  url: string,
-  label: string,
-  init: HttpFetchInit,
-  options: {
-    readonly acceptStatuses?: ReadonlySet<number> | undefined;
-    readonly rejectEmptyBody?: boolean | undefined;
-    readonly signal?: AbortSignal | undefined;
-    readonly maxAttempts?: number | undefined;
-    readonly baseBackoffMs?: number | undefined;
-    readonly maxRetryAfterMs?: number | undefined;
-    readonly sleep?: SleepFn | undefined;
-  } = {},
-) {
-  return fetchWithRetry(url, init, {
-    fetcher,
-    label,
-    acceptStatuses: options.acceptStatuses,
-    rejectEmptyBody: options.rejectEmptyBody,
-    signal: options.signal,
-    maxAttempts: options.maxAttempts ?? METADATA_RETRY_ATTEMPTS,
-    baseBackoffMs: options.baseBackoffMs ?? METADATA_BACKOFF_BASE_MS,
-    maxRetryAfterMs: options.maxRetryAfterMs,
-    sleep: options.sleep,
-  });
 }
 
 export async function fetchPobToolsLatestInfo(options: {
@@ -250,7 +119,7 @@ export async function fetchPobToolsLatestInfo(options: {
     maxRetryAfterMs: options.maxRetryAfterMs,
     sleep: options.sleep,
   };
-  const latestResp = await fetchMetadata(
+  const latestResp = await fetchPobToolsMetadata(
     options.fetcher,
     via(POBTOOLS_LATEST_URL),
     "PobTools-zh releases/latest",
@@ -277,7 +146,7 @@ export async function fetchPobToolsLatestInfo(options: {
   }
 
   const manifestUrl = via(`${POBTOOLS_DOWNLOAD_BASE}/${tag}/PobTools-manifest-${tag}.json`);
-  const mResp = await fetchMetadata(
+  const mResp = await fetchPobToolsMetadata(
     options.fetcher,
     manifestUrl,
     "PobTools-zh manifest JSON",
@@ -286,47 +155,30 @@ export async function fetchPobToolsLatestInfo(options: {
   );
   // The asset sha256 values below are trusted only because this manifest is
   // signed, so a missing signature fails like PobTools-zh's own client does.
+  const appLabel = `PobTools-manifest-${tag}.json`;
   const sigOutcome = await verifyPobToolsManifest(manifestUrl, mResp, options.fetcher, {
-    label: `PobTools-manifest-${tag}.json`,
+    label: appLabel,
     publicKeys: options.pobToolsPublicKeys,
     timeoutMs,
+    signal: options.signal,
   });
-  const parsedManifest: unknown = JSON.parse(decodeResponseText(mResp));
-  if (!isRecord(parsedManifest)) {
-    throw new UpdateAppError("POE2-UPDATE-ERROR", "PobTools-zh manifest JSON is not an object.");
-  }
+  const parsedManifest = parseManifestObjectJson(mResp, appLabel);
   requireManifestIdentity(parsedManifest, tag, "app");
 
   const version = (readOptionalString(parsedManifest, "version") ?? tag.replace(/^v/i, "")).trim();
-  let dataManifest: Record<string, unknown> | null = null;
-  const rawDataTag = readOptionalString(parsedManifest, "dataTag")?.trim();
-  if (rawDataTag && rawDataTag.length > 0) {
-    const safeDataTag = validateSafeTag(rawDataTag);
-    const dUrl = via(
-      `${POBTOOLS_DOWNLOAD_BASE}/${safeDataTag}/PobTools-manifest-${safeDataTag}.json`,
-    );
-    // 404: no data release for this tag, so proceed without zh data. Any other
-    // status fails closed instead of silently dropping zh localization data.
-    const dResp = await fetchMetadata(
-      options.fetcher,
-      dUrl,
-      "PobTools-zh data manifest JSON",
-      { timeoutMs, signal: options.signal },
-      { ...retryOpts, acceptStatuses: OK_OR_NOT_FOUND_STATUSES, rejectEmptyBody: true },
-    );
-    if (dResp.status === 200) {
-      await verifyPobToolsManifest(dUrl, dResp, options.fetcher, {
-        label: `PobTools-manifest-${safeDataTag}.json`,
-        publicKeys: options.pobToolsPublicKeys,
-        timeoutMs,
-      });
-      const parsedData: unknown = JSON.parse(decodeResponseText(dResp));
-      if (isRecord(parsedData)) {
-        requireManifestIdentity(parsedData, safeDataTag, "data");
-        dataManifest = parsedData;
-      }
-    }
-  }
+  const dataManifest = await resolvePobToolsDataManifest({
+    rawDataTag: readOptionalString(parsedManifest, "dataTag"),
+    appVersion: version,
+    fetcher: options.fetcher,
+    via,
+    timeoutMs,
+    signal: options.signal,
+    maxAttempts: options.maxAttempts,
+    baseBackoffMs: options.baseBackoffMs,
+    maxRetryAfterMs: options.maxRetryAfterMs,
+    sleep: options.sleep,
+    pobToolsPublicKeys: options.pobToolsPublicKeys,
+  });
 
   return {
     tag,
