@@ -40,9 +40,7 @@ function formatSingleResist(
  * carries (`buildVersionStamp` in `@pob4agents/analyzer`). A build on the simulated target
  * (`reviewStatus === "ok"`) emits nothing, so `0_5` text output stays byte-identical.
  */
-export function formatReviewBoundaryLine(
-  res: Readonly<Record<string, unknown>>,
-): string | null {
+export function formatReviewBoundaryLine(res: Readonly<Record<string, unknown>>): string | null {
   const stamp = isRecord(res.versionStamp) ? res.versionStamp : null;
   if (stamp === null || stamp.reviewStatus !== "[待复核]") {
     return null;
