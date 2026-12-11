@@ -12,6 +12,11 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import {
+  discoverLatestTreeVersion,
+  findTreeLua,
+  loadClassSpecsFromTree,
+} from "@pob4agents/lua-bridge";
 import type { GameDataStore } from "../game_data/store.js";
 import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../http/net_http.js";
 import {
@@ -25,6 +30,13 @@ import {
   parseShareUrl,
   validateImportUrlGate,
 } from "./classify.js";
+import {
+  classifyPassiveTreeUrl,
+  createPassiveTreeUrlError,
+  type PassiveTreeClassSpec,
+  synthesizePassiveTreeBuild,
+  type ValidPassiveTreeUrl,
+} from "./passive_tree_url.js";
 import {
   createPoeNinjaOverviewUnsupportedError,
   resolvePoeNinjaCharacterBuild,
@@ -189,6 +201,31 @@ function resolveLocalFileBuildSource(
   };
 }
 
+function resolvePassiveTreeUrlSource(
+  raw: string,
+  passiveTree: ValidPassiveTreeUrl,
+  options: ResolveBuildSourceOptions,
+): ResolvedBuildSource {
+  let resolvedTreeVersion = passiveTree.treeVersionHint ?? "1_0";
+  let dynamicClassSpecs: readonly PassiveTreeClassSpec[] | undefined;
+  if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
+    const discovered =
+      passiveTree.treeVersionHint !== undefined
+        ? findTreeLua(options.engineDir, passiveTree.treeVersionHint, { env: options.env })?.version
+        : undefined;
+    resolvedTreeVersion =
+      discovered ?? discoverLatestTreeVersion(options.engineDir, "1_0", { env: options.env });
+    const loadedClasses = loadClassSpecsFromTree(options.engineDir, resolvedTreeVersion);
+    if (loadedClasses !== null) {
+      dynamicClassSpecs = loadedClasses;
+    }
+  }
+  return synthesizePassiveTreeBuild(raw, passiveTree, {
+    treeVersion: resolvedTreeVersion,
+    dynamicClassSpecs,
+  });
+}
+
 /**
  * Multi-source PoE2 build resolver supporting:
  * - PoB2 share codes (zlib/gzip/raw base64url) & `<PathOfBuilding2>` XML (rejecting `<PathOfBuilding>` PoE1 XML!)
@@ -290,6 +327,15 @@ export async function resolvePoe2BuildSource(
       allowLoopbackForTest: options.allowLoopbackForTest,
       resolveHost: options.resolveHost,
     });
+  }
+
+  // 1.7 Official GGG / PoE2DB passive skill tree URLs (100% offline binary decode, zero HTTP)
+  const passiveTree = classifyPassiveTreeUrl(raw);
+  if (passiveTree !== null) {
+    if (passiveTree.status !== "valid") {
+      throw createPassiveTreeUrlError(raw, passiveTree);
+    }
+    return resolvePassiveTreeUrlSource(raw, passiveTree, options);
   }
 
   // 2. Supported remote share sites & generic public HTTPS URLs (anti-SSRF guarded)
