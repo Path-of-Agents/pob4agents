@@ -9,29 +9,24 @@ import {
   trimTrailingChars,
   validateUrl,
 } from "@pob4agents/core";
-import {
-  discoverLatestTreeVersion,
-  loadClassSpecsFromTree,
-  loadJewelSlotsFromTree,
-  loadQuestKeysFromLua,
-  loadTreeGrantedSkillsFromTree,
-} from "@pob4agents/lua-bridge";
 import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
 import { isRecord } from "../../shared/guards.js";
 import { checkPublicHttpsUrl } from "../url_guard.js";
-import type { WeGameConvertOptions } from "./convert.js";
-import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import {
   type SanitizedWeGameBundle,
   sanitizeWeGameResponses,
   WEGAME_METHODS,
   type WeGameMethod,
 } from "./sanitize.js";
-import type { ClassSpec } from "./tables.js";
 import { countChar } from "./template_conflicts.js";
 import { stripEnRangeParens } from "./template_tokens.js";
-import { normExactWeGameKey } from "./text_normalize.js";
+import {
+  countLineBreaks,
+  isBrokenTruncatedStat,
+  normalizeStatMultiline,
+  normExactWeGameKey,
+} from "./text_normalize.js";
 import {
   cleanWeGameText,
   normWeGameKey,
@@ -295,38 +290,6 @@ function buildL10nCacheKey(twDir: string | null, cnDir: string | null): string {
   return parts.join("|");
 }
 
-function normalizeStatMultiline(raw: string): string {
-  if (!raw.includes("\r") && !raw.includes("\n")) {
-    return raw;
-  }
-  return raw
-    .replaceAll("\r\n", "\n")
-    .replaceAll("\r", "\n")
-    .split("\n")
-    .map((ln) => ln.trim())
-    .filter((ln) => ln.length > 0)
-    .join("\n");
-}
-
-function countLineBreaks(text: string): number {
-  let n = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) === 10) {
-      n += 1;
-    }
-  }
-  return n;
-}
-
-function isBrokenTruncatedStat(zhCleaned: string, enCleaned: string): boolean {
-  if (zhCleaned.length === 0 || enCleaned.length === 0 || zhCleaned === "范围内的天赋可以在") {
-    return true;
-  }
-  const zhLines = countLineBreaks(zhCleaned) + 1;
-  const enLines = countLineBreaks(enCleaned) + 1;
-  return zhLines > 3 || enLines > 4;
-}
-
 interface L10nOverlayBuffers {
   readonly validSet: ReadonlySet<string>;
   readonly knownRuneNames: ReadonlySet<string>;
@@ -571,78 +534,4 @@ export function createWeGameTranslatorFromStore(
   }
   storeCache.set(cacheKey, translator);
   return translator;
-}
-
-/**
- * Dynamically load TreeData class specs, jewelSlots, and QuestRewards keys from `engineDir`
- * so `1.0` changes automatically flow into WeGame conversion without hardcoded IDs.
- */
-export function buildWeGameConvertOptionsFromEngine(
-  options: {
-    readonly engineDir?: string | undefined;
-    readonly store?: GameDataStore | undefined;
-    readonly treeVersion?: string | undefined;
-    readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
-  } = {},
-): WeGameConvertOptions {
-  if (options.engineDir === undefined || options.engineDir.trim().length === 0) {
-    const translator = createWeGameTranslatorFromStore(
-      options.store,
-      options.engineDir,
-      options.env,
-    );
-    return {
-      translator,
-      ...(options.treeVersion !== undefined ? { treeVersion: options.treeVersion } : {}),
-      ...(options.treeVersion?.trim() === "1_0" ? { jewelSlots: PASSIVE_JEWEL_SLOTS_1_0 } : {}),
-    };
-  }
-  const storeForEngine =
-    options.store !== undefined && options.store.engineDir === options.engineDir
-      ? options.store
-      : getGameDataStore({ engineDir: options.engineDir });
-  const translator = createWeGameTranslatorFromStore(
-    storeForEngine,
-    options.engineDir,
-    options.env,
-  );
-  const treeOpts = options.env !== undefined ? { env: options.env } : undefined;
-  const treeVersion =
-    options.treeVersion ?? discoverLatestTreeVersion(options.engineDir, "0_5", treeOpts);
-  const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion, treeOpts);
-  const extraClassSpecs: ClassSpec[] | undefined = dynClasses
-    ? dynClasses.map((c) => ({
-        className: c.className,
-        ascendancyName: c.ascendancyName,
-        classId: c.classId,
-        ascendId: c.ascendId,
-        ascendancyInternalId: c.ascendancyInternalId,
-      }))
-    : undefined;
-
-  const dynSlots = loadJewelSlotsFromTree(options.engineDir, treeVersion, treeOpts);
-  let jewelSlots: Record<number, number> | undefined;
-  if (dynSlots !== null) {
-    jewelSlots = {};
-    for (const [k, v] of dynSlots.entries()) {
-      jewelSlots[k] = v;
-    }
-  }
-
-  const dynQuests = loadQuestKeysFromLua(options.engineDir);
-  const questRewards = storeForEngine.getQuestRewards();
-  const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion, treeOpts);
-  return {
-    translator,
-    treeVersion,
-    ...(extraClassSpecs !== undefined ? { extraClassSpecs } : {}),
-    ...(jewelSlots !== undefined ? { jewelSlots } : {}),
-    ...(dynQuests !== null
-      ? { questBooleanKeys: dynQuests.booleanKeys, questOptionKeys: dynQuests.optionKeys }
-      : {}),
-    ...(questRewards.length > 0 ? { questRewards } : {}),
-    ...(treeGrantedSkills !== null
-      ? { treeGrantedSkills, treeGrantedSkillsVersion: treeVersion }
-      : {}),
-  };
 }

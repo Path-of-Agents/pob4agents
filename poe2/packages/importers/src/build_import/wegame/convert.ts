@@ -421,9 +421,11 @@ export function convertWeGameBundleToPob2Xml(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  const defaultTreeVersion = classSpec.classId === 3 || classSpec.classId === 4 ? "1_0" : "0_5";
+  const explicitTreeVersion = options.treeVersion?.trim() ?? "";
+  const isPatch10Class = classSpec.classId === 3 || classSpec.classId === 4;
+  const defaultTreeVersion = isPatch10Class ? "1_0" : "0_5";
   const effTreeVersion =
-    options.treeVersion?.trim() ||
+    explicitTreeVersion ||
     readOptionalString(treeObj, "tree_version")?.trim() ||
     readOptionalString(rawBundle, "tree_version")?.trim() ||
     defaultTreeVersion;
@@ -431,6 +433,11 @@ export function convertWeGameBundleToPob2Xml(
   const translator = options.translator ?? new WeGameTranslator();
   const isShaman = classSpec.ascendancyName === "Shaman";
   const warnings = new Set<string>();
+  if (explicitTreeVersion === "0_5" && isPatch10Class) {
+    warnings.add(
+      `Explicit treeVersion '0_5' conflicts with PoE2 1.0 class '${classSpec.className}' (classId=${classSpec.classId}); use treeVersion '1_0' or enable the 1.0 tree overlay for full ascendancy/tree support.`,
+    );
+  }
   const tree = parseTreeSection(treeObj, translator, warnings);
   const jewelSlots =
     options.jewelSlots ??

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, CrossGameError, EXIT_CODES } from "../errors.js";
 import { getValidPoe2ClassNames } from "../game_profile.js";
-import { echoArg } from "../text.js";
+import { redactSecrets } from "../io/redact.js";
+import { echoArg, echoUrl } from "../text.js";
 
 const XML_NOTES_STRIP_RE = /<Notes\b[^>]*>[\s\S]*?<\/Notes>/gi;
 const XML_ROOT_TAG_RE = /<\s*(PathOfBuilding2?)\b/;
@@ -323,17 +324,21 @@ export function validateUrl(
   if (cand.length === 0) {
     return;
   }
+  const matchTarget = cand.replace(/:\/\/[^/@\s]+@/, "://");
+  const safeTrigger = echoUrl(redactSecrets(cand));
   for (const rule of URL_GATE_RULES) {
-    if (rule.belongsTo !== expectedGame && rule.pattern.test(cand)) {
+    if (rule.belongsTo !== expectedGame && rule.pattern.test(matchTarget)) {
       // PoE1 input gets no `pob ...` command: poe1Redirect names the PoE1 product instead.
       const mappedSub = cliSubcommand === "profile" ? "import" : cliSubcommand;
       throw new CrossGameError({
         game: expectedGame,
         detectedGame: rule.belongsTo,
-        trigger: cand,
+        trigger: safeTrigger,
         error: `URL matches ${rule.label}, which belongs to ${rule.belongsTo.toUpperCase()}.`,
         remediation: rule.counterpartHint,
-        ...(expectedGame === "poe1" ? { equivalentCommand: `pob2 ${mappedSub} "${cand}"` } : {}),
+        ...(expectedGame === "poe1"
+          ? { equivalentCommand: `pob2 ${mappedSub} "${safeTrigger}"` }
+          : {}),
         ruleId: rule.ruleId,
       });
     }

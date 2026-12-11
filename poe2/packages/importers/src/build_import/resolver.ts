@@ -6,17 +6,16 @@ import {
   EXIT_CODES,
   echoPath,
   err,
+  extractLuaTableBody,
+  forEachLuaIdBlock,
+  isRecord,
   MAX_SHARE_XML_BYTES,
   ok,
   type Result,
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
-import {
-  discoverLatestTreeVersion,
-  findTreeLua,
-  loadClassSpecsFromTree,
-} from "@pob4agents/lua-bridge";
+import { findTreeLua, loadClassSpecsFromTree } from "@pob4agents/lua-bridge";
 import type { GameDataStore } from "../game_data/store.js";
 import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../http/net_http.js";
 import {
@@ -33,6 +32,7 @@ import {
 import {
   classifyPassiveTreeUrl,
   createPassiveTreeUrlError,
+  isUnversionedPathofexileComUrl,
   type PassiveTreeClassSpec,
   synthesizePassiveTreeBuild,
   type ValidPassiveTreeUrl,
@@ -53,8 +53,8 @@ import {
   type UrlGuardOptions,
 } from "./url_guard.js";
 import { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
+import { buildWeGameConvertOptionsFromEngine } from "./wegame/engine_options.js";
 import {
-  buildWeGameConvertOptionsFromEngine,
   fetchWeGameShare,
   parseWeGameShareUrl,
   type WeGameEndpointPoster,
@@ -135,6 +135,77 @@ async function fetchRemoteBuildText(
   return resp.body.toString("utf8");
 }
 
+interface CachedTreeNodeIds {
+  readonly mtimeMs: number;
+  readonly nodeIds: ReadonlySet<number>;
+}
+
+const treeNodeIdsCache = new Map<string, CachedTreeNodeIds>();
+
+function loadValidNodeIdsFromTreeFile(filePath: string): ReadonlySet<number> | undefined {
+  let mtimeMs = 0;
+  try {
+    mtimeMs = fs.statSync(filePath).mtimeMs;
+  } catch {
+    return undefined;
+  }
+  const cached = treeNodeIdsCache.get(filePath);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs) {
+    return cached.nodeIds.size > 0 ? cached.nodeIds : undefined;
+  }
+  let luaText: string;
+  try {
+    luaText = fs.readFileSync(filePath, "utf8");
+  } catch {
+    return undefined;
+  }
+  const nodesBody = extractLuaTableBody(luaText, "nodes", { topLevelReturn: true });
+  const ids = new Set<number>();
+  if (nodesBody !== null) {
+    forEachLuaIdBlock(nodesBody, (id) => {
+      ids.add(id);
+    });
+  }
+  if (treeNodeIdsCache.size >= 16) {
+    const oldest = treeNodeIdsCache.keys().next().value;
+    if (oldest !== undefined) {
+      treeNodeIdsCache.delete(oldest);
+    }
+  }
+  treeNodeIdsCache.set(filePath, { mtimeMs, nodeIds: ids });
+  return ids.size > 0 ? ids : undefined;
+}
+
+function isPoe2BuildPlannerJson(parsed: unknown, fileName: string): boolean {
+  if (!isRecord(parsed)) {
+    return false;
+  }
+  const isWeGameLike =
+    parsed.format === "wegame" ||
+    isRecord(parsed.role) ||
+    isRecord(parsed.talent_tree) ||
+    Array.isArray(parsed.equipments) ||
+    isRecord(parsed.character) ||
+    Array.isArray(parsed.items);
+  if (isWeGameLike) {
+    return false;
+  }
+  if (fileName.toLowerCase().endsWith(".build")) {
+    return true;
+  }
+  const hasName = typeof parsed.name === "string";
+  const hasStringPassives =
+    Array.isArray(parsed.passives) &&
+    (parsed.passives.length === 0 || parsed.passives.every((entry) => typeof entry === "string"));
+  const hasPlannerSections =
+    hasStringPassives ||
+    Array.isArray(parsed.skills) ||
+    isRecord(parsed.skills) ||
+    Array.isArray(parsed.inventory_slots) ||
+    isRecord(parsed.inventory_slots);
+  return hasName && hasPlannerSections;
+}
+
 function resolveLocalFileBuildSource(
   raw: string,
   options: ResolveBuildSourceOptions,
@@ -158,15 +229,29 @@ function resolveLocalFileBuildSource(
   }
   const content = fs.readFileSync(raw, "utf8");
   const fileName = path.basename(raw);
-  if (fileName.toLowerCase().endsWith(".json") || content.trimStart().startsWith("{")) {
+  const lowName = fileName.toLowerCase();
+  const trimmedHead = content.replace(/^\ufeff/, "").trimStart();
+  if (lowName.endsWith(".json") || lowName.endsWith(".build") || trimmedHead.startsWith("{")) {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(content);
+      parsed = JSON.parse(content.replace(/^\ufeff/, ""));
     } catch (err) {
       throw new AppError("POE2-IMPORT-ERROR", "ImportError", `Invalid JSON bundle '${fileName}'.`, {
         exitCode: EXIT_CODES.INVALID_ARGS,
         cause: err,
       });
+    }
+    if (isPoe2BuildPlannerJson(parsed, fileName)) {
+      throw new AppError(
+        "POE2-IMPORT-ERROR",
+        "ImportError",
+        `File '${fileName}' is a PoE2 1.0 in-game Build Planner (.build) JSON file whose 'passives' field uses internal game-client string IDs (direct import requires unpacked 1.0 passive ID mappings). Import a web passive tree URL (poe2db.tw or pathofexile.com) or a PoB2 share code instead.`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: "Export a PoE2 passive tree URL (poe2db.tw / pathofexile.com) or a Path of Building 2 share code.",
+          details: { format: "poe2_build_planner_json" },
+        },
+      );
     }
     const convOpts = buildWeGameConvertOptionsFromEngine({
       engineDir: options.engineDir,
@@ -208,22 +293,50 @@ function resolvePassiveTreeUrlSource(
 ): ResolvedBuildSource {
   let resolvedTreeVersion = passiveTree.treeVersionHint ?? "1_0";
   let dynamicClassSpecs: readonly PassiveTreeClassSpec[] | undefined;
+  let validTreeNodeIds: ReadonlySet<number> | undefined;
   if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
     const treeOpts = { env: options.env };
-    const discovered =
-      passiveTree.treeVersionHint !== undefined
-        ? findTreeLua(options.engineDir, passiveTree.treeVersionHint, treeOpts)?.version
-        : undefined;
-    resolvedTreeVersion =
-      discovered ?? discoverLatestTreeVersion(options.engineDir, "1_0", treeOpts);
+    let foundTreeFile: string | undefined;
+    if (passiveTree.treeVersionHint !== undefined) {
+      const found = findTreeLua(options.engineDir, passiveTree.treeVersionHint, treeOpts);
+      if (found === null || found.version !== passiveTree.treeVersionHint) {
+        const availableNote =
+          found !== null
+            ? ` (local engine only has TreeData '${found.version}')`
+            : " (no matching TreeData found)";
+        throw new AppError(
+          "POE2-IMPORT-ERROR",
+          "ImportError",
+          `PoE2 passive tree version '${passiveTree.treeVersionHint}' requested by URL is not ready in the local engine${availableNote}. Update the local PoB2 engine or unset POB2_DISABLE_TREE_1_0_OVERLAY.`,
+          {
+            exitCode: EXIT_CODES.INVALID_ARGS,
+            hint: "Run 'pob2 update' to fetch the latest TreeData, or unset POB2_DISABLE_TREE_1_0_OVERLAY if disabled.",
+            details: {
+              requestedTreeVersion: passiveTree.treeVersionHint,
+              availableTreeVersion: found?.version ?? null,
+            },
+          },
+        );
+      }
+      resolvedTreeVersion = found.version;
+      foundTreeFile = found.filePath;
+    } else {
+      const found = findTreeLua(options.engineDir, undefined, treeOpts);
+      resolvedTreeVersion = found?.version ?? "1_0";
+      foundTreeFile = found?.filePath;
+    }
     const loadedClasses = loadClassSpecsFromTree(options.engineDir, resolvedTreeVersion, treeOpts);
     if (loadedClasses !== null) {
       dynamicClassSpecs = loadedClasses;
+    }
+    if (isUnversionedPathofexileComUrl(passiveTree) && foundTreeFile !== undefined) {
+      validTreeNodeIds = loadValidNodeIdsFromTreeFile(foundTreeFile);
     }
   }
   return synthesizePassiveTreeBuild(raw, passiveTree, {
     treeVersion: resolvedTreeVersion,
     dynamicClassSpecs,
+    validTreeNodeIds,
   });
 }
 

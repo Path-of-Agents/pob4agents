@@ -590,10 +590,31 @@ return {
     for (const enTag of [undefined, null, "", "   ", "en", "en-US", "en_GB", "english"]) {
       assert.equal(resolvePoe2ClassLocale(enTag), null, String(enTag));
     }
-    for (const cnTag of ["zh", "zh-CN", "zh_cn", "zh-rCN", "cn", "chs", "simplified"]) {
+    for (const cnTag of [
+      "zh",
+      "zh-CN",
+      "zh_cn",
+      "zh-rCN",
+      "zh-Hans",
+      "zh-Hans-CN",
+      "cn",
+      "chs",
+      "simplified",
+    ]) {
       assert.equal(resolvePoe2ClassLocale(cnTag), "cn", cnTag);
     }
-    for (const twTag of ["zh-TW", "zh_tw", "zh-HK", "zh-rTW", "tw", "cht", "traditional"]) {
+    for (const twTag of [
+      "zh-TW",
+      "zh_tw",
+      "zh-HK",
+      "zh-rTW",
+      "zh-Hant",
+      "zh-Hant-TW",
+      "zh_Hant",
+      "tw",
+      "cht",
+      "traditional",
+    ]) {
       assert.equal(resolvePoe2ClassLocale(twTag), "tw", twTag);
     }
 
@@ -634,9 +655,10 @@ return {
     assert.equal(resolveLocalizedPoe2ClassName("Duelist", "", "cn"), "决斗者");
     assert.equal(resolveLocalizedPoe2ClassName("Duelist", "  ", "tw"), "決鬥者");
 
-    // Valid engine localization preserved in CN and TW
+    // Valid engine localization preserved in CN and TW (CN fills missing only, never rewrites TW literals)
     assert.equal(resolveLocalizedPoe2ClassName("Shadow", "暗影刺客", "cn"), "暗影刺客");
     assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "引擎译名", "cn"), "引擎译名");
+    assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "獄火師", "cn"), "獄火師");
     assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "獄火師", "tw"), "獄火師");
     assert.equal(
       resolveLocalizedPoe2ClassName("Infernalist", "引擎繁中譯名", "tw"),

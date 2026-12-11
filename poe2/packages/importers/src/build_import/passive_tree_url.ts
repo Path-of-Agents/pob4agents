@@ -11,7 +11,17 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import {
+  buildPassiveTreeClassLookup,
+  type PassiveTreeClassSpec,
+  POE1_ONLY_CLASS_NAMES,
+  POE1_UNRELEASED_CLASS_IDS,
+  POE2_1_0_SHARED_CLASS_NAMES,
+  POE2_1_0_TREE_VERSION_RE,
+} from "./passive_tree_classes.js";
 import { pob2XmlAttr } from "./xml_text.js";
+
+export type { PassiveTreeClassSpec };
 
 /** Upper bound on base64url passive-tree payload length to reject malformed oversized URLs. */
 export const MAX_PASSIVE_TREE_PAYLOAD_CHARS = 8_192;
@@ -22,43 +32,17 @@ const GGG_TREE_HOSTS: ReadonlySet<string> = new Set([
   "pathofexile2.com",
   "www.pathofexile2.com",
 ]);
+const SHARED_POE1_POE2_TREE_HOSTS: ReadonlySet<string> = new Set([
+  "pathofexile.com",
+  "www.pathofexile.com",
+]);
 const POE2DB_TREE_HOSTS: ReadonlySet<string> = new Set(["poe2db.tw", "www.poe2db.tw"]);
 
 const SCHEME_PREFIX_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
 const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
 const POE1_TREE_VERSION_SEG_RE = /^(?:2|3)\.\d+(?:\.\d+)?$/;
 const POE2_TREE_VERSION_SEG_RE = /^([01])\.(\d+)(?:\.\d+)?$/;
-const POE2_1_0_TREE_VERSION_RE = /^1_\d+/;
 const BASE64URL_PAYLOAD_RE = /^[A-Za-z0-9_-]+={0,2}$/;
-
-const POE1_ONLY_CLASS_NAMES: ReadonlySet<string> = new Set(["marauder", "templar", "scion"]);
-const POE1_UNRELEASED_CLASS_IDS: ReadonlyMap<number, string> = new Map([
-  [0, "Marauder"],
-  [5, "Templar"],
-]);
-const POE2_1_0_SHARED_CLASS_NAMES: ReadonlyMap<number, string> = new Map([
-  [3, "Duelist"],
-  [4, "Shadow"],
-]);
-
-type BuiltinClassTuple = readonly [number, string, readonly string[]];
-
-/**
- * Official GGG PoE2 1.0.0 playable class & ascendancy table (10 classes / 27 ascendancies),
- * aligned with `assets/data/tree_1_0.lua.gz` (`integerId` and 1-based `ascendancies` order).
- */
-const BUILTIN_POE2_1_0_CLASSES: readonly BuiltinClassTuple[] = [
-  [1, "Witch", ["Infernalist", "Blood Mage", "Lich", "Abyssal Lich"]],
-  [2, "Ranger", ["Deadeye", "Pathfinder"]],
-  [3, "Duelist", ["Master at Arms", "Knight"]],
-  [4, "Shadow", ["Assassin", "Infiltrator"]],
-  [6, "Warrior", ["Titan", "Warbringer", "Smith of Kitava"]],
-  [7, "Sorceress", ["Stormweaver", "Chronomancer", "Disciple of Varashta"]],
-  [8, "Huntress", ["Amazon", "Spirit Walker", "Ritualist"]],
-  [9, "Mercenary", ["Tactician", "Witchhunter", "Gemling Legionnaire"]],
-  [10, "Monk", ["Martial Artist", "Invoker", "Acolyte of Chayula"]],
-  [11, "Druid", ["Oracle", "Shaman"]],
-];
 
 export type PassiveTreeSourceSite = "ggg" | "poe2db";
 
@@ -102,13 +86,6 @@ export interface DecodedPassiveTreePayload {
   readonly trailingBytes: number;
 }
 
-export interface PassiveTreeClassSpec {
-  readonly className: string;
-  readonly ascendancyName: string;
-  readonly classId: number;
-  readonly ascendId: number;
-}
-
 export interface SynthesizedPassiveTreeBuild {
   readonly xml: string;
   readonly code: string;
@@ -130,6 +107,12 @@ export interface SynthesizedPassiveTreeBuild {
 export interface DecodePassiveTreeBuildOptions {
   readonly treeVersion?: string | undefined;
   readonly dynamicClassSpecs?: readonly PassiveTreeClassSpec[] | undefined;
+  readonly validTreeNodeIds?: ReadonlySet<number> | undefined;
+}
+
+/** True when a valid tree URL uses the PoE1/PoE2-shared unversioned `pathofexile.com` prefix. */
+export function isUnversionedPathofexileComUrl(parsed: ValidPassiveTreeUrl): boolean {
+  return SHARED_POE1_POE2_TREE_HOSTS.has(parsed.host) && parsed.versionSegment === undefined;
 }
 
 function hasControlOrSpaceChars(text: string): boolean {
@@ -432,64 +415,6 @@ export function decodePassiveTreePayload(payload: string): DecodedPassiveTreePay
   };
 }
 
-interface PlayableClassInfo {
-  readonly className: string;
-  readonly ascendancies: Map<number, string>;
-}
-
-function buildClassLookup(
-  treeVersion: string,
-  dynamicSpecs?: readonly PassiveTreeClassSpec[] | undefined,
-): {
-  readonly playable: Map<number, PlayableClassInfo>;
-  readonly unplayableNames: Map<number, string>;
-} {
-  const playable = new Map<number, PlayableClassInfo>();
-  const unplayableNames = new Map<number, string>();
-
-  if (dynamicSpecs !== undefined && dynamicSpecs.length > 0) {
-    const grouped = new Map<number, PlayableClassInfo>();
-    for (const spec of dynamicSpecs) {
-      let entry = grouped.get(spec.classId);
-      if (entry === undefined) {
-        entry = { className: spec.className, ascendancies: new Map<number, string>() };
-        grouped.set(spec.classId, entry);
-      }
-      if (spec.ascendId > 0 && spec.ascendancyName.trim().length > 0) {
-        entry.ascendancies.set(spec.ascendId, spec.ascendancyName.trim());
-      }
-    }
-    for (const [cid, entry] of grouped.entries()) {
-      if (entry.ascendancies.size > 0) {
-        playable.set(cid, entry);
-      } else {
-        unplayableNames.set(cid, entry.className);
-      }
-    }
-    return { playable, unplayableNames };
-  }
-
-  const allow10Shared = POE2_1_0_TREE_VERSION_RE.test(treeVersion);
-  for (const [classId, className, ascList] of BUILTIN_POE2_1_0_CLASSES) {
-    if (!allow10Shared && POE2_1_0_SHARED_CLASS_NAMES.has(classId)) {
-      unplayableNames.set(classId, className);
-      continue;
-    }
-    const ascendancies = new Map<number, string>();
-    for (let i = 0; i < ascList.length; i += 1) {
-      const name = ascList[i];
-      if (name !== undefined) {
-        ascendancies.set(i + 1, name);
-      }
-    }
-    playable.set(classId, { className, ascendancies });
-  }
-  for (const [cid, name] of POE1_UNRELEASED_CLASS_IDS.entries()) {
-    unplayableNames.set(cid, name);
-  }
-  return { playable, unplayableNames };
-}
-
 /** Throw structured `CrossGameError` or `AppError` for non-valid passive tree URL classifications. */
 export function createPassiveTreeUrlError(
   rawUrl: string,
@@ -522,7 +447,10 @@ export function synthesizePassiveTreeBuild(
   const decoded = decodePassiveTreePayload(parsed.payload);
   const treeVersion = options.treeVersion ?? parsed.treeVersionHint ?? "1_0";
   const is10Tree = POE2_1_0_TREE_VERSION_RE.test(treeVersion);
-  const { playable, unplayableNames } = buildClassLookup(treeVersion, options.dynamicClassSpecs);
+  const { playable, unplayableNames } = buildPassiveTreeClassLookup(
+    treeVersion,
+    options.dynamicClassSpecs,
+  );
 
   const classInfo = playable.get(decoded.classId);
   if (classInfo === undefined) {
@@ -554,6 +482,25 @@ export function synthesizePassiveTreeBuild(
   const warnings: string[] = [
     "Passive tree URL only contains passive tree allocations (no equipment, skills, or config); add gear/skills or import a full PoB2 share code for DPS/EHP calculations.",
   ];
+  if (isUnversionedPathofexileComUrl(parsed)) {
+    warnings.push(
+      "Unversioned pathofexile.com/passive-skill-tree/ prefix is shared by PoE1 and PoE2; verify the decoded class and passive nodes belong to a PoE2 build.",
+    );
+    const validNodes = options.validTreeNodeIds;
+    if (validNodes !== undefined && validNodes.size > 0 && decoded.nodeIds.length >= 3) {
+      let matched = 0;
+      for (const nid of decoded.nodeIds) {
+        if (validNodes.has(nid)) {
+          matched += 1;
+        }
+      }
+      if (matched * 2 < decoded.nodeIds.length) {
+        warnings.unshift(
+          `[CROSS-GAME WARNING] Only ${matched}/${decoded.nodeIds.length} decoded passive nodes exist in PoE2 tree '${treeVersion}' — this unversioned pathofexile.com URL may be a PoE1 tree.`,
+        );
+      }
+    }
+  }
 
   let effectiveAscendId = 0;
   let ascendancyName = "";

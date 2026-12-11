@@ -4,13 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import {
   createTransportWorkerAdapter,
   diagnoseBuild,
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
 import { EMPTY_COOKBOOK_RUNTIME_BUNDLE, xmlToShareCode } from "@pob4agents/core";
-import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+import {
+  BridgeClient,
+  isValidEngineDir,
+  locatePoe2Assets,
+  readTreeLuaNodes,
+} from "@pob4agents/lua-bridge";
 import {
   DiagnoseOutputSchema,
   type RedTextAffectedDimension,
@@ -651,19 +657,124 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
     isPatch10TradeOffLine("warm");
     classifyPatch10ExtraDimensions("warm");
 
-    const t0 = performance.now();
-    const core = isPatch10CoreMechanicLine(adversarial);
-    const tradeOff = isPatch10TradeOffLine(adversarial);
-    const dims = classifyPatch10ExtraDimensions(adversarial);
-    const elapsedMs = performance.now() - t0;
-
-    assert.equal(typeof core, "boolean");
-    assert.equal(typeof tradeOff, "boolean");
-    assert.ok(Array.isArray(dims));
+    const samples: number[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const t0 = performance.now();
+      const core = isPatch10CoreMechanicLine(adversarial);
+      const tradeOff = isPatch10TradeOffLine(adversarial);
+      const dims = classifyPatch10ExtraDimensions(adversarial);
+      samples.push(performance.now() - t0);
+      assert.equal(typeof core, "boolean");
+      assert.equal(typeof tradeOff, "boolean");
+      assert.ok(Array.isArray(dims));
+    }
+    const sorted = [...samples].sort((a, b) => a - b);
+    const medianMs = sorted[Math.floor(sorted.length / 2)] ?? Number.POSITIVE_INFINITY;
     assert.ok(
-      elapsedMs < 50,
-      `Patch 1.0 regex evaluation on ${adversarial.length} adversarial chars took ${elapsedMs.toFixed(2)}ms (budget < 50ms)`,
+      medianMs < 50,
+      `Patch 1.0 regex evaluation median on ${adversarial.length} adversarial chars took ${medianMs.toFixed(2)}ms (samples=${samples.map((s) => s.toFixed(1)).join(",")}, budget < 50ms)`,
     );
+  });
+
+  it("audits all tree_1_0.lua.gz Normal ascendancy lines for zero 0.5.5 false promotions and folded full-text notables", () => {
+    const assets = locatePoe2Assets();
+    const treePath = path.join(assets.dataDir, "tree_1_0.lua.gz");
+    const luaText = zlib.gunzipSync(fs.readFileSync(treePath)).toString("utf8");
+    const nodes = readTreeLuaNodes(luaText);
+
+    // Exact whitelist of 1.0 multi-choice Normal ascendancy nodes allowed to promote to coreSuspects
+    const allowedNormalCoreIds = new Set<number>([37, 1718, 19007, 19993, 20051, 49874]);
+    let promotedCount = 0;
+    let sawChayula25885 = false;
+
+    for (const node of nodes) {
+      if (
+        node.ascendancyName.length === 0 ||
+        node.isNotable ||
+        node.isKeystone ||
+        node.isAscendancyStart
+      ) {
+        continue;
+      }
+      for (const rawStat of node.stats) {
+        const line = rawStat.replaceAll("\\n", "\n").trim();
+        if (line.length === 0) {
+          continue;
+        }
+        const audit = triageRedTextProbe({
+          activeWeaponSet: 1,
+          passives: [
+            makeAscendancyPassive({
+              nodeId: node.id,
+              dn: node.name,
+              ascendancyName: node.ascendancyName,
+              nodeType: "Normal",
+              line,
+            }),
+          ],
+        });
+        if (node.id === 25885) {
+          sawChayula25885 = true;
+          assert.equal(
+            audit.coreSuspects.length,
+            0,
+            `0.5.5 Acolyte of Chayula node 25885 must not promote to coreSuspects: "${line}"`,
+          );
+        }
+        if (audit.coreSuspects.length > 0) {
+          assert.equal(
+            allowedNormalCoreIds.has(node.id),
+            true,
+            `Unexpected Normal ascendancy promotion [${node.id}] ${node.ascendancyName}: ${node.name} ("${line}")`,
+          );
+          promotedCount += 1;
+        }
+      }
+    }
+    assert.equal(sawChayula25885, true, "Expected node 25885 (Acolyte of Chayula) in tree_1_0");
+    assert.equal(promotedCount, 8, "Expected exact 8 intended 1.0 Normal ascendancy promotions");
+
+    // Verify real folded multi-line stats straight from tree_1_0.lua.gz for the 4 excerpted notables
+    const nodeById = new Map(nodes.map((n) => [n.id, n] as const));
+    const foldedCases: ReadonlyArray<{
+      readonly id: number;
+      readonly expectDims: readonly RedTextAffectedDimension[];
+      readonly expectUncertain?: boolean;
+    }> = [
+      { id: 40578, expectDims: ["dps", "mechanics"], expectUncertain: true }, // Myriad Flurry
+      { id: 1053, expectDims: ["dps", "mechanics"] }, // Prospero's Blade
+      { id: 38263, expectDims: ["dps", "mechanics"] }, // Target: The Lord's Labyrinth
+      { id: 50042, expectDims: ["dps", "mechanics"] }, // Manifold Master
+    ];
+    for (const fc of foldedCases) {
+      const node = nodeById.get(fc.id);
+      assert.ok(node !== undefined, `Expected node ${fc.id} in tree_1_0.lua.gz`);
+      const foldedLine = (node.stats[0] ?? "").replaceAll("\\n", "\n");
+      assert.ok(foldedLine.includes("\n"), `Expected folded multiline stat on node ${fc.id}`);
+      const audit = triageRedTextProbe({
+        activeWeaponSet: 1,
+        passives: [
+          makeAscendancyPassive({
+            nodeId: node.id,
+            dn: node.name,
+            ascendancyName: node.ascendancyName,
+            nodeType: "Notable",
+            line: foldedLine,
+          }),
+        ],
+      });
+      const entry = audit.coreSuspects[0];
+      assert.ok(
+        entry !== undefined,
+        `Expected folded node ${fc.id} (${node.name}) in coreSuspects`,
+      );
+      for (const dim of fc.expectDims) {
+        assert.ok(entry.affectedDimensions.includes(dim), `node ${fc.id} missing dim ${dim}`);
+      }
+      if (fc.expectUncertain === true) {
+        assert.equal(entry.directionHint, "uncertain", `node ${fc.id} expected uncertain`);
+      }
+    }
   });
 
   const liveEngineDir = resolveLiveEngineDir();

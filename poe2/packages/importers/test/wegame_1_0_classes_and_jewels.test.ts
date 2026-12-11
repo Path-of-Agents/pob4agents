@@ -4,13 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import { validateBuildXml } from "@pob4agents/core";
-import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { locatePoe2Assets, parseJewelSlotsFromLua } from "@pob4agents/lua-bridge";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
-import { buildWeGameConvertOptionsFromEngine } from "../src/build_import/wegame/fetch.js";
+import { buildWeGameConvertOptionsFromEngine } from "../src/build_import/wegame/engine_options.js";
+import { PASSIVE_JEWEL_SLOTS_1_0 } from "../src/build_import/wegame/jewel_slots_1_0.js";
 import {
   CLASS_SPECS,
   CLASS_ZH_TO_EN,
+  PASSIVE_JEWEL_SLOTS,
   resolveClassSpecPure,
 } from "../src/build_import/wegame/tables.js";
 
@@ -359,6 +362,50 @@ describe("WeGame 1.0 class specs, CN/TW aliases, and 68-slot passive tree jewels
       );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps static 68-slot PASSIVE_JEWEL_SLOTS_1_0 aligned with tree_1_0.lua.gz and warns on explicit 0_5 + 1.0 class", () => {
+    const assets = locatePoe2Assets();
+    const luaText = zlib
+      .gunzipSync(fs.readFileSync(path.join(assets.dataDir, "tree_1_0.lua.gz")))
+      .toString("utf8");
+    const parsedSlots = parseJewelSlotsFromLua(luaText);
+    assert.equal(parsedSlots.size, 68);
+    const fromLua: Record<number, number> = {};
+    for (const [idx, nodeId] of parsedSlots.entries()) {
+      fromLua[idx] = nodeId;
+    }
+    const mergedStatic: Record<number, number> = {
+      ...PASSIVE_JEWEL_SLOTS,
+      ...PASSIVE_JEWEL_SLOTS_1_0,
+    };
+    assert.deepEqual(mergedStatic, fromLua);
+    assert.deepEqual(PASSIVE_JEWEL_SLOTS_1_0, fromLua);
+
+    // Explicit treeVersion: "0_5" with 1.0 classes (Duelist=3, Shadow=4) emits conflict warning without throwing
+    for (const [rawClass, expectedClass] of [
+      ["武器大师", "Duelist"],
+      ["刺客", "Shadow"],
+    ] as const) {
+      const explicit05 = convertWeGameBundleToPob2Xml(makeWeGameBundle(rawClass), {
+        treeVersion: "0_5",
+      });
+      assert.equal(explicit05.className, expectedClass);
+      assert.ok(explicit05.xml.includes('treeVersion="0_5"'));
+      assert.ok(
+        explicit05.warnings.some(
+          (w) => w.includes("Explicit treeVersion '0_5'") && w.includes(expectedClass),
+        ),
+        `Expected explicit 0_5 conflict warning for ${expectedClass}`,
+      );
+
+      // Auto-derived 1_0 does NOT emit the explicit 0_5 conflict warning
+      const auto10 = convertWeGameBundleToPob2Xml(makeWeGameBundle(rawClass));
+      assert.equal(
+        auto10.warnings.some((w) => w.includes("Explicit treeVersion '0_5'")),
+        false,
+      );
     }
   });
 });

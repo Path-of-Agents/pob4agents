@@ -123,7 +123,7 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "0.5.0 max-1 Crafted mod & fractured slot occupation rule is a primary crafting balance lever.",
     "pob2 craft inspect on dual-crafted fixture in 1.0",
   ],
-  // MEDIUM (24)
+  // MEDIUM (30)
   quality_multiplicative_more: [
     "MEDIUM",
     ["S3"],
