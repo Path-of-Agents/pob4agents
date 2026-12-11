@@ -14,7 +14,12 @@ import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
-import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
+import {
+  isZhDisplayLang,
+  pickLocalizedClassField,
+  pickLocalizedField,
+  resolveDisplayLang,
+} from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
@@ -23,8 +28,8 @@ export function formatCompareMarkdown(res: Readonly<Record<string, unknown>>, la
   const ref = isRecord(res.ref) ? res.ref : {};
   const gap = isRecord(res.gap) ? res.gap : {};
   const dims = Array.isArray(res.dimensions) ? res.dimensions : [];
-  const mainCls = pickLocalizedField(main, ["classNameZh"], ["className"], lang, "?");
-  const refCls = pickLocalizedField(ref, ["classNameZh"], ["className"], lang, "?");
+  const mainCls = pickLocalizedClassField(main, "classNameZh", "className", lang, "?");
+  const refCls = pickLocalizedClassField(ref, "classNameZh", "className", lang, "?");
   const rawBottleneck = readStringOr(res, "topBottleneck", "none");
   let bottleneckLabel = rawBottleneck;
   if (isZhDisplayLang(lang)) {

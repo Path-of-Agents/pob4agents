@@ -4,7 +4,9 @@ import {
   EXIT_CODES,
   readOptionalBoolean,
   readOptionalNumber,
+  readOptionalString,
   readStringOr,
+  resolveLocalizedPoe2ClassName,
 } from "@pob4agents/core";
 import { captureDigest, diffDigest, statDrift } from "@pob4agents/lua-bridge";
 import type {
@@ -13,7 +15,12 @@ import type {
   SetSwitchDomain,
   TreeSpecEntry,
 } from "@pob4agents/schema";
-import { type AnalyzerWorker, readInteger, readRecordArray } from "./worker_adapter.js";
+import {
+  type AnalyzerWorker,
+  readInteger,
+  readRecordArray,
+  resolveWorkerClassLocale,
+} from "./worker_adapter.js";
 
 export type BuildDigestSnapshot = Awaited<ReturnType<typeof captureDigest>>;
 
@@ -89,8 +96,10 @@ export function normalizeBuildSetEntries(
 export function normalizeTreeSpecEntries(
   rawSpecs: readonly Readonly<Record<string, unknown>>[],
   activeSpecId: number | null,
+  lang?: string | undefined,
 ): readonly TreeSpecEntry[] {
   const out: TreeSpecEntry[] = [];
+  const classLocale = resolveWorkerClassLocale(lang);
   for (let i = 0; i < rawSpecs.length; i += 1) {
     const row = rawSpecs[i];
     if (row === undefined) {
@@ -104,9 +113,17 @@ export function normalizeTreeSpecEntries(
     const title = rawTitle.length > 0 ? rawTitle : id === 1 ? "Default" : `Tree #${id}`;
     const treeVersion = readStringOr(row, "treeVersion").trim() || undefined;
     const className = readStringOr(row, "className").trim() || undefined;
-    const classNameZh = readStringOr(row, "classNameZh").trim() || undefined;
+    const rawClassNameZh = readOptionalString(row, "classNameZh");
+    const classNameZh =
+      classLocale !== null
+        ? resolveLocalizedPoe2ClassName(className, rawClassNameZh, classLocale)
+        : rawClassNameZh?.trim() || undefined;
     const ascendClassName = readStringOr(row, "ascendClassName").trim() || undefined;
-    const ascendClassNameZh = readStringOr(row, "ascendClassNameZh").trim() || undefined;
+    const rawAscendClassNameZh = readOptionalString(row, "ascendClassNameZh");
+    const ascendClassNameZh =
+      classLocale !== null
+        ? resolveLocalizedPoe2ClassName(ascendClassName, rawAscendClassNameZh, classLocale)
+        : rawAscendClassNameZh?.trim() || undefined;
     const pointsRaw = readOptionalNumber(row, "points");
     const points =
       pointsRaw !== undefined && Number.isFinite(pointsRaw) && pointsRaw >= 0
@@ -195,7 +212,11 @@ export async function fetchSetsSnapshot(
       const res = await worker.call("list_specs", {});
       const rawActive = readInteger(res, "activeSpec", 0);
       activeSpecId = rawActive > 0 ? rawActive : null;
-      specs = normalizeTreeSpecEntries(readRecordArray(res, "specs"), activeSpecId);
+      specs = normalizeTreeSpecEntries(
+        readRecordArray(res, "specs"),
+        activeSpecId,
+        worker.getLocale?.(),
+      );
     } catch (error) {
       if (requiredDomains?.has("tree_spec")) {
         throw wrapSnapshotError("TreeSpec", error);

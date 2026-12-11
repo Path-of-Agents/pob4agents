@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord } from "@pob4agents/core";
+import {
+  isRecord,
+  readOptionalString,
+  readStringOr,
+  resolveLocalizedPoe2ClassName,
+} from "@pob4agents/core";
 
 import {
   CORE_STAT_KEYS,
@@ -74,6 +79,45 @@ export function headlineFromDigest(digest: BuildDigest): HeadlineDigest {
   };
 }
 
+function resolveDigestLocale(lang: string | undefined): "cn" | "tw" | null {
+  if (lang === undefined) {
+    return "cn";
+  }
+  const low = lang.trim().toLowerCase();
+  if (low === "en" || low.startsWith("en-") || low.startsWith("en_")) {
+    return null;
+  }
+  if (low.includes("tw") || low.includes("hk") || low.includes("cht")) {
+    return "tw";
+  }
+  return "cn";
+}
+
+function applyLocalizedClassFallback(
+  info: Record<string, unknown>,
+  locale: "cn" | "tw" | null,
+): void {
+  if (locale === null) {
+    return;
+  }
+  const clsZh = resolveLocalizedPoe2ClassName(
+    readStringOr(info, "className"),
+    readOptionalString(info, "classNameZh"),
+    locale,
+  );
+  if (clsZh !== undefined) {
+    info.classNameZh = clsZh;
+  }
+  const ascZh = resolveLocalizedPoe2ClassName(
+    readStringOr(info, "ascendClassName"),
+    readOptionalString(info, "ascendClassNameZh"),
+    locale,
+  );
+  if (ascZh !== undefined) {
+    info.ascendClassNameZh = ascZh;
+  }
+}
+
 export async function captureDigest(worker: SnapshotWorker): Promise<BuildDigest> {
   const responses = await callBatchOrSequential(worker, [
     { method: "get_stats", params: {} },
@@ -94,6 +138,7 @@ export async function captureDigest(worker: SnapshotWorker): Promise<BuildDigest
   } else if (isRecord(info.points)) {
     info.points = cleanPointsRecord(info.points);
   }
+  applyLocalizedClassFallback(info, resolveDigestLocale(worker.getLocale?.()));
 
   const rawWarnings = Array.isArray(sidebarRes.warnings) ? sidebarRes.warnings : [];
   const warnings: string[] = [];
@@ -118,10 +163,30 @@ export async function captureDigest(worker: SnapshotWorker): Promise<BuildDigest
   });
 }
 
-export function compactDigestSummary(digest: BuildDigest): Record<string, unknown> {
+export function compactDigestSummary(
+  digest: BuildDigest,
+  lang?: string | undefined,
+): Record<string, unknown> {
   const stats = digest.stats;
   const info = digest.buildInfo;
   const pts = isRecord(info.points) ? info.points : {};
+  const locale = resolveDigestLocale(lang);
+  const resolvedClassZh =
+    locale !== null
+      ? resolveLocalizedPoe2ClassName(
+          readStringOr(info, "className"),
+          readOptionalString(info, "classNameZh"),
+          locale,
+        )
+      : info.classNameZh;
+  const resolvedAscZh =
+    locale !== null
+      ? resolveLocalizedPoe2ClassName(
+          readStringOr(info, "ascendClassName"),
+          readOptionalString(info, "ascendClassNameZh"),
+          locale,
+        )
+      : info.ascendClassNameZh;
 
   const offence: Record<string, number | string> = {};
   for (const key of OFFENCE_SUMMARY_KEYS) {
@@ -160,9 +225,9 @@ export function compactDigestSummary(digest: BuildDigest): Record<string, unknow
       level: info.level,
       classId: info.classId,
       className: info.className,
-      classNameZh: info.classNameZh,
+      classNameZh: resolvedClassZh,
       ascendClassName: info.ascendClassName,
-      ascendClassNameZh: info.ascendClassNameZh,
+      ascendClassNameZh: resolvedAscZh,
       treeVersion: info.treeVersion,
       points: pointsOut,
     },

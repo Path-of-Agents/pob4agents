@@ -6,6 +6,7 @@ import {
   ownValue,
   readOptionalBoolean,
   readStringOr,
+  resolveLocalizedPoe2ClassName,
 } from "@pob4agents/core";
 import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
 import type {
@@ -363,9 +364,13 @@ export function collectCookbookSignalsFromBuild(input: CookbookTriageInput): Coo
     pushNonEmpty(items, readStringOr(item, "itemNameZh"));
   }
 
+  const probeAscEn = readStringOr(input.probe, "ascendClassName");
+  const probeAscZh = readStringOr(input.probe, "ascendClassNameZh");
+  const effectiveAscEn = probeAscEn.trim() || (input.ascendClassName ?? "").trim();
   pushNonEmpty(passives, input.ascendClassName);
-  pushNonEmpty(passives, readStringOr(input.probe, "ascendClassName"));
-  pushNonEmpty(passives, readStringOr(input.probe, "ascendClassNameZh"));
+  pushNonEmpty(passives, probeAscEn);
+  pushNonEmpty(passives, probeAscZh);
+  pushNonEmpty(passives, resolveLocalizedPoe2ClassName(effectiveAscEn, probeAscZh, "cn"));
   for (const cp of readStringArray(input.probe, "charmCorePassives")) {
     pushNonEmpty(passives, cp);
   }
@@ -380,8 +385,11 @@ export function collectCookbookSignalsFromBuild(input: CookbookTriageInput): Coo
     }
     pushNonEmpty(passives, readStringOr(node, "dn"));
     pushNonEmpty(passives, readStringOr(node, "dnZh"));
-    pushNonEmpty(passives, readStringOr(node, "ascendancyName"));
-    pushNonEmpty(passives, readStringOr(node, "ascendancyNameZh"));
+    const nodeAscEn = readStringOr(node, "ascendancyName");
+    const nodeAscZh = readStringOr(node, "ascendancyNameZh");
+    pushNonEmpty(passives, nodeAscEn);
+    pushNonEmpty(passives, nodeAscZh);
+    pushNonEmpty(passives, resolveLocalizedPoe2ClassName(nodeAscEn, nodeAscZh, "cn"));
   }
   for (const p of input.allocatedPassives ?? []) {
     pushNonEmpty(passives, p);

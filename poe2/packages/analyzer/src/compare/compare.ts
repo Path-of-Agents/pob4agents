@@ -4,7 +4,9 @@ import {
   type BridgeTransport,
   EXIT_CODES,
   GAME_ID,
+  readOptionalString,
   readStringOr,
+  resolveLocalizedPoe2ClassName,
   shareCodeToXml,
   validateBuildXml,
   xmlToShareCode,
@@ -22,6 +24,7 @@ import {
   ensureAnalyzerWorker,
   pctDelta,
   readInteger,
+  resolveWorkerClassLocale,
   resolveWorkerPobVersion,
   roundTo,
 } from "../worker_adapter.js";
@@ -330,10 +333,43 @@ export async function compareBuilds(
     goldPrices: options.goldPrices,
   });
 
-  const mainClassNameZh = readStringOr(mainDigest.buildInfo, "classNameZh").trim() || undefined;
-  const mainAscZh = readStringOr(mainDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
-  const refClassNameZh = readStringOr(refDigest.buildInfo, "classNameZh").trim() || undefined;
-  const refAscZh = readStringOr(refDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
+  const classLocale = resolveWorkerClassLocale(mainWorker.getLocale?.());
+  const mainClassName = readStringOr(mainDigest.buildInfo, "className") || "Unknown";
+  const mainAscName = readStringOr(mainDigest.buildInfo, "ascendClassName");
+  const refClassName = readStringOr(refDigest.buildInfo, "className") || "Unknown";
+  const refAscName = readStringOr(refDigest.buildInfo, "ascendClassName");
+  const mainClassNameZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          mainClassName,
+          readOptionalString(mainDigest.buildInfo, "classNameZh"),
+          classLocale,
+        )
+      : readStringOr(mainDigest.buildInfo, "classNameZh").trim() || undefined;
+  const mainAscZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          mainAscName,
+          readOptionalString(mainDigest.buildInfo, "ascendClassNameZh"),
+          classLocale,
+        )
+      : readStringOr(mainDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
+  const refClassNameZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          refClassName,
+          readOptionalString(refDigest.buildInfo, "classNameZh"),
+          classLocale,
+        )
+      : readStringOr(refDigest.buildInfo, "classNameZh").trim() || undefined;
+  const refAscZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          refAscName,
+          readOptionalString(refDigest.buildInfo, "ascendClassNameZh"),
+          classLocale,
+        )
+      : readStringOr(refDigest.buildInfo, "ascendClassNameZh").trim() || undefined;
 
   return attachVersionStamp(
     {
@@ -341,7 +377,7 @@ export async function compareBuilds(
       game: GAME_ID,
       reference: refLabel,
       main: {
-        className: readStringOr(mainDigest.buildInfo, "className") || "Unknown",
+        className: mainClassName,
         ...(mainClassNameZh !== undefined ? { classNameZh: mainClassNameZh } : {}),
         ...(mainAscZh !== undefined ? { ascendClassNameZh: mainAscZh } : {}),
         level: mainLevel,
@@ -351,7 +387,7 @@ export async function compareBuilds(
         life: roundTo(baseLife, 2),
       },
       ref: {
-        className: readStringOr(refDigest.buildInfo, "className") || "Unknown",
+        className: refClassName,
         ...(refClassNameZh !== undefined ? { classNameZh: refClassNameZh } : {}),
         ...(refAscZh !== undefined ? { ascendClassNameZh: refAscZh } : {}),
         level: readInteger(refDigest.buildInfo, "level", 1),

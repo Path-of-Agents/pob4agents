@@ -53,7 +53,7 @@ export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] =
     cn: "决斗者",
     tw: "決鬥者",
     className: "Duelist",
-    aliases: ["The Duelist"],
+    aliases: ["The Duelist", "决斗"],
   },
   {
     kind: "class",
@@ -251,7 +251,7 @@ export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] =
     cn: "武器大师",
     tw: "武器大師",
     className: "Duelist",
-    aliases: ["The Master at Arms"],
+    aliases: ["The Master at Arms", "万兵之主"],
   },
 
   // Shadow Ascendancies (PoE2 1.0)
@@ -288,6 +288,33 @@ for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
   }
 }
 
+const BY_ANY_NAME_TO_EN = new Map<string, string>();
+function registerAnyNameKey(raw: string, canonicalEn: string): void {
+  const low = raw.trim().toLowerCase();
+  if (low.length === 0) {
+    return;
+  }
+  if (!BY_ANY_NAME_TO_EN.has(low)) {
+    BY_ANY_NAME_TO_EN.set(low, canonicalEn);
+  }
+  const folded = foldHan(low);
+  if (folded.length > 0 && !BY_ANY_NAME_TO_EN.has(folded)) {
+    BY_ANY_NAME_TO_EN.set(folded, canonicalEn);
+  }
+}
+for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+  registerAnyNameKey(entry.en, entry.en);
+}
+for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+  registerAnyNameKey(entry.cn, entry.en);
+  registerAnyNameKey(entry.tw, entry.en);
+}
+for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+  for (const alias of entry.aliases) {
+    registerAnyNameKey(alias, entry.en);
+  }
+}
+
 export function translatePoe2ClassOrAscendancy(
   enName: string,
   locale: "cn" | "tw" = "cn",
@@ -297,6 +324,57 @@ export function translatePoe2ClassOrAscendancy(
     return undefined;
   }
   return locale === "tw" ? hit.tw : hit.cn;
+}
+
+/**
+ * Resolve localized display name for a PoE2 class or ascendancy, automatically falling back
+ * to the bundled 1.0 tri-realm dictionary when the engine returns blank or raw English text
+ * (e.g. 0.5.5 PobTools-zh data missing 1.0 ascendancies) or Simplified Chinese under `tw`.
+ */
+export function resolveLocalizedPoe2ClassName(
+  enName: string | undefined | null,
+  engineLocalizedName?: string | null,
+  locale: "cn" | "tw" = "cn",
+): string | undefined {
+  const trimmedEn = enName?.trim() ?? "";
+  if (trimmedEn.length === 0 || trimmedEn.toLowerCase() === "none") {
+    return undefined;
+  }
+  const enLower = trimmedEn.toLowerCase();
+  const entry = BY_EN_LOWER.get(enLower);
+  const rawEngine = engineLocalizedName?.trim() ?? "";
+  const engineUntranslated =
+    rawEngine.length === 0 ||
+    rawEngine.toLowerCase() === enLower ||
+    rawEngine.toLowerCase() === "none";
+
+  if (locale === "tw") {
+    if (engineUntranslated) {
+      return entry !== undefined ? entry.tw : trimmedEn;
+    }
+    if (entry !== undefined && rawEngine === entry.cn && entry.cn !== entry.tw) {
+      return entry.tw;
+    }
+    return rawEngine;
+  }
+
+  if (engineUntranslated) {
+    return entry !== undefined ? entry.cn : trimmedEn;
+  }
+  return rawEngine;
+}
+
+/**
+ * Reverse-lookup any valid EN / ZH-CN / ZH-TW PoE2 class or ascendancy name or alias
+ * (with `foldHan` normalization) to its canonical English name.
+ */
+export function resolvePoe2ClassOrAscendancyEn(rawName: string): string | undefined {
+  const trimmed = rawName.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  const low = trimmed.toLowerCase();
+  return BY_ANY_NAME_TO_EN.get(low) ?? BY_ANY_NAME_TO_EN.get(foldHan(low));
 }
 
 export function searchPoe2ClassOrAscendancyI18n(query: string): readonly Poe2ClassI18nEntry[] {

@@ -184,33 +184,45 @@ describe("bridge adapter, build XML parsing, and source resolution", () => {
       '<PathOfBuilding2><Build level="85" className="Sorceress" /><Tree activeSpec="1"><Spec treeVersion="0_5" classId="-1" /><Spec treeVersion="0_5" classId="abc" /></Tree></PathOfBuilding2>';
     assert.equal(parseBuildInfoFromXml(badSpecAttrXml).classId, 7);
 
-    // Without any <Spec classId>, every 0.5.5 className matches core POE2_FALLBACK_CLASS_NAMES
+    // Without any <Spec classId>, every 1.0 className (incl. Duelist=3, Shadow=4) matches core POE2_FALLBACK_CLASS_NAMES
     for (const [idStr, expectedName] of Object.entries(POE2_FALLBACK_CLASS_NAMES)) {
       const expectedId = Number.parseInt(idStr, 10);
-      const xmlNoSpecId = `<PathOfBuilding2><Build level="90" className="${expectedName.toUpperCase()}" /><Tree><Spec treeVersion="0_5" /></Tree></PathOfBuilding2>`;
+      const xmlNoSpecId = `<PathOfBuilding2><Build level="90" className="${expectedName.toUpperCase()}" /><Tree><Spec treeVersion="1_0" /></Tree></PathOfBuilding2>`;
       const parsed = parseBuildInfoFromXml(xmlNoSpecId);
       assert.equal(parsed.classId, expectedId, `${expectedName} should map to ${expectedId}`);
     }
-
-    // 1.0+ extensibility: Spec classId directly OR dynamic tree.lua / classNamesById mapping
-    const spec10Xml =
-      '<PathOfBuilding2><Build level="96" className="Shadow" /><Tree activeSpec="1"><Spec treeVersion="1_0" classId="12" /></Tree></PathOfBuilding2>';
-    const spec10Info = parseBuildInfoFromXml(spec10Xml);
-    assert.equal(spec10Info.classId, 12);
-    assert.equal(spec10Info.className, "Shadow");
-    assert.equal(spec10Info.treeVersion, "1_0");
-
-    const buildOnly10Xml =
-      '<PathOfBuilding2><Build level="96" className="Duelist" /><Tree><Spec treeVersion="1_0" /></Tree></PathOfBuilding2>';
-    const dynamicLua = `return { classes = { [13] = { name = "Duelist", integerId = 13 } } }`;
-    assert.equal(parseBuildInfoFromXml(buildOnly10Xml).classId, 0);
     assert.equal(
-      parseBuildInfoFromXml(buildOnly10Xml, { dynamicTreeLuaText: dynamicLua }).classId,
-      13,
+      parseBuildInfoFromXml(
+        '<PathOfBuilding2><Build level="96" className="Duelist" /><Tree><Spec treeVersion="1_0" /></Tree></PathOfBuilding2>',
+      ).classId,
+      3,
     );
     assert.equal(
-      parseBuildInfoFromXml(buildOnly10Xml, { classNamesById: { 13: "Duelist" } }).classId,
-      13,
+      parseBuildInfoFromXml(
+        '<PathOfBuilding2><Build level="96" className="Shadow" /><Tree><Spec treeVersion="1_0" /></Tree></PathOfBuilding2>',
+      ).classId,
+      4,
+    );
+
+    // Post-1.0 extensibility: Spec classId directly OR dynamic tree.lua / classNamesById mapping
+    const specFutureXml =
+      '<PathOfBuilding2><Build level="96" className="Templar" /><Tree activeSpec="1"><Spec treeVersion="1_1" classId="5" /></Tree></PathOfBuilding2>';
+    const specFutureInfo = parseBuildInfoFromXml(specFutureXml);
+    assert.equal(specFutureInfo.classId, 5);
+    assert.equal(specFutureInfo.className, "Templar");
+    assert.equal(specFutureInfo.treeVersion, "1_1");
+
+    const buildOnlyFutureXml =
+      '<PathOfBuilding2><Build level="96" className="Templar" /><Tree><Spec treeVersion="1_1" /></Tree></PathOfBuilding2>';
+    const dynamicLua = `return { classes = { [5] = { name = "Templar", integerId = 5 } } }`;
+    assert.equal(parseBuildInfoFromXml(buildOnlyFutureXml).classId, 0);
+    assert.equal(
+      parseBuildInfoFromXml(buildOnlyFutureXml, { dynamicTreeLuaText: dynamicLua }).classId,
+      5,
+    );
+    assert.equal(
+      parseBuildInfoFromXml(buildOnlyFutureXml, { classNamesById: { 5: "Templar" } }).classId,
+      5,
     );
 
     // Overriding an existing class ID must evict the replaced fallback name from nameToId

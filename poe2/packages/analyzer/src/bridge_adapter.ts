@@ -390,6 +390,9 @@ export function createBridgeClientWorkerAdapter(
     getCaps() {
       return client.getCaps();
     },
+    getLocale() {
+      return client.getLocale();
+    },
     call(method, params, timeoutMs) {
       return client.call(method, params, timeoutMs);
     },

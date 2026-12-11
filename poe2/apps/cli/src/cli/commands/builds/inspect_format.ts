@@ -8,7 +8,11 @@ import {
   readStringOr,
   VALID_POE2_EQUIPMENT_SLOTS,
 } from "@pob4agents/core";
-import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
+import {
+  isZhDisplayLang,
+  pickLocalizedClassField,
+  pickLocalizedField,
+} from "../../display_lang.js";
 import { collectEngineDiagnosticWarningTexts } from "./engine_warnings_format.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
@@ -38,8 +42,8 @@ export function formatSummaryMarkdown(
 ): string {
   const build = isRecord(res.build) ? res.build : {};
   const def = isRecord(res.defence) ? res.defence : {};
-  const cls = pickLocalizedField(build, ["classNameZh"], ["className"], lang, "Unknown");
-  const asc = pickLocalizedField(build, ["ascendClassNameZh"], ["ascendClassName"], lang, "");
+  const cls = pickLocalizedClassField(build, "classNameZh", "className", lang, "Unknown");
+  const asc = pickLocalizedClassField(build, "ascendClassNameZh", "ascendClassName", lang, "");
   const lvl = readNumberOr(build, "level", 1);
   const dpsKey = readStringOr(res, "primaryDpsKey", "CombinedDPS");
   const dps = readNumberOr(res, "primaryDps", 0);
@@ -161,7 +165,7 @@ export function formatNodePowerMarkdown(raw: unknown, lang = "en"): string {
       ? raw.report.filter((r) => isRecord(r) && r.allocated !== true).slice(0, 10)
       : [];
   const stat = readStringOr(raw, "stat", "CombinedDPS");
-  const cls = pickLocalizedField(raw, ["classNameZh"], ["className"], lang, "");
+  const cls = pickLocalizedClassField(raw, "classNameZh", "className", lang, "");
   const clsSuffix = cls.length > 0 ? ` | ${cls}` : "";
   const lines = [`#### PoE2 Node Power (${stat}${clsSuffix}, top ${topNodes.length})`];
   if (topNodes.length === 0) {

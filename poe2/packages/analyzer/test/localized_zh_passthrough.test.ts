@@ -9,6 +9,7 @@ import {
   pruneNodes,
   rankWheels,
 } from "@pob4agents/solvers";
+import { normalizeTreeSpecEntries } from "../src/build_sets_snapshot.js";
 import {
   diagnoseBuild,
   discoverRuntimeTreeTopology,
@@ -269,5 +270,43 @@ describe("analyzer and solver *Zh passthrough contracts", () => {
     assert.equal(dups.length, 1);
     assert.equal(dups[0]?.skillName, "Herald of Ice");
     assert.equal(dups[0]?.skillNameZh, "寒冰之捷");
+  });
+
+  it("normalizes untranslated 1.0 ascendancies in tree specs across zh-CN, zh-TW, and en", () => {
+    const rawSpecs = [
+      {
+        index: 1,
+        title: "1.0 Duelist",
+        treeVersion: "1_0",
+        className: "Duelist",
+        classNameZh: "决斗者",
+        ascendClassName: "Master at Arms",
+        ascendClassNameZh: "Master at Arms",
+      },
+      {
+        index: 2,
+        title: "1.0 Shadow",
+        treeVersion: "1_0",
+        className: "Shadow",
+        classNameZh: "Shadow",
+        ascendClassName: "Infiltrator",
+        ascendClassNameZh: "Infiltrator",
+      },
+    ];
+    const cnSpecs = normalizeTreeSpecEntries(rawSpecs, 1, "zh-CN");
+    assert.equal(cnSpecs[0]?.classNameZh, "决斗者");
+    assert.equal(cnSpecs[0]?.ascendClassNameZh, "武器大师");
+    assert.equal(cnSpecs[1]?.classNameZh, "暗影");
+    assert.equal(cnSpecs[1]?.ascendClassNameZh, "潜行者");
+
+    const twSpecs = normalizeTreeSpecEntries(rawSpecs, 1, "zh-TW");
+    assert.equal(twSpecs[0]?.classNameZh, "決鬥者");
+    assert.equal(twSpecs[0]?.ascendClassNameZh, "武器大師");
+    assert.equal(twSpecs[1]?.classNameZh, "暗影");
+    assert.equal(twSpecs[1]?.ascendClassNameZh, "潛行者");
+
+    const enSpecs = normalizeTreeSpecEntries(rawSpecs, 1, "en");
+    assert.equal(enSpecs[0]?.ascendClassNameZh, undefined);
+    assert.equal(enSpecs[1]?.classNameZh, undefined);
   });
 });

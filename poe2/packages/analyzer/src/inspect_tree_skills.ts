@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  GAME_ID,
+  readOptionalString,
+  readStringOr,
+  resolveLocalizedPoe2ClassName,
+} from "@pob4agents/core";
 import { cleanPointsRecord } from "@pob4agents/lua-bridge";
 import type {
   ActiveSkillDetail,
@@ -24,6 +30,7 @@ import {
   readNumberArray,
   readRecord,
   readRecordArray,
+  resolveWorkerClassLocale,
   workerStampOptions,
 } from "./worker_adapter.js";
 
@@ -176,13 +183,18 @@ export async function inspectAllocatedTree(
   } catch {
     ws = {};
   }
+  const effectiveLang = options.lang ?? worker.getLocale?.();
   let activeSpecId: number | null = null;
   let specs: readonly TreeSpecEntry[] = [];
   try {
     const specsRes = await worker.call("list_specs", {});
     const rawActive = readInteger(specsRes, "activeSpec", 0);
     activeSpecId = rawActive > 0 ? rawActive : null;
-    specs = normalizeTreeSpecEntries(readRecordArray(specsRes, "specs"), activeSpecId);
+    specs = normalizeTreeSpecEntries(
+      readRecordArray(specsRes, "specs"),
+      activeSpecId,
+      effectiveLang,
+    );
   } catch {
     activeSpecId = null;
     specs = [];
@@ -197,21 +209,38 @@ export async function inspectAllocatedTree(
     treeVersion: readStringOr(info, "treeVersion") || undefined,
     engineDir: options.engineDir ?? worker.engineDir,
     dataDir: options.dataDir,
-    lang: options.lang,
+    lang: effectiveLang,
     env: options.env,
     treeLuaText: options.treeLuaText,
     passivesZh: options.passivesZh,
   });
-  const classNameZh = readStringOr(info, "classNameZh").trim() || undefined;
-  const ascendClassNameZh = readStringOr(info, "ascendClassNameZh").trim() || undefined;
+  const className = readStringOr(info, "className") || "Unknown";
+  const ascendClassName = readStringOr(info, "ascendClassName");
+  const classLocale = resolveWorkerClassLocale(effectiveLang);
+  const classNameZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          className,
+          readOptionalString(info, "classNameZh"),
+          classLocale,
+        )
+      : readStringOr(info, "classNameZh").trim() || undefined;
+  const ascendClassNameZh =
+    classLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          ascendClassName,
+          readOptionalString(info, "ascendClassNameZh"),
+          classLocale,
+        )
+      : readStringOr(info, "ascendClassNameZh").trim() || undefined;
   return attachVersionStamp(
     {
       ok: true as const,
       game: GAME_ID,
       classId: readInteger(info, "classId", 0),
-      className: readStringOr(info, "className") || "Unknown",
+      className,
       ...(classNameZh !== undefined ? { classNameZh } : {}),
-      ascendClassName: readStringOr(info, "ascendClassName"),
+      ascendClassName,
       ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
       points: cleanPointsRecord(info.points),
       allocatedCount: allocatedNodes.length,

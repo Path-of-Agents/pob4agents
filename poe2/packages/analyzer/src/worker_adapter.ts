@@ -312,6 +312,20 @@ export function resolveWorkerPobVersion(worker: AnalyzerWorker): string | undefi
   return typeof capsVer === "string" && capsVer.trim().length > 0 ? capsVer.trim() : undefined;
 }
 
+export function resolveWorkerClassLocale(lang: string | undefined): "cn" | "tw" | null {
+  if (lang === undefined) {
+    return "cn";
+  }
+  const low = lang.trim().toLowerCase();
+  if (low === "en" || low.startsWith("en-") || low.startsWith("en_")) {
+    return null;
+  }
+  if (low.includes("tw") || low.includes("hk") || low.includes("cht")) {
+    return "tw";
+  }
+  return "cn";
+}
+
 export function makeNoOpError(
   message: string,
   details?: Readonly<Record<string, unknown>>,
