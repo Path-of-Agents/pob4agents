@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { isUnknownArray } from "@pob4agents/core";
+import {
+  isUnknownArray,
+  readOptionalString,
+  readStringOr,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+} from "@pob4agents/core";
 import {
   applyPostLoadFixups,
   type CleanBuildNotes,
@@ -401,6 +407,7 @@ export async function exportPostFixupCode(
 export interface BridgeLoadClient {
   call: EngineCaller;
   getCaps(): EngineCaps;
+  getLocale?(): string | undefined;
   recordLoadedBuild(code: string, buildInfo?: Record<string, unknown>): void;
 }
 
@@ -426,7 +433,27 @@ export async function runBridgeLoadWithFixups(
     call: (m, p) => client.call(m, p),
     caps: client.getCaps(),
   });
-  const buildInfo = fixups.buildInfo ?? (await client.call("get_build_info", {}));
+  const rawBuildInfo = fixups.buildInfo ?? (await client.call("get_build_info", {}));
+  const buildInfo: Record<string, unknown> = { ...rawBuildInfo };
+  const locale = resolvePoe2ClassLocale(client.getLocale?.());
+  if (locale !== null) {
+    const clsZh = resolveLocalizedPoe2ClassName(
+      readStringOr(buildInfo, "className"),
+      readOptionalString(buildInfo, "classNameZh"),
+      locale,
+    );
+    if (clsZh !== undefined) {
+      buildInfo.classNameZh = clsZh;
+    }
+    const ascZh = resolveLocalizedPoe2ClassName(
+      readStringOr(buildInfo, "ascendClassName"),
+      readOptionalString(buildInfo, "ascendClassNameZh"),
+      locale,
+    );
+    if (ascZh !== undefined) {
+      buildInfo.ascendClassNameZh = ascZh;
+    }
+  }
   const ascendRaw = buildInfo.ascendClassName;
   const aug = await augmentPostLoadFixups({
     resolvedXml,

@@ -148,6 +148,10 @@ export class BridgeClient implements BridgeTransport {
     return this.bridgeVersion;
   }
 
+  getLocale(): string | undefined {
+    return this.locale;
+  }
+
   getTranslateEnabled(): boolean | undefined {
     return this.translateEnabled;
   }

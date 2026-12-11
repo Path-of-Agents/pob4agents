@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr } from "@pob4agents/core";
+import {
+  readStringOr,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+} from "@pob4agents/core";
 import { currentLang } from "@pob4agents/updater";
 import type { CliCommandContext } from "./types.js";
 
@@ -16,6 +20,62 @@ export function resolveDisplayLang(
 
 export function isZhDisplayLang(lang: string | undefined): boolean {
   return lang !== undefined && lang !== "en";
+}
+
+/**
+ * Resolve a localized class/ascendancy display value from `obj`, falling back to L0
+ * 1.0 tri-realm dictionary when `*Zh` is blank, equals the raw English name, or carries
+ * Simplified Chinese under `zh-TW`. Returns strict English when `lang === "en"`.
+ */
+export function pickLocalizedClassField(
+  obj: Readonly<Record<string, unknown>>,
+  zhKey: string,
+  enKey: string,
+  lang = "en",
+  fallback = "",
+): string {
+  const en = readStringOr(obj, enKey).trim();
+  const locale = resolvePoe2ClassLocale(lang);
+  if (locale !== null) {
+    const resolved = resolveLocalizedPoe2ClassName(en, readStringOr(obj, zhKey), locale);
+    if (resolved !== undefined && resolved.length > 0) {
+      return resolved;
+    }
+    const rawZh = readStringOr(obj, zhKey).trim();
+    if (rawZh.length > 0 && rawZh.toLowerCase() !== "none") {
+      return rawZh;
+    }
+  }
+  return en.length > 0 ? en : fallback;
+}
+
+/**
+ * Return a shallow copy of `obj` with `classNameZh` / `ascendClassNameZh` resolved for
+ * `lang` (`zh-CN` / `zh-TW`), leaving English mode unchanged.
+ */
+export function normalizeLocalizedBuildClassFields(
+  obj: Readonly<Record<string, unknown>>,
+  lang: string | undefined,
+): Record<string, unknown> {
+  const locale = resolvePoe2ClassLocale(lang);
+  if (locale === null) {
+    return { ...obj };
+  }
+  const clsZh = resolveLocalizedPoe2ClassName(
+    readStringOr(obj, "className"),
+    readStringOr(obj, "classNameZh"),
+    locale,
+  );
+  const ascZh = resolveLocalizedPoe2ClassName(
+    readStringOr(obj, "ascendClassName"),
+    readStringOr(obj, "ascendClassNameZh"),
+    locale,
+  );
+  return {
+    ...obj,
+    ...(clsZh !== undefined ? { classNameZh: clsZh } : {}),
+    ...(ascZh !== undefined ? { ascendClassNameZh: ascZh } : {}),
+  };
 }
 
 function readFirstNonBlank(

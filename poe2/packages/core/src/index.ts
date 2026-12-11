@@ -144,7 +144,14 @@ export {
   readStringArray,
   readStringOr,
 } from "./guards.js";
-export { searchPoe2ClassOrAscendancyI18n, translatePoe2ClassOrAscendancy } from "./i18n/classes.js";
+export {
+  POE2_CLASSES_AND_ASCENDANCIES_I18N,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+  resolvePoe2ClassOrAscendancyEn,
+  searchPoe2ClassOrAscendancyI18n,
+  translatePoe2ClassOrAscendancy,
+} from "./i18n/classes.js";
 export {
   foldHan,
   foldSearchText,

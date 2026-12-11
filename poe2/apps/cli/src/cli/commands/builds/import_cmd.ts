@@ -10,28 +10,24 @@ import {
   isRecord,
   isTruthyEnv,
   readStringOr,
-  translatePoe2ClassOrAscendancy,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
-import { isZhDisplayLang, resolveDisplayLang } from "../../display_lang.js";
+import { normalizeLocalizedBuildClassFields, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
 export function localizeClassName(enName: string, lang: string, zhName?: string): string {
-  if (!isZhDisplayLang(lang)) {
+  const locale = resolvePoe2ClassLocale(lang);
+  if (locale === null) {
     return enName;
   }
-  const provided = zhName?.trim() ?? "";
-  if (provided.length > 0) {
-    return provided;
-  }
-  const locale = lang === "zh-TW" ? "tw" : "cn";
-  const mapped = translatePoe2ClassOrAscendancy(enName, locale);
-  return mapped !== undefined && mapped.length > 0 ? mapped : enName;
+  return resolveLocalizedPoe2ClassName(enName, zhName, locale) ?? enName;
 }
 
 type ImportOutputFormat = "xml" | "code" | "summary";
@@ -185,12 +181,24 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     );
   }
 
+  const lang = resolveDisplayLang(ctx);
+  if (loadedResult !== undefined && isRecord(loadedResult.buildInfo)) {
+    loadedResult = {
+      ...loadedResult,
+      buildInfo: normalizeLocalizedBuildClassFields(loadedResult.buildInfo, lang),
+    };
+  }
+
   const buildInfo = parseBuildInfoFromXml(resolved.xml);
   const extracted = extractXmlImportSummaryAndStats(resolved.xml);
-  const mergedSummary: Record<string, unknown> = {
+  const rawMergedSummary: Record<string, unknown> = {
     ...resolved.summary,
     ...extracted.summary,
   };
+  const isTwLocale = resolvePoe2ClassLocale(lang) === "tw";
+  const mergedSummary: Record<string, unknown> = isTwLocale
+    ? normalizeLocalizedBuildClassFields(rawMergedSummary, lang)
+    : rawMergedSummary;
   const hasXmlStats = Object.keys(extracted.stats).length > 0;
   const mergedStats: Readonly<Record<string, number | string>> = hasXmlStats
     ? extracted.stats
@@ -226,7 +234,6 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     return emitCommandOutput(ctx, payload, resolved.code);
   }
 
-  const lang = resolveDisplayLang(ctx);
   const loadedBuildInfo =
     loadedResult !== undefined && isRecord(loadedResult.buildInfo)
       ? loadedResult.buildInfo
@@ -235,8 +242,8 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "classNameZh").trim() : "";
   const engineAscZh =
     loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "ascendClassNameZh").trim() : "";
-  const payloadClsZh = engineClsZh || (lang === "zh-TW" ? "" : extracted.summary.classNameZh);
-  const payloadAscZh = engineAscZh || (lang === "zh-TW" ? "" : extracted.summary.ascendClassNameZh);
+  const payloadClsZh = engineClsZh || (isTwLocale ? "" : extracted.summary.classNameZh);
+  const payloadAscZh = engineAscZh || (isTwLocale ? "" : extracted.summary.ascendClassNameZh);
   const displayCls = localizeClassName(extracted.summary.className, lang, payloadClsZh);
   const displayAsc = extracted.summary.ascendClassName
     ? localizeClassName(extracted.summary.ascendClassName, lang, payloadAscZh)

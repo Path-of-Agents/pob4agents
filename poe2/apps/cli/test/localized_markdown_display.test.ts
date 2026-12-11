@@ -547,7 +547,23 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
         },
         undefined,
         "zh-CN",
-      ).includes("Witch (Infernalist)"),
+      ).includes("女巫 (驱炎使)"),
+    );
+    assert.ok(
+      formatSummaryMarkdown(
+        {
+          ...summaryPayload,
+          build: {
+            ...summaryPayload.build,
+            className: "FutureClass",
+            classNameZh: "  ",
+            ascendClassName: "FutureAsc",
+            ascendClassNameZh: "",
+          },
+        },
+        undefined,
+        "zh-CN",
+      ).includes("FutureClass (FutureAsc)"),
     );
 
     const auditPayload = {

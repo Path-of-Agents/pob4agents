@@ -6,6 +6,8 @@ import {
   readOptionalBoolean,
   readOptionalNumber,
   readStringOr,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import type {
   CookbookRuntimeBundle,
@@ -362,8 +364,14 @@ function ingestItems(
   }
 }
 
-function ingestPassives(probe: Readonly<Record<string, unknown>>, buckets: TriageBuckets): void {
+function ingestPassives(
+  probe: Readonly<Record<string, unknown>>,
+  buckets: TriageBuckets,
+  lang: string | undefined,
+): void {
   const defaultActiveWs = readInteger(probe, "activeWeaponSet", 1);
+  const explicitLocale = resolvePoe2ClassLocale(lang);
+  const explicitEnglish = lang !== undefined && explicitLocale === null;
   for (const node of readRecordArray(probe, "passives")) {
     const line = readStringOr(node, "line").trim();
     if (line.length === 0) {
@@ -379,10 +387,19 @@ function ingestPassives(probe: Readonly<Record<string, unknown>>, buckets: Triag
       continue;
     }
     const ascendancyName = readStringOr(node, "ascendancyName").trim();
-    const ascendancyNameZh = readStringOr(node, "ascendancyNameZh").trim();
+    const rawAscendancyNameZh = readStringOr(node, "ascendancyNameZh").trim();
     const nodeType = readStringOr(node, "nodeType");
     const dn = readStringOr(node, "dn") || `Node #${readInteger(node, "nodeId", 0)}`;
     const dnZh = readStringOr(node, "dnZh").trim();
+    const ascendancyNameZh = explicitEnglish
+      ? rawAscendancyNameZh
+      : explicitLocale !== null
+        ? (resolveLocalizedPoe2ClassName(ascendancyName, rawAscendancyNameZh, explicitLocale) ??
+          rawAscendancyNameZh)
+        : rawAscendancyNameZh.length > 0 || dnZh.length > 0
+          ? (resolveLocalizedPoe2ClassName(ascendancyName, rawAscendancyNameZh, "cn") ??
+            rawAscendancyNameZh)
+          : "";
     const allocMode = readInteger(node, "allocMode", 0);
     const activeWs = readInteger(node, "activeWeaponSet", defaultActiveWs);
     const weaponSet: 1 | 2 | null = allocMode === 1 || allocMode === 2 ? allocMode : null;
@@ -524,7 +541,7 @@ export function triageRedTextWithCookbook(
 
   const foxIndex = ingestFoxIdol(probe, buckets);
   ingestItems(probe, foxIndex, options, buckets);
-  ingestPassives(probe, buckets);
+  ingestPassives(probe, buckets, options.lang);
   ingestCustomModsAndSkills(probe, buckets, cookbook.coversUnsimulatedSkill);
 
   for (const hit of cookbook.gateEntries) {
@@ -563,6 +580,7 @@ export async function probeAndTriageRedText(
   const resolvedEngineDir = options.engineDir ?? worker.engineDir;
   try {
     const probe = await worker.call("red_text_probe", {}, 45_000);
+    const effectiveLang = options.lang ?? worker.getLocale?.();
     const ctx = await resolveCookbookContextFromWorker(worker, probe, {
       skillGroups: options.skillGroups,
       equippedItems: options.equippedItems,
@@ -573,10 +591,11 @@ export async function probeAndTriageRedText(
       assetsDir: options.assetsDir,
       cookbookBundle: options.cookbookBundle,
       dataDir: options.dataDir,
-      lang: options.lang,
+      lang: effectiveLang,
     });
     const effectiveOpts: RedTextTriageOptions = {
       ...options,
+      lang: effectiveLang,
       skillGroups: ctx.skillGroups,
       equippedItems: ctx.equippedItems,
       allocatedPassives: ctx.allocatedPassives,

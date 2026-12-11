@@ -21,6 +21,7 @@ import {
   resolveJewelSlotMeta,
   synthesizeWeGameJewelItem,
 } from "./jewel_extract.js";
+import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import { type QuestRewardSpecInput, resolveWeGameQuestConfig } from "./quest_config.js";
 import {
   buildBoundWeGameSkillGroups,
@@ -408,12 +409,6 @@ export function convertWeGameBundleToPob2Xml(
   }
 
   const treeObj = isRecord(rawBundle.talent_tree) ? rawBundle.talent_tree : {};
-  const effTreeVersion =
-    options.treeVersion?.trim() ||
-    readOptionalString(treeObj, "tree_version")?.trim() ||
-    readOptionalString(rawBundle, "tree_version")?.trim() ||
-    "0_5";
-
   const classSpec = resolveClassSpecPure(
     readOptionalString(role, "class_name") ?? "",
     options.extraClassSpecs,
@@ -426,12 +421,20 @@ export function convertWeGameBundleToPob2Xml(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
+  const defaultTreeVersion = classSpec.classId === 3 || classSpec.classId === 4 ? "1_0" : "0_5";
+  const effTreeVersion =
+    options.treeVersion?.trim() ||
+    readOptionalString(treeObj, "tree_version")?.trim() ||
+    readOptionalString(rawBundle, "tree_version")?.trim() ||
+    defaultTreeVersion;
 
   const translator = options.translator ?? new WeGameTranslator();
   const isShaman = classSpec.ascendancyName === "Shaman";
   const warnings = new Set<string>();
   const tree = parseTreeSection(treeObj, translator, warnings);
-  const jewelSlots = options.jewelSlots ?? PASSIVE_JEWEL_SLOTS;
+  const jewelSlots =
+    options.jewelSlots ??
+    (effTreeVersion === "1_0" ? PASSIVE_JEWEL_SLOTS_1_0 : PASSIVE_JEWEL_SLOTS);
   const gear = collectWeGameGear(rawBundle, treeObj, jewelSlots, translator, warnings, isShaman);
 
   const allocatedNodeSet = new Set(tree.nodes);

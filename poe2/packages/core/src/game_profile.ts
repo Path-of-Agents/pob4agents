@@ -83,12 +83,15 @@ export const POE2BRAIN_ATTRIBUTION =
   "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)" as const;
 
 /**
- * PoE2 0.5.5 non-contiguous class integer IDs used ONLY as fallback when dynamic
- * `TreeData/<ver>/tree.lua` is unavailable. Dynamic 1.0+ tables take precedence.
+ * PoE2 1.0 non-contiguous class integer IDs aligned with the official GGG 1.0.0
+ * passive tree export (`3: Duelist`, `4: Shadow`, plus 0.5.5 classes), used as
+ * offline fallback when dynamic `TreeData/<ver>/tree.lua` is unavailable.
  */
 export const POE2_FALLBACK_CLASS_NAMES: Readonly<Record<number, string>> = {
   1: "Witch",
   2: "Ranger",
+  3: "Duelist",
+  4: "Shadow",
   6: "Warrior",
   7: "Sorceress",
   8: "Huntress",

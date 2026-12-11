@@ -21,6 +21,7 @@ import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../..
 import { isRecord } from "../../shared/guards.js";
 import { checkPublicHttpsUrl } from "../url_guard.js";
 import type { WeGameConvertOptions } from "./convert.js";
+import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import {
   type SanitizedWeGameBundle,
   sanitizeWeGameResponses,
@@ -593,6 +594,7 @@ export function buildWeGameConvertOptionsFromEngine(
     return {
       translator,
       ...(options.treeVersion !== undefined ? { treeVersion: options.treeVersion } : {}),
+      ...(options.treeVersion?.trim() === "1_0" ? { jewelSlots: PASSIVE_JEWEL_SLOTS_1_0 } : {}),
     };
   }
   const storeForEngine =
@@ -604,8 +606,10 @@ export function buildWeGameConvertOptionsFromEngine(
     options.engineDir,
     options.env,
   );
-  const treeVersion = options.treeVersion ?? discoverLatestTreeVersion(options.engineDir);
-  const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion);
+  const treeOpts = options.env !== undefined ? { env: options.env } : undefined;
+  const treeVersion =
+    options.treeVersion ?? discoverLatestTreeVersion(options.engineDir, "0_5", treeOpts);
+  const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion, treeOpts);
   const extraClassSpecs: ClassSpec[] | undefined = dynClasses
     ? dynClasses.map((c) => ({
         className: c.className,
@@ -616,7 +620,7 @@ export function buildWeGameConvertOptionsFromEngine(
       }))
     : undefined;
 
-  const dynSlots = loadJewelSlotsFromTree(options.engineDir, treeVersion);
+  const dynSlots = loadJewelSlotsFromTree(options.engineDir, treeVersion, treeOpts);
   let jewelSlots: Record<number, number> | undefined;
   if (dynSlots !== null) {
     jewelSlots = {};
@@ -627,7 +631,7 @@ export function buildWeGameConvertOptionsFromEngine(
 
   const dynQuests = loadQuestKeysFromLua(options.engineDir);
   const questRewards = storeForEngine.getQuestRewards();
-  const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion);
+  const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion, treeOpts);
   return {
     translator,
     treeVersion,

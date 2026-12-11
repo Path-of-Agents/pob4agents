@@ -7,7 +7,11 @@ import {
   readStringArray,
   readStringOr,
 } from "@pob4agents/core";
-import { pickLocalizedField, pickLocalizedNameList } from "../../display_lang.js";
+import {
+  pickLocalizedClassField,
+  pickLocalizedField,
+  pickLocalizedNameList,
+} from "../../display_lang.js";
 
 const MAX_RANK_WHEELS_MD_ROWS = 20;
 
@@ -113,8 +117,8 @@ export function formatTreeInspectMarkdown(
   res: Readonly<Record<string, unknown>>,
   lang = "en",
 ): string {
-  const cls = pickLocalizedField(res, ["classNameZh"], ["className"], lang, "Unknown");
-  const asc = pickLocalizedField(res, ["ascendClassNameZh"], ["ascendClassName"], lang, "None");
+  const cls = pickLocalizedClassField(res, "classNameZh", "className", lang, "Unknown");
+  const asc = pickLocalizedClassField(res, "ascendClassNameZh", "ascendClassName", lang, "None");
   const lines = [
     `### PoE2 Passive Tree — ${cls} / ${asc}`,
     `- Allocated nodes: ${Math.trunc(readNumberOr(res, "allocatedCount", 0))}`,

@@ -13,6 +13,7 @@ export interface SnapshotWorker {
   getGeneration(): number;
   getRequestCount(): number;
   getCaps(): EngineCaps;
+  getLocale?(): string | undefined;
   call<M extends EngineMethod>(
     method: M,
     params: EngineMethodParams[M],

@@ -21,7 +21,11 @@ import { resolveEngineRoot, resolveProxy } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
-import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
+import {
+  normalizeLocalizedBuildClassFields,
+  pickLocalizedClassField,
+  resolveDisplayLang,
+} from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { formatEngineWarningText } from "./engine_warnings_format.js";
@@ -40,8 +44,8 @@ export function formatLoadMarkdown(
   lang = "en",
 ): string {
   const info = isRecord(res.buildInfo) ? res.buildInfo : {};
-  const cls = pickLocalizedField(info, ["classNameZh"], ["className"], lang, "?");
-  const asc = pickLocalizedField(info, ["ascendClassNameZh"], ["ascendClassName"], lang, "None");
+  const cls = pickLocalizedClassField(info, "classNameZh", "className", lang, "?");
+  const asc = pickLocalizedClassField(info, "ascendClassNameZh", "ascendClassName", lang, "None");
   const lvl = typeof info.level === "number" ? String(info.level) : "?";
   const srcKind = readStringOr(res, "sourceKind", "build");
   const lines: string[] = [
@@ -229,7 +233,15 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     };
   }
 
-  return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, resolveDisplayLang(ctx)));
+  const lang = resolveDisplayLang(ctx);
+  if (isRecord(res.buildInfo)) {
+    res = {
+      ...res,
+      buildInfo: normalizeLocalizedBuildClassFields(res.buildInfo, lang),
+    };
+  }
+
+  return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, lang));
 }
 
 async function handleExportCommand(ctx: CliCommandContext): Promise<number> {

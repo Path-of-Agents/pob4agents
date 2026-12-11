@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readBooleanOr, readStringOr } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  GAME_ID,
+  readBooleanOr,
+  readOptionalString,
+  readStringOr,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+} from "@pob4agents/core";
 import {
   type ResOverrideScanResult,
   scanResOverrideLinesInItems,
@@ -470,7 +478,16 @@ export async function diagnoseBuild(
       const topNodes = readRecordArray(npRaw, "report")
         .filter((r) => !readBooleanOr(r, "allocated", false))
         .slice(0, 10);
-      const classNameZh = readStringOr(npRaw, "classNameZh").trim();
+      const npClassName = readStringOr(npRaw, "className");
+      const npLocale = resolvePoe2ClassLocale(worker.getLocale?.());
+      const classNameZh =
+        (npLocale !== null
+          ? resolveLocalizedPoe2ClassName(
+              npClassName,
+              readOptionalString(npRaw, "classNameZh"),
+              npLocale,
+            )
+          : readStringOr(npRaw, "classNameZh").trim()) ?? "";
       nodePower = {
         stat: npRaw.stat,
         classId: npRaw.classId,

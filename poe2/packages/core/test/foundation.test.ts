@@ -28,6 +28,7 @@ import {
   MAX_INLINE_INPUT_CHARS,
   normalizeClipboardModLine,
   OUTPUT_HIGH_WATER_CHARS,
+  POE2_FALLBACK_CLASS_NAMES,
   parseClassesFromTreeLua,
   parseFactCards,
   parseJewelSocketsFromTreeLua,
@@ -36,6 +37,9 @@ import {
   redactJsonValue,
   redactSecrets,
   redactUrlCredentials,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+  resolvePoe2ClassOrAscendancyEn,
   searchPoe2ClassOrAscendancyI18n,
   selectLatestTreeVersion,
   shareCodeToXml,
@@ -544,9 +548,131 @@ return {
 
     // Bidirectional search with Traditional/Simplified foldHan and community aliases
     assert.ok(searchPoe2ClassOrAscendancyI18n("決鬥者").some((e) => e.en === "Duelist"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("决斗").some((e) => e.en === "Duelist"));
     assert.ok(searchPoe2ClassOrAscendancyI18n("暗影刺客").some((e) => e.en === "Shadow"));
     assert.ok(searchPoe2ClassOrAscendancyI18n("武器大師").some((e) => e.en === "Master at Arms"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("万兵之主").some((e) => e.en === "Master at Arms"));
     assert.ok(searchPoe2ClassOrAscendancyI18n("潛行者").some((e) => e.en === "Infiltrator"));
     assert.ok(searchPoe2ClassOrAscendancyI18n("The Knight").some((e) => e.en === "Knight"));
+
+    // Offline fallback class table aligns with GGG 1.0.0 (10 classes including Duelist=3, Shadow=4)
+    assert.equal(Object.keys(POE2_FALLBACK_CLASS_NAMES).length, 10);
+    assert.equal(POE2_FALLBACK_CLASS_NAMES[3], "Duelist");
+    assert.equal(POE2_FALLBACK_CLASS_NAMES[4], "Shadow");
+  });
+
+  it("resolves localized PoE2 1.0 class names with untranslated engine fallback and TW safety", () => {
+    // Unified locale resolution (null for unspecified/English, cn/tw for Chinese tags)
+    for (const enTag of [undefined, null, "", "   ", "en", "en-US", "en_GB", "english"]) {
+      assert.equal(resolvePoe2ClassLocale(enTag), null, String(enTag));
+    }
+    for (const cnTag of ["zh", "zh-CN", "zh_cn", "zh-rCN", "cn", "chs", "simplified"]) {
+      assert.equal(resolvePoe2ClassLocale(cnTag), "cn", cnTag);
+    }
+    for (const twTag of ["zh-TW", "zh_tw", "zh-HK", "zh-rTW", "tw", "cht", "traditional"]) {
+      assert.equal(resolvePoe2ClassLocale(twTag), "tw", twTag);
+    }
+
+    // Empty / None boundaries
+    assert.equal(resolveLocalizedPoe2ClassName(undefined), undefined);
+    assert.equal(resolveLocalizedPoe2ClassName(null, "女巫"), undefined);
+    assert.equal(resolveLocalizedPoe2ClassName("   ", ""), undefined);
+    assert.equal(resolveLocalizedPoe2ClassName("None", "None", "cn"), undefined);
+    assert.equal(resolveLocalizedPoe2ClassName("none", "none", "tw"), undefined);
+
+    // Engine echoes raw English OR official "The ..." EN alias
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Master at Arms", "Master at Arms", "cn"),
+      "武器大师",
+    );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Master at Arms", "master at arms", "tw"),
+      "武器大師",
+    );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("The Master at Arms", "Master at Arms", "cn"),
+      "武器大师",
+    );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Master at Arms", "The Master at Arms", "cn"),
+      "武器大师",
+    );
+    assert.equal(resolveLocalizedPoe2ClassName("The Duelist", "Duelist", "tw"), "決鬥者");
+    assert.equal(resolveLocalizedPoe2ClassName("Duelist", "The Duelist", "tw"), "決鬥者");
+    assert.equal(resolveLocalizedPoe2ClassName("Knight", "Knight", "cn"), "骑士");
+    assert.equal(resolveLocalizedPoe2ClassName("Knight", "Knight", "tw"), "騎士");
+    assert.equal(resolveLocalizedPoe2ClassName("Assassin", "Assassin", "cn"), "刺客");
+    assert.equal(resolveLocalizedPoe2ClassName("Assassin", "Assassin", "tw"), "刺客");
+    assert.equal(resolveLocalizedPoe2ClassName("Infiltrator", "Infiltrator", "cn"), "潜行者");
+    assert.equal(resolveLocalizedPoe2ClassName("Infiltrator", "Infiltrator", "tw"), "潛行者");
+
+    // Blank engine string falls back to bundled dictionary
+    assert.equal(resolveLocalizedPoe2ClassName("Duelist", "", "cn"), "决斗者");
+    assert.equal(resolveLocalizedPoe2ClassName("Duelist", "  ", "tw"), "決鬥者");
+
+    // Valid engine localization preserved in CN and TW
+    assert.equal(resolveLocalizedPoe2ClassName("Shadow", "暗影刺客", "cn"), "暗影刺客");
+    assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "引擎译名", "cn"), "引擎译名");
+    assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "獄火師", "tw"), "獄火師");
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Infernalist", "引擎繁中譯名", "tw"),
+      "引擎繁中譯名",
+    );
+
+    // TW locale never leaks Simplified Chinese OR CN aliases when TW form differs
+    assert.equal(resolveLocalizedPoe2ClassName("Master at Arms", "武器大师", "tw"), "武器大師");
+    assert.equal(resolveLocalizedPoe2ClassName("Master at Arms", "万兵之主", "tw"), "武器大師");
+    assert.equal(resolveLocalizedPoe2ClassName("Master at Arms", "萬兵之主", "tw"), "武器大師");
+    assert.equal(resolveLocalizedPoe2ClassName("Duelist", "决斗者", "tw"), "決鬥者");
+    assert.equal(resolveLocalizedPoe2ClassName("Shadow", "暗影刺客", "tw"), "暗影");
+    assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "驱炎使", "tw"), "獄火師");
+    assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "狱火师", "tw"), "獄火師");
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Smith of Kitava", "奇塔弗铁匠", "tw"),
+      "奇塔弗工匠",
+    );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Acolyte of Chayula", "夏乌拉侍僧", "tw"),
+      "夏烏拉侍僧",
+    );
+    assert.equal(resolveLocalizedPoe2ClassName("Witch", "女巫", "tw"), "女巫");
+
+    // Unknown class falls back to trimmed English and stays prototype-safe
+    assert.equal(resolveLocalizedPoe2ClassName("FutureClass", "", "cn"), "FutureClass");
+    assert.equal(resolveLocalizedPoe2ClassName("FutureClass", "FutureClass", "tw"), "FutureClass");
+    assert.equal(resolveLocalizedPoe2ClassName("FutureClass", "未来职业", "cn"), "未来职业");
+    assert.equal(resolveLocalizedPoe2ClassName("toString", "toString", "cn"), "toString");
+  });
+
+  it("reverse-resolves all 10 classes and 27 ascendancies across EN/CN/TW/aliases and resists prototype keys", () => {
+    const all = searchPoe2ClassOrAscendancyI18n("");
+    for (const entry of all) {
+      assert.equal(resolvePoe2ClassOrAscendancyEn(entry.en), entry.en, entry.en);
+      assert.equal(resolvePoe2ClassOrAscendancyEn(entry.en.toUpperCase()), entry.en, entry.en);
+      assert.equal(resolvePoe2ClassOrAscendancyEn(entry.cn), entry.en, entry.cn);
+      assert.equal(resolvePoe2ClassOrAscendancyEn(entry.tw), entry.en, entry.tw);
+      for (const alias of entry.aliases) {
+        assert.equal(resolvePoe2ClassOrAscendancyEn(alias), entry.en, alias);
+      }
+    }
+
+    // Specific 1.0 community & cross-realm aliases (including Traditional foldHan)
+    assert.equal(resolvePoe2ClassOrAscendancyEn("武器大师"), "Master at Arms");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("武器大師"), "Master at Arms");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("万兵之主"), "Master at Arms");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("萬兵之主"), "Master at Arms");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("The Master at Arms"), "Master at Arms");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("决斗"), "Duelist");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("決鬥"), "Duelist");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("驱炎使"), "Infernalist");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("狱火师"), "Infernalist");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("古灵使徒"), "Gemling Legionnaire");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("潜行者"), "Infiltrator");
+    assert.equal(resolvePoe2ClassOrAscendancyEn("潛行者"), "Infiltrator");
+
+    // Prototype-chain defense & blank inputs
+    for (const bad of ["", "   ", "toString", "constructor", "__proto__", "valueOf", "NotAClass"]) {
+      assert.equal(resolvePoe2ClassOrAscendancyEn(bad), undefined, bad);
+    }
   });
 });

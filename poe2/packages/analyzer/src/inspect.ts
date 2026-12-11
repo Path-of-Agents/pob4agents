@@ -4,7 +4,10 @@ import {
   GAME_ID,
   isRecord,
   normalizePoe2EquipmentSlot,
+  readOptionalString,
   readStringOr,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
   stripPobColorCodes,
 } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers";
@@ -204,8 +207,9 @@ export async function buildSummary(
 ): Promise<BuildSummaryResult> {
   const full = options.full === true;
   const worker = ensureAnalyzerWorker(workerOrTransport);
+  const workerLang = worker.getLocale?.();
   const digest = await captureDigest(worker);
-  const compact = compactDigestSummary(digest);
+  const compact = compactDigestSummary(digest, workerLang);
   const info = digest.buildInfo;
   const buildRaw = readRecord(compact, "build");
   const warnings = [...readStringArray(compact, "warnings")];
@@ -243,12 +247,28 @@ export async function buildSummary(
 
   const level = Math.max(1, Math.min(100, readInteger(buildRaw, "level", 1)));
   const classId = Math.max(0, readInteger(buildRaw, "classId", 0));
-  const className = readStringOr(buildRaw, "className") || "Unknown";
+  const rawClassName = readOptionalString(buildRaw, "className")?.trim() ?? "";
+  const className = rawClassName || "Unknown";
   const ascendClassName = readStringOr(buildRaw, "ascendClassName");
   const treeVersion = readStringOr(buildRaw, "treeVersion") || "0_5";
   const points = parseBuildPoints(buildRaw.points);
-  const classNameZh = readStringOr(buildRaw, "classNameZh") || undefined;
-  const ascendClassNameZh = readStringOr(buildRaw, "ascendClassNameZh") || undefined;
+  const workerLocale = resolvePoe2ClassLocale(workerLang);
+  const classNameZh =
+    workerLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          rawClassName.toLowerCase() === "unknown" ? "" : rawClassName,
+          readOptionalString(buildRaw, "classNameZh"),
+          workerLocale,
+        )
+      : readStringOr(buildRaw, "classNameZh") || undefined;
+  const ascendClassNameZh =
+    workerLocale !== null
+      ? resolveLocalizedPoe2ClassName(
+          ascendClassName,
+          readOptionalString(buildRaw, "ascendClassNameZh"),
+          workerLocale,
+        )
+      : readStringOr(buildRaw, "ascendClassNameZh") || undefined;
 
   const basePayload = {
     ok: true as const,
