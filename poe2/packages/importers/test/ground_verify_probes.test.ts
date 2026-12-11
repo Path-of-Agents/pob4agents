@@ -5,14 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { getFactCardProbeAssertions } from "@pob4agents/core";
+import { getFactCardProbeAssertions, isTruthyEnv } from "@pob4agents/core";
 import {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
   GameDataStore,
+  groundBatchQuery,
+  groundQuery,
   verifyGroundFactCards,
 } from "@pob4agents/importers";
-import { isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { isValidEngineDir, locatePoe2Assets, resolveGameDir } from "@pob4agents/lua-bridge";
 
 function readBundledTree10Lua(): { readonly assetsRoot: string; readonly treeLua: string } {
   const assets = locatePoe2Assets();
@@ -172,6 +174,53 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       );
       assert.deepEqual(unprobedFalsePositives, []);
       assert.ok(fullTransitional.unprobedCount > 0);
+
+      // Plain groundQuery and groundBatchQuery match verifyGroundFactCards 100% under transitional
+      // 0.5.5 + 1.0 overlay: unprobed 0.5.5 data cards stay free of [待复核] while keystone cards
+      // evaluate against the active 1.0 tree overlay and stay verified_1_0.
+      const plainWaystone = groundQuery("waystone portals", {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+      });
+      assert.equal(plainWaystone.activeEnginePatch, "1.0");
+      const waystoneCard = plainWaystone.cards.find(
+        (c) => c.slug === "waystone_revives_portal_scaling",
+      );
+      assert.ok(waystoneCard !== undefined);
+      assert.equal(waystoneCard.risk10?.status, "verified_0_5_5");
+      assert.equal(waystoneCard.reviewBadge, undefined);
+
+      const plainBatch = groundBatchQuery(["waystone portals", "avatar of fire"], {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+      });
+      assert.equal(plainBatch.activeEnginePatch, "1.0");
+      const batchWaystone = plainBatch.cards.find(
+        (c) => c.slug === "waystone_revives_portal_scaling",
+      );
+      assert.equal(batchWaystone?.risk10?.status, "verified_0_5_5");
+      assert.equal(batchWaystone?.reviewBadge, undefined);
+      const batchAof = plainBatch.cards.find((c) => c.slug === "keystone_avatar_of_fire");
+      assert.equal(batchAof?.risk10?.status, "verified_1_0");
+      assert.equal(batchAof?.reviewBadge, undefined);
+
+      // Explicit activeEnginePatch="1.0" override still flags 0.5.5 data cards as [待复核]
+      const explicitWaystone = groundQuery("waystone portals", {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+        activeEnginePatch: "1.0",
+      });
+      const explicitWaystoneCard = explicitWaystone.cards.find(
+        (c) => c.slug === "waystone_revives_portal_scaling",
+      );
+      assert.equal(explicitWaystoneCard?.risk10?.status, "needs_review_1_0");
+      assert.equal(explicitWaystoneCard?.reviewBadge, "[待复核]");
 
       const classesEntry = report.entries.find(
         (e) => e.slug === "classes_released_vs_1_0_upcoming",
@@ -345,7 +394,17 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       assetsDir: assetsRoot,
       engineDir: liveEngineDir,
     });
-    assert.equal(fullReport.activeEnginePatch, "1.0");
+    const liveGameDir = resolveGameDir(liveEngineDir);
+    const hasNative10Tree = fs.existsSync(path.join(liveGameDir, "TreeData", "1_0", "tree.lua"));
+    const hasPassiveTreeLua = fs.existsSync(path.join(liveGameDir, "Classes", "PassiveTree.lua"));
+    const expectOverlayActive =
+      hasNative10Tree ||
+      (hasPassiveTreeLua && !isTruthyEnv(process.env.POB2_DISABLE_TREE_1_0_OVERLAY));
+    if (expectOverlayActive) {
+      assert.equal(fullReport.activeEnginePatch, "1.0");
+    } else {
+      assert.equal(fullReport.activeEnginePatch, fullReport.nativeEngineDataPatch);
+    }
     if (fullReport.nativeEngineDataPatch === "0.5") {
       assert.equal(fullReport.needsReviewCount, 0);
     }

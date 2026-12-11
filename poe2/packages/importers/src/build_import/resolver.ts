@@ -11,6 +11,8 @@ import {
   isRecord,
   MAX_SHARE_XML_BYTES,
   ok,
+  ownValue,
+  parseTreeVersionTuple,
   type Result,
   validateBuildXml,
   xmlToShareCode,
@@ -159,6 +161,8 @@ function loadValidNodeIdsFromTreeFile(filePath: string): ReadonlySet<number> | u
   } catch {
     return undefined;
   }
+  // Use lightweight extractLuaTableBody + forEachLuaIdBlock instead of readTreeLuaNodes
+  // to avoid constructing 7,000+ full node objects when only a Set<number> check is needed.
   const nodesBody = extractLuaTableBody(luaText, "nodes", { topLevelReturn: true });
   const ids = new Set<number>();
   if (nodesBody !== null) {
@@ -219,6 +223,18 @@ function createBuildPlannerJsonError(sourceLabel: string): AppError {
   );
 }
 
+const INLINE_SHARE_CODE_WRAPPER_KEYS = ["pobCode", "code", "buildCode", "data", "xml"] as const;
+
+function hasNonEmptyShareCodeWrapperKey(parsed: Readonly<Record<string, unknown>>): boolean {
+  for (const key of INLINE_SHARE_CODE_WRAPPER_KEYS) {
+    const val = ownValue(parsed, key);
+    if (typeof val === "string" && val.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function assertNotInlineBuildPlannerJson(raw: string): void {
   const inlineHead = raw.replace(/^\ufeff/, "").trimStart();
   if (!inlineHead.startsWith("{")) {
@@ -228,6 +244,9 @@ function assertNotInlineBuildPlannerJson(raw: string): void {
   try {
     parsedInline = JSON.parse(inlineHead);
   } catch {
+    return;
+  }
+  if (isRecord(parsedInline) && hasNonEmptyShareCodeWrapperKey(parsedInline)) {
     return;
   }
   if (isPoe2BuildPlannerJson(parsedInline, "inline")) {
@@ -324,19 +343,31 @@ function resolvePassiveTreeUrlSource(
           found !== null
             ? ` (local engine only has TreeData '${found.version}')`
             : " (no matching TreeData found)";
-        throw new AppError(
-          "POE2-IMPORT-ERROR",
-          "ImportError",
-          `PoE2 passive tree version '${passiveTree.treeVersionHint}' requested by URL is not ready in the local engine${availableNote}. Update the local PoB2 engine or unset POB2_DISABLE_TREE_1_0_OVERLAY.`,
-          {
-            exitCode: EXIT_CODES.INVALID_ARGS,
-            hint: "Run 'pob2 update' to fetch the latest TreeData, or unset POB2_DISABLE_TREE_1_0_OVERLAY if disabled.",
-            details: {
-              requestedTreeVersion: passiveTree.treeVersionHint,
-              availableTreeVersion: found?.version ?? null,
-            },
+        const reqTuple = parseTreeVersionTuple(passiveTree.treeVersionHint);
+        const availVersion = found?.version ?? null;
+        const availTuple = availVersion !== null ? parseTreeVersionTuple(availVersion) : null;
+        const isOlderThanEngine =
+          availVersion !== null &&
+          reqTuple !== null &&
+          availTuple !== null &&
+          (reqTuple[0] < availTuple[0] ||
+            (reqTuple[0] === availTuple[0] && reqTuple[1] < availTuple[1]));
+        const message =
+          isOlderThanEngine && availVersion !== null
+            ? `PoE2 passive tree version '${passiveTree.treeVersionHint}' requested by URL is older than the TreeData installed in the local engine${availableNote}. Export a '${availVersion}' passive tree URL or PoB2 share code instead.`
+            : `PoE2 passive tree version '${passiveTree.treeVersionHint}' requested by URL is not ready in the local engine${availableNote}. Update the local PoB2 engine or unset POB2_DISABLE_TREE_1_0_OVERLAY.`;
+        const hint =
+          isOlderThanEngine && availVersion !== null
+            ? `Re-export the build on patch '${availVersion}' (or pass a PoB2 share code) rather than an older '${passiveTree.treeVersionHint}' tree URL.`
+            : "Run 'pob2 update' to fetch the latest TreeData, or unset POB2_DISABLE_TREE_1_0_OVERLAY if disabled.";
+        throw new AppError("POE2-IMPORT-ERROR", "ImportError", message, {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint,
+          details: {
+            requestedTreeVersion: passiveTree.treeVersionHint,
+            availableTreeVersion: found?.version ?? null,
           },
-        );
+        });
       }
       resolvedTreeVersion = found.version;
       foundTreeFile = found.filePath;

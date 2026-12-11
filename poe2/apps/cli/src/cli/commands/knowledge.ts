@@ -125,7 +125,6 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
     assetsDir,
     runtimeDir: ctx.runtimeDir,
     env: ctx.env,
-    materializeOverlay: false,
   });
   const activeEnginePatch =
     detectedEnginePatch !== null && !isSamePatchLine(detectedEnginePatch, TARGET_GAME_PATCH)

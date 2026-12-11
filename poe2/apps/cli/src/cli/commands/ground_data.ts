@@ -213,10 +213,12 @@ async function handleGroundVerify(
     const matched = groundQuery(query, {
       assetsDir: effectiveAssetsDir,
       engineDir: effectiveEngineDir,
+      runtimeDir: ctx.runtimeDir,
+      env: ctx.env,
       category,
       limit,
       patch,
-      activeEnginePatch,
+      activeEnginePatch: verifyOverridePatch,
     });
     slugs = matched.cards.map((c) => c.slug);
   }
@@ -372,34 +374,21 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
     });
   }
 
-  const detectedPatch = detectInstalledEnginePatch(engineDir, {
-    assetsDir: effectiveAssetsDir,
-    runtimeDir: ctx.runtimeDir,
-    env: ctx.env,
-  });
-  const activeEnginePatch = patch ?? detectedPatch ?? undefined;
-
-  if (hasBatchQueries) {
-    const batchRes = groundBatchQuery(batchQueries, {
-      assetsDir: effectiveAssetsDir,
-      engineDir,
-      category,
-      limit,
-      patch,
-      activeEnginePatch,
-    });
-    return emitCommandOutput(ctx, { ...batchRes }, renderGroundBatchLookupMarkdown(batchRes));
-  }
-
-  const res = groundQuery(query, {
+  const groundOpts = {
     assetsDir: effectiveAssetsDir,
     engineDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
     category,
     limit,
     patch,
-    activeEnginePatch,
-  });
-
+    activeEnginePatch: patch,
+  };
+  if (hasBatchQueries) {
+    const batchRes = groundBatchQuery(batchQueries, groundOpts);
+    return emitCommandOutput(ctx, { ...batchRes }, renderGroundBatchLookupMarkdown(batchRes));
+  }
+  const res = groundQuery(query, groundOpts);
   return emitCommandOutput(ctx, { ...res }, renderGroundLookupMarkdown(res));
 }
 

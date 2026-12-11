@@ -89,7 +89,6 @@ export interface TreeLuaLocation {
 
 export interface FindTreeLuaOptions {
   readonly allowOverlay?: boolean | undefined;
-  readonly materializeOverlay?: boolean | undefined;
   readonly assetsDir?: string | undefined;
   readonly cacheDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
@@ -359,52 +358,7 @@ function isRealEngineForImplicitOverlay(
   return fs.existsSync(path.join(gameDir, "Classes", "PassiveTree.lua"));
 }
 
-export function findTreeLua(
-  engineDir: string,
-  treeVersion?: string | undefined,
-  options: FindTreeLuaOptions = {},
-): TreeLuaLocation | null {
-  const env = options.env ?? process.env;
-  const gameDir = resolveGameDir(engineDir);
-  const tdRoot = path.join(gameDir, "TreeData");
-  const overlayDisabled =
-    options.allowOverlay === false || isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_TREE_1_0_OVERLAY]);
-
-  const tryOverlay10 = (): TreeLuaLocation | null => {
-    if (overlayDisabled) {
-      return null;
-    }
-    const overlayOptions = {
-      engineDir,
-      runtimeDir: options.runtimeDir,
-      cacheDir: options.cacheDir,
-      assetsDir: options.assetsDir,
-      execPath: options.execPath,
-      env,
-    };
-    const overlay =
-      options.materializeOverlay === false
-        ? probeTree10OverlayAvailability(overlayOptions)
-        : materializeTree10Overlay(overlayOptions);
-    return overlay !== null ? { version: overlay.version, filePath: overlay.filePath } : null;
-  };
-
-  if (treeVersion && treeVersion.trim().length > 0) {
-    const cleaned = treeVersion.trim();
-    const direct = path.join(tdRoot, cleaned, "tree.lua");
-    if (fs.existsSync(direct) && fs.statSync(direct).isFile()) {
-      return { version: cleaned, filePath: direct };
-    }
-    if (cleaned === TREE_1_0_VERSION) {
-      const ov = tryOverlay10();
-      if (ov !== null) {
-        return ov;
-      }
-    }
-  }
-  if (!fs.existsSync(tdRoot)) {
-    return options.allowOverlay === true ? tryOverlay10() : null;
-  }
+function collectNativeTreeCandidates(tdRoot: string): Map<string, string> | null {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(tdRoot, { withFileTypes: true });
@@ -424,6 +378,104 @@ export function findTreeLua(
     if (fs.existsSync(luaPath)) {
       candidates.set(entry.name, luaPath);
     }
+  }
+  return candidates;
+}
+
+/**
+ * Read-only detection of the latest available PoE2 passive tree version for `engineDir`
+ * (including the 1.0 overlay when active) without decompressing `tree_1_0.lua.gz` or
+ * writing any cache files to disk.
+ */
+export function detectLatestTreeVersion(
+  engineDir: string,
+  options: FindTreeLuaOptions = {},
+): string | null {
+  const env = options.env ?? process.env;
+  const gameDir = resolveGameDir(engineDir);
+  const tdRoot = path.join(gameDir, "TreeData");
+  const overlayDisabled =
+    options.allowOverlay === false || isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_TREE_1_0_OVERLAY]);
+
+  const hasOverlay10 = (): boolean =>
+    !overlayDisabled &&
+    probeTree10OverlayAvailability({
+      engineDir,
+      runtimeDir: options.runtimeDir,
+      cacheDir: options.cacheDir,
+      assetsDir: options.assetsDir,
+      execPath: options.execPath,
+      env,
+    }) !== null;
+
+  if (!fs.existsSync(tdRoot)) {
+    return options.allowOverlay === true && hasOverlay10() ? TREE_1_0_VERSION : null;
+  }
+  const candidates = collectNativeTreeCandidates(tdRoot);
+  if (candidates === null) {
+    return null;
+  }
+  const versions = [...candidates.keys()];
+  if (
+    !candidates.has(TREE_1_0_VERSION) &&
+    !overlayDisabled &&
+    (options.allowOverlay === true || isRealEngineForImplicitOverlay(gameDir, env)) &&
+    hasOverlay10()
+  ) {
+    versions.push(TREE_1_0_VERSION);
+  }
+  if (versions.length === 0) {
+    return null;
+  }
+  const bestVersion = selectLatestTreeVersion(versions, "");
+  return bestVersion.length > 0 ? bestVersion : null;
+}
+
+export function findTreeLua(
+  engineDir: string,
+  treeVersion?: string | undefined,
+  options: FindTreeLuaOptions = {},
+): TreeLuaLocation | null {
+  const env = options.env ?? process.env;
+  const gameDir = resolveGameDir(engineDir);
+  const tdRoot = path.join(gameDir, "TreeData");
+  const overlayDisabled =
+    options.allowOverlay === false || isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_TREE_1_0_OVERLAY]);
+
+  const tryOverlay10 = (): TreeLuaLocation | null => {
+    if (overlayDisabled) {
+      return null;
+    }
+    const overlay = materializeTree10Overlay({
+      engineDir,
+      runtimeDir: options.runtimeDir,
+      cacheDir: options.cacheDir,
+      assetsDir: options.assetsDir,
+      execPath: options.execPath,
+      env,
+    });
+    return overlay !== null ? { version: overlay.version, filePath: overlay.filePath } : null;
+  };
+
+  if (treeVersion && treeVersion.trim().length > 0) {
+    const cleaned = treeVersion.trim();
+    const direct = path.join(tdRoot, cleaned, "tree.lua");
+    if (fs.existsSync(direct) && fs.statSync(direct).isFile()) {
+      return { version: cleaned, filePath: direct };
+    }
+    if (cleaned === TREE_1_0_VERSION) {
+      const ov = tryOverlay10();
+      if (ov !== null) {
+        return ov;
+      }
+    }
+  }
+  if (!fs.existsSync(tdRoot)) {
+    return options.allowOverlay === true ? tryOverlay10() : null;
+  }
+  const candidates = collectNativeTreeCandidates(tdRoot);
+  if (candidates === null) {
+    return null;
   }
   if (
     !candidates.has(TREE_1_0_VERSION) &&
@@ -448,7 +500,7 @@ export function discoverLatestTreeVersion(
   defaultVersion = "0_5",
   options?: FindTreeLuaOptions | undefined,
 ): string {
-  return findTreeLua(engineDir, undefined, options)?.version ?? defaultVersion;
+  return detectLatestTreeVersion(engineDir, options) ?? defaultVersion;
 }
 
 export function loadTreeNodeCatalog(

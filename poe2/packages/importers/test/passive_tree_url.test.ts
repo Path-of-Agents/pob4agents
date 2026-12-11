@@ -652,13 +652,39 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
         "inline planner JSON",
       );
 
-      // JSON-wrapped PoB2 share code inline must still decode cleanly (not hijacked as .build)
-      const wrappedCodeRes = await resolvePoe2BuildSource(
-        JSON.stringify({ pobCode: versionedRes.code }),
-        { offline: true },
+      // Explicit older 0.5.0 URL against a 1_0-only engine distinguishes older-than-engine error
+      // without misleadingly suggesting `pob2 update` or `POB2_DISABLE_TREE_1_0_OVERLAY`.
+      await assert.rejects(
+        () =>
+          resolvePoe2BuildSource(
+            `https://www.pathofexile.com/passive-skill-tree/0.5.0/${poe1LikePayload}`,
+            { engineDir: tmp, offline: true },
+          ),
+        (err: unknown) =>
+          err instanceof AppError &&
+          !(err instanceof CrossGameError) &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.message.includes("older than the TreeData installed") &&
+          err.message.includes("0_5") &&
+          err.message.includes("1_0") &&
+          !err.message.includes("POB2_DISABLE_TREE_1_0_OVERLAY") &&
+          !(err.hint ?? "").includes("pob2 update") &&
+          !(err.hint ?? "").includes("POB2_DISABLE_TREE_1_0_OVERLAY"),
+        "older 0.5.0 URL on 1.0-only engine",
       );
-      assert.equal(wrappedCodeRes.sourceKind, "pob2_code");
-      assert.ok(wrappedCodeRes.xml.includes("<PathOfBuilding2>"));
+
+      // JSON-wrapped PoB2 share code inline must still decode cleanly (not hijacked as .build),
+      // even when metadata keys like `name` and `skills` accompany `code`.
+      for (const wrappedPayload of [
+        { pobCode: versionedRes.code },
+        { name: "Witch 1.0 Wrapper", skills: ["Spark"], code: versionedRes.code },
+      ]) {
+        const wrappedCodeRes = await resolvePoe2BuildSource(JSON.stringify(wrappedPayload), {
+          offline: true,
+        });
+        assert.equal(wrappedCodeRes.sourceKind, "pob2_code");
+        assert.ok(wrappedCodeRes.xml.includes("<PathOfBuilding2>"));
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

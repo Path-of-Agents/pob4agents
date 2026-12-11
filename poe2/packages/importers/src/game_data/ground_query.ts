@@ -14,7 +14,11 @@ import {
   type GroundRiskOverrideHook,
   getGround10RiskMeta,
 } from "./ground_risk_1_0.js";
-import { detectInstalledEnginePatch } from "./ground_verify.js";
+import {
+  detectInstalledEnginePatch,
+  detectNativeEngineDataPatch,
+  resolveCardRiskPatch,
+} from "./ground_verify.js";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
 
 export {
@@ -38,6 +42,8 @@ export interface GroundLookupOptions extends GameDataStoreOptions {
   readonly limit?: number | undefined;
   readonly patch?: string | undefined;
   readonly activeEnginePatch?: string | null | undefined;
+  readonly runtimeDir?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly riskHook?: GroundRiskOverrideHook | undefined;
   readonly store?: GameDataStore | undefined;
 }
@@ -223,27 +229,63 @@ export function reconcileBatchQueryStatuses(
   });
 }
 
-/**
- * `<15ms` daemon-free PoE2 mechanics grounding query backed by cached `mechanics_facts.json`
- * and `#38` `1.0` risk metadata hooks.
- */
-export function groundQuery(query: string, options: GroundLookupOptions = {}): GroundLookupResult {
+interface ResolvedGroundPatchContext {
+  readonly activeEnginePatch: string | null;
+  readonly nativeEngineDataPatch: string | null;
+  readonly explicitEnginePatch: string | null;
+}
+
+function resolveGroundPatchContext(
+  options: GroundLookupOptions,
+  store: GameDataStore,
+): ResolvedGroundPatchContext {
+  if (options.activeEnginePatch !== undefined) {
+    const trimmed =
+      options.activeEnginePatch !== null && options.activeEnginePatch.trim().length > 0
+        ? options.activeEnginePatch.trim()
+        : null;
+    return {
+      activeEnginePatch: options.activeEnginePatch,
+      nativeEngineDataPatch: options.activeEnginePatch,
+      explicitEnginePatch: trimmed,
+    };
+  }
+  const effectiveEngineDir = options.engineDir ?? store.engineDir;
+  const treeLookupOptions = {
+    assetsDir: options.assetsDir,
+    runtimeDir: options.runtimeDir,
+    env: options.env,
+  };
+  return {
+    activeEnginePatch: detectInstalledEnginePatch(effectiveEngineDir, treeLookupOptions),
+    nativeEngineDataPatch: detectNativeEngineDataPatch(effectiveEngineDir, treeLookupOptions),
+    explicitEnginePatch: null,
+  };
+}
+
+function runGroundQueryWithPatchContext(
+  query: string,
+  store: GameDataStore,
+  patchCtx: ResolvedGroundPatchContext,
+  options: GroundLookupOptions,
+): GroundLookupResult {
   const t0 = performance.now();
-  const store = options.store ?? getGameDataStore(options);
   const index = store.getFactCardIndex();
-  const effectiveEnginePatch =
-    options.activeEnginePatch !== undefined
-      ? options.activeEnginePatch
-      : detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
   const base = queryFactCards(index, query, {
     category: options.category,
     limit: options.limit,
     patch: options.patch,
   });
   const cards: EnrichedFactCard[] = base.cards.map((card) => {
+    const cardRiskPatch = resolveCardRiskPatch(
+      card,
+      patchCtx.activeEnginePatch,
+      patchCtx.nativeEngineDataPatch,
+      patchCtx.explicitEnginePatch,
+    );
     const risk10 = getGround10RiskMeta(card.slug, {
       patchVerified: card.patchVerified,
-      activeEnginePatch: effectiveEnginePatch ?? undefined,
+      activeEnginePatch: cardRiskPatch ?? undefined,
       hook: options.riskHook,
     });
     return {
@@ -256,14 +298,14 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
   const cookbookEntries = queryCookbookEntries(cookbookBundle, query, {
     category: options.category,
     limit: options.limit,
-    activeEnginePatch: effectiveEnginePatch,
+    activeEnginePatch: patchCtx.activeEnginePatch,
   });
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
     ok: true,
     game: "poe2",
     patch: base.patch,
-    activeEnginePatch: effectiveEnginePatch,
+    activeEnginePatch: patchCtx.activeEnginePatch,
     query: base.query,
     normalizedQuery: base.normalizedQuery,
     elapsedMs,
@@ -273,6 +315,16 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
     cookbookEntries,
     warnings: base.warnings,
   };
+}
+
+/**
+ * `<15ms` daemon-free PoE2 mechanics grounding query backed by cached `mechanics_facts.json`
+ * and `#38` `1.0` risk metadata hooks.
+ */
+export function groundQuery(query: string, options: GroundLookupOptions = {}): GroundLookupResult {
+  const store = options.store ?? getGameDataStore(options);
+  const patchCtx = resolveGroundPatchContext(options, store);
+  return runGroundQueryWithPatchContext(query, store, patchCtx, options);
 }
 
 /**
@@ -287,10 +339,7 @@ export function groundBatchQuery(
   const t0 = performance.now();
   const queries = normalizeGroundBatchQueries(rawQueries);
   const store = options.store ?? getGameDataStore(options);
-  const effectiveEnginePatch =
-    options.activeEnginePatch !== undefined
-      ? options.activeEnginePatch
-      : detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
+  const patchCtx = resolveGroundPatchContext(options, store);
   const limitPerQuery = Math.max(1, options.limit ?? 5);
   const maxTotalCards =
     options.maxTotalCards !== undefined
@@ -307,11 +356,9 @@ export function groundBatchQuery(
   const warningMap = new Map<string, HallucinationWarning>();
 
   for (const query of queries) {
-    const single = groundQuery(query, {
+    const single = runGroundQueryWithPatchContext(query, store, patchCtx, {
       ...options,
-      store,
       limit: limitPerQuery,
-      activeEnginePatch: effectiveEnginePatch,
     });
     perQueryResults.push(single);
     const hit = single.cards.length > 0 || single.cookbookEntries.length > 0;
@@ -364,7 +411,7 @@ export function groundBatchQuery(
     game: "poe2",
     batch: true,
     patch,
-    activeEnginePatch: effectiveEnginePatch,
+    activeEnginePatch: patchCtx.activeEnginePatch,
     queries,
     inputQueryCount: rawQueries.length,
     queryCount: queries.length,
