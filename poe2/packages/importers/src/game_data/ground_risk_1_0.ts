@@ -399,9 +399,13 @@ export function getGround10RiskMeta(
     const [risk, surfaces, driftReason, dayOneCheck] = raw;
     const active = (options.activeEnginePatch ?? "").trim();
     const verified = (options.patchVerified ?? "0.5.5").trim();
-    let status: GroundVerificationStatus = "verified_0_5_5";
-    if (active.startsWith("1.")) {
-      status = verified.startsWith("1.") ? "verified_1_0" : "needs_review_1_0";
+    let status: GroundVerificationStatus;
+    if (verified.startsWith("1.")) {
+      status = "verified_1_0";
+    } else if (active.startsWith("1.")) {
+      status = "needs_review_1_0";
+    } else {
+      status = "verified_0_5_5";
     }
     meta = { slug, risk, surfaces, driftReason, dayOneCheck, status };
   }

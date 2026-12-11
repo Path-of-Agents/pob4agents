@@ -21,7 +21,11 @@ import {
   isValidEngineDir,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
-import { hasNativeTree10, materializeTree10Overlay } from "../src/tree/overlay.js";
+import {
+  hasNativeTree10,
+  materializeTree10Overlay,
+  probeTree10OverlayAvailability,
+} from "../src/tree/overlay.js";
 
 function resolveLiveEngineDir(): string {
   const localAppData = process.env.LOCALAPPDATA?.trim();
@@ -232,6 +236,111 @@ describe("@pob4agents/lua-bridge 1.0 passive tree overlay", () => {
         }),
         "0_5",
       );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("returns null without TreeData unless allowOverlay is true and rejects non-gzip tree_1_0.lua.gz", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-overlay-negative-"));
+    try {
+      const assets = locatePoe2Assets();
+      const cacheDir = path.join(tmp, "cache");
+
+      // Engine dir with no TreeData directory returns null unless allowOverlay === true.
+      const emptyEng = path.join(tmp, "no-treedata-engine");
+      fs.mkdirSync(path.join(emptyEng, "PoE2"), { recursive: true });
+      assert.equal(
+        detectLatestTreeVersion(emptyEng, {
+          cacheDir,
+          assetsDir: assets.assetsRoot,
+          env: {},
+        }),
+        null,
+      );
+      assert.equal(
+        detectLatestTreeVersion(emptyEng, {
+          allowOverlay: false,
+          cacheDir,
+          assetsDir: assets.assetsRoot,
+          env: {},
+        }),
+        null,
+      );
+      assert.equal(
+        detectLatestTreeVersion(emptyEng, {
+          allowOverlay: true,
+          cacheDir,
+          assetsDir: assets.assetsRoot,
+          env: {},
+        }),
+        "1_0",
+      );
+      assert.equal(fs.existsSync(cacheDir), false);
+
+      // Corrupt non-gzip tree_1_0.lua.gz is rejected by 2-byte gzip magic probe (0x1f 0x8b)
+      // without decompressing or writing cache files, keeping detectLatestTreeVersion aligned with findTreeLua.
+      const corruptAssetsRoot = path.join(tmp, "corrupt-assets");
+      fs.mkdirSync(path.join(corruptAssetsRoot, "lua"), { recursive: true });
+      fs.mkdirSync(path.join(corruptAssetsRoot, "data"), { recursive: true });
+      fs.writeFileSync(path.join(corruptAssetsRoot, "lua", "headless_runner.lua"), "-- stub\n");
+      fs.writeFileSync(path.join(corruptAssetsRoot, "data", "mechanics_facts.json"), "[]\n");
+      fs.writeFileSync(path.join(corruptAssetsRoot, "data", "modsview_weights.json.gz"), "stub");
+      const corruptGzPath = path.join(corruptAssetsRoot, "data", "tree_1_0.lua.gz");
+
+      const realLayoutEng = makeMockEngine(path.join(tmp, "real-layout"), {
+        withPassiveTreeLua: true,
+      });
+
+      for (const payload of [Buffer.from("not-a-gzip-file", "utf8"), Buffer.from([0x1f])]) {
+        fs.writeFileSync(corruptGzPath, payload);
+        assert.equal(
+          probeTree10OverlayAvailability({
+            engineDir: realLayoutEng,
+            cacheDir,
+            assetsDir: corruptAssetsRoot,
+            env: {},
+          }),
+          null,
+        );
+        assert.equal(
+          detectLatestTreeVersion(realLayoutEng, {
+            cacheDir,
+            assetsDir: corruptAssetsRoot,
+            env: {},
+          }),
+          "0_5",
+        );
+        assert.equal(
+          detectLatestTreeVersion(emptyEng, {
+            allowOverlay: true,
+            cacheDir,
+            assetsDir: corruptAssetsRoot,
+            env: {},
+          }),
+          null,
+        );
+        assert.equal(
+          findTreeLua(realLayoutEng, undefined, {
+            cacheDir,
+            assetsDir: corruptAssetsRoot,
+            env: {},
+          })?.version,
+          "0_5",
+        );
+      }
+
+      // Positive control on the same synthetic assets dir: valid gzip header passes read-only probe.
+      fs.writeFileSync(corruptGzPath, Buffer.from([0x1f, 0x8b, 0x08, 0x00]));
+      const probed = probeTree10OverlayAvailability({
+        engineDir: realLayoutEng,
+        cacheDir,
+        assetsDir: corruptAssetsRoot,
+        env: {},
+      });
+      assert.equal(probed?.version, "1_0");
+      assert.equal(probed?.source, "asset-cache");
+      assert.equal(fs.existsSync(cacheDir), false);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

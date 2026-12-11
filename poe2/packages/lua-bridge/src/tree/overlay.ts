@@ -45,6 +45,30 @@ function isNonEmptyFile(filePath: string): boolean {
   }
 }
 
+function isGzipMagicFile(filePath: string): boolean {
+  let fd: number | undefined;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size < 2) {
+      return false;
+    }
+    fd = fs.openSync(filePath, "r");
+    const header = Buffer.alloc(2);
+    const bytesRead = fs.readSync(fd, header, 0, 2, 0);
+    return bytesRead === 2 && header[0] === 0x1f && header[1] === 0x8b;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Best-effort descriptor cleanup.
+      }
+    }
+  }
+}
+
 function pauseSyncMs(ms: number): void {
   try {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -157,7 +181,7 @@ function locateTree10OverlaySource(
   }
 
   const gzPath = path.join(dataDir, TREE_1_0_ASSET_FILENAME);
-  if (!isNonEmptyFile(gzPath)) {
+  if (!isGzipMagicFile(gzPath)) {
     return null;
   }
   return { source: "asset-cache", filePath: gzPath };

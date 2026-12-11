@@ -277,12 +277,12 @@ function runGroundQueryWithPatchContext(
     patch: options.patch,
   });
   const cards: EnrichedFactCard[] = base.cards.map((card) => {
-    const cardRiskPatch = resolveCardRiskPatch(
+    const cardRiskPatch = resolveCardRiskPatch({
       card,
-      patchCtx.activeEnginePatch,
-      patchCtx.nativeEngineDataPatch,
-      patchCtx.explicitEnginePatch,
-    );
+      activeEnginePatch: patchCtx.activeEnginePatch,
+      nativeEngineDataPatch: patchCtx.nativeEngineDataPatch,
+      explicitEnginePatch: patchCtx.explicitEnginePatch,
+    });
     const risk10 = getGround10RiskMeta(card.slug, {
       patchVerified: card.patchVerified,
       activeEnginePatch: cardRiskPatch ?? undefined,

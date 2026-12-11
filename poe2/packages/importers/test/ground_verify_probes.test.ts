@@ -15,6 +15,8 @@ import {
   verifyGroundFactCards,
 } from "@pob4agents/importers";
 import { isValidEngineDir, locatePoe2Assets, resolveGameDir } from "@pob4agents/lua-bridge";
+import { getGround10RiskMeta } from "../src/game_data/ground_risk_1_0.js";
+import { resolveCardRiskPatch } from "../src/game_data/ground_verify.js";
 
 function readBundledTree10Lua(): { readonly assetsRoot: string; readonly treeLua: string } {
   const assets = locatePoe2Assets();
@@ -192,12 +194,15 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       assert.equal(waystoneCard.risk10?.status, "verified_0_5_5");
       assert.equal(waystoneCard.reviewBadge, undefined);
 
-      const plainBatch = groundBatchQuery(["waystone portals", "avatar of fire"], {
-        store,
-        assetsDir: assetsRoot,
-        engineDir: engDir,
-        env,
-      });
+      const plainBatch = groundBatchQuery(
+        ["waystone portals", "avatar of fire", "ignite flammability"],
+        {
+          store,
+          assetsDir: assetsRoot,
+          engineDir: engDir,
+          env,
+        },
+      );
       assert.equal(plainBatch.activeEnginePatch, "1.0");
       const batchWaystone = plainBatch.cards.find(
         (c) => c.slug === "waystone_revives_portal_scaling",
@@ -207,6 +212,10 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       const batchAof = plainBatch.cards.find((c) => c.slug === "keystone_avatar_of_fire");
       assert.equal(batchAof?.risk10?.status, "verified_1_0");
       assert.equal(batchAof?.reviewBadge, undefined);
+      const batchIgnite = plainBatch.cards.find((c) => c.slug === "ignite_flammability_system");
+      assert.equal(batchIgnite?.patchVerified, "1.0.0");
+      assert.equal(batchIgnite?.risk10?.status, "verified_1_0");
+      assert.equal(batchIgnite?.reviewBadge, undefined);
 
       // Explicit activeEnginePatch="1.0" override still flags 0.5.5 data cards as [待复核]
       const explicitWaystone = groundQuery("waystone portals", {
@@ -368,6 +377,96 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("keeps patchVerified 1.0 cards as verified_1_0 across engine patches and resolves risk patch options", () => {
+    // Cards already verified to 1.0.x must stay verified_1_0 even on a 0.5 / 0.5.5 transitional engine.
+    for (const activeEnginePatch of ["0.5", "0.5.5", undefined, "1.0", "1.0.0"] as const) {
+      const meta = getGround10RiskMeta("ignite_flammability_system", {
+        patchVerified: "1.0.0",
+        activeEnginePatch,
+      });
+      assert.equal(meta?.status, "verified_1_0");
+    }
+
+    // Cards still verified at 0.5.5 flip to needs_review_1_0 only under a 1.x active engine patch.
+    assert.equal(
+      getGround10RiskMeta("waystone_revives_portal_scaling", {
+        patchVerified: "0.5.5",
+        activeEnginePatch: "1.0",
+      })?.status,
+      "needs_review_1_0",
+    );
+    assert.equal(
+      getGround10RiskMeta("waystone_revives_portal_scaling", {
+        patchVerified: "0.5.5",
+        activeEnginePatch: "0.5",
+      })?.status,
+      "verified_0_5_5",
+    );
+    assert.equal(
+      getGround10RiskMeta("waystone_revives_portal_scaling", {
+        patchVerified: "0.5.5",
+      })?.status,
+      "verified_0_5_5",
+    );
+
+    // resolveCardRiskPatch strongly-typed options: explicit wins, transitional splits keystone vs data,
+    // and null nativeEngineDataPatch falls back to activeEnginePatch.
+    assert.equal(
+      resolveCardRiskPatch({
+        card: { category: "combat" },
+        activeEnginePatch: "1.0",
+        nativeEngineDataPatch: "0.5",
+        explicitEnginePatch: "1.0.0",
+      }),
+      "1.0.0",
+    );
+    assert.equal(
+      resolveCardRiskPatch({
+        card: { category: "keystone" },
+        activeEnginePatch: "1.0",
+        nativeEngineDataPatch: "0.5",
+        explicitEnginePatch: null,
+      }),
+      "1.0",
+    );
+    assert.equal(
+      resolveCardRiskPatch({
+        card: { category: "combat" },
+        activeEnginePatch: "1.0",
+        nativeEngineDataPatch: "0.5",
+        explicitEnginePatch: null,
+      }),
+      "0.5",
+    );
+    assert.equal(
+      resolveCardRiskPatch({
+        card: { category: "combat" },
+        activeEnginePatch: "1.0",
+        nativeEngineDataPatch: null,
+        explicitEnginePatch: null,
+      }),
+      "1.0",
+    );
+    assert.equal(
+      resolveCardRiskPatch({
+        card: { category: "keystone" },
+        activeEnginePatch: null,
+        nativeEngineDataPatch: "0.5",
+        explicitEnginePatch: undefined,
+      }),
+      "0.5",
+    );
+    assert.equal(
+      resolveCardRiskPatch({
+        card: { category: "combat" },
+        activeEnginePatch: "   ",
+        nativeEngineDataPatch: null,
+        explicitEnginePatch: "",
+      }),
+      null,
+    );
   });
 
   const liveEngineDir = resolveLiveEngineDir();

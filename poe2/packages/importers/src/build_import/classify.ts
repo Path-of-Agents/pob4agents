@@ -546,6 +546,14 @@ export interface DecodedBuildPayload {
   readonly code: string;
 }
 
+export const INLINE_SHARE_CODE_WRAPPER_KEYS = [
+  "pobCode",
+  "code",
+  "buildCode",
+  "data",
+  "xml",
+] as const;
+
 /**
  * Pure decoder for inline PoB2 XML, JSON-wrapped share codes, or base64url zlib/gzip share codes.
  * Hard-blocks PoE1 `<PathOfBuilding>` XML with `POE2-CROSS-GAME-BLOCK` (exit 1).
@@ -585,7 +593,7 @@ export function decodeBuildPayloadPure(
       const parsed: unknown = JSON.parse(text);
       if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
         const rec = Object.entries(parsed);
-        for (const wanted of ["pobCode", "code", "buildCode", "data", "xml"]) {
+        for (const wanted of INLINE_SHARE_CODE_WRAPPER_KEYS) {
           const hit = rec.find(([k]) => k === wanted);
           if (hit !== undefined && typeof hit[1] === "string" && hit[1].trim().length > 0) {
             text = hit[1].trim();
