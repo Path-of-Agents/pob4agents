@@ -161,4 +161,41 @@ function M.wide_to_utf8(wbuf, wlen)
 	return ffi.string(buf, wlen == -1 and n - 1 or n)
 end
 
+local OPTIONAL_GATE_PROBES = {
+	["LaunchServer.lua present (OAuth loopback)"] = true,
+}
+
+-- Downgrade GUI-only OAuth loopback probe (`LaunchServer.lua`, removed in PoB2 1.0-preview)
+-- from a fatal gate failure to an optional capability note while keeping all headless probes mandatory.
+function M.normalize_gate_result(d)
+	if type(d) ~= "table" or type(d.failed) ~= "table" then return d end
+	local remaining, downgraded = {}, {}
+	for i = 1, #d.failed do
+		local entry = d.failed[i]
+		if type(entry) == "string" and (OPTIONAL_GATE_PROBES[entry] or entry:match("^LaunchServer%.lua present %(OAuth loopback%)")) then
+			downgraded[#downgraded + 1] = entry
+		else
+			remaining[#remaining + 1] = entry
+		end
+	end
+	if #downgraded == 0 then return d end
+	local out = {}
+	for k, v in pairs(d) do out[k] = v end
+	local opt, seen = {}, {}
+	if type(d.optional) == "table" then
+		for i = 1, #d.optional do
+			local v = d.optional[i]
+			opt[#opt + 1] = v
+			seen[v] = true
+		end
+	end
+	for i = 1, #downgraded do
+		if not seen[downgraded[i]] then opt[#opt + 1] = downgraded[i] end
+	end
+	out.optional = opt
+	out.failed = remaining
+	if d.ok == false and #remaining == 0 then out.ok = true end
+	return out
+end
+
 return M

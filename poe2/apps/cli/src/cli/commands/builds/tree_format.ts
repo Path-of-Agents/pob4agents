@@ -215,6 +215,13 @@ export function formatTreeRankWheelsMarkdown(
   return lines.join("\n");
 }
 
+export function formatTreeWarningLines(res: Readonly<Record<string, unknown>>): string[] {
+  const warns = isUnknownArray(res.warnings)
+    ? res.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
+    : [];
+  return warns.map((w) => `> ${w.trim()}`);
+}
+
 export function formatTreePruneMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
@@ -229,9 +236,7 @@ export function formatTreePruneMarkdown(
   const protectedCands: readonly unknown[] = isUnknownArray(res.protectedCandidates)
     ? res.protectedCandidates
     : [];
-  const warns = isUnknownArray(res.warnings)
-    ? res.warnings.filter((w): w is string => typeof w === "string" && w.length > 0)
-    : [];
+  const warningLines = formatTreeWarningLines(res);
 
   const formatRow = (c: unknown): string[] => {
     if (!isRecord(c)) return [];
@@ -265,6 +270,7 @@ export function formatTreePruneMarkdown(
   const rows = safeCands.slice(0, 12).flatMap(formatRow);
   const lines = [
     `### PoE2 Tree Prune Candidates (${metric}, ${safeCands.length} safe candidate(s))`,
+    ...warningLines,
     ...(rows.length > 0 ? rows : ["- (no safe prunable branches within current guardrail limits)"]),
   ];
   if (protectedCands.length > 0) {
@@ -273,6 +279,5 @@ export function formatTreePruneMarkdown(
       ...protectedCands.slice(0, 8).flatMap(formatRow),
     );
   }
-  lines.push(...warns.map((w) => `- [warning] ${w}`));
   return lines.join("\n");
 }

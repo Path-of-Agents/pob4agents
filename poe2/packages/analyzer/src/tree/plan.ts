@@ -18,6 +18,7 @@ import {
   type PrunableBranch,
   prioritizePruneBranches,
   rankEvaluatedPruneBranches,
+  validateProtectedNodeIds,
   type WheelPackageCandidate,
 } from "@pob4agents/solvers";
 import { inspectEquippedItems } from "../inspect.js";
@@ -403,6 +404,8 @@ export async function buildTreePlan(
 
   const { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc, healthHints } =
     await resolveTreePlanContext(worker, options);
+  const validatedProtect = validateProtectedNodeIds(options.protectedNodeIds, graph, allocatedIds);
+  warnings.push(...validatedProtect.warnings);
 
   // Enumerate prunable branches & select maximal detour socket targets FIRST so every
   // occupied detour branch referenced by Section (d) is guaranteed retention in Section (a).
@@ -413,9 +416,7 @@ export async function buildTreePlan(
     occupiedSocketIds: socketOcc.occupiedSocketIds,
     emptySocketIds: socketOcc.emptySocketIds,
     protectedNodeIds:
-      options.protectedNodeIds !== undefined && options.protectedNodeIds.length > 0
-        ? new Set(options.protectedNodeIds)
-        : undefined,
+      validatedProtect.validIds.length > 0 ? new Set(validatedProtect.validIds) : undefined,
     independentRootIds: options.independentRootIds,
     maxClusterSize,
     includeLongOccupiedSocketDetours: true,

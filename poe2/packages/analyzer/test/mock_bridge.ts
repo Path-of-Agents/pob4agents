@@ -25,6 +25,8 @@ export interface MockBuildState {
   groups: Array<Record<string, unknown>>;
   skillWeaponSets: Array<Record<string, unknown>>;
   allocatedNodes: number[];
+  allocMode: number;
+  nodeModes: Record<string, number>;
   configSections: Array<Record<string, unknown>>;
   configInputs: Record<string, unknown>;
   customMods: string;
@@ -219,6 +221,8 @@ export function createDefaultMockState(overrides: Partial<MockBuildState> = {}):
       { index: 2, label: "Herald of Thunder", enabled: true, set1: true, set2: false },
     ],
     allocatedNodes: [1, 10, 20, 30, 40],
+    allocMode: 0,
+    nodeModes: { "1": 0, "10": 0, "20": 1, "30": 2, "40": 0 },
     configSections: [
       {
         name: "General",
@@ -256,6 +260,8 @@ function cloneState(st: MockBuildState): MockBuildState {
     })),
     skillWeaponSets: st.skillWeaponSets.map((w) => ({ ...w })),
     allocatedNodes: [...st.allocatedNodes],
+    allocMode: st.allocMode,
+    nodeModes: { ...st.nodeModes },
     configSections: st.configSections.map((s) => ({ ...s })),
     configInputs: { ...st.configInputs },
   };
@@ -303,10 +309,10 @@ function handleInspectRpc(
   if (method === "get_engine_diagnostics") return { winLuaHost: true, luaVersion: "LuaJIT 2.1" };
   if (method === "get_weapon_set_state") {
     return {
-      allocMode: 0,
+      allocMode: state.allocMode,
       activeWeaponSet: 1,
       useSecondWeaponSet: false,
-      nodeModes: { "1": 0, "10": 0, "20": 1, "30": 2, "40": 0 },
+      nodeModes: { ...state.nodeModes },
       skillWeaponSets: state.skillWeaponSets,
     };
   }
@@ -466,15 +472,23 @@ function handleCowAndMutationRpc(
     ctx.state.stats.CombinedDPS = (ctx.state.stats.CombinedDPS ?? 123729.47) + 5000;
     return { ok: true };
   }
+  if (method === "set_alloc_mode") {
+    const next = Math.trunc(Number(params.mode ?? 0));
+    const changed = ctx.state.allocMode !== next;
+    ctx.state.allocMode = next;
+    return { ok: true, allocMode: next, changed, noOp: !changed };
+  }
   if (method === "tree_click") {
     const nid = Number(params.id ?? 0);
     if (nid !== 9999) {
       const existingIdx = ctx.state.allocatedNodes.indexOf(nid);
       if (existingIdx >= 0) {
         ctx.state.allocatedNodes.splice(existingIdx, 1);
+        delete ctx.state.nodeModes[String(nid)];
         ctx.state.stats.CombinedDPS = (ctx.state.stats.CombinedDPS ?? 123729.47) - 4500;
       } else {
         ctx.state.allocatedNodes.push(nid);
+        ctx.state.nodeModes[String(nid)] = ctx.state.allocMode;
         ctx.state.stats.CombinedDPS = (ctx.state.stats.CombinedDPS ?? 123729.47) + 4500;
       }
     }

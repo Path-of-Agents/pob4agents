@@ -13,7 +13,10 @@ import {
 import { APP_DIR_NAME, ownValue, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { buildPoe2ProxyJewelTemplate, type Poe2BuildProfile } from "@pob4agents/solvers";
-import { formatTreeInspectMarkdown } from "../src/cli/commands/builds/tree_format.js";
+import {
+  formatTreeInspectMarkdown,
+  formatTreePruneMarkdown,
+} from "../src/cli/commands/builds/tree_format.js";
 import { formatTreePlanMarkdown } from "../src/cli/commands/builds/tree_plan_format.js";
 import { handleTreeOptimizeRpc } from "../src/daemon/handlers/tree_optimize.js";
 import { toCompatPruneRow } from "../src/daemon/handlers/tree_prune_live.js";
@@ -93,12 +96,27 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       assert.equal(planHelp.code, 0, planHelp.stderr);
       assert.ok(planHelp.stdout.includes("--protect"), "help tree plan must list --protect");
 
-      // Invalid --metric fails fast on CLI with POE2-INVALID-ARGS exit 1!
+      // Invalid --metric and --protect syntax fail fast on CLI with POE2-INVALID-ARGS exit 1!
       const badMetric = await captureCli(["tree", "plan", "--metric", "NotARealStat", "--json"], {
         env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
       });
       assert.equal(badMetric.code, 1);
       assert.ok(badMetric.stdout.includes("POE2-INVALID-ARGS"));
+      for (const badProtect of ["0", "abc", ""]) {
+        const badPlanProt = await captureCli(["tree", "plan", "--protect", badProtect, "--json"], {
+          env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+        });
+        assert.equal(badPlanProt.code, 1);
+        assert.ok(badPlanProt.stdout.includes("POE2-INVALID-ARGS"));
+        const badPruneProt = await captureCli(
+          ["tree", "prune", "--protect", badProtect, "--json"],
+          {
+            env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+          },
+        );
+        assert.equal(badPruneProt.code, 1);
+        assert.ok(badPruneProt.stdout.includes("POE2-INVALID-ARGS"));
+      }
 
       const md = formatTreePlanMarkdown(
         {
@@ -254,7 +272,7 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
           return {
             game: "poe2",
             treeVersion: "1_0",
-            nodeCount: 1,
+            nodeCount: 2,
             nodes: [
               {
                 id: 1,
@@ -270,7 +288,23 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
                 isAscendancy: false,
                 group: 0,
                 stats: [],
-                neighbors: [],
+                neighbors: [2],
+              },
+              {
+                id: 2,
+                name: "Unallocated Small",
+                type: "Normal",
+                x: 10,
+                y: 0,
+                isJewelSocket: false,
+                isKeystone: false,
+                isNotable: false,
+                isClassStart: false,
+                isAscendancyStart: false,
+                isAscendancy: false,
+                group: 1,
+                stats: [],
+                neighbors: [1],
               },
             ],
           };
@@ -316,6 +350,35 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
     assert.equal(rpcCounts.get("get_tree_state"), 1);
     assert.equal(rpcCounts.get("list_items"), 1);
 
+    // Unified red-text gate line between `tree prune` and `tree plan` Markdown output.
+    const unackedPrune = await handleTreeOptimizeRpc(mockHost, { mode: "prune" }, runSlot);
+    const planMdLines = formatTreePlanMarkdown(unacked, "CombinedDPS").split("\n");
+    const pruneMdLines = formatTreePruneMarkdown(unackedPrune, "CombinedDPS").split("\n");
+    assert.equal(pruneMdLines[1], planMdLines[1]);
+    assert.ok(pruneMdLines[1]?.startsWith("> [RED-TEXT-GATE]"));
+
+    // Unknown --protect node IDs fail explicitly on both `plan` and `prune`; unallocated IDs warn.
+    for (const mode of ["plan", "prune"] as const) {
+      await assert.rejects(
+        () => handleTreeOptimizeRpc(mockHost, { mode, protectedNodeIds: [999999] }, runSlot),
+        (err: unknown) =>
+          err instanceof Error &&
+          err.message.includes("999999") &&
+          "code" in err &&
+          err.code === "POE2-INVALID-ARGS",
+      );
+      const unallocRes = await handleTreeOptimizeRpc(
+        mockHost,
+        { mode, protectedNodeIds: [2] },
+        runSlot,
+      );
+      const unallocWarns = Array.isArray(unallocRes.warnings) ? unallocRes.warnings : [];
+      assert.ok(
+        unallocWarns.some((w) => typeof w === "string" && w.includes("[protect-unallocated]")),
+        `${mode} must warn on valid unallocated --protect ID`,
+      );
+    }
+
     const acked = await handleTreeOptimizeRpc(
       mockHost,
       { mode: "plan", red_text_ack: gateKey, protectedNodeIds: [1] },
@@ -326,8 +389,9 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       !warnsAcked.some((w) => typeof w === "string" && w.includes("[RED-TEXT-GATE]")),
       "acknowledged tree plan must clear [RED-TEXT-GATE] warning",
     );
+  });
 
-    // Concrete metric prune loss uses actual EnergyShield delta instead of 0 DPS delta.
+  it("computes concrete metric prune loss from EnergyShield delta rather than DPS delta", () => {
     const esRow = toCompatPruneRow(
       {
         key: "rm:50",

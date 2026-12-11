@@ -31,6 +31,31 @@ const ATTR_MAP: Readonly<Record<string, 1 | 2 | 3>> = {
   "3": 3,
 };
 
+function hasTreeAllocationOrModeChanged(
+  beforeAlloc: ReadonlySet<number>,
+  beforeModes: Readonly<Record<string, unknown>>,
+  afterAlloc: ReadonlySet<number>,
+  afterModes: Readonly<Record<string, unknown>>,
+): boolean {
+  if (beforeAlloc.size !== afterAlloc.size) {
+    return true;
+  }
+  for (const id of afterAlloc) {
+    if (!beforeAlloc.has(id)) {
+      return true;
+    }
+    if (readInteger(beforeModes, String(id), 0) !== readInteger(afterModes, String(id), 0)) {
+      return true;
+    }
+  }
+  for (const id of beforeAlloc) {
+    if (!afterAlloc.has(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function applyTreeNodeOp(
   worker: SnapshotWorker,
   spec: WhatIfMutationSpec,
@@ -54,14 +79,20 @@ export async function applyTreeNodeOp(
   const existingNodeMode = readInteger(pre.nodeModes, String(nid), 0);
   const targetAllocMode = spec.allocMode ?? pre.allocMode ?? 0;
 
+  // An already-allocated node on the main tree (allocMode=0) is active across both weapon sets,
+  // and a node already matching targetAllocMode needs no change; never silently deallocate it.
   if (
     !isRemove &&
     alreadyAlloc &&
-    (spec.allocMode === undefined || existingNodeMode === targetAllocMode)
+    (spec.allocMode === undefined || existingNodeMode === targetAllocMode || existingNodeMode === 0)
   ) {
+    const scopeNote =
+      existingNodeMode === 0 && spec.allocMode !== undefined && spec.allocMode !== 0
+        ? `Passive node ${nid} is already allocated on the main tree (allocMode=0, active in both weapon sets); cannot reassign to allocMode=${targetAllocMode} without removing it first (POE2-NO-OP).`
+        : `Passive node ${nid} is already allocated (allocMode=${existingNodeMode}); pass explicit remove to deallocate (POE2-NO-OP).`;
     return {
       changed: false,
-      noOpReason: `Passive node ${nid} is already allocated (allocMode=${existingNodeMode}); pass explicit remove to deallocate (POE2-NO-OP).`,
+      noOpReason: scopeNote,
       op: {
         op: "tree_click",
         applied: false,
@@ -110,18 +141,40 @@ export async function applyTreeNodeOp(
     };
   }
 
-  const clickRes = await worker.call("tree_click", { id: nid });
+  // Genuine weapon-set reassignment (e.g. WS1 <-> WS2 or WS -> main): deallocate then reallocate
+  // under targetAllocMode so `tree_click` switches the node mode instead of leaving it unallocated.
+  const isWeaponSetSwitch =
+    !isRemove &&
+    alreadyAlloc &&
+    spec.allocMode !== undefined &&
+    existingNodeMode > 0 &&
+    existingNodeMode !== targetAllocMode;
+  let clickRes = await worker.call("tree_click", { id: nid });
+  if (
+    isWeaponSetSwitch &&
+    !clickRes.blocked &&
+    !clickRes.needsConfirm &&
+    !clickRes.needsAttribute
+  ) {
+    const mid = await readTreeSnapshotState(worker);
+    if (!mid.allocatedNodes.has(nid)) {
+      clickRes = await worker.call("tree_click", { id: nid });
+    }
+  }
   const rpcNoOp = clickRes.noOp === true || clickRes.changed === false;
-  const tsAfter = Array.isArray(clickRes.allocatedNodes)
-    ? clickRes
-    : await worker.call("get_tree_state", {});
-  const afterAlloc = new Set(readNumberArray(tsAfter, "allocatedNodes").map((n) => Math.trunc(n)));
+  const post = await readTreeSnapshotState(worker);
+  const afterAlloc = post.allocatedNodes;
   const nodesDelta = afterAlloc.size - beforeAlloc.size;
-  const allocChanged =
-    nodesDelta !== 0 ||
-    [...afterAlloc].some((id) => !beforeAlloc.has(id)) ||
-    [...beforeAlloc].some((id) => !afterAlloc.has(id));
-  const changed = !rpcNoOp && allocChanged;
+  const effectiveChanged = hasTreeAllocationOrModeChanged(
+    beforeAlloc,
+    pre.nodeModes,
+    afterAlloc,
+    post.nodeModes,
+  );
+  const switchValid =
+    !isWeaponSetSwitch ||
+    (afterAlloc.has(nid) && readInteger(post.nodeModes, String(nid), 0) === targetAllocMode);
+  const changed = !rpcNoOp && effectiveChanged && switchValid;
 
   let connWarn: string | undefined;
   if (clickRes.blocked) {
@@ -131,7 +184,9 @@ export async function applyTreeNodeOp(
   } else if (clickRes.needsAttribute) {
     connWarn = `Node ${nid} (${nodeName}) is a +5 Attribute node; specify attributeNode + attribute (str|dex|int).`;
   } else if (!changed) {
-    connWarn = `Node ${nid} (${nodeName}) is unreachable/disconnected and was not allocated.`;
+    connWarn = isWeaponSetSwitch
+      ? `Node ${nid} (${nodeName}) could not be reassigned from allocMode=${existingNodeMode} to allocMode=${targetAllocMode} (POE2-NO-OP).`
+      : `Node ${nid} (${nodeName}) is unreachable/disconnected and was not allocated.`;
   }
 
   return {
@@ -162,9 +217,9 @@ export async function applyTreeNodeBatchOp(
     const isAlloc = beforeAlloc.has(id);
     if (mode === "add") {
       if (!isAlloc) return true;
+      const curNodeMode = readInteger(pre.nodeModes, String(id), 0);
       return (
-        targetAllocModeSpec !== undefined &&
-        readInteger(pre.nodeModes, String(id), 0) !== targetAllocMode
+        targetAllocModeSpec !== undefined && curNodeMode > 0 && curNodeMode !== targetAllocMode
       );
     }
     return isAlloc;
@@ -191,18 +246,32 @@ export async function applyTreeNodeBatchOp(
   for (const id of eligible) {
     if (mode === "add" && currentAlloc.has(id) && targetAllocModeSpec === undefined) continue;
     if (mode === "remove" && !currentAlloc.has(id)) continue;
+    const switchingWs =
+      mode === "add" &&
+      currentAlloc.has(id) &&
+      targetAllocModeSpec !== undefined &&
+      readInteger(pre.nodeModes, String(id), 0) > 0;
     const clickRes = await worker.call("tree_click", { id });
+    if (switchingWs && !clickRes.blocked && !clickRes.needsConfirm && !clickRes.needsAttribute) {
+      const mid = await readTreeSnapshotState(worker);
+      if (!mid.allocatedNodes.has(id)) {
+        await worker.call("tree_click", { id });
+      }
+    }
     const tsNow = Array.isArray(clickRes.allocatedNodes)
       ? clickRes
       : await worker.call("get_tree_state", {});
     currentAlloc = new Set(readNumberArray(tsNow, "allocatedNodes").map((n) => Math.trunc(n)));
   }
 
-  const nodesDelta = currentAlloc.size - beforeAlloc.size;
-  const changed =
-    nodesDelta !== 0 ||
-    [...currentAlloc].some((id) => !beforeAlloc.has(id)) ||
-    [...beforeAlloc].some((id) => !currentAlloc.has(id));
+  const post = await readTreeSnapshotState(worker);
+  const nodesDelta = post.allocatedNodes.size - beforeAlloc.size;
+  const changed = hasTreeAllocationOrModeChanged(
+    beforeAlloc,
+    pre.nodeModes,
+    post.allocatedNodes,
+    post.nodeModes,
+  );
   return {
     changed,
     noOpReason: changed
@@ -365,6 +434,12 @@ export async function applyEquipAndTreeOps(
     }
   }
 
+  const hasTreeNodeOps =
+    spec.treeNode !== undefined ||
+    (spec.addNodes !== undefined && spec.addNodes.length > 0) ||
+    (spec.removeNodes !== undefined && spec.removeNodes.length > 0);
+  let pairedAllocModeOutcomeIdx: number | null = null;
+
   if (spec.allocMode !== undefined) {
     let curMode: number | undefined;
     try {
@@ -389,6 +464,9 @@ export async function applyEquipAndTreeOps(
     } else {
       const modeRes = await worker.call("set_alloc_mode", { mode: spec.allocMode });
       const noOp = modeRes.noOp === true || modeRes.changed === false;
+      if (hasTreeNodeOps) {
+        pairedAllocModeOutcomeIdx = outcomes.length;
+      }
       outcomes.push({
         changed: !noOp,
         noOpReason: noOp ? "set_alloc_mode reported no-op (POE2-NO-OP)." : undefined,
@@ -397,14 +475,34 @@ export async function applyEquipAndTreeOps(
     }
   }
 
+  const nodeOutcomes: InternalOpOutcome[] = [];
   if (spec.treeNode !== undefined) {
-    outcomes.push(await applyTreeNodeOp(worker, spec, applyFlag));
+    nodeOutcomes.push(await applyTreeNodeOp(worker, spec, applyFlag));
   }
   if (spec.addNodes !== undefined && spec.addNodes.length > 0) {
-    outcomes.push(await applyTreeNodeBatchOp(worker, spec.addNodes, "add", spec.allocMode));
+    nodeOutcomes.push(await applyTreeNodeBatchOp(worker, spec.addNodes, "add", spec.allocMode));
   }
   if (spec.removeNodes !== undefined && spec.removeNodes.length > 0) {
-    outcomes.push(await applyTreeNodeBatchOp(worker, spec.removeNodes, "remove", spec.allocMode));
+    nodeOutcomes.push(
+      await applyTreeNodeBatchOp(worker, spec.removeNodes, "remove", spec.allocMode),
+    );
+  }
+  outcomes.push(...nodeOutcomes);
+
+  // When `--alloc-mode` is paired with tree node ops, setting the brush mode alone MUST NOT
+  // mask a no-op tree node mutation (keeps strict POE2-NO-OP exit 1 parity with bare `--tree-node`).
+  if (
+    pairedAllocModeOutcomeIdx !== null &&
+    !nodeOutcomes.some((o) => o.changed && o.op.noOp !== true)
+  ) {
+    const prev = outcomes[pairedAllocModeOutcomeIdx];
+    if (prev !== undefined) {
+      outcomes[pairedAllocModeOutcomeIdx] = {
+        changed: false,
+        noOpReason: undefined,
+        op: { ...prev.op, applied: false, noOp: true },
+      };
+    }
   }
 
   if (spec.attributeNode !== undefined) {

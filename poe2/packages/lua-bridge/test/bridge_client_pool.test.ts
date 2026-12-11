@@ -705,3 +705,61 @@ describe("@pob4agents/lua-bridge parseEngineCaps", () => {
     assert.deepEqual(caps, { cowSnapshot: true, treeTopology: true, localeSwitch: false });
   });
 });
+
+describe("@pob4agents/lua-bridge gate_result LaunchServer.lua optional probe", () => {
+  it("starts cleanly when only LaunchServer.lua OAuth loopback probe fails, and still blocks required probe failures", async () => {
+    const optionalOnlyClient = new BridgeClient({
+      slotName: "main",
+      engineDir: os.tmpdir(),
+      runtimeDir: os.tmpdir(),
+      launchSpecOverride: makeFakeLaunchSpec(),
+      skipVersionProbe: true,
+      spawnChild: () => {
+        const child = new MockNdjsonChild((req) => {
+          child.emitLine({ id: req.id, result: { ok: true } });
+        });
+        queueMicrotask(() => {
+          child.emitLine({
+            event: "gate_result",
+            data: { ok: false, failed: ["LaunchServer.lua present (OAuth loopback)"] },
+          });
+          child.emitLine({ event: "hello", data: { pobVersion: "1.0.0", bridge: "0.2.0" } });
+        });
+        return child;
+      },
+    });
+    const optStart = await optionalOnlyClient.start();
+    assert.equal(optStart.ok, true);
+    await optionalOnlyClient.close();
+
+    const blockedClient = new BridgeClient({
+      slotName: "main",
+      engineDir: os.tmpdir(),
+      runtimeDir: os.tmpdir(),
+      launchSpecOverride: makeFakeLaunchSpec(),
+      skipVersionProbe: true,
+      spawnChild: () => {
+        const child = new MockNdjsonChild(() => undefined);
+        queueMicrotask(() => {
+          child.emitLine({
+            event: "gate_result",
+            data: {
+              ok: false,
+              failed: ["LaunchServer.lua present (OAuth loopback)", "main.modes.BUILD"],
+            },
+          });
+          child.emitLine({ event: "hello", data: { pobVersion: "1.0.0", bridge: "0.2.0" } });
+        });
+        return child;
+      },
+    });
+    const blockedStart = await blockedClient.start();
+    assert.equal(blockedStart.ok, false);
+    if (!blockedStart.ok) {
+      assert.equal(blockedStart.error.code, "POE2-LUA-LOAD-ERROR");
+      assert.match(blockedStart.error.message, /main\.modes\.BUILD/);
+      assert.doesNotMatch(blockedStart.error.message, /LaunchServer\.lua/);
+    }
+    await blockedClient.close();
+  });
+});

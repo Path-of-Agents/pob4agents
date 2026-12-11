@@ -8,6 +8,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { pickLocalizedField, pickLocalizedNameList } from "../../display_lang.js";
+import { formatTreeWarningLines } from "./tree_format.js";
 
 function fmtSigned(value: number): string {
   if (!Number.isFinite(value)) return "0";
@@ -204,14 +205,8 @@ export function formatTreePlanMarkdown(
   const allocCount = Math.trunc(readNumberOr(res, "allocatedCount", 0));
   const lines = [
     `### PoE2 Passive Tree Plan (metric=${metric}, ${dpsKey}=${baseDps.toFixed(1)}, EHP=${baseEhp.toFixed(1)}, allocated=${allocCount})`,
+    ...formatTreeWarningLines(res),
   ];
-
-  const warns = isUnknownArray(res.warnings)
-    ? res.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
-    : [];
-  for (const w of warns) {
-    lines.push(`> ${w.trim()}`);
-  }
 
   if (isRecord(res.prune)) {
     lines.push("", ...formatPruneSection(res.prune, lang));

@@ -17,18 +17,38 @@ import {
 } from "@pob4agents/solvers";
 
 export function parseIntCsv(raw: string | undefined, flagName: string): number[] {
+  if (raw === undefined) {
+    return [];
+  }
   const tokens = parseCsvTokens(raw);
+  if (tokens.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Option '${flagName}' expects at least one positive integer node ID (got '${echoArg(raw)}').`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const out: number[] = [];
   for (const tok of tokens) {
-    if (!/^\d+$/.test(tok)) {
+    if (!/^[1-9]\d*$/.test(tok)) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Option '${flagName}' expects comma-separated node IDs (invalid token '${echoArg(tok)}').`,
+        `Option '${flagName}' expects comma-separated positive integer node IDs (invalid token '${echoArg(tok)}').`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
-    out.push(Number.parseInt(tok, 10));
+    const parsed = Number.parseInt(tok, 10);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Option '${flagName}' node ID '${echoArg(tok)}' exceeds safe integer range.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    out.push(parsed);
   }
   return out;
 }

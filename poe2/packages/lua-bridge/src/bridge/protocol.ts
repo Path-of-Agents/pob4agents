@@ -19,6 +19,28 @@ export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "import_code",
 ]);
 
+const OPTIONAL_BRIDGE_GATE_PREFIX = "LaunchServer.lua present (OAuth loopback)";
+
+export function isOptionalBridgeGateFailure(entry: unknown): boolean {
+  return (
+    typeof entry === "string" &&
+    (entry === OPTIONAL_BRIDGE_GATE_PREFIX || entry.startsWith(`${OPTIONAL_BRIDGE_GATE_PREFIX}:`))
+  );
+}
+
+export function resolveBlockingBridgeGateFailures(
+  data: Readonly<Record<string, unknown>>,
+): readonly unknown[] | null {
+  if (data.ok === true) {
+    return null;
+  }
+  if (!Array.isArray(data.failed) || data.failed.length === 0) {
+    return [data.failed ?? "unknown"];
+  }
+  const blocking = data.failed.filter((entry) => !isOptionalBridgeGateFailure(entry));
+  return blocking.length > 0 ? blocking : null;
+}
+
 export interface BridgeChildProcess extends EventEmitter {
   readonly stdin: Writable;
   readonly stdout: Readable;
