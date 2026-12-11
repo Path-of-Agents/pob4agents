@@ -7,6 +7,7 @@ export {
   type BridgeChildSpawner,
   BridgeClient,
 } from "./bridge/client.js";
+export { callEvalNodePaths } from "./bridge/eval_node_paths.js";
 export type {
   EngineCall,
   EngineCaller,

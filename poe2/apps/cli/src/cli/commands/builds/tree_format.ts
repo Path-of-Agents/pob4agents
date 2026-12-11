@@ -153,6 +153,12 @@ export function formatTreeInspectMarkdown(
   };
   renderNotableGroup("Ascendancy Notables", res.ascendancyNotables);
   renderNotableGroup("Keystones", res.keystones);
+  if (isRecord(res.treeHealthHints) && res.treeHealthHints.hasIssues === true) {
+    const hintLines = readStringArray(res.treeHealthHints, "summaryLines");
+    for (const hl of hintLines.slice(0, 2)) {
+      lines.push(hl);
+    }
+  }
   return lines.join("\n");
 }
 
@@ -183,9 +189,16 @@ export function formatTreeRankWheelsMarkdown(
       const gain = readNumberOr(wheel, "totalMetricGain", 0);
       const gpp = readNumberOr(wheel, "gainPerPoint", 0);
       const rowMetric = readStringOr(wheel, "metricName").trim() || metric;
-      lines.push(
-        `- #${i + 1} ${label}${idTag}: ${formatSignedMetric(gain)} ${rowMetric} | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}/pt`,
-      );
+      const bonusTag = isRecord(wheel.postNotableSocketBonus)
+        ? ` ${readStringOr(wheel.postNotableSocketBonus, "tag").trim()}`
+        : "";
+      const dpsPct = readOptionalNumber(wheel, "dpsPct");
+      const ehpPct = readOptionalNumber(wheel, "ehpPct");
+      const detail =
+        dpsPct !== undefined && ehpPct !== undefined
+          ? `DPS ${formatSignedMetric(dpsPct)}% | EHP ${formatSignedMetric(ehpPct)}% | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}%/pt`
+          : `${formatSignedMetric(gain)} ${rowMetric} | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}/pt`;
+      lines.push(`- #${i + 1} ${label}${idTag}${bonusTag}: ${detail}`);
     }
     if (wheels.length > MAX_RANK_WHEELS_MD_ROWS) {
       lines.push(
@@ -208,25 +221,58 @@ export function formatTreePruneMarkdown(
   lang = "en",
 ): string {
   const metric = readStringOr(res, "metric").trim() || fallbackMetric;
-  const cands: readonly unknown[] = isUnknownArray(res.candidates) ? res.candidates : [];
+  const safeCands: readonly unknown[] = isUnknownArray(res.safeCandidates)
+    ? res.safeCandidates
+    : isUnknownArray(res.candidates)
+      ? res.candidates
+      : [];
+  const protectedCands: readonly unknown[] = isUnknownArray(res.protectedCandidates)
+    ? res.protectedCandidates
+    : [];
   const warns = isUnknownArray(res.warnings)
     ? res.warnings.filter((w): w is string => typeof w === "string" && w.length > 0)
     : [];
-  const rows = cands.slice(0, 12).flatMap((c) => {
+
+  const formatRow = (c: unknown): string[] => {
     if (!isRecord(c)) return [];
     const nid = readNumberOr(c, "nodeId", 0);
     const name = pickLocalizedField(c, ["nameZh"], ["name"], lang, `Node_${nid}`);
     const pts = readNumberOr(c, "pointsFreed", 1);
+    const gold = readNumberOr(c, "goldRespecCost", 0);
+    const tier = readStringOr(c, "priorityTier").trim();
+    const tierBadge = tier.length > 0 && tier !== "protected" ? `[${tier}] ` : "";
+    const protTag = readStringOr(c, "protectionTag").trim();
+    const protSuffix = protTag.length > 0 ? ` ${protTag}` : "";
+    const dpsPct = readOptionalNumber(c, "dpsPct");
+    const ehpPct = readOptionalNumber(c, "ehpPct");
+    if (dpsPct !== undefined && ehpPct !== undefined) {
+      const guard =
+        isRecord(c.guardrails) && isUnknownArray(c.guardrails.violations)
+          ? c.guardrails.violations.filter((v): v is string => typeof v === "string")
+          : [];
+      const violPart = guard.length > 0 ? ` | guardrails: ${guard.join("; ")}` : "";
+      return [
+        `- ${tierBadge}#${nid} ${name} (frees ${pts} pt${pts === 1 ? "" : "s"}, DPS ${formatSignedMetric(dpsPct)}%, EHP ${formatSignedMetric(ehpPct)}%, gold=${gold})${protSuffix}${violPart}`,
+      ];
+    }
     const loss = readNumberOr(c, "metricLoss", 0);
     const lpp = readNumberOr(c, "lossPerPoint", 0);
-    const gold = readNumberOr(c, "goldRespecCost", 0);
     return [
       `- #${nid} ${name} (frees ${pts} pt, loss=${loss.toFixed(1)}, loss/pt=${lpp.toFixed(1)}, gold=${gold})`,
     ];
-  });
-  return [
-    `### PoE2 Tree Prune Candidates (${metric}, ${cands.length} candidate(s))`,
-    ...rows,
-    ...warns.map((w) => `- [warning] ${w}`),
-  ].join("\n");
+  };
+
+  const rows = safeCands.slice(0, 12).flatMap(formatRow);
+  const lines = [
+    `### PoE2 Tree Prune Candidates (${metric}, ${safeCands.length} safe candidate(s))`,
+    ...(rows.length > 0 ? rows : ["- (no safe prunable branches within current guardrail limits)"]),
+  ];
+  if (protectedCands.length > 0) {
+    lines.push(
+      `#### Protected Branches (${protectedCands.length}, NOT safe zero-cost prunes)`,
+      ...protectedCands.slice(0, 8).flatMap(formatRow),
+    );
+  }
+  lines.push(...warns.map((w) => `- [warning] ${w}`));
+  return lines.join("\n");
 }

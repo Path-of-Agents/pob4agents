@@ -263,3 +263,10 @@ export {
   scanSpecialJewelRadar,
 } from "./jewel/radar.js";
 export { topologyToTreeGraph } from "./jewel/solver_graph.js";
+export { buildTreePlan, rankTreeWheelsLive } from "./tree/plan.js";
+export {
+  detectSocketOccupancyFromItems,
+  extractJewelSlotNodeId,
+  normalizeTreeOptimizeMetric,
+  resolveNodePowerStatsForMetric,
+} from "./tree/plan_helpers.js";

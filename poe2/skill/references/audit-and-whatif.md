@@ -29,9 +29,9 @@
 1. **Phase 1 (Recon)**: Run `pob2 load` + `pob2 diagnose` (or `summary` + `audit`) to read native baseline numbers alongside top-level `redTextGate` and `audit.unsupportedMods` (pass `--all-red` only when you need inactive weapon-set `lowRelevance` lines).
 2. **Branch when `redTextGate.required === true`**:
    - **Inspect / Panel / Health-Check requests**: Output **one** complete report with strictly separated sections — "PoB2 原生实算基线" + "PoB2 红字 / 未模拟影响清单（来源、字面机制、影响方向）" + top core confirmation reminder. Never fabricate DPS/EHP multipliers.
-   - **Optimize / Regear / Tree Prune / Trade Recommend / Craft For-Slot requests**: **STOP IMMEDIATELY before calling `trade recommend`, `tree prune`, `what-if`, `craft for-slot`, or `rune rank`**. Present baseline numbers, `coreSuspects` (max 3), and `confirmPrompts`, and confirm: (a) how those core red-text/unsimulated mechanics trigger in actual play, and (b) which unique slots or key passives must stay locked.
+   - **Optimize / Regear / Tree Plan / Tree Prune / Trade Recommend / Craft For-Slot requests**: **STOP IMMEDIATELY before calling `trade recommend`, `tree plan`, `tree prune`, `what-if`, `craft for-slot`, or `rune rank`**. Present baseline numbers, `coreSuspects` (max 3), and `confirmPrompts`, and confirm: (a) how those core red-text/unsimulated mechanics trigger in actual play, and (b) which unique slots or key passives must stay locked.
 3. **Phase 2 (Constrained Execution after User Confirmation)**:
-   - Lock user-confirmed core uniques/key passives as hard constraints (e.g., `pob2 tree prune --protect <ids>`, skipping protected slots in `trade recommend` / `craft for-slot`), and pass `--red-text-ack <gateKey>` to silence the passive `[RED-TEXT-GATE]` warning on downstream commands (`trade recommend`, `tree prune`, `what-if`, `craft for-slot`, `rune rank`).
+   - Lock user-confirmed core uniques/key passives as hard constraints (e.g., `pob2 tree prune --protect <ids>`, skipping protected slots in `trade recommend` / `craft for-slot`), and pass `--red-text-ack <gateKey>` to silence the passive `[RED-TEXT-GATE]` warning on downstream commands (`trade recommend`, `tree plan`, `tree prune`, `what-if`, `craft for-slot`, `rune rank`).
    - Only run `pob2 what-if config --custom-mods "<txt>"` when the user explicitly requests a hypothetical projection with explicit assumptions; ALWAYS preserve its `hypothetical: true` / `[用户假设推演，非 PoB2 原生实算]` label side-by-side with native calculations.
    - **Enemy-Side Mod Hard Ban (`wont-do E-01`)**: PoB2 `customMods` injects strictly into player `modList` and completely ignores `enemyModList` (`ConfigOptions.lua:2280-2296`). Never put monster-side or map-damage red-text lines into `--custom-mods`, even for hypothetical runs.
 
@@ -72,7 +72,14 @@ pob2 instill bridge "<emotion>"
 # Socketable runes & Soul Cores (`--type` auto-maps armour/Focus/Shield/Buckler/Quiver; pass `--slot` for weapons/rings)
 pob2 rune rank --slot S [--type T] [--base B] [--shaman]
 pob2 rune inspect "<name>"
+
+# Passive tree planning & exact 1.0 optimization (batch CoW eval_node_paths, zero offline regex mixing)
+pob2 tree plan [--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8]
+pob2 tree prune [--max-cluster 14] [--protect <ids>] [--include-unsafe]
+pob2 tree rank-wheels [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12]
+pob2 tree steiner --targets <id1,id2,...>
 ```
+- **Passive Tree Planning Protocol (`pob2 tree plan`)**: Run `pob2 tree plan` before `what-if tree`. It combines four engine-real sections: **(a) Safe Prune** (Tarjan branches up to `14` pts; prioritizes empty sockets -> dead twigs -> low-ROI detours while guarding Attr/Resist/Spirit/Reservation/EHP with `[Defense/Spirit/Attr protected]`), **(b) Distance-Tiered Global Core Passives** (Near `<=4` pts direct take, Mid `5–9` pts reroute/Steiner, Far `>=10` pts do-not-path -> Amulet Instillation `pob2 instill lookup/rank` or jump jewels), **(c) Minimal Wheel Sub-Packages** (with `[1.0 +1pt Socket]` / `[1.0 +1pt Bridge Socket]` bonus tags), and **(d) Jewel Socket ROI Traffic Light** (`[Proxy Benchmark]` 4-mod Rare Jewel vs top wheel ROI, emitting `[High Travel Cost Warning]` on bare `>4` pt detours).
 - **Resistance Policy Lock (`cap_plus_overcap_buffer_no_equalization`)**: Always cap elemental resistances and add overcap headroom (`--overcap 20` default, `--chaos-floor`, `--chaos-target`) against curses, minus-max maps, and `1.0` Exposure (`-30%`); never waste affixes equalizing three resistances.
 - **Spirit, Dual Weapon Set & Charm Audit**: Unreserved Spirit `< 0` means the build cannot enter maps as-is — first verify Weapon Set 1 / Weapon Set 2 (`set1`/`set2`) and de-duplicated skill groups before flagging a deficit, and audit node `allocMode 0|1|2` plus up to **6 Charm slots** (`Charm 1..6` in `1.0`, belt implicit `+1–2`, weapon `Rune of Liberation` `+1`).
 

@@ -3,6 +3,7 @@
 import {
   isRecord,
   isUnknownArray,
+  ownValue,
   readBooleanOr,
   readNumberOr,
   readStringOr,
@@ -16,7 +17,7 @@ import {
 import { collectEngineDiagnosticWarningTexts } from "./engine_warnings_format.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
-  const v = obj[key];
+  const v = ownValue(obj, key);
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
@@ -187,6 +188,31 @@ export function formatNodePowerMarkdown(raw: unknown, lang = "en"): string {
         : "";
     const pathPart = pathPowerStr.length > 0 ? ` | ${pathPowerStr}/pt` : "";
     lines.push(`- #${i + 1} ${name} (#${nid}): ${powerStr}${distPart}${pathPart}`);
+  }
+  const sockSummary = isRecord(raw.socketSummary) ? raw.socketSummary : null;
+  const nearbySockets = isUnknownArray(raw.nearbySockets)
+    ? raw.nearbySockets.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  if (sockSummary !== null || nearbySockets.length > 0) {
+    const emptyIds =
+      sockSummary !== null && isUnknownArray(sockSummary.allocatedEmptyIds)
+        ? sockSummary.allocatedEmptyIds.filter((x): x is number => typeof x === "number")
+        : [];
+    const allocTotal = sockSummary !== null ? readNumberOr(sockSummary, "allocatedTotal", 0) : 0;
+    const allocOcc = sockSummary !== null ? readNumberOr(sockSummary, "allocatedOccupied", 0) : 0;
+    const unallocNearby = nearbySockets.filter((s) => s.allocated !== true).slice(0, 4);
+    const nearbySummary = unallocNearby
+      .map(
+        (s) =>
+          `#${Math.trunc(readNumberOr(s, "nodeId", 0))}(${Math.trunc(readNumberOr(s, "cost", 0))}pt)`,
+      )
+      .join(", ");
+    const parts = [
+      `allocated ${Math.trunc(allocOcc)}/${Math.trunc(allocTotal)} occupied`,
+      ...(emptyIds.length > 0 ? [`empty=[${emptyIds.join(",")}]`] : []),
+      ...(nearbySummary.length > 0 ? [`nearby=${nearbySummary}`] : []),
+    ];
+    lines.push(`- Jewel sockets: ${parts.join(" | ")}`);
   }
   return lines.join("\n");
 }

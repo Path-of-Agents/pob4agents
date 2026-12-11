@@ -154,6 +154,7 @@ export {
   type Trade2StatFilter,
   type Trade2StatGroup,
 } from "./tablet/types.js";
+export { computeTreeHealthHints, type TreeHealthHints } from "./tree/health_hints.js";
 export {
   buildTreeGraph,
   computeGoldRespecCost,
@@ -161,9 +162,27 @@ export {
   rankWheels,
   steinerShortestPath,
 } from "./tree/optimizers.js";
+export {
+  type BuildProfileHintInput,
+  buildPoe2ProxyJewelTemplate,
+  inferPoe2BuildProfile,
+  type Poe2BuildProfile,
+  type Poe2ProxyJewelTemplate,
+  type PrimaryDamageType,
+} from "./tree/proxy_jewel.js";
+export {
+  DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
+  enumeratePrunableBranches,
+  MAX_PRUNE_CLUSTER_SIZE,
+  prioritizePruneBranches,
+} from "./tree/prune.js";
+export { rankEvaluatedPruneBranches } from "./tree/prune_guardrails.js";
+export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
 export type {
+  EvaluatedPruneBranch,
   GoldRespecBreakdown,
   PassiveNodeKind,
+  PrunableBranch,
   PruneCandidate,
   SteinerPathResult,
   TreeGraph,
@@ -182,6 +201,18 @@ export {
   MAX_WEAPON_SET_POINTS,
   planWeaponSetAllocation,
 } from "./tree/weapon_set.js";
+export {
+  buildMinimalWheelPackages,
+  classifyDistanceTier,
+  computeConcreteMetricDelta,
+  computeMetricScorePerPoint,
+  type DistanceTier,
+  type EvaluatedWheelPackage,
+  evaluateJewelSocketTrafficLight,
+  isSocketRegionBridge,
+  type JewelSocketRoiResult,
+  type WheelPackageCandidate,
+} from "./tree/wheel_packages.js";
 export type {
   RelicItem,
   RelicPackRequest,

@@ -2,6 +2,7 @@
 import {
   type BridgeTransport,
   GAME_ID,
+  isRecord,
   readBooleanOr,
   readOptionalString,
   readStringOr,
@@ -23,9 +24,11 @@ import type {
   ResistanceAudit,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
+import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
 import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
+import { resolveTreeHealthHints } from "../tree/health_hints.js";
 import {
   attachVersionStamp,
   inferPatchFromTreeVersion,
@@ -99,6 +102,8 @@ export interface DeepAuditOptions {
   readonly charLevel?: number | undefined;
   readonly notesText?: string | undefined;
   readonly target?: string | undefined;
+  readonly treePoints?: Readonly<Record<string, unknown>> | undefined;
+  readonly treeGraphOverride?: TreeGraph | undefined;
 }
 
 export interface DeepAuditResult extends VersionStampMeta {
@@ -133,11 +138,14 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly engineDiagnostics: EngineDiagnostics;
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings: readonly string[];
+  readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
 export interface DiagnoseOptions extends DeepAuditOptions {
   readonly includeNodePower?: boolean | undefined;
   readonly maxDepth?: number | undefined;
+  readonly nodePowerStat?: string | undefined;
+  readonly nodePowerSortBy?: "pathPower" | "power" | undefined;
   readonly full?: boolean | undefined;
 }
 
@@ -167,6 +175,7 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings?: readonly string[] | undefined;
   readonly nodePower?: Readonly<Record<string, unknown>> | undefined;
+  readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
 async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
@@ -265,6 +274,27 @@ async function fetchNotesAndCharLevel(
     }
   }
   return { notesText, charLevel };
+}
+
+function resolveAuditTreeHealthHints(
+  treePayload: Readonly<Record<string, unknown>>,
+  probe: Readonly<Record<string, unknown>>,
+  worker: AnalyzerWorker,
+  options: DeepAuditOptions,
+): TreeHealthHints {
+  const allocatedNodes = Array.isArray(treePayload.allocatedNodes)
+    ? treePayload.allocatedNodes
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+        .map((n) => Math.trunc(n))
+    : [];
+  return resolveTreeHealthHints({
+    treeState: treePayload,
+    allocatedNodes,
+    points: options.treePoints,
+    engineDir: options.engineDir ?? worker.engineDir,
+    treeVersion: readStringOr(probe, "treeVersion") || undefined,
+    graphOverride: options.treeGraphOverride,
+  });
 }
 
 export async function runDeepAudit(
@@ -415,6 +445,8 @@ export async function runDeepAudit(
     warnings.push(incursionLimbs.lostOnDeathWarning);
   }
 
+  const treeHealthHints = resolveAuditTreeHealthHints(treePayload, probe, worker, options);
+
   const basePayload = {
     ok: true as const,
     game: GAME_ID,
@@ -447,6 +479,7 @@ export async function runDeepAudit(
     engineDiagnostics: diag,
     findings,
     warnings,
+    ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
   };
 
   return attachVersionStamp(basePayload, {
@@ -463,10 +496,12 @@ export async function diagnoseBuild(
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const rawSummary = await buildSummary(worker, { full });
   const notes = await fetchCleanNotesData(worker);
+  const rawPoints = rawSummary.build.points;
   const audit = await runDeepAudit(worker, {
     ...options,
     charLevel: options.charLevel ?? rawSummary.build.level,
     notesText: options.notesText ?? notes.text,
+    ...(isRecord(rawPoints) ? { treePoints: rawPoints } : {}),
   });
   const summary = annotateWs2MetAttributeWarnings(rawSummary, audit.weaponSetSwapAudit);
   const diagWarnings = [...audit.warnings];
@@ -474,10 +509,32 @@ export async function diagnoseBuild(
   let nodePower: Record<string, unknown> | undefined;
   if (options.includeNodePower) {
     try {
-      const npRaw = await worker.call("node_power", { maxDepth: options.maxDepth ?? 4 }, 45_000);
-      const topNodes = readRecordArray(npRaw, "report")
-        .filter((r) => !readBooleanOr(r, "allocated", false))
-        .slice(0, 10);
+      const npParams = {
+        maxDepth: options.maxDepth ?? 4,
+        ...(options.nodePowerStat !== undefined && options.nodePowerStat.trim().length > 0
+          ? { stat: options.nodePowerStat.trim() }
+          : {}),
+      };
+      const npRaw = await worker.call("node_power", npParams, 45_000);
+      const sortBy = options.nodePowerSortBy ?? "pathPower";
+      const unallocRows = readRecordArray(npRaw, "report").filter(
+        (r) => !readBooleanOr(r, "allocated", false),
+      );
+      const sortedRows = [...unallocRows].sort((a, b) => {
+        const scoreA =
+          sortBy === "pathPower"
+            ? readFiniteNumber(a, "pathPower", readFiniteNumber(a, "power", 0))
+            : readFiniteNumber(a, "power", 0);
+        const scoreB =
+          sortBy === "pathPower"
+            ? readFiniteNumber(b, "pathPower", readFiniteNumber(b, "power", 0))
+            : readFiniteNumber(b, "power", 0);
+        if (scoreB !== scoreA) {
+          return scoreB - scoreA;
+        }
+        return readInteger(a, "id", 0) - readInteger(b, "id", 0);
+      });
+      const topNodes = sortedRows.slice(0, 10);
       const npClassName = readStringOr(npRaw, "className");
       const npLocale = resolvePoe2ClassLocale(worker.getLocale?.());
       const classNameZh =
@@ -488,13 +545,18 @@ export async function diagnoseBuild(
               npLocale,
             )
           : readStringOr(npRaw, "classNameZh").trim()) ?? "";
+      const socketSummary = readOptionalRecord(npRaw, "socketSummary");
+      const nearbySockets = readRecordArray(npRaw, "nearbySockets");
       nodePower = {
         stat: npRaw.stat,
+        sortBy,
         classId: npRaw.classId,
         className: npRaw.className,
         ...(classNameZh.length > 0 ? { classNameZh } : {}),
         weaponSet: npRaw.weaponSet,
         topNodes,
+        ...(socketSummary !== undefined ? { socketSummary } : {}),
+        ...(nearbySockets.length > 0 ? { nearbySockets } : {}),
       };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -527,6 +589,7 @@ export async function diagnoseBuild(
       findings: audit.findings,
       ...(diagWarnings.length > 0 ? { warnings: diagWarnings } : {}),
       ...(nodePower !== undefined ? { nodePower } : {}),
+      ...(audit.treeHealthHints?.hasIssues ? { treeHealthHints: audit.treeHealthHints } : {}),
     },
     {
       pob2Version: audit.pob2Version,

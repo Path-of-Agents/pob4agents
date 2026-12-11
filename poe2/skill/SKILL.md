@@ -11,20 +11,21 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`): diagnose, w
 > 3. **体检限 5–8 步**：`load`→`diagnose`→`items`/`skills`/`spirit` 即答；命中 `RED-TEXT-GATE` 停闸，禁续跑 `summary`/`audit`/`--help` 或遍历 `item inspect`（初诊 1–2 槽）。
 > 4. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词优先 `pob2 ground -q "a" -q "b"`。
 > 5. **禁整块回读截断文件**：落盘（`output.txt`）禁整块 `read_file`，改 Markdown、`--fields`/`--section` 或极小切片。
-> 6. **禁复写长码 + 权限逃生**：`>4,096` 字符走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION`/`EACCES` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
-> 7. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），禁混杂英文（索要英文或国际服检索时附英文）；缺译直接通顺意译，禁为译名跑命令。
+> 6. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION`/`EACCES` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
+> 7. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），索要英文时附英文；缺译直接通顺意译，禁为译名跑命令。
 > 8. **做装止步**：拿到 `plan-v2`/`next-v2` 路线结论即作答，不反查 `craft odds --outcomes` 拆权重表。
 
 ## 1. 实证执行红线
 1. **禁翻源码/裸 `--json`**：取字段用 `--json --fields`/`--section` 或查 `references/`，禁裸 `--json` 与读 `node_modules`/源码。
-2. **两查无果与版本落差止损**：单概念 `ground`/`item inspect`/`db` 查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本（如 `0.5` 问 `1.0`）时跨主题查 1–2 次无果即停手标 `[PoB2未模拟]` 改用玩家 PN/截图推演；缺文件试 1 次即停。
+2. **两查与版本落差止损**：单概念查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本时跨主题 1–2 次无果即改用玩家 PN/截图推演；缺文件试 1 次即停。
 3. **CoW `restoreFallback`**：`what-if` 默认 `applied=false` 试算；非空 `restoreFallback` 必原样转述。
 4. **信封与错误码**：JSON 含 `ok`/`game:"poe2"`；`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`（见 §4）；`rc=5` 引擎故障（`status`/`stop`/`bootstrap`）。
-5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
+5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan`/`tree prune`/`instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
+6. **天赋铁律**：改天赋前先跑 `pob2 tree plan`；先剪空槽与废枝，不走 `>5` 点裸路拿珠宝槽除非胜过邻近轮盘，`>=10` 点远端只涂油/跳点。
 
 ## 2. PoE2 `1.0` 核心铁律（`TreeData/1_0` 解包前兼容 `0.5.5`）
-- **真源与反 PoE1**：DPS/EHP/抗性/精魂/做装/开荒必出自 `pob2`；`items` 仅列名，未读 `item inspect`/`ground` 原文的暗金/基底（`Mageblood`/`Runeforged` 等）只列名，禁按 PoE1 脑补。
-- **1.0 职业与兼容**：6 章战役、含 macOS、**10 职业 / 27 升华**（增 Duelist/Shadow）；解包前引擎兼容 `0.5.5`（8 职业/旧树），未解包项标 `[待1.0解包]`/`[PoB2未模拟]`。
+- **真源**：数据必出 `pob2`；未读 `item inspect`/`ground` 原文的暗金/基底（`Mageblood`/`Runeforged` 等）只列名，禁按 PoE1 脑补。
+- **1.0 兼容**：6 章战役、10 职业/27 升华（增 Duelist/Shadow）；解包前兼容 `0.5.5`，未解包标 `[待1.0解包]`/`[PoB2未模拟]`。
 - **1.0 防御/战斗/辅助**：6 护符、63 珠宝槽（半径 -30%）、Poison 4s、Volatility 移除；常规辅助（Rapid Attacks II）同组同族限 1 可跨组，全构筑限 1 仅 Lineage Support 与全局保留。
 - **抗性/精魂**：满抗+溢抗（Exposure `-30%`）禁三抗配平；未保留精魂 `<0` 不可进图，先核双武器组、重复组与 6 护符。
 - **1.0 做装**：`T1` 最强，品质上限 50%，破溃需 `>=4` 可分裂词缀（`Desecrated` 不可分裂），限 1 `Crafted`（破裂占槽，`Desecrated` 限 1），无重铸/改造/同化/合成器及 4 Ritual 混沌预兆；定序见 `craft-playbook.md`，优先 `plan-v2`。
@@ -36,9 +37,10 @@ pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
 pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>" | pob2 ground -q "<k1>" -q "<k2>"
 pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml]
+pob2 tree <plan|prune|rank-wheels|steiner|weapon-set|jewel-radar> [--metric CombinedDPS|TotalEHP|balanced]
 pob2 what-if <equip|tree|skill|config|apply> ... [--apply] # CoW回滚; undo/redo
 pob2 verify <item|tree|gem|config> --expect up|down|flat | pob2 ablate | pob2 knowledge <status|audit|show|remember|promote|forget>
-pob2 cookbook draft (--json @file|- | --category ...) # 机制草稿预填(先展示待确认/禁编造; 见 knowledge-and-verify.md)
+pob2 cookbook draft (--json @file|- | --category ...) # 机制草稿预填(先展示待确认)
 pob2 item <inspect|db> --slot S | pob2 instill <rank|lookup|bridge> | pob2 rune <rank|inspect> --slot S
 pob2 fix-gaps [--apply] | pob2 spirit [--apply] | pob2 trade <link|recommend> --slot S [--ehp-weight W]
 pob2 tablet <plan|inspect|regex> | pob2 relic plan | pob2 regex waystone --avoid "<词>" | --list # 无需 --target

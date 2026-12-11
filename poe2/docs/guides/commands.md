@@ -35,8 +35,9 @@ pob2 items [--slot <equipment slot>] [--include-raw] [--full] [--target <slot>] 
 pob2 skills [--target <slot>] [--full]                                           # Skill groups, skillSets, active skill inherent base/quality text, and weapon-set bindings (--full restores UI-only gem fields)
 pob2 config [--target <slot>] [--full]                                           # Configuration toggles, configSets, and custom mods (--full restores the full UI sections catalog & raw)
 pob2 tree [inspect] [--target <slot>]                                            # Allocated nodes, Ascendancy Notables & Keystones text, tree specs, overrides, weapon-set state
-pob2 tree rank-wheels [--target <slot>] [--metric CombinedDPS] [--max-points 12] [--limit N] [--graph-file <json>]   # Reachable wheels by gain per point
-pob2 tree prune [--target <slot>] [--metric CombinedDPS] [--level N] [--max-cluster 6] [--protect <ids>] [--limit N] [--graph-file <json>]   # Lowest-loss clusters with gold respec cost
+pob2 tree plan [--target <slot>] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>]   # One-stop 1.0 passive plan: safe prune, global Near/Mid/Far core passives, minimal wheel ROI, and [Proxy Benchmark] jewel socket traffic light
+pob2 tree rank-wheels [--target <slot>] [--metric CombinedDPS] [--max-points 12] [--limit N] [--graph-file <json>]   # Reachable minimal wheel sub-packages by engine-real gain per point
+pob2 tree prune [--target <slot>] [--metric CombinedDPS] [--level N] [--max-cluster 14] [--protect <ids>] [--limit N] [--include-occupied-sockets] [--include-unsafe] [--graph-file <json>]   # Multi-dim safe prunable branches with PoE2 guardrails & gold respec cost
 pob2 tree steiner --targets <id1,id2,...> [--allocated <ids>] [--target <slot>] [--graph-file <json>]   # Shortest path connecting the targets
 pob2 tree weapon-set [--target <slot>] [--max-points 24] [--level 90] [--metric M] [--graph-file <json>]   # 24-point WS1/WS2 split with connectivity and gold audit
 pob2 tree jewel-radar [--target <slot>] [--families <csv>] [--radius large] [--include-timeless] [--top-stage2 N] [--main-skill <name>] [--trade [--realm intl|tw|cn] [--league L] [--budget N] [--currency C] [--fetch 10] [--meta-dir <dir>]]   # Special jewels across the build's sockets (optional securable Trade2 search)

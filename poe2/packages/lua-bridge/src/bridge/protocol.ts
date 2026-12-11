@@ -14,6 +14,7 @@ export const MAX_STDERR_TAIL = 100;
 
 export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "node_power",
+  "eval_node_paths",
   "gem_search",
   "import_code",
 ]);

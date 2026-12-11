@@ -171,12 +171,21 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   );
   const lang = resolveDisplayLang(ctx);
   const nodePowerMd = isRecord(res.nodePower) ? formatNodePowerMarkdown(res.nodePower, lang) : "";
+  const treeHintsLines =
+    isRecord(res.treeHealthHints) &&
+    res.treeHealthHints.hasIssues === true &&
+    isUnknownArray(res.treeHealthHints.summaryLines)
+      ? res.treeHealthHints.summaryLines
+          .filter((ln): ln is string => typeof ln === "string" && ln.trim().length > 0)
+          .slice(0, 2)
+      : [];
   const mdParts = [
     ...(banner !== null ? [banner] : []),
     ...(gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
     formatSummaryMarkdown(summaryRec, auditRec, lang),
     formatAuditMarkdown(auditForMd, { includeBanner: false, lang }),
     ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
+    ...(treeHintsLines.length > 0 ? [treeHintsLines.join("\n")] : []),
   ];
   return emitCommandOutput(ctx, res, mdParts.join("\n\n"));
 }

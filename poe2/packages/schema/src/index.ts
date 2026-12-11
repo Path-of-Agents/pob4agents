@@ -353,6 +353,15 @@ export {
   Trade2StatusSchema,
 } from "./trade.js";
 export {
+  type EvalNodePathCandidate,
+  type EvalNodePathsRequest,
+  EvalNodePathsRequestSchema,
+  type EvalNodePathsResponse,
+  EvalNodePathsResponseSchema,
+  TREE_OPTIMIZE_METRICS,
+  type TreeOptimizeMetric,
+} from "./tree_eval.js";
+export {
   type JewelRadiusTier,
   JewelRadiusTierSchema,
   TreeTopologyPayloadSchema,
