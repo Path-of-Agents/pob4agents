@@ -187,7 +187,7 @@
       "sha256": "bc319f588f0c12d0693dd00dee26f52780d4fd1ea2887c7b064e7806643f1ffe"
     },
     {
-      "file": "data/patch-notes/1.0.0/facts.json",
+      "file": "data/patch_notes_1_0_0_facts.json",
       "bytes": 9182,
       "sha256": "9076d18c8b2b6504c6bdf4210238e4789d1812854e5e9e5b097d2417080e48d9"
     },

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Verifies the archived PoE2 1.0.0 patch notes against the `source` record that
-// assets/data/patch-notes/1.0.0/facts.json carries. No third-party dependencies.
+// assets/data/patch_notes_1_0_0_facts.json carries. No third-party dependencies.
 //
 //   node tools/patch-notes/check-pn.mjs             # offline gate (default): sha256,
 //                                                   # bytes, lines and item count of the
@@ -20,7 +20,7 @@ import { gunzipSync } from "node:zlib";
 
 const SCRIPTS_DIR = import.meta.dirname;
 const POE2_ROOT = path.resolve(SCRIPTS_DIR, "..", "..");
-const DEFAULT_FACTS = path.join(POE2_ROOT, "assets", "data", "patch-notes", "1.0.0", "facts.json");
+const DEFAULT_FACTS = path.join(POE2_ROOT, "assets", "data", "patch_notes_1_0_0_facts.json");
 const DEFAULT_ARCHIVE = path.join(POE2_ROOT, "docs", "patch-notes", "1.0.0", "pn-1.0.0.en.md.gz");
 const REMOTE_TIMEOUT_MS = 15_000;
 const ITEM_LINE_RE = /^[ \t]*- /;

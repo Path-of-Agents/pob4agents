@@ -1,6 +1,6 @@
 # Patch Notes 归档（`docs/patch-notes/1.0.0/`）
 
-PoE2 `1.0.0`（Conquerors of Wraeclast）官方英文 Patch Notes 的真源副本、中文校对件，以及与之配套的机器可读事实表。真源档案的出处、校验值与复核配方在 [SOURCE.md](SOURCE.md)，事实表本体在 [`../../../assets/data/patch-notes/1.0.0/facts.json`](../../../assets/data/patch-notes/1.0.0/facts.json)。
+PoE2 `1.0.0`（Conquerors of Wraeclast）官方英文 Patch Notes 的真源副本、中文校对件，以及与之配套的机器可读事实表。真源档案的出处、校验值与复核配方在 [SOURCE.md](SOURCE.md)，事实表本体在 [`../../../assets/data/patch_notes_1_0_0_facts.json`](../../../assets/data/patch_notes_1_0_0_facts.json)。
 
 ## 目录里有什么
 
@@ -9,7 +9,9 @@ PoE2 `1.0.0`（Conquerors of Wraeclast）官方英文 Patch Notes 的真源副�
 | `pn-1.0.0.en.md.gz` | 官方英文 PN 的 `gzip -9` 副本（解压后 262,069 B / 2,379 行 / 1,999 条），`post/683` 的 staging 快照，含本地追加的目录表与 `<!-- SEC/SEG -->` 分段标记 | 文字版权归 Grinding Gear Games，仅引用核对 |
 | `PN_1_0_DELTA.zh-CN.md` | 中文校对件：按主题提炼的 1.0 变更摘要与 0.5.5 基线对照，§11 为 2026-12-11 增量 | 本项目产出，`GPL-3.0-only` |
 | `SOURCE.md` | 出处、抓取时刻、字节数/行数/条目数、两组 sha256、版权与许可分离声明、复核配方 | 本项目产出 |
-| `../../../assets/data/patch-notes/1.0.0/facts.json` | 16 条高价值事实（每条带原文行号锚点），供脚本与 agent 直接消费 | 本项目产出 |
+| `../../../assets/data/patch_notes_1_0_0_facts.json` | 16 条高价值事实（每条带原文行号锚点），供脚本与 agent 直接消费 | 本项目产出 |
+
+两个文件的去向不同：`facts.json` 放在 `assets/data` 顶层，正好过 `build-sea.mjs` 的 `copyFilteredDir`（对 `assets/data` 非递归、按文件名过滤），所以会被打进产物的 `assets/ssot/data/`，5 平台产物各多 9,182 B（落在产物资产目录，`pob2.exe` 本体不变）；`pn-1.0.0.en.md.gz` 只留在仓库 `docs/` 下，不进任何产物。
 
 ## 为什么进仓
 
@@ -65,7 +67,7 @@ pnpm assets:manifest && pnpm arch-lint
 gunzip -c docs/patch-notes/1.0.0/pn-1.0.0.en.md.gz | sed -n '630p'
 
 # 列出全部 id 与数值
-node -e "const f=require('./assets/data/patch-notes/1.0.0/facts.json');
+node -e "const f=require('./assets/data/patch_notes_1_0_0_facts.json');
 for (const x of f.facts) console.log(x.id, '=', x.value);"
 ```
 

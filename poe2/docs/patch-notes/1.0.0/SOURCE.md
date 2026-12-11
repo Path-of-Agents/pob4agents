@@ -35,9 +35,9 @@ staging 副本是官方 ProseMirror AST 逐节点落盘的结果，落盘时**�
 
 ## 版权与许可分离
 
-官方 Patch Notes 的文字版权归 **Grinding Gear Games** 所有。这些文字**不受本仓库 `GPL-3.0-only` 覆盖**，此处仅作引用与核对用途（详见 [../../ATTRIBUTION.md](../../ATTRIBUTION.md)）；转载或再分发原文请遵守 GGG 的条款。
+官方 Patch Notes 的文字版权归 **Grinding Gear Games** 所有。这些文字**不受本仓库 `GPL-3.0-only` 覆盖**，此处仅作引用与核对用途（详见 [../../../ATTRIBUTION.md](../../../ATTRIBUTION.md)）；转载或再分发原文请遵守 GGG 的条款。
 
-本项目自己产出的两份文件——`../../assets/data/patch-notes/1.0.0/facts.json`（结构化事实）与本目录的中文校对件 `PN_1_0_DELTA.zh-CN.md`——适用本仓库的 `GPL-3.0-only` 许可，其中的英文短句仅为定位与核对所必需的最小引用。
+本项目自己产出的两份文件——`../../../assets/data/patch_notes_1_0_0_facts.json`（结构化事实）与本目录的中文校对件 `PN_1_0_DELTA.zh-CN.md`——适用本仓库的 `GPL-3.0-only` 许可，其中的英文短句仅为定位与核对所必需的最小引用。
 
 ## 复核配方
 
