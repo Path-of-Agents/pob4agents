@@ -464,9 +464,13 @@ return {
     const classesCard = allCards.find((c) => c.slug === "classes_released_vs_1_0_upcoming");
     assert.ok(classesCard !== undefined);
     assert.ok(classesCard.poe2LiveRule.includes("The Duelist"));
+    assert.ok(classesCard.poe2LiveRule.includes("classId=3"));
     assert.ok(classesCard.poe2LiveRule.includes("The Master at Arms"));
     assert.ok(classesCard.poe2LiveRule.includes("The Shadow"));
+    assert.ok(classesCard.poe2LiveRule.includes("classId=4"));
     assert.ok(classesCard.poe2LiveRule.includes("The Infiltrator"));
+    assert.equal(classesCard.poe2LiveRule.includes("pending TreeData/1_0"), false);
+    assert.ok(classesCard.sourceRef.includes("TreeData/1_0/tree.lua"));
 
     const esCard = allCards.find(
       (c) => c.slug === "energy_shield_chaos_2x_and_bleed_poison_bypass",
@@ -505,7 +509,16 @@ return {
 
     const tierCard = allCards.find((c) => c.slug === "crafting_tier_numbering_t1_is_best");
     assert.ok(tierCard !== undefined);
-    assert.ok(tierCard.formulaExpr.includes("+SpellGems = Prefix"));
+    assert.ok(tierCard.formulaExpr.includes("Focus +1 Spell"));
+    assert.ok(tierCard.formulaExpr.includes("CasterDmgPrefix = MORE"));
+    assert.equal(tierCard.poe2LiveRule.includes("Staff up to +4"), false);
+    assert.ok(tierCard.poe2LiveRule.includes("Sunsplinter"));
+
+    const stunCard = allCards.find((c) => c.slug === "light_stun_vs_heavy_stun_mechanics");
+    assert.ok(stunCard !== undefined);
+    assert.ok(stunCard.poe2LiveRule.includes("Dance with Death keystone has been removed"));
+    assert.ok(stunCard.poe2LiveRule.includes("Withering Disintegration"));
+    assert.equal(stunCard.poe2LiveRule.includes("Danced with Death"), false);
 
     const jewelCard = allCards.find((c) => c.slug === "crafting_liquid_emotions_jewel_crafting");
     assert.ok(jewelCard !== undefined);
