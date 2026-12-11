@@ -17,6 +17,8 @@
     "data-pipeline": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run check-drift && pnpm --filter @pob4agents/data-pipeline run cookbook:check",
     "cookbook:build": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run cookbook:build",
     "cookbook:check": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run cookbook:check",
+    "patch-notes:check": "node tools/patch-notes/check-pn.mjs",
+    "patch-notes:remote": "node tools/patch-notes/check-pn.mjs --remote",
     "assets:manifest": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run sync-assets-manifest",
     "golden-parity": "tsc -b tools/golden-parity && pnpm --filter @pob4agents/golden-parity run parity"
   },
