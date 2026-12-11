@@ -330,7 +330,8 @@ describe("@pob4agents/lua-bridge 1.0 passive tree overlay", () => {
         );
       }
 
-      // Positive control on the same synthetic assets dir: valid gzip header passes read-only probe.
+      // Positive control on the same synthetic assets dir: valid gzip header passes read-only probe,
+      // while truncated/corrupt gzip payload returns null on materializeTree10Overlay and falls back to 0_5.
       fs.writeFileSync(corruptGzPath, Buffer.from([0x1f, 0x8b, 0x08, 0x00]));
       const probed = probeTree10OverlayAvailability({
         engineDir: realLayoutEng,
@@ -340,6 +341,24 @@ describe("@pob4agents/lua-bridge 1.0 passive tree overlay", () => {
       });
       assert.equal(probed?.version, "1_0");
       assert.equal(probed?.source, "asset-cache");
+      assert.equal(fs.existsSync(cacheDir), false);
+      assert.equal(
+        materializeTree10Overlay({
+          engineDir: realLayoutEng,
+          cacheDir,
+          assetsDir: corruptAssetsRoot,
+          env: {},
+        }),
+        null,
+      );
+      assert.equal(
+        findTreeLua(realLayoutEng, undefined, {
+          cacheDir,
+          assetsDir: corruptAssetsRoot,
+          env: {},
+        })?.version,
+        "0_5",
+      );
       assert.equal(fs.existsSync(cacheDir), false);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
