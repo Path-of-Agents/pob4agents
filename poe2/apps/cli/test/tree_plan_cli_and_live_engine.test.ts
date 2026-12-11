@@ -126,16 +126,38 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
           baseEhp: 40000,
           allocatedCount: 95,
           warnings: ["[RED-TEXT-GATE] 1 core red-text lines unconfirmed (gateKey=deadbeef)"],
+          healthHints: {
+            hasIssues: true,
+            attributeDeficits: [{ attribute: "Dex", current: 63, required: 121, deficit: 58 }],
+          },
           prune: {
+            safeTotalCount: 12,
+            protectedTotalCount: 9,
             safe: [
               {
-                priorityTier: "empty_socket",
-                label: "Empty Jewel Socket (#20)",
-                nodeIds: [20],
+                priorityTier: "low_roi_detour",
+                label: "Endless Blizzard",
+                nodeIds: [19955, 32763],
+                includesEmptySocketIds: [32763],
+                pointsFreed: 12,
+                dpsPct: -0.86,
+                ehpPct: 0,
+                goldRespecCost: 121548,
+              },
+              {
+                priorityTier: "dead_twig",
+                label: "Safe Leaf",
+                nodeIds: [42],
                 pointsFreed: 1,
                 dpsPct: 0,
                 ehpPct: 0,
                 goldRespecCost: 1000,
+                parentProtectedCluster: {
+                  rootNodeId: 40,
+                  rootName: "Spirit Wheel",
+                  pointsFreed: 12,
+                  blockedBy: ["Dex deficit (63/121)"],
+                },
               },
             ],
             protected: [
@@ -147,6 +169,9 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
           },
           globalPassives: {
             scannedCount: 120,
+            nearTotal: 12,
+            midTotal: 20,
+            farTotal: 300,
             near: [
               {
                 nodeId: 102,
@@ -186,15 +211,32 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
             bestWheelScorePerPt: 6.0,
             sockets: [
               {
+                socketNodeId: 32763,
+                trafficLight: "green",
+                travelCost: 0,
+                dpsPct: 7.75,
+                ehpPct: 2.97,
+                pathDpsPct: 0,
+                proxyDpsPct: 7.75,
+                pathEhpPct: 0,
+                proxyEhpPct: 2.97,
+                scorePerPoint: 7.75,
+                highTravelCostWarning: false,
+                verdict: "Already allocated & empty (0 travel cost).",
+              },
+              {
                 socketNodeId: 305,
                 trafficLight: "red",
                 travelCost: 6,
-                dpsPct: 4.5,
-                ehpPct: 3.0,
-                scorePerPoint: 0.75,
-                highTravelCostWarning:
-                  "[High Travel Cost Warning] 6 pts bare travel loses to wheels",
-                verdict: "Do not detour >4 pts for a bare jewel socket.",
+                dpsPct: 23.67,
+                ehpPct: 2.97,
+                pathDpsPct: 15.92,
+                proxyDpsPct: 7.75,
+                pathEhpPct: 0,
+                proxyEhpPct: 2.97,
+                scorePerPoint: 3.945,
+                highTravelCostWarning: true,
+                verdict: "[High Travel Cost Warning] 6 pts travel loses to wheels.",
               },
             ],
           },
@@ -202,10 +244,18 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
         "CombinedDPS",
       );
 
-      assert.ok(md.includes("(a) Safe Prune & Waste Cleanup"));
+      assert.ok(md.includes("(a) Safe Prune & Waste Cleanup (2/12 safe, 1/9 protected)"));
+      assert.ok(md.includes("includes empty socket #32763"));
+      assert.ok(md.includes("leaf safe to drop; parent 12pt cluster (#40 Spirit Wheel) protected"));
+      assert.ok(md.includes("... and 10 more safe candidate(s)"));
+      assert.ok(md.includes("Attribute deficits: Dex 63/121 (-58)"));
       assert.ok(md.includes("(b) Global Core Passives"));
+      assert.ok(md.includes("showing 1 of 300"));
+      assert.ok(md.includes('pob2 data tree "<name>"'));
       assert.ok(md.includes("(c) Nearest High-ROI Wheels"));
       assert.ok(md.includes("(d) Jewel Socket ROI Traffic Light"));
+      assert.ok(md.includes("DPS proxy +7.75%"));
+      assert.ok(md.includes("DPS total +23.67% (path +15.92% + proxy +7.75%)"));
       assert.ok(md.includes("[RED-TEXT-GATE]"));
       assert.ok(md.includes("[Defense/Spirit/Attr protected]"));
       assert.ok(md.includes("do not path directly"));

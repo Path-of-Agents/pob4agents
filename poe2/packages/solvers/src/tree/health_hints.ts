@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readOptionalNumber } from "@pob4agents/core";
-import type { TreeGraph } from "./types.js";
+import type { TreeGraph, TreeNode } from "./types.js";
+
+export interface AttributeDeficitHint {
+  readonly attribute: "Str" | "Dex" | "Int";
+  readonly current: number;
+  readonly required: number;
+  readonly deficit: number;
+}
 
 export interface TreeHealthHintsInput {
   readonly points?: Readonly<Record<string, unknown>> | undefined;
   readonly allocatedNodes: readonly number[];
   readonly graph?: TreeGraph | undefined;
   readonly emptySocketIds?: readonly number[] | undefined;
+  readonly stats?: Readonly<Record<string, unknown>> | undefined;
+  readonly protectedNodeIds?: ReadonlySet<number> | undefined;
 }
 
 export interface TreeHealthHints {
@@ -15,12 +24,45 @@ export interface TreeHealthHints {
   readonly emptySocketIds: readonly number[];
   readonly deadTwigIds: readonly number[];
   readonly longLeafBranchCount: number;
+  readonly attributeDeficits: readonly AttributeDeficitHint[];
   readonly summaryLines: readonly string[];
+}
+
+const CORE_RESOURCE_TWIG_RE = /\bspirit\b|reservation\s+efficiency/i;
+
+function isProtectedCoreResourceSmallNode(nd: TreeNode): boolean {
+  if (CORE_RESOURCE_TWIG_RE.test(nd.name)) {
+    return true;
+  }
+  return nd.stats.some((line) => CORE_RESOURCE_TWIG_RE.test(line));
+}
+
+function collectAttributeDeficits(
+  stats: Readonly<Record<string, unknown>> | undefined,
+): AttributeDeficitHint[] {
+  if (stats === undefined) {
+    return [];
+  }
+  const out: AttributeDeficitHint[] = [];
+  for (const attribute of ["Str", "Dex", "Int"] as const) {
+    const cur = readOptionalNumber(stats, attribute);
+    const req = readOptionalNumber(stats, `Req${attribute}`);
+    if (cur !== undefined && req !== undefined && req > 0 && cur < req) {
+      const current = Math.round(cur);
+      const required = Math.round(req);
+      const deficit = required - current;
+      if (deficit > 0) {
+        out.push({ attribute, current, required, deficit });
+      }
+    }
+  }
+  return out;
 }
 
 function findSuspiciousTwigsAndBranches(
   graph: TreeGraph,
   allocatedNodes: readonly number[],
+  protectedNodeIds?: ReadonlySet<number>,
 ): { readonly deadTwigIds: number[]; readonly longLeafBranchCount: number } {
   const allocSet = new Set<number>();
   for (const id of allocatedNodes) {
@@ -37,6 +79,9 @@ function findSuspiciousTwigsAndBranches(
   let longLeafBranchCount = 0;
 
   for (const id of [...allocSet].sort((a, b) => a - b)) {
+    if (protectedNodeIds?.has(id) === true) {
+      continue;
+    }
     const nd = graph.nodes.get(id);
     if (
       nd === undefined ||
@@ -45,7 +90,8 @@ function findSuspiciousTwigsAndBranches(
       nd.kind === "notable" ||
       nd.kind === "keystone" ||
       nd.isJewelSocket ||
-      nd.kind === "jewel"
+      nd.kind === "jewel" ||
+      isProtectedCoreResourceSmallNode(nd)
     ) {
       continue;
     }
@@ -68,7 +114,9 @@ function findSuspiciousTwigsAndBranches(
         cnd.kind === "notable" ||
         cnd.kind === "keystone" ||
         cnd.isJewelSocket ||
-        cnd.kind === "jewel"
+        cnd.kind === "jewel" ||
+        protectedNodeIds?.has(cur) === true ||
+        isProtectedCoreResourceSmallNode(cnd)
       ) {
         break;
       }
@@ -107,8 +155,9 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
   const emptySocketIds = [...new Set(input.emptySocketIds ?? [])].sort((a, b) => a - b);
   const { deadTwigIds, longLeafBranchCount } =
     input.graph !== undefined
-      ? findSuspiciousTwigsAndBranches(input.graph, input.allocatedNodes)
+      ? findSuspiciousTwigsAndBranches(input.graph, input.allocatedNodes, input.protectedNodeIds)
       : { deadTwigIds: [], longLeafBranchCount: 0 };
+  const attributeDeficits = collectAttributeDeficits(input.stats);
 
   const issues: string[] = [];
   if (unallocatedPoints > 0) {
@@ -128,6 +177,12 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
       `${deadTwigIds.length} dead-end small passive twig${deadTwigIds.length === 1 ? "" : "s"}${branchNote}`,
     );
   }
+  if (attributeDeficits.length > 0) {
+    const attrText = attributeDeficits
+      .map((d) => `${d.attribute} ${d.current}/${d.required} (-${d.deficit})`)
+      .join(", ");
+    issues.push(`attribute deficit: ${attrText}`);
+  }
 
   if (issues.length === 0) {
     return {
@@ -136,6 +191,7 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
       emptySocketIds: [],
       deadTwigIds: [],
       longLeafBranchCount: 0,
+      attributeDeficits: [],
       summaryLines: [],
     };
   }
@@ -146,6 +202,7 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
     emptySocketIds,
     deadTwigIds,
     longLeafBranchCount,
+    attributeDeficits,
     summaryLines: [
       `- Tree health cue: ${issues.join("; ")}.`,
       "- Next step: run `pob2 tree plan` for safe prune cleanup, distance-tiered notables, wheel ROI, and jewel socket traffic light.",

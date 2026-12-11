@@ -222,6 +222,36 @@ export function formatTreeWarningLines(res: Readonly<Record<string, unknown>>): 
   return warns.map((w) => `> ${w.trim()}`);
 }
 
+export function formatEmptySocketSuffix(item: Readonly<Record<string, unknown>>): string {
+  const empIds = isUnknownArray(item.includesEmptySocketIds)
+    ? item.includesEmptySocketIds
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+        .map((n) => Math.trunc(n))
+    : [];
+  if (empIds.length === 0) return "";
+  return ` (includes empty socket #${empIds.join(", #")})`;
+}
+
+export function formatParentProtectedNote(
+  item: Readonly<Record<string, unknown>>,
+  lang: string,
+): string {
+  if (!isRecord(item.parentProtectedCluster)) return "";
+  const p = item.parentProtectedCluster;
+  const pts = Math.trunc(readNumberOr(item, "pointsFreed", 1));
+  const parentPts = Math.trunc(readNumberOr(p, "pointsFreed", 0));
+  const rootId = Math.trunc(readNumberOr(p, "rootNodeId", 0));
+  const rootName = pickLocalizedField(p, ["rootNameZh"], ["rootName"], lang, `Node_${rootId}`);
+  const blockedBy = readStringArray(p, "blockedBy");
+  const reasons = blockedBy.length > 0 ? blockedBy.join("; ") : "guardrails";
+  if (parentPts <= pts) {
+    const unit = parentPts === 1 ? "node" : "cluster";
+    return ` | overlaps protected ${parentPts}pt ${unit} (#${rootId} ${rootName}): ${reasons}`;
+  }
+  const prefix = pts === 1 ? "leaf safe to drop" : "sub-branch safe to drop";
+  return ` | ${prefix}; parent ${parentPts}pt cluster (#${rootId} ${rootName}) protected: ${reasons}`;
+}
+
 export function formatTreePruneMarkdown(
   res: Readonly<Record<string, unknown>>,
   fallbackMetric: string,
@@ -236,6 +266,10 @@ export function formatTreePruneMarkdown(
   const protectedCands: readonly unknown[] = isUnknownArray(res.protectedCandidates)
     ? res.protectedCandidates
     : [];
+  const safeTotal = Math.trunc(readOptionalNumber(res, "safeTotalCount") ?? safeCands.length);
+  const protTotal = Math.trunc(
+    readOptionalNumber(res, "protectedTotalCount") ?? protectedCands.length,
+  );
   const warningLines = formatTreeWarningLines(res);
 
   const formatRow = (c: unknown): string[] => {
@@ -248,6 +282,8 @@ export function formatTreePruneMarkdown(
     const tierBadge = tier.length > 0 && tier !== "protected" ? `[${tier}] ` : "";
     const protTag = readStringOr(c, "protectionTag").trim();
     const protSuffix = protTag.length > 0 ? ` ${protTag}` : "";
+    const emptySockSuffix = formatEmptySocketSuffix(c);
+    const parentNote = formatParentProtectedNote(c, lang);
     const dpsPct = readOptionalNumber(c, "dpsPct");
     const ehpPct = readOptionalNumber(c, "ehpPct");
     if (dpsPct !== undefined && ehpPct !== undefined) {
@@ -257,26 +293,41 @@ export function formatTreePruneMarkdown(
           : [];
       const violPart = guard.length > 0 ? ` | guardrails: ${guard.join("; ")}` : "";
       return [
-        `- ${tierBadge}#${nid} ${name} (frees ${pts} pt${pts === 1 ? "" : "s"}, DPS ${formatSignedMetric(dpsPct)}%, EHP ${formatSignedMetric(ehpPct)}%, gold=${gold})${protSuffix}${violPart}`,
+        `- ${tierBadge}#${nid} ${name}${emptySockSuffix} (frees ${pts} pt${pts === 1 ? "" : "s"}, DPS ${formatSignedMetric(dpsPct)}%, EHP ${formatSignedMetric(ehpPct)}%, gold=${gold})${protSuffix}${violPart}${parentNote}`,
       ];
     }
     const loss = readNumberOr(c, "metricLoss", 0);
     const lpp = readNumberOr(c, "lossPerPoint", 0);
     return [
-      `- #${nid} ${name} (frees ${pts} pt, loss=${loss.toFixed(1)}, loss/pt=${lpp.toFixed(1)}, gold=${gold})`,
+      `- #${nid} ${name}${emptySockSuffix} (frees ${pts} pt, loss=${loss.toFixed(1)}, loss/pt=${lpp.toFixed(1)}, gold=${gold})${parentNote}`,
     ];
   };
 
-  const rows = safeCands.slice(0, 12).flatMap(formatRow);
+  const shownSafe = safeCands.slice(0, 12);
+  const rows = shownSafe.flatMap(formatRow);
+  const safeCountText =
+    safeTotal > shownSafe.length
+      ? `showing ${shownSafe.length} of ${safeTotal} safe candidate(s)`
+      : `${safeCands.length} safe candidate(s)`;
   const lines = [
-    `### PoE2 Tree Prune Candidates (${metric}, ${safeCands.length} safe candidate(s))`,
+    `### PoE2 Tree Prune Candidates (${metric}, ${safeCountText})`,
     ...warningLines,
     ...(rows.length > 0 ? rows : ["- (no safe prunable branches within current guardrail limits)"]),
   ];
-  if (protectedCands.length > 0) {
+  if (safeTotal > shownSafe.length) {
     lines.push(
-      `#### Protected Branches (${protectedCands.length}, NOT safe zero-cost prunes)`,
-      ...protectedCands.slice(0, 8).flatMap(formatRow),
+      `- ... and ${safeTotal - shownSafe.length} more safe candidate(s) (use \`--limit\`)`,
+    );
+  }
+  if (protectedCands.length > 0) {
+    const shownProt = protectedCands.slice(0, 8);
+    const protCountText =
+      protTotal > shownProt.length
+        ? `showing ${shownProt.length} of ${protTotal}`
+        : `${protectedCands.length}`;
+    lines.push(
+      `#### Protected Branches (${protCountText}, NOT safe zero-cost prunes)`,
+      ...shownProt.flatMap(formatRow),
     );
   }
   return lines.join("\n");

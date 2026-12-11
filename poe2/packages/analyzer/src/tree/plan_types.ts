@@ -39,12 +39,17 @@ export interface TreePlanPruneSection {
   readonly maxClusterSize: number;
   readonly totalBranchesFound: number;
   readonly evaluatedCount: number;
+  readonly safeTotalCount: number;
+  readonly protectedTotalCount: number;
   readonly safe: readonly EvaluatedPruneBranch[];
   readonly protected: readonly EvaluatedPruneBranch[];
 }
 
 export interface TreePlanGlobalSection {
   readonly scannedCount: number;
+  readonly nearTotal: number;
+  readonly midTotal: number;
+  readonly farTotal: number;
   readonly near: readonly GlobalPassiveTierItem[];
   readonly mid: readonly GlobalPassiveTierItem[];
   readonly far: readonly GlobalPassiveTierItem[];

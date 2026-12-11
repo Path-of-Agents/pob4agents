@@ -212,6 +212,7 @@ export {
   evaluateJewelSocketTrafficLight,
   isSocketRegionBridge,
   type JewelSocketRoiResult,
+  pruneDominatedWheelPackages,
   type WheelPackageCandidate,
 } from "./tree/wheel_packages.js";
 export type {

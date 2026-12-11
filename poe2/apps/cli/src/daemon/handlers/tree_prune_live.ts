@@ -105,6 +105,9 @@ export function toCompatPruneRow(
     ...(br.guardrails.protectionTag !== undefined
       ? { protectionTag: br.guardrails.protectionTag }
       : {}),
+    ...(br.parentProtectedCluster !== undefined
+      ? { parentProtectedCluster: br.parentProtectedCluster }
+      : {}),
     includesEmptySocketIds: br.includesEmptySocketIds,
     includesOccupiedSocketIds: br.includesOccupiedSocketIds,
   };
@@ -221,7 +224,9 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       totalBranchesFound: enumerated.length,
       evaluatedCount: evalRes.evaluatedCount,
       safeCount: ranked.safe.length,
+      safeTotalCount: ranked.safeTotalCount,
       protectedCount: ranked.protected.length,
+      protectedTotalCount: ranked.protectedTotalCount,
       socketSummary: {
         allocatedTotal: socketOcc.allocatedTotal,
         allocatedOccupied: socketOcc.allocatedOccupied,

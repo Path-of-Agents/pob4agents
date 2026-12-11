@@ -81,6 +81,8 @@ export interface ResolveTreeHealthHintsInput {
   readonly treeState: Readonly<Record<string, unknown>>;
   readonly allocatedNodes: readonly number[];
   readonly points?: Readonly<Record<string, unknown>> | undefined;
+  readonly stats?: Readonly<Record<string, unknown>> | undefined;
+  readonly protectedNodeIds?: ReadonlySet<number> | undefined;
   readonly engineDir?: string | undefined;
   readonly treeVersion?: string | undefined;
   readonly treeLuaText?: string | undefined;
@@ -97,5 +99,7 @@ export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): Tree
     allocatedNodes: input.allocatedNodes,
     graph,
     emptySocketIds,
+    stats: input.stats,
+    protectedNodeIds: input.protectedNodeIds,
   });
 }

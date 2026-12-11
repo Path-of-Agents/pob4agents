@@ -312,6 +312,9 @@ export function collectGlobalPassiveBuckets(
   perTierPool = 10,
 ): {
   readonly scannedCount: number;
+  readonly nearTotal: number;
+  readonly midTotal: number;
+  readonly farTotal: number;
   readonly near: readonly GlobalPassiveTierItem[];
   readonly mid: readonly GlobalPassiveTierItem[];
   readonly far: readonly GlobalPassiveTierItem[];
@@ -387,6 +390,9 @@ export function collectGlobalPassiveBuckets(
 
   return {
     scannedCount,
+    nearTotal: near.length,
+    midTotal: mid.length,
+    farTotal: far.length,
     near: near.slice(0, perTierPool),
     mid: mid.slice(0, perTierPool),
     far: far.slice(0, perTierPool),
@@ -495,4 +501,50 @@ export function prepareSocketBenchmarkTargets(
   }
 
   return targets;
+}
+
+export function collectProtectedHealthHintIds(
+  evaluated: readonly {
+    readonly nodeIds: readonly number[];
+    readonly pointsFreed: number;
+    readonly guardrails: { readonly safe: boolean };
+  }[],
+): Set<number> {
+  const safeNodeIds = new Set<number>();
+  const protectedNodeIds = new Set<number>();
+  const singleProtectedIds = new Set<number>();
+  for (const br of evaluated) {
+    if (br.guardrails.safe) {
+      for (const id of br.nodeIds) safeNodeIds.add(id);
+    } else {
+      for (const id of br.nodeIds) protectedNodeIds.add(id);
+      if (br.pointsFreed === 1 && br.nodeIds[0] !== undefined) {
+        singleProtectedIds.add(br.nodeIds[0]);
+      }
+    }
+  }
+  const out = new Set<number>(singleProtectedIds);
+  for (const id of protectedNodeIds) {
+    if (!safeNodeIds.has(id)) out.add(id);
+  }
+  return out;
+}
+
+export function recordUnparsedProxyWarnings(
+  results: readonly { readonly unparsedExtraModLines?: readonly string[] | undefined }[],
+  warnings: string[],
+): void {
+  const seen = new Set<string>();
+  for (const row of results) {
+    if (row.unparsedExtraModLines === undefined) continue;
+    for (const line of row.unparsedExtraModLines) {
+      const trimmed = line.trim();
+      if (trimmed.length > 0) seen.add(trimmed);
+    }
+  }
+  if (seen.size > 0) {
+    warnings.push(
+      `[proxy-jewel-unparsed] PoB2 did not parse ${seen.size} proxy jewel mod line(s): ${[...seen].join(" | ")}; jewel socket ROI may be understated.`,
+    );
+  }
 }
