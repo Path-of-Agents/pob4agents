@@ -371,6 +371,18 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "Ice crystal 500ms non-self penalty or multi-crystal overlap modeling may change in future patches.",
     "Verify Data/Skills/act_str.lua ice_crystals_damage_+%_final_for_first_500_ms_when_not_killed_by_self",
   ],
+  duelist_1_0_ascendancies_master_at_arms_and_knight: [
+    "MEDIUM",
+    ["S1", "S2"],
+    "PoB2 upstream 1.0 engine will eventually model Duelist variantEffects, Warband unlockConstraints, 3rd Weapon Set, and granted skills.",
+    "Re-run live red_text_probe on Duelist Master at Arms & Knight after upstream PoB2 1.0 ships",
+  ],
+  shadow_1_0_ascendancies_assassin_and_infiltrator: [
+    "MEDIUM",
+    ["S1", "S2"],
+    "PoB2 upstream 1.0 engine will eventually model Shadow Necrotic Poison, Darkness/Shadowcloak, Runic Ward conversion, Shade split, and granted skills.",
+    "Re-run live red_text_probe on Shadow Assassin & Infiltrator after upstream PoB2 1.0 ships",
+  ],
 };
 
 export function getGround10RiskMeta(
