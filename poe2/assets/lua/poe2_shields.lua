@@ -19,6 +19,7 @@ end
 local TF = load_sibling("poe2_tree_fallback_shield")
 local KR = load_sibling("poe2_keystone_radius_shield")
 local TL = load_sibling("poe2_timelost_overlap_shield")
+local TO = load_sibling("poe2_tree_1_0_overlay_shield")
 local M = {}
 
 local state = {
@@ -466,6 +467,7 @@ function M.get_diagnostics()
 			bypassReason = state.skillsTabShield.bypassReason,
 		},
 		missingTreeFallbackShield = tree_fallback.get_diagnostics(),
+		tree10OverlayShield = type(TO) == "table" and type(TO.get_diagnostics) == "function" and TO.get_diagnostics() or nil,
 		keystoneRadiusShield = keystone_radius.get_diagnostics(),
 		timeLostOverlapShield = time_lost_overlap.get_diagnostics(),
 		engineWarnings = warnings,

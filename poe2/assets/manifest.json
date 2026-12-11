@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 22,
-    "data": 11,
-    "total": 33
+    "lua": 23,
+    "data": 12,
+    "total": 35
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -62,8 +62,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22486,
-      "sha256": "fbabc7e66af5ee9cb207483295bf63d3650d5c103182680fbc68966b4a71d2fc"
+      "bytes": 23190,
+      "sha256": "83e38e1d222170651ceab1a4a9eeb1106df06487d5c9564be8f20645d997b4de"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -82,13 +82,18 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 19488,
-      "sha256": "ced5d610be8266bd52495db98930296371b186c37dc8449c11d68bde6b817c5a"
+      "bytes": 19664,
+      "sha256": "a4e4122d7df4ccf69236ed29b69f6cdb382d1f12050f1028f8e3745985be9958"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
       "bytes": 11265,
       "sha256": "3b4b4fb4e2d33af7526a68a5f524242fb1c3bb0e36f0d035795271937862f5db"
+    },
+    {
+      "file": "lua/poe2_tree_1_0_overlay_shield.lua",
+      "bytes": 7142,
+      "sha256": "7f003b9340996cfa66d5cdf9808a1f6a4a767e944b302d55bb327d429d94662b"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",
@@ -174,6 +179,11 @@
       "file": "data/rune_instill_catalog.json.gz",
       "bytes": 62608,
       "sha256": "36b91270265b5ef31f47762e5254d3af9126d836f4b270e204b8e2b4f718c8d3"
+    },
+    {
+      "file": "data/tree_1_0.lua.gz",
+      "bytes": 263634,
+      "sha256": "f9df0e4945215fa7f30a877db8ef1752c469fa4fe33a21cfcfe7501005a0781c"
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",

@@ -15,6 +15,7 @@
     "fetch-snapshot": "node dist/src/fetch_trade2_snapshot.js",
     "check-drift": "node dist/src/check_drift.js",
     "regenerate": "node dist/src/cli.js",
+    "build-tree-1-0": "node dist/src/tree10/cli.js",
     "sync-assets-manifest": "node dist/src/assets/sync_manifest_cli.js",
     "sync": "node dist/src/cli.js sync",
     "verify": "node dist/src/cli.js verify",

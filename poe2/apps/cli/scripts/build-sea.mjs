@@ -94,13 +94,18 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
     name.toLowerCase().endsWith(".lua"),
   );
 
-  // 2. Data files: assets/data/*.{json,json.gz} + CHANGELOG.md -> <outDir>/assets/ssot/data/
+  // 2. Data files: assets/data/*.{json,json.gz,lua.gz} + CHANGELOG.md -> <outDir>/assets/ssot/data/
   const dataRel = typeof ssotCfg.data === "string" ? ssotCfg.data : "assets/data";
   const dataSrc = path.join(REPO_ROOT, ...dataRel.split("/"));
   const dataDest = path.join(ssotDist, "data");
   const dataFiles = copyFilteredDir(dataSrc, dataDest, ssotDist, (name) => {
     const low = name.toLowerCase();
-    return low.endsWith(".json") || low.endsWith(".json.gz") || name === "CHANGELOG.md";
+    return (
+      low.endsWith(".json") ||
+      low.endsWith(".json.gz") ||
+      low.endsWith(".lua.gz") ||
+      name === "CHANGELOG.md"
+    );
   });
 
   // 3. Trade2 metadata fixtures (including drifted_1_0/ subdir) -> <outDir>/assets/ssot/trade2_meta/

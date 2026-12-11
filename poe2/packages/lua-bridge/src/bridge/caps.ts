@@ -18,6 +18,10 @@ export interface EngineCaps {
   readonly deepAuditProbe?: boolean;
   /** `set_locale` can switch the engine's language. */
   readonly localeSwitch?: boolean;
+  /** The self-retiring 1.0 passive tree overlay is active. */
+  readonly tree10Overlay?: boolean;
+  /** Native upstream `TreeData/1_0/tree.lua` is present and the overlay retired. */
+  readonly tree10OverlayRetired?: boolean;
   readonly pobVersion?: string;
 }
 
@@ -28,6 +32,8 @@ const CAP_FLAGS = [
   "treeTopology",
   "deepAuditProbe",
   "localeSwitch",
+  "tree10Overlay",
+  "tree10OverlayRetired",
 ] as const;
 
 /** The known capabilities in a `version` reply's `caps` table; the rest are dropped. */

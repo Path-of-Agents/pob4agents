@@ -352,6 +352,24 @@ function PobToolsGame() return "poe2" end
 function PobToolsLogError(tag, msg) log_stderr("[" .. tostring(tag) .. "] " .. tostring(msg)) end
 
 local dkjson = require("dkjson")
+-- Install self-retiring PoE2 1.0 passive tree overlay before Launch.lua loads GameVersions & Data.
+do
+	local ov = load_ext("poe2_tree_1_0_overlay_shield.lua")
+	if type(ov) == "table" and type(ov.install_pre_launch) == "function" then
+		package.loaded.poe2_tree_1_0_overlay_shield = ov
+		local ok_ov, active_ov = pcall(ov.install_pre_launch)
+		if ok_ov then
+			local diag = type(ov.get_diagnostics) == "function" and ov.get_diagnostics() or nil
+			if active_ov == true then
+				CAPS.tree10Overlay = true
+			elseif type(diag) == "table" and diag.retired == true then
+				CAPS.tree10OverlayRetired = true
+			end
+		else
+			log_stderr("[poe2_tree_1_0_overlay_shield] " .. tostring(active_ov))
+		end
+	end
+end
 arg = {}
 dofile("Launch.lua")
 runCallback("OnInit")

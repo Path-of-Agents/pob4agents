@@ -2,9 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AppError, ENGINE_SUBDIR, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, POB2_ENV_KEYS } from "@pob4agents/core";
 import { locatePoe2Assets } from "./asset_locator.js";
-import { isRunningAsSea, resolveRealExecPath, toPosixPath } from "./paths.js";
+import { isRunningAsSea, resolveGameDir, resolveRealExecPath, toPosixPath } from "./paths.js";
+import { materializeTree10Overlay } from "./tree/overlay.js";
+
+export { resolveGameDir };
 
 export const POSIX_LUAJIT_COMMIT = "2460b3ff93a1c955de3d62cfc825de7d68dc272e" as const;
 export const POSIX_LUAUTF8_TAG = "0.1.6" as const;
@@ -65,18 +68,6 @@ function isDir(dirPath: string): boolean {
   } catch {
     return false;
   }
-}
-
-export function resolveGameDir(engineDir: string): string {
-  const eng = path.resolve(engineDir);
-  const sub = path.join(eng, ENGINE_SUBDIR);
-  if (isDir(sub)) {
-    return sub;
-  }
-  if (isFile(path.join(eng, "Launch.lua")) && isFile(path.join(eng, "GameVersions.lua"))) {
-    return eng;
-  }
-  return sub;
 }
 
 export function resolveDataRoot(
@@ -331,6 +322,18 @@ export function buildEngineLaunchSpec(options: EngineLaunchOptions): EngineLaunc
   childEnv.POB2_DATA_ROOT = dataRoot;
   childEnv.POB2_USER_PATH = userDir;
   childEnv.POB2_READONLY_GAME_DIR = "1";
+  const tree10Overlay = materializeTree10Overlay({
+    engineDir: eng,
+    runtimeDir: options.runtimeDir,
+    assetsDir: options.assetsDir,
+    execPath: options.execPath,
+    env,
+  });
+  if (tree10Overlay !== null) {
+    childEnv[POB2_ENV_KEYS.TREE_1_0_LUA_PATH] = tree10Overlay.filePath;
+  } else {
+    delete childEnv[POB2_ENV_KEYS.TREE_1_0_LUA_PATH];
+  }
   if (options.lang) {
     childEnv.POB2_LANG = options.lang;
     childEnv.POB_LANG = options.lang;
