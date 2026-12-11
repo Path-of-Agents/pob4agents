@@ -34,6 +34,7 @@ import {
 } from "./tree_format.js";
 import { formatJewelRadarTradeMarkdown, runJewelRadarTradeSearch } from "./tree_jewel_trade.js";
 import { parseIntCsv, parseOfflineGraphDoc } from "./tree_offline.js";
+import { formatTreePlanMarkdown } from "./tree_plan_format.js";
 
 async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(args, { strings: ["--target", "--slot"] }, "tree inspect");
@@ -47,6 +48,50 @@ async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
   return emitCommandOutput(ctx, res, formatTreeInspectMarkdown(res, resolveDisplayLang(ctx)));
+}
+
+async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
+  const parsed = parseSubFlags(
+    args,
+    {
+      strings: ["--target", "--slot", "--metric", "--max-points", "--limit", "--max-cluster"],
+    },
+    "tree plan",
+  );
+  const target = resolveTargetSlot(
+    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
+    ctx.env,
+  );
+  const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
+  const maxPoints = parseIntFlag(parsed.strings.get("--max-points"), "--max-points", {
+    min: 1,
+    max: 30,
+    fallback: 12,
+  });
+  const limit = parseIntFlag(parsed.strings.get("--limit"), "--limit", {
+    min: 1,
+    max: 30,
+    fallback: 8,
+  });
+  const maxClusterSize = parseIntFlag(parsed.strings.get("--max-cluster"), "--max-cluster", {
+    min: 1,
+    max: 24,
+    fallback: 14,
+  });
+  const res = await callDaemon(
+    "tree_optimize",
+    {
+      mode: "plan",
+      target,
+      metric,
+      maxPoints,
+      limit,
+      maxClusterSize,
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+    },
+    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
+  );
+  return emitCommandOutput(ctx, res, formatTreePlanMarkdown(res, metric, resolveDisplayLang(ctx)));
 }
 
 async function handleTreeRankWheels(
@@ -452,6 +497,8 @@ async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
   switch (first) {
     case "inspect":
       return handleTreeInspect(ctx, rest);
+    case "plan":
+      return handleTreePlan(ctx, rest);
     case "rank-wheels":
       return handleTreeRankWheels(ctx, rest);
     case "prune":
@@ -466,7 +513,7 @@ async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Unknown tree subcommand '${echoArg(first)}'. Expected one of: inspect, rank-wheels, prune, steiner, weapon-set, jewel-radar.`,
+        `Unknown tree subcommand '${echoArg(first)}'. Expected one of: inspect, plan, rank-wheels, prune, steiner, weapon-set, jewel-radar.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
   }
@@ -477,12 +524,19 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
     name: "tree",
     summary:
       "Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan 24-pt WS1/WS2, and run Special Jewel Radar.",
-    usage: "[inspect|rank-wheels|prune|steiner|weapon-set|jewel-radar] [options]",
+    usage: "[inspect|plan|rank-wheels|prune|steiner|weapon-set|jewel-radar] [options]",
     subcommands: [
       {
         name: "inspect",
         usage: "[--target main|compare]",
         summary: "Inspect allocated PoE2 passive tree nodes, overrides, and weapon-set state.",
+      },
+      {
+        name: "plan",
+        usage:
+          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8]",
+        summary:
+          "One-stop PoE2 tree planner: safe prune, distance-tiered global notables, wheel ROI & proxy jewel socket traffic light.",
       },
       {
         name: "rank-wheels",

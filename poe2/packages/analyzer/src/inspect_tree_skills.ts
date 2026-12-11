@@ -14,6 +14,7 @@ import type {
   BuildSetEntry,
   TreeSpecEntry,
 } from "@pob4agents/schema";
+import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { normalizeBuildSetEntries, normalizeTreeSpecEntries } from "./build_sets.js";
 import { resolveActiveSkillDetails } from "./inspect_active_skills.js";
 import {
@@ -22,6 +23,7 @@ import {
   resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
+import { resolveTreeHealthHints } from "./tree/health_hints.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -61,6 +63,7 @@ export interface InspectTreeOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly treeLuaText?: string | undefined;
   readonly passivesZh?: ReadonlyMap<string, string> | undefined;
+  readonly graphOverride?: TreeGraph | undefined;
 }
 
 export interface AllocatedTreeResult extends VersionStampMeta {
@@ -80,6 +83,7 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly weaponSetState: Readonly<Record<string, unknown>>;
   readonly activeSpecId: number | null;
   readonly specs: readonly TreeSpecEntry[];
+  readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
 export async function inspectSkillGroups(
@@ -234,6 +238,16 @@ export async function inspectAllocatedTree(
           classLocale,
         )
       : readStringOr(info, "ascendClassNameZh").trim() || undefined;
+  const points = cleanPointsRecord(info.points);
+  const treeHealthHints = resolveTreeHealthHints({
+    treeState: state,
+    allocatedNodes,
+    points,
+    engineDir: options.engineDir ?? worker.engineDir,
+    treeVersion: readStringOr(info, "treeVersion") || undefined,
+    treeLuaText: options.treeLuaText,
+    graphOverride: options.graphOverride,
+  });
   return attachVersionStamp(
     {
       ok: true as const,
@@ -243,7 +257,7 @@ export async function inspectAllocatedTree(
       ...(classNameZh !== undefined ? { classNameZh } : {}),
       ascendClassName,
       ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
-      points: cleanPointsRecord(info.points),
+      points,
       allocatedCount: allocatedNodes.length,
       allocatedNodes,
       ascendancyNotables,
@@ -252,6 +266,7 @@ export async function inspectAllocatedTree(
       weaponSetState: ws,
       activeSpecId,
       specs,
+      ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
     },
     workerStampOptions(worker, info),
   );

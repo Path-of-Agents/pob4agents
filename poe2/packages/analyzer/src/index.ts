@@ -263,3 +263,16 @@ export {
   scanSpecialJewelRadar,
 } from "./jewel/radar.js";
 export { topologyToTreeGraph } from "./jewel/solver_graph.js";
+export { buildTreePlan, rankTreeWheelsLive } from "./tree/plan.js";
+export type {
+  GlobalPassiveTierItem,
+  LiveRankWheelsOptions,
+  LiveRankWheelsResult,
+  TreePlanGlobalSection,
+  TreePlanMetric,
+  TreePlanOptions,
+  TreePlanPruneSection,
+  TreePlanResult,
+  TreePlanSocketsSection,
+  TreePlanWheelsSection,
+} from "./tree/plan_types.js";

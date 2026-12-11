@@ -153,6 +153,12 @@ export function formatTreeInspectMarkdown(
   };
   renderNotableGroup("Ascendancy Notables", res.ascendancyNotables);
   renderNotableGroup("Keystones", res.keystones);
+  if (isRecord(res.treeHealthHints) && res.treeHealthHints.hasIssues === true) {
+    const hintLines = readStringArray(res.treeHealthHints, "summaryLines");
+    for (const hl of hintLines.slice(0, 2)) {
+      lines.push(hl);
+    }
+  }
   return lines.join("\n");
 }
 
@@ -183,9 +189,16 @@ export function formatTreeRankWheelsMarkdown(
       const gain = readNumberOr(wheel, "totalMetricGain", 0);
       const gpp = readNumberOr(wheel, "gainPerPoint", 0);
       const rowMetric = readStringOr(wheel, "metricName").trim() || metric;
-      lines.push(
-        `- #${i + 1} ${label}${idTag}: ${formatSignedMetric(gain)} ${rowMetric} | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}/pt`,
-      );
+      const bonusTag = isRecord(wheel.postNotableSocketBonus)
+        ? ` ${readStringOr(wheel.postNotableSocketBonus, "tag").trim()}`
+        : "";
+      const dpsPct = readOptionalNumber(wheel, "dpsPct");
+      const ehpPct = readOptionalNumber(wheel, "ehpPct");
+      const detail =
+        dpsPct !== undefined && ehpPct !== undefined
+          ? `DPS ${formatSignedMetric(dpsPct)}% | EHP ${formatSignedMetric(ehpPct)}% | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}%/pt`
+          : `${formatSignedMetric(gain)} ${rowMetric} | ${pts} pt${pts === 1 ? "" : "s"} | ${formatCompactMetric(gpp)}/pt`;
+      lines.push(`- #${i + 1} ${label}${idTag}${bonusTag}: ${detail}`);
     }
     if (wheels.length > MAX_RANK_WHEELS_MD_ROWS) {
       lines.push(

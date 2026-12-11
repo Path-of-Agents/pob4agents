@@ -2,6 +2,7 @@
 import {
   type BridgeTransport,
   GAME_ID,
+  isRecord,
   readBooleanOr,
   readOptionalString,
   readStringOr,
@@ -23,9 +24,11 @@ import type {
   ResistanceAudit,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
+import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
 import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
+import { resolveTreeHealthHints } from "../tree/health_hints.js";
 import {
   attachVersionStamp,
   inferPatchFromTreeVersion,
@@ -99,6 +102,8 @@ export interface DeepAuditOptions {
   readonly charLevel?: number | undefined;
   readonly notesText?: string | undefined;
   readonly target?: string | undefined;
+  readonly treePoints?: Readonly<Record<string, unknown>> | undefined;
+  readonly treeGraphOverride?: TreeGraph | undefined;
 }
 
 export interface DeepAuditResult extends VersionStampMeta {
@@ -133,6 +138,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly engineDiagnostics: EngineDiagnostics;
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings: readonly string[];
+  readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
 export interface DiagnoseOptions extends DeepAuditOptions {
@@ -169,6 +175,7 @@ export interface DiagnoseResult extends VersionStampMeta {
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings?: readonly string[] | undefined;
   readonly nodePower?: Readonly<Record<string, unknown>> | undefined;
+  readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
 async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
@@ -267,6 +274,27 @@ async function fetchNotesAndCharLevel(
     }
   }
   return { notesText, charLevel };
+}
+
+function resolveAuditTreeHealthHints(
+  treePayload: Readonly<Record<string, unknown>>,
+  probe: Readonly<Record<string, unknown>>,
+  worker: AnalyzerWorker,
+  options: DeepAuditOptions,
+): TreeHealthHints {
+  const allocatedNodes = Array.isArray(treePayload.allocatedNodes)
+    ? treePayload.allocatedNodes
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+        .map((n) => Math.trunc(n))
+    : [];
+  return resolveTreeHealthHints({
+    treeState: treePayload,
+    allocatedNodes,
+    points: options.treePoints,
+    engineDir: options.engineDir ?? worker.engineDir,
+    treeVersion: readStringOr(probe, "treeVersion") || undefined,
+    graphOverride: options.treeGraphOverride,
+  });
 }
 
 export async function runDeepAudit(
@@ -417,6 +445,8 @@ export async function runDeepAudit(
     warnings.push(incursionLimbs.lostOnDeathWarning);
   }
 
+  const treeHealthHints = resolveAuditTreeHealthHints(treePayload, probe, worker, options);
+
   const basePayload = {
     ok: true as const,
     game: GAME_ID,
@@ -449,6 +479,7 @@ export async function runDeepAudit(
     engineDiagnostics: diag,
     findings,
     warnings,
+    ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
   };
 
   return attachVersionStamp(basePayload, {
@@ -465,10 +496,12 @@ export async function diagnoseBuild(
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const rawSummary = await buildSummary(worker, { full });
   const notes = await fetchCleanNotesData(worker);
+  const rawPoints = rawSummary.build.points;
   const audit = await runDeepAudit(worker, {
     ...options,
     charLevel: options.charLevel ?? rawSummary.build.level,
     notesText: options.notesText ?? notes.text,
+    ...(isRecord(rawPoints) ? { treePoints: rawPoints } : {}),
   });
   const summary = annotateWs2MetAttributeWarnings(rawSummary, audit.weaponSetSwapAudit);
   const diagWarnings = [...audit.warnings];
@@ -556,6 +589,7 @@ export async function diagnoseBuild(
       findings: audit.findings,
       ...(diagWarnings.length > 0 ? { warnings: diagWarnings } : {}),
       ...(nodePower !== undefined ? { nodePower } : {}),
+      ...(audit.treeHealthHints?.hasIssues ? { treeHealthHints: audit.treeHealthHints } : {}),
     },
     {
       pob2Version: audit.pob2Version,
