@@ -4,6 +4,7 @@
  * for `ModPoolEngine`. Pure isomorphic module (0 node:* imports).
  */
 
+import { getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
   blockedFamiliesOf,
   cloneCraftingState,
@@ -19,7 +20,7 @@ import {
   lowestConfidence,
   MARK_OF_ABYSS_MOD_ID,
 } from "../rules/state_helpers.js";
-import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
+import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
 import type {
   AffixSide,
   CraftingState,
@@ -274,6 +275,8 @@ function evalCraftedLever(
     if (forced.families.some((f) => blocked.has(f))) continue;
     if (targetIds.has(forced.modId) || forced.modId === MARK_OF_ABYSS_MOD_ID) validHits += 1;
   }
+  const note10 = getCraft10LeverNote(lever.name, state.base.poe2dbSlug);
+  const noteSuffix = note10 !== null ? ` | ${note10}` : "";
   return {
     lever,
     omens,
@@ -283,7 +286,7 @@ function evalCraftedLever(
     targetWeight: validHits,
     matchingTiers: validHits > 0 ? [forced] : [],
     weightConfidence: "exact_deterministic",
-    notes: `Removes 1 (${sideCon ?? "any"}) + forces ${forced.statText}`,
+    notes: `Removes 1 (${sideCon ?? "any"}) + forces ${forced.statText}${noteSuffix}`,
     whittling: null,
   };
 }
@@ -502,12 +505,31 @@ export function evaluateActionImpl(
     return evalCraftedLever(eng, state, lever, omenEntries, targetModIds, prot, p.sideConstraint);
   }
   if (lever.name === "Fracturing Orb") {
-    const minMods = CRAFT_VERSION_RULES.singleItemModCaps.fractureMinMods;
-    if (state.rarity !== "RARE" || state.mods.length < minMods || hasFracturedMod(state)) {
-      return zeroEval(lever, omenEntries, `Requires unfractured Rare item with >= ${minMods} mods`);
+    const minMods = CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
+    if (state.rarity !== "RARE" || hasFracturedMod(state)) {
+      return zeroEval(
+        lever,
+        omenEntries,
+        `Requires unfractured Rare item with >= ${minMods} fracturable mods (Desecrated mods cannot be fractured)`,
+      );
     }
-    const k = state.mods.length;
-    const hitsN = state.mods.filter((m) => targetModIds.has(m.modId)).length;
+    const fracturable = state.mods.filter((m) => isModFracturable(m));
+    if (fracturable.length < minMods) {
+      const excludedDesecrated = state.mods.filter((m) => m.isDesecrated).length;
+      const desNote =
+        excludedDesecrated > 0
+          ? `; ${excludedDesecrated} Desecrated mod(s) excluded (cannot be fractured in PoE2 1.0)`
+          : "";
+      return zeroEval(
+        lever,
+        omenEntries,
+        `Requires >= ${minMods} fracturable mods (found ${fracturable.length}${desNote})`,
+      );
+    }
+    const k = fracturable.length;
+    const hitsN = fracturable.filter((m) => targetModIds.has(m.modId)).length;
+    const excludedDesecrated = state.mods.length - k;
+    const desSuffix = excludedDesecrated > 0 ? ` (${excludedDesecrated} Desecrated excluded)` : "";
     return {
       lever,
       omens: omenEntries,
@@ -517,7 +539,7 @@ export function evaluateActionImpl(
       targetWeight: hitsN,
       matchingTiers: [],
       weightConfidence: "exact_deterministic",
-      notes: `1/${k} fracture lock`,
+      notes: `1/${k} fracture lock${desSuffix}`,
       whittling: null,
     };
   }
@@ -565,6 +587,11 @@ export function evaluateActionImpl(
       notes: "4-mod Rare opener",
       whittling: null,
     };
+  }
+  if (lever.category === "flux") {
+    const fluxNote =
+      getCraft10LeverNote(lever.name) ?? "Elemental Flux is not modeled in the offline weight pool";
+    return zeroEval(lever, omenEntries, fluxNote, "unmeasured");
   }
   return zeroEval(lever, omenEntries, "Unsupported action", "unmeasured");
 }

@@ -32,6 +32,8 @@ interface MockFixtureOptions {
   readonly baseColdTotal?: number | undefined;
   readonly baseLightTotal: number;
   readonly initialCode: string;
+  readonly withRadiusJewel?: boolean | undefined;
+  readonly runtimeMaxJewelRadius?: number | undefined;
 }
 
 function computeMockLiveStats(params: {
@@ -107,6 +109,83 @@ function computeMockLiveStats(params: {
   };
 }
 
+function buildMockTreeTopology(maxJewelRadius: number): Record<string, unknown> {
+  return {
+    game: "poe2",
+    treeVersion: "1_0",
+    nodeCount: 1,
+    nodes: [
+      {
+        id: 5000,
+        name: "Jewel Socket",
+        type: "Socket",
+        x: 0,
+        y: 0,
+        isJewelSocket: true,
+        isKeystone: false,
+        isNotable: false,
+        isClassStart: false,
+        isAscendancyStart: false,
+        isAscendancy: false,
+        group: 1,
+        stats: [],
+        neighbors: [],
+      },
+    ],
+    jewelRadii: [
+      {
+        index: 1,
+        label: "Small",
+        inner: 0,
+        outer: maxJewelRadius,
+        effectiveInner: 0,
+        effectiveOuter: maxJewelRadius,
+      },
+    ],
+    maxJewelRadius,
+  };
+}
+
+function buildMockItemsListing(
+  charmActive: boolean,
+  withRadiusJewel: boolean,
+): Record<string, unknown> {
+  return {
+    items: [
+      {
+        id: 1,
+        name: "Test Armour",
+        baseName: "Brigandine",
+        type: "Body Armour",
+        rarity: "RARE",
+      },
+      {
+        id: 2,
+        name: "Ruby Charm",
+        baseName: "Ruby Charm",
+        type: "Charm",
+        rarity: "MAGIC",
+      },
+      ...(withRadiusJewel
+        ? [
+            {
+              id: 3,
+              name: "Time-Lost Emerald",
+              baseName: "Time-Lost Emerald",
+              type: "Jewel",
+              rarity: "RARE",
+            },
+          ]
+        : []),
+    ],
+    slots: [
+      { name: "Body Armour", selItemId: 1 },
+      { name: "Charm 1", selItemId: 2, active: charmActive },
+      ...(withRadiusJewel ? [{ name: "Jewel 5000", selItemId: 3, nodeId: 5000 }] : []),
+    ],
+  };
+}
+
 function createStatefulMockWorker(opts: MockFixtureOptions) {
   const slotHistory = createInMemorySlotHistory("main", opts.initialCode);
   let charmActive = true;
@@ -171,7 +250,10 @@ function createStatefulMockWorker(opts: MockFixtureOptions) {
     isAlive: () => true,
     getGeneration: () => 1,
     getRequestCount: () => requestCount,
-    getCaps: () => ({ cowSnapshot: true }),
+    getCaps: () => ({
+      cowSnapshot: true,
+      ...(opts.runtimeMaxJewelRadius !== undefined ? { treeTopology: true } : {}),
+    }),
     async call(
       method: string,
       params: Readonly<Record<string, unknown>> = {},
@@ -179,37 +261,22 @@ function createStatefulMockWorker(opts: MockFixtureOptions) {
       requestCount += 1;
       switch (method) {
         case "get_build_info":
-          return { level: 88, ascendClassName: "Witchhunter" };
+          return { level: 88, ascendClassName: "Witchhunter", treeVersion: "1_0" };
+        case "get_tree_topology":
+          return opts.runtimeMaxJewelRadius !== undefined
+            ? buildMockTreeTopology(opts.runtimeMaxJewelRadius)
+            : {};
         case "list_items":
-          return {
-            items: [
-              {
-                id: 1,
-                name: "Test Armour",
-                baseName: "Brigandine",
-                type: "Body Armour",
-                rarity: "RARE",
-              },
-              {
-                id: 2,
-                name: "Ruby Charm",
-                baseName: "Ruby Charm",
-                type: "Charm",
-                rarity: "MAGIC",
-              },
-            ],
-            slots: [
-              { name: "Body Armour", selItemId: 1 },
-              { name: "Charm 1", selItemId: 2, active: charmActive },
-            ],
-          };
+          return buildMockItemsListing(charmActive, opts.withRadiusJewel === true);
         case "item_raw":
-          return params.id === 1
-            ? { raw: currentBodyRaw }
-            : { raw: "Rarity: MAGIC\nRuby Charm\nImplicits: 0" };
+          if (params.id === 1) return { raw: currentBodyRaw };
+          if (params.id === 3) {
+            return { raw: "Rarity: RARE\nTime-Lost Emerald\nRadius: Large\nImplicits: 0" };
+          }
+          return { raw: "Rarity: MAGIC\nRuby Charm\nImplicits: 0" };
         case "get_tree_state":
           return {
-            allocatedNodes: [1001, 1002, 1003],
+            allocatedNodes: opts.withRadiusJewel ? [1001, 1002, 1003, 5000] : [1001, 1002, 1003],
             overrides: Object.fromEntries([...nodeAttrs.entries()].map(([k, v]) => [String(k), v])),
           };
         case "tree_data":
@@ -217,7 +284,8 @@ function createStatefulMockWorker(opts: MockFixtureOptions) {
             nodes: {
               "1001": { attribute: true, x: 100, y: 100 },
               "1002": { attribute: true, x: 200, y: 200 },
-              "1003": { attribute: true, x: 300, y: 300 },
+              "1003": { attribute: true, x: 1900, y: 0 },
+              ...(opts.withRadiusJewel ? { "5000": { x: 0, y: 0 } } : {}),
             },
           };
         case "get_weapon_set_state":
@@ -382,5 +450,46 @@ describe("runLiveFixGaps live baseline, afterVerified measurement, and --apply c
     assert.equal(mock.slotHistory.getRevision(), 0);
     assert.equal(mock.getState().recordedSwaps.length, 0);
     assert.ok(report.warnings.some((w) => w.includes("left unchanged")));
+  });
+
+  it("links fix-gaps attribute protection radius dynamically to runtime maxJewelRadius", async () => {
+    const catalog = loadRealCatalog();
+    // Attribute nodes are at distances ~141 (1001), ~283 (1002), and 1900 (1003) from jewel socket 5000 at (0,0).
+    // With runtime maxJewelRadius = 2100 (> old hardcoded 1600), all 3 nodes are protected -> 0 swaps.
+    const wideMock = createStatefulMockWorker({
+      baseInt: 84,
+      reqInt: 120,
+      baseLightTotal: 105,
+      baseColdTotal: 110,
+      initialCode: "WIDE_RADIUS_BUILD",
+      withRadiusJewel: true,
+      runtimeMaxJewelRadius: 2100,
+    });
+    const wideReport = await runLiveFixGaps(wideMock.worker, catalog, {
+      overcapTarget: 0,
+      chaosTarget: 0,
+      apply: false,
+    });
+    assert.equal(wideReport.stage1.swaps.length, 0);
+
+    // With runtime maxJewelRadius = 1000 (< 1900), node 1003 becomes swappable while 1001 & 1002 stay protected.
+    const narrowMock = createStatefulMockWorker({
+      baseInt: 84,
+      reqInt: 120,
+      baseLightTotal: 105,
+      baseColdTotal: 110,
+      initialCode: "NARROW_RADIUS_BUILD",
+      withRadiusJewel: true,
+      runtimeMaxJewelRadius: 1000,
+    });
+    const narrowReport = await runLiveFixGaps(narrowMock.worker, catalog, {
+      overcapTarget: 0,
+      chaosTarget: 0,
+      apply: false,
+    });
+    assert.deepEqual(
+      narrowReport.stage1.swaps.map((s) => s.nodeId),
+      [1003],
+    );
   });
 });

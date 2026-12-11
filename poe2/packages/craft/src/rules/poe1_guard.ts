@@ -293,16 +293,16 @@ function buildOmenAndBoneLevers(): LeverEntry[] {
       description: "0.5.5 Vaal Temple catalyst infuser for jewellery quality crafting.",
     }),
     makeLever("blazing_flux", "Blazing Flux", "flux", true, "rare", {
-      description: "0.5.5.5 Fire-aligned crafting flux.",
+      description: `Fire-aligned crafting flux. ${CRAFT_VERSION_RULES.patch10Notes.elementalFluxes}`,
     }),
     makeLever("chilling_flux", "Chilling Flux", "flux", true, "rare", {
-      description: "0.5.5.5 Cold-aligned crafting flux.",
+      description: `Cold-aligned crafting flux. ${CRAFT_VERSION_RULES.patch10Notes.elementalFluxes}`,
     }),
     makeLever("crackling_flux", "Crackling Flux", "flux", true, "rare", {
-      description: "0.5.5.5 Lightning-aligned crafting flux.",
+      description: `Lightning-aligned crafting flux. ${CRAFT_VERSION_RULES.patch10Notes.elementalFluxes}`,
     }),
     makeLever("void_flux", "Void Flux", "flux", true, "rare", {
-      description: "0.5.5.5 Chaos/Void-aligned crafting flux.",
+      description: `Chaos/Void-aligned crafting flux. ${CRAFT_VERSION_RULES.patch10Notes.elementalFluxes}`,
     }),
     ...Object.values(CRAFT_VERSION_RULES.disabledLegacyCurrencies)
       .filter((entry) => entry.removedInPatch.startsWith("removed_"))

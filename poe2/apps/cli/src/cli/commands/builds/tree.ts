@@ -510,9 +510,21 @@ async function handleTreeJewelRadar(
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
   const cands = Array.isArray(res.candidates) ? res.candidates : [];
+  const hotspots = Array.isArray(res.overlapHotspots)
+    ? res.overlapHotspots.filter((h): h is Record<string, unknown> => isRecord(h))
+    : [];
+  const hotspotSummary = hotspots
+    .map((h) => {
+      const socks = Array.isArray(h.socketNodeIds) ? h.socketNodeIds.join("+") : "";
+      return `${readNumberOr(h, "overlapCount", 0)}x[${socks}](notables=${readNumberOr(h, "allocatedNotableCount", 0)})`;
+    })
+    .join("; ");
   const mdLines = [
     `### PoE2 Dynamic Special Jewel Radar (sockets=${readNumberOr(res, "discoveredSocketCount", 0)}, source=${readStringOr(res, "topologySource", "bridge_runtime")})`,
     `- Candidates: ${cands.length} (Stage 2 evaluated: ${readNumberOr(res, "stage2EvaluatedCount", 0)})`,
+    ...(hotspotSummary.length > 0
+      ? [`- Overlap hotspots (Top ${hotspots.length}): ${hotspotSummary}`]
+      : []),
     `- ${readStringOr(res, "r01Disclosure", "")}`,
   ];
 

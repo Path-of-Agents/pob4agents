@@ -142,6 +142,10 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
     const stamp10 = buildVersionStamp({ pob2Version: "0.24.0", treeVersion: "1_0" });
     assert.equal(stamp10.patchMismatch, true);
     assert.equal(stamp10.reviewFlag, "[待复核]");
+    assert.equal(
+      stamp10.reviewReason,
+      "PoE2 1.0 passive tree active (GGG 1.0.0 overlay); 1.0 gems, items, and ~15.8% new passive ModParser lines await post-launch game data unpack (poe2-v0.2.0).",
+    );
   });
 
   it("detects #36 L2 unparsed mods, L3 dirty varCtrl:IsShown() config, 7 padding-EHP supports, quest rewards & Lineage limit-1 conflicts", () => {

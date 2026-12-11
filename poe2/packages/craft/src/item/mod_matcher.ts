@@ -181,13 +181,95 @@ export function buildUnresolvedModWarning(params: {
     return {
       code: "NOT_IN_BASE_POOL",
       severity: "warning",
-      message: `[not-in-base-pool] 词缀不在 \`${baseSlug}\` 的 0.5.5 常规做装词缀池中（若为专属/限定词缀，PoB2 仍正常参与计算，仅不可通过常规做装词缀池洗出）: ${cleanMod}`,
+      message: `[not-in-base-pool] 词缀不在 \`${baseSlug}\` 当前常规做装词缀池中（若为专属/限定词缀，PoB2 仍正常参与计算，仅不可通过常规做装词缀池洗出）: ${cleanMod}`,
       details: { isUniqueExclusive: false, pob2Calculated: true, baseSlug },
     };
   }
   return {
     code: "UNRECOGNIZED_MOD",
     severity: "warning",
-    message: `[unrecognized] 未能从 0.5.5 词缀池精确匹配（保留原文）: ${cleanMod}`,
+    message: `[unrecognized] 未能从当前做装词缀池精确匹配（保留原文）: ${cleanMod}`,
   };
+}
+
+export interface ItemRuneSocketState {
+  readonly runeSocketCount: number;
+  readonly existingRunes: readonly string[];
+  readonly socketBoundRunes: readonly string[];
+  readonly replaceableRuneSockets: number | null;
+}
+
+export function extractItemRuneSockets(
+  rawText: string,
+  socketBoundRuneNames?: ReadonlySet<string>,
+): ItemRuneSocketState {
+  let runeSocketCount = 0;
+  const existingRunes: string[] = [];
+  for (const line of rawText.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith("implicits:") && /^\d+$/.test(trimmed.slice("implicits:".length).trim())) {
+      break;
+    }
+    if (lower.startsWith("sockets:")) {
+      runeSocketCount = trimmed
+        .slice("sockets:".length)
+        .trim()
+        .split(/[\s-]+/)
+        .filter((t) => t.trim().toUpperCase() === "S").length;
+    } else if (lower.startsWith("rune:")) {
+      const rname = trimmed.slice("rune:".length).trim();
+      if (rname.length > 0 && rname.toLowerCase() !== "none") existingRunes.push(rname);
+    }
+  }
+  const effectiveSockets = runeSocketCount > 0 ? runeSocketCount : existingRunes.length;
+  const boundLower = new Set<string>(
+    socketBoundRuneNames ? [...socketBoundRuneNames].map((nm) => nm.trim().toLowerCase()) : [],
+  );
+  const socketBoundRunes = existingRunes.filter((r) => boundLower.has(r.toLowerCase()));
+  return {
+    runeSocketCount: effectiveSockets,
+    existingRunes,
+    socketBoundRunes,
+    replaceableRuneSockets:
+      effectiveSockets > 0 ? Math.max(0, effectiveSockets - socketBoundRunes.length) : null,
+  };
+}
+
+export function appendRuneAndCorruptionWarnings(
+  runeState: ItemRuneSocketState,
+  corrupted: boolean,
+  sanctified: boolean,
+  warnings: string[],
+  structuredWarnings: CraftStructuredWarning[],
+): void {
+  if (runeState.socketBoundRunes.length > 0) {
+    const lockedCount = runeState.socketBoundRunes.length;
+    const replaceable = runeState.replaceableRuneSockets ?? 0;
+    const msg =
+      replaceable === 0
+        ? `检测到插槽绑定符文（isSocketBound=true，插槽绑定、不可覆盖）：${runeState.socketBoundRunes.join("、")}；当前 ${runeState.runeSocketCount} 孔已全部锁死（0 个可替换插槽）。`
+        : `检测到插槽绑定符文（isSocketBound=true，插槽绑定、不可覆盖）：${runeState.socketBoundRunes.join("、")}（已锁 ${lockedCount}/${runeState.runeSocketCount} 孔，剩余 ${replaceable} 个未锁定插槽可替换普通符文/灵核）。`;
+    warnings.push(msg);
+    structuredWarnings.push({
+      code: "SOCKET_BOUND_RUNE",
+      severity: "warning",
+      message: msg,
+      details: {
+        socketBoundRunes: runeState.socketBoundRunes,
+        runeSocketCount: runeState.runeSocketCount,
+        replaceableRuneSockets: replaceable,
+      },
+    });
+  }
+  if (corrupted || sanctified) {
+    const msg =
+      runeState.socketBoundRunes.length > 0 && (runeState.replaceableRuneSockets ?? 0) === 0
+        ? "物品已腐化或神圣化，制作通货已锁定；且全部符文插槽已被绑定型符文（插槽绑定、不可覆盖）锁死。"
+        : runeState.socketBoundRunes.length > 0
+          ? "物品已腐化或神圣化，制作通货已锁定（未锁定的插槽仍可覆盖普通非绑定符文/灵核；绑定型符文插槽绑定、不可覆盖）。"
+          : "物品已腐化或神圣化，制作通货已锁定（普通非绑定符文/灵核仍可覆盖插槽；isSocketBound 绑定型符文插槽绑定、不可覆盖）。";
+    warnings.push(msg);
+    structuredWarnings.push({ code: "CORRUPTED_OR_SANCTIFIED", severity: "info", message: msg });
+  }
 }

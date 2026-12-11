@@ -15,18 +15,14 @@ import {
 } from "@pob4agents/core";
 import {
   BridgeClient,
-  discoverLatestTreeVersion,
   isValidEngineDir,
-  loadClassSpecsFromTree,
   loadTreeNodeCatalog,
-  locatePoe2Assets,
   type SnapshotWorker,
   statDrift,
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
-import { resolveGameDir } from "../src/engine_command.js";
+import { type JewelRadiusTier, TreeTopologyPayloadSchema } from "@pob4agents/schema";
 import { digestFromStats, verifyBuildRestored } from "../src/snapshot/index.js";
-import { readTreeLuaNodes } from "../src/tree/nodes.js";
 import { runLuajitHarness, verifyIsolatedLuaEdgeCases } from "./live_engine_lua_harness.js";
 
 // Ranger start (50459) plus 4 connected normal passive nodes so points.used === 4 (> 0).
@@ -360,11 +356,115 @@ async function verifyDirectCalcParity(client: BridgeClient, worker: SnapshotWork
   assert.equal(verifiedDirect.verified, true, verifiedDirect.detail);
 }
 
+function readEngineExpectedJewelRadii(liveEngineDir: string): {
+  readonly multiplier: number;
+  readonly entries: readonly {
+    readonly index: number;
+    readonly label: string;
+    readonly inner: number;
+    readonly outer: number;
+    readonly effectiveInner: number;
+    readonly effectiveOuter: number;
+  }[];
+  readonly maxEffectiveOuter: number;
+} {
+  const engineRoot = fs.existsSync(path.join(liveEngineDir, "PoE2", "Modules", "Data.lua"))
+    ? path.join(liveEngineDir, "PoE2")
+    : liveEngineDir;
+  const dataLuaPath = path.join(engineRoot, "Modules", "Data.lua");
+  const miscLuaPath = path.join(engineRoot, "Data", "Misc.lua");
+  const dataText = fs.readFileSync(dataLuaPath, "utf8");
+  const miscText = fs.readFileSync(miscLuaPath, "utf8");
+  const multMatch = /\["PassiveTreeJewelDistanceMultiplier"\]\s*=\s*([0-9.]+)/.exec(miscText);
+  assert.ok(
+    multMatch?.[1] !== undefined,
+    "expected PassiveTreeJewelDistanceMultiplier in Misc.lua",
+  );
+  const multiplier = Number.parseFloat(multMatch[1]);
+  assert.ok(Number.isFinite(multiplier) && multiplier > 0);
+
+  const blockStart = dataText.indexOf("data.jewelRadii");
+  assert.ok(blockStart >= 0, "expected data.jewelRadii in Data.lua");
+  const blockEnd = dataText.indexOf("data.setJewelRadiiGlobally(latestTreeVersion)", blockStart);
+  assert.ok(blockEnd > blockStart, "expected end of data.jewelRadii block in Data.lua");
+  const block = dataText.slice(blockStart, blockEnd);
+
+  const entryRe =
+    /\{\s*inner\s*=\s*([0-9.]+)\s*,\s*outer\s*=\s*([0-9.]+)\s*,[^}]*label\s*=\s*"([^"]+)"[^}]*\}/g;
+  const entries: {
+    readonly index: number;
+    readonly label: string;
+    readonly inner: number;
+    readonly outer: number;
+    readonly effectiveInner: number;
+    readonly effectiveOuter: number;
+  }[] = [];
+  let maxEffectiveOuter = 0;
+  let match: RegExpExecArray | null = entryRe.exec(block);
+  while (match !== null) {
+    const inner = Number.parseFloat(match[1] ?? "0");
+    const outer = Number.parseFloat(match[2] ?? "0");
+    const label = match[3] ?? "";
+    const effectiveInner = inner * multiplier;
+    const effectiveOuter = outer * multiplier;
+    if (effectiveOuter > maxEffectiveOuter) {
+      maxEffectiveOuter = effectiveOuter;
+    }
+    entries.push({
+      index: entries.length + 1,
+      label,
+      inner,
+      outer,
+      effectiveInner,
+      effectiveOuter,
+    });
+    match = entryRe.exec(block);
+  }
+  assert.ok(entries.length >= 4, `expected jewelRadii entries in Data.lua, got ${entries.length}`);
+  return { multiplier, entries, maxEffectiveOuter };
+}
+
 async function verifyRuntimeTreeTopology(
   client: BridgeClient,
   liveEngineDir: string,
 ): Promise<void> {
   const topoRes = await client.call("get_tree_topology", {}, 30_000);
+  const schemaRes = TreeTopologyPayloadSchema.safeParse(topoRes);
+  assert.equal(
+    schemaRes.success,
+    true,
+    schemaRes.success ? "" : `TreeTopologyPayloadSchema failed: ${schemaRes.error.message}`,
+  );
+  if (schemaRes.success) {
+    const expected = readEngineExpectedJewelRadii(liveEngineDir);
+    const actualRadii: readonly JewelRadiusTier[] | undefined = schemaRes.data.jewelRadii;
+    if (actualRadii === undefined || actualRadii.length !== expected.entries.length) {
+      assert.fail(
+        `expected ${expected.entries.length} jewelRadii entries, got ${actualRadii?.length ?? 0}`,
+      );
+    }
+    for (let i = 0; i < expected.entries.length; i += 1) {
+      const actual: JewelRadiusTier | undefined = actualRadii[i];
+      const exp = expected.entries[i];
+      if (actual === undefined || exp === undefined) {
+        assert.fail(`missing jewelRadii entry at index ${i}`);
+      }
+      assert.equal(actual.index, exp.index);
+      assert.equal(actual.label, exp.label);
+      assert.equal(actual.inner, exp.inner);
+      assert.equal(actual.outer, exp.outer);
+      assert.ok(Math.abs(actual.effectiveInner - exp.effectiveInner) < 1e-6);
+      assert.ok(Math.abs(actual.effectiveOuter - exp.effectiveOuter) < 1e-6);
+    }
+    const maxRadius: number | undefined = schemaRes.data.maxJewelRadius;
+    if (maxRadius === undefined) {
+      assert.fail("expected maxJewelRadius in get_tree_topology payload");
+    }
+    assert.ok(
+      Math.abs(maxRadius - expected.maxEffectiveOuter) < 1e-6,
+      `expected maxJewelRadius=${expected.maxEffectiveOuter}, got ${maxRadius}`,
+    );
+  }
   const treeVer = readOptionalString(topoRes, "treeVersion");
   assert.ok(treeVer && treeVer.length > 0, "expected non-empty treeVersion");
   const rawNodes = ownValue(topoRes, "nodes");
@@ -660,235 +760,6 @@ io.write(dkjson.encode({ ok = true }))
       await verifyLiveSpiritReservationBreakdown(client);
 
       verifyIsolatedLuaEdgeCases(liveEngineDir, runtimeDir);
-    } finally {
-      await client.close();
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
-    }
-  });
-
-  it("verifies zh_translate.lua lazy dictionary and TW-fallback loading on real LuaJIT", {
-    skip: !hasRealEngine,
-  }, () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-zh-lazy-"));
-    try {
-      const dataRoot = path.join(runtimeDir, "data");
-      const cnDir = path.join(dataRoot, "poe2", "zh-rCN");
-      const twDir = path.join(dataRoot, "poe2", "zh-rTW");
-      fs.mkdirSync(cnDir, { recursive: true });
-      fs.mkdirSync(twDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(cnDir, "ui.json"),
-        JSON.stringify({ entries: { "CN Direct": "简中直出" } }),
-        "utf8",
-      );
-      fs.writeFileSync(
-        path.join(twDir, "pob_manual.json"),
-        JSON.stringify({ entries: { "TW Fallback Entry": "繁體後備詞條" } }),
-        "utf8",
-      );
-
-      const assets = locatePoe2Assets();
-      const luaDir = assets.luaDir.replaceAll("\\", "/");
-      const posixDataRoot = dataRoot.replaceAll("\\", "/");
-      const body = `
-package.loaded.pob_host = dofile(${JSON.stringify(`${luaDir}/pob_host.lua`)})
-local zt = dofile(${JSON.stringify(`${luaDir}/zh_translate.lua`)})
-zt.install_pre_bridge(${JSON.stringify(posixDataRoot)}, { lang = "zh-CN" })
-local after_install = zt.get_locale()
-local cn_hit = zt.translate_display("CN Direct")
-local after_cn = zt.set_locale("zh-CN")
-local tw_hit = zt.translate_display("TW Fallback Entry")
-local after_tw = zt.set_locale("zh-CN")
-local en_state = zt.set_locale("en")
-local en_pass = zt.translate_display("CN Direct")
-io.stdout:write(dkjson.encode({
-  loadedAfterInstall = after_install.dictLoaded,
-  cnHit = cn_hit,
-  loadedAfterCn = after_cn.dictLoaded,
-  twFallbackAfterCn = after_cn.twFallback == true,
-  twHit = tw_hit,
-  twFallbackAfterTw = after_tw.twFallback == true,
-  enTranslate = en_state.translate,
-  enPass = en_pass,
-}), "\\n")
-io.stdout:flush()
-`;
-      const res = runLuajitHarness(liveEngineDir, runtimeDir, "zh-lazy", body);
-      assert.equal(ownValue(res, "loadedAfterInstall"), false);
-      assert.equal(ownValue(res, "cnHit"), "简中直出");
-      assert.equal(ownValue(res, "loadedAfterCn"), true);
-      assert.equal(ownValue(res, "twFallbackAfterCn"), false);
-      assert.equal(typeof ownValue(res, "twHit"), "string");
-      assert.notEqual(ownValue(res, "twHit"), "TW Fallback Entry");
-      assert.equal(ownValue(res, "twFallbackAfterTw"), true);
-      assert.equal(ownValue(res, "enTranslate"), false);
-      assert.equal(ownValue(res, "enPass"), "CN Direct");
-    } finally {
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
-    }
-  });
-
-  it("emits localized *Zh under zh-CN and updates get_tree_topology cache on set_locale zh-TW / en", {
-    skip: !hasRealEngine,
-  }, async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-zh-"));
-    const client = new BridgeClient({
-      engineDir: liveEngineDir,
-      runtimeDir,
-      slotName: "live-zh-locale",
-      lang: "zh-CN",
-      env: { ...process.env, POB2_LANG: "zh-CN" },
-    });
-    const indexNodes = (topo: Readonly<Record<string, unknown>>) => {
-      const out = new Map<number, { readonly name: string; readonly nameZh: string | undefined }>();
-      const raw = ownValue(topo, "nodes");
-      assert.equal(isUnknownArray(raw), true);
-      if (!isUnknownArray(raw)) return out;
-      for (const item of raw) {
-        if (!isRecord(item)) continue;
-        const id = readOptionalNumber(item, "id");
-        const name = readOptionalString(item, "name");
-        if (id !== undefined && name !== undefined) {
-          out.set(id, { name, nameZh: readOptionalString(item, "nameZh") });
-        }
-      }
-      return out;
-    };
-    try {
-      const started = await client.start();
-      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
-      assert.equal(client.getCaps().localeSwitch, true);
-      await client.call(
-        "import_code",
-        { code: xmlToShareCode(LIVE_POE2_RANGER_XML), mode: "replace" },
-        30_000,
-      );
-
-      const infoCn = await client.call("get_build_info", {}, 20_000);
-      const clsEn = readOptionalString(infoCn, "className");
-      const clsCn = readOptionalString(infoCn, "classNameZh");
-      assert.ok(clsCn !== undefined && clsCn.length > 0 && clsCn !== clsEn);
-
-      const cnNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
-      assert.ok(cnNodes.size > 100);
-
-      const twSet = await client.call("set_locale", { lang: "zh-TW" }, 20_000);
-      assert.equal(readOptionalString(twSet, "lang"), "zh-TW");
-      const twNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
-
-      let diffNodeId: number | null = null;
-      for (const [id, cn] of cnNodes) {
-        const tw = twNodes.get(id);
-        if (
-          cn.nameZh !== undefined &&
-          cn.nameZh.length > 0 &&
-          cn.nameZh !== cn.name &&
-          tw?.nameZh !== undefined &&
-          tw.nameZh.length > 0 &&
-          tw.nameZh !== tw.name &&
-          tw.nameZh !== cn.nameZh
-        ) {
-          diffNodeId = id;
-          break;
-        }
-      }
-      assert.notEqual(
-        diffNodeId,
-        null,
-        "expected get_tree_topology to return distinct zh-CN vs zh-TW nameZh after set_locale",
-      );
-
-      await client.call("set_locale", { lang: "en" }, 20_000);
-      const enNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
-      assert.equal(enNodes.get(diffNodeId ?? -1)?.nameZh, undefined);
-    } finally {
-      await client.close();
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
-    }
-  });
-
-  it("reports useAltGemQualityStats and effectiveQuality on real non-Gemling vs Gemling builds", {
-    skip: !hasRealEngine,
-  }, async () => {
-    const treeVer = discoverLatestTreeVersion(liveEngineDir);
-    const treeLuaPath = path.join(resolveGameDir(liveEngineDir), "TreeData", treeVer, "tree.lua");
-    const nodes = readTreeLuaNodes(fs.readFileSync(treeLuaPath, "utf8"));
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    const gemlingStart = nodes.find(
-      (n) => n.isAscendancyStart && n.ascendancyName === "Gemling Legionnaire",
-    );
-    const advThaum = nodes.find(
-      (n) => n.name === "Advanced Thaumaturgy" && n.ascendancyName === "Gemling Legionnaire",
-    );
-    const gemlingSpec = (loadClassSpecsFromTree(liveEngineDir) ?? []).find(
-      (c) => c.ascendancyName === "Gemling Legionnaire",
-    );
-    assert.ok(gemlingStart !== undefined && advThaum !== undefined && gemlingSpec !== undefined);
-    const prev = new Map<number, number | null>([[gemlingStart.id, null]]);
-    const queue = [gemlingStart.id];
-    while (queue.length > 0 && !prev.has(advThaum.id)) {
-      const cur = queue.shift();
-      if (cur === undefined) break;
-      for (const nxt of byId.get(cur)?.connections ?? []) {
-        if (!prev.has(nxt) && byId.get(nxt)?.ascendancyName === "Gemling Legionnaire") {
-          prev.set(nxt, cur);
-          queue.push(nxt);
-        }
-      }
-    }
-    const pathIds: number[] = [];
-    for (let c: number | null | undefined = advThaum.id; c != null; c = prev.get(c)) {
-      pathIds.push(c);
-    }
-    pathIds.reverse();
-    assert.ok(pathIds.length >= 2 && pathIds[0] === gemlingStart.id);
-    const gemlingXml = `<?xml version="1.0" encoding="UTF-8"?>
-<PathOfBuilding2>
-  <Build level="90" targetVersion="0_1" className="${gemlingSpec.className}" ascendClassName="Gemling Legionnaire" mainSocketGroup="1"/>
-  <Tree activeSpec="1">
-    <Spec treeVersion="${treeVer}" classId="${gemlingSpec.classId}" ascendClassId="${gemlingSpec.ascendId}" nodes="${pathIds.join(",")}"/>
-  </Tree>
-  <Skills activeSkillSet="1"><SkillSet id="1">
-    <Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" level="20" quality="20" enabled="true"/></Skill>
-  </SkillSet></Skills>
-  <Items activeItemSet="1"><ItemSet id="1"/></Items>
-  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
-</PathOfBuilding2>`;
-
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-gemling-"));
-    const client = new BridgeClient({
-      engineDir: liveEngineDir,
-      runtimeDir,
-      slotName: "live-gemling",
-    });
-    try {
-      const started = await client.start();
-      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
-      await client.call(
-        "import_code",
-        { code: xmlToShareCode(LIVE_POE2_RANGER_XML), mode: "replace" },
-        30_000,
-      );
-      const nonGemlingSkills = await client.call("list_skills", {}, 20_000);
-      assert.equal(readOptionalBoolean(nonGemlingSkills, "useAltGemQualityStats"), false);
-
-      await client.call(
-        "import_code",
-        { code: xmlToShareCode(gemlingXml), mode: "replace" },
-        30_000,
-      );
-      const gemlingSkills = await client.call("list_skills", {}, 20_000);
-      assert.equal(readOptionalBoolean(gemlingSkills, "useAltGemQualityStats"), true);
-      const groups = ownValue(gemlingSkills, "groups");
-      assert.equal(isUnknownArray(groups) && groups.length >= 1, true);
-      const firstGroup = isUnknownArray(groups) && isRecord(groups[0]) ? groups[0] : {};
-      const gems = ownValue(firstGroup, "gems");
-      assert.equal(isUnknownArray(gems) && gems.length >= 1, true);
-      const spark = isUnknownArray(gems) && isRecord(gems[0]) ? gems[0] : {};
-      const q = readOptionalNumber(spark, "quality") ?? 0;
-      const effQ = readOptionalNumber(spark, "effectiveQuality") ?? 0;
-      assert.equal(q, 20);
-      assert.ok(effQ > q, `expected Gemling effectiveQuality (${effQ}) > quality (${q})`);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

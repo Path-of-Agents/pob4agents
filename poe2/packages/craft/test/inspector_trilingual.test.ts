@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
+import { classifyItemCategory } from "../src/catalog/base_catalog.js";
 import {
   CrossGameBaseError,
   getLocalizedBaseName,
@@ -461,5 +462,200 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     assert.equal(doc.catalystTag, "fire");
     assert.equal(doc.ilvl, 84);
     assert.equal(doc.rawModLines.length, 1);
+  });
+
+  it("parses PoE2 1.0 subdivided shields, swords, daggers, traps, and CN fracture/desecrated tags", () => {
+    const classes = [
+      "Item Class: Tower Shields",
+      "Item Class: Crest Shields",
+      "Item Class: Targes",
+      "Item Class: Bucklers",
+      "Item Class: One Hand Swords",
+      "Item Class: Two Hand Swords",
+      "Item Class: Daggers",
+      "Item Class: Traps",
+      "物品类别: 塔盾",
+      "物品类别: 纹章盾",
+      "物品类别: 圆盾",
+      "物品类别: 轻盾",
+      "物品類別: 紋章盾",
+      "物品類別: 單手劍",
+      "物品类别: 匕首",
+      "物品类别: 陷阱",
+    ];
+    for (const clsLine of classes) {
+      const clsVal = clsLine.split(/[:：]/)[1]?.trim();
+      assert.equal(
+        classifyItemCategory("", clsVal),
+        "equipment",
+        `classifyItemCategory ${clsLine}`,
+      );
+      const doc = parseItemDocument(
+        [clsLine, "Rarity: Rare", "Sample Name", "Sample Base", "--------", "Item Level: 82"].join(
+          "\n",
+        ),
+      );
+      assert.equal(doc.itemCategory, "equipment", `Expected equipment for ${clsLine}`);
+    }
+
+    // Mirrored 4-mod Rare Ring cannot be fractured even with 4 fracturable mods
+    const mirroredRing = [
+      "Item Class: Rings",
+      "Rarity: Rare",
+      "Mirrored Band",
+      "Amethyst Ring",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+105 to maximum Life",
+      "+42% to Fire Resistance",
+      "+40% to Cold Resistance",
+      "+38% to Lightning Resistance",
+      "--------",
+      "Mirrored",
+    ].join("\n");
+    const repMirrored = inspectItemText(mirroredRing, engine);
+    assert.equal(repMirrored.document.mirrored, true);
+    assert.equal(repMirrored.fracturableModCount, 4);
+    assert.equal(repMirrored.canFracture, false);
+
+    // 3 normal + 1 Desecrated (CN 1.0 渎灵 tag) -> fracturableModCount=3, canFracture=false + warning
+    const ring3PlusDes = [
+      "物品类别: 戒指",
+      "稀有度: 稀有",
+      "测试指环",
+      "Amethyst Ring",
+      "--------",
+      "物品等级: 82",
+      "--------",
+      "+105 to maximum Life",
+      "+42% to Fire Resistance",
+      "+40% to Cold Resistance",
+      "+38% to Lightning Resistance (渎灵)",
+    ].join("\n");
+    const repBlocked = inspectItemText(ring3PlusDes, engine);
+    assert.equal(repBlocked.desecratedModCount, 1);
+    assert.equal(repBlocked.fracturableModCount, 3);
+    assert.equal(repBlocked.canFracture, false);
+    assert.ok(repBlocked.warnings.some((w) => w.includes("[1.0 破溃宝珠规则]")));
+
+    // 4 normal + 1 Desecrated -> fracturableModCount=4, canFracture=true
+    const ring4PlusDes = `${ring3PlusDes}\n+95 to maximum Mana`;
+    const repReady = inspectItemText(ring4PlusDes, engine);
+    assert.equal(repReady.desecratedModCount, 1);
+    assert.equal(repReady.fracturableModCount, 4);
+    assert.equal(repReady.canFracture, true);
+
+    // Martial weapon legacy flat local crit triggers 1.0 local crit advisory
+    const bowFlatCrit = [
+      "Item Class: Bows",
+      "Rarity: Rare",
+      "Old Bow",
+      "Warmonger Bow",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+3% to Critical Hit Chance",
+    ].join("\n");
+    const repBow = inspectItemText(bowFlatCrit, engine);
+    assert.ok(repBow.warnings.some((w) => w.includes("[1.0 词缀变更]")));
+
+    // Base pool inspection surfaces 1.0 alloy advisories for Celestial Alloy on weapons and Swift Alloy on belts
+    const celPool = inspectBasePool("Warmonger Bow", engine, {
+      ilvl: 82,
+      leverName: "Celestial Alloy",
+    });
+    assert.ok(celPool.warnings.some((w) => w.includes("天界合金")));
+
+    const swiftPool = inspectBasePool("Heavy Belt", engine, {
+      ilvl: 82,
+      leverName: "Swift Alloy",
+    });
+    assert.ok(swiftPool.warnings.some((w) => w.includes("迅捷合金")));
+
+    const breachPool = inspectBasePool("Amethyst Ring", engine, {
+      ilvl: 82,
+      leverName: "Essence of the Breach",
+    });
+    assert.ok(breachPool.warnings.some((w) => w.includes("Essence of the Breach")));
+  });
+
+  it("emits non-blocking PoE2 1.0 advisories for quality cap > 50%, spell gear prefixes, and Gloves crit swap", () => {
+    // On-item quality 50% is within the 1.0 hard cap; 55% emits non-blocking advisory
+    const ringAt50 = [
+      "Item Class: Rings",
+      "Rarity: Rare",
+      "Quality Ring",
+      "Amethyst Ring",
+      "--------",
+      "Quality: +50%",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+105 to maximum Life",
+    ].join("\n");
+    const rep50 = inspectItemText(ringAt50, engine);
+    assert.equal(rep50.quality, 50);
+    assert.equal(rep50.isLegal055, true);
+    assert.equal(
+      rep50.warnings.some((w) => w.includes("[1.0 品质规则]")),
+      false,
+    );
+
+    const ringAt55 = ringAt50.replace("Quality: +50%", "Quality: +55%");
+    const rep55 = inspectItemText(ringAt55, engine);
+    assert.equal(rep55.quality, 55);
+    assert.equal(rep55.isLegal055, true);
+    assert.ok(rep55.warnings.some((w) => w.includes("[1.0 品质规则]") && w.includes("50%")));
+
+    // Wand with +Level of Spell Skills and increased Spell Damage emits both 1.0 spell gear advisories
+    const wandText = [
+      "Item Class: Wands",
+      "Rarity: Rare",
+      "Storm Spire",
+      "Attuned Wand",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "110% increased Spell Damage",
+      "+4 to Level of all Spell Skills",
+    ].join("\n");
+    const repWand = inspectItemText(wandText, engine);
+    assert.ok(
+      repWand.warnings.some((w) => w.includes("[1.0 法系词缀变更]") && w.includes("后缀改为前缀")),
+    );
+    assert.ok(repWand.warnings.some((w) => w.includes("[1.0 法系词缀变更]") && w.includes("more")));
+
+    // Gloves with Critical Damage Bonus emit 1.0 gloves crit swap advisory
+    const glovesText = [
+      "Item Class: Gloves",
+      "Rarity: Rare",
+      "Legacy Grip",
+      "Sirenscale Gloves",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+25% to Critical Damage Bonus",
+    ].join("\n");
+    const repGloves = inspectItemText(glovesText, engine);
+    assert.ok(repGloves.warnings.some((w) => w.includes("[1.0 词缀变更]") && w.includes("手套")));
+
+    // 1.0 base rename compatibility: Sword Spear <-> Bladed Spear both resolve to Spears
+    assert.equal(engine.resolveBase("Sword Spear").poe2dbSlug, "Spears");
+    assert.equal(engine.resolveBase("Bladed Spear").poe2dbSlug, "Spears");
+    const bladedSpearText = [
+      "Item Class: Spears",
+      "Rarity: Rare",
+      "Viper Pike",
+      "Bladed Spear",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "120% increased Physical Damage",
+    ].join("\n");
+    const repSpear = inspectItemText(bladedSpearText, engine);
+    assert.equal(repSpear.baseType, "Bladed Spear");
+    assert.equal(repSpear.baseSlug, "Spears");
+    assert.equal(repSpear.itemCategory, "equipment");
   });
 });

@@ -43,10 +43,13 @@ export {
   LICENSE_SPDX,
   PACKAGE_NAME,
   POB2_ENV_KEYS,
+  POE2_BASE_RENAME_PAIRS,
   POE2_FALLBACK_CLASS_NAMES,
+  POE2_RUNE_RENAME_PAIRS,
   POE2BRAIN_ATTRIBUTION,
   parseClassesFromTreeLua,
   parseJewelSocketsFromTreeLua,
+  parseTreeVersionTuple,
   resolvePoe2Classes,
   selectLatestTreeVersion,
   TOKEN_HEADER,
@@ -161,6 +164,7 @@ export {
 } from "./io/output_valve.js";
 export { redactJsonValue, redactSecrets, redactUrlCredentials } from "./io/redact.js";
 export {
+  extractLuaReturnTableBody,
   extractLuaTableBody,
   forEachLuaIdBlock,
   luaTopLevelFields,

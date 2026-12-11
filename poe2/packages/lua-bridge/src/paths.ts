@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isSea } from "node:sea";
+import { ENGINE_SUBDIR } from "@pob4agents/core";
 
 export function resolveRealExecPath(execPath: string = process.execPath): string {
   const resolved = path.resolve(execPath);
@@ -69,4 +70,32 @@ export function findUpDir(
 
 export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
+}
+
+export function isFileSafe(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function isDirSafe(dirPath: string): boolean {
+  try {
+    return fs.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function resolveGameDir(engineDir: string): string {
+  const eng = path.resolve(engineDir);
+  const sub = path.join(eng, ENGINE_SUBDIR);
+  if (isDirSafe(sub)) {
+    return sub;
+  }
+  if (isFileSafe(path.join(eng, "Launch.lua")) && isFileSafe(path.join(eng, "GameVersions.lua"))) {
+    return eng;
+  }
+  return sub;
 }

@@ -1,15 +1,15 @@
-# PoE2 Item Inspection & Crafting Solver (`pob2 item` / `pob2 craft`)
+# PoE2 `1.0` Item Inspection & Crafting Solver (`pob2 item` / `pob2 craft`)
 
 ## 1. Equipment & Unique Database (`pob2 item`)
 ```powershell
-# Inspect mod pool, open prefix/suffix slots, and PoE2 0.5.5+ legality
+# Inspect mod pool, open prefix/suffix slots, and PoE2 1.0 legality/advisories
 pob2 item inspect [--slot S | --text "<txt>" | --file f] [--base B] [--ilvl 82]
 
 # Rank unique items for a slot (JSON output key: `results`)
 pob2 item db --slot S [--sort CombinedDPS|TotalEHP] [--limit 15] [--no-sanctified]
 ```
 
-## 2. PoE2 `0.5.5+` Crafting Solver (`pob2 craft`)
+## 2. PoE2 `1.0` Crafting Solver (`pob2 craft`)
 > **Flag Contract**: Crafting target mods use repeatable `--want` (v2 `plan-v2`/`next-v2` accept `--want`, `--flex`, or both; NEVER `--target`, which selects the daemon build slot `main`/`ref`).
 
 ```powershell
@@ -35,19 +35,41 @@ pob2 craft verify-playbook (--file playbook.json | --text '<json>') [--sims 1000
 pob2 craft emulate <start|hover|apply|inspect> [--session path] [--base "<Base>" --ilvl 82] [--lever L] [--omen O]... [--quality 20 --catalyst tag]
 ```
 
-## 3. PoE2 `0.5.5+` Crafting Legality & Clipboard Guardrails
+## 3. PoE2 `1.0` Crafting Legality, Affix Shifts & Clipboard Guardrails
 - **Tier Order & Currency Floors (`0.2.1+`)**:
   - `T1` is the **strongest** tier (`0.2.1+` convention).
   - Greater / Perfect orb minimum mod-level floors: Transmutation & Augmentation `55 / 70`; Regal, Exalted & Chaos `35 / 50`.
   - Orb of Alchemy accepts **Normal (white) items only** and upgrades directly to a 4-mod Rare.
-- **Mod Slot Limits**:
-  - Maximum **1 `Crafted` mod slot** per item; a **Fractured** mod still occupies that `Crafted` lock slot.
-  - **`Desecrated`** mod is tracked independently (max 1).
-- **Removed / Non-Existent PoE1 & Legacy Tools**:
-  - Orb of Scouring, Orb of Alteration, Homogenising Omens, and Recombinator do **not** exist in PoE2 `0.5.5+`.
-  - Respect `0.5.5+` resistance override lines and **`Sanctified` (`0.78x-1.22x`)** roll bounds.
+- **Hard Quality Cap (`50%`) & `Essence of the Breach`**:
+  - The hard cap on item quality is now **`50%`** (previously `40%`), applying **only to quality on the item itself** (excluding external sources such as Gemling quality grants).
+  - **`Essence of the Breach`** applies **`+20%` to Maximum Quality as a Fractured Modifier** (also occupying the item's sole `Crafted` slot).
+- **Fracturing Orb, `Crafted` & `Desecrated` Slot Limits**:
+  - **Fracturing Orb** requires a Rare item with **at least 4 Fracturable Modifiers** (previously any 4 modifiers).
+  - **`Desecrated` modifiers explicitly CANNOT be Fractured** (and do not count toward the 4-fracturable-mod threshold; max 1 `Desecrated` mod independently; Bleeding/Incision Desecrated outcomes removed; Wand Desecrated Bleed magnitude replaced by `74–89%` increased DoT).
+  - Maximum **1 `Crafted` mod slot** per item (Essences, Verisium Alloys, Liquid Emotions); a **Fractured** Crafted mod permanently occupies that slot (visually differentiated in `1.0`).
+  - Conquerors castle treasury reforging material replaces unwanted modifiers with random Fractured modifiers.
+- **Alloys, Fluxes & Bench (`1.0`)**:
+  - Reforging Bench is renamed to **`Forgemaster's Bench`**.
+  - **`Chilling Flux`**, **`Blazing Flux`**, **`Crackling Flux`**, and **`Void Flux`** each transform **a single random modifier** to their corresponding type (can no longer create multiple modifiers of the same type).
+  - **`Celestial Alloy`** on Martial Weapons now grants **`5–8%` increased Critical Hit Chance** (previously Attack Speed); **`Swift Alloy`** on Belts **no longer grants `0.75–1` Flask Charges per second**. `Omen of Sinistral/Dextral Crystallisation` explicitly apply to Alloys as well.
+- **Spell Gear, Martial Weapons, Gloves, Shields & Belts (`1.0`)**:
+  - **Wand / Staff / Focus `+Spell` & Damage**: Gem-level affixes are downgraded and moved **from Suffix to Prefix** — Staff up to **`+4` all / `+5` tag** (was `+6/+7`), Wand up to **`+3` all / `+4` tag** (was `+4/+5`), Focus **`+1` all** (was `+2`). Prefixes granting `increased` Spell/type damage changed to **`more`** damage (exact numeric tiers & newly added suffixes pending `1.0` unpack).
+  - **Martial Weapons & Gloves**: Martial Weapon crit affixes changed to **local `increased Critical Hit Chance`** (T1 **`57–66%`**; `of Unmaking` `35–40%`); **Gloves** no longer roll Critical Damage Bonus and now roll **Critical Hit Chance**. Two-handed Martial Weapons deal ~`1.3x` 1H damage (~`9%` lower flat added damage mods).
+  - **Shields Split**: Split into **`Tower Shields`**, **`Crest Shields`**, and **`Targes`** (all three plus **`Bucklers`** count as Shields); **`Targes`** grant **Parry** instead of Raise Shield.
+  - **Belts & Base Renames**: Belt implicits grant **`+1–2` Charm Slots** (was `+1–3`; global cap `6`; weapon `Rune of Liberation` `+1`), Belts gain Flask Charges/s prefixes (`+0.56–0.62/s` T1; Fine Belt implicit `0.25–0.33/s`; Rawhide/Linen Belt `30–40%` Flask recovery). `Sword Spear` renamed to **`Bladed Spear`**.
+- **Removed / Unobtainable Tools & Omens**:
+  - Orb of Scouring, Orb of Alteration, Homogenising Omens, and Recombinator do **not** exist in live PoE2 `1.0`.
+  - Patch `1.0` additionally makes **4 Ritual Chaotic Omens** unobtainable: `Omen of Chaotic Rarity`, `Omen of Chaotic Quantity`, `Omen of Chaotic Monsters`, `Omen of Chaotic Effectiveness`.
+  - Respect resistance override lines and **`Sanctified` (`0.78x–1.22x`)** roll bounds.
+- **Augments, `Fox Idol` & Socket-Bound Runes (`1.0`)**:
+  - **`Fox Idol`** socketed in Body Armour **no longer activates its own Bonded modifier** (still activates Bonded mods on *other* Idols in that Body Armour; the importer keeps a `0.5.5`-compatible gate until the `1.0` engine/tree switch).
+  - **`Aldur's Legacy` Runes** (+7 new) and `Astrid's Creativity` are **Socket-Bound** (cannot overwrite or socket into Martial Artist Runic Meridian Tattoos; cannot socket into the same Unique they came from). `Rune of Acrobatics` -> **`Rune of Liberation`** (`+1` Charm Slot in Weapon). `Legacy of Kingsguard` disabled; `Vision Runes` unobtainable; `Soul Core of Quipolatl` limited to 1; new `Soul Core of Vizoma`.
+- **Jewels (`63` Sockets / `-30%` Radius) & Unpack Boundary**:
+  - Passive tree has **63 Jewel Sockets** behind Notables/connectors (removed from main attribute highways; `/reclaimjewels`), and **all Radius Jewels** (including Uniques & existing copies) have **`-30%` radius** (`Against the Darkness` Notable Spirit `+6–8`).
+  - Crit Chance, Poison/Bleed/Blind/Daze/Incision chance, weapon/skill-specific Crit Damage Bonus, and weapon-specific Attack Speed are removed from Jewel pools (universal Attack Speed, Crit Damage Bonus, and Crit Ailment Effect roll on all jewel types; `Ancient Potent/Ancient Liquid Contempt` `+1 Prefix/Suffix` count as Fractured; `Ancient Potent Liquid Melancholy` upgrades Time-Lost radius to Large with `25%` reduced small passive effect).
+  - **Unpack Boundary**: Full `1.0` `ModsView` weights, ilvl thresholds, finalized Spell `more` damage tiers, and new weapon/spell suffixes remain `[PENDING-UNPACK]` until `1.0` data unpack; `pob2 craft` applies `1.0` legality advisories over current verified weight snapshots.
 - **Legacy `0.1` `stale-base` Warning**:
-  - Bases carrying removed `0.1` prefixes (`Expert ...`, `Advanced ...`, e.g., `Expert Hexer's Robe`) emit a structured `stale-base` warning and must not be treated as live `0.5.5+`/`1.0` bases.
+  - Bases carrying removed `0.1` prefixes (`Expert ...`, `Advanced ...`, e.g., `Expert Hexer's Robe`) emit a structured `stale-base` warning and must not be treated as live `1.0` bases.
 - **Tri-Realm Clipboard Parsing (`intl` / `tw` / `cn`)**:
   - CN/TW localized prefixes (`该装备的`, `此物品的`, `該裝備的`, `此裝備的`, `此物品的`) are normalized before tier matching, and numeric values determine exact `displayTier` / `modId`.
   - Localized Map Device Tablet bases (`INTL: Tablet` / `TW: 碑牌` / `CN: 石板`, e.g., `驱灵仪式石板`) and Sekhema Relic bases are supported natively; inspect tablet charge boundaries and strategies in `references/trade-and-tablets.md`.

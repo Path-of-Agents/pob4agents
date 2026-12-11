@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import { AppError } from "@pob4agents/core";
 import {
   GameDataStore,
@@ -296,6 +297,22 @@ Magic Utility Flasks cannot be Used
       const runeRes = queryGameData("rune", "Rune", { store });
       assert.ok(runeRes.count > 0);
 
+      // Bidirectional 1.0 rename aliases: Bladed Spear <-> Sword Spear & Rune of Liberation <-> Rune of Acrobatics
+      const bladedSpear = queryGameData("base", "Bladed Spear", { store });
+      assert.ok(
+        bladedSpear.items.some((h) => h.name === "Bladed Spear" && h.slug === "Spears"),
+        "expected Bladed Spear to resolve to Spears",
+      );
+      assert.deepEqual(store.resolveBaseName("Bladed Spear"), {
+        canonicalEn: "Bladed Spear",
+        slug: "Spears",
+      });
+      const liberationRune = queryGameData("rune", "Rune of Liberation", { store });
+      assert.ok(
+        liberationRune.items.some((h) => h.name === "Rune of Acrobatics"),
+        "expected Rune of Liberation alias query to match Rune of Acrobatics on 0.5.5 catalog",
+      );
+
       const treeRes = queryGameData("tree", "Witch", { store });
       assert.equal(treeRes.ok, true);
 
@@ -327,6 +344,54 @@ Magic Utility Flasks cannot be Used
       assert.equal(missing[0]?.realm, "cn");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("synthesizes bidirectional base rename aliases when only poe2_craft_l10n.json.gz is present", () => {
+    const tmpLegacy = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-l10n-only-055-"));
+    const tmpNew = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-l10n-only-100-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmpLegacy, "poe2_craft_l10n.json.gz"),
+        zlib.gzipSync(
+          JSON.stringify({
+            version: "0.5.5",
+            base_to_slug: { "Sword Spear": "Spears" },
+            zh_to_base: {},
+            zh_stat_templates: {},
+          }),
+        ),
+      );
+      const storeLegacy = new GameDataStore({ dataDir: tmpLegacy });
+      assert.deepEqual(storeLegacy.resolveBaseName("Bladed Spear"), {
+        canonicalEn: "Bladed Spear",
+        slug: "Spears",
+      });
+      assert.ok(
+        queryGameData("base", "Bladed Spear", { store: storeLegacy }).items.some(
+          (h) => h.name === "Bladed Spear" && h.slug === "Spears",
+        ),
+      );
+
+      fs.writeFileSync(
+        path.join(tmpNew, "poe2_craft_l10n.json.gz"),
+        zlib.gzipSync(
+          JSON.stringify({
+            version: "1.0.0",
+            base_to_slug: { "Bladed Spear": "Spears" },
+            zh_to_base: {},
+            zh_stat_templates: {},
+          }),
+        ),
+      );
+      const storeNew = new GameDataStore({ dataDir: tmpNew });
+      assert.deepEqual(storeNew.resolveBaseName("Sword Spear"), {
+        canonicalEn: "Sword Spear",
+        slug: "Spears",
+      });
+    } finally {
+      fs.rmSync(tmpLegacy, { recursive: true, force: true });
+      fs.rmSync(tmpNew, { recursive: true, force: true });
     }
   });
 });

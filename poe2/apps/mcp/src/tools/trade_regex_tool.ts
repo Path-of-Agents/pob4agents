@@ -51,7 +51,11 @@ const TRADE_AND_REGEX_JSON_FIELDS = {
     .enum(TRADE_REGEX_MODES)
     .describe("Operation mode: 'trade_link', 'tablet_plan', 'tablet_regex', or 'waystone_regex'."),
   realm: REALM_ENUM.optional().describe("Trade realm: 'intl', 'tw', or 'cn' (default 'intl')."),
-  league: z.string().min(1).optional().describe("League name override (mode='trade_link')."),
+  league: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("League name override (e.g. 'Conquerors of Wraeclast'; mode='trade_link')."),
   item_text: z
     .string()
     .min(1)
@@ -84,7 +88,9 @@ const TRADE_AND_REGEX_JSON_FIELDS = {
     .min(1)
     .max(6)
     .optional()
-    .describe("Number of Precursor Tablet slots 1..6 (mode='tablet_plan')."),
+    .describe(
+      "Number of Map Device Precursor Tablet slots 1..6 (elastic for PoE2 1.0; mode='tablet_plan').",
+    ),
   waystone_mods: z
     .number()
     .int()
@@ -424,9 +430,9 @@ export function registerTradeAndRegexTool(server: McpServer, ctx: McpToolContext
   server.registerTool(
     "poe2_trade_and_regex",
     {
-      title: "PoE2 Trade2 Links & <=50-Rune Regex",
+      title: "PoE2 1.0 Trade2 Links & <=50-Rune Regex",
       description:
-        "Generate Instant-Buyout (securable) Trade2 links, plan Precursor Tablets, or compile <=50-rune tri-realm Tablet / Waystone regex filters.",
+        "Generate Instant-Buyout (securable) PoE2 1.0 Trade2 links (Conquerors of Wraeclast / Standard), plan elastic 1..6-slot Precursor Tablets, or compile <=50-rune tri-realm Tablet / Waystone regex filters.",
       inputSchema: TRADE_AND_REGEX_TOOL_SCHEMA,
       annotations: {
         readOnlyHint: true,

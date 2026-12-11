@@ -60,6 +60,7 @@ import {
   type QualityBreakpointRule,
   type QualityBreakpointsAudit,
 } from "./mana_limbs.js";
+import { buildPatch10MigrationFindings } from "./patch10_migration.js";
 import { probeAndTriageRedText } from "./red_text.js";
 import { collectEquippedItemRecords } from "./res_override.js";
 import {
@@ -230,6 +231,34 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
   };
 }
 
+async function fetchNotesAndCharLevel(
+  worker: AnalyzerWorker,
+  options: Pick<DeepAuditOptions, "notesText" | "charLevel">,
+): Promise<{ readonly notesText: string; readonly charLevel: number | undefined }> {
+  let notesText = options.notesText;
+  if (notesText === undefined) {
+    try {
+      const notesRes = await worker.call("get_notes", {});
+      notesText = readStringOr(notesRes, "text");
+    } catch {
+      notesText = "";
+    }
+  }
+  let charLevel = options.charLevel;
+  if (charLevel === undefined) {
+    try {
+      const infoRes = await worker.call("get_build_info", {});
+      const lvl = readInteger(infoRes, "level", 0);
+      if (lvl > 0) {
+        charLevel = lvl;
+      }
+    } catch {
+      charLevel = undefined;
+    }
+  }
+  return { notesText, charLevel };
+}
+
 export async function runDeepAudit(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DeepAuditOptions = {},
@@ -328,27 +357,7 @@ export async function runDeepAudit(
     evaluateCowDehydration: options.evaluateLimbDehydration,
   });
 
-  let notesText = options.notesText;
-  if (notesText === undefined) {
-    try {
-      const notesRes = await worker.call("get_notes", {});
-      notesText = readStringOr(notesRes, "text");
-    } catch {
-      notesText = "";
-    }
-  }
-  let charLevel = options.charLevel;
-  if (charLevel === undefined) {
-    try {
-      const infoRes = await worker.call("get_build_info", {});
-      const lvl = readInteger(infoRes, "level", 0);
-      if (lvl > 0) {
-        charLevel = lvl;
-      }
-    } catch {
-      charLevel = undefined;
-    }
-  }
+  const { notesText, charLevel } = await fetchNotesAndCharLevel(worker, options);
   const isWeGameImport = isWeGameImportedNotes(notesText);
 
   const currentPrimaryDps =
@@ -366,6 +375,12 @@ export async function runDeepAudit(
     isWeGameImport,
     qualityBreakpoints,
   );
+  const patch10MigrationFindings = buildPatch10MigrationFindings({
+    skillGroups,
+    equippedItems: equippedItemDetails,
+    configPayload,
+    unsupportedMods,
+  });
   appendExtensionFindings(
     resAudit,
     resOverride,
@@ -379,6 +394,7 @@ export async function runDeepAudit(
     findings,
     herbalismSynergies,
     { isWeGameImport, charLevel, target: options.target, configPayloadOk },
+    patch10MigrationFindings,
   );
 
   const warnings: string[] = [...resOverride.warnings, ...redTextRun.cookbookWarnings];

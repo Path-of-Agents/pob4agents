@@ -66,4 +66,17 @@ describe("craft omen catalogue", () => {
     const catalog = buildOmenCatalog(LEVERS);
     assert.ok(catalog.every((entry) => entry.priceEx === null));
   });
+
+  it("assigns waystone-only reason to Omen of Chaotic Effectiveness and preserves activeDrop=false", () => {
+    const catalog = buildOmenCatalog([
+      lever({
+        leverId: "omen_of_chaotic_effectiveness",
+        name: "Omen of Chaotic Effectiveness",
+        isActiveDropInPatch: false,
+      }),
+    ]);
+    assert.equal(catalog.length, 1);
+    assert.equal(catalog[0]?.reason, "waystone-only");
+    assert.equal(catalog[0]?.activeDrop, false);
+  });
 });

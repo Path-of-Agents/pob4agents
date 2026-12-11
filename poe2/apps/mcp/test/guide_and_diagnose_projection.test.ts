@@ -602,10 +602,18 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
         assert.equal(res.payload.guide, getMcpGuideContent(topic));
       }
 
-      // Guide copy accuracy assertions (Spirit overload, trade_link/tablet_regex args, diagnose projection notes).
+      // Guide copy accuracy assertions (Spirit overload, trade_link/tablet_regex args, diagnose projection notes, PoE2 1.0 rules).
       const mechGuide = getMcpGuideContent("mechanics");
       assert.ok(mechGuide.includes("SpiritUnreserved < 0"));
       assert.ok(!mechGuide.includes("Spirit - SpiritUnreserved < 0"));
+      assert.ok(mechGuide.includes("10 职业 / 27 升华"));
+      assert.ok(mechGuide.includes("Poison 基础 **4s**"));
+      assert.ok(mechGuide.includes("63 珠宝槽"));
+
+      const craftGuide = getMcpGuideContent("craft");
+      assert.ok(craftGuide.includes("50%"));
+      assert.ok(craftGuide.includes("Fracturing Orb"));
+      assert.ok(craftGuide.includes("Forgemaster's Bench"));
 
       const tradeGuide = getMcpGuideContent("trade");
       assert.ok(!tradeGuide.includes("`want`"));
@@ -613,12 +621,19 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
       assert.ok(tradeGuide.includes("tablet_plan"));
       assert.ok(tradeGuide.includes("tablet_regex"));
       assert.ok(tradeGuide.includes("不要传 `budget`"));
+      assert.ok(tradeGuide.includes("Conquerors of Wraeclast"));
+      assert.ok(tradeGuide.includes("75 点"));
       assert.ok(tradeGuide.includes("`.md`"));
       assert.ok(tradeGuide.includes("重新实时查询"));
 
       const auditGuide = getMcpGuideContent("audit");
       assert.ok(auditGuide.includes("findingsOmitted"));
       assert.ok(auditGuide.includes("projection"));
+      assert.ok(auditGuide.includes("versionStamp"));
+
+      assert.ok((descByName.get("poe2_ground") ?? "").includes("1.0"));
+      assert.ok((descByName.get("poe2_craft_and_item") ?? "").includes("50%"));
+      assert.ok((descByName.get("poe2_trade_and_regex") ?? "").includes("Conquerors of Wraeclast"));
 
       const badGuide = await callModernTool(server, "token-alice", "poe2_get_guide", {
         topic: "nonexistent",

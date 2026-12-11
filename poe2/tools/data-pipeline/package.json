@@ -17,6 +17,7 @@
     "cookbook:build": "node dist/src/cookbook/cli.js --build",
     "cookbook:check": "node dist/src/cookbook/cli.js --check",
     "regenerate": "node dist/src/cli.js",
+    "build-tree-1-0": "node dist/src/tree10/cli.js",
     "sync-assets-manifest": "node dist/src/assets/sync_manifest_cli.js",
     "sync": "node dist/src/cli.js sync",
     "verify": "node dist/src/cli.js verify",

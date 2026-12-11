@@ -18,6 +18,7 @@ import type {
   WeaponSwapSurvivalAudit,
 } from "./types.js";
 
+/** Default weapon set passive point cap (unchanged in 1.0 Patch Notes; verify against TreeData/1_0 on unpack). */
 export const MAX_WEAPON_SET_POINTS = 24;
 
 function isWeaponSetEligibleNode(graph: TreeGraph, nodeId: number): boolean {

@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 23,
-    "data": 12,
-    "total": 35
+    "lua": 25,
+    "data": 13,
+    "total": 38
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -68,8 +68,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22365,
-      "sha256": "7976868d559e2d93406138d66c96697549235f74d9fa6dfb96220cba7cdaf792"
+      "bytes": 23190,
+      "sha256": "83e38e1d222170651ceab1a4a9eeb1106df06487d5c9564be8f20645d997b4de"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -88,8 +88,18 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 19522,
-      "sha256": "8391a93c032caa5a372bf344367346ae6e7a45858ef928ccaf5702e7c206620e"
+      "bytes": 19998,
+      "sha256": "6e5ba245b3654a7f2c58757ff93a8b84d0696566cb026a1b75b5e8e6d63529cb"
+    },
+    {
+      "file": "lua/poe2_timelost_overlap_shield.lua",
+      "bytes": 11265,
+      "sha256": "3b4b4fb4e2d33af7526a68a5f524242fb1c3bb0e36f0d035795271937862f5db"
+    },
+    {
+      "file": "lua/poe2_tree_1_0_overlay_shield.lua",
+      "bytes": 7565,
+      "sha256": "6238615149ed1ec5d5823e313e1eb2a89bc731e87c783f501cd56fd0ce420caa"
     },
     {
       "file": "lua/poe2_tree_fallback_shield.lua",
@@ -113,8 +123,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 7080,
-      "sha256": "1b4ad0bc272ed001dda332b5630cdca7486dfbe6f905460905a6468edde3d2fc"
+      "bytes": 10387,
+      "sha256": "ca1270447d4f421a46a92d7c012b310dfb11884e6d00fb26d6efdffe3ed89745"
     },
     {
       "file": "lua/unique_rank_kernel.lua",
@@ -163,8 +173,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 65862,
-      "sha256": "f36fc4d7529bd6a641bca4f74d77c189da6732e82829e05094b09d018c50e4c1"
+      "bytes": 92438,
+      "sha256": "6efafc28cd59d8f9b7037664459aa0f1d5660df8fb5a295f4ac6849023d6d389"
     },
     {
       "file": "data/modsview_weights.json.gz",
@@ -187,6 +197,11 @@
       "sha256": "36b91270265b5ef31f47762e5254d3af9126d836f4b270e204b8e2b4f718c8d3"
     },
     {
+      "file": "data/tree_1_0.lua.gz",
+      "bytes": 263634,
+      "sha256": "f9df0e4945215fa7f30a877db8ef1752c469fa4fe33a21cfcfe7501005a0781c"
+    },
+    {
       "file": "data/wegame_cn_stat_patch.json.gz",
       "bytes": 70431,
       "sha256": "3520576cabb02a780adc0a311e36dc69d2ca0e5a41b6397fd1bc31d38ddd9396"
@@ -198,8 +213,8 @@
     },
     {
       "file": "data/weights_overrides.json",
-      "bytes": 5251,
-      "sha256": "fd79242ef9364ed58e5c19a33f00517fa74e7474b8bd7dbfb72c65b1bba16a75"
+      "bytes": 5382,
+      "sha256": "068d271d54484dc5b48f2a5fcb6aa3e93b0e0d5c84ec15ecc2a0807e94bf0094"
     }
   ]
 }

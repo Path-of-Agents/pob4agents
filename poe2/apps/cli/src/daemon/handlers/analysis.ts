@@ -21,6 +21,7 @@ import {
   inspectSkillGroups,
   JEWEL_RADIUS_SIZES,
   markSlotRedTextProbeDegraded,
+  normalizeJewelRadiusTierKey,
   RED_TEXT_PROBE_DEGRADED_PREFIX,
   refreshSlotRedTextGate,
   runDeepAudit,
@@ -86,15 +87,26 @@ function parseJewelFamilies(raw: unknown): readonly SpecialJewelFamily[] | undef
   return out.length > 0 ? out : undefined;
 }
 
-function parseRadiusTier(raw: string | undefined): keyof typeof JEWEL_RADIUS_SIZES | undefined {
-  if (raw === undefined) {
+export function parseRadiusTier(
+  raw: string | undefined,
+): keyof typeof JEWEL_RADIUS_SIZES | undefined {
+  if (raw === undefined || raw.trim().length === 0) {
     return undefined;
   }
-  const low = raw.trim().toLowerCase();
-  if (Object.hasOwn(JEWEL_RADIUS_SIZES, low)) {
-    return low;
+  const norm = normalizeJewelRadiusTierKey(raw);
+  if (Object.hasOwn(JEWEL_RADIUS_SIZES, norm)) {
+    return norm;
   }
-  return undefined;
+  const safeInput = raw
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .trim()
+    .slice(0, 64);
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unknown jewel radius tier '${safeInput}'. Valid tiers: ${Object.keys(JEWEL_RADIUS_SIZES).join(", ")}.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
 }
 
 async function handleExportRpc(

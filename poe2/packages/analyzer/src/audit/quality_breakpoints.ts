@@ -159,6 +159,15 @@ export const BUILTIN_INTEGER_QUALITY_RULES: readonly QualityBreakpointRule[] = [
   },
 ];
 
+/**
+ * Default gem quality inspection tiers (`20%` base, `23%` corrupted, `30%` with external
+ * gem quality sources such as Gemling Legionnaire / Dialla's / socketed Idols).
+ * All gem quality formulas are read dynamically from the engine Lua data when available,
+ * avoiding any hardcoded `Advanced Thaumaturgy` overrides.
+ * Note: PoE2 1.0 raised the intrinsic item quality hard cap from `40%` (0.5.5) to `50%`
+ * (applying strictly to an item's own quality, excluding external quality sources); custom
+ * `targetTiers` up to `50` are honored via `maxTargetTier`.
+ */
 export const QUALITY_TARGET_TIERS: readonly number[] = [20, 23, 30] as const;
 
 export interface QualityNegativeSynergyEntry {
@@ -214,9 +223,9 @@ export interface DetectQualityBreakpointsOptions {
   readonly hitsInvertEleResChance?: number | undefined;
 }
 
-function normalizeGemLookupKey(raw: string): string {
+export function normalizeGemLookupKey(raw: string): string {
   const collapsed = raw.trim().toLowerCase().replace(/\s+/g, " ");
-  return collapsed.endsWith(" support") ? collapsed.slice(0, -" support".length) : collapsed;
+  return collapsed.endsWith(" support") ? collapsed.slice(0, -" support".length).trim() : collapsed;
 }
 
 function isFractionalBreakpointValue(val: number): boolean {
@@ -357,6 +366,7 @@ function evaluateBreakpointSpec(
   effectiveQuality: number,
   spec: MatchedQualitySpec,
   tiers: readonly number[],
+  maxTargetTier: number,
 ): QualityBreakpointJump | null {
   if (!isFractionalBreakpointValue(spec.valuePerQuality)) {
     return null;
@@ -411,7 +421,8 @@ function evaluateBreakpointSpec(
         }),
     currentFloorValue: curFloor,
     jumps,
-    nextExactBreakpointQuality: Number.isFinite(nextGemQ) && nextGemQ <= 30 ? nextGemQ : null,
+    nextExactBreakpointQuality:
+      Number.isFinite(nextGemQ) && nextGemQ <= maxTargetTier ? nextGemQ : null,
   };
 }
 
@@ -420,6 +431,7 @@ export function detectQualityBreakpoints(
   options: DetectQualityBreakpointsOptions = {},
 ): QualityBreakpointsAudit {
   const tiers = options.targetTiers ?? QUALITY_TARGET_TIERS;
+  const maxTargetTier = tiers.length > 0 ? Math.max(...tiers) : 30;
   const includeAltQuality = options.useAltGemQualityStats === true;
   const hasResistanceInversion =
     typeof options.hitsInvertEleResChance === "number" &&
@@ -586,6 +598,7 @@ export function detectQualityBreakpoints(
           effectiveQuality,
           spec,
           tiers,
+          maxTargetTier,
         );
         if (jump !== null) {
           breakpoints.push(jump);

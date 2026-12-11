@@ -1,4 +1,4 @@
-# 断言验证、全维度消融与本地记忆（PoE2 `pob2`）
+# 断言验证、全维度消融与本地记忆（PoE2 `1.0` `pob2`）
 
 这份参考只在需要时读。四条命令各自解决一个具体问题：
 
@@ -33,9 +33,10 @@ pob2 ablate --kind node --dry-run          # 只列候选，不测量
 - `--pairs K` 给两两交互：`interaction > 0` 表示两者一起移除比各自损失之和更痛（超加成）。
 - `--kind all` 可能耗时数分钟：交互式问答先用 `--kind node`。
 
-## 3. `pob2 knowledge` —— 出处分级 + 本地记忆
+## 3. `pob2 knowledge` / `pob2 ground` —— `1.0` 事实卡范围、探针边界与本地记忆
 
 ```powershell
+pob2 ground "<kw>" [--category C] [--limit 10] [--verify] # <15ms 无引擎机制卡查询；--verify 跑引擎常量探针
 pob2 knowledge status                          # 事实卡按 official/manual/unverified 分级 + 记忆健康度
 pob2 knowledge show flux                       # 某主题的事实卡（带出处）与记忆
 pob2 knowledge remember --topic spirit --text "训练1 精魂 215" --command "pob2 summary"
@@ -44,10 +45,19 @@ pob2 knowledge forget <id>
 pob2 knowledge audit --strict                  # 有缺出处/陈旧/无证据就 exit 1
 ```
 
-- 事实卡：`assets/data/mechanics_facts.json`（只读、随包发布）。信任级别由 `source_ref` 推导：PoB2 `.lua`/RePoE → `official`；patch notes / poe2db / poe2wiki → `manual`；仓库内笔记或无法识别 → `unverified`。**不补造日期**：没有复核日期的卡全部计入 `unknownAge`。
-- 记忆：`POB2_MEMORY_DIR`，默认 `<runtime>/memory/memory.json`（目录 0700、文件 0600）。`remember` 只写 `unverified`；`promote` 必须带引擎证据（`command`、`metric`、`before`/`after`/`delta`、`rev`、`statsDigest`、`patch`、`treeVersion`）。
-- **记忆不是事实**：`ground`/`data` 永不读它，`unverified` 条目永不当作结论；条目记录的 `patch`/`treeVersion` 与当前引擎不一致时报 `stale`，不能再引用。
-- 记忆容量 2000 条；损坏的 store 报 `POE2-MEMORY-INVALID` 且拒绝覆盖写入。
+- **PoE2 `1.0` 机制事实卡范围（`assets/data/mechanics_facts.json`，共 54 张只读随包卡）**：
+  - **33 张已核销至 `patch_verified: "1.0.0"`**：已按 PoE2 `1.0.0` 官方英文更新说明逐条对齐（10 职业/27 升华、6 章战役与异界 75 点/巅峰 3 点、Poison 4s/Necrotic Poison/Decay/Opening Blows/Bleeding 30%/Ignite 5s/Exposure -30%/Volatility 移除、Corrupted Blood/Impale 20 层/Withered DoT、6 咒符栏、50% 物品品质上限、Fracturing Orb `>=4` 可分裂且渎灵不可分裂、合金/溶剂/法系前缀化/盾牌三分类/Fox Idol、`63` 珠宝槽与 `-30%` 半径等）。
+  - **21 张暂保持 `patch_verified: "0.5.5"`**：涵盖 `1.0.0` 更新说明未改动的底层引擎常量/公式卡（如护甲公式、闪避与杂技、偏斜公式、偷取 40k 单击上限、额外伤害单跳、引路石复活曲线以及精魂/元能量/技能孔位底层机制），留待 `1.0` 客户端与 PoB2 Lua 数据解包后实核转正。
+- **`fact_card_probes` 与 `TreeData/1_0` 切换边界**：
+  - `pob2 ground "<kw>" --verify`（及远端 MCP `poe2_ground(verify=true)`）运行 `fact_card_probes` 断言，直连已安装 PoB2 引擎的 `Modules/Data.lua`、`Data/Misc.lua`、`Data/Gems.lua`、`Data/QuestRewards.lua` 与 `TreeData/tree.lua` 输出 `[已核验]` / `[待复核]` / `[未探针]`。
+  - 在 `TreeData/1_0` 与 `1.0` `Data/` 解包入引擎前，`tree_classes_count_8`、`ignite_duration_4s` 等探针仍按 `0.5.5` 运行态引擎文件校验；待 `1.0` 引擎解包后随 `TreeData/1_0` 与底层常量卡同步切换。
+- **查询引导（`ground` / `knowledge` / MCP `guide`）**：
+  - 查 PoE2 `1.0` 机制边界或防 PoE1 脑补优先调 `pob2 ground "<kw>"`（MCP 为 `poe2_ground`）；查出处与已验证本地记录用 `pob2 knowledge show <topic>`；使用远端 MCP 时按专题调 `poe2_get_guide(topic='core'|'audit'|'craft'|'trade'|'mechanics')`。
+- **信任分级与本地记忆**：
+  - 事实卡信任级别由 `source_ref` 推导：PoB2 `.lua`/RePoE → `official`；patch notes / poe2db / poe2wiki → `manual`；仓库内笔记或无法识别 → `unverified`。**不补造日期**：没有复核日期的卡全部计入 `unknownAge`。
+  - 记忆：`POB2_MEMORY_DIR`，默认 `<runtime>/memory/memory.json`（目录 0700、文件 0600）。`remember` 只写 `unverified`；`promote` 必须带引擎证据（`command`、`metric`、`before`/`after`/`delta`、`rev`、`statsDigest`、`patch`、`treeVersion`）。
+  - **记忆不是事实**：`ground`/`data` 永不读它，`unverified` 条目永不当作结论；条目记录的 `patch`/`treeVersion` 与当前引擎不一致时报 `stale`，不能再引用。
+  - 记忆容量 2000 条；损坏的 store 报 `POE2-MEMORY-INVALID` 且拒绝覆盖写入。
 
 ## 4. `pob2 craft omens` / `base-price` / `plan --auto-target`
 

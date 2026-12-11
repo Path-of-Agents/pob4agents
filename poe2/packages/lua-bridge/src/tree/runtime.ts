@@ -4,18 +4,25 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   extractLuaTableBody,
+  isTruthyEnv,
   ownValue,
+  POB2_ENV_KEYS,
   parseLuaIntTable,
+  parseTreeVersionTuple,
+  selectLatestTreeVersion,
   splitTopLevelLuaEntries,
 } from "@pob4agents/core";
-import { resolveGameDir } from "../engine_command.js";
+import { resolveGameDir } from "../paths.js";
 import { readTreeLuaNodes } from "./nodes.js";
+import { materializeTree10Overlay, TREE_1_0_VERSION } from "./overlay.js";
 
-const TREE_DIR_VER_RE = /^(\d+)_(\d+)$/;
+export {
+  loadQuestKeysFromLua,
+  parseQuestRewardKeysFromLua,
+  type QuestRewardKeys,
+} from "./quest_rewards.js";
+
 const LUA_INT_ID_RE = /(?:\[\s*"integerId"\s*\]|\bintegerId\b)\s*=\s*(\d+)/;
-const LUA_USE_CONFIG_RE = /(?:\[\s*"useConfig"\s*\]|\buseConfig\b)\s*=\s*true\b/;
-const LUA_OPTIONS_RE = /(?:\[\s*"Options"\s*\]|\bOptions\b)\s*=\s*\{/;
-const LUA_QUEST_ACT_RE = /(?:\[\s*"Act"\s*\]|\bAct\b)\s*=\s*(?:"([^"]*)"|(\d+))/;
 const LUA_RESPEC_TABLE_RE = /\bgoldRespecPrices\s*=\s*\{/;
 
 const FIELD_STR_RE: Readonly<Record<string, RegExp>> = {
@@ -23,10 +30,6 @@ const FIELD_STR_RE: Readonly<Record<string, RegExp>> = {
   id: /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*"([^"]*)"/,
   internalId: /(?:\[\s*"internalId"\s*\]|\binternalId\b)\s*=\s*"([^"]*)"/,
   ascendancyName: /(?:\[\s*"ascendancyName"\s*\]|\bascendancyName\b)\s*=\s*"([^"]*)"/,
-  Description: /(?:\[\s*"Description"\s*\]|\bDescription\b)\s*=\s*"([^"]*)"/,
-  Info: /(?:\[\s*"Info"\s*\]|\bInfo\b)\s*=\s*"([^"]*)"/,
-  Type: /(?:\[\s*"Type"\s*\]|\bType\b)\s*=\s*"([^"]*)"/,
-  Area: /(?:\[\s*"Area"\s*\]|\bArea\b)\s*=\s*"([^"]*)"/,
 };
 
 export interface RuntimeClassEntry {
@@ -67,11 +70,6 @@ export interface RespecCostEstimate {
   readonly reason: string | null;
 }
 
-export interface QuestRewardKeys {
-  readonly booleanKeys: readonly string[];
-  readonly optionKeys: readonly string[];
-}
-
 export interface TreeGrantedSkillEntry {
   readonly nodeId: number;
   readonly skillName: string;
@@ -83,6 +81,15 @@ const TREE_GRANTS_SKILL_RE = /^Grants\s+Skill:\s*(?:Level\s+(\d+)\s+)?(.+)$/i;
 export interface TreeLuaLocation {
   readonly version: string;
   readonly filePath: string;
+}
+
+export interface FindTreeLuaOptions {
+  readonly allowOverlay?: boolean | undefined;
+  readonly assetsDir?: string | undefined;
+  readonly cacheDir?: string | undefined;
+  readonly runtimeDir?: string | undefined;
+  readonly execPath?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
 function matchStrField(block: string, field: keyof typeof FIELD_STR_RE): string {
@@ -227,43 +234,6 @@ export function parseGoldRespecPricesFromLua(miscLuaText: string): Map<number, n
   return parseLuaIntTable(miscLuaText.slice(start + 1, endIdx));
 }
 
-export function parseQuestRewardKeysFromLua(questLuaText: string): QuestRewardKeys {
-  const retIdx = questLuaText.indexOf("return");
-  const braceIdx = questLuaText.indexOf("{", Math.max(retIdx, 0));
-  if (braceIdx < 0) {
-    return { booleanKeys: [], optionKeys: [] };
-  }
-  const booleanKeys: string[] = [];
-  const optionKeys: string[] = [];
-  for (const entry of splitTopLevelLuaEntries(questLuaText.slice(braceIdx + 1))) {
-    if (!LUA_USE_CONFIG_RE.test(entry)) {
-      continue;
-    }
-    const actMatch = LUA_QUEST_ACT_RE.exec(entry);
-    const descVal = matchStrField(entry, "Description");
-    const infoVal = matchStrField(entry, "Info");
-    const typeVal = matchStrField(entry, "Type");
-    const areaVal = matchStrField(entry, "Area");
-    const actVal = (actMatch?.[1] ?? actMatch?.[2] ?? "").trim();
-    let qKey = "";
-    if (descVal && areaVal && infoVal) {
-      // Exact PoB2 Modules/ConfigOptions.lua:72 formula: "quest" .. Description .. Area .. Info
-      qKey = `quest${descVal}${areaVal}${infoVal}`;
-    } else if (actVal && typeVal && areaVal) {
-      qKey = `questAct${actVal}${typeVal}${areaVal}`;
-    }
-    if (!qKey) {
-      continue;
-    }
-    if (LUA_OPTIONS_RE.test(entry)) {
-      optionKeys.push(qKey);
-    } else {
-      booleanKeys.push(qKey);
-    }
-  }
-  return { booleanKeys, optionKeys };
-}
-
 function makeUnavailableRespec(
   level: number | null,
   unitPrice: number | null,
@@ -373,21 +343,58 @@ export function estimateRespecCost(
   };
 }
 
+function isRealEngineForImplicitOverlay(
+  gameDir: string,
+  env: Readonly<NodeJS.ProcessEnv>,
+): boolean {
+  const explicitPath = env[POB2_ENV_KEYS.TREE_1_0_LUA_PATH]?.trim();
+  if (explicitPath && explicitPath.length > 0) {
+    return true;
+  }
+  return fs.existsSync(path.join(gameDir, "Classes", "PassiveTree.lua"));
+}
+
 export function findTreeLua(
   engineDir: string,
   treeVersion?: string | undefined,
+  options: FindTreeLuaOptions = {},
 ): TreeLuaLocation | null {
+  const env = options.env ?? process.env;
   const gameDir = resolveGameDir(engineDir);
   const tdRoot = path.join(gameDir, "TreeData");
-  if (!fs.existsSync(tdRoot)) {
-    return null;
-  }
+  const overlayDisabled =
+    options.allowOverlay === false || isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_TREE_1_0_OVERLAY]);
+
+  const tryOverlay10 = (): TreeLuaLocation | null => {
+    if (overlayDisabled) {
+      return null;
+    }
+    const overlay = materializeTree10Overlay({
+      engineDir,
+      runtimeDir: options.runtimeDir,
+      cacheDir: options.cacheDir,
+      assetsDir: options.assetsDir,
+      execPath: options.execPath,
+      env,
+    });
+    return overlay !== null ? { version: overlay.version, filePath: overlay.filePath } : null;
+  };
+
   if (treeVersion && treeVersion.trim().length > 0) {
     const cleaned = treeVersion.trim();
     const direct = path.join(tdRoot, cleaned, "tree.lua");
     if (fs.existsSync(direct) && fs.statSync(direct).isFile()) {
       return { version: cleaned, filePath: direct };
     }
+    if (cleaned === TREE_1_0_VERSION) {
+      const ov = tryOverlay10();
+      if (ov !== null) {
+        return ov;
+      }
+    }
+  }
+  if (!fs.existsSync(tdRoot)) {
+    return options.allowOverlay === true ? tryOverlay10() : null;
   }
   let entries: fs.Dirent[];
   try {
@@ -395,30 +402,44 @@ export function findTreeLua(
   } catch {
     return null;
   }
-  let best: { major: number; minor: number; loc: TreeLuaLocation } | null = null;
+  const candidates = new Map<string, string>();
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-    const verMatch = TREE_DIR_VER_RE.exec(entry.name);
-    if (!verMatch?.[1] || !verMatch[2]) {
+    if (
+      !entry.isDirectory() ||
+      entry.name.trim() !== entry.name ||
+      parseTreeVersionTuple(entry.name) === null
+    ) {
       continue;
     }
     const luaPath = path.join(tdRoot, entry.name, "tree.lua");
-    if (!fs.existsSync(luaPath)) {
-      continue;
-    }
-    const major = Number.parseInt(verMatch[1], 10);
-    const minor = Number.parseInt(verMatch[2], 10);
-    if (best === null || major > best.major || (major === best.major && minor > best.minor)) {
-      best = { major, minor, loc: { version: entry.name, filePath: luaPath } };
+    if (fs.existsSync(luaPath)) {
+      candidates.set(entry.name, luaPath);
     }
   }
-  return best?.loc ?? null;
+  if (
+    !candidates.has(TREE_1_0_VERSION) &&
+    !overlayDisabled &&
+    (options.allowOverlay === true || isRealEngineForImplicitOverlay(gameDir, env))
+  ) {
+    const ov = tryOverlay10();
+    if (ov !== null) {
+      candidates.set(ov.version, ov.filePath);
+    }
+  }
+  if (candidates.size === 0) {
+    return null;
+  }
+  const bestVersion = selectLatestTreeVersion([...candidates.keys()], "");
+  const bestPath = bestVersion.length > 0 ? candidates.get(bestVersion) : undefined;
+  return bestPath !== undefined ? { version: bestVersion, filePath: bestPath } : null;
 }
 
-export function discoverLatestTreeVersion(engineDir: string, defaultVersion = "0_5"): string {
-  return findTreeLua(engineDir)?.version ?? defaultVersion;
+export function discoverLatestTreeVersion(
+  engineDir: string,
+  defaultVersion = "0_5",
+  options?: FindTreeLuaOptions | undefined,
+): string {
+  return findTreeLua(engineDir, undefined, options)?.version ?? defaultVersion;
 }
 
 export function loadTreeNodeCatalog(
@@ -514,13 +535,4 @@ export function loadTreeGrantedSkillsFromTree(
   }
   const entries = parseTreeGrantedSkillsFromLua(fs.readFileSync(found.filePath, "utf8"));
   return entries.length > 0 ? entries : null;
-}
-
-export function loadQuestKeysFromLua(engineDir: string): QuestRewardKeys | null {
-  const qrPath = path.join(resolveGameDir(engineDir), "Data", "QuestRewards.lua");
-  if (!fs.existsSync(qrPath)) {
-    return null;
-  }
-  const keys = parseQuestRewardKeysFromLua(fs.readFileSync(qrPath, "utf8"));
-  return keys.booleanKeys.length > 0 || keys.optionKeys.length > 0 ? keys : null;
 }

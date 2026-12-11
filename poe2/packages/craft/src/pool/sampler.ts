@@ -15,6 +15,11 @@ import {
   hasFracturedMod,
   withFracturedMod,
 } from "../rules/state_helpers.js";
+import {
+  CRAFT_VERSION_RULES,
+  isModFracturable,
+  leverAppliesFracturedMod,
+} from "../rules/version_rules.js";
 import type { AffixSide, CraftingState, ModEntry } from "../types.js";
 import type { PoolActionHost } from "./actions.js";
 import { validateAndParseOmens } from "./outcomes.js";
@@ -207,6 +212,7 @@ export function sampleTransitionImpl(
         nxt.mods.push(
           craftingModFromEntry(forced, {
             isCrafted: !isMark,
+            fractured: leverAppliesFracturedMod(lever.name),
             ...(isMark && removedSide !== undefined ? { affixSide: removedSide } : {}),
           }),
         );
@@ -214,15 +220,23 @@ export function sampleTransitionImpl(
     }
     return nxt;
   }
-  if (
-    lever.name === "Fracturing Orb" &&
-    nxt.rarity === "RARE" &&
-    nxt.mods.length >= 4 &&
-    !hasFracturedMod(nxt)
-  ) {
-    const idx = rng.nextInt(nxt.mods.length);
-    const target = nxt.mods[idx];
-    if (target !== undefined) nxt.mods[idx] = withFracturedMod(target);
+  if (lever.name === "Fracturing Orb" && nxt.rarity === "RARE" && !hasFracturedMod(nxt)) {
+    const fracturableIndices: number[] = [];
+    for (let i = 0; i < nxt.mods.length; i += 1) {
+      const mod = nxt.mods[i];
+      if (mod !== undefined && isModFracturable(mod)) {
+        fracturableIndices.push(i);
+      }
+    }
+    if (
+      fracturableIndices.length >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods
+    ) {
+      const pickIdx = fracturableIndices[rng.nextInt(fracturableIndices.length)];
+      if (pickIdx !== undefined) {
+        const target = nxt.mods[pickIdx];
+        if (target !== undefined) nxt.mods[pickIdx] = withFracturedMod(target);
+      }
+    }
     return nxt;
   }
   if (lever.category === "bone" && nxt.rarity === "RARE" && !hasDesecratedMod(nxt)) {

@@ -10,11 +10,12 @@ import {
   extractModValueRange,
   hasCraftedMod,
   hasDesecratedMod,
+  hasFracturedMod,
   hasOpenPrefix,
   hasOpenSuffix,
   lowestConfidence,
 } from "../rules/state_helpers.js";
-import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
+import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
 import type {
   AffixSide,
   CraftingState,
@@ -400,6 +401,55 @@ export function computeNextStepOutcomes(
     outcomes = ch.outcomes;
     totW = ch.totW;
     conf = ch.conf;
+  } else if (lever.name === "Fracturing Orb") {
+    if (state.rarity !== "RARE") {
+      throw new Error(`${lever.name} requires a RARE item (got ${state.rarity}).`);
+    }
+    if (hasFracturedMod(state)) {
+      throw new Error("Item already has a fractured modifier.");
+    }
+    const minMods = CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
+    const fracturable = state.mods.filter((m) => isModFracturable(m));
+    if (fracturable.length < minMods) {
+      const excludedDesecrated = state.mods.filter((m) => m.isDesecrated).length;
+      const desNote =
+        excludedDesecrated > 0
+          ? `; ${excludedDesecrated} Desecrated mod(s) excluded (cannot be fractured in PoE2 1.0)`
+          : "";
+      throw new Error(
+        `Fracturing Orb requires >= ${minMods} fracturable modifiers (found ${fracturable.length}${desNote}).`,
+      );
+    }
+    const pairs: Array<readonly [ModEntry, number]> = fracturable.map((m) => [
+      {
+        modId: m.modId,
+        modType: m.modType,
+        familyId: m.familyId,
+        families: m.families,
+        baseGroupSlug: state.base.poe2dbSlug,
+        sourcePool: m.sourcePool,
+        affixSide: m.affixSide,
+        affixName: "",
+        internalRankAsc: 1,
+        displayTier: m.displayTier,
+        requiredLevel: m.requiredLevel,
+        weight: 1,
+        weightConfidence: "exact_deterministic",
+        bossTag: null,
+        currencyName: null,
+        isAlloy: m.sourcePool === "alloy",
+        removesMod: false,
+        addsTags: m.addsTags,
+        modTags: m.modTags,
+        statText: m.statText,
+        isCraftedPool: m.isCrafted,
+      },
+      1.0,
+    ]);
+    const grouped = groupWeightedOutcomes(pairs, 1);
+    outcomes = grouped.outcomes;
+    totW = grouped.totalWeight;
+    conf = "exact_deterministic";
   } else {
     const reqRar: ItemRarity =
       lever.name.includes("Transmutation") || lever.name === "Orb of Alchemy"

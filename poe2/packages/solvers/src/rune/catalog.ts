@@ -4,6 +4,7 @@ import {
   EXIT_CODES,
   err,
   ok,
+  POE2_RUNE_RENAME_PAIRS,
   type Result,
   readBooleanOr,
   readNumberOr,
@@ -148,6 +149,30 @@ export function lookupInstillByRecipe(
   return catalog.instillsByRecipe.get(recipeKey(e1.short, e2.short, e3.short)) ?? null;
 }
 
+function registerRuneRenameAliases(
+  runesByKey: Map<string, RuneEntry>,
+  boundNames: Set<string>,
+): void {
+  // Bidirectional 0.5.5 <-> 1.0 rune rename aliases (e.g. Rune of Acrobatics <-> Rune of Liberation).
+  for (const [legacy, current] of POE2_RUNE_RENAME_PAIRS) {
+    const legacyKey = normalizeLookupKey(legacy);
+    const currentKey = normalizeLookupKey(current);
+    const legacyEntry = runesByKey.get(legacyKey);
+    const currentEntry = runesByKey.get(currentKey);
+    if (legacyEntry !== undefined && currentEntry === undefined) {
+      runesByKey.set(currentKey, legacyEntry);
+      if (legacyEntry.isSocketBound) {
+        boundNames.add(current);
+      }
+    } else if (currentEntry !== undefined && legacyEntry === undefined) {
+      runesByKey.set(legacyKey, currentEntry);
+      if (currentEntry.isSocketBound) {
+        boundNames.add(legacy);
+      }
+    }
+  }
+}
+
 export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog> {
   if (!isRecord(raw)) {
     return err(
@@ -209,6 +234,8 @@ export function parseRuneInstillCatalog(raw: unknown): Result<RuneInstillCatalog
       }
     }
   }
+
+  registerRuneRenameAliases(runesByKey, boundNames);
 
   const emotions: EmotionEntry[] = [];
   const emotionsByKey = new Map<string, EmotionEntry>();

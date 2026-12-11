@@ -28,6 +28,8 @@ import {
   ERROR_CODES,
   ErrorEnvelopeSchema,
   exportAllJsonSchemas,
+  type JewelRadiusTier,
+  JewelRadiusTierSchema,
   LoadOutputSchema,
   MechanicsFactsDocSchema,
   QuestSpectreCatalogSchema,
@@ -63,6 +65,7 @@ import {
   Trade2StatI18nDocSchema,
   type TreeSpecEntry,
   type TreeSpecEntrySchema,
+  TreeTopologyPayloadSchema,
   toJsonSchema,
   type UnsupportedModsAudit,
   UnsupportedModsAuditSchema,
@@ -71,6 +74,7 @@ import {
   WhatIfOutputSchema,
 } from "@pob4agents/schema";
 import { z } from "zod";
+import type { TreeTopologyPayload } from "../src/tree_topology.js";
 
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type SameKeys<A, B> =
@@ -105,6 +109,11 @@ const redTextTypesMatch: readonly true[] = [
   true satisfies Same<TreeSpecEntry, z.infer<typeof TreeSpecEntrySchema>>,
   true satisfies Same<BuildSetsSummary, z.infer<typeof BuildSetsSummarySchema>>,
   true satisfies Same<SetSwitchAppliedEntry, z.infer<typeof SetSwitchAppliedEntrySchema>>,
+];
+
+const treeTopologyTypesMatch: readonly true[] = [
+  true satisfies Same<JewelRadiusTier, z.infer<typeof JewelRadiusTierSchema>>,
+  true satisfies Same<TreeTopologyPayload, z.infer<typeof TreeTopologyPayloadSchema>>,
 ];
 
 describe("@pob4agents/schema", () => {
@@ -928,5 +937,62 @@ describe("@pob4agents/schema", () => {
         `Expected switch_set rejection for ${JSON.stringify(invalid)}`,
       );
     }
+  });
+
+  it("validates strict TreeTopologyPayloadSchema with runtime jewelRadii and maxJewelRadius", () => {
+    assert.equal(treeTopologyTypesMatch.length, 2);
+    const samplePayload: TreeTopologyPayload = {
+      game: "poe2",
+      treeVersion: "0_5",
+      nodeCount: 1,
+      nodes: [
+        {
+          id: 46882,
+          name: "Jewel Socket",
+          type: "Socket",
+          x: 100,
+          y: -200,
+          isJewelSocket: true,
+          isKeystone: false,
+          isNotable: false,
+          isClassStart: false,
+          isAscendancyStart: false,
+          isAscendancy: false,
+          group: 12,
+          stats: [],
+          neighbors: [101],
+        },
+      ],
+      jewelRadii: [
+        {
+          index: 1,
+          label: "Small",
+          inner: 0,
+          outer: 1000,
+          effectiveInner: 0,
+          effectiveOuter: 1200,
+        },
+      ],
+      maxJewelRadius: 1200,
+    };
+
+    const parsed = TreeTopologyPayloadSchema.parse(samplePayload);
+    assert.deepEqual(parsed, samplePayload);
+    assert.equal(
+      TreeTopologyPayloadSchema.safeParse({ ...samplePayload, rogueField: true }).success,
+      false,
+    );
+    assert.equal(
+      JewelRadiusTierSchema.safeParse({
+        index: 1,
+        label: "Small",
+        inner: 0,
+        outer: 1000,
+        effectiveInner: 0,
+        effectiveOuter: 1200,
+        unexpected: 1,
+      }).success,
+      false,
+    );
   });
 });

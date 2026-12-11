@@ -298,9 +298,9 @@ export function registerCraftAndItemTool(server: McpServer, ctx: McpToolContext)
   server.registerTool(
     "poe2_craft_and_item",
     {
-      title: "PoE2 Crafting v2 & Augment Optimizer",
+      title: "PoE2 1.0 Crafting v2 & Augment Optimizer",
       description:
-        "Inspect PoE2 items/base pools, compute crafting odds, plan CraftSolver v2 routes (craft_plan_v2 / craft_next_v2), or rank live instillations and runes for a cached build.",
+        "Inspect PoE2 1.0 items/base pools (50% item quality cap, >=4 fracturable mods / unfracturable Desecrated, single-mod Fluxes, Alloy/Spell-prefix advisories; 0.5.5 weight snapshots until 1.0 unpack), compute crafting odds, plan CraftSolver v2 routes (craft_plan_v2 / craft_next_v2), or rank live instillations and runes for a cached build.",
       inputSchema: CRAFT_AND_ITEM_TOOL_SCHEMA,
       annotations: {
         readOnlyHint: true,

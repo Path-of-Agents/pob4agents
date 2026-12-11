@@ -62,6 +62,7 @@ import {
   Trade2QueryBodySchema,
   Trade2SearchOutputSchema,
 } from "./trade.js";
+import { JewelRadiusTierSchema, TreeTopologyPayloadSchema } from "./tree_topology.js";
 
 export type JsonSchemaTarget = "draft-2020-12" | "draft-7";
 
@@ -129,6 +130,8 @@ export const SCHEMA_REGISTRY = {
   Trade2StatI18nDoc: Trade2StatI18nDocSchema,
   QuestSpectreCatalog: QuestSpectreCatalogSchema,
   DataManifest: DataManifestSchema,
+  JewelRadiusTier: JewelRadiusTierSchema,
+  TreeTopologyPayload: TreeTopologyPayloadSchema,
   CookbookEntryFrontmatter: CookbookEntryFrontmatterSchema,
   CookbookRuntimeBundle: CookbookRuntimeBundleSchema,
   CookbookSubmissionV2: CookbookSubmissionV2Schema,

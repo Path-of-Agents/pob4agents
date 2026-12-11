@@ -41,6 +41,9 @@ export function inferPatchFromTreeVersion(treeVersion?: string | null): string {
   return majorMinor;
 }
 
+const TRANSITIONAL_1_0_REVIEW_REASON =
+  "PoE2 1.0 passive tree active (GGG 1.0.0 overlay); 1.0 gems, items, and ~15.8% new passive ModParser lines await post-launch game data unpack (poe2-v0.2.0).";
+
 export function buildVersionStamp(options: BuildVersionStampOptions = {}): VersionStamp {
   const pob2Version =
     options.pob2Version && options.pob2Version.trim().length > 0
@@ -60,6 +63,10 @@ export function buildVersionStamp(options: BuildVersionStampOptions = {}): Versi
   const patchMismatch = detectedMajorMinor !== TARGET_MAJOR_MINOR;
 
   if (patchMismatch) {
+    const reviewReason =
+      detectedMajorMinor === "1.0"
+        ? TRANSITIONAL_1_0_REVIEW_REASON
+        : `Build tree/patch (${detectedPatch}) differs from target PoE2 ${TARGET_GAME_PATCH}; mechanics & numbers require manual re-verification.`;
     return {
       pob2Version,
       gamePatch: detectedPatch,
@@ -68,7 +75,7 @@ export function buildVersionStamp(options: BuildVersionStampOptions = {}): Versi
       patchMismatch: true,
       reviewStatus: "[待复核]",
       reviewFlag: "[待复核]",
-      reviewReason: `Build tree/patch (${detectedPatch}) differs from target PoE2 ${TARGET_GAME_PATCH}; mechanics & numbers require manual re-verification.`,
+      reviewReason,
     };
   }
 

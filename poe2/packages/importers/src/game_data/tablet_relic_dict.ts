@@ -47,6 +47,12 @@ export interface RelicBaseEntry {
   readonly aliases: readonly string[];
 }
 
+/**
+ * PoE2 1.0.0 Map Device Tablet bases (8 bases, 10 base uses unchanged in 1.0.0 PN).
+ * 1.0.0 PN notes: 5 Boss Fragments no longer scale with Tablet waystone-quantity mods; Pinnacle
+ * Atlas points lowered 6 -> 3 (Expedition unchanged); Simulacrum Splinter drops are no longer
+ * withheld until the end of Delirium Encounters; Ancient modifiers no longer appear in City Biomes.
+ */
 export const TABLET_BASES: readonly TabletBaseEntry[] = [
   {
     canonicalEn: "Irradiated Tablet",
@@ -131,7 +137,8 @@ export const TABLET_UNIQUES: readonly TabletUniqueEntry[] = [
     minUsesTradeFilter: 10,
     reverseBetterRoll: true,
     realmNames: { intl: "Clear Skies", tw: "蒼空", cn: "万里晴空" },
-    riskNote: "(-10 to 10)% reduced Deliriousness: positive values lower delirium risk.",
+    riskNote:
+      "(-10 to 10)% reduced Deliriousness: positive values lower delirium risk. (1.0.0: Simulacrum Splinter drops are no longer withheld until the end of Delirium Encounters.)",
   },
   {
     canonicalEn: "Cruel Hegemony",
@@ -151,7 +158,8 @@ export const TABLET_UNIQUES: readonly TabletUniqueEntry[] = [
     minUsesTradeFilter: 10,
     reverseBetterRoll: false,
     realmNames: { intl: "Season of the Hunt", tw: "狩獵季節", cn: "狩猎时节" },
-    riskNote: "Map Boss possessed by Azmeri spirit; high lethality amplifier.",
+    riskNote:
+      "Map Boss possessed by Azmeri spirit; high lethality amplifier. (1.0.0: Doryani Dam the River lets Azmeri Spirits influence Rare Monsters; Azmeri spirit release passives reworked.)",
   },
   {
     canonicalEn: "Forgotten By Time",

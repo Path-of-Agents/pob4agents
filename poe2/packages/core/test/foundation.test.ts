@@ -31,18 +31,22 @@ import {
   parseClassesFromTreeLua,
   parseFactCards,
   parseJewelSocketsFromTreeLua,
+  parseTreeVersionTuple,
   queryFactCards,
   redactJsonValue,
   redactSecrets,
   redactUrlCredentials,
+  searchPoe2ClassOrAscendancyI18n,
   selectLatestTreeVersion,
   shareCodeToXml,
   sliceCodepoints,
   stripLocalModPrefixes,
+  translatePoe2ClassOrAscendancy,
   validateBuildXml,
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { compareTreeVersions } from "../src/game_profile.js";
 
 describe("@pob4agents/core foundation (game_profile, han_fold, share_codec, guardrails, token-guard)", () => {
   it("extracts PoE2 1.0 classes and dynamic jewel sockets from tree.lua without hardcoded counts", () => {
@@ -72,7 +76,26 @@ return {
     assert.equal(byName.get("shadow"), 12);
     assert.equal(byName.get("constructor"), undefined);
     assert.deepEqual(parseJewelSocketsFromTreeLua(mockTreeLua), [1001, 2002]);
-    assert.equal(selectLatestTreeVersion(["0_4", "0_5", "1_0", "invalid"]), "1_0");
+    assert.deepEqual(parseTreeVersionTuple("1_0_beta"), [1, 0]);
+    assert.deepEqual(parseTreeVersionTuple("0_5"), [0, 5]);
+    assert.equal(parseTreeVersionTuple("1_0_bad_extra"), null);
+    assert.equal(compareTreeVersions("1_0", "1_0_rc10"), 1);
+    assert.equal(compareTreeVersions("1_0_rc10", "1_0_rc2"), 1);
+    assert.equal(compareTreeVersions("1_0_rc2", "1_0_rc10"), -1);
+    assert.equal(compareTreeVersions("1_0_rc2", "1_0_beta"), 1);
+    assert.equal(compareTreeVersions("1_0_rc1", "1_0_beta"), 1);
+    assert.equal(compareTreeVersions("1_0_beta", "0_5"), 1);
+    assert.equal(compareTreeVersions("0_5", "0_5_pre"), 1);
+    assert.equal(compareTreeVersions("1_0_beta", "1_0_beta"), 0);
+    assert.equal(
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0_rc2", "1_0_rc10", "invalid"]),
+      "1_0_rc10",
+    );
+    assert.equal(
+      selectLatestTreeVersion(["0_4", "0_5", "1_0_beta", "1_0", "1_0_rc10", "1_0_rc2"]),
+      "1_0",
+    );
+    assert.equal(selectLatestTreeVersion(["0_5_pre", "0_5"]), "0_5");
     assert.equal(selectLatestTreeVersion([]), "0_5");
   });
 
@@ -181,7 +204,10 @@ return {
     }
     assert.throws(
       () => checkPoe1BaseHallucination("Vaal Regalia"),
-      (caught: unknown) => caught instanceof AppError && caught.code === "POE2-CROSS-GAME-BLOCK",
+      (caught: unknown) =>
+        caught instanceof AppError &&
+        caught.code === "POE2-CROSS-GAME-BLOCK" &&
+        caught.message.includes("PoE2 1.0+"),
     );
     // Object.prototype names are not table keys.
     for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
@@ -195,6 +221,8 @@ return {
     assert.equal(stale.kind, "stale-base");
     assert.equal(stale.legacyPrefix, "Expert");
     assert.equal(stale.canonicalBase, "Hexer's Robe");
+    assert.ok(stale.message.includes("PoE2 1.0+"));
+    assert.ok(stale.remediation.includes("PoE2 1.0+"));
     assert.equal(detectStaleBase("Vile Robe"), null);
 
     const staleFromItem = detectStaleBaseInItemText(
@@ -380,6 +408,71 @@ return {
     const armourRes = queryFactCards(idx, "护甲");
     assert.ok(armourRes.cards.some((c) => c.slug === "armour_formula_and_before_resistances"));
 
+    const runemasteredRes = queryFactCards(idx, "runemastered");
+    assert.equal(runemasteredRes.cards[0]?.slug, "crafting_verisium_alloys_and_runeforging_0_5");
+    assert.ok(runemasteredRes.cards[0]?.tags.includes("runeforged"));
+
+    const charmCard = allCards.find((c) => c.slug === "charms_replace_utility_flasks");
+    assert.ok(charmCard !== undefined);
+    assert.ok(charmCard.poe2LiveRule.includes("Mageblood"));
+    assert.ok(charmCard.formulaExpr.includes("CharmSlots <= 6"));
+
+    const foxCard = allCards.find(
+      (c) => c.slug === "crafting_augment_sockets_overwrite_and_bonded",
+    );
+    assert.ok(foxCard !== undefined);
+    assert.ok(foxCard.formulaExpr.includes("Self != FoxIdol"));
+
+    const classesCard = allCards.find((c) => c.slug === "classes_released_vs_1_0_upcoming");
+    assert.ok(classesCard !== undefined);
+    assert.ok(classesCard.poe2LiveRule.includes("The Duelist"));
+    assert.ok(classesCard.poe2LiveRule.includes("The Master at Arms"));
+    assert.ok(classesCard.poe2LiveRule.includes("The Shadow"));
+    assert.ok(classesCard.poe2LiveRule.includes("The Infiltrator"));
+
+    const esCard = allCards.find(
+      (c) => c.slug === "energy_shield_chaos_2x_and_bleed_poison_bypass",
+    );
+    assert.ok(esCard !== undefined);
+    assert.ok(esCard.formulaExpr.includes("PoisonDur = 4s"));
+    assert.ok(esCard.poe2LiveRule.includes("Necrotic Poison"));
+    assert.ok(esCard.poe2LiveRule.includes("Decay"));
+    assert.ok(esCard.poe2LiveRule.includes("Volatility"));
+
+    const qualityCard = allCards.find((c) => c.slug === "quality_multiplicative_more");
+    assert.ok(qualityCard !== undefined);
+    assert.ok(qualityCard.formulaExpr.includes("ItemQualityHardCap = 50%"));
+
+    const igniteCard = allCards.find((c) => c.slug === "ignite_flammability_system");
+    assert.ok(igniteCard !== undefined);
+    assert.ok(igniteCard.formulaExpr.includes("Duration = 5s"));
+
+    const resCard = allCards.find((c) => c.slug === "resistances_cap_and_overcap_buffer");
+    assert.ok(resCard !== undefined);
+    assert.ok(resCard.formulaExpr.includes("Exposure = -30%"));
+
+    const blockCard = allCards.find((c) => c.slug === "passive_block_cap_50_and_active_block");
+    assert.ok(blockCard !== undefined);
+    assert.ok(blockCard.poe2LiveRule.includes("Targes"));
+
+    const fluxCard = allCards.find(
+      (c) => c.slug === "crafting_verisium_alloys_and_runeforging_0_5",
+    );
+    assert.ok(fluxCard !== undefined);
+    assert.ok(fluxCard.poe2LiveRule.includes("Chilling Flux"));
+
+    const cullCard = allCards.find((c) => c.slug === "culling_strike_rarity_thresholds");
+    assert.ok(cullCard !== undefined);
+    assert.ok(cullCard.poe2LiveRule.includes("Opening Blows"));
+
+    const tierCard = allCards.find((c) => c.slug === "crafting_tier_numbering_t1_is_best");
+    assert.ok(tierCard !== undefined);
+    assert.ok(tierCard.formulaExpr.includes("+SpellGems = Prefix"));
+
+    const jewelCard = allCards.find((c) => c.slug === "crafting_liquid_emotions_jewel_crafting");
+    assert.ok(jewelCard !== undefined);
+    assert.ok(jewelCard.formulaExpr.includes("JewelSockets_1_0 = 63"));
+
     // Verify chaos_payloads.json C21/C22/C23 directly against @pob4agents/core helpers
     const chaosPath = path.join(
       repoRoot,
@@ -419,5 +512,41 @@ return {
         );
       }
     }
+  });
+
+  it("supports complete 10-class / 27-ascendancy tri-realm i18n with foldHan and zero 0.5.5 regression", () => {
+    const all = searchPoe2ClassOrAscendancyI18n("");
+    const classes = all.filter((e) => e.kind === "class");
+    const ascendancies = all.filter((e) => e.kind === "ascendancy");
+    assert.equal(classes.length, 10);
+    assert.equal(ascendancies.length, 27);
+
+    // 0.5.5 existing entries remain intact
+    assert.equal(translatePoe2ClassOrAscendancy("Witch", "cn"), "女巫");
+    assert.equal(translatePoe2ClassOrAscendancy("Sorceress", "tw"), "女術者");
+    assert.equal(translatePoe2ClassOrAscendancy("Gemling Legionnaire", "cn"), "古灵使徒");
+    assert.equal(translatePoe2ClassOrAscendancy("Smith of Kitava", "tw"), "奇塔弗工匠");
+
+    // 1.0 new classes & ascendancies (EN, CN, TW, and official "The ..." aliases)
+    assert.equal(translatePoe2ClassOrAscendancy("Duelist", "cn"), "决斗者");
+    assert.equal(translatePoe2ClassOrAscendancy("Duelist", "tw"), "決鬥者");
+    assert.equal(translatePoe2ClassOrAscendancy("The Duelist", "cn"), "决斗者");
+    assert.equal(translatePoe2ClassOrAscendancy("Shadow", "cn"), "暗影");
+    assert.equal(translatePoe2ClassOrAscendancy("The Shadow", "tw"), "暗影");
+    assert.equal(translatePoe2ClassOrAscendancy("Knight", "cn"), "骑士");
+    assert.equal(translatePoe2ClassOrAscendancy("The Knight", "tw"), "騎士");
+    assert.equal(translatePoe2ClassOrAscendancy("Master at Arms", "cn"), "武器大师");
+    assert.equal(translatePoe2ClassOrAscendancy("The Master at Arms", "tw"), "武器大師");
+    assert.equal(translatePoe2ClassOrAscendancy("Assassin", "cn"), "刺客");
+    assert.equal(translatePoe2ClassOrAscendancy("The Assassin", "tw"), "刺客");
+    assert.equal(translatePoe2ClassOrAscendancy("Infiltrator", "cn"), "潜行者");
+    assert.equal(translatePoe2ClassOrAscendancy("The Infiltrator", "tw"), "潛行者");
+
+    // Bidirectional search with Traditional/Simplified foldHan and community aliases
+    assert.ok(searchPoe2ClassOrAscendancyI18n("決鬥者").some((e) => e.en === "Duelist"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("暗影刺客").some((e) => e.en === "Shadow"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("武器大師").some((e) => e.en === "Master at Arms"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("潛行者").some((e) => e.en === "Infiltrator"));
+    assert.ok(searchPoe2ClassOrAscendancyI18n("The Knight").some((e) => e.en === "Knight"));
   });
 });

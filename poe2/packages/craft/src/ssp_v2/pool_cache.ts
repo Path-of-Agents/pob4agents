@@ -14,6 +14,7 @@ import {
 } from "../pool/outcomes.js";
 import { catalysingModWeight, DEFAULT_CATALYST_REFILL_COST_EX } from "../rules/catalyst_rules.js";
 import { lowestConfidence } from "../rules/state_helpers.js";
+import { boneFamilyForSlug } from "../rules/version_rules.js";
 import type { BaseItemEntry, LeverEntry, ModEntry, WeightConfidence } from "../types.js";
 import type { CompiledJackpotPool } from "./jackpot_whitelist.js";
 import type { OrderBookPriceModel } from "./orderbook_prices.js";
@@ -27,39 +28,6 @@ import { HEAVY_PAD_WEIGHT_THRESHOLD } from "./state_codec.js";
 import type { ResolvedGoalSet } from "./types.js";
 
 export { buildAddTransitions, isUnitDistribution, mergeTransitions, type V2AddProbs };
-
-const JAWBONE_SLUGS: ReadonlySet<string> = new Set([
-  "Claws",
-  "Daggers",
-  "Wands",
-  "One_Hand_Swords",
-  "One_Hand_Axes",
-  "One_Hand_Maces",
-  "Sceptres",
-  "Spears",
-  "Flails",
-  "Bows",
-  "Staves",
-  "Two_Hand_Swords",
-  "Two_Hand_Axes",
-  "Two_Hand_Maces",
-  "Quarterstaves",
-  "Crossbows",
-  "Talismans",
-  "Quivers",
-]);
-
-const RIB_PREFIXES: readonly string[] = [
-  "Body_Armours",
-  "Helmets",
-  "Gloves",
-  "Boots",
-  "Shields",
-  "Bucklers",
-  "Foci",
-];
-
-const JEWEL_SLUGS: ReadonlySet<string> = new Set(["Ruby", "Emerald", "Sapphire", "Diamond"]);
 
 const BOSS_TAG_TO_OMEN: Readonly<Record<string, string>> = {
   amanamu: "Omen of the Liege",
@@ -99,13 +67,7 @@ const CATALYST_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 export function boneFamilyForBaseSlug(slug: string): string | null {
-  if (slug === "Amulets" || slug === "Rings" || slug === "Belts") return "Collarbone";
-  if (JEWEL_SLUGS.has(slug)) return "Cranium";
-  if (slug.startsWith("Waystones")) return "Vertebrae";
-  for (const pref of RIB_PREFIXES) {
-    if (slug.startsWith(pref)) return "Rib";
-  }
-  return JAWBONE_SLUGS.has(slug) ? "Jawbone" : null;
+  return boneFamilyForSlug(slug);
 }
 
 export class V2PoolCache {

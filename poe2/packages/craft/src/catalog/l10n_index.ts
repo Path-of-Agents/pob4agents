@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, hasCjk, normalizeZhPunct, stripRichLinks } from "@pob4agents/core";
+import {
+  foldHan,
+  hasCjk,
+  normalizeZhPunct,
+  POE2_BASE_RENAME_PAIRS,
+  stripRichLinks,
+} from "@pob4agents/core";
 
 /**
  * Pure isomorphic tri-realm base whitelist and CN/TW stat template translator.
@@ -161,6 +167,17 @@ export class CraftL10nIndex {
       }
       for (const [zhTmpl, enTmpl] of Object.entries(l10n.zh_stat_templates)) {
         this.registerStatTemplate(zhTmpl, enTmpl, true);
+      }
+    }
+
+    // Bidirectional 0.5.5 <-> 1.0 base rename aliases (e.g. Sword Spear <-> Bladed Spear).
+    for (const [legacy, current] of POE2_BASE_RENAME_PAIRS) {
+      const legacySlug = this.baseToSlug.get(legacy);
+      const currentSlug = this.baseToSlug.get(current);
+      if (legacySlug !== undefined && currentSlug === undefined) {
+        this.registerBase(current, legacySlug);
+      } else if (currentSlug !== undefined && legacySlug === undefined) {
+        this.registerBase(legacy, currentSlug);
       }
     }
 

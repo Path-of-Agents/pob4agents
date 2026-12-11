@@ -6,7 +6,8 @@ import { escapeRegExp } from "./text.js";
 // Not global: every scan takes its own copy from luaTokenScanner, so no two scans share lastIndex.
 const LUA_SCAN_RE =
   /--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[{}]/;
-const LUA_RETURN_RE = /\breturn\s*\{/;
+const LUA_RETURN_SCAN_RE =
+  /--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\breturn\b|[{}]|[^\s]/;
 const KEYED_INT_RE = /\[\s*(\d+)\s*\]\s*=\s*(\d+)/g;
 const BARE_INT_RE = /\b(\d+)\b/g;
 const LUA_ID_ENTRY_RE = /\[\s*(\d+)\s*\]\s*=\s*\{/g;
@@ -107,6 +108,56 @@ export function forEachLuaIdBlock(
 }
 
 /**
+ * Extract the body of a top-level Lua `return { ... }` table using the Lua token scanner
+ * (skipping line/long comments and quoted/long-bracket string literals so embedded `return {`
+ * text can never hijack table extraction).
+ */
+export function extractLuaReturnTableBody(
+  text: string,
+  options: { readonly allowBareTable?: boolean | undefined } = {},
+): string | null {
+  const scan = new RegExp(LUA_RETURN_SCAN_RE.source, "g");
+  let depth = 0;
+  let afterReturn = false;
+  let firstTopLevelBrace = -1;
+  for (let m = scan.exec(text); m !== null; m = scan.exec(text)) {
+    const tok = m[0];
+    if (tok.startsWith("--")) {
+      continue;
+    }
+    if (tok === "{") {
+      if (depth === 0) {
+        if (afterReturn) {
+          const endIdx = matchingBraceEnd(text, m.index);
+          return endIdx > m.index ? text.slice(m.index + 1, endIdx) : text.slice(m.index + 1);
+        }
+        if (firstTopLevelBrace < 0) {
+          firstTopLevelBrace = m.index;
+        }
+      }
+      depth += 1;
+      afterReturn = false;
+    } else if (tok === "}") {
+      if (depth > 0) {
+        depth -= 1;
+      }
+      afterReturn = false;
+    } else if (tok === "return" && depth === 0) {
+      afterReturn = true;
+    } else {
+      afterReturn = false;
+    }
+  }
+  if (options.allowBareTable === true && firstTopLevelBrace >= 0) {
+    const endIdx = matchingBraceEnd(text, firstTopLevelBrace);
+    return endIdx > firstTopLevelBrace
+      ? text.slice(firstTopLevelBrace + 1, endIdx)
+      : text.slice(firstTopLevelBrace + 1);
+  }
+  return null;
+}
+
+/**
  * Extract a direct child Lua table `key = { ... }` without descending into nested tables.
  * When `topLevelReturn` is true, enters the outer `return { ... }` first so only depth-1
  * keys (e.g. top-level `nodes`, `classes`, `jewelSlots`) match, never `groups[N].nodes`.
@@ -119,11 +170,11 @@ export function extractLuaTableBody(
   const topLevelReturn = options.topLevelReturn ?? false;
   let scope = text;
   if (topLevelReturn) {
-    const retMatch = LUA_RETURN_RE.exec(text);
-    if (retMatch === null) {
+    const retBody = extractLuaReturnTableBody(text);
+    if (retBody === null) {
       return null;
     }
-    scope = text.slice(retMatch.index + retMatch[0].length);
+    scope = retBody;
   }
 
   const keyPat = new RegExp(

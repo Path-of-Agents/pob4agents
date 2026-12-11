@@ -138,6 +138,7 @@ async function buildDaemonAwareFactProbe(
   const runner: FactCardProbeRunner = async (
     assertion: FactCardProbeAssertion,
     card,
+    activeEnginePatch,
   ): Promise<FactCardProbeOutcome> => {
     if (assertion.kind === "engine_stat") {
       const stats = await loadDaemonStats();
@@ -155,9 +156,9 @@ async function buildDaemonAwareFactProbe(
         typeof rawVal === "number" || typeof rawVal === "boolean" || typeof rawVal === "string"
           ? rawVal
           : null;
-      return evaluateFactCardAssertionValue(assertion, normalized);
+      return evaluateFactCardAssertionValue(assertion, normalized, undefined, activeEnginePatch);
     }
-    return fsRunner(assertion, card);
+    return fsRunner(assertion, card, activeEnginePatch);
   };
 
   return { daemonProbed, daemonEngineDir, daemonPatch, runner };

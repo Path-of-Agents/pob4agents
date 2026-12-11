@@ -165,19 +165,33 @@ export function appendRareExaltAndDesecrate(
   }
 
   const totalMods = st.nPref + st.nSuff;
+  const { fractureMinFracturableMods, desecratedFracturable } =
+    CRAFT_VERSION_RULES.singleItemModCaps;
+  const nonFracturableCount = !desecratedFracturable && st.hasDesecrated ? 1 : 0;
+  const fracturableCount = totalMods - nonFracturableCount;
+  const hitIndices: number[] = [];
+  for (let i = 0; i < goalSet.allTargets.length; i += 1) {
+    if ((st.hitMask & (1 << i)) !== 0) {
+      hitIndices.push(i);
+    }
+  }
+  // When `desecratedJunkSide` is known, the Desecrated affix is junk (so all hit targets remain
+  // fracturable); otherwise conservatively subtract 1 potential Desecrated hit.
+  const desecratedCouldBeHit =
+    nonFracturableCount > 0 &&
+    (st.desecratedJunkSide === null || st.desecratedJunkSide === undefined);
+  const fracturableHitCount = Math.max(0, hitIndices.length - (desecratedCouldBeHit ? 1 : 0));
   if (
-    totalMods >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinMods &&
+    fracturableCount >= fractureMinFracturableMods &&
     st.fracturedTargetIdx < 0 &&
-    st.hitMask !== 0
+    fracturableHitCount > 0
   ) {
     const fracDist: Array<readonly [SspV2State, number]> = [];
-    let lockedCount = 0;
-    for (let i = 0; i < goalSet.allTargets.length; i += 1) {
-      if ((st.hitMask & (1 << i)) === 0) continue;
-      lockedCount += 1;
-      fracDist.push([{ ...st, fracturedTargetIdx: i }, 1.0 / totalMods]);
+    const perHitProb = fracturableHitCount / hitIndices.length / fracturableCount;
+    for (const i of hitIndices) {
+      fracDist.push([{ ...st, fracturedTargetIdx: i }, perHitProb]);
     }
-    const missProb = Math.max(0, (totalMods - lockedCount) / totalMods);
+    const missProb = Math.max(0, (fracturableCount - fracturableHitCount) / fracturableCount);
     if (missProb > 1e-12) {
       fracDist.push([freshState, missProb]);
     }

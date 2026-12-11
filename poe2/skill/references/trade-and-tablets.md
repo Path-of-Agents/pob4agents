@@ -1,4 +1,4 @@
-# PoE2 Trade2 (`securable` Lock), Tri-Realm Auth & Map Device Tablets
+# PoE2 `1.0` Trade2 (`securable` Lock), Tri-Realm Auth, Endgame & Map Device Tablets
 
 ## 1. Trade2 Commands & Behavioral Rules (`pob2 trade`)
 > **Global Iron Law**: ALL PoE2 Trade2 links, live searches, recommendations, and tablet queries hard-lock **Instant Buyout (`query.status.option = "securable"`)**. In-Person whisper listings are permanently disabled; never ask for or expose `--status` overrides.
@@ -46,7 +46,7 @@ pob2 regex waystone [--avoid "<词>" | --list] [--min-quant N] [--min-pack N] [-
 - **8 Tri-Realm Tablet Bases** (`INTL: Tablet` / `TW: 碑牌` / `CN: 石板`):
   - `Irradiated Tablet` (`輻照碑牌` / `能量辐照石板`), `Breach Tablet` (`裂痕碑牌` / `裂隙石板`), `Ritual Tablet` (`祭祀碑牌` / `驱灵仪式石板`), `Delirium Tablet` (`譫妄碑牌` / `惊悸迷雾石板`), `Expedition Tablet` (`探險碑牌` / `先祖秘藏石板`), `Abyss Tablet` (`深淵碑牌` / `深渊石板`), `Overseer Tablet` (`總督碑牌` / `霸主石板`), `Temple Tablet` (`神廟碑牌` / `神庙石板`).
 - **Elastic Map Device Slots (`--slots 1..6`)**:
-  - Do not hardcode 3 tablet slots across patches (`0.5.5+`/`1.0`); pass `--slots <N>` when the player has unlocked a specific number of Map Device slots, or let `--waystone-mods` derive the default. `--unique-map` and `--tower` emit non-blocking contextual hints.
+  - Do not hardcode 3 tablet slots across patches (`0.5.5`/`1.0`); pass `--slots <N>` when the player has unlocked a specific number of Map Device slots, or let `--waystone-mods` derive the default. `--unique-map` and `--tower` emit non-blocking contextual hints.
 - **Full-Charge Trade Filter Guard (CRITICAL)**:
   - Standard tablets and 6 unique tablets max at `10` uses (`pseudo.pseudo_number_of_uses_remaining min=10`).
   - **4 Unique Tablets are natively 1-use** — NEVER lock `uses >= 10` (returns 0 listings); lock `min=1`:
@@ -56,3 +56,16 @@ pob2 regex waystone [--avoid "<词>" | --list] [--min-quant N] [--min-pack N] [-
 - **Anti-Fabrication (`R-10` & Sekhema Relics)**:
   - Tablet/Relic crafting mod weights (`DropChance=1`) are undisclosed; NEVER fabricate roll probabilities.
   - Sekhema Relics (`Urn`, `Amphora`, `Vase`, `Seal`, `Coffer`, `Tapestry`, `Incense`) support mod-pool inspection, 18-cell board planning, and tri-realm `securable` Trade2 shortlinks (`pob2 relic plan --realm intl|tw|cn`); report unmodeled mechanics honestly rather than fabricating values.
+
+## 4. PoE2 `1.0` Conquerors of Wraeclast & Endgame Atlas Rules
+- **Challenge League (`Conquerors of Wraeclast`)**: Launches with **Standard**, **Hardcore**, **Solo Self-Found (SSF)**, and **Private League** variations; **Hardcore** variations are parented to **Standard Conquerors of Wraeclast** (dying in HC continues in Standard Conquerors of Wraeclast). Early Access league character creation is closed (existing EA characters/items remain accessible).
+- **Core Atlas Tree Rebuilt (`75` Points)**: The Core Atlas Tree has been completely recreated with fewer nodes and optional multi-choice difficulty nodes, requiring **`75` points** to fully allocate. Points now come **only from Fortress maps with Icons or quest objectives** (supply far exceeds 75; previous auto-complete fortress point mechanics are removed).
+- **Pinnacle Boss Points (`6 -> 3`)**: Defeating League Pinnacle Bosses now awards **3** Atlas Passive Points for their respective tree (previously `6`); **Expedition** is unaffected.
+- **5 Boss Fragments Decoupled from Tablet Waystone Quantity**: Drop chances for `Ancient Crisis Fragment`, `Faded Crisis Fragment`, `Weathered Crisis Fragment`, `Origin Cradle`, and `Origin Spark` **no longer scale** with the Tablet `increased Waystones found in Area` modifier (they still scale with Waystone drop chance on Waystones themselves).
+- **Real-Time Commander Waystone Clearing**: Conquerors of Wraeclast introduces 3 endgame factions, 100+ conquerable castles (faction-held castles act as Atlas launch points), and a real-time **Commander** system where assigning troops and **Waystones** sends armies to clear Atlas maps and collect rewards.
+- **6 Fail-on-Death Maps**: Cannot be repeated on death — `The Jade Isles`, `Sacred Reservoir`, `Derelict Mansion`, `Sealed Vault`, `The Patriarch Halls`, and `The Matriarch Halls`.
+- **Waystone UI & League Drop Changes**:
+  - Waystone item popups now display the **target area monster level**.
+  - Simulacrum Splinters are no longer withheld until Delirium encounter end; Ancient modifiers no longer appear in City Biomes; Amanamu's Void Omens are chance-based (was `100%`) and Abyssal Omens scale with quantity; 4 Ritual Chaotic Omens (`Chaotic Rarity`/`Quantity`/`Monsters`/`Effectiveness`) are unobtainable.
+  - Master updates: Doryani (`Dam the River` adds Azmeri Spirits influencing Rares; `Archaic Corruption` adds `13%` extra Essence corruption; `Head of the Snake` & `Stitch the Flesh` text clarified); Jado (`Eastern Knowledge` replaced by `Secrets of the Azmeri`; `Stolen Relics` uses an `Ornate Strongbox`).
+- **Pending `1.0` Unpack Calibration**: Exact `1.0` Waystone revive curves, new Waystone modifier strings, and any post-`1.0` Tablet slot/charge adjustments remain `[PENDING-UNPACK]` until `1.0` game data is unpacked.

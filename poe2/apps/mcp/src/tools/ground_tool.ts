@@ -29,7 +29,7 @@ const GROUND_SCHEMA = z
       .min(1)
       .optional()
       .describe(
-        "Single PoE2 mechanics topic or keyword (EN or ZH). Mutually exclusive with `queries`.",
+        "Single PoE2 1.0 mechanics topic or keyword (EN or ZH). Mutually exclusive with `queries`.",
       ),
     queries: z
       .array(z.string().min(1))
@@ -37,7 +37,7 @@ const GROUND_SCHEMA = z
       .max(MAX_GROUND_BATCH_QUERIES)
       .optional()
       .describe(
-        `Batch of 1..${MAX_GROUND_BATCH_QUERIES} PoE2 mechanics topics/keywords (EN or ZH) queried in one call with per-query hit/miss status and deduplicated merged cards/cookbook entries. Prefer this over multiple single calls; mutually exclusive with \`query\` and incompatible with \`verify: true\`.`,
+        `Batch of 1..${MAX_GROUND_BATCH_QUERIES} PoE2 1.0 mechanics topics/keywords (EN or ZH) queried in one call with per-query hit/miss status and deduplicated merged cards/cookbook entries. Prefer this over multiple single calls; mutually exclusive with \`query\` and incompatible with \`verify: true\`.`,
       ),
     category: z
       .string()
@@ -55,7 +55,7 @@ const GROUND_SCHEMA = z
       .boolean()
       .optional()
       .describe(
-        "Also verify matched fact cards against installed engine data (supported only with single `query`, not batch `queries`).",
+        "Also verify matched fact cards against installed PoB2 engine data (0.5.5 baseline probes until TreeData/1_0 unpack; supported only with single `query`, not batch `queries`).",
       ),
   })
   .strict();
@@ -188,9 +188,9 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
   server.registerTool(
     "poe2_ground",
     {
-      title: "Query PoE2 Grounding Facts",
+      title: "Query PoE2 1.0 Grounding Facts",
       description:
-        "Query verified PoE2 mechanics fact cards and the compiled Mechanics Cookbook from SSOT assets/data (returns `activeEnginePatch` and optional engine verification for single `query`). For multiple topics, prefer batch `queries: [...]` (1..10 terms, deduplicated in one call) instead of repeated single calls. Always check before guessing from PoE1 memory; if `activeEnginePatch` is older than the asked game patch (e.g. 0.5 vs 1.0), stop after 1-2 total misses across new-patch topics, state [PoB2未模拟], and reason from user-supplied notes/screenshots.",
+        "Query verified PoE2 1.0 mechanics fact cards (EN 1.0.0 reconciled) and the compiled Mechanics Cookbook from SSOT assets/data (returns `activeEnginePatch` and optional engine verification for single `query`; 0.5.5 probes until TreeData/1_0 unpack). For multiple topics, prefer batch `queries: [...]` (1..10 terms, deduplicated in one call) instead of repeated single calls. Always check before guessing from PoE1 memory; if `activeEnginePatch` is older than the asked game patch (e.g. 0.5 vs 1.0), stop after 1-2 total misses across new-patch topics, state [PoB2未模拟], and reason from user-supplied notes/screenshots.",
       inputSchema: wrapGeminiCompatibleInputSchema(GROUND_SCHEMA),
       annotations: {
         readOnlyHint: true,

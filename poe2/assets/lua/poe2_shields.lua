@@ -7,6 +7,7 @@
 --      when an item base is missing from data.itemBases and PoB2 silently drops the item (causing
 --      weapons to disappear and DPS to fall to 0), emitting structured warnings.
 --   3. From Nothing jewels without a `Radius:` line (poe2_keystone_radius_shield.lua).
+--   4. #2619 Time-Lost overlapping radius jewel shield (poe2_timelost_overlap_shield.lua).
 local H = require("pob_host")
 local function load_sibling(mod_name)
 	local ok, mod = pcall(require, mod_name)
@@ -17,6 +18,8 @@ local function load_sibling(mod_name)
 end
 local TF = load_sibling("poe2_tree_fallback_shield")
 local KR = load_sibling("poe2_keystone_radius_shield")
+local TL = load_sibling("poe2_timelost_overlap_shield")
+local TO = load_sibling("poe2_tree_1_0_overlay_shield")
 local WP = load_sibling("poe2_ward_probe")
 local M = {}
 
@@ -63,6 +66,7 @@ end
 
 local tree_fallback = TF.create(resolve_tab_class)
 local keystone_radius = KR.create()
+local time_lost_overlap = TL.create(resolve_tab_class)
 local ward_probe = WP.create(H)
 
 local function parse_raw_header(raw_text)
@@ -419,6 +423,7 @@ function M.ensure_hooks()
 	wrap_skills_tab_class()
 	tree_fallback.ensure_hooks()
 	keystone_radius.ensure_hooks()
+	time_lost_overlap.ensure_hooks()
 	return ok1, ok2
 end
 
@@ -469,7 +474,9 @@ function M.get_diagnostics()
 			bypassReason = state.skillsTabShield.bypassReason,
 		},
 		missingTreeFallbackShield = tree_fallback.get_diagnostics(),
+		tree10OverlayShield = type(TO) == "table" and type(TO.get_diagnostics) == "function" and TO.get_diagnostics() or nil,
 		keystoneRadiusShield = keystone_radius.get_diagnostics(),
+		timeLostOverlapShield = time_lost_overlap.get_diagnostics(),
 		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
