@@ -45,9 +45,9 @@ pob2 knowledge forget <id>
 pob2 knowledge audit --strict                  # 有缺出处/陈旧/无证据就 exit 1
 ```
 
-- **PoE2 `1.0` 机制事实卡范围（`assets/data/mechanics_facts.json`，共 54 张只读随包卡）**：
-  - **33 张已核销至 `patch_verified: "1.0.0"`**：已按 PoE2 `1.0.0` 官方英文更新说明逐条对齐（10 职业/27 升华、6 章战役与异界 75 点/巅峰 3 点、Poison 4s/Necrotic Poison/Decay/Opening Blows/Bleeding 30%/Ignite 5s/Exposure -30%/Volatility 移除、Corrupted Blood/Impale 20 层/Withered DoT、6 咒符栏、50% 物品品质上限、Fracturing Orb `>=4` 可分裂且渎灵不可分裂、合金/溶剂/法系前缀化/盾牌三分类/Fox Idol、`63` 珠宝槽与 `-30%` 半径等）。
-  - **21 张暂保持 `patch_verified: "0.5.5"`**：涵盖 `1.0.0` 更新说明未改动的底层引擎常量/公式卡（如护甲公式、闪避与杂技、偏斜公式、偷取 40k 单击上限、额外伤害单跳、引路石复活曲线以及精魂/元能量/技能孔位底层机制），留待 `1.0` 客户端与 PoB2 Lua 数据解包后实核转正。
+- **PoE2 `1.0` 机制事实卡范围（`assets/data/mechanics_facts.json`，共 59 张只读随包卡）**：
+  - **37 张已核销至 `patch_verified: "1.0.0"`**：已按 PoE2 `1.0.0` 官方英文更新说明及 `TreeData/1_0` 逐条对齐（10 职业/27 升华含 Duelist/Shadow、6 章战役与异界 75 点/巅峰 3 点、Poison 4s/Necrotic Poison/Decay/Opening Blows/Bleeding 30%/Ignite 5s/Exposure -30%/Volatility 移除、Corrupted Blood/Impale 20 层/Withered DoT、6 咒符栏、50% 物品品质上限、Fracturing Orb `>=4` 可分裂且渎灵不可分裂、合金/溶剂/聚能器与权杖宝石前缀化及法伤 `more`/盾牌三分类/Fox Idol、`63` 珠宝槽与 `-30%` 半径等）。
+  - **22 张暂保持 `patch_verified: "0.5.5"`**：涵盖 `1.0.0` 更新说明未改动的底层引擎常量/公式卡（如护甲公式、闪避与杂技、偏斜公式、偷取 40k 单击上限、额外伤害单跳、引路石复活曲线以及精魂/元能量/技能孔位底层机制），留待 `1.0` 客户端与 PoB2 Lua 数据解包后实核转正。
 - **`fact_card_probes` 与 `TreeData/1_0` 切换边界**：
   - `pob2 ground "<kw>" --verify`（及远端 MCP `poe2_ground(verify=true)`）运行 `fact_card_probes` 断言，直连已安装 PoB2 引擎的 `Modules/Data.lua`、`Data/Misc.lua`、`Data/Gems.lua`、`Data/QuestRewards.lua` 与 `TreeData/tree.lua` 输出 `[已核验]` / `[待复核]` / `[未探针]`。
   - 在 1.0 天赋树覆盖层生效而原生 `Data/` 仍为 `0.5.5` 的过渡期，`tree_classes` 探针按 1.0 树校验 10 个可玩职业（剔除空升华占位职业），`Data/*` 常量探针与未探针风险判定按原生引擎数据版本校验（JSON/Markdown 同步披露 `activeEnginePatch` 与 `nativeEngineDataPatch`）；待上游落地原生 `TreeData/1_0/tree.lua` 与 1.0 `Data/` 后自动双切 `1.0`（显式传入 `--patch <ver>` 仍可强制覆写）。

@@ -147,19 +147,21 @@ export function detectNativeEngineDataPatch(
  * data cards evaluate against `nativeEngineDataPatch` (falling back to `activeEnginePatch`)
  * so plain `pob2 ground` and `pob2 ground --verify` report identical `[待复核]` status.
  */
-export function resolveCardRiskPatch(
-  card: Pick<FactCard, "category">,
-  activeEnginePatch: string | null | undefined,
-  nativeEngineDataPatch: string | null | undefined,
-  explicitEnginePatch: string | null | undefined,
-): string | null {
-  const explicit = normalizePatchArg(explicitEnginePatch);
+export interface ResolveCardRiskPatchOptions {
+  readonly card: Pick<FactCard, "category">;
+  readonly activeEnginePatch?: string | null | undefined;
+  readonly nativeEngineDataPatch?: string | null | undefined;
+  readonly explicitEnginePatch?: string | null | undefined;
+}
+
+export function resolveCardRiskPatch(options: ResolveCardRiskPatchOptions): string | null {
+  const explicit = normalizePatchArg(options.explicitEnginePatch);
   if (explicit !== null) {
     return explicit;
   }
-  const active = normalizePatchArg(activeEnginePatch);
-  const native = normalizePatchArg(nativeEngineDataPatch);
-  if (card.category === "keystone") {
+  const active = normalizePatchArg(options.activeEnginePatch);
+  const native = normalizePatchArg(options.nativeEngineDataPatch);
+  if (options.card.category === "keystone") {
     return active ?? native;
   }
   return native ?? active;
@@ -384,12 +386,12 @@ export async function verifyGroundFactCards(
 
   for (const card of selectedCards) {
     const assertions = getFactCardProbeAssertions(card.slug);
-    const cardRiskPatch = resolveCardRiskPatch(
+    const cardRiskPatch = resolveCardRiskPatch({
       card,
       activeEnginePatch,
       nativeEngineDataPatch,
       explicitEnginePatch,
-    );
+    });
     const risk10 = getGround10RiskMeta(card.slug, {
       patchVerified: card.patchVerified,
       activeEnginePatch: cardRiskPatch ?? undefined,

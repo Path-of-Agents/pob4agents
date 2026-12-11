@@ -99,7 +99,7 @@ pob2 ground [<query...>] [-q|--query <term>]... [--verify [--strict]] [--categor
 pob2 data gem|unique|mod|base|rune|companion|translate|tree [<query...>] [--realm intl|tw|cn] [--limit 20]   # companion also takes --tameable, --max-spirit <N>, --engine-dir <dir>, --spectres-lua <file>
 
 # Knowledge: bundled citations + locally learned memory (0 daemon, 0 network)
-pob2 knowledge status [--patch <p>] [--tree <t>] [--json]   # Fact cards by trust tier (official|manual|unverified) and memory health
+pob2 knowledge status [--patch <p>] [--tree <t>] [--json]   # Fact cards by trust tier (official|manual|unverified), memory health, and read-only zero-write activeEnginePatch when the active 1.0/engine tree differs from target patch
 pob2 knowledge audit [--strict] [--json]   # Provenance gaps, stale memory, verified-without-evidence claims; --strict exits 1 on any finding
 pob2 knowledge show <topic|slug|id> [--json]   # Fact cards (with provenance) and memory entries (with stale/quotable flags)
 pob2 knowledge remember --topic <T> --text <S> (--command <C> | --url <U> | --doc <D>) [--quoted-text <Q>] [--expires YYYY-MM-DD]   # Append an UNVERIFIED note

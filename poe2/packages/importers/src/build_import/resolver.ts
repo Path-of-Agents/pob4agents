@@ -23,6 +23,7 @@ import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../ht
 import {
   classifyImportInput,
   decodeBuildPayloadPure,
+  INLINE_SHARE_CODE_WRAPPER_KEYS,
   isPoeNinjaOverviewPageUrl,
   isWeGameShareUrl,
   looksLikeLocalFilePath,
@@ -222,8 +223,6 @@ function createBuildPlannerJsonError(sourceLabel: string): AppError {
     },
   );
 }
-
-const INLINE_SHARE_CODE_WRAPPER_KEYS = ["pobCode", "code", "buildCode", "data", "xml"] as const;
 
 function hasNonEmptyShareCodeWrapperKey(parsed: Readonly<Record<string, unknown>>): boolean {
   for (const key of INLINE_SHARE_CODE_WRAPPER_KEYS) {

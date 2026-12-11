@@ -50,7 +50,7 @@ pob2 bootstrap | pob2 status [--no-start] | pob2 update [--check] | pob2 lang | 
 
 ## 4. 按需参考（不预读）
 - I/O、错误码/迁移、1.0 战斗/基石/灵体/升华、防御转化与 `what-if`：`references/audit-and-whatif.md`
-- `item`/`craft`、`0.2.1+` 地板、1.0 做装/法系前缀/盾牌/珠宝、`stale-base` 与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
+- `item`/`craft`、`0.2.1+` 地板、1.0 做装/法系词缀/盾牌/珠宝、`stale-base` 与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
 - `trade`（`securable`/`POB2_*`）、`tablet`/圣物、`regex waystone` 与 1.0 异界/征服者：`references/trade-and-tablets.md`
 - 验证/消融/记忆、Cookbook、1.0 事实卡与探针边界、`craft omens`/`base-price`：`references/knowledge-and-verify.md`
 - 1.0 六章战役/试炼开荒路线、商人正则与 `.build`：`references/campaign-leveling.md`
