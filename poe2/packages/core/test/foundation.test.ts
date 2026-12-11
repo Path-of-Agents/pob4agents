@@ -206,6 +206,30 @@ return {
         `Expected PoE2DB rule match under poe1 gate for ${poe2dbUrl}`,
       );
     }
+    for (const poe1TreeUrl of [
+      "https://www.pathofexile.com/passive-skill-tree/3.25.0/AAAABg==",
+      "https://pathofexile.com/fullscreen-passive-skill-tree/2.6/AAAABg==",
+      "https://www.pathofexile.com/en/passive-skill-tree/3.26/AAAABg==",
+      "pathofexile.com/passive-skill-tree/3.25.0/AAAABg==",
+    ]) {
+      assert.throws(
+        () => validateUrl(poe1TreeUrl),
+        (caught: unknown) =>
+          caught instanceof AppError &&
+          caught.code === "POE2-CROSS-GAME-BLOCK" &&
+          caught.ruleId === "URL_POE1_PASSIVE_TREE",
+        `Expected URL_POE1_PASSIVE_TREE block for ${poe1TreeUrl}`,
+      );
+    }
+    for (const poe2TreeUrl of [
+      "https://www.pathofexile.com/passive-skill-tree/AAAABg==",
+      "https://www.pathofexile.com/passive-skill-tree/1.0.0/AAAABg==",
+      "https://www.pathofexile.com/passive-skill-tree/0.5.0/AAAABg==",
+      "https://www.pathofexile2.com/passive-skill-tree/AAAABg==",
+      "https://poe2db.tw/cn/passive-skill-tree/AAAABg==",
+    ]) {
+      assert.doesNotThrow(() => validateUrl(poe2TreeUrl), poe2TreeUrl);
+    }
     assert.throws(
       () => checkPoe1BaseHallucination("Vaal Regalia"),
       (caught: unknown) =>

@@ -109,6 +109,19 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
       "url",
     );
     assert.equal(validateClipboardPayload("https://solvedexile.com/b/9p9gqfa").kind, "url");
+    assert.equal(
+      validateClipboardPayload("https://www.pathofexile2.com/passive-skill-tree/AAAABg==").kind,
+      "url",
+    );
+    assert.equal(
+      validateClipboardPayload("https://pathofexile2.com/passive-skill-tree/AAAABg==").kind,
+      "url",
+    );
+    assert.throws(
+      () =>
+        validateClipboardPayload("https://pathofexile2.com.evil.example/passive-skill-tree/AAA"),
+      (err: unknown) => err instanceof Error && err.message.includes("not a supported"),
+    );
     assert.throws(
       () => validateClipboardPayload("https://poe2.ninja.evil.example/foo"),
       (err: unknown) => err instanceof Error && err.message.includes("not a supported"),
