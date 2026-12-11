@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   AppError,
   auditFactKnowledge,
+  buildFactCardIndex,
   classifyFactProvenance,
   EXIT_CODES,
   type FactCard,
   parseFactCards,
+  queryFactCards,
   unquotableFactSlugs,
 } from "@pob4agents/core";
+import { FACT_CARD_PROVENANCE_RE, FactCardSchema } from "@pob4agents/schema";
 import { validateFactProvenance } from "../src/guardrails/fact_cards.js";
 
 function card(slug: string, sourceRef: string, patchVerified = "0.5.5"): FactCard {
@@ -126,5 +132,67 @@ describe("knowledge fact trust classification", () => {
     ];
     const slugs = unquotableFactSlugs(cards, ["empirical_estimate"]);
     assert.deepEqual([...slugs].sort(), ["estimate", "repo"]);
+  });
+
+  it("validates 1.0 Duelist & Shadow ascendancy SSOT cards against FactCardSchema, PROVENANCE_RE, and bilingual queryFactCards", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const factsPath = path.resolve(here, "../../../../assets/data/mechanics_facts.json");
+    const rawText = fs.readFileSync(factsPath, "utf8");
+    const rawParsed: unknown = JSON.parse(rawText);
+    assert.ok(Array.isArray(rawParsed));
+
+    const targetSlugs = [
+      "duelist_1_0_ascendancies_master_at_arms_and_knight",
+      "shadow_1_0_ascendancies_assassin_and_infiltrator",
+    ] as const;
+
+    for (const slug of targetSlugs) {
+      const rawCard: unknown = rawParsed.find(
+        (item: unknown) =>
+          typeof item === "object" &&
+          item !== null &&
+          Object.hasOwn(item, "slug") &&
+          Reflect.get(item, "slug") === slug,
+      );
+      assert.ok(rawCard !== undefined, `missing SSOT card '${slug}' in mechanics_facts.json`);
+      const validated = FactCardSchema.parse(rawCard);
+      assert.equal(validated.patch_verified, "1.0.0");
+      assert.match(validated.source_ref, /PoE2 Patch 1\.0\.0 Notes/);
+      assert.equal(
+        FACT_CARD_PROVENANCE_RE.test(validated.source_ref.trim()),
+        true,
+        `source_ref for '${slug}' must satisfy FACT_CARD_PROVENANCE_RE`,
+      );
+    }
+
+    const cards = parseFactCards(rawText);
+    for (const slug of targetSlugs) {
+      const found = cards.find((c) => c.slug === slug);
+      assert.ok(found !== undefined);
+      const prov = classifyFactProvenance(found);
+      assert.equal(prov.trust, "official");
+    }
+
+    const index = buildFactCardIndex(cards);
+    const bilingualExpectations: ReadonlyArray<readonly [string, string]> = [
+      ["武器大师", "duelist_1_0_ascendancies_master_at_arms_and_knight"],
+      ["骑士", "duelist_1_0_ascendancies_master_at_arms_and_knight"],
+      ["Master at Arms", "duelist_1_0_ascendancies_master_at_arms_and_knight"],
+      ["Honourbound", "duelist_1_0_ascendancies_master_at_arms_and_knight"],
+      ["刺客", "shadow_1_0_ascendancies_assassin_and_infiltrator"],
+      ["潜行者", "shadow_1_0_ascendancies_assassin_and_infiltrator"],
+      ["Runic Ward", "shadow_1_0_ascendancies_assassin_and_infiltrator"],
+      ["Lethal Venom", "shadow_1_0_ascendancies_assassin_and_infiltrator"],
+      ["符文结界", "shadow_1_0_ascendancies_assassin_and_infiltrator"],
+      ["坏死中毒", "shadow_1_0_ascendancies_assassin_and_infiltrator"],
+    ];
+
+    for (const [query, expectedSlug] of bilingualExpectations) {
+      const res = queryFactCards(index, query, { patch: "1.0.0" });
+      assert.ok(
+        res.cards.some((c) => c.slug === expectedSlug),
+        `queryFactCards(${JSON.stringify(query)}) expected '${expectedSlug}', got ${JSON.stringify(res.cards.map((c) => c.slug))}`,
+      );
+    }
   });
 });

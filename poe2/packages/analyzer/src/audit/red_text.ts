@@ -415,7 +415,7 @@ function ingestPassives(
     const isCore =
       inWeaponSetActive &&
       ((sourceKind === "ascendancy" &&
-        nodeType === "Notable" &&
+        (nodeType === "Notable" || isCoreMechanicLine(line)) &&
         !isNonCoreAscendancyQolLine(line)) ||
         sourceKind === "keystone");
     const corePriority = 1;

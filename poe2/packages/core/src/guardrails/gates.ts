@@ -261,6 +261,16 @@ export const URL_GATE_RULES: readonly UrlGateRule[] = [
     sourceRef: "PoE2/Modules/BuildSiteTools.lua",
   },
   {
+    ruleId: "URL_POE1_PASSIVE_TREE",
+    belongsTo: "poe1",
+    pattern:
+      /^(?:https?:\/\/)?(?:[a-z0-9-]+\.)?pathofexile\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:fullscreen-)?passive-skill-tree\/(?:2|3)\.\d+(?:\.\d+)?(?=[/?#]|$)/i,
+    label: "pathofexile.com/passive-skill-tree (PoE1 tree version 2.x/3.x)",
+    counterpartHint:
+      "Use a PoE2 passive tree URL (unversioned or 0.x/1.x on pathofexile.com, pathofexile2.com, or poe2db.tw).",
+    sourceRef: "pathofexile.com/passive-skill-tree",
+  },
+  {
     ruleId: "URL_POE2_POE2DB",
     belongsTo: "poe2",
     pattern: /^(?:https?:\/\/)?(?:www\.|cdn\.)?poe2db\.tw(?=[/?#:]|$)/i,

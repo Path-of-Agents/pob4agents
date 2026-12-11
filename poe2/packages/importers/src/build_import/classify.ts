@@ -13,12 +13,14 @@ import {
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { classifyPassiveTreeUrl } from "./passive_tree_url.js";
 import { classifySolvedExileUrl } from "./solved_exile_pure.js";
 
 export type ImportSourceKind =
   | "pobb_in"
   | "poe_ninja"
   | "poe2db"
+  | "passive_tree_url"
   | "maxroll"
   | "mobalytics"
   | "solvedexile"
@@ -376,6 +378,13 @@ export function classifyImportInput(rawInput: string): ParsedImportSource {
     return { kind: "solvedexile", normalized: trimmed };
   }
 
+  const passiveTree = classifyPassiveTreeUrl(trimmed);
+  if (passiveTree !== null) {
+    return passiveTree.status === "valid"
+      ? { kind: "passive_tree_url", normalized: trimmed, id: passiveTree.payload }
+      : { kind: "passive_tree_url", normalized: trimmed };
+  }
+
   const parsedShare = parseShareUrl(trimmed);
   if (parsedShare !== null) {
     return {
@@ -617,6 +626,7 @@ export function validateImportUrlGate(rawUrl: string): void {
     low.startsWith("pob2:") ||
     low.startsWith("www.") ||
     low.startsWith("poe") ||
+    low.startsWith("pathofexile") ||
     low.startsWith("maxroll.") ||
     low.startsWith("pobb.") ||
     low.startsWith("mobalytics.")
