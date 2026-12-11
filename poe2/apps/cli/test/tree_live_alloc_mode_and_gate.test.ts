@@ -320,6 +320,21 @@ describe("live PoB2 LuaJIT LaunchServer.lua gate downgrade & what-if --alloc-mod
             assertNoOpError,
           );
           assert.deepEqual(await readCanonicalTreeFingerprint(client), attrFp);
+
+          // 6. Compound --apply combining a valid level change with the inevitably failing +5 Attribute
+          // WS1->WS2 switch MUST self-heal the attribute node back to WS1 with zero silent deletion!
+          const compoundAttrApply = await whatIfApply(worker, {
+            ops: [
+              { config: { level: 92 } },
+              { tree: { add_nodes: [reachableAttrId], alloc_mode: 2 } },
+            ],
+          });
+          assert.equal(compoundAttrApply.applied, true);
+          const afterCompoundAttr = await readCanonicalTreeFingerprint(client);
+          assert.equal(afterCompoundAttr.allocatedNodes.includes(reachableAttrId), true);
+          assert.equal(afterCompoundAttr.nodeModes[String(reachableAttrId)], 1);
+          const infoAfter = await client.call("get_build_info", {});
+          assert.equal(readOptionalNumber(infoAfter, "level"), 92);
         }
       }
     } finally {

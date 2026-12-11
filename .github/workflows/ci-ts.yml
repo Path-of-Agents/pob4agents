@@ -548,7 +548,8 @@ jobs:
               packages/lua-bridge/dist/test/live_engine_rpcs.test.js \
               packages/lua-bridge/dist/test/eval_node_paths.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
-              apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js | tee "$tap_log"
+              apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js \
+              apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js | tee "$tap_log"
           node -e '
             const fs = require("node:fs");
             const tap = fs.readFileSync(process.argv[1], "utf8");

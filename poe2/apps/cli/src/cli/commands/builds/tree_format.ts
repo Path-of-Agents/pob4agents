@@ -303,7 +303,7 @@ export function formatTreePruneMarkdown(
     ];
   };
 
-  const shownSafe = safeCands.slice(0, 12);
+  const shownSafe = safeCands;
   const rows = shownSafe.flatMap(formatRow);
   const safeCountText =
     safeTotal > shownSafe.length

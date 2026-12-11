@@ -9,6 +9,7 @@ import {
   normalizeCanonicalBuildRaw,
   normalizeItemTextForCompare,
   readTreeSnapshotState,
+  restoreFailedWeaponSetNodes,
   slotEquippedId,
 } from "./helpers.js";
 import type { WhatIfMutationSpec } from "./spec.js";
@@ -176,6 +177,19 @@ export async function applyTreeNodeOp(
     (afterAlloc.has(nid) && readInteger(post.nodeModes, String(nid), 0) === targetAllocMode);
   const changed = !rpcNoOp && effectiveChanged && switchValid;
 
+  let restoreWarn: string | undefined;
+  if (isWeaponSetSwitch && !switchValid && !afterAlloc.has(nid)) {
+    const unrestored = await restoreFailedWeaponSetNodes(
+      worker,
+      [{ id: nid, prevMode: existingNodeMode }],
+      pre,
+      targetAllocMode,
+    );
+    if (unrestored.length > 0) {
+      restoreWarn = `Failed to restore node ${nid} to allocMode=${existingNodeMode} after aborted WS switch.`;
+    }
+  }
+
   let connWarn: string | undefined;
   if (clickRes.blocked) {
     connWarn = `Node ${nid} (${nodeName}) blocked by engine rule: ${String(clickRes.blocked)}.`;
@@ -187,6 +201,9 @@ export async function applyTreeNodeOp(
     connWarn = isWeaponSetSwitch
       ? `Node ${nid} (${nodeName}) could not be reassigned from allocMode=${existingNodeMode} to allocMode=${targetAllocMode} (POE2-NO-OP).`
       : `Node ${nid} (${nodeName}) is unreachable/disconnected and was not allocated.`;
+  }
+  if (restoreWarn !== undefined) {
+    connWarn = connWarn !== undefined ? `${connWarn} ${restoreWarn}` : restoreWarn;
   }
 
   return {
@@ -283,6 +300,18 @@ export async function applyTreeNodeBatchOp(
   );
   const switchValid = failedSwitches.length === 0;
   const changed = effectiveChanged && switchValid;
+  let restoreWarn: string | undefined;
+  if (!switchValid) {
+    const toRestore = failedSwitches
+      .filter((id) => !post.allocatedNodes.has(id))
+      .map((id) => ({ id, prevMode: readInteger(pre.nodeModes, String(id), 0) }));
+    if (toRestore.length > 0) {
+      const unrestored = await restoreFailedWeaponSetNodes(worker, toRestore, pre, targetAllocMode);
+      if (unrestored.length > 0) {
+        restoreWarn = `Failed to restore WS node(s) [${unrestored.join(", ")}] after aborted switch.`;
+      }
+    }
+  }
   return {
     changed,
     noOpReason: changed
@@ -295,6 +324,7 @@ export async function applyTreeNodeBatchOp(
       applied: changed,
       noOp: !changed,
       detail: `${mode} [${nodeIds.join(",")}], delta=${nodesDelta}`,
+      ...(restoreWarn !== undefined ? { connectivityWarning: restoreWarn } : {}),
     },
   };
 }

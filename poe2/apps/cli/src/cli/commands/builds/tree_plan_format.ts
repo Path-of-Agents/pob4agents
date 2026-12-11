@@ -83,14 +83,15 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
     }
   }
   if (prot.length > 0) {
-    const protNotes = prot.slice(0, 4).map((p) => {
+    const shownProt = prot.slice(0, 4);
+    const protNotes = shownProt.map((p) => {
       const nm = pickLocalizedField(p, ["labelZh", "nameZh"], ["label", "name"], lang, "Branch");
       const tag =
         readStringOr(p, "protectionTag").trim() ||
         (isRecord(p.guardrails) ? readStringOr(p.guardrails, "protectionTag").trim() : "");
       return `${nm}${tag.length > 0 ? ` ${tag}` : ""}`;
     });
-    const moreProt = protTotal > 4 ? ` (+${protTotal - 4} more)` : "";
+    const moreProt = protTotal > shownProt.length ? ` (+${protTotal - shownProt.length} more)` : "";
     lines.push(`- Protected (keep): ${protNotes.join(" | ")}${moreProt}`);
   }
   return lines;

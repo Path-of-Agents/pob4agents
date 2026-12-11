@@ -189,6 +189,59 @@ export function doesAttributeOverrideMatch(
   return false;
 }
 
+export function resolvePreAttributeOverrideIndex(
+  nid: number,
+  pre: TreePreState,
+): 1 | 2 | 3 | undefined {
+  for (const attrIdx of [1, 2, 3] as const) {
+    if (doesAttributeOverrideMatch(nid, attrIdx, pre.overrides, pre.hashOverrides)) {
+      return attrIdx;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Self-heal nodes that were deallocated during click #1 of a WS reassignment whose click #2
+ * failed (e.g. `+5 Attribute` node returning `needsAttribute`), preventing silent node loss
+ * inside compound `--apply` mutations. Returns any node IDs that still failed verification.
+ */
+export async function restoreFailedWeaponSetNodes(
+  worker: SnapshotWorker,
+  failedEntries: readonly { readonly id: number; readonly prevMode: number }[],
+  pre: TreePreState,
+  restoreAllocModeAfter: number | undefined,
+): Promise<readonly number[]> {
+  for (const { id, prevMode } of failedEntries) {
+    try {
+      await worker.call("set_alloc_mode", { mode: prevMode });
+      const origAttr = resolvePreAttributeOverrideIndex(id, pre);
+      if (origAttr !== undefined) {
+        await worker.call("tree_attribute", { id, attribute: origAttr });
+      } else {
+        await worker.call("tree_click", { id });
+      }
+    } catch {
+      // Fall through to post-restore verification below.
+    }
+  }
+  if (restoreAllocModeAfter !== undefined) {
+    try {
+      await worker.call("set_alloc_mode", { mode: restoreAllocModeAfter });
+    } catch {
+      // Best-effort brush restore; caller handles paired allocMode rollback.
+    }
+  }
+  const verified = await readTreeSnapshotState(worker);
+  return failedEntries
+    .filter(
+      ({ id, prevMode }) =>
+        !verified.allocatedNodes.has(id) ||
+        readInteger(verified.nodeModes, String(id), 0) !== prevMode,
+    )
+    .map(({ id }) => id);
+}
+
 export function isConfigRpcNoOp(cfgRes: Readonly<Record<string, unknown>>): boolean {
   if (cfgRes.noOp === true || cfgRes.changed === false) {
     return true;
