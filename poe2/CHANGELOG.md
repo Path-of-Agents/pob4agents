@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.16
+<!-- announce -->
+
+### 中文
+
+- 同步 PoE2 1.0 官方天赋树：`1_0` 树共 5,425 节点 / 1,326 大点 / 38 基石 / 67 珠宝孔，覆盖 10 个既有职业与 Duelist（Master at Arms、Knight）、Shadow（Assassin、Infiltrator）4 个新升华；珠宝半径统一 `-30%`，并补 67 孔珠宝雷达。1.0 英文机制卡、做装、红字与 Skill / MCP 规则一并全量对齐。
+- 新建构筑默认落到 `1_0` 天赋树；既有 `0_5` 构筑照常运行，导入导出与诊断结果均不受影响。
+- 打包与让位：`tree_1_0.lua.gz`（263,634 B）随 `assets/data` 打进全部 5 平台产物，运行期原子解压到内容寻址独立缓存并经 `POB2_TREE_1_0_LUA_PATH` 交给引擎，零写入上游 `engine/PoE2/`；一旦引擎目录出现原生 `TreeData/1_0/tree.lua`，覆盖层自动静默退场、不再注入任何环境变量。
+- 过渡边界：1.0 宝石、装备与约 15.8% 新增天赋词缀的 ModParser 行待开服后客户端完整解包补齐（`poe2-v0.2.0`），`1_0` 构筑诊断会自动打 `[待复核]` 过渡边界说明。
+
+### English
+
+- The PoE2 1.0 official passive tree is in: 5,425 nodes, 1,326 notables, 38 keystones and 67 jewel sockets, covering the 10 existing classes plus 4 new ascendancies (Duelist's Master at Arms and Knight, Shadow's Assassin and Infiltrator); jewel radius is a uniform `-30%` and a 67-socket jewel radar is included. The 1.0 English mechanics cards, crafting, red-text warnings and Skill / MCP rules are aligned in the same pass.
+- New builds default to the `1_0` tree; existing `0_5` builds keep running unchanged, with imports, exports and diagnoses unaffected.
+- Packaging and hand-off: `tree_1_0.lua.gz` (263,634 B) ships inside `assets/data` in all five platform artifacts, is unpacked at runtime into an atomically written, content-addressed cache and handed to the engine through `POB2_TREE_1_0_LUA_PATH`, writing nothing into the upstream `engine/PoE2/`; as soon as the engine directory carries a native `TreeData/1_0/tree.lua`, the overlay retires silently and injects nothing.
+- Transitional bound: 1.0 gems, items and roughly 15.8% of new passive ModParser lines wait for the full post-launch client unpack (`poe2-v0.2.0`), and `1_0` build diagnoses flag that boundary with `[待复核]`.
+
 ## v0.1.15
 
 ### 中文
