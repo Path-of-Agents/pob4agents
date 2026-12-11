@@ -325,6 +325,16 @@ return {
     const badPort2 = "http://user:secret@127.0.0.1:99999/trade2";
     assert.equal(redactUrlCredentials(badPort1), "http://***@127.0.0.1:notaport/api");
     assert.equal(redactUrlCredentials(badPort2), "http://***@127.0.0.1:99999/trade2");
+    assert.equal(
+      redactUrlCredentials("https://user:p@ss@pathofexile.com/passive-skill-tree/3.25.0/AAAABg=="),
+      "https://***@pathofexile.com/passive-skill-tree/3.25.0/AAAABg==",
+    );
+    assert.equal(
+      redactUrlCredentials(
+        "https://www.pathofexile.com/passive-skill-tree/1.0.0/AAAABg==?email=foo@bar.com#note@1",
+      ),
+      "https://www.pathofexile.com/passive-skill-tree/1.0.0/AAAABg==?email=foo@bar.com#note@1",
+    );
 
     const mixed = `Proxy ${badPort1} failed with Cookie: POESESSID=deadbeef1234567890; X-PoB2-Token: tok_999`;
     const scrubbed = redactSecrets(mixed);

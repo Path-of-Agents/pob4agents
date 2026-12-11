@@ -450,14 +450,15 @@ export async function resolveFullPoe2BuildSource(
       timeoutMs: options.timeoutMs,
     });
   } catch (err) {
-    // Re-throw security, cross-game, offline, zip-bomb, or explicit URL/HTML errors immediately.
+    // Re-throw security, cross-game, offline, zip-bomb, or explicit .build format errors immediately.
     if (
       err instanceof AppError &&
       (err.code === "POE2-CROSS-GAME-BLOCK" ||
         err.code === "POE2-OFFLINE-BLOCKED" ||
         err.code === "POE2-ZIP-BOMB" ||
         err.category === "CrossGameBlock" ||
-        err.category === "SecurityBlock")
+        err.category === "SecurityBlock" ||
+        err.details?.format === "poe2_build_planner_json")
     ) {
       throw err;
     }
@@ -465,10 +466,10 @@ export async function resolveFullPoe2BuildSource(
       throw err;
     }
     const isUrlLike = /^https?:\/\/|^pob2?:\/\//i.test(effectiveSource);
-    const isXmlLike = effectiveSource.startsWith("<");
+    const isXmlOrJsonLike = effectiveSource.startsWith("<") || effectiveSource.startsWith("{");
     if (
       !isUrlLike &&
-      !isXmlLike &&
+      !isXmlOrJsonLike &&
       effectiveSource.length <= 260 &&
       !effectiveSource.includes("\n")
     ) {

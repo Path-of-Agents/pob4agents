@@ -324,7 +324,7 @@ export function validateUrl(
   if (cand.length === 0) {
     return;
   }
-  const matchTarget = cand.replace(/:\/\/[^/@\s]+@/, "://");
+  const matchTarget = cand.replace(/:\/\/[^/?#\s]+@/, "://");
   const safeTrigger = echoUrl(redactSecrets(cand));
   for (const rule of URL_GATE_RULES) {
     if (rule.belongsTo !== expectedGame && rule.pattern.test(matchTarget)) {

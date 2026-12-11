@@ -62,16 +62,24 @@ describe("@pob4agents/core", () => {
     assert.equal(String(directCross.details?.trigger ?? "").includes("supersecret"), false);
     assert.ok(directCross.trigger.includes("://***@"));
 
-    for (const credUrl of [secretUrl, "https://alice:hunter2@poedb.tw/us/Vaal_Regalia"]) {
+    for (const credUrl of [
+      secretUrl,
+      "https://user:p@ss@pathofexile.com/passive-skill-tree/3.25.0/AAAABg==",
+      "https://alice:hunter2@poedb.tw/us/Vaal_Regalia",
+    ]) {
       assert.throws(
         () => validateUrl(credUrl),
         (caught: unknown) => {
           assert.ok(caught instanceof CrossGameError);
           assert.equal(caught.code, "POE2-CROSS-GAME-BLOCK");
-          assert.equal(caught.message.includes("supersecret"), false);
-          assert.equal(caught.message.includes("hunter2"), false);
-          assert.equal(String(caught.details?.trigger ?? "").includes("supersecret"), false);
-          assert.equal(String(caught.details?.trigger ?? "").includes("hunter2"), false);
+          for (const leaked of ["supersecret", "hunter2", "p@ss", "@ss"]) {
+            assert.equal(caught.message.includes(leaked), false, `leaked '${leaked}' in message`);
+            assert.equal(
+              String(caught.details?.trigger ?? "").includes(leaked),
+              false,
+              `leaked '${leaked}' in details.trigger`,
+            );
+          }
           assert.ok(String(caught.details?.trigger ?? "").includes("://***@"));
           return true;
         },

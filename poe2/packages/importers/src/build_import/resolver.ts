@@ -206,6 +206,35 @@ function isPoe2BuildPlannerJson(parsed: unknown, fileName: string): boolean {
   return hasName && hasPlannerSections;
 }
 
+function createBuildPlannerJsonError(sourceLabel: string): AppError {
+  return new AppError(
+    "POE2-IMPORT-ERROR",
+    "ImportError",
+    `File '${sourceLabel}' is a PoE2 1.0 in-game Build Planner (.build) JSON file whose 'passives' field uses internal game-client string IDs (direct import requires unpacked 1.0 passive ID mappings). Import a web passive tree URL (poe2db.tw or pathofexile.com) or a PoB2 share code instead.`,
+    {
+      exitCode: EXIT_CODES.INVALID_ARGS,
+      hint: "Export a PoE2 passive tree URL (poe2db.tw / pathofexile.com) or a Path of Building 2 share code.",
+      details: { format: "poe2_build_planner_json" },
+    },
+  );
+}
+
+function assertNotInlineBuildPlannerJson(raw: string): void {
+  const inlineHead = raw.replace(/^\ufeff/, "").trimStart();
+  if (!inlineHead.startsWith("{")) {
+    return;
+  }
+  let parsedInline: unknown;
+  try {
+    parsedInline = JSON.parse(inlineHead);
+  } catch {
+    return;
+  }
+  if (isPoe2BuildPlannerJson(parsedInline, "inline")) {
+    throw createBuildPlannerJsonError("inline.build");
+  }
+}
+
 function resolveLocalFileBuildSource(
   raw: string,
   options: ResolveBuildSourceOptions,
@@ -242,16 +271,7 @@ function resolveLocalFileBuildSource(
       });
     }
     if (isPoe2BuildPlannerJson(parsed, fileName)) {
-      throw new AppError(
-        "POE2-IMPORT-ERROR",
-        "ImportError",
-        `File '${fileName}' is a PoE2 1.0 in-game Build Planner (.build) JSON file whose 'passives' field uses internal game-client string IDs (direct import requires unpacked 1.0 passive ID mappings). Import a web passive tree URL (poe2db.tw or pathofexile.com) or a PoB2 share code instead.`,
-        {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-          hint: "Export a PoE2 passive tree URL (poe2db.tw / pathofexile.com) or a Path of Building 2 share code.",
-          details: { format: "poe2_build_planner_json" },
-        },
-      );
+      throw createBuildPlannerJsonError(fileName);
     }
     const convOpts = buildWeGameConvertOptionsFromEngine({
       engineDir: options.engineDir,
@@ -522,6 +542,7 @@ export async function resolvePoe2BuildSource(
     );
   }
 
+  assertNotInlineBuildPlannerJson(raw);
   const decoded = decodeBuildPayloadPure(raw, "inline_code");
   return {
     xml: decoded.xml,

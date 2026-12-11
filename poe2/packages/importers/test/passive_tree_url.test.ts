@@ -639,6 +639,26 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
           fname,
         );
       }
+
+      // Inline / stdin Build Planner JSON must also emit the same guided POE2-IMPORT-ERROR
+      await assert.rejects(
+        () => resolvePoe2BuildSource(plannerPayload, { offline: true }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.details?.format === "poe2_build_planner_json" &&
+          err.message.includes("Build Planner") &&
+          err.message.includes("poe2db.tw"),
+        "inline planner JSON",
+      );
+
+      // JSON-wrapped PoB2 share code inline must still decode cleanly (not hijacked as .build)
+      const wrappedCodeRes = await resolvePoe2BuildSource(
+        JSON.stringify({ pobCode: versionedRes.code }),
+        { offline: true },
+      );
+      assert.equal(wrappedCodeRes.sourceKind, "pob2_code");
+      assert.ok(wrappedCodeRes.xml.includes("<PathOfBuilding2>"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -578,4 +578,37 @@ describe("CLI & Daemon 7-Fix Integration (P1-1, P1-3, P2-4, P2-5, P2-7)", () => 
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("recognizes PoE2 1.0 Build Planner .build files and inline JSON in pob2 import and pob2 load", async () => {
+    const tmp = makeTempDir("pob2-build-planner-cli-");
+    try {
+      const plannerJson = JSON.stringify({
+        name: "My 1.0 Warrior",
+        passives: ["strength89", "AscendancyWarrior1Small3"],
+        skills: [],
+        inventory_slots: {},
+      });
+      const buildFilePath = path.join(tmp, "warrior.build");
+      fs.writeFileSync(buildFilePath, plannerJson, "utf8");
+
+      for (const argv of [
+        ["import", buildFilePath, "--offline", "--json"],
+        ["import", "--file", buildFilePath, "--offline", "--json"],
+        ["import", plannerJson, "--offline", "--json"],
+        ["load", buildFilePath, "--offline", "--json"],
+        ["load", plannerJson, "--offline", "--json"],
+      ]) {
+        const run = await captureCli(argv, tmp, tmp);
+        assert.equal(run.rc, 1, `expected exit 1 for ${argv.slice(0, 2).join(" ")}`);
+        const doc = parseJsonRecord(run.stdout);
+        assert.equal(doc.ok, false);
+        assert.equal(doc.code, "POE2-IMPORT-ERROR");
+        assert.ok(isRecord(doc.details));
+        assert.equal(doc.details.format, "poe2_build_planner_json");
+        assert.ok(String(doc.error ?? "").includes("Build Planner"));
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
