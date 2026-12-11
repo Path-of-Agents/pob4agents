@@ -154,8 +154,24 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       });
 
       assert.equal(report.activeEnginePatch, "1.0");
+      assert.equal(report.nativeEngineDataPatch, "0.5");
       assert.equal(report.verifiedCount, 2);
       assert.equal(report.needsReviewCount, 0);
+
+      // Full-catalog verification on transitional 0.5.5 + 1.0 overlay keeps unprobed 0.5.5 cards unprobed (0 risk10 false positives)
+      const fullTransitional = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+      });
+      assert.equal(fullTransitional.activeEnginePatch, "1.0");
+      assert.equal(fullTransitional.nativeEngineDataPatch, "0.5");
+      const unprobedFalsePositives = fullTransitional.entries.filter(
+        (e) => e.assertionsTotal === 0 && e.status === "needs_review",
+      );
+      assert.deepEqual(unprobedFalsePositives, []);
+      assert.ok(fullTransitional.unprobedCount > 0);
 
       const classesEntry = report.entries.find(
         (e) => e.slug === "classes_released_vs_1_0_upcoming",
@@ -181,6 +197,53 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       const forcedIgnite = forced10.entries.find((e) => e.slug === "ignite_flammability_system");
       assert.equal(forcedIgnite?.status, "needs_review");
       assert.equal(forcedIgnite?.results[0]?.actual, 4);
+
+      // Reverse override: explicit 0.5.5 on active 1.0 overlay expects 8 playable classes -> surfaces 10 playable / 12 raw detail
+      const forced055 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+        slugs,
+        activeEnginePatch: "0.5.5",
+      });
+      assert.equal(forced055.verifiedCount, 1);
+      assert.equal(forced055.needsReviewCount, 1);
+      const forcedClasses = forced055.entries.find(
+        (e) => e.slug === "classes_released_vs_1_0_upcoming",
+      );
+      assert.equal(forcedClasses?.status, "needs_review");
+      assert.equal(forcedClasses?.results[0]?.actual, 10);
+      assert.ok(
+        forcedClasses?.reasons.some((r) => r.includes("10 playable / 12 raw in tree.lua")),
+        `Expected playable/raw detail, got: ${JSON.stringify(forcedClasses?.reasons)}`,
+      );
+
+      // Disabling the 1.0 overlay on a real-layout engine falls back cleanly to 0.5 / 8 playable classes
+      const disabledEnv: NodeJS.ProcessEnv = {
+        POB2_CACHE_DIR: cacheDir,
+        POB2_DISABLE_TREE_1_0_OVERLAY: "1",
+      };
+      assert.equal(
+        detectInstalledEnginePatch(engDir, { assetsDir: assetsRoot, env: disabledEnv }),
+        "0.5",
+      );
+      const disabledReport = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env: disabledEnv,
+        slugs,
+      });
+      assert.equal(disabledReport.activeEnginePatch, "0.5");
+      assert.equal(disabledReport.nativeEngineDataPatch, "0.5");
+      assert.equal(disabledReport.verifiedCount, 2);
+      assert.equal(disabledReport.needsReviewCount, 0);
+      assert.equal(
+        disabledReport.entries.find((e) => e.slug === "classes_released_vs_1_0_upcoming")
+          ?.results[0]?.actual,
+        8,
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -213,8 +276,25 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
         slugs,
       });
       assert.equal(okReport.activeEnginePatch, "1.0");
+      assert.equal(okReport.nativeEngineDataPatch, "1.0");
       assert.equal(okReport.verifiedCount, 2);
       assert.equal(okReport.needsReviewCount, 0);
+
+      // Full-catalog verification under native TreeData/1_0 lights up unprobed 0.5.5 risk cards
+      const fullNative10 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+      });
+      assert.equal(fullNative10.activeEnginePatch, "1.0");
+      assert.equal(fullNative10.nativeEngineDataPatch, "1.0");
+      const unprobedRiskFlagged = fullNative10.entries.filter(
+        (e) => e.assertionsTotal === 0 && e.status === "needs_review",
+      );
+      assert.ok(
+        unprobedRiskFlagged.length > 0,
+        "native 1.0 engine must flag unprobed 0.5.5 risk cards as needs_review",
+      );
 
       // Stale BaseIgniteDuration = 4 under native TreeData/1_0 must flag drift
       fs.writeFileSync(
@@ -259,5 +339,16 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       assert.equal(entry.status, "verified");
       assert.equal(entry.assertionsFailed, 0);
     }
+
+    const fullReport = await verifyGroundFactCards(undefined, {
+      store,
+      assetsDir: assetsRoot,
+      engineDir: liveEngineDir,
+    });
+    assert.equal(fullReport.activeEnginePatch, "1.0");
+    if (fullReport.nativeEngineDataPatch === "0.5") {
+      assert.equal(fullReport.needsReviewCount, 0);
+    }
+    assert.equal(fullReport.entries.filter((e) => e.assertionsFailed > 0).length, 0);
   });
 });

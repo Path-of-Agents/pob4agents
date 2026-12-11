@@ -20,6 +20,7 @@ export {
   type FactCardSelfCheckStatus,
   type GroundVerificationReport,
   getFactCardProbeAssertions,
+  parsePatchMajorMinor,
   type VerifiedFactCardEntry,
 } from "./fact_card_probes.js";
 

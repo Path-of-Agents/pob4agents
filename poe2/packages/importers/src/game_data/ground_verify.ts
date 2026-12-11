@@ -33,6 +33,12 @@ interface EngineTreeLookupOptions {
   readonly assetsDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly materializeOverlay?: boolean | undefined;
+}
+
+interface TreeClassCountSnapshot {
+  readonly playableCount: number;
+  readonly rawCount: number;
 }
 
 const MANIFEST_VER_RE = /<Version\b[^>]*\bnumber\s*=\s*["']([^"']+)["']/i;
@@ -85,7 +91,7 @@ function detectEnginePatchFromDir(
  * Marauder/Templar with `ascendancies = {}` in 1.0). Falls back to total parsed
  * class entries for minimal mock fixtures that omit `ascendancies` blocks.
  */
-function countPlayableClassesFromTreeLua(treeLuaText: string): number {
+function inspectTreeLuaClassCounts(treeLuaText: string): TreeClassCountSnapshot {
   const specs = parseClassSpecsFromLua(treeLuaText);
   const playableClassIds = new Set<number>();
   for (const entry of specs) {
@@ -93,10 +99,11 @@ function countPlayableClassesFromTreeLua(treeLuaText: string): number {
       playableClassIds.add(entry.classId);
     }
   }
+  const rawCount = Object.keys(parseClassesFromTreeLua(treeLuaText)).length;
   if (playableClassIds.size > 0) {
-    return playableClassIds.size;
+    return { playableCount: playableClassIds.size, rawCount };
   }
-  return Object.keys(parseClassesFromTreeLua(treeLuaText)).length;
+  return { playableCount: rawCount, rawCount };
 }
 
 /**
@@ -109,6 +116,7 @@ export function detectInstalledEnginePatch(
     readonly assetsDir?: string | undefined;
     readonly runtimeDir?: string | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+    readonly materializeOverlay?: boolean | undefined;
   },
 ): string | null {
   return detectEnginePatchFromDir(engineDir, undefined, options);
@@ -174,7 +182,7 @@ export function createEngineDirFactProbeRunner(
     }
   };
 
-  let cachedClassCount: number | null | undefined;
+  let cachedClassCounts: TreeClassCountSnapshot | null | undefined;
   let cachedTreePatch: string | null | undefined;
   let cachedNativeDataPatch: string | null | undefined;
 
@@ -210,17 +218,15 @@ export function createEngineDirFactProbeRunner(
     const explicitPatch = normalizePatchArg(activeEnginePatch);
 
     if (assertion.kind === "tree_classes") {
-      if (cachedClassCount === undefined) {
+      if (cachedClassCounts === undefined) {
         const treeLoc = findTreeLua(engineDir, undefined, options);
         if (treeLoc === null || !fs.existsSync(treeLoc.filePath)) {
-          cachedClassCount = null;
+          cachedClassCounts = null;
         } else {
-          cachedClassCount = countPlayableClassesFromTreeLua(
-            fs.readFileSync(treeLoc.filePath, "utf8"),
-          );
+          cachedClassCounts = inspectTreeLuaClassCounts(fs.readFileSync(treeLoc.filePath, "utf8"));
         }
       }
-      if (cachedClassCount === null) {
+      if (cachedClassCounts === null) {
         return {
           assertionId: assertion.id,
           passed: false,
@@ -229,12 +235,23 @@ export function createEngineDirFactProbeRunner(
           detail: "TreeData/<ver>/tree.lua not found locally; probe skipped.",
         };
       }
-      return evaluateFactCardAssertionValue(
+      const outcome = evaluateFactCardAssertionValue(
         assertion,
-        cachedClassCount,
+        cachedClassCounts.playableCount,
         undefined,
         explicitPatch ?? getTreePatch(),
       );
+      if (
+        !outcome.passed &&
+        cachedClassCounts.rawCount !== cachedClassCounts.playableCount &&
+        outcome.detail !== undefined
+      ) {
+        return {
+          ...outcome,
+          detail: `${outcome.detail} (${cachedClassCounts.playableCount} playable / ${cachedClassCounts.rawCount} raw in tree.lua)`,
+        };
+      }
+      return outcome;
     }
 
     const source = readEngineFile(assertion.target);
@@ -314,6 +331,7 @@ export async function verifyGroundFactCards(
     detectEnginePatchFromDir(effectiveEngineDir, undefined, treeLookupOptions);
   const nativeEngineDataPatch =
     explicitEnginePatch ?? detectEnginePatchFromDir(effectiveEngineDir, false, treeLookupOptions);
+  const riskPatch = explicitEnginePatch ?? nativeEngineDataPatch ?? activeEnginePatch;
   const runner =
     probeRunner ?? createEngineDirFactProbeRunner(effectiveEngineDir, treeLookupOptions);
 
@@ -326,7 +344,7 @@ export async function verifyGroundFactCards(
     const assertions = getFactCardProbeAssertions(card.slug);
     const risk10 = getGround10RiskMeta(card.slug, {
       patchVerified: card.patchVerified,
-      activeEnginePatch: activeEnginePatch ?? undefined,
+      activeEnginePatch: riskPatch ?? undefined,
       hook: options.riskHook,
     });
 
@@ -375,7 +393,7 @@ export async function verifyGroundFactCards(
       status = "needs_review";
       badge = "[待复核]";
       reasons.push(
-        `Active engine patch '${activeEnginePatch ?? "1.0"}' exceeds verified '${card.patchVerified}' (${risk10.risk} risk: ${risk10.driftReason}).`,
+        `Active engine patch '${riskPatch ?? "1.0"}' exceeds verified '${card.patchVerified}' (${risk10.risk} risk: ${risk10.driftReason}).`,
       );
       needsReviewCount += 1;
     } else if (passedCount > 0) {
@@ -407,6 +425,7 @@ export async function verifyGroundFactCards(
     ok: true,
     game: "poe2",
     activeEnginePatch,
+    nativeEngineDataPatch,
     totalCards: entries.length,
     verifiedCount,
     needsReviewCount,

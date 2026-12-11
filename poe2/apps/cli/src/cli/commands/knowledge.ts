@@ -26,6 +26,7 @@ import {
   type MemoryContext,
   type MemorySource,
   memoryStaleness,
+  parsePatchMajorMinor,
   parsePromotionEvidence,
   queryCookbookEntries,
   selectMemoryForTopic,
@@ -82,25 +83,15 @@ function requireSubcommand(args: readonly string[]): string {
   return head;
 }
 
-const PATCH_MAJOR_MINOR_RE = /^v?(\d+)[._](\d+)/i;
-
 function isSamePatchLine(left: string, right: string): boolean {
   const l = left.trim();
   const r = right.trim();
   if (l === r) {
     return true;
   }
-  const lm = PATCH_MAJOR_MINOR_RE.exec(l);
-  const rm = PATCH_MAJOR_MINOR_RE.exec(r);
-  if (
-    lm?.[1] !== undefined &&
-    lm[2] !== undefined &&
-    rm?.[1] !== undefined &&
-    rm[2] !== undefined
-  ) {
-    return lm[1] === rm[1] && lm[2] === rm[2];
-  }
-  return false;
+  const lm = parsePatchMajorMinor(l);
+  const rm = parsePatchMajorMinor(r);
+  return lm !== null && rm !== null && lm[0] === rm[0] && lm[1] === rm[1];
 }
 
 function renderTrustLine(trust: KnowledgeTrust, count: number): string {
@@ -134,6 +125,7 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
     assetsDir,
     runtimeDir: ctx.runtimeDir,
     env: ctx.env,
+    materializeOverlay: false,
   });
   const activeEnginePatch =
     detectedEnginePatch !== null && !isSamePatchLine(detectedEnginePatch, TARGET_GAME_PATCH)
