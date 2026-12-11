@@ -5,8 +5,8 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 26,
-    "data": 13,
-    "total": 39
+    "data": 14,
+    "total": 40
   },
   "requiredRuntimeEntries": {
     "lua": [
