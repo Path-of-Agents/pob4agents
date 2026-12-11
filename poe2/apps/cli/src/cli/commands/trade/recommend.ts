@@ -193,10 +193,12 @@ export async function handleTradeRecommend(
     statusOption: TRADE2_LOCKED_STATUS,
     warnings: safeWarnings,
   };
+  const queriedAt = new Date().toISOString();
   const md = [
     `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`,
     `- Total: ${rec.total ?? "N/A"} | Evaluated: ${rec.evaluated} | Upgrades: ${rec.upgrades}`,
     `- URL: ${rec.searchUrl ?? rec.tradeUrl}`,
+    `- Snapshot: ${queriedAt} (live point-in-time; do not cache or reuse)`,
     ...safeWarnings.map((w) => `- [warning] ${w}`),
   ].join("\n");
   return emitCommandOutput(ctx, payload, md);

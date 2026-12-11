@@ -69,7 +69,11 @@ export {
   inspectEquippedItems,
 } from "./inspect.js";
 export {
+  type ResolveActiveSkillsOptions,
   resolveActiveSkillDetails,
+} from "./inspect_active_skills.js";
+export {
+  type AllocatedQualitySourceNode,
   resolveAllocatedTreeHighlights,
 } from "./inspect_details.js";
 export {
@@ -101,7 +105,11 @@ export {
   detectQualityBreakpoints,
   evaluateManaSustainabilityCurve,
 } from "./audit/mana_limbs.js";
-export { probeAndTriageRedText, triageRedTextProbe } from "./audit/red_text.js";
+export {
+  probeAndTriageRedText,
+  triageRedTextProbe,
+  triageRedTextWithCookbook,
+} from "./audit/red_text.js";
 export {
   appendRedTextGateWarningIfNeeded,
   clearSlotRedTextGate,

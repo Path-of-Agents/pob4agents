@@ -18,7 +18,7 @@ from pob_cli import __version__
 from pob_cli.updater import constants, posix_runtime, releases, signature
 
 REPO = Path(__file__).resolve().parents[3]
-BASE = "https://github.com/exilemoulei/pob4agents/releases/download"
+BASE = "https://github.com/Path-of-Agents/pob4agents/releases/download"
 MANIFEST = constants.POB_AGENT_MANIFEST_URL
 
 

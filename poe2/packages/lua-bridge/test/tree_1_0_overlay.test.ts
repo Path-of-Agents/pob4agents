@@ -17,11 +17,10 @@ import {
   buildEngineLaunchSpec,
   discoverLatestTreeVersion,
   findTreeLua,
-  hasNativeTree10,
   isValidEngineDir,
   locatePoe2Assets,
-  materializeTree10Overlay,
 } from "@pob4agents/lua-bridge";
+import { hasNativeTree10, materializeTree10Overlay } from "../src/tree/overlay.js";
 
 function resolveLiveEngineDir(): string {
   const localAppData = process.env.LOCALAPPDATA?.trim();

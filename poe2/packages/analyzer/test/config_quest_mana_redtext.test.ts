@@ -13,7 +13,7 @@ import {
   evaluateRunesLive,
   inspectBuildConfig,
   JEWEL_RADIUS_SIZES,
-  triageRedTextProbe,
+  triageRedTextWithCookbook,
 } from "@pob4agents/analyzer";
 import { type BridgeTransport, ok } from "@pob4agents/core";
 import { loadQuestKeysFromLua } from "@pob4agents/lua-bridge";
@@ -354,8 +354,8 @@ describe("Config XML inputs, quest rewards alignment, mainSocketGroup mana, boun
     assert.ok(rep.warnings.some((w) => w.includes("[socket-bound-locked]")));
   });
 
-  it("demotes pure QoL ascendancy red-text lines out of coreSuspects while preserving core mechanics and 0.5.5 unsimulated skills", () => {
-    const audit = triageRedTextProbe(
+  it("demotes pure QoL ascendancy red-text lines out of coreSuspects while routing Cookbook gate vs advisory skills", () => {
+    const { audit, cookbookNotes } = triageRedTextWithCookbook(
       {
         activeWeaponSet: 1,
         canUseBonded: false,
@@ -412,6 +412,12 @@ describe("Config XML inputs, quest rewards alignment, mainSocketGroup mana, boun
     const coreNames = audit.coreSuspects.map((e) => e.sourceName);
     assert.ok(coreNames.some((n) => n.includes("Tempest Caller")));
     assert.ok(coreNames.some((n) => n.includes("Resonance")));
+    assert.ok(
+      audit.coreSuspects.some(
+        (e) =>
+          e.kind === "cookbook_gate" && e.cookbookSlug === "glacial-bolt-crystal-overlap-500ms",
+      ),
+    );
     assert.equal(
       coreNames.some((n) => n.includes("Storm's Recollection")),
       false,
@@ -424,9 +430,11 @@ describe("Config XML inputs, quest rewards alignment, mainSocketGroup mana, boun
     const impactfulNames = audit.impactful.map((e) => e.sourceName);
     assert.ok(impactfulNames.some((n) => n.includes("Storm's Recollection")));
     assert.ok(impactfulNames.some((n) => n.includes("Azmeri Brew")));
-    assert.ok(impactfulNames.includes("Verglas"));
-    assert.ok(impactfulNames.includes("Verisium Manifestations"));
-    assert.ok(impactfulNames.includes("Glacial Bolt"));
+
+    const noteSlugs = cookbookNotes.map((n) => n.slug);
+    assert.ok(noteSlugs.includes("verglas-ice-crystal-extra-cold"));
+    assert.ok(noteSlugs.includes("verisium-manifestations-unsimulated"));
+    assert.equal(noteSlugs.includes("glacial-bolt-crystal-overlap-500ms"), false);
   });
 
   it("clarifies dehydration/reload/bonded copy and annotates WS2-satisfied attribute warnings in diagnoseBuild", async () => {

@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, readStringOr } from "@pob4agents/core";
+import {
+  type EngineDiagnostics,
+  EngineDiagnosticsSchema,
+  EngineWarningSchema,
+  type RunicWardDiagnostic,
+  RunicWardDiagnosticSchema,
+} from "@pob4agents/schema";
 import { readInteger, readOptionalRecord } from "./worker_adapter.js";
 
 const SLIM_OMITTED_GEM_KEYS = new Set<string>([
@@ -10,8 +17,59 @@ const SLIM_OMITTED_GEM_KEYS = new Set<string>([
   "fromItem",
 ]);
 
-export function hasEngineDiagnosticIssues(diag: Readonly<Record<string, unknown>>): boolean {
+export function parseRunicWardDiagnostic(raw: unknown): RunicWardDiagnostic | undefined {
+  const parsed = RunicWardDiagnosticSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function normalizeEngineDiagnostics(
+  raw: Readonly<Record<string, unknown>>,
+): EngineDiagnostics {
+  const fullParsed = EngineDiagnosticsSchema.safeParse(raw);
+  if (fullParsed.success) {
+    return fullParsed.data;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "runicWardModel" || k === "engineWarnings") {
+      continue;
+    }
+    setOwnEntry(out, k, v);
+  }
+  const ward = parseRunicWardDiagnostic(raw.runicWardModel);
+  if (ward !== undefined) {
+    setOwnEntry(out, "runicWardModel", ward);
+  }
+  const validWarnings = Array.isArray(raw.engineWarnings)
+    ? raw.engineWarnings
+        .map((entry) => EngineWarningSchema.safeParse(entry))
+        .filter((res) => res.success)
+        .map((res) => res.data)
+    : undefined;
+  if (validWarnings !== undefined) {
+    setOwnEntry(out, "engineWarnings", validWarnings);
+  }
+  const reparsed = EngineDiagnosticsSchema.safeParse(out);
+  if (reparsed.success) {
+    return reparsed.data;
+  }
+  return {
+    ...(ward !== undefined ? { runicWardModel: ward } : {}),
+    ...(validWarnings !== undefined ? { engineWarnings: validWarnings } : {}),
+  };
+}
+
+export function hasEngineDiagnosticIssues(
+  diag: EngineDiagnostics | Readonly<Record<string, unknown>>,
+): boolean {
   if (Array.isArray(diag.engineWarnings) && diag.engineWarnings.length > 0) {
+    return true;
+  }
+  const wardModel = parseRunicWardDiagnostic(diag.runicWardModel);
+  if (
+    wardModel !== undefined &&
+    (wardModel.status === "legacy" || wardModel.status === "unknown")
+  ) {
     return true;
   }
   const shield = readOptionalRecord(diag, "mainOutputShield");

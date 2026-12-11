@@ -22,6 +22,11 @@ const COMPACT_GEM_KEYS = [
   "skillId",
   "level",
   "quality",
+  "effectiveQuality",
+  "statSetIndex",
+  "statSetLabel",
+  "statSetCount",
+  "availableStatSets",
   "enabled",
   "support",
   "isSupport",
@@ -182,10 +187,20 @@ function summarizeSkillGroup(group: unknown, groupIndex: number): unknown {
       : [];
   const label = readStringOr(group, "label").trim();
   const slot = readStringOr(group, "slot").trim();
+  const statSetIndex = readPositiveInt(group, "statSetIndex");
+  const statSetCount = readPositiveInt(group, "statSetCount");
+  const statSetLabel = readStringOr(group, "statSetLabel").trim();
   return {
     index: groupIndex,
     ...(label.length > 0 ? { label } : {}),
     ...(slot.length > 0 ? { slot } : {}),
+    ...(statSetIndex > 0 && statSetCount > 1
+      ? {
+          statSetIndex,
+          ...(statSetLabel.length > 0 ? { statSetLabel } : {}),
+          statSetCount,
+        }
+      : {}),
     ...(typeof group.enabled === "boolean" ? { enabled: group.enabled } : {}),
     gemCount: rawGems.length,
     gems: rawGems.map(formatGemSummaryLabel),
@@ -279,6 +294,7 @@ function projectSkillsView(
   }
 
   // Step 6: trim secondary activeSkillDetails notes / non-main entries only as last resort.
+  // Never strip `active`, `source`, or `totalAtEffectiveQuality` markers from quality stat entries.
   if (Array.isArray(candidate.activeSkillDetails)) {
     let details: unknown[] = candidate.activeSkillDetails.map((entry) => {
       if (!isRecord(entry)) return entry;

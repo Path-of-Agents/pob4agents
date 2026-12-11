@@ -16,7 +16,7 @@ from ..locale_cfg import current_lang, normalize_lang
 from ..os_util import env_flag
 from .releases import parse_version
 
-RELEASES_URL = "https://github.com/exilemoulei/pob4agents/releases"
+RELEASES_URL = "https://github.com/Path-of-Agents/pob4agents/releases"
 SEEN_FILENAME = "changelog_seen.txt"
 
 _VERSION_HEADING_RE = re.compile(r"^##\s+v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\s*$")

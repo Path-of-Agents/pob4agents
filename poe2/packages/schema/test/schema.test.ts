@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type ActiveSkillDetail,
-  ActiveSkillDetailSchema,
+  type ActiveSkillDetailSchema,
   type AllocatedTreeNotableEntry,
   AllocatedTreeNotableEntrySchema,
   BuildAmplifierWarningCodeSchema,
@@ -23,6 +23,7 @@ import {
   DataManifestSchema,
   DepthGuardSchema,
   DiagnoseOutputSchema,
+  EngineDiagnosticsSchema,
   ERROR_CATEGORIES,
   ERROR_CODES,
   ErrorEnvelopeSchema,
@@ -41,12 +42,15 @@ import {
   type RedTextNativeConfigHintSchema,
   ResistanceAuditSchema,
   RuneInstillCatalogSchema,
+  RunicWardDiagnosticSchema,
   SCHEMA_REGISTRY,
   SCHEMA_VERSION,
   SchemaDriftReportSchema,
   type SetSwitchAppliedEntry,
   type SetSwitchAppliedEntrySchema,
   SetSwitchOutputSchema,
+  type SkillGemlingAltQualityStat,
+  type SkillGemlingAltQualityStatSchema,
   type SkillInherentQualityStat,
   type SkillInherentQualityStatSchema,
   StaleBaseWarningSchema,
@@ -99,6 +103,7 @@ const redTextTypesMatch: readonly true[] = [
   true satisfies Same<UnsupportedModsAudit, z.infer<typeof UnsupportedModsAuditSchema>>,
   true satisfies Same<AllocatedTreeNotableEntry, z.infer<typeof AllocatedTreeNotableEntrySchema>>,
   true satisfies Same<SkillInherentQualityStat, z.infer<typeof SkillInherentQualityStatSchema>>,
+  true satisfies Same<SkillGemlingAltQualityStat, z.infer<typeof SkillGemlingAltQualityStatSchema>>,
   true satisfies Same<ActiveSkillDetail, z.infer<typeof ActiveSkillDetailSchema>>,
   true satisfies Same<BuildSetEntry, z.infer<typeof BuildSetEntrySchema>>,
   true satisfies Same<TreeSpecEntry, z.infer<typeof TreeSpecEntrySchema>>,
@@ -235,8 +240,32 @@ describe("@pob4agents/schema", () => {
       offence: { CombinedDPS: 123729.47 },
       defence: { FireResist: 75, ColdResist: 75, LightningResist: 75, ChaosResist: 50 },
       warnings: [],
+      engineDiagnostics: EngineDiagnosticsSchema.parse({
+        ok: true,
+        game: "poe2",
+        runicWardModel: { active: true, status: "unknown", method: "inconclusive" },
+        engineWarnings: [
+          {
+            issue: "#2146",
+            code: "runic_ward_model_unknown",
+            severity: "warning",
+            status: "unknown",
+            message: "Unable to verify PoE2 Runic Ward hit model (#2146).",
+          },
+        ],
+      }),
     });
     assert.equal(summary.life, 2409);
+    assert.equal(summary.engineDiagnostics?.runicWardModel?.status, "unknown");
+    assert.equal(
+      RunicWardDiagnosticSchema.safeParse({
+        active: true,
+        status: "current",
+        method: "probe",
+        unexpectedKey: true,
+      }).success,
+      false,
+    );
 
     const resAudit = ResistanceAuditSchema.parse({
       policy: RESISTANCE_POLICY,
@@ -703,7 +732,7 @@ describe("@pob4agents/schema", () => {
   });
 
   it("enforces strict RedText schemas, Same<> type equality, round-trip, and WhatIf hypothetical fields", () => {
-    assert.equal(redTextTypesMatch.length, 11);
+    assert.equal(redTextTypesMatch.length, 12);
 
     const sampleAudit: UnsupportedModsAudit = {
       totalRawCount: 5,
@@ -799,32 +828,6 @@ describe("@pob4agents/schema", () => {
       AllocatedTreeNotableEntrySchema.safeParse({ ...treeNotable, extra: 1 }).success,
       false,
     );
-
-    const activeSkill = ActiveSkillDetailSchema.parse({
-      groupIndex: 1,
-      gemIndex: 1,
-      isMainGroup: true,
-      name: "Spark",
-      nameZh: "电球",
-      skillId: "SparkPlayer",
-      level: 20,
-      gemQuality: 20,
-      castTime: 0.7,
-      critChance: 9,
-      manaCost: 56,
-      inherentQualityStats: [
-        {
-          stat: "base_projectile_speed_+%",
-          label: "+1.5 projectile speed +% per 1% Q",
-          valuePerQuality: 1.5,
-          totalAtGemQuality: 30,
-          isAltQuality: false,
-          source: "skill_inherent_quality",
-        },
-      ],
-      qualitySourceNote: "Inherent skill quality only.",
-    });
-    assert.equal(activeSkill.inherentQualityStats[0]?.source, "skill_inherent_quality");
 
     const buildSets = BuildSetsSummarySchema.parse({
       activeItemSetId: 1,

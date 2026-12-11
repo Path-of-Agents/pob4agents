@@ -13,6 +13,7 @@ import {
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { classifySolvedExileUrl } from "./solved_exile_pure.js";
 
 export type ImportSourceKind =
   | "pobb_in"
@@ -20,6 +21,7 @@ export type ImportSourceKind =
   | "poe2db"
   | "maxroll"
   | "mobalytics"
+  | "solvedexile"
   | "wegame"
   | "pastebin"
   | "rentry"
@@ -243,7 +245,9 @@ export function looksLikeLocalFilePath(raw: string): boolean {
     !low.startsWith("poe.") &&
     !low.startsWith("poe2") &&
     !low.startsWith("maxroll.") &&
-    !low.startsWith("mobalytics.")
+    !low.startsWith("mobalytics.") &&
+    !low.startsWith("solvedexile.") &&
+    !low.startsWith("app.solvedexile.")
   );
 }
 
@@ -309,6 +313,14 @@ export function parseShareUrl(rawUrl: string): {
   if (MOBALYTICS_POE2_PATTERN.test(raw)) {
     return { kind: "mobalytics", downloadUrl: raw };
   }
+  const solvedExile = classifySolvedExileUrl(raw);
+  if (solvedExile !== null && solvedExile.status === "valid") {
+    return {
+      kind: "solvedexile",
+      id: solvedExile.id,
+      downloadUrl: solvedExile.canonicalUrl,
+    };
+  }
   const pastebin = PASTEBIN_PATTERN.exec(raw);
   if (pastebin?.[1] !== undefined) {
     return {
@@ -349,6 +361,19 @@ export function classifyImportInput(rawInput: string): ParsedImportSource {
       normalized: `https://pobb.in/${pobbMatch[1]}`,
       id: pobbMatch[1],
     };
+  }
+
+  const solvedExile = classifySolvedExileUrl(trimmed);
+  if (solvedExile !== null) {
+    if (solvedExile.status === "valid") {
+      return {
+        kind: "solvedexile",
+        normalized: solvedExile.canonicalUrl,
+        id: solvedExile.id,
+        downloadUrl: solvedExile.canonicalUrl,
+      };
+    }
+    return { kind: "solvedexile", normalized: trimmed };
   }
 
   const parsedShare = parseShareUrl(trimmed);

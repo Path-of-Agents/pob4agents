@@ -19,6 +19,8 @@ const SESSION_ENV_VARS_TO_STRIP: readonly string[] = [
   "POESESSID",
   "POE_COOKIE",
   "POB2_OAUTH_TOKEN",
+  "POB2_COOKBOOK_AGENT_TOKEN",
+  "POB2_COOKBOOK_INTERNAL_URL",
 ];
 
 export interface EngineValidationOptions {

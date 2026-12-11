@@ -123,6 +123,12 @@ export {
   TRI_REALM_TABLET_RELIC_DICT,
 } from "./common/tablet_relic_dict.js";
 export {
+  buildCookbookAsset,
+  checkCookbookDrift,
+  compileCookbookEntriesDir,
+} from "./cookbook/compiler.js";
+export { parseCookbookMarkdown } from "./cookbook/frontmatter.js";
+export {
   assertJsonDepth,
   DepthGuardError,
   DNT_ITEM_RE,

@@ -14,9 +14,11 @@ import {
   readRecord,
   readRecordArray,
 } from "../worker_adapter.js";
+import { appendEnemyResistAndInversionFindings } from "./enemy_resist_audit.js";
 import type { HerbalismSynergyNote } from "./flask_synergy.js";
 import type { CampaignQuestRewardsAudit, LineageSupportAudit } from "./l2_quest_lineage.js";
 import type { IncursionLimbsAudit, ManaSustainabilityAudit } from "./mana_limbs.js";
+import type { QualityBreakpointsAudit } from "./quality_breakpoints.js";
 import {
   buildCampaignQuestRewardsFinding,
   type CampaignQuestFindingContext,
@@ -170,6 +172,7 @@ export function appendCoreProbeFindings(
   evadeChance = 0,
   hasFoxIdolFromRedText = false,
   isWeGameImport = false,
+  qualityBreakpoints?: QualityBreakpointsAudit,
 ): void {
   const conv = readRecord(probe, "conversion");
   for (const dm of readRecordArray(conv, "deadMods")) {
@@ -356,6 +359,8 @@ export function appendCoreProbeFindings(
       },
     });
   }
+
+  appendEnemyResistAndInversionFindings(probe, dehydration, findings, qualityBreakpoints);
 }
 
 export function appendExtensionFindings(

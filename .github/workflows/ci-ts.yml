@@ -132,7 +132,7 @@ jobs:
           package_json_file: poe2/package.json
 
       - name: Set up Node.js 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -150,8 +150,11 @@ jobs:
       - name: Run TypeScript composite build & typecheck
         run: pnpm typecheck
 
-      - name: Run offline Trade2 data-pipeline drift check
+      - name: Run offline Trade2 & Cookbook data-pipeline drift check
         run: pnpm data-pipeline
+
+      - name: Run Cookbook validation & drift gate
+        run: pnpm cookbook:check
 
       - name: Run the release-tools self-test
         run: node apps/cli/scripts/release-tools.mjs --self-test
@@ -183,7 +186,7 @@ jobs:
           package_json_file: poe2/package.json
 
       - name: Set up Node.js 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -227,7 +230,7 @@ jobs:
           package_json_file: poe2/package.json
 
       - name: Set up Node.js 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -375,7 +378,7 @@ jobs:
           package_json_file: poe2/package.json
 
       - name: Set up Node.js 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -409,7 +412,7 @@ jobs:
           package_json_file: poe2/package.json
 
       - name: Set up Node.js 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -538,7 +541,9 @@ jobs:
           [ -x "$luajit_bin" ] || { echo "::error::Missing executable $luajit_bin"; exit 1; }
           tap_log="$RUNNER_TEMP/live-engine-rpcs.tap"
           env -u POB2_ROOT POB2_ENGINE_DIR="$eng_dir" POB2_LUAJIT="$luajit_bin" \
-            node --test --test-reporter=tap packages/lua-bridge/dist/test/live_engine_rpcs.test.js | tee "$tap_log"
+            node --test --test-reporter=tap \
+              packages/lua-bridge/dist/test/live_engine_rpcs.test.js \
+              packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js | tee "$tap_log"
           node -e '
             const fs = require("node:fs");
             const tap = fs.readFileSync(process.argv[1], "utf8");

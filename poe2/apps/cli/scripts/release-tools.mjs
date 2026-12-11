@@ -27,7 +27,7 @@ const __dirname = path.dirname(__filename);
 const POE2_ROOT = path.resolve(__dirname, "..", "..", "..");
 const REPO_ROOT = path.resolve(POE2_ROOT, "..");
 
-const REPO_SLUG = "exilemoulei/pob4agents";
+const REPO_SLUG = "Path-of-Agents/pob4agents";
 const PRODUCT = "pob4agents2";
 const TAG_PREFIX = "poe2-v";
 const SCOOP_MANIFEST_REL = "bucket/pob2.json";

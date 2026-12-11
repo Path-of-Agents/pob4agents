@@ -2,7 +2,7 @@
 import { AppError, EXIT_CODES } from "./errors.js";
 import { echoArg } from "./text.js";
 
-export const RELEASES_URL = "https://github.com/exilemoulei/pob4agents/releases";
+export const RELEASES_URL = "https://github.com/Path-of-Agents/pob4agents/releases";
 export const CHANGELOG_BEGIN_MARKER = "--- BEGIN USER RELEASE NOTES ---";
 export const CHANGELOG_END_MARKER = "--- END USER RELEASE NOTES ---";
 

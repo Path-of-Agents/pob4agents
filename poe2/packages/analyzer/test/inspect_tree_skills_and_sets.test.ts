@@ -31,26 +31,26 @@ const SAMPLE_TREE_LUA = `return {
       isAscendancyStart = true,
       stats = {},
     },
-    [1002] = {
-      name = "Small Travel",
+    [34882] = {
+      name = "Skill Gem Quality",
       ascendancyName = "Gemling Legionnaire",
-      stats = { "+10 to Intelligence" },
+      stats = { "+2% to Quality of all Skills" },
     },
-    [1003] = {
-      name = "Crystalline Potential",
+    [14429] = {
+      name = "Advanced Thaumaturgy",
       ascendancyName = "Gemling Legionnaire",
       isNotable = true,
-      stats = { "+14% to Quality of all Skills" },
+      stats = { "Gem Quality grants Socketed Skills an additional effect" },
     },
     [1004] = {
       name = "Chaos Inoculation",
       isKeystone = true,
       stats = { "Maximum Life becomes 1", "Immune to Chaos Damage" },
     },
-    [1005] = {
-      name = "Ordinary Tree Notable",
+    [20686] = {
+      name = "Paragon",
       isNotable = true,
-      stats = { "20% increased Spell Damage" },
+      stats = { "+5% to Quality of all Skills", "+5 to all Attributes" },
     },
     [1006] = {
       name = "Small Passive",
@@ -251,7 +251,7 @@ function handleMultiSetRequest(
       return { ok: true };
     }
     case "get_tree_state":
-      return { allocatedNodes: [1001, 1002, 1003, 1004, 1005, 1006], overrides: {} };
+      return { allocatedNodes: [1001, 34882, 14429, 1004, 20686, 1006], overrides: {} };
     case "export_code":
       state.codeSeq += 1;
       if (state.emptyExportCode === true) {
@@ -352,7 +352,7 @@ function createTempEngineFixture(): string {
     path.join(root, "Data", "poe2", "zh-rCN", "passives.json"),
     JSON.stringify({
       entries: {
-        "Crystalline Potential": "结晶潜能",
+        "Advanced Thaumaturgy": "高等奇术",
         "Gemling Legionnaire": "宝石使",
         "Chaos Inoculation": "异灵之体",
         "Maximum Life becomes 1": "最大生命变成 1",
@@ -395,11 +395,11 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
       assert.equal(tree.specs[1]?.title, "Boss Crit Tree");
 
       const asc = AllocatedTreeNotableEntrySchema.parse(tree.ascendancyNotables[0]);
-      assert.equal(asc.name, "Crystalline Potential");
-      assert.equal(asc.nameZh, "结晶潜能");
+      assert.equal(asc.name, "Advanced Thaumaturgy");
+      assert.equal(asc.nameZh, "高等奇术");
       assert.equal(asc.ascendancyName, "Gemling Legionnaire");
       assert.equal(asc.ascendancyNameZh, "宝石使");
-      assert.deepEqual(asc.stats, ["+14% to Quality of all Skills"]);
+      assert.deepEqual(asc.stats, ["Gem Quality grants Socketed Skills an additional effect"]);
 
       const ks = AllocatedTreeNotableEntrySchema.parse(tree.keystones[0]);
       assert.equal(ks.name, "Chaos Inoculation");
@@ -440,13 +440,22 @@ describe("@pob4agents/analyzer — inspect tree/skill details and multi-set eval
       assert.equal(spark.castTime, 0.7);
       assert.equal(spark.critChance, 9);
       assert.equal(spark.manaCost, 56);
-      assert.equal(spark.inherentQualityStats.length, 2);
+      assert.equal(spark.inherentQualityStats.length, 1);
+      assert.equal(spark.inherentQualityStats[0]?.stat, "base_projectile_speed_+%");
       assert.equal(spark.inherentQualityStats[0]?.source, "skill_inherent_quality");
       assert.equal(spark.inherentQualityStats[0]?.totalAtGemQuality, 30);
+      assert.equal(spark.gemlingAltQualityStats.length, 1);
+      assert.equal(spark.gemlingAltQualityStats[0]?.stat, "base_number_of_projectiles");
+      assert.equal(spark.gemlingAltQualityStats[0]?.active, true);
+      assert.equal(spark.gemlingAltQualityStats[0]?.totalAtGemQuality, 4);
+      assert.equal(spark.gemlingAltQualityStats[0]?.source, "ascendancy_gemling_alt_quality");
       assert.deepEqual(spark.externalQualitySources, [
-        "Gemling Legionnaire: Crystalline Potential — +14% to Quality of all Skills",
+        "[Gemling Alt Quality Unlock] Gemling Legionnaire: Advanced Thaumaturgy — Gem Quality grants Socketed Skills an additional effect",
+        "[Quality Bonus] Paragon — +5% to Quality of all Skills",
+        "[Quality Bonus] Gemling Legionnaire: Skill Gem Quality — +2% to Quality of all Skills",
       ]);
-      assert.match(spark.qualitySourceNote, /请勿将其误判为该技能固有品质属性/);
+      assert.match(spark.qualitySourceNote, /gemlingAltQualityStats/);
+      assert.match(spark.qualitySourceNote, /Advanced Thaumaturgy/);
 
       // Gems flagged with isSupport=true (without legacy support=true) must be skipped as supports.
       const skippedSupportOnly = resolveActiveSkillDetails({

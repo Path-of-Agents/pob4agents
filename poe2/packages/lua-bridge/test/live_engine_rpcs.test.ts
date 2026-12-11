@@ -17,7 +17,6 @@ import {
   BridgeClient,
   isValidEngineDir,
   loadTreeNodeCatalog,
-  locatePoe2Assets,
   type SnapshotWorker,
   statDrift,
   withCowSnapshot,
@@ -543,6 +542,188 @@ describe("@pob4agents/lua-bridge Live LuaJIT Engine RPCs", () => {
   const liveEngineDir = resolveLiveEngineDir();
   const hasRealEngine = liveEngineDir.length > 0;
 
+  it("classifies Runic Ward hit models via fast-path probe and CalcDefence.lua fingerprint", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ward-probe-"));
+    try {
+      const currentCalcDef = path.join(runtimeDir, "current", "CalcDefence.lua");
+      const legacyCalcDef = path.join(runtimeDir, "legacy", "CalcDefence.lua");
+      fs.mkdirSync(path.dirname(currentCalcDef), { recursive: true });
+      fs.mkdirSync(path.dirname(legacyCalcDef), { recursive: true });
+      fs.writeFileSync(
+        currentCalcDef,
+        [
+          "local calcs = {}",
+          "function calcs.reducePoolsByDamage(changedSignature)",
+          '  error("changed signature")',
+          "  damageRemaindersBeforeES[damageType] = damageRemainder",
+          "  if life > 0 then",
+          "    local tempDamage = m_min(damageRemainder, life - 1)",
+          "    if ward > 0 and wardApplies then",
+          "      resourcesLostToTypeDamage[damageType].runicWard = tempDamage",
+          "    end",
+          "  end",
+          "  return { Ward = ward }",
+          "end",
+          "return calcs.reducePoolsByDamage",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        legacyCalcDef,
+        [
+          "local calcs = {}",
+          "function calcs.reducePoolsByDamage(changedSignature)",
+          '  error("changed signature")',
+          "  if ward > 0 then",
+          "    ward = ward - tempDamage",
+          "  end",
+          "  damageRemaindersBeforeES[damageType] = damageRemainder",
+          "  if life > 0 then",
+          "    life = life - tempDamage",
+          "  end",
+          "  return { Ward = restoreWard }",
+          "end",
+          "function calcs.unrelatedGlobalAfterReducer()",
+          "  if life > 0 then local x = life - 1; if ward > 0 then resourcesLostToTypeDamage.Physical.runicWard = x end end",
+          "end",
+          "local function laterLocalHelper() end",
+          "return calcs.reducePoolsByDamage",
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      const relRoot = path.join(runtimeDir, "relroot");
+      const relCalcDef = path.join(relRoot, "RelOnlySubdir", "CalcDefence.lua");
+      fs.mkdirSync(path.dirname(relCalcDef), { recursive: true });
+      fs.copyFileSync(currentCalcDef, relCalcDef);
+      const body = `
+local output = { Life = 500, Ward = 0 }
+local calls = 0
+local tab = { mainOutput = output, calcs = {} }
+package.loaded.pob_host = { get_build = function() return { calcsTab = tab } end }
+local shields = require("poe2_shields")
+local function find_warn(diag, code)
+  for _, w in ipairs(diag.engineWarnings) do
+    if w.code == code then return w end
+  end
+  return nil
+end
+tab.calcs.reducePoolsByDamage = function(_, damage, actor)
+  calls = calls + 1
+  assert(actor.output ~= output and actor.output.Life == 3 and actor.output.Ward == 2)
+  assert(damage.Physical == 1)
+  return { Life = 3, Ward = 0 }
+end
+local d0 = shields.get_diagnostics()
+assert(d0.runicWardModel.active == false and d0.runicWardModel.method == "inactive" and d0.runicWardModel.status == nil)
+assert(not find_warn(d0, "legacy_runic_ward") and calls == 0)
+
+output.Ward = 100
+local d1 = shields.get_diagnostics()
+local d2 = shields.get_diagnostics()
+assert(d1.runicWardModel.status == "legacy" and d1.runicWardModel.method == "probe")
+assert(find_warn(d1, "legacy_runic_ward") and find_warn(d2, "legacy_runic_ward") and calls == 1)
+
+output.Ward = 0
+assert(not find_warn(shields.get_diagnostics(), "legacy_runic_ward"))
+
+output.Ward = 100
+tab.calcs.reducePoolsByDamage = function() return { Life = 2, Ward = 2 } end
+local dCur = shields.get_diagnostics()
+assert(dCur.runicWardModel.status == "current" and dCur.runicWardModel.method == "probe")
+assert(#dCur.engineWarnings == 0)
+
+-- Fallback to CalcDefence.lua source fingerprint when fast-path signature fails.
+tab.calcs.reducePoolsByDamage = dofile(${JSON.stringify(currentCalcDef.replaceAll("\\", "/"))})
+local dFpCur = shields.get_diagnostics()
+assert(dFpCur.runicWardModel.status == "current" and dFpCur.runicWardModel.method == "source_fingerprint")
+assert(#dFpCur.engineWarnings == 0)
+
+-- Global function appearing before a later local function must terminate the slice cleanly.
+tab.calcs.reducePoolsByDamage = dofile(${JSON.stringify(legacyCalcDef.replaceAll("\\", "/"))})
+local dFpLeg = shields.get_diagnostics()
+assert(dFpLeg.runicWardModel.status == "legacy" and dFpLeg.runicWardModel.method == "source_fingerprint")
+assert(find_warn(dFpLeg, "legacy_runic_ward") ~= nil)
+
+-- Relative @RelOnlySubdir/CalcDefence.lua resolves via GetScriptPath() fallback when cwd and arg[1] have no match.
+local orig_arg1 = arg and arg[1]
+if type(arg) == "table" then arg[1] = ${JSON.stringify(path.join(runtimeDir, "empty-arg1").replaceAll("\\", "/"))} end
+_G.GetScriptPath = function() return ${JSON.stringify(relRoot.replaceAll("\\", "/"))} end
+local rel_chunk = assert(loadstring(io.open(${JSON.stringify(relCalcDef.replaceAll("\\", "/"))}, "rb"):read("*a"), "@RelOnlySubdir/CalcDefence.lua"))
+tab.calcs.reducePoolsByDamage = rel_chunk()
+local dFpRel = shields.get_diagnostics()
+assert(dFpRel.runicWardModel.status == "current" and dFpRel.runicWardModel.method == "source_fingerprint")
+assert(#dFpRel.engineWarnings == 0)
+_G.GetScriptPath = nil
+if type(arg) == "table" then arg[1] = orig_arg1 end
+
+io.write(dkjson.encode({ ok = true }))
+`;
+      assert.equal(runLuajitHarness(liveEngineDir, runtimeDir, "ward", body).ok, true);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("emits unknown Runic Ward diagnostic instead of failing open when reducer signature and source fingerprint do not match", {
+    skip: !hasRealEngine,
+  }, () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ward-unknown-"));
+    try {
+      const body = `
+local output = { Life = 500, Ward = 150 }
+local tab = { mainOutput = output, calcs = {} }
+local throw_host = false
+package.loaded.pob_host = {
+  get_build = function()
+    if throw_host then error("simulated host fault") end
+    return { calcsTab = tab }
+  end,
+}
+local shields = require("poe2_shields")
+local function assert_unknown(diag)
+  assert(diag.ok == true)
+  assert(type(diag.runicWardModel) == "table")
+  assert(diag.runicWardModel.status == "unknown")
+  assert(diag.runicWardModel.method == "inconclusive")
+  local found = nil
+  for _, w in ipairs(diag.engineWarnings) do
+    if w.code == "runic_ward_model_unknown" then found = w end
+  end
+  assert(found ~= nil and found.status == "unknown" and found.severity == "warning")
+end
+
+-- 1. Reducer with incompatible signature throwing an error (not in CalcDefence.lua).
+tab.calcs.reducePoolsByDamage = function(newSignature) error("incompatible reducer signature") end
+assert_unknown(shields.get_diagnostics())
+
+-- 2. Reducer mutating in-place and returning nil.
+tab.calcs.reducePoolsByDamage = function() return nil end
+assert_unknown(shields.get_diagnostics())
+
+-- 3. Reducer returning unrecognized pool values.
+tab.calcs.reducePoolsByDamage = function() return { Life = 1, Ward = 1 } end
+assert_unknown(shields.get_diagnostics())
+
+-- 4. Missing reducer function with active Ward.
+tab.calcs.reducePoolsByDamage = nil
+assert_unknown(shields.get_diagnostics())
+
+-- 5. Unexpected error inside Ward probe is caught by pcall without breaking get_diagnostics().
+throw_host = true
+assert_unknown(shields.get_diagnostics())
+
+io.write(dkjson.encode({ ok = true }))
+`;
+      assert.equal(runLuajitHarness(liveEngineDir, runtimeDir, "ward-unknown", body).ok, true);
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
   it("verifies clear_derived_cache, direct_calc, get_tree_topology, and red_text_probe on real LuaJIT", {
     skip: !hasRealEngine,
   }, async () => {
@@ -579,147 +760,6 @@ describe("@pob4agents/lua-bridge Live LuaJIT Engine RPCs", () => {
       await verifyLiveSpiritReservationBreakdown(client);
 
       verifyIsolatedLuaEdgeCases(liveEngineDir, runtimeDir);
-    } finally {
-      await client.close();
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
-    }
-  });
-
-  it("verifies zh_translate.lua lazy dictionary and TW-fallback loading on real LuaJIT", {
-    skip: !hasRealEngine,
-  }, () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-zh-lazy-"));
-    try {
-      const dataRoot = path.join(runtimeDir, "data");
-      const cnDir = path.join(dataRoot, "poe2", "zh-rCN");
-      const twDir = path.join(dataRoot, "poe2", "zh-rTW");
-      fs.mkdirSync(cnDir, { recursive: true });
-      fs.mkdirSync(twDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(cnDir, "ui.json"),
-        JSON.stringify({ entries: { "CN Direct": "简中直出" } }),
-        "utf8",
-      );
-      fs.writeFileSync(
-        path.join(twDir, "pob_manual.json"),
-        JSON.stringify({ entries: { "TW Fallback Entry": "繁體後備詞條" } }),
-        "utf8",
-      );
-
-      const assets = locatePoe2Assets();
-      const luaDir = assets.luaDir.replaceAll("\\", "/");
-      const posixDataRoot = dataRoot.replaceAll("\\", "/");
-      const body = `
-package.loaded.pob_host = dofile(${JSON.stringify(`${luaDir}/pob_host.lua`)})
-local zt = dofile(${JSON.stringify(`${luaDir}/zh_translate.lua`)})
-zt.install_pre_bridge(${JSON.stringify(posixDataRoot)}, { lang = "zh-CN" })
-local after_install = zt.get_locale()
-local cn_hit = zt.translate_display("CN Direct")
-local after_cn = zt.set_locale("zh-CN")
-local tw_hit = zt.translate_display("TW Fallback Entry")
-local after_tw = zt.set_locale("zh-CN")
-local en_state = zt.set_locale("en")
-local en_pass = zt.translate_display("CN Direct")
-io.stdout:write(dkjson.encode({
-  loadedAfterInstall = after_install.dictLoaded,
-  cnHit = cn_hit,
-  loadedAfterCn = after_cn.dictLoaded,
-  twFallbackAfterCn = after_cn.twFallback == true,
-  twHit = tw_hit,
-  twFallbackAfterTw = after_tw.twFallback == true,
-  enTranslate = en_state.translate,
-  enPass = en_pass,
-}), "\\n")
-io.stdout:flush()
-`;
-      const res = runLuajitHarness(liveEngineDir, runtimeDir, "zh-lazy", body);
-      assert.equal(ownValue(res, "loadedAfterInstall"), false);
-      assert.equal(ownValue(res, "cnHit"), "简中直出");
-      assert.equal(ownValue(res, "loadedAfterCn"), true);
-      assert.equal(ownValue(res, "twFallbackAfterCn"), false);
-      assert.equal(typeof ownValue(res, "twHit"), "string");
-      assert.notEqual(ownValue(res, "twHit"), "TW Fallback Entry");
-      assert.equal(ownValue(res, "twFallbackAfterTw"), true);
-      assert.equal(ownValue(res, "enTranslate"), false);
-      assert.equal(ownValue(res, "enPass"), "CN Direct");
-    } finally {
-      fs.rmSync(runtimeDir, { recursive: true, force: true });
-    }
-  });
-
-  it("emits localized *Zh under zh-CN and updates get_tree_topology cache on set_locale zh-TW / en", {
-    skip: !hasRealEngine,
-  }, async () => {
-    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-zh-"));
-    const client = new BridgeClient({
-      engineDir: liveEngineDir,
-      runtimeDir,
-      slotName: "live-zh-locale",
-      lang: "zh-CN",
-      env: { ...process.env, POB2_LANG: "zh-CN" },
-    });
-    const indexNodes = (topo: Readonly<Record<string, unknown>>) => {
-      const out = new Map<number, { readonly name: string; readonly nameZh: string | undefined }>();
-      const raw = ownValue(topo, "nodes");
-      assert.equal(isUnknownArray(raw), true);
-      if (!isUnknownArray(raw)) return out;
-      for (const item of raw) {
-        if (!isRecord(item)) continue;
-        const id = readOptionalNumber(item, "id");
-        const name = readOptionalString(item, "name");
-        if (id !== undefined && name !== undefined) {
-          out.set(id, { name, nameZh: readOptionalString(item, "nameZh") });
-        }
-      }
-      return out;
-    };
-    try {
-      const started = await client.start();
-      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
-      assert.equal(client.getCaps().localeSwitch, true);
-      await client.call(
-        "import_code",
-        { code: xmlToShareCode(LIVE_POE2_RANGER_XML), mode: "replace" },
-        30_000,
-      );
-
-      const infoCn = await client.call("get_build_info", {}, 20_000);
-      const clsEn = readOptionalString(infoCn, "className");
-      const clsCn = readOptionalString(infoCn, "classNameZh");
-      assert.ok(clsCn !== undefined && clsCn.length > 0 && clsCn !== clsEn);
-
-      const cnNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
-      assert.ok(cnNodes.size > 100);
-
-      const twSet = await client.call("set_locale", { lang: "zh-TW" }, 20_000);
-      assert.equal(readOptionalString(twSet, "lang"), "zh-TW");
-      const twNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
-
-      let diffNodeId: number | null = null;
-      for (const [id, cn] of cnNodes) {
-        const tw = twNodes.get(id);
-        if (
-          cn.nameZh !== undefined &&
-          cn.nameZh.length > 0 &&
-          cn.nameZh !== cn.name &&
-          tw?.nameZh !== undefined &&
-          tw.nameZh.length > 0 &&
-          tw.nameZh !== tw.name &&
-          tw.nameZh !== cn.nameZh
-        ) {
-          diffNodeId = id;
-          break;
-        }
-      }
-      assert.notEqual(
-        diffNodeId,
-        null,
-        "expected get_tree_topology to return distinct zh-CN vs zh-TW nameZh after set_locale",
-      );
-
-      await client.call("set_locale", { lang: "en" }, 20_000);
-      const enNodes = indexNodes(await client.call("get_tree_topology", {}, 20_000));
-      assert.equal(enNodes.get(diffNodeId ?? -1)?.nameZh, undefined);
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

@@ -517,25 +517,28 @@ export class GGGRateLimiter {
         const nowSec = this.nowMs() / 1000;
         const state = this.loadStateUnlocked();
         const parsed = headers !== undefined ? parseRateLimitHeaders(headers, fallbackKey) : null;
-        const policyKey = parsed?.policy ?? fallbackKey;
-        const target = state.policies[policyKey] ?? defaultPolicyState(policyKey);
-        state.policies[policyKey] = target;
-
-        // Release placeholder from both fallbackKey and policyKey if header renamed it.
-        const fallbackPolicy = state.policies[fallbackKey];
-        if (fallbackPolicy !== undefined) {
-          fallbackPolicy.inFlight = fallbackPolicy.inFlight.filter((f) => f.id !== inFlightId);
-        }
+        // Always merge into the caller's key, the one `beforeRequest` reads. GGG names the policy
+        // `trade-search-request-limit` / `trade-fetch-request-limit` in `X-Rate-Limit-Policy`;
+        // storing under that name would hide the server's rules, curHits, and Retry-After from
+        // the next `beforeRequest("search" | "fetch")`.
+        const target = state.policies[fallbackKey] ?? defaultPolicyState(fallbackKey);
+        state.policies[fallbackKey] = target;
         target.inFlight = target.inFlight.filter((f) => f.id !== inFlightId);
 
         if (parsed !== null) {
-          target.updatedAtSec = nowSec;
-          if (parsed.rules.length > 0) {
+          // Fail-open guard: GGG can send `X-Rate-Limit-<rule>-State` without the matching
+          // `X-Rate-Limit-<rule>` header, so a parsed rule may carry states but no limits. Swapping
+          // those in would erase the caller's default sliding windows (see `computeWaitSec`) and a
+          // single malformed response would disable rate limiting, so only rules with real limits
+          // replace the policy. Without limits, `updatedAtSec` stays put too: states are indexed
+          // against limits, and a missing limit must not re-anchor stale buckets to `now`.
+          if (parsed.rules.some((r) => r.limits.length > 0)) {
             target.rules = parsed.rules.map((r) => ({
               rule: r.rule,
               limits: [...r.limits],
               states: [...r.states],
             }));
+            target.updatedAtSec = nowSec;
           }
           if (parsed.retryAfterSec !== null && parsed.retryAfterSec > 0) {
             target.retryAfterEpochSec = nowSec + parsed.retryAfterSec;

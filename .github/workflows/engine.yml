@@ -41,7 +41,7 @@ jobs:
           python-version: "3.14"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
           activate-environment: true
@@ -115,7 +115,7 @@ jobs:
           POB_ROOT: ${{ runner.temp }}/pob-win-rt/engine
           POB_TEST_PERF_SLACK: "4"
         run: |
-          python poe1/cli/scripts/check.py --min-passed 2500 --max-skipped 38
+          python poe1/cli/scripts/check.py --min-passed 2600 --max-skipped 36
           if ($LASTEXITCODE -ne 0) { throw "check.py full gate failed (exit $LASTEXITCODE)" }
 
   posix:
@@ -145,7 +145,7 @@ jobs:
           python-version: "3.14"
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
           activate-environment: true
@@ -257,4 +257,4 @@ jobs:
           POB_ROOT: ${{ runner.temp }}/pob-e2e-rt/engine
           POB_TEST_PERF_SLACK: ${{ matrix.perf_slack }}
         run: |
-          python3 poe1/cli/scripts/check.py --min-passed 2525 --max-skipped 12
+          python3 poe1/cli/scripts/check.py --min-passed 2630 --max-skipped 10

@@ -17,11 +17,10 @@ import { resolveCliInput } from "../../clipboard.js";
 import { isZhDisplayLang, pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { formatAuditMarkdown, formatRedTextBanner } from "./audit_format.js";
 import {
-  formatAuditMarkdown,
   formatItemsMarkdown,
   formatNodePowerMarkdown,
-  formatRedTextBanner,
   formatSummaryMarkdown,
   resolveSkillGroupLabel,
 } from "./inspect_format.js";
@@ -154,9 +153,17 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
   });
   const summaryRec = isRecord(res.summary) ? res.summary : {};
   const auditRec = isRecord(res.audit) ? res.audit : {};
-  const auditForMd = isUnknownArray(auditRec.findings)
-    ? auditRec
-    : { ...auditRec, findings: isUnknownArray(res.findings) ? res.findings : [] };
+  const auditForMd = {
+    ...auditRec,
+    ...(isUnknownArray(auditRec.findings)
+      ? {}
+      : { findings: isUnknownArray(res.findings) ? res.findings : [] }),
+    ...(isUnknownArray(auditRec.cookbookNotes)
+      ? {}
+      : isUnknownArray(res.cookbookNotes)
+        ? { cookbookNotes: res.cookbookNotes }
+        : {}),
+  };
   const banner = formatRedTextBanner(res.redTextGate ?? auditRec.redTextGate);
   const topWarns: readonly unknown[] = isUnknownArray(res.warnings) ? res.warnings : [];
   const gateWarns = topWarns.filter(
@@ -203,6 +210,36 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, res, formatItemsMarkdown(res, canonSlot, resolveDisplayLang(ctx)));
 }
 
+function formatMultiStatSetTag(
+  record: Readonly<Record<string, unknown>>,
+  includeAvailable: boolean,
+): string {
+  const idx = typeof record.statSetIndex === "number" ? Math.trunc(record.statSetIndex) : 0;
+  const count = typeof record.statSetCount === "number" ? Math.trunc(record.statSetCount) : 0;
+  const avail = isUnknownArray(record.availableStatSets)
+    ? record.availableStatSets.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  const totalCount = Math.max(count, avail.length);
+  if (idx <= 0 || totalCount <= 1) {
+    return "";
+  }
+  const label = readStringOr(record, "statSetLabel").trim();
+  const base =
+    label.length > 0 ? `StatSet #${idx}/${totalCount}: ${label}` : `StatSet #${idx}/${totalCount}`;
+  if (!includeAvailable || avail.length <= 1) {
+    return ` [${base}]`;
+  }
+  const availText = avail
+    .map((opt) => {
+      const oi = readNumberOr(opt, "index", 0);
+      const ol = readStringOr(opt, "label").trim();
+      return oi > 0 && ol.length > 0 ? `#${oi} ${ol}` : ol;
+    })
+    .filter((s) => s.length > 0)
+    .join(", ");
+  return availText.length > 0 ? ` [${base}; avail: ${availText}]` : ` [${base}]`;
+}
+
 async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
@@ -227,9 +264,10 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
     const { title, gemSummary } = resolveSkillGroupLabel(g, lang);
     const slotTag = readStringOr(g, "slot").trim();
     const slotSuffix = slotTag.length > 0 ? ` [${slotTag}]` : "";
+    const statSetSuffix = formatMultiStatSetTag(g, false);
     const detailSuffix = gemSummary.length > 0 ? ` — ${gemSummary}` : "";
     lines.push(
-      `- [${marker}#${i + 1}] ${title}${slotSuffix} (enabled=${String(g.enabled ?? true)})${detailSuffix}`,
+      `- [${marker}#${i + 1}] ${title}${slotSuffix}${statSetSuffix} (enabled=${String(g.enabled ?? true)})${detailSuffix}`,
     );
   }
   const skillSets = isUnknownArray(res.skillSets)
@@ -248,17 +286,41 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
     : [];
   if (activeDetails.length > 0) {
     lines.push("#### Active Skill Inherent Properties & Quality");
+    const externalQualitySet = new Set<string>();
+    for (const det of activeDetails) {
+      if (isUnknownArray(det.externalQualitySources)) {
+        for (const src of det.externalQualitySources) {
+          if (typeof src === "string" && src.trim().length > 0) {
+            externalQualitySet.add(src.trim());
+          }
+        }
+      }
+    }
     for (const det of activeDetails.slice(0, 6)) {
       const nm = pickLocalizedField(det, ["nameZh"], ["name"], lang, "Skill");
+      const gemQ = readNumberOr(det, "gemQuality", 0);
+      const effQ = typeof det.effectiveQuality === "number" ? det.effectiveQuality : undefined;
+      const qualText = effQ !== undefined && effQ !== gemQ ? `Q${gemQ} (eff Q${effQ})` : `Q${gemQ}`;
       const qStats = isUnknownArray(det.inherentQualityStats)
         ? det.inherentQualityStats
             .filter((q): q is Record<string, unknown> => isRecord(q))
             .map((q) => readStringOr(q, "label").trim())
             .filter((l) => l.length > 0)
         : [];
+      const activeAltStats = isUnknownArray(det.gemlingAltQualityStats)
+        ? det.gemlingAltQualityStats
+            .filter((q): q is Record<string, unknown> => isRecord(q) && q.active === true)
+            .map((q) => readStringOr(q, "label").trim())
+            .filter((l) => l.length > 0)
+        : [];
+      const statSetPart = formatMultiStatSetTag(det, true);
       const qPart = qStats.length > 0 ? ` | inherent Q: ${qStats.join("; ")}` : "";
+      const altPart =
+        activeAltStats.length > 0
+          ? ` | gemling alt Q (Advanced Thaumaturgy): ${activeAltStats.join("; ")}`
+          : "";
       lines.push(
-        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/Q${readNumberOr(det, "gemQuality", 0)})${qPart}`,
+        `- [G#${readNumberOr(det, "groupIndex", 1)}] ${nm} (L${readNumberOr(det, "level", 1)}/${qualText})${statSetPart}${qPart}${altPart}`,
       );
     }
     if (activeDetails.length > 6) {
@@ -268,6 +330,12 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
           ? `- … 其余 ${omitted} 条主动技能详情已省略，请用 \`--json\` 查看完整列表。`
           : `- ... ${omitted} more active skill detail(s) omitted; use \`--json\` to view all.`,
       );
+    }
+    if (externalQualitySet.size > 0) {
+      lines.push("#### External Quality Sources");
+      for (const src of externalQualitySet) {
+        lines.push(`- ${src}`);
+      }
     }
   }
   return emitCommandOutput(ctx, res, lines.join("\n"));

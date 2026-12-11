@@ -14,7 +14,9 @@
     "format": "biome format --write .",
     "arch-lint": "tsc -b tools/arch-lint && pnpm --filter @pob4agents/arch-lint run arch-lint",
     "test": "tsc -b && pnpm -r --if-present test",
-    "data-pipeline": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run check-drift",
+    "data-pipeline": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run check-drift && pnpm --filter @pob4agents/data-pipeline run cookbook:check",
+    "cookbook:build": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run cookbook:build",
+    "cookbook:check": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run cookbook:check",
     "assets:manifest": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run sync-assets-manifest",
     "golden-parity": "tsc -b tools/golden-parity && pnpm --filter @pob4agents/golden-parity run parity"
   },

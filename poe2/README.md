@@ -14,16 +14,16 @@
 
 - **Windows x64（一键脚本）**：
   ```powershell
-  irm https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1 | iex
+  irm https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1 | iex
   ```
 - **Windows x64（Scoop）**：
   ```powershell
-  scoop bucket add pob https://github.com/exilemoulei/pob4agents
+  scoop bucket add pob https://github.com/Path-of-Agents/pob4agents
   scoop install pob2
   ```
 - **macOS / Linux（arm64 & x64）**：
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh | bash
   ```
 
 > [!TIP]
@@ -59,6 +59,8 @@ pob2 update --check --source gitcode  # 仅检查更新
 ```
 
 需要指定发版标签时，可设置 `POB2_RELEASE_TAG=poe2-vX.Y.Z`。
+
+要用预览引擎试算符文结界，先保存构筑并运行 `pob2 stop`，再运行 `pob2 bootstrap --source github --engine-ref df551300d039b920fb5306e5d1aa77bf4a2a6afb`，然后重新导入构筑。这是上游的开发版本。切回稳定引擎时，重复上述步骤并改用 `--engine-ref master`。引擎会保持停在该 `--engine-ref`，直到后续运行不带 `--engine-ref` 的 `pob2 update` 才会切回稳定版；更新时若要继续留在预览版本，请再次传入相同的 `--source github --engine-ref <提交哈希>`。
 
 - **引擎与更新**：`pob2 bootstrap` 自动下载精简版 PoB2 计算引擎（支持 `--source gitcode`、`--proxy`、`--mirror <url>` 或 `--from-dir "<本地目录>"` 离线导入）；如默认数据目录被杀软或沙箱拦截，将 `POB2_RUNTIME_DIR` 指向当前工作区可写目录即可。`pob2 update` 增量更新引擎；只想确认 CLI 自己有没有新版跑 `pob2 update --check --cli`（读 `bucket/pob2.json` 的发布版本，不碰引擎、不启动守护进程；`--json` 输出 `cli: {current, latest, upToDate, releasesUrl}`，离线或读不到渠道时 `latest`/`upToDate` 为 `null`）。
 - **弱网与公益镜像调优**：

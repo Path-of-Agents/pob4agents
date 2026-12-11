@@ -16,6 +16,7 @@ import fs from "node:fs";
 import { TARGET_GAME_PATCH } from "@pob4agents/analyzer";
 import {
   AppError,
+  auditCookbookKnowledge,
   auditFactKnowledge,
   auditMemory,
   classifyFactProvenance,
@@ -26,6 +27,7 @@ import {
   type MemorySource,
   memoryStaleness,
   parsePromotionEvidence,
+  queryCookbookEntries,
   selectMemoryForTopic,
 } from "@pob4agents/core";
 import { getGameDataStore } from "@pob4agents/importers";
@@ -94,11 +96,13 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
     cwd: ctx.cwd,
     env: ctx.env,
   });
-  const cards = getGameDataStore({ assetsDir }).getFactCardIndex().cards;
+  const gameData = getGameDataStore({ assetsDir });
+  const cards = gameData.getFactCardIndex().cards;
   const coverage = auditFactKnowledge(cards);
   const store = resolveMemoryStore(ctx.runtimeDir, ctx.env);
   const entries = readMemoryStore(store);
   const context = memoryContext(parsed.strings.get("--patch"), parsed.strings.get("--tree"));
+  const cookbook = auditCookbookKnowledge(gameData.getCookbookBundle(), context.patch);
   const memory = auditMemory(entries, context);
 
   const payload = {
@@ -110,6 +114,10 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
       bySourceKind: coverage.bySourceKind,
       unknownAge: coverage.unknownAge.length,
       unverified: coverage.unverified,
+    },
+    cookbook: {
+      source: "assets/data/mechanics_cookbook.json.gz",
+      ...cookbook,
     },
     memory: {
       storePath: store.file,
@@ -128,6 +136,9 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
       renderTrustLine(trust, coverage.byTrust[trust]),
     ),
     `- unknown review age: ${coverage.unknownAge.length}`,
+    `Cookbook: ${cookbook.total} entries from mechanics_cookbook.json.gz (active=${cookbook.active}, needs_reverify=${cookbook.needsReverify}, stale=${cookbook.staleByPatch}, upstream_fixed=${cookbook.upstreamFixed}, retired=${cookbook.retired})`,
+    `- evidence tiers: engine_verified=${cookbook.byEvidenceTier.engine_verified}, empirical_verified=${cookbook.byEvidenceTier.empirical_verified}, wiki_cross_checked=${cookbook.byEvidenceTier.wiki_cross_checked}`,
+    `- severities: gate=${cookbook.bySeverity.gate}, advisory=${cookbook.bySeverity.advisory}`,
     `Memory: ${memory.total} entries at ${store.file}`,
     `- verified: ${memory.byTrust.verified}, unverified: ${memory.byTrust.unverified}`,
     `- stale: ${memory.stale.length}, expired: ${memory.expired.length}`,
@@ -147,11 +158,13 @@ function handleAudit(ctx: CliCommandContext, rest: readonly string[]): number {
     cwd: ctx.cwd,
     env: ctx.env,
   });
-  const cards = getGameDataStore({ assetsDir }).getFactCardIndex().cards;
+  const gameData = getGameDataStore({ assetsDir });
+  const cards = gameData.getFactCardIndex().cards;
   const coverage = auditFactKnowledge(cards);
   const store = resolveMemoryStore(ctx.runtimeDir, ctx.env);
   const entries = readMemoryStore(store);
   const context = memoryContext(parsed.strings.get("--patch"), parsed.strings.get("--tree"));
+  const cookbook = auditCookbookKnowledge(gameData.getCookbookBundle(), context.patch);
   const memory = auditMemory(entries, context);
 
   const findings: string[] = [];
@@ -161,6 +174,12 @@ function handleAudit(ctx: CliCommandContext, rest: readonly string[]): number {
     findings.push(
       `fact ${slug}: trust=${provenance?.trust ?? "unknown"} source=${provenance?.sourceKind ?? "unknown"}`,
     );
+  }
+  for (const slug of cookbook.needsReverifySlugs) {
+    findings.push(`cookbook ${slug}: status=needs_reverify`);
+  }
+  for (const slug of cookbook.staleSlugs) {
+    findings.push(`cookbook ${slug}: stale for patch ${context.patch}`);
   }
   for (const id of memory.stale) {
     const entry = entries.find((item) => item.id === id);
@@ -174,6 +193,7 @@ function handleAudit(ctx: CliCommandContext, rest: readonly string[]): number {
   const payload = {
     mode: "knowledge-audit",
     facts: coverage,
+    cookbook,
     memory,
     findings,
     strict: parsed.booleans.get("--strict") === true,
@@ -181,6 +201,7 @@ function handleAudit(ctx: CliCommandContext, rest: readonly string[]): number {
   };
   const lines = [
     `Knowledge audit: ${findings.length === 0 ? "clean" : `${findings.length} finding(s)`}`,
+    `Cookbook: ${cookbook.total} total (${cookbook.active} active, ${cookbook.staleByPatch} stale, ${cookbook.needsReverify} needs_reverify, ${cookbook.upstreamFixed} upstream_fixed, ${cookbook.retired} retired; empirical_verified=${cookbook.byEvidenceTier.empirical_verified})`,
     ...findings,
     strictFailure ? "Strict mode: failing because findings exist." : "Strict mode: off or clean.",
   ];
@@ -194,7 +215,7 @@ function handleAudit(ctx: CliCommandContext, rest: readonly string[]): number {
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
         hint: lines.join(" | "),
-        details: { facts: coverage, memory, findings },
+        details: { facts: coverage, cookbook, memory, findings },
       },
     );
   }
@@ -221,7 +242,8 @@ function handleShow(ctx: CliCommandContext, rest: readonly string[]): number {
     cwd: ctx.cwd,
     env: ctx.env,
   });
-  const cards = getGameDataStore({ assetsDir }).getFactCardIndex().cards;
+  const gameData = getGameDataStore({ assetsDir });
+  const cards = gameData.getFactCardIndex().cards;
   const wanted = topic.trim().toLowerCase();
   const matched = cards.filter(
     (card) =>
@@ -233,9 +255,13 @@ function handleShow(ctx: CliCommandContext, rest: readonly string[]): number {
   const store = resolveMemoryStore(ctx.runtimeDir, ctx.env);
   const entries = readMemoryStore(store);
   const context = memoryContext(parsed.strings.get("--patch"), parsed.strings.get("--tree"));
+  const cookbookMatches = queryCookbookEntries(gameData.getCookbookBundle(), topic, {
+    limit: 10,
+    activeEnginePatch: context.patch,
+  });
   const selected = selectMemoryForTopic(entries, topic);
 
-  if (matched.length === 0 && selected.length === 0) {
+  if (matched.length === 0 && selected.length === 0 && cookbookMatches.length === 0) {
     throw new AppError(
       "POE2-KNOWLEDGE-MISSING",
       "AssetMissing",
@@ -262,12 +288,25 @@ function handleShow(ctx: CliCommandContext, rest: readonly string[]): number {
       ? {}
       : { treeNote: "treeVersion was not supplied, so the recorded tree was not compared" }),
   }));
-  const payload = { mode: "knowledge-show", topic, facts, memory, context };
+  const payload = {
+    mode: "knowledge-show",
+    topic,
+    facts,
+    cookbook: cookbookMatches,
+    memory,
+    context,
+  };
   const lines: string[] = [`Knowledge: ${topic}`];
   for (const fact of facts) {
     lines.push(
       `- [${fact.provenance.trust}] ${fact.slug}: ${fact.poe2LiveRule}`,
       `  source: ${fact.sourceRef} (patch ${fact.patchVerified})`,
+    );
+  }
+  for (const cb of cookbookMatches) {
+    lines.push(
+      `- [cookbook:${cb.evidenceTier}/${cb.effectiveSeverity}] ${cb.slug}: ${cb.summary ?? cb.title}`,
+      `  patch: ${cb.patchVerified} (status=${cb.status})`,
     );
   }
   for (const entry of memory) {

@@ -501,8 +501,8 @@ describe("@pob4agents/analyzer — PoE2 1.0 red-text mechanics, migration audits
     assert.equal(mixedCustomMods[0]?.code, "patch_1_0_volatility_removed");
   });
 
-  it("aligns quality_breakpoints with Shockburst Shards rename and dynamic maxTargetTier bound up to 50%", () => {
-    const renamed = detectQualityBreakpoints([
+  it("honors dynamic maxTargetTier up to 50% while keeping builtin fallback free of Gemling alt-quality crossbow bolts", () => {
+    const builtinCheck = detectQualityBreakpoints([
       {
         label: "Crossbow",
         enabled: true,
@@ -512,9 +512,9 @@ describe("@pob4agents/analyzer — PoE2 1.0 red-text mechanics, migration audits
         ],
       },
     ]);
-    assert.equal(renamed.breakpoints.length, 2);
-    assert.equal(renamed.breakpoints[0]?.nextExactBreakpointQuality, 20);
-    assert.equal(renamed.breakpoints[1]?.nextExactBreakpointQuality, 20);
+    assert.equal(builtinCheck.breakpoints.length, 1);
+    assert.equal(builtinCheck.breakpoints[0]?.gemName, "Galvanic Shards");
+    assert.equal(builtinCheck.breakpoints[0]?.nextExactBreakpointQuality, 20);
 
     // Default tiers cap nextExactBreakpointQuality at 30; custom tiers up to 50 honor maxTargetTier.
     const defaultCap = detectQualityBreakpoints([

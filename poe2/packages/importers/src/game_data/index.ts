@@ -3,14 +3,23 @@ export { type DataQueryKind, queryGameData } from "./data_query.js";
 export {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
+  type EnrichedFactCard,
+  type GroundBatchLookupResult,
+  type GroundLookupOptions,
+  type GroundLookupResult,
+  groundBatchQuery,
   groundQuery,
+  MAX_GROUND_BATCH_QUERIES,
+  reconcileBatchQueryStatuses,
   verifyGroundFactCards,
 } from "./ground_query.js";
 export { GROUND_1_0_RISK_SLUGS, getGround10RiskSummary } from "./ground_risk_1_0.js";
 export {
   buildGemQualityRulesFromLua,
   formatQualityStatLabel,
+  type GemGrantedEffectCarrier,
   type GemQualityRuleRecord,
+  getGemGrantedEffectIds,
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
   parseGemsLuaText,

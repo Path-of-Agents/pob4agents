@@ -72,7 +72,7 @@ export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
 }
 
-function isFileSafe(filePath: string): boolean {
+export function isFileSafe(filePath: string): boolean {
   try {
     return fs.statSync(filePath).isFile();
   } catch {

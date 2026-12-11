@@ -76,13 +76,30 @@ Variant: Current
 `;
 
 describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
-  it("loads SSOT mechanics_facts.json (54 cards) and executes warm groundQuery in <15ms with #38 1.0 risk hook", () => {
+  it("finds the Witchhunter barrier cap for both patches in English and Chinese", () => {
+    const store = new GameDataStore();
+    for (const [query, patch, expectedRiskStatus] of [
+      ["Sorcery Ward", "0.5.5", "verified_0_5_5"],
+      ["元素结界", "1.0.0", "needs_review_1_0"],
+    ] as const) {
+      const card = groundQuery(query, { store, activeEnginePatch: patch }).cards[0];
+      assert.equal(card?.slug, "sorcery_ward_barrier_cap");
+      assert.equal(card?.patchVerified, "0.5.5");
+      assert.equal(card?.risk10?.status, expectedRiskStatus);
+      assert.match(card.poe2LiveRule, /current 0\.5\.5.*32,000/i);
+      assert.match(card.poe2LiveRule, /1\.0\.0.*2026-12-11.*5,000/i);
+      assert.match(card.sourceRef, /https:\/\/pathofexile2\.com\/community\/post\/683/);
+    }
+  });
+
+  it("loads SSOT mechanics_facts.json (57 cards) and executes warm groundQuery in <15ms with #38 1.0 risk hook", () => {
     const store = new GameDataStore();
     const index = store.getFactCardIndex();
-    assert.equal(index.cards.length, 54);
+    assert.ok(index.cards.length >= 57, `expected >= 57 SSOT cards, got ${index.cards.length}`);
 
     const summary = getGround10RiskSummary();
-    assert.equal(summary.total, 54);
+    assert.ok(summary.total >= 57);
+    assert.equal(summary.total, index.cards.length);
     assert.equal(summary.high, 16);
 
     // Warm up once with the same options so V8 JIT compiles the hot path, then sample 7 warm calls

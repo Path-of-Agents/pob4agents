@@ -35,7 +35,7 @@ import zipfile
 from pathlib import Path
 from types import ModuleType
 
-REPO_SLUG = "exilemoulei/pob4agents"
+REPO_SLUG = "Path-of-Agents/pob4agents"
 PRODUCT = "pob4agents"
 DIST_NAME = "pob4agents"
 """Distribution name on PyPI and in wheel and sdist file names (`pob_cli` up to v0.8.0)."""

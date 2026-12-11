@@ -13,31 +13,36 @@ import {
 
 const SPELL_GEAR_SLUGS: ReadonlySet<string> = new Set(["Wands", "Staves", "Foci"]);
 
-const ELEMENTAL_FLUX_KEYS: ReadonlySet<string> = new Set([
-  "chilling_flux",
-  "blazing_flux",
-  "crackling_flux",
-  "void_flux",
-  "冰寒溶剂",
-  "冰寒溶劑",
-  "炽焰溶剂",
-  "熾焰溶劑",
-  "雷霆溶剂",
-  "雷霆溶劑",
-  "虚空溶剂",
-  "虛空溶劑",
+const ELEMENTAL_FLUX_LEVER_BY_ALIAS: ReadonlyMap<string, string> = new Map([
+  ["chilling_flux", "chilling_flux"],
+  ["blazing_flux", "blazing_flux"],
+  ["crackling_flux", "crackling_flux"],
+  ["void_flux", "void_flux"],
+  ["冰寒溶剂", "chilling_flux"],
+  ["冰寒溶劑", "chilling_flux"],
+  ["炽焰溶剂", "blazing_flux"],
+  ["熾焰溶劑", "blazing_flux"],
+  ["雷霆溶剂", "crackling_flux"],
+  ["雷霆溶劑", "crackling_flux"],
+  ["虚空溶剂", "void_flux"],
+  ["虛空溶劑", "void_flux"],
 ]);
 
-export function isElementalFluxName(name: string): boolean {
+export function resolveElementalFluxLeverId(name: string): string | null {
   const trimmed = name.trim();
-  if (ELEMENTAL_FLUX_KEYS.has(trimmed)) {
-    return true;
+  const direct = ELEMENTAL_FLUX_LEVER_BY_ALIAS.get(trimmed);
+  if (direct !== undefined) {
+    return direct;
   }
   const normalized = trimmed
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  return ELEMENTAL_FLUX_KEYS.has(normalized);
+  return ELEMENTAL_FLUX_LEVER_BY_ALIAS.get(normalized) ?? null;
+}
+
+export function isElementalFluxName(name: string): boolean {
+  return resolveElementalFluxLeverId(name) !== null;
 }
 
 export function getCraft10LeverNote(

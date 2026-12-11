@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,9 +78,9 @@ export function buildTree10Asset(inputPath: string, outputPath: string): BuildTr
   }
 
   fs.mkdirSync(path.dirname(absOut), { recursive: true });
-  const tmpPath = `${absOut}.tmp.${process.pid}`;
+  const tmpPath = `${absOut}.tmp.${process.pid}.${randomBytes(4).toString("hex")}`;
   try {
-    fs.writeFileSync(tmpPath, gzipped.gzBuffer);
+    fs.writeFileSync(tmpPath, gzipped.gzBuffer, { flag: "wx" });
     fs.renameSync(tmpPath, absOut);
   } finally {
     if (fs.existsSync(tmpPath)) {

@@ -10,7 +10,11 @@ import { REMOVED_LEVER_MESSAGES, ZH_TARGET_ALIASES } from "../catalog/base_catal
 import type { CraftDataStore } from "../catalog/data_store.js";
 import { normKey } from "../catalog/slug_compiler.js";
 import { RemovedLeverError, UnknownTargetError } from "../rules/errors.js";
-import { getCraft10LeverNote, isElementalFluxName } from "../rules/patch10_advisories.js";
+import {
+  getCraft10LeverNote,
+  isElementalFluxName,
+  resolveElementalFluxLeverId,
+} from "../rules/patch10_advisories.js";
 import type { LeverEntry, ModEntry, TargetSpec } from "../types.js";
 import { rankTargetSuggestions } from "./math.js";
 
@@ -130,7 +134,9 @@ export function resolveLeverEntry(
     }
   }
 
-  let entry = store.leversByKey.get(key);
+  const fluxId = resolveElementalFluxLeverId(raw);
+  let entry =
+    store.leversByKey.get(key) ?? (fluxId !== null ? store.leversByKey.get(fluxId) : undefined);
   if (entry === undefined && key.length > 0) {
     for (const [candK, cand] of store.leversByKey.entries()) {
       if (candK.includes(key)) {

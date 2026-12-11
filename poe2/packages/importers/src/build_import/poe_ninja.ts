@@ -30,7 +30,7 @@ import {
   looksLikeHtmlChallengePage,
   type ParsedPoeNinjaCharacterUrl,
 } from "./classify.js";
-import { fetchPublicHttps, type UrlGuardOptions } from "./url_guard.js";
+import { fetchPublicHttps, isBlockedFetchResponse, type UrlGuardOptions } from "./url_guard.js";
 
 const DEFAULT_POE_NINJA_BASE_URL = "https://poe.ninja/poe2";
 const SNAPSHOT_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -97,16 +97,6 @@ function resolveSnapshotCacheScope(client: NetHttpClient): string {
     return `custom-transport:${id}`;
   }
   return client.cacheDir;
-}
-
-function isBlockedFetchResponse(resp: HttpResponsePayload): boolean {
-  const cfMitigated = resp.headers["cf-mitigated"];
-  return (
-    resp.status === 403 ||
-    resp.status === 429 ||
-    resp.status === 503 ||
-    (cfMitigated !== undefined && cfMitigated.trim().length > 0)
-  );
 }
 
 function buildPoeNinjaBlockedError(

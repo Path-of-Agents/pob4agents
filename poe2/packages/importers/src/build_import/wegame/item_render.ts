@@ -79,7 +79,9 @@ export interface RenderedWeGameGrantedSkill {
   readonly implicitLine: string;
 }
 
-const GRANTED_SKILL_LEVEL_RE = /^(?:等级|等級|Level)\s*(\d+)\s+(.+)$/i;
+// `\S` keeps the whitespace run and the name disjoint, so a value of only spaces cannot
+// backtrack quadratically (CodeQL js/polynomial-redos).
+const GRANTED_SKILL_LEVEL_RE = /^(?:等级|等級|Level)\s*(\d+)\s+(\S.*)$/i;
 const GRANTS_SKILL_IMPLICIT_RE = /^Grants\s+Skill:\s*(?:Level\s+\d+\s+)?(.+)$/i;
 
 function firstNestedString(raw: unknown): string {

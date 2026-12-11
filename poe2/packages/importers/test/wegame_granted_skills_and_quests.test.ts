@@ -9,6 +9,7 @@ import {
   sanitizeWeGameResponses,
   WeGameTranslator,
 } from "@pob4agents/importers/pure";
+import { extractWeGameItemGrantedSkills } from "../src/build_import/wegame/item_render.js";
 
 const SYNTHETIC_QUEST_REWARDS_LUA = `return {
   { ["Act"] = 1, ["Description"] = "Act 1", ["Area"] = "Clearfell", ["Info"] = "Beira", ["Stat"] = "+10% to Cold Resistance", ["useConfig"] = true },
@@ -906,6 +907,22 @@ describe("WeGame item/tree granted skill binding and data-driven quest reward co
     assert.equal(
       translator.translateStatLine("被诅咒时自动使用").translated,
       "Used when you become Cursed",
+    );
+  });
+
+  it("parses granted skill levels in linear time on whitespace-heavy values", () => {
+    const translator = createSyntheticTranslator();
+    // cleanWeGameText trims the ends, so the inner newlines are what defeat `.+$`.
+    const hostile = `等级0${" ".repeat(50_000)}\n-\n-`;
+    const started = performance.now();
+    const skills = extractWeGameItemGrantedSkills(
+      { grantedSkills: [{ values: [[hostile, 25]] }, { values: [["等级 17 魔力吸取", 25]] }] },
+      translator,
+    );
+    assert.ok(performance.now() - started < 250, "granted skill level regex must not backtrack");
+    assert.deepEqual(
+      skills.map((s) => [s.name, s.level]),
+      [["Mana Drain", 17]],
     );
   });
 });

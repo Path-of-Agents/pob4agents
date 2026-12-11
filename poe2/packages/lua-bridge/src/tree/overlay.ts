@@ -4,9 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { APP_DIR_NAME, isRecord, isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
+import {
+  APP_DIR_NAME,
+  isRecord,
+  isTruthyEnv,
+  POB2_ENV_KEYS,
+  readOptionalString,
+} from "@pob4agents/core";
 import { locatePoe2Assets } from "../asset_locator.js";
-import { resolveGameDir } from "../paths.js";
+import { isFileSafe, resolveGameDir } from "../paths.js";
 
 export const TREE_1_0_VERSION = "1_0" as const;
 export const TREE_1_0_ASSET_FILENAME = "tree_1_0.lua.gz" as const;
@@ -39,21 +45,6 @@ function isNonEmptyFile(filePath: string): boolean {
   }
 }
 
-function isFile(filePath: string): boolean {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function getErrorCode(err: unknown): string | undefined {
-  if (isRecord(err) && typeof err.code === "string") {
-    return err.code;
-  }
-  return undefined;
-}
-
 function pauseSyncMs(ms: number): void {
   try {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -71,7 +62,7 @@ export function hasNativeTree10(engineDir: string): boolean {
     return false;
   }
   const gameDir = resolveGameDir(engineDir);
-  return isFile(path.join(gameDir, "TreeData", TREE_1_0_VERSION, "tree.lua"));
+  return isFileSafe(path.join(gameDir, "TreeData", TREE_1_0_VERSION, "tree.lua"));
 }
 
 function resolveOverlayCacheBase(options: MaterializeTree10OverlayOptions): string {
@@ -101,7 +92,7 @@ function atomicWriteFile(targetPath: string, data: Buffer): void {
   const suffix = randomBytes(4).toString("hex");
   const tmpPath = `${targetPath}.tmp.${process.pid}.${suffix}`;
   try {
-    fs.writeFileSync(tmpPath, data);
+    fs.writeFileSync(tmpPath, data, { flag: "wx" });
     for (let attempt = 0; attempt <= MAX_RENAME_RETRIES; attempt += 1) {
       try {
         fs.renameSync(tmpPath, targetPath);
@@ -111,7 +102,7 @@ function atomicWriteFile(targetPath: string, data: Buffer): void {
           // Another process materialized the identical content-addressed file concurrently.
           return;
         }
-        const code = getErrorCode(err);
+        const code = isRecord(err) ? readOptionalString(err, "code") : undefined;
         if (
           attempt < MAX_RENAME_RETRIES &&
           code !== undefined &&

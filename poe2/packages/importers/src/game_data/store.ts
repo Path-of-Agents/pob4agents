@@ -4,6 +4,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import {
   buildFactCardIndex,
+  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   type FactCardIndex,
   foldHan,
   ownValue,
@@ -12,7 +13,11 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4agents/lua-bridge";
-import type { Trade2Realm } from "@pob4agents/schema";
+import {
+  type CookbookRuntimeBundle,
+  CookbookRuntimeBundleSchema,
+  type Trade2Realm,
+} from "@pob4agents/schema";
 import { isRecord, normalizeLookupKey } from "../shared/guards.js";
 import {
   parseGemsFromWegamePayload,
@@ -182,6 +187,7 @@ export class GameDataStore {
   private readonly skillsDir: string | undefined;
 
   private factIndexCache: FactCardIndex | null = null;
+  private cookbookCache: CookbookRuntimeBundle | null = null;
   private craftL10nCache: CraftL10nCatalog | null = null;
   private enBasesCache: Readonly<Record<string, string>> | null = null;
   private runeInstillCache: RuneInstillData | null = null;
@@ -221,6 +227,20 @@ export class GameDataStore {
     const cards = parseFactCards(raw);
     this.factIndexCache = buildFactCardIndex(cards);
     return this.factIndexCache;
+  }
+
+  getCookbookBundle(): CookbookRuntimeBundle {
+    if (this.cookbookCache !== null) {
+      return this.cookbookCache;
+    }
+    const filePath = path.join(this.dataDir, "mechanics_cookbook.json.gz");
+    if (!fs.existsSync(filePath)) {
+      this.cookbookCache = EMPTY_COOKBOOK_RUNTIME_BUNDLE;
+      return this.cookbookCache;
+    }
+    const raw = readJsonFileSync(filePath);
+    this.cookbookCache = CookbookRuntimeBundleSchema.parse(raw);
+    return this.cookbookCache;
   }
 
   getEnBases(): Readonly<Record<string, string>> {
@@ -432,20 +452,29 @@ export class GameDataStore {
       for (const f of files) {
         const parsed = parseSkillQualityStatsLuaText(fs.readFileSync(path.join(dir, f), "utf8"));
         for (const entry of parsed) {
-          if (entry.qualityStats.length > 0) {
+          if (entry.qualityStats.length > 0 || entry.altQualityStats.length > 0) {
             hasQualityStats = true;
           }
           const existing = skillsById.get(entry.skillId);
           if (existing === undefined) {
             skillsById.set(entry.skillId, entry);
-          } else if (existing.qualityStats.length === 0 && entry.qualityStats.length > 0) {
-            skillsById.set(entry.skillId, {
-              ...entry,
-              ...(existing.baseTypeName !== undefined && entry.baseTypeName === undefined
-                ? { baseTypeName: existing.baseTypeName }
-                : {}),
-              ...(existing.fromItem === true && entry.fromItem !== true ? { fromItem: true } : {}),
-            });
+          } else {
+            const needsQ = existing.qualityStats.length === 0 && entry.qualityStats.length > 0;
+            const needsAlt =
+              existing.altQualityStats.length === 0 && entry.altQualityStats.length > 0;
+            if (needsQ || needsAlt) {
+              skillsById.set(entry.skillId, {
+                ...(needsQ ? entry : existing),
+                qualityStats: needsQ ? entry.qualityStats : existing.qualityStats,
+                altQualityStats: needsAlt ? entry.altQualityStats : existing.altQualityStats,
+                ...(existing.baseTypeName !== undefined && entry.baseTypeName === undefined
+                  ? { baseTypeName: existing.baseTypeName }
+                  : {}),
+                ...(existing.fromItem === true || entry.fromItem === true
+                  ? { fromItem: true }
+                  : {}),
+              });
+            }
           }
         }
       }

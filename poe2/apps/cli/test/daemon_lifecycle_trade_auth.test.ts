@@ -647,4 +647,46 @@ describe("Stage 2B Loopback HTTP 401 Zero-Leak & Full Daemon Lifecycle", () => {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("emits a live snapshot timestamp hint in trade recommend Markdown without polluting --json output", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-trade-recommend-md-"));
+    try {
+      const env: NodeJS.ProcessEnv = {
+        POB2_RUNTIME_DIR: tmpDir,
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const beforeMs = Date.now();
+      const mdRes = await captureCli(["trade", "recommend", "--slot", "Helmet", "--offline"], {
+        runtimeDir: tmpDir,
+        env,
+      });
+      const afterMs = Date.now();
+      assert.equal(mdRes.code, 0, mdRes.stderr || mdRes.stdout);
+      assert.match(mdRes.stdout, /^### PoE2 Trade2 Upgrades — Helmet /m);
+      const snapMatch = mdRes.stdout.match(
+        /^- Snapshot: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) \(live point-in-time; do not cache or reuse\)$/m,
+      );
+      assert.ok(snapMatch !== null, `Missing snapshot hint line in Markdown:\n${mdRes.stdout}`);
+      const parsedMs = Date.parse(snapMatch[1] ?? "");
+      assert.ok(
+        Number.isFinite(parsedMs) && parsedMs >= beforeMs - 1000 && parsedMs <= afterMs + 1000,
+        `Unexpected snapshot timestamp: ${snapMatch[1]}`,
+      );
+
+      const jsonRes = await captureCli(
+        ["trade", "recommend", "--slot", "Helmet", "--offline", "--json"],
+        { runtimeDir: tmpDir, env },
+      );
+      assert.equal(jsonRes.code, 0, jsonRes.stderr || jsonRes.stdout);
+      assert.ok(!jsonRes.stdout.includes("live point-in-time; do not cache or reuse"));
+      const jsonObj = parseJsonObj(jsonRes.stdout);
+      assert.equal(jsonObj.ok, true);
+      assert.equal(jsonObj.game, "poe2");
+      assert.equal(jsonObj.slot, "Helmet");
+      assert.equal(Object.hasOwn(jsonObj, "snapshot"), false);
+      assert.equal(Object.hasOwn(jsonObj, "queriedAt"), false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

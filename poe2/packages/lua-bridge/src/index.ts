@@ -73,18 +73,9 @@ export {
 } from "./tree/graph.js";
 export { readTreeLuaNodes } from "./tree/nodes.js";
 export {
-  hasNativeTree10,
-  type MaterializeTree10OverlayOptions,
-  materializeTree10Overlay,
-  TREE_1_0_ASSET_FILENAME,
-  TREE_1_0_VERSION,
-  type Tree10OverlayResult,
-} from "./tree/overlay.js";
-export {
   discoverLatestTreeVersion,
   enumerateJewelSocketsFromLua,
   estimateRespecCost,
-  type FindTreeLuaOptions,
   findTreeLua,
   loadClassSpecsFromTree,
   loadGoldRespecPrices,
