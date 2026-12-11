@@ -5,6 +5,7 @@
 --   * PoE2 passive jewel sockets (no PoE1 cluster jewel subgraphs, 6-class quadrants, or masteries)
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
+local WS = require("weapon_set_abi")
 local now_ms, get_build = H.now_ms, H.get_build
 
 local M = {}
@@ -79,22 +80,21 @@ end
 
 local function collect_weapon_set_meta(build)
 	local spec = build and build.spec
-	local aset = build and build.itemsTab and build.itemsTab.activeItemSet
-	local ws1, ws2 = 0, 0
-	if spec and type(spec.CountAllocNodes) == "function" then
-		local _, _, _, _, u1, u2 = spec:CountAllocNodes()
-		ws1, ws2 = tonumber(u1) or 0, tonumber(u2) or 0
-	else
-		for _, nd in pairs((spec and spec.allocNodes) or {}) do
-			if nd.allocMode == 1 then ws1 = ws1 + 1 elseif nd.allocMode == 2 then ws2 = ws2 + 1 end
-		end
-	end
-	return {
+	local itab = build and build.itemsTab
+	local aset = itab and itab.activeItemSet
+	local ws1, ws2, ws3 = WS.count_weapon_set_nodes(spec)
+	local active_ws = WS.read_active_weapon_set(aset)
+	local meta = {
 		activeAllocMode = spec and (spec.allocMode or 0) or 0,
-		useSecondWeaponSet = type(aset) == "table" and (aset.useSecondWeaponSet and true or false) or false,
+		activeWeaponSet = active_ws,
+		useSecondWeaponSet = active_ws == 2,
 		weaponSet1Used = ws1,
 		weaponSet2Used = ws2,
 	}
+	if ws3 > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, itab) >= 3 then
+		meta.weaponSet3Used = ws3
+	end
+	return meta
 end
 
 local function is_poe2_jewel_socket(node)

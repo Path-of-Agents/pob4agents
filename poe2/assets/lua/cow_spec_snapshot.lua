@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 -- PoE2 PassiveSpec / allocMode / hashOverrides CoW snapshot, restore, and weapon-set RPC helpers.
 local H = require("pob_host")
+local WS = require("weapon_set_abi")
 local M = {}
 local t_insert, t_remove = table.insert, table.remove
 
@@ -256,11 +257,12 @@ function M.rpc_set_skill_weapon_set(params)
 		for i = 1, #gl do target_gems[i] = gl[i] end
 	end
 
-	local prev_s1, prev_s2, prev_fb = sg.set1, sg.set2, sg.forcedBoth
-	local prev_g1, prev_g2 = {}, {}
+	local prev_s1, prev_s2, prev_s3, prev_fb = sg.set1, sg.set2, sg.set3, sg.forcedBoth
+	local prev_g1, prev_g2, prev_g3 = {}, {}, {}
 	for i, gem in ipairs(target_gems) do
 		prev_g1[i] = gem.enableGlobal1
 		prev_g2[i] = gem.enableGlobal2
+		prev_g3[i] = gem.enableGlobal3
 	end
 
 	if params.set1 ~= nil then
@@ -277,11 +279,19 @@ function M.rpc_set_skill_weapon_set(params)
 			for _, gem in ipairs(target_gems) do gem.enableGlobal2 = v2 end
 		end
 	end
+	if params.set3 ~= nil then
+		local v3 = params.set3 and true or false
+		sg.set3 = v3
+		if params.enableGlobal3 == nil then
+			for _, gem in ipairs(target_gems) do gem.enableGlobal3 = v3 end
+		end
+	end
 	if params.forcedBoth ~= nil then sg.forcedBoth = params.forcedBoth and true or false end
-	if params.enableGlobal1 ~= nil or params.enableGlobal2 ~= nil then
+	if params.enableGlobal1 ~= nil or params.enableGlobal2 ~= nil or params.enableGlobal3 ~= nil then
 		for _, gem in ipairs(target_gems) do
 			if params.enableGlobal1 ~= nil then gem.enableGlobal1 = params.enableGlobal1 and true or false end
 			if params.enableGlobal2 ~= nil then gem.enableGlobal2 = params.enableGlobal2 and true or false end
+			if params.enableGlobal3 ~= nil then gem.enableGlobal3 = params.enableGlobal3 and true or false end
 		end
 	end
 	if type(st.weaponSetValidityCache) == "table" then st.weaponSetValidityCache = {} end
@@ -291,32 +301,105 @@ function M.rpc_set_skill_weapon_set(params)
 	b.buildFlag = true
 	H.frame()
 
-	local changed = (sg.set1 ~= prev_s1) or (sg.set2 ~= prev_s2) or (sg.forcedBoth ~= prev_fb)
+	local changed = (sg.set1 ~= prev_s1) or (sg.set2 ~= prev_s2) or (sg.set3 ~= prev_s3) or (sg.forcedBoth ~= prev_fb)
 	if not changed then
 		for i, gem in ipairs(target_gems) do
-			if gem.enableGlobal1 ~= prev_g1[i] or gem.enableGlobal2 ~= prev_g2[i] then
+			if gem.enableGlobal1 ~= prev_g1[i] or gem.enableGlobal2 ~= prev_g2[i] or gem.enableGlobal3 ~= prev_g3[i] then
 				changed = true
 				break
 			end
 		end
 	end
 	local g1 = gl[1]
-	return {
+	local res = {
 		ok = true, index = idx, set1 = sg.set1, set2 = sg.set2, forcedBoth = sg.forcedBoth,
 		gem1EnableGlobal1 = g1 and g1.enableGlobal1, gem1EnableGlobal2 = g1 and g1.enableGlobal2,
 		changed = changed, noOp = not changed,
 	}
+	if sg.set3 ~= nil or params.set3 ~= nil then res.set3 = sg.set3 end
+	if g1 and g1.enableGlobal3 ~= nil then res.gem1EnableGlobal3 = g1.enableGlobal3 end
+	return res
+end
+
+function M.rpc_set_weapon_swap(params, bridge_dispatcher)
+	params = type(params) == "table" and params or {}
+	local b = H.get_build({ rebuild = false })
+	local it = b.itemsTab
+	local aset = it and it.activeItemSet
+	if type(aset) ~= "table" then error("no item set", 0) end
+	local is_v25 = WS.is_v025_weapon_set(aset, it)
+	if not is_v25 and params.weaponSet == nil and type(bridge_dispatcher) == "function" then
+		return bridge_dispatcher("set_weapon_swap", params)
+	end
+	local max_ws = WS.get_weapon_set_count(aset, it)
+	local target_ws
+	if params.weaponSet ~= nil then
+		local n = tonumber(params.weaponSet)
+		if not n or n ~= math.floor(n) or n < 1 or n > max_ws then
+			error("weaponSet must be between 1 and " .. tostring(max_ws), 0)
+		end
+		target_ws = math.floor(n)
+	else
+		target_ws = params.on and 2 or 1
+	end
+	local prev_ws = WS.read_active_weapon_set(aset)
+	WS.write_active_weapon_set(aset, target_ws, it)
+	if type(it.AddUndoState) == "function" then it:AddUndoState() end
+	if type(b.skillsTab) == "table" and type(b.skillsTab.weaponSetValidityCache) == "table" then
+		b.skillsTab.weaponSetValidityCache = {}
+	end
+	if b.calcsTab and type(b.calcsTab.mainEnv) == "table" then
+		b.calcsTab.mainEnv.weaponSetEnvs = nil
+	end
+	b.buildFlag = true
+	H.frame()
+	local cur_ws = WS.read_active_weapon_set(aset)
+	return {
+		ok = true,
+		activeWeaponSet = cur_ws,
+		useSecondWeaponSet = cur_ws == 2,
+		changed = cur_ws ~= prev_ws,
+		noOp = cur_ws == prev_ws,
+		rev = b.outputRevision,
+	}
+end
+
+function M.rpc_set_alloc_mode(params, bridge_dispatcher)
+	local raw_mode = type(params) == "table" and tonumber(params.mode) or nil
+	if raw_mode == 3 then
+		local b = H.get_build({ rebuild = false })
+		local it = b.itemsTab
+		local aset = it and it.activeItemSet
+		if WS.get_weapon_set_count(aset, it) >= 3 or WS.is_v025_weapon_set(aset, it) then
+			b.spec.allocMode = 3
+			if type(b.spec.BuildAllDependsAndPaths) == "function" then
+				b.spec:BuildAllDependsAndPaths()
+			end
+			b.buildFlag = true
+			H.frame()
+			if type(bridge_dispatcher) == "function" then
+				return bridge_dispatcher("get_tree_state", {})
+			end
+			return { ok = true, allocMode = 3 }
+		end
+	end
+	if type(bridge_dispatcher) == "function" then
+		return bridge_dispatcher("set_alloc_mode", params)
+	end
+	error("set_alloc_mode requires bridge dispatcher", 0)
 end
 
 function M.rpc_get_weapon_set_state(_)
 	local b = H.get_build({ rebuild = true })
 	local sp, it, st = b.spec, b.itemsTab, b.skillsTab
 	local node_modes, attr_overrides = H.json_obj({}), H.json_obj({})
-	local ws1_cnt, ws2_cnt = 0, 0
+	local ws1_cnt, ws2_cnt, ws3_cnt = 0, 0, 0
 	for nid, nd in pairs((sp and sp.allocNodes) or {}) do
 		local m = (type(nd) == "table" and nd.allocMode) or 0
 		node_modes[tostring(nid)] = m
-		if m == 1 then ws1_cnt = ws1_cnt + 1 elseif m == 2 then ws2_cnt = ws2_cnt + 1 end
+		if m == 1 then ws1_cnt = ws1_cnt + 1
+		elseif m == 2 then ws2_cnt = ws2_cnt + 1
+		elseif m == 3 then ws3_cnt = ws3_cnt + 1 end
 	end
 	for nid, ov in pairs((sp and sp.hashOverrides) or {}) do
 		attr_overrides[tostring(nid)] = {
@@ -327,21 +410,30 @@ function M.rpc_get_weapon_set_state(_)
 	local skill_sets = {}
 	for i, sg in ipairs((st and st.socketGroupList) or {}) do
 		local g1 = sg.gemList and sg.gemList[1]
-		skill_sets[i] = {
+		local entry = {
 			index = i, label = sg.label or "", enabled = sg.enabled and true or false,
 			set1 = sg.set1, set2 = sg.set2, forcedBoth = sg.forcedBoth,
 			gem1EnableGlobal1 = g1 and g1.enableGlobal1, gem1EnableGlobal2 = g1 and g1.enableGlobal2,
 		}
+		if sg.set3 ~= nil then entry.set3 = sg.set3 end
+		if g1 and g1.enableGlobal3 ~= nil then entry.gem1EnableGlobal3 = g1.enableGlobal3 end
+		skill_sets[i] = entry
 	end
 	local aset = it and it.activeItemSet
-	return {
+	local active_ws = WS.read_active_weapon_set(aset)
+	local out = {
 		ok = true, game = "poe2",
 		allocMode = sp and (sp.allocMode or 0) or 0,
 		attributeIndex = sp and (sp.attributeIndex or 1) or 1,
-		useSecondWeaponSet = type(aset) == "table" and (aset.useSecondWeaponSet and true or false) or false,
+		activeWeaponSet = active_ws,
+		useSecondWeaponSet = active_ws == 2,
 		weaponSet1Used = ws1_cnt, weaponSet2Used = ws2_cnt,
 		nodeModes = node_modes, hashOverrides = attr_overrides, skillWeaponSets = skill_sets,
 	}
+	if ws3_cnt > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, it) >= 3 then
+		out.weaponSet3Used = ws3_cnt
+	end
+	return out
 end
 
 M.shallow_copy = shallow_copy

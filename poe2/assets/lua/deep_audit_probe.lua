@@ -4,6 +4,7 @@
 -- Pinnacle Stun/Freeze/Electrocute buildup, [PoB2未模拟] red cards, and WS1/WS2 swap audit.
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
+local WS = require("weapon_set_abi")
 local json_obj, now_ms, get_build = H.json_obj, H.now_ms, H.get_build
 local M = {}
 
@@ -224,38 +225,29 @@ local function check_weapon_set_swap_gaps(build)
 	local itab = build.itemsTab
 	local aset = itab and itab.activeItemSet
 	if type(aset) ~= "table" then return { checked = false } end
-	local orig_sw = aset.useSecondWeaponSet and true or false
-
-	local function slot_item_id(sn)
-		local sl = itab.slots and itab.slots[sn]
-		if sl and tonumber(sl.selItemId) and tonumber(sl.selItemId) > 0 then return tonumber(sl.selItemId) end
-		local ss = aset[sn]
-		if type(ss) == "table" and tonumber(ss.selItemId) and tonumber(ss.selItemId) > 0 then return tonumber(ss.selItemId) end
-		return 0
-	end
-	local ws1_has_item = (slot_item_id("Weapon 1") > 0) or (slot_item_id("Weapon 2") > 0)
-	local ws2_has_item = (slot_item_id("Weapon 1 Swap") > 0) or (slot_item_id("Weapon 2 Swap") > 0)
-	local ws1_nodes, ws2_nodes = 0, 0
-	if build.spec and type(build.spec.CountAllocNodes) == "function" then
-		local _, _, _, _, u1, u2 = build.spec:CountAllocNodes()
-		ws1_nodes, ws2_nodes = tonumber(u1) or 0, tonumber(u2) or 0
-	end
-	local ws2_excl_skill = false
+	local saved_ws = WS.capture_active_weapon_set(aset, itab)
+	local orig_ws = saved_ws.weaponSet
+	local ws1_has = WS.weapon_set_has_item(itab, aset, 1)
+	local ws2_has = WS.weapon_set_has_item(itab, aset, 2)
+	local ws3_has = WS.weapon_set_has_item(itab, aset, 3)
+	local ws1_nodes, ws2_nodes, ws3_nodes = WS.count_weapon_set_nodes(build.spec)
+	local ws2_excl_skill, ws3_excl_skill = false, false
 	for _, grp in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
 		if grp and grp.enabled ~= false then
 			local sn = tostring(grp.slot or "")
-			if sn:find("Swap", 1, true) or (grp.set2 == true and grp.set1 == false) then
-				ws2_excl_skill = true
-				break
-			end
+			if sn:find("Swap", 1, true) or (grp.set2 == true and grp.set1 == false) then ws2_excl_skill = true end
+			if sn:find("Set 3", 1, true) or (grp.set3 == true and grp.set1 == false and grp.set2 == false) then ws3_excl_skill = true end
 		end
 	end
-	local ws1_pop = ws1_has_item or (ws1_nodes > 0)
-	local ws2_pop = ws2_has_item or ws2_excl_skill
-	local ws2_tree_configured = ws2_nodes > 0
+	local ws1_pop = ws1_has or (ws1_nodes > 0)
+	local ws2_pop = ws2_has or ws2_excl_skill
+	local ws3_pop = ws3_has or ws3_excl_skill
+	local ws2_tree_configured, ws3_tree_configured = ws2_nodes > 0, ws3_nodes > 0
+	local has_ws3 = ws3_pop or ws3_tree_configured or orig_ws == 3 or WS.get_weapon_set_count(aset, itab) >= 3
+	local pop_by_ws = { ws1_pop, ws2_pop, ws3_pop }
 
-	local function measure(use_second)
-		aset.useSecondWeaponSet = use_second
+	local function measure(ws_num)
+		WS.write_active_weapon_set(aset, ws_num, itab)
 		local res_env = calcs.buildOutput(build, "MAIN")
 		local out = (res_env and res_env.player and res_env.player.output) or {}
 		local deficits = {}
@@ -263,8 +255,7 @@ local function check_weapon_set_swap_gaps(build)
 			local cur, req = tonumber(out[a]) or 0, tonumber(out["Req" .. a]) or 0
 			if cur < req then deficits[a] = { current = cur, required = req, deficit = cur - req } end
 		end
-		local sp_tot = tonumber(out.Spirit) or 0
-		local sp_unres = tonumber(out.SpiritUnreserved) or 0
+		local sp_tot, sp_unres = tonumber(out.Spirit) or 0, tonumber(out.SpiritUnreserved) or 0
 		local active_auras = 0
 		for _, sk in ipairs((res_env and res_env.player and res_env.player.activeSkillList) or {}) do
 			local ge = sk and sk.activeEffect and sk.activeEffect.grantedEffect
@@ -275,15 +266,9 @@ local function check_weapon_set_swap_gaps(build)
 				end
 			end
 		end
-		local populated
-		if use_second then
-			populated = ws2_pop
-		else
-			populated = ws1_pop
-		end
 		return {
-			weaponSet = use_second and 2 or 1,
-			populated = populated,
+			weaponSet = ws_num,
+			populated = pop_by_ws[ws_num] == true,
 			spirit = sp_tot,
 			spiritUnreserved = sp_unres,
 			spiritReserved = sp_tot - sp_unres,
@@ -294,48 +279,48 @@ local function check_weapon_set_swap_gaps(build)
 			dps = primary_dps(out),
 		}
 	end
-	local ok, ws1, ws2 = pcall(function() return measure(false), measure(true) end)
-	aset.useSecondWeaponSet = orig_sw
+	local ok, ws1, ws2, ws3 = pcall(function() return measure(1), measure(2), has_ws3 and measure(3) or nil end)
+	WS.restore_active_weapon_set(aset, saved_ws)
 	if type(wipeGlobalCache) == "function" then wipeGlobalCache() end
 	build.calcsTab:BuildOutput()
 	if not ok then return { checked = false, error = tostring(ws1) } end
-	local cur_ws = orig_sw and ws2 or ws1
-	local oth_ws = orig_sw and ws1 or ws2
-	local oth_pop
-	if orig_sw then
-		oth_pop = ws1_pop
-	else
-		oth_pop = ws2_pop
-	end
-	local new_attr = false
-	if oth_pop then
-		for _, a in ipairs(ATTRS) do
-			local od = oth_ws.attrDeficits[a]
-			local cd = cur_ws.attrDeficits[a]
-			if od and (not cd or math.abs(od.deficit) > math.abs(cd.deficit)) then
-				new_attr = true
+	local measured = { ws1, ws2, ws3 }
+	local cur_ws = measured[orig_ws] or ws1
+	local new_attr, spirit_drop_deficit, disables_aura = false, false, false
+	for idx = 1, (has_ws3 and 3 or 2) do
+		local oth_ws = measured[idx]
+		if idx ~= orig_ws and oth_ws ~= nil and pop_by_ws[idx] then
+			for _, a in ipairs(ATTRS) do
+				local od, cd = oth_ws.attrDeficits[a], cur_ws.attrDeficits[a]
+				if od and (not cd or math.abs(od.deficit) > math.abs(cd.deficit)) then new_attr = true end
+			end
+			if (not cur_ws.spiritNegative and oth_ws.spiritNegative)
+				or (cur_ws.spiritNegative and oth_ws.spiritUnreserved < cur_ws.spiritUnreserved) then
+				spirit_drop_deficit = true
+			end
+			if (cur_ws.activeAuraCount > oth_ws.activeAuraCount)
+				or (cur_ws.spiritReserved > 0 and oth_ws.spiritReserved < cur_ws.spiritReserved and oth_ws.spirit < cur_ws.spirit) then
+				disables_aura = true
 			end
 		end
 	end
-	local spirit_drop_deficit = oth_pop and (
-		(not cur_ws.spiritNegative and oth_ws.spiritNegative)
-		or (cur_ws.spiritNegative and oth_ws.spiritUnreserved < cur_ws.spiritUnreserved)
-	)
-	local disables_aura = oth_pop and (
-		(cur_ws.activeAuraCount > oth_ws.activeAuraCount)
-		or (cur_ws.spiritReserved > 0 and oth_ws.spiritReserved < cur_ws.spiritReserved and oth_ws.spirit < cur_ws.spirit)
-	)
-	return {
-		checked = true, activeWeaponSet = orig_sw and 2 or 1,
+	local out = {
+		checked = true, activeWeaponSet = orig_ws,
 		ws1Populated = ws1_pop, ws2Populated = ws2_pop, ws2Empty = not ws2_pop,
 		ws2TreeConfigured = ws2_tree_configured,
 		ws1 = ws1, ws2 = ws2,
-		hasSwapSpiritDrop = ws1.spiritNegative or ws2.spiritNegative,
-		hasSwapAttrRedText = ws1.hasAttrDeficit or ws2.hasAttrDeficit,
+		hasSwapSpiritDrop = ws1.spiritNegative or ws2.spiritNegative or (ws3 ~= nil and ws3_pop and ws3.spiritNegative),
+		hasSwapAttrRedText = ws1.hasAttrDeficit or ws2.hasAttrDeficit or (ws3 ~= nil and ws3_pop and ws3.hasAttrDeficit),
 		introducesNewAttrDeficit = new_attr,
 		introducesSpiritDeficit = spirit_drop_deficit,
 		disablesAuraOnSwap = disables_aura,
 	}
+	if ws3 ~= nil then
+		out.ws3Populated = ws3_pop
+		out.ws3TreeConfigured = ws3_tree_configured
+		out.ws3 = ws3
+	end
+	return out
 end
 
 local function handle_deep_audit_probe(_params)

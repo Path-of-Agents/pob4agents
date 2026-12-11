@@ -74,7 +74,7 @@ export interface RedTextModEntry {
   readonly slot?: string;
   readonly sourceName: string;
   readonly sourceNameZh?: string;
-  readonly weaponSet?: 1 | 2 | null;
+  readonly weaponSet?: 1 | 2 | 3 | null;
   readonly inWeaponSetActive?: boolean;
   readonly line: string;
   readonly lines?: readonly string[];
@@ -101,7 +101,7 @@ export const RedTextModEntrySchema = z
     sourceName: z.string().min(1),
     sourceNameZh: z.string().min(1).exactOptional(),
     weaponSet: z
-      .union([z.literal(1), z.literal(2)])
+      .union([z.literal(1), z.literal(2), z.literal(3)])
       .nullable()
       .exactOptional(),
     inWeaponSetActive: z.boolean().exactOptional(),

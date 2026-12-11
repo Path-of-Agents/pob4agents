@@ -496,7 +496,7 @@ export function makeRedTextEntry(opts: {
   readonly sourceNameZh?: string | undefined;
   readonly line: string;
   readonly slot?: string;
-  readonly weaponSet?: 1 | 2 | null;
+  readonly weaponSet?: 1 | 2 | 3 | null;
   readonly inWeaponSetActive?: boolean;
   readonly untranslatedLineCount?: number;
   readonly untranslatedLines?: readonly string[];

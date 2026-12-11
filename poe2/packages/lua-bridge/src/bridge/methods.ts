@@ -66,6 +66,7 @@ export type EngineMethodParams = {
     readonly gemIndex?: number;
     readonly set1?: boolean;
     readonly set2?: boolean;
+    readonly set3?: boolean;
   };
   list_config: NoParams;
   set_config_set: { readonly id: number | string };
@@ -90,7 +91,7 @@ export type EngineMethodParams = {
   unequip_slot: { readonly slotName: string };
   set_slot_active: { readonly slotName: string; readonly active: boolean };
   get_weapon_set_state: NoParams;
-  set_weapon_swap: { readonly on: boolean };
+  set_weapon_swap: { readonly on?: boolean; readonly weaponSet?: 1 | 2 | 3 };
   rank_uniques_slot: {
     readonly slot: string;
     readonly top: number;

@@ -195,10 +195,10 @@ local function normalize_alloc_mode(raw_mode)
 		return nil, nil
 	end
 	local n = tonumber(raw_mode)
-	if n == 0 or n == 1 or n == 2 then
+	if n == 0 or n == 1 or n == 2 or n == 3 then
 		return n, nil
 	end
-	return nil, "invalid allocMode (expected 0, 1, or 2): " .. tostring(raw_mode)
+	return nil, "invalid allocMode (expected 0, 1, 2, or 3): " .. tostring(raw_mode)
 end
 
 local function resolve_candidate_override(spec, mode, node_ids, extra_mod_lines, alloc_mode, idx)
