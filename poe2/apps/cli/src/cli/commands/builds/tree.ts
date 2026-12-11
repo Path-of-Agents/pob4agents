@@ -16,6 +16,7 @@ import {
   rankWheels,
   scoreStatLinesOffline,
   steinerShortestPath,
+  validateProtectedNodeIds,
 } from "@pob4agents/solvers";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
@@ -214,6 +215,11 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
 
   if (graphFile !== undefined) {
     const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
+    const validatedProtect = validateProtectedNodeIds(
+      protectedNodeIds,
+      doc.graph,
+      doc.allocatedIds,
+    );
     const lossMap = new Map(doc.metricGains);
     for (const nd of doc.graph.nodes.values()) {
       if (!lossMap.has(nd.id)) {
@@ -226,7 +232,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       characterLevel: level,
       metricName: metric,
       nodeMetricLoss: lossMap,
-      protectedNodeIds: new Set(protectedNodeIds),
+      protectedNodeIds: new Set(validatedProtect.validIds),
       maxClusterSize,
       limit,
     });
@@ -238,11 +244,12 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
       characterLevel: level,
       metric,
       candidates,
+      ...(validatedProtect.warnings.length > 0 ? { warnings: [...validatedProtect.warnings] } : {}),
     };
     return emitCommandOutput(
       ctx,
       payload,
-      `### PoE2 Tree Prune Candidates (${metric}, ${candidates.length} candidate(s))`,
+      formatTreePruneMarkdown(payload, metric, resolveDisplayLang(ctx)),
     );
   }
 

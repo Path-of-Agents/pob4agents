@@ -68,8 +68,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 23420,
-      "sha256": "89b1f80b66b25aa680b282cac47535061a653ecf719c42d044d5e4dc05783919"
+      "bytes": 21818,
+      "sha256": "10073bee6d6ae5386bbe5401bf2d70f517f88ff3a3f7fcf45238cfebadf6fd12"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -78,8 +78,8 @@
     },
     {
       "file": "lua/pob_host.lua",
-      "bytes": 5738,
-      "sha256": "e0d779b6914cae8372bf4a51ad078aaab3f873787d55252b9779b52db700f634"
+      "bytes": 8650,
+      "sha256": "473c162a34e8da226bdcf85a0343fec36daed3d8cc3dc4bf4987228e98e46b6a"
     },
     {
       "file": "lua/poe2_keystone_radius_shield.lua",

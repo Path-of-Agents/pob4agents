@@ -31,6 +31,7 @@ import {
   LONG_RPC_METHODS,
   LONG_RPC_TIMEOUT_MS,
   makePipeBridgeError,
+  resolveBlockingBridgeGateFailures,
   toBridgeAppError,
   validateBatchCalls,
   wireChildStreamDecoders,
@@ -388,12 +389,13 @@ export class BridgeClient implements BridgeTransport {
 
   private handleEvent(eventName: string, data: Record<string, unknown>): void {
     if (eventName === "gate_result") {
-      if (data.ok !== true) {
+      const blocking = resolveBlockingBridgeGateFailures(data);
+      if (blocking !== null) {
         this.terminateChild(
           new AppError(
             "POE2-LUA-LOAD-ERROR",
             "LuaError",
-            `PoB2 bridge gate_result failed: ${JSON.stringify(data.failed ?? "unknown")}`,
+            `PoB2 bridge gate_result failed: ${JSON.stringify(blocking)}`,
             { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE, details: { gate: data } },
           ),
         );

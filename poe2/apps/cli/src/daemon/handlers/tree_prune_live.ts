@@ -29,6 +29,7 @@ import {
   pruneNodes,
   rankEvaluatedPruneBranches,
   type TreeGraph,
+  validateProtectedNodeIds,
 } from "@pob4agents/solvers";
 import type { DaemonRpcHost } from "../types.js";
 
@@ -104,6 +105,9 @@ export function toCompatPruneRow(
     ...(br.guardrails.protectionTag !== undefined
       ? { protectionTag: br.guardrails.protectionTag }
       : {}),
+    ...(br.parentProtectedCluster !== undefined
+      ? { parentProtectedCluster: br.parentProtectedCluster }
+      : {}),
     includesEmptySocketIds: br.includesEmptySocketIds,
     includesOccupiedSocketIds: br.includesOccupiedSocketIds,
   };
@@ -143,7 +147,10 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
   const clampedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
   const rec = host.requireLoadedSlot(target);
   const gate = await ensureSlotRedTextGate(rec, worker);
-  const protectedIds = new Set(readNumList(params, "protectedNodeIds"));
+  const rawProtectedIds = readNumList(params, "protectedNodeIds");
+  const validatedProtect = validateProtectedNodeIds(rawProtectedIds, graph, allocatedIds);
+  const protectedIds = new Set(validatedProtect.validIds);
+  const protectWarnings = validatedProtect.warnings;
   const maxClusterSize = Math.max(
     1,
     Math.min(
@@ -217,7 +224,9 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       totalBranchesFound: enumerated.length,
       evaluatedCount: evalRes.evaluatedCount,
       safeCount: ranked.safe.length,
+      safeTotalCount: ranked.safeTotalCount,
       protectedCount: ranked.protected.length,
+      protectedTotalCount: ranked.protectedTotalCount,
       socketSummary: {
         allocatedTotal: socketOcc.allocatedTotal,
         allocatedOccupied: socketOcc.allocatedOccupied,
@@ -226,6 +235,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       safeCandidates: safeRows,
       protectedCandidates: protectedRows,
       candidates: includeUnsafe ? [...safeRows, ...protectedRows] : safeRows,
+      ...(protectWarnings.length > 0 ? { warnings: [...protectWarnings] } : {}),
     });
   }
 
@@ -266,5 +276,6 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     metric,
     maxClusterSize,
     candidates,
+    ...(protectWarnings.length > 0 ? { warnings: [...protectWarnings] } : {}),
   });
 }

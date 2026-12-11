@@ -106,6 +106,14 @@ export type PrunePriorityTier =
   | "low_impact"
   | "protected";
 
+export interface ParentProtectedClusterNote {
+  readonly rootNodeId: number;
+  readonly rootName: string;
+  readonly rootNameZh?: string | undefined;
+  readonly pointsFreed: number;
+  readonly blockedBy: readonly string[];
+}
+
 export interface EvaluatedPruneBranch extends PrunableBranch {
   readonly dpsKey: string;
   readonly dpsDelta: number;
@@ -117,6 +125,7 @@ export interface EvaluatedPruneBranch extends PrunableBranch {
   readonly spiritUnreservedDelta: number;
   readonly priorityTier: PrunePriorityTier;
   readonly guardrails: PruneGuardrailResult;
+  readonly parentProtectedCluster?: ParentProtectedClusterNote | undefined;
 }
 
 export interface SteinerPathResult {

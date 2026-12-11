@@ -175,6 +175,7 @@ export {
   enumeratePrunableBranches,
   MAX_PRUNE_CLUSTER_SIZE,
   prioritizePruneBranches,
+  validateProtectedNodeIds,
 } from "./tree/prune.js";
 export { rankEvaluatedPruneBranches } from "./tree/prune_guardrails.js";
 export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
@@ -211,6 +212,7 @@ export {
   evaluateJewelSocketTrafficLight,
   isSocketRegionBridge,
   type JewelSocketRoiResult,
+  pruneDominatedWheelPackages,
   type WheelPackageCandidate,
 } from "./tree/wheel_packages.js";
 export type {

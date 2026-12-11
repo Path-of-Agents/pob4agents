@@ -161,4 +161,83 @@ function M.wide_to_utf8(wbuf, wlen)
 	return ffi.string(buf, wlen == -1 and n - 1 or n)
 end
 
+local OPTIONAL_GATE_PROBES = {
+	["LaunchServer.lua present (OAuth loopback)"] = true,
+}
+
+-- Downgrade GUI-only OAuth loopback probe (`LaunchServer.lua`, removed in PoB2 1.0-preview)
+-- from a fatal gate failure to an optional capability note while keeping all headless probes mandatory.
+function M.normalize_gate_result(d)
+	if type(d) ~= "table" or type(d.failed) ~= "table" then return d end
+	local remaining, downgraded = {}, {}
+	for i = 1, #d.failed do
+		local entry = d.failed[i]
+		if type(entry) == "string" and (OPTIONAL_GATE_PROBES[entry] or entry:match("^LaunchServer%.lua present %(OAuth loopback%)")) then
+			downgraded[#downgraded + 1] = entry
+		else
+			remaining[#remaining + 1] = entry
+		end
+	end
+	if #downgraded == 0 then return d end
+	local out = {}
+	for k, v in pairs(d) do out[k] = v end
+	local opt, seen = {}, {}
+	if type(d.optional) == "table" then
+		for i = 1, #d.optional do
+			local v = d.optional[i]
+			opt[#opt + 1] = v
+			seen[v] = true
+		end
+	end
+	for i = 1, #downgraded do
+		if not seen[downgraded[i]] then opt[#opt + 1] = downgraded[i] end
+	end
+	out.optional = opt
+	out.failed = remaining
+	if d.ok == false and #remaining == 0 then out.ok = true end
+	return out
+end
+
+local ESC = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
+function M.jstr(s)
+	return '"' .. s:gsub('[%z\1-\31\\"]', function(c) return ESC[c] or string.format("\\u%04x", c:byte()) end) .. '"'
+end
+
+local function is_arr(t)
+	local mt = getmetatable(t); if type(mt) == "table" and mt.__object then return false, 0 end
+	local n, c = #t, 0
+	for k in pairs(t) do c = c + 1; if type(k) ~= "number" or k ~= math.floor(k) or k < 1 or k > n then return false, 0 end end
+	return c == n, n
+end
+
+function M.to_json(v, d)
+	d = d or 0; local ty = type(v)
+	if ty == "nil" then return "null"
+	elseif ty == "boolean" then return v and "true" or "false"
+	elseif ty == "number" then
+		if v ~= v or v == math.huge or v == -math.huge then return "null" end
+		return (v == math.floor(v) and math.abs(v) < 9007199254740992.0) and string.format("%.0f", v) or string.format("%.14g", v)
+	elseif ty == "string" then return M.jstr(v)
+	elseif ty == "table" then
+		if d > 32 then return '"<too deep>"' end
+		local arr, n = is_arr(v)
+		if arr then
+			local p = {}; for i = 1, n do p[i] = M.to_json(v[i], d + 1) end
+			return "[" .. table.concat(p, ",") .. "]"
+		end
+		local p = {}
+		for k, x in pairs(v) do
+			local xt = type(x)
+			if xt ~= "function" and xt ~= "userdata" and xt ~= "thread" then
+				local kt, ks = type(k), nil
+				if kt == "string" then ks = k
+				elseif kt == "number" then ks = (k == math.floor(k) and math.abs(k) < 9007199254740992.0) and string.format("%.0f", k) or string.format("%.14g", k) end
+				if ks ~= nil then p[#p + 1] = M.jstr(ks) .. ":" .. M.to_json(x, d + 1) end
+			end
+		end
+		return "{" .. table.concat(p, ",") .. "}"
+	end
+	return "null"
+end
+
 return M

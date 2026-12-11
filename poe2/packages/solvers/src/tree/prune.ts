@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { computeGoldRespecCost } from "./optimizers.js";
 import {
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
@@ -535,4 +536,68 @@ export function prioritizePruneBranches(
     0,
     effectiveCap,
   );
+}
+
+/**
+ * Validate `--protect` node IDs against the loaded passive tree graph.
+ * Throws `POE2-INVALID-ARGS` (exit 1) if any ID is not a positive integer or does not exist
+ * in `graph.nodes`; emits a non-fatal warning when a valid ID is not currently allocated.
+ */
+export function validateProtectedNodeIds(
+  protectedNodeIds: readonly number[] | undefined,
+  graph: TreeGraph,
+  allocatedIds: readonly number[],
+): { readonly validIds: readonly number[]; readonly warnings: readonly string[] } {
+  if (protectedNodeIds === undefined || protectedNodeIds.length === 0) {
+    return { validIds: [], warnings: [] };
+  }
+  const allocSet = new Set<number>(allocatedIds);
+  const invalidSyntax: string[] = [];
+  const unknownIds: number[] = [];
+  const unallocatedIds: number[] = [];
+  const validIds: number[] = [];
+  const seen = new Set<number>();
+
+  for (const rawId of protectedNodeIds) {
+    if (typeof rawId !== "number" || !Number.isSafeInteger(rawId) || rawId <= 0) {
+      invalidSyntax.push(String(rawId));
+      continue;
+    }
+    if (seen.has(rawId)) {
+      continue;
+    }
+    seen.add(rawId);
+    if (!graph.nodes.has(rawId)) {
+      unknownIds.push(rawId);
+      continue;
+    }
+    validIds.push(rawId);
+    if (!allocSet.has(rawId)) {
+      unallocatedIds.push(rawId);
+    }
+  }
+
+  if (invalidSyntax.length > 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid --protect node ID(s): ${invalidSyntax.slice(0, 10).join(", ")}. Expected positive integer node IDs.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (unknownIds.length > 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unknown --protect node ID(s) not found in the loaded passive tree: ${unknownIds.slice(0, 10).join(", ")}.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const warnings =
+    unallocatedIds.length > 0
+      ? [
+          `[protect-unallocated] --protect node ID(s) exist in the passive tree but are not currently allocated: ${unallocatedIds.join(", ")}.`,
+        ]
+      : [];
+  return { validIds, warnings };
 }

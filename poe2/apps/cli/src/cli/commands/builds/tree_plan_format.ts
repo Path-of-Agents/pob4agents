@@ -8,11 +8,32 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { pickLocalizedField, pickLocalizedNameList } from "../../display_lang.js";
+import {
+  formatEmptySocketSuffix,
+  formatParentProtectedNote,
+  formatTreeWarningLines,
+} from "./tree_format.js";
 
 function fmtSigned(value: number): string {
   if (!Number.isFinite(value)) return "0";
   const rounded = Number(value.toFixed(2)).toString();
   return value > 0 ? `+${rounded}` : rounded;
+}
+
+function formatHealthHintLines(healthHints: unknown): string[] {
+  if (!isRecord(healthHints)) return [];
+  const rawDeficits = isUnknownArray(healthHints.attributeDeficits)
+    ? healthHints.attributeDeficits.filter((x): x is Record<string, unknown> => isRecord(x))
+    : [];
+  if (rawDeficits.length === 0) return [];
+  const parts = rawDeficits.map((d) => {
+    const attr = readStringOr(d, "attribute", "Attr");
+    const cur = Math.trunc(readNumberOr(d, "current", 0));
+    const req = Math.trunc(readNumberOr(d, "required", 0));
+    const def = Math.trunc(readNumberOr(d, "deficit", Math.max(0, req - cur)));
+    return `${attr} ${cur}/${req} (-${def})`;
+  });
+  return [`- Attribute deficits: ${parts.join(", ")}`];
 }
 
 function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: string): string[] {
@@ -22,13 +43,17 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
   const prot = isUnknownArray(prune.protected)
     ? prune.protected.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
+  const safeTotal = Math.trunc(readOptionalNumber(prune, "safeTotalCount") ?? safe.length);
+  const protTotal = Math.trunc(readOptionalNumber(prune, "protectedTotalCount") ?? prot.length);
+  const safeCountStr = safeTotal > safe.length ? `${safe.length}/${safeTotal}` : `${safe.length}`;
+  const protCountStr = protTotal > prot.length ? `${prot.length}/${protTotal}` : `${prot.length}`;
   const lines = [
-    `#### (a) Safe Prune & Waste Cleanup (${safe.length} safe, ${prot.length} protected)`,
+    `#### (a) Safe Prune & Waste Cleanup (${safeCountStr} safe, ${protCountStr} protected)`,
   ];
   if (safe.length === 0) {
     lines.push("- No zero-cost dead twigs, empty sockets, or low-ROI detours detected.");
   } else {
-    for (const item of safe.slice(0, 8)) {
+    for (const item of safe) {
       const tier = readStringOr(item, "priorityTier", "safe");
       const name = pickLocalizedField(
         item,
@@ -45,8 +70,15 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
         ? item.nodeIds.filter((n): n is number => typeof n === "number").slice(0, 6)
         : [];
       const idStr = ids.length > 0 ? ` [${ids.join(",")}${pts > ids.length ? ",..." : ""}]` : "";
+      const emptySockSuffix = formatEmptySocketSuffix(item);
+      const parentNote = formatParentProtectedNote(item, lang);
       lines.push(
-        `- [${tier}] ${name}${idStr}: frees ${pts} pt${pts === 1 ? "" : "s"} | DPS ${fmtSigned(dpsPct)}% | EHP ${fmtSigned(ehpPct)}% | gold=${gold}`,
+        `- [${tier}] ${name}${emptySockSuffix}${idStr}: frees ${pts} pt${pts === 1 ? "" : "s"} | DPS ${fmtSigned(dpsPct)}% | EHP ${fmtSigned(ehpPct)}% | gold=${gold}${parentNote}`,
+      );
+    }
+    if (safeTotal > safe.length) {
+      lines.push(
+        `- ... and ${safeTotal - safe.length} more safe candidate(s) (use \`--limit\` or \`pob2 tree prune\`).`,
       );
     }
   }
@@ -58,7 +90,8 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
         (isRecord(p.guardrails) ? readStringOr(p.guardrails, "protectionTag").trim() : "");
       return `${nm}${tag.length > 0 ? ` ${tag}` : ""}`;
     });
-    lines.push(`- Protected (keep): ${protNotes.join(" | ")}`);
+    const moreProt = protTotal > 4 ? ` (+${protTotal - 4} more)` : "";
+    lines.push(`- Protected (keep): ${protNotes.join(" | ")}${moreProt}`);
   }
   return lines;
 }
@@ -76,17 +109,23 @@ function formatGlobalPassivesSection(
   const far = isUnknownArray(globalSec.far)
     ? globalSec.far.filter((x): x is Record<string, unknown> => isRecord(x))
     : [];
+  const nearTotal = Math.trunc(readOptionalNumber(globalSec, "nearTotal") ?? near.length);
+  const midTotal = Math.trunc(readOptionalNumber(globalSec, "midTotal") ?? mid.length);
+  const farTotal = Math.trunc(readOptionalNumber(globalSec, "farTotal") ?? far.length);
   const scanned = Math.trunc(readNumberOr(globalSec, "scannedCount", 0));
   const lines = [`#### (b) Global Core Passives (Distance-Tiered, scanned=${scanned})`];
 
   const renderTier = (
     label: string,
     rows: readonly Record<string, unknown>[],
+    total: number,
     isFar: boolean,
   ): void => {
     if (rows.length === 0) return;
-    lines.push(`- **${label}**:`);
-    for (const r of rows.slice(0, 5)) {
+    const shown = rows;
+    const countTag = total > shown.length ? ` (showing ${shown.length} of ${total})` : "";
+    lines.push(`- **${label}**${countTag}:`);
+    for (const r of shown) {
       const nid = Math.trunc(readNumberOr(r, "nodeId", 0));
       const nm = pickLocalizedField(r, ["nameZh"], ["name"], lang, `Node_${nid}`);
       const dist = Math.trunc(readNumberOr(r, "pathDist", 0));
@@ -110,11 +149,20 @@ function formatGlobalPassivesSection(
         lines.push(`  - ${nm} (#${nid}, ${dist} pts): ${metrics} | path=[${ids.join(",")}]`);
       }
     }
+    if (total > shown.length) {
+      lines.push(
+        `  - ... and ${total - shown.length} more (use \`--limit\` or \`pob2 data tree "<name>"\` to look up any unlisted notable/keystone).`,
+      );
+    } else if (isFar) {
+      lines.push(
+        '  - Tip: use `pob2 data tree "<name>"` to look up any notable/keystone not shown above.',
+      );
+    }
   };
 
-  renderTier("Near (<=4 pts — Direct Take)", near, false);
-  renderTier("Mid (5-9 pts — Reroute/Steiner)", mid, false);
-  renderTier("Far (>=10 pts — Instill / Jump Jewel ONLY)", far, true);
+  renderTier("Near (<=4 pts — Direct Take)", near, nearTotal, false);
+  renderTier("Mid (5-9 pts — Reroute/Steiner)", mid, midTotal, false);
+  renderTier("Far (>=10 pts — Instill / Jump Jewel ONLY)", far, farTotal, true);
   if (near.length === 0 && mid.length === 0 && far.length === 0) {
     lines.push("- (no positive-power unallocated notables/keystones found)");
   }
@@ -132,7 +180,7 @@ function formatWheelsSection(wheelsSec: Readonly<Record<string, unknown>>, lang:
     lines.push("- (no reachable wheel packages within point budget)");
     return lines;
   }
-  for (let i = 0; i < Math.min(wheels.length, 8); i += 1) {
+  for (let i = 0; i < wheels.length; i += 1) {
     const w = wheels[i];
     if (w === undefined) continue;
     const enNames = readStringArray(w, "notableNames");
@@ -158,6 +206,30 @@ function formatWheelsSection(wheelsSec: Readonly<Record<string, unknown>>, lang:
   return lines;
 }
 
+function formatSocketMetricBreakdown(s: Readonly<Record<string, unknown>>, cost: number): string {
+  const dpsPct = readNumberOr(s, "dpsPct", 0);
+  const ehpPct = readNumberOr(s, "ehpPct", 0);
+  const pathDpsPct = readOptionalNumber(s, "pathDpsPct");
+  const proxyDpsPct = readOptionalNumber(s, "proxyDpsPct");
+  const pathEhpPct = readOptionalNumber(s, "pathEhpPct");
+  const proxyEhpPct = readOptionalNumber(s, "proxyEhpPct");
+
+  if (cost === 0 && proxyDpsPct !== undefined) {
+    const ehpPart =
+      proxyEhpPct !== undefined ? `proxy ${fmtSigned(proxyEhpPct)}%` : `${fmtSigned(ehpPct)}%`;
+    return `DPS proxy ${fmtSigned(proxyDpsPct)}%, EHP ${ehpPart}`;
+  }
+  if (cost > 0 && pathDpsPct !== undefined && proxyDpsPct !== undefined) {
+    const dpsPart = `DPS total ${fmtSigned(dpsPct)}% (path ${fmtSigned(pathDpsPct)}% + proxy ${fmtSigned(proxyDpsPct)}%)`;
+    const ehpPart =
+      pathEhpPct !== undefined && proxyEhpPct !== undefined && Math.abs(pathEhpPct) >= 0.01
+        ? `EHP total ${fmtSigned(ehpPct)}% (path ${fmtSigned(pathEhpPct)}% + proxy ${fmtSigned(proxyEhpPct)}%)`
+        : `EHP ${fmtSigned(ehpPct)}%`;
+    return `${dpsPart}, ${ehpPart}`;
+  }
+  return `DPS ${fmtSigned(dpsPct)}%, EHP ${fmtSigned(ehpPct)}%`;
+}
+
 function formatSocketsSection(socketsSec: Readonly<Record<string, unknown>>): string[] {
   const sockets = isUnknownArray(socketsSec.sockets)
     ? socketsSec.sockets.filter((x): x is Record<string, unknown> => isRecord(x))
@@ -173,20 +245,24 @@ function formatSocketsSection(socketsSec: Readonly<Record<string, unknown>>): st
     lines.push("- (no empty, nearby <=8pt, or long-detour jewel sockets detected)");
     return lines;
   }
-  for (const s of sockets.slice(0, 8)) {
+  for (const s of sockets) {
     const sid = Math.trunc(readNumberOr(s, "socketNodeId", 0));
     const light = readStringOr(s, "trafficLight", "yellow").toUpperCase();
     const cost = Math.trunc(readNumberOr(s, "travelCost", 0));
-    const dpsPct = readNumberOr(s, "dpsPct", 0);
-    const ehpPct = readNumberOr(s, "ehpPct", 0);
     const spp = readNumberOr(s, "scorePerPoint", 0);
     const bonus = readStringOr(s, "bonusTag").trim();
-    const warn = readStringOr(s, "highTravelCostWarning").trim();
-    const verdict = readStringOr(s, "verdict").trim();
+    const rawWarn = s.highTravelCostWarning;
+    const hasWarnFlag =
+      rawWarn === true || (typeof rawWarn === "string" && rawWarn.trim().length > 0);
+    const rawVerdict = readStringOr(s, "verdict").trim();
+    const verdict =
+      hasWarnFlag && !rawVerdict.includes("[High Travel Cost Warning]")
+        ? `[High Travel Cost Warning] ${rawVerdict}`
+        : rawVerdict;
     const bonusPart = bonus.length > 0 ? ` ${bonus}` : "";
-    const warnPart = warn.length > 0 ? ` | ${warn}` : "";
+    const metricsPart = formatSocketMetricBreakdown(s, cost);
     lines.push(
-      `- [${light}] Socket #${sid}${bonusPart} (${cost} pt${cost === 1 ? "" : "s"}): DPS ${fmtSigned(dpsPct)}%, EHP ${fmtSigned(ehpPct)}%, ${fmtSigned(spp)}%/pt — ${verdict}${warnPart}`,
+      `- [${light}] Socket #${sid}${bonusPart} (${cost} pt${cost === 1 ? "" : "s"}): ${metricsPart}, ${fmtSigned(spp)}%/pt — ${verdict}`,
     );
   }
   return lines;
@@ -204,14 +280,9 @@ export function formatTreePlanMarkdown(
   const allocCount = Math.trunc(readNumberOr(res, "allocatedCount", 0));
   const lines = [
     `### PoE2 Passive Tree Plan (metric=${metric}, ${dpsKey}=${baseDps.toFixed(1)}, EHP=${baseEhp.toFixed(1)}, allocated=${allocCount})`,
+    ...formatTreeWarningLines(res),
+    ...formatHealthHintLines(res.healthHints),
   ];
-
-  const warns = isUnknownArray(res.warnings)
-    ? res.warnings.filter((w): w is string => typeof w === "string" && w.trim().length > 0)
-    : [];
-  for (const w of warns) {
-    lines.push(`> ${w.trim()}`);
-  }
 
   if (isRecord(res.prune)) {
     lines.push("", ...formatPruneSection(res.prune, lang));

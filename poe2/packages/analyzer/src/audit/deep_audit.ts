@@ -278,6 +278,7 @@ async function fetchNotesAndCharLevel(
 
 function resolveAuditTreeHealthHints(
   treePayload: Readonly<Record<string, unknown>>,
+  statsPayload: Readonly<Record<string, unknown>>,
   probe: Readonly<Record<string, unknown>>,
   worker: AnalyzerWorker,
   options: DeepAuditOptions,
@@ -287,10 +288,12 @@ function resolveAuditTreeHealthHints(
         .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
         .map((n) => Math.trunc(n))
     : [];
+  const rawStats = isRecord(statsPayload.stats) ? statsPayload.stats : statsPayload;
   return resolveTreeHealthHints({
     treeState: treePayload,
     allocatedNodes,
     points: options.treePoints,
+    stats: rawStats,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion: readStringOr(probe, "treeVersion") || undefined,
     graphOverride: options.treeGraphOverride,
@@ -445,7 +448,13 @@ export async function runDeepAudit(
     warnings.push(incursionLimbs.lostOnDeathWarning);
   }
 
-  const treeHealthHints = resolveAuditTreeHealthHints(treePayload, probe, worker, options);
+  const treeHealthHints = resolveAuditTreeHealthHints(
+    treePayload,
+    statsPayload,
+    probe,
+    worker,
+    options,
+  );
 
   const basePayload = {
     ok: true as const,

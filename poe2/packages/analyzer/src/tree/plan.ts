@@ -17,7 +17,9 @@ import {
   MAX_PRUNE_CLUSTER_SIZE,
   type PrunableBranch,
   prioritizePruneBranches,
+  pruneDominatedWheelPackages,
   rankEvaluatedPruneBranches,
+  validateProtectedNodeIds,
   type WheelPackageCandidate,
 } from "@pob4agents/solvers";
 import { inspectEquippedItems } from "../inspect.js";
@@ -33,6 +35,7 @@ import {
 } from "../worker_adapter.js";
 import {
   collectGlobalPassiveBuckets,
+  collectProtectedHealthHintIds,
   detectSocketOccupancyFromItems,
   fetchMergedNodePowerSignals,
   inferSkillProfileHints,
@@ -40,6 +43,7 @@ import {
   normalizeTreeOptimizeMetric,
   prepareSocketBenchmarkTargets,
   readEvalStat,
+  recordUnparsedProxyWarnings,
 } from "./plan_helpers.js";
 import type {
   GlobalPassiveTierItem,
@@ -111,13 +115,14 @@ function evaluateWheelPackagesFromBatch(
     });
   }
 
-  out.sort(
+  const converged = pruneDominatedWheelPackages(out, metric);
+  converged.sort(
     (a, b) =>
       b.scorePerPoint - a.scorePerPoint ||
       a.pointsNeeded - b.pointsNeeded ||
       a.wheelId.localeCompare(b.wheelId),
   );
-  return out;
+  return converged;
 }
 
 export async function rankTreeWheelsLive(
@@ -238,6 +243,10 @@ function assembleSocketTrafficLight(
     let dpsPct = 0;
     let ehpPct = 0;
     let metricPct = 0;
+    let pathDpsPct: number | undefined;
+    let proxyDpsPct: number | undefined;
+    let pathEhpPct: number | undefined;
+    let proxyEhpPct: number | undefined;
     if (st.allocated && st.occupied) {
       const rmKey = st.pruneBranchKey ?? `rm:${[...st.pathIds].sort((a, b) => a - b).join(",")}`;
       const pr = pruneByNodeKey.get(rmKey);
@@ -259,6 +268,18 @@ function assembleSocketTrafficLight(
         ehpPct = baseEhp > 0 ? ((candEhp - baseEhp) / baseEhp) * 100 : 0;
         metricPct = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey).pct;
       }
+      if (!st.allocated && st.pathIds.length > 0) {
+        const pathStats = addByKey.get(`${st.key}:path`);
+        if (pathStats !== undefined) {
+          const pDps =
+            readEvalStat(pathStats, dpsKey) ?? readEvalStat(pathStats, "CombinedDPS") ?? baseDps;
+          const pEhp = readEvalStat(pathStats, "TotalEHP") ?? baseEhp;
+          pathDpsPct = baseDps > 0 ? ((pDps - baseDps) / baseDps) * 100 : 0;
+          pathEhpPct = baseEhp > 0 ? ((pEhp - baseEhp) / baseEhp) * 100 : 0;
+          proxyDpsPct = dpsPct - pathDpsPct;
+          proxyEhpPct = ehpPct - pathEhpPct;
+        }
+      }
     }
     sockets.push(
       evaluateJewelSocketTrafficLight(
@@ -266,6 +287,10 @@ function assembleSocketTrafficLight(
           ...st,
           dpsPct,
           ehpPct,
+          ...(pathDpsPct !== undefined ? { pathDpsPct } : {}),
+          ...(proxyDpsPct !== undefined ? { proxyDpsPct } : {}),
+          ...(pathEhpPct !== undefined ? { pathEhpPct } : {}),
+          ...(proxyEhpPct !== undefined ? { proxyEhpPct } : {}),
           metricPct,
           proxySummary,
         },
@@ -302,6 +327,13 @@ function buildPlanAddCandidates(
       nodeIds: st.allocated ? [] : st.pathIds,
       extraModLines: proxyModLines,
     });
+    if (!st.allocated && st.pathIds.length > 0) {
+      out.push({
+        key: `${st.key}:path`,
+        mode: "add",
+        nodeIds: st.pathIds,
+      });
+    }
   }
   return out;
 }
@@ -356,32 +388,20 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
   const allocatedIds = treeState.allocatedNodes;
   const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
-  const healthHints = computeTreeHealthHints({
-    points: treeState.points,
-    allocatedNodes: allocatedIds,
-    graph,
-    emptySocketIds: socketOcc.allocatedEmptyIds,
-  });
-  return { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc, healthHints };
+  return { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc };
 }
 
-function recordUnparsedProxyWarnings(
-  results: readonly { readonly unparsedExtraModLines?: readonly string[] | undefined }[],
+async function runPlanAddBatch(
+  worker: AnalyzerWorker,
+  addCandidates: readonly EvalNodePathCandidate[],
   warnings: string[],
-): void {
-  const seen = new Set<string>();
-  for (const row of results) {
-    if (row.unparsedExtraModLines === undefined) continue;
-    for (const line of row.unparsedExtraModLines) {
-      const trimmed = line.trim();
-      if (trimmed.length > 0) seen.add(trimmed);
-    }
+): Promise<Map<string, Readonly<Record<string, number>> | undefined>> {
+  if (addCandidates.length === 0) {
+    return new Map();
   }
-  if (seen.size > 0) {
-    warnings.push(
-      `[proxy-jewel-unparsed] PoB2 did not parse ${seen.size} proxy jewel mod line(s): ${[...seen].join(" | ")}; jewel socket ROI may be understated.`,
-    );
-  }
+  const addEval = await callEvalNodePaths(worker, { candidates: addCandidates }, 60_000);
+  recordUnparsedProxyWarnings(addEval.results, warnings);
+  return new Map(addEval.results.map((r) => [r.key, r.error ? undefined : r.outputStats]));
 }
 
 export async function buildTreePlan(
@@ -401,8 +421,10 @@ export async function buildTreePlan(
   );
   const warnings: string[] = [];
 
-  const { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc, healthHints } =
+  const { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc } =
     await resolveTreePlanContext(worker, options);
+  const validatedProtect = validateProtectedNodeIds(options.protectedNodeIds, graph, allocatedIds);
+  warnings.push(...validatedProtect.warnings);
 
   // Enumerate prunable branches & select maximal detour socket targets FIRST so every
   // occupied detour branch referenced by Section (d) is guaranteed retention in Section (a).
@@ -413,9 +435,7 @@ export async function buildTreePlan(
     occupiedSocketIds: socketOcc.occupiedSocketIds,
     emptySocketIds: socketOcc.emptySocketIds,
     protectedNodeIds:
-      options.protectedNodeIds !== undefined && options.protectedNodeIds.length > 0
-        ? new Set(options.protectedNodeIds)
-        : undefined,
+      validatedProtect.validIds.length > 0 ? new Set(validatedProtect.validIds) : undefined,
     independentRootIds: options.independentRootIds,
     maxClusterSize,
     includeLongOccupiedSocketDetours: true,
@@ -436,6 +456,14 @@ export async function buildTreePlan(
   });
 
   const baseStats = pruneEval.baseStats;
+  const healthHints = computeTreeHealthHints({
+    points: treeState.points,
+    allocatedNodes: allocatedIds,
+    graph,
+    emptySocketIds: socketOcc.allocatedEmptyIds,
+    stats: baseStats,
+    protectedNodeIds: collectProtectedHealthHintIds(pruneRanked.all),
+  });
   const dpsKey = pruneRanked.dpsKey;
   const baseDps = readEvalStat(baseStats, dpsKey) ?? readEvalStat(baseStats, "CombinedDPS") ?? 0;
   const baseEhp = readEvalStat(baseStats, "TotalEHP") ?? 0;
@@ -465,21 +493,7 @@ export async function buildTreePlan(
     socketTargets,
     proxyTemplate.modLines,
   );
-
-  const addEval =
-    addCandidates.length > 0
-      ? await callEvalNodePaths(worker, { candidates: addCandidates }, 60_000)
-      : {
-          useFullDPS: pruneEval.useFullDPS,
-          baseStats,
-          results: [],
-          evaluatedCount: 0,
-          elapsedMs: 0,
-        };
-  const addByKey = new Map(
-    addEval.results.map((r) => [r.key, r.error ? undefined : r.outputStats]),
-  );
-  recordUnparsedProxyWarnings(addEval.results, warnings);
+  const addByKey = await runPlanAddBatch(worker, addCandidates, warnings);
 
   const nearHydrated = hydrateGlobalTierWithEval(
     globalBuckets.near,
@@ -548,11 +562,16 @@ export async function buildTreePlan(
         maxClusterSize,
         totalBranchesFound: prunableAll.length,
         evaluatedCount: pruneEval.evaluatedCount,
+        safeTotalCount: pruneRanked.safeTotalCount,
+        protectedTotalCount: pruneRanked.protectedTotalCount,
         safe: pruneRanked.safe,
         protected: pruneRanked.protected,
       },
       globalPassives: {
         scannedCount: globalBuckets.scannedCount,
+        nearTotal: globalBuckets.nearTotal,
+        midTotal: globalBuckets.midTotal,
+        farTotal: globalBuckets.farTotal,
         near: nearHydrated,
         mid: midHydrated,
         far: farTier,

@@ -48,6 +48,10 @@ export interface JewelSocketBenchmarkInput {
   readonly notableAlongPathCount: number;
   readonly dpsPct: number;
   readonly ehpPct: number;
+  readonly pathDpsPct?: number | undefined;
+  readonly proxyDpsPct?: number | undefined;
+  readonly pathEhpPct?: number | undefined;
+  readonly proxyEhpPct?: number | undefined;
   readonly metricPct?: number | undefined;
   readonly isPostNotable1Pt: boolean;
   readonly isRegionBridge: boolean;
@@ -61,12 +65,16 @@ export interface JewelSocketRoiResult {
   readonly pathIds: readonly number[];
   readonly dpsPct: number;
   readonly ehpPct: number;
+  readonly pathDpsPct?: number | undefined;
+  readonly proxyDpsPct?: number | undefined;
+  readonly pathEhpPct?: number | undefined;
+  readonly proxyEhpPct?: number | undefined;
   readonly scorePerPoint: number;
   readonly bestWheelScorePerPt: number;
   readonly trafficLight: SocketTrafficLight;
   readonly proxyBenchmark: true;
   readonly proxySummary: string;
-  readonly highTravelCostWarning?: string | undefined;
+  readonly highTravelCostWarning: boolean;
   readonly bonusTag?: string | undefined;
   readonly verdict: string;
 }
@@ -325,6 +333,53 @@ export function buildMinimalWheelPackages(
   return packages;
 }
 
+const DOMINATED_GAIN_EPS = 0.05;
+
+/**
+ * Drop redundant superset wheel packages whose strict subset (fewer points) achieves
+ * equivalent or better gain on the target metric (and EHP under `balanced`/`TotalEHP`)
+ * without unlocking an independent `[1.0 +1pt Socket]` bonus.
+ */
+export function pruneDominatedWheelPackages(
+  packages: readonly EvaluatedWheelPackage[],
+  metric: string,
+): EvaluatedWheelPackage[] {
+  if (packages.length <= 1) {
+    return [...packages];
+  }
+  const metricLow = metric.trim().toLowerCase();
+  const checkEhp = metricLow === "balanced" || metricLow === "totalehp";
+  const pathSets = packages.map((pkg) => new Set<number>(pkg.pathNodeIds));
+
+  const kept: EvaluatedWheelPackage[] = [];
+  for (let i = 0; i < packages.length; i += 1) {
+    const sup = packages[i];
+    const supSet = pathSets[i];
+    if (sup === undefined || supSet === undefined) continue;
+    let dominated = false;
+    for (let j = 0; j < packages.length; j += 1) {
+      if (i === j) continue;
+      const sub = packages[j];
+      if (sub === undefined || sub.pointsNeeded >= sup.pointsNeeded) continue;
+      if (!sub.pathNodeIds.every((id) => supSet.has(id))) continue;
+      const addsIndependentSocket =
+        sup.postNotableSocketBonus !== undefined &&
+        sup.postNotableSocketBonus.socketNodeId !== sub.postNotableSocketBonus?.socketNodeId;
+      if (addsIndependentSocket) continue;
+      const noMetricGain = sup.totalMetricGain <= sub.totalMetricGain + DOMINATED_GAIN_EPS;
+      const noEhpGain = !checkEhp || sup.ehpPct <= sub.ehpPct + DOMINATED_GAIN_EPS;
+      if (noMetricGain && noEhpGain) {
+        dominated = true;
+        break;
+      }
+    }
+    if (!dominated) {
+      kept.push(sup);
+    }
+  }
+  return kept;
+}
+
 export function evaluateJewelSocketTrafficLight(
   input: JewelSocketBenchmarkInput,
   bestWheelScorePerPt: number,
@@ -348,39 +403,42 @@ export function evaluateJewelSocketTrafficLight(
       : "[1.0 +1pt Socket]"
     : undefined;
 
+  const roundedDps = roundDecimals(input.dpsPct, 3);
+  const roundedEhp = roundDecimals(input.ehpPct, 3);
+
   if (input.allocated && !input.occupied) {
     return {
       socketNodeId: input.socketNodeId,
       status: "allocated_empty",
       travelCost: 0,
       pathIds: [],
-      dpsPct: roundDecimals(input.dpsPct, 3),
-      ehpPct: roundDecimals(input.ehpPct, 3),
+      dpsPct: roundedDps,
+      ehpPct: roundedEhp,
+      pathDpsPct: 0,
+      proxyDpsPct: roundedDps,
+      pathEhpPct: 0,
+      proxyEhpPct: roundedEhp,
       scorePerPoint,
       bestWheelScorePerPt: roundDecimals(bestWheelScorePerPt, 4),
       trafficLight: "green",
       proxyBenchmark: true,
       proxySummary: input.proxySummary,
+      highTravelCostWarning: false,
       ...(bonusTag !== undefined ? { bonusTag } : {}),
       verdict:
         "Already allocated & empty (0 travel cost): socket a jewel immediately or unallocate.",
     };
   }
 
-  const isBareLongDetour = input.travelCost > 4 && input.notableAlongPathCount === 0;
   const losesToWheels = bestWheelScorePerPt > 0 && scorePerPoint < bestWheelScorePerPt;
-  const highTravelCostWarning =
-    isBareLongDetour && losesToWheels
-      ? `[High Travel Cost Warning] ${input.travelCost} pts bare travel (${scorePerPoint.toFixed(2)}%/pt) loses to nearby wheel ROI (${bestWheelScorePerPt.toFixed(2)}%/pt).`
-      : undefined;
 
   let trafficLight: SocketTrafficLight;
   let verdict: string;
   if (input.allocated && input.occupied) {
-    trafficLight = highTravelCostWarning !== undefined ? "red" : "yellow";
+    trafficLight = input.travelCost > 4 && losesToWheels ? "red" : "yellow";
     verdict =
-      highTravelCostWarning !== undefined
-        ? "Allocated long-detour socket loses ROI to nearby wheels; consider pruning detour."
+      trafficLight === "red"
+        ? `[High Travel Cost Warning] Allocated long-detour socket (${input.travelCost} pts, ${scorePerPoint.toFixed(2)}%/pt) loses ROI to nearby wheels (${bestWheelScorePerPt.toFixed(2)}%/pt); consider pruning detour.`
         : "Allocated long-detour socket; monitor jewel quality vs nearby wheel ROI.";
   } else if (
     input.travelCost <= 2 ||
@@ -391,17 +449,22 @@ export function evaluateJewelSocketTrafficLight(
       ? "High-ROI 1.0 post-notable 1-point jewel socket pickup."
       : "Strong jewel socket ROI competitive with top nearby wheels.";
   } else if (
-    highTravelCostWarning !== undefined ||
+    (input.travelCost > 4 && losesToWheels) ||
     (bestWheelScorePerPt > 0 && scorePerPoint < bestWheelScorePerPt * 0.65)
   ) {
     trafficLight = "red";
     verdict =
-      highTravelCostWarning !== undefined
-        ? "Do not detour >4 pts for a bare jewel socket when nearby wheels beat its per-point ROI."
+      input.travelCost > 4
+        ? `[High Travel Cost Warning] ${input.travelCost} pts travel (${scorePerPoint.toFixed(2)}%/pt) loses to nearby wheel ROI (${bestWheelScorePerPt.toFixed(2)}%/pt); prefer wheel passives first.`
         : "Low per-point ROI vs nearby wheels; prefer wheel passives first.";
   } else {
     trafficLight = "yellow";
     verdict = "Situational socket pickup; worthwhile with a strong 3-4 mod Rare or Unique jewel.";
+  }
+
+  const highTravelCostWarning = input.travelCost > 4 && trafficLight === "red";
+  if (highTravelCostWarning && !verdict.startsWith("[High Travel Cost Warning]")) {
+    verdict = `[High Travel Cost Warning] ${verdict}`;
   }
 
   return {
@@ -409,14 +472,22 @@ export function evaluateJewelSocketTrafficLight(
     status: input.allocated ? "allocated_long_detour" : "nearby_unallocated",
     travelCost: input.travelCost,
     pathIds: input.pathIds,
-    dpsPct: roundDecimals(input.dpsPct, 3),
-    ehpPct: roundDecimals(input.ehpPct, 3),
+    dpsPct: roundedDps,
+    ehpPct: roundedEhp,
+    ...(input.pathDpsPct !== undefined ? { pathDpsPct: roundDecimals(input.pathDpsPct, 3) } : {}),
+    ...(input.proxyDpsPct !== undefined
+      ? { proxyDpsPct: roundDecimals(input.proxyDpsPct, 3) }
+      : {}),
+    ...(input.pathEhpPct !== undefined ? { pathEhpPct: roundDecimals(input.pathEhpPct, 3) } : {}),
+    ...(input.proxyEhpPct !== undefined
+      ? { proxyEhpPct: roundDecimals(input.proxyEhpPct, 3) }
+      : {}),
     scorePerPoint,
     bestWheelScorePerPt: roundDecimals(bestWheelScorePerPt, 4),
     trafficLight,
     proxyBenchmark: true,
     proxySummary: input.proxySummary,
-    ...(highTravelCostWarning !== undefined ? { highTravelCostWarning } : {}),
+    highTravelCostWarning,
     ...(bonusTag !== undefined ? { bonusTag } : {}),
     verdict,
   };

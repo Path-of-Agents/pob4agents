@@ -3,6 +3,7 @@ import { ownValue } from "@pob4agents/core";
 import { roundDecimals } from "../shared/guards.js";
 import type {
   EvaluatedPruneBranch,
+  ParentProtectedClusterNote,
   PrunableBranch,
   PruneGuardrailResult,
   PrunePriorityTier,
@@ -246,9 +247,132 @@ export interface RankEvaluatedPruneInput {
   readonly limit?: number | undefined;
 }
 
+const SAFE_TIER_GUARANTEE_ORDER: readonly PrunePriorityTier[] = [
+  "empty_socket",
+  "dead_twig",
+  "low_roi_detour",
+];
+
+function compareSafeByPointsDesc(a: EvaluatedPruneBranch, b: EvaluatedPruneBranch): number {
+  if (b.pointsFreed !== a.pointsFreed) return b.pointsFreed - a.pointsFreed;
+  const pa = PRIORITY_RANK[a.priorityTier];
+  const pb = PRIORITY_RANK[b.priorityTier];
+  if (pa !== pb) return pa - pb;
+  const combinedA = Math.max(0, -a.dpsPctPerPt) + Math.max(0, -a.ehpPctPerPt);
+  const combinedB = Math.max(0, -b.dpsPctPerPt) + Math.max(0, -b.ehpPctPerPt);
+  if (Math.abs(combinedA - combinedB) > 1e-6) return combinedA - combinedB;
+  return a.anchorNodeId - b.anchorNodeId;
+}
+
+function collapseStrictSafeSubsets(
+  safeBranches: readonly EvaluatedPruneBranch[],
+): EvaluatedPruneBranch[] {
+  const bySizeDesc = [...safeBranches].sort(
+    (a, b) => b.nodeIds.length - a.nodeIds.length || compareSafeByPointsDesc(a, b),
+  );
+  const kept: EvaluatedPruneBranch[] = [];
+  const keptSets: ReadonlySet<number>[] = [];
+  for (const cand of bySizeDesc) {
+    // Drop any smaller safe branch whose removedClusterIds is a strict subset of a larger safe branch
+    // (e.g. a 2pt empty-socket spur contained inside a 12pt safe low_roi_detour cluster).
+    const dominated = keptSets.some(
+      (bigger) => bigger.size > cand.nodeIds.length && cand.nodeIds.every((id) => bigger.has(id)),
+    );
+    if (dominated) continue;
+    kept.push(cand);
+    keptSets.push(new Set(cand.nodeIds));
+  }
+  return kept;
+}
+
+function selectTierBalancedSafeBranches(
+  maximalSafe: readonly EvaluatedPruneBranch[],
+  limit: number,
+): EvaluatedPruneBranch[] {
+  if (maximalSafe.length <= limit) {
+    return [...maximalSafe].sort(compareSafeByPointsDesc);
+  }
+  const sorted = [...maximalSafe].sort(compareSafeByPointsDesc);
+  const picked: EvaluatedPruneBranch[] = [];
+  const pickedKeys = new Set<string>();
+
+  // Guarantee at least one representative from every non-empty primary priority tier so 1pt twigs
+  // can never crowd out >=10pt low_roi_detour clusters (or standalone empty sockets).
+  for (const tier of SAFE_TIER_GUARANTEE_ORDER) {
+    if (picked.length >= limit) break;
+    const topInTier = sorted.find((b) => b.priorityTier === tier && !pickedKeys.has(b.key));
+    if (topInTier !== undefined) {
+      picked.push(topInTier);
+      pickedKeys.add(topInTier.key);
+    }
+  }
+  for (const cand of sorted) {
+    if (picked.length >= limit) break;
+    if (pickedKeys.has(cand.key)) continue;
+    picked.push(cand);
+    pickedKeys.add(cand.key);
+  }
+  picked.sort(compareSafeByPointsDesc);
+  return picked;
+}
+
+function findOverlappingProtectedCluster(
+  safeBranch: EvaluatedPruneBranch,
+  displayedProtected: readonly {
+    readonly branch: EvaluatedPruneBranch;
+    readonly nodeSet: ReadonlySet<number>;
+  }[],
+  allProtected: readonly {
+    readonly branch: EvaluatedPruneBranch;
+    readonly nodeSet: ReadonlySet<number>;
+  }[],
+): ParentProtectedClusterNote | undefined {
+  const matchFrom = (
+    pool: readonly {
+      readonly branch: EvaluatedPruneBranch;
+      readonly nodeSet: ReadonlySet<number>;
+    }[],
+    strictSupersetOnly: boolean,
+  ): EvaluatedPruneBranch | undefined => {
+    let best: EvaluatedPruneBranch | undefined;
+    for (const entry of pool) {
+      const p = entry.branch;
+      const matches = strictSupersetOnly
+        ? p.pointsFreed > safeBranch.pointsFreed &&
+          safeBranch.nodeIds.every((id) => entry.nodeSet.has(id))
+        : safeBranch.nodeIds.some((id) => entry.nodeSet.has(id));
+      if (!matches) continue;
+      if (
+        best === undefined ||
+        p.pointsFreed > best.pointsFreed ||
+        (p.pointsFreed === best.pointsFreed && p.anchorNodeId < best.anchorNodeId)
+      ) {
+        best = p;
+      }
+    }
+    return best;
+  };
+
+  const chosen =
+    matchFrom(displayedProtected, true) ??
+    matchFrom(allProtected, true) ??
+    matchFrom(displayedProtected, false) ??
+    matchFrom(allProtected, false);
+  if (chosen === undefined) return undefined;
+  return {
+    rootNodeId: chosen.anchorNodeId,
+    rootName: chosen.label,
+    ...(chosen.labelZh !== undefined ? { rootNameZh: chosen.labelZh } : {}),
+    pointsFreed: chosen.pointsFreed,
+    blockedBy: chosen.guardrails.violations,
+  };
+}
+
 export function rankEvaluatedPruneBranches(input: RankEvaluatedPruneInput): {
   readonly safe: readonly EvaluatedPruneBranch[];
   readonly protected: readonly EvaluatedPruneBranch[];
+  readonly safeTotalCount: number;
+  readonly protectedTotalCount: number;
   readonly all: readonly EvaluatedPruneBranch[];
   readonly dpsKey: string;
 } {
@@ -339,25 +463,33 @@ export function rankEvaluatedPruneBranches(input: RankEvaluatedPruneInput): {
   evaluated.sort(compareBranches);
   const limit = Math.max(1, input.limit ?? 20);
   const safeAll = evaluated.filter((b) => b.guardrails.safe);
-  const safe: EvaluatedPruneBranch[] = [];
-  const keptSafeSets: ReadonlySet<number>[] = [];
-  for (const cand of safeAll) {
-    // Suppress strictly dominated nested sub-branches whose nodes are already covered
-    // by a higher-or-equal-priority maximal safe branch (e.g. 9 nested prefixes of one spur).
-    const isDominated = keptSafeSets.some((prevSet) => cand.nodeIds.every((id) => prevSet.has(id)));
-    if (isDominated) {
-      continue;
-    }
-    safe.push(cand);
-    keptSafeSets.push(new Set(cand.nodeIds));
-    if (safe.length >= limit) {
-      break;
-    }
-  }
-  const protectedList = evaluated.filter((b) => !b.guardrails.safe).slice(0, limit);
+  const safeMaximal = collapseStrictSafeSubsets(safeAll);
+  const protectedAll = evaluated.filter((b) => !b.guardrails.safe);
+  const protectedList = protectedAll.slice(0, limit);
+
+  const displayedProtPool = protectedList.map((branch) => ({
+    branch,
+    nodeSet: new Set(branch.nodeIds),
+  }));
+  const allProtPool = protectedAll.map((branch) => ({
+    branch,
+    nodeSet: new Set(branch.nodeIds),
+  }));
+
+  const selectedSafe = selectTierBalancedSafeBranches(safeMaximal, limit).map((cand) => {
+    const parentProtectedCluster = findOverlappingProtectedCluster(
+      cand,
+      displayedProtPool,
+      allProtPool,
+    );
+    return parentProtectedCluster !== undefined ? { ...cand, parentProtectedCluster } : cand;
+  });
+
   return {
-    safe,
+    safe: selectedSafe,
     protected: protectedList,
+    safeTotalCount: safeMaximal.length,
+    protectedTotalCount: protectedAll.length,
     all: evaluated,
     dpsKey,
   };

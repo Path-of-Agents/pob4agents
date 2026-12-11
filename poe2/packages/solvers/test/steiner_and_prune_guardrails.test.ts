@@ -254,12 +254,14 @@ describe("Tarjan prunable-branch enumeration & multi-dim PoE2 guardrails", () =>
       limit: 20,
     });
 
-    assert.equal(ranked.safe[0]?.key, "rm:20");
-    assert.equal(ranked.safe[0]?.priorityTier, "empty_socket");
-    assert.ok(ranked.safe.some((b) => b.key === "rm:30" && b.priorityTier === "dead_twig"));
+    assert.equal(ranked.safe[0]?.key, fullDetourKey);
+    assert.equal(ranked.safe[0]?.priorityTier, "low_roi_detour");
+    assert.deepEqual(ranked.safe[0]?.includesEmptySocketIds, [20]);
     assert.ok(
-      ranked.safe.some((b) => b.key === fullDetourKey && b.priorityTier === "low_roi_detour"),
+      !ranked.safe.some((b) => b.key === "rm:20"),
+      "strict subset rm:20 must collapse into the 11-point safe detour covering socket 20",
     );
+    assert.ok(ranked.safe.some((b) => b.key === "rm:30" && b.priorityTier === "dead_twig"));
     assert.ok(
       !ranked.safe.some((b) => b.key === "rm:40,41,42"),
       "Defense/Spirit wheel MUST NEVER appear in safe prunes",

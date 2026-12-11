@@ -322,19 +322,23 @@ describe("pob2 tree plan adversarial traps (1.0 spec acceptance)", () => {
 
     const plan = await buildTreePlan(worker, { topologyOverride: topology, metric: "CombinedDPS" });
 
-    // Empty socket spur (maximal zero-loss branch covering socket 20), dead twigs, and 11pt detour are in safe prunes.
+    // Maximal 11pt bare jewel detour (covering empty socket 20) supersedes its nested sub-spurs,
+    // while independent dead twigs remain in safe prunes.
     assert.ok(
       plan.prune.safe.some(
-        (b) => b.includesEmptySocketIds.includes(20) && b.priorityTier === "empty_socket",
+        (b) =>
+          b.pointsFreed === 11 &&
+          b.priorityTier === "low_roi_detour" &&
+          b.includesEmptySocketIds.includes(20),
       ),
-      "empty jewel socket spur must be caught in safe empty_socket tier",
+      "11pt bare jewel detour covering empty socket 20 must be retained without subset squashing",
+    );
+    assert.ok(
+      !plan.prune.safe.some((b) => b.pointsFreed < 11 && b.includesEmptySocketIds.includes(20)),
+      "strict subset sub-spur of 11pt safe detour must be collapsed",
     );
     assert.ok(plan.prune.safe.some((b) => b.key === "rm:30" && b.priorityTier === "dead_twig"));
     assert.ok(plan.prune.safe.some((b) => b.key === "rm:31" && b.priorityTier === "dead_twig"));
-    assert.ok(
-      plan.prune.safe.some((b) => b.pointsFreed === 11 && b.priorityTier === "low_roi_detour"),
-      "11pt bare jewel detour must be caught as low_roi_detour",
-    );
     // Defense/Spirit wheel MUST be protected and NEVER in safe prunes.
     assert.ok(!plan.prune.safe.some((b) => b.nodeIds.includes(41)));
     const prot = plan.prune.protected.find((b) => b.nodeIds.includes(41));
@@ -440,11 +444,12 @@ describe("pob2 tree plan adversarial traps (1.0 spec acceptance)", () => {
     assert.equal(topWheel.postNotableSocketBonus?.isRegionBridge, true);
     assert.equal(topWheel.postNotableSocketBonus?.tag, "[1.0 +1pt Bridge Socket]");
 
-    // 6pt bare jewel socket emits [High Travel Cost Warning] & RED traffic light vs 6%/pt nearby wheel!
+    // 6pt bare jewel socket emits [High Travel Cost Warning] boolean & verdict prefix + RED traffic light!
     const bareSock = plan.jewelSockets.sockets.find((s) => s.socketNodeId === 305);
     assert.ok(bareSock !== undefined);
     assert.equal(bareSock.trafficLight, "red");
-    assert.ok(bareSock.highTravelCostWarning?.includes("[High Travel Cost Warning]"));
+    assert.equal(bareSock.highTravelCostWarning, true);
+    assert.ok(bareSock.verdict.includes("[High Travel Cost Warning]"));
 
     // Now test Trap 3 direct 1-pt pickup when notable 102 is ALREADY allocated -> GREEN + [1.0 +1pt Bridge Socket]!
     const workerAfterWheel = makePlanMockWorker({
