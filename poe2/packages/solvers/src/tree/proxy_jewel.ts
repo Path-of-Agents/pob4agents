@@ -19,7 +19,7 @@ export interface Poe2BuildProfile {
 
 export interface Poe2ProxyJewelTemplate {
   readonly proxyBenchmark: true;
-  readonly jewelBase: "Sapphire" | "Emerald" | "Ruby";
+  readonly jewelBase: "Sapphire" | "Emerald" | "Ruby" | "Hybrid";
   readonly summary: string;
   readonly modLines: readonly string[];
 }
@@ -90,24 +90,24 @@ export function inferPoe2BuildProfile(input: BuildProfileHintInput): Poe2BuildPr
 export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2ProxyJewelTemplate {
   const modLines: string[] = [];
   const labels: string[] = [];
-  let jewelBase: "Sapphire" | "Emerald" | "Ruby";
+  let defenseBase: "Sapphire" | "Emerald" | "Ruby";
 
   // 1. Defense prefix (100% real PoE2 jewel mod lines — note PoE2 has no % max Life on rare jewels).
   if (profile.isEsPrimary || profile.isCi) {
-    jewelBase = "Sapphire";
+    defenseBase = "Sapphire";
     modLines.push("15% increased maximum Energy Shield");
     labels.push("15% ES");
   } else if (profile.isEvasionPrimary) {
-    jewelBase = "Emerald";
+    defenseBase = "Emerald";
     modLines.push("15% increased Evasion Rating");
     labels.push("15% Evasion");
   } else if (profile.isArmourPrimary || profile.isBlockBuild) {
-    jewelBase = "Ruby";
+    defenseBase = "Ruby";
     modLines.push("15% increased Armour");
     labels.push("15% Armour");
   } else {
-    jewelBase = profile.isSpell || profile.isMinion ? "Sapphire" : "Emerald";
-    if (jewelBase === "Sapphire") {
+    defenseBase = profile.isSpell || profile.isMinion ? "Sapphire" : "Emerald";
+    if (defenseBase === "Sapphire") {
       modLines.push("15% increased maximum Energy Shield");
       labels.push("15% ES");
     } else {
@@ -116,8 +116,10 @@ export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2Prox
     }
   }
 
+  let offenseFamily: "int" | "dex_str" | "any";
   // 2. Offense prefixes/suffixes matched to build archetype (verbatim Data/ModJewel.lua text).
   if (profile.isMinion) {
+    offenseFamily = "int";
     modLines.push("Minions deal 12% increased Damage");
     modLines.push("Minions have 3% increased Attack and Cast Speed");
     labels.push("12% Minion Dmg", "3% Minion Spd");
@@ -129,6 +131,7 @@ export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2Prox
       labels.push("12% Minion Life");
     }
   } else if (profile.isDot && !profile.isCrit) {
+    offenseFamily = "any";
     modLines.push("12% increased Magnitude of Ailments you inflict");
     modLines.push("Damaging Ailments deal damage 5% faster");
     labels.push("12% Ailment Mag", "5% Faster Ailments");
@@ -155,6 +158,7 @@ export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2Prox
         break;
     }
   } else if (profile.isAttack && !profile.isSpell) {
+    offenseFamily = "dex_str";
     modLines.push("12% increased Attack Damage");
     modLines.push("3% increased Attack Speed");
     labels.push("12% Attack Dmg", "3% IAS");
@@ -173,6 +177,7 @@ export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2Prox
       labels.push("12% Phys Dmg");
     }
   } else {
+    offenseFamily = "int";
     modLines.push("12% increased Spell Damage");
     modLines.push("3% increased Cast Speed");
     labels.push("12% Spell Dmg", "3% Cast Spd");
@@ -188,10 +193,17 @@ export function buildPoe2ProxyJewelTemplate(profile: Poe2BuildProfile): Poe2Prox
     }
   }
 
+  const isHybridPool =
+    (offenseFamily === "int" && defenseBase !== "Sapphire") ||
+    (offenseFamily === "dex_str" && defenseBase === "Sapphire");
+  const jewelBase: Poe2ProxyJewelTemplate["jewelBase"] = isHybridPool ? "Hybrid" : defenseBase;
+  const baseLabel =
+    jewelBase === "Hybrid" ? `Rare Jewel (${defenseBase}/hybrid mod pool)` : `Rare ${jewelBase}`;
+
   return {
     proxyBenchmark: true,
     jewelBase,
-    summary: `[Proxy Benchmark] 4-mod Rare ${jewelBase} (${labels.join(" + ")})`,
+    summary: `[Proxy Benchmark] 4-mod ${baseLabel} (${labels.join(" + ")})`,
     modLines,
   };
 }

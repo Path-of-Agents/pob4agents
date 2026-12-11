@@ -2,15 +2,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildPoe2ProxyJewelTemplate,
   buildTreeGraph,
-  contractGraphForSteiner,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   enumeratePrunableBranches,
-  evaluatePoe2PruneGuardrails,
+  prioritizePruneBranches,
   rankEvaluatedPruneBranches,
   steinerShortestPath,
   type TreeNode,
 } from "@pob4agents/solvers";
+import { evaluatePoe2PruneGuardrails } from "../src/tree/prune_guardrails.js";
+import { contractGraphForSteiner } from "../src/tree/steiner.js";
 
 function makeNode(
   id: number,
@@ -273,5 +275,120 @@ describe("Tarjan prunable-branch enumeration & multi-dim PoE2 guardrails", () =>
     assert.equal(attrCheck.safe, false);
     assert.equal(attrCheck.protectionTag, "[Defense/Spirit/Attr protected]");
     assert.ok(attrCheck.protectionReasons.includes("attr"));
+  });
+
+  it("enumerates single-node prunes across connected multi-root ClassStart -- A -- B -- JumpRoot bridges (P1.2)", () => {
+    const graph = buildTreeGraph(
+      [
+        makeNode(1, [2], { isClassStart: true, name: "ClassStart" }),
+        makeNode(2, [1, 3], { name: "BridgeA" }),
+        makeNode(3, [2, 4], { name: "BridgeB" }),
+        makeNode(4, [3], { kind: "notable", name: "FromNothingJumpRoot" }),
+      ],
+      [1000],
+    );
+    const branches = enumeratePrunableBranches({
+      graph,
+      allocatedIds: [1, 2, 3, 4],
+      characterLevel: 90,
+      independentRootIds: new Set([4]),
+    });
+    assert.ok(
+      branches.some((b) => b.key === "rm:2" && b.pointsFreed === 1),
+      "node 2 on ClassStart -- 2 -- 3 -- JumpRoot must be single-node prunable",
+    );
+    assert.ok(
+      branches.some((b) => b.key === "rm:3" && b.pointsFreed === 1),
+      "node 3 on ClassStart -- 2 -- 3 -- JumpRoot must be single-node prunable",
+    );
+  });
+
+  it("preserves strictly ordered internalNodes on degree-2 contraction, handles parallel cycles, deduplicates nested safe branches, and labels hybrid proxy jewels", () => {
+    // 1. Strictly ordered internalNodes across multi-step degree-2 contraction + parallel cycle.
+    // Junction 10 (alloc) connects to junction 14 (target) via:
+    //   - Short chain: 10 -- 11 -- 12 -- 13 -- 14 (3 internal nodes)
+    //   - Longer parallel cycle: 10 -- 21 -- 22 -- 23 -- 24 -- 14 (4 internal nodes)
+    //   - Plus extra degree-3 branches at 10 (30) and 14 (31) so both remain junctions.
+    const cycleGraph = buildTreeGraph(
+      [
+        makeNode(10, [11, 21, 30], { isClassStart: true }),
+        makeNode(11, [10, 12]),
+        makeNode(12, [11, 13]),
+        makeNode(13, [12, 14]),
+        makeNode(14, [13, 24, 31], { kind: "notable" }),
+        makeNode(21, [10, 22]),
+        makeNode(22, [21, 23]),
+        makeNode(23, [22, 24]),
+        makeNode(24, [23, 14]),
+        makeNode(30, [10]),
+        makeNode(31, [14]),
+      ],
+      [1000],
+    );
+    const contracted = contractGraphForSteiner(cycleGraph, new Set([10]), [14]);
+    const idx10 = contracted.nodeIndex.get(-1); // ALLOC_SUPER replaces allocated node 10
+    const idx14 = contracted.nodeIndex.get(14);
+    assert.ok(idx10 !== undefined && idx14 !== undefined);
+    const edge10to14 = contracted.adj[idx10]?.find((e) => e.to === idx14);
+    const edge14to10 = contracted.adj[idx14]?.find((e) => e.to === idx10);
+    assert.deepEqual(edge10to14?.internalNodes, [11, 12, 13]);
+    assert.deepEqual(edge14to10?.internalNodes, [13, 12, 11]);
+
+    const exact = steinerShortestPath(cycleGraph, [10], [14]);
+    assert.equal(exact.algorithm, "exact_dreyfus_wagner");
+    assert.equal(exact.totalPoints, 4);
+    assert.deepEqual(
+      [...exact.addedNodeIds].sort((a, b) => a - b),
+      [11, 12, 13, 14],
+    );
+
+    // 2. Intermediate nested safe branch deduplication + requiredKeys retention in prioritizePruneBranches.
+    const spurGraph = buildTreeGraph(
+      [
+        makeNode(1, [2, 10], { isClassStart: true }),
+        makeNode(2, [1, 3]),
+        makeNode(3, [2, 4]),
+        makeNode(4, [3]),
+        makeNode(10, [1]),
+      ],
+      [1000],
+    );
+    const spurBranches = enumeratePrunableBranches({
+      graph: spurGraph,
+      allocatedIds: [1, 2, 3, 4, 10],
+      characterLevel: 90,
+    });
+    const base = { CombinedDPS: 100_000, TotalEHP: 40_000 };
+    const spurRanked = rankEvaluatedPruneBranches({
+      branches: spurBranches,
+      baseStats: base,
+      evalResultsByKey: new Map(spurBranches.map((b) => [b.key, { outputStats: base }])),
+      limit: 10,
+    });
+    // [2,3,4] dominates nested [3,4] and [4], while independent [10] survives!
+    assert.deepEqual(
+      spurRanked.safe.map((b) => b.key),
+      ["rm:2,3,4", "rm:10"],
+    );
+
+    const retained = prioritizePruneBranches(spurBranches, 1, new Set(["rm:10"]));
+    assert.ok(retained.some((b) => b.key === "rm:10"));
+
+    // 3. Hybrid proxy jewel labeling (P3.3): ES + Attack must report jewelBase="Hybrid".
+    const hybridTpl = buildPoe2ProxyJewelTemplate({
+      isEsPrimary: true,
+      isCi: false,
+      isEvasionPrimary: false,
+      isArmourPrimary: false,
+      isBlockBuild: false,
+      isAttack: true,
+      isSpell: false,
+      isMinion: false,
+      isCrit: true,
+      isDot: false,
+      primaryDamageType: "lightning",
+    });
+    assert.equal(hybridTpl.jewelBase, "Hybrid");
+    assert.ok(hybridTpl.summary.includes("hybrid mod pool"));
   });
 });

@@ -15,6 +15,7 @@ import {
   type JewelSocketRoiResult,
   MAX_PRUNE_CLUSTER_SIZE,
   type PrunableBranch,
+  prioritizePruneBranches,
   rankEvaluatedPruneBranches,
   type WheelPackageCandidate,
 } from "@pob4agents/solvers";
@@ -32,12 +33,12 @@ import {
 import {
   collectGlobalPassiveBuckets,
   detectSocketOccupancyFromItems,
+  fetchMergedNodePowerSignals,
   inferSkillProfileHints,
   type NodePowerSignal,
-  parseNodePowerMap,
+  normalizeTreeOptimizeMetric,
   prepareSocketBenchmarkTargets,
   readEvalStat,
-  resolveNodePowerStatForMetric,
 } from "./plan_helpers.js";
 import type {
   GlobalPassiveTierItem,
@@ -46,27 +47,6 @@ import type {
   TreePlanOptions,
   TreePlanResult,
 } from "./plan_types.js";
-
-function prioritizePrunePool(
-  branches: readonly PrunableBranch[],
-  cap: number,
-): readonly PrunableBranch[] {
-  if (branches.length <= cap) return branches;
-  const empty: PrunableBranch[] = [];
-  const detours: PrunableBranch[] = [];
-  const wheels: PrunableBranch[] = [];
-  const twigs: PrunableBranch[] = [];
-  const rest: PrunableBranch[] = [];
-  for (const br of branches) {
-    if (br.kind === "empty_socket" || br.includesEmptySocketIds.length > 0) empty.push(br);
-    else if (br.pointsFreed >= 5) detours.push(br);
-    else if (br.kind === "wheel" || br.kind === "wheel_spur") wheels.push(br);
-    else if (br.pointsFreed <= 3) twigs.push(br);
-    else rest.push(br);
-  }
-  detours.sort((a, b) => b.pointsFreed - a.pointsFreed || a.anchorNodeId - b.anchorNodeId);
-  return [...empty, ...detours, ...wheels, ...twigs, ...rest].slice(0, cap);
-}
 
 function prefilterWheelPackages(
   packages: readonly WheelPackageCandidate[],
@@ -139,11 +119,12 @@ export async function rankTreeWheelsLive(
   options: LiveRankWheelsOptions = {},
 ): Promise<LiveRankWheelsResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const metric = options.metric?.trim() || "CombinedDPS";
+  const metric = normalizeTreeOptimizeMetric(options.metric);
   const maxPoints = Math.max(1, Math.min(30, Math.trunc(options.maxPoints ?? 12)));
   const limit = Math.max(1, Math.min(50, Math.trunc(options.limit ?? 20)));
+  const warnings: string[] = [];
 
-  const treeState = await inspectAllocatedTree(worker);
+  const treeState = options.treeStateOverride ?? (await inspectAllocatedTree(worker));
   const topology = await discoverRuntimeTreeTopology(worker, {
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
@@ -153,9 +134,7 @@ export async function rankTreeWheelsLive(
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
   const allocatedIds = treeState.allocatedNodes;
 
-  const npStat = resolveNodePowerStatForMetric(metric);
-  const npRaw = await worker.call("node_power", { stat: npStat }, 45_000).catch(() => ({}));
-  const powerMap = parseNodePowerMap(npRaw);
+  const powerMap = await fetchMergedNodePowerSignals(worker, metric, warnings);
 
   const allPackages = buildMinimalWheelPackages({ graph, allocatedIds, maxPoints });
   const evalPool = prefilterWheelPackages(allPackages, powerMap, Math.max(24, limit * 2));
@@ -186,6 +165,7 @@ export async function rankTreeWheelsLive(
       allocatedCount: allocatedIds.length,
       evaluatedCount: evalRes.evaluatedCount,
       wheels: ranked.slice(0, limit),
+      ...(warnings.length > 0 ? { warnings } : {}),
     },
     {
       pob2Version: resolveWorkerPobVersion(worker),
@@ -248,7 +228,8 @@ function assembleSocketTrafficLight(
     let dpsPct = 0;
     let ehpPct = 0;
     if (st.allocated && st.occupied) {
-      const pr = pruneByNodeKey.get(`rm:${[...st.pathIds].sort((a, b) => a - b).join(",")}`);
+      const rmKey = st.pruneBranchKey ?? `rm:${[...st.pathIds].sort((a, b) => a - b).join(",")}`;
+      const pr = pruneByNodeKey.get(rmKey);
       if (pr !== undefined) {
         dpsPct = -pr.dpsPct;
         ehpPct = -pr.ehpPct;
@@ -311,26 +292,16 @@ function buildPlanAddCandidates(
 async function evaluatePrunePlanSection(
   worker: AnalyzerWorker,
   params: {
-    readonly graph: ReturnType<typeof topologyToTreeGraph>["graph"];
-    readonly allocatedIds: readonly number[];
-    readonly charLevel: number;
-    readonly socketOcc: ReturnType<typeof detectSocketOccupancyFromItems>;
-    readonly independentRootIds?: ReadonlySet<number> | undefined;
-    readonly maxClusterSize: number;
+    readonly prunableAll: readonly PrunableBranch[];
+    readonly requiredPruneKeys: ReadonlySet<string>;
     readonly limit: number;
   },
 ) {
-  const prunableAll = enumeratePrunableBranches({
-    graph: params.graph,
-    allocatedIds: params.allocatedIds,
-    characterLevel: params.charLevel,
-    occupiedSocketIds: params.socketOcc.occupiedSocketIds,
-    emptySocketIds: params.socketOcc.emptySocketIds,
-    independentRootIds: params.independentRootIds,
-    maxClusterSize: params.maxClusterSize,
-    includeLongOccupiedSocketDetours: true,
-  });
-  const prunePool = prioritizePrunePool(prunableAll, Math.max(40, params.limit * 4));
+  const prunePool = prioritizePruneBranches(
+    params.prunableAll,
+    Math.max(40, params.limit * 4),
+    params.requiredPruneKeys,
+  );
   const pruneEval = await callEvalNodePaths(
     worker,
     {
@@ -344,7 +315,37 @@ async function evaluatePrunePlanSection(
     evalResultsByKey: new Map(pruneEval.results.map((r) => [r.key, r])),
     limit: params.limit,
   });
-  return { prunableAll, pruneEval, pruneRanked };
+  return { pruneEval, pruneRanked };
+}
+
+async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanOptions) {
+  const treeState = options.treeStateOverride ?? (await inspectAllocatedTree(worker));
+  const [info, itemsRes, skillsRes] = await Promise.all([
+    options.buildInfoOverride !== undefined
+      ? Promise.resolve(options.buildInfoOverride)
+      : worker.call("get_build_info", {}).catch(() => ({})),
+    options.itemsOverride !== undefined
+      ? Promise.resolve(options.itemsOverride)
+      : inspectEquippedItems(worker, { includeRaw: false }).catch(() => null),
+    inspectSkillGroups(worker).catch(() => null),
+  ]);
+  const charLevel = Math.max(1, Math.min(100, readOptionalNumber(info, "level") ?? 90));
+  const topology = await discoverRuntimeTreeTopology(worker, {
+    topologyOverride: options.topologyOverride,
+    engineDir: options.engineDir ?? worker.engineDir,
+    treeVersion: treeState.versionStamp.treeVersion,
+  });
+  const graph =
+    options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
+  const allocatedIds = treeState.allocatedNodes;
+  const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
+  const healthHints = computeTreeHealthHints({
+    points: treeState.points,
+    allocatedNodes: allocatedIds,
+    graph,
+    emptySocketIds: socketOcc.allocatedEmptyIds,
+  });
+  return { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc, healthHints };
 }
 
 export async function buildTreePlan(
@@ -352,7 +353,7 @@ export async function buildTreePlan(
   options: TreePlanOptions = {},
 ): Promise<TreePlanResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const metric = options.metric?.trim() || "CombinedDPS";
+  const metric = normalizeTreeOptimizeMetric(options.metric);
   const maxPoints = Math.max(1, Math.min(30, Math.trunc(options.maxPoints ?? 12)));
   const limit = Math.max(1, Math.min(30, Math.trunc(options.limit ?? 8)));
   const maxClusterSize = Math.max(
@@ -362,37 +363,39 @@ export async function buildTreePlan(
       Math.trunc(options.maxClusterSize ?? DEFAULT_PRUNE_MAX_CLUSTER_SIZE),
     ),
   );
+  const warnings: string[] = [];
 
-  const treeState = await inspectAllocatedTree(worker);
-  const [info, itemsRes, skillsRes] = await Promise.all([
-    worker.call("get_build_info", {}).catch(() => ({})),
-    inspectEquippedItems(worker, { includeRaw: false }).catch(() => null),
-    inspectSkillGroups(worker).catch(() => null),
-  ]);
-  const charLevel = Math.max(1, Math.min(100, readOptionalNumber(info, "level") ?? 90));
-  const topology = await discoverRuntimeTreeTopology(worker, {
-    topologyOverride: options.topologyOverride,
-    engineDir: options.engineDir ?? worker.engineDir,
-    treeVersion: treeState.versionStamp.treeVersion,
-  });
-  const { graph } = topologyToTreeGraph(topology, options.goldRespecPrices ?? []);
-  const allocatedIds = treeState.allocatedNodes;
-  const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
-  const healthHints = computeTreeHealthHints({
-    points: treeState.points,
-    allocatedNodes: allocatedIds,
-    graph,
-    emptySocketIds: socketOcc.allocatedEmptyIds,
-  });
+  const { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc, healthHints } =
+    await resolveTreePlanContext(worker, options);
 
-  // (a) Enumerate & batch-evaluate prunable branches via eval_node_paths (mode: "remove").
-  const { prunableAll, pruneEval, pruneRanked } = await evaluatePrunePlanSection(worker, {
+  // Enumerate prunable branches & select maximal detour socket targets FIRST so every
+  // occupied detour branch referenced by Section (d) is guaranteed retention in Section (a).
+  const prunableAll = enumeratePrunableBranches({
     graph,
     allocatedIds,
-    charLevel,
-    socketOcc,
+    characterLevel: charLevel,
+    occupiedSocketIds: socketOcc.occupiedSocketIds,
+    emptySocketIds: socketOcc.emptySocketIds,
+    protectedNodeIds:
+      options.protectedNodeIds !== undefined && options.protectedNodeIds.length > 0
+        ? new Set(options.protectedNodeIds)
+        : undefined,
     independentRootIds: options.independentRootIds,
     maxClusterSize,
+    includeLongOccupiedSocketDetours: true,
+  });
+  const socketTargets = prepareSocketBenchmarkTargets(graph, allocatedIds, socketOcc, prunableAll);
+  const requiredPruneKeys = new Set<string>();
+  for (const st of socketTargets) {
+    if (st.pruneBranchKey !== undefined) {
+      requiredPruneKeys.add(st.pruneBranchKey);
+    }
+  }
+
+  // (a) Batch-evaluate prunable branches via eval_node_paths (mode: "remove").
+  const { pruneEval, pruneRanked } = await evaluatePrunePlanSection(worker, {
+    prunableAll,
+    requiredPruneKeys,
     limit,
   });
 
@@ -407,9 +410,7 @@ export async function buildTreePlan(
   const proxyTemplate = buildPoe2ProxyJewelTemplate(buildProfile);
 
   // (b) Global core passives via engine-real node_power (unbounded depth, zero regex fallback).
-  const npStat = resolveNodePowerStatForMetric(metric);
-  const npRaw = await worker.call("node_power", { stat: npStat }, 45_000).catch(() => ({}));
-  const powerMap = parseNodePowerMap(npRaw);
+  const powerMap = await fetchMergedNodePowerSignals(worker, metric, warnings);
   const globalBuckets = collectGlobalPassiveBuckets(
     graph,
     allocatedIds,
@@ -420,7 +421,6 @@ export async function buildTreePlan(
   // (c) Minimal wheel sub-packages + (d) Jewel socket proxy benchmarks -> single `add` batch!
   const allWheels = buildMinimalWheelPackages({ graph, allocatedIds, maxPoints });
   const wheelPool = prefilterWheelPackages(allWheels, powerMap, Math.max(24, limit * 3));
-  const socketTargets = prepareSocketBenchmarkTargets(graph, allocatedIds, socketOcc, prunableAll);
 
   const addCandidates = buildPlanAddCandidates(
     globalBuckets.near,
@@ -526,6 +526,7 @@ export async function buildTreePlan(
         bestWheelScorePerPt: roundTo(bestWheelScorePerPt, 4),
         sockets: sockets.slice(0, limit),
       },
+      ...(warnings.length > 0 ? { warnings } : {}),
     },
     {
       pob2Version: resolveWorkerPobVersion(worker),

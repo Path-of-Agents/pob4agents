@@ -154,11 +154,7 @@ export {
   type Trade2StatFilter,
   type Trade2StatGroup,
 } from "./tablet/types.js";
-export {
-  computeTreeHealthHints,
-  type TreeHealthHints,
-  type TreeHealthHintsInput,
-} from "./tree/health_hints.js";
+export { computeTreeHealthHints, type TreeHealthHints } from "./tree/health_hints.js";
 export {
   buildTreeGraph,
   computeGoldRespecCost,
@@ -176,31 +172,18 @@ export {
 } from "./tree/proxy_jewel.js";
 export {
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
-  type EnumeratePrunableBranchesOptions,
   enumeratePrunableBranches,
   MAX_PRUNE_CLUSTER_SIZE,
+  prioritizePruneBranches,
 } from "./tree/prune.js";
-export {
-  evaluatePoe2PruneGuardrails,
-  type PruneGuardrailThresholds,
-  type RankEvaluatedPruneInput,
-  rankEvaluatedPruneBranches,
-} from "./tree/prune_guardrails.js";
-export {
-  bfsDistancesFromSources,
-  contractGraphForSteiner,
-  reconstructPath,
-} from "./tree/steiner.js";
+export { rankEvaluatedPruneBranches } from "./tree/prune_guardrails.js";
+export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
 export type {
   EvaluatedPruneBranch,
   GoldRespecBreakdown,
   PassiveNodeKind,
   PrunableBranch,
-  PrunableBranchKind,
   PruneCandidate,
-  PruneGuardrailResult,
-  PrunePriorityTier,
-  PruneProtectionReason,
   SteinerPathResult,
   TreeGraph,
   TreeNode,
@@ -219,7 +202,6 @@ export {
   planWeaponSetAllocation,
 } from "./tree/weapon_set.js";
 export {
-  type BuildMinimalWheelPackagesOptions,
   buildMinimalWheelPackages,
   classifyDistanceTier,
   computeMetricScorePerPoint,
@@ -227,10 +209,7 @@ export {
   type EvaluatedWheelPackage,
   evaluateJewelSocketTrafficLight,
   isSocketRegionBridge,
-  type JewelSocketBenchmarkInput,
   type JewelSocketRoiResult,
-  type PostNotableSocketBonus,
-  type SocketTrafficLight,
   type WheelPackageCandidate,
 } from "./tree/wheel_packages.js";
 export type {

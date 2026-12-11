@@ -2,9 +2,12 @@
 import {
   type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
+  detectSocketOccupancyFromItems,
   type discoverRuntimeTreeTopology,
+  type EquippedItemsResult,
   ensureSlotRedTextGate,
   inspectEquippedItems,
+  resolveNodePowerStatsForMetric,
 } from "@pob4agents/analyzer";
 import {
   GAME_ID,
@@ -13,15 +16,15 @@ import {
   readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
-  readStringOr,
 } from "@pob4agents/core";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
+import type { TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   type EvaluatedPruneBranch,
   enumeratePrunableBranches,
   MAX_PRUNE_CLUSTER_SIZE,
-  type PrunableBranch,
+  prioritizePruneBranches,
   pruneNodes,
   rankEvaluatedPruneBranches,
   type TreeGraph,
@@ -30,10 +33,8 @@ import type { DaemonRpcHost } from "../types.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 
-const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
-
-function readNumList(obj: Readonly<Record<string, unknown>>, key: string): number[] {
-  const raw = obj[key];
+export function readNumList(obj: Readonly<Record<string, unknown>>, key: string): number[] {
+  const raw = ownValue(obj, key);
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -46,11 +47,11 @@ function readNumList(obj: Readonly<Record<string, unknown>>, key: string): numbe
   return out;
 }
 
-function readRecordList(
+export function readRecordList(
   obj: Readonly<Record<string, unknown>>,
   key: string,
 ): Record<string, unknown>[] {
-  const raw = obj[key];
+  const raw = ownValue(obj, key);
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -61,103 +62,6 @@ function readRecordList(
     }
   }
   return out;
-}
-
-export function resolveNodePowerStat(metric: string): string {
-  const norm = metric.trim();
-  if (norm.length === 0 || norm.toLowerCase() === "balanced") {
-    return "CombinedDPS";
-  }
-  return norm;
-}
-
-export interface DiscoveredSocketOccupancy {
-  readonly occupiedSocketIds: ReadonlySet<number>;
-  readonly emptySocketIds: ReadonlySet<number>;
-  readonly allocatedTotal: number;
-  readonly allocatedOccupied: number;
-  readonly allocatedEmptyIds: readonly number[];
-}
-
-export async function discoverSocketOccupancy(
-  worker: AnalyzerWorker,
-  topology: DiscoveredTopology,
-  allocatedIds: readonly number[],
-): Promise<DiscoveredSocketOccupancy> {
-  const allocSet = new Set<number>(allocatedIds);
-  const allocatedSocketIds = topology.jewelSockets
-    .filter((s) => allocSet.has(s.nodeId))
-    .map((s) => s.nodeId);
-  const occupied = new Set<number>();
-
-  try {
-    const itemsRes = await inspectEquippedItems(worker, { includeRaw: false });
-    for (const sl of itemsRes.slots) {
-      if (sl.inactive === true) {
-        continue;
-      }
-      const rawNodeId = readOptionalNumber(sl, "nodeId");
-      const slotName = readStringOr(sl, "name");
-      const nameMatch = JEWEL_SLOT_NODE_RE.exec(slotName);
-      const socketNodeId =
-        rawNodeId !== undefined && rawNodeId > 0
-          ? Math.trunc(rawNodeId)
-          : nameMatch?.[1] !== undefined
-            ? Number.parseInt(nameMatch[1], 10)
-            : null;
-      if (socketNodeId === null || !allocSet.has(socketNodeId)) {
-        continue;
-      }
-      const selId =
-        readOptionalNumber(sl, "selItemId") ??
-        readOptionalNumber(sl, "selectedId") ??
-        readOptionalNumber(sl, "itemId") ??
-        0;
-      if (selId > 0) {
-        occupied.add(socketNodeId);
-      }
-    }
-  } catch {
-    // Keep conservative empty occupied map if items inspection fails.
-  }
-
-  const emptyIds = allocatedSocketIds.filter((id) => !occupied.has(id)).sort((a, b) => a - b);
-  return {
-    occupiedSocketIds: occupied,
-    emptySocketIds: new Set<number>(emptyIds),
-    allocatedTotal: allocatedSocketIds.length,
-    allocatedOccupied: occupied.size,
-    allocatedEmptyIds: emptyIds,
-  };
-}
-
-export function prioritizePruneEvalCandidates(
-  branches: readonly PrunableBranch[],
-  cap: number,
-): readonly PrunableBranch[] {
-  if (branches.length <= cap) {
-    return branches;
-  }
-  const emptySocks: PrunableBranch[] = [];
-  const longDetours: PrunableBranch[] = [];
-  const wheels: PrunableBranch[] = [];
-  const shortTwigs: PrunableBranch[] = [];
-  const rest: PrunableBranch[] = [];
-  for (const br of branches) {
-    if (br.kind === "empty_socket" || br.includesEmptySocketIds.length > 0) {
-      emptySocks.push(br);
-    } else if (br.pointsFreed >= 5) {
-      longDetours.push(br);
-    } else if (br.kind === "wheel" || br.kind === "wheel_spur") {
-      wheels.push(br);
-    } else if (br.pointsFreed <= 3) {
-      shortTwigs.push(br);
-    } else {
-      rest.push(br);
-    }
-  }
-  longDetours.sort((a, b) => b.pointsFreed - a.pointsFreed || a.anchorNodeId - b.anchorNodeId);
-  return [...emptySocks, ...longDetours, ...wheels, ...shortTwigs, ...rest].slice(0, cap);
 }
 
 export function toCompatPruneRow(
@@ -200,7 +104,7 @@ export interface LivePruneContext {
   readonly worker: AnalyzerWorker;
   readonly params: Readonly<Record<string, unknown>>;
   readonly target: string | undefined;
-  readonly metric: string;
+  readonly metric: TreeOptimizeMetric;
   readonly limit: number;
   readonly charLevel: number;
   readonly topology: DiscoveredTopology;
@@ -208,6 +112,7 @@ export interface LivePruneContext {
   readonly allocatedIds: readonly number[];
   readonly allocSet: ReadonlySet<number>;
   readonly independentRootIds: ReadonlySet<number>;
+  readonly itemsRes?: EquippedItemsResult | null | undefined;
   readonly pruneLossMap: Map<number, number>;
 }
 
@@ -225,6 +130,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     allocatedIds,
     independentRootIds,
   } = ctx;
+  const clampedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
   const rec = host.requireLoadedSlot(target);
   const gate = await ensureSlotRedTextGate(rec, worker);
   const protectedIds = new Set(readNumList(params, "protectedNodeIds"));
@@ -237,7 +143,11 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
   );
   const includeUnsafe = readOptionalBoolean(params, "includeUnsafe") === true;
   const includeOccupiedSockets = readOptionalBoolean(params, "includeOccupiedSockets") === true;
-  const socketOcc = await discoverSocketOccupancy(worker, topology, allocatedIds);
+  const itemsRes =
+    ctx.itemsRes !== undefined
+      ? ctx.itemsRes
+      : await inspectEquippedItems(worker, { includeRaw: false }).catch(() => null);
+  const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
 
   const enumerated = enumeratePrunableBranches({
     graph,
@@ -252,8 +162,8 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     includeLongOccupiedSocketDetours: true,
   });
 
-  const evalCap = Math.max(48, Math.trunc(limit) * 3);
-  const evalBranches = prioritizePruneEvalCandidates(enumerated, evalCap);
+  const evalCap = Math.max(48, clampedLimit * 3);
+  const evalBranches = prioritizePruneBranches(enumerated, evalCap);
 
   if (evalBranches.length > 0 && worker.getCaps().evalNodePaths === true) {
     const evalRes = await callEvalNodePaths(
@@ -272,7 +182,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       branches: evalBranches,
       baseStats: evalRes.baseStats,
       evalResultsByKey: byKey,
-      limit,
+      limit: clampedLimit,
     });
     const safeRows = ranked.safe.map((b) => toCompatPruneRow(b, metric));
     const protectedRows = ranked.protected.map((b) => toCompatPruneRow(b, metric));
@@ -305,7 +215,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     });
   }
 
-  const npStat = resolveNodePowerStat(metric);
+  const npStat = resolveNodePowerStatsForMetric(metric)[0] ?? "CombinedDPS";
   try {
     const npRes = await worker.call("node_power", { maxDepth: 4, stat: npStat }, 30_000);
     for (const row of readRecordList(npRes, "report")) {
@@ -331,7 +241,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     protectedNodeIds: protectedIds,
     independentRootIds,
     maxClusterSize,
-    limit,
+    limit: clampedLimit,
   });
   return appendRedTextGateWarningIfNeeded(rec, gate, readNonBlankString(params, "red_text_ack"), {
     ok: true,

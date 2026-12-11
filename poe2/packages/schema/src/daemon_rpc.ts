@@ -7,6 +7,7 @@
  * refused. `null` counts as absent, as the handlers' readers treat it.
  */
 import { z } from "zod";
+import { TreeOptimizeMetricSchema } from "./tree_eval.js";
 
 const str = z.string().nullish();
 const num = z.number().nullish();
@@ -157,16 +158,16 @@ export const DAEMON_RPC_PARAMS = {
   }),
   tree_optimize: z.object({
     ...target,
-    mode: str,
-    metric: str,
-    limit: num,
-    maxPoints: num,
-    maxClusterSize: num,
-    maxWeaponSetPoints: num,
+    mode: z.enum(["plan", "rank-wheels", "prune", "steiner", "weapon-set"]).nullish(),
+    metric: TreeOptimizeMetricSchema.nullish(),
+    limit: z.number().int().min(1).max(100).nullish(),
+    maxPoints: z.number().int().min(1).max(50).nullish(),
+    maxClusterSize: z.number().int().min(1).max(24).nullish(),
+    maxWeaponSetPoints: z.number().int().min(0).max(24).nullish(),
     includeUnsafe: bool,
     includeOccupiedSockets: bool,
-    protectedNodeIds: z.array(z.number()).readonly().nullish(),
-    targetNodeIds: z.array(z.number()).readonly().nullish(),
+    protectedNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
+    targetNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
     red_text_ack: str,
   }),
   // Every other key is the mutation spec, which the analyzer validates.

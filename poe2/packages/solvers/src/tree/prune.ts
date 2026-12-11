@@ -135,6 +135,7 @@ function tarjanArticulationsAndPendants(
   roots: readonly number[],
 ): { readonly artPoints: Set<number>; readonly pendants: Set<number>[] } {
   const SUPER_ROOT = -1;
+  const rootSet = new Set<number>(roots);
   const disc = new Map<number, number>();
   const low = new Map<number, number>();
   const parent = new Map<number, number | null>([[SUPER_ROOT, null]]);
@@ -149,9 +150,15 @@ function tarjanArticulationsAndPendants(
     }
     const nd = graph.nodes.get(u);
     if (nd === undefined) {
-      return [];
+      return rootSet.has(u) ? [SUPER_ROOT] : [];
     }
     const out: number[] = [];
+    if (rootSet.has(u)) {
+      // Undirected virtual edge back to SUPER_ROOT so multi-root bridges
+      // (ClassStart -- ... -- From Nothing JumpRoot) form biconnected cycles
+      // and intermediate nodes are NOT falsely flagged as articulation points.
+      out.push(SUPER_ROOT);
+    }
     for (const nb of nd.neighbors) {
       if (allocSet.has(nb)) {
         out.push(nb);
@@ -486,4 +493,46 @@ export function enumeratePrunableBranches(
   });
 
   return branches;
+}
+
+/**
+ * Shared prioritization for live `eval_node_paths` prune batches.
+ * Retains every branch whose key is in `requiredKeys` (e.g. long-detour socket spurs
+ * referenced by the jewel-socket traffic light) even when `branches.length > cap`.
+ */
+export function prioritizePruneBranches(
+  branches: readonly PrunableBranch[],
+  cap: number,
+  requiredKeys?: ReadonlySet<string>,
+): readonly PrunableBranch[] {
+  if (branches.length <= cap) {
+    return branches;
+  }
+  const required: PrunableBranch[] = [];
+  const emptySocks: PrunableBranch[] = [];
+  const longDetours: PrunableBranch[] = [];
+  const wheels: PrunableBranch[] = [];
+  const shortTwigs: PrunableBranch[] = [];
+  const rest: PrunableBranch[] = [];
+  for (const br of branches) {
+    if (requiredKeys?.has(br.key) === true) {
+      required.push(br);
+    } else if (br.kind === "empty_socket" || br.includesEmptySocketIds.length > 0) {
+      emptySocks.push(br);
+    } else if (br.pointsFreed >= 5) {
+      longDetours.push(br);
+    } else if (br.kind === "wheel" || br.kind === "wheel_spur") {
+      wheels.push(br);
+    } else if (br.pointsFreed <= 3) {
+      shortTwigs.push(br);
+    } else {
+      rest.push(br);
+    }
+  }
+  longDetours.sort((a, b) => b.pointsFreed - a.pointsFreed || a.anchorNodeId - b.anchorNodeId);
+  const effectiveCap = Math.max(cap, required.length);
+  return [...required, ...emptySocks, ...longDetours, ...wheels, ...shortTwigs, ...rest].slice(
+    0,
+    effectiveCap,
+  );
 }

@@ -264,8 +264,9 @@ export function contractGraphForSteiner(
       edges.delete(u);
 
       if (a !== b) {
-        // Path from a -> b passes through intA (ordered a..u), then u, then intB (ordered u..b).
-        const mergedAB = [...intA, u, ...intB];
+        // `intA` is stored on u -> a (ordered u..a), `intB` on u -> b (ordered u..b),
+        // so the strictly ordered path a -> b is reverse(intA), u, intB.
+        const mergedAB = [...[...intA].reverse(), u, ...intB];
         const mergedBA = [...mergedAB].reverse();
         addBestEdge(edges, a, b, mergedAB);
         addBestEdge(edges, b, a, mergedBA);

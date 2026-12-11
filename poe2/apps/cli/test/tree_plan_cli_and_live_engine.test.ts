@@ -10,7 +10,7 @@ import {
   createBridgeClientWorkerAdapter,
   rankTreeWheelsLive,
 } from "@pob4agents/analyzer";
-import { ownValue, xmlToShareCode } from "@pob4agents/core";
+import { APP_DIR_NAME, ownValue, xmlToShareCode } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import { buildPoe2ProxyJewelTemplate, type Poe2BuildProfile } from "@pob4agents/solvers";
 import { formatTreeInspectMarkdown } from "../src/cli/commands/builds/tree_format.js";
@@ -50,7 +50,25 @@ Adds 20 to 40 Physical Damage
 </PathOfBuilding2>`;
 
 function resolveLiveEngineDir(): string {
-  for (const raw of [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT]) {
+  const envCandidates = [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT];
+  const defaultCandidates: string[] = [];
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA?.trim() ?? "";
+    if (localAppData.length > 0) {
+      defaultCandidates.push(path.join(localAppData, APP_DIR_NAME, "engine"));
+    }
+  } else if (process.platform === "darwin") {
+    defaultCandidates.push(
+      path.join(os.homedir(), "Library", "Application Support", APP_DIR_NAME, "engine"),
+    );
+  } else {
+    const xdgData = process.env.XDG_DATA_HOME?.trim() ?? "";
+    if (xdgData.length > 0) {
+      defaultCandidates.push(path.join(xdgData, APP_DIR_NAME, "engine"));
+    }
+    defaultCandidates.push(path.join(os.homedir(), ".local", "share", APP_DIR_NAME, "engine"));
+  }
+  for (const raw of [...envCandidates, ...defaultCandidates]) {
     const trimmed = raw?.trim() ?? "";
     if (trimmed.length > 0 && isValidEngineDir(trimmed)) {
       return trimmed;
@@ -68,6 +86,18 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       });
       assert.equal(helpRes.code, 0, helpRes.stderr);
       assert.ok(helpRes.stdout.includes("plan"), "tree --help must list plan subcommand");
+      const planHelp = await captureCli(["help", "tree", "plan"], {
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(planHelp.code, 0, planHelp.stderr);
+      assert.ok(planHelp.stdout.includes("--protect"), "help tree plan must list --protect");
+
+      // Invalid --metric fails fast on CLI with POE2-INVALID-ARGS exit 1!
+      const badMetric = await captureCli(["tree", "plan", "--metric", "NotARealStat", "--json"], {
+        env: { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(badMetric.code, 1);
+      assert.ok(badMetric.stdout.includes("POE2-INVALID-ARGS"));
 
       const md = formatTreePlanMarkdown(
         {
@@ -208,12 +238,14 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       },
     };
 
+    const rpcCounts = new Map<string, number>();
     const runSlot = async <T extends object>(
       _host: DaemonRpcHost,
       _rawTarget: string | undefined,
       fn: (worker: AnalyzerWorker) => Promise<T>,
     ): Promise<Record<string, unknown>> => {
       const callImpl = async (method: string): Promise<Record<string, unknown>> => {
+        rpcCounts.set(method, (rpcCounts.get(method) ?? 0) + 1);
         if (method === "get_tree_state") return { allocatedNodes: [1], overrides: {}, sockets: [] };
         if (method === "get_build_info")
           return { level: 90, classId: 2, className: "Ranger", treeVersion: "1_0" };
@@ -279,10 +311,13 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       warnsUnacked.some((w) => typeof w === "string" && w.includes("[RED-TEXT-GATE]")),
       "unacknowledged tree plan must carry [RED-TEXT-GATE] warning",
     );
+    // P3.2: pre-fetched treeState/items must avoid duplicate get_tree_state / list_items calls!
+    assert.equal(rpcCounts.get("get_tree_state"), 1);
+    assert.equal(rpcCounts.get("list_items"), 1);
 
     const acked = await handleTreeOptimizeRpc(
       mockHost,
-      { mode: "plan", red_text_ack: gateKey },
+      { mode: "plan", red_text_ack: gateKey, protectedNodeIds: [1] },
       runSlot,
     );
     const warnsAcked = Array.isArray(acked.warnings) ? acked.warnings : [];

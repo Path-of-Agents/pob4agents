@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { normalizeTreeOptimizeMetric } from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
@@ -54,7 +55,15 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
   const parsed = parseSubFlags(
     args,
     {
-      strings: ["--target", "--slot", "--metric", "--max-points", "--limit", "--max-cluster"],
+      strings: [
+        "--target",
+        "--slot",
+        "--metric",
+        "--max-points",
+        "--limit",
+        "--max-cluster",
+        "--protect",
+      ],
     },
     "tree plan",
   );
@@ -62,7 +71,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
     parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
     ctx.env,
   );
-  const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
+  const metric = normalizeTreeOptimizeMetric(parsed.strings.get("--metric"));
   const maxPoints = parseIntFlag(parsed.strings.get("--max-points"), "--max-points", {
     min: 1,
     max: 30,
@@ -78,6 +87,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
     max: 24,
     fallback: 14,
   });
+  const protectedNodeIds = parseIntCsv(parsed.strings.get("--protect"), "--protect");
   const res = await callDaemon(
     "tree_optimize",
     {
@@ -87,6 +97,7 @@ async function handleTreePlan(ctx: CliCommandContext, args: readonly string[]): 
       maxPoints,
       limit,
       maxClusterSize,
+      ...(protectedNodeIds.length > 0 ? { protectedNodeIds } : {}),
       ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
@@ -105,7 +116,7 @@ async function handleTreeRankWheels(
     },
     "tree rank-wheels",
   );
-  const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
+  const metric = normalizeTreeOptimizeMetric(parsed.strings.get("--metric"));
   const maxPoints = parseIntFlag(parsed.strings.get("--max-points"), "--max-points", {
     min: 1,
     max: 50,
@@ -184,7 +195,7 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
     },
     "tree prune",
   );
-  const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
+  const metric = normalizeTreeOptimizeMetric(parsed.strings.get("--metric"));
   const level =
     parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100, fallback: 90 }) ??
     90;
@@ -333,7 +344,7 @@ async function handleTreeWeaponSet(
   const level =
     parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100, fallback: 90 }) ??
     90;
-  const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
+  const metric = normalizeTreeOptimizeMetric(parsed.strings.get("--metric"));
   const graphFile = parsed.strings.get("--graph-file");
 
   if (graphFile !== undefined) {
@@ -534,7 +545,7 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
       {
         name: "plan",
         usage:
-          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8]",
+          "[--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8] [--max-cluster 14] [--protect <ids>]",
         summary:
           "One-stop PoE2 tree planner: safe prune, distance-tiered global notables, wheel ROI & proxy jewel socket traffic light.",
       },

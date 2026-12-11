@@ -3,6 +3,7 @@
 import {
   isRecord,
   isUnknownArray,
+  ownValue,
   readBooleanOr,
   readNumberOr,
   readStringOr,
@@ -16,7 +17,7 @@ import {
 import { collectEngineDiagnosticWarningTexts } from "./engine_warnings_format.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
-  const v = obj[key];
+  const v = ownValue(obj, key);
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 

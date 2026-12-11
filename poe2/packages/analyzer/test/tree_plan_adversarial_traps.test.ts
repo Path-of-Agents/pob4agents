@@ -540,4 +540,191 @@ describe("pob2 tree plan adversarial traps (1.0 spec acceptance)", () => {
     const treeDirty = await inspectAllocatedTree(dirtyWorker, { graphOverride: dirtyGraph });
     assert.equal(treeDirty.treeHealthHints?.hasIssues, true);
   });
+
+  it("surfaces pure-EHP notables under --metric balanced, rejects invalid --metric, respects --protect, and retains occupied long-detour sockets past 40 candidates", async () => {
+    // Build a topology with:
+    // - 45 allocated dead twigs (nodes 100..144) to exceed the default 40-branch prune eval cap
+    // - An allocated 8-point OCCUPIED jewel socket detour (nodes 200..207, socket at 207)
+    // - A pure-EHP unallocated notable (node 300, 0 DPS gain / +4000 EHP gain)
+    // - A pure-DPS unallocated notable (node 301, +3000 DPS gain / 0 EHP gain)
+    const hubNeighbors: number[] = [1, 200, 300, 301];
+    const specs: SynthNodeSpec[] = [
+      { id: 1, name: "Start", kind: "start", groupId: 0, neighbors: [2] },
+    ];
+    for (let i = 100; i < 145; i += 1) {
+      hubNeighbors.push(i);
+      specs.push({ id: i, name: `Twig_${i}`, kind: "small", groupId: i, neighbors: [2] });
+    }
+    specs.push({ id: 2, name: "Hub", kind: "small", groupId: 1, neighbors: hubNeighbors });
+    for (let i = 200; i <= 207; i += 1) {
+      const nbs: number[] = [];
+      if (i === 200) nbs.push(2, 201);
+      else if (i === 207) nbs.push(206);
+      else nbs.push(i - 1, i + 1);
+      specs.push({
+        id: i,
+        name: i === 207 ? "Occupied Detour Socket" : `Detour_${i}`,
+        kind: i === 207 ? "jewel" : "small",
+        groupId: 200,
+        neighbors: nbs,
+      });
+    }
+    specs.push(
+      { id: 300, name: "Pure EHP Bastion", kind: "notable", groupId: 300, neighbors: [2] },
+      { id: 301, name: "Pure DPS Blade", kind: "notable", groupId: 301, neighbors: [2] },
+    );
+
+    const topology = makeTopology(specs);
+    const allocatedNodes = [
+      1,
+      2,
+      ...Array.from({ length: 45 }, (_, k) => 100 + k),
+      200,
+      201,
+      202,
+      203,
+      204,
+      205,
+      206,
+      207,
+    ];
+    const seenNodePowerStats: string[] = [];
+
+    const baseWorker = makePlanMockWorker({
+      allocatedNodes,
+      itemSlots: [{ name: "Jewel 207", nodeId: 207, selItemId: 99 }],
+      baseStats: BASE_STATS,
+      nodePowerReport: [],
+      evalCandidate: ({ mode, nodeIds }) => {
+        if (mode === "remove" && nodeIds.includes(207)) {
+          // Strong occupied jewel giving +25% DPS and +20% EHP!
+          return { ...BASE_STATS, CombinedDPS: 75_000, TotalEHP: 32_000 };
+        }
+        if (mode === "add" && nodeIds.includes(300)) {
+          return { ...BASE_STATS, CombinedDPS: 100_000, TotalEHP: 46_000 }; // +15% EHP, 0% DPS
+        }
+        if (mode === "add" && nodeIds.includes(301)) {
+          return { ...BASE_STATS, CombinedDPS: 110_000, TotalEHP: 40_000 }; // +10% DPS, 0% EHP
+        }
+        return BASE_STATS;
+      },
+    });
+    const worker: AnalyzerWorker = {
+      ...baseWorker,
+      call: async (method, params) => {
+        if (method === "node_power") {
+          const rawStat = isRecord(params) ? ownValue(params, "stat") : undefined;
+          const stat = typeof rawStat === "string" ? rawStat : "CombinedDPS";
+          seenNodePowerStats.push(stat);
+          if (stat === "TotalEHP") {
+            return {
+              stat,
+              report: [
+                {
+                  id: 300,
+                  name: "Pure EHP Bastion",
+                  type: "Notable",
+                  allocated: false,
+                  power: 4000,
+                  pathPower: 4000,
+                  pathDist: 1,
+                },
+                {
+                  id: 301,
+                  name: "Pure DPS Blade",
+                  type: "Notable",
+                  allocated: false,
+                  power: 0,
+                  pathPower: 0,
+                  pathDist: 1,
+                },
+              ],
+            };
+          }
+          return {
+            stat,
+            report: [
+              {
+                id: 300,
+                name: "Pure EHP Bastion",
+                type: "Notable",
+                allocated: false,
+                power: 0,
+                pathPower: 0,
+                pathDist: 1,
+              },
+              {
+                id: 301,
+                name: "Pure DPS Blade",
+                type: "Notable",
+                allocated: false,
+                power: 3000,
+                pathPower: 3000,
+                pathDist: 1,
+              },
+            ],
+          };
+        }
+        return baseWorker.call(method, params);
+      },
+    };
+
+    // 1. Invalid --metric throws POE2-INVALID-ARGS instead of silently swallowing!
+    await assert.rejects(
+      () => buildTreePlan(worker, { topologyOverride: topology, metric: "BogusMetric" }),
+      (err: unknown) => isRecord(err) && err.code === "POE2-INVALID-ARGS",
+    );
+
+    // 2. --metric balanced queries BOTH CombinedDPS & TotalEHP, surfaces pure-EHP notable,
+    // respects --protect (node 100), and retains maximal 8pt occupied socket detour past 40 candidates!
+    const plan = await buildTreePlan(worker, {
+      topologyOverride: topology,
+      metric: "balanced",
+      limit: 6,
+      protectedNodeIds: [100],
+    });
+    assert.deepEqual(seenNodePowerStats, ["CombinedDPS", "TotalEHP"]);
+    assert.ok(
+      plan.globalPassives.near.some((n) => n.nodeId === 300),
+      "balanced metric must surface pure-EHP notable 300",
+    );
+    assert.ok(
+      plan.globalPassives.near.some((n) => n.nodeId === 301),
+      "balanced metric must also keep pure-DPS notable 301",
+    );
+    assert.ok(
+      !plan.prune.safe.some((b) => b.nodeIds.includes(100)),
+      "protectedNodeIds=[100] must keep node 100 out of safe prunes",
+    );
+    const sock207 = plan.jewelSockets.sockets.find((s) => s.socketNodeId === 207);
+    assert.ok(sock207 !== undefined, "occupied 8pt detour socket 207 must appear in Section (d)");
+    assert.equal(
+      sock207.travelCost,
+      8,
+      "must select maximal 8pt detour branch, not a shorter sub-spur",
+    );
+    assert.ok(
+      sock207.dpsPct > 20 && sock207.ehpPct > 15,
+      `occupied detour socket must keep real evaluated DPS/EHP (not silent 0%/pt): got dpsPct=${sock207.dpsPct}, ehpPct=${sock207.ehpPct}`,
+    );
+
+    // 3. Unexpected node_power failure records explicit [tree-plan-degraded] warning!
+    const failingWorker: AnalyzerWorker = {
+      ...baseWorker,
+      call: async (method, params) => {
+        if (method === "node_power") {
+          throw new Error("simulated lua timeout");
+        }
+        return baseWorker.call(method, params);
+      },
+    };
+    const degraded = await buildTreePlan(failingWorker, {
+      topologyOverride: topology,
+      metric: "CombinedDPS",
+    });
+    assert.ok(
+      degraded.warnings?.some((w) => w.includes("[tree-plan-degraded]")),
+      "node_power failure must emit explicit [tree-plan-degraded] warning",
+    );
+  });
 });

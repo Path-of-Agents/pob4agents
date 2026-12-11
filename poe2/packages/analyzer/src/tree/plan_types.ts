@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type { TreeOptimizeMetric } from "@pob4agents/schema";
 import type {
   DistanceTier,
   EvaluatedPruneBranch,
@@ -9,10 +10,12 @@ import type {
   TreeGraph,
   TreeHealthHints,
 } from "@pob4agents/solvers";
+import type { EquippedItemsResult } from "../inspect.js";
+import type { AllocatedTreeResult } from "../inspect_tree_skills.js";
 import type { RuntimeTreeTopology } from "../jewel/topology.js";
 import type { VersionStampMeta } from "../version_stamp.js";
 
-export type TreePlanMetric = "CombinedDPS" | "TotalEHP" | "balanced" | (string & {});
+export type TreePlanMetric = TreeOptimizeMetric;
 
 export interface GlobalPassiveTierItem {
   readonly nodeId: number;
@@ -67,10 +70,15 @@ export interface TreePlanOptions {
   readonly maxPoints?: number | undefined;
   readonly limit?: number | undefined;
   readonly maxClusterSize?: number | undefined;
+  readonly protectedNodeIds?: readonly number[] | undefined;
   readonly engineDir?: string | undefined;
   readonly goldRespecPrices?: readonly number[] | undefined;
   readonly independentRootIds?: ReadonlySet<number> | undefined;
   readonly topologyOverride?: RuntimeTreeTopology | undefined;
+  readonly graphOverride?: TreeGraph | undefined;
+  readonly treeStateOverride?: AllocatedTreeResult | undefined;
+  readonly buildInfoOverride?: Readonly<Record<string, unknown>> | undefined;
+  readonly itemsOverride?: EquippedItemsResult | null | undefined;
 }
 
 export interface TreePlanResult extends VersionStampMeta {
@@ -79,7 +87,7 @@ export interface TreePlanResult extends VersionStampMeta {
   readonly mode: "plan";
   readonly topologySource: RuntimeTreeTopology["source"];
   readonly characterLevel: number;
-  readonly metric: string;
+  readonly metric: TreePlanMetric;
   readonly dpsKey: string;
   readonly baseDps: number;
   readonly baseEhp: number;
@@ -90,6 +98,7 @@ export interface TreePlanResult extends VersionStampMeta {
   readonly globalPassives: TreePlanGlobalSection;
   readonly wheels: TreePlanWheelsSection;
   readonly jewelSockets: TreePlanSocketsSection;
+  readonly warnings?: readonly string[] | undefined;
 }
 
 export interface LiveRankWheelsOptions {
@@ -100,6 +109,7 @@ export interface LiveRankWheelsOptions {
   readonly goldRespecPrices?: readonly number[] | undefined;
   readonly topologyOverride?: RuntimeTreeTopology | undefined;
   readonly graphOverride?: TreeGraph | undefined;
+  readonly treeStateOverride?: AllocatedTreeResult | undefined;
 }
 
 export interface LiveRankWheelsResult extends VersionStampMeta {
@@ -107,9 +117,10 @@ export interface LiveRankWheelsResult extends VersionStampMeta {
   readonly game: "poe2";
   readonly mode: "rank-wheels";
   readonly topologySource: RuntimeTreeTopology["source"];
-  readonly metric: string;
+  readonly metric: TreePlanMetric;
   readonly dpsKey: string;
   readonly allocatedCount: number;
   readonly evaluatedCount: number;
   readonly wheels: readonly EvaluatedWheelPackage[];
+  readonly warnings?: readonly string[] | undefined;
 }

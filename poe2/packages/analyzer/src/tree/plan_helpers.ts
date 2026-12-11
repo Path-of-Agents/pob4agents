@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  AppError,
+  EXIT_CODES,
+  echoArg,
   isRecord,
   ownValue,
   readNonBlankString,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
+import { TREE_OPTIMIZE_METRICS, type TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   type BuildProfileHintInput,
   bfsDistancesFromSources,
@@ -19,6 +23,7 @@ import {
 import type { EquippedItemsResult } from "../inspect.js";
 import type { SkillGroupsResult } from "../inspect_tree_skills.js";
 import type { RuntimeTreeTopology } from "../jewel/topology.js";
+import type { AnalyzerWorker } from "../worker_adapter.js";
 import type { GlobalPassiveTierItem } from "./plan_types.js";
 
 const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
@@ -44,17 +49,50 @@ export interface PreparedSocketTarget {
   readonly occupied: boolean;
   readonly travelCost: number;
   readonly pathIds: readonly number[];
+  readonly pruneBranchKey?: string | undefined;
   readonly notableAlongPathCount: number;
   readonly isPostNotable1Pt: boolean;
   readonly isRegionBridge: boolean;
 }
 
-export function resolveNodePowerStatForMetric(metric: string): string {
-  const norm = metric.trim();
-  if (norm.length === 0 || norm.toLowerCase() === "balanced") {
+const VALID_TREE_METRIC_MAP: ReadonlyMap<string, TreeOptimizeMetric> = new Map(
+  TREE_OPTIMIZE_METRICS.map((m) => [m.toLowerCase(), m]),
+);
+
+export function normalizeTreeOptimizeMetric(raw: string | undefined): TreeOptimizeMetric {
+  if (raw === undefined || raw.trim().length === 0) {
     return "CombinedDPS";
   }
-  return norm;
+  const canonical = VALID_TREE_METRIC_MAP.get(raw.trim().toLowerCase());
+  if (canonical !== undefined) {
+    return canonical;
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unsupported --metric '${echoArg(raw)}'. Expected one of: ${TREE_OPTIMIZE_METRICS.join(", ")}.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
+export function resolveNodePowerStatsForMetric(metric: TreeOptimizeMetric): readonly string[] {
+  if (metric === "balanced") {
+    return ["CombinedDPS", "TotalEHP"];
+  }
+  return [metric];
+}
+
+export function extractJewelSlotNodeId(slot: Readonly<Record<string, unknown>>): number | null {
+  const rawNodeId = readOptionalNumber(slot, "nodeId");
+  if (rawNodeId !== undefined && rawNodeId > 0) {
+    return Math.trunc(rawNodeId);
+  }
+  const slotName = readStringOr(slot, "name");
+  const match = JEWEL_SLOT_NODE_RE.exec(slotName);
+  if (match?.[1] !== undefined) {
+    return Number.parseInt(match[1], 10);
+  }
+  return null;
 }
 
 export function readEvalStat(
@@ -84,15 +122,7 @@ export function detectSocketOccupancyFromItems(
       if (sl.inactive === true) {
         continue;
       }
-      const rawNodeId = readOptionalNumber(sl, "nodeId");
-      const slotName = readStringOr(sl, "name");
-      const match = JEWEL_SLOT_NODE_RE.exec(slotName);
-      const socketNodeId =
-        rawNodeId !== undefined && rawNodeId > 0
-          ? Math.trunc(rawNodeId)
-          : match?.[1] !== undefined
-            ? Number.parseInt(match[1], 10)
-            : null;
+      const socketNodeId = extractJewelSlotNodeId(sl);
       if (socketNodeId === null || !allocSet.has(socketNodeId)) {
         continue;
       }
@@ -191,6 +221,88 @@ export function parseNodePowerMap(
     });
   }
   return out;
+}
+
+/**
+ * Fetch and merge engine-real `node_power` signals for `metric`.
+ * For `"balanced"`, queries BOTH `CombinedDPS` and `TotalEHP` and combines normalized
+ * positive scores (`dpsNorm + 0.6 * ehpNorm`) so pure-EHP notables/keystones stay visible.
+ * Never swallows unexpected errors silently: appends a `[tree-plan-degraded]` warning.
+ */
+export async function fetchMergedNodePowerSignals(
+  worker: AnalyzerWorker,
+  metric: TreeOptimizeMetric,
+  warnings: string[],
+): Promise<Map<number, NodePowerSignal>> {
+  const stats = resolveNodePowerStatsForMetric(metric);
+  if (stats.length === 1) {
+    const stat = stats[0] ?? "CombinedDPS";
+    try {
+      const npRaw = await worker.call("node_power", { stat }, 45_000);
+      return parseNodePowerMap(npRaw);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      warnings.push(
+        `[tree-plan-degraded] node_power(${stat}) failed (${msg}); global passive & wheel prefilter coverage degraded.`,
+      );
+      return new Map();
+    }
+  }
+
+  const maps: Map<number, NodePowerSignal>[] = [];
+  for (const stat of stats) {
+    try {
+      const npRaw = await worker.call("node_power", { stat }, 45_000);
+      maps.push(parseNodePowerMap(npRaw));
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      warnings.push(
+        `[tree-plan-degraded] node_power(${stat}) failed (${msg}); balanced scan partially degraded.`,
+      );
+      maps.push(new Map());
+    }
+  }
+
+  const dpsMap = maps[0] ?? new Map<number, NodePowerSignal>();
+  const ehpMap = maps[1] ?? new Map<number, NodePowerSignal>();
+  let maxDps = 0;
+  let maxDpsPath = 0;
+  for (const sig of dpsMap.values()) {
+    if (sig.power > maxDps) maxDps = sig.power;
+    if (sig.pathPower > maxDpsPath) maxDpsPath = sig.pathPower;
+  }
+  let maxEhp = 0;
+  let maxEhpPath = 0;
+  for (const sig of ehpMap.values()) {
+    if (sig.power > maxEhp) maxEhp = sig.power;
+    if (sig.pathPower > maxEhpPath) maxEhpPath = sig.pathPower;
+  }
+
+  const merged = new Map<number, NodePowerSignal>();
+  const allIds = new Set<number>([...dpsMap.keys(), ...ehpMap.keys()]);
+  for (const id of allIds) {
+    const dSig = dpsMap.get(id);
+    const eSig = ehpMap.get(id);
+    const dpsNorm =
+      maxDps > 0 && dSig !== undefined && dSig.power > 0 ? (dSig.power / maxDps) * 100 : 0;
+    const ehpNorm =
+      maxEhp > 0 && eSig !== undefined && eSig.power > 0 ? (eSig.power / maxEhp) * 100 : 0;
+    const dpsPathNorm =
+      maxDpsPath > 0 && dSig !== undefined && dSig.pathPower > 0
+        ? (dSig.pathPower / maxDpsPath) * 100
+        : 0;
+    const ehpPathNorm =
+      maxEhpPath > 0 && eSig !== undefined && eSig.pathPower > 0
+        ? (eSig.pathPower / maxEhpPath) * 100
+        : 0;
+    const nameZh = dSig?.nameZh ?? eSig?.nameZh;
+    merged.set(id, {
+      power: dpsNorm + 0.6 * ehpNorm,
+      pathPower: dpsPathNorm + 0.6 * ehpPathNorm,
+      ...(nameZh !== undefined ? { nameZh } : {}),
+    });
+  }
+  return merged;
 }
 
 export function collectGlobalPassiveBuckets(
@@ -347,26 +459,39 @@ export function prepareSocketBenchmarkTargets(
     }
   }
 
-  // 3. Currently allocated long-detour sockets (>4 pts branch).
+  // 3. Currently allocated long-detour sockets (>4 pts branch): choose the MAXIMAL detour branch
+  // for each socket so we never silently target a shorter sub-spur that could be evicted.
+  const maxDetourBySocket = new Map<number, PrunableBranch>();
   for (const br of prunableBranches) {
     if (br.pointsFreed <= 4) continue;
     const detourSocketIds = [...br.includesEmptySocketIds, ...br.includesOccupiedSocketIds];
     for (const sid of detourSocketIds) {
       if (seen.has(sid)) continue;
-      seen.add(sid);
-      const nd = graph.nodes.get(sid);
-      targets.push({
-        key: `sock_detour:${sid}`,
-        socketNodeId: sid,
-        allocated: true,
-        occupied: socketOcc.occupiedSocketIds.has(sid),
-        travelCost: br.pointsFreed,
-        pathIds: br.nodeIds,
-        notableAlongPathCount: br.notableNames.length,
-        isPostNotable1Pt: false,
-        isRegionBridge: nd !== undefined ? isSocketRegionBridge(graph, nd) : false,
-      });
+      const prev = maxDetourBySocket.get(sid);
+      if (
+        prev === undefined ||
+        br.pointsFreed > prev.pointsFreed ||
+        (br.pointsFreed === prev.pointsFreed && br.anchorNodeId < prev.anchorNodeId)
+      ) {
+        maxDetourBySocket.set(sid, br);
+      }
     }
+  }
+  for (const [sid, br] of [...maxDetourBySocket.entries()].sort((a, b) => a[0] - b[0])) {
+    seen.add(sid);
+    const nd = graph.nodes.get(sid);
+    targets.push({
+      key: `sock_detour:${sid}`,
+      socketNodeId: sid,
+      allocated: true,
+      occupied: socketOcc.occupiedSocketIds.has(sid),
+      travelCost: br.pointsFreed,
+      pathIds: br.nodeIds,
+      pruneBranchKey: br.key,
+      notableAlongPathCount: br.notableNames.length,
+      isPostNotable1Pt: false,
+      isRegionBridge: nd !== undefined ? isSocketRegionBridge(graph, nd) : false,
+    });
   }
 
   return targets;

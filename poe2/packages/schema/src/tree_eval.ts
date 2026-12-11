@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
 
+export const TREE_OPTIMIZE_METRICS = [
+  "CombinedDPS",
+  "FullDPS",
+  "TotalDPS",
+  "TotalEHP",
+  "Life",
+  "EnergyShield",
+  "Armour",
+  "Evasion",
+  "Spirit",
+  "balanced",
+] as const;
+
+export const TreeOptimizeMetricSchema = z.enum(TREE_OPTIMIZE_METRICS);
+export type TreeOptimizeMetric = z.infer<typeof TreeOptimizeMetricSchema>;
+
 export type EvalNodePathMode = "add" | "remove";
 export type EvalNodePathAllocMode = 0 | 1 | 2;
 

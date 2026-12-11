@@ -155,9 +155,12 @@ local function clone_node_for_eval(nd, alloc_mode)
 end
 
 local function build_proxy_mod_node(spec, idx, mod_lines, alloc_mode)
+	-- Use type = "ProxyJewel" so CalcSetup.lua:193 loads node.modList directly while skipping
+	-- Keystone (185), Time-Lost (204), Titan Hulking Form SmallPassiveSkillEffect (317),
+	-- Notable scaling (324), and Mastery/Notable counters (783/796).
 	local proxy_node = {
 		id = 995000 + idx,
-		type = "Normal",
+		type = "ProxyJewel",
 		name = "ProxyBenchmark_" .. tostring(idx),
 		allocMode = alloc_mode or 0,
 		sd = {},
@@ -203,10 +206,12 @@ local function resolve_candidate_override(spec, mode, node_ids, extra_mod_lines,
 	local remove_nodes = nil
 	local count = 0
 	local unparsed_extra = {}
+	local seen_ids = {}
 
 	for _, raw_id in ipairs(node_ids) do
 		local nid = tonumber(raw_id)
-		if nid then
+		if nid and not seen_ids[nid] then
+			seen_ids[nid] = true
 			local nd = spec.nodes and spec.nodes[nid]
 			if not nd then
 				return nil, "unknown nodeId: " .. tostring(nid), 0, unparsed_extra
@@ -363,7 +368,7 @@ local function handle_eval_node_paths(params)
 		baseStats = base_stats,
 		results = results,
 		evaluatedCount = #results,
-		elapsedMs = now_ms() - t0,
+		elapsedMs = math.max(0, now_ms() - t0),
 	}
 end
 
