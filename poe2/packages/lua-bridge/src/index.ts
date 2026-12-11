@@ -74,6 +74,7 @@ export {
 } from "./tree/graph.js";
 export { readTreeLuaNodes } from "./tree/nodes.js";
 export {
+  detectLatestTreeVersion,
   discoverLatestTreeVersion,
   enumerateJewelSocketsFromLua,
   estimateRespecCost,

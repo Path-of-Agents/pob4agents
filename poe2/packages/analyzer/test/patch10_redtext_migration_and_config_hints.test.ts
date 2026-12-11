@@ -14,6 +14,7 @@ import {
 } from "@pob4agents/schema";
 import { buildPatch10MigrationFindings } from "../src/audit/patch10_migration.js";
 import { detectQualityBreakpoints } from "../src/audit/quality_breakpoints.js";
+import { isPatch10CoreMechanicLine, isPatch10TradeOffLine } from "../src/audit/red_text_patch10.js";
 import { createStatefulMockBridge } from "./mock_bridge.js";
 
 function makeUniqueRedItem(name: string, line: string, slot = "Weapon 1", id = 1) {
@@ -127,6 +128,12 @@ describe("@pob4agents/analyzer — PoE2 1.0 red-text mechanics, migration audits
         );
       }
     }
+
+    // Withdrawn 12/08 Dance with Death Parry rework was removed in 12/11 final 1.0 PN (replaced by Withering Disintegration).
+    assert.equal(isPatch10CoreMechanicLine("Dance with Death"), false);
+    assert.equal(isPatch10CoreMechanicLine("Danced with Death"), false);
+    assert.equal(isPatch10TradeOffLine("Dance with Death"), false);
+    assert.equal(isPatch10TradeOffLine("Danced with Death"), false);
   });
 
   it("classifies 1.0 new keystones, ascendancy reworks, Duelist/Shadow mechanics, and global skill reworks without lifting pure QoL", () => {

@@ -142,6 +142,7 @@
       "glory",
       "totem",
       "ancestral boost",
+      "stout crossbow",
       "战弩",
       "榴弹",
       "旗帜",
@@ -149,7 +150,7 @@
       "先祖加持"
     ],
     "poe1_or_stale_trap": "Telling players to use Chromatic Orbs or Orbs of Fusing on gear to 6-link skills, or assuming 0.5.5 shared Banner limit / 200 Glory, simultaneous Grenade launches, self-paying Totems, or 1-Ancestor Ancestral Boost.",
-    "poe2_live_rule": "Chromatic Orbs and Orbs of Fusing do NOT exist in PoE2. Active Skill Gems inherently hold 2 Support sockets and upgrade via Lesser (->3), Greater (->4), and Perfect (->5 = 6-link) Jeweller's Orbs or Vaal corruption (+1). Patch 1.0.0 skill updates (57 new skills across Duelist/Shadow/Other + Rending Staff Soul Rend, 70 new supports, 12 new Lineage supports; first Trial of the Sekhemas Rattlecage, the Earthbreaker kill drops an Uncut Spirit Gem; Hooded One reshapes craftable gems into uncut gems for Gold): (1) Crossbows/Grenades: inactive ammo skills reload in the background and pay costs on skill use (was reload), each Grenade consumes 1 cooldown use (extra grenades fire as a quick barrage), Poison clouds no longer detonate on Ignited enemies, Rapid Shot no longer overheats, and keystone Trarthan Ingenuity allows Grenade Skills with any Main Hand Martial Weapon (consuming 10 Mana Flask charges); (2) Banners: max 1 per Banner type with NO shared global cap (now baseline; Tactician Whoever Pays Best stores double max Glory), cost 100 Glory (was 200), half Glory/hit, 10s duration, 4.5-6.1m radius (Lv4-20), 50% less Glory vs Unique monsters; (3) Totems/proxies: player pays skill costs, shares skill cooldowns, and Totems can spend player Charges/Infusions; (4) Ancestrally Boosted strikes create 2 Ancestors dealing 50% less damage each, work on channelled Strikes, and cannot use skills with usage conditions (e.g. Glory); (5) Hazards can only trigger while armed, duration only ticks while armed, and end-of-duration triggers obey arming time without resetting duration on rearming.",
+    "poe2_live_rule": "Chromatic Orbs and Orbs of Fusing do NOT exist in PoE2. Active Skill Gems inherently hold 2 Support sockets and upgrade via Lesser (->3), Greater (->4), and Perfect (->5 = 6-link) Jeweller's Orbs or Vaal corruption (+1). Patch 1.0.0 skill updates (57 new skills across Duelist/Shadow/Other + Rending Staff Soul Rend, 70 new supports, 12 new Lineage supports; first Trial of the Sekhemas Rattlecage, the Earthbreaker kill drops an Uncut Spirit Gem; Hooded One reshapes craftable gems into uncut gems for Gold): (1) Crossbows/Grenades: inactive ammo skills reload in the background and pay costs on skill use (was reload), each Grenade consumes 1 cooldown use (extra grenades fire as a quick barrage), Poison clouds no longer detonate on Ignited enemies, Rapid Shot no longer overheats, Stout Crossbow base can no longer be obtained, and keystone Trarthan Ingenuity allows Grenade Skills with any Main Hand Martial Weapon (consuming 10 Mana Flask charges); (2) Banners: max 1 per Banner type with NO shared global cap (now baseline; Tactician Whoever Pays Best stores double max Glory), cost 100 Glory (was 200), half Glory/hit, 10s duration, 4.5-6.1m radius (Lv4-20), 50% less Glory vs Unique monsters; (3) Totems/proxies: player pays skill costs, shares skill cooldowns, and Totems can spend player Charges/Infusions; (4) Ancestrally Boosted strikes create 2 Ancestors dealing 50% less damage each, work on channelled Strikes, and cannot use skills with usage conditions (e.g. Glory); (5) Hazards can only trigger while armed, duration only ticks while armed, and end-of-duration triggers obey arming time without resetting duration on rearming.",
     "formula_expr": "GemSupportSockets in {2, 3, 4, 5}; BannerCost = 100 Glory (1 per type, 10s); AncestralBoost = 2 ancestors * 0.50x dmg",
     "source_ref": "RePoE base_items.min.json[CurrencyAddSkillGemSocket3..5]; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "0.5.5"
@@ -169,11 +170,12 @@
       "non-hit",
       "traps",
       "volatility",
+      "compound fracture",
       "元素穿透",
       "触发辅助"
     ],
     "poe1_or_stale_trap": "Repeating PoE2 0.1.0's obsolete 1-per-character Support rule, recommending supports purged in Patch 1.0.0 (Poison I-III, Bleed I-IV, Cold/Fire/Lightning Penetration, Inexorable Critical I-II, Pinpoint Critical, Volatility, Catharsis), or slotting hit-only supports onto Hollow Form / thrown Traps.",
-    "poe2_live_rule": "Standard Support Gems can be repeated across different skills (max 1 per `gemFamily` inside the same skill group; max 1 copy per character ONLY for `isLineage` Lineage Supports and global-benefit reservation supports). Patch 1.0.0 Support Gem overhaul: (1) Trigger-effect supports that previously dealt only Attack or Spell damage can now support BOTH Spells and Attacks to deal matching damage; (2) Supports no longer assume all attacks hit — non-hitting attacks (currently Hollow Form and throwing a Trap) cannot be supported by hit-requiring supports (which still support socketed/triggered skills); (3) Major support purge: Poison I-III, Bleed I-IV, Armour Break I-III (converted to Break Endurance), Inexorable Critical I-II, Pinpoint Critical, Cold/Fire/Lightning Penetration (converted into Elemental Penetration), Pin II-III, Incision, etc. are no longer obtainable, and Volatility & Catharsis are unobtainable and deleted upon logging in; crafting a higher-tier Support tries to upgrade a socketed copy in place.",
+    "poe2_live_rule": "Standard Support Gems can be repeated across different skills (max 1 per `gemFamily` inside the same skill group; max 1 copy per character ONLY for `isLineage` Lineage Supports and global-benefit reservation supports). Patch 1.0.0 Support Gem overhaul: (1) Trigger-effect supports that previously dealt only Attack or Spell damage can now support BOTH Spells and Attacks to deal matching damage; (2) Supports no longer assume all attacks hit — non-hitting attacks (currently Hollow Form and throwing a Trap) cannot be supported by hit-requiring supports (which still support socketed/triggered skills); (3) Major support purge & renames: Poison I-III, Bleed I-IV, Armour Break I-III (converted to Break Endurance), Inexorable Critical I-II, Pinpoint Critical, Cold/Fire/Lightning Penetration (converted into Elemental Penetration), Pin II-III, Incision, etc. are no longer obtainable, Volatility & Catharsis are unobtainable and deleted upon logging in, and Rupture has been renamed to Compound Fracture; crafting a higher-tier Support tries to upgrade a socketed copy in place.",
     "formula_expr": "StandardSupportMaxPerChar = Unlimited (max 1 per gemFamily/skill); LineageSupportMaxPerChar = 1; ElePen replaces Fire/Cold/Light Pen",
     "source_ref": "PoB2 Classes/SkillsTab.lua:1593 (`isLineage`); Data/Gems.lua (`gemFamily`); PoE2 Patch 0.3.0 & Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
@@ -388,7 +390,7 @@
       "energy shield"
     ],
     "poe1_or_stale_trap": "Worrying that Bleeding will instantly kill a 1-Life CI character because Bleeding bypasses Energy Shield in PoE2, or forgetting CI grants Bleed immunity.",
-    "poe2_live_rule": "In PoE2, Chaos Inoculation sets Maximum Life to 1 and grants complete Immunity to BOTH Chaos Damage AND Bleeding! Patch 1.0.0 also added two Witch/Sorceress-side keystones affecting ES/Chaos builds: (1) Withering Disintegration (NE) — Withered you inflict also increases Chaos Hit Damage Taken, and You deal no Damage over Time; (2) Indomitable Will (NW) — Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead.",
+    "poe2_live_rule": "In PoE2, Chaos Inoculation sets Maximum Life to 1 and grants complete Immunity to BOTH Chaos Damage AND Bleeding! Patch 1.0.0 also added two Witch/Sorceress-side keystones affecting ES/Chaos builds: (1) Withering Disintegration (NE) — Withered you inflict also increases Chaos Hit Damage Taken, and You deal no Damage over Time (removed Dance with Death is replaced by Withering Disintegration on existing items); (2) Indomitable Will (NW) — Modifiers which add a percentage of maximum Energy Shield to your Stun or Ailment Threshold add a percentage of maximum Mana to your Stun or Ailment Threshold instead.",
     "formula_expr": "MaxLife = 1; ChaosImmune = true; BleedImmune = true",
     "source_ref": "RePoE keywords.min.json[ChaosInoculation]; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
@@ -457,8 +459,8 @@
     "poe1_or_stale_trap": "Recommending Glancing Blows to shield builds to 'double Block chance at 65% blocked damage taken' (the PoE1 keystone).",
     "poe2_live_rule": "In PoE2, Glancing Blows has NOTHING to do with Block! Its exact effect is: 'Chance to Evade is Unlucky; Chance to Deflect is Lucky'.",
     "formula_expr": "P_evade_eff = p_ev^2; P_deflect_eff = 1 - (1 - p_def)^2",
-    "source_ref": "RePoE keywords.min.json[GlancingBlows] & PoB2 CalcDefence.lua",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[GlancingBlows] & PoB2 CalcDefence.lua; PoB2 TreeData/1_0/tree.lua (tree_1_0.lua.gz)",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "keystone_avatar_of_fire",
@@ -473,8 +475,8 @@
     "poe1_or_stale_trap": "Using PoE1's '50% of Physical, Cold and Lightning Converted to Fire'.",
     "poe2_live_rule": "In PoE2, Avatar of Fire converts 75% of ALL Damage to Fire Damage and stipulates 'Deal no Non-Fire Damage'.",
     "formula_expr": "GlobalConvertToFire += 75%; NonFireDamage = 0",
-    "source_ref": "RePoE keywords.min.json[AvatarOfFire]",
-    "patch_verified": "0.5.5"
+    "source_ref": "RePoE keywords.min.json[AvatarOfFire]; PoB2 TreeData/1_0/tree.lua (tree_1_0.lua.gz)",
+    "patch_verified": "1.0.0"
   },
   {
     "slug": "ignite_flammability_system",
@@ -528,7 +530,7 @@
       "bleeding"
     ],
     "poe1_or_stale_trap": "Treating Stun as a single mechanic or assuming Moving always causes Bleeding targets to take 3x damage without Aggravation.",
-    "poe2_live_rule": "PoE2 has TWO stun mechanics: (1) Light Stun (0.5s interrupt; <15% chance treated as 0%; each recent stun within 4s raises player Light Stun threshold by +50% more) and (2) Heavy Stun (3.0s incapacitation when the Heavy Stun poise bar fills; players cannot be Heavy Stunned except during Raise Shield, Parry, Sprint, or Mounted combat). Player Physical damage and Melee damage each grant 50% MORE Stun chance/buildup multiplicatively (2.25x combined). Patch 1.0.0 updates: reworked Unwavering Stance grants Light Stun immunity and converts Sprint hits into 35% Heavy Stun buildup (halving Sprint bonus); reworked Dance with Death (moved to Duelist area) makes Parry hits Heavy Stun unless you have Danced with Death while Parry hits taken Heavy Stun you unless started within 0.5s (+20% Heavy Stun buildup on use); Indomitable Will converts % Max ES stun/ailment threshold mods to % Max Mana; Jagged Ground has a 4s base duration and 40% default enemy movement speed slow.",
+    "poe2_live_rule": "PoE2 has TWO stun mechanics: (1) Light Stun (0.5s interrupt; <15% chance treated as 0%; each recent stun within 4s raises player Light Stun threshold by +50% more) and (2) Heavy Stun (3.0s incapacitation when the Heavy Stun poise bar fills; players cannot be Heavy Stunned except during Raise Shield, Parry, Sprint, or Mounted combat). Player Physical damage and Melee damage each grant 50% MORE Stun chance/buildup multiplicatively (2.25x combined). Patch 1.0.0 updates: reworked Unwavering Stance grants Light Stun immunity and converts Sprint hits into 35% Heavy Stun buildup (halving Sprint bonus); Dance with Death keystone has been removed (existing items with this keystone stat receive Withering Disintegration instead); Indomitable Will converts % Max ES stun/ailment threshold mods to % Max Mana; Jagged Ground has a 4s base duration and 40% default enemy movement speed slow.",
     "formula_expr": "PhysMeleeStunMult = 1.50 * 1.50 = 2.25x; LightStunFloor = 15%; JaggedGround = 4s / -40% MS",
     "source_ref": "RePoE keywords.min.json[Stun, HeavyStunPlayer] & PoB2 Data/Misc.lua; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
@@ -649,14 +651,16 @@
       "wand",
       "staff",
       "focus",
+      "sceptre",
+      "sunsplinter",
       "spell gems",
       "spell damage",
       "more damage",
       "prefix"
     ],
-    "poe1_or_stale_trap": "Either telling players 'In PoE2 Tier 1 is the worst tier and Tier 10 is the best' (stale 0.1.0 rule), reading RePoE/PoB2 mod ID 'Strength1' as 'Tier 1', or assuming Wand/Staff/Focus +Level of Spell Gems are still Suffixes (+4/+6/+2) or that Spell damage prefixes are still '% increased' in Patch 1.0.0.",
-    "poe2_live_rule": "Patch 0.2.1 reversed in-game item modifier tier numbering so Tier 1 (T1) is ALWAYS the strongest/highest tier on that base, while internal .datc64/RePoE/PoB2 IDs still number 1 as ilvl 1 (display_tier = total_family_tiers_on_base - zero_based_asc_index). Patch 1.0.0 major caster & T1 affix shifts: (1) +Level of Spell Gems on Staves/Wands/Foci were lowered AND moved from Suffixes to Prefixes — Staff up to +4 all Spell Gems (was +6) / +5 specific tag (was +7), Wand up to +3 all (was +4) / +4 specific tag (was +5), Focus +1 all (was up to +2); (2) Prefixes on Staves/Wands/Foci granting '% increased Spell damage' or '% increased [type] damage' were changed to grant '% more' damage of that type instead (exact values not finalised in 1.0.0 notes; additional Suffix mods also added); (3) Major T1 roll changes: Body Armour Life +225-250 (was +200-214), Amulet Spell Damage 39-45% (was 27-30%), Ring Ele/Chaos Damage 35-40% (was 27-30%), Cast Speed lowered (Jewellery 21-24%, Wands/Foci 28-30%, Staves 43-48%).",
-    "formula_expr": "DisplayTier = TotalTiersInFamilyOnBase - AscIndex0 (1 = Best); 1.0.0 +SpellGems = Prefix (Staff +4/+5, Wand +3/+4, Focus +1); CasterDmgPrefix = MORE",
+    "poe1_or_stale_trap": "Either telling players 'In PoE2 Tier 1 is the worst tier and Tier 10 is the best' (stale 0.1.0 rule), reading RePoE/PoB2 mod ID 'Strength1' as 'Tier 1', quoting the withdrawn pre-release Wand/Staff +Spell Gem prefix draft, assuming Focus +1 all Spell Gems / Sceptre Minion Gem levels are still Suffixes, or treating Wand/Staff/Focus Spell damage prefixes as '% increased' in Patch 1.0.0.",
+    "poe2_live_rule": "Patch 0.2.1 reversed in-game item modifier tier numbering so Tier 1 (T1) is ALWAYS the strongest/highest tier on that base, while internal .datc64/RePoE/PoB2 IDs still number 1 as ilvl 1 (display_tier = total_family_tiers_on_base - zero_based_asc_index). Patch 1.0.0 major caster & T1 affix shifts: (1) Caster gem-level prefix moves (final 1.0.0): Focus modifiers now grant +1 to all Spell Gems (was up to +2) as a Prefix instead of Suffix; Foci 'Of Amanamu' desecrated suffix (+1-2 Minion Skills) was replaced with an Amanamu's prefix granting +1 all Minion Skills; Sceptre Minion Gem level modifiers moved from Suffixes to Prefixes (the earlier draft moving Wand/Staff +Spell Gems to Prefixes was removed from final 1.0.0 notes; unique Sunsplinter now grants +2/+1/+1 to Fire/Cold/Lightning skills at random, previously +3/+2/+1); (2) Staves/Wands/Foci prefixes granting increased Spell or typed Damage now grant '% more' damage instead — Wands pure 20-23%..52-57% (Apprentice's..Runic) & hybrid 9-10%..25-28% + 17-20..42-45 Mana (Caster's..Lich's), Staves pure 32-37%..88-99% & hybrid 11-14%..35-40% + 34-40..83-90 Mana, Foci 10-12%..20-21% (Apprentice's..Occultist's); new Caster Suffixes added on Wands/Staves (of Affliction/Torment 13-18%/19-25% Curse Effect, of Rot/Putrification 31-37%/41-57% Decay Inflicted, of Splintering/Abundance 10-15%/16-20% chance for Spell Skills to fire 2 additional Projectiles, of Collecting/Hoarding +1/+2 max Elemental Infusions, of Decline/the Storms 25-40%/41-55% Exposure Effect, of Turmoil/Entropy 19-29%/31-37% Withered Magnitude, of Power 30-50% chance for an additional Power Charge) and Sceptres (of Manipulation/the Master 20-35%/36-50% Surpassing Chance for a Puppet Master stack on Command Skill); (3) Major T1 roll changes: Body Armour Life +225-250 (was +200-214), Amulet Spell Damage 39-45% (was 27-30%), Ring Ele/Chaos Damage 35-40% (was 27-30%), Cast Speed lowered (Jewellery 21-24%, Wands/Foci 28-30%, Staves 43-48%).",
+    "formula_expr": "DisplayTier = TotalTiersInFamilyOnBase - AscIndex0 (1 = Best); 1.0.0 Focus +1 Spell / Amanamu's +1 Minion & Sceptre +Minion = Prefix; CasterDmgPrefix = MORE (Wand 20-57%, Staff 32-99%, Focus 10-21%)",
     "source_ref": "PoE2 Patch 0.2.1 Notes & RePoE mods_by_base.min.json; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
   },
@@ -784,7 +788,7 @@
       "omen of light"
     ],
     "poe1_or_stale_trap": "Confusing Desecration with PoE1 Aisling/Veiled Chaos Orbs, trying to use Gnawed Bones on ilvl 82 endgame bases, or thinking an item can hold multiple Desecrated mods naturally.",
-    "poe2_live_rule": "Abyssal Bones Desecrate a Rare item by slot: Jawbones (Weapon/Quiver), Ribs (Armour), Collarbones (Amulets/Rings/Belts). Bone tiers: Gnawed (ilvl <= 64 ONLY), Preserved (any ilvl, floor=1), Ancient (any ilvl, minimum modifier level = 40!). If 6 mods are full, Desecration removes 1 random mod first; items with a Desecrated mod cannot be Desecrated again (unless removed via Annul + Omen of Light, which removes Desecrated mods with 100% certainty!). Unveiling at the Well of Souls presents 3 choices without replacement (rerollable once via Omen of Abyssal Echoes); Omen of the Liege / Blackblooded / Sovereign guarantees Amanamu / Kurgal / Ulaman faction mods. Patch 1.0.0 updates: Desecrated Modifiers now explicitly state they CANNOT be Fractured; Bleeding chance and Incision on Hit with Attacks can no longer roll as Desecrated outcomes; Desecrated Wand Prefix 27-38% Bleeding magnitude was replaced with 74-89% increased Damage Over Time.",
+    "poe2_live_rule": "Abyssal Bones Desecrate a Rare item by slot: Jawbones (Weapon/Quiver), Ribs (Armour), Collarbones (Amulets/Rings/Belts). Bone tiers: Gnawed (ilvl <= 64 ONLY), Preserved (any ilvl, floor=1), Ancient (any ilvl, minimum modifier level = 40!). If 6 mods are full, Desecration removes 1 random mod first; items with a Desecrated mod cannot be Desecrated again (unless removed via Annul + Omen of Light, which removes Desecrated mods with 100% certainty!). Unveiling at the Well of Souls presents 3 choices without replacement (rerollable once via Omen of Abyssal Echoes); Omen of the Liege / Blackblooded / Sovereign guarantees Amanamu / Kurgal / Ulaman faction mods. Patch 1.0.0 updates: Desecrated Modifiers now explicitly state they CANNOT be Fractured; Foci 'Of Amanamu' desecrated suffix (+1-2 all Minion Skills) was replaced by an Amanamu's prefix granting +1 all Minion Skills; Bleeding chance and Incision on Hit with Attacks can no longer roll as Desecrated outcomes; Desecrated Wand Prefix 27-38% Bleeding magnitude was replaced with 74-89% increased Damage Over Time.",
     "formula_expr": "HitProb_Well = 1 - P(3 misses w/o replacement); w/ Echoes = 1 - (1 - HitProb_Well)^2; DesecratedFracturable = FALSE",
     "source_ref": "RePoE keywords.min.json[Abyssalify] & base_items.min.json[AbyssalBenchTicket*, Omen*]; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
@@ -856,10 +860,11 @@
       "bonded",
       "shaman",
       "rune of liberation",
+      "legacy of lifesprig",
       "解放符文"
     ],
     "poe1_or_stale_trap": "Warning players that socketed Runes are permanent forever (stale 0.1 trap), assuming Bonded mods only work on Shaman, OR assuming Body Armour Fox Idol still activates its OWN Bonded modifier (nerfed in Patch 1.0!).",
-    "poe2_live_rule": "Standard Augments (Runes, Soul Cores, Azmeri Idols, Ancient Augments — max 1 Ancient equipped) CANNOT be retrieved, but CAN be overwritten by socketing a new Augment (only 'Socket-bound' Augments such as Atziri's Soul Cores, Astrid's Creativity Rune, and 1.0.0 Aldur's Legacy Runes cannot be replaced). Secondary 'Bonded' modifiers are globally activated by Druid Shaman's 'Wisdom of the Maji'. Patch 1.0.0 Fox Idol & Rune updates: (1) Fox Idol NO LONGER grants the benefits of its own Bonded Modifier when socketed into Body Armour (it still activates Bonded modifiers of OTHER Idols socketed in that same Body Armour, not non-Idol Runes/Soul Cores or other slots); (2) Rune of Acrobatics renamed to Rune of Liberation (+1 Charm Slot when socketed into a Weapon); (3) Aldur's Legacy adds 7 new Runes, Legacy Runes are now Socket-Bound (no longer socketable in Martial Artist Runic Meridian Tattoos; /reclaimsocketboundtattooedrunes) and cannot be socketed into the same Unique item they came from; Legacy of Kingsguard disabled; Vision Runes unobtainable; Soul Core of Quipolatl Limited to 1; new Soul Core of Vizoma added.",
+    "poe2_live_rule": "Standard Augments (Runes, Soul Cores, Azmeri Idols, Ancient Augments — max 1 Ancient equipped) CANNOT be retrieved, but CAN be overwritten by socketing a new Augment (only 'Socket-bound' Augments such as Atziri's Soul Cores, Astrid's Creativity Rune, and 1.0.0 Aldur's Legacy Runes cannot be replaced). Secondary 'Bonded' modifiers are globally activated by Druid Shaman's 'Wisdom of the Maji'. Patch 1.0.0 Fox Idol & Rune updates: (1) Fox Idol NO LONGER grants the benefits of its own Bonded Modifier when socketed into Body Armour (it still activates Bonded modifiers of OTHER Idols socketed in that same Body Armour, not non-Idol Runes/Soul Cores or other slots); (2) Rune of Acrobatics renamed to Rune of Liberation (+1 Charm Slot when socketed into a Weapon); (3) Aldur's Legacy adds 7 new Runes, Legacy Runes are now Socket-Bound (no longer socketable in Martial Artist Runic Meridian Tattoos; /reclaimsocketboundtattooedrunes) and cannot be socketed into the same Unique item they came from; Legacy of Lifesprig Rune now grants 'After spending 200 Mana your next plant skill will be Overgrown' (previously +2 to Level of all Spell Skills); Legacy of Kingsguard disabled; Vision Runes unobtainable; Soul Core of Quipolatl Limited to 1; new Soul Core of Vizoma added.",
     "formula_expr": "StandardAugmentOverwrite = Allowed; SocketBoundOverwrite = Forbidden; BondedActive = ShamanWisdomOfTheMaji || (Slot == BodyArmour && HasFoxIdol && SocketableType == Idol && Self != FoxIdol)",
     "source_ref": "RePoE keywords.min.json[Augment, SocketBound, Ancient, ShamanOnlyMods], augments.min.json, ModRunes.lua[Fox Idol]; PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
@@ -992,9 +997,9 @@
       "oracle"
     ],
     "poe1_or_stale_trap": "Saying Duelist and Shadow are still unreleased (stale 0.5.5 rule), recommending unreleased Marauder/Templar/Scion, or quoting pre-1.0.0 Witch Hunter/Tactician/Infernalist/Blood Mage/Acolyte of Chayula/Oracle ascendancy numbers.",
-    "poe2_live_rule": "Patch 1.0.0 expands PoE2 from 8 to 10 playable classes (27 Ascendancies): Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid, PLUS The Duelist (The Knight / The Master at Arms) and The Shadow (The Assassin / The Infiltrator) — integer classIds pending TreeData/1_0 unpack (0.5.5 engine still has 8 classes). Marauder, Templar, and Scion remain unreleased. Patch 1.0.0 Ascendancy highlights: Witch Hunter Sorcery Ward cap 32,000 -> 5,000; Tactician no Banner limit is now baseline & Whoever Pays Best stores double max Glory; Infernalist Pyromantic Pact reworked, Loyal Hellhound no longer a Companion + Command skill, new Loyal Pack / Vassal of K'Tash / 3-choice Infernal Covenant (Beidat/Ghorr/K'Tash), Beidat's Gaze/Hand/Will reserve 33% Max Life (was 25%), Altered Flesh 15% Phys taken as Fire (was 20% Chaos), Bringer of Flame/Grinning Immolation/Seething Body removed; Blood Mage new Dominion of Blood (Dominate), reworked Blood Barbs (Exsanguinate) & Sanguine Tides (Blood Reservoir, requires Vitality Siphon), Gore Spike removed; Acolyte of Chayula new Order of the Keepers & Shared Teachings, Unravelling requires Waking Dream & 4-choice, Chayula's Gift +20% Phys taken as Chaos, Inner Turmoil removed; Oracle Forced Outcome 50% less Crit Damage Bonus per missed crit (was 30%) & Harmony Within +50% Totem cost efficiency; Warbringer Turtle Charm 15% blocked damage taken (was 20%) & Wooden Wall 30% from Totem (was 20%); Pathfinder Running Assault 40% less move penalty & Sustainable Practices 60% Evasion -> Ele DR; Invoker I am the Blizzard/Thunder 15% extra & Unbound Avatar 50% more Ele damage.",
-    "formula_expr": "LiveClasses_1_0 = 10 classes / 27 ascendancies (+The Duelist: The Knight / The Master at Arms; +The Shadow: The Assassin / The Infiltrator); Engine_0_5_5 = 8 classes until TreeData/1_0",
-    "source_ref": "PoB2 TreeData/0_5/tree.lua; PoE2 Patch 1.0.0 Notes",
+    "poe2_live_rule": "Patch 1.0.0 expands PoE2 from 8 to 10 playable classes (27 Ascendancies): Warrior, Ranger, Huntress, Mercenary, Sorceress, Witch, Monk, Druid, PLUS The Duelist (classId=3: The Master at Arms ascendClassId=1 / The Knight ascendClassId=2) and The Shadow (classId=4: The Assassin ascendClassId=1 / The Infiltrator ascendClassId=2), verified from TreeData/1_0/tree.lua (0.5.5 native engine has 8 classes). Marauder, Templar, and Scion remain unreleased. Patch 1.0.0 Ascendancy highlights: Witch Hunter Sorcery Ward cap 32,000 -> 5,000; Tactician no Banner limit is now baseline & Whoever Pays Best stores double max Glory; Infernalist Pyromantic Pact reworked, Loyal Hellhound no longer a Companion + Command skill, new Loyal Pack / Vassal of K'Tash / 3-choice Infernal Covenant (Beidat/Ghorr/K'Tash), Beidat's Gaze/Hand/Will reserve 33% Max Life (was 25%), Altered Flesh 15% Phys taken as Fire (was 20% Chaos), Bringer of Flame/Grinning Immolation/Seething Body removed; Blood Mage new Dominion of Blood (Dominate), reworked Blood Barbs (Exsanguinate) & Sanguine Tides (Blood Reservoir, requires Vitality Siphon), Gore Spike removed; Acolyte of Chayula new Order of the Keepers & Shared Teachings, Unravelling requires Waking Dream & 4-choice, Chayula's Gift +20% Phys taken as Chaos, Inner Turmoil removed; Oracle Forced Outcome 50% less Crit Damage Bonus per missed crit (was 30%) & Harmony Within +50% Totem cost efficiency; Warbringer Turtle Charm 15% blocked damage taken (was 20%) & Wooden Wall 30% from Totem (was 20%); Pathfinder Running Assault 40% less move penalty & Sustainable Practices 60% Evasion -> Ele DR; Invoker I am the Blizzard/Thunder 15% extra & Unbound Avatar 50% more Ele damage.",
+    "formula_expr": "LiveClasses_1_0 = 10 classes / 27 ascendancies (Duelist classId=3 [Master at Arms=1, Knight=2]; Shadow classId=4 [Assassin=1, Infiltrator=2]); Engine_0_5_5 = 8 classes",
+    "source_ref": "PoB2 TreeData/0_5/tree.lua & TreeData/1_0/tree.lua (tree_1_0.lua.gz); PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
   },
   {
@@ -1068,11 +1073,12 @@
       "overcap",
       "curse",
       "exposure",
+      "original sin",
       "抗性",
       "配满"
     ],
     "poe1_or_stale_trap": "Forcing Fire/Cold/Lightning resistances to be numerically equal (\"balancing/配平\"), trimming healthy overcap, or quoting pre-1.0.0 -20% Exposure.",
-    "poe2_live_rule": "Target each resistance to reach its maximum cap (`Res >= MaxRes`, after `-60%` endgame campaign resistancePenalty) and keep an Overcap Buffer (`+15%` to `+30%`) when feasible to absorb Elemental Weakness curses, Exposure, and minus-resistance Waystones. Patch 1.0.0: Exposure now applies -30% to Elemental Resistances if not otherwise specified (previously -20%), making overcap buffers even more valuable. Never seek equal numerical values across Fire/Cold/Lightning or penalize healthy overcap.",
+    "poe2_live_rule": "Target each resistance to reach its maximum cap (`Res >= MaxRes`, after `-60%` endgame campaign resistancePenalty) and keep an Overcap Buffer (`+15%` to `+30%`) when feasible to absorb Elemental Weakness curses, Exposure, and minus-resistance Waystones. Patch 1.0.0: Exposure now applies -30% to Elemental Resistances if not otherwise specified (previously -20%), making overcap buffers even more valuable; unique Original Sin now sets Chaos Resistance of Enemies in your Presence to 0 (existing items unaffected). Never seek equal numerical values across Fire/Cold/Lightning or penalize healthy overcap.",
     "formula_expr": "Target: Res_i >= MaxRes_i (+ OvercapBuffer); 1.0.0 Exposure = -30% Elemental Res (was -20%)",
     "source_ref": "PoB2 Modules/CalcDefence.lua:2360-2410; Modules/ConfigOptions.lua (`resistancePenalty`); PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0"
@@ -1221,12 +1227,9 @@
       "武器大師",
       "骑士",
       "騎士",
-      "ascendancy",
-      "1.0.0",
       "thrown weapon",
       "投掷武器",
       "manifold master",
-      "weapon set",
       "weapon mastery",
       "武器专精",
       "warband",
@@ -1246,13 +1249,10 @@
       "valour",
       "荣耀值",
       "righteous bastion",
-      "guard",
       "护卫",
-      "glory",
       "bannerlord",
       "lead the crusade",
-      "oathsworn",
-      "unsimulated"
+      "oathsworn"
     ],
     "poe1_or_stale_trap": "Treating Duelist as unreleased (0.5.5), assuming Master at Arms can combine multiple Warband branches or that the pob2 1.0 transitional overlay already simulates 3rd Weapon Set free Weapon Masteries, 30% thrown-weapon added damage, Valour/Honourbound, or Guard-on-Block/Mana-Flask.",
     "poe2_live_rule": "Patch 1.0.0 adds The Duelist (classId=3, Str 11/Dex 11/Int 7) with two Ascendancies verified from GGG TreeData/1_0/tree.lua: (1) Master at Arms (武器大师, ascendClassId=1): Lessons in War locks the character into 1 of 3 Warband branches via unlockConstraint — Redblade (Forge of the Molten One; Molten Offering adds Fire Attack damage equal to 30% of thrown weapon's Fire damage; Heat Mirage echoes Strikes via Forged Mirage; Forged in Pain; From the Ashes 1.5m/0.5s Ignite spread), Mutewind (Tempest of the Snowy Peaks; Mountain's Favour 30% thrown Cold damage; Avalanche triggers Icy Slam; Myriad Flurry 3 Tempests with 40% less Durability that stop copying Projectiles; One with Winter lets Freeze be Consumed +1 times), or Brinerot (Conduit of the Stormy Seas; Tsoatha's Blessing 30% thrown Lightning damage; Deadly Current +1 Brinerot Arc Chain & 2 Conduits; Lightning Strikes; The Storm Lord Electrocution-to-Shock). Manifold Master grants a 3rd Weapon Set (+1 Weapon Set, 1 free Weapon Mastery per Weapon Set across 7 Weapon Mastery notables: Malice/Conviction/Consideration/Bombardment/Ruin/Determination/Pinpoint, 20% reduced Martial Weapon attribute requirements, 6 Weapon Set points). Traditions of Combat offers a 3-choice culture (Maraketh Artefacts: Cold Hits contribute to Flammability & Ignite + Sand Disks Wind Blade + 15% Str; Karui Artefacts: +200 max Life, Attacks gain added Physical equal to 15% of Life Cost, Mana Flask grants Guard equal to 100% recovery for 4s; Vaal Artefacts: 10% Aggravate Bleeding, 30% reduced Martial Weapon attribute requirements, Fire+Phys Life Leech). Formative Years & Defensive Styles each offer 3-choice variants (incl. preventing 0.5% Life Loss from Hits per Rage up to 50% delayed over 4s with 30% less Rage effects; Life Leech overflow; or Deflect + Frenzy). (2) Knight (骑士, ascendClassId=2): Honourbound grants 4 Valour every 2s with a Rare/Unique in Presence, 4 Valour per 10 Glory consumed, and Honourbound Blade; Oathsworn grants a 20s non-damaging Shrine buff on becoming Honourbound; Righteous Bastion grants 4s Guard equal to 25% of Damage Blocked; Lead the Crusade generates 3 Glory/2s for Glory skills plus a Boss-vs-Surrounded 15% more/less variant; Bannerlord selects 1 of 5 Standards (Maraketh/Karui/Vaal/Ezomyte/Kalguuran); Glorious Entrance (Liberator's Chariot) and Esteemed Mentor (Summon Squire) grant signature skills. pob2 1.0 transitional overlay boundary: tree_1_0.lua.gz loads classId=3 topology, but upstream PoB2 v0.23.1 does NOT yet simulate isMultipleChoiceVariant selections, unlockConstraint-gated Warband child nodes, 3rd Weapon Set / free Weapon Masteries, thrown-weapon 30% added damage, Valour/Honourbound, Guard conversions, or newly granted 1.0 active skills (un-unpacked gem base numbers are unmodeled and surface via red-text triage).",
@@ -1275,18 +1275,14 @@
       "刺客",
       "潜行者",
       "潛行者",
-      "ascendancy",
-      "1.0.0",
       "lethal venom",
       "necrotic poison",
       "坏死中毒",
-      "poison",
       "reaper's touch",
       "soul collector",
       "killstreak",
       "连杀",
       "dark fortune",
-      "darkness",
       "shadowcloak",
       "暗影披风",
       "prospero's blade",
@@ -1294,14 +1290,12 @@
       "soul contracts",
       "bloodstalker",
       "into the shadows",
-      "stealth",
       "runic ward",
       "符文结界",
       "cadigan's forge",
       "perfect crime",
       "scapegoat",
       "替死暗影",
-      "shade",
       "maligaro's workshop",
       "spectral impale",
       "neurotoxin",
@@ -1313,8 +1307,7 @@
       "the grand heist",
       "maligaro's perfection",
       "stolen sight",
-      "expert planning",
-      "unsimulated"
+      "expert planning"
     ],
     "poe1_or_stale_trap": "Treating Shadow as unreleased (0.5.5), stacking regular Poison on Lethal Venom without accounting for its single non-Necrotic stack cap and 50% 16s Necrotic re-infliction, confusing Infiltrator's Runic Ward with Witchhunter Sorcery Ward, or assuming the pob2 1.0 transitional overlay simulates Shade Life split, Neurotoxin, or Prospero's Coins.",
     "poe2_live_rule": "Patch 1.0.0 adds The Shadow (classId=4, Str 7/Dex 11/Int 11) with two Ascendancies verified from GGG TreeData/1_0/tree.lua: (1) Assassin (刺客, ascendClassId=1): Lethal Venom makes Poisons deal damage 30% faster, prevents inflicting non-Necrotic Poison on targets already affected by non-Necrotic Poison, and gives expiring non-Necrotic Poison a 50% chance to re-inflict as Necrotic Poison with an unscalable 16s duration; Reaper's Touch grants 15% more Damage vs Rare/Unique enemies plus 1 Reaper's Touch per Power of slain Rare/Unique enemies; Soul Collector grants 1 Killstreak per Power of slain enemies; Dark Fortune regenerates 3 Darkness/s and makes Darkness Remnants grant 5 Shadowcloak (small node scales Darkness consumption by +8%); Prospero's Blade unlocks Soul Contracts and Unique Boss Prospero's Coins (up to 2 equipped); First Blood (Bloodstalker), Marked for Death (Assassin's Mark), and Into the Shadows (plus 2-choice Stealth Deflect variants: Deflected Hits do not break Stealth OR Deflect all Hits while in Stealth) complete the kit. (2) Infiltrator (潜行者, ascendClassId=2): Target: Cadigan's Forge grants +1 max Runic Ward per 5 Armour & Evasion and +2 max Runic Ward per 5 Energy Shield on Equipped Body Armour, gives the chosen Runeforging skill (Leylines / Remnants of Kalguur / Conductive Runes / Fragments Of The Past) 100% increased Runic Ward Cost Efficiency with no Reservation (small nodes add +5% max Runic Ward each); Perfect Crime redirects 20% of Damage from Hits to your nearest Shade's Life before you and grants Scapegoat (small node: +20% Shade max Life); Target: Maligaro's Workshop makes Impales Spectral and makes Chaos area damage from Extracting Impales inflict Neurotoxin; Target: The Lord's Labyrinth grants Dart Traps and triggers them when Hazards detonate; The Grand Heist chooses 1 of 3 heist rewards (Maligaro's Perfection item / Izaro's Prototype / Cadigan's Masterwork); Leave No Trace turns Non-Persistent Area Fire Skills into Detonators and gives Skills detonated by Detonators 20% more Damage; Stolen Sight reduces Blinded enemies' Crit Chance by 30% and grants Stolen Sight while a Blinded enemy is in Presence; Expert Planning grants +1 Cooldown Use to Non-Instant Cooldown Skills and 30% increased Cooldown Recovery Rate. pob2 1.0 transitional overlay boundary: tree_1_0.lua.gz loads classId=4 topology, but upstream PoB2 v0.23.1 does NOT yet simulate Necrotic Poison re-infliction, Reaper's Touch/Killstreak/Shadowcloak/Darkness regen, Prospero's Coins, Cadigan's Forge Body Armour Runic Ward conversion, Perfect Crime Shade Life split, Spectral Impale/Neurotoxin, Detonators +20% more damage, +1 Cooldown Use, isMultipleChoiceVariant selections, or granted 1.0 skills/items (un-unpacked gem/item base numbers are unmodeled and surface via red-text triage).",

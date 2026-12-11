@@ -15,7 +15,12 @@ import {
   parseTreeVersionTuple,
   type VerifiedFactCardEntry,
 } from "@pob4agents/core";
-import { findTreeLua, parseClassSpecsFromLua, resolveGameDir } from "@pob4agents/lua-bridge";
+import {
+  detectLatestTreeVersion,
+  findTreeLua,
+  parseClassSpecsFromLua,
+  resolveGameDir,
+} from "@pob4agents/lua-bridge";
 import { type GroundRiskOverrideHook, getGround10RiskMeta } from "./ground_risk_1_0.js";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
 
@@ -33,7 +38,6 @@ interface EngineTreeLookupOptions {
   readonly assetsDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
-  readonly materializeOverlay?: boolean | undefined;
 }
 
 interface TreeClassCountSnapshot {
@@ -62,13 +66,13 @@ function detectEnginePatchFromDir(
   try {
     const findOpts =
       allowOverlay === false ? { ...treeOptions, allowOverlay: false as const } : treeOptions;
-    const foundTree = findTreeLua(engineDir, undefined, findOpts);
-    if (foundTree !== null) {
-      const tuple = parseTreeVersionTuple(foundTree.version);
+    const detectedVersion = detectLatestTreeVersion(engineDir, findOpts);
+    if (detectedVersion !== null) {
+      const tuple = parseTreeVersionTuple(detectedVersion);
       if (tuple !== null) {
         return `${tuple[0]}.${tuple[1]}`;
       }
-      return foundTree.version;
+      return detectedVersion;
     }
     const gameDir = resolveGameDir(engineDir);
     const manifestPath = path.join(gameDir, "manifest.xml");
@@ -107,8 +111,9 @@ function inspectTreeLuaClassCounts(treeLuaText: string): TreeClassCountSnapshot 
 }
 
 /**
- * Best-effort, daemon-free detection of the installed PoE2 engine patch from `TreeData/<ver>`
- * (e.g. `0_5` -> `0.5`, `1_0` -> `1.0`) or `manifest.xml`.
+ * Best-effort, read-only, daemon-free detection of the installed PoE2 engine patch from
+ * `TreeData/<ver>` (including the 1.0 overlay when active, e.g. `0_5` -> `0.5`, `1_0` -> `1.0`)
+ * or `manifest.xml`. Never materializes overlay cache files to disk.
  */
 export function detectInstalledEnginePatch(
   engineDir?: string | undefined,
@@ -116,10 +121,48 @@ export function detectInstalledEnginePatch(
     readonly assetsDir?: string | undefined;
     readonly runtimeDir?: string | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
-    readonly materializeOverlay?: boolean | undefined;
   },
 ): string | null {
   return detectEnginePatchFromDir(engineDir, undefined, options);
+}
+
+/**
+ * Package-internal read-only detection of the native engine data patch (`allowOverlay: false`),
+ * ignoring the 1.0 passive-tree overlay so transitional 0.5.5 data cards stay aligned.
+ */
+export function detectNativeEngineDataPatch(
+  engineDir?: string | undefined,
+  options?: EngineTreeLookupOptions | undefined,
+): string | null {
+  return detectEnginePatchFromDir(engineDir, false, options);
+}
+
+/**
+ * Shared 1.0 transition risk patch resolver for both `verifyGroundFactCards` and plain
+ * `groundQuery` / `groundBatchQuery`.
+ *
+ * Explicit `--patch` / `activeEnginePatch` overrides always win. During the transitional
+ * 0.5.5 engine + 1.0 passive-tree overlay window, tree-defined `keystone` cards evaluate
+ * against the active tree patch (`activeEnginePatch`), while native engine/crafting/atlas
+ * data cards evaluate against `nativeEngineDataPatch` (falling back to `activeEnginePatch`)
+ * so plain `pob2 ground` and `pob2 ground --verify` report identical `[待复核]` status.
+ */
+export function resolveCardRiskPatch(
+  card: Pick<FactCard, "category">,
+  activeEnginePatch: string | null | undefined,
+  nativeEngineDataPatch: string | null | undefined,
+  explicitEnginePatch: string | null | undefined,
+): string | null {
+  const explicit = normalizePatchArg(explicitEnginePatch);
+  if (explicit !== null) {
+    return explicit;
+  }
+  const active = normalizePatchArg(activeEnginePatch);
+  const native = normalizePatchArg(nativeEngineDataPatch);
+  if (card.category === "keystone") {
+    return active ?? native;
+  }
+  return native ?? active;
 }
 
 function extractLuaNumericConstant(source: string, key: string): number | null {
@@ -331,7 +374,6 @@ export async function verifyGroundFactCards(
     detectEnginePatchFromDir(effectiveEngineDir, undefined, treeLookupOptions);
   const nativeEngineDataPatch =
     explicitEnginePatch ?? detectEnginePatchFromDir(effectiveEngineDir, false, treeLookupOptions);
-  const riskPatch = explicitEnginePatch ?? nativeEngineDataPatch ?? activeEnginePatch;
   const runner =
     probeRunner ?? createEngineDirFactProbeRunner(effectiveEngineDir, treeLookupOptions);
 
@@ -342,9 +384,15 @@ export async function verifyGroundFactCards(
 
   for (const card of selectedCards) {
     const assertions = getFactCardProbeAssertions(card.slug);
+    const cardRiskPatch = resolveCardRiskPatch(
+      card,
+      activeEnginePatch,
+      nativeEngineDataPatch,
+      explicitEnginePatch,
+    );
     const risk10 = getGround10RiskMeta(card.slug, {
       patchVerified: card.patchVerified,
-      activeEnginePatch: riskPatch ?? undefined,
+      activeEnginePatch: cardRiskPatch ?? undefined,
       hook: options.riskHook,
     });
 
@@ -393,7 +441,7 @@ export async function verifyGroundFactCards(
       status = "needs_review";
       badge = "[待复核]";
       reasons.push(
-        `Active engine patch '${riskPatch ?? "1.0"}' exceeds verified '${card.patchVerified}' (${risk10.risk} risk: ${risk10.driftReason}).`,
+        `Active engine patch '${cardRiskPatch ?? "1.0"}' exceeds verified '${card.patchVerified}' (${risk10.risk} risk: ${risk10.driftReason}).`,
       );
       needsReviewCount += 1;
     } else if (passedCount > 0) {

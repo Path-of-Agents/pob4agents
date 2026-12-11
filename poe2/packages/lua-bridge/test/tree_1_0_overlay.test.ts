@@ -15,6 +15,7 @@ import {
 import {
   BridgeClient,
   buildEngineLaunchSpec,
+  detectLatestTreeVersion,
   discoverLatestTreeVersion,
   findTreeLua,
   isValidEngineDir,
@@ -182,17 +183,45 @@ describe("@pob4agents/lua-bridge 1.0 passive tree overlay", () => {
       assert.equal(explicit10?.version, "1_0");
       assert.ok(explicit10?.filePath.startsWith(cacheDir));
 
-      // Real engine layout (with Classes/PassiveTree.lua): implicit discovery transparently promotes 1_0
+      // Real engine layout (with Classes/PassiveTree.lua): read-only version detection
+      // promotes 1_0 without writing any overlay cache files to disk, while findTreeLua
+      // always returns a directly readable .lua file path (never .lua.gz).
       const realLayoutEng = makeMockEngine(path.join(tmp, "real-layout"), {
         withPassiveTreeLua: true,
       });
+      const readOnlyCacheDir = path.join(tmp, "readonly-cache");
       assert.equal(
-        discoverLatestTreeVersion(realLayoutEng, "0_5", {
-          cacheDir,
+        detectLatestTreeVersion(realLayoutEng, {
+          cacheDir: readOnlyCacheDir,
           assetsDir: assets.assetsRoot,
           env: {},
         }),
         "1_0",
+      );
+      assert.equal(
+        discoverLatestTreeVersion(realLayoutEng, "0_5", {
+          cacheDir: readOnlyCacheDir,
+          assetsDir: assets.assetsRoot,
+          env: {},
+        }),
+        "1_0",
+      );
+      assert.equal(
+        fs.existsSync(readOnlyCacheDir),
+        false,
+        "detectLatestTreeVersion / discoverLatestTreeVersion must not write overlay cache files",
+      );
+      const materializedTree = findTreeLua(realLayoutEng, undefined, {
+        cacheDir: readOnlyCacheDir,
+        assetsDir: assets.assetsRoot,
+        env: {},
+      });
+      assert.equal(materializedTree?.version, "1_0");
+      assert.equal(materializedTree?.filePath.endsWith(".lua"), true);
+      assert.equal(materializedTree?.filePath.endsWith(".lua.gz"), false);
+      assert.ok(
+        materializedTree !== null &&
+          fs.readFileSync(materializedTree.filePath, "utf8").includes("return"),
       );
       assert.equal(
         discoverLatestTreeVersion(realLayoutEng, "0_5", {
