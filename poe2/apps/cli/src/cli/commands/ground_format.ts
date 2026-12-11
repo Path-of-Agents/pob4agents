@@ -69,8 +69,15 @@ export function renderGroundVerifyMarkdown(
 ): string {
   const querySuffix = query.length > 0 ? `, query=\`${query}\`` : "";
   const strictSuffix = strict ? ", strict=true" : "";
+  const nativeDataSuffix =
+    report.nativeEngineDataPatch !== undefined &&
+    report.nativeEngineDataPatch !== null &&
+    report.nativeEngineDataPatch.length > 0 &&
+    report.nativeEngineDataPatch !== report.activeEnginePatch
+      ? `, nativeDataPatch=\`${report.nativeEngineDataPatch}\``
+      : "";
   const lines = [
-    `### PoE2 Mechanics Grounding Verification (enginePatch=\`${report.activeEnginePatch ?? "unknown"}\`, mode=${probeMode}${strictSuffix}${querySuffix})`,
+    `### PoE2 Mechanics Grounding Verification (enginePatch=\`${report.activeEnginePatch ?? "unknown"}\`${nativeDataSuffix}, mode=${probeMode}${strictSuffix}${querySuffix})`,
     `- **Summary**: total=${report.totalCards} | verified=${report.verifiedCount} | needs_review=${report.needsReviewCount} | unprobed=${report.unprobedCount}`,
   ];
   if (report.unprobedCount > 0) {

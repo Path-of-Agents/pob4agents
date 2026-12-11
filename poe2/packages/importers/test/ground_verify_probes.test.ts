@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import zlib from "node:zlib";
+import { getFactCardProbeAssertions } from "@pob4agents/core";
+import {
+  createEngineDirFactProbeRunner,
+  detectInstalledEnginePatch,
+  GameDataStore,
+  verifyGroundFactCards,
+} from "@pob4agents/importers";
+import { isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+
+function readBundledTree10Lua(): { readonly assetsRoot: string; readonly treeLua: string } {
+  const assets = locatePoe2Assets();
+  const gzPath = path.join(assets.dataDir, "tree_1_0.lua.gz");
+  const treeLua = zlib.gunzipSync(fs.readFileSync(gzPath)).toString("utf8");
+  return { assetsRoot: assets.assetsRoot, treeLua };
+}
+
+function makeAscendancyTreeLua(count: number): string {
+  const entries = Array.from(
+    { length: count },
+    (_, i) =>
+      `[${i + 1}] = { name = "Class${i + 1}", integerId = ${i + 1}, ascendancies = { [1] = { id = "Asc${i + 1}", internalId = "Class${i + 1}1", name = "Asc${i + 1}" } } }`,
+  ).join(",\n");
+  return `return {\n  classes = {\n${entries}\n  },\n}\n`;
+}
+
+function makeMinimalMockTreeLua(count: number): string {
+  const entries = Array.from(
+    { length: count },
+    (_, i) => `[${i + 1}] = { name = "Class${i + 1}", integerId = ${i + 1} }`,
+  ).join(",\n");
+  return `return {\n  classes = {\n${entries}\n  },\n}\n`;
+}
+
+function resolveLiveEngineDir(): string {
+  const localAppData = process.env.LOCALAPPDATA?.trim();
+  const candidates = [
+    process.env.POB2_ENGINE_DIR,
+    process.env.POB2_ROOT,
+    localAppData ? path.join(localAppData, "pob4agents2", "engine") : undefined,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim() ?? "";
+    if (trimmed.length > 0 && isValidEngineDir(trimmed)) {
+      return trimmed;
+    }
+  }
+  return "";
+}
+
+describe("@pob4agents/importers ground --verify 1.0 playable-class and transitional probes", () => {
+  it("counts playable classes with ascendancies across real 1.0 tree (10/12), 0.5 tree (8), and minimal mocks", async () => {
+    const { treeLua: realTree10 } = readBundledTree10Lua();
+    const classAssertion = getFactCardProbeAssertions("classes_released_vs_1_0_upcoming")[0];
+    assert.ok(classAssertion !== undefined);
+    const store = new GameDataStore();
+    const card = store
+      .getFactCardIndex()
+      .cards.find((c) => c.slug === "classes_released_vs_1_0_upcoming");
+    assert.ok(card !== undefined);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-playable-classes-"));
+    try {
+      // 1. Real GGG 1.0 tree (12 entries: Marauder/Templar have empty ascendancies={}) -> 10 playable
+      const eng10 = path.join(tmp, "eng-1_0");
+      fs.mkdirSync(path.join(eng10, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(path.join(eng10, "PoE2", "TreeData", "1_0", "tree.lua"), realTree10, "utf8");
+      const out10 = await createEngineDirFactProbeRunner(eng10)(classAssertion, card);
+      assert.equal(out10.passed, true, out10.detail);
+      assert.equal(out10.actual, 10);
+
+      // 2. 0.5 tree with 8 playable classes (plus an empty-ascendancy placeholder) -> 8 playable
+      const eng05 = path.join(tmp, "eng-0_5");
+      fs.mkdirSync(path.join(eng05, "PoE2", "TreeData", "0_5"), { recursive: true });
+      const tree05WithPlaceholder = [
+        "return {",
+        "  classes = {",
+        '    [1] = { name = "Marauder", integerId = 0, ascendancies = {} },',
+        ...Array.from(
+          { length: 8 },
+          (_, i) =>
+            `    [${i + 2}] = { name = "Class${i + 1}", integerId = ${i + 1}, ascendancies = { [1] = { name = "Asc${i + 1}" } } },`,
+        ),
+        "  },",
+        "}",
+      ].join("\n");
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "TreeData", "0_5", "tree.lua"),
+        tree05WithPlaceholder,
+        "utf8",
+      );
+      const out05 = await createEngineDirFactProbeRunner(eng05)(classAssertion, card);
+      assert.equal(out05.passed, true, out05.detail);
+      assert.equal(out05.actual, 8);
+
+      // 3. Minimal mock tree without ascendancies blocks preserves backward-compatible class count
+      const engMinimal = path.join(tmp, "eng-minimal");
+      fs.mkdirSync(path.join(engMinimal, "PoE2", "TreeData", "0_5"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engMinimal, "PoE2", "TreeData", "0_5", "tree.lua"),
+        makeMinimalMockTreeLua(8),
+        "utf8",
+      );
+      const outMinimal = await createEngineDirFactProbeRunner(engMinimal)(classAssertion, card);
+      assert.equal(outMinimal.passed, true, outMinimal.detail);
+      assert.equal(outMinimal.actual, 8);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("splits active 1.0 tree overlay patch from native 0.5.5 engine data during transitional verification", async () => {
+    const { assetsRoot } = readBundledTree10Lua();
+    const store = new GameDataStore({ assetsDir: assetsRoot });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-transitional-eng-"));
+    try {
+      const engDir = path.join(tmp, "engine");
+      const cacheDir = path.join(tmp, "cache");
+      fs.mkdirSync(path.join(engDir, "PoE2", "Classes"), { recursive: true });
+      fs.mkdirSync(path.join(engDir, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(engDir, "PoE2", "TreeData", "0_5"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "Classes", "PassiveTree.lua"),
+        "-- mock\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "TreeData", "0_5", "tree.lua"),
+        makeAscendancyTreeLua(8),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "Data", "Misc.lua"),
+        '["BaseIgniteDuration"] = 4,\n',
+        "utf8",
+      );
+
+      const env: NodeJS.ProcessEnv = { POB2_CACHE_DIR: cacheDir };
+      assert.equal(detectInstalledEnginePatch(engDir, { assetsDir: assetsRoot, env }), "1.0");
+
+      const slugs = ["classes_released_vs_1_0_upcoming", "ignite_flammability_system"];
+      const report = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+        slugs,
+      });
+
+      assert.equal(report.activeEnginePatch, "1.0");
+      assert.equal(report.nativeEngineDataPatch, "0.5");
+      assert.equal(report.verifiedCount, 2);
+      assert.equal(report.needsReviewCount, 0);
+
+      // Full-catalog verification on transitional 0.5.5 + 1.0 overlay keeps unprobed 0.5.5 cards unprobed (0 risk10 false positives)
+      const fullTransitional = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+      });
+      assert.equal(fullTransitional.activeEnginePatch, "1.0");
+      assert.equal(fullTransitional.nativeEngineDataPatch, "0.5");
+      const unprobedFalsePositives = fullTransitional.entries.filter(
+        (e) => e.assertionsTotal === 0 && e.status === "needs_review",
+      );
+      assert.deepEqual(unprobedFalsePositives, []);
+      assert.ok(fullTransitional.unprobedCount > 0);
+
+      const classesEntry = report.entries.find(
+        (e) => e.slug === "classes_released_vs_1_0_upcoming",
+      );
+      assert.equal(classesEntry?.status, "verified");
+      assert.equal(classesEntry?.results[0]?.actual, 10);
+
+      const igniteEntry = report.entries.find((e) => e.slug === "ignite_flammability_system");
+      assert.equal(igniteEntry?.status, "verified");
+      assert.equal(igniteEntry?.results[0]?.actual, 4);
+
+      // Explicit activeEnginePatch override still forces Data/Misc.lua to 1.0 expectation (5)
+      const forced10 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+        slugs,
+        activeEnginePatch: "1.0.0",
+      });
+      assert.equal(forced10.verifiedCount, 1);
+      assert.equal(forced10.needsReviewCount, 1);
+      const forcedIgnite = forced10.entries.find((e) => e.slug === "ignite_flammability_system");
+      assert.equal(forcedIgnite?.status, "needs_review");
+      assert.equal(forcedIgnite?.results[0]?.actual, 4);
+
+      // Reverse override: explicit 0.5.5 on active 1.0 overlay expects 8 playable classes -> surfaces 10 playable / 12 raw detail
+      const forced055 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env,
+        slugs,
+        activeEnginePatch: "0.5.5",
+      });
+      assert.equal(forced055.verifiedCount, 1);
+      assert.equal(forced055.needsReviewCount, 1);
+      const forcedClasses = forced055.entries.find(
+        (e) => e.slug === "classes_released_vs_1_0_upcoming",
+      );
+      assert.equal(forcedClasses?.status, "needs_review");
+      assert.equal(forcedClasses?.results[0]?.actual, 10);
+      assert.ok(
+        forcedClasses?.reasons.some((r) => r.includes("10 playable / 12 raw in tree.lua")),
+        `Expected playable/raw detail, got: ${JSON.stringify(forcedClasses?.reasons)}`,
+      );
+
+      // Disabling the 1.0 overlay on a real-layout engine falls back cleanly to 0.5 / 8 playable classes
+      const disabledEnv: NodeJS.ProcessEnv = {
+        POB2_CACHE_DIR: cacheDir,
+        POB2_DISABLE_TREE_1_0_OVERLAY: "1",
+      };
+      assert.equal(
+        detectInstalledEnginePatch(engDir, { assetsDir: assetsRoot, env: disabledEnv }),
+        "0.5",
+      );
+      const disabledReport = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        env: disabledEnv,
+        slugs,
+      });
+      assert.equal(disabledReport.activeEnginePatch, "0.5");
+      assert.equal(disabledReport.nativeEngineDataPatch, "0.5");
+      assert.equal(disabledReport.verifiedCount, 2);
+      assert.equal(disabledReport.needsReviewCount, 0);
+      assert.equal(
+        disabledReport.entries.find((e) => e.slug === "classes_released_vs_1_0_upcoming")
+          ?.results[0]?.actual,
+        8,
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("evaluates native TreeData/1_0 engines against 1.0 expectations and catches BaseIgniteDuration drift", async () => {
+    const { assetsRoot, treeLua: realTree10 } = readBundledTree10Lua();
+    const store = new GameDataStore({ assetsDir: assetsRoot });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-native-1_0-eng-"));
+    try {
+      const engDir = path.join(tmp, "native-1_0");
+      fs.mkdirSync(path.join(engDir, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(engDir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        realTree10,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "Data", "Misc.lua"),
+        '["BaseIgniteDuration"] = 5,\n',
+        "utf8",
+      );
+
+      const slugs = ["classes_released_vs_1_0_upcoming", "ignite_flammability_system"];
+      const okReport = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        slugs,
+      });
+      assert.equal(okReport.activeEnginePatch, "1.0");
+      assert.equal(okReport.nativeEngineDataPatch, "1.0");
+      assert.equal(okReport.verifiedCount, 2);
+      assert.equal(okReport.needsReviewCount, 0);
+
+      // Full-catalog verification under native TreeData/1_0 lights up unprobed 0.5.5 risk cards
+      const fullNative10 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+      });
+      assert.equal(fullNative10.activeEnginePatch, "1.0");
+      assert.equal(fullNative10.nativeEngineDataPatch, "1.0");
+      const unprobedRiskFlagged = fullNative10.entries.filter(
+        (e) => e.assertionsTotal === 0 && e.status === "needs_review",
+      );
+      assert.ok(
+        unprobedRiskFlagged.length > 0,
+        "native 1.0 engine must flag unprobed 0.5.5 risk cards as needs_review",
+      );
+
+      // Stale BaseIgniteDuration = 4 under native TreeData/1_0 must flag drift
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "Data", "Misc.lua"),
+        '["BaseIgniteDuration"] = 4,\n',
+        "utf8",
+      );
+      const driftReport = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        slugs,
+      });
+      assert.equal(driftReport.verifiedCount, 1);
+      assert.equal(driftReport.needsReviewCount, 1);
+      const driftedIgnite = driftReport.entries.find(
+        (e) => e.slug === "ignite_flammability_system",
+      );
+      assert.equal(driftedIgnite?.status, "needs_review");
+      assert.equal(driftedIgnite?.results[0]?.actual, 4);
+      assert.ok(driftedIgnite?.reasons.some((r) => r.includes("5") && r.includes("4")));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  const liveEngineDir = resolveLiveEngineDir();
+  it("verifies playable classes and ignite probes against live installed engine", {
+    skip: liveEngineDir.length === 0,
+  }, async () => {
+    const { assetsRoot } = readBundledTree10Lua();
+    const store = new GameDataStore({ assetsDir: assetsRoot });
+    const report = await verifyGroundFactCards(undefined, {
+      store,
+      assetsDir: assetsRoot,
+      engineDir: liveEngineDir,
+      slugs: ["classes_released_vs_1_0_upcoming", "ignite_flammability_system"],
+    });
+    assert.equal(report.verifiedCount, 2);
+    assert.equal(report.needsReviewCount, 0);
+    for (const entry of report.entries) {
+      assert.equal(entry.status, "verified");
+      assert.equal(entry.assertionsFailed, 0);
+    }
+
+    const fullReport = await verifyGroundFactCards(undefined, {
+      store,
+      assetsDir: assetsRoot,
+      engineDir: liveEngineDir,
+    });
+    assert.equal(fullReport.activeEnginePatch, "1.0");
+    if (fullReport.nativeEngineDataPatch === "0.5") {
+      assert.equal(fullReport.needsReviewCount, 0);
+    }
+    assert.equal(fullReport.entries.filter((e) => e.assertionsFailed > 0).length, 0);
+  });
+});

@@ -125,18 +125,9 @@ function atomicWriteFile(targetPath: string, data: Buffer): void {
   }
 }
 
-/**
- * Materialize the bundled `assets/data/tree_1_0.lua.gz` overlay into an isolated, content-addressed
- * cache file (`<cacheDir>/tree-overlay/1_0/tree.<sha256-12>.lua`), never writing into `engineDir`.
- *
- * Returns `null` when:
- * - upstream `TreeData/1_0/tree.lua` is already present (self-retiring),
- * - `POB2_DISABLE_TREE_1_0_OVERLAY` is truthy, or
- * - the bundled `tree_1_0.lua.gz` asset cannot be located.
- */
-export function materializeTree10Overlay(
+function locateTree10OverlaySource(
   options: MaterializeTree10OverlayOptions,
-): Tree10OverlayResult | null {
+): { readonly source: "env" | "asset-cache"; readonly filePath: string } | null {
   const env = options.env ?? process.env;
   if (isTruthyEnv(env[POB2_ENV_KEYS.DISABLE_TREE_1_0_OVERLAY])) {
     return null;
@@ -149,12 +140,7 @@ export function materializeTree10Overlay(
   if (explicitEnvPath) {
     const resolved = path.resolve(explicitEnvPath);
     if (isNonEmptyFile(resolved)) {
-      return {
-        version: TREE_1_0_VERSION,
-        filePath: resolved,
-        source: "env",
-        sha256: null,
-      };
+      return { source: "env", filePath: resolved };
     }
   }
 
@@ -174,8 +160,54 @@ export function materializeTree10Overlay(
   if (!isNonEmptyFile(gzPath)) {
     return null;
   }
+  return { source: "asset-cache", filePath: gzPath };
+}
 
-  const gzBuf = fs.readFileSync(gzPath);
+/**
+ * Read-only probe checking whether the 1.0 tree overlay is active/available for `engineDir`
+ * without decompressing `tree_1_0.lua.gz` or writing any cache files to disk.
+ */
+export function probeTree10OverlayAvailability(
+  options: MaterializeTree10OverlayOptions,
+): Tree10OverlayResult | null {
+  const located = locateTree10OverlaySource(options);
+  if (located === null) {
+    return null;
+  }
+  return {
+    version: TREE_1_0_VERSION,
+    filePath: located.filePath,
+    source: located.source,
+    sha256: null,
+  };
+}
+
+/**
+ * Materialize the bundled `assets/data/tree_1_0.lua.gz` overlay into an isolated, content-addressed
+ * cache file (`<cacheDir>/tree-overlay/1_0/tree.<sha256-12>.lua`), never writing into `engineDir`.
+ *
+ * Returns `null` when:
+ * - upstream `TreeData/1_0/tree.lua` is already present (self-retiring),
+ * - `POB2_DISABLE_TREE_1_0_OVERLAY` is truthy, or
+ * - the bundled `tree_1_0.lua.gz` asset cannot be located.
+ */
+export function materializeTree10Overlay(
+  options: MaterializeTree10OverlayOptions,
+): Tree10OverlayResult | null {
+  const located = locateTree10OverlaySource(options);
+  if (located === null) {
+    return null;
+  }
+  if (located.source === "env") {
+    return {
+      version: TREE_1_0_VERSION,
+      filePath: located.filePath,
+      source: "env",
+      sha256: null,
+    };
+  }
+
+  const gzBuf = fs.readFileSync(located.filePath);
   const sha256 = createHash("sha256").update(gzBuf).digest("hex");
   const hash12 = sha256.slice(0, 12);
   const cacheBase = resolveOverlayCacheBase(options);

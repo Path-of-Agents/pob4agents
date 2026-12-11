@@ -26,11 +26,13 @@ import {
   type MemoryContext,
   type MemorySource,
   memoryStaleness,
+  parsePatchMajorMinor,
   parsePromotionEvidence,
   queryCookbookEntries,
   selectMemoryForTopic,
 } from "@pob4agents/core";
-import { getGameDataStore } from "@pob4agents/importers";
+import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
+import { resolveEngineRoot } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import {
   appendMemoryEntry,
@@ -81,6 +83,17 @@ function requireSubcommand(args: readonly string[]): string {
   return head;
 }
 
+function isSamePatchLine(left: string, right: string): boolean {
+  const l = left.trim();
+  const r = right.trim();
+  if (l === r) {
+    return true;
+  }
+  const lm = parsePatchMajorMinor(l);
+  const rm = parsePatchMajorMinor(r);
+  return lm !== null && rm !== null && lm[0] === rm[0] && lm[1] === rm[1];
+}
+
 function renderTrustLine(trust: KnowledgeTrust, count: number): string {
   return `- ${trust}: ${count}`;
 }
@@ -104,9 +117,24 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
   const context = memoryContext(parsed.strings.get("--patch"), parsed.strings.get("--tree"));
   const cookbook = auditCookbookKnowledge(gameData.getCookbookBundle(), context.patch);
   const memory = auditMemory(entries, context);
+  const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+    env: ctx.env,
+    platform: ctx.options.platform,
+  });
+  const detectedEnginePatch = detectInstalledEnginePatch(engineDir, {
+    assetsDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
+    materializeOverlay: false,
+  });
+  const activeEnginePatch =
+    detectedEnginePatch !== null && !isSamePatchLine(detectedEnginePatch, TARGET_GAME_PATCH)
+      ? detectedEnginePatch
+      : undefined;
 
   const payload = {
     mode: "knowledge-status",
+    ...(activeEnginePatch !== undefined ? { activeEnginePatch } : {}),
     facts: {
       source: "assets/data/mechanics_facts.json",
       total: coverage.total,
@@ -129,8 +157,13 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
       "Memory entries are agent notes backed by one engine run, never build facts; `ground` does not read them.",
   };
 
+  const headerLine =
+    activeEnginePatch !== undefined
+      ? `PoE2 Knowledge (target patch ${TARGET_GAME_PATCH}; active engine tree ${activeEnginePatch})`
+      : `PoE2 Knowledge (target patch ${TARGET_GAME_PATCH})`;
+
   const lines = [
-    `PoE2 Knowledge (target patch ${TARGET_GAME_PATCH})`,
+    headerLine,
     `Facts: ${coverage.total} cards from mechanics_facts.json`,
     ...(["official", "manual", "unverified"] as const).map((trust) =>
       renderTrustLine(trust, coverage.byTrust[trust]),

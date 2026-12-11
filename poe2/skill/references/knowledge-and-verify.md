@@ -50,7 +50,7 @@ pob2 knowledge audit --strict                  # 有缺出处/陈旧/无证据�
   - **21 张暂保持 `patch_verified: "0.5.5"`**：涵盖 `1.0.0` 更新说明未改动的底层引擎常量/公式卡（如护甲公式、闪避与杂技、偏斜公式、偷取 40k 单击上限、额外伤害单跳、引路石复活曲线以及精魂/元能量/技能孔位底层机制），留待 `1.0` 客户端与 PoB2 Lua 数据解包后实核转正。
 - **`fact_card_probes` 与 `TreeData/1_0` 切换边界**：
   - `pob2 ground "<kw>" --verify`（及远端 MCP `poe2_ground(verify=true)`）运行 `fact_card_probes` 断言，直连已安装 PoB2 引擎的 `Modules/Data.lua`、`Data/Misc.lua`、`Data/Gems.lua`、`Data/QuestRewards.lua` 与 `TreeData/tree.lua` 输出 `[已核验]` / `[待复核]` / `[未探针]`。
-  - 在 `TreeData/1_0` 与 `1.0` `Data/` 解包入引擎前，`tree_classes_count_8`、`ignite_duration_4s` 等探针仍按 `0.5.5` 运行态引擎文件校验；待 `1.0` 引擎解包后随 `TreeData/1_0` 与底层常量卡同步切换。
+  - 在 1.0 天赋树覆盖层生效而原生 `Data/` 仍为 `0.5.5` 的过渡期，`tree_classes` 探针按 1.0 树校验 10 个可玩职业（剔除空升华占位职业），`Data/*` 常量探针与未探针风险判定按原生引擎数据版本校验（JSON/Markdown 同步披露 `activeEnginePatch` 与 `nativeEngineDataPatch`）；待上游落地原生 `TreeData/1_0/tree.lua` 与 1.0 `Data/` 后自动双切 `1.0`（显式传入 `--patch <ver>` 仍可强制覆写）。
 - **查询引导（`ground` / `knowledge` / MCP `guide`）**：
   - 查 PoE2 `1.0` 机制边界或防 PoE1 脑补优先调 `pob2 ground "<kw>"`（MCP 为 `poe2_ground`）；查出处与已验证本地记录用 `pob2 knowledge show <topic>`；使用远端 MCP 时按专题调 `poe2_get_guide(topic='core'|'audit'|'craft'|'trade'|'mechanics')`。
 - **信任分级与本地记忆**：

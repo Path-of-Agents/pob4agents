@@ -14,7 +14,11 @@ import {
 } from "@pob4agents/core";
 import { resolveGameDir } from "../paths.js";
 import { readTreeLuaNodes } from "./nodes.js";
-import { materializeTree10Overlay, TREE_1_0_VERSION } from "./overlay.js";
+import {
+  materializeTree10Overlay,
+  probeTree10OverlayAvailability,
+  TREE_1_0_VERSION,
+} from "./overlay.js";
 
 export {
   loadQuestKeysFromLua,
@@ -85,6 +89,7 @@ export interface TreeLuaLocation {
 
 export interface FindTreeLuaOptions {
   readonly allowOverlay?: boolean | undefined;
+  readonly materializeOverlay?: boolean | undefined;
   readonly assetsDir?: string | undefined;
   readonly cacheDir?: string | undefined;
   readonly runtimeDir?: string | undefined;
@@ -369,14 +374,18 @@ export function findTreeLua(
     if (overlayDisabled) {
       return null;
     }
-    const overlay = materializeTree10Overlay({
+    const overlayOptions = {
       engineDir,
       runtimeDir: options.runtimeDir,
       cacheDir: options.cacheDir,
       assetsDir: options.assetsDir,
       execPath: options.execPath,
       env,
-    });
+    };
+    const overlay =
+      options.materializeOverlay === false
+        ? probeTree10OverlayAvailability(overlayOptions)
+        : materializeTree10Overlay(overlayOptions);
     return overlay !== null ? { version: overlay.version, filePath: overlay.filePath } : null;
   };
 

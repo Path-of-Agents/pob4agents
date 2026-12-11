@@ -55,6 +55,7 @@ export {
   type GroundVerificationReport,
   getFactCardProbeAssertions,
   parseFactCards,
+  parsePatchMajorMinor,
   type QueryFactCardsOptions,
   queryFactCards,
   type VerifiedFactCardEntry,

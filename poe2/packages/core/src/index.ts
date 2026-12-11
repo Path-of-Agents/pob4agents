@@ -115,6 +115,7 @@ export {
   POE1_ZH_TO_POE2_ALIAS,
   parseFactCards,
   parseMemoryStore,
+  parsePatchMajorMinor,
   parsePromotionEvidence,
   queryCookbookEntries,
   queryFactCards,

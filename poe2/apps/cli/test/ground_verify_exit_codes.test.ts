@@ -196,4 +196,116 @@ describe("@pob4agents/pob2-cli ground --verify exit codes and --strict mode", ()
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("verifies transitional 0.5.5 engine with active 1.0 tree overlay in CLI --verify --strict", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ground-overlay-cli-"));
+    try {
+      const runtimeDir = path.join(tmpDir, "rt");
+      const cacheDir = path.join(tmpDir, "cache");
+      fs.mkdirSync(runtimeDir, { recursive: true });
+      const engineDir = createLocalEngineDir(path.join(tmpDir, "eng-overlay"), 10);
+      fs.mkdirSync(path.join(engineDir, "PoE2", "Classes"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engineDir, "PoE2", "Classes", "PassiveTree.lua"),
+        "-- mock\n",
+        "utf8",
+      );
+      const env: NodeJS.ProcessEnv = {
+        POB2_NO_CHANGELOG_NOTICE: "1",
+        POB2_RUNTIME_DIR: runtimeDir,
+        POB2_CACHE_DIR: cacheDir,
+        POB2_ENGINE_DIR: engineDir,
+      };
+
+      const classesRes = await captureCli(
+        ["ground", "playable classes", "--verify", "--strict", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(classesRes.code, 0, classesRes.stdout + classesRes.stderr);
+      const classesObj = parseJsonRecord(classesRes.stdout);
+      assert.equal(classesObj.ok, true);
+      assert.equal(classesObj.activeEnginePatch, "1.0");
+      assert.equal(classesObj.nativeEngineDataPatch, "0.5");
+      assert.equal(classesObj.verifiedCount, 1);
+      assert.equal(classesObj.needsReviewCount, 0);
+
+      const igniteRes = await captureCli(
+        ["ground", "ignite", "--verify", "--strict", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(igniteRes.code, 0, igniteRes.stdout + igniteRes.stderr);
+      const igniteObj = parseJsonRecord(igniteRes.stdout);
+      assert.equal(igniteObj.ok, true);
+      assert.equal(igniteObj.activeEnginePatch, "1.0");
+      assert.equal(igniteObj.nativeEngineDataPatch, "0.5");
+      assert.equal(igniteObj.verifiedCount, 1);
+      assert.equal(igniteObj.needsReviewCount, 0);
+
+      // Full non-strict verify exits 0 with 0 false needs_review and discloses both patches in Markdown
+      const fullOverlayJson = await captureCli(["ground", "--verify", "--json"], {
+        runtimeDir,
+        env,
+      });
+      assert.equal(fullOverlayJson.code, 0, fullOverlayJson.stdout + fullOverlayJson.stderr);
+      const fullOverlayObj = parseJsonRecord(fullOverlayJson.stdout);
+      assert.equal(fullOverlayObj.ok, true);
+      assert.equal(fullOverlayObj.activeEnginePatch, "1.0");
+      assert.equal(fullOverlayObj.nativeEngineDataPatch, "0.5");
+      assert.equal(fullOverlayObj.needsReviewCount, 0);
+
+      const fullOverlayMd = await captureCli(["ground", "--verify"], { runtimeDir, env });
+      assert.equal(fullOverlayMd.code, 0, fullOverlayMd.stdout + fullOverlayMd.stderr);
+      assert.ok(
+        fullOverlayMd.stdout.includes("enginePatch=`1.0`, nativeDataPatch=`0.5`"),
+        `Expected dual-patch header, got: ${fullOverlayMd.stdout.split(/\r?\n/)[0]}`,
+      );
+
+      // Explicit --patch 1.0 override forces BaseIgniteDuration == 5 and surfaces drift
+      const forcedIgnite = await captureCli(
+        ["ground", "ignite", "--verify", "--patch", "1.0", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(forcedIgnite.code, 1, forcedIgnite.stdout + forcedIgnite.stderr);
+      const forcedObj = parseJsonRecord(forcedIgnite.stdout);
+      assert.equal(forcedObj.ok, false);
+      assert.equal(forcedObj.needsReviewCount, 1);
+
+      // Explicit --patch 0.5.5 reverse override over active 1.0 overlay flags 10 vs 8 with playable/raw detail
+      const forcedClasses055 = await captureCli(
+        ["ground", "playable classes", "--verify", "--patch", "0.5.5", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(forcedClasses055.code, 1, forcedClasses055.stdout + forcedClasses055.stderr);
+      const forcedClassesObj = parseJsonRecord(forcedClasses055.stdout);
+      assert.equal(forcedClassesObj.ok, false);
+      assert.equal(forcedClassesObj.needsReviewCount, 1);
+      assert.ok(forcedClasses055.stdout.includes("10 playable / 12 raw in tree.lua"));
+
+      // Disabling the 1.0 overlay on a real-layout engine reverts to 0.5 and 8 playable classes
+      const disabledEnv: NodeJS.ProcessEnv = {
+        ...env,
+        POB2_DISABLE_TREE_1_0_OVERLAY: "1",
+      };
+      const disabledClasses = await captureCli(
+        ["ground", "playable classes", "--verify", "--strict", "--limit", "1", "--json"],
+        { runtimeDir, env: disabledEnv },
+      );
+      assert.equal(disabledClasses.code, 0, disabledClasses.stdout + disabledClasses.stderr);
+      const disabledObj = parseJsonRecord(disabledClasses.stdout);
+      assert.equal(disabledObj.activeEnginePatch, "0.5");
+      assert.equal(disabledObj.nativeEngineDataPatch, "0.5");
+      assert.equal(disabledObj.verifiedCount, 1);
+      assert.equal(disabledObj.needsReviewCount, 0);
+
+      const disabledMd = await captureCli(["ground", "--verify"], {
+        runtimeDir,
+        env: disabledEnv,
+      });
+      assert.equal(disabledMd.code, 0, disabledMd.stdout + disabledMd.stderr);
+      assert.ok(disabledMd.stdout.includes("enginePatch=`0.5`"));
+      assert.equal(disabledMd.stdout.includes("nativeDataPatch="), false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

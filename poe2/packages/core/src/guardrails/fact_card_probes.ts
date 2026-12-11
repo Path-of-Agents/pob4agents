@@ -59,6 +59,7 @@ export interface GroundVerificationReport {
   readonly ok: true;
   readonly game: "poe2";
   readonly activeEnginePatch: string | null;
+  readonly nativeEngineDataPatch?: string | null | undefined;
   readonly totalCards: number;
   readonly verifiedCount: number;
   readonly needsReviewCount: number;
@@ -328,6 +329,14 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
 
 const PATCH_MAJOR_MINOR_RE = /^v?(\d+)[._](\d+)/i;
 
+export function parsePatchMajorMinor(version: string): readonly [number, number] | null {
+  const match = PATCH_MAJOR_MINOR_RE.exec(version.trim());
+  if (match === null || match[1] === undefined || match[2] === undefined) {
+    return null;
+  }
+  return [Number.parseInt(match[1], 10), Number.parseInt(match[2], 10)] as const;
+}
+
 function resolveProbeExpected(
   assertion: FactCardProbeAssertion,
   activeEnginePatch?: string | null,
@@ -336,11 +345,11 @@ function resolveProbeExpected(
   if (overrides === undefined || activeEnginePatch === undefined || activeEnginePatch === null) {
     return assertion.expected;
   }
-  const match = PATCH_MAJOR_MINOR_RE.exec(activeEnginePatch.trim());
-  if (match === null || match[1] === undefined || match[2] === undefined) {
+  const parsed = parsePatchMajorMinor(activeEnginePatch);
+  if (parsed === null) {
     return assertion.expected;
   }
-  const majorMinor = `${match[1]}.${match[2]}`;
+  const majorMinor = `${parsed[0]}.${parsed[1]}`;
   return ownValue(overrides, majorMinor) ?? assertion.expected;
 }
 
