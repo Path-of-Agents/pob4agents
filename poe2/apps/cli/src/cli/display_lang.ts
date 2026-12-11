@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr, resolveLocalizedPoe2ClassName } from "@pob4agents/core";
+import {
+  readStringOr,
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+} from "@pob4agents/core";
 import { currentLang } from "@pob4agents/updater";
 import type { CliCommandContext } from "./types.js";
 
@@ -18,14 +22,6 @@ export function isZhDisplayLang(lang: string | undefined): boolean {
   return lang !== undefined && lang !== "en";
 }
 
-export function resolveClassDisplayLocale(lang: string | undefined): "cn" | "tw" | null {
-  if (!isZhDisplayLang(lang)) {
-    return null;
-  }
-  const low = (lang ?? "").trim().toLowerCase();
-  return low.includes("tw") || low.includes("hk") || low.includes("cht") ? "tw" : "cn";
-}
-
 /**
  * Resolve a localized class/ascendancy display value from `obj`, falling back to L0
  * 1.0 tri-realm dictionary when `*Zh` is blank, equals the raw English name, or carries
@@ -39,7 +35,7 @@ export function pickLocalizedClassField(
   fallback = "",
 ): string {
   const en = readStringOr(obj, enKey).trim();
-  const locale = resolveClassDisplayLocale(lang);
+  const locale = resolvePoe2ClassLocale(lang);
   if (locale !== null) {
     const resolved = resolveLocalizedPoe2ClassName(en, readStringOr(obj, zhKey), locale);
     if (resolved !== undefined && resolved.length > 0) {
@@ -61,7 +57,7 @@ export function normalizeLocalizedBuildClassFields(
   obj: Readonly<Record<string, unknown>>,
   lang: string | undefined,
 ): Record<string, unknown> {
-  const locale = resolveClassDisplayLocale(lang);
+  const locale = resolvePoe2ClassLocale(lang);
   if (locale === null) {
     return { ...obj };
   }

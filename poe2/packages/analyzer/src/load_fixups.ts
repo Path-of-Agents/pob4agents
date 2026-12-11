@@ -5,6 +5,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import {
   applyPostLoadFixups,
@@ -16,7 +17,6 @@ import {
   partitionItemBondedLines,
 } from "@pob4agents/importers";
 import type { EngineCaller, EngineCaps } from "@pob4agents/lua-bridge";
-import { resolveWorkerClassLocale } from "./worker_adapter.js";
 
 export interface TreeDisconnectedFixup {
   readonly disconnectedNodesDropped: number;
@@ -435,7 +435,7 @@ export async function runBridgeLoadWithFixups(
   });
   const rawBuildInfo = fixups.buildInfo ?? (await client.call("get_build_info", {}));
   const buildInfo: Record<string, unknown> = { ...rawBuildInfo };
-  const locale = resolveWorkerClassLocale(client.getLocale?.());
+  const locale = resolvePoe2ClassLocale(client.getLocale?.());
   if (locale !== null) {
     const clsZh = resolveLocalizedPoe2ClassName(
       readStringOr(buildInfo, "className"),

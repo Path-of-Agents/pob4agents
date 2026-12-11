@@ -38,6 +38,7 @@ import {
   redactSecrets,
   redactUrlCredentials,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
   resolvePoe2ClassOrAscendancyEn,
   searchPoe2ClassOrAscendancyI18n,
   selectLatestTreeVersion,
@@ -561,6 +562,17 @@ return {
   });
 
   it("resolves localized PoE2 1.0 class names with untranslated engine fallback and TW safety", () => {
+    // Unified locale resolution (null for unspecified/English, cn/tw for Chinese tags)
+    for (const enTag of [undefined, null, "", "   ", "en", "en-US", "en_GB", "english"]) {
+      assert.equal(resolvePoe2ClassLocale(enTag), null, String(enTag));
+    }
+    for (const cnTag of ["zh", "zh-CN", "zh_cn", "zh-rCN", "cn", "chs", "simplified"]) {
+      assert.equal(resolvePoe2ClassLocale(cnTag), "cn", cnTag);
+    }
+    for (const twTag of ["zh-TW", "zh_tw", "zh-HK", "zh-rTW", "tw", "cht", "traditional"]) {
+      assert.equal(resolvePoe2ClassLocale(twTag), "tw", twTag);
+    }
+
     // Empty / None boundaries
     assert.equal(resolveLocalizedPoe2ClassName(undefined), undefined);
     assert.equal(resolveLocalizedPoe2ClassName(null, "女巫"), undefined);
@@ -568,7 +580,7 @@ return {
     assert.equal(resolveLocalizedPoe2ClassName("None", "None", "cn"), undefined);
     assert.equal(resolveLocalizedPoe2ClassName("none", "none", "tw"), undefined);
 
-    // Engine echoes raw English (e.g. 0.5.5 PobTools-zh missing 1.0 ascendancies)
+    // Engine echoes raw English OR official "The ..." EN alias
     assert.equal(
       resolveLocalizedPoe2ClassName("Master at Arms", "Master at Arms", "cn"),
       "武器大师",
@@ -577,6 +589,16 @@ return {
       resolveLocalizedPoe2ClassName("Master at Arms", "master at arms", "tw"),
       "武器大師",
     );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("The Master at Arms", "Master at Arms", "cn"),
+      "武器大师",
+    );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Master at Arms", "The Master at Arms", "cn"),
+      "武器大师",
+    );
+    assert.equal(resolveLocalizedPoe2ClassName("The Duelist", "Duelist", "tw"), "決鬥者");
+    assert.equal(resolveLocalizedPoe2ClassName("Duelist", "The Duelist", "tw"), "決鬥者");
     assert.equal(resolveLocalizedPoe2ClassName("Knight", "Knight", "cn"), "骑士");
     assert.equal(resolveLocalizedPoe2ClassName("Knight", "Knight", "tw"), "騎士");
     assert.equal(resolveLocalizedPoe2ClassName("Assassin", "Assassin", "cn"), "刺客");
@@ -597,10 +619,22 @@ return {
       "引擎繁中譯名",
     );
 
-    // TW locale never leaks Simplified Chinese when TW form differs
+    // TW locale never leaks Simplified Chinese OR CN aliases when TW form differs
     assert.equal(resolveLocalizedPoe2ClassName("Master at Arms", "武器大师", "tw"), "武器大師");
+    assert.equal(resolveLocalizedPoe2ClassName("Master at Arms", "万兵之主", "tw"), "武器大師");
+    assert.equal(resolveLocalizedPoe2ClassName("Master at Arms", "萬兵之主", "tw"), "武器大師");
     assert.equal(resolveLocalizedPoe2ClassName("Duelist", "决斗者", "tw"), "決鬥者");
+    assert.equal(resolveLocalizedPoe2ClassName("Shadow", "暗影刺客", "tw"), "暗影");
     assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "驱炎使", "tw"), "獄火師");
+    assert.equal(resolveLocalizedPoe2ClassName("Infernalist", "狱火师", "tw"), "獄火師");
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Smith of Kitava", "奇塔弗铁匠", "tw"),
+      "奇塔弗工匠",
+    );
+    assert.equal(
+      resolveLocalizedPoe2ClassName("Acolyte of Chayula", "夏乌拉侍僧", "tw"),
+      "夏烏拉侍僧",
+    );
     assert.equal(resolveLocalizedPoe2ClassName("Witch", "女巫", "tw"), "女巫");
 
     // Unknown class falls back to trimmed English and stays prototype-safe

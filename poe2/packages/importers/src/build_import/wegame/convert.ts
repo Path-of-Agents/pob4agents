@@ -21,6 +21,7 @@ import {
   resolveJewelSlotMeta,
   synthesizeWeGameJewelItem,
 } from "./jewel_extract.js";
+import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import { type QuestRewardSpecInput, resolveWeGameQuestConfig } from "./quest_config.js";
 import {
   buildBoundWeGameSkillGroups,
@@ -431,7 +432,9 @@ export function convertWeGameBundleToPob2Xml(
   const isShaman = classSpec.ascendancyName === "Shaman";
   const warnings = new Set<string>();
   const tree = parseTreeSection(treeObj, translator, warnings);
-  const jewelSlots = options.jewelSlots ?? PASSIVE_JEWEL_SLOTS;
+  const jewelSlots =
+    options.jewelSlots ??
+    (effTreeVersion === "1_0" ? PASSIVE_JEWEL_SLOTS_1_0 : PASSIVE_JEWEL_SLOTS);
   const gear = collectWeGameGear(rawBundle, treeObj, jewelSlots, translator, warnings, isShaman);
 
   const allocatedNodeSet = new Set(tree.nodes);

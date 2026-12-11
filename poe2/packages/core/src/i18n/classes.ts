@@ -327,9 +327,52 @@ export function translatePoe2ClassOrAscendancy(
 }
 
 /**
+ * Resolve PoE2 class localization target (`"cn"` | `"tw"`) from a display/worker language tag.
+ * Returns `null` when unspecified, blank, or English (`en` / `en-US` / `english`) so callers
+ * never inject Chinese fallback text into English or language-agnostic outputs.
+ */
+export function resolvePoe2ClassLocale(lang: string | undefined | null): "cn" | "tw" | null {
+  if (lang === undefined || lang === null) {
+    return null;
+  }
+  const low = lang.trim().toLowerCase();
+  if (
+    low.length === 0 ||
+    low === "en" ||
+    low === "english" ||
+    low.startsWith("en-") ||
+    low.startsWith("en_")
+  ) {
+    return null;
+  }
+  if (
+    low === "tw" ||
+    low === "hk" ||
+    low === "cht" ||
+    low === "traditional" ||
+    low.includes("tw") ||
+    low.includes("hk") ||
+    low.includes("cht")
+  ) {
+    return "tw";
+  }
+  if (
+    low === "zh" ||
+    low === "cn" ||
+    low === "chs" ||
+    low === "simplified" ||
+    low.startsWith("zh-") ||
+    low.startsWith("zh_")
+  ) {
+    return "cn";
+  }
+  return null;
+}
+
+/**
  * Resolve localized display name for a PoE2 class or ascendancy, automatically falling back
- * to the bundled 1.0 tri-realm dictionary when the engine returns blank or raw English text
- * (e.g. 0.5.5 PobTools-zh data missing 1.0 ascendancies) or Simplified Chinese under `tw`.
+ * to the bundled 1.0 tri-realm dictionary when the engine returns blank, raw English text
+ * (including official `"The ..."` EN aliases), or Simplified Chinese / CN aliases under `tw`.
  */
 export function resolveLocalizedPoe2ClassName(
   enName: string | undefined | null,
@@ -343,17 +386,23 @@ export function resolveLocalizedPoe2ClassName(
   const enLower = trimmedEn.toLowerCase();
   const entry = BY_EN_LOWER.get(enLower);
   const rawEngine = engineLocalizedName?.trim() ?? "";
+  const engineLower = rawEngine.toLowerCase();
   const engineUntranslated =
     rawEngine.length === 0 ||
-    rawEngine.toLowerCase() === enLower ||
-    rawEngine.toLowerCase() === "none";
+    engineLower === enLower ||
+    engineLower === "none" ||
+    (entry !== undefined && BY_EN_LOWER.get(engineLower) === entry);
 
   if (locale === "tw") {
     if (engineUntranslated) {
       return entry !== undefined ? entry.tw : trimmedEn;
     }
-    if (entry !== undefined && rawEngine === entry.cn && entry.cn !== entry.tw) {
-      return entry.tw;
+    if (entry !== undefined && rawEngine !== entry.tw) {
+      const matchedEn =
+        BY_ANY_NAME_TO_EN.get(engineLower) ?? BY_ANY_NAME_TO_EN.get(foldHan(engineLower));
+      if (rawEngine === entry.cn || matchedEn === entry.en) {
+        return entry.tw;
+      }
     }
     return rawEngine;
   }

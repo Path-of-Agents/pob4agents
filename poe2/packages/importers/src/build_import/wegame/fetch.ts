@@ -21,6 +21,7 @@ import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../..
 import { isRecord } from "../../shared/guards.js";
 import { checkPublicHttpsUrl } from "../url_guard.js";
 import type { WeGameConvertOptions } from "./convert.js";
+import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import {
   type SanitizedWeGameBundle,
   sanitizeWeGameResponses,
@@ -593,6 +594,7 @@ export function buildWeGameConvertOptionsFromEngine(
     return {
       translator,
       ...(options.treeVersion !== undefined ? { treeVersion: options.treeVersion } : {}),
+      ...(options.treeVersion?.trim() === "1_0" ? { jewelSlots: PASSIVE_JEWEL_SLOTS_1_0 } : {}),
     };
   }
   const storeForEngine =

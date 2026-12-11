@@ -7,6 +7,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
   shareCodeToXml,
   validateBuildXml,
   xmlToShareCode,
@@ -24,7 +25,6 @@ import {
   ensureAnalyzerWorker,
   pctDelta,
   readInteger,
-  resolveWorkerClassLocale,
   resolveWorkerPobVersion,
   roundTo,
 } from "../worker_adapter.js";
@@ -333,15 +333,17 @@ export async function compareBuilds(
     goldPrices: options.goldPrices,
   });
 
-  const classLocale = resolveWorkerClassLocale(mainWorker.getLocale?.());
-  const mainClassName = readStringOr(mainDigest.buildInfo, "className") || "Unknown";
+  const classLocale = resolvePoe2ClassLocale(mainWorker.getLocale?.());
+  const mainRawClassName = readOptionalString(mainDigest.buildInfo, "className")?.trim() ?? "";
+  const mainClassName = mainRawClassName || "Unknown";
   const mainAscName = readStringOr(mainDigest.buildInfo, "ascendClassName");
-  const refClassName = readStringOr(refDigest.buildInfo, "className") || "Unknown";
+  const refRawClassName = readOptionalString(refDigest.buildInfo, "className")?.trim() ?? "";
+  const refClassName = refRawClassName || "Unknown";
   const refAscName = readStringOr(refDigest.buildInfo, "ascendClassName");
   const mainClassNameZh =
     classLocale !== null
       ? resolveLocalizedPoe2ClassName(
-          mainClassName,
+          mainRawClassName.toLowerCase() === "unknown" ? "" : mainRawClassName,
           readOptionalString(mainDigest.buildInfo, "classNameZh"),
           classLocale,
         )
@@ -357,7 +359,7 @@ export async function compareBuilds(
   const refClassNameZh =
     classLocale !== null
       ? resolveLocalizedPoe2ClassName(
-          refClassName,
+          refRawClassName.toLowerCase() === "unknown" ? "" : refRawClassName,
           readOptionalString(refDigest.buildInfo, "classNameZh"),
           classLocale,
         )

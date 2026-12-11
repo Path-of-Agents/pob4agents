@@ -7,6 +7,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
   stripPobColorCodes,
 } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers";
@@ -32,7 +33,6 @@ import {
   readRecord,
   readRecordArray,
   readStringArray,
-  resolveWorkerClassLocale,
   resolveWorkerPobVersion,
   workerStampOptions,
 } from "./worker_adapter.js";
@@ -247,15 +247,16 @@ export async function buildSummary(
 
   const level = Math.max(1, Math.min(100, readInteger(buildRaw, "level", 1)));
   const classId = Math.max(0, readInteger(buildRaw, "classId", 0));
-  const className = readStringOr(buildRaw, "className") || "Unknown";
+  const rawClassName = readOptionalString(buildRaw, "className")?.trim() ?? "";
+  const className = rawClassName || "Unknown";
   const ascendClassName = readStringOr(buildRaw, "ascendClassName");
   const treeVersion = readStringOr(buildRaw, "treeVersion") || "0_5";
   const points = parseBuildPoints(buildRaw.points);
-  const workerLocale = resolveWorkerClassLocale(workerLang);
+  const workerLocale = resolvePoe2ClassLocale(workerLang);
   const classNameZh =
     workerLocale !== null
       ? resolveLocalizedPoe2ClassName(
-          className,
+          rawClassName.toLowerCase() === "unknown" ? "" : rawClassName,
           readOptionalString(buildRaw, "classNameZh"),
           workerLocale,
         )

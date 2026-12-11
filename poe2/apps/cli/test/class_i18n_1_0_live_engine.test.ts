@@ -284,12 +284,14 @@ async function startUntranslated10MockDaemon(runtimeDir: string, lang: "zh-CN" |
 
 describe("PoE2 1.0 class/ascendancy localization fallback across CLI and live engine", () => {
   it("falls back untranslated 1.0 ascendancies in formatters, tree specs, and mock daemon across zh-CN/zh-TW/en", async () => {
-    // Pure formatter & tree-spec fallback checks when engine echoes raw English
+    // Pure formatter checks including zh-HK / cht / zh_TW locale aliases
     assert.equal(localizeClassName("Master at Arms", "zh-CN", "Master at Arms"), "武器大师");
     assert.equal(localizeClassName("Master at Arms", "zh-TW", "Master at Arms"), "武器大師");
-    assert.equal(localizeClassName("Master at Arms", "zh-TW", "武器大师"), "武器大師");
+    assert.equal(localizeClassName("Master at Arms", "zh-HK", "武器大师"), "武器大師");
+    assert.equal(localizeClassName("Master at Arms", "cht", "Master at Arms"), "武器大師");
     assert.equal(localizeClassName("Infiltrator", "zh-CN", "Infiltrator"), "潜行者");
-    assert.equal(localizeClassName("Infiltrator", "zh-TW", "Infiltrator"), "潛行者");
+    assert.equal(localizeClassName("Infiltrator", "zh_TW", "Infiltrator"), "潛行者");
+    assert.equal(localizeClassName("Shadow", "zh-TW", "暗影刺客"), "暗影");
     assert.equal(localizeClassName("Knight", "en", "骑士"), "Knight");
 
     const raw10Info = {
@@ -379,23 +381,46 @@ describe("PoE2 1.0 class/ascendancy localization fallback across CLI and live en
           assert.equal(loadJson.buildInfo.ascendClassNameZh, "武器大师");
           assert.ok(importMdRes.stdout.includes("决斗者 / 武器大师"));
           assert.equal(sumJson.build.ascendClassNameZh, "武器大师");
+          assert.equal(treeJson.classNameZh, "决斗者");
           assert.equal(treeJson.ascendClassNameZh, "武器大师");
           assert.equal(firstSpec?.ascendClassNameZh, "武器大师");
           assert.equal(cmpJson.main.ascendClassNameZh, "武器大师");
+          assert.equal(cmpJson.ref.classNameZh, "暗影刺客");
           assert.equal(cmpJson.ref.ascendClassNameZh, "潜行者");
         } else if (lang === "zh-TW") {
           assert.equal(loadJson.buildInfo.classNameZh, "決鬥者");
           assert.equal(loadJson.buildInfo.ascendClassNameZh, "武器大師");
           assert.ok(importMdRes.stdout.includes("決鬥者 / 武器大師"));
           assert.equal(sumJson.build.ascendClassNameZh, "武器大師");
+          assert.equal(treeJson.classNameZh, "決鬥者");
           assert.equal(treeJson.ascendClassNameZh, "武器大師");
           assert.equal(firstSpec?.ascendClassNameZh, "武器大師");
+          assert.equal(cmpJson.main.classNameZh, "決鬥者");
           assert.equal(cmpJson.main.ascendClassNameZh, "武器大師");
+          assert.equal(cmpJson.ref.classNameZh, "暗影");
           assert.equal(cmpJson.ref.ascendClassNameZh, "潛行者");
+
+          // Loading Shadow in zh-TW must also normalize CN alias "暗影刺客" -> TW "暗影"
+          const shadowLoadRes = await captureCli(["load", shadowCode, "--json"], {
+            runtimeDir,
+            env,
+          });
+          assert.equal(shadowLoadRes.code, 0);
+          const shadowTreeRes = await captureCli(["tree", "--json"], { runtimeDir, env });
+          assert.equal(shadowTreeRes.code, 0);
+          const shadowTree: unknown = JSON.parse(shadowTreeRes.stdout);
+          assert.ok(isRecord(shadowTree));
+          assert.equal(shadowTree.classNameZh, "暗影");
+          assert.equal(shadowTree.ascendClassNameZh, "潛行者");
         } else {
           assert.ok(importMdRes.stdout.includes("Duelist / Master at Arms"));
           assert.equal(sumJson.build.className, "Duelist");
           assert.equal(sumJson.build.ascendClassName, "Master at Arms");
+          assert.equal(sumJson.build.classNameZh, "Duelist");
+          assert.equal(sumJson.build.ascendClassNameZh, "Master at Arms");
+          assert.equal(treeJson.ascendClassNameZh, "Master at Arms");
+          assert.equal(cmpJson.ref.classNameZh, "Shadow");
+          assert.equal(cmpJson.ref.ascendClassNameZh, "Infiltrator");
         }
       } finally {
         await server.stop();

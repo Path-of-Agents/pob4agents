@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { EMPTY_COOKBOOK_RUNTIME_BUNDLE } from "@pob4agents/core";
+import { EMPTY_COOKBOOK_RUNTIME_BUNDLE, isRecord, xmlToShareCode } from "@pob4agents/core";
+import { captureDigest, compactDigestSummary } from "@pob4agents/lua-bridge";
 import { UnsupportedModsAuditSchema } from "@pob4agents/schema";
 import {
   detectDuplicateFreeSpiritGroups,
@@ -11,6 +12,8 @@ import {
 } from "@pob4agents/solvers";
 import { normalizeTreeSpecEntries } from "../src/build_sets_snapshot.js";
 import {
+  buildSummary,
+  compareBuilds,
   diagnoseBuild,
   discoverRuntimeTreeTopology,
   inspectAllocatedTree,
@@ -21,6 +24,7 @@ import type { AnalyzerWorker } from "../src/worker_adapter.js";
 
 function makeStubWorker(
   handler: (method: string, params: Readonly<Record<string, unknown>>) => Record<string, unknown>,
+  locale?: string | undefined,
 ): AnalyzerWorker {
   return {
     slotName: "main",
@@ -30,6 +34,7 @@ function makeStubWorker(
     getGeneration: () => 1,
     getRequestCount: () => 0,
     getCaps: () => ({ cowSnapshot: true, treeTopology: true }),
+    ...(locale !== undefined ? { getLocale: () => locale } : {}),
     async call(method, params) {
       return handler(method, params ?? {});
     },
@@ -308,5 +313,131 @@ describe("analyzer and solver *Zh passthrough contracts", () => {
     const enSpecs = normalizeTreeSpecEntries(rawSpecs, 1, "en");
     assert.equal(enSpecs[0]?.ascendClassNameZh, undefined);
     assert.equal(enSpecs[1]?.classNameZh, undefined);
+
+    // Unspecified locale also avoids fabricating Chinese onto English-only spec rows
+    const unspecifiedSpecs = normalizeTreeSpecEntries(
+      [{ index: 1, className: "Duelist", ascendClassName: "Master at Arms" }],
+      1,
+    );
+    assert.equal(unspecifiedSpecs[0]?.classNameZh, undefined);
+    assert.equal(unspecifiedSpecs[0]?.ascendClassNameZh, undefined);
+  });
+
+  it("never injects Chinese into English/unspecified digests and omits classNameZh when className is missing", async () => {
+    const enWorker = makeStubWorker((method) => {
+      if (method === "get_build_info") {
+        return { level: 90, classId: 3, className: "Duelist", ascendClassName: "Master at Arms" };
+      }
+      if (method === "get_stats") {
+        return { stats: { CombinedDPS: 10000, TotalEHP: 5000, Life: 1200, Spirit: 100 } };
+      }
+      return {};
+    });
+    const enDigest = await captureDigest(enWorker);
+    assert.equal(enDigest.buildInfo.classNameZh, undefined);
+    assert.equal(enDigest.buildInfo.ascendClassNameZh, undefined);
+
+    const compactDefault = compactDigestSummary(enDigest);
+    assert.ok(isRecord(compactDefault.build));
+    assert.equal(compactDefault.build.classNameZh, undefined);
+    assert.equal(compactDefault.build.ascendClassNameZh, undefined);
+
+    const compactEn = compactDigestSummary(enDigest, "en");
+    assert.ok(isRecord(compactEn.build));
+    assert.equal(compactEn.build.classNameZh, undefined);
+    assert.equal(compactEn.build.ascendClassNameZh, undefined);
+
+    const compactCn = compactDigestSummary(enDigest, "zh-CN");
+    assert.ok(isRecord(compactCn.build));
+    assert.equal(compactCn.build.classNameZh, "决斗者");
+    assert.equal(compactCn.build.ascendClassNameZh, "武器大师");
+
+    // Missing className in zh-CN worker must keep classNameZh undefined rather than emitting "Unknown"
+    const missingClassXml =
+      '<?xml version="1.0" encoding="UTF-8"?><PathOfBuilding2><Build level="90"/><Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1"/></Tree><Items activeItemSet="1"><ItemSet id="1"/></Items></PathOfBuilding2>';
+    const missingClassWorker = makeStubWorker((method) => {
+      switch (method) {
+        case "get_build_info":
+          return { level: 90, treeVersion: "1_0", points: { used: 1 } };
+        case "get_stats":
+          return { stats: { CombinedDPS: 1000, TotalEHP: 1000, Life: 500, Spirit: 50 } };
+        case "get_tree_state":
+          return { allocatedNodes: [1], overrides: {} };
+        case "save_xml":
+          return { xml: missingClassXml };
+        case "export_code":
+          return { code: xmlToShareCode(missingClassXml) };
+        default:
+          return {};
+      }
+    }, "zh-CN");
+
+    const sumMissing = await buildSummary(missingClassWorker);
+    assert.equal(sumMissing.build.className, "Unknown");
+    assert.equal(sumMissing.build.classNameZh, undefined);
+
+    const treeMissing = await inspectAllocatedTree(missingClassWorker);
+    assert.equal(treeMissing.className, "Unknown");
+    assert.equal(treeMissing.classNameZh, undefined);
+
+    const cmpMissing = await compareBuilds(missingClassWorker, { refXml: missingClassXml });
+    assert.equal(cmpMissing.main.className, "Unknown");
+    assert.equal(cmpMissing.main.classNameZh, undefined);
+    assert.equal(cmpMissing.ref.className, "Unknown");
+    assert.equal(cmpMissing.ref.classNameZh, undefined);
+  });
+
+  it("localizes untranslated 1.0 ascendancyNameZh in triageRedTextProbe while keeping English probes clean", () => {
+    const probe10 = {
+      activeWeaponSet: 1,
+      items: [],
+      passives: [
+        {
+          nodeId: 9001,
+          dn: "Weapon Mastery",
+          dnZh: "武器精通",
+          nodeType: "Notable",
+          ascendancyName: "Master at Arms",
+          ascendancyNameZh: "Master at Arms",
+          allocMode: 0,
+          activeWeaponSet: 1,
+          line: "Triggers an unsupported 1.0 weapon swap stance bonus",
+        },
+      ],
+      unsimulatedSkills: [],
+    };
+    const auditCn = triageRedTextProbe(probe10, {
+      cookbookBundle: EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+      lang: "zh-CN",
+    });
+    assert.equal(auditCn.coreSuspects[0]?.sourceNameZh, "武器大师: 武器精通");
+
+    const auditTw = triageRedTextProbe(probe10, {
+      cookbookBundle: EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+      lang: "zh-TW",
+    });
+    assert.equal(auditTw.coreSuspects[0]?.sourceNameZh, "武器大師: 武器精通");
+
+    const enProbe10 = {
+      activeWeaponSet: 1,
+      items: [],
+      passives: [
+        {
+          nodeId: 9001,
+          dn: "Weapon Mastery",
+          nodeType: "Notable",
+          ascendancyName: "Master at Arms",
+          allocMode: 0,
+          activeWeaponSet: 1,
+          line: "Triggers an unsupported 1.0 weapon swap stance bonus",
+        },
+      ],
+      unsimulatedSkills: [],
+    };
+    const auditEn = triageRedTextProbe(enProbe10, {
+      cookbookBundle: EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+      lang: "en",
+    });
+    assert.equal(auditEn.coreSuspects[0]?.sourceNameZh, undefined);
   });
 });

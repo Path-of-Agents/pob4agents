@@ -8,7 +8,11 @@ import { validateBuildXml } from "@pob4agents/core";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { buildWeGameConvertOptionsFromEngine } from "../src/build_import/wegame/fetch.js";
-import { CLASS_SPECS, resolveClassSpecPure } from "../src/build_import/wegame/tables.js";
+import {
+  CLASS_SPECS,
+  CLASS_ZH_TO_EN,
+  resolveClassSpecPure,
+} from "../src/build_import/wegame/tables.js";
 
 const WEGAME_1_0_CLASS_CASES: ReadonlyArray<{
   readonly raw: string;
@@ -249,6 +253,51 @@ describe("WeGame 1.0 class specs, CN/TW aliases, and 68-slot passive tree jewels
       assert.ok(res.xml.includes(`classId="${sample.classId}"`), sample.raw);
       assert.ok(res.xml.includes(`ascendClassId="${sample.ascendId}"`), sample.raw);
     }
+
+    // CLASS_ZH_TO_EN derived from L0 dictionary includes all 10 classes / 27 ascendancies CN/TW names & aliases
+    assert.equal(CLASS_ZH_TO_EN.驱炎使, "Infernalist");
+    assert.equal(CLASS_ZH_TO_EN.命源法师, "Blood Mage");
+    assert.equal(CLASS_ZH_TO_EN.奇塔弗匠师, "Smith of Kitava");
+    assert.equal(CLASS_ZH_TO_EN.古灵使徒, "Gemling Legionnaire");
+    assert.equal(CLASS_ZH_TO_EN.武圣, "Martial Artist");
+    assert.equal(CLASS_ZH_TO_EN.灵魂行者, "Spirit Walker");
+    assert.equal(CLASS_ZH_TO_EN.塑时术师, "Chronomancer");
+    assert.equal(CLASS_ZH_TO_EN.瓦拉煞的门徒, "Disciple of Varashta");
+    assert.equal(CLASS_ZH_TO_EN.武器大师, "Master at Arms");
+    assert.equal(CLASS_ZH_TO_EN.万兵之主, "Master at Arms");
+    assert.equal(CLASS_ZH_TO_EN.骑士, "Knight");
+    assert.equal(CLASS_ZH_TO_EN.刺客, "Assassin");
+    assert.equal(CLASS_ZH_TO_EN.潜行者, "Infiltrator");
+    assert.equal(CLASS_ZH_TO_EN.古靈軍團, "Gemling Legionnaire");
+
+    // Offline (zero engineDir) 1.0 bundle resolves PassiveJewel_45 via bundled 68-slot 1.0 jewel table
+    const offline10Bundle = makeWeGameBundle("武器大师", {
+      nodes: [50986, 62386, 42747],
+      jewelData: [
+        {
+          socket_id: "PassiveJewel_45",
+          jewel: {
+            id: "Metadata/Items/Jewels/JewelStr",
+            name: "红玉",
+            display_name: "Offline Ruby",
+            rarity: 2,
+            explicitMods: ["+10 to Strength"],
+          },
+        },
+      ],
+    });
+    const offline10Res = convertWeGameBundleToPob2Xml(offline10Bundle);
+    validateBuildXml(offline10Res.xml, { expectedGame: "poe2" });
+    assert.equal(offline10Res.stats.jewels, 1);
+    assert.ok(offline10Res.xml.includes('treeVersion="1_0"'));
+    assert.ok(offline10Res.xml.includes('<Socket nodeId="42747" itemId="1"/>'));
+    assert.equal(
+      offline10Res.warnings.some((w) => w.includes("Unknown jewel socket: PassiveJewel_45")),
+      false,
+    );
+
+    const offlineOpts10 = buildWeGameConvertOptionsFromEngine({ treeVersion: "1_0" });
+    assert.equal(offlineOpts10.jewelSlots?.[45], 42747);
   });
 
   it("discovers 1_0 overlay tree specs and all 68 jewelSlots (incl. PassiveJewel_45) dynamically", () => {

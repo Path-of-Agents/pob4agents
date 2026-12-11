@@ -6,6 +6,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import {
   type ResOverrideScanResult,
@@ -38,7 +39,6 @@ import {
   readOptionalRecord,
   readRecord,
   readRecordArray,
-  resolveWorkerClassLocale,
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
 import {
@@ -479,7 +479,7 @@ export async function diagnoseBuild(
         .filter((r) => !readBooleanOr(r, "allocated", false))
         .slice(0, 10);
       const npClassName = readStringOr(npRaw, "className");
-      const npLocale = resolveWorkerClassLocale(worker.getLocale?.());
+      const npLocale = resolvePoe2ClassLocale(worker.getLocale?.());
       const classNameZh =
         (npLocale !== null
           ? resolveLocalizedPoe2ClassName(

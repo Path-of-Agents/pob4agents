@@ -7,6 +7,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import { captureDigest, diffDigest, statDrift } from "@pob4agents/lua-bridge";
 import type {
@@ -15,12 +16,7 @@ import type {
   SetSwitchDomain,
   TreeSpecEntry,
 } from "@pob4agents/schema";
-import {
-  type AnalyzerWorker,
-  readInteger,
-  readRecordArray,
-  resolveWorkerClassLocale,
-} from "./worker_adapter.js";
+import { type AnalyzerWorker, readInteger, readRecordArray } from "./worker_adapter.js";
 
 export type BuildDigestSnapshot = Awaited<ReturnType<typeof captureDigest>>;
 
@@ -99,7 +95,7 @@ export function normalizeTreeSpecEntries(
   lang?: string | undefined,
 ): readonly TreeSpecEntry[] {
   const out: TreeSpecEntry[] = [];
-  const classLocale = resolveWorkerClassLocale(lang);
+  const classLocale = resolvePoe2ClassLocale(lang);
   for (let i = 0; i < rawSpecs.length; i += 1) {
     const row = rawSpecs[i];
     if (row === undefined) {

@@ -5,6 +5,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import { cleanPointsRecord } from "@pob4agents/lua-bridge";
 import type {
@@ -30,7 +31,6 @@ import {
   readNumberArray,
   readRecord,
   readRecordArray,
-  resolveWorkerClassLocale,
   workerStampOptions,
 } from "./worker_adapter.js";
 
@@ -214,13 +214,14 @@ export async function inspectAllocatedTree(
     treeLuaText: options.treeLuaText,
     passivesZh: options.passivesZh,
   });
-  const className = readStringOr(info, "className") || "Unknown";
+  const rawClassName = readOptionalString(info, "className")?.trim() ?? "";
+  const className = rawClassName || "Unknown";
   const ascendClassName = readStringOr(info, "ascendClassName");
-  const classLocale = resolveWorkerClassLocale(effectiveLang);
+  const classLocale = resolvePoe2ClassLocale(effectiveLang);
   const classNameZh =
     classLocale !== null
       ? resolveLocalizedPoe2ClassName(
-          className,
+          rawClassName.toLowerCase() === "unknown" ? "" : rawClassName,
           readOptionalString(info, "classNameZh"),
           classLocale,
         )

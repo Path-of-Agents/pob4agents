@@ -11,22 +11,19 @@ import {
   isTruthyEnv,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
-import {
-  normalizeLocalizedBuildClassFields,
-  resolveClassDisplayLocale,
-  resolveDisplayLang,
-} from "../../display_lang.js";
+import { normalizeLocalizedBuildClassFields, resolveDisplayLang } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 
 export function localizeClassName(enName: string, lang: string, zhName?: string): string {
-  const locale = resolveClassDisplayLocale(lang);
+  const locale = resolvePoe2ClassLocale(lang);
   if (locale === null) {
     return enName;
   }
@@ -198,10 +195,10 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     ...resolved.summary,
     ...extracted.summary,
   };
-  const mergedSummary: Record<string, unknown> =
-    resolveClassDisplayLocale(lang) === "tw"
-      ? normalizeLocalizedBuildClassFields(rawMergedSummary, lang)
-      : rawMergedSummary;
+  const isTwLocale = resolvePoe2ClassLocale(lang) === "tw";
+  const mergedSummary: Record<string, unknown> = isTwLocale
+    ? normalizeLocalizedBuildClassFields(rawMergedSummary, lang)
+    : rawMergedSummary;
   const hasXmlStats = Object.keys(extracted.stats).length > 0;
   const mergedStats: Readonly<Record<string, number | string>> = hasXmlStats
     ? extracted.stats
@@ -245,8 +242,8 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "classNameZh").trim() : "";
   const engineAscZh =
     loadedBuildInfo !== undefined ? readStringOr(loadedBuildInfo, "ascendClassNameZh").trim() : "";
-  const payloadClsZh = engineClsZh || (lang === "zh-TW" ? "" : extracted.summary.classNameZh);
-  const payloadAscZh = engineAscZh || (lang === "zh-TW" ? "" : extracted.summary.ascendClassNameZh);
+  const payloadClsZh = engineClsZh || (isTwLocale ? "" : extracted.summary.classNameZh);
+  const payloadAscZh = engineAscZh || (isTwLocale ? "" : extracted.summary.ascendClassNameZh);
   const displayCls = localizeClassName(extracted.summary.className, lang, payloadClsZh);
   const displayAsc = extracted.summary.ascendClassName
     ? localizeClassName(extracted.summary.ascendClassName, lang, payloadAscZh)

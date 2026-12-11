@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, ownValue, resolvePoe2ClassOrAscendancyEn } from "@pob4agents/core";
+import {
+  foldHan,
+  ownValue,
+  POE2_CLASSES_AND_ASCENDANCIES_I18N,
+  resolvePoe2ClassOrAscendancyEn,
+} from "@pob4agents/core";
 
 export interface ClassSpec {
   readonly className: string;
@@ -93,61 +98,34 @@ export const CLASS_SPECS: readonly ClassSpec[] = [
   spec("Shadow", "Infiltrator", 4, 2, "Shadow2"),
 ] as const;
 
-export const CLASS_ZH_TO_EN: Readonly<Record<string, string>> = {
-  游侠: "Ranger",
-  锐眼: "Deadeye",
-  追猎者: "Pathfinder",
-  女猎手: "Huntress",
-  女猎人: "Huntress",
-  亚马逊: "Amazon",
-  灵行者: "Spirit Walker",
-  仪祭师: "Ritualist",
-  仪式师: "Ritualist",
-  战士: "Warrior",
-  泰坦: "Titan",
-  战争使者: "Warbringer",
-  奇塔弗铁匠: "Smith of Kitava",
-  奇塔弗的铁匠: "Smith of Kitava",
-  雇佣兵: "Mercenary",
-  佣兵: "Mercenary",
-  战术家: "Tactician",
-  猎巫人: "Witchhunter",
-  宝石军团: "Gemling Legionnaire",
-  宝石军团士兵: "Gemling Legionnaire",
-  德鲁伊: "Druid",
-  先知: "Oracle",
-  神谕者: "Oracle",
-  萨满: "Shaman",
-  女巫: "Witch",
-  狱术师: "Infernalist",
-  狱火师: "Infernalist",
-  炼狱师: "Infernalist",
-  地狱师: "Infernalist",
-  血法师: "Blood Mage",
-  巫妖: "Lich",
-  深渊巫妖: "Abyssal Lich",
-  女术士: "Sorceress",
-  魔巫: "Sorceress",
-  风暴编织者: "Stormweaver",
-  时空术士: "Chronomancer",
-  时光术士: "Chronomancer",
-  瓦拉什塔信徒: "Disciple of Varashta",
-  瓦拉什塔的信徒: "Disciple of Varashta",
-  武僧: "Monk",
-  武道家: "Martial Artist",
-  祈求者: "Invoker",
-  夏乌拉侍僧: "Acolyte of Chayula",
-  夏乌拉的侍僧: "Acolyte of Chayula",
-  暗影刺客: "Shadow",
-  暗影: "Shadow",
-  刺客: "Assassin",
-  潜行者: "Infiltrator",
-  决斗者: "Duelist",
-  决斗: "Duelist",
-  骑士: "Knight",
-  武器大师: "Master at Arms",
-  万兵之主: "Master at Arms",
-};
+function buildClassZhToEnFromCore(): Readonly<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const put = (raw: string, en: string): void => {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0 || !/[^\x20-\x7e]/.test(trimmed)) {
+      return;
+    }
+    if (!Object.hasOwn(out, trimmed)) {
+      out[trimmed] = en;
+    }
+    const folded = foldHan(trimmed);
+    if (folded.length > 0 && !Object.hasOwn(out, folded)) {
+      out[folded] = en;
+    }
+  };
+  for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+    put(entry.cn, entry.en);
+    put(entry.tw, entry.en);
+  }
+  for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
+    for (const alias of entry.aliases) {
+      put(alias, entry.en);
+    }
+  }
+  return out;
+}
+
+export const CLASS_ZH_TO_EN: Readonly<Record<string, string>> = buildClassZhToEnFromCore();
 
 export const EQUIPMENT_SLOT_MAP: Readonly<Record<string, string>> = {
   Weapon: "Weapon 1",

@@ -4,6 +4,7 @@ import {
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 
 import {
@@ -79,20 +80,6 @@ export function headlineFromDigest(digest: BuildDigest): HeadlineDigest {
   };
 }
 
-function resolveDigestLocale(lang: string | undefined): "cn" | "tw" | null {
-  if (lang === undefined) {
-    return "cn";
-  }
-  const low = lang.trim().toLowerCase();
-  if (low === "en" || low.startsWith("en-") || low.startsWith("en_")) {
-    return null;
-  }
-  if (low.includes("tw") || low.includes("hk") || low.includes("cht")) {
-    return "tw";
-  }
-  return "cn";
-}
-
 function applyLocalizedClassFallback(
   info: Record<string, unknown>,
   locale: "cn" | "tw" | null,
@@ -138,7 +125,7 @@ export async function captureDigest(worker: SnapshotWorker): Promise<BuildDigest
   } else if (isRecord(info.points)) {
     info.points = cleanPointsRecord(info.points);
   }
-  applyLocalizedClassFallback(info, resolveDigestLocale(worker.getLocale?.()));
+  applyLocalizedClassFallback(info, resolvePoe2ClassLocale(worker.getLocale?.()));
 
   const rawWarnings = Array.isArray(sidebarRes.warnings) ? sidebarRes.warnings : [];
   const warnings: string[] = [];
@@ -170,7 +157,7 @@ export function compactDigestSummary(
   const stats = digest.stats;
   const info = digest.buildInfo;
   const pts = isRecord(info.points) ? info.points : {};
-  const locale = resolveDigestLocale(lang);
+  const locale = resolvePoe2ClassLocale(lang);
   const resolvedClassZh =
     locale !== null
       ? resolveLocalizedPoe2ClassName(
