@@ -156,6 +156,9 @@ jobs:
       - name: Run Cookbook validation & drift gate
         run: pnpm cookbook:check
 
+      - name: Verify the archived 1.0.0 patch notes against facts.json
+        run: pnpm patch-notes:check
+
       - name: Run the release-tools self-test
         run: node apps/cli/scripts/release-tools.mjs --self-test
 

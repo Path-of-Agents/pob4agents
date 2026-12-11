@@ -17,6 +17,10 @@ How to use a feature end to end.
 | [guides/commands.md](guides/commands.md) | Every `pob2` subcommand with its flags |
 | [guides/trade.md](guides/trade.md) | Read-only Trade2 (`pob2 trade`, and the trade flags of `tablet`, `item` and `craft`): the `securable` lock, the three realms, auth tiers and degradation |
 
+## Patch notes archive
+
+The version ground truth, archived in-repo so every mechanics claim can be traced to one line: [patch-notes/1.0.0/README.md](patch-notes/1.0.0/README.md) indexes the `gzip -9` copy of the official 1.0.0 English patch notes, the Chinese delta (校对件) and the machine-readable `assets/data/patch_notes_1_0_0_facts.json`; [patch-notes/1.0.0/SOURCE.md](patch-notes/1.0.0/SOURCE.md) records the provenance, the sha256 of both the archive and its decompressed content, and the copyright split (GGG's text is quoted, not relicensed). Raw patch-note lookups go straight to the gz — `node tools/patch-notes/check-pn.mjs` re-verifies it offline.
+
 ## Elsewhere in the repo
 
 | File | Purpose |
