@@ -79,6 +79,7 @@ function makePlanMockWorker(config: {
     readonly socketSummary: Readonly<Record<string, unknown>>;
     readonly nearbySockets: readonly Readonly<Record<string, unknown>>[];
   };
+  readonly unparsedExtraModLines?: readonly string[] | undefined;
   readonly evalCandidate: (cand: {
     readonly key: string;
     readonly mode: string;
@@ -175,7 +176,21 @@ function makePlanMockWorker(config: {
           for (const [k, v] of Object.entries(outStats)) {
             deltas[k] = v - (ownValue(config.baseStats, k) ?? 0);
           }
-          return [{ key, mode, nodeCount: nodeIds.length, outputStats: outStats, deltas }];
+          return [
+            {
+              key,
+              mode,
+              nodeCount: nodeIds.length,
+              outputStats: outStats,
+              deltas,
+              ...(extraModLines !== undefined &&
+              extraModLines.length > 0 &&
+              config.unparsedExtraModLines !== undefined &&
+              config.unparsedExtraModLines.length > 0
+                ? { unparsedExtraModLines: config.unparsedExtraModLines }
+                : {}),
+            },
+          ];
         });
         return {
           useFullDPS: false,
@@ -804,5 +819,23 @@ describe("pob2 tree plan adversarial traps (1.0 spec acceptance)", () => {
     assert.equal(spiritPlan.wheels.wheels[0]?.scorePerPoint, 12.5);
     assert.equal(spiritPlan.globalPassives.near[0]?.nodeId, 21);
     assert.equal(spiritPlan.globalPassives.near[0]?.scorePerPoint, 12.5);
+
+    // P2-A: unparsedExtraModLines from proxy jewel benchmark must surface as a deduplicated warning.
+    const driftWorker = makePlanMockWorker({
+      allocatedNodes: [1, 2],
+      baseStats: { ...BASE_STATS, EnergyShield: 2_000, Spirit: 120 },
+      nodePowerReport: [],
+      unparsedExtraModLines: ["Drifted PoB2 Mod Line", "Drifted PoB2 Mod Line"],
+      evalCandidate: () => ({ ...BASE_STATS, EnergyShield: 2_000, Spirit: 120 }),
+    });
+    const driftPlan = await buildTreePlan(driftWorker, {
+      topologyOverride: topology,
+      metric: "CombinedDPS",
+    });
+    const unparsedWarns = (driftPlan.warnings ?? []).filter((w) =>
+      w.includes("[proxy-jewel-unparsed]"),
+    );
+    assert.equal(unparsedWarns.length, 1);
+    assert.ok(unparsedWarns[0]?.includes("1 proxy jewel mod line(s): Drifted PoB2 Mod Line"));
   });
 });

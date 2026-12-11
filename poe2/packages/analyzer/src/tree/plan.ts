@@ -365,6 +365,25 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
   return { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc, healthHints };
 }
 
+function recordUnparsedProxyWarnings(
+  results: readonly { readonly unparsedExtraModLines?: readonly string[] | undefined }[],
+  warnings: string[],
+): void {
+  const seen = new Set<string>();
+  for (const row of results) {
+    if (row.unparsedExtraModLines === undefined) continue;
+    for (const line of row.unparsedExtraModLines) {
+      const trimmed = line.trim();
+      if (trimmed.length > 0) seen.add(trimmed);
+    }
+  }
+  if (seen.size > 0) {
+    warnings.push(
+      `[proxy-jewel-unparsed] PoB2 did not parse ${seen.size} proxy jewel mod line(s): ${[...seen].join(" | ")}; jewel socket ROI may be understated.`,
+    );
+  }
+}
+
 export async function buildTreePlan(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: TreePlanOptions = {},
@@ -460,6 +479,7 @@ export async function buildTreePlan(
   const addByKey = new Map(
     addEval.results.map((r) => [r.key, r.error ? undefined : r.outputStats]),
   );
+  recordUnparsedProxyWarnings(addEval.results, warnings);
 
   const nearHydrated = hydrateGlobalTierWithEval(
     globalBuckets.near,
