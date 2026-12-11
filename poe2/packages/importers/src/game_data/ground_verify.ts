@@ -127,14 +127,48 @@ export function detectInstalledEnginePatch(
 }
 
 /**
+ * Detect PoB2 0.25.0 hybrid pre-unpack state where native `TreeData/1_0/tree.lua` is present
+ * while `Data/Misc.lua` still holds 0.5.5 ailment duration constants (`BaseIgniteDuration = 4`,
+ * `BasePoisonDuration = 2`, `BaseBleedingDuration = 5`). Single-constant drift fixtures
+ * (e.g. only `BaseIgniteDuration = 4` without `BasePoisonDuration = 2`) stay `"1.0"` so drift
+ * checks still catch regressions.
+ */
+function hasPreUnpack055MiscData(engineDir: string): boolean {
+  try {
+    const gameDir = resolveGameDir(engineDir);
+    const miscPath = path.join(gameDir, "Data", "Misc.lua");
+    if (!fs.existsSync(miscPath) || !fs.statSync(miscPath).isFile()) {
+      return false;
+    }
+    const source = fs.readFileSync(miscPath, "utf8");
+    const baseIgnite = extractLuaNumericConstant(source, "BaseIgniteDuration");
+    const basePoison = extractLuaNumericConstant(source, "BasePoisonDuration");
+    const baseBleed = extractLuaNumericConstant(source, "BaseBleedingDuration");
+    return baseIgnite === 4 && basePoison === 2 && (baseBleed === null || baseBleed === 5);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Package-internal read-only detection of the native engine data patch (`allowOverlay: false`),
- * ignoring the 1.0 passive-tree overlay so transitional 0.5.5 data cards stay aligned.
+ * ignoring the 1.0 passive-tree overlay and recognizing PoB2 0.25.0 hybrid trees (native `1_0`
+ * tree paired with pre-unpack `0.5.5` `Data/Misc.lua`) so transitional 0.5.5 data cards stay aligned.
  */
 export function detectNativeEngineDataPatch(
   engineDir?: string | undefined,
   options?: EngineTreeLookupOptions | undefined,
 ): string | null {
-  return detectEnginePatchFromDir(engineDir, false, options);
+  const nativeTreePatch = detectEnginePatchFromDir(engineDir, false, options);
+  if (
+    nativeTreePatch !== null &&
+    engineDir !== undefined &&
+    (nativeTreePatch === "1.0" || nativeTreePatch.startsWith("1.")) &&
+    hasPreUnpack055MiscData(engineDir)
+  ) {
+    return "0.5";
+  }
+  return nativeTreePatch;
 }
 
 /**
@@ -240,7 +274,7 @@ export function createEngineDirFactProbeRunner(
 
   const getNativeDataPatch = (): string | null => {
     if (cachedNativeDataPatch === undefined) {
-      cachedNativeDataPatch = detectEnginePatchFromDir(engineDir, false, options);
+      cachedNativeDataPatch = detectNativeEngineDataPatch(engineDir, options);
     }
     return cachedNativeDataPatch;
   };
@@ -375,7 +409,7 @@ export async function verifyGroundFactCards(
     explicitEnginePatch ??
     detectEnginePatchFromDir(effectiveEngineDir, undefined, treeLookupOptions);
   const nativeEngineDataPatch =
-    explicitEnginePatch ?? detectEnginePatchFromDir(effectiveEngineDir, false, treeLookupOptions);
+    explicitEnginePatch ?? detectNativeEngineDataPatch(effectiveEngineDir, treeLookupOptions);
   const runner =
     probeRunner ?? createEngineDirFactProbeRunner(effectiveEngineDir, treeLookupOptions);
 

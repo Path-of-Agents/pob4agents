@@ -3,11 +3,13 @@
 -- (with Time-Lost radius inner silent-drop), allocated passives/ascendancies/keystones,
 -- active config customMods, unsimulated skills (with isMainGroup), and Fox Idol local Bonded.
 local H = require("pob_host")
+local WS = require("weapon_set_abi")
 local now_ms, get_build = H.now_ms, H.get_build
 local M = {}
 
 local BASE_SLOTS = {
-	"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Helmet", "Body Armour", "Gloves", "Boots",
+	"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3",
+	"Helmet", "Body Armour", "Gloves", "Boots",
 	"Amulet", "Ring 1", "Ring 2", "Ring 3", "Belt", "Arm 1", "Arm 2", "Leg 1", "Leg 2",
 	"Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3",
 }
@@ -65,15 +67,7 @@ local function format_item_line(ml)
 	end
 	return fold_line(raw)
 end
-local function slot_item_id(itab, aset, slot_name)
-	local ss = type(aset) == "table" and aset[slot_name] or nil
-	if type(ss) == "table" and ss.selItemId ~= nil then
-		local id = tonumber(ss.selItemId) or 0
-		if id > 0 then return id end
-	end
-	local sl = itab.slots and itab.slots[slot_name]
-	return (sl and tonumber(sl.selItemId)) or 0
-end
+local slot_item_id = WS.slot_item_id
 local function push_item(out, sn, iid, nm, nm_zh, rar, jw, fc, ws, in_ws, ln, frag, kind)
 	out[#out + 1] = { slot = sn, itemId = iid, itemName = nm, itemNameZh = nm_zh, rarity = rar, isJewel = jw, isFlaskOrCharm = fc, weaponSet = ws, inWeaponSetActive = in_ws, line = ln, extraFragment = frag, parseFailure = kind }
 end
@@ -131,7 +125,7 @@ local function scan_items_and_jewels(build, mod_db, output, active_ws)
 	for _, sn in ipairs(BASE_SLOTS) do
 		local c_idx = tonumber(sn:match("^Charm (%d+)$"))
 		if not ((c_idx and c_idx > cl) or (sn == "Ring 3" and not has_r3)) then
-			local ws = (sn == "Weapon 1" or sn == "Weapon 2") and 1 or ((sn == "Weapon 1 Swap" or sn == "Weapon 2 Swap") and 2 or nil)
+			local ws = WS.slot_weapon_set(sn)
 			local in_ws, is_fc = (ws == nil) or (ws == active_ws), (c_idx ~= nil) or sn == "Flask 1" or sn == "Flask 2"
 			local iid = slot_item_id(itab, aset, sn)
 			if iid > 0 and type(itab.items[iid]) == "table" then
@@ -160,7 +154,7 @@ local function scan_items_and_jewels(build, mod_db, output, active_ws)
 			local j_iid = (spec.jewels and tonumber(spec.jewels[nid])) or tonumber(sl.selItemId) or 0
 			if j_iid > 0 and type(itab.items[j_iid]) == "table" then
 				local am = (type(alloc_nd) == "table" and tonumber(alloc_nd.allocMode)) or 0
-				local ws = (am == 1 or am == 2) and am or nil
+				local ws = (am == 1 or am == 2 or am == 3) and am or nil
 				local in_ws = (ws == nil) or (ws == active_ws)
 				local j_sn = tostring(sl.slotName or ("Jewel " .. tostring(nid)))
 				if in_ws then push_active_item(j_sn, itab.items[j_iid]) end
@@ -331,7 +325,7 @@ local function handle_red_text_probe(_params)
 	local build, t0 = get_build(), now_ms()
 	local env = build.calcsTab and build.calcsTab.mainEnv
 	local output, mod_db = (env and env.player and env.player.output) or {}, env and env.player and env.player.modDB
-	local active_ws = (type(build.itemsTab and build.itemsTab.activeItemSet) == "table" and build.itemsTab.activeItemSet.useSecondWeaponSet) and 2 or 1
+	local active_ws = WS.read_active_weapon_set(build.itemsTab and build.itemsTab.activeItemSet)
 	local can_use_bonded = nil
 	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
 		can_use_bonded = mod_db:Flag(nil, "Condition:CanUseBondedModifiers") and true or false

@@ -75,10 +75,38 @@ local function make_mod_list()
 	return list
 end
 
+local function detect_reuse_abi(build_fn, probe_env, probe_node)
+	if type(debug) == "table" and type(debug.getinfo) == "function" then
+		local ok_info, info = pcall(debug.getinfo, build_fn, "u")
+		if ok_info and type(info) == "table" and type(info.nparams) == "number" and not info.isvararg then
+			return info.nparams >= 5
+		end
+	end
+	if type(probe_env) == "table" and type(probe_node) == "table" then
+		local ok4 = pcall(build_fn, probe_env, probe_node, 0, false)
+		if ok4 then
+			return false
+		end
+		local ok5 = pcall(build_fn, probe_env, probe_node, nil, 0, false)
+		if ok5 then
+			return true
+		end
+	end
+	return true
+end
+
+local function call_build_internal(build_fn, env, node, has_reuse)
+	if has_reuse then
+		return build_fn(env, node, nil, 0, false)
+	end
+	return build_fn(env, node, 0, false)
+end
+
 local function upstream_fixes_timelost_overlap(calcs_tbl)
 	if type(calcs_tbl) ~= "table" or type(calcs_tbl.buildModListForNode) ~= "function" then
-		return false
+		return false, false
 	end
+	local orig_build = calcs_tbl.buildModListForNode
 	local prev_gc = _G.GlobalCache
 	local created_gc = false
 	if type(_G.GlobalCache) ~= "table" then
@@ -89,6 +117,7 @@ local function upstream_fixes_timelost_overlap(calcs_tbl)
 	end
 	local probe_mode = "__pob2_2619_probe"
 	local prev_mode_cache = _G.GlobalCache.cachedData[probe_mode]
+	local detected_reuse = false
 	local ok, fixed = pcall(function()
 		_G.GlobalCache.cachedData[probe_mode] = {}
 		local target_id = 9999991
@@ -134,11 +163,13 @@ local function upstream_fixes_timelost_overlap(calcs_tbl)
 					},
 				},
 				itemsTab = {
-					activeItemSet = { useSecondWeaponSet = false },
+					activeItemSet = { useSecondWeaponSet = false, weaponSet = 1 },
 				},
 			},
 		}
-		local res_list = calcs_tbl.buildModListForNode(probe_env, probe_node, 0, false)
+		detected_reuse = detect_reuse_abi(orig_build, probe_env, probe_node)
+		_G.GlobalCache.cachedData[probe_mode] = {}
+		local res_list = call_build_internal(orig_build, probe_env, probe_node, detected_reuse)
 		if type(res_list) ~= "table" or type(res_list.Sum) ~= "function" then
 			return false
 		end
@@ -149,10 +180,10 @@ local function upstream_fixes_timelost_overlap(calcs_tbl)
 	else
 		_G.GlobalCache.cachedData[probe_mode] = prev_mode_cache
 	end
-	return ok and fixed == true
+	return ok and fixed == true, detected_reuse
 end
 
-local function ensure_cache_fresh(orig_build, env, covering_rads)
+local function ensure_cache_fresh(orig_build, env, covering_rads, has_reuse)
 	if type(_G.GlobalCache) ~= "table" or type(_G.GlobalCache.cachedData) ~= "table" then
 		return nil
 	end
@@ -181,7 +212,7 @@ local function ensure_cache_fresh(orig_build, env, covering_rads)
 			allocMode = 0,
 			modList = make_mod_list(),
 		}
-		orig_build(env, dummy, 0, false)
+		call_build_internal(orig_build, env, dummy, has_reuse)
 		rjd = mode_cache.radiusJewelData
 	end
 	return type(rjd) == "table" and rjd or nil
@@ -202,7 +233,13 @@ function M.create(resolve_tab_class)
 			st.installed = true
 			return true
 		end
-		if calcs_tbl._pob2_2619_native_fixed or upstream_fixes_timelost_overlap(calcs_tbl) then
+		if calcs_tbl._pob2_2619_native_fixed then
+			st.installed = false
+			st.nativeFixed = true
+			return false
+		end
+		local native_fixed, has_reuse = upstream_fixes_timelost_overlap(calcs_tbl)
+		if native_fixed then
 			calcs_tbl._pob2_2619_native_fixed = true
 			st.installed = false
 			st.nativeFixed = true
@@ -210,13 +247,13 @@ function M.create(resolve_tab_class)
 		end
 
 		local orig_build = calcs_tbl.buildModListForNode
-		calcs_tbl.buildModListForNode = function(env, node, incSmallPassiveSkill, includeKeystoneMods)
+		calcs_tbl.buildModListForNode = function(env, node, ...)
 			if type(env) ~= "table"
 				or type(node) ~= "table"
 				or (node.type ~= "Normal" and node.type ~= "Notable")
 				or type(env.radiusJewelList) ~= "table"
 				or #env.radiusJewelList < 2 then
-				return orig_build(env, node, incSmallPassiveSkill, includeKeystoneMods)
+				return orig_build(env, node, ...)
 			end
 			local applied_sockets = {}
 			local covering_rads = {}
@@ -231,11 +268,11 @@ function M.create(resolve_tab_class)
 				end
 			end
 			if #extra_rads == 0 then
-				return orig_build(env, node, incSmallPassiveSkill, includeKeystoneMods)
+				return orig_build(env, node, ...)
 			end
-			local rjd = ensure_cache_fresh(orig_build, env, covering_rads)
+			local rjd = ensure_cache_fresh(orig_build, env, covering_rads, has_reuse)
 			if rjd == nil then
-				return orig_build(env, node, incSmallPassiveSkill, includeKeystoneMods)
+				return orig_build(env, node, ...)
 			end
 			local extra_lists = {}
 			for i = 1, #extra_rads do
@@ -245,7 +282,7 @@ function M.create(resolve_tab_class)
 				end
 			end
 			if #extra_lists == 0 then
-				return orig_build(env, node, incSmallPassiveSkill, includeKeystoneMods)
+				return orig_build(env, node, ...)
 			end
 			local augmented = make_mod_list()
 			if node.modList ~= nil then
@@ -257,7 +294,7 @@ function M.create(resolve_tab_class)
 			st.triggeredCount = st.triggeredCount + 1
 			local orig_mod_list = node.modList
 			node.modList = augmented
-			local ok, result = pcall(orig_build, env, node, incSmallPassiveSkill, includeKeystoneMods)
+			local ok, result = pcall(orig_build, env, node, ...)
 			node.modList = orig_mod_list
 			if not ok then
 				error(result, 0)

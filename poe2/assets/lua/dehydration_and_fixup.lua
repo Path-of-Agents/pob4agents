@@ -3,6 +3,7 @@
 -- and #2536 Smart Main-Skill Group + StatSetIndex Selector.
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
+local WS = require("weapon_set_abi")
 local now_ms, get_build = H.now_ms, H.get_build
 local M = {}
 
@@ -219,31 +220,24 @@ end
 local function detect_ws2_state(build)
 	local items_tab = build and build.itemsTab
 	local aset = items_tab and items_tab.activeItemSet
-	local function slot_item_id(sn)
-		local sl = items_tab and items_tab.slots and items_tab.slots[sn]
-		if sl and (tonumber(sl.selItemId) or 0) > 0 then return tonumber(sl.selItemId) end
-		if type(aset) == "table" and type(aset[sn]) == "table" and (tonumber(aset[sn].selItemId) or 0) > 0 then
-			return tonumber(aset[sn].selItemId)
-		end
-		return 0
-	end
-	local ws2_has_item = (slot_item_id("Weapon 1 Swap") > 0) or (slot_item_id("Weapon 2 Swap") > 0)
-	local ws2_tree_configured = false
-	if build and build.spec and type(build.spec.CountAllocNodes) == "function" then
-		local _, _, _, _, _, u2 = build.spec:CountAllocNodes()
-		ws2_tree_configured = (tonumber(u2) or 0) > 0
-	end
-	local ws2_excl_skill = false
+	local ws2_has_item = WS.weapon_set_has_item(items_tab, aset, 2)
+	local ws3_has_item = WS.weapon_set_has_item(items_tab, aset, 3)
+	local _, u2, u3 = WS.count_weapon_set_nodes(build and build.spec)
+	local ws2_tree_configured = u2 > 0
+	local ws3_tree_configured = u3 > 0
+	local ws2_excl_skill, ws3_excl_skill = false, false
 	for _, grp in ipairs((build and build.skillsTab and build.skillsTab.socketGroupList) or {}) do
 		if grp and grp.enabled ~= false then
 			local sn = tostring(grp.slot or "")
 			if sn:find("Swap", 1, true) or (grp.set2 == true and grp.set1 == false) then
 				ws2_excl_skill = true
-				break
+			end
+			if sn:find("Set 3", 1, true) or (grp.set3 == true and grp.set1 == false and grp.set2 == false) then
+				ws3_excl_skill = true
 			end
 		end
 	end
-	return (ws2_has_item or ws2_excl_skill), ws2_tree_configured
+	return (ws2_has_item or ws2_excl_skill), ws2_tree_configured, (ws3_has_item or ws3_excl_skill), ws3_tree_configured
 end
 
 local function collect_spirit_breakdown(build)
@@ -452,8 +446,8 @@ local function collect_spirit_breakdown(build)
 		end
 	end
 
-	local ws2_pop, ws2_tree_configured = detect_ws2_state(build)
-	return {
+	local ws2_pop, ws2_tree_configured, ws3_pop, ws3_tree_configured = detect_ws2_state(build)
+	local out = {
 		game = "poe2",
 		spiritTotal = sp_tot,
 		spiritReserved = sp_res_clamped,
@@ -464,6 +458,11 @@ local function collect_spirit_breakdown(build)
 		entries = entries,
 		breakdownReservations = breakdown_rows,
 	}
+	if ws3_pop or ws3_tree_configured then
+		out.ws3Populated = ws3_pop
+		out.ws3TreeConfigured = ws3_tree_configured
+	end
+	return out
 end
 
 local function handle_get_spirit_breakdown(_params)

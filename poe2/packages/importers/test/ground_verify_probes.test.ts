@@ -14,9 +14,17 @@ import {
   groundQuery,
   verifyGroundFactCards,
 } from "@pob4agents/importers";
-import { isValidEngineDir, locatePoe2Assets, resolveGameDir } from "@pob4agents/lua-bridge";
+import {
+  findTreeLua,
+  isValidEngineDir,
+  locatePoe2Assets,
+  resolveGameDir,
+} from "@pob4agents/lua-bridge";
 import { getGround10RiskMeta } from "../src/game_data/ground_risk_1_0.js";
-import { resolveCardRiskPatch } from "../src/game_data/ground_verify.js";
+import {
+  detectNativeEngineDataPatch,
+  resolveCardRiskPatch,
+} from "../src/game_data/ground_verify.js";
 
 function readBundledTree10Lua(): { readonly assetsRoot: string; readonly treeLua: string } {
   const assets = locatePoe2Assets();
@@ -374,6 +382,110 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       assert.equal(driftedIgnite?.status, "needs_review");
       assert.equal(driftedIgnite?.results[0]?.actual, 4);
       assert.ok(driftedIgnite?.reasons.some((r) => r.includes("5") && r.includes("4")));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("classifies PoB2 0.25.0 hybrid native TreeData/1_0 + pre-unpack 0.5.5 Data/Misc.lua as nativeEngineDataPatch 0.5 while still catching 1.0 single-constant drift", async () => {
+    const { assetsRoot, treeLua: realTree10 } = readBundledTree10Lua();
+    const store = new GameDataStore({ assetsDir: assetsRoot });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-025-hybrid-eng-"));
+    try {
+      const engDir = path.join(tmp, "pob2-025-hybrid");
+      fs.mkdirSync(path.join(engDir, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(engDir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        realTree10,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "Data", "Misc.lua"),
+        [
+          '["BasePercentDamageDeflected"] = 40,',
+          '["base_critical_hit_damage_bonus"] = 100,',
+          '["object_inherent_base_maximum_block_%_from_ot"] = 50,',
+          '["can_evade_spells"] = 1,',
+          '["DefaultMaxEvadeChancePercent"] = 95,',
+          '["BaseShieldRegenCooldownTimeMs"] = 4000,',
+          '["BaseBleedingDuration"] = 5,',
+          '["BasePoisonDuration"] = 2,',
+          '["BaseIgniteDuration"] = 4,',
+          '["BaseShockDuration"] = 8,',
+          '["PlayerAilmentThresholdLifeFactor"] = 0.5,',
+          '["CullingStrikeNormalThreshold"] = 35,',
+          '["CullingStrikeUniqueThreshold"] = 5,',
+          '["EffectiveMaxDamageForLeech"] = 40000,',
+          '["dodge_roll_sprint_minimum_time_ms"] = 100,',
+          '["AtlasPassiveRespecCost"] = 5000,',
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+
+      // Native TreeData/1_0 retires overlay automatically while Data/Misc.lua 4/2/5 stays 0.5.
+      assert.equal(
+        findTreeLua(engDir, undefined, { assetsDir: assetsRoot })?.filePath,
+        path.join(engDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+      );
+      assert.equal(detectInstalledEnginePatch(engDir, { assetsDir: assetsRoot }), "1.0");
+      assert.equal(detectNativeEngineDataPatch(engDir, { assetsDir: assetsRoot }), "0.5");
+
+      const fullHybrid = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+      });
+      assert.equal(fullHybrid.activeEnginePatch, "1.0");
+      assert.equal(fullHybrid.nativeEngineDataPatch, "0.5");
+      assert.equal(fullHybrid.needsReviewCount, 0);
+      assert.equal(
+        fullHybrid.entries.find((e) => e.slug === "classes_released_vs_1_0_upcoming")?.results[0]
+          ?.actual,
+        10,
+      );
+      assert.equal(
+        fullHybrid.entries.find((e) => e.slug === "ignite_flammability_system")?.results[0]?.actual,
+        4,
+      );
+
+      // Plain groundQuery aligns with verifyGroundFactCards: unprobed 0.5.5 cards remain clean.
+      const hybridWaystone = groundQuery("waystone portals", {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+      });
+      assert.equal(hybridWaystone.activeEnginePatch, "1.0");
+      const wsCard = hybridWaystone.cards.find((c) => c.slug === "waystone_revives_portal_scaling");
+      assert.equal(wsCard?.risk10?.status, "verified_0_5_5");
+      assert.equal(wsCard?.reviewBadge, undefined);
+
+      // Post-unpack 1.0 Misc.lua where BasePoisonDuration=4 (unpacked) but BaseIgniteDuration=4 (drifted)
+      // MUST still resolve nativeEngineDataPatch="1.0" and fail ignite_flammability_system.
+      fs.writeFileSync(
+        path.join(engDir, "PoE2", "Data", "Misc.lua"),
+        [
+          '["BaseBleedingDuration"] = 5,',
+          '["BasePoisonDuration"] = 4,',
+          '["BaseIgniteDuration"] = 4,',
+          "",
+        ].join("\n"),
+        "utf8",
+      );
+      assert.equal(detectNativeEngineDataPatch(engDir, { assetsDir: assetsRoot }), "1.0");
+      const singleDrift = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+        slugs: ["classes_released_vs_1_0_upcoming", "ignite_flammability_system"],
+      });
+      assert.equal(singleDrift.nativeEngineDataPatch, "1.0");
+      assert.equal(singleDrift.needsReviewCount, 1);
+      assert.equal(
+        singleDrift.entries.find((e) => e.slug === "ignite_flammability_system")?.status,
+        "needs_review",
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

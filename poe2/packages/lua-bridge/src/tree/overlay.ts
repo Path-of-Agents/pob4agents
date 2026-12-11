@@ -231,18 +231,37 @@ export function materializeTree10Overlay(
     };
   }
 
-  const gzBuf = fs.readFileSync(located.filePath);
+  let gzBuf: Buffer;
+  try {
+    gzBuf = fs.readFileSync(located.filePath);
+  } catch {
+    return null;
+  }
   const sha256 = createHash("sha256").update(gzBuf).digest("hex");
   const hash12 = sha256.slice(0, 12);
   const cacheBase = resolveOverlayCacheBase(options);
   const targetPath = path.join(cacheBase, "tree-overlay", TREE_1_0_VERSION, `tree.${hash12}.lua`);
 
   if (!isNonEmptyFile(targetPath)) {
-    const luaBuf = gunzipSync(gzBuf);
+    let luaBuf: Buffer;
+    try {
+      luaBuf = gunzipSync(gzBuf);
+    } catch {
+      return null;
+    }
     if (luaBuf.byteLength === 0) {
       return null;
     }
-    atomicWriteFile(targetPath, luaBuf);
+    try {
+      atomicWriteFile(targetPath, luaBuf);
+    } catch {
+      try {
+        fs.rmSync(targetPath, { force: true });
+      } catch {
+        // Best-effort cleanup of partial target file.
+      }
+      return null;
+    }
   }
 
   return {

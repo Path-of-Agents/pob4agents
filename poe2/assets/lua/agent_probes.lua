@@ -4,6 +4,7 @@
 -- Explicitly excludes PoE1 0.033s trigger cliffs, PoE1 guard skills, Utility flasks, and Tinctures.
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
+local WS = require("weapon_set_abi")
 local json_obj, now_ms, get_build = H.json_obj, H.now_ms, H.get_build
 local M = {}
 
@@ -171,10 +172,16 @@ local function handle_agent_probe_build(_params)
 	table.sort(load_bearing, function(a, b) return a.slot < b.slot end)
 
 	local aset = build.itemsTab and build.itemsTab.activeItemSet
-	local ws1, ws2 = 0, 0
-	if build.spec and type(build.spec.CountAllocNodes) == "function" then
-		local _, _, _, _, u1, u2 = build.spec:CountAllocNodes()
-		ws1, ws2 = tonumber(u1) or 0, tonumber(u2) or 0
+	local ws1, ws2, ws3 = WS.count_weapon_set_nodes(build.spec)
+	local active_ws = WS.read_active_weapon_set(aset)
+	local weapon_set_out = {
+		activeWeaponSet = active_ws,
+		allocMode = (build.spec and build.spec.allocMode) or 0,
+		weaponSet1Used = ws1,
+		weaponSet2Used = ws2,
+	}
+	if ws3 > 0 or active_ws == 3 or WS.get_weapon_set_count(aset, build.itemsTab, mod_db) >= 3 then
+		weapon_set_out.weaponSet3Used = ws3
 	end
 	return {
 		game = "poe2",
@@ -182,12 +189,7 @@ local function handle_agent_probe_build(_params)
 		attrSlack = attr_slack,
 		resourceSlack = resource_slack,
 		defenceSlack = defence_slack,
-		weaponSet = {
-			activeWeaponSet = (type(aset) == "table" and aset.useSecondWeaponSet) and 2 or 1,
-			allocMode = (build.spec and build.spec.allocMode) or 0,
-			weaponSet1Used = ws1,
-			weaponSet2Used = ws2,
-		},
+		weaponSet = weapon_set_out,
 		loadBearingGear = load_bearing,
 		slotsInspected = slots_inspected,
 		elapsedMs = now_ms() - t0,

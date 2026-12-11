@@ -75,7 +75,7 @@ interface CjkItemBucket {
   readonly slot: string;
   readonly sourceName: string;
   readonly sourceNameZh?: string | undefined;
-  readonly weaponSet: 1 | 2 | null;
+  readonly weaponSet: 1 | 2 | 3 | null;
   readonly inWeaponSetActive: boolean;
   readonly lines: string[];
   count: number;
@@ -152,9 +152,9 @@ function resolveItemSourceKind(item: Readonly<Record<string, unknown>>): RedText
   return rarity === "UNIQUE" ? "unique_item" : "rare_or_magic_item";
 }
 
-function readWeaponSet(rec: Readonly<Record<string, unknown>>, key: string): 1 | 2 | null {
+function readWeaponSet(rec: Readonly<Record<string, unknown>>, key: string): 1 | 2 | 3 | null {
   const v = readOptionalNumber(rec, key);
-  return v === 1 || v === 2 ? v : null;
+  return v === 1 || v === 2 || v === 3 ? v : null;
 }
 
 interface FoxIdolDedupIndex {
@@ -403,7 +403,8 @@ function ingestPassives(
           : "";
     const allocMode = readInteger(node, "allocMode", 0);
     const activeWs = readInteger(node, "activeWeaponSet", defaultActiveWs);
-    const weaponSet: 1 | 2 | null = allocMode === 1 || allocMode === 2 ? allocMode : null;
+    const weaponSet: 1 | 2 | 3 | null =
+      allocMode === 1 || allocMode === 2 || allocMode === 3 ? allocMode : null;
     const inWeaponSetActive = weaponSet === null || weaponSet === activeWs;
     const sourceKind: RedTextSourceKind =
       ascendancyName.length > 0

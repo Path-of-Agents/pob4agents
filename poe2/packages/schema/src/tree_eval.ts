@@ -18,10 +18,15 @@ export const TreeOptimizeMetricSchema = z.enum(TREE_OPTIMIZE_METRICS);
 export type TreeOptimizeMetric = z.infer<typeof TreeOptimizeMetricSchema>;
 
 export type EvalNodePathMode = "add" | "remove";
-export type EvalNodePathAllocMode = 0 | 1 | 2;
+export type EvalNodePathAllocMode = 0 | 1 | 2 | 3;
 
 export const EvalNodePathModeSchema = z.enum(["add", "remove"]);
-export const EvalNodePathAllocModeSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+export const EvalNodePathAllocModeSchema = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+]);
 
 export type EvalNodePathCandidate = {
   readonly key: string;

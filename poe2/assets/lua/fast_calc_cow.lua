@@ -15,6 +15,7 @@ local function load_sibling(mod_name)
 end
 local SP = load_sibling("cow_spec_snapshot")
 local DC = load_sibling("cow_derived_cache")
+local WS = load_sibling("weapon_set_abi")
 local M = {}
 local t_insert, t_remove = table.insert, table.remove
 local shallow_copy, copy_array = SP.shallow_copy, SP.copy_array
@@ -122,6 +123,11 @@ local function restore_items(b, snap)
 			if type(ss) ~= "table" or ss.selItemId ~= sel or ss.active ~= snap.setAct[sn] then dirty = true; break end
 		end
 	end
+	if not dirty then
+		for sn, ss in pairs(aset) do
+			if type(ss) == "table" and ss.selItemId ~= nil and snap.setSel[sn] == nil then dirty = true; break end
+		end
+	end
 	if not dirty then return false, false, false end
 
 	for id in pairs(itab.items) do
@@ -157,7 +163,7 @@ local function skills_differ(b, snap)
 	if #cur ~= #snap.groups then return true end
 	for gi = 1, #snap.groups do
 		local sg, ssg = cur[gi], snap.groups[gi]
-		if sg.set1 ~= ssg.set1 or sg.set2 ~= ssg.set2 or sg.forcedBoth ~= ssg.forcedBoth then return true end
+		if sg.set1 ~= ssg.set1 or sg.set2 ~= ssg.set2 or sg.set3 ~= ssg.set3 or sg.forcedBoth ~= ssg.forcedBoth then return true end
 		if not prims_eq(sg, ssg) then return true end
 		local cgl, sgl = sg.gemList or {}, ssg.gemList or {}
 		if #cgl ~= #sgl then return true end
@@ -270,7 +276,7 @@ local function rpc_cow_snapshot(params)
 		sets = set_sig(b), charLvl = b.characterLevel, charLvlAuto = b.characterLevelAutoMode,
 		mainSG = b.mainSocketGroup, calcsSkillNum = b.calcsTab and b.calcsTab.input and b.calcsTab.input.skill_number,
 		slotSel = sl_s, slotAct = sl_a, setSel = st_s, setAct = st_a,
-		weaponSwap = (it.activeItemSet or {}).useSecondWeaponSet and true or false,
+		weaponSetSnap = WS.capture_active_weapon_set(it.activeItemSet, it),
 		jewelIds = j_ids, itemsRef = i_ref, itemRaw = i_raw, itemSockCnt = i_sc, itemRunesCnt = i_rc,
 		itemOrderList = copy_array(it.itemOrderList),
 		groups = grps, cfgIn = shallow_copy((cs and cs.input) or ct.input),
@@ -307,8 +313,7 @@ local function rpc_cow_restore(params)
 	end
 	local it_d, j_d, tb_d = restore_items(b, snap)
 	local aset = b.itemsTab and b.itemsTab.activeItemSet
-	local sw_d = type(aset) == "table" and (aset.useSecondWeaponSet and true or false) ~= snap.weaponSwap
-	if sw_d then aset.useSecondWeaponSet = snap.weaponSwap end
+	local sw_d = WS.restore_active_weapon_set(aset, snap.weaponSetSnap)
 	local sp_d = SP.restore_spec(b, snap, j_d)
 	local it = b.itemsTab
 	if (it_d or tb_d or j_d or sp_d or sw_d) and type(it) == "table" then
@@ -417,6 +422,9 @@ M.rpc_handlers = {
 	set_custom_mods = rpc_set_custom_mods,
 	set_gem = SP.rpc_set_gem,
 	set_skill_weapon_set = SP.rpc_set_skill_weapon_set,
+	set_weapon_swap = SP.rpc_set_weapon_swap,
+	set_weapon_set = SP.rpc_set_weapon_swap,
+	set_alloc_mode = SP.rpc_set_alloc_mode,
 	get_weapon_set_state = SP.rpc_get_weapon_set_state,
 }
 

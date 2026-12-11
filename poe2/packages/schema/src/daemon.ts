@@ -36,6 +36,7 @@ export const BuildPointsSchema = z.object({
   ascendancyTotal: z.number().int().nonnegative().optional(),
   weaponSet1Used: z.number().int().nonnegative().optional(),
   weaponSet2Used: z.number().int().nonnegative().optional(),
+  weaponSet3Used: z.number().int().nonnegative().optional(),
 });
 
 export type BuildPoints = z.infer<typeof BuildPointsSchema>;
