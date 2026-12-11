@@ -390,7 +390,7 @@ function readEngineExpectedJewelRadii(liveEngineDir: string): {
   const block = dataText.slice(blockStart, blockEnd);
 
   const entryRe =
-    /\{\s*inner\s*=\s*([0-9.]+)\s*,\s*outer\s*=\s*([0-9.]+)\s*,[^}]*label\s*=\s*"([^"]+)"\s*\}/g;
+    /\{\s*inner\s*=\s*([0-9.]+)\s*,\s*outer\s*=\s*([0-9.]+)\s*,[^}]*label\s*=\s*"([^"]+)"[^}]*\}/g;
   const entries: {
     readonly index: number;
     readonly label: string;

@@ -88,9 +88,23 @@ local function patch_data_for_1_0()
 	if type(data) ~= "table" then return false end
 	if type(data.jewelRadii) == "table" and data.jewelRadii["1_0"] == nil then
 		local copy = {}
-		for i = 1, #JEWEL_RADII_1_0 do
-			local r = JEWEL_RADII_1_0[i]
-			copy[i] = { inner = r.inner, outer = r.outer, col = r.col, label = r.label }
+		local base = type(data.jewelRadii["0_1"]) == "table" and #data.jewelRadii["0_1"] > 0 and data.jewelRadii["0_1"] or nil
+		if base then
+			for i = 1, #base do
+				local r = base[i]
+				copy[i] = {
+					inner = math.floor((tonumber(r.inner) or 0) * 0.7 + 0.5),
+					outer = math.floor((tonumber(r.outer) or 0) * 0.7 + 0.5),
+					col = r.col,
+					label = r.label,
+					increased = r.increased,
+				}
+			end
+		else
+			for i = 1, #JEWEL_RADII_1_0 do
+				local r = JEWEL_RADII_1_0[i]
+				copy[i] = { inner = r.inner, outer = r.outer, col = r.col, label = r.label }
+			end
 		end
 		data.jewelRadii["1_0"] = copy
 		state.jewelRadiiPatched = true

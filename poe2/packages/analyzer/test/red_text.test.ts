@@ -49,6 +49,7 @@ function readArrayRecords(
 }
 
 function buildLiveRedTextFixtureXml(params: {
+  readonly treeVersion: string;
   readonly allocNodes: readonly number[];
   readonly activeSocketId: number;
   readonly unallocSocketId: number;
@@ -58,7 +59,7 @@ function buildLiveRedTextFixtureXml(params: {
     "<PathOfBuilding2>",
     '  <Build level="90" targetVersion="0_1" className="Ranger" ascendClassName="None" mainSocketGroup="1"/>',
     '  <Tree activeSpec="1">',
-    `    <Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="${params.allocNodes.join(",")}">`,
+    `    <Spec treeVersion="${params.treeVersion}" classId="1" ascendClassId="0" nodes="${params.allocNodes.join(",")}">`,
     "      <Sockets>",
     `        <Socket nodeId="${params.activeSocketId}" itemId="4"/>`,
     `        <Socket nodeId="${params.unallocSocketId}" itemId="5"/>`,
@@ -869,6 +870,7 @@ describe("@pob4agents/analyzer — PoE2 red-text triage, single-source dedup & w
         topology.jewelSockets.find((s) => s.nodeId !== activeSocketId)?.nodeId ?? 0;
 
       const xml = buildLiveRedTextFixtureXml({
+        treeVersion: topology.treeVersion,
         allocNodes: [...allocSet],
         activeSocketId,
         unallocSocketId,

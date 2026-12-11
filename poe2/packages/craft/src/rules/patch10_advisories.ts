@@ -36,8 +36,9 @@ export function resolveElementalFluxLeverId(name: string): string | null {
   }
   const normalized = trimmed
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+    .split(/[^a-z0-9]+/)
+    .filter((part) => part.length > 0)
+    .join("_");
   return ELEMENTAL_FLUX_LEVER_BY_ALIAS.get(normalized) ?? null;
 }
 

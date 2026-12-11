@@ -15,12 +15,11 @@ import {
 } from "@pob4agents/core";
 import {
   BridgeClient,
-  discoverLatestTreeVersion,
+  findTreeLua,
   isValidEngineDir,
   loadClassSpecsFromTree,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
-import { resolveGameDir } from "../src/engine_command.js";
 import { readTreeLuaNodes } from "../src/tree/nodes.js";
 import { runLuajitHarness } from "./live_engine_lua_harness.js";
 
@@ -214,9 +213,10 @@ io.stdout:flush()
   it("reports useAltGemQualityStats and effectiveQuality on real non-Gemling vs Gemling builds", {
     skip: !hasRealEngine,
   }, async () => {
-    const treeVer = discoverLatestTreeVersion(liveEngineDir);
-    const treeLuaPath = path.join(resolveGameDir(liveEngineDir), "TreeData", treeVer, "tree.lua");
-    const nodes = readTreeLuaNodes(fs.readFileSync(treeLuaPath, "utf8"));
+    const treeLoc = findTreeLua(liveEngineDir);
+    assert.ok(treeLoc !== null, "expected TreeData tree.lua via engine or 1.0 overlay");
+    const treeVer = treeLoc.version;
+    const nodes = readTreeLuaNodes(fs.readFileSync(treeLoc.filePath, "utf8"));
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const gemlingStart = nodes.find(
       (n) => n.isAscendancyStart && n.ascendancyName === "Gemling Legionnaire",
