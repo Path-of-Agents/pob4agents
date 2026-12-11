@@ -173,8 +173,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 102184,
-      "sha256": "290ecf3e21f76de22f41db596da7ef0a76dfaa0a31aee739c7fc7041a0f6220c"
+      "bytes": 102251,
+      "sha256": "8509d4e06705a48798cb913540c24ee33f1a4c38c1b04562c6c3113a62e449bb"
     },
     {
       "file": "data/modsview_weights.json.gz",

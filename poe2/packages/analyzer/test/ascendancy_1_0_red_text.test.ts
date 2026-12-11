@@ -197,6 +197,14 @@ const ASCENDANCY_1_0_MATRIX: ReadonlyArray<{
   },
   {
     asc: "Master at Arms",
+    dn: "Vaal Artefacts",
+    nodeType: "Normal",
+    line: "10% chance to Aggravate Bleeding on targets you Hit with Attacks",
+    expectDims: ["dps", "mechanics"],
+    expectCore: true,
+  },
+  {
+    asc: "Master at Arms",
     dn: "Defensive Styles",
     line: "Prevent 0.5% of Life Loss from Hits per Rage, up to a maximum of 50%, then lose that much Life over 4 seconds",
     expectDims: ["ehp", "sustain", "mechanics"],
@@ -684,10 +692,11 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
         readonly expectSources: ReadonlyArray<{
           readonly nameFragment: string;
           readonly expectDims: readonly RedTextAffectedDimension[];
+          readonly requireDirectCore?: boolean;
         }>;
       }> = [
         {
-          label: "Master at Arms (Manifold Master + Karui Artefacts + Warband choice)",
+          label: "Master at Arms (Manifold Master + Karui Artefacts)",
           xml: build10AscendancyXml({
             className: "Duelist",
             ascendClassName: "Master at Arms",
@@ -695,15 +704,55 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
             ascendClassId: 1,
             // 50986(Duelist) -> 62386(MaA) -> 34463 -> 50042(Manifold Master)
             //                               -> 45394 -> 30726(Formative Years) -> 27144 -> 34566(Traditions) -> 49874(Karui Artefacts)
-            //                               -> 42459 -> 635(Lessons) + 19007/15234(Molten Offering) + 19993/38214(Mountain's Favour)
-            nodes: [
-              50986, 62386, 34463, 50042, 45394, 30726, 27144, 34566, 49874, 42459, 635, 19007,
-              15234, 19993, 38214,
-            ],
+            nodes: [50986, 62386, 34463, 50042, 45394, 30726, 27144, 34566, 49874],
           }),
           expectSources: [
-            { nameFragment: "Manifold Master", expectDims: ["dps", "mechanics"] },
-            { nameFragment: "Karui Artefacts", expectDims: ["dps", "ehp", "sustain", "mechanics"] },
+            {
+              nameFragment: "Manifold Master",
+              expectDims: ["dps", "mechanics"],
+              requireDirectCore: true,
+            },
+            {
+              nameFragment: "Karui Artefacts",
+              expectDims: ["dps", "ehp", "sustain", "mechanics"],
+              requireDirectCore: true,
+            },
+          ],
+        },
+        {
+          label: "Master at Arms (Traditions of Combat: Vaal Artefacts)",
+          xml: build10AscendancyXml({
+            className: "Duelist",
+            ascendClassName: "Master at Arms",
+            classId: 3,
+            ascendClassId: 1,
+            // 50986(Duelist) -> 62386(MaA) -> 45394 -> 30726(Formative Years) -> 27144 -> 34566(Traditions) -> 1718(Vaal Artefacts)
+            nodes: [50986, 62386, 45394, 30726, 27144, 34566, 1718],
+          }),
+          expectSources: [
+            {
+              nameFragment: "Vaal Artefacts",
+              expectDims: ["dps", "mechanics"],
+              requireDirectCore: true,
+            },
+          ],
+        },
+        {
+          label: "Master at Arms (Traditions of Combat: Maraketh Artefacts)",
+          xml: build10AscendancyXml({
+            className: "Duelist",
+            ascendClassName: "Master at Arms",
+            classId: 3,
+            ascendClassId: 1,
+            // 50986(Duelist) -> 62386(MaA) -> 45394 -> 30726(Formative Years) -> 27144 -> 34566(Traditions) -> 37(Maraketh Artefacts)
+            nodes: [50986, 62386, 45394, 30726, 27144, 34566, 37],
+          }),
+          expectSources: [
+            {
+              nameFragment: "Maraketh Artefacts",
+              expectDims: ["dps", "mechanics"],
+              requireDirectCore: true,
+            },
           ],
         },
         {
@@ -778,10 +827,18 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
             matched !== undefined,
             `expected ${sc.label} to surface '${exp.nameFragment}', got ${JSON.stringify(allEntries.map((e) => e.sourceName))}`,
           );
-          assert.ok(
-            matched.tier === "core_suspect" || matched.demotedFromCore === true,
-            `expected '${exp.nameFragment}' to be classified as core (or demotedFromCore by Top-3 cap), got tier=${matched.tier}`,
-          );
+          if (exp.requireDirectCore === true) {
+            assert.equal(
+              matched.tier,
+              "core_suspect",
+              `expected '${exp.nameFragment}' directly in coreSuspects, got tier=${matched.tier}`,
+            );
+          } else {
+            assert.ok(
+              matched.tier === "core_suspect" || matched.demotedFromCore === true,
+              `expected '${exp.nameFragment}' to be classified as core (or demotedFromCore by Top-3 cap), got tier=${matched.tier}`,
+            );
+          }
           for (const dim of exp.expectDims) {
             assert.ok(
               matched.affectedDimensions.includes(dim),
