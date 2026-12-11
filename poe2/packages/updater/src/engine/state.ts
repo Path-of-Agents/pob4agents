@@ -328,7 +328,7 @@ export function seedFromLocalDir(
   if (!options.skipValidation && !isValidEngineDir(src, options)) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
-      `Offline PoE2 seed directory is invalid or incomplete: ${echoPath(src)}`,
+      `Offline PoE2 seed directory is invalid or incomplete: ${echoPath(src)} (extract pob2-engine.zip and pob2-zh-pack.zip into the SAME directory; PoE2/ and Data/bridge must both exist there)`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
