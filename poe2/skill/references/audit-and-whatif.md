@@ -19,7 +19,7 @@
   pob2 audit [--target main] [--overcap 20] [--chaos-floor 0] [--all-red] # 4-dim dehydration + red-text/unsimulated triage
   pob2 compare [REF_SOURCE] [--ref-target ref] [--target main] # 5-dim Compare Power Report
   pob2 diff <source> [--target main]                          # Structural diff against another source
-  pob2 items [--slot S] | pob2 skills | pob2 tree | pob2 config | pob2 notes | pob2 export [--xml]
+  pob2 items [--slot S] | pob2 skills | pob2 tree | pob2 config | pob2 notes | pob2 export [--xml] [--share poe2db [--lang en|zh-CN|zh-TW]]
   pob2 ground "<kw>" [--category C] [--limit 5]               # <15ms daemon-free single grounding
   pob2 ground -q "<k1>" -q "<k2>" [--category C] [--limit 5]  # <15ms daemon-free batch grounding (1..10 terms, deduplicated; forbids --verify)
   ```

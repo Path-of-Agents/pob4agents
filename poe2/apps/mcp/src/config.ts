@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, isLoopbackHost, POB2_ENV_KEYS } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isLoopbackHost, isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
 import { resolveEngineRoot, resolveRuntimeDir } from "@pob4agents/updater";
 
 export const MCP_HEALTH_SERVICE_NAME = "pob2-mcp" as const;
@@ -39,6 +39,7 @@ export interface McpServerConfig {
   readonly rateLimitOAuthPerMin: number;
   readonly maxDcrClients: number;
   readonly allowDevUnauthenticated: boolean;
+  readonly offline: boolean;
   readonly cookbookInternalUrl: string | undefined;
   readonly cookbookAgentToken: string | undefined;
   readonly cookbookTimeoutMs: number;
@@ -71,6 +72,7 @@ export interface McpServerConfigOverrides {
   readonly rateLimitOAuthPerMin?: number | undefined;
   readonly maxDcrClients?: number | undefined;
   readonly allowDevUnauthenticated?: boolean | undefined;
+  readonly offline?: boolean | undefined;
   readonly cookbookInternalUrl?: string | undefined;
   readonly cookbookAgentToken?: string | undefined;
   readonly cookbookTimeoutMs?: number | undefined;
@@ -545,6 +547,7 @@ export function loadMcpServerConfig(
     rateLimitOAuthPerMin,
     maxDcrClients,
     allowDevUnauthenticated,
+    offline: overrides.offline ?? isTruthyEnv(env.POB2_OFFLINE),
     cookbookInternalUrl,
     cookbookAgentToken,
     cookbookTimeoutMs,

@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { AppError, isRecord, redactSecrets, validateBuildXml } from "@pob4agents/core";
+import {
+  AppError,
+  isRecord,
+  redactSecrets,
+  redactSecretsForXml,
+  validateBuildXml,
+} from "@pob4agents/core";
+
+export { redactSecretsForXml };
 
 export type McpGuardErrorCode =
   | "POE2-PATH-REJECTED"
@@ -11,6 +19,8 @@ export type McpGuardErrorCode =
   | "POE2-POOL-BUSY"
   | "POE2-REQUEST-TIMEOUT"
   | "POE2-INVALID-ARGS"
+  | "POE2-OFFLINE-BLOCKED"
+  | "POE2-RATE-LIMITED"
   | "POE2-ENGINE-UNAVAILABLE"
   | "POE2-INTERNAL-ERROR";
 
@@ -38,17 +48,6 @@ const BUILD_XML_COOKIE_OR_SECRET_RE =
 
 const HOST_PATH_SANITIZE_RE =
   /(?:(?<![a-zA-Z0-9_])[a-zA-Z]:(?:\\|\/(?!\/))[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:/])\/(?:Users|home|root|var|etc|opt|srv|tmp|proc|mnt)\/[^\s"'`<>|]+|(?<![a-zA-Z0-9_.:])\\\\[^\s"'`<>|]+)/g;
-
-const XML_URL_USERINFO_SECRET_RE = /:\/\/[^/@?#\s<>]+@/g;
-const XML_COOKIE_QUOTED_HEADER_RE = /(\bCookie["']\s*[:=]\s*["'])([^\r\n"'<>]+)/gi;
-const XML_COOKIE_PLAIN_HEADER_RE = /(\bCookie\s*:\s*)([^\r\n<>]+)/gi;
-const XML_COOKIE_PAIR_RE = /\b([A-Za-z0-9_.-]+)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/g;
-const XML_POESESSID_RE = /\b(POESESSID)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/gi;
-const XML_OTHER_COOKIE_SECRET_RE =
-  /\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey)=(?:"[^\r\n"<>]*"|'[^\r\n'<>]*'|[^;\s"'<>},]+)/gi;
-const XML_AUTH_HEADER_RE =
-  /((?<![a-zA-Z0-9_./\\?#&-])(?:Authorization|Proxy-Authorization|X-PoB2?-Token)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s,;"'<>}]+/gi;
-const XML_BEARER_RE = /\bBearer\s+[^\s,;"'<>]+/gi;
 
 const CLIENT_INPUT_ERROR_CATEGORIES: ReadonlySet<string> = new Set([
   "InvalidArgs",
@@ -188,6 +187,12 @@ export function classifyErrorCode(err: unknown): McpGuardErrorCode {
     }
     if (err.code === "POE2-COOKIE-LEAK-BLOCK") {
       return "POE2-COOKIE-REJECTED";
+    }
+    if (err.code === "POE2-OFFLINE-BLOCKED" || err.category === "OfflineBlocked") {
+      return "POE2-OFFLINE-BLOCKED";
+    }
+    if (err.code === "POE2-RATE-LIMITED" || err.category === "RateLimited") {
+      return "POE2-RATE-LIMITED";
     }
     if (err.code === "POE2-BRIDGE-ERROR" || ENGINE_UNAVAILABLE_CATEGORIES.has(err.category)) {
       return "POE2-ENGINE-UNAVAILABLE";
@@ -370,36 +375,6 @@ function buildTruncatedJsonEnvelope(
   }
 
   return JSON.stringify(envelope);
-}
-
-/**
- * Redact credentials, cookies, and bearer tokens inside XML text using XML-safe `[REDACTED]`
- * placeholders (never `<REDACTED>`) and stopping before `<`/`>` so XML tags and attributes
- * stay well-formed.
- */
-export function redactSecretsForXml(xml: string): string {
-  if (xml.length === 0) {
-    return "";
-  }
-  const redactPairs = (body: string): string => body.replace(XML_COOKIE_PAIR_RE, "$1=[REDACTED]");
-  try {
-    return xml
-      .replace(XML_URL_USERINFO_SECRET_RE, "://***@")
-      .replace(
-        XML_COOKIE_QUOTED_HEADER_RE,
-        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
-      )
-      .replace(
-        XML_COOKIE_PLAIN_HEADER_RE,
-        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
-      )
-      .replace(XML_POESESSID_RE, "$1=[REDACTED]")
-      .replace(XML_OTHER_COOKIE_SECRET_RE, "$1=[REDACTED]")
-      .replace(XML_AUTH_HEADER_RE, "$1[REDACTED]")
-      .replace(XML_BEARER_RE, "Bearer [REDACTED]");
-  } catch {
-    return "[REDACTED]";
-  }
 }
 
 function sanitizeOutputString(raw: string): string {

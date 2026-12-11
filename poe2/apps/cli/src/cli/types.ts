@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type { HttpTransport } from "@pob4agents/importers";
 import type { HttpFetcher } from "@pob4agents/updater";
 
 export interface CliIo {
@@ -30,6 +31,8 @@ export interface CliRunOptions {
   readonly skillsSourceDir?: string | undefined;
   /** So `update --check --cli` can be exercised without network access. */
   readonly fetcher?: HttpFetcher | undefined;
+  /** Optional HTTP transport override for deterministic loopback tests (e.g. `export --share poe2db`). */
+  readonly httpTransport?: HttpTransport | undefined;
 }
 
 export interface GlobalCliFlags {

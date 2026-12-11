@@ -13,6 +13,57 @@ const AUTH_HEADER_RE =
   /(\b(?:Authorization|Proxy-Authorization|X-PoB2?-Token)["']?\s*[:=]\s*["']?)(?:(?:Bearer|Basic|Token)\s+)?[^\s,;"'<>}]+/gi;
 const BEARER_RE = /\bBearer\s+[^\s,;"'<>]+/gi;
 
+const XML_URL_USERINFO_SECRET_RE = /:\/\/[^/?#\s<>]+@/g;
+const XML_COOKIE_QUOTED_HEADER_RE = /(\bCookie["']\s*[:=]\s*["'])([^\r\n"'<>]+)/gi;
+const XML_COOKIE_ENTITY_QUOTED_HEADER_RE =
+  /(\bCookie(?:&quot;|&apos;)\s*[:=]\s*(?:&quot;|&apos;))((?:(?!&quot;|&apos;)[^\r\n<>])+)/gi;
+const XML_COOKIE_PLAIN_HEADER_RE = /(\bCookie\s*:\s*)([^\r\n<>]+)/gi;
+const XML_ASSIGNED_VALUE_SOURCE =
+  "(?:\"[^\\r\\n\"<>]*\"|'[^\\r\\n'<>]*'|&quot;(?:(?!&quot;)[^\\r\\n<>])*&quot;|&apos;(?:(?!&apos;)[^\\r\\n<>])*&apos;|&quot;[^\\s\"'<>},]+|&apos;[^\\s\"'<>},]+|(?:(?!&quot;|&apos;)[^;\\s\"'<>},])+)";
+const XML_COOKIE_PAIR_RE = new RegExp(`\\b([A-Za-z0-9_.-]+)=(${XML_ASSIGNED_VALUE_SOURCE})`, "g");
+const XML_POESESSID_RE = new RegExp(`\\b(POESESSID)=(${XML_ASSIGNED_VALUE_SOURCE})`, "gi");
+const XML_OTHER_COOKIE_SECRET_RE = new RegExp(
+  `\\b(POE_CN_SESSID|POB2_POESESSID|POB2_CN_POESESSID|POB2_POE_COOKIE|cf_clearance|skey|p_skey)=(${XML_ASSIGNED_VALUE_SOURCE})`,
+  "gi",
+);
+const XML_AUTH_HEADER_RE =
+  /((?<![a-zA-Z0-9_./\\?#&-])(?:Authorization|Proxy-Authorization|X-PoB2?-Token)(?:&quot;|&apos;|["'])?\s*[:=]\s*(?:&quot;|&apos;|["'])?)(?:(?:Bearer|Basic|Token)\s+)?(?:(?!&quot;|&apos;)[^\s,;"'<>}])+/gi;
+const XML_BEARER_RE = /\bBearer\s+([A-Za-z0-9_~+/=-](?:[A-Za-z0-9._~+/=-]*[A-Za-z0-9_~+/=-])?)/gi;
+
+function redactXmlAssignedValue(rawValue: string): string {
+  if (rawValue.startsWith("&quot;")) {
+    return rawValue.endsWith("&quot;") && rawValue.length >= 12
+      ? "&quot;[REDACTED]&quot;"
+      : "&quot;[REDACTED]";
+  }
+  if (rawValue.startsWith("&apos;")) {
+    return rawValue.endsWith("&apos;") && rawValue.length >= 12
+      ? "&apos;[REDACTED]&apos;"
+      : "&apos;[REDACTED]";
+  }
+  if (rawValue.startsWith('"') && rawValue.endsWith('"') && rawValue.length >= 2) {
+    return '"[REDACTED]"';
+  }
+  if (rawValue.startsWith("'") && rawValue.endsWith("'") && rawValue.length >= 2) {
+    return "'[REDACTED]'";
+  }
+  return "[REDACTED]";
+}
+
+function isLikelyBearerToken(token: string): boolean {
+  if (token.length >= 20) {
+    return true;
+  }
+  if (token.length >= 4 && /\d/.test(token)) {
+    return true;
+  }
+  if (token.length >= 6 && /[_./+=:]/.test(token)) {
+    return true;
+  }
+  const hyphenCount = token.match(/-/g)?.length ?? 0;
+  return hyphenCount >= 2 || (hyphenCount >= 1 && token.length >= 16);
+}
+
 function redactCookiePairs(rawCookieBody: string): string {
   return rawCookieBody.replace(COOKIE_PAIR_RE, "$1=<REDACTED>");
 }
@@ -96,4 +147,42 @@ export function redactJsonValue(value: unknown, depth = 0): unknown {
     return out;
   }
   return value;
+}
+
+/**
+ * Redact credentials, cookies, and bearer tokens inside XML text using XML-safe `[REDACTED]`
+ * placeholders (never `<REDACTED>`) and stopping before `<`/`>` so XML tags and attributes
+ * stay well-formed.
+ */
+export function redactSecretsForXml(xml: string): string {
+  if (xml.length === 0) {
+    return "";
+  }
+  const replaceAssigned = (_match: string, name: string, value: string): string =>
+    `${name}=${redactXmlAssignedValue(value)}`;
+  const redactPairs = (body: string): string => body.replace(XML_COOKIE_PAIR_RE, replaceAssigned);
+  try {
+    return xml
+      .replace(XML_URL_USERINFO_SECRET_RE, "://***@")
+      .replace(
+        XML_COOKIE_QUOTED_HEADER_RE,
+        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
+      )
+      .replace(
+        XML_COOKIE_ENTITY_QUOTED_HEADER_RE,
+        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
+      )
+      .replace(
+        XML_COOKIE_PLAIN_HEADER_RE,
+        (_match: string, prefix: string, body: string) => `${prefix}${redactPairs(body)}`,
+      )
+      .replace(XML_POESESSID_RE, replaceAssigned)
+      .replace(XML_OTHER_COOKIE_SECRET_RE, replaceAssigned)
+      .replace(XML_AUTH_HEADER_RE, "$1[REDACTED]")
+      .replace(XML_BEARER_RE, (match: string, token: string) =>
+        isLikelyBearerToken(token) ? "Bearer [REDACTED]" : match,
+      );
+  } catch {
+    return "[REDACTED]";
+  }
 }

@@ -170,7 +170,12 @@ export {
   OUTPUT_HIGH_WATER_CHARS,
   sliceCodepoints,
 } from "./io/output_valve.js";
-export { redactJsonValue, redactSecrets, redactUrlCredentials } from "./io/redact.js";
+export {
+  redactJsonValue,
+  redactSecrets,
+  redactSecretsForXml,
+  redactUrlCredentials,
+} from "./io/redact.js";
 export {
   extractLuaReturnTableBody,
   extractLuaTableBody,
