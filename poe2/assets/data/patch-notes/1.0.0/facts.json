@@ -1,0 +1,197 @@
+{
+ "schemaVersion": 1,
+ "patch": "1.0.0",
+ "league": "Conquerors of Wraeclast",
+ "source": {
+  "url": "https://pathofexile2.com/community/post/683",
+  "apiUrl": "https://pathofexile2.com/internal-api/community/posts/683",
+  "author": "Stacey_GGG#0000",
+  "publishedAt": "2026-12-08T01:14:23+00:00",
+  "retrievedAt": "2026-12-11T14:06:00+08:00",
+  "stagedFile": "pn-1.0.0.en.md",
+  "stagedSha256": "99067b10bd116c8c5d12b067a383ad34f8686861117ec9a1dab91060f4fb2a7d",
+  "stagedBytes": 262069,
+  "stagedLines": 2379,
+  "itemCount": 1999,
+  "note": "staged 副本含本地追加的目录表与 <!-- SEC/SEG --> 分段标记；正文文字未改写"
+ },
+ "licenseNote": "本文件（facts.json）为本项目整理的结构化事实，适用仓库 GPL-3.0-only；所引官方 Patch Notes 文字版权归 Grinding Gear Games，本文件仅作简短引用以定位原文。",
+ "facts": [
+  {
+   "id": "poison-base-duration",
+   "zh": "Poison 基础持续时间",
+   "value": "4 seconds",
+   "previous": "2 seconds",
+   "statement": "Poison now has a base duration of 4 seconds (previously 2).",
+   "line": 630,
+   "lineText": "- Poison now has a base duration of 4 seconds (previously 2).",
+   "note": "0.5.5 为 2 秒；中文前瞻稿写 3 秒是错的",
+   "source": "post/683"
+  },
+  {
+   "id": "necrotic-poison",
+   "zh": "坏死之毒（Necrotic Poison）",
+   "value": "不占同时中毒上限",
+   "previous": "无此机制",
+   "statement": "Introduced Necrotic Poison, a special kind of Poison that does not count towards the maximum number of Poisons that can simultaneously affect a target.",
+   "line": 631,
+   "lineText": "- Introduced Necrotic Poison, a special kind of Poison that does not count towards the maximum number of Poisons that can simultaneously affect a target (and ot",
+   "note": "新机制，PoB2 1.0 客户端解包前为零建模",
+   "source": "post/683"
+  },
+  {
+   "id": "gas-cloud-single-poison",
+   "zh": "毒云施加中毒方式",
+   "value": "单个 Necrotic Poison 持续存在",
+   "previous": "反复施加新毒",
+   "statement": "Gas Clouds now always inflict a single Necrotic Poison that remains on the target for as long as they're in the cloud.",
+   "line": 632,
+   "lineText": "- Gas Clouds now always inflict a single Necrotic Poison that remains on the target for as long as they're in the cloud. They no longer repeatedly inflict new p",
+   "note": "与 Acidic Concoction 转毒行为联动",
+   "source": "post/683"
+  },
+  {
+   "id": "charm-slots-cap",
+   "zh": "咒符栏位上限",
+   "value": "6",
+   "previous": "3",
+   "statement": "You can now have up to a maximum of 6 Charm Slots (previously 3).",
+   "line": 641,
+   "lineText": "- You can now have up to a maximum of 6 Charm Slots (previously 3).",
+   "note": "腰带隐式改为 +1-2（原 +1-3）",
+   "source": "post/683"
+  },
+  {
+   "id": "corrupted-blood-rework",
+   "zh": "腐化之血",
+   "value": "最多累积半血、等量移除使该次损失翻倍",
+   "previous": "旧流血式",
+   "statement": "The Corrupted Blood mechanic has been reworked. It now is a debuff that causes additional Life Loss when taking damage...",
+   "line": 627,
+   "lineText": "- The Corrupted Blood mechanic has been reworked. It now is a debuff that causes additional Life Loss when taking damage. By default, a player or monster can on",
+   "note": "GT-48",
+   "source": "post/683"
+  },
+  {
+   "id": "decay-debuff",
+   "zh": "衰败（Decay）",
+   "value": "新减益，可被 Soul Extraction 等移除",
+   "previous": "无此机制",
+   "statement": "Added a new mechanic to a number of Chaos skills: Decay...",
+   "line": 628,
+   "lineText": "- Added a new mechanic to a number of Chaos skills: Decay. Decay is a Debuff applied by certain Chaos skills such as Contagion, Essence Drain and Profane Ritual",
+   "note": "GT-50",
+   "source": "post/683"
+  },
+  {
+   "id": "opening-blows-thresholds",
+   "zh": "开锋之击（Opening Blows）",
+   "value": "普通 65% / 魔法 80% / 稀有 90% / 传奇 95%",
+   "previous": "以『满血』判定",
+   "statement": "A Hit is considered an Opening Blow if the enemy hit is above a certain life threshold...",
+   "line": 629,
+   "lineText": "- Certain effects that only trigger against enemies at full life didn't feel great when playing with friends (or friends in the shape of Companions or Minions),",
+   "note": "GT-49",
+   "source": "post/683"
+  },
+  {
+   "id": "fully-broken-armour",
+   "zh": "护甲完全粉碎",
+   "value": "25% increased Physical Damage taken",
+   "previous": "20%",
+   "statement": "Fully Broken Armour now grants 25% increased Physical Damage taken (previously 20%).",
+   "line": 644,
+   "lineText": "- Fully Broken Armour now grants 25% increased Physical Damage taken (previously 20%).",
+   "note": "护甲粉碎/完全粉碎基础持续时间 15 秒（原 12）",
+   "source": "post/683"
+  },
+  {
+   "id": "impale-max-stacks",
+   "zh": "穿刺默认叠加上限",
+   "value": "20",
+   "previous": "60",
+   "statement": "Impale is now easier to apply ... but now has a default limit of 20 stacks (previously 60).",
+   "line": 646,
+   "lineText": "- Impale is now easier to apply and has new options available on the Passive Skill Tree to further invest in it, but now has a default limit of 20 stacks (previ",
+   "note": "GT-48",
+   "source": "post/683"
+  },
+  {
+   "id": "impale-extract-explosion",
+   "zh": "提取穿刺",
+   "value": "储存伤害 20% + Festering Wounds",
+   "previous": "等同储存伤害",
+   "statement": "Extracting Impale from a Poisoned target now causes an explosion, dealing unscalable secondary Physical Damage equal to 20% of the Impale's stored damage ... and inflicting Festering Wounds on all targets hit.",
+   "line": 647,
+   "lineText": "- Extracting Impale from a Poisoned target now causes an explosion, dealing unscalable secondary Physical Damage equal to 20% of the Impale's stored damage to t",
+   "note": "12/11 增量：我曾按 12/08 版写成『等同储存伤害』，已改正",
+   "source": "post/683"
+  },
+  {
+   "id": "jewel-sockets-1-0",
+   "zh": "1.0 珠宝槽",
+   "value": "63 个，移出主属性干道、位于 Notable 之后",
+   "previous": "内嵌于干道",
+   "statement": "Jewel Sockets no longer appear on the main attribute highways of the Passive Skill Tree. There are now 63 Jewel Sockets...",
+   "line": 929,
+   "lineText": "- Jewel Sockets no longer appear on the main attribute highways of the Passive Skill Tree. There are now 63 Jewel Sockets throughout the Passive Skill Tree, app",
+   "note": "旧角色用 /reclaimjewels 取回",
+   "source": "post/683"
+  },
+  {
+   "id": "item-quality-hard-cap",
+   "zh": "物品品质硬上限",
+   "value": "50%",
+   "previous": "40%",
+   "statement": "The hard cap on item quality is now 50% (previously 40%).",
+   "line": 1784,
+   "lineText": "- The hard cap on item quality is now 50% (previously 40%). Note for worried Gemlings: this cap only applies to quality on the item itself, not quality granted ",
+   "note": "只作用于物品自身品质",
+   "source": "post/683"
+  },
+  {
+   "id": "core-atlas-75-points",
+   "zh": "Core Atlas Tree",
+   "value": "重做，满配 75 点",
+   "previous": "未重建",
+   "statement": "The Core Atlas Tree Has been completely recreated ... The number of points required to fully allocate the new tree is 75.",
+   "line": 1789,
+   "lineText": "- The Core Atlas Tree Has been completely recreated with the existing bonuses combined into a significantly smaller number of nodes. In addition, some nodes tha",
+   "note": "点数来自有图标地图或任务目标",
+   "source": "post/683"
+  },
+  {
+   "id": "pinnacle-atlas-points",
+   "zh": "联赛巅峰首领异界点数",
+   "value": "3",
+   "previous": "6",
+   "statement": "Defeating League Pinnacle Bosses now award 3 Atlas Passive Points ... (previously 6).",
+   "line": 1791,
+   "lineText": "- Defeating League Pinnacle Bosses now award 3 Atlas Passive Points from their relevant Atlas Passive Tree (previously 6), Expedition is not affected by this ch",
+   "note": "Expedition 不受影响",
+   "source": "post/683"
+  },
+  {
+   "id": "volatility-removed",
+   "zh": "Volatility 增益",
+   "value": "彻底移除，相关辅助登录即删",
+   "previous": "存在",
+   "statement": "The Volatility buff is no longer obtainable. All sources of it have been removed.",
+   "line": 638,
+   "lineText": "- The Volatility buff is no longer obtainable. All sources of it have been removed, and support gems relating to it will be deleted upon logging in.",
+   "note": "",
+   "source": "post/683"
+  },
+  {
+   "id": "dance-with-death-removed",
+   "zh": "Dance with Death 基石",
+   "value": "彻底移除，旧物品转 Withering Disintegration",
+   "previous": "12/08 版为重做移区",
+   "statement": "The Dance with Death Keystone Passive Skill has been removed. Existing items with this Keystone stat will have Withering Disintegration instead.",
+   "line": 950,
+   "lineText": "- The Dance with Death Keystone Passive Skill has been removed. Existing items with this Keystone stat will have Withering Disintegration instead.",
+   "note": "12/11 增量",
+   "source": "post/683"
+  }
+ ]
+}
