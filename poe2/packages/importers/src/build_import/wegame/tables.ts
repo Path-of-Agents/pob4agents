@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, ownValue } from "@pob4agents/core";
+import { foldHan, ownValue, resolvePoe2ClassOrAscendancyEn } from "@pob4agents/core";
 
 export interface ClassSpec {
   readonly className: string;
@@ -43,176 +43,54 @@ export const PASSIVE_JEWEL_SLOTS: Readonly<Record<number, number>> = {
   30: 11184,
 };
 
+function spec(
+  className: string,
+  ascendancyName: string,
+  classId: number,
+  ascendId: number,
+  ascendancyInternalId: string,
+): ClassSpec {
+  return { className, ascendancyName, classId, ascendId, ascendancyInternalId };
+}
+
 export const CLASS_SPECS: readonly ClassSpec[] = [
-  { className: "Ranger", ascendancyName: "", classId: 2, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Ranger",
-    ascendancyName: "Deadeye",
-    classId: 2,
-    ascendId: 1,
-    ascendancyInternalId: "Ranger1",
-  },
-  {
-    className: "Ranger",
-    ascendancyName: "Pathfinder",
-    classId: 2,
-    ascendId: 2,
-    ascendancyInternalId: "Ranger3",
-  },
-  { className: "Huntress", ascendancyName: "", classId: 8, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Huntress",
-    ascendancyName: "Amazon",
-    classId: 8,
-    ascendId: 1,
-    ascendancyInternalId: "Huntress1",
-  },
-  {
-    className: "Huntress",
-    ascendancyName: "Spirit Walker",
-    classId: 8,
-    ascendId: 2,
-    ascendancyInternalId: "Huntress2",
-  },
-  {
-    className: "Huntress",
-    ascendancyName: "Ritualist",
-    classId: 8,
-    ascendId: 3,
-    ascendancyInternalId: "Huntress3",
-  },
-  { className: "Warrior", ascendancyName: "", classId: 6, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Warrior",
-    ascendancyName: "Titan",
-    classId: 6,
-    ascendId: 1,
-    ascendancyInternalId: "Warrior1",
-  },
-  {
-    className: "Warrior",
-    ascendancyName: "Warbringer",
-    classId: 6,
-    ascendId: 2,
-    ascendancyInternalId: "Warrior2",
-  },
-  {
-    className: "Warrior",
-    ascendancyName: "Smith of Kitava",
-    classId: 6,
-    ascendId: 3,
-    ascendancyInternalId: "Warrior3",
-  },
-  { className: "Mercenary", ascendancyName: "", classId: 9, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Mercenary",
-    ascendancyName: "Tactician",
-    classId: 9,
-    ascendId: 1,
-    ascendancyInternalId: "Mercenary1",
-  },
-  {
-    className: "Mercenary",
-    ascendancyName: "Witchhunter",
-    classId: 9,
-    ascendId: 2,
-    ascendancyInternalId: "Mercenary2",
-  },
-  {
-    className: "Mercenary",
-    ascendancyName: "Gemling Legionnaire",
-    classId: 9,
-    ascendId: 3,
-    ascendancyInternalId: "Mercenary3",
-  },
-  { className: "Druid", ascendancyName: "", classId: 11, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Druid",
-    ascendancyName: "Oracle",
-    classId: 11,
-    ascendId: 1,
-    ascendancyInternalId: "Druid1",
-  },
-  {
-    className: "Druid",
-    ascendancyName: "Shaman",
-    classId: 11,
-    ascendId: 2,
-    ascendancyInternalId: "Druid2",
-  },
-  { className: "Witch", ascendancyName: "", classId: 1, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Witch",
-    ascendancyName: "Infernalist",
-    classId: 1,
-    ascendId: 1,
-    ascendancyInternalId: "Witch1",
-  },
-  {
-    className: "Witch",
-    ascendancyName: "Blood Mage",
-    classId: 1,
-    ascendId: 2,
-    ascendancyInternalId: "Witch2",
-  },
-  {
-    className: "Witch",
-    ascendancyName: "Lich",
-    classId: 1,
-    ascendId: 3,
-    ascendancyInternalId: "Witch3",
-  },
-  {
-    className: "Witch",
-    ascendancyName: "Abyssal Lich",
-    classId: 1,
-    ascendId: 4,
-    ascendancyInternalId: "Witch3b",
-  },
-  { className: "Sorceress", ascendancyName: "", classId: 7, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Sorceress",
-    ascendancyName: "Stormweaver",
-    classId: 7,
-    ascendId: 1,
-    ascendancyInternalId: "Sorceress1",
-  },
-  {
-    className: "Sorceress",
-    ascendancyName: "Chronomancer",
-    classId: 7,
-    ascendId: 2,
-    ascendancyInternalId: "Sorceress2",
-  },
-  {
-    className: "Sorceress",
-    ascendancyName: "Disciple of Varashta",
-    classId: 7,
-    ascendId: 3,
-    ascendancyInternalId: "Sorceress3",
-  },
-  { className: "Monk", ascendancyName: "", classId: 10, ascendId: 0, ascendancyInternalId: "" },
-  {
-    className: "Monk",
-    ascendancyName: "Martial Artist",
-    classId: 10,
-    ascendId: 1,
-    ascendancyInternalId: "Monk1",
-  },
-  {
-    className: "Monk",
-    ascendancyName: "Invoker",
-    classId: 10,
-    ascendId: 2,
-    ascendancyInternalId: "Monk2",
-  },
-  {
-    className: "Monk",
-    ascendancyName: "Acolyte of Chayula",
-    classId: 10,
-    ascendId: 3,
-    ascendancyInternalId: "Monk3",
-  },
+  spec("Ranger", "", 2, 0, ""),
+  spec("Ranger", "Deadeye", 2, 1, "Ranger1"),
+  spec("Ranger", "Pathfinder", 2, 2, "Ranger3"),
+  spec("Huntress", "", 8, 0, ""),
+  spec("Huntress", "Amazon", 8, 1, "Huntress1"),
+  spec("Huntress", "Spirit Walker", 8, 2, "Huntress2"),
+  spec("Huntress", "Ritualist", 8, 3, "Huntress3"),
+  spec("Warrior", "", 6, 0, ""),
+  spec("Warrior", "Titan", 6, 1, "Warrior1"),
+  spec("Warrior", "Warbringer", 6, 2, "Warrior2"),
+  spec("Warrior", "Smith of Kitava", 6, 3, "Warrior3"),
+  spec("Mercenary", "", 9, 0, ""),
+  spec("Mercenary", "Tactician", 9, 1, "Mercenary1"),
+  spec("Mercenary", "Witchhunter", 9, 2, "Mercenary2"),
+  spec("Mercenary", "Gemling Legionnaire", 9, 3, "Mercenary3"),
+  spec("Druid", "", 11, 0, ""),
+  spec("Druid", "Oracle", 11, 1, "Druid1"),
+  spec("Druid", "Shaman", 11, 2, "Druid2"),
+  spec("Witch", "", 1, 0, ""),
+  spec("Witch", "Infernalist", 1, 1, "Witch1"),
+  spec("Witch", "Blood Mage", 1, 2, "Witch2"),
+  spec("Witch", "Lich", 1, 3, "Witch3"),
+  spec("Witch", "Abyssal Lich", 1, 4, "Witch3b"),
+  spec("Sorceress", "", 7, 0, ""),
+  spec("Sorceress", "Stormweaver", 7, 1, "Sorceress1"),
+  spec("Sorceress", "Chronomancer", 7, 2, "Sorceress2"),
+  spec("Sorceress", "Disciple of Varashta", 7, 3, "Sorceress3"),
+  spec("Monk", "", 10, 0, ""),
+  spec("Monk", "Martial Artist", 10, 1, "Monk1"),
+  spec("Monk", "Invoker", 10, 2, "Monk2"),
+  spec("Monk", "Acolyte of Chayula", 10, 3, "Monk3"),
+  spec("Duelist", "", 3, 0, ""),
+  spec("Duelist", "Master at Arms", 3, 1, "Duelist1"),
+  spec("Duelist", "Knight", 3, 2, "Duelist2"),
+  spec("Shadow", "", 4, 0, ""),
+  spec("Shadow", "Assassin", 4, 1, "Shadow1"),
+  spec("Shadow", "Infiltrator", 4, 2, "Shadow2"),
 ] as const;
 
 export const CLASS_ZH_TO_EN: Readonly<Record<string, string>> = {
@@ -262,8 +140,13 @@ export const CLASS_ZH_TO_EN: Readonly<Record<string, string>> = {
   夏乌拉的侍僧: "Acolyte of Chayula",
   暗影刺客: "Shadow",
   暗影: "Shadow",
+  刺客: "Assassin",
+  潜行者: "Infiltrator",
   决斗者: "Duelist",
   决斗: "Duelist",
+  骑士: "Knight",
+  武器大师: "Master at Arms",
+  万兵之主: "Master at Arms",
 };
 
 export const EQUIPMENT_SLOT_MAP: Readonly<Record<string, string>> = {
@@ -565,6 +448,13 @@ export function resolveClassSpecPure(
   const direct = byKey.get(cleaned.toLowerCase());
   if (direct !== undefined) {
     return direct;
+  }
+  const coreEn = resolvePoe2ClassOrAscendancyEn(cleaned);
+  if (coreEn !== undefined) {
+    const coreHit = byKey.get(coreEn.toLowerCase());
+    if (coreHit !== undefined) {
+      return coreHit;
+    }
   }
   const folded = foldHan(cleaned);
   const en = ownValue(CLASS_ZH_TO_EN, folded) ?? ownValue(CLASS_ZH_TO_EN, cleaned);

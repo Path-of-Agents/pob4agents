@@ -457,8 +457,9 @@ export function loadTreeNodeCatalog(
 export function loadJewelSlotsFromTree(
   engineDir: string,
   treeVersion?: string | undefined,
+  options?: FindTreeLuaOptions | undefined,
 ): Map<number, number> | null {
-  const found = findTreeLua(engineDir, treeVersion);
+  const found = findTreeLua(engineDir, treeVersion, options);
   if (found === null) {
     return null;
   }
@@ -481,8 +482,9 @@ export function loadJewelSocketsFromTree(
 export function loadClassSpecsFromTree(
   engineDir: string,
   treeVersion?: string | undefined,
+  options?: FindTreeLuaOptions | undefined,
 ): readonly RuntimeClassEntry[] | null {
-  const found = findTreeLua(engineDir, treeVersion);
+  const found = findTreeLua(engineDir, treeVersion, options);
   if (found === null) {
     return null;
   }
@@ -524,8 +526,9 @@ export function parseTreeGrantedSkillsFromLua(
 export function loadTreeGrantedSkillsFromTree(
   engineDir: string,
   treeVersion?: string | undefined,
+  options?: FindTreeLuaOptions | undefined,
 ): readonly TreeGrantedSkillEntry[] | null {
-  const found = findTreeLua(engineDir, treeVersion);
+  const found = findTreeLua(engineDir, treeVersion, options);
   if (found === null) {
     return null;
   }

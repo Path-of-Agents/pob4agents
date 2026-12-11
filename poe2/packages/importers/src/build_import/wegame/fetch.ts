@@ -604,8 +604,10 @@ export function buildWeGameConvertOptionsFromEngine(
     options.engineDir,
     options.env,
   );
-  const treeVersion = options.treeVersion ?? discoverLatestTreeVersion(options.engineDir);
-  const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion);
+  const treeOpts = options.env !== undefined ? { env: options.env } : undefined;
+  const treeVersion =
+    options.treeVersion ?? discoverLatestTreeVersion(options.engineDir, "0_5", treeOpts);
+  const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion, treeOpts);
   const extraClassSpecs: ClassSpec[] | undefined = dynClasses
     ? dynClasses.map((c) => ({
         className: c.className,
@@ -616,7 +618,7 @@ export function buildWeGameConvertOptionsFromEngine(
       }))
     : undefined;
 
-  const dynSlots = loadJewelSlotsFromTree(options.engineDir, treeVersion);
+  const dynSlots = loadJewelSlotsFromTree(options.engineDir, treeVersion, treeOpts);
   let jewelSlots: Record<number, number> | undefined;
   if (dynSlots !== null) {
     jewelSlots = {};
@@ -627,7 +629,7 @@ export function buildWeGameConvertOptionsFromEngine(
 
   const dynQuests = loadQuestKeysFromLua(options.engineDir);
   const questRewards = storeForEngine.getQuestRewards();
-  const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion);
+  const treeGrantedSkills = loadTreeGrantedSkillsFromTree(options.engineDir, treeVersion, treeOpts);
   return {
     translator,
     treeVersion,

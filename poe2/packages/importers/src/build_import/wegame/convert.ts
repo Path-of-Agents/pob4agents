@@ -408,12 +408,6 @@ export function convertWeGameBundleToPob2Xml(
   }
 
   const treeObj = isRecord(rawBundle.talent_tree) ? rawBundle.talent_tree : {};
-  const effTreeVersion =
-    options.treeVersion?.trim() ||
-    readOptionalString(treeObj, "tree_version")?.trim() ||
-    readOptionalString(rawBundle, "tree_version")?.trim() ||
-    "0_5";
-
   const classSpec = resolveClassSpecPure(
     readOptionalString(role, "class_name") ?? "",
     options.extraClassSpecs,
@@ -426,6 +420,12 @@ export function convertWeGameBundleToPob2Xml(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
+  const defaultTreeVersion = classSpec.classId === 3 || classSpec.classId === 4 ? "1_0" : "0_5";
+  const effTreeVersion =
+    options.treeVersion?.trim() ||
+    readOptionalString(treeObj, "tree_version")?.trim() ||
+    readOptionalString(rawBundle, "tree_version")?.trim() ||
+    defaultTreeVersion;
 
   const translator = options.translator ?? new WeGameTranslator();
   const isShaman = classSpec.ascendancyName === "Shaman";
