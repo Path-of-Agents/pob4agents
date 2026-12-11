@@ -5,6 +5,7 @@ import type { EvalNodePathCandidate } from "@pob4agents/schema";
 import {
   buildMinimalWheelPackages,
   buildPoe2ProxyJewelTemplate,
+  computeConcreteMetricDelta,
   computeMetricScorePerPoint,
   computeTreeHealthHints,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
@@ -75,7 +76,6 @@ function evaluateWheelPackagesFromBatch(
 ): EvaluatedWheelPackage[] {
   const baseDps = readEvalStat(baseStats, dpsKey) ?? readEvalStat(baseStats, "CombinedDPS") ?? 0;
   const baseEhp = readEvalStat(baseStats, "TotalEHP") ?? 0;
-  const metricLow = metric.trim().toLowerCase();
 
   const out: EvaluatedWheelPackage[] = [];
   for (const pkg of packages) {
@@ -87,9 +87,15 @@ function evaluateWheelPackagesFromBatch(
     const ehpDelta = candEhp - baseEhp;
     const dpsPct = baseDps > 0 ? (dpsDelta / baseDps) * 100 : 0;
     const ehpPct = baseEhp > 0 ? (ehpDelta / baseEhp) * 100 : 0;
-    const scorePerPoint = computeMetricScorePerPoint(dpsPct, ehpPct, pkg.pointsNeeded, metric);
-    const totalMetricGain =
-      metricLow === "totalehp" ? ehpPct : metricLow === "balanced" ? dpsPct + 0.6 * ehpPct : dpsPct;
+    const metricInfo = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey);
+    const totalMetricGain = metricInfo.pct;
+    const scorePerPoint = computeMetricScorePerPoint(
+      dpsPct,
+      ehpPct,
+      pkg.pointsNeeded,
+      metric,
+      totalMetricGain,
+    );
 
     out.push({
       ...pkg,
@@ -177,6 +183,7 @@ export async function rankTreeWheelsLive(
 function hydrateGlobalTierWithEval(
   items: readonly GlobalPassiveTierItem[],
   prefix: string,
+  baseStats: Readonly<Record<string, number>>,
   baseDps: number,
   baseEhp: number,
   dpsKey: string,
@@ -190,6 +197,7 @@ function hydrateGlobalTierWithEval(
     const candEhp = readEvalStat(stats, "TotalEHP") ?? baseEhp;
     const dpsPct = baseDps > 0 ? ((candDps - baseDps) / baseDps) * 100 : 0;
     const ehpPct = baseEhp > 0 ? ((candEhp - baseEhp) / baseEhp) * 100 : 0;
+    const metricInfo = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey);
     const denom = Math.max(1, item.pathDist);
     return {
       ...item,
@@ -197,7 +205,7 @@ function hydrateGlobalTierWithEval(
       dpsPctPerPt: roundTo(dpsPct / denom, 3),
       ehpPct: roundTo(ehpPct, 3),
       ehpPctPerPt: roundTo(ehpPct / denom, 3),
-      scorePerPoint: computeMetricScorePerPoint(dpsPct, ehpPct, denom, metric),
+      scorePerPoint: computeMetricScorePerPoint(dpsPct, ehpPct, denom, metric, metricInfo.pct),
     };
   });
   if (prefix !== "global_far") {
@@ -215,7 +223,9 @@ function hydrateGlobalTierWithEval(
 function assembleSocketTrafficLight(
   socketTargets: readonly ReturnType<typeof prepareSocketBenchmarkTargets>[number][],
   pruneByNodeKey: ReadonlyMap<string, { readonly dpsPct: number; readonly ehpPct: number }>,
+  pruneOutputByKey: ReadonlyMap<string, Readonly<Record<string, number>> | undefined>,
   addByKey: ReadonlyMap<string, Readonly<Record<string, number>> | undefined>,
+  baseStats: Readonly<Record<string, number>>,
   baseDps: number,
   baseEhp: number,
   dpsKey: string,
@@ -227,12 +237,17 @@ function assembleSocketTrafficLight(
   for (const st of socketTargets) {
     let dpsPct = 0;
     let ehpPct = 0;
+    let metricPct = 0;
     if (st.allocated && st.occupied) {
       const rmKey = st.pruneBranchKey ?? `rm:${[...st.pathIds].sort((a, b) => a - b).join(",")}`;
       const pr = pruneByNodeKey.get(rmKey);
       if (pr !== undefined) {
         dpsPct = -pr.dpsPct;
         ehpPct = -pr.ehpPct;
+      }
+      const rmStats = pruneOutputByKey.get(rmKey);
+      if (rmStats !== undefined) {
+        metricPct = -computeConcreteMetricDelta(baseStats, rmStats, metric, dpsKey).pct;
       }
     } else {
       const stats = addByKey.get(st.key);
@@ -242,6 +257,7 @@ function assembleSocketTrafficLight(
         const candEhp = readEvalStat(stats, "TotalEHP") ?? baseEhp;
         dpsPct = baseDps > 0 ? ((candDps - baseDps) / baseDps) * 100 : 0;
         ehpPct = baseEhp > 0 ? ((candEhp - baseEhp) / baseEhp) * 100 : 0;
+        metricPct = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey).pct;
       }
     }
     sockets.push(
@@ -250,6 +266,7 @@ function assembleSocketTrafficLight(
           ...st,
           dpsPct,
           ehpPct,
+          metricPct,
           proxySummary,
         },
         bestWheelScorePerPt,
@@ -447,6 +464,7 @@ export async function buildTreePlan(
   const nearHydrated = hydrateGlobalTierWithEval(
     globalBuckets.near,
     "global_near",
+    baseStats,
     baseDps,
     baseEhp,
     dpsKey,
@@ -456,6 +474,7 @@ export async function buildTreePlan(
   const midHydrated = hydrateGlobalTierWithEval(
     globalBuckets.mid,
     "global_mid",
+    baseStats,
     baseDps,
     baseEhp,
     dpsKey,
@@ -474,10 +493,15 @@ export async function buildTreePlan(
   const bestWheelScorePerPt = wheelsRanked[0]?.scorePerPoint ?? 0;
 
   const pruneByNodeKey = new Map(pruneRanked.all.map((b) => [b.key, b]));
+  const pruneOutputByKey = new Map(
+    pruneEval.results.map((r) => [r.key, r.error ? undefined : r.outputStats]),
+  );
   const sockets = assembleSocketTrafficLight(
     socketTargets,
     pruneByNodeKey,
+    pruneOutputByKey,
     addByKey,
+    baseStats,
     baseDps,
     baseEhp,
     dpsKey,

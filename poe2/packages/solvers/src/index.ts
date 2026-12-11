@@ -204,6 +204,7 @@ export {
 export {
   buildMinimalWheelPackages,
   classifyDistanceTier,
+  computeConcreteMetricDelta,
   computeMetricScorePerPoint,
   type DistanceTier,
   type EvaluatedWheelPackage,

@@ -727,4 +727,82 @@ describe("pob2 tree plan adversarial traps (1.0 spec acceptance)", () => {
       "node_power failure must emit explicit [tree-plan-degraded] warning",
     );
   });
+
+  it("scores pure EnergyShield and Spirit passives/wheels/sockets by real concrete-stat % gain instead of 0%/pt DPS", async () => {
+    const topology = makeTopology([
+      { id: 1, name: "Start", kind: "start", groupId: 0, neighbors: [2] },
+      { id: 2, name: "Hub", kind: "small", groupId: 1, neighbors: [1, 10, 20, 30] },
+      // Pure ES wheel (0 DPS gain, +20% EnergyShield => 10%/pt over 2 pts)
+      { id: 10, name: "ES Travel", kind: "small", groupId: 10, neighbors: [2, 11] },
+      { id: 11, name: "Pure ES Notable", kind: "notable", groupId: 10, neighbors: [10] },
+      // Pure Spirit wheel (0 DPS gain, +25% Spirit => 12.5%/pt over 2 pts)
+      { id: 20, name: "Spirit Travel", kind: "small", groupId: 20, neighbors: [2, 21] },
+      { id: 21, name: "Pure Spirit Notable", kind: "notable", groupId: 20, neighbors: [20] },
+      // Nearby unallocated jewel socket (1 pt)
+      { id: 30, name: "Near Socket", kind: "jewel", groupId: 30, neighbors: [2] },
+    ]);
+    const worker = makePlanMockWorker({
+      allocatedNodes: [1, 2],
+      baseStats: { ...BASE_STATS, EnergyShield: 2_000, Spirit: 120 },
+      nodePowerReport: [
+        {
+          id: 11,
+          name: "Pure ES Notable",
+          type: "Notable",
+          allocated: false,
+          power: 400,
+          pathPower: 200,
+          pathDist: 2,
+        },
+        {
+          id: 21,
+          name: "Pure Spirit Notable",
+          type: "Notable",
+          allocated: false,
+          power: 30,
+          pathPower: 15,
+          pathDist: 2,
+        },
+      ],
+      evalCandidate: ({ mode, nodeIds, extraModLines }) => {
+        if (mode === "add" && nodeIds.includes(11)) {
+          return { ...BASE_STATS, EnergyShield: 2_400, Spirit: 120 }; // +20% ES, 0% DPS
+        }
+        if (mode === "add" && nodeIds.includes(21)) {
+          return { ...BASE_STATS, EnergyShield: 2_000, Spirit: 150 }; // +25% Spirit, 0% DPS
+        }
+        if (mode === "add" && extraModLines !== undefined && extraModLines.length > 0) {
+          return { ...BASE_STATS, EnergyShield: 2_300, Spirit: 120 }; // +15% ES proxy jewel
+        }
+        return { ...BASE_STATS, EnergyShield: 2_000, Spirit: 120 };
+      },
+    });
+
+    const esPlan = await buildTreePlan(worker, {
+      topologyOverride: topology,
+      metric: "EnergyShield",
+    });
+    const esWheel = esPlan.wheels.wheels[0];
+    assert.ok(esWheel !== undefined);
+    assert.equal(esWheel.notableIds[0], 11, "EnergyShield metric must rank pure ES wheel #1");
+    assert.equal(esWheel.totalMetricGain, 20);
+    assert.equal(esWheel.scorePerPoint, 10);
+    assert.equal(esPlan.globalPassives.near[0]?.nodeId, 11);
+    assert.equal(esPlan.globalPassives.near[0]?.scorePerPoint, 10);
+    const sock30 = esPlan.jewelSockets.sockets.find((s) => s.socketNodeId === 30);
+    assert.ok(sock30 !== undefined && sock30.scorePerPoint === 15);
+
+    const spiritPlan = await buildTreePlan(worker, {
+      topologyOverride: topology,
+      metric: "Spirit",
+    });
+    assert.equal(
+      spiritPlan.wheels.wheels[0]?.notableIds[0],
+      21,
+      "Spirit metric must rank pure Spirit wheel #1",
+    );
+    assert.equal(spiritPlan.wheels.wheels[0]?.scorePerPoint, 12.5);
+    assert.equal(spiritPlan.globalPassives.near[0]?.nodeId, 21);
+    assert.equal(spiritPlan.globalPassives.near[0]?.scorePerPoint, 12.5);
+  });
 });

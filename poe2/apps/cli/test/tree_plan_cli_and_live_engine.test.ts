@@ -16,6 +16,7 @@ import { buildPoe2ProxyJewelTemplate, type Poe2BuildProfile } from "@pob4agents/
 import { formatTreeInspectMarkdown } from "../src/cli/commands/builds/tree_format.js";
 import { formatTreePlanMarkdown } from "../src/cli/commands/builds/tree_plan_format.js";
 import { handleTreeOptimizeRpc } from "../src/daemon/handlers/tree_optimize.js";
+import { toCompatPruneRow } from "../src/daemon/handlers/tree_prune_live.js";
 import type { DaemonRpcHost, DaemonSlotRecord } from "../src/daemon/types.js";
 import { captureCli } from "./support/cli.js";
 
@@ -325,6 +326,37 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       !warnsAcked.some((w) => typeof w === "string" && w.includes("[RED-TEXT-GATE]")),
       "acknowledged tree plan must clear [RED-TEXT-GATE] warning",
     );
+
+    // Concrete metric prune loss uses actual EnergyShield delta instead of 0 DPS delta.
+    const esRow = toCompatPruneRow(
+      {
+        key: "rm:50",
+        anchorNodeId: 50,
+        label: "ES Leaf",
+        kind: "leaf",
+        nodeIds: [50],
+        notableNames: [],
+        includesEmptySocketIds: [],
+        includesOccupiedSocketIds: [],
+        pointsFreed: 1,
+        goldRespecCost: 1000,
+        dpsKey: "CombinedDPS",
+        dpsDelta: 0,
+        dpsPct: 0,
+        dpsPctPerPt: 0,
+        ehpDelta: -400,
+        ehpPct: -1,
+        ehpPctPerPt: -1,
+        spiritUnreservedDelta: 0,
+        priorityTier: "low_impact",
+        guardrails: { safe: true, violations: [], protectionReasons: [] },
+      },
+      "EnergyShield",
+      { CombinedDPS: 10000, TotalEHP: 40000, EnergyShield: 2000 },
+      { CombinedDPS: 10000, TotalEHP: 39600, EnergyShield: 1750 },
+    );
+    assert.equal(esRow.metricLoss, 250);
+    assert.equal(esRow.lossPerPoint, 250);
   });
 
   it("renders lightweight 1-2 line tree health hints in tree inspect Markdown only when issues exist", () => {

@@ -20,6 +20,7 @@ import {
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import type { TreeOptimizeMetric } from "@pob4agents/schema";
 import {
+  computeConcreteMetricDelta,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   type EvaluatedPruneBranch,
   enumeratePrunableBranches,
@@ -67,8 +68,17 @@ export function readRecordList(
 export function toCompatPruneRow(
   br: EvaluatedPruneBranch,
   metric: string,
+  baseStats?: Readonly<Record<string, number>>,
+  outputStats?: Readonly<Record<string, number>>,
 ): Record<string, unknown> {
-  const primaryLoss = metric.toLowerCase() === "totalehp" ? -br.ehpDelta : -br.dpsDelta;
+  const metricLow = metric.trim().toLowerCase();
+  let primaryLoss: number;
+  if (baseStats !== undefined && outputStats !== undefined) {
+    const info = computeConcreteMetricDelta(baseStats, outputStats, metric, br.dpsKey);
+    primaryLoss = metricLow === "balanced" ? -info.pct : -info.delta;
+  } else {
+    primaryLoss = metricLow === "totalehp" ? -br.ehpDelta : -br.dpsDelta;
+  }
   return {
     nodeId: br.anchorNodeId,
     name: br.label,
@@ -184,8 +194,12 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       evalResultsByKey: byKey,
       limit: clampedLimit,
     });
-    const safeRows = ranked.safe.map((b) => toCompatPruneRow(b, metric));
-    const protectedRows = ranked.protected.map((b) => toCompatPruneRow(b, metric));
+    const safeRows = ranked.safe.map((b) =>
+      toCompatPruneRow(b, metric, evalRes.baseStats, byKey.get(b.key)?.outputStats),
+    );
+    const protectedRows = ranked.protected.map((b) =>
+      toCompatPruneRow(b, metric, evalRes.baseStats, byKey.get(b.key)?.outputStats),
+    );
     const baseDps =
       ownValue(evalRes.baseStats, ranked.dpsKey) ?? ownValue(evalRes.baseStats, "CombinedDPS") ?? 0;
     const baseEhp = ownValue(evalRes.baseStats, "TotalEHP") ?? 0;

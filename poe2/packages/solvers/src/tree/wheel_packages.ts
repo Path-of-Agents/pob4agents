@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { ownValue } from "@pob4agents/core";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import { bfsDistancesFromSources, reconstructPath } from "./steiner.js";
 import type { TreeGraph, TreeNode } from "./types.js";
@@ -47,6 +48,7 @@ export interface JewelSocketBenchmarkInput {
   readonly notableAlongPathCount: number;
   readonly dpsPct: number;
   readonly ehpPct: number;
+  readonly metricPct?: number | undefined;
   readonly isPostNotable1Pt: boolean;
   readonly isRegionBridge: boolean;
   readonly proxySummary: string;
@@ -79,13 +81,83 @@ export function classifyDistanceTier(pathDist: number): DistanceTier {
   return "far";
 }
 
+const CONCRETE_METRIC_KEYS: ReadonlyMap<string, string> = new Map([
+  ["combineddps", "CombinedDPS"],
+  ["fulldps", "FullDPS"],
+  ["totaldps", "TotalDPS"],
+  ["totalehp", "TotalEHP"],
+  ["life", "Life"],
+  ["energyshield", "EnergyShield"],
+  ["armour", "Armour"],
+  ["evasion", "Evasion"],
+  ["spirit", "Spirit"],
+]);
+
+function readFiniteStat(
+  stats: Readonly<Record<string, number>> | undefined,
+  key: string,
+): number | undefined {
+  if (stats === undefined) {
+    return undefined;
+  }
+  const v = ownValue(stats, key);
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+/**
+ * Compute real raw & percentage delta for any concrete stat in `TREE_OPTIMIZE_METRICS`
+ * (`Life`, `EnergyShield`, `Armour`, `Evasion`, `Spirit`, `TotalDPS`, `FullDPS`,
+ * `CombinedDPS`, `TotalEHP`) directly from `baseStats`/`afterStats` via `ownValue`,
+ * keeping `balanced` as the DPS+EHP blend.
+ */
+export function computeConcreteMetricDelta(
+  baseStats: Readonly<Record<string, number>>,
+  afterStats: Readonly<Record<string, number>> | undefined,
+  metric: string,
+  dpsKey = "CombinedDPS",
+): { readonly delta: number; readonly pct: number } {
+  const low = metric.trim().toLowerCase();
+  const baseDps =
+    readFiniteStat(baseStats, dpsKey) ?? readFiniteStat(baseStats, "CombinedDPS") ?? 0;
+  const afterDps =
+    readFiniteStat(afterStats, dpsKey) ?? readFiniteStat(afterStats, "CombinedDPS") ?? baseDps;
+  const dpsDelta = afterDps - baseDps;
+  const dpsPct = baseDps > 0 ? (dpsDelta / baseDps) * 100 : 0;
+
+  if (low === "balanced") {
+    const baseEhp = readFiniteStat(baseStats, "TotalEHP") ?? 0;
+    const afterEhp = readFiniteStat(afterStats, "TotalEHP") ?? baseEhp;
+    const ehpPct = baseEhp > 0 ? ((afterEhp - baseEhp) / baseEhp) * 100 : 0;
+    return { delta: dpsDelta, pct: dpsPct + 0.6 * ehpPct };
+  }
+
+  if (low === "" || low === "combineddps") {
+    return { delta: dpsDelta, pct: dpsPct };
+  }
+
+  const statKey = CONCRETE_METRIC_KEYS.get(low);
+  if (statKey === undefined) {
+    return { delta: dpsDelta, pct: dpsPct };
+  }
+
+  const baseVal = readFiniteStat(baseStats, statKey) ?? 0;
+  const afterVal = readFiniteStat(afterStats, statKey) ?? baseVal;
+  const delta = afterVal - baseVal;
+  const pct = baseVal > 0 ? (delta / baseVal) * 100 : delta;
+  return { delta, pct };
+}
+
 export function computeMetricScorePerPoint(
   dpsPct: number,
   ehpPct: number,
   points: number,
   metric: string,
+  concreteMetricPct?: number,
 ): number {
   const denom = Math.max(1, points);
+  if (concreteMetricPct !== undefined && Number.isFinite(concreteMetricPct)) {
+    return roundDecimals(concreteMetricPct / denom, 4);
+  }
   const low = metric.trim().toLowerCase();
   if (low === "totalehp") {
     return roundDecimals(ehpPct / denom, 4);
@@ -261,8 +333,14 @@ export function evaluateJewelSocketTrafficLight(
   const effectivePts = Math.max(1, input.travelCost);
   const scorePerPoint =
     input.allocated && !input.occupied
-      ? computeMetricScorePerPoint(input.dpsPct, input.ehpPct, 1, metric)
-      : computeMetricScorePerPoint(input.dpsPct, input.ehpPct, effectivePts, metric);
+      ? computeMetricScorePerPoint(input.dpsPct, input.ehpPct, 1, metric, input.metricPct)
+      : computeMetricScorePerPoint(
+          input.dpsPct,
+          input.ehpPct,
+          effectivePts,
+          metric,
+          input.metricPct,
+        );
 
   const bonusTag = input.isPostNotable1Pt
     ? input.isRegionBridge
