@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
 import { findRepoSsotFile } from "@pob4agents/analyzer";
-import { findRepoTrade2MetaDir, resolveTrade2MetaFixtureDir } from "@pob4agents/importers";
+import {
+  findRepoTrade2MetaDir,
+  type HttpTransport,
+  resolveTrade2MetaFixtureDir,
+} from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type { AuthContext } from "../auth.js";
 import type { McpServerConfig } from "../config.js";
@@ -17,6 +21,8 @@ export interface McpRuntimeServices {
   readonly enginePool: McpEnginePool;
   readonly resultCache: ReadOnlyResultCache;
   readonly cacheVersion?: RuntimeCacheVersion | undefined;
+  readonly httpTransport?: HttpTransport | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
 export interface McpToolContext {

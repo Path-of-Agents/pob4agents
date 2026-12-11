@@ -7,15 +7,20 @@ import {
   echoArg,
   isRecord,
   isTruthyEnv,
+  parseChangelogLang,
   readStringOr,
   shareCodeToXml,
   validateBuildXml,
   validateUrl,
 } from "@pob4agents/core";
 import {
+  type BuildShareProvider,
   isWeGameShareUrl,
+  type Poe2DbPageLang,
+  type Poe2DbShareResult,
   type ResolvedBuildSource,
   resolvePoe2BuildSource,
+  shareBuildToPoe2Db,
 } from "@pob4agents/importers";
 import { resolveEngineRoot, resolveProxy } from "@pob4agents/updater";
 import { callDaemon } from "../../../daemon/index.js";
@@ -258,12 +263,21 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, lang));
 }
 
+function formatExportShareMarkdown(share: Poe2DbShareResult): string {
+  const lines: string[] = [`PoE2DB Share Link: ${share.url}`];
+  if (share.url !== share.canonicalUrl) {
+    lines.push(`Canonical URL: ${share.canonicalUrl}`);
+  }
+  lines.push(`Raw URL: ${share.rawUrl}`);
+  return lines.join("\n");
+}
+
 async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
       booleans: ["--xml"],
-      strings: ["--format", "--target", "--slot"],
+      strings: ["--format", "--target", "--slot", "--share", "--lang"],
     },
     "export",
   );
@@ -277,14 +291,90 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  const includeXml = parsed.booleans.get("--xml") === true || rawFmt === "xml";
-  const target = resolveTargetSlotFlag(parsed, ctx.env);
+  const rawShare = parsed.strings.get("--share");
+  let shareProvider: BuildShareProvider | undefined;
+  if (rawShare !== undefined) {
+    const normShare = rawShare.trim().toLowerCase();
+    if (normShare !== "poe2db") {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Unsupported --share '${echoArg(rawShare)}' for export (expected poe2db).`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    shareProvider = "poe2db";
+  }
 
+  const rawLang = parsed.strings.get("--lang");
+  let explicitLang: Poe2DbPageLang | undefined;
+  if (rawLang !== undefined) {
+    const parsedLang = parseChangelogLang(rawLang);
+    if (parsedLang === null) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Unsupported --lang '${echoArg(rawLang)}' for export (expected en, zh-CN, or zh-TW).`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    explicitLang = parsedLang;
+  }
+  if (explicitLang !== undefined && shareProvider === undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Flag --lang is only supported when combined with --share poe2db.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  const includeXml = parsed.booleans.get("--xml") === true || rawFmt === "xml";
+  if (shareProvider !== undefined && includeXml) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Cannot combine --share poe2db with --xml or --format xml; PoE2DB sharing requires a PoB2 share code.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
+  if (shareProvider !== undefined && isOffline) {
+    throw new AppError(
+      "POE2-OFFLINE-BLOCKED",
+      "OfflineBlocked",
+      "Cannot share build to PoE2DB while offline mode (--offline / POB2_OFFLINE) is enabled.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  const target = resolveTargetSlotFlag(parsed, ctx.env);
   const res = await callDaemon(
     "export",
     { target, include_xml: includeXml, format: includeXml ? "xml" : "code" },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
+
+  if (shareProvider === "poe2db") {
+    const code = readStringOr(res, "code").trim();
+    if (code.length === 0) {
+      throw new AppError(
+        "POE2-IMPORT-ERROR",
+        "ImportError",
+        `Slot '${target}' exported an empty PoB2 share code.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const shareLang: Poe2DbPageLang = explicitLang ?? resolveDisplayLang(ctx);
+    const share = await shareBuildToPoe2Db(code, {
+      lang: shareLang,
+      env: ctx.env,
+      offline: false,
+      transport: ctx.options.httpTransport,
+    });
+    return emitCommandOutput(ctx, { ...res, share }, formatExportShareMarkdown(share));
+  }
 
   const body = includeXml ? readStringOr(res, "xml") : readStringOr(res, "code");
   return emitCommandOutput(ctx, res, body);
@@ -342,8 +432,9 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
 
   registry.register({
     name: "export",
-    summary: "Export the active PoE2 build slot as a PoB2 share code or XML.",
-    usage: "[--format code|xml] [--xml] [--target main|compare]",
+    summary: "Export the active PoE2 build slot as a PoB2 share code, XML, or PoE2DB share link.",
+    usage:
+      "[--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--target main|compare]",
     handler: handleExportCommand,
   });
 

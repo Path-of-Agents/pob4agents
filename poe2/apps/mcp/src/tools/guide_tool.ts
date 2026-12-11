@@ -44,7 +44,7 @@ const GUIDE_CORE = [
   "- 导入：`poe2_import_build` -> 获取 `build_id`、缺失核心槽位告警与基础摘要。",
   "- 体检：`poe2_diagnose_build` -> 获取精简后的摘要、红字 `coreSuspects`/`nativeConfigHints`、抗性/脱水与高优先级 `findings`。",
   "- 细查：`poe2_inspect_build`（`tree`/`skills`/`items`/`sets`/`config`/`notes`/`uniques`/`item_ablate`）与 `poe2_ground`（多词优先 `queries: [...]` 单次批量查询）。",
-  "- 试算与导出：`poe2_what_if`（`equip`/`tree`/`skill`/`config`/`switch_set`）-> 明确确认后 `commit=true` -> `poe2_export_build`。",
+  "- 试算与导出：`poe2_what_if`（`equip`/`tree`/`skill`/`config`/`switch_set`）-> 明确确认后 `commit=true` -> `poe2_export_build`（支持 `share='poe2db'` 生成在线分享链接）。",
   "- 专题细则：`poe2_get_guide(topic='audit'|'craft'|'trade'|'mechanics')`。",
 ].join("\n");
 

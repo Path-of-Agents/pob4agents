@@ -15,6 +15,7 @@ import {
   runWhatIf,
 } from "@pob4agents/analyzer";
 import { GAME_ID, xmlToShareCode } from "@pob4agents/core";
+import { isOfflineEnv, shareBuildToPoe2Db } from "@pob4agents/importers";
 import type { RedTextGateSummary } from "@pob4agents/schema";
 import { z } from "zod";
 import type { CachedBuildRecord } from "../runtime/build_cache.js";
@@ -47,7 +48,19 @@ const EXPORT_BUILD_SCHEMA = wrapGeminiCompatibleInputSchema(
         .enum(["code", "xml"])
         .optional()
         .describe(
-          "Export format: 'code' (PoB2 share code, default) or 'xml' (<PathOfBuilding2> XML).",
+          "Export format: 'code' (PoB2 share code, default) or 'xml' (<PathOfBuilding2> XML). Cannot be 'xml' when share='poe2db'.",
+        ),
+      share: z
+        .enum(["poe2db"])
+        .optional()
+        .describe(
+          "Optional share provider: 'poe2db' uploads the redacted PoB2 share code to poe2db.tw and returns compact share URLs instead of the raw code blob.",
+        ),
+      lang: z
+        .enum(["en", "zh-CN", "zh-TW"])
+        .optional()
+        .describe(
+          "Optional PoE2DB page language ('en', 'zh-CN', or 'zh-TW'; defaults to 'en') when share='poe2db'.",
         ),
     })
     .strict(),
@@ -435,21 +448,41 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
     {
       title: "Export PoE2 Build",
       description:
-        "Export a cached PoE2 build owned by the current user directly as a PoB2 share code ('code', default) or <PathOfBuilding2> XML ('xml'). Never accepts or writes local filesystem paths.",
+        "Export a cached PoE2 build owned by the current user as a PoB2 share code ('code', default), <PathOfBuilding2> XML ('xml'), or a compact PoE2DB online share link (share='poe2db', optional lang='en'|'zh-CN'|'zh-TW'). Never accepts or writes local filesystem paths.",
       inputSchema: EXPORT_BUILD_SCHEMA,
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
       },
     },
-    async ({ build_id, format }) => {
+    async ({ build_id, format, share, lang }) => {
       try {
         assertNoCookiesOrSecrets(build_id, "build_id");
         assertNoLocalFilePath(build_id, "build_id");
         const exportFormat = format ?? "code";
         const includeXml = exportFormat === "xml";
+        if (lang !== undefined && share !== "poe2db") {
+          throw new McpGuardError(
+            "POE2-INVALID-ARGS",
+            "Parameter 'lang' is only supported when share='poe2db'.",
+          );
+        }
+        if (share === "poe2db" && includeXml) {
+          throw new McpGuardError(
+            "POE2-INVALID-ARGS",
+            "Cannot combine share='poe2db' with format='xml'; PoE2DB sharing requires format='code'.",
+          );
+        }
+        const effectiveEnv = ctx.services.env ?? process.env;
+        const isOffline = config.offline || isOfflineEnv(effectiveEnv);
+        if (share === "poe2db" && isOffline) {
+          throw new McpGuardError(
+            "POE2-OFFLINE-BLOCKED",
+            "Cannot share build to PoE2DB while offline mode (POB2_OFFLINE) is enabled.",
+          );
+        }
         const maxExportJsonBytes = Math.max(
           config.maxResponseBytes,
           cache.maxBuildXmlBytes * 6 + 4096,
@@ -493,6 +526,28 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
             safeDecodedXml === validatedPair.xml
               ? validatedPair.code
               : xmlToShareCode(safeDecodedXml);
+          const codeBytes = Buffer.byteLength(safeCode, "utf8");
+          if (share === "poe2db") {
+            const shareResult = await shareBuildToPoe2Db(safeCode, {
+              lang,
+              offline: isOffline,
+              env: effectiveEnv,
+              transport: ctx.services.httpTransport,
+              timeoutMs: Math.min(config.requestTimeoutMs, 15_000),
+            });
+            return formatValidatedExportResult(
+              {
+                ok: true,
+                game: GAME_ID,
+                build_id: cached.buildId,
+                revision: cached.revision,
+                format: "code",
+                share: shareResult,
+                codeBytes,
+              },
+              config.maxResponseBytes,
+            );
+          }
           return formatValidatedExportResult(
             {
               ok: true,
@@ -501,7 +556,7 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
               revision: cached.revision,
               format: "code",
               code: safeCode,
-              codeBytes: Buffer.byteLength(safeCode, "utf8"),
+              codeBytes,
             },
             maxExportJsonBytes,
           );

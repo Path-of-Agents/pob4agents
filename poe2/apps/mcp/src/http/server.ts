@@ -2,6 +2,7 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { type NodeIncomingMessageLike, toNodeHandler } from "@modelcontextprotocol/node";
 import { AppError, EXIT_CODES, isLoopbackHost } from "@pob4agents/core";
+import type { HttpTransport } from "@pob4agents/importers";
 import { type AuthMiddleware, authContextToSdkAuthInfo, DEV_LOCAL_AUTH_CONTEXT } from "../auth.js";
 import { MCP_HEALTH_SERVICE_NAME, MCP_SERVER_VERSION, type McpServerConfig } from "../config.js";
 import { BuildCacheStore } from "../runtime/build_cache.js";
@@ -47,6 +48,8 @@ export interface McpHttpServerOptions {
   readonly onError?: ((err: Error) => void) | undefined;
   readonly onAccessLog?: AccessLogSink | undefined;
   readonly prewarmEngine?: boolean | undefined;
+  readonly httpTransport?: HttpTransport | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
 }
 
 export interface RunningMcpHttpServer {
@@ -498,7 +501,15 @@ export async function startMcpHttpServer(
     });
   const resultCache =
     options.resultCache ?? new ReadOnlyResultCache({ ttlMs: config.cacheTtlMs, ...cacheVersion });
-  const services: McpRuntimeServices = { config, cache, enginePool, resultCache, cacheVersion };
+  const services: McpRuntimeServices = {
+    config,
+    cache,
+    enginePool,
+    resultCache,
+    cacheVersion,
+    ...(options.httpTransport !== undefined ? { httpTransport: options.httpTransport } : {}),
+    ...(options.env !== undefined ? { env: options.env } : {}),
+  };
   const userRateLimiter = new UserMcpRateLimiter({
     toolCallLimit: config.rateLimitUserPerMin,
     windowMs: ONE_MINUTE_MS,

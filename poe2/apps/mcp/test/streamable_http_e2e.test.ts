@@ -351,7 +351,10 @@ describe("PoE2 MCP Streamable HTTP end-to-end server", () => {
           annotationsByName.set(tool.name, tool.annotations);
         }
       }
-      assert.equal(annotationsByName.get("poe2_export_build")?.readOnlyHint, true);
+      assert.equal(annotationsByName.get("poe2_export_build")?.readOnlyHint, false);
+      assert.equal(annotationsByName.get("poe2_export_build")?.destructiveHint, false);
+      assert.equal(annotationsByName.get("poe2_export_build")?.idempotentHint, false);
+      assert.equal(annotationsByName.get("poe2_export_build")?.openWorldHint, true);
       assert.equal(annotationsByName.get("poe2_diagnose_build")?.readOnlyHint, true);
       assert.equal(annotationsByName.get("poe2_what_if")?.readOnlyHint, false);
       assert.equal(annotationsByName.get("poe2_import_build")?.openWorldHint, true);
