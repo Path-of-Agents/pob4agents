@@ -62,6 +62,7 @@ async function buildDaemonAwareFactProbe(
   ctx: CliCommandContext,
   initialEngineDir: string,
   target: string,
+  assetsDir?: string | undefined,
 ): Promise<DaemonGroundProbeInfo> {
   let daemonEngineDir: string | null = null;
   let daemonPatch: string | null = null;
@@ -101,7 +102,11 @@ async function buildDaemonAwareFactProbe(
   const effectiveEngineDir = fs.existsSync(initialEngineDir)
     ? initialEngineDir
     : (daemonEngineDir ?? initialEngineDir);
-  const fsRunner = createEngineDirFactProbeRunner(effectiveEngineDir);
+  const fsRunner = createEngineDirFactProbeRunner(effectiveEngineDir, {
+    assetsDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
+  });
   let cachedDaemonStats: Record<string, unknown> | null | undefined;
 
   const loadDaemonStats = async (): Promise<Record<string, unknown> | null> => {
@@ -182,20 +187,26 @@ async function handleGroundVerify(
   const { query, strict, limit, category, patch, engineDir, effectiveAssetsDir, targetSlotRaw } =
     params;
   const slot = resolveTargetSlot(targetSlotRaw, ctx.env);
-  const probe = await buildDaemonAwareFactProbe(ctx, engineDir, slot);
+  const probe = await buildDaemonAwareFactProbe(ctx, engineDir, slot, effectiveAssetsDir);
   const effectiveEngineDir = fs.existsSync(engineDir)
     ? engineDir
     : (probe.daemonEngineDir ?? engineDir);
+  const treeLookupOptions = {
+    assetsDir: effectiveAssetsDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
+  };
   const localVersions = detectLocalVersions(effectiveEngineDir, ctx.runtimeDir, {
     env: ctx.env,
   });
-  const activeEnginePatch =
-    patch ??
-    detectInstalledEnginePatch(effectiveEngineDir) ??
-    probe.daemonPatch ??
-    localVersions.dataVersion ??
-    localVersions.localPobVersion ??
-    undefined;
+  const detectedInstalledPatch = detectInstalledEnginePatch(effectiveEngineDir, treeLookupOptions);
+  const fallbackEnginePatch =
+    probe.daemonPatch ?? localVersions.dataVersion ?? localVersions.localPobVersion ?? undefined;
+  const activeEnginePatch = patch ?? detectedInstalledPatch ?? fallbackEnginePatch;
+  // Preserve automatic tree-overlay vs native engine data patch splitting unless the user
+  // explicitly passed --patch or local filesystem patch detection returned null.
+  const verifyOverridePatch =
+    patch ?? (detectedInstalledPatch !== null ? undefined : fallbackEnginePatch);
 
   let slugs: readonly string[] | undefined;
   if (query.length > 0) {
@@ -225,7 +236,9 @@ async function handleGroundVerify(
       : await verifyGroundFactCards(probe.runner, {
           assetsDir: effectiveAssetsDir,
           engineDir: effectiveEngineDir,
-          activeEnginePatch,
+          activeEnginePatch: verifyOverridePatch,
+          runtimeDir: ctx.runtimeDir,
+          env: ctx.env,
           slugs,
           category,
         });
@@ -359,7 +372,11 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
     });
   }
 
-  const detectedPatch = detectInstalledEnginePatch(engineDir);
+  const detectedPatch = detectInstalledEnginePatch(engineDir, {
+    assetsDir: effectiveAssetsDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
+  });
   const activeEnginePatch = patch ?? detectedPatch ?? undefined;
 
   if (hasBatchQueries) {

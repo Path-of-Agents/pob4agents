@@ -196,4 +196,60 @@ describe("@pob4agents/pob2-cli ground --verify exit codes and --strict mode", ()
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("verifies transitional 0.5.5 engine with active 1.0 tree overlay in CLI --verify --strict", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ground-overlay-cli-"));
+    try {
+      const runtimeDir = path.join(tmpDir, "rt");
+      const cacheDir = path.join(tmpDir, "cache");
+      fs.mkdirSync(runtimeDir, { recursive: true });
+      const engineDir = createLocalEngineDir(path.join(tmpDir, "eng-overlay"), 10);
+      fs.mkdirSync(path.join(engineDir, "PoE2", "Classes"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engineDir, "PoE2", "Classes", "PassiveTree.lua"),
+        "-- mock\n",
+        "utf8",
+      );
+      const env: NodeJS.ProcessEnv = {
+        POB2_NO_CHANGELOG_NOTICE: "1",
+        POB2_RUNTIME_DIR: runtimeDir,
+        POB2_CACHE_DIR: cacheDir,
+        POB2_ENGINE_DIR: engineDir,
+      };
+
+      const classesRes = await captureCli(
+        ["ground", "playable classes", "--verify", "--strict", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(classesRes.code, 0, classesRes.stdout + classesRes.stderr);
+      const classesObj = parseJsonRecord(classesRes.stdout);
+      assert.equal(classesObj.ok, true);
+      assert.equal(classesObj.activeEnginePatch, "1.0");
+      assert.equal(classesObj.verifiedCount, 1);
+      assert.equal(classesObj.needsReviewCount, 0);
+
+      const igniteRes = await captureCli(
+        ["ground", "ignite", "--verify", "--strict", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(igniteRes.code, 0, igniteRes.stdout + igniteRes.stderr);
+      const igniteObj = parseJsonRecord(igniteRes.stdout);
+      assert.equal(igniteObj.ok, true);
+      assert.equal(igniteObj.activeEnginePatch, "1.0");
+      assert.equal(igniteObj.verifiedCount, 1);
+      assert.equal(igniteObj.needsReviewCount, 0);
+
+      // Explicit --patch 1.0 override forces BaseIgniteDuration == 5 and surfaces drift
+      const forcedIgnite = await captureCli(
+        ["ground", "ignite", "--verify", "--patch", "1.0", "--limit", "1", "--json"],
+        { runtimeDir, env },
+      );
+      assert.equal(forcedIgnite.code, 1, forcedIgnite.stdout + forcedIgnite.stderr);
+      const forcedObj = parseJsonRecord(forcedIgnite.stdout);
+      assert.equal(forcedObj.ok, false);
+      assert.equal(forcedObj.needsReviewCount, 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
