@@ -14,9 +14,11 @@ import {
   readOptionalBoolean,
   readOptionalString,
 } from "@pob4agents/core";
+import type { EvalNodePathsRequest, EvalNodePathsResponse } from "@pob4agents/schema";
 import { buildEngineLaunchSpec, type EngineLaunchSpec } from "../engine_command.js";
 import { BuildStateTracker } from "./build_state.js";
 import { type EngineCaps, parseEngineCaps } from "./caps.js";
+import { callEvalNodePaths } from "./eval_node_paths.js";
 import type { EngineCall, EngineMethod, EngineMethodParams } from "./methods.js";
 import {
   type BatchCallItem,
@@ -618,5 +620,12 @@ export class BridgeClient implements BridgeTransport {
 
   async getEngineDiagnostics(): Promise<Record<string, unknown>> {
     return this.call("get_engine_diagnostics", {});
+  }
+
+  async evalNodePaths(
+    request: EvalNodePathsRequest,
+    timeoutMs = 60_000,
+  ): Promise<EvalNodePathsResponse> {
+    return callEvalNodePaths(this, request, timeoutMs);
   }
 }

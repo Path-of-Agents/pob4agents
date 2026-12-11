@@ -163,6 +163,8 @@ export const DAEMON_RPC_PARAMS = {
     maxPoints: num,
     maxClusterSize: num,
     maxWeaponSetPoints: num,
+    includeUnsafe: bool,
+    includeOccupiedSockets: bool,
     protectedNodeIds: z.array(z.number()).readonly().nullish(),
     targetNodeIds: z.array(z.number()).readonly().nullish(),
     red_text_ack: str,

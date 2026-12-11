@@ -14,6 +14,8 @@ export interface EngineCaps {
   readonly clearDerivedCache?: boolean;
   /** `get_tree_topology` exists for runtime passive tree topology discovery. */
   readonly treeTopology?: boolean;
+  /** `eval_node_paths` exists for zero-residue batch CoW passive path evaluation. */
+  readonly evalNodePaths?: boolean;
   /** The deep-audit probe handlers are loaded. */
   readonly deepAuditProbe?: boolean;
   /** `set_locale` can switch the engine's language. */
@@ -30,6 +32,7 @@ const CAP_FLAGS = [
   "directCalc",
   "clearDerivedCache",
   "treeTopology",
+  "evalNodePaths",
   "deepAuditProbe",
   "localeSwitch",
   "tree10Overlay",

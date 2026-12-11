@@ -435,6 +435,11 @@ do
 		register_handlers(npk.rpc_handlers)
 		CAPS.nodePowerKernel = true
 	end
+	local tek = load_ext("tree_eval_kernel.lua")
+	if type(tek) == "table" and type(tek.rpc_handlers) == "table" then
+		register_handlers(tek.rpc_handlers)
+		if tek.rpc_handlers.eval_node_paths then CAPS.evalNodePaths = true end
+	end
 	local ap = load_ext("agent_probes.lua")
 	if type(ap) == "table" and type(ap.rpc_handlers) == "table" then
 		register_handlers(ap.rpc_handlers)
