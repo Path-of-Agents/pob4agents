@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   type AnalyzerWorker,
-  appendRedTextGateWarningIfNeeded,
   discoverRuntimeTreeTopology,
-  ensureSlotRedTextGate,
   findNodesInRadius,
   inspectAllocatedTree,
   inspectEquippedItems,
@@ -23,20 +21,20 @@ import {
 import {
   buildTreeGraph,
   planWeaponSetAllocation,
-  pruneNodes,
   rankWheels,
-  scoreStatLinesOffline,
   steinerShortestPath,
   type WeaponSetCandidateNode,
 } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
+import { handleLivePruneMode, resolveNodePowerStat } from "./tree_prune_live.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 
 const FROM_NOTHING_KEYSTONE_RE =
   /passives\s+in\s+radius\s+of\s+([^\r\n]+?)\s+can\s+be\s+allocated/i;
 const JEWEL_RADIUS_LINE_RE = /^Radius:\s*([A-Za-z ]+)$/im;
+const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
 
 function readNumList(obj: Readonly<Record<string, unknown>>, key: string): number[] {
   const raw = obj[key];
@@ -68,8 +66,6 @@ function readRecordList(
   }
   return out;
 }
-
-const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
 
 function resolveFromNothingRadiusOuter(topology: DiscoveredTopology, rawText: string): number {
   const m = JEWEL_RADIUS_LINE_RE.exec(rawText);
@@ -185,16 +181,13 @@ export async function handleTreeOptimizeRpc(
     const allocatedIds = treeState.allocatedNodes;
     const allocSet = new Set<number>(allocatedIds);
 
+    // Live paths NEVER prefill or mix offline regex heuristics (`scoreStatLinesOffline`).
     const gainMap = new Map<number, number>();
     const pruneLossMap = new Map<number, number>();
     const nodeNameZhMap = new Map<number, string>();
-    for (const nd of baseGraphNodes) {
-      const offlineScore = scoreStatLinesOffline(nd.stats, metric);
-      gainMap.set(nd.id, offlineScore);
-      pruneLossMap.set(nd.id, offlineScore);
-    }
-    try {
-      const npRes = await worker.call("node_power", { maxDepth: 4 }, 30_000);
+    if (mode === "rank-wheels" || mode === "weapon-set") {
+      const npStat = resolveNodePowerStat(metric);
+      const npRes = await worker.call("node_power", { maxDepth: 4, stat: npStat }, 30_000);
       for (const row of readRecordList(npRes, "report")) {
         const nid = readOptionalNumber(row, "id") ?? readOptionalNumber(row, "nodeId");
         const nameZh = readNonBlankString(row, "nameZh");
@@ -202,24 +195,19 @@ export async function handleTreeOptimizeRpc(
           nodeNameZhMap.set(Math.trunc(nid), nameZh);
         }
         const val =
-          readOptionalNumber(row, "dpsPct") ??
           readOptionalNumber(row, "power") ??
+          readOptionalNumber(row, "dpsPct") ??
           readOptionalNumber(row, "deltaDps");
         if (nid === undefined || val === undefined) {
           continue;
         }
         const intId = Math.trunc(nid);
-        const isAllocated = row.allocated === true || allocSet.has(intId);
-        if (isAllocated) {
-          // PoB2 node_power reports (afterRemove - baseline) for allocated nodes,
-          // so removing a core node yields negative power (e.g. -23906) => positive metricLoss (+23906).
+        if (row.allocated === true || allocSet.has(intId)) {
           pruneLossMap.set(intId, -val);
         } else {
           gainMap.set(intId, val);
         }
       }
-    } catch {
-      // Offline stat heuristic fallback already populated.
     }
 
     const needsNameZhMerge =
@@ -255,35 +243,22 @@ export async function handleTreeOptimizeRpc(
     }
 
     if (mode === "prune") {
-      const rec = host.requireLoadedSlot(target);
-      const gate = await ensureSlotRedTextGate(rec, worker);
-      const protectedIds = new Set(readNumList(params, "protectedNodeIds"));
       const independentRootIds = await discoverIndependentJumpRoots(worker, topology, allocatedIds);
-      const candidates = pruneNodes({
+      return handleLivePruneMode({
+        host,
+        worker,
+        params,
+        target,
+        metric,
+        limit,
+        charLevel,
+        topology,
         graph,
         allocatedIds,
-        characterLevel: charLevel,
-        metricName: metric,
-        nodeMetricLoss: pruneLossMap,
-        protectedNodeIds: protectedIds,
+        allocSet,
         independentRootIds,
-        maxClusterSize: readOptionalNumber(params, "maxClusterSize") ?? 6,
-        limit,
+        pruneLossMap,
       });
-      return appendRedTextGateWarningIfNeeded(
-        rec,
-        gate,
-        readNonBlankString(params, "red_text_ack"),
-        {
-          ok: true,
-          game: GAME_ID,
-          mode,
-          topologySource: topology.source,
-          characterLevel: charLevel,
-          metric,
-          candidates,
-        },
-      );
     }
 
     if (mode === "steiner") {
@@ -296,7 +271,8 @@ export async function handleTreeOptimizeRpc(
           { exitCode: EXIT_CODES.INVALID_ARGS },
         );
       }
-      const steiner = steinerShortestPath(graph, allocatedIds, targetNodeIds);
+      const independentRootIds = await discoverIndependentJumpRoots(worker, topology, allocatedIds);
+      const steiner = steinerShortestPath(graph, allocatedIds, targetNodeIds, independentRootIds);
       return {
         ...steiner,
         game: GAME_ID,

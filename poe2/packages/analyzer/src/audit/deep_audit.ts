@@ -138,6 +138,8 @@ export interface DeepAuditResult extends VersionStampMeta {
 export interface DiagnoseOptions extends DeepAuditOptions {
   readonly includeNodePower?: boolean | undefined;
   readonly maxDepth?: number | undefined;
+  readonly nodePowerStat?: string | undefined;
+  readonly nodePowerSortBy?: "pathPower" | "power" | undefined;
   readonly full?: boolean | undefined;
 }
 
@@ -474,10 +476,32 @@ export async function diagnoseBuild(
   let nodePower: Record<string, unknown> | undefined;
   if (options.includeNodePower) {
     try {
-      const npRaw = await worker.call("node_power", { maxDepth: options.maxDepth ?? 4 }, 45_000);
-      const topNodes = readRecordArray(npRaw, "report")
-        .filter((r) => !readBooleanOr(r, "allocated", false))
-        .slice(0, 10);
+      const npParams = {
+        maxDepth: options.maxDepth ?? 4,
+        ...(options.nodePowerStat !== undefined && options.nodePowerStat.trim().length > 0
+          ? { stat: options.nodePowerStat.trim() }
+          : {}),
+      };
+      const npRaw = await worker.call("node_power", npParams, 45_000);
+      const sortBy = options.nodePowerSortBy ?? "pathPower";
+      const unallocRows = readRecordArray(npRaw, "report").filter(
+        (r) => !readBooleanOr(r, "allocated", false),
+      );
+      const sortedRows = [...unallocRows].sort((a, b) => {
+        const scoreA =
+          sortBy === "pathPower"
+            ? readFiniteNumber(a, "pathPower", readFiniteNumber(a, "power", 0))
+            : readFiniteNumber(a, "power", 0);
+        const scoreB =
+          sortBy === "pathPower"
+            ? readFiniteNumber(b, "pathPower", readFiniteNumber(b, "power", 0))
+            : readFiniteNumber(b, "power", 0);
+        if (scoreB !== scoreA) {
+          return scoreB - scoreA;
+        }
+        return readInteger(a, "id", 0) - readInteger(b, "id", 0);
+      });
+      const topNodes = sortedRows.slice(0, 10);
       const npClassName = readStringOr(npRaw, "className");
       const npLocale = resolvePoe2ClassLocale(worker.getLocale?.());
       const classNameZh =
@@ -488,13 +512,18 @@ export async function diagnoseBuild(
               npLocale,
             )
           : readStringOr(npRaw, "classNameZh").trim()) ?? "";
+      const socketSummary = readOptionalRecord(npRaw, "socketSummary");
+      const nearbySockets = readRecordArray(npRaw, "nearbySockets");
       nodePower = {
         stat: npRaw.stat,
+        sortBy,
         classId: npRaw.classId,
         className: npRaw.className,
         ...(classNameZh.length > 0 ? { classNameZh } : {}),
         weaponSet: npRaw.weaponSet,
         topNodes,
+        ...(socketSummary !== undefined ? { socketSummary } : {}),
+        ...(nearbySockets.length > 0 ? { nearbySockets } : {}),
       };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

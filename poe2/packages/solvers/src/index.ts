@@ -161,10 +161,33 @@ export {
   rankWheels,
   steinerShortestPath,
 } from "./tree/optimizers.js";
+export {
+  DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
+  type EnumeratePrunableBranchesOptions,
+  enumeratePrunableBranches,
+  MAX_PRUNE_CLUSTER_SIZE,
+} from "./tree/prune.js";
+export {
+  evaluatePoe2PruneGuardrails,
+  type PruneGuardrailThresholds,
+  type RankEvaluatedPruneInput,
+  rankEvaluatedPruneBranches,
+} from "./tree/prune_guardrails.js";
+export {
+  bfsDistancesFromSources,
+  contractGraphForSteiner,
+  reconstructPath,
+} from "./tree/steiner.js";
 export type {
+  EvaluatedPruneBranch,
   GoldRespecBreakdown,
   PassiveNodeKind,
+  PrunableBranch,
+  PrunableBranchKind,
   PruneCandidate,
+  PruneGuardrailResult,
+  PrunePriorityTier,
+  PruneProtectionReason,
   SteinerPathResult,
   TreeGraph,
   TreeNode,

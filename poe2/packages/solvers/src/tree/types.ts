@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { ResistancePolicy, StatSnapshot } from "../rebalance/types.js";
 
+export const DEFAULT_PRUNE_MAX_CLUSTER_SIZE = 14;
+export const MAX_PRUNE_CLUSTER_SIZE = 24;
+
 export type PassiveNodeKind =
   | "small"
   | "notable"
@@ -68,6 +71,52 @@ export interface PruneCandidate {
   readonly metricLoss: number;
   readonly lossPerPoint: number;
   readonly goldRespecCost: number;
+}
+
+export type PrunableBranchKind = "empty_socket" | "wheel" | "wheel_spur" | "twig" | "leaf";
+
+export interface PrunableBranch {
+  readonly key: string;
+  readonly anchorNodeId: number;
+  readonly nodeIds: readonly number[];
+  readonly pointsFreed: number;
+  readonly kind: PrunableBranchKind;
+  readonly label: string;
+  readonly labelZh?: string | undefined;
+  readonly notableNames: readonly string[];
+  readonly notableNamesZh?: readonly string[] | undefined;
+  readonly includesEmptySocketIds: readonly number[];
+  readonly includesOccupiedSocketIds: readonly number[];
+  readonly goldRespecCost: number;
+}
+
+export type PruneProtectionReason = "attr" | "defense" | "spirit" | "reservation" | "dps";
+
+export interface PruneGuardrailResult {
+  readonly safe: boolean;
+  readonly violations: readonly string[];
+  readonly protectionReasons: readonly PruneProtectionReason[];
+  readonly protectionTag?: string | undefined;
+}
+
+export type PrunePriorityTier =
+  | "empty_socket"
+  | "dead_twig"
+  | "low_roi_detour"
+  | "low_impact"
+  | "protected";
+
+export interface EvaluatedPruneBranch extends PrunableBranch {
+  readonly dpsKey: string;
+  readonly dpsDelta: number;
+  readonly dpsPct: number;
+  readonly dpsPctPerPt: number;
+  readonly ehpDelta: number;
+  readonly ehpPct: number;
+  readonly ehpPctPerPt: number;
+  readonly spiritUnreservedDelta: number;
+  readonly priorityTier: PrunePriorityTier;
+  readonly guardrails: PruneGuardrailResult;
 }
 
 export interface SteinerPathResult {
