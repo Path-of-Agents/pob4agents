@@ -338,7 +338,22 @@ export function rankEvaluatedPruneBranches(input: RankEvaluatedPruneInput): {
 
   evaluated.sort(compareBranches);
   const limit = Math.max(1, input.limit ?? 20);
-  const safe = evaluated.filter((b) => b.guardrails.safe).slice(0, limit);
+  const safeAll = evaluated.filter((b) => b.guardrails.safe);
+  const safe: EvaluatedPruneBranch[] = [];
+  const keptSafeSets: ReadonlySet<number>[] = [];
+  for (const cand of safeAll) {
+    // Suppress strictly dominated nested sub-branches whose nodes are already covered
+    // by a higher-or-equal-priority maximal safe branch (e.g. 9 nested prefixes of one spur).
+    const isDominated = keptSafeSets.some((prevSet) => cand.nodeIds.every((id) => prevSet.has(id)));
+    if (isDominated) {
+      continue;
+    }
+    safe.push(cand);
+    keptSafeSets.push(new Set(cand.nodeIds));
+    if (safe.length >= limit) {
+      break;
+    }
+  }
   const protectedList = evaluated.filter((b) => !b.guardrails.safe).slice(0, limit);
   return {
     safe,
