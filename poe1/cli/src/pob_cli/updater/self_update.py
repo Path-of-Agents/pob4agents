@@ -34,7 +34,7 @@ from .releases import asset_url, is_newer, latest_release_tag, release_platform_
 
 CHECK_FILENAME = "pob_release_check.json"
 CHECK_INTERVAL_SECONDS = 24 * 3600
-REPO_RAW = "https://raw.githubusercontent.com/exilemoulei/pob4agents/main"
+REPO_RAW = "https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main"
 
 
 def _pkg() -> Any:

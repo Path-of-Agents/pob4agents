@@ -25,6 +25,7 @@ import {
 import { isRecord, isUnknownArray } from "../types.js";
 import {
   isLuaTable,
+  type LuaValue,
   luaBoolean,
   luaNumber,
   luaString,
@@ -158,6 +159,29 @@ export function parseMiscLua(source: string): Pob2MiscData {
   );
 }
 
+function extractSkillQualityList(val: LuaValue | undefined): Pob2SkillQualityStat[] {
+  const out: Pob2SkillQualityStat[] = [];
+  if (!isLuaTable(val)) {
+    return out;
+  }
+  for (const qItem of val.array) {
+    if (!isLuaTable(qItem)) {
+      continue;
+    }
+    const stat = typeof qItem.array[0] === "string" ? qItem.array[0] : undefined;
+    const perQuality = typeof qItem.array[1] === "number" ? qItem.array[1] : undefined;
+    if (
+      stat !== undefined &&
+      stat.length > 0 &&
+      !stat.startsWith("dummy_") &&
+      perQuality !== undefined
+    ) {
+      out.push({ stat, perQuality });
+    }
+  }
+  return out;
+}
+
 export function parseSkillsLua(source: string): Map<string, Pob2SkillMetadata> {
   const rawMap = parseLuaIndexedTable(source, "skills");
   const out = new Map<string, Pob2SkillMetadata>();
@@ -182,19 +206,8 @@ export function parseSkillsLua(source: string): Map<string, Pob2SkillMetadata> {
       }
     }
 
-    const qualityStats: Pob2SkillQualityStat[] = [];
-    if (isLuaTable(e.qualityStats)) {
-      for (const qItem of e.qualityStats.array) {
-        if (!isLuaTable(qItem)) {
-          continue;
-        }
-        const stat = typeof qItem.array[0] === "string" ? qItem.array[0] : undefined;
-        const perQuality = typeof qItem.array[1] === "number" ? qItem.array[1] : undefined;
-        if (stat !== undefined && stat.length > 0 && perQuality !== undefined) {
-          qualityStats.push({ stat, perQuality });
-        }
-      }
-    }
+    const qualityStats = extractSkillQualityList(e.qualityStats);
+    const altQualityStats = extractSkillQualityList(e.altQualityStats);
 
     const parsed = parseWithSchema(
       Pob2SkillMetadataSchema,
@@ -204,6 +217,7 @@ export function parseSkillsLua(source: string): Map<string, Pob2SkillMetadata> {
         isLineage,
         gemFamily,
         qualityStats,
+        ...(altQualityStats.length > 0 ? { altQualityStats } : {}),
         ...(name !== undefined ? { name } : {}),
         ...(spiritReservationFlat !== undefined ? { spiritReservationFlat } : {}),
       },
@@ -270,12 +284,46 @@ export function enrichGemsWithSkills(
   const seenSkillIds = new Set<string>();
 
   for (const gem of gems) {
-    const skill = skills.get(gem.grantedEffectId);
-    const isLineage = gem.isLineage || (skill?.isLineage ?? false);
-    const spiritCost = gem.spiritCost ?? skill?.spiritReservationFlat;
+    // Matches `getGemGrantedEffectIds` in `@pob4agents/importers` (tools/* has zero workspace deps).
+    const effectIds = [
+      ...new Set([
+        gem.grantedEffectId,
+        ...(gem.secondaryGrantedEffectId !== undefined ? [gem.secondaryGrantedEffectId] : []),
+        ...(gem.additionalGrantedEffectIds ?? []),
+      ]),
+    ].filter((id) => id.length > 0);
+    const relatedSkills = effectIds
+      .map((id) => skills.get(id))
+      .filter((sk): sk is Pob2SkillMetadata => sk !== undefined);
+    const skill = relatedSkills[0];
+    const isLineage = gem.isLineage || relatedSkills.some((sk) => sk.isLineage);
+    const spiritCost =
+      gem.spiritCost ??
+      relatedSkills.find((sk) => sk.spiritReservationFlat !== undefined)?.spiritReservationFlat;
     const supportTier = gem.isSupport ? parseSupportRomanTier(gem.name) : undefined;
-    const qualityStats =
-      skill !== undefined && skill.qualityStats.length > 0 ? skill.qualityStats : gem.qualityStats;
+    const mergedQualityStats: Pob2SkillQualityStat[] = [];
+    const seenQ = new Set<string>();
+    const mergedAltQualityStats: Pob2SkillQualityStat[] = [];
+    const seenAltQ = new Set<string>();
+    for (const sk of relatedSkills) {
+      for (const q of sk.qualityStats) {
+        const dedupeKey = `${q.stat}:${q.perQuality}`;
+        if (!q.stat.startsWith("dummy_") && !seenQ.has(dedupeKey)) {
+          seenQ.add(dedupeKey);
+          mergedQualityStats.push(q);
+        }
+      }
+      for (const q of sk.altQualityStats ?? []) {
+        const dedupeKey = `${q.stat}:${q.perQuality}`;
+        if (!q.stat.startsWith("dummy_") && !seenAltQ.has(dedupeKey)) {
+          seenAltQ.add(dedupeKey);
+          mergedAltQualityStats.push(q);
+        }
+      }
+    }
+    const qualityStats = mergedQualityStats.length > 0 ? mergedQualityStats : gem.qualityStats;
+    const altQualityStats =
+      mergedAltQualityStats.length > 0 ? mergedAltQualityStats : gem.altQualityStats;
     const gemFamily = gem.gemFamily ?? skill?.gemFamily[0];
 
     const updated = parseWithSchema(
@@ -287,6 +335,7 @@ export function enrichGemsWithSkills(
         ...(gemFamily !== undefined ? { gemFamily } : {}),
         ...(spiritCost !== undefined ? { spiritCost } : {}),
         ...(qualityStats !== undefined ? { qualityStats } : {}),
+        ...(altQualityStats !== undefined ? { altQualityStats } : {}),
       },
       `EnrichedGem[${gem.id}]`,
     );

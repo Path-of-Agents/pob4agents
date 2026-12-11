@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { AppError, EXIT_CODES, isRecord, readOptionalString } from "@pob4agents/core";
 import {
+  POB2_DEFAULT_BRANCH,
   POB2_ENGINE_BUNDLE_NAME,
   POB2_ZH_PACK_BUNDLE_NAME,
   POBTOOLS_DATA_ONLY_PREFIXES,
@@ -254,6 +255,7 @@ export async function bootstrapEngineFromGitCode(
   }
   ensurePosixPermissions(options.engDir, options.platform);
   return makeSnapshotRecord(STATE_UPDATED, options.engDir, options.rtDir, options.env, {
+    engineRef: POB2_DEFAULT_BRANCH,
     localPobVersion: prepared.pobVersion,
     remotePobVersion: prepared.pobVersion,
     pobToolsVersion: prepared.pobToolsVersion,
@@ -398,6 +400,7 @@ export async function checkAndApplyGitCodeUpdates(
       }
       ensurePosixPermissions(options.engDir, options.platform);
       return makeSnapshotRecord(STATE_UPDATED, options.engDir, options.rtDir, options.env, {
+        engineRef: POB2_DEFAULT_BRANCH,
         localPobVersion: prepared.pobVersion,
         remotePobVersion: prepared.pobVersion,
         pobToolsVersion: prepared.pobToolsVersion,

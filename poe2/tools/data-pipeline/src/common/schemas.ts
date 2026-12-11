@@ -36,6 +36,7 @@ export const Pob2SkillMetadataSchema = z.object({
   spiritReservationFlat: z.number().int().nonnegative().optional(),
   gemFamily: z.array(z.string().min(1)),
   qualityStats: z.array(Pob2SkillQualityStatSchema),
+  altQualityStats: z.array(Pob2SkillQualityStatSchema).optional(),
 });
 export type Pob2SkillMetadata = z.infer<typeof Pob2SkillMetadataSchema>;
 

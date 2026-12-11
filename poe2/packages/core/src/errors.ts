@@ -119,7 +119,7 @@ export class AppError extends Error {
 
 // The one place pob2 names the PoE1 product: a refusal points at its install page, never at its commands.
 export const POE1_PRODUCT = "pob4agents";
-export const POE1_INSTALL_URL = "https://github.com/exilemoulei/pob4agents/tree/main/poe1";
+export const POE1_INSTALL_URL = "https://github.com/Path-of-Agents/pob4agents/tree/main/poe1";
 
 /** The refusal line for PoE1 input, in `lang` (`en`, `zh-CN`, `zh-TW`; anything else is English). */
 export function poe1Redirect(lang = "en"): string {

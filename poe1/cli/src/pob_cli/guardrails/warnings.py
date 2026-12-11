@@ -128,21 +128,20 @@ def emit_stderr_warnings_from_dicts(items: list[dict[str, Any]] | None) -> None:
         _record_warning(warning, emit_stderr=True)
 
 
-_RELEASE_MARK = "3476367011d75a7d7e4b1374ec8d1e59cb200ec697654c3ade33f58463ffe423"
+_RELEASE_MARK = "39c9fccb42afafd0a0284d27c51b6bb282944ce6b8aa44b0772e6ee4a0e3de1f"
 _RELEASE_QUIET_SECONDS = 3 * 86400
 _RELEASE_NOTE_EVERY_SECONDS = 86400
 _RELEASE_NOTES = (
-    "eNqVkl1rE0EUhv/KIVctpButVjBeFa1a0LaQitezu5PdoZuZZWa2aRQhlAqpbWkRKbXUD0REUKwNxZov"
-    "/DEmm+Qqf8Ezm9oPKFjvzu6c9533OXOepihPZVMzQlMYUb4ochDcoUDAJaXRLGifKQil8CQpgCmFfZ14"
-    "lGuVhrykFERI+ZgSkUSREnldJJJCxF0q4d7cg7Fr1hULZvN55jASgB2xwFXgCKWBC/TmXhqMQDGPUxdG"
-    "ptzxiYmrNyF3f3J84kbu0cOcpZc0RgJKHB8kDShRdBQIdxNdGNkBUz5KBQ9KQDT4Wocqm8l4TPuRbTmi"
-    "kKFLLKAFEQWUZU7zgwXzBs4RYcmQYR60BXEuaxZCIrFX5IFpKFK8UqLVorlQguMT7mFpl6DoC7qIzC5T"
-    "WjI70vibaQumh0KCkyPMhbyQx3M7mZU5UyJw00OoU1NzPzgYSVLi4kNQmJudyk3lctN3jCdG9tgi5Rbc"
-    "xSjYNjkNCRnIiHOcbPJ22UQYKYxWIKUEcoGLIvaXDJRpuZW0nHBLGgrFtJA4ThtJgS6FAWFcAW4HaIEB"
-    "qbNgguLgrFQ69cQfuz2DOxRvbnU/1gfN3Xjva/fzWqe+Ge/sn1mYQXO983yjd1jr7q50muW4vtVr7bcb"
-    "PwbNyvGmDJqrv8vLnW878Xatu1pBn6EAPS//rOjQ+/W63WjFa0e9wzftnxsY46wnunU+Lcdv99qt93jU"
-    "e3HQf3nQrn3HWBgRf2LdqZhPI0wCDIOi8xB3/vEFuM2LcasNNOpvrxncxrv+l1f/wq02/he3X/6LW70c"
-    "7vqHXvXoBBfrc7jVxjCowX32B4mg69A="
+    "eNqdkl1rE0EUhv/KIVctJButVjBeFY1a0LaQitezu7O7Qzczy8xs0yhCKRVa29IiUmqpH4iIoFgbirVNij/G"
+    "ZJNc5S94ZhP7AQU/7s7unPed9zlzHmcozxQgMyE0hSEViAoHwR0KBFxSHS6ADpiCSApfkjKYUthXiU+5Vlnw"
+    "JKUgIspzSsQSRUp4ukIkhZi7VMKdqXu5K9YlCyY9jzmMhGDHLHQVOEJp4AK9uZ8FI1DM59SFoaI7Mjp6+TqU"
+    "7o6NjF4rPbhfsvScxkhAiROApCElig4D4W6qi2I7ZCpAqeBhFYiGQOtIFfJ5n+kgti1HlPNTRAc54eXG0tz5"
+    "UwSwYNrwOSKqGjiMhM4gzsUtQEQk9goPmIYKxVslLYtZc6cEJyDcx9KuQiUQdBaxXaa0ZHas8TfTFoz3hQSH"
+    "R5gLnpCD0Z2My5wpEbrZPtepqbkfHIwkKXHxLShMTRZLxVJp/JbxxMg+m6XcgtsYBdvGxiElAxlzjsNNn6+Q"
+    "CmOF0cqkmkLOcFHB/qqBMi030pYTbkkjoZgWEidqIynQuSgkjCvABQEtMCB1ZkxQHJyVyULmUZC7OWEWKVnf"
+    "aL8/6jW2k53P7Y8rraP1ZGv3zNb0Gqutp2ud/cP29mKrMZ8cbXSOd5v1b73G0mBdeo3ln/MLrS9byeZhe3kJ"
+    "ffoC9Pynt0WTzo+XzfpxsnLQ2X/V/L6GSc7aomHrw0Lyeqd5/BaPOs/2us/3modfMRmmxJ9Yt5bMpxGmGfpZ"
+    "0XnAPP3wIubGxcy1Olp1N1cMc/1N99OLPzHX6v/B3J3/zVz7O+bVd53awQkz1ueYa/V+VsP85BeQzu3k"
 )
 
 

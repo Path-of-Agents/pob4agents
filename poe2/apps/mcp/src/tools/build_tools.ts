@@ -55,7 +55,7 @@ const IMPORT_BUILD_SCHEMA = z
       .string()
       .min(1)
       .describe(
-        "PoE2 share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links).",
+        "PoE2 share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/Solved Exile/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links).",
       ),
   })
   .strict();
@@ -138,7 +138,7 @@ function registerImportBuildTool(server: McpServer, ctx: McpToolContext): void {
     {
       title: "Import PoE2 1.0 Build",
       description:
-        "Import a PoE2 build (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack) from a share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links), run post-load calibration, and return a tenant-isolated build_id. Report only returned tool truth; never guess unseen mods, passives, or stats—follow with poe2_diagnose_build and poe2_inspect_build.",
+        "Import a PoE2 build (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack) from a share code, <PathOfBuilding2> XML, or public URL (pobb.in/poe2db.tw/poe.ninja/Solved Exile/WeGame, including language-prefixed poe2db.tw/<lang>/pob/<id> links), run post-load calibration, and return a tenant-isolated build_id. Report only returned tool truth; never guess unseen mods, passives, or stats—follow with poe2_diagnose_build and poe2_inspect_build.",
       inputSchema: wrapGeminiCompatibleInputSchema(IMPORT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: false,
@@ -284,6 +284,7 @@ function registerDiagnoseBuildTool(server: McpServer, ctx: McpToolContext): void
                   chaosFloor: chaos_floor,
                   includeNodePower: node_power,
                   engineDir: config.engineDir,
+                  assetsDir: config.assetsDir,
                 });
                 const probeDegraded = diag.audit.warnings.some((w) =>
                   w.startsWith(RED_TEXT_PROBE_DEGRADED_PREFIX),
@@ -338,7 +339,7 @@ function registerInspectBuildTool(server: McpServer, ctx: McpToolContext): void 
     {
       title: "Inspect PoE2 1.0 Build",
       description:
-        "Inspect a specific view of a cached PoE2 build (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack): summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails distinguishing inherentQualityStats vs externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
+        "Inspect a specific view of a cached PoE2 build (1.0 rules with 0.5.5 runtime engine compatibility until TreeData/1_0 unpack): summary, items (with itemSets/activeItemSetId), skills (with activeSkillDetails strictly distinguishing inherentQualityStats, Gemling Advanced Thaumaturgy gemlingAltQualityStats where active=true is required, totalAtGemQuality vs totalAtEffectiveQuality when effectiveQuality differs, and externalQualitySources, plus skillSets), tree (with verbatim ascendancyNotables, keystones, and specs), config, notes, sets (all 4 Item/Skill/Tree/Config set lists), uniques (requires slot), or item_ablate (requires slot). Never fabricate unseen ascendancy, keystone, skill quality, or unique text.",
       inputSchema: wrapGeminiCompatibleInputSchema(INSPECT_BUILD_SCHEMA),
       annotations: {
         readOnlyHint: true,

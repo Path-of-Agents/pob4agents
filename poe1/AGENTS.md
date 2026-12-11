@@ -22,10 +22,10 @@ python poe1/cli/scripts/update_bench_costs.py          # regenerate data/bench_c
 python poe1/cli/scripts/update_map_mods.py --apt-dir <dir>    # regenerate data/map_mods_3_30.json from MIT awakened-poe-trade data
 python poe1/cli/scripts/update_apt_data.py --apt-dir <dir>    # regenerate data/apt_*.json.gz from an awakened-poe-trade checkout (offline)
 python poe1/cli/scripts/update_timeless_meta.py ...    # regenerate data/timeless_meta_3_30.lua.gz from GGG datc64 exports and PoB tree data
-gh workflow run engine.yml -R exilemoulei/pob4agents   # the real-engine gate on Windows, macOS and Linux
+gh workflow run engine.yml -R Path-of-Agents/pob4agents   # the real-engine gate on Windows, macOS and Linux
 ```
 
-Releases are cut by bumping `__version__` in `cli/src/pob_cli/__init__.py` and pushing a `v*` tag; `release.yml` gates on `engine.yml`, builds, writes notes from the commits under `poe1/` and its installers since the previous `v*` tag (`release_tools.py notes --since`), signs in the `release` environment (which holds `RELEASE_SIGNING_KEY`, limited to `v*` tags; the architecture guide lists the owner's setup), verifies a draft and publishes. `gh workflow run release.yml -R exilemoulei/pob4agents` on a branch is a dry run that uploads nothing. Tag only when a release is asked for.
+Releases are cut by bumping `__version__` in `cli/src/pob_cli/__init__.py` and pushing a `v*` tag; `release.yml` gates on `engine.yml`, builds, writes notes from the commits under `poe1/` and its installers since the previous `v*` tag (`release_tools.py notes --since`), signs in the `release` environment (which holds `RELEASE_SIGNING_KEY`, limited to `v*` tags; the architecture guide lists the owner's setup), verifies a draft and publishes. `gh workflow run release.yml -R Path-of-Agents/pob4agents` on a branch is a dry run that uploads nothing. Tag only when a release is asked for.
 
 ## Layout
 

@@ -429,6 +429,16 @@ local function handle_deep_audit_probe(_params)
 		},
 		crossbow = crossbow,
 		resists = resists,
+		enemyEleResists = (function()
+			local ok_er, er = pcall(require, "enemy_resist_probe")
+			if ok_er and type(er) == "table" and type(er.scan_enemy_ele_resists) == "function" then
+				local ok_scan, scan_res = pcall(er.scan_enemy_ele_resists, build, env, output)
+				if ok_scan and type(scan_res) == "table" then
+					return scan_res
+				end
+			end
+			return nil
+		end)(),
 		spirit = (function()
 			local ok_sp, df = pcall(require, "dehydration_and_fixup")
 			local bd = (ok_sp and type(df) == "table" and type(df.collect_spirit_breakdown) == "function")

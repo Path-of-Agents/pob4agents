@@ -3,13 +3,13 @@
 .SYNOPSIS
     One-click installer/updater for pob4agents2 (standalone Windows x64 Node SEA `pob2.exe` for Path of Exile 2).
 .EXAMPLE
-    irm https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1 | iex
+    irm https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1 | iex
 .EXAMPLE
     $env:POB2_PROXY = "http://127.0.0.1:7890"
-    irm https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1 | iex
+    irm https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1 | iex
 .EXAMPLE
     $env:POB2_GITHUB_MIRROR = "https://gh-proxy.com"
-    irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.ps1" | iex
+    irm "$env:POB2_GITHUB_MIRROR/https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1" | iex
 .EXAMPLE
     $env:POB2_SOURCE = "gitcode"
     irm https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.ps1 | iex
@@ -29,7 +29,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Repo = "exilemoulei/pob4agents"
+$Repo = "Path-of-Agents/pob4agents"
 function Resolve-ReleaseSource([string]$RawSource) {
     if (-not $RawSource) { return "github" }
     $cleaned = $RawSource.Trim().ToLowerInvariant()

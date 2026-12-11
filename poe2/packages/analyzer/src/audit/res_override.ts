@@ -57,6 +57,8 @@ export async function collectEquippedItemRecords(
           rawText = "";
         }
       }
+      const nameZh =
+        readStringOr(meta, "nameZh").trim() || readStringOr(meta, "itemNameZh").trim() || undefined;
       equipped.push({
         slotName,
         itemName:
@@ -65,6 +67,7 @@ export async function collectEquippedItemRecords(
           readStringOr(meta, "baseName") ||
           `Item #${selId}`,
         baseName: readStringOr(meta, "baseName"),
+        ...(nameZh !== undefined ? { nameZh } : {}),
         rarity: readStringOr(meta, "rarity"),
         type: readStringOr(meta, "type"),
         rawText,

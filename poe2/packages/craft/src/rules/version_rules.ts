@@ -120,10 +120,18 @@ const RIB_PREFIXES: readonly string[] = [
   "Foci",
 ];
 
+const JEWEL_BONE_SLUGS: ReadonlySet<string> = new Set(["Ruby", "Emerald", "Sapphire", "Diamond"]);
+
 /** Single source of truth for Abyssal Bone family mapping across MDP and SSP v2 solvers. */
 export function boneFamilyForSlug(slug: string): string | null {
   if (slug === "Amulets" || slug === "Rings" || slug === "Belts") {
     return "Collarbone";
+  }
+  if (JEWEL_BONE_SLUGS.has(slug)) {
+    return "Cranium";
+  }
+  if (slug.startsWith("Waystones")) {
+    return "Vertebrae";
   }
   for (const pref of RIB_PREFIXES) {
     if (slug.startsWith(pref)) {
@@ -398,6 +406,12 @@ export function selectBoneTierForIlvl(
   boneFamily: string,
   rules: CraftVersionRules = CRAFT_VERSION_RULES,
 ): { readonly name: string; readonly minModLevelFloor: number } {
+  if (boneFamily === "Cranium" || boneFamily === "Vertebrae") {
+    return {
+      name: `Preserved ${boneFamily}`,
+      minModLevelFloor: rules.currencyMinModLevelFloors.bone.preserved,
+    };
+  }
   const ancientFloor = rules.currencyMinModLevelFloors.bone.ancient;
   if (ilvl >= ancientFloor) {
     return { name: `Ancient ${boneFamily}`, minModLevelFloor: ancientFloor };

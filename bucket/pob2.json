@@ -1,12 +1,12 @@
 {
-    "version": "0.1.10",
+    "version": "0.1.15",
     "description": "Path of Building (PoE2) headless daemon, craft solver, and high-SNR CLI for AI agents",
-    "homepage": "https://github.com/exilemoulei/pob4agents",
+    "homepage": "https://github.com/Path-of-Agents/pob4agents",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/exilemoulei/pob4agents/releases/download/poe2-v0.1.10/pob4agents2-0.1.10-windows-x64.zip",
-            "hash": "be2c5ccf9fa6415dfb9a3456c8ca64a80358fe703ead2173d242b1870c111d4e"
+            "url": "https://github.com/Path-of-Agents/pob4agents/releases/download/poe2-v0.1.15/pob4agents2-0.1.15-windows-x64.zip",
+            "hash": "c9c0295a8424967caa312dfae75da44efa98560011f0d8882a5ef20c5b293741"
         }
     },
     "bin": "pob2.exe",
@@ -17,13 +17,13 @@
         "Runtime state and managed engine live in %LOCALAPPDATA%\\pob4agents2 (override with POB2_RUNTIME_DIR)."
     ],
     "checkver": {
-        "url": "https://raw.githubusercontent.com/exilemoulei/pob4agents/main/bucket/pob2.json",
+        "url": "https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/bucket/pob2.json",
         "jsonpath": "$.version"
     },
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/exilemoulei/pob4agents/releases/download/poe2-v$version/pob4agents2-$version-windows-x64.zip"
+                "url": "https://github.com/Path-of-Agents/pob4agents/releases/download/poe2-v$version/pob4agents2-$version-windows-x64.zip"
             }
         },
         "hash": {

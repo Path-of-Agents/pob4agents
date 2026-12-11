@@ -260,6 +260,7 @@ export interface FinalizeRedTextOptions {
   readonly configOptions?: readonly NativeConfigOptionMeta[] | undefined;
   readonly configSections?: readonly Readonly<Record<string, unknown>>[] | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly lang?: string | undefined;
 }
 
 export function finalizeRedTextAudit(
@@ -331,7 +332,7 @@ export function finalizeRedTextAudit(
     impactful,
     ...(options.allRed === true ? { lowRelevance } : {}),
     gate,
-    confirmPrompts: buildConfirmPrompts(coreSuspects),
+    confirmPrompts: buildConfirmPrompts(coreSuspects, options.lang),
     guardrailNotice: RED_TEXT_GUARDRAIL_NOTICE,
   };
 }

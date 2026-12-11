@@ -19,14 +19,14 @@ from pob_cli.updater import changelog
 REPO = Path(__file__).resolve().parents[3]
 
 EXPECTED_WELCOME_ZH = """本插件由b站@流放降临-某雷 维护，永久免费开源，喜欢的话来点个star或者关注吧！
-项目地址：https://github.com/exilemoulei/pob4agents
+项目地址：https://github.com/Path-of-Agents/pob4agents
 这个插件能让你一句话：分析流放之路的角色链接/生成所有装备购买链接/估算角色造价，甚至还能帮你找永恒珠宝！
 它会强制要求AI用PoB里可以验证的真实数据说话，让它不能胡编乱造
 插件目前还不太完善，记得两件事：聊多了就开个新窗口，最好不要超过6轮对话，以及多给它一些补充信息，比如你玩的是什么bd/抄的谁的作业/有什么特殊机制，会很有帮助！
 还有更多强大功能等待你解锁，可以多问问它！"""
 
 EXPECTED_WELCOME_EN = """pob4agents is maintained by @moulei (https://www.youtube.com/@moulei) and is permanently free and open-source — if you find it helpful, please drop a Star or subscribe!
-GitHub: https://github.com/exilemoulei/pob4agents
+GitHub: https://github.com/Path-of-Agents/pob4agents
 With one prompt, it can analyze Path of Exile character/PoB links, generate trade shopping links for your gear, estimate build cost, and even hunt Timeless Jewels for you!
 It forces AI to back every claim with verifiable Path of Building calculations instead of making numbers up.
 It's still evolving, so remember two things: start a fresh chat window before going past ~6 turns, and share extra context (what build you're playing, whose guide/PoB you're following, and any special mechanics) — it helps a ton!

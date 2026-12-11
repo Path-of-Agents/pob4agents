@@ -347,10 +347,163 @@ local function handle_compute_grad_build(params)
 	}
 end
 
+local function gem_matches_identity(gem_out, gem_raw)
+	local gd = gem_raw.gemData
+	local ge = gem_raw.grantedEffect or (gd and gd.grantedEffect)
+	local raw_gem_id = gem_raw.gemId or (gd and gd.id)
+	if type(gem_out.gemId) == "string" and gem_out.gemId ~= "" and type(raw_gem_id) == "string" and raw_gem_id ~= "" then
+		return gem_out.gemId == raw_gem_id
+	end
+	if type(gem_out.skillId) == "string" and gem_out.skillId ~= "" and type(gem_raw.skillId) == "string" and gem_raw.skillId ~= "" then
+		return gem_out.skillId == gem_raw.skillId
+	end
+	if type(gem_out.nameSpec) == "string" and gem_out.nameSpec ~= "" and type(gem_raw.nameSpec) == "string" and gem_raw.nameSpec ~= "" then
+		return gem_out.nameSpec == gem_raw.nameSpec
+	end
+	local raw_name = (ge and ge.name) or (gd and gd.name) or gem_raw.nameSpec
+	if type(gem_out.name) == "string" and gem_out.name ~= "" and type(raw_name) == "string" and raw_name ~= "" then
+		return gem_out.name == raw_name
+	end
+	return false
+end
+
+local function find_matching_raw_gem(gem_out, raw_list, ji_key)
+	local direct = raw_list[ji_key]
+	if type(direct) == "table" and gem_matches_identity(gem_out, direct) then
+		return direct
+	end
+	local matched, match_count = nil, 0
+	for _, cand in ipairs(raw_list) do
+		if type(cand) == "table" and gem_matches_identity(gem_out, cand) then
+			matched = cand
+			match_count = match_count + 1
+			if match_count > 1 then return nil end
+		end
+	end
+	return match_count == 1 and matched or nil
+end
+
+local function resolve_statset_meta(ge, src_inst, active_effect)
+	if type(ge) ~= "table" or type(ge.statSets) ~= "table" or #ge.statSets < 1 then
+		return nil
+	end
+	local count = #ge.statSets
+	local raw_idx = nil
+	if type(src_inst) == "table" and type(src_inst.statSet) == "table" then
+		raw_idx = tonumber(src_inst.statSet[ge.id]) or tonumber(src_inst.statSet.index)
+	end
+	if (raw_idx == nil or raw_idx < 1 or raw_idx > count)
+		and type(active_effect) == "table" and type(active_effect.statSet) == "table" then
+		raw_idx = tonumber(active_effect.statSet.index)
+	end
+	local idx = (raw_idx ~= nil and raw_idx >= 1 and raw_idx <= count) and math.floor(raw_idx) or 1
+	local active_ss = ge.statSets[idx]
+	local label = (type(active_ss) == "table" and type(active_ss.label) == "string" and active_ss.label ~= "")
+		and active_ss.label
+		or nil
+	local meta = { index = idx, label = label, count = count }
+	if count > 1 then
+		local avail = {}
+		for si = 1, count do
+			local ss = ge.statSets[si]
+			local sl = (type(ss) == "table" and type(ss.label) == "string" and ss.label ~= "")
+				and ss.label
+				or ("StatSet #" .. tostring(si))
+			avail[#avail + 1] = { index = si, label = sl }
+		end
+		meta.available = avail
+	end
+	return meta
+end
+
+local function attach_statset_fields(target, meta)
+	if type(target) ~= "table" or type(meta) ~= "table" then
+		return
+	end
+	if type(meta.count) == "number" and meta.count > 1 then
+		target.statSetIndex = meta.index
+		if type(meta.label) == "string" and meta.label ~= "" then
+			target.statSetLabel = meta.label
+		end
+		target.statSetCount = meta.count
+		target.availableStatSets = meta.available
+	end
+end
+
+local function handle_list_skills(params, bridge_dispatcher)
+	local out = bridge_dispatcher("list_skills", params)
+	if type(out) ~= "table" then return out end
+	local ok_b, build = pcall(get_build, { rebuild = false, optional = true })
+	if not ok_b or type(build) ~= "table" then return out end
+	local main_env = build.calcsTab and build.calcsTab.mainEnv
+	local use_alt = nil
+	if type(main_env) == "table" then
+		if type(main_env.useAltGemQualityStats) == "boolean" then
+			use_alt = main_env.useAltGemQualityStats
+		else
+			local db = main_env.modDB or (main_env.player and main_env.player.modDB)
+			if type(db) == "table" and type(db.Flag) == "function" then
+				local ok_f, flag_val = pcall(db.Flag, db, nil, "GemlingQuality")
+				if ok_f then use_alt = (flag_val == true) end
+			end
+		end
+	end
+	if type(use_alt) == "boolean" then
+		out.useAltGemQualityStats = use_alt
+	end
+	local main_sg = build.mainSocketGroup or 1
+	local sock_groups = build.skillsTab and build.skillsTab.socketGroupList
+	if type(out.groups) == "table" and type(sock_groups) == "table" then
+		for gi, grp_out in ipairs(out.groups) do
+			local gi_key = type(grp_out) == "table" and (tonumber(grp_out.index) or gi) or gi
+			local grp_raw = sock_groups[gi_key]
+			local gems_out = type(grp_out) == "table" and (grp_out.gems or grp_out.gemList) or nil
+			local main_ae = nil
+			if type(grp_raw) == "table" and type(grp_raw.displaySkillList) == "table" then
+				local main_as = grp_raw.displaySkillList[grp_raw.mainActiveSkill or 1]
+				main_ae = type(main_as) == "table" and main_as.activeEffect or nil
+				if type(main_ae) == "table" then
+					local grp_meta = resolve_statset_meta(main_ae.grantedEffect, main_ae.srcInstance, main_ae)
+					if grp_meta then
+						attach_statset_fields(grp_out, grp_meta)
+					end
+				end
+			end
+			if type(gems_out) == "table" and type(grp_raw) == "table" and type(grp_raw.gemList) == "table"
+				and (gi_key == main_sg or (grp_raw.enabled and grp_raw.slotEnabled ~= false)) then
+				for ji, gem_out in ipairs(gems_out) do
+					if type(gem_out) == "table" then
+						local ji_key = tonumber(gem_out.index) or ji
+						local gem_raw = find_matching_raw_gem(gem_out, grp_raw.gemList, ji_key)
+						if type(gem_raw) == "table" and gem_raw.enabled then
+							local eff_q = gem_raw.displayEffect and gem_raw.displayEffect.quality
+							if type(eff_q) == "number" and eff_q == eff_q and eff_q >= 0 then
+								gem_out.effectiveQuality = math.floor(eff_q)
+							end
+							local matched_ae = (type(main_ae) == "table" and main_ae.srcInstance == gem_raw) and main_ae or nil
+							local ge = (type(matched_ae) == "table" and matched_ae.grantedEffect)
+								or gem_raw.grantedEffect
+								or (gem_raw.gemData and gem_raw.gemData.grantedEffect)
+							if type(ge) == "table" and not ge.support then
+								local gem_meta = resolve_statset_meta(ge, gem_raw, matched_ae)
+								if gem_meta then
+									attach_statset_fields(gem_out, gem_meta)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
 M.rpc_handlers = {
 	agent_probe_build = handle_agent_probe_build,
 	eval_scenario_envelope = handle_eval_scenario_envelope,
 	compute_grad_build = handle_compute_grad_build,
+	list_skills = handle_list_skills,
 }
 
 return M

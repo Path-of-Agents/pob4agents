@@ -81,33 +81,6 @@ const ASCENDANCY_QOL_DEMOTE_PATTERNS: readonly RegExp[] = [
   /\b(?:collected\s+from\s+\d+%\s+further\s+away|pickup\s+range|collection\s+range)\b/i,
 ];
 
-export interface ExtraUnsimulatedSkillRule {
-  readonly match: string;
-  readonly label: string;
-  readonly reason: string;
-}
-
-export const EXTRA_UNSIMULATED_SKILL_RULES: readonly ExtraUnsimulatedSkillRule[] = [
-  {
-    match: "verglas",
-    label: "Verglas",
-    reason:
-      "PoB2 does not simulate Verglas (雨淞) extra Cold damage buff (1% Gain as Extra Cold per 2,000 Ice Crystal life destroyed for 6s); triggered reliably in combat by self/warcry crystal shatters — do not drop due to 0% PoB panel delta.",
-  },
-  {
-    match: "verisium manifestations",
-    label: "Verisium Manifestations",
-    reason:
-      "PoB2 does not simulate Verisium Manifestations (维金化形) temporary minion attack cadence or Runic Ward spending.",
-  },
-  {
-    match: "glacial bolt",
-    label: "Glacial Bolt",
-    reason:
-      "PoB2 models single Ice Crystal explosion DPS only (multi-crystal overlap is not multiplied, while Ahn's Citadel/Kaom's Madness penalties are already deducted); act_str.lua also applies -80% Less damage (ice_crystals_damage_+%_final_for_first_500_ms_when_not_killed_by_self = -80) when non-self sources shatter fresh crystals within 500ms.",
-  },
-];
-
 export function isNonCoreAscendancyQolLine(line: string): boolean {
   const trimmed = line.trim();
   if (DPS_RE.test(trimmed) || EHP_RE.test(trimmed)) {
@@ -423,7 +396,12 @@ export function classifyAffectedDimensions(
   for (const extraDim of classifyPatch10ExtraDimensions(line)) {
     dimSet.add(extraDim);
   }
-  if (dimSet.size === 0 || isCoreMechanicLine(line) || kind === "unsimulated_mechanic") {
+  if (
+    dimSet.size === 0 ||
+    isCoreMechanicLine(line) ||
+    kind === "unsimulated_mechanic" ||
+    kind === "cookbook_gate"
+  ) {
     dimSet.add("mechanics");
   }
   const dims: RedTextAffectedDimension[] = [];
@@ -436,7 +414,7 @@ export function classifyAffectedDimensions(
 }
 
 export function classifyDirectionHint(line: string, kind: RedTextModKind): RedTextDirectionHint {
-  if (kind === "invalid_custom_mod") {
+  if (kind === "invalid_custom_mod" || kind === "cookbook_gate") {
     return "uncertain";
   }
   if (kind === "untranslated_item" || kind === "unsimulated_mechanic") {
@@ -501,6 +479,9 @@ export function describeImpactSummary(
       : direction === "likely_overstated"
         ? "面板可能偏高（未计入负面代价）"
         : "面板偏差方向取决于实战条件";
+  if (kind === "cookbook_gate") {
+    return `命中已核验 Cookbook 硬确认机制（涉及${dimText}），优化前请先向玩家确认实战触发条件。`;
+  }
   if (kind === "unsimulated_mechanic") {
     return `该${sourceKind === "skill_loop" ? "技能循环" : "局部魔偶 Bonded 机制"}未被 PoB2 原生模拟，影响${dimText}，${dirText}。`;
   }
@@ -524,6 +505,9 @@ export function makeRedTextEntry(opts: {
   readonly demotedFromCore?: boolean;
   readonly directionHintOverride?: RedTextDirectionHint;
   readonly impactSummaryOverride?: string;
+  readonly cookbookSlug?: string | undefined;
+  readonly gateQuestion?: string | undefined;
+  readonly gateQuestionZh?: string | undefined;
 }): RedTextModEntry {
   const suspectedStats =
     opts.kind === "untranslated_item"
@@ -570,6 +554,15 @@ export function makeRedTextEntry(opts: {
     affectedDimensions,
     directionHint,
     impactSummary,
+    ...(opts.cookbookSlug !== undefined && opts.cookbookSlug.trim().length > 0
+      ? { cookbookSlug: opts.cookbookSlug.trim() }
+      : {}),
+    ...(opts.gateQuestion !== undefined && opts.gateQuestion.trim().length > 0
+      ? { gateQuestion: opts.gateQuestion.trim() }
+      : {}),
+    ...(opts.gateQuestionZh !== undefined && opts.gateQuestionZh.trim().length > 0
+      ? { gateQuestionZh: opts.gateQuestionZh.trim() }
+      : {}),
   };
 }
 
@@ -581,9 +574,11 @@ export function buildRedTextSummaryFinding(
   if (coreCount === 0 && impactfulCount === 0) {
     return null;
   }
+  const isUnsimulatedKind = (kind: RedTextModKind): boolean =>
+    kind === "unsimulated_mechanic" || kind === "cookbook_gate";
   const hasUnsimulated =
-    unsupportedMods.coreSuspects.some((e) => e.kind === "unsimulated_mechanic") ||
-    unsupportedMods.impactful.some((e) => e.kind === "unsimulated_mechanic");
+    unsupportedMods.coreSuspects.some((e) => isUnsimulatedKind(e.kind)) ||
+    unsupportedMods.impactful.some((e) => isUnsimulatedKind(e.kind));
   const gatePart =
     unsupportedMods.gate.gateKey !== null ? `, gateKey=${unsupportedMods.gate.gateKey}` : "";
   return {
@@ -601,16 +596,32 @@ export function buildRedTextSummaryFinding(
   };
 }
 
-export function buildConfirmPrompts(coreSuspects: readonly RedTextModEntry[]): readonly string[] {
+export function buildConfirmPrompts(
+  coreSuspects: readonly RedTextModEntry[],
+  lang?: string | undefined,
+): readonly string[] {
   if (coreSuspects.length === 0) {
     return [];
   }
-  const labels = coreSuspects.map((entry) => {
-    const displayName = entry.sourceNameZh?.trim() || entry.sourceName;
-    return entry.slot ? `${entry.slot}（${displayName}）` : displayName;
-  });
-  return [
-    `请确认 ${labels.join("、")} 的红字/未模拟机制在实战中如何触发，以及哪些槽位或关键天赋在优化时必须锁死保护。`,
-    "确认触发条件与保护范围后，是否继续按约束执行优化、换装或市集推荐？",
-  ];
+  const preferEn = lang?.trim().toLowerCase().startsWith("en") === true;
+  const prompts: string[] = [];
+  const nonCookbookLabels: string[] = [];
+  for (const entry of coreSuspects) {
+    const q = preferEn
+      ? (entry.gateQuestion ?? entry.gateQuestionZh)
+      : (entry.gateQuestionZh ?? entry.gateQuestion);
+    if (q !== undefined && q.trim().length > 0) {
+      prompts.push(q.trim());
+    } else {
+      const displayName = entry.sourceNameZh?.trim() || entry.sourceName;
+      nonCookbookLabels.push(entry.slot ? `${entry.slot}（${displayName}）` : displayName);
+    }
+  }
+  if (nonCookbookLabels.length > 0) {
+    prompts.push(
+      `请确认 ${nonCookbookLabels.join("、")} 的红字/未模拟机制在实战中如何触发，以及哪些槽位或关键天赋在优化时必须锁死保护。`,
+    );
+  }
+  prompts.push("确认触发条件与保护范围后，是否继续按约束执行优化、换装或市集推荐？");
+  return prompts;
 }

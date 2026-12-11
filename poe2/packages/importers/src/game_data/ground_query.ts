@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { performance } from "node:perf_hooks";
-import { type FactCard, queryFactCards } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  type FactCard,
+  type GroundCookbookMatch,
+  queryCookbookEntries,
+  queryFactCards,
+} from "@pob4agents/core";
 import type { HallucinationWarning } from "@pob4agents/schema";
 import {
   type Ground10RiskMeta,
@@ -17,6 +24,10 @@ export {
   verifyGroundFactCards,
 } from "./ground_verify.js";
 
+export const MAX_GROUND_BATCH_QUERIES = 10 as const;
+const DEFAULT_GROUND_BATCH_MAX_CARDS = 30 as const;
+const DEFAULT_GROUND_BATCH_MAX_COOKBOOK = 20 as const;
+
 export interface EnrichedFactCard extends FactCard {
   readonly risk10: Ground10RiskMeta | null;
   readonly reviewBadge?: "[待复核]" | undefined;
@@ -26,7 +37,7 @@ export interface GroundLookupOptions extends GameDataStoreOptions {
   readonly category?: string | null | undefined;
   readonly limit?: number | undefined;
   readonly patch?: string | undefined;
-  readonly activeEnginePatch?: string | undefined;
+  readonly activeEnginePatch?: string | null | undefined;
   readonly riskHook?: GroundRiskOverrideHook | undefined;
   readonly store?: GameDataStore | undefined;
 }
@@ -41,7 +52,175 @@ export interface GroundLookupResult {
   readonly elapsedMs: number;
   readonly count: number;
   readonly cards: readonly EnrichedFactCard[];
+  readonly cookbookCount: number;
+  readonly cookbookEntries: readonly GroundCookbookMatch[];
   readonly warnings: readonly HallucinationWarning[];
+}
+
+export interface GroundBatchLookupOptions extends GroundLookupOptions {
+  readonly maxTotalCards?: number | undefined;
+  readonly maxTotalCookbookEntries?: number | undefined;
+}
+
+export interface GroundBatchQueryItemStatus {
+  readonly query: string;
+  readonly normalizedQuery: string;
+  readonly hit: boolean;
+  readonly cardCount: number;
+  readonly cookbookCount: number;
+  readonly cardSlugs: readonly string[];
+  readonly cookbookSlugs: readonly string[];
+  readonly omittedCardCount?: number | undefined;
+  readonly omittedCookbookCount?: number | undefined;
+  readonly warningRuleIds: readonly string[];
+}
+
+export interface GroundBatchLookupResult {
+  readonly ok: true;
+  readonly game: "poe2";
+  readonly batch: true;
+  readonly patch: string;
+  readonly activeEnginePatch: string | null;
+  readonly queries: readonly string[];
+  readonly inputQueryCount: number;
+  readonly queryCount: number;
+  readonly hitQueryCount: number;
+  readonly missQueryCount: number;
+  readonly missedQueries: readonly string[];
+  readonly limitPerQuery: number;
+  readonly results: readonly GroundBatchQueryItemStatus[];
+  readonly elapsedMs: number;
+  readonly count: number;
+  readonly totalUniqueCards: number;
+  readonly cards: readonly EnrichedFactCard[];
+  readonly cookbookCount: number;
+  readonly totalUniqueCookbookEntries: number;
+  readonly cookbookEntries: readonly GroundCookbookMatch[];
+  readonly truncated: boolean;
+  readonly warnings: readonly HallucinationWarning[];
+}
+
+function normalizeBatchDedupeKey(trimmed: string): string {
+  return trimmed.replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Validate and normalize a batch of `ground` queries:
+ * rejects empty arrays, blank entries, and inputs exceeding `MAX_GROUND_BATCH_QUERIES`,
+ * then deduplicates trimmed queries while preserving first-seen order.
+ */
+export function normalizeGroundBatchQueries(rawQueries: readonly string[]): readonly string[] {
+  if (rawQueries.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Batch ground requires between 1 and ${MAX_GROUND_BATCH_QUERIES} non-empty queries.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (rawQueries.length > MAX_GROUND_BATCH_QUERIES) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Batch ground accepts at most ${MAX_GROUND_BATCH_QUERIES} queries per call (got ${rawQueries.length}).`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: `Split queries into batches of at most ${MAX_GROUND_BATCH_QUERIES} terms.`,
+      },
+    );
+  }
+
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (let i = 0; i < rawQueries.length; i += 1) {
+    const raw = rawQueries[i];
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (trimmed.length === 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Batch ground query at index ${i} must be a non-empty string.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const key = normalizeBatchDedupeKey(trimmed);
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push(trimmed);
+    }
+  }
+  return normalized;
+}
+
+function selectUniqueBoundedItems<T>(
+  lists: readonly (readonly T[])[],
+  getKey: (item: T) => string,
+  maxTotal: number,
+): { readonly items: readonly T[]; readonly totalUnique: number; readonly truncated: boolean } {
+  // Emit unique items in round-robin rank order (rank 0 across all queries first, then rank 1...)
+  // so every hitting query keeps its primary match ahead of secondary matches under any cap/trim.
+  const seenAll = new Set<string>();
+  const items: T[] = [];
+  let rank = 0;
+  while (true) {
+    let progressed = false;
+    for (const list of lists) {
+      const item = list[rank];
+      if (item === undefined) {
+        continue;
+      }
+      progressed = true;
+      const key = getKey(item);
+      if (!seenAll.has(key)) {
+        seenAll.add(key);
+        if (items.length < maxTotal) {
+          items.push(item);
+        }
+      }
+    }
+    if (!progressed) {
+      break;
+    }
+    rank += 1;
+  }
+  const totalUnique = seenAll.size;
+  return { items, totalUnique, truncated: totalUnique > maxTotal };
+}
+
+/**
+ * Reconcile per-query `results` against the actually delivered `cards` and `cookbookEntries`
+ * so `cardSlugs`/`cookbookSlugs` never reference omitted items while preserving each query's
+ * true `hit` status and exposing `omittedCardCount`/`omittedCookbookCount` when trimmed.
+ */
+export function reconcileBatchQueryStatuses(
+  statuses: readonly GroundBatchQueryItemStatus[],
+  cards: readonly EnrichedFactCard[],
+  cookbookEntries: readonly GroundCookbookMatch[],
+): readonly GroundBatchQueryItemStatus[] {
+  const keptCardSlugs = new Set(cards.map((c) => c.slug.toLowerCase()));
+  const keptCookbookSlugs = new Set(cookbookEntries.map((e) => e.slug.toLowerCase()));
+  return statuses.map((item) => {
+    const totalMatchedCards = item.cardSlugs.length + (item.omittedCardCount ?? 0);
+    const totalMatchedCookbook = item.cookbookSlugs.length + (item.omittedCookbookCount ?? 0);
+    const keptCards = item.cardSlugs.filter((slug) => keptCardSlugs.has(slug.toLowerCase()));
+    const keptCookbook = item.cookbookSlugs.filter((slug) =>
+      keptCookbookSlugs.has(slug.toLowerCase()),
+    );
+    const omittedCardCount = Math.max(0, totalMatchedCards - keptCards.length);
+    const omittedCookbookCount = Math.max(0, totalMatchedCookbook - keptCookbook.length);
+    return {
+      query: item.query,
+      normalizedQuery: item.normalizedQuery,
+      hit: item.hit,
+      cardCount: keptCards.length,
+      cookbookCount: keptCookbook.length,
+      cardSlugs: keptCards,
+      cookbookSlugs: keptCookbook,
+      ...(omittedCardCount > 0 ? { omittedCardCount } : {}),
+      ...(omittedCookbookCount > 0 ? { omittedCookbookCount } : {}),
+      warningRuleIds: item.warningRuleIds,
+    };
+  });
 }
 
 /**
@@ -53,7 +232,9 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
   const store = options.store ?? getGameDataStore(options);
   const index = store.getFactCardIndex();
   const effectiveEnginePatch =
-    options.activeEnginePatch ?? detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
+    options.activeEnginePatch !== undefined
+      ? options.activeEnginePatch
+      : detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
   const base = queryFactCards(index, query, {
     category: options.category,
     limit: options.limit,
@@ -71,6 +252,12 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
       ...(risk10?.status === "needs_review_1_0" ? { reviewBadge: "[待复核]" as const } : {}),
     };
   });
+  const cookbookBundle = store.getCookbookBundle();
+  const cookbookEntries = queryCookbookEntries(cookbookBundle, query, {
+    category: options.category,
+    limit: options.limit,
+    activeEnginePatch: effectiveEnginePatch,
+  });
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
     ok: true,
@@ -82,6 +269,118 @@ export function groundQuery(query: string, options: GroundLookupOptions = {}): G
     elapsedMs,
     count: cards.length,
     cards,
+    cookbookCount: cookbookEntries.length,
+    cookbookEntries,
     warnings: base.warnings,
+  };
+}
+
+/**
+ * Daemon-free native batch PoE2 mechanics grounding across 1..10 queries with per-query
+ * hit/miss status and deterministic cross-query deduplication of cards, Cookbook entries,
+ * and warnings.
+ */
+export function groundBatchQuery(
+  rawQueries: readonly string[],
+  options: GroundBatchLookupOptions = {},
+): GroundBatchLookupResult {
+  const t0 = performance.now();
+  const queries = normalizeGroundBatchQueries(rawQueries);
+  const store = options.store ?? getGameDataStore(options);
+  const effectiveEnginePatch =
+    options.activeEnginePatch !== undefined
+      ? options.activeEnginePatch
+      : detectInstalledEnginePatch(options.engineDir ?? store.engineDir);
+  const limitPerQuery = Math.max(1, options.limit ?? 5);
+  const maxTotalCards =
+    options.maxTotalCards !== undefined
+      ? Math.max(1, options.maxTotalCards)
+      : Math.max(limitPerQuery, DEFAULT_GROUND_BATCH_MAX_CARDS);
+  const maxTotalCookbookEntries =
+    options.maxTotalCookbookEntries !== undefined
+      ? Math.max(1, options.maxTotalCookbookEntries)
+      : Math.max(limitPerQuery, DEFAULT_GROUND_BATCH_MAX_COOKBOOK);
+
+  const perQueryResults: GroundLookupResult[] = [];
+  const statuses: GroundBatchQueryItemStatus[] = [];
+  const missedQueries: string[] = [];
+  const warningMap = new Map<string, HallucinationWarning>();
+
+  for (const query of queries) {
+    const single = groundQuery(query, {
+      ...options,
+      store,
+      limit: limitPerQuery,
+      activeEnginePatch: effectiveEnginePatch,
+    });
+    perQueryResults.push(single);
+    const hit = single.cards.length > 0 || single.cookbookEntries.length > 0;
+    if (!hit) {
+      missedQueries.push(query);
+    }
+    for (const warning of single.warnings) {
+      const warnKey = `${warning.ruleId}\u0000${warning.warning}`;
+      if (!warningMap.has(warnKey)) {
+        warningMap.set(warnKey, warning);
+      }
+    }
+    statuses.push({
+      query,
+      normalizedQuery: single.normalizedQuery,
+      hit,
+      cardCount: single.cards.length,
+      cookbookCount: single.cookbookEntries.length,
+      cardSlugs: single.cards.map((c) => c.slug),
+      cookbookSlugs: single.cookbookEntries.map((c) => c.slug),
+      warningRuleIds: single.warnings.map((w) => w.ruleId),
+    });
+  }
+
+  const cardMerge = selectUniqueBoundedItems(
+    perQueryResults.map((r) => r.cards),
+    (card) => card.slug.toLowerCase(),
+    maxTotalCards,
+  );
+  const cookbookMerge = selectUniqueBoundedItems(
+    perQueryResults.map((r) => r.cookbookEntries),
+    (entry) => entry.slug.toLowerCase(),
+    maxTotalCookbookEntries,
+  );
+
+  const reconciledStatuses =
+    cardMerge.truncated || cookbookMerge.truncated
+      ? reconcileBatchQueryStatuses(statuses, cardMerge.items, cookbookMerge.items)
+      : statuses;
+
+  const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
+  const firstResult = perQueryResults[0];
+  const patch =
+    firstResult !== undefined
+      ? firstResult.patch
+      : (options.patch ?? store.getFactCardIndex().cards[0]?.patchVerified ?? "unknown");
+
+  return {
+    ok: true,
+    game: "poe2",
+    batch: true,
+    patch,
+    activeEnginePatch: effectiveEnginePatch,
+    queries,
+    inputQueryCount: rawQueries.length,
+    queryCount: queries.length,
+    hitQueryCount: queries.length - missedQueries.length,
+    missQueryCount: missedQueries.length,
+    missedQueries,
+    limitPerQuery,
+    results: reconciledStatuses,
+    elapsedMs,
+    count: cardMerge.items.length,
+    totalUniqueCards: cardMerge.totalUnique,
+    cards: cardMerge.items,
+    cookbookCount: cookbookMerge.items.length,
+    totalUniqueCookbookEntries: cookbookMerge.totalUnique,
+    cookbookEntries: cookbookMerge.items,
+    truncated: cardMerge.truncated || cookbookMerge.truncated,
+    warnings: Array.from(warningMap.values()),
   };
 }

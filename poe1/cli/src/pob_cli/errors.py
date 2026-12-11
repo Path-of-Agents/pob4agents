@@ -144,7 +144,7 @@ class BootstrapMissingError(RuntimeError):
 
 # The one place pob names the PoE2 product: a refusal points at its install page, never at its commands.
 POE2_PRODUCT = "pob4agents2"
-POE2_INSTALL_URL = "https://github.com/exilemoulei/pob4agents/tree/main/poe2"
+POE2_INSTALL_URL = "https://github.com/Path-of-Agents/pob4agents/tree/main/poe2"
 _POE2_REDIRECT = {
     "en": "This is Path of Exile 2 input. pob supports Path of Exile 1 only. "
     "For Path of Exile 2, install {product} (pob2): {url}",

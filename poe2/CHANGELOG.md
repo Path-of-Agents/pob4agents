@@ -1,5 +1,107 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.15
+
+### 中文
+
+- `ground` 支持原生批量查询：`pob2 ground -q "<词1>" -q "<词2>"`（`-q` / `--query`，最多 10 个自动去重），MCP 侧对应 `poe2_ground({ queries: [...] })`。一次调用返回逐词 `hit`/`miss` 状态、`missedQueries`、`hitQueryCount` 与 `activeEnginePatch`，结果在词间公平分配后按引用完整性裁剪；与位置参数或 `--verify` 混用即拒绝，超出 10 词提示分批。紧凑预算下批量元数据不再被截断丢弃。另需注意：`ground` 之后的 `-q` 是 `--query` 的简写，要安静输出请用 `--quiet` 或把 `-q` 放在 `ground` 之前。
+- 新增版本落差止损规则（token guard）：技能文档与 MCP 下发指令都要求，当工具返回的 `enginePatch` / `activeEnginePatch` 低于玩家提问的版本时，新版本专属内容跨主题查 1–2 次无果即停手标 `[PoB2未模拟]`，改用玩家提供的 PN/截图推演，不再换近义词空转。同时把「慢命令必须单跑」的适用范围收紧到真正会拉起 Daemon 的命令（含 `ground --verify`），无 Daemon 的 `ground` 与 `data` 允许串跑，多词查询优先走原生批量。
+- 修掉 GGG 限流头记到错误策略键的根因：`X-Rate-Limit-*` 规则、当前命中数与 `Retry-After` 过去按响应头里的 policy 名（`trade-search-request-limit` / `trade-fetch-request-limit`）落盘，而发请求前读的是调用方键（`search` / `fetch`），服务器的惩罚与已用计数因此从未被下一次请求看到，冷却期内仍会继续发包。现在一律并入调用方键，search 与 fetch 各补了回归用例。
+- 同一处还修掉一个反向隐患：只带 `X-Rate-Limit-<rule>-State` 而没有对应限值头的响应，过去会把默认滑动窗口整体替换成空限值、让限流形同关闭；现在只有在至少一条规则带真实限值时才替换策略并重锚状态时间戳，`Retry-After` 仍单独生效。
+- Trade2 的通用 `code 2` 不再注销会话：`/fetch` 阶段只有 HTTP 401/403、`code 8` 或带登录/授权措辞的 `code 2` 才算会话被拒，未知词缀、非法查询一类纯查询错误只把当次调用降级成 L0，本地配置的 cookie 继续有效。
+- 会话过期判定与 `/search` 契约对齐：`/search` 与 `/fetch` 共用同一分类器，`code 2` 的登录/授权措辞覆盖英文与简繁中文（「未登录」「请先登录」「登录已过期」「未授权」），错误文本先脱敏、折成单行并按 240 码点截断后才写进 `warnings[]`。多批取回中后续批次失败时不再丢弃已成功批次，返回部分 L1 条目并在 `warnings[]` 写明保留条数与请求条数；一条都未取到才降级 L0。
+
+### English
+
+- `ground` gains native batch queries: `pob2 ground -q "<term1>" -q "<term2>"` (`-q` / `--query`, up to 10 deduplicated terms), mirrored by MCP `poe2_ground({ queries: [...] })`. One call returns per-term `hit`/`miss` status, `missedQueries`, `hitQueryCount` and `activeEnginePatch`, with results shared fairly across terms and then trimmed under referential integrity; mixing batch terms with positionals or `--verify` is rejected, and more than 10 terms returns a split-the-batch hint. Batch metadata is no longer the first thing dropped when the response has to fit a tight budget. Note that after `ground`, `-q` is shorthand for `--query`; for quiet output use `--quiet` or put `-q` before `ground`.
+- New version-lag stop-loss rules (token guard): the skill docs and the MCP-delivered instructions now both require that, when the tool's `enginePatch` / `activeEnginePatch` is lower than the patch the player asked about, content specific to the newer version is dropped after 1-2 misses across topics and marked `[PoB2未模拟]`, falling back to the player's patch notes or screenshots instead of rotating through synonyms. The "slow commands must run alone" rule is narrowed to the commands that really bring up the Daemon (including `ground --verify`); daemon-free `ground` and `data` may be chained, and multi-term lookups should use the native batch form.
+- Fixes the root cause behind GGG rate-limit headers landing under the wrong policy key: the `X-Rate-Limit-*` rules, current hit counts and `Retry-After` were stored under the policy name in the response header (`trade-search-request-limit` / `trade-fetch-request-limit`), while the pre-request check reads the caller's key (`search` / `fetch`), so the server's penalty and hit counts were never seen by the next request and the client kept sending through an active timeout. Everything now merges into the caller's key, with regression tests for both the search and fetch policies.
+- The same code fixes the opposite hazard: a reply carrying `X-Rate-Limit-<rule>-State` without the matching limit header used to replace the default sliding windows with empty limits, quietly switching rate limiting off. Policy rules are now replaced only when at least one parsed rule carries real limits (and only then is the state timestamp re-anchored); `Retry-After` still applies on its own.
+- A generic Trade2 `code 2` no longer expires the session: during `/fetch` only HTTP 401/403, `code 8`, or a `code 2` whose message carries login/authorization wording counts as a rejected session, while pure query errors (unknown stat filter, invalid query) only degrade that single call to L0 and leave the configured cookie alive.
+- Session-expiry detection now matches the `/search` contract: `/search` and `/fetch` share one classifier, `code 2` login/authorization wording covers English and Simplified/Traditional Chinese ("未登录", "请先登录", "登录已过期", "未授权"), and error text is redacted, folded to one line and bounded to 240 codepoints before it reaches `warnings[]`. When a later batch of a multi-batch fetch fails, the listings from earlier successful batches are kept and `warnings[]` states how many of the requested ids survived; only a total miss still degrades to L0.
+
+## v0.1.14
+
+### 中文
+
+- 仓库搬到 `Path-of-Agents/pob4agents`：四个安装脚本、`bucket/pob.json` 与 `bucket/pob2.json`、PoE1 与 PoE2 的自更新常量、发版工具链、Issue 模板与全部 README/文档里的 GitHub 侧地址一次性改到新 slug，不再依赖旧路径的 301 重定向（旧名一旦被新仓占用，重定向即永久失效）。GitCode 镜像侧仍指向 `gitcode.com/exilemoulei/pob4agents`，不重建、不弃用。
+- `poe1` 的官方构建标记（`guardrails/warnings.py` 的 `_RELEASE_MARK`）按新的 manifest 与下载基址常量重新计算，避免搬仓后新装用户三天后被告知「非官方构建」；`install.ps1` 内嵌的中文首装提示同步换成新地址并保持纯 ASCII。
+- Trade2 元数据改为实时取：`leagues` 不再走磁盘缓存，新区/新挑战联赛立刻可见；物品与词缀仍按 TTL 缓存，任一项取到陈旧数据即不复用（不再静默回退到 stale_cache）。`pob2 trade recommend` 输出补一行快照时间戳，标注该结果是 live point-in-time、不可缓存或复用。
+- 新增敌方抗性反转反协同审计：识别「把敌人抗性堆成负值以吃暴露/穿透」与正抗性收益互斥的构筑写反情形，纯 DoT 构筑与阈值以下不误报。
+- 品质断点审计新增负向协同条目（`negativeSynergies`）：暴露类品质在存在抗性反转时按 `lower_quality_or_0q` 报出，并标注品质来源是固有品质还是古灵异质品质。
+- 引擎侧新增 `enemy_resist_probe.lua`，`builds inspect` 与 MCP 的 inspect/diagnose 投影在既有 24 KB / 2.5 KB 预算内透出敌方抗性与 statSet 可见性；新的真引擎用例已并入 `ci-ts.yml` 的 live 引擎门禁。
+
+### English
+
+- The repository moved to `Path-of-Agents/pob4agents`: all four installers, `bucket/pob.json` and `bucket/pob2.json`, the PoE1 and PoE2 self-update constants, the release tooling, the issue templates and every README/doc reference now point at the new slug instead of relying on the old path's 301 redirect (which dies for good if the old name is ever reused). The GitCode mirror side still targets `gitcode.com/exilemoulei/pob4agents` and is neither rebuilt nor retired.
+- The PoE1 official-build mark (`_RELEASE_MARK` in `guardrails/warnings.py`) is recomputed from the new manifest and download-base constants, so users are not told their build is unofficial three days after installing it; the embedded Chinese welcome tip in `install.ps1` carries the new address and the file stays pure ASCII.
+- Trade2 metadata is fetched live: `leagues` no longer goes through the disk cache, so a new league or challenge league is visible immediately; items and stats keep their TTL cache, and any stale result is no longer reused (no silent `stale_cache` fallback). `pob2 trade recommend` now prints a snapshot timestamp marking the result as a live point-in-time that must not be cached or reused.
+- A new enemy resistance inversion anti-synergy audit flags builds where pushing enemy resistance negative for exposure/penetration contradicts positive-resistance scaling; pure-DoT builds and values below the threshold are not reported.
+- Quality-breakpoint audits gain negative-synergy entries (`negativeSynergies`): exposure-type quality is reported with `lower_quality_or_0q` when resistance inversion is present, tagged with whether the source is inherent or Gemling alternate quality.
+- The engine side adds `enemy_resist_probe.lua`; `builds inspect` and the MCP inspect/diagnose projections surface enemy resistances and statSet visibility inside the existing 24 KB and 2.5 KB budgets, and the new real-engine test joins the live-engine gate in `ci-ts.yml`.
+
+## v0.1.13
+
+### 中文
+
+- 修掉 PoE2 技能品质误报的根因：古灵军团（Gemling Legionnaire）升华专属的异质品质 `altQualityStats`（`Advanced Thaumaturgy`）不再被混进技能固有品质，`pob2 skills` 把 `inherent Q` 与仅在升华生效时的 `gemling alt Q` 分开列出，未点升华时该组恒为 0 并标注未激活。
+- 补齐弩弹与多效果宝石：解析 `additionalGrantedEffectId1..N` 并对隐藏子效果做反向聚合，`Ice Shards`、`Galvanic Shards` 一类此前丢掉固有品质的宝石现在固有与异质品质都能正常报出。
+- 品质断点审计（`quality_breakpoints`）修正：动态 `engine_lua` 规则加载后不再回退到内置整数品质表；异质品质断点按 `useAltGemQualityStats` 门控并标 `[Gemling: Advanced Thaumaturgy]`；存在外部品质加成（如 `Paragon +5%`、`Skill Gem Quality +2%`）时按 `effectiveQuality` 计算跳变与增量，不再漏报或误报。
+- 引擎侧（`agent_probes.lua` + Lua bridge）透出 `useAltGemQualityStats` 与受激活技能组约束的 `effectiveQuality`；天赋树扫描识别 `isMultipleChoiceOption`，覆盖升华小点 `Skill Gem Quality` 与常规大点 `Paragon`，并区分 `[Gemling Alt Quality Unlock]` 与 `[Quality Bonus]`。
+- CLI / MCP / Skill 文档同步：`pob2 data gem` 分开固有品质与古灵异质品质，MCP 投影在 24 KB 与 2.5 KB 预算内保留 `active` / `source` 标记，`audit-and-whatif` 修正 `1% MORE` 措辞（实际指武器/护甲品质）并补古灵异质品质的边界说明。
+- 菜谱新增 `hollow-form-shield-wall-mainhand-aps` 条目（空形 + 盾墙主手攻速实测），整包重建为 13 条。
+
+### English
+
+- Fixes the root cause behind PoE2 skill-quality misreporting: Gemling Legionnaire ascendancy-only `altQualityStats` (`Advanced Thaumaturgy`) are no longer merged into inherent skill quality; `pob2 skills` lists `inherent Q` and `gemling alt Q` separately, and the latter stays at 0 and is marked inactive unless the ascendancy node is taken.
+- Crossbow ammo and multi-effect gems are covered: `additionalGrantedEffectId1..N` are parsed and hidden sub-effects aggregated through a reverse lookup, so gems such as `Ice Shards` and `Galvanic Shards` that previously lost their inherent quality now report both inherent and alternate quality.
+- Quality-breakpoint audits (`quality_breakpoints`) are corrected: the builtin integer quality table is no longer used as a fallback once dynamic `engine_lua` rules are loaded; alternate-quality breakpoints are gated on `useAltGemQualityStats` and tagged `[Gemling: Advanced Thaumaturgy]`; jumps and deltas are computed against `effectiveQuality` when external quality bonuses (for example `Paragon +5%`, `Skill Gem Quality +2%`) are present, so they are neither missed nor invented.
+- The engine side (`agent_probes.lua` plus the Lua bridge) now exposes `useAltGemQualityStats` and an active-group-guarded `effectiveQuality`; tree scanning recognises `isMultipleChoiceOption` and collects both ascendancy small `Skill Gem Quality` nodes and regular `Paragon` notables as external quality sources, distinguishing `[Gemling Alt Quality Unlock]` from `[Quality Bonus]`.
+- CLI, MCP and skill docs are kept in step: `pob2 data gem` separates inherent from Gemling alternate quality, MCP projections keep the `active` / `source` markers inside the 24 KB and 2.5 KB budgets, and `audit-and-whatif` corrects the `1% MORE` wording (it is weapon/armour quality) and adds the Gemling alternate-quality boundary.
+- A new cookbook entry, `hollow-form-shield-wall-mainhand-aps`, records the Hollow Form plus Shield Wall main-hand attack-speed measurements; the bundle is rebuilt at 13 entries.
+
+## v0.1.12
+
+### 中文
+
+- 菜谱（Cookbook）落地：PoE2 机制条目以单一真源随包内置（`assets/data/mechanics_cookbook.json.gz`，首批 9 条实测范例、整包 12 条），`pob2 knowledge` 直接报出条目总数与 active / needs_reverify / stale / upstream_fixed / retired 分布及证据等级，`diagnose`、`ground` 与 MCP 工具一并接入，机制结论不再只靠模型记忆。
+- 菜谱投稿收紧到 v2 契约：未知字段与原型污染键、占位实体名、`severity=gate` 缺 gate 问题、`advisory` 反而带 gate 问题、机制类条目缺 `https` 证据链接、导流域名等一律拒绝，并对全字段做注入扫描；`pob2 cookbook draft` 在本地校验草稿并生成预填确认链接，MCP `poe2_submit_cookbook` 只在玩家确认后提交，`submitted_via` 由签名令牌决定，公开侧无法伪造成 `mcp_agent`。
+- 新增独立菜谱站点 `@pob4agents/pob2-cookbook`：无登录浏览与投稿，白皮书式排版，中英切换与关键词搜索、分类 / 严重度 / 版本 / 状态筛选在禁用 JS 时仍可用；表单带签名令牌、蜜罐、最小填写时间与限流，`/internal/agent-submissions` 只接受回环地址并拒绝任何代理转发头。
+- craft v2 求解器加固：`ssp_v2` 升级为 29-bit 超图，纳入 Catalysing / Greater Exalt、Abyss Mark 与魔法种子套利，输出决策树并可用 `verify-playbook` / `emulate` 复算；新增 `--open-prefix`、`--open-suffix`、`--magic-seed-buyout`、`--catalyst-refill-cost` 与 `plan-v2 --auto-target`。
+- Boss 系 omen 现在按基底门控（仅武器与首饰，法杖、箭袋排除），`Omen of Catalysing Exaltation` 的品质权重改为 20% 上限之后按每点品质 0.12 分段，与实机模拟器的命中率一致；任何依赖品质的概率都封顶为 `empirical_estimate`，不再当作确定值报。
+- 新增 Solved Exile 的 PoE2 构筑分享链接导入，带重定向与页面脚本扫描加固。
+- 显式 `--engine-ref` 现在跨源真正生效：本地状态记录引擎来源，ref 与来源都匹配才复用缓存；旧版 Runic Ward 计算改为三态探针（快路径 → `CalcDefence.lua` 指纹 → fail-closed 未知），给出明确诊断而不是静默算错。
+
+### English
+
+- Cookbook lands: PoE2 mechanics entries ship inside the package as a single source of truth (`assets/data/mechanics_cookbook.json.gz`, 9 measured exemplars out of 12 entries), `pob2 knowledge` reports the entry count plus active / needs_reverify / stale / upstream_fixed / retired breakdown and evidence tiers, and `diagnose`, `ground` and the MCP tools consume the same entries instead of relying on model memory alone.
+- Submissions are held to the v2 contract: unknown and prototype-pollution keys, placeholder entity names, a `severity=gate` entry without a gate question, an `advisory` entry carrying one, mechanics entries without an `https` evidence link, and guide-farm domains are all rejected, with anti-injection scanning across every field; `pob2 cookbook draft` validates a draft locally and emits a pre-filled confirmation link, and MCP `poe2_submit_cookbook` submits only after the player confirms, with `submitted_via` taken from the signed token so public clients cannot spoof `mcp_agent`.
+- A standalone cookbook site, `@pob4agents/pob2-cookbook`: no-login browsing and submission, editorial white-paper layout, Chinese/English switching, keyword search and category / severity / patch / status filters that still work without JavaScript; the form carries signed one-time tokens, a honeypot, a minimum fill time and rate limits, and `/internal/agent-submissions` accepts loopback peers only and rejects every reverse-proxy forwarding header.
+- The craft v2 solver is hardened: `ssp_v2` becomes a 29-bit hypergraph covering Catalysing / Greater Exalt, Abyss Mark and magic-seed arbitrage, emits a decision tree and can be re-checked with `verify-playbook` / `emulate`; new `--open-prefix`, `--open-suffix`, `--magic-seed-buyout`, `--catalyst-refill-cost` and `plan-v2 --auto-target`.
+- Boss omens are now gated by base type (weapons and jewellery only; sceptres and quivers excluded), and `Omen of Catalysing Exaltation` weight is a piecewise curve of 0.12 per point of quality past the 20% cap, matching the live emulator hit rates; any quality-dependent odds are floored at `empirical_estimate` instead of being reported as certain.
+- New Solved Exile PoE2 build-share import, with hardened redirect and page-script scanning.
+- An explicit `--engine-ref` now really takes effect across sources: the local state records the engine source and the cache is reused only when both ref and source match; legacy Runic Ward calculations go through a three-state probe (fast path → `CalcDefence.lua` fingerprint → fail-closed unknown) and report a clear diagnostic instead of silently mis-computing.
+
+## v0.1.11
+
+### 中文
+
+- 远程 MCP 服务端注入防幻觉规则，并新增 `poe2_get_guide` 专题指导（audit / craft / trade / mechanics）；`diagnose` 投影压到 24 KiB 以内，长响应不再被客户端整体截断。
+- `inspect` 返回更完整的原文：天赋、技能与套装视图按投影预算分级裁剪，关键原文不再被整段砍掉。
+- 红字疑似条目聚合为一条并联动 ConfigOptions 开关：`coreSuspects` 原文与其对应开关一并给出，仍需人工确认后才落盘，不自填 `red_text_ack`。
+- 多套装试算：`poe2_what_if(action='switch_set')` 可按 `itemSets` / `skillSets` / `specs` / `configSets` 切换并对比切换前后差异，切换失败按快照回滚并校验恢复后的摘要。
+- 导入器 WeGame granted-skill 等级前缀正则改为线性匹配（修掉 CodeQL 多项式回溯告警 97），实际捕获内容不变。
+- 依赖升级：TypeScript 组 3 项、GitHub Actions 组 2 项。
+
+### English
+
+- The remote MCP server now injects anti-hallucination rules and a `poe2_get_guide` topic guide (audit / craft / trade / mechanics); `diagnose` projections stay under 24 KiB, so clients no longer truncate long responses wholesale.
+- `inspect` returns fuller raw text: tree, skill and set views are trimmed against a projection budget instead of losing whole passages.
+- Red-text suspects are aggregated into a single entry linked to its ConfigOptions switches, with the `coreSuspects` raw text listed beside them; nothing is written back until it is explicitly confirmed, and `red_text_ack` is never auto-filled.
+- Multi-set trials: `poe2_what_if(action='switch_set')` switches `itemSets` / `skillSets` / `specs` / `configSets` and diffs before and after, rolling back to a snapshot and re-verifying the restored digest when a switch fails.
+- The importer's WeGame granted-skill level prefix regex is now linear (resolves CodeQL alert 97, js/polynomial-redos) with unchanged capture behaviour.
+- Dependency bumps: the TypeScript group (3) and the GitHub Actions group (2).
+
 ## v0.1.10
 
 ### 中文

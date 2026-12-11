@@ -101,7 +101,7 @@ function handleAboutCommand(ctx: CliCommandContext): number {
       "PathOfBuildingCommunity/PathOfBuilding-PoE2 (MIT)",
       "ackness/pobr (MIT)",
       "Hsiung-Shao/PobTools-zh",
-      "exilemoulei/pob4agents contributors",
+      "Path-of-Agents/pob4agents contributors",
     ],
   };
 

@@ -123,7 +123,7 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "0.5.0 max-1 Crafted mod & fractured slot occupation rule is a primary crafting balance lever.",
     "pob2 craft inspect on dual-crafted fixture in 1.0",
   ],
-  // MEDIUM (22)
+  // MEDIUM (24)
   quality_multiplicative_more: [
     "MEDIUM",
     ["S3"],
@@ -256,6 +256,18 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "Vaal Temple / Incursion crafting orbs may shift drop sources or outcomes in 1.0.",
     "Verify Architect's Orb / Vaal Cultivation entries in 1.0",
   ],
+  crafting_desecration_mixed_unveil_pool: [
+    "MEDIUM",
+    ["S3"],
+    "Unomened desecration unveil pool (normal + desecrated) and boss-omen 1-of-3 guarantee may be retuned in 1.0.",
+    "pob2 craft odds --base <B> --lever 'Ancient Collarbone' --omen omen_of_dextral_necromancy",
+  ],
+  crafting_jewellery_catalyst_quality_window: [
+    "MEDIUM",
+    ["S3"],
+    "Catalyst quality caps (+20% Maximum Quality), the 40% ceiling and Catalysing-Omen weight boost/consumption are balance levers.",
+    "Verify catalyst/quality rules and Essence of the Breach in 1.0",
+  ],
   // LOW (13)
   damage_conversion_two_step: [
     "LOW",
@@ -334,6 +346,12 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     ["S3"],
     "75% cap + overcap buffer (never equalizing) is a stable defensive rule.",
     "Verify resistance audit policy on diagnose/fix-gaps",
+  ],
+  sorcery_ward_barrier_cap: [
+    "MEDIUM",
+    ["S3"],
+    "GGG reduced Sorcery Ward's maximum barrier from 32,000 to 5,000 in 1.0.0.",
+    "Check Sorcery Ward on a Witchhunter whose combined Armour and Evasion exceeds 16,667.",
   ],
   verglas_ice_crystal_extra_cold: [
     "MEDIUM",

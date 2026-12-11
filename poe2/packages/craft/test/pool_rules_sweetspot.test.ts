@@ -578,25 +578,34 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
     assert.equal(engine.resolveLever("Swift Allow").name, "Swift Alloy");
     assert.equal(engine.resolveLever("裂隙精华").name, "Essence of the Breach");
 
-    for (const flux of [
-      "Chilling Flux",
-      "Blazing Flux",
-      "Crackling Flux",
-      "Void Flux",
-      "冰寒溶剂",
-      "炽焰溶剂",
-      "雷霆溶剂",
-      "虚空溶剂",
-    ]) {
-      assert.throws(
-        () => engine.resolveLever(flux),
-        (err: unknown) =>
-          err instanceof AppError &&
-          err.code === "POE2-INVALID-ARGS" &&
-          err.message.includes("Chilling / Blazing / Crackling / Void Flux") &&
-          err.message.includes("1 条随机词缀"),
+    const fluxSampleBase = engine.resolveBase("Amethyst Ring");
+    const fluxSampleMod = engine.getModTiers("Rings", "normal")[0];
+    assert.ok(fluxSampleMod);
+    const fluxSampleRare = createCraftingState(fluxSampleBase, 82, {
+      rarity: "RARE",
+      mods: [craftingModFromEntry(fluxSampleMod)],
+    });
+    for (const [flux, expectedId] of [
+      ["Chilling Flux", "chilling_flux"],
+      ["Blazing Flux", "blazing_flux"],
+      ["Crackling Flux", "crackling_flux"],
+      ["Void Flux", "void_flux"],
+      ["冰寒溶剂", "chilling_flux"],
+      ["炽焰溶剂", "blazing_flux"],
+      ["雷霆溶剂", "crackling_flux"],
+      ["虚空溶剂", "void_flux"],
+    ] as const) {
+      const resolvedFlux = engine.resolveLever(flux);
+      assert.equal(resolvedFlux.leverId, expectedId, flux);
+      assert.equal(resolvedFlux.category, "flux", flux);
+      assert.ok(
+        resolvedFlux.description.includes("Chilling / Blazing / Crackling / Void Flux") &&
+          resolvedFlux.description.includes("1 条随机词缀"),
         flux,
       );
+      const fluxEval = engine.evaluateAction(fluxSampleRare, new Set([fluxSampleMod.modId]), flux);
+      assert.equal(fluxEval.hitProbability, 0, flux);
+      assert.ok(fluxEval.notes.includes("1 条随机词缀"), flux);
     }
 
     // Mistranslated non-official Solvent names are rejected as plain unknown levers, not Fluxes

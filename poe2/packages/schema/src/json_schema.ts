@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
 import {
+  CookbookEntryFrontmatterSchema,
+  CookbookRuntimeBundleSchema,
+  DiagnoseCookbookNoteSchema,
+} from "./cookbook.js";
+import { CookbookSubmissionV2Schema } from "./cookbook_submission.js";
+import {
   CraftInspectBaseOutputSchema,
   CraftOddsOutputSchema,
   CraftPlanOutputSchema,
@@ -126,6 +132,10 @@ export const SCHEMA_REGISTRY = {
   DataManifest: DataManifestSchema,
   JewelRadiusTier: JewelRadiusTierSchema,
   TreeTopologyPayload: TreeTopologyPayloadSchema,
+  CookbookEntryFrontmatter: CookbookEntryFrontmatterSchema,
+  CookbookRuntimeBundle: CookbookRuntimeBundleSchema,
+  CookbookSubmissionV2: CookbookSubmissionV2Schema,
+  DiagnoseCookbookNote: DiagnoseCookbookNoteSchema,
 } as const;
 
 export type SchemaRegistryName = keyof typeof SCHEMA_REGISTRY;

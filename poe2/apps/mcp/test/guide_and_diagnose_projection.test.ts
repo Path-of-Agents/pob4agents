@@ -381,6 +381,7 @@ function buildRealisticOversizedDiagnosePayload(): DiagnoseBuildOutput {
     game: "poe2",
     ...stampMeta,
     redTextGate: { required: true, coreCount: coreSuspects.length, gateKey: "a1b2c3d4e5f6" },
+    cookbookNotes: [],
     summary: {
       ok: true,
       game: "poe2",
@@ -622,6 +623,8 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
       assert.ok(tradeGuide.includes("不要传 `budget`"));
       assert.ok(tradeGuide.includes("Conquerors of Wraeclast"));
       assert.ok(tradeGuide.includes("75 点"));
+      assert.ok(tradeGuide.includes("`.md`"));
+      assert.ok(tradeGuide.includes("重新实时查询"));
 
       const auditGuide = getMcpGuideContent("audit");
       assert.ok(auditGuide.includes("findingsOmitted"));
@@ -759,13 +762,52 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     assert.equal(firstFinding.details, undefined);
 
     // Progressive trimming under tight 5 KB budget still protects summary, gate, coreSuspects, and nativeConfigHints.
-    const tight = projectDiagnoseForMcp(rawDiag, {
+    const rawDiagWithCookbook: DiagnoseBuildOutput = {
+      ...rawDiag,
+      cookbookNotes: Array.from({ length: 5 }, (_, idx) => ({
+        slug: `tight-advisory-${idx + 1}`,
+        title: `Tight Advisory ${idx + 1}`,
+        titleZh: `紧预算实测备注 ${idx + 1}`,
+        summary: `Long advisory text #${idx + 1} `.repeat(6).trim(),
+        summaryZh: `较长实测备注内容 ${idx + 1}`.repeat(4),
+        category: "support",
+        patchVerified: "0.5.5",
+        stale: false,
+        evidenceTier: "empirical_verified",
+        matchedBy: [`skill:tight-${idx + 1}`],
+      })),
+      audit: {
+        ...rawDiag.audit,
+        unsupportedMods: {
+          ...rawDiag.audit.unsupportedMods,
+          coreSuspects: rawDiag.audit.unsupportedMods.coreSuspects.map((s, idx) =>
+            idx === 0
+              ? {
+                  ...s,
+                  kind: "cookbook_gate" as const,
+                  cookbookSlug: "glacial-bolt-crystal-overlap-500ms",
+                  gateQuestion: "Self shatter or minion shatter within 500ms?",
+                  gateQuestionZh: "实战中冰晶由自身还是召唤物击碎？",
+                }
+              : s,
+          ),
+        },
+      },
+    };
+    const tight = projectDiagnoseForMcp(rawDiagWithCookbook, {
       buildId: "bld_real_tight",
       maxResponseBytes: 5_000,
     });
     const tightBytes = Buffer.byteLength(JSON.stringify(tight), "utf8");
     assert.ok(tightBytes <= 5_000, `Tight projection exceeded 5000B: ${tightBytes}B`);
     assert.equal(tight.truncated, undefined);
+    // Tight budget trims cookbookNotes down to 0 while keeping redTextGate and coreSuspects[].gateQuestion intact.
+    assert.equal(
+      tight.cookbookNotes === undefined ||
+        (Array.isArray(tight.cookbookNotes) && tight.cookbookNotes.length === 0),
+      true,
+    );
+    assert.ok(isRecord(tight.redTextGate) && tight.redTextGate.required === true);
     assert.ok(isRecord(tight.audit) && isRecord(tight.audit.unsupportedMods));
     assert.ok(
       isRecord(tight.audit.dehydration) &&
@@ -775,6 +817,10 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     );
     assert.ok(Array.isArray(tight.audit.unsupportedMods.coreSuspects));
     assert.equal(tight.audit.unsupportedMods.coreSuspects.length, 3);
+    const tightFirstCore = tight.audit.unsupportedMods.coreSuspects[0];
+    assert.ok(isRecord(tightFirstCore));
+    assert.equal(tightFirstCore.gateQuestion, "Self shatter or minion shatter within 500ms?");
+    assert.equal(tightFirstCore.gateQuestionZh, "实战中冰晶由自身还是召唤物击碎？");
     assert.ok(Array.isArray(tight.warnings));
     assert.ok(String(tight.warnings[0] ?? "").startsWith("[RED-TEXT-GATE]"));
   });
@@ -862,6 +908,63 @@ describe("MCP anti-hallucination injection, poe2_get_guide, read-only resources,
     } finally {
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("projects summary.engineDiagnostics for legacy and unknown Runic Ward without duplicating warnings, and omits it on healthy engines", () => {
+    const baseDiag = buildRealisticOversizedDiagnosePayload();
+    const { engineDiagnostics: _omitted, ...healthySummary } = baseDiag.summary;
+    const legacyMsg = "This engine consumes Runic Ward before Life.";
+    const unknownMsg = "Unable to verify PoE2 Runic Ward hit model (#2146).";
+
+    // Healthy engine (no engineDiagnostics on slim summary) omits summary.engineDiagnostics.
+    const healthyProjected = projectDiagnoseForMcp(
+      { ...baseDiag, summary: healthySummary },
+      {
+        buildId: "bld_ward_healthy",
+        maxResponseBytes: DEFAULT_MCP_MAX_RESPONSE_BYTES,
+      },
+    );
+    assert.ok(isRecord(healthyProjected.summary));
+    assert.equal(Object.hasOwn(healthyProjected.summary, "engineDiagnostics"), false);
+
+    // Legacy and unknown Runic Ward diagnostics pass through intact without duplicating into warnings.
+    for (const [status, code, method, message] of [
+      ["legacy", "legacy_runic_ward", "probe", legacyMsg],
+      ["unknown", "runic_ward_model_unknown", "inconclusive", unknownMsg],
+    ] as const) {
+      const diagWithWard: DiagnoseBuildOutput = {
+        ...baseDiag,
+        summary: {
+          ...baseDiag.summary,
+          warnings: [],
+          engineDiagnostics: {
+            ok: true,
+            game: "poe2",
+            runicWardModel: { active: true, status, method },
+            engineWarnings: [{ issue: "#2146", code, severity: "warning", status, message }],
+          },
+        },
+      };
+      const projected = projectDiagnoseForMcp(diagWithWard, {
+        buildId: `bld_ward_${status}`,
+        maxResponseBytes: DEFAULT_MCP_MAX_RESPONSE_BYTES,
+      });
+      assert.ok(isRecord(projected.summary));
+      const sumWarnings = Array.isArray(projected.summary.warnings)
+        ? projected.summary.warnings
+        : [];
+      assert.equal(sumWarnings.includes(message), false);
+      const topWarnings = Array.isArray(projected.warnings) ? projected.warnings : [];
+      assert.equal(topWarnings.includes(message), false);
+      assert.ok(isRecord(projected.summary.engineDiagnostics));
+      assert.ok(isRecord(projected.summary.engineDiagnostics.runicWardModel));
+      assert.equal(projected.summary.engineDiagnostics.runicWardModel.status, status);
+      assert.equal(projected.summary.engineDiagnostics.runicWardModel.method, method);
+      const engWarns = projected.summary.engineDiagnostics.engineWarnings;
+      assert.ok(Array.isArray(engWarns) && engWarns.length === 1 && isRecord(engWarns[0]));
+      assert.equal(engWarns[0].code, code);
+      assert.equal(engWarns[0].message, message);
     }
   });
 });

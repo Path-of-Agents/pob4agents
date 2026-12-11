@@ -8,7 +8,12 @@ import type {
   TreeSpecEntry,
 } from "@pob4agents/schema";
 import { normalizeBuildSetEntries, normalizeTreeSpecEntries } from "./build_sets.js";
-import { resolveActiveSkillDetails, resolveAllocatedTreeHighlights } from "./inspect_details.js";
+import { resolveActiveSkillDetails } from "./inspect_active_skills.js";
+import {
+  type AllocatedQualitySourceNode,
+  resolveAllocatedTreeHighlights,
+  resolveUseAltGemQualityFromPayloads,
+} from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
 import {
@@ -38,6 +43,7 @@ export interface SkillGroupsResult extends VersionStampMeta {
   readonly skillWeaponSets: ReadonlyArray<Readonly<Record<string, unknown>>>;
   readonly activeSkillSetId: number | string | null;
   readonly skillSets: readonly BuildSetEntry[];
+  readonly useAltGemQualityStats?: boolean | undefined;
   readonly activeSkillDetails: readonly ActiveSkillDetail[];
 }
 
@@ -97,11 +103,13 @@ export async function inspectSkillGroups(
 
   const engineDir = options.engineDir ?? worker.engineDir;
   let allocatedAscendancyNotables: readonly AllocatedTreeNotableEntry[] | undefined;
+  let allocatedQualitySourceNodes: readonly AllocatedQualitySourceNode[] | undefined;
+  let treeCatalogAvailable: boolean | undefined;
   if (engineDir !== undefined && engineDir.trim().length > 0) {
     try {
       const treeState = await worker.call("get_tree_state", {});
       const allocNodes = readNumberArray(treeState, "allocatedNodes").map((n) => Math.trunc(n));
-      allocatedAscendancyNotables = resolveAllocatedTreeHighlights({
+      const highlights = resolveAllocatedTreeHighlights({
         allocatedNodes: allocNodes,
         overrides: readRecord(treeState, "overrides"),
         treeVersion: readStringOr(info, "treeVersion") || undefined,
@@ -109,11 +117,22 @@ export async function inspectSkillGroups(
         dataDir: options.dataDir,
         lang: options.lang,
         env: options.env,
-      }).ascendancyNotables;
+      });
+      allocatedAscendancyNotables = highlights.ascendancyNotables;
+      allocatedQualitySourceNodes = highlights.qualitySourceNodes;
+      treeCatalogAvailable = highlights.catalogAvailable;
     } catch {
       allocatedAscendancyNotables = undefined;
+      allocatedQualitySourceNodes = undefined;
+      treeCatalogAvailable = false;
     }
   }
+
+  const effectiveUseAltQuality = resolveUseAltGemQualityFromPayloads({
+    skillsPayload: res,
+    qualitySourceNodes: allocatedQualitySourceNodes,
+    treeCatalogAvailable,
+  });
 
   const activeSkillDetails = resolveActiveSkillDetails({
     groups: rawGroups,
@@ -122,7 +141,9 @@ export async function inspectSkillGroups(
     dataDir: options.dataDir,
     lang: options.lang,
     env: options.env,
+    useAltGemQualityStats: effectiveUseAltQuality,
     allocatedAscendancyNotables,
+    allocatedQualitySourceNodes,
   });
 
   return attachVersionStamp(
@@ -134,6 +155,9 @@ export async function inspectSkillGroups(
       skillWeaponSets: readRecordArray(ws, "skillWeaponSets"),
       activeSkillSetId,
       skillSets,
+      ...(effectiveUseAltQuality !== undefined
+        ? { useAltGemQualityStats: effectiveUseAltQuality }
+        : {}),
       activeSkillDetails,
     },
     workerStampOptions(worker, info),

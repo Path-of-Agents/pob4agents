@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Install or upgrade pob4agents2 (`pob2`, Path of Exile 2 standalone Node SEA) on macOS or Linux.
-#   curl -fsSL https://raw.githubusercontent.com/exilemoulei/pob4agents/main/install-poe2.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh | bash
 # Discovers latest version via bucket/pob2.json (never /releases/latest or api.github.com).
 # Verifies Ed25519 signature + SHA256SUMS.txt and installs the pure standalone SEA archive.
 # Env: POB2_VERSION, POB2_INSTALL_DIR, POB2_BIN_DIR, POB2_PROXY, POB2_GITHUB_MIRROR,
@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-REPO="exilemoulei/pob4agents"
+REPO="Path-of-Agents/pob4agents"
 # Release signing keys: base64 raw Ed25519 public keys, strictly matching RELEASE_PUBLIC_KEYS in
 # poe2/packages/updater/src/net/signature.ts and $ReleasePublicKeys in install-poe2.ps1.
 # Order: the PoE2 release key first, the transitional shared key second.

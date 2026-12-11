@@ -4,9 +4,11 @@ import { matchingBraceEnd } from "@pob4agents/core";
 export {
   buildGemQualityRulesFromLua,
   formatQualityStatLabel,
+  type GemGrantedEffectCarrier,
   type GemQualityRuleRecord,
   type GemQualityRulesFilterOptions,
   type GemQualityStatEntry,
+  getGemGrantedEffectIds,
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
   parseGemsLuaText,

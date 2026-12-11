@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 22,
-    "data": 11,
-    "total": 33
+    "lua": 24,
+    "data": 12,
+    "total": 36
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -14,6 +14,7 @@
     ],
     "data": [
       "data/mechanics_facts.json",
+      "data/mechanics_cookbook.json.gz",
       "data/modsview_weights.json.gz",
       "data/poe2_en_bases.json.gz",
       "data/poe2_craft_l10n.json.gz",
@@ -27,8 +28,8 @@
   "files": [
     {
       "file": "lua/agent_probes.lua",
-      "bytes": 15581,
-      "sha256": "b9bf7c609a7fe2592a261861b16946241947883e98ab016e8fb63331c29b1063"
+      "bytes": 21753,
+      "sha256": "17fe8b5eb94849f1048d9f969401ba59966171e614a84dcde5071ffd7c0d927b"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -42,8 +43,8 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 21474,
-      "sha256": "4191bb28e7e4b375943d96d28ac82c6a95b2a3af687b8730bdd3025a18328f9d"
+      "bytes": 21848,
+      "sha256": "3db83f3696aa25c6121802c3199ccf3501541a1ff69d907778b8386bd8fb69ca"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -54,6 +55,11 @@
       "file": "lua/direct_calc_kernel.lua",
       "bytes": 4798,
       "sha256": "d763b5239b59a4929ae1dbb3bb055b0bc0ddb5932d51c4c16eb9ab6b18d36283"
+    },
+    {
+      "file": "lua/enemy_resist_probe.lua",
+      "bytes": 10631,
+      "sha256": "6c4270fb46f62e4bda41c072e3467f41ec56a484c9dc5c734f5a6f20ce395be9"
     },
     {
       "file": "lua/fast_calc_cow.lua",
@@ -82,8 +88,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 19488,
-      "sha256": "ced5d610be8266bd52495db98930296371b186c37dc8449c11d68bde6b817c5a"
+      "bytes": 19822,
+      "sha256": "5e3c07805fcfb4bfb92cd1b1ebc098eb8417bfc66b49547c176f105abe868ea8"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
@@ -96,9 +102,14 @@
       "sha256": "f1160082efbe61053cd16b974f419d3968c70dbc8a51d4cc7f52b1cd9eec0038"
     },
     {
+      "file": "lua/poe2_ward_probe.lua",
+      "bytes": 7052,
+      "sha256": "720c7d2247765296c2ee5680e15a59ffd7dcf719d0f060c07a3fac43be8b5cf2"
+    },
+    {
       "file": "lua/red_text_probe.lua",
-      "bytes": 18216,
-      "sha256": "2e6ec626b933be1670cbb1c491bc82a0c91007e25f782ae4e54ceac8f047ea92"
+      "bytes": 19806,
+      "sha256": "1d8f23040e5f451d13aa70167a9242256b38f495c8c5475f6de4188d5471b537"
     },
     {
       "file": "lua/trade_kernel.lua",
@@ -137,8 +148,8 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 24805,
-      "sha256": "bea40c8a36ea069c4cfe796a2bb787b6a83ebcc45c95075eb61e3f2ed25acd7e"
+      "bytes": 45187,
+      "sha256": "b3c5bfacfcc159823a8c0891c5895c9cc6de6c752ea4010c82eada80bfc3fbe0"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
@@ -151,9 +162,14 @@
       "sha256": "aa2c3995b818811d5db3830de9d4fea3b505422423af378ba3c75835a5ed2823"
     },
     {
+      "file": "data/mechanics_cookbook.json.gz",
+      "bytes": 9696,
+      "sha256": "c6c999331c915c1794cba67d4a98bee8d4394474dba605e54d7b4eae69ef0a60"
+    },
+    {
       "file": "data/mechanics_facts.json",
-      "bytes": 85608,
-      "sha256": "15a62b82d9df26af96d4046c771659b3518e98ff68e15726f1ce14c0c7114421"
+      "bytes": 92438,
+      "sha256": "6efafc28cd59d8f9b7037664459aa0f1d5660df8fb5a295f4ac6849023d6d389"
     },
     {
       "file": "data/modsview_weights.json.gz",
@@ -187,8 +203,8 @@
     },
     {
       "file": "data/weights_overrides.json",
-      "bytes": 1581,
-      "sha256": "0f8851fbe09294d8650d46d205d9913ed3c9e3e2f1ddc61fd8ccccfc6e908a4f"
+      "bytes": 5382,
+      "sha256": "068d271d54484dc5b48f2a5fcb6aa3e93b0e0d5c84ec15ecc2a0807e94bf0094"
     }
   ]
 }
