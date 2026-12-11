@@ -28,12 +28,17 @@ const SCHEME_PREFIX_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
 const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[a-z]{2})?$/i;
 const POE1_TREE_VERSION_SEG_RE = /^(?:2|3)\.\d+(?:\.\d+)?$/;
 const POE2_TREE_VERSION_SEG_RE = /^([01])\.(\d+)(?:\.\d+)?$/;
+const POE2_1_0_TREE_VERSION_RE = /^1_\d+/;
 const BASE64URL_PAYLOAD_RE = /^[A-Za-z0-9_-]+={0,2}$/;
 
 const POE1_ONLY_CLASS_NAMES: ReadonlySet<string> = new Set(["marauder", "templar", "scion"]);
 const POE1_UNRELEASED_CLASS_IDS: ReadonlyMap<number, string> = new Map([
   [0, "Marauder"],
   [5, "Templar"],
+]);
+const POE2_1_0_SHARED_CLASS_NAMES: ReadonlyMap<number, string> = new Map([
+  [3, "Duelist"],
+  [4, "Shadow"],
 ]);
 
 type BuiltinClassTuple = readonly [number, string, readonly string[]];
@@ -328,14 +333,20 @@ export function decodePassiveTreePayload(payload: string): DecodedPassiveTreePay
   const seenClusters = new Set<number>();
   const masteryEffects: PassiveTreeMasterySelection[] = [];
 
-  if (version < 4) {
-    const remaining = bytes.length - 6;
+  if (version <= 4) {
+    const nodesStart = version === 4 ? 7 : 6;
+    if (bytes.length < nodesStart) {
+      throw importError(
+        `Invalid passive tree URL: truncated v${version} header (${bytes.length} bytes, expected >= ${nodesStart}).`,
+      );
+    }
+    const remaining = bytes.length - nodesStart;
     if (remaining % 2 !== 0) {
       throw importError(
         `Invalid passive tree URL: truncated v${version} node list (${remaining} trailing bytes).`,
       );
     }
-    for (let pos = 6; pos < bytes.length; pos += 2) {
+    for (let pos = nodesStart; pos < bytes.length; pos += 2) {
       pushUniqueNumber(nodeIds, seenNodes, readUInt16BE(bytes, pos));
     }
     return {
@@ -354,28 +365,6 @@ export function decodePassiveTreePayload(payload: string): DecodedPassiveTreePay
     throw importError(
       `Invalid passive tree URL: truncated v${version} header (${bytes.length} bytes, expected >= 7).`,
     );
-  }
-
-  if (version === 4) {
-    const remaining = bytes.length - 7;
-    if (remaining % 2 !== 0) {
-      throw importError(
-        `Invalid passive tree URL: truncated v4 node list (${remaining} trailing bytes).`,
-      );
-    }
-    for (let pos = 7; pos < bytes.length; pos += 2) {
-      pushUniqueNumber(nodeIds, seenNodes, readUInt16BE(bytes, pos));
-    }
-    return {
-      version,
-      classId,
-      ascendClassId,
-      secondaryAscendClassId,
-      nodeIds,
-      clusterNodeIds,
-      masteryEffects,
-      trailingBytes: 0,
-    };
   }
 
   const nodeCount = bytes[6] ?? 0;
@@ -448,7 +437,10 @@ interface PlayableClassInfo {
   readonly ascendancies: Map<number, string>;
 }
 
-function buildClassLookup(dynamicSpecs?: readonly PassiveTreeClassSpec[] | undefined): {
+function buildClassLookup(
+  treeVersion: string,
+  dynamicSpecs?: readonly PassiveTreeClassSpec[] | undefined,
+): {
   readonly playable: Map<number, PlayableClassInfo>;
   readonly unplayableNames: Map<number, string>;
 } {
@@ -477,7 +469,12 @@ function buildClassLookup(dynamicSpecs?: readonly PassiveTreeClassSpec[] | undef
     return { playable, unplayableNames };
   }
 
+  const allow10Shared = POE2_1_0_TREE_VERSION_RE.test(treeVersion);
   for (const [classId, className, ascList] of BUILTIN_POE2_1_0_CLASSES) {
+    if (!allow10Shared && POE2_1_0_SHARED_CLASS_NAMES.has(classId)) {
+      unplayableNames.set(classId, className);
+      continue;
+    }
     const ascendancies = new Map<number, string>();
     for (let i = 0; i < ascList.length; i += 1) {
       const name = ascList[i];
@@ -524,24 +521,28 @@ export function synthesizePassiveTreeBuild(
 ): SynthesizedPassiveTreeBuild {
   const decoded = decodePassiveTreePayload(parsed.payload);
   const treeVersion = options.treeVersion ?? parsed.treeVersionHint ?? "1_0";
-  const { playable, unplayableNames } = buildClassLookup(options.dynamicClassSpecs);
+  const is10Tree = POE2_1_0_TREE_VERSION_RE.test(treeVersion);
+  const { playable, unplayableNames } = buildClassLookup(treeVersion, options.dynamicClassSpecs);
 
   const classInfo = playable.get(decoded.classId);
   if (classInfo === undefined) {
     const unplayableName =
-      unplayableNames.get(decoded.classId) ?? POE1_UNRELEASED_CLASS_IDS.get(decoded.classId);
-    if (
+      unplayableNames.get(decoded.classId) ??
+      POE1_UNRELEASED_CLASS_IDS.get(decoded.classId) ??
+      (!is10Tree ? POE2_1_0_SHARED_CLASS_NAMES.get(decoded.classId) : undefined);
+    const isBlockedCrossGameClass =
       unplayableName !== undefined &&
       (POE1_UNRELEASED_CLASS_IDS.has(decoded.classId) ||
-        POE1_ONLY_CLASS_NAMES.has(unplayableName.toLowerCase()))
-    ) {
+        POE1_ONLY_CLASS_NAMES.has(unplayableName.toLowerCase()) ||
+        (!is10Tree && POE2_1_0_SHARED_CLASS_NAMES.has(decoded.classId)));
+    if (isBlockedCrossGameClass) {
       throw new CrossGameError({
         game: "poe2",
         detectedGame: "poe1",
         trigger: `classId=${decoded.classId} (${unplayableName})`,
         error: `Passive tree URL encodes PoE1 / unreleased PoE2 class ID ${decoded.classId} ('${unplayableName}'), which is not playable in active PoE2 TreeData '${treeVersion}'.`,
         remediation:
-          "Use a PoE2 passive tree URL for a playable PoE2 class (Witch, Ranger, Duelist, Shadow, Warrior, Sorceress, Huntress, Mercenary, Monk, or Druid).",
+          "Use a PoE2 passive tree URL for a playable PoE2 class (or a 1.0 tree URL for Duelist/Shadow).",
         ruleId: "TREE_URL_POE1_CLASS_IN_POB2",
       });
     }
@@ -604,14 +605,14 @@ export function synthesizePassiveTreeBuild(
     "</PathOfBuilding2>",
   ].join("\n");
 
-  const dynamicClassesSet = new Set<string>();
-  for (const entry of playable.values()) {
-    dynamicClassesSet.add(entry.className.toLowerCase());
-  }
+  const dynamicClassesSet =
+    options.dynamicClassSpecs !== undefined
+      ? new Set([...playable.values()].map((entry) => entry.className.toLowerCase()))
+      : undefined;
   validateBuildXml(xml, {
     expectedGame: "poe2",
     sourceHint: rawUrl,
-    dynamicPoe2Classes: dynamicClassesSet,
+    ...(dynamicClassesSet !== undefined ? { dynamicPoe2Classes: dynamicClassesSet } : {}),
   });
 
   return {

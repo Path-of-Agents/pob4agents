@@ -16,7 +16,13 @@ import {
 } from "@pob4agents/core";
 import { resolvePoe2BuildSource } from "@pob4agents/importers";
 import { classifyImportInput, extractActiveSpecNodeIds } from "@pob4agents/importers/pure";
-import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+import {
+  BridgeClient,
+  discoverLatestTreeVersion,
+  isValidEngineDir,
+  loadClassSpecsFromTree,
+  locatePoe2Assets,
+} from "@pob4agents/lua-bridge";
 import {
   classifyPassiveTreeUrl,
   decodePassiveTreePayload,
@@ -354,6 +360,105 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
           err.code === "POE2-CROSS-GAME-BLOCK" &&
           err.ruleId === "TREE_URL_POE1_CLASS_IN_POB2",
       );
+    }
+
+    // Offline 0.x passive tree URLs must reject 1.0-only classes (Duelist=3, Shadow=4)
+    // immediately during import with TREE_URL_POE1_CLASS_IN_POB2 instead of synthesizing invalid XML.
+    for (const [sharedClassId, ascId] of [
+      [3, 1],
+      [4, 2],
+    ] as const) {
+      const payload = encodePayload({
+        version: 6,
+        classId: sharedClassId,
+        ascendClassId: ascId,
+        nodeIds: [1234],
+      });
+      for (const url of [
+        `https://poe2db.tw/cn/passive-skill-tree/0.5.0/${payload}`,
+        `https://www.pathofexile.com/passive-skill-tree/0.5.0/${payload}`,
+      ]) {
+        await assert.rejects(
+          () => resolvePoe2BuildSource(url, { offline: true }),
+          (err: unknown) =>
+            err instanceof CrossGameError &&
+            err.code === "POE2-CROSS-GAME-BLOCK" &&
+            err.ruleId === "TREE_URL_POE1_CLASS_IN_POB2" &&
+            !FORBIDDEN_POE1_CMD_RE.test(err.message),
+          `Expected TREE_URL_POE1_CLASS_IN_POB2 for 0.5.0 classId=${sharedClassId} at ${url}`,
+        );
+      }
+    }
+  });
+
+  it("keeps resolvedTreeVersion and loadClassSpecsFromTree aligned when POB2_DISABLE_TREE_1_0_OVERLAY=1 is set in env", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-url-env-"));
+    try {
+      const poe2Dir = path.join(tmp, "PoE2");
+      fs.mkdirSync(path.join(poe2Dir, "Classes"), { recursive: true });
+      fs.mkdirSync(path.join(poe2Dir, "TreeData", "0_5"), { recursive: true });
+      fs.writeFileSync(path.join(poe2Dir, "Classes", "PassiveTree.lua"), "-- sentinel\n", "utf8");
+      fs.writeFileSync(
+        path.join(poe2Dir, "TreeData", "0_5", "tree.lua"),
+        `return {
+          classes = {
+            [1] = {
+              integerId = 2,
+              name = "Ranger",
+              ascendancies = {
+                [1] = { id = "Deadeye", internalId = "Ranger1", name = "Deadeye" },
+                [2] = { id = "Pathfinder", internalId = "Ranger3", name = "Pathfinder" },
+              },
+            },
+          },
+        }`,
+        "utf8",
+      );
+
+      const disabledEnv: Readonly<NodeJS.ProcessEnv> = { POB2_DISABLE_TREE_1_0_OVERLAY: "1" };
+      assert.equal(discoverLatestTreeVersion(tmp, "1_0", { env: disabledEnv }), "0_5");
+      const specsDisabled = loadClassSpecsFromTree(tmp, "1_0", { env: disabledEnv });
+      assert.ok(specsDisabled !== null && specsDisabled.length > 0);
+      assert.equal(
+        specsDisabled.some((s) => s.classId === 3 || s.classId === 4),
+        false,
+        "Disabled 1.0 overlay must not leak Duelist/Shadow from bundled tree_1_0.lua.gz",
+      );
+
+      const rangerPayload = encodePayload({
+        version: 6,
+        classId: 2,
+        ascendClassId: 1,
+        nodeIds: [50459, 13828],
+      });
+      const resolvedRanger = await resolvePoe2BuildSource(
+        `https://www.pathofexile.com/passive-skill-tree/${rangerPayload}`,
+        { engineDir: tmp, env: disabledEnv, offline: true },
+      );
+      assert.equal(resolvedRanger.summary.treeVersion, "0_5");
+      assert.equal(resolvedRanger.summary.className, "Ranger");
+      assert.equal(resolvedRanger.summary.ascendancyName, "Deadeye");
+
+      const duelistPayload = encodePayload({
+        version: 6,
+        classId: 3,
+        ascendClassId: 1,
+        nodeIds: [59915],
+      });
+      for (const url of [
+        `https://www.pathofexile.com/passive-skill-tree/${duelistPayload}`,
+        `https://www.pathofexile.com/passive-skill-tree/1.0.0/${duelistPayload}`,
+      ]) {
+        await assert.rejects(
+          () => resolvePoe2BuildSource(url, { engineDir: tmp, env: disabledEnv, offline: true }),
+          (err: unknown) =>
+            err instanceof CrossGameError &&
+            err.code === "POE2-CROSS-GAME-BLOCK" &&
+            err.ruleId === "TREE_URL_POE1_CLASS_IN_POB2",
+        );
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 

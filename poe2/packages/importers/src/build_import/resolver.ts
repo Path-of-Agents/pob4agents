@@ -209,13 +209,14 @@ function resolvePassiveTreeUrlSource(
   let resolvedTreeVersion = passiveTree.treeVersionHint ?? "1_0";
   let dynamicClassSpecs: readonly PassiveTreeClassSpec[] | undefined;
   if (options.engineDir !== undefined && options.engineDir.trim().length > 0) {
+    const treeOpts = { env: options.env };
     const discovered =
       passiveTree.treeVersionHint !== undefined
-        ? findTreeLua(options.engineDir, passiveTree.treeVersionHint, { env: options.env })?.version
+        ? findTreeLua(options.engineDir, passiveTree.treeVersionHint, treeOpts)?.version
         : undefined;
     resolvedTreeVersion =
-      discovered ?? discoverLatestTreeVersion(options.engineDir, "1_0", { env: options.env });
-    const loadedClasses = loadClassSpecsFromTree(options.engineDir, resolvedTreeVersion);
+      discovered ?? discoverLatestTreeVersion(options.engineDir, "1_0", treeOpts);
+    const loadedClasses = loadClassSpecsFromTree(options.engineDir, resolvedTreeVersion, treeOpts);
     if (loadedClasses !== null) {
       dynamicClassSpecs = loadedClasses;
     }
