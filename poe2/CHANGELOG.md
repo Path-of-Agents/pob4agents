@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.18
+<!-- announce -->
+
+### 中文
+
+- 引擎升级到 PoB2 master `0.25.0`：`pob2-engine.zip` 现在直接带原生 `TreeData/1_0`（1.0 天赋树 `tree.lua` 2,800,245 B），不再需要运行期覆盖层，引擎包由 6,181,566 B 增大到 6,601,182 B。
+- 同一份构建在 PoB2 `0.23.1` / `0.24.0` / `0.25.0` 上都能跑（双 ABI 兼容）：Time-Lost 重叠盾与其他 Lua 桥不再假定 `calcs.buildModListForNode` 只有 4 个参数（`0.25.0` 新增了第 3 个 reuse 参数，桥按引擎实际签名调用）；武器套探针改读 `activeItemSet.weaponSet`（1|2|3，包含 1.0 的第三套），旧引擎自动回落到 `useSecondWeaponSet`；`pob2 ground --verify` 不再仅凭 `TreeData/1_0` 在场就判定为 1.0 全量解包（上游 `Data/Misc.lua` 仍是 0.5.5，混合解包会被如实标注）。
+- 1.0 内容一并进仓：官方 PoE2DB build-share 导出（#276）、2026-12-11 NZT 官方补丁说明勘误（#277）、带可追溯事实的 1.0 补丁说明存档（#278）、技能文案清洗与风险措辞修正（#279）、`pob2 tree plan` 验收缺陷修复与 LaunchServer 引擎闸门（#280、21770a15）、PoB2 0.25.0 双 ABI 适配（#281）。
+- 明确不在本版：`version_stamp` 仍是 0.5.5 / 树 `0_5`；1.0 版本标记要等 12/12 完整 1.0 客户端解包后才解锁；中文包继续锁定冻结的 PobTools-zh `v1.8.16` / data-28。
+
+### English
+
+- The engine is upgraded to PoB2 master `0.25.0`: `pob2-engine.zip` now ships native `TreeData/1_0` (the 1.0 passive tree `tree.lua`, 2,800,245 B) instead of relying on a runtime overlay, which grows the engine bundle from 6,181,566 B to 6,601,182 B.
+- One build now runs on PoB2 `0.23.1` / `0.24.0` / `0.25.0` (dual ABI compatibility): the Time-Lost overlap shield and the other Lua bridges no longer assume the old four-argument `calcs.buildModListForNode` (`0.25.0` adds a third reuse parameter, and the bridges call whatever signature the engine actually carries); weapon-set probes read `activeItemSet.weaponSet` (1|2|3, covering the 1.0 third set) with `useSecondWeaponSet` kept as the legacy fallback; and `pob2 ground --verify` no longer treats the mere presence of `TreeData/1_0` as a fully unpacked 1.0 game (upstream `Data/Misc.lua` is still 0.5.5, and hybrid unpacks are reported as such).
+- The 1.0 content carried in: the official PoE2DB build-share export (#276), the 2026-12-11 NZT official patch-notes corrections (#277), the 1.0 patch-notes archive with traceable facts (#278), the skill copy sweep and risk wording fixes (#279), the `pob2 tree plan` acceptance fixes plus the LaunchServer engine gate (#280, 21770a15), and the PoB2 0.25.0 dual ABI adaptation (#281).
+- Explicitly not in this release: `version_stamp` stays at 0.5.5 / tree `0_5`; the 1.0 version-stamp unlock still waits for the full 1.0 client unpack on 12/12; and the Chinese pack stays pinned to the frozen PobTools-zh `v1.8.16` / data-28.
+
 ## v0.1.17
 <!-- announce -->
 

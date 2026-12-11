@@ -163,8 +163,8 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 53526,
-      "sha256": "5c0ba923ea1ff77a5b1a2c6e45d36a530b61f4c829e267977d97c8d74ad2a325"
+      "bytes": 56465,
+      "sha256": "013f1c7a75e0fc5664f127072ad86c323ead1bf258e0a5dd3f8498e81e0c0f53"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
