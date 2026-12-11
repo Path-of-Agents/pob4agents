@@ -441,6 +441,39 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
     );
   });
 
+  it("renders all rows produced under --limit in section (b) without hardcoded 5-row truncation", () => {
+    const sevenNear = Array.from({ length: 7 }, (_, idx) => ({
+      nodeId: 100 + idx,
+      name: `NearNotable_${idx + 1}`,
+      pathDist: 2,
+      dpsPctPerPt: 5 - idx * 0.2,
+      ehpPctPerPt: 0.4,
+      pathIds: [10, 100 + idx],
+    }));
+    const md = formatTreePlanMarkdown(
+      {
+        metric: "CombinedDPS",
+        dpsKey: "CombinedDPS",
+        baseDps: 50000,
+        baseEhp: 20000,
+        allocatedCount: 80,
+        globalPassives: {
+          scannedCount: 200,
+          nearTotal: 10,
+          midTotal: 0,
+          farTotal: 0,
+          near: sevenNear,
+          mid: [],
+          far: [],
+        },
+      },
+      "CombinedDPS",
+    );
+    assert.ok(md.includes("(showing 7 of 10)"));
+    assert.ok(md.includes("NearNotable_7 (#106"));
+    assert.ok(md.includes("... and 3 more"));
+  });
+
   it("computes concrete metric prune loss from EnergyShield delta rather than DPS delta", () => {
     const esRow = toCompatPruneRow(
       {

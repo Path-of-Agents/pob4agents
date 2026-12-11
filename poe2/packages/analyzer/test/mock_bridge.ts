@@ -27,6 +27,7 @@ export interface MockBuildState {
   allocatedNodes: number[];
   allocMode: number;
   nodeModes: Record<string, number>;
+  reallocateBlockedNodeIds?: number[];
   configSections: Array<Record<string, unknown>>;
   configInputs: Record<string, unknown>;
   customMods: string;
@@ -262,6 +263,9 @@ function cloneState(st: MockBuildState): MockBuildState {
     allocatedNodes: [...st.allocatedNodes],
     allocMode: st.allocMode,
     nodeModes: { ...st.nodeModes },
+    ...(st.reallocateBlockedNodeIds !== undefined
+      ? { reallocateBlockedNodeIds: [...st.reallocateBlockedNodeIds] }
+      : {}),
     configSections: st.configSections.map((s) => ({ ...s })),
     configInputs: { ...st.configInputs },
   };
@@ -486,6 +490,8 @@ function handleCowAndMutationRpc(
         ctx.state.allocatedNodes.splice(existingIdx, 1);
         delete ctx.state.nodeModes[String(nid)];
         ctx.state.stats.CombinedDPS = (ctx.state.stats.CombinedDPS ?? 123729.47) - 4500;
+      } else if (ctx.state.reallocateBlockedNodeIds?.includes(nid) === true) {
+        return { needsAttribute: true, allocatedNodes: [...ctx.state.allocatedNodes] };
       } else {
         ctx.state.allocatedNodes.push(nid);
         ctx.state.nodeModes[String(nid)] = ctx.state.allocMode;

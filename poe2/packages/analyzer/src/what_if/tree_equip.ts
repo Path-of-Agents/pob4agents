@@ -243,6 +243,7 @@ export async function applyTreeNodeBatchOp(
   }
 
   let currentAlloc = new Set(beforeAlloc);
+  const switchedWsIds: number[] = [];
   for (const id of eligible) {
     if (mode === "add" && currentAlloc.has(id) && targetAllocModeSpec === undefined) continue;
     if (mode === "remove" && !currentAlloc.has(id)) continue;
@@ -251,11 +252,14 @@ export async function applyTreeNodeBatchOp(
       currentAlloc.has(id) &&
       targetAllocModeSpec !== undefined &&
       readInteger(pre.nodeModes, String(id), 0) > 0;
-    const clickRes = await worker.call("tree_click", { id });
+    if (switchingWs) {
+      switchedWsIds.push(id);
+    }
+    let clickRes = await worker.call("tree_click", { id });
     if (switchingWs && !clickRes.blocked && !clickRes.needsConfirm && !clickRes.needsAttribute) {
       const mid = await readTreeSnapshotState(worker);
       if (!mid.allocatedNodes.has(id)) {
-        await worker.call("tree_click", { id });
+        clickRes = await worker.call("tree_click", { id });
       }
     }
     const tsNow = Array.isArray(clickRes.allocatedNodes)
@@ -266,17 +270,26 @@ export async function applyTreeNodeBatchOp(
 
   const post = await readTreeSnapshotState(worker);
   const nodesDelta = post.allocatedNodes.size - beforeAlloc.size;
-  const changed = hasTreeAllocationOrModeChanged(
+  const effectiveChanged = hasTreeAllocationOrModeChanged(
     beforeAlloc,
     pre.nodeModes,
     post.allocatedNodes,
     post.nodeModes,
   );
+  const failedSwitches = switchedWsIds.filter(
+    (id) =>
+      !post.allocatedNodes.has(id) ||
+      readInteger(post.nodeModes, String(id), 0) !== targetAllocMode,
+  );
+  const switchValid = failedSwitches.length === 0;
+  const changed = effectiveChanged && switchValid;
   return {
     changed,
     noOpReason: changed
       ? undefined
-      : `Tree ${mode} for [${nodeIds.join(", ")}] produced no allocation changes (POE2-NO-OP).`,
+      : !switchValid
+        ? `Tree ${mode} could not reassign WS node(s) [${failedSwitches.join(", ")}] to allocMode=${targetAllocMode} (POE2-NO-OP).`
+        : `Tree ${mode} for [${nodeIds.join(", ")}] produced no allocation changes (POE2-NO-OP).`,
     op: {
       op: mode === "add" ? "tree_add_nodes" : "tree_remove_nodes",
       applied: changed,
@@ -439,6 +452,7 @@ export async function applyEquipAndTreeOps(
     (spec.addNodes !== undefined && spec.addNodes.length > 0) ||
     (spec.removeNodes !== undefined && spec.removeNodes.length > 0);
   let pairedAllocModeOutcomeIdx: number | null = null;
+  let prevAllocModeForRestore: number | undefined;
 
   if (spec.allocMode !== undefined) {
     let curMode: number | undefined;
@@ -464,8 +478,9 @@ export async function applyEquipAndTreeOps(
     } else {
       const modeRes = await worker.call("set_alloc_mode", { mode: spec.allocMode });
       const noOp = modeRes.noOp === true || modeRes.changed === false;
-      if (hasTreeNodeOps) {
+      if (hasTreeNodeOps && !noOp) {
         pairedAllocModeOutcomeIdx = outcomes.length;
+        prevAllocModeForRestore = curMode;
       }
       outcomes.push({
         changed: !noOp,
@@ -490,11 +505,19 @@ export async function applyEquipAndTreeOps(
   outcomes.push(...nodeOutcomes);
 
   // When `--alloc-mode` is paired with tree node ops, setting the brush mode alone MUST NOT
-  // mask a no-op tree node mutation (keeps strict POE2-NO-OP exit 1 parity with bare `--tree-node`).
+  // mask a no-op tree node mutation, and we restore `spec.allocMode` so compound `--apply`
+  // calls never leave a mutated brush mode behind.
   if (
     pairedAllocModeOutcomeIdx !== null &&
     !nodeOutcomes.some((o) => o.changed && o.op.noOp !== true)
   ) {
+    if (prevAllocModeForRestore !== undefined) {
+      try {
+        await worker.call("set_alloc_mode", { mode: prevAllocModeForRestore });
+      } catch {
+        // Ignore restore failure when downstream CoW rollback handles standalone no-op.
+      }
+    }
     const prev = outcomes[pairedAllocModeOutcomeIdx];
     if (prev !== undefined) {
       outcomes[pairedAllocModeOutcomeIdx] = {

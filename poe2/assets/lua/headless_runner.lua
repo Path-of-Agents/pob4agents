@@ -221,44 +221,8 @@ if READONLY_GAME_DIR and USER_DIR ~= GAME_DIR then
 	CAPS.readonlyGameDir = true
 end
 
--- JSON serialization
-local ESC = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
-local function jstr(s) return '"' .. s:gsub('[%z\1-\31\\"]', function(c) return ESC[c] or string.format("\\u%04x", c:byte()) end) .. '"' end
-local function is_arr(t)
-	local mt = getmetatable(t); if type(mt) == "table" and mt.__object then return false, 0 end
-	local n, c = #t, 0
-	for k in pairs(t) do c = c + 1; if type(k) ~= "number" or k ~= math.floor(k) or k < 1 or k > n then return false, 0 end end
-	return c == n, n
-end
-local function to_json(v, d)
-	d = d or 0; local ty = type(v)
-	if ty == "nil" then return "null"
-	elseif ty == "boolean" then return v and "true" or "false"
-	elseif ty == "number" then
-		if v ~= v or v == math.huge or v == -math.huge then return "null" end
-		return (v == math.floor(v) and math.abs(v) < 9007199254740992.0) and string.format("%.0f", v) or string.format("%.14g", v)
-	elseif ty == "string" then return jstr(v)
-	elseif ty == "table" then
-		if d > 32 then return '"<too deep>"' end
-		local arr, n = is_arr(v)
-		if arr then
-			local p = {}; for i = 1, n do p[i] = to_json(v[i], d + 1) end
-			return "[" .. table.concat(p, ",") .. "]"
-		end
-		local p = {}
-		for k, x in pairs(v) do
-			local xt = type(x)
-			if xt ~= "function" and xt ~= "userdata" and xt ~= "thread" then
-				local kt, ks = type(k), nil
-				if kt == "string" then ks = k
-				elseif kt == "number" then ks = (k == math.floor(k) and math.abs(k) < 9007199254740992.0) and string.format("%.0f", k) or string.format("%.14g", k) end
-				if ks ~= nil then p[#p + 1] = jstr(ks) .. ":" .. to_json(x, d + 1) end
-			end
-		end
-		return "{" .. table.concat(p, ",") .. "}"
-	end
-	return "null"
-end
+-- JSON serialization (delegated to pob_host.lua)
+local jstr, to_json = H.jstr, H.to_json
 
 local function send_raw(line) RAW_STDOUT:write(line, "\n"); RAW_STDOUT:flush() end
 local function send_event(ev, data) send_raw('{"event":' .. jstr(tostring(ev)) .. ',"data":' .. ((data == nil) and "null" or to_json(data, 0)) .. '}') end

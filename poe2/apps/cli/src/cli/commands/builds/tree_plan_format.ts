@@ -122,7 +122,7 @@ function formatGlobalPassivesSection(
     isFar: boolean,
   ): void => {
     if (rows.length === 0) return;
-    const shown = rows.slice(0, 5);
+    const shown = rows;
     const countTag = total > shown.length ? ` (showing ${shown.length} of ${total})` : "";
     lines.push(`- **${label}**${countTag}:`);
     for (const r of shown) {

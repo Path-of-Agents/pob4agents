@@ -157,6 +157,39 @@ describe("@pob4agents/analyzer — CoW what-if, #TG-TS3 POE2-NO-OP, #34-B4, #14 
       true,
     );
 
+    // Failed WS switch in batch `--add-nodes` + `--alloc-mode` (e.g. +5 Attribute node blocked on
+    // second click) MUST reject with POE2-NO-OP and roll back without silently deleting the node!
+    const blockedWsMock = createStatefulMockBridge({
+      allocatedNodes: [1, 10, 20, 25, 30, 40],
+      nodeModes: { "1": 0, "10": 0, "20": 1, "25": 1, "30": 2, "40": 0 },
+      reallocateBlockedNodeIds: [25],
+    });
+    const blockedWsWorker = createTransportWorkerAdapter(blockedWsMock.transport, {
+      caps: { cowSnapshot: true },
+      lastGoodCode: xmlToShareCode(GOLDEN_MAIN_XML),
+    });
+    await assert.rejects(
+      () => whatIfTree(blockedWsWorker, { addNodes: [25], allocMode: 2 }),
+      assertNoOpError,
+    );
+    assert.equal(blockedWsMock.getState().allocatedNodes.includes(25), true);
+    assert.equal(blockedWsMock.getState().nodeModes["25"], 1);
+
+    // Compound `--apply` combining a valid mutation with a no-op `--alloc-mode` tree op MUST
+    // restore `spec.allocMode` to its pre-call value instead of leaving the brush mode mutated!
+    const compoundMock = createStatefulMockBridge();
+    const compoundWorker = createTransportWorkerAdapter(compoundMock.transport, {
+      caps: { cowSnapshot: true },
+      lastGoodCode: xmlToShareCode(GOLDEN_MAIN_XML),
+    });
+    const compoundRes = await whatIfApply(compoundWorker, {
+      config: { level: 93 },
+      tree: { tree_node: 10, alloc_mode: 1 },
+    });
+    assert.equal(compoundRes.applied, true);
+    assert.equal(compoundMock.getState().level, 93);
+    assert.equal(compoundMock.getState().allocMode, 0);
+
     // Explicit removal of an allocated node succeeds cleanly in CoW and restores afterwards.
     const explicitRemove = await whatIfTree(worker, { treeNode: 40, treeAction: "remove" });
     assert.equal(explicitRemove.applied, false);
