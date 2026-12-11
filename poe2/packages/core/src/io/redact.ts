@@ -2,7 +2,7 @@
 import { isRecord } from "../guards.js";
 import { escapeRegExp } from "../text.js";
 
-const URL_USERINFO_SECRET_RE = /:\/\/[^/@\s]+@/g;
+const URL_USERINFO_SECRET_RE = /:\/\/[^/?#\s]+@/g;
 const POESESSID_RE = /\b(POESESSID)=(?:"[^\r\n"]*"|'[^\r\n']*'|[^;\s"'<>},]+)/gi;
 const OTHER_COOKIE_SECRET_RE =
   /\b(POE_CN_SESSID|cf_clearance|skey|p_skey)=(?:"[^\r\n"]*"|'[^\r\n']*'|[^;\s"'<>},]+)/gi;
@@ -19,8 +19,8 @@ function redactCookiePairs(rawCookieBody: string): string {
 
 /**
  * `#TG-TS2` safe URL credential redactor:
- * Uses `try/catch` + regex (`://[^/@\s]+@` -> `://***@`), NEVER calling bare `new URL()`,
- * so malformed ports (`:notaport`, `:99999`) or invalid host syntax never throw `TypeError`.
+ * Uses `try/catch` + regex (`://[^/?#\s]+@` -> `://***@`), NEVER calling bare `new URL()`,
+ * so malformed ports (`:notaport`, `:99999`) or passwords containing `@` never throw or leak.
  */
 export function redactUrlCredentials(text: string): string {
   if (text.length === 0) {

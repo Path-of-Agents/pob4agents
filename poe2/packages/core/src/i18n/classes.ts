@@ -350,6 +350,7 @@ export function resolvePoe2ClassLocale(lang: string | undefined | null): "cn" | 
     low === "hk" ||
     low === "cht" ||
     low === "traditional" ||
+    low.includes("hant") ||
     low.includes("tw") ||
     low.includes("hk") ||
     low.includes("cht")
@@ -407,6 +408,8 @@ export function resolveLocalizedPoe2ClassName(
     return rawEngine;
   }
 
+  // Intentional `cn` contract: only fill missing/untranslated English names; never rewrite
+  // already-localized engine text (including Traditional Chinese literals when a TW pack is active).
   if (engineUntranslated) {
     return entry !== undefined ? entry.cn : trimmedEn;
   }

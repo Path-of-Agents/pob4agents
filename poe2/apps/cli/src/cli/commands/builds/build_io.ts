@@ -135,9 +135,11 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
 
   const target = resolveTargetSlotFlag(parsed, ctx.env);
   const buildsDirRaw = parsed.strings.get("--builds-dir");
+  const lowerSourceLabel = resolvedInput.sourceLabel.toLowerCase();
+  const isBuildFile = lowerSourceLabel.endsWith(".build");
   const isJsonFile =
     !resolvedInput.fromClipboard &&
-    resolvedInput.sourceLabel.toLowerCase().endsWith(".json") &&
+    (lowerSourceLabel.endsWith(".json") || isBuildFile) &&
     fs.existsSync(resolvedInput.sourceLabel);
 
   const sourcePayload = isJsonFile ? resolvedInput.sourceLabel : resolvedInput.content;
@@ -153,8 +155,19 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
   const effectiveProxy = resolveProxy(undefined, ctx.env);
   let preResolved: ResolvedBuildSource | null = null;
-  // Fail fast on PoE1 XML/URL/share-code AND pre-resolve remote URLs BEFORE contacting or auto-starting a daemon.
-  if (!isJsonFile) {
+  // Fail fast on PoE1 XML/URL/share-code, .build planner JSON, AND pre-resolve remote URLs BEFORE contacting or auto-starting a daemon.
+  if (isJsonFile && isBuildFile) {
+    const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    preResolved = await resolvePoe2BuildSource(resolvedInput.sourceLabel, {
+      engineDir,
+      env: ctx.env,
+      proxy: effectiveProxy ?? undefined,
+      offline: isOffline ? true : undefined,
+    });
+  } else if (!isJsonFile) {
     const trimmed = resolvedInput.content.trim();
     validateUrl(trimmed, { expectedGame: "poe2", cliSubcommand: "load" });
     if (trimmed.startsWith("<")) {
@@ -171,6 +184,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
         }
       }
     } else if (
+      trimmed.startsWith("{") ||
       /^https?:\/\//i.test(trimmed) ||
       /^pob2:\/\//i.test(trimmed) ||
       isWeGameShareUrl(trimmed)

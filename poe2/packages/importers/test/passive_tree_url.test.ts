@@ -159,6 +159,62 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
     assert.equal(decodedV3.classId, 1);
     assert.equal(decodedV3.ascendClassId, 0);
     assert.deepEqual(decodedV3.nodeIds, [1001, 2002]);
+
+    // v1 and v2: 6-byte header, nodes start at 0-based offset 6, ascendancy ignored (0)
+    for (const ver of [1, 2]) {
+      const legacyPayload = encodePayload({
+        version: ver,
+        classId: 2,
+        fullscreenByte: 1,
+        nodeIds: [50459, 13828],
+      });
+      const decodedLegacy = decodePassiveTreePayload(legacyPayload);
+      assert.equal(decodedLegacy.version, ver);
+      assert.equal(decodedLegacy.classId, 2);
+      assert.equal(decodedLegacy.ascendClassId, 0);
+      assert.deepEqual(decodedLegacy.nodeIds, [50459, 13828]);
+    }
+
+    // Empty tree (0 nodes -> nodes="" in synthesized XML) round-trip
+    const emptyPayload = encodePayload({
+      version: 6,
+      classId: 2,
+      ascendClassId: 1,
+      nodeIds: [],
+    });
+    const emptyUrl = `https://www.pathofexile2.com/passive-skill-tree/${emptyPayload}`;
+    const emptyParsed = classifyPassiveTreeUrl(emptyUrl);
+    assert.ok(emptyParsed !== null && emptyParsed.status === "valid");
+    const emptyBuild = synthesizePassiveTreeBuild(emptyUrl, emptyParsed);
+    assert.equal(emptyBuild.stats.nodeCount, 0);
+    assert.ok(emptyBuild.xml.includes('nodes=""'));
+    assert.deepEqual(extractActiveSpecNodeIds(emptyBuild.xml), []);
+    assert.doesNotThrow(() => validateBuildXml(emptyBuild.xml, { expectedGame: "poe2" }));
+
+    // Exact 8,192-char payload passes; 8,193-char payload is rejected
+    const exactMaxNodes = Array.from({ length: 3069 }, (_, i) => i + 1);
+    const exact8192Payload = encodePayload({
+      version: 3,
+      classId: 2,
+      nodeIds: exactMaxNodes,
+    });
+    assert.equal(exact8192Payload.length, MAX_PASSIVE_TREE_PAYLOAD_CHARS);
+    const exact8192Classified = classifyPassiveTreeUrl(
+      `https://www.pathofexile2.com/passive-skill-tree/${exact8192Payload}`,
+    );
+    assert.ok(exact8192Classified !== null && exact8192Classified.status === "valid");
+    assert.equal(decodePassiveTreePayload(exact8192Payload).nodeIds.length, 3069);
+
+    const over8193Payload = `${exact8192Payload}A`;
+    assert.equal(over8193Payload.length, MAX_PASSIVE_TREE_PAYLOAD_CHARS + 1);
+    const over8193Classified = classifyPassiveTreeUrl(
+      `https://www.pathofexile2.com/passive-skill-tree/${over8193Payload}`,
+    );
+    assert.ok(over8193Classified !== null && over8193Classified.status === "invalid");
+    assert.throws(
+      () => decodePassiveTreePayload(over8193Payload),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-IMPORT-ERROR",
+    );
   });
 
   it("maps PoE2 1.0 classes and ascendancies (Duelist, Shadow, Ranger, Witch, Mercenary) across GGG and PoE2DB URLs", async () => {
@@ -303,6 +359,7 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
 
     const poe1VersionUrls = [
       `https://www.pathofexile.com/passive-skill-tree/3.25.0/${validDuelistPayload}`,
+      `https://user:secret@pathofexile.com/passive-skill-tree/3.25.0/${validDuelistPayload}`,
       `https://pathofexile.com/fullscreen-passive-skill-tree/2.6/${validDuelistPayload}`,
       `https://www.pathofexile.com/en/passive-skill-tree/3.26.0/${validDuelistPayload}`,
       `https://poedb.tw/us/passive-skill-tree/${validDuelistPayload}`,
@@ -315,6 +372,8 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
           assert.equal(err.code, "POE2-CROSS-GAME-BLOCK");
           assert.equal(err.exitCode, EXIT_CODES.INVALID_ARGS);
           assert.equal(FORBIDDEN_POE1_CMD_RE.test(err.message), false);
+          assert.equal(err.message.includes("secret"), false);
+          assert.equal(String(err.details?.trigger ?? "").includes("secret"), false);
           return true;
         },
       );
@@ -445,18 +504,161 @@ describe("@pob4agents/importers passive tree URL offline decoding & cross-game g
         ascendClassId: 1,
         nodeIds: [59915],
       });
-      for (const url of [
-        `https://www.pathofexile.com/passive-skill-tree/${duelistPayload}`,
-        `https://www.pathofexile.com/passive-skill-tree/1.0.0/${duelistPayload}`,
-      ]) {
+      // Unversioned URL resolves against active 0_5 tree -> Duelist blocked as TREE_URL_POE1_CLASS_IN_POB2
+      await assert.rejects(
+        () =>
+          resolvePoe2BuildSource(
+            `https://www.pathofexile.com/passive-skill-tree/${duelistPayload}`,
+            { engineDir: tmp, env: disabledEnv, offline: true },
+          ),
+        (err: unknown) =>
+          err instanceof CrossGameError &&
+          err.code === "POE2-CROSS-GAME-BLOCK" &&
+          err.ruleId === "TREE_URL_POE1_CLASS_IN_POB2",
+      );
+      // Explicit 1.0.0 URL when 1_0 TreeData is missing -> precise POE2-IMPORT-ERROR instead of silent 0_5 fallback
+      await assert.rejects(
+        () =>
+          resolvePoe2BuildSource(
+            `https://www.pathofexile.com/passive-skill-tree/1.0.0/${duelistPayload}`,
+            { engineDir: tmp, env: disabledEnv, offline: true },
+          ),
+        (err: unknown) =>
+          err instanceof AppError &&
+          !(err instanceof CrossGameError) &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.message.includes("1_0") &&
+          err.message.includes("POB2_DISABLE_TREE_1_0_OVERLAY"),
+      );
+      // Explicit 0.5.0 URL with Duelist/Shadow still rejects with TREE_URL_POE1_CLASS_IN_POB2
+      await assert.rejects(
+        () =>
+          resolvePoe2BuildSource(
+            `https://www.pathofexile.com/passive-skill-tree/0.5.0/${duelistPayload}`,
+            { engineDir: tmp, env: disabledEnv, offline: true },
+          ),
+        (err: unknown) =>
+          err instanceof CrossGameError &&
+          err.code === "POE2-CROSS-GAME-BLOCK" &&
+          err.ruleId === "TREE_URL_POE1_CLASS_IN_POB2",
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("warns on unversioned pathofexile.com URLs, flags <50% PoE2 node hit rate, and recognizes .build planner JSON", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-url-guard-"));
+    try {
+      const poe2Dir = path.join(tmp, "PoE2");
+      fs.mkdirSync(path.join(poe2Dir, "Classes"), { recursive: true });
+      fs.mkdirSync(path.join(poe2Dir, "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(path.join(poe2Dir, "Classes", "PassiveTree.lua"), "-- sentinel\n", "utf8");
+      fs.writeFileSync(
+        path.join(poe2Dir, "TreeData", "1_0", "tree.lua"),
+        `return {
+          classes = {
+            [1] = {
+              integerId = 1,
+              name = "Witch",
+              ascendancies = { [1] = { id = "Infernalist", name = "Infernalist" } },
+            },
+          },
+          nodes = {
+            [101] = { name = "Valid A" },
+            [102] = { name = "Valid B" },
+            [103] = { name = "Valid C" },
+          },
+        }`,
+        "utf8",
+      );
+
+      // 1/4 valid nodes (< 50%) on unversioned pathofexile.com -> [CROSS-GAME WARNING] at warnings[0]
+      const poe1LikePayload = encodePayload({
+        version: 6,
+        classId: 1,
+        ascendClassId: 1,
+        nodeIds: [101, 55001, 55002, 55003],
+      });
+      const lowHitRes = await resolvePoe2BuildSource(
+        `https://www.pathofexile.com/passive-skill-tree/${poe1LikePayload}`,
+        { engineDir: tmp, offline: true },
+      );
+      assert.ok(lowHitRes.warnings[0]?.startsWith("[CROSS-GAME WARNING]"));
+      assert.ok(lowHitRes.warnings[0]?.includes("1/4"));
+      assert.ok(
+        lowHitRes.warnings.some((w) => w.includes("shared by PoE1 and PoE2")),
+        "Expected shared-prefix warning on unversioned pathofexile.com URL",
+      );
+
+      // 2/4 valid nodes (50%) on unversioned pathofexile.com -> shared warning only, no [CROSS-GAME WARNING]
+      const halfHitPayload = encodePayload({
+        version: 6,
+        classId: 1,
+        ascendClassId: 1,
+        nodeIds: [101, 102, 55002, 55003],
+      });
+      const halfHitRes = await resolvePoe2BuildSource(
+        `https://pathofexile.com/passive-skill-tree/${halfHitPayload}`,
+        { engineDir: tmp, offline: true },
+      );
+      assert.equal(
+        halfHitRes.warnings.some((w) => w.includes("[CROSS-GAME WARNING]")),
+        false,
+      );
+      assert.ok(halfHitRes.warnings.some((w) => w.includes("shared by PoE1 and PoE2")));
+
+      // Versioned pathofexile.com/1.0.0/ and pathofexile2.com do NOT emit shared-prefix warning
+      const versionedRes = await resolvePoe2BuildSource(
+        `https://www.pathofexile.com/passive-skill-tree/1.0.0/${poe1LikePayload}`,
+        { engineDir: tmp, offline: true },
+      );
+      assert.equal(
+        versionedRes.warnings.some((w) => w.includes("shared by PoE1 and PoE2")),
+        false,
+      );
+
+      // Official PoE2 1.0 Build Planner .build JSON files (and .json with planner schema) emit guided error
+      const plannerPayload = JSON.stringify({
+        name: "My 1.0 Warrior",
+        passives: ["strength89", "AscendancyWarrior1Small3"],
+        skills: [],
+        inventory_slots: {},
+      });
+      for (const fname of ["warrior.build", "planner_export.json"]) {
+        const fpath = path.join(tmp, fname);
+        fs.writeFileSync(fpath, plannerPayload, "utf8");
         await assert.rejects(
-          () => resolvePoe2BuildSource(url, { engineDir: tmp, env: disabledEnv, offline: true }),
+          () => resolvePoe2BuildSource(fpath, { offline: true }),
           (err: unknown) =>
-            err instanceof CrossGameError &&
-            err.code === "POE2-CROSS-GAME-BLOCK" &&
-            err.ruleId === "TREE_URL_POE1_CLASS_IN_POB2",
+            err instanceof AppError &&
+            err.code === "POE2-IMPORT-ERROR" &&
+            err.details?.format === "poe2_build_planner_json" &&
+            err.message.includes("Build Planner") &&
+            err.message.includes("poe2db.tw"),
+          fname,
         );
       }
+
+      // Inline / stdin Build Planner JSON must also emit the same guided POE2-IMPORT-ERROR
+      await assert.rejects(
+        () => resolvePoe2BuildSource(plannerPayload, { offline: true }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-IMPORT-ERROR" &&
+          err.details?.format === "poe2_build_planner_json" &&
+          err.message.includes("Build Planner") &&
+          err.message.includes("poe2db.tw"),
+        "inline planner JSON",
+      );
+
+      // JSON-wrapped PoB2 share code inline must still decode cleanly (not hijacked as .build)
+      const wrappedCodeRes = await resolvePoe2BuildSource(
+        JSON.stringify({ pobCode: versionedRes.code }),
+        { offline: true },
+      );
+      assert.equal(wrappedCodeRes.sourceKind, "pob2_code");
+      assert.ok(wrappedCodeRes.xml.includes("<PathOfBuilding2>"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

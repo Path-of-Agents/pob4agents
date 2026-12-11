@@ -99,3 +99,35 @@ export function parseLeadingInt(raw: string | null | undefined): number | null {
   const m = LEADING_INT_RE.exec(raw.trim());
   return m?.[1] !== undefined ? Number.parseInt(m[1], 10) : null;
 }
+
+export function normalizeStatMultiline(raw: string): string {
+  if (!raw.includes("\r") && !raw.includes("\n")) {
+    return raw;
+  }
+  return raw
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n")
+    .split("\n")
+    .map((ln) => ln.trim())
+    .filter((ln) => ln.length > 0)
+    .join("\n");
+}
+
+export function countLineBreaks(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) {
+      n += 1;
+    }
+  }
+  return n;
+}
+
+export function isBrokenTruncatedStat(zhCleaned: string, enCleaned: string): boolean {
+  if (zhCleaned.length === 0 || enCleaned.length === 0 || zhCleaned === "范围内的天赋可以在") {
+    return true;
+  }
+  const zhLines = countLineBreaks(zhCleaned) + 1;
+  const enLines = countLineBreaks(enCleaned) + 1;
+  return zhLines > 3 || enLines > 4;
+}

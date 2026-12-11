@@ -75,7 +75,7 @@ const RENTRY_PATTERN =
 const POB2_URI_PATTERN = /^pob2:[/\\]*([a-z0-9]+)[/\\]+([A-Za-z0-9._-]+)$/i;
 const POB_CODE_PATTERN = /^[A-Za-z0-9_-]{32,}={0,2}$/;
 const WIN_DRIVE_PREFIX_RE = /^[A-Za-z]:[/\\]/;
-const LOCAL_SUFFIX_RE = /\.(?:xml|pob|pob2|txt|json)$/i;
+const LOCAL_SUFFIX_RE = /\.(?:xml|pob|pob2|txt|json|build)$/i;
 
 const URI_DOWNLOAD_TEMPLATES: Readonly<
   Record<string, { readonly kind: ImportSourceKind; readonly template: string }>

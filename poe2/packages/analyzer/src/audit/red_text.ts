@@ -31,6 +31,7 @@ import {
   resolveCookbookContextFromWorker,
 } from "./cookbook_triage.js";
 import { type CoreCandidateRecord, finalizeRedTextAudit } from "./red_text_aggregate.js";
+import { isPatch10CoreMechanicLine } from "./red_text_patch10.js";
 import {
   INACTIVE_NON_SHAMAN_BONDED_SUMMARY,
   isBondedPrefixedLine,
@@ -415,7 +416,7 @@ function ingestPassives(
     const isCore =
       inWeaponSetActive &&
       ((sourceKind === "ascendancy" &&
-        (nodeType === "Notable" || isCoreMechanicLine(line)) &&
+        (nodeType === "Notable" || isPatch10CoreMechanicLine(line)) &&
         !isNonCoreAscendancyQolLine(line)) ||
         sourceKind === "keystone");
     const corePriority = 1;

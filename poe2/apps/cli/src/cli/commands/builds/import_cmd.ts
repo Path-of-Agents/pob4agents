@@ -123,9 +123,10 @@ async function handleImportCommand(ctx: CliCommandContext): Promise<number> {
     env: ctx.env,
     platform: ctx.options.platform,
   });
+  const lowerSourceLabel = resolvedInput.sourceLabel.toLowerCase();
   const isJsonFile =
     !resolvedInput.fromClipboard &&
-    resolvedInput.sourceLabel.toLowerCase().endsWith(".json") &&
+    (lowerSourceLabel.endsWith(".json") || lowerSourceLabel.endsWith(".build")) &&
     fs.existsSync(resolvedInput.sourceLabel);
 
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);

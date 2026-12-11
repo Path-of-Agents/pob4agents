@@ -9,6 +9,7 @@ import {
   GAME_ID,
   SCHEMA_VERSION,
 } from "@pob4agents/schema";
+import { redactSecrets } from "./io/redact.js";
 import { echoPath } from "./text.js";
 
 export const EXIT_CODES = {
@@ -152,24 +153,26 @@ export class CrossGameError extends AppError {
     const game = params.game ?? GAME_ID;
     const detectedGame = params.detectedGame ?? (game === "poe2" ? "poe1" : "poe2");
     const cliName = game === "poe2" ? "pob2" : "pob";
-    const message = `[${game.toUpperCase()}-CROSS-GAME-BLOCK] Detected ${detectedGame.toUpperCase()} input in '${cliName}' (trigger: ${params.trigger}): ${params.error}`;
+    const safeTrigger = redactSecrets(params.trigger);
+    const safeError = redactSecrets(params.error);
+    const safeEquivalent =
+      params.equivalentCommand !== undefined ? redactSecrets(params.equivalentCommand) : undefined;
+    const message = `[${game.toUpperCase()}-CROSS-GAME-BLOCK] Detected ${detectedGame.toUpperCase()} input in '${cliName}' (trigger: ${safeTrigger}): ${safeError}`;
     super("POE2-CROSS-GAME-BLOCK", "CrossGameBlock", message, {
       exitCode: EXIT_CODES.INVALID_ARGS,
       hint: params.remediation,
       remediation: params.remediation,
-      ...(params.equivalentCommand !== undefined
-        ? { equivalentCommand: params.equivalentCommand }
-        : {}),
+      ...(safeEquivalent !== undefined ? { equivalentCommand: safeEquivalent } : {}),
       ...(params.ruleId !== undefined ? { ruleId: params.ruleId } : {}),
       details: {
         detectedGame,
-        trigger: params.trigger,
+        trigger: safeTrigger,
       },
     });
     this.name = "CrossGameError";
     this.game = game;
     this.detectedGame = detectedGame;
-    this.trigger = params.trigger;
+    this.trigger = safeTrigger;
   }
 }
 

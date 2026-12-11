@@ -19,6 +19,7 @@ import {
   renderProjectedMarkdown,
   toAppError,
   unwrapOr,
+  validateUrl,
 } from "@pob4agents/core";
 import { CliErrorEnvelopeSchema, ErrorEnvelopeSchema } from "@pob4agents/schema";
 
@@ -47,6 +48,44 @@ describe("@pob4agents/core", () => {
     });
     assert.equal(crossErr.code, "POE2-CROSS-GAME-BLOCK");
     assert.equal(crossErr.exitCode, EXIT_CODES.INVALID_ARGS);
+
+    // CrossGameError and validateUrl must redact URL credentials from message & details.trigger
+    const secretUrl = "https://user:supersecret@pathofexile.com/passive-skill-tree/3.25.0/AAAABg==";
+    const directCross = new CrossGameError({
+      trigger: secretUrl,
+      error: `Blocked ${secretUrl}`,
+      remediation: "Use a PoE2 URL.",
+      ruleId: "URL_POE1_PASSIVE_TREE",
+    });
+    assert.equal(directCross.message.includes("supersecret"), false);
+    assert.equal(directCross.trigger.includes("supersecret"), false);
+    assert.equal(String(directCross.details?.trigger ?? "").includes("supersecret"), false);
+    assert.ok(directCross.trigger.includes("://***@"));
+
+    for (const credUrl of [
+      secretUrl,
+      "https://user:p@ss@pathofexile.com/passive-skill-tree/3.25.0/AAAABg==",
+      "https://alice:hunter2@poedb.tw/us/Vaal_Regalia",
+    ]) {
+      assert.throws(
+        () => validateUrl(credUrl),
+        (caught: unknown) => {
+          assert.ok(caught instanceof CrossGameError);
+          assert.equal(caught.code, "POE2-CROSS-GAME-BLOCK");
+          for (const leaked of ["supersecret", "hunter2", "p@ss", "@ss"]) {
+            assert.equal(caught.message.includes(leaked), false, `leaked '${leaked}' in message`);
+            assert.equal(
+              String(caught.details?.trigger ?? "").includes(leaked),
+              false,
+              `leaked '${leaked}' in details.trigger`,
+            );
+          }
+          assert.ok(String(caught.details?.trigger ?? "").includes("://***@"));
+          return true;
+        },
+        credUrl,
+      );
+    }
 
     const legacyErr = new LegacyPatchError({
       trigger: "recombinator",
