@@ -1,4 +1,4 @@
-# pob4agents2（`pob2`，流放之路 2）
+# pob4agents2（p4a2，`pob2`，流放之路 2）
 
 **简体中文** | [English](README_EN.md)
 
