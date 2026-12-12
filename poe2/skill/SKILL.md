@@ -1,9 +1,9 @@
 ---
 name: pob-poe2
-description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`): diagnose, what-if, craft, securable trade, tablet/relic, WeGame, Spirit/instill/rune. 精魂 护符 涂灌 符文 做装 市集 碑牌 圣物 预兆 Waystone 开荒.
+description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2, alias p4a2): diagnose, what-if, craft, securable trade, tablet/relic, WeGame, Spirit/instill/rune. 精魂 护符 涂灌 符文 做装 市集 碑牌 圣物 预兆 Waystone 开荒.
 ---
 
-# PoE2 Headless PoB2 Skill (`pob4agents2`, `pob2`)
+# PoE2 Headless PoB2 Skill (`pob4agents2`, alias `p4a2`, command `pob2`)
 
 > **首屏红线**
 > 1. **默认 Markdown 优先**：`load`/`diagnose`/`skills`/`items`/`spirit` 直读 Markdown；展全红字用 `diagnose --all-red`，禁 `export --xml` 手解。
