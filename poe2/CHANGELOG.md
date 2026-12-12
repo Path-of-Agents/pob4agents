@@ -1,5 +1,26 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.0
+<!-- announce -->
+
+### 中文
+
+- 引擎打包改成钉上游提交，不再等 PoB2 `master` 发版：`pob2-engine.zip` 现在直接取自 PoB2 `dev` 的 `dcfa74d1`（PoE2 1.0.0 完整游戏数据导出 #2725 及其后续修正），包内带自洽的 `PoE2/manifest.xml` 与 `PoE2/.pob2_upstream_pin.json`（`version=0.25.0+dev.dcfa74d121b8`）。引擎包由 6,601,182 B 变为 7,263,520 B（1,287 个文件），发版侧与客户端读同一份 pin，`poe2/apps/cli/engine-upstream.json` 是唯一真源。
+- 版本戳正式解锁到 1.0：`TARGET_GAME_PATCH` 与默认树版本改为 `1.0.0` / `1_0`（analyzer 版本戳、core 天赋树选择、lua-bridge 树发现三处一致），运行期的 1.0 天赋树覆盖层随之自退场（`tree10OverlayRetired`），引擎里原生的 `TreeData/1_0/tree.lua` 直接生效，不再需要叠加。
+- 1.0 游戏数据真正进包：`Data/Misc.lua` 已是 1.0 数值（点燃 5 秒、中毒 4 秒、流血 8 秒且玩家首次 5 秒、流血伤害每分钟 1800‰），机制计算与事实卡不再按 0.5.5 的旧值猜。
+- 老用户升级不会被旧引擎拽回去：从 0.24.0 / 0.25.0 升到本版之后，`pob2 update` 面对上游 `master` 的 0.25.0 会三重拦截（天赋树时代、archive pin、semver），`--json` 输出里能看到 `engineDowngradeBlocked` 与跳过原因，中文包照常增量更新；等上游 `master` 发布高于 0.25.0 且带 `TreeData/1_0` 时自动解冻；`--force` 或显式 `--engine-ref` 可手动覆盖，`--from-dir` 会保留 `.pob2_upstream_pin.json`。
+- 1.0 内容一并合入：WeGame 1.0 珠宝半径与词缀类型、Runic Ward、第三套武器组、Chakra 符文与 6 个护符（#285），Trade2 1.0 元数据、8 位永恒征服者与 1.0 stat ID 正则（#288），以及 1.0 Lua ABI 与 SSOT 刷新（#287）。
+- 逃生口：发版与本地打包都可 `-f engine_ref=manifest` / `--engine-ref manifest` 回到旧的 `master` manifest 模式；汉化数据可用 `--zh-data-tag` / `zh_data_tag` 钉版（默认仍自动前进到已签名的 `data-<n>`，本版为 `data-29`）。
+
+### English
+
+- Engine packing is now pinned to an upstream commit instead of waiting for a PoB2 `master` release: `pob2-engine.zip` is taken directly from PoB2 `dev` at `dcfa74d1` (the PoE2 1.0.0 full game-data export #2725 plus its follow-up fixes) and carries a self-consistent `PoE2/manifest.xml` alongside `PoE2/.pob2_upstream_pin.json` (`version=0.25.0+dev.dcfa74d121b8`). The engine bundle grows from 6,601,182 B to 7,263,520 B (1,287 files); the release side and the client read the same pin, with `poe2/apps/cli/engine-upstream.json` as the single source of truth.
+- The version stamp is unlocked to 1.0: `TARGET_GAME_PATCH` and the default tree version become `1.0.0` / `1_0` (consistent across the analyzer stamp, the core tree selection and lua-bridge tree discovery), so the runtime 1.0 tree overlay retires itself (`tree10OverlayRetired`) and the engine's native `TreeData/1_0/tree.lua` takes effect directly.
+- The 1.0 game data is really in the bundle: `Data/Misc.lua` now carries the 1.0 values (ignite 5s, poison 4s, bleeding 8s with a 5s player first hit, 1800 per-mille bleeding damage per minute), so mechanics and fact cards stop guessing from the old 0.5.5 numbers.
+- Existing installs cannot be dragged back to the old engine: after upgrading from 0.24.0 / 0.25.0, `pob2 update` blocks upstream `master` 0.25.0 through three guards (tree era, archive pin, semver) and reports `engineDowngradeBlocked` plus the skip reason in `--json`, while the Chinese pack keeps updating incrementally. It unfreezes automatically once upstream `master` publishes above 0.25.0 with `TreeData/1_0`; `--force` or an explicit `--engine-ref` overrides it by hand, and `--from-dir` preserves `.pob2_upstream_pin.json`.
+- 1.0 content lands with it: WeGame 1.0 jewel radii and mod types, Runic Ward, the third weapon set, Chakra runes and 6 charms (#285), Trade2 1.0 metadata with 8 Timeless conquerors and 1.0 stat-ID regexes (#288), plus the 1.0 Lua ABI and SSOT refresh (#287).
+- Escape hatches: releases and local packing can both go back to the legacy `master` manifest mode with `-f engine_ref=manifest` / `--engine-ref manifest`, and the Chinese data can be pinned with `--zh-data-tag` / `zh_data_tag` (the default still walks forward to signed `data-<n>` releases, `data-29` for this build).
+
 ## v0.1.19
 <!-- announce -->
 
