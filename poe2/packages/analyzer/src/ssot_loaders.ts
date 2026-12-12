@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { AppError, EXIT_CODES, echoPath } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoPath, stripUtf8Bom } from "@pob4agents/core";
 import {
   CraftDataStore,
   type JackpotWhitelistDoc,
@@ -40,7 +40,7 @@ const runeCatalogCache = new Map<string, RuneInstillCatalog>();
 const jackpotWhitelistCache = new Map<string, JackpotWhitelistDoc>();
 
 function readJsonFile(filePath: string): unknown {
-  const raw = fs.readFileSync(filePath, "utf8");
+  const raw = stripUtf8Bom(fs.readFileSync(filePath, "utf8"));
   const parsed: unknown = JSON.parse(raw);
   return parsed;
 }

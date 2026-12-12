@@ -107,6 +107,11 @@ export function boundLongTokens(text: string): string {
   return text.replace(LONG_TOKEN_RE, (tok) => `<${countCodepoints(tok)}-char argument>`);
 }
 
+/** Remove a single leading UTF-8 BOM (`\uFEFF`), common in Windows PowerShell 5.1 UTF-8 files. */
+export function stripUtf8Bom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 /** Remove every trailing character present in `chars` in linear time (avoids `/x+$/` ReDoS). */
 export function trimTrailingChars(text: string, chars: string): string {
   let end = text.length;

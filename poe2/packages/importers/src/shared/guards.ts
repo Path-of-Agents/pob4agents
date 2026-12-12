@@ -27,7 +27,12 @@ export function deepCloneJson(value: unknown): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
-    out[k] = deepCloneJson(v);
+    Object.defineProperty(out, k, {
+      value: deepCloneJson(v),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }

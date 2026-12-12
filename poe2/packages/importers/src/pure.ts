@@ -181,6 +181,7 @@ export {
   type SlotBuildContext,
   type TradeFocusMode,
 } from "./trade/grad_mapper.js";
+export { alignTrade2MetaItems, createTrade2ItemLocalizer } from "./trade/item_localize.js";
 export {
   type CompactListingRow,
   compactTradeListing,

@@ -339,7 +339,7 @@ export function tradeListingToPob2ItemText(entry: unknown): string {
  */
 export function deduplicateListingsByAccount(
   rows: readonly CompactListingRow[],
-  mode: "price" | "score" = "price",
+  mode: "price" | "score" | "first" = "price",
 ): DeduplicatedListingsResult {
   const bestByAccount = new Map<string, CompactListingRow>();
   for (const row of rows) {
@@ -347,6 +347,9 @@ export function deduplicateListingsByAccount(
     const prev = bestByAccount.get(key);
     if (prev === undefined) {
       bestByAccount.set(key, row);
+      continue;
+    }
+    if (mode === "first") {
       continue;
     }
     if (mode === "score") {

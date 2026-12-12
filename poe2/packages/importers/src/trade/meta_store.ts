@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { AppError, EXIT_CODES, readOptionalBoolean, readOptionalString } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readOptionalString, stripUtf8Bom } from "@pob4agents/core";
 import { findUpDir, resolveRealExecPath } from "@pob4agents/lua-bridge";
 import type { RawTrade2RealmDocs, Trade2Realm } from "@pob4agents/schema";
 import { resolveCacheDir } from "@pob4agents/updater";
 import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
 import { isRecord } from "../shared/guards.js";
+import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize.js";
 import { TRADE2_REALM_HOSTS } from "./securable.js";
 
 export const TRADE2_META_TTL_MS = 24 * 60 * 60 * 1000;
@@ -139,41 +140,6 @@ function indexStatsById(statsDoc: unknown): Map<string, string> {
   return out;
 }
 
-function extractItemRows(itemsDoc: unknown): {
-  readonly normals: readonly string[];
-  readonly uniques: ReadonlyArray<readonly [string, string]>;
-} {
-  const normals: string[] = [];
-  const uniques: Array<readonly [string, string]> = [];
-  if (!isRecord(itemsDoc) || !Array.isArray(itemsDoc.result)) {
-    return { normals, uniques };
-  }
-  for (const grp of itemsDoc.result) {
-    if (!isRecord(grp) || !Array.isArray(grp.entries)) {
-      continue;
-    }
-    for (const entry of grp.entries) {
-      if (!isRecord(entry)) {
-        continue;
-      }
-      const itemType = readOptionalString(entry, "type") ?? "";
-      if (itemType.length === 0) {
-        continue;
-      }
-      const isUnique = isRecord(entry.flags) && readOptionalBoolean(entry.flags, "unique") === true;
-      if (isUnique) {
-        const name = readOptionalString(entry, "name") ?? "";
-        if (name.length > 0) {
-          uniques.push([name, itemType]);
-        }
-      } else {
-        normals.push(itemType);
-      }
-    }
-  }
-  return { normals, uniques };
-}
-
 /** A realm's `{realm}_{leagues,items,stats}.json` from a metadata directory; null if one is missing. */
 export function readTrade2RealmDocs(
   fixtureDir: string,
@@ -186,9 +152,9 @@ export function readTrade2RealmDocs(
     return null;
   }
   return {
-    leagues: JSON.parse(fs.readFileSync(leaguesPath, "utf8")),
-    items: JSON.parse(fs.readFileSync(itemsPath, "utf8")),
-    stats: JSON.parse(fs.readFileSync(statsPath, "utf8")),
+    leagues: JSON.parse(stripUtf8Bom(fs.readFileSync(leaguesPath, "utf8"))),
+    items: JSON.parse(stripUtf8Bom(fs.readFileSync(itemsPath, "utf8"))),
+    stats: JSON.parse(stripUtf8Bom(fs.readFileSync(statsPath, "utf8"))),
   };
 }
 
@@ -323,29 +289,12 @@ export async function loadTrade2MetaBundle(
   const statTextById =
     realm === "intl" ? intlStatTextById : indexStatsById(targetLoaded.docs.stats);
 
-  const intlItems = extractItemRows(intlLoaded.docs.items);
-  const locItems = realm === "intl" ? intlItems : extractItemRows(targetLoaded.docs.items);
-
-  const baseEnToLocal: Record<string, string> = {};
-  if (intlItems.normals.length === locItems.normals.length) {
-    for (let i = 0; i < intlItems.normals.length; i += 1) {
-      const en = intlItems.normals[i];
-      const loc = locItems.normals[i];
-      if (en !== undefined && loc !== undefined) {
-        baseEnToLocal[en] = loc;
-      }
-    }
-  }
-  const uniqueEnToLocal: Record<string, string> = {};
-  if (intlItems.uniques.length === locItems.uniques.length) {
-    for (let i = 0; i < intlItems.uniques.length; i += 1) {
-      const en = intlItems.uniques[i];
-      const loc = locItems.uniques[i];
-      if (en !== undefined && loc !== undefined) {
-        uniqueEnToLocal[en[0]] = loc[0];
-      }
-    }
-  }
+  const aligned = alignTrade2MetaItems(
+    intlLoaded.docs.items,
+    realm === "intl" ? intlLoaded.docs.items : targetLoaded.docs.items,
+  );
+  const baseEnToLocal = safeRecordFromMap(aligned.baseEnToLocal);
+  const uniqueEnToLocal = safeRecordFromMap(aligned.uniqueEnToLocal);
 
   return {
     realm,

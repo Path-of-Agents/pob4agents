@@ -94,6 +94,42 @@ export const Trade2PriceFilterSchema = z.object({
 });
 export type Trade2PriceFilter = z.infer<typeof Trade2PriceFilterSchema>;
 
+const FORBIDDEN_TRADE2_SORT_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function hasTrade2SortControlChar(key: string): boolean {
+  for (let i = 0; i < key.length; i += 1) {
+    const code = key.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const Trade2SortDirectionSchema = z.enum(["asc", "desc"]);
+
+const Trade2SortSchema = z
+  .record(z.string().min(1), Trade2SortDirectionSchema)
+  .refine((obj) => Object.keys(obj).length > 0, {
+    message: "Trade2 sort must specify at least one sort field.",
+  })
+  .refine(
+    (obj) =>
+      Object.keys(obj).every(
+        (key) =>
+          key.trim() === key &&
+          !hasTrade2SortControlChar(key) &&
+          !FORBIDDEN_TRADE2_SORT_KEYS.has(key),
+      ),
+    {
+      message: "Trade2 sort contains an invalid or forbidden key.",
+    },
+  );
+
 export const Trade2QueryBodySchema = z.object({
   query: z.object({
     status: Trade2StatusSchema,
@@ -127,7 +163,7 @@ export const Trade2QueryBodySchema = z.object({
       .passthrough()
       .optional(),
   }),
-  sort: z.record(z.string(), z.enum(["asc", "desc"])).optional(),
+  sort: Trade2SortSchema.optional(),
 });
 export type Trade2QueryBody = z.infer<typeof Trade2QueryBodySchema>;
 

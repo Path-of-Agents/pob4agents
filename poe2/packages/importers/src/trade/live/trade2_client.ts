@@ -15,8 +15,10 @@ import {
   applyTradeFilters,
   buildTrade2Shortlink,
   buildTrade2WebResultUrl,
+  hasCustomTrade2Sort,
   lockSecurableQuery,
   TRADE2_GAME_REALM,
+  withDefaultTrade2Sort,
 } from "../securable.js";
 import { createTrade2AuthProvider, type Trade2AuthProvider } from "./auth_guard.js";
 import {
@@ -488,7 +490,11 @@ export class Trade2Client {
         : compact;
     const dedup = deduplicateListingsByAccount(
       ranked,
-      plan.mode === "guest_l1" && hasWeights ? "score" : "price",
+      plan.mode === "guest_l1" && hasWeights
+        ? "score"
+        : hasCustomTrade2Sort(plan.liveQuery)
+          ? "first"
+          : "price",
     );
 
     return {
@@ -520,7 +526,7 @@ export class Trade2Client {
    * or L0 shortlink fallback on CN no-cookie / 401 / 403 / 429 / offline).
    */
   async search(options: Trade2LiveSearchOptions): Promise<Trade2LiveSearchResult> {
-    const lockedInput = lockSecurableQuery(options.queryBody);
+    const lockedInput = withDefaultTrade2Sort(lockSecurableQuery(options.queryBody));
     const ctx = this.auth.getAuthContext(options.realm);
 
     if (options.offline === true || this.http.offline) {

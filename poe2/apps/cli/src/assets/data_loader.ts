@@ -10,7 +10,7 @@ import {
   loadTrade2MetaBundleFromDir,
   loadWaystoneBricksFromFile,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, echoPath, POB2_ENV_KEYS } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoPath, POB2_ENV_KEYS, stripUtf8Bom } from "@pob4agents/core";
 import type {
   JackpotWhitelistDoc,
   ModPoolEngine,
@@ -44,7 +44,7 @@ export interface DataLoadOptions {
 }
 
 function readJsonFile(filePath: string): unknown {
-  const raw = fs.readFileSync(filePath, "utf8");
+  const raw = stripUtf8Bom(fs.readFileSync(filePath, "utf8"));
   const parsed: unknown = JSON.parse(raw);
   return parsed;
 }
@@ -188,7 +188,7 @@ export function loadRelicPoolDoc(
 }
 
 export function parseJsonOrFile(rawOrPath: string, cwd: string): unknown {
-  const trimmed = rawOrPath.trim();
+  const trimmed = stripUtf8Bom(rawOrPath).trim();
   if (trimmed.length === 0) {
     throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", "Expected JSON string or file path.", {
       exitCode: EXIT_CODES.INVALID_ARGS,
@@ -224,7 +224,7 @@ export function parseJsonOrFile(rawOrPath: string, cwd: string): unknown {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      `Failed to parse JSON file '${resolved}': ${msg}`,
+      `Failed to parse JSON file '${echoPath(resolved)}': ${msg}`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }

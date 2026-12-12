@@ -17,8 +17,11 @@ import {
   createTrade2Client,
   getGGGRateLimiter,
   isOfflineEnv,
+  type LocalizedTrade2QueryResult,
   loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
+  localizeTrade2QueryForRealm,
   lockSecurableQuery,
+  type NetHttpClient,
   priceSingleItem,
   resolveCxPriceBook,
   type Trade2AuthProvider,
@@ -33,6 +36,7 @@ import {
   type Trade2StatGroup,
 } from "@pob4agents/schema";
 import { resolveTrade2MetaDir } from "../../../assets/data_loader.js";
+import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import type { CliCommandContext } from "../../types.js";
 import {
   buildCraftTargetStatGroups,
@@ -43,6 +47,8 @@ import {
 export interface CliTrade2Session {
   readonly authProvider: Trade2AuthProvider;
   readonly client: Trade2Client;
+  readonly httpClient: NetHttpClient;
+  readonly cacheDir: string;
   readonly offline: boolean;
 }
 
@@ -203,7 +209,35 @@ export function createCliTrade2Session(ctx: CliCommandContext): CliTrade2Session
     httpClient,
     rateLimiterFactory: (realm) => getGGGRateLimiter(realm, { cacheDir }),
   });
-  return { authProvider, client, offline };
+  return { authProvider, client, httpClient, cacheDir, offline };
+}
+
+/**
+ * Localize `query.name` / `query.type` in a CLI Trade2 query to `realm` before L1 search or L0 link.
+ * Reuses the active session's `httpClient`/`cacheDir` and honors explicit `--meta-dir` / `--offline`.
+ */
+export async function localizeCliTrade2Query(
+  ctx: CliCommandContext,
+  session: CliTrade2Session,
+  realm: Trade2Realm,
+  queryBody: Trade2QueryBody,
+  explicitMetaDir?: string | undefined,
+): Promise<LocalizedTrade2QueryResult> {
+  const fixtureDir = explicitMetaDir?.trim() || ctx.options.metaDir?.trim() || undefined;
+  return localizeTrade2QueryForRealm(queryBody, {
+    realm,
+    assetsDir: resolveEffectiveAssetsDir({
+      assetsDir: ctx.options.assetsDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+    }),
+    fixtureDir,
+    cacheDir: session.cacheDir,
+    offline: session.offline,
+    httpClient: session.httpClient,
+    env: ctx.env,
+    cwd: ctx.cwd,
+  });
 }
 
 export function resolveDefaultLeagueForRealm(
