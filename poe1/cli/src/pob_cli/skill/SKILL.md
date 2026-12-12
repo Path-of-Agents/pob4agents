@@ -1,9 +1,9 @@
 ---
 name: pob-poe1
-description: Path of Exile 1 (PoE1 3.30, 流放之路1) headless PoB build diagnosis, DPS/EHP Pinnacle audit, what-if optimization, map-regex, official trade, crafting bench, and timeless jewel search via `pob` CLI. Triggers: PoE1, PoE1 PoB, pobb.in, poe.ninja/poe1, PoE1配装, PoE1天赋, PoE1宝石, 伤害计算, 脱水, 跑PoB, 洗图正则, PoE1市集, 台服市集, 工艺台, 永恒珠宝, 法血, 猎首, 大法师, 正火, 圣宗, 残存, 内脏, 符文之结, 易变瓦尔宝珠, 遺守使徒.
+description: Path of Exile 1 (PoE1 3.30, 流放之路1) headless PoB build diagnosis, DPS/EHP Pinnacle audit, what-if optimization, map-regex, official trade, crafting bench, and timeless jewel search via `pob` CLI (pob4agents, alias p4a). Triggers: p4a, pob4agents, PoE1, PoE1 PoB, pobb.in, poe.ninja/poe1, PoE1配装, PoE1天赋, PoE1宝石, 伤害计算, 脱水, 跑PoB, 洗图正则, PoE1市集, 台服市集, 工艺台, 永恒珠宝, 法血, 猎首, 大法师, 正火, 圣宗, 残存, 内脏, 符文之结, 易变瓦尔宝珠, 遺守使徒.
 ---
 
-# PoE1 3.30 Headless PoB Skill (`pob4agents`, command `pob`)
+# PoE1 3.30 Headless PoB Skill (`pob4agents`, alias `p4a`, command `pob`)
 
 ## Core Red Lines
 
