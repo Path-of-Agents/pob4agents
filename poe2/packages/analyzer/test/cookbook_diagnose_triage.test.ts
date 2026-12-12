@@ -730,9 +730,7 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
       "Expected the archived Meta Energy entry to stop suppressing the Cast on Critical probe row",
     );
     assert.equal(
-      res.audit.coreSuspects.some(
-        (e) => e.cookbookSlug === "meta-energy-trigger-rate-unsimulated",
-      ),
+      res.audit.coreSuspects.some((e) => e.cookbookSlug === "meta-energy-trigger-rate-unsimulated"),
       false,
     );
     assert.ok(

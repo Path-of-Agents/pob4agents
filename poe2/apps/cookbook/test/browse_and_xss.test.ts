@@ -101,7 +101,7 @@ describe("public cookbook browser, API & XSS defenses", () => {
     if (!isRecord(json)) return;
     assert.equal(json.ok, true);
     assert.equal(json.service, "pob2-cookbook");
-    assert.equal(json.entriesLoaded, 12);
+    assert.equal(json.entriesLoaded, 13);
     assert.equal(json.activeCount, 12);
     assert.equal(json.githubBridgeConfigured, false);
     assert.equal(json.trustCfProxy, false);
@@ -145,7 +145,9 @@ describe("public cookbook browser, API & XSS defenses", () => {
     const first = qBody.entries[0];
     assert.equal(isRecord(first) && first.slug === "verglas-ice-crystal-extra-cold", true);
 
-    const bySeverity = await fetch(`${running.url}/api/entries?severity=gate&patch=0.5.5`);
+    const bySeverity = await fetch(
+      `${running.url}/api/entries?severity=gate&patch=1.0.0&status=active`,
+    );
     assert.equal(bySeverity.status, 200);
     const sevBody: unknown = await bySeverity.json();
     assert.equal(isRecord(sevBody) && Array.isArray(sevBody.entries), true);
