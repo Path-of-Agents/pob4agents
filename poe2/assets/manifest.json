@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 27,
+    "lua": 28,
     "data": 15,
-    "total": 42
+    "total": 43
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -83,14 +83,19 @@
       "sha256": "473c162a34e8da226bdcf85a0343fec36daed3d8cc3dc4bf4987228e98e46b6a"
     },
     {
+      "file": "lua/poe2_corpse_explosion_shield.lua",
+      "bytes": 5204,
+      "sha256": "5e100a63c9224c2c7ef2dafac16481e57f9fe55e31dc025fa8aa0c6e9457065f"
+    },
+    {
       "file": "lua/poe2_keystone_radius_shield.lua",
       "bytes": 4572,
       "sha256": "02c5ff8f2078f39024c4526915738a6530b2245d3310501c4c703015bbe1f80c"
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 20004,
-      "sha256": "012af9b236b6f7494f2e1a6eeadbf851636d3f74c03aca4441a22ff3741c2915"
+      "bytes": 20834,
+      "sha256": "512ee7c91a34b63ab9d36208774489e54273308a8320250e4eb81c708fe1148b"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
