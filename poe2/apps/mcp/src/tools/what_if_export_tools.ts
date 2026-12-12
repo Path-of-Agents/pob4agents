@@ -488,79 +488,118 @@ function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
           cache.maxBuildXmlBytes * 6 + 4096,
         );
 
-        return await cache.withBuildLock(ctx.auth.userId, build_id, async () => {
-          const cached = cache.get(ctx.auth.userId, build_id);
-          const exported = await enginePool.withLoadedBuild(cached, (worker) =>
-            exportBuildFromWorker(worker, {
-              includeXml,
-              requireWorkerExport: true,
-              sourceHint: "mcp_export",
-            }),
-          );
+        type LockedExportSnapshot =
+          | {
+              readonly format: "xml";
+              readonly buildId: string;
+              readonly revision: number;
+              readonly safeXml: string;
+              readonly xmlBytes: number;
+            }
+          | {
+              readonly format: "code";
+              readonly buildId: string;
+              readonly revision: number;
+              readonly safeCode: string;
+              readonly codeBytes: number;
+            };
 
-          if (includeXml) {
-            const safeXml = redactSecretsForXml(exported.xml ?? "");
-            const xmlBytes = assertValidatedPoe2BuildXml(
-              safeXml,
-              cache.maxBuildXmlBytes,
-              "mcp_export",
+        const snapshot: LockedExportSnapshot = await cache.withBuildLock(
+          ctx.auth.userId,
+          build_id,
+          async (): Promise<LockedExportSnapshot> => {
+            const cached = cache.get(ctx.auth.userId, build_id);
+            const exported = await enginePool.withLoadedBuild(cached, (worker) =>
+              exportBuildFromWorker(worker, {
+                includeXml,
+                requireWorkerExport: true,
+                sourceHint: "mcp_export",
+              }),
             );
-            return formatValidatedExportResult(
-              {
-                ok: true,
-                game: GAME_ID,
-                build_id: cached.buildId,
-                revision: cached.revision,
+
+            if (includeXml) {
+              const safeXml = redactSecretsForXml(exported.xml ?? "");
+              const xmlBytes = assertValidatedPoe2BuildXml(
+                safeXml,
+                cache.maxBuildXmlBytes,
+                "mcp_export",
+              );
+              return {
                 format: "xml",
-                xml: safeXml,
-                xmlBytes,
-              },
-              maxExportJsonBytes,
-            );
-          }
-
-          const validatedPair = ensureCodeAndXml(exported.code);
-          const safeDecodedXml = redactSecretsForXml(validatedPair.xml);
-          assertValidatedPoe2BuildXml(safeDecodedXml, cache.maxBuildXmlBytes, "mcp_export");
-          const safeCode =
-            safeDecodedXml === validatedPair.xml
-              ? validatedPair.code
-              : xmlToShareCode(safeDecodedXml);
-          const codeBytes = Buffer.byteLength(safeCode, "utf8");
-          if (share === "poe2db") {
-            const shareResult = await shareBuildToPoe2Db(safeCode, {
-              lang,
-              offline: isOffline,
-              env: effectiveEnv,
-              transport: ctx.services.httpTransport,
-              timeoutMs: Math.min(config.requestTimeoutMs, 15_000),
-            });
-            return formatValidatedExportResult(
-              {
-                ok: true,
-                game: GAME_ID,
-                build_id: cached.buildId,
+                buildId: cached.buildId,
                 revision: cached.revision,
-                format: "code",
-                share: shareResult,
-                codeBytes,
-              },
-              config.maxResponseBytes,
-            );
-          }
+                safeXml,
+                xmlBytes,
+              };
+            }
+
+            const validatedPair = ensureCodeAndXml(exported.code);
+            const safeDecodedXml = redactSecretsForXml(validatedPair.xml);
+            assertValidatedPoe2BuildXml(safeDecodedXml, cache.maxBuildXmlBytes, "mcp_export");
+            const safeCode =
+              safeDecodedXml === validatedPair.xml
+                ? validatedPair.code
+                : xmlToShareCode(safeDecodedXml);
+            const codeBytes = Buffer.byteLength(safeCode, "utf8");
+            return {
+              format: "code",
+              buildId: cached.buildId,
+              revision: cached.revision,
+              safeCode,
+              codeBytes,
+            };
+          },
+        );
+
+        if (snapshot.format === "xml") {
           return formatValidatedExportResult(
             {
               ok: true,
               game: GAME_ID,
-              build_id: cached.buildId,
-              revision: cached.revision,
-              format: "code",
-              code: safeCode,
-              codeBytes,
+              build_id: snapshot.buildId,
+              revision: snapshot.revision,
+              format: "xml",
+              xml: snapshot.safeXml,
+              xmlBytes: snapshot.xmlBytes,
             },
             maxExportJsonBytes,
           );
-        });
+        }
+
+        if (share === "poe2db") {
+          const shareResult = await shareBuildToPoe2Db(snapshot.safeCode, {
+            lang,
+            offline: isOffline,
+            env: effectiveEnv,
+            transport: ctx.services.httpTransport,
+            timeoutMs: Math.min(config.requestTimeoutMs, 15_000),
+          });
+          return formatValidatedExportResult(
+            {
+              ok: true,
+              game: GAME_ID,
+              build_id: snapshot.buildId,
+              revision: snapshot.revision,
+              format: "code",
+              share: shareResult,
+              codeBytes: snapshot.codeBytes,
+            },
+            config.maxResponseBytes,
+          );
+        }
+
+        return formatValidatedExportResult(
+          {
+            ok: true,
+            game: GAME_ID,
+            build_id: snapshot.buildId,
+            revision: snapshot.revision,
+            format: "code",
+            code: snapshot.safeCode,
+            codeBytes: snapshot.codeBytes,
+          },
+          maxExportJsonBytes,
+        );
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

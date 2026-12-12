@@ -21,6 +21,7 @@ import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import type { TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   computeConcreteMetricDelta,
+  DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   type EvaluatedPruneBranch,
   enumeratePrunableBranches,
@@ -179,7 +180,7 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
     includeLongOccupiedSocketDetours: true,
   });
 
-  const evalCap = Math.max(48, clampedLimit * 3);
+  const evalCap = DEFAULT_PRUNE_EVAL_CAP;
   const evalBranches = prioritizePruneBranches(enumerated, evalCap);
 
   if (evalBranches.length > 0 && worker.getCaps().evalNodePaths === true) {
@@ -223,6 +224,8 @@ export async function handleLivePruneMode(ctx: LivePruneContext): Promise<Record
       maxClusterSize,
       totalBranchesFound: enumerated.length,
       evaluatedCount: evalRes.evaluatedCount,
+      evaluatedBranches: evalRes.evaluatedCount,
+      totalEnumeratedBranches: enumerated.length,
       safeCount: ranked.safe.length,
       safeTotalCount: ranked.safeTotalCount,
       protectedCount: ranked.protected.length,

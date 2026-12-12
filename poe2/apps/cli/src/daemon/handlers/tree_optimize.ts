@@ -218,7 +218,7 @@ export async function handleTreeOptimizeRpc(
   const limit = readOptionalNumber(params, "limit") ?? 20;
 
   return runAnalyzerOnSlot(host, target, async (worker) => {
-    const treeState = await inspectAllocatedTree(worker);
+    const treeState = await inspectAllocatedTree(worker, { includeHealthHints: false });
     const info = await worker.call("get_build_info", {}).catch(() => ({}));
     const charLevel = Math.max(1, Math.min(100, readOptionalNumber(info, "level") ?? 90));
     const topology = await discoverRuntimeTreeTopology(worker, {

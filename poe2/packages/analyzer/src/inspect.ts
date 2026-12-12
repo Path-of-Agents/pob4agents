@@ -162,6 +162,12 @@ function parseBuildPoints(rawPts: unknown): BuildSummaryPoints | undefined {
       : ws !== undefined
         ? readInteger(ws, "set2", readInteger(ws, "2", -1))
         : -1;
+  const ws3 =
+    readInteger(rawPts, "weaponSet3Used", -1) >= 0
+      ? readInteger(rawPts, "weaponSet3Used", 0)
+      : ws !== undefined
+        ? readInteger(ws, "set3", readInteger(ws, "3", -1))
+        : -1;
 
   return {
     used,
@@ -170,6 +176,7 @@ function parseBuildPoints(rawPts: unknown): BuildSummaryPoints | undefined {
     ...(ascTotal >= 0 ? { ascendancyTotal: ascTotal } : {}),
     ...(ws1 >= 0 ? { weaponSet1Used: ws1 } : {}),
     ...(ws2 >= 0 ? { weaponSet2Used: ws2 } : {}),
+    ...(ws3 > 0 ? { weaponSet3Used: ws3 } : {}),
   };
 }
 

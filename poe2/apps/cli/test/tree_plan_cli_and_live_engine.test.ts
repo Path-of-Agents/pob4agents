@@ -531,6 +531,249 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
     assert.ok(dirtyMd.includes("Tree health cue:"));
     assert.ok(dirtyMd.includes("pob2 tree plan"));
   });
+
+  it("discloses evaluated vs enumerated branch counts in prune and plan Markdown only when capped", () => {
+    const cappedPlanMd = formatTreePlanMarkdown(
+      {
+        metric: "CombinedDPS",
+        dpsKey: "CombinedDPS",
+        baseDps: 50000,
+        baseEhp: 20000,
+        allocatedCount: 100,
+        prune: {
+          evaluatedBranches: 128,
+          totalEnumeratedBranches: 150,
+          safeTotalCount: 12,
+          protectedTotalCount: 116,
+          safe: [],
+          protected: [],
+        },
+      },
+      "CombinedDPS",
+    );
+    assert.ok(
+      cappedPlanMd.includes(
+        "(a) Safe Prune & Waste Cleanup (0/12 safe, 0/116 protected; evaluated 128/150 branches)",
+      ),
+    );
+
+    const uncappedPlanMd = formatTreePlanMarkdown(
+      {
+        metric: "CombinedDPS",
+        dpsKey: "CombinedDPS",
+        baseDps: 50000,
+        baseEhp: 20000,
+        allocatedCount: 100,
+        prune: {
+          evaluatedBranches: 70,
+          totalEnumeratedBranches: 70,
+          safeTotalCount: 5,
+          protectedTotalCount: 65,
+          safe: [],
+          protected: [],
+        },
+      },
+      "CombinedDPS",
+    );
+    assert.ok(!uncappedPlanMd.includes("evaluated 70/70"));
+
+    const cappedPruneMd = formatTreePruneMarkdown(
+      {
+        metric: "CombinedDPS",
+        evaluatedBranches: 128,
+        totalEnumeratedBranches: 150,
+        safeTotalCount: 12,
+        safeCandidates: [],
+      },
+      "CombinedDPS",
+    );
+    assert.ok(cappedPruneMd.includes("; evaluated 128/150 branches)"));
+  });
+
+  it("includes #nodeId in pob2 data tree Markdown output while keeping --json schema unchanged", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-data-tree-md-"));
+    try {
+      const env = { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const jsonRes = await captureCli(["data", "tree", "Acceleration", "--json"], { env });
+      assert.equal(jsonRes.code, 0, jsonRes.stdout + jsonRes.stderr);
+      const parsed: unknown = JSON.parse(jsonRes.stdout);
+      assert.ok(
+        typeof parsed === "object" &&
+          parsed !== null &&
+          "ok" in parsed &&
+          parsed.ok === true &&
+          "items" in parsed &&
+          Array.isArray(parsed.items),
+      );
+      const first: unknown = parsed.items[0];
+      assert.ok(typeof first === "object" && first !== null && "nodeId" in first);
+      const expectedId = Number(first.nodeId);
+      assert.ok(Number.isSafeInteger(expectedId) && expectedId > 0);
+
+      const mdRes = await captureCli(["data", "tree", "Acceleration"], { env });
+      assert.equal(mdRes.code, 0, mdRes.stdout + mdRes.stderr);
+      assert.ok(
+        mdRes.stdout.includes(`**Acceleration** (#${expectedId})`),
+        `expected Markdown line to include #${expectedId}, got:\n${mdRes.stdout}`,
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps live prune totals invariant across --limit values above legacy eval cap", async () => {
+    const slotRec: DaemonSlotRecord = {
+      slotName: "main",
+      rev: 1,
+      committedCode: null,
+      sourceLabel: null,
+      buildInfo: null,
+      undoStack: [],
+      redoStack: [],
+    };
+    const mockHost: DaemonRpcHost = {
+      runtimeDir: os.tmpdir(),
+      engineDir: "",
+      assetsDir: undefined,
+      dataDir: undefined,
+      offline: true,
+      getEnv: () => ({}),
+      getPlatform: () => process.platform,
+      getBridgePool: () => null,
+      hasLoadedSlot: () => true,
+      requireLoadedSlot: () => slotRec,
+      getSlotRecord: () => slotRec,
+      ensureSlotRehydrated: async () => {},
+      persistSlotsRecovery: () => {},
+      loadIntoSlot: async () => ({}),
+      runBridgeRpc: async () => ({}),
+      registerRpcHandler: () => {},
+      getCpuPool: async () => {
+        throw new Error("unused in unit test");
+      },
+    };
+
+    const twigCount = 60;
+    const allocatedNodes = [1, 2, ...Array.from({ length: twigCount }, (_, i) => 100 + i)];
+    const hubNeighbors = [1, ...Array.from({ length: twigCount }, (_, i) => 100 + i)];
+    const nodes = [
+      {
+        id: 1,
+        name: "Start",
+        type: "ClassStart",
+        x: 0,
+        y: 0,
+        isJewelSocket: false,
+        isKeystone: false,
+        isNotable: false,
+        isClassStart: true,
+        isAscendancyStart: false,
+        isAscendancy: false,
+        group: 0,
+        stats: [],
+        neighbors: [2],
+      },
+      {
+        id: 2,
+        name: "Hub",
+        type: "Normal",
+        x: 10,
+        y: 0,
+        isJewelSocket: false,
+        isKeystone: false,
+        isNotable: false,
+        isClassStart: false,
+        isAscendancyStart: false,
+        isAscendancy: false,
+        group: 1,
+        stats: [],
+        neighbors: hubNeighbors,
+      },
+      ...Array.from({ length: twigCount }, (_, i) => ({
+        id: 100 + i,
+        name: `Leaf_${i}`,
+        type: "Normal",
+        x: 20 + i,
+        y: 0,
+        isJewelSocket: false,
+        isKeystone: false,
+        isNotable: false,
+        isClassStart: false,
+        isAscendancyStart: false,
+        isAscendancy: false,
+        group: 100 + i,
+        stats: [],
+        neighbors: [2],
+      })),
+    ];
+    const baseStats = { CombinedDPS: 10_000, TotalEHP: 40_000, Life: 2000 };
+
+    const runSlot = async <T extends object>(
+      _host: DaemonRpcHost,
+      _rawTarget: string | undefined,
+      fn: (worker: AnalyzerWorker) => Promise<T>,
+    ): Promise<Record<string, unknown>> => {
+      const callImpl = async (
+        method: string,
+        params: Readonly<Record<string, unknown>> = {},
+      ): Promise<Record<string, unknown>> => {
+        if (method === "get_tree_state") return { allocatedNodes, overrides: {}, sockets: [] };
+        if (method === "get_build_info") {
+          return { level: 90, classId: 2, className: "Ranger", treeVersion: "1_0" };
+        }
+        if (method === "get_tree_topology") {
+          return { game: "poe2", treeVersion: "1_0", nodeCount: nodes.length, nodes };
+        }
+        if (method === "list_items") return { slots: [], items: [] };
+        if (method === "list_specs") return { activeSpec: 1, specs: [] };
+        if (method === "get_weapon_set_state") return {};
+        if (method === "red_text_probe") {
+          return { ok: true, items: [], skills: [], passives: [], customMods: [] };
+        }
+        if (method === "eval_node_paths") {
+          const rawCands = Array.isArray(params.candidates) ? params.candidates : [];
+          const results = rawCands.flatMap((c: unknown) => {
+            if (typeof c !== "object" || c === null || !("key" in c)) return [];
+            const key = String(c.key);
+            return [{ key, mode: "remove", nodeCount: 1, outputStats: baseStats, deltas: {} }];
+          });
+          return {
+            useFullDPS: false,
+            baseStats,
+            results,
+            evaluatedCount: results.length,
+            elapsedMs: 1,
+          };
+        }
+        return {};
+      };
+      const worker: AnalyzerWorker = {
+        slotName: "main",
+        lastGoodCode: null,
+        hasLoadedBuild: true,
+        isAlive: () => true,
+        getGeneration: () => 1,
+        getRequestCount: () => 0,
+        call: (method, params) => callImpl(method, params ?? {}),
+        callBatch: async (calls) =>
+          Promise.all(calls.map((c) => callImpl(c.method, c.params ?? {}))),
+        getCaps: () => ({ evalNodePaths: true, treeTopology: true }),
+      };
+      const out = await fn(worker);
+      return Object.fromEntries(Object.entries(out));
+    };
+
+    const lim8 = await handleTreeOptimizeRpc(mockHost, { mode: "prune", limit: 8 }, runSlot);
+    const lim30 = await handleTreeOptimizeRpc(mockHost, { mode: "prune", limit: 30 }, runSlot);
+    assert.equal(lim8.safeTotalCount, twigCount);
+    assert.equal(lim30.safeTotalCount, twigCount);
+    assert.equal(lim8.evaluatedBranches, twigCount);
+    assert.equal(lim30.evaluatedBranches, twigCount);
+    assert.equal(lim8.totalEnumeratedBranches, twigCount);
+    assert.equal(lim30.totalEnumeratedBranches, twigCount);
+    assert.equal(lim8.safeCount, 8);
+    assert.equal(lim30.safeCount, 30);
+  });
 });
 
 describe("live PoB2 engine tree plan, rank-wheels & proxy jewel mod verification", () => {

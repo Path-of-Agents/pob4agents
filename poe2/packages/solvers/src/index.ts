@@ -171,13 +171,17 @@ export {
   type PrimaryDamageType,
 } from "./tree/proxy_jewel.js";
 export {
+  DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   enumeratePrunableBranches,
   MAX_PRUNE_CLUSTER_SIZE,
   prioritizePruneBranches,
   validateProtectedNodeIds,
 } from "./tree/prune.js";
-export { rankEvaluatedPruneBranches } from "./tree/prune_guardrails.js";
+export {
+  evaluatePoe2PruneGuardrails,
+  rankEvaluatedPruneBranches,
+} from "./tree/prune_guardrails.js";
 export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
 export type {
   EvaluatedPruneBranch,

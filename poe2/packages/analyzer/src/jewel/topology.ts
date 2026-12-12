@@ -310,7 +310,7 @@ export function parseTreeTopologyFromLua(
       isAscendancyStart: isAscStart,
       isAscendancy,
       groupId,
-      stats: [],
+      stats: raw.stats,
       neighbors,
     };
     nodes.set(nodeId, node);

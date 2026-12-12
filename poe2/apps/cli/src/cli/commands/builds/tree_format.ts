@@ -42,25 +42,39 @@ function formatWeaponSetPoints(points: Readonly<Record<string, unknown>>): strin
       const m2 = ws2 !== null ? readOptionalNumber(ws2, "max") : undefined;
       const s1 = m1 !== undefined ? `${Math.trunc(u1)}/${Math.trunc(m1)}` : `${Math.trunc(u1)}`;
       const s2 = m2 !== undefined ? `${Math.trunc(u2)}/${Math.trunc(m2)}` : `${Math.trunc(u2)}`;
-      return `WS1 ${s1} / WS2 ${s2}`;
+      const parts = [`WS1 ${s1}`, `WS2 ${s2}`];
+      const ws3 = rawWs.length >= 3 && isRecord(rawWs[2]) ? rawWs[2] : null;
+      const u3 = ws3 !== null ? readOptionalNumber(ws3, "used") : undefined;
+      if (u3 !== undefined && Math.trunc(u3) > 0) {
+        const m3 = ws3 !== null ? readOptionalNumber(ws3, "max") : undefined;
+        const s3 = m3 !== undefined ? `${Math.trunc(u3)}/${Math.trunc(m3)}` : `${Math.trunc(u3)}`;
+        parts.push(`WS3 ${s3}`);
+      }
+      return parts.join(" / ");
     }
   }
   if (isRecord(rawWs)) {
     const u1 = readOptionalNumber(rawWs, "set1") ?? readOptionalNumber(rawWs, "1");
     const u2 = readOptionalNumber(rawWs, "set2") ?? readOptionalNumber(rawWs, "2");
-    if (u1 !== undefined || u2 !== undefined) {
+    const u3 = readOptionalNumber(rawWs, "set3") ?? readOptionalNumber(rawWs, "3");
+    const hasWs3 = u3 !== undefined && Math.trunc(u3) > 0;
+    if (u1 !== undefined || u2 !== undefined || hasWs3) {
       const parts: string[] = [];
       if (u1 !== undefined) parts.push(`WS1 ${Math.trunc(u1)}`);
       if (u2 !== undefined) parts.push(`WS2 ${Math.trunc(u2)}`);
+      if (hasWs3) parts.push(`WS3 ${Math.trunc(u3)}`);
       return parts.join(" / ");
     }
   }
   const topWs1 = readOptionalNumber(points, "weaponSet1Used");
   const topWs2 = readOptionalNumber(points, "weaponSet2Used");
-  if (topWs1 !== undefined || topWs2 !== undefined) {
+  const topWs3 = readOptionalNumber(points, "weaponSet3Used");
+  const hasTopWs3 = topWs3 !== undefined && Math.trunc(topWs3) > 0;
+  if (topWs1 !== undefined || topWs2 !== undefined || hasTopWs3) {
     const parts: string[] = [];
     if (topWs1 !== undefined) parts.push(`WS1 ${Math.trunc(topWs1)}`);
     if (topWs2 !== undefined) parts.push(`WS2 ${Math.trunc(topWs2)}`);
+    if (hasTopWs3) parts.push(`WS3 ${Math.trunc(topWs3)}`);
     return parts.join(" / ");
   }
   return null;
@@ -309,8 +323,19 @@ export function formatTreePruneMarkdown(
     safeTotal > shownSafe.length
       ? `showing ${shownSafe.length} of ${safeTotal} safe candidate(s)`
       : `${safeCands.length} safe candidate(s)`;
+  const evaluatedBranches =
+    readOptionalNumber(res, "evaluatedBranches") ?? readOptionalNumber(res, "evaluatedCount");
+  const totalEnumerated =
+    readOptionalNumber(res, "totalEnumeratedBranches") ??
+    readOptionalNumber(res, "totalBranchesFound");
+  const evalScopeSuffix =
+    evaluatedBranches !== undefined &&
+    totalEnumerated !== undefined &&
+    Math.trunc(totalEnumerated) > Math.trunc(evaluatedBranches)
+      ? `; evaluated ${Math.trunc(evaluatedBranches)}/${Math.trunc(totalEnumerated)} branches`
+      : "";
   const lines = [
-    `### PoE2 Tree Prune Candidates (${metric}, ${safeCountText})`,
+    `### PoE2 Tree Prune Candidates (${metric}, ${safeCountText}${evalScopeSuffix})`,
     ...warningLines,
     ...(rows.length > 0 ? rows : ["- (no safe prunable branches within current guardrail limits)"]),
   ];

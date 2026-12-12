@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
+import { solveFixGaps } from "@pob4agents/solvers";
 import {
   formatTreeInspectMarkdown,
   formatTreeRankWheelsMarkdown,
@@ -180,5 +181,157 @@ describe("pob2 tree rank-wheels and tree inspect default Markdown rendering", ()
       "### PoE2 Passive Tree — Monk / Invoker",
       "- Allocated nodes: 15",
     ]);
+  });
+
+  it("renders WS3 points across array, record, and flat payloads when non-zero while preserving 2-set snapshots", () => {
+    const arrayWs3Md = formatTreeInspectMarkdown({
+      className: "Mercenary",
+      ascendClassName: "Tactician",
+      allocatedCount: 110,
+      points: {
+        used: 100,
+        usedMax: 122,
+        weaponSets: [
+          { used: 12, max: 24 },
+          { used: 10, max: 24 },
+          { used: 6, max: 24 },
+        ],
+      },
+    });
+    assert.ok(arrayWs3Md.includes("WS1 12/24 / WS2 10/24 / WS3 6/24"));
+
+    const arrayWs3ZeroMd = formatTreeInspectMarkdown({
+      className: "Mercenary",
+      ascendClassName: "Tactician",
+      allocatedCount: 110,
+      points: {
+        used: 100,
+        usedMax: 122,
+        weaponSets: [
+          { used: 12, max: 24 },
+          { used: 10, max: 24 },
+          { used: 0, max: 24 },
+        ],
+      },
+    });
+    assert.ok(arrayWs3ZeroMd.includes("WS1 12/24 / WS2 10/24"));
+    assert.ok(!arrayWs3ZeroMd.includes("WS3"));
+
+    const recordWs3Md = formatTreeInspectMarkdown({
+      className: "Witch",
+      ascendClassName: "Lich",
+      allocatedCount: 95,
+      points: {
+        used: 95,
+        total: 122,
+        weaponSets: { set1: 8, set2: 4, set3: 3 },
+      },
+    });
+    assert.ok(recordWs3Md.includes("WS1 8 / WS2 4 / WS3 3"));
+
+    const flatWs3Md = formatTreeInspectMarkdown({
+      className: "Witch",
+      ascendClassName: "Lich",
+      allocatedCount: 95,
+      points: {
+        used: 95,
+        total: 122,
+        weaponSet1Used: 6,
+        weaponSet2Used: 4,
+        weaponSet3Used: 5,
+      },
+    });
+    assert.ok(flatWs3Md.includes("WS1 6 / WS2 4 / WS3 5"));
+
+    const flatWs3ZeroMd = formatTreeInspectMarkdown({
+      className: "Witch",
+      ascendClassName: "Lich",
+      allocatedCount: 95,
+      points: {
+        used: 95,
+        total: 122,
+        weaponSet1Used: 6,
+        weaponSet2Used: 4,
+        weaponSet3Used: 0,
+      },
+    });
+    assert.ok(flatWs3ZeroMd.includes("WS1 6 / WS2 4"));
+    assert.ok(!flatWs3ZeroMd.includes("WS3"));
+  });
+
+  it("documents WS3 allocMode 3 in what-if help and protects WS3 attribute nodes in rebalance solver", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ws3-help-"));
+    try {
+      const env = { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const groupHelp = await captureCli(["what-if", "--help"], { env });
+      assert.equal(groupHelp.code, 0, groupHelp.stderr);
+      assert.ok(groupHelp.stdout.includes("WS1/WS2/WS3"));
+      const treeHelp = await captureCli(["help", "what-if", "tree"], { env });
+      assert.equal(treeHelp.code, 0, treeHelp.stderr);
+      assert.ok(treeHelp.stdout.includes("--alloc-mode 0|1|2|3"));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    const snap = {
+      level: 90,
+      ascendancy: "Tactician",
+      strVal: 120,
+      reqStr: 80,
+      dexVal: 70,
+      reqDex: 80,
+      intVal: 100,
+      reqInt: 80,
+      fireTotal: 95,
+      fireMax: 75,
+      coldTotal: 95,
+      coldMax: 75,
+      lightningTotal: 95,
+      lightningMax: 75,
+      chaosTotal: 40,
+      chaosMax: 75,
+      spiritTotal: 100,
+      spiritReserved: 60,
+      spiritUnreserved: 40,
+      combinedDps: 50_000,
+      totalEhp: 30_000,
+      giantsBlood: false,
+      ws2ReqStr: 0,
+      ws2ReqDex: 0,
+      ws2ReqInt: 0,
+      ws2StrVal: null,
+      ws2DexVal: null,
+      ws2IntVal: null,
+    };
+    const report = solveFixGaps({
+      current: snap,
+      bareNet: snap,
+      slots: [],
+      attrNodes: [
+        { nodeId: 101, currentAttr: "str", allocMode: 3, inRadiusJewel: false },
+        { nodeId: 102, currentAttr: "str", allocMode: 0, inRadiusJewel: false },
+      ],
+      catalog: {
+        version: "test",
+        runes: [],
+        runesByKey: new Map(),
+        socketBoundNames: new Set(),
+        emotions: [],
+        emotionsByKey: new Map(),
+        excludedJewelEmotions: new Set(),
+        instills: [],
+        instillsByKey: new Map(),
+        instillsByNodeId: new Map(),
+        instillsByRecipe: new Map(),
+        goldRespecPrices: [],
+        spiritSupports: [],
+        spiritSupportsByKey: new Map(),
+      },
+    });
+    assert.equal(report.stage1.skippedWsOnlyCount, 1);
+    assert.deepEqual(
+      report.stage1.swaps.map((s) => s.nodeId),
+      [102],
+    );
   });
 });
