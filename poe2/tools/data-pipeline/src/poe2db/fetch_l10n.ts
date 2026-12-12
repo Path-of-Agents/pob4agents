@@ -237,9 +237,17 @@ export async function syncPoe2dbL10n(
     const pageSlug = resolvePoe2dbSinglePageSlug(entry);
     const res = await fetchHtml(`${baseUrl}/cn/${encodeURIComponent(pageSlug)}`, fetchOpts);
     if (res.status === 200) {
-      const titleZh = extractPoe2dbSingleItemTitleZh(res.html);
-      if (titleZh !== null) {
-        singlePageFallbackMap.set(slugKey, titleZh);
+      let isCnPath = false;
+      try {
+        isCnPath = new URL(res.finalUrl).pathname.toLowerCase().startsWith("/cn/");
+      } catch {
+        isCnPath = false;
+      }
+      if (isCnPath) {
+        const titleZh = extractPoe2dbSingleItemTitleZh(res.html);
+        if (titleZh !== null) {
+          singlePageFallbackMap.set(slugKey, titleZh);
+        }
       }
     }
   }

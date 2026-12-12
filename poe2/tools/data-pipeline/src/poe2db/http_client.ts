@@ -233,16 +233,42 @@ function openConnectTunnel(
   });
 }
 
-function decodeCompressedBody(raw: Buffer, encodingHeader: string | undefined): string {
+function isZlibOutputLimitError(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  const code = Reflect.get(err, "code");
+  return (
+    code === "ERR_BUFFER_TOO_LARGE" ||
+    (err instanceof RangeError && /output length|maxOutputLength/i.test(err.message))
+  );
+}
+
+function decodeCompressedBody(
+  raw: Buffer,
+  encodingHeader: string | undefined,
+  maxBytes: number,
+  urlForDiag: string,
+): string {
   const enc = (encodingHeader ?? "").trim().toLowerCase();
-  if (enc === "gzip") {
-    return zlib.gunzipSync(raw).toString("utf8");
+  try {
+    if (enc === "gzip") {
+      return zlib.gunzipSync(raw, { maxOutputLength: maxBytes }).toString("utf8");
+    }
+    if (enc === "deflate") {
+      return zlib.inflateSync(raw, { maxOutputLength: maxBytes }).toString("utf8");
+    }
+    if (enc === "br") {
+      return zlib.brotliDecompressSync(raw, { maxOutputLength: maxBytes }).toString("utf8");
+    }
+  } catch (err) {
+    if (isZlibOutputLimitError(err)) {
+      throw new PayloadSizeError(urlForDiag, maxBytes + 1, maxBytes);
+    }
+    throw err;
   }
-  if (enc === "deflate") {
-    return zlib.inflateSync(raw).toString("utf8");
-  }
-  if (enc === "br") {
-    return zlib.brotliDecompressSync(raw).toString("utf8");
+  if (raw.byteLength > maxBytes) {
+    throw new PayloadSizeError(urlForDiag, raw.byteLength, maxBytes);
   }
   return raw.toString("utf8");
 }
@@ -266,6 +292,7 @@ function sendSingleHtmlRequest(
   return new Promise((resolvePromise, rejectPromise) => {
     let settled = false;
     let bodyTimer: NodeJS.Timeout | null = null;
+    let activeTlsSocket: tls.TLSSocket | null = null;
     const isHttps = target.protocol === "https:";
     const targetPort =
       target.port.length > 0 ? Number.parseInt(target.port, 10) : isHttps ? 443 : 80;
@@ -273,6 +300,7 @@ function sendSingleHtmlRequest(
       "User-Agent": options.userAgent,
       Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
       "Accept-Encoding": "gzip, deflate, br",
+      Connection: "close",
       Host: target.host,
     };
 
@@ -282,6 +310,7 @@ function sendSingleHtmlRequest(
         socket: tunnelSocket,
         servername: target.hostname,
       });
+      activeTlsSocket = tlsSocket;
       req = https.request({
         host: target.hostname,
         port: targetPort,
@@ -323,6 +352,15 @@ function sendSingleHtmlRequest(
       }
     };
 
+    const destroyTunnelSockets = (): void => {
+      if (activeTlsSocket !== null && !activeTlsSocket.destroyed) {
+        activeTlsSocket.destroy();
+      }
+      if (tunnelSocket !== null && !tunnelSocket.destroyed) {
+        tunnelSocket.destroy();
+      }
+    };
+
     const fail = (err: Error): void => {
       if (settled) {
         return;
@@ -330,9 +368,7 @@ function sendSingleHtmlRequest(
       settled = true;
       cleanupTimers();
       req.destroy();
-      if (tunnelSocket !== null && !tunnelSocket.destroyed) {
-        tunnelSocket.destroy();
-      }
+      destroyTunnelSockets();
       rejectPromise(err);
     };
 
@@ -352,10 +388,12 @@ function sendSingleHtmlRequest(
       const location = Array.isArray(locHeader) ? locHeader[0] : locHeader;
 
       if (status >= 300 && status < 400 && location !== undefined) {
-        res.resume();
+        res.destroy();
         if (!settled) {
           settled = true;
           cleanupTimers();
+          req.destroy();
+          destroyTunnelSockets();
           resolvePromise({ status, location, html: "", bytes: 0 });
         }
         return;
@@ -395,11 +433,17 @@ function sendSingleHtmlRequest(
           return;
         }
         cleanupTimers();
+        destroyTunnelSockets();
         try {
           const raw = Buffer.concat(chunks, totalBytes);
           const encHeader = res.headers["content-encoding"];
           const enc = Array.isArray(encHeader) ? encHeader[0] : encHeader;
-          const html = decodeCompressedBody(raw, enc);
+          const html = decodeCompressedBody(
+            raw,
+            enc,
+            options.maxBytes,
+            sanitizeUrlForDiagnostic(target.toString()),
+          );
           settled = true;
           resolvePromise({ status, html, bytes: Buffer.byteLength(html, "utf8") });
         } catch (err) {

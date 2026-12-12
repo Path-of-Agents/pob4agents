@@ -152,9 +152,76 @@ function isSkippableHref(href: string): boolean {
   return DNT_ITEM_RE.test(href) || DNT_PREFIX_RE.test(href);
 }
 
+function isTagNameBoundaryCode(code: number): boolean {
+  return (
+    code === 32 || // space
+    code === 9 || // \t
+    code === 10 || // \n
+    code === 13 || // \r
+    code === 12 || // \f
+    code === 47 || // /
+    code === 62 // >
+  );
+}
+
+const ATTR_CLASS_RE = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+const ATTR_HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+
+function readAttrValue(attrs: string, attrName: "class" | "href"): string {
+  const re = attrName === "class" ? ATTR_CLASS_RE : ATTR_HREF_RE;
+  const match = re.exec(attrs);
+  return match?.[1] ?? match?.[2] ?? "";
+}
+
+function hasCssClassToken(classValue: string, tokenLower: string): boolean {
+  for (const part of classValue.split(/\s+/)) {
+    if (part.toLowerCase() === tokenLower) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Linear O(N) cursor scan for the first `<span class="...<classToken>...">...</span>`
+ * inside a small HTML fragment, avoiding regex backtracking on malformed/unclosed markup.
+ */
+function extractFirstSpanByClassLinear(fragment: string, classTokenLower: string): string | null {
+  const lower = fragment.toLowerCase();
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf("<span", cursor);
+    if (start === -1) {
+      return null;
+    }
+    const nextIdx = start + 5;
+    if (nextIdx >= lower.length || !isTagNameBoundaryCode(lower.charCodeAt(nextIdx))) {
+      cursor = nextIdx;
+      continue;
+    }
+    const openEnd = fragment.indexOf(">", nextIdx);
+    if (openEnd === -1) {
+      return null;
+    }
+    const attrs = fragment.slice(nextIdx, openEnd);
+    const classVal = readAttrValue(attrs, "class");
+    if (!hasCssClassToken(classVal, classTokenLower)) {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeIdx = lower.indexOf("</span>", openEnd + 1);
+    if (closeIdx === -1) {
+      return null;
+    }
+    return fragment.slice(openEnd + 1, closeIdx);
+  }
+  return null;
+}
+
 /**
  * Extracts `canonicalSlugKey -> localizedZhName` pairs from a `poe2db.tw/{cn,tw}/...`
- * category HTML page using strict CSS class filtering and `Map` storage (prototype-chain immune).
+ * category HTML page using linear O(N) `indexOf` cursor scanning, strict CSS class filtering,
+ * and `Map` storage (prototype-chain immune).
  */
 export function extractPoe2dbEntityMap(
   html: string,
@@ -162,38 +229,48 @@ export function extractPoe2dbEntityMap(
 ): ReadonlyMap<string, string> {
   const classRe = ENTITY_CLASS_PATTERNS[kind];
   const result = new Map<string, string>();
-  const anchorRe = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
-  let match: RegExpExecArray | null = anchorRe.exec(html);
+  const lower = html.toLowerCase();
+  let cursor = 0;
 
-  while (match !== null) {
-    const attrs = match[1] ?? "";
-    const inner = match[2] ?? "";
-    match = anchorRe.exec(html);
-
-    if (inner.includes("<img")) {
+  while (cursor < lower.length) {
+    const openStart = lower.indexOf("<a", cursor);
+    if (openStart === -1) {
+      break;
+    }
+    const afterTag = openStart + 2;
+    if (afterTag >= lower.length || !isTagNameBoundaryCode(lower.charCodeAt(afterTag))) {
+      cursor = afterTag;
       continue;
     }
-    const classMatch = /\bclass\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(attrs);
-    const classValue = classMatch?.[1] ?? classMatch?.[2] ?? "";
+    const openEnd = html.indexOf(">", afterTag);
+    if (openEnd === -1) {
+      break;
+    }
+    const attrs = html.slice(afterTag, openEnd);
+    const classValue = readAttrValue(attrs, "class");
     if (!classRe.test(classValue)) {
+      cursor = openEnd + 1;
       continue;
     }
-    const hrefMatch = /\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(attrs);
-    const href = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? "").trim();
+    const closeIdx = lower.indexOf("</a>", openEnd + 1);
+    if (closeIdx === -1) {
+      break;
+    }
+    cursor = closeIdx + 4;
+
+    const inner = html.slice(openEnd + 1, closeIdx);
+    if (inner.toLowerCase().includes("<img")) {
+      continue;
+    }
+    const href = readAttrValue(attrs, "href").trim();
     if (isSkippableHref(href)) {
       continue;
     }
 
     let candidateText: string;
     if (kind === "unique") {
-      const uniqueNameMatch =
-        /<span\b[^>]*class\s*=\s*(?:"[^"]*\buniqueName\b[^"]*"|'[^']*\buniqueName\b[^']*')[^>]*>([\s\S]*?)<\/span>/i.exec(
-          inner,
-        );
-      candidateText =
-        uniqueNameMatch?.[1] !== undefined
-          ? stripHtmlTags(uniqueNameMatch[1])
-          : stripHtmlTags(inner);
+      const uniqueSpan = extractFirstSpanByClassLinear(inner, "uniquename");
+      candidateText = uniqueSpan !== null ? stripHtmlTags(uniqueSpan) : stripHtmlTags(inner);
     } else {
       candidateText = stripHtmlTags(inner);
     }
@@ -213,20 +290,40 @@ export function extractPoe2dbEntityMap(
 
 /**
  * Extracts the localized item/keystone title from a single `poe2db.tw/cn/<Slug>` page
- * (`<div class="itemName ..."><span class="lc">...</span></div>`).
+ * (`<div class="itemName ..."><span class="lc">...</span></div>`) in strict O(N) time.
  */
 export function extractPoe2dbSingleItemTitleZh(html: string): string | null {
-  const blockRe =
-    /<div\b[^>]*class\s*=\s*(?:"[^"]*\bitemName\b[^"]*"|'[^']*\bitemName\b[^']*')[^>]*>([\s\S]*?)<\/div>/gi;
-  let blockMatch: RegExpExecArray | null = blockRe.exec(html);
-  while (blockMatch !== null) {
-    const body = blockMatch[1] ?? "";
-    blockMatch = blockRe.exec(html);
-    const lcMatch =
-      /<span\b[^>]*class\s*=\s*(?:"[^"]*\blc\b[^"]*"|'[^']*\blc\b[^']*')[^>]*>([\s\S]*?)<\/span>/i.exec(
-        body,
-      );
-    const text = lcMatch?.[1] !== undefined ? stripHtmlTags(lcMatch[1]) : stripHtmlTags(body);
+  const lower = html.toLowerCase();
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const openStart = lower.indexOf("<div", cursor);
+    if (openStart === -1) {
+      return null;
+    }
+    const afterTag = openStart + 4;
+    if (afterTag >= lower.length || !isTagNameBoundaryCode(lower.charCodeAt(afterTag))) {
+      cursor = afterTag;
+      continue;
+    }
+    const openEnd = html.indexOf(">", afterTag);
+    if (openEnd === -1) {
+      return null;
+    }
+    const attrs = html.slice(afterTag, openEnd);
+    const classValue = readAttrValue(attrs, "class");
+    if (!hasCssClassToken(classValue, "itemname")) {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeIdx = lower.indexOf("</div>", openEnd + 1);
+    if (closeIdx === -1) {
+      return null;
+    }
+    cursor = closeIdx + 6;
+
+    const body = html.slice(openEnd + 1, closeIdx);
+    const lcSpan = extractFirstSpanByClassLinear(body, "lc");
+    const text = lcSpan !== null ? stripHtmlTags(lcSpan) : stripHtmlTags(body);
     if (isValidPoe2dbZhName(text)) {
       return text;
     }

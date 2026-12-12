@@ -93,6 +93,17 @@ export interface ApplyWegameOverlayResult {
   readonly stats: WegameOverlayStats;
 }
 
+function assertSafeOverlayZh(label: string, value: string): string {
+  const clean = value.trim();
+  const injectionHits = findInjectionHits(clean);
+  if (injectionHits.length > 0) {
+    throw new Error(
+      `Refusing unsafe PoE2DB translation for '${sanitizeDiagnosticText(label, 64)}': tripped security guardrail (${injectionHits.join(", ")}).`,
+    );
+  }
+  return clean;
+}
+
 /**
  * Fills ONLY empty `zh_cn` and `zh_tw` slots in `wegame_runes_gems.json.gz`.
  * Existing non-empty translations are strictly preserved; `zh_tw` values pass through
@@ -126,7 +137,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
         gemsBeforeEmptyCn += 1;
         const candidate = overlay.gemsCn.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-          nextCn = candidate.trim();
+          nextCn = assertSafeOverlayZh(`gem:${name}:zh_cn`, candidate);
           gemsFilledCn += 1;
         } else {
           gemsAfterEmptyCn += 1;
@@ -140,7 +151,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
         gemsBeforeEmptyTw += 1;
         const candidate = overlay.gemsTw.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-          nextTw = foldHanLite(candidate.trim());
+          nextTw = foldHanLite(assertSafeOverlayZh(`gem:${name}:zh_tw`, candidate));
           gemsFilledTw += 1;
         } else {
           gemsAfterEmptyTw += 1;
@@ -170,7 +181,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
       runesBeforeEmptyCn += 1;
       const candidate = overlay.runesCn?.get(slugKey);
       if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-        nextCn = candidate.trim();
+        nextCn = assertSafeOverlayZh(`rune:${name}:zh_cn`, candidate);
         runesFilledCn += 1;
       } else {
         runesAfterEmptyCn += 1;
@@ -184,7 +195,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
       runesBeforeEmptyTw += 1;
       const candidate = overlay.runesTw?.get(slugKey);
       if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-        nextTw = foldHanLite(candidate.trim());
+        nextTw = foldHanLite(assertSafeOverlayZh(`rune:${name}:zh_tw`, candidate));
         runesFilledTw += 1;
       } else {
         runesAfterEmptyTw += 1;
