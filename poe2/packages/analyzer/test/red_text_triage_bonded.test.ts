@@ -269,24 +269,9 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
             e.line.toLowerCase().includes("+5% to quality of all skills"),
         ),
       );
+      const caps = client.getCaps();
+      const isNative10 = caps.tree10Overlay !== true && caps.tree10OverlayRetired === true;
       const rawItems = ownValue(probe, "items");
-      const hasBodyRedText =
-        isUnknownArray(rawItems) &&
-        rawItems.some(
-          (r) =>
-            isRecord(r) &&
-            readStringOr(r, "slot") === "Body Armour" &&
-            (readStringOr(r, "line").toLowerCase().includes("idols socketed in this item") ||
-              readStringOr(r, "line").toLowerCase().includes("bonded:")),
-        );
-      if (hasBodyRedText) {
-        assert.ok(triaged.filteredByRule.duplicate >= 1);
-      }
-
-      // Gloves Bonded line must NOT be promoted to coreSuspects; on pre-1.0 engines where raw
-      // `{rune}Bonded:` enters probe.items it lands in impactful with non-Shaman summary, while
-      // native 1.0 Item.lua strips raw `{rune}Bonded:` display lines cleanly.
-      assert.ok(!triaged.coreSuspects.some((e) => e.slot === "Gloves"));
       const hasRawGloveBonded =
         isUnknownArray(rawItems) &&
         rawItems.some(
@@ -295,12 +280,93 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
             readStringOr(r, "slot") === "Gloves" &&
             readStringOr(r, "line").includes("Unmodeled Non-Shaman Glove Bonded Effect"),
         );
-      if (hasRawGloveBonded) {
+
+      // Gloves Bonded line must never be promoted to coreSuspects.
+      assert.ok(!triaged.coreSuspects.some((e) => e.slot === "Gloves"));
+      if (isNative10) {
+        // Native 1.0 Item.lua parses the Fox Idol enabler natively and strips raw `{rune}Bonded:` display lines.
+        assert.equal(
+          hasRawGloveBonded,
+          false,
+          "native 1.0 Item.lua should strip raw {rune}Bonded: display line",
+        );
+      } else {
+        // Pre-1.0 engines must still deduplicate Fox Idol chest red text and demote Gloves Bonded to impactful.
+        assert.ok(triaged.filteredByRule.duplicate >= 1);
+        assert.equal(
+          hasRawGloveBonded,
+          true,
+          "expected raw Gloves Bonded line from pre-1.0 live probe",
+        );
         const gloveEntry = triaged.impactful.find((e) => e.slot === "Gloves");
         assert.ok(gloveEntry !== undefined, "expected Gloves Bonded entry in impactful");
         assert.equal(gloveEntry.directionHint, "uncertain");
         assert.equal(gloveEntry.impactSummary, INACTIVE_NON_SHAMAN_BONDED_MSG);
       }
+
+      // Regression: deep_audit_probe scan_bonded_runes supports 1.0 CanUseBonded and ba.bonded subtables.
+      const shamanXml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<PathOfBuilding2>",
+        '  <Build level="90" targetVersion="0_1" className="Druid" ascendClassName="Shaman" mainSocketGroup="1"/>',
+        '  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="11" ascendClassId="2" nodes=""/></Tree>',
+        '  <Items activeItemSet="1">',
+        '    <Item id="1">',
+        "Rarity: RARE",
+        "Shaman Bonded Gloves",
+        "Moulded Mitts",
+        "Sockets: S",
+        "Rune: Bear Idol",
+        "Implicits: 0",
+        "Gain the benefits of Bonded modifiers on Runes and Idols",
+        "    </Item>",
+        '    <ItemSet id="1" useSecondWeaponSet="false"><Slot name="Gloves" itemId="1"/></ItemSet>',
+        "  </Items>",
+        '  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>',
+        "</PathOfBuilding2>",
+      ].join("\n");
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(shamanXml), mode: "replace" },
+        30_000,
+      );
+      const shamanProbe = await client.call("deep_audit_probe", {}, 30_000);
+      const shamanBonded = ownValue(shamanProbe, "bondedRunes");
+      assert.equal(isRecord(shamanBonded) && ownValue(shamanBonded, "canUseBonded"), true);
+      const worker = createTransportWorkerAdapter(client, {
+        engineDir: envEngineDir,
+        caps: client.getCaps(),
+      });
+      const shamanAudit = await runDeepAudit(worker, { engineDir: envEngineDir });
+      assert.equal(
+        shamanAudit.findings.some((f) => f.category === "inactive_bonded_runes"),
+        false,
+        "Shaman with CanUseBonded must never trigger inactive_bonded_runes",
+      );
+
+      // Non-Shaman with Rune: Bear Idol (no raw Bonded: text) must still be detected via ModRunes.lua ba.bonded / array.
+      const nonShamanBaXml = shamanXml
+        .replace(
+          'className="Druid" ascendClassName="Shaman"',
+          'className="Warrior" ascendClassName="Titan"',
+        )
+        .replace('classId="11" ascendClassId="2"', 'classId="6" ascendClassId="1"')
+        .replace("Gain the benefits of Bonded modifiers on Runes and Idols\n", "");
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(nonShamanBaXml), mode: "replace" },
+        30_000,
+      );
+      const nonShamanProbe = await client.call("deep_audit_probe", {}, 30_000);
+      const nonShamanBonded = ownValue(nonShamanProbe, "bondedRunes");
+      assert.equal(isRecord(nonShamanBonded) && ownValue(nonShamanBonded, "canUseBonded"), false);
+      const affectedCount = isRecord(nonShamanBonded)
+        ? ownValue(nonShamanBonded, "affectedItemCount")
+        : undefined;
+      assert.ok(
+        typeof affectedCount === "number" && affectedCount >= 1,
+        "Non-Shaman Gloves Bear Idol must be detected via ModRunes.lua bonded table",
+      );
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });

@@ -154,12 +154,33 @@ local function has_fox_ba(sn, it)
 		or raw:find("镶嵌在该物品上的", 1, true) ~= nil or raw:find("鑲嵌在此物品中的", 1, true) ~= nil
 end
 
+local function add_ba_bonded(dst, ba)
+	for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then dst[norm_b(ml)] = true end end
+	if type(ba.bonded) == "table" then
+		for _, ml in ipairs(ba.bonded) do
+			if type(ml) == "string" then
+				dst[norm_b(ml)] = true
+				dst[norm_b("Bonded: " .. ml)] = true
+			end
+		end
+	end
+end
+
+local function cat_has_bonded(cat)
+	if type(cat) ~= "table" then return false end
+	if type(cat.bonded) == "table" and #cat.bonded > 0 then return true end
+	for _, ml in ipairs(cat) do
+		if type(ml) == "string" and ml:find("Bonded:", 1, true) then return true end
+	end
+	return false
+end
+
 local function scan_bonded_runes(build, mod_db)
 	local spec = build and build.spec
 	local asc_name = tostring((spec and spec.curAscendClassName) or "")
 	local can_use = nil
 	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
-		can_use = mod_db:Flag(nil, "Condition:CanUseBondedModifiers") and true or false
+		can_use = (mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded")) and true or false
 	end
 	local affected, seen_ids, all_ba_idol, has_fox_idol = {}, {}, {}, false
 	local itab = build and build.itemsTab
@@ -167,7 +188,7 @@ local function scan_bonded_runes(build, mod_db)
 	for _, re in pairs(rune_db) do
 		local ba = type(re) == "table" and re["body armour"] or nil
 		if type(ba) == "table" and tostring(ba.type or ""):lower() == "idol" then
-			for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then all_ba_idol[norm_b(ml)] = true end end
+			add_ba_bonded(all_ba_idol, ba)
 		end
 	end
 	for slot_name, sl in pairs((itab and itab.slots) or {}) do
@@ -191,15 +212,13 @@ local function scan_bonded_runes(build, mod_db)
 					local idol = is_idol(re, rname)
 					if idol then
 						idols[#idols + 1] = rname
-						for _, ml in ipairs((type(re) == "table" and type(re["body armour"]) == "table" and re["body armour"]) or {}) do
-							if type(ml) == "string" and ml:find("Bonded:", 1, true) then sock_idol_b[norm_b(ml)] = true end
-						end
+						local ba = type(re) == "table" and re["body armour"] or nil
+						if type(ba) == "table" then add_ba_bonded(sock_idol_b, ba) end
 					end
 					if type(re) == "table" then
 						local has_b = false
 						for _, cat in pairs((fox_ba and type(re["body armour"]) == "table") and { re["body armour"] } or re) do
-							if type(cat) == "table" then for _, ml in ipairs(cat) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then has_b = true break end end end
-							if has_b then break end
+							if cat_has_bonded(cat) then has_b = true break end
 						end
 						if has_b then r_bonded[#r_bonded + 1] = rname; if not idol then non_idol_b[#non_idol_b + 1] = rname end end
 					end

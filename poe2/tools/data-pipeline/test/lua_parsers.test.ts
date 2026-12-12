@@ -17,6 +17,7 @@ import {
   parseSpectresLua,
   parseUniquesLua,
 } from "../src/lua/parsers.js";
+import { discoverLatestTreeJson } from "../src/lua/parsers_extended.js";
 import { extractPob2LuaDataDir, runRegeneratePipeline } from "../src/regenerate.js";
 import { SchemaValidationError } from "../src/schemas.js";
 import { isRecord, isUnknownArray } from "../src/types.js";
@@ -611,6 +612,31 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
       assert.ok(
         isUnknownArray(unpacked.luaData.spectres) && unpacked.luaData.spectres.length === 2,
       );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps discoverLatestTreeJson treeVersion aligned with the opened tree.json directory", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-json-ver-"));
+    try {
+      const td05 = path.join(tmpRoot, "TreeData", "0_5");
+      const td10 = path.join(tmpRoot, "TreeData", "1_0");
+      fs.mkdirSync(td05, { recursive: true });
+      fs.mkdirSync(td10, { recursive: true });
+      const json05 = path.join(td05, "tree.json");
+      fs.writeFileSync(json05, '{"classes":[],"nodes":{}}', "utf8");
+      // 1_0 has only tree.lua (no tree.json): must NOT mislabel 0_5/tree.json as 1_0.
+      fs.writeFileSync(path.join(td10, "tree.lua"), "return { classes = {} }\n", "utf8");
+
+      const only05 = discoverLatestTreeJson(tmpRoot);
+      assert.deepEqual(only05, { treeVersion: "0_5", treeJsonPath: json05 });
+
+      // Once 1_0/tree.json exists, discoverLatestTreeJson advances to 1_0.
+      const json10 = path.join(td10, "tree.json");
+      fs.writeFileSync(json10, '{"classes":[],"nodes":{}}', "utf8");
+      const with10 = discoverLatestTreeJson(tmpRoot);
+      assert.deepEqual(with10, { treeVersion: "1_0", treeJsonPath: json10 });
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

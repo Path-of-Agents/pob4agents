@@ -24,7 +24,6 @@ import {
   readInteger,
   readRecord,
   readRecordArray,
-  resolveWorkerPobVersion,
   roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
@@ -301,10 +300,7 @@ export async function ablateItemAffixes(
         affixCount: 0,
         ablations: [],
       },
-      {
-        pob2Version: resolveWorkerPobVersion(worker),
-        treeVersion: readStringOr(baseDigest.buildInfo, "treeVersion") || undefined,
-      },
+      workerStampOptions(worker, baseDigest.buildInfo),
     );
   }
 
@@ -427,9 +423,6 @@ export async function ablateItemAffixes(
       affixCount: ablations.length,
       ablations,
     },
-    {
-      pob2Version: resolveWorkerPobVersion(worker),
-      treeVersion: readStringOr(baseDigest.buildInfo, "treeVersion") || undefined,
-    },
+    workerStampOptions(worker, baseDigest.buildInfo),
   );
 }

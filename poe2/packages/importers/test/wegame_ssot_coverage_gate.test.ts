@@ -141,7 +141,7 @@ describe("WeGame SSOT offline coverage and safety regression gate", () => {
     const baseRatio = coveredBases.size / totalBases;
     assert.ok(
       coveredBases.size >= 1700 && baseRatio >= 0.93,
-      `poe2_craft_l10n.json.gz base coverage regressed: ${coveredBases.size}/${totalBases} (${(baseRatio * 100).toFixed(1)}%) < 95%`,
+      `poe2_craft_l10n.json.gz base coverage regressed: ${coveredBases.size}/${totalBases} (${(baseRatio * 100).toFixed(1)}%) < 93%`,
     );
     assert.equal(craftL10nRaw.zh_to_base.宽矢箭袋, "Broadhead Quiver");
     assert.equal(craftL10nRaw.zh_to_base.枝条法器, "Twig Focus");

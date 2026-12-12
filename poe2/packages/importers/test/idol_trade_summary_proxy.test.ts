@@ -232,6 +232,60 @@ Implicits: 2
     assert.deepEqual(partRaw.localIdolBondedLines, ["Bonded: +8% to Chaos Resistance"]);
     assert.deepEqual(partRaw.inactiveBondedLines, ["Bonded: +5% to Quality of all Skills"]);
 
+    // 4b. Auto-detects 1.0 "Other Idols" wording in EN, CN (其他雕像/其他魔偶), and TW (其他魔偶/其他雕像) without explicit option
+    for (const enablerLine of [
+      "Other Idols socketed in this item gain the benefits of their Bonded modifiers",
+      "镶嵌在该物品上的其他雕像获得其绑定词缀",
+      "镶嵌在该物品上的其他魔偶获得其自身的命定词缀",
+      "鑲嵌在此物品中的其他魔偶獲得其命定詞綴",
+      "鑲嵌在此物品中的其他雕像獲得其自身的綁定詞綴",
+    ]) {
+      const raw10 = [
+        "Rarity: RARE",
+        "Localized 1.0 Chest",
+        "Expert Hexer's Robe",
+        "Implicits: 3",
+        enablerLine,
+        "Bonded: +5% to Quality of all Skills",
+        "Bonded: +8% to Chaos Resistance",
+      ].join("\n");
+      const part10 = partitionItemBondedLines("Body Armour", raw10);
+      assert.equal(part10.hasFoxIdolOnBodyArmour, true, enablerLine);
+      assert.deepEqual(
+        part10.localIdolBondedLines,
+        ["Bonded: +8% to Chaos Resistance"],
+        enablerLine,
+      );
+      assert.deepEqual(
+        part10.inactiveBondedLines,
+        ["Bonded: +5% to Quality of all Skills"],
+        enablerLine,
+      );
+    }
+
+    // Legacy 0.5.5 CN/TW wording (without 其他) keeps Fox Idol's own Bonded line active by default
+    for (const legacyLine of [
+      "镶嵌在该物品上的雕像获得其绑定词缀",
+      "鑲嵌在此物品中的魔偶獲得其命定詞綴",
+    ]) {
+      const raw055 = [
+        "Rarity: RARE",
+        "Legacy 0.5.5 Chest",
+        "Expert Hexer's Robe",
+        "Implicits: 2",
+        legacyLine,
+        "Bonded: +5% to Quality of all Skills",
+      ].join("\n");
+      const part055 = partitionItemBondedLines("Body Armour", raw055);
+      assert.equal(part055.hasFoxIdolOnBodyArmour, true, legacyLine);
+      assert.deepEqual(
+        part055.localIdolBondedLines,
+        ["Bonded: +5% to Quality of all Skills"],
+        legacyLine,
+      );
+      assert.deepEqual(part055.inactiveBondedLines, [], legacyLine);
+    }
+
     // 5. Two Fox Idols in Body Armour with no other Idols: both self Bonded lines are inactive under 1.0 gate,
     //    while 0.5.5 default (options omitted) keeps both active.
     const baDoubleFox = [

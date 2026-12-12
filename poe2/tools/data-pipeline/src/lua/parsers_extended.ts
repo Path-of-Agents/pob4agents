@@ -631,12 +631,7 @@ export function discoverLatestTreeJson(
     .filter((v) => fs.existsSync(path.join(treeDataDir, v, "tree.json")))
     .at(-1);
   if (latestJson === undefined) return null;
-  const latestLua = dirs.filter((v) => fs.existsSync(path.join(treeDataDir, v, "tree.lua"))).at(-1);
-  const treeVersion =
-    latestLua !== undefined && compareTreeVersions(latestLua, latestJson) > 0
-      ? latestLua
-      : latestJson;
-  return { treeVersion, treeJsonPath: path.join(treeDataDir, latestJson, "tree.json") };
+  return { treeVersion: latestJson, treeJsonPath: path.join(treeDataDir, latestJson, "tree.json") };
 }
 
 export function readLatestTreeSummary(poe2RootDir: string): Pob2TreeSummary | null {

@@ -30,8 +30,8 @@ import { attachVersionStamp } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
-  resolveWorkerPobVersion,
   roundTo,
+  workerStampOptions,
 } from "../worker_adapter.js";
 import {
   collectGlobalPassiveBuckets,
@@ -178,10 +178,7 @@ export async function rankTreeWheelsLive(
       wheels: ranked.slice(0, limit),
       ...(warnings.length > 0 ? { warnings } : {}),
     },
-    {
-      pob2Version: resolveWorkerPobVersion(worker),
-      treeVersion: treeState.versionStamp.treeVersion,
-    },
+    workerStampOptions(worker, { treeVersion: treeState.versionStamp.treeVersion }),
   );
 }
 
@@ -591,9 +588,6 @@ export async function buildTreePlan(
       },
       ...(warnings.length > 0 ? { warnings } : {}),
     },
-    {
-      pob2Version: resolveWorkerPobVersion(worker),
-      treeVersion: treeState.versionStamp.treeVersion,
-    },
+    workerStampOptions(worker, { treeVersion: treeState.versionStamp.treeVersion }),
   );
 }
