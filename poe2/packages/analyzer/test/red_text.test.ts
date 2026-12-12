@@ -957,7 +957,11 @@ describe("@pob4agents/analyzer — PoE2 red-text triage, single-source dedup & w
       const triaged = triageRedTextProbe(probe);
       UnsupportedModsAuditSchema.parse(triaged);
       assert.ok(triaged.filteredByRule.comment >= 2);
-      assert.ok(triaged.filteredByRule.duplicate >= 1);
+      // Pre-1.0 engines leave the Fox Idol enabler line unparsed in probe.items (deduped via filteredByRule.duplicate);
+      // native 1.0 engines parse it natively into SocketedIdolsUseBondedModifiers while foxIdolUnsimulated still fires.
+      if (lines.some((l) => l.toLowerCase().includes("idols socketed in this item"))) {
+        assert.ok(triaged.filteredByRule.duplicate >= 1);
+      }
       assert.equal(triaged.lowRelevanceCount, 1);
       const liveDiag = await diagnoseBuild(worker);
       DiagnoseOutputSchema.parse(liveDiag);

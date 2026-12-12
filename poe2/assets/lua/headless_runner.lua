@@ -327,6 +327,7 @@ do
 			if active_ov == true then
 				CAPS.tree10Overlay = true
 			elseif type(diag) == "table" and diag.retired == true then
+				CAPS.tree10Overlay = false
 				CAPS.tree10OverlayRetired = true
 			end
 		else

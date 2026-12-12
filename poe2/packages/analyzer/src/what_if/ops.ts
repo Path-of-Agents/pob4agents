@@ -308,25 +308,75 @@ async function applySkillAndConfigOps(
     outcomes.push(await applySkillWeaponSetOp(worker, spec));
   }
 
-  if (spec.configKey !== undefined) {
-    checkInput(spec.configKey, "config_var");
-    const cfgRes = await worker.call("set_config", {
-      var: spec.configKey,
-      value: spec.configValue,
+  const isCustomModsKey = (key: string): boolean => {
+    const low = key.trim().toLowerCase();
+    return low === "custommods" || low === "custom_mods";
+  };
+
+  const applyCustomModsValue = async (rawText: string): Promise<void> => {
+    let existing = "";
+    let checked = false;
+    try {
+      const cfg = await worker.call("list_config", {});
+      existing = extractNormalizedCustomMods(cfg);
+      checked = true;
+    } catch {
+      checked = false;
+    }
+    const targetNorm = normalizeMultilineText(rawText);
+    if (checked && existing === targetNorm) {
+      outcomes.push({
+        changed: false,
+        noOpReason: "customMods already matches target text (POE2-NO-OP).",
+        op: {
+          op: "set_custom_mods",
+          applied: false,
+          noOp: true,
+          detail: `length=${rawText.length} (unchanged)`,
+        },
+      });
+      return;
+    }
+    const cmRes = await worker.call("set_custom_mods", {
+      text: rawText,
+      list: [{ title: "Default", enabled: true, text: rawText }],
     });
-    const noOp = isConfigRpcNoOp(cfgRes);
+    const noOp = cmRes.noOp === true || cmRes.changed === false;
     outcomes.push({
       changed: !noOp,
-      noOpReason: noOp
-        ? `set_config(${spec.configKey}) produced no change (POE2-NO-OP).`
-        : undefined,
+      noOpReason: noOp ? "set_custom_mods reported no-op (POE2-NO-OP)." : undefined,
       op: {
-        op: "set_config",
+        op: "set_custom_mods",
         applied: !noOp,
         noOp,
-        detail: `${spec.configKey}=${JSON.stringify(spec.configValue)}`,
+        detail: `length=${rawText.length}`,
       },
     });
+  };
+
+  if (spec.configKey !== undefined) {
+    checkInput(spec.configKey, "config_var");
+    if (isCustomModsKey(spec.configKey)) {
+      await applyCustomModsValue(String(spec.configValue ?? ""));
+    } else {
+      const cfgRes = await worker.call("set_config", {
+        var: spec.configKey,
+        value: spec.configValue,
+      });
+      const noOp = isConfigRpcNoOp(cfgRes);
+      outcomes.push({
+        changed: !noOp,
+        noOpReason: noOp
+          ? `set_config(${spec.configKey}) produced no change (POE2-NO-OP).`
+          : undefined,
+        op: {
+          op: "set_config",
+          applied: !noOp,
+          noOp,
+          detail: `${spec.configKey}=${JSON.stringify(spec.configValue)}`,
+        },
+      });
+    }
   }
 
   if (spec.configVars !== undefined) {
@@ -334,6 +384,10 @@ async function applySkillAndConfigOps(
       const ckey = rawK.trim();
       if (ckey.length === 0) continue;
       checkInput(ckey, "config_var");
+      if (isCustomModsKey(ckey)) {
+        await applyCustomModsValue(String(cval ?? ""));
+        continue;
+      }
       const cfgRes = await worker.call("set_config", { var: ckey, value: cval });
       const noOp = isConfigRpcNoOp(cfgRes);
       outcomes.push({
@@ -345,44 +399,7 @@ async function applySkillAndConfigOps(
   }
 
   if (spec.customMods !== undefined) {
-    let existing = "";
-    let checked = false;
-    try {
-      const cfg = await worker.call("list_config", {});
-      existing = extractNormalizedCustomMods(cfg);
-      checked = true;
-    } catch {
-      checked = false;
-    }
-    const targetNorm = normalizeMultilineText(spec.customMods);
-    if (checked && existing === targetNorm) {
-      outcomes.push({
-        changed: false,
-        noOpReason: "customMods already matches target text (POE2-NO-OP).",
-        op: {
-          op: "set_custom_mods",
-          applied: false,
-          noOp: true,
-          detail: `length=${spec.customMods.length} (unchanged)`,
-        },
-      });
-    } else {
-      const cmRes = await worker.call("set_custom_mods", {
-        text: spec.customMods,
-        list: [{ title: "Default", enabled: true, text: spec.customMods }],
-      });
-      const noOp = cmRes.noOp === true || cmRes.changed === false;
-      outcomes.push({
-        changed: !noOp,
-        noOpReason: noOp ? "set_custom_mods reported no-op (POE2-NO-OP)." : undefined,
-        op: {
-          op: "set_custom_mods",
-          applied: !noOp,
-          noOp,
-          detail: `length=${spec.customMods.length}`,
-        },
-      });
-    }
+    await applyCustomModsValue(spec.customMods);
   }
 
   if (spec.modEdits !== undefined) {

@@ -112,12 +112,116 @@ function pickUnallocatedAttackNotable(
   return 0;
 }
 
+function discoverReachableJewelPath(topoRaw: Readonly<Record<string, unknown>>): {
+  readonly socketId: number;
+  readonly nodeIds: readonly number[];
+} {
+  interface TopoNode {
+    readonly id: number;
+    readonly out: readonly number[];
+    readonly isJewelSocket: boolean;
+    readonly isAscendancy: boolean;
+    readonly isClassStart: boolean;
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+  }
+  const byId = new Map<number, TopoNode>();
+  const rawNodes = Array.isArray(topoRaw.nodes) ? topoRaw.nodes : [];
+  for (const item of rawNodes) {
+    if (!isRecord(item) || typeof item.id !== "number") continue;
+    const id = Math.trunc(item.id);
+    const out = readIntList(item, "neighbors");
+    byId.set(id, {
+      id,
+      out,
+      isJewelSocket: item.isJewelSocket === true,
+      isAscendancy: item.isAscendancy === true || typeof item.ascendancyName === "string",
+      isClassStart: item.isClassStart === true || item.classStartIndex !== undefined,
+      name: typeof item.name === "string" ? item.name : "",
+      x: typeof item.x === "number" ? item.x : 0,
+      y: typeof item.y === "number" ? item.y : 0,
+    });
+  }
+  const adj = new Map<number, Set<number>>();
+  for (const node of byId.values()) {
+    if (node.isAscendancy) continue;
+    for (const nb of node.out) {
+      const nbNode = byId.get(nb);
+      if (nbNode === undefined || nbNode.isAscendancy) continue;
+      let s1 = adj.get(node.id);
+      if (s1 === undefined) {
+        s1 = new Set<number>();
+        adj.set(node.id, s1);
+      }
+      s1.add(nb);
+      let s2 = adj.get(nb);
+      if (s2 === undefined) {
+        s2 = new Set<number>();
+        adj.set(nb, s2);
+      }
+      s2.add(node.id);
+    }
+  }
+  const startId = byId.has(54447)
+    ? 54447
+    : ([...byId.values()].find((n) => n.isClassStart && n.name.toLowerCase() === "witch")?.id ?? 0);
+  assert.ok(startId > 0, "expected Witch class start node in tree topology");
+
+  const parent = new Map<number, number | null>([[startId, null]]);
+  const queue: number[] = [startId];
+  let foundSocket = 0;
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const cur = queue[qi];
+    if (cur === undefined) continue;
+    const curNode = byId.get(cur);
+    if (curNode?.isJewelSocket === true) {
+      foundSocket = cur;
+      break;
+    }
+    for (const nb of adj.get(cur) ?? []) {
+      if (!parent.has(nb)) {
+        parent.set(nb, cur);
+        queue.push(nb);
+      }
+    }
+  }
+  assert.ok(foundSocket > 0, "expected a reachable jewel socket from Witch start");
+
+  const pathIds: number[] = [];
+  let cursor: number | null = foundSocket;
+  while (cursor !== null) {
+    pathIds.push(cursor);
+    cursor = parent.get(cursor) ?? null;
+  }
+  pathIds.reverse();
+  const selected = new Set<number>(pathIds);
+  // Also include a few direct neighbors of the path near the socket so Time-Lost radius hits small/notable nodes.
+  const sockNode = byId.get(foundSocket);
+  if (sockNode !== undefined) {
+    for (const pid of [...pathIds]) {
+      for (const nb of adj.get(pid) ?? []) {
+        if (selected.has(nb) || selected.size >= pathIds.length + 6) continue;
+        const nbNode = byId.get(nb);
+        if (nbNode === undefined || nbNode.isJewelSocket || nbNode.isClassStart) continue;
+        const dist = Math.hypot(nbNode.x - sockNode.x, nbNode.y - sockNode.y);
+        if (dist <= 1500) {
+          selected.add(nb);
+        }
+      }
+    }
+  }
+  return { socketId: foundSocket, nodeIds: [...selected] };
+}
+
 async function verifyTimeLostEvalInteraction(client: BridgeClient): Promise<void> {
+  const topo = await client.call("get_tree_topology", { version: "0_5" }, 20_000);
+  const { socketId, nodeIds } = discoverReachableJewelPath(topo);
   const timelostXml = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="90" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="54447,4739,22419,18407,47555,53697,3041,19240,46358,30979,44733,1433,31238,48552,7960,15782,46628,44872,11248,21568,26196,11741,17282,31159"/>
+    <Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="${nodeIds.join(",")}"/>
   </Tree>
   <Skills activeSkillSet="1">
     <SkillSet id="1">
@@ -145,7 +249,7 @@ Implicits: 0
   await client.call(
     "add_item",
     {
-      slotName: "Jewel 26196",
+      slotName: `Jewel ${socketId}`,
       raw: [
         "Rarity: RARE",
         "Time-Lost Test",
@@ -168,12 +272,12 @@ Implicits: 0
     typeof dpsBeforeEquip === "number" &&
       typeof dpsAfterEquip === "number" &&
       dpsAfterEquip > dpsBeforeEquip,
-    `expected Time-Lost Sapphire in Jewel 26196 to raise Spark DPS (${String(dpsAfterEquip)} > ${String(dpsBeforeEquip)})`,
+    `expected Time-Lost Sapphire in Jewel ${socketId} to raise Spark DPS (${String(dpsAfterEquip)} > ${String(dpsBeforeEquip)})`,
   );
   const tlBefore = (await client.call("export_code", {})).code;
   const tlEval = await client.evalNodePaths({
     candidates: [
-      { key: "rm_timelost_socket", mode: "remove", nodeIds: [26196] },
+      { key: "rm_timelost_socket", mode: "remove", nodeIds: [socketId] },
       {
         key: "proxy_under_timelost",
         mode: "add",
@@ -187,7 +291,7 @@ Implicits: 0
   assert.equal(rmTl?.error, undefined);
   assert.ok(
     (ownValue(rmTl?.deltas ?? {}, "CombinedDPS") ?? 0) < 0,
-    "removing Time-Lost socket 26196 must drop Spell Damage DPS",
+    `removing Time-Lost socket ${socketId} must drop Spell Damage DPS`,
   );
   assert.equal(proxyTl?.error, undefined);
   assert.equal(proxyTl?.unparsedExtraModLines, undefined);
