@@ -129,6 +129,68 @@ function buildNotableAndSwapFixtureBundle(): CookbookRuntimeBundle {
   };
 }
 
+/**
+ * The shipped cookbook is stamped `1.0.0`, so its gates stay live on a 1.0.0 engine. These two
+ * entries reproduce the old `0.5.5` stamp to keep the cross-patch auto-downgrade contract covered.
+ */
+function buildStaleGateFixtureBundle(): CookbookRuntimeBundle {
+  return {
+    schemaVersion: 1,
+    generatedFrom: "test",
+    counts: { total: 2, active: 2, needsReverify: 0, upstreamFixed: 0, retired: 0 },
+    entries: [
+      {
+        slug: "glacial-bolt-crystal-overlap-500ms",
+        title: "Glacial Bolt: Single-Crystal Baseline & 500ms Non-Self -80% Penalty",
+        title_zh: "冰川弩箭：单冰晶面板基线与 500ms 非自身击碎 -80% 惩罚",
+        category: "skill",
+        severity: "gate",
+        status: "active",
+        triggers: { skills: ["glacial bolt", "冰川弩箭"] },
+        misconception: "Assuming PoB2 multiplies overlapping Ice Crystals.",
+        misconception_zh: "误以为 PoB2 已乘算多冰晶重叠伤害。",
+        summary: "PoB2 calculates a single Ice Crystal explosion only.",
+        summary_zh: "PoB2 仅按单颗冰晶爆炸算 DPS。",
+        gate_question: "Are your Ice Crystals shattered by minions within 500ms of forming?",
+        gate_question_zh: "你的冰晶会在 500ms 内被召唤物打碎吗？",
+        evidence_tier: "engine_verified",
+        patch_verified: "0.5.5",
+        verified_at: "2026-12-08",
+        contributor: "tester",
+        sources: [{ type: "pob2_lua", ref: "PoB2 Data/Skills/act_str.lua:9922" }],
+      },
+      {
+        slug: "hollow-form-shield-wall-mainhand-aps",
+        title: "Martial Artist Hollow Form + Shield Wall",
+        title_zh: "武圣虚空魅影内嵌盾墙",
+        category: "interaction",
+        severity: "gate",
+        status: "active",
+        triggers: {
+          all_of: [
+            {
+              skills: ["shield wall", "盾墙"],
+              passives: ["hollow form technique", "martial artist", "形虚式", "武圣"],
+            },
+          ],
+        },
+        misconception: "Comparing main-hand weapons with PoB2's Shield Wall Speed.",
+        misconception_zh: "用 PoB2 盾墙面板攻速直接对比单手武器底材。",
+        summary: "Shield Wall uses its own attack time while Hollow Form clones use weapon APS.",
+        summary_zh: "盾墙按自身攻时结算，而分身频率由主手局地攻速决定。",
+        gate_question: "Is Shield Wall socketed inside Hollow Form with a Slam detonator?",
+        gate_question_zh: "盾墙是否内嵌于虚空魅影并与猛击交替引爆？",
+        evidence_tier: "engine_verified",
+        patch_verified: "0.5.5",
+        verified_at: "2026-12-08",
+        contributor: "tester",
+        sources: [{ type: "pob2_lua", ref: "PoB2 Data/Skills/act_str.lua:17334" }],
+      },
+    ],
+    archived: [],
+  };
+}
+
 describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade", () => {
   it("routes Glacial Bolt to redTextGate (cookbook_gate) and Verglas / Verisium Manifestations to cookbookNotes", () => {
     const res = triageRedTextWithCookbook(
@@ -195,7 +257,7 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
     assert.equal(res.cookbookNotes.length, 2);
   });
 
-  it("auto-downgrades Glacial Bolt from redTextGate to stale cookbookNotes under 1.0.0 patch in diagnoseBuild", async () => {
+  it("auto-downgrades a 0.5.5-stamped gate to a stale cookbookNote on a 1.0.0 engine, while the shipped 1.0.0 entry gates", async () => {
     const base = createStatefulMockBridge({
       stats: {
         CombinedDPS: 42000,
@@ -246,7 +308,7 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
       base.transport,
     );
     const worker = createTransportWorkerAdapter(transport);
-    const diag = await diagnoseBuild(worker);
+    const diag = await diagnoseBuild(worker, { cookbookBundle: buildStaleGateFixtureBundle() });
 
     assert.equal(diag.redTextGate.required, false);
     const glacialNote = diag.cookbookNotes.find(
@@ -256,6 +318,15 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
     assert.equal(glacialNote.stale, true);
     assert.equal(glacialNote.downgradedFromGate, true);
     assert.match(glacialNote.staleNoticeZh ?? "", /0\.5\.5.*1\.0/);
+
+    // The shipped entry is verified for 1.0.0, so the same build now trips a live gate rather
+    // than a stale note: that is the behavioural change this re-verification ships.
+    const shipped = await diagnoseBuild(worker);
+    assert.equal(shipped.redTextGate.required, true);
+    assert.equal(
+      shipped.cookbookNotes.some((n) => n.slug === "glacial-bolt-crystal-overlap-500ms"),
+      false,
+    );
   });
 
   it("matches equipped unique item triggers via diagnoseBuild", async () => {
@@ -322,7 +393,8 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
   });
 
   it("keeps refreshSlotRedTextGate and diagnoseBuild identical on 1_0 stale downgrade and item/passive gate ack preservation", async () => {
-    // (a) 1_0 build with 0.5.5 Glacial Bolt gate entry -> BOTH auto-downgrade to required=false.
+    // (a) 1_0 build with a 0.5.5-stamped Glacial Bolt gate entry -> BOTH auto-downgrade to required=false.
+    const staleGateBundle = buildStaleGateFixtureBundle();
     const baseStale = createStatefulMockBridge();
     const staleTransport = makeOverrideTransport(
       {
@@ -361,8 +433,10 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
     );
     const staleWorker = createTransportWorkerAdapter(staleTransport);
     const slotStateStale: RedTextGateSlotState = { rev: 1 };
-    const gateFromRefresh = await refreshSlotRedTextGate(slotStateStale, staleWorker);
-    const diagStale = await diagnoseBuild(staleWorker);
+    const gateFromRefresh = await refreshSlotRedTextGate(slotStateStale, staleWorker, {
+      cookbookBundle: staleGateBundle,
+    });
+    const diagStale = await diagnoseBuild(staleWorker, { cookbookBundle: staleGateBundle });
     assert.equal(gateFromRefresh.required, false);
     assert.equal(diagStale.redTextGate.required, false);
     assert.equal(gateFromRefresh.gateKey, diagStale.redTextGate.gateKey);
@@ -820,30 +894,44 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
     assert.ok(hfGate !== undefined);
     assert.ok((hfGate.gateQuestionZh ?? "").includes("虚空魅影"));
 
-    // 4. Same build under 1.0.0 -> auto-downgrades from cookbook_gate to stale cookbookNotes.
-    const hollowFormSw100 = triageRedTextWithCookbook(
-      { activeWeaponSet: 1, canUseBonded: false, ascendClassName: "Martial Artist" },
+    // 4. Same build with a 0.5.5-stamped entry under 1.0.0 -> auto-downgrades from cookbook_gate to
+    // stale cookbookNotes; the shipped 1.0.0 entry keeps gating on that same engine.
+    const hfProbe = { activeWeaponSet: 1, canUseBonded: false, ascendClassName: "Martial Artist" };
+    const hfSkillGroups = [
       {
-        enginePatch: "1.0.0",
-        allocatedPassives: ["Hollow Form Technique"],
-        skillGroups: [
-          {
-            index: 1,
-            enabled: true,
-            gems: [
-              { name: "Hollow Form", enabled: true, isSupport: false },
-              { name: "Shield Wall", enabled: true, isSupport: false },
-            ],
-          },
+        index: 1,
+        enabled: true,
+        gems: [
+          { name: "Hollow Form", enabled: true, isSupport: false },
+          { name: "Shield Wall", enabled: true, isSupport: false },
         ],
       },
-    );
-    assert.equal(hollowFormSw100.audit.gate.required, false);
-    const hfStale = hollowFormSw100.cookbookNotes.find(
+    ];
+    const hollowFormSw100Stale = triageRedTextWithCookbook(hfProbe, {
+      enginePatch: "1.0.0",
+      cookbookBundle: buildStaleGateFixtureBundle(),
+      allocatedPassives: ["Hollow Form Technique"],
+      skillGroups: hfSkillGroups,
+    });
+    assert.equal(hollowFormSw100Stale.audit.gate.required, false);
+    const hfStale = hollowFormSw100Stale.cookbookNotes.find(
       (n) => n.slug === "hollow-form-shield-wall-mainhand-aps",
     );
     assert.ok(hfStale !== undefined);
     assert.equal(hfStale.stale, true);
     assert.equal(hfStale.downgradedFromGate, true);
+
+    const hollowFormSw100 = triageRedTextWithCookbook(hfProbe, {
+      enginePatch: "1.0.0",
+      allocatedPassives: ["Hollow Form Technique"],
+      skillGroups: hfSkillGroups,
+    });
+    assert.equal(hollowFormSw100.audit.gate.required, true);
+    assert.ok(
+      hollowFormSw100.audit.coreSuspects.some(
+        (e) =>
+          e.kind === "cookbook_gate" && e.cookbookSlug === "hollow-form-shield-wall-mainhand-aps",
+      ),
+    );
   });
 });
