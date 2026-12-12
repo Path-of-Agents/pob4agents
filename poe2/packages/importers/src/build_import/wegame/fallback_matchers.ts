@@ -42,6 +42,60 @@ function countCjkChars(text: string): number {
   return count;
 }
 
+const RICH_LINK_KEY_RE = /\[([A-Za-z0-9_]+)\|([^\]]+)\]/g;
+
+/**
+ * Compact lowercase ASCII alphanumeric key for matching WeGame `DeliriumAnoint_<PascalName>`
+ * rich-link keys against English passive notable names without punctuation/spaces.
+ */
+export function compactAsciiAlnum(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122)) {
+      out += text.charAt(i);
+    } else if (c >= 65 && c <= 90) {
+      out += String.fromCharCode(c + 32);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve a PoE2 passive/keystone/notable English name from raw WeGame `[stringId|zhDisplay]`
+ * rich links before `cleanWeGameText` discards the internal `stringId` key.
+ */
+export function resolvePassiveNameFromRichLinks(
+  rawText: string | undefined,
+  passivesByStringId: ReadonlyMap<string, string>,
+): string | null {
+  if (rawText === undefined || passivesByStringId.size === 0 || !rawText.includes("[")) {
+    return null;
+  }
+  RICH_LINK_KEY_RE.lastIndex = 0;
+  let m = RICH_LINK_KEY_RE.exec(rawText);
+  while (m !== null) {
+    const key = (m[1] ?? "").trim().toLowerCase();
+    if (key.length > 0) {
+      const direct = passivesByStringId.get(key);
+      if (direct !== undefined) {
+        return direct;
+      }
+      for (const prefix of ["passive_keystone_", "passive_notable_", "deliriumanoint_"] as const) {
+        if (key.startsWith(prefix)) {
+          const suffix = compactAsciiAlnum(key.slice(prefix.length));
+          const hit = passivesByStringId.get(`${prefix}${suffix}`);
+          if (hit !== undefined) {
+            return hit;
+          }
+        }
+      }
+    }
+    m = RICH_LINK_KEY_RE.exec(rawText);
+  }
+  return null;
+}
+
 /** Linear O(N) stripper for trailing ASCII/full-width colons (`:` / `：`). */
 export function trimTrailingColons(text: string): string {
   let end = text.length;

@@ -11,6 +11,7 @@ const STR = '"([^"]*)"';
 const TRUE = "true\\b";
 
 const RE_NAME = luaField("name", STR);
+const RE_STRING_ID = luaField("stringId", STR);
 const RE_ASC_NAME = luaField("ascendancyName", STR);
 const RE_X = luaField("x", NUM);
 const RE_Y = luaField("y", NUM);
@@ -34,6 +35,8 @@ export interface TreeLuaNode {
   readonly id: number;
   /** Trimmed; empty when absent. */
   readonly name: string;
+  /** Internal `stringId` (e.g. `passive_keystone_withering_disintegration`); empty when absent. */
+  readonly stringId: string;
   /** Trimmed; empty for a node outside every ascendancy. */
   readonly ascendancyName: string;
   readonly isOnlyImage: boolean;
@@ -96,6 +99,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
     nodes.push({
       id,
       name: RE_NAME.exec(block)?.[1]?.trim() ?? "",
+      stringId: RE_STRING_ID.exec(block)?.[1]?.trim() ?? "",
       ascendancyName: RE_ASC_NAME.exec(block)?.[1]?.trim() ?? "",
       isOnlyImage: RE_IS_ONLY_IMAGE.test(block),
       isMastery: RE_IS_MASTERY.test(block),
@@ -117,4 +121,48 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
     });
   });
   return nodes;
+}
+
+function compactAsciiAlnum(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    if ((c >= 48 && c <= 57) || (c >= 97 && c <= 122)) {
+      out += text.charAt(i);
+    } else if (c >= 65 && c <= 90) {
+      out += String.fromCharCode(c + 32);
+    }
+  }
+  return out;
+}
+
+/**
+ * Extract canonical English passive names keyed by lowercased `stringId` and compact
+ * `passive_keystone_*` / `passive_notable_*` / `deliriumanoint_*` aliases from `tree.lua`
+ * (works on both full engine `tree.lua` and slim `tree_1_0.lua.gz` without `stringId`).
+ */
+export function parsePassiveNamesByStringIdFromLua(treeLuaText: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const node of readTreeLuaNodes(treeLuaText)) {
+    if (node.name.length === 0 || (!node.isKeystone && !node.isNotable)) {
+      continue;
+    }
+    if (node.stringId.length > 0) {
+      out.set(node.stringId.toLowerCase(), node.name);
+    }
+    const compact = compactAsciiAlnum(node.name);
+    if (compact.length === 0) {
+      continue;
+    }
+    if (node.isKeystone) {
+      const k = `passive_keystone_${compact}`;
+      if (!out.has(k)) out.set(k, node.name);
+    } else if (node.isNotable) {
+      const n = `passive_notable_${compact}`;
+      const a = `deliriumanoint_${compact}`;
+      if (!out.has(n)) out.set(n, node.name);
+      if (!out.has(a)) out.set(a, node.name);
+    }
+  }
+  return out;
 }

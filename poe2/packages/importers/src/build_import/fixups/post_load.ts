@@ -26,6 +26,7 @@ import {
   scanResOverrideLinesInItems,
 } from "./res_override.js";
 import {
+  extractAlternateClassStartsFromXml,
   extractEquippedItemsFromXml,
   formatBondedNonShamanWarning,
   formatTreeDisconnectedWarning,
@@ -542,10 +543,13 @@ async function detectDisconnectedTreeNodes(
         ? loadTreeGraphFromTree(options.engineDir, treeVersion)
         : null);
     if (graph !== null) {
+      const alternateClassStarts =
+        options.inputXml !== undefined ? extractAlternateClassStartsFromXml(options.inputXml) : [];
       const disc = findDisconnectedPassiveNodes([...requestedSet], graph, {
         className,
         classId,
         ascendClassName,
+        ...(alternateClassStarts.length > 0 ? { alternateClassStarts } : {}),
       });
       droppedIds = [...disc.droppedNodeIds];
       loadedCount = disc.connectedNodeCount;

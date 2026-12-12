@@ -37,8 +37,60 @@ local function push(tbl, key, val, cap)
 	end
 end
 
+local STARTING_POINT_ZH_CLASSES = {
+	{ "圣堂武僧", "templar" },
+	{ "聖堂武僧", "templar" },
+	{ "圣骑士", "templar" },
+	{ "聖騎士", "templar" },
+	{ "暗影刺客", "shadow" },
+	{ "暗影", "shadow" },
+	{ "雇佣兵", "mercenary" },
+	{ "僱傭兵", "mercenary" },
+	{ "佣兵", "mercenary" },
+	{ "傭兵", "mercenary" },
+	{ "女猎手", "huntress" },
+	{ "女獵手", "huntress" },
+	{ "女猎人", "huntress" },
+	{ "女獵人", "huntress" },
+	{ "女术士", "sorceress" },
+	{ "女術士", "sorceress" },
+	{ "女术者", "sorceress" },
+	{ "女術者", "sorceress" },
+	{ "魔巫", "sorceress" },
+	{ "德鲁伊", "druid" },
+	{ "德魯伊", "druid" },
+	{ "游侠", "ranger" },
+	{ "遊俠", "ranger" },
+	{ "遊侠", "ranger" },
+	{ "战士", "warrior" },
+	{ "戰士", "warrior" },
+	{ "女巫", "witch" },
+	{ "武僧", "monk" },
+	{ "决斗者", "duelist" },
+	{ "決鬥者", "duelist" },
+}
+
+local STARTING_POINT_TEMPLATES = {
+	{ "可以从", "的起点配置天赋" },
+	{ "可以从", "的起点配置天赋技能" },
+	{ "可以從", "的起點配置天賦" },
+	{ "可以從", "的起點配置天賦技能" },
+}
+
+local function has_starting_point_class_contradiction(zh, en)
+	local en_class = en:lower():match("from the (%a+)'s starting point")
+	if not en_class then return false end
+	for _, pair in ipairs(STARTING_POINT_ZH_CLASSES) do
+		if zh:find(pair[1], 1, true) then
+			return pair[2] ~= en_class
+		end
+	end
+	return false
+end
+
 local function add_stat(r, zh, en)
 	if type(zh) ~= "string" or type(en) ~= "string" or zh == "" or en == "" or zh:find("\n", 1, true) then return end
+	if has_starting_point_class_contradiction(zh, en) then return end
 	if zh:find(PH) or zh:find("#", 1, true) then
 		local sk = skeleton(zh)
 		if sk ~= "" then push(r.tpl, sk, { zh = zh, en = en }, 40) end
@@ -72,6 +124,13 @@ local function load_tables()
 		for en, zh in pairs(zj.entries(dir, "uniques.json") or {}) do any = true; add_name(r.uniques, zh, en) end
 	end
 	if not any then return nil end
+	for _, pair in ipairs(STARTING_POINT_ZH_CLASSES) do
+		local en_title = pair[2]:sub(1, 1):upper() .. pair[2]:sub(2)
+		local en_line = "Can Allocate Passive Skills from the " .. en_title .. "'s starting point"
+		for _, tpl in ipairs(STARTING_POINT_TEMPLATES) do
+			r.exact[nows(tpl[1] .. pair[1] .. tpl[2])] = { en_line }
+		end
+	end
 	each_pair(CN_HEADERS, function(zh, en) if r.headers[zh] == nil then r.headers[zh] = en end end)
 	each_pair(CN_RARITY, function(zh, en) if r.rarity[zh] == nil then r.rarity[zh] = en end end)
 	each_pair(CN_STATUS, function(zh, en) if r.status[zh] == nil then r.status[zh] = en end end)

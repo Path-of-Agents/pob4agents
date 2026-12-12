@@ -20,6 +20,7 @@ export interface EnumeratePrunableBranchesOptions {
   readonly emptySocketIds?: ReadonlySet<number> | undefined;
   readonly protectedNodeIds?: ReadonlySet<number> | undefined;
   readonly independentRootIds?: ReadonlySet<number> | undefined;
+  readonly alternateStartNodeIds?: ReadonlySet<number> | undefined;
   readonly maxClusterSize?: number | undefined;
   readonly includeOccupiedSockets?: boolean | undefined;
   readonly includeLongOccupiedSocketDetours?: boolean | undefined;
@@ -330,6 +331,13 @@ export function enumeratePrunableBranches(
   }
   if (allocSet.size === 0) {
     return [];
+  }
+  if (opts.alternateStartNodeIds !== undefined) {
+    for (const sid of opts.alternateStartNodeIds) {
+      if (opts.graph.nodes.get(sid)?.isClassStart === true) {
+        allocSet.add(sid);
+      }
+    }
   }
 
   const protectedSet = opts.protectedNodeIds ?? new Set<number>();

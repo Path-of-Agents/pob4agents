@@ -78,25 +78,25 @@ function scoreElementPreservation(unsignedPat: string, enLower: string): number 
 
 const STARTING_POINT_CLASS_RE = /\bfrom the ([a-z]+)'s starting point\b/;
 
-const ZH_STARTING_POINT_CLASSES: ReadonlyArray<readonly [string, string]> = [
-  ["圣堂武僧", "templar"],
-  ["圣骑士", "templar"],
-  ["暗影刺客", "shadow"],
-  ["暗影", "shadow"],
-  ["雇佣兵", "mercenary"],
-  ["女猎手", "huntress"],
-  ["女猎人", "huntress"],
-  ["女术士", "sorceress"],
-  ["女术者", "sorceress"],
-  ["德鲁伊", "druid"],
-  ["游侠", "ranger"],
-  ["遊侠", "ranger"],
-  ["战士", "warrior"],
-  ["魔巫", "sorceress"],
-  ["女巫", "witch"],
-  ["佣兵", "mercenary"],
-  ["武僧", "monk"],
-  ["决斗者", "duelist"],
+export const ZH_STARTING_POINT_CLASSES: ReadonlyArray<readonly [string, string]> = [
+  ["圣堂武僧", "Templar"],
+  ["圣骑士", "Templar"],
+  ["暗影刺客", "Shadow"],
+  ["暗影", "Shadow"],
+  ["雇佣兵", "Mercenary"],
+  ["女猎手", "Huntress"],
+  ["女猎人", "Huntress"],
+  ["女术士", "Sorceress"],
+  ["女术者", "Sorceress"],
+  ["德鲁伊", "Druid"],
+  ["游侠", "Ranger"],
+  ["遊侠", "Ranger"],
+  ["战士", "Warrior"],
+  ["魔巫", "Sorceress"],
+  ["女巫", "Witch"],
+  ["佣兵", "Mercenary"],
+  ["武僧", "Monk"],
+  ["决斗者", "Duelist"],
 ];
 
 export function countChar(text: string, code: number): number {
@@ -204,7 +204,7 @@ export function hasStartingPointClassContradiction(unsignedPat: string, enLower:
   }
   for (const [zhClass, mappedEn] of ZH_STARTING_POINT_CLASSES) {
     if (unsignedPat.includes(zhClass)) {
-      return mappedEn !== enClass;
+      return mappedEn.toLowerCase() !== enClass;
     }
   }
   return false;

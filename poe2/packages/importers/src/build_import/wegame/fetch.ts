@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import {
   AppError,
   EXIT_CODES,
@@ -9,6 +10,11 @@ import {
   trimTrailingChars,
   validateUrl,
 } from "@pob4agents/core";
+import {
+  detectLatestTreeVersion,
+  loadPassiveNamesByStringIdFromTree,
+  parsePassiveNamesByStringIdFromLua,
+} from "@pob4agents/lua-bridge";
 import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
 import { isRecord } from "../../shared/guards.js";
@@ -387,8 +393,12 @@ export function createWeGameTranslatorFromStore(
       ? getGameDataStore({ engineDir })
       : getGameDataStore());
 
-  const { twDir, cnDir } = discoverOptionalL10nLocaleDirs(engineDir ?? s.engineDir, env);
-  const cacheKey = buildL10nCacheKey(twDir, cnDir);
+  const effEngineDir = (engineDir ?? s.engineDir ?? "").trim();
+  const { twDir, cnDir } = discoverOptionalL10nLocaleDirs(
+    effEngineDir.length > 0 ? effEngineDir : undefined,
+    env,
+  );
+  const cacheKey = `${buildL10nCacheKey(twDir, cnDir)}|${effEngineDir}`;
   let storeCache = TRANSLATOR_STORE_CACHE.get(s);
   const cached = storeCache?.get(cacheKey);
   if (cached !== undefined) {
@@ -510,12 +520,42 @@ export function createWeGameTranslatorFromStore(
     zhStatTemplateLayers.push({ priority: 25, entries: trade2CnPatchEntries, preCleaned: true });
   }
 
+  let passiveByStringIdMap: Map<string, string> | null = null;
+  let engineTreeVersion: string | null = null;
+  if (effEngineDir.length > 0) {
+    engineTreeVersion = detectLatestTreeVersion(effEngineDir, { env });
+    passiveByStringIdMap = loadPassiveNamesByStringIdFromTree(effEngineDir, undefined, { env });
+  }
+  if (passiveByStringIdMap === null || engineTreeVersion !== "1_0") {
+    const bundledTreeGz = path.join(s.dataDir, "tree_1_0.lua.gz");
+    if (fs.existsSync(bundledTreeGz)) {
+      try {
+        const luaText = zlib.gunzipSync(fs.readFileSync(bundledTreeGz)).toString("utf8");
+        const bundledMap = parsePassiveNamesByStringIdFromLua(luaText);
+        if (passiveByStringIdMap === null) {
+          passiveByStringIdMap = bundledMap;
+        } else {
+          for (const [key, name] of bundledMap) {
+            if (!passiveByStringIdMap.has(key)) {
+              passiveByStringIdMap.set(key, name);
+            }
+          }
+        }
+      } catch {
+        // Keep engine-derived map (or null) when bundled gzip cannot be read.
+      }
+    }
+  }
+
   const translator = new WeGameTranslator({
     validBases,
     zhToBase: Object.fromEntries(zhToBaseMap),
     zhToUnique: Object.fromEntries(zhToUniqueMap),
     zhToInstill: Object.fromEntries(zhToInstillMap),
     zhToPassive: Object.fromEntries(zhToPassiveMap),
+    ...(passiveByStringIdMap !== null && passiveByStringIdMap.size > 0
+      ? { passiveByStringId: Object.fromEntries(passiveByStringIdMap) }
+      : {}),
     zhStatTemplates: l10n.zhStatTemplates,
     ...(zhStatTemplateLayers.length > 0 ? { zhStatTemplateLayers } : {}),
     runes: extraRunes,

@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 28,
+    "lua": 29,
     "data": 15,
-    "total": 43
+    "total": 44
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -94,8 +94,13 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 20834,
-      "sha256": "512ee7c91a34b63ab9d36208774489e54273308a8320250e4eb81c708fe1148b"
+      "bytes": 21070,
+      "sha256": "30fad758fc0e38db561f4d3b9d1b7f2da85ff90bcff9c0093f0ef6161116d347"
+    },
+    {
+      "file": "lua/poe2_split_personality_shield.lua",
+      "bytes": 5524,
+      "sha256": "7e587bdc9c4fefc1059b2ab4411fe6b903eb1d15a073e9a82c6b0def23e16faa"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
@@ -159,8 +164,8 @@
     },
     {
       "file": "lua/zh_reverse.lua",
-      "bytes": 6850,
-      "sha256": "b3847a92cea360fc118611b4123cf714bd1c3d09a16ecf9101f9849afc8fda97"
+      "bytes": 8684,
+      "sha256": "6c18d89146eecb78b6c738a53b8021911a19ac8f8720b033e214e49b5d82062a"
     },
     {
       "file": "lua/zh_translate.lua",
@@ -219,8 +224,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 68585,
-      "sha256": "b7b96fcb579702ccd45de705fb5eae8e566951f0db34978eeb497bb0b387176c"
+      "bytes": 68597,
+      "sha256": "d02d40572d2e4cafd4832fb9a2c94de7cfd1a27fd35685cb86dc0592b9b2be45"
     },
     {
       "file": "data/tree_1_0.lua.gz",
@@ -234,8 +239,8 @@
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 57394,
-      "sha256": "68f6ddb4ed6c7ceab4c566073b99de6b0ac85f1a6aa0577d9f4ac4e8db6cc3eb"
+      "bytes": 57430,
+      "sha256": "6318d0b2d8885fc3b3149130d7d799f44545fee9b346e2fcb8b0130bf25981bc"
     },
     {
       "file": "data/weights_overrides.json",

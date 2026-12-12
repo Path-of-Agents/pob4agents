@@ -404,7 +404,26 @@ function collectWeGameGear(
     }
     const slotMeta = resolveJewelSlotMeta(sockId, jewelRadiusMeta);
     const synthItem = synthesizeWeGameJewelItem(entry.jewel, slotMeta, translator, treeVersion);
-    items.push([nextItemId, renderWeGameItemText(synthItem, translator, warnings, isShaman)]);
+    const renderedJewel = renderWeGameItemText(synthItem, translator, warnings, isShaman);
+    const rawDisp = (readOptionalString(entry.jewel, "display_name") ?? "").trim();
+    const enDisp = rawDisp.length > 0 ? translator.translateItemName(rawDisp, true).translated : "";
+    const isMegalomaniac =
+      rawDisp === "妄想症" || enDisp === "Megalomaniac" || enDisp === "The Megalomaniac";
+    const hasAnyMod = [
+      "explicitMods",
+      "implicitMods",
+      "enchantMods",
+      "craftedMods",
+      "fracturedMods",
+      "desecratedMods",
+      "mutatedMods",
+    ].some((k) => Array.isArray(synthItem[k]) && synthItem[k].length > 0);
+    if (isMegalomaniac && !hasAnyMod) {
+      warnings.add(
+        `WeGame GetJewels omitted Allocates modifiers (mod_descriptions=[]) for Megalomaniac at socket ${nodeId}; add its Allocates <Notable> lines manually.`,
+      );
+    }
+    items.push([nextItemId, renderedJewel]);
     jewelSockets.push([nodeId, nextItemId]);
     nextItemId += 1;
   }
