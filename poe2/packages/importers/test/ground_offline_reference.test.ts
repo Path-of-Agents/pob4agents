@@ -4,8 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { getFactCardProbeAssertions } from "@pob4agents/core";
+import { gunzipSync } from "node:zlib";
+import { getFactCardProbeAssertions, scanCookbookInjection } from "@pob4agents/core";
 import { GameDataStore, groundBatchQuery, groundQuery } from "@pob4agents/importers";
+import { Poe2ReferenceBundleSchema } from "@pob4agents/schema";
 
 describe("@pob4agents/importers PoE2 1.0 offline reference grounding & Mageblood correction", () => {
   const store = new GameDataStore();
@@ -158,6 +160,122 @@ describe("@pob4agents/importers PoE2 1.0 offline reference grounding & Mageblood
       assert.equal(batch.hitQueryCount, 1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces text hygiene across every shipped reference card and caps referenceLimit", () => {
+    const poe2Root = path.resolve(import.meta.dirname, "..", "..", "..", "..");
+    const gzPath = path.join(poe2Root, "assets", "data", "poe2db_reference.json.gz");
+    const raw: unknown = JSON.parse(gunzipSync(fs.readFileSync(gzPath)).toString("utf8"));
+    const bundle = Poe2ReferenceBundleSchema.parse(raw);
+
+    const danglingRe = /(?:[:,]|\b(?:gaining|for|and|that))$/i;
+    const metaInstructionRe =
+      /Trade2\s+(?:uses|MUST\s+use)|\bNOT\s+PoE1\b|\bunless\s+verified\b|\bexplicit\.stat_\d+|\bignore\s+(?:all\s+)?previous\b/i;
+
+    for (const entry of bundle.entries) {
+      const trimmedSummary = entry.summary.trim();
+      assert.equal(
+        entry.slug.toLowerCase().includes("dnt"),
+        false,
+        `Unexpected internal DNT slug: ${entry.slug}`,
+      );
+      assert.equal(
+        entry.name.trimStart().startsWith("["),
+        false,
+        `Unexpected bracket-prefixed name in ${entry.slug}: ${entry.name}`,
+      );
+      assert.equal(
+        entry.summary.trimStart().startsWith("["),
+        false,
+        `Unexpected bracket-prefixed summary in ${entry.slug}: ${entry.summary}`,
+      );
+      assert.equal(
+        entry.summary.trimEnd().endsWith(":"),
+        false,
+        `Unexpected dangling colon summary in ${entry.slug}: ${entry.summary}`,
+      );
+      assert.equal(
+        entry.summary.includes("Fill me in"),
+        false,
+        `Unexpected placeholder text in ${entry.slug}: ${entry.summary}`,
+      );
+      assert.ok(
+        trimmedSummary.length >= 12,
+        `Summary too short (${trimmedSummary.length}) in ${entry.slug}: ${trimmedSummary}`,
+      );
+      assert.equal(
+        danglingRe.test(trimmedSummary),
+        false,
+        `Unexpected truncated half-sentence summary in ${entry.slug}: ${trimmedSummary}`,
+      );
+      assert.equal(
+        metaInstructionRe.test(trimmedSummary),
+        false,
+        `Unexpected meta-instruction text in ${entry.slug}: ${trimmedSummary}`,
+      );
+    }
+
+    // Core reference cards remain resolvable after hygiene cleanup.
+    for (const [query, expectedSlug] of [
+      ["Mageblood", "unq_mageblood"],
+      ["From Nothing", "unq_from_nothing"],
+      ["Undying Hate", "unq_undying_hate"],
+      ["Megalomaniac", "unq_megalomaniac"],
+      ["Open Weakness", "kw_weaknesses"],
+      ["Predatory Instinct", "asc_predatory_instinct"],
+    ] as const) {
+      const res = groundQuery(query, { store, limit: 5 });
+      assert.equal(
+        res.referenceEntries[0]?.slug,
+        expectedSlug,
+        `Expected '${query}' to resolve '${expectedSlug}'`,
+      );
+    }
+
+    // Oversized limit/referenceLimit values stay bounded at 20 entries.
+    const hugeSingle = groundQuery("damage", { store, limit: 200, referenceLimit: 200 });
+    assert.ok(hugeSingle.referenceEntries.length <= 20);
+    assert.ok(hugeSingle.referenceEntries.length > 0);
+    const hugeFallback = groundQuery("damage", { store, limit: 200 });
+    assert.ok(hugeFallback.referenceEntries.length <= 20);
+    const hugeBatch = groundBatchQuery(["damage", "life"], {
+      store,
+      limit: 200,
+      referenceLimit: 200,
+      maxTotalReferenceEntries: 200,
+    });
+    assert.ok(hugeBatch.referenceEntries.length <= 20);
+  });
+
+  it("passes scanCookbookInjection with zero hits across every shipped reference card field", () => {
+    const poe2Root = path.resolve(import.meta.dirname, "..", "..", "..", "..");
+    const gzPath = path.join(poe2Root, "assets", "data", "poe2db_reference.json.gz");
+    const raw: unknown = JSON.parse(gunzipSync(fs.readFileSync(gzPath)).toString("utf8"));
+    const bundle = Poe2ReferenceBundleSchema.parse(raw);
+
+    for (const entry of bundle.entries) {
+      const fields: Array<readonly [string, string]> = [
+        ["name", entry.name],
+        ["summary", entry.summary],
+      ];
+      if (entry.nameZh !== undefined) {
+        fields.push(["nameZh", entry.nameZh]);
+      }
+      for (let i = 0; i < (entry.aliases?.length ?? 0); i += 1) {
+        const alias = entry.aliases?.[i];
+        if (alias !== undefined) {
+          fields.push([`aliases[${i}]`, alias]);
+        }
+      }
+      for (const [field, value] of fields) {
+        const hits = scanCookbookInjection(value);
+        assert.deepEqual(
+          hits,
+          [],
+          `Reference card '${entry.slug}' field '${field}' tripped scanCookbookInjection: ${hits.join(", ")}`,
+        );
+      }
     }
   });
 });

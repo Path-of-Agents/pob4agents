@@ -8,6 +8,8 @@ import { foldHan } from "../i18n/han_fold.js";
 import { isAscii, normalizeLookupKey } from "../text.js";
 import { GROUND_STOPWORDS, tokenizeGroundText } from "./ground_tokens.js";
 
+const MAX_REFERENCE_QUERY_LIMIT = 20 as const;
+
 const KIND_PRIORITY: Readonly<Record<Poe2ReferenceKind, number>> = {
   keyword: 0,
   unique: 1,
@@ -348,7 +350,11 @@ export function queryReferenceEntries(
     options.category.trim().length > 0
       ? options.category.trim().toLowerCase()
       : null;
-  const limit = Math.max(1, options.limit ?? 5);
+  const rawLimit = options.limit;
+  const limit =
+    rawLimit !== undefined && Number.isFinite(rawLimit)
+      ? Math.min(Math.max(1, Math.trunc(rawLimit)), MAX_REFERENCE_QUERY_LIMIT)
+      : 5;
 
   const scored: Array<{
     readonly score: number;

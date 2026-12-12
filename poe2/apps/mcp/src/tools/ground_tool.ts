@@ -141,6 +141,7 @@ function shrinkBatchResultToBudget(
   const cards = [...result.cards];
   const cookbookEntries = [...result.cookbookEntries];
   const referenceEntries = [...result.referenceEntries];
+  let warnings = result.warnings;
   let candidate: GroundBatchLookupResult = result;
 
   const rebuild = (
@@ -161,6 +162,7 @@ function shrinkBatchResultToBudget(
       cookbookEntries,
       referenceCount: referenceEntries.length,
       referenceEntries,
+      warnings,
       truncated: true,
       ...overrides,
       results: reconciledResults,
@@ -215,7 +217,38 @@ function shrinkBatchResultToBudget(
     }
   }
 
-  // Phase 2: if primary matches alone still exceed budget, trim remaining items from the tail.
+  // Phase 1b: before starving any query's sole primary match, drop primary cards whose query
+  // already retains a primary cookbook entry, then shed auxiliary warnings if still over budget.
+  const solePrimaryCardSlugs = new Set<string>();
+  for (const item of result.results) {
+    const firstCard = item.cardSlugs[0];
+    if (firstCard !== undefined && item.cookbookSlugs.length === 0) {
+      solePrimaryCardSlugs.add(firstCard.toLowerCase());
+    }
+  }
+  while (cards.length > 0) {
+    const redundantIdx = findLastIndexMatching(
+      cards,
+      (card) => !solePrimaryCardSlugs.has(card.slug.toLowerCase()),
+    );
+    if (redundantIdx === -1) {
+      break;
+    }
+    cards.splice(redundantIdx, 1);
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+  if (warnings.length > 0) {
+    warnings = [];
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+
+  // Phase 2: if sole primary matches alone still exceed budget, trim remaining items from the tail.
   while (cards.length > 0 || cookbookEntries.length > 0) {
     if (cards.length >= cookbookEntries.length && cards.length > 0) {
       cards.pop();
@@ -228,16 +261,8 @@ function shrinkBatchResultToBudget(
     }
   }
 
-  // Phase 3: under extreme tight budgets (e.g. 1024B), strip warnings and secondary result fields
+  // Phase 3: under extreme tight budgets (e.g. 1024B), strip secondary result fields
   // while keeping reconciled 0-delivered counts + omitted counts, activeEnginePatch, and missedQueries.
-  let warnings = result.warnings;
-  if (warnings.length > 0) {
-    warnings = [];
-    candidate = rebuild({ warnings });
-    if (fitsUtf8Budget(candidate, budget)) {
-      return candidate;
-    }
-  }
 
   const emptyStrings: readonly string[] = [];
   const slimResults = reconcileBatchQueryStatuses(
@@ -334,7 +359,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
           engineDir: config.engineDir,
           category,
           limit: limit ?? 8,
-          referenceLimit: limit ?? MCP_SINGLE_DEFAULT_MAX_REFERENCE,
+          referenceLimit: Math.min(limit ?? MCP_SINGLE_DEFAULT_MAX_REFERENCE, 20),
         });
         if (verify === true) {
           const slugs = lookup.cards.map((c) => c.slug);

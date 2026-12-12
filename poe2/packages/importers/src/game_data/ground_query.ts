@@ -33,6 +33,14 @@ export const MAX_GROUND_BATCH_QUERIES = 10 as const;
 const DEFAULT_GROUND_BATCH_MAX_CARDS = 30 as const;
 const DEFAULT_GROUND_BATCH_MAX_COOKBOOK = 20 as const;
 const DEFAULT_GROUND_BATCH_MAX_REFERENCE = 20 as const;
+const MAX_GROUND_REFERENCE_LIMIT = 20 as const;
+
+function clampReferenceLimit(raw: number | undefined): number {
+  if (raw === undefined || !Number.isFinite(raw)) {
+    return 5;
+  }
+  return Math.min(Math.max(1, Math.trunc(raw)), MAX_GROUND_REFERENCE_LIMIT);
+}
 
 export interface EnrichedFactCard extends FactCard {
   readonly risk10: Ground10RiskMeta | null;
@@ -325,7 +333,7 @@ function runGroundQueryWithPatchContext(
   const referenceIndex = store.getReferenceIndex();
   const referenceEntries = queryReferenceEntries(referenceIndex, query, {
     category: options.category,
-    limit: options.referenceLimit ?? options.limit,
+    limit: clampReferenceLimit(options.referenceLimit ?? options.limit),
   });
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
@@ -380,8 +388,11 @@ export function groundBatchQuery(
       : Math.max(limitPerQuery, DEFAULT_GROUND_BATCH_MAX_COOKBOOK);
   const maxTotalReferenceEntries =
     options.maxTotalReferenceEntries !== undefined
-      ? Math.max(1, options.maxTotalReferenceEntries)
-      : Math.max(limitPerQuery, DEFAULT_GROUND_BATCH_MAX_REFERENCE);
+      ? Math.min(
+          Math.max(1, Math.trunc(options.maxTotalReferenceEntries)),
+          DEFAULT_GROUND_BATCH_MAX_REFERENCE,
+        )
+      : DEFAULT_GROUND_BATCH_MAX_REFERENCE;
 
   const perQueryResults: GroundLookupResult[] = [];
   const statuses: GroundBatchQueryItemStatus[] = [];
@@ -392,7 +403,7 @@ export function groundBatchQuery(
     const single = runGroundQueryWithPatchContext(query, store, patchCtx, {
       ...options,
       limit: limitPerQuery,
-      referenceLimit: options.referenceLimit ?? limitPerQuery,
+      referenceLimit: clampReferenceLimit(options.referenceLimit ?? limitPerQuery),
     });
     perQueryResults.push(single);
     const hit =
