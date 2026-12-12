@@ -131,13 +131,15 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
       auditParsed.cookbook.staleSlugs.includes("surpassing-slam-aftershocks-unsimulated"),
       false,
     );
-    assert.ok(auditParsed.findings.some((f) => f.includes("glacial-bolt-crystal-overlap-500ms")));
+    // Every entry is verified for 1.0 now, so the audit reports no stale finding and refuses to
+    // name any entry as lagging behind the active patch.
+    assert.deepEqual(auditParsed.findings, []);
 
-    const auditStrictFail = await captureCli(
+    const auditStrictClean = await captureCli(
       ["knowledge", "audit", "--patch", "1.0", "--strict", "--json"],
       { env, runtimeDir },
     );
-    assert.equal(auditStrictFail.code, 1);
+    assert.equal(auditStrictClean.code, 0, auditStrictClean.stderr);
 
     const shown = await captureCli(
       ["knowledge", "show", "glacial-bolt-crystal-overlap-500ms", "--json"],
