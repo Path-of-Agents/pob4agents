@@ -137,15 +137,16 @@ export function isValidPoe2dbZhName(text: string): boolean {
   return CJK_CHAR_RE.test(trimmed);
 }
 
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
 function isSkippableHref(href: string): boolean {
   if (
     href.length === 0 ||
     href.startsWith("#") ||
     href.startsWith("?") ||
-    href.startsWith("http://") ||
-    href.startsWith("https://") ||
     href.startsWith("//") ||
-    href.startsWith("javascript:")
+    hasControlChar(href) ||
+    URL_SCHEME_RE.test(href)
   ) {
     return true;
   }

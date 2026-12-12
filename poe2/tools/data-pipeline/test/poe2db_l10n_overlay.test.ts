@@ -121,6 +121,27 @@ describe("PoE2DB HTML parsing, slug normalization, and entity sentinels", () => 
     );
   });
 
+  it("skips arbitrary URL schemes and protocol-relative hrefs while extracting site-relative paths", () => {
+    const schemeHtml = [
+      '<a class="gemitem" href="javascript:alert(1)">脚本链接</a>',
+      '<a class="gemitem" href="JAVASCRIPT:void(0)">大写脚本</a>',
+      '<a class="gemitem" href="data:text/html,hi">数据链接</a>',
+      '<a class="gemitem" href="vbscript:msgbox(1)">旧脚本</a>',
+      '<a class="gemitem" href="http://evil.example/Skewer">外链一</a>',
+      '<a class="gemitem" href="https://evil.example/Skewer">外链二</a>',
+      '<a class="gemitem" href="//evil.example/Skewer">协议相对外链</a>',
+      '<a class="gemitem" href="#section">锚点</a>',
+      '<a class="gemitem" href="?tab=1">查询</a>',
+      '<a class="gemitem" href="/cn/Skewer">穿膛</a>',
+      '<a class="gemitem" href="Deatheater">食死徒</a>',
+    ].join("\n");
+
+    const parsed = extractPoe2dbEntityMap(schemeHtml, "gem");
+    assert.equal(parsed.size, 2);
+    assert.equal(parsed.get("skewer"), "穿膛");
+    assert.equal(parsed.get("deatheater"), "食死徒");
+  });
+
   it("scans n=20000 unclosed <a> and <div> tags in linear O(N) time without ReDoS backtracking", () => {
     const unclosedAnchors = '<a class="gemitem" href="/cn/X">穿膛'.repeat(20_000);
     const t0 = performance.now();
