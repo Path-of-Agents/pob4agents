@@ -338,6 +338,7 @@ describe("Cookbook markdown compiler & drift verification", () => {
     assert.equal(report.ok, true, JSON.stringify(report.violations));
     assert.equal(report.drifted, false);
     assert.equal(report.counts.total, 13);
-    assert.equal(report.counts.active, 13);
+    assert.equal(report.counts.active, 12);
+    assert.equal(report.counts.upstreamFixed, 1);
   });
 });

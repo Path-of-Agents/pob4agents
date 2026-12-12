@@ -112,7 +112,7 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     const statusJson = await captureCli(["knowledge", "status", "--json"], { env, runtimeDir });
     assert.equal(statusJson.code, 0, statusJson.stderr);
     const statusParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(statusJson.stdout));
-    assert.equal(statusParsed.cookbook.active, 13);
+    assert.equal(statusParsed.cookbook.active, 12);
     assert.equal(statusParsed.cookbook.byEvidenceTier.engine_verified, 10);
     assert.equal(statusParsed.cookbook.byEvidenceTier.empirical_verified, 3);
 
@@ -126,7 +126,7 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     });
     assert.equal(auditStale.code, 0, auditStale.stderr);
     const auditParsed = KnowledgeAuditCookbookSchema.parse(JSON.parse(auditStale.stdout));
-    assert.equal(auditParsed.cookbook.staleByPatch, 12);
+    assert.equal(auditParsed.cookbook.staleByPatch, 0);
     assert.equal(
       auditParsed.cookbook.staleSlugs.includes("surpassing-slam-aftershocks-unsimulated"),
       false,

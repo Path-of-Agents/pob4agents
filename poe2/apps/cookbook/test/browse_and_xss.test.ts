@@ -101,8 +101,8 @@ describe("public cookbook browser, API & XSS defenses", () => {
     if (!isRecord(json)) return;
     assert.equal(json.ok, true);
     assert.equal(json.service, "pob2-cookbook");
-    assert.equal(json.entriesLoaded, 13);
-    assert.equal(json.activeCount, 13);
+    assert.equal(json.entriesLoaded, 12);
+    assert.equal(json.activeCount, 12);
     assert.equal(json.githubBridgeConfigured, false);
     assert.equal(json.trustCfProxy, false);
     assert.equal(json.loopbackFallbackCount, 0);
@@ -150,14 +150,13 @@ describe("public cookbook browser, API & XSS defenses", () => {
     const sevBody: unknown = await bySeverity.json();
     assert.equal(isRecord(sevBody) && Array.isArray(sevBody.entries), true);
     if (!isRecord(sevBody) || !Array.isArray(sevBody.entries)) return;
-    assert.equal(sevBody.filtered, 5);
+    assert.equal(sevBody.filtered, 4);
     const gateSlugs = sevBody.entries
       .filter((entry): entry is Record<string, unknown> => isRecord(entry))
       .map((entry) => entry.slug);
     assert.deepEqual(gateSlugs, [
       "glacial-bolt-crystal-overlap-500ms",
       "hollow-form-shield-wall-mainhand-aps",
-      "meta-energy-trigger-rate-unsimulated",
       "rampage-stomp-cadence-speed-scaling",
       "tempest-bell-shockwave-and-ailment-extra",
     ]);

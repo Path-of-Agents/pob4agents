@@ -712,16 +712,28 @@ describe("Cookbook diagnose triage: migrated rules & cross-patch auto-downgrade"
     );
 
     assert.equal(res.audit.gate.required, true);
-    assert.equal(res.audit.filteredByRule.duplicate, 2);
+    // Meta Energy is archived as upstream_fixed (PoB2 1.0 simulates it), so only Tempest Bell is
+    // deduplicated against a curated gate and the Cast on Critical probe row now surfaces itself.
+    assert.equal(res.audit.filteredByRule.duplicate, 1);
     assert.equal(res.audit.coreSuspects.length, 3);
-    assert.equal(res.audit.coreSuspects.filter((e) => e.kind === "cookbook_gate").length, 2);
+    assert.equal(res.audit.coreSuspects.filter((e) => e.kind === "cookbook_gate").length, 1);
     assert.ok(
       res.audit.coreSuspects.some(
         (e) => e.cookbookSlug === "tempest-bell-shockwave-and-ailment-extra",
       ),
     );
     assert.ok(
-      res.audit.coreSuspects.some((e) => e.cookbookSlug === "meta-energy-trigger-rate-unsimulated"),
+      res.audit.coreSuspects.some(
+        (e) =>
+          e.kind === "unsimulated_mechanic" && e.sourceName === "Cast on Critical (Meta Energy)",
+      ),
+      "Expected the archived Meta Energy entry to stop suppressing the Cast on Critical probe row",
+    );
+    assert.equal(
+      res.audit.coreSuspects.some(
+        (e) => e.cookbookSlug === "meta-energy-trigger-rate-unsimulated",
+      ),
+      false,
     );
     assert.ok(
       res.audit.coreSuspects.some(
