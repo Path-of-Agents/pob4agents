@@ -34,6 +34,7 @@ interface MockFixtureOptions {
   readonly initialCode: string;
   readonly withRadiusJewel?: boolean | undefined;
   readonly runtimeMaxJewelRadius?: number | undefined;
+  readonly weaponSet3Nodes?: readonly number[] | undefined;
 }
 
 function computeMockLiveStats(params: {
@@ -296,6 +297,9 @@ function createStatefulMockWorker(opts: MockFixtureOptions) {
             nodeModes: {},
             weaponSet1Nodes: [],
             weaponSet2Nodes: [],
+            ...(opts.weaponSet3Nodes !== undefined
+              ? { weaponSet3Nodes: opts.weaponSet3Nodes }
+              : {}),
           };
         case "cow_snapshot":
           cowToken += 1;
@@ -489,6 +493,28 @@ describe("runLiveFixGaps live baseline, afterVerified measurement, and --apply c
     });
     assert.deepEqual(
       narrowReport.stage1.swaps.map((s) => s.nodeId),
+      [1003],
+    );
+  });
+
+  it("skips WS3-exclusive attribute nodes during live rebalance", async () => {
+    const catalog = loadRealCatalog();
+    const mock = createStatefulMockWorker({
+      baseInt: 84,
+      reqInt: 120,
+      baseLightTotal: 105,
+      baseColdTotal: 110,
+      initialCode: "WS3_ATTR_BUILD",
+      weaponSet3Nodes: [1001, 1002],
+    });
+    const report = await runLiveFixGaps(mock.worker, catalog, {
+      overcapTarget: 0,
+      chaosTarget: 0,
+      apply: false,
+    });
+    assert.equal(report.stage1.skippedWsOnlyCount, 2);
+    assert.deepEqual(
+      report.stage1.swaps.map((s) => s.nodeId),
       [1003],
     );
   });

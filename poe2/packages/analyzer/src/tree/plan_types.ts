@@ -39,6 +39,8 @@ export interface TreePlanPruneSection {
   readonly maxClusterSize: number;
   readonly totalBranchesFound: number;
   readonly evaluatedCount: number;
+  readonly evaluatedBranches: number;
+  readonly totalEnumeratedBranches: number;
   readonly safeTotalCount: number;
   readonly protectedTotalCount: number;
   readonly safe: readonly EvaluatedPruneBranch[];

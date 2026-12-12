@@ -3,6 +3,7 @@ import type { ResistancePolicy, StatSnapshot } from "../rebalance/types.js";
 
 export const DEFAULT_PRUNE_MAX_CLUSTER_SIZE = 14;
 export const MAX_PRUNE_CLUSTER_SIZE = 24;
+export const DEFAULT_PRUNE_EVAL_CAP = 128;
 
 export type PassiveNodeKind =
   | "small"

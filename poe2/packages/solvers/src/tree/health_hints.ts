@@ -28,7 +28,7 @@ export interface TreeHealthHints {
   readonly summaryLines: readonly string[];
 }
 
-const CORE_RESOURCE_TWIG_RE = /\bspirit\b|reservation\s+efficiency/i;
+const CORE_RESOURCE_TWIG_RE = /\bspirit\b|\breservation\b/i;
 
 function isProtectedCoreResourceSmallNode(nd: TreeNode): boolean {
   if (CORE_RESOURCE_TWIG_RE.test(nd.name)) {

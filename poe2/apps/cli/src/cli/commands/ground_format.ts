@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { echoArg, type GroundCookbookMatch, type GroundVerificationReport } from "@pob4agents/core";
+import {
+  echoArg,
+  type GroundCookbookMatch,
+  type GroundVerificationReport,
+  readOptionalNumber,
+  readStringOr,
+} from "@pob4agents/core";
 import type {
+  DataQueryKind,
   EnrichedFactCard,
   GroundBatchLookupResult,
   GroundLookupResult,
@@ -186,4 +193,143 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
   appendFactCardsMarkdown(lines, res.cards);
   appendCookbookEntriesMarkdown(lines, res.cookbookEntries);
   return lines.join("\n");
+}
+
+function readStrArray(obj: Readonly<Record<string, unknown>>, key: string): string[] {
+  const raw = obj[key];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
+}
+
+function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): string[] {
+  const entryType = readStringOr(item, "entryType");
+  if (entryType === "jewel_sockets") {
+    const rawIds = Array.isArray(item.nodeIds)
+      ? item.nodeIds.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+      : [];
+    const count = readOptionalNumber(item, "count") ?? rawIds.length;
+    const idsText = rawIds
+      .slice(0, 12)
+      .map((n) => `#${Math.trunc(n)}`)
+      .join(", ");
+    const more = rawIds.length > 12 ? ", ..." : "";
+    return [`- **Jewel Sockets** (${Math.trunc(count)})${idsText ? `: ${idsText}${more}` : ""}`];
+  }
+  if (entryType === "class_spec") {
+    const cls = readStringOr(item, "className");
+    const asc = readStringOr(item, "ascendancyName");
+    const classId = readOptionalNumber(item, "classId");
+    const title = asc ? `${asc} (${cls})` : cls || "Class";
+    const idTag = classId !== undefined ? ` [classId=${Math.trunc(classId)}]` : "";
+    return [`- **${title}**${idTag}`];
+  }
+  const name = readStringOr(item, "name") || entryType || "node";
+  const nodeId = readOptionalNumber(item, "nodeId");
+  const idTag = nodeId !== undefined && nodeId > 0 ? ` (#${Math.trunc(nodeId)})` : "";
+  const zh = readStringOr(item, "zhCn") || readStringOr(item, "localizedName");
+  const zhPart = zh && zh !== name ? ` — ${zh}` : "";
+  return [`- **${name}**${idTag}${zhPart}`];
+}
+
+export function formatDataItemLines(
+  kind: DataQueryKind,
+  item: Readonly<Record<string, unknown>>,
+): string[] {
+  if (kind === "tree") {
+    return formatTreeDataItemLines(item);
+  }
+
+  if (kind === "unique") {
+    const name = readStringOr(item, "name") || "Unique";
+    const baseType = readStringOr(item, "baseType");
+    const itemClass = readStringOr(item, "itemClass");
+    const local = readStringOr(item, "localizedName");
+    const header = `- **${name}**${local && local !== name ? ` (${local})` : ""}${baseType ? ` — ${baseType}` : ""}${itemClass ? ` [${itemClass}]` : ""}`;
+    const lines = [header];
+    const implicits = readStrArray(item, "implicits");
+    const impSet = new Set(implicits);
+    for (const imp of implicits) {
+      lines.push(`  - [implicit] ${imp}`);
+    }
+    for (const mod of readStrArray(item, "mods")) {
+      if (!impSet.has(mod)) {
+        lines.push(`  - ${mod}`);
+      }
+    }
+    return lines;
+  }
+
+  if (kind === "gem") {
+    const name = readStringOr(item, "name") || "Gem";
+    const zh = readStringOr(item, "zhCn") || readStringOr(item, "zhTw");
+    const kindLabel = item.isSupport === true ? "Support" : "Active";
+    const lines = [`- **${name}**${zh ? ` (${zh})` : ""} [${kindLabel}]`];
+    const tags = readStrArray(item, "tags");
+    if (tags.length > 0) {
+      lines.push(`  - Tags: ${tags.join(", ")}`);
+    }
+    const metaParts: string[] = [];
+    const maxLv = readOptionalNumber(item, "naturalMaxLevel");
+    if (maxLv !== undefined) metaParts.push(`Max Lv ${maxLv}`);
+    const reqLv = readOptionalNumber(item, "levelRequirement");
+    if (reqLv !== undefined && reqLv > 0) metaParts.push(`Req Lv ${reqLv}`);
+    const spiritCost = readOptionalNumber(item, "spiritCost");
+    if (spiritCost !== undefined && spiritCost > 0) metaParts.push(`Spirit ${spiritCost}`);
+    const manaCost = readOptionalNumber(item, "manaCost");
+    if (manaCost !== undefined && manaCost > 0) metaParts.push(`Mana ${manaCost}`);
+    const castTime = readOptionalNumber(item, "castTime");
+    if (castTime !== undefined && castTime > 0) metaParts.push(`Cast ${castTime}s`);
+    if (metaParts.length > 0) {
+      lines.push(`  - Meta: ${metaParts.join(" | ")}`);
+    }
+    const qualityStats = readStrArray(item, "qualityStats");
+    if (qualityStats.length > 0) {
+      lines.push(`  - Quality (inherent): ${qualityStats.join("; ")}`);
+    }
+    const gemlingAltQualityStats = readStrArray(item, "gemlingAltQualityStats");
+    if (gemlingAltQualityStats.length > 0) {
+      lines.push(
+        `  - Gemling Alt Quality (requires Advanced Thaumaturgy): ${gemlingAltQualityStats.join("; ")}`,
+      );
+    }
+    const desc = readStringOr(item, "description");
+    if (desc.length > 0) {
+      lines.push(`  - ${desc}`);
+    }
+    for (const st of readStrArray(item, "stats").slice(0, 8)) {
+      lines.push(`  - ${st}`);
+    }
+    return lines;
+  }
+
+  if (kind === "translate") {
+    const en = readStringOr(item, "en") || readStringOr(item, "name") || "term";
+    const domain = readStringOr(item, "kind") || readStringOr(item, "domain");
+    const targetVal =
+      readStringOr(item, "targetRealmValue") ||
+      readStringOr(item, "localized") ||
+      readStringOr(item, "cn") ||
+      readStringOr(item, "tw");
+    const cn = readStringOr(item, "cn");
+    const tw = readStringOr(item, "tw");
+    const detail = cn && tw && cn !== tw ? `${targetVal} (CN: ${cn} | TW: ${tw})` : targetVal || en;
+    return [`- ${en}${domain ? ` [${domain}]` : ""} — ${detail}`];
+  }
+
+  const label =
+    readStringOr(item, "name") ||
+    readStringOr(item, "en") ||
+    readStringOr(item, "modId") ||
+    readStringOr(item, "id") ||
+    readStringOr(item, "entryType") ||
+    "entry";
+  const extra =
+    readStringOr(item, "zhCn") ||
+    readStringOr(item, "localizedName") ||
+    readStringOr(item, "baseType") ||
+    readStringOr(item, "slug") ||
+    readStringOr(item, "text");
+  return [`- ${label}${extra ? ` — ${extra}` : ""}`];
 }

@@ -91,7 +91,7 @@ export interface EquippedSlotAudit {
 export interface AttributeNodeInfo {
   readonly nodeId: number;
   readonly currentAttr: AttributeKey;
-  readonly allocMode: 0 | 1 | 2;
+  readonly allocMode: 0 | 1 | 2 | 3;
   readonly inRadiusJewel: boolean;
 }
 

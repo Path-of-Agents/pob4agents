@@ -47,8 +47,19 @@ function formatPruneSection(prune: Readonly<Record<string, unknown>>, lang: stri
   const protTotal = Math.trunc(readOptionalNumber(prune, "protectedTotalCount") ?? prot.length);
   const safeCountStr = safeTotal > safe.length ? `${safe.length}/${safeTotal}` : `${safe.length}`;
   const protCountStr = protTotal > prot.length ? `${prot.length}/${protTotal}` : `${prot.length}`;
+  const evaluatedBranches =
+    readOptionalNumber(prune, "evaluatedBranches") ?? readOptionalNumber(prune, "evaluatedCount");
+  const totalEnumerated =
+    readOptionalNumber(prune, "totalEnumeratedBranches") ??
+    readOptionalNumber(prune, "totalBranchesFound");
+  const evalScopeSuffix =
+    evaluatedBranches !== undefined &&
+    totalEnumerated !== undefined &&
+    Math.trunc(totalEnumerated) > Math.trunc(evaluatedBranches)
+      ? `; evaluated ${Math.trunc(evaluatedBranches)}/${Math.trunc(totalEnumerated)} branches`
+      : "";
   const lines = [
-    `#### (a) Safe Prune & Waste Cleanup (${safeCountStr} safe, ${protCountStr} protected)`,
+    `#### (a) Safe Prune & Waste Cleanup (${safeCountStr} safe, ${protCountStr} protected${evalScopeSuffix})`,
   ];
   if (safe.length === 0) {
     lines.push("- No zero-cost dead twigs, empty sockets, or low-ROI detours detected.");

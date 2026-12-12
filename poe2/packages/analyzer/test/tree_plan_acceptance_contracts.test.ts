@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type AnalyzerWorker, buildTreePlan, type RuntimeTreeTopology } from "@pob4agents/analyzer";
+import {
+  type AnalyzerWorker,
+  buildTreePlan,
+  inspectAllocatedTree,
+  parseTreeTopologyFromLua,
+  type RuntimeTreeTopology,
+  topologyToTreeGraph,
+} from "@pob4agents/analyzer";
 import { isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import {
   computeTreeHealthHints,
+  DEFAULT_PRUNE_EVAL_CAP,
   type EvaluatedWheelPackage,
   evaluateJewelSocketTrafficLight,
   pruneDominatedWheelPackages,
@@ -96,6 +104,9 @@ function makeMockWorker(cfg: {
     }
     if (method === "get_build_info") {
       return { level: 92, classId: 10, className: "Monk", treeVersion: "1_0" };
+    }
+    if (method === "get_stats") {
+      return { stats: { ...cfg.baseStats } };
     }
     if (method === "list_items") {
       return { slots: [], items: [] };
@@ -537,5 +548,169 @@ describe("pob2 tree plan contracts: prune selection, cross-annotations, wheel do
     assert.deepEqual(hints.attributeDeficits, [
       { attribute: "Dex", current: 63, required: 121, deficit: 58 },
     ]);
+  });
+
+  it("keeps prune totals invariant across --limit values and reports evaluation scope when exceeding cap", async () => {
+    const buildTwigTopology = (
+      safeCount: number,
+      protCount: number,
+    ): {
+      readonly topology: RuntimeTreeTopology;
+      readonly allocated: readonly number[];
+      readonly protIds: ReadonlySet<number>;
+    } => {
+      const hubNeighbors: number[] = [1];
+      const specs: NodeSpec[] = [
+        { id: 1, name: "Start", kind: "start", groupId: 0, neighbors: [2] },
+      ];
+      const allocated: number[] = [1, 2];
+      const protIds = new Set<number>();
+      for (let i = 0; i < safeCount; i += 1) {
+        const id = 100 + i;
+        hubNeighbors.push(id);
+        allocated.push(id);
+        specs.push({ id, name: `SafeTwig_${id}`, kind: "small", groupId: id, neighbors: [2] });
+      }
+      for (let i = 0; i < protCount; i += 1) {
+        const id = 500 + i;
+        hubNeighbors.push(id);
+        allocated.push(id);
+        protIds.add(id);
+        specs.push({ id, name: `ProtTwig_${id}`, kind: "small", groupId: id, neighbors: [2] });
+      }
+      specs.push({ id: 2, name: "Hub", kind: "small", groupId: 1, neighbors: hubNeighbors });
+      return { topology: makeTopology(specs), allocated, protIds };
+    };
+
+    const baseStats: Record<string, number> = {
+      CombinedDPS: 10_000,
+      TotalEHP: 40_000,
+      Life: 2000,
+      Str: 100,
+      ReqStr: 80,
+      Dex: 100,
+      ReqDex: 80,
+      Int: 100,
+      ReqInt: 80,
+      FireResist: 75,
+      ColdResist: 75,
+      LightningResist: 75,
+      Spirit: 100,
+      SpiritUnreserved: 20,
+    };
+
+    // 70 branches (60 safe + 10 protected): above legacy 40/48 cap, within DEFAULT_PRUNE_EVAL_CAP (128).
+    const mid = buildTwigTopology(60, 10);
+    const { worker: midWorker } = makeMockWorker({
+      allocatedNodes: mid.allocated,
+      baseStats,
+      nodePowerReport: [],
+      evalCandidate: ({ mode, nodeIds }) => {
+        if (mode === "remove" && nodeIds.some((id) => mid.protIds.has(id))) {
+          return { ...baseStats, CombinedDPS: 9_000, TotalEHP: 35_000 };
+        }
+        return baseStats;
+      },
+    });
+
+    const p8 = await buildTreePlan(midWorker, { topologyOverride: mid.topology, limit: 8 });
+    const p12 = await buildTreePlan(midWorker, { topologyOverride: mid.topology, limit: 12 });
+    const p20 = await buildTreePlan(midWorker, { topologyOverride: mid.topology, limit: 20 });
+    const p30 = await buildTreePlan(midWorker, { topologyOverride: mid.topology, limit: 30 });
+    for (const plan of [p12, p20, p30]) {
+      assert.equal(plan.prune.safeTotalCount, p8.prune.safeTotalCount);
+      assert.equal(plan.prune.protectedTotalCount, p8.prune.protectedTotalCount);
+      assert.equal(plan.prune.evaluatedBranches, p8.prune.evaluatedBranches);
+      assert.equal(plan.prune.totalEnumeratedBranches, p8.prune.totalEnumeratedBranches);
+    }
+    assert.equal(p8.prune.safeTotalCount, 60);
+    assert.equal(p8.prune.protectedTotalCount, 10);
+    assert.equal(p8.prune.evaluatedBranches, 70);
+    assert.equal(p8.prune.totalEnumeratedBranches, 70);
+    assert.equal(p8.prune.safe.length, 8);
+    assert.equal(p20.prune.safe.length, 20);
+
+    // 140 branches (> DEFAULT_PRUNE_EVAL_CAP): exposes evaluatedBranches < totalEnumeratedBranches.
+    const huge = buildTwigTopology(140, 0);
+    const { worker: hugeWorker } = makeMockWorker({
+      allocatedNodes: huge.allocated,
+      baseStats,
+      nodePowerReport: [],
+      evalCandidate: () => baseStats,
+    });
+    const pHuge = await buildTreePlan(hugeWorker, { topologyOverride: huge.topology, limit: 8 });
+    assert.equal(pHuge.prune.evaluatedBranches, DEFAULT_PRUNE_EVAL_CAP);
+    assert.equal(pHuge.prune.totalEnumeratedBranches, 140);
+    assert.ok(pHuge.prune.evaluatedBranches < pHuge.prune.totalEnumeratedBranches);
+  });
+
+  it("aligns deadTwigIds and attributeDeficits between tree inspect and tree plan on identical builds", async () => {
+    // Also verify parseTreeTopologyFromLua retains node stats so disk tree.lua protects Spirit/Reservation leaves.
+    const treeLuaText = `return {
+      nodes = {
+        [1] = { name = "Start", classStartIndex = 0, group = 0, connections = { [1] = { id = 2, orbit = 0 } } },
+        [2] = { name = "Hub", group = 1, connections = { [1] = { id = 1, orbit = 0 }, [2] = { id = 30, orbit = 0 }, [3] = { id = 50, orbit = 0 }, [4] = { id = 60, orbit = 0 }, [5] = { id = 70, orbit = 0 } } },
+        [30] = { name = "Idle Twig", group = 2, stats = { "10% increased Charm Effect Duration" }, connections = { [1] = { id = 2, orbit = 0 } } },
+        [50] = { name = "Small Resource", group = 3, stats = { "2% increased Spirit Reservation Efficiency of Skills" }, connections = { [1] = { id = 2, orbit = 0 } } },
+        [60] = { name = "Dex Travel", group = 4, stats = { "+10 to Dexterity" }, connections = { [1] = { id = 2, orbit = 0 } } },
+        [70] = { name = "Jewel Socket", isJewelSocket = true, group = 5, connections = { [1] = { id = 2, orbit = 0 } } },
+      },
+      groups = {},
+      constants = {},
+    }`;
+    const parsedTopology = parseTreeTopologyFromLua(treeLuaText, "1_0");
+    assert.deepEqual(parsedTopology.nodes.get(50)?.stats, [
+      "2% increased Spirit Reservation Efficiency of Skills",
+    ]);
+    const parsedGraph = topologyToTreeGraph(parsedTopology).graph;
+
+    const baseStats: Record<string, number> = {
+      CombinedDPS: 10_000,
+      TotalEHP: 40_000,
+      Life: 2000,
+      Str: 100,
+      ReqStr: 80,
+      Dex: 63,
+      ReqDex: 121,
+      Int: 100,
+      ReqInt: 80,
+      FireResist: 75,
+      ColdResist: 75,
+      LightningResist: 75,
+      Spirit: 100,
+      SpiritUnreserved: 20,
+    };
+    const allocatedNodes = [1, 2, 30, 50, 60, 70];
+    const { worker } = makeMockWorker({
+      allocatedNodes,
+      socketsState: [{ nodeId: 70, charm: false, itemId: 0 }],
+      baseStats,
+      nodePowerReport: [],
+      evalCandidate: ({ mode, nodeIds }) => {
+        if (mode === "remove" && nodeIds.includes(60)) {
+          return { ...baseStats, Dex: 53 };
+        }
+        return baseStats;
+      },
+    });
+
+    const inspectRes = await inspectAllocatedTree(worker, { graphOverride: parsedGraph });
+    const planRes = await buildTreePlan(worker, {
+      topologyOverride: parsedTopology,
+      graphOverride: parsedGraph,
+    });
+
+    assert.ok(inspectRes.treeHealthHints !== undefined);
+    assert.deepEqual(inspectRes.treeHealthHints.deadTwigIds, planRes.healthHints.deadTwigIds);
+    assert.deepEqual(inspectRes.treeHealthHints.deadTwigIds, [30]);
+    assert.deepEqual(
+      inspectRes.treeHealthHints.attributeDeficits,
+      planRes.healthHints.attributeDeficits,
+    );
+    assert.deepEqual(inspectRes.treeHealthHints.attributeDeficits, [
+      { attribute: "Dex", current: 63, required: 121, deficit: 58 },
+    ]);
+    assert.deepEqual(inspectRes.treeHealthHints.emptySocketIds, planRes.healthHints.emptySocketIds);
+    assert.deepEqual(inspectRes.treeHealthHints.emptySocketIds, [70]);
   });
 });

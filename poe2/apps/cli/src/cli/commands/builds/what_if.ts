@@ -250,7 +250,7 @@ async function handleWhatIfTree(ctx: CliCommandContext, args: readonly string[])
   const treeNode = parseIntFlag(parsed.strings.get("--tree-node"), "--tree-node", { min: 1 });
   const allocMode = parseIntFlag(parsed.strings.get("--alloc-mode"), "--alloc-mode", {
     min: 0,
-    max: 2,
+    max: 3,
   });
   const attributeNode = parseIntFlag(parsed.strings.get("--attribute-node"), "--attribute-node", {
     min: 1,
@@ -493,13 +493,15 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
         name: "equip",
         usage:
           "[--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [--unequip [S]] [--weapon-swap true|false] [--apply]",
-        summary: "Test equipping/unequipping items or toggling Weapon Set 2 in CoW.",
+        summary:
+          "Test equipping/unequipping items (incl. WS1/WS2/WS3 slots) or toggling Weapon Set 2 in CoW.",
       },
       {
         name: "tree",
         usage:
-          "[--tree-node <id>] [--alloc-mode 0|1|2] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]",
-        summary: "Test passive tree node toggles, WS allocMode, or +5 attribute overrides.",
+          "[--tree-node <id>] [--alloc-mode 0|1|2|3] [--isolated-node] [--attribute-node <id> --attribute str|dex|int] [--apply]",
+        summary:
+          "Test passive tree node toggles, WS1/WS2/WS3 allocMode, or +5 attribute overrides.",
       },
       {
         name: "skill",

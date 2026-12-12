@@ -307,4 +307,73 @@ describe("PoE2 MCP poe2_export_build with share='poe2db'", () => {
       fs.rmSync(offlineDir, { recursive: true, force: true });
     }
   });
+
+  it("releases the build lock before awaiting external PoE2DB upload so concurrent calls on the same build do not stall", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-poe2db-unlock-"));
+    let markUploadStarted: (() => void) | undefined;
+    const uploadStarted = new Promise<void>((resolve) => {
+      markUploadStarted = resolve;
+    });
+    let releaseUpload: (() => void) | undefined;
+    const uploadGate = new Promise<void>((resolve) => {
+      releaseUpload = resolve;
+    });
+    let uploadReleased = false;
+
+    const poe2db = await startLoopbackPoe2Db((_req, res) => {
+      markUploadStarted?.();
+      void uploadGate.then(() => {
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("https://poe2db.tw/pob/UnlockCheck_99");
+      });
+    });
+
+    const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) => createStatefulTestWorker(id),
+      httpTransport: poe2db.transport,
+      env: {},
+    });
+
+    try {
+      const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
+        source: BUILD_A_XML,
+      });
+      assert.equal(imp.isError, false);
+      const buildId = String(imp.payload.build_id ?? "");
+
+      const sharePromise = callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        share: "poe2db",
+      });
+      await uploadStarted;
+
+      // While PoE2DB HTTP upload is still blocked on uploadGate, a concurrent export on the SAME
+      // build_id must acquire the build lock and complete without waiting for the network call.
+      const concurrentExport = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        format: "code",
+      });
+      assert.equal(uploadReleased, false);
+      assert.equal(concurrentExport.isError, false);
+      assert.equal(concurrentExport.payload.ok, true);
+      assert.equal(typeof concurrentExport.payload.code, "string");
+
+      uploadReleased = true;
+      releaseUpload?.();
+      const shareRes = await sharePromise;
+      assert.equal(shareRes.isError, false);
+      assert.equal(shareRes.payload.ok, true);
+      assert.ok(isRecord(shareRes.payload.share));
+      assert.equal(shareRes.payload.share.url, "https://poe2db.tw/pob/UnlockCheck_99");
+    } finally {
+      uploadReleased = true;
+      releaseUpload?.();
+      await server.close();
+      await poe2db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

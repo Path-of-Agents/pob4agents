@@ -44,6 +44,8 @@ const WEAPON_SLOT_NAMES: ReadonlySet<string> = new Set([
   "weapon 2",
   "weapon 1 swap",
   "weapon 2 swap",
+  "weapon 1 set 3",
+  "weapon 2 set 3",
 ]);
 const ATTR_NAME_TO_IDX: Readonly<Record<AttributeKey, number>> = {
   str: 1,
@@ -123,6 +125,7 @@ function collectAttributeNodes(
   nodeModes: Readonly<Record<string, unknown>>,
   ws1Set: ReadonlySet<number>,
   ws2Set: ReadonlySet<number>,
+  ws3Set: ReadonlySet<number>,
   radiusJewelNodes: readonly number[],
   radiusProtection: number,
 ): AttributeNodeInfo[] {
@@ -154,8 +157,16 @@ function collectAttributeNodes(
     }
     const rawMode = readOptionalNumber(nodeModes, String(nid));
     const modeNum =
-      rawMode !== undefined ? Math.trunc(rawMode) : ws1Set.has(nid) ? 1 : ws2Set.has(nid) ? 2 : 0;
-    const allocMode: 0 | 1 | 2 = modeNum === 1 ? 1 : modeNum === 2 ? 2 : 0;
+      rawMode !== undefined
+        ? Math.trunc(rawMode)
+        : ws1Set.has(nid)
+          ? 1
+          : ws2Set.has(nid)
+            ? 2
+            : ws3Set.has(nid)
+              ? 3
+              : 0;
+    const allocMode: 0 | 1 | 2 | 3 = modeNum === 1 ? 1 : modeNum === 2 ? 2 : modeNum === 3 ? 3 : 0;
 
     let inRadiusJewel = false;
     const nx = readOptionalNumber(nd, "x");
@@ -545,6 +556,11 @@ export async function runLiveFixGaps(
       ? wsState.weaponSet2Nodes.filter((n): n is number => typeof n === "number")
       : [],
   );
+  const ws3Set = new Set<number>(
+    isUnknownArray(wsState.weaponSet3Nodes)
+      ? wsState.weaponSet3Nodes.filter((n): n is number => typeof n === "number")
+      : [],
+  );
   let radiusProtection = resolveJewelRadius(options.topologyOverride, "massive").outer;
   if (slotAudit.radiusJewelNodes.length > 0) {
     const treeVersion = readNonBlankString(info, "treeVersion");
@@ -562,6 +578,7 @@ export async function runLiveFixGaps(
     nodeModes,
     ws1Set,
     ws2Set,
+    ws3Set,
     slotAudit.radiusJewelNodes,
     radiusProtection,
   );

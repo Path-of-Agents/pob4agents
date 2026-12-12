@@ -2,6 +2,7 @@
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { computeGoldRespecCost } from "./optimizers.js";
 import {
+  DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   MAX_PRUNE_CLUSTER_SIZE,
   type PrunableBranch,
@@ -9,7 +10,7 @@ import {
   type TreeGraph,
 } from "./types.js";
 
-export { DEFAULT_PRUNE_MAX_CLUSTER_SIZE, MAX_PRUNE_CLUSTER_SIZE };
+export { DEFAULT_PRUNE_EVAL_CAP, DEFAULT_PRUNE_MAX_CLUSTER_SIZE, MAX_PRUNE_CLUSTER_SIZE };
 
 export interface EnumeratePrunableBranchesOptions {
   readonly graph: TreeGraph;

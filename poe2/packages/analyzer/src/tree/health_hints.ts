@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import { isRecord, readOptionalNumber } from "@pob4agents/core";
-import { findTreeLua } from "@pob4agents/lua-bridge";
-import { computeTreeHealthHints, type TreeGraph, type TreeHealthHints } from "@pob4agents/solvers";
+import { callEvalNodePaths, findTreeLua } from "@pob4agents/lua-bridge";
+import {
+  computeTreeHealthHints,
+  DEFAULT_PRUNE_EVAL_CAP,
+  evaluatePoe2PruneGuardrails,
+  type TreeGraph,
+  type TreeHealthHints,
+} from "@pob4agents/solvers";
 import { topologyToTreeGraph } from "../jewel/solver_graph.js";
-import { parseTreeTopologyFromLua } from "../jewel/topology.js";
+import { discoverRuntimeTreeTopology, parseTreeTopologyFromLua } from "../jewel/topology.js";
+import type { AnalyzerWorker } from "../worker_adapter.js";
 
 interface CachedDiskTreeGraph {
   readonly stamp: string;
@@ -102,4 +109,108 @@ export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): Tree
     stats: input.stats,
     protectedNodeIds: input.protectedNodeIds,
   });
+}
+
+export async function resolveTreeHealthHintsLive(
+  worker: AnalyzerWorker,
+  input: ResolveTreeHealthHintsInput,
+): Promise<TreeHealthHints> {
+  const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
+  let graph =
+    input.graphOverride ??
+    loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText);
+  const diskGraph = graph;
+  if (
+    input.graphOverride === undefined &&
+    input.treeLuaText === undefined &&
+    worker.getCaps().treeTopology === true &&
+    (diskGraph === undefined || input.allocatedNodes.some((id) => !diskGraph.nodes.has(id)))
+  ) {
+    try {
+      const topology = await discoverRuntimeTreeTopology(worker, {
+        engineDir: input.engineDir ?? worker.engineDir,
+        treeVersion: input.treeVersion,
+      });
+      if (topology.nodes.size > 0) {
+        graph = topologyToTreeGraph(topology).graph;
+      }
+    } catch {
+      // Keep disk graph fallback when runtime topology lookup fails.
+    }
+  }
+
+  let stats = input.stats;
+  if (stats === undefined) {
+    try {
+      const statsRes = await worker.call("get_stats", {});
+      const rec = isRecord(statsRes.stats) ? statsRes.stats : statsRes;
+      if (Object.keys(rec).length > 0) {
+        stats = rec;
+      }
+    } catch {
+      stats = undefined;
+    }
+  }
+
+  const prelim = computeTreeHealthHints({
+    points: input.points,
+    allocatedNodes: input.allocatedNodes,
+    graph,
+    emptySocketIds,
+    stats,
+    protectedNodeIds: input.protectedNodeIds,
+  });
+
+  if (
+    graph === undefined ||
+    prelim.deadTwigIds.length === 0 ||
+    worker.getCaps().evalNodePaths !== true
+  ) {
+    return prelim;
+  }
+
+  const twigCandidates = prelim.deadTwigIds.slice(0, DEFAULT_PRUNE_EVAL_CAP);
+  try {
+    const evalRes = await callEvalNodePaths(
+      worker,
+      {
+        candidates: twigCandidates.map((id) => ({
+          key: `rm:${id}`,
+          mode: "remove" as const,
+          nodeIds: [id],
+        })),
+      },
+      30_000,
+    );
+    const protectedIds = new Set<number>(input.protectedNodeIds ?? []);
+    const byKey = new Map(evalRes.results.map((r) => [r.key, r]));
+    for (const id of twigCandidates) {
+      const row = byKey.get(`rm:${id}`);
+      if (row === undefined || row.error !== undefined || row.outputStats === undefined) {
+        continue;
+      }
+      if (!evaluatePoe2PruneGuardrails(evalRes.baseStats, row.outputStats, 1).safe) {
+        protectedIds.add(id);
+      }
+    }
+    const effectiveStats =
+      stats !== undefined
+        ? stats
+        : Object.keys(evalRes.baseStats).length > 0
+          ? evalRes.baseStats
+          : undefined;
+    if (protectedIds.size > (input.protectedNodeIds?.size ?? 0) || effectiveStats !== stats) {
+      return computeTreeHealthHints({
+        points: input.points,
+        allocatedNodes: input.allocatedNodes,
+        graph,
+        emptySocketIds,
+        stats: effectiveStats,
+        protectedNodeIds: protectedIds,
+      });
+    }
+  } catch {
+    // Keep pure-graph hints when live eval_node_paths is unavailable or fails.
+  }
+  return prelim;
 }

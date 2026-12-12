@@ -23,7 +23,7 @@ import {
   resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
-import { resolveTreeHealthHints } from "./tree/health_hints.js";
+import { resolveTreeHealthHintsLive } from "./tree/health_hints.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -64,6 +64,7 @@ export interface InspectTreeOptions {
   readonly treeLuaText?: string | undefined;
   readonly passivesZh?: ReadonlyMap<string, string> | undefined;
   readonly graphOverride?: TreeGraph | undefined;
+  readonly includeHealthHints?: boolean | undefined;
 }
 
 export interface AllocatedTreeResult extends VersionStampMeta {
@@ -239,15 +240,18 @@ export async function inspectAllocatedTree(
         )
       : readStringOr(info, "ascendClassNameZh").trim() || undefined;
   const points = cleanPointsRecord(info.points);
-  const treeHealthHints = resolveTreeHealthHints({
-    treeState: state,
-    allocatedNodes,
-    points,
-    engineDir: options.engineDir ?? worker.engineDir,
-    treeVersion: readStringOr(info, "treeVersion") || undefined,
-    treeLuaText: options.treeLuaText,
-    graphOverride: options.graphOverride,
-  });
+  const treeHealthHints =
+    options.includeHealthHints === false
+      ? undefined
+      : await resolveTreeHealthHintsLive(worker, {
+          treeState: state,
+          allocatedNodes,
+          points,
+          engineDir: options.engineDir ?? worker.engineDir,
+          treeVersion: readStringOr(info, "treeVersion") || undefined,
+          treeLuaText: options.treeLuaText,
+          graphOverride: options.graphOverride,
+        });
   return attachVersionStamp(
     {
       ok: true as const,
@@ -266,7 +270,7 @@ export async function inspectAllocatedTree(
       weaponSetState: ws,
       activeSpecId,
       specs,
-      ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
+      ...(treeHealthHints?.hasIssues === true ? { treeHealthHints } : {}),
     },
     workerStampOptions(worker, info),
   );

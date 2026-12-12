@@ -11,7 +11,6 @@ import {
   type FactCardProbeRunner,
   type GroundVerificationReport,
   isRecord,
-  readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
 import {
@@ -30,6 +29,7 @@ import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import {
+  formatDataItemLines,
   renderGroundBatchLookupMarkdown,
   renderGroundLookupMarkdown,
   renderGroundVerifyMarkdown,
@@ -390,111 +390,6 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   }
   const res = groundQuery(query, groundOpts);
   return emitCommandOutput(ctx, { ...res }, renderGroundLookupMarkdown(res));
-}
-
-function readStrArray(obj: Readonly<Record<string, unknown>>, key: string): string[] {
-  const raw = obj[key];
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  return raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
-}
-
-function formatDataItemLines(
-  kind: DataQueryKind,
-  item: Readonly<Record<string, unknown>>,
-): string[] {
-  if (kind === "unique") {
-    const name = readStringOr(item, "name") || "Unique";
-    const baseType = readStringOr(item, "baseType");
-    const itemClass = readStringOr(item, "itemClass");
-    const local = readStringOr(item, "localizedName");
-    const header = `- **${name}**${local && local !== name ? ` (${local})` : ""}${baseType ? ` — ${baseType}` : ""}${itemClass ? ` [${itemClass}]` : ""}`;
-    const lines = [header];
-    const implicits = readStrArray(item, "implicits");
-    const impSet = new Set(implicits);
-    for (const imp of implicits) {
-      lines.push(`  - [implicit] ${imp}`);
-    }
-    for (const mod of readStrArray(item, "mods")) {
-      if (!impSet.has(mod)) {
-        lines.push(`  - ${mod}`);
-      }
-    }
-    return lines;
-  }
-
-  if (kind === "gem") {
-    const name = readStringOr(item, "name") || "Gem";
-    const zh = readStringOr(item, "zhCn") || readStringOr(item, "zhTw");
-    const kindLabel = item.isSupport === true ? "Support" : "Active";
-    const lines = [`- **${name}**${zh ? ` (${zh})` : ""} [${kindLabel}]`];
-    const tags = readStrArray(item, "tags");
-    if (tags.length > 0) {
-      lines.push(`  - Tags: ${tags.join(", ")}`);
-    }
-    const metaParts: string[] = [];
-    const maxLv = readOptionalNumber(item, "naturalMaxLevel");
-    if (maxLv !== undefined) metaParts.push(`Max Lv ${maxLv}`);
-    const reqLv = readOptionalNumber(item, "levelRequirement");
-    if (reqLv !== undefined && reqLv > 0) metaParts.push(`Req Lv ${reqLv}`);
-    const spiritCost = readOptionalNumber(item, "spiritCost");
-    if (spiritCost !== undefined && spiritCost > 0) metaParts.push(`Spirit ${spiritCost}`);
-    const manaCost = readOptionalNumber(item, "manaCost");
-    if (manaCost !== undefined && manaCost > 0) metaParts.push(`Mana ${manaCost}`);
-    const castTime = readOptionalNumber(item, "castTime");
-    if (castTime !== undefined && castTime > 0) metaParts.push(`Cast ${castTime}s`);
-    if (metaParts.length > 0) {
-      lines.push(`  - Meta: ${metaParts.join(" | ")}`);
-    }
-    const qualityStats = readStrArray(item, "qualityStats");
-    if (qualityStats.length > 0) {
-      lines.push(`  - Quality (inherent): ${qualityStats.join("; ")}`);
-    }
-    const gemlingAltQualityStats = readStrArray(item, "gemlingAltQualityStats");
-    if (gemlingAltQualityStats.length > 0) {
-      lines.push(
-        `  - Gemling Alt Quality (requires Advanced Thaumaturgy): ${gemlingAltQualityStats.join("; ")}`,
-      );
-    }
-    const desc = readStringOr(item, "description");
-    if (desc.length > 0) {
-      lines.push(`  - ${desc}`);
-    }
-    for (const st of readStrArray(item, "stats").slice(0, 8)) {
-      lines.push(`  - ${st}`);
-    }
-    return lines;
-  }
-
-  if (kind === "translate") {
-    const en = readStringOr(item, "en") || readStringOr(item, "name") || "term";
-    const domain = readStringOr(item, "kind") || readStringOr(item, "domain");
-    const targetVal =
-      readStringOr(item, "targetRealmValue") ||
-      readStringOr(item, "localized") ||
-      readStringOr(item, "cn") ||
-      readStringOr(item, "tw");
-    const cn = readStringOr(item, "cn");
-    const tw = readStringOr(item, "tw");
-    const detail = cn && tw && cn !== tw ? `${targetVal} (CN: ${cn} | TW: ${tw})` : targetVal || en;
-    return [`- ${en}${domain ? ` [${domain}]` : ""} — ${detail}`];
-  }
-
-  const label =
-    readStringOr(item, "name") ||
-    readStringOr(item, "en") ||
-    readStringOr(item, "modId") ||
-    readStringOr(item, "id") ||
-    readStringOr(item, "entryType") ||
-    "entry";
-  const extra =
-    readStringOr(item, "zhCn") ||
-    readStringOr(item, "localizedName") ||
-    readStringOr(item, "baseType") ||
-    readStringOr(item, "slug") ||
-    readStringOr(item, "text");
-  return [`- ${label}${extra ? ` — ${extra}` : ""}`];
 }
 
 function handleDataGroup(ctx: CliCommandContext): number {

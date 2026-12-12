@@ -8,6 +8,7 @@ import {
   computeConcreteMetricDelta,
   computeMetricScorePerPoint,
   computeTreeHealthHints,
+  DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
   type EvaluatedWheelPackage,
   enumeratePrunableBranches,
@@ -345,7 +346,7 @@ async function evaluatePrunePlanSection(
 ) {
   const prunePool = prioritizePruneBranches(
     params.prunableAll,
-    Math.max(40, params.limit * 4),
+    DEFAULT_PRUNE_EVAL_CAP,
     params.requiredPruneKeys,
   );
   const pruneEval = await callEvalNodePaths(
@@ -365,7 +366,9 @@ async function evaluatePrunePlanSection(
 }
 
 async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanOptions) {
-  const treeState = options.treeStateOverride ?? (await inspectAllocatedTree(worker));
+  const treeState =
+    options.treeStateOverride ??
+    (await inspectAllocatedTree(worker, { includeHealthHints: false }));
   const [info, itemsRes, skillsRes] = await Promise.all([
     options.buildInfoOverride !== undefined
       ? Promise.resolve(options.buildInfoOverride)
@@ -559,6 +562,8 @@ export async function buildTreePlan(
         maxClusterSize,
         totalBranchesFound: prunableAll.length,
         evaluatedCount: pruneEval.evaluatedCount,
+        evaluatedBranches: pruneEval.evaluatedCount,
+        totalEnumeratedBranches: prunableAll.length,
         safeTotalCount: pruneRanked.safeTotalCount,
         protectedTotalCount: pruneRanked.protectedTotalCount,
         safe: pruneRanked.safe,
