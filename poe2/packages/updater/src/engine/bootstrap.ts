@@ -432,6 +432,7 @@ export async function checkAndApplyUpdates(
       fetcher,
       source: effSource,
       mirror: options.mirror,
+      includeZh: options.includeZh,
       localVers,
       prevState: prev,
       checkOnly: options.checkOnly,

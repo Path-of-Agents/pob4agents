@@ -155,6 +155,7 @@ export async function resolveGitCodeReleaseTag(options: {
 export function extractRequiredBundleShas(
   sums: Readonly<Record<string, string>>,
   tag: string,
+  source: ReleaseSource = "gitcode",
 ): { readonly engineSha: string; readonly zhPackSha: string } {
   const engineSha = Object.hasOwn(sums, POB2_ENGINE_BUNDLE_NAME)
     ? sums[POB2_ENGINE_BUNDLE_NAME]?.trim().toLowerCase()
@@ -162,10 +163,10 @@ export function extractRequiredBundleShas(
   if (!engineSha) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
-      `GitCode release '${tag}' does not list '${POB2_ENGINE_BUNDLE_NAME}' in ${SUMS_NAME}. Wait for a PoE2 release with dual engine bundles or install offline with --from-dir.`,
+      `Release '${tag}' does not list '${POB2_ENGINE_BUNDLE_NAME}' in ${SUMS_NAME}. Wait for a PoE2 release with dual engine bundles or install offline with --from-dir.`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
-        details: { source: "gitcode", tag, missingAsset: POB2_ENGINE_BUNDLE_NAME },
+        details: { source, tag, missingAsset: POB2_ENGINE_BUNDLE_NAME },
       },
     );
   }
@@ -175,10 +176,10 @@ export function extractRequiredBundleShas(
   if (!zhPackSha) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
-      `GitCode release '${tag}' does not list '${POB2_ZH_PACK_BUNDLE_NAME}' in ${SUMS_NAME}. Wait for a PoE2 release with dual engine bundles or install offline with --from-dir.`,
+      `Release '${tag}' does not list '${POB2_ZH_PACK_BUNDLE_NAME}' in ${SUMS_NAME}. Wait for a PoE2 release with dual engine bundles or install offline with --from-dir.`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
-        details: { source: "gitcode", tag, missingAsset: POB2_ZH_PACK_BUNDLE_NAME },
+        details: { source, tag, missingAsset: POB2_ZH_PACK_BUNDLE_NAME },
       },
     );
   }

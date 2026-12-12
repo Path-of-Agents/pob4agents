@@ -3,66 +3,24 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import {
-  loadEngineUpstreamConfig,
-  packEngineFromCommit,
-  validateUpstreamEngineRef,
-} from "./pack-engine-archive.mjs";
+  buildZipFixture,
+  expectReject,
+  runCommitArchiveSelfTest,
+  runManifestModeEngineSelfTest,
+  withLocalServer,
+} from "./pack-engine-selftest-engine.mjs";
 import {
   fetchBufferWithRetry,
   POBTOOLS_META_FILENAME,
-  parseSlimManifest,
   readPobToolsPublicKeys,
   sha1Hex,
   sha256Hex,
-  UPSTREAM_PIN_FILENAME,
   verifyP256Signature,
-  verifyPobSha1,
 } from "./pack-engine-upstream.mjs";
-import { extractZipEntriesSafe, writeReproducibleZip } from "./release-pack.mjs";
-
-function buildZipFixture(stageDir, outPath, files) {
-  for (const [rel, text] of files) {
-    const full = path.join(stageDir, ...rel.split("/"));
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, text, "utf8");
-  }
-  writeReproducibleZip(outPath, stageDir);
-  return fs.readFileSync(outPath);
-}
-
-async function expectReject(fn, substr, label) {
-  try {
-    await fn();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes(substr)) {
-      return;
-    }
-    throw new Error(`Self-test (${label}): unexpected error: ${msg}`);
-  }
-  throw new Error(`Self-test (${label}): expected rejection containing '${substr}'`);
-}
-
-async function withLocalServer(handler, fn) {
-  const sockets = new Set();
-  const server = http.createServer(handler);
-  server.on("connection", (s) => {
-    sockets.add(s);
-    s.on("close", () => sockets.delete(s));
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
-  try {
-    return await fn(baseUrl);
-  } finally {
-    for (const s of sockets) s.destroy();
-    await new Promise((r) => server.close(() => r()));
-  }
-}
+import { extractZipEntriesSafe } from "./release-pack.mjs";
 
 async function runUpstreamHttpSelfTest(tmp, pubHex, privateKey, deps) {
   const sign = (buf) =>
@@ -237,7 +195,6 @@ async function runPobToolsDataAdvanceSelfTest(tmp, pubHex, privateKey, deps) {
           `Self-test: expected data-29, got '${r29.dataVersion}'/'${meta.dataVersion}'`,
         );
       }
-      // Explicit --zh-data-tag pin works & rejects incompatible minApp fail-closed.
       routes.clear();
       reg(d28);
       reg(d30Ok);
@@ -304,163 +261,6 @@ async function runPobToolsDataAdvanceSelfTest(tmp, pubHex, privateKey, deps) {
         "HTTP 503",
         "503 fail-closed",
       );
-    },
-  );
-}
-
-async function runCommitArchiveSelfTest(tmp, maxBytes) {
-  const cfg = loadEngineUpstreamConfig();
-  if (cfg.mode !== "commit" || !cfg.ref || !/^[0-9a-f]{40}$/i.test(cfg.ref)) {
-    throw new Error(`Self-test: unexpected engine-upstream.json config: ${JSON.stringify(cfg)}`);
-  }
-  const badRefs = [
-    "",
-    "../secret",
-    "-flag",
-    "dev?x=1",
-    "dev#frag",
-    "dev branch",
-    "a//b",
-    "a/b.lock",
-    ".hidden",
-  ];
-  for (const bad of badRefs) {
-    await expectReject(
-      () => Promise.resolve().then(() => validateUpstreamEngineRef(bad)),
-      "Invalid upstream engine ref",
-      `bad ref '${bad}'`,
-    );
-  }
-
-  const ref = "dcfa74d121b8c4763270b2524bf000428176a774";
-  const top = `PathOfBuilding-PoE2-${ref}`;
-  const archiveZip = buildZipFixture(path.join(tmp, "gh-arc-stage"), path.join(tmp, "gh-arc.zip"), [
-    [
-      `${top}/manifest.xml`,
-      '<?xml version="1.0"?><PoBVersion><Version number="0.25.0"/></PoBVersion>\n',
-    ],
-    [`${top}/src/Launch.lua`, "-- launch 1.0\n"],
-    [`${top}/src/GameVersions.lua`, 'liveTargetVersion = "1.0"\n'],
-    [`${top}/src/HeadlessWrapper.lua`, "-- headless\n"],
-    [`${top}/src/Classes/PassiveTree.lua`, "-- passive tree\n"],
-    [`${top}/src/Modules/Data.lua`, "-- data\n"],
-    [`${top}/src/Data/Bases/sword.lua`, "-- sword\n"],
-    [`${top}/src/TreeData/0_5/tree.lua`, "return { v = '0_5' }\n"],
-    [`${top}/src/TreeData/1_0/tree.lua`, "return { v = '1_0' }\n"],
-    [`${top}/src/TreeData/legion/tree-legion.lua`, "return {}\n"],
-    [`${top}/src/Assets/icon.png`, "PNGDATA"],
-    [`${top}/src/Export/export.lua`, "-- excluded export\n"],
-    [`${top}/src/TreeData/1_0/bg.dds.zst`, "DDSZST"],
-    [`${top}/src/TreeData/1_0/tree.json`, "{}"],
-    [`${top}/src/Data/TimelessJewelData/LethalPride.zip`, "PKZIP"],
-    [`${top}/runtime/lua51.dll`, "MZ51"],
-    [`${top}/runtime/zlib1.dll`, "MZZL"],
-    [`${top}/runtime/lua-utf8.dll`, "MZUT"],
-    [`${top}/runtime/vcruntime140.dll`, "MZVC"],
-    [`${top}/runtime/msvcp140.dll`, "MZMS"],
-    [`${top}/runtime/SimpleGraphic.dll`, "MZSG"],
-    [`${top}/runtime/Update.exe`, "MZUP"],
-    [`${top}/runtime/lua/dkjson.lua`, "return {}\n"],
-    [`${top}/runtime/lua/xml.lua`, "return {}\n"],
-    [`${top}/runtime/lua/sha1/init.lua`, "return {}\n"],
-  ]);
-
-  await withLocalServer(
-    (req, res) => {
-      if (req.url === `/zip/${ref}`) {
-        res.writeHead(200);
-        res.end(archiveZip);
-        return;
-      }
-      res.writeHead(404);
-      res.end("not found");
-    },
-    async (baseUrl) => {
-      const outZip = path.join(tmp, "commit-engine.zip");
-      const res = await packEngineFromCommit(ref, outZip, maxBytes, {
-        archiveBaseUrl: `${baseUrl}/zip`,
-        branch: "dev",
-        maxAttempts: 1,
-      });
-      if (res.version !== "0.25.0+dev.dcfa74d121b8" || res.latestTreeVersion !== "1_0") {
-        throw new Error(`Self-test: unexpected commit pack result: ${JSON.stringify(res)}`);
-      }
-      const verifyDir = path.join(tmp, "commit-verify");
-      const extracted = extractZipEntriesSafe(fs.readFileSync(outZip), verifyDir, {});
-      const mustHave = [
-        "PoE2/manifest.xml",
-        `PoE2/${UPSTREAM_PIN_FILENAME}`,
-        "PoE2/Launch.lua",
-        "PoE2/GameVersions.lua",
-        "PoE2/TreeData/1_0/tree.lua",
-        "PoE2/TreeData/legion/tree-legion.lua",
-        "PoE2/lua51.dll",
-        "PoE2/zlib1.dll",
-        "PoE2/lua/dkjson.lua",
-        "PoE2/lua/sha1/init.lua",
-      ];
-      for (const rel of mustHave) {
-        if (!extracted.has(rel)) {
-          throw new Error(`Self-test: commit bundle missing '${rel}'`);
-        }
-      }
-      const mustNotHave = [
-        "PoE2/Assets/icon.png",
-        "PoE2/Export/export.lua",
-        "PoE2/TreeData/1_0/bg.dds.zst",
-        "PoE2/TreeData/1_0/tree.json",
-        "PoE2/Data/TimelessJewelData/LethalPride.zip",
-        "PoE2/SimpleGraphic.dll",
-        "PoE2/Update.exe",
-      ];
-      for (const rel of mustNotHave) {
-        if (extracted.has(rel)) {
-          throw new Error(`Self-test: commit bundle leaked excluded file '${rel}'`);
-        }
-      }
-      const manifestXml = fs.readFileSync(path.join(verifyDir, "PoE2", "manifest.xml"), "utf8");
-      const parsed = parseSlimManifest(manifestXml);
-      if (parsed.version !== "0.25.0+dev.dcfa74d121b8" || parsed.branch !== "dev") {
-        throw new Error(`Self-test: synthesized manifest header mismatch: ${parsed.version}`);
-      }
-      if (/name="lua\/dkjson\.lua"[^>]*runtime="win32"/.test(manifestXml)) {
-        throw new Error("Self-test: lua/dkjson.lua must not be tagged runtime='win32'");
-      }
-      if (!/name="lua51\.dll"[^>]*runtime="win32"/.test(manifestXml)) {
-        throw new Error("Self-test: lua51.dll must be tagged runtime='win32'");
-      }
-      for (const entry of parsed.files) {
-        const diskPath = path.join(verifyDir, "PoE2", ...entry.localRel.split("/"));
-        if (!fs.existsSync(diskPath) || !verifyPobSha1(fs.readFileSync(diskPath), entry.sha1)) {
-          throw new Error(`Self-test: synthesized manifest SHA-1 mismatch for '${entry.localRel}'`);
-        }
-      }
-      const pin = JSON.parse(
-        fs.readFileSync(path.join(verifyDir, "PoE2", UPSTREAM_PIN_FILENAME), "utf8"),
-      );
-      if (
-        pin.schemaVersion !== 1 ||
-        pin.source !== "pob4agents-archive" ||
-        pin.upstreamRef !== ref ||
-        pin.upstreamBranch !== "dev" ||
-        pin.baseManifestVersion !== "0.25.0" ||
-        pin.latestTreeVersion !== "1_0"
-      ) {
-        throw new Error(`Self-test: unexpected pin metadata: ${JSON.stringify(pin)}`);
-      }
-      const tinyOut = path.join(tmp, "commit-tiny.zip");
-      await expectReject(
-        () =>
-          packEngineFromCommit(ref, tinyOut, 64, {
-            archiveBaseUrl: `${baseUrl}/zip`,
-            maxAttempts: 1,
-          }),
-        "exceeds size cap",
-        "commit 50 MiB cap",
-      );
-      if (fs.existsSync(tinyOut)) {
-        throw new Error("Self-test: oversized commit zip was not cleaned up");
-      }
     },
   );
 }
@@ -550,8 +350,9 @@ export async function runPackEngineSelfTests(deps) {
     await runUpstreamHttpSelfTest(tmp, pubHex, privateKey, deps);
     await runPobToolsDataAdvanceSelfTest(tmp, pubHex, privateKey, deps);
     await runCommitArchiveSelfTest(tmp, deps.maxBytes);
+    await runManifestModeEngineSelfTest(tmp, deps);
     process.stdout.write(
-      "pack-engine-bundles self-test passed (commit-archive+pin+manifest, engine+zh pack, P-256 sig, SHA-1 guard, 50 MiB cap, 404/encoding/dataTag advance+pin).\n",
+      "pack-engine-bundles self-test passed (commit-archive+pin+manifest, manifest-http, engine+zh pack, P-256 sig, SHA-1 guard, 50 MiB cap, 404/encoding/dataTag advance+pin).\n",
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

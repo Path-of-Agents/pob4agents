@@ -139,8 +139,10 @@ export async function packEngineFromDir(engineSrcDir, outZipPath, maxBytes) {
   }
 }
 
-export async function packEngineFromUpstream(outZipPath, maxBytes, concurrency = 12) {
-  const mResp = await fetchBufferWithRetry(POB2_MANIFEST_URL, { timeoutMs: 30_000 });
+export async function packEngineFromUpstream(outZipPath, maxBytes, concurrency = 12, options = {}) {
+  const manifestUrl = options.manifestUrl ?? POB2_MANIFEST_URL;
+  const maxAttempts = options.maxAttempts ?? 4;
+  const mResp = await fetchBufferWithRetry(manifestUrl, { timeoutMs: 30_000, maxAttempts });
   const manifest = parseSlimManifest(mResp.body.toString("utf8"));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pack-eng-up-"));
   try {
@@ -173,6 +175,7 @@ export async function packEngineFromUpstream(outZipPath, maxBytes, concurrency =
               .join("/");
             const resp = await fetchBufferWithRetry(`${base}${quoted}`, {
               timeoutMs: 45_000,
+              maxAttempts,
               signal: controller.signal,
             });
             if (!verifyPobSha1(resp.body, entry.sha1)) {
@@ -373,14 +376,13 @@ async function packEngineSelected(engZip, maxBytes, flags) {
   }
   const envEngineRef = (process.env.POB2_UPSTREAM_ENGINE_REF ?? "").trim();
   const explicitRef = cliEngineRef ?? (envEngineRef.length > 0 ? envEngineRef : null);
-  const cfg = loadEngineUpstreamConfig();
   if (explicitRef !== null) {
     if (explicitRef === "manifest") {
       return packEngineFromUpstream(engZip, maxBytes);
     }
-    const branch = cfg.ref === explicitRef ? (cfg.branch ?? undefined) : undefined;
-    return packEngineFromCommit(explicitRef, engZip, maxBytes, { repo: cfg.repo, branch });
+    return packEngineFromCommit(explicitRef, engZip, maxBytes);
   }
+  const cfg = loadEngineUpstreamConfig();
   if (cfg.mode === "manifest") {
     return packEngineFromUpstream(engZip, maxBytes);
   }
@@ -398,6 +400,7 @@ async function main(argv) {
       maxBytes: DEFAULT_MAX_BUNDLE_BYTES,
       bundleProblems,
       packEngineFromDir,
+      packEngineFromUpstream,
       packZhPackFromDir,
       packZhPackFromUpstream,
     });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -402,6 +403,97 @@ describe("pob2 update --check --cli", () => {
       assert.equal(defaultCheck.code, 0, defaultCheck.stdout + defaultCheck.stderr);
       assert.ok(seenUrls.includes(buildPob2ManifestUrl("master")));
       assert.equal(seenUrls.includes(buildPob2ManifestUrl("dev")), false);
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
+
+  it("displays downgrade-blocked note in pob2 update text and engine pin line in pob2 status text", async () => {
+    const rt = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-downgrade-text-"));
+    try {
+      const engDir = path.join(rt, "engine");
+      const poe2Dir = path.join(engDir, "PoE2");
+      const tree10Dir = path.join(poe2Dir, "TreeData", "1_0");
+      fs.mkdirSync(tree10Dir, { recursive: true });
+      fs.mkdirSync(path.join(engDir, "Data", "bridge"), { recursive: true });
+      const launch = "-- launch 1.0\n";
+      const tree10 = 'return { tree = "1_0" }\n';
+      const tree05 = 'return { tree = "0_5" }\n';
+      const dll = "MZ";
+      const sha1 = (s: string): string => crypto.createHash("sha1").update(s, "utf8").digest("hex");
+      const pinRef = "dcfa74d121b8c4763270b2524bf000428176a774";
+      fs.writeFileSync(path.join(poe2Dir, "Launch.lua"), launch, "utf8");
+      fs.writeFileSync(path.join(poe2Dir, "lua51.dll"), dll, "utf8");
+      fs.writeFileSync(path.join(poe2Dir, "zlib1.dll"), dll, "utf8");
+      fs.writeFileSync(path.join(tree10Dir, "tree.lua"), tree10, "utf8");
+      fs.writeFileSync(
+        path.join(poe2Dir, "manifest.xml"),
+        [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          "<PoBVersion>",
+          '  <Version number="0.25.0+dev.dcfa74d121b8" branch="dev" platform="win32"/>',
+          '  <Source part="program" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/{branch}/src/"/>',
+          '  <Source part="runtime" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/{branch}/runtime/"/>',
+          `  <File name="Launch.lua" part="program" sha1="${sha1(launch)}"/>`,
+          `  <File name="TreeData/1_0/tree.lua" part="program" sha1="${sha1(tree10)}"/>`,
+          `  <File name="lua51.dll" part="runtime" runtime="win32" sha1="${sha1(dll)}"/>`,
+          `  <File name="zlib1.dll" part="runtime" runtime="win32" sha1="${sha1(dll)}"/>`,
+          "</PoBVersion>",
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(poe2Dir, ".pob2_upstream_pin.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          source: "pob4agents-archive",
+          upstreamRepo: "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+          upstreamRef: pinRef,
+          upstreamBranch: "dev",
+          baseManifestVersion: "0.25.0",
+          latestTreeVersion: "1_0",
+        }),
+        "utf8",
+      );
+      fs.writeFileSync(path.join(engDir, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
+
+      const masterXml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<PoBVersion>",
+        '  <Version number="0.25.0" branch="master" platform="win32"/>',
+        '  <Source part="program" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/{branch}/src/"/>',
+        '  <Source part="runtime" url="https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/{branch}/runtime/"/>',
+        `  <File name="Launch.lua" part="program" sha1="${sha1("-- master\n")}"/>`,
+        `  <File name="TreeData/0_5/tree.lua" part="program" sha1="${sha1(tree05)}"/>`,
+        `  <File name="lua51.dll" part="runtime" runtime="win32" sha1="${sha1(dll)}"/>`,
+        `  <File name="zlib1.dll" part="runtime" runtime="win32" sha1="${sha1(dll)}"/>`,
+        "</PoBVersion>",
+      ].join("\n");
+      const fetcher: HttpFetcher = async (url) => {
+        if (url === buildPob2ManifestUrl("master")) {
+          return {
+            status: 200,
+            url,
+            headers: { etag: '"m-0250"' },
+            body: Buffer.from(masterXml, "utf8"),
+          };
+        }
+        return { status: 404, url, headers: {}, body: new Uint8Array() };
+      };
+      const env = { POB2_RUNTIME_DIR: rt, POB2_NO_CHANGELOG_NOTICE: "1" };
+
+      const upd = await capture(["update"], { fetcher, env, platform: "win32" });
+      assert.equal(upd.code, 0, upd.stdout + upd.stderr);
+      assert.match(upd.stdout, /state=up_to_date \| engine=downgrade-blocked/);
+      assert.match(upd.stdout, /\nNote: Blocked engine downgrade:/);
+      assert.equal(upd.stderr.includes("degraded"), false);
+
+      const st = await capture(["status", "--no-start"], { env, platform: "win32" });
+      assert.equal(st.code, 5, st.stdout + st.stderr);
+      assert.match(
+        st.stdout,
+        /- Engine pin: upstreamCommit=dcfa74d121b8 \| engineDowngradeBlocked=true \(Blocked engine downgrade:/,
+      );
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });
     }

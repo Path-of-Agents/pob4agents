@@ -141,7 +141,11 @@ async function stageGitCodeDualBundles(
   readonly pobToolsSignatureVerified: boolean;
 }> {
   const verifiedSums = prefetchedSums ?? (await fetchVerifiedGitCodeSums(tag, options));
-  const { engineSha, zhPackSha } = extractRequiredBundleShas(verifiedSums.sums, tag);
+  const { engineSha, zhPackSha } = extractRequiredBundleShas(
+    verifiedSums.sums,
+    tag,
+    options.source ?? "gitcode",
+  );
 
   const [engineBundle, zhBundle] = await runParallelAbortable(
     (signal) =>
@@ -342,7 +346,7 @@ export async function checkAndApplyGitCodeUpdates(
   if (options.force !== true && prevTag === tag) {
     try {
       verifiedSums = await fetchVerifiedGitCodeSums(tag, options);
-      const required = extractRequiredBundleShas(verifiedSums.sums, tag);
+      const required = extractRequiredBundleShas(verifiedSums.sums, tag, bundleSource);
       remoteEngineSha = required.engineSha;
       remoteZhSha = required.zhPackSha;
       sameTagBundleChanged =
