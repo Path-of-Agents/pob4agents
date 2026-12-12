@@ -75,6 +75,34 @@ describe("data-pipeline offline Trade2 fixtures & drift detector", () => {
     assert.ok(fp1.realms.intl.tabletBases.includes("Breach Tablet"));
     assert.ok(fp1.realms.tw.tabletBases.includes("裂痕碑牌"));
     assert.ok(fp1.realms.cn.tabletBases.includes("裂隙石板"));
+    assert.equal(fp1.realms.intl.defaultLeague, "Conquerors of Wraeclast");
+    assert.equal(fp1.realms.tw.defaultLeague, "瓦爾克拉斯征服者");
+
+    const baseBundles = loadSnapshotBundles(BASE_FIXTURES_DIR);
+    for (const realm of ["intl", "tw"] as const) {
+      const ids = new Set(
+        baseBundles[realm].stats.result.flatMap((g) => g.entries.map((e) => e.id)),
+      );
+      for (const conquerorOpt of [21, 22, 23, 24, 25, 26, 27, 28]) {
+        assert.ok(
+          ids.has(`explicit.stat_3418580811|${conquerorOpt}`),
+          `${realm} missing timeless conqueror option ${conquerorOpt}`,
+        );
+      }
+      assert.ok(
+        ids.has("explicit.stat_3642528642|6"),
+        `${realm} missing Controlled Metamorphosis ring`,
+      );
+      assert.ok(ids.has("explicit.stat_3891355829|3"), `${realm} missing Time-Lost radius`);
+      assert.ok(
+        ids.has("explicit.stat_1060572482"),
+        `${realm} missing Time-Lost small passive effect`,
+      );
+      assert.ok(
+        [...ids].some((id) => id.startsWith("explicit.stat_2422708892|")),
+        `${realm} missing From Nothing keystone stat`,
+      );
+    }
 
     const selfDiff = compareSnapshots(BASE_FIXTURES_DIR, BASE_FIXTURES_DIR);
     assert.equal(selfDiff.drifted, false);
@@ -156,6 +184,31 @@ describe("data-pipeline offline Trade2 fixtures & drift detector", () => {
               text: "#% increased Pack Size in Map",
               type: "explicit",
             },
+            {
+              id: "explicit.stat_3418580811|21",
+              text: "Remembrancing # songworthy deeds by the line of Vorana",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_3418580811|24",
+              text: "Glorifying the defilement of # souls in tribute to Amanamu",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_3642528642|6",
+              text: "Only affects Passives in Large Ring",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_3891355829|3",
+              text: "Upgrades Radius to Large",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_2422708892|46742",
+              text: "Passives in Radius of Chaos Inoculation can be Allocated without being connected to your tree",
+              type: "explicit",
+            },
           ],
         },
       ],
@@ -163,13 +216,18 @@ describe("data-pipeline offline Trade2 fixtures & drift detector", () => {
     const { keepIds, driftRemoveIds } = selectStatIdsFromIntl(rawStats);
     assert.ok(keepIds.has("explicit.stat_1"));
     assert.ok(keepIds.has("explicit.stat_2"));
+    assert.ok(keepIds.has("explicit.stat_3418580811|21"));
+    assert.ok(keepIds.has("explicit.stat_3418580811|24"));
+    assert.ok(keepIds.has("explicit.stat_3642528642|6"));
+    assert.ok(keepIds.has("explicit.stat_3891355829|3"));
+    assert.ok(keepIds.has("explicit.stat_2422708892|46742"));
     assert.ok(driftRemoveIds.has("explicit.stat_1"));
     assert.ok(!driftRemoveIds.has("explicit.stat_2"));
 
     const trimmedBase = trimStats(rawStats, keepIds);
     const trimmedDrift = trimStats(rawStats, keepIds, driftRemoveIds);
-    assert.equal(countGroupedEntries(trimmedBase), 2);
-    assert.equal(countGroupedEntries(trimmedDrift), 1);
+    assert.equal(countGroupedEntries(trimmedBase), 7);
+    assert.equal(countGroupedEntries(trimmedDrift), 6);
   });
 
   it("CLI check-drift returns expected exit codes for baseline and drifted_1_0", () => {

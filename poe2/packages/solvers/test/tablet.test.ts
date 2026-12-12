@@ -71,27 +71,29 @@ describe("Gate 2 (#25) Map Device Tablet Pure Kernel", () => {
     // League selection skips Permanent/Standard/Hardcore/HC/SSF/Ruthless across INTL/TW/CN.
     assert.equal(isExcludedDefaultTradeLeague("Standard"), true);
     assert.equal(isExcludedDefaultTradeLeague("Hardcore"), true);
-    assert.equal(isExcludedDefaultTradeLeague("HC Forbidden Rites"), true);
-    assert.equal(isExcludedDefaultTradeLeague("SSF Forbidden Rites"), true);
+    assert.equal(isExcludedDefaultTradeLeague("HC Conquerors of Wraeclast"), true);
+    assert.equal(isExcludedDefaultTradeLeague("SSF Conquerors of Wraeclast"), true);
     assert.equal(isExcludedDefaultTradeLeague("Ruthless Dawn"), true);
     assert.equal(isExcludedDefaultTradeLeague("永久"), true);
     assert.equal(isExcludedDefaultTradeLeague("標準模式"), true);
+    assert.equal(isExcludedDefaultTradeLeague("專家模式 瓦爾克拉斯征服者"), true);
     assert.equal(isExcludedDefaultTradeLeague("禁忌儀式 專家模式"), true);
-    assert.equal(isExcludedDefaultTradeLeague("Forbidden Rites"), false);
+    assert.equal(isExcludedDefaultTradeLeague("Conquerors of Wraeclast"), false);
+    assert.equal(isExcludedDefaultTradeLeague("瓦爾克拉斯征服者"), false);
 
     const selected = selectDefaultTradeLeague({
       result: [
         { id: "Standard", text: "Standard" },
         { id: "Hardcore", text: "Hardcore" },
-        { id: "SSF Forbidden Rites", text: "SSF Forbidden Rites" },
-        { id: "HC Forbidden Rites", text: "HC Forbidden Rites" },
-        { id: "Ruthless Forbidden Rites", text: "Ruthless Forbidden Rites" },
-        { id: "Forbidden Rites", text: "Forbidden Rites" },
+        { id: "SSF Conquerors of Wraeclast", text: "SSF Conquerors of Wraeclast" },
+        { id: "HC Conquerors of Wraeclast", text: "HC Conquerors of Wraeclast" },
+        { id: "Ruthless Conquerors of Wraeclast", text: "Ruthless Conquerors of Wraeclast" },
+        { id: "Conquerors of Wraeclast", text: "Conquerors of Wraeclast" },
       ],
     });
     assert.equal(selected.ok, true);
     if (selected.ok) {
-      assert.equal(selected.value, "Forbidden Rites");
+      assert.equal(selected.value, "Conquerors of Wraeclast");
     }
 
     const fallbackStd = selectDefaultTradeLeague({
@@ -114,7 +116,7 @@ describe("Gate 2 (#25) Map Device Tablet Pure Kernel", () => {
     }
     const { intlMeta } = intlBundle.value;
     assert.equal(intlMeta.hasPseudoUses, true);
-    assert.equal(intlMeta.league, "Forbidden Rites");
+    assert.equal(intlMeta.league, "Conquerors of Wraeclast");
     for (const base of CANONICAL_TABLET_BASES) {
       assert.equal(intlMeta.canonicalToLocal.get(base), base);
     }
@@ -131,6 +133,7 @@ describe("Gate 2 (#25) Map Device Tablet Pure Kernel", () => {
       if (realm === "cn") {
         assert.equal(bundle.value.targetMeta.canonicalToLocal.get("Ritual Tablet"), "驱灵仪式石板");
       } else {
+        assert.equal(bundle.value.targetMeta.league, "瓦爾克拉斯征服者");
         assert.equal(bundle.value.targetMeta.canonicalToLocal.get("Ritual Tablet"), "祭祀碑牌");
       }
 

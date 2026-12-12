@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, ownValue } from "@pob4agents/core";
 import type {
   Trade2Currency,
   Trade2QueryBody,
@@ -23,12 +23,19 @@ export const TIMELOST_RADIUS_PREFIX = "explicit.stat_3891355829|" as const;
 export const TIMELESS_CONQUEROR_PREFIX = "explicit.stat_3418580811|" as const;
 
 export const OFFICIAL_TRADE2_STAT_ID_RE =
-  /^(?:(?:explicit|implicit|enchant|rune|fractured|desecrated|sanctified)\.stat_\d+(?:\|\d+)?|pseudo\.pseudo_[a-z0-9_]+)$/;
+  /^(?:(?:explicit|implicit|enchant|rune|fractured|desecrated|sanctified|crafted|sanctum)\.stat_\d+(?:\|\d+)?|pseudo\.pseudo_[a-z0-9_]+|explicit\.forgemarked\|\d+|sanctum\.sanctum_effect_\d+|skill\.(?:stat_\d+(?:\|\d+)?|(?!stat_|synthetic|placeholder|fake|dummy)[a-z][a-z0-9_]{3,63}))$/;
 
 export const TIMELESS_CONQUEROR_OPTIONS = {
+  // Kalguur (Heroic Tragedy)
   Vorana: 21,
   Medved: 22,
   Olroth: 23,
+  // Abyssals (Undying Hate)
+  Amanamu: 24,
+  Kulemak: 25,
+  Kurgal: 26,
+  Tecrod: 27,
+  Ulaman: 28,
 } as const;
 
 export type TimelessConqueror = keyof typeof TIMELESS_CONQUEROR_OPTIONS;
@@ -187,7 +194,16 @@ function classifyJewelKind(descriptor: SpecialJewelTradeDescriptor): SpecialJewe
   if (fam.includes("from nothing") || fam.includes("无中生有")) return "from_nothing";
   if (fam.includes("controlled metamorphosis")) return "controlled_metamorphosis";
   if (fam.includes("time-lost") || fam.includes("timelost")) return "time_lost";
-  if (fam.includes("timeless") || fam.includes("heroic tragedy") || fam.includes("undying hate")) {
+  if (
+    fam.includes("timeless") ||
+    fam.includes("heroic tragedy") ||
+    fam.includes("undying hate") ||
+    fam.includes("英雄的悲歌") ||
+    fam.includes("英雄悲劇") ||
+    fam.includes("永生之恨") ||
+    fam.includes("不朽恨意") ||
+    descriptor.statFilters.some((f) => f.id.trim().startsWith(TIMELESS_CONQUEROR_PREFIX))
+  ) {
     return "timeless";
   }
   return "unique_jewel";
@@ -449,7 +465,15 @@ export function buildTimelessJewelQuery(
   conqueror: TimelessConqueror,
   options: SpecialJewelCommonOptions & { readonly seed?: number | undefined },
 ): SpecialJewelQueryResult {
-  const optId = TIMELESS_CONQUEROR_OPTIONS[conqueror];
+  const optId = ownValue(TIMELESS_CONQUEROR_OPTIONS, conqueror);
+  if (optId === undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unknown Timeless Jewel conqueror '${echoArg(String(conqueror))}'. Expected one of: ${Object.keys(TIMELESS_CONQUEROR_OPTIONS).join(", ")}.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const statId = `${TIMELESS_CONQUEROR_PREFIX}${optId}`;
   const r01 =
     "R-01: Queried by official conqueror/seed filter only; unverified PoE2 Timeless notable seed LUTs are intentionally not fabricated.";

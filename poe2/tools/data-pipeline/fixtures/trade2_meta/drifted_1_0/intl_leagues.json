@@ -1,24 +1,14 @@
 {
   "result": [
     {
-      "id": "Forbidden Rites",
+      "id": "Conquerors of Wraeclast",
       "realm": "poe2",
-      "text": "Forbidden Rites"
+      "text": "Conquerors of Wraeclast"
     },
     {
-      "id": "HC Forbidden Rites",
+      "id": "HC Conquerors of Wraeclast",
       "realm": "poe2",
-      "text": "HC Forbidden Rites"
-    },
-    {
-      "id": "Runes of Aldur",
-      "realm": "poe2",
-      "text": "Runes of Aldur"
-    },
-    {
-      "id": "HC Runes of Aldur",
-      "realm": "poe2",
-      "text": "HC Runes of Aldur"
+      "text": "HC Conquerors of Wraeclast"
     },
     {
       "id": "Standard",
