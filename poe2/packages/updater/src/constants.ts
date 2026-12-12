@@ -67,6 +67,7 @@ export const MIN_DOWNLOAD_CONCURRENCY = 1;
 export const MAX_DOWNLOAD_CONCURRENCY = 16;
 export const UPDATE_STATE_FILENAME = "update_state.json" as const;
 export const POBTOOLS_META_FILENAME = ".pobtools_poe2_version.json" as const;
+export const UPSTREAM_PIN_FILENAME = ".pob2_upstream_pin.json" as const;
 
 export const STATE_UP_TO_DATE = "up_to_date" as const;
 export const STATE_UPDATED = "updated" as const;

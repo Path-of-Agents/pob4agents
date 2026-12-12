@@ -7,6 +7,7 @@ import {
   POB2_BUNDLE_MAX_BYTES,
   POB2_ENGINE_BUNDLE_NAME,
   POB2_ZH_PACK_BUNDLE_NAME,
+  type ReleaseSource,
   resolveReleaseTagOverride,
 } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
@@ -20,6 +21,8 @@ const METADATA_BACKOFF_BASE_MS = 200;
 export interface GitCodeFetchOptions {
   readonly env: Readonly<NodeJS.ProcessEnv>;
   readonly fetcher: HttpFetcher;
+  readonly source?: ReleaseSource | undefined;
+  readonly mirror?: string | null | undefined;
   readonly releaseTag?: string | undefined;
   readonly gitcodeChannelUrl?: string | undefined;
   readonly gitcodeDownloadBase?: string | undefined;
@@ -82,6 +85,8 @@ export async function runParallelAbortable<A, B>(
 export async function resolveGitCodeReleaseTag(options: {
   readonly fetcher: HttpFetcher;
   readonly env: Readonly<NodeJS.ProcessEnv>;
+  readonly source?: ReleaseSource | undefined;
+  readonly mirror?: string | null | undefined;
   readonly releaseTag?: string | undefined;
   readonly gitcodeChannelUrl?: string | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -94,8 +99,11 @@ export async function resolveGitCodeReleaseTag(options: {
   if (override !== null) {
     return override;
   }
+  const source = options.source ?? "gitcode";
+  const sourceLabel = source === "github" ? "GitHub" : "GitCode";
   const url = channelJsonUrl({
-    source: "gitcode",
+    source,
+    mirror: options.mirror,
     env: options.env,
     gitcodeChannelUrl: options.gitcodeChannelUrl,
   });
@@ -104,7 +112,7 @@ export async function resolveGitCodeReleaseTag(options: {
     { timeoutMs: METADATA_FETCH_TIMEOUT_MS, signal: options.signal },
     {
       fetcher: options.fetcher,
-      label: "GitCode bucket/pob2.json",
+      label: `${sourceLabel} bucket/pob2.json`,
       rejectEmptyBody: true,
       signal: options.signal,
       maxAttempts: options.maxAttempts ?? METADATA_RETRY_ATTEMPTS,
@@ -117,15 +125,19 @@ export async function resolveGitCodeReleaseTag(options: {
   try {
     parsed = JSON.parse(decodeResponseText(resp));
   } catch (err) {
-    throw new UpdateAppError("POE2-UPDATE-ERROR", "GitCode bucket/pob2.json is not valid JSON.", {
-      exitCode: EXIT_CODES.INVALID_ARGS,
-      cause: err,
-    });
+    throw new UpdateAppError(
+      "POE2-UPDATE-ERROR",
+      `${sourceLabel} bucket/pob2.json is not valid JSON.`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        cause: err,
+      },
+    );
   }
   if (!isRecord(parsed)) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
-      "GitCode bucket/pob2.json must be a JSON object.",
+      `${sourceLabel} bucket/pob2.json must be a JSON object.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -133,7 +145,7 @@ export async function resolveGitCodeReleaseTag(options: {
   if (ver.length === 0 || parseSemverTuple(ver) === null) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
-      `GitCode bucket/pob2.json has invalid version '${ver}'.`,
+      `${sourceLabel} bucket/pob2.json has invalid version '${ver}'.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -177,13 +189,16 @@ export async function fetchVerifiedGitCodeSums(
   tag: string,
   options: GitCodeFetchOptions,
 ): Promise<VerifiedGitCodeSums> {
+  const source = options.source ?? "gitcode";
   const sumsUrl = assetUrl(tag, SUMS_NAME, {
-    source: "gitcode",
+    source,
+    mirror: options.mirror,
     env: options.env,
     gitcodeDownloadBase: options.gitcodeDownloadBase,
   });
   const sigUrl = assetUrl(tag, SIG_NAME, {
-    source: "gitcode",
+    source,
+    mirror: options.mirror,
     env: options.env,
     gitcodeDownloadBase: options.gitcodeDownloadBase,
   });
@@ -228,8 +243,11 @@ export async function downloadAndVerifyGitCodeBundle(
   signal: AbortSignal,
   options: GitCodeFetchOptions,
 ): Promise<VerifiedGitCodeBundle> {
+  const source = options.source ?? "gitcode";
+  const sourceLabel = source === "github" ? "GitHub" : "GitCode";
   const url = assetUrl(tag, bundleName, {
-    source: "gitcode",
+    source,
+    mirror: options.mirror,
     env: options.env,
     gitcodeDownloadBase: options.gitcodeDownloadBase,
   });
@@ -251,11 +269,11 @@ export async function downloadAndVerifyGitCodeBundle(
   if (resp.body.byteLength > POB2_BUNDLE_MAX_BYTES) {
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
-      `GitCode bundle '${bundleName}' exceeds maximum allowed size (${resp.body.byteLength} > ${POB2_BUNDLE_MAX_BYTES} bytes).`,
+      `${sourceLabel} bundle '${bundleName}' exceeds maximum allowed size (${resp.body.byteLength} > ${POB2_BUNDLE_MAX_BYTES} bytes).`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
         details: {
-          source: "gitcode",
+          source,
           tag,
           asset: bundleName,
           bytes: resp.body.byteLength,
@@ -271,7 +289,7 @@ export async function downloadAndVerifyGitCodeBundle(
     throw new UpdateAppError(
       "POE2-UPDATE-ERROR",
       `SHA256 mismatch for '${bundleName}': expected ${expectedSha256}, got ${actual}.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS, details: { source: "gitcode", tag, asset: bundleName } },
+      { exitCode: EXIT_CODES.INVALID_ARGS, details: { source, tag, asset: bundleName } },
     );
   }
   return { bytes: resp.body, sha256: actual, sha256Verified: actual === expected };

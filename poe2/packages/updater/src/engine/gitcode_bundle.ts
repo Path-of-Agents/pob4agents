@@ -16,6 +16,7 @@ import {
 import { EngineGateError, EngineLockError, isProgrammingError, UpdateAppError } from "../errors.js";
 import { isSignatureVerificationError } from "../net/signature.js";
 import { extractZipSafely } from "../zh_pack/zip_extract.js";
+import { detectLocalLatestTreeVersion, readUpstreamPin } from "./downgrade_guard.js";
 import { STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
 import {
   downloadAndVerifyGitCodeBundle,
@@ -81,6 +82,10 @@ function preservedInstalledMeta(
     localVers?.dataVersion ?? readOptionalString(prevState, "dataVersion") ?? null;
   const engineBundleSha256 = readNormalizedSha256(prevState, "engineBundleSha256");
   const zhPackBundleSha256 = readNormalizedSha256(prevState, "zhPackBundleSha256");
+  const upstreamCommit =
+    localVers?.upstreamCommit ?? readOptionalString(prevState, "upstreamCommit") ?? null;
+  const latestTreeVersion =
+    localVers?.latestTreeVersion ?? readOptionalString(prevState, "latestTreeVersion") ?? null;
   return {
     localPobVersion,
     pobToolsVersion,
@@ -89,6 +94,8 @@ function preservedInstalledMeta(
     releaseTag: prevTag,
     ...(engineBundleSha256 !== null ? { engineBundleSha256 } : {}),
     ...(zhPackBundleSha256 !== null ? { zhPackBundleSha256 } : {}),
+    ...(upstreamCommit !== null ? { upstreamCommit } : {}),
+    ...(latestTreeVersion !== null ? { latestTreeVersion } : {}),
   };
 }
 
@@ -127,6 +134,8 @@ async function stageGitCodeDualBundles(
   readonly dataVersion: string | null;
   readonly engineBundleSha256: string;
   readonly zhPackBundleSha256: string;
+  readonly upstreamCommit: string | null;
+  readonly latestTreeVersion: string | null;
   readonly signatureVerified: boolean;
   readonly manifestSignatureVerified: boolean;
   readonly pobToolsSignatureVerified: boolean;
@@ -175,6 +184,11 @@ async function stageGitCodeDualBundles(
       includeWin32Runtime: options.platform === "win32",
       slim: true,
     });
+    const extractedPoe2Dir = path.join(engExtractDir, "PoE2");
+    const upstreamPin = readUpstreamPin(extractedPoe2Dir);
+    const upstreamCommit = upstreamPin?.upstreamRef ?? null;
+    const latestTreeVersion =
+      detectLocalLatestTreeVersion(extractedPoe2Dir) ?? upstreamPin?.latestTreeVersion ?? null;
 
     const includeZh = options.includeZh !== false;
     const zhPrefixes = includeZh
@@ -218,6 +232,8 @@ async function stageGitCodeDualBundles(
       dataVersion: zhMeta.dataVersion,
       engineBundleSha256: engineBundle.sha256,
       zhPackBundleSha256: zhBundle.sha256,
+      upstreamCommit,
+      latestTreeVersion,
       signatureVerified: manifestSignatureVerified && pobToolsSignatureVerified,
       manifestSignatureVerified,
       pobToolsSignatureVerified,
@@ -232,6 +248,7 @@ async function stageGitCodeDualBundles(
 export async function bootstrapEngineFromGitCode(
   options: GitCodeInstallOptions,
 ): Promise<UpdateStateSnapshot> {
+  const bundleSource = options.source ?? "gitcode";
   const prevState = loadUpdateState(options.rtDir, options.env);
   const tag = await resolveGitCodeReleaseTag(options);
   const prepared = await stageGitCodeDualBundles(tag, options);
@@ -247,7 +264,7 @@ export async function bootstrapEngineFromGitCode(
       ...preservedInstalledMeta(null, prevState),
       remotePobVersion: prepared.pobVersion,
       remoteReleaseTag: tag,
-      source: "gitcode",
+      source: bundleSource,
       networkError: errMsg,
       rolledBack: applyRes.rolledBack,
     });
@@ -261,10 +278,14 @@ export async function bootstrapEngineFromGitCode(
     pobToolsVersion: prepared.pobToolsVersion,
     pobToolsTag: prepared.pobToolsTag,
     dataVersion: prepared.dataVersion,
-    source: "gitcode",
+    source: bundleSource,
     releaseTag: tag,
     engineBundleSha256: prepared.engineBundleSha256,
     zhPackBundleSha256: prepared.zhPackBundleSha256,
+    ...(prepared.upstreamCommit !== null ? { upstreamCommit: prepared.upstreamCommit } : {}),
+    ...(prepared.latestTreeVersion !== null
+      ? { latestTreeVersion: prepared.latestTreeVersion }
+      : {}),
     updatedFilesCount: prepared.staged.size,
     signatureVerified: prepared.signatureVerified,
     manifestSignatureVerified: prepared.manifestSignatureVerified,
@@ -281,6 +302,7 @@ export async function checkAndApplyGitCodeUpdates(
     readonly force?: boolean | undefined;
   },
 ): Promise<UpdateStateSnapshot> {
+  const bundleSource = options.source ?? "gitcode";
   const preserved = preservedInstalledMeta(options.localVers, options.prevState);
   const prevTag = preserved.releaseTag ?? null;
   const prevEngineSha = preserved.engineBundleSha256 ?? null;
@@ -306,7 +328,7 @@ export async function checkAndApplyGitCodeUpdates(
       options.env,
       {
         ...preserved,
-        source: "gitcode",
+        source: bundleSource,
         networkError: detail,
       },
       { persist },
@@ -339,7 +361,7 @@ export async function checkAndApplyGitCodeUpdates(
         {
           ...preserved,
           remoteReleaseTag: tag,
-          source: "gitcode",
+          source: bundleSource,
           networkError: detail,
         },
         { persist },
@@ -365,7 +387,7 @@ export async function checkAndApplyGitCodeUpdates(
           ? tag
           : (readOptionalString(options.prevState, "remotePobVersion") ??
             options.localVers.localPobVersion),
-        source: "gitcode",
+        source: bundleSource,
         releaseTag: options.checkOnly ? prevTag : tag,
         remoteReleaseTag: tag,
         ...(backfillEngineSha !== null ? { engineBundleSha256: backfillEngineSha } : {}),
@@ -392,7 +414,7 @@ export async function checkAndApplyGitCodeUpdates(
             ...preserved,
             remotePobVersion: prepared.pobVersion,
             remoteReleaseTag: tag,
-            source: "gitcode",
+            source: bundleSource,
             networkError: applyRes.error ?? "gate_result failed",
             rolledBack: applyRes.rolledBack,
           },
@@ -406,10 +428,14 @@ export async function checkAndApplyGitCodeUpdates(
         pobToolsVersion: prepared.pobToolsVersion,
         pobToolsTag: prepared.pobToolsTag,
         dataVersion: prepared.dataVersion,
-        source: "gitcode",
+        source: bundleSource,
         releaseTag: tag,
         engineBundleSha256: prepared.engineBundleSha256,
         zhPackBundleSha256: prepared.zhPackBundleSha256,
+        ...(prepared.upstreamCommit !== null ? { upstreamCommit: prepared.upstreamCommit } : {}),
+        ...(prepared.latestTreeVersion !== null
+          ? { latestTreeVersion: prepared.latestTreeVersion }
+          : {}),
         updatedFilesCount: prepared.staged.size,
         signatureVerified: prepared.signatureVerified,
         manifestSignatureVerified: prepared.manifestSignatureVerified,
@@ -423,7 +449,7 @@ export async function checkAndApplyGitCodeUpdates(
         ...preserved,
         remotePobVersion: options.localVers.localPobVersion,
         remoteReleaseTag: tag,
-        source: "gitcode",
+        source: bundleSource,
         updateAvailable: true,
         updateSkipped: err.message,
       });

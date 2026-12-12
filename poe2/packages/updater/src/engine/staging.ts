@@ -415,6 +415,16 @@ export function makeSnapshotRecord(
     ...(fields.zhPackBundleSha256 !== undefined
       ? { zhPackBundleSha256: fields.zhPackBundleSha256 }
       : {}),
+    ...(fields.upstreamCommit !== undefined ? { upstreamCommit: fields.upstreamCommit } : {}),
+    ...(fields.latestTreeVersion !== undefined
+      ? { latestTreeVersion: fields.latestTreeVersion }
+      : {}),
+    ...(fields.engineDowngradeBlocked !== undefined
+      ? { engineDowngradeBlocked: fields.engineDowngradeBlocked }
+      : {}),
+    ...(fields.engineUpdateSkippedReason !== undefined
+      ? { engineUpdateSkippedReason: fields.engineUpdateSkippedReason }
+      : {}),
     ...(fields.probe !== undefined ? { probe: fields.probe } : {}),
   };
   if (options.persist !== false) {
