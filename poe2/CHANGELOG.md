@@ -1,5 +1,20 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.1.19
+<!-- announce -->
+
+### 中文
+
+- 汉化数据跟上上游 1.0：`pob2-zh-pack.zip` 与客户端自更新现在会顺序前进到已签名的 `data-<n>`（`data-28` → `data-29`），不再被 `v1.8.16` 清单里钉死的 `dataTag: data-28` 卡住。`data-29` 是 PobTools-zh 第一份真正面向 PoE2 `1.0.0.1` 的汉化数据，补进 267 条打造、渎灵与情绪词缀的繁體中文，并校正 Time-Lost 半径珠宝的措辞。
+- 前向探测最多前进 16 步，每一份 `data-<k>` 清单都要通过 ECDSA P-256 验签、`tag`/`line` 身份核对与文件名加 SHA-256 校验才会被采用；任何一份不过关就停下并保留已核验的上一份（失败即封闭），`404` 或 `minApp` 高于当前版本才算正常停步，临时网络与 HTTP 抖动不会冲掉已核验基线。
+- 发版侧同源：`pob2-engine.zip` / `pob2-zh-pack.zip` 打包脚本用同一套顺序前进与失败即封闭规则解析上游，`--self-test` 补上真实回环 HTTP 用例，覆盖前进步进、`minApp` 门控、坏签名、重放与身份不符、503 响应。
+
+### English
+
+- The Chinese pack follows upstream 1.0 data: `pob2-zh-pack.zip` and the client self-updater now walk forward to signed `data-<n>` releases (`data-28` → `data-29`) instead of stopping at the `dataTag: data-28` pinned inside the `v1.8.16` manifest. `data-29` is the first PobTools-zh dataset aimed at PoE2 `1.0.0.1`, adding 267 Traditional Chinese crafting, desecrated and emotion mod labels and correcting the Time-Lost radius jewel wording.
+- Forward probing is capped at 16 steps, and every `data-<k>` manifest must pass ECDSA P-256 signature verification, a `tag`/`line` identity check and filename plus SHA-256 validation before it is used; anything that fails stops the walk and keeps the last verified baseline (fail-closed), while a `404` or a `minApp` above the current version ends it cleanly and transient transport or HTTP errors never discard a verified baseline.
+- The release side matches: the `pob2-engine.zip` / `pob2-zh-pack.zip` packers resolve upstream with the same forward walk and fail-closed rules, and `--self-test` gained real loopback HTTP cases covering the advance, the `minApp` gate, bad signatures, replay and identity mismatches, and 503 responses.
+
 ## v0.1.18
 <!-- announce -->
 
