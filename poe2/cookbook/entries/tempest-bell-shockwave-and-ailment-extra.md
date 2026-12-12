@@ -14,13 +14,16 @@ summary_zh: "PoB2 未模拟风雷钟的敲击触发频率（上限 0.3s/次）�
 gate_question: "How many Tempest Bells do you strike simultaneously on bosses, and how many Elemental Ailments (Shock/Chill/Freeze/Ignite) stay active on the Bell?"
 gate_question_zh: "实战打 Boss 时你通常同时敲几口风雷钟，能在钟体上稳定挂出几种元素异常（感电/冰缓/冰冻/点燃）？"
 evidence_tier: engine_verified
-patch_verified: "0.5.5"
-verified_at: "2026-12-08"
+patch_verified: "1.0.0"
+verified_at: "2026-12-12"
 contributor: "pob4agents"
 sources:
   - type: pob2_lua
-    ref: "PoB2 Data/Skills/act_int.lua:21105-21380"
-    note: "bell_shockwave_cooldown_ms = 300, tempest_bell_physical_damage_%_as_elemental_per_ailment = 30, bell_hit_limit = 10, and tempest_bell_damage_+%_final_per_time_hit = 0.15 have 0 references in Modules/*.lua and SkillStatMap.lua"
+    ref: "PoB2 Data/Skills/act_int.lua:21889,21901,21904,22102,22106,22107"
+    note: "1.0 pin: TempestBellPlayer (21889) keeps bell_shockwave_cooldown_ms = 300 and tempest_bell_physical_damage_%_as_elemental_per_ailment = 30 (22106-22107), bell_hit_limit = 10 (22102), quality tempest_bell_damage_+%_final_per_time_hit = 0.15/Q (21901) and alt quality bell_hit_limit = 0.25/Q (21904); all of them still have 0 references in Data/SkillStatMap.lua and Modules/*.lua"
+  - type: patch_notes
+    ref: "PoE2 1.0.0 Patch Notes pn-1.0.0.en.md.gz:789"
+    note: "1.0 changes only the alt quality (Bell is destroyed after +5 Hits, previously +10) and the Enemy->Target wording sweep (670) that clarifies such effects work on player-created objects like Tempest Bell; the 0.3s shockwave interval, 10-hit limit and per-ailment extra elemental damage are untouched"
   - type: wiki
     ref: "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/issues/2123"
     note: "Upstream PoB2 issue tracking unsimulated Tempest Bell shockwave hits and elemental ailment extra damage"
@@ -31,6 +34,6 @@ sources:
 
 ## 详细实测说明 / Detailed Notes
 
-1. **PoB2 引擎盲区**：`Data/Skills/act_int.lua:21105-21380` 中 `statSets[1]` 带有 `base_deal_no_damage`，`statSets[3]`（Shockwave）收录了 `bell_shockwave_cooldown_ms = 300`、`tempest_bell_physical_damage_%_as_elemental_per_ailment = 30`、`bell_hit_limit = 10` 及 `qualityStats` 的 `tempest_bell_damage_+%_final_per_time_hit = 0.15`，但上述 4 个统计键在 `Data/SkillStatMap.lua` 与 `Modules/*.lua` 均为 0 命中。
+1. **PoB2 引擎盲区（1.0 pin 复核）**：`Data/Skills/act_int.lua:21889` 的 `TempestBellPlayer` 中，`statSets[1]` 带 `base_deal_no_damage`，冲击波 statSet 收录了 `bell_shockwave_cooldown_ms = 300`、`tempest_bell_physical_damage_%_as_elemental_per_ailment = 30`（`22106-22107`）、`bell_hit_limit = 10`（`22102`）以及品质的 `tempest_bell_damage_+%_final_per_time_hit = 0.15/Q`（`21901`，20 品质即每次受击 3% 更多伤害），但上述键在 `Data/SkillStatMap.lua` 与 `Modules/*.lua` 均为 0 命中；引擎只按冲击波单次均伤输出，敲击频率与异常额外伤都未进面板。
 2. **实战机制要点**：主攻击技能击中钟体触发冲击波，严格受 0.3 秒内部间隔限制（最高约 3.33 次/秒，不可被冷却缩减修改）且默认受击 10 次后碎裂；钟体每带一种元素异常（感电/冰缓/冰冻/点燃）即获得 30% 物理伤害为额外对应元素伤，20 品质每次受击再叠加 3% 更多伤害。
-3. **1.0 Patch Notes 交叉核对**：PoE2 1.0 官方 Patch Notes 仅澄清 `Target` 措辞涵盖风雷钟、调整古灵异质品质（+5 次击中上限）并修复空掌交互 Bug，冲击波间隔与异常额外伤核心未改；保留 `0.5.5` 标记待 1.0 复核。
+3. **1.0 复核结论（成立）**：1.0 Patch Notes 对风雷钟只改了两处外围——古灵异质品质改为「碎裂前受 +5 次击打」（原 +10，`pn-1.0.0.en.md.gz:789`，数据 `altQualityStats` 为 `bell_hit_limit = 0.25/Q` 即 20 品质 +5，`act_int.lua:21904`），以及全局把技能文案的 `Enemy` 改写为 `Target` 以说明效果对玩家造物同样生效（`670`）。冲击波 0.3 秒内间隔、10 次受击上限与每种元素异常 +30% 物理获额外元素伤全部未变，故本条结论在 1.0 成立。

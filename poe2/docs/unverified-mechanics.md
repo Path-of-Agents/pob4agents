@@ -11,5 +11,6 @@
 | `Undying Hate` / `Heroic Tragedy` 永恒珠宝大点种子 LUT | `upstream_unimplemented` | `PathOfBuilding-PoE2` 上游未实装大点替换种子查找表 | 仅可评估基石替换与 `+3 Tribute`，严禁承诺或反查具体种子大点 |
 | 护符（`Charm`）Boss 战常驻覆盖率百分比 | `unverified` | 依赖战斗节奏、充能获取与被击频率，无统一确定性公式 | 禁止硬编码覆盖率或将护符计入常驻抗性面板 |
 | `Tame Beast` 野外随机金怪光环自动打分 | `unverified` | 无权威全量词缀组合权重数据库 | 拒绝自动打分 |
-| `Tempest Bell` 敲钟频率、`Meta` 能量触发率、`Infernal Cry` 增伤循环 | `PoB2未模拟` | PoB2 引擎尚未完整模拟（上游 Issue `#2123`, `#181`, `#2166`, `#714`） | 一律标注 `[PoB2未模拟]` 红牌，严禁外部编造假 DPS |
+| `Tempest Bell` 敲钟频率、`Infernal Cry` 增伤循环 | `PoB2未模拟` | PoB2 引擎尚未模拟（上游 Issue `#2123`, `#714`） | 一律标注 `[PoB2未模拟]` 红牌，严禁外部编造假 DPS |
+| `Meta` 能量触发率 | `upstream_fixed` | 1.0 pin（PoB2 `dev` `dcfa74d1`）已由 `Modules/CalcTriggers.lua` 完整模拟（能量成本、上限、触发率写回 `skillData`），菜谱条目 `meta-energy-trigger-rate-unsimulated` 已转 `upstream_fixed` | 按引擎 `TriggerRate` 报告触发频率，不再标注 `[PoB2未模拟]` |
 | PoE2 `1.0` 正式版具体上线日期与未实装职业数值 | `unverified` | 未合入 `0.5.5` 客户端数据与 `TreeData/0_5/tree.lua` | 仅以 `TreeData/0_5/tree.lua` 实装的 8 职业 23 升华为准 |

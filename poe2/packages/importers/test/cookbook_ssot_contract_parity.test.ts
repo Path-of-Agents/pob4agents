@@ -10,6 +10,7 @@ import zlib from "node:zlib";
 import {
   isRecord,
   matchCookbookForBuild,
+  queryCookbookEntries,
   validateCookbookCollection,
   validateCookbookEntry,
 } from "@pob4agents/core";
@@ -165,9 +166,10 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
       return;
     }
     const bundle = parsed.data;
-    assert.equal(bundle.entries.length, 13);
-    assert.equal(bundle.counts.active, 13);
-    assert.equal(bundle.entries.filter((e) => e.severity === "gate").length, 5);
+    assert.equal(bundle.entries.length, 12);
+    assert.equal(bundle.archived.length, 1);
+    assert.equal(bundle.counts.active, 12);
+    assert.equal(bundle.entries.filter((e) => e.severity === "gate").length, 4);
     assert.equal(bundle.entries.filter((e) => e.severity === "advisory").length, 8);
     const rawBundleText = JSON.stringify(bundle).toLowerCase();
     assert.equal(rawBundleText.includes("undying hate"), false);
@@ -183,41 +185,51 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
     );
     const bundle = CookbookRuntimeBundleSchema.parse(rawJson);
 
+    // Every entry below is patch_verified 1.0.0, so it is a live gate on both a 0.5.5 and a 1.0.0
+    // engine: the entry is newer than the 0.5.5 engine and matches the 1.0.0 engine's major.minor.
     const gateCases: ReadonlyArray<readonly [string, string]> = [
       ["Rampage", "rampage-stomp-cadence-speed-scaling"],
       ["横冲直撞", "rampage-stomp-cadence-speed-scaling"],
-      ["Cast on Critical", "meta-energy-trigger-rate-unsimulated"],
-      ["暴击时施放", "meta-energy-trigger-rate-unsimulated"],
       ["Tempest Bell", "tempest-bell-shockwave-and-ailment-extra"],
       ["风雷钟", "tempest-bell-shockwave-and-ailment-extra"],
     ];
 
     for (const [skill, expectedSlug] of gateCases) {
-      const hit055 = matchCookbookForBuild(
-        bundle,
-        { skills: [skill], items: [], passives: [] },
-        { enginePatch: "0.5.5" },
-      );
-      assert.ok(
-        hit055.gates.some((g) => g.entry.slug === expectedSlug),
-        `Expected '${skill}' to match gate '${expectedSlug}' under 0.5.5`,
-      );
-
-      const hit100 = matchCookbookForBuild(
-        bundle,
-        { skills: [skill], items: [], passives: [] },
-        { enginePatch: "1.0.0" },
-      );
-      assert.equal(
-        hit100.gates.length,
-        0,
-        `Expected '${skill}' 0.5.5 gate to auto-downgrade under 1.0.0`,
-      );
-      const downgraded = hit100.notes.find((n) => n.slug === expectedSlug);
-      assert.ok(downgraded !== undefined, `Expected downgraded note '${expectedSlug}' under 1.0.0`);
-      assert.equal(downgraded.stale, true);
-      assert.equal(downgraded.downgradedFromGate, true);
+      for (const enginePatch of ["0.5.5", "1.0.0"]) {
+        const hit = matchCookbookForBuild(
+          bundle,
+          { skills: [skill], items: [], passives: [] },
+          { enginePatch },
+        );
+        assert.ok(
+          hit.gates.some((g) => g.entry.slug === expectedSlug),
+          `Expected '${skill}' to match gate '${expectedSlug}' under ${enginePatch}`,
+        );
+        assert.equal(
+          hit.notes.some((n) => n.slug === expectedSlug),
+          false,
+          `Expected '${expectedSlug}' not to be a stale note under ${enginePatch}`,
+        );
+      }
     }
+
+    // The Meta Energy entry is archived as upstream_fixed: PoB2 1.0 simulates the trigger rate,
+    // so it must never fire as a gate or note, and only resolves as a historical exact query.
+    for (const enginePatch of ["0.5.5", "1.0.0"]) {
+      const metaHit = matchCookbookForBuild(
+        bundle,
+        { skills: ["Cast on Critical"], items: [], passives: [] },
+        { enginePatch },
+      );
+      assert.deepEqual(metaHit.gates, []);
+      assert.deepEqual(metaHit.notes, []);
+    }
+    const metaHistorical = queryCookbookEntries(bundle, "meta-energy-trigger-rate-unsimulated", {
+      activeEnginePatch: "1.0.0",
+    });
+    assert.equal(metaHistorical[0]?.slug, "meta-energy-trigger-rate-unsimulated");
+    assert.equal(metaHistorical[0]?.historical, true);
+    assert.equal(metaHistorical[0]?.status, "upstream_fixed");
 
     // Surpassing Slam Aftershocks is verified for 1.0.0 and must NOT be stale under 1.0.0.
     const slamHit100 = matchCookbookForBuild(
@@ -233,7 +245,7 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
     assert.equal(slamNote.stale, false);
 
     // Hollow Form + Shield Wall uses all_of (Shield Wall skill AND Hollow Form Technique / Martial Artist passive):
-    // triggers gate under 0.5.5, downgrades under 1.0.0, and avoids false positives on plain Shield Wall or non-SW Martial Artist.
+    // it triggers the gate under both engine patches and avoids false positives on plain Shield Wall or non-SW Martial Artist.
     const hfSwHit055 = matchCookbookForBuild(
       bundle,
       { skills: ["Hollow Form", "Shield Wall"], items: [], passives: ["Hollow Form Technique"] },
@@ -248,13 +260,10 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
       { skills: ["盾墙"], items: [], passives: ["武圣"] },
       { enginePatch: "1.0.0" },
     );
-    assert.equal(hfSwHit100.gates.length, 0);
-    const hfSwDowngraded = hfSwHit100.notes.find(
-      (n) => n.slug === "hollow-form-shield-wall-mainhand-aps",
+    assert.ok(
+      hfSwHit100.gates.some((g) => g.entry.slug === "hollow-form-shield-wall-mainhand-aps"),
+      "Expected Hollow Form + Shield Wall to match gate under 1.0.0",
     );
-    assert.ok(hfSwDowngraded !== undefined);
-    assert.equal(hfSwDowngraded.stale, true);
-    assert.equal(hfSwDowngraded.downgradedFromGate, true);
 
     const plainSwOnly = matchCookbookForBuild(
       bundle,
