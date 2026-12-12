@@ -53,7 +53,7 @@ function readOptionalLocaleEnToLocal(
   env: Readonly<NodeJS.ProcessEnv>,
   realm: "tw" | "cn",
   fileName: "uniques.json" | "items.json",
-): Readonly<Record<string, string>> | undefined {
+): ReadonlyMap<string, string> | undefined {
   const subdir = realm === "tw" ? "zh-rTW" : "zh-rCN";
   const roots: string[] = [];
   for (const key of [POB2_ENV_KEYS.DATA_DIR, POB2_ENV_KEYS.L10N_DIR, POB2_ENV_KEYS.ENGINE_DIR]) {
@@ -72,10 +72,10 @@ function readOptionalLocaleEnToLocal(
       if (!isRecord(parsed) || !isRecord(parsed.entries)) {
         continue;
       }
-      const out: Record<string, string> = {};
+      const out = new Map<string, string>();
       for (const [en, loc] of Object.entries(parsed.entries)) {
         if (typeof loc === "string" && en.length > 0 && en === en.trim() && loc.trim().length > 0) {
-          out[en] = loc.trim();
+          out.set(en, loc.trim());
         }
       }
       return out;
@@ -177,7 +177,7 @@ export async function localizeTrade2QueryForRealm(
   const explicitFixture =
     (options.fixtureDir ?? "").trim().length > 0 ||
     (env.POB2_META_FIXTURE_DIR ?? "").trim().length > 0;
-  if (!stage1.needsLiveMeta || offline || explicitFixture) {
+  if (!stage1.needsLiveMeta || offline || explicitFixture || options.realm === "intl") {
     return stage1;
   }
 

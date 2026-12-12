@@ -10,6 +10,7 @@ import {
   EXIT_CODES,
   echoPath,
   shareCodeToXml,
+  stripUtf8Bom,
   validateUrl,
 } from "@pob4agents/core";
 import type { CliIo, ClipboardExecResult, ClipboardExecRunner } from "./types.js";
@@ -282,7 +283,7 @@ function readLocalFileStrict(filePath: string, cwd: string): { content: string; 
     );
   }
   return {
-    content: fs.readFileSync(resolved, "utf8"),
+    content: stripUtf8Bom(fs.readFileSync(resolved, "utf8")),
     resolved,
   };
 }

@@ -3,6 +3,7 @@ import {
   echoArg,
   foldHan,
   hasCjk,
+  hasPrototypePollutionKey,
   normalizeLookupKey,
   readOptionalBoolean,
   readOptionalString,
@@ -13,7 +14,6 @@ import { isRecord } from "../shared/guards.js";
 import { lockSecurableQuery } from "./securable.js";
 
 const DNT_ITEM_RE = /\[DNT\]/i;
-const FORBIDDEN_MAP_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function hasTraditionalHan(text: string): boolean {
   return foldHan(text) !== text;
@@ -175,7 +175,7 @@ export function safeRecordFromMap(
 ): Readonly<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const [k, v] of map) {
-    if (!FORBIDDEN_MAP_KEYS.has(k)) {
+    if (!hasPrototypePollutionKey(Object.defineProperty({}, k, { value: 0 }))) {
       out[k] = v;
     }
   }
@@ -189,8 +189,8 @@ export interface Trade2ItemLocalizerSources {
   readonly zhToUnique?: Readonly<Record<string, string>> | undefined;
   readonly zhToBase?: Readonly<Record<string, string>> | undefined;
   readonly enBases?: Readonly<Record<string, string>> | undefined;
-  readonly localEnToTargetUnique?: Readonly<Record<string, string>> | undefined;
-  readonly localEnToTargetBase?: Readonly<Record<string, string>> | undefined;
+  readonly localEnToTargetUnique?: ReadonlyMap<string, string> | undefined;
+  readonly localEnToTargetBase?: ReadonlyMap<string, string> | undefined;
 }
 
 export interface LocalizedTrade2FieldResult {
@@ -261,10 +261,10 @@ function disambiguateCandidatesForRealm(
   }
   if (candidates.length === 1 && candidates[0] !== undefined) {
     const only = candidates[0];
-    if (!hasTraditionalHan(only) || realm === "tw") {
-      return { resolved: only };
+    if (realm === "tw") {
+      return hasTraditionalHan(only) ? { resolved: only } : { ambiguous: candidates };
     }
-    return {};
+    return !hasTraditionalHan(only) ? { resolved: only } : {};
   }
   if (candidates.length === 2) {
     const a = candidates[0];
@@ -295,7 +295,7 @@ function buildDomainIndex(params: {
     readonly cn: string;
     readonly aliases?: readonly string[] | undefined;
   }>;
-  readonly localEnToTarget?: Readonly<Record<string, string>> | undefined;
+  readonly localEnToTarget?: ReadonlyMap<string, string> | undefined;
   readonly zhToEnRecord?: Readonly<Record<string, string>> | undefined;
   readonly extraCanonicalEn?: readonly string[] | undefined;
 }): DomainIndex {
@@ -352,7 +352,7 @@ function buildDomainIndex(params: {
 
   // Priority 3: Optional local engine l10n (`Data/poe2/zh-r{TW,CN}`).
   if (params.localEnToTarget !== undefined) {
-    for (const [en, loc] of Object.entries(params.localEnToTarget)) {
+    for (const [en, loc] of params.localEnToTarget) {
       if (en.trim().length > 0 && loc.trim().length > 0) {
         registerMapping(index, en, loc, false);
         if (hasCjk(loc)) {
@@ -454,7 +454,7 @@ function localizeField(
     return {
       value: trimmed,
       changed: false,
-      needsLiveMeta: true,
+      needsLiveMeta: false,
       warning: `Could not localize ${label} '${echoArg(trimmed)}' for realm 'intl'; kept original value.`,
     };
   }
@@ -463,9 +463,9 @@ function localizeField(
   if (index.targetValid.has(trimmed)) {
     return { value: trimmed, changed: false, needsLiveMeta: false };
   }
-  // When offline without live realm items, preserve an already-local script-compatible candidate.
+  // Keep a script-compatible ambiguous local candidate offline, but still trigger live lookup online.
   if (index.targetValidFoldedAmbiguous.has(trimmed)) {
-    return { value: trimmed, changed: false, needsLiveMeta: false };
+    return { value: trimmed, changed: false, needsLiveMeta: true };
   }
 
   // Resolve canonical English key (from EN input or cross-realm TW/CN input).

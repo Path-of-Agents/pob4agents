@@ -230,4 +230,41 @@ describe("pob2 trade search custom sort, tri-realm localization, and UTF-8 BOM @
         unknownOut.warnings.some((w) => String(w).includes("Could not localize unique name")),
     );
   });
+
+  it("parses UTF-8 BOM item text via trade price --file and localizes unique name for tw", async () => {
+    const tmp = makeTempDir("pob2-cli-price-bom-");
+    try {
+      const bomItemPath = path.join(tmp, "mist_whisper_bom.txt");
+      const itemText = [
+        "Item Class: Crossbows",
+        "Rarity: Unique",
+        "Mist Whisper",
+        "Dyad Crossbow",
+        "--------",
+        "Item Level: 45",
+      ].join("\r\n");
+      fs.writeFileSync(bomItemPath, `\uFEFF${itemText}`, "utf8");
+
+      const priceRes = await captureCli([
+        "trade",
+        "price",
+        "--file",
+        bomItemPath,
+        "--realm",
+        "tw",
+        "--offline",
+        "--json",
+        "--fields",
+        "tradeUrl,warnings",
+      ]);
+      assert.equal(priceRes.code, 0, priceRes.stderr);
+      const priceOut = parseJsonObj(priceRes.stdout);
+      const decoded = decodeTrade2Shortlink(String(priceOut.tradeUrl));
+      assert.equal(decoded.query.status.option, "securable");
+      assert.equal(decoded.query.name, "迷霧低語者");
+      assert.equal(decoded.query.type, "雙生十字弓");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });

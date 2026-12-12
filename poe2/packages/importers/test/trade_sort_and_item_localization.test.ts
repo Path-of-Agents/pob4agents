@@ -368,7 +368,7 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
     }
   });
 
-  it("aligns multi-group Trade2 items per group (skipping DNT) and uses live Stage 2 metadata to disambiguate script-neutral pairs", async () => {
+  it("aligns multi-group Trade2 items per group (skipping DNT) and resolves ambiguous or single-simplified entries via online trade2 items fallback", async () => {
     const intlItems = {
       result: [
         {
@@ -383,7 +383,10 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
           id: "weapon",
           entries: [
             { type: "Dyad Crossbow" },
+            { type: "Alloy Crossbow" },
             { type: "Dyad Crossbow", name: "Mist Whisper", flags: { unique: true } },
+            { type: "Painted Buckler" },
+            { type: "Painted Buckler", name: "Redemption", flags: { unique: true } },
           ],
         },
         {
@@ -405,7 +408,10 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
           id: "weapon",
           entries: [
             { type: "雙生十字弓" },
+            { type: "合金十字弓" },
             { type: "雙生十字弓", name: "迷霧低語者", flags: { unique: true } },
+            { type: "彩繪輕盾" },
+            { type: "彩繪輕盾", name: "救贖", flags: { unique: true } },
           ],
         },
         {
@@ -413,6 +419,20 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
           entries: [
             { type: "永恆珠寶" },
             { type: "永恆珠寶", name: "不朽恨意", flags: { unique: true } },
+          ],
+        },
+      ],
+    };
+    const cnItems = {
+      result: [
+        {
+          id: "weapon",
+          entries: [
+            { type: "双联战弩" },
+            { type: "合金战弩" },
+            { type: "双联战弩", name: "迷雾低语者", flags: { unique: true } },
+            { type: "彩绘轻盾" },
+            { type: "彩绘轻盾", name: "救赎", flags: { unique: true } },
           ],
         },
       ],
@@ -441,8 +461,27 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
     assert.equal(disambiguated.value, "不朽恨意");
     assert.equal(disambiguated.warning, undefined);
 
-    // Stage 2 online fallback fetches /api/trade2/data/items when Stage 1 is ambiguous/unmapped
-    const tmp = makeTempDir("pob2-loc-stage2-");
+    // Offline single-candidate Simplified entries fail closed on tw (needsLiveMeta=true, never emit Simplified)
+    const offlineRedemptionTw = await localizeTrade2QueryForRealm(
+      buildBasicSecurableQuery({ name: "Redemption", type: "Painted Buckler" }),
+      { realm: "tw", offline: true },
+    );
+    assert.equal(offlineRedemptionTw.query.query.name, "Redemption");
+    assert.equal(offlineRedemptionTw.query.query.type, "Painted Buckler");
+    assert.equal(offlineRedemptionTw.needsLiveMeta, true);
+    assert.equal(offlineRedemptionTw.warnings.length, 2);
+
+    // On cn, Simplified single-candidate entries still resolve offline with zero warnings
+    const offlineRedemptionCn = await localizeTrade2QueryForRealm(
+      buildBasicSecurableQuery({ name: "Redemption", type: "Painted Buckler" }),
+      { realm: "cn", offline: true },
+    );
+    assert.equal(offlineRedemptionCn.query.query.name, "救赎");
+    assert.equal(offlineRedemptionCn.query.query.type, "彩绘轻盾");
+    assert.deepEqual(offlineRedemptionCn.warnings, []);
+
+    // Online fallback fetches /api/trade2/data/items for ambiguous pairs, single-simplified TW entries, and cross-realm ambiguous CJK bases
+    const tmp = makeTempDir("pob2-loc-online-");
     try {
       const jsonResp = (body: unknown): HttpResponsePayload => ({
         status: 200,
@@ -451,22 +490,108 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
       });
       const transport = async (req: HttpRequestSpec): Promise<HttpResponsePayload> => {
         const u = new URL(req.url);
-        const isTw = u.hostname.includes("pathofexile.tw");
         if (u.pathname.endsWith("/leagues")) {
           return jsonResp({ result: [{ id: "Standard", realm: "poe2" }] });
         }
         if (u.pathname.endsWith("/items")) {
-          return jsonResp(isTw ? twItems : intlItems);
+          if (u.hostname.includes("pathofexile.tw")) {
+            return jsonResp(twItems);
+          }
+          if (u.hostname.includes("poe.game.qq.com")) {
+            return jsonResp(cnItems);
+          }
+          return jsonResp(intlItems);
         }
         return jsonResp({ result: [] });
       };
       const httpClient = createNetHttpClient({ transport, cacheDir: tmp, offline: false });
-      const liveRes = await localizeTrade2QueryForRealm(
+
+      const liveUndyingTw = await localizeTrade2QueryForRealm(
         buildBasicSecurableQuery({ name: "Undying Hate" }),
         { realm: "tw", cacheDir: tmp, offline: false, httpClient },
       );
-      assert.equal(liveRes.query.query.name, "不朽恨意");
-      assert.deepEqual(liveRes.warnings, []);
+      assert.equal(liveUndyingTw.query.query.name, "不朽恨意");
+      assert.deepEqual(liveUndyingTw.warnings, []);
+
+      const liveRedemptionTw = await localizeTrade2QueryForRealm(
+        buildBasicSecurableQuery({ name: "Redemption", type: "Painted Buckler" }),
+        { realm: "tw", cacheDir: tmp, offline: false, httpClient },
+      );
+      assert.equal(liveRedemptionTw.query.query.name, "救贖");
+      assert.equal(liveRedemptionTw.query.query.type, "彩繪輕盾");
+      assert.deepEqual(liveRedemptionTw.warnings, []);
+
+      // Cross-realm ambiguous CJK input: TW base 合金十字弓 queried on CN triggers live items -> 合金战弩
+      const liveCrossRealmCn = await localizeTrade2QueryForRealm(
+        buildBasicSecurableQuery({ type: "合金十字弓" }),
+        { realm: "cn", cacheDir: tmp, offline: false, httpClient },
+      );
+      assert.equal(liveCrossRealmCn.query.query.type, "合金战弩");
+      assert.deepEqual(liveCrossRealmCn.warnings, []);
+
+      // Cross-realm ambiguous CJK input: CN base 合金战弩 queried on TW triggers live items -> 合金十字弓
+      const liveCrossRealmTw = await localizeTrade2QueryForRealm(
+        buildBasicSecurableQuery({ type: "合金战弩" }),
+        { realm: "tw", cacheDir: tmp, offline: false, httpClient },
+      );
+      assert.equal(liveCrossRealmTw.query.query.type, "合金十字弓");
+      assert.deepEqual(liveCrossRealmTw.warnings, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("skips online meta fetch for unknown CJK on intl and degrades gracefully when online items fetch returns HTTP 500 or network error", async () => {
+    const tmp = makeTempDir("pob2-loc-fail-");
+    try {
+      let intlCalls = 0;
+      const countingClient = createNetHttpClient({
+        transport: async (): Promise<HttpResponsePayload> => {
+          intlCalls += 1;
+          return { status: 500, headers: {}, body: Buffer.from("boom", "utf8") };
+        },
+        cacheDir: tmp,
+        offline: false,
+      });
+      const intlUnknownCjk = await localizeTrade2QueryForRealm(
+        buildBasicSecurableQuery({ name: "完全未知的暗金物品" }),
+        { realm: "intl", cacheDir: tmp, offline: false, httpClient: countingClient },
+      );
+      assert.equal(intlCalls, 0);
+      assert.equal(intlUnknownCjk.query.query.name, "完全未知的暗金物品");
+      assert.ok(intlUnknownCjk.warnings[0]?.includes("Could not localize unique name"));
+
+      // Online HTTP 500 degrades cleanly without rejecting and preserves offline warning
+      const http500Client = createNetHttpClient({
+        transport: async (): Promise<HttpResponsePayload> => ({
+          status: 500,
+          headers: {},
+          body: Buffer.from("internal error", "utf8"),
+        }),
+        cacheDir: tmp,
+        offline: false,
+      });
+      const http500Res = await localizeTrade2QueryForRealm(
+        buildBasicSecurableQuery({ name: "Redemption" }),
+        { realm: "tw", cacheDir: tmp, offline: false, httpClient: http500Client },
+      );
+      assert.equal(http500Res.query.query.name, "Redemption");
+      assert.ok(http500Res.warnings[0]?.includes("Redemption"));
+
+      // Online network error degrades cleanly without rejecting and preserves offline warning
+      const netErrClient = createNetHttpClient({
+        transport: async (): Promise<HttpResponsePayload> => {
+          throw new Error("ECONNRESET");
+        },
+        cacheDir: tmp,
+        offline: false,
+      });
+      const netErrRes = await localizeTrade2QueryForRealm(
+        buildBasicSecurableQuery({ name: "Redemption" }),
+        { realm: "tw", cacheDir: tmp, offline: false, httpClient: netErrClient },
+      );
+      assert.equal(netErrRes.query.query.name, "Redemption");
+      assert.ok(netErrRes.warnings[0]?.includes("Redemption"));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -3,6 +3,7 @@ import {
   AppError,
   EXIT_CODES,
   echoArg,
+  hasForbiddenSubmissionControlChars,
   hasPrototypePollutionKey,
   ownValue,
   readOptionalNumber,
@@ -41,24 +42,20 @@ export function assertSecurableStatusOnly(statusOption: string | undefined): voi
   }
 }
 
-const FORBIDDEN_SORT_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-
-function hasSortControlChar(key: string): boolean {
-  for (let i = 0; i < key.length; i += 1) {
-    const code = key.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function assertValidRawSort(rawSort: unknown): void {
   if (!isRecord(rawSort)) {
     throw new AppError(
       "POE2-SCHEMA-INVARIANT",
       "SchemaValidationError",
       "Invalid Trade2 query 'sort': expected a plain object mapping field names to 'asc' or 'desc'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (hasPrototypePollutionKey(rawSort)) {
+    throw new AppError(
+      "POE2-SCHEMA-INVARIANT",
+      "SchemaValidationError",
+      "Invalid Trade2 query 'sort': contains a forbidden prototype key.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -72,12 +69,7 @@ function assertValidRawSort(rawSort: unknown): void {
     );
   }
   for (const key of keys) {
-    if (
-      key.length === 0 ||
-      key.trim() !== key ||
-      hasSortControlChar(key) ||
-      FORBIDDEN_SORT_KEYS.has(key)
-    ) {
+    if (key.length === 0 || key.trim() !== key || hasForbiddenSubmissionControlChars(key, false)) {
       throw new AppError(
         "POE2-SCHEMA-INVARIANT",
         "SchemaValidationError",
