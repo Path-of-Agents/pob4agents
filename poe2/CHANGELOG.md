@@ -1,5 +1,24 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.1
+<!-- announce -->
+
+### 中文
+
+- 开服热修：默认 `--source github` 下，`pob2 bootstrap` / `pob2 update` 与守护进程的 update RPC 改走 Ed25519 签名的 Release 双包，不再现场依赖上游 `manifest.xml` 拼装；`--engine-ref` 与 `POB2_USE_RELEASE_BUNDLES=0` 保留为逃生口（#292）。
+- 交易查询更少踩坑：`pob2 trade search --query` 保留调用方自定义 `sort`（`securable` 仍硬锁），`tw` / `cn` 的暗金与基底名跨服自动转译，`--query @file` 与 `trade price --file` 会剥掉 UTF-8 BOM（#293）。
+- 1.0 导入与载入修复：Split Personality 不再把断开起点的树裁回原职业起点；`zh-rCN/stats.json` 两处错译加固防污染；WeGame `From Nothing` 泛化单行翻译、`Megalomaniac` 告警与解析、5 项 P1 漏译词缀、灵核与 2 颗 1.0 辅助宝石一并补齐（#296）。
+- 引擎钉到 PoB2 `dev` 的 `63297b17`（含 #2741 恢复干净 `TreeData/0_5/tree.lua`、#2737 与 `mainSkill` 双层加载崩溃护盾），`pob2 diff` 的 `pointsBefore` / `pointsAfter` 键序确定，CI 增加真引擎 0-skip 门禁（#295）。
+- 内容侧：菜谱 12 条机制卡按 1.0 源码复验抬戳（`staleByPatch` 12 → 0），PoE2DB 1.0 离线核心机制参考卡 1,211 条进 `pob2 ground` SSOT 并纠偏 `Mageblood` 的 1.0 规则（#291、#294）；README 与 PoE1 / PoE2 Skill 补上 `p4a` / `p4a2` / `pob4agents2` 别名与触发词。
+
+### English
+
+- Launch hotfix: under the default `--source github`, `pob2 bootstrap` / `pob2 update` and the daemon update RPC now consume the Ed25519-signed release bundle pair instead of assembling from the upstream `manifest.xml` on the spot; `--engine-ref` and `POB2_USE_RELEASE_BUNDLES=0` remain as escape hatches (#292).
+- Fewer trade dead ends: `pob2 trade search --query` keeps a caller-supplied `sort` (`securable` stays hard-locked), `tw` / `cn` unique and base names are translated across realms, and `--query @file` plus `trade price --file` strip the UTF-8 BOM (#293).
+- 1.0 import and load fixes: Split Personality no longer prunes a disconnected-start tree back to the original class start; two mistranslations in `zh-rCN/stats.json` are shielded against contamination; the WeGame `From Nothing` over-generic single-line translation, `Megalomaniac` warnings and parsing, five P1 missing mods, soul cores and two 1.0 support gems are filled in (#296).
+- Engine pinned to PoB2 `dev` `63297b17` (including the clean `TreeData/0_5/tree.lua` restore from #2741 and the #2737 / `mainSkill` double-load crash shield), `pob2 diff` emits deterministic `pointsBefore` / `pointsAfter` key order, and CI gained a real-engine zero-skip gate (#295).
+- Content side: all 12 cookbook mechanics cards are re-verified on 1.0 source (`staleByPatch` 12 -> 0), 1,211 PoE2DB 1.0 offline core-mechanics reference cards land in the `pob2 ground` SSOT with the `Mageblood` 1.0 rule corrected (#291, #294), and the README plus the PoE1 / PoE2 skills pick up the `p4a` / `p4a2` / `pob4agents2` aliases and trigger words.
+
 ## v0.2.0
 <!-- announce -->
 
@@ -8,6 +27,7 @@
 - 引擎打包改成钉上游提交，不再等 PoB2 `master` 发版：`pob2-engine.zip` 现在直接取自 PoB2 `dev` 的 `dcfa74d1`（PoE2 1.0.0 完整游戏数据导出 #2725 及其后续修正），包内带自洽的 `PoE2/manifest.xml` 与 `PoE2/.pob2_upstream_pin.json`（`version=0.25.0+dev.dcfa74d121b8`）。引擎包由 6,601,182 B 变为 7,263,520 B（1,287 个文件），发版侧与客户端读同一份 pin，`poe2/apps/cli/engine-upstream.json` 是唯一真源。
 - 版本戳正式解锁到 1.0：`TARGET_GAME_PATCH` 与默认树版本改为 `1.0.0` / `1_0`（analyzer 版本戳、core 天赋树选择、lua-bridge 树发现三处一致），运行期的 1.0 天赋树覆盖层随之自退场（`tree10OverlayRetired`），引擎里原生的 `TreeData/1_0/tree.lua` 直接生效，不再需要叠加。
 - 1.0 游戏数据真正进包：`Data/Misc.lua` 已是 1.0 数值（点燃 5 秒、中毒 4 秒、流血 8 秒且玩家首次 5 秒、流血伤害每分钟 1800‰），机制计算与事实卡不再按 0.5.5 的旧值猜。
+- 菜谱 12 条机制卡按 1.0 复验抬戳：`patch_verified` 统一为 `1.0.0`，证据取自 PoB2 `dev` `dcfa74d1` 的 `文件:行` 与 `pn-1.0.0` 补丁说明，而不是仅凭 `TreeData/1_0` 在场推断。`meta-energy-trigger-rate-unsimulated` 因 1.0 已由 `Modules/CalcTriggers.lua` 完整模拟转为 `upstream_fixed`（active 13 → 12、`staleByPatch` 12 → 0），其余 11 条结论在 1.0 口径下仍成立并按新数值改写正文（盾墙基础攻时 `1.25s → 1.0s`、横冲直撞怒气 `5 → 4/秒` 与约 `+6% more`、`Slim Mace 1.45 APS` vs `Morning Star 1.35 APS`、虚空魅影禁获蓝球与前 `500ms` 减伤）；绑定资产 `assets/data/mechanics_cookbook.json.gz` 与 `assets/manifest.json` 同步重建。
 - 老用户升级不会被旧引擎拽回去：从 0.24.0 / 0.25.0 升到本版之后，`pob2 update` 面对上游 `master` 的 0.25.0 会三重拦截（天赋树时代、archive pin、semver），`--json` 输出里能看到 `engineDowngradeBlocked` 与跳过原因，中文包照常增量更新；等上游 `master` 发布高于 0.25.0 且带 `TreeData/1_0` 时自动解冻；`--force` 或显式 `--engine-ref` 可手动覆盖，`--from-dir` 会保留 `.pob2_upstream_pin.json`。
 - 1.0 内容一并合入：WeGame 1.0 珠宝半径与词缀类型、Runic Ward、第三套武器组、Chakra 符文与 6 个护符（#285），Trade2 1.0 元数据、8 位永恒征服者与 1.0 stat ID 正则（#288），以及 1.0 Lua ABI 与 SSOT 刷新（#287）。
 - 逃生口：发版与本地打包都可 `-f engine_ref=manifest` / `--engine-ref manifest` 回到旧的 `master` manifest 模式；汉化数据可用 `--zh-data-tag` / `zh_data_tag` 钉版（默认仍自动前进到已签名的 `data-<n>`，本版为 `data-29`）。
@@ -17,6 +37,7 @@
 - Engine packing is now pinned to an upstream commit instead of waiting for a PoB2 `master` release: `pob2-engine.zip` is taken directly from PoB2 `dev` at `dcfa74d1` (the PoE2 1.0.0 full game-data export #2725 plus its follow-up fixes) and carries a self-consistent `PoE2/manifest.xml` alongside `PoE2/.pob2_upstream_pin.json` (`version=0.25.0+dev.dcfa74d121b8`). The engine bundle grows from 6,601,182 B to 7,263,520 B (1,287 files); the release side and the client read the same pin, with `poe2/apps/cli/engine-upstream.json` as the single source of truth.
 - The version stamp is unlocked to 1.0: `TARGET_GAME_PATCH` and the default tree version become `1.0.0` / `1_0` (consistent across the analyzer stamp, the core tree selection and lua-bridge tree discovery), so the runtime 1.0 tree overlay retires itself (`tree10OverlayRetired`) and the engine's native `TreeData/1_0/tree.lua` takes effect directly.
 - The 1.0 game data is really in the bundle: `Data/Misc.lua` now carries the 1.0 values (ignite 5s, poison 4s, bleeding 8s with a 5s player first hit, 1800 per-mille bleeding damage per minute), so mechanics and fact cards stop guessing from the old 0.5.5 numbers.
+- All 12 cookbook mechanics entries are re-verified on 1.0 and stamped `patch_verified: "1.0.0"`, each backed by `file:line` evidence from PoB2 `dev` `dcfa74d1` and the `pn-1.0.0` patch notes instead of inferring the patch from `TreeData/1_0` being present. `meta-energy-trigger-rate-unsimulated` becomes `upstream_fixed` because `Modules/CalcTriggers.lua` now simulates Meta Energy end to end (active 13 -> 12, `staleByPatch` 12 -> 0), while the other 11 conclusions still hold and are rewritten to 1.0 numbers (Shield Wall base attack time `1.25s -> 1.0s`, Rampage rage `5 -> 4/s` with roughly `+6% more` damage, `Slim Mace 1.45 APS` vs `Morning Star 1.35 APS`, and Hollow Form's no-Power-Charge and first-`500ms` damage rules); the bound `assets/data/mechanics_cookbook.json.gz` and `assets/manifest.json` are rebuilt to match.
 - Existing installs cannot be dragged back to the old engine: after upgrading from 0.24.0 / 0.25.0, `pob2 update` blocks upstream `master` 0.25.0 through three guards (tree era, archive pin, semver) and reports `engineDowngradeBlocked` plus the skip reason in `--json`, while the Chinese pack keeps updating incrementally. It unfreezes automatically once upstream `master` publishes above 0.25.0 with `TreeData/1_0`; `--force` or an explicit `--engine-ref` overrides it by hand, and `--from-dir` preserves `.pob2_upstream_pin.json`.
 - 1.0 content lands with it: WeGame 1.0 jewel radii and mod types, Runic Ward, the third weapon set, Chakra runes and 6 charms (#285), Trade2 1.0 metadata with 8 Timeless conquerors and 1.0 stat-ID regexes (#288), plus the 1.0 Lua ABI and SSOT refresh (#287).
 - Escape hatches: releases and local packing can both go back to the legacy `master` manifest mode with `-f engine_ref=manifest` / `--engine-ref manifest`, and the Chinese data can be pinned with `--zh-data-tag` / `zh_data_tag` (the default still walks forward to signed `data-<n>` releases, `data-29` for this build).

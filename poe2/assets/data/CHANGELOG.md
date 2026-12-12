@@ -1,5 +1,24 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.1
+<!-- announce -->
+
+### 中文
+
+- 开服热修：默认 `--source github` 下，`pob2 bootstrap` / `pob2 update` 与守护进程的 update RPC 改走 Ed25519 签名的 Release 双包，不再现场依赖上游 `manifest.xml` 拼装；`--engine-ref` 与 `POB2_USE_RELEASE_BUNDLES=0` 保留为逃生口（#292）。
+- 交易查询更少踩坑：`pob2 trade search --query` 保留调用方自定义 `sort`（`securable` 仍硬锁），`tw` / `cn` 的暗金与基底名跨服自动转译，`--query @file` 与 `trade price --file` 会剥掉 UTF-8 BOM（#293）。
+- 1.0 导入与载入修复：Split Personality 不再把断开起点的树裁回原职业起点；`zh-rCN/stats.json` 两处错译加固防污染；WeGame `From Nothing` 泛化单行翻译、`Megalomaniac` 告警与解析、5 项 P1 漏译词缀、灵核与 2 颗 1.0 辅助宝石一并补齐（#296）。
+- 引擎钉到 PoB2 `dev` 的 `63297b17`（含 #2741 恢复干净 `TreeData/0_5/tree.lua`、#2737 与 `mainSkill` 双层加载崩溃护盾），`pob2 diff` 的 `pointsBefore` / `pointsAfter` 键序确定，CI 增加真引擎 0-skip 门禁（#295）。
+- 内容侧：菜谱 12 条机制卡按 1.0 源码复验抬戳（`staleByPatch` 12 → 0），PoE2DB 1.0 离线核心机制参考卡 1,211 条进 `pob2 ground` SSOT 并纠偏 `Mageblood` 的 1.0 规则（#291、#294）；README 与 PoE1 / PoE2 Skill 补上 `p4a` / `p4a2` / `pob4agents2` 别名与触发词。
+
+### English
+
+- Launch hotfix: under the default `--source github`, `pob2 bootstrap` / `pob2 update` and the daemon update RPC now consume the Ed25519-signed release bundle pair instead of assembling from the upstream `manifest.xml` on the spot; `--engine-ref` and `POB2_USE_RELEASE_BUNDLES=0` remain as escape hatches (#292).
+- Fewer trade dead ends: `pob2 trade search --query` keeps a caller-supplied `sort` (`securable` stays hard-locked), `tw` / `cn` unique and base names are translated across realms, and `--query @file` plus `trade price --file` strip the UTF-8 BOM (#293).
+- 1.0 import and load fixes: Split Personality no longer prunes a disconnected-start tree back to the original class start; two mistranslations in `zh-rCN/stats.json` are shielded against contamination; the WeGame `From Nothing` over-generic single-line translation, `Megalomaniac` warnings and parsing, five P1 missing mods, soul cores and two 1.0 support gems are filled in (#296).
+- Engine pinned to PoB2 `dev` `63297b17` (including the clean `TreeData/0_5/tree.lua` restore from #2741 and the #2737 / `mainSkill` double-load crash shield), `pob2 diff` emits deterministic `pointsBefore` / `pointsAfter` key order, and CI gained a real-engine zero-skip gate (#295).
+- Content side: all 12 cookbook mechanics cards are re-verified on 1.0 source (`staleByPatch` 12 -> 0), 1,211 PoE2DB 1.0 offline core-mechanics reference cards land in the `pob2 ground` SSOT with the `Mageblood` 1.0 rule corrected (#291, #294), and the README plus the PoE1 / PoE2 skills pick up the `p4a` / `p4a2` / `pob4agents2` aliases and trigger words.
+
 ## v0.2.0
 <!-- announce -->
 
