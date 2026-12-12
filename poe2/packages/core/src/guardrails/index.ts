@@ -121,6 +121,12 @@ export {
   getGuardrailRulesByKind,
   lookupGuardrailRule,
 } from "./policy_rules.js";
+export {
+  buildPoe2ReferenceIndex,
+  EMPTY_POE2_REFERENCE_INDEX,
+  type Poe2ReferenceIndex,
+  queryReferenceEntries,
+} from "./reference_cards.js";
 export { checkInput, checkInputItemRaw, resolvePoe1ZhAlias } from "./rules.js";
 export {
   checkPoe1BaseHallucination,

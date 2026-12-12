@@ -275,6 +275,12 @@ export {
   toJsonSchema,
 } from "./json_schema.js";
 export {
+  type Poe2ReferenceBundle,
+  Poe2ReferenceBundleSchema,
+  type Poe2ReferenceEntry,
+  type Poe2ReferenceKind,
+} from "./poe2_reference.js";
+export {
   type RedTextAffectedDimension,
   type RedTextDirectionHint,
   type RedTextGateSummary,

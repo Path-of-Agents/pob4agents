@@ -537,7 +537,7 @@
   },
   {
     "slug": "charms_replace_utility_flasks",
-    "title": "No Utility Flasks or Mageblood — 1 Life + 1 Mana Flask + Up to 6 Belt Charms (1.0)",
+    "title": "No Utility Flasks (PoE2 1.0 Mageblood Reworked) — 1 Life + 1 Mana Flask + Up to 6 Belt Charms (1.0)",
     "category": "defence",
     "tags": [
       "flasks",
@@ -550,10 +550,10 @@
       "解放符文",
       "charges"
     ],
-    "poe1_or_stale_trap": "Recommending PoE1 Utility Flasks (Quicksilver/Granite/Jade/Quartz), Enkindling/Instilling Orbs, or PoE1's unique belt Mageblood, or assuming PoE2 Charm slots are still capped at 3 (0.5.5 cap).",
-    "poe2_live_rule": "Utility Flasks (Quicksilver/Granite/Jade/Quartz) and PoE1's unique belt Mageblood do NOT exist in PoE2! Every character has strictly 1 Life Flask slot, 1 Mana Flask slot, and Belt Charm slots. Patch 1.0.0 Charm & Flask updates: (1) Maximum Charm slots increased from 3 to 6; (2) Belt implicits now grant +1-2 Charm slots (was +1-3), and Rune of Liberation (renamed from Rune of Acrobatics) socketed in weapons grants +1 Charm slot; (3) Passive tree bonuses that previously applied 'during Flask Effect' now grant fixed-duration buffs, while Flask passives were buffed ~2x (Life recovery) and ~2.5x (Mana recovery & charges/s), and Belts gained new Flask charges/s prefixes (+0.56-0.62/s T1; Fine Belt implicit 0.25-0.33/s). Charms trigger automatically on their defensive condition using charges from monster kills, Checkpoints, and Town Wells.",
-    "formula_expr": "FlaskSlots = 1 Life + 1 Mana (No Utility Flasks / No Mageblood); CharmSlots <= 6 (Belt implicit +1-2; Rune of Liberation weapon +1)",
-    "source_ref": "RePoE keywords.min.json[Charm]; PoE2 Patch 1.0.0 Notes",
+    "poe1_or_stale_trap": "Recommending PoE1 Utility Flasks (Quicksilver/Granite/Jade/Quartz), Enkindling/Instilling Orbs, assuming PoE2 1.0 Mageblood grants permanent 4-utility-flask effects like PoE1, or assuming PoE2 Charm slots are still capped at 3 (0.5.5 cap).",
+    "poe2_live_rule": "Utility Flasks (Quicksilver/Granite/Jade/Quartz) do NOT exist in PoE2! PoE2 1.0 adds a reworked unique Utility Belt 'Mageblood' (Implicit: 1-3 Charm Slots & 20% instant Flask recovery; Explicit: 4x Legacy of Mage's Legacy + (25-50)% increased effect per duplicate Mage's Legacy) — it is NOT PoE1's 4 permanent utility flasks. Every character has strictly 1 Life Flask slot, 1 Mana Flask slot, and Belt Charm slots. Patch 1.0.0 Charm & Flask updates: (1) Maximum Charm slots increased from 3 to 6; (2) Belt implicits now grant +1-2 Charm slots (was +1-3), and Rune of Liberation (renamed from Rune of Acrobatics) socketed in weapons grants +1 Charm slot; (3) Passive tree bonuses that previously applied 'during Flask Effect' now grant fixed-duration buffs, while Flask passives were buffed ~2x (Life recovery) and ~2.5x (Mana recovery & charges/s), and Belts gained new Flask charges/s prefixes (+0.56-0.62/s T1; Fine Belt implicit 0.25-0.33/s). Charms trigger automatically on their defensive condition using charges from monster kills, Checkpoints, and Town Wells.",
+    "formula_expr": "FlaskSlots = 1 Life + 1 Mana (No Utility Flasks; 1.0 Mageblood = 4x Mage's Legacy, not utility flasks); CharmSlots <= 6 (Belt implicit +1-2; Rune of Liberation weapon +1)",
+    "source_ref": "RePoE keywords.min.json[Charm]; PoE2 Patch 1.0.0 Notes; poe2db.tw/us/Mageblood",
     "patch_verified": "1.0.0"
   },
   {

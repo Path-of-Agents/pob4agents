@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { getFactCardProbeAssertions } from "@pob4agents/core";
+import { GameDataStore, groundBatchQuery, groundQuery } from "@pob4agents/importers";
+
+describe("@pob4agents/importers PoE2 1.0 offline reference grounding & Mageblood correction", () => {
+  const store = new GameDataStore();
+
+  it("resolves all required PoE2 1.0 offline reference topics accurately in EN and folded ZH", () => {
+    // 1. Open Weakness -> Weaknesses 1.0 Keyword card + Predatory Instinct / In for the Kill
+    const openWeakness = groundQuery("Open Weakness", { store, limit: 5 });
+    assert.ok(openWeakness.referenceCount >= 2);
+    assert.equal(openWeakness.referenceEntries[0]?.slug, "kw_weaknesses");
+    assert.equal(openWeakness.referenceEntries[0]?.kind, "keyword");
+    assert.ok(
+      openWeakness.referenceEntries.some((e) => e.slug === "asc_predatory_instinct"),
+      "Expected Predatory Instinct alongside Weaknesses for Open Weakness",
+    );
+
+    // 2. Predatory Instinct -> Amazon 1.0 ascendancy notable
+    const predatory = groundQuery("Predatory Instinct", { store, limit: 5 });
+    assert.equal(predatory.referenceEntries[0]?.slug, "asc_predatory_instinct");
+    assert.equal(predatory.referenceEntries[0]?.kind, "ascendancy");
+    assert.equal(predatory.referenceEntries[0]?.group, "Amazon");
+
+    // 3. Mageblood -> PoE2 1.0 Mageblood Utility Belt ref card + corrected charms_replace_utility_flasks fact card
+    const mageblood = groundQuery("Mageblood", { store, limit: 5 });
+    assert.equal(mageblood.referenceEntries[0]?.slug, "unq_mageblood");
+    assert.equal(mageblood.referenceEntries[0]?.name, "Mageblood Utility Belt");
+    assert.ok(mageblood.referenceEntries[0]?.summary.includes("Legacy of Mage's Legacy"));
+    const charmCard = mageblood.cards.find((c) => c.slug === "charms_replace_utility_flasks");
+    assert.ok(charmCard !== undefined, "Expected charms_replace_utility_flasks for Mageblood");
+    assert.equal(charmCard.poe2LiveRule.includes("Mageblood do NOT exist"), false);
+    assert.ok(charmCard.poe2LiveRule.includes("Legacy of Mage's Legacy"));
+    assert.ok(charmCard.poe2LiveRule.includes("25-50"));
+    assert.ok(charmCard.formulaExpr.includes("CharmSlots <= 6"));
+
+    // Confirm charms_replace_utility_flasks probe assertions remain intact.
+    const charmProbes = getFactCardProbeAssertions("charms_replace_utility_flasks");
+    assert.ok(charmProbes.some((p) => p.id === "charms_base_file_present"));
+
+    // 4. Reverie -> Reverie Shaman Mantle
+    const reverie = groundQuery("Reverie", { store, limit: 5 });
+    assert.equal(reverie.referenceEntries[0]?.slug, "unq_reverie");
+    assert.equal(reverie.referenceEntries[0]?.name, "Reverie Shaman Mantle");
+    assert.ok(reverie.referenceEntries[0]?.summary.includes("Rite of Restoration"));
+
+    // 5. Runemastered (+ ZH Runeforging aliases) -> crafting_verisium_alloys_and_runeforging_0_5
+    for (const q of ["Runemastered", "runeforged", "符文锻造", "符文师匠"]) {
+      const res = groundQuery(q, { store, limit: 5 });
+      assert.equal(
+        res.cards[0]?.slug,
+        "crafting_verisium_alloys_and_runeforging_0_5",
+        `Expected query '${q}' to hit crafting_verisium_alloys_and_runeforging_0_5`,
+      );
+    }
+
+    // 6. Decay, Master at Arms, Embrace the Night, Opening Blows
+    const decay = groundQuery("Decay", { store, limit: 5 });
+    assert.equal(decay.referenceEntries[0]?.slug, "kw_decay");
+
+    const masterAtArms = groundQuery("Master at Arms", { store, limit: 5 });
+    assert.ok(masterAtArms.referenceCount >= 5);
+    assert.ok(masterAtArms.referenceEntries.every((e) => e.group === "Master at Arms"));
+
+    const embrace = groundQuery("Embrace the Night", { store, limit: 5 });
+    assert.equal(embrace.referenceEntries[0]?.slug, "kw_embrace_the_night");
+    assert.ok(embrace.referenceEntries.some((e) => e.slug === "ks_embrace_the_night"));
+
+    const openingBlows = groundQuery("Opening Blows", { store, limit: 5 });
+    assert.equal(openingBlows.referenceEntries[0]?.slug, "kw_opening_blows");
+
+    // 7. Simplified / traditional Han folding for reference lookup
+    assert.equal(groundQuery("弱点", { store }).referenceEntries[0]?.slug, "kw_weaknesses");
+    assert.equal(groundQuery("衰败", { store }).referenceEntries[0]?.slug, "kw_decay");
+    assert.equal(groundQuery("魔血", { store }).referenceEntries[0]?.slug, "unq_mageblood");
+    assert.equal(groundQuery("遐想", { store }).referenceEntries[0]?.slug, "unq_reverie");
+    assert.equal(
+      groundQuery("拥抱黑夜", { store }).referenceEntries[0]?.slug,
+      "kw_embrace_the_night",
+    );
+  });
+
+  it("reconciles referenceEntries, referenceSlugs, and omittedReferenceCount cleanly in groundBatchQuery", () => {
+    const batch = groundBatchQuery(
+      [
+        "Open Weakness",
+        "Predatory Instinct",
+        "Mageblood",
+        "Reverie",
+        "Decay",
+        "Master at Arms",
+        "Embrace the Night",
+        "Runemastered",
+        "qzxv_missing_reference_term",
+      ],
+      {
+        store,
+        limit: 4,
+        maxTotalReferenceEntries: 7,
+        activeEnginePatch: "1.0",
+      },
+    );
+
+    assert.equal(batch.ok, true);
+    assert.equal(batch.hitQueryCount, 8);
+    assert.equal(batch.missQueryCount, 1);
+    assert.deepEqual(batch.missedQueries, ["qzxv_missing_reference_term"]);
+    assert.equal(batch.referenceCount, 7);
+    assert.ok(batch.totalUniqueReferenceEntries > 7);
+    assert.equal(batch.truncated, true);
+
+    const deliveredRefSlugs = new Set(batch.referenceEntries.map((e) => e.slug.toLowerCase()));
+    assert.equal(deliveredRefSlugs.size, batch.referenceEntries.length);
+
+    let sawOmittedRef = false;
+    for (const item of batch.results) {
+      assert.equal(item.referenceCount, item.referenceSlugs.length);
+      for (const slug of item.referenceSlugs) {
+        assert.ok(
+          deliveredRefSlugs.has(slug.toLowerCase()),
+          `Query '${item.query}' referenced omitted reference slug '${slug}'`,
+        );
+      }
+      if ((item.omittedReferenceCount ?? 0) > 0) {
+        sawOmittedRef = true;
+        assert.equal(item.hit, true);
+      }
+    }
+    assert.equal(sawOmittedRef, true);
+  });
+
+  it("degrades safely to empty referenceEntries when poe2db_reference.json.gz is absent", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ground-missing-ref-"));
+    try {
+      const poe2Root = path.resolve(import.meta.dirname, "..", "..", "..", "..");
+      fs.copyFileSync(
+        path.join(poe2Root, "assets", "data", "mechanics_facts.json"),
+        path.join(tmpDir, "mechanics_facts.json"),
+      );
+      const minimalStore = new GameDataStore({ dataDir: tmpDir });
+      const res = groundQuery("Open Weakness", { store: minimalStore, activeEnginePatch: "1.0" });
+      assert.equal(res.ok, true);
+      assert.equal(res.referenceCount, 0);
+      assert.deepEqual(res.referenceEntries, []);
+
+      const batch = groundBatchQuery(["Open Weakness", "Runemastered"], {
+        store: minimalStore,
+        activeEnginePatch: "1.0",
+      });
+      assert.equal(batch.referenceCount, 0);
+      assert.equal(batch.totalUniqueReferenceEntries, 0);
+      assert.deepEqual(batch.missedQueries, ["Open Weakness"]);
+      assert.equal(batch.hitQueryCount, 1);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

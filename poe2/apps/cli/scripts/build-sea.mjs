@@ -157,6 +157,7 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
     ...REQUIRED_SSOT_LUA_FILES.map((f) => `lua/${f}`),
     ...REQUIRED_SSOT_DATA_FILES.map((f) => `data/${f}`),
     "data/mechanics_cookbook.json.gz",
+    "data/poe2db_reference.json.gz",
     "data/craft_jackpot_whitelist.json",
     "data/CHANGELOG.md",
     ...REQUIRED_SSOT_TRADE2_META_FILES.map((f) => `trade2_meta/${f}`),

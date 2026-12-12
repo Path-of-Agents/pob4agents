@@ -12,7 +12,7 @@ import type {
   GroundBatchLookupResult,
   GroundLookupResult,
 } from "@pob4agents/importers";
-import type { HallucinationWarning } from "@pob4agents/schema";
+import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
 
 function appendGroundWarnings(lines: string[], warnings: readonly HallucinationWarning[]): void {
   for (const w of warnings) {
@@ -65,6 +65,24 @@ function appendCookbookEntriesMarkdown(
     }
     const refs = entry.sources.map((s) => `${s.type}:${s.ref}`).join("; ");
     lines.push(`  - **Sources**: ${refs}`);
+  }
+}
+
+function appendReferenceEntriesMarkdown(
+  lines: string[],
+  entries: readonly Poe2ReferenceEntry[],
+): void {
+  if (entries.length === 0) {
+    return;
+  }
+  lines.push("\n#### PoE2 1.0 Offline Reference Matches");
+  for (const entry of entries) {
+    const zhSuffix = entry.nameZh !== undefined ? ` / ${entry.nameZh}` : "";
+    const groupSuffix = entry.group !== undefined ? ` · ${entry.group}` : "";
+    lines.push(
+      `- [${entry.kind.toUpperCase()}] **${entry.name}**${zhSuffix} (\`${entry.slug}\`${groupSuffix} · \`${entry.source}\`)`,
+    );
+    lines.push(`  - ${entry.summary}`);
   }
 }
 
@@ -126,15 +144,21 @@ export function renderGroundLookupMarkdown(res: GroundLookupResult): string {
   const enginePatchSuffix =
     res.activeEnginePatch !== null ? `, enginePatch=${res.activeEnginePatch}` : "";
   const cookbookSuffix = res.cookbookCount > 0 ? `, ${res.cookbookCount} cookbook entry(ies)` : "";
+  const referenceSuffix = res.referenceCount > 0 ? `, ${res.referenceCount} ref entry(ies)` : "";
   const lines = [
-    `### PoE2 ${res.patch} Mechanics Grounding (\`${echoArg(res.query)}\`, ${res.elapsedMs.toFixed(2)} ms, ${res.count} card(s)${cookbookSuffix}${enginePatchSuffix})`,
+    `### PoE2 ${res.patch} Mechanics Grounding (\`${echoArg(res.query)}\`, ${res.elapsedMs.toFixed(2)} ms, ${res.count} card(s)${cookbookSuffix}${referenceSuffix}${enginePatchSuffix})`,
   ];
   appendGroundWarnings(lines, res.warnings);
-  if (res.cards.length === 0 && res.cookbookEntries.length === 0) {
+  if (
+    res.cards.length === 0 &&
+    res.cookbookEntries.length === 0 &&
+    res.referenceEntries.length === 0
+  ) {
     lines.push("- No verified mechanics fact card or cookbook entry matched this query.");
   }
   appendFactCardsMarkdown(lines, res.cards);
   appendCookbookEntriesMarkdown(lines, res.cookbookEntries);
+  appendReferenceEntriesMarkdown(lines, res.referenceEntries);
   return lines.join("\n");
 }
 
@@ -142,8 +166,9 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
   const enginePatchSuffix =
     res.activeEnginePatch !== null ? `, enginePatch=${res.activeEnginePatch}` : "";
   const cookbookSuffix = res.cookbookCount > 0 ? `, ${res.cookbookCount} cookbook entry(ies)` : "";
+  const referenceSuffix = res.referenceCount > 0 ? `, ${res.referenceCount} ref entry(ies)` : "";
   const lines = [
-    `### PoE2 ${res.patch} Mechanics Grounding Batch (${res.queryCount} quer${res.queryCount === 1 ? "y" : "ies"}, ${res.hitQueryCount} hit / ${res.missQueryCount} miss, ${res.elapsedMs.toFixed(2)} ms, ${res.count} card(s)${cookbookSuffix}${enginePatchSuffix})`,
+    `### PoE2 ${res.patch} Mechanics Grounding Batch (${res.queryCount} quer${res.queryCount === 1 ? "y" : "ies"}, ${res.hitQueryCount} hit / ${res.missQueryCount} miss, ${res.elapsedMs.toFixed(2)} ms, ${res.count} card(s)${cookbookSuffix}${referenceSuffix}${enginePatchSuffix})`,
     "- **Queries**:",
   ];
   for (const item of res.results) {
@@ -160,15 +185,24 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
         `${item.cookbookCount} cookbook: ${item.cookbookSlugs.map((s) => `\`${s}\``).join(", ")}`,
       );
     }
+    if (item.referenceCount > 0) {
+      parts.push(
+        `${item.referenceCount} ref: ${item.referenceSlugs.map((s) => `\`${s}\``).join(", ")}`,
+      );
+    }
     const omittedCards = item.omittedCardCount ?? 0;
     const omittedCookbook = item.omittedCookbookCount ?? 0;
-    if (omittedCards > 0 || omittedCookbook > 0) {
+    const omittedRefs = item.omittedReferenceCount ?? 0;
+    if (omittedCards > 0 || omittedCookbook > 0 || omittedRefs > 0) {
       const omittedParts: string[] = [];
       if (omittedCards > 0) {
         omittedParts.push(`${omittedCards} card(s)`);
       }
       if (omittedCookbook > 0) {
         omittedParts.push(`${omittedCookbook} cookbook`);
+      }
+      if (omittedRefs > 0) {
+        omittedParts.push(`${omittedRefs} ref`);
       }
       parts.push(`omitted by cap: ${omittedParts.join(", ")}`);
     }
@@ -181,17 +215,22 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
   }
   if (res.truncated) {
     lines.push(
-      `- **Batch Cap Notice**: showing ${res.count}/${res.totalUniqueCards} unique card(s) and ${res.cookbookCount}/${res.totalUniqueCookbookEntries} cookbook entry(ies) (limit=${res.limitPerQuery}/query); narrow queries or adjust \`--limit\`.`,
+      `- **Batch Cap Notice**: showing ${res.count}/${res.totalUniqueCards} unique card(s), ${res.cookbookCount}/${res.totalUniqueCookbookEntries} cookbook entry(ies), and ${res.referenceCount}/${res.totalUniqueReferenceEntries} ref entry(ies) (limit=${res.limitPerQuery}/query); narrow queries or adjust \`--limit\`.`,
     );
   }
   appendGroundWarnings(lines, res.warnings);
-  if (res.cards.length === 0 && res.cookbookEntries.length === 0) {
+  if (
+    res.cards.length === 0 &&
+    res.cookbookEntries.length === 0 &&
+    res.referenceEntries.length === 0
+  ) {
     lines.push(
       "- No verified mechanics fact card or cookbook entry matched any query in this batch.",
     );
   }
   appendFactCardsMarkdown(lines, res.cards);
   appendCookbookEntriesMarkdown(lines, res.cookbookEntries);
+  appendReferenceEntriesMarkdown(lines, res.referenceEntries);
   return lines.join("\n");
 }
 
