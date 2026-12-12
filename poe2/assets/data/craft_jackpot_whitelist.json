@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "patch": "0.5.5",
+  "patch": "1.0.0",
   "defaultResaleHaircut": 1.0,
   "minNetRestartCostEx": 0.05,
   "notes": "Classification-only SSOT byproduct whitelist for CraftSolver v2 (ssp_v2). Contains zero hardcoded market prices; resale assumptions must be supplied explicitly by the caller via jackpotResaleOverridesEx or a custom whitelist document, and are excluded from buy-vs-craft verdicts.",

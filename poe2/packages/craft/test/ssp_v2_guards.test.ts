@@ -162,7 +162,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     assert.equal(badFam.ok, false);
     if (!badFam.ok) assert.match(badFam.error.message, /AttackSpeed/);
 
-    // Missing patch rejected (no silent 0.5.5 default)
+    // Missing patch rejected (no silent 1.0.0 default)
     const noPatch = parseJackpotWhitelistDoc({
       schemaVersion: 2,
       entries: [],
@@ -179,7 +179,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     // Duplicate entry id rejected
     const dup = parseJackpotWhitelistDoc({
       schemaVersion: 2,
-      patch: "0.5.5",
+      patch: "1.0.0",
       entries: [
         {
           id: "dup_id",
@@ -208,7 +208,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const badSlug = parseJackpotWhitelistDoc(
       {
         schemaVersion: 2,
-        patch: "0.5.5",
+        patch: "1.0.0",
         entries: [
           {
             id: "bad_slug",
@@ -229,7 +229,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     // Non-finite minNetRestartCostEx rejected
     const badFloor = parseJackpotWhitelistDoc({
       schemaVersion: 2,
-      patch: "0.5.5",
+      patch: "1.0.0",
       minNetRestartCostEx: Number.POSITIVE_INFINITY,
       entries: [],
     });
@@ -238,7 +238,7 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     // Multi-family matchMode: "all" rejected (single-mod roll cannot satisfy 2 families simultaneously)
     const badAll = parseJackpotWhitelistDoc({
       schemaVersion: 2,
-      patch: "0.5.5",
+      patch: "1.0.0",
       entries: [
         {
           id: "multi_all",
@@ -381,13 +381,18 @@ describe("@pob4agents/craft ssp_v2 structural guards, whitelist & edge cases", (
     const engine = loadRealEngine();
     const base = engine.resolveBase("Attuned Wand");
     const mods = engine.getModTiers(base.poe2dbSlug, "normal");
-    const targetMod = mods.find(
-      (m) => m.displayTier === 2 && m.statText.includes("increased Spell Damage"),
-    );
-    assert.ok(targetMod !== undefined);
     const { resolved } = resolveGoalSet(engine, base.poe2dbSlug, 82, {
       mustHave: ["T2 Spell Damage"],
     });
+    const goalFamilyId = resolved.allTargets[0]?.familyId;
+    const targetMod = mods.find(
+      (m) =>
+        m.displayTier === 2 &&
+        (goalFamilyId !== undefined
+          ? m.familyId === goalFamilyId
+          : m.statText.includes("increased Spell Damage") && !m.statText.includes("Mana")),
+    );
+    assert.ok(targetMod !== undefined);
 
     const corrupted = createCraftingState(base, 82, { rarity: "RARE", corrupted: true });
     assert.throws(() => craftingStateToV2State(corrupted, resolved), /corrupted/i);

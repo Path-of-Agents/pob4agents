@@ -428,7 +428,7 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
       ["Greater Chaos Orb", 35],
       ["Perfect Chaos Orb", 50],
     ]);
-    assert.equal(CRAFT_VERSION_RULES.patch, "0.5.5");
+    assert.equal(CRAFT_VERSION_RULES.patch, "1.0.0");
     assert.equal(CRAFT_VERSION_RULES.rulesPatch, "1.0.0");
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted, 1);
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated, 1);

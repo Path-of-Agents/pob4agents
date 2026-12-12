@@ -177,7 +177,7 @@ describe("@pob4agents/pob2-cli craft plan-v2 / next-v2 standalone alternative", 
         customJp,
         JSON.stringify({
           schemaVersion: 1,
-          patch: "0.5.5",
+          patch: "1.0.0",
           defaultResaleHaircut: 0.8,
           minNetRestartCostEx: 0.05,
           entries: [
