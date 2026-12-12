@@ -42,7 +42,21 @@ function countCjkChars(text: string): number {
   return count;
 }
 
-const RICH_LINK_KEY_RE = /\[([A-Za-z0-9_]+)\|([^\]]+)\]/g;
+function isAsciiRichLinkKey(text: string): boolean {
+  if (text.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    const isDigit = c >= 48 && c <= 57;
+    const isUpper = c >= 65 && c <= 90;
+    const isLower = c >= 97 && c <= 122;
+    if (!isDigit && !isUpper && !isLower && c !== 95) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Compact lowercase ASCII alphanumeric key for matching WeGame `DeliriumAnoint_<PascalName>`
@@ -64,6 +78,7 @@ export function compactAsciiAlnum(text: string): string {
 /**
  * Resolve a PoE2 passive/keystone/notable English name from raw WeGame `[stringId|zhDisplay]`
  * rich links before `cleanWeGameText` discards the internal `stringId` key.
+ * Uses a single-pass linear scanner to avoid polynomial regex backtracking on malformed brackets.
  */
 export function resolvePassiveNameFromRichLinks(
   rawText: string | undefined,
@@ -72,26 +87,44 @@ export function resolvePassiveNameFromRichLinks(
   if (rawText === undefined || passivesByStringId.size === 0 || !rawText.includes("[")) {
     return null;
   }
-  RICH_LINK_KEY_RE.lastIndex = 0;
-  let m = RICH_LINK_KEY_RE.exec(rawText);
-  while (m !== null) {
-    const key = (m[1] ?? "").trim().toLowerCase();
-    if (key.length > 0) {
-      const direct = passivesByStringId.get(key);
-      if (direct !== undefined) {
-        return direct;
-      }
-      for (const prefix of ["passive_keystone_", "passive_notable_", "deliriumanoint_"] as const) {
-        if (key.startsWith(prefix)) {
-          const suffix = compactAsciiAlnum(key.slice(prefix.length));
-          const hit = passivesByStringId.get(`${prefix}${suffix}`);
-          if (hit !== undefined) {
-            return hit;
-          }
+  let cursor = 0;
+  while (cursor < rawText.length) {
+    const openIdx = rawText.indexOf("[", cursor);
+    if (openIdx === -1) {
+      break;
+    }
+    const closeIdx = rawText.indexOf("]", openIdx + 1);
+    if (closeIdx === -1) {
+      break;
+    }
+    const nextOpenIdx = rawText.indexOf("[", openIdx + 1);
+    if (nextOpenIdx !== -1 && nextOpenIdx < closeIdx) {
+      cursor = nextOpenIdx;
+      continue;
+    }
+    cursor = closeIdx + 1;
+    const pipeIdx = rawText.indexOf("|", openIdx + 1);
+    if (pipeIdx === -1 || pipeIdx >= closeIdx || pipeIdx + 1 >= closeIdx) {
+      continue;
+    }
+    const rawKey = rawText.slice(openIdx + 1, pipeIdx);
+    if (!isAsciiRichLinkKey(rawKey)) {
+      continue;
+    }
+    const key = rawKey.toLowerCase();
+    const direct = passivesByStringId.get(key);
+    if (direct !== undefined) {
+      return direct;
+    }
+    for (const prefix of ["passive_keystone_", "passive_notable_", "deliriumanoint_"] as const) {
+      if (key.startsWith(prefix)) {
+        const suffix = compactAsciiAlnum(key.slice(prefix.length));
+        const hit = passivesByStringId.get(`${prefix}${suffix}`);
+        if (hit !== undefined) {
+          return hit;
         }
       }
     }
-    m = RICH_LINK_KEY_RE.exec(rawText);
   }
   return null;
 }
