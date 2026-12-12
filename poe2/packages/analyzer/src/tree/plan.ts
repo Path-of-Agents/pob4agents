@@ -426,6 +426,11 @@ export async function buildTreePlan(
   const validatedProtect = validateProtectedNodeIds(options.protectedNodeIds, graph, allocatedIds);
   warnings.push(...validatedProtect.warnings);
 
+  const alternateStartNodeIds =
+    treeState.alternateClassStartNodes !== undefined &&
+    treeState.alternateClassStartNodes.length > 0
+      ? new Set<number>(treeState.alternateClassStartNodes)
+      : undefined;
   // Enumerate prunable branches & select maximal detour socket targets FIRST so every
   // occupied detour branch referenced by Section (d) is guaranteed retention in Section (a).
   const prunableAll = enumeratePrunableBranches({
@@ -437,6 +442,7 @@ export async function buildTreePlan(
     protectedNodeIds:
       validatedProtect.validIds.length > 0 ? new Set(validatedProtect.validIds) : undefined,
     independentRootIds: options.independentRootIds,
+    ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
     maxClusterSize,
     includeLongOccupiedSocketDetours: true,
   });
@@ -463,6 +469,7 @@ export async function buildTreePlan(
     emptySocketIds: socketOcc.allocatedEmptyIds,
     stats: baseStats,
     protectedNodeIds: collectProtectedHealthHintIds(pruneRanked.all),
+    ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
   });
   const dpsKey = pruneRanked.dpsKey;
   const baseDps = readEvalStat(baseStats, dpsKey) ?? readEvalStat(baseStats, "CombinedDPS") ?? 0;

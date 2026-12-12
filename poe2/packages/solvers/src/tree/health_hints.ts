@@ -16,6 +16,7 @@ export interface TreeHealthHintsInput {
   readonly emptySocketIds?: readonly number[] | undefined;
   readonly stats?: Readonly<Record<string, unknown>> | undefined;
   readonly protectedNodeIds?: ReadonlySet<number> | undefined;
+  readonly alternateStartNodeIds?: ReadonlySet<number> | undefined;
 }
 
 export interface TreeHealthHints {
@@ -63,6 +64,7 @@ function findSuspiciousTwigsAndBranches(
   graph: TreeGraph,
   allocatedNodes: readonly number[],
   protectedNodeIds?: ReadonlySet<number>,
+  alternateStartNodeIds?: ReadonlySet<number>,
 ): { readonly deadTwigIds: number[]; readonly longLeafBranchCount: number } {
   const allocSet = new Set<number>();
   for (const id of allocatedNodes) {
@@ -73,6 +75,15 @@ function findSuspiciousTwigsAndBranches(
   }
   if (allocSet.size <= 1) {
     return { deadTwigIds: [], longLeafBranchCount: 0 };
+  }
+
+  const effectiveSet = new Set<number>(allocSet);
+  if (alternateStartNodeIds !== undefined) {
+    for (const sid of alternateStartNodeIds) {
+      if (graph.nodes.get(sid)?.isClassStart === true) {
+        effectiveSet.add(sid);
+      }
+    }
   }
 
   const deadTwigIds: number[] = [];
@@ -95,7 +106,7 @@ function findSuspiciousTwigsAndBranches(
     ) {
       continue;
     }
-    const allocNeighbors = nd.neighbors.filter((nb) => allocSet.has(nb));
+    const allocNeighbors = nd.neighbors.filter((nb) => effectiveSet.has(nb));
     if (allocNeighbors.length !== 1) {
       continue;
     }
@@ -120,7 +131,7 @@ function findSuspiciousTwigsAndBranches(
       ) {
         break;
       }
-      const cNbs = cnd.neighbors.filter((nb) => allocSet.has(nb));
+      const cNbs = cnd.neighbors.filter((nb) => effectiveSet.has(nb));
       if (cNbs.length !== 2) {
         break;
       }
@@ -155,7 +166,12 @@ export function computeTreeHealthHints(input: TreeHealthHintsInput): TreeHealthH
   const emptySocketIds = [...new Set(input.emptySocketIds ?? [])].sort((a, b) => a - b);
   const { deadTwigIds, longLeafBranchCount } =
     input.graph !== undefined
-      ? findSuspiciousTwigsAndBranches(input.graph, input.allocatedNodes, input.protectedNodeIds)
+      ? findSuspiciousTwigsAndBranches(
+          input.graph,
+          input.allocatedNodes,
+          input.protectedNodeIds,
+          input.alternateStartNodeIds,
+        )
       : { deadTwigIds: [], longLeafBranchCount: 0 };
   const attributeDeficits = collectAttributeDeficits(input.stats);
 

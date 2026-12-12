@@ -23,7 +23,10 @@ import {
   resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
-import { resolveTreeHealthHintsLive } from "./tree/health_hints.js";
+import {
+  extractAlternateStartIdsFromTreeState,
+  resolveTreeHealthHintsLive,
+} from "./tree/health_hints.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -78,6 +81,7 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly points: Readonly<Record<string, unknown>>;
   readonly allocatedCount: number;
   readonly allocatedNodes: readonly number[];
+  readonly alternateClassStartNodes?: readonly number[] | undefined;
   readonly ascendancyNotables: readonly AllocatedTreeNotableEntry[];
   readonly keystones: readonly AllocatedTreeNotableEntry[];
   readonly overrides: Readonly<Record<string, unknown>>;
@@ -240,6 +244,9 @@ export async function inspectAllocatedTree(
         )
       : readStringOr(info, "ascendClassNameZh").trim() || undefined;
   const points = cleanPointsRecord(info.points);
+  const altStarts = extractAlternateStartIdsFromTreeState(state);
+  const alternateClassStartNodes =
+    altStarts !== undefined ? [...altStarts].sort((a, b) => a - b) : undefined;
   const treeHealthHints =
     options.includeHealthHints === false
       ? undefined
@@ -264,6 +271,7 @@ export async function inspectAllocatedTree(
       points,
       allocatedCount: allocatedNodes.length,
       allocatedNodes,
+      ...(alternateClassStartNodes !== undefined ? { alternateClassStartNodes } : {}),
       ascendancyNotables,
       keystones,
       overrides,

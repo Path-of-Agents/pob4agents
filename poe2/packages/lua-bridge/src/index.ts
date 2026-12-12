@@ -67,12 +67,13 @@ export {
   withCowSnapshot,
 } from "./snapshot/index.js";
 export {
+  type AlternateClassStartBinding,
   findDisconnectedPassiveNodes,
   loadTreeGraphFromTree,
   parseTreeGraphFromLua,
   type TreeGraphData,
 } from "./tree/graph.js";
-export { readTreeLuaNodes } from "./tree/nodes.js";
+export { parsePassiveNamesByStringIdFromLua, readTreeLuaNodes } from "./tree/nodes.js";
 export {
   detectLatestTreeVersion,
   discoverLatestTreeVersion,
@@ -83,6 +84,7 @@ export {
   loadGoldRespecPrices,
   loadJewelSlotsFromTree,
   loadJewelSocketsFromTree,
+  loadPassiveNamesByStringIdFromTree,
   loadQuestKeysFromLua,
   loadTreeGrantedSkillsFromTree,
   loadTreeNodeCatalog,

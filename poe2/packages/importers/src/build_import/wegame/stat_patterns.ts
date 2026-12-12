@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { normalizeZhPunct, ownValue } from "@pob4agents/core";
+import { ZH_STARTING_POINT_CLASSES } from "./template_conflicts.js";
 import {
   LOCAL_PREFIX_RE,
   type SplitTagsResult,
@@ -12,6 +13,18 @@ import { signVal } from "./template_tokens.js";
 export { type SplitTagsResult, splitLeadingModTags, WeGameStatTemplateIndex };
 
 const SINGLE_NUM_RE = /[+-]?\d+(?:\.\d+)?/g;
+
+const GROUND_TYPE_ZH: Readonly<Record<string, string>> = {
+  点燃: "Ignited",
+  燃烧: "Ignited",
+  感电: "Shocked",
+  冰缓: "Chilled",
+};
+
+const STARTING_POINT_CLASS_MAP: ReadonlyMap<string, string> = new Map(ZH_STARTING_POINT_CLASSES);
+const STARTING_POINT_ZH_RE = new RegExp(
+  `^可以从(${ZH_STARTING_POINT_CLASSES.map(([zh]) => zh).join("|")})的起点配置天赋(?:技能)?$`,
+);
 
 const DMG_TYPE_ZH: Readonly<Record<string, string>> = {
   物理: "Physical",
@@ -109,6 +122,8 @@ const FIXED_STAT_EXACT: Readonly<Record<string, string>> = {
   免疫流血: "You are Immune to Bleeding",
   你的速度不受减速影响: "Your speed is unaffected by Slows",
   速度不受减速影响: "Your speed is unaffected by Slows",
+  "可被元素地面效果加持的风系技能有:":
+    "Wind Skills which can be boosted by Elemental Ground Surfaces have:",
 };
 
 type StatPatternEntry = readonly [RegExp, (m: RegExpExecArray) => string | null];
@@ -241,6 +256,10 @@ const BUILTIN_PATTERNS: readonly StatPatternEntry[] = [
     new RegExp(`^全局护甲[,，、]闪避值?(?:与|和)能量护盾提高\\s*${NUM}%$`),
     (m) => `${m[1] ?? "0"}% increased Global Armour, Evasion and Energy Shield`,
   ],
+  [
+    new RegExp(`^每个镶嵌的插槽使全局护甲[,，、]闪避值?(?:与|和)能量护盾提高\\s*${NUM}%$`),
+    (m) => `${m[1] ?? "0"}% increased Global Armour, Evasion and Energy Shield per Socket filled`,
+  ],
 
   // Flat added damage (attack & weapon/rune local)
   [
@@ -324,15 +343,37 @@ const BUILTIN_PATTERNS: readonly StatPatternEntry[] = [
     (m) => `Mark Skills have ${m[1] ?? "0"}% increased Use Speed`,
   ],
   [
-    new RegExp(`^获得相当于伤害\\s*${NUM}%\\s*的额外(火焰|冰霜|冰冷|闪电|混沌|物理)伤害$`),
+    new RegExp(
+      `^获得(?:相当于|等同于)(?:伤害\\s*${NUM}%|${NUM}%\\s*伤害)的额外(火焰|冰霜|冰冷|闪电|混沌|物理)伤害$`,
+    ),
     (m) => {
-      const dt = DMG_TYPE_ZH[m[2] ?? ""];
-      return dt ? `Gain ${m[1] ?? "0"}% of Damage as Extra ${dt} Damage` : null;
+      const dt = DMG_TYPE_ZH[m[3] ?? ""];
+      const pct = m[1] ?? m[2] ?? "0";
+      return dt ? `Gain ${pct}% of Damage as Extra ${dt} Damage` : null;
     },
   ],
   [
-    new RegExp(`^获得相当于伤害\\s*${NUM}%\\s*的所有元素额外伤害$`),
-    (m) => `Gain ${m[1] ?? "0"}% of Damage as Extra Damage of all Elements`,
+    new RegExp(
+      `^获得(?:相当于|等同于)(?:伤害\\s*${NUM}%|${NUM}%\\s*伤害)的(?:所有元素额外|额外所有元素)伤害$`,
+    ),
+    (m) => `Gain ${m[1] ?? m[2] ?? "0"}% of Damage as Extra Damage of all Elements`,
+  ],
+  [
+    new RegExp(
+      `^(?:你)?在场的友军获得(?:相当于|等同于)(?:伤害\\s*${NUM}%|${NUM}%\\s*伤害)的额外(火焰|冰霜|冰冷|闪电|混沌|物理)伤害$`,
+    ),
+    (m) => {
+      const dt = DMG_TYPE_ZH[m[3] ?? ""];
+      const pct = m[1] ?? m[2] ?? "0";
+      return dt ? `Allies in your Presence Gain ${pct}% of Damage as Extra ${dt} Damage` : null;
+    },
+  ],
+  [
+    new RegExp(
+      `^(?:你)?在场的友军获得(?:相当于|等同于)(?:伤害\\s*${NUM}%|${NUM}%\\s*伤害)的(?:所有元素额外|额外所有元素)伤害$`,
+    ),
+    (m) =>
+      `Allies in your Presence Gain ${m[1] ?? m[2] ?? "0"}% of Damage as Extra Damage of all Elements`,
   ],
   [
     new RegExp(`^${NUM}%\\s*额外(火焰|冰霜|冰冷|闪电|混沌|物理)伤害$`),
@@ -400,6 +441,14 @@ const BUILTIN_PATTERNS: readonly StatPatternEntry[] = [
   [new RegExp(`^获得的充能提高\\s*${NUM}%$`), (m) => `${m[1] ?? "0"}% increased Charges gained`],
   [new RegExp(`^充能次数提高\\s*${NUM}%$`), (m) => `${m[1] ?? "0"}% increased Charges`],
   [
+    new RegExp(`^(?:能量球|充能)上限提高\\s*${NUM}%$`),
+    (m) => `${m[1] ?? "0"}% increased maximum Charges`,
+  ],
+  [
+    new RegExp(`^(?:能量球|充能)上限降低\\s*${NUM}%$`),
+    (m) => `${m[1] ?? "0"}% reduced maximum Charges`,
+  ],
+  [
     new RegExp(`^击败敌人时有\\s*${NUM}%\\s*的几率获得一个能量球$`),
     (m) => `${m[1] ?? "0"}% Chance to gain a Charge when you kill an enemy`,
   ],
@@ -456,6 +505,24 @@ const BUILTIN_PATTERNS: readonly StatPatternEntry[] = [
   [
     new RegExp(`^在场范围效果提高\\s*${NUM}%$`),
     (m) => `${m[1] ?? "0"}% increased Presence Area Of Effect`,
+  ],
+  [
+    new RegExp(`^(?:有\\s*)?${NUM}%\\s*的几率视作被(点燃|燃烧|感电|冰缓)地面加持([,，])?$`),
+    (m) => {
+      const g = ownValue(GROUND_TYPE_ZH, m[2] ?? "");
+      return g
+        ? `${m[1] ?? "0"}% chance to count as being boosted by ${g} Ground${m[3] ? "," : ""}`
+        : null;
+    },
+  ],
+  [
+    STARTING_POINT_ZH_RE,
+    (m) => {
+      const cls = STARTING_POINT_CLASS_MAP.get(m[1] ?? "");
+      return cls !== undefined
+        ? `Can Allocate Passive Skills from the ${cls}'s starting point`
+        : null;
+    },
   ],
 ];
 

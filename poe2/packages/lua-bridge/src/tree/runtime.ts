@@ -13,7 +13,7 @@ import {
   splitTopLevelLuaEntries,
 } from "@pob4agents/core";
 import { resolveGameDir } from "../paths.js";
-import { readTreeLuaNodes } from "./nodes.js";
+import { parsePassiveNamesByStringIdFromLua, readTreeLuaNodes } from "./nodes.js";
 import {
   materializeTree10Overlay,
   probeTree10OverlayAvailability,
@@ -599,4 +599,17 @@ export function loadTreeGrantedSkillsFromTree(
   }
   const entries = parseTreeGrantedSkillsFromLua(fs.readFileSync(found.filePath, "utf8"));
   return entries.length > 0 ? entries : null;
+}
+
+export function loadPassiveNamesByStringIdFromTree(
+  engineDir: string,
+  treeVersion?: string | undefined,
+  options?: FindTreeLuaOptions | undefined,
+): Map<string, string> | null {
+  const found = findTreeLua(engineDir, treeVersion, options);
+  if (found === null) {
+    return null;
+  }
+  const map = parsePassiveNamesByStringIdFromLua(fs.readFileSync(found.filePath, "utf8"));
+  return map.size > 0 ? map : null;
 }

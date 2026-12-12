@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import {
+  type AlternateClassStartBinding,
   findDisconnectedPassiveNodes,
   loadTreeGraphFromTree,
   type TreeGraphData,
@@ -19,6 +20,12 @@ const ITEMS_BLOCK_RE = /<Items\b([^>]*)>([\s\S]*?)<\/Items>/i;
 const ITEM_SET_RE = /<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/gi;
 const SLOT_TAG_RE = /<Slot\b([^>]*)\/?>/gi;
 const ITEM_TAG_RE = /<Item\b([^>]*)>([\s\S]*?)<\/Item>/gi;
+const TREE_BLOCK_RE = /<Tree\b([^>]*)>([\s\S]*?)<\/Tree>/i;
+const SPEC_BLOCK_RE = /<Spec\b([^>]*)>([\s\S]*?)<\/Spec>/gi;
+const SOCKET_TAG_RE = /<Socket\b([^>]*)\/?>/gi;
+const JEWEL_SLOT_NAME_RE = /^Jewel\s+(\d+)$/i;
+const ALTERNATE_CLASS_START_RE =
+  /\bCan Allocate Passive(?: Skills)? from the ([A-Za-z]+)'s starting point\b/i;
 
 export interface XmlBuildMeta {
   readonly className: string;
@@ -164,6 +171,96 @@ export function extractEquippedItemsFromXml(xmlText: string): readonly XmlEquipp
   return equipped;
 }
 
+/**
+ * Extract socketed `AlternateClassStart` (e.g. `Split Personality`) jewel bindings from build XML
+ * across both `<Tree><Spec><Sockets><Socket .../>` and `<Items><ItemSet><Slot name="Jewel <id>"/>`.
+ */
+export function extractAlternateClassStartsFromXml(
+  xmlText: string,
+): readonly AlternateClassStartBinding[] {
+  const itemsMatch = ITEMS_BLOCK_RE.exec(xmlText);
+  if (itemsMatch === null) {
+    return [];
+  }
+  const itemsBody = itemsMatch[2] ?? "";
+  const classByItemId = new Map<number, string>();
+  ITEM_TAG_RE.lastIndex = 0;
+  let itemMatch = ITEM_TAG_RE.exec(itemsBody);
+  while (itemMatch !== null) {
+    const idRaw = (readXmlAttr(itemMatch[1] ?? "", "id") ?? "").trim();
+    const iid = /^\d+$/.test(idRaw) ? Number.parseInt(idRaw, 10) : 0;
+    if (iid > 0) {
+      const rawText = decodeXmlEntities(itemMatch[2] ?? "");
+      const m = ALTERNATE_CLASS_START_RE.exec(rawText);
+      if (m?.[1] !== undefined) {
+        classByItemId.set(iid, m[1]);
+      }
+    }
+    itemMatch = ITEM_TAG_RE.exec(itemsBody);
+  }
+  if (classByItemId.size === 0) {
+    return [];
+  }
+
+  const bindings = new Map<number, string>();
+  const seenSocketNodes = new Set<number>();
+  const recordSocket = (nodeId: number, itemId: number): void => {
+    if (nodeId <= 0 || itemId <= 0 || bindings.has(nodeId)) {
+      return;
+    }
+    const cls = classByItemId.get(itemId);
+    if (cls !== undefined) {
+      bindings.set(nodeId, cls);
+    }
+  };
+
+  const treeMatch = TREE_BLOCK_RE.exec(xmlText);
+  if (treeMatch !== null) {
+    const activeSpecRaw = (readXmlAttr(treeMatch[1] ?? "", "activeSpec") ?? "1").trim();
+    const activeSpecIdx = /^\d+$/.test(activeSpecRaw)
+      ? Math.max(1, Number.parseInt(activeSpecRaw, 10))
+      : 1;
+    const specBodies: string[] = [];
+    SPEC_BLOCK_RE.lastIndex = 0;
+    let specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
+    while (specMatch !== null) {
+      specBodies.push(specMatch[2] ?? "");
+      specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
+    }
+    const chosenBody = specBodies[activeSpecIdx - 1] ?? specBodies[0] ?? "";
+    SOCKET_TAG_RE.lastIndex = 0;
+    let sockMatch = SOCKET_TAG_RE.exec(chosenBody);
+    while (sockMatch !== null) {
+      const attrs = sockMatch[1] ?? "";
+      const nidRaw = (readXmlAttr(attrs, "nodeId") ?? "").trim();
+      const iidRaw = (readXmlAttr(attrs, "itemId") ?? "").trim();
+      if (/^\d+$/.test(nidRaw) && /^\d+$/.test(iidRaw)) {
+        const nodeId = Number.parseInt(nidRaw, 10);
+        const itemId = Number.parseInt(iidRaw, 10);
+        if (nodeId > 0) {
+          seenSocketNodes.add(nodeId);
+        }
+        recordSocket(nodeId, itemId);
+      }
+      sockMatch = SOCKET_TAG_RE.exec(chosenBody);
+    }
+  }
+
+  for (const eq of extractEquippedItemsFromXml(xmlText)) {
+    const m = JEWEL_SLOT_NAME_RE.exec(eq.slotName);
+    if (m?.[1] !== undefined) {
+      const nodeId = Number.parseInt(m[1], 10);
+      if (!seenSocketNodes.has(nodeId)) {
+        recordSocket(nodeId, eq.itemId);
+      }
+    }
+  }
+
+  return [...bindings.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([socketNodeId, className]) => ({ socketNodeId, className }));
+}
+
 export function formatBondedNonShamanWarning(
   ascendClassName: string,
   affectedCount: number,
@@ -292,10 +389,12 @@ export function analyzeBuildXmlPostLoadWarnings(
         ? loadTreeGraphFromTree(options.engineDir, meta.treeVersion)
         : null);
     if (graph !== null) {
+      const alternateClassStarts = extractAlternateClassStartsFromXml(xmlText);
       const disc = findDisconnectedPassiveNodes(requestedNodes, graph, {
         className: meta.className,
         classId: meta.classId,
         ascendClassName: meta.ascendClassName,
+        ...(alternateClassStarts.length > 0 ? { alternateClassStarts } : {}),
       });
       disconnectedNodesDropped = disc.disconnectedNodesDropped;
       requestedNodeCount = disc.requestedNodeCount;

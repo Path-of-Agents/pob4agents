@@ -249,6 +249,7 @@ export const RUNE_CN_OVERRIDES: Readonly<Record<string, string>> = {
   克雷森的复苏符文: "Craiceann's Rune of Recovery",
   妙尔尼尔的遗产: "Legacy of Mjolner",
   雷神之锤的遗产: "Legacy of Mjolner",
+  佳华尼的暴风灵核: "Jiquani's Soul Core of Squalls",
 };
 
 export const RUNE_CN_TO_TW_BRIDGES: ReadonlyArray<readonly [string, string]> = [
@@ -397,8 +398,10 @@ export const BUNDLED_COMMON_BASES: Readonly<Record<string, string>> = {
 };
 
 export const BUNDLED_COMMON_UNIQUES: Readonly<Record<string, string>> = {
+  无根之源: "From Nothing",
   无尽之钻: "From Nothing",
   虚无: "From Nothing",
+  妄想症: "Megalomaniac",
   独创: "Ingenuity",
   信念的棱镜: "Prism of Belief",
   拉维安加之灵: "Lavianga's Spirits",

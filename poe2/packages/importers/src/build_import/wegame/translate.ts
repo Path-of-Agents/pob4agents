@@ -2,8 +2,10 @@
 import { foldHan, HAS_CJK_RE, ownValue, POE1_ZH_TO_POE2_ALIAS } from "@pob4agents/core";
 import {
   buildSortedBaseSubstringIndex,
+  compactAsciiAlnum,
   extractFromNothingKeystoneLinear,
   matchLongestBaseSubstring,
+  resolvePassiveNameFromRichLinks,
   stripPassiveWrappersLinear,
   translateCompoundPrefixedStat,
   trimTrailingColons,
@@ -100,6 +102,7 @@ export interface WeGameTranslatorCatalog {
   readonly zhToUnique?: Readonly<Record<string, string>> | undefined;
   readonly zhToInstill?: Readonly<Record<string, string>> | undefined;
   readonly zhToPassive?: Readonly<Record<string, string>> | undefined;
+  readonly passiveByStringId?: Readonly<Record<string, string>> | undefined;
   readonly zhStatsExact?: Readonly<Record<string, string>> | undefined;
   readonly zhStatTemplates?: Readonly<Record<string, string>> | undefined;
   readonly zhStatTemplateLayers?: readonly WeGameStatTemplateLayer[] | undefined;
@@ -116,6 +119,7 @@ export class WeGameTranslator {
   private readonly uniquesByZh = new Map<string, string>();
   private readonly instillsByZh = new Map<string, string>();
   private readonly passivesByZh = new Map<string, string>();
+  private readonly passivesByStringId = new Map<string, string>();
   private readonly statsExact = new Map<string, string>();
   private readonly statTemplates = new WeGameStatTemplateIndex();
   private readonly gemsByKey = new Map<string, GemCandidate[]>();
@@ -166,6 +170,17 @@ export class WeGameTranslator {
       const compactKey = normWeGameKey(zh).replace(/\s+/g, "");
       if (compactKey.length > 0 && en.trim().length > 0) {
         this.passivesByZh.set(compactKey, en.trim());
+      }
+    }
+    for (const [sid, en] of Object.entries(catalog.passiveByStringId ?? {})) {
+      const cleanSid = sid.trim().toLowerCase();
+      const cleanEn = en.trim();
+      if (cleanSid.length > 0 && cleanEn.length > 0) {
+        this.passivesByStringId.set(cleanSid, cleanEn);
+        const anointKey = `deliriumanoint_${compactAsciiAlnum(cleanEn)}`;
+        if (!this.passivesByStringId.has(anointKey)) {
+          this.passivesByStringId.set(anointKey, cleanEn);
+        }
       }
     }
     for (const [zh, en] of Object.entries(catalog.zhStatsExact ?? {})) {
@@ -378,7 +393,11 @@ export class WeGameTranslator {
     };
   }
 
-  private lookupPassiveName(rawTarget: string): string | null {
+  private lookupPassiveName(rawTarget: string, rawRichText?: string): string | null {
+    const byLink = resolvePassiveNameFromRichLinks(rawRichText, this.passivesByStringId);
+    if (byLink !== null) {
+      return byLink;
+    }
     const cleaned = stripPassiveWrappersLinear(rawTarget.trim());
     if (cleaned.length === 0) {
       return null;
@@ -390,13 +409,17 @@ export class WeGameTranslator {
     return this.instillsByZh.get(compactKey) ?? this.passivesByZh.get(compactKey) ?? null;
   }
 
-  private translateSpacedInstill(foldedKey: string): string | null {
-    if (this.instillsByZh.size === 0) {
-      return null;
-    }
+  private translateSpacedInstill(foldedKey: string, rawRichText?: string): string | null {
     const m = ALLOCATES_SPACED_RE.exec(foldedKey);
     const rawTarget = m?.[1];
     if (rawTarget === undefined) {
+      return null;
+    }
+    const byLink = resolvePassiveNameFromRichLinks(rawRichText, this.passivesByStringId);
+    if (byLink !== null) {
+      return `Allocates ${byLink}`;
+    }
+    if (this.instillsByZh.size === 0) {
       return null;
     }
     const cleaned = stripPassiveWrappersLinear(rawTarget.trim());
@@ -407,22 +430,22 @@ export class WeGameTranslator {
     return enNotable !== undefined ? `Allocates ${enNotable}` : null;
   }
 
-  private translateAllocatedPassive(foldedKey: string): string | null {
+  private translateAllocatedPassive(foldedKey: string, rawRichText?: string): string | null {
     const m = ALLOCATES_PASSIVE_RE.exec(foldedKey);
     const rawTarget = m?.[1];
     if (rawTarget === undefined) {
       return null;
     }
-    const enPassive = this.lookupPassiveName(rawTarget);
+    const enPassive = this.lookupPassiveName(rawTarget, rawRichText);
     return enPassive !== null ? `Allocates ${enPassive}` : null;
   }
 
-  private translateFromNothing(foldedKey: string): string | null {
+  private translateFromNothing(foldedKey: string, rawRichText?: string): string | null {
     const rawKeystone = extractFromNothingKeystoneLinear(foldedKey);
     if (rawKeystone === null) {
       return null;
     }
-    const enKeystone = this.lookupPassiveName(rawKeystone);
+    const enKeystone = this.lookupPassiveName(rawKeystone, rawRichText);
     if (enKeystone === null) {
       return null;
     }
@@ -486,6 +509,7 @@ export class WeGameTranslator {
     if (foldedLines.length === 2) {
       const fromNothingHit = this.translateFromNothing(
         `${foldedLines[0] ?? ""}${foldedLines[1] ?? ""}`,
+        splitLines.map((s) => s.body).join(""),
       );
       if (fromNothingHit !== null) {
         return { translated: `${sharedTags}${fromNothingHit}`, matched: true };
@@ -523,13 +547,13 @@ export class WeGameTranslator {
     if (exact !== undefined) {
       return { translated: `${tags}${exact}`, matched: true };
     }
-    const fromNothingHit = this.translateFromNothing(key);
+    const fromNothingHit = this.translateFromNothing(key, body);
     if (fromNothingHit !== null) {
       return { translated: `${tags}${fromNothingHit}`, matched: true };
     }
     // Tencent CN anoints arrive as `配置 <CN notable>` (spaced); check SSOT PoE2 instills
     // before unspaced TW `stats.json` entries so the 3 CN/TW homonyms stay accurate for both locales.
-    const spacedInstillHit = this.translateSpacedInstill(key);
+    const spacedInstillHit = this.translateSpacedInstill(key, body);
     if (spacedInstillHit !== null) {
       return { translated: `${tags}${spacedInstillHit}`, matched: true };
     }
@@ -541,7 +565,7 @@ export class WeGameTranslator {
     if (tmplHit !== null) {
       return { translated: `${tags}${tmplHit}`, matched: true };
     }
-    const allocatedHit = this.translateAllocatedPassive(key);
+    const allocatedHit = this.translateAllocatedPassive(key, body);
     if (allocatedHit !== null) {
       return { translated: `${tags}${allocatedHit}`, matched: true };
     }

@@ -84,6 +84,22 @@ export function extractEmptySocketIdsFromTreeState(
   return emptyIds;
 }
 
+export function extractAlternateStartIdsFromTreeState(
+  treeState: Readonly<Record<string, unknown>>,
+): ReadonlySet<number> | undefined {
+  const raw = treeState.alternateClassStartNodes;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return undefined;
+  }
+  const out = new Set<number>();
+  for (const id of raw) {
+    if (typeof id === "number" && Number.isFinite(id) && id > 0) {
+      out.add(Math.trunc(id));
+    }
+  }
+  return out.size > 0 ? out : undefined;
+}
+
 export interface ResolveTreeHealthHintsInput {
   readonly treeState: Readonly<Record<string, unknown>>;
   readonly allocatedNodes: readonly number[];
@@ -98,6 +114,7 @@ export interface ResolveTreeHealthHintsInput {
 
 export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): TreeHealthHints {
   const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
+  const alternateStartNodeIds = extractAlternateStartIdsFromTreeState(input.treeState);
   const graph =
     input.graphOverride ??
     loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText);
@@ -108,6 +125,7 @@ export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): Tree
     emptySocketIds,
     stats: input.stats,
     protectedNodeIds: input.protectedNodeIds,
+    ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
   });
 }
 
@@ -116,6 +134,7 @@ export async function resolveTreeHealthHintsLive(
   input: ResolveTreeHealthHintsInput,
 ): Promise<TreeHealthHints> {
   const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
+  const alternateStartNodeIds = extractAlternateStartIdsFromTreeState(input.treeState);
   let graph =
     input.graphOverride ??
     loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText);
@@ -159,6 +178,7 @@ export async function resolveTreeHealthHintsLive(
     emptySocketIds,
     stats,
     protectedNodeIds: input.protectedNodeIds,
+    ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
   });
 
   if (
@@ -207,6 +227,7 @@ export async function resolveTreeHealthHintsLive(
         emptySocketIds,
         stats: effectiveStats,
         protectedNodeIds: protectedIds,
+        ...(alternateStartNodeIds !== undefined ? { alternateStartNodeIds } : {}),
       });
     }
   } catch {

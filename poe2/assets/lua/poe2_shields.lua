@@ -22,6 +22,7 @@ local TL = load_sibling("poe2_timelost_overlap_shield")
 local TO = load_sibling("poe2_tree_1_0_overlay_shield")
 local WP = load_sibling("poe2_ward_probe")
 local CE = load_sibling("poe2_corpse_explosion_shield")
+local SP = load_sibling("poe2_split_personality_shield")
 local M = {}
 
 local state = {
@@ -70,6 +71,7 @@ local keystone_radius = KR.create()
 local time_lost_overlap = TL.create(resolve_tab_class)
 local ward_probe = WP.create(H)
 local corpse_explosion = CE.create(H)
+local split_personality = SP.create(resolve_tab_class, H)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -277,6 +279,7 @@ local function wrap_items_tab_class()
 	local orig_load = cls.Load
 	cls.Load = function(self, xml, dbFileName)
 		state.droppedItems = {}
+		split_personality.record_items_xml(self, xml)
 		local expected = {}
 		local slot_refs = collect_xml_slot_refs(xml)
 		for _, node in ipairs(type(xml) == "table" and xml or {}) do
@@ -440,6 +443,7 @@ function M.ensure_hooks()
 	keystone_radius.ensure_hooks()
 	time_lost_overlap.ensure_hooks()
 	corpse_explosion.ensure_hooks()
+	split_personality.ensure_hooks()
 	return ok1, ok2
 end
 
@@ -507,17 +511,12 @@ local DIAG_METHODS = {
 
 function M.attach_diagnostics(method, result)
 	if type(result) ~= "table" then return result end
+	split_personality.attach_diagnostics(method, result)
 	if DIAG_METHODS[method] then
-		if #state.droppedItems > 0 then
-			result.droppedItems = state.droppedItems
-		end
-		if state.mainOutputShield.triggered then
-			result.mainOutputShield = M.get_diagnostics().mainOutputShield
-		end
+		if #state.droppedItems > 0 then result.droppedItems = state.droppedItems end
+		if state.mainOutputShield.triggered then result.mainOutputShield = M.get_diagnostics().mainOutputShield end
 		local diag = M.get_diagnostics()
-		if #diag.engineWarnings > 0 then
-			result.engineWarnings = diag.engineWarnings
-		end
+		if #diag.engineWarnings > 0 then result.engineWarnings = diag.engineWarnings end
 	end
 	return result
 end

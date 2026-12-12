@@ -21,10 +21,16 @@ export interface DisconnectedTreeNodesResult {
   readonly droppedNodeIds: readonly number[];
 }
 
+export interface AlternateClassStartBinding {
+  readonly socketNodeId: number;
+  readonly className: string;
+}
+
 export interface FindDisconnectedNodesOptions {
   readonly className?: string | undefined;
   readonly classId?: number | undefined;
   readonly ascendClassName?: string | undefined;
+  readonly alternateClassStarts?: readonly AlternateClassStartBinding[] | undefined;
 }
 
 interface CachedTreeGraphEntry {
@@ -241,21 +247,55 @@ export function findDisconnectedPassiveNodes(
     }
   }
 
-  const visited = new Set<number>(seeds);
-  const queue: number[] = [...seeds];
-  let head = 0;
-  while (head < queue.length) {
-    const cur = queue[head];
-    head += 1;
-    if (cur === undefined) {
+  let activeAlts: Array<{ readonly socketNodeId: number; readonly startIds: readonly number[] }> =
+    [];
+  for (const binding of options.alternateClassStarts ?? []) {
+    if (!reqSet.has(binding.socketNodeId)) {
       continue;
     }
-    for (const next of graph.adjacency.get(cur) ?? []) {
-      if (allowed.has(next) && !visited.has(next)) {
-        visited.add(next);
-        queue.push(next);
+    const startIds = graph.classStartByName.get(binding.className.trim().toLowerCase());
+    if (startIds !== undefined && startIds.length > 0) {
+      activeAlts.push({ socketNodeId: binding.socketNodeId, startIds });
+    }
+  }
+
+  const runBfs = (startSeeds: ReadonlySet<number>): Set<number> => {
+    const visited = new Set<number>(startSeeds);
+    const queue: number[] = [...startSeeds];
+    let head = 0;
+    while (head < queue.length) {
+      const cur = queue[head];
+      head += 1;
+      if (cur === undefined) {
+        continue;
+      }
+      for (const next of graph.adjacency.get(cur) ?? []) {
+        if (allowed.has(next) && !visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
       }
     }
+    return visited;
+  };
+
+  let visited: Set<number>;
+  for (;;) {
+    const effectiveSeeds = new Set<number>(seeds);
+    for (const alt of activeAlts) {
+      for (const sid of alt.startIds) {
+        effectiveSeeds.add(sid);
+      }
+    }
+    visited = runBfs(effectiveSeeds);
+    if (activeAlts.length === 0) {
+      break;
+    }
+    const nextAlts = activeAlts.filter((alt) => visited.has(alt.socketNodeId));
+    if (nextAlts.length === activeAlts.length) {
+      break;
+    }
+    activeAlts = nextAlts;
   }
 
   const droppedNodeIds = [...reqSet].filter((id) => !visited.has(id)).sort((a, b) => a - b);
