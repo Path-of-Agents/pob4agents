@@ -21,6 +21,7 @@ local KR = load_sibling("poe2_keystone_radius_shield")
 local TL = load_sibling("poe2_timelost_overlap_shield")
 local TO = load_sibling("poe2_tree_1_0_overlay_shield")
 local WP = load_sibling("poe2_ward_probe")
+local CE = load_sibling("poe2_corpse_explosion_shield")
 local M = {}
 
 local state = {
@@ -68,6 +69,7 @@ local tree_fallback = TF.create(resolve_tab_class)
 local keystone_radius = KR.create()
 local time_lost_overlap = TL.create(resolve_tab_class)
 local ward_probe = WP.create(H)
+local corpse_explosion = CE.create(H)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -145,6 +147,16 @@ local function record_dropped_item(item_id, raw_text, slots)
 	}
 end
 
+local function ensure_safe_actor(actor)
+	if type(actor) ~= "table" then actor = {} end
+	if type(actor.output) ~= "table" then actor.output = {} end
+	if type(actor.mainSkill) ~= "table" then actor.mainSkill = {} end
+	if type(actor.mainSkill.activeEffect) ~= "table" then actor.mainSkill.activeEffect = {} end
+	if type(actor.mainSkill.activeEffect.statSet) ~= "table" then actor.mainSkill.activeEffect.statSet = {} end
+	if type(actor.mainSkill.activeEffect.statSet.skillFlags) ~= "table" then actor.mainSkill.activeEffect.statSet.skillFlags = {} end
+	return actor
+end
+
 local function ensure_safe_env_output(calcs_tab, reason)
 	state.mainOutputShield.triggered = true
 	state.mainOutputShield.triggerCount = state.mainOutputShield.triggerCount + 1
@@ -153,11 +165,14 @@ local function ensure_safe_env_output(calcs_tab, reason)
 	state.mainOutputShield.recovered = true
 	if type(calcs_tab) ~= "table" then return end
 	if type(calcs_tab.mainEnv) ~= "table" then
-		calcs_tab.mainEnv = { player = { output = {} } }
-	elseif type(calcs_tab.mainEnv.player) ~= "table" then
-		calcs_tab.mainEnv.player = { output = {} }
-	elseif type(calcs_tab.mainEnv.player.output) ~= "table" then
-		calcs_tab.mainEnv.player.output = {}
+		calcs_tab.mainEnv = {}
+	end
+	calcs_tab.mainEnv.player = ensure_safe_actor(calcs_tab.mainEnv.player)
+	if type(calcs_tab.mainEnv.minion) == "table" then
+		calcs_tab.mainEnv.minion = ensure_safe_actor(calcs_tab.mainEnv.minion)
+	end
+	if type(calcs_tab.mainEnv.itemWarnings) ~= "table" then
+		calcs_tab.mainEnv.itemWarnings = {}
 	end
 	if type(calcs_tab.mainOutput) ~= "table" then
 		calcs_tab.mainOutput = calcs_tab.mainEnv.player.output
@@ -424,6 +439,7 @@ function M.ensure_hooks()
 	tree_fallback.ensure_hooks()
 	keystone_radius.ensure_hooks()
 	time_lost_overlap.ensure_hooks()
+	corpse_explosion.ensure_hooks()
 	return ok1, ok2
 end
 
@@ -477,6 +493,7 @@ function M.get_diagnostics()
 		tree10OverlayShield = type(TO) == "table" and type(TO.get_diagnostics) == "function" and TO.get_diagnostics() or nil,
 		keystoneRadiusShield = keystone_radius.get_diagnostics(),
 		timeLostOverlapShield = time_lost_overlap.get_diagnostics(),
+		corpseExplosionShield = corpse_explosion.get_diagnostics(),
 		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
