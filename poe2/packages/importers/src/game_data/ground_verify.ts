@@ -333,7 +333,18 @@ export function createEngineDirFactProbeRunner(
       return outcome;
     }
 
-    const source = readEngineFile(assertion.target);
+    let source = readEngineFile(assertion.target);
+    let effectiveKey = assertion.key;
+    if (source === null && assertion.fallbackTargets !== undefined) {
+      for (const fallback of assertion.fallbackTargets) {
+        const fallbackSource = readEngineFile(fallback.target);
+        if (fallbackSource !== null) {
+          source = fallbackSource;
+          effectiveKey = fallback.key ?? assertion.key;
+          break;
+        }
+      }
+    }
     if (source === null) {
       return {
         assertionId: assertion.id,
@@ -347,12 +358,12 @@ export function createEngineDirFactProbeRunner(
     const dataEffectivePatch = explicitPatch ?? getNativeDataPatch();
 
     if (assertion.kind === "misc_constant") {
-      const actual = extractLuaNumericConstant(source, assertion.key);
+      const actual = extractLuaNumericConstant(source, effectiveKey);
       return evaluateFactCardAssertionValue(assertion, actual, undefined, dataEffectivePatch);
     }
 
     if (assertion.kind === "gems_field" || assertion.kind === "lua_pattern") {
-      const exists = source.includes(assertion.key);
+      const exists = source.includes(effectiveKey);
       return evaluateFactCardAssertionValue(assertion, exists, undefined, dataEffectivePatch);
     }
 

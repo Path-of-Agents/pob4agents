@@ -206,7 +206,7 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "MEDIUM",
     ["S3"],
     "Charm charge economy and base types may expand in 1.0.",
-    "Check Data/Bases/charm.lua in 1.0",
+    'Check Data/Bases/flask.lua (type = "Charm") in 1.0',
   ],
   crafting_tier_numbering_t1_is_best: [
     "MEDIUM",

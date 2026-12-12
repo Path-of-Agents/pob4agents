@@ -13,12 +13,18 @@ export type FactCardProbeKind =
 export type FactCardProbeComparator = "eq" | "gte" | "lte" | "contains" | "exists";
 export type FactCardProbeValue = string | number | boolean;
 
+export interface FactCardProbeFallbackTarget {
+  readonly target: string;
+  readonly key?: string | undefined;
+}
+
 export interface FactCardProbeAssertion {
   readonly id: string;
   readonly slug: string;
   readonly kind: FactCardProbeKind;
   readonly description: string;
   readonly target: string;
+  readonly fallbackTargets?: readonly FactCardProbeFallbackTarget[] | undefined;
   readonly key: string;
   readonly expected: FactCardProbeValue;
   readonly expectedByMajorMinor?: Readonly<Record<string, FactCardProbeValue>> | undefined;
@@ -299,8 +305,10 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
     id: "charms_base_file_present",
     slug: "charms_replace_utility_flasks",
     kind: "lua_pattern",
-    description: "Data/Bases/charm.lua exists for PoE2 Belt Charms",
+    description:
+      'Data/Bases/charm.lua (legacy) or Data/Bases/flask.lua (type = "Charm") defines PoE2 Belt Charms',
     target: "Data/Bases/charm.lua",
+    fallbackTargets: [{ target: "Data/Bases/flask.lua", key: 'type = "Charm"' }],
     key: "Charm",
     expected: true,
     comparator: "exists",
