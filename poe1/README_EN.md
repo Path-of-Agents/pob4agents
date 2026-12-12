@@ -1,4 +1,4 @@
-# pob4agents (`pob`, Path of Exile 1)
+# pob4agents (p4a, `pob`, Path of Exile 1)
 
 [简体中文](README.md) | **English**
 
