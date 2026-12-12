@@ -295,7 +295,7 @@ describe("Wave 4 CLI Polish — Live CX in craft odds/plan/next & Cookie Warning
     }
   });
 
-  it("retains valid 0.5.5 jewel option variants on cropped trade2_meta while keeping 1.0 drift fallback", async () => {
+  it("retains valid 1.0 jewel option variants on cropped trade2_meta while keeping 1.0 drift fallback", async () => {
     const known = collectKnownTrade2StatIds(
       ["explicit.stat_3642528642|4", "explicit.stat_2422708892|33369"],
       ["explicit.stat_2954116742|1546"],
@@ -416,6 +416,31 @@ describe("Wave 4 CLI Polish — Live CX in craft odds/plan/next & Cookie Warning
         driftedRow.warnings.some((w) => w.includes("[1.0-stat-drift]")),
         `Expected [1.0-stat-drift] warning on drifted base stat_id, got: ${JSON.stringify(driftedRow.warnings)}`,
       );
+
+      const intlAtt = await runJewelRadarTradeSearch(
+        ctx,
+        {
+          tradeDescriptors: [
+            {
+              jewelFamily: "Controlled Metamorphosis",
+              uniqueName: "Controlled Metamorphosis",
+              baseType: "Diamond",
+              statFilters: [{ id: "explicit.stat_3642528642|6" }],
+            },
+            {
+              jewelFamily: "Undying Hate",
+              uniqueName: "Undying Hate",
+              baseType: "Timeless Jewel",
+              statFilters: [{ id: "explicit.stat_3418580811|24" }],
+            },
+          ],
+        },
+        { realm: "intl", league: "Conquerors of Wraeclast" },
+      );
+      assert.equal(intlAtt.report.results.length, 2);
+      assert.equal(intlAtt.report.results[0]?.fellBackToUniqueNameOnly ?? false, false);
+      assert.equal(intlAtt.report.results[1]?.fellBackToUniqueNameOnly ?? false, false);
+      assert.ok((intlAtt.report.results[1]?.r01Disclosure ?? "").includes("R-01"));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

@@ -38,6 +38,19 @@ export const PSEUDO_KEEP_IDS: ReadonlySet<string> = new Set([
   "pseudo.pseudo_number_of_uses_remaining",
 ]);
 
+const SPECIAL_JEWEL_KEEP_PREFIXES: readonly string[] = [
+  "explicit.stat_3418580811|", // Timeless Jewel conquerors (Kalguur 3 + Abyssals 5)
+  "explicit.stat_3642528642|", // Controlled Metamorphosis ring sizes (1..8)
+  "explicit.stat_3891355829|", // Time-Lost radius upgrade tiers (1..3)
+  "explicit.stat_2422708892|", // From Nothing keystones
+];
+
+const MEGALOMANIAC_KEEP_PREFIX = "explicit.stat_2954116742|";
+
+const SPECIAL_JEWEL_KEEP_IDS: ReadonlySet<string> = new Set([
+  "explicit.stat_1060572482", // #% increased Effect of Small Passive Skills in Radius
+]);
+
 export const RELEVANT_STAT_RE = new RegExp(
   [
     "\\bmap\\b",
@@ -304,9 +317,15 @@ export function selectStatIdsFromIntl(intlStatsRaw: unknown): {
   keepIds: Set<string>;
   driftRemoveIds: Set<string>;
 } {
-  const keepIds = new Set<string>([...TABLET_IMPLICIT_IDS, ...PSEUDO_KEEP_IDS]);
+  const keepIds = new Set<string>([
+    ...TABLET_IMPLICIT_IDS,
+    ...PSEUDO_KEEP_IDS,
+    ...SPECIAL_JEWEL_KEEP_IDS,
+  ]);
   const driftRemoveIds = new Set<string>(["implicit.stat_2219129443"]);
   const decoyCandidates: string[] = [];
+  let hasMegalomaniacSample = false;
+  let firstMegalomaniacId: string | undefined;
 
   for (const group of getRawResultArray(intlStatsRaw)) {
     if (!isRecord(group) || typeof group.id !== "string" || !isUnknownArray(group.entries)) {
@@ -326,8 +345,18 @@ export function selectStatIdsFromIntl(intlStatsRaw: unknown): {
         continue;
       }
       if (group.id === "explicit") {
+        if (firstMegalomaniacId === undefined && id.startsWith(MEGALOMANIAC_KEEP_PREFIX)) {
+          firstMegalomaniacId = id;
+        }
+        if (SPECIAL_JEWEL_KEEP_PREFIXES.some((prefix) => id.startsWith(prefix))) {
+          keepIds.add(id);
+          continue;
+        }
         if (RELEVANT_STAT_RE.test(text)) {
           keepIds.add(id);
+          if (id.startsWith(MEGALOMANIAC_KEEP_PREFIX)) {
+            hasMegalomaniacSample = true;
+          }
           if (DRIFT_REMOVE_STAT_RE.test(text)) {
             driftRemoveIds.add(id);
           }
@@ -336,6 +365,10 @@ export function selectStatIdsFromIntl(intlStatsRaw: unknown): {
         }
       }
     }
+  }
+
+  if (!hasMegalomaniacSample && firstMegalomaniacId !== undefined) {
+    keepIds.add(firstMegalomaniacId);
   }
 
   const targetDecoys = 150;
