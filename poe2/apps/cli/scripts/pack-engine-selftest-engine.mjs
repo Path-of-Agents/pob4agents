@@ -5,6 +5,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import {
+  inspectLegacy05TreeContamination,
+  LEGACY_05_TREE_REL,
   loadEngineUpstreamConfig,
   packEngineFromCommit,
   validateUpstreamEngineRef,
@@ -12,6 +14,7 @@ import {
 import {
   parseSlimManifest,
   sha1Hex,
+  sha256Hex,
   UPSTREAM_PIN_FILENAME,
   verifyPobSha1,
 } from "./pack-engine-upstream.mjs";
@@ -209,6 +212,204 @@ export async function runCommitArchiveSelfTest(tmp, maxBytes) {
       );
       if (fs.existsSync(tinyOut)) {
         throw new Error("Self-test: oversized commit zip was not cleaned up");
+      }
+    },
+  );
+  await runLegacy05TreeContaminationSelfTest(tmp, maxBytes);
+}
+
+function buildSyntheticTreeLua({ startId, count, ascendancies, keystones }) {
+  const lines = ["return {", "	nodes={"];
+  for (let i = 0; i < count; i += 1) {
+    const id = startId + i;
+    const extra = [];
+    if (i < ascendancies.length) {
+      extra.push(`			ascendancyName="${ascendancies[i]}",`);
+    }
+    if (i < keystones.length) {
+      extra.push(`			isKeystone=true,`);
+      extra.push(`			name="${keystones[i]}",`);
+    } else {
+      extra.push(`			name="Node ${id}",`);
+    }
+    lines.push(`		[${id}]={`, ...extra, "		},");
+  }
+  lines.push("	},", "}", "");
+  return lines.join("\n");
+}
+
+async function runLegacy05TreeContaminationSelfTest(tmp, maxBytes) {
+  const clean05Text = buildSyntheticTreeLua({
+    startId: 1000,
+    count: 120,
+    ascendancies: ["Amazon", "Deadeye", "Invoker"],
+    keystones: ["Dance with Death", "Chaos Inoculation"],
+  });
+  const tree10Text = buildSyntheticTreeLua({
+    startId: 2000,
+    count: 120,
+    ascendancies: ["Assassin", "Infiltrator", "Knight", "Master at Arms"],
+    keystones: ["Arcane Archery", "Embrace the Night", "Indomitable Will"],
+  });
+  const contaminated05Text = buildSyntheticTreeLua({
+    startId: 2000,
+    count: 120,
+    ascendancies: ["Assassin", "Infiltrator", "Knight"],
+    keystones: ["Arcane Archery", "Embrace the Night"],
+  });
+
+  if (inspectLegacy05TreeContamination(clean05Text, tree10Text).contaminated) {
+    throw new Error("Self-test: clean synthetic 0_5 tree falsely flagged as contaminated");
+  }
+  const contamReport = inspectLegacy05TreeContamination(contaminated05Text, tree10Text);
+  if (!contamReport.contaminated || contamReport.reasons.length < 3) {
+    throw new Error(
+      `Self-test: expected 3 contamination signals, got ${JSON.stringify(contamReport)}`,
+    );
+  }
+
+  const cleanBuf = Buffer.from(clean05Text, "utf8");
+  const cleanSha1 = sha1Hex(cleanBuf);
+  const cleanSha256 = sha256Hex(cleanBuf);
+  const contamBuf = Buffer.from(contaminated05Text, "utf8");
+
+  const refBad = "dcfa74d121b8c4763270b2524bf000428176a774";
+  const refClean = "63297b17c6e29e346ce0db3cccc4a8b1691f0991";
+  const makeArchive = (stageName, ref, tree05Body) => {
+    const top = `PathOfBuilding-PoE2-${ref}`;
+    return buildZipFixture(path.join(tmp, stageName), path.join(tmp, `${stageName}.zip`), [
+      [
+        `${top}/manifest.xml`,
+        '<?xml version="1.0"?><PoBVersion><Version number="0.25.0"/></PoBVersion>\n',
+      ],
+      [`${top}/src/Launch.lua`, "-- launch\n"],
+      [`${top}/src/${LEGACY_05_TREE_REL}`, tree05Body],
+      [`${top}/src/TreeData/1_0/tree.lua`, tree10Text],
+      [`${top}/runtime/lua51.dll`, "MZ51"],
+      [`${top}/runtime/zlib1.dll`, "MZZL"],
+    ]);
+  };
+  const badArc = makeArchive("arc-2741-bad", refBad, contaminated05Text);
+  const cleanArc = makeArchive("arc-2741-clean", refClean, clean05Text);
+
+  let cleanFetchHits = 0;
+  let serveTampered = false;
+  let serveStillContaminated = false;
+  await withLocalServer(
+    (req, res) => {
+      if (req.url === `/zip/${refBad}`) {
+        res.writeHead(200);
+        res.end(badArc);
+        return;
+      }
+      if (req.url === `/zip/${refClean}`) {
+        res.writeHead(200);
+        res.end(cleanArc);
+        return;
+      }
+      if (req.url === "/clean-05/tree.lua") {
+        cleanFetchHits += 1;
+        res.writeHead(200);
+        if (serveStillContaminated) {
+          res.end(contamBuf);
+        } else if (serveTampered) {
+          res.end(Buffer.from("-- tampered 0_5 tree\n", "utf8"));
+        } else {
+          res.end(cleanBuf);
+        }
+        return;
+      }
+      res.writeHead(404);
+      res.end("not found");
+    },
+    async (baseUrl) => {
+      // 1. Contaminated archive auto-heals from pinned clean 0_5 tree and updates manifest.xml SHA-1.
+      const healedZip = path.join(tmp, "healed-2741.zip");
+      const healed = await packEngineFromCommit(refBad, healedZip, maxBytes, {
+        archiveBaseUrl: `${baseUrl}/zip`,
+        branch: "dev",
+        maxAttempts: 1,
+        legacy05TreeUrl: `${baseUrl}/clean-05/tree.lua`,
+        legacy05TreeExpectedSha1: cleanSha1,
+        legacy05TreeExpectedSha256: cleanSha256,
+      });
+      if (!healed.legacy05TreeRestored || cleanFetchHits !== 1) {
+        throw new Error(
+          `Self-test: expected legacy05TreeRestored=true with 1 fetch, got ${JSON.stringify(healed)} hits=${cleanFetchHits}`,
+        );
+      }
+      const verifyDir = path.join(tmp, "healed-2741-verify");
+      extractZipEntriesSafe(fs.readFileSync(healedZip), verifyDir, {});
+      const diskTree = fs.readFileSync(
+        path.join(verifyDir, "PoE2", ...LEGACY_05_TREE_REL.split("/")),
+        "utf8",
+      );
+      if (diskTree !== clean05Text) {
+        throw new Error("Self-test: healed zip did not contain clean 0_5/tree.lua bytes");
+      }
+      const parsed = parseSlimManifest(
+        fs.readFileSync(path.join(verifyDir, "PoE2", "manifest.xml"), "utf8"),
+      );
+      const entry05 = parsed.files.find((e) => e.localRel === LEGACY_05_TREE_REL);
+      if (!entry05 || entry05.sha1 !== cleanSha1) {
+        throw new Error(
+          `Self-test: healed manifest SHA-1 mismatch for 0_5/tree.lua: ${JSON.stringify(entry05)}`,
+        );
+      }
+
+      // 2. Hash mismatch on recovery payload must fail closed.
+      serveTampered = true;
+      const tamperedZip = path.join(tmp, "tampered-2741.zip");
+      await expectReject(
+        () =>
+          packEngineFromCommit(refBad, tamperedZip, maxBytes, {
+            archiveBaseUrl: `${baseUrl}/zip`,
+            branch: "dev",
+            maxAttempts: 1,
+            legacy05TreeUrl: `${baseUrl}/clean-05/tree.lua`,
+            legacy05TreeExpectedSha1: cleanSha1,
+            legacy05TreeExpectedSha256: cleanSha256,
+          }),
+        "hash mismatch",
+        "legacy 0_5 tree hash verification",
+      );
+      if (fs.existsSync(tamperedZip)) {
+        throw new Error("Self-test: tampered 0_5 tree zip should not exist");
+      }
+      serveTampered = false;
+
+      // 3. Hard post-restore assertion refuses packing even if expected hashes point to contaminated bytes.
+      serveStillContaminated = true;
+      await expectReject(
+        () =>
+          packEngineFromCommit(refBad, path.join(tmp, "still-bad-2741.zip"), maxBytes, {
+            archiveBaseUrl: `${baseUrl}/zip`,
+            branch: "dev",
+            maxAttempts: 1,
+            legacy05TreeUrl: `${baseUrl}/clean-05/tree.lua`,
+            legacy05TreeExpectedSha1: sha1Hex(contamBuf),
+            legacy05TreeExpectedSha256: sha256Hex(contamBuf),
+          }),
+        "Refusing to pack contaminated",
+        "hard contamination assertion",
+      );
+      serveStillContaminated = false;
+
+      // 4. Already-clean archive auto-retires with ZERO fallback HTTP requests.
+      const hitsBeforeClean = cleanFetchHits;
+      const cleanOut = path.join(tmp, "clean-2741.zip");
+      const cleanRes = await packEngineFromCommit(refClean, cleanOut, maxBytes, {
+        archiveBaseUrl: `${baseUrl}/zip`,
+        branch: "dev",
+        maxAttempts: 1,
+        legacy05TreeUrl: `${baseUrl}/clean-05/tree.lua`,
+        legacy05TreeExpectedSha1: cleanSha1,
+        legacy05TreeExpectedSha256: cleanSha256,
+      });
+      if (cleanRes.legacy05TreeRestored !== false || cleanFetchHits !== hitsBeforeClean) {
+        throw new Error(
+          `Self-test: clean 0_5 tree must auto-retire with 0 fetches, got restored=${cleanRes.legacy05TreeRestored} deltaHits=${cleanFetchHits - hitsBeforeClean}`,
+        );
       }
     },
   );

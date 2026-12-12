@@ -20,6 +20,7 @@ import {
   SUMS_NAME,
 } from "@pob4agents/updater";
 import { POB2_DOWNLOAD_BASE, UPSTREAM_PIN_FILENAME } from "../src/constants.js";
+import { hasIncompleteLocalSlimFiles, parsePobManifest } from "../src/engine/manifest.js";
 import { makePobToolsTestKeypair } from "./pobtools_test_keys.js";
 
 const PIN_COMMIT = "dcfa74d121b8c4763270b2524bf000428176a774";
@@ -795,6 +796,145 @@ describe("engine downgrade guard against stale upstream master", () => {
       assert.equal(envDisabled.engineDowngradeBlocked, true);
       assert.equal(envDisabled.localPobVersion, PIN_VERSION);
       assert.ok(seen.includes(POB2_MANIFEST_URL));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("replaces corrupted TreeData/0_5/tree.lua when upgrading from poe2-v0.2.0 to poe2-v0.2.1 signed bundle", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-dg-05-heal-"));
+    try {
+      const rtDir = path.join(tmp, "rt");
+      const engDir = path.join(rtDir, "engine");
+      const corrupted05 = 'return { tree = "corrupted_1_0_in_0_5" }\n';
+      const clean05 = 'return { tree = "0_5_clean_b9e4a10212" }\n';
+      const nextCommit = "63297b17c6e29e346ce0db3cccc4a8b1691f0991";
+      const nextVersion = "0.25.0+dev.63297b17c6e2";
+
+      writePinnedEngineDir(engDir, {
+        version: PIN_VERSION,
+        branch: "dev",
+        withPin: true,
+        treeVersions: [
+          { ver: "0_5", body: corrupted05 },
+          { ver: "1_0", body: TREE_1_0_BODY },
+        ],
+      });
+      fs.mkdirSync(rtDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(rtDir, "update_state.json"),
+        JSON.stringify({
+          game: "poe2",
+          state: STATE_UPDATED,
+          source: "github",
+          releaseTag: "poe2-v0.2.0",
+          localPobVersion: PIN_VERSION,
+          upstreamCommit: PIN_COMMIT,
+          latestTreeVersion: "1_0",
+          engineBundleSha256: "a".repeat(64),
+          zhPackBundleSha256: "b".repeat(64),
+        }),
+        "utf8",
+      );
+
+      const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+      const rawPub = publicKey
+        .export({ format: "der", type: "spki" })
+        .subarray(-32)
+        .toString("base64");
+      const engManifest = makeManifestXml({
+        version: nextVersion,
+        branch: "dev",
+        launchBody: "-- launch 0.2.1\n",
+        treeVersions: [
+          { ver: "0_5", body: clean05 },
+          { ver: "1_0", body: TREE_1_0_BODY },
+        ],
+      });
+      const nextPinJson = JSON.stringify({
+        schemaVersion: 1,
+        source: "pob4agents-archive",
+        upstreamRepo: "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+        upstreamRef: nextCommit,
+        upstreamBranch: "dev",
+        baseManifestVersion: "0.25.0",
+        latestTreeVersion: "1_0",
+      });
+      const engZip = buildZip([
+        { name: "PoE2/manifest.xml", content: engManifest },
+        { name: `PoE2/${UPSTREAM_PIN_FILENAME}`, content: nextPinJson },
+        { name: "PoE2/Launch.lua", content: "-- launch 0.2.1\n" },
+        { name: "PoE2/lua51.dll", content: "MZ" },
+        { name: "PoE2/zlib1.dll", content: "MZ" },
+        { name: "PoE2/TreeData/0_5/tree.lua", content: clean05 },
+        { name: "PoE2/TreeData/1_0/tree.lua", content: TREE_1_0_BODY },
+      ]);
+      const zhZip = buildZip([
+        { name: "Data/bridge/bridge.lua", content: "-- bridge 1.8.16\n" },
+        {
+          name: "Data/translations_version.json",
+          content: JSON.stringify({ dataVersion: "data-29" }),
+        },
+        {
+          name: ".pobtools_poe2_version.json",
+          content: JSON.stringify({
+            pobToolsVersion: "1.8.16",
+            pobToolsTag: "v1.8.16",
+            dataVersion: "data-29",
+          }),
+        },
+      ]);
+      const sumsText = `${sha256(engZip)}  pob2-engine.zip\n${sha256(zhZip)}  pob2-zh-pack.zip\n`;
+      const sigB64 = crypto
+        .sign(null, Buffer.from(sumsText, "utf8"), privateKey)
+        .toString("base64");
+      const nextTag = "poe2-v0.2.1";
+
+      const fetcher: HttpFetcher = async (url) => {
+        if (url === `${POB2_DOWNLOAD_BASE}/${nextTag}/${SUMS_NAME}`) {
+          return { status: 200, url, headers: {}, body: Buffer.from(sumsText, "utf8") };
+        }
+        if (url === `${POB2_DOWNLOAD_BASE}/${nextTag}/${SIG_NAME}`) {
+          return { status: 200, url, headers: {}, body: Buffer.from(sigB64, "utf8") };
+        }
+        if (url === `${POB2_DOWNLOAD_BASE}/${nextTag}/pob2-engine.zip`) {
+          return { status: 200, url, headers: {}, body: engZip };
+        }
+        if (url === `${POB2_DOWNLOAD_BASE}/${nextTag}/pob2-zh-pack.zip`) {
+          return { status: 200, url, headers: {}, body: zhZip };
+        }
+        return { status: 404, url, headers: {}, body: new Uint8Array() };
+      };
+
+      const upgraded = await checkAndApplyUpdates({
+        engineDir: engDir,
+        runtimeDir: rtDir,
+        source: "github",
+        releaseTag: nextTag,
+        platform: "win32",
+        env: {},
+        fetcher,
+        publicKeys: [rawPub],
+        probeFn: () => ({ ok: true }),
+      });
+
+      assert.equal(upgraded.state, STATE_UPDATED);
+      assert.equal(upgraded.releaseTag, nextTag);
+      assert.equal(upgraded.localPobVersion, nextVersion);
+      assert.equal(upgraded.upstreamCommit, nextCommit);
+      assert.equal(
+        fs.readFileSync(path.join(engDir, "PoE2", "TreeData", "0_5", "tree.lua"), "utf8"),
+        clean05,
+      );
+      const diskManifest = parsePobManifest(
+        fs.readFileSync(path.join(engDir, "PoE2", "manifest.xml"), "utf8"),
+        { includeWin32Runtime: true, slim: true },
+      );
+      assert.equal(diskManifest.files["TreeData/0_5/tree.lua"]?.sha1, sha1(clean05));
+      assert.equal(
+        hasIncompleteLocalSlimFiles(path.join(engDir, "PoE2"), { includeWin32Runtime: true }),
+        false,
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

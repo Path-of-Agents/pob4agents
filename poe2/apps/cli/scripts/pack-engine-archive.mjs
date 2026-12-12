@@ -13,6 +13,7 @@ import {
   parseSlimManifest,
   SLIM_WIN32_RUNTIME_DLLS,
   sha1Hex,
+  sha256Hex,
   UPSTREAM_PIN_FILENAME,
 } from "./pack-engine-upstream.mjs";
 import {
@@ -44,9 +45,33 @@ const SAFE_REF_RE = /^[A-Za-z0-9._/-]+$/;
 const SAFE_REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const HEX_SHA_RE = /^[0-9a-fA-F]{7,40}$/;
 const MAX_REF_LENGTH = 128;
+export const LEGACY_05_TREE_REL = "TreeData/0_5/tree.lua";
+export const LEGACY_05_TREE_CLEAN_COMMIT = "b9e4a10212dead152ee8e8227425c417513f821c";
+export const LEGACY_05_TREE_CLEAN_SHA1 = "68e8e942cd779eae2555402b28b146be5fd0e746";
+export const LEGACY_05_TREE_CLEAN_SHA256 =
+  "59d7176895454322b0e3f8f7616425a09f787f1eb7da8e885c6cb0063165d89a";
+
+const TREE_1_0_REL = "TreeData/1_0/tree.lua";
+const POE2_1_0_ONLY_ASCENDANCIES = ["Assassin", "Infiltrator", "Knight", "Master at Arms"];
+const POE2_1_0_ONLY_KEYSTONES = [
+  "Arcane Archery",
+  "Embrace the Night",
+  "Emergency Aid",
+  "Indomitable Will",
+  "Trarthan Ingenuity",
+  "Withering Disintegration",
+];
+const POE2_0_5_ONLY_KEYSTONE = "Dance with Death";
+const TOPOLOGY_MIN_NODES = 100;
+const TOPOLOGY_JACCARD_CONTAMINATION_THRESHOLD = 0.96;
+
 const VERSION_NUMBER_RE = /<Version\b[^>]*\bnumber\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const TREE_LUA_REL_RE = /^TreeData\/(\d+)_(\d+)(?:_([a-z0-9]+))?\/tree\.lua$/i;
 const SUFFIX_SEG_RE = /\d+|[a-z]+/g;
+const NODE_BLOCK_START_RE = /\n[ \t]*\[(\d+)\]\s*=\s*\{/g;
+const NODE_NAME_RE = /(?:\["name"\]|\bname)\s*=\s*"([^"]+)"/;
+const NODE_ASC_RE = /(?:\["ascendancyName"\]|\bascendancyName)\s*=\s*"([^"]+)"/;
+const NODE_KEYSTONE_RE = /(?:\["isKeystone"\]|\bisKeystone)\s*=\s*true\b/;
 
 function sanitizeForError(raw) {
   return String(raw ?? "")
@@ -272,6 +297,168 @@ function buildSynthesizedManifestXml(meta, entries) {
   return lines.join("\n");
 }
 
+const NODES_TABLE_START_RE = /(?:^|\n)[ \t]*(?:\["nodes"\]|nodes)\s*=\s*\{/;
+
+function extractTreeLuaSignature(treeText) {
+  const full = String(treeText ?? "").replaceAll("\r\n", "\n");
+  const nodesMatch = NODES_TABLE_START_RE.exec(full);
+  const normalized = nodesMatch ? full.slice(nodesMatch.index + nodesMatch[0].length) : full;
+  const nodeIds = new Set();
+  const ascendancies = new Set();
+  const keystones = new Set();
+
+  const starts = [];
+  NODE_BLOCK_START_RE.lastIndex = 0;
+  let m = NODE_BLOCK_START_RE.exec(normalized);
+  while (m !== null) {
+    if (m[1]) {
+      starts.push({ id: Number.parseInt(m[1], 10), pos: m.index + m[0].length });
+    }
+    m = NODE_BLOCK_START_RE.exec(normalized);
+  }
+
+  for (let i = 0; i < starts.length; i += 1) {
+    const cur = starts[i];
+    const nextPos = i + 1 < starts.length ? starts[i + 1].pos : normalized.length;
+    const block = normalized.slice(cur.pos, Math.min(nextPos, cur.pos + 4096));
+    nodeIds.add(cur.id);
+    const ascMatch = NODE_ASC_RE.exec(block);
+    if (ascMatch?.[1]) {
+      ascendancies.add(ascMatch[1]);
+    }
+    if (NODE_KEYSTONE_RE.test(block)) {
+      const nameMatch = NODE_NAME_RE.exec(block);
+      if (nameMatch?.[1]) {
+        keystones.add(nameMatch[1]);
+      }
+    }
+  }
+  return { nodeIds, ascendancies, keystones };
+}
+
+/**
+ * Structurally detect PoB2 #2741 contamination (1.0 passive tree overwriting TreeData/0_5/tree.lua)
+ * using three independent signals: 1.0-only ascendancies, 1.0-only keystones vs 0.5 baseline, and
+ * node-ID Jaccard topology overlap with TreeData/1_0/tree.lua.
+ */
+export function inspectLegacy05TreeContamination(tree05Text, tree10Text = null) {
+  const sig05 = extractTreeLuaSignature(tree05Text);
+  const reasons = [];
+
+  const found10Asc = POE2_1_0_ONLY_ASCENDANCIES.filter((name) => sig05.ascendancies.has(name));
+  if (found10Asc.length >= 2) {
+    reasons.push(`contains PoE2 1.0-only ascendancies (${found10Asc.join(", ")})`);
+  }
+
+  const found10Keystones = POE2_1_0_ONLY_KEYSTONES.filter((name) => sig05.keystones.has(name));
+  if (found10Keystones.length >= 2 && !sig05.keystones.has(POE2_0_5_ONLY_KEYSTONE)) {
+    reasons.push(
+      `contains PoE2 1.0-only keystones (${found10Keystones.join(", ")}) without 0.5 '${POE2_0_5_ONLY_KEYSTONE}'`,
+    );
+  }
+
+  let jaccardWith10 = null;
+  if (
+    typeof tree10Text === "string" &&
+    tree10Text.length > 0 &&
+    sig05.nodeIds.size >= TOPOLOGY_MIN_NODES
+  ) {
+    const sig10 = extractTreeLuaSignature(tree10Text);
+    if (sig10.nodeIds.size >= TOPOLOGY_MIN_NODES) {
+      let intersection = 0;
+      for (const id of sig05.nodeIds) {
+        if (sig10.nodeIds.has(id)) {
+          intersection += 1;
+        }
+      }
+      const union = sig05.nodeIds.size + sig10.nodeIds.size - intersection;
+      jaccardWith10 = union > 0 ? intersection / union : 0;
+      if (jaccardWith10 >= TOPOLOGY_JACCARD_CONTAMINATION_THRESHOLD) {
+        reasons.push(
+          `node-ID Jaccard overlap with ${TREE_1_0_REL} is ${jaccardWith10.toFixed(4)} (${intersection}/${union})`,
+        );
+      }
+    }
+  }
+
+  return {
+    contaminated: reasons.length > 0,
+    reasons,
+    nodeCount: sig05.nodeIds.size,
+    jaccardWith10,
+  };
+}
+
+async function healLegacy05TreeIfContaminated(stagePoe2, stagedMap, repo, options) {
+  const entry05 = stagedMap.get(LEGACY_05_TREE_REL);
+  if (!entry05) {
+    return { restored: false, reasons: [] };
+  }
+  const tree05Path = path.join(stagePoe2, ...LEGACY_05_TREE_REL.split("/"));
+  const tree10Path = path.join(stagePoe2, ...TREE_1_0_REL.split("/"));
+  const tree05Text = fs.readFileSync(tree05Path, "utf8");
+  const tree10Text = fs.existsSync(tree10Path) ? fs.readFileSync(tree10Path, "utf8") : null;
+
+  const initialCheck = inspectLegacy05TreeContamination(tree05Text, tree10Text);
+  if (!initialCheck.contaminated) {
+    return { restored: false, reasons: [] };
+  }
+
+  const cleanUrl =
+    typeof options.legacy05TreeUrl === "string" && options.legacy05TreeUrl.trim().length > 0
+      ? options.legacy05TreeUrl.trim()
+      : `https://raw.githubusercontent.com/${repo}/${LEGACY_05_TREE_CLEAN_COMMIT}/src/${LEGACY_05_TREE_REL}`;
+  const expectedSha1 = String(options.legacy05TreeExpectedSha1 ?? LEGACY_05_TREE_CLEAN_SHA1)
+    .trim()
+    .toLowerCase();
+  const expectedSha256 = String(options.legacy05TreeExpectedSha256 ?? LEGACY_05_TREE_CLEAN_SHA256)
+    .trim()
+    .toLowerCase();
+
+  const resp = await fetchBufferWithRetry(cleanUrl, {
+    timeoutMs: options.timeoutMs ?? 60_000,
+    idleTimeoutMs: options.idleTimeoutMs ?? 60_000,
+    maxAttempts: options.maxAttempts ?? 4,
+  });
+  const actualSha1 = sha1Hex(resp.body);
+  const actualSha256 = sha256Hex(resp.body);
+  if (actualSha1 !== expectedSha1 || actualSha256 !== expectedSha256) {
+    throw new Error(
+      `Clean ${LEGACY_05_TREE_REL} hash mismatch from ${sanitizeForError(cleanUrl)} (expected sha1=${expectedSha1} sha256=${expectedSha256}, got sha1=${actualSha1} sha256=${actualSha256})`,
+    );
+  }
+
+  const restoredCheck = inspectLegacy05TreeContamination(resp.body.toString("utf8"), tree10Text);
+  if (restoredCheck.contaminated) {
+    throw new Error(
+      `Refusing to pack contaminated ${LEGACY_05_TREE_REL} after restoration: ${restoredCheck.reasons.join("; ")}`,
+    );
+  }
+
+  fs.writeFileSync(tree05Path, resp.body);
+  stagedMap.set(LEGACY_05_TREE_REL, {
+    ...entry05,
+    sha1: actualSha1,
+  });
+  return { restored: true, reasons: initialCheck.reasons };
+}
+
+function assertFinalLegacy05TreeClean(stagePoe2, stagedMap) {
+  if (!stagedMap.has(LEGACY_05_TREE_REL)) {
+    return;
+  }
+  const tree05Path = path.join(stagePoe2, ...LEGACY_05_TREE_REL.split("/"));
+  const tree10Path = path.join(stagePoe2, ...TREE_1_0_REL.split("/"));
+  const tree05Text = fs.readFileSync(tree05Path, "utf8");
+  const tree10Text = fs.existsSync(tree10Path) ? fs.readFileSync(tree10Path, "utf8") : null;
+  const check = inspectLegacy05TreeContamination(tree05Text, tree10Text);
+  if (check.contaminated) {
+    throw new Error(
+      `Refusing to pack contaminated ${LEGACY_05_TREE_REL}: ${check.reasons.join("; ")}`,
+    );
+  }
+}
+
 function trimTrailingSlashes(url) {
   let end = url.length;
   while (end > 0 && url.charCodeAt(end - 1) === 47) {
@@ -331,6 +518,9 @@ export async function packEngineFromCommit(commitOrRef, outZipPath, maxBytes, op
       });
     }
 
+    const legacy05Heal = await healLegacy05TreeIfContaminated(stagePoe2, stagedMap, repo, options);
+    assertFinalLegacy05TreeClean(stagePoe2, stagedMap);
+
     const entries = [...stagedMap.values()].sort((a, b) =>
       a.engineRel < b.engineRel ? -1 : a.engineRel > b.engineRel ? 1 : 0,
     );
@@ -377,6 +567,7 @@ export async function packEngineFromCommit(commitOrRef, outZipPath, maxBytes, op
       upstreamRef: ref,
       upstreamBranch: branch,
       latestTreeVersion,
+      legacy05TreeRestored: legacy05Heal.restored,
       fileCount: entries.length + 2,
       bytes,
     };
