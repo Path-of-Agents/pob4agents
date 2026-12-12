@@ -238,6 +238,47 @@ function buildSyntheticTreeLua({ startId, count, ascendancies, keystones }) {
   return lines.join("\n");
 }
 
+function assertSyntheticLegacy05Detections(clean05Text, tree10Text, contaminated05Text) {
+  const cleanWithSiblings = [
+    "return {",
+    "\tgroups={",
+    "\t\t[1]={",
+    "\t\t\tnodes={[1]=1000},",
+    "\t\t},",
+    "\t},",
+    clean05Text.replace(/^return \{\r?\n/, "").replace(/\r?\n\}\r?\n?$/, ""),
+    "\tskillOverrides={",
+    "\t\t[19007]={",
+    '\t\t\tascendancyName="Assassin",',
+    "\t\t\tisKeystone=true,",
+    '\t\t\tname="Arcane Archery",',
+    "\t\t},",
+    "\t\t[19008]={",
+    '\t\t\tascendancyName="Infiltrator",',
+    "\t\t\tisKeystone=true,",
+    '\t\t\tname="Embrace the Night",',
+    "\t\t},",
+    "\t},",
+    "}",
+    "",
+  ].join("\r\n");
+  const siblingReport = inspectLegacy05TreeContamination(cleanWithSiblings, tree10Text);
+  if (siblingReport.contaminated || siblingReport.nodeCount !== 120) {
+    throw new Error(
+      `Self-test: nodes block scanner leaked groups/skillOverrides entries: ${JSON.stringify(siblingReport)}`,
+    );
+  }
+  if (inspectLegacy05TreeContamination(clean05Text, tree10Text).contaminated) {
+    throw new Error("Self-test: clean synthetic 0_5 tree falsely flagged as contaminated");
+  }
+  const contamReport = inspectLegacy05TreeContamination(contaminated05Text, tree10Text);
+  if (!contamReport.contaminated || contamReport.reasons.length < 3) {
+    throw new Error(
+      `Self-test: expected 3 contamination signals, got ${JSON.stringify(contamReport)}`,
+    );
+  }
+}
+
 async function runLegacy05TreeContaminationSelfTest(tmp, maxBytes) {
   const clean05Text = buildSyntheticTreeLua({
     startId: 1000,
@@ -257,16 +298,7 @@ async function runLegacy05TreeContaminationSelfTest(tmp, maxBytes) {
     ascendancies: ["Assassin", "Infiltrator", "Knight"],
     keystones: ["Arcane Archery", "Embrace the Night"],
   });
-
-  if (inspectLegacy05TreeContamination(clean05Text, tree10Text).contaminated) {
-    throw new Error("Self-test: clean synthetic 0_5 tree falsely flagged as contaminated");
-  }
-  const contamReport = inspectLegacy05TreeContamination(contaminated05Text, tree10Text);
-  if (!contamReport.contaminated || contamReport.reasons.length < 3) {
-    throw new Error(
-      `Self-test: expected 3 contamination signals, got ${JSON.stringify(contamReport)}`,
-    );
-  }
+  assertSyntheticLegacy05Detections(clean05Text, tree10Text, contaminated05Text);
 
   const cleanBuf = Buffer.from(clean05Text, "utf8");
   const cleanSha1 = sha1Hex(cleanBuf);

@@ -46,9 +46,9 @@ const SAFE_REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const HEX_SHA_RE = /^[0-9a-fA-F]{7,40}$/;
 const MAX_REF_LENGTH = 128;
 export const LEGACY_05_TREE_REL = "TreeData/0_5/tree.lua";
-export const LEGACY_05_TREE_CLEAN_COMMIT = "b9e4a10212dead152ee8e8227425c417513f821c";
-export const LEGACY_05_TREE_CLEAN_SHA1 = "68e8e942cd779eae2555402b28b146be5fd0e746";
-export const LEGACY_05_TREE_CLEAN_SHA256 =
+const LEGACY_05_TREE_CLEAN_COMMIT = "b9e4a10212dead152ee8e8227425c417513f821c";
+const LEGACY_05_TREE_CLEAN_SHA1 = "68e8e942cd779eae2555402b28b146be5fd0e746";
+const LEGACY_05_TREE_CLEAN_SHA256 =
   "59d7176895454322b0e3f8f7616425a09f787f1eb7da8e885c6cb0063165d89a";
 
 const TREE_1_0_REL = "TreeData/1_0/tree.lua";
@@ -297,12 +297,47 @@ function buildSynthesizedManifestXml(meta, entries) {
   return lines.join("\n");
 }
 
-const NODES_TABLE_START_RE = /(?:^|\n)[ \t]*(?:\["nodes"\]|nodes)\s*=\s*\{/;
+const NODES_TABLE_START_RE = /(?:^|\n)([ \t]*)(?:\["nodes"\]|nodes)\s*=\s*\{/g;
+
+function sliceTopLevelNodesBlock(fullText) {
+  NODES_TABLE_START_RE.lastIndex = 0;
+  let best = null;
+  let match = NODES_TABLE_START_RE.exec(fullText);
+  while (match !== null) {
+    const indent = match[1] ?? "";
+    if (best === null || indent.length < best.indent.length) {
+      best = { indent, bodyStart: match.index + match[0].length };
+    }
+    match = NODES_TABLE_START_RE.exec(fullText);
+  }
+  if (best === null) {
+    return fullText;
+  }
+  const after = fullText.slice(best.bodyStart);
+  const closeMarker = `\n${best.indent}}`;
+  let searchFrom = 0;
+  while (searchFrom < after.length) {
+    const idx = after.indexOf(closeMarker, searchFrom);
+    if (idx < 0) {
+      return after;
+    }
+    const afterBrace = idx + closeMarker.length;
+    const ch = after[afterBrace];
+    if (
+      ch === undefined ||
+      ch === "\n" ||
+      (ch === "," && (after[afterBrace + 1] === undefined || after[afterBrace + 1] === "\n"))
+    ) {
+      return after.slice(0, idx);
+    }
+    searchFrom = afterBrace;
+  }
+  return after;
+}
 
 function extractTreeLuaSignature(treeText) {
   const full = String(treeText ?? "").replaceAll("\r\n", "\n");
-  const nodesMatch = NODES_TABLE_START_RE.exec(full);
-  const normalized = nodesMatch ? full.slice(nodesMatch.index + nodesMatch[0].length) : full;
+  const normalized = sliceTopLevelNodesBlock(full);
   const nodeIds = new Set();
   const ascendancies = new Set();
   const keystones = new Set();

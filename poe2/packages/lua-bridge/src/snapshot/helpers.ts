@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, ownValue, POB_COLOR_CODE_RE } from "@pob4agents/core";
+import { isRecord, isUnknownArray, ownValue, POB_COLOR_CODE_RE } from "@pob4agents/core";
 import type { EngineCall } from "../bridge/methods.js";
 
 import type { SnapshotWorker } from "./types.js";
@@ -121,7 +121,7 @@ function sortValueKeysDeterministic(value: unknown, depth = 0): unknown {
   if (depth >= MAX_CANONICAL_SORT_DEPTH) {
     return value;
   }
-  if (Array.isArray(value)) {
+  if (isUnknownArray(value)) {
     return value.map((item) => sortValueKeysDeterministic(item, depth + 1));
   }
   if (!isRecord(value)) {
