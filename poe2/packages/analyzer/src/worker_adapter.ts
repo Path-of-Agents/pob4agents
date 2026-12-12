@@ -297,10 +297,12 @@ export function workerStampOptions(
   buildInfo: Readonly<Record<string, unknown>>,
 ): BuildVersionStampOptions {
   const treeVersion = buildInfo.treeVersion;
+  const tree10OverlayActive = worker.getCaps().tree10Overlay === true;
   return {
     pob2Version: resolveWorkerPobVersion(worker),
     treeVersion:
       typeof treeVersion === "string" && treeVersion.length > 0 ? treeVersion : undefined,
+    ...(tree10OverlayActive ? { tree10OverlayActive: true } : {}),
   };
 }
 

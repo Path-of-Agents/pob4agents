@@ -279,7 +279,7 @@ export class GameDataStore {
     const baseToSlug: Record<string, string> = { ...this.getEnBases() };
     const zhToBase: Record<string, string> = {};
     const zhStatTemplates: Record<string, string> = {};
-    let version = "0.5.5";
+    let version = "1.0.0";
 
     const filePath = path.join(this.dataDir, "poe2_craft_l10n.json.gz");
     if (fs.existsSync(filePath)) {

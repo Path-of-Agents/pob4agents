@@ -59,7 +59,8 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
     assert.equal(parsedSummary.defence.ColdResist, 4);
     assert.equal(parsedSummary.defence.LightningResist, -50);
     assert.equal(parsedSummary.defence.ChaosResist, 75);
-    assert.equal(summary.versionStamp.reviewStatus, "ok");
+    assert.equal(summary.versionStamp.patchMismatch, true);
+    assert.equal(summary.versionStamp.reviewStatus, "[待复核]");
 
     const diag = await diagnoseBuild(worker, { overcapTarget: 15, chaosFloor: 0 });
     const parsedDiag = DiagnoseOutputSchema.parse(diag);
@@ -140,12 +141,24 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
     assert.equal(cfg.inputs.enemyIsBoss, "Pinnacle");
 
     const stamp10 = buildVersionStamp({ pob2Version: "0.24.0", treeVersion: "1_0" });
-    assert.equal(stamp10.patchMismatch, true);
-    assert.equal(stamp10.reviewFlag, "[待复核]");
-    assert.equal(
-      stamp10.reviewReason,
-      "PoE2 1.0 passive tree active (GGG 1.0.0 overlay); 1.0 gems, items, and ~15.8% new passive ModParser lines await post-launch game data unpack (poe2-v0.2.0).",
-    );
+    assert.equal(stamp10.patchMismatch, false);
+    assert.equal(stamp10.reviewStatus, "ok");
+    assert.equal(stamp10.reviewFlag, undefined);
+    assert.equal(stamp10.reviewReason, undefined);
+
+    const stamp05 = buildVersionStamp({ pob2Version: "0.24.0", treeVersion: "0_5" });
+    assert.equal(stamp05.patchMismatch, true);
+    assert.equal(stamp05.reviewFlag, "[待复核]");
+    assert.match(stamp05.reviewReason ?? "", /0\.5.*1\.0\.0/);
+
+    const stampOverlay = buildVersionStamp({
+      pob2Version: "0.24.0",
+      treeVersion: "1_0",
+      tree10OverlayActive: true,
+    });
+    assert.equal(stampOverlay.patchMismatch, true);
+    assert.equal(stampOverlay.reviewFlag, "[待复核]");
+    assert.match(stampOverlay.reviewReason ?? "", /1\.0 passive tree overlay/);
   });
 
   it("detects #36 L2 unparsed mods, L3 dirty varCtrl:IsShown() config, 7 padding-EHP supports, quest rewards & Lineage limit-1 conflicts", () => {

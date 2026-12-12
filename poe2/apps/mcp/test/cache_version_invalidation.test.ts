@@ -89,7 +89,7 @@ describe("RuntimeCacheVersion resolution from installed engine truth sources", (
         treeVersions: ["1_0"],
       });
       assert.deepEqual(resolveRuntimeCacheVersion({ engineDir: engTreeOnly }), {
-        engineVersion: "1.0",
+        engineVersion: "1.0.0",
         treeVersion: "1_0",
       });
 

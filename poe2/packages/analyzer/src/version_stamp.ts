@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-export const TARGET_GAME_PATCH = "0.5.5" as const;
-export const TARGET_MAJOR_MINOR = "0.5" as const;
+export const TARGET_GAME_PATCH = "1.0.0" as const;
+export const TARGET_MAJOR_MINOR = "1.0" as const;
 
 const TREE_VER_RE = /^(\d+)_(\d+)/;
 
@@ -26,6 +26,8 @@ export interface BuildVersionStampOptions {
   readonly pob2Version?: string | null | undefined;
   readonly treeVersion?: string | null | undefined;
   readonly gamePatch?: string | null | undefined;
+  /** True only when a legacy 0.5.5 engine is still running with the transitional 1.0 tree overlay. */
+  readonly tree10OverlayActive?: boolean | undefined;
 }
 
 export function inferPatchFromTreeVersion(treeVersion?: string | null): string {
@@ -41,8 +43,8 @@ export function inferPatchFromTreeVersion(treeVersion?: string | null): string {
   return majorMinor;
 }
 
-const TRANSITIONAL_1_0_REVIEW_REASON =
-  "PoE2 1.0 passive tree active (GGG 1.0.0 overlay); 1.0 gems, items, and ~15.8% new passive ModParser lines await post-launch game data unpack (poe2-v0.2.0).";
+const LEGACY_OVERLAY_REVIEW_REASON =
+  "Legacy PoE2 0.5.5 engine with 1.0 passive tree overlay active; upgrade engine to PoB2 1.0 for native 1.0 gems, items, and passive ModParser lines.";
 
 export function buildVersionStamp(options: BuildVersionStampOptions = {}): VersionStamp {
   const pob2Version =
@@ -52,7 +54,7 @@ export function buildVersionStamp(options: BuildVersionStampOptions = {}): Versi
   const treeVersion =
     options.treeVersion && options.treeVersion.trim().length > 0
       ? options.treeVersion.trim()
-      : "0_5";
+      : "1_0";
   const detectedPatch =
     options.gamePatch && options.gamePatch.trim().length > 0
       ? options.gamePatch.trim()
@@ -60,12 +62,15 @@ export function buildVersionStamp(options: BuildVersionStampOptions = {}): Versi
 
   const parts = detectedPatch.split(".");
   const detectedMajorMinor = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : detectedPatch;
-  const patchMismatch = detectedMajorMinor !== TARGET_MAJOR_MINOR;
+  const overlayTransitional =
+    detectedMajorMinor === TARGET_MAJOR_MINOR && options.tree10OverlayActive === true;
+  const patchMismatch = detectedMajorMinor !== TARGET_MAJOR_MINOR || overlayTransitional;
 
   if (patchMismatch) {
-    const reviewReason =
-      detectedMajorMinor === "1.0"
-        ? TRANSITIONAL_1_0_REVIEW_REASON
+    const reviewReason = overlayTransitional
+      ? LEGACY_OVERLAY_REVIEW_REASON
+      : detectedMajorMinor === "0.5"
+        ? `Build tree/patch (${detectedPatch}) is legacy PoE2 0.5 and differs from target PoE2 ${TARGET_GAME_PATCH}; mechanics & numbers require manual re-verification.`
         : `Build tree/patch (${detectedPatch}) differs from target PoE2 ${TARGET_GAME_PATCH}; mechanics & numbers require manual re-verification.`;
     return {
       pob2Version,

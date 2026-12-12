@@ -100,7 +100,7 @@ return {
       "1_0",
     );
     assert.equal(selectLatestTreeVersion(["0_5_pre", "0_5"]), "0_5");
-    assert.equal(selectLatestTreeVersion([]), "0_5");
+    assert.equal(selectLatestTreeVersion([]), "1_0");
   });
 
   it("folds Traditional Chinese and normalizes Tencent CN / TW local mod prefixes (#34-B2)", () => {
@@ -511,7 +511,7 @@ return {
     assert.ok(tierCard !== undefined);
     assert.ok(tierCard.formulaExpr.includes("Focus +1 Spell"));
     assert.ok(tierCard.formulaExpr.includes("CasterDmgPrefix = MORE"));
-    assert.equal(tierCard.poe2LiveRule.includes("Staff up to +4"), false);
+    assert.ok(tierCard.poe2LiveRule.includes("Staves up to +4 all Spell"));
     assert.ok(tierCard.poe2LiveRule.includes("Sunsplinter"));
 
     const stunCard = allCards.find((c) => c.slug === "light_stun_vs_heavy_stun_mechanics");

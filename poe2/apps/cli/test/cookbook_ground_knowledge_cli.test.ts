@@ -147,20 +147,20 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     assert.ok(shown.stdout.includes("glacial-bolt-crystal-overlap-500ms"));
   });
 
-  it("discloses active 1.0 engine tree patch in `pob2 knowledge status` while keeping 0.5/offline output unchanged", async () => {
+  it("discloses mismatched 0.5 engine tree patch in `pob2 knowledge status` while keeping 1.0/offline output clean", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-knowledge-engine-patch-"));
     try {
       const rt = path.join(tmp, "rt");
       const cacheDir = path.join(tmp, "cache");
       fs.mkdirSync(rt, { recursive: true });
 
-      // 1. Offline / no installed engine: header stays unchanged and activeEnginePatch is omitted
+      // 1. Offline / no installed engine: header uses target patch 1.0.0 and omits activeEnginePatch
       const noEngMd = await captureCli(["knowledge", "status"], {
         env: { POB2_OFFLINE: "1" },
         runtimeDir: rt,
       });
       assert.equal(noEngMd.code, 0, noEngMd.stderr);
-      assert.equal(noEngMd.stdout.split(/\r?\n/)[0], "PoE2 Knowledge (target patch 0.5.5)");
+      assert.equal(noEngMd.stdout.split(/\r?\n/)[0], "PoE2 Knowledge (target patch 1.0.0)");
       const noEngJson = await captureCli(["knowledge", "status", "--json"], {
         env: { POB2_OFFLINE: "1" },
         runtimeDir: rt,
@@ -169,7 +169,7 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
       const noEngParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(noEngJson.stdout));
       assert.equal(noEngParsed.activeEnginePatch, undefined);
 
-      // 2. Installed 0.5 engine (same patch line as 0.5.5): header stays unchanged
+      // 2. Installed legacy 0.5 engine (differs from target 1.0.0): header discloses active engine tree 0.5
       const eng05 = path.join(tmp, "eng-0_5");
       fs.mkdirSync(path.join(eng05, "PoE2", "TreeData", "0_5"), { recursive: true });
       fs.writeFileSync(
@@ -177,21 +177,26 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
         "return { classes = {} }\n",
         "utf8",
       );
-      const samePatchMd = await captureCli(["knowledge", "status"], {
+      const legacyPatchMd = await captureCli(["knowledge", "status"], {
         env: { POB2_OFFLINE: "1", POB2_ENGINE_DIR: eng05 },
         runtimeDir: rt,
       });
-      assert.equal(samePatchMd.code, 0, samePatchMd.stderr);
-      assert.equal(samePatchMd.stdout.split(/\r?\n/)[0], "PoE2 Knowledge (target patch 0.5.5)");
-      const samePatchJson = await captureCli(["knowledge", "status", "--json"], {
+      assert.equal(legacyPatchMd.code, 0, legacyPatchMd.stderr);
+      assert.equal(
+        legacyPatchMd.stdout.split(/\r?\n/)[0],
+        "PoE2 Knowledge (target patch 1.0.0; active engine tree 0.5)",
+      );
+      const legacyPatchJson = await captureCli(["knowledge", "status", "--json"], {
         env: { POB2_OFFLINE: "1", POB2_ENGINE_DIR: eng05 },
         runtimeDir: rt,
       });
-      assert.equal(samePatchJson.code, 0, samePatchJson.stderr);
-      const samePatchParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(samePatchJson.stdout));
-      assert.equal(samePatchParsed.activeEnginePatch, undefined);
+      assert.equal(legacyPatchJson.code, 0, legacyPatchJson.stderr);
+      const legacyPatchParsed = KnowledgeStatusCookbookSchema.parse(
+        JSON.parse(legacyPatchJson.stdout),
+      );
+      assert.equal(legacyPatchParsed.activeEnginePatch, "0.5");
 
-      // 3. Installed engine with active 1.0 tree overlay: header discloses active engine tree 1.0
+      // 3. Installed engine with active 1.0 tree overlay matches target 1.0.0
       //    WITHOUT materializing or writing any overlay cache files to disk.
       const engOverlay = path.join(tmp, "eng-overlay");
       fs.mkdirSync(path.join(engOverlay, "PoE2", "Classes"), { recursive: true });
@@ -216,10 +221,7 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
         runtimeDir: rt,
       });
       assert.equal(overlayMd.code, 0, overlayMd.stderr);
-      assert.equal(
-        overlayMd.stdout.split(/\r?\n/)[0],
-        "PoE2 Knowledge (target patch 0.5.5; active engine tree 1.0)",
-      );
+      assert.equal(overlayMd.stdout.split(/\r?\n/)[0], "PoE2 Knowledge (target patch 1.0.0)");
       assert.equal(
         fs.existsSync(cacheDir),
         false,
@@ -235,9 +237,9 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
       });
       assert.equal(overlayJson.code, 0, overlayJson.stderr);
       const overlayParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(overlayJson.stdout));
-      assert.equal(overlayParsed.activeEnginePatch, "1.0");
+      assert.equal(overlayParsed.activeEnginePatch, undefined);
 
-      // 4. Real-layout engine with POB2_DISABLE_TREE_1_0_OVERLAY=1 reverts cleanly to 0.5
+      // 4. Real-layout engine with POB2_DISABLE_TREE_1_0_OVERLAY=1 reverts cleanly to 0.5 disclosure
       const disabledOverlayEnv = {
         ...overlayEnv,
         POB2_DISABLE_TREE_1_0_OVERLAY: "1",
@@ -247,16 +249,19 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
         runtimeDir: rt,
       });
       assert.equal(disabledMd.code, 0, disabledMd.stderr);
-      assert.equal(disabledMd.stdout.split(/\r?\n/)[0], "PoE2 Knowledge (target patch 0.5.5)");
+      assert.equal(
+        disabledMd.stdout.split(/\r?\n/)[0],
+        "PoE2 Knowledge (target patch 1.0.0; active engine tree 0.5)",
+      );
       const disabledJson = await captureCli(["knowledge", "status", "--json"], {
         env: disabledOverlayEnv,
         runtimeDir: rt,
       });
       assert.equal(disabledJson.code, 0, disabledJson.stderr);
       const disabledParsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(disabledJson.stdout));
-      assert.equal(disabledParsed.activeEnginePatch, undefined);
+      assert.equal(disabledParsed.activeEnginePatch, "0.5");
 
-      // 5. Native TreeData/1_0 engine discloses active engine tree 1.0
+      // 5. Native TreeData/1_0 engine matches target 1.0.0 with clean header
       const engNative10 = path.join(tmp, "eng-native-1_0");
       fs.mkdirSync(path.join(engNative10, "PoE2", "TreeData", "1_0"), { recursive: true });
       fs.writeFileSync(
@@ -270,17 +275,14 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
         runtimeDir: rt,
       });
       assert.equal(native10Md.code, 0, native10Md.stderr);
-      assert.equal(
-        native10Md.stdout.split(/\r?\n/)[0],
-        "PoE2 Knowledge (target patch 0.5.5; active engine tree 1.0)",
-      );
+      assert.equal(native10Md.stdout.split(/\r?\n/)[0], "PoE2 Knowledge (target patch 1.0.0)");
       const native10Json = await captureCli(["knowledge", "status", "--json"], {
         env: native10Env,
         runtimeDir: rt,
       });
       assert.equal(native10Json.code, 0, native10Json.stderr);
       const native10Parsed = KnowledgeStatusCookbookSchema.parse(JSON.parse(native10Json.stdout));
-      assert.equal(native10Parsed.activeEnginePatch, "1.0");
+      assert.equal(native10Parsed.activeEnginePatch, undefined);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
