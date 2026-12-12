@@ -216,6 +216,7 @@ export {
   parseColonHeaderValue,
   roundDecimals,
   stripRichLinks,
+  stripUtf8Bom,
   trimOuterChars,
   trimTrailingChars,
 } from "./text.js";

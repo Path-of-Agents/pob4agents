@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, readOptionalNumber } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  echoArg,
+  hasPrototypePollutionKey,
+  ownValue,
+  readOptionalNumber,
+} from "@pob4agents/core";
 import {
   TRADE2_LOCKED_STATUS,
   TRADE2_REALM_HOSTS,
@@ -34,10 +41,74 @@ export function assertSecurableStatusOnly(statusOption: string | undefined): voi
   }
 }
 
+const FORBIDDEN_SORT_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+function hasSortControlChar(key: string): boolean {
+  for (let i = 0; i < key.length; i += 1) {
+    const code = key.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function assertValidRawSort(rawSort: unknown): void {
+  if (!isRecord(rawSort)) {
+    throw new AppError(
+      "POE2-SCHEMA-INVARIANT",
+      "SchemaValidationError",
+      "Invalid Trade2 query 'sort': expected a plain object mapping field names to 'asc' or 'desc'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const keys = Object.getOwnPropertyNames(rawSort);
+  if (keys.length === 0) {
+    throw new AppError(
+      "POE2-SCHEMA-INVARIANT",
+      "SchemaValidationError",
+      "Invalid Trade2 query 'sort': must specify at least one sort field.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  for (const key of keys) {
+    if (
+      key.length === 0 ||
+      key.trim() !== key ||
+      hasSortControlChar(key) ||
+      FORBIDDEN_SORT_KEYS.has(key)
+    ) {
+      throw new AppError(
+        "POE2-SCHEMA-INVARIANT",
+        "SchemaValidationError",
+        `Invalid Trade2 query 'sort' key '${echoArg(key)}'.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const dir = ownValue(rawSort, key);
+    if (dir !== "asc" && dir !== "desc") {
+      throw new AppError(
+        "POE2-SCHEMA-INVARIANT",
+        "SchemaValidationError",
+        `Invalid Trade2 query 'sort' direction for '${echoArg(key)}': expected 'asc' or 'desc'.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+  }
+}
+
 /**
  * Deep-clone `body`, hard-lock `query.status = { option: "securable" }`, and validate via Zod v4.
  */
 export function lockSecurableQuery(body: unknown): Trade2QueryBody {
+  if (hasPrototypePollutionKey(body)) {
+    throw new AppError(
+      "POE2-SCHEMA-INVARIANT",
+      "SchemaValidationError",
+      "Trade2 query body contains a forbidden prototype key.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const cloned = deepCloneJson(body);
   if (!isRecord(cloned)) {
     throw new AppError(
@@ -46,6 +117,9 @@ export function lockSecurableQuery(body: unknown): Trade2QueryBody {
       "Trade2 query body must be a JSON object.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
+  }
+  if (Object.hasOwn(cloned, "sort") && cloned.sort !== undefined) {
+    assertValidRawSort(cloned.sort);
   }
   const queryObj: Record<string, unknown> = isRecord(cloned.query) ? { ...cloned.query } : {};
   queryObj.status = { option: TRADE2_LOCKED_STATUS };
@@ -61,6 +135,26 @@ export function lockSecurableQuery(body: unknown): Trade2QueryBody {
     );
   }
   return parsed.data;
+}
+
+/**
+ * Preserve a caller-supplied `sort` verbatim; default to `{ price: "asc" }` only when omitted.
+ */
+export function withDefaultTrade2Sort(body: Trade2QueryBody): Trade2QueryBody {
+  const locked = lockSecurableQuery(body);
+  if (locked.sort !== undefined) {
+    return locked;
+  }
+  return lockSecurableQuery({ ...locked, sort: { price: "asc" } });
+}
+
+/** True when `body.sort` specifies a sort other than the default `{ price: "asc" }`. */
+export function hasCustomTrade2Sort(body: Trade2QueryBody): boolean {
+  if (body.sort === undefined) {
+    return false;
+  }
+  const entries = Object.entries(body.sort);
+  return !(entries.length === 1 && entries[0]?.[0] === "price" && entries[0]?.[1] === "asc");
 }
 
 export interface ApplyTradeFiltersOptions {
@@ -212,7 +306,11 @@ export function buildTrade2Shortlink(
   let locked = lockSecurableQuery(body);
   const requested = options.format ?? "auto";
   const chosenFormat: "gzip_path" | "query_json" =
-    requested === "auto" ? (hasWeightSort(locked) ? "query_json" : "gzip_path") : requested;
+    requested === "auto"
+      ? hasWeightSort(locked) || hasCustomTrade2Sort(locked)
+        ? "query_json"
+        : "gzip_path"
+      : requested;
 
   if (chosenFormat === "gzip_path") {
     return {

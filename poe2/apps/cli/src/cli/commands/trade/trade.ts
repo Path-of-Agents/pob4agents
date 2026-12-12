@@ -29,6 +29,7 @@ import { looksLikeTabletItemText } from "../craft/item.js";
 import {
   collectRedactedTradeWarnings,
   createCliTrade2Session,
+  localizeCliTrade2Query,
   parseTrade2CurrencyFlag,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,
@@ -167,7 +168,15 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
   }
 
   const filtered = applyTradeFilters(body, { budget, currency, maxLevel });
-  const link = buildTrade2Shortlink(realm, league, filtered);
+  const localized = await localizeCliTrade2Query(
+    ctx,
+    session,
+    realm,
+    filtered,
+    parsed.strings.get("--meta-dir"),
+  );
+  warnings.push(...localized.warnings);
+  const link = buildTrade2Shortlink(realm, league, localized.query);
   const authTier = session.client.getAuthTier(realm);
 
   const payload: Record<string, unknown> = {
@@ -264,21 +273,32 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     queryRaw !== undefined
       ? lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd))
       : buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
-  const finalQuery = applyTradeFilters(baseQuery, { budget, currency, maxLevel });
+  const filteredQuery = applyTradeFilters(baseQuery, { budget, currency, maxLevel });
+  const localized = await localizeCliTrade2Query(
+    ctx,
+    session,
+    realm,
+    filteredQuery,
+    parsed.strings.get("--meta-dir"),
+  );
 
   const priceBook = await resolveCliCxPriceBook(ctx, league);
   const res = await session.client.search({
     realm,
     league,
-    queryBody: finalQuery,
+    queryBody: localized.query,
     fetchLimit,
     offline: session.offline,
     priceBook,
   });
-  const safeWarnings = collectRedactedTradeWarnings(session, res.warnings, {
-    authFallback: res.authFallback,
-    degradedReason: res.degradedReason,
-  });
+  const safeWarnings = collectRedactedTradeWarnings(
+    session,
+    [...localized.warnings, ...res.warnings],
+    {
+      authFallback: res.authFallback,
+      degradedReason: res.degradedReason,
+    },
+  );
   const payload = {
     ...res,
     cxSource: priceBook.sourceSummary,
@@ -369,18 +389,25 @@ async function handleTradePrice(ctx: CliCommandContext, args: readonly string[])
     );
   }
 
+  const localized = await localizeCliTrade2Query(
+    ctx,
+    session,
+    realm,
+    queryBody,
+    parsed.strings.get("--meta-dir"),
+  );
   const priceBook = await resolveCliCxPriceBook(ctx, league);
   const res = await priceSingleItem({
     realm,
     league,
-    queryBody,
+    queryBody: localized.query,
     currency,
     fetchLimit,
     offline: session.offline,
     priceBook,
     client: session.client,
   });
-  const safeWarnings = collectRedactedTradeWarnings(session, [], {
+  const safeWarnings = collectRedactedTradeWarnings(session, localized.warnings, {
     authFallback: res.authFallback,
     degradedReason: res.degradedReason,
     note: res.note,

@@ -7,7 +7,7 @@ import type {
   Trade2StatGroup,
 } from "@pob4agents/schema";
 import { isRecord } from "../shared/guards.js";
-import { buildTrade2Shortlink, lockSecurableQuery } from "./securable.js";
+import { buildTrade2Shortlink, lockSecurableQuery, withDefaultTrade2Sort } from "./securable.js";
 
 export const COMPLEXITY_BUDGET_AUTH = 160;
 export const COMPLEXITY_BUDGET_GUEST = 45;
@@ -211,7 +211,7 @@ function consolidateBucketInGroup(
  * Keeps `query.status.option = "securable"` hard-locked.
  */
 export function consolidatePseudoStats(body: Trade2QueryBody): ConsolidatedQueryResult {
-  const locked = lockSecurableQuery(body);
+  const locked = withDefaultTrade2Sort(lockSecurableQuery(body));
   const groups = locked.query.stats ?? [];
   if (groups.length === 0) {
     return { queryPayload: locked, consolidatedStats: [], filtersRemoved: 0 };
@@ -335,7 +335,7 @@ export function prepareDualModeQuery(
     readonly guestTopK?: number | undefined;
   },
 ): DualModePreparedQuery {
-  const locked = lockSecurableQuery(body);
+  const locked = withDefaultTrade2Sort(lockSecurableQuery(body));
   // Extract pre-consolidation weights so Guest L1 local 24-dim rerank retains full per-stat resolution.
   const localWeights: Record<string, number> = {};
   for (const grp of locked.query.stats ?? []) {
@@ -395,6 +395,14 @@ export function prepareDualModeQuery(
 
   // Guest L1: strictly ZERO weight groups and complexity <= 45!
   const nonWeightGroups = (consolidated.query.stats ?? []).filter((g) => g.type !== "weight");
+  const strippedWeightGroup = (consolidated.query.stats ?? []).length !== nonWeightGroups.length;
+  const hasStatGroupSort =
+    consolidated.sort !== undefined &&
+    Object.keys(consolidated.sort).some((key) => key.startsWith("statgroup."));
+  const guestSort =
+    consolidated.sort !== undefined && !(strippedWeightGroup && hasStatGroupSort)
+      ? consolidated.sort
+      : ({ price: "asc" } as const);
   const rankedWeights = Object.entries(consolidatedWeights).sort((a, b) => b[1] - a[1]);
   let k = Math.min(options.guestTopK ?? 6, rankedWeights.length);
 
@@ -416,7 +424,7 @@ export function prepareDualModeQuery(
         ...consolidated.query,
         stats: groups,
       },
-      sort: { price: "asc" },
+      sort: guestSort,
     });
   };
 

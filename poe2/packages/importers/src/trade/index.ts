@@ -19,6 +19,11 @@ export {
   type SlotBuildContext,
   type TradeFocusMode,
 } from "./grad_mapper.js";
+export type { LocalizedTrade2QueryResult } from "./item_localize.js";
+export {
+  type LocalizeTrade2QueryOptions,
+  localizeTrade2QueryForRealm,
+} from "./item_localize_loader.js";
 export {
   assertNoCookieCliArgs,
   createTrade2AuthProvider,
