@@ -425,11 +425,23 @@ io.stdout:flush()
     }
   });
 
-  it("boots live LuaJIT PoB2 with 1.0 overlay, validates Duelist/Shadow/warbands/radii, and preserves 0.5.5 compat", {
+  it("boots live LuaJIT PoB2 with 1.0 tree (native self-retirement or overlay), validates Duelist/Shadow/radii, and preserves 0.5.5 compat", {
     skip: !hasRealEngine,
   }, async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-1_0-smoke-"));
     const assets = locatePoe2Assets();
+    const native10 = hasNativeTree10(liveEngineDir);
+    if (native10) {
+      assert.equal(
+        materializeTree10Overlay({
+          engineDir: liveEngineDir,
+          assetsDir: assets.assetsRoot,
+          runtimeDir: path.join(tmp, "rt"),
+        }),
+        null,
+        "TS materializeTree10Overlay must return null when upstream TreeData/1_0 is native",
+      );
+    }
     const client = new BridgeClient({
       engineDir: liveEngineDir,
       runtimeDir: path.join(tmp, "rt"),
@@ -440,7 +452,17 @@ io.stdout:flush()
     try {
       const ver = await client.call("version", {});
       const caps = ownValue(ver, "caps");
-      assert.equal(isRecord(caps) && ownValue(caps, "tree10Overlay"), true);
+      assert.equal(isRecord(caps), true);
+      if (native10) {
+        assert.equal(isRecord(caps) && ownValue(caps, "tree10Overlay"), false);
+        assert.equal(isRecord(caps) && ownValue(caps, "tree10OverlayRetired"), true);
+        const diag = await client.call("get_engine_diagnostics", {});
+        const shield = ownValue(diag, "tree10OverlayShield");
+        assert.equal(isRecord(shield) && ownValue(shield, "retired"), true);
+        assert.equal(isRecord(shield) && ownValue(shield, "active"), false);
+      } else {
+        assert.equal(isRecord(caps) && ownValue(caps, "tree10Overlay"), true);
+      }
 
       const topo = await client.call("get_tree_topology", { version: "1_0" });
       assert.equal(readOptionalString(topo, "treeVersion"), "1_0");
@@ -456,14 +478,25 @@ io.stdout:flush()
         if (ownValue(n, "isKeystone") === true) keystones += 1;
         if (ownValue(n, "isAscendancyStart") === true) ascStarts += 1;
       }
-      assert.equal(notables, 1326);
-      assert.equal(keystones, 38);
-      assert.equal(ascStarts, 26);
+      if (native10) {
+        assert.ok(notables >= 1200, `Expected >=1200 notables on native 1_0 tree, got ${notables}`);
+        assert.ok(keystones >= 35, `Expected >=35 keystones on native 1_0 tree, got ${keystones}`);
+        assert.ok(ascStarts >= 26, `Expected >=26 ascStarts on native 1_0 tree, got ${ascStarts}`);
+      } else {
+        assert.equal(notables, 1326);
+        assert.equal(keystones, 38);
+        assert.equal(ascStarts, 26);
+      }
 
       const radiiRaw = ownValue(topo, "jewelRadii");
       assert.equal(isUnknownArray(radiiRaw) && radiiRaw.length >= 4, true);
       if (isUnknownArray(radiiRaw) && isRecord(radiiRaw[0])) {
-        assert.equal(ownValue(radiiRaw[0], "outer"), 700);
+        const outer = ownValue(radiiRaw[0], "outer");
+        assert.equal(
+          native10 ? outer === 1000 || outer === 700 : outer === 700,
+          true,
+          `unexpected jewelRadii[0].outer=${String(outer)}`,
+        );
       }
 
       // Duelist (Master at Arms) + warband overrides 19007/19993/20051 + Shadow (Assassin)

@@ -370,7 +370,7 @@ function buildWegameAndQuestCatalogs(
       g.gameId,
       g.grantedEffectId,
       g.variantId,
-      0,
+      g.isItemGranted === true ? 1 : 0,
       zh.cnGems[g.name] ?? "",
       foldHanLite(zh.twGems[g.name] ?? ""),
     ]);
@@ -392,7 +392,7 @@ function buildWegameAndQuestCatalogs(
     {
       schema_version: 1,
       patch: input.patch,
-      tree_version: input.tree?.treeVersion ?? "0_5",
+      tree_version: input.tree?.treeVersion ?? "1_0",
       generated_at: input.generatedAt,
       classes: input.tree?.classes ?? [],
       jewel_slots: input.tree?.jewelSlots ?? [],

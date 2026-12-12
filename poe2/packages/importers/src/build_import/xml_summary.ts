@@ -141,7 +141,7 @@ export function extractXmlImportSummaryAndStats(xml: string): XmlImportSummaryAn
       ascendClassName,
       classNameZh,
       ascendClassNameZh,
-      treeVersion: meta.treeVersion ?? "0_5",
+      treeVersion: meta.treeVersion ?? "1_0",
       mainSocketGroup,
       mainSkillLabel,
       allocatedNodesCount,

@@ -337,7 +337,7 @@ describe("schema_fingerprints.json fail-closed verification & version diff repor
     const res = runRegeneratePipeline({
       metaDir: BASE_META_DIR,
       baselineFingerprintsPath: BASELINE_FP_PATH,
-      poe2Patch: "0.5.5",
+      poe2Patch: "1.0.0",
     });
     assert.equal(res.ok, true);
     assert.equal(res.fingerprintCheck?.ok, true);

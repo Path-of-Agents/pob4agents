@@ -190,7 +190,7 @@ function evaluateRealmTranslation(
  */
 export function buildCrossRealmStatMap(
   bundles: Readonly<Record<Trade2Realm, RealmMetadataBundle>>,
-  poe2Patch = "0.5.5",
+  poe2Patch = "1.0.0",
   options: CrossRealmStatMapOptions = {},
 ): CrossRealmStatMap {
   const { index: intlMap, duplicateStatIdCount } = indexStatsById(bundles.intl.stats);

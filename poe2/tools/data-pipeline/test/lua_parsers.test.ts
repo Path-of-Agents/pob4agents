@@ -17,6 +17,7 @@ import {
   parseSpectresLua,
   parseUniquesLua,
 } from "../src/lua/parsers.js";
+import { discoverLatestTreeJson } from "../src/lua/parsers_extended.js";
 import { extractPob2LuaDataDir, runRegeneratePipeline } from "../src/regenerate.js";
 import { SchemaValidationError } from "../src/schemas.js";
 import { isRecord, isUnknownArray } from "../src/types.js";
@@ -483,6 +484,82 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
     assert.deepEqual(mixedSpectres[0]?.areas, ["Citadel of the Sun (Act 6)"]);
   });
 
+  it("parses 1.0 Metadata-keyed Bases/*.lua and nested bonded ModRunes.lua schemas", () => {
+    const bases10 = parseBasesLua(`
+      return function(itemBases)
+        itemBases["Metadata/Items/Flasks/FourCharm1"] = {
+          name = "Thawing Charm",
+          type = "Charm",
+          tags = { default = true, flask = true },
+        }
+        itemBases["Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1"] = {
+          name = "Basket Trap",
+          type = "TrapTool",
+          tags = { default = true, trap = true },
+        }
+        itemBases["Metadata/Items/Armours/Focii/FourFocus1"] = {
+          name = "Twig Focus",
+          type = "Focus",
+          tags = { default = true, focus = true },
+        }
+        itemBases["Metadata/Items/Armours/Shields/FourBuckler1"] = {
+          name = "Aegis Buckler",
+          type = "Shield",
+          subType = "Evasion",
+          tags = { default = true, shield = true, buckler = true },
+        }
+        itemBases["Metadata/Items/Jewels/JewelRadiusInt"] = {
+          name = "Time-Lost Sapphire",
+          type = "Jewel",
+          subType = "Radius",
+          tags = { default = true, jewel = true },
+        }
+        itemBases["Metadata/Items/Armours/BodyArmours/DupHidden"] = {
+          name = "Runeforged Fur Plate",
+          type = "Body Armour",
+          subType = "Armour",
+          hidden = true,
+          tags = { default = true, str_armour = true },
+        }
+        itemBases["Metadata/Items/Armours/BodyArmours/DupVisible"] = {
+          name = "Runeforged Fur Plate",
+          type = "Body Armour",
+          subType = "Armour",
+          tags = { default = true, str_armour = true },
+        }
+      end
+    `);
+    const slugByName = new Map(bases10.map((b) => [b.name, b.baseSlug]));
+    assert.equal(bases10.length, 6);
+    assert.equal(slugByName.get("Thawing Charm"), "Charms");
+    assert.equal(slugByName.get("Basket Trap"), "Traps");
+    assert.equal(slugByName.get("Twig Focus"), "Foci");
+    assert.equal(slugByName.get("Aegis Buckler"), "Bucklers");
+    assert.equal(slugByName.get("Time-Lost Sapphire"), "Time-Lost_Sapphire");
+    assert.equal(slugByName.get("Runeforged Fur Plate"), "Body_Armours_str");
+
+    const runes10 = parseModRunesLua(`
+      return {
+        ["Fox Idol"] = {
+          ["body armour"] = {
+            type = "Idol",
+            "Other Idols socketed in this item gain the benefits of their Bonded modifiers",
+            bonded = {
+              "+5% to Quality of all Skills",
+              statOrder = { 1140 },
+            },
+            levelReq = 50,
+          },
+        },
+      }
+    `);
+    assert.equal(runes10.length, 1);
+    assert.equal(runes10[0]?.name, "Fox Idol");
+    assert.equal(runes10[0]?.kind, "Idol");
+    assert.equal(runes10[0]?.reqLevel, 50);
+    assert.deepEqual(runes10[0]?.bondedSlots?.["body armour"], ["+5% to Quality of all Skills"]);
+  });
+
   it("extracts a full PoB2 Data/ directory and emits gzipped pipeline bundle in tmpdir", () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pipeline-lua-"));
     try {
@@ -535,6 +612,41 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
       assert.ok(
         isUnknownArray(unpacked.luaData.spectres) && unpacked.luaData.spectres.length === 2,
       );
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps discoverLatestTreeJson treeVersion aligned with the opened tree.json directory", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-json-ver-"));
+    try {
+      const td05 = path.join(tmpRoot, "TreeData", "0_5");
+      const td10 = path.join(tmpRoot, "TreeData", "1_0");
+      fs.mkdirSync(td05, { recursive: true });
+      fs.mkdirSync(td10, { recursive: true });
+      const json05 = path.join(td05, "tree.json");
+      fs.writeFileSync(json05, '{"classes":[],"nodes":{}}', "utf8");
+      // 1_0 has only tree.lua (no tree.json): must NOT mislabel 0_5/tree.json as 1_0.
+      fs.writeFileSync(path.join(td10, "tree.lua"), "return { classes = {} }\n", "utf8");
+
+      const only05 = discoverLatestTreeJson(tmpRoot);
+      assert.deepEqual(only05, { treeVersion: "0_5", treeJsonPath: json05 });
+
+      // Once 1_0/tree.json exists, discoverLatestTreeJson advances to 1_0.
+      const json10 = path.join(td10, "tree.json");
+      fs.writeFileSync(json10, '{"classes":[],"nodes":{}}', "utf8");
+      const with10 = discoverLatestTreeJson(tmpRoot);
+      assert.deepEqual(with10, { treeVersion: "1_0", treeJsonPath: json10 });
+
+      // Suffixed tree version directories (e.g. 1_0_hotfix1) are recognized consistently with TREE_DATA_LUA_RE.
+      const td10Hotfix = path.join(tmpRoot, "TreeData", "1_0_hotfix1");
+      fs.mkdirSync(td10Hotfix, { recursive: true });
+      const json10Hotfix = path.join(td10Hotfix, "tree.json");
+      fs.writeFileSync(json10Hotfix, '{"classes":[],"nodes":{}}', "utf8");
+      assert.deepEqual(discoverLatestTreeJson(tmpRoot), {
+        treeVersion: "1_0_hotfix1",
+        treeJsonPath: json10Hotfix,
+      });
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

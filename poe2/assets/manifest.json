@@ -43,8 +43,8 @@
     },
     {
       "file": "lua/deep_audit_probe.lua",
-      "bytes": 22140,
-      "sha256": "df7676e4b7db1139d06d4999aec8fc5c7e99752a43e0b45eb677d044ae5966d0"
+      "bytes": 23328,
+      "sha256": "c3924b80f421d4bfbe2d3bed9f2f53b0309dd44a857d067a46e10f51ccf472ab"
     },
     {
       "file": "lua/dehydration_and_fixup.lua",
@@ -63,13 +63,13 @@
     },
     {
       "file": "lua/fast_calc_cow.lua",
-      "bytes": 17546,
-      "sha256": "19fb76e8c810aaf4f4f1a4c73e9e57adb8f4892b627a1a1bb79420da140bb800"
+      "bytes": 18324,
+      "sha256": "afab9368fc7fc34e177abd8e53c99c12dc8d2d18daba58ea40b1647fb1232b3d"
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 21818,
-      "sha256": "10073bee6d6ae5386bbe5401bf2d70f517f88ff3a3f7fcf45238cfebadf6fd12"
+      "bytes": 21849,
+      "sha256": "601caa0098eae009bef67d75920fd4f40c039e24cf03121cfbddc9a6789f1df6"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -88,8 +88,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 19998,
-      "sha256": "6e5ba245b3654a7f2c58757ff93a8b84d0696566cb026a1b75b5e8e6d63529cb"
+      "bytes": 20004,
+      "sha256": "012af9b236b6f7494f2e1a6eeadbf851636d3f74c03aca4441a22ff3741c2915"
     },
     {
       "file": "lua/poe2_timelost_overlap_shield.lua",
@@ -113,8 +113,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 19444,
-      "sha256": "0491e892692a141db6b5f6672054d63e94181c6cdf09331a0df01779c6eb9adb"
+      "bytes": 20921,
+      "sha256": "5f18fd6d7baa77057234c37a1dc73d6452dca69e351c6b856964fb55a7e2a7e6"
     },
     {
       "file": "lua/trade_kernel.lua",
@@ -169,7 +169,7 @@
     {
       "file": "data/craft_jackpot_whitelist.json",
       "bytes": 4090,
-      "sha256": "eae49a0ec9102f9210444c69ee1561333ff7337117ee981516185cd917cdea19"
+      "sha256": "b08de01cfb486d3d53234f872d75daefae822fe868e476bd4fec4957eae9dd10"
     },
     {
       "file": "data/han_fold.json",
@@ -183,13 +183,13 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 103939,
-      "sha256": "90dfa817fb661219ece9802f0ecc9bc4231ab4541754afa526416274e5a81f7b"
+      "bytes": 103924,
+      "sha256": "61d386ef467b408926936efb22f3b5fb420c60dbb23eff3d19479e5a7e5db695"
     },
     {
       "file": "data/modsview_weights.json.gz",
-      "bytes": 539860,
-      "sha256": "bc319f588f0c12d0693dd00dee26f52780d4fd1ea2887c7b064e7806643f1ffe"
+      "bytes": 637602,
+      "sha256": "6c54e896ad77120bf0f9f2198c8eaf87da0e307c8c80a6817f35d2cbea099789"
     },
     {
       "file": "data/patch_notes_1_0_0_facts.json",
@@ -198,18 +198,18 @@
     },
     {
       "file": "data/poe2_craft_l10n.json.gz",
-      "bytes": 89327,
-      "sha256": "ee014a8c80c607dca7af2ca2e3edca752fed5f86d9b1fbce88134213f2ec1e8a"
+      "bytes": 88928,
+      "sha256": "07362660aa356568cef638b5d6ce4a101ccf346c736cedc35141831b6ad04acb"
     },
     {
       "file": "data/poe2_en_bases.json.gz",
-      "bytes": 9986,
-      "sha256": "fcd72007b13b912aadc7ec7c54be16814001729021bd77faa9c935fc8741b8c3"
+      "bytes": 10613,
+      "sha256": "af85a484ee7b49fd312d4f8d633016b1372c486cee4cd1c45e4b92a44434a26a"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 62608,
-      "sha256": "36b91270265b5ef31f47762e5254d3af9126d836f4b270e204b8e2b4f718c8d3"
+      "bytes": 68585,
+      "sha256": "b7b96fcb579702ccd45de705fb5eae8e566951f0db34978eeb497bb0b387176c"
     },
     {
       "file": "data/tree_1_0.lua.gz",
@@ -218,13 +218,13 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 70431,
-      "sha256": "3520576cabb02a780adc0a311e36dc69d2ca0e5a41b6397fd1bc31d38ddd9396"
+      "bytes": 70430,
+      "sha256": "e27ae07f527de1112246df207427b76cafbb2c62ad54254c7d2360e3028f4765"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 49663,
-      "sha256": "09c6128ca1f888cca73c9280b659cd7a46e5747520cddea73cdbe4be40e5040d"
+      "bytes": 57394,
+      "sha256": "68f6ddb4ed6c7ceab4c566073b99de6b0ac85f1a6aa0577d9f4ac4e8db6cc3eb"
     },
     {
       "file": "data/weights_overrides.json",

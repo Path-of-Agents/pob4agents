@@ -213,7 +213,7 @@ export function compareTreeVersions(a: string, b: string): number {
 
 export function selectLatestTreeVersion(
   availableVersions: readonly string[],
-  defaultVersion = "0_5",
+  defaultVersion = "1_0",
 ): string {
   let best: string | null = null;
   for (const raw of availableVersions) {

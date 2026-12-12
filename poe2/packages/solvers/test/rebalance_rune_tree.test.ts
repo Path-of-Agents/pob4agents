@@ -426,7 +426,10 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     // Bidirectional 1.0 rename alias: Rune of Acrobatics <-> Rune of Liberation
     const libLookup = lookupRune(catalog, "Rune of Liberation");
     assert.notEqual(libLookup, null);
-    assert.equal(libLookup?.name, "Rune of Acrobatics");
+    assert.equal(libLookup?.name, "Rune of Liberation");
+    const acroLookup = lookupRune(catalog, "Rune of Acrobatics");
+    assert.notEqual(acroLookup, null);
+    assert.equal(acroLookup?.name, "Rune of Liberation");
     const appliedLib = applyRunesToItemRaw(
       "Rarity: RARE\nTest Boots\nSockets: S\nImplicits: 0",
       ["Rune of Liberation"],

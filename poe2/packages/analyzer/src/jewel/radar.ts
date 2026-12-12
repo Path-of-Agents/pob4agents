@@ -7,8 +7,8 @@ import {
   readFiniteNumber,
   readNumberArray,
   readRecord,
-  resolveWorkerPobVersion,
   roundTo,
+  workerStampOptions,
 } from "../worker_adapter.js";
 import {
   applySocketPathPenalty,
@@ -431,9 +431,6 @@ export async function scanSpecialJewelRadar(
       tradeDescriptors,
       warnings,
     },
-    {
-      pob2Version: resolveWorkerPobVersion(worker),
-      treeVersion: topology.treeVersion,
-    },
+    workerStampOptions(worker, { treeVersion: topology.treeVersion }),
   );
 }

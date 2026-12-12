@@ -66,7 +66,7 @@ export interface DisabledCraftingCurrencyRule {
 }
 
 export interface CraftVersionRules {
-  /** Asset weight bundle patch lock (stays at 0.5.5 until 1.0 unpack updates assets/data). */
+  /** Asset weight bundle patch lock (PoE2 1.0.0). */
   readonly patch: string;
   /** Live crafting mechanics rule set version. */
   readonly rulesPatch: string;
@@ -165,7 +165,7 @@ export const MARTIAL_WEAPON_SLUGS: ReadonlySet<string> = new Set([
 ]);
 
 export const CRAFT_VERSION_RULES: CraftVersionRules = {
-  patch: "0.5.5",
+  patch: "1.0.0",
   rulesPatch: "1.0.0",
   currencyMinModLevelFloors: {
     transmutation: { base: 1, greater: 55, perfect: 70 },
@@ -211,7 +211,7 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
     spellGearGemLevels:
       "PoE2 1.0 起法系武器/法器的法术技能等级词缀均由后缀改为前缀且上限下调：长杖全法术上限 +4（原 +6）/ 单标签上限 +5（原 +7），法杖全法术上限 +3（原 +4）/ 单标签上限 +4（原 +5），法器全法术 +1（原 +2）。",
     spellGearMoreDamage:
-      "PoE2 1.0 起长杖（Staves）、法杖（Wands）与法器（Foci）上提供「提高法术伤害 / 提高特定类型伤害（increased）」的前缀已改为「额外总增伤害（more）」，具体档位数值待 1.0 客户端解包更新。",
+      "PoE2 1.0 起长杖（Staves）、法杖（Wands）与法器（Foci）上提供「提高法术伤害 / 提高特定类型伤害（increased）」的前缀已改为「额外总增伤害（more）」：法杖纯伤 20–57% / 混合 9–28%、长杖纯伤 32–99% / 混合 11–40%、法器 10–21%。",
     martialWeaponLocalCrit:
       "PoE2 1.0 起战斗武器暴击率词缀已改为提高局部暴击率（T1 57–66%，原为固定 +4.41–5%）；现有物品不受影响。",
     glovesCritSwap:

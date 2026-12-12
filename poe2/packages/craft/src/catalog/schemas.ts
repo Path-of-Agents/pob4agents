@@ -205,7 +205,7 @@ export function parseWeightsOverrides(raw: unknown): WeightsOverridesData {
     }
   }
   return {
-    patch: typeof obj.patch === "string" ? obj.patch : "0.5.5",
+    patch: typeof obj.patch === "string" ? obj.patch : "1.0.0",
     defaults: {
       desecrated_unomen_weight: Math.trunc(desecDefault),
       unmeasured_normal_pool_weight: Math.trunc(unmeasuredDefault),
@@ -249,7 +249,7 @@ export function parseEnBasesData(raw: unknown): Readonly<Record<string, string>>
 export function parseCraftL10nData(raw: unknown): CraftL10nRawData {
   const obj = isRecord(raw) ? raw : {};
   return {
-    version: typeof obj.version === "string" ? obj.version : "0.5.5",
+    version: typeof obj.version === "string" ? obj.version : "1.0.0",
     base_to_slug: parseStringRecord(obj.base_to_slug),
     zh_to_base: parseStringRecord(obj.zh_to_base),
     zh_stat_templates: parseStringRecord(obj.zh_stat_templates),

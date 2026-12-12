@@ -312,7 +312,7 @@ export function parseBuildInfoFromXml(xml: string, options?: ParseBuildInfoOptio
   const className = rawClassName.length > 0 ? rawClassName : (idToName.get(classId) ?? "Unknown");
   const ascendClassName = readXmlAttr(buildAttrs, "ascendClassName")?.trim() ?? "";
   const treeVersion =
-    specMeta.treeVersion ?? (readXmlAttr(xmlNoComments, "treeVersion")?.trim() || "0_5");
+    specMeta.treeVersion ?? (readXmlAttr(xmlNoComments, "treeVersion")?.trim() || "1_0");
   return {
     level,
     classId,

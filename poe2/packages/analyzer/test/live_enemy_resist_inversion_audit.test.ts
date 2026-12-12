@@ -68,6 +68,7 @@ Solar Amulet
 Implicits: 1
 Allocates Forces of Nature
 +20 to Spirit
+Hits have 100% chance to treat Enemy Monster Elemental Resistance values as inverted
 </Item>
     <ItemSet id="1">
       <Slot name="Weapon 1" itemId="1"/>
@@ -103,6 +104,7 @@ Solar Amulet
 Implicits: 1
 Allocates Forces of Nature
 +20 to Spirit
+Hits have 100% chance to treat Enemy Monster Elemental Resistance values as inverted
 </Item>
     <ItemSet id="1">
       <Slot name="Amulet" itemId="1"/>
@@ -160,10 +162,17 @@ describe("@pob4agents/analyzer — live PoB2 engine enemy resist, inversion & st
       assert.equal(pinRes.hasHitDamage, true);
       assert.equal(pinRes.hasElementalDamage, true);
       assert.equal(pinRes.elements.Lightning.baseResist, 50);
-      assert.equal(pinRes.elements.Lightning.exposureMagnitude, 12);
-      assert.equal(pinRes.elements.Lightning.rawExposureMagnitude, 25);
-      assert.equal(pinRes.elements.Lightning.preInversionResist, 38);
-      assert.equal(pinRes.elements.Lightning.effectiveResist, -38);
+      // PoE2 0.5.5 Oil Barrage base exposure = 20% (+5% Q20 = 25 -> floor(25*0.5)=12);
+      // PoE2 1.0 Oil Barrage base exposure = 30% (+5% Q20 = 35 -> floor(35*0.5)=17).
+      const rawOilExp = pinRes.elements.Lightning.rawExposureMagnitude;
+      assert.ok(
+        rawOilExp === 25 || rawOilExp === 35,
+        `unexpected Oil Barrage raw exposure: ${rawOilExp}`,
+      );
+      const bossOilExp = Math.floor(rawOilExp * 0.5);
+      assert.equal(pinRes.elements.Lightning.exposureMagnitude, bossOilExp);
+      assert.equal(pinRes.elements.Lightning.preInversionResist, 50 - bossOilExp);
+      assert.equal(pinRes.elements.Lightning.effectiveResist, -(50 - bossOilExp));
       assert.equal(pinRes.activeExposureSources.includes("Oil Barrage"), true);
 
       // Verify all 4 audit findings + suppressed Oil Barrage Q20->Q30 breakpoint!
@@ -214,12 +223,12 @@ describe("@pob4agents/analyzer — live PoB2 engine enemy resist, inversion & st
       assert.equal(bossRes.enemyIsBoss, "Boss");
       assert.equal(bossRes.exposureEffectOnSelf, 0.5);
       assert.equal(bossRes.elements.Lightning.baseResist, 30);
-      assert.equal(bossRes.elements.Lightning.exposureMagnitude, 12);
+      assert.equal(bossRes.elements.Lightning.exposureMagnitude, bossOilExp);
       assert.ok(bossRes.elements.Lightning.curseReduction > 0);
       assert.equal(bossRes.activeCurseSources.includes("Elemental Weakness"), true);
       assert.equal(
         bossRes.elements.Lightning.preInversionResist,
-        30 - 12 - bossRes.elements.Lightning.curseReduction,
+        30 - bossOilExp - bossRes.elements.Lightning.curseReduction,
       );
 
       const skillsEmpowered = await inspectSkillGroups(worker, { engineDir });
@@ -249,10 +258,10 @@ describe("@pob4agents/analyzer — live PoB2 engine enemy resist, inversion & st
       assert.equal(noneRes.enemyIsBoss, "None");
       assert.equal(noneRes.exposureEffectOnSelf, 1);
       assert.equal(noneRes.elements.Lightning.baseResist, 0);
-      assert.equal(noneRes.elements.Lightning.exposureMagnitude, 25);
-      assert.equal(noneRes.elements.Lightning.preInversionResist, -25);
-      // -(-25) = +25 -> calcPen(25) with 15% Forces of Nature pen = 10% effective enemy resist!
-      assert.equal(noneRes.elements.Lightning.effectiveResist, 10);
+      assert.equal(noneRes.elements.Lightning.exposureMagnitude, rawOilExp);
+      assert.equal(noneRes.elements.Lightning.preInversionResist, -rawOilExp);
+      // -(-rawOilExp) = +rawOilExp -> calcPen(rawOilExp) with 15% Forces of Nature pen = rawOilExp - 15 effective enemy resist!
+      assert.equal(noneRes.elements.Lightning.effectiveResist, rawOilExp - 15);
       const noneExpFinding = noneAudit.findings.find(
         (f) => f.category === "rakiata_exposure_anti_synergy",
       );

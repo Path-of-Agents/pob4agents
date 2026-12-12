@@ -491,9 +491,11 @@ export async function runDeepAudit(
     ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
   };
 
+  const tree10OverlayActive = worker.getCaps().tree10Overlay === true;
   return attachVersionStamp(basePayload, {
     pob2Version: readStringOr(probe, "pob2Version") || resolveWorkerPobVersion(worker),
     treeVersion: readStringOr(probe, "treeVersion") || undefined,
+    ...(tree10OverlayActive ? { tree10OverlayActive: true } : {}),
   });
 }
 
@@ -603,6 +605,7 @@ export async function diagnoseBuild(
     {
       pob2Version: audit.pob2Version,
       treeVersion: audit.versionStamp.treeVersion,
+      ...(worker.getCaps().tree10Overlay === true ? { tree10OverlayActive: true } : {}),
     },
   );
 }

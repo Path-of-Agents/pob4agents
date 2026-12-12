@@ -232,9 +232,9 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
         naturalMaxLevel = 20,
       },
       ["Metadata/Items/Gems/SkillGemGalvanicShards"] = {
-        name = "Galvanic Shards",
-        grantedEffectId = "GalvanicShardsAmmoPlayer",
-        additionalGrantedEffectId1 = "GalvanicShardsPlayer",
+        name = "Shockburst Shards",
+        grantedEffectId = "ShockburstShardsAmmoPlayer",
+        additionalGrantedEffectId1 = "ShockburstShardsPlayer",
         gemType = "Crossbow",
         tags = { dexterity = true, grants_active_skill = true },
         naturalMaxLevel = 20,
@@ -252,13 +252,13 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
         qualityStats = { { "active_skill_chill_as_though_damage_+%_final", 5, { 1 } } },
         altQualityStats = { { "active_skill_hit_damage_freeze_multiplier_+%_final", 10, { 1 } } },
       }
-      skills["GalvanicShardsAmmoPlayer"] = {
-        name = "Load Galvanic Shards",
+      skills["ShockburstShardsAmmoPlayer"] = {
+        name = "Load Shockburst Shards",
         qualityStats = { { "dummy_stat_display_nothing", 0.001, { 1 } } },
         altQualityStats = { { "base_number_of_crossbow_bolts", 0.1, { 1 } } },
       }
-      skills["GalvanicShardsPlayer"] = {
-        name = "Galvanic Shards",
+      skills["ShockburstShardsPlayer"] = {
+        name = "Shockburst Shards",
         hidden = true,
         qualityStats = { { "base_number_of_projectiles", 0.1, { 1 } } },
         altQualityStats = {},
@@ -284,7 +284,7 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
     assert.equal(icePlayer?.altQualityStats.length, 1);
     assert.equal(icePlayer?.altQualityStats[0]?.isAltQuality, true);
 
-    const galvAmmo = skills.find((s) => s.skillId === "GalvanicShardsAmmoPlayer");
+    const galvAmmo = skills.find((s) => s.skillId === "ShockburstShardsAmmoPlayer");
     assert.deepEqual(galvAmmo?.qualityStats, []);
     assert.equal(galvAmmo?.altQualityStats.length, 1);
 
@@ -299,7 +299,7 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
     );
     assert.equal(
       regularRules.some(
-        (r) => r.gemName === "Galvanic Shards" && r.stat === "base_number_of_projectiles",
+        (r) => r.gemName === "Shockburst Shards" && r.stat === "base_number_of_projectiles",
       ),
       true,
     );
@@ -312,7 +312,7 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
     assert.equal(
       allWithAlt.some(
         (r) =>
-          r.gemName === "Galvanic Shards" &&
+          r.gemName === "Shockburst Shards" &&
           r.stat === "base_number_of_crossbow_bolts" &&
           r.isAltQuality === true,
       ),
@@ -342,8 +342,8 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
           iceItem.gemlingAltQualityStats.some((s) => typeof s === "string" && s.includes("freeze")),
       );
 
-      const galvQuery = queryGameData("gem", "Galvanic Shards", { store });
-      const galvItem = galvQuery.items.find((it) => it.name === "Galvanic Shards");
+      const galvQuery = queryGameData("gem", "Shockburst Shards", { store });
+      const galvItem = galvQuery.items.find((it) => it.name === "Shockburst Shards");
       assert.ok(galvItem !== undefined);
       assert.ok(
         Array.isArray(galvItem.qualityStats) &&

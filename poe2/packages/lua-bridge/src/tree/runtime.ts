@@ -497,7 +497,7 @@ export function findTreeLua(
 
 export function discoverLatestTreeVersion(
   engineDir: string,
-  defaultVersion = "0_5",
+  defaultVersion = "1_0",
   options?: FindTreeLuaOptions | undefined,
 ): string {
   return detectLatestTreeVersion(engineDir, options) ?? defaultVersion;

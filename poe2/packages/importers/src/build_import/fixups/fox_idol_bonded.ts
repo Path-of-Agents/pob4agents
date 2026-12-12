@@ -8,8 +8,14 @@ const LEADING_BRACE_TAGS_RE = /^(?:\{[^}]*\}\s*)+/;
 
 export const FOX_IDOL_ENABLER_PATTERNS: readonly RegExp[] = [
   /idols\s+socketed\s+in\s+this\s+item\s+gain\s+the\s+benefits\s+of\s+their\s+bonded\s+modifiers/i,
-  /镶嵌在该物品上的(?:雕像|魔偶)获得其(?:自身的)?(?:绑定|纽带|命定)词缀/,
-  /鑲嵌在此物品中的(?:魔偶|雕像)獲得其(?:自身的)?(?:命定|綁定|紐帶)詞綴/,
+  /镶嵌在该物品上的(?:其他)?(?:雕像|魔偶)获得其(?:自身的)?(?:绑定|纽带|命定)词缀/,
+  /鑲嵌在此物品中的(?:其他)?(?:魔偶|雕像)獲得其(?:自身的)?(?:命定|綁定|紐帶)詞綴/,
+];
+
+const FOX_IDOL_1_0_OTHER_ENABLER_PATTERNS: readonly RegExp[] = [
+  /\bother\s+idols\s+socketed\s+in\s+this\s+item\s+gain\s+the\s+benefits\s+of\s+their\s+bonded\s+modifiers/i,
+  /镶嵌在该物品上的其他(?:雕像|魔偶)获得其(?:自身的)?(?:绑定|纽带|命定)词缀/,
+  /鑲嵌在此物品中的其他(?:魔偶|雕像)獲得其(?:自身的)?(?:命定|綁定|紐帶)詞綴/,
 ];
 
 const FOX_IDOL_NAME_KEYS: ReadonlySet<string> = new Set(["fox idol", "狐狸魔偶", "狐狸雕像"]);
@@ -159,7 +165,10 @@ export function partitionItemBondedLines(
   rawText: string,
   options?: PartitionItemBondedOptions,
 ): PartitionedBodyArmourBonded {
-  const excludeFoxSelf = options?.excludeFoxIdolSelfBonded === true;
+  const excludeFoxSelf =
+    options?.excludeFoxIdolSelfBonded !== undefined
+      ? options.excludeFoxIdolSelfBonded
+      : FOX_IDOL_1_0_OTHER_ENABLER_PATTERNS.some((re) => re.test(rawText));
   const lines = rawText.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
   const runeHeaders: string[] = [];
   for (const ln of lines) {

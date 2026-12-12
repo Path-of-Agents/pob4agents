@@ -297,6 +297,9 @@ export function enrichGemsWithSkills(
       .filter((sk): sk is Pob2SkillMetadata => sk !== undefined);
     const skill = relatedSkills[0];
     const isLineage = gem.isLineage || relatedSkills.some((sk) => sk.isLineage);
+    const isItemGranted =
+      gem.isItemGranted === true ||
+      /SkillGem(?:PlayerDefault|Ascendancy|Unique)/.test(`${gem.gameId} ${gem.id}`);
     const spiritCost =
       gem.spiritCost ??
       relatedSkills.find((sk) => sk.spiritReservationFlat !== undefined)?.spiritReservationFlat;
@@ -331,6 +334,7 @@ export function enrichGemsWithSkills(
       {
         ...gem,
         isLineage,
+        ...(isItemGranted ? { isItemGranted } : {}),
         ...(supportTier !== undefined ? { supportTier } : {}),
         ...(gemFamily !== undefined ? { gemFamily } : {}),
         ...(spiritCost !== undefined ? { spiritCost } : {}),
@@ -600,37 +604,31 @@ export function parseTreeJson(raw: unknown, treeVersion: string): Pob2TreeSummar
 }
 
 function compareTreeVersions(a: string, b: string): number {
-  const partsA = a.split("_").map((n) => Number.parseInt(n, 10));
-  const partsB = b.split("_").map((n) => Number.parseInt(n, 10));
-  const maxLen = Math.max(partsA.length, partsB.length);
-  for (let i = 0; i < maxLen; i += 1) {
-    const va = partsA[i] ?? 0;
-    const vb = partsB[i] ?? 0;
-    if (va !== vb) {
-      return va - vb;
-    }
+  const partsA = a.split("_");
+  const partsB = b.split("_");
+  for (let i = 0; i < 2; i += 1) {
+    const va = Number.parseInt(partsA[i] ?? "0", 10);
+    const vb = Number.parseInt(partsB[i] ?? "0", 10);
+    if (va !== vb) return va - vb;
   }
-  return 0;
+  return a.localeCompare(b);
 }
 
 export function discoverLatestTreeJson(
   poe2RootDir: string,
 ): { readonly treeVersion: string; readonly treeJsonPath: string } | null {
   const treeDataDir = path.join(poe2RootDir, "TreeData");
-  if (!fs.existsSync(treeDataDir)) {
-    return null;
-  }
-  const candidates = fs
+  if (!fs.existsSync(treeDataDir)) return null;
+  const dirs = fs
     .readdirSync(treeDataDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^\d+_\d+$/.test(entry.name))
-    .map((entry) => ({
-      treeVersion: entry.name,
-      treeJsonPath: path.join(treeDataDir, entry.name, "tree.json"),
-    }))
-    .filter((item) => fs.existsSync(item.treeJsonPath))
-    .sort((a, b) => compareTreeVersions(a.treeVersion, b.treeVersion));
-
-  return candidates[candidates.length - 1] ?? null;
+    .filter((entry) => entry.isDirectory() && /^\d+_\d+(?:_[a-z0-9]+)?$/i.test(entry.name))
+    .map((entry) => entry.name)
+    .sort(compareTreeVersions);
+  const latestJson = dirs
+    .filter((v) => fs.existsSync(path.join(treeDataDir, v, "tree.json")))
+    .at(-1);
+  if (latestJson === undefined) return null;
+  return { treeVersion: latestJson, treeJsonPath: path.join(treeDataDir, latestJson, "tree.json") };
 }
 
 export function readLatestTreeSummary(poe2RootDir: string): Pob2TreeSummary | null {

@@ -428,7 +428,7 @@ function writePipelineOutputs(params: {
     absOut,
     params.ssotArtifacts,
     poe2Patch,
-    luaData?.tree?.treeVersion ?? "0_5",
+    luaData?.tree?.treeVersion ?? "1_0",
     generatedAt,
     options.bundleBudgetBytes ?? TOTAL_BUNDLE_BUDGET_BYTES,
   );
@@ -448,7 +448,7 @@ function writePipelineOutputs(params: {
 
 export function runRegeneratePipeline(options: RegenerateOptions): RegenerateResult {
   const profile: PipelineProfile = options.profile ?? "full";
-  const poe2Patch = options.poe2Patch ?? "0.5.5";
+  const poe2Patch = options.poe2Patch ?? "1.0.0";
   const generatedAt = options.generatedAt ?? "1970-01-01T00:00:00Z";
   const fatalReasons: string[] = [];
   const driftWarnings: string[] = [];

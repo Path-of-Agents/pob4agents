@@ -19,8 +19,12 @@ const BUILD = {
   ascendClassName: "Gemling Legionnaire",
 } as const;
 
-function summaryPayload(treeVersion: string) {
-  const versionStamp = buildVersionStamp({ pob2Version: "0.1.16", treeVersion });
+function summaryPayload(treeVersion: string, tree10OverlayActive?: boolean) {
+  const versionStamp = buildVersionStamp({
+    pob2Version: "0.26.0",
+    treeVersion,
+    ...(tree10OverlayActive ? { tree10OverlayActive: true } : {}),
+  });
   return {
     ok: true,
     game: "poe2",
@@ -37,28 +41,29 @@ function summaryPayload(treeVersion: string) {
   };
 }
 
-describe("PoE2 1.0 transition boundary line", () => {
-  it("leaves 0_5 summary text byte-identical (versionStamp.reviewStatus === 'ok')", () => {
-    const payload = summaryPayload("0_5");
+describe("PoE2 1.0 target and legacy boundary line", () => {
+  it("leaves native 1_0 summary text byte-identical (versionStamp.reviewStatus === 'ok')", () => {
+    const payload = summaryPayload("1_0");
     const plain = formatSummaryMarkdown(payload, undefined, "en");
     assert.equal(formatReviewBoundaryLine(payload), null);
     assert.equal(appendReviewBoundaryLine(plain, payload), plain);
     assert.equal(plain.includes("[待复核]"), false);
   });
 
-  it("appends exactly one trailing [待复核] line for an off-target 1.0 build", () => {
-    const payload = summaryPayload("1_0");
-    const stamp = payload.versionStamp;
-    assert.equal(stamp.reviewStatus, "[待复核]");
-    const reason = stamp.reviewReason;
-    assert.equal(typeof reason, "string");
+  it("appends exactly one trailing [待复核] line for a legacy 0_5 build and for transitional overlay builds", () => {
+    for (const payload of [summaryPayload("0_5"), summaryPayload("1_0", true)]) {
+      const stamp = payload.versionStamp;
+      assert.equal(stamp.reviewStatus, "[待复核]");
+      const reason = stamp.reviewReason;
+      assert.equal(typeof reason, "string");
 
-    const plain = formatSummaryMarkdown(payload, undefined, "en");
-    const withFooter = appendReviewBoundaryLine(plain, payload);
-    assert.equal(withFooter, `${plain}\n\n[待复核] ${String(reason)}`);
-    const lines = withFooter.split("\n");
-    assert.equal(lines.at(-1), `[待复核] ${String(reason)}`);
-    assert.equal(withFooter.match(/\[待复核\]/g)?.length, 1);
+      const plain = formatSummaryMarkdown(payload, undefined, "en");
+      const withFooter = appendReviewBoundaryLine(plain, payload);
+      assert.equal(withFooter, `${plain}\n\n[待复核] ${String(reason)}`);
+      const lines = withFooter.split("\n");
+      assert.equal(lines.at(-1), `[待复核] ${String(reason)}`);
+      assert.equal(withFooter.match(/\[待复核\]/g)?.length, 1);
+    }
   });
 
   it("reads the same source as --json (buildVersionStamp), so a non-1.0 mismatch keeps its own reason", () => {

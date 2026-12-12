@@ -47,7 +47,7 @@ export function buildWeGameConvertOptionsFromEngine(
   );
   const treeOpts = options.env !== undefined ? { env: options.env } : undefined;
   const treeVersion =
-    options.treeVersion ?? discoverLatestTreeVersion(options.engineDir, "0_5", treeOpts);
+    options.treeVersion ?? discoverLatestTreeVersion(options.engineDir, "1_0", treeOpts);
   const dynClasses = loadClassSpecsFromTree(options.engineDir, treeVersion, treeOpts);
   const extraClassSpecs: ClassSpec[] | undefined = dynClasses
     ? dynClasses.map((c) => ({

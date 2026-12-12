@@ -36,11 +36,12 @@ function resolveLiveEngineDir(): string {
   return "";
 }
 
-const OVERLAPPING_WITCH_0_5_XML = `<?xml version="1.0" encoding="UTF-8"?>
+function makeOverlappingWitchXml(treeVersion: string, nodeIds: readonly number[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
   <Build level="90" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
   <Tree activeSpec="1">
-    <Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="54447,4739,22419,18407,47555,53697,3041,19240,46358,30979,44733,1433,31238,48552,7960,15782,46628,44872,11248,21568,26196,23382,59093,4140,296,30959,31778,2344"/>
+    <Spec treeVersion="${treeVersion}" classId="1" ascendClassId="0" nodes="${nodeIds.join(",")}"/>
   </Tree>
   <Skills activeSkillSet="1">
     <SkillSet id="1">
@@ -62,6 +63,134 @@ Implicits: 0
   </Items>
   <Config activeConfigSet="1"><ConfigSet id="1" title="Default"><Input name="enemyIsBoss" string="Pinnacle"/></ConfigSet></Config>
 </PathOfBuilding2>`;
+}
+
+function discoverOverlappingSockets(topoRaw: Readonly<Record<string, unknown>>): {
+  readonly socket1: number;
+  readonly socket2: number;
+  readonly nodeIds: readonly number[];
+} {
+  interface NodeRec {
+    readonly id: number;
+    readonly neighbors: readonly number[];
+    readonly isJewelSocket: boolean;
+    readonly isNotable: boolean;
+    readonly isAscendancy: boolean;
+    readonly isClassStart: boolean;
+    readonly name: string;
+    readonly x: number;
+    readonly y: number;
+  }
+  const byId = new Map<number, NodeRec>();
+  const rawNodes = Array.isArray(topoRaw.nodes) ? topoRaw.nodes : [];
+  for (const item of rawNodes) {
+    if (!isRecord(item) || typeof item.id !== "number") continue;
+    const rawNb = ownValue(item, "neighbors");
+    const neighbors = Array.isArray(rawNb)
+      ? rawNb
+          .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+          .map(Math.trunc)
+      : [];
+    byId.set(Math.trunc(item.id), {
+      id: Math.trunc(item.id),
+      neighbors,
+      isJewelSocket: item.isJewelSocket === true,
+      isNotable: item.isNotable === true,
+      isAscendancy: item.isAscendancy === true || typeof item.ascendancyName === "string",
+      isClassStart: item.isClassStart === true || item.classStartIndex !== undefined,
+      name: typeof item.name === "string" ? item.name : "",
+      x: typeof item.x === "number" ? item.x : 0,
+      y: typeof item.y === "number" ? item.y : 0,
+    });
+  }
+  const adj = new Map<number, Set<number>>();
+  for (const n of byId.values()) {
+    if (n.isAscendancy) continue;
+    for (const nb of n.neighbors) {
+      const nbNode = byId.get(nb);
+      if (nbNode === undefined || nbNode.isAscendancy) continue;
+      let s1 = adj.get(n.id);
+      if (s1 === undefined) {
+        s1 = new Set<number>();
+        adj.set(n.id, s1);
+      }
+      s1.add(nb);
+      let s2 = adj.get(nb);
+      if (s2 === undefined) {
+        s2 = new Set<number>();
+        adj.set(nb, s2);
+      }
+      s2.add(n.id);
+    }
+  }
+  const startId = byId.has(54447)
+    ? 54447
+    : ([...byId.values()].find((n) => n.isClassStart && n.name.toLowerCase() === "witch")?.id ?? 0);
+  assert.ok(startId > 0, "expected Witch class start node in topology");
+  const parent = new Map<number, number | null>([[startId, null]]);
+  const queue: number[] = [startId];
+  const sockets: NodeRec[] = [];
+  for (let qi = 0; qi < queue.length; qi += 1) {
+    const cur = queue[qi];
+    if (cur === undefined) continue;
+    const node = byId.get(cur);
+    if (node?.isJewelSocket === true) {
+      sockets.push(node);
+    }
+    for (const nb of adj.get(cur) ?? []) {
+      if (!parent.has(nb)) {
+        parent.set(nb, cur);
+        queue.push(nb);
+      }
+    }
+  }
+  let bestPair: readonly [NodeRec, NodeRec] | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < sockets.length; i += 1) {
+    const a = sockets[i];
+    if (a === undefined) continue;
+    for (let j = i + 1; j < sockets.length; j += 1) {
+      const b = sockets[j];
+      if (b === undefined) continue;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 0 && d < bestDist) {
+        bestDist = d;
+        bestPair = [a, b];
+      }
+    }
+  }
+  assert.ok(
+    bestPair !== null && bestDist < 7000,
+    `expected 2 nearby jewel sockets, min dist=${bestDist}`,
+  );
+  const [s1, s2] = bestPair;
+  const alloc = new Set<number>();
+  const addPath = (target: number): void => {
+    for (let cur: number | null = target; cur !== null; cur = parent.get(cur) ?? null) {
+      alloc.add(cur);
+    }
+  };
+  addPath(s1.id);
+  addPath(s2.id);
+  // Allocate >= 4 shared smalls + >= 1 notable inside both sockets' Very Large (outer=3200) radii.
+  let extraSmall = 0;
+  let extraNotable = 0;
+  for (const n of byId.values()) {
+    if (n.isAscendancy || n.isJewelSocket || n.isClassStart || !parent.has(n.id)) continue;
+    const d1 = Math.hypot(n.x - s1.x, n.y - s1.y);
+    const d2 = Math.hypot(n.x - s2.x, n.y - s2.y);
+    if (d1 <= 3700 && d2 <= 3700) {
+      if (n.isNotable && extraNotable < 2) {
+        addPath(n.id);
+        extraNotable += 1;
+      } else if (!n.isNotable && extraSmall < 5) {
+        addPath(n.id);
+        extraSmall += 1;
+      }
+    }
+  }
+  return { socket1: s1.id, socket2: s2.id, nodeIds: [...alloc] };
+}
 
 function linkOrCopyDir(src: string, dst: string): void {
   try {
@@ -175,8 +304,16 @@ LoadModule("Classes/ModList")
 LoadModule("Modules/CalcTools")
 
 local calcs = {}
+package.loaded["Modules.CalcBase"] = calcs
 LoadModule("Modules/CalcSetup", calcs)
 _G.calcs = calcs
+local has_reuse_abi = (type(debug) == "table" and type(debug.getinfo) == "function" and (debug.getinfo(calcs.buildModListForNode, "u").nparams or 0) >= 5)
+local function call_build_node(env, node, inc_small, include_ks)
+  if has_reuse_abi then
+    return calcs.buildModListForNode(env, node, nil, inc_small, include_ks)
+  end
+  return calcs.buildModListForNode(env, node, inc_small, include_ks)
+end
 
 local normal_node = { id = 1001, type = "Normal", isAttribute = false, allocMode = 0, modList = new("ModList") }
 local attr_node = { id = 1002, type = "Normal", isAttribute = true, allocMode = 0, modList = new("ModList") }
@@ -245,9 +382,9 @@ local function eval_case(rads, inc_small)
       itemsTab = { activeItemSet = { useSecondWeaponSet = false } },
     },
   }
-  local n_ml = calcs.buildModListForNode(env, normal_node, inc_small or 0, false)
-  local a_ml = calcs.buildModListForNode(env, attr_node, inc_small or 0, false)
-  local no_ml = calcs.buildModListForNode(env, notable_node, inc_small or 0, false)
+  local n_ml = call_build_node(env, normal_node, inc_small or 0, false)
+  local a_ml = call_build_node(env, attr_node, inc_small or 0, false)
+  local no_ml = call_build_node(env, notable_node, inc_small or 0, false)
   return {
     smallAs = n_ml:Sum("INC", nil, "AttackSpeed"),
     smallFire = n_ml:Sum("BASE", nil, "FireResist"),
@@ -544,9 +681,11 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
     });
     try {
       await client.start();
+      const topo = await client.call("get_tree_topology", { version: "0_5" }, 20_000);
+      const { socket1, socket2, nodeIds } = discoverOverlappingSockets(topo);
       await client.call(
         "import_code",
-        { code: xmlToShareCode(OVERLAPPING_WITCH_0_5_XML), mode: "replace" },
+        { code: xmlToShareCode(makeOverlappingWitchXml("0_5", nodeIds)), mode: "replace" },
         20_000,
       );
 
@@ -556,7 +695,7 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
       const baseDps = readNumField(stats0, "CombinedDPS");
       assert.ok(baseDps > 0, `expected positive baseline Spark DPS, got ${baseDps}`);
 
-      // Equip ONLY Jewel 1 in socket 7960 to measure exact standalone delta1.
+      // Equip ONLY Jewel 1 in socket1 to measure exact standalone delta1.
       const jewel1Raw = makeTimeLostJewelRaw({
         title: "Chrono Shard One",
         base: "Time-Lost Sapphire",
@@ -564,7 +703,7 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
         notableSpellPct: 20,
         smallFireRes: 4,
       });
-      await client.call("add_item", { slotName: "Jewel 7960", raw: jewel1Raw }, 15_000);
+      await client.call("add_item", { slotName: `Jewel ${socket1}`, raw: jewel1Raw }, 15_000);
       const stats1 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
       const fire1 = readNumField(stats1, "FireResistTotal");
       const dps1 = readNumField(stats1, "CombinedDPS");
@@ -587,11 +726,11 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
       );
 
       // Measure standalone Jewel 2 delta2 by unequipping Jewel 1 first, then re-equip both.
-      await client.call("unequip_slot", { slotName: "Jewel 7960" }, 15_000);
+      await client.call("unequip_slot", { slotName: `Jewel ${socket1}` }, 15_000);
       await client.call(
         "add_item",
         {
-          slotName: "Jewel 26196",
+          slotName: `Jewel ${socket2}`,
           raw: makeTimeLostJewelRaw({
             title: "Chrono Shard Two",
             base: "Time-Lost Emerald",
@@ -609,8 +748,8 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
         `expected Jewel 2 standalone delta2 >= 18 across 3+ smalls, got ${delta2}`,
       );
 
-      // Equip Jewel 1 alongside Jewel 2 (overlapping on shared smalls 296/30959/31778 + shared notable 2344).
-      await client.call("add_item", { slotName: "Jewel 7960", raw: jewel1Raw }, 15_000);
+      // Equip Jewel 1 alongside Jewel 2 (overlapping on shared smalls + notable).
+      await client.call("add_item", { slotName: `Jewel ${socket1}`, raw: jewel1Raw }, 15_000);
       const stats2 = ownValue(await client.call("get_stats", {}, 15_000), "stats");
       const fire2 = readNumField(stats2, "FireResistTotal");
       const dps2 = readNumField(stats2, "CombinedDPS");
@@ -668,7 +807,7 @@ describe("@pob4agents/lua-bridge Time-Lost overlapping radius jewel shield (#261
       await client.call(
         "add_item",
         {
-          slotName: "Jewel 26196",
+          slotName: `Jewel ${socket2}`,
           raw: makeTimeLostJewelRaw({
             title: "Chrono Shard Two Upgraded",
             base: "Time-Lost Emerald",

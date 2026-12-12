@@ -581,6 +581,53 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
     );
   });
 
+  it("resolves charms_base_file_present across legacy Data/Bases/charm.lua and 1.0 Data/Bases/flask.lua", async () => {
+    const store = new GameDataStore();
+    const card = store
+      .getFactCardIndex()
+      .cards.find((c) => c.slug === "charms_replace_utility_flasks");
+    assert.ok(card !== undefined);
+    const probe = getFactCardProbeAssertions("charms_replace_utility_flasks").find(
+      (a) => a.id === "charms_base_file_present",
+    );
+    assert.ok(probe !== undefined);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-charms-fallback-"));
+    try {
+      const engLegacy = path.join(tmp, "eng-0_5");
+      fs.mkdirSync(path.join(engLegacy, "PoE2", "Data", "Bases"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engLegacy, "PoE2", "Data", "Bases", "charm.lua"),
+        'itemBases["Thawing Charm"] = { type = "Charm" }\n',
+        "utf8",
+      );
+      const resLegacy = await createEngineDirFactProbeRunner(engLegacy)(probe, card);
+      assert.equal(resLegacy.passed, true, resLegacy.detail);
+
+      const eng10 = path.join(tmp, "eng-1_0");
+      fs.mkdirSync(path.join(eng10, "PoE2", "Data", "Bases"), { recursive: true });
+      fs.writeFileSync(
+        path.join(eng10, "PoE2", "Data", "Bases", "flask.lua"),
+        'itemBases["Metadata/Items/Flasks/CharmCold"] = { name = "Thawing Charm", type = "Charm" }\n',
+        "utf8",
+      );
+      const res10 = await createEngineDirFactProbeRunner(eng10)(probe, card);
+      assert.equal(res10.passed, true, res10.detail);
+
+      const engMissing = path.join(tmp, "eng-missing");
+      fs.mkdirSync(path.join(engMissing, "PoE2", "Data", "Bases"), { recursive: true });
+      fs.writeFileSync(
+        path.join(engMissing, "PoE2", "Data", "Bases", "flask.lua"),
+        'itemBases["Metadata/Items/Flasks/Life1"] = { name = "Lesser Life Flask", type = "Flask" }\n',
+        "utf8",
+      );
+      const resMissing = await createEngineDirFactProbeRunner(engMissing)(probe, card);
+      assert.equal(resMissing.passed, false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   const liveEngineDir = resolveLiveEngineDir();
   it("verifies playable classes and ignite probes against live installed engine", {
     skip: liveEngineDir.length === 0,
@@ -618,6 +665,11 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
     }
     if (fullReport.nativeEngineDataPatch === "0.5") {
       assert.equal(fullReport.needsReviewCount, 0);
+    } else if (fullReport.nativeEngineDataPatch === "1.0") {
+      assert.ok(
+        fullReport.verifiedCount >= 21,
+        `Expected >=21 verified cards on 1.0, got ${fullReport.verifiedCount}`,
+      );
     }
     assert.equal(fullReport.entries.filter((e) => e.assertionsFailed > 0).length, 0);
   });

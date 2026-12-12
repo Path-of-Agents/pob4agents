@@ -195,12 +195,25 @@ local function scan_allocated_passives(build, active_ws)
 	return hits
 end
 
+local function collect_custom_mods_text(ctab)
+	local cset = ctab.configSets and ctab.activeConfigSetId and ctab.configSets[ctab.activeConfigSetId]
+	local parts = {}
+	if type(cset) == "table" and type(cset.customModsList) == "table" then
+		for _, block in ipairs(cset.customModsList) do
+			if type(block) == "table" and block.enabled ~= false and type(block.text) == "string" and block.text ~= "" then
+				parts[#parts + 1] = block.text
+			end
+		end
+	end
+	if #parts > 0 then return table.concat(parts, "\n") end
+	return (type(cset) == "table" and type(cset.input) == "table" and type(cset.input.customMods) == "string" and cset.input.customMods)
+		or (type(ctab.input) == "table" and type(ctab.input.customMods) == "string" and ctab.input.customMods) or ""
+end
+
 local function scan_custom_mods(build)
 	local ctab = build.configTab
 	if type(ctab) ~= "table" then return {} end
-	local cset = ctab.configSets and ctab.activeConfigSetId and ctab.configSets[ctab.activeConfigSetId]
-	local raw = (type(cset) == "table" and type(cset.input) == "table" and type(cset.input.customMods) == "string" and cset.input.customMods)
-		or (type(ctab.input) == "table" and type(ctab.input.customMods) == "string" and ctab.input.customMods) or ""
+	local raw = collect_custom_mods_text(ctab)
 	local hits = {}
 	for line in (raw ~= "" and (raw:gsub("\r\n", "\n"):gsub("\r", "\n") .. "\n") or ""):gmatch("([^\n]*)\n") do
 		local trimmed = line:gsub("^%s+", ""):gsub("%s+$", "")
@@ -250,8 +263,37 @@ local function norm_b(s)
 	return s:gsub("%s+", " "):lower()
 end
 
-local function scan_fox_idol_unsimulated(build, mod_db)
-	if mod_db and mod_db:Flag(nil, "Condition:CanUseBondedModifiers") then return {} end
+local function resolve_can_use_bonded(build, mod_db, active_ws)
+	local checked = false
+	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
+		checked = true
+		if mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded") then
+			return true
+		end
+	end
+	local alloc = build and build.spec and build.spec.allocNodes
+	if type(alloc) == "table" then
+		for _, nd in pairs(alloc) do
+			if type(nd) == "table" then
+				local am = tonumber(nd.allocMode) or 0
+				if active_ws == nil or am == 0 or am == active_ws then
+					local ml = nd.modList
+					if type(ml) == "table" and type(ml.Flag) == "function" then
+						checked = true
+						if ml:Flag(nil, "CanUseBonded") or ml:Flag(nil, "Condition:CanUseBondedModifiers") then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	if checked then return false end
+	return nil
+end
+
+local function scan_fox_idol_unsimulated(build, can_use_bonded)
+	if can_use_bonded == true then return {} end
 	local itab = build.itemsTab
 	local iid = type(itab) == "table" and slot_item_id(itab, itab.activeItemSet, "Body Armour") or 0
 	local it = (iid > 0 and type(itab.items) == "table") and itab.items[iid] or nil
@@ -260,15 +302,26 @@ local function scan_fox_idol_unsimulated(build, mod_db)
 	for _, rn in ipairs(it.runes or {}) do local l = tostring(rn or ""):lower(); if l == "fox idol" or l == "狐狸魔偶" or l == "狐狸雕像" then has_fox = true; break end end
 	if not has_fox then has_fox = raw:lower():find("idols socketed in this item gain the benefits of their bonded modifiers", 1, true) ~= nil or raw:find("镶嵌在该物品上的", 1, true) ~= nil or raw:find("鑲嵌在此物品中的", 1, true) ~= nil end
 	if not has_fox then return {} end
+	local function add_ba_bonded(dst, ba)
+		for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then dst[norm_b(ml)] = true end end
+		if type(ba.bonded) == "table" then
+			for _, ml in ipairs(ba.bonded) do
+				if type(ml) == "string" then
+					dst[norm_b(ml)] = true
+					dst[norm_b("Bonded: " .. ml)] = true
+				end
+			end
+		end
+	end
 	local rune_db, all_ba, blines, idols, non_ib, sock_ib = (data and data.itemMods and data.itemMods.Runes) or {}, {}, {}, {}, {}, {}
-	for _, re in pairs(rune_db) do local ba = type(re) == "table" and re["body armour"] or nil; if type(ba) == "table" and tostring(ba.type or ""):lower() == "idol" then for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then all_ba[norm_b(ml)] = true end end end end
+	for _, re in pairs(rune_db) do local ba = type(re) == "table" and re["body armour"] or nil; if type(ba) == "table" and tostring(ba.type or ""):lower() == "idol" then add_ba_bonded(all_ba, ba) end end
 	for _, ml in ipairs(it.runeModLines or {}) do local ln = type(ml) == "table" and tostring(ml.line or "") or ""; if (type(ml) == "table" and ml.bonded) or ln:find("Bonded:", 1, true) then blines[#blines + 1] = ln end end
 	if #blines == 0 and raw:find("Bonded:", 1, true) then for line in (raw:gsub("\r", "") .. "\n"):gmatch("([^\n]*)\n") do if line:find("Bonded:", 1, true) then blines[#blines + 1] = line end end end
 	for _, rn in ipairs(it.runes or {}) do
 		local ba = type(rune_db[rn]) == "table" and rune_db[rn]["body armour"] or nil
 		local idol = (type(ba) == "table" and tostring(ba.type or ""):lower() == "idol") or tostring(rn or ""):lower():find("idol", 1, true) ~= nil or tostring(rn or ""):find("魔偶", 1, true) ~= nil
-		if idol then idols[#idols + 1] = rn; for _, ml in ipairs(type(ba) == "table" and ba or {}) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then sock_ib[norm_b(ml)] = true end end
-		elseif type(ba) == "table" then for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then non_ib[#non_ib + 1] = rn; break end end end
+		if idol then idols[#idols + 1] = rn; if type(ba) == "table" then add_ba_bonded(sock_ib, ba) end
+		elseif type(ba) == "table" then local has_b = type(ba.bonded) == "table" and #ba.bonded > 0; if not has_b then for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then has_b = true; break end end end; if has_b then non_ib[#non_ib + 1] = rn end end
 	end
 	local loc, nr = {}, #(it.runes or {})
 	for _, bl in ipairs(blines) do if (#non_ib == 0 and nr > 0) or sock_ib[norm_b(bl)] or all_ba[norm_b(bl)] or nr == 0 then loc[#loc + 1] = fold_line(bl) end end
@@ -326,14 +379,11 @@ local function handle_red_text_probe(_params)
 	local env = build.calcsTab and build.calcsTab.mainEnv
 	local output, mod_db = (env and env.player and env.player.output) or {}, env and env.player and env.player.modDB
 	local active_ws = WS.read_active_weapon_set(build.itemsTab and build.itemsTab.activeItemSet)
-	local can_use_bonded = nil
-	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
-		can_use_bonded = mod_db:Flag(nil, "Condition:CanUseBondedModifiers") and true or false
-	end
+	local can_use_bonded = resolve_can_use_bonded(build, mod_db, active_ws)
 	local asc_name = tostring((build.spec and build.spec.curAscendClassName) or "")
 	local tree_ver = tostring((build.spec and build.spec.treeVersion) or "")
 	local item_hits, active_items = scan_items_and_jewels(build, mod_db, output, active_ws)
-	return { game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = collect_allocated_passive_highlights(build, active_ws), items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, mod_db), elapsedMs = now_ms() - t0 }
+	return { game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = collect_allocated_passive_highlights(build, active_ws), items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0 }
 end
 M.rpc_handlers = { red_text_probe = handle_red_text_probe }
 return M

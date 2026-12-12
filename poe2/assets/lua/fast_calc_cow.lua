@@ -383,27 +383,47 @@ local function extract_target_cmods(params)
 	return ""
 end
 
+local function read_current_cmods(ct, cs)
+	if type(cs) == "table" and type(cs.customModsList) == "table" then
+		local parts = {}
+		for i = 1, #cs.customModsList do
+			local it = cs.customModsList[i]
+			if type(it) == "table" and it.enabled ~= false and type(it.text) == "string" and it.text ~= "" then
+				parts[#parts + 1] = norm_lf(it.text)
+			end
+		end
+		if #parts > 0 then return table.concat(parts, "\n") end
+	end
+	return (type(cs) == "table" and type(cs.input) == "table" and type(cs.input.customMods) == "string" and cs.input.customMods)
+		or (type(ct.input) == "table" and type(ct.input.customMods) == "string" and ct.input.customMods)
+		or ""
+end
+
 local function rpc_set_custom_mods(params)
 	local b = get_build()
 	local ct = b and b.configTab
 	if type(ct) ~= "table" then error("configTab unavailable", 0) end
 	local cs = ct.configSets and ct.activeConfigSetId and ct.configSets[ct.activeConfigSetId]
 	local target = extract_target_cmods(params)
-	local cur_raw = (type(cs) == "table" and type(cs.input) == "table" and type(cs.input.customMods) == "string" and cs.input.customMods)
-		or (type(ct.input) == "table" and type(ct.input.customMods) == "string" and ct.input.customMods)
-		or ""
-	local has_poe1_list = type(cs) == "table" and cs.customModsList ~= nil
-	if trim_str(norm_lf(cur_raw)) == trim_str(target) and not has_poe1_list then
+	local uses_block_list = type(ct.customModsBlockControls) == "table" or (type(cs) == "table" and type(cs.customModsList) == "table")
+	local cur_raw = read_current_cmods(ct, cs)
+	if trim_str(norm_lf(cur_raw)) == trim_str(target) then
 		return { ok = true, changed = false, noOp = true, customMods = target }
 	end
-	if type(cs) == "table" and type(cs.input) == "table" then
-		cs.input.customMods = target
-	end
-	if type(ct.input) == "table" then
-		ct.input.customMods = target
-	end
-	if type(cs) == "table" then
-		cs.customModsList = nil
+	if uses_block_list and type(cs) == "table" then
+		cs.customModsList = { { title = "Default", enabled = true, text = target } }
+		if type(cs.input) == "table" then cs.input.customMods = nil end
+		if type(ct.input) == "table" then ct.input.customMods = nil end
+	else
+		if type(cs) == "table" and type(cs.input) == "table" then
+			cs.input.customMods = target
+		end
+		if type(ct.input) == "table" then
+			ct.input.customMods = target
+		end
+		if type(cs) == "table" then
+			cs.customModsList = nil
+		end
 	end
 	if type(ct.UpdateControls) == "function" then ct:UpdateControls() end
 	if type(ct.BuildModList) == "function" then ct:BuildModList() end

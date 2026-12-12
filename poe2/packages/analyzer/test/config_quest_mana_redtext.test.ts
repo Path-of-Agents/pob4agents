@@ -406,6 +406,7 @@ describe("Config XML inputs, quest rewards alignment, mainSocketGroup mana, boun
             gems: [{ name: "Verisium Manifestations", enabled: true, isSupport: false }],
           },
         ],
+        enginePatch: "0.5.5",
       },
     );
 

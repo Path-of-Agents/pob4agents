@@ -250,7 +250,7 @@ export async function buildSummary(
   const rawClassName = readOptionalString(buildRaw, "className")?.trim() ?? "";
   const className = rawClassName || "Unknown";
   const ascendClassName = readStringOr(buildRaw, "ascendClassName");
-  const treeVersion = readStringOr(buildRaw, "treeVersion") || "0_5";
+  const treeVersion = readStringOr(buildRaw, "treeVersion") || "1_0";
   const points = parseBuildPoints(buildRaw.points);
   const workerLocale = resolvePoe2ClassLocale(workerLang);
   const classNameZh =
@@ -296,9 +296,11 @@ export async function buildSummary(
     ...(effectiveWeaponSetState !== undefined ? { weaponSetState: effectiveWeaponSetState } : {}),
   };
 
+  const tree10OverlayActive = worker.getCaps().tree10Overlay === true;
   return attachVersionStamp(basePayload, {
     pob2Version: resolveWorkerPobVersion(worker),
     treeVersion: readStringOr(info, "treeVersion") || treeVersion,
+    ...(tree10OverlayActive ? { tree10OverlayActive: true } : {}),
   });
 }
 

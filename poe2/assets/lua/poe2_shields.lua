@@ -139,7 +139,7 @@ local function record_dropped_item(item_id, raw_text, slots)
 		affectedSlots = slots,
 		isWeaponSlot = wpn,
 		message = string.format(
-			"Item #%s (base='%s', slots=%s) was silently dropped by PoB2 because its base type is missing from the 0.5.5 item table.",
+			"Item #%s (base='%s', slots=%s) was silently dropped by PoB2 because its base type is missing from the active PoB2 item table.",
 			tostring(item_id or "?"), base_line, slot_str
 		),
 	}

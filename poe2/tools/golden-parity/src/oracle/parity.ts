@@ -73,6 +73,26 @@ async function runBoth(
   return { oracleRes, candRes };
 }
 
+/**
+ * CONTRACT.md §7 #TG-TS15: frozen Phase 1 oracle craft snapshots were recorded on PoE2 0.5.5,
+ * while TS targets PoE2 1.0.0 with identical solver math. Fail closed unless oracle="0.5.5"
+ * and candidate="1.0.0", then align the normalized patch field before structural comparison.
+ */
+function alignCraftPatchForParity(
+  oracleNorm: Record<string, unknown> | null,
+  candNorm: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (
+    oracleNorm !== null &&
+    candNorm !== null &&
+    oracleNorm.patch === "0.5.5" &&
+    candNorm.patch === "1.0.0"
+  ) {
+    return { ...oracleNorm, patch: "1.0.0" };
+  }
+  return oracleNorm;
+}
+
 async function runMetaAndCraftDiffs(
   paths: ParityPaths,
   getOracle: OracleResultProvider,
@@ -133,10 +153,9 @@ async function runMetaAndCraftDiffs(
     "craft inspect --file <en_rare_bow> --json",
     ["craft", "inspect", "--file", bowFile, "--json"],
   );
-  const ciCmp = compareParityJson(
-    normalizeCraftInspect(ci.oracleRes.json),
-    normalizeCraftInspect(ci.candRes.json),
-  );
+  const ciOracleNorm = normalizeCraftInspect(ci.oracleRes.json);
+  const ciCandNorm = normalizeCraftInspect(ci.candRes.json);
+  const ciCmp = compareParityJson(alignCraftPatchForParity(ciOracleNorm, ciCandNorm), ciCandNorm);
   checks.push({
     name: "oracle.craft_inspect",
     passed: ci.oracleRes.exitCode === 0 && ci.candRes.exitCode === 0 && ciCmp.passed,
@@ -171,9 +190,11 @@ async function runMetaAndCraftDiffs(
       "--json",
     ],
   );
+  const oddsOracleNorm = normalizeCraftOdds(odds.oracleRes.json);
+  const oddsCandNorm = normalizeCraftOdds(odds.candRes.json);
   const oddsCmp = compareParityJson(
-    normalizeCraftOdds(odds.oracleRes.json),
-    normalizeCraftOdds(odds.candRes.json),
+    alignCraftPatchForParity(oddsOracleNorm, oddsCandNorm),
+    oddsCandNorm,
     { defaultNumericAbsTol: 1e-5 },
   );
   checks.push({
@@ -209,9 +230,11 @@ async function runMetaAndCraftDiffs(
     ],
     45_000,
   );
+  const planOracleNorm = normalizeCraftPlan(plan.oracleRes.json);
+  const planCandNorm = normalizeCraftPlan(plan.candRes.json);
   const planCmp = compareParityJson(
-    normalizeCraftPlan(plan.oracleRes.json),
-    normalizeCraftPlan(plan.candRes.json),
+    alignCraftPatchForParity(planOracleNorm, planCandNorm),
+    planCandNorm,
     {
       defaultNumericAbsTol: 1e-4,
       pathTolerances: {

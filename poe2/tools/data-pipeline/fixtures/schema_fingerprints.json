@@ -1,27 +1,42 @@
 {
   "schemaVersion": "1.0.0",
-  "poe2Patch": "0.5.5",
-  "generatedAt": "2026-12-01T00:00:00Z",
-  "overallHash": "21dfd6c73701b738dae98b193c6a7e348f77ad980c44a4a4e37815719b80ab8f",
+  "poe2Patch": "1.0.0",
+  "generatedAt": "1970-01-01T00:00:00Z",
+  "overallHash": "74522a3ecf37843c9cba85d656c66450066f40a843a44f4057a7abab1ad9b0a6",
   "tables": {
     "cross_realm_stats": {
       "tableName": "cross_realm_stats",
       "keyField": "statId",
       "rowCount": 880,
       "minExpectedRows": 616,
-      "columnCount": 7,
-      "keyShapeHash": "41fc83873b865d47f4ccaeb2866972763f656ab9804d5c7e54e502f4adea0b33",
-      "contentHash": "1ced26d653e8f99f919ee2613e7249bc3340b1a114e346fe54a8be5cd9a7f6f6",
+      "columnCount": 14,
+      "keyShapeHash": "ab48cbb1f61d7791fca9bed1ab58c9fa04eadb24535638dea054c487e0fe1497",
+      "contentHash": "9e4249a30347e4d5782f5965b8a9f6d35a6eeaa57e38350e885148f1be5836a0",
       "requiredKeys": [
         "cn",
         "cnFallback",
+        "cnStatus",
+        "cnTexts",
         "group",
         "intl",
+        "intlTexts",
         "statId",
+        "tier",
         "tw",
-        "twFallback"
+        "twFallback",
+        "twStatus",
+        "twTexts"
       ],
       "columns": [
+        {
+          "field": "better",
+          "types": [
+            "number"
+          ],
+          "nullable": false,
+          "optional": true,
+          "presenceRatio": 0.0034
+        },
         {
           "field": "cn",
           "types": [
@@ -35,6 +50,24 @@
           "field": "cnFallback",
           "types": [
             "boolean"
+          ],
+          "nullable": false,
+          "optional": false,
+          "presenceRatio": 1
+        },
+        {
+          "field": "cnStatus",
+          "types": [
+            "string"
+          ],
+          "nullable": false,
+          "optional": false,
+          "presenceRatio": 1
+        },
+        {
+          "field": "cnTexts",
+          "types": [
+            "array"
           ],
           "nullable": false,
           "optional": false,
@@ -59,7 +92,25 @@
           "presenceRatio": 1
         },
         {
+          "field": "intlTexts",
+          "types": [
+            "array"
+          ],
+          "nullable": false,
+          "optional": false,
+          "presenceRatio": 1
+        },
+        {
           "field": "statId",
+          "types": [
+            "string"
+          ],
+          "nullable": false,
+          "optional": false,
+          "presenceRatio": 1
+        },
+        {
+          "field": "tier",
           "types": [
             "string"
           ],
@@ -80,6 +131,24 @@
           "field": "twFallback",
           "types": [
             "boolean"
+          ],
+          "nullable": false,
+          "optional": false,
+          "presenceRatio": 1
+        },
+        {
+          "field": "twStatus",
+          "types": [
+            "string"
+          ],
+          "nullable": false,
+          "optional": false,
+          "presenceRatio": 1
+        },
+        {
+          "field": "twTexts",
+          "types": [
+            "array"
           ],
           "nullable": false,
           "optional": false,

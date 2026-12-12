@@ -25,8 +25,8 @@ import {
   ensureAnalyzerWorker,
   pctDelta,
   readInteger,
-  resolveWorkerPobVersion,
   roundTo,
+  workerStampOptions,
 } from "../worker_adapter.js";
 import { type CompareDimensionKey, spliceDimensionXml } from "../xml_utils.js";
 import { computeTreeDiff, type TreeDiffReport } from "./tree_diff.js";
@@ -408,10 +408,7 @@ export async function compareBuilds(
       dimensions,
       treeDiff,
     },
-    {
-      pob2Version: resolveWorkerPobVersion(mainWorker),
-      treeVersion: readStringOr(mainDigest.buildInfo, "treeVersion") || undefined,
-    },
+    workerStampOptions(mainWorker, mainDigest.buildInfo),
   );
 }
 
@@ -515,9 +512,6 @@ export async function diffBuilds(
       diff,
       treeDiff,
     },
-    {
-      pob2Version: resolveWorkerPobVersion(worker),
-      treeVersion: readStringOr(beforeDigest.buildInfo, "treeVersion") || undefined,
-    },
+    workerStampOptions(worker, beforeDigest.buildInfo),
   );
 }
