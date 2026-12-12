@@ -460,6 +460,11 @@ async function main(argv) {
   if (finalProbs.length > 0) {
     throw new Error(`Bundle verification failed: ${finalProbs.join("; ")}`);
   }
+  if (engRes.legacy05TreeRestored) {
+    process.stdout.write(
+      "::warning::Restored uncontaminated TreeData/0_5/tree.lua from pinned upstream baseline (PoB2 #2741 guard).\n",
+    );
+  }
   process.stdout.write(
     `Packed ${ENGINE_BUNDLE_NAME} (${engRes.bytes} bytes, files=${engRes.fileCount}, version=${engRes.version}, sha256=${sha256Hex(fs.readFileSync(engZip))})\n` +
       `Packed ${ZH_PACK_BUNDLE_NAME} (${zhRes.bytes} bytes, dataVersion=${zhRes.dataVersion ?? "none"}, sha256=${sha256Hex(fs.readFileSync(zhZip))})\n`,

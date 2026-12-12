@@ -162,6 +162,9 @@ jobs:
       - name: Run the release-tools self-test
         run: node apps/cli/scripts/release-tools.mjs --self-test
 
+      - name: Run the pack-engine-bundles self-test
+        run: node apps/cli/scripts/pack-engine-bundles.mjs --self-test
+
   # Fast unit tests start immediately in parallel with static gates (~1.5 min on routine PRs).
   test:
     name: TS unit tests (${{ matrix.label }})
@@ -548,6 +551,7 @@ jobs:
               packages/lua-bridge/dist/test/live_engine_rpcs.test.js \
               packages/lua-bridge/dist/test/eval_node_paths.test.js \
               packages/lua-bridge/dist/test/pob2_025_dual_abi.test.js \
+              packages/lua-bridge/dist/test/corpse_explosion_and_main_skill_shield.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
               apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js \
               apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js | tee "$tap_log"
