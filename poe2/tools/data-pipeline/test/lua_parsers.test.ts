@@ -483,6 +483,82 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
     assert.deepEqual(mixedSpectres[0]?.areas, ["Citadel of the Sun (Act 6)"]);
   });
 
+  it("parses 1.0 Metadata-keyed Bases/*.lua and nested bonded ModRunes.lua schemas", () => {
+    const bases10 = parseBasesLua(`
+      return function(itemBases)
+        itemBases["Metadata/Items/Flasks/FourCharm1"] = {
+          name = "Thawing Charm",
+          type = "Charm",
+          tags = { default = true, flask = true },
+        }
+        itemBases["Metadata/Items/Weapons/TwoHandWeapons/Traps/FourTrap1"] = {
+          name = "Basket Trap",
+          type = "TrapTool",
+          tags = { default = true, trap = true },
+        }
+        itemBases["Metadata/Items/Armours/Focii/FourFocus1"] = {
+          name = "Twig Focus",
+          type = "Focus",
+          tags = { default = true, focus = true },
+        }
+        itemBases["Metadata/Items/Armours/Shields/FourBuckler1"] = {
+          name = "Aegis Buckler",
+          type = "Shield",
+          subType = "Evasion",
+          tags = { default = true, shield = true, buckler = true },
+        }
+        itemBases["Metadata/Items/Jewels/JewelRadiusInt"] = {
+          name = "Time-Lost Sapphire",
+          type = "Jewel",
+          subType = "Radius",
+          tags = { default = true, jewel = true },
+        }
+        itemBases["Metadata/Items/Armours/BodyArmours/DupHidden"] = {
+          name = "Runeforged Fur Plate",
+          type = "Body Armour",
+          subType = "Armour",
+          hidden = true,
+          tags = { default = true, str_armour = true },
+        }
+        itemBases["Metadata/Items/Armours/BodyArmours/DupVisible"] = {
+          name = "Runeforged Fur Plate",
+          type = "Body Armour",
+          subType = "Armour",
+          tags = { default = true, str_armour = true },
+        }
+      end
+    `);
+    const slugByName = new Map(bases10.map((b) => [b.name, b.baseSlug]));
+    assert.equal(bases10.length, 6);
+    assert.equal(slugByName.get("Thawing Charm"), "Charms");
+    assert.equal(slugByName.get("Basket Trap"), "Traps");
+    assert.equal(slugByName.get("Twig Focus"), "Foci");
+    assert.equal(slugByName.get("Aegis Buckler"), "Bucklers");
+    assert.equal(slugByName.get("Time-Lost Sapphire"), "Time-Lost_Sapphire");
+    assert.equal(slugByName.get("Runeforged Fur Plate"), "Body_Armours_str");
+
+    const runes10 = parseModRunesLua(`
+      return {
+        ["Fox Idol"] = {
+          ["body armour"] = {
+            type = "Idol",
+            "Other Idols socketed in this item gain the benefits of their Bonded modifiers",
+            bonded = {
+              "+5% to Quality of all Skills",
+              statOrder = { 1140 },
+            },
+            levelReq = 50,
+          },
+        },
+      }
+    `);
+    assert.equal(runes10.length, 1);
+    assert.equal(runes10[0]?.name, "Fox Idol");
+    assert.equal(runes10[0]?.kind, "Idol");
+    assert.equal(runes10[0]?.reqLevel, 50);
+    assert.deepEqual(runes10[0]?.bondedSlots?.["body armour"], ["+5% to Quality of all Skills"]);
+  });
+
   it("extracts a full PoB2 Data/ directory and emits gzipped pipeline bundle in tmpdir", () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pipeline-lua-"));
     try {

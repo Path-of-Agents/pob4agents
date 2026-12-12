@@ -15,6 +15,7 @@ import {
   Pob2UniqueItemSchema,
   parseWithSchema,
 } from "../schemas.js";
+import { deriveBaseSlug } from "./base_slug.js";
 import {
   isLuaTable,
   type LuaTableValue,
@@ -206,35 +207,6 @@ export function computeDisplayTiers<T>(
   return out;
 }
 
-function deriveBaseSlug(
-  type: string,
-  subType: string | undefined,
-  tags: readonly string[],
-): string {
-  const typeToken = type.trim().replace(/\s+/g, "_");
-  const pluralized =
-    typeToken.endsWith("s") || typeToken.endsWith("Staff") || typeToken.endsWith("Focus")
-      ? typeToken
-      : `${typeToken}s`;
-  if (subType !== undefined && subType.length > 0) {
-    const attrParts: string[] = [];
-    const lowerSub = subType.toLowerCase();
-    if (lowerSub.includes("armour") || tags.includes("str_armour")) {
-      attrParts.push("str");
-    }
-    if (lowerSub.includes("evasion") || tags.includes("dex_armour")) {
-      attrParts.push("dex");
-    }
-    if (lowerSub.includes("energy shield") || tags.includes("int_armour")) {
-      attrParts.push("int");
-    }
-    if (attrParts.length > 0) {
-      return `${pluralized}_${attrParts.join("_")}`;
-    }
-  }
-  return pluralized;
-}
-
 function extractEntriesMap(source: string, indexedVar: string): Readonly<Record<string, LuaValue>> {
   const indexed = parseLuaIndexedTable(source, indexedVar);
   if (Object.keys(indexed).length > 0) {
@@ -245,13 +217,15 @@ function extractEntriesMap(source: string, indexedVar: string): Readonly<Record<
 
 export function parseBasesLua(source: string): Pob2BaseItem[] {
   const rawMap = extractEntriesMap(source, "itemBases");
-  const out: Pob2BaseItem[] = [];
+  const byName = new Map<string, { readonly item: Pob2BaseItem; readonly hidden: boolean }>();
 
-  for (const [name, rawVal] of Object.entries(rawMap)) {
+  for (const [rawKey, rawVal] of Object.entries(rawMap)) {
     if (!isLuaTable(rawVal)) {
-      throw new Error(`Invalid Bases.lua entry '${name}': expected Lua table`);
+      throw new Error(`Invalid Bases.lua entry '${rawKey}': expected Lua table`);
     }
     const e = rawVal.entries;
+    const name = luaString(e.name) ?? rawKey;
+    const hidden = luaBoolean(e.hidden) === true;
     const type = luaString(e.type) ?? "";
     const subType = luaString(e.subType);
     const implicit = luaString(e.implicit);
@@ -268,7 +242,7 @@ export function parseBasesLua(source: string): Pob2BaseItem[] {
           }
         : undefined;
 
-    const baseSlug = luaString(e.baseSlug) ?? deriveBaseSlug(type, subType, tags);
+    const baseSlug = luaString(e.baseSlug) ?? deriveBaseSlug(type, subType, tags, name);
     const parsed = parseWithSchema(
       Pob2BaseItemSchema,
       {
@@ -283,11 +257,15 @@ export function parseBasesLua(source: string): Pob2BaseItem[] {
       },
       `Bases.lua[${name}]`,
     );
-    out.push(parsed);
+    const prev = byName.get(name);
+    if (prev === undefined || (prev.hidden && !hidden)) {
+      byName.set(name, { item: parsed, hidden });
+    }
   }
 
-  out.sort((a, b) => a.name.localeCompare(b.name));
-  return out;
+  return [...byName.values()]
+    .map((entry) => entry.item)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const UNIQUE_METADATA_PREFIXES: readonly string[] = [
@@ -543,7 +521,12 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
     const e = rawVal.entries;
     const name = luaString(e.name) ?? key;
     let explicitKind = luaString(e.kind) ?? luaString(e.type);
-    let reqLevel = luaNumber(e.reqLevel) ?? luaNumber(e.level) ?? firstNumericElem(e.rank) ?? 0;
+    let reqLevel =
+      luaNumber(e.reqLevel) ??
+      luaNumber(e.levelReq) ??
+      luaNumber(e.level) ??
+      firstNumericElem(e.rank) ??
+      0;
     let isSocketBound = luaBoolean(e.isSocketBound) ?? luaBoolean(e.socketBound) ?? false;
     const slots: Record<string, string[]> = {};
     const bondedSlots: Record<string, string[]> = {};
@@ -556,6 +539,7 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
           slotName === "kind" ||
           slotName === "type" ||
           slotName === "reqLevel" ||
+          slotName === "levelReq" ||
           slotName === "level" ||
           slotName === "isSocketBound" ||
           slotName === "socketBound")
@@ -567,7 +551,8 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
         if (explicitKind === undefined && slotType !== undefined) {
           explicitKind = slotType;
         }
-        const slotRank = firstNumericElem(slotVal.entries.rank);
+        const slotRank =
+          luaNumber(slotVal.entries.levelReq) ?? firstNumericElem(slotVal.entries.rank);
         if (reqLevel === 0 && slotRank !== undefined) {
           reqLevel = slotRank;
         }
@@ -582,6 +567,12 @@ export function parseModRunesLua(source: string): Pob2Rune[] {
             bondedLines.push(line.replace(/^Bonded:\s*/i, "").trim());
           } else {
             normalLines.push(line);
+          }
+        }
+        for (const bLine of luaStringArray(slotVal.entries.bonded)) {
+          const clean = bLine.replace(/^Bonded:\s*/i, "").trim();
+          if (clean.length > 0 && !bondedLines.includes(clean)) {
+            bondedLines.push(clean);
           }
         }
         if (normalLines.length > 0) {

@@ -101,6 +101,7 @@ export const Pob2GemSchema = z.object({
   gemKind: Pob2GemKindSchema,
   isSupport: z.boolean(),
   isLineage: z.boolean(),
+  isItemGranted: z.boolean().optional(),
   supportTier: z.number().int().min(1).max(5).optional(),
   gemFamily: z.string().optional(),
   tags: z.array(z.string().min(1)),

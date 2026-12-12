@@ -297,6 +297,9 @@ export function enrichGemsWithSkills(
       .filter((sk): sk is Pob2SkillMetadata => sk !== undefined);
     const skill = relatedSkills[0];
     const isLineage = gem.isLineage || relatedSkills.some((sk) => sk.isLineage);
+    const isItemGranted =
+      gem.isItemGranted === true ||
+      /SkillGem(?:PlayerDefault|Ascendancy|Unique)/.test(`${gem.gameId} ${gem.id}`);
     const spiritCost =
       gem.spiritCost ??
       relatedSkills.find((sk) => sk.spiritReservationFlat !== undefined)?.spiritReservationFlat;
@@ -331,6 +334,7 @@ export function enrichGemsWithSkills(
       {
         ...gem,
         isLineage,
+        ...(isItemGranted ? { isItemGranted } : {}),
         ...(supportTier !== undefined ? { supportTier } : {}),
         ...(gemFamily !== undefined ? { gemFamily } : {}),
         ...(spiritCost !== undefined ? { spiritCost } : {}),
@@ -617,20 +621,22 @@ export function discoverLatestTreeJson(
   poe2RootDir: string,
 ): { readonly treeVersion: string; readonly treeJsonPath: string } | null {
   const treeDataDir = path.join(poe2RootDir, "TreeData");
-  if (!fs.existsSync(treeDataDir)) {
-    return null;
-  }
-  const candidates = fs
+  if (!fs.existsSync(treeDataDir)) return null;
+  const dirs = fs
     .readdirSync(treeDataDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && /^\d+_\d+$/.test(entry.name))
-    .map((entry) => ({
-      treeVersion: entry.name,
-      treeJsonPath: path.join(treeDataDir, entry.name, "tree.json"),
-    }))
-    .filter((item) => fs.existsSync(item.treeJsonPath))
-    .sort((a, b) => compareTreeVersions(a.treeVersion, b.treeVersion));
-
-  return candidates[candidates.length - 1] ?? null;
+    .map((entry) => entry.name)
+    .sort(compareTreeVersions);
+  const latestJson = dirs
+    .filter((v) => fs.existsSync(path.join(treeDataDir, v, "tree.json")))
+    .at(-1);
+  if (latestJson === undefined) return null;
+  const latestLua = dirs.filter((v) => fs.existsSync(path.join(treeDataDir, v, "tree.lua"))).at(-1);
+  const treeVersion =
+    latestLua !== undefined && compareTreeVersions(latestLua, latestJson) > 0
+      ? latestLua
+      : latestJson;
+  return { treeVersion, treeJsonPath: path.join(treeDataDir, latestJson, "tree.json") };
 }
 
 export function readLatestTreeSummary(poe2RootDir: string): Pob2TreeSummary | null {

@@ -309,8 +309,13 @@ Magic Utility Flasks cannot be Used
       });
       const liberationRune = queryGameData("rune", "Rune of Liberation", { store });
       assert.ok(
-        liberationRune.items.some((h) => h.name === "Rune of Acrobatics"),
-        "expected Rune of Liberation alias query to match Rune of Acrobatics on 0.5.5 catalog",
+        liberationRune.items.some((h) => h.name === "Rune of Liberation"),
+        "expected Rune of Liberation to resolve on 1.0 catalog",
+      );
+      const acrobaticsAlias = queryGameData("rune", "Rune of Acrobatics", { store });
+      assert.ok(
+        acrobaticsAlias.items.some((h) => h.name === "Rune of Liberation"),
+        "expected legacy Rune of Acrobatics alias query to match Rune of Liberation on 1.0 catalog",
       );
 
       const treeRes = queryGameData("tree", "Witch", { store });

@@ -359,7 +359,7 @@ describe("WeGame multiline sliding window, compound prefixes, magic base fallbac
       tr.translateRune("海幽夏的耐热灵核").translated,
       "Hayoxi's Soul Core of Heatproofing",
     );
-    assert.equal(tr.translateRune("艾丁的獠牙之遗产").translated, "Legacy of Edyrns Tusks");
+    assert.equal(tr.translateRune("艾丁的獠牙之遗产").translated, "Legacy of Edyrn's Tusks");
 
     // Offline The Adorned 2-line CN mod via sliding window
     const wAdorned = new Set<string>();

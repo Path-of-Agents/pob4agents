@@ -63,7 +63,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let ee2Dir: string | undefined;
   let baselineFingerprintsPath: string | undefined;
   let outDir: string | undefined;
-  let poe2Patch = "0.5.5";
+  let poe2Patch = "1.0.0";
   let profile: PipelineProfile = "full";
   let offline = false;
   let acceptDrift = false;
