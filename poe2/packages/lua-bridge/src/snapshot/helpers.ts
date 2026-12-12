@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, POB_COLOR_CODE_RE } from "@pob4agents/core";
+import { isRecord, ownValue, POB_COLOR_CODE_RE } from "@pob4agents/core";
 import type { EngineCall } from "../bridge/methods.js";
 
 import type { SnapshotWorker } from "./types.js";
@@ -111,13 +111,60 @@ export function stripPobEscapes(val: unknown): string {
   return val.replace(POB_COLOR_CODE_RE, "").trim();
 }
 
+const MAX_CANONICAL_SORT_DEPTH = 32;
+
+function compareAsciiKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function sortValueKeysDeterministic(value: unknown, depth = 0): unknown {
+  if (depth >= MAX_CANONICAL_SORT_DEPTH) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sortValueKeysDeterministic(item, depth + 1));
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  const keys = Object.keys(value).sort(compareAsciiKeys);
+  for (const key of keys) {
+    const entry = ownValue(value, key);
+    if (entry === undefined) {
+      continue;
+    }
+    Object.defineProperty(out, key, {
+      value: sortValueKeysDeterministic(entry, depth + 1),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
+
 export function cleanPointsRecord(pts: unknown): Record<string, unknown> {
   if (!isRecord(pts)) {
     return {};
   }
-  const out: Record<string, unknown> = { ...pts };
-  if (typeof out.display === "string") {
-    out.display = stripPobEscapes(out.display);
+  const out: Record<string, unknown> = {};
+  const keys = Object.keys(pts).sort(compareAsciiKeys);
+  for (const key of keys) {
+    const raw = ownValue(pts, key);
+    if (raw === undefined) {
+      continue;
+    }
+    const cleaned =
+      key === "display" && typeof raw === "string"
+        ? stripPobEscapes(raw)
+        : sortValueKeysDeterministic(raw, 1);
+    Object.defineProperty(out, key, {
+      value: cleaned,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }

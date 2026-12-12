@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { luaTopLevelFields } from "@pob4agents/core";
 import {
+  cleanPointsRecord,
   discoverLatestTreeVersion,
   type EngineCaps,
   enumerateJewelSocketsFromLua,
@@ -658,5 +659,57 @@ return -- trailing header comment before opening brace
       "questAct 5Oriath DocksBoss",
     ]);
     assert.deepEqual(parsed.optionKeys, ["questAct 5Sunken VaultAltar"]);
+  });
+});
+
+describe("cleanPointsRecord deterministic key ordering", () => {
+  it("produces byte-identical JSON regardless of top-level and nested weaponSets key insertion order", () => {
+    const orderA: Record<string, unknown> = {
+      used: 121,
+      max: 123,
+      ascUsed: 8,
+      ascMax: 8,
+      display: "^7121/123 ^x808080(8/8)",
+      weaponSets: [
+        { used: 18, max: 24, set: 1, breakdown: { travel: 4, notable: 14 } },
+        { max: 24, set: 2, used: 16, breakdown: { notable: 12, travel: 4 } },
+      ],
+    };
+    const orderB: Record<string, unknown> = {
+      weaponSets: [
+        { breakdown: { notable: 14, travel: 4 }, set: 1, max: 24, used: 18 },
+        { set: 2, breakdown: { travel: 4, notable: 12 }, used: 16, max: 24 },
+      ],
+      display: "^7121/123 ^x808080(8/8)",
+      ascMax: 8,
+      max: 123,
+      ascUsed: 8,
+      used: 121,
+    };
+
+    const cleanedA = cleanPointsRecord(orderA);
+    const cleanedB = cleanPointsRecord(orderB);
+    assert.equal(JSON.stringify(cleanedA), JSON.stringify(cleanedB));
+    assert.deepEqual(Object.keys(cleanedA), [
+      "ascMax",
+      "ascUsed",
+      "display",
+      "max",
+      "used",
+      "weaponSets",
+    ]);
+    assert.equal(cleanedA.display, "121/123 (8/8)");
+  });
+
+  it("handles prototype-named keys safely without mutating Object.prototype", () => {
+    const raw: unknown = JSON.parse(
+      '{"used":10,"__proto__":{"polluted":true},"constructor":"safe"}',
+    );
+    const cleaned = cleanPointsRecord(raw);
+    assert.equal(Object.getPrototypeOf(cleaned), Object.prototype);
+    assert.equal(Object.hasOwn(cleaned, "__proto__"), true);
+    assert.equal(Object.hasOwn(Object.prototype, "polluted"), false);
+    assert.equal(cleaned.used, 10);
+    assert.equal(cleaned.constructor, "safe");
   });
 });
