@@ -303,6 +303,7 @@ function matchesZipPrefix(relLow, prefix) {
 
 export function extractZipEntriesSafe(zipBuf, destDir, options = {}) {
   const onlyPrefixes = options.onlyPrefixes ?? [];
+  const filterEntry = typeof options.filterEntry === "function" ? options.filterEntry : null;
   const maxTotalBytes = options.maxTotalBytes ?? 256 * 1024 * 1024;
   const maxEntryBytes = options.maxEntryBytes ?? 64 * 1024 * 1024;
   const rawEntries = inspectZipEntries(zipBuf);
@@ -341,6 +342,9 @@ export function extractZipEntriesSafe(zipBuf, destDir, options = {}) {
     const rel = parts.join("/");
     const low = rel.toLowerCase();
     if (onlyPrefixes.length > 0 && !onlyPrefixes.some((p) => matchesZipPrefix(low, p))) {
+      continue;
+    }
+    if (filterEntry !== null && !filterEntry(rel)) {
       continue;
     }
     const outPath = path.resolve(destResolved, ...parts);

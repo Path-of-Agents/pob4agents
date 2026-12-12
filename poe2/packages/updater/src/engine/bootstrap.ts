@@ -11,6 +11,7 @@ import {
   resolveEngineRoot,
   resolveMirror,
   resolveReleaseSource,
+  resolveReleaseTagOverride,
   resolveRuntimeDir,
   STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
@@ -20,8 +21,8 @@ import { EngineGateError, UpdateAppError } from "../errors.js";
 import { ensureWritableDir, type WritableDirFsOps } from "../json_io.js";
 import type { SleepFn } from "../net/download_throttle.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
-import type { HttpFetcher } from "../net/releases.js";
-import { verifyLocalDirSignature } from "../net/signature.js";
+import { assetUrl, channelJsonUrl, type HttpFetcher } from "../net/releases.js";
+import { SUMS_NAME, verifyLocalDirSignature } from "../net/signature.js";
 import { recoverIdleEngine, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
 import { bootstrapEngineFromGitCode, checkAndApplyGitCodeUpdates } from "./gitcode_bundle.js";
 import { bootstrapEngineFromGitHub } from "./github_bootstrap.js";
@@ -59,6 +60,7 @@ export interface BootstrapEngineOptions {
   readonly source?: string | null | undefined;
   readonly engineRef?: string | null | undefined;
   readonly releaseTag?: string | undefined;
+  readonly useReleaseBundles?: boolean | undefined;
   readonly gitcodeChannelUrl?: string | undefined;
   readonly gitcodeDownloadBase?: string | undefined;
   readonly fromDir?: string | undefined;
@@ -94,6 +96,7 @@ export interface IncrementalUpdateOptions {
   readonly engineRef?: string | null | undefined;
   readonly includeZh?: boolean | undefined;
   readonly releaseTag?: string | undefined;
+  readonly useReleaseBundles?: boolean | undefined;
   readonly gitcodeChannelUrl?: string | undefined;
   readonly gitcodeDownloadBase?: string | undefined;
   readonly offline?: boolean | undefined;
@@ -116,6 +119,27 @@ export interface IncrementalUpdateOptions {
   readonly publicKeys?: readonly string[] | undefined;
   readonly requireSignature?: boolean | undefined;
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
+}
+
+function shouldUseGithubReleaseBundles(
+  source: string,
+  options: {
+    readonly engineRef?: string | null | undefined;
+    readonly releaseTag?: string | undefined;
+    readonly useReleaseBundles?: boolean | undefined;
+  },
+  env: Readonly<NodeJS.ProcessEnv>,
+): boolean {
+  if (source !== "github") {
+    return false;
+  }
+  if (options.engineRef !== undefined && options.engineRef !== null) {
+    return false;
+  }
+  return (
+    options.useReleaseBundles === true ||
+    resolveReleaseTagOverride(options.releaseTag, env) !== null
+  );
 }
 
 function assertEngineRefCompatibleWithSource(
@@ -176,6 +200,8 @@ export async function bootstrapEngine(
         localPobVersion: ver,
         remotePobVersion: ver,
         source: "offline-seed",
+        ...(vers.upstreamCommit ? { upstreamCommit: vers.upstreamCommit } : {}),
+        ...(vers.latestTreeVersion ? { latestTreeVersion: vers.latestTreeVersion } : {}),
         updatedFilesCount: staged.size,
         signatureVerified: localSig.verified,
         ...(applyRes.probe !== null ? { probe: applyRes.probe } : {}),
@@ -215,24 +241,40 @@ export async function bootstrapEngine(
     }
 
     // Validate connectivity before downloading a new install or switching refs.
+    const useGithubBundles = shouldUseGithubReleaseBundles(effSource, options, env);
+    const resolvedReleaseTag = useGithubBundles
+      ? resolveReleaseTagOverride(options.releaseTag, env)
+      : null;
+    const bundleProbeUrl = useGithubBundles
+      ? resolvedReleaseTag !== null
+        ? assetUrl(resolvedReleaseTag, SUMS_NAME, {
+            source: "github",
+            mirror: options.mirror,
+            env,
+          })
+        : channelJsonUrl({ source: "github", mirror: options.mirror, env })
+      : undefined;
     await runBootstrapPrecheck({
       fetcher: options.fetcher,
       proxy: options.proxy,
       mirror: options.mirror,
       source: options.source,
       engineRef: options.engineRef,
+      probeUrl: bundleProbeUrl,
       gitcodeChannelUrl: options.gitcodeChannelUrl,
       env,
       timeoutMs: options.precheckTimeoutMs ?? BOOTSTRAP_PRECHECK_TIMEOUT_MS,
     });
     const fetcher = resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env });
-    if (effSource === "gitcode") {
+    if (effSource === "gitcode" || useGithubBundles) {
       return bootstrapEngineFromGitCode({
         engDir,
         rtDir,
         env,
         platform: plat,
         fetcher,
+        source: effSource,
+        mirror: options.mirror,
         includeZh: options.includeZh,
         releaseTag: options.releaseTag,
         gitcodeChannelUrl: options.gitcodeChannelUrl,
@@ -333,6 +375,7 @@ export async function checkAndApplyUpdates(
       engineRef: options.engineRef,
       includeZh: options.includeZh,
       releaseTag: options.releaseTag,
+      useReleaseBundles: options.useReleaseBundles,
       gitcodeChannelUrl: options.gitcodeChannelUrl,
       gitcodeDownloadBase: options.gitcodeDownloadBase,
       rawDirectProbe: options.rawDirectProbe,
@@ -379,13 +422,17 @@ export async function checkAndApplyUpdates(
   const effSource = resolveReleaseSource(options.source, env);
   assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
   const fetcher = resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env });
-  if (effSource === "gitcode") {
+  const useGithubBundles = shouldUseGithubReleaseBundles(effSource, options, env);
+  if (effSource === "gitcode" || useGithubBundles) {
     return checkAndApplyGitCodeUpdates({
       engDir: activeDir,
       rtDir,
       env,
       platform: plat,
       fetcher,
+      source: effSource,
+      mirror: options.mirror,
+      includeZh: options.includeZh,
       localVers,
       prevState: prev,
       checkOnly: options.checkOnly,
