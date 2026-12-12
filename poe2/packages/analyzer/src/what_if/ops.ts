@@ -356,8 +356,8 @@ async function applySkillAndConfigOps(
 
   if (spec.configKey !== undefined) {
     checkInput(spec.configKey, "config_var");
-    if (isCustomModsKey(spec.configKey)) {
-      await applyCustomModsValue(String(spec.configValue ?? ""));
+    if (isCustomModsKey(spec.configKey) && typeof spec.configValue === "string") {
+      await applyCustomModsValue(spec.configValue);
     } else {
       const cfgRes = await worker.call("set_config", {
         var: spec.configKey,
@@ -384,8 +384,8 @@ async function applySkillAndConfigOps(
       const ckey = rawK.trim();
       if (ckey.length === 0) continue;
       checkInput(ckey, "config_var");
-      if (isCustomModsKey(ckey)) {
-        await applyCustomModsValue(String(cval ?? ""));
+      if (isCustomModsKey(ckey) && typeof cval === "string") {
+        await applyCustomModsValue(cval);
         continue;
       }
       const cfgRes = await worker.call("set_config", { var: ckey, value: cval });

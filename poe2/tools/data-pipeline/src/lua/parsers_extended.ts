@@ -604,17 +604,14 @@ export function parseTreeJson(raw: unknown, treeVersion: string): Pob2TreeSummar
 }
 
 function compareTreeVersions(a: string, b: string): number {
-  const partsA = a.split("_").map((n) => Number.parseInt(n, 10));
-  const partsB = b.split("_").map((n) => Number.parseInt(n, 10));
-  const maxLen = Math.max(partsA.length, partsB.length);
-  for (let i = 0; i < maxLen; i += 1) {
-    const va = partsA[i] ?? 0;
-    const vb = partsB[i] ?? 0;
-    if (va !== vb) {
-      return va - vb;
-    }
+  const partsA = a.split("_");
+  const partsB = b.split("_");
+  for (let i = 0; i < 2; i += 1) {
+    const va = Number.parseInt(partsA[i] ?? "0", 10);
+    const vb = Number.parseInt(partsB[i] ?? "0", 10);
+    if (va !== vb) return va - vb;
   }
-  return 0;
+  return a.localeCompare(b);
 }
 
 export function discoverLatestTreeJson(
@@ -624,7 +621,7 @@ export function discoverLatestTreeJson(
   if (!fs.existsSync(treeDataDir)) return null;
   const dirs = fs
     .readdirSync(treeDataDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^\d+_\d+$/.test(entry.name))
+    .filter((entry) => entry.isDirectory() && /^\d+_\d+(?:_[a-z0-9]+)?$/i.test(entry.name))
     .map((entry) => entry.name)
     .sort(compareTreeVersions);
   const latestJson = dirs

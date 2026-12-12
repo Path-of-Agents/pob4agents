@@ -637,6 +637,16 @@ describe("PoB2 Data/*.lua Zod-validated parsers (#11)", () => {
       fs.writeFileSync(json10, '{"classes":[],"nodes":{}}', "utf8");
       const with10 = discoverLatestTreeJson(tmpRoot);
       assert.deepEqual(with10, { treeVersion: "1_0", treeJsonPath: json10 });
+
+      // Suffixed tree version directories (e.g. 1_0_hotfix1) are recognized consistently with TREE_DATA_LUA_RE.
+      const td10Hotfix = path.join(tmpRoot, "TreeData", "1_0_hotfix1");
+      fs.mkdirSync(td10Hotfix, { recursive: true });
+      const json10Hotfix = path.join(td10Hotfix, "tree.json");
+      fs.writeFileSync(json10Hotfix, '{"classes":[],"nodes":{}}', "utf8");
+      assert.deepEqual(discoverLatestTreeJson(tmpRoot), {
+        treeVersion: "1_0_hotfix1",
+        treeJsonPath: json10Hotfix,
+      });
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

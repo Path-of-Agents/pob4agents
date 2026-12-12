@@ -263,8 +263,37 @@ local function norm_b(s)
 	return s:gsub("%s+", " "):lower()
 end
 
-local function scan_fox_idol_unsimulated(build, mod_db)
-	if mod_db and (mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded")) then return {} end
+local function resolve_can_use_bonded(build, mod_db, active_ws)
+	local checked = false
+	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
+		checked = true
+		if mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded") then
+			return true
+		end
+	end
+	local alloc = build and build.spec and build.spec.allocNodes
+	if type(alloc) == "table" then
+		for _, nd in pairs(alloc) do
+			if type(nd) == "table" then
+				local am = tonumber(nd.allocMode) or 0
+				if active_ws == nil or am == 0 or am == active_ws then
+					local ml = nd.modList
+					if type(ml) == "table" and type(ml.Flag) == "function" then
+						checked = true
+						if ml:Flag(nil, "CanUseBonded") or ml:Flag(nil, "Condition:CanUseBondedModifiers") then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	if checked then return false end
+	return nil
+end
+
+local function scan_fox_idol_unsimulated(build, can_use_bonded)
+	if can_use_bonded == true then return {} end
 	local itab = build.itemsTab
 	local iid = type(itab) == "table" and slot_item_id(itab, itab.activeItemSet, "Body Armour") or 0
 	local it = (iid > 0 and type(itab.items) == "table") and itab.items[iid] or nil
@@ -350,14 +379,11 @@ local function handle_red_text_probe(_params)
 	local env = build.calcsTab and build.calcsTab.mainEnv
 	local output, mod_db = (env and env.player and env.player.output) or {}, env and env.player and env.player.modDB
 	local active_ws = WS.read_active_weapon_set(build.itemsTab and build.itemsTab.activeItemSet)
-	local can_use_bonded = nil
-	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
-		can_use_bonded = (mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded")) and true or false
-	end
+	local can_use_bonded = resolve_can_use_bonded(build, mod_db, active_ws)
 	local asc_name = tostring((build.spec and build.spec.curAscendClassName) or "")
 	local tree_ver = tostring((build.spec and build.spec.treeVersion) or "")
 	local item_hits, active_items = scan_items_and_jewels(build, mod_db, output, active_ws)
-	return { game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = collect_allocated_passive_highlights(build, active_ws), items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, mod_db), elapsedMs = now_ms() - t0 }
+	return { game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = collect_allocated_passive_highlights(build, active_ws), items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0 }
 end
 M.rpc_handlers = { red_text_probe = handle_red_text_probe }
 return M

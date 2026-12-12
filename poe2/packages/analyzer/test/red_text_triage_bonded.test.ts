@@ -304,12 +304,15 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
         assert.equal(gloveEntry.impactSummary, INACTIVE_NON_SHAMAN_BONDED_MSG);
       }
 
-      // Regression: deep_audit_probe scan_bonded_runes supports 1.0 CanUseBonded and ba.bonded subtables.
-      const shamanXml = [
+      // Regression: real Shaman allocating Wisdom of the Maji (42253) with NO item text must report
+      // canUseBonded=true in both red_text_probe and deep_audit_probe (CalcSetup keeps CanUseBonded on
+      // nodesModsList in 1.0 rather than env.player.modDB) and emit zero inactive_bonded_runes findings.
+      const shamanTreeVer = isNative10 ? "1_0" : "0_5";
+      const shamanAscOnlyXml = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         "<PathOfBuilding2>",
         '  <Build level="90" targetVersion="0_1" className="Druid" ascendClassName="Shaman" mainSocketGroup="1"/>',
-        '  <Tree activeSpec="1"><Spec treeVersion="0_5" classId="11" ascendClassId="2" nodes=""/></Tree>',
+        `  <Tree activeSpec="1"><Spec treeVersion="${shamanTreeVer}" classId="11" ascendClassId="2" nodes="35535,33824,42253"/></Tree>`,
         '  <Items activeItemSet="1">',
         '    <Item id="1">',
         "Rarity: RARE",
@@ -318,7 +321,6 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
         "Sockets: S",
         "Rune: Bear Idol",
         "Implicits: 0",
-        "Gain the benefits of Bonded modifiers on Runes and Idols",
         "    </Item>",
         '    <ItemSet id="1" useSecondWeaponSet="false"><Slot name="Gloves" itemId="1"/></ItemSet>',
         "  </Items>",
@@ -327,12 +329,22 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
       ].join("\n");
       await client.call(
         "import_code",
-        { code: xmlToShareCode(shamanXml), mode: "replace" },
+        { code: xmlToShareCode(shamanAscOnlyXml), mode: "replace" },
         30_000,
+      );
+      const shamanRedProbe = await client.call("red_text_probe", {}, 30_000);
+      assert.equal(
+        ownValue(shamanRedProbe, "canUseBonded"),
+        true,
+        "red_text_probe must detect Shaman Wisdom of the Maji CanUseBonded from allocated passive node",
       );
       const shamanProbe = await client.call("deep_audit_probe", {}, 30_000);
       const shamanBonded = ownValue(shamanProbe, "bondedRunes");
-      assert.equal(isRecord(shamanBonded) && ownValue(shamanBonded, "canUseBonded"), true);
+      assert.equal(
+        isRecord(shamanBonded) && ownValue(shamanBonded, "canUseBonded"),
+        true,
+        "deep_audit_probe must detect Shaman Wisdom of the Maji CanUseBonded from allocated passive node",
+      );
       const worker = createTransportWorkerAdapter(client, {
         engineDir: envEngineDir,
         caps: client.getCaps(),
@@ -341,17 +353,19 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
       assert.equal(
         shamanAudit.findings.some((f) => f.category === "inactive_bonded_runes"),
         false,
-        "Shaman with CanUseBonded must never trigger inactive_bonded_runes",
+        "Shaman allocating Wisdom of the Maji must never trigger inactive_bonded_runes",
       );
 
       // Non-Shaman with Rune: Bear Idol (no raw Bonded: text) must still be detected via ModRunes.lua ba.bonded / array.
-      const nonShamanBaXml = shamanXml
+      const nonShamanBaXml = shamanAscOnlyXml
         .replace(
           'className="Druid" ascendClassName="Shaman"',
           'className="Warrior" ascendClassName="Titan"',
         )
-        .replace('classId="11" ascendClassId="2"', 'classId="6" ascendClassId="1"')
-        .replace("Gain the benefits of Bonded modifiers on Runes and Idols\n", "");
+        .replace(
+          `treeVersion="${shamanTreeVer}" classId="11" ascendClassId="2" nodes="35535,33824,42253"`,
+          `treeVersion="${shamanTreeVer}" classId="6" ascendClassId="1" nodes=""`,
+        );
       await client.call(
         "import_code",
         { code: xmlToShareCode(nonShamanBaXml), mode: "replace" },

@@ -175,13 +175,40 @@ local function cat_has_bonded(cat)
 	return false
 end
 
+local function resolve_can_use_bonded(build, mod_db, active_ws)
+	local checked = false
+	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
+		checked = true
+		if mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded") then
+			return true
+		end
+	end
+	local alloc = build and build.spec and build.spec.allocNodes
+	if type(alloc) == "table" then
+		for _, nd in pairs(alloc) do
+			if type(nd) == "table" then
+				local am = tonumber(nd.allocMode) or 0
+				if active_ws == nil or am == 0 or am == active_ws then
+					local ml = nd.modList
+					if type(ml) == "table" and type(ml.Flag) == "function" then
+						checked = true
+						if ml:Flag(nil, "CanUseBonded") or ml:Flag(nil, "Condition:CanUseBondedModifiers") then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	if checked then return false end
+	return nil
+end
+
 local function scan_bonded_runes(build, mod_db)
 	local spec = build and build.spec
 	local asc_name = tostring((spec and spec.curAscendClassName) or "")
-	local can_use = nil
-	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
-		can_use = (mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded")) and true or false
-	end
+	local active_ws = WS.read_active_weapon_set(build and build.itemsTab and build.itemsTab.activeItemSet)
+	local can_use = resolve_can_use_bonded(build, mod_db, active_ws)
 	local affected, seen_ids, all_ba_idol, has_fox_idol = {}, {}, {}, false
 	local itab = build and build.itemsTab
 	local rune_db = data and data.itemMods and data.itemMods.Runes or {}

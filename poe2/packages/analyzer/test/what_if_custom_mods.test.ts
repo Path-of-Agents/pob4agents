@@ -174,6 +174,34 @@ describe("@pob4agents/analyzer — what-if customMods real-engine calculation, C
     assert.equal(variants.results[3]?.label, HYPOTHETICAL_LABEL);
   });
 
+  it("only routes string customMods configKey/configVars values to set_custom_mods and preserves set_config for non-strings", async () => {
+    const mock = createStatefulMockBridge();
+    const seenCalls: Array<{ readonly method: string; readonly params: unknown }> = [];
+    const baseTransport = mock.transport;
+    const spyTransport = {
+      ...baseTransport,
+      request: async (req: Parameters<typeof baseTransport.request>[0]) => {
+        seenCalls.push({ method: req.method, params: req.params });
+        return baseTransport.request(req);
+      },
+    };
+    const worker = createTransportWorkerAdapter(spyTransport, { pobVersion: "0.26.0" });
+
+    await whatIfConfig(worker, { configKey: "customMods", configValue: 42 });
+    await whatIfConfig(worker, { configVars: { customMods: true } });
+
+    assert.equal(
+      seenCalls.some((c) => c.method === "set_custom_mods"),
+      false,
+      "non-string customMods values must not be coerced into set_custom_mods",
+    );
+    assert.equal(
+      seenCalls.filter((c) => c.method === "set_config").length,
+      2,
+      "non-string customMods values must fall back to set_config",
+    );
+  });
+
   const envEngineDir = process.env.POB2_ENGINE_DIR?.trim() ?? "";
   const hasRealEngine = envEngineDir.length > 0 && isValidEngineDir(envEngineDir);
 
