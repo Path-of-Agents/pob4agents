@@ -1,4 +1,4 @@
-# pob4agents (`pob` / `pob2`)
+# pob4agents (p4a / p4a2)
 
 **简体中文** | [English](README_EN.md)
 
