@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Zero-dependency builder for PoE2 GitCode/release dual bundles:
-//   - pob2-engine.zip  (slim headless PoB2 engine snapshot, SHA-1 verified against manifest.xml)
+//   - pob2-engine.zip  (slim headless PoB2 engine snapshot, commit-archive or manifest.xml mode)
 //   - pob2-zh-pack.zip (PobTools-zh bridge + PoE2 zh-rCN/zh-rTW pack, ECDSA P-256 verified)
 // Both bundles enforce a hard 50 MiB size cap (GitCode 51 MB attachment ceiling).
 
-import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEngineUpstreamConfig, packEngineFromCommit } from "./pack-engine-archive.mjs";
+import { runPackEngineSelfTests } from "./pack-engine-selftest.mjs";
 import {
   fetchBufferWithRetry,
   fetchVerifiedPobToolsManifest,
@@ -22,11 +22,9 @@ import {
   pickZipAsset,
   readPobToolsPublicKeys,
   resolveLatestCompatibleDataManifest,
-  runPobToolsDataAdvanceSelfTest,
-  sha1Hex,
   sha256Hex,
+  UPSTREAM_PIN_FILENAME,
   validateSafeName,
-  verifyP256Signature,
   verifyPobSha1,
   ZH_PACK_APP_PREFIXES,
   ZH_PACK_PREFIXES,
@@ -40,6 +38,8 @@ import {
 } from "./release-pack.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
+
+export { loadEngineUpstreamConfig, packEngineFromCommit };
 
 export const ENGINE_BUNDLE_NAME = "pob2-engine.zip";
 export const ZH_PACK_BUNDLE_NAME = "pob2-zh-pack.zip";
@@ -107,6 +107,12 @@ export async function packEngineFromDir(engineSrcDir, outZipPath, maxBytes) {
     const stagePoe2 = path.join(tmp, "PoE2");
     fs.mkdirSync(stagePoe2, { recursive: true });
     fs.writeFileSync(path.join(stagePoe2, "manifest.xml"), manifest.rawXml, "utf8");
+    const srcPin = path.join(poe2Src, UPSTREAM_PIN_FILENAME);
+    let extraFiles = 0;
+    if (fs.existsSync(srcPin) && fs.statSync(srcPin).isFile()) {
+      fs.copyFileSync(srcPin, path.join(stagePoe2, UPSTREAM_PIN_FILENAME));
+      extraFiles += 1;
+    }
     for (const entry of manifest.files) {
       const src = path.join(poe2Src, ...entry.localRel.split("/"));
       if (!fs.existsSync(src)) {
@@ -127,14 +133,16 @@ export async function packEngineFromDir(engineSrcDir, outZipPath, maxBytes) {
       ENGINE_BUNDLE_NAME,
       maxBytes,
     );
-    return { version: manifest.version, fileCount: manifest.files.length + 1, bytes };
+    return { version: manifest.version, fileCount: manifest.files.length + 1 + extraFiles, bytes };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
-export async function packEngineFromUpstream(outZipPath, maxBytes, concurrency = 12) {
-  const mResp = await fetchBufferWithRetry(POB2_MANIFEST_URL, { timeoutMs: 30_000 });
+export async function packEngineFromUpstream(outZipPath, maxBytes, concurrency = 12, options = {}) {
+  const manifestUrl = options.manifestUrl ?? POB2_MANIFEST_URL;
+  const maxAttempts = options.maxAttempts ?? 4;
+  const mResp = await fetchBufferWithRetry(manifestUrl, { timeoutMs: 30_000, maxAttempts });
   const manifest = parseSlimManifest(mResp.body.toString("utf8"));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pack-eng-up-"));
   try {
@@ -167,6 +175,7 @@ export async function packEngineFromUpstream(outZipPath, maxBytes, concurrency =
               .join("/");
             const resp = await fetchBufferWithRetry(`${base}${quoted}`, {
               timeoutMs: 45_000,
+              maxAttempts,
               signal: controller.signal,
             });
             if (!verifyPobSha1(resp.body, entry.sha1)) {
@@ -236,6 +245,29 @@ export async function packZhPackFromDir(zhSrcDir, outZipPath, maxBytes) {
   }
 }
 
+async function resolveSelectedDataManifest(appManifest, appVersion, publicKeys, options) {
+  const explicitTag = typeof options.zhDataTag === "string" ? options.zhDataTag.trim() : "";
+  if (explicitTag.length > 0) {
+    const safeTag = validateSafeName(explicitTag, true);
+    const manifest = await fetchVerifiedPobToolsManifest(safeTag, "data", publicKeys, {
+      downloadBase: options.downloadBase,
+      maxAttempts: options.maxAttempts,
+    });
+    const minApp = typeof manifest.minApp === "string" ? manifest.minApp : undefined;
+    if (!isVersionGte(appVersion, minApp)) {
+      throw new Error(
+        `PobTools-zh data tag '${safeTag}' requires app >= ${minApp}, but latest app is ${appVersion}`,
+      );
+    }
+    return { tag: safeTag, manifest };
+  }
+  const rawDataTag = typeof appManifest.dataTag === "string" ? appManifest.dataTag.trim() : "";
+  return resolveLatestCompatibleDataManifest(rawDataTag, appVersion, publicKeys, {
+    downloadBase: options.downloadBase,
+    maxAttempts: options.maxAttempts,
+  });
+}
+
 export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {}) {
   const publicKeys = options.publicKeys ?? readPobToolsPublicKeys();
   const latestUrl = options.latestUrl ?? POBTOOLS_LATEST_URL;
@@ -278,14 +310,12 @@ export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {})
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pack-zh-up-"));
   try {
     extractZipEntriesSafe(appZipResp.body, tmp, { onlyPrefixes: ZH_PACK_APP_PREFIXES });
-    const rawDataTag = typeof appManifest.dataTag === "string" ? appManifest.dataTag.trim() : "";
     let dataVersion = null;
-    const resolvedData = await resolveLatestCompatibleDataManifest(
-      rawDataTag,
-      version,
-      publicKeys,
-      { downloadBase, maxAttempts: options.maxAttempts },
-    );
+    const resolvedData = await resolveSelectedDataManifest(appManifest, version, publicKeys, {
+      downloadBase,
+      maxAttempts: options.maxAttempts,
+      zhDataTag: options.zhDataTag,
+    });
     if (resolvedData !== null) {
       const dataMinApp =
         typeof resolvedData.manifest.minApp === "string" ? resolvedData.manifest.minApp : undefined;
@@ -335,224 +365,63 @@ export async function packZhPackFromUpstream(outZipPath, maxBytes, options = {})
   }
 }
 
-async function runUpstreamHttpSelfTest(tmp, pubHex, privateKey) {
-  const sign = (buf) =>
-    crypto.sign("sha256", buf, { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("hex");
-  const appStage = path.join(tmp, "http-app");
-  fs.mkdirSync(path.join(appStage, "Data", "bridge"), { recursive: true });
-  fs.writeFileSync(path.join(appStage, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
-  const appZipPath = path.join(tmp, "app-fixture.zip");
-  writeReproducibleZip(appZipPath, appStage);
-  const appZipBytes = fs.readFileSync(appZipPath);
-
-  const specialAsset = "PobTools+Update(1)[zh].zip";
-  const encodedAsset = encodeURIComponent(specialAsset);
-  const appManifestBuf = Buffer.from(
-    JSON.stringify({
-      tag: "v1.2.3",
-      line: "app",
-      version: "1.2.3",
-      dataTag: "data-missing-404",
-      assets: [{ name: specialAsset, sha256: sha256Hex(appZipBytes) }],
-    }),
-    "utf8",
-  );
-  let notFoundHits = 0;
-  let encodedAssetHits = 0;
-  const sockets = new Set();
-  const server = http.createServer((req, res) => {
-    const u = req.url ?? "/";
-    if (u === "/always-404") {
-      notFoundHits += 1;
-      res.writeHead(404);
-      res.end("nope");
-      return;
+async function packEngineSelected(engZip, maxBytes, flags) {
+  const fromEng = flags.get("--from-engine-dir");
+  const cliEngineRef = flags.get("--engine-ref");
+  if (fromEng && cliEngineRef) {
+    throw new Error("Cannot combine --from-engine-dir with --engine-ref");
+  }
+  if (fromEng) {
+    return packEngineFromDir(fromEng, engZip, maxBytes);
+  }
+  const envEngineRef = (process.env.POB2_UPSTREAM_ENGINE_REF ?? "").trim();
+  const explicitRef = cliEngineRef ?? (envEngineRef.length > 0 ? envEngineRef : null);
+  if (explicitRef !== null) {
+    if (explicitRef === "manifest") {
+      return packEngineFromUpstream(engZip, maxBytes);
     }
-    if (u === "/releases/latest") {
-      res.writeHead(302, { Location: "/releases/tag/v1.2.3" });
-      res.end();
-      return;
-    }
-    if (u === "/releases/download/v1.2.3/PobTools-manifest-v1.2.3.json") {
-      res.writeHead(200);
-      res.end(appManifestBuf);
-      return;
-    }
-    if (u === "/releases/download/v1.2.3/PobTools-manifest-v1.2.3.json.sig") {
-      res.writeHead(200);
-      res.end(sign(appManifestBuf));
-      return;
-    }
-    if (u === `/releases/download/v1.2.3/${encodedAsset}`) {
-      encodedAssetHits += 1;
-      res.writeHead(200);
-      res.end(appZipBytes);
-      return;
-    }
-    res.writeHead(404);
-    res.end();
+    return packEngineFromCommit(explicitRef, engZip, maxBytes);
+  }
+  const cfg = loadEngineUpstreamConfig();
+  if (cfg.mode === "manifest") {
+    return packEngineFromUpstream(engZip, maxBytes);
+  }
+  return packEngineFromCommit(cfg.ref, engZip, maxBytes, {
+    repo: cfg.repo,
+    branch: cfg.branch ?? undefined,
   });
-  server.on("connection", (s) => {
-    sockets.add(s);
-    s.on("close", () => sockets.delete(s));
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const addr = server.address();
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
-  try {
-    let failed404 = false;
-    try {
-      await fetchBufferWithRetry(`${baseUrl}/always-404`, { maxAttempts: 4, timeoutMs: 5_000 });
-    } catch {
-      failed404 = true;
-    }
-    if (!failed404 || notFoundHits !== 1) {
-      throw new Error(`Self-test: non-retryable 404 retried (hits=${notFoundHits}, expected 1)`);
-    }
-    const outZh = path.join(tmp, "http-zh-out.zip");
-    const res = await packZhPackFromUpstream(outZh, DEFAULT_MAX_BUNDLE_BYTES, {
-      latestUrl: `${baseUrl}/releases/latest`,
-      downloadBase: `${baseUrl}/releases/download`,
-      publicKeys: [pubHex],
-    });
-    if (encodedAssetHits !== 1 || res.tag !== "v1.2.3" || res.dataVersion !== null) {
-      throw new Error("Self-test: URL-encoded asset or 404 dataTag fallback failed");
-    }
-  } finally {
-    for (const s of sockets) {
-      s.destroy();
-    }
-    await new Promise((r) => server.close(() => r()));
-  }
-}
-
-async function runSelfTest() {
-  const keys = readPobToolsPublicKeys();
-  if (keys.length < 2) {
-    throw new Error("Self-test: expected pinned PobTools-zh P-256 public keys");
-  }
-  const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const jwk = publicKey.export({ format: "jwk" });
-  const pubHex = Buffer.concat([
-    Buffer.from(String(jwk.x), "base64url"),
-    Buffer.from(String(jwk.y), "base64url"),
-  ]).toString("hex");
-  const sample = Buffer.from('{"tag":"v1.0.0","line":"app"}', "utf8");
-  const sigHex = crypto
-    .sign("sha256", sample, { key: privateKey, dsaEncoding: "ieee-p1363" })
-    .toString("hex");
-  if (!verifyP256Signature(sample, sigHex, [pubHex])) {
-    throw new Error("Self-test: valid ECDSA P-256 signature rejected");
-  }
-  if (verifyP256Signature(Buffer.concat([sample, Buffer.from("x")]), sigHex, [pubHex])) {
-    throw new Error("Self-test: tampered ECDSA P-256 payload accepted");
-  }
-
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pack-bundles-selftest-"));
-  try {
-    const engSrc = path.join(tmp, "eng-src", "PoE2");
-    const zhSrc = path.join(tmp, "zh-src");
-    const outDir = path.join(tmp, "out");
-    fs.mkdirSync(engSrc, { recursive: true });
-    const launch = "-- launch\n";
-    const dll = "MZ";
-    const manifestXml = `<?xml version="1.0" encoding="UTF-8"?>
-<PoBVersion>
-  <Version number="0.25.0" branch="master" platform="win32"/>
-  <Source part="program" url="https://example.invalid/{branch}/src/"/>
-  <File name="Launch.lua" part="program" sha1="${sha1Hex(Buffer.from(launch))}"/>
-  <File name="lua51.dll" part="runtime" runtime="win32" sha1="${sha1Hex(Buffer.from(dll))}"/>
-  <File name="zlib1.dll" part="runtime" runtime="win32" sha1="${sha1Hex(Buffer.from(dll))}"/>
-</PoBVersion>\n`;
-    fs.writeFileSync(path.join(engSrc, "manifest.xml"), manifestXml, "utf8");
-    fs.writeFileSync(path.join(engSrc, "Launch.lua"), launch, "utf8");
-    fs.writeFileSync(path.join(engSrc, "lua51.dll"), dll, "utf8");
-    fs.writeFileSync(path.join(engSrc, "zlib1.dll"), dll, "utf8");
-
-    fs.mkdirSync(path.join(zhSrc, "Data", "bridge"), { recursive: true });
-    fs.mkdirSync(path.join(zhSrc, "Data", "poe2", "zh-rCN"), { recursive: true });
-    fs.writeFileSync(path.join(zhSrc, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
-    fs.writeFileSync(path.join(zhSrc, "Data", "poe2", "zh-rCN", "stat.lua"), "-- zh\n", "utf8");
-    fs.writeFileSync(
-      path.join(zhSrc, POBTOOLS_META_FILENAME),
-      `${JSON.stringify({ pobToolsVersion: "1.0.0", pobToolsTag: "v1.0.0" })}\n`,
-      "utf8",
-    );
-
-    const engZip = path.join(outDir, ENGINE_BUNDLE_NAME);
-    const zhZip = path.join(outDir, ZH_PACK_BUNDLE_NAME);
-    await packEngineFromDir(engSrc, engZip, DEFAULT_MAX_BUNDLE_BYTES);
-    await packZhPackFromDir(zhSrc, zhZip, DEFAULT_MAX_BUNDLE_BYTES);
-    const probs = bundleProblems(outDir);
-    if (probs.length > 0) {
-      throw new Error(`Self-test: bundleProblems failed: ${probs.join("; ")}`);
-    }
-    const expectReject = async (fn, substr, label) => {
-      try {
-        await fn();
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes(substr)) {
-          return;
-        }
-        throw new Error(`Self-test (${label}): unexpected error: ${msg}`);
-      }
-      throw new Error(`Self-test (${label}): expected rejection containing '${substr}'`);
-    };
-
-    const emptyOut = path.join(tmp, "empty-out");
-    fs.mkdirSync(emptyOut, { recursive: true });
-    if (bundleProblems(emptyOut).length !== 2) {
-      throw new Error("Self-test: bundleProblems silently skipped missing bundles");
-    }
-    await expectReject(
-      () =>
-        packZhPackFromDir(
-          path.join(tmp, "no-zh"),
-          path.join(tmp, "z.zip"),
-          DEFAULT_MAX_BUNDLE_BYTES,
-        ),
-      "Missing zh-pack source",
-      "missing source dir",
-    );
-    const tinyZip = path.join(tmp, "tiny.zip");
-    await expectReject(() => packEngineFromDir(engSrc, tinyZip, 64), "Top-", "50 MiB cap");
-    if (fs.existsSync(tinyZip)) {
-      throw new Error("Self-test: oversized zip was not cleaned up");
-    }
-    fs.writeFileSync(path.join(engSrc, "Launch.lua"), "-- tampered\n", "utf8");
-    await expectReject(
-      () => packEngineFromDir(engSrc, path.join(tmp, "bad.zip"), DEFAULT_MAX_BUNDLE_BYTES),
-      "SHA-1 mismatch",
-      "SHA-1 check",
-    );
-    await runUpstreamHttpSelfTest(tmp, pubHex, privateKey);
-    await runPobToolsDataAdvanceSelfTest(
-      tmp,
-      pubHex,
-      privateKey,
-      packZhPackFromUpstream,
-      DEFAULT_MAX_BUNDLE_BYTES,
-    );
-    process.stdout.write(
-      "pack-engine-bundles self-test passed (engine+zh pack, P-256 sig, SHA-1 guard, 50 MiB cap, 404/encoding/dataTag advance).\n",
-    );
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 }
 
 async function main(argv) {
   if (argv[0] === "--self-test" || argv[0] === "self-test") {
-    await runSelfTest();
+    await runPackEngineSelfTests({
+      engineBundleName: ENGINE_BUNDLE_NAME,
+      zhPackBundleName: ZH_PACK_BUNDLE_NAME,
+      maxBytes: DEFAULT_MAX_BUNDLE_BYTES,
+      bundleProblems,
+      packEngineFromDir,
+      packEngineFromUpstream,
+      packZhPackFromDir,
+      packZhPackFromUpstream,
+    });
     return 0;
   }
-  const KNOWN_FLAGS = new Set(["--out", "--max-bytes", "--from-engine-dir", "--from-zh-dir"]);
+  const KNOWN_FLAGS = new Set([
+    "--out",
+    "--max-bytes",
+    "--from-engine-dir",
+    "--from-zh-dir",
+    "--engine-ref",
+    "--zh-data-tag",
+  ]);
   const flags = new Map();
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (!a || !KNOWN_FLAGS.has(a)) {
       throw new Error(`Unknown option: '${a ?? ""}'`);
+    }
+    if (flags.has(a)) {
+      throw new Error(`Duplicate option: '${a}'`);
     }
     const val = argv[i + 1];
     if (!val || val.startsWith("--")) {
@@ -564,7 +433,7 @@ async function main(argv) {
   const outDir = flags.get("--out");
   if (!outDir) {
     throw new Error(
-      "Usage: node pack-engine-bundles.mjs --out <dir> [--max-bytes <n>] [--from-engine-dir <dir>] [--from-zh-dir <dir>] | --self-test",
+      "Usage: node pack-engine-bundles.mjs --out <dir> [--max-bytes <n>] [--engine-ref <sha-or-ref|manifest>] [--zh-data-tag <tag>] [--from-engine-dir <dir>] [--from-zh-dir <dir>] | --self-test",
     );
   }
   const maxBytesRaw = flags.get("--max-bytes");
@@ -575,21 +444,25 @@ async function main(argv) {
   fs.mkdirSync(outDir, { recursive: true });
   const engZip = path.join(outDir, ENGINE_BUNDLE_NAME);
   const zhZip = path.join(outDir, ZH_PACK_BUNDLE_NAME);
-  const fromEng = flags.get("--from-engine-dir");
   const fromZh = flags.get("--from-zh-dir");
-  const engRes = fromEng
-    ? await packEngineFromDir(fromEng, engZip, maxBytes)
-    : await packEngineFromUpstream(engZip, maxBytes);
+  const cliZhDataTag = flags.get("--zh-data-tag");
+  if (fromZh && cliZhDataTag) {
+    throw new Error("Cannot combine --from-zh-dir with --zh-data-tag");
+  }
+  const envZhDataTag = (process.env.POB2_ZH_DATA_TAG ?? "").trim();
+  const zhDataTag = cliZhDataTag ?? (envZhDataTag.length > 0 ? envZhDataTag : undefined);
+
+  const engRes = await packEngineSelected(engZip, maxBytes, flags);
   const zhRes = fromZh
     ? await packZhPackFromDir(fromZh, zhZip, maxBytes)
-    : await packZhPackFromUpstream(zhZip, maxBytes);
+    : await packZhPackFromUpstream(zhZip, maxBytes, { zhDataTag });
   const finalProbs = bundleProblems(outDir, maxBytes);
   if (finalProbs.length > 0) {
     throw new Error(`Bundle verification failed: ${finalProbs.join("; ")}`);
   }
   process.stdout.write(
-    `Packed ${ENGINE_BUNDLE_NAME} (${engRes.bytes} bytes, sha256=${sha256Hex(fs.readFileSync(engZip))})\n` +
-      `Packed ${ZH_PACK_BUNDLE_NAME} (${zhRes.bytes} bytes, sha256=${sha256Hex(fs.readFileSync(zhZip))})\n`,
+    `Packed ${ENGINE_BUNDLE_NAME} (${engRes.bytes} bytes, files=${engRes.fileCount}, version=${engRes.version}, sha256=${sha256Hex(fs.readFileSync(engZip))})\n` +
+      `Packed ${ZH_PACK_BUNDLE_NAME} (${zhRes.bytes} bytes, dataVersion=${zhRes.dataVersion ?? "none"}, sha256=${sha256Hex(fs.readFileSync(zhZip))})\n`,
   );
   return 0;
 }

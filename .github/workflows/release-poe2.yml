@@ -13,11 +13,23 @@ on:
   push:
     tags: ["poe2-v*"]
   workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: "Optional upstream PathOfBuilding-PoE2 git commit SHA / ref (or 'manifest' for legacy master/manifest.xml); defaults to poe2/apps/cli/engine-upstream.json"
+        required: false
+        type: string
+        default: ""
+      zh_data_tag:
+        description: "Optional PobTools-zh data release tag override (e.g. 'data-29'); leave empty to auto-discover latest compatible data-<n> release"
+        required: false
+        type: string
+        default: ""
   pull_request:
     branches: ["main"]
     paths:
       - ".github/workflows/release-poe2.yml"
       - "poe2/apps/cli/scripts/**"
+      - "poe2/apps/cli/engine-upstream.json"
       - "poe2/apps/cli/sea-assets.json"
       - "install-poe2.ps1"
       - "install-poe2.sh"
@@ -38,6 +50,8 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       dry_run: ${{ steps.meta.outputs.dry_run }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
+      engine_ref: ${{ steps.meta.outputs.engine_ref }}
+      zh_data_tag: ${{ steps.meta.outputs.zh_data_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +70,8 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          INPUT_ENGINE_REF: ${{ github.event.inputs.engine_ref }}
+          INPUT_ZH_DATA_TAG: ${{ github.event.inputs.zh_data_tag }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -97,13 +113,25 @@ jobs:
           fi
           prerelease=false
           if [[ "$version" == *-* ]]; then prerelease=true; fi
+          engine_ref="${INPUT_ENGINE_REF:-}"
+          zh_data_tag="${INPUT_ZH_DATA_TAG:-}"
+          if [[ "$engine_ref" == *$'\n'* || "$engine_ref" == *$'\r'* ]]; then
+            echo "::error::engine_ref input must be a single line."
+            exit 1
+          fi
+          if [[ "$zh_data_tag" == *$'\n'* || "$zh_data_tag" == *$'\r'* ]]; then
+            echo "::error::zh_data_tag input must be a single line."
+            exit 1
+          fi
           {
             echo "tag=$tag"
             echo "version=$version"
             echo "dry_run=$dry_run"
             echo "prerelease=$prerelease"
+            echo "engine_ref=$engine_ref"
+            echo "zh_data_tag=$zh_data_tag"
           } >> "$GITHUB_OUTPUT"
-          echo "PoE2 SEA Release $tag (version $version, commit $sha, dry run: $dry_run, prerelease: $prerelease)"
+          echo "PoE2 SEA Release $tag (version $version, commit $sha, dry run: $dry_run, prerelease: $prerelease, engine_ref: ${engine_ref:-<pin>}, zh_data_tag: ${zh_data_tag:-<auto>})"
 
   gate:
     name: Pre-release quality & golden-parity gate (PoE2)
@@ -435,10 +463,20 @@ jobs:
           merge-multiple: true
 
       - name: Build pob2-engine.zip and pob2-zh-pack.zip bundles (<= 50 MiB each)
+        env:
+          ENGINE_REF: ${{ needs.prepare.outputs.engine_ref }}
+          ZH_DATA_TAG: ${{ needs.prepare.outputs.zh_data_tag }}
         run: |
           set -euo pipefail
+          pack_args=(--out release-assets)
+          if [ -n "${ENGINE_REF:-}" ]; then
+            pack_args+=(--engine-ref "$ENGINE_REF")
+          fi
+          if [ -n "${ZH_DATA_TAG:-}" ]; then
+            pack_args+=(--zh-data-tag "$ZH_DATA_TAG")
+          fi
           for attempt in 1 2 3; do
-            if node poe2/apps/cli/scripts/pack-engine-bundles.mjs --out release-assets; then
+            if node poe2/apps/cli/scripts/pack-engine-bundles.mjs "${pack_args[@]}"; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then

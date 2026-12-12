@@ -4,10 +4,9 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extractZipEntriesSafe, pathEscapes, writeReproducibleZip } from "./release-pack.mjs";
+import { pathEscapes } from "./release-pack.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,6 +26,7 @@ export const POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/r
 export const POBTOOLS_DOWNLOAD_BASE =
   "https://github.com/Hsiung-Shao/PobTools-zh/releases/download";
 export const POBTOOLS_META_FILENAME = ".pobtools_poe2_version.json";
+export const UPSTREAM_PIN_FILENAME = ".pob2_upstream_pin.json";
 export const ZH_PACK_APP_PREFIXES = ["Data/bridge", "Data/poe2/zh-rCN", "Data/poe2/zh-rTW"];
 export const ZH_PACK_PREFIXES = [...ZH_PACK_APP_PREFIXES, "Data/translations_version.json"];
 export const MAX_DATA_TAG_ADVANCE = 16;
@@ -43,7 +43,7 @@ const SLIM_IMAGE_EXTS = new Set([
   ".zst",
   ".tga",
 ]);
-const SLIM_WIN32_RUNTIME_DLLS = new Set([
+export const SLIM_WIN32_RUNTIME_DLLS = new Set([
   "lua51.dll",
   "zlib1.dll",
   "lua-utf8.dll",
@@ -106,7 +106,7 @@ function parseXmlAttrs(attrText) {
   return out;
 }
 
-function isSlimEngineFile(localRel) {
+export function isSlimEngineFile(localRel) {
   const posix = localRel.replaceAll("\\", "/");
   const low = posix.toLowerCase();
   for (const ext of SLIM_IMAGE_EXTS) {
@@ -312,9 +312,46 @@ function sleepAbortable(ms, signal) {
   });
 }
 
+async function readResponseBodyWithIdleTimeout(resp, ctrl, idleTimeoutMs) {
+  if (!resp.body) {
+    return Buffer.alloc(0);
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let idleTimer = null;
+  const resetIdle = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+    }
+    idleTimer = setTimeout(() => {
+      ctrl.abort(new Error(`Idle read timeout after ${idleTimeoutMs}ms`));
+    }, idleTimeoutMs);
+  };
+  try {
+    resetIdle();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      resetIdle();
+      if (value && value.byteLength > 0) {
+        chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      }
+    }
+    return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+  } finally {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer);
+    }
+    reader.releaseLock();
+  }
+}
+
 export async function fetchBufferWithRetry(url, options = {}) {
   const maxAttempts = options.maxAttempts ?? 4;
   const timeoutMs = options.timeoutMs ?? 60_000;
+  const idleTimeoutMs = options.idleTimeoutMs ?? Math.max(timeoutMs, 60_000);
   const acceptStatuses = options.acceptStatuses ?? new Set([200]);
   const redirect = options.redirect ?? "follow";
   const extSignal = options.signal;
@@ -323,19 +360,27 @@ export async function fetchBufferWithRetry(url, options = {}) {
     if (extSignal?.aborted) {
       throw extSignal.reason instanceof Error ? extSignal.reason : new Error("Aborted");
     }
+    const ctrl = new AbortController();
+    const onExtAbort = () => {
+      ctrl.abort(extSignal?.reason ?? new Error("Aborted"));
+    };
+    extSignal?.addEventListener("abort", onExtAbort, { once: true });
+    let connectTimer = setTimeout(() => {
+      ctrl.abort(new Error(`Connection timeout after ${timeoutMs}ms fetching ${url}`));
+    }, timeoutMs);
     try {
-      const sig = extSignal
-        ? AbortSignal.any([AbortSignal.timeout(timeoutMs), extSignal])
-        : AbortSignal.timeout(timeoutMs);
       const resp = await fetch(url, {
         redirect,
-        signal: sig,
+        signal: ctrl.signal,
         headers: { "User-Agent": "pob4agents2-bundle-packer/1.0" },
       });
+      clearTimeout(connectTimer);
+      connectTimer = null;
       if (acceptStatuses.has(resp.status)) {
-        const buf = Buffer.from(await resp.arrayBuffer());
+        const buf = await readResponseBodyWithIdleTimeout(resp, ctrl, idleTimeoutMs);
         return { status: resp.status, url: resp.url, headers: resp.headers, body: buf };
       }
+      await resp.body?.cancel().catch(() => {});
       const retryable = resp.status === 429 || resp.status >= 500;
       if (!retryable) {
         throw new NonRetryableHttpError(`HTTP ${resp.status} fetching ${url}`);
@@ -356,6 +401,11 @@ export async function fetchBufferWithRetry(url, options = {}) {
         throw err;
       }
       await sleepAbortable(attempt * 1000, extSignal);
+    } finally {
+      if (connectTimer !== null) {
+        clearTimeout(connectTimer);
+      }
+      extSignal?.removeEventListener("abort", onExtAbort);
     }
   }
   throw lastErr ?? new Error(`Failed fetching ${url}`);
@@ -478,156 +528,4 @@ export async function resolveLatestCompatibleDataManifest(
     best = { tag: candidateTag, manifest: candidate };
   }
   return best;
-}
-
-function buildSelfTestZip(stageDir, outPath, files) {
-  for (const [rel, text] of files) {
-    const full = path.join(stageDir, ...rel.split("/"));
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, text, "utf8");
-  }
-  writeReproducibleZip(outPath, stageDir);
-  return fs.readFileSync(outPath);
-}
-
-export async function runPobToolsDataAdvanceSelfTest(
-  tmp,
-  pubHex,
-  privateKey,
-  packZhPackFromUpstream,
-  maxBytes,
-) {
-  const sign = (buf) =>
-    crypto.sign("sha256", buf, { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("hex");
-  const appZipBytes = buildSelfTestZip(path.join(tmp, "adv-app"), path.join(tmp, "adv-app.zip"), [
-    ["Data/bridge/bridge.lua", "-- bridge\n"],
-  ]);
-  const makeData = (tag, minApp = "1.8.16") => {
-    const zipBytes = buildSelfTestZip(
-      path.join(tmp, `adv-${tag}`),
-      path.join(tmp, `adv-${tag}.zip`),
-      [
-        ["Data/poe2/zh-rTW/ggpk_display.json", JSON.stringify({ tag })],
-        ["Data/translations_version.json", JSON.stringify({ dataVersion: tag })],
-      ],
-    );
-    const name = `PobTools-DataV2-${tag.slice(5)}.zip`;
-    const manifestBuf = Buffer.from(
-      JSON.stringify({
-        schema: 1,
-        tag,
-        line: "data",
-        minApp,
-        assets: [{ name, sha256: sha256Hex(zipBytes) }],
-      }),
-      "utf8",
-    );
-    return { tag, name, zipBytes, manifestBuf, sig: sign(manifestBuf) };
-  };
-  const appBuf = Buffer.from(
-    JSON.stringify({
-      schema: 1,
-      tag: "v1.8.16",
-      line: "app",
-      version: "1.8.16",
-      dataTag: "data-28",
-      assets: [{ name: "PobTools-update-1.8.16.zip", sha256: sha256Hex(appZipBytes) }],
-    }),
-    "utf8",
-  );
-  const d28 = makeData("data-28", "1.8.16");
-  const d29Ok = makeData("data-29", "1.8.16");
-  const d29High = makeData("data-29", "1.9.0");
-  const d30Ok = makeData("data-30", "1.8.16");
-  const baseRoutes = new Map([
-    ["/releases/download/v1.8.16/PobTools-manifest-v1.8.16.json", { status: 200, body: appBuf }],
-    [
-      "/releases/download/v1.8.16/PobTools-manifest-v1.8.16.json.sig",
-      { status: 200, body: Buffer.from(sign(appBuf), "utf8") },
-    ],
-    ["/releases/download/v1.8.16/PobTools-update-1.8.16.zip", { status: 200, body: appZipBytes }],
-  ]);
-  const routes = new Map();
-  const seen = [];
-  const reg = (fx, sig) => {
-    const base = `/releases/download/${fx.tag}/PobTools-manifest-${fx.tag}.json`;
-    routes.set(base, { status: 200, body: fx.manifestBuf });
-    routes.set(`${base}.sig`, { status: 200, body: Buffer.from(sig ?? fx.sig, "utf8") });
-    routes.set(`/releases/download/${fx.tag}/${fx.name}`, { status: 200, body: fx.zipBytes });
-  };
-  const sockets = new Set();
-  const server = http.createServer((req, res) => {
-    const u = req.url ?? "/";
-    seen.push(u);
-    if (u === "/releases/latest") {
-      res.writeHead(302, { Location: "/releases/tag/v1.8.16" });
-      res.end();
-      return;
-    }
-    const hit = routes.get(u) ?? baseRoutes.get(u);
-    res.writeHead(hit ? hit.status : 404);
-    res.end(hit ? hit.body : undefined);
-  });
-  server.on("connection", (s) => {
-    sockets.add(s);
-    s.on("close", () => sockets.delete(s));
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
-  const opts = {
-    latestUrl: `${baseUrl}/releases/latest`,
-    downloadBase: `${baseUrl}/releases/download`,
-    publicKeys: [pubHex],
-    maxAttempts: 1,
-  };
-  const expectErr = async (outName, needle) => {
-    try {
-      await packZhPackFromUpstream(path.join(tmp, outName), maxBytes, opts);
-    } catch (err) {
-      if (String(err).includes(needle)) return;
-      throw new Error(`Self-test (${outName}): unexpected error: ${String(err)}`);
-    }
-    throw new Error(`Self-test (${outName}): expected error containing '${needle}'`);
-  };
-  const d29Url = "/releases/download/data-29/PobTools-manifest-data-29.json";
-  try {
-    routes.clear();
-    reg(d28);
-    reg(d29Ok);
-    const out29 = path.join(tmp, "zh-adv-29.zip");
-    const r29 = await packZhPackFromUpstream(out29, maxBytes, opts);
-    const verifyDir = path.join(tmp, "adv-verify-29");
-    extractZipEntriesSafe(fs.readFileSync(out29), verifyDir, {});
-    const meta = JSON.parse(fs.readFileSync(path.join(verifyDir, POBTOOLS_META_FILENAME), "utf8"));
-    if (r29.dataVersion !== "data-29" || meta.dataVersion !== "data-29") {
-      throw new Error(
-        `Self-test: expected data-29, got '${r29.dataVersion}'/'${meta.dataVersion}'`,
-      );
-    }
-    routes.clear();
-    seen.length = 0;
-    reg(d28);
-    reg(d29High);
-    reg(d30Ok);
-    const rMin = await packZhPackFromUpstream(path.join(tmp, "zh-minapp.zip"), maxBytes, opts);
-    if (rMin.dataVersion !== "data-28" || seen.some((u) => u.includes("data-30"))) {
-      throw new Error("Self-test: minApp gate failed to stop at data-28");
-    }
-    routes.clear();
-    reg(d28);
-    reg(d29Ok, "0".repeat(128));
-    await expectErr("zh-badsig.zip", "ECDSA P-256 verification failed for data-29");
-    routes.clear();
-    reg(d28);
-    routes.set(d29Url, { status: 200, body: d28.manifestBuf });
-    routes.set(`${d29Url}.sig`, { status: 200, body: Buffer.from(d28.sig, "utf8") });
-    await expectErr("zh-replay.zip", "manifest identity mismatch for data-29");
-    routes.clear();
-    reg(d28);
-    routes.set(d29Url, { status: 503, body: Buffer.from("unavailable") });
-    await expectErr("zh-503.zip", "HTTP 503");
-  } finally {
-    for (const s of sockets) s.destroy();
-    await new Promise((r) => server.close(() => r()));
-  }
 }

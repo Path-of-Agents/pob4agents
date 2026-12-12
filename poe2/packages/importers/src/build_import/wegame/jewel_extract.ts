@@ -21,6 +21,37 @@ const JEWEL_RADIUS_BY_OUTER: ReadonlyMap<number, string> = new Map([
   [1500, "Very Large"],
 ]);
 
+const JEWEL_RADIUS_BY_OUTER_1_0: ReadonlyMap<number, string> = new Map([
+  [840, "Small"],
+  [966, "Medium"],
+  [1092, "Large"],
+  [1260, "Very Large"],
+]);
+
+const EN_UPGRADE_RADIUS_RE = /\bupgrades\s+radius\s+to\s+(very\s+large|large|medium)\b/i;
+const ZH_UPGRADE_RADIUS_RE =
+  /[将將]\s*[范範][围圍]\s*[升昇][级級][为為]\s*(非常大|[极極]大|大型|大|中等|中型|中)/;
+
+const UPGRADE_RADIUS_TOKENS: ReadonlyMap<string, string> = new Map([
+  ["medium", "Medium"],
+  ["large", "Large"],
+  ["very large", "Very Large"],
+  ["中", "Medium"],
+  ["中等", "Medium"],
+  ["中型", "Medium"],
+  ["大", "Large"],
+  ["大型", "Large"],
+  ["极大", "Very Large"],
+  ["極大", "Very Large"],
+  ["非常大", "Very Large"],
+]);
+
+const UPGRADE_RADIUS_RANK: ReadonlyMap<string, number> = new Map([
+  ["Medium", 1],
+  ["Large", 2],
+  ["Very Large", 3],
+]);
+
 const VALID_JEWEL_RADIUS_LABELS: ReadonlyMap<string, string> = new Map([
   ["small", "Small"],
   ["medium", "Medium"],
@@ -28,11 +59,14 @@ const VALID_JEWEL_RADIUS_LABELS: ReadonlyMap<string, string> = new Map([
   ["very large", "Very Large"],
   ["variable", "Variable"],
   ["小", "Small"],
+  ["小型", "Small"],
   ["小范围", "Small"],
   ["中", "Medium"],
   ["中等", "Medium"],
+  ["中型", "Medium"],
   ["中范围", "Medium"],
   ["大", "Large"],
+  ["大型", "Large"],
   ["大范围", "Large"],
   ["极大", "Very Large"],
   ["非常大", "Very Large"],
@@ -116,9 +150,30 @@ export function parseJewelDataString(raw: string): Record<string, unknown>[] {
   return parsed.filter((e): e is Record<string, unknown> => isRecord(e));
 }
 
-function snapNumericJewelRadius(radiusNum: number): string | null {
+function isPatch10OrLaterTreeVersion(treeVersion: string | undefined): boolean {
+  if (treeVersion === undefined) {
+    return false;
+  }
+  const m = /^(\d+)(?:[._]|$)/.exec(treeVersion.trim());
+  if (m?.[1] === undefined) {
+    return false;
+  }
+  return Number.parseInt(m[1], 10) >= 1;
+}
+
+function snapNumericJewelRadius(radiusNum: number, usePatch10Scale: boolean): string | null {
   if (!Number.isFinite(radiusNum) || radiusNum <= 0) {
     return null;
+  }
+  if (usePatch10Scale) {
+    const exact = JEWEL_RADIUS_BY_OUTER_1_0.get(radiusNum);
+    if (exact !== undefined) {
+      return exact;
+    }
+    if (radiusNum <= 903) return "Small";
+    if (radiusNum <= 1029) return "Medium";
+    if (radiusNum <= 1176) return "Large";
+    return "Very Large";
   }
   const exact = JEWEL_RADIUS_BY_OUTER.get(radiusNum);
   if (exact !== undefined) {
@@ -138,10 +193,62 @@ function parseRadiusLabelString(raw: string): string | null {
   return VALID_JEWEL_RADIUS_LABELS.get(cleaned) ?? null;
 }
 
-function extractRadiusFromJewelProperties(jewel: Readonly<Record<string, unknown>>): string | null {
+function extractRadiusUpgradeFromText(rawText: string): string | null {
+  const cleaned = normWeGameKey(cleanWeGameText(rawText));
+  if (cleaned.length === 0) {
+    return null;
+  }
+  const enMatch = EN_UPGRADE_RADIUS_RE.exec(cleaned);
+  if (enMatch?.[1] !== undefined) {
+    const norm = enMatch[1].replace(/\s+/g, " ").trim().toLowerCase();
+    return UPGRADE_RADIUS_TOKENS.get(norm) ?? null;
+  }
+  const zhMatch = ZH_UPGRADE_RADIUS_RE.exec(cleaned);
+  if (zhMatch?.[1] !== undefined) {
+    return UPGRADE_RADIUS_TOKENS.get(zhMatch[1]) ?? null;
+  }
+  return null;
+}
+
+function extractRadiusUpgradeFromBuckets(
+  buckets: Readonly<Record<JewelModBucket, readonly unknown[]>>,
+): string | null {
+  let bestLabel: string | null = null;
+  let bestRank = 0;
+  for (const entries of Object.values(buckets)) {
+    for (const entry of entries) {
+      const raw =
+        typeof entry === "string"
+          ? entry
+          : isRecord(entry)
+            ? (readOptionalString(entry, "description") ?? "")
+            : "";
+      if (raw.length === 0) {
+        continue;
+      }
+      for (const line of raw.split(/\r?\n/)) {
+        const label = extractRadiusUpgradeFromText(line);
+        if (label === null) {
+          continue;
+        }
+        const rank = UPGRADE_RADIUS_RANK.get(label) ?? 0;
+        if (rank > bestRank) {
+          bestRank = rank;
+          bestLabel = label;
+        }
+      }
+    }
+  }
+  return bestLabel;
+}
+
+function extractRadiusFromJewelProperties(
+  jewel: Readonly<Record<string, unknown>>,
+  usePatch10Scale: boolean,
+): string | null {
   const directNum = readOptionalNumber(jewel, "radius");
   if (directNum !== undefined) {
-    return snapNumericJewelRadius(directNum);
+    return snapNumericJewelRadius(directNum, usePatch10Scale);
   }
   const directStr = readOptionalString(jewel, "radius");
   if (directStr !== undefined) {
@@ -170,7 +277,7 @@ function extractRadiusFromJewelProperties(jewel: Readonly<Record<string, unknown
     }
     const first = prop.values[0][0];
     if (typeof first === "number") {
-      return snapNumericJewelRadius(first);
+      return snapNumericJewelRadius(first, usePatch10Scale);
     }
     if (typeof first === "string") {
       const parsed = parseRadiusLabelString(first);
@@ -182,17 +289,20 @@ function extractRadiusFromJewelProperties(jewel: Readonly<Record<string, unknown
   return null;
 }
 
-function resolveJewelRadiusLabel(meta: Readonly<Record<string, unknown>> | null): string | null {
+function resolveNumericMetaRadius(
+  meta: Readonly<Record<string, unknown>> | null,
+  usePatch10Scale: boolean,
+): string | null {
   if (meta === null) {
     return null;
   }
-  const radiusMin = readOptionalNumber(meta, "radiusMin");
-  if (radiusMin !== undefined && radiusMin > 0) {
-    return "Variable";
-  }
   const radiusNum = readOptionalNumber(meta, "radius");
-  if (radiusNum !== undefined) {
-    return snapNumericJewelRadius(radiusNum);
+  return radiusNum !== undefined ? snapNumericJewelRadius(radiusNum, usePatch10Scale) : null;
+}
+
+function resolveStringMetaRadius(meta: Readonly<Record<string, unknown>> | null): string | null {
+  if (meta === null) {
+    return null;
   }
   const radiusStr = readOptionalString(meta, "radius");
   return radiusStr !== undefined ? parseRadiusLabelString(radiusStr) : null;
@@ -266,6 +376,20 @@ function classifyModDescriptionGroup(grp: Readonly<Record<string, unknown>>): {
     }
   }
 
+  const numericType = readOptionalNumber(grp, "type");
+  if (numericType === 1) {
+    extraFlags.fractured = true;
+    return { bucket: "fracturedMods", extraFlags };
+  }
+  if (numericType === 2) {
+    extraFlags.desecrated = true;
+    return { bucket: "desecratedMods", extraFlags };
+  }
+  if (numericType === 3) {
+    extraFlags.crafted = true;
+    return { bucket: "craftedMods", extraFlags };
+  }
+
   for (const field of ["type", "mod_type", "tag", "name"] as const) {
     const raw = readOptionalString(grp, field);
     if (raw === undefined || raw.trim().length === 0) {
@@ -314,6 +438,7 @@ export function synthesizeWeGameJewelItem(
   jewel: Readonly<Record<string, unknown>>,
   slotMeta: Readonly<Record<string, unknown>> | null,
   translator: WeGameTranslator,
+  treeVersion?: string | undefined,
 ): Record<string, unknown> {
   const buckets: Record<JewelModBucket, unknown[]> = {
     implicitMods: [],
@@ -372,14 +497,19 @@ export function synthesizeWeGameJewelItem(
     displayName.length > 0 ? translator.translateItemName(displayName, true).translated : "";
   const translatedBase = translator.translateItemName(jewelBase, false).translated;
 
-  const uniqueDefaultRadius = UNIQUE_JEWEL_DEFAULT_RADIUS.get(translatedUniqueName) ?? null;
-  const jewelRadiusLabel =
-    uniqueDefaultRadius === "Variable"
-      ? "Variable"
-      : (resolveJewelRadiusLabel(slotMeta) ??
-        extractRadiusFromJewelProperties(jewel) ??
-        uniqueDefaultRadius ??
-        (translatedBase === "Timeless Jewel" ? "Very Large" : null));
+  const usePatch10Scale = isPatch10OrLaterTreeVersion(treeVersion);
+  const hasVariableRadiusMin =
+    slotMeta !== null && (readOptionalNumber(slotMeta, "radiusMin") ?? 0) > 0;
+  const fixedUniqueRadius =
+    UNIQUE_JEWEL_DEFAULT_RADIUS.get(translatedUniqueName) ??
+    (translatedBase === "Timeless Jewel" ? "Very Large" : null);
+  const jewelRadiusLabel = hasVariableRadiusMin
+    ? "Variable"
+    : (fixedUniqueRadius ??
+      extractRadiusUpgradeFromBuckets(buckets) ??
+      resolveNumericMetaRadius(slotMeta, usePatch10Scale) ??
+      resolveStringMetaRadius(slotMeta) ??
+      extractRadiusFromJewelProperties(jewel, usePatch10Scale));
 
   const jewelLevel = readOptionalNumber(jewel, "level");
   const corrupted = readOptionalBoolean(jewel, "corrupted") === true;

@@ -5,6 +5,7 @@ import path from "node:path";
 import { ENGINE_SUBDIR, EXIT_CODES } from "@pob4agents/core";
 import {
   LARGE_DOWNLOAD_IDLE_TIMEOUT_MS,
+  METADATA_FETCH_TIMEOUT_MS,
   POB2_BUNDLE_MAX_BYTES,
   resolveDownloadConcurrency,
 } from "../constants.js";
@@ -15,11 +16,16 @@ import {
   fetchWithRetry,
   type SleepFn,
 } from "../net/download_throttle.js";
-import type { HttpFetcher } from "../net/releases.js";
+import {
+  decodeResponseText,
+  type HttpFetcher,
+  verifyFetchedPayloadSignature,
+} from "../net/releases.js";
 import {
   buildManifestFileUrl,
   type ManifestFileEntry,
   type PobManifest,
+  parsePobManifest,
   verifyPobSha1,
 } from "./manifest.js";
 
@@ -172,6 +178,73 @@ function tryReuseStagedFile(outPath: string, expectedSha1: string): boolean {
   }
   fs.rmSync(outPath, { force: true });
   return false;
+}
+
+const MANIFEST_CHECK_ACCEPT_STATUSES: ReadonlySet<number> = new Set([200, 304]);
+
+export async function fetchRemoteManifestForCheck(params: {
+  readonly fetcher: HttpFetcher;
+  readonly manifestUrl: string;
+  readonly prevEtag: string | null;
+  readonly plat: NodeJS.Platform;
+  readonly options: {
+    readonly force?: boolean | undefined;
+    readonly maxAttempts?: number | undefined;
+    readonly baseBackoffMs?: number | undefined;
+    readonly maxRetryAfterMs?: number | undefined;
+    readonly sleep?: SleepFn | undefined;
+    readonly publicKeys?: readonly string[] | undefined;
+    readonly requireSignature?: boolean | undefined;
+  };
+}): Promise<{
+  readonly remoteManifest: PobManifest | null;
+  readonly newEtag: string | null;
+  readonly manifestSigVerified: boolean;
+}> {
+  const headers: Record<string, string> = params.prevEtag
+    ? { "If-None-Match": params.prevEtag }
+    : {};
+  const resp = await fetchWithRetry(
+    params.manifestUrl,
+    {
+      headers,
+      timeoutMs: params.options.force ? METADATA_FETCH_TIMEOUT_MS : 10_000,
+    },
+    {
+      fetcher: params.fetcher,
+      label: "PoB2 manifest.xml",
+      acceptStatuses: MANIFEST_CHECK_ACCEPT_STATUSES,
+      rejectEmptyBody: true,
+      maxAttempts: params.options.maxAttempts ?? 3,
+      baseBackoffMs: params.options.baseBackoffMs ?? 200,
+      maxRetryAfterMs: params.options.maxRetryAfterMs,
+      sleep: params.options.sleep,
+    },
+  );
+  if (resp.status === 304) {
+    return {
+      remoteManifest: null,
+      newEtag: resp.headers.etag ?? params.prevEtag,
+      manifestSigVerified: false,
+    };
+  }
+  if (resp.status === 200) {
+    const sigRes = await verifyFetchedPayloadSignature(params.manifestUrl, resp, params.fetcher, {
+      label: "PoE2 manifest.xml",
+      publicKeys: params.options.publicKeys,
+      requireSignature: params.options.requireSignature,
+      timeoutMs: METADATA_FETCH_TIMEOUT_MS,
+    });
+    return {
+      remoteManifest: parsePobManifest(decodeResponseText(resp), {
+        includeWin32Runtime: params.plat === "win32",
+        slim: true,
+      }),
+      newEtag: resp.headers.etag ?? params.prevEtag,
+      manifestSigVerified: sigRes.verified,
+    };
+  }
+  throw new UpdateAppError("POE2-UPDATE-ERROR", `HTTP ${resp.status} fetching PoB2 manifest`);
 }
 
 export async function downloadManifestEntriesToStaging(

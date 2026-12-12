@@ -4,6 +4,8 @@ import { AppError, EXIT_CODES, isTruthyEnv } from "@pob4agents/core";
 import {
   bootstrapEngine,
   checkAndApplyUpdates,
+  detectLocalVersions,
+  loadUpdateState,
   OK_STATES,
   resolveEngineRef,
   resolveMirror,
@@ -190,8 +192,15 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
         })),
       };
 
+  const downgradeBlocked = snap.engineDowngradeBlocked === true;
+  const skipReason =
+    typeof snap.engineUpdateSkippedReason === "string" &&
+    snap.engineUpdateSkippedReason.trim().length > 0
+      ? snap.engineUpdateSkippedReason.trim()
+      : null;
   const summaryLine = [
     `PoB2 update: state=${String(snap.state)}`,
+    ...(downgradeBlocked ? ["engine=downgrade-blocked"] : []),
     `local=${String(snap.localPobVersion ?? "none")} remote=${String(snap.remotePobVersion ?? "unknown")}`,
     `engineDir=${String(snap.engineDir)}`,
   ].join(" | ");
@@ -201,7 +210,14 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
       : snap.state === STATE_BOOTSTRAP_MISSING
         ? "No runnable PoB2 slim engine found. Run `pob2 bootstrap` (add `--source gitcode` in China/domestic networks)."
         : null;
-  const md = userHint !== null ? `${summaryLine}\nHint: ${userHint}` : summaryLine;
+  const mdLines = [summaryLine];
+  if (downgradeBlocked && skipReason !== null) {
+    mdLines.push(`Note: ${skipReason}`);
+  }
+  if (userHint !== null) {
+    mdLines.push(`Hint: ${userHint}`);
+  }
+  const md = mdLines.join("\n");
   return emitCommandOutput(ctx, { ...snap }, md);
 }
 
@@ -219,8 +235,10 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
   const rtOverride = parsed.strings.get("--runtime-dir");
   const engOverride = parsed.strings.get("--engine-dir");
 
+  const effectiveRtDir =
+    rtOverride !== undefined ? path.resolve(ctx.cwd, rtOverride) : ctx.runtimeDir;
   const statusPayload = await getDaemonStatus({
-    runtimeDir: rtOverride !== undefined ? path.resolve(ctx.cwd, rtOverride) : ctx.runtimeDir,
+    runtimeDir: effectiveRtDir,
     engineDir: engOverride !== undefined ? path.resolve(ctx.cwd, engOverride) : undefined,
     autoStart: !noStart,
     env: ctx.env,
@@ -233,12 +251,48 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
       : statusPayload.compatible === false
         ? `running another version: cli ${String(statusPayload.cliVersion ?? "unknown")}, replaced on next start`
         : "running";
-  const md = [
+  const effectiveEngDir =
+    typeof statusPayload.engineDir === "string" && statusPayload.engineDir.trim().length > 0
+      ? statusPayload.engineDir
+      : engOverride !== undefined
+        ? path.resolve(ctx.cwd, engOverride)
+        : undefined;
+  const updateState = loadUpdateState(effectiveRtDir, ctx.env);
+  const localVers = detectLocalVersions(effectiveEngDir, effectiveRtDir, { env: ctx.env });
+  const upstreamCommit =
+    (typeof statusPayload.upstreamCommit === "string" && statusPayload.upstreamCommit.trim()) ||
+    (typeof localVers.upstreamCommit === "string" && localVers.upstreamCommit.trim()) ||
+    (typeof updateState.upstreamCommit === "string" && updateState.upstreamCommit.trim()) ||
+    "";
+  const downgradeBlocked =
+    statusPayload.engineDowngradeBlocked === true || updateState.engineDowngradeBlocked === true;
+  const skipReason =
+    (typeof statusPayload.engineUpdateSkippedReason === "string" &&
+      statusPayload.engineUpdateSkippedReason.trim()) ||
+    (typeof updateState.engineUpdateSkippedReason === "string" &&
+      updateState.engineUpdateSkippedReason.trim()) ||
+    "";
+  const pinLineParts: string[] = [];
+  if (upstreamCommit.length > 0) {
+    pinLineParts.push(`upstreamCommit=${upstreamCommit.slice(0, 12)}`);
+  }
+  if (downgradeBlocked) {
+    pinLineParts.push(
+      skipReason.length > 0
+        ? `engineDowngradeBlocked=true (${skipReason})`
+        : "engineDowngradeBlocked=true",
+    );
+  }
+  const mdLines = [
     `## PoB2 Daemon Status (${aliveLabel}, pid=${String(statusPayload.pid ?? "none")})`,
     `- State file: ${String(statusPayload.stateFile ?? "")}`,
     `- Engine dir: ${String(statusPayload.engineDir ?? "")}`,
     `- Win Lua Host: ${String(statusPayload.winLuaHost ?? false)}`,
-  ].join("\n");
+  ];
+  if (pinLineParts.length > 0) {
+    mdLines.push(`- Engine pin: ${pinLineParts.join(" | ")}`);
+  }
+  const md = mdLines.join("\n");
   emitCommandOutput(ctx, statusPayload, md);
   if (noStart && statusPayload.alive !== true) {
     return EXIT_CODES.ENGINE_UNAVAILABLE;

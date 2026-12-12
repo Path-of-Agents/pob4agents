@@ -22,9 +22,11 @@ import {
   STATE_DEGRADED_ROLLBACK,
   STATE_UPDATED,
   UPDATE_STATE_FILENAME,
+  UPSTREAM_PIN_FILENAME,
 } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
 import { atomicWriteJson, readJsonRecord } from "../json_io.js";
+import { detectLocalLatestTreeVersion, readUpstreamPin } from "./downgrade_guard.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 
 const VERSION_NUMBER_RE = /<Version\b[^>]*\bnumber\s*=\s*["']([^"']+)["']/i;
@@ -48,6 +50,8 @@ export interface LocalEngineVersions {
   readonly pobToolsTag: string | null;
   readonly dataVersion: string | null;
   readonly engineRef?: string | null | undefined;
+  readonly upstreamCommit?: string | null | undefined;
+  readonly latestTreeVersion?: string | null | undefined;
 }
 
 export type PobToolsUpdateStatus =
@@ -93,6 +97,10 @@ export interface UpdateStateSnapshot {
   readonly pobToolsSignatureVerified?: boolean | undefined;
   readonly engineBundleSha256?: string | null | undefined;
   readonly zhPackBundleSha256?: string | null | undefined;
+  readonly upstreamCommit?: string | null | undefined;
+  readonly latestTreeVersion?: string | null | undefined;
+  readonly engineDowngradeBlocked?: boolean | undefined;
+  readonly engineUpdateSkippedReason?: string | null | undefined;
   readonly probe?: Readonly<Record<string, unknown>> | undefined;
 }
 
@@ -136,10 +144,13 @@ export function detectLocalVersions(
   let persistedEngineRef: string | null = null;
   let installedEngineRef: string | null = null;
   let installedEngineSource: ReleaseSource | null = null;
+  let upstreamCommit: string | null = null;
+  let latestTreeVersion: string | null = null;
 
   if (engineDir) {
     const eng = path.resolve(engineDir);
-    const manifestPath = path.join(resolveGameDir(eng), "manifest.xml");
+    const gameDir = resolveGameDir(eng);
+    const manifestPath = path.join(gameDir, "manifest.xml");
     if (fs.existsSync(manifestPath)) {
       try {
         const xml = fs.readFileSync(manifestPath, "utf8");
@@ -177,6 +188,16 @@ export function detectLocalVersions(
       pobtoolsTag = readOptionalString(mdata, "pobToolsTag") ?? pobtoolsTag;
       dataVer = dataVer ?? readOptionalString(mdata, "dataVersion") ?? null;
     }
+
+    const pin = readUpstreamPin(gameDir);
+    if (pin !== null) {
+      upstreamCommit = pin.upstreamRef;
+      latestTreeVersion = pin.latestTreeVersion;
+    }
+    const diskTreeVer = detectLocalLatestTreeVersion(gameDir);
+    if (diskTreeVer !== null) {
+      latestTreeVersion = diskTreeVer;
+    }
   }
 
   const prev = loadUpdateState(runtimeDir, options.env);
@@ -188,6 +209,8 @@ export function detectLocalVersions(
     pobtoolsVer = pobtoolsVer ?? readOptionalString(prev, "pobToolsVersion") ?? null;
     pobtoolsTag = pobtoolsTag ?? readOptionalString(prev, "pobToolsTag") ?? null;
     dataVer = dataVer ?? readOptionalString(prev, "dataVersion") ?? null;
+    upstreamCommit = upstreamCommit ?? readOptionalString(prev, "upstreamCommit") ?? null;
+    latestTreeVersion = latestTreeVersion ?? readOptionalString(prev, "latestTreeVersion") ?? null;
     const prevRef = readOptionalString(prev, "engineRef")?.trim();
     if (prevRef && prevRef.length > 0) {
       persistedEngineRef = prevRef;
@@ -213,6 +236,8 @@ export function detectLocalVersions(
     engineRef: persistedEngineRef ?? manifestBranch,
     installedEngineRef,
     installedEngineSource,
+    ...(upstreamCommit !== null ? { upstreamCommit } : {}),
+    ...(latestTreeVersion !== null ? { latestTreeVersion } : {}),
   };
 }
 
@@ -344,7 +369,12 @@ export function seedFromLocalDir(
     if (low === "pob-zh.exe") {
       continue;
     }
-    if (low.endsWith(".lua") || low.endsWith(".xml") || SLIM_ROOT_RUNTIME_NAMES.has(low)) {
+    if (
+      low.endsWith(".lua") ||
+      low.endsWith(".xml") ||
+      low === UPSTREAM_PIN_FILENAME.toLowerCase() ||
+      SLIM_ROOT_RUNTIME_NAMES.has(low)
+    ) {
       fs.copyFileSync(path.join(srcGame, entry.name), path.join(dstGame, entry.name));
     }
   }
@@ -367,6 +397,10 @@ export function seedFromLocalDir(
   const transFile = path.join(srcData, "translations_version.json");
   if (fs.existsSync(transFile) && fs.statSync(transFile).isFile()) {
     fs.copyFileSync(transFile, path.join(dstData, "translations_version.json"));
+  }
+  const metaFile = path.join(src, POBTOOLS_META_FILENAME);
+  if (fs.existsSync(metaFile) && fs.statSync(metaFile).isFile()) {
+    fs.copyFileSync(metaFile, path.join(dst, POBTOOLS_META_FILENAME));
   }
   const srcBin = path.join(src, "bin");
   if (fs.existsSync(srcBin) && fs.statSync(srcBin).isDirectory()) {
