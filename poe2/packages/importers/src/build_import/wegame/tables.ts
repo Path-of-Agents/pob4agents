@@ -132,6 +132,8 @@ export const EQUIPMENT_SLOT_MAP: Readonly<Record<string, string>> = {
   Offhand: "Weapon 2",
   Weapon2: "Weapon 1 Swap",
   Offhand2: "Weapon 2 Swap",
+  Weapon3: "Weapon 1 Set 3",
+  Offhand3: "Weapon 2 Set 3",
   Helm: "Helmet",
   BodyArmour: "Body Armour",
   Gloves: "Gloves",
@@ -145,6 +147,14 @@ export const EQUIPMENT_SLOT_MAP: Readonly<Record<string, string>> = {
   IncursionArmLeft: "Arm 2",
   IncursionLegRight: "Leg 1",
   IncursionLegLeft: "Leg 2",
+};
+
+export const CHARACTER_RUNE_SLOTS: Readonly<Record<string, string>> = {
+  "0": "Helmet Rune #1",
+  "1": "Body Armour Rune #1",
+  "2": "Body Armour Rune #2",
+  "3": "Gloves Rune #1",
+  "4": "Boots Rune #1",
 };
 
 export const DEFAULT_QUEST_BOOLEAN_KEYS: readonly string[] = [

@@ -12,6 +12,8 @@ const EQUIPMENT_JEWEL_PARENT_SLOTS: ReadonlySet<string> = new Set([
   "Weapon 2",
   "Weapon 1 Swap",
   "Weapon 2 Swap",
+  "Weapon 1 Set 3",
+  "Weapon 2 Set 3",
   "Helmet",
   "Gloves",
   "Body Armour",
@@ -133,6 +135,9 @@ export function partitionEquipmentSockets(
     }
     const child = socketedItems[i];
     if (!isRecord(child)) {
+      continue;
+    }
+    if (readOptionalNumber(child, "frameType") === 4) {
       continue;
     }
     if (!looksLikeJewelSocketedItem(child, translator)) {
