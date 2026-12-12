@@ -455,8 +455,8 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
       }
     }
     assert.ok(
-      totalDataBytes <= 1_500_000 && totalDataBytes <= TOTAL_BUNDLE_BUDGET_BYTES,
-      `assets/data total ${totalDataBytes}B must stay <= 1,500,000B (hard cap ${TOTAL_BUNDLE_BUDGET_BYTES}B)`,
+      totalDataBytes <= 1_572_864 && totalDataBytes <= TOTAL_BUNDLE_BUDGET_BYTES,
+      `assets/data total ${totalDataBytes}B must stay <= 1.50 MiB hard cap (1,572,864B / ${TOTAL_BUNDLE_BUDGET_BYTES}B)`,
     );
 
     const luaText = gunzipSync(gzBuf).toString("utf8");

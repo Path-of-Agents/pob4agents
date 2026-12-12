@@ -2,6 +2,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import {
   type GroundBatchLookupResult,
+  type GroundLookupResult,
   groundBatchQuery,
   groundQuery,
   MAX_GROUND_BATCH_QUERIES,
@@ -21,6 +22,8 @@ import type { McpToolContext } from "./types.js";
 
 const MCP_BATCH_MAX_CARDS = 20 as const;
 const MCP_BATCH_MAX_COOKBOOK = 12 as const;
+const MCP_BATCH_MAX_REFERENCE = 10 as const;
+const MCP_SINGLE_DEFAULT_MAX_REFERENCE = 5 as const;
 
 const GROUND_SCHEMA = z
   .object({
@@ -64,6 +67,43 @@ function fitsUtf8Budget(payload: unknown, budget: number): boolean {
   return Buffer.byteLength(JSON.stringify(payload), "utf8") <= budget;
 }
 
+function shrinkSingleResultToBudget<T extends GroundLookupResult>(
+  result: T,
+  maxResponseBytes: number,
+): T {
+  const budget = normalizeResponseLimit(maxResponseBytes);
+  if (fitsUtf8Budget(result, budget) || result.referenceEntries.length === 0) {
+    return result;
+  }
+  const referenceEntries = [...result.referenceEntries];
+  while (referenceEntries.length > 0) {
+    referenceEntries.pop();
+    const candidate: T = {
+      ...result,
+      referenceCount: referenceEntries.length,
+      referenceEntries,
+    };
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+  return {
+    ...result,
+    referenceCount: 0,
+    referenceEntries: [],
+  };
+}
+
+function findLastIndexMatching<T>(items: readonly T[], predicate: (item: T) => boolean): number {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item !== undefined && predicate(item)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 function shrinkBatchResultToBudget(
   result: GroundBatchLookupResult,
   maxResponseBytes: number,
@@ -73,11 +113,13 @@ function shrinkBatchResultToBudget(
     return result;
   }
 
-  // `groundBatchQuery` emits cards/cookbookEntries in round-robin rank order, so each hitting
-  // query's rank-0 match is placed at the front. Trim non-rank-0 tail items across both lists
-  // before touching any query's primary match.
+  // `groundBatchQuery` emits items in round-robin rank order, so each hitting query's rank-0 match
+  // sits at the front. Shed lower-priority `referenceEntries` first so verified `cards` and
+  // `cookbookEntries` always retain budget priority, then trim non-rank-0 cards/cookbook entries.
   const topCardSlugs = new Set<string>();
   const topCookbookSlugs = new Set<string>();
+  const topReferenceSlugs = new Set<string>();
+  const refOnlyPrimarySlugs = new Set<string>();
   for (const item of result.results) {
     const firstCard = item.cardSlugs[0];
     if (firstCard !== undefined) {
@@ -87,28 +129,69 @@ function shrinkBatchResultToBudget(
     if (firstCookbook !== undefined) {
       topCookbookSlugs.add(firstCookbook.toLowerCase());
     }
+    const firstRef = item.referenceSlugs[0];
+    if (firstRef !== undefined) {
+      topReferenceSlugs.add(firstRef.toLowerCase());
+      if (item.cardSlugs.length === 0 && item.cookbookSlugs.length === 0) {
+        refOnlyPrimarySlugs.add(firstRef.toLowerCase());
+      }
+    }
   }
 
   const cards = [...result.cards];
   const cookbookEntries = [...result.cookbookEntries];
+  const referenceEntries = [...result.referenceEntries];
+  let warnings = result.warnings;
   let candidate: GroundBatchLookupResult = result;
 
   const rebuild = (
     overrides: Partial<Pick<GroundBatchLookupResult, "results" | "warnings">> = {},
   ): GroundBatchLookupResult => {
     const baseResults = overrides.results ?? result.results;
-    const reconciledResults = reconcileBatchQueryStatuses(baseResults, cards, cookbookEntries);
+    const reconciledResults = reconcileBatchQueryStatuses(
+      baseResults,
+      cards,
+      cookbookEntries,
+      referenceEntries,
+    );
     return {
       ...result,
       count: cards.length,
       cards,
       cookbookCount: cookbookEntries.length,
       cookbookEntries,
+      referenceCount: referenceEntries.length,
+      referenceEntries,
+      warnings,
       truncated: true,
       ...overrides,
       results: reconciledResults,
     };
   };
+
+  // Phase 0: shed offline reference entries before touching verified fact cards or cookbook entries
+  // (drop secondary references first, then redundant references for queries that already have a
+  // card/cookbook match, and finally remaining reference entries from the tail).
+  while (referenceEntries.length > 0) {
+    let dropIdx = findLastIndexMatching(
+      referenceEntries,
+      (entry) => !topReferenceSlugs.has(entry.slug.toLowerCase()),
+    );
+    if (dropIdx === -1) {
+      dropIdx = findLastIndexMatching(
+        referenceEntries,
+        (entry) => !refOnlyPrimarySlugs.has(entry.slug.toLowerCase()),
+      );
+    }
+    if (dropIdx === -1) {
+      dropIdx = referenceEntries.length - 1;
+    }
+    referenceEntries.splice(dropIdx, 1);
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
 
   // Phase 1: trim lower-rank (non-primary) cards and cookbook entries first so no later query starves.
   while (cards.length > 0 || cookbookEntries.length > 0) {
@@ -134,7 +217,38 @@ function shrinkBatchResultToBudget(
     }
   }
 
-  // Phase 2: if primary matches alone still exceed budget, trim remaining items from the tail.
+  // Phase 1b: before starving any query's sole primary match, drop primary cards whose query
+  // already retains a primary cookbook entry, then shed auxiliary warnings if still over budget.
+  const solePrimaryCardSlugs = new Set<string>();
+  for (const item of result.results) {
+    const firstCard = item.cardSlugs[0];
+    if (firstCard !== undefined && item.cookbookSlugs.length === 0) {
+      solePrimaryCardSlugs.add(firstCard.toLowerCase());
+    }
+  }
+  while (cards.length > 0) {
+    const redundantIdx = findLastIndexMatching(
+      cards,
+      (card) => !solePrimaryCardSlugs.has(card.slug.toLowerCase()),
+    );
+    if (redundantIdx === -1) {
+      break;
+    }
+    cards.splice(redundantIdx, 1);
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+  if (warnings.length > 0) {
+    warnings = [];
+    candidate = rebuild();
+    if (fitsUtf8Budget(candidate, budget)) {
+      return candidate;
+    }
+  }
+
+  // Phase 2: if sole primary matches alone still exceed budget, trim remaining items from the tail.
   while (cards.length > 0 || cookbookEntries.length > 0) {
     if (cards.length >= cookbookEntries.length && cards.length > 0) {
       cards.pop();
@@ -147,24 +261,19 @@ function shrinkBatchResultToBudget(
     }
   }
 
-  // Phase 3: under extreme tight budgets (e.g. 1024B), strip warnings and secondary result fields
+  // Phase 3: under extreme tight budgets (e.g. 1024B), strip secondary result fields
   // while keeping reconciled 0-delivered counts + omitted counts, activeEnginePatch, and missedQueries.
-  let warnings = result.warnings;
-  if (warnings.length > 0) {
-    warnings = [];
-    candidate = rebuild({ warnings });
-    if (fitsUtf8Budget(candidate, budget)) {
-      return candidate;
-    }
-  }
 
   const emptyStrings: readonly string[] = [];
-  const slimResults = reconcileBatchQueryStatuses(result.results, cards, cookbookEntries).map(
-    (item) => ({
-      ...item,
-      warningRuleIds: emptyStrings,
-    }),
-  );
+  const slimResults = reconcileBatchQueryStatuses(
+    result.results,
+    cards,
+    cookbookEntries,
+    referenceEntries,
+  ).map((item) => ({
+    ...item,
+    warningRuleIds: emptyStrings,
+  }));
   candidate = rebuild({ warnings, results: slimResults });
   if (fitsUtf8Budget(candidate, budget)) {
     return candidate;
@@ -232,6 +341,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
             limit: limit ?? 5,
             maxTotalCards: MCP_BATCH_MAX_CARDS,
             maxTotalCookbookEntries: MCP_BATCH_MAX_COOKBOOK,
+            maxTotalReferenceEntries: MCP_BATCH_MAX_REFERENCE,
           });
           const fitted = shrinkBatchResultToBudget(batchLookup, config.maxResponseBytes);
           return formatToolSuccess(fitted, config.maxResponseBytes);
@@ -249,6 +359,7 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
           engineDir: config.engineDir,
           category,
           limit: limit ?? 8,
+          referenceLimit: Math.min(limit ?? MCP_SINGLE_DEFAULT_MAX_REFERENCE, 20),
         });
         if (verify === true) {
           const slugs = lookup.cards.map((c) => c.slug);
@@ -258,9 +369,16 @@ export function registerGroundTool(server: McpServer, ctx: McpToolContext): void
             slugs: slugs.length > 0 ? slugs : undefined,
             category,
           });
-          return formatToolSuccess({ ...lookup, verification }, config.maxResponseBytes);
+          const fitted = shrinkSingleResultToBudget(
+            { ...lookup, verification },
+            config.maxResponseBytes,
+          );
+          return formatToolSuccess(fitted, config.maxResponseBytes);
         }
-        return formatToolSuccess(lookup, config.maxResponseBytes);
+        return formatToolSuccess(
+          shrinkSingleResultToBudget(lookup, config.maxResponseBytes),
+          config.maxResponseBytes,
+        );
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

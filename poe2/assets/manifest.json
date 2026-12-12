@@ -5,8 +5,8 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 27,
-    "data": 14,
-    "total": 41
+    "data": 15,
+    "total": 42
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -15,6 +15,7 @@
     "data": [
       "data/mechanics_facts.json",
       "data/mechanics_cookbook.json.gz",
+      "data/poe2db_reference.json.gz",
       "data/modsview_weights.json.gz",
       "data/poe2_en_bases.json.gz",
       "data/poe2_craft_l10n.json.gz",
@@ -183,8 +184,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 103924,
-      "sha256": "61d386ef467b408926936efb22f3b5fb420c60dbb23eff3d19479e5a7e5db695"
+      "bytes": 104275,
+      "sha256": "f9021f0fb524cbf2b8ced1bc568f52c394fb70cef4ad164f5fac22d436e22293"
     },
     {
       "file": "data/modsview_weights.json.gz",
@@ -205,6 +206,11 @@
       "file": "data/poe2_en_bases.json.gz",
       "bytes": 10613,
       "sha256": "af85a484ee7b49fd312d4f8d633016b1372c486cee4cd1c45e4b92a44434a26a"
+    },
+    {
+      "file": "data/poe2db_reference.json.gz",
+      "bytes": 94486,
+      "sha256": "b20883c7b6025395a79bd181b20b9993c310944a9175ce5fb939fc571278fa9b"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",

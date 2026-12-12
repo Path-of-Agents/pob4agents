@@ -7,6 +7,7 @@ import {
 import { AppError, EXIT_CODES } from "../errors.js";
 import { foldHan } from "../i18n/han_fold.js";
 import { isAscii } from "../text.js";
+import { GROUND_STOPWORDS, tokenizeGroundText } from "./ground_tokens.js";
 import { checkInput, resolvePoe1ZhAlias } from "./rules.js";
 
 export {
@@ -23,35 +24,6 @@ export {
   parsePatchMajorMinor,
   type VerifiedFactCardEntry,
 } from "./fact_card_probes.js";
-
-const TOKEN_SPLIT_RE = /[^a-z0-9\u3400-\u9fff]+/;
-
-const GROUND_STOPWORDS: ReadonlySet<string> = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "as",
-  "at",
-  "be",
-  "by",
-  "for",
-  "from",
-  "how",
-  "in",
-  "is",
-  "it",
-  "of",
-  "on",
-  "or",
-  "s",
-  "t",
-  "that",
-  "the",
-  "to",
-  "vs",
-  "with",
-]);
 
 const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entries({
   护甲: "armour",
@@ -107,7 +79,10 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   预兆: "omen",
   破裂石: "fracturing orb",
   神圣化: "sanctification",
+  符文锻造: "verisium runeforging runeforged",
+  符文师匠: "verisium runemastered runeforged",
   符文: "runes",
+  魔血: "mageblood",
   灵魂核心: "soul cores",
   涂灌: "liquid emotions",
   液态情感: "liquid emotions",
@@ -153,13 +128,6 @@ export interface GroundQueryResult {
   readonly count: number;
   readonly cards: readonly FactCard[];
   readonly warnings: readonly HallucinationWarning[];
-}
-
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(TOKEN_SPLIT_RE)
-    .filter((tok) => tok.length > 0);
 }
 
 function meaningfulTokens(tokens: readonly string[]): string[] {
@@ -255,7 +223,7 @@ export function buildFactCardIndex(cards: readonly FactCard[]): FactCardIndex {
     const tagSet = new Set(card.tags.map((t) => t.toLowerCase()).filter((t) => t.length > 0));
     const fullBlob =
       `${card.slug} ${card.title} ${card.tags.join(" ")} ${card.poe2LiveRule} ${card.formulaExpr}`.toLowerCase();
-    const tokenSet = new Set(tokenize(fullBlob));
+    const tokenSet = new Set(tokenizeGroundText(fullBlob));
     return { card, fullBlob, tagSet, tokenSet };
   });
   return { cards: [...cards], entries };
@@ -301,8 +269,8 @@ export function queryFactCards(
   const qLow = expanded.toLowerCase().trim();
   const scoreTokens =
     zhPhrases.length > 0
-      ? meaningfulTokens(tokenize(zhPhrases.join(" ")))
-      : meaningfulTokens(tokenize(qLow));
+      ? meaningfulTokens(tokenizeGroundText(zhPhrases.join(" ")))
+      : meaningfulTokens(tokenizeGroundText(qLow));
   const catFilter =
     options.category !== undefined &&
     options.category !== null &&

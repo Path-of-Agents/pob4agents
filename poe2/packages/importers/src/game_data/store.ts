@@ -4,11 +4,14 @@ import path from "node:path";
 import zlib from "node:zlib";
 import {
   buildFactCardIndex,
+  buildPoe2ReferenceIndex,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+  EMPTY_POE2_REFERENCE_INDEX,
   type FactCardIndex,
   foldHan,
   ownValue,
   POE2_BASE_RENAME_PAIRS,
+  type Poe2ReferenceIndex,
   parseFactCards,
   readOptionalString,
 } from "@pob4agents/core";
@@ -16,6 +19,7 @@ import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4
 import {
   type CookbookRuntimeBundle,
   CookbookRuntimeBundleSchema,
+  Poe2ReferenceBundleSchema,
   type Trade2Realm,
 } from "@pob4agents/schema";
 import { isRecord, normalizeLookupKey } from "../shared/guards.js";
@@ -188,6 +192,7 @@ export class GameDataStore {
 
   private factIndexCache: FactCardIndex | null = null;
   private cookbookCache: CookbookRuntimeBundle | null = null;
+  private referenceIndexCache: Poe2ReferenceIndex | null = null;
   private craftL10nCache: CraftL10nCatalog | null = null;
   private enBasesCache: Readonly<Record<string, string>> | null = null;
   private runeInstillCache: RuneInstillData | null = null;
@@ -241,6 +246,21 @@ export class GameDataStore {
     const raw = readJsonFileSync(filePath);
     this.cookbookCache = CookbookRuntimeBundleSchema.parse(raw);
     return this.cookbookCache;
+  }
+
+  getReferenceIndex(): Poe2ReferenceIndex {
+    if (this.referenceIndexCache !== null) {
+      return this.referenceIndexCache;
+    }
+    const filePath = path.join(this.dataDir, "poe2db_reference.json.gz");
+    if (!fs.existsSync(filePath)) {
+      this.referenceIndexCache = EMPTY_POE2_REFERENCE_INDEX;
+      return this.referenceIndexCache;
+    }
+    const raw = readJsonFileSync(filePath);
+    const bundle = Poe2ReferenceBundleSchema.parse(raw);
+    this.referenceIndexCache = buildPoe2ReferenceIndex(bundle);
+    return this.referenceIndexCache;
   }
 
   getEnBases(): Readonly<Record<string, string>> {
