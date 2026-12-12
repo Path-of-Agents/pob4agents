@@ -29,8 +29,10 @@ export interface CliRunOptions {
   readonly platform?: NodeJS.Platform | undefined;
   readonly clipboardRunner?: ClipboardExecRunner | undefined;
   readonly skillsSourceDir?: string | undefined;
-  /** So `update --check --cli` can be exercised without network access. */
+  /** So `update --check --cli` and bootstrap/update can be exercised without network access. */
   readonly fetcher?: HttpFetcher | undefined;
+  /** Optional Ed25519 public-key override for deterministic bootstrap/update tests. */
+  readonly publicKeys?: readonly string[] | undefined;
   /** Optional HTTP transport override for deterministic loopback tests (e.g. `export --share poe2db`). */
   readonly httpTransport?: HttpTransport | undefined;
 }

@@ -767,6 +767,34 @@ describe("engine downgrade guard against stale upstream master", () => {
         fs.readFileSync(path.join(engDir, "PoE2", "TreeData", "1_0", "tree.lua"), "utf8"),
         TREE_1_0_BODY,
       );
+
+      // POB2_USE_RELEASE_BUNDLES=0 overrides useReleaseBundles: true and still routes to master with downgrade guard active.
+      seen.length = 0;
+      const envDisabled = await checkAndApplyUpdates({
+        engineDir: engDir,
+        runtimeDir: rtDir,
+        source: "github",
+        useReleaseBundles: true,
+        platform: "win32",
+        env: { POB2_USE_RELEASE_BUNDLES: "0" },
+        fetcher: makeGithubFetcher(
+          kp,
+          {
+            version: "0.25.0",
+            launchBody: "-- master 0.25.0\n",
+            treeVersions: [{ ver: "0_5", body: TREE_0_5_BODY }],
+            toolsVersion: "1.8.16",
+            dataTag: "data-29",
+          },
+          seen,
+        ),
+        pobToolsPublicKeys: [kp.publicKeyHex],
+      });
+
+      assert.equal(envDisabled.state, STATE_UP_TO_DATE);
+      assert.equal(envDisabled.engineDowngradeBlocked, true);
+      assert.equal(envDisabled.localPobVersion, PIN_VERSION);
+      assert.ok(seen.includes(POB2_MANIFEST_URL));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

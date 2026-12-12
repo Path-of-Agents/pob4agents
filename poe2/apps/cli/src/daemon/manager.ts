@@ -16,7 +16,7 @@ import {
   normalizeSlotName,
 } from "@pob4agents/lua-bridge";
 import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob4agents/schema";
-import { getActiveLang, resolveEngineRoot } from "@pob4agents/updater";
+import { getActiveLang, type HttpFetcher, resolveEngineRoot } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir, resolveSchemaErrorCode } from "../assets/ssot_assets.js";
 import { CpuWorkerPool } from "../workers/cpu_pool.js";
 import { registerAnalysisRpcHandlers } from "./handlers/analysis.js";
@@ -67,6 +67,8 @@ export class DaemonManager implements DaemonRpcHost {
   readonly idleTimeoutSec: number;
   readonly disableGlobalIdle: boolean;
   readonly offline: boolean;
+  readonly fetcher: HttpFetcher | undefined;
+  readonly publicKeys: readonly string[] | undefined;
   private readonly env: Readonly<NodeJS.ProcessEnv>;
   private readonly platform: NodeJS.Platform;
   private readonly slots = new Map<string, DaemonSlotRecord>();
@@ -98,6 +100,8 @@ export class DaemonManager implements DaemonRpcHost {
     this.idleTimeoutSec = resolveDaemonIdleSec(options.idleTimeoutSec, this.env);
     this.disableGlobalIdle = options.disableGlobalIdle === true;
     this.offline = options.offline === true;
+    this.fetcher = options.fetcher;
+    this.publicKeys = options.publicKeys;
     this.warmMainWorker = options.warmMainWorker === true;
 
     this.ensureSlotRecord("main");

@@ -95,6 +95,11 @@ export function isRawDirectDisabled(env: Readonly<NodeJS.ProcessEnv> = process.e
   return raw.length > 0 && FALSY_ENV_VALUES.has(raw);
 }
 
+export function isReleaseBundlesDisabled(env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
+  const raw = (env.POB2_USE_RELEASE_BUNDLES ?? "").trim().toLowerCase();
+  return raw.length > 0 && FALSY_ENV_VALUES.has(raw);
+}
+
 /**
  * Resolve initial download worker concurrency from an explicit override or
  * `POB2_DOWNLOAD_CONCURRENCY`. Clamps positive integers to `[1, 16]` and falls

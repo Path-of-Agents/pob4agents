@@ -55,6 +55,7 @@ async function handleUpdate(
   params: Readonly<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
   const checkOnly = readOptionalBoolean(params, "check_only") ?? false;
+  const engineRef = readOptionalString(params, "engine_ref");
   const run = () =>
     checkAndApplyUpdates({
       engineDir: host.engineDir,
@@ -65,7 +66,10 @@ async function handleUpdate(
       proxy: readOptionalString(params, "proxy"),
       mirror: readOptionalString(params, "mirror"),
       source: readOptionalString(params, "source"),
-      engineRef: readOptionalString(params, "engine_ref"),
+      engineRef,
+      useReleaseBundles: engineRef === undefined,
+      fetcher: host.fetcher,
+      publicKeys: host.publicKeys,
       env: host.getEnv(),
       platform: host.getPlatform(),
     });
