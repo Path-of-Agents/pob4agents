@@ -6,6 +6,7 @@ import { EXIT_CODES, readOptionalString } from "@pob4agents/core";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
 import {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
+  isReleaseBundlesDisabled,
   POB2_DEFAULT_BRANCH,
   resolveEngineRef,
   resolveEngineRoot,
@@ -136,6 +137,9 @@ function shouldUseGithubReleaseBundles(
   if (options.engineRef !== undefined && options.engineRef !== null) {
     return false;
   }
+  if (options.useReleaseBundles === false || isReleaseBundlesDisabled(env)) {
+    return false;
+  }
   return (
     options.useReleaseBundles === true ||
     resolveReleaseTagOverride(options.releaseTag, env) !== null
@@ -242,18 +246,23 @@ export async function bootstrapEngine(
 
     // Validate connectivity before downloading a new install or switching refs.
     const useGithubBundles = shouldUseGithubReleaseBundles(effSource, options, env);
-    const resolvedReleaseTag = useGithubBundles
-      ? resolveReleaseTagOverride(options.releaseTag, env)
-      : null;
-    const bundleProbeUrl = useGithubBundles
-      ? resolvedReleaseTag !== null
-        ? assetUrl(resolvedReleaseTag, SUMS_NAME, {
-            source: "github",
-            mirror: options.mirror,
-            env,
-          })
-        : channelJsonUrl({ source: "github", mirror: options.mirror, env })
-      : undefined;
+    let bundleProbeUrl: string | undefined;
+    if (useGithubBundles) {
+      const resolvedReleaseTag = resolveReleaseTagOverride(options.releaseTag, env);
+      try {
+        bundleProbeUrl =
+          resolvedReleaseTag !== null
+            ? assetUrl(resolvedReleaseTag, SUMS_NAME, {
+                source: "github",
+                mirror: options.mirror,
+                env,
+              })
+            : channelJsonUrl({ source: "github", mirror: options.mirror, env });
+      } catch {
+        // Defer malformed mirror reporting to runBootstrapPrecheck (POE2-BOOTSTRAP-PRECHECK-FAILED).
+        bundleProbeUrl = undefined;
+      }
+    }
     await runBootstrapPrecheck({
       fetcher: options.fetcher,
       proxy: options.proxy,

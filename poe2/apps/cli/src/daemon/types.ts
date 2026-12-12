@@ -2,6 +2,7 @@
 import type http from "node:http";
 import type { BridgeClient, BridgeClientFactory, BridgePool } from "@pob4agents/lua-bridge";
 import type { DaemonRpcAction, DaemonStateFile, RedTextGateSummary } from "@pob4agents/schema";
+import type { HttpFetcher } from "@pob4agents/updater";
 import type { CpuWorkerPool, CpuWorkerPoolOptions } from "../workers/cpu_pool.js";
 import type { WorkerInitData } from "../workers/cpu_worker_protocol.js";
 
@@ -63,6 +64,8 @@ export interface DaemonManagerOptions {
   readonly cpuWorkerInit?: WorkerInitData | undefined;
   readonly cpuPoolOptions?: CpuWorkerPoolOptions | undefined;
   readonly warmMainWorker?: boolean | undefined;
+  readonly fetcher?: HttpFetcher | undefined;
+  readonly publicKeys?: readonly string[] | undefined;
 }
 
 export interface DaemonServerOptions {
@@ -98,6 +101,8 @@ export interface DaemonRpcHost {
   readonly assetsDir: string | undefined;
   readonly dataDir: string | undefined;
   readonly offline: boolean;
+  readonly fetcher?: HttpFetcher | undefined;
+  readonly publicKeys?: readonly string[] | undefined;
   getEnv(): Readonly<NodeJS.ProcessEnv>;
   getPlatform(): NodeJS.Platform;
   getBridgePool(): BridgePool | null;
