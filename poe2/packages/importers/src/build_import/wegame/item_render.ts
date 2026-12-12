@@ -38,6 +38,9 @@ const RARITY_MAP: Readonly<Record<number, string>> = {
   3: "UNIQUE",
   9: "UNIQUE",
   10: "UNIQUE",
+  11: "NORMAL",
+  12: "MAGIC",
+  13: "RARE",
   14: "UNIQUE",
 };
 
@@ -45,6 +48,7 @@ const DEFENCE_PROP_TYPES: Readonly<Record<number, string>> = {
   16: "Armour",
   17: "Evasion",
   18: "Energy Shield",
+  54: "Ward",
 };
 
 const NAMED_HEADER_PROP_MAP: Readonly<Record<string, "Spirit" | "Charm Slots">> = {
