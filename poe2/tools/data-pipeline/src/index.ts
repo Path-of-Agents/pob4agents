@@ -278,6 +278,7 @@ export {
 export {
   fetchLiveCnDualSourceSnapshots,
   loadRawDualSourceTrade2Dir,
+  MAX_REPORT_SINGLETON_ALIGNED_PAIRS,
 } from "./trade2/cn_refresh_io.js";
 export {
   type BuildTrade2CnStatPatchOptions,

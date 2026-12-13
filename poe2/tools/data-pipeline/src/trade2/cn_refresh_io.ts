@@ -17,6 +17,7 @@ import {
 } from "../types.js";
 import type { Trade2StaticDoc } from "./cn_items_alignment.js";
 import { parseTrade2StaticDoc } from "./cn_overlay.js";
+import type { SingletonAlignedUniquePair } from "./cn_unique_alignment.js";
 import {
   type FetchJsonOptions,
   type FetchJsonResult,
@@ -29,6 +30,9 @@ import {
 } from "./snapshot.js";
 
 const RAW_ENDPOINTS = ["leagues", "static", "items", "stats"] as const;
+
+/** Max diagnostic entries emitted in `CnTrade2RefreshReport.items.singletonAlignedPairs`. */
+export const MAX_REPORT_SINGLETON_ALIGNED_PAIRS = 200;
 
 export interface RawDualSourceTrade2Docs {
   readonly intlLeagues: Trade2LeaguesDoc;
@@ -109,12 +113,17 @@ export interface CnTrade2RefreshReport {
     readonly cnUniqueCount: number;
     readonly alignedUniqueCount: number;
     readonly anchorUniqueAligned: number;
+    /** Exact count of uniques aligned via the singleton-base pass (full total before any report cap). */
     readonly singletonUniqueAligned: number;
-    readonly singletonAlignedPairs: ReadonlyArray<{
-      readonly en: string;
-      readonly cn: string;
-      readonly base: string;
-    }>;
+    /**
+     * Diagnostic audit detail for singleton-base unique alignments (report output only; never
+     * persisted to runtime `assets/data/*` files). Capped at `MAX_REPORT_SINGLETON_ALIGNED_PAIRS`
+     * entries; check `singletonUniqueAligned` for the full count and
+     * `singletonAlignedPairsTruncated` to detect overflow.
+     */
+    readonly singletonAlignedPairs: readonly SingletonAlignedUniquePair[];
+    /** True when `singletonAlignedPairs` was truncated to `MAX_REPORT_SINGLETON_ALIGNED_PAIRS`. */
+    readonly singletonAlignedPairsTruncated: boolean;
     readonly eliminationUniqueAligned: number;
     readonly unmatchedIntlUniqueCount: number;
     readonly unmatchedCnUniqueCount: number;

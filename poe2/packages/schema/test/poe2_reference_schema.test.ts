@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { Poe2ReferenceBundleSchema, TOTAL_DATA_BUNDLE_BUDGET_BYTES } from "../src/index.js";
 import { Poe2ReferenceEntrySchema } from "../src/poe2_reference.js";
@@ -93,5 +94,17 @@ describe("@pob4agents/schema — PoE2 1.0 offline reference bundle strict contra
       totalDataBytes <= TOTAL_DATA_BUNDLE_BUDGET_BYTES,
       `assets/data total bytes (${totalDataBytes}) exceeds 2.00 MiB budget (${TOTAL_DATA_BUNDLE_BUDGET_BYTES})`,
     );
+  });
+
+  it("keeps TOTAL_DATA_BUNDLE_BUDGET_BYTES equal to data-pipeline TOTAL_BUNDLE_BUDGET_BYTES", async () => {
+    const poe2Root = path.resolve(import.meta.dirname, "..", "..", "..", "..");
+    const guardsPath = path.join(poe2Root, "tools", "data-pipeline", "src", "guards.ts");
+    assert.ok(fs.existsSync(guardsPath), `Expected data-pipeline guards at ${guardsPath}`);
+
+    const guardsMod: unknown = await import(pathToFileURL(guardsPath).href);
+    assert.ok(typeof guardsMod === "object" && guardsMod !== null);
+    const pipelineBudget: unknown = Reflect.get(guardsMod, "TOTAL_BUNDLE_BUDGET_BYTES");
+    assert.equal(typeof pipelineBudget, "number");
+    assert.equal(pipelineBudget, TOTAL_DATA_BUNDLE_BUDGET_BYTES);
   });
 });
