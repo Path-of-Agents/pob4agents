@@ -19,6 +19,7 @@ export const MARTIAL_WEAPON_TYPES: ReadonlySet<string> = new Set([
   "claw",
   "dagger",
   "flail",
+  "trap",
   "weapon",
 ]);
 
@@ -66,6 +67,7 @@ const ITEM_TYPE_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:daggers?|dirks?|knives?|knife|cinquedeas?|shanks?|mail breakers?)\b/, "dagger"],
   [/\bclaws?\b/, "claw"],
   [/\bflails?\b/, "flail"],
+  [/\btraps?\b/, "trap"],
   [/\b(?:helmets?|helms?|greathelms?)\b/, "helmet"],
   [/\bboots?\b/, "boots"],
   [/\bgloves?\b/, "gloves"],

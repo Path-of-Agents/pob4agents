@@ -825,7 +825,8 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
             },
             {
               nameFragment: "Karui Artefacts",
-              expectDims: ["dps", "ehp", "sustain", "mechanics"],
+              // PoB2 1.0 ModParser.lua natively parses GuardFromManaFlaskRecovery, so only the Life-Cost -> Added Phys line remains red text.
+              expectDims: ["dps", "sustain", "mechanics"],
               requireDirectCore: true,
             },
           ],

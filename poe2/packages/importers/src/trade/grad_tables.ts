@@ -191,6 +191,8 @@ const DEFAULT_SLOT_CATEGORIES: ReadonlyMap<string, string> = new Map([
   ["ring 2", "accessory.ring"],
   ["ring 3", "accessory.ring"],
   ["belt", "accessory.belt"],
+  ["flask 1", "flask.life"],
+  ["flask 2", "flask.mana"],
   ["weapon 1", "weapon"],
   ["weapon 1 swap", "weapon"],
 ]);

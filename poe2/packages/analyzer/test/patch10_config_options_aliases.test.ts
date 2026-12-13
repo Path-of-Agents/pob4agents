@@ -103,6 +103,9 @@ const REALISTIC_PATCH10_CONFIG_OPTIONS_LUA = [
   '\t{ var = "conditionEnemyInAshenMist", type = "check", label = "Is the enemy in Ashen Mist?", ifEnemyCond = "InAshenMist", apply = function(val, modList, enemyModList)',
   '\t\tenemyModList:NewMod("Condition:InAshenMist", "FLAG", true, "Config")',
   "\tend },",
+  '\t{ var = "reservedNightguard", type = "count", label = "Reserved Nightguard:", ifFlag = "PlayerHasNightguard", apply = function(val, modList, enemyModList)',
+  '\t\tmodList:NewMod("ReservedNightguard", "BASE", val, "Config")',
+  "\tend },",
   "}",
 ].join("\r\n");
 
@@ -149,6 +152,19 @@ describe("@pob4agents/analyzer — PoE2 1.0 ConfigOptions.lua semantic aliases, 
             dn: "Emergency Aid",
             nodeType: "Keystone",
             line: "Your Companions use your Life Flasks when reaching Low Life",
+          },
+          {
+            nodeId: 14793,
+            dn: "Embrace the Night",
+            nodeType: "Keystone",
+            line: "If you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able",
+          },
+          {
+            nodeId: 94003,
+            dn: "Dark Fortune",
+            ascendancyName: "Assassin",
+            nodeType: "Notable",
+            line: "Regenerate 3 Darkness per second\nDarkness Remnants you create also grant 5 Shadowcloak",
           },
         ],
         items: [
@@ -218,6 +234,54 @@ describe("@pob4agents/analyzer — PoE2 1.0 ConfigOptions.lua semantic aliases, 
     assert.deepEqual(varsOf("Pain Attunement"), ["conditionLowLife"]);
     // Companion Low Life must NOT false-fire player or enemy Low Life switches.
     assert.deepEqual(varsOf("Emergency Aid"), []);
+    // Chayula Embrace the Night maps to reservedNightguard on 1.0 ConfigOptions.lua; Shadow Darkness must NOT match it.
+    assert.deepEqual(varsOf("Embrace the Night"), ["reservedNightguard"]);
+    assert.deepEqual(varsOf("Dark Fortune"), []);
+
+    // Legacy pre-#2764 ConfigOptions.lua fallback: maps Embrace the Night / Nightguard to reservedDarkness without colliding with Shadow Darkness.
+    const legacyCatalog = parseConfigOptionsLuaText(
+      [
+        "return {",
+        '\t{ var = "reservedDarkness", type = "count", label = "Reserved Darkness:", ifFlag = "PlayerHasDarkness", apply = function(val, modList)',
+        '\t\tmodList:NewMod("ReservedDarkness", "BASE", val, "Config")',
+        "\tend },",
+        "}",
+      ].join("\n"),
+    );
+    const legacyTriaged = triageRedTextProbe(
+      {
+        activeWeaponSet: 1,
+        passives: [
+          {
+            nodeId: 14793,
+            dn: "Embrace the Night",
+            nodeType: "Keystone",
+            line: "Nightguard Reservation lasts for 5 seconds",
+          },
+          {
+            nodeId: 94003,
+            dn: "Dark Fortune",
+            ascendancyName: "Assassin",
+            nodeType: "Notable",
+            line: "Regenerate 3 Darkness per second\n+5 to Maximum Darkness",
+          },
+        ],
+      },
+      { configOptions: legacyCatalog },
+    );
+    const legacyAll = [...legacyTriaged.coreSuspects, ...legacyTriaged.impactful];
+    assert.deepEqual(
+      (
+        legacyAll.find((e) => e.sourceName.includes("Embrace the Night"))?.nativeConfigHints ?? []
+      ).map((h) => h.var),
+      ["reservedDarkness"],
+    );
+    assert.deepEqual(
+      (legacyAll.find((e) => e.sourceName.includes("Dark Fortune"))?.nativeConfigHints ?? []).map(
+        (h) => h.var,
+      ),
+      [],
+    );
 
     assert.deepEqual(varsOf("Crit Weakness Blade"), [
       "conditionEnemyCriticalWeakness",
@@ -343,6 +407,13 @@ describe("@pob4agents/analyzer — PoE2 1.0 ConfigOptions.lua semantic aliases, 
     ]) {
       assert.ok(realVars.has(expectedVar), `expected ${expectedVar} in live ConfigOptions.lua`);
     }
+    const expectedNightguardVar = realVars.has("reservedNightguard")
+      ? "reservedNightguard"
+      : "reservedDarkness";
+    assert.ok(
+      realVars.has(expectedNightguardVar),
+      `expected ${expectedNightguardVar} in live ConfigOptions.lua`,
+    );
 
     const triaged = triageRedTextProbe(
       {
@@ -364,5 +435,25 @@ describe("@pob4agents/analyzer — PoE2 1.0 ConfigOptions.lua semantic aliases, 
     for (const h of hints) {
       assert.ok(realVars.has(h.var), `emitted var ${h.var} must exist in live ConfigOptions.lua`);
     }
+
+    const ngTriaged = triageRedTextProbe(
+      {
+        activeWeaponSet: 1,
+        passives: [
+          {
+            nodeId: 14793,
+            dn: "Embrace the Night",
+            nodeType: "Keystone",
+            line: "If you would lose Energy Shield or Life from taking Damage, Reserve that much Nightguard instead if able",
+          },
+        ],
+      },
+      { engineDir: envEngineDir },
+    );
+    UnsupportedModsAuditSchema.parse(ngTriaged);
+    assert.deepEqual(
+      (ngTriaged.coreSuspects[0]?.nativeConfigHints ?? []).map((h) => h.var),
+      [expectedNightguardVar],
+    );
   });
 });

@@ -345,7 +345,7 @@ describe("@pob4agents/importers tri-realm Trade2 item name & base localization",
     // Script-neutral pair offline fails closed with diagnostic candidates warning (never guesses blindly)
     const ambiguousOffline = await localizeTrade2QueryForRealm(
       buildBasicSecurableQuery({ type: "Alloy Crossbow" }),
-      { realm: "tw", offline: true },
+      { realm: "tw", offline: true, env: {} },
     );
     assert.equal(ambiguousOffline.query.query.type, "Alloy Crossbow");
     assert.equal(ambiguousOffline.needsLiveMeta, true);

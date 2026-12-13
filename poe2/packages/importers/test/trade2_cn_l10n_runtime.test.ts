@@ -87,7 +87,7 @@ describe("Trade2 CN 1.0 and WeGame 1.0 dual-source l10n runtime consumers", () =
     // TW stays strictly unpolluted by CN-only disambiguation overlay
     const twAlloy = await localizeTrade2QueryForRealm(
       buildBasicSecurableQuery({ type: "Alloy Crossbow" }),
-      { realm: "tw", offline: true },
+      { realm: "tw", offline: true, env: {} },
     );
     assert.equal(twAlloy.query.query.type, "Alloy Crossbow");
     assert.equal(twAlloy.needsLiveMeta, true);

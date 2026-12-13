@@ -61,6 +61,40 @@ describe("securable Trade2 query builders", () => {
       type_filters: { filters: { category: { option: "accessory.ring" } } },
     });
 
+    // Flask 1 -> flask.life, Flask 2 -> flask.mana (#2752 1.0 trade categories)
+    const lifeFlask = buildBasicSecurableQuery({ slot: "Flask 1" });
+    assert.equal(lifeFlask.query.status.option, "securable");
+    assert.deepEqual(lifeFlask.query.filters, {
+      type_filters: { filters: { category: { option: "flask.life" } } },
+    });
+    const manaFlask = buildBasicSecurableQuery({ slot: "Flask 2" });
+    assert.equal(manaFlask.query.status.option, "securable");
+    assert.deepEqual(manaFlask.query.filters, {
+      type_filters: { filters: { category: { option: "flask.mana" } } },
+    });
+
+    // All PoE2 1.0 weapon categories (#2752) pass through cleanly with securable locked
+    for (const cat of [
+      "weapon.trap",
+      "weapon.flail",
+      "weapon.spear",
+      "weapon.talisman",
+      "weapon.dagger",
+      "weapon.claw",
+      "weapon.oneaxe",
+      "weapon.twoaxe",
+      "weapon.onesword",
+      "weapon.twosword",
+    ]) {
+      const q = buildBasicSecurableQuery({ slot: "Weapon 1", category: cat });
+      assert.equal(q.query.status.option, "securable", cat);
+      assert.deepEqual(
+        q.query.filters,
+        { type_filters: { filters: { category: { option: cat } } } },
+        cat,
+      );
+    }
+
     // Weapon 2 & Weapon 2 Swap must NOT lock to armour.shield when no category is supplied
     for (const slot of ["Weapon 2", "Weapon 2 Swap"]) {
       const broad = buildBasicSecurableQuery({ slot });

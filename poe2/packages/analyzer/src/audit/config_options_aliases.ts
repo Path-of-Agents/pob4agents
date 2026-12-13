@@ -355,6 +355,10 @@ const VERIFIED_PHRASING_BRIDGES: readonly PhrasingBridgeRule[] = [
     pattern: /\bdemon\s+form\b|\bdemonflame\b/i,
     vars: ["inDemonForm", "demonFormStacks"],
   },
+  {
+    pattern: /\b(?:embrace\s+the\s+night|nightguard)\b/i,
+    vars: ["reservedNightguard", "reservedDarkness"],
+  },
 ];
 
 function splitCamelToPhrase(token: string): string {

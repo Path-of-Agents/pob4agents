@@ -213,6 +213,12 @@ export function resolveItemAugmentTypes(opts: ResolveAugmentTypesOptions): Socke
   if (specificType.length > 0 && !keys.includes(specificType)) {
     keys.push(specificType);
   }
+  if (
+    (specificType === "one hand sword" || specificType === "two hand sword") &&
+    !keys.includes("sword")
+  ) {
+    keys.push("sword");
+  }
   if (baseType === "weapon" || specificType === "wand" || specificType === "staff") {
     keys.push("martial weapon wand or staff");
   }
