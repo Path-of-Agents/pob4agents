@@ -341,13 +341,69 @@ describe("WeGame skill notes preservation & 1.0 gem resolution", () => {
       ["元素穿透", "Elemental Penetration"],
       ["无休晕眩", "Relentless Stun"],
       ["燃烧", "Combustion"],
+      ["燃燒", "Combustion"],
       ["朽坏", "Decay"],
+      ["腐化辅助", "Decay"],
       ["腐蚀", "Corrosion"],
+      ["腐蝕", "Corrosion"],
+      ["衰敗", "Corrosion"],
+      ["衰败", "Corrosion"],
     ];
     for (const [cn, expectedEn] of supportExpectations) {
       const res = tr.translateGem(cn, true);
       assert.equal(res.warning, null, `Unexpected warning for support '${cn}': ${res.warning}`);
+      assert.equal(res.ambiguous, false, `Expected unambiguous resolution for '${cn}'`);
       assert.equal(res.candidate?.name, expectedEn, `Expected '${cn}' -> '${expectedEn}'`);
     }
+  });
+
+  it("truncates long tokens and note lines on Unicode codepoint boundaries without creating lone surrogates", () => {
+    const tr = makeMinimalTranslator();
+    // 76 ASCII chars + astral pairs straddling the 80-codepoint token cap (and 512-codepoint line cap)
+    const astralToken = `${"技".repeat(76)}${"\u{1F525}\u{20BB7}".repeat(4)}`;
+    const astralSupports = Array.from({ length: 12 }, (_, idx) => ({
+      baseType: `辅${idx}_${"\u{1F525}\u{20BB7}".repeat(28)}`,
+      support: true,
+      frameType: 4,
+      properties: [],
+    }));
+    const res = convertWeGameBundleToPob2Xml(
+      makeBaseBundle([
+        {
+          baseType: astralToken,
+          frameType: 4,
+          inventoryId: "SkillSlots",
+          support: false,
+          properties: [{ name: "等级", type: 5, values: [["20", 0]] }],
+          socketedItems: astralSupports,
+        },
+      ]),
+      { translator: tr },
+    );
+
+    assert.equal(stripIllegalXmlChars(res.xml), res.xml);
+    const notes = extractNotesFromXml(res.xml);
+    const preserved = notes
+      .split("\n")
+      .find((ln) => ln.startsWith("[import] Unrecognized skill group preserved:"));
+    assert.ok(preserved !== undefined, "Expected truncated preserved skill group line");
+    assert.ok(preserved.endsWith("..."), `Expected codepoint-clamped line ending with '...'`);
+    assert.equal(
+      stripIllegalXmlChars(preserved),
+      preserved,
+      "Truncated astral skill note line must not contain dangling lone surrogates",
+    );
+    // Explicitly check for unpaired UTF-16 surrogates across the entire truncated line
+    for (let i = 0; i < preserved.length; i += 1) {
+      const code = preserved.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = preserved.charCodeAt(i + 1);
+        assert.ok(next >= 0xdc00 && next <= 0xdfff, `Unpaired high surrogate at index ${i}`);
+        i += 1;
+      } else {
+        assert.ok(code < 0xdc00 || code > 0xdfff, `Unpaired low surrogate at index ${i}`);
+      }
+    }
+    assert.ok(preserved.includes(`${"技".repeat(76)}\u{1F525}... (L20)`));
   });
 });

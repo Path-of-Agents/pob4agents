@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
-import { foldHanLite } from "../common/pobtools_zh.js";
+import { foldHanForGemKey, foldHanLite, loadDefaultHanFoldMap } from "../common/pobtools_zh.js";
 import { type WegameRunesGemsDoc, WegameRunesGemsDocSchema } from "../common/schemas.js";
 import { findInjectionHits } from "../cookbook/security.js";
 import {
@@ -65,6 +65,7 @@ export interface Poe2dbWegameOverlay {
   readonly gemsTw: ReadonlyMap<string, string>;
   readonly runesCn?: ReadonlyMap<string, string> | undefined;
   readonly runesTw?: ReadonlyMap<string, string> | undefined;
+  readonly hanFoldMap?: ReadonlyMap<string, string> | undefined;
 }
 
 export interface WegameOverlayStats {
@@ -72,9 +73,11 @@ export interface WegameOverlayStats {
   readonly gemsBeforeEmptyCn: number;
   readonly gemsAfterEmptyCn: number;
   readonly gemsFilledCn: number;
+  readonly gemsCollisionSkippedCn: number;
   readonly gemsBeforeEmptyTw: number;
   readonly gemsAfterEmptyTw: number;
   readonly gemsFilledTw: number;
+  readonly gemsCollisionSkippedTw: number;
   readonly runesTotal: number;
   readonly runesBeforeEmptyCn: number;
   readonly runesAfterEmptyCn: number;
@@ -108,23 +111,91 @@ function assertSafeOverlayZh(label: string, value: string): string {
   return clean;
 }
 
+function gemLookupKeys(
+  isSupport: number,
+  label: string,
+  hanFoldMap: ReadonlyMap<string, string>,
+): readonly string[] {
+  const exact = label.trim();
+  const folded = foldHanForGemKey(label, hanFoldMap);
+  const out: string[] = [];
+  if (exact.length > 0) {
+    out.push(`${isSupport}::${exact}`);
+  }
+  if (folded.length > 0 && folded !== exact) {
+    out.push(`${isSupport}::${folded}`);
+  }
+  return out;
+}
+
+function registerGemOccupancy(
+  occupancy: Map<string, Set<string>>,
+  isSupport: number,
+  skillId: string,
+  label: string,
+  hanFoldMap: ReadonlyMap<string, string>,
+): void {
+  for (const key of gemLookupKeys(isSupport, label, hanFoldMap)) {
+    let owners = occupancy.get(key);
+    if (owners === undefined) {
+      owners = new Set<string>();
+      occupancy.set(key, owners);
+    }
+    owners.add(skillId);
+  }
+}
+
+function collidesWithOtherSkill(
+  occupancy: ReadonlyMap<string, ReadonlySet<string>>,
+  isSupport: number,
+  skillId: string,
+  candidateLabel: string,
+  hanFoldMap: ReadonlyMap<string, string>,
+): boolean {
+  for (const key of gemLookupKeys(isSupport, candidateLabel, hanFoldMap)) {
+    const owners = occupancy.get(key);
+    if (owners === undefined) {
+      continue;
+    }
+    for (const ownerSkillId of owners) {
+      if (ownerSkillId !== skillId) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * Fills ONLY empty `zh_cn` and `zh_tw` slots in `wegame_runes_gems.json.gz`.
- * Existing non-empty translations are strictly preserved; `zh_tw` values pass through
- * `foldHanLite` to match `emit_ssot.ts` conventions.
+ * Fills empty `zh_cn` / `zh_tw` slots in `wegame_runes_gems.json.gz` and repairs PoE1-inherited
+ * support suffix labels (`（辅）` / `(辅)` / `辅助` / `輔助`) when `poe2db.tw` supplies a valid
+ * PoE2 name. All other non-empty translations are strictly preserved, `zh_tw` values pass through
+ * `foldHanLite` to match `emit_ssot.ts` conventions, and candidate gem labels that would collide
+ * under Han-folded same-`isSupport` lookup with another distinct `skillId` are skipped.
  */
 export function applyPoe2dbOverlayToWegameRunesGems(
   rawDoc: WegameRunesGemsDoc,
   overlay: Poe2dbWegameOverlay,
 ): ApplyWegameOverlayResult {
   const input = WegameRunesGemsDocSchema.parse(rawDoc);
+  const hanFoldMap = overlay.hanFoldMap ?? loadDefaultHanFoldMap();
+
+  const occupancy = new Map<string, Set<string>>();
+  for (const row of input.gems) {
+    const [name, isSupport, , grantedEffectId, , , rawCn, rawTw] = row;
+    registerGemOccupancy(occupancy, isSupport, grantedEffectId, name, hanFoldMap);
+    registerGemOccupancy(occupancy, isSupport, grantedEffectId, rawCn, hanFoldMap);
+    registerGemOccupancy(occupancy, isSupport, grantedEffectId, rawTw, hanFoldMap);
+  }
 
   let gemsBeforeEmptyCn = 0;
   let gemsAfterEmptyCn = 0;
   let gemsFilledCn = 0;
+  let gemsCollisionSkippedCn = 0;
   let gemsBeforeEmptyTw = 0;
   let gemsAfterEmptyTw = 0;
   let gemsFilledTw = 0;
+  let gemsCollisionSkippedTw = 0;
   let preservedExistingGemCn = 0;
   let preservedExistingGemTw = 0;
 
@@ -145,8 +216,19 @@ export function applyPoe2dbOverlayToWegameRunesGems(
         }
         const candidate = overlay.gemsCn.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-          nextCn = assertSafeOverlayZh(`gem:${name}:zh_cn`, candidate);
-          gemsFilledCn += 1;
+          const safeCn = assertSafeOverlayZh(`gem:${name}:zh_cn`, candidate);
+          if (collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeCn, hanFoldMap)) {
+            gemsCollisionSkippedCn += 1;
+            if (trimmedCn.length === 0) {
+              gemsAfterEmptyCn += 1;
+            } else {
+              preservedExistingGemCn += 1;
+            }
+          } else {
+            nextCn = safeCn;
+            registerGemOccupancy(occupancy, isSupport, grantedEffectId, nextCn, hanFoldMap);
+            gemsFilledCn += 1;
+          }
         } else if (trimmedCn.length === 0) {
           gemsAfterEmptyCn += 1;
         } else {
@@ -165,8 +247,19 @@ export function applyPoe2dbOverlayToWegameRunesGems(
         }
         const candidate = overlay.gemsTw.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-          nextTw = foldHanLite(assertSafeOverlayZh(`gem:${name}:zh_tw`, candidate));
-          gemsFilledTw += 1;
+          const safeTw = foldHanLite(assertSafeOverlayZh(`gem:${name}:zh_tw`, candidate));
+          if (collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeTw, hanFoldMap)) {
+            gemsCollisionSkippedTw += 1;
+            if (trimmedTw.length === 0) {
+              gemsAfterEmptyTw += 1;
+            } else {
+              preservedExistingGemTw += 1;
+            }
+          } else {
+            nextTw = safeTw;
+            registerGemOccupancy(occupancy, isSupport, grantedEffectId, nextTw, hanFoldMap);
+            gemsFilledTw += 1;
+          }
         } else if (trimmedTw.length === 0) {
           gemsAfterEmptyTw += 1;
         } else {
@@ -240,9 +333,11 @@ export function applyPoe2dbOverlayToWegameRunesGems(
       gemsBeforeEmptyCn,
       gemsAfterEmptyCn,
       gemsFilledCn,
+      gemsCollisionSkippedCn,
       gemsBeforeEmptyTw,
       gemsAfterEmptyTw,
       gemsFilledTw,
+      gemsCollisionSkippedTw,
       runesTotal: doc.runes.length,
       runesBeforeEmptyCn,
       runesAfterEmptyCn,

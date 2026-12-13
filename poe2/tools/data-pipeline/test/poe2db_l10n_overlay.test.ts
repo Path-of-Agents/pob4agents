@@ -330,6 +330,103 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
     assert.equal(res.stats.gemsFilledTw, 3);
     assert.equal(res.stats.preservedExistingGemCn, 2);
     assert.equal(res.stats.preservedExistingGemTw, 1);
+    assert.equal(res.stats.gemsCollisionSkippedCn, 0);
+    assert.equal(res.stats.gemsCollisionSkippedTw, 0);
+  });
+
+  it("blocks Han-folded same-isSupport collisions across distinct skillIds while allowing cross-isSupport reuse", () => {
+    const baseDoc = WegameRunesGemsDocSchema.parse({
+      version: "1.0.0",
+      source: "PathOfBuilding-PoE2 (MIT); PobTools-zh",
+      bases: ["Iron Ring"],
+      runes: [],
+      gems: [
+        [
+          "Corrosion",
+          1,
+          "Metadata/Items/Gems/SupportGemCorrosion",
+          "SupportCorrosionPlayer",
+          "Corrosion",
+          0,
+          "腐蚀",
+          "衰敗",
+        ],
+        [
+          "Decay",
+          1,
+          "Metadata/Items/Gems/SupportGemDecay",
+          "SupportDecayPlayer",
+          "DecaySupport",
+          0,
+          "腐蚀(辅)",
+          "腐化辅助",
+        ],
+        [
+          "Scorch Support A",
+          1,
+          "Metadata/Items/Gems/SupportGemScorchA",
+          "SupportScorchAPlayer",
+          "ScorchASupport",
+          0,
+          "",
+          "",
+        ],
+        [
+          "Scorch Support B",
+          1,
+          "Metadata/Items/Gems/SupportGemScorchB",
+          "SupportScorchBPlayer",
+          "ScorchBSupport",
+          0,
+          "",
+          "",
+        ],
+        [
+          "Decay Active",
+          0,
+          "Metadata/Items/Gems/SkillGemDecayActive",
+          "DecayActivePlayer",
+          "DecayActive",
+          0,
+          "",
+          "",
+        ],
+      ],
+    });
+
+    const res = applyPoe2dbOverlayToWegameRunesGems(baseDoc, {
+      gemsCn: new Map([
+        ["decay", "朽坏"],
+        ["scorch_support_a", "烧灼"],
+        ["scorch_support_b", "燒灼"],
+        ["decay_active", "衰败"],
+      ]),
+      gemsTw: new Map([
+        ["decay", "衰敗"],
+        ["scorch_support_a", "燒灼"],
+        ["scorch_support_b", "烧灼"],
+        ["decay_active", "衰敗"],
+      ]),
+    });
+
+    // Corrosion stays untouched; Decay repairs CN to 朽坏 but skips colliding TW 衰敗
+    assert.equal(res.doc.gems[0]?.[6], "腐蚀");
+    assert.equal(res.doc.gems[0]?.[7], "衰敗");
+    assert.equal(res.doc.gems[1]?.[6], "朽坏");
+    assert.equal(res.doc.gems[1]?.[7], "腐化辅助");
+
+    // First empty gem claims 烧灼/燒灼; second distinct support skillId collides under Han folding and stays empty
+    assert.equal(res.doc.gems[2]?.[6], "烧灼");
+    assert.equal(res.doc.gems[2]?.[7], "燒灼");
+    assert.equal(res.doc.gems[3]?.[6], "");
+    assert.equal(res.doc.gems[3]?.[7], "");
+
+    // Cross-isSupport active skill (isSupport=0) does NOT collide with support skill (isSupport=1)
+    assert.equal(res.doc.gems[4]?.[6], "衰败");
+    assert.equal(res.doc.gems[4]?.[7], "衰敗");
+
+    assert.equal(res.stats.gemsCollisionSkippedCn, 1);
+    assert.equal(res.stats.gemsCollisionSkippedTw, 2);
   });
 
   it("fills ascendancy/keystone/unique nameZh while preserving keywords, English fields, and blocking prompt injection", () => {

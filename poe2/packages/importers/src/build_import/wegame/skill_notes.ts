@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { countCodepoints, sliceCodepoints } from "@pob4agents/core";
 import { stripIllegalXmlChars } from "../xml_text.js";
 import { cleanWeGameText } from "./translate.js";
 
@@ -37,10 +38,10 @@ export function sanitizeSkillNoteToken(raw: string): string {
     prevSpace = false;
   }
   const trimmed = normalized.trim();
-  if (trimmed.length <= MAX_SKILL_TOKEN_CHARS) {
+  if (countCodepoints(trimmed) <= MAX_SKILL_TOKEN_CHARS) {
     return trimmed;
   }
-  return `${trimmed.slice(0, MAX_SKILL_TOKEN_CHARS - 3).trimEnd()}...`;
+  return `${sliceCodepoints(trimmed, MAX_SKILL_TOKEN_CHARS - 3).trimEnd()}...`;
 }
 
 function formatLevelQualityTag(level: number | null, quality: number | null): string {
@@ -79,10 +80,10 @@ function formatSupportList(entries: readonly RawSkillNoteEntry[]): string {
 }
 
 function clampNoteLine(line: string): string {
-  if (line.length <= MAX_PRESERVED_NOTE_LINE_CHARS) {
+  if (countCodepoints(line) <= MAX_PRESERVED_NOTE_LINE_CHARS) {
     return line;
   }
-  return `${line.slice(0, MAX_PRESERVED_NOTE_LINE_CHARS - 3).trimEnd()}...`;
+  return `${sliceCodepoints(line, MAX_PRESERVED_NOTE_LINE_CHARS - 3).trimEnd()}...`;
 }
 
 /**

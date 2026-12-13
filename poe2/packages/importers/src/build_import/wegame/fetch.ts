@@ -24,7 +24,7 @@ import {
 } from "../../http/net_http.js";
 import { isRecord } from "../../shared/guards.js";
 import { checkPublicHttpsUrl } from "../url_guard.js";
-import { callWeGameEndpointWithRetry } from "./retry.js";
+import { callWeGameEndpointWithRetry, createWeGameAbortError } from "./retry.js";
 import {
   type SanitizedWeGameBundle,
   sanitizeWeGameResponses,
@@ -65,6 +65,7 @@ export interface FetchWeGameShareOptions {
   readonly allowLoopbackForTest?: boolean | undefined;
   readonly retryDelaysMs?: readonly number[] | undefined;
   readonly retrySleep?: RetrySleepFn | undefined;
+  readonly nowMs?: (() => number) | undefined;
 }
 
 /**
@@ -136,6 +137,9 @@ export async function fetchWeGameShare(
   options: FetchWeGameShareOptions = {},
 ): Promise<SanitizedWeGameBundle> {
   const shareCode = parseWeGameShareUrl(url);
+  if (options.signal?.aborted === true) {
+    throw createWeGameAbortError("GetRoleInfo", options.signal.reason);
+  }
   const body = { share_code: shareCode, area: 0, from_src: "poe2_helper" };
   const client = options.client ?? createNetHttpClient();
   const base = trimTrailingChars(options.apiBaseUrl ?? WEGAME_API_BASE, "/");
@@ -150,6 +154,7 @@ export async function fetchWeGameShare(
         signal: options.signal,
         retryDelaysMs: options.retryDelaysMs,
         retrySleep: options.retrySleep,
+        nowMs: options.nowMs,
       });
       return [method, data];
     }
@@ -205,6 +210,7 @@ export async function fetchWeGameShare(
         signal: options.signal,
         retryDelaysMs: options.retryDelaysMs,
         retrySleep: options.retrySleep,
+        nowMs: options.nowMs,
       },
     );
     return [method, data];

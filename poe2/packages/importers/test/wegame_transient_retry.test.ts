@@ -210,7 +210,7 @@ describe("@pob4agents/importers WeGame transient error_code=8000014 retry", () =
   it("respects AbortSignal before request and during backoff sleep, and honors timeoutMs budget", async () => {
     const okPayloads = makeOkWeGamePayloads();
 
-    // 1. Pre-aborted signal -> 0 calls
+    // 1. Pre-aborted signal -> 0 calls (including non-poster HTTP path before any DNS lookup)
     let preCalls = 0;
     const preCtrl = new AbortController();
     preCtrl.abort("cancelled before start");
@@ -228,6 +228,17 @@ describe("@pob4agents/importers WeGame transient error_code=8000014 retry", () =
         err.message.includes("aborted"),
     );
     assert.equal(preCalls, 0);
+
+    await assert.rejects(
+      fetchWeGameShare(SAMPLE_SHARE_URL, {
+        signal: preCtrl.signal,
+        apiBaseUrl: "https://nonexistent.invalid/api",
+      }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-IMPORT-ERROR" &&
+        err.message.includes("aborted"),
+    );
 
     // 2. Aborted during backoff sleep -> stops immediately after attempt 1
     let midSkillCalls = 0;
@@ -252,19 +263,21 @@ describe("@pob4agents/importers WeGame transient error_code=8000014 retry", () =
     );
     assert.equal(midSkillCalls, 1);
 
-    // 3. Total timeoutMs budget exhausted after attempt 1 -> 0 retries and 0 sleeps
+    // 3. Total timeoutMs budget exhausted after attempt 1 (deterministic clock) -> 0 retries and 0 sleeps
     let slowCalls = 0;
+    let fakeClockMs = 1_000;
     const slowSleeps: number[] = [];
     await assert.rejects(
       fetchWeGameShare(SAMPLE_SHARE_URL, {
         timeoutMs: 15,
+        nowMs: () => fakeClockMs,
         retrySleep: async (ms) => {
           slowSleeps.push(ms);
         },
         poster: async (method) => {
           if (method === "GetTalentTree") {
             slowCalls += 1;
-            await new Promise((r) => setTimeout(r, 30));
+            fakeClockMs += 20;
             return { result: { error_code: 8000014, error_message: "RequestFail" } };
           }
           return okPayloads[method];

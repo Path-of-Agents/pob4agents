@@ -30,7 +30,7 @@ function isSignalAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-function createWeGameAbortError(method: WeGameMethod, cause: unknown): AppError {
+export function createWeGameAbortError(method: WeGameMethod, cause: unknown): AppError {
   const detail = cause instanceof Error && cause.message.length > 0 ? `: ${cause.message}` : "";
   return new AppError("POE2-IMPORT-ERROR", "ImportError", `WeGame ${method} aborted${detail}`, {
     exitCode: EXIT_CODES.INVALID_ARGS,
@@ -44,6 +44,7 @@ export interface WeGameRetryOptions {
   readonly signal?: AbortSignal | undefined;
   readonly retryDelaysMs?: readonly number[] | undefined;
   readonly retrySleep?: RetrySleepFn | undefined;
+  readonly nowMs?: (() => number) | undefined;
 }
 
 /**
@@ -56,16 +57,17 @@ export async function callWeGameEndpointWithRetry(
 ): Promise<unknown> {
   const delays = options.retryDelaysMs ?? WEGAME_DEFAULT_RETRY_DELAYS_MS;
   const sleep = options.retrySleep ?? sleepWithSignal;
+  const nowMs = options.nowMs ?? Date.now;
   const maxAttempts = delays.length + 1;
   const totalTimeoutMs = Math.max(1, options.timeoutMs);
-  const startedAtMs = Date.now();
+  const startedAtMs = nowMs();
 
   let lastPayload: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (isSignalAborted(options.signal)) {
       throw createWeGameAbortError(options.method, options.signal?.reason);
     }
-    const elapsedMs = Date.now() - startedAtMs;
+    const elapsedMs = nowMs() - startedAtMs;
     const attemptTimeoutMs =
       attempt === 0 ? totalTimeoutMs : Math.max(1, totalTimeoutMs - elapsedMs);
     const payload = await invokeOnce(attemptTimeoutMs);
@@ -76,7 +78,7 @@ export async function callWeGameEndpointWithRetry(
     if (isSignalAborted(options.signal)) {
       throw createWeGameAbortError(options.method, options.signal?.reason);
     }
-    const remainingBeforeSleep = totalTimeoutMs - (Date.now() - startedAtMs);
+    const remainingBeforeSleep = totalTimeoutMs - (nowMs() - startedAtMs);
     if (remainingBeforeSleep <= 0) {
       return payload;
     }
@@ -91,7 +93,7 @@ export async function callWeGameEndpointWithRetry(
     if (isSignalAborted(options.signal)) {
       throw createWeGameAbortError(options.method, options.signal?.reason);
     }
-    if (Date.now() - startedAtMs >= totalTimeoutMs) {
+    if (nowMs() - startedAtMs >= totalTimeoutMs) {
       return payload;
     }
   }
