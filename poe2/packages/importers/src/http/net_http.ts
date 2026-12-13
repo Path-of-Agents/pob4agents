@@ -199,7 +199,7 @@ function isTransientNetworkError(err: unknown): boolean {
   });
 }
 
-function sleepWithSignal(delayMs: number, signal?: AbortSignal): Promise<void> {
+export function sleepWithSignal(delayMs: number, signal?: AbortSignal): Promise<void> {
   if (isSignalAborted(signal)) return Promise.reject(createAbortError(signal?.reason));
   if (delayMs <= 0) return Promise.resolve();
   return new Promise((resolve, reject) => {

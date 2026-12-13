@@ -93,6 +93,10 @@ export interface ApplyWegameOverlayResult {
   readonly stats: WegameOverlayStats;
 }
 
+// PoE1-inherited support gem suffixes from PobTools-zh (`元素穿透（辅）`, `腐蚀(辅)`, `元素穿透辅助`)
+// do not exist in PoE2 CN/TW clients or WeGame payloads and should be repaired from poe2db.tw.
+const POE1_GEM_SUPPORT_SUFFIX_RE = /(?:[（(]\s*[辅輔]\s*[）)]|[辅輔]助)(?:\s+[IVX]+)?$/;
+
 function assertSafeOverlayZh(label: string, value: string): string {
   const clean = value.trim();
   const injectionHits = findInjectionHits(clean);
@@ -131,30 +135,42 @@ export function applyPoe2dbOverlayToWegameRunesGems(
       const slugKey = normalizePoe2dbSlugKey(name);
 
       let nextCn = rawCn;
-      if (rawCn.trim().length > 0) {
+      const trimmedCn = rawCn.trim();
+      const cnNeedsRepair = trimmedCn.length === 0 || POE1_GEM_SUPPORT_SUFFIX_RE.test(trimmedCn);
+      if (!cnNeedsRepair) {
         preservedExistingGemCn += 1;
       } else {
-        gemsBeforeEmptyCn += 1;
+        if (trimmedCn.length === 0) {
+          gemsBeforeEmptyCn += 1;
+        }
         const candidate = overlay.gemsCn.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
           nextCn = assertSafeOverlayZh(`gem:${name}:zh_cn`, candidate);
           gemsFilledCn += 1;
-        } else {
+        } else if (trimmedCn.length === 0) {
           gemsAfterEmptyCn += 1;
+        } else {
+          preservedExistingGemCn += 1;
         }
       }
 
       let nextTw = rawTw;
-      if (rawTw.trim().length > 0) {
+      const trimmedTw = rawTw.trim();
+      const twNeedsRepair = trimmedTw.length === 0 || POE1_GEM_SUPPORT_SUFFIX_RE.test(trimmedTw);
+      if (!twNeedsRepair) {
         preservedExistingGemTw += 1;
       } else {
-        gemsBeforeEmptyTw += 1;
+        if (trimmedTw.length === 0) {
+          gemsBeforeEmptyTw += 1;
+        }
         const candidate = overlay.gemsTw.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
           nextTw = foldHanLite(assertSafeOverlayZh(`gem:${name}:zh_tw`, candidate));
           gemsFilledTw += 1;
-        } else {
+        } else if (trimmedTw.length === 0) {
           gemsAfterEmptyTw += 1;
+        } else {
+          preservedExistingGemTw += 1;
         }
       }
 

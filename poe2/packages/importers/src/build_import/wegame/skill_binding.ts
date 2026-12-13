@@ -7,8 +7,18 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { isRecord } from "../../shared/guards.js";
+import {
+  formatUnrecognizedSkillGroupNote,
+  formatUnrecognizedSupportsNote,
+  type RawSkillNoteEntry,
+} from "./skill_notes.js";
 import { EQUIPMENT_SLOT_MAP } from "./tables.js";
-import { type GemCandidate, parseLeadingInt, type WeGameTranslator } from "./translate.js";
+import {
+  cleanWeGameText,
+  type GemCandidate,
+  parseLeadingInt,
+  type WeGameTranslator,
+} from "./translate.js";
 
 export interface RenderedGem {
   readonly cand: GemCandidate;
@@ -41,6 +51,28 @@ export interface TreeGrantedSkillRef {
   readonly level: number;
 }
 
+const LEVEL_PROP_NAMES: ReadonlySet<string> = new Set(["level", "等级", "等級"]);
+const QUALITY_PROP_NAMES: ReadonlySet<string> = new Set(["quality", "品质", "品質"]);
+
+function matchesGemPropType(prop: Readonly<Record<string, unknown>>, propType: number): boolean {
+  const rawType = readOptionalNumber(prop, "type");
+  if (rawType !== undefined) {
+    return rawType === propType;
+  }
+  const rawName = readOptionalString(prop, "name");
+  if (rawName === undefined) {
+    return false;
+  }
+  const cleanName = cleanWeGameText(rawName).trim().toLowerCase();
+  if (propType === 5) {
+    return LEVEL_PROP_NAMES.has(cleanName);
+  }
+  if (propType === 6) {
+    return QUALITY_PROP_NAMES.has(cleanName);
+  }
+  return false;
+}
+
 function parseGemProperty(
   gemObj: Readonly<Record<string, unknown>>,
   propType: number,
@@ -49,11 +81,7 @@ function parseGemProperty(
     return null;
   }
   for (const prop of gemObj.properties) {
-    if (
-      isRecord(prop) &&
-      readOptionalNumber(prop, "type") === propType &&
-      Array.isArray(prop.values)
-    ) {
+    if (isRecord(prop) && matchesGemPropType(prop, propType) && Array.isArray(prop.values)) {
       const first = prop.values[0];
       if (Array.isArray(first) && first[0] !== undefined) {
         return parseLeadingInt(String(first[0]));
@@ -67,20 +95,50 @@ function readGemBaseName(gemObj: Readonly<Record<string, unknown>>): string {
   return readNonBlankString(gemObj, "baseType") ?? readNonBlankString(gemObj, "typeLine") ?? "";
 }
 
+function extractRawSocketedEntries(skill: Readonly<Record<string, unknown>>): RawSkillNoteEntry[] {
+  const entries: RawSkillNoteEntry[] = [];
+  if (!Array.isArray(skill.socketedItems)) {
+    return entries;
+  }
+  for (const sup of skill.socketedItems) {
+    if (!isRecord(sup)) {
+      continue;
+    }
+    entries.push({
+      rawName: readGemBaseName(sup),
+      level: parseGemProperty(sup, 5),
+      quality: parseGemProperty(sup, 6),
+    });
+  }
+  return entries;
+}
+
+interface ExtractedSupportGems {
+  readonly supports: RenderedGem[];
+  readonly rawSupports: RawSkillNoteEntry[];
+  readonly unrecognizedSupports: RawSkillNoteEntry[];
+}
+
 function extractSupportGems(
   skill: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
   warnings: Set<string>,
-): RenderedGem[] {
+): ExtractedSupportGems {
   const supports: RenderedGem[] = [];
+  const rawSupports: RawSkillNoteEntry[] = [];
+  const unrecognizedSupports: RawSkillNoteEntry[] = [];
   if (!Array.isArray(skill.socketedItems)) {
-    return supports;
+    return { supports, rawSupports, unrecognizedSupports };
   }
   for (const sup of skill.socketedItems) {
     if (!isRecord(sup)) {
       continue;
     }
     const rawName = readGemBaseName(sup);
+    const rawLevel = parseGemProperty(sup, 5);
+    const rawQuality = parseGemProperty(sup, 6);
+    const rawEntry: RawSkillNoteEntry = { rawName, level: rawLevel, quality: rawQuality };
+    rawSupports.push(rawEntry);
     const rawSupport = readOptionalBoolean(sup, "support");
     let supRes = translator.translateGem(rawName, rawSupport ?? true);
     if (rawSupport === undefined && supRes.candidate === null && !supRes.ambiguous) {
@@ -93,16 +151,17 @@ function extractSupportGems(
       warnings.add(supRes.warning);
     }
     if (supRes.candidate === null) {
+      unrecognizedSupports.push(rawEntry);
       continue;
     }
     supports.push({
       cand: supRes.candidate,
-      level: parseGemProperty(sup, 5) ?? 1,
-      quality: parseGemProperty(sup, 6) ?? 0,
+      level: rawLevel ?? 1,
+      quality: rawQuality ?? 0,
       corrupted: readOptionalBoolean(sup, "corrupted") === true,
     });
   }
-  return supports;
+  return { supports, rawSupports, unrecognizedSupports };
 }
 
 function matchItemGrantedSkill(
@@ -286,10 +345,30 @@ export function buildBoundWeGameSkillGroups(
   warnings: Set<string>,
   equippedGrantedSkills: readonly EquippedGrantedSkillRef[],
   allocatedTreeGrantedSkills: readonly TreeGrantedSkillRef[],
+  preservedSkillNotes?: string[],
 ): RenderedSkillGroup[] {
   const groups: RenderedSkillGroup[] = [];
   const preMatchedItems = preMatchItemGrantedSkills(skills, translator, equippedGrantedSkills);
   const usedTreeIndices = new Set<number>();
+
+  const recordUnrecognizedSupports = (
+    active: RawSkillNoteEntry,
+    resolvedNameEn: string,
+    extracted: ExtractedSupportGems,
+  ): void => {
+    if (preservedSkillNotes === undefined || extracted.unrecognizedSupports.length === 0) {
+      return;
+    }
+    const note = formatUnrecognizedSupportsNote(
+      active,
+      resolvedNameEn,
+      extracted.unrecognizedSupports,
+      extracted.rawSupports,
+    );
+    if (note !== null) {
+      preservedSkillNotes.push(note);
+    }
+  };
 
   for (let i = 0; i < skills.length; i += 1) {
     const skill = skills[i];
@@ -300,12 +379,18 @@ export function buildBoundWeGameSkillGroups(
     const isRegularSlot = inventoryId === "SkillSlots";
 
     const rawLevel = parseGemProperty(skill, 5);
-    const quality = parseGemProperty(skill, 6) ?? 0;
+    const rawQuality = parseGemProperty(skill, 6);
+    const quality = rawQuality ?? 0;
     const corrupted = readOptionalBoolean(skill, "corrupted") === true;
 
     const preMatch = preMatchedItems.get(i);
     if (preMatch !== undefined) {
-      const supports = extractSupportGems(skill, translator, warnings);
+      const extracted = extractSupportGems(skill, translator, warnings);
+      recordUnrecognizedSupports(
+        { rawName, level: rawLevel ?? preMatch.itemMatch.level, quality: rawQuality },
+        preMatch.cand.name,
+        extracted,
+      );
       // Match PoB2 ModParser.lua:2181-2188: level-less `Grants Skill: <Name>` parses as level 1.
       const effLevel = preMatch.itemMatch.level ?? 1;
       groups.push({
@@ -313,11 +398,11 @@ export function buildBoundWeGameSkillGroups(
         slot: preMatch.itemMatch.slotName,
         gems: [{ cand: preMatch.cand, level: effLevel, quality, corrupted }],
       });
-      if (supports.length > 0) {
+      if (extracted.supports.length > 0) {
         groups.push({
           slot: preMatch.itemMatch.slotName,
           label: `${preMatch.cand.name} (Supports)`,
-          gems: supports,
+          gems: extracted.supports,
         });
       }
       continue;
@@ -328,11 +413,26 @@ export function buildBoundWeGameSkillGroups(
       warnings.add(activeRes.warning);
     }
     if (activeRes.candidate === null) {
+      if (preservedSkillNotes !== undefined) {
+        const note = formatUnrecognizedSkillGroupNote(
+          { rawName, level: rawLevel, quality: rawQuality },
+          extractRawSocketedEntries(skill),
+        );
+        if (note !== null) {
+          preservedSkillNotes.push(note);
+        }
+      }
       continue;
     }
 
     const cand = activeRes.candidate;
-    const supports = extractSupportGems(skill, translator, warnings);
+    const extracted = extractSupportGems(skill, translator, warnings);
+    recordUnrecognizedSupports(
+      { rawName, level: rawLevel, quality: rawQuality },
+      cand.name,
+      extracted,
+    );
+    const supports = extracted.supports;
 
     if (!isRegularSlot) {
       const treeMatch = matchTreeGrantedSkill(cand, allocatedTreeGrantedSkills, usedTreeIndices);
