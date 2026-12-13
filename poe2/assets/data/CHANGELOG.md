@@ -1,5 +1,24 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.4
+<!-- announce -->
+
+### 中文
+
+- 引擎 pin 前进到 PoB2 `dev` `868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9`（相对上一版 +7 个上游提交）：1.0 基础陷阱打造（新增 `trap` 武器类型与 `sword` 符文键）、暗金盾牌授予技能恢复、无来源修饰符导致的 breakdown 崩溃修复、1.0 交易分类修正、角色导入时未识别技能与辅助的报出，以及 `Darkness` 改成 `Nightguard` 的改名。
+- `Nightguard` 改名适配：`Embrace the Night` / `Nightguard` 桥接 `reservedNightguard` 并保留旧 `reservedDarkness` 回退，严格由 `ConfigOptions.lua` 门控、与暗影系 `Darkness` 零串扰；快照只在 `Nightguard > 0` 时输出 `Nightguard` / `ReservedNightguard` / `UnreservedNightguard`，其余快照逐字节不变；旧构筑 XML 里的 `reservedDarkness` 会被自动迁移到新字段。
+- 1.0 交易与符文对齐：`f1` / `f2` 分类落为 `flask.life` / `flask.mana`，1H/2H 剑同时接受 `sword` 键，1.0 的 `weapon.trap` / `flail` / `spear` / `talisman` 等分类全部走通用路径。
+- 国服官市次日增量（Trade2 day-2）：静态表 `647 / 647` 对齐，词缀模板 `2,941 -> 3,182`（+241），暗金 `zh_to_unique` `868 -> 887`（+19），Instill `862 -> 877`（+15），底材 `base_en_to_cn` `116 -> 124`（+8），PoE2DB 繁中技能石补 6 条；`poe2/assets/data/` 总量 1,574,717 B / 2,097,152 B 预算内。
+- 1.0 天赋树在真引擎上复验：`get_tree_topology` 返回 `1_0` / 4,987 节点 / 66 珠宝孔，珠宝半径按上游 `PassiveTreeJewelDistanceMultiplier=0.84` 动态缩放；上游仍未修 Time-Lost 重叠半径，`poe2_timelost_overlap_shield.lua` 继续生效。
+
+### English
+
+- The engine pin moves to PoB2 `dev` `868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9` (7 upstream commits since the previous release): basic 1.0 trap crafting (a new `trap` weapon type plus the `sword` rune key), granted skills restored on unique shields, the crash on modifiers without sources in breakdowns, the 1.0 trade-category fix, unrecognised skills and supports reported on character import, and the `Darkness` to `Nightguard` rename.
+- `Nightguard` adaptation: `Embrace the Night` / `Nightguard` bridge to `reservedNightguard` with the legacy `reservedDarkness` fallback, strictly gated by `ConfigOptions.lua` and kept clear of the Shadow `Darkness`, while snapshots emit `Nightguard` / `ReservedNightguard` / `UnreservedNightguard` only when `Nightguard > 0` so every other snapshot stays byte-identical; existing build XML carrying `reservedDarkness` is migrated automatically.
+- 1.0 trade and rune alignment: `f1` / `f2` map to `flask.life` / `flask.mana`, 1H/2H Swords also accept the `sword` key, and 1.0 categories such as `weapon.trap` / `flail` / `spear` / `talisman` all flow through the generic paths.
+- Official CN Trade2 day-2 increment: static tables align `647 / 647`, stat templates `2,941 -> 3,182` (+241), unique `zh_to_unique` `868 -> 887` (+19), instills `862 -> 877` (+15), bases `base_en_to_cn` `116 -> 124` (+8) and six more Traditional Chinese PoE2DB gems filled in; `poe2/assets/data/` sits at 1,574,717 B of its 2,097,152 B budget.
+- 1.0 passive tree re-verified on the real engine: `get_tree_topology` reports `1_0` with 4,987 nodes and 66 jewel sockets, jewel radii scale dynamically from upstream `PassiveTreeJewelDistanceMultiplier=0.84`, and since upstream still has not fixed the Time-Lost overlap radius, `poe2_timelost_overlap_shield.lua` stays active.
+
 ## v0.2.3
 <!-- announce -->
 
