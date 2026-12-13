@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.6
+<!-- announce -->
+
+### 中文
+
+- 汉化包跟进上游重启后的第一份大版本：`pob2-zh-pack.zip` 现在装 PobTools-zh `v1.8.17` + `data-30`（PoE2 `1.0.0.3.2` 繁中），相对 `data-29` 新增物品条目 458、技能石 1,668、天赋 600、暗金 287、PoB 手册 1,274、`stats_by_id` 4,251 条；`zh-rCN` 的 9 个文件与 `data-29` 一致，简中侧无回归。
+- 因为上游把 `minApp` 提到 `1.8.17`，装 `1.8.16` 的老用户不会自动升到 `data-30`，本版就是给他们递上去的那一版；新装用户直接拿到 `v1.8.17` / `data-30`。
+- `bridge.lua` 新增 1 个 RPC（`loadout_op`，要求 PoB2 ≥ 0.25.0），我们的引擎 pin `868135ae` 已满足，零冲突。
+- 引擎与业务代码本版未改动：`pob2-engine.zip` 仍是 `0.25.0+dev.868135ae474e`。
+
+### English
+
+- The Chinese pack picks up the upstream's first major drop after resuming: `pob2-zh-pack.zip` now ships PobTools-zh `v1.8.17` + `data-30` (PoE2 `1.0.0.3.2` Traditional Chinese), which adds 458 item entries, 1,668 gems, 600 passives, 287 uniques, 1,274 PoB manual lines and 4,251 `stats_by_id` rows over `data-29`; the nine `zh-rCN` files are unchanged from `data-29`, so the Simplified side has no regression.
+- Because upstream raised `minApp` to `1.8.17`, installs still on `1.8.16` will not auto-advance to `data-30`; this release is the one that hands it to them, while fresh installs go straight to `v1.8.17` / `data-30`.
+- `bridge.lua` gains one RPC (`loadout_op`, which requires PoB2 >= 0.25.0); our engine pin `868135ae` already satisfies it, with no conflicts.
+- The engine and the application code are untouched in this release: `pob2-engine.zip` stays at `0.25.0+dev.868135ae474e`.
+
 ## v0.2.5
 <!-- announce -->
 
