@@ -1,5 +1,18 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.3
+<!-- announce -->
+
+### 中文
+
+- 引擎钉到 PoB2 `dev` 的 `3a815eba`：1.0 天赋树补回深渊巫妖（Abyssal Lich）缺失的可切换升华节点选项（#2760），这类构筑的升华点分配与导出不再丢节点。
+- 国服 Trade2 物品命名接入可复现的双源汉化管线（#300）：导入国服交易链接时按随包发布的简中词条与唯一物品对照解析属性名，不再依赖外部手工补丁。
+
+### English
+
+- Engine pinned to PoB2 `dev` `3a815eba`: the 1.0 passive tree regains the switchable Abyssal Lich ascendancy node options it was missing (#2760), so those builds keep every allocated ascendancy point.
+- CN Trade2 item naming runs through the deterministic dual-source localization pipeline (#300): importing a CN trade link resolves stat and unique names from the shipped CN fixtures instead of external hand patches.
+
 ## v0.2.2
 
 ### 中文
