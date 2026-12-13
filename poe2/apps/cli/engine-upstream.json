@@ -1,7 +1,7 @@
 {
   "mode": "commit",
   "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
-  "ref": "3a815eba6c5cf38433e148e19cd2fc90b2a5112b",
+  "ref": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
   "branch": "dev",
-  "note": "PoE2 1.0.0 full game data export + post-export fixes (#2741 clean 0_5 tree revert + #2744 base implicit skill export + #2745 skill gem/search/Charm Limit crashes + #2747 1.0-export triggers + #2748 new shield runes + #2760 switchable Abyssal Lich ascendancy nodes)"
+  "note": "PoE2 1.0.0 full game data export + post-export fixes (#2741 clean 0_5 tree revert + #2744 base implicit skill export + #2745 skill gem/search/Charm Limit crashes + #2747 1.0-export triggers + #2748 new shield runes + #2760 switchable Abyssal Lich ascendancy nodes + #2749 basic trap crafting + unique shields granted skills + #2722 breakdown sourceless mod crash + #2752 1.0 trade categories + #2765 copypaste tests + #2764 Darkness to Nightguard rename + #2769 unrecognised import skill reporting)"
 }

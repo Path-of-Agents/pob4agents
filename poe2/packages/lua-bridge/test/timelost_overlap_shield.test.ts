@@ -172,14 +172,29 @@ function discoverOverlappingSockets(topoRaw: Readonly<Record<string, unknown>>):
   };
   addPath(s1.id);
   addPath(s2.id);
-  // Allocate >= 4 shared smalls + >= 1 notable inside both sockets' Very Large (outer=3200) radii.
+  // Allocate >= 4 shared smalls + >= 1 notable inside both sockets' Very Large effective radius.
+  let veryLargeRadius = 3700;
+  const rawRadii = ownValue(topoRaw, "jewelRadii");
+  if (Array.isArray(rawRadii)) {
+    for (const entry of rawRadii) {
+      if (
+        isRecord(entry) &&
+        entry.label === "Very Large" &&
+        typeof entry.effectiveOuter === "number" &&
+        entry.effectiveOuter > 0
+      ) {
+        veryLargeRadius = Math.max(100, entry.effectiveOuter - 50);
+        break;
+      }
+    }
+  }
   let extraSmall = 0;
   let extraNotable = 0;
   for (const n of byId.values()) {
     if (n.isAscendancy || n.isJewelSocket || n.isClassStart || !parent.has(n.id)) continue;
     const d1 = Math.hypot(n.x - s1.x, n.y - s1.y);
     const d2 = Math.hypot(n.x - s2.x, n.y - s2.y);
-    if (d1 <= 3700 && d2 <= 3700) {
+    if (d1 <= veryLargeRadius && d2 <= veryLargeRadius) {
       if (n.isNotable && extraNotable < 2) {
         addPath(n.id);
         extraNotable += 1;
@@ -202,8 +217,8 @@ function linkOrCopyDir(src: string, dst: string): void {
 
 /**
  * Stage a lightweight temp engine view where `PoE2/Modules/Data.lua` sets Very Large
- * `outer = 3200` (effective `3840` with 1.2x multiplier) so real 0_5 regular sockets
- * 7960 & 26196 naturally overlap on shared allocated Small (296/30959/31778) + Notable (2344)
+ * `outer = 4600` (effective `3864` with 1.0's 0.84x multiplier / `5520` with 0.5's 1.2x multiplier)
+ * so real 0_5 regular sockets 7960 & 26196 naturally overlap on shared allocated Small + Notable
  * passives through real PassiveTree + ModParser (without tripping upstream Data.lua:650 clipping).
  */
 function stageOverlappingRadiusEngine(fullEngineDir: string, dstEngineDir: string): void {
@@ -222,7 +237,7 @@ function stageOverlappingRadiusEngine(fullEngineDir: string, dstEngineDir: strin
           const origData = fs.readFileSync(mSrc, "utf8");
           const patchedData = origData.replace(
             /\{\s*inner\s*=\s*0,\s*outer\s*=\s*1500,\s*col\s*=\s*"\^xC100FF",\s*label\s*=\s*"Very Large"\s*\}/,
-            '{ inner = 0, outer = 3200, col = "^xC100FF", label = "Very Large" }',
+            '{ inner = 0, outer = 4600, col = "^xC100FF", label = "Very Large" }',
           );
           assert.notEqual(patchedData, origData, "expected Very Large jewelRadius in Data.lua");
           fs.writeFileSync(mDst, patchedData, "utf8");

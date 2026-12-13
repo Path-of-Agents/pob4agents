@@ -147,6 +147,19 @@ describe("@pob4agents/solvers rune item-type inference", () => {
         expectedSpecific: "flail",
       },
       {
+        label: "trap from Item Class (#2749/#2752)",
+        rawText: "Item Class: Traps\nRarity: RARE\nClockwork Snare\nBasket Trap\nSockets: S S",
+        expectedBase: "weapon",
+        expectedSpecific: "trap",
+      },
+      {
+        label: "trap from base name",
+        baseName: "Clockwork Trap",
+        rawText: "Rarity: RARE\nSpark Trigger\nClockwork Trap\nSockets: S S",
+        expectedBase: "weapon",
+        expectedSpecific: "trap",
+      },
+      {
         label: "Crossbow with Claw rare title stays crossbow",
         baseName: "Bombard Crossbow",
         rawText: "Item Class: Crossbows\nRarity: RARE\nShadow Claw\nBombard Crossbow\nSockets: S S",
@@ -192,6 +205,9 @@ describe("@pob4agents/solvers rune item-type inference", () => {
       if (tc.expectedBase === "weapon") {
         assert.ok(parity.acceptedKeys.includes("weapon"), tc.label);
         assert.ok(parity.acceptedKeys.includes("martial weapon wand or staff"), tc.label);
+      }
+      if (tc.expectedSpecific === "one hand sword" || tc.expectedSpecific === "two hand sword") {
+        assert.ok(parity.acceptedKeys.includes("sword"), tc.label);
       }
     }
 

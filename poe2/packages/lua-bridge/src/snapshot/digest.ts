@@ -16,6 +16,7 @@ import {
   formatStatDelta,
   formatStatNumber,
   jsonSafeStat,
+  NIGHTGUARD_STAT_KEYS,
   OFFENCE_SUMMARY_KEYS,
   parseNumericOrNull,
   safeMinEleMaxHit,
@@ -187,6 +188,14 @@ export function compactDigestSummary(
       defence[key] = jsonSafeStat(stats[key]);
     }
   }
+  const hasNightguard = statFloat(stats.Nightguard) > 0;
+  if (hasNightguard) {
+    for (const [key] of NIGHTGUARD_STAT_KEYS) {
+      if (stats[key] !== undefined && stats[key] !== null) {
+        defence[key] = jsonSafeStat(stats[key]);
+      }
+    }
+  }
   const eleMin = safeMinEleMaxHit(stats);
   if (eleMin !== null) {
     defence.EleMaxHit = eleMin;
@@ -196,6 +205,13 @@ export function compactDigestSummary(
   for (const [key] of CORE_STAT_KEYS) {
     if (stats[key] !== undefined && stats[key] !== null) {
       coreStats[key] = jsonSafeStat(stats[key]);
+    }
+  }
+  if (hasNightguard) {
+    for (const [key] of NIGHTGUARD_STAT_KEYS) {
+      if (stats[key] !== undefined && stats[key] !== null) {
+        coreStats[key] = jsonSafeStat(stats[key]);
+      }
     }
   }
 
@@ -232,7 +248,11 @@ export function compactDigestSummary(
 
 export function diffDigest(before: BuildDigest, after: BuildDigest): DigestDiff {
   const rows: StatDeltaRow[] = [];
-  for (const [key, label, unit] of CORE_STAT_KEYS) {
+  const diffKeys =
+    statFloat(before.stats.Nightguard) > 0 || statFloat(after.stats.Nightguard) > 0
+      ? [...CORE_STAT_KEYS, ...NIGHTGUARD_STAT_KEYS]
+      : CORE_STAT_KEYS;
+  for (const [key, label, unit] of diffKeys) {
     const bVal = before.stats[key];
     const aVal = after.stats[key];
     if ((bVal === undefined || bVal === null) && (aVal === undefined || aVal === null)) {

@@ -10,6 +10,12 @@ import type { SnapshotWorker } from "./types.js";
  */
 export const DERIVED_CACHE_STAT_KEYS: readonly string[] = ["Tribute", "Devotion"] as const;
 
+export const NIGHTGUARD_STAT_KEYS: ReadonlyArray<readonly [string, string, string]> = [
+  ["Nightguard", "Maximum Nightguard", ""],
+  ["ReservedNightguard", "Reserved Nightguard", ""],
+  ["UnreservedNightguard", "Unreserved Nightguard", ""],
+];
+
 export const CORE_STAT_KEYS: ReadonlyArray<readonly [string, string, string]> = [
   ["FullDPS", "Full DPS", ""],
   ["CombinedDPS", "Combined DPS", ""],
