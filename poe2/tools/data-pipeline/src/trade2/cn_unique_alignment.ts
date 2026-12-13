@@ -6,6 +6,10 @@ export interface ParsedGroupUniquesView {
   readonly uniqNames: ReadonlySet<string>;
 }
 
+/**
+ * Diagnostic audit record for a unique aligned by the singleton-base pass.
+ * Emitted in refresh reports only; never persisted to runtime `assets/data/*` files.
+ */
 export interface SingletonAlignedUniquePair {
   readonly en: string;
   readonly cn: string;

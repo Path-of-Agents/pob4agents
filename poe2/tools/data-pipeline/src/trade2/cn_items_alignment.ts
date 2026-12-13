@@ -78,6 +78,7 @@ export interface ItemsCnAlignmentResult {
   readonly alignedUniqueCount: number;
   readonly anchorUniqueAligned: number;
   readonly singletonUniqueAligned: number;
+  /** Diagnostic audit detail (full sorted in-memory list for refresh reports only; never persisted to runtime assets). */
   readonly singletonAlignedPairs: readonly SingletonAlignedUniquePair[];
   readonly eliminationUniqueAligned: number;
   readonly unmatchedIntlUniqueCount: number;

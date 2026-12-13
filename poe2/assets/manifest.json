@@ -224,8 +224,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 69233,
-      "sha256": "bf697e2a6aa38b1d859ac00d957da597a1f83ea3ac67827cdbc1f8be0930eb74"
+      "bytes": 69348,
+      "sha256": "58731a0853ccb5f5e3d8ddd4b3a19c37529970585ef1a589416d7dfce8f86344"
     },
     {
       "file": "data/tree_1_0.lua.gz",
@@ -234,13 +234,13 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 86345,
-      "sha256": "9fde9ef6a8b2d063039658815d57872c38fb63fe90e5046be1d6a960ce97b3ab"
+      "bytes": 93416,
+      "sha256": "e6b4ca344e9034b275839667f4b7e1bcc0ec0a03be712dfedf4c4ca069233ebf"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 62008,
-      "sha256": "8d066214b78f3706214cf777dbe36b256e6ef2319d14132d3573b6f697548021"
+      "bytes": 62039,
+      "sha256": "cf7716d769c7b841d9f495ca9403882d9daa2465bde42a41a21bc65a8a64d076"
     },
     {
       "file": "data/weights_overrides.json",

@@ -41,6 +41,7 @@ import {
 import {
   type ApplyCnTrade2RefreshOptions,
   type CnTrade2RefreshReport,
+  MAX_REPORT_SINGLETON_ALIGNED_PAIRS,
   writeCnTrade2MetaFixtures,
 } from "../trade2/cn_refresh_io.js";
 import { buildTrade2CnStatPatch, type Trade2CnStatPatchResult } from "../trade2/cn_stat_patch.js";
@@ -276,6 +277,12 @@ function buildRefreshReport(params: {
   readonly budgetBytes: number;
   readonly writtenFiles: readonly string[];
 }): CnTrade2RefreshReport {
+  const singletonAlignedPairsTruncated =
+    params.itemsCn.singletonAlignedPairs.length > MAX_REPORT_SINGLETON_ALIGNED_PAIRS;
+  const singletonAlignedPairs = singletonAlignedPairsTruncated
+    ? params.itemsCn.singletonAlignedPairs.slice(0, MAX_REPORT_SINGLETON_ALIGNED_PAIRS)
+    : params.itemsCn.singletonAlignedPairs;
+
   return {
     patch: params.patch,
     wroteFiles: params.wroteFiles,
@@ -321,7 +328,8 @@ function buildRefreshReport(params: {
       alignedUniqueCount: params.itemsCn.alignedUniqueCount,
       anchorUniqueAligned: params.itemsCn.anchorUniqueAligned,
       singletonUniqueAligned: params.itemsCn.singletonUniqueAligned,
-      singletonAlignedPairs: params.itemsCn.singletonAlignedPairs,
+      singletonAlignedPairs,
+      singletonAlignedPairsTruncated,
       eliminationUniqueAligned: params.itemsCn.eliminationUniqueAligned,
       unmatchedIntlUniqueCount: params.itemsCn.unmatchedIntlUniqueCount,
       unmatchedCnUniqueCount: params.itemsCn.unmatchedCnUniqueCount,

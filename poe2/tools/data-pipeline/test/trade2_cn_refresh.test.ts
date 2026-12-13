@@ -11,6 +11,7 @@ import {
   fetchJson,
   fetchLiveCnDualSourceSnapshots,
   loadRawDualSourceTrade2Dir,
+  MAX_REPORT_SINGLETON_ALIGNED_PAIRS,
   runRefreshCnTrade2Cli,
 } from "../src/index.js";
 
@@ -285,6 +286,7 @@ describe("CN Trade2 1.0 dual-source refresh pipeline", () => {
       assert.deepEqual(rep1.items.singletonAlignedPairs, [
         { en: "Test Singleton Unique", cn: "测试唯一暗金", base: "Alloy Crossbow" },
       ]);
+      assert.equal(rep1.items.singletonAlignedPairsTruncated, false);
 
       const bytesAfter1 = fs.readFileSync(path.join(dataDir, "wegame_cn_stat_patch.json.gz"));
       const exitCode = await runRefreshCnTrade2Cli([
@@ -329,6 +331,8 @@ describe("CN Trade2 1.0 dual-source refresh pipeline", () => {
         Reflect.get(Reflect.get(parsedPatch, "zh_to_unique"), "阿兹里的蔑视"),
         "Atziri's Contempt",
       );
+      // Diagnostic audit list must never be persisted to runtime assets/data/*.json.gz
+      assert.equal(Reflect.get(parsedPatch, "singletonAlignedPairs"), undefined);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -435,6 +439,74 @@ describe("CN Trade2 1.0 dual-source refresh pipeline", () => {
       } finally {
         fs.unlinkSync(fillerPath);
       }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("caps diagnostic singletonAlignedPairs in the refresh report while preserving full zh_to_unique persistence", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cn-singleton-cap-"));
+    try {
+      const { dataDir, rawDir, fixtures } = seedCnRefreshSandbox(tmpRoot);
+      const totalPairs = MAX_REPORT_SINGLETON_ALIGNED_PAIRS + 5;
+      const intlEntries: Array<{
+        type: string;
+        name?: string;
+        flags?: { unique: true };
+      }> = [];
+      const cnEntries: Array<{
+        type: string;
+        name?: string;
+        flags?: { unique: true };
+      }> = [];
+      const staticIntl: Array<{ id: string; text: string }> = [];
+      const staticCn: Array<{ id: string; text: string }> = [];
+
+      for (let i = 0; i < totalPairs; i += 1) {
+        const tag = String(i).padStart(3, "0");
+        const enBase = `Audit Base ${tag}`;
+        const cnBase = `审计底材${tag}`;
+        const enUnique = `Audit Unique ${tag}`;
+        const cnUnique = `审计暗金${tag}`;
+        staticIntl.push({ id: `audit-base-${tag}`, text: enBase });
+        staticCn.push({ id: `audit-base-${tag}`, text: cnBase });
+        intlEntries.push(
+          { type: enBase },
+          { type: enBase, name: enUnique, flags: { unique: true } },
+        );
+        cnEntries.push({ type: cnBase }, { type: cnBase, name: cnUnique, flags: { unique: true } });
+      }
+
+      const customFixtures = new Map<string, unknown>(fixtures);
+      customFixtures.set("intl_static", { result: [{ id: "AuditBases", entries: staticIntl }] });
+      customFixtures.set("cn_static", { result: [{ id: "AuditBases", entries: staticCn }] });
+      customFixtures.set("intl_items", {
+        result: [{ id: "weapon", label: "Weapons", entries: intlEntries }],
+      });
+      customFixtures.set("cn_items", {
+        result: [{ id: "weapon", label: "武器", entries: cnEntries }],
+      });
+      for (const [k, v] of customFixtures) {
+        fs.writeFileSync(path.join(rawDir, `${k}.json`), JSON.stringify(v), "utf8");
+      }
+
+      const docs = loadRawDualSourceTrade2Dir(rawDir);
+      const report = applyCnTrade2L10nRefresh({ docs, assetsDataDir: dataDir, write: true });
+      assert.equal(report.items.singletonUniqueAligned, totalPairs);
+      assert.equal(report.items.singletonAlignedPairs.length, MAX_REPORT_SINGLETON_ALIGNED_PAIRS);
+      assert.equal(report.items.singletonAlignedPairsTruncated, true);
+      assert.equal(report.items.singletonAlignedPairs[0]?.en, "Audit Unique 000");
+
+      const patchBytes = fs.readFileSync(path.join(dataDir, "wegame_cn_stat_patch.json.gz"));
+      const parsedPatch: unknown = JSON.parse(zlib.gunzipSync(patchBytes).toString("utf8"));
+      assert.ok(typeof parsedPatch === "object" && parsedPatch !== null);
+      assert.equal(Reflect.get(parsedPatch, "singletonAlignedPairs"), undefined);
+      const zhToUnique: unknown = Reflect.get(parsedPatch, "zh_to_unique");
+      assert.ok(typeof zhToUnique === "object" && zhToUnique !== null);
+      assert.equal(
+        Reflect.get(zhToUnique, `审计暗金${String(totalPairs - 1).padStart(3, "0")}`),
+        `Audit Unique ${String(totalPairs - 1).padStart(3, "0")}`,
+      );
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
