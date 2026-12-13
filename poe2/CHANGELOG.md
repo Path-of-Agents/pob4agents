@@ -1,5 +1,24 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.5
+<!-- announce -->
+
+### 中文
+
+- WeGame 分享链接导入：解析不出来的中文技能组不再丢掉——原始技能名与整条已镶嵌辅助连法会完整写进构筑的 Author Notes（缺失的等级/品质优雅省略，零辅助不写连字符），已识别技能上挂的未识别辅助连同连法上下文也一并保留，且绝不覆盖已有的 Notes 内容。
+- 1.0 宝石后缀修复：`元素穿透`（Elemental Penetration）此前查不到，是因为 `wegame_runes_gems` 沿用了 PoE1 的「（辅）/ 辅助」后缀；现在由 poe2db.tw 覆盖层修掉这类 PoE1 后缀，并加了同 `isSupport` 的 Han 折叠碰撞守卫。顺带修好 `燃烧`、`朽坏`（繁中 `衰敗` 与 `Corrosion` 撞车故安全跳过）、`黑暗之蚀` 与 `Combo Finisher I/II` 的繁中；同 `isSupport` 碰撞仍是 25 条、零新增。真机 `1.0` WeGame 导入实测 35/35 技能全部映射、0 个 `Unknown gem`。
+- WeGame 接口 `error_code=8000014` 现在最多重试 3 次（共 4 次尝试，500 / 1000 / 1500 ms 退避），只对该业务码重试；永久业务码与非 200 响应不重试，并且尊重 `AbortSignal` 与总超时预算。
+- CI：live Nightguard 审计测试挂进真引擎 RPC 门禁，`Nightguard` 改名后的行为由 CI 持续盯住。
+- 引擎 pin 与汉化包与 0.2.4 相同（同一上游 dev 提交、`data-29`），本版只含应用侧修复。
+
+### English
+
+- WeGame share-link imports no longer drop skill groups they cannot resolve: the raw Chinese skill name and its full socketed support link are written into the build's Author Notes (missing level/quality omitted gracefully, no dash for zero-support groups), unrecognised supports attached to recognised skills keep their link context too, and any existing Notes content is never overwritten.
+- 1.0 gem suffix repair: `元素穿透` (Elemental Penetration) could not be looked up because `wegame_runes_gems` carried PoE1 `（辅）/ 辅助` suffixes; the poe2db.tw overlay now strips those PoE1 suffixes behind a same-`isSupport` Han-folded collision guard. `燃烧`, `朽坏` (Traditional `衰敗` skipped because it collides with `Corrosion`), `黑暗之蚀` and the Traditional `Combo Finisher I/II` labels are repaired as well; same-`isSupport` collisions stay at 25 with none added. A live `1.0` WeGame import maps 35/35 gems with zero `Unknown gem` warnings.
+- The WeGame API `error_code=8000014` is now retried at most 3 times (4 attempts total, 500 / 1000 / 1500 ms backoff) and only for that business code; permanent codes and non-200 responses are never retried, and `AbortSignal` plus the total timeout budget are respected.
+- CI: the live Nightguard audit test now runs inside the real-engine RPC gate, so the `Nightguard` rename stays covered.
+- The engine pin and the Chinese pack are unchanged from 0.2.4 (same upstream `dev` commit, `data-29`); this release carries application-side fixes only.
+
 ## v0.2.4
 <!-- announce -->
 
