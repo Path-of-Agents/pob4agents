@@ -30,6 +30,7 @@ import {
   type RenderedSkillGroup,
   type TreeGrantedSkillRef,
 } from "./skill_binding.js";
+import { buildWeGameNotesText } from "./skill_notes.js";
 import {
   CHARACTER_RUNE_SLOTS,
   type ClassSpec,
@@ -60,6 +61,7 @@ export interface WeGameConvertOptions {
   readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
   readonly treeGrantedSkills?: readonly TreeGrantedSkillRef[] | undefined;
   readonly treeGrantedSkillsVersion?: string | undefined;
+  readonly existingNotes?: string | undefined;
 }
 
 function mapEquipmentSlot(item: Readonly<Record<string, unknown>>): string | null {
@@ -194,6 +196,8 @@ function formatPob2Xml(params: {
   readonly questOptEntries: ReadonlyArray<readonly [string, string]>;
   readonly customMods: readonly string[];
   readonly warnings: readonly string[];
+  readonly existingNotes?: string | undefined;
+  readonly preservedSkillNotes: readonly string[];
 }): string {
   const csv = (nums: readonly number[]): string => nums.join(",");
   const ascInternal = params.spec.ascendancyInternalId || "nil";
@@ -284,10 +288,15 @@ function formatPob2Xml(params: {
   for (const [nid] of params.jewelSockets) {
     lines.push(`\t\t\t<SocketIdURL nodeId="${nid}" name="Jewel ${nid}" itemPbURL=""/>`);
   }
+  const notesText = buildWeGameNotesText({
+    existingNotes: params.existingNotes,
+    warnings: params.warnings,
+    preservedSkillNotes: params.preservedSkillNotes,
+  });
   lines.push(
     "\t\t</ItemSet>",
     "\t</Items>",
-    `\t<Notes>${escapeXmlText(["WeGame PoE2 CN Import", ...params.warnings.map((w) => `[import] ${w}`)].join("\n"))}</Notes>`,
+    `\t<Notes>${escapeXmlText(notesText)}</Notes>`,
     "</PathOfBuilding2>",
   );
   return `${lines.join("\n")}\n`;
@@ -535,12 +544,14 @@ export function convertWeGameBundleToPob2Xml(
   const rawSkills = Array.isArray(rawBundle.skills)
     ? rawBundle.skills.filter((s): s is Record<string, unknown> => isRecord(s))
     : [];
+  const preservedSkillNotes: string[] = [];
   const skillGroups = buildBoundWeGameSkillGroups(
     rawSkills,
     translator,
     warnings,
     gear.equippedGrantedSkills,
     allocatedTreeGrantedSkills,
+    preservedSkillNotes,
   );
 
   const questCfg = resolveWeGameQuestConfig(tree.questMods, {
@@ -562,6 +573,7 @@ export function convertWeGameBundleToPob2Xml(
   }
 
   const sortedWarnings = [...warnings].sort();
+  const existingNotes = options.existingNotes ?? readOptionalString(rawBundle, "notes");
   const xml = formatPob2Xml({
     spec: classSpec,
     level,
@@ -576,6 +588,8 @@ export function convertWeGameBundleToPob2Xml(
     questOptEntries: questCfg.questOptEntries,
     customMods: questCfg.customMods,
     warnings: sortedWarnings,
+    existingNotes,
+    preservedSkillNotes,
   });
   validateBuildXml(xml, { expectedGame: "poe2" });
 

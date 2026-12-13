@@ -16,9 +16,15 @@ import {
   parsePassiveNamesByStringIdFromLua,
 } from "@pob4agents/lua-bridge";
 import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
-import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
+import {
+  assertNotOffline,
+  createNetHttpClient,
+  type NetHttpClient,
+  type RetrySleepFn,
+} from "../../http/net_http.js";
 import { isRecord } from "../../shared/guards.js";
 import { checkPublicHttpsUrl } from "../url_guard.js";
+import { callWeGameEndpointWithRetry, createWeGameAbortError } from "./retry.js";
 import {
   type SanitizedWeGameBundle,
   sanitizeWeGameResponses,
@@ -52,10 +58,14 @@ export type WeGameEndpointPoster = (
 
 export interface FetchWeGameShareOptions {
   readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
   readonly client?: NetHttpClient | undefined;
   readonly poster?: WeGameEndpointPoster | undefined;
   readonly apiBaseUrl?: string | undefined;
   readonly allowLoopbackForTest?: boolean | undefined;
+  readonly retryDelaysMs?: readonly number[] | undefined;
+  readonly retrySleep?: RetrySleepFn | undefined;
+  readonly nowMs?: (() => number) | undefined;
 }
 
 /**
@@ -127,6 +137,9 @@ export async function fetchWeGameShare(
   options: FetchWeGameShareOptions = {},
 ): Promise<SanitizedWeGameBundle> {
   const shareCode = parseWeGameShareUrl(url);
+  if (options.signal?.aborted === true) {
+    throw createWeGameAbortError("GetRoleInfo", options.signal.reason);
+  }
   const body = { share_code: shareCode, area: 0, from_src: "poe2_helper" };
   const client = options.client ?? createNetHttpClient();
   const base = trimTrailingChars(options.apiBaseUrl ?? WEGAME_API_BASE, "/");
@@ -134,50 +147,73 @@ export async function fetchWeGameShare(
 
   const callEndpoint = async (method: WeGameMethod): Promise<readonly [WeGameMethod, unknown]> => {
     if (options.poster !== undefined) {
-      return [method, await options.poster(method, { ...body })];
+      const poster = options.poster;
+      const data = await callWeGameEndpointWithRetry(() => poster(method, { ...body }), {
+        method,
+        timeoutMs,
+        signal: options.signal,
+        retryDelaysMs: options.retryDelaysMs,
+        retrySleep: options.retrySleep,
+        nowMs: options.nowMs,
+      });
+      return [method, data];
     }
     const endpointUrl = `${base}/${method}`;
     assertNotOffline(client, endpointUrl);
     await checkPublicHttpsUrl(endpointUrl, { allowLoopbackForTest: options.allowLoopbackForTest });
-    const resp = await client.request({
-      method: "POST",
-      url: endpointUrl,
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
+    const data = await callWeGameEndpointWithRetry(
+      async (attemptTimeoutMs) => {
+        const resp = await client.request({
+          method: "POST",
+          url: endpointUrl,
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(body),
+          timeoutMs: attemptTimeoutMs,
+          maxBytes: WEGAME_MAX_RESPONSE_BYTES,
+          signal: options.signal,
+        });
+        if (resp.status !== 200) {
+          throw new AppError(
+            "POE2-IMPORT-ERROR",
+            "ImportError",
+            `WeGame ${method} returned HTTP ${resp.status} (redirects and non-200 responses are rejected).`,
+            { exitCode: EXIT_CODES.INVALID_ARGS },
+          );
+        }
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(resp.body.toString("utf8"));
+        } catch (err) {
+          throw new AppError(
+            "POE2-IMPORT-ERROR",
+            "ImportError",
+            `WeGame ${method} returned invalid JSON.`,
+            { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
+          );
+        }
+        if (!isRecord(parsed)) {
+          throw new AppError(
+            "POE2-IMPORT-ERROR",
+            "ImportError",
+            `WeGame ${method} returned non-object JSON.`,
+            { exitCode: EXIT_CODES.INVALID_ARGS },
+          );
+        }
+        return parsed;
       },
-      body: JSON.stringify(body),
-      timeoutMs,
-      maxBytes: WEGAME_MAX_RESPONSE_BYTES,
-    });
-    if (resp.status !== 200) {
-      throw new AppError(
-        "POE2-IMPORT-ERROR",
-        "ImportError",
-        `WeGame ${method} returned HTTP ${resp.status} (redirects and non-200 responses are rejected).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(resp.body.toString("utf8"));
-    } catch (err) {
-      throw new AppError(
-        "POE2-IMPORT-ERROR",
-        "ImportError",
-        `WeGame ${method} returned invalid JSON.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
-      );
-    }
-    if (!isRecord(parsed)) {
-      throw new AppError(
-        "POE2-IMPORT-ERROR",
-        "ImportError",
-        `WeGame ${method} returned non-object JSON.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    return [method, parsed];
+      {
+        method,
+        timeoutMs,
+        signal: options.signal,
+        retryDelaysMs: options.retryDelaysMs,
+        retrySleep: options.retrySleep,
+        nowMs: options.nowMs,
+      },
+    );
+    return [method, data];
   };
 
   const pairs = await Promise.all(WEGAME_METHODS.map((m) => callEndpoint(m)));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseJsonSafely } from "../guards.js";
 import { isRecord } from "../types.js";
 
@@ -34,6 +35,83 @@ export function foldHanLite(text: string): string {
     out += FOLD_MAP.get(ch) ?? ch;
   }
   return out;
+}
+
+const POE_HAN_OVERRIDES: Readonly<Record<string, string>> = {
+  鍊: "链",
+  裏: "里",
+  檯: "台",
+  臺: "台",
+};
+
+/**
+ * Load the full `han_fold.json` traditional->simplified map from an `assets/data` directory,
+ * augmented with `POE_HAN_OVERRIDES` to match `@pob4agents/core` `foldHan()`.
+ */
+export function loadHanFoldMap(absDataDir: string): ReadonlyMap<string, string> {
+  const map = new Map<string, string>(FOLD_MAP);
+  const hanPath = path.join(absDataDir, "han_fold.json");
+  if (fs.existsSync(hanPath) && fs.statSync(hanPath).isFile()) {
+    const raw = parseJsonSafely(fs.readFileSync(hanPath, "utf8"), hanPath);
+    if (isRecord(raw) && isRecord(raw.entries)) {
+      for (const [trad, simp] of Object.entries(raw.entries)) {
+        if (typeof simp === "string" && trad.length > 0 && simp.length > 0 && trad !== simp) {
+          map.set(trad, simp);
+        }
+      }
+    }
+  }
+  for (const [trad, simp] of Object.entries(POE_HAN_OVERRIDES)) {
+    map.set(trad, simp);
+  }
+  return map;
+}
+
+let cachedDefaultHanFoldMap: ReadonlyMap<string, string> | null = null;
+
+/** Cached full `han_fold.json` map from the workspace `assets/data` dir (falls back to `FOLD_MAP`). */
+export function loadDefaultHanFoldMap(): ReadonlyMap<string, string> {
+  if (cachedDefaultHanFoldMap !== null) {
+    return cachedDefaultHanFoldMap;
+  }
+  let cursor = path.dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i += 1) {
+    const cand = path.join(cursor, "assets", "data");
+    if (fs.existsSync(path.join(cand, "han_fold.json"))) {
+      cachedDefaultHanFoldMap = loadHanFoldMap(cand);
+      return cachedDefaultHanFoldMap;
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  cachedDefaultHanFoldMap = new Map<string, string>([
+    ...FOLD_MAP,
+    ...Object.entries(POE_HAN_OVERRIDES),
+  ]);
+  return cachedDefaultHanFoldMap;
+}
+
+/** Fold Traditional Chinese characters with a full `han_fold.json` map + Roman tier normalization. */
+export function foldHanForGemKey(
+  text: string,
+  hanFoldMap: ReadonlyMap<string, string> = loadDefaultHanFoldMap(),
+): string {
+  if (text.length === 0) {
+    return "";
+  }
+  const romanNorm = text
+    .replaceAll("Ⅰ", "I")
+    .replaceAll("Ⅱ", "II")
+    .replaceAll("Ⅲ", "III")
+    .replaceAll("Ⅳ", "IV")
+    .replaceAll("Ⅴ", "V")
+    .trim();
+  let out = "";
+  for (const ch of romanNorm) {
+    out += hanFoldMap.get(ch) ?? ch;
+  }
+  return out.trim();
 }
 
 export interface PobToolsZhPack {

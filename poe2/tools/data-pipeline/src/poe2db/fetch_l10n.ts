@@ -7,6 +7,7 @@ import { gunzipSync } from "node:zlib";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { assertSafeOutDir, resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
+import { loadHanFoldMap } from "../common/pobtools_zh.js";
 import { WegameRunesGemsDocSchema } from "../common/schemas.js";
 import { parseJsonSafely, TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import {
@@ -202,11 +203,13 @@ export async function syncPoe2dbL10n(
   const keystoneCn = getMap("cn/Keystone");
   const uniqueCn = getMap("cn/Unique_item");
 
+  const hanFoldMap = loadHanFoldMap(absDataDir);
   const wegameOverlayRes = applyPoe2dbOverlayToWegameRunesGems(existingWegame, {
     gemsCn,
     gemsTw,
     runesCn,
     runesTw,
+    hanFoldMap,
   });
 
   const baseFallbackCn = mergeEntityMaps(gemsCn, runesCn, keystoneCn);

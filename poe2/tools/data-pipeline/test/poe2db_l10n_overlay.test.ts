@@ -253,6 +253,182 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
     );
   });
 
+  it("repairs PoE1-suffixed gem labels ((辅)/（辅）/辅助) from poe2db.tw while preserving non-suffixed entries and unmatched suffixed entries", () => {
+    const baseDoc = WegameRunesGemsDocSchema.parse({
+      version: "1.0.0",
+      source: "PathOfBuilding-PoE2 (MIT); PobTools-zh",
+      bases: ["Iron Ring"],
+      runes: [],
+      gems: [
+        [
+          "Elemental Penetration",
+          1,
+          "Metadata/Items/Gems/SupportGemElementalPenetration",
+          "SupportElementalPenetrationPlayer",
+          "ElementalPenetrationSupport",
+          0,
+          "元素穿透（辅）",
+          "元素穿透辅助",
+        ],
+        [
+          "Decay",
+          1,
+          "Metadata/Items/Gems/SupportGemDecay",
+          "SupportDecayPlayer",
+          "DecaySupport",
+          0,
+          "腐蚀(辅)",
+          "腐化辅助",
+        ],
+        [
+          "Combo Finisher I",
+          1,
+          "Metadata/Items/Gems/SupportGemComboFinisher",
+          "SupportComboFinisherPlayer",
+          "ComboFinisherSupport",
+          0,
+          "连击终结 I",
+          "連击终结辅助 I",
+        ],
+        [
+          "Unmatched Legacy Support",
+          1,
+          "Metadata/Items/Gems/SupportGemUnmatched",
+          "SupportUnmatchedPlayer",
+          "UnmatchedSupport",
+          0,
+          "旧测试（辅）",
+          "舊測試輔助",
+        ],
+      ],
+    });
+
+    const res = applyPoe2dbOverlayToWegameRunesGems(baseDoc, {
+      gemsCn: new Map([
+        ["elemental_penetration", "元素穿透"],
+        ["decay", "朽坏"],
+        ["combo_finisher_i", "不应覆盖的连击终结 I"],
+      ]),
+      gemsTw: new Map([
+        ["elemental_penetration", "元素穿透"],
+        ["decay", "衰敗"],
+        ["combo_finisher_i", "連擊終結 I"],
+      ]),
+    });
+
+    assert.equal(res.doc.gems[0]?.[6], "元素穿透");
+    assert.equal(res.doc.gems[0]?.[7], "元素穿透");
+    assert.equal(res.doc.gems[1]?.[6], "朽坏");
+    assert.equal(res.doc.gems[1]?.[7], foldHanLite("衰敗"));
+    // Non-suffixed CN stays preserved; suffixed TW is repaired
+    assert.equal(res.doc.gems[2]?.[6], "连击终结 I");
+    assert.equal(res.doc.gems[2]?.[7], foldHanLite("連擊終結 I"));
+    // Suffixed gem absent from poe2db.tw keeps its existing string instead of blanking out
+    assert.equal(res.doc.gems[3]?.[6], "旧测试（辅）");
+    assert.equal(res.doc.gems[3]?.[7], "舊測試輔助");
+    assert.equal(res.stats.gemsFilledCn, 2);
+    assert.equal(res.stats.gemsFilledTw, 3);
+    assert.equal(res.stats.preservedExistingGemCn, 2);
+    assert.equal(res.stats.preservedExistingGemTw, 1);
+    assert.equal(res.stats.gemsCollisionSkippedCn, 0);
+    assert.equal(res.stats.gemsCollisionSkippedTw, 0);
+  });
+
+  it("blocks Han-folded same-isSupport collisions across distinct skillIds while allowing cross-isSupport reuse", () => {
+    const baseDoc = WegameRunesGemsDocSchema.parse({
+      version: "1.0.0",
+      source: "PathOfBuilding-PoE2 (MIT); PobTools-zh",
+      bases: ["Iron Ring"],
+      runes: [],
+      gems: [
+        [
+          "Corrosion",
+          1,
+          "Metadata/Items/Gems/SupportGemCorrosion",
+          "SupportCorrosionPlayer",
+          "Corrosion",
+          0,
+          "腐蚀",
+          "衰敗",
+        ],
+        [
+          "Decay",
+          1,
+          "Metadata/Items/Gems/SupportGemDecay",
+          "SupportDecayPlayer",
+          "DecaySupport",
+          0,
+          "腐蚀(辅)",
+          "腐化辅助",
+        ],
+        [
+          "Scorch Support A",
+          1,
+          "Metadata/Items/Gems/SupportGemScorchA",
+          "SupportScorchAPlayer",
+          "ScorchASupport",
+          0,
+          "",
+          "",
+        ],
+        [
+          "Scorch Support B",
+          1,
+          "Metadata/Items/Gems/SupportGemScorchB",
+          "SupportScorchBPlayer",
+          "ScorchBSupport",
+          0,
+          "",
+          "",
+        ],
+        [
+          "Decay Active",
+          0,
+          "Metadata/Items/Gems/SkillGemDecayActive",
+          "DecayActivePlayer",
+          "DecayActive",
+          0,
+          "",
+          "",
+        ],
+      ],
+    });
+
+    const res = applyPoe2dbOverlayToWegameRunesGems(baseDoc, {
+      gemsCn: new Map([
+        ["decay", "朽坏"],
+        ["scorch_support_a", "烧灼"],
+        ["scorch_support_b", "燒灼"],
+        ["decay_active", "衰败"],
+      ]),
+      gemsTw: new Map([
+        ["decay", "衰敗"],
+        ["scorch_support_a", "燒灼"],
+        ["scorch_support_b", "烧灼"],
+        ["decay_active", "衰敗"],
+      ]),
+    });
+
+    // Corrosion stays untouched; Decay repairs CN to 朽坏 but skips colliding TW 衰敗
+    assert.equal(res.doc.gems[0]?.[6], "腐蚀");
+    assert.equal(res.doc.gems[0]?.[7], "衰敗");
+    assert.equal(res.doc.gems[1]?.[6], "朽坏");
+    assert.equal(res.doc.gems[1]?.[7], "腐化辅助");
+
+    // First empty gem claims 烧灼/燒灼; second distinct support skillId collides under Han folding and stays empty
+    assert.equal(res.doc.gems[2]?.[6], "烧灼");
+    assert.equal(res.doc.gems[2]?.[7], "燒灼");
+    assert.equal(res.doc.gems[3]?.[6], "");
+    assert.equal(res.doc.gems[3]?.[7], "");
+
+    // Cross-isSupport active skill (isSupport=0) does NOT collide with support skill (isSupport=1)
+    assert.equal(res.doc.gems[4]?.[6], "衰败");
+    assert.equal(res.doc.gems[4]?.[7], "衰敗");
+
+    assert.equal(res.stats.gemsCollisionSkippedCn, 1);
+    assert.equal(res.stats.gemsCollisionSkippedTw, 2);
+  });
+
   it("fills ascendancy/keystone/unique nameZh while preserving keywords, English fields, and blocking prompt injection", () => {
     const baseBundle = Poe2ReferenceBundleDocSchema.parse({
       schemaVersion: 1,
