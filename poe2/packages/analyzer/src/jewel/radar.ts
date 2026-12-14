@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  buildUnlockContextFromInfo,
+  GAME_ID,
+  readStringOr,
+} from "@pob4agents/core";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -21,6 +26,7 @@ import {
 } from "./radar_cluster.js";
 import {
   buildTopologyAdjacency,
+  collectLockedTopologyNodeIds,
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
   findNodesInRadius,
@@ -38,6 +44,7 @@ import {
 
 export type { JewelOverlapHotspot } from "./radar_cluster.js";
 export {
+  collectLockedTopologyNodeIds,
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
   findNodesInRadius,
@@ -119,12 +126,13 @@ function prefilterRadiusSockets(
   families: ReadonlySet<SpecialJewelFamily>,
   radiusTier: string,
   drafts: Stage1Draft[],
+  lockedNodeIds: ReadonlySet<number>,
 ): void {
   const radSpec = resolveJewelRadius(topology, radiusTier);
   const radiusOpt = radiusTierToTradeOption(radiusTier);
   const allocatedList = [...allocatedIds];
   const hasAllocatedTree = allocatedList.length > 0;
-  const adjacency = buildTopologyAdjacency(topology);
+  const adjacency = buildTopologyAdjacency(topology, lockedNodeIds);
 
   for (const sock of topology.jewelSockets) {
     const allocated = allocatedIds.has(sock.nodeId);
@@ -133,7 +141,14 @@ function prefilterRadiusSockets(
       : hasAllocatedTree
         ? computeShortestPathHops(topology, allocatedList, sock.nodeId, adjacency)
         : null;
-    const inRad = findNodesInRadius(topology, sock.x, sock.y, radSpec.outer, radSpec.inner);
+    const inRad = findNodesInRadius(
+      topology,
+      sock.x,
+      sock.y,
+      radSpec.outer,
+      radSpec.inner,
+      lockedNodeIds,
+    );
     const allocInRad = inRad.filter((n) => allocatedIds.has(n.nodeId));
     const allocNotables = allocInRad.filter((n) => n.isNotable);
     const allocSmalls = allocInRad.filter((n) => n.isSmall);
@@ -216,7 +231,14 @@ function prefilterRadiusSockets(
 
     if (families.has("Controlled Metamorphosis")) {
       const ringSpec = resolveJewelRadius(topology, "ring_large");
-      const ringNodes = findNodesInRadius(topology, sock.x, sock.y, ringSpec.outer, ringSpec.inner);
+      const ringNodes = findNodesInRadius(
+        topology,
+        sock.x,
+        sock.y,
+        ringSpec.outer,
+        ringSpec.inner,
+        lockedNodeIds,
+      );
       const ringNotables = ringNodes.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
       if (ringNotables.length > 0) {
         drafts.push({
@@ -309,11 +331,15 @@ export async function scanSpecialJewelRadar(
   }
   const treeVersion = readStringOr(info, "treeVersion") || undefined;
 
+  let treeStatePayload: Record<string, unknown> = {};
   let allocatedIds = new Set<number>();
   try {
-    const ts = await worker.call("get_tree_state", {});
-    allocatedIds = new Set(readNumberArray(ts, "allocatedNodes").map((n) => Math.trunc(n)));
+    treeStatePayload = await worker.call("get_tree_state", {});
+    allocatedIds = new Set(
+      readNumberArray(treeStatePayload, "allocatedNodes").map((n) => Math.trunc(n)),
+    );
   } catch {
+    treeStatePayload = {};
     allocatedIds = new Set();
   }
 
@@ -327,9 +353,25 @@ export async function scanSpecialJewelRadar(
   const radiusTier = options.radiusTier ?? "large";
   const mainSkillName = options.mainSkillName ?? "Main Skill";
 
+  const lockedNodeIds = collectLockedTopologyNodeIds(
+    topology,
+    buildUnlockContextFromInfo({
+      buildInfo: info,
+      treeState: treeStatePayload,
+      allocatedNodeIds: allocatedIds,
+    }),
+  );
+
   const drafts: Stage1Draft[] = [];
-  prefilterRadiusSockets(topology, allocatedIds, activeFamilies, radiusTier, drafts);
-  prefilterGlobalAndKeystoneJewels(topology, allocatedIds, activeFamilies, mainSkillName, drafts);
+  prefilterRadiusSockets(topology, allocatedIds, activeFamilies, radiusTier, drafts, lockedNodeIds);
+  prefilterGlobalAndKeystoneJewels(
+    topology,
+    allocatedIds,
+    activeFamilies,
+    mainSkillName,
+    drafts,
+    lockedNodeIds,
+  );
 
   drafts.sort((a, b) => b.prefilterScore - a.prefilterScore);
   const topStage2 =
@@ -342,6 +384,7 @@ export async function scanSpecialJewelRadar(
     allocatedIds,
     radiusTier,
     options.maxHotspots,
+    lockedNodeIds,
   );
 
   // Stage 2: Exact bridge evaluation (`eval_isolated_node` on probe nodes) for family-balanced top-K drafts.

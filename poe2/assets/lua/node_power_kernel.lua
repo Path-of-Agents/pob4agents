@@ -5,6 +5,7 @@
 --   * PoE2 passive jewel sockets (no PoE1 cluster jewel subgraphs, 6-class quadrants, or masteries)
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
+local U = require("tree_unlock_constraint")
 local WS = require("weapon_set_abi")
 local now_ms, get_build = H.now_ms, H.get_build
 
@@ -220,7 +221,7 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 
 	local display_stat = find_display_stat_for(build, power_stat.stat)
 	local scale = (display_stat and (display_stat.pc or display_stat.mod)) and 100 or 1
-	local report, seen, requested, missing = {}, {}, {}, {}
+	local report, seen, requested, missing, locked = {}, {}, {}, {}, {}
 
 	for _, raw_id in ipairs(raw_ids) do
 		local nid = tonumber(raw_id)
@@ -232,49 +233,53 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 				missing[#missing + 1] = nid
 			else
 				local is_alloc = (node.alloc or granted[nid]) and true or false
-				local single_out
-				if is_alloc then
-					single_out = calc_func({ removeNodes = { [node] = true } }, use_full_dps) or {}
+				if not is_alloc and not U.is_node_unlocked(spec, node) then
+					locked[#locked + 1] = nid
 				else
-					single_out = calc_func({ addNodes = { [node] = true } }, use_full_dps) or {}
-				end
-				local raw_single = build.calcsTab:CalculatePowerStat(power_stat, single_out, calc_base) or 0
-				local path_dist
-				local raw_path = raw_single
-				if is_alloc then
-					path_dist = (type(node.depends) == "table" and #node.depends > 0) and #node.depends or 1
-					if include_path_power and type(node.depends) == "table" and #node.depends > 1 and not node.ascendancyName then
-						local dep_set = {}
-						for _, dn in ipairs(node.depends) do dep_set[dn] = true end
-						raw_path = build.calcsTab:CalculatePowerStat(power_stat, calc_func({ removeNodes = dep_set }, use_full_dps) or {}, calc_base) or raw_single
+					local single_out
+					if is_alloc then
+						single_out = calc_func({ removeNodes = { [node] = true } }, use_full_dps) or {}
+					else
+						single_out = calc_func({ addNodes = { [node] = true } }, use_full_dps) or {}
 					end
-				else
-					path_dist = tonumber(node.pathDist) or (type(node.path) == "table" and #node.path > 0 and #node.path) or 1
-					if include_path_power and type(node.path) == "table" and #node.path > 1 and not node.ascendancyName then
-						local path_set = {}
-						for _, pn in ipairs(node.path) do path_set[pn] = true end
-						raw_path = build.calcsTab:CalculatePowerStat(power_stat, calc_func({ addNodes = path_set }, use_full_dps) or {}, calc_base) or raw_single
+					local raw_single = build.calcsTab:CalculatePowerStat(power_stat, single_out, calc_base) or 0
+					local path_dist
+					local raw_path = raw_single
+					if is_alloc then
+						path_dist = (type(node.depends) == "table" and #node.depends > 0) and #node.depends or 1
+						if include_path_power and type(node.depends) == "table" and #node.depends > 1 and not node.ascendancyName then
+							local dep_set = {}
+							for _, dn in ipairs(node.depends) do dep_set[dn] = true end
+							raw_path = build.calcsTab:CalculatePowerStat(power_stat, calc_func({ removeNodes = dep_set }, use_full_dps) or {}, calc_base) or raw_single
+						end
+					else
+						path_dist = tonumber(node.pathDist) or (type(node.path) == "table" and #node.path > 0 and #node.path) or 1
+						if include_path_power and type(node.path) == "table" and #node.path > 1 and not node.ascendancyName then
+							local path_set = {}
+							for _, pn in ipairs(node.path) do path_set[pn] = true end
+							raw_path = build.calcsTab:CalculatePowerStat(power_stat, calc_func({ addNodes = path_set }, use_full_dps) or {}, calc_base) or raw_single
+						end
 					end
+					local node_power = raw_single * scale
+					local path_power = (raw_path / math.max(path_dist, 1)) * scale
+					report[#report + 1] = {
+						id = nid,
+						name = node.dn,
+						nameZh = tr_zh(node.dn),
+						type = node.type,
+						allocated = is_alloc,
+						allocMode = node.allocMode or 0,
+						isAttribute = node.isAttribute and true or false,
+						power = node_power,
+						powerStr = format_power_val(node_power, display_stat),
+						pathPower = path_power,
+						pathPowerStr = format_power_val(path_power, display_stat),
+						pathDist = path_dist,
+						sd = node.sd,
+						x = node.x,
+						y = node.y,
+					}
 				end
-				local node_power = raw_single * scale
-				local path_power = (raw_path / math.max(path_dist, 1)) * scale
-				report[#report + 1] = {
-					id = nid,
-					name = node.dn,
-					nameZh = tr_zh(node.dn),
-					type = node.type,
-					allocated = is_alloc,
-					allocMode = node.allocMode or 0,
-					isAttribute = node.isAttribute and true or false,
-					power = node_power,
-					powerStr = format_power_val(node_power, display_stat),
-					pathPower = path_power,
-					pathPowerStr = format_power_val(path_power, display_stat),
-					pathDist = path_dist,
-					sd = node.sd,
-					x = node.x,
-					y = node.y,
-				}
 			end
 		end
 	end
@@ -282,7 +287,7 @@ local function eval_subset_node_power(build, power_stat, raw_ids, include_path_p
 		if a.power ~= b.power then return a.power > b.power end
 		return a.id < b.id
 	end)
-	return report, requested, missing
+	return report, requested, missing, locked
 end
 
 local function extract_stat_snapshot(out)
@@ -316,6 +321,12 @@ local function handle_eval_isolated_node(params)
 	local was_alloc = node.alloc and true or false
 	local req_action = tostring(params.action or "auto")
 	local op = (req_action == "add" or req_action == "remove") and req_action or (was_alloc and "remove" or "add")
+	if op == "add" and not was_alloc then
+		local unlocked, lock_info = U.is_node_unlocked(spec, node)
+		if not unlocked then
+			error(U.format_lock_reason(spec, node, lock_info), 0)
+		end
+	end
 	local calc_func, calc_base
 	if build.calcsTab and type(build.calcsTab.GetMiscCalculator) == "function" then
 		calc_func, calc_base = build.calcsTab:GetMiscCalculator()
@@ -374,6 +385,12 @@ local function handle_toggle_isolated_node(params)
 	if not node then error("no node " .. tostring(params.id), 0) end
 	local was_alloc = node.alloc and true or false
 	local op = was_alloc and "remove" or "add"
+	if op == "add" then
+		local unlocked, lock_info = U.is_node_unlocked(spec, node)
+		if not unlocked then
+			error(U.format_lock_reason(spec, node, lock_info), 0)
+		end
+	end
 	if was_alloc then
 		node.alloc = false
 		node.allocMode = 0
@@ -417,13 +434,13 @@ local function handle_node_power(params)
 	build.calcsTab.nodePowerMaxDepth = max_depth
 
 	local t0 = now_ms()
-	local report, requested_ids, missing_ids
+	local report, requested_ids, missing_ids, locked_ids
 	if has_subset then
-		local ok, r1, r2, r3 = pcall(eval_subset_node_power, build, power_stat, raw_node_ids, params.includePathPower ~= false)
+		local ok, r1, r2, r3, r4 = pcall(eval_subset_node_power, build, power_stat, raw_node_ids, params.includePathPower ~= false)
 		build.viewMode = saved_view
 		build.calcsTab.nodePowerMaxDepth = saved_depth
 		if not ok then error(r1, 0) end
-		report, requested_ids, missing_ids = r1, r2, r3
+		report, requested_ids, missing_ids, locked_ids = r1, r2, r3, r4
 	else
 		local ok, report_or_err = pcall(function()
 			build.calcsTab:PowerBuilder()
@@ -433,27 +450,33 @@ local function handle_node_power(params)
 		build.calcsTab.nodePowerMaxDepth = saved_depth
 		if not ok then error(report_or_err, 0) end
 		local raw_report = report_or_err or {}
-		local spec_nodes = (build.spec and build.spec.nodes) or {}
+		local spec = build.spec
+		local spec_nodes = (spec and spec.nodes) or {}
+		local main_env = build.calcsTab and build.calcsTab.mainEnv
+		local granted = (main_env and main_env.grantedPassives) or {}
 		report = {}
-		for i, row in ipairs(raw_report) do
+		for _, row in ipairs(raw_report) do
 			local nd = spec_nodes[row.id]
-			report[i] = {
-				id = row.id,
-				name = row.name,
-				nameZh = tr_zh(row.name),
-				type = row.type,
-				allocated = row.allocated and true or false,
-				allocMode = (nd and nd.allocMode) or 0,
-				isAttribute = (nd and nd.isAttribute) and true or false,
-				power = row.power or 0,
-				powerStr = row.powerStr,
-				pathPower = row.pathPower or 0,
-				pathPowerStr = row.pathPowerStr,
-				pathDist = row.pathDist,
-				sd = row.sd,
-				x = row.x,
-				y = row.y,
-			}
+			local is_alloc = (row.allocated or (nd and nd.alloc) or granted[row.id]) and true or false
+			if is_alloc or not nd or U.is_node_unlocked(spec, nd) then
+				report[#report + 1] = {
+					id = row.id,
+					name = row.name,
+					nameZh = tr_zh(row.name),
+					type = row.type,
+					allocated = row.allocated and true or false,
+					allocMode = (nd and nd.allocMode) or 0,
+					isAttribute = (nd and nd.isAttribute) and true or false,
+					power = row.power or 0,
+					powerStr = row.powerStr,
+					pathPower = row.pathPower or 0,
+					pathPowerStr = row.pathPowerStr,
+					pathDist = row.pathDist,
+					sd = row.sd,
+					x = row.x,
+					y = row.y,
+				}
+			end
 		end
 	end
 	local elapsed_ms = now_ms() - t0
@@ -476,6 +499,7 @@ local function handle_node_power(params)
 	if has_subset then
 		out.filteredNodeIds = requested_ids
 		if #missing_ids > 0 then out.missingNodeIds = missing_ids end
+		if locked_ids and #locked_ids > 0 then out.lockedNodeIds = locked_ids end
 	end
 	return out
 end

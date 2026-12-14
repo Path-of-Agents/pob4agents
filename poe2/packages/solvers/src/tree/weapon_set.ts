@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { collectLockedNodeIds } from "@pob4agents/core";
 import {
   auditResistances,
   effectiveAttrDeficits,
@@ -91,6 +92,10 @@ function shortestPathToPool(
 export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPlanResult {
   const maxPts = Math.max(0, Math.floor(input.maxWeaponSetPoints ?? MAX_WEAPON_SET_POINTS));
   const sharedSet = new Set<number>(input.sharedNodeIds);
+  const lockedSet =
+    input.unlockContext !== undefined
+      ? collectLockedNodeIds(input.graph.nodes.values(), input.unlockContext)
+      : new Set<number>();
   const ws1Set = new Set<number>();
   const ws2Set = new Set<number>();
   const rejectedNodeIds: number[] = [];
@@ -119,17 +124,20 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
       if (sharedSet.has(cand.nodeId) || ownSet.has(cand.nodeId)) {
         continue;
       }
-      if (!isWeaponSetEligibleNode(input.graph, cand.nodeId)) {
+      if (!isWeaponSetEligibleNode(input.graph, cand.nodeId) || lockedSet.has(cand.nodeId)) {
         if (!rejectedNodeIds.includes(cand.nodeId)) {
           rejectedNodeIds.push(cand.nodeId);
         }
         warnings.push(
-          `Node ${cand.nodeId} cannot be assigned to WS${preferredSet} (start/ascendancy/jewel/keystone restricted).`,
+          lockedSet.has(cand.nodeId)
+            ? `Node ${cand.nodeId} cannot be assigned to WS${preferredSet} (unlockConstraint not satisfied).`
+            : `Node ${cand.nodeId} cannot be assigned to WS${preferredSet} (start/ascendancy/jewel/keystone restricted).`,
         );
         continue;
       }
       const pool = new Set<number>([...sharedSet, ...ownSet]);
-      const path = shortestPathToPool(input.graph, pool, cand.nodeId, otherSet);
+      const blocked = lockedSet.size > 0 ? new Set<number>([...otherSet, ...lockedSet]) : otherSet;
+      const path = shortestPathToPool(input.graph, pool, cand.nodeId, blocked);
       if (path === null) {
         if (!rejectedNodeIds.includes(cand.nodeId)) {
           rejectedNodeIds.push(cand.nodeId);

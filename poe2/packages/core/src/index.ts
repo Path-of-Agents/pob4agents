@@ -230,5 +230,17 @@ export type {
   BridgeResponse,
   BridgeTransport,
 } from "./transport.js";
+export {
+  buildUnlockContextFromInfo,
+  collectLockedNodeIds,
+  evaluateNodeUnlockConstraint,
+  formatNodeUnlockConstraintError,
+  isNodeUnlocked,
+  type NodeUnlockConstraint,
+  type NodeUnlockContext,
+  normalizeAscendancyIdentity,
+  parseNodeUnlockConstraint,
+  parseVariantOverridesFromTreeState,
+} from "./tree_unlock.js";
 export { deflateRaw } from "./zlib/deflate.js";
 export { computeCrc32, inflateGzip } from "./zlib/inflate.js";

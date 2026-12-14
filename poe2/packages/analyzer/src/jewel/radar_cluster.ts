@@ -174,6 +174,7 @@ export function computeOverlapHotspots(
   allocatedIds: ReadonlySet<number>,
   radiusTier: string,
   maxHotspots = DEFAULT_MAX_OVERLAP_HOTSPOTS,
+  lockedNodeIds?: ReadonlySet<number>,
 ): JewelOverlapHotspot[] {
   const limit = Number.isFinite(maxHotspots)
     ? Math.max(0, Math.trunc(maxHotspots))
@@ -186,7 +187,14 @@ export function computeOverlapHotspots(
   const nodeById = new Map<number, TopologyNode>();
 
   for (const sock of topology.jewelSockets) {
-    const inRad = findNodesInRadius(topology, sock.x, sock.y, radSpec.outer, radSpec.inner);
+    const inRad = findNodesInRadius(
+      topology,
+      sock.x,
+      sock.y,
+      radSpec.outer,
+      radSpec.inner,
+      lockedNodeIds,
+    );
     for (const nd of inRad) {
       if (
         nd.isJewelSocket ||
@@ -286,13 +294,14 @@ export function prefilterGlobalAndKeystoneJewels(
   families: ReadonlySet<SpecialJewelFamily>,
   mainSkillName: string,
   drafts: Stage1Draft[],
+  lockedNodeIds?: ReadonlySet<number>,
 ): void {
   const firstSocketId = topology.jewelSockets[0]?.nodeId ?? null;
 
   if (families.has("From Nothing")) {
     const ksRadius = resolveJewelRadius(topology, "small").outer;
     for (const ks of topology.keystones) {
-      const near = findNodesInRadius(topology, ks.x, ks.y, ksRadius, 0);
+      const near = findNodesInRadius(topology, ks.x, ks.y, ksRadius, 0, lockedNodeIds);
       const unallocNotables = near.filter((n) => n.isNotable && !allocatedIds.has(n.nodeId));
       if (unallocNotables.length === 0) continue;
       const ksHash = ks.hash ?? String(ks.nodeId);
@@ -334,7 +343,12 @@ export function prefilterGlobalAndKeystoneJewels(
   if (families.has("Megalomaniac")) {
     const unallocNotables: TopologyNode[] = [];
     for (const node of topology.nodes.values()) {
-      if (node.isNotable && !node.isAscendancy && !allocatedIds.has(node.nodeId)) {
+      if (
+        node.isNotable &&
+        !node.isAscendancy &&
+        !allocatedIds.has(node.nodeId) &&
+        !lockedNodeIds?.has(node.nodeId)
+      ) {
         unallocNotables.push(node);
       }
     }

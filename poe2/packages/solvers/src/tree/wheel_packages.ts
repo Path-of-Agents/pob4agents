@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue } from "@pob4agents/core";
+import { collectLockedNodeIds, type NodeUnlockContext, ownValue } from "@pob4agents/core";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import { bfsDistancesFromSources, reconstructPath } from "./steiner.js";
 import type { TreeGraph, TreeNode } from "./types.js";
@@ -225,6 +225,7 @@ export interface BuildMinimalWheelPackagesOptions {
   readonly allocatedIds: readonly number[];
   readonly maxPoints?: number | undefined;
   readonly includePairPackages?: boolean | undefined;
+  readonly unlockContext?: NodeUnlockContext | undefined;
 }
 
 /**
@@ -237,11 +238,15 @@ export function buildMinimalWheelPackages(
 ): readonly WheelPackageCandidate[] {
   const maxPts = Math.max(1, Math.trunc(opts.maxPoints ?? 12));
   const allocSet = new Set<number>(opts.allocatedIds);
-  const { dist, parent } = bfsDistancesFromSources(opts.graph, allocSet);
+  const lockedSet =
+    opts.unlockContext !== undefined
+      ? collectLockedNodeIds(opts.graph.nodes.values(), opts.unlockContext)
+      : new Set<number>();
+  const { dist, parent } = bfsDistancesFromSources(opts.graph, allocSet, lockedSet);
 
   const byGroup = new Map<number, TreeNode[]>();
   for (const nd of opts.graph.nodes.values()) {
-    if (allocSet.has(nd.id) || nd.kind !== "notable" || nd.isAscendancy) {
+    if (allocSet.has(nd.id) || lockedSet.has(nd.id) || nd.kind !== "notable" || nd.isAscendancy) {
       continue;
     }
     const d = dist.get(nd.id);

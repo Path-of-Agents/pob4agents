@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { extractLuaTableBody, forEachLuaIdBlock, luaTopLevelFields } from "@pob4agents/core";
+import {
+  extractLuaTableBody,
+  forEachLuaIdBlock,
+  luaTopLevelFields,
+  type NodeUnlockConstraint,
+  parseLuaIntTable,
+} from "@pob4agents/core";
 
 /** `name = value` or `["name"] = value` at the top level of a node block. */
 function luaField(name: string, value: string): RegExp {
@@ -13,6 +19,9 @@ const TRUE = "true\\b";
 const RE_NAME = luaField("name", STR);
 const RE_STRING_ID = luaField("stringId", STR);
 const RE_ASC_NAME = luaField("ascendancyName", STR);
+const RE_UNLOCK_ASC = luaField("ascendancy", STR);
+const RE_VR_NODE_ID = luaField("nodeId", NUM);
+const RE_VR_EFFECT_ID = luaField("effectId", NUM);
 const RE_X = luaField("x", NUM);
 const RE_Y = luaField("y", NUM);
 const RE_GROUP = luaField("group", NUM);
@@ -61,6 +70,8 @@ export interface TreeLuaNode {
   readonly connections: readonly number[];
   /** Quoted stat lines from `stats`, in file order. */
   readonly stats: readonly string[];
+  /** Optional PoE2 1.0 conditional unlock constraint (`unlockConstraint`). */
+  readonly unlockConstraint?: NodeUnlockConstraint | undefined;
 }
 
 function readNumber(re: RegExp, block: string): number | null {
@@ -88,6 +99,52 @@ function readConnections(entry: string): number[] {
   return ids;
 }
 
+function readPositiveIntField(re: RegExp, block: string): number | undefined {
+  const n = readNumber(re, block);
+  return n !== null && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
+  const body = extractLuaTableBody(entry, "unlockConstraint");
+  let ascendancy: string | undefined;
+  const nodes: number[] = [];
+  if (body !== null) {
+    const top = luaTopLevelFields(body);
+    const rawAsc = RE_UNLOCK_ASC.exec(top)?.[1]?.trim() ?? "";
+    ascendancy = rawAsc.length > 0 && rawAsc.toLowerCase() !== "none" ? rawAsc : undefined;
+    const nodesBody = extractLuaTableBody(body, "nodes");
+    const seen = new Set<number>();
+    if (nodesBody !== null) {
+      const parsed = parseLuaIntTable(nodesBody);
+      for (const luaIdx of [...parsed.keys()].sort((a, b) => a - b)) {
+        const nid = parsed.get(luaIdx);
+        if (nid !== undefined && Number.isInteger(nid) && nid > 0 && !seen.has(nid)) {
+          seen.add(nid);
+          nodes.push(nid);
+        }
+      }
+    }
+  }
+  const vrBody = extractLuaTableBody(entry, "variantRequirement");
+  let variantRequirement: NodeUnlockConstraint["variantRequirement"];
+  if (vrBody !== null) {
+    const vrTop = luaTopLevelFields(vrBody);
+    const nodeId = readPositiveIntField(RE_VR_NODE_ID, vrTop);
+    if (nodeId !== undefined) {
+      const effectId = readPositiveIntField(RE_VR_EFFECT_ID, vrTop);
+      variantRequirement = effectId !== undefined ? { nodeId, effectId } : { nodeId };
+    }
+  }
+  if (ascendancy === undefined && nodes.length === 0 && variantRequirement === undefined) {
+    return undefined;
+  }
+  return {
+    ...(ascendancy !== undefined ? { ascendancy } : {}),
+    nodes,
+    ...(variantRequirement !== undefined ? { variantRequirement } : {}),
+  };
+}
+
 /** Every node of a `tree.lua` text, in file order; empty when it has no `nodes` table. */
 export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
   const nodesBody = extractLuaTableBody(treeLuaText, "nodes", { topLevelReturn: true });
@@ -96,6 +153,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
   forEachLuaIdBlock(nodesBody, (id, entry) => {
     const block = luaTopLevelFields(entry);
     const classesStartBody = extractLuaTableBody(entry, "classesStart");
+    const unlockConstraint = readUnlockConstraint(entry);
     nodes.push({
       id,
       name: RE_NAME.exec(block)?.[1]?.trim() ?? "",
@@ -118,6 +176,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
       y: readNumber(RE_Y, block),
       connections: readConnections(entry),
       stats: readQuoted(extractLuaTableBody(entry, "stats")),
+      ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
     });
   });
   return nodes;

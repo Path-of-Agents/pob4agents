@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import {
+  isNodeUnlocked,
+  type NodeUnlockConstraint,
+  type NodeUnlockContext,
+} from "@pob4agents/core";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import type { RuneInstillCatalog } from "./catalog.js";
 import { type PriceLookup, priceInstillRecipe, resolveRunePriceEx } from "./pricing.js";
@@ -380,16 +385,25 @@ export interface RankInstillationsOptions {
   readonly maxBudgetEx?: number | undefined;
   readonly limit?: number | undefined;
   readonly excludeNodeIds?: ReadonlySet<number> | undefined;
+  readonly unlockConstraints?: ReadonlyMap<number, NodeUnlockConstraint> | undefined;
+  readonly unlockContext?: NodeUnlockContext | undefined;
   readonly priceBook?: PriceLookup | undefined;
 }
+
+const EMPTY_UNLOCK_CONTEXT: NodeUnlockContext = { allocatedNodeIds: new Set<number>() };
 
 export function rankInstillationsOffline(opts: RankInstillationsOptions): ParetoRankingReport {
   const metric = opts.metric ?? "CombinedDPS";
   const candidates: RankedCandidate[] = [];
   const warnings: string[] = [];
+  const unlockCtx = opts.unlockContext ?? EMPTY_UNLOCK_CONTEXT;
 
   for (const inst of opts.catalog.instills) {
     if (opts.excludeNodeIds?.has(inst.nodeId)) {
+      continue;
+    }
+    const constraint = opts.unlockConstraints?.get(inst.nodeId);
+    if (constraint !== undefined && !isNodeUnlocked(constraint, unlockCtx)) {
       continue;
     }
     const priced = priceInstillRecipe(inst, opts.catalog, opts.priceBook);

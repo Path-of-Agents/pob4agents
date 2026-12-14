@@ -3,6 +3,7 @@
 -- Returns deterministic array of passive nodes aligned with `analyzer/src/jewel/topology.ts`,
 -- avoiding on-disk `tree.lua` regex reparsing while remaining 100% dynamic across tree versions.
 local H = require("pob_host")
+local U = require("tree_unlock_constraint")
 local M = {}
 
 local topology_cache = {}
@@ -263,6 +264,13 @@ local function build_topology_payload(tree, tree_ver, is_active_tree)
 		local name_zh = tr_zh(name)
 		if name_zh ~= nil then
 			entry.nameZh = name_zh
+		end
+		if is_asc then
+			entry.ascendancyName = node.ascendancyName
+		end
+		local unlock_constraint = U.serialize_unlock_constraint(node)
+		if unlock_constraint ~= nil then
+			entry.unlockConstraint = unlock_constraint
 		end
 		if type(node.hash) == "string" and node.hash ~= "" then
 			entry.hash = node.hash

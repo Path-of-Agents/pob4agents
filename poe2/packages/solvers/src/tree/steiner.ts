@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { collectLockedNodeIds, type NodeUnlockContext } from "@pob4agents/core";
 import type { SteinerPathResult, TreeGraph } from "./types.js";
 
 const EXACT_MAX_TERMINALS = 10;
@@ -163,6 +164,7 @@ export function contractGraphForSteiner(
   allocSet: ReadonlySet<number>,
   terminals: readonly number[],
   preservedNodeIds: ReadonlySet<number> = new Set(),
+  blockedNodeIds: ReadonlySet<number> = new Set(),
 ): ContractedGraph {
   const ALLOC_SUPER = -1;
   const terminalSet = new Set<number>(terminals);
@@ -176,7 +178,7 @@ export function contractGraphForSteiner(
 
   const unallocIds: number[] = [];
   for (const id of [...graph.nodes.keys()].sort((a, b) => a - b)) {
-    if (!allocSet.has(id)) {
+    if (!allocSet.has(id) && !blockedNodeIds.has(id)) {
       unallocIds.push(id);
       edges.set(id, new Map());
     }
@@ -188,7 +190,7 @@ export function contractGraphForSteiner(
       continue;
     }
     for (const nb of nd.neighbors) {
-      if (!graph.nodes.has(nb) || nb === id) {
+      if (!graph.nodes.has(nb) || nb === id || blockedNodeIds.has(nb)) {
         continue;
       }
       const target = allocSet.has(nb) ? ALLOC_SUPER : nb;
@@ -471,23 +473,28 @@ export function steinerShortestPath(
   allocatedIds: readonly number[],
   targetNodeIds: readonly number[],
   preservedNodeIds?: ReadonlySet<number>,
+  unlockContext?: NodeUnlockContext,
 ): SteinerPathResult {
   const allocSet = new Set<number>(allocatedIds);
+  const lockedSet =
+    unlockContext !== undefined
+      ? collectLockedNodeIds(graph.nodes.values(), unlockContext)
+      : new Set<number>();
   const uniqueTargets = [...new Set(targetNodeIds)].sort((a, b) => a - b);
   const unallocatedTargets = uniqueTargets.filter((t) => !allocSet.has(t));
 
-  const { dist } = bfsDistancesFromSources(graph, allocSet);
+  const { dist } = bfsDistancesFromSources(graph, allocSet, lockedSet);
   const connectedTargets: number[] = [];
   const unreachableTargets: number[] = [];
   for (const t of uniqueTargets) {
-    if (allocSet.has(t) || dist.has(t)) {
+    if (allocSet.has(t) || (!lockedSet.has(t) && dist.has(t))) {
       connectedTargets.push(t);
     } else {
       unreachableTargets.push(t);
     }
   }
 
-  const activeTargets = unallocatedTargets.filter((t) => dist.has(t));
+  const activeTargets = unallocatedTargets.filter((t) => !lockedSet.has(t) && dist.has(t));
   if (activeTargets.length === 0) {
     return {
       ok: true,
@@ -501,7 +508,13 @@ export function steinerShortestPath(
   }
 
   if (activeTargets.length <= EXACT_MAX_TERMINALS) {
-    const contracted = contractGraphForSteiner(graph, allocSet, activeTargets, preservedNodeIds);
+    const contracted = contractGraphForSteiner(
+      graph,
+      allocSet,
+      activeTargets,
+      preservedNodeIds,
+      lockedSet,
+    );
     if (contracted.nodeIds.length <= EXACT_MAX_CONTRACTED_NODES) {
       const added = solveSteinerExactContracted(contracted, activeTargets);
       return {
@@ -522,7 +535,7 @@ export function steinerShortestPath(
   const remaining = new Set<number>(activeTargets);
 
   while (remaining.size > 0) {
-    const bfs = bfsDistancesFromSources(graph, grown);
+    const bfs = bfsDistancesFromSources(graph, grown, lockedSet);
     let bestTarget: number | null = null;
     let bestDist = Number.POSITIVE_INFINITY;
     for (const t of [...remaining].sort((a, b) => a - b)) {

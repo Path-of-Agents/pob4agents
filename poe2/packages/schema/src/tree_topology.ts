@@ -22,6 +22,32 @@ export const JewelRadiusTierSchema = z
   })
   .strict();
 
+export interface TreeTopologyVariantRequirement {
+  readonly nodeId: number;
+  readonly effectId?: number;
+}
+
+export const TreeTopologyVariantRequirementSchema = z
+  .object({
+    nodeId: z.number().int().positive(),
+    effectId: z.number().int().positive().exactOptional(),
+  })
+  .strict();
+
+export interface TreeTopologyUnlockConstraint {
+  readonly ascendancy?: string;
+  readonly nodes: readonly number[];
+  readonly variantRequirement?: TreeTopologyVariantRequirement;
+}
+
+export const TreeTopologyUnlockConstraintSchema = z
+  .object({
+    ascendancy: z.string().min(1).exactOptional(),
+    nodes: z.array(z.number().int().positive()).readonly(),
+    variantRequirement: TreeTopologyVariantRequirementSchema.exactOptional(),
+  })
+  .strict();
+
 export interface TreeTopologyNode {
   readonly id: number;
   readonly name: string;
@@ -35,6 +61,8 @@ export interface TreeTopologyNode {
   readonly isClassStart: boolean;
   readonly isAscendancyStart: boolean;
   readonly isAscendancy: boolean;
+  readonly ascendancyName?: string;
+  readonly unlockConstraint?: TreeTopologyUnlockConstraint;
   readonly group: number;
   readonly hash?: string;
   readonly stats: readonly string[];
@@ -55,6 +83,8 @@ export const TreeTopologyNodeSchema = z
     isClassStart: z.boolean(),
     isAscendancyStart: z.boolean(),
     isAscendancy: z.boolean(),
+    ascendancyName: z.string().min(1).exactOptional(),
+    unlockConstraint: TreeTopologyUnlockConstraintSchema.exactOptional(),
     group: z.number().int(),
     hash: z.string().min(1).exactOptional(),
     stats: z.array(z.string()).readonly(),

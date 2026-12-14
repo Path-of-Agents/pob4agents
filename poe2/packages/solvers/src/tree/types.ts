@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import type { NodeUnlockConstraint, NodeUnlockContext } from "@pob4agents/core";
 import type { ResistancePolicy, StatSnapshot } from "../rebalance/types.js";
 
 export const DEFAULT_PRUNE_MAX_CLUSTER_SIZE = 14;
@@ -30,6 +31,7 @@ export interface TreeNode {
   readonly stats: readonly string[];
   readonly neighbors: readonly number[];
   readonly disallowWeaponSet?: boolean | undefined;
+  readonly unlockConstraint?: NodeUnlockConstraint | undefined;
 }
 
 export interface TreeGraph {
@@ -155,6 +157,7 @@ export interface WeaponSetPlanInput {
   readonly candidates: readonly WeaponSetCandidateNode[];
   readonly characterLevel: number;
   readonly maxWeaponSetPoints?: number | undefined;
+  readonly unlockContext?: NodeUnlockContext | undefined;
 }
 
 export interface WeaponSetPlanResult {

@@ -29,6 +29,7 @@ import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../i
 import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
 import { resolveTreeHealthHints } from "../tree/health_hints.js";
+import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
 import {
   attachVersionStamp,
   inferPatchFromTreeVersion,
@@ -528,8 +529,14 @@ export async function diagnoseBuild(
       };
       const npRaw = await worker.call("node_power", npParams, 45_000);
       const sortBy = options.nodePowerSortBy ?? "pathPower";
+      const lockedNodeIds = await resolveLockedNodeIdsForWorker(worker, {
+        ascendancyName: summary.build.ascendClassName,
+        treeVersion: audit.versionStamp.treeVersion,
+        engineDir: options.engineDir ?? worker.engineDir,
+        graphOverride: options.treeGraphOverride,
+      });
       const unallocRows = readRecordArray(npRaw, "report").filter(
-        (r) => !readBooleanOr(r, "allocated", false),
+        (r) => !readBooleanOr(r, "allocated", false) && !lockedNodeIds.has(readInteger(r, "id", 0)),
       );
       const sortedRows = [...unallocRows].sort((a, b) => {
         const scoreA =

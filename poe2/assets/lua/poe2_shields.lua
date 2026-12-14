@@ -23,6 +23,7 @@ local TO = load_sibling("poe2_tree_1_0_overlay_shield")
 local WP = load_sibling("poe2_ward_probe")
 local CE = load_sibling("poe2_corpse_explosion_shield")
 local SP = load_sibling("poe2_split_personality_shield")
+local UC = load_sibling("tree_unlock_constraint")
 local M = {}
 
 local state = {
@@ -512,6 +513,9 @@ local DIAG_METHODS = {
 function M.attach_diagnostics(method, result)
 	if type(result) ~= "table" then return result end
 	split_personality.attach_diagnostics(method, result)
+	if type(UC) == "table" and type(UC.attach_tree_state_variants) == "function" then
+		UC.attach_tree_state_variants(H, method, result)
+	end
 	if DIAG_METHODS[method] then
 		if #state.droppedItems > 0 then result.droppedItems = state.droppedItems end
 		if state.mainOutputShield.triggered then result.mainOutputShield = M.get_diagnostics().mainOutputShield end
