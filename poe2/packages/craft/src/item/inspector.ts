@@ -337,6 +337,73 @@ export interface InspectItemOptions {
   readonly socketBoundRuneNames?: ReadonlySet<string>;
 }
 
+function appendItemLegalityChecks(params: {
+  readonly rarity: ItemRarity;
+  readonly baseName: string;
+  readonly prefixes: readonly InspectedMod[];
+  readonly suffixes: readonly InspectedMod[];
+  readonly maxP: number;
+  readonly maxS: number;
+  readonly craftedCount: number;
+  readonly desecratedCount: number;
+  readonly fracCraftLocked: boolean;
+  readonly legalityIssues: string[];
+  readonly warnings: string[];
+  readonly structuredWarnings: CraftStructuredWarning[];
+}): void {
+  const {
+    rarity,
+    baseName,
+    prefixes,
+    suffixes,
+    maxP,
+    maxS,
+    craftedCount,
+    desecratedCount,
+    fracCraftLocked,
+    legalityIssues,
+    warnings,
+    structuredWarnings,
+  } = params;
+  if ((rarity === "MAGIC" || rarity === "RARE") && prefixes.length === 0 && suffixes.length === 0) {
+    const msg = `[no-affix-lines] ${rarity} item has header lines (\`${baseName}\`) but zero prefix/suffix affix lines; paste full Ctrl+C item text including explicit modifiers.`;
+    warnings.push(msg);
+    structuredWarnings.push({ code: "NO_AFFIX_LINES", severity: "warning", message: msg });
+  }
+  if (rarity !== "UNIQUE" && craftedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted) {
+    const msg = `[0.5.0+ 非法遗产/违例] 检测到 ${craftedCount} 条 Crafted 保底词缀（精华/合金/涂灌共享上限，0.5.0+ 单件最多 ${CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted} 条）。`;
+    legalityIssues.push(msg);
+    structuredWarnings.push({ code: "CRAFTED_SLOT_OVERFLOW", severity: "error", message: msg });
+  }
+  // PoE2 Abyssal Uniques (e.g. Heart of the Well, Grip of Kulemak, The Unborn Lich) intrinsically
+  // roll multiple {desecrated} modifiers; the 1-mod Desecrated cap applies only to craftable items.
+  if (
+    rarity !== "UNIQUE" &&
+    desecratedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated
+  ) {
+    const msg = `[PoE2 违例] 检测到 ${desecratedCount} 条 Desecrated 渎灵/亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
+    legalityIssues.push(msg);
+    structuredWarnings.push({ code: "DESECRATED_SLOT_OVERFLOW", severity: "error", message: msg });
+  }
+  const resolvedP = prefixes.filter((m) => m.resolved).length;
+  const resolvedS = suffixes.filter((m) => m.resolved).length;
+  if (rarity !== "UNIQUE" && (resolvedP > maxP || resolvedS > maxS)) {
+    const msg = `词缀数量超槽位上限: 已解析前缀 ${resolvedP}/${maxP}，已解析后缀 ${resolvedS}/${maxS}。`;
+    legalityIssues.push(msg);
+    structuredWarnings.push({ code: "AFFIX_SLOT_OVERFLOW", severity: "error", message: msg });
+  }
+  if (fracCraftLocked) {
+    const msg =
+      "注意: 破裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
+    warnings.push(msg);
+    structuredWarnings.push({
+      code: "FRACTURED_CRAFTED_LOCKED",
+      severity: "warning",
+      message: msg,
+    });
+  }
+}
+
 export function inspectItemText(
   rawText: string,
   engine: ModPoolEngine,
@@ -430,42 +497,20 @@ export function inspectItemText(
     fracturableCount >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
   const fracCraftLocked = hasFracturedCraftedMod(state);
 
-  if (
-    (doc.rarity === "MAGIC" || doc.rarity === "RARE") &&
-    prefixes.length === 0 &&
-    suffixes.length === 0
-  ) {
-    const msg = `[no-affix-lines] ${doc.rarity} item has header lines (\`${base.name}\`) but zero prefix/suffix affix lines; paste full Ctrl+C item text including explicit modifiers.`;
-    warnings.push(msg);
-    structuredWarnings.push({ code: "NO_AFFIX_LINES", severity: "warning", message: msg });
-  }
-  if (craftedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted) {
-    const msg = `[0.5.0+ 非法遗产/违例] 检测到 ${craftedCount} 条 Crafted 保底词缀（精华/合金/涂灌共享上限，0.5.0+ 单件最多 ${CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted} 条）。`;
-    legalityIssues.push(msg);
-    structuredWarnings.push({ code: "CRAFTED_SLOT_OVERFLOW", severity: "error", message: msg });
-  }
-  if (desecratedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated) {
-    const msg = `[PoE2 违例] 检测到 ${desecratedCount} 条 Desecrated 渎灵/亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
-    legalityIssues.push(msg);
-    structuredWarnings.push({ code: "DESECRATED_SLOT_OVERFLOW", severity: "error", message: msg });
-  }
-  const resolvedP = prefixes.filter((m) => m.resolved).length;
-  const resolvedS = suffixes.filter((m) => m.resolved).length;
-  if (resolvedP > maxP || resolvedS > maxS) {
-    const msg = `词缀数量超槽位上限: 已解析前缀 ${resolvedP}/${maxP}，已解析后缀 ${resolvedS}/${maxS}。`;
-    legalityIssues.push(msg);
-    structuredWarnings.push({ code: "AFFIX_SLOT_OVERFLOW", severity: "error", message: msg });
-  }
-  if (fracCraftLocked) {
-    const msg =
-      "注意: 破裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
-    warnings.push(msg);
-    structuredWarnings.push({
-      code: "FRACTURED_CRAFTED_LOCKED",
-      severity: "warning",
-      message: msg,
-    });
-  }
+  appendItemLegalityChecks({
+    rarity: doc.rarity,
+    baseName: base.name,
+    prefixes,
+    suffixes,
+    maxP,
+    maxS,
+    craftedCount,
+    desecratedCount,
+    fracCraftLocked,
+    legalityIssues,
+    warnings,
+    structuredWarnings,
+  });
   const runeState = extractItemRuneSockets(rawText, options?.socketBoundRuneNames);
   appendRuneAndCorruptionWarnings(
     runeState,

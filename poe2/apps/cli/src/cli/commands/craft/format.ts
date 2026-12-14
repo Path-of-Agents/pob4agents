@@ -62,10 +62,16 @@ export function serializeInspectionReport(rep: ItemInspectionReport): Record<str
 }
 
 export function formatInspectMarkdown(rep: ItemInspectionReport): string {
+  const desecratedDisplay =
+    rep.rarity === "UNIQUE"
+      ? rep.desecratedModCount > 0
+        ? `${rep.desecratedModCount} (unique intrinsic)`
+        : "0"
+      : `${rep.desecratedModCount}/1`;
   const lines: string[] = [
     `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${rep.baseType}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
     `- Rarity: ${rep.rarity} | Open slots: ${rep.openPrefixes}P / ${rep.openSuffixes}S | Legal(0.5.5+): ${rep.isLegal055}`,
-    `- Crafted: ${rep.craftedModCount}/1 | Desecrated: ${rep.desecratedModCount}/1 | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
+    `- Crafted: ${rep.craftedModCount}/1 | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
   ];
   if (rep.existingRunes.length > 0) {
     const boundSet = new Set(rep.socketBoundRunes.map((r) => r.toLowerCase()));
