@@ -249,6 +249,7 @@ export {
   type V1ComparisonSnapshot,
 } from "./craft_v2_orchestrator.js";
 export {
+  collectLockedTopologyNodeIds,
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
   findNodesInRadius,

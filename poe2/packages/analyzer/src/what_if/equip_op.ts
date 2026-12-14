@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { AppError, checkInputItemRaw, EXIT_CODES, readStringOr } from "@pob4agents/core";
+import type { SnapshotWorker } from "@pob4agents/lua-bridge";
+import type { WhatIfOpResult } from "@pob4agents/schema";
+import { readInteger, readRecord, readRecordArray } from "../worker_adapter.js";
+import {
+  fetchEquippedSlotRaw,
+  normalizeCanonicalBuildRaw,
+  normalizeItemTextForCompare,
+  slotEquippedId,
+} from "./helpers.js";
+
+export interface InternalOpOutcome {
+  readonly op: WhatIfOpResult;
+  readonly changed: boolean;
+  readonly noOpReason?: string | undefined;
+}
+
+export async function applyEquipItemOp(
+  worker: SnapshotWorker,
+  rawInput: string,
+  slot: string | undefined,
+): Promise<InternalOpOutcome> {
+  const rawItem = rawInput.trim();
+  checkInputItemRaw(rawItem);
+
+  let listingBefore: Record<string, unknown> | undefined;
+  try {
+    listingBefore = await worker.call("list_items", {});
+  } catch {
+    listingBefore = undefined;
+  }
+
+  let prevEquipped: { readonly selId: number; readonly raw: string } | undefined;
+  if (slot !== undefined && listingBefore !== undefined) {
+    prevEquipped = await fetchEquippedSlotRaw(worker, slot, listingBefore);
+    if (
+      prevEquipped.selId > 0 &&
+      prevEquipped.raw.length > 0 &&
+      normalizeItemTextForCompare(prevEquipped.raw) === normalizeItemTextForCompare(rawItem)
+    ) {
+      return {
+        changed: false,
+        noOpReason: `Slot '${slot}' already has an identical item equipped (itemId=${prevEquipped.selId}; POE2-NO-OP).`,
+        op: {
+          op: "equip_item",
+          applied: false,
+          noOp: true,
+          detail: `slot=${slot} already has identical item equipped (itemId=${prevEquipped.selId})`,
+        },
+      };
+    }
+  }
+
+  const addRes = await worker.call("add_item", {
+    raw: rawItem,
+    ...(slot !== undefined ? { slotName: slot } : {}),
+  });
+  if (addRes.noOp === true || addRes.changed === false) {
+    return {
+      changed: false,
+      noOpReason: `equip_item in slot '${slot ?? "auto"}' reported no-op (POE2-NO-OP).`,
+      op: { op: "equip_item", applied: false, noOp: true, detail: `slot=${slot ?? "auto"} no-op` },
+    };
+  }
+
+  const itemObj = readRecord(addRes, "item");
+  const itemId = readInteger(itemObj, "id", 0) || readInteger(addRes, "id", 0);
+  if (itemId <= 0) {
+    throw new AppError(
+      "POE2-BRIDGE-ERROR",
+      "BridgeError",
+      "Failed to add item for what-if: bridge did not return an item ID.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (slot !== undefined) {
+    const slots = readRecordArray(addRes, "slots");
+    if (slots.length > 0 && slotEquippedId(slots, slot) !== itemId) {
+      await worker.call("equip_item", { id: itemId, slotName: slot });
+    }
+  }
+
+  const usedIn = readRecord(itemObj, "usedIn");
+  const effSlot =
+    slot ?? (readStringOr(usedIn, "slot") || readStringOr(itemObj, "primarySlot") || undefined);
+  if (effSlot !== undefined) {
+    const prev =
+      prevEquipped ??
+      (listingBefore !== undefined
+        ? await fetchEquippedSlotRaw(worker, effSlot, listingBefore)
+        : undefined);
+    if (prev !== undefined && prev.selId > 0 && prev.raw.length > 0) {
+      let newRaw = readStringOr(itemObj, "raw");
+      if (newRaw.length === 0) {
+        try {
+          newRaw = readStringOr(await worker.call("item_raw", { id: itemId }), "raw");
+        } catch {
+          newRaw = "";
+        }
+      }
+      if (
+        newRaw.length > 0 &&
+        normalizeCanonicalBuildRaw(prev.raw) === normalizeCanonicalBuildRaw(newRaw)
+      ) {
+        return {
+          changed: false,
+          noOpReason: `Slot '${effSlot}' already has an identical item equipped (itemId=${prev.selId}; POE2-NO-OP).`,
+          op: {
+            op: "equip_item",
+            applied: false,
+            noOp: true,
+            detail: `slot=${effSlot} canonical item unchanged (itemId=${prev.selId})`,
+          },
+        };
+      }
+    }
+  }
+
+  return {
+    changed: true,
+    op: {
+      op: "equip_item",
+      applied: true,
+      noOp: false,
+      detail: `slot=${effSlot ?? "auto"} itemId=${itemId}`,
+    },
+  };
+}

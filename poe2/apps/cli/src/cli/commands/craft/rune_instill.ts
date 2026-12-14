@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import fs from "node:fs";
 import {
   AppError,
   EXIT_CODES,
   echoArg,
   foldHan,
   GAME_ID,
+  type NodeUnlockConstraint,
   normalizePoe2EquipmentSlot,
   ownValue,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import { findTreeLua, readTreeLuaNodes } from "@pob4agents/lua-bridge";
 import {
   lookupInstillByRecipe,
   lookupRune,
@@ -395,6 +398,29 @@ function handleInstillBridge(ctx: CliCommandContext, args: readonly string[]): n
   return emitCommandOutput(ctx, payload, md);
 }
 
+function loadOfflineUnlockConstraints(ctx: CliCommandContext): Map<number, NodeUnlockConstraint> {
+  const out = new Map<number, NodeUnlockConstraint>();
+  try {
+    const found = findTreeLua(ctx.env.POB2_ENGINE_DIR ?? "", undefined, {
+      allowOverlay: true,
+      assetsDir: ctx.options.assetsDir,
+      runtimeDir: ctx.options.runtimeDir,
+      env: ctx.env,
+    });
+    if (found === null) {
+      return out;
+    }
+    for (const nd of readTreeLuaNodes(fs.readFileSync(found.filePath, "utf8"))) {
+      if (nd.unlockConstraint !== undefined) {
+        out.set(nd.id, nd.unlockConstraint);
+      }
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
 async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
@@ -449,11 +475,13 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
       cwd: ctx.cwd,
       env: ctx.env,
     });
+    const unlockConstraints = loadOfflineUnlockConstraints(ctx);
     const report = rankInstillationsOffline({
       catalog,
       metric,
       maxBudgetEx,
       limit,
+      ...(unlockConstraints.size > 0 ? { unlockConstraints } : {}),
     });
     const gateWarn = await fetchLiveSlotRedTextGateWarning(ctx, target);
     const offlineWarnings =

@@ -6,6 +6,7 @@
 
 local calcs = require("Modules.Calcs")
 local H = require("pob_host")
+local U = require("tree_unlock_constraint")
 local json_obj, now_ms, get_build = H.json_obj, H.now_ms, H.get_build
 
 local M = {}
@@ -207,6 +208,16 @@ local function resolve_candidate_override(spec, mode, node_ids, extra_mod_lines,
 	local count = 0
 	local unparsed_extra = {}
 	local seen_ids = {}
+	local batch_add_set = nil
+	if mode == "add" then
+		batch_add_set = {}
+		for _, raw_id in ipairs(node_ids) do
+			local nid = tonumber(raw_id)
+			if nid and spec.nodes and spec.nodes[nid] then
+				batch_add_set[nid] = true
+			end
+		end
+	end
 
 	for _, raw_id in ipairs(node_ids) do
 		local nid = tonumber(raw_id)
@@ -225,6 +236,12 @@ local function resolve_candidate_override(spec, mode, node_ids, extra_mod_lines,
 				end
 			else
 				local cur_alloc = spec.allocNodes and spec.allocNodes[nid]
+				if not cur_alloc then
+					local unlocked, lock_info = U.is_node_unlocked(spec, nd, batch_add_set)
+					if not unlocked then
+						return nil, U.format_lock_reason(spec, nd, lock_info), count, unparsed_extra
+					end
+				end
 				local target_mode = alloc_mode ~= nil and alloc_mode or (nd.allocMode or 0)
 				if cur_alloc then
 					if alloc_mode ~= nil and (cur_alloc.allocMode or 0) ~= target_mode then

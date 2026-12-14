@@ -38,6 +38,7 @@ export function topologyToTreeGraph(
       groupId: tn.groupId,
       stats: tn.stats,
       neighbors: tn.neighbors,
+      ...(tn.unlockConstraint !== undefined ? { unlockConstraint: tn.unlockConstraint } : {}),
     });
   }
   return { graph: buildTreeGraph(nodes, goldRespecPrices), nodes };

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { collectLockedNodeIds, type NodeUnlockContext } from "@pob4agents/core";
 import { goldRespecCostForLevel } from "../rune/catalog.js";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import { bfsDistancesFromSources, reconstructPath, steinerShortestPath } from "./steiner.js";
@@ -138,15 +139,20 @@ export interface RankWheelsOptions {
   readonly nodeMetricGain: ReadonlyMap<number, number>;
   readonly maxPointsNeeded?: number | undefined;
   readonly limit?: number | undefined;
+  readonly unlockContext?: NodeUnlockContext | undefined;
 }
 
 export function rankWheels(opts: RankWheelsOptions): readonly WheelRankItem[] {
   const allocSet = new Set<number>(opts.allocatedIds);
-  const { dist, parent } = bfsDistancesFromSources(opts.graph, allocSet);
+  const lockedSet =
+    opts.unlockContext !== undefined
+      ? collectLockedNodeIds(opts.graph.nodes.values(), opts.unlockContext)
+      : new Set<number>();
+  const { dist, parent } = bfsDistancesFromSources(opts.graph, allocSet, lockedSet);
 
   const byGroup = new Map<number, TreeNode[]>();
   for (const nd of opts.graph.nodes.values()) {
-    if (allocSet.has(nd.id) || nd.kind !== "notable" || nd.isAscendancy) {
+    if (allocSet.has(nd.id) || lockedSet.has(nd.id) || nd.kind !== "notable" || nd.isAscendancy) {
       continue;
     }
     if (!dist.has(nd.id)) {

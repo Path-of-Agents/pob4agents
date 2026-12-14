@@ -3,6 +3,7 @@ import {
   type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
   buildTreePlan,
+  collectLockedTopologyNodeIds,
   discoverRuntimeTreeTopology,
   type EquippedItemsResult,
   ensureSlotRedTextGate,
@@ -21,6 +22,7 @@ import {
   AppError,
   EXIT_CODES,
   GAME_ID,
+  type NodeUnlockContext,
   readNonBlankString,
   readOptionalNumber,
   readStringOr,
@@ -53,6 +55,7 @@ async function discoverJumpRootsWithItems(
   worker: AnalyzerWorker,
   topology: DiscoveredTopology,
   allocatedIds: readonly number[],
+  lockedNodeIds?: ReadonlySet<number>,
 ): Promise<{
   readonly roots: Set<number>;
   readonly itemsRes: EquippedItemsResult | null;
@@ -105,7 +108,14 @@ async function discoverJumpRootsWithItems(
       continue;
     }
     const outerRadius = resolveFromNothingRadiusOuter(topology, raw);
-    for (const nd of findNodesInRadius(topology, keystone.x, keystone.y, outerRadius)) {
+    for (const nd of findNodesInRadius(
+      topology,
+      keystone.x,
+      keystone.y,
+      outerRadius,
+      0,
+      lockedNodeIds,
+    )) {
       if (allocSet.has(nd.nodeId)) {
         roots.add(nd.nodeId);
       }
@@ -118,11 +128,12 @@ export async function discoverIndependentJumpRoots(
   worker: AnalyzerWorker,
   topology: DiscoveredTopology,
   allocatedIds: readonly number[],
+  lockedNodeIds?: ReadonlySet<number>,
 ): Promise<Set<number>> {
   if (topology.keystones.length === 0) {
     return new Set<number>();
   }
-  return (await discoverJumpRootsWithItems(worker, topology, allocatedIds)).roots;
+  return (await discoverJumpRootsWithItems(worker, topology, allocatedIds, lockedNodeIds)).roots;
 }
 
 async function fetchNodePowerSignals(
@@ -167,6 +178,8 @@ function handleLiveWeaponSetMode(params: {
   readonly graphNodes: readonly ReturnType<typeof topologyToTreeGraph>["nodes"][number][];
   readonly allocatedIds: readonly number[];
   readonly allocSet: ReadonlySet<number>;
+  readonly lockedNodeIds: ReadonlySet<number>;
+  readonly unlockContext: NodeUnlockContext;
   readonly gainMap: ReadonlyMap<number, number>;
   readonly metric: TreeOptimizeMetric;
   readonly charLevel: number;
@@ -175,7 +188,12 @@ function handleLiveWeaponSetMode(params: {
 }): Record<string, unknown> {
   const candidates: WeaponSetCandidateNode[] = [];
   for (const nd of params.graphNodes) {
-    if (params.allocSet.has(nd.id) || nd.kind !== "notable" || nd.isAscendancy) {
+    if (
+      params.allocSet.has(nd.id) ||
+      params.lockedNodeIds.has(nd.id) ||
+      nd.kind !== "notable" ||
+      nd.isAscendancy
+    ) {
       continue;
     }
     const gain = params.gainMap.get(nd.id) ?? 0;
@@ -194,6 +212,7 @@ function handleLiveWeaponSetMode(params: {
     candidates: candidates.slice(0, 40),
     characterLevel: params.charLevel,
     maxWeaponSetPoints: params.maxPts,
+    unlockContext: params.unlockContext,
   });
   return {
     ...plan,
@@ -201,6 +220,146 @@ function handleLiveWeaponSetMode(params: {
     mode: "weapon-set",
     topologySource: params.topologySource,
   };
+}
+
+async function dispatchSecondaryTreeOptimizeMode(ctx: {
+  readonly host: DaemonRpcHost;
+  readonly worker: AnalyzerWorker;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly mode: string;
+  readonly target: string | undefined;
+  readonly metric: TreeOptimizeMetric;
+  readonly limit: number;
+  readonly charLevel: number;
+  readonly topology: DiscoveredTopology;
+  readonly goldPrices: readonly number[];
+  readonly baseGraph: ReturnType<typeof buildTreeGraph>;
+  readonly baseGraphNodes: readonly ReturnType<typeof topologyToTreeGraph>["nodes"][number][];
+  readonly allocatedIds: readonly number[];
+  readonly allocSet: ReadonlySet<number>;
+  readonly unlockContext: NodeUnlockContext;
+  readonly lockedNodeIds: ReadonlySet<number>;
+}): Promise<Record<string, unknown>> {
+  const { gainMap, pruneLossMap, nodeNameZhMap } =
+    ctx.mode === "rank-wheels" || ctx.mode === "weapon-set"
+      ? await fetchNodePowerSignals(ctx.worker, ctx.metric, ctx.allocSet)
+      : {
+          gainMap: new Map<number, number>(),
+          pruneLossMap: new Map<number, number>(),
+          nodeNameZhMap: new Map<number, string>(),
+        };
+
+  const needsNameZhMerge =
+    nodeNameZhMap.size > 0 &&
+    ctx.baseGraphNodes.some((nd) => nd.nameZh === undefined && nodeNameZhMap.has(nd.id));
+  const graphNodes = needsNameZhMerge
+    ? ctx.baseGraphNodes.map((nd) => {
+        if (nd.nameZh !== undefined) return nd;
+        const zh = nodeNameZhMap.get(nd.id);
+        return zh !== undefined ? { ...nd, nameZh: zh } : nd;
+      })
+    : ctx.baseGraphNodes;
+  const graph = needsNameZhMerge ? buildTreeGraph(graphNodes, ctx.goldPrices) : ctx.baseGraph;
+
+  if (ctx.mode === "rank-wheels") {
+    const wheels = rankWheels({
+      graph,
+      allocatedIds: ctx.allocatedIds,
+      metricName: ctx.metric,
+      nodeMetricGain: gainMap,
+      maxPointsNeeded: readOptionalNumber(ctx.params, "maxPoints") ?? 12,
+      limit: ctx.limit,
+      unlockContext: ctx.unlockContext,
+    });
+    return {
+      ok: true,
+      game: GAME_ID,
+      mode: ctx.mode,
+      topologySource: ctx.topology.source,
+      metric: ctx.metric,
+      allocatedCount: ctx.allocatedIds.length,
+      wheels,
+    };
+  }
+
+  if (ctx.mode === "prune") {
+    const { roots: independentRootIds, itemsRes } = await discoverJumpRootsWithItems(
+      ctx.worker,
+      ctx.topology,
+      ctx.allocatedIds,
+      ctx.lockedNodeIds,
+    );
+    return handleLivePruneMode({
+      host: ctx.host,
+      worker: ctx.worker,
+      params: ctx.params,
+      target: ctx.target,
+      metric: ctx.metric,
+      limit: ctx.limit,
+      charLevel: ctx.charLevel,
+      topology: ctx.topology,
+      graph,
+      allocatedIds: ctx.allocatedIds,
+      allocSet: ctx.allocSet,
+      independentRootIds,
+      itemsRes,
+      pruneLossMap,
+    });
+  }
+
+  if (ctx.mode === "steiner") {
+    const targetNodeIds = readNumList(ctx.params, "targetNodeIds");
+    if (targetNodeIds.length === 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "tree steiner requires non-empty --targets <id1,id2,...>.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const independentRootIds = await discoverIndependentJumpRoots(
+      ctx.worker,
+      ctx.topology,
+      ctx.allocatedIds,
+      ctx.lockedNodeIds,
+    );
+    const steiner = steinerShortestPath(
+      graph,
+      ctx.allocatedIds,
+      targetNodeIds,
+      independentRootIds,
+      ctx.unlockContext,
+    );
+    return {
+      ...steiner,
+      game: GAME_ID,
+      mode: ctx.mode,
+      topologySource: ctx.topology.source,
+    };
+  }
+
+  if (ctx.mode === "weapon-set") {
+    return handleLiveWeaponSetMode({
+      graph,
+      graphNodes,
+      allocatedIds: ctx.allocatedIds,
+      allocSet: ctx.allocSet,
+      lockedNodeIds: ctx.lockedNodeIds,
+      unlockContext: ctx.unlockContext,
+      gainMap,
+      metric: ctx.metric,
+      charLevel: ctx.charLevel,
+      maxPts: readOptionalNumber(ctx.params, "maxWeaponSetPoints") ?? 24,
+      topologySource: ctx.topology.source,
+    });
+  }
+
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unsupported tree_optimize mode '${ctx.mode}'.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
 }
 
 export async function handleTreeOptimizeRpc(
@@ -240,6 +399,11 @@ export async function handleTreeOptimizeRpc(
     const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices);
     const allocatedIds = treeState.allocatedNodes;
     const allocSet = new Set<number>(allocatedIds);
+    const unlockContext: NodeUnlockContext = {
+      ascendancyName: treeState.ascendClassName,
+      allocatedNodeIds: allocSet,
+    };
+    const lockedNodeIds = collectLockedTopologyNodeIds(topology, unlockContext);
 
     if (mode === "plan") {
       const rec = host.requireLoadedSlot(target);
@@ -248,6 +412,7 @@ export async function handleTreeOptimizeRpc(
         worker,
         topology,
         allocatedIds,
+        lockedNodeIds,
       );
       const protectedNodeIds = readNumList(params, "protectedNodeIds");
       const plan = await buildTreePlan(worker, {
@@ -286,111 +451,23 @@ export async function handleTreeOptimizeRpc(
       });
     }
 
-    // Live paths NEVER prefill or mix offline regex heuristics (`scoreStatLinesOffline`).
-    const { gainMap, pruneLossMap, nodeNameZhMap } =
-      mode === "rank-wheels" || mode === "weapon-set"
-        ? await fetchNodePowerSignals(worker, metric, allocSet)
-        : {
-            gainMap: new Map<number, number>(),
-            pruneLossMap: new Map<number, number>(),
-            nodeNameZhMap: new Map<number, string>(),
-          };
-
-    const needsNameZhMerge =
-      nodeNameZhMap.size > 0 &&
-      baseGraphNodes.some((nd) => nd.nameZh === undefined && nodeNameZhMap.has(nd.id));
-    const graphNodes = needsNameZhMerge
-      ? baseGraphNodes.map((nd) => {
-          if (nd.nameZh !== undefined) return nd;
-          const zh = nodeNameZhMap.get(nd.id);
-          return zh !== undefined ? { ...nd, nameZh: zh } : nd;
-        })
-      : baseGraphNodes;
-    const graph = needsNameZhMerge ? buildTreeGraph(graphNodes, goldPrices) : baseGraph;
-
-    if (mode === "rank-wheels") {
-      const wheels = rankWheels({
-        graph,
-        allocatedIds,
-        metricName: metric,
-        nodeMetricGain: gainMap,
-        maxPointsNeeded: readOptionalNumber(params, "maxPoints") ?? 12,
-        limit,
-      });
-      return {
-        ok: true,
-        game: GAME_ID,
-        mode,
-        topologySource: topology.source,
-        metric,
-        allocatedCount: allocatedIds.length,
-        wheels,
-      };
-    }
-
-    if (mode === "prune") {
-      const { roots: independentRootIds, itemsRes } = await discoverJumpRootsWithItems(
-        worker,
-        topology,
-        allocatedIds,
-      );
-      return handleLivePruneMode({
-        host,
-        worker,
-        params,
-        target,
-        metric,
-        limit,
-        charLevel,
-        topology,
-        graph,
-        allocatedIds,
-        allocSet,
-        independentRootIds,
-        itemsRes,
-        pruneLossMap,
-      });
-    }
-
-    if (mode === "steiner") {
-      const targetNodeIds = readNumList(params, "targetNodeIds");
-      if (targetNodeIds.length === 0) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          "tree steiner requires non-empty --targets <id1,id2,...>.",
-          { exitCode: EXIT_CODES.INVALID_ARGS },
-        );
-      }
-      const independentRootIds = await discoverIndependentJumpRoots(worker, topology, allocatedIds);
-      const steiner = steinerShortestPath(graph, allocatedIds, targetNodeIds, independentRootIds);
-      return {
-        ...steiner,
-        game: GAME_ID,
-        mode,
-        topologySource: topology.source,
-      };
-    }
-
-    if (mode === "weapon-set") {
-      return handleLiveWeaponSetMode({
-        graph,
-        graphNodes,
-        allocatedIds,
-        allocSet,
-        gainMap,
-        metric,
-        charLevel,
-        maxPts: readOptionalNumber(params, "maxWeaponSetPoints") ?? 24,
-        topologySource: topology.source,
-      });
-    }
-
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Unsupported tree_optimize mode '${mode}'.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
+    return dispatchSecondaryTreeOptimizeMode({
+      host,
+      worker,
+      params,
+      mode,
+      target,
+      metric,
+      limit,
+      charLevel,
+      topology,
+      goldPrices,
+      baseGraph,
+      baseGraphNodes,
+      allocatedIds,
+      allocSet,
+      unlockContext,
+      lockedNodeIds,
+    });
   });
 }

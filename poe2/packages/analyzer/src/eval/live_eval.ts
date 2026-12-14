@@ -24,6 +24,8 @@ import {
   scoreStatLinesOffline,
   socketEffectMultiplier,
 } from "@pob4agents/solvers";
+import type { RuntimeTreeTopology } from "../jewel/topology.js";
+import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
 import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
@@ -331,6 +333,8 @@ export interface EvaluateInstillsLiveOptions {
   readonly limit?: number | undefined;
   readonly topLiveEval?: number | undefined;
   readonly priceBook?: PriceLookup | undefined;
+  readonly engineDir?: string | undefined;
+  readonly topologyOverride?: RuntimeTreeTopology | undefined;
 }
 
 interface PricedInstillEntry {
@@ -462,8 +466,15 @@ export async function evaluateInstillsLive(
     allocIds = new Set();
   }
 
-  const filteredPool = pricedPool.filter((p) => !allocIds.has(p.instill.nodeId));
-  const activePool = filteredPool.length > 0 ? filteredPool : pricedPool;
+  const lockedIds = await resolveLockedNodeIdsForWorker(worker, {
+    allocatedNodeIds: allocIds,
+    engineDir: options.engineDir ?? worker.engineDir,
+    topologyOverride: options.topologyOverride,
+  });
+
+  const unlockedPool = pricedPool.filter((p) => !lockedIds.has(p.instill.nodeId));
+  const filteredPool = unlockedPool.filter((p) => !allocIds.has(p.instill.nodeId));
+  const activePool = filteredPool.length > 0 ? filteredPool : unlockedPool;
   const kLimit = Math.max(1, options.topLiveEval ?? 20);
   const prescored = activePool
     .map((p) => {

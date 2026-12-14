@@ -4,16 +4,24 @@ import fs from "node:fs";
 import {
   extractLuaTableBody,
   forEachLuaIdBlock,
+  isNodeUnlocked,
+  type NodeUnlockConstraint,
+  type NodeUnlockContext,
   ownValue,
   parseLuaIntTable,
+  parseNodeUnlockConstraint,
   readBooleanOr,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
-import { findTreeLua, parseJewelSlotsFromLua, readTreeLuaNodes } from "@pob4agents/lua-bridge";
+import {
+  findTreeLua,
+  parseJewelSlotsFromLua,
+  readTreeLuaNodes,
+  type SnapshotWorker,
+} from "@pob4agents/lua-bridge";
 import { type JewelRadiusTier, JewelRadiusTierSchema } from "@pob4agents/schema";
 import {
-  type AnalyzerWorker,
   readFiniteNumber,
   readInteger,
   readNumberArray,
@@ -33,6 +41,8 @@ export interface TopologyNode {
   readonly isClassStart: boolean;
   readonly isAscendancyStart: boolean;
   readonly isAscendancy: boolean;
+  readonly ascendancyName?: string | undefined;
+  readonly unlockConstraint?: NodeUnlockConstraint | undefined;
   /** The tree's own group (a wheel of nodes around one centre); -1 when unknown. */
   readonly groupId: number;
   readonly hash?: string | undefined;
@@ -309,6 +319,8 @@ export function parseTreeTopologyFromLua(
       isClassStart,
       isAscendancyStart: isAscStart,
       isAscendancy,
+      ...(raw.ascendancyName.length > 0 ? { ascendancyName: raw.ascendancyName } : {}),
+      ...(raw.unlockConstraint !== undefined ? { unlockConstraint: raw.unlockConstraint } : {}),
       groupId,
       stats: raw.stats,
       neighbors,
@@ -356,7 +368,7 @@ export function loadTreeTopologyFromEngineDir(
 }
 
 export async function discoverRuntimeTreeTopology(
-  worker: AnalyzerWorker,
+  worker: SnapshotWorker & { readonly engineDir?: string | undefined },
   options: {
     readonly topologyOverride?: RuntimeTreeTopology | undefined;
     readonly engineDir?: string | undefined;
@@ -399,6 +411,8 @@ export async function discoverRuntimeTreeTopology(
             readStringOr(rn, "type").toLowerCase() === "notable";
           const isClassStart = readBooleanOr(rn, "isClassStart", false);
           const isAscendancyStart = readBooleanOr(rn, "isAscendancyStart", false);
+          const ascendancyName = readStringOr(rn, "ascendancyName").trim();
+          const unlockConstraint = parseNodeUnlockConstraint(ownValue(rn, "unlockConstraint"));
           const rawStats = Array.isArray(rn.stats)
             ? rn.stats.filter((s): s is string => typeof s === "string")
             : Array.isArray(rn.sd)
@@ -418,6 +432,8 @@ export async function discoverRuntimeTreeTopology(
             isClassStart,
             isAscendancyStart,
             isAscendancy: isAsc,
+            ...(ascendancyName.length > 0 ? { ascendancyName } : {}),
+            ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
             groupId: readInteger(rn, "group", readInteger(rn, "groupId", -1)),
             ...(readStringOr(rn, "hash").length > 0 ? { hash: readStringOr(rn, "hash") } : {}),
             stats: rawStats,
@@ -463,18 +479,37 @@ export async function discoverRuntimeTreeTopology(
   };
 }
 
+export function collectLockedTopologyNodeIds(
+  topology: RuntimeTreeTopology,
+  context: NodeUnlockContext,
+): Set<number> {
+  const locked = new Set<number>();
+  for (const node of topology.nodes.values()) {
+    if (
+      node.unlockConstraint !== undefined &&
+      !context.allocatedNodeIds.has(node.nodeId) &&
+      !isNodeUnlocked(node.unlockConstraint, context)
+    ) {
+      locked.add(node.nodeId);
+    }
+  }
+  return locked;
+}
+
 export function findNodesInRadius(
   topology: RuntimeTreeTopology,
   centerX: number,
   centerY: number,
   outerRadius: number,
   innerRadius = 0,
+  excludedNodeIds?: ReadonlySet<number>,
 ): TopologyNode[] {
   const outerSq = outerRadius * outerRadius;
   const innerSq = innerRadius * innerRadius;
   const matched: TopologyNode[] = [];
   for (const node of topology.nodes.values()) {
     if (node.isClassStart || node.isAscendancy) continue;
+    if (excludedNodeIds?.has(node.nodeId)) continue;
     const dx = node.x - centerX;
     const dy = node.y - centerY;
     const distSq = dx * dx + dy * dy;
@@ -488,15 +523,20 @@ export function findNodesInRadius(
 
 export type TopologyAdjacency = ReadonlyMap<number, ReadonlySet<number>>;
 
-export function buildTopologyAdjacency(topology: RuntimeTreeTopology): TopologyAdjacency {
+export function buildTopologyAdjacency(
+  topology: RuntimeTreeTopology,
+  excludedNodeIds?: ReadonlySet<number>,
+): TopologyAdjacency {
   const adj = new Map<number, Set<number>>();
   for (const node of topology.nodes.values()) {
+    if (excludedNodeIds?.has(node.nodeId)) continue;
     let setA = adj.get(node.nodeId);
     if (setA === undefined) {
       setA = new Set<number>();
       adj.set(node.nodeId, setA);
     }
     for (const nb of node.neighbors) {
+      if (excludedNodeIds?.has(nb)) continue;
       setA.add(nb);
       let setB = adj.get(nb);
       if (setB === undefined) {

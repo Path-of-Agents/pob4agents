@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   extractLuaTableBody,
   isTruthyEnv,
+  type NodeUnlockConstraint,
   ownValue,
   POB2_ENV_KEYS,
   parseLuaIntTable,
@@ -55,6 +56,7 @@ export interface TreeNodeMeta {
   readonly isKeystone: boolean;
   readonly isNotable: boolean;
   readonly isMastery: boolean;
+  readonly unlockConstraint?: NodeUnlockConstraint | undefined;
 }
 
 export interface RespecCostEstimate {
@@ -146,6 +148,7 @@ export function parseTreeNodesFromLua(treeLuaText: string): Map<number, TreeNode
       isKeystone: node.isKeystone,
       isNotable: node.isNotable,
       isMastery: node.isMastery,
+      ...(node.unlockConstraint !== undefined ? { unlockConstraint: node.unlockConstraint } : {}),
     });
   }
   return out;

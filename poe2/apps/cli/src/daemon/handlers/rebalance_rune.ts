@@ -451,6 +451,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         maxBudgetEx: readOptionalNumber(params, "budget"),
         limit: readOptionalNumber(params, "limit") ?? 15,
         topLiveEval: readOptionalNumber(params, "top_live_eval") ?? 20,
+        engineDir: host.engineDir,
       });
       return appendRedTextGateWarningIfNeeded(rec, gate, ack, {
         ...out,

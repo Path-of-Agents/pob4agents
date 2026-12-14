@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
+  collectLockedNodeIds,
   EXIT_CODES,
   echoArg,
   isRecord,
+  type NodeUnlockContext,
   ownValue,
   readNonBlankString,
   readOptionalNumber,
@@ -310,6 +312,7 @@ export function collectGlobalPassiveBuckets(
   allocatedIds: readonly number[],
   powerMap: ReadonlyMap<number, NodePowerSignal>,
   perTierPool = 10,
+  unlockContext?: NodeUnlockContext,
 ): {
   readonly scannedCount: number;
   readonly nearTotal: number;
@@ -320,7 +323,11 @@ export function collectGlobalPassiveBuckets(
   readonly far: readonly GlobalPassiveTierItem[];
 } {
   const allocSet = new Set<number>(allocatedIds);
-  const { dist, parent } = bfsDistancesFromSources(graph, allocSet);
+  const lockedSet =
+    unlockContext !== undefined
+      ? collectLockedNodeIds(graph.nodes.values(), unlockContext)
+      : new Set<number>();
+  const { dist, parent } = bfsDistancesFromSources(graph, allocSet, lockedSet);
 
   const near: GlobalPassiveTierItem[] = [];
   const mid: GlobalPassiveTierItem[] = [];
@@ -330,6 +337,7 @@ export function collectGlobalPassiveBuckets(
   for (const nd of graph.nodes.values()) {
     if (
       allocSet.has(nd.id) ||
+      lockedSet.has(nd.id) ||
       nd.isAscendancy ||
       (nd.kind !== "notable" && nd.kind !== "keystone")
     ) {
@@ -405,9 +413,14 @@ export function prepareSocketBenchmarkTargets(
   socketOcc: SocketOccupancySummary,
   prunableBranches: readonly PrunableBranch[],
   maxNearbyDist = 8,
+  unlockContext?: NodeUnlockContext,
 ): readonly PreparedSocketTarget[] {
   const allocSet = new Set<number>(allocatedIds);
-  const { dist, parent } = bfsDistancesFromSources(graph, allocSet);
+  const lockedSet =
+    unlockContext !== undefined
+      ? collectLockedNodeIds(graph.nodes.values(), unlockContext)
+      : new Set<number>();
+  const { dist, parent } = bfsDistancesFromSources(graph, allocSet, lockedSet);
   const targets: PreparedSocketTarget[] = [];
   const seen = new Set<number>();
 

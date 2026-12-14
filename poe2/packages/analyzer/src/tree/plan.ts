@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readOptionalNumber } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  GAME_ID,
+  type NodeUnlockContext,
+  readOptionalNumber,
+} from "@pob4agents/core";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
-import type { EvalNodePathCandidate } from "@pob4agents/schema";
 import {
   buildMinimalWheelPackages,
   buildPoe2ProxyJewelTemplate,
   computeConcreteMetricDelta,
-  computeMetricScorePerPoint,
   computeTreeHealthHints,
   DEFAULT_PRUNE_EVAL_CAP,
   DEFAULT_PRUNE_MAX_CLUSTER_SIZE,
-  type EvaluatedWheelPackage,
   enumeratePrunableBranches,
   evaluateJewelSocketTrafficLight,
   inferPoe2BuildProfile,
@@ -18,10 +20,8 @@ import {
   MAX_PRUNE_CLUSTER_SIZE,
   type PrunableBranch,
   prioritizePruneBranches,
-  pruneDominatedWheelPackages,
   rankEvaluatedPruneBranches,
   validateProtectedNodeIds,
-  type WheelPackageCandidate,
 } from "@pob4agents/solvers";
 import { inspectEquippedItems } from "../inspect.js";
 import { inspectAllocatedTree, inspectSkillGroups } from "../inspect_tree_skills.js";
@@ -35,96 +35,25 @@ import {
   workerStampOptions,
 } from "../worker_adapter.js";
 import {
-  collectGlobalPassiveBuckets,
+  evaluateTreePlanAddSection,
+  evaluateWheelPackagesFromBatch,
+  prefilterWheelPackages,
+} from "./plan_eval.js";
+import {
   collectProtectedHealthHintIds,
   detectSocketOccupancyFromItems,
   fetchMergedNodePowerSignals,
   inferSkillProfileHints,
-  type NodePowerSignal,
   normalizeTreeOptimizeMetric,
   prepareSocketBenchmarkTargets,
   readEvalStat,
-  recordUnparsedProxyWarnings,
 } from "./plan_helpers.js";
 import type {
-  GlobalPassiveTierItem,
   LiveRankWheelsOptions,
   LiveRankWheelsResult,
   TreePlanOptions,
   TreePlanResult,
 } from "./plan_types.js";
-
-function prefilterWheelPackages(
-  packages: readonly WheelPackageCandidate[],
-  powerMap: ReadonlyMap<number, NodePowerSignal>,
-  cap: number,
-): readonly WheelPackageCandidate[] {
-  if (packages.length <= cap) return packages;
-  const scored = packages.map((pkg) => {
-    let raw = 0;
-    for (const nid of pkg.notableIds) {
-      raw += powerMap.get(nid)?.power ?? 0;
-    }
-    const bonusBoost = pkg.postNotableSocketBonus !== undefined ? 1.1 : 1.0;
-    return { pkg, est: (raw / Math.max(1, pkg.pointsNeeded)) * bonusBoost };
-  });
-  scored.sort((a, b) => b.est - a.est || a.pkg.pointsNeeded - b.pkg.pointsNeeded);
-  return scored.slice(0, cap).map((s) => s.pkg);
-}
-
-function evaluateWheelPackagesFromBatch(
-  packages: readonly WheelPackageCandidate[],
-  baseStats: Readonly<Record<string, number>>,
-  resultsByKey: ReadonlyMap<string, Readonly<Record<string, number>> | undefined>,
-  metric: string,
-  dpsKey: string,
-): EvaluatedWheelPackage[] {
-  const baseDps = readEvalStat(baseStats, dpsKey) ?? readEvalStat(baseStats, "CombinedDPS") ?? 0;
-  const baseEhp = readEvalStat(baseStats, "TotalEHP") ?? 0;
-
-  const out: EvaluatedWheelPackage[] = [];
-  for (const pkg of packages) {
-    const stats = resultsByKey.get(pkg.key);
-    if (stats === undefined) continue;
-    const candDps = readEvalStat(stats, dpsKey) ?? readEvalStat(stats, "CombinedDPS") ?? baseDps;
-    const candEhp = readEvalStat(stats, "TotalEHP") ?? baseEhp;
-    const dpsDelta = candDps - baseDps;
-    const ehpDelta = candEhp - baseEhp;
-    const dpsPct = baseDps > 0 ? (dpsDelta / baseDps) * 100 : 0;
-    const ehpPct = baseEhp > 0 ? (ehpDelta / baseEhp) * 100 : 0;
-    const metricInfo = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey);
-    const totalMetricGain = metricInfo.pct;
-    const scorePerPoint = computeMetricScorePerPoint(
-      dpsPct,
-      ehpPct,
-      pkg.pointsNeeded,
-      metric,
-      totalMetricGain,
-    );
-
-    out.push({
-      ...pkg,
-      metricName: metric,
-      dpsKey,
-      dpsDelta: roundTo(dpsDelta, 2),
-      dpsPct: roundTo(dpsPct, 3),
-      ehpDelta: roundTo(ehpDelta, 2),
-      ehpPct: roundTo(ehpPct, 3),
-      totalMetricGain: roundTo(totalMetricGain, 3),
-      gainPerPoint: roundTo(totalMetricGain / Math.max(1, pkg.pointsNeeded), 3),
-      scorePerPoint,
-    });
-  }
-
-  const converged = pruneDominatedWheelPackages(out, metric);
-  converged.sort(
-    (a, b) =>
-      b.scorePerPoint - a.scorePerPoint ||
-      a.pointsNeeded - b.pointsNeeded ||
-      a.wheelId.localeCompare(b.wheelId),
-  );
-  return converged;
-}
 
 export async function rankTreeWheelsLive(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
@@ -145,10 +74,18 @@ export async function rankTreeWheelsLive(
   const graph =
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
   const allocatedIds = treeState.allocatedNodes;
+  const unlockContext: NodeUnlockContext = {
+    ascendancyName: treeState.ascendClassName,
+    allocatedNodeIds: new Set<number>(allocatedIds),
+  };
 
   const powerMap = await fetchMergedNodePowerSignals(worker, metric, warnings);
-
-  const allPackages = buildMinimalWheelPackages({ graph, allocatedIds, maxPoints });
+  const allPackages = buildMinimalWheelPackages({
+    graph,
+    allocatedIds,
+    maxPoints,
+    unlockContext,
+  });
   const evalPool = prefilterWheelPackages(allPackages, powerMap, Math.max(24, limit * 2));
 
   const evalRes = await callEvalNodePaths(
@@ -181,46 +118,6 @@ export async function rankTreeWheelsLive(
     },
     workerStampOptions(worker, { treeVersion: treeState.versionStamp.treeVersion }),
   );
-}
-
-function hydrateGlobalTierWithEval(
-  items: readonly GlobalPassiveTierItem[],
-  prefix: string,
-  baseStats: Readonly<Record<string, number>>,
-  baseDps: number,
-  baseEhp: number,
-  dpsKey: string,
-  metric: string,
-  resultsByKey: ReadonlyMap<string, Readonly<Record<string, number>> | undefined>,
-): GlobalPassiveTierItem[] {
-  const out = items.map((item) => {
-    const stats = resultsByKey.get(`${prefix}:${item.nodeId}`);
-    if (stats === undefined) return item;
-    const candDps = readEvalStat(stats, dpsKey) ?? readEvalStat(stats, "CombinedDPS") ?? baseDps;
-    const candEhp = readEvalStat(stats, "TotalEHP") ?? baseEhp;
-    const dpsPct = baseDps > 0 ? ((candDps - baseDps) / baseDps) * 100 : 0;
-    const ehpPct = baseEhp > 0 ? ((candEhp - baseEhp) / baseEhp) * 100 : 0;
-    const metricInfo = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey);
-    const denom = Math.max(1, item.pathDist);
-    return {
-      ...item,
-      dpsPct: roundTo(dpsPct, 3),
-      dpsPctPerPt: roundTo(dpsPct / denom, 3),
-      ehpPct: roundTo(ehpPct, 3),
-      ehpPctPerPt: roundTo(ehpPct / denom, 3),
-      scorePerPoint: computeMetricScorePerPoint(dpsPct, ehpPct, denom, metric, metricInfo.pct),
-    };
-  });
-  if (prefix !== "global_far") {
-    out.sort(
-      (a, b) =>
-        (b.scorePerPoint ?? Number.NEGATIVE_INFINITY) -
-          (a.scorePerPoint ?? Number.NEGATIVE_INFINITY) ||
-        b.enginePower - a.enginePower ||
-        a.nodeId - b.nodeId,
-    );
-  }
-  return out;
 }
 
 function assembleSocketTrafficLight(
@@ -300,42 +197,6 @@ function assembleSocketTrafficLight(
   return sockets;
 }
 
-function buildPlanAddCandidates(
-  near: readonly GlobalPassiveTierItem[],
-  mid: readonly GlobalPassiveTierItem[],
-  wheelPool: readonly WheelPackageCandidate[],
-  socketTargets: readonly ReturnType<typeof prepareSocketBenchmarkTargets>[number][],
-  proxyModLines: readonly string[],
-): EvalNodePathCandidate[] {
-  const out: EvalNodePathCandidate[] = [];
-  for (const item of near) {
-    out.push({ key: `global_near:${item.nodeId}`, mode: "add", nodeIds: item.pathIds });
-  }
-  for (const item of mid) {
-    out.push({ key: `global_mid:${item.nodeId}`, mode: "add", nodeIds: item.pathIds });
-  }
-  for (const pkg of wheelPool) {
-    out.push({ key: pkg.key, mode: "add", nodeIds: pkg.pathNodeIds });
-  }
-  for (const st of socketTargets) {
-    if (st.allocated && st.occupied) continue;
-    out.push({
-      key: st.key,
-      mode: "add",
-      nodeIds: st.allocated ? [] : st.pathIds,
-      extraModLines: proxyModLines,
-    });
-    if (!st.allocated && st.pathIds.length > 0) {
-      out.push({
-        key: `${st.key}:path`,
-        mode: "add",
-        nodeIds: st.pathIds,
-      });
-    }
-  }
-  return out;
-}
-
 async function evaluatePrunePlanSection(
   worker: AnalyzerWorker,
   params: {
@@ -391,19 +252,6 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
   return { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc };
 }
 
-async function runPlanAddBatch(
-  worker: AnalyzerWorker,
-  addCandidates: readonly EvalNodePathCandidate[],
-  warnings: string[],
-): Promise<Map<string, Readonly<Record<string, number>> | undefined>> {
-  if (addCandidates.length === 0) {
-    return new Map();
-  }
-  const addEval = await callEvalNodePaths(worker, { candidates: addCandidates }, 60_000);
-  recordUnparsedProxyWarnings(addEval.results, warnings);
-  return new Map(addEval.results.map((r) => [r.key, r.error ? undefined : r.outputStats]));
-}
-
 export async function buildTreePlan(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: TreePlanOptions = {},
@@ -423,6 +271,10 @@ export async function buildTreePlan(
 
   const { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc } =
     await resolveTreePlanContext(worker, options);
+  const unlockContext: NodeUnlockContext = {
+    ascendancyName: treeState.ascendClassName,
+    allocatedNodeIds: new Set<number>(allocatedIds),
+  };
   const validatedProtect = validateProtectedNodeIds(options.protectedNodeIds, graph, allocatedIds);
   warnings.push(...validatedProtect.warnings);
 
@@ -431,8 +283,6 @@ export async function buildTreePlan(
     treeState.alternateClassStartNodes.length > 0
       ? new Set<number>(treeState.alternateClassStartNodes)
       : undefined;
-  // Enumerate prunable branches & select maximal detour socket targets FIRST so every
-  // occupied detour branch referenced by Section (d) is guaranteed retention in Section (a).
   const prunableAll = enumeratePrunableBranches({
     graph,
     allocatedIds,
@@ -446,7 +296,14 @@ export async function buildTreePlan(
     maxClusterSize,
     includeLongOccupiedSocketDetours: true,
   });
-  const socketTargets = prepareSocketBenchmarkTargets(graph, allocatedIds, socketOcc, prunableAll);
+  const socketTargets = prepareSocketBenchmarkTargets(
+    graph,
+    allocatedIds,
+    socketOcc,
+    prunableAll,
+    8,
+    unlockContext,
+  );
   const requiredPruneKeys = new Set<string>();
   for (const st of socketTargets) {
     if (st.pruneBranchKey !== undefined) {
@@ -454,13 +311,11 @@ export async function buildTreePlan(
     }
   }
 
-  // (a) Batch-evaluate prunable branches via eval_node_paths (mode: "remove").
   const { pruneEval, pruneRanked } = await evaluatePrunePlanSection(worker, {
     prunableAll,
     requiredPruneKeys,
     limit,
   });
-
   const baseStats = pruneEval.baseStats;
   const healthHints = computeTreeHealthHints({
     points: treeState.points,
@@ -480,59 +335,24 @@ export async function buildTreePlan(
   });
   const proxyTemplate = buildPoe2ProxyJewelTemplate(buildProfile);
 
-  // (b) Global core passives via engine-real node_power (unbounded depth, zero regex fallback).
-  const powerMap = await fetchMergedNodePowerSignals(worker, metric, warnings);
-  const globalBuckets = collectGlobalPassiveBuckets(
-    graph,
-    allocatedIds,
-    powerMap,
-    Math.max(limit, 8),
-  );
-
-  // (c) Minimal wheel sub-packages + (d) Jewel socket proxy benchmarks -> single `add` batch!
-  const allWheels = buildMinimalWheelPackages({ graph, allocatedIds, maxPoints });
-  const wheelPool = prefilterWheelPackages(allWheels, powerMap, Math.max(24, limit * 3));
-
-  const addCandidates = buildPlanAddCandidates(
-    globalBuckets.near,
-    globalBuckets.mid,
-    wheelPool,
-    socketTargets,
-    proxyTemplate.modLines,
-  );
-  const addByKey = await runPlanAddBatch(worker, addCandidates, warnings);
-
-  const nearHydrated = hydrateGlobalTierWithEval(
-    globalBuckets.near,
-    "global_near",
-    baseStats,
-    baseDps,
-    baseEhp,
-    dpsKey,
-    metric,
-    addByKey,
-  ).slice(0, limit);
-  const midHydrated = hydrateGlobalTierWithEval(
-    globalBuckets.mid,
-    "global_mid",
-    baseStats,
-    baseDps,
-    baseEhp,
-    dpsKey,
-    metric,
-    addByKey,
-  ).slice(0, limit);
-  const farTier = globalBuckets.far.slice(0, limit);
-
-  const wheelsRanked = evaluateWheelPackagesFromBatch(
-    wheelPool,
-    baseStats,
-    addByKey,
-    metric,
-    dpsKey,
-  ).slice(0, limit);
+  const { globalBuckets, wheelPool, addByKey, nearHydrated, midHydrated, farTier, wheelsRanked } =
+    await evaluateTreePlanAddSection({
+      worker,
+      graph,
+      allocatedIds,
+      unlockContext,
+      metric,
+      maxPoints,
+      limit,
+      baseStats,
+      baseDps,
+      baseEhp,
+      dpsKey,
+      socketTargets,
+      proxyModLines: proxyTemplate.modLines,
+      warnings,
+    });
   const bestWheelScorePerPt = wheelsRanked[0]?.scorePerPoint ?? 0;
-
   const pruneByNodeKey = new Map(pruneRanked.all.map((b) => [b.key, b]));
   const pruneOutputByKey = new Map(
     pruneEval.results.map((r) => [r.key, r.error ? undefined : r.outputStats]),
