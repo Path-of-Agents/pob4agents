@@ -560,12 +560,33 @@ export interface ResolvedWeGameQuestConfig {
   readonly customMods: readonly string[];
 }
 
+function mergeConfirmedBooleanQuestKeys(
+  entries: ReadonlyArray<readonly [string, boolean]>,
+  confirmedKeys?: ReadonlySet<string>,
+): ReadonlyArray<readonly [string, boolean]> {
+  if (confirmedKeys === undefined || confirmedKeys.size === 0) {
+    return entries;
+  }
+  const seen = new Set<string>();
+  const out: Array<readonly [string, boolean]> = entries.map(([k, v]) => {
+    seen.add(k);
+    return [k, v || confirmedKeys.has(k)] as const;
+  });
+  for (const key of confirmedKeys) {
+    if (!seen.has(key)) {
+      out.push([key, true]);
+    }
+  }
+  return out;
+}
+
 export function resolveWeGameQuestConfig(
   questMods: readonly string[],
   options: {
     readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
     readonly fallbackBoolKeys: readonly string[];
     readonly fallbackOptKeys: readonly string[];
+    readonly confirmedBooleanKeys?: ReadonlySet<string> | undefined;
   },
 ): ResolvedWeGameQuestConfig {
   const rewards = options.questRewards;
@@ -580,13 +601,23 @@ export function resolveWeGameQuestConfig(
   if (hasMetadata && rewards !== undefined) {
     const matched = matchQuestRewardsFromStats(questMods, rewards);
     return {
-      questBoolEntries: matched.booleanEntries,
+      questBoolEntries: mergeConfirmedBooleanQuestKeys(
+        matched.booleanEntries,
+        options.confirmedBooleanKeys,
+      ),
       questOptEntries: matched.optionEntries,
       customMods: matched.remainingCustomMods,
     };
   }
+  const fallbackBoolEntries = options.fallbackBoolKeys.map((k): readonly [string, boolean] => [
+    k,
+    false,
+  ]);
   return {
-    questBoolEntries: options.fallbackBoolKeys.map((k): readonly [string, boolean] => [k, false]),
+    questBoolEntries: mergeConfirmedBooleanQuestKeys(
+      fallbackBoolEntries,
+      options.confirmedBooleanKeys,
+    ),
     questOptEntries: options.fallbackOptKeys.map((k): readonly [string, string] => [k, ""]),
     customMods: questMods,
   };

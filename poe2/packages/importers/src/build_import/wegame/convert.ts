@@ -24,6 +24,7 @@ import {
 } from "./jewel_extract.js";
 import { PASSIVE_JEWEL_SLOTS_1_0 } from "./jewel_slots_1_0.js";
 import { type QuestRewardSpecInput, resolveWeGameQuestConfig } from "./quest_config.js";
+import { type ParsedWeGameTree, parseWeGameTreeSection } from "./quest_passives.js";
 import {
   buildBoundWeGameSkillGroups,
   type EquippedGrantedSkillRef,
@@ -40,7 +41,7 @@ import {
   PASSIVE_JEWEL_SLOTS,
   resolveClassSpecPure,
 } from "./tables.js";
-import { isProgressCounterStat, WeGameTranslator } from "./translate.js";
+import { WeGameTranslator } from "./translate.js";
 
 export interface WeGameImportResult {
   readonly xml: string;
@@ -76,117 +77,11 @@ function mapEquipmentSlot(item: Readonly<Record<string, unknown>>): string | nul
   return ownValue(EQUIPMENT_SLOT_MAP, inv) ?? null;
 }
 
-interface ParsedTree {
-  readonly nodes: number[];
-  readonly ws1: number[];
-  readonly ws2: number[];
-  readonly ws3: number[];
-  readonly attrNodes: { readonly str: number[]; readonly dex: number[]; readonly int: number[] };
-  readonly questMods: string[];
-}
-
-function parseTreeSection(
-  tree: Readonly<Record<string, unknown>>,
-  translator: WeGameTranslator,
-  warnings: Set<string>,
-): ParsedTree {
-  const baseNodes = new Set<number>();
-  if (Array.isArray(tree.hashes)) {
-    for (const n of tree.hashes) {
-      if (typeof n === "number" && Number.isInteger(n)) {
-        baseNodes.add(n);
-      }
-    }
-  }
-  let ws1: number[] = [];
-  let ws2: number[] = [];
-  let ws3: number[] = [];
-  if (isRecord(tree.specialisations)) {
-    for (const [setName, ids] of Object.entries(tree.specialisations)) {
-      const nums = Array.isArray(ids)
-        ? ids.filter((n): n is number => typeof n === "number" && Number.isInteger(n))
-        : [];
-      if (setName === "set1") {
-        ws1 = [...new Set(nums)].sort((a, b) => a - b);
-        for (const n of ws1) {
-          baseNodes.add(n);
-        }
-      } else if (setName === "set2") {
-        ws2 = [...new Set(nums)].sort((a, b) => a - b);
-        for (const n of ws2) {
-          baseNodes.add(n);
-        }
-      } else if (setName === "set3") {
-        ws3 = [...new Set(nums)].sort((a, b) => a - b);
-        for (const n of ws3) {
-          baseNodes.add(n);
-        }
-      } else if (nums.length > 0) {
-        warnings.add(`Inactive passive specialisation omitted: ${setName}`);
-      }
-    }
-  }
-
-  const strSet = new Set<number>();
-  const dexSet = new Set<number>();
-  const intSet = new Set<number>();
-  if (isRecord(tree.skill_overrides)) {
-    for (const [k, v] of Object.entries(tree.skill_overrides)) {
-      if (!isRecord(v) || !/^\d+$/.test(k)) {
-        continue;
-      }
-      const nid = Number.parseInt(k, 10);
-      if ((readOptionalNumber(v, "grantedStrength") ?? 0) > 0) {
-        strSet.add(nid);
-      } else if ((readOptionalNumber(v, "grantedDexterity") ?? 0) > 0) {
-        dexSet.add(nid);
-      } else if ((readOptionalNumber(v, "grantedIntelligence") ?? 0) > 0) {
-        intSet.add(nid);
-      }
-    }
-  }
-
-  const questMods: string[] = [];
-  if (Array.isArray(tree.quest_stats)) {
-    for (const rawQ of tree.quest_stats) {
-      if (typeof rawQ !== "string") {
-        continue;
-      }
-      for (const part of rawQ.split(/\r?\n/)) {
-        const trimmed = part.trim();
-        if (trimmed.length === 0 || isProgressCounterStat(trimmed)) {
-          continue;
-        }
-        const res = translator.translateStatLine(trimmed);
-        if (!res.matched) {
-          warnings.add(`Untranslated quest_stat preserved: ${res.translated}`);
-        }
-        if (res.translated.length > 0) {
-          questMods.push(res.translated);
-        }
-      }
-    }
-  }
-
-  return {
-    nodes: [...baseNodes].sort((a, b) => a - b),
-    ws1,
-    ws2,
-    ws3,
-    attrNodes: {
-      str: [...strSet].sort((a, b) => a - b),
-      dex: [...dexSet].sort((a, b) => a - b),
-      int: [...intSet].sort((a, b) => a - b),
-    },
-    questMods,
-  };
-}
-
 function formatPob2Xml(params: {
   readonly spec: ClassSpec;
   readonly level: number;
   readonly treeVersion: string;
-  readonly tree: ParsedTree;
+  readonly tree: ParsedWeGameTree;
   readonly jewelSockets: ReadonlyArray<readonly [number, number]>;
   readonly items: ReadonlyArray<readonly [number, string]>;
   readonly slotBindings: ReadonlyArray<readonly [string, number]>;
@@ -519,7 +414,7 @@ export function convertWeGameBundleToPob2Xml(
       `Explicit treeVersion '0_5' conflicts with PoE2 1.0 class '${classSpec.className}' (classId=${classSpec.classId}); use treeVersion '1_0' or enable the 1.0 tree overlay for full ascendancy/tree support.`,
     );
   }
-  const tree = parseTreeSection(treeObj, translator, warnings);
+  const tree = parseWeGameTreeSection(treeObj, translator, warnings);
   const jewelSlots =
     options.jewelSlots ??
     (effTreeVersion === "1_0" ? PASSIVE_JEWEL_SLOTS_1_0 : PASSIVE_JEWEL_SLOTS);
@@ -558,6 +453,7 @@ export function convertWeGameBundleToPob2Xml(
     questRewards: options.questRewards,
     fallbackBoolKeys: options.questBooleanKeys ?? DEFAULT_QUEST_BOOLEAN_KEYS,
     fallbackOptKeys: options.questOptionKeys ?? DEFAULT_QUEST_OPTION_KEYS,
+    confirmedBooleanKeys: tree.confirmedQuestBooleanKeys,
   });
 
   warnings.add(
@@ -611,6 +507,7 @@ export function convertWeGameBundleToPob2Xml(
       attributeOverrides:
         tree.attrNodes.str.length + tree.attrNodes.dex.length + tree.attrNodes.int.length,
       questStats: tree.questMods.length,
+      questPassives: tree.questPassiveCount,
     },
   };
 }
