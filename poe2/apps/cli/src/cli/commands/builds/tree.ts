@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { normalizeTreeOptimizeMetric } from "@pob4agents/analyzer";
+import { normalizeTreeOptimizeMetric, parseWeaponSetIndex } from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
@@ -33,6 +33,7 @@ import {
   formatTreeInspectMarkdown,
   formatTreePruneMarkdown,
   formatTreeRankWheelsMarkdown,
+  formatTreeWeaponSetClearMarkdown,
 } from "./tree_format.js";
 import { formatJewelRadarTradeMarkdown, runJewelRadarTradeSearch } from "./tree_jewel_trade.js";
 import { parseIntCsv, parseOfflineGraphDoc } from "./tree_offline.js";
@@ -331,10 +332,55 @@ async function handleTreeSteiner(ctx: CliCommandContext, args: readonly string[]
   );
 }
 
+async function handleTreeWeaponSetClear(
+  ctx: CliCommandContext,
+  args: readonly string[],
+): Promise<number> {
+  const parsed = parseSubFlags(
+    args,
+    {
+      positionals: 1,
+      booleans: ["--apply", "--commit"],
+      strings: ["--target", "--slot", "--weapon-set"],
+    },
+    "tree weapon-set clear",
+  );
+  const rawWs = parsed.strings.get("--weapon-set") ?? parsed.positionals[0] ?? "";
+  if (rawWs.trim().length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "tree weapon-set clear requires a weapon set number (1, 2, or 3).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const weaponSet = parseWeaponSetIndex(rawWs, "weapon-set");
+  const apply = parsed.booleans.get("--apply") === true || parsed.booleans.get("--commit") === true;
+  const target = resolveTargetSlot(
+    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
+    ctx.env,
+  );
+  const res = await callDaemon(
+    "tree_optimize",
+    {
+      mode: "weapon-set-clear",
+      target,
+      weaponSet,
+      apply,
+      ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+    },
+    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
+  );
+  return emitCommandOutput(ctx, res, formatTreeWeaponSetClearMarkdown(res));
+}
+
 async function handleTreeWeaponSet(
   ctx: CliCommandContext,
   args: readonly string[],
 ): Promise<number> {
+  if (args[0] === "clear") {
+    return handleTreeWeaponSetClear(ctx, args.slice(1));
+  }
   const parsed = parseSubFlags(
     args,
     {
@@ -575,8 +621,10 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
       },
       {
         name: "weapon-set",
-        usage: "[--target main] [--max-points 24] [--level 90] [--graph-file <json>]",
-        summary: "Plan 24-point WS1/WS2 split allocations with connectivity and Gold audit (#30).",
+        usage:
+          "[clear <1|2|3> [--apply] [--target main]] | [--target main] [--max-points 24] [--level 90] [--graph-file <json>]",
+        summary:
+          "Plan WS1/WS2 split allocations (#30) or clear a weapon set (e.g. `tree weapon-set clear 3 --apply`).",
       },
       {
         name: "jewel-radar",

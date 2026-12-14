@@ -39,6 +39,7 @@ import {
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
 import { handleLivePruneMode, readNumList, readRecordList } from "./tree_prune_live.js";
+import { handleTreeWeaponSetClearRpc } from "./tree_weapon_set_clear.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 
@@ -373,6 +374,9 @@ export async function handleTreeOptimizeRpc(
   ) => Promise<Record<string, unknown>>,
 ): Promise<Record<string, unknown>> {
   const mode = readNonBlankString(params, "mode") ?? "rank-wheels";
+  if (mode === "weapon-set-clear") {
+    return handleTreeWeaponSetClearRpc(host, params);
+  }
   const target = readNonBlankString(params, "target");
   const metric = normalizeTreeOptimizeMetric(readNonBlankString(params, "metric"));
   const limit = readOptionalNumber(params, "limit") ?? 20;

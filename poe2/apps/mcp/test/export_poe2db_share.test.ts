@@ -376,4 +376,84 @@ describe("PoE2 MCP poe2_export_build with share='poe2db'", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("warns on <WeaponSet3> when sharing to PoE2DB and supports side-effect-free drop_weapon_set", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-mcp-poe2db-ws3-"));
+    const ws3Xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Build level="93" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec treeVersion="1_0" nodes="10,101,201,301,302,999">',
+      '      <WeaponSet1 nodes="101,999"/>',
+      '      <WeaponSet2 nodes="201,999"/>',
+      '      <WeaponSet3 nodes="301,302,999"/>',
+      "    </Spec>",
+      "  </Tree>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    const poe2db = await startLoopbackPoe2Db((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("https://poe2db.tw/pob/McpWs3_88");
+    });
+
+    const ws3Code = xmlToShareCode(ws3Xml);
+    const config = loadMcpServerConfig({ host: "127.0.0.1", port: 0, dataDir: dir }, {});
+    const server = await startMcpHttpServer({
+      config,
+      authenticateRequest: tenantAuthMiddleware,
+      workerFactory: (id) =>
+        createStatefulTestWorker(id, {
+          exportCodeOverride: () => ws3Code,
+        }),
+      httpTransport: poe2db.transport,
+      env: {},
+    });
+
+    try {
+      const buildId = "bld_mcp_ws3_share";
+      server.services.cache.put({
+        userId: TENANT_A_ID,
+        buildId,
+        code: ws3Code,
+        xml: ws3Xml,
+        buildInfo: { level: 93, className: "Duelist", ascendClassName: "Master at Arms" },
+        sourceKind: "xml",
+        sourceLabel: "ws3-test",
+      });
+
+      const warnRes = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        share: "poe2db",
+      });
+      assert.equal(warnRes.isError, false);
+      assert.ok(Array.isArray(warnRes.payload.warnings));
+      assert.equal(warnRes.payload.warnings.length, 1);
+      assert.ok(String(warnRes.payload.warnings[0]).includes("poe2db.tw"));
+
+      const droppedRes = await callModernTool(server, "token-alice", "poe2_export_build", {
+        build_id: buildId,
+        share: "poe2db",
+        drop_weapon_set: 3,
+      });
+      assert.equal(droppedRes.isError, false);
+      assert.equal(droppedRes.payload.warnings, undefined);
+      assert.deepEqual(droppedRes.payload.droppedWeaponSet, {
+        weaponSet: 3,
+        changed: true,
+        removedNodeCount: 2,
+      });
+      const uploadedXml = shareCodeToXml(poe2db.bodies[poe2db.bodies.length - 1] ?? "");
+      assert.ok(!uploadedXml.includes("<WeaponSet3"));
+      assert.ok(uploadedXml.includes('nodes="10,101,201,999"'));
+
+      // Cached build stays intact (side-effect-free export).
+      const cached = server.services.cache.get(TENANT_A_ID, buildId);
+      assert.ok(cached.xml.includes("<WeaponSet3"));
+    } finally {
+      await server.close();
+      await poe2db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -357,3 +357,26 @@ export function formatTreePruneMarkdown(
   }
   return lines.join("\n");
 }
+
+export function formatTreeWeaponSetClearMarkdown(res: Readonly<Record<string, unknown>>): string {
+  const ws = Math.trunc(readNumberOr(res, "weaponSet", 0));
+  const applied = res.applied === true;
+  const count = Math.trunc(readNumberOr(res, "removedNodeCount", 0));
+  const target = readStringOr(res, "target", "main");
+  const verb = applied ? "Cleared" : "Dry-run preview: would clear";
+  const lines = [
+    `### PoE2 Weapon Set Clear — WS${ws} (slot \`${target}\`)`,
+    `- ${verb} ${count} exclusive WS${ws} passive node(s).`,
+  ];
+  const pointsLine = formatPointsBreakdownLine(res.points);
+  if (pointsLine !== null) {
+    lines.push(pointsLine);
+  }
+  if (!applied) {
+    lines.push(`- Re-run with \`--apply\` to commit this change (reversible via \`pob2 undo\`).`);
+  }
+  for (const w of formatTreeWarningLines(res)) {
+    lines.push(w);
+  }
+  return lines.join("\n");
+}

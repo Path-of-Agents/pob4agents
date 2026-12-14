@@ -36,8 +36,8 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/WeGame
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
 pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>" | pob2 ground -q "<k1>" -q "<k2>"
-pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml] [--share poe2db --lang zh-CN|zh-TW|en]
-pob2 tree <plan|prune|rank-wheels|steiner|weapon-set|jewel-radar> [--metric CombinedDPS|TotalEHP|balanced]
+pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]
+pob2 tree <plan|prune|rank-wheels|steiner|weapon-set [clear N --apply]|jewel-radar> [--metric CombinedDPS|TotalEHP|balanced]
 pob2 what-if <equip|tree|skill|config|apply> ... [--apply] # CoW回滚; undo/redo
 pob2 verify <item|tree|gem|config> --expect up|down|flat | pob2 ablate | pob2 knowledge <status|audit|show|remember|promote|forget>
 pob2 cookbook draft (--json @file|- | --category ...) # 机制草稿预填(先展示待确认)
