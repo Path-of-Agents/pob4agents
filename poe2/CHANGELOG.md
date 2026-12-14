@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.7
+<!-- announce -->
+
+### 中文
+
+- 引擎 pin 前进到 PoB2 `dev` `78a76495`（+11 个上游提交）：Living Bomb、连字符宝石、Hand Wraps、1.0 宝石补充、多选变体描述、`GetVirtualScreenSize` 迁入 `Launch.lua`、Knight / Master at Arms 文案、附加攻速、1.0 Brutality、`baseFlags` 与不可达升华跳过。随 `GetVirtualScreenSize` 迁移，`headless_runner.lua` 补上无头兜底（旧引擎继续走 `Modules/Common.lua`，`78a76495` 及以后走 `Launch.lua`）；未选中的多选变体描述也不会再被红字探针误报。
+- 非神谕构筑不再看得见、也不会被推荐神谕的隐藏天赋：197 个 `The Unseen Path`（节点 5571）隐藏点（含 42 个核心大点，例如 `45422 Anger Management`）在 `tree jewel-radar`、`tree plan` / `rank-wheels` / `steiner` / `weapon-set`、`diagnose --node-power`、`instill rank`、`what-if tree` 全链路硬排除；同一套数据驱动守卫还治理了另外 28 个条件解锁和原生 `1_0` `variantRequirement` 节点（例如 `60267 The Cup Runneth Over`、Master at Arms 战团点 `15234 Molten Offering`），零硬编码节点表。
+- 正向保护：已点亮 5571 的神谕构筑照常计算与推荐这些点；`what-if tree` 对不满足前置的分配会明确拒绝并给出前置或变体原因，且不留 CoW 残留。
+- `assets/manifest.json` 因新增 `tree_unlock_constraint.lua` 升到 45 项（30 Lua + 15 data）；汉化包仍为 `v1.8.17` / `data-30`（按上游最新自动发现）。
+
+### English
+
+- The engine pin moves to PoB2 `dev` `78a76495` (11 upstream commits): Living Bomb, hyphenated gems, Hand Wraps, more 1.0 gems, multiple-choice variant descriptions, `GetVirtualScreenSize` moved into `Launch.lua`, Knight / Master at Arms wording, added attack speed, 1.0 Brutality, `baseFlags`, and skipping unreachable ascendancy nodes. With that move, `headless_runner.lua` gains a headless fallback (engines before `78a76495` keep `Modules/Common.lua`, `78a76495` and later use `Launch.lua`), and unselected multiple-choice variant descriptions are no longer misreported as red text.
+- Non-Oracle builds no longer see or get recommended Oracle's hidden passives: the 197 hidden `The Unseen Path` (node `5571`) points, including 42 notables such as `45422 Anger Management`, are hard-excluded across `tree jewel-radar`, `tree plan` / `rank-wheels` / `steiner` / `weapon-set`, `diagnose --node-power`, `instill rank` and `what-if tree`; the same data-driven guard also covers the other 28 conditional `unlockConstraint` and native `1_0` `variantRequirement` nodes (for example `60267 The Cup Runneth Over` and the Master at Arms warband node `15234 Molten Offering`), with no hardcoded node tables.
+- Positive protection: Oracle builds that have allocated `5571` keep computing and recommending those nodes as before, while `what-if tree` now rejects an allocation that misses its prerequisite and states the prerequisite or variant reason, leaving no CoW residue.
+- `assets/manifest.json` rises to 45 entries (30 Lua + 15 data) because of the new `tree_unlock_constraint.lua`; the Chinese pack stays at `v1.8.17` / `data-30` (auto-discovered from upstream latest).
+
 ## v0.2.6
 <!-- announce -->
 
