@@ -174,8 +174,12 @@ local function scan_allocated_passives(build, active_ws)
 	for _, nid in ipairs(ids) do
 		local nd = spec.allocNodes[nid]
 		if type(nd) == "table" and nd.allMasteryOptions ~= true and type(nd.sd) == "table" and type(nd.mods) == "table" then
-			for i, line in ipairs(nd.sd) do
-				local m = nd.mods[i]
+			-- #2793 appends display-only unselected variant headers/lines to node.sd on isMultipleChoiceVariant
+			-- nodes (and PassiveSpec:BuildAllDependsAndPaths re-runs ProcessStats, stripping isVariantName).
+			local max_i = (nd.isMultipleChoiceVariant == true and nd.variantEffectId == nil and type(nd.stats) == "table") and #nd.stats or #nd.sd
+			for i = 1, max_i do
+				local line, m = nd.sd[i], nd.mods[i]
+				if type(m) == "table" and m.isVariantName == true then break end
 				if type(line) == "string" and line ~= " " and line:match("%S") and type(m) == "table" then
 					local has_ex = (type(m.extra) == "string" and m.extra ~= "") or (m.extra ~= nil and m.extra ~= false and type(m.extra) ~= "string")
 					if has_ex or not m.list then
