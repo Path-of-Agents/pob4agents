@@ -1,13 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
-import { isRecord, TOKEN_HEADER } from "@pob4agents/core";
-import { CLI_VERSION, writeDaemonState } from "@pob4agents/pob2-cli";
+import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "@pob4agents/analyzer";
+import {
+  isRecord,
+  isUnknownArray,
+  shareCodeToXml,
+  TOKEN_HEADER,
+  xmlToShareCode,
+} from "@pob4agents/core";
+import {
+  type BridgeChildProcess,
+  type BridgeChildSpawner,
+  BridgeClient,
+  type BridgeClientFactory,
+  BridgePool,
+} from "@pob4agents/lua-bridge";
+import { CLI_VERSION, startDaemonServer, writeDaemonState } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema, DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
+import { handleTreeWeaponSetClearRpc } from "../src/daemon/handlers/tree_weapon_set_clear.js";
+import type { DaemonRpcHost, DaemonSlotRecord } from "../src/daemon/types.js";
 import { captureCli } from "./support/cli.js";
 
 function parseJsonObj(raw: string): Record<string, unknown> {
@@ -262,5 +281,351 @@ describe("pob2 tree weapon-set clear, 3-WS tree display, and Unique Desecrated i
     assert.ok(res.stdout.includes("Desecrated: 4 (unique intrinsic)"), res.stdout);
     assert.ok(!res.stdout.includes("Desecrated: 4/1"), res.stdout);
     assert.ok(!res.stdout.includes("[Legality]"), res.stdout);
+  });
+});
+
+const WS3_RED_TEXT_BUILD_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  "<PathOfBuilding2>",
+  '  <Build level="93" className="Duelist" ascendClassName="Master at Arms"/>',
+  '  <Tree activeSpec="1">',
+  '    <Spec treeVersion="1_0" nodes="10,101,201,301,302">',
+  '      <WeaponSet1 nodes="101"/>',
+  '      <WeaponSet2 nodes="201"/>',
+  '      <WeaponSet3 nodes="301,302"/>',
+  "    </Spec>",
+  "  </Tree>",
+  '  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>',
+  '  <Items activeItemSet="1"><ItemSet id="1"/></Items>',
+  "  <Config/>",
+  "</PathOfBuilding2>",
+].join("\n");
+
+interface FakeWsClearBridgeController {
+  xml: string;
+  failNextImport: boolean;
+  failAllRedTextProbes: boolean;
+}
+
+function createWsClearMockSpawner(ctrl: FakeWsClearBridgeController): BridgeChildSpawner {
+  return () => {
+    const emitter = new EventEmitter();
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let killed = false;
+    let exitCode: number | null = null;
+    const decoder = new StringDecoder("utf8");
+    let buf = "";
+
+    stdin.on("data", (chunk: Buffer | string) => {
+      buf += typeof chunk === "string" ? chunk : decoder.write(chunk);
+      let idx = buf.indexOf("\n");
+      while (idx >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (line.length > 0) {
+          const parsed: unknown = JSON.parse(line);
+          if (
+            isRecord(parsed) &&
+            typeof parsed.id === "number" &&
+            typeof parsed.method === "string"
+          ) {
+            const params = isRecord(parsed.params) ? parsed.params : {};
+            let response: Record<string, unknown>;
+            if (parsed.method === "version") {
+              response = {
+                id: parsed.id,
+                ok: true,
+                result: { pobVersion: "0.26.0", bridge: "2.0.0" },
+              };
+            } else if (parsed.method === "import_code") {
+              if (ctrl.failNextImport) {
+                ctrl.failNextImport = false;
+                response = { id: parsed.id, ok: false, error: "simulated engine import failure" };
+              } else {
+                ctrl.xml = shareCodeToXml(String(params.code ?? ""));
+                response = { id: parsed.id, ok: true, result: { ok: true } };
+              }
+            } else if (parsed.method === "export_code") {
+              response = { id: parsed.id, ok: true, result: { code: xmlToShareCode(ctrl.xml) } };
+            } else if (parsed.method === "get_build_info") {
+              const hasWs3 = ctrl.xml.includes("<WeaponSet3");
+              response = {
+                id: parsed.id,
+                ok: true,
+                result: {
+                  level: 93,
+                  className: "Duelist",
+                  ascendClassName: "Master at Arms",
+                  treeVersion: "1_0",
+                  points: {
+                    display: hasWs3
+                      ? "117 / 124  30 / 30  29 / 30  2 / 30  8 / 8"
+                      : "117 / 124  30 / 30  29 / 30  0 / 30  8 / 8",
+                    used: 117,
+                    usedMax: 124,
+                    weaponSets: [
+                      { used: 30, max: 30 },
+                      { used: 29, max: 30 },
+                    ],
+                    ascUsed: hasWs3 ? 2 : 0,
+                    ascMax: 30,
+                    sockets: 3,
+                  },
+                },
+              };
+            } else if (parsed.method === "red_text_probe") {
+              if (ctrl.failAllRedTextProbes) {
+                response = { id: parsed.id, ok: false, error: "probe crashed" };
+              } else {
+                // Red-text source only exists while WS3 is allocated in ctrl.xml.
+                const hasWs3 = ctrl.xml.includes("<WeaponSet3");
+                response = {
+                  id: parsed.id,
+                  ok: true,
+                  result: {
+                    game: "poe2",
+                    activeWeaponSet: 1,
+                    items: hasWs3
+                      ? [
+                          {
+                            slot: "Amulet",
+                            itemId: 9,
+                            itemName: "WS3 Trigger Amulet",
+                            rarity: "UNIQUE",
+                            isJewel: false,
+                            isFlaskOrCharm: false,
+                            weaponSet: null,
+                            inWeaponSetActive: true,
+                            line: "Triggers Unmodeled WS3 Burst on Swap",
+                            extraFragment: "on Swap",
+                          },
+                        ]
+                      : [],
+                    skills: [],
+                    treeNodes: [],
+                    bondedRunes: [],
+                  },
+                };
+              }
+            } else {
+              response = { id: parsed.id, ok: true, result: { ok: true } };
+            }
+            stdout.write(`${JSON.stringify(response)}\n`);
+          }
+        }
+        idx = buf.indexOf("\n");
+      }
+    });
+
+    queueMicrotask(() => {
+      stdout.write(`${JSON.stringify({ event: "gate_result", data: { ok: true } })}\n`);
+      stdout.write(
+        `${JSON.stringify({ event: "hello", data: { pobVersion: "0.26.0", bridge: "2.0.0" } })}\n`,
+      );
+    });
+
+    const child: BridgeChildProcess = Object.assign(emitter, {
+      pid: process.pid,
+      stdin,
+      stdout,
+      stderr,
+      get killed() {
+        return killed;
+      },
+      get exitCode() {
+        return exitCode;
+      },
+      kill: () => {
+        if (!killed) {
+          killed = true;
+          exitCode = 0;
+          stdin.end();
+          stdout.end();
+          stderr.end();
+          emitter.emit("exit", 0, null);
+        }
+        return true;
+      },
+    });
+    return child;
+  };
+}
+
+function createWsClearBridgeFactory(
+  tmpDir: string,
+  ctrl: FakeWsClearBridgeController,
+): BridgeClientFactory {
+  const spawner = createWsClearMockSpawner(ctrl);
+  return (slotName) =>
+    new BridgeClient({
+      slotName,
+      engineDir: tmpDir,
+      runtimeDir: tmpDir,
+      spawnChild: spawner,
+      launchSpecOverride: {
+        exe: "mock",
+        args: [],
+        cwd: tmpDir,
+        env: {},
+        gameDir: tmpDir,
+        dataRoot: tmpDir,
+        bridgeLua: path.join(tmpDir, "bridge.lua"),
+        runnerLua: path.join(tmpDir, "runner.lua"),
+        backend: "custom-cmd",
+      },
+      skipVersionProbe: true,
+    });
+}
+
+function readWarnings(obj: Readonly<Record<string, unknown>>): readonly string[] {
+  return isUnknownArray(obj.warnings)
+    ? obj.warnings.filter((w): w is string => typeof w === "string")
+    : [];
+}
+
+describe("handleTreeWeaponSetClearRpc real daemon handler contract", () => {
+  it("handles dry-run, --apply + undo, import_code failure rollback, and drops stale red-text warnings once WS3 is cleared", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ws-clear-rpc-"));
+    const ctrl: FakeWsClearBridgeController = {
+      xml: WS3_RED_TEXT_BUILD_XML,
+      failNextImport: false,
+      failAllRedTextProbes: false,
+    };
+    const daemon = await startDaemonServer({
+      runtimeDir,
+      engineDir: runtimeDir,
+      offline: true,
+      disableGlobalIdle: true,
+      announceStderr: () => {},
+      bridgeClientFactory: createWsClearBridgeFactory(runtimeDir, ctrl),
+    });
+    const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+
+    try {
+      const loadRes = await captureCli(["load", xmlToShareCode(WS3_RED_TEXT_BUILD_XML), "--json"], {
+        runtimeDir,
+        env,
+      });
+      assert.equal(loadRes.code, 0, loadRes.stderr);
+
+      // 1. Dry-run emits pre-clear [RED-TEXT-GATE] warning and leaves build untouched.
+      const dryRes = await captureCli(["tree", "weapon-set", "clear", "3", "--json"], {
+        runtimeDir,
+        env,
+      });
+      assert.equal(dryRes.code, 0, dryRes.stderr);
+      const dryObj = parseJsonObj(dryRes.stdout);
+      assert.equal(dryObj.applied, false);
+      assert.equal(dryObj.removedNodeCount, 2);
+      assert.ok(
+        readWarnings(dryObj).some((w) => w.includes("[RED-TEXT-GATE]")),
+        `Expected pre-clear RED-TEXT-GATE warning on dry-run, got: ${JSON.stringify(dryObj.warnings)}`,
+      );
+      assert.ok(ctrl.xml.includes("<WeaponSet3"));
+
+      // 2. Engine-first rollback: when import_code fails on --apply, slot state stays intact.
+      ctrl.failNextImport = true;
+      const failApply = await captureCli(
+        ["tree", "weapon-set", "clear", "3", "--apply", "--json"],
+        {
+          runtimeDir,
+          env,
+        },
+      );
+      assert.notEqual(failApply.code, 0);
+      assert.ok(ctrl.xml.includes("<WeaponSet3"));
+
+      // 3. Successful --apply clears WS3 (which also clears the red-text source) -> no stale RED-TEXT-GATE warning!
+      const applyRes = await captureCli(["tree", "weapon-set", "clear", "3", "--apply", "--json"], {
+        runtimeDir,
+        env,
+      });
+      assert.equal(applyRes.code, 0, applyRes.stderr);
+      const applyObj = parseJsonObj(applyRes.stdout);
+      assert.equal(applyObj.applied, true);
+      assert.equal(applyObj.undoDepth, 1);
+      assert.ok(!ctrl.xml.includes("<WeaponSet3"));
+      assert.ok(
+        !readWarnings(applyObj).some((w) => w.includes("[RED-TEXT-GATE]")),
+        `Stale pre-clear RED-TEXT-GATE warning leaked after WS3 removal: ${JSON.stringify(applyObj.warnings)}`,
+      );
+      assert.ok(isRecord(applyObj.points));
+      assert.equal(applyObj.points.ascUsed, 8);
+      assert.equal(applyObj.points.ascMax, 8);
+
+      // 4. Undo restores WS3 cleanly.
+      const undoRes = await captureCli(["undo", "--json"], { runtimeDir, env });
+      assert.equal(undoRes.code, 0, undoRes.stderr);
+      assert.ok(ctrl.xml.includes("<WeaponSet3"));
+    } finally {
+      await daemon.stop();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves [red-text-probe-degraded] on --apply when both pre- and post-clear probes fail, and clears redoStack when committedCode is null", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ws-clear-degraded-"));
+    const ctrl: FakeWsClearBridgeController = {
+      xml: WS3_RED_TEXT_BUILD_XML,
+      failNextImport: false,
+      failAllRedTextProbes: true,
+    };
+    const pool = new BridgePool({
+      clientFactory: createWsClearBridgeFactory(tmpDir, ctrl),
+    });
+    const rec: DaemonSlotRecord = {
+      slotName: "main",
+      committedCode: null,
+      sourceLabel: "ws3-test",
+      buildInfo: null,
+      rev: 1,
+      undoStack: [],
+      redoStack: [{ code: "stale-redo", sourceLabel: "stale", buildInfo: null }],
+    };
+    const host: DaemonRpcHost = {
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      assetsDir: undefined,
+      dataDir: undefined,
+      offline: true,
+      getEnv: () => ({}),
+      getPlatform: () => process.platform,
+      getBridgePool: () => pool,
+      hasLoadedSlot: () => true,
+      requireLoadedSlot: () => rec,
+      getSlotRecord: () => rec,
+      ensureSlotRehydrated: async () => {},
+      persistSlotsRecovery: () => {},
+      loadIntoSlot: async () => ({}),
+      runBridgeRpc: async () => ({}),
+      registerRpcHandler: () => {},
+      getCpuPool: async () => {
+        throw new Error("unused");
+      },
+    };
+
+    try {
+      const res = await handleTreeWeaponSetClearRpc(host, {
+        target: "main",
+        weaponSet: 3,
+        apply: true,
+      });
+      assert.equal(res.applied, true);
+      assert.equal(rec.rev, 2);
+      // exported.code fallback populated undoStack (and cleared stale redoStack).
+      assert.equal(rec.undoStack.length, 1);
+      assert.equal(rec.redoStack.length, 0);
+      assert.equal(rec.redTextProbeDegradedRev, 2);
+      const warns = readWarnings(res);
+      assert.ok(
+        warns.some((w) => w.includes(RED_TEXT_PROBE_DEGRADED_PREFIX)),
+        `Expected ${RED_TEXT_PROBE_DEGRADED_PREFIX} on double probe degradation, got: ${JSON.stringify(warns)}`,
+      );
+    } finally {
+      await pool.closeAll();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

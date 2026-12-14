@@ -225,4 +225,87 @@ describe("WeGame 1.0 QuestFlagRewardPassive hashes conversion", () => {
     // "+30 to Spirit" matched by Freythorn; must not leak into customMods.
     assert.equal(resHybrid.xml.includes('name="customMods"'), false);
   });
+
+  it("merges stats and granted* without early return and warns explicitly on untranslated override stat lines", () => {
+    const bundle = buildSampleWeGameBundle({
+      // Both stats and grantedStrength present, plus one untranslated Chinese line.
+      "7855": {
+        stats: ["+5% to Fire Resistance", "未知的测试未翻译词缀数值+99"],
+        grantedStrength: 5,
+      },
+      // Duplicate +5 to Strength across stats and grantedStrength must deduplicate cleanly.
+      "30762": {
+        stats: ["+5 to Dexterity"],
+        grantedDexterity: 5,
+      },
+    });
+    const res = convertWeGameBundleToPob2Xml(bundle, {
+      questRewards: SAMPLE_QUEST_REWARDS,
+    });
+    assert.ok(
+      res.warnings.some((w) => w.includes("untranslated skill_overrides stat line")),
+      `Expected explicit untranslated override warning, got: ${res.warnings.join(" | ")}`,
+    );
+    // Both "+5% to Fire Resistance" (from stats) and "+5 to Strength" (from grantedStrength) must survive.
+    assert.ok(res.xml.includes("+5% to Fire Resistance"), res.xml);
+    assert.ok(res.xml.includes("+5 to Strength"), res.xml);
+    // "+5 to Dexterity" appears once (deduplicated across stats + grantedDexterity).
+    const dexMatches = res.xml.match(/\+5 to Dexterity/g) ?? [];
+    assert.equal(dexMatches.length, 1);
+  });
+
+  it("pre-locks confirmed fixed quest hashes in hybrid quest_stats payloads so identical-stat quests are not double-counted", () => {
+    // Only Ignagduk (14354, +30 Spirit) is in hashes, while legacy quest_stats also echoes "+30 to Spirit".
+    // Without pre-locking, the solver would pick Freythorn (+30 Spirit) and merge would also enable Ignagduk (+60 total).
+    const bundleSingle = {
+      format: "wegame",
+      version: 1,
+      role: { level: 93, class_name: "Master at Arms" },
+      talent_tree: {
+        hashes: [50042, 34463, 14354],
+        skill_overrides: {},
+        specialisations: { set1: [], set2: [], set3: [] },
+        quest_stats: ["+30 to Spirit"],
+      },
+      equipments: [],
+      skills: [],
+    };
+    const resSingle = convertWeGameBundleToPob2Xml(bundleSingle, {
+      questRewards: SAMPLE_QUEST_REWARDS,
+    });
+    assert.ok(
+      resSingle.xml.includes('<Input name="questAct 3Azak BogIgnagduk" boolean="true"/>'),
+      resSingle.xml,
+    );
+    assert.ok(
+      resSingle.xml.includes(
+        '<Input name="questAct 1FreythornKing In The Mists" boolean="false"/>',
+      ),
+      `Freythorn must remain false when Ignagduk already absorbed +30 to Spirit:\n${resSingle.xml}`,
+    );
+    assert.equal(resSingle.xml.includes('name="customMods"'), false);
+
+    // When quest_stats has "+60 to Spirit" alongside hash 14354, Ignagduk absorbs +30 and Freythorn solves the remaining +30.
+    const bundleDouble = {
+      format: "wegame",
+      version: 1,
+      role: { level: 93, class_name: "Master at Arms" },
+      talent_tree: {
+        hashes: [50042, 34463, 14354],
+        skill_overrides: {},
+        specialisations: { set1: [], set2: [], set3: [] },
+        quest_stats: ["+60 to Spirit"],
+      },
+      equipments: [],
+      skills: [],
+    };
+    const resDouble = convertWeGameBundleToPob2Xml(bundleDouble, {
+      questRewards: SAMPLE_QUEST_REWARDS,
+    });
+    assert.ok(resDouble.xml.includes('<Input name="questAct 3Azak BogIgnagduk" boolean="true"/>'));
+    assert.ok(
+      resDouble.xml.includes('<Input name="questAct 1FreythornKing In The Mists" boolean="true"/>'),
+    );
+    assert.equal(resDouble.xml.includes('name="customMods"'), false);
+  });
 });

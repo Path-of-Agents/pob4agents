@@ -111,9 +111,67 @@ describe("PoE2 XML weapon-set inspection and stripping", () => {
     }
 
     const warn = buildPoe2DbWeaponSet3Warning(24);
-    assert.ok(warn.includes("24"));
     assert.ok(warn.includes("poe2db.tw"));
+    assert.ok(warn.includes("24"));
     assert.ok(warn.includes("--drop-weapon-set 3"));
     assert.ok(warn.includes("tree weapon-set clear 3 --apply"));
+  });
+
+  it('marks changed=true when removing an empty <WeaponSet3 nodes=""/> tag', () => {
+    const emptyWs3Xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Build level="93" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec title="Main" treeVersion="1_0" nodes="10,20,101">',
+      '      <WeaponSet1 nodes="101"/>',
+      '      <WeaponSet2 nodes=""/>',
+      '      <WeaponSet3 nodes=""/>',
+      "    </Spec>",
+      "  </Tree>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    const res = stripWeaponSetFromBuildXml(emptyWs3Xml, 3);
+    assert.equal(res.changed, true);
+    assert.deepEqual(res.removedNodeIds, []);
+    assert.ok(!res.xml.includes("<WeaponSet3"));
+    assert.ok(res.xml.includes('<WeaponSet1 nodes="101"/>'));
+    // Second run is a no-op now that <WeaponSet3> is gone.
+    assert.equal(stripWeaponSetFromBuildXml(res.xml, 3).changed, false);
+  });
+
+  it("preserves global <SocketIdURL> in multi-Spec builds when another Spec still allocates that socket", () => {
+    const multiSpecXml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Build level="93" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec title="Spec 1" treeVersion="1_0" nodes="10,303,304">',
+      '      <WeaponSet3 nodes="303,304"/>',
+      "      <Sockets>",
+      '        <Socket nodeId="303" itemId="7"/>',
+      '        <Socket nodeId="304" itemId="8"/>',
+      "      </Sockets>",
+      "    </Spec>",
+      '    <Spec title="Spec 2" treeVersion="1_0" nodes="10,303">',
+      "      <Sockets>",
+      '        <Socket nodeId="303" itemId="7"/>',
+      "      </Sockets>",
+      "    </Spec>",
+      "  </Tree>",
+      '  <Items activeItemSet="1">',
+      '    <ItemSet id="1">',
+      '      <SocketIdURL nodeId="303" name="Jewel 303" itemPbURL=""/>',
+      '      <SocketIdURL nodeId="304" name="Jewel 304" itemPbURL=""/>',
+      "    </ItemSet>",
+      "  </Items>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    const res = stripWeaponSetFromBuildXml(multiSpecXml, 3);
+    assert.equal(res.changed, true);
+    assert.deepEqual(res.removedSocketNodeIds, [303, 304]);
+    // Spec 2 still has Socket 303 -> global SocketIdURL 303 must stay, while orphan 304 is removed.
+    assert.ok(res.xml.includes('<SocketIdURL nodeId="303"'));
+    assert.ok(!res.xml.includes('<SocketIdURL nodeId="304"'));
   });
 });

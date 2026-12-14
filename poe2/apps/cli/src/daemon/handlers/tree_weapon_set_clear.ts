@@ -7,6 +7,7 @@ import {
   markSlotRedTextProbeDegraded,
   parseBuildInfoFromXml,
   parseWeaponSetIndex,
+  recordSlotRedTextAck,
   refreshSlotRedTextGate,
   stripWeaponSetFromBuildXml,
 } from "@pob4agents/analyzer";
@@ -21,9 +22,16 @@ import {
   xmlToShareCode,
 } from "@pob4agents/core";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
+import type { RedTextGateSummary } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
 import { slotHistoryEntry, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
+
+const DEGRADED_FALLBACK_RED_TEXT_GATE: RedTextGateSummary = {
+  required: false,
+  coreCount: 0,
+  gateKey: null,
+};
 
 export async function handleTreeWeaponSetClearRpc(
   host: DaemonRpcHost,
@@ -95,9 +103,12 @@ export async function handleTreeWeaponSetClearRpc(
       ...freshInfo,
     };
 
-    const prevEntry = slotHistoryEntry(rec);
+    const beforeCode = exported.code.length > 0 ? exported.code : rec.committedCode;
+    const prevEntry = slotHistoryEntry(rec, beforeCode);
     if (prevEntry !== null) {
       pushUndoEntry(rec, prevEntry);
+    } else {
+      rec.redoStack.length = 0;
     }
     rec.committedCode = nextCode;
     rec.buildInfo = mergedBuildInfo;
@@ -105,7 +116,11 @@ export async function handleTreeWeaponSetClearRpc(
     rec.rev += 1;
     host.persistSlotsRecovery();
 
-    await refreshSlotRedTextGate(rec, worker).catch(() => markSlotRedTextProbeDegraded(rec));
+    recordSlotRedTextAck(rec, gate, ack);
+    const nextGate = await refreshSlotRedTextGate(rec, worker).catch(() => {
+      markSlotRedTextProbeDegraded(rec);
+      return null;
+    });
 
     const payload = {
       ok: true,
@@ -124,6 +139,12 @@ export async function handleTreeWeaponSetClearRpc(
       undoDepth: rec.undoStack.length,
       redoDepth: rec.redoStack.length,
     };
-    return appendRedTextGateWarningIfNeeded(rec, gate, ack, payload, gateRev);
+    return appendRedTextGateWarningIfNeeded(
+      rec,
+      nextGate ?? DEGRADED_FALLBACK_RED_TEXT_GATE,
+      ack,
+      payload,
+      rec.rev,
+    );
   });
 }

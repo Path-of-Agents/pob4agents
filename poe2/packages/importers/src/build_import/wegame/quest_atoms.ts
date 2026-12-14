@@ -332,3 +332,32 @@ export function isLineAttributableToQuests(
   }
   return true;
 }
+
+export function canCoverQuestDeltas(
+  deltas: ReadonlyMap<string, number>,
+  remainingTarget: ReadonlyMap<string, number>,
+): boolean {
+  if (deltas.size === 0) return false;
+  for (const [k, d] of deltas.entries()) {
+    const avail = remainingTarget.get(k) ?? 0;
+    if (d > QUEST_STAT_EPS && avail < d - QUEST_STAT_EPS) return false;
+    if (d < -QUEST_STAT_EPS && avail > d + QUEST_STAT_EPS) return false;
+  }
+  return true;
+}
+
+export function deductQuestDeltas(
+  deltas: ReadonlyMap<string, number>,
+  targetTotals: Map<string, number>,
+  posBudgetByKey: Map<string, number>,
+  negBudgetByKey: Map<string, number>,
+): void {
+  for (const [k, d] of deltas.entries()) {
+    targetTotals.set(k, (targetTotals.get(k) ?? 0) - d);
+    if (d > QUEST_STAT_EPS) {
+      posBudgetByKey.set(k, Math.max(0, (posBudgetByKey.get(k) ?? 0) - d));
+    } else if (d < -QUEST_STAT_EPS) {
+      negBudgetByKey.set(k, Math.min(0, (negBudgetByKey.get(k) ?? 0) - d));
+    }
+  }
+}

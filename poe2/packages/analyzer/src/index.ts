@@ -272,12 +272,9 @@ export {
   resolveNodePowerStatsForMetric,
 } from "./tree/plan_helpers.js";
 export {
-  type BuildXmlSpecWeaponSetCounts,
-  type BuildXmlWeaponSetSummary,
   buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,
   parseWeaponSetIndex,
-  type StripWeaponSetXmlResult,
   stripWeaponSetFromBuildXml,
   type WeaponSetIndex,
 } from "./xml_weapon_set.js";

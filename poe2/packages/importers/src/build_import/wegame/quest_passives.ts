@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ownValue, readOptionalNumber } from "@pob4agents/core";
 import { isRecord } from "../../shared/guards.js";
+import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "./quest_config.js";
 import { isProgressCounterStat, type WeGameTranslator } from "./translate.js";
 
 export interface WeGameFixedQuestPassive {
@@ -179,8 +180,19 @@ export interface ExtractedWeGameQuestPassives {
 function extractOverrideStatLines(
   overrideObj: Readonly<Record<string, unknown>>,
   translator: WeGameTranslator,
+  questName: string,
+  warnings: Set<string>,
 ): string[] {
   const out: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (line: string): void => {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(trimmed);
+  };
   if (Array.isArray(overrideObj.stats)) {
     for (const rawStat of overrideObj.stats) {
       if (typeof rawStat !== "string") {
@@ -192,21 +204,22 @@ function extractOverrideStatLines(
           continue;
         }
         const res = translator.translateStatLine(trimmed);
-        if (res.translated.length > 0) {
-          out.push(res.translated);
+        if (!res.matched) {
+          warnings.add(
+            `WeGame choice quest reward '${questName}' contained untranslated skill_overrides stat line: ${trimmed}.`,
+          );
+          continue;
         }
+        pushUnique(res.translated);
       }
     }
-  }
-  if (out.length > 0) {
-    return out;
   }
   const str = readOptionalNumber(overrideObj, "grantedStrength") ?? 0;
   const dex = readOptionalNumber(overrideObj, "grantedDexterity") ?? 0;
   const intVal = readOptionalNumber(overrideObj, "grantedIntelligence") ?? 0;
-  if (str > 0) out.push(`+${Math.trunc(str)} to Strength`);
-  if (dex > 0) out.push(`+${Math.trunc(dex)} to Dexterity`);
-  if (intVal > 0) out.push(`+${Math.trunc(intVal)} to Intelligence`);
+  if (str > 0) pushUnique(`+${Math.trunc(str)} to Strength`);
+  if (dex > 0) pushUnique(`+${Math.trunc(dex)} to Dexterity`);
+  if (intVal > 0) pushUnique(`+${Math.trunc(intVal)} to Intelligence`);
   return out;
 }
 
@@ -242,7 +255,9 @@ export function extractWeGameQuestPassives(
         continue;
       }
       const ovVal = overridesRec !== null ? ownValue(overridesRec, String(n)) : undefined;
-      const extracted = isRecord(ovVal) ? extractOverrideStatLines(ovVal, translator) : [];
+      const extracted = isRecord(ovVal)
+        ? extractOverrideStatLines(ovVal, translator, spec.name, warnings)
+        : [];
       if (extracted.length > 0) {
         overrideQuestMods.push(...extracted);
       } else {
@@ -359,5 +374,76 @@ export function parseWeGameTreeSection(
     questMods,
     confirmedQuestBooleanKeys: questPassives.confirmedBooleanKeys,
     questPassiveCount: questPassives.questPassiveCount,
+  };
+}
+
+export interface ResolvedWeGameQuestConfig {
+  readonly questBoolEntries: ReadonlyArray<readonly [string, boolean]>;
+  readonly questOptEntries: ReadonlyArray<readonly [string, string]>;
+  readonly customMods: readonly string[];
+}
+
+function mergeConfirmedBooleanQuestKeys(
+  entries: ReadonlyArray<readonly [string, boolean]>,
+  confirmedKeys?: ReadonlySet<string>,
+): ReadonlyArray<readonly [string, boolean]> {
+  if (confirmedKeys === undefined || confirmedKeys.size === 0) {
+    return entries;
+  }
+  const seen = new Set<string>();
+  const out: Array<readonly [string, boolean]> = entries.map(([k, v]) => {
+    seen.add(k);
+    return [k, v || confirmedKeys.has(k)] as const;
+  });
+  for (const key of confirmedKeys) {
+    if (!seen.has(key)) {
+      out.push([key, true]);
+    }
+  }
+  return out;
+}
+
+export function resolveWeGameQuestConfig(
+  questMods: readonly string[],
+  options: {
+    readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
+    readonly fallbackBoolKeys: readonly string[];
+    readonly fallbackOptKeys: readonly string[];
+    readonly confirmedBooleanKeys?: ReadonlySet<string> | undefined;
+  },
+): ResolvedWeGameQuestConfig {
+  const rewards = options.questRewards;
+  const hasMetadata =
+    rewards?.some(
+      (q) =>
+        q.useConfig !== false &&
+        q.isPermanent !== false &&
+        q.configKey !== null &&
+        q.configKey.trim().length > 0,
+    ) === true;
+  if (hasMetadata && rewards !== undefined) {
+    const matched = matchQuestRewardsFromStats(questMods, rewards, {
+      confirmedBooleanKeys: options.confirmedBooleanKeys,
+    });
+    return {
+      questBoolEntries: mergeConfirmedBooleanQuestKeys(
+        matched.booleanEntries,
+        options.confirmedBooleanKeys,
+      ),
+      questOptEntries: matched.optionEntries,
+      customMods: matched.remainingCustomMods,
+    };
+  }
+  const fallbackBoolEntries = options.fallbackBoolKeys.map((k): readonly [string, boolean] => [
+    k,
+    false,
+  ]);
+  return {
+    questBoolEntries: mergeConfirmedBooleanQuestKeys(
+      fallbackBoolEntries,
+      options.confirmedBooleanKeys,
+    ),
+    questOptEntries: options.fallbackOptKeys.map((k): readonly [string, string] => [k, ""]),
+    customMods: questMods,
   };
 }

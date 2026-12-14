@@ -253,6 +253,24 @@ function stripSocketsBlock(
   return out;
 }
 
+function collectTreeSocketNodeIds(treeInner: string): Set<number> {
+  const allocated = new Set<number>();
+  for (const sb of findXmlTagBlocks(treeInner, "Spec")) {
+    if (sb.selfClosing) continue;
+    for (const sc of findXmlTagBlocks(sb.inner, "Sockets")) {
+      if (sc.selfClosing) continue;
+      for (const sock of findXmlTagBlocks(sc.inner, "Socket")) {
+        const rawId = parseXmlAttributes(sock.header).nodeId;
+        if (rawId !== undefined && /^\d+$/.test(rawId)) {
+          const numId = Number.parseInt(rawId, 10);
+          if (numId > 0) allocated.add(numId);
+        }
+      }
+    }
+  }
+  return allocated;
+}
+
 function stripItemsWeaponSetRefs(
   xml: string,
   weaponSet: WeaponSetIndex,
@@ -388,8 +406,8 @@ export function stripWeaponSetFromBuildXml(
         removedNodes.add(nid);
       }
       anyChanged = true;
-    } else if (targetNodes.size > 0) {
-      // Target WS had nodes (all shared with another WS): WS tag was still cleared.
+    } else if (targetNodes.size > 0 || (weaponSet === 3 && wsTagBlocks.length > 0)) {
+      // Target WS tag was cleared or an empty <WeaponSet3/> tag was removed.
       anyChanged = true;
     }
 
@@ -408,10 +426,19 @@ export function stripWeaponSetFromBuildXml(
     };
   }
 
+  const stillAllocatedSockets =
+    removedSockets.size > 0 ? collectTreeSocketNodeIds(treeInner) : new Set<number>();
+  const globallyRemovedSockets = new Set<number>();
+  for (const sid of removedSockets) {
+    if (!stillAllocatedSockets.has(sid)) {
+      globallyRemovedSockets.add(sid);
+    }
+  }
+
   const treeOpenEnd = treeBlock.full.indexOf(">") + 1;
   const rebuiltTree = `${treeBlock.full.slice(0, treeOpenEnd)}${treeInner}</Tree>`;
   let nextXml = `${xml.slice(0, treeBlock.start)}${rebuiltTree}${xml.slice(treeBlock.end)}`;
-  nextXml = stripItemsWeaponSetRefs(nextXml, weaponSet, removedSockets);
+  nextXml = stripItemsWeaponSetRefs(nextXml, weaponSet, globallyRemovedSockets);
 
   return {
     xml: nextXml,
