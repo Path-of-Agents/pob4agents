@@ -108,6 +108,14 @@ function M.restore_active_weapon_set(aset, saved)
 	return changed
 end
 
+local function counts_toward_weapon_set(nd)
+	return type(nd) == "table"
+		and nd.type ~= "ClassStart"
+		and nd.type ~= "AscendClassStart"
+		and not nd.isFreeAllocate
+		and not nd.ascendancyName
+end
+
 function M.count_weapon_set_nodes(spec)
 	local ws1, ws2, ws3 = 0, 0, 0
 	if type(spec) ~= "table" then return ws1, ws2, ws3 end
@@ -120,14 +128,14 @@ function M.count_weapon_set_nodes(spec)
 			return ws1, ws2, ws3
 		end
 		for _, nd in pairs(spec.allocNodes or {}) do
-			if type(nd) == "table" and nd.allocMode == 3 then
+			if counts_toward_weapon_set(nd) and nd.allocMode == 3 then
 				ws3 = ws3 + 1
 			end
 		end
 		return ws1, ws2, ws3
 	end
 	for _, nd in pairs(spec.allocNodes or {}) do
-		if type(nd) == "table" then
+		if counts_toward_weapon_set(nd) then
 			if nd.allocMode == 1 then ws1 = ws1 + 1
 			elseif nd.allocMode == 2 then ws2 = ws2 + 1
 			elseif nd.allocMode == 3 then ws3 = ws3 + 1 end
