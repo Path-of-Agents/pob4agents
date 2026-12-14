@@ -105,27 +105,47 @@ describe("live PoB2 1.0 Lua kernels unlockConstraint enforcement", () => {
       const topoNodes = Array.isArray(topo.nodes) ? topo.nodes : [];
       const node45422 = topoNodes.find((n) => isRecord(n) && ownValue(n, "id") === 45422);
       const node60267 = topoNodes.find((n) => isRecord(n) && ownValue(n, "id") === 60267);
+      const node15234 = topoNodes.find((n) => isRecord(n) && ownValue(n, "id") === 15234);
       assert.ok(isRecord(node45422), "get_tree_topology must include node 45422");
       assert.ok(isRecord(node60267), "get_tree_topology must include node 60267");
+      assert.ok(isRecord(node15234), "get_tree_topology must include node 15234");
       const uc45422 = ownValue(node45422, "unlockConstraint");
       const uc60267 = ownValue(node60267, "unlockConstraint");
+      const uc15234 = ownValue(node15234, "unlockConstraint");
       assert.ok(isRecord(uc45422));
       assert.equal(ownValue(uc45422, "ascendancy"), "Oracle");
       assert.deepEqual(ownValue(uc45422, "nodes"), [5571]);
       assert.ok(isRecord(uc60267));
       assert.deepEqual(ownValue(uc60267, "nodes"), [19195, 4914, 56156]);
+      // On overlay 1_0 tree_1_0.lua.gz, 15234 uses unlockConstraint.nodes=[19007];
+      // on native upstream 1_0 tree.lua, 15234 uses variantRequirement={nodeId=635,effectId=19007}.
+      assert.ok(isRecord(uc15234), "node 15234 (Molten Offering) must expose unlockConstraint");
+      const vr15234 = ownValue(uc15234, "variantRequirement");
+      const nodes15234 = ownValue(uc15234, "nodes");
+      assert.ok(
+        (isRecord(vr15234) &&
+          ownValue(vr15234, "nodeId") === 635 &&
+          ownValue(vr15234, "effectId") === 19007) ||
+          (Array.isArray(nodes15234) && nodes15234.includes(19007)),
+        "node 15234 must expose variantRequirement {635,19007} or nodes [19007]",
+      );
 
-      // Subset node_power excludes locked 45422 & 60267.
-      const npSub = await client.call("node_power", { nodeIds: [45422, 60267] }, 30_000);
+      // Subset node_power excludes locked 45422, 60267, and 15234.
+      const npSub = await client.call("node_power", { nodeIds: [45422, 60267, 15234] }, 30_000);
       const subReport = Array.isArray(npSub.report) ? npSub.report : [];
       assert.equal(subReport.length, 0);
       const lockedIds = Array.isArray(npSub.lockedNodeIds) ? npSub.lockedNodeIds : [];
       assert.equal(lockedIds.includes(45422), true);
       assert.equal(lockedIds.includes(60267), true);
+      assert.equal(lockedIds.includes(15234), true);
 
-      // eval_isolated_node & toggle_isolated_node reject locked 45422 on non-Oracle.
+      // eval_isolated_node & toggle_isolated_node reject locked 45422 and 15234 on non-Oracle / unconfigured Master at Arms.
       await assert.rejects(
         () => client.call("eval_isolated_node", { id: 45422 }, 15_000),
+        /unlockConstraint/i,
+      );
+      await assert.rejects(
+        () => client.call("eval_isolated_node", { id: 15234 }, 15_000),
         /unlockConstraint/i,
       );
       await assert.rejects(

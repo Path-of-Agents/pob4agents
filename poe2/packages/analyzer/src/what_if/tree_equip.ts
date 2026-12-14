@@ -114,7 +114,7 @@ export async function applyTreeNodeOp(
   }
 
   if (!isRemove) {
-    await assertSingleNodeUnlockedForWhatIf(worker, nid, beforeAlloc);
+    await assertSingleNodeUnlockedForWhatIf(worker, nid, beforeAlloc, pre.variantOverrides);
   }
 
   let isolated: Record<string, unknown> | undefined;
@@ -266,7 +266,12 @@ export async function applyTreeNodeBatchOp(
     ReturnType<typeof validateAndOrderBatchAddNodesForWhatIf>
   >["unlockState"] = null;
   if (mode === "add") {
-    const validated = await validateAndOrderBatchAddNodesForWhatIf(worker, eligible, beforeAlloc);
+    const validated = await validateAndOrderBatchAddNodesForWhatIf(
+      worker,
+      eligible,
+      beforeAlloc,
+      pre.variantOverrides,
+    );
     orderedEligible = validated.orderedIds;
     batchUnlockState = validated.unlockState;
   }

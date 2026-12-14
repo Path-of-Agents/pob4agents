@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
+  buildUnlockContextFromInfo,
   collectLockedNodeIds,
   EXIT_CODES,
   evaluateNodeUnlockConstraint,
   formatNodeUnlockConstraintError,
   type NodeUnlockContext,
   normalizeAscendancyIdentity,
+  parseVariantOverridesFromTreeState,
   readStringOr,
 } from "@pob4agents/core";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
@@ -24,6 +26,7 @@ export interface ResolveLockedNodesOptions {
   readonly ascendancyName?: string | undefined;
   readonly ascendancyInternalId?: string | undefined;
   readonly allocatedNodeIds?: ReadonlySet<number> | undefined;
+  readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
   readonly treeVersion?: string | undefined;
   readonly engineDir?: string | undefined;
   readonly topologyOverride?: RuntimeTreeTopology | undefined;
@@ -34,12 +37,17 @@ async function readWorkerUnlockMeta(
   worker: TopologyCapableWorker,
   options: Pick<
     ResolveLockedNodesOptions,
-    "ascendancyName" | "ascendancyInternalId" | "allocatedNodeIds" | "treeVersion"
+    | "ascendancyName"
+    | "ascendancyInternalId"
+    | "allocatedNodeIds"
+    | "variantOverrides"
+    | "treeVersion"
   >,
 ): Promise<{
   readonly ascendancyName: string;
   readonly ascendancyInternalId?: string | undefined;
   readonly allocatedNodeIds: ReadonlySet<number>;
+  readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
   readonly treeVersion?: string | undefined;
 }> {
   let ascendancyName = options.ascendancyName ?? "";
@@ -65,15 +73,23 @@ async function readWorkerUnlockMeta(
     }
   }
   let allocatedNodeIds = options.allocatedNodeIds;
-  if (allocatedNodeIds === undefined) {
+  let variantOverrides = options.variantOverrides;
+  if (allocatedNodeIds === undefined || variantOverrides === undefined) {
     try {
       const ts = await worker.call("get_tree_state", {});
-      allocatedNodeIds = new Set(readNumberArray(ts, "allocatedNodes").map((n) => Math.trunc(n)));
+      if (allocatedNodeIds === undefined) {
+        allocatedNodeIds = new Set(readNumberArray(ts, "allocatedNodes").map((n) => Math.trunc(n)));
+      }
+      if (variantOverrides === undefined) {
+        variantOverrides = parseVariantOverridesFromTreeState(ts);
+      }
     } catch {
-      allocatedNodeIds = new Set<number>();
+      if (allocatedNodeIds === undefined) {
+        allocatedNodeIds = new Set<number>();
+      }
     }
   }
-  return { ascendancyName, ascendancyInternalId, allocatedNodeIds, treeVersion };
+  return { ascendancyName, ascendancyInternalId, allocatedNodeIds, variantOverrides, treeVersion };
 }
 
 export async function resolveLockedNodeIdsForWorker(
@@ -88,11 +104,12 @@ export async function resolveLockedNodeIdsForWorker(
     return new Set<number>();
   }
   const meta = await readWorkerUnlockMeta(worker, options);
-  const ctx: NodeUnlockContext = {
+  const ctx = buildUnlockContextFromInfo({
     ascendancyName: meta.ascendancyName,
     ascendancyInternalId: meta.ascendancyInternalId,
     allocatedNodeIds: meta.allocatedNodeIds,
-  };
+    variantOverrides: meta.variantOverrides,
+  });
   if (options.graphOverride !== undefined) {
     return collectLockedNodeIds(options.graphOverride.nodes.values(), ctx);
   }
@@ -112,10 +129,12 @@ export interface WhatIfUnlockState {
   readonly topology: RuntimeTreeTopology;
   readonly ascendancyName: string;
   readonly ascendancyInternalId?: string | undefined;
+  readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
 }
 
 async function loadWhatIfUnlockState(
   worker: TopologyCapableWorker,
+  knownVariantOverrides?: ReadonlyMap<number, number>,
 ): Promise<WhatIfUnlockState | null> {
   if (worker.getCaps().treeTopology !== true && worker.engineDir === undefined) {
     return null;
@@ -131,6 +150,15 @@ async function loadWhatIfUnlockState(
   } catch {
     ascendancyName = "";
   }
+  let variantOverrides = knownVariantOverrides;
+  if (variantOverrides === undefined) {
+    try {
+      const ts = await worker.call("get_tree_state", {});
+      variantOverrides = parseVariantOverridesFromTreeState(ts);
+    } catch {
+      variantOverrides = undefined;
+    }
+  }
   try {
     const topology = await discoverRuntimeTreeTopology(worker, {
       engineDir: worker.engineDir,
@@ -139,7 +167,12 @@ async function loadWhatIfUnlockState(
     if (topology.nodes.size === 0) {
       return null;
     }
-    return { topology, ascendancyName, ascendancyInternalId };
+    return {
+      topology,
+      ascendancyName,
+      ascendancyInternalId,
+      ...(variantOverrides !== undefined ? { variantOverrides } : {}),
+    };
   } catch {
     return null;
   }
@@ -158,6 +191,7 @@ export function assertNodeUnlockedAgainstState(
     ascendancyName: state.ascendancyName,
     ascendancyInternalId: state.ascendancyInternalId,
     allocatedNodeIds,
+    ...(state.variantOverrides !== undefined ? { variantOverrides: state.variantOverrides } : {}),
   };
   const check = evaluateNodeUnlockConstraint(node.unlockConstraint, ctx);
   if (!check.unlocked) {
@@ -180,8 +214,9 @@ export async function assertSingleNodeUnlockedForWhatIf(
   worker: TopologyCapableWorker,
   nodeId: number,
   allocatedNodeIds: ReadonlySet<number>,
+  variantOverrides?: ReadonlyMap<number, number>,
 ): Promise<void> {
-  const state = await loadWhatIfUnlockState(worker);
+  const state = await loadWhatIfUnlockState(worker, variantOverrides);
   if (state === null) {
     return;
   }
@@ -209,6 +244,10 @@ function orderBatchIdsByPrerequisites(
           visit(reqId);
         }
       }
+      const vrNodeId = uc.variantRequirement?.nodeId;
+      if (vrNodeId !== undefined && inBatch.has(vrNodeId)) {
+        visit(vrNodeId);
+      }
     }
     visiting.delete(id);
     visited.add(id);
@@ -225,11 +264,12 @@ export async function validateAndOrderBatchAddNodesForWhatIf(
   worker: TopologyCapableWorker,
   eligibleNodeIds: readonly number[],
   beforeAlloc: ReadonlySet<number>,
+  variantOverrides?: ReadonlyMap<number, number>,
 ): Promise<{
   readonly orderedIds: readonly number[];
   readonly unlockState: WhatIfUnlockState | null;
 }> {
-  const state = await loadWhatIfUnlockState(worker);
+  const state = await loadWhatIfUnlockState(worker, variantOverrides);
   if (state === null) {
     return { orderedIds: eligibleNodeIds, unlockState: null };
   }
@@ -254,6 +294,7 @@ export async function validateAndOrderBatchAddNodesForWhatIf(
       ascendancyName: state.ascendancyName,
       ascendancyInternalId: state.ascendancyInternalId,
       allocatedNodeIds: effectiveAlloc,
+      ...(state.variantOverrides !== undefined ? { variantOverrides: state.variantOverrides } : {}),
     };
     const check = evaluateNodeUnlockConstraint(nd.unlockConstraint, ctx);
     if (!check.unlocked) {

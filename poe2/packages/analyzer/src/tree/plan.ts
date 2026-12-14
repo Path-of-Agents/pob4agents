@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   type BridgeTransport,
+  buildUnlockContextFromInfo,
   GAME_ID,
-  type NodeUnlockContext,
   readOptionalNumber,
 } from "@pob4agents/core";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
@@ -74,10 +74,16 @@ export async function rankTreeWheelsLive(
   const graph =
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
   const allocatedIds = treeState.allocatedNodes;
-  const unlockContext: NodeUnlockContext = {
+  const unlockContext = buildUnlockContextFromInfo({
+    treeState: {
+      ...(treeState.variantOverrides !== undefined
+        ? { variantOverrides: treeState.variantOverrides }
+        : {}),
+    },
     ascendancyName: treeState.ascendClassName,
+    ascendancyInternalId: treeState.ascendClassInternalId,
     allocatedNodeIds: new Set<number>(allocatedIds),
-  };
+  });
 
   const powerMap = await fetchMergedNodePowerSignals(worker, metric, warnings);
   const allPackages = buildMinimalWheelPackages({
@@ -249,7 +255,7 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
   const allocatedIds = treeState.allocatedNodes;
   const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
-  return { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc };
+  return { treeState, info, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc };
 }
 
 export async function buildTreePlan(
@@ -269,12 +275,19 @@ export async function buildTreePlan(
   );
   const warnings: string[] = [];
 
-  const { treeState, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc } =
+  const { treeState, info, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc } =
     await resolveTreePlanContext(worker, options);
-  const unlockContext: NodeUnlockContext = {
+  const unlockContext = buildUnlockContextFromInfo({
+    buildInfo: info,
+    treeState: {
+      ...(treeState.variantOverrides !== undefined
+        ? { variantOverrides: treeState.variantOverrides }
+        : {}),
+    },
     ascendancyName: treeState.ascendClassName,
+    ascendancyInternalId: treeState.ascendClassInternalId,
     allocatedNodeIds: new Set<number>(allocatedIds),
-  };
+  });
   const validatedProtect = validateProtectedNodeIds(options.protectedNodeIds, graph, allocatedIds);
   warnings.push(...validatedProtect.warnings);
 

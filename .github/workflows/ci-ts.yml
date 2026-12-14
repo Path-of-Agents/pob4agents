@@ -550,6 +550,7 @@ jobs:
             node --test --test-reporter=tap \
               packages/lua-bridge/dist/test/live_engine_rpcs.test.js \
               packages/lua-bridge/dist/test/eval_node_paths.test.js \
+              packages/lua-bridge/dist/test/tree_unlock_constraint_live.test.js \
               packages/lua-bridge/dist/test/pob2_025_dual_abi.test.js \
               packages/lua-bridge/dist/test/corpse_explosion_and_main_skill_shield.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \

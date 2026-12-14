@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildUnlockContextFromInfo,
   collectLockedNodeIds,
   evaluateNodeUnlockConstraint,
   formatNodeUnlockConstraintError,
@@ -9,6 +10,7 @@ import {
   type NodeUnlockConstraint,
   normalizeAscendancyIdentity,
   parseNodeUnlockConstraint,
+  parseVariantOverridesFromTreeState,
 } from "../src/tree_unlock.js";
 
 describe("tree unlockConstraint primitives", () => {
@@ -126,5 +128,69 @@ describe("tree unlockConstraint primitives", () => {
     assert.match(msg, /60267 \(The Cup Runneth Over\)/);
     assert.match(msg, /4914 \(Deep Chalice\)/);
     assert.match(msg, /56156 \(Tempered Chalice\)/);
+  });
+
+  it("parses and enforces variantRequirement (satisfied vs unsatisfied vs blank placeholder)", () => {
+    const moltenUc = parseNodeUnlockConstraint({
+      nodes: [],
+      variantRequirement: { nodeId: 635, effectId: 19007 },
+    });
+    assert.deepEqual(moltenUc, {
+      nodes: [],
+      variantRequirement: { nodeId: 635, effectId: 19007 },
+    });
+    const blankUc = parseNodeUnlockConstraint({
+      nodes: [],
+      variantRequirement: { nodeId: 635 },
+    });
+    assert.deepEqual(blankUc, {
+      nodes: [],
+      variantRequirement: { nodeId: 635 },
+    });
+
+    const parsedVariants = parseVariantOverridesFromTreeState({
+      allocatedNodes: [50986, 635],
+      variantOverrides: { "635": 19007, bad: 123 },
+    });
+    assert.equal(parsedVariants?.get(635), 19007);
+    assert.equal(parsedVariants?.size, 1);
+
+    // Unsatisfied: parent 635 not allocated.
+    const ctxUnalloc = buildUnlockContextFromInfo({
+      buildInfo: { ascendClassName: "Master at Arms", ascendClassInternalId: "Duelist1" },
+      treeState: { variantOverrides: { "635": 19007 } },
+      allocatedNodeIds: new Set([50986]),
+    });
+    const unallocCheck = evaluateNodeUnlockConstraint(moltenUc, ctxUnalloc);
+    assert.equal(unallocCheck.unlocked, false);
+    assert.equal(unallocCheck.variantMismatch, true);
+    const errMsg = formatNodeUnlockConstraintError(
+      15234,
+      "Molten Offering",
+      unallocCheck,
+      ctxUnalloc,
+    );
+    assert.match(errMsg, /variantRequirement/);
+    assert.match(errMsg, /635/);
+    assert.match(errMsg, /19007/);
+
+    // Unsatisfied: parent 635 allocated, but different warband variant (19993 != 19007).
+    const ctxWrongVariant = buildUnlockContextFromInfo({
+      buildInfo: { ascendClassInternalId: "Duelist1" },
+      treeState: { variantOverrides: { "635": 19993 } },
+      allocatedNodeIds: new Set([50986, 635]),
+    });
+    assert.equal(isNodeUnlocked(moltenUc, ctxWrongVariant), false);
+
+    // Satisfied: parent 635 allocated AND variantOverrides[635] === 19007.
+    const ctxSatisfied = buildUnlockContextFromInfo({
+      buildInfo: { ascendClassInternalId: "Duelist1" },
+      treeState: { variantOverrides: { "635": 19007 } },
+      allocatedNodeIds: new Set([50986, 635]),
+    });
+    assert.equal(isNodeUnlocked(moltenUc, ctxSatisfied), true);
+
+    // Blank placeholder node (no effectId) remains permanently locked even with a variant selected.
+    assert.equal(isNodeUnlocked(blankUc, ctxSatisfied), false);
   });
 });

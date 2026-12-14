@@ -94,8 +94,8 @@
     },
     {
       "file": "lua/poe2_shields.lua",
-      "bytes": 21070,
-      "sha256": "30fad758fc0e38db561f4d3b9d1b7f2da85ff90bcff9c0093f0ef6161116d347"
+      "bytes": 21259,
+      "sha256": "e615020b7f649d0dd608d43058b466449d09b81a3c9a4ff1b504079658d175ae"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
@@ -144,8 +144,8 @@
     },
     {
       "file": "lua/tree_unlock_constraint.lua",
-      "bytes": 7257,
-      "sha256": "bb6912afc6691489c729bc6a4bf2b133e6818430c2987dadb1bda523950ae6c3"
+      "bytes": 9456,
+      "sha256": "824346f5ed311010c05ff2f9979a66fc1200f3a6539afdd17d36055f10fe0ce2"
     },
     {
       "file": "lua/unique_rank_kernel.lua",

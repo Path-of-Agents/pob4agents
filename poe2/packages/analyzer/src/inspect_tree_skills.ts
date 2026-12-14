@@ -77,6 +77,7 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly className: string;
   readonly classNameZh?: string | undefined;
   readonly ascendClassName: string;
+  readonly ascendClassInternalId?: string | undefined;
   readonly ascendClassNameZh?: string | undefined;
   readonly points: Readonly<Record<string, unknown>>;
   readonly allocatedCount: number;
@@ -85,6 +86,7 @@ export interface AllocatedTreeResult extends VersionStampMeta {
   readonly ascendancyNotables: readonly AllocatedTreeNotableEntry[];
   readonly keystones: readonly AllocatedTreeNotableEntry[];
   readonly overrides: Readonly<Record<string, unknown>>;
+  readonly variantOverrides?: Readonly<Record<string, number>> | undefined;
   readonly weaponSetState: Readonly<Record<string, unknown>>;
   readonly activeSpecId: number | null;
   readonly specs: readonly TreeSpecEntry[];
@@ -226,6 +228,16 @@ export async function inspectAllocatedTree(
   const rawClassName = readOptionalString(info, "className")?.trim() ?? "";
   const className = rawClassName || "Unknown";
   const ascendClassName = readStringOr(info, "ascendClassName");
+  const ascendClassInternalId = readStringOr(info, "ascendClassInternalId").trim() || undefined;
+  const rawVariantOverrides = readRecord(state, "variantOverrides");
+  const variantOverridesRec: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawVariantOverrides)) {
+    if (/^\d+$/.test(k) && typeof v === "number" && Number.isInteger(v) && v > 0) {
+      variantOverridesRec[k] = v;
+    }
+  }
+  const variantOverrides =
+    Object.keys(variantOverridesRec).length > 0 ? variantOverridesRec : undefined;
   const classLocale = resolvePoe2ClassLocale(effectiveLang);
   const classNameZh =
     classLocale !== null
@@ -267,6 +279,7 @@ export async function inspectAllocatedTree(
       className,
       ...(classNameZh !== undefined ? { classNameZh } : {}),
       ascendClassName,
+      ...(ascendClassInternalId !== undefined ? { ascendClassInternalId } : {}),
       ...(ascendClassNameZh !== undefined ? { ascendClassNameZh } : {}),
       points,
       allocatedCount: allocatedNodes.length,
@@ -275,6 +288,7 @@ export async function inspectAllocatedTree(
       ascendancyNotables,
       keystones,
       overrides,
+      ...(variantOverrides !== undefined ? { variantOverrides } : {}),
       weaponSetState: ws,
       activeSpecId,
       specs,

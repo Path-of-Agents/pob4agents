@@ -20,6 +20,7 @@ import {
 } from "@pob4agents/analyzer";
 import {
   AppError,
+  buildUnlockContextFromInfo,
   EXIT_CODES,
   GAME_ID,
   type NodeUnlockContext,
@@ -399,10 +400,17 @@ export async function handleTreeOptimizeRpc(
     const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices);
     const allocatedIds = treeState.allocatedNodes;
     const allocSet = new Set<number>(allocatedIds);
-    const unlockContext: NodeUnlockContext = {
+    const unlockContext = buildUnlockContextFromInfo({
+      buildInfo: info,
+      treeState: {
+        ...(treeState.variantOverrides !== undefined
+          ? { variantOverrides: treeState.variantOverrides }
+          : {}),
+      },
       ascendancyName: treeState.ascendClassName,
+      ascendancyInternalId: treeState.ascendClassInternalId,
       allocatedNodeIds: allocSet,
-    };
+    });
     const lockedNodeIds = collectLockedTopologyNodeIds(topology, unlockContext);
 
     if (mode === "plan") {

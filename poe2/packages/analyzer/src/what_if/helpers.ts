@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, readStringOr } from "@pob4agents/core";
+import { isRecord, parseVariantOverridesFromTreeState, readStringOr } from "@pob4agents/core";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import { readInteger, readNumberArray, readRecord, readRecordArray } from "../worker_adapter.js";
 
@@ -125,6 +125,7 @@ export async function fetchEquippedSlotRaw(
 export interface TreePreState {
   readonly allocatedNodes: ReadonlySet<number>;
   readonly overrides: Readonly<Record<string, unknown>>;
+  readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
   readonly allocMode: number | undefined;
   readonly nodeModes: Readonly<Record<string, unknown>>;
   readonly hashOverrides: Readonly<Record<string, unknown>>;
@@ -135,6 +136,7 @@ export async function readTreeSnapshotState(worker: SnapshotWorker): Promise<Tre
   const ts = await worker.call("get_tree_state", {});
   const allocatedNodes = new Set(readNumberArray(ts, "allocatedNodes").map((n) => Math.trunc(n)));
   const overrides = readRecord(ts, "overrides");
+  const variantOverrides = parseVariantOverridesFromTreeState(ts);
 
   let allocMode: number | undefined;
   let nodeModes: Record<string, unknown> = {};
@@ -157,6 +159,7 @@ export async function readTreeSnapshotState(worker: SnapshotWorker): Promise<Tre
   return {
     allocatedNodes,
     overrides,
+    ...(variantOverrides !== undefined ? { variantOverrides } : {}),
     allocMode,
     nodeModes,
     hashOverrides,

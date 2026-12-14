@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  buildUnlockContextFromInfo,
+  GAME_ID,
+  readStringOr,
+} from "@pob4agents/core";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -326,11 +331,15 @@ export async function scanSpecialJewelRadar(
   }
   const treeVersion = readStringOr(info, "treeVersion") || undefined;
 
+  let treeStatePayload: Record<string, unknown> = {};
   let allocatedIds = new Set<number>();
   try {
-    const ts = await worker.call("get_tree_state", {});
-    allocatedIds = new Set(readNumberArray(ts, "allocatedNodes").map((n) => Math.trunc(n)));
+    treeStatePayload = await worker.call("get_tree_state", {});
+    allocatedIds = new Set(
+      readNumberArray(treeStatePayload, "allocatedNodes").map((n) => Math.trunc(n)),
+    );
   } catch {
+    treeStatePayload = {};
     allocatedIds = new Set();
   }
 
@@ -344,13 +353,14 @@ export async function scanSpecialJewelRadar(
   const radiusTier = options.radiusTier ?? "large";
   const mainSkillName = options.mainSkillName ?? "Main Skill";
 
-  const ascendancyName = readStringOr(info, "ascendClassName");
-  const ascendancyInternalId = readStringOr(info, "ascendClassInternalId") || undefined;
-  const lockedNodeIds = collectLockedTopologyNodeIds(topology, {
-    ascendancyName,
-    ascendancyInternalId,
-    allocatedNodeIds: allocatedIds,
-  });
+  const lockedNodeIds = collectLockedTopologyNodeIds(
+    topology,
+    buildUnlockContextFromInfo({
+      buildInfo: info,
+      treeState: treeStatePayload,
+      allocatedNodeIds: allocatedIds,
+    }),
+  );
 
   const drafts: Stage1Draft[] = [];
   prefilterRadiusSockets(topology, allocatedIds, activeFamilies, radiusTier, drafts, lockedNodeIds);

@@ -2,15 +2,22 @@
 import { isRecord, isUnknownArray, ownValue, readStringOr } from "./guards.js";
 import { resolvePoe2ClassOrAscendancyEn } from "./i18n/classes.js";
 
+export interface NodeVariantRequirement {
+  readonly nodeId: number;
+  readonly effectId?: number | undefined;
+}
+
 export interface NodeUnlockConstraint {
   readonly ascendancy?: string | undefined;
   readonly nodes: readonly number[];
+  readonly variantRequirement?: NodeVariantRequirement | undefined;
 }
 
 export interface NodeUnlockContext {
   readonly ascendancyName?: string | undefined;
   readonly ascendancyInternalId?: string | undefined;
   readonly allocatedNodeIds: ReadonlySet<number>;
+  readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
 }
 
 export interface NodeUnlockCheckResult {
@@ -18,6 +25,8 @@ export interface NodeUnlockCheckResult {
   readonly ascendancyMismatch: boolean;
   readonly requiredAscendancy?: string | undefined;
   readonly missingNodeIds: readonly number[];
+  readonly variantMismatch: boolean;
+  readonly requiredVariant?: NodeVariantRequirement | undefined;
 }
 
 /**
@@ -78,6 +87,70 @@ export function normalizeAscendancyIdentity(raw: string | undefined): string {
   return low;
 }
 
+function parsePositiveInt(raw: unknown): number | undefined {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) {
+    return raw;
+  }
+  if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
+export function parseVariantOverridesFromTreeState(
+  raw: unknown,
+): ReadonlyMap<number, number> | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const vo = ownValue(raw, "variantOverrides");
+  if (!isRecord(vo)) {
+    return undefined;
+  }
+  const out = new Map<number, number>();
+  for (const [k, v] of Object.entries(vo)) {
+    const nodeId = parsePositiveInt(k);
+    const effectId = parsePositiveInt(v);
+    if (nodeId !== undefined && effectId !== undefined) {
+      out.set(nodeId, effectId);
+    }
+  }
+  return out.size > 0 ? out : undefined;
+}
+
+export function buildUnlockContextFromInfo(input: {
+  readonly buildInfo?: Readonly<Record<string, unknown>> | undefined;
+  readonly treeState?: Readonly<Record<string, unknown>> | undefined;
+  readonly ascendancyName?: string | undefined;
+  readonly ascendancyInternalId?: string | undefined;
+  readonly allocatedNodeIds: ReadonlySet<number>;
+  readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
+}): NodeUnlockContext {
+  const ascendancyName =
+    input.ascendancyName !== undefined && input.ascendancyName.trim().length > 0
+      ? input.ascendancyName.trim()
+      : input.buildInfo !== undefined
+        ? readStringOr(input.buildInfo, "ascendClassName").trim()
+        : "";
+  const rawInternal =
+    input.ascendancyInternalId !== undefined && input.ascendancyInternalId.trim().length > 0
+      ? input.ascendancyInternalId.trim()
+      : input.buildInfo !== undefined
+        ? readStringOr(input.buildInfo, "ascendClassInternalId").trim()
+        : "";
+  const variantOverrides =
+    input.variantOverrides ?? parseVariantOverridesFromTreeState(input.treeState);
+  return {
+    ascendancyName,
+    ...(rawInternal.length > 0 ? { ascendancyInternalId: rawInternal } : {}),
+    allocatedNodeIds: input.allocatedNodeIds,
+    ...(variantOverrides !== undefined && variantOverrides.size > 0 ? { variantOverrides } : {}),
+  };
+}
+
 export function parseNodeUnlockConstraint(raw: unknown): NodeUnlockConstraint | undefined {
   if (!isRecord(raw)) {
     return undefined;
@@ -89,27 +162,29 @@ export function parseNodeUnlockConstraint(raw: unknown): NodeUnlockConstraint | 
   const seen = new Set<number>();
   if (isUnknownArray(rawNodes)) {
     for (const item of rawNodes) {
-      let id: number | null = null;
-      if (typeof item === "number" && Number.isInteger(item) && item > 0) {
-        id = item;
-      } else if (typeof item === "string" && /^\d+$/.test(item.trim())) {
-        const parsed = Number.parseInt(item.trim(), 10);
-        if (Number.isSafeInteger(parsed) && parsed > 0) {
-          id = parsed;
-        }
-      }
-      if (id !== null && !seen.has(id)) {
+      const id = parsePositiveInt(item);
+      if (id !== undefined && !seen.has(id)) {
         seen.add(id);
         nodes.push(id);
       }
     }
   }
-  if (ascendancy === undefined && nodes.length === 0) {
+  const rawVr = ownValue(raw, "variantRequirement");
+  let variantRequirement: NodeVariantRequirement | undefined;
+  if (isRecord(rawVr)) {
+    const nodeId = parsePositiveInt(ownValue(rawVr, "nodeId"));
+    if (nodeId !== undefined) {
+      const effectId = parsePositiveInt(ownValue(rawVr, "effectId"));
+      variantRequirement = effectId !== undefined ? { nodeId, effectId } : { nodeId };
+    }
+  }
+  if (ascendancy === undefined && nodes.length === 0 && variantRequirement === undefined) {
     return undefined;
   }
   return {
     ...(ascendancy !== undefined ? { ascendancy } : {}),
     nodes,
+    ...(variantRequirement !== undefined ? { variantRequirement } : {}),
   };
 }
 
@@ -118,7 +193,12 @@ export function evaluateNodeUnlockConstraint(
   context: NodeUnlockContext,
 ): NodeUnlockCheckResult {
   if (constraint === undefined) {
-    return { unlocked: true, ascendancyMismatch: false, missingNodeIds: [] };
+    return {
+      unlocked: true,
+      ascendancyMismatch: false,
+      missingNodeIds: [],
+      variantMismatch: false,
+    };
   }
   const requiredRaw = constraint.ascendancy?.trim();
   const requiredKey = normalizeAscendancyIdentity(requiredRaw);
@@ -134,13 +214,26 @@ export function evaluateNodeUnlockConstraint(
       missingNodeIds.push(reqId);
     }
   }
+  let variantMismatch = false;
+  const vr = constraint.variantRequirement;
+  if (vr !== undefined) {
+    if (vr.effectId === undefined) {
+      variantMismatch = true;
+    } else {
+      const parentAllocated = context.allocatedNodeIds.has(vr.nodeId);
+      const activeEffectId = context.variantOverrides?.get(vr.nodeId);
+      variantMismatch = !parentAllocated || activeEffectId !== vr.effectId;
+    }
+  }
   return {
-    unlocked: !ascendancyMismatch && missingNodeIds.length === 0,
+    unlocked: !ascendancyMismatch && !variantMismatch && missingNodeIds.length === 0,
     ascendancyMismatch,
     ...(requiredRaw !== undefined && requiredRaw.length > 0
       ? { requiredAscendancy: requiredRaw }
       : {}),
     missingNodeIds,
+    variantMismatch,
+    ...(vr !== undefined ? { requiredVariant: vr } : {}),
   };
 }
 
@@ -183,6 +276,25 @@ export function formatNodeUnlockConstraintError(
   if (check.ascendancyMismatch && check.requiredAscendancy !== undefined) {
     const curAsc = context.ascendancyName?.trim() || context.ascendancyInternalId?.trim() || "None";
     parts.push(`requires ascendancy '${check.requiredAscendancy}' (current: '${curAsc}')`);
+  }
+  if (check.variantMismatch && check.requiredVariant !== undefined) {
+    const vr = check.requiredVariant;
+    const parentNm = resolveNodeName?.(vr.nodeId)
+      ?.replace(/[\r\n\u2028\u2029]+/g, " ")
+      .trim();
+    const parentLabel =
+      parentNm !== undefined && parentNm.length > 0
+        ? `${vr.nodeId} (${parentNm})`
+        : String(vr.nodeId);
+    if (vr.effectId === undefined) {
+      parts.push(`requires selecting a variant on node ${parentLabel} (placeholder node)`);
+    } else {
+      const parentAlloc = context.allocatedNodeIds.has(vr.nodeId);
+      const activeEff = context.variantOverrides?.get(vr.nodeId);
+      parts.push(
+        `requires variantRequirement node ${parentLabel} with effectId ${vr.effectId} (allocated=${parentAlloc}, activeEffectId=${activeEff ?? "none"})`,
+      );
+    }
   }
   if (check.missingNodeIds.length > 0) {
     const labels = check.missingNodeIds.map((id) => {

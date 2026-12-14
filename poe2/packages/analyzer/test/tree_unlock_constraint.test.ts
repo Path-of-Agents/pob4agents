@@ -592,4 +592,128 @@ describe("PoE2 1.0 unlockConstraint full-chain governance (real tree_1_0.lua.gz)
     assert.equal(okBro.ok, true);
     assert.deepEqual(brotherhood.clickLog, [20677, 10451, 49819]);
   });
+
+  it("parses native 1_0 variantRequirement from tree.lua and guards what-if tree (satisfied vs unsatisfied)", async () => {
+    const miniVariantLua = `return {
+      groups = { [1] = { x = 0, y = 0, orbits = { 1 } } },
+      constants = { orbitRadii = { [1] = 0, [2] = 82 }, skillsPerOrbit = { [1] = 1, [2] = 6 } },
+      nodes = {
+        [635] = { name = "Warband", ascendancyName = "Master at Arms", isNotable = true, group = 1, orbit = 0, orbitIndex = 0, connections = { [1] = { id = 15234 } } },
+        [15234] = {
+          name = "Molten Offering",
+          ascendancyName = "Master at Arms",
+          isNotable = true,
+          group = 1,
+          orbit = 1,
+          orbitIndex = 0,
+          variantRequirement = { effectId = 19007, nodeId = 635 },
+          connections = { [1] = { id = 635 } },
+        },
+        [2350] = {
+          name = "Unrevealed Warband Passive",
+          ascendancyName = "Master at Arms",
+          isNotable = true,
+          group = 1,
+          orbit = 1,
+          orbitIndex = 1,
+          variantRequirement = { nodeId = 635 },
+          connections = { [1] = { id = 635 } },
+        },
+      },
+    }`;
+    const variantTopo = parseTreeTopologyFromLua(miniVariantLua, "1_0");
+    assert.deepEqual(variantTopo.nodes.get(15234)?.unlockConstraint, {
+      nodes: [],
+      variantRequirement: { nodeId: 635, effectId: 19007 },
+    });
+    assert.deepEqual(variantTopo.nodes.get(2350)?.unlockConstraint, {
+      nodes: [],
+      variantRequirement: { nodeId: 635 },
+    });
+    const variantPayload = topologyToRpcPayload(variantTopo);
+
+    const makeVariantWorker = (
+      initialAlloc: readonly number[],
+      variantOverrides?: Record<string, number>,
+    ) => {
+      let alloc = new Set<number>(initialAlloc);
+      const snapshots = new Map<string, Set<number>>();
+      let snapSeq = 0;
+      const clickLog: number[] = [];
+      const worker = createTestWorker(
+        {
+          get_build_info: () => ({
+            className: "Duelist",
+            ascendClassName: "Master at Arms",
+            ascendClassInternalId: "Duelist1",
+            treeVersion: "1_0",
+          }),
+          get_tree_state: () => ({
+            allocatedNodes: [...alloc],
+            ...(variantOverrides !== undefined ? { variantOverrides } : {}),
+          }),
+          get_tree_topology: () => variantPayload,
+          cow_snapshot: () => {
+            snapSeq += 1;
+            const snapId = `vsnap_${snapSeq}`;
+            snapshots.set(snapId, new Set(alloc));
+            return { ok: true, snapId };
+          },
+          cow_restore: (p) => {
+            const snapId = String(ownValue(p, "snapId") ?? "");
+            const saved = snapshots.get(snapId);
+            if (saved !== undefined) alloc = new Set(saved);
+            return { ok: true };
+          },
+          cow_drop: (p) => {
+            snapshots.delete(String(ownValue(p, "snapId") ?? ""));
+            return { ok: true };
+          },
+          tree_click: (p) => {
+            const id = Number(ownValue(p, "id"));
+            clickLog.push(id);
+            alloc.add(id);
+            return { ok: true, changed: true, allocatedNodes: [...alloc] };
+          },
+          eval_isolated_node: (p) => ({
+            nodeId: Number(ownValue(p, "id")),
+            name: "Molten Offering",
+          }),
+          get_stats: () => ({
+            stats: { CombinedDPS: 100000 + alloc.size * 1000, TotalEHP: 20000 },
+          }),
+        },
+        { treeTopology: true, cowSnapshot: true },
+      );
+      return { worker, clickLog, getAlloc: () => [...alloc] };
+    };
+
+    // Unsatisfied: 635 allocated, no variant selected -> explicit variantRequirement error, 0 clicks.
+    const locked = makeVariantWorker([635]);
+    await assert.rejects(
+      () => whatIfTree(locked.worker, { treeNode: 15234 }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        /variantRequirement/i.test(err.message) &&
+        /635/.test(err.message) &&
+        /19007/.test(err.message),
+    );
+    assert.deepEqual(locked.clickLog, []);
+
+    // Satisfied: 635 allocated with variantOverrides[635] = 19007 -> allowed cleanly!
+    const unlocked = makeVariantWorker([635], { "635": 19007 });
+    const res = await whatIfTree(unlocked.worker, { treeNode: 15234 });
+    assert.equal(res.ok, true);
+    assert.deepEqual(unlocked.clickLog, [15234]);
+
+    // Blank placeholder node (no effectId) remains blocked even when 19007 is selected.
+    await assert.rejects(
+      () => whatIfTree(unlocked.worker, { treeNode: 2350 }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        /placeholder/i.test(err.message),
+    );
+  });
 });
