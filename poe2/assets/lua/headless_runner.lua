@@ -257,8 +257,21 @@ Texture = { new = function() return setmetatable({}, texMT) end }
 
 local function noop() end
 function GetScreenSize() return SW, SH end
-function GetVirtualScreenSize() return SW, SH end
 function GetScreenScale() return 1 end
+-- #2788 moved GetVirtualScreenSize from Common.lua to Launch.lua; keep a scale-aware
+-- fallback both pre- and post-Launch for 78a76495+ and older 868135ae engines.
+local function default_virtual_screen_size()
+	local w, h = GetScreenSize()
+	local scale = (type(GetScreenScale) == "function" and tonumber(GetScreenScale())) or 1
+	if scale > 0 and scale ~= 1 then
+		w = math.floor(w / scale)
+		h = math.floor(h / scale)
+	end
+	return w, h
+end
+if type(GetVirtualScreenSize) ~= "function" then
+	GetVirtualScreenSize = default_virtual_screen_size
+end
 function GetDrawLayer() return 0, 0 end
 function GetDrawColor() return 1, 1, 1, 1 end
 function GetDPIScaleOverridePercent() return 0 end
@@ -337,6 +350,9 @@ do
 end
 arg = {}
 dofile("Launch.lua")
+if type(GetVirtualScreenSize) ~= "function" then
+	GetVirtualScreenSize = default_virtual_screen_size
+end
 runCallback("OnInit")
 if __mainObject__ and __mainObject__.main and READONLY_GAME_DIR then
 	__mainObject__.main.SaveSettings = noop

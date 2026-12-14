@@ -804,7 +804,9 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
           readonly nameFragment: string;
           readonly expectDims: readonly RedTextAffectedDimension[];
           readonly requireDirectCore?: boolean;
+          readonly optionalIfNativelyParsed?: boolean;
         }>;
+        readonly forbidLineFragments?: readonly string[];
       }> = [
         {
           label: "Master at Arms (Manifold Master + Karui Artefacts)",
@@ -825,11 +827,15 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
             },
             {
               nameFragment: "Karui Artefacts",
-              // PoB2 1.0 ModParser.lua natively parses GuardFromManaFlaskRecovery, so only the Life-Cost -> Added Phys line remains red text.
+              // PoB2 #2806 (78a76495+) natively parses Life-Cost -> Added Phys too, so Karui Artefacts has 0 red text on 78a76495+
+              // while still surfacing as core_suspect on pre-#2806 engines.
               expectDims: ["dps", "sustain", "mechanics"],
               requireDirectCore: true,
+              optionalIfNativelyParsed: true,
             },
           ],
+          // #2793 caches unselected variant names/lines on Formative Years (30726); red_text_probe must not leak them.
+          forbidLineFragments: ["Blackguard Training", "Pit Fighter", "Slumborn Cunning"],
         },
         {
           label: "Master at Arms (Traditions of Combat: Vaal Artefacts)",
@@ -935,6 +941,9 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
         ];
         for (const exp of sc.expectSources) {
           const matched = allEntries.find((e) => e.sourceName.includes(exp.nameFragment));
+          if (matched === undefined && exp.optionalIfNativelyParsed === true) {
+            continue;
+          }
           assert.ok(
             matched !== undefined,
             `expected ${sc.label} to surface '${exp.nameFragment}', got ${JSON.stringify(allEntries.map((e) => e.sourceName))}`,
@@ -957,6 +966,14 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
               `expected '${exp.nameFragment}' dims ${JSON.stringify(matched.affectedDimensions)} to include ${dim}`,
             );
           }
+        }
+        for (const forbidden of sc.forbidLineFragments ?? []) {
+          const leaked = allEntries.find((e) => e.line.includes(forbidden));
+          assert.equal(
+            leaked,
+            undefined,
+            `expected ${sc.label} not to leak display-only variant line '${forbidden}', got ${JSON.stringify(leaked)}`,
+          );
         }
       }
     } finally {

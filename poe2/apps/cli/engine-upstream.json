@@ -1,7 +1,7 @@
 {
   "mode": "commit",
   "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
-  "ref": "868135ae474ee4014a32e3bd6a4a1d7a6e1ad4e9",
+  "ref": "78a76495ca758f3422f5e31293c8046677f62174",
   "branch": "dev",
-  "note": "PoE2 1.0.0 full game data export + post-export fixes (#2741 clean 0_5 tree revert + #2744 base implicit skill export + #2745 skill gem/search/Charm Limit crashes + #2747 1.0-export triggers + #2748 new shield runes + #2760 switchable Abyssal Lich ascendancy nodes + #2749 basic trap crafting + unique shields granted skills + #2722 breakdown sourceless mod crash + #2752 1.0 trade categories + #2765 copypaste tests + #2764 Darkness to Nightguard rename + #2769 unrecognised import skill reporting)"
+  "note": "PoE2 1.0.0 full game data export + post-export fixes through 78a76495 (+11 commits: #2804 Living Bomb non-item skill + #2790 hyphenated gem paste + #2771 Hand Wraps defences per 2 levels + #2778 1.0 gem updates & Adhesive Grenades II config + #2793 multiple-choice unselected description + #2788 GetVirtualScreenSize in Launch.lua + #2806 Knight/Master at Arms ascendancy wording + #2812 additional base attack time + #2774 1.0 Brutality + #2815 baseFlags fixes + #2813 skip unreachable ascendancy node power)"
 }
