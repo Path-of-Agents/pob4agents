@@ -243,7 +243,7 @@ export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] =
     cn: "骑士",
     tw: "騎士",
     className: "Duelist",
-    aliases: ["The Knight"],
+    aliases: ["The Knight", "断罪骁骑"],
   },
   {
     kind: "ascendancy",
@@ -269,7 +269,7 @@ export const POE2_CLASSES_AND_ASCENDANCIES_I18N: readonly Poe2ClassI18nEntry[] =
     cn: "潜行者",
     tw: "潛行者",
     className: "Shadow",
-    aliases: ["The Infiltrator"],
+    aliases: ["The Infiltrator", "潜伏者"],
   },
 ] as const;
 

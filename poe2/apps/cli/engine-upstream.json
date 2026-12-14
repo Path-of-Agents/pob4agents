@@ -1,7 +1,7 @@
 {
   "mode": "commit",
   "repo": "PathOfBuildingCommunity/PathOfBuilding-PoE2",
-  "ref": "78a76495ca758f3422f5e31293c8046677f62174",
-  "branch": "dev",
-  "note": "PoE2 1.0.0 full game data export + post-export fixes through 78a76495 (+11 commits: #2804 Living Bomb non-item skill + #2790 hyphenated gem paste + #2771 Hand Wraps defences per 2 levels + #2778 1.0 gem updates & Adhesive Grenades II config + #2793 multiple-choice unselected description + #2788 GetVirtualScreenSize in Launch.lua + #2806 Knight/Master at Arms ascendancy wording + #2812 additional base attack time + #2774 1.0 Brutality + #2815 baseFlags fixes + #2813 skip unreachable ascendancy node power)"
+  "ref": "3d6df1a6600976d50131baa5698e606f31e51db5",
+  "branch": "master",
+  "note": "PoB2 official Release v0.26.0 (3d6df1a6, +7 commits over 78a76495: #2762 preserve mod rolls on rune items + #2784 clamp removed skill stat sets + #2761 1.0 equipment/character import & CharacterSkillDisplayMods + #2818 multiple-choice variant node import + #2739 charm flat Guard + #2816 shield soul core / Parry SkillStatMap CI fixes + #2819 Release 0.26.0 manifest, QueryMods, TradeSiteStats, LegionPassives)"
 }

@@ -7,7 +7,13 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
-import { isRecord, isUnknownArray, readOptionalString, xmlToShareCode } from "@pob4agents/core";
+import {
+  isRecord,
+  isUnknownArray,
+  readOptionalString,
+  resolvePoe2ClassOrAscendancyEn,
+  xmlToShareCode,
+} from "@pob4agents/core";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
@@ -466,12 +472,12 @@ describe("PoE2 1.0 class/ascendancy localization fallback across CLI and live en
       for (const tc of [
         {
           xml: DUELIST_1_0_XML,
-          expectedAscZh: "武器大师",
+          allowedAscZh: new Set(["武器大师", "万兵之主"]),
           rawAscEn: "Master at Arms",
         },
         {
           xml: SHADOW_1_0_XML,
-          expectedAscZh: "潜行者",
+          allowedAscZh: new Set(["潜行者", "潜伏者"]),
           rawAscEn: "Infiltrator",
         },
       ]) {
@@ -481,33 +487,38 @@ describe("PoE2 1.0 class/ascendancy localization fallback across CLI and live en
         assert.equal(loadJsonRes.code, 0, loadJsonRes.stdout + loadJsonRes.stderr);
         const loadJson: unknown = JSON.parse(loadJsonRes.stdout);
         assert.ok(isRecord(loadJson) && isRecord(loadJson.buildInfo));
-        assert.equal(loadJson.buildInfo.ascendClassNameZh, tc.expectedAscZh);
+        const actualAscZh = readOptionalString(loadJson.buildInfo, "ascendClassNameZh") ?? "";
+        assert.ok(
+          tc.allowedAscZh.has(actualAscZh),
+          `Unexpected localized ascendancy '${actualAscZh}' for ${tc.rawAscEn}`,
+        );
+        assert.equal(resolvePoe2ClassOrAscendancyEn(actualAscZh), tc.rawAscEn);
 
         const loadMdRes = await captureCli(["load", code], { runtimeDir, env });
         assert.equal(loadMdRes.code, 0, loadMdRes.stdout + loadMdRes.stderr);
-        assert.ok(loadMdRes.stdout.includes(tc.expectedAscZh), loadMdRes.stdout);
+        assert.ok(loadMdRes.stdout.includes(actualAscZh), loadMdRes.stdout);
         assert.equal(loadMdRes.stdout.includes(tc.rawAscEn), false, loadMdRes.stdout);
 
         const sumJsonRes = await captureCli(["summary", "--json"], { runtimeDir, env });
         assert.equal(sumJsonRes.code, 0, sumJsonRes.stdout + sumJsonRes.stderr);
         const sumJson: unknown = JSON.parse(sumJsonRes.stdout);
         assert.ok(isRecord(sumJson) && isRecord(sumJson.build));
-        assert.equal(sumJson.build.ascendClassNameZh, tc.expectedAscZh);
+        assert.equal(sumJson.build.ascendClassNameZh, actualAscZh);
 
         const diagMdRes = await captureCli(["diagnose"], { runtimeDir, env });
         assert.equal(diagMdRes.code, 0, diagMdRes.stdout + diagMdRes.stderr);
-        assert.ok(diagMdRes.stdout.includes(tc.expectedAscZh), diagMdRes.stdout);
+        assert.ok(diagMdRes.stdout.includes(actualAscZh), diagMdRes.stdout);
         assert.equal(diagMdRes.stdout.includes(tc.rawAscEn), false, diagMdRes.stdout);
 
         const treeJsonRes = await captureCli(["tree", "--json"], { runtimeDir, env });
         assert.equal(treeJsonRes.code, 0, treeJsonRes.stdout + treeJsonRes.stderr);
         const treeJson: unknown = JSON.parse(treeJsonRes.stdout);
         assert.ok(isRecord(treeJson));
-        assert.equal(treeJson.ascendClassNameZh, tc.expectedAscZh);
+        assert.equal(treeJson.ascendClassNameZh, actualAscZh);
 
         const treeMdRes = await captureCli(["tree"], { runtimeDir, env });
         assert.equal(treeMdRes.code, 0, treeMdRes.stdout + treeMdRes.stderr);
-        assert.ok(treeMdRes.stdout.includes(tc.expectedAscZh), treeMdRes.stdout);
+        assert.ok(treeMdRes.stdout.includes(actualAscZh), treeMdRes.stdout);
         assert.equal(treeMdRes.stdout.includes(tc.rawAscEn), false, treeMdRes.stdout);
       }
     } finally {
