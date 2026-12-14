@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.8
+<!-- announce -->
+
+### 中文
+
+- 引擎升到 PoB2 正式版 `v0.26.0`（`3d6df1a6`，branch `master`，+7 个上游提交）：符文 rolled 值保留、删除 stat set 导致的崩溃修复、1.0 导入与 `CharacterSkillDisplayMods` / `ItemTools.getDefaultSkills`、多选变体节点导入、符咒 flat Guard、CI 修复与 Release `0.26.0` 清单。引擎包版本为 `0.26.0+dev.3d6df1a66009`，实测保留 `PoE2/Data/CharacterSkillDisplayMods.lua`。
+- 自更新防降级：新增回归测试，确认 `0.26.0+dev` 瘦身 pin 不会被远端 `master` 的 `0.26.0` 覆写，`PobTools-zh` 汉化仍可独立更新，上游出 `0.26.1` 后自动放行，旧的 `0.25.0+dev` pin 也能干净升级。
+- 汉化补齐 `data-30` 的职业别名：Knight（断罪骁骑）、Infiltrator（潜伏者）的繁转简映射，职业与升华名解析走同一套 `resolvePoe2ClassOrAscendancyEn`。
+- 业务代码本版只含上述适配；`assets/manifest.json` 仍 45 项（30 Lua + 15 data），汉化包仍为 `v1.8.17` / `data-30`。
+
+### English
+
+- The engine moves to PoB2 official `v0.26.0` (`3d6df1a6`, branch `master`, 7 upstream commits): rune rolled values preserved, the deleted stat set crash fixed, 1.0 import plus `CharacterSkillDisplayMods` / `ItemTools.getDefaultSkills`, multiple-choice variant node import, charm flat Guard, CI fixes and the `0.26.0` release manifest. The engine bundle reports `0.26.0+dev.3d6df1a66009` and keeps `PoE2/Data/CharacterSkillDisplayMods.lua` in the slim pack.
+- Self-update downgrade protection: a new regression test proves the `0.26.0+dev` archive pin is not overwritten by the remote `master` `0.26.0`, `PobTools-zh` still updates independently, upstream `0.26.1` unblocks automatically, and legacy `0.25.0+dev` pins upgrade cleanly.
+- The Chinese `data-30` class aliases are filled in: Knight (`断罪骁骑`) and Infiltrator (`潜伏者`) fold from Traditional to Simplified, with class and ascendancy names resolved through the same `resolvePoe2ClassOrAscendancyEn`.
+- Beyond those adaptations the application code is unchanged; `assets/manifest.json` stays at 45 entries (30 Lua + 15 data) and the Chinese pack stays at `v1.8.17` / `data-30`.
+
 ## v0.2.7
 <!-- announce -->
 
