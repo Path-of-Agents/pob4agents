@@ -124,8 +124,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 21337,
-      "sha256": "ecb48760cd0f3e4136ffad945f37c76a132ac81f215d97266fb13f64e05a5419"
+      "bytes": 21627,
+      "sha256": "fffadcbda38cb7588b50d1163f9db494da7eb9dc034d47dfb0bb2ab135cfba96"
     },
     {
       "file": "lua/trade_kernel.lua",

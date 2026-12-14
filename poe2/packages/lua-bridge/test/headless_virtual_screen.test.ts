@@ -5,7 +5,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { isRecord, ownValue, readOptionalBoolean, readOptionalNumber } from "@pob4agents/core";
+import {
+  isRecord,
+  isUnknownArray,
+  ownValue,
+  readOptionalBoolean,
+  readOptionalNumber,
+  readOptionalString,
+  xmlToShareCode,
+} from "@pob4agents/core";
 import {
   BridgeClient,
   buildEngineLaunchSpec,
@@ -26,17 +34,69 @@ function resolveLiveEngineDir(): string {
   return "";
 }
 
+function buildAssassinIntoTheShadowsXml(selectedEffectId?: number): string {
+  const overrides =
+    selectedEffectId !== undefined
+      ? `\n      <Overrides>\n        <VariantOverride nodeId="11312" effectId="${selectedEffectId}"/>\n      </Overrides>\n    `
+      : "";
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Shadow" ascendClassName="Assassin" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="4" ascendClassId="1" nodes="44683,5162,25344,11312">${overrides}</Spec>
+  </Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+}
+
+function buildInfiltratorGrandHeistXml(selectedEffectId?: number): string {
+  const overrides =
+    selectedEffectId !== undefined
+      ? `\n      <Overrides>\n        <VariantOverride nodeId="42151" effectId="${selectedEffectId}"/>\n      </Overrides>\n    `
+      : "";
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Shadow" ascendClassName="Infiltrator" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="4" ascendClassId="2" nodes="44683,45406,56451,38263,43555,42151">${overrides}</Spec>
+  </Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>
+</PathOfBuilding2>`;
+}
+
+function extractNodeRedLines(probe: Record<string, unknown>, nodeId: number): string[] {
+  const raw = ownValue(probe, "passives");
+  assert.equal(isUnknownArray(raw), true, "expected passives array from red_text_probe");
+  if (!isUnknownArray(raw)) {
+    return [];
+  }
+  const lines: string[] = [];
+  for (const entry of raw) {
+    if (isRecord(entry) && readOptionalNumber(entry, "nodeId") === nodeId) {
+      const line = readOptionalString(entry, "line");
+      if (line !== undefined) {
+        lines.push(line);
+      }
+    }
+  }
+  return lines;
+}
+
 describe("@pob4agents/lua-bridge headless GetVirtualScreenSize & variant red-text probes", () => {
   const liveEngineDir = resolveLiveEngineDir();
   const hasRealEngine = liveEngineDir.length > 0;
 
-  it("keeps GetVirtualScreenSize callable after Launch.lua (#2788) and recovers when Launch.lua omits it", {
+  it("keeps GetVirtualScreenSize scale-aware across #2788 Launch.lua, pre-#2788 Common.lua, and headless_runner fallback", {
     skip: !hasRealEngine,
   }, () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-vscreen-"));
     try {
       const luaDir = locatePoe2Assets().luaDir.replaceAll("\\", "/");
-      // 1. Real PoB2 Launch.lua (#2788) + GetScreenSize/GetScreenScale stubs
+      // 1. Check active engine Launch.lua (#2788+) or pre-#2788 Modules/Common.lua fallback
       const launchBody = `
 local cur_scale = 1
 function GetTime() return 0 end
@@ -51,14 +111,27 @@ function ConExecute() end
 function ConPrintf() end
 function SetWindowTitle() end
 dofile(game_dir .. "/Launch.lua")
-assert(type(GetVirtualScreenSize) == "function", "Launch.lua must expose GetVirtualScreenSize")
+local source_loc = "launch"
+if type(GetVirtualScreenSize) ~= "function" then
+  source_loc = "common"
+  local f = assert(io.open(game_dir .. "/Modules/Common.lua", "rb"))
+  local src = f:read("*a"):gsub("\\r\\n", "\\n")
+  f:close()
+  local fn_src = src:match("(function%s+GetVirtualScreenSize%(%)%s.-\\nend)")
+  assert(type(fn_src) == "string", "expected GetVirtualScreenSize in Launch.lua (#2788+) or Modules/Common.lua (pre-#2788)")
+  assert(loadstring(fn_src))()
+end
+assert(type(GetVirtualScreenSize) == "function", "GetVirtualScreenSize must be callable")
 local w1, h1 = GetVirtualScreenSize()
 cur_scale = 2
 local w2, h2 = GetVirtualScreenSize()
-io.stdout:write(dkjson.encode({ w1 = w1, h1 = h1, w2 = w2, h2 = h2 }), "\\n")
+io.stdout:write(dkjson.encode({ source = source_loc, w1 = w1, h1 = h1, w2 = w2, h2 = h2 }), "\\n")
 io.stdout:flush()
 `;
       const launchRes = runLuajitHarness(liveEngineDir, runtimeDir, "vscreen-launch", launchBody);
+      assert.ok(
+        ownValue(launchRes, "source") === "launch" || ownValue(launchRes, "source") === "common",
+      );
       assert.equal(ownValue(launchRes, "w1"), 1920);
       assert.equal(ownValue(launchRes, "h1"), 1080);
       assert.equal(ownValue(launchRes, "w2"), 960);
@@ -135,8 +208,10 @@ io.stdout:flush()
         assert.equal(ownValue(rpcResult, "h"), 540);
       }
 
-      // 3. Verify red_text_probe.lua stops scanning before #2793 display-only variant suffix
-      //    (both via isVariantName sentinel and when ProcessStats wipes isVariantName on unselected variants)
+      // 3. Verify red_text_probe.lua mirrors real PassiveSpec contract:
+      //    - unselected isMultipleChoiceVariant truncates at #nd.stats (even after ProcessStats strips isVariantName)
+      //    - selected variant stores variantEffectId ONLY on spec.hashOverrides[nid] while allocNodes[nid].stats stays empty ({})
+      //    - explicit isVariantName sentinel breaks immediately
       const variantBody = `
 local build = {
   calcsTab = { mainEnv = { player = { output = {} } } },
@@ -146,6 +221,9 @@ local build = {
   spec = {
     treeVersion = "1_0",
     curAscendClassName = "Master at Arms",
+    hashOverrides = {
+      [30727] = { variantEffectId = 19496 },
+    },
     allocNodes = {
       [30726] = {
         id = 30726,
@@ -173,10 +251,9 @@ local build = {
         ascendancyName = "Master at Arms",
         allocMode = 0,
         isMultipleChoiceVariant = true,
-        variantEffectId = 19496,
-        stats = { "Real selected variant unparsed line" },
-        sd = { "Real selected variant unparsed line" },
-        mods = { { extra = "Real selected variant unparsed line" } },
+        stats = {},
+        sd = { "Grants Skill: Blades of the Blackguard" },
+        mods = { { extra = "Grants Skill: Blades of the Blackguard" } },
       },
       [30728] = {
         id = 30728,
@@ -207,7 +284,7 @@ io.stdout:flush()
         .map((entry) => String(ownValue(entry, "line") ?? ""));
       assert.deepEqual(lines, [
         "Select a clever trick learned in your youth",
-        "Real selected variant unparsed line",
+        "Grants Skill: Blades of the Blackguard",
         "Base sentinel line",
       ]);
     } finally {
@@ -215,7 +292,7 @@ io.stdout:flush()
     }
   });
 
-  it("boots live headless_runner.lua against real PoB2 engine with healthy screen size and #2619 shield", {
+  it("boots live headless_runner.lua with #2619 shield and preserves real <VariantOverride> red text without leaking unselected variants", {
     skip: !hasRealEngine,
   }, async () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-vscreen-boot-"));
@@ -247,6 +324,85 @@ io.stdout:flush()
       if (isRecord(statsBody)) {
         assert.ok((readOptionalNumber(statsBody, "Life") ?? 0) > 0);
       }
+
+      // 1. Real <VariantOverride> on zero-base-stats node 42151 (The Grand Heist, Maligaro's Perfection effectId=15108).
+      //    allocNodes[42151].stats is empty ({}), so variantEffectId MUST be detected via spec.hashOverrides[42151].
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(buildInfiltratorGrandHeistXml(15108)), mode: "replace" },
+        30_000,
+      );
+      const heistSelected = extractNodeRedLines(
+        await client.call("red_text_probe", {}, 20_000),
+        42151,
+      );
+      assert.ok(
+        heistSelected.includes("Grants Item: Maligaro's Perfection"),
+        `expected selected 42151 (empty base stats) red text not to be truncated, got ${JSON.stringify(heistSelected)}`,
+      );
+      assert.equal(
+        heistSelected.some((ln) => ln.includes("Izaro") || ln.includes("Cadigan")),
+        false,
+        `must not leak unselected Grand Heist variants, got ${JSON.stringify(heistSelected)}`,
+      );
+
+      // Unselected 42151 (no <VariantOverride>): #2793 preview headers/lines must not leak (0 red lines).
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(buildInfiltratorGrandHeistXml()), mode: "replace" },
+        30_000,
+      );
+      const heistUnselected = extractNodeRedLines(
+        await client.call("red_text_probe", {}, 20_000),
+        42151,
+      );
+      assert.deepEqual(
+        heistUnselected,
+        [],
+        `must not leak #2793 unselected variant headers/lines on 42151, got ${JSON.stringify(heistUnselected)}`,
+      );
+
+      // 2. Real <VariantOverride> on non-empty-base-stats node 11312 (Into the Shadows, Veil of Night effectId=176).
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(buildAssassinIntoTheShadowsXml(176)), mode: "replace" },
+        30_000,
+      );
+      const selectedLines = extractNodeRedLines(
+        await client.call("red_text_probe", {}, 20_000),
+        11312,
+      );
+      assert.ok(
+        selectedLines.includes("Deflected Hits do not break Stealth"),
+        `expected selected Veil of Night red text on 11312, got ${JSON.stringify(selectedLines)}`,
+      );
+      assert.equal(
+        selectedLines.some((ln) => ln.includes("Elusive Shade") || ln.includes("Deflect all Hits")),
+        false,
+        `must not leak unselected Elusive Shade lines when Veil of Night is selected, got ${JSON.stringify(selectedLines)}`,
+      );
+
+      // Unselected 11312 (no <VariantOverride>): #2793 preview headers/lines stay hidden.
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(buildAssassinIntoTheShadowsXml()), mode: "replace" },
+        30_000,
+      );
+      const unselectedLines = extractNodeRedLines(
+        await client.call("red_text_probe", {}, 20_000),
+        11312,
+      );
+      assert.equal(
+        unselectedLines.some(
+          (ln) =>
+            ln.includes("Veil of Night") ||
+            ln.includes("Elusive Shade") ||
+            ln.includes("Deflected Hits") ||
+            ln.includes("Deflect all Hits"),
+        ),
+        false,
+        `must not leak #2793 unselected variant headers/lines on 11312, got ${JSON.stringify(unselectedLines)}`,
+      );
     } finally {
       await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
