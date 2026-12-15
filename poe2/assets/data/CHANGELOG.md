@@ -1,5 +1,21 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## Unreleased
+
+### 中文
+
+- 离线 SSOT 吸收 `PobTools-zh v1.8.17` / `data-30` 与 PoB2 `v0.26.0`（非回退合并，新增可复现管线命令 `absorb-zh-pack`）：`poe2_en_bases` 新增 `Prospero's Coin`（`1,856 -> 1,857`），`poe2_craft_l10n` 补齐 `zh_to_base` +125 条繁中底材、`zh_stat_templates` +128 条词缀模板；`wegame_runes_gems` 补齐最后 1 颗缺繁中的宝石 `Cloak of Darkness`（`影蔽防护`，简繁双 1,244/1,244 满覆，同 `isSupport` 汉折叠碰撞仍 35 条零新增，保留 PR #305 对 PoE1 `（辅）` 后缀的治理）；`rune_instill_catalog` 补齐符文繁中 `301 -> 318/318`、符文简中 `305 -> 318/318`、精魂辅助简中 `29 -> 33/33`；`wegame_cn_stat_patch` 补齐 3 条 1.0 繁中暗金并安全跳过冲突项；`han_fold.json` 已覆盖 Unicode 18.0.0 Unihan（2,810 条），无需变更。
+- PoE2 1.0 开服 Day 3 实网刷新：国服官市 `trade2:refresh-cn -- --live --write` 吸收 `static` 647/647 对齐、词缀模板 `3,182 -> 3,441`（+265 新增，含 6 条去重归入 `poe2_craft_l10n`）、底材 +1（`zh_to_base` 3,530）、暗金 +7（`zh_to_unique` `890 -> 897`）、涂灌 `877 -> 956/960`（+79）；`sync-poe2db-l10n` 复核 0 缺口；三服 `trade2_meta` 静态快照刷新至 1.0 Day 3（`intl` 1,101 / `tw` 1,037 / `cn` 1,078 词条，0 断裂语义意图）。
+- `modsview_weights.json.gz` 只读探查：实测 `poe2db.tw` 上 1.0 新增职业底材（`One_Hand_Swords`、`Daggers`、`Traps`）仍为未实测占位权重（`max_DropChance = 1`），严守 R-10 不编造权重，保持既有 `modsview_weights.json.gz` 不变。
+- 微瑕收尾：WeGame 预先中止错误标签对齐为 `GetShare`，并补充 `Decay` 繁中碰撞跳过说明。
+
+### English
+
+- Non-regressively absorbed `PobTools-zh v1.8.17` / `data-30` and PoB2 `v0.26.0` into offline SSOT via a new deterministic `absorb-zh-pack` pipeline command: `poe2_en_bases` adds `Prospero's Coin` (`1,856 -> 1,857`), `poe2_craft_l10n` gains +125 Traditional bases in `zh_to_base` and +128 clean `zh_stat_templates`, `wegame_runes_gems` fills the last missing Traditional gem `Cloak of Darkness` (`影蔽防护`, reaching 1,244/1,244 CN & TW with same-`isSupport` Han-folded collisions unchanged at 35 and PR #305 PoE1 suffix guards intact), `rune_instill_catalog` reaches 318/318 CN & TW runes and 33/33 CN spirit supports, `wegame_cn_stat_patch` adds 3 PoE2 1.0 TW uniques while safely skipping conflicts, and `han_fold.json` (Unicode 18.0.0 Unihan, 2,810 entries) stays unchanged.
+- PoE2 1.0 launch Day 3 live refresh: CN Trade2 `trade2:refresh-cn -- --live --write` aligns 647/647 static items, merges `3,182 -> 3,441` stat templates (+265 new, with 6 deduplicated into `poe2_craft_l10n`), +1 base (`zh_to_base` 3,530), +7 uniques (`zh_to_unique` `890 -> 897`), and `877 -> 956/960` (+79) instills; `sync-poe2db-l10n` confirms zero remaining CN/TW gem, rune, or reference card gaps; tri-realm `trade2_meta` fixtures refresh to 1.0 Day 3 (`intl` 1,101 / `tw` 1,037 / `cn` 1,078 stats, zero broken normative intents).
+- Read-only `modsview_weights.json.gz` audit: live `poe2db.tw` ModsView data for new 1.0 item classes (`One_Hand_Swords`, `Daggers`, `Traps`) still carries placeholder `max_DropChance = 1` weights, so `modsview_weights.json.gz` is kept unchanged per R-10.
+- Minor polish: aligned pre-aborted WeGame share-fetch error label to `GetShare` and documented the `Decay` TW collision skip in regression tests.
+
 ## v0.2.8
 <!-- announce -->
 

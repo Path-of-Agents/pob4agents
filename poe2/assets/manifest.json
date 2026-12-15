@@ -184,8 +184,8 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 83525,
-      "sha256": "a6ab6270e0d30b2e06f666842f0ad50faeb11e4c66814e89b9eaee2d17e81f77"
+      "bytes": 87011,
+      "sha256": "3bd19d211fff5e9188cbe38216f6171eb4aba368305c0142678febbdc714c561"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
@@ -219,13 +219,13 @@
     },
     {
       "file": "data/poe2_craft_l10n.json.gz",
-      "bytes": 89822,
-      "sha256": "bbad75c5e633bf30aaab3b2363b78a95d6af5c99102890c8a8d7b2d9b45ef6ae"
+      "bytes": 92861,
+      "sha256": "ce95d074c45a8b1246ffecfbbd4c1323868e46a40bb9708b4ef6d6d51c9a2a1b"
     },
     {
       "file": "data/poe2_en_bases.json.gz",
-      "bytes": 10613,
-      "sha256": "af85a484ee7b49fd312d4f8d633016b1372c486cee4cd1c45e4b92a44434a26a"
+      "bytes": 10629,
+      "sha256": "86d97a1952b80293c89397cf7c31850b2e349195ec5b03aa22a98fe1ae53aa6b"
     },
     {
       "file": "data/poe2db_reference.json.gz",
@@ -234,8 +234,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 69348,
-      "sha256": "58731a0853ccb5f5e3d8ddd4b3a19c37529970585ef1a589416d7dfce8f86344"
+      "bytes": 70394,
+      "sha256": "090d87a4c449aa470b1efc5904e0ebc2169b92994514250a2720f1ee42ca8842"
     },
     {
       "file": "data/tree_1_0.lua.gz",
@@ -244,13 +244,13 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 93416,
-      "sha256": "e6b4ca344e9034b275839667f4b7e1bcc0ec0a03be712dfedf4c4ca069233ebf"
+      "bytes": 99280,
+      "sha256": "44ffe4ca6ad3a3f7089b5e007f7deaad6b12661f9e9a1ef7ef156d9e6c6e9f16"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 61993,
-      "sha256": "323c5740b1e540021fe0f32eccf92d081dd1ccb65715e91d3454c80cab3a4133"
+      "bytes": 62014,
+      "sha256": "3fa4cf71b2698fa5e86fd5645966f1f1e33c12d111f8ba07638fe968580fe3a9"
     },
     {
       "file": "data/weights_overrides.json",
