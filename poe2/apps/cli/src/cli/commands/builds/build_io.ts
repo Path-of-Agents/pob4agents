@@ -23,6 +23,7 @@ import {
 } from "@pob4agents/core";
 import {
   type BuildShareProvider,
+  isD2CoreUrl,
   isWeGameShareUrl,
   type Poe2DbPageLang,
   type Poe2DbShareResult,
@@ -41,6 +42,7 @@ import {
 } from "../../display_lang.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
+import { handleD2CoreNotesCommand } from "./d2core_notes.js";
 import { formatEngineWarningText } from "./engine_warnings_format.js";
 
 function resolveTargetSlotFlag(
@@ -108,6 +110,16 @@ export function formatLoadMarkdown(
   if (notes.hasNotes === true) {
     const cnt = typeof notes.lineCount === "number" ? notes.lineCount : 0;
     lines.push(`- Author Notes (${cnt} lines) available via \`pob2 notes\`.`);
+  }
+  const summary = isRecord(res.importSummary) ? res.importSummary : null;
+  if (summary !== null && Array.isArray(summary.variants) && summary.variants.length > 1) {
+    const activeIdx = typeof summary.activeVariantIndex === "number" ? summary.activeVariantIndex : 1;
+    const varLabels = summary.variants
+      .filter((v): v is Record<string, unknown> => isRecord(v))
+      .map((v) => `#${String(v.index ?? "?")} ${readStringOr(v, "name", "?")}(Lv${String(v.level ?? "?")})`);
+    if (varLabels.length > 0) {
+      lines.push(`- Active variant: #${activeIdx} of ${varLabels.length} (${varLabels.join(" | ")})`);
+    }
   }
   return lines.join("\n");
 }
@@ -200,7 +212,8 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       trimmed.startsWith("{") ||
       /^https?:\/\//i.test(trimmed) ||
       /^pob2:\/\//i.test(trimmed) ||
-      isWeGameShareUrl(trimmed)
+      isWeGameShareUrl(trimmed) ||
+      isD2CoreUrl(trimmed)
     ) {
       try {
         const engineDir = resolveEngineRoot(ctx.runtimeDir, {
@@ -256,6 +269,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       ...rawRes,
       sourceKind: preResolved.sourceKind,
       importWarnings: mergedImportWarns,
+      ...(Object.keys(preResolved.summary).length > 0 ? { importSummary: preResolved.summary } : {}),
       ...(mergedAllWarns.length > 0 ? { warnings: mergedAllWarns } : {}),
     };
   }
@@ -454,10 +468,28 @@ async function handleNotesCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
-      strings: ["--target", "--slot"],
+      positionals: 1,
+      booleans: ["--no-comments"],
+      strings: ["--target", "--slot", "--var"],
     },
     "notes",
   );
+  const directUrl = parsed.positionals[0];
+  if (directUrl !== undefined) {
+    return handleD2CoreNotesCommand(ctx, parsed, directUrl);
+  }
+  if (
+    parsed.booleans.get("--no-comments") === true ||
+    parsed.strings.has("--var") ||
+    (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0)
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Flags --var, --no-comments, and --section on 'notes' require a direct <d2core_url> positional argument.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const target = resolveTargetSlotFlag(parsed, ctx.env);
   const res = await callDaemon(
     "notes",
@@ -495,7 +527,7 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "load",
     summary:
-      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/WeGame, or local Builds/*.xml).",
+      "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
     usage: "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>]",
     handler: handleLoadCommand,
   });
@@ -510,8 +542,9 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
 
   registry.register({
     name: "notes",
-    summary: "Show author build Notes with PoB colour escape codes stripped.",
-    usage: "[--target main|compare]",
+    summary:
+      "Show loaded build Notes (daemon) or read full d2core.com PoE2 guide & comments directly without starting the engine.",
+    usage: "[<d2core_url>] [--var <N>] [--no-comments] [--section <id>] [--target main|compare]",
     handler: handleNotesCommand,
   });
 

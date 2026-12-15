@@ -33,7 +33,8 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 
 ## 3. 核心命令速查（`--target` 构筑槽，`--slot` 装备槽，做装目标用 `--want`）
 ```powershell
-pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/WeGame
+pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/d2core/WeGame
+pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核免引擎直读全攻略+评论区
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
 pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>" | pob2 ground -q "<k1>" -q "<k2>"
 pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]
