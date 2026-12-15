@@ -7,7 +7,7 @@ How the pure TypeScript `pob2` (`poe2/assets/`, `poe2/packages/`, `poe2/apps/cli
 ```text
 pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any parsing; hand-rolled args.ts; DefaultCommandRegistry)
   -> daemon on 127.0.0.1, POST /rpc {action, params} with X-PoB2-Token  (apps/cli/src/daemon/, L3)
-    -> BridgePool: one engine child process per build slot, NDJSON over stdin/stdout  (@pob4agents/lua-bridge, L1)
+    -> BridgePool: bounded LRU engine child processes per build slot (default 4 live, idle slots evict & rehydrate transparently), NDJSON over stdin/stdout  (@pob4agents/lua-bridge, L1)
       -> Windows: `pob2 _lua-host <headless_runner.lua> <gameDir> <bridge.lua>`, loading PoE2/lua51.dll through koffi (pob-zh.exe is never used)
          macOS / Linux: pinned LuaJIT 2460b3f + lua-utf8 0.1.6 (`<execDir>/runtime/bin/luajit` in POSIX SEA or `<engine>/bin/luajit`) running the same headless_runner.lua, which boots PoB2 and loads PobTools-zh's Data/bridge/bridge.lua
 ```
@@ -84,6 +84,7 @@ Only `POB2_*` names (and the standard proxy and OS variables); never `POB_*`.
 | `POB2_BUILDS_DIR` | PoB2 `Builds/` folder for `import --list-local` and local loads |
 | `POB2_LUAJIT` / `POB2_LUA51_DLL` / `POB2_ENGINE_CMD` | Engine host overrides (POSIX LuaJIT, Windows DLL, custom command) |
 | `POB2_DAEMON_HOST` / `POB2_DAEMON_PORT` / `POB2_DAEMON_IDLE_SEC` | Daemon bind address and idle shutdown |
+| `POB2_MAX_LIVE_SLOTS` | Cap on simultaneously live named-slot LuaJIT workers in `BridgePool` (default `4`; idle unloaded/LRU slots evict cleanly and rehydrate from `committedCode` on next access) |
 | `POB2_SLOT` | Default daemon build slot when `--target` / `--slot` is omitted (fallback `main`) |
 | `POB2_OFFLINE` | No update checks or live market requests (same as `--offline`). Every boolean switch here is on for `1`, `true`, `yes` or `on` (`isTruthyEnv` in `core`) |
 | `POB2_PROXY`, then `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | Proxy for every download and query: `http://` or `https://` only; a socks `--proxy` / `POB2_PROXY` fails and a socks shared variable is skipped (`#TG-TS9`); loopback and `NO_PROXY` hosts go direct |

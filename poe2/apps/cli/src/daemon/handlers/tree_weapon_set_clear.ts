@@ -114,6 +114,7 @@ export async function handleTreeWeaponSetClearRpc(
     rec.buildInfo = mergedBuildInfo;
     rec.pendingRehydrate = false;
     rec.rev += 1;
+    client.recordLoadedBuild(nextCode, mergedBuildInfo);
     host.persistSlotsRecovery();
 
     recordSlotRedTextAck(rec, gate, ack);
