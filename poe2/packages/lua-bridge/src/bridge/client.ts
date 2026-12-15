@@ -22,14 +22,17 @@ import { callEvalNodePaths } from "./eval_node_paths.js";
 import type { EngineCall, EngineMethod, EngineMethodParams } from "./methods.js";
 import {
   type BatchCallItem,
+  BEFORE_START_HOOK,
   type BridgeChildProcess,
   type BridgeChildSpawner,
   type BridgeClientOptions,
+  createChildExitWaiter,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_STARTUP_TIMEOUT_MS,
   defaultSpawnChild,
   LONG_RPC_METHODS,
   LONG_RPC_TIMEOUT_MS,
+  makeBridgeUnavailableError,
   makePipeBridgeError,
   resolveBlockingBridgeGateFailures,
   toBridgeAppError,
@@ -66,6 +69,7 @@ export class BridgeClient implements BridgeTransport {
   private startupResolve: (() => void) | null = null;
   private startupReject: ((error: AppError) => void) | null = null;
   private startingPromise: Promise<void> | null = null;
+  private beforeStartHook: (() => Promise<void> | undefined) | null = null;
 
   private backendLabel = "unknown";
   private helloInfo: Record<string, unknown> = {};
@@ -195,22 +199,18 @@ export class BridgeClient implements BridgeTransport {
     return ok(payload);
   }
 
+  [BEFORE_START_HOOK](hook: (() => Promise<void> | undefined) | null): void {
+    this.beforeStartHook = hook;
+  }
+
   async close(): Promise<void> {
     this.closing = true;
-    this.terminateChild(
-      new AppError("POE2-BRIDGE-ERROR", "BridgeError", "PoB2 bridge closed.", {
-        exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-      }),
-    );
+    await this.terminateChildAndWait(makeBridgeUnavailableError("PoB2 bridge closed."));
   }
 
   abort(): void {
     this.closing = true;
-    this.terminateChild(
-      new AppError("POE2-BRIDGE-ERROR", "BridgeError", "PoB2 bridge aborted.", {
-        exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-      }),
-    );
+    this.terminateChild(makeBridgeUnavailableError("PoB2 bridge aborted."));
   }
 
   private resolveLaunchSpec(): EngineLaunchSpec {
@@ -256,6 +256,13 @@ export class BridgeClient implements BridgeTransport {
     this.backendLabel = spec.backend;
     if (spec.env.POB2_USER_PATH && this.options.launchSpecOverride === undefined) {
       fs.mkdirSync(spec.env.POB2_USER_PATH, { recursive: true });
+    }
+    const beforeStart = this.beforeStartHook?.();
+    if (beforeStart !== undefined) {
+      await beforeStart;
+      if (this.closing) {
+        throw toBridgeAppError(new Error("PoB2 Lua worker closed before startup."));
+      }
     }
 
     this.stdoutBuf = "";
@@ -447,6 +454,12 @@ export class BridgeClient implements BridgeTransport {
     this.failAllPending(error);
   }
 
+  private async terminateChildAndWait(error: AppError): Promise<void> {
+    const waiter = createChildExitWaiter(this.proc);
+    this.terminateChild(error);
+    await waiter.waitIfNeeded();
+  }
+
   private terminateChild(error: AppError): void {
     const child = this.proc;
     this.proc = null;
@@ -540,12 +553,10 @@ export class BridgeClient implements BridgeTransport {
     return results[0] ?? {};
   }
 
-  private resetWorkerForCleanReload(): void {
+  private async resetWorkerForCleanReload(): Promise<void> {
     this.buildInfo = null;
-    this.terminateChild(
-      new AppError("POE2-BRIDGE-ERROR", "BridgeError", "PoB2 bridge recycled for clean reload.", {
-        exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-      }),
+    await this.terminateChildAndWait(
+      makeBridgeUnavailableError("PoB2 bridge recycled for clean reload."),
     );
   }
 
@@ -568,7 +579,7 @@ export class BridgeClient implements BridgeTransport {
     if (isReplacing && this.isAlive() && this.build.needsRecycle()) {
       // #34-B7: Recycle the Lua worker before overwriting an already-loaded slot so zero
       // residual Build/config/calcs/passive/item state leaks across builds.
-      this.resetWorkerForCleanReload();
+      await this.resetWorkerForCleanReload();
     }
     await this.ensureReadyWithAutoRespawn(isReplacing);
     if (isReplacing) {
