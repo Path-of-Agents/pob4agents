@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.13
+<!-- announce -->
+
+### 中文
+
+- 新增离线辅助宝石匹配：`pob2 data supports "<技能>"` 复用 PoB2 `CalcTools` RPN 与有界 `addSkillTypes` 不动点求解子技能可用辅助，支持 `--part` / `--only-part` / `--all-parts` / `--exclude-part` / `--require-type` / `--lineage` / `--tier` / `--family` / `--with-supports` / `--include-unobtainable`，并可用 `--by "<辅助>"` 反向查询它挂到哪些技能。
+- 新增实时辅助宝石排名：`pob2 skills supports` 走守护进程零残留 CoW 批量试算（红字门控，普通优先分层候选池最多 400 颗），按同组 `gemFamily` 与全构筑 Lineage / 精魂唯一性约束，标出 `[Spirit Overflow]` 与零增益 / 零 EHP 提示，并校验回滚后零漂移。
+- 修复 `unique_rank_kernel` 的确定性隐患：按稳定排序键排序候选、档位扫描不再受 `pairs` 迭代顺序影响、NaN 差值归零；新增两张 1.0 机制卡（物品稀有度 IIR 影响通货掉落 / 负 IIR 刷白装基底；丝克玛试炼荣誉抗性 75% 软上限与 90% 硬上限、1.0 Ward 命中扣荣誉、Zarokh 圣物数量）。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- New offline support-gem matcher: `pob2 data supports "<skill>"` reuses PoB2 `CalcTools` RPN with a bounded `addSkillTypes` fixed point to list supports usable by each sub-skill, accepting `--part` / `--only-part` / `--all-parts` / `--exclude-part` / `--require-type` / `--lineage` / `--tier` / `--family` / `--with-supports` / `--include-unobtainable`, plus `--by "<support>"` for the reverse lookup.
+- New live support-gem ranking: `pob2 skills supports` runs zero-residue CoW batch evaluations through the daemon (behind the red-text gate, normal-first stratified pool up to 400), enforces same-group `gemFamily` and build-wide Lineage / Spirit uniqueness, flags `[Spirit Overflow]` with zero-gain / zero-EHP notes, and verifies zero post-restore drift.
+- Hardened `unique_rank_kernel` determinism: candidates are now sorted by a stable sort key so slot scans no longer depend on `pairs` iteration order, and NaN deltas collapse to zero; added two 1.0 fact cards (Item Rarity IIR scaling currency drops / negative IIR normal base farming; Trial of the Sekhemas Honour Resistance 75% soft / 90% hard cap, 1.0 Ward hits causing Honour loss, Zarokh relic quantity).
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.12
 <!-- announce -->
 
