@@ -52,7 +52,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     ├── LICENSE / ATTRIBUTION.md / CHANGELOG.md
     ├── assets/                     # PoE2 资产单一真源 (Asset SSOT)
     │   ├── manifest.json           # SSOT 资产清单
-    │   ├── lua/                    # 15 份 headless_runner.lua 等桥接脚本
+    │   ├── lua/                    # headless_runner.lua 等运行时桥接脚本（以 manifest.json 为准）
     │   └── data/                   # mechanics_facts.json, modsview_weights.json.gz, CHANGELOG.md 等
     ├── skill/                      # PoE2 Agent Skill 真源（打包进 SEA 并由 pob2 setup 部署）
     ├── docs/                       # 架构文档、命令/市集指南与 unverified-mechanics.md
@@ -126,7 +126,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | `@pob4agents/schema` | L0 | 无（外部仅 `zod` v4） | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | DTO、统一 JSON 信封、错误码、指纹与 JSON Schema 导出 |
 | `@pob4agents/core` | L0 | `schema` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | `AppError`、退出码、`BridgeTransport` 接口、`foldHan`、脱敏、`--fields` 投影与跨游戏护栏 |
-| `@pob4agents/craft` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | PoE2 `0.5.5+` 做装词缀解析、合法性校验、单步概率与 MDP 路线求解 |
+| `@pob4agents/craft` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | PoE2 `1.0+` 做装词缀解析、合法性校验、单步概率与 MDP 路线求解 |
 | `@pob4agents/solvers` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | 抗性补满留余量、精魂背包、碑牌规划/查价、涂灌/符文、圣物覆盖与 `<=50` 字符三服正则压缩 |
 | `@pob4agents/lua-bridge` | L1 | `schema`, `core` | **Node-only（全仓唯一 `koffi` 宿主）** | `koffi` 加载 `lua51.dll`、`win_lua_host`、POSIX 定制 LuaJIT 启动、SSOT `asset_locator` 与 CoW 事务 |
 | `@pob4agents/updater` | L1 | `schema`, `core`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
@@ -147,7 +147,7 @@ flowchart TD
 PoE2 运行时 Lua 脚本与静态数据唯一存放在：
 
 ```text
-poe2/assets/lua/    # headless_runner.lua 等 15 份桥接脚本
+poe2/assets/lua/    # headless_runner.lua 等运行时桥接脚本（以 manifest.json 为准）
 poe2/assets/data/   # mechanics_facts.json, modsview_weights.json.gz, CHANGELOG.md 等
 poe2/assets/manifest.json
 ```
@@ -252,5 +252,6 @@ PoE2 发版由 `.github/workflows/release-poe2.yml` 驱动（触发条件为匹�
 1. **前置门禁**：跑通 `check_layout.py`、`lint`、`arch-lint`、`typecheck`、`test` 与全量 Python-free `golden-parity`。
 2. **5 平台独立 SEA 矩阵**：在 `windows-x64`、`macos-arm64`、`macos-x64`、`linux-x64`、`linux-arm64` 上由 `apps/cli/scripts/build-sea.mjs` 打包单文件 `pob2` / `pob2.exe` + `cpu_worker.cjs` + `assets/ssot/` + `LICENSE` + `ATTRIBUTION.md`（Windows 附 `koffi.node`；macOS 自动执行 `codesign --remove-signature` -> `NODE_SEA` 注入 -> ad-hoc 签名；Linux/macOS 由 `apps/cli/scripts/build-posix-runtime.sh` 编译并随包附带固定版本 LuaJIT `2460b3f` + `luautf8 0.1.6` 至 `runtime/bin/`，同时产出 4 份独立 POSIX runtime 压缩包供 `updater` 使用）。
 3. **签名与发布校验**：由纯 Node 脚本 `apps/cli/scripts/release-tools.mjs` 生成 `SHA256SUMS.txt` 并进行 Ed25519 签名（`SHA256SUMS.txt.sig`），正式 `poe2-v*` 发版使用 `--latest` 接管 GitHub `/releases/latest`（draft 与 prerelease 仍保持 `--latest=false`），并通过 `latest-check` 校验 `/releases/latest` 指向 `poe2-v[0-9]*`；客户端更新仍以 `bucket/pob2.json` 为渠道发现真源。发版后自动更新 `bucket/pob2.json`（Scoop），并由 `mirror-gitcode.yml` 同步至官方 GitCode 镜像（`https://gitcode.com/exilemoulei/pob4agents`）。
+4. **发版检查注记（Gate 2 上游引擎 Pin 防降级守卫）**：当 `apps/cli/engine-upstream.json` 以 `<base>+dev.<sha>`（如 `0.26.0+dev.3d6df1a6`）锁定上游瘦身引擎归档时，自更新门禁实行**等值即拦**策略——远端 `master` 仍停留在同基础版本 `0.x.y`（如 `0.26.0`）时不会覆盖已安装的 `+dev` pin（防止回退），仅当上游提升至严格更高的 `0.x.y`（如 `0.26.1`）才自动放行。因此每次同步后续上游 `0.x.y` 补丁发版时，必须同步抬升 `engine-upstream.json` 的 pin base 版本并验证 `packages/updater/test/archive_pin_026_guard.test.ts` 通过。
 
 [^1]: `poe2/apps/cli/scripts/build-sea.mjs` 仅在 esbuild 打包配置中声明 `external: ["koffi"]`，CLI 源码本身不直接依赖或导入 `koffi`。
