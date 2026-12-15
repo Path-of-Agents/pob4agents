@@ -64,11 +64,13 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
     const classes = getFactCardProbeAssertions("classes_released_vs_1_0_upcoming")[0];
     const armour = getFactCardProbeAssertions("armour_formula_and_before_resistances")[0];
     const sorceryWard = getFactCardProbeAssertions("sorcery_ward_barrier_cap")[0];
+    const metaTriggers = getFactCardProbeAssertions("meta_gems_energy_mechanics")[0];
     assert.ok(
       ignite !== undefined &&
         classes !== undefined &&
         armour !== undefined &&
-        sorceryWard !== undefined,
+        sorceryWard !== undefined &&
+        metaTriggers !== undefined,
     );
 
     // 0.5.5 / unset defaults stay unchanged
@@ -83,6 +85,14 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
       );
       assert.equal(
         evaluateFactCardAssertionValue(sorceryWard, true, undefined, patch05).passed,
+        false,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(metaTriggers, false, undefined, patch05).passed,
+        true,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(metaTriggers, true, undefined, patch05).passed,
         false,
       );
     }
@@ -111,6 +121,16 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
       );
       assert.equal(
         evaluateFactCardAssertionValue(sorceryWard, false, undefined, patch10).passed,
+        false,
+        patch10,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(metaTriggers, true, undefined, patch10).passed,
+        true,
+        patch10,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(metaTriggers, false, undefined, patch10).passed,
         false,
         patch10,
       );
