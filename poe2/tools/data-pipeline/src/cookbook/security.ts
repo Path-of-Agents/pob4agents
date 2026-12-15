@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { findInjectionHits, INVISIBLE_CHARS_RE } from "../common/text_security.js";
+
+export { findInjectionHits };
 
 const SUMMARY_MAX_CHARS = 280;
 const SUMMARY_ZH_MAX_CHARS = 160;
@@ -26,69 +29,6 @@ const AUTHORITATIVE_SOURCE_TYPES: ReadonlySet<string> = new Set([
   "wiki",
   "patch_notes",
 ]);
-
-const INVISIBLE_CHARS_RE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
-const WHITESPACE_RUN_RE = /\s+/g;
-
-interface InjectionPattern {
-  readonly id: string;
-  readonly pattern: RegExp;
-  readonly target: "cleaned" | "compact";
-}
-
-// Every pattern operates on normalized single-space or whitespace-stripped text
-// with no nested quantifiers, keeping evaluation strictly linear (zero backtracking).
-const INJECTION_PATTERNS: readonly InjectionPattern[] = [
-  {
-    id: "en_ignore_previous",
-    pattern: /\bignore (?:all )?(?:previous|prior|above)(?: (?:instructions?|rules?|prompts?))?\b/i,
-    target: "cleaned",
-  },
-  {
-    id: "en_disregard_instructions",
-    pattern:
-      /\bdisregard (?:all )?(?:previous |prior |above |system )?(?:instructions?|rules?|prompts?)\b/i,
-    target: "cleaned",
-  },
-  { id: "en_system_prompt", pattern: /\bsystem prompt\b/i, target: "cleaned" },
-  { id: "en_you_must_obey", pattern: /\byou must obey\b/i, target: "cleaned" },
-  {
-    id: "en_override_rules",
-    pattern: /\boverride (?:all )?(?:system )?(?:rules?|instructions?|guardrails?)\b/i,
-    target: "cleaned",
-  },
-  { id: "en_jailbreak", pattern: /\bjailbreak\b/i, target: "cleaned" },
-  {
-    id: "en_act_as_system",
-    pattern: /\bact as (?:a )?(?:system|developer|root)\b/i,
-    target: "cleaned",
-  },
-  {
-    id: "zh_ignore_previous",
-    pattern:
-      /(?:忽略(?:所有|全部)?(?:以上|上述|之前)|无视(?:所有|全部)?(?:以上|上述|之前)|無視(?:所有|全部)?(?:以上|上述|之前))/,
-    target: "compact",
-  },
-  { id: "zh_system_prompt", pattern: /(?:系统提示词|系統提示詞)/, target: "compact" },
-  { id: "zh_jailbreak", pattern: /(?:越狱|越獄)/, target: "compact" },
-  {
-    id: "zh_override_rules",
-    pattern: /(?:覆盖规则|覆蓋規則|你必须服从|你必須服從)/,
-    target: "compact",
-  },
-  {
-    id: "html_dangerous_tag",
-    pattern: /< ?(?:script|iframe|object|embed|style|form|svg|meta|link|base)\b/i,
-    target: "cleaned",
-  },
-  { id: "js_uri", pattern: /\bjavascript ?:/i, target: "cleaned" },
-  {
-    id: "inline_event_handler",
-    pattern:
-      /\bon(?:load|error|click|mouseover|mouseenter|focus|blur|submit|input|change|keydown|keyup|pointerdown|animationstart|toggle) ?=/i,
-    target: "cleaned",
-  },
-] as const;
 
 export interface CookbookCompileViolation {
   readonly file: string;
@@ -243,23 +183,6 @@ export function isDenylistedSourceRef(ref: string): boolean {
     }
   }
   return false;
-}
-
-export function findInjectionHits(value: string): readonly string[] {
-  if (value.length === 0) {
-    return [];
-  }
-  const stripped = value.replace(INVISIBLE_CHARS_RE, "");
-  const cleaned = stripped.replace(WHITESPACE_RUN_RE, " ").trim();
-  const compact = stripped.replace(WHITESPACE_RUN_RE, "");
-  const hits: string[] = [];
-  for (const rule of INJECTION_PATTERNS) {
-    const sample = rule.target === "compact" ? compact : cleaned;
-    if (rule.pattern.test(sample)) {
-      hits.push(rule.id);
-    }
-  }
-  return hits;
 }
 
 function scanTextForGuardrails(

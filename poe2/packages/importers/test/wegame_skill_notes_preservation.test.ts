@@ -343,6 +343,8 @@ describe("WeGame skill notes preservation & 1.0 gem resolution", () => {
       ["燃烧", "Combustion"],
       ["燃燒", "Combustion"],
       ["朽坏", "Decay"],
+      // Decay's poe2db.tw TW label (`衰敗`) collides with Corrosion (`衰败`) under same-isSupport
+      // Han folding, so the overlay skips it and retains the legacy TW alias `腐化辅助`.
       ["腐化辅助", "Decay"],
       ["腐蚀", "Corrosion"],
       ["腐蝕", "Corrosion"],

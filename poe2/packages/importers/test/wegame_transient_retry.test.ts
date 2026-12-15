@@ -225,7 +225,7 @@ describe("@pob4agents/importers WeGame transient error_code=8000014 retry", () =
       (err: unknown) =>
         err instanceof AppError &&
         err.code === "POE2-IMPORT-ERROR" &&
-        err.message.includes("aborted"),
+        err.message.includes("WeGame GetShare aborted"),
     );
     assert.equal(preCalls, 0);
 
@@ -237,7 +237,7 @@ describe("@pob4agents/importers WeGame transient error_code=8000014 retry", () =
       (err: unknown) =>
         err instanceof AppError &&
         err.code === "POE2-IMPORT-ERROR" &&
-        err.message.includes("aborted"),
+        err.message.includes("WeGame GetShare aborted"),
     );
 
     // 2. Aborted during backoff sleep -> stops immediately after attempt 1

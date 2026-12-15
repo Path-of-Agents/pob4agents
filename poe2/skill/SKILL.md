@@ -23,9 +23,9 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan`/`tree prune`/`instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
 6. **天赋铁律**：改天赋前先跑 `pob2 tree plan`；先剪空槽与废枝，不走 `>5` 点裸路拿珠宝槽除非胜过邻近轮盘，`>=10` 点远端只涂油/跳点。
 
-## 2. PoE2 `1.0` 核心铁律（`TreeData/1_0` 解包前兼容 `0.5.5`）
+## 2. PoE2 `1.0` 核心铁律（PoB2 `v0.26.0` 原生 `TreeData/1_0`）
 - **真源**：数据必出 `pob2`；未读 `item inspect`/`ground` 原文的暗金/基底（`Mageblood`/`Runeforged` 等）只列名，禁按 PoE1 脑补。
-- **1.0 兼容**：6 章战役、10 职业/27 升华（增 Duelist/Shadow）；解包前兼容 `0.5.5`，未解包标 `[待1.0解包]`/`[PoB2未模拟]`。
+- **1.0 实况**：6 章战役、10 职业/27 升华（含 Duelist 3 武器套/Shadow）、PoB2 `v0.26.0` 原生 `TreeData/1_0`；未建模标 `[PoB2未模拟]`。
 - **1.0 防御/战斗/辅助**：6 护符、63 珠宝槽（半径 -30%）、Poison 4s、Volatility 移除；常规辅助（Rapid Attacks II）同组同族限 1 可跨组，全构筑限 1 仅 Lineage Support 与全局保留。
 - **抗性/精魂**：满抗+溢抗（Exposure `-30%`）禁三抗配平；未保留精魂 `<0` 不可进图，先核双武器组、重复组与 6 护符。
 - **1.0 做装**：`T1` 最强，品质上限 50%，破溃需 `>=4` 可分裂词缀（`Desecrated` 不可分裂），限 1 `Crafted`（破裂占槽，`Desecrated` 限 1），无重铸/改造/同化/合成器及 4 Ritual 混沌预兆；定序见 `craft-playbook.md`，优先 `plan-v2`。

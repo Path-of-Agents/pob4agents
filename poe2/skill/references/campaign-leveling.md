@@ -17,7 +17,7 @@
   - The Reforging Bench is renamed to **`Forgemaster's Bench`**.
   - Existing characters receive a **free Passive Tree refund**; displaced passive-tree jewels can be reclaimed via `/reclaimjewels` (and Martial Artists reclaim Socket-Bound tattooed Legacy Runes via `/reclaimsocketboundtattooedrunes`).
 - **Classes & Trials**:
-  - Patch `1.0` expands playable classes to **10 classes / 27 ascendancies**, adding **The Duelist** (`The Knight`, `The Master at Arms`) and **The Shadow** (`The Assassin`, `The Infiltrator`). Until `TreeData/1_0` unpacks, the PoB2 runtime engine remains on the `0.5.5` 8-class tree; disclose `[待1.0解包]` / `[PoB2未模拟]` for un-unpacked `1.0` classes/nodes.
+  - Patch `1.0` expands playable classes to **10 classes / 27 ascendancies**, adding **The Duelist** (`The Knight`, `The Master at Arms`) and **The Shadow** (`The Assassin`, `The Infiltrator`). Live PoB2 `v0.26.0` ships native `TreeData/1_0` with all 10 classes / 27 ascendancies and 3 Weapon Sets; disclose `[PoB2未模拟]` for any specific `1.0` skill/node mechanic PoB2 does not yet model.
   - In the **Trial of the Sekhemas**, defeating **Rattlecage, the Earthbreaker** for the first time now drops an **Uncut Spirit Gem**, and **damage dealt to Ward now causes Honour loss**. Multi-choice Ascendancy nodes now display as a list (existing characters must reselect their choices).
 
 If the client language is unknown, ask one question before planning: English, Simplified Chinese, or Traditional Chinese? Skip the question when the user has already specified it. Use the answer for in-game names and show that language first in the regex file.
@@ -36,7 +36,7 @@ Check the active tree, character level, skill set, item set, and weapon sets tog
 
 ## 2. Choose ascendancy passives
 
-Verify the ascendancy belongs to the requested class and matches the game version (10 classes / 27 ascendancies in `1.0`, noting `0.5.5` 8-class engine compatibility until `TreeData/1_0`). Recommend the first and second trial allocations in order and explain why. When adapting a build to another class, identify which interactions depend on the original ascendancy. Simulate each trial allocation in `pob2` and report the measured change; tag any choice `pob2` cannot model `[PoB2未模拟]`.
+Verify the ascendancy belongs to the requested class and matches the game version (10 classes / 27 ascendancies in `1.0`, supported natively in PoB2 `v0.26.0` `TreeData/1_0`). Recommend the first and second trial allocations in order and explain why. When adapting a build to another class, identify which interactions depend on the original ascendancy. Simulate each trial allocation in `pob2` and report the measured change; tag any choice `pob2` cannot model `[PoB2未模拟]`.
 
 ## 3. Write vendor search regexes
 

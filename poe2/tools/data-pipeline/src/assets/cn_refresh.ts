@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
 import {
   EMPTY_POBTOOLS_ZH_PACK,
   loadPobToolsZhDir,
@@ -17,7 +15,7 @@ import {
   type WegameRunesGemsDoc,
   WegameRunesGemsDocSchema,
 } from "../common/schemas.js";
-import { parseJsonSafely, TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
+import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import { parseWithSchema } from "../schemas.js";
 import {
   alignTrade2InstillsCnNames,
@@ -46,15 +44,10 @@ import {
 } from "../trade2/cn_refresh_io.js";
 import { buildTrade2CnStatPatch, type Trade2CnStatPatchResult } from "../trade2/cn_stat_patch.js";
 import type { Trade2LeaguesDoc } from "../types.js";
-import { syncAssetsManifestForDataDir } from "./assets_manifest.js";
-import { assertSafeOutDir, deterministicGzip, writeGzipAtomic } from "./emit_ssot.js";
+import { assertSafeOutDir } from "./emit_ssot.js";
+import { readGzJsonFile, type StagedAssetWrite, stageAndWriteSsotAssets } from "./ssot_staging.js";
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
-
-function readGzJsonFile(filePath: string): unknown {
-  const text = gunzipSync(fs.readFileSync(filePath)).toString("utf8");
-  return parseJsonSafely(text, filePath);
-}
 
 function pushAnchor(map: Map<string, Set<string>>, en: string, zh: string): void {
   const cleanEn = en.trim();
@@ -91,23 +84,6 @@ function extractPoe2LeagueIds(doc: Trade2LeaguesDoc): string[] {
     }
   }
   return ids;
-}
-
-function computeTotalDataDirBytes(
-  absDataDir: string,
-  stagedSizes: ReadonlyMap<string, number>,
-): number {
-  let total = 0;
-  const seen = new Set<string>();
-  for (const entry of fs.readdirSync(absDataDir, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    seen.add(entry.name);
-    total += stagedSizes.get(entry.name) ?? fs.statSync(path.join(absDataDir, entry.name)).size;
-  }
-  for (const [name, bytes] of stagedSizes) {
-    if (!seen.has(name)) total += bytes;
-  }
-  return total;
 }
 
 function buildBaselineAnchors(
@@ -217,12 +193,6 @@ function buildUpdatedCatalogAndRunes(
   return { nextCatalog, nextWegameRg, runesBefore, runesAfter, instillsBefore, instillsAfter };
 }
 
-interface StagedAssetWrite {
-  readonly fileName: string;
-  readonly destPath: string;
-  readonly payload: unknown;
-}
-
 function stageAndPersistAssets(params: {
   readonly absDataDir: string;
   readonly stagedPayloads: readonly StagedAssetWrite[];
@@ -231,28 +201,19 @@ function stageAndPersistAssets(params: {
   readonly trade2MetaDir: string | undefined;
   readonly docs: ApplyCnTrade2RefreshOptions["docs"];
 }): { readonly totalAssetsDataBytes: number; readonly writtenFiles: readonly string[] } {
-  const stagedSizes = new Map<string, number>();
-  for (const item of params.stagedPayloads) {
-    stagedSizes.set(item.fileName, deterministicGzip(item.payload).gzBuffer.byteLength);
-  }
-  const totalAssetsDataBytes = computeTotalDataDirBytes(params.absDataDir, stagedSizes);
-  if (totalAssetsDataBytes > params.budgetBytes) {
-    throw new Error(
-      `BLOCK_FATAL: Refreshed assets/data total (${totalAssetsDataBytes} B) exceeds 2.00 MiB SEA budget (${params.budgetBytes} B).`,
-    );
-  }
-
-  const writtenFiles: string[] = [];
-  if (params.write) {
-    for (const item of params.stagedPayloads) {
-      writeGzipAtomic(item.destPath, item.payload);
-      writtenFiles.push(item.destPath);
-    }
-    const manifestSync = syncAssetsManifestForDataDir(params.absDataDir);
-    if (manifestSync !== null) writtenFiles.push(manifestSync.manifestPath);
-    if (params.trade2MetaDir !== undefined && params.trade2MetaDir.trim().length > 0) {
-      writtenFiles.push(...writeCnTrade2MetaFixtures(params.trade2MetaDir, params.docs));
-    }
+  const { totalAssetsDataBytes, writtenFiles } = stageAndWriteSsotAssets({
+    absDataDir: params.absDataDir,
+    stagedPayloads: params.stagedPayloads,
+    budgetBytes: params.budgetBytes,
+    write: params.write,
+    budgetLabel: "Refreshed",
+  });
+  if (
+    params.write &&
+    params.trade2MetaDir !== undefined &&
+    params.trade2MetaDir.trim().length > 0
+  ) {
+    writtenFiles.push(...writeCnTrade2MetaFixtures(params.trade2MetaDir, params.docs));
   }
   return { totalAssetsDataBytes, writtenFiles };
 }
