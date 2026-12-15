@@ -12,6 +12,13 @@ import {
 import { foldHan } from "../i18n/han_fold.js";
 import { isAscii, normalizeLookupKey } from "../text.js";
 import { isCookbookPatchStale } from "./cookbook_validation.js";
+import {
+  GROUND_STOPWORDS,
+  hasAsciiWordBoundaryPhrase,
+  isStopwordOnlyPhrase,
+  tokenizeGroundText,
+  tokenMatchesAsciiSet,
+} from "./ground_tokens.js";
 import { matchWordEn } from "./matcher.js";
 
 export interface CookbookBuildSignals {
@@ -95,8 +102,6 @@ export const EMPTY_COOKBOOK_RUNTIME_BUNDLE: CookbookRuntimeBundle = {
   entries: [],
   archived: [],
 };
-
-const QUERY_TOKEN_SPLIT_RE = /[^a-z0-9\u3400-\u9fff]+/;
 
 function normalizeSignal(raw: string): string {
   return normalizeLookupKey(foldHan(raw));
@@ -299,8 +304,8 @@ function collectTriggerTerms(entry: CookbookRuntimeEntry): readonly string[] {
 function tokenizeQuery(text: string): readonly string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const tok of text.split(QUERY_TOKEN_SPLIT_RE)) {
-    if (tok.length === 0 || (isAscii(tok) && tok.length < 2)) {
+  for (const tok of tokenizeGroundText(text)) {
+    if (GROUND_STOPWORDS.has(tok) || (isAscii(tok) && tok.length < 2)) {
       continue;
     }
     if (!seen.has(tok)) {
@@ -309,6 +314,66 @@ function tokenizeQuery(text: string): readonly string[] {
     }
   }
   return out;
+}
+
+function matchesPhrase(haystack: string, needle: string, queryIsAscii: boolean): boolean {
+  if (needle.length === 0 || isStopwordOnlyPhrase(needle)) {
+    return false;
+  }
+  if (queryIsAscii) {
+    return needle.length >= 3 && hasAsciiWordBoundaryPhrase(haystack, needle);
+  }
+  return needle.length >= 2 && haystack.includes(needle);
+}
+
+interface IndexedCookbookEntry {
+  readonly entry: CookbookRuntimeEntry;
+  readonly categoryLow: string;
+  readonly normSlug: string;
+  readonly normTitle: string;
+  readonly normTitleZh: string;
+  readonly normTriggers: readonly string[];
+  readonly fullBlob: string;
+  readonly triggerTokens: ReadonlySet<string>;
+  readonly titleTokens: ReadonlySet<string>;
+  readonly blobTokens: ReadonlySet<string>;
+}
+
+const COOKBOOK_INDEX_CACHE = new WeakMap<
+  readonly CookbookRuntimeEntry[],
+  readonly IndexedCookbookEntry[]
+>();
+
+function getIndexedCookbookEntries(
+  entries: readonly CookbookRuntimeEntry[],
+): readonly IndexedCookbookEntry[] {
+  const cached = COOKBOOK_INDEX_CACHE.get(entries);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const indexed: IndexedCookbookEntry[] = entries.map((entry) => {
+    const normSlug = entry.slug.toLowerCase();
+    const normTitle = normalizeSignal(entry.title);
+    const normTitleZh = normalizeSignal(entry.title_zh);
+    const normTriggers = collectTriggerTerms(entry).map(normalizeSignal);
+    const fullBlob = normalizeSignal(
+      `${entry.slug} ${entry.title} ${entry.title_zh} ${entry.category} ${entry.misconception} ${entry.misconception_zh} ${entry.summary} ${entry.summary_zh} ${normTriggers.join(" ")}`,
+    );
+    return {
+      entry,
+      categoryLow: entry.category.toLowerCase(),
+      normSlug,
+      normTitle,
+      normTitleZh,
+      normTriggers,
+      fullBlob,
+      triggerTokens: new Set(tokenizeGroundText(normTriggers.join(" "))),
+      titleTokens: new Set(tokenizeGroundText(`${normSlug} ${normTitle} ${normTitleZh}`)),
+      blobTokens: new Set(tokenizeGroundText(fullBlob)),
+    };
+  });
+  COOKBOOK_INDEX_CACHE.set(entries, indexed);
+  return indexed;
 }
 
 /**
@@ -325,6 +390,7 @@ export function queryCookbookEntries(
   if (normQuery.length === 0) {
     return [];
   }
+  const queryIsAscii = isAscii(normQuery);
   const tokens = tokenizeQuery(normQuery);
   const catFilter =
     options.category !== undefined &&
@@ -336,47 +402,89 @@ export function queryCookbookEntries(
 
   const scored: Array<{ readonly score: number; readonly match: GroundCookbookMatch }> = [];
 
-  for (const entry of bundle.entries) {
-    if (catFilter !== null && entry.category.toLowerCase() !== catFilter) {
+  for (const indexed of getIndexedCookbookEntries(bundle.entries)) {
+    const {
+      entry,
+      categoryLow,
+      normSlug,
+      normTitle,
+      normTitleZh,
+      normTriggers,
+      fullBlob,
+      triggerTokens,
+      titleTokens,
+      blobTokens,
+    } = indexed;
+    if (catFilter !== null && categoryLow !== catFilter) {
       continue;
     }
-    const normSlug = entry.slug.toLowerCase();
-    const normTitle = normalizeSignal(entry.title);
-    const normTitleZh = normalizeSignal(entry.title_zh);
-    const normTriggers = collectTriggerTerms(entry).map(normalizeSignal);
-    const fullBlob = normalizeSignal(
-      `${entry.slug} ${entry.title} ${entry.title_zh} ${entry.category} ${entry.misconception} ${entry.misconception_zh} ${entry.summary} ${entry.summary_zh} ${normTriggers.join(" ")}`,
-    );
 
     let score = 0;
+    let matchedToks = 0;
+    let highSignalToks = 0;
+    let hasDirectMatch = false;
+
     if (normQuery === normSlug) {
       score += 240;
+      hasDirectMatch = true;
     }
-    if (
-      normTriggers.some((t) => t === normQuery || (normQuery.length >= 2 && t.includes(normQuery)))
-    ) {
+    if (normTriggers.some((t) => t === normQuery || matchesPhrase(t, normQuery, queryIsAscii))) {
       score += 150;
+      hasDirectMatch = true;
     }
     if (
-      (normQuery.length >= 2 && normTitle.includes(normQuery)) ||
-      (normQuery.length >= 2 && normTitleZh.includes(normQuery))
+      matchesPhrase(normTitle, normQuery, queryIsAscii) ||
+      matchesPhrase(normTitleZh, normQuery, queryIsAscii)
     ) {
       score += 100;
+      hasDirectMatch = true;
     }
     if (normQuery === entry.category.toLowerCase()) {
       score += 40;
+      hasDirectMatch = true;
     }
     for (const tok of tokens) {
-      if (normTriggers.some((t) => t === tok || t.includes(tok))) {
+      const asciiTok = isAscii(tok);
+      if (
+        asciiTok
+          ? tokenMatchesAsciiSet(triggerTokens, tok)
+          : normTriggers.some((t) => t === tok || (tok.length >= 2 && t.includes(tok)))
+      ) {
         score += 45;
-      } else if (normTitle.includes(tok) || normTitleZh.includes(tok)) {
+        matchedToks += 1;
+        highSignalToks += 1;
+      } else if (
+        asciiTok
+          ? tokenMatchesAsciiSet(titleTokens, tok)
+          : tok.length >= 2 && (normTitle.includes(tok) || normTitleZh.includes(tok))
+      ) {
         score += 30;
-      } else if (fullBlob.includes(tok)) {
-        score += 15;
+        matchedToks += 1;
+        highSignalToks += 1;
+      } else if (
+        asciiTok
+          ? tok.length >= 4 && tokenMatchesAsciiSet(blobTokens, tok)
+          : tok.length >= 2 && fullBlob.includes(tok)
+      ) {
+        score += 20;
+        matchedToks += 1;
       }
     }
-    if (score < 20) {
-      continue;
+    if (!hasDirectMatch) {
+      if (tokens.length === 0) {
+        continue;
+      }
+      if (tokens.length === 1) {
+        if (score < 20) {
+          continue;
+        }
+      } else if (tokens.length === 2) {
+        if (matchedToks < 2 || score < 40) {
+          continue;
+        }
+      } else if (matchedToks * 2 <= tokens.length || (highSignalToks === 0 && score < 45)) {
+        continue;
+      }
     }
 
     const staleByPatch = isCookbookPatchStale(entry.patch_verified, options.activeEnginePatch);

@@ -45,8 +45,8 @@ pob2 knowledge forget <id>
 pob2 knowledge audit --strict                  # 有缺出处/陈旧/无证据就 exit 1
 ```
 
-- **PoE2 `1.0` 机制事实卡范围（`assets/data/mechanics_facts.json`，共 59 张只读随包卡）**：
-  - **全部 59 张均已核销至 `patch_verified: "1.0.0"`**：已按 PoE2 `1.0.0` 官方英文更新说明与现网 PoB2 `v0.26.0`（`3d6df1a6`）原生 `TreeData/1_0` / `Data/*` / `Modules/*` 逐卡对齐（涵盖 10 职业/27 升华与 Duelist 3 武器套、6 章战役与异界 75 点/巅峰 3 点、Poison 4s/Necrotic Poison/Decay/Opening Blows/Bleeding 30%/Ignite 5s/Exposure -30%/Volatility 移除、Corrupted Blood/Impale 20 层/Withered DoT、6 咒符栏、Sorcery Ward 5,000 上限、Meta-Gem 触发率 `CalcTriggers.lua` 建模、护甲 10× 与先于抗性、闪避含非范围法术且 Acrobatics 已于 0.3 起移出天赋树、偏斜 40%/95%、偷取 1s/40k 上限、50% 物品品质硬上限与 Fractured `Essence of the Breach`、Fracturing Orb `>=4` 可分裂且渎灵不可分裂、63 珠宝槽与 `-30%` 半径，以及 Verglas/Verisium/Glacial Bolt 500ms 等 PoB2 未模拟边界）。
+- **PoE2 `1.0` 机制事实卡范围（`assets/data/mechanics_facts.json`，共 63 张只读随包卡）**：
+  - **全部 63 张均已核销至 `patch_verified: "1.0.0"`**：已按 PoE2 `1.0.0` 官方英文更新说明与现网 PoB2 `v0.26.0`（`3d6df1a6`）原生 `TreeData/1_0` / `Data/*` / `Modules/*` 逐卡对齐（涵盖 10 职业/27 升华与 Duelist 3 武器套、6 章战役与异界 75 点/巅峰 3 点、Poison 4s/Necrotic Poison/Decay/Gas Cloud/最大充能球树上 +2→+1/Opening Blows/Bleeding 30%/Ignite 5s/Exposure -30%/Volatility 移除、Corrupted Blood/Impale 20 层/Withered DoT、6 咒符栏、Sorcery Ward 5,000 上限、Meta-Gem 触发率 `CalcTriggers.lua` 建模、护甲 10× 与先于抗性、闪避含非范围法术且 Acrobatics 已于 0.3 起移出天赋树、偏斜 40%/95%、偷取 1s/40k 上限、50% 物品品质硬上限与 Fractured `Essence of the Breach`、Fracturing Orb `>=4` 可分裂且渎灵不可分裂、63 珠宝槽与 `-30%` 半径，以及 Verglas/Verisium/Glacial Bolt 500ms 等 PoB2 未模拟边界）。
 - **`fact_card_probes` 与 `TreeData/1_0` 探针边界**：
   - `pob2 ground "<kw>" --verify`（及远端 MCP `poe2_ground(verify=true)`）运行 `fact_card_probes` 断言，直连已安装 PoB2 `v0.26.0` 引擎的 `Modules/Data.lua`、`Modules/CalcTriggers.lua`、`Data/Misc.lua`、`Data/Gems.lua`、`Data/Skills/*.lua`、`Data/Essence.lua`、`Data/ModVeiled.lua`、`Data/CurrencyNames.lua`、`Data/QuestRewards.lua` 与 `TreeData/1_0/tree.lua` 输出 `[已核验]` / `[待复核]` / `[未探针]`。
   - 在原生 PoB2 `v0.26.0`（`TreeData/1_0` + `1.0` `Data/`）下，`activeEnginePatch` 与 `nativeEngineDataPatch` 均为 `"1.0"`；若宿主机仍装有旧版 `0.5.5` 引擎（或混合过渡期），探针仍向后兼容按原生数据版本双轨校验（显式传入 `--patch <ver>` 可强制覆写）。
