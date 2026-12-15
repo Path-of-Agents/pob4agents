@@ -207,6 +207,18 @@ export {
   xmlToShareCode,
 } from "./share_codec.js";
 export {
+  type ActivePartWithSupportsState,
+  canGrantedEffectSupportActiveSkill,
+  extractExpressionSkillTypes,
+  findSupportUnlockers,
+  formatSkillTypeExpression,
+  resolveActivePartWithSupports,
+  type SupportMatcherActivePartInput,
+  type SupportMatcherSupportInput,
+  type SupportMatchResult,
+  type SupportRejectionReason,
+} from "./support_matcher.js";
+export {
   boundLongTokens,
   echoArg,
   echoPath,

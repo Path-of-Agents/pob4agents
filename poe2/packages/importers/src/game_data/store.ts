@@ -156,7 +156,7 @@ export interface GameDataStoreOptions {
   readonly skillsDir?: string | undefined;
 }
 
-const SKIPPED_SKILLS_LUA_FILES: ReadonlySet<string> = new Set([
+export const SKIPPED_SKILLS_LUA_FILES: ReadonlySet<string> = new Set([
   "skillassets.lua",
   "minion.lua",
   "spectre.lua",
@@ -193,8 +193,8 @@ export class GameDataStore {
   readonly l10nDir: string | undefined;
   private readonly spectresLuaPath: string | undefined;
   private readonly questRewardsLuaPath: string | undefined;
-  private readonly gemsLuaPath: string | undefined;
-  private readonly skillsDir: string | undefined;
+  readonly gemsLuaPath: string | undefined;
+  readonly skillsDir: string | undefined;
 
   private factIndexCache: FactCardIndex | null = null;
   private cookbookCache: CookbookRuntimeBundle | null = null;

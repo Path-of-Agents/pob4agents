@@ -35,6 +35,7 @@ import {
   renderGroundLookupMarkdown,
   renderGroundVerifyMarkdown,
 } from "./ground_format.js";
+import { handleDataSupports } from "./supports_format.js";
 import { parseTrade2RealmFlag } from "./trade/helpers.js";
 
 const VALID_DATA_SUBCOMMANDS: ReadonlySet<string> = new Set([
@@ -395,13 +396,16 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
 
 function handleDataGroup(ctx: CliCommandContext): number {
   const rawKind = ctx.subArgs[0]?.trim().toLowerCase();
+  if (rawKind === "supports") {
+    return handleDataSupports(ctx);
+  }
   if (rawKind === undefined || !isDataQueryKind(rawKind)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
       rawKind === undefined
-        ? "Missing data subcommand. Expected one of: gem, unique, mod, base, rune, companion, translate, tree."
-        : `Unknown data subcommand '${echoArg(rawKind)}'. Expected one of: gem, unique, mod, base, rune, companion, translate, tree.`,
+        ? "Missing data subcommand. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports."
+        : `Unknown data subcommand '${echoArg(rawKind)}'. Expected one of: gem, unique, mod, base, rune, companion, translate, tree, supports.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -497,9 +501,9 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
   registry.register({
     name: "data",
     summary:
-      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree.",
+      "Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.",
     usage:
-      "<gem|unique|mod|base|rune|companion|translate|tree> [<query...>] [--realm intl|tw|cn] [--limit 20]",
+      "<gem|unique|mod|base|rune|companion|translate|tree|supports> [<query...>] [--realm intl|tw|cn] [--limit 20]",
     subcommands: [
       {
         name: "gem",
@@ -540,6 +544,13 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
         name: "tree",
         usage: "[<query>] [--limit 20]",
         summary: "Search passive tree notables, classes, and jewel sockets.",
+      },
+      {
+        name: "supports",
+        usage:
+          '"<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]',
+        summary:
+          "Offline sub-skill support matcher (PoB2 CalcTools RPN + addSkillTypes fixed-point).",
       },
     ],
     handler: handleDataGroup,

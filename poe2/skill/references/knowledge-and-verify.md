@@ -86,3 +86,23 @@ pob2 cookbook draft --category skill --entity-kind active_skill --entity-name-en
 
 - 命令离线校验全部 v2 必填项、反注入规则、二手站黑名单，并对照 `mechanics_cookbook.json.gz` 给出重复/重叠提醒；格式不合直接 `exit 1` 并列出缺项。
 - 校验通过后输出 `<POB2_COOKBOOK_URL>/submit?prefill=<base64url>`（默认 `https://cookbook.moulei.win`）只读预览确认链接，玩家打开核对无误后点击「确认提交」即可入库待审。
+
+## 6. `pob2 data supports` —— 离线子技能级辅助正反向匹配
+
+不启动 LuaJIT Daemon，直接解析本地 PoB2 `Data/Gems.lua` + `Data/Skills/*.lua`，1:1 复现 `CalcTools.lua` RPN 后缀布尔求值与 `CalcActiveSkill.lua` 两轮 `addSkillTypes` 不动点：
+
+```powershell
+# 正向：拆分复合技能（如先祖战吼 3 子技能）并筛选可辅助宝石
+pob2 data supports "Ancestral Cry" --only-part 1
+pob2 data supports "先祖战吼" --all-parts --realm cn
+pob2 data supports "Ancestral Cry" --only-require Warcry --lineage
+pob2 data supports "Mace Strike" --with-supports "Duration Granter" --limit 30
+
+# 反向：查某辅助支持哪些主动技能，或精诊对某技能各子技能的拒绝原因
+pob2 data supports --by "Echoing Cry" --skill "Ancestral Cry"
+pob2 data supports --by "Dialla's Desire" --realm cn --limit 30
+```
+
+- **子技能过滤**：`--part`/`--only-part`/`--exclude-part` 均接受 1-based 序号、子技能中英文名或 `skillId`；`--only-part` 与 `--all-parts` 互斥，`--lineage` 与 `--no-lineage` 互斥。
+- **需求类型筛选**：`--require-type <SkillType>` 匹配需求表达式提及该类型的辅助；`--only-require <SkillType>` 仅保留需求仅含该类型的专属辅助（排除泛匹配）。
+- **不可获取过滤与 1.0 自退场护栏**：默认隐藏 `hidden`、非血脉 `Tier=0`、`Can no longer be obtained` 及旧版滞后移除辅助；加 `--include-unobtainable` 全量透出并附原因标注。

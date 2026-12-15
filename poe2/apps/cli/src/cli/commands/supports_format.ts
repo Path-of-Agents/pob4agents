@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import path from "node:path";
+import { AppError, EXIT_CODES, echoArg, formatSkillTypeExpression } from "@pob4agents/core";
+import {
+  querySupportsForward,
+  querySupportsReverse,
+  type SupportsForwardQueryResult,
+  type SupportsReverseQueryResult,
+} from "@pob4agents/importers";
+import { resolveEngineRoot } from "@pob4agents/updater";
+import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
+import { parseIntFlag, parseSubFlags } from "../args.js";
+import { emitCommandOutput } from "../output.js";
+import type { CliCommandContext } from "../types.js";
+import { parseTrade2RealmFlag } from "./trade/helpers.js";
+
+function formatDualName(name: string, localizedName: string, zhCn: string): string {
+  if (localizedName !== name && localizedName.length > 0) {
+    return `${localizedName} (${name})`;
+  }
+  if (zhCn.length > 0 && zhCn !== name) {
+    return `${name} / ${zhCn}`;
+  }
+  return name;
+}
+
+function formatTierBadge(tier: number | undefined, isLineage: boolean): string {
+  if (isLineage) {
+    return "Lineage";
+  }
+  return tier !== undefined ? `T${tier}` : "T?";
+}
+
+function renderSupportsForwardMarkdown(res: SupportsForwardQueryResult): string {
+  const skillLabel = formatDualName(res.skill.name, res.skill.localizedName, res.skill.zhCn);
+  const lines: string[] = [
+    `### PoE2 Offline Supports — **${skillLabel}** (parts=${res.skill.partCount}, matched=${res.totalCount}/${res.totalMatchedBeforeFilters}, allParts=${res.allPartsCount}, realm=${res.realm})`,
+  ];
+
+  lines.push("\n#### Sub-Skill Parts");
+  for (const part of res.skill.parts) {
+    const partLabel = formatDualName(part.name, part.localizedName, part.zhCn);
+    const primaryTag = part.isPrimary ? "Primary" : "Sub";
+    const addedNote =
+      part.addedSkillTypes.length > 0 ? ` | +added: ${part.addedSkillTypes.join(", ")}` : "";
+    const minionNote =
+      part.minionSkillTypes.length > 0 ? ` | minion: ${part.minionSkillTypes.join(", ")}` : "";
+    lines.push(
+      `- **#${part.partIndex} ${partLabel}** (\`${part.skillId}\` · ${primaryTag}) — supports=${part.supportCount}, onlyThisPart=${part.onlyThisPartCount}${addedNote}${minionNote}`,
+    );
+  }
+
+  if (res.withSupports !== undefined) {
+    lines.push(
+      `\n#### Fixed-Point \`--with-supports\` (${res.withSupports.resolvedNames.join(", ")})`,
+    );
+    for (const ps of res.withSupports.partStates) {
+      const added = ps.addedSkillTypes.length > 0 ? ps.addedSkillTypes.join(", ") : "(none)";
+      const applied = ps.appliedSupports.length > 0 ? ps.appliedSupports.join(", ") : "(none)";
+      lines.push(
+        `- Part #${ps.partIndex} (\`${ps.skillId}\`): applied=[${applied}] | addedSkillTypes=[${added}] | passes=${ps.passes}`,
+      );
+    }
+  }
+
+  lines.push(`\n#### Matching Supports (showing ${res.count} of ${res.totalCount})`);
+  if (res.items.length === 0) {
+    lines.push("- (no matching supports)");
+  }
+  for (const item of res.items) {
+    const label = formatDualName(item.name, item.localizedName, item.zhCn);
+    const badge = formatTierBadge(item.tier, item.isLineage);
+    const fam = item.gemFamily !== undefined ? ` · family=${item.gemFamily}` : "";
+    const partsTag = item.supportsAllParts
+      ? "ALL"
+      : item.onlyPartIndex !== undefined
+        ? `only #${item.onlyPartIndex}`
+        : `#${item.supportedPartIndices.join(",")}`;
+    const req = formatSkillTypeExpression(item.requireSkillTypes);
+    const unlockTag =
+      item.unlockedBy !== undefined && item.unlockedBy.length > 0
+        ? ` | **unlockedBy**: ${item.unlockedBy.join(", ")}${
+            item.unlockedAddedSkillTypes !== undefined && item.unlockedAddedSkillTypes.length > 0
+              ? ` (+${item.unlockedAddedSkillTypes.join(",")})`
+              : ""
+          }`
+        : "";
+    const unobtTag = !item.obtainable
+      ? ` | [UNOBTAINABLE: ${item.unobtainableReasons.join(",")}]`
+      : "";
+    lines.push(
+      `- **${label}** [${badge}${fam}] — parts: ${partsTag} | req: \`${req}\`${unlockTag}${unobtTag}`,
+    );
+  }
+
+  if (res.warnings.length > 0) {
+    lines.push("\n#### Warnings");
+    for (const w of res.warnings) {
+      lines.push(`- [warning] ${w}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function renderSupportsReverseMarkdown(res: SupportsReverseQueryResult): string {
+  const supLabel = formatDualName(res.support.name, res.support.localizedName, res.support.zhCn);
+  const badge = formatTierBadge(res.support.tier, res.support.isLineage);
+  const fam = res.support.gemFamily !== undefined ? ` · family=${res.support.gemFamily}` : "";
+  const req = formatSkillTypeExpression(res.support.requireSkillTypes);
+  const excl =
+    res.support.excludeSkillTypes.length > 0
+      ? formatSkillTypeExpression(res.support.excludeSkillTypes)
+      : "(none)";
+  const add =
+    res.support.addSkillTypes.length > 0 ? res.support.addSkillTypes.join(", ") : "(none)";
+
+  const lines: string[] = [
+    `### PoE2 Offline Support Reverse Lookup — **${supLabel}** [${badge}${fam}] (realm=${res.realm})`,
+    `- **requireSkillTypes**: \`${req}\` | **excludeSkillTypes**: \`${excl}\` | **addSkillTypes**: \`${add}\``,
+  ];
+
+  if (res.targetSkill !== undefined) {
+    const skillLabel = formatDualName(
+      res.targetSkill.name,
+      res.targetSkill.localizedName,
+      res.targetSkill.zhCn,
+    );
+    const verdict = res.targetSkill.supportsAllParts
+      ? "ALL PARTS SUPPORTED"
+      : res.targetSkill.overallSupported
+        ? `PARTIAL (${res.targetSkill.supportedPartCount}/${res.targetSkill.totalPartCount})`
+        : "NOT SUPPORTED";
+    lines.push(`\n#### Target Skill: **${skillLabel}** — ${verdict}`);
+    for (const part of res.targetSkill.parts) {
+      const partLabel = formatDualName(part.name, part.localizedName, part.zhCn);
+      const status = part.supported ? "SUPPORTED" : `REJECTED (${part.reason ?? "unknown"})`;
+      const detail = part.detail !== undefined ? ` — ${part.detail}` : "";
+      lines.push(`- **#${part.partIndex} ${partLabel}** (\`${part.skillId}\`): ${status}${detail}`);
+    }
+  } else {
+    lines.push(`\n#### Supported Active Skills (showing ${res.count} of ${res.totalCount})`);
+    if (res.items.length === 0) {
+      lines.push("- (no supported active skills)");
+    }
+    for (const item of res.items) {
+      const label = formatDualName(item.name, item.localizedName, item.zhCn);
+      const cov = item.supportsAllParts
+        ? `ALL (${item.totalParts}/${item.totalParts})`
+        : `#${item.supportedPartIndices.join(",")} (${item.supportedPartIndices.length}/${item.totalParts})`;
+      lines.push(`- **${label}** — ${cov}: ${item.supportedPartNames.join(", ")}`);
+    }
+  }
+
+  if (res.warnings.length > 0) {
+    lines.push("\n#### Warnings");
+    for (const w of res.warnings) {
+      lines.push(`- [warning] ${w}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function requireNonBlankFlag(raw: string | undefined, flagName: string): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Option '${flagName}' requires a non-empty value.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return trimmed;
+}
+
+function splitCommaList(raw: string | undefined): readonly string[] | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const items = raw
+    .split(/[,，]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (items.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--with-supports' requires at least one non-empty support name.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return items;
+}
+
+export function handleDataSupports(ctx: CliCommandContext): number {
+  const parsed = parseSubFlags(
+    ctx.subArgs.slice(1),
+    {
+      positionals: Number.POSITIVE_INFINITY,
+      booleans: ["--all-parts", "--lineage", "--no-lineage", "--include-unobtainable"],
+      strings: [
+        "--by",
+        "--skill",
+        "--part",
+        "--only-part",
+        "--exclude-part",
+        "--require-type",
+        "--only-require",
+        "--tier",
+        "--family",
+        "--with-supports",
+        "--realm",
+        "--limit",
+        "--engine-dir",
+      ],
+    },
+    "data supports",
+  );
+
+  const byRaw = requireNonBlankFlag(parsed.strings.get("--by"), "--by");
+  const skillFlagRaw = requireNonBlankFlag(parsed.strings.get("--skill"), "--skill");
+  const partRaw = requireNonBlankFlag(parsed.strings.get("--part"), "--part");
+  const onlyPartRaw = requireNonBlankFlag(parsed.strings.get("--only-part"), "--only-part");
+  const excludePartRaw = requireNonBlankFlag(
+    parsed.strings.get("--exclude-part"),
+    "--exclude-part",
+  );
+  const allParts = parsed.booleans.get("--all-parts") === true;
+  const lineageFlag = parsed.booleans.get("--lineage") === true;
+  const noLineageFlag = parsed.booleans.get("--no-lineage") === true;
+  const includeUnobtainable = parsed.booleans.get("--include-unobtainable") === true;
+  const requireTypeRaw = requireNonBlankFlag(
+    parsed.strings.get("--require-type"),
+    "--require-type",
+  );
+  const onlyRequireRaw = requireNonBlankFlag(
+    parsed.strings.get("--only-require"),
+    "--only-require",
+  );
+  const familyRaw = requireNonBlankFlag(parsed.strings.get("--family"), "--family");
+  const withSupportsRaw = requireNonBlankFlag(
+    parsed.strings.get("--with-supports"),
+    "--with-supports",
+  );
+  const tier = parseIntFlag(parsed.strings.get("--tier"), "--tier", { min: 0, max: 10 });
+  const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
+  const limit =
+    parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 500, fallback: 50 }) ??
+    50;
+  const engineDirRaw = parsed.strings.get("--engine-dir");
+  const engineDir =
+    engineDirRaw !== undefined
+      ? path.resolve(ctx.cwd, engineDirRaw)
+      : resolveEngineRoot(ctx.runtimeDir, { env: ctx.env, platform: ctx.options.platform });
+  const effectiveAssetsDir = resolveEffectiveAssetsDir({
+    assetsDir: ctx.options.assetsDir,
+    cwd: ctx.cwd,
+    env: ctx.env,
+  });
+
+  if (lineageFlag && noLineageFlag) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Options '--lineage' and '--no-lineage' are mutually exclusive.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (onlyPartRaw !== undefined && allParts) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Options '--only-part' and '--all-parts' are mutually exclusive.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  const positionalQuery = parsed.positionals.join(" ").trim();
+
+  if (byRaw !== undefined) {
+    if (byRaw.trim().length === 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Option '--by' requires a non-empty support gem name.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    if (positionalQuery.length > 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Unexpected positional argument '${echoArg(positionalQuery)}' with '--by'. Use '--skill "<name>"' to diagnose a target skill.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    if (
+      partRaw !== undefined ||
+      onlyPartRaw !== undefined ||
+      excludePartRaw !== undefined ||
+      allParts ||
+      lineageFlag ||
+      noLineageFlag ||
+      requireTypeRaw !== undefined ||
+      onlyRequireRaw !== undefined ||
+      tier !== undefined ||
+      familyRaw !== undefined ||
+      withSupportsRaw !== undefined
+    ) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Forward-mode filter flags (--part/--only-part/--all-parts/--exclude-part/--require-type/--only-require/--lineage/--no-lineage/--tier/--family/--with-supports) cannot be combined with '--by'.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const res = querySupportsReverse(byRaw.trim(), {
+      assetsDir: effectiveAssetsDir,
+      engineDir,
+      runtimeDir: ctx.runtimeDir,
+      env: ctx.env,
+      skill: skillFlagRaw,
+      includeUnobtainable,
+      realm,
+      limit,
+    });
+    return emitCommandOutput(ctx, { ...res }, renderSupportsReverseMarkdown(res));
+  }
+
+  if (skillFlagRaw !== undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--skill' is only valid with '--by <support>'. Pass the active skill as a positional argument for forward queries.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (positionalQuery.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      'Missing active skill name. Use `pob2 data supports "<skill>"` or `pob2 data supports --by "<support>"`.',
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  const res = querySupportsForward(positionalQuery, {
+    assetsDir: effectiveAssetsDir,
+    engineDir,
+    runtimeDir: ctx.runtimeDir,
+    env: ctx.env,
+    part: partRaw,
+    onlyPart: onlyPartRaw,
+    allParts,
+    excludePart: excludePartRaw,
+    requireType: requireTypeRaw,
+    onlyRequire: onlyRequireRaw,
+    lineage: lineageFlag ? true : noLineageFlag ? false : undefined,
+    tier,
+    family: familyRaw,
+    withSupports: splitCommaList(withSupportsRaw),
+    includeUnobtainable,
+    realm,
+    limit,
+  });
+  return emitCommandOutput(ctx, { ...res }, renderSupportsForwardMarkdown(res));
+}

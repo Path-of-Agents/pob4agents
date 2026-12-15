@@ -147,7 +147,7 @@ function extractBraceBlock(source: string, field: string): string | null {
   return source.slice(openIdx + 1, closeIdx);
 }
 
-function matchAdditionalGrantedEffectIds(block: string): string[] {
+export function matchAdditionalGrantedEffectIds(block: string): string[] {
   const pairs: Array<{ readonly order: number; readonly id: string }> = [];
   const re =
     /(?:\[\s*"additionalGrantedEffectId(\d+)"\s*\]|\badditionalGrantedEffectId(\d+)\b)\s*=\s*"([^"]+)"/g;
