@@ -1,14 +1,23 @@
 # Changelog (`pob4agents2` / `pob2`)
 
-## Unreleased
+## v0.2.11
+<!-- announce -->
 
 ### 中文
 
 - 官方 SoulCores 元数据轻映射表：新增可复现管线命令 `sync-soul-cores`（严格以 GGG 官方游戏数据导出 `RePoE2 base_items.min.json` 为上游，并与 PoB2 `v0.26.0` `Data/ModRunes.lua` 1:1 交叉校验含 `Legacy of Mjölner -> Legacy of Mjolner` 变音符归一化），在 `rune_instill_catalog.json.gz` 落地 `soul_core_metadata_to_en`（`318/318` 符文/灵魂核心/雕像满覆），接入 `pnpm data-pipeline` 离线漂移门禁与 `GameDataStore -> d2core` 运行时消费链。
 
+- 新增暗黑核（`d2core.com`）PoE2 构筑导入：`pob2 load` / `pob2 import` 支持 `/poe2/planner?bd=<id>[&var=N]` 链接，含 URL 解析、CloudBase 客户端、富文本与多形态变体 XML 转换、装备/技能/天赋/珠宝条目与物品授予技能等级传播，跳过隐藏底材属性并修正技能预算。
+- 新增 `pob2 notes <d2core_url>` 免引擎直读全量附注与默认评论区，支持 `--var <N>`、`--no-comments`、`--section <id>`；`poe2/` 技能与命令文档同步补充 d2core 参数与护栏说明。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
 ### English
 
 - Official SoulCores metadata SSOT map: added reproducible `sync-soul-cores` pipeline command (sourced strictly from official GGG game-data extraction `RePoE2 base_items.min.json`, cross-validated 1:1 against PoB2 `v0.26.0` `Data/ModRunes.lua` with `Legacy of Mjölner -> Legacy of Mjolner` diacritic canonicalization), persisted `soul_core_metadata_to_en` (`318/318` runes/soul cores/idols) in `rune_instill_catalog.json.gz`, wired offline drift verification into `pnpm data-pipeline`, and connected `GameDataStore` to the `d2core` importer.
+
+- New d2core.com (暗黑核) PoE2 build import: `pob2 load` / `pob2 import` accept `/poe2/planner?bd=<id>[&var=N]` links with URL parsing, a CloudBase client, rich-text and multi-variant XML conversion, item/skill/passive/jewel entries and item-granted skill level propagation, skipping hidden base stats and refining the skill budget.
+- New `pob2 notes <d2core_url>` reads the build guide notes and default comments directly without the engine (`--var <N>`, `--no-comments`, `--section <id>`); the `poe2/` skill and commands docs document the d2core flags and guardrails.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
 
 ## v0.2.10
 <!-- announce -->
