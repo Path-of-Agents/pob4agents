@@ -451,10 +451,43 @@ describe("@pob4agents/importers #19 gem qualityStats, #36 structured QuestReward
       assert.equal(riskSet.has(c.slug), true, `Missing 1.0 risk entry for card '${c.slug}'`);
     }
 
-    // Forwarding activeEnginePatch = 1.0 attaches [待复核] badge on groundQuery
+    // Verified 1.0.0 cards carry no [待复核] badge on activeEnginePatch = 1.0,
+    // while unverified 0.5.5 cards receive the [待复核] badge.
     const q10 = groundQuery("armour mitigation", { store, activeEnginePatch: "1.0" });
     assert.equal(q10.activeEnginePatch, "1.0");
-    assert.equal(q10.cards[0]?.reviewBadge, "[待复核]");
+    assert.equal(q10.cards[0]?.risk10?.status, "verified_1_0");
+    assert.equal(q10.cards[0]?.reviewBadge, undefined);
+
+    const tmpLegacy = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ground-legacy-055-"));
+    try {
+      const legacyCard = [
+        {
+          slug: "armour_formula_and_before_resistances",
+          title: "Armour Mitigation Formula (10x Hit) & Applies BEFORE Elemental Resistances",
+          category: "defence",
+          tags: ["armour", "physical damage reduction"],
+          poe1_or_stale_trap: "Using PoE1 5x divisor",
+          poe2_live_rule: "Legacy 0.5.5 fixture",
+          formula_expr: "DR = A / (A + 10 * Hit)",
+          source_ref: "PoB2 Modules/Data.lua",
+          patch_verified: "0.5.5",
+        },
+      ];
+      fs.writeFileSync(
+        path.join(tmpLegacy, "mechanics_facts.json"),
+        JSON.stringify(legacyCard),
+        "utf8",
+      );
+      const legacyStore = new GameDataStore({ dataDir: tmpLegacy });
+      const legacyQ10 = groundQuery("armour mitigation", {
+        store: legacyStore,
+        activeEnginePatch: "1.0",
+      });
+      assert.equal(legacyQ10.activeEnginePatch, "1.0");
+      assert.equal(legacyQ10.cards[0]?.reviewBadge, "[待复核]");
+    } finally {
+      fs.rmSync(tmpLegacy, { recursive: true, force: true });
+    }
 
     // Custom live probe runner: ArmourRatio passes, Deflection mismatches -> auto-marked needs_review!
     const customReport = await verifyGroundFactCards(

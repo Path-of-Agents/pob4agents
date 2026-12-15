@@ -33,6 +33,28 @@ function readBundledTree10Lua(): { readonly assetsRoot: string; readonly treeLua
   return { assetsRoot: assets.assetsRoot, treeLua };
 }
 
+function createLegacy055WaystoneStore(tmpRoot: string, assetsRoot: string): GameDataStore {
+  const dataDir = path.join(tmpRoot, "legacy-055-data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const raw: unknown = JSON.parse(
+    fs.readFileSync(path.join(assetsRoot, "data", "mechanics_facts.json"), "utf8"),
+  );
+  assert.ok(Array.isArray(raw));
+  const patched = raw.map((entry: unknown) => {
+    if (
+      typeof entry === "object" &&
+      entry !== null &&
+      "slug" in entry &&
+      entry.slug === "waystone_revives_portal_scaling"
+    ) {
+      return { ...entry, patch_verified: "0.5.5" };
+    }
+    return entry;
+  });
+  fs.writeFileSync(path.join(dataDir, "mechanics_facts.json"), JSON.stringify(patched), "utf8");
+  return new GameDataStore({ assetsDir: assetsRoot, dataDir });
+}
+
 function makeAscendancyTreeLua(count: number): string {
   const entries = Array.from(
     { length: count },
@@ -188,8 +210,9 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       // Plain groundQuery and groundBatchQuery match verifyGroundFactCards 100% under transitional
       // 0.5.5 + 1.0 overlay: unprobed 0.5.5 data cards stay free of [待复核] while keystone cards
       // evaluate against the active 1.0 tree overlay and stay verified_1_0.
+      const legacyStore = createLegacy055WaystoneStore(tmp, assetsRoot);
       const plainWaystone = groundQuery("waystone portals", {
-        store,
+        store: legacyStore,
         assetsDir: assetsRoot,
         engineDir: engDir,
         env,
@@ -205,7 +228,7 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       const plainBatch = groundBatchQuery(
         ["waystone portals", "avatar of fire", "ignite flammability"],
         {
-          store,
+          store: legacyStore,
           assetsDir: assetsRoot,
           engineDir: engDir,
           env,
@@ -227,7 +250,7 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
 
       // Explicit activeEnginePatch="1.0" override still flags 0.5.5 data cards as [待复核]
       const explicitWaystone = groundQuery("waystone portals", {
-        store,
+        store: legacyStore,
         assetsDir: assetsRoot,
         engineDir: engDir,
         env,
@@ -346,7 +369,8 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       assert.equal(okReport.verifiedCount, 2);
       assert.equal(okReport.needsReviewCount, 0);
 
-      // Full-catalog verification under native TreeData/1_0 lights up unprobed 0.5.5 risk cards
+      // Full-catalog verification under native TreeData/1_0 produces 0 unprobed risk-card false
+      // positives for all 59 1.0-verified SSOT cards, while still flagging any unprobed 0.5.5 card.
       const fullNative10 = await verifyGroundFactCards(undefined, {
         store,
         assetsDir: assetsRoot,
@@ -354,7 +378,18 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       });
       assert.equal(fullNative10.activeEnginePatch, "1.0");
       assert.equal(fullNative10.nativeEngineDataPatch, "1.0");
-      const unprobedRiskFlagged = fullNative10.entries.filter(
+      assert.deepEqual(
+        fullNative10.entries.filter((e) => e.assertionsTotal === 0 && e.status === "needs_review"),
+        [],
+      );
+
+      const legacyStore = createLegacy055WaystoneStore(tmp, assetsRoot);
+      const fullLegacy10 = await verifyGroundFactCards(undefined, {
+        store: legacyStore,
+        assetsDir: assetsRoot,
+        engineDir: engDir,
+      });
+      const unprobedRiskFlagged = fullLegacy10.entries.filter(
         (e) => e.assertionsTotal === 0 && e.status === "needs_review",
       );
       assert.ok(
@@ -451,8 +486,9 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       );
 
       // Plain groundQuery aligns with verifyGroundFactCards: unprobed 0.5.5 cards remain clean.
+      const legacyStore = createLegacy055WaystoneStore(tmp, assetsRoot);
       const hybridWaystone = groundQuery("waystone portals", {
-        store,
+        store: legacyStore,
         assetsDir: assetsRoot,
         engineDir: engDir,
       });
@@ -666,9 +702,10 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
     if (fullReport.nativeEngineDataPatch === "0.5") {
       assert.equal(fullReport.needsReviewCount, 0);
     } else if (fullReport.nativeEngineDataPatch === "1.0") {
+      assert.equal(fullReport.needsReviewCount, 0);
       assert.ok(
-        fullReport.verifiedCount >= 21,
-        `Expected >=21 verified cards on 1.0, got ${fullReport.verifiedCount}`,
+        fullReport.verifiedCount >= 30,
+        `Expected >=30 verified cards on 1.0, got ${fullReport.verifiedCount}`,
       );
     }
     assert.equal(fullReport.entries.filter((e) => e.assertionsFailed > 0).length, 0);

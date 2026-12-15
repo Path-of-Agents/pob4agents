@@ -63,7 +63,13 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
     const ignite = getFactCardProbeAssertions("ignite_flammability_system")[0];
     const classes = getFactCardProbeAssertions("classes_released_vs_1_0_upcoming")[0];
     const armour = getFactCardProbeAssertions("armour_formula_and_before_resistances")[0];
-    assert.ok(ignite !== undefined && classes !== undefined && armour !== undefined);
+    const sorceryWard = getFactCardProbeAssertions("sorcery_ward_barrier_cap")[0];
+    assert.ok(
+      ignite !== undefined &&
+        classes !== undefined &&
+        armour !== undefined &&
+        sorceryWard !== undefined,
+    );
 
     // 0.5.5 / unset defaults stay unchanged
     for (const patch05 of [undefined, null, "0.5.5", "0_5"]) {
@@ -71,6 +77,14 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
       assert.equal(evaluateFactCardAssertionValue(ignite, 5, undefined, patch05).passed, false);
       assert.equal(evaluateFactCardAssertionValue(classes, 8, undefined, patch05).passed, true);
       assert.equal(evaluateFactCardAssertionValue(classes, 10, undefined, patch05).passed, false);
+      assert.equal(
+        evaluateFactCardAssertionValue(sorceryWard, false, undefined, patch05).passed,
+        true,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(sorceryWard, true, undefined, patch05).passed,
+        false,
+      );
     }
 
     // 1.0 / 1.0.0 / 1_0 / 1_0_beta resolve 1.0 expected values
@@ -88,6 +102,16 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
       assert.equal(
         evaluateFactCardAssertionValue(armour, 10, undefined, patch10).passed,
         true,
+        patch10,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(sorceryWard, true, undefined, patch10).passed,
+        true,
+        patch10,
+      );
+      assert.equal(
+        evaluateFactCardAssertionValue(sorceryWard, false, undefined, patch10).passed,
+        false,
         patch10,
       );
     }

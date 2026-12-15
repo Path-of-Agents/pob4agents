@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
 import { GameDataStore, groundBatchQuery, MAX_GROUND_BATCH_QUERIES } from "@pob4agents/importers";
@@ -87,13 +90,59 @@ describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () =
     assert.equal(allMiss.missQueryCount, 2);
     assert.deepEqual(allMiss.missedQueries, ["qzxv_missing_alpha", "qzxv_missing_beta"]);
 
-    const driftBatch = groundBatchQuery(["armour mitigation", "deflection"], {
+    const verifiedBatch = groundBatchQuery(["armour mitigation", "deflection"], {
       store,
       activeEnginePatch: "1.0",
       limit: 2,
     });
-    assert.equal(driftBatch.activeEnginePatch, "1.0");
-    assert.ok(driftBatch.cards.some((c) => c.reviewBadge === "[待复核]"));
+    assert.equal(verifiedBatch.activeEnginePatch, "1.0");
+    assert.equal(
+      verifiedBatch.cards.some((c) => c.reviewBadge === "[待复核]"),
+      false,
+    );
+
+    const tmpLegacy = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-batch-legacy-055-"));
+    try {
+      const legacyCards = [
+        {
+          slug: "armour_formula_and_before_resistances",
+          title: "Armour Mitigation Formula (10x Hit)",
+          category: "defence",
+          tags: ["armour", "mitigation"],
+          poe1_or_stale_trap: "Using PoE1 5x divisor",
+          poe2_live_rule: "Legacy 0.5.5 fixture",
+          formula_expr: "DR = A / (A + 10 * Hit)",
+          source_ref: "PoB2 Modules/Data.lua",
+          patch_verified: "0.5.5",
+        },
+        {
+          slug: "deflection_0_5_formula",
+          title: "Deflection Formula",
+          category: "defence",
+          tags: ["deflection", "deflect"],
+          poe1_or_stale_trap: "Spell Suppression",
+          poe2_live_rule: "Legacy 0.5.5 fixture",
+          formula_expr: "Base = 40%",
+          source_ref: "PoB2 Data/Misc.lua",
+          patch_verified: "0.5.5",
+        },
+      ];
+      fs.writeFileSync(
+        path.join(tmpLegacy, "mechanics_facts.json"),
+        JSON.stringify(legacyCards),
+        "utf8",
+      );
+      const legacyStore = new GameDataStore({ dataDir: tmpLegacy });
+      const driftBatch = groundBatchQuery(["armour mitigation", "deflection"], {
+        store: legacyStore,
+        activeEnginePatch: "1.0",
+        limit: 2,
+      });
+      assert.equal(driftBatch.activeEnginePatch, "1.0");
+      assert.ok(driftBatch.cards.some((c) => c.reviewBadge === "[待复核]"));
+    } finally {
+      fs.rmSync(tmpLegacy, { recursive: true, force: true });
+    }
   });
 
   it("orders merged cards in round-robin rank order and preserves explicit null activeEnginePatch", () => {
