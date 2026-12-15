@@ -30,7 +30,10 @@ function isSignalAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-export function createWeGameAbortError(method: WeGameMethod, cause: unknown): AppError {
+export function createWeGameAbortError(
+  method: WeGameMethod | "GetShare",
+  cause: unknown,
+): AppError {
   const detail = cause instanceof Error && cause.message.length > 0 ? `: ${cause.message}` : "";
   return new AppError("POE2-IMPORT-ERROR", "ImportError", `WeGame ${method} aborted${detail}`, {
     exitCode: EXIT_CODES.INVALID_ARGS,
