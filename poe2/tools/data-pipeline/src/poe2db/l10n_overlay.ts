@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
-import { foldHanForGemKey, foldHanLite, loadDefaultHanFoldMap } from "../common/pobtools_zh.js";
+import {
+  foldHanForGemKey,
+  foldHanLite,
+  loadDefaultHanFoldMap,
+  POE1_GEM_SUPPORT_SUFFIX_RE,
+} from "../common/pobtools_zh.js";
 import { type WegameRunesGemsDoc, WegameRunesGemsDocSchema } from "../common/schemas.js";
 import { findInjectionHits } from "../cookbook/security.js";
 import {
@@ -96,9 +101,8 @@ export interface ApplyWegameOverlayResult {
   readonly stats: WegameOverlayStats;
 }
 
-// PoE1-inherited support gem suffixes from PobTools-zh (`元素穿透（辅）`, `腐蚀(辅)`, `元素穿透辅助`)
-// do not exist in PoE2 CN/TW clients or WeGame payloads and should be repaired from poe2db.tw.
-const POE1_GEM_SUPPORT_SUFFIX_RE = /(?:[（(]\s*[辅輔]\s*[）)]|[辅輔]助)(?:\s+[IVX]+)?$/;
+// Re-exported from `common/pobtools_zh.ts` for existing callers.
+export { POE1_GEM_SUPPORT_SUFFIX_RE };
 
 function assertSafeOverlayZh(label: string, value: string): string {
   const clean = value.trim();
