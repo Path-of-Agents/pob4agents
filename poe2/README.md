@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README_EN.md)
 
-专为 AI Agent 打造的无头 Path of Building 2，现网基线 `poe2-v0.2.8` 已全面对齐《流放之路 2：降临》**1.0《瓦尔克拉斯征服者》（*Conquerors of Wraeclast*）正式版**，内置 PoB2 正式版 **`v0.26.0`**（`3d6df1a6`，原生 `TreeData/1_0`）与 **`PobTools-zh v1.8.17 / data-30`** 汉化桥接。
+专为 AI Agent 打造的无头 Path of Building 2，当前 1.0 现网基线已全面对齐《流放之路 2：降临》**1.0《瓦尔克拉斯征服者》（*Conquerors of Wraeclast*）正式版**，内置 PoB2 正式版 **`v0.26.0`**（`3d6df1a6`，原生 `TreeData/1_0`）与 **`PobTools-zh v1.8.17 / data-30`** 汉化桥接。
 
 你不用自己敲任何命令，也不用折腾 Python 或 Node.js。只要在 AI 对话窗里贴一个角色或构筑链接，它就会用本地 PoB2 引擎把真实伤害、防御、精魂和装备词缀算透，再帮你挑出提升最稳的天赋路线、做装方案与市集一口价装备。
 
@@ -29,7 +29,7 @@
 | :--- | :--- |
 | **1.0 新职业与完整六章开荒** | 覆盖全部 **10 职业 / 27 升华**（含新增的**决斗者**：骑士 *The Knight* / 武器大师 *The Master at Arms*，支持第 3 武器套；**暗影**：刺客 *The Assassin* / 潜行者 *The Infiltrator*）与完整六章战役，支持塔盾 / 纹章盾 / 圆盾（圆盾赋予招架）三分类盾牌与新基底。 |
 | **天赋规划与构筑分享** | `pob2 tree plan` 一站式完成 1.0 天赋剪枝、全局核心点/最小轮盘 ROI 与 63 珠宝槽（半径 `-30%`）体检；支持 3 武器套分配与清理（`pob2 tree weapon-set clear`），并可一键导出 `poe2db.tw` 分享链接（`pob2 export --share poe2db`）。 |
-| **构筑脱水审计与未模拟红字** | 全部 59 张离线机制事实卡（`pob2 ground --verify`）已核销至 `1.0.0`：同步中毒 4 秒、点燃 5 秒、Exposure `-30%`、元素结界 5,000 上限、`CalcTriggers.lua` 元宝石触发率建模，并诚实标出 PoB2 尚未模拟的红字机制（如拥抱黑夜 / 夜卫、雨淞、维金化形）。 |
+| **构筑脱水审计与未模拟红字** | 全部 65 张离线机制事实卡（`pob2 ground --verify`）已核销至 `1.0.0`：同步中毒 4 秒、点燃 5 秒、Exposure `-30%`、元素结界 5,000 上限、`CalcTriggers.lua` 元宝石触发率建模，并诚实标出 PoB2 尚未模拟的红字机制（如拥抱黑夜 / 夜卫、雨淞、维金化形）。 |
 | **做装概率与买/做决策** | `pob2 craft plan-v2` / `next-v2` 结合 1.0 做装规则（50% 物品品质硬上限、破裂 `Essence of the Breach`、破溃宝珠 `>=4` 可分裂且渎灵不可分裂、法杖/长杖/聚能器 `+法术` 与权杖 `+召唤` 宝石等级均已迁为前缀、法杖/长杖/聚能器 `more` 伤害前缀）给出成本、概率与止损点，并对照三服即时一口价市集。 |
 | **抗性、精魂、6 栏咒符与异界** | 抗性按“补满留余量”求解（绝不三抗配平）；精魂背包同步 9 种重做 *Rite of the Passage* 灵体与最多 6 栏咒符上限；异界覆盖 75 点重做核心异界树、巅峰 3 点、石板策略、50 字符内引路石正则与丝克玛圣物拼盘。 |
 
@@ -121,7 +121,7 @@ pob2 summary
 pob2 tree plan                   # 1.0 一站式天赋规划（剪枝 / 轮盘 ROI / 63 珠宝槽体检）
 pob2 export --share poe2db       # 导出 poe2db.tw 分享链接（可选 --drop-weapon-set 1|2|3）
 pob2 craft plan-v2 --base "Gemini Bow" --ilvl 82 --want "T1 Physical Damage"
-pob2 ground --verify             # 核验 59 张 1.0 离线机制知识卡（needs_review=0 返回 exit 0）
+pob2 ground --verify             # 核验 65 张 1.0 离线机制知识卡（needs_review=0 返回 exit 0）
 pob2 ground --verify --strict    # 严格模式：存在未探查条目或冲突时返回 exit 1
 pob2 lang zh-CN                  # 可选 zh-CN / zh-TW / en
 pob2 --help

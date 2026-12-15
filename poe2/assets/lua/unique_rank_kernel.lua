@@ -52,6 +52,21 @@ local function build_corrupted_roll_variant(item, scalar)
 	return nil
 end
 
+local function make_unique_sort_key(udb_key, item)
+	local title = tostring(item.title or item.name or "")
+	local base = tostring(item.baseName or (item.base and item.base.name) or "")
+	local raw = type(item.raw) == "string" and item.raw or ""
+	local key = type(udb_key) .. ":" .. tostring(udb_key)
+	return title .. "\0" .. base .. "\0" .. raw .. "\0" .. key
+end
+
+local function safe_delta(next_val, base_val)
+	if next_val == base_val then return 0 end
+	local d = next_val - base_val
+	if d ~= d then return 0 end
+	return d
+end
+
 local function eval_unique(calc_func, item, slot_name, use_full_dps)
 	local arg
 	if item.base and item.base.flask then
@@ -100,42 +115,59 @@ local function run_rank_uniques_slot(params)
 	local base_ehp = tonumber(calc_base.TotalEHP) or 0
 	local base_val = (target_stat == dps_key) and base_dps or (tonumber(calc_base[target_stat]) or 0)
 
+	local eligible = {}
+	for udb_key, item in pairs(udb) do
+		if is_item_valid_for_slot_poe2(items_tab, item, slot_name) then
+			eligible[#eligible + 1] = {
+				item = item,
+				sortKey = make_unique_sort_key(udb_key, item),
+			}
+		end
+	end
+	table.sort(eligible, function(a, b)
+		return a.sortKey < b.sortKey
+	end)
+
 	local candidates = {}
 	local scanned = 0
-	for _, item in pairs(udb) do
-		if scanned < max_scan and is_item_valid_for_slot_poe2(items_tab, item, slot_name) then
-			scanned = scanned + 1
-			local out = eval_unique(calc_func, item, slot_name, use_full_dps)
-			if out then
-				local new_dps = (dps_key == "FullDPS") and (tonumber(out.FullDPS) or 0) or (tonumber(out[dps_key]) or tonumber(out.CombinedDPS) or tonumber(out.TotalDPS) or 0)
-				local new_ehp = tonumber(out.TotalEHP) or 0
-				local new_val = (target_stat == dps_key) and new_dps or (tonumber(out[target_stat]) or 0)
-				local d_val = new_val - base_val
-				local d_dps = new_dps - base_dps
-				local d_ehp = new_ehp - base_ehp
-				candidates[#candidates + 1] = {
-					_item = item,
-					name = item.title or item.name or "Unique",
-					baseName = item.baseName or (item.base and item.base.name) or "",
-					slot = slot_name,
-					statValue = new_val,
-					deltaStat = d_val,
-					deltaStatPct = (base_val > 1e-6) and (math.floor((d_val / base_val) * 1000 + 0.5) / 10) or 0,
-					dps = new_dps,
-					deltaDps = d_dps,
-					deltaDpsPct = (base_dps > 1e-6) and (math.floor((d_dps / base_dps) * 1000 + 0.5) / 10) or 0,
-					totalEhp = new_ehp,
-					deltaEhp = d_ehp,
-					deltaEhpPct = (base_ehp > 1e-6) and (math.floor((d_ehp / base_ehp) * 1000 + 0.5) / 10) or 0,
-				}
-			end
+	local scan_limit = math.min(#eligible, max_scan)
+	for i = 1, scan_limit do
+		local entry = eligible[i]
+		local item = entry.item
+		scanned = scanned + 1
+		local out = eval_unique(calc_func, item, slot_name, use_full_dps)
+		if out then
+			local new_dps = (dps_key == "FullDPS") and (tonumber(out.FullDPS) or 0) or (tonumber(out[dps_key]) or tonumber(out.CombinedDPS) or tonumber(out.TotalDPS) or 0)
+			local new_ehp = tonumber(out.TotalEHP) or 0
+			local new_val = (target_stat == dps_key) and new_dps or (tonumber(out[target_stat]) or 0)
+			local d_val = safe_delta(new_val, base_val)
+			local d_dps = safe_delta(new_dps, base_dps)
+			local d_ehp = safe_delta(new_ehp, base_ehp)
+			candidates[#candidates + 1] = {
+				_item = item,
+				_sortKey = entry.sortKey,
+				name = tostring(item.title or item.name or "Unique"),
+				baseName = tostring(item.baseName or (item.base and item.base.name) or ""),
+				slot = slot_name,
+				statValue = new_val,
+				deltaStat = d_val,
+				deltaStatPct = (base_val > 1e-6) and (math.floor((d_val / base_val) * 1000 + 0.5) / 10) or 0,
+				dps = new_dps,
+				deltaDps = d_dps,
+				deltaDpsPct = (base_dps > 1e-6) and (math.floor((d_dps / base_dps) * 1000 + 0.5) / 10) or 0,
+				totalEhp = new_ehp,
+				deltaEhp = d_ehp,
+				deltaEhpPct = (base_ehp > 1e-6) and (math.floor((d_ehp / base_ehp) * 1000 + 0.5) / 10) or 0,
+			}
 		end
 	end
 
 	table.sort(candidates, function(a, b)
 		if a.deltaStat ~= b.deltaStat then return a.deltaStat > b.deltaStat end
 		if a.deltaEhp ~= b.deltaEhp then return a.deltaEhp > b.deltaEhp end
-		return a.name < b.name
+		if a.name ~= b.name then return a.name < b.name end
+		if a.baseName ~= b.baseName then return a.baseName < b.baseName end
+		return a._sortKey < b._sortKey
 	end)
 
 	local top_list = {}
@@ -143,6 +175,7 @@ local function run_rank_uniques_slot(params)
 		local row = candidates[i]
 		local item = row._item
 		row._item = nil
+		row._sortKey = nil
 		local name_zh = tr_zh(row.name)
 		if name_zh ~= nil then row.nameZh = name_zh end
 		local base_clean = type(row.baseName) == "string" and row.baseName:gsub(" %(.+%)$", "") or ""

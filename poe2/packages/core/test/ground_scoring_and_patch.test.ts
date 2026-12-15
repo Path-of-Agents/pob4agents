@@ -7,11 +7,16 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
   buildFactCardIndex,
+  classifyFactProvenance,
   parseFactCards,
   queryCookbookEntries,
   queryFactCards,
 } from "@pob4agents/core";
-import { CookbookRuntimeBundleSchema } from "@pob4agents/schema";
+import {
+  CookbookRuntimeBundleSchema,
+  FACT_CARD_PROVENANCE_RE,
+  FactCardSchema,
+} from "@pob4agents/schema";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DATA_DIR = path.resolve(HERE, "../../../../assets/data");
@@ -150,6 +155,71 @@ describe("@pob4agents/core ground default patch alignment and noise rejection", 
         );
       }
     }
+  });
+
+  it("validates Item Rarity (IIR) and Trial of the Sekhemas 1.0 fact cards against schema, provenance, and EN/ZH #1 ranking", () => {
+    const rawText = fs.readFileSync(path.join(ASSETS_DATA_DIR, "mechanics_facts.json"), "utf8");
+    const rawParsed: unknown = JSON.parse(rawText);
+    assert.ok(Array.isArray(rawParsed));
+    assert.equal(rawParsed.length, 65);
+
+    const targetSlugs = [
+      "item_rarity_currency_and_negative_iir",
+      "sekhemas_honour_resistance_and_relics",
+    ] as const;
+
+    for (const slug of targetSlugs) {
+      const rawCard: unknown = rawParsed.find(
+        (item: unknown) =>
+          typeof item === "object" &&
+          item !== null &&
+          Object.hasOwn(item, "slug") &&
+          Reflect.get(item, "slug") === slug,
+      );
+      assert.ok(rawCard !== undefined, `missing SSOT card '${slug}' in mechanics_facts.json`);
+      const validated = FactCardSchema.parse(rawCard);
+      assert.equal(validated.patch_verified, "1.0.0");
+      assert.equal(
+        FACT_CARD_PROVENANCE_RE.test(validated.source_ref.trim()),
+        true,
+        `source_ref for '${slug}' must satisfy FACT_CARD_PROVENANCE_RE`,
+      );
+      const parsedCard = index.cards.find((c) => c.slug === slug);
+      assert.ok(parsedCard !== undefined);
+      const provenance = classifyFactProvenance(parsedCard);
+      assert.notEqual(provenance.trust, "unverified");
+    }
+
+    const rankingCases: ReadonlyArray<readonly [string, string]> = [
+      ["item rarity", "item_rarity_currency_and_negative_iir"],
+      ["negative rarity", "item_rarity_currency_and_negative_iir"],
+      ["negative iir", "item_rarity_currency_and_negative_iir"],
+      ["物品稀有度", "item_rarity_currency_and_negative_iir"],
+      ["负稀有度", "item_rarity_currency_and_negative_iir"],
+      ["sekhemas", "sekhemas_honour_resistance_and_relics"],
+      ["honour resistance", "sekhemas_honour_resistance_and_relics"],
+      ["zarokh relic", "sekhemas_honour_resistance_and_relics"],
+      ["丝克玛", "sekhemas_honour_resistance_and_relics"],
+      ["荣誉抗性", "sekhemas_honour_resistance_and_relics"],
+    ];
+
+    for (const [query, expectedSlug] of rankingCases) {
+      const res = queryFactCards(index, query, { limit: 5 });
+      assert.equal(res.patch, "1.0.0");
+      assert.equal(
+        res.cards[0]?.slug,
+        expectedSlug,
+        `Expected query ${JSON.stringify(query)} to rank '${expectedSlug}' #1, got ${JSON.stringify(res.cards.map((c) => c.slug))}`,
+      );
+    }
+
+    // Compound Chinese alias '荣誉抗性' must not leak generic '抗性' -> 'resistance overcap'.
+    const honourRes = queryFactCards(index, "荣誉抗性", { limit: 5 });
+    assert.equal(
+      honourRes.normalizedQuery.includes("overcap"),
+      false,
+      `Expected compound alias '荣誉抗性' not to expand generic '抗性': ${honourRes.normalizedQuery}`,
+    );
   });
 
   it("preserves 100% recall across every shipped SSOT card by slug and primary tag", () => {
