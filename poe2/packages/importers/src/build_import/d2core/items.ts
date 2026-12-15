@@ -255,7 +255,11 @@ function renderSingleMod(
   mod: ParsedRawMod,
   tables: D2CoreEngineTables,
   warnings: Set<string>,
-): { readonly lines: readonly string[]; readonly forceImplicit?: boolean; readonly forceEnchant?: boolean } {
+): {
+  readonly lines: readonly string[];
+  readonly forceImplicit?: boolean;
+  readonly forceEnchant?: boolean;
+} {
   const special = renderSpecialJewelMod(mod, tables);
   if (special !== null) {
     return {
@@ -275,6 +279,12 @@ function renderSingleMod(
   const fromModTable = tables.modTextById.get(mod.id);
   if (fromModTable !== undefined && fromModTable.length > 0) {
     return { lines: fromModTable.map((t) => substituteModRanges(t, mod.values)) };
+  }
+
+  // Hidden base-weapon/item stats (e.g. local_weapon_implicit_hidden_added_* on Cultist Bow)
+  // are already baked into PoB2 Data/Bases/*.lua and have no display line.
+  if (mod.values.size > 0 && [...mod.values.keys()].every((k) => k.includes("_hidden_"))) {
+    return { lines: [] };
   }
 
   if (mod.id.length > 0) {
@@ -342,14 +352,20 @@ export function renderD2CoreItem(
   const rarity =
     uniqueId.length > 0
       ? "UNIQUE"
-      : rawRarity === "NORMAL" || rawRarity === "MAGIC" || rawRarity === "RARE" || rawRarity === "UNIQUE"
+      : rawRarity === "NORMAL" ||
+          rawRarity === "MAGIC" ||
+          rawRarity === "RARE" ||
+          rawRarity === "UNIQUE"
         ? rawRarity
         : "RARE";
 
   const lines: string[] = [`Rarity: ${rarity}`];
   let title = "";
   if (rarity === "UNIQUE") {
-    title = uniqueId.length > 0 ? resolveUniqueName(rawItem, uniqueId, tables, warnings) : readNonBlankString(rawItem, "name") ?? baseName;
+    title =
+      uniqueId.length > 0
+        ? resolveUniqueName(rawItem, uniqueId, tables, warnings)
+        : (readNonBlankString(rawItem, "name") ?? baseName);
     lines.push(title);
   } else if (rarity === "RARE") {
     title = readNonBlankString(rawItem, "name")?.trim() ?? `Imported ${baseName}`;
@@ -413,6 +429,7 @@ export function renderD2CoreItem(
   }
 
   // Item-granted skill (e.g. Sceptre Skeletal Warrior, Wand skills).
+  const displayName = title.length > 0 ? `${title}, ${baseName}` : baseName;
   let grantedSkill: Omit<D2CoreItemGrantedSkill, "itemId" | "slotName"> | undefined;
   const rawGranted = (readOptionalString(rawItem, "grantedSkill") ?? "").trim();
   if (rawGranted.length > 0) {
@@ -421,6 +438,7 @@ export function renderD2CoreItem(
       const grantName = gemMeta.baseTypeName?.trim() || gemMeta.name;
       implicitLines.push(`Grants Skill: ${grantName}`);
       grantedSkill = {
+        itemName: displayName,
         gemId: gemMeta.gemId,
         skillId: gemMeta.skillId,
         name: gemMeta.name,
@@ -464,7 +482,6 @@ export function renderD2CoreItem(
   if ((flags & FLAG_SANCTIFIED) !== 0) lines.push("Sanctified");
   if ((flags & FLAG_CORRUPTED) !== 0) lines.push("Corrupted");
 
-  const displayName = title.length > 0 ? `${title}, ${baseName}` : baseName;
   return {
     text: lines.join("\n"),
     displayName,

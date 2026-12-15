@@ -113,12 +113,18 @@ export function formatLoadMarkdown(
   }
   const summary = isRecord(res.importSummary) ? res.importSummary : null;
   if (summary !== null && Array.isArray(summary.variants) && summary.variants.length > 1) {
-    const activeIdx = typeof summary.activeVariantIndex === "number" ? summary.activeVariantIndex : 1;
+    const activeIdx =
+      typeof summary.activeVariantIndex === "number" ? summary.activeVariantIndex : 1;
     const varLabels = summary.variants
       .filter((v): v is Record<string, unknown> => isRecord(v))
-      .map((v) => `#${String(v.index ?? "?")} ${readStringOr(v, "name", "?")}(Lv${String(v.level ?? "?")})`);
+      .map(
+        (v) =>
+          `#${String(v.index ?? "?")} ${readStringOr(v, "name", "?")}(Lv${String(v.level ?? "?")})`,
+      );
     if (varLabels.length > 0) {
-      lines.push(`- Active variant: #${activeIdx} of ${varLabels.length} (${varLabels.join(" | ")})`);
+      lines.push(
+        `- Active variant: #${activeIdx} of ${varLabels.length} (${varLabels.join(" | ")})`,
+      );
     }
   }
   return lines.join("\n");
@@ -269,7 +275,9 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       ...rawRes,
       sourceKind: preResolved.sourceKind,
       importWarnings: mergedImportWarns,
-      ...(Object.keys(preResolved.summary).length > 0 ? { importSummary: preResolved.summary } : {}),
+      ...(Object.keys(preResolved.summary).length > 0
+        ? { importSummary: preResolved.summary }
+        : {}),
       ...(mergedAllWarns.length > 0 ? { warnings: mergedAllWarns } : {}),
     };
   }

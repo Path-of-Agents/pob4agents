@@ -7,17 +7,17 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 
 > **首屏红线**
 > 1. **默认 Markdown 优先**：`load`/`diagnose`/`skills`/`items`/`spirit` 直读 Markdown；展全红字用 `diagnose --all-red`，禁 `export --xml` 手解。
-> 2. **禁 `/tmp` 拆 JSON**：禁 `--json`/`--fields` 重定向 `/tmp/*.json` 用 `python -c`/`node -e` 拆解。
+> 2. **禁 `/tmp` 拆 JSON**：禁 `--json`/`--fields` 重定向 `/tmp/*.json` 用脚本拆解。
 > 3. **体检限 5–8 步**：`load`→`diagnose`→`items`/`skills`/`spirit` 即答；命中 `RED-TEXT-GATE` 停闸，禁续跑 `summary`/`audit`/`--help` 或遍历 `item inspect`（初诊 1–2 槽）。
-> 4. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词优先 `pob2 ground -q "a" -q "b"`。
-> 5. **禁整块回读截断文件**：落盘（`output.txt`）禁整块 `read_file`，改 Markdown、`--fields`/`--section` 或极小切片。
-> 6. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION`/`EACCES` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
-> 7. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），索要英文时附英文；缺译直接通顺意译，禁为译名跑命令。
-> 8. **做装止步**：拿到 `plan-v2`/`next-v2` 路线结论即作答，不反查 `craft odds --outcomes` 拆权重表。
+> 4. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词用 `pob2 ground -q "a" -q "b"`。
+> 5. **禁整块回读截断文件**：落盘禁整块 `read_file`，改 Markdown、`--fields`/`--section` 或极小切片。
+> 6. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；权限错设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
+> 7. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），索要英文时附英文；缺译通顺意译，禁为译名跑命令。
+> 8. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即作答，不反查 `craft odds --outcomes` 拆权重表。
 
 ## 1. 实证执行红线
-1. **禁翻源码/裸 `--json`**：取字段用 `--json --fields`/`--section` 或查 `references/`，禁裸 `--json` 与读 `node_modules`/源码。
-2. **两查与版本落差止损**：单概念查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本时跨主题 1–2 次无果即改用玩家 PN/截图推演；缺文件试 1 次即停。
+1. **禁翻源码/裸 `--json`**：取字段用 `--json --fields`/`--section` 或查 `references/`，禁裸 `--json` 与读源码。
+2. **两查与版本止损**：单概念查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本时跨主题 1–2 次无果即用玩家 PN/截图推演；缺文件试 1 次即停。
 3. **CoW `restoreFallback`**：`what-if` 默认 `applied=false` 试算；非空 `restoreFallback` 必原样转述。
 4. **信封与错误码**：JSON 含 `ok`/`game:"poe2"`；`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`（见 §4）；`rc=5` 引擎故障（`status`/`stop`/`bootstrap`）。
 5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan`/`tree prune`/`instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
@@ -34,7 +34,7 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 ## 3. 核心命令速查（`--target` 构筑槽，`--slot` 装备槽，做装目标用 `--want`）
 ```powershell
 pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/d2core/WeGame
-pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核免引擎直读全攻略+评论区
+pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核免引擎直读攻略+评论
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
 pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>" | pob2 ground -q "<k1>" -q "<k2>"
 pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]

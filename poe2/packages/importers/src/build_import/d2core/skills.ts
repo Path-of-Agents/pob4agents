@@ -143,7 +143,12 @@ export function buildD2CoreSkillGroups(
   const seenGroups = new Set<number>();
   if (isUnknownArray(rawGroupOrder)) {
     for (const rawId of rawGroupOrder) {
-      if (typeof rawId === "number" && Number.isInteger(rawId) && buckets.has(rawId) && !seenGroups.has(rawId)) {
+      if (
+        typeof rawId === "number" &&
+        Number.isInteger(rawId) &&
+        buckets.has(rawId) &&
+        !seenGroups.has(rawId)
+      ) {
         seenGroups.add(rawId);
         orderedGroupIds.push(rawId);
       }
@@ -164,7 +169,8 @@ export function buildD2CoreSkillGroups(
     if (activeSlot === undefined) continue;
     const wsFlags = parseWeaponSetFlags(activeSlot.weaponSet);
 
-    const resolvedGems: Array<{ readonly slot: RawSkillSlotEntry; readonly meta: D2CoreGemMeta }> = [];
+    const resolvedGems: Array<{ readonly slot: RawSkillSlotEntry; readonly meta: D2CoreGemMeta }> =
+      [];
     for (const entry of rawSlots) {
       const meta = resolveD2CoreGem(entry.key, entry.name, tables);
       if (meta === null) {

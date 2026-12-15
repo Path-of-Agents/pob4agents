@@ -27,10 +27,18 @@ import { type ParsedD2CorePassives, parseD2CorePassives } from "./passives.js";
 import { buildD2CoreSkillGroups, type D2CoreRenderedSkillGroup } from "./skills.js";
 import type { ParsedD2CoreUrl } from "./url.js";
 
-const STORY_REWARD_OPTIONS: Readonly<Record<string, Readonly<Record<string, readonly [string, string]>>>> = {
+const STORY_REWARD_OPTIONS: Readonly<
+  Record<string, Readonly<Record<string, readonly [string, string]>>>
+> = {
   "titan-medallion": {
-    charges: ["questAct 2Valley of the TitansMedallion", "30% increased Charm Charges Gained\n\t+1 Charm Slot"],
-    duration: ["questAct 2Valley of the TitansMedallion", "30% increased Charm Effect Duration\n\t+1 Charm Slot"],
+    charges: [
+      "questAct 2Valley of the TitansMedallion",
+      "30% increased Charm Charges Gained\n\t+1 Charm Slot",
+    ],
+    duration: [
+      "questAct 2Valley of the TitansMedallion",
+      "30% increased Charm Effect Duration\n\t+1 Charm Slot",
+    ],
   },
   "venom-draught": {
     stun: ["questAct 3Venom CryptsVenom Draught", "25% increased Stun Threshold"],
@@ -39,7 +47,10 @@ const STORY_REWARD_OPTIONS: Readonly<Record<string, Readonly<Record<string, read
     mana: ["questAct 3Venom CryptsVenom Draught", "25% increased Mana Regeneration Rate"],
   },
   "great-white-one": {
-    kaom: ["questAct 4Eye of HinekoraTribal Medicine", "30% increased Global Armour, Evasion and Energy Shield"],
+    kaom: [
+      "questAct 4Eye of HinekoraTribal Medicine",
+      "30% increased Global Armour, Evasion and Energy Shield",
+    ],
     rakiata: [
       "questAct 4Eye of HinekoraTribal Medicine",
       "+15% of Armour also applies to Elemental Damage\n\tGain Deflection Rating equal to 12% of Evasion Rating\n\t12% faster start of Energy Shield Recharge",
@@ -61,15 +72,27 @@ const STORY_REWARD_OPTIONS: Readonly<Record<string, Readonly<Record<string, read
     fire: ["questAct 4Halls Of The DeadNgamahu's Test", "+5% to Fire Resistance"],
   },
   "goddess-of-justice": {
-    life: ["questAct 4Abandoned PrisonGoddess of Justice", "30% increased Life Recovery from Flasks"],
-    mana: ["questAct 4Abandoned PrisonGoddess of Justice", "30% increased Mana Recovery from Flasks"],
+    life: [
+      "questAct 4Abandoned PrisonGoddess of Justice",
+      "30% increased Life Recovery from Flasks",
+    ],
+    mana: [
+      "questAct 4Abandoned PrisonGoddess of Justice",
+      "30% increased Mana Recovery from Flasks",
+    ],
   },
   "seven-pillars": {
     resistances: ["questInterlude 2QimahSeven Pillars", "+5% to all Elemental Resistances"],
     movement: ["questInterlude 2QimahSeven Pillars", "3% increased Movement Speed"],
     speed: ["questInterlude 2QimahSeven Pillars", "3% increased Movement Speed"],
-    defences: ["questInterlude 2QimahSeven Pillars", "15% increased Global Armour, Evasion and Energy Shield"],
-    defence: ["questInterlude 2QimahSeven Pillars", "15% increased Global Armour, Evasion and Energy Shield"],
+    defences: [
+      "questInterlude 2QimahSeven Pillars",
+      "15% increased Global Armour, Evasion and Energy Shield",
+    ],
+    defence: [
+      "questInterlude 2QimahSeven Pillars",
+      "15% increased Global Armour, Evasion and Energy Shield",
+    ],
     presence: ["questInterlude 2QimahSeven Pillars", "20% increased Presence Area Of Effect"],
     aoe: ["questInterlude 2QimahSeven Pillars", "20% increased Presence Area Of Effect"],
     cooldown: ["questInterlude 2QimahSeven Pillars", "12% increased Cooldown Recovery Rate"],
@@ -142,7 +165,11 @@ function selectActiveVariantIndex(
   explicitOneBased?: number | undefined,
 ): number {
   if (explicitOneBased !== undefined) {
-    if (!Number.isInteger(explicitOneBased) || explicitOneBased < 1 || explicitOneBased > variants.length) {
+    if (
+      !Number.isInteger(explicitOneBased) ||
+      explicitOneBased < 1 ||
+      explicitOneBased > variants.length
+    ) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
@@ -190,7 +217,11 @@ function buildVariantGearAndJewels(
     const itemsMap = isRecord(rawGear.items) ? rawGear.items : null;
     const sets = isUnknownArray(rawGear.sets) ? rawGear.sets : [];
     const activeSetIdx = Math.max(0, Math.trunc(readNumberOr(rawGear, "active", 0)));
-    const activeSet = isRecord(sets[activeSetIdx]) ? sets[activeSetIdx] : isRecord(sets[0]) ? sets[0] : null;
+    const activeSet = isRecord(sets[activeSetIdx])
+      ? sets[activeSetIdx]
+      : isRecord(sets[0])
+        ? sets[0]
+        : null;
     const slotsObj = activeSet !== null && isRecord(activeSet.slots) ? activeSet.slots : null;
 
     if (schemaVer >= 1 && itemsMap !== null && slotsObj !== null) {
@@ -287,7 +318,10 @@ function formatMultiVariantPob2Xml(params: {
     for (let gi = 0; gi < v.skillGroups.length; gi += 1) {
       const grp = v.skillGroups[gi];
       if (grp === undefined) continue;
-      const mainAttr = gi === mainGroupNum - 1 ? ' mainActiveSkill="1" mainActiveSkillCalcs="1"' : ' mainActiveSkill="nil"';
+      const mainAttr =
+        gi === mainGroupNum - 1
+          ? ' mainActiveSkill="1" mainActiveSkillCalcs="1"'
+          : ' mainActiveSkill="nil"';
       const slotAttr = grp.slot !== undefined ? ` slot=${pob2XmlAttr(grp.slot)}` : "";
       const sourceAttr = grp.source !== undefined ? ` source=${pob2XmlAttr(grp.source)}` : "";
       const labelAttr = ` label=${pob2XmlAttr(grp.label ?? "")}`;
@@ -321,7 +355,9 @@ function formatMultiVariantPob2Xml(params: {
     lines.push(`\t\t<Item id="${iid}">`, escapeXmlText(body), "\t\t</Item>");
   }
   for (const v of params.variants) {
-    lines.push(`\t\t<ItemSet id="${v.index}" useSecondWeaponSet="false" weaponSet="1" title=${pob2XmlAttr(v.name)}>`);
+    lines.push(
+      `\t\t<ItemSet id="${v.index}" useSecondWeaponSet="false" weaponSet="1" title=${pob2XmlAttr(v.name)}>`,
+    );
     for (const [sname, iid] of v.slotBindings) {
       lines.push(`\t\t\t<Slot name=${pob2XmlAttr(sname)} itemId="${iid}"/>`);
     }
@@ -350,7 +386,15 @@ export function convertD2CorePlanToPob2Xml(
   const rawVariants =
     plan.variants.length > 0
       ? plan.variants
-      : [{ name: plan.title || "Default", level: 1, passives: plan.rawPassives, skill: plan.rawSkill, gear: plan.rawGear }];
+      : [
+          {
+            name: plan.title || "Default",
+            level: 1,
+            passives: plan.rawPassives,
+            skill: plan.rawSkill,
+            gear: plan.rawGear,
+          },
+        ];
 
   const allItems: Array<readonly [number, string]> = [];
   const nextItemIdBox = { value: 1 };
@@ -370,10 +414,17 @@ export function convertD2CorePlanToPob2Xml(
     const rawLevel = readNumberOr(rawVar, "level", 1);
     const level = Math.min(100, Math.max(1, Math.trunc(rawLevel)));
     const rawPassives = rawVar.passives ?? (i === 0 ? plan.rawPassives : undefined);
-    const passives = parseD2CorePassives(rawPassives, plan.charClass, plan.ascendancy, tables.classSpecs);
+    const passives = parseD2CorePassives(
+      rawPassives,
+      plan.charClass,
+      plan.ascendancy,
+      tables.classSpecs,
+    );
     const spec = passives.classSpec ?? defaultFallbackSpec;
     if (passives.classSpec === null) {
-      warnings.add(`Unknown d2core class/ascendancy in variant '${name}'; defaulted to ${spec.className}.`);
+      warnings.add(
+        `Unknown d2core class/ascendancy in variant '${name}'; defaulted to ${spec.className}.`,
+      );
     }
     const rawGear = rawVar.gear ?? (i === 0 ? plan.rawGear : undefined);
     const gear = buildVariantGearAndJewels(
@@ -411,9 +462,14 @@ export function convertD2CorePlanToPob2Xml(
   const activeIdx = selectActiveVariantIndex(builtVariants, options.activeVariant);
   const active = builtVariants[activeIdx];
   if (active === undefined) {
-    throw new AppError("POE2-IMPORT-ERROR", "ImportError", "d2core plan contained no usable variants.", {
-      exitCode: EXIT_CODES.INVALID_ARGS,
-    });
+    throw new AppError(
+      "POE2-IMPORT-ERROR",
+      "ImportError",
+      "d2core plan contained no usable variants.",
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+      },
+    );
   }
 
   const sortedWarnings = [...warnings].sort();

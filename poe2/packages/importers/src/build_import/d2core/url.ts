@@ -17,7 +17,7 @@ const SCHEME_PREFIX_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
 const SCHEMELESS_D2CORE_RE = /^(?:www\.)?d2core\.com(?:[/?#]|$)/i;
 const VALID_BD_ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
 const POSITIVE_INT_RE = /^[1-9]\d{0,4}$/;
-const OUTER_WRAPPER_CHARS = " \t\r\n<>()[]{}'\"`";
+const OUTER_WRAPPER_CHARS = " \t\r\n<>()[]{}'\"`（【《「『）】》」』";
 const TRAILING_PUNCT_CHARS = ".,;!?。，；！？）】》」』'\"`";
 
 export interface ParsedD2CoreUrl {
@@ -131,7 +131,8 @@ export function classifyD2CoreUrl(raw: string): D2CoreUrlClassification | null {
     return {
       status: "unsupported",
       reason: "d2core_unsupported_url",
-      detail: "expected a d2core.com PoE2 planner URL ('https://www.d2core.com/poe2/planner?bd=<id>')",
+      detail:
+        "expected a d2core.com PoE2 planner URL ('https://www.d2core.com/poe2/planner?bd=<id>')",
     };
   }
 

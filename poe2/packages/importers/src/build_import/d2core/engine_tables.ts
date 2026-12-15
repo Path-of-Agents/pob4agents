@@ -298,9 +298,7 @@ function buildSoulCoreResolver(
   };
 }
 
-function populateGemIndices(
-  store: GameDataStore,
-): {
+function populateGemIndices(store: GameDataStore): {
   readonly gemByGameId: Map<string, D2CoreGemMeta>;
   readonly gemByTailLower: Map<string, D2CoreGemMeta>;
   readonly gemByVariantLower: Map<string, D2CoreGemMeta>;
@@ -334,20 +332,36 @@ function populateGemIndices(
     }
   };
 
-  // Prefer live PoB2 engine Data/Gems.lua first.
+  // Prefer live PoB2 engine Data/Gems.lua + Data/Skills/*.lua first.
   const luaSrc = store.getGemLuaSource();
+  const skillMetaById = new Map<
+    string,
+    { readonly baseTypeName?: string | undefined; readonly fromItem?: boolean | undefined }
+  >();
+  for (const sk of luaSrc.skills) {
+    skillMetaById.set(sk.skillId, {
+      ...(sk.baseTypeName !== undefined ? { baseTypeName: sk.baseTypeName } : {}),
+      ...(sk.fromItem === true ? { fromItem: true } : {}),
+    });
+  }
+  const catalogVariantByGameId = new Map<string, string>();
+  for (const cg of store.getGems()) {
+    catalogVariantByGameId.set(normalizeGemMetadataKey(cg.gemId), cg.variantId);
+  }
   for (const g of luaSrc.gems) {
     const gemId = g.gameId ?? g.gemId;
-    const skillId = g.grantedEffectId || g.variantId || g.name;
+    const skillId = g.grantedEffectId || g.name;
+    const skMeta = skillMetaById.get(skillId);
+    const variantId = catalogVariantByGameId.get(normalizeGemMetadataKey(gemId)) ?? skillId;
     register(
       {
         name: g.name,
-        ...(g.baseTypeName !== undefined ? { baseTypeName: g.baseTypeName } : {}),
+        ...(skMeta?.baseTypeName !== undefined ? { baseTypeName: skMeta.baseTypeName } : {}),
         gemId,
         skillId,
-        variantId: g.variantId || skillId,
-        isSupport: g.tags.includes("support"),
-        isItemGranted: g.tags.includes("grants_active_skill") && gemId.includes("WeaponSkill"),
+        variantId,
+        isSupport: g.isSupport,
+        isItemGranted: skMeta?.fromItem === true || gemId.includes("WeaponSkill"),
       },
       true,
     );
@@ -413,7 +427,8 @@ export function loadD2CoreEngineTables(
     options.treeVersion?.trim() ||
     (engineDir.length > 0 ? discoverLatestTreeVersion(engineDir, "1_0", treeOpts) : "1_0");
   const cacheKey = `${engineDir}|${resolvedTreeVer}`;
-  const cached = options.soulCoreMetadataToEn === undefined ? TABLES_CACHE.get(cacheKey) : undefined;
+  const cached =
+    options.soulCoreMetadataToEn === undefined ? TABLES_CACHE.get(cacheKey) : undefined;
   if (cached !== undefined) {
     return cached;
   }
@@ -441,7 +456,10 @@ export function loadD2CoreEngineTables(
 
     const basesDir = path.join(dataDir, "Bases");
     if (fs.existsSync(basesDir) && fs.statSync(basesDir).isDirectory()) {
-      for (const file of fs.readdirSync(basesDir).filter((f) => f.endsWith(".lua")).sort()) {
+      for (const file of fs
+        .readdirSync(basesDir)
+        .filter((f) => f.endsWith(".lua"))
+        .sort()) {
         const text = readFileSafe(path.join(basesDir, file));
         if (text !== null) parseBasesLuaText(text, baseByMetadata);
       }

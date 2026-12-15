@@ -184,9 +184,7 @@ export function parseStatDescriptionsLua(luaText: string): D2CoreStatDescIndex {
   return { byStat };
 }
 
-export function mergeStatDescIndices(
-  indices: readonly D2CoreStatDescIndex[],
-): D2CoreStatDescIndex {
+export function mergeStatDescIndices(indices: readonly D2CoreStatDescIndex[]): D2CoreStatDescIndex {
   const byStat = new Map<string, StatDescEntry[]>();
   for (const idx of indices) {
     for (const [stat, entries] of idx.byStat.entries()) {
@@ -394,7 +392,10 @@ function formatSlot(slot: FormattedStatValue | undefined, signFlag: string): str
   return numStr;
 }
 
-function matchVariant(variants: readonly StatDescVariant[], rawVals: readonly number[]): StatDescVariant | null {
+function matchVariant(
+  variants: readonly StatDescVariant[],
+  rawVals: readonly number[],
+): StatDescVariant | null {
   for (const v of variants) {
     if (v.isGemQuality) continue;
     let ok = true;

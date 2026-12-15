@@ -206,10 +206,7 @@ describe("CLI pob2 notes <d2core_url> zero-engine direct reader", () => {
       assert.equal(sectionWithoutUrl.code, 1);
       assert.equal(parseJsonObj(sectionWithoutUrl.stdout).code, "POE2-INVALID-ARGS");
 
-      const nonD2CoreUrl = await captureCli(
-        ["notes", "https://pobb.in/abc123", "--json"],
-        opts,
-      );
+      const nonD2CoreUrl = await captureCli(["notes", "https://pobb.in/abc123", "--json"], opts);
       assert.equal(nonD2CoreUrl.code, 1);
       assert.equal(parseJsonObj(nonD2CoreUrl.stdout).code, "POE2-INVALID-ARGS");
     } finally {

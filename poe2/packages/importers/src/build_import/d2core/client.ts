@@ -350,7 +350,8 @@ export function parseD2CorePlanDetailPayload(raw: unknown, bdId: string): D2Core
       detectedGame: "poe1",
       trigger: `d2core bd=${echoArg(bdId)} game="${game}"`,
       error: `d2core build '${echoArg(bdId)}' belongs to Path of Exile 1 (game='${game}'), not Path of Exile 2.`,
-      remediation: "Provide a Path of Exile 2 planner link ('https://www.d2core.com/poe2/planner?bd=...').",
+      remediation:
+        "Provide a Path of Exile 2 planner link ('https://www.d2core.com/poe2/planner?bd=...').",
       ruleId: "D2CORE_POE1_GAME",
     });
   }
@@ -478,11 +479,11 @@ export async function fetchD2CoreComments(
     readonly pageSize?: number | undefined;
   } = {},
 ): Promise<D2CoreCommentsResult> {
-  const maxPages = Math.min(
-    MAX_COMMENT_PAGES,
-    Math.max(1, Math.trunc(options.commentPages ?? 1)),
+  const maxPages = Math.min(MAX_COMMENT_PAGES, Math.max(1, Math.trunc(options.commentPages ?? 1)));
+  const pageSize = Math.min(
+    50,
+    Math.max(1, Math.trunc(options.pageSize ?? DEFAULT_COMMENT_PAGE_SIZE)),
   );
-  const pageSize = Math.min(50, Math.max(1, Math.trunc(options.pageSize ?? DEFAULT_COMMENT_PAGE_SIZE)));
   const allComments: D2CoreComment[] = [];
   const seenIds = new Set<string>();
   let total = 0;

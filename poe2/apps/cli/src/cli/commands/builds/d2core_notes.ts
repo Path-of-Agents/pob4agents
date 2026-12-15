@@ -1,18 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  GAME_ID,
-  isTruthyEnv,
-} from "@pob4agents/core";
-import {
-  createNetHttpClient,
-  fetchD2CoreNotes,
-  isD2CoreUrl,
-} from "@pob4agents/importers";
+import { AppError, EXIT_CODES, echoArg, GAME_ID, isTruthyEnv } from "@pob4agents/core";
+import { createNetHttpClient, fetchD2CoreNotes, isD2CoreUrl } from "@pob4agents/importers";
 import { resolveProxy } from "@pob4agents/updater";
-import { parseIntFlag, type ParsedSubFlags } from "../../args.js";
+import { type ParsedSubFlags, parseIntFlag } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 

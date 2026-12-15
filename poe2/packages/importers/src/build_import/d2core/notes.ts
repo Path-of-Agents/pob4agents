@@ -182,14 +182,29 @@ function extractVariantGuideSections(
         `section_${i + 1}`
       ).trim();
       const title = resolveSectionTitle(id, readOptionalString(entry, "title"), titleMap);
-      const built = buildSectionFromHtml(id, title, "variant", readOptionalString(entry, "content") ?? "");
+      const built = buildSectionFromHtml(
+        id,
+        title,
+        "variant",
+        readOptionalString(entry, "content") ?? "",
+      );
       if (built !== null) out.push(built);
     }
   } else if (isRecord(rawGuide)) {
     for (const [key, val] of Object.entries(rawGuide)) {
-      const content = typeof val === "string" ? val : isRecord(val) ? (readOptionalString(val, "content") ?? "") : "";
+      const content =
+        typeof val === "string"
+          ? val
+          : isRecord(val)
+            ? (readOptionalString(val, "content") ?? "")
+            : "";
       const explicitTitle = isRecord(val) ? readOptionalString(val, "title") : undefined;
-      const built = buildSectionFromHtml(key, resolveSectionTitle(key, explicitTitle, titleMap), "variant", content);
+      const built = buildSectionFromHtml(
+        key,
+        resolveSectionTitle(key, explicitTitle, titleMap),
+        "variant",
+        content,
+      );
       if (built !== null) out.push(built);
     }
   }
@@ -310,8 +325,13 @@ export function extractD2CoreNotesDocument(
     const hasPassives =
       (typeof rawP === "string" && rawP.trim().length > 2) ||
       (isRecord(rawP) && Object.keys(rawP).length > 0);
-    const sk = isRecord(v.skill) ? v.skill : idx === 0 && isRecord(plan.rawSkill) ? plan.rawSkill : null;
-    const itemCount = isRecord(v.gear) && isRecord(v.gear.items) ? Object.keys(v.gear.items).length : 0;
+    const sk = isRecord(v.skill)
+      ? v.skill
+      : idx === 0 && isRecord(plan.rawSkill)
+        ? plan.rawSkill
+        : null;
+    const itemCount =
+      isRecord(v.gear) && isRecord(v.gear.items) ? Object.keys(v.gear.items).length : 0;
     return {
       index: idx + 1,
       name: (readOptionalString(v, "name") ?? "").trim() || `变体 ${idx + 1}`,
@@ -358,10 +378,11 @@ export function extractD2CoreNotesDocument(
   }
 
   const includeComments = options.includeComments !== false;
+  const emptyComments: readonly D2CoreFormattedComment[] = [];
   const formattedComments =
     includeComments && commentsResult !== null
       ? formatComments(commentsResult.comments, plan.owner)
-      : { formatted: [] as D2CoreFormattedComment[], authorReplyCount: 0 };
+      : { formatted: emptyComments, authorReplyCount: 0 };
 
   const availableSet = new Set<string>(["meta"]);
   for (const s of globalSections) availableSet.add(s.id);

@@ -189,8 +189,7 @@ export function replayD2CorePassiveHistory(
       continue;
     }
     if (!isRecord(entry)) continue;
-    const hasAddOrRemove =
-      Object.hasOwn(entry, "add") || Object.hasOwn(entry, "remove");
+    const hasAddOrRemove = Object.hasOwn(entry, "add") || Object.hasOwn(entry, "remove");
     if (hasAddOrRemove) {
       if (isUnknownArray(entry.remove)) {
         for (const rem of entry.remove) removeNodeToken(sets, rem);

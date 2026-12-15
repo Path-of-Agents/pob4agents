@@ -30,7 +30,9 @@ function makeTcbResponse(inner: unknown): string {
   });
 }
 
-function createRealisticPlanPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function createRealisticPlanPayload(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
   return {
     data: {
       _id: "25Q7",
@@ -62,9 +64,7 @@ function createRealisticPlanPayload(overrides: Record<string, unknown> = {}): Re
         {
           name: "1-14级",
           level: 14,
-          guideSections: [
-            { id: "variantOverview", content: "<p>第一章优先拿弓与移速鞋。</p>" },
-          ],
+          guideSections: [{ id: "variantOverview", content: "<p>第一章优先拿弓与移速鞋。</p>" }],
           passives: JSON.stringify({
             passive_tree: {
               charClass: "DexFour",
@@ -78,9 +78,7 @@ function createRealisticPlanPayload(overrides: Record<string, unknown> = {}): Re
         {
           name: "53级+",
           level: 54,
-          guideSections: [
-            { id: "variantOverview", content: "<p>异界前补齐三抗。</p>" },
-          ],
+          guideSections: [{ id: "variantOverview", content: "<p>异界前补齐三抗。</p>" }],
           passives: JSON.stringify({
             passive_tree: {
               charClass: "DexFour",
@@ -193,7 +191,9 @@ async function startLoopbackTcbServer(
 
 describe("d2core URL classification & CloudBase client", () => {
   it("classifies valid planner URLs, scheme-less inputs, var params, and rejects invalid/non-PoE2 paths", () => {
-    const validFull = classifyD2CoreUrl("https://www.d2core.com/poe2/planner?bd=25Q7&var=5&active=1");
+    const validFull = classifyD2CoreUrl(
+      "https://www.d2core.com/poe2/planner?bd=25Q7&var=5&active=1",
+    );
     assert.deepEqual(validFull, {
       status: "valid",
       id: "25Q7",
@@ -228,10 +228,7 @@ describe("d2core URL classification & CloudBase client", () => {
 
   it("signs X-TCB-App-Source with standard HS256 JWT and honors POB2_D2CORE_APP_ACCESS_KEY override", () => {
     const customKey = "test-override-key-98765";
-    assert.equal(
-      resolveD2CoreAppAccessKey({ POB2_D2CORE_APP_ACCESS_KEY: customKey }),
-      customKey,
-    );
+    assert.equal(resolveD2CoreAppAccessKey({ POB2_D2CORE_APP_ACCESS_KEY: customKey }), customKey);
     assert.equal(resolveD2CoreAppAccessKey({}), DEFAULT_D2CORE_APP_ACCESS_KEY);
 
     const ts = 1796800123456;
@@ -260,7 +257,10 @@ describe("d2core URL classification & CloudBase client", () => {
     let mode: "ok" | "not_found" | "d4_game" | "auth_401" | "redirect" = "ok";
     let sawAuthHeader = false;
     const srv = await startLoopbackTcbServer((fn, _reqData, headers, res) => {
-      if (typeof headers["x-tcb-app-source"] === "string" && headers["x-tcb-app-source"].includes("sign=")) {
+      if (
+        typeof headers["x-tcb-app-source"] === "string" &&
+        headers["x-tcb-app-source"].includes("sign=")
+      ) {
         sawAuthHeader = true;
       }
       if (mode === "auth_401") {
@@ -390,7 +390,7 @@ describe("d2core linear richtext & full notes extraction", () => {
     assert.deepEqual(res.images, ["https://cdn.d2core.com/a.jpg"]);
 
     // Adversarial unclosed-tag input must complete linearly (never polynomial-ReDoS)
-    const adversarial = `${"<span data-w-e-type=\"mention\" ".repeat(4000)}tail`;
+    const adversarial = `${'<span data-w-e-type="mention" '.repeat(4000)}tail`;
     const advRes = convertD2CoreRichTextToMarkdown(adversarial);
     assert.ok(advRes.markdown.endsWith("tail"));
   });

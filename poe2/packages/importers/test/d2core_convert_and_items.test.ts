@@ -175,11 +175,17 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
     assert.deepEqual(replayed.ws2, [204]);
     assert.deepEqual(replayed.ws3, [203]);
 
-    assert.equal(resolveD2CoreClassSpec("StrDexFour", "Duelist1")?.ascendancyName, "Master at Arms");
+    assert.equal(
+      resolveD2CoreClassSpec("StrDexFour", "Duelist1")?.ascendancyName,
+      "Master at Arms",
+    );
     assert.equal(resolveD2CoreClassSpec("StrDexFour", "Duelist2")?.ascendancyName, "Knight");
     assert.equal(resolveD2CoreClassSpec("DexIntFour", "Shadow1")?.ascendancyName, "Assassin");
     assert.equal(resolveD2CoreClassSpec("DexIntFour", "Shadow2")?.ascendancyName, "Infiltrator");
-    assert.equal(resolveD2CoreClassSpec("StrDexFourb", "Mercenary3")?.ascendancyName, "Gemling Legionnaire");
+    assert.equal(
+      resolveD2CoreClassSpec("StrDexFourb", "Mercenary3")?.ascendancyName,
+      "Gemling Legionnaire",
+    );
 
     const parsed = parseD2CorePassives(
       JSON.stringify({
@@ -411,7 +417,9 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
                   variants: [{ history: [100, 101] }],
                 },
               }),
-              skill: { "0_0": { key: "Metadata/Items/Gem/SkillGemIceShot", level: 5, weaponSet: 1 } },
+              skill: {
+                "0_0": { key: "Metadata/Items/Gem/SkillGemIceShot", level: 5, weaponSet: 1 },
+              },
               gear: { schemaVersion: 1, active: 0, sets: [{ slots: {} }], items: {} },
             },
             {

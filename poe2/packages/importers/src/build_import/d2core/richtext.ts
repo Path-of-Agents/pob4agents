@@ -269,8 +269,7 @@ function formatInlineCodeVerbatim(codeText: string): string {
     }
   }
   const fence = "`".repeat(maxRun + 1);
-  const needsPad =
-    codeText.charCodeAt(0) === 96 || codeText.charCodeAt(codeText.length - 1) === 96;
+  const needsPad = codeText.charCodeAt(0) === 96 || codeText.charCodeAt(codeText.length - 1) === 96;
   return needsPad ? `${fence} ${codeText} ${fence}` : `${fence}${codeText}${fence}`;
 }
 
@@ -358,11 +357,7 @@ function emitRichNewline(st: RichTextState, double = false): void {
   st.out.push(double ? `\n\n${prefix}` : `\n${prefix}`);
 }
 
-function recordMentionEntity(
-  st: RichTextState,
-  label: string,
-  tooltip: string | undefined,
-): void {
+function recordMentionEntity(st: RichTextState, label: string, tooltip: string | undefined): void {
   const cleanLabel = label.replace(/^\[|\]$/g, "").trim();
   if (cleanLabel.length === 0) return;
   const parsedTip = parseMentionTooltip(tooltip);
@@ -445,7 +440,10 @@ function handleRichTextTag(st: RichTextState, tag: ParsedHtmlTag): void {
           st.seenLinks.add(finished.href);
           st.links.push({ text: displayText, url: finished.href });
         }
-        emitRichText(st, displayText === finished.href ? finished.href : `[${displayText}](${finished.href})`);
+        emitRichText(
+          st,
+          displayText === finished.href ? finished.href : `[${displayText}](${finished.href})`,
+        );
       } else if (linkText.length > 0) {
         emitRichText(st, linkText);
       }
@@ -462,7 +460,10 @@ function handleRichTextTag(st: RichTextState, tag: ParsedHtmlTag): void {
       }
       emitRichText(st, `![${alt}](${src})`);
     } else if (INLINE_DATA_IMAGE_RE.test(src)) {
-      emitRichText(st, alt.length > 0 ? `![${alt}]([inline-image omitted])` : "![image]([inline-image omitted])");
+      emitRichText(
+        st,
+        alt.length > 0 ? `![${alt}]([inline-image omitted])` : "![image]([inline-image omitted])",
+      );
     }
     return;
   }
