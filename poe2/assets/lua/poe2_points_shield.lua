@@ -15,7 +15,7 @@ end
 
 local function parse_display_pairs(display)
 	local pairs_ = {}
-	if type(display) ~= "string" or display == "" then return pairs_ end
+	if type(display) ~= "string" or display == "" or #display > 2048 then return pairs_ end
 	for u, m in strip_escapes(display):gmatch("(%d+)%s*/%s*(%d+)") do
 		pairs_[#pairs_ + 1] = { tonumber(u), tonumber(m) }
 	end
@@ -48,10 +48,24 @@ local function probe_upstream_excludes_free_ws(cls)
 				isFreeAllocate = true,
 				allocMode = 1,
 			},
+			[2] = {
+				id = 2,
+				type = "Notable",
+				ascendancyName = "Master at Arms",
+				isFreeAllocate = true,
+				allocMode = 2,
+			},
+			[3] = {
+				id = 3,
+				type = "Notable",
+				ascendancyName = "Master at Arms",
+				isFreeAllocate = true,
+				allocMode = 3,
+			},
 		},
 	}, { __index = cls })
-	local ok, used, asc, _, _, ws1 = pcall(cls.CountAllocNodes, probe_spec)
-	return ok and used == 0 and asc == 0 and ws1 == 0
+	local ok, used, asc, _sec, _sockets, ws1, ws2, ws3 = pcall(cls.CountAllocNodes, probe_spec)
+	return ok and used == 0 and asc == 0 and ws1 == 0 and ws2 == 0 and ws3 == 0
 end
 
 function M.create(resolve_tab_class)
@@ -95,13 +109,13 @@ function M.create(resolve_tab_class)
 						end
 					else
 						used = used + 1
-						if node.allocMode == 1 then
-							weaponSet1Used = weaponSet1Used + 1
-						elseif node.allocMode == 2 then
-							weaponSet2Used = weaponSet2Used + 1
-						elseif node.allocMode == 3 then
-							weaponSet3Used = weaponSet3Used + 1
-						end
+					end
+					if node.allocMode == 1 then
+						weaponSet1Used = weaponSet1Used + 1
+					elseif node.allocMode == 2 then
+						weaponSet2Used = weaponSet2Used + 1
+					elseif node.allocMode == 3 then
+						weaponSet3Used = weaponSet3Used + 1
 					end
 					if node.type == "Socket" then
 						sockets = sockets + 1

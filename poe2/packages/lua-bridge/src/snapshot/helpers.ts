@@ -150,20 +150,58 @@ function sortValueKeysDeterministic(value: unknown, depth = 0): unknown {
   return out;
 }
 
-const POINT_PAIR_RE = /(\d+)\s*\/\s*(\d+)/g;
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13;
+}
 
 function parsePointDisplayPairs(rawDisplay: unknown): Array<readonly [number, number]> {
-  if (typeof rawDisplay !== "string" || rawDisplay.trim().length === 0) {
+  if (typeof rawDisplay !== "string" || rawDisplay.length === 0) {
     return [];
   }
   const clean = stripPobEscapes(rawDisplay);
   const out: Array<readonly [number, number]> = [];
-  for (const m of clean.matchAll(POINT_PAIR_RE)) {
-    const u = Number.parseInt(m[1] ?? "", 10);
-    const max = Number.parseInt(m[2] ?? "", 10);
+  const len = clean.length;
+  let i = 0;
+  while (i < len) {
+    if (!isAsciiDigit(clean.charCodeAt(i))) {
+      i += 1;
+      continue;
+    }
+    const leftStart = i;
+    while (i < len && isAsciiDigit(clean.charCodeAt(i))) {
+      i += 1;
+    }
+    const leftEnd = i;
+    let j = i;
+    while (j < len && isAsciiSpace(clean.charCodeAt(j))) {
+      j += 1;
+    }
+    if (j >= len || clean.charCodeAt(j) !== 47) {
+      i = j;
+      continue;
+    }
+    j += 1;
+    while (j < len && isAsciiSpace(clean.charCodeAt(j))) {
+      j += 1;
+    }
+    const rightStart = j;
+    while (j < len && isAsciiDigit(clean.charCodeAt(j))) {
+      j += 1;
+    }
+    if (j === rightStart) {
+      i = j;
+      continue;
+    }
+    const u = Number.parseInt(clean.slice(leftStart, leftEnd), 10);
+    const max = Number.parseInt(clean.slice(rightStart, j), 10);
     if (Number.isFinite(u) && Number.isFinite(max)) {
       out.push([u, max]);
     }
+    i = j;
   }
   return out;
 }

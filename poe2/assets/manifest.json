@@ -94,8 +94,8 @@
     },
     {
       "file": "lua/poe2_points_shield.lua",
-      "bytes": 4405,
-      "sha256": "71cbdc4e3ad5353343495a973c5998a0760fd07c68beef54ec90bcee0f58c321"
+      "bytes": 4735,
+      "sha256": "a1d5320005a6f151516b466e1725f8d31df994f7b9dea5c9ba266a485be06fd4"
     },
     {
       "file": "lua/poe2_shields.lua",
