@@ -3,6 +3,7 @@ import {
   echoArg,
   type GroundCookbookMatch,
   type GroundVerificationReport,
+  isRecord,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
@@ -242,6 +243,32 @@ function readStrArray(obj: Readonly<Record<string, unknown>>, key: string): stri
   return raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
 }
 
+function formatUnlockConstraintTag(raw: unknown): string {
+  if (!isRecord(raw)) {
+    return "";
+  }
+  const parts: string[] = [];
+  const asc = readStringOr(raw, "ascendancy");
+  if (asc.length > 0) {
+    parts.push(asc);
+  }
+  const reqNodes = Array.isArray(raw.nodes)
+    ? raw.nodes.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0)
+    : [];
+  if (asc.length === 0 && reqNodes.length > 0) {
+    parts.push(reqNodes.map((n) => `#${n}`).join("+"));
+  }
+  const vr = isRecord(raw.variantRequirement) ? raw.variantRequirement : null;
+  const vrNodeId = vr !== null ? readOptionalNumber(vr, "nodeId") : undefined;
+  if (vrNodeId !== undefined && Number.isInteger(vrNodeId) && vrNodeId > 0) {
+    const vrEff = vr !== null ? readOptionalNumber(vr, "effectId") : undefined;
+    const effSuffix =
+      vrEff !== undefined && Number.isInteger(vrEff) && vrEff > 0 ? `@${vrEff}` : "";
+    parts.push(`variant #${vrNodeId}${effSuffix}`);
+  }
+  return parts.length > 0 ? ` · Unlock: ${parts.join(", ")}` : "";
+}
+
 function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): string[] {
   const entryType = readStringOr(item, "entryType");
   if (entryType === "jewel_sockets") {
@@ -269,7 +296,29 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
   const idTag = nodeId !== undefined && nodeId > 0 ? ` (#${Math.trunc(nodeId)})` : "";
   const zh = readStringOr(item, "zhCn") || readStringOr(item, "localizedName");
   const zhPart = zh && zh !== name ? ` — ${zh}` : "";
-  return [`- **${name}**${idTag}${zhPart}`];
+  const ascName = readStringOr(item, "ascendancyName");
+  const unlockTag = formatUnlockConstraintTag(item.unlockConstraint);
+
+  let kindTag = "";
+  if (entryType === "keystone") {
+    kindTag = ` [Keystone${unlockTag}]`;
+  } else if (entryType === "ascendancy_notable") {
+    kindTag = ` [Ascendancy${ascName ? `: ${ascName}` : ""}]`;
+  } else if (entryType === "notable") {
+    kindTag = ` [Notable${unlockTag}]`;
+  } else if (entryType === "ascendancy_passive") {
+    kindTag = ` [Ascendancy Passive${ascName ? `: ${ascName}` : ""}]`;
+  } else if (entryType === "passive_node") {
+    kindTag = ` [Passive${unlockTag}]`;
+  } else if (unlockTag.length > 0) {
+    kindTag = ` [${unlockTag.slice(3)}]`;
+  }
+
+  const lines = [`- **${name}**${idTag}${zhPart}${kindTag}`];
+  for (const st of readStrArray(item, "stats").slice(0, 8)) {
+    lines.push(`  - ${st}`);
+  }
+  return lines;
 }
 
 export function formatDataItemLines(

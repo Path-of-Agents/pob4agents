@@ -12,7 +12,7 @@ import {
 } from "@pob4agents/core";
 import { inspectBasePool, inspectItemText } from "@pob4agents/craft";
 import { lockSecurableQuery, priceSingleItem, queryGameData } from "@pob4agents/importers";
-import { inspectTablet, parseRealm } from "@pob4agents/solvers";
+import { parseRealm } from "@pob4agents/solvers";
 import {
   loadCraftEngine,
   loadRuneInstillCatalog,
@@ -36,9 +36,10 @@ import {
   formatInspectMarkdown,
   serializeInspectionReport,
 } from "./format.js";
+import { inspectTabletWithCraftPool } from "./tablet.js";
 
 const TABLET_CLASS_OR_BASE_RE =
-  /^(?:Item Class\s*:\s*.*Tablet|物品类别\s*[:：]\s*.*石板|物品種類\s*[:：]\s*.*碑牌|.*\b(?:Precursor\s+)?Tablet\s*$|.*(?:裂隙|驱灵仪式|惊悸迷雾|先祖秘藏|深渊|首领|神庙|辐照|照耀|祭祀|譫妄|探險|裂痕|頭目|神殿)(?:先驱)?(?:石板|碑牌)\s*$)/im;
+  /^(?:Item Class\s*:\s*[^\r\n]*Tablet|物\s*品\s*(?:类\s*别|類\s*別|种\s*类|種\s*類)\s*[:：]\s*[^\r\n]*(?:石板|碑牌)|[^\r\n]*\b(?:Precursor\s+)?Tablet\s*$|[^\r\n]*(?:裂隙|驱灵仪式|惊悸迷雾|先祖秘藏|深渊|首领|霸主|神庙|辐照|照耀|祭祀|譫妄|探險|裂痕|頭目|總督|神廟|神殿)(?:先驱)?(?:石板|碑牌)\s*$)/im;
 
 export function looksLikeTabletItemText(rawText: string): boolean {
   const head = rawText.split(/\r?\n/).slice(0, 8).join("\n");
@@ -61,11 +62,12 @@ async function delegateToTabletInspect(
     env: ctx.env,
   });
 
-  const inspected = inspectTablet({
-    text: rawText,
-    targetMeta: metaBundle.targetMeta,
-    realm: explicitRealmRaw !== undefined ? realmRes.value : undefined,
-  });
+  const inspected = inspectTabletWithCraftPool(
+    ctx,
+    rawText,
+    metaBundle.targetMeta,
+    explicitRealmRaw !== undefined ? realmRes.value : undefined,
+  );
 
   const payload: Record<string, unknown> = {
     delegatedTo: "tablet inspect",
@@ -81,6 +83,8 @@ async function delegateToTabletInspect(
     prefixCount: inspected.prefixCount,
     suffixCount: inspected.suffixCount,
     openSlots: inspected.openSlots,
+    unclassifiedModCount: inspected.unclassifiedModCount,
+    overflowModCount: inspected.overflowModCount,
     mods: inspected.mods,
     synergyTags: inspected.synergyTags,
     verdict: inspected.verdict,
@@ -119,11 +123,16 @@ async function delegateToTabletInspect(
     }
   }
 
+  const allWarnings = [...inspected.warnings, ...priceWarnings];
+  if (allWarnings.length > 0) {
+    payload.warnings = allWarnings;
+  }
+
   const md = [
     `### PoE2 Item Inspect -> Delegated to Tablet Inspector (${inspected.canonicalBase})`,
     `- Verdict: \`${inspected.verdict}\` | Uses: ${inspected.usesRemaining}/${inspected.maxUses} | Trade2 (securable): ${inspected.tradeUrl}`,
     `- ${inspected.weightDisclosure}`,
-    ...priceWarnings.map((w) => `- [warning] ${w}`),
+    ...allWarnings.map((w) => `- [warning] ${w}`),
   ].join("\n");
   return emitCommandOutput(ctx, payload, md);
 }
