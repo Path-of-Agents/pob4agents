@@ -13,7 +13,7 @@ import {
 import { parseModRunesLua } from "../lua/parsers.js";
 import { parseWithSchema } from "../schemas.js";
 import { isRecord } from "../types.js";
-import { assertSafeOutDir } from "./emit_ssot.js";
+import { assertSafeOutDir, resolveDefaultSsotDataDir } from "./emit_ssot.js";
 import { REPOE2_BASE_URL } from "./ingress_external.js";
 import { readGzJsonFile, stageAndWriteSsotAssets } from "./ssot_staging.js";
 
@@ -218,6 +218,41 @@ export function verifySoulCoreMetadataCatalog(
     runeCount: runeNames.size,
     violations,
   };
+}
+
+/**
+ * Reads any existing `soul_core_metadata_to_en` map from `rune_instill_catalog.json.gz`
+ * in `outDir` (or the default SSOT data dir) so `regenerate --emit-ssot` preserves it losslessly.
+ */
+export function loadExistingSoulCoreMetadata(
+  outDir?: string,
+): Readonly<Record<string, string>> | null {
+  const dirs: string[] = [];
+  if (outDir !== undefined) dirs.push(path.resolve(outDir));
+  try {
+    dirs.push(resolveDefaultSsotDataDir());
+  } catch {
+    // Ignore outside repo checkout.
+  }
+  for (const dir of dirs) {
+    const catalogPath = path.join(dir, "rune_instill_catalog.json.gz");
+    if (!fs.existsSync(catalogPath)) continue;
+    try {
+      const parsed = RuneInstillCatalogDocSchema.safeParse(
+        readGzJsonFile(catalogPath, "rune_instill_catalog.json.gz"),
+      );
+      if (
+        parsed.success &&
+        parsed.data.soul_core_metadata_to_en !== undefined &&
+        Object.keys(parsed.data.soul_core_metadata_to_en).length > 0
+      ) {
+        return parsed.data.soul_core_metadata_to_en;
+      }
+    } catch {
+      // Fall through to next candidate directory.
+    }
+  }
+  return null;
 }
 
 export interface SyncSoulCoreMetadataOptions {

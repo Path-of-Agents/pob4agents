@@ -9,13 +9,16 @@ import { resolveDefaultSsotDataDir } from "../src/assets/emit_ssot.js";
 import { writeGzipAtomic } from "../src/assets/gzip_io.js";
 import {
   extractSoulCoreMetadataMap,
+  loadExistingSoulCoreMetadata,
   SOUL_CORE_METADATA_PREFIX,
   syncSoulCoreMetadataToCatalog,
   verifySoulCoreMetadataCatalog,
 } from "../src/assets/soul_cores_metadata.js";
 import { readGzJsonFile } from "../src/assets/ssot_staging.js";
+import { runDriftCli } from "../src/check_drift.js";
 import { type RuneInstillCatalogDoc, RuneInstillCatalogDocSchema } from "../src/common/schemas.js";
 import { parseModRunesLua } from "../src/lua/parsers.js";
+import { runRegeneratePipeline } from "../src/pipeline_runner.js";
 import { parseSyncSoulCoresArgs, runSyncSoulCoresCli } from "../src/sync_soul_cores.js";
 
 function sha256File(filePath: string): string {
@@ -288,5 +291,33 @@ return {
     assert.equal(map["Metadata/Items/SoulCores/TalismanMonkey"], "Primate Idol");
     assert.equal(map["Metadata/Items/SoulCores/TalismanSpecial7"], "Idol of Ralakesh");
     assert.equal(map["Metadata/Items/SoulCores/RuneOlrothsLegacyMjölner"], "Legacy of Mjolner");
+
+    // 1. loadExistingSoulCoreMetadata + runRegeneratePipeline preserve soul_core_metadata_to_en
+    const loadedExisting = loadExistingSoulCoreMetadata(dataDir);
+    assert.ok(loadedExisting !== null && Object.keys(loadedExisting).length === check.entryCount);
+    const metaDir = path.resolve(dataDir, "../../tools/data-pipeline/fixtures/trade2_meta");
+    const regen = runRegeneratePipeline({ metaDir, profile: "trade-only" });
+    assert.equal(regen.ok, true);
+    assert.equal(
+      Object.keys(regen.ssotArtifacts.runeInstillCatalog.soul_core_metadata_to_en ?? {}).length,
+      check.entryCount,
+    );
+
+    // 2. check-drift --json includes soulCoreMetadata status
+    const captured: string[] = [];
+    const origLog = console.log;
+    console.log = (...parts: unknown[]) => {
+      captured.push(parts.map(String).join(" "));
+    };
+    try {
+      assert.equal(runDriftCli(["--baseline", metaDir, "--json"]), 0);
+    } finally {
+      console.log = origLog;
+    }
+    const parsedDrift: unknown = JSON.parse(captured.join("\n"));
+    assert.ok(
+      typeof parsedDrift === "object" && parsedDrift !== null && "soulCoreMetadata" in parsedDrift,
+      "Expected check-drift --json to include soulCoreMetadata",
+    );
   });
 });

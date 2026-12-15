@@ -125,7 +125,16 @@ export function runDriftCli(argv: readonly string[]): number {
     const fp = computeSnapshotFingerprint(args.baselineDir);
     const soulCoreCheck = checkDefaultSoulCoreMetadata();
     if (args.json) {
-      console.log(JSON.stringify(fp, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ...fp,
+            ...(soulCoreCheck !== null ? { soulCoreMetadata: soulCoreCheck } : {}),
+          },
+          null,
+          2,
+        ),
+      );
     } else {
       console.log(`TRADE2 SNAPSHOT FINGERPRINT: ${fp.overallSha256}`);
       for (const realm of TRADE2_REALMS) {
