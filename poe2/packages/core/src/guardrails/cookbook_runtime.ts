@@ -325,6 +325,56 @@ function matchesPhrase(haystack: string, needle: string, queryIsAscii: boolean):
   return needle.length >= 2 && haystack.includes(needle);
 }
 
+interface IndexedCookbookEntry {
+  readonly entry: CookbookRuntimeEntry;
+  readonly categoryLow: string;
+  readonly normSlug: string;
+  readonly normTitle: string;
+  readonly normTitleZh: string;
+  readonly normTriggers: readonly string[];
+  readonly fullBlob: string;
+  readonly triggerTokens: ReadonlySet<string>;
+  readonly titleTokens: ReadonlySet<string>;
+  readonly blobTokens: ReadonlySet<string>;
+}
+
+const COOKBOOK_INDEX_CACHE = new WeakMap<
+  readonly CookbookRuntimeEntry[],
+  readonly IndexedCookbookEntry[]
+>();
+
+function getIndexedCookbookEntries(
+  entries: readonly CookbookRuntimeEntry[],
+): readonly IndexedCookbookEntry[] {
+  const cached = COOKBOOK_INDEX_CACHE.get(entries);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const indexed: IndexedCookbookEntry[] = entries.map((entry) => {
+    const normSlug = entry.slug.toLowerCase();
+    const normTitle = normalizeSignal(entry.title);
+    const normTitleZh = normalizeSignal(entry.title_zh);
+    const normTriggers = collectTriggerTerms(entry).map(normalizeSignal);
+    const fullBlob = normalizeSignal(
+      `${entry.slug} ${entry.title} ${entry.title_zh} ${entry.category} ${entry.misconception} ${entry.misconception_zh} ${entry.summary} ${entry.summary_zh} ${normTriggers.join(" ")}`,
+    );
+    return {
+      entry,
+      categoryLow: entry.category.toLowerCase(),
+      normSlug,
+      normTitle,
+      normTitleZh,
+      normTriggers,
+      fullBlob,
+      triggerTokens: new Set(tokenizeGroundText(normTriggers.join(" "))),
+      titleTokens: new Set(tokenizeGroundText(`${normSlug} ${normTitle} ${normTitleZh}`)),
+      blobTokens: new Set(tokenizeGroundText(fullBlob)),
+    };
+  });
+  COOKBOOK_INDEX_CACHE.set(entries, indexed);
+  return indexed;
+}
+
 /**
  * Search active/`needs_reverify` cookbook entries for `pob2 ground` and MCP `poe2_ground`.
  * Archived (`upstream_fixed`/`retired`) entries are excluded from fuzzy recommendations and
@@ -351,20 +401,22 @@ export function queryCookbookEntries(
 
   const scored: Array<{ readonly score: number; readonly match: GroundCookbookMatch }> = [];
 
-  for (const entry of bundle.entries) {
-    if (catFilter !== null && entry.category.toLowerCase() !== catFilter) {
+  for (const indexed of getIndexedCookbookEntries(bundle.entries)) {
+    const {
+      entry,
+      categoryLow,
+      normSlug,
+      normTitle,
+      normTitleZh,
+      normTriggers,
+      fullBlob,
+      triggerTokens,
+      titleTokens,
+      blobTokens,
+    } = indexed;
+    if (catFilter !== null && categoryLow !== catFilter) {
       continue;
     }
-    const normSlug = entry.slug.toLowerCase();
-    const normTitle = normalizeSignal(entry.title);
-    const normTitleZh = normalizeSignal(entry.title_zh);
-    const normTriggers = collectTriggerTerms(entry).map(normalizeSignal);
-    const fullBlob = normalizeSignal(
-      `${entry.slug} ${entry.title} ${entry.title_zh} ${entry.category} ${entry.misconception} ${entry.misconception_zh} ${entry.summary} ${entry.summary_zh} ${normTriggers.join(" ")}`,
-    );
-    const triggerTokens = new Set(tokenizeGroundText(normTriggers.join(" ")));
-    const titleTokens = new Set(tokenizeGroundText(`${normSlug} ${normTitle} ${normTitleZh}`));
-    const blobTokens = new Set(tokenizeGroundText(fullBlob));
 
     let score = 0;
     let matchedToks = 0;
