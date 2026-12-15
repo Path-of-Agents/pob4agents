@@ -3,6 +3,7 @@ import {
   echoArg,
   type GroundCookbookMatch,
   type GroundVerificationReport,
+  isRecord,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
@@ -269,7 +270,29 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
   const idTag = nodeId !== undefined && nodeId > 0 ? ` (#${Math.trunc(nodeId)})` : "";
   const zh = readStringOr(item, "zhCn") || readStringOr(item, "localizedName");
   const zhPart = zh && zh !== name ? ` — ${zh}` : "";
-  return [`- **${name}**${idTag}${zhPart}`];
+  const ascName = readStringOr(item, "ascendancyName");
+  const unlockRaw = isRecord(item.unlockConstraint) ? item.unlockConstraint : null;
+  const unlockAsc = unlockRaw !== null ? readStringOr(unlockRaw, "ascendancy") : "";
+  const unlockTag = unlockAsc.length > 0 ? ` · Unlock: ${unlockAsc}` : "";
+
+  let kindTag = "";
+  if (entryType === "keystone") {
+    kindTag = ` [Keystone${unlockTag}]`;
+  } else if (entryType === "ascendancy_notable") {
+    kindTag = ` [Ascendancy${ascName ? `: ${ascName}` : ""}]`;
+  } else if (entryType === "notable") {
+    kindTag = ` [Notable${unlockTag}]`;
+  } else if (entryType === "ascendancy_passive") {
+    kindTag = ` [Ascendancy Passive${ascName ? `: ${ascName}` : ""}]`;
+  } else if (entryType === "passive_node") {
+    kindTag = ` [Passive${unlockTag}]`;
+  }
+
+  const lines = [`- **${name}**${idTag}${zhPart}${kindTag}`];
+  for (const st of readStrArray(item, "stats").slice(0, 8)) {
+    lines.push(`  - ${st}`);
+  }
+  return lines;
 }
 
 export function formatDataItemLines(

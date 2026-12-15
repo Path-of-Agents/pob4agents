@@ -9,10 +9,10 @@ import {
   POE2_RUNE_RENAME_PAIRS,
   searchPoe2ClassOrAscendancyI18n,
 } from "@pob4agents/core";
-import { loadClassSpecsFromTree, loadJewelSocketsFromTree } from "@pob4agents/lua-bridge";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { normalizeLookupKey } from "../shared/guards.js";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
+import { queryTreeData } from "./data_query_tree.js";
 import {
   type GameDataStore,
   type GameDataStoreOptions,
@@ -411,46 +411,6 @@ function queryTranslate(
   return { items, missingTranslations };
 }
 
-function queryTree(
-  store: GameDataStore,
-  needleLow: string,
-  needleFolded: string,
-  limit: number,
-): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-  for (const inst of store.getRuneInstillData().instills) {
-    if (
-      matchesNeedle(inst.name, needleLow, needleFolded) ||
-      matchesNeedle(inst.zhCn, needleLow, needleFolded) ||
-      inst.stats.some((s) => matchesNeedle(s, needleLow, needleFolded))
-    ) {
-      out.push({ entryType: "notable_instill", ...inst });
-      if (out.length >= limit) {
-        break;
-      }
-    }
-  }
-
-  if (store.engineDir !== undefined && out.length < limit) {
-    const sockets = loadJewelSocketsFromTree(store.engineDir);
-    const classes = loadClassSpecsFromTree(store.engineDir);
-    if (sockets !== null && matchesNeedle("jewel socket", needleLow, needleFolded)) {
-      out.push({ entryType: "jewel_sockets", count: sockets.length, nodeIds: sockets });
-    }
-    if (classes !== null) {
-      for (const c of classes) {
-        if (out.length >= limit) {
-          break;
-        }
-        if (matchesNeedle(c.ascendancyName || c.className, needleLow, needleFolded)) {
-          out.push({ entryType: "class_spec", ...c });
-        }
-      }
-    }
-  }
-  return out;
-}
-
 const VALID_DATA_KINDS: ReadonlySet<string> = new Set([
   "gem",
   "unique",
@@ -546,8 +506,8 @@ export function queryGameData(
       };
     }
     case "tree": {
-      const items = queryTree(store, needleLow, needleFolded, limit);
-      return { ...baseEnvelope, count: items.length, items };
+      const res = queryTreeData(store, query, limit);
+      return { ...baseEnvelope, count: res.items.length, items: res.items, warnings: res.warnings };
     }
   }
 }
