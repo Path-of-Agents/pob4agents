@@ -777,6 +777,10 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
       );
       assert.ok(rendered?.text.startsWith(expected), `Failed for rarity=${num}`);
     }
+  });
+
+  it("propagates Grants Skill levels (with and without fromItem), suppresses stub warnings, and unescapes Lua strings in one pass", () => {
+    const tables = buildFixtureTables();
 
     // 4. Grants Skill: Level N propagated from variant.skill fromItem:true + stub variant warning suppression
     const multiPlan = parseD2CorePlanDetailPayload(
@@ -843,6 +847,60 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
     const converted = convertD2CorePlanToPob2Xml(multiPlan, { tables });
     assert.ok(converted.xml.includes("Grants Skill: Level 19 Skeletal Warrior Minion"));
     assert.ok(!converted.warnings.some((w) => w.includes("Legacy d2core season")));
+
+    // Also verify WeaponSkill level propagation when d2core omits `fromItem: true` (as in live 26cF)
+    const noFromItemPlan = parseD2CorePlanDetailPayload(
+      {
+        data: {
+          _id: "GRANT_LVL2",
+          game: "poe2",
+          season: "poe2-conquerors",
+          title: "Sceptre Level No FromItem",
+          char: "Witch",
+          ascendancy: "Infernalist",
+          variants: [
+            {
+              name: "Endgame",
+              level: 100,
+              passives: JSON.stringify({
+                passive_tree: {
+                  charClass: "IntFour",
+                  ascendancy: "Witch1",
+                  variants: [{ history: [10] }],
+                },
+              }),
+              skill: {
+                "2_0": {
+                  key: "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+                  level: 20,
+                  quality: 0,
+                  weaponSet: 0,
+                },
+              },
+              gear: {
+                schemaVersion: 1,
+                active: 0,
+                sets: [{ slots: { Offhand: "s1" } }],
+                items: {
+                  s1: {
+                    rarity: 2,
+                    name: "Rattling Rod",
+                    base: "Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre1",
+                    grantedSkill: "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+      "GRANT_LVL2",
+    );
+    assert.ok(
+      convertD2CorePlanToPob2Xml(noFromItemPlan, { tables }).xml.includes(
+        "Grants Skill: Level 20 Skeletal Warrior Minion",
+      ),
+    );
 
     // 5. Single-pass Lua string unescape preserves escaped backslashes before 'n'
     const modMap = new Map<string, readonly string[]>();

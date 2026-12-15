@@ -108,8 +108,10 @@ function matchItemGrantedSkillRef(
 }
 
 /**
- * Pre-extract `fromItem: true` skill levels from a variant's `skill` map so item rendering
+ * Pre-extract item-granted skill levels from a variant's `skill` map so item rendering
  * can emit `Grants Skill: Level <N> <Name>` for PoB2 `CalcSetup.lua`.
+ * Prioritizes explicit `fromItem: true` entries, then falls back to `isItemGranted` / `WeaponSkill`
+ * entries (some d2core 1.0 builds omit `fromItem` on sceptre/wand granted skills).
  */
 export function extractD2CoreFromItemSkillLevels(
   rawSkill: unknown,
@@ -117,30 +119,46 @@ export function extractD2CoreFromItemSkillLevels(
 ): ReadonlyMap<string, number> {
   const levels = new Map<string, number>();
   if (!isRecord(rawSkill)) return levels;
-  for (const val of Object.values(rawSkill)) {
-    if (!isRecord(val) || readOptionalBoolean(val, "fromItem") !== true) continue;
-    const rawLevel = readOptionalNumber(val, "level");
-    if (rawLevel === undefined || !Number.isFinite(rawLevel) || Math.trunc(rawLevel) < 1) {
-      continue;
-    }
-    const level = Math.trunc(rawLevel);
-    const key = (readOptionalString(val, "key") ?? readOptionalString(val, "id") ?? "").trim();
-    const name = (readOptionalString(val, "name") ?? "").trim();
-    const register = (k: string): void => {
-      if (k.length > 0 && !levels.has(k)) levels.set(k, level);
-    };
-    register(normalizeGemMetadataKey(key));
-    register(name.toLowerCase());
-    const meta = resolveD2CoreGem(key, name, tables);
-    if (meta !== null) {
-      register(normalizeGemMetadataKey(meta.gemId));
-      register(meta.skillId.trim().toLowerCase());
-      register(meta.name.trim().toLowerCase());
-      if (meta.baseTypeName !== undefined) {
-        register(meta.baseTypeName.trim().toLowerCase());
+  const entries = Object.values(rawSkill).filter((v): v is Readonly<Record<string, unknown>> =>
+    isRecord(v),
+  );
+  const ingest = (onlyExplicitFromItem: boolean): void => {
+    for (const val of entries) {
+      const explicitFromItem = readOptionalBoolean(val, "fromItem") === true;
+      if (onlyExplicitFromItem && !explicitFromItem) continue;
+      const rawLevel = readOptionalNumber(val, "level");
+      if (rawLevel === undefined || !Number.isFinite(rawLevel) || Math.trunc(rawLevel) < 1) {
+        continue;
+      }
+      const key = (readOptionalString(val, "key") ?? readOptionalString(val, "id") ?? "").trim();
+      const name = (readOptionalString(val, "name") ?? "").trim();
+      const meta = resolveD2CoreGem(key, name, tables);
+      if (
+        !onlyExplicitFromItem &&
+        !explicitFromItem &&
+        meta?.isItemGranted !== true &&
+        !key.toLowerCase().includes("weaponskill")
+      ) {
+        continue;
+      }
+      const level = Math.trunc(rawLevel);
+      const register = (k: string): void => {
+        if (k.length > 0 && !levels.has(k)) levels.set(k, level);
+      };
+      register(normalizeGemMetadataKey(key));
+      register(name.toLowerCase());
+      if (meta !== null) {
+        register(normalizeGemMetadataKey(meta.gemId));
+        register(meta.skillId.trim().toLowerCase());
+        register(meta.name.trim().toLowerCase());
+        if (meta.baseTypeName !== undefined) {
+          register(meta.baseTypeName.trim().toLowerCase());
+        }
       }
     }
-  }
+  };
+  ingest(true);
+  ingest(false);
   return levels;
 }
 
