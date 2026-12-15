@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-Headless Path of Building 2 built for AI agents. The live `poe2-v0.2.8` baseline targets **Path of Exile 2 `1.0` (*Conquerors of Wraeclast*)**, shipping official PoB2 **`v0.26.0`** (`3d6df1a6`, native `TreeData/1_0`) and **`PobTools-zh v1.8.17 / data-30`** localization bridges.
+Headless Path of Building 2 built for AI agents. The live 1.0 baseline targets **Path of Exile 2 `1.0` (*Conquerors of Wraeclast*)**, shipping official PoB2 **`v0.26.0`** (`3d6df1a6`, native `TreeData/1_0`) and **`PobTools-zh v1.8.17 / data-30`** localization bridges.
 
 You do not need to install Python or Node.js or run commands by hand. Drop a character or build link into your AI chat and your agent calculates real DPS, EHP, Spirit, and gear affixes through the local PoB2 engine, then recommends concrete tree upgrades, crafting routes, and Instant Buyout (`securable`) trade options.
 
@@ -29,7 +29,7 @@ For Path of Exile 1, use `pob`: see the [repository home](../README_EN.md).
 | :--- | :--- |
 | **`1.0` classes & full 6-Act campaign** | All **10 classes / 27 ascendancies** — adding **The Duelist** (**The Knight** / **The Master at Arms**, with 3rd Weapon Set support) and **The Shadow** (**The Assassin** / **The Infiltrator**) — plus the full 6-Act campaign, split shields (**Tower Shields**, **Crest Shields**, **Targes** granting Parry, plus **Bucklers**), and new `1.0` bases. |
 | **Passive planning & sharing** | `pob2 tree plan` runs one-stop `1.0` passive pruning, wheel ROI, and 63-socket jewel checks (`-30%` jewel radius); supports 3 Weapon Sets (`pob2 tree weapon-set clear`) and one-command `poe2db.tw` share exports (`pob2 export --share poe2db`). |
-| **Honest audits & red-text gating** | All 59 offline mechanics fact cards (`pob2 ground --verify`) are verified against `1.0.0` & PoB2 `v0.26.0` (4s Poison, 5s Ignite, `-30%` Exposure, 5,000 Sorcery Ward cap, `CalcTriggers.lua` Meta-Gem trigger modeling), while transparently flagging unmodeled mechanics (`Embrace the Night` / `Nightguard`, `Verglas`, `Verisium Manifestations`). |
+| **Honest audits & red-text gating** | All 65 offline mechanics fact cards (`pob2 ground --verify`) are verified against `1.0.0` & PoB2 `v0.26.0` (4s Poison, 5s Ignite, `-30%` Exposure, 5,000 Sorcery Ward cap, `CalcTriggers.lua` Meta-Gem trigger modeling), while transparently flagging unmodeled mechanics (`Embrace the Night` / `Nightguard`, `Verglas`, `Verisium Manifestations`). |
 | **Crafting odds & buy-vs-craft** | `pob2 craft plan-v2` / `next-v2` apply `1.0` crafting rules (50% hard item quality cap, Fractured `Essence of the Breach`, Fracturing Orb `>=4` fracturable mods with Desecrated non-fracturable, Wand/Staff/Focus `+Spell` and Sceptre `+Minion` gem-level prefixes, Wand/Staff/Focus `more` damage prefixes) alongside live `securable` Trade2 quotes. |
 | **Defences, Spirit, 6 Charms & Atlas** | Cap + overcap resistance fixing (never equalized), Spirit knapsack with all 9 reworked *Rite of the Passage* Spirit buffs, up to 6 Charm slots, 75-point recreated Core Atlas Tree / 3-point Pinnacles, Tablet plans, `<=50`-char Waystone regexes, and Sekhema Relic boards. |
 
@@ -121,7 +121,7 @@ pob2 summary
 pob2 tree plan                   # one-stop 1.0 passive plan (prune, wheel ROI, 63 jewel sockets)
 pob2 export --share poe2db       # export poe2db.tw share link (optional --drop-weapon-set 1|2|3)
 pob2 craft plan-v2 --base "Gemini Bow" --ilvl 82 --want "T1 Physical Damage"
-pob2 ground --verify             # verify all 59 1.0 offline mechanics cards (exits 0 when needs_review=0)
+pob2 ground --verify             # verify all 65 1.0 offline mechanics cards (exits 0 when needs_review=0)
 pob2 ground --verify --strict    # strict mode: exits 1 when unprobed entries or conflicts remain
 pob2 lang en                     # en / zh-CN / zh-TW
 pob2 --help

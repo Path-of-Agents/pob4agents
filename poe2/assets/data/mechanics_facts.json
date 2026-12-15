@@ -1415,5 +1415,61 @@
     "formula_expr": "BaseMaxCharges = 3 (Power/Frenzy/Endurance); TreeMaxCharges_1_0 = +1 each via Overflowing Power (#65204) / Fervour (#21537) / Endurance (#5663) (was +2 notable + three +1 notables = +5 in 0.5.5); Base+Tree = 4",
     "source_ref": "PoB2 v0.26.0 Data/Misc.lua:301-303 (max_endurance/frenzy/power_charges=3) & TreeData/1_0/tree.lua (nodes #5663 Endurance, #21537 Fervour, #65204 Overflowing Power); PoE2 Patch 1.0.0 Notes (L951-952)",
     "patch_verified": "1.0.0"
+  },
+  {
+    "slug": "item_rarity_currency_and_negative_iir",
+    "title": "Item Rarity (IIR) Affects Currency Drops & Negative IIR Normal Base Farming (PoE2 1.0)",
+    "category": "atlas",
+    "tags": [
+      "item rarity",
+      "iir",
+      "rarity",
+      "currency",
+      "negative rarity",
+      "negative iir",
+      "normal base",
+      "white base",
+      "ventor's gamble",
+      "物品稀有度",
+      "稀有度",
+      "负稀有度",
+      "负iir",
+      "白装基底",
+      "1.0.0"
+    ],
+    "poe1_or_stale_trap": "Assuming PoE1's rule that Increased Item Rarity (IIR) does not affect Currency drops, adding Player IIR and Area IIR additively, quoting community ~100-150% diminishing-return curves as an official GGG formula, or forgetting that Negative Player IIR farms clean Normal (white) crafting bases because PoE2 has no Orbs of Scouring.",
+    "poe2_live_rule": "Per PoE2 in-game ItemRarity tooltip and PoE2 Patch 1.0.0: (1) Unlike classic PoE1, Currency and other items without Normal/Magic/Rare tiers carry internal rarity weights, so Increased Item Rarity (IIR) upgrades BOTH equipment rarity / unidentified affix tiers AND Currency drop tiers; (2) Player IIR (from gear/buffs) and Area IIR (from Waystones, Tablets, and 1.0 faction castles) multiply as separate buckets, with Player IIR subject to diminishing returns while Area IIR has no diminishing returns (community '~100-150%' soft-cap sweet spots are empirical_estimate farming guidance, not a published GGG formula — see docs/unverified-mechanics.md); (3) Negative Player IIR (e.g. corrupted Ventor's Gamble) suppresses Normal equipment upgrades into Magic/Rare items to target-farm high-ilvl clean Normal (white) crafting bases (essential because PoE2 has no Orb of Scouring or Orb of Alteration), while leaving Chest drops and guaranteed Boss drops unaffected.",
+    "formula_expr": "EffectiveIIR = f_diminishing(PlayerIIR) * (1 + AreaIIR); IIR scales Equipment + Currency tiers; NegativePlayerIIR -> more Normal (white) bases (chests & guaranteed boss drops unaffected)",
+    "source_ref": "PoE2 Patch 1.0.0 Notes (L65); https://www.poe2wiki.net/wiki/Rarity",
+    "patch_verified": "1.0.0"
+  },
+  {
+    "slug": "sekhemas_honour_resistance_and_relics",
+    "title": "Trial of the Sekhemas: Honour Resistance Cap (75% / 90% Hard Max), 1.0 Ward Rule & Zarokh Relic Quantity",
+    "category": "atlas",
+    "tags": [
+      "sekhemas",
+      "trial of the sekhemas",
+      "honour",
+      "honour resistance",
+      "honor resistance",
+      "zarokh",
+      "relic",
+      "relic quantity",
+      "unique relic",
+      "ward",
+      "丝克玛",
+      "丝克玛试炼",
+      "荣誉抗性",
+      "荣誉",
+      "圣物",
+      "圣物数量",
+      "1.0.0"
+    ],
+    "poe1_or_stale_trap": "Assuming Honour Resistance can exceed 90% or has no 75% base cap, assuming Ward still absorbs hits in Trial of the Sekhemas without causing Honour loss (changed in PoE2 1.0.0!), or quoting community 120% / 155%+ Zarokh altar Relic Quantity targets as hard-coded GGG constants.",
+    "poe2_live_rule": "Per PoE2 in-game HonourResistance tooltip and PoE2 Patch 1.0.0 Notes (L640, L1826): (1) Trial of the Sekhemas Honour Resistance has a default cap of 75%, which can be raised by Relic '+% to Maximum Honour Resistance' modifiers up to a strict 90% hard maximum; (2) PoE2 1.0.0 rule change: damage dealt to Ward inside Trial of the Sekhemas now ALSO causes Honour loss (L640), and defeating Rattlecage, the Earthbreaker for the first time drops an Uncut Spirit Gem (L1826); (3) Floor 4 boss Zarokh, the Temporal guarantees at least 1 Unique Relic drop by default and scales with the Relic modifier '#% increased quantity of Relics dropped by Monsters' (each +100% corresponds to an extra Unique Relic drop tier; community '120%' or Boon-assisted '155%+' altar loadout thresholds are empirical_estimate farming heuristics, not hard-coded official constants — see docs/unverified-mechanics.md).",
+    "formula_expr": "HonourResCap = min(75% + MaxHonourResFromRelics, 90%); SekhemasWardHitCausesHonourLoss_1_0 = TRUE; ZarokhUniqueRelics >= 1 (scales with +% Relic Quantity)",
+    "source_ref": "PoE2 Patch 1.0.0 Notes (L640, L1826); https://www.poe2wiki.net/wiki/Relics",
+    "patch_verified": "1.0.0"
   }
 ]

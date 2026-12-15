@@ -116,6 +116,13 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   职业: "classes ascendancy",
   金币: "gold respec",
   冷酷盛宴: "grim feast",
+  物品稀有度: "item rarity",
+  负稀有度: "negative rarity",
+  白装基底: "normal base",
+  丝克玛试炼: "trial of the sekhemas",
+  丝克玛: "sekhemas",
+  荣誉抗性: "honour resistance",
+  圣物数量: "relic quantity",
 }).sort((a, b) => b[0].length - a[0].length);
 
 export interface FactCard {

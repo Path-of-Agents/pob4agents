@@ -154,8 +154,8 @@
     },
     {
       "file": "lua/unique_rank_kernel.lua",
-      "bytes": 7504,
-      "sha256": "8485b30e2ece8b4243497ddd03b9353b828ebdfa55569ba41095a66320f329e2"
+      "bytes": 8560,
+      "sha256": "e327299e729f8377ab0138ba6449a32d0cf1ab600cb082c5c99a42a90d3bc0d3"
     },
     {
       "file": "lua/weapon_set_abi.lua",
@@ -204,8 +204,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 119520,
-      "sha256": "532e3ed86f633ac925e6b2e84ffd1ee01b7719d61dacbbcca5980126c0ddd4b2"
+      "bytes": 123805,
+      "sha256": "e3d11710ca09fc41d72034dc48386e20f8476fe39f8fef70451c3ce56f1206a6"
     },
     {
       "file": "data/modsview_weights.json.gz",

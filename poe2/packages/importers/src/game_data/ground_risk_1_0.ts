@@ -407,6 +407,18 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "1.0.0 removed all +1 max Charge tree notables and halved the three +2 notables (Overflowing Power/Fervour/Endurance) to +1 (Base 3 + Tree 1 = 4).",
     "Verify Data/Misc.lua max_*_charges=3 and TreeData/1_0/tree.lua nodes #5663/#21537/#65204",
   ],
+  item_rarity_currency_and_negative_iir: [
+    "MEDIUM",
+    ["S3"],
+    "PoE2 IIR affects Currency drop tiers and Player/Area IIR buckets multiply (with Player diminishing returns & Negative IIR white-base farming); exact diminishing curve remains unpublished.",
+    "Verify in-game ItemRarity tooltip and Patch 1.0+ Rarity/Currency drop rules",
+  ],
+  sekhemas_honour_resistance_and_relics: [
+    "MEDIUM",
+    ["S3"],
+    "Trial of the Sekhemas Honour Resistance cap (75%/90% hard max), 1.0 Ward-causes-Honour-loss rule, and Zarokh Unique Relic quantity scaling remain patch-sensitive.",
+    "Verify in-game HonourResistance tooltip, Patch 1.0+ Ward/Honour rules, and Zarokh Relic drops",
+  ],
 };
 
 export function getGround10RiskMeta(
