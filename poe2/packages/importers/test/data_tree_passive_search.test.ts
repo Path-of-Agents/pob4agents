@@ -130,6 +130,12 @@ describe("data tree 1.0 passive tree search, singular/plural parity & offline fa
       witchRes.items.some((i) => i.entryType === "class_spec" && i.className === "Witch"),
       "exact class query must include Witch class_spec within top results",
     );
+
+    // -us / -uses singular/plural symmetry (bonuses <-> bonus) without breaking charge queries.
+    const bonusSing = queryGameData("tree", "Critical Damage Bonus", { store, limit: 15 });
+    const bonusPlur = queryGameData("tree", "Critical Damage Bonuses", { store, limit: 15 });
+    assert.ok(bonusSing.count > 0, "expected Critical Damage Bonus matches");
+    assert.deepEqual(extractNodeIds(bonusSing.items), extractNodeIds(bonusPlur.items));
   });
 
   it("prefers native engine TreeData/1_0/tree.lua when installed and degrades cleanly when full tree is absent", () => {
@@ -192,6 +198,45 @@ describe("data tree 1.0 passive tree search, singular/plural parity & offline fa
         minRes.warnings.some((w) => w.includes("instillable notable subset")),
         `expected clear degradation warning, got: ${JSON.stringify(minRes.warnings)}`,
       );
+
+      // Corrupted / truncated native TreeData/1_0/tree.lua must fall back cleanly to bundled_tree_1_0.
+      const tmpCorrupt = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-data-tree-corrupt-"));
+      try {
+        const corruptDir = path.join(tmpCorrupt, "PoE2", "TreeData", "1_0");
+        fs.mkdirSync(corruptDir, { recursive: true });
+        fs.writeFileSync(path.join(corruptDir, "tree.lua"), "return { broken = {{{", "utf8");
+        const corruptStore = new GameDataStore({ engineDir: tmpCorrupt });
+        const fallbackRes = queryGameData("tree", "Embrace the Night", { store: corruptStore });
+        assert.equal(fallbackRes.items[0]?.nodeId, 14793);
+        assert.equal(fallbackRes.items[0]?.source, "bundled_tree_1_0");
+        assert.equal(fallbackRes.warnings.length, 0);
+      } finally {
+        fs.rmSync(tmpCorrupt, { recursive: true, force: true });
+      }
+
+      // Failed tree load must NOT be negatively cached: adding tree_1_0.lua.gz later recovers on the same store.
+      const tmpRecover = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-data-tree-recover-"));
+      try {
+        const recStore = new GameDataStore({ dataDir: tmpRecover, engineDir: tmpRecover });
+        const beforeRec = queryGameData("tree", "Engine Exclusive Test Notable", {
+          store: recStore,
+        });
+        assert.equal(beforeRec.count, 0);
+        assert.ok(beforeRec.warnings.length > 0);
+
+        const recTreeDir = path.join(tmpRecover, "PoE2", "TreeData", "1_0");
+        fs.mkdirSync(recTreeDir, { recursive: true });
+        fs.writeFileSync(path.join(recTreeDir, "tree.lua"), SYNTHETIC_ENGINE_1_0_TREE_LUA, "utf8");
+
+        const afterRec = queryGameData("tree", "Engine Exclusive Test Notable", {
+          store: recStore,
+        });
+        assert.equal(afterRec.count, 1);
+        assert.equal(afterRec.items[0]?.nodeId, 90001);
+        assert.equal(afterRec.warnings.length, 0);
+      } finally {
+        fs.rmSync(tmpRecover, { recursive: true, force: true });
+      }
     } finally {
       fs.rmSync(tmpEng, { recursive: true, force: true });
       fs.rmSync(tmpMinimal, { recursive: true, force: true });

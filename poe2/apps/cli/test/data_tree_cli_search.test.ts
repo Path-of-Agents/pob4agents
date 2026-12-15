@@ -80,6 +80,34 @@ describe("CLI data tree 1.0 search & stat formatting", () => {
       assert.equal(ksMd.code, 0, ksMd.stderr);
       assert.ok(ksMd.stdout.includes("**Embrace the Night** (#14793) [Keystone]"));
       assert.ok(ksMd.stdout.includes("Base Maximum Nightguard is 100"));
+
+      // Non-ascendancy conditional unlock nodes render explicit Unlock: #<nodeId> badges in Markdown
+      const ambushMd = await captureCli(["data", "tree", "Ambush Damage", "--limit", "10"], {
+        env,
+      });
+      assert.equal(ambushMd.code, 0, ambushMd.stderr);
+      assert.ok(
+        ambushMd.stdout.includes("**Ambush Damage** (#2024) [Passive · Unlock: #10451]"),
+        `expected non-ascendancy Unlock badge for #2024, got:\n${ambushMd.stdout}`,
+      );
+
+      // -us / -uses singular/plural symmetry via CLI
+      const bonusSing = parseJsonObj(
+        (
+          await captureCli(["data", "tree", "Critical Damage Bonus", "--limit", "10", "--json"], {
+            env,
+          })
+        ).stdout,
+      );
+      const bonusPlur = parseJsonObj(
+        (
+          await captureCli(["data", "tree", "Critical Damage Bonuses", "--limit", "10", "--json"], {
+            env,
+          })
+        ).stdout,
+      );
+      assert.ok(readItemNodeIds(bonusSing).length > 0);
+      assert.deepEqual(readItemNodeIds(bonusSing), readItemNodeIds(bonusPlur));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
