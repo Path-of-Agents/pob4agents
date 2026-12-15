@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+export { parseAbsorbZhPackArgs, runAbsorbZhPackCli } from "./absorb_zh_pack.js";
 export {
   type AssetsManifestFileEntry,
   type SyncAssetsManifestResult,
@@ -44,6 +45,7 @@ export {
   probeCdnCx,
   REPOE2_BASE_URL,
 } from "./assets/ingress_external.js";
+export { absorbPobToolsZhPack } from "./assets/zh_pack_absorb.js";
 export { runDriftCli } from "./check_drift.js";
 export { runRegenerateCli } from "./cli.js";
 export {

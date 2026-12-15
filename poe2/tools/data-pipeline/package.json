@@ -14,6 +14,7 @@
     "build": "tsc -b",
     "fetch-snapshot": "node dist/src/fetch_trade2_snapshot.js",
     "refresh-cn-l10n": "node dist/src/refresh_cn_trade2_l10n.js",
+    "absorb-zh-pack": "node dist/src/absorb_zh_pack.js",
     "check-drift": "node dist/src/check_drift.js",
     "cookbook:build": "node dist/src/cookbook/cli.js --build",
     "cookbook:check": "node dist/src/cookbook/cli.js --check",

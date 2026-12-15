@@ -163,7 +163,7 @@ function normalizeCraftTemplateKey(text: string): string {
     .toLowerCase();
 }
 
-function collectModsviewTemplateKeys(
+export function collectModsviewTemplateKeys(
   modsview: ModsviewWeightsDoc | null | undefined,
 ): Set<string> | null {
   if (modsview === null || modsview === undefined) {
@@ -188,7 +188,7 @@ function collectModsviewTemplateKeys(
   return keys.size > 0 ? keys : null;
 }
 
-function isCraftStatTemplate(en: string, modsviewKeys: ReadonlySet<string> | null): boolean {
+export function isCraftStatTemplate(en: string, modsviewKeys: ReadonlySet<string> | null): boolean {
   if (en.length === 0 || en.length > 160 || en.includes("\n")) {
     return false;
   }

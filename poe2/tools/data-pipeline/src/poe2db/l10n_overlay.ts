@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
-import { foldHanForGemKey, foldHanLite, loadDefaultHanFoldMap } from "../common/pobtools_zh.js";
+import {
+  buildGemOccupancy,
+  collidesWithOtherSkill,
+  foldHanLite,
+  loadDefaultHanFoldMap,
+  POE1_GEM_SUPPORT_SUFFIX_RE,
+  registerGemOccupancy,
+} from "../common/pobtools_zh.js";
 import { type WegameRunesGemsDoc, WegameRunesGemsDocSchema } from "../common/schemas.js";
 import { findInjectionHits } from "../cookbook/security.js";
 import {
@@ -96,10 +103,6 @@ export interface ApplyWegameOverlayResult {
   readonly stats: WegameOverlayStats;
 }
 
-// PoE1-inherited support gem suffixes from PobTools-zh (`元素穿透（辅）`, `腐蚀(辅)`, `元素穿透辅助`)
-// do not exist in PoE2 CN/TW clients or WeGame payloads and should be repaired from poe2db.tw.
-const POE1_GEM_SUPPORT_SUFFIX_RE = /(?:[（(]\s*[辅輔]\s*[）)]|[辅輔]助)(?:\s+[IVX]+)?$/;
-
 function assertSafeOverlayZh(label: string, value: string): string {
   const clean = value.trim();
   const injectionHits = findInjectionHits(clean);
@@ -109,61 +112,6 @@ function assertSafeOverlayZh(label: string, value: string): string {
     );
   }
   return clean;
-}
-
-function gemLookupKeys(
-  isSupport: number,
-  label: string,
-  hanFoldMap: ReadonlyMap<string, string>,
-): readonly string[] {
-  const exact = label.trim();
-  const folded = foldHanForGemKey(label, hanFoldMap);
-  const out: string[] = [];
-  if (exact.length > 0) {
-    out.push(`${isSupport}::${exact}`);
-  }
-  if (folded.length > 0 && folded !== exact) {
-    out.push(`${isSupport}::${folded}`);
-  }
-  return out;
-}
-
-function registerGemOccupancy(
-  occupancy: Map<string, Set<string>>,
-  isSupport: number,
-  skillId: string,
-  label: string,
-  hanFoldMap: ReadonlyMap<string, string>,
-): void {
-  for (const key of gemLookupKeys(isSupport, label, hanFoldMap)) {
-    let owners = occupancy.get(key);
-    if (owners === undefined) {
-      owners = new Set<string>();
-      occupancy.set(key, owners);
-    }
-    owners.add(skillId);
-  }
-}
-
-function collidesWithOtherSkill(
-  occupancy: ReadonlyMap<string, ReadonlySet<string>>,
-  isSupport: number,
-  skillId: string,
-  candidateLabel: string,
-  hanFoldMap: ReadonlyMap<string, string>,
-): boolean {
-  for (const key of gemLookupKeys(isSupport, candidateLabel, hanFoldMap)) {
-    const owners = occupancy.get(key);
-    if (owners === undefined) {
-      continue;
-    }
-    for (const ownerSkillId of owners) {
-      if (ownerSkillId !== skillId) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 /**
@@ -180,13 +128,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
   const input = WegameRunesGemsDocSchema.parse(rawDoc);
   const hanFoldMap = overlay.hanFoldMap ?? loadDefaultHanFoldMap();
 
-  const occupancy = new Map<string, Set<string>>();
-  for (const row of input.gems) {
-    const [name, isSupport, , grantedEffectId, , , rawCn, rawTw] = row;
-    registerGemOccupancy(occupancy, isSupport, grantedEffectId, name, hanFoldMap);
-    registerGemOccupancy(occupancy, isSupport, grantedEffectId, rawCn, hanFoldMap);
-    registerGemOccupancy(occupancy, isSupport, grantedEffectId, rawTw, hanFoldMap);
-  }
+  const occupancy = buildGemOccupancy(input.gems, hanFoldMap);
 
   let gemsBeforeEmptyCn = 0;
   let gemsAfterEmptyCn = 0;

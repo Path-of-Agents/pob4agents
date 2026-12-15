@@ -138,7 +138,7 @@ export async function fetchWeGameShare(
 ): Promise<SanitizedWeGameBundle> {
   const shareCode = parseWeGameShareUrl(url);
   if (options.signal?.aborted === true) {
-    throw createWeGameAbortError("GetRoleInfo", options.signal.reason);
+    throw createWeGameAbortError("GetShare", options.signal.reason);
   }
   const body = { share_code: shareCode, area: 0, from_src: "poe2_helper" };
   const client = options.client ?? createNetHttpClient();
