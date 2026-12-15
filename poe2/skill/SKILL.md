@@ -11,13 +11,13 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 > 3. **体检限 5–8 步**：`load`→`diagnose`→`items`/`skills`/`spirit` 即答；命中 `RED-TEXT-GATE` 停闸，禁续跑 `summary`/`audit`/`--help` 或遍历 `item inspect`（初诊 1–2 槽）。
 > 4. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词用 `pob2 ground -q "a" -q "b"`。
 > 5. **禁整块回读截断文件**：落盘禁整块 `read_file`，改 Markdown、`--fields`/`--section` 或极小切片。
-> 6. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；权限错设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
-> 7. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），索要英文时附英文；缺译通顺意译，禁为译名跑命令。
-> 8. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即作答，不反查 `craft odds --outcomes` 拆权重表。
+> 6. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
+> 7. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），索要英文附英文；缺译直接通顺意译，禁为译名跑命令。
+> 8. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即答，不反查 `craft odds --outcomes`。
 
 ## 1. 实证执行红线
 1. **禁翻源码/裸 `--json`**：取字段用 `--json --fields`/`--section` 或查 `references/`，禁裸 `--json` 与读源码。
-2. **两查与版本止损**：单概念查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本时跨主题 1–2 次无果即用玩家 PN/截图推演；缺文件试 1 次即停。
+2. **两查与版本落差止损**：单概念查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本时跨主题 1–2 次无果即用玩家 PN/截图推演；缺文件试 1 次即停。
 3. **CoW `restoreFallback`**：`what-if` 默认 `applied=false` 试算；非空 `restoreFallback` 必原样转述。
 4. **信封与错误码**：JSON 含 `ok`/`game:"poe2"`；`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`（见 §4）；`rc=5` 引擎故障（`status`/`stop`/`bootstrap`）。
 5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan`/`tree prune`/`instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
@@ -34,7 +34,7 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 ## 3. 核心命令速查（`--target` 构筑槽，`--slot` 装备槽，做装目标用 `--want`）
 ```powershell
 pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/d2core/WeGame
-pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核免引擎直读攻略+评论
+pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核直读攻略+评论
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
 pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>" | pob2 ground -q "<k1>" -q "<k2>"
 pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]
@@ -50,8 +50,8 @@ pob2 bootstrap | pob2 status [--no-start] | pob2 update [--check] | pob2 lang | 
 ```
 
 ## 4. 按需参考（不预读）
-- I/O、错误码/迁移、1.0 战斗/基石/灵体/升华、防御转化与 `what-if`：`references/audit-and-whatif.md`
-- `item`/`craft`、`0.2.1+` 地板、1.0 做装/法系词缀/盾牌/珠宝、`stale-base` 与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
-- `trade`（`securable`/`POB2_*`）、`tablet`/圣物、`regex waystone` 与 1.0 异界/征服者：`references/trade-and-tablets.md`
-- 验证/消融/记忆、Cookbook、1.0 事实卡与探针边界、`craft omens`/`base-price`：`references/knowledge-and-verify.md`
-- 1.0 六章战役/试炼开荒路线、商人正则与 `.build`：`references/campaign-leveling.md`
+- I/O、错误码、1.0 战斗/基石/升华、防御转化与 `what-if`：`references/audit-and-whatif.md`
+- `item`/`craft`、1.0 做装/法系/盾/珠宝、`stale-base` 与定序：`references/craft-and-items.md`、`references/craft-playbook.md`
+- `trade`（`securable`/`POB2_*`）、`tablet`/圣物、`regex waystone` 与 1.0 异界：`references/trade-and-tablets.md`
+- 验证/消融/记忆、Cookbook、1.0 事实卡与 `craft omens`/`base-price`：`references/knowledge-and-verify.md`
+- 1.0 六章战役/试炼开荒、商人正则与 `.build`：`references/campaign-leveling.md`
