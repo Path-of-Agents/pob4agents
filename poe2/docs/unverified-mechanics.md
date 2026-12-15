@@ -1,16 +1,19 @@
-# PoE2 0.5.5 Unverified / Unmeasured Mechanics Quarantine
+# PoE2 1.0 Unverified / Unmeasured Mechanics Quarantine
 
-本文件严格隔离**尚未取得 PoB2 `.lua` 源码、官方补丁说明或 `poe2db.tw` 确定性出处**的社区假设、未实装表项与估算值。
-**铁律**：本文件所列条目**严禁**写入 `poe2/packages/core/src/guardrails/` 或 `poe2/assets/data/mechanics_facts.json` 知识卡。
+本文件严格隔离**尚未取得 PoB2 `1_0`（`v0.26.0`）`.lua` 源码、官方 1.0 补丁说明或 `poe2db.tw` 确定性出处**的社区假设、未实装表项与估算值。
+**铁律**：本文件所列条目**严禁**冒充精确官方公式写入 `poe2/packages/core/src/guardrails/` 或 `poe2/assets/data/mechanics_facts.json` 知识卡。
+
+> **1.0 隔离解除说明**：PoE2 `1.0.0` *Conquerors of Wraeclast*（《瓦尔克拉斯征服者》）完整英文官方 Patch Notes（`pathofexile2.com/community/post/683`，含 12/08–12/11 终稿）与 PoB2 正式版 `v0.26.0`（`3d6df1a6`，原生 `TreeData/1_0/tree.lua`）均已落地；原「PoE2 1.0 上线日期与未实装职业数值 / 8 职业 23 升华」隔离项已正式解除，现网基线为 **10 职业 / 27 升华**（新增 `The Duelist`：骑士 `The Knight` / 武器大师 `The Master at Arms`；`The Shadow`：刺客 `The Assassin` / 潜行者 `The Infiltrator`），`mechanics_facts.json` 全部 59 张知识卡亦已核销至 `1.0.0`。下表仅保留 1.0 下仍缺实测权重或 PoB2 尚未模拟的隔离项。
 
 | 条目 | 当前状态 | 隔离原因与缺失证据 | 工程处置 |
 |---|---|---|---|
-| 无 Boss 预兆裸点深渊亵渎词缀权重（社区常用 `2500`） | `empirical_estimate` | `poe2db.tw` 仅标 `1` 占位，缺乏官方或大样本可复现权重表 | 仅用于 `craft` 离线估算并强制标注 `weight_confidence="empirical_estimate"`，绝不冒充精确概率 |
+| 无 Boss 预兆裸点深渊亵渎词缀权重（社区常用 `2500`）与 563 样本锁骨首格保底假设 | `empirical_estimate` | `poe2db.tw` 仅标 `1` 占位，缺乏官方或大样本可复现权重表 | 仅用于 `craft` 离线估算并强制标注 `weight_confidence="empirical_estimate"`，绝不冒充精确概率 |
+| `Omen of Catalysing Exaltation` 催化剂品质权重公式 | `empirical_estimate` | GGG 从未公布公式，当前采用 Craft of Exile 实机拟合曲线（`Q<=20` `1+0.20*Q`，`>20` `5+0.12*(Q-20)`） | 强制标注 `empirical_estimate`，绝不宣称为解包定值 |
 | 深渊印记等级公式 `floor(ilvl * 0.4)` | `unverified` | 仅见社区覆盖层推测，无 PoB2 源码或 GGG 补丁实证 | 隔离不采用，不写入机制卡片 |
-| 护符 / 引路石 / 药剂 / 珠宝 / 未实测武器常规词缀权重 | `unmeasured` | `modsview_weights.json.gz` 中 `has_measured_normal_weights=false` | `craft` 强制披露 `weight_confidence="unmeasured"`，禁止伪造精确赔率 |
+| 护符 / 引路石 / 药剂 / 珠宝 / 1.0 新增未实测底材（单双手剑、匕首、陷阱等）常规词缀权重 | `unmeasured` | `modsview_weights.json.gz` 中 `has_measured_normal_weights=false` | `craft` 强制披露 `weight_confidence="unmeasured"`，禁止伪造精确赔率 |
+| 1.0 *Conquerors of Wraeclast* 城堡新工艺材料（重铸随机分裂词缀）权重与掉落率 | `unmeasured` | 官方 PN 确认了机制，但未公布具体词缀权重池与掉落概率 | 禁止写进精确赔率求解器，待实测或解包后评估 |
 | `Undying Hate` / `Heroic Tragedy` 永恒珠宝大点种子 LUT | `upstream_unimplemented` | `PathOfBuilding-PoE2` 上游未实装大点替换种子查找表 | 仅可评估基石替换与 `+3 Tribute`，严禁承诺或反查具体种子大点 |
-| 护符（`Charm`）Boss 战常驻覆盖率百分比 | `unverified` | 依赖战斗节奏、充能获取与被击频率，无统一确定性公式 | 禁止硬编码覆盖率或将护符计入常驻抗性面板 |
+| 咒符（护符，`Charm`，1.0 上限 6 栏）Boss 战常驻覆盖率百分比 | `unverified` | 依赖战斗节奏、充能获取与被击频率，无统一确定性公式 | 禁止硬编码覆盖率或将咒符计入常驻抗性面板 |
 | `Tame Beast` 野外随机金怪光环自动打分 | `unverified` | 无权威全量词缀组合权重数据库 | 拒绝自动打分 |
-| `Tempest Bell` 敲钟频率、`Infernal Cry` 增伤循环 | `PoB2未模拟` | PoB2 引擎尚未模拟（上游 Issue `#2123`, `#714`） | 一律标注 `[PoB2未模拟]` 红牌，严禁外部编造假 DPS |
-| `Meta` 能量触发率 | `upstream_fixed` | 1.0 pin（PoB2 `dev` `dcfa74d1`）已由 `Modules/CalcTriggers.lua` 完整模拟（能量成本、上限、触发率写回 `skillData`），菜谱条目 `meta-energy-trigger-rate-unsimulated` 已转 `upstream_fixed` | 按引擎 `TriggerRate` 报告触发频率，不再标注 `[PoB2未模拟]` |
-| PoE2 `1.0` 正式版具体上线日期与未实装职业数值 | `unverified` | 未合入 `0.5.5` 客户端数据与 `TreeData/0_5/tree.lua` | 仅以 `TreeData/0_5/tree.lua` 实装的 8 职业 23 升华为准 |
+| `Tempest Bell` 敲钟频率、`Infernal Cry` 增伤循环、`Verglas` 冰晶生命额外冰伤、`Verisium Manifestations` 召唤/符文结界循环、`Glacial Bolt` 多冰晶重叠、`Sorcery Ward` `CalcDefence.lua` 5,000 硬封顶，以及部分 1.0 新基石/升华未模拟机制（如 `Embrace the Night` / `Nightguard`、部分决斗者/暗影红字） | `PoB2未模拟` | PoB2 `v0.26.0` 引擎尚未完整模拟上述机制（`SorceryWardPlayer` 已在 `other.lua:17096` 写入 `5000` 上限但 `CalcDefence.lua` 尚未对 `ElementalAegisValue` 截断；`SupportVerglasPlayer` 与 `VerisiumManifestationPlayer` 在 `Modules/` 无挂钩） | 一律标注 `[PoB2未模拟]` 或按实证红线手动封顶，严禁外部编造假 DPS 或假 EHP |
+| `Meta` 能量触发率 | `upstream_fixed` | PoB2 `v0.26.0`（`3d6df1a6`）已由 `Modules/CalcTriggers.lua` 完整模拟（含 1.0 100% 异常阈值上限、能量成本、上限与触发率），菜谱条目 `meta-energy-trigger-rate-unsimulated` 已转 `upstream_fixed` | 按引擎 `TriggerRate` 报告触发频率，不再标注 `[PoB2未模拟]` |
