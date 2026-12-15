@@ -383,6 +383,30 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "PoB2 v0.26.0 ships native TreeData/1_0, while select Shadow Necrotic Poison, Darkness/Shadowcloak, and Shade split mechanics still require red-text monitoring.",
     "Re-run live red_text_probe on Shadow Assassin & Infiltrator after upstream PoB2 updates",
   ],
+  necrotic_poison_1_0: [
+    "MEDIUM",
+    ["S3"],
+    "1.0.0 introduced Necrotic Poison (4s base Poison duration, uncapped simultaneous stacks, 16s Lethal Venom override); PoB2 CalcOffence.lua does not yet separate Necrotic stack caps.",
+    "Verify Data/Misc.lua BasePoisonDuration=4 & AssasinNecroticPoisonDurationOverrideMs=16000",
+  ],
+  decay_debuff_1_0: [
+    "MEDIUM",
+    ["S3"],
+    "1.0.0 added non-damaging Decay debuff, SupportDecayPlayer (+100% more Decay, -25% less Dmg), and PoB2 v0.26.0 CalcPerform.lua doDecay uptime modeling.",
+    "Verify Modules/CalcPerform.lua doDecay & Data/Skills/sup_int.lua SupportDecayPlayer",
+  ],
+  gas_cloud_1_0_mechanics: [
+    "MEDIUM",
+    ["S3"],
+    "1.0.0 reworked Gas Clouds to a single Necrotic Poison and removed Ignited-enemy auto-detonation (Detonator-only); blast combos remain unmodeled in CalcOffence.lua.",
+    "Verify Data/Skills/act_dex.lua GasArrowPlayer & act_str.lua ToxicGrenadePlayer",
+  ],
+  maximum_charges_1_0_tree_cap: [
+    "MEDIUM",
+    ["S2", "S3"],
+    "1.0.0 removed all +1 max Charge tree notables and halved the three +2 notables (Overflowing Power/Fervour/Endurance) to +1 (Base 3 + Tree 1 = 4).",
+    "Verify Data/Misc.lua max_*_charges=3 and TreeData/1_0/tree.lua nodes #5663/#21537/#65204",
+  ],
 };
 
 export function getGround10RiskMeta(

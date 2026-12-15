@@ -16,8 +16,8 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 > 8. **做装止步**：拿到 `plan-v2`/`next-v2` 路线结论即作答，不反查 `craft odds --outcomes` 拆权重表。
 
 ## 1. 实证执行红线
-1. **禁翻源码/裸 `--json`**：取字段用 `--json --fields`/`--section` 或查 `references/`，禁裸 `--json` 与读 `node_modules`/源码。
-2. **两查与版本落差止损**：单概念查 2 次无果标 `[PoB2未模拟]`；`enginePatch` 低于提问版本时跨主题 1–2 次无果即改用玩家 PN/截图推演；缺文件试 1 次即停。
+1. **禁翻源码/裸 `--json`**：取字段用 `--json --fields`/`--section` 或 `references/`，禁裸 `--json` 与读 `node_modules`/源码/`tree.lua`。
+2. **两查与版本落差止损**：单概念/`ground` 1.0 缺卡 2 查即停标 `[PoB2未模拟]`；`enginePatch` 低于提问版本 1–2 次无果改用 PN/截图；缺文件 1 次即停。
 3. **CoW `restoreFallback`**：`what-if` 默认 `applied=false` 试算；非空 `restoreFallback` 必原样转述。
 4. **信封与错误码**：JSON 含 `ok`/`game:"poe2"`；`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`（见 §4）；`rc=5` 引擎故障（`status`/`stop`/`bootstrap`）。
 5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan`/`tree prune`/`instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。

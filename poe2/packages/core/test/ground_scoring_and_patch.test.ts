@@ -111,6 +111,39 @@ describe("@pob4agents/core ground default patch alignment and noise rejection", 
     );
   });
 
+  it("resolves all 4 dedicated PoE2 1.0 mechanics cards in EN and ZH without leaking unrelated Energy Shield cards", () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["Necrotic Poison", "necrotic_poison_1_0"],
+      ["坏死中毒", "necrotic_poison_1_0"],
+      ["坏死剧毒", "necrotic_poison_1_0"],
+      ["Decay", "decay_debuff_1_0"],
+      ["衰败", "decay_debuff_1_0"],
+      ["Gas Cloud", "gas_cloud_1_0_mechanics"],
+      ["毒气云", "gas_cloud_1_0_mechanics"],
+      ["maximum Power Charges", "maximum_charges_1_0_tree_cap"],
+      ["maximum Frenzy Charges", "maximum_charges_1_0_tree_cap"],
+      ["maximum Endurance Charges", "maximum_charges_1_0_tree_cap"],
+      ["最大能量球", "maximum_charges_1_0_tree_cap"],
+    ];
+
+    for (const [query, expectedSlug] of cases) {
+      const res = queryFactCards(index, query, { limit: 5 });
+      assert.equal(res.patch, "1.0.0");
+      assert.equal(
+        res.cards[0]?.slug,
+        expectedSlug,
+        `Expected query ${JSON.stringify(query)} to rank '${expectedSlug}' #1, got ${JSON.stringify(res.cards.map((c) => c.slug))}`,
+      );
+      if (expectedSlug === "maximum_charges_1_0_tree_cap") {
+        assert.equal(
+          res.cards.some((c) => c.slug === "energy_shield_chaos_2x_and_bleed_poison_bypass"),
+          false,
+          `Expected query ${JSON.stringify(query)} not to return Energy Shield card`,
+        );
+      }
+    }
+  });
+
   it("preserves 100% recall across every shipped SSOT card by slug and primary tag", () => {
     for (const card of index.cards) {
       const bySlug = queryFactCards(index, card.slug, { limit: 5 });

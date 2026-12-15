@@ -130,7 +130,7 @@ describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 compani
     assert.equal(
       index.cards.every((c) => c.patchVerified === "1.0.0"),
       true,
-      "all 59 SSOT mechanics_facts cards should be verified at 1.0.0",
+      "all SSOT mechanics_facts cards should be verified at 1.0.0",
     );
 
     // #38 activeEnginePatch = 1.0 flips unverified 0.5.5 HIGH-risk cards to needs_review_1_0 + supports custom hook

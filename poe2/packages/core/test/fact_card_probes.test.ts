@@ -154,4 +154,49 @@ describe("@pob4agents/core #38 fact card probe assertions", () => {
       );
     }
   });
+
+  it("evaluates dual-version 0.5.5 vs 1.0.0 probes for Necrotic Poison, Decay, Gas Cloud, and Max Charges", () => {
+    const necrotic = getFactCardProbeAssertions("necrotic_poison_1_0");
+    const decay = getFactCardProbeAssertions("decay_debuff_1_0");
+    const gasCloud = getFactCardProbeAssertions("gas_cloud_1_0_mechanics");
+    const maxCharges = getFactCardProbeAssertions("maximum_charges_1_0_tree_cap");
+
+    assert.equal(necrotic.length, 2);
+    assert.equal(decay.length, 2);
+    assert.equal(gasCloud.length, 2);
+    assert.equal(maxCharges.length, 3);
+
+    const poisonDur = necrotic.find((a) => a.id === "poison_base_duration_4s");
+    const lethalOverride = necrotic.find((a) => a.id === "assassin_necrotic_poison_16000ms");
+    const decayStat = decay.find((a) => a.id === "decay_inflict_stat_present");
+    const gasArrow = gasCloud.find((a) => a.id === "gas_arrow_necrotic_poison_1_0");
+    const maxPower = maxCharges.find((a) => a.id === "max_power_charges_base_3");
+    assert.ok(
+      poisonDur !== undefined &&
+        lethalOverride !== undefined &&
+        decayStat !== undefined &&
+        gasArrow !== undefined &&
+        maxPower !== undefined,
+    );
+
+    assert.equal(evaluateFactCardAssertionValue(poisonDur, 2, undefined, "0.5.5").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(poisonDur, 4, undefined, "1.0.0").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(poisonDur, 2, undefined, "1.0.0").passed, false);
+
+    assert.equal(
+      evaluateFactCardAssertionValue(lethalOverride, false, undefined, "0.5.5").passed,
+      true,
+    );
+    assert.equal(
+      evaluateFactCardAssertionValue(lethalOverride, true, undefined, "1.0.0").passed,
+      true,
+    );
+    assert.equal(evaluateFactCardAssertionValue(decayStat, false, undefined, "0.5.5").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(decayStat, true, undefined, "1.0.0").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(gasArrow, false, undefined, "0.5.5").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(gasArrow, true, undefined, "1.0.0").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(maxPower, 3, undefined, "0.5.5").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(maxPower, 3, undefined, "1.0.0").passed, true);
+    assert.equal(evaluateFactCardAssertionValue(maxPower, 4, undefined, "1.0.0").passed, false);
+  });
 });
