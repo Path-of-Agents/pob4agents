@@ -464,7 +464,7 @@ export function groundBatchQuery(
   const patch =
     firstResult !== undefined
       ? firstResult.patch
-      : (options.patch ?? store.getFactCardIndex().cards[0]?.patchVerified ?? "unknown");
+      : (options.patch ?? store.getFactCardIndex().patch);
 
   return {
     ok: true,
