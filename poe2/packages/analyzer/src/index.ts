@@ -264,6 +264,8 @@ export {
   scanSpecialJewelRadar,
 } from "./jewel/radar.js";
 export { topologyToTreeGraph } from "./jewel/solver_graph.js";
+export { rankBuildSupports } from "./supports/rank_supports.js";
+export type { RankSupportsMetric } from "./supports/rank_supports_types.js";
 export { buildTreePlan, rankTreeWheelsLive } from "./tree/plan.js";
 export {
   detectSocketOccupancyFromItems,

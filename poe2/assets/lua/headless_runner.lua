@@ -441,6 +441,11 @@ do
 		register_handlers(trk.rpc_handlers)
 		CAPS.tradeKernel = true
 	end
+	local srk = load_ext("support_rank_kernel.lua")
+	if type(srk) == "table" and type(srk.rpc_handlers) == "table" then
+		register_handlers(srk.rpc_handlers)
+		if srk.rpc_handlers.rank_supports then CAPS.supportRankKernel = true end
+	end
 	if type(shields_mod) == "table" and type(shields_mod.ensure_hooks) == "function" then
 		shields_mod.ensure_hooks()
 	end

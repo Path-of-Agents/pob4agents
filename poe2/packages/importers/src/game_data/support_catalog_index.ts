@@ -158,6 +158,36 @@ function lookupSkillPartL10n(
   return { zhCn: byName?.zhCn ?? "", zhTw: byName?.zhTw ?? "" };
 }
 
+function splitAndMergeGemFamilies(
+  rawFamily: string | undefined,
+  extraFamilies?: readonly string[],
+): readonly string[] {
+  const out: string[] = [];
+  const seenLow = new Set<string>();
+  const addTokens = (raw: string): void => {
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed.length === 0) {
+        continue;
+      }
+      const low = trimmed.toLowerCase();
+      if (!seenLow.has(low)) {
+        seenLow.add(low);
+        out.push(trimmed);
+      }
+    }
+  };
+  if (rawFamily !== undefined) {
+    addTokens(rawFamily);
+  }
+  if (extraFamilies !== undefined) {
+    for (const fam of extraFamilies) {
+      addTokens(fam);
+    }
+  }
+  return out;
+}
+
 export function prepareSupportsWorkspace(
   store: GameDataStore,
   runtimeDir?: string | undefined,
@@ -197,9 +227,7 @@ export function prepareSupportsWorkspace(
       const names = lookupGemL10n(l10n, gem);
       const obtain = classifySupportObtainability(gem, sk, guard);
       const isLineage = gem.isLineage || sk.isLineage;
-      const gemFamilies = [
-        ...new Set([...(gem.gemFamily !== undefined ? [gem.gemFamily] : []), ...sk.gemFamilies]),
-      ];
+      const gemFamilies = splitAndMergeGemFamilies(gem.gemFamily, sk.gemFamilies);
       supports.push({
         gemId: gem.gemId,
         skillId: sk.skillId,
@@ -479,6 +507,48 @@ export function resolveSupportGem(
     .filter((item) => item.entry.name !== first.entry.name)
     .map((item) => item.entry.name);
   return { best: first.entry, alternatives };
+}
+
+export interface SupportMetaLookupEntry {
+  readonly gemId: string;
+  readonly skillId: string;
+  readonly name: string;
+  readonly gemFamily?: string | undefined;
+  readonly gemFamilies: readonly string[];
+  readonly isLineage: boolean;
+  readonly spiritReservation?: number | undefined;
+}
+
+/**
+ * Build an O(1) lookup map of support gem metadata (family, lineage, spirit reservation)
+ * indexed by lowercase gemId, skillId, and name, reusing the cached `GameDataStore` catalog.
+ */
+export function buildSupportMetaLookup(
+  store: GameDataStore,
+): ReadonlyMap<string, SupportMetaLookupEntry> {
+  const catalog = getSupportLuaCatalog(store);
+  const byKey = new Map<string, SupportMetaLookupEntry>();
+  for (const gem of catalog.gems) {
+    if (!gem.isSupport) {
+      continue;
+    }
+    const sk = catalog.skillsById.get(gem.grantedEffectId);
+    const gemFamilies = splitAndMergeGemFamilies(gem.gemFamily, sk?.gemFamilies);
+    const family = gem.gemFamily ?? gemFamilies[0];
+    const entry: SupportMetaLookupEntry = {
+      gemId: gem.gemId,
+      skillId: sk?.skillId ?? gem.grantedEffectId,
+      name: gem.name,
+      ...(family !== undefined ? { gemFamily: family } : {}),
+      gemFamilies,
+      isLineage: gem.isLineage || sk?.isLineage === true,
+      ...(sk?.spiritReservation !== undefined ? { spiritReservation: sk.spiritReservation } : {}),
+    };
+    byKey.set(gem.gemId.toLowerCase(), entry);
+    byKey.set(entry.skillId.toLowerCase(), entry);
+    byKey.set(gem.name.trim().toLowerCase(), entry);
+  }
+  return byKey;
 }
 
 export function resolvePartSelector(

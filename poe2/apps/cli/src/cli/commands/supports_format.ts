@@ -9,7 +9,7 @@ import {
 } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
-import { parseIntFlag, parseSubFlags } from "../args.js";
+import { parseIntFlag, parseSubFlags, requireNonBlankFlag } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext } from "../types.js";
 import { parseTrade2RealmFlag } from "./trade/helpers.js";
@@ -158,22 +158,6 @@ function renderSupportsReverseMarkdown(res: SupportsReverseQueryResult): string 
     }
   }
   return lines.join("\n");
-}
-
-function requireNonBlankFlag(raw: string | undefined, flagName: string): string | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      `Option '${flagName}' requires a non-empty value.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  return trimmed;
 }
 
 function splitCommaList(raw: string | undefined): readonly string[] | undefined {

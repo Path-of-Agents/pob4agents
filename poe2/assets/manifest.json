@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 31,
+    "lua": 32,
     "data": 15,
-    "total": 46
+    "total": 47
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -69,8 +69,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22450,
-      "sha256": "0d5c0620bb6b83110f302cfd21e2591557585b78a82d26bf9c804be1cb537da4"
+      "bytes": 22685,
+      "sha256": "41354630a51c863a5a8e3769f54a71421184b0f35b45151d8154665382a93824"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -131,6 +131,11 @@
       "file": "lua/red_text_probe.lua",
       "bytes": 21627,
       "sha256": "fffadcbda38cb7588b50d1163f9db494da7eb9dc034d47dfb0bb2ab135cfba96"
+    },
+    {
+      "file": "lua/support_rank_kernel.lua",
+      "bytes": 14436,
+      "sha256": "1e44e81d47b58f53a888047c1c4cb0539764d09657df4aaec4a532e61882f7a6"
     },
     {
       "file": "lua/trade_kernel.lua",

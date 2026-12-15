@@ -35,6 +35,7 @@ export interface SupportForwardMatchItem {
   readonly tier?: number | undefined;
   readonly isLineage: boolean;
   readonly gemFamily?: string | undefined;
+  readonly gemFamilies: readonly string[];
   readonly spiritReservation?: number | undefined;
   readonly requireSkillTypes: readonly string[];
   readonly excludeSkillTypes: readonly string[];

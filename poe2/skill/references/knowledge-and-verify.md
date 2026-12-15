@@ -106,3 +106,18 @@ pob2 data supports --by "Dialla's Desire" --realm cn --limit 30
 - **子技能过滤**：`--part`/`--only-part`/`--exclude-part` 均接受 1-based 序号、子技能中英文名或 `skillId`；`--only-part` 与 `--all-parts` 互斥，`--lineage` 与 `--no-lineage` 互斥。
 - **需求类型筛选**：`--require-type <SkillType>` 匹配需求表达式提及该类型的辅助；`--only-require <SkillType>` 仅保留需求仅含该类型的专属辅助（排除泛匹配）。
 - **不可获取过滤与 1.0 自退场护栏**：默认隐藏 `hidden`、非血脉 `Tier=0`、`Can no longer be obtained` 及旧版滞后移除辅助；加 `--include-unobtainable` 全量透出并附原因标注。
+
+## 7. `pob2 skills supports` —— 联 Daemon 零残留 CoW 辅助试算排序
+
+基于 `pob2 data supports` 离线候选池（自动带入当前组已插辅助跑两轮 `addSkillTypes` 不动点）叠加 PoE2 `1.0` 唯一性护栏，通过单次 `rank_supports` Lua CoW RPC 实测 DPS / EHP / 精魂 / 蓝耗增量，并在末尾做零漂移自证（`verified: true`）：
+
+```powershell
+pob2 skills supports --rank dps --top 10
+pob2 skills supports --group 1 --only-part 1 --rank dps --top 10
+pob2 skills supports --group 1 --replace 3 --rank ehp --top 10 --max-candidates 40
+pob2 skills supports --lineage --gem-level 20 --gem-quality 20 --red-text-ack <gateKey>
+```
+
+- **红字闸门**：与其他优化命令一致，经 Daemon `runGated` 检查红字闸门（可用 `--red-text-ack <gateKey>` 放行）。
+- **PoE2 `1.0` 唯一性护栏**：同组同 `gemFamily` 辅助自动跳过（`--replace <gemIdx>` 时放行被替换槽位的 family）；全构筑仅限 1 颗的 `isLineage` 血脉辅助与全局精魂保留辅助跨组去重，普通辅助允许跨组复用；精魂不足标 `[Spirit Overflow]`。
+- **零残留自证**：试算完自动恢复 `gemList`、主技能组与派生缓存并回验基线（`verified: true`）；无子命令的 `pob2 skills` 100% 保持原样兼容。

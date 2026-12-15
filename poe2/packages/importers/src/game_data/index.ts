@@ -43,6 +43,10 @@ export {
   getGameDataStore,
   type MissingTranslationEntry,
 } from "./store.js";
+export {
+  buildSupportMetaLookup,
+  type SupportMetaLookupEntry,
+} from "./support_catalog_index.js";
 export type {
   SupportsForwardQueryResult,
   SupportsReverseQueryResult,
