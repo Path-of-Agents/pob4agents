@@ -55,6 +55,21 @@ const BUILT_IN_ACTIONS: ReadonlySet<DaemonRpcAction> = new Set<DaemonRpcAction>(
   "slot_redo",
 ]);
 
+function resolveMaxLiveSlots(
+  override: number | undefined,
+  env: Readonly<NodeJS.ProcessEnv>,
+): number | undefined {
+  if (override !== undefined) {
+    return override;
+  }
+  const raw = env[POB2_ENV_KEYS.MAX_LIVE_SLOTS]?.trim();
+  if (raw === undefined || raw.length === 0 || !/^\d+$/.test(raw)) {
+    return undefined;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+}
+
 export class DaemonManager implements DaemonRpcHost {
   readonly runtimeDir: string;
   readonly engineDir: string;
@@ -111,11 +126,13 @@ export class DaemonManager implements DaemonRpcHost {
     const engineReady =
       options.bridgeClientFactory !== undefined ||
       isValidEngineDir(this.engineDir, { env: this.env, platform: this.platform });
+    const maxLiveSlots = resolveMaxLiveSlots(options.maxLiveSlots, this.env);
 
     if (options.bridgeClientFactory !== undefined) {
       this.bridgePool = new BridgePool({
         clientFactory: options.bridgeClientFactory,
         initialSlots: ["main"],
+        ...(maxLiveSlots !== undefined ? { maxLiveSlots } : {}),
       });
     } else if (engineReady) {
       this.bridgePool = new BridgePool({
@@ -130,6 +147,7 @@ export class DaemonManager implements DaemonRpcHost {
           lang: getActiveLang(this.runtimeDir, this.env).lang,
         },
         initialSlots: ["main"],
+        ...(maxLiveSlots !== undefined ? { maxLiveSlots } : {}),
       });
     } else {
       this.bridgePool = null;

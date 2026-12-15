@@ -123,6 +123,9 @@ async function handleExportRpc(
   let exported: ExportedBuildData | null = null;
   if (pool?.hasSlot(target)) {
     exported = await pool.runOnSlot(target, async (client) => {
+      if (rec.committedCode !== null && !client.hasLoadedBuild && rec.pendingRehydrate !== true) {
+        return null;
+      }
       await host.ensureSlotRehydrated(target, client);
       if (!client.hasLoadedBuild) {
         return null;

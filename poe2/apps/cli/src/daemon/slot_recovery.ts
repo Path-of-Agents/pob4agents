@@ -159,7 +159,10 @@ export async function rehydrateSlotClientIfNeeded(
   rec: DaemonSlotRecord | undefined,
   client: BridgeClient,
 ): Promise<void> {
-  if (rec === undefined || rec.pendingRehydrate !== true || rec.committedCode === null) {
+  if (rec === undefined || rec.committedCode === null) {
+    return;
+  }
+  if (rec.pendingRehydrate !== true && client.hasLoadedBuild) {
     return;
   }
   if (!client.hasLoadedBuild) {
