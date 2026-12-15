@@ -319,7 +319,7 @@ function replaceXmlSection(mainXml: string, refXml: string, tagName: string): st
   return mainXml;
 }
 
-function setTagAttribute(openTag: string, attrName: string, attrValue: string): string {
+export function setTagAttribute(openTag: string, attrName: string, attrValue: string): string {
   const re = new RegExp(`(\\b${attrName}\\s*=\\s*)"[^"]*"`);
   if (re.test(openTag)) {
     return openTag.replace(re, `$1"${attrValue}"`);

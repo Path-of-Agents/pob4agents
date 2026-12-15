@@ -150,14 +150,85 @@ function sortValueKeysDeterministic(value: unknown, depth = 0): unknown {
   return out;
 }
 
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13;
+}
+
+function parsePointDisplayPairs(rawDisplay: unknown): Array<readonly [number, number]> {
+  if (typeof rawDisplay !== "string" || rawDisplay.length === 0) {
+    return [];
+  }
+  const clean = stripPobEscapes(rawDisplay);
+  const out: Array<readonly [number, number]> = [];
+  const len = clean.length;
+  let i = 0;
+  while (i < len) {
+    if (!isAsciiDigit(clean.charCodeAt(i))) {
+      i += 1;
+      continue;
+    }
+    const leftStart = i;
+    while (i < len && isAsciiDigit(clean.charCodeAt(i))) {
+      i += 1;
+    }
+    const leftEnd = i;
+    let j = i;
+    while (j < len && isAsciiSpace(clean.charCodeAt(j))) {
+      j += 1;
+    }
+    if (j >= len || clean.charCodeAt(j) !== 47) {
+      i = j;
+      continue;
+    }
+    j += 1;
+    while (j < len && isAsciiSpace(clean.charCodeAt(j))) {
+      j += 1;
+    }
+    const rightStart = j;
+    while (j < len && isAsciiDigit(clean.charCodeAt(j))) {
+      j += 1;
+    }
+    if (j === rightStart) {
+      i = j;
+      continue;
+    }
+    const u = Number.parseInt(clean.slice(leftStart, leftEnd), 10);
+    const max = Number.parseInt(clean.slice(rightStart, j), 10);
+    if (Number.isFinite(u) && Number.isFinite(max)) {
+      out.push([u, max]);
+    }
+    i = j;
+  }
+  return out;
+}
+
 export function cleanPointsRecord(pts: unknown): Record<string, unknown> {
   if (!isRecord(pts)) {
     return {};
   }
+  const normalized: Record<string, unknown> = { ...pts };
+  // PoB2 0.25+ emits 5 `used / max` pairs when 3 weapon sets are active (e.g. Master at Arms):
+  // `[passives, ws1, ws2, ws3, ascendancy]`. Repair payloads from older 4-pair bridge parsers.
+  const displayPairs = parsePointDisplayPairs(ownValue(pts, "display"));
+  if (displayPairs.length >= 5) {
+    const first = displayPairs[0];
+    const last = displayPairs[displayPairs.length - 1];
+    if (first !== undefined && last !== undefined) {
+      normalized.used = first[0];
+      normalized.usedMax = first[1];
+      normalized.weaponSets = displayPairs.slice(1, -1).map(([used, max]) => ({ max, used }));
+      normalized.ascUsed = last[0];
+      normalized.ascMax = last[1];
+    }
+  }
   const out: Record<string, unknown> = {};
-  const keys = Object.keys(pts).sort(compareAsciiKeys);
+  const keys = Object.keys(normalized).sort(compareAsciiKeys);
   for (const key of keys) {
-    const raw = ownValue(pts, key);
+    const raw = ownValue(normalized, key);
     if (raw === undefined) {
       continue;
     }

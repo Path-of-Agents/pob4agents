@@ -14,23 +14,17 @@ import {
   refreshSlotRedTextGate,
   runWhatIf,
 } from "@pob4agents/analyzer";
-import { GAME_ID, xmlToShareCode } from "@pob4agents/core";
-import { isOfflineEnv, shareBuildToPoe2Db } from "@pob4agents/importers";
 import type { RedTextGateSummary } from "@pob4agents/schema";
-import { z } from "zod";
 import type { CachedBuildRecord } from "../runtime/build_cache.js";
 import {
-  assertNoCookiesOrSecrets,
-  assertNoLocalFilePath,
   assertValidatedPoe2BuildXml,
   formatToolError,
   formatToolSuccess,
   McpGuardError,
   normalizeResponseLimit,
-  redactSecretsForXml,
   sanitizeToolPayload,
 } from "../security.js";
-import { wrapGeminiCompatibleInputSchema } from "./schema_compat.js";
+import { registerExportBuildTool } from "./export_build_tool.js";
 import type { McpToolContext } from "./types.js";
 import {
   type ParsedWhatIfCommand,
@@ -39,32 +33,6 @@ import {
   type WhatIfAction,
   type WhatIfRuntimeArgs,
 } from "./what_if_schema.js";
-
-const EXPORT_BUILD_SCHEMA = wrapGeminiCompatibleInputSchema(
-  z
-    .object({
-      build_id: z.string().min(1).describe("Build ID returned by poe2_import_build."),
-      format: z
-        .enum(["code", "xml"])
-        .optional()
-        .describe(
-          "Export format: 'code' (PoB2 share code, default) or 'xml' (<PathOfBuilding2> XML). Cannot be 'xml' when share='poe2db'.",
-        ),
-      share: z
-        .enum(["poe2db"])
-        .optional()
-        .describe(
-          "Optional share provider: 'poe2db' uploads the redacted PoB2 share code to poe2db.tw and returns compact share URLs instead of the raw code blob.",
-        ),
-      lang: z
-        .enum(["en", "zh-CN", "zh-TW"])
-        .optional()
-        .describe(
-          "Optional PoE2DB page language ('en', 'zh-CN', or 'zh-TW'; defaults to 'en') when share='poe2db'.",
-        ),
-    })
-    .strict(),
-);
 
 interface WhatIfCommitReceipt {
   readonly build_id: string;
@@ -81,22 +49,6 @@ interface WhatIfExecutionResult {
   readonly committed: boolean;
   readonly payload: Record<string, unknown>;
   readonly receipt?: WhatIfCommitReceipt | undefined;
-}
-
-function formatValidatedExportResult(
-  payload: Readonly<Record<string, unknown>>,
-  maxJsonBytes: number,
-): CallToolResult {
-  const text = JSON.stringify(payload);
-  if (Buffer.byteLength(text, "utf8") > maxJsonBytes) {
-    throw new McpGuardError(
-      "POE2-INVALID-ARGS",
-      `Exported build payload exceeds the ${maxJsonBytes} byte response limit.`,
-    );
-  }
-  return {
-    content: [{ type: "text", text }],
-  };
 }
 
 function readStringWarnings(payload: Readonly<Record<string, unknown>>): string[] {
@@ -428,178 +380,6 @@ function registerWhatIfTool(server: McpServer, ctx: McpToolContext): void {
           return formatBoundedCommitResult(result.payload, result.receipt, config.maxResponseBytes);
         }
         return formatToolSuccess(result.payload, config.maxResponseBytes);
-      } catch (err) {
-        return formatToolError(err, config.maxResponseBytes);
-      }
-    },
-  );
-}
-
-/**
- * Export contract: `poe2_export_build` returns the current tenant's own build source with XML-safe
- * credential/cookie redaction only (`[REDACTED]`), intentionally skipping host-path rewriting so
- * `<Notes>` links and verbatim user build metadata stay intact.
- */
-function registerExportBuildTool(server: McpServer, ctx: McpToolContext): void {
-  const { config, cache, enginePool } = ctx.services;
-
-  server.registerTool(
-    "poe2_export_build",
-    {
-      title: "Export PoE2 Build",
-      description:
-        "Export a cached PoE2 build owned by the current user as a PoB2 share code ('code', default), <PathOfBuilding2> XML ('xml'), or a compact PoE2DB online share link (share='poe2db', optional lang='en'|'zh-CN'|'zh-TW'). Never accepts or writes local filesystem paths.",
-      inputSchema: EXPORT_BUILD_SCHEMA,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
-    },
-    async ({ build_id, format, share, lang }) => {
-      try {
-        assertNoCookiesOrSecrets(build_id, "build_id");
-        assertNoLocalFilePath(build_id, "build_id");
-        const exportFormat = format ?? "code";
-        const includeXml = exportFormat === "xml";
-        if (lang !== undefined && share !== "poe2db") {
-          throw new McpGuardError(
-            "POE2-INVALID-ARGS",
-            "Parameter 'lang' is only supported when share='poe2db'.",
-          );
-        }
-        if (share === "poe2db" && includeXml) {
-          throw new McpGuardError(
-            "POE2-INVALID-ARGS",
-            "Cannot combine share='poe2db' with format='xml'; PoE2DB sharing requires format='code'.",
-          );
-        }
-        const effectiveEnv = ctx.services.env ?? process.env;
-        const isOffline = config.offline || isOfflineEnv(effectiveEnv);
-        if (share === "poe2db" && isOffline) {
-          throw new McpGuardError(
-            "POE2-OFFLINE-BLOCKED",
-            "Cannot share build to PoE2DB while offline mode (POB2_OFFLINE) is enabled.",
-          );
-        }
-        const maxExportJsonBytes = Math.max(
-          config.maxResponseBytes,
-          cache.maxBuildXmlBytes * 6 + 4096,
-        );
-
-        type LockedExportSnapshot =
-          | {
-              readonly format: "xml";
-              readonly buildId: string;
-              readonly revision: number;
-              readonly safeXml: string;
-              readonly xmlBytes: number;
-            }
-          | {
-              readonly format: "code";
-              readonly buildId: string;
-              readonly revision: number;
-              readonly safeCode: string;
-              readonly codeBytes: number;
-            };
-
-        const snapshot: LockedExportSnapshot = await cache.withBuildLock(
-          ctx.auth.userId,
-          build_id,
-          async (): Promise<LockedExportSnapshot> => {
-            const cached = cache.get(ctx.auth.userId, build_id);
-            const exported = await enginePool.withLoadedBuild(cached, (worker) =>
-              exportBuildFromWorker(worker, {
-                includeXml,
-                requireWorkerExport: true,
-                sourceHint: "mcp_export",
-              }),
-            );
-
-            if (includeXml) {
-              const safeXml = redactSecretsForXml(exported.xml ?? "");
-              const xmlBytes = assertValidatedPoe2BuildXml(
-                safeXml,
-                cache.maxBuildXmlBytes,
-                "mcp_export",
-              );
-              return {
-                format: "xml",
-                buildId: cached.buildId,
-                revision: cached.revision,
-                safeXml,
-                xmlBytes,
-              };
-            }
-
-            const validatedPair = ensureCodeAndXml(exported.code);
-            const safeDecodedXml = redactSecretsForXml(validatedPair.xml);
-            assertValidatedPoe2BuildXml(safeDecodedXml, cache.maxBuildXmlBytes, "mcp_export");
-            const safeCode =
-              safeDecodedXml === validatedPair.xml
-                ? validatedPair.code
-                : xmlToShareCode(safeDecodedXml);
-            const codeBytes = Buffer.byteLength(safeCode, "utf8");
-            return {
-              format: "code",
-              buildId: cached.buildId,
-              revision: cached.revision,
-              safeCode,
-              codeBytes,
-            };
-          },
-        );
-
-        if (snapshot.format === "xml") {
-          return formatValidatedExportResult(
-            {
-              ok: true,
-              game: GAME_ID,
-              build_id: snapshot.buildId,
-              revision: snapshot.revision,
-              format: "xml",
-              xml: snapshot.safeXml,
-              xmlBytes: snapshot.xmlBytes,
-            },
-            maxExportJsonBytes,
-          );
-        }
-
-        if (share === "poe2db") {
-          const shareResult = await shareBuildToPoe2Db(snapshot.safeCode, {
-            lang,
-            offline: isOffline,
-            env: effectiveEnv,
-            transport: ctx.services.httpTransport,
-            timeoutMs: Math.min(config.requestTimeoutMs, 15_000),
-          });
-          return formatValidatedExportResult(
-            {
-              ok: true,
-              game: GAME_ID,
-              build_id: snapshot.buildId,
-              revision: snapshot.revision,
-              format: "code",
-              share: shareResult,
-              codeBytes: snapshot.codeBytes,
-            },
-            config.maxResponseBytes,
-          );
-        }
-
-        return formatValidatedExportResult(
-          {
-            ok: true,
-            game: GAME_ID,
-            build_id: snapshot.buildId,
-            revision: snapshot.revision,
-            format: "code",
-            code: snapshot.safeCode,
-            codeBytes: snapshot.codeBytes,
-          },
-          maxExportJsonBytes,
-        );
       } catch (err) {
         return formatToolError(err, config.maxResponseBytes);
       }

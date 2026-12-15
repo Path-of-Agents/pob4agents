@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { isRecord, TOKEN_HEADER, xmlToShareCode } from "@pob4agents/core";
+import { isRecord, shareCodeToXml, TOKEN_HEADER, xmlToShareCode } from "@pob4agents/core";
 import { createNodeHttpTransport, type HttpTransport } from "@pob4agents/importers";
 import { CLI_VERSION, writeDaemonState } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema, DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
@@ -312,6 +312,14 @@ describe("pob2 export --share poe2db CLI command", () => {
           env: { ...daemon.env, POB2_OFFLINE: "1" },
           expectedCode: "POE2-OFFLINE-BLOCKED",
         },
+        {
+          argv: ["export", "--drop-weapon-set", "4", "--json"],
+          expectedCode: "POE2-INVALID-ARGS",
+        },
+        {
+          argv: ["export", "--drop-weapon-set", "0", "--json"],
+          expectedCode: "POE2-INVALID-ARGS",
+        },
       ];
 
       for (const tc of invalidCases) {
@@ -332,6 +340,94 @@ describe("pob2 export --share poe2db CLI command", () => {
       );
       assert.equal(poe2dbCalls, 0);
     } finally {
+      await daemon.close();
+    }
+  });
+
+  it("warns on non-empty <WeaponSet3> during --share poe2db and strips WS3 side-effect-free with --drop-weapon-set 3", async () => {
+    const ws3Xml = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      "<PathOfBuilding2>",
+      '  <Build level="93" className="Duelist" ascendClassName="Master at Arms" />',
+      '  <Tree activeSpec="1">',
+      '    <Spec treeVersion="1_0" nodes="10,101,201,301,302,999">',
+      '      <WeaponSet1 nodes="101,999" />',
+      '      <WeaponSet2 nodes="201,999" />',
+      '      <WeaponSet3 nodes="301,302,999" />',
+      "      <Overrides>",
+      '        <AttributeOverride strNodes="301,101" dexNodes="999" intNodes="" />',
+      "      </Overrides>",
+      "    </Spec>",
+      "  </Tree>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    const ws3Code = xmlToShareCode(ws3Xml);
+    const daemon = await startFakeDaemon(ws3Code, ws3Xml);
+    const poe2db = await startLoopbackPoe2Db("MaaWs3_01");
+
+    try {
+      // 1. --share poe2db without --drop-weapon-set emits structured warning & Markdown warning.
+      const warnJson = await captureCli(["export", "--share", "poe2db", "--json"], {
+        runtimeDir: daemon.runtimeDir,
+        env: daemon.env,
+        httpTransport: poe2db.transport,
+      });
+      assert.equal(warnJson.code, 0, warnJson.stderr);
+      const warnObj = parseJsonObj(warnJson.stdout);
+      assert.ok(Array.isArray(warnObj.warnings));
+      assert.equal(warnObj.warnings.length, 1);
+      assert.ok(String(warnObj.warnings[0]).includes("poe2db.tw"));
+      assert.ok(String(warnObj.warnings[0]).includes("--drop-weapon-set 3"));
+
+      const warnMd = await captureCli(["export", "--share", "poe2db", "--lang", "en"], {
+        runtimeDir: daemon.runtimeDir,
+        env: daemon.env,
+        httpTransport: poe2db.transport,
+      });
+      assert.equal(warnMd.code, 0, warnMd.stderr);
+      assert.ok(warnMd.stdout.includes("- [warning]"));
+      assert.ok(warnMd.stdout.includes("<WeaponSet3>"));
+
+      // 2. --share poe2db --drop-weapon-set 3 strips WS3 before upload and suppresses the warning.
+      const cleanJson = await captureCli(
+        ["export", "--share", "poe2db", "--drop-weapon-set", "3", "--json"],
+        {
+          runtimeDir: daemon.runtimeDir,
+          env: daemon.env,
+          httpTransport: poe2db.transport,
+        },
+      );
+      assert.equal(cleanJson.code, 0, cleanJson.stderr);
+      const cleanObj = parseJsonObj(cleanJson.stdout);
+      assert.equal(cleanObj.warnings, undefined);
+      assert.deepEqual(cleanObj.droppedWeaponSet, {
+        weaponSet: 3,
+        changed: true,
+        removedNodeCount: 2,
+        removedNodeIds: [301, 302],
+        removedAttributeOverrideIds: [301],
+        removedSocketNodeIds: [],
+      });
+      const uploadedCode = poe2db.uploadedBodies[poe2db.uploadedBodies.length - 1] ?? "";
+      const uploadedXml = shareCodeToXml(uploadedCode);
+      assert.ok(!uploadedXml.includes("<WeaponSet3"));
+      assert.ok(uploadedXml.includes('strNodes="101"'));
+      assert.ok(!uploadedXml.includes("301"));
+      assert.ok(uploadedXml.includes('nodes="10,101,201,999"'));
+
+      // 3. --drop-weapon-set 3 --xml strips WS3 cleanly without contacting PoE2DB.
+      const beforeUploads = poe2db.uploadedBodies.length;
+      const xmlRes = await captureCli(["export", "--drop-weapon-set", "3", "--xml"], {
+        runtimeDir: daemon.runtimeDir,
+        env: daemon.env,
+        httpTransport: poe2db.transport,
+      });
+      assert.equal(xmlRes.code, 0, xmlRes.stderr);
+      assert.ok(!xmlRes.stdout.includes("<WeaponSet3"));
+      assert.ok(xmlRes.stdout.includes('nodes="10,101,201,999"'));
+      assert.equal(poe2db.uploadedBodies.length, beforeUploads);
+    } finally {
+      await poe2db.close();
       await daemon.close();
     }
   });

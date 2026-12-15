@@ -271,3 +271,10 @@ export {
   normalizeTreeOptimizeMetric,
   resolveNodePowerStatsForMetric,
 } from "./tree/plan_helpers.js";
+export {
+  buildPoe2DbWeaponSet3Warning,
+  inspectBuildXmlWeaponSets,
+  parseWeaponSetIndex,
+  stripWeaponSetFromBuildXml,
+  type WeaponSetIndex,
+} from "./xml_weapon_set.js";

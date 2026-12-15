@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 30,
+    "lua": 31,
     "data": 15,
-    "total": 45
+    "total": 46
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -93,9 +93,14 @@
       "sha256": "02c5ff8f2078f39024c4526915738a6530b2245d3310501c4c703015bbe1f80c"
     },
     {
+      "file": "lua/poe2_points_shield.lua",
+      "bytes": 4735,
+      "sha256": "a1d5320005a6f151516b466e1725f8d31df994f7b9dea5c9ba266a485be06fd4"
+    },
+    {
       "file": "lua/poe2_shields.lua",
-      "bytes": 21259,
-      "sha256": "e615020b7f649d0dd608d43058b466449d09b81a3c9a4ff1b504079658d175ae"
+      "bytes": 21486,
+      "sha256": "0a3fe896d4ff49c947993a6757a5458b0b72abc62e932075ee65c9d1ccbbe2ee"
     },
     {
       "file": "lua/poe2_split_personality_shield.lua",
@@ -154,8 +159,8 @@
     },
     {
       "file": "lua/weapon_set_abi.lua",
-      "bytes": 4617,
-      "sha256": "85949e09c9aedc035034e0570a644a8f92b08d52d8c48c2968f01c5af68fe782"
+      "bytes": 4834,
+      "sha256": "38624fe9ac3b559208cb2a91931012bebe87d71b7f0f63568f218426b9fec51b"
     },
     {
       "file": "lua/win32_ffi.lua",

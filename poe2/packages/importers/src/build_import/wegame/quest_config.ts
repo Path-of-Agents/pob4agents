@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  canCoverQuestDeltas,
   computeAchievableQuestSums,
+  deductQuestDeltas,
   formatRemainderLine,
   isLineAttributableToQuests,
   normalizeQuestStatText,
@@ -26,6 +28,12 @@ export interface QuestStatMatchOptions {
    * in `remainingCustomMods` without poisoning valid quest matches.
    */
   readonly filteredCustomModLines?: readonly string[] | undefined;
+  /**
+   * Boolean quest config keys already confirmed by explicit PoE2 1.0 `QuestFlagRewardPassive*`
+   * hashes. Pre-locked before solving so hybrid `quest_stats` + `hashes` payloads cannot double-match
+   * a second same-stat quest (e.g. Ignagduk +30 Spirit vs Freythorn +30 Spirit).
+   */
+  readonly confirmedBooleanKeys?: ReadonlySet<string> | undefined;
 }
 
 export interface QuestStatMatchResult {
@@ -456,21 +464,45 @@ export function matchQuestRewardsFromStats(
   }
 
   const allowCancellation = pooledFilteredCount > 0;
+  const confirmedKeys = options.confirmedBooleanKeys;
+  const lockedByIdx = new Map<
+    number,
+    { readonly choice: QuestChoice; readonly covered: boolean }
+  >();
+  const solverTargets = new Map(targetTotals);
+  const solverPos = new Map(posBudgetByKey);
+  const solverNeg = new Map(negBudgetByKey);
+  const unlockedRaw: NormalizedQuest[] = [];
+  for (const rq of rawQuests) {
+    if (!rq.isOption && confirmedKeys?.has(rq.configKey) === true) {
+      const posChoice = rq.choices.find((c) => c.matched) ?? {
+        choiceValue: true,
+        matched: true,
+        tokenCount: 0,
+        deltas: new Map<string, number>(),
+      };
+      const covered = canCoverQuestDeltas(posChoice.deltas, solverTargets);
+      if (covered) deductQuestDeltas(posChoice.deltas, solverTargets, solverPos, solverNeg);
+      lockedByIdx.set(rq.originalIdx, { choice: posChoice, covered });
+    } else {
+      unlockedRaw.push(rq);
+    }
+  }
 
   const normalized = pruneSingleOwnerChoices(
-    rawQuests,
-    targetTotals,
-    posBudgetByKey,
-    negBudgetByKey,
+    unlockedRaw,
+    solverTargets,
+    solverPos,
+    solverNeg,
     allowCancellation,
   );
   const chosenByIdx = new Map<number, QuestChoice>();
   for (const comp of partitionQuestComponents(normalized)) {
     for (const [idx, choice] of solveQuestComponent(
       comp,
-      targetTotals,
-      posBudgetByKey,
-      negBudgetByKey,
+      solverTargets,
+      solverPos,
+      solverNeg,
       allowCancellation,
     ).entries()) {
       chosenByIdx.set(idx, choice);
@@ -482,10 +514,9 @@ export function matchQuestRewardsFromStats(
   const matchedKeys = new Set<string>();
   const assignedTotals = new Map<string, number>();
 
-  for (let i = 0; i < normalized.length; i += 1) {
-    const q = normalized[i];
-    if (q === undefined) continue;
-    const sel = chosenByIdx.get(i);
+  for (const q of rawQuests) {
+    const locked = lockedByIdx.get(q.originalIdx);
+    const sel = locked !== undefined ? locked.choice : chosenByIdx.get(q.originalIdx);
     if (!q.isOption) {
       const matched = sel?.matched === true;
       booleanEntries.push([q.configKey, matched]);
@@ -495,7 +526,7 @@ export function matchQuestRewardsFromStats(
       optionEntries.push([q.configKey, val]);
       if (val !== "None") matchedKeys.add(q.configKey);
     }
-    if (sel !== undefined) {
+    if (sel !== undefined && (locked === undefined || locked.covered)) {
       for (const [k, d] of sel.deltas.entries()) {
         assignedTotals.set(k, (assignedTotals.get(k) ?? 0) + d);
       }
@@ -552,42 +583,4 @@ export function matchQuestRewardsFromStats(
   }
 
   return { booleanEntries, optionEntries, matchedKeys, remainingCustomMods };
-}
-
-export interface ResolvedWeGameQuestConfig {
-  readonly questBoolEntries: ReadonlyArray<readonly [string, boolean]>;
-  readonly questOptEntries: ReadonlyArray<readonly [string, string]>;
-  readonly customMods: readonly string[];
-}
-
-export function resolveWeGameQuestConfig(
-  questMods: readonly string[],
-  options: {
-    readonly questRewards?: readonly QuestRewardSpecInput[] | undefined;
-    readonly fallbackBoolKeys: readonly string[];
-    readonly fallbackOptKeys: readonly string[];
-  },
-): ResolvedWeGameQuestConfig {
-  const rewards = options.questRewards;
-  const hasMetadata =
-    rewards?.some(
-      (q) =>
-        q.useConfig !== false &&
-        q.isPermanent !== false &&
-        q.configKey !== null &&
-        q.configKey.trim().length > 0,
-    ) === true;
-  if (hasMetadata && rewards !== undefined) {
-    const matched = matchQuestRewardsFromStats(questMods, rewards);
-    return {
-      questBoolEntries: matched.booleanEntries,
-      questOptEntries: matched.optionEntries,
-      customMods: matched.remainingCustomMods,
-    };
-  }
-  return {
-    questBoolEntries: options.fallbackBoolKeys.map((k): readonly [string, boolean] => [k, false]),
-    questOptEntries: options.fallbackOptKeys.map((k): readonly [string, string] => [k, ""]),
-    customMods: questMods,
-  };
 }

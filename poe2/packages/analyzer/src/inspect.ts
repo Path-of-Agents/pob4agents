@@ -11,7 +11,12 @@ import {
   stripPobColorCodes,
 } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers";
-import { captureDigest, compactDigestSummary, parseNumericOrNull } from "@pob4agents/lua-bridge";
+import {
+  captureDigest,
+  cleanPointsRecord,
+  compactDigestSummary,
+  parseNumericOrNull,
+} from "@pob4agents/lua-bridge";
 import type { BuildInfo, BuildPoints, BuildSetEntry, EngineDiagnostics } from "@pob4agents/schema";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
@@ -29,7 +34,6 @@ import {
   fetchBuildInfoOrEmpty,
   readFiniteNumber,
   readInteger,
-  readOptionalRecord,
   readRecord,
   readRecordArray,
   readStringArray,
@@ -138,36 +142,35 @@ function toCoreStatsRecord(raw: unknown): Record<string, number | string> {
   return out;
 }
 
+function readWeaponSetUsedFromField(rawWs: unknown, index: 1 | 2 | 3): number {
+  if (Array.isArray(rawWs)) {
+    const entry: unknown = rawWs[index - 1];
+    return isRecord(entry) ? readInteger(entry, "used", -1) : -1;
+  }
+  if (isRecord(rawWs)) {
+    return readInteger(rawWs, `set${index}`, readInteger(rawWs, String(index), -1));
+  }
+  return -1;
+}
+
 function parseBuildPoints(rawPts: unknown): BuildSummaryPoints | undefined {
   if (!isRecord(rawPts)) {
     return undefined;
   }
-  const used = readInteger(rawPts, "used", -1);
+  const pts = cleanPointsRecord(rawPts);
+  const used = readInteger(pts, "used", -1);
   if (used < 0) {
     return undefined;
   }
-  const total = readInteger(rawPts, "usedMax", readInteger(rawPts, "total", -1));
-  const ascUsed = readInteger(rawPts, "ascUsed", readInteger(rawPts, "ascendancyUsed", -1));
-  const ascTotal = readInteger(rawPts, "ascMax", readInteger(rawPts, "ascendancyTotal", -1));
-  const ws = readOptionalRecord(rawPts, "weaponSets");
-  const ws1 =
-    readInteger(rawPts, "weaponSet1Used", -1) >= 0
-      ? readInteger(rawPts, "weaponSet1Used", 0)
-      : ws !== undefined
-        ? readInteger(ws, "set1", readInteger(ws, "1", -1))
-        : -1;
-  const ws2 =
-    readInteger(rawPts, "weaponSet2Used", -1) >= 0
-      ? readInteger(rawPts, "weaponSet2Used", 0)
-      : ws !== undefined
-        ? readInteger(ws, "set2", readInteger(ws, "2", -1))
-        : -1;
-  const ws3 =
-    readInteger(rawPts, "weaponSet3Used", -1) >= 0
-      ? readInteger(rawPts, "weaponSet3Used", 0)
-      : ws !== undefined
-        ? readInteger(ws, "set3", readInteger(ws, "3", -1))
-        : -1;
+  const total = readInteger(pts, "usedMax", readInteger(pts, "total", -1));
+  const ascUsed = readInteger(pts, "ascUsed", readInteger(pts, "ascendancyUsed", -1));
+  const ascTotal = readInteger(pts, "ascMax", readInteger(pts, "ascendancyTotal", -1));
+  const ws1Direct = readInteger(pts, "weaponSet1Used", -1);
+  const ws2Direct = readInteger(pts, "weaponSet2Used", -1);
+  const ws3Direct = readInteger(pts, "weaponSet3Used", -1);
+  const ws1 = ws1Direct >= 0 ? ws1Direct : readWeaponSetUsedFromField(pts.weaponSets, 1);
+  const ws2 = ws2Direct >= 0 ? ws2Direct : readWeaponSetUsedFromField(pts.weaponSets, 2);
+  const ws3 = ws3Direct >= 0 ? ws3Direct : readWeaponSetUsedFromField(pts.weaponSets, 3);
 
   return {
     used,

@@ -23,6 +23,7 @@ local TO = load_sibling("poe2_tree_1_0_overlay_shield")
 local WP = load_sibling("poe2_ward_probe")
 local CE = load_sibling("poe2_corpse_explosion_shield")
 local SP = load_sibling("poe2_split_personality_shield")
+local PT = load_sibling("poe2_points_shield")
 local UC = load_sibling("tree_unlock_constraint")
 local M = {}
 
@@ -73,6 +74,7 @@ local time_lost_overlap = TL.create(resolve_tab_class)
 local ward_probe = WP.create(H)
 local corpse_explosion = CE.create(H)
 local split_personality = SP.create(resolve_tab_class, H)
+local points_shield = PT.create(resolve_tab_class)
 
 local function parse_raw_header(raw_text)
 	if type(raw_text) ~= "string" then return "Normal", "", "" end
@@ -445,6 +447,7 @@ function M.ensure_hooks()
 	time_lost_overlap.ensure_hooks()
 	corpse_explosion.ensure_hooks()
 	split_personality.ensure_hooks()
+	points_shield.ensure_hooks()
 	return ok1, ok2
 end
 
@@ -499,6 +502,7 @@ function M.get_diagnostics()
 		keystoneRadiusShield = keystone_radius.get_diagnostics(),
 		timeLostOverlapShield = time_lost_overlap.get_diagnostics(),
 		corpseExplosionShield = corpse_explosion.get_diagnostics(),
+		pointsShield = points_shield.get_diagnostics(),
 		runicWardModel = ward_diag,
 		engineWarnings = warnings,
 	}
@@ -513,6 +517,7 @@ local DIAG_METHODS = {
 function M.attach_diagnostics(method, result)
 	if type(result) ~= "table" then return result end
 	split_personality.attach_diagnostics(method, result)
+	points_shield.attach_diagnostics(method, result)
 	if type(UC) == "table" and type(UC.attach_tree_state_variants) == "function" then
 		UC.attach_tree_state_variants(H, method, result)
 	end

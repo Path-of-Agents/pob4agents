@@ -2,6 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  buildPoe2DbWeaponSet3Warning,
+  inspectBuildXmlWeaponSets,
+  parseWeaponSetIndex,
+  stripWeaponSetFromBuildXml,
+  type WeaponSetIndex,
+} from "@pob4agents/analyzer";
+import {
   AppError,
   EXIT_CODES,
   echoArg,
@@ -12,6 +19,7 @@ import {
   shareCodeToXml,
   validateBuildXml,
   validateUrl,
+  xmlToShareCode,
 } from "@pob4agents/core";
 import {
   type BuildShareProvider,
@@ -263,12 +271,18 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, res, formatLoadMarkdown(res, target, lang));
 }
 
-function formatExportShareMarkdown(share: Poe2DbShareResult): string {
+function formatExportShareMarkdown(
+  share: Poe2DbShareResult,
+  warnings: readonly string[] = [],
+): string {
   const lines: string[] = [`PoE2DB Share Link: ${share.url}`];
   if (share.url !== share.canonicalUrl) {
     lines.push(`Canonical URL: ${share.canonicalUrl}`);
   }
   lines.push(`Raw URL: ${share.rawUrl}`);
+  for (const w of warnings) {
+    lines.push(`- [warning] ${w}`);
+  }
   return lines.join("\n");
 }
 
@@ -277,7 +291,7 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       booleans: ["--xml"],
-      strings: ["--format", "--target", "--slot", "--share", "--lang"],
+      strings: ["--format", "--target", "--slot", "--share", "--lang", "--drop-weapon-set"],
     },
     "export",
   );
@@ -291,6 +305,9 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
+  const rawDropWs = parsed.strings.get("--drop-weapon-set");
+  const dropWeaponSet: WeaponSetIndex | undefined =
+    rawDropWs !== undefined ? parseWeaponSetIndex(rawDropWs, "--drop-weapon-set") : undefined;
   const rawShare = parsed.strings.get("--share");
   let shareProvider: BuildShareProvider | undefined;
   if (rawShare !== undefined) {
@@ -356,9 +373,49 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
 
+  let effectiveCode = readStringOr(res, "code").trim();
+  let effectiveXml = includeXml ? readStringOr(res, "xml") : "";
+  const resolveEffectiveXml = (): string => {
+    if (effectiveXml.length > 0) {
+      return effectiveXml;
+    }
+    if (effectiveCode.length > 0) {
+      effectiveXml = shareCodeToXml(effectiveCode);
+    }
+    return effectiveXml;
+  };
+
+  let outPayload: Record<string, unknown> = { ...res };
+  if (dropWeaponSet !== undefined) {
+    const rawXml = resolveEffectiveXml();
+    if (rawXml.trim().length > 0) {
+      const stripped = stripWeaponSetFromBuildXml(rawXml, dropWeaponSet);
+      if (stripped.changed) {
+        validateBuildXml(stripped.xml, { expectedGame: "poe2", sourceHint: "export" });
+        effectiveXml = stripped.xml;
+        effectiveCode = xmlToShareCode(stripped.xml);
+        outPayload = {
+          ...outPayload,
+          code: effectiveCode,
+          ...(includeXml ? { xml: effectiveXml } : {}),
+        };
+      }
+      outPayload = {
+        ...outPayload,
+        droppedWeaponSet: {
+          weaponSet: stripped.weaponSet,
+          changed: stripped.changed,
+          removedNodeCount: stripped.removedNodeIds.length,
+          removedNodeIds: stripped.removedNodeIds,
+          removedAttributeOverrideIds: stripped.removedAttributeOverrideIds,
+          removedSocketNodeIds: stripped.removedSocketNodeIds,
+        },
+      };
+    }
+  }
+
   if (shareProvider === "poe2db") {
-    const code = readStringOr(res, "code").trim();
-    if (code.length === 0) {
+    if (effectiveCode.length === 0) {
       throw new AppError(
         "POE2-IMPORT-ERROR",
         "ImportError",
@@ -366,18 +423,31 @@ async function handleExportCommand(ctx: CliCommandContext): Promise<number> {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const shareWarnings: string[] = [];
+    const uploadXml = resolveEffectiveXml();
+    if (uploadXml.trim().length > 0) {
+      const wsInfo = inspectBuildXmlWeaponSets(uploadXml);
+      if (wsInfo.hasWeaponSet3) {
+        shareWarnings.push(buildPoe2DbWeaponSet3Warning(wsInfo.totalWs3Count));
+      }
+    }
     const shareLang: Poe2DbPageLang = explicitLang ?? resolveDisplayLang(ctx);
-    const share = await shareBuildToPoe2Db(code, {
+    const share = await shareBuildToPoe2Db(effectiveCode, {
       lang: shareLang,
       env: ctx.env,
       offline: false,
       transport: ctx.options.httpTransport,
     });
-    return emitCommandOutput(ctx, { ...res, share }, formatExportShareMarkdown(share));
+    const sharePayload: Record<string, unknown> = {
+      ...outPayload,
+      share,
+      ...(shareWarnings.length > 0 ? { warnings: shareWarnings } : {}),
+    };
+    return emitCommandOutput(ctx, sharePayload, formatExportShareMarkdown(share, shareWarnings));
   }
 
-  const body = includeXml ? readStringOr(res, "xml") : readStringOr(res, "code");
-  return emitCommandOutput(ctx, res, body);
+  const body = includeXml ? readStringOr(outPayload, "xml") : readStringOr(outPayload, "code");
+  return emitCommandOutput(ctx, outPayload, body);
 }
 
 async function handleNotesCommand(ctx: CliCommandContext): Promise<number> {
@@ -434,7 +504,7 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
     name: "export",
     summary: "Export the active PoE2 build slot as a PoB2 share code, XML, or PoE2DB share link.",
     usage:
-      "[--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--target main|compare]",
+      "[--format code|xml] [--xml] [--share poe2db] [--lang en|zh-CN|zh-TW] [--drop-weapon-set 1|2|3] [--target main|compare]",
     handler: handleExportCommand,
   });
 

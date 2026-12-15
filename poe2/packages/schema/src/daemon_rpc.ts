@@ -158,12 +158,16 @@ export const DAEMON_RPC_PARAMS = {
   }),
   tree_optimize: z.object({
     ...target,
-    mode: z.enum(["plan", "rank-wheels", "prune", "steiner", "weapon-set"]).nullish(),
+    mode: z
+      .enum(["plan", "rank-wheels", "prune", "steiner", "weapon-set", "weapon-set-clear"])
+      .nullish(),
     metric: TreeOptimizeMetricSchema.nullish(),
     limit: z.number().int().min(1).max(100).nullish(),
     maxPoints: z.number().int().min(1).max(50).nullish(),
     maxClusterSize: z.number().int().min(1).max(24).nullish(),
     maxWeaponSetPoints: z.number().int().min(0).max(24).nullish(),
+    weaponSet: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullish(),
+    apply: bool,
     includeUnsafe: bool,
     includeOccupiedSockets: bool,
     protectedNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
