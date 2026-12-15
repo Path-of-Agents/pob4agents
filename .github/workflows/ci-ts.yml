@@ -554,6 +554,7 @@ jobs:
               packages/lua-bridge/dist/test/pob2_025_dual_abi.test.js \
               packages/lua-bridge/dist/test/corpse_explosion_and_main_skill_shield.test.js \
               packages/lua-bridge/dist/test/headless_virtual_screen.test.js \
+              packages/lua-bridge/dist/test/slot_eviction_and_cn_load.test.js \
               packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
               packages/analyzer/dist/test/live_nightguard_audit.test.js \

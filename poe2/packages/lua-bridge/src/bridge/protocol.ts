@@ -10,7 +10,11 @@ import { validatePoe2XmlRoot, validateRpcMethod } from "../guards.js";
 export const DEFAULT_STARTUP_TIMEOUT_MS = 30_000;
 export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
 export const LONG_RPC_TIMEOUT_MS = 35_000;
+export const CHILD_EXIT_WAIT_TIMEOUT_MS = 2_000;
 export const MAX_STDERR_TAIL = 100;
+
+/** Package-internal hook symbol used by BridgePool to evict idle workers before spawning a new one. */
+export const BEFORE_START_HOOK = Symbol("pob2.bridgeClient.beforeStartHook");
 
 export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "node_power",
@@ -257,10 +261,62 @@ export function toBridgeAppError(error: unknown): AppError {
   });
 }
 
+export function makeBridgeUnavailableError(message: string): AppError {
+  return new AppError("POE2-BRIDGE-ERROR", "BridgeError", message, {
+    exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+  });
+}
+
 export function makePipeBridgeError(message: string, cause?: unknown): AppError {
   return new AppError("POE2-BRIDGE-ERROR", "BridgeError", message, {
     exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
     cause,
     details: { pipeError: true },
   });
+}
+
+export interface ChildExitWaiter {
+  waitIfNeeded(): Promise<void>;
+}
+
+/**
+ * Wait (bounded) for a terminated OS child process to exit and release its memory
+ * before a replacement worker spawns. Returns immediately for mock children whose
+ * `kill()` updates `exitCode` synchronously.
+ */
+export function createChildExitWaiter(
+  child: BridgeChildProcess | null,
+  timeoutMs = CHILD_EXIT_WAIT_TIMEOUT_MS,
+): ChildExitWaiter {
+  if (child === null || child.exitCode !== null) {
+    return { waitIfNeeded: () => Promise.resolve() };
+  }
+  let settled = false;
+  let finish: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    const done = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      child.off("exit", done);
+      child.off("close", done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    timer.unref();
+    finish = done;
+    child.once("exit", done);
+    child.once("close", done);
+  });
+  return {
+    waitIfNeeded: () => {
+      if (child.exitCode !== null) {
+        finish();
+        return Promise.resolve();
+      }
+      return promise;
+    },
+  };
 }

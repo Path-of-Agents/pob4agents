@@ -64,6 +64,7 @@ export interface DaemonManagerOptions {
   readonly cpuWorkerInit?: WorkerInitData | undefined;
   readonly cpuPoolOptions?: CpuWorkerPoolOptions | undefined;
   readonly warmMainWorker?: boolean | undefined;
+  readonly maxLiveSlots?: number | undefined;
   readonly fetcher?: HttpFetcher | undefined;
   readonly publicKeys?: readonly string[] | undefined;
 }

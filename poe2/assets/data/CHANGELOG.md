@@ -4,11 +4,27 @@
 
 ### 中文
 
+- 官方 SoulCores 元数据轻映射表：新增可复现管线命令 `sync-soul-cores`（严格以 GGG 官方游戏数据导出 `RePoE2 base_items.min.json` 为上游，并与 PoB2 `v0.26.0` `Data/ModRunes.lua` 1:1 交叉校验含 `Legacy of Mjölner -> Legacy of Mjolner` 变音符归一化），在 `rune_instill_catalog.json.gz` 落地 `soul_core_metadata_to_en`（`318/318` 符文/灵魂核心/雕像满覆），接入 `pnpm data-pipeline` 离线漂移门禁与 `GameDataStore -> d2core` 运行时消费链。
+
+### English
+
+- Official SoulCores metadata SSOT map: added reproducible `sync-soul-cores` pipeline command (sourced strictly from official GGG game-data extraction `RePoE2 base_items.min.json`, cross-validated 1:1 against PoB2 `v0.26.0` `Data/ModRunes.lua` with `Legacy of Mjölner -> Legacy of Mjolner` diacritic canonicalization), persisted `soul_core_metadata_to_en` (`318/318` runes/soul cores/idols) in `rune_instill_catalog.json.gz`, wired offline drift verification into `pnpm data-pipeline`, and connected `GameDataStore` to the `d2core` importer.
+
+## v0.2.10
+<!-- announce -->
+
+### 中文
+
 - 离线 SSOT 吸收 `PobTools-zh v1.8.17` / `data-30` 与 PoB2 `v0.26.0`（非回退合并，新增可复现管线命令 `absorb-zh-pack`）：`poe2_en_bases` 新增 `Prospero's Coin`（`1,856 -> 1,857`），`poe2_craft_l10n` 补齐 `zh_to_base` +125 条繁中底材、`zh_stat_templates` +128 条词缀模板；`wegame_runes_gems` 补齐最后 1 颗缺繁中的宝石 `Cloak of Darkness`（`影蔽防护`，简繁双 1,244/1,244 满覆，同 `isSupport` 汉折叠碰撞仍 35 条零新增，保留 PR #305 对 PoE1 `（辅）` 后缀的治理）；`rune_instill_catalog` 补齐符文繁中 `301 -> 318/318`、符文简中 `305 -> 318/318`、精魂辅助简中 `29 -> 33/33`；`wegame_cn_stat_patch` 补齐 3 条 1.0 繁中暗金并安全跳过冲突项；`han_fold.json` 已覆盖 Unicode 18.0.0 Unihan（2,810 条），无需变更。
 - PoE2 1.0 开服 Day 3 实网刷新：国服官市 `trade2:refresh-cn -- --live --write` 吸收 `static` 647/647 对齐、词缀模板 `3,182 -> 3,441`（+265 新增，含 6 条去重归入 `poe2_craft_l10n`）、底材 +1（`zh_to_base` 3,530）、暗金 +7（`zh_to_unique` `890 -> 897`）、涂灌 `877 -> 956/960`（+79）；`sync-poe2db-l10n` 复核 0 缺口；三服 `trade2_meta` 静态快照刷新至 1.0 Day 3（`intl` 1,101 / `tw` 1,037 / `cn` 1,078 词条，0 断裂语义意图）。
 - `modsview_weights.json.gz` 只读探查：实测 `poe2db.tw` 上 1.0 新增职业底材（`One_Hand_Swords`、`Daggers`、`Traps`）仍为未实测占位权重（`max_DropChance = 1`），严守 R-10 不编造权重，保持既有 `modsview_weights.json.gz` 不变。
 - 微瑕收尾：WeGame 预先中止错误标签对齐为 `GetShare`，并补充 `Decay` 繁中碰撞跳过说明。
-- 官方 SoulCores 元数据轻映射表：新增可复现管线命令 `sync-soul-cores`（严格以 GGG 官方游戏数据导出 `RePoE2 base_items.min.json` 为上游，并与 PoB2 `v0.26.0` `Data/ModRunes.lua` 1:1 交叉校验含 `Legacy of Mjölner -> Legacy of Mjolner` 变音符归一化），在 `rune_instill_catalog.json.gz` 落地 `soul_core_metadata_to_en`（`318/318` 符文/灵魂核心/雕像满覆），接入 `pnpm data-pipeline` 离线漂移门禁与 `GameDataStore -> d2core` 运行时消费链。
+
+- 机制速查卡（`mechanics_facts`）59/59 条全部复核并升到 1.0.0（PoB2 v0.26.0 探针），`poe2/` 公开文档同步对齐 1.0.0 与既有发布基线。
+- `tablet inspect` 的词缀槽位计数与制作池满槽上限对齐（合并混合词缀并强制槽位不变量）；`pob2 data tree` 改为检索完整 1.0 天赋树（Lua 兜底加固、解锁标签与 `-uses` 词干）。
+- 新增 4 张 1.0 机制卡（Necrotic Poison、Decay、Gas Cloud、Max Charges，累计 63/63）；ground 默认 patch 对齐 `1.0.0`，并消除低分噪音误召回（cookbook 查询索引缓存让热查询进入 15ms 内；纯停用词短语不再绕过标题与 cookbook 匹配）。
+- 修复 BridgePool 命名槽位 LuaJIT 进程无界泄漏导致 OOM 的问题：8 GB 虚拟机连续加载 18 个以上构筑会耗尽内存。现在默认只保留 4 个活槽并按 LRU 驱逐（`POB2_MAX_LIVE_SLOTS` 可调）、等待 child 退出，daemon 会自动 rehydrate 被驱逐的槽位，`export` 无需重启即可直接出结果。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
 
 ### English
 
@@ -16,7 +32,12 @@
 - PoE2 1.0 launch Day 3 live refresh: CN Trade2 `trade2:refresh-cn -- --live --write` aligns 647/647 static items, merges `3,182 -> 3,441` stat templates (+265 new, with 6 deduplicated into `poe2_craft_l10n`), +1 base (`zh_to_base` 3,530), +7 uniques (`zh_to_unique` `890 -> 897`), and `877 -> 956/960` (+79) instills; `sync-poe2db-l10n` confirms zero remaining CN/TW gem, rune, or reference card gaps; tri-realm `trade2_meta` fixtures refresh to 1.0 Day 3 (`intl` 1,101 / `tw` 1,037 / `cn` 1,078 stats, zero broken normative intents).
 - Read-only `modsview_weights.json.gz` audit: live `poe2db.tw` ModsView data for new 1.0 item classes (`One_Hand_Swords`, `Daggers`, `Traps`) still carries placeholder `max_DropChance = 1` weights, so `modsview_weights.json.gz` is kept unchanged per R-10.
 - Minor polish: aligned pre-aborted WeGame share-fetch error label to `GetShare` and documented the `Decay` TW collision skip in regression tests.
-- Official SoulCores metadata SSOT map: added reproducible `sync-soul-cores` pipeline command (sourced strictly from official GGG game-data extraction `RePoE2 base_items.min.json`, cross-validated 1:1 against PoB2 `v0.26.0` `Data/ModRunes.lua` with `Legacy of Mjölner -> Legacy of Mjolner` diacritic canonicalization), persisted `soul_core_metadata_to_en` (`318/318` runes/soul cores/idols) in `rune_instill_catalog.json.gz`, wired offline drift verification into `pnpm data-pipeline`, and connected `GameDataStore` to the `d2core` importer.
+
+- All 59/59 `mechanics_facts` cards are verified to 1.0.0 (PoB2 v0.26.0 probes) and the public `poe2/` docs are aligned to 1.0.0 and the existing release baseline.
+- `tablet inspect` affix slot counts now match the craft pool slot cap (hybrid mods merged, slot invariants enforced), and `pob2 data tree` searches the full 1.0 passive tree (hardened Lua fallback, unlock tags and `-uses` stems).
+- Four new 1.0 mechanics cards (Necrotic Poison, Decay, Gas Cloud, Max Charges; 63/63 in total); the ground default patch is aligned to `1.0.0` and low-score noise recall is eliminated (a cached cookbook query index brings warm queries under 15ms, and pure-stopword phrases no longer bypass title and cookbook matching).
+- The BridgePool named-slot LuaJIT process leak that exhausted 8 GB VMs after loading 18+ builds is fixed: at most 4 live slots are kept by default with LRU eviction (`POB2_MAX_LIVE_SLOTS` tunable) and child-exit waiting, the daemon rehydrates evicted slots automatically, and `export` answers without a restart.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
 
 ## v0.2.9
 <!-- announce -->
