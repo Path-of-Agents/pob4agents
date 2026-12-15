@@ -10,6 +10,7 @@ import { isAscii } from "../text.js";
 import {
   GROUND_STOPWORDS,
   hasAsciiWordBoundaryPhrase,
+  isStopwordOnlyPhrase,
   matchAsciiTokenInSet,
   tokenizeGroundText,
 } from "./ground_tokens.js";
@@ -354,7 +355,7 @@ export function queryFactCards(
     [];
 
   const matchesTitlePhrase = (titleLow: string, phrase: string): boolean => {
-    if (phrase.length === 0) {
+    if (phrase.length === 0 || isStopwordOnlyPhrase(phrase)) {
       return false;
     }
     if (isAscii(phrase)) {

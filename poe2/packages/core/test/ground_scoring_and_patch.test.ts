@@ -74,6 +74,14 @@ describe("@pob4agents/core ground default patch alignment and noise rejection", 
       "__proto__ constructor toString",
       "valueOf hasOwnProperty prototype",
       "Completely Unknown Mechanic Widget",
+      "the",
+      "and",
+      "for",
+      "from",
+      "are",
+      "with",
+      "of the",
+      "in the",
     ] as const;
 
     for (const q of noiseQueries) {

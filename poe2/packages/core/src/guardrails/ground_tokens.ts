@@ -36,6 +36,18 @@ export function tokenizeGroundText(text: string): string[] {
     .filter((tok) => tok.length > 0);
 }
 
+/**
+ * Returns true when `phrase` is a single stopword (e.g. "the", "for", "with") or consists
+ * exclusively of stopwords/punctuation (e.g. "of the"), preventing direct-phrase bypasses.
+ */
+export function isStopwordOnlyPhrase(phrase: string): boolean {
+  if (GROUND_STOPWORDS.has(phrase)) {
+    return true;
+  }
+  const tokens = tokenizeGroundText(phrase);
+  return tokens.length === 0 || tokens.every((tok) => GROUND_STOPWORDS.has(tok));
+}
+
 function isAsciiAlnumCode(code: number): boolean {
   return (code >= 48 && code <= 57) || (code >= 97 && code <= 122);
 }

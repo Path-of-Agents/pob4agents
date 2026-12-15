@@ -15,6 +15,7 @@ import { isCookbookPatchStale } from "./cookbook_validation.js";
 import {
   GROUND_STOPWORDS,
   hasAsciiWordBoundaryPhrase,
+  isStopwordOnlyPhrase,
   tokenizeGroundText,
   tokenMatchesAsciiSet,
 } from "./ground_tokens.js";
@@ -316,7 +317,7 @@ function tokenizeQuery(text: string): readonly string[] {
 }
 
 function matchesPhrase(haystack: string, needle: string, queryIsAscii: boolean): boolean {
-  if (needle.length === 0) {
+  if (needle.length === 0 || isStopwordOnlyPhrase(needle)) {
     return false;
   }
   if (queryIsAscii) {
