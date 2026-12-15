@@ -32,6 +32,9 @@ import {
   parseShareUrl,
   validateImportUrlGate,
 } from "./classify.js";
+import type { D2CoreEndpointPoster } from "./d2core/client.js";
+import { resolveD2CoreBuild } from "./d2core/convert.js";
+import { classifyD2CoreUrl, createD2CoreUnsupportedUrlError } from "./d2core/url.js";
 import {
   classifyPassiveTreeUrl,
   createPassiveTreeUrlError,
@@ -88,6 +91,9 @@ export interface ResolveBuildSourceOptions extends UrlGuardOptions {
   readonly wegameApiBaseUrl?: string | undefined;
   readonly poeNinjaBaseUrl?: string | undefined;
   readonly solvedExileBaseUrl?: string | undefined;
+  readonly d2corePoster?: D2CoreEndpointPoster | undefined;
+  readonly d2coreApiBaseUrl?: string | undefined;
+  readonly d2coreSoulCoreMetadataToEn?: ReadonlyMap<string, string> | undefined;
 }
 
 const DEFAULT_FETCH_HEADERS: Readonly<Record<string, string>> = {
@@ -490,6 +496,17 @@ export async function resolvePoe2BuildSource(
       solvedExileBaseUrl: options.solvedExileBaseUrl,
       allowLoopbackForTest: options.allowLoopbackForTest,
       resolveHost: options.resolveHost,
+    });
+  }
+
+  // 1.65 d2core.com PoE2 planner build share pages (zero-auth CloudBase + local PoB2 Data)
+  const d2core = classifyD2CoreUrl(raw);
+  if (d2core !== null) {
+    if (d2core.status === "unsupported") throw createD2CoreUnsupportedUrlError(raw, d2core);
+    return resolveD2CoreBuild(raw, d2core, {
+      ...options,
+      poster: options.d2corePoster,
+      soulCoreMetadataToEn: options.d2coreSoulCoreMetadataToEn,
     });
   }
 

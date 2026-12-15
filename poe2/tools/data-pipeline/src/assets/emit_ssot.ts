@@ -44,6 +44,7 @@ import {
 } from "../trade2/cn_patch_compact.js";
 import { syncAssetsManifestForDataDir } from "./assets_manifest.js";
 import { canonicalizeJson, deterministicGzip, writeGzipAtomic } from "./gzip_io.js";
+import { sortRecordEntries } from "./zh_pack_merge.js";
 
 export { canonicalizeJson, deterministicGzip, writeGzipAtomic };
 
@@ -98,6 +99,7 @@ export interface SsotCompileInput {
   readonly modsviewDoc?: ModsviewWeightsDoc | null;
   readonly trade2StatI18n?: Trade2StatI18nDoc | null;
   readonly trade2CnOverlay?: Trade2CnOverlay | null;
+  readonly soulCoreMetadataToEn?: Readonly<Record<string, string>> | null;
 }
 
 export interface CompiledSsotArtifacts {
@@ -333,6 +335,11 @@ function buildRuneInstillCatalog(
     downgrade_to: sp.downgradeTo,
   }));
 
+  const sortedSoulCoreMap =
+    input.soulCoreMetadataToEn != null && Object.keys(input.soulCoreMetadataToEn).length > 0
+      ? sortRecordEntries(new Map(Object.entries(input.soulCoreMetadataToEn)))
+      : undefined;
+
   return parseWithSchema(
     RuneInstillCatalogDocSchema,
     {
@@ -345,6 +352,7 @@ function buildRuneInstillCatalog(
       instills: instillEntries,
       gold_respec_prices: [...(input.misc?.goldRespecPrices ?? [])],
       spirit_supports: spiritSupportEntries,
+      ...(sortedSoulCoreMap !== undefined ? { soul_core_metadata_to_en: sortedSoulCoreMap } : {}),
     },
     "rune_instill_catalog.json",
   );

@@ -21,6 +21,7 @@ import {
   OFFLINE_BETTER_DIRECTIONS_FALLBACK,
   parseEe2StatsNdjson,
 } from "./assets/ingress_external.js";
+import { loadExistingSoulCoreMetadata } from "./assets/soul_cores_metadata.js";
 import {
   EMPTY_POBTOOLS_ZH_PACK,
   loadPobToolsZhDir,
@@ -335,6 +336,7 @@ export interface RegenerateOptions {
   readonly writeGz?: boolean;
   readonly emitSsot?: boolean;
   readonly bundleBudgetBytes?: number;
+  readonly soulCoreMetadataToEn?: Readonly<Record<string, string>> | null;
 }
 
 export interface RegenerateResult {
@@ -561,6 +563,10 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
     modsviewDoc: modsviewWeights,
     trade2StatI18n,
     trade2CnOverlay,
+    soulCoreMetadataToEn:
+      options.soulCoreMetadataToEn !== undefined
+        ? options.soulCoreMetadataToEn
+        : loadExistingSoulCoreMetadata(options.outDir),
   });
 
   const invariantReport = verifyCrossAssetInvariants(ssotArtifacts, false);

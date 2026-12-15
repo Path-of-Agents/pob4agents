@@ -5,6 +5,9 @@ export {
   extractActiveSpecNodeIds,
   isWeGameShareUrl,
 } from "./classify.js";
+export { resolveD2CoreAppAccessKey } from "./d2core/client.js";
+export { fetchD2CoreNotes } from "./d2core/notes.js";
+export { isD2CoreUrl } from "./d2core/url.js";
 export {
   formatFoxIdolUnsimulatedWarning,
   hasFoxIdolEnablerInRaw,

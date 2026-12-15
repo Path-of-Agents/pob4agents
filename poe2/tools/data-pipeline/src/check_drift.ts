@@ -3,6 +3,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
+import {
+  type VerifySoulCoreCatalogResult,
+  verifySoulCoreMetadataCatalog,
+} from "./assets/soul_cores_metadata.js";
+import { readGzJsonFile } from "./assets/ssot_staging.js";
+import { RuneInstillCatalogDocSchema } from "./common/schemas.js";
+import { parseWithSchema } from "./schemas.js";
 import { compareSnapshots, computeSnapshotFingerprint } from "./trade2/fingerprint.js";
 import { TRADE2_REALMS } from "./types.js";
 
@@ -71,6 +79,25 @@ function parseArgs(argv: readonly string[]): DriftCliArgs {
   return { baselineDir, candidateDir, json, expectDrift, failOnDrift, help };
 }
 
+function checkDefaultSoulCoreMetadata(): VerifySoulCoreCatalogResult | null {
+  let dataDir: string;
+  try {
+    dataDir = resolveDefaultSsotDataDir();
+  } catch {
+    return null;
+  }
+  const catalogPath = path.join(dataDir, "rune_instill_catalog.json.gz");
+  if (!fs.existsSync(catalogPath)) {
+    return null;
+  }
+  const catalog = parseWithSchema(
+    RuneInstillCatalogDocSchema,
+    readGzJsonFile(catalogPath, "rune_instill_catalog.json.gz"),
+    "rune_instill_catalog.json.gz",
+  );
+  return verifySoulCoreMetadataCatalog(catalog);
+}
+
 export function runDriftCli(argv: readonly string[]): number {
   let args: DriftCliArgs;
   try {
@@ -96,8 +123,18 @@ export function runDriftCli(argv: readonly string[]): number {
 
   if (args.candidateDir === null) {
     const fp = computeSnapshotFingerprint(args.baselineDir);
+    const soulCoreCheck = checkDefaultSoulCoreMetadata();
     if (args.json) {
-      console.log(JSON.stringify(fp, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ...fp,
+            ...(soulCoreCheck !== null ? { soulCoreMetadata: soulCoreCheck } : {}),
+          },
+          null,
+          2,
+        ),
+      );
     } else {
       console.log(`TRADE2 SNAPSHOT FINGERPRINT: ${fp.overallSha256}`);
       for (const realm of TRADE2_REALMS) {
@@ -107,6 +144,17 @@ export function runDriftCli(argv: readonly string[]): number {
         );
       }
       console.log(`  brokenIntents: ${fp.brokenIntents.length}`);
+      if (soulCoreCheck !== null) {
+        console.log(
+          `  soulCoreMetadata: ${soulCoreCheck.entryCount}/${soulCoreCheck.runeCount} ok=${soulCoreCheck.ok}`,
+        );
+      }
+    }
+    if (soulCoreCheck !== null && !soulCoreCheck.ok) {
+      for (const v of soulCoreCheck.violations) {
+        console.error(`soulCoreMetadata drift violation: ${v}`);
+      }
+      return 1;
     }
     return fp.brokenIntents.length === 0 ? 0 : 1;
   }

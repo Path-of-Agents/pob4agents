@@ -48,6 +48,7 @@ export function parseRuneInstillJson(raw: unknown): RuneInstillData {
       instills: [],
       goldRespecPrices: [],
       spiritSupports: [],
+      soulCoreMetadataToEn: {},
     };
   }
   const runes: CatalogRuneEntry[] = [];
@@ -137,6 +138,7 @@ export function parseRuneInstillJson(raw: unknown): RuneInstillData {
     instills,
     goldRespecPrices,
     spiritSupports,
+    soulCoreMetadataToEn: parseSafeStringMap(raw.soul_core_metadata_to_en),
   };
 }
 

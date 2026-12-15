@@ -1,5 +1,15 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## Unreleased
+
+### 中文
+
+- 官方 SoulCores 元数据轻映射表：新增可复现管线命令 `sync-soul-cores`（严格以 GGG 官方游戏数据导出 `RePoE2 base_items.min.json` 为上游，并与 PoB2 `v0.26.0` `Data/ModRunes.lua` 1:1 交叉校验含 `Legacy of Mjölner -> Legacy of Mjolner` 变音符归一化），在 `rune_instill_catalog.json.gz` 落地 `soul_core_metadata_to_en`（`318/318` 符文/灵魂核心/雕像满覆），接入 `pnpm data-pipeline` 离线漂移门禁与 `GameDataStore -> d2core` 运行时消费链。
+
+### English
+
+- Official SoulCores metadata SSOT map: added reproducible `sync-soul-cores` pipeline command (sourced strictly from official GGG game-data extraction `RePoE2 base_items.min.json`, cross-validated 1:1 against PoB2 `v0.26.0` `Data/ModRunes.lua` with `Legacy of Mjölner -> Legacy of Mjolner` diacritic canonicalization), persisted `soul_core_metadata_to_en` (`318/318` runes/soul cores/idols) in `rune_instill_catalog.json.gz`, wired offline drift verification into `pnpm data-pipeline`, and connected `GameDataStore` to the `d2core` importer.
+
 ## v0.2.10
 <!-- announce -->
 
