@@ -61,7 +61,7 @@ export interface LineageSupportAudit {
   readonly standardSupportsRepeatedAcrossGroupsAllowed: true;
 }
 
-function stripTrailingSupportSuffix(lowerTrimmed: string): string {
+export function stripTrailingSupportSuffix(lowerTrimmed: string): string {
   if (!lowerTrimmed.endsWith("support")) {
     return lowerTrimmed;
   }

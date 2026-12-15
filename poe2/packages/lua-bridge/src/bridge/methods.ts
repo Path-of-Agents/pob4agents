@@ -68,6 +68,21 @@ export type EngineMethodParams = {
     readonly set2?: boolean;
     readonly set3?: boolean;
   };
+  // Provided by support_rank_kernel.lua; advertised via `caps.supportRankKernel`.
+  rank_supports: {
+    readonly groupIndex: number;
+    readonly replaceGemIndex?: number | undefined;
+    readonly metric: "dps" | "ehp";
+    readonly gemLevel?: number | undefined;
+    readonly gemQuality?: number | undefined;
+    readonly candidates: readonly {
+      readonly name: string;
+      readonly gemId?: string | undefined;
+      readonly grantedEffectId?: string | undefined;
+      readonly level?: number | undefined;
+      readonly quality?: number | undefined;
+    }[];
+  };
   list_config: NoParams;
   set_config_set: { readonly id: number | string };
   set_config: { readonly var: string; readonly value: unknown };

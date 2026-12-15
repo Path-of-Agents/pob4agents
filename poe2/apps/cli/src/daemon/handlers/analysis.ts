@@ -47,6 +47,7 @@ import type { DaemonRpcHost } from "../types.js";
 import { registerAblateHandler } from "./ablate.js";
 import { requireBridgePool } from "./engine.js";
 import { registerItemEvalHandlers } from "./item_eval.js";
+import { registerSkillsSupportsHandler } from "./skills_supports.js";
 import { handleTreeOptimizeRpc } from "./tree_optimize.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
@@ -544,9 +545,12 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
     handleTreeOptimizeRpc(host, params, runAnalyzerOnSlot),
   );
   registerMutationAndItemRpcHandlers(host);
-  // Ablation is a downstream optimisation, so it runs behind the same red-text
-  // gate as `what-if`, `tree prune` and the solvers.
-  registerAblateHandler(host, (rawTarget, ack, run) => {
+  // Downstream optimisations (`ablate`, `skills supports`) share the same red-text gate.
+  const runGated = (
+    rawTarget: string | undefined,
+    ack: string | undefined,
+    run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
+  ): Promise<Record<string, unknown>> => {
     const target = normalizeSlotName(rawTarget);
     const rec = host.requireLoadedSlot(target);
     return runAnalyzerOnSlot(host, target, async (worker) => {
@@ -555,5 +559,10 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
       const out = await runKeepingRev(rec, () => run(worker));
       return appendRedTextGateWarningIfNeeded(rec, gate, ack, { ...out, rev: rec.rev }, gateRev);
     });
+  };
+  registerAblateHandler(host, runGated);
+  registerSkillsSupportsHandler(host, runGated, {
+    engineDir: host.engineDir,
+    assetsDir: host.assetsDir,
   });
 }

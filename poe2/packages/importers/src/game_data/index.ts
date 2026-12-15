@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export { type DataQueryKind, queryGameData } from "./data_query.js";
+export { querySupportsForward, querySupportsReverse } from "./data_query_supports.js";
 export {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
@@ -42,6 +43,14 @@ export {
   getGameDataStore,
   type MissingTranslationEntry,
 } from "./store.js";
+export {
+  buildSupportMetaLookup,
+  type SupportMetaLookupEntry,
+} from "./support_catalog_index.js";
+export type {
+  SupportsForwardQueryResult,
+  SupportsReverseQueryResult,
+} from "./support_query_types.js";
 export {
   auditBaseItemTraps,
   formatTabletOrRelicForRealm,

@@ -10,6 +10,10 @@ import { z } from "zod";
 import { TreeOptimizeMetricSchema } from "./tree_eval.js";
 
 const str = z.string().nullish();
+const nonBlankStr = z
+  .string()
+  .refine((v) => v.trim().length > 0, { message: "Value must be a non-empty string." })
+  .nullish();
 const num = z.number().nullish();
 const posInt = z.number().int().positive().nullish();
 const bool = z.boolean().nullish();
@@ -134,6 +138,29 @@ export const DAEMON_RPC_PARAMS = {
   diff: z.object({ ...target, source: str, xml: str, offline: bool }),
   items: z.object({ ...target, slot: str, include_raw: bool, full: bool }),
   skills: z.object({ ...target, full: bool }),
+  skills_supports: z.object({
+    ...target,
+    group: posInt,
+    part: nonBlankStr,
+    only_part: nonBlankStr,
+    all_parts: bool,
+    exclude_part: nonBlankStr,
+    require_type: nonBlankStr,
+    only_require: nonBlankStr,
+    lineage: bool,
+    no_lineage: bool,
+    tier: z.number().int().min(0).max(10).nullish(),
+    family: nonBlankStr,
+    include_unobtainable: bool,
+    replace: posInt,
+    rank: z.enum(["dps", "ehp"]).nullish(),
+    top: z.number().int().min(1).max(120).nullish(),
+    max_candidates: z.number().int().min(1).max(400).nullish(),
+    gem_level: z.number().int().min(1).max(40).nullish(),
+    gem_quality: z.number().int().min(0).max(50).nullish(),
+    realm: z.enum(["intl", "tw", "cn"]).nullish(),
+    red_text_ack: nonBlankStr,
+  }),
   config: z.object({ ...target, full: bool }),
   config_list: z.object({ ...target, full: bool }),
   tree: TargetOnly,

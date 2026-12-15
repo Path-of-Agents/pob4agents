@@ -335,6 +335,22 @@ export function parseSubFlags(
   return { booleans, strings, multiples, positionals };
 }
 
+export function requireNonBlankFlag(raw: string | undefined, flagName: string): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Option '${flagName}' requires a non-empty value.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return trimmed;
+}
+
 export function parseIntFlag(
   raw: string | undefined,
   flagName: string,

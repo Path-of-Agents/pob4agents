@@ -139,6 +139,17 @@ function lookupPatch10RemovedNote(
 }
 
 /**
+ * Lightweight SSOT lookup for the PoE2 1.0 Patch Notes `Can no longer be obtained` gem overlay.
+ * Shared across `data gem` (`classifyGemObtainability`) and `data supports` (`support_patch10_guard`).
+ */
+export function getPatch10RemovedGemNote(
+  name: string,
+  luaGemName?: string | undefined,
+): string | undefined {
+  return lookupPatch10RemovedNote(name, luaGemName);
+}
+
+/**
  * Pure obtainability classifier combining PoB2 engine metadata (`Data/Gems.lua` + `Data/Skills/*.lua`)
  * with the PoE2 1.0 Patch Notes unobtainable gem overlay.
  */

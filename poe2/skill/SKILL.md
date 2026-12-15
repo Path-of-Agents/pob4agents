@@ -20,7 +20,7 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 2. **两查与版本落差止损**：单概念/`ground` 1.0 缺卡 2 查即停标 `[PoB2未模拟]`；`enginePatch` 低于提问版本 1–2 次无果改用 PN/截图；缺文件 1 次即停。
 3. **CoW `restoreFallback`**：`what-if` 默认 `applied=false` 试算；非空 `restoreFallback` 必原样转述。
 4. **信封与错误码**：JSON 含 `ok`/`game:"poe2"`；`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`（见 §4）；`rc=5` 引擎故障（`status`/`stop`/`bootstrap`）。
-5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan`/`tree prune`/`instill rank`/`rune rank`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
+5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan|prune`/`instill rank`/`rune rank`/`skills supports`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
 6. **天赋铁律**：改天赋前先跑 `pob2 tree plan`；先剪空槽与废枝，不走 `>5` 点裸路拿珠宝槽除非胜过邻近轮盘，`>=10` 点远端只涂油/跳点。
 
 ## 2. PoE2 `1.0` 核心铁律（PoB2 `v0.26.0` 原生 `TreeData/1_0`）
@@ -36,8 +36,8 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/d2core/WeGame
 pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核直读攻略+评论
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
-pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>" | pob2 ground -q "<k1>" -q "<k2>"
-pob2 <items|skills|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]
+pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>"|-q "<k1>" -q "<k2>" | pob2 data supports "<技>"|--by "<辅>"
+pob2 <items|skills [supports]|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]
 pob2 tree <plan|prune|rank-wheels|steiner|weapon-set [clear N --apply]|jewel-radar> [--metric CombinedDPS|TotalEHP|balanced]
 pob2 what-if <equip|tree|skill|config|apply> ... [--apply] # CoW回滚; undo/redo
 pob2 verify <item|tree|gem|config> --expect up|down|flat | pob2 ablate | pob2 knowledge <status|audit|show|remember|promote|forget>

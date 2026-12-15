@@ -16,6 +16,8 @@ export interface EngineCaps {
   readonly treeTopology?: boolean;
   /** `eval_node_paths` exists for zero-residue batch CoW passive path evaluation. */
   readonly evalNodePaths?: boolean;
+  /** `rank_supports` exists for zero-residue batch CoW support-gem evaluation. */
+  readonly supportRankKernel?: boolean;
   /** The deep-audit probe handlers are loaded. */
   readonly deepAuditProbe?: boolean;
   /** `set_locale` can switch the engine's language. */
@@ -33,6 +35,7 @@ const CAP_FLAGS = [
   "clearDerivedCache",
   "treeTopology",
   "evalNodePaths",
+  "supportRankKernel",
   "deepAuditProbe",
   "localeSwitch",
   "tree10Overlay",
