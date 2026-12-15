@@ -170,6 +170,28 @@ export function parseFlavourTextLua(luaText: string): Map<string, string> {
   return out;
 }
 
+function unescapeLuaString(raw: string): string {
+  if (!raw.includes("\\")) return raw;
+  let out = "";
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charAt(i);
+    if (ch === "\\" && i + 1 < raw.length) {
+      const next = raw.charAt(i + 1);
+      if (next === '"') out += '"';
+      else if (next === "'") out += "'";
+      else if (next === "\\") out += "\\";
+      else if (next === "n") out += "\n";
+      else if (next === "r") out += "\r";
+      else if (next === "t") out += "\t";
+      else out += next;
+      i += 1;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 export function parseModTableLua(luaText: string, target: Map<string, readonly string[]>): void {
   MOD_ENTRY_RE.lastIndex = 0;
   let m = MOD_ENTRY_RE.exec(luaText);
@@ -184,7 +206,7 @@ export function parseModTableLua(luaText: string, target: Map<string, readonly s
       let lm = MOD_QUOTED_LINE_RE.exec(head);
       while (lm !== null) {
         if (lm[1] !== undefined) {
-          lines.push(lm[1].replaceAll('\\"', '"').replaceAll("\\n", "\n"));
+          lines.push(unescapeLuaString(lm[1]));
         }
         lm = MOD_QUOTED_LINE_RE.exec(head);
       }

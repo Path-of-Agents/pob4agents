@@ -30,18 +30,11 @@ import {
   truncateCodepointSafe,
 } from "./notes_render.js";
 import { convertD2CoreRichTextToMarkdown } from "./richtext.js";
-import { classifyD2CoreUrl, createD2CoreUnsupportedUrlError } from "./url.js";
-
-export type {
-  D2CoreFormattedComment,
-  D2CoreFormattedReply,
-  D2CoreGuideSection,
-  D2CoreNotesDocument,
-  D2CoreNotesMeta,
-  D2CoreVariantNotes,
-  D2CoreVariantSummaryItem,
-} from "./notes_render.js";
-export { renderD2CoreNotesMarkdown };
+import {
+  classifyD2CoreUrl,
+  createD2CoreUnsupportedUrlError,
+  sanitizeSafeMarkdownHttpUrl,
+} from "./url.js";
 
 const DEFAULT_SECTION_TITLES: Readonly<Record<string, string>> = {
   overview: "构筑总览",
@@ -104,10 +97,10 @@ function collectVideos(plan: D2CorePlanDetail): string[] {
   const seen = new Set<string>();
   const add = (raw: unknown): void => {
     if (typeof raw !== "string") return;
-    const trimmed = raw.trim();
-    if (trimmed.length > 0 && /^https?:\/\//i.test(trimmed) && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      out.push(trimmed);
+    const safeUrl = sanitizeSafeMarkdownHttpUrl(raw);
+    if (safeUrl !== null && !seen.has(safeUrl)) {
+      seen.add(safeUrl);
+      out.push(safeUrl);
     }
   };
   add(plan.video);
@@ -257,7 +250,9 @@ function formatComments(
       likes: c.likeCount,
       ...(createdAt !== undefined ? { createdAt } : {}),
       content: convertD2CoreRichTextToMarkdown(c.content).markdown || c.content.trim(),
-      images: c.picList.filter((u) => /^https?:\/\//i.test(u)),
+      images: c.picList
+        .map((u) => sanitizeSafeMarkdownHttpUrl(u))
+        .filter((u): u is string => u !== null),
       replyCount: Math.max(c.replyCount, replies.length),
       replies,
     });
@@ -346,7 +341,7 @@ export function extractD2CoreNotesDocument(
     if (
       !Number.isInteger(options.variant) ||
       options.variant < 1 ||
-      (plan.variants.length > 0 && options.variant > plan.variants.length)
+      options.variant > Math.max(1, plan.variants.length)
     ) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -365,13 +360,13 @@ export function extractD2CoreNotesDocument(
     if (v === undefined) continue;
     const summary = variantSummaries[i];
     const sections = extractVariantGuideSections(v, titleMap);
-    const vVideo = (readOptionalString(v, "video") ?? "").trim();
-    if (sections.length > 0 || vVideo.length > 0 || options.variant === vIdx) {
+    const vVideo = sanitizeSafeMarkdownHttpUrl(readOptionalString(v, "video") ?? "");
+    if (sections.length > 0 || vVideo !== null || options.variant === vIdx) {
       variantNotes.push({
         index: vIdx,
         name: summary?.name ?? `变体 ${vIdx}`,
         level: summary?.level ?? 1,
-        ...(vVideo.length > 0 ? { video: vVideo } : {}),
+        ...(vVideo !== null ? { video: vVideo } : {}),
         sections,
       });
     }

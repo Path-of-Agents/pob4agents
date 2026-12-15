@@ -108,6 +108,43 @@ function matchItemGrantedSkillRef(
 }
 
 /**
+ * Pre-extract `fromItem: true` skill levels from a variant's `skill` map so item rendering
+ * can emit `Grants Skill: Level <N> <Name>` for PoB2 `CalcSetup.lua`.
+ */
+export function extractD2CoreFromItemSkillLevels(
+  rawSkill: unknown,
+  tables: D2CoreEngineTables,
+): ReadonlyMap<string, number> {
+  const levels = new Map<string, number>();
+  if (!isRecord(rawSkill)) return levels;
+  for (const val of Object.values(rawSkill)) {
+    if (!isRecord(val) || readOptionalBoolean(val, "fromItem") !== true) continue;
+    const rawLevel = readOptionalNumber(val, "level");
+    if (rawLevel === undefined || !Number.isFinite(rawLevel) || Math.trunc(rawLevel) < 1) {
+      continue;
+    }
+    const level = Math.trunc(rawLevel);
+    const key = (readOptionalString(val, "key") ?? readOptionalString(val, "id") ?? "").trim();
+    const name = (readOptionalString(val, "name") ?? "").trim();
+    const register = (k: string): void => {
+      if (k.length > 0 && !levels.has(k)) levels.set(k, level);
+    };
+    register(normalizeGemMetadataKey(key));
+    register(name.toLowerCase());
+    const meta = resolveD2CoreGem(key, name, tables);
+    if (meta !== null) {
+      register(normalizeGemMetadataKey(meta.gemId));
+      register(meta.skillId.trim().toLowerCase());
+      register(meta.name.trim().toLowerCase());
+      if (meta.baseTypeName !== undefined) {
+        register(meta.baseTypeName.trim().toLowerCase());
+      }
+    }
+  }
+  return levels;
+}
+
+/**
  * Convert d2core `variant.skill` (`"<groupIdx>_<slotIdx>"`) + `skillGroupOrder` into PoB2
  * `<Skill>` groups with `weaponSet (0|1|2|3)` and `fromItem: true` item-granted alignment.
  */

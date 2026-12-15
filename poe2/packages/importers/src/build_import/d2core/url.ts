@@ -185,6 +185,46 @@ export function isD2CoreUrl(raw: string): boolean {
   return classifyD2CoreUrl(raw) !== null;
 }
 
+function hasUnsafeMarkdownUrlChar(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i);
+    if (
+      ch <= 0x20 ||
+      ch === 0x7f ||
+      ch === 60 || // <
+      ch === 62 || // >
+      ch === 0x2028 ||
+      ch === 0x2029
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validate and normalize an HTTP(S) URL for safe Markdown embedding (`[text](url)` / `![alt](src)`).
+ * Rejects non-http(s) schemes, control/whitespace/`<`/`>` characters, and percent-encodes `(` / `)`.
+ */
+export function sanitizeSafeMarkdownHttpUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || hasUnsafeMarkdownUrlChar(trimmed)) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  const proto = parsed.protocol.toLowerCase();
+  if ((proto !== "http:" && proto !== "https:") || parsed.hostname.length === 0) {
+    return null;
+  }
+  const normalized = parsed.href.replaceAll("(", "%28").replaceAll(")", "%29");
+  return hasUnsafeMarkdownUrlChar(normalized) ? null : normalized;
+}
+
 export function createD2CoreUnsupportedUrlError(
   rawUrl: string,
   unsupported: UnsupportedD2CoreUrl,

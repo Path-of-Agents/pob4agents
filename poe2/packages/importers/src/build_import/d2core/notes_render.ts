@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { countCodepoints, sliceCodepoints } from "@pob4agents/core";
 import type { D2CoreEntityRef, D2CoreRichTextLink } from "./richtext.js";
+import { sanitizeSafeMarkdownHttpUrl } from "./url.js";
 
 export interface D2CoreGuideSection {
   readonly id: string;
@@ -83,11 +85,10 @@ export const MAX_XML_NOTES_CODEPOINTS = 24_000 as const;
 export const MAX_XML_COMMENTS_IN_NOTES = 12 as const;
 
 export function truncateCodepointSafe(text: string, maxCodepoints: number): string {
-  const chars = [...text];
-  if (chars.length <= maxCodepoints) {
+  if (countCodepoints(text) <= maxCodepoints) {
     return text;
   }
-  return `${chars.slice(0, maxCodepoints).join("")}\n\n[... 已截断，运行 pob2 notes <d2core_url> 查看无损全量附注与评论 ...]`;
+  return `${sliceCodepoints(text, maxCodepoints)}\n\n[... 已截断，运行 pob2 notes <d2core_url> 查看无损全量附注与评论 ...]`;
 }
 
 export function renderD2CoreNotesMarkdown(doc: D2CoreNotesDocument): string {
@@ -122,7 +123,10 @@ export function renderD2CoreNotesMarkdown(doc: D2CoreNotesDocument): string {
   for (const vn of doc.variantNotes) {
     lines.push("", `## 变体 #${vn.index}: ${vn.name} (Lv${vn.level})`);
     if (vn.video !== undefined) {
-      lines.push(`- 视频: ${vn.video}`);
+      const safeVideo = sanitizeSafeMarkdownHttpUrl(vn.video);
+      if (safeVideo !== null) {
+        lines.push(`- 视频: ${safeVideo}`);
+      }
     }
     for (const sec of vn.sections) {
       lines.push("", `### ${sec.title} (${sec.id})`, "", sec.markdown);
@@ -145,7 +149,10 @@ export function renderD2CoreNotesMarkdown(doc: D2CoreNotesDocument): string {
         const metaTail = c.createdAt !== undefined ? ` · ${c.createdAt}` : "";
         lines.push("", `- ${badgePrefix}**${c.author}** (赞 ${c.likes}${metaTail}): ${c.content}`);
         for (const img of c.images) {
-          lines.push(`  - ![评论配图](${img})`);
+          const safeImg = sanitizeSafeMarkdownHttpUrl(img);
+          if (safeImg !== null) {
+            lines.push(`  - ![评论配图](${safeImg})`);
+          }
         }
         for (const r of c.replies) {
           const rBadge = r.isAuthor ? "[作者] " : "";

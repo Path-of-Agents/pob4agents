@@ -72,6 +72,13 @@ const SPECIAL_UNIQUE_FALLBACK_NAMES: Readonly<Record<string, string>> = {
   fouruniquejewel4: "Megalomaniac",
 };
 
+const NUMERIC_RARITY_MAP: Readonly<Record<string, string>> = {
+  "0": "NORMAL",
+  "1": "MAGIC",
+  "2": "RARE",
+  "3": "UNIQUE",
+};
+
 export const FLAG_CORRUPTED = 1;
 export const FLAG_FRACTURED = 512;
 export const FLAG_SYNTHESIZED = 1024;
@@ -209,7 +216,8 @@ function renderSpecialJewelMod(
     }
   }
 
-  // Megalomaniac: Allocates {Notable}
+  // Megalomaniac: Allocates {Notable} (collect all 1..3 notable hashes bound to the same mod)
+  const megaLines: string[] = [];
   for (const key of [
     "unique_jewel_grants_notable_hash_1",
     "unique_jewel_grants_notable_hash_2",
@@ -219,9 +227,12 @@ function renderSpecialJewelMod(
     if (hash !== undefined) {
       const notable = tables.nodeNameByHash.get(Math.trunc(hash));
       if (notable !== undefined) {
-        return { lines: [`Allocates ${notable}`], isEnchant: true };
+        megaLines.push(`Allocates ${notable}`);
       }
     }
+  }
+  if (megaLines.length > 0) {
+    return { lines: megaLines, isEnchant: true };
   }
 
   // From Nothing: single-line PoB2 syntax (avoids multi-line split mismatch)
@@ -335,6 +346,59 @@ function detectJewelRadius(
   return {};
 }
 
+function resolveItemRarity(rawItem: Readonly<Record<string, unknown>>, uniqueId: string): string {
+  if (uniqueId.length > 0) return "UNIQUE";
+  const rawVal = rawItem.rarity;
+  if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
+    return ownValue(NUMERIC_RARITY_MAP, String(Math.trunc(rawVal))) ?? "RARE";
+  }
+  const strVal = (readOptionalString(rawItem, "rarity") ?? "rare").trim().toUpperCase();
+  return strVal === "NORMAL" || strVal === "MAGIC" || strVal === "RARE" || strVal === "UNIQUE"
+    ? strVal
+    : "RARE";
+}
+
+function resolveGrantedSkillLevel(
+  rawItem: Readonly<Record<string, unknown>>,
+  rawGranted: string,
+  gemMeta: D2CoreGemMeta,
+  grantName: string,
+  fromItemSkillLevels?: ReadonlyMap<string, number>,
+): number | null {
+  const directCandidates: Array<number | undefined> = [
+    readOptionalNumber(rawItem, "grantedSkillLevel"),
+    readOptionalNumber(rawItem, "skillLevel"),
+  ];
+  if (isRecord(rawItem.sourceProperties)) {
+    directCandidates.push(
+      readOptionalNumber(rawItem.sourceProperties, "grantedSkillLevel"),
+      readOptionalNumber(rawItem.sourceProperties, "skillLevel"),
+    );
+  }
+  for (const cand of directCandidates) {
+    if (cand !== undefined && Number.isFinite(cand) && Math.trunc(cand) >= 1) {
+      return Math.trunc(cand);
+    }
+  }
+  if (fromItemSkillLevels !== undefined && fromItemSkillLevels.size > 0) {
+    const keys = [
+      normalizeGemMetadataKey(rawGranted),
+      normalizeGemMetadataKey(gemMeta.gemId),
+      gemMeta.skillId.trim().toLowerCase(),
+      gemMeta.name.trim().toLowerCase(),
+      grantName.trim().toLowerCase(),
+    ];
+    for (const k of keys) {
+      if (k.length === 0) continue;
+      const lvl = fromItemSkillLevels.get(k);
+      if (lvl !== undefined && Number.isFinite(lvl) && Math.trunc(lvl) >= 1) {
+        return Math.trunc(lvl);
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Render a d2core `schemaVersion: 1` item or jewel object into native PoB2 `<Item>` body text.
  */
@@ -342,22 +406,14 @@ export function renderD2CoreItem(
   rawItem: Readonly<Record<string, unknown>>,
   tables: D2CoreEngineTables,
   warnings: Set<string>,
+  fromItemSkillLevels?: ReadonlyMap<string, number>,
 ): RenderedD2CoreItem | null {
   const rawBase = (readOptionalString(rawItem, "base") ?? "").trim();
   if (rawBase.length === 0) return null;
 
   const baseName = resolveBaseName(rawBase, tables, warnings);
-  const rawRarity = (readOptionalString(rawItem, "rarity") ?? "rare").trim().toUpperCase();
   const uniqueId = (readOptionalString(rawItem, "unique") ?? "").trim();
-  const rarity =
-    uniqueId.length > 0
-      ? "UNIQUE"
-      : rawRarity === "NORMAL" ||
-          rawRarity === "MAGIC" ||
-          rawRarity === "RARE" ||
-          rawRarity === "UNIQUE"
-        ? rawRarity
-        : "RARE";
+  const rarity = resolveItemRarity(rawItem, uniqueId);
 
   const lines: string[] = [`Rarity: ${rarity}`];
   let title = "";
@@ -436,14 +492,23 @@ export function renderD2CoreItem(
     const gemMeta = resolveGemMeta(rawGranted, tables);
     if (gemMeta !== null) {
       const grantName = gemMeta.baseTypeName?.trim() || gemMeta.name;
-      implicitLines.push(`Grants Skill: ${grantName}`);
+      const level = resolveGrantedSkillLevel(
+        rawItem,
+        rawGranted,
+        gemMeta,
+        grantName,
+        fromItemSkillLevels,
+      );
+      implicitLines.push(
+        level !== null ? `Grants Skill: Level ${level} ${grantName}` : `Grants Skill: ${grantName}`,
+      );
       grantedSkill = {
         itemName: displayName,
         gemId: gemMeta.gemId,
         skillId: gemMeta.skillId,
         name: gemMeta.name,
         grantName,
-        level: null,
+        level,
       };
     } else {
       warnings.add(`Unresolved item grantedSkill skipped: ${rawGranted}`);

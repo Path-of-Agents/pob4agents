@@ -177,7 +177,11 @@ function isAuthErrorCode(code: string, message: string): boolean {
 /**
  * Unwrap a CloudBase `functions.invokeFunction` HTTP JSON response body strictly via `unknown`.
  */
-export function unwrapD2CoreCloudResponse(rawEnvelope: unknown, functionName: string): unknown {
+export function unwrapD2CoreCloudResponse(
+  rawEnvelope: unknown,
+  functionName: string,
+  secretsToRedact: readonly string[] = [],
+): unknown {
   if (!isRecord(rawEnvelope)) {
     throw new AppError(
       "POE2-IMPORT-ERROR",
@@ -189,13 +193,15 @@ export function unwrapD2CoreCloudResponse(rawEnvelope: unknown, functionName: st
   const outerCode = readOptionalString(rawEnvelope, "code") ?? "";
   const outerMsg = readOptionalString(rawEnvelope, "message") ?? "";
   if (outerCode.length > 0 && outerCode !== "0" && outerCode !== "SUCCESS") {
+    const safeCode = redactSecrets(echoArg(outerCode), secretsToRedact);
+    const safeMsg = redactSecrets(echoArg(outerMsg || "unknown error"), secretsToRedact);
     if (isAuthErrorCode(outerCode, outerMsg)) {
-      throw createAuthRotationError(`${outerCode}: ${outerMsg}`);
+      throw createAuthRotationError(`${safeCode}: ${safeMsg}`);
     }
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",
-      `d2core CloudBase '${functionName}' returned error ${echoArg(outerCode)}: ${echoArg(outerMsg || "unknown error")}.`,
+      `d2core CloudBase '${functionName}' returned error ${safeCode}: ${safeMsg}.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -265,25 +271,40 @@ export async function invokeD2CoreCloudFunction(
     request_data: JSON.stringify({ ...requestData, token: "" }),
   });
 
-  const resp = await client.request({
-    method: "POST",
-    url: endpointUrl,
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "X-TCB-App-Source": buildD2CoreAuthHeader(appAccessKey),
-    },
-    body: payloadBody,
-    timeoutMs,
-    maxBytes: MAX_D2CORE_RESPONSE_BYTES,
-    ...(pinnedAddrs.length > 0 ? { lookup: createPinnedLookup(pinnedAddrs) } : {}),
-  });
+  const secretList = [appAccessKey];
+  let resp: Awaited<ReturnType<NetHttpClient["request"]>>;
+  try {
+    resp = await client.request({
+      method: "POST",
+      url: endpointUrl,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-TCB-App-Source": buildD2CoreAuthHeader(appAccessKey),
+      },
+      body: payloadBody,
+      timeoutMs,
+      maxBytes: MAX_D2CORE_RESPONSE_BYTES,
+      ...(pinnedAddrs.length > 0 ? { lookup: createPinnedLookup(pinnedAddrs) } : {}),
+    });
+  } catch (err) {
+    if (err instanceof AppError) {
+      const cleanMsg = redactSecrets(err.message, secretList);
+      if (cleanMsg !== err.message) {
+        throw new AppError(err.code, err.category, cleanMsg, {
+          exitCode: err.exitCode,
+          ...(err.hint !== undefined ? { hint: redactSecrets(err.hint, secretList) } : {}),
+        });
+      }
+    }
+    throw err;
+  }
 
   if (resp.status >= 300 && resp.status < 400) {
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",
-      `Refusing unexpected HTTP ${resp.status} redirect from d2core CloudBase endpoint '${echoUrl(redactSecrets(endpointUrl))}'.`,
+      `Refusing unexpected HTTP ${resp.status} redirect from d2core CloudBase endpoint '${echoUrl(redactSecrets(endpointUrl, secretList))}'.`,
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -311,7 +332,7 @@ export async function invokeD2CoreCloudFunction(
     );
   }
 
-  return unwrapD2CoreCloudResponse(parsedOuter, functionName);
+  return unwrapD2CoreCloudResponse(parsedOuter, functionName, secretList);
 }
 
 /**
@@ -479,11 +500,16 @@ export async function fetchD2CoreComments(
     readonly pageSize?: number | undefined;
   } = {},
 ): Promise<D2CoreCommentsResult> {
-  const maxPages = Math.min(MAX_COMMENT_PAGES, Math.max(1, Math.trunc(options.commentPages ?? 1)));
-  const pageSize = Math.min(
-    50,
-    Math.max(1, Math.trunc(options.pageSize ?? DEFAULT_COMMENT_PAGE_SIZE)),
-  );
+  const rawPages = options.commentPages;
+  const maxPages =
+    typeof rawPages === "number" && Number.isFinite(rawPages)
+      ? Math.min(MAX_COMMENT_PAGES, Math.max(1, Math.trunc(rawPages)))
+      : 1;
+  const rawPageSize = options.pageSize;
+  const pageSize =
+    typeof rawPageSize === "number" && Number.isFinite(rawPageSize)
+      ? Math.min(50, Math.max(1, Math.trunc(rawPageSize)))
+      : DEFAULT_COMMENT_PAGE_SIZE;
   const allComments: D2CoreComment[] = [];
   const seenIds = new Set<string>();
   let total = 0;

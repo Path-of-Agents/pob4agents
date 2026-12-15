@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg, GAME_ID, isTruthyEnv } from "@pob4agents/core";
-import { createNetHttpClient, fetchD2CoreNotes, isD2CoreUrl } from "@pob4agents/importers";
+import {
+  createNetHttpClient,
+  fetchD2CoreNotes,
+  isD2CoreUrl,
+  resolveD2CoreAppAccessKey,
+} from "@pob4agents/importers";
 import { resolveProxy } from "@pob4agents/updater";
 import { type ParsedSubFlags, parseIntFlag } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
@@ -43,6 +48,7 @@ export async function handleD2CoreNotesCommand(
     proxy: effectiveProxy ?? undefined,
     offline: isOffline ? true : undefined,
     transport: ctx.options.httpTransport,
+    extraSecretsToRedact: [resolveD2CoreAppAccessKey(ctx.env)],
   });
 
   const res = await fetchD2CoreNotes(rawUrl, {

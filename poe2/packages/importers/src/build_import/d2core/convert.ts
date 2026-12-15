@@ -24,7 +24,11 @@ import { type D2CoreEngineTables, loadD2CoreEngineTables } from "./engine_tables
 import { D2CORE_SLOT_MAP, type D2CoreItemGrantedSkill, renderD2CoreItem } from "./items.js";
 import { formatD2CoreNotesForPob2Xml } from "./notes.js";
 import { type ParsedD2CorePassives, parseD2CorePassives } from "./passives.js";
-import { buildD2CoreSkillGroups, type D2CoreRenderedSkillGroup } from "./skills.js";
+import {
+  buildD2CoreSkillGroups,
+  type D2CoreRenderedSkillGroup,
+  extractD2CoreFromItemSkillLevels,
+} from "./skills.js";
 import type { ParsedD2CoreUrl } from "./url.js";
 
 const STORY_REWARD_OPTIONS: Readonly<
@@ -203,6 +207,8 @@ function buildVariantGearAndJewels(
   nextItemIdBox: { value: number },
   warnings: Set<string>,
   season: string,
+  planHasModernGear: boolean,
+  fromItemSkillLevels: ReadonlyMap<string, number>,
 ): {
   readonly slotBindings: Array<readonly [string, number]>;
   readonly jewelSockets: Array<readonly [number, number]>;
@@ -234,7 +240,7 @@ function buildVariantGearAndJewels(
         }
         const rawItem = ownValue(itemsMap, rawItemId);
         if (!isRecord(rawItem)) continue;
-        const rendered = renderD2CoreItem(rawItem, tables, warnings);
+        const rendered = renderD2CoreItem(rawItem, tables, warnings, fromItemSkillLevels);
         if (rendered === null) continue;
         const itemId = nextItemIdBox.value;
         nextItemIdBox.value += 1;
@@ -248,12 +254,12 @@ function buildVariantGearAndJewels(
           });
         }
       }
-    } else if (schemaVer === 0) {
+    } else if (schemaVer === 0 && !planHasModernGear) {
       warnings.add(
         `Legacy d2core season '${season || "unknown"}' has no schemaVersion=1 gear; imported passives, skills, and notes only.`,
       );
     }
-  } else {
+  } else if (!planHasModernGear) {
     warnings.add(
       `Legacy d2core season '${season || "unknown"}' has empty gear; imported passives, skills, and notes only.`,
     );
@@ -396,6 +402,9 @@ export function convertD2CorePlanToPob2Xml(
           },
         ];
 
+  const planHasModernGear =
+    (isRecord(plan.rawGear) && readNumberOr(plan.rawGear, "schemaVersion", 0) >= 1) ||
+    rawVariants.some((rv) => isRecord(rv.gear) && readNumberOr(rv.gear, "schemaVersion", 0) >= 1);
   const allItems: Array<readonly [number, string]> = [];
   const nextItemIdBox = { value: 1 };
   const builtVariants: BuiltVariantData[] = [];
@@ -426,6 +435,8 @@ export function convertD2CorePlanToPob2Xml(
         `Unknown d2core class/ascendancy in variant '${name}'; defaulted to ${spec.className}.`,
       );
     }
+    const rawSkill = rawVar.skill ?? (i === 0 ? plan.rawSkill : undefined);
+    const fromItemSkillLevels = extractD2CoreFromItemSkillLevels(rawSkill, tables);
     const rawGear = rawVar.gear ?? (i === 0 ? plan.rawGear : undefined);
     const gear = buildVariantGearAndJewels(
       rawGear,
@@ -435,8 +446,9 @@ export function convertD2CorePlanToPob2Xml(
       nextItemIdBox,
       warnings,
       plan.season,
+      planHasModernGear,
+      fromItemSkillLevels,
     );
-    const rawSkill = rawVar.skill ?? (i === 0 ? plan.rawSkill : undefined);
     const skillGroups = buildD2CoreSkillGroups(
       rawSkill,
       rawVar.skillGroupOrder,

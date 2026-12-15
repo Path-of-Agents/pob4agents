@@ -31,7 +31,10 @@ import {
   replayD2CorePassiveHistory,
   resolveD2CoreClassSpec,
 } from "../src/build_import/d2core/passives.js";
-import { parseStatDescriptionsLua } from "../src/build_import/d2core/stat_describer.js";
+import {
+  describeD2CoreStats,
+  parseStatDescriptionsLua,
+} from "../src/build_import/d2core/stat_describer.js";
 import { resolvePoe2BuildSource } from "../src/build_import/resolver.js";
 import { GameDataStore } from "../src/game_data/store.js";
 
@@ -678,5 +681,175 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
       ),
       "Courtesan Mannan's Rune of Cruelty",
     );
+  });
+
+  it("renders multi-notable Megalomaniac, {0:+%}/{0:+} & negative stats, numeric rarities, Grants Skill level, and stub variants", () => {
+    const tables = buildFixtureTables();
+
+    // 1. Megalomaniac single mod binding 3 notable hashes must emit ALL 3 Allocates lines
+    const megaTables: D2CoreEngineTables = {
+      ...tables,
+      nodeNameByHash: new Map([
+        [1001, "Pure Power"],
+        [1002, "Lightning Rod"],
+        [1003, "Wild Storm"],
+      ]),
+    };
+    const megaWarn = new Set<string>();
+    const mega = renderD2CoreItem(
+      {
+        base: "Metadata/Items/Jewels/JewelDiamond",
+        unique: "FourUniqueJewel4",
+        mods: [
+          {
+            group: "unique",
+            id: "UniqueJewelMegalomaniac",
+            values: {
+              unique_jewel_grants_notable_hash_1: 1001,
+              unique_jewel_grants_notable_hash_2: 1002,
+              unique_jewel_grants_notable_hash_3: 1003,
+            },
+          },
+        ],
+      },
+      megaTables,
+      megaWarn,
+    );
+    assert.ok(mega !== null);
+    assert.ok(mega.text.includes("{enchant}Allocates Pure Power"));
+    assert.ok(mega.text.includes("{enchant}Allocates Lightning Rod"));
+    assert.ok(mega.text.includes("{enchant}Allocates Wild Storm"));
+
+    // 2. {0:+%} / {0:+} placeholder rendering & multi-entry negative stat matching (real PoB2 Lua layout)
+    const sdIndex = parseStatDescriptionsLua(`return {
+\t[1]={
+\t\t[1]={
+\t\t\t[1]={ limit={ [1]={ [1]=1, [2]="#" } }, text="Deals {0:+} Chaos damage per second" }
+\t\t},
+\t\tstats={ [1]="decay_chaos_dps" }
+\t},
+\t[2]={
+\t\t[1]={
+\t\t\t[1]={ limit={ [1]={ [1]="#", [2]="#" } }, text="You take {0:+%}% of damage from Blocked Hits" }
+\t\t},
+\t\tstats={ [1]="blocked_hit_damage_taken_%" }
+\t},
+\t[3]={
+\t\t[1]={
+\t\t\t[1]={ limit={ [1]={ [1]=1, [2]="#" } }, text="{0}% chance to Blind Enemies on Hit" }
+\t\t},
+\t\tstats={ [1]="global_chance_to_blind_on_hit_%" }
+\t},
+\t[4]={
+\t\t[1]={
+\t\t\t[1]={ [1]={ k="negate", v=1 }, limit={ [1]={ [1]="#", [2]=-1 } }, text="{0}% reduced chance to Blind Enemies on Hit" }
+\t\t},
+\t\tstats={ [1]="global_chance_to_blind_on_hit_%" }
+\t},
+}`);
+    const described = describeD2CoreStats(
+      new Map([
+        ["decay_chaos_dps", 250],
+        ["blocked_hit_damage_taken_%", -15],
+        ["global_chance_to_blind_on_hit_%", -20],
+      ]),
+      sdIndex,
+    );
+    assert.ok(described.includes("Deals +250 Chaos damage per second"));
+    assert.ok(described.includes("You take -15% of damage from Blocked Hits"));
+    assert.ok(described.includes("20% reduced chance to Blind Enemies on Hit"));
+
+    // 3. Numeric rarities 0/1/2/3 -> NORMAL/MAGIC/RARE/UNIQUE
+    for (const [num, expected] of [
+      [0, "Rarity: NORMAL"],
+      [1, "Rarity: MAGIC"],
+      [2, "Rarity: RARE"],
+      [3, "Rarity: UNIQUE"],
+    ] as const) {
+      const rendered = renderD2CoreItem(
+        {
+          rarity: num,
+          name: "Sample Item",
+          base: "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow16",
+        },
+        tables,
+        new Set<string>(),
+      );
+      assert.ok(rendered?.text.startsWith(expected), `Failed for rarity=${num}`);
+    }
+
+    // 4. Grants Skill: Level N propagated from variant.skill fromItem:true + stub variant warning suppression
+    const multiPlan = parseD2CorePlanDetailPayload(
+      {
+        data: {
+          _id: "GRANT_LVL",
+          game: "poe2",
+          season: "poe2-conquerors",
+          title: "Sceptre Level Check",
+          char: "Witch",
+          ascendancy: "Infernalist",
+          variants: [
+            {
+              name: "Empty Stub",
+              level: 10,
+              passives: JSON.stringify({
+                passive_tree: {
+                  charClass: "IntFour",
+                  ascendancy: "Witch1",
+                  variants: [{ history: [10] }],
+                },
+              }),
+              skill: {},
+              gear: {},
+            },
+            {
+              name: "Endgame",
+              level: 90,
+              passives: JSON.stringify({
+                passive_tree: {
+                  charClass: "IntFour",
+                  ascendancy: "Witch1",
+                  variants: [{ history: [10, 20] }],
+                },
+              }),
+              skill: {
+                "0_0": {
+                  key: "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+                  level: 19,
+                  quality: 0,
+                  weaponSet: 0,
+                  fromItem: true,
+                },
+              },
+              gear: {
+                schemaVersion: 1,
+                active: 0,
+                sets: [{ slots: { Offhand: "s1" } }],
+                items: {
+                  s1: {
+                    rarity: 2,
+                    name: "Rattling Rod",
+                    base: "Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre1",
+                    grantedSkill: "Metadata/Items/Gems/SkillGemSkeletalWarriorWeaponSkill",
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+      "GRANT_LVL",
+    );
+    const converted = convertD2CorePlanToPob2Xml(multiPlan, { tables });
+    assert.ok(converted.xml.includes("Grants Skill: Level 19 Skeletal Warrior Minion"));
+    assert.ok(!converted.warnings.some((w) => w.includes("Legacy d2core season")));
+
+    // 5. Single-pass Lua string unescape preserves escaped backslashes before 'n'
+    const modMap = new Map<string, readonly string[]>();
+    parseModTableLua(
+      'return {\n\t["EscMod"] = { type = "Prefix", "Line\\\\nLiteral \\"Quoted\\"", statOrder = { 1 }, },\n}',
+      modMap,
+    );
+    assert.deepEqual(modMap.get("EscMod"), ['Line\\nLiteral "Quoted"']);
   });
 });

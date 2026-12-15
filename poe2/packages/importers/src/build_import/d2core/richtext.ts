@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue } from "@pob4agents/core";
+import { ownValue, trimTrailingChars } from "@pob4agents/core";
+import { sanitizeSafeMarkdownHttpUrl } from "./url.js";
 
 export interface D2CoreEntityRef {
   readonly label: string;
@@ -33,7 +34,6 @@ const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
   copy: "©",
 };
 
-const SAFE_HTTP_URL_RE = /^https?:\/\//i;
 const INLINE_DATA_IMAGE_RE = /^data:image\//i;
 const MAX_ENTITY_BODY_LEN = 16;
 
@@ -81,8 +81,19 @@ export function decodeHtmlEntitiesLinear(text: string): string {
       out += text.slice(cursor);
       break;
     }
-    const semi = text.indexOf(";", amp + 1);
-    if (semi === -1 || semi - amp > MAX_ENTITY_BODY_LEN + 2) {
+    const maxScan = Math.min(text.length, amp + MAX_ENTITY_BODY_LEN + 2);
+    let semi = -1;
+    for (let j = amp + 1; j < maxScan; j += 1) {
+      const ch = text.charCodeAt(j);
+      if (ch === 59) {
+        semi = j;
+        break;
+      }
+      if (ch === 38) {
+        break;
+      }
+    }
+    if (semi === -1) {
       out += text.slice(cursor, amp + 1);
       cursor = amp + 1;
       continue;
@@ -289,7 +300,7 @@ function normalizeMarkdownWhitespace(raw: string): string {
   const out: string[] = [];
   let consecutiveBlank = 0;
   for (const line of lines) {
-    const cleaned = line.replace(/[ \t]+$/g, "");
+    const cleaned = trimTrailingChars(line, " \t");
     if (cleaned.trim().length === 0) {
       if (out.length > 0 && consecutiveBlank < 1) {
         out.push("");
@@ -353,6 +364,20 @@ function emitRichNewline(st: RichTextState, double = false): void {
     st.codeParts.push("\n");
     return;
   }
+  if (st.activeLink !== null) {
+    const last = st.activeLink.parts[st.activeLink.parts.length - 1];
+    if (st.activeLink.parts.length > 0 && last !== undefined && !last.endsWith(" ")) {
+      st.activeLink.parts.push(" ");
+    }
+    return;
+  }
+  if (st.activeMention !== null) {
+    const last = st.activeMention.parts[st.activeMention.parts.length - 1];
+    if (st.activeMention.parts.length > 0 && last !== undefined && !last.endsWith(" ")) {
+      st.activeMention.parts.push(" ");
+    }
+    return;
+  }
   const prefix = st.blockquoteDepth > 0 ? "> " : "";
   st.out.push(double ? `\n\n${prefix}` : `\n${prefix}`);
 }
@@ -391,8 +416,7 @@ function handleRichTextTag(st: RichTextState, tag: ParsedHtmlTag): void {
           st.inPre || rawCode.includes("\n")
             ? `\n\`\`\`\n${rawCode}\n\`\`\`\n`
             : formatInlineCodeVerbatim(rawCode);
-        if (st.activeLink !== null) st.activeLink.parts.push(formatted);
-        else st.out.push(formatted);
+        emitRichText(st, formatted);
       }
     }
     return;
@@ -433,17 +457,18 @@ function handleRichTextTag(st: RichTextState, tag: ParsedHtmlTag): void {
     } else if (tag.isClosing && st.activeLink !== null) {
       const finished = st.activeLink;
       st.activeLink = null;
-      const linkText = finished.parts.join("").trim();
-      if (SAFE_HTTP_URL_RE.test(finished.href)) {
-        const displayText = linkText.length > 0 ? linkText : finished.href;
-        if (!st.seenLinks.has(finished.href)) {
-          st.seenLinks.add(finished.href);
-          st.links.push({ text: displayText, url: finished.href });
+      const linkText = finished.parts
+        .join("")
+        .replace(/[\r\n]+/g, " ")
+        .trim();
+      const safeHref = sanitizeSafeMarkdownHttpUrl(finished.href);
+      if (safeHref !== null) {
+        const displayText = linkText.length > 0 ? linkText : safeHref;
+        if (!st.seenLinks.has(safeHref)) {
+          st.seenLinks.add(safeHref);
+          st.links.push({ text: displayText, url: safeHref });
         }
-        emitRichText(
-          st,
-          displayText === finished.href ? finished.href : `[${displayText}](${finished.href})`,
-        );
+        emitRichText(st, displayText === safeHref ? safeHref : `[${displayText}](${safeHref})`);
       } else if (linkText.length > 0) {
         emitRichText(st, linkText);
       }
@@ -452,13 +477,14 @@ function handleRichTextTag(st: RichTextState, tag: ParsedHtmlTag): void {
   }
   if (name === "img" && !tag.isClosing) {
     const src = (tag.attrs.get("src") ?? "").trim();
-    const alt = (tag.attrs.get("alt") ?? "").trim();
-    if (SAFE_HTTP_URL_RE.test(src)) {
-      if (!st.seenImages.has(src)) {
-        st.seenImages.add(src);
-        st.images.push(src);
+    const alt = (tag.attrs.get("alt") ?? "").replace(/[\r\n]+/g, " ").trim();
+    const safeSrc = sanitizeSafeMarkdownHttpUrl(src);
+    if (safeSrc !== null) {
+      if (!st.seenImages.has(safeSrc)) {
+        st.seenImages.add(safeSrc);
+        st.images.push(safeSrc);
       }
-      emitRichText(st, `![${alt}](${src})`);
+      emitRichText(st, `![${alt}](${safeSrc})`);
     } else if (INLINE_DATA_IMAGE_RE.test(src)) {
       emitRichText(
         st,
@@ -536,6 +562,7 @@ export function convertD2CoreRichTextToMarkdown(html: string): D2CoreRichTextRes
   };
 
   let cursor = 0;
+  let lowerHtml: string | null = null;
   while (cursor < html.length) {
     const lt = html.indexOf("<", cursor);
     if (lt === -1) {
@@ -559,12 +586,31 @@ export function convertD2CoreRichTextToMarkdown(html: string): D2CoreRichTextRes
     cursor = gt + 1;
     if (tag === null) continue;
     if ((tag.name === "script" || tag.name === "style") && !tag.isClosing && !tag.isSelfClosing) {
-      const closeMarker = `</${tag.name}`;
-      const closeRel = html.slice(cursor).toLowerCase().indexOf(closeMarker);
-      if (closeRel >= 0) {
-        const closeGt = html.indexOf(">", cursor + closeRel + closeMarker.length);
-        cursor = closeGt >= 0 ? closeGt + 1 : html.length;
+      if (lowerHtml === null) {
+        lowerHtml = html.toLowerCase();
       }
+      const closeMarker = `</${tag.name}`;
+      let searchFrom = cursor;
+      let closedAt = -1;
+      while (searchFrom < lowerHtml.length) {
+        const hit = lowerHtml.indexOf(closeMarker, searchFrom);
+        if (hit === -1) {
+          break;
+        }
+        const boundaryPos = hit + closeMarker.length;
+        const boundaryCh = boundaryPos < lowerHtml.length ? lowerHtml.charCodeAt(boundaryPos) : 62;
+        if (boundaryCh === 62 || boundaryCh === 47 || isAsciiSpace(boundaryCh)) {
+          const closeGt = html.indexOf(">", boundaryPos);
+          closedAt = closeGt >= 0 ? closeGt + 1 : html.length;
+          break;
+        }
+        searchFrom = boundaryPos;
+      }
+      if (closedAt === -1) {
+        cursor = html.length;
+        break;
+      }
+      cursor = closedAt;
       continue;
     }
     handleRichTextTag(st, tag);

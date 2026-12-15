@@ -5,12 +5,8 @@ export {
   extractActiveSpecNodeIds,
   isWeGameShareUrl,
 } from "./classify.js";
-export {
-  type D2CoreNotesDocument,
-  type FetchD2CoreNotesOptions,
-  type FetchD2CoreNotesResult,
-  fetchD2CoreNotes,
-} from "./d2core/notes.js";
+export { resolveD2CoreAppAccessKey } from "./d2core/client.js";
+export { fetchD2CoreNotes } from "./d2core/notes.js";
 export { isD2CoreUrl } from "./d2core/url.js";
 export {
   formatFoxIdolUnsimulatedWarning,

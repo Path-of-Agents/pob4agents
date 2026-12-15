@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
 import { describe, it } from "node:test";
-import { AppError, isRecord } from "@pob4agents/core";
+import { AppError, CrossGameError, countCodepoints, isRecord } from "@pob4agents/core";
 import { classifyImportInput } from "../src/build_import/classify.js";
 import {
   buildD2CoreAuthHeader,
@@ -12,16 +12,25 @@ import {
   DEFAULT_D2CORE_APP_ACCESS_KEY,
   fetchD2CoreComments,
   fetchD2CorePlanDetail,
+  parseD2CorePlanDetailPayload,
   resolveD2CoreAppAccessKey,
+  unwrapD2CoreCloudResponse,
 } from "../src/build_import/d2core/client.js";
 import {
   extractD2CoreNotesDocument,
   fetchD2CoreNotes,
   formatD2CoreNotesForPob2Xml,
-  renderD2CoreNotesMarkdown,
 } from "../src/build_import/d2core/notes.js";
-import { convertD2CoreRichTextToMarkdown } from "../src/build_import/d2core/richtext.js";
-import { classifyD2CoreUrl } from "../src/build_import/d2core/url.js";
+import {
+  MAX_XML_NOTES_CODEPOINTS,
+  renderD2CoreNotesMarkdown,
+  truncateCodepointSafe,
+} from "../src/build_import/d2core/notes_render.js";
+import {
+  convertD2CoreRichTextToMarkdown,
+  decodeHtmlEntitiesLinear,
+} from "../src/build_import/d2core/richtext.js";
+import { classifyD2CoreUrl, sanitizeSafeMarkdownHttpUrl } from "../src/build_import/d2core/url.js";
 
 function makeTcbResponse(inner: unknown): string {
   return JSON.stringify({
@@ -464,5 +473,178 @@ describe("d2core linear richtext & full notes extraction", () => {
     } finally {
       await srv.close();
     }
+  });
+
+  it("handles >24,000-codepoint astral truncation, poe1 CrossGameError, 0-variant --var, and secret redaction", () => {
+    // 1. Astral surrogate-pair truncation (>24,000 codepoints without splitting surrogate halves)
+    const hugeAstral = "🔥".repeat(MAX_XML_NOTES_CODEPOINTS + 250);
+    const truncated = truncateCodepointSafe(hugeAstral, MAX_XML_NOTES_CODEPOINTS);
+    assert.ok(truncated.includes("已截断"));
+    const prefix = truncated.split("\n\n[... 已截断")[0] ?? "";
+    assert.equal(countCodepoints(prefix), MAX_XML_NOTES_CODEPOINTS);
+    for (let i = 0; i < prefix.length; i += 1) {
+      const code = prefix.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = prefix.charCodeAt(i + 1);
+        assert.ok(next >= 0xdc00 && next <= 0xdfff, "Found lone high surrogate after truncation");
+        i += 1;
+      } else {
+        assert.ok(code < 0xdc00 || code > 0xdfff, "Found lone low surrogate after truncation");
+      }
+    }
+
+    // 2. game: "poe1" raises CrossGameError
+    assert.throws(
+      () =>
+        parseD2CorePlanDetailPayload(
+          { data: { _id: "P1", game: "poe1", title: "RF Jugg", variants: [] } },
+          "P1",
+        ),
+      (err: unknown) => err instanceof CrossGameError && err.code === "POE2-CROSS-GAME-BLOCK",
+    );
+
+    // 3. 0-variant build with --var 99 throws POE2-INVALID-ARGS
+    const emptyVarPlan = parseD2CorePlanDetailPayload(
+      { data: { _id: "EMPTY", game: "poe2", title: "Empty", variants: [] } },
+      "EMPTY",
+    );
+    assert.throws(
+      () => extractD2CoreNotesDocument(emptyVarPlan, null, { variant: 99 }),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+
+    // 4. Custom POB2_D2CORE_APP_ACCESS_KEY is redacted in CloudBase error messages
+    const secret = "super-secret-custom-d2core-key-999";
+    assert.throws(
+      () =>
+        unwrapD2CoreCloudResponse(
+          { code: "INVALID_SIGNATURE", message: `bad sign with ${secret}` },
+          D2CORE_PLAN_DETAIL_FN,
+          [secret],
+        ),
+      (err: unknown) =>
+        err instanceof AppError &&
+        !err.message.includes(secret) &&
+        err.message.includes("POB2_D2CORE_APP_ACCESS_KEY"),
+    );
+  });
+
+  it("paginates multi-page comments with deduplication and finite page/size guards", async () => {
+    const pagesRequested: number[] = [];
+    const srv = await startLoopbackTcbServer((fn, reqData, _headers, res) => {
+      assert.equal(fn, D2CORE_COMMENT_QUERY_FN);
+      const pageIdx = typeof reqData.pageIndex === "number" ? reqData.pageIndex : 1;
+      pagesRequested.push(pageIdx);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (pageIdx === 1) {
+        res.end(
+          makeTcbResponse({
+            total: 3,
+            hasNextPage: true,
+            data: [
+              { _id: "c1", from_uid: "u1", from_nick: "A", content: "first", like_count: 5 },
+              { _id: "c2", from_uid: "u2", from_nick: "B", content: "second", like_count: 3 },
+            ],
+          }),
+        );
+        return;
+      }
+      res.end(
+        makeTcbResponse({
+          total: 3,
+          hasNextPage: false,
+          data: [
+            { _id: "c2", from_uid: "u2", from_nick: "B", content: "dup-second", like_count: 3 },
+            { _id: "c3", from_uid: "u3", from_nick: "C", content: "third", like_count: 1 },
+          ],
+        }),
+      );
+    });
+    try {
+      const res = await fetchD2CoreComments("PAG1", {
+        d2coreApiBaseUrl: srv.baseUrl,
+        allowLoopbackForTest: true,
+        commentPages: 3,
+        pageSize: 2,
+      });
+      assert.deepEqual(pagesRequested, [1, 2]);
+      assert.equal(res.fetchedPages, 2);
+      assert.equal(res.hasMore, false);
+      assert.deepEqual(
+        res.comments.map((c) => c.id),
+        ["c1", "c2", "c3"],
+      );
+
+      // NaN / Infinity commentPages & pageSize safely fall back to defaults (1 page).
+      pagesRequested.length = 0;
+      const guarded = await fetchD2CoreComments("PAG1", {
+        d2coreApiBaseUrl: srv.baseUrl,
+        allowLoopbackForTest: true,
+        commentPages: Number.NaN,
+        pageSize: Number.POSITIVE_INFINITY,
+      });
+      assert.deepEqual(pagesRequested, [1]);
+      assert.equal(guarded.fetchedPages, 1);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it("defends against adversarial O(n^2) richtext payloads, unclosed script/style, and Markdown URL escapes", () => {
+    // 1. Adversarial linear-time checks (<200ms each)
+    const t0 = performance.now();
+    const amps = "&".repeat(50_000);
+    assert.equal(decodeHtmlEntitiesLinear(amps).length, 50_000);
+    assert.ok(performance.now() - t0 < 200, "decodeHtmlEntitiesLinear exceeded 200ms on 50k '&'");
+
+    const t1 = performance.now();
+    const scripts = convertD2CoreRichTextToMarkdown("<script>".repeat(20_000));
+    assert.equal(scripts.markdown, "");
+    assert.ok(performance.now() - t1 < 200, "unclosed <script> repeat exceeded 200ms");
+
+    const t2 = performance.now();
+    const spaces = convertD2CoreRichTextToMarkdown(`<p>x${" ".repeat(50_000)}</p>`);
+    assert.equal(spaces.markdown, "x");
+    assert.ok(performance.now() - t2 < 200, "trailing spaces trim exceeded 200ms");
+
+    // 2. Unclosed <script> / <style> must never leak body into Markdown
+    assert.equal(convertD2CoreRichTextToMarkdown("<p>ok</p><script>alert(1)").markdown, "ok");
+    assert.equal(convertD2CoreRichTextToMarkdown("<p>ok</p><style>body{color:red}").markdown, "ok");
+
+    // 3. Markdown URL escape & control-char rejection
+    const escaped = convertD2CoreRichTextToMarkdown(
+      '<p><a href="https://ok.com) [x](javascript:alert(1)">click</a> ' +
+        '<a href="https://ok.com/wiki/Item_(PoE2)">item</a> ' +
+        '<a href="https://ok.com/p"><p>Line1</p><br>Line2</a></p>',
+    );
+    assert.ok(!escaped.markdown.includes("javascript:"));
+    assert.ok(escaped.markdown.includes("click"));
+    assert.ok(escaped.markdown.includes("[item](https://ok.com/wiki/Item_%28PoE2%29)"));
+    assert.ok(escaped.markdown.includes("[Line1 Line2](https://ok.com/p)"));
+    assert.equal(sanitizeSafeMarkdownHttpUrl("https://ok.com\njavascript:alert(1)"), null);
+    assert.equal(sanitizeSafeMarkdownHttpUrl("javascript:alert(1)"), null);
+
+    // 4. variant.video with unsafe URL is stripped from notes document & rendered Markdown
+    const unsafeVideoPlan = parseD2CorePlanDetailPayload(
+      {
+        data: {
+          _id: "VID",
+          game: "poe2",
+          title: "Video Check",
+          variants: [
+            {
+              name: "V1",
+              level: 50,
+              video: "javascript:alert(1)",
+              guideSections: [{ id: "overview", title: "总览", content: "<p>body</p>" }],
+            },
+          ],
+        },
+      },
+      "VID",
+    );
+    const vDoc = extractD2CoreNotesDocument(unsafeVideoPlan, null);
+    assert.equal(vDoc.variantNotes[0]?.video, undefined);
+    assert.ok(!renderD2CoreNotesMarkdown(vDoc).includes("javascript:"));
   });
 });

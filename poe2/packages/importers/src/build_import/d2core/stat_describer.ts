@@ -426,10 +426,10 @@ function matchVariant(
 
 function renderTemplateText(template: string, vals: readonly FormattedStatValue[]): string {
   return template
-    .replace(/\{(\d+):([+-]?)d\}/g, (_m, idxStr: string, sign: string) =>
+    .replace(/\{(\d+):([+-]?)[d%]?\}/g, (_m, idxStr: string, sign: string) =>
       formatSlot(vals[Number.parseInt(idxStr, 10)], sign),
     )
-    .replace(/\{:([+-]?)d\}/g, (_m, sign: string) => formatSlot(vals[0], sign))
+    .replace(/\{:([+-]?)[d%]?\}/g, (_m, sign: string) => formatSlot(vals[0], sign))
     .replace(/\{(\d+)\}/g, (_m, idxStr: string) =>
       formatSlot(vals[Number.parseInt(idxStr, 10)], ""),
     )
@@ -450,10 +450,12 @@ export function describeD2CoreStats(
     if (num === 0) continue;
     const candidates = index.byStat.get(statId);
     if (candidates === undefined || candidates.length === 0) continue;
-    // Prefer the descriptor that covers the most provided stats in this mod.
-    let best = candidates[0];
+    // Prefer candidates whose variant limits actually match the provided values, breaking ties by overlap.
+    let best: StatDescEntry | undefined;
     let bestOverlap = -1;
     for (const cand of candidates) {
+      const candRawVals = cand.stats.map((s) => values.get(s) ?? 0);
+      if (matchVariant(cand.variants, candRawVals) === null) continue;
       let overlap = 0;
       for (const s of cand.stats) {
         if (values.has(s)) overlap += 1;
@@ -464,7 +466,7 @@ export function describeD2CoreStats(
       }
     }
     if (best !== undefined && best.stats[0] !== undefined) {
-      chosen.set(best.stats[0], best);
+      chosen.set(`${best.stats[0]}#${best.order}`, best);
     }
   }
 
