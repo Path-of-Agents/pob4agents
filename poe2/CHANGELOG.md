@@ -1,5 +1,18 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.12
+<!-- announce -->
+
+### 中文
+
+- `pob2 data gem` 默认过滤 89 颗 PoE2 1.0 已移除 / 不可获取的宝石残留（83 颗非血脉 `Tier=0` 旧辅助，加 6 颗 PoB2 `v0.26.0` 穿透绝版项 `Brutus' Brain`、`Catha's Brilliance`、`Alignment I`、`Alignment II`、`Refutation`、`Catharsis`）；命中的条目在 JSON / Markdown 输出中显式标注 `[1.0已移除/不可获取]`，新增 `--include-unobtainable` 显式开关可连同标注一起包含它们。全部活血脉辅助、`Tier=0` 主动技能与老构筑导入兼容保持不变。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- `pob2 data gem` now filters 89 PoE2 1.0 removed / unobtainable gem leftovers by default (83 non-Vaal `Tier=0` legacy supports plus the 6 PoB2 `v0.26.0` penetration remnants `Brutus' Brain`, `Catha's Brilliance`, `Alignment I`, `Alignment II`, `Refutation`, `Catharsis`); affected entries carry an explicit `[1.0已移除/不可获取]` label in JSON / Markdown output, and the new `--include-unobtainable` switch opts them back in with labels. Every live Bloodline support, `Tier=0` active skill and legacy build import stays unchanged.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.11
 <!-- announce -->
 
