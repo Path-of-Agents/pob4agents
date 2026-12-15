@@ -93,6 +93,41 @@ function alignCraftPatchForParity(
   return oracleNorm;
 }
 
+/**
+ * CONTRACT.md §7 #TG-TS16: frozen Phase 1 oracle `ground spirit --json` snapshot was recorded
+ * when bundled `mechanics_facts.json` cards carried `patchVerified: "0.5.5"`. After verifying
+ * all 59 SSOT cards to `"1.0.0"`, fail closed unless each paired card has identical `slug`
+ * with `oracle="0.5.5"` and `candidate="1.0.0"`, then align `patchVerified` before comparison.
+ */
+function alignGroundPatchVerifiedForParity(
+  oracleNorm: Record<string, unknown> | null,
+  candNorm: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (oracleNorm === null || candNorm === null) {
+    return oracleNorm;
+  }
+  const oCards = Array.isArray(oracleNorm.cards) ? oracleNorm.cards : null;
+  const cCards = Array.isArray(candNorm.cards) ? candNorm.cards : null;
+  if (oCards === null || cCards === null || oCards.length !== cCards.length) {
+    return oracleNorm;
+  }
+  const alignedCards = oCards.map((oItem, idx) => {
+    const cItem = cCards[idx];
+    if (
+      isRecord(oItem) &&
+      isRecord(cItem) &&
+      typeof oItem.slug === "string" &&
+      oItem.slug === cItem.slug &&
+      oItem.patchVerified === "0.5.5" &&
+      cItem.patchVerified === "1.0.0"
+    ) {
+      return { ...oItem, patchVerified: "1.0.0" };
+    }
+    return oItem;
+  });
+  return { ...oracleNorm, cards: alignedCards };
+}
+
 async function runMetaAndCraftDiffs(
   paths: ParityPaths,
   getOracle: OracleResultProvider,
@@ -355,9 +390,11 @@ async function runMountedOptionalCommandDiffs(
       "spirit",
       "--json",
     ]);
+    const grOracleNorm = normalizeGroundOutput(gr.oracleRes.json);
+    const grCandNorm = normalizeGroundOutput(gr.candRes.json);
     const grCmp = compareParityJson(
-      normalizeGroundOutput(gr.oracleRes.json),
-      normalizeGroundOutput(gr.candRes.json),
+      alignGroundPatchVerifiedForParity(grOracleNorm, grCandNorm),
+      grCandNorm,
     );
     checks.push({
       name: "oracle.ground",

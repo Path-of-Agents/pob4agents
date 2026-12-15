@@ -76,18 +76,17 @@ Variant: Current
 `;
 
 describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 companion, #34-B6", () => {
-  it("finds the Witchhunter barrier cap for both patches in English and Chinese", () => {
+  it("finds the Witchhunter barrier cap in English and Chinese with 1.0.0 verified status", () => {
     const store = new GameDataStore();
-    for (const [query, patch, expectedRiskStatus] of [
-      ["Sorcery Ward", "0.5.5", "verified_0_5_5"],
-      ["元素结界", "1.0.0", "needs_review_1_0"],
+    for (const [query, patch] of [
+      ["Sorcery Ward", "0.5.5"],
+      ["元素结界", "1.0.0"],
     ] as const) {
       const card = groundQuery(query, { store, activeEnginePatch: patch }).cards[0];
       assert.equal(card?.slug, "sorcery_ward_barrier_cap");
-      assert.equal(card?.patchVerified, "0.5.5");
-      assert.equal(card?.risk10?.status, expectedRiskStatus);
-      assert.match(card.poe2LiveRule, /current 0\.5\.5.*32,000/i);
-      assert.match(card.poe2LiveRule, /1\.0\.0.*2026-12-11.*5,000/i);
+      assert.equal(card?.patchVerified, "1.0.0");
+      assert.equal(card?.risk10?.status, "verified_1_0");
+      assert.match(card.poe2LiveRule, /32,000.*0\.5\.5.*5,000/i);
       assert.match(card.sourceRef, /https:\/\/pathofexile2\.com\/community\/post\/683/);
     }
   });
@@ -127,14 +126,48 @@ describe("@pob4agents/importers game_data, ground (<15ms), #40 data, #20 compani
       medianMs < 25,
       `Expected median warm groundQuery <25ms, got ${medianMs.toFixed(2)}ms (samples: [${formatted}])`,
     );
-    assert.equal(res.cards[0]?.risk10?.status, "verified_0_5_5");
-
-    // #38 activeEnginePatch = 1.0 flips HIGH-risk cards to needs_review_1_0 + supports custom hook
-    const res10 = groundQuery("waystone portals", { store, activeEnginePatch: "1.0" });
-    assert.ok(res10.cards.length > 0);
-    assert.ok(
-      res10.cards.some((c) => c.risk10?.risk === "HIGH" && c.risk10.status === "needs_review_1_0"),
+    assert.equal(res.cards[0]?.risk10?.status, "verified_1_0");
+    assert.equal(
+      index.cards.every((c) => c.patchVerified === "1.0.0"),
+      true,
+      "all 59 SSOT mechanics_facts cards should be verified at 1.0.0",
     );
+
+    // #38 activeEnginePatch = 1.0 flips unverified 0.5.5 HIGH-risk cards to needs_review_1_0 + supports custom hook
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-risk-055-"));
+    try {
+      const legacyCards = [
+        {
+          slug: "waystone_revives_portal_scaling",
+          title: "Waystone Modifier Count Controls Map Revives / Portals",
+          category: "atlas",
+          tags: ["waystone", "portals", "revives"],
+          poe1_or_stale_trap: "Stale portal assumption",
+          poe2_live_rule: "Legacy 0.5.5 card fixture",
+          formula_expr: "Revives(0 mods)=5",
+          source_ref: "PoB2 Data/ModMap.lua",
+          patch_verified: "0.5.5",
+        },
+      ];
+      fs.writeFileSync(
+        path.join(tmpDir, "mechanics_facts.json"),
+        JSON.stringify(legacyCards),
+        "utf8",
+      );
+      const legacyStore = new GameDataStore({ dataDir: tmpDir });
+      const res10 = groundQuery("waystone portals", {
+        store: legacyStore,
+        activeEnginePatch: "1.0",
+      });
+      assert.ok(res10.cards.length > 0);
+      assert.ok(
+        res10.cards.some(
+          (c) => c.risk10?.risk === "HIGH" && c.risk10.status === "needs_review_1_0",
+        ),
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
 
     const hooked = groundQuery("spirit reservation", {
       store,
