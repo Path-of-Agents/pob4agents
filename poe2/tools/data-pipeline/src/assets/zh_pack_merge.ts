@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  foldHanForGemKey,
+  buildGemOccupancy,
+  collidesWithOtherSkill,
+  countFoldedGemCollisions,
   foldHanLite,
+  isPrototypePollutionKey,
   POE1_GEM_SUPPORT_SUFFIX_RE,
   type PobToolsZhPack,
+  registerGemOccupancy,
 } from "../common/pobtools_zh.js";
 import {
   type RuneInstillCatalogDoc,
@@ -13,20 +17,23 @@ import {
   type WegameRunesGemsDoc,
   WegameRunesGemsDocSchema,
 } from "../common/schemas.js";
+import { findInjectionHits } from "../common/text_security.js";
+import { DNT_ITEM_RE } from "../guards.js";
 import { parseWithSchema } from "../schemas.js";
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 const RICH_LINK_RE = /\[[^|\]]+\|[^\]]+\]/;
-const UNSAFE_MARKUP_RE =
-  /<\/?(?:script|iframe|system|instruction)\b|ignore\s+previous\s+instructions/i;
 
-function hasUnsafeControlOrBidiChar(text: string): boolean {
+function hasUnsafeControlOrInvisibleChar(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);
     if (
-      (code >= 0 && code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) ||
+      code <= 0x1f ||
+      code === 0x7f ||
+      code === 0x00ad ||
       (code >= 0x200b && code <= 0x200f) ||
-      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2028 && code <= 0x202e) ||
+      (code >= 0x2060 && code <= 0x206f) ||
       code === 0xfeff
     ) {
       return true;
@@ -74,91 +81,31 @@ export function isSafeCjkTranslation(value: string): boolean {
     return false;
   }
   if (
+    trimmed.includes("<") ||
+    trimmed.includes(">") ||
+    DNT_ITEM_RE.test(trimmed) ||
     RICH_LINK_RE.test(trimmed) ||
-    UNSAFE_MARKUP_RE.test(trimmed) ||
-    hasUnsafeControlOrBidiChar(trimmed)
+    hasUnsafeControlOrInvisibleChar(trimmed)
   ) {
     return false;
   }
-  return true;
+  return findInjectionHits(trimmed).length === 0;
 }
 
 export function sortRecordEntries(map: ReadonlyMap<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
+  const entries: Array<readonly [string, string]> = [];
   for (const key of [...map.keys()].sort()) {
+    if (isPrototypePollutionKey(key)) continue;
     const val = map.get(key);
-    if (val !== undefined) out[key] = val;
+    if (val !== undefined) {
+      entries.push([key, val]);
+    }
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 function ownZhEntry(dict: Readonly<Record<string, string>>, key: string): string | undefined {
   return Object.hasOwn(dict, key) ? dict[key]?.trim() : undefined;
-}
-
-function buildFoldedGemOccupancy(
-  gems: WegameRunesGemsDoc["gems"],
-  hanFoldMap: ReadonlyMap<string, string>,
-): Map<string, Set<string>> {
-  const occupancy = new Map<string, Set<string>>();
-  for (const row of gems) {
-    const [name, isSupport, , grantedEffectId, , , rawCn, rawTw] = row;
-    for (const label of [name, rawCn, rawTw]) {
-      const folded = foldHanForGemKey(label, hanFoldMap);
-      if (folded.length === 0) continue;
-      const key = `${isSupport}::${folded}`;
-      let owners = occupancy.get(key);
-      if (owners === undefined) {
-        owners = new Set<string>();
-        occupancy.set(key, owners);
-      }
-      owners.add(grantedEffectId);
-    }
-  }
-  return occupancy;
-}
-
-function countFoldedCollisions(occupancy: ReadonlyMap<string, ReadonlySet<string>>): number {
-  let collisions = 0;
-  for (const owners of occupancy.values()) {
-    if (owners.size > 1) collisions += 1;
-  }
-  return collisions;
-}
-
-function collidesWithOtherSkill(
-  occupancy: ReadonlyMap<string, ReadonlySet<string>>,
-  isSupport: number,
-  grantedEffectId: string,
-  candidate: string,
-  hanFoldMap: ReadonlyMap<string, string>,
-): boolean {
-  const folded = foldHanForGemKey(candidate, hanFoldMap);
-  if (folded.length === 0) return true;
-  const owners = occupancy.get(`${isSupport}::${folded}`);
-  if (owners === undefined) return false;
-  for (const owner of owners) {
-    if (owner !== grantedEffectId) return true;
-  }
-  return false;
-}
-
-function registerFoldedGem(
-  occupancy: Map<string, Set<string>>,
-  isSupport: number,
-  grantedEffectId: string,
-  label: string,
-  hanFoldMap: ReadonlyMap<string, string>,
-): void {
-  const folded = foldHanForGemKey(label, hanFoldMap);
-  if (folded.length === 0) return;
-  const key = `${isSupport}::${folded}`;
-  let owners = occupancy.get(key);
-  if (owners === undefined) {
-    owners = new Set<string>();
-    occupancy.set(key, owners);
-  }
-  owners.add(grantedEffectId);
 }
 
 export function absorbWegameRunesGems(
@@ -168,8 +115,8 @@ export function absorbWegameRunesGems(
   hanFoldMap: ReadonlyMap<string, string>,
   patch: string,
 ): { readonly doc: WegameRunesGemsDoc; readonly stats: WegameAbsorbStats } {
-  const occupancy = buildFoldedGemOccupancy(curDoc.gems, hanFoldMap);
-  const foldedCollisionsBefore = countFoldedCollisions(occupancy);
+  const occupancy = buildGemOccupancy(curDoc.gems, hanFoldMap);
+  const foldedCollisionsBefore = countFoldedGemCollisions(curDoc.gems, hanFoldMap);
 
   let gemsEmptyCnBefore = 0;
   let gemsEmptyCnAfter = 0;
@@ -196,7 +143,7 @@ export function absorbWegameRunesGems(
             gemsEmptyCnAfter += 1;
           } else {
             nextCn = cand;
-            registerFoldedGem(occupancy, isSupport, grantedEffectId, nextCn, hanFoldMap);
+            registerGemOccupancy(occupancy, isSupport, grantedEffectId, nextCn, hanFoldMap);
             gemsFilledCn += 1;
           }
         } else {
@@ -219,7 +166,7 @@ export function absorbWegameRunesGems(
             gemsEmptyTwAfter += 1;
           } else {
             nextTw = foldedTw;
-            registerFoldedGem(occupancy, isSupport, grantedEffectId, nextTw, hanFoldMap);
+            registerGemOccupancy(occupancy, isSupport, grantedEffectId, nextTw, hanFoldMap);
             gemsFilledTw += 1;
           }
         } else {
@@ -252,7 +199,7 @@ export function absorbWegameRunesGems(
     return [name, nextCn, nextTw];
   });
 
-  const foldedCollisionsAfter = countFoldedCollisions(occupancy);
+  const foldedCollisionsAfter = countFoldedGemCollisions(nextGems, hanFoldMap);
   if (foldedCollisionsAfter > foldedCollisionsBefore) {
     throw new Error(
       `BLOCK_FATAL: PobTools-zh absorption increased gem folded collisions (${foldedCollisionsBefore} -> ${foldedCollisionsAfter}).`,
@@ -375,10 +322,16 @@ export function absorbRuneInstillCatalog(
     if (nextCn.trim().length > 0) {
       spiritSupportsCnBefore += 1;
     } else {
+      const wegameCand = wegameGemCn.get(sp.name);
       const zhCand = ownZhEntry(zhPack.cnGems, sp.name);
-      const cand =
-        zhCand !== undefined && isSafeCjkTranslation(zhCand) ? zhCand : wegameGemCn.get(sp.name);
-      if (cand !== undefined && isSafeCjkTranslation(cand)) {
+      const isCleanGemCn = (val: string | undefined): val is string =>
+        val !== undefined && isSafeCjkTranslation(val) && !POE1_GEM_SUPPORT_SUFFIX_RE.test(val);
+      const cand = isCleanGemCn(wegameCand)
+        ? wegameCand
+        : isCleanGemCn(zhCand)
+          ? zhCand
+          : undefined;
+      if (cand !== undefined) {
         nextCn = cand;
       }
     }

@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { assertSafeOutDir, resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
+import { computeTotalDataDirBytes, readGzJsonFile } from "../assets/ssot_staging.js";
 import { loadHanFoldMap } from "../common/pobtools_zh.js";
 import { WegameRunesGemsDocSchema } from "../common/schemas.js";
-import { parseJsonSafely, TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
+import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import {
   assertMinimumEntries,
   extractPoe2dbEntityMap,
@@ -90,36 +89,6 @@ export interface SyncPoe2dbL10nResult {
   readonly writtenFiles: readonly string[];
 }
 
-function readGzipJsonFile(filePath: string): unknown {
-  const gzBuf = fs.readFileSync(filePath);
-  const text = gunzipSync(gzBuf).toString("utf8");
-  return parseJsonSafely(text, path.basename(filePath));
-}
-
-function computeTotalDataDirBytesWithOverrides(
-  dataDir: string,
-  overrides: ReadonlyMap<string, number>,
-): number {
-  let total = 0;
-  for (const entry of fs.readdirSync(dataDir, { withFileTypes: true })) {
-    if (!entry.isFile()) {
-      continue;
-    }
-    const overrideSize = overrides.get(entry.name);
-    if (overrideSize !== undefined) {
-      total += overrideSize;
-    } else {
-      total += fs.statSync(path.join(dataDir, entry.name)).size;
-    }
-  }
-  for (const [name, size] of overrides) {
-    if (!fs.existsSync(path.join(dataDir, name))) {
-      total += size;
-    }
-  }
-  return total;
-}
-
 async function fetchRequiredPage(
   fetchHtml: HtmlFetcher,
   baseUrl: string,
@@ -159,8 +128,12 @@ export async function syncPoe2dbL10n(
 
   const wegamePath = path.join(absDataDir, "wegame_runes_gems.json.gz");
   const refPath = path.join(absDataDir, "poe2db_reference.json.gz");
-  const existingWegame = WegameRunesGemsDocSchema.parse(readGzipJsonFile(wegamePath));
-  const existingRef = Poe2ReferenceBundleDocSchema.parse(readGzipJsonFile(refPath));
+  const existingWegame = WegameRunesGemsDocSchema.parse(
+    readGzJsonFile(wegamePath, path.basename(wegamePath)),
+  );
+  const existingRef = Poe2ReferenceBundleDocSchema.parse(
+    readGzJsonFile(refPath, path.basename(refPath)),
+  );
 
   const pageMaps = new Map<string, ReadonlyMap<string, string>>();
   const fetchedResults = await Promise.all(
@@ -269,7 +242,7 @@ export async function syncPoe2dbL10n(
     ["wegame_runes_gems.json.gz", stagedWegame.gzBuffer.byteLength],
     ["poe2db_reference.json.gz", stagedRef.gzBuffer.byteLength],
   ]);
-  const totalDataDirBytes = computeTotalDataDirBytesWithOverrides(absDataDir, overrides);
+  const totalDataDirBytes = computeTotalDataDirBytes(absDataDir, overrides);
   if (totalDataDirBytes > budgetBytes) {
     throw new Error(
       `BLOCK_FATAL: assets/data total size ${totalDataDirBytes} bytes exceeds hard budget ${budgetBytes} bytes (2.00 MiB).`,

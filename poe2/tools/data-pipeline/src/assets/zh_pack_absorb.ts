@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
 import { loadHanFoldMap, loadPobToolsZhDir, type PobToolsZhPack } from "../common/pobtools_zh.js";
 import {
   CraftL10nDocSchema,
@@ -12,18 +11,12 @@ import {
   WegameCnStatPatchDocSchema,
   WegameRunesGemsDocSchema,
 } from "../common/schemas.js";
-import { parseJsonSafely, TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
+import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import { parseBasesLua, parseUniquesLua } from "../lua/parsers.js";
 import { parseGeneratedUniquesLua } from "../lua/parsers_extended.js";
 import { type Pob2BaseItem, parseWithSchema } from "../schemas.js";
-import { syncAssetsManifestForDataDir } from "./assets_manifest.js";
-import {
-  assertSafeOutDir,
-  collectModsviewTemplateKeys,
-  deterministicGzip,
-  isCraftStatTemplate,
-  writeGzipAtomic,
-} from "./emit_ssot.js";
+import { assertSafeOutDir, collectModsviewTemplateKeys, isCraftStatTemplate } from "./emit_ssot.js";
+import { readGzJsonFile, stageAndWriteSsotAssets } from "./ssot_staging.js";
 import {
   absorbRuneInstillCatalog,
   absorbTwUniquesNonRegressively,
@@ -66,11 +59,6 @@ export interface AbsorbPobToolsZhReport {
   readonly totalAssetsDataBytes: number;
   readonly budgetBytes: number;
   readonly writtenFiles: readonly string[];
-}
-
-function readGzJson(filePath: string): unknown {
-  const text = gunzipSync(fs.readFileSync(filePath)).toString("utf8");
-  return parseJsonSafely(text, filePath);
 }
 
 function readLuaDirSorted(
@@ -139,23 +127,6 @@ function assertNonEmptyZhPack(zhDir: string, zhPack: PobToolsZhPack): void {
   }
 }
 
-function computeTotalDataDirBytes(
-  absDataDir: string,
-  stagedSizes: ReadonlyMap<string, number>,
-): number {
-  let total = 0;
-  const seen = new Set<string>();
-  for (const entry of fs.readdirSync(absDataDir, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    seen.add(entry.name);
-    total += stagedSizes.get(entry.name) ?? fs.statSync(path.join(absDataDir, entry.name)).size;
-  }
-  for (const [name, size] of stagedSizes) {
-    if (!seen.has(name)) total += size;
-  }
-  return total;
-}
-
 /**
  * Non-regressively absorbs a `PobTools-zh` PoE2 pack (and optional PoB2 `Data/{Bases,Uniques}`
  * additions) into existing SSOT `assets/data/*.json.gz` files:
@@ -184,25 +155,25 @@ export function absorbPobToolsZhPack(options: AbsorbPobToolsZhOptions): AbsorbPo
   const statPatchPath = path.join(absDataDir, "wegame_cn_stat_patch.json.gz");
   const modsviewPath = path.join(absDataDir, "modsview_weights.json.gz");
 
-  const curEnBases = parseWithSchema(EnBasesDocSchema, readGzJson(enBasesPath), enBasesPath);
-  const curCraft = parseWithSchema(CraftL10nDocSchema, readGzJson(craftPath), craftPath);
+  const curEnBases = parseWithSchema(EnBasesDocSchema, readGzJsonFile(enBasesPath), enBasesPath);
+  const curCraft = parseWithSchema(CraftL10nDocSchema, readGzJsonFile(craftPath), craftPath);
   const curCatalog = parseWithSchema(
     RuneInstillCatalogDocSchema,
-    readGzJson(catalogPath),
+    readGzJsonFile(catalogPath),
     catalogPath,
   );
   const curWegame = parseWithSchema(
     WegameRunesGemsDocSchema,
-    readGzJson(wegameRgPath),
+    readGzJsonFile(wegameRgPath),
     wegameRgPath,
   );
   const curPatch = parseWithSchema(
     WegameCnStatPatchDocSchema,
-    readGzJson(statPatchPath),
+    readGzJsonFile(statPatchPath),
     statPatchPath,
   );
   const modsviewDoc: ModsviewWeightsDoc | null = fs.existsSync(modsviewPath)
-    ? parseWithSchema(ModsviewWeightsDocSchema, readGzJson(modsviewPath), modsviewPath)
+    ? parseWithSchema(ModsviewWeightsDocSchema, readGzJsonFile(modsviewPath), modsviewPath)
     : null;
   const modsviewKeys = collectModsviewTemplateKeys(modsviewDoc);
   const hanFoldMap = loadHanFoldMap(absDataDir);
@@ -267,36 +238,19 @@ export function absorbPobToolsZhPack(options: AbsorbPobToolsZhOptions): AbsorbPo
   const catalogRes = absorbRuneInstillCatalog(curCatalog, wegameRes.doc, zhPack, patch);
   const patchRes = absorbTwUniquesNonRegressively(curPatch, zhPack, pob2UniqueNames, patch);
 
-  const stagedPayloads = [
-    { fileName: "poe2_en_bases.json.gz", destPath: enBasesPath, payload: nextEnBases },
-    { fileName: "poe2_craft_l10n.json.gz", destPath: craftPath, payload: nextCraft },
-    { fileName: "rune_instill_catalog.json.gz", destPath: catalogPath, payload: catalogRes.doc },
-    { fileName: "wegame_runes_gems.json.gz", destPath: wegameRgPath, payload: wegameRes.doc },
-    { fileName: "wegame_cn_stat_patch.json.gz", destPath: statPatchPath, payload: patchRes.doc },
-  ] as const;
-
-  const stagedSizes = new Map<string, number>();
-  for (const item of stagedPayloads) {
-    stagedSizes.set(item.fileName, deterministicGzip(item.payload).gzBuffer.byteLength);
-  }
-  const totalAssetsDataBytes = computeTotalDataDirBytes(absDataDir, stagedSizes);
-  if (totalAssetsDataBytes > budgetBytes) {
-    throw new Error(
-      `BLOCK_FATAL: Absorbed assets/data total (${totalAssetsDataBytes} B) exceeds 2.00 MiB SEA budget (${budgetBytes} B).`,
-    );
-  }
-
-  const writtenFiles: string[] = [];
-  if (write) {
-    for (const item of stagedPayloads) {
-      writeGzipAtomic(item.destPath, item.payload);
-      writtenFiles.push(item.destPath);
-    }
-    const manifestSync = syncAssetsManifestForDataDir(absDataDir);
-    if (manifestSync !== null) {
-      writtenFiles.push(manifestSync.manifestPath);
-    }
-  }
+  const { totalAssetsDataBytes, writtenFiles } = stageAndWriteSsotAssets({
+    absDataDir,
+    stagedPayloads: [
+      { fileName: "poe2_en_bases.json.gz", destPath: enBasesPath, payload: nextEnBases },
+      { fileName: "poe2_craft_l10n.json.gz", destPath: craftPath, payload: nextCraft },
+      { fileName: "rune_instill_catalog.json.gz", destPath: catalogPath, payload: catalogRes.doc },
+      { fileName: "wegame_runes_gems.json.gz", destPath: wegameRgPath, payload: wegameRes.doc },
+      { fileName: "wegame_cn_stat_patch.json.gz", destPath: statPatchPath, payload: patchRes.doc },
+    ],
+    budgetBytes,
+    write,
+    budgetLabel: "Absorbed",
+  });
 
   return {
     patch,

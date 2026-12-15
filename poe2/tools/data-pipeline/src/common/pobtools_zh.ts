@@ -118,6 +118,126 @@ export function foldHanForGemKey(
 // do not exist in PoE2 CN/TW clients or WeGame payloads and should be rejected/repaired.
 export const POE1_GEM_SUPPORT_SUFFIX_RE = /(?:[（(]\s*[辅輔]\s*[）)]|[辅輔]助)(?:\s+[IVX]+)?$/;
 
+export function gemLookupKeys(
+  isSupport: number,
+  label: string,
+  hanFoldMap: ReadonlyMap<string, string>,
+): readonly string[] {
+  const exact = label.trim();
+  const folded = foldHanForGemKey(label, hanFoldMap);
+  const out: string[] = [];
+  if (exact.length > 0) {
+    out.push(`${isSupport}::${exact}`);
+  }
+  if (folded.length > 0 && folded !== exact) {
+    out.push(`${isSupport}::${folded}`);
+  }
+  return out;
+}
+
+export function registerGemOccupancy(
+  occupancy: Map<string, Set<string>>,
+  isSupport: number,
+  skillId: string,
+  label: string,
+  hanFoldMap: ReadonlyMap<string, string>,
+): void {
+  for (const key of gemLookupKeys(isSupport, label, hanFoldMap)) {
+    let owners = occupancy.get(key);
+    if (owners === undefined) {
+      owners = new Set<string>();
+      occupancy.set(key, owners);
+    }
+    owners.add(skillId);
+  }
+}
+
+export function collidesWithOtherSkill(
+  occupancy: ReadonlyMap<string, ReadonlySet<string>>,
+  isSupport: number,
+  skillId: string,
+  candidateLabel: string,
+  hanFoldMap: ReadonlyMap<string, string>,
+): boolean {
+  const keys = gemLookupKeys(isSupport, candidateLabel, hanFoldMap);
+  if (keys.length === 0) {
+    return true;
+  }
+  for (const key of keys) {
+    const owners = occupancy.get(key);
+    if (owners === undefined) {
+      continue;
+    }
+    for (const ownerSkillId of owners) {
+      if (ownerSkillId !== skillId) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export type WegameGemTuple = readonly [
+  string,
+  number,
+  string,
+  string,
+  string,
+  number,
+  string,
+  string,
+];
+
+export function buildGemOccupancy(
+  gems: readonly WegameGemTuple[],
+  hanFoldMap: ReadonlyMap<string, string>,
+): Map<string, Set<string>> {
+  const occupancy = new Map<string, Set<string>>();
+  for (const row of gems) {
+    const [name, isSupport, , grantedEffectId, , , rawCn, rawTw] = row;
+    registerGemOccupancy(occupancy, isSupport, grantedEffectId, name, hanFoldMap);
+    registerGemOccupancy(occupancy, isSupport, grantedEffectId, rawCn, hanFoldMap);
+    registerGemOccupancy(occupancy, isSupport, grantedEffectId, rawTw, hanFoldMap);
+  }
+  return occupancy;
+}
+
+export function countFoldedGemCollisions(
+  gems: readonly WegameGemTuple[],
+  hanFoldMap: ReadonlyMap<string, string>,
+): number {
+  const foldedOcc = new Map<string, Set<string>>();
+  for (const row of gems) {
+    const [name, isSupport, , grantedEffectId, , , rawCn, rawTw] = row;
+    for (const label of [name, rawCn, rawTw]) {
+      const folded = foldHanForGemKey(label, hanFoldMap);
+      if (folded.length === 0) continue;
+      const key = `${isSupport}::${folded}`;
+      let owners = foldedOcc.get(key);
+      if (owners === undefined) {
+        owners = new Set<string>();
+        foldedOcc.set(key, owners);
+      }
+      owners.add(grantedEffectId);
+    }
+  }
+  let collisions = 0;
+  for (const owners of foldedOcc.values()) {
+    if (owners.size > 1) collisions += 1;
+  }
+  return collisions;
+}
+
+const PROTOTYPE_POLLUTION_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+export function isPrototypePollutionKey(key: string): boolean {
+  return PROTOTYPE_POLLUTION_KEYS.has(key);
+}
+
 export interface PobToolsZhPack {
   readonly cnItems: Readonly<Record<string, string>>;
   readonly twItems: Readonly<Record<string, string>>;
@@ -155,13 +275,18 @@ function readEntriesRecord(filePath: string): Record<string, string> {
     return {};
   }
   const target = isRecord(raw.entries) ? raw.entries : raw;
-  const out: Record<string, string> = {};
+  const entries: Array<readonly [string, string]> = [];
   for (const [k, v] of Object.entries(target)) {
-    if (typeof v === "string" && k.trim().length > 0 && v.trim().length > 0) {
-      out[k] = v.trim();
+    if (
+      typeof v === "string" &&
+      k.trim().length > 0 &&
+      v.trim().length > 0 &&
+      !isPrototypePollutionKey(k)
+    ) {
+      entries.push([k, v.trim()]);
     }
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 /**
