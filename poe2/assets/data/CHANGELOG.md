@@ -16,6 +16,25 @@
 - Read-only `modsview_weights.json.gz` audit: live `poe2db.tw` ModsView data for new 1.0 item classes (`One_Hand_Swords`, `Daggers`, `Traps`) still carries placeholder `max_DropChance = 1` weights, so `modsview_weights.json.gz` is kept unchanged per R-10.
 - Minor polish: aligned pre-aborted WeGame share-fetch error label to `GetShare` and documented the `Decay` TW collision skip in regression tests.
 
+## v0.2.9
+<!-- announce -->
+
+### 中文
+
+- WeGame 1.0 导入不再丢失战役任务奖励节点：16 个隐藏的 `QuestFlagRewardPassive*` 哈希此前被当作未知节点丢弃并触发 `[tree-disconnected]`。现在 9 个固定奖励映射回 PoB2 的 `QuestRewards` 布尔项，自动恢复 +100 精魂、三抗、生命/魔力等奖励；另外 7 个在 WeGame API 中回报为 `null` 的多选奖励会被无损剥离，并在导入结果里显式告警提示到 Config 核对。
+- `pob2 export --share poe2db` 与 MCP `poe2_export_build` 检测到非空 `<WeaponSet3>` 时发出结构化告警（PoE2DB 不识别第三武器组）；新增无副作用的 `--drop-weapon-set 1|2|3`（MCP `drop_weapon_set`）在导出时剥离指定武器组，以及 `pob2 tree weapon-set clear <1|2|3> [--apply]` 清理某个武器组的独占节点、overrides 与珠宝插槽（默认 dry-run，`--apply` 才落盘且可撤销）。
+- 修复点数统计缺陷：PoB2 免费 Weapon Mastery 节点（`isFreeAllocate`）不再被计入 WS1/WS2 各 30 点上限，3 武器组的武器大师（Master at Arms）`Ascendancy` 点数也不再被 WS3 错位覆盖（`poe2_points_shield.lua`、`weapon_set_abi.lua` 与 TS 侧 O(n) 扫描归一化）。
+- 修复暗金物品（如 `Heart of the Well`）被误判为可制作物品而报 `Desecrated 4/1` 与稀有词缀槽位上限违例的问题。
+- 引擎 pin 与汉化包保持不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- WeGame 1.0 imports no longer drop campaign quest reward nodes: the 16 hidden `QuestFlagRewardPassive*` hashes were previously discarded as unknown passives and triggered `[tree-disconnected]`. The 9 fixed rewards now map back to PoB2 `QuestRewards` booleans and restore +100 Spirit, resistances, life/mana and the rest; the 7 multiple-choice rewards that the WeGame API reports as `null` are stripped losslessly with an explicit import warning to check Config.
+- `pob2 export --share poe2db` and the MCP `poe2_export_build` tool now emit a structured warning when `<WeaponSet3>` is non-empty (PoE2DB does not understand a third weapon set); new side-effect-free `--drop-weapon-set 1|2|3` (MCP `drop_weapon_set`) strips one weapon set on export, and `pob2 tree weapon-set clear <1|2|3> [--apply]` removes a weapon set's exclusive nodes, overrides and jewel sockets (dry-run by default, `--apply` commits with undo support).
+- Point accounting fixes: PoB2 free Weapon Mastery nodes (`isFreeAllocate`) no longer count against the 30-point WS1/WS2 caps, and with 3 weapon sets the Master at Arms `Ascendancy` points are no longer overwritten by WS3 (`poe2_points_shield.lua`, `weapon_set_abi.lua` and an O(n) TS scanner normalization).
+- Unique items (such as `Heart of the Well`) are no longer misreported as craftable and flagged with `Desecrated 4/1` and Rare affix slot cap violations.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.8
 <!-- announce -->
 
