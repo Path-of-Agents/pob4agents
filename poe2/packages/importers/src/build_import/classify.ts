@@ -13,6 +13,7 @@ import {
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { classifyD2CoreUrl } from "./d2core/url.js";
 import { classifyPassiveTreeUrl } from "./passive_tree_url.js";
 import { classifySolvedExileUrl } from "./solved_exile_pure.js";
 
@@ -24,6 +25,7 @@ export type ImportSourceKind =
   | "maxroll"
   | "mobalytics"
   | "solvedexile"
+  | "d2core"
   | "wegame"
   | "pastebin"
   | "rentry"
@@ -249,7 +251,8 @@ export function looksLikeLocalFilePath(raw: string): boolean {
     !low.startsWith("maxroll.") &&
     !low.startsWith("mobalytics.") &&
     !low.startsWith("solvedexile.") &&
-    !low.startsWith("app.solvedexile.")
+    !low.startsWith("app.solvedexile.") &&
+    !low.startsWith("d2core.")
   );
 }
 
@@ -323,6 +326,14 @@ export function parseShareUrl(rawUrl: string): {
       downloadUrl: solvedExile.canonicalUrl,
     };
   }
+  const d2core = classifyD2CoreUrl(raw);
+  if (d2core !== null && d2core.status === "valid") {
+    return {
+      kind: "d2core",
+      id: d2core.id,
+      downloadUrl: d2core.canonicalUrl,
+    };
+  }
   const pastebin = PASTEBIN_PATTERN.exec(raw);
   if (pastebin?.[1] !== undefined) {
     return {
@@ -376,6 +387,19 @@ export function classifyImportInput(rawInput: string): ParsedImportSource {
       };
     }
     return { kind: "solvedexile", normalized: trimmed };
+  }
+
+  const d2core = classifyD2CoreUrl(trimmed);
+  if (d2core !== null) {
+    if (d2core.status === "valid") {
+      return {
+        kind: "d2core",
+        normalized: d2core.canonicalUrl,
+        id: d2core.id,
+        downloadUrl: d2core.canonicalUrl,
+      };
+    }
+    return { kind: "d2core", normalized: trimmed };
   }
 
   const passiveTree = classifyPassiveTreeUrl(trimmed);
@@ -637,7 +661,8 @@ export function validateImportUrlGate(rawUrl: string): void {
     low.startsWith("pathofexile") ||
     low.startsWith("maxroll.") ||
     low.startsWith("pobb.") ||
-    low.startsWith("mobalytics.")
+    low.startsWith("mobalytics.") ||
+    low.startsWith("d2core.")
   ) {
     validateUrl(trimmed, { expectedGame: "poe2", cliSubcommand: "import" });
   }
