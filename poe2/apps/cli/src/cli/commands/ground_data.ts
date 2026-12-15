@@ -30,6 +30,7 @@ import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 import {
   formatDataItemLines,
+  formatFilteredUnobtainableGemsLines,
   renderGroundBatchLookupMarkdown,
   renderGroundLookupMarkdown,
   renderGroundVerifyMarkdown,
@@ -409,11 +410,20 @@ function handleDataGroup(ctx: CliCommandContext): number {
     ctx.subArgs.slice(1),
     {
       positionals: Number.POSITIVE_INFINITY,
-      booleans: ["--tameable"],
+      booleans: ["--tameable", "--include-unobtainable"],
       strings: ["--realm", "--limit", "--max-spirit", "--engine-dir", "--spectres-lua"],
     },
     `data ${rawKind}`,
   );
+  const includeUnobtainable = parsed.booleans.get("--include-unobtainable") === true;
+  if (includeUnobtainable && rawKind !== "gem") {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--include-unobtainable' is only valid for 'pob2 data gem'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const query = parsed.positionals.join(" ").trim();
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const limit =
@@ -444,6 +454,7 @@ function handleDataGroup(ctx: CliCommandContext): number {
     limit,
     tameableOnly: parsed.booleans.get("--tameable") === true,
     maxSpirit,
+    includeUnobtainable,
   });
 
   const lines = [
@@ -451,6 +462,18 @@ function handleDataGroup(ctx: CliCommandContext): number {
   ];
   for (const item of res.items.slice(0, 20)) {
     lines.push(...formatDataItemLines(res.kind, item));
+  }
+  if (
+    res.kind === "gem" &&
+    res.filteredUnobtainableCount !== undefined &&
+    res.filteredUnobtainableCount > 0
+  ) {
+    lines.push(
+      ...formatFilteredUnobtainableGemsLines(
+        res.filteredUnobtainableCount,
+        res.filteredUnobtainable ?? [],
+      ),
+    );
   }
   if (res.r05Disclosure !== undefined) {
     lines.push(`- ${res.r05Disclosure}`);
@@ -480,8 +503,8 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
     subcommands: [
       {
         name: "gem",
-        usage: "[<query>] [--limit 20]",
-        summary: "Search PoE2 active & support gems.",
+        usage: "[<query>] [--limit 20] [--include-unobtainable]",
+        summary: "Search PoE2 active & support gems (filters 1.0 unobtainable gems by default).",
       },
       {
         name: "unique",

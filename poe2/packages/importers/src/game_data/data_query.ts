@@ -13,6 +13,7 @@ import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { normalizeLookupKey } from "../shared/guards.js";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTreeData } from "./data_query_tree.js";
+import type { FilteredUnobtainableGemSummary } from "./gem_obtainability.js";
 import {
   type GameDataStore,
   type GameDataStoreOptions,
@@ -41,6 +42,7 @@ export interface DataQueryOptions extends GameDataStoreOptions {
   readonly limit?: number | undefined;
   readonly tameableOnly?: boolean | undefined;
   readonly maxSpirit?: number | undefined;
+  readonly includeUnobtainable?: boolean | undefined;
   readonly store?: GameDataStore | undefined;
 }
 
@@ -53,6 +55,8 @@ export interface DataQueryResult {
   readonly count: number;
   readonly items: readonly Record<string, unknown>[];
   readonly warnings: readonly string[];
+  readonly filteredUnobtainableCount?: number | undefined;
+  readonly filteredUnobtainable?: readonly FilteredUnobtainableGemSummary[] | undefined;
   readonly staleBaseWarning?: StaleBaseWarning | undefined;
   readonly missingTranslations: readonly MissingTranslationEntry[];
   readonly r05Disclosure?: string | undefined;
@@ -460,8 +464,21 @@ export function queryGameData(
 
   switch (kind) {
     case "gem": {
-      const items = queryGemsData(store, needleLow, needleFolded, limit);
-      return { ...baseEnvelope, count: items.length, items };
+      const res = queryGemsData(store, needleLow, needleFolded, limit, {
+        includeUnobtainable: options.includeUnobtainable,
+      });
+      return {
+        ...baseEnvelope,
+        count: res.items.length,
+        items: res.items,
+        warnings: res.warnings,
+        ...(res.filteredUnobtainableCount > 0
+          ? {
+              filteredUnobtainableCount: res.filteredUnobtainableCount,
+              filteredUnobtainable: res.filteredUnobtainable,
+            }
+          : {}),
+      };
     }
     case "base": {
       const res = queryBases(store, query, realm, limit);

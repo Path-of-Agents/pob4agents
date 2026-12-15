@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export { type DataQueryKind, queryGameData } from "./data_query.js";
 export {
+  classifyGemObtainability,
+  type FilteredUnobtainableGemSummary,
+  type GemObtainabilityInput,
+  type GemObtainabilityResult,
+  type GemUnobtainableReason,
+  UNOBTAINABLE_1_0_LABEL,
+} from "./gem_obtainability.js";
+export {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
   type EnrichedFactCard,

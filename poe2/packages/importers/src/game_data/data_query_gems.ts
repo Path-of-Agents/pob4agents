@@ -1,12 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan } from "@pob4agents/core";
 import {
+  classifyGemObtainability,
+  type FilteredUnobtainableGemSummary,
+  UNOBTAINABLE_1_0_LABEL,
+} from "./gem_obtainability.js";
+import {
   formatQualityStatLabel,
   getGemGrantedEffectIds,
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
 } from "./gem_quality_parser.js";
 import type { GameDataStore } from "./store.js";
+
+const MAX_FILTERED_UNOBTAINABLE_SUMMARIES = 20;
+
+export interface QueryGemsOptions {
+  readonly includeUnobtainable?: boolean | undefined;
+}
+
+export interface QueryGemsResult {
+  readonly items: Record<string, unknown>[];
+  readonly warnings: string[];
+  readonly filteredUnobtainableCount: number;
+  readonly filteredUnobtainable: FilteredUnobtainableGemSummary[];
+}
 
 export function matchesNeedle(haystack: string, needleLow: string, needleFolded: string): boolean {
   if (needleLow.length === 0) {
@@ -21,15 +39,29 @@ export function queryGemsData(
   needleLow: string,
   needleFolded: string,
   limit: number,
-): Record<string, unknown>[] {
+  options: QueryGemsOptions = {},
+): QueryGemsResult {
+  const includeUnobtainable = options.includeUnobtainable === true;
   const luaSrc = store.getGemLuaSource();
-  const gemLuaByName = new Map(luaSrc.gems.map((g) => [g.name.toLowerCase(), g]));
-  const gemLuaById = new Map(luaSrc.gems.map((g) => [g.gemId, g]));
+  const hasLoadedEngineGems = luaSrc.gems.length > 0;
+  const gemLuaById = new Map<string, ParsedGemLuaEntry>();
+  const gemLuaByGameId = new Map<string, ParsedGemLuaEntry>();
+  const gemLuaByName = new Map<string, ParsedGemLuaEntry>();
   const gemLuaByGrantedEffectId = new Map<string, ParsedGemLuaEntry>();
   for (const g of luaSrc.gems) {
+    gemLuaById.set(g.gemId, g);
+    if (g.gameId !== undefined && g.gameId.length > 0) {
+      gemLuaByGameId.set(g.gameId, g);
+    }
+    const nameKey = g.name.toLowerCase();
+    const prevByName = gemLuaByName.get(nameKey);
+    if (prevByName === undefined || (g.tier ?? 0) >= (prevByName.tier ?? 0)) {
+      gemLuaByName.set(nameKey, g);
+    }
     for (const effId of getGemGrantedEffectIds(g)) {
       const key = effId.toLowerCase();
-      if (!gemLuaByGrantedEffectId.has(key)) {
+      const prevByEff = gemLuaByGrantedEffectId.get(key);
+      if (prevByEff === undefined || (g.tier ?? 0) >= (prevByEff.tier ?? 0)) {
         gemLuaByGrantedEffectId.set(key, g);
       }
     }
@@ -41,6 +73,9 @@ export function queryGemsData(
   );
 
   const out: Record<string, unknown>[] = [];
+  const filteredUnobtainable: FilteredUnobtainableGemSummary[] = [];
+  let filteredUnobtainableCount = 0;
+
   for (const gem of store.getGems()) {
     if (
       !matchesNeedle(gem.name, needleLow, needleFolded) &&
@@ -53,8 +88,11 @@ export function queryGemsData(
 
     const luaGem =
       gemLuaById.get(gem.gemId) ??
-      gemLuaByName.get(gem.name.toLowerCase()) ??
-      (gem.skillId.length > 0 ? gemLuaByGrantedEffectId.get(gem.skillId.toLowerCase()) : undefined);
+      gemLuaByGameId.get(gem.gemId) ??
+      (gem.skillId.length > 0
+        ? gemLuaByGrantedEffectId.get(gem.skillId.toLowerCase())
+        : undefined) ??
+      gemLuaByName.get(gem.name.toLowerCase());
     const effectIds =
       luaGem !== undefined
         ? getGemGrantedEffectIds(luaGem)
@@ -78,6 +116,48 @@ export function queryGemsData(
     }
 
     const luaSkill = fallbackSkill;
+    const primarySkill =
+      luaGem !== undefined
+        ? skillById.get(luaGem.grantedEffectId)
+        : gem.skillId.length > 0
+          ? skillById.get(gem.skillId)
+          : undefined;
+    const isLineage =
+      luaGem?.isLineage === true || relatedSkills.some((sk) => sk.isLineage === true);
+
+    const obtainability = classifyGemObtainability({
+      name: gem.name,
+      isSupport: gem.isSupport,
+      hasLoadedEngineGems,
+      luaGem,
+      luaSkill: primarySkill,
+      isLineage,
+      description: luaSkill?.description,
+      statLines: luaSkill?.statLines,
+    });
+
+    if (!obtainability.obtainable && !includeUnobtainable) {
+      filteredUnobtainableCount += 1;
+      if (filteredUnobtainable.length < MAX_FILTERED_UNOBTAINABLE_SUMMARIES) {
+        filteredUnobtainable.push({
+          name: gem.name,
+          zhCn: gem.zhCn,
+          zhTw: gem.zhTw,
+          label: obtainability.label ?? UNOBTAINABLE_1_0_LABEL,
+          reasons: obtainability.reasons,
+          ...(obtainability.note !== undefined ? { note: obtainability.note } : {}),
+        });
+      }
+      continue;
+    }
+
+    if (out.length >= limit) {
+      if (includeUnobtainable) {
+        break;
+      }
+      continue;
+    }
+
     const tags = [
       ...new Set([...(luaGem?.tags ?? []), ...relatedSkills.flatMap((sk) => sk.skillTypes ?? [])]),
     ];
@@ -109,6 +189,7 @@ export function queryGemsData(
     out.push({
       ...gem,
       ...(luaGem?.gemType ? { gemType: luaGem.gemType } : {}),
+      ...(luaGem?.tier !== undefined ? { tier: luaGem.tier } : {}),
       ...(luaGem?.naturalMaxLevel !== undefined ? { naturalMaxLevel: luaGem.naturalMaxLevel } : {}),
       ...(tags.length > 0 ? { tags } : {}),
       ...(spiritCost !== undefined ? { spiritCost } : {}),
@@ -123,10 +204,25 @@ export function queryGemsData(
       ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
         ? { stats: luaSkill.statLines }
         : {}),
+      ...(!obtainability.obtainable
+        ? {
+            obtainable: false,
+            obtainabilityLabel: obtainability.label ?? UNOBTAINABLE_1_0_LABEL,
+            unobtainableReasons: obtainability.reasons,
+            ...(obtainability.note !== undefined ? { unobtainableNote: obtainability.note } : {}),
+          }
+        : {}),
     });
-    if (out.length >= limit) {
+    if (out.length >= limit && includeUnobtainable) {
       break;
     }
   }
-  return out;
+
+  const warnings: string[] = [];
+  if (filteredUnobtainableCount > 0) {
+    warnings.push(
+      `Filtered ${filteredUnobtainableCount} ${UNOBTAINABLE_1_0_LABEL} gem(s) (pass --include-unobtainable to include removed/legacy entries).`,
+    );
+  }
+  return { items: out, warnings, filteredUnobtainableCount, filteredUnobtainable };
 }
