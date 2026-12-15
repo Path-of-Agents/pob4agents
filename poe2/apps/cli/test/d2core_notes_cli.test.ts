@@ -232,6 +232,15 @@ if (process.env.POB2_LIVE_D2CORE_TESTS === "1") {
         const impObj = parseJsonObj(impRes.stdout);
         assert.equal(impObj.ok, true);
         assert.equal(impObj.sourceKind, "d2core_url");
+        const warnings = Array.isArray(impObj.warnings)
+          ? impObj.warnings.filter((w): w is string => typeof w === "string")
+          : [];
+        const unmappedSoulCores = warnings.filter((w) => w.includes("Unmapped SoulCore"));
+        assert.deepEqual(
+          unmappedSoulCores,
+          [],
+          `Expected 0 unmapped SoulCore warnings for ${id}, got: ${unmappedSoulCores.join("; ")}`,
+        );
       });
     }
   });

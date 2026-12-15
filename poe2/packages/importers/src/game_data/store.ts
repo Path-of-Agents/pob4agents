@@ -96,6 +96,7 @@ export interface RuneInstillData {
   readonly instills: readonly CatalogInstillEntry[];
   readonly goldRespecPrices: readonly number[];
   readonly spiritSupports: readonly CatalogSpiritSupportEntry[];
+  readonly soulCoreMetadataToEn: Readonly<Record<string, string>>;
 }
 
 export interface CatalogGemEntry {

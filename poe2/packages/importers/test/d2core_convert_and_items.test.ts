@@ -12,6 +12,7 @@ import { convertD2CorePlanToPob2Xml } from "../src/build_import/d2core/convert.j
 import {
   createEmptyD2CoreEngineTables,
   type D2CoreEngineTables,
+  loadD2CoreEngineTables,
   parseBasesLuaText,
   parseFlavourTextLua,
   parseModRunesNamesLua,
@@ -32,6 +33,7 @@ import {
 } from "../src/build_import/d2core/passives.js";
 import { parseStatDescriptionsLua } from "../src/build_import/d2core/stat_describer.js";
 import { resolvePoe2BuildSource } from "../src/build_import/resolver.js";
+import { GameDataStore } from "../src/game_data/store.js";
 
 function buildFixtureTables(): D2CoreEngineTables {
   const baseByMetadata = new Map<string, { readonly name: string; readonly type: string }>();
@@ -584,5 +586,97 @@ describe("d2core passive replay, special jewels, gear & multi-variant conversion
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it("wires official GameDataStore SoulCores SSOT into loadD2CoreEngineTables and preserves override priority", () => {
+    const store = new GameDataStore();
+    const catalog = store.getRuneInstillData();
+    assert.ok(
+      Object.keys(catalog.soulCoreMetadataToEn).length >= 300,
+      "Expected shipped rune_instill_catalog.json.gz to carry >= 300 SoulCore mappings",
+    );
+
+    const tablesFromStore = loadD2CoreEngineTables({ store });
+    assert.equal(
+      tablesFromStore.resolveSoulCoreMetadata("Metadata/Items/SoulCores/RuneSpecial15"),
+      "Courtesan Mannan's Rune of Cruelty",
+    );
+    assert.equal(
+      tablesFromStore.resolveSoulCoreMetadata("Metadata/Items/SoulCores/SoulCoreLight"),
+      "Soul Core of Azcapa",
+    );
+    assert.equal(
+      tablesFromStore.resolveSoulCoreMetadata("Metadata/Items/SoulCores/TalismanMonkey"),
+      "Primate Idol",
+    );
+    assert.equal(
+      tablesFromStore.resolveSoulCoreMetadata("Metadata/Items/SoulCores/TalismanSpecial7"),
+      "Idol of Ralakesh",
+    );
+    assert.equal(
+      tablesFromStore.resolveSoulCoreMetadata("Metadata/Items/SoulCores/RuneOlrothsLegacyMjölner"),
+      "Legacy of Mjolner",
+    );
+    assert.equal(
+      tablesFromStore.resolveSoulCoreMetadata("Metadata/Items/SoulCores/RuneOlrothsLegacyMjolner"),
+      "Legacy of Mjolner",
+    );
+
+    const warnings = new Set<string>();
+    const rendered = renderD2CoreItem(
+      {
+        rarity: 2,
+        name: "Doom Fang",
+        base: "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBow16",
+        sockets: [
+          "Metadata/Items/SoulCores/RuneSpecial15",
+          "Metadata/Items/SoulCores/SoulCoreLight",
+          "Metadata/Items/SoulCores/TalismanMonkey",
+          "Metadata/Items/SoulCores/TalismanSpecial7",
+        ],
+      },
+      {
+        ...tablesFromStore,
+        baseByMetadata: new Map([
+          [
+            "metadata/items/weapons/twohandweapons/bows/fourbow16",
+            { name: "Gemini Bow", type: "Bow" },
+          ],
+        ]),
+      },
+      warnings,
+    );
+    assert.ok(rendered !== null);
+    assert.ok(rendered.text.includes("Rune: Courtesan Mannan's Rune of Cruelty"));
+    assert.ok(rendered.text.includes("Rune: Soul Core of Azcapa"));
+    assert.ok(rendered.text.includes("Rune: Primate Idol"));
+    assert.ok(rendered.text.includes("Rune: Idol of Ralakesh"));
+    assert.equal(
+      [...warnings].filter((w) => w.includes("Unmapped SoulCore")).length,
+      0,
+      `Expected 0 unmapped SoulCore warnings, got: ${[...warnings].join("; ")}`,
+    );
+
+    // Explicit soulCoreMetadataToEn injection must override the SSOT map without polluting cache.
+    const overridden = loadD2CoreEngineTables({
+      store,
+      soulCoreMetadataToEn: new Map([
+        ["Metadata/Items/SoulCores/RuneSpecial15", "Custom Test Override Rune"],
+      ]),
+    });
+    assert.equal(
+      overridden.resolveSoulCoreMetadata("Metadata/Items/SoulCores/RuneSpecial15"),
+      "Custom Test Override Rune",
+    );
+    assert.equal(
+      overridden.resolveSoulCoreMetadata("Metadata/Items/SoulCores/SoulCoreLight"),
+      "Soul Core of Azcapa",
+    );
+    assert.equal(
+      loadD2CoreEngineTables({ store }).resolveSoulCoreMetadata(
+        "Metadata/Items/SoulCores/RuneSpecial15",
+      ),
+      "Courtesan Mannan's Rune of Cruelty",
+    );
   });
 });

@@ -248,15 +248,43 @@ export function parseTreeNodeLookupsLua(luaText: string): {
   return { notableByStringId, nodeNameByHash };
 }
 
+function foldMetadataLookupKey(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function registerSoulCoreKey(target: Map<string, string>, rawKey: string, enName: string): void {
+  const lower = rawKey.trim().toLowerCase();
+  const folded = foldMetadataLookupKey(rawKey);
+  const tail = extractMetadataTail(rawKey);
+  const foldedTail = foldMetadataLookupKey(tail);
+  if (lower.length > 0) target.set(lower, enName);
+  if (folded.length > 0) target.set(folded, enName);
+  if (tail.length > 0) target.set(tail, enName);
+  if (foldedTail.length > 0) target.set(foldedTail, enName);
+}
+
 function buildSoulCoreResolver(
   runeNames: ReadonlySet<string>,
   injectedMap?: ReadonlyMap<string, string> | undefined,
+  storeMetadataToEn?: Readonly<Record<string, string>> | undefined,
 ): (metadataId: string) => string | null {
-  const lowerInjected = new Map<string, string>();
+  const lookupMap = new Map<string, string>();
+  if (storeMetadataToEn !== undefined) {
+    for (const [k, v] of Object.entries(storeMetadataToEn)) {
+      if (v.trim().length > 0) {
+        registerSoulCoreKey(lookupMap, k, v.trim());
+      }
+    }
+  }
   if (injectedMap !== undefined) {
     for (const [k, v] of injectedMap.entries()) {
-      lowerInjected.set(k.trim().toLowerCase(), v);
-      lowerInjected.set(extractMetadataTail(k), v);
+      if (v.trim().length > 0) {
+        registerSoulCoreKey(lookupMap, k, v.trim());
+      }
     }
   }
   const runeByCompact = new Map<string, string>();
@@ -266,8 +294,14 @@ function buildSoulCoreResolver(
 
   return (metadataId: string): string | null => {
     const norm = metadataId.trim().toLowerCase();
+    const folded = foldMetadataLookupKey(metadataId);
     const tail = extractMetadataTail(metadataId);
-    const direct = lowerInjected.get(norm) ?? lowerInjected.get(tail);
+    const foldedTail = foldMetadataLookupKey(tail);
+    const direct =
+      lookupMap.get(norm) ??
+      lookupMap.get(folded) ??
+      lookupMap.get(tail) ??
+      lookupMap.get(foldedTail);
     if (direct !== undefined) {
       return direct;
     }
@@ -426,17 +460,17 @@ export function loadD2CoreEngineTables(
   const resolvedTreeVer =
     options.treeVersion?.trim() ||
     (engineDir.length > 0 ? discoverLatestTreeVersion(engineDir, "1_0", treeOpts) : "1_0");
-  const cacheKey = `${engineDir}|${resolvedTreeVer}`;
+  const store =
+    options.store !== undefined && (engineDir.length === 0 || options.store.engineDir === engineDir)
+      ? options.store
+      : getGameDataStore(engineDir.length > 0 ? { engineDir } : {});
+
+  const cacheKey = `${engineDir}|${resolvedTreeVer}|${store.dataDir}`;
   const cached =
     options.soulCoreMetadataToEn === undefined ? TABLES_CACHE.get(cacheKey) : undefined;
   if (cached !== undefined) {
     return cached;
   }
-
-  const store =
-    options.store !== undefined && (engineDir.length === 0 || options.store.engineDir === engineDir)
-      ? options.store
-      : getGameDataStore(engineDir.length > 0 ? { engineDir } : {});
 
   const baseByMetadata = new Map<string, D2CoreBaseMeta>();
   let uniqueNameById = new Map<string, string>();
@@ -511,6 +545,7 @@ export function loadD2CoreEngineTables(
   }
 
   const gemIndices = populateGemIndices(store);
+  const storeSoulCoreMap = store.getRuneInstillData().soulCoreMetadataToEn;
   const tables: D2CoreEngineTables = {
     treeVersion: resolvedTreeVer,
     baseByMetadata,
@@ -525,7 +560,11 @@ export function loadD2CoreEngineTables(
     classSpecs,
     questBooleanKeys,
     questOptionKeys,
-    resolveSoulCoreMetadata: buildSoulCoreResolver(runeNames, options.soulCoreMetadataToEn),
+    resolveSoulCoreMetadata: buildSoulCoreResolver(
+      runeNames,
+      options.soulCoreMetadataToEn,
+      storeSoulCoreMap,
+    ),
   };
 
   if (options.soulCoreMetadataToEn === undefined && engineDir.length > 0) {
