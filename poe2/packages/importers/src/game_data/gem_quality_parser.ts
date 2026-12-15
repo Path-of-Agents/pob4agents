@@ -10,6 +10,7 @@ export interface ParsedGemLuaEntry {
   readonly isSupport: boolean;
   readonly isLineage: boolean;
   readonly gemType: string;
+  readonly tier?: number | undefined;
   readonly naturalMaxLevel: number;
   readonly tags?: readonly string[] | undefined;
 }
@@ -72,6 +73,7 @@ export interface ParsedSkillQualityEntry {
   readonly fromItem?: boolean | undefined;
   readonly support: boolean;
   readonly hidden: boolean;
+  readonly isLineage?: boolean | undefined;
   readonly qualityStats: readonly GemQualityStatEntry[];
   readonly altQualityStats: readonly GemQualityStatEntry[];
   readonly description?: string | undefined;
@@ -264,6 +266,7 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
         /\bgrants_active_skill\s*=\s*false\b/.test(tagsBody);
       const isLineage =
         matchBoolField(block, "isLineage") === true || /\blineage\s*=\s*true\b/.test(tagsBody);
+      const tier = matchNumberField(block, "Tier");
       const naturalMaxLevel = matchNumberField(block, "naturalMaxLevel") ?? 20;
       const tags: string[] = [];
       const tagRe = /\b([a-zA-Z0-9_]+)\s*=\s*true\b/g;
@@ -291,6 +294,7 @@ export function parseGemsLuaText(source: string): ParsedGemLuaEntry[] {
         isSupport,
         isLineage,
         gemType,
+        ...(tier !== undefined ? { tier } : {}),
         naturalMaxLevel,
         ...(tags.length > 0 ? { tags } : {}),
       });
@@ -418,13 +422,17 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
     }
     const baseTypeName = matchStringField(block, "baseTypeName");
     const fromItem = matchBoolField(block, "fromItem") === true;
+    const hidden = matchBoolField(block, "hidden") === true;
+    const isLineage = matchBoolField(block, "isLineage") === true;
     if (
       qEntries.length > 0 ||
       altEntries.length > 0 ||
       description !== undefined ||
       spiritReservation !== undefined ||
       skillTypes.length > 0 ||
-      fromItem
+      fromItem ||
+      hidden ||
+      isLineage
     ) {
       out.push({
         skillId,
@@ -432,7 +440,8 @@ export function parseSkillQualityStatsLuaText(source: string): ParsedSkillQualit
         ...(baseTypeName !== undefined && baseTypeName.length > 0 ? { baseTypeName } : {}),
         ...(fromItem ? { fromItem: true } : {}),
         support: matchBoolField(block, "support") === true,
-        hidden: matchBoolField(block, "hidden") === true,
+        hidden,
+        ...(isLineage ? { isLineage: true } : {}),
         qualityStats: qEntries,
         altQualityStats: altEntries,
         ...(description !== undefined && description.length > 0 ? { description } : {}),

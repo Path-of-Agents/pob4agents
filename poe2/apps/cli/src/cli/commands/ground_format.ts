@@ -7,11 +7,13 @@ import {
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
-import type {
-  DataQueryKind,
-  EnrichedFactCard,
-  GroundBatchLookupResult,
-  GroundLookupResult,
+import {
+  type DataQueryKind,
+  type EnrichedFactCard,
+  type FilteredUnobtainableGemSummary,
+  type GroundBatchLookupResult,
+  type GroundLookupResult,
+  UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/importers";
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
 
@@ -353,7 +355,15 @@ export function formatDataItemLines(
     const name = readStringOr(item, "name") || "Gem";
     const zh = readStringOr(item, "zhCn") || readStringOr(item, "zhTw");
     const kindLabel = item.isSupport === true ? "Support" : "Active";
-    const lines = [`- **${name}**${zh ? ` (${zh})` : ""} [${kindLabel}]`];
+    const unobtainableTag =
+      item.obtainable === false
+        ? ` ${readStringOr(item, "obtainabilityLabel") || UNOBTAINABLE_1_0_LABEL}`
+        : "";
+    const lines = [`- **${name}**${zh ? ` (${zh})` : ""} [${kindLabel}]${unobtainableTag}`];
+    const unobtainableNote = readStringOr(item, "unobtainableNote");
+    if (item.obtainable === false && unobtainableNote.length > 0) {
+      lines.push(`  - Obtainability: ${unobtainableNote}`);
+    }
     const tags = readStrArray(item, "tags");
     if (tags.length > 0) {
       lines.push(`  - Tags: ${tags.join(", ")}`);
@@ -420,4 +430,27 @@ export function formatDataItemLines(
     readStringOr(item, "slug") ||
     readStringOr(item, "text");
   return [`- ${label}${extra ? ` — ${extra}` : ""}`];
+}
+
+export function formatFilteredUnobtainableGemsLines(
+  filteredCount: number,
+  summaries: readonly FilteredUnobtainableGemSummary[],
+): string[] {
+  if (filteredCount <= 0) {
+    return [];
+  }
+  const shown = summaries.slice(0, 20);
+  const lines = [
+    `> ${UNOBTAINABLE_1_0_LABEL} 已默认过滤 ${filteredCount} 个不可获取宝石（使用 \`--include-unobtainable\` 可包含并标注查看）：`,
+  ];
+  for (const s of shown) {
+    const zh = s.zhCn || s.zhTw;
+    const zhPart = zh && zh !== s.name ? ` (${zh})` : "";
+    const notePart = s.note !== undefined && s.note.length > 0 ? ` — ${s.note}` : "";
+    lines.push(`> - ${s.label} **${s.name}**${zhPart}${notePart}`);
+  }
+  if (filteredCount > shown.length) {
+    lines.push(`> - ... 及另外 ${filteredCount - shown.length} 个不可获取宝石`);
+  }
+  return lines;
 }
