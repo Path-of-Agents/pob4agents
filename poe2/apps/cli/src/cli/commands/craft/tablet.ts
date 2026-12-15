@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { performance } from "node:perf_hooks";
-import { AppError, EXIT_CODES, echoArg, ownValue } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, normalizeLookupKey, ownValue } from "@pob4agents/core";
 import { inspectItemText } from "@pob4agents/craft";
 import { lockSecurableQuery, priceSingleItem } from "@pob4agents/importers";
 import {
@@ -235,14 +235,18 @@ async function handleTabletPlan(ctx: CliCommandContext, args: readonly string[])
   return emitCommandOutput(ctx, payload, lines.join("\n"));
 }
 
-function normalizeTabletLineKey(line: string): string {
-  return line.trim().replace(/\s+/g, " ").toLowerCase();
+function normalizeTabletModKey(rawModText: string): string {
+  return rawModText
+    .split(/\r?\n/)
+    .map((line) => normalizeLookupKey(line))
+    .filter((line) => line.length > 0)
+    .join("\n");
 }
 
 function buildCraftTabletSideResolver(
   ctx: CliCommandContext,
   rawText: string,
-): ((modLine: string) => "prefix" | "suffix" | null) | undefined {
+): ((modLine: string, index: number) => "prefix" | "suffix" | null) | undefined {
   let rep: ReturnType<typeof inspectItemText>;
   try {
     const engine = loadCraftEngine({
@@ -251,46 +255,63 @@ function buildCraftTabletSideResolver(
       env: ctx.env,
     });
     rep = inspectItemText(rawText, engine);
-  } catch {
-    return undefined;
+  } catch (err) {
+    if (err instanceof AppError) {
+      return undefined;
+    }
+    throw err;
   }
   if (rep.itemCategory !== "tablet" || rep.rarity === "UNIQUE") {
     return undefined;
   }
-  const sideQueues = new Map<string, Array<"prefix" | "suffix">>();
-  const enqueue = (rawModText: string, side: "prefix" | "suffix"): void => {
-    for (const part of rawModText.split(/\r?\n/)) {
-      const key = normalizeTabletLineKey(part);
-      if (key.length === 0) {
-        continue;
-      }
-      const list = sideQueues.get(key);
-      if (list === undefined) {
-        sideQueues.set(key, [side]);
-      } else {
-        list.push(side);
-      }
+  const sidesByKey = new Map<string, Array<"prefix" | "suffix">>();
+  const recordResolved = (rawModText: string, side: "prefix" | "suffix"): void => {
+    const key = normalizeTabletModKey(rawModText);
+    if (key.length === 0) {
+      return;
+    }
+    const list = sidesByKey.get(key);
+    if (list === undefined) {
+      sidesByKey.set(key, [side]);
+    } else {
+      list.push(side);
     }
   };
   for (const mod of rep.prefixes) {
     if (mod.resolved) {
-      enqueue(mod.rawText, "prefix");
+      recordResolved(mod.rawText, "prefix");
     }
   }
   for (const mod of rep.suffixes) {
     if (mod.resolved) {
-      enqueue(mod.rawText, "suffix");
+      recordResolved(mod.rawText, "suffix");
     }
   }
-  if (sideQueues.size === 0) {
+  if (sidesByKey.size === 0) {
     return undefined;
   }
-  return (modLine: string): "prefix" | "suffix" | null => {
-    const list = sideQueues.get(normalizeTabletLineKey(modLine));
+
+  // Deterministic index-keyed resolution: idempotent across repeated calls with the same (modLine, index).
+  const assignedByIndex = new Map<number, "prefix" | "suffix" | null>();
+  const usedCountByKey = new Map<string, number>();
+  return (modLine: string, index: number): "prefix" | "suffix" | null => {
+    const existing = assignedByIndex.get(index);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const key = normalizeTabletModKey(modLine);
+    const list = sidesByKey.get(key);
     if (list === undefined || list.length === 0) {
+      assignedByIndex.set(index, null);
       return null;
     }
-    return list.shift() ?? null;
+    const used = usedCountByKey.get(key) ?? 0;
+    const resolved = used < list.length ? (list[used] ?? null) : null;
+    if (resolved !== null) {
+      usedCountByKey.set(key, used + 1);
+    }
+    assignedByIndex.set(index, resolved);
+    return resolved;
   };
 }
 
@@ -365,6 +386,8 @@ async function handleTabletInspect(
     prefixCount: inspected.prefixCount,
     suffixCount: inspected.suffixCount,
     openSlots: inspected.openSlots,
+    unclassifiedModCount: inspected.unclassifiedModCount,
+    overflowModCount: inspected.overflowModCount,
     mods: inspected.mods,
     synergyTags: inspected.synergyTags,
     verdict: inspected.verdict,
@@ -404,12 +427,17 @@ async function handleTabletInspect(
     }
   }
 
+  const allWarnings = [...inspected.warnings, ...priceWarnings];
+  if (allWarnings.length > 0) {
+    payload.warnings = allWarnings;
+  }
+
   const lines = [
     `### PoE2 Tablet Inspect — ${inspected.canonicalBase} (${inspected.rarity}, ${inspected.usesRemaining}/${inspected.maxUses} uses)`,
     `- Verdict: \`${inspected.verdict}\` | Slots: ${inspected.prefixCount}P+${inspected.suffixCount}S (open ${inspected.openSlots.openPrefix}P/${inspected.openSlots.openSuffix}S) | Corrupted=${inspected.corrupted}`,
     `- Trade2 (securable): ${inspected.tradeUrl}`,
     `- ${inspected.weightDisclosure}`,
-    ...priceWarnings.map((w) => `- [warning] ${w}`),
+    ...allWarnings.map((w) => `- [warning] ${w}`),
   ];
   return emitCommandOutput(ctx, payload, lines.join("\n"));
 }

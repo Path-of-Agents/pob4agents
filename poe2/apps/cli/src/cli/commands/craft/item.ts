@@ -83,6 +83,8 @@ async function delegateToTabletInspect(
     prefixCount: inspected.prefixCount,
     suffixCount: inspected.suffixCount,
     openSlots: inspected.openSlots,
+    unclassifiedModCount: inspected.unclassifiedModCount,
+    overflowModCount: inspected.overflowModCount,
     mods: inspected.mods,
     synergyTags: inspected.synergyTags,
     verdict: inspected.verdict,
@@ -121,11 +123,16 @@ async function delegateToTabletInspect(
     }
   }
 
+  const allWarnings = [...inspected.warnings, ...priceWarnings];
+  if (allWarnings.length > 0) {
+    payload.warnings = allWarnings;
+  }
+
   const md = [
     `### PoE2 Item Inspect -> Delegated to Tablet Inspector (${inspected.canonicalBase})`,
     `- Verdict: \`${inspected.verdict}\` | Uses: ${inspected.usesRemaining}/${inspected.maxUses} | Trade2 (securable): ${inspected.tradeUrl}`,
     `- ${inspected.weightDisclosure}`,
-    ...priceWarnings.map((w) => `- [warning] ${w}`),
+    ...allWarnings.map((w) => `- [warning] ${w}`),
   ].join("\n");
   return emitCommandOutput(ctx, payload, md);
 }

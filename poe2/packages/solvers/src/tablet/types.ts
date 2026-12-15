@@ -209,9 +209,12 @@ export interface OpenSlots {
   readonly summary: string;
 }
 
+export type TabletModSideConfidence = "authoritative" | "heuristic" | "unclassified";
+
 export interface ParsedTabletMod {
   readonly text: string;
-  readonly slot: "prefix" | "suffix" | "unique";
+  readonly slot: "prefix" | "suffix" | "unique" | "unclassified";
+  readonly sideConfidence: TabletModSideConfidence;
   readonly highValue: boolean;
   readonly tag: string | null;
 }
@@ -250,6 +253,9 @@ export interface TabletInspectResult {
   readonly prefixCount: number;
   readonly suffixCount: number;
   readonly openSlots: OpenSlots;
+  readonly unclassifiedModCount: number;
+  readonly overflowModCount: number;
+  readonly warnings: readonly string[];
   readonly mods: readonly ParsedTabletMod[];
   readonly synergyTags: readonly string[];
   readonly reverseRollAudit: ReverseRollAudit | null;

@@ -204,4 +204,98 @@ describe("CLI tablet inspect, item inspect, and craft inspect P/S consistency", 
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("merges multi-line hybrid tablet mods into single slots and caps unclassified overflow with warnings", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tablet-hybrid-overflow-"));
+    try {
+      const env = { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+      // Multi-line 2-line hybrid prefix (TowerAdditionalAzmeriWisp1) occupies 1 prefix slot identically in both commands.
+      const enMagicHybridAzmeri = [
+        "Item Class: Tablet",
+        "Rarity: Magic",
+        "Breach Tablet",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        "% increased Quantity of Waystones found in Map",
+        "Map contains 1 additional Azmeri Spirits",
+      ].join("\n");
+      const hybridTab = TabletInspectOutputSchema.parse(
+        parseJsonObj(
+          (
+            await captureCli(["tablet", "inspect", "--text", enMagicHybridAzmeri, "--json"], {
+              env,
+            })
+          ).stdout,
+        ),
+      );
+      const hybridCraft = parseJsonObj(
+        (await captureCli(["craft", "inspect", "--text", enMagicHybridAzmeri, "--json"], { env }))
+          .stdout,
+      );
+      const hybridCraftP = Array.isArray(hybridCraft.prefixes) ? hybridCraft.prefixes : [];
+      const hybridCraftS = Array.isArray(hybridCraft.suffixes) ? hybridCraft.suffixes : [];
+      assert.equal(hybridTab.prefixCount, 1);
+      assert.equal(hybridTab.suffixCount, 0);
+      assert.equal(hybridTab.prefixCount, hybridCraftP.length);
+      assert.equal(hybridTab.suffixCount, hybridCraftS.length);
+      assert.equal(hybridTab.openSlots.openPrefix, 0);
+      assert.equal(hybridTab.openSlots.openSuffix, 1);
+
+      // 3-line hybrid suffix (TowerAdditionalShrine1) occupies strictly 1 suffix slot on a Magic tablet.
+      const cnMagicShrine = [
+        "物品类别: 石板",
+        "稀有度: 魔法",
+        "驱灵仪式石板",
+        "--------",
+        "物品等级: 82",
+        "--------",
+        "地图内怪物群规模降低 10%",
+        "地图内找到的引路石数量提高 10%",
+        "地图包含 1 个额外的神龛",
+      ].join("\n");
+      const shrineTab = TabletInspectOutputSchema.parse(
+        parseJsonObj(
+          (await captureCli(["tablet", "inspect", "--text", cnMagicShrine, "--json"], { env }))
+            .stdout,
+        ),
+      );
+      assert.equal(shrineTab.prefixCount, 0);
+      assert.equal(shrineTab.suffixCount, 1);
+      assert.equal(shrineTab.openSlots.openPrefix, 1);
+      assert.equal(shrineTab.openSlots.openSuffix, 0);
+
+      // 5 unclassified lines on a Rare tablet stay capped at 2P+2S and emit explicit overflow/unclassified warnings.
+      const overflowRare = [
+        "Item Class: Tablet",
+        "Rarity: Rare",
+        "Overflow Slate",
+        "Ritual Tablet",
+        "--------",
+        "Unrecognized Future Mod A",
+        "Unrecognized Future Mod B",
+        "Unrecognized Future Mod C",
+        "Unrecognized Future Mod D",
+        "Unrecognized Future Mod E",
+      ].join("\n");
+      const overflowTab = TabletInspectOutputSchema.parse(
+        parseJsonObj(
+          (await captureCli(["tablet", "inspect", "--text", overflowRare, "--json"], { env }))
+            .stdout,
+        ),
+      );
+      assert.equal(overflowTab.prefixCount, 2);
+      assert.equal(overflowTab.suffixCount, 2);
+      assert.equal(overflowTab.openSlots.openPrefix, 0);
+      assert.equal(overflowTab.openSlots.openSuffix, 0);
+      assert.equal(overflowTab.unclassifiedModCount, 5);
+      assert.equal(overflowTab.overflowModCount, 1);
+      assert.ok(
+        Array.isArray(overflowTab.warnings) &&
+          overflowTab.warnings.some((w) => w.includes("[tablet-slot-overflow]")),
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

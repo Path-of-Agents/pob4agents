@@ -167,7 +167,7 @@ describe("Tablet inspect affix classification & openSlots invariants", () => {
   });
 
   it("enforces slot-cap invariants for unrecognized future mods, Normal/Magic/Rare/Unique, and Ctrl+Alt headers", () => {
-    // 2 definite suffixes + 1 unknown future mod on Rare must fill an open prefix (1P+2S), never 0P+3S.
+    // 2 definite suffixes + 1 unknown future mod on Rare fills open prefix (1P+2S) with unclassified warning.
     const rareWithUnknown = [
       "Item Class: Tablet",
       "Rarity: Rare",
@@ -183,9 +183,80 @@ describe("Tablet inspect affix classification & openSlots invariants", () => {
     const rareRes = inspectTablet({ text: rareWithUnknown, targetMeta: makeRealmMeta("intl") });
     assert.equal(rareRes.prefixCount, 1);
     assert.equal(rareRes.suffixCount, 2);
+    assert.equal(rareRes.unclassifiedModCount, 1);
+    assert.equal(rareRes.overflowModCount, 0);
+    assert.equal(rareRes.mods[0]?.sideConfidence, "unclassified");
+    assert.ok(rareRes.warnings.some((w) => w.includes("[tablet-unclassified]")));
     assertSlotCapInvariants(rareRes, "rareWithUnknown");
 
-    // 1 definite suffix + 1 unknown future mod on Magic must fill the open prefix (1P+1S), never 0P+2S.
+    // 1 unknown future mod on Rare uses prefix-first allocation (aligned with craft/inspector.ts).
+    const rareSingleUnknown = [
+      "Item Class: Tablet",
+      "Rarity: Rare",
+      "Ritual Tablet",
+      "--------",
+      "Unseen Future Single Modifier",
+    ].join("\n");
+    const rareSingleRes = inspectTablet({
+      text: rareSingleUnknown,
+      targetMeta: makeRealmMeta("intl"),
+    });
+    assert.equal(rareSingleRes.prefixCount, 1);
+    assert.equal(rareSingleRes.suffixCount, 0);
+    assert.equal(rareSingleRes.mods[0]?.slot, "prefix");
+    assert.equal(rareSingleRes.mods[0]?.sideConfidence, "unclassified");
+    assertSlotCapInvariants(rareSingleRes, "rareSingleUnknown");
+
+    // 5 unknown lines on Rare NEVER overflow maxPrefix (2) / maxSuffix (2) and emit overflow warning.
+    const rareFiveUnknown = [
+      "Item Class: Tablet",
+      "Rarity: Rare",
+      "Overflow Slate",
+      "Ritual Tablet",
+      "--------",
+      "Unknown Future Line 1",
+      "Unknown Future Line 2",
+      "Unknown Future Line 3",
+      "Unknown Future Line 4",
+      "Unknown Future Line 5",
+    ].join("\n");
+    const overflowRes = inspectTablet({
+      text: rareFiveUnknown,
+      targetMeta: makeRealmMeta("intl"),
+    });
+    assert.equal(overflowRes.prefixCount, 2);
+    assert.equal(overflowRes.suffixCount, 2);
+    assert.equal(overflowRes.openSlots.openPrefix, 0);
+    assert.equal(overflowRes.openSlots.openSuffix, 0);
+    assert.equal(overflowRes.unclassifiedModCount, 5);
+    assert.equal(overflowRes.overflowModCount, 1);
+    assert.equal(overflowRes.mods[4]?.slot, "unclassified");
+    assert.ok(overflowRes.warnings.some((w) => w.includes("[tablet-slot-overflow]")));
+    assertSlotCapInvariants(overflowRes, "rareFiveUnknown");
+
+    // 3 definite suffixes on Rare NEVER push suffixCount to 3 (stays capped at 2 with overflow warning).
+    const rareThreeSuffixes = [
+      "Item Class: Tablet",
+      "Rarity: Rare",
+      "Suffix Overflow",
+      "Ritual Tablet",
+      "--------",
+      "Map has 85% increased chance to contain Essences",
+      "Map has 75% increased chance to contain Shrines",
+      "Map has 2 additional random Modifiers",
+    ].join("\n");
+    const suffixOverflowRes = inspectTablet({
+      text: rareThreeSuffixes,
+      targetMeta: makeRealmMeta("intl"),
+    });
+    assert.equal(suffixOverflowRes.prefixCount, 0);
+    assert.equal(suffixOverflowRes.suffixCount, 2);
+    assert.equal(suffixOverflowRes.overflowModCount, 1);
+    assert.equal(suffixOverflowRes.mods[2]?.slot, "unclassified");
+    assert.ok(suffixOverflowRes.warnings.some((w) => w.includes("[tablet-slot-overflow]")));
+    assertSlotCapInvariants(suffixOverflowRes, "rareThreeSuffixes");
+
+    // 1 definite suffix + 1 unknown future mod on Magic fills open prefix (1P+1S), never 0P+2S.
     const magicWithUnknown = [
       "Item Class: Tablet",
       "Rarity: Magic",
@@ -199,6 +270,7 @@ describe("Tablet inspect affix classification & openSlots invariants", () => {
     const magicRes = inspectTablet({ text: magicWithUnknown, targetMeta: makeRealmMeta("intl") });
     assert.equal(magicRes.prefixCount, 1);
     assert.equal(magicRes.suffixCount, 1);
+    assert.equal(magicRes.unclassifiedModCount, 1);
     assertSlotCapInvariants(magicRes, "magicWithUnknown");
 
     // Normal tablet has 0P+0S and 0 open slots.
@@ -229,7 +301,7 @@ describe("Tablet inspect affix classification & openSlots invariants", () => {
     assert.equal(uniqueRes.mods[0]?.slot, "unique");
     assertSlotCapInvariants(uniqueRes, "uniqueTablet");
 
-    // Ctrl+Alt headers are stripped (not counted as affixes) and respected for side classification.
+    // Ctrl+Alt headers are stripped and persist across every line in their block until the next `{ ... }` header.
     const ctrlAltTablet = [
       "Item Class: Tablet",
       "Rarity: Rare",
@@ -239,17 +311,109 @@ describe("Tablet inspect affix classification & openSlots invariants", () => {
       "Item Level: 82",
       "--------",
       '{ Prefix Modifier "Custom" (Tier: 1) }',
-      "Custom Prefix Text From Future Patch",
+      "Custom Prefix Text Line 1",
+      "Custom Prefix Text Line 2",
       '{ Suffix Modifier "Of Testing" (Tier: 1) }',
       "Custom Suffix Text From Future Patch",
     ].join("\n");
     const ctrlAltRes = inspectTablet({ text: ctrlAltTablet, targetMeta: makeRealmMeta("intl") });
-    assert.equal(ctrlAltRes.mods.length, 2);
-    assert.equal(ctrlAltRes.prefixCount, 1);
+    assert.equal(ctrlAltRes.mods.length, 3);
+    assert.equal(ctrlAltRes.prefixCount, 2);
     assert.equal(ctrlAltRes.suffixCount, 1);
     assert.equal(ctrlAltRes.mods[0]?.slot, "prefix");
-    assert.equal(ctrlAltRes.mods[1]?.slot, "suffix");
+    assert.equal(ctrlAltRes.mods[1]?.slot, "prefix");
+    assert.equal(ctrlAltRes.mods[1]?.sideConfidence, "authoritative");
+    assert.equal(ctrlAltRes.mods[2]?.slot, "suffix");
     assertSlotCapInvariants(ctrlAltRes, "ctrlAltTablet");
+  });
+
+  it("merges 2-line prefix and 3-line suffix hybrid tablet mods into single slots across EN/CN/TW", () => {
+    const enMagicAzmeri = [
+      "Item Class: Tablet",
+      "Rarity: Magic",
+      "Breach Tablet",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "% increased Quantity of Waystones found in Map",
+      "Map contains 1 additional Azmeri Spirits",
+    ].join("\n");
+    const azmeriRes = inspectTablet({ text: enMagicAzmeri, targetMeta: makeRealmMeta("intl") });
+    assert.equal(azmeriRes.mods.length, 1);
+    assert.equal(azmeriRes.prefixCount, 1);
+    assert.equal(azmeriRes.suffixCount, 0);
+    assert.equal(azmeriRes.mods[0]?.slot, "prefix");
+    assert.equal(azmeriRes.warnings.length, 0);
+    assertSlotCapInvariants(azmeriRes, "enMagicAzmeri");
+
+    const enMagicShrine = [
+      "Item Class: Tablet",
+      "Rarity: Magic",
+      "Ritual Tablet",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "10% reduced Pack Size in Map",
+      "10% increased Quantity of Waystones found in Map",
+      "Map contains 1 additional Shrines",
+    ].join("\n");
+    const shrineRes = inspectTablet({ text: enMagicShrine, targetMeta: makeRealmMeta("intl") });
+    assert.equal(shrineRes.mods.length, 1);
+    assert.equal(shrineRes.prefixCount, 0);
+    assert.equal(shrineRes.suffixCount, 1);
+    assert.equal(shrineRes.mods[0]?.slot, "suffix");
+    assert.equal(shrineRes.warnings.length, 0);
+    assertSlotCapInvariants(shrineRes, "enMagicShrine");
+
+    const cnMagicStrongboxAndExile = [
+      "物品类别: 石板",
+      "稀有度: 魔法",
+      "驱灵仪式石板",
+      "--------",
+      "物品等级: 82",
+      "--------",
+      "地图内找到的引路石数量提高 10%",
+      "地图内会出现 1 个额外的盗贼流放者",
+      "地图内怪物群规模降低 10%",
+      "地图内找到的引路石数量提高 10%",
+      "地图包含 1 个额外的神龛",
+    ].join("\n");
+    const cnHybridRes = inspectTablet({
+      text: cnMagicStrongboxAndExile,
+      targetMeta: makeRealmMeta("cn"),
+    });
+    assert.equal(cnHybridRes.mods.length, 2);
+    assert.equal(cnHybridRes.prefixCount, 1);
+    assert.equal(cnHybridRes.suffixCount, 1);
+    assert.equal(cnHybridRes.mods[0]?.slot, "prefix");
+    assert.equal(cnHybridRes.mods[1]?.slot, "suffix");
+    assert.equal(cnHybridRes.warnings.length, 0);
+    assertSlotCapInvariants(cnHybridRes, "cnMagicStrongboxAndExile");
+
+    const twMagicEssenceAndStrongbox = [
+      "物品種類: 碑牌",
+      "稀有度: 魔法",
+      "祭祀碑牌",
+      "--------",
+      "物品等級: 82",
+      "--------",
+      "地圖內含有額外的1個精髓",
+      "增加 10% 地圖中找到的換界石數量",
+      "減少 10% 地圖內的怪物群大小",
+      "增加 10% 地圖中找到的換界石數量",
+      "地圖內含有額外的1個保險箱",
+    ].join("\n");
+    const twHybridRes = inspectTablet({
+      text: twMagicEssenceAndStrongbox,
+      targetMeta: makeRealmMeta("tw"),
+    });
+    assert.equal(twHybridRes.mods.length, 2);
+    assert.equal(twHybridRes.prefixCount, 1);
+    assert.equal(twHybridRes.suffixCount, 1);
+    assert.equal(twHybridRes.mods[0]?.slot, "prefix");
+    assert.equal(twHybridRes.mods[1]?.slot, "suffix");
+    assert.equal(twHybridRes.warnings.length, 0);
+    assertSlotCapInvariants(twHybridRes, "twMagicEssenceAndStrongbox");
   });
 
   it("honors authoritative resolveAffixSide callback when supplied by the craft pool", () => {

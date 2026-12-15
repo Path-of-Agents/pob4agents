@@ -4,6 +4,7 @@ import { encodeTrade2SearchUrl, makeSecurableStatus, type Realm } from "../share
 import {
   classifyExplicitTabletMods,
   type ExplicitTabletLine,
+  mergeHybridTabletLines,
   type TabletAffixSideResolver,
 } from "./mod_classifier.js";
 import { canonicalUniqueName } from "./plan.js";
@@ -343,11 +344,14 @@ function extractExplicitLines(sections: readonly string[]): readonly ExplicitTab
         pendingSide = (hdr[1] ?? "").toLowerCase() === "prefix" ? "prefix" : "suffix";
         continue;
       }
+      if (ln.startsWith("{") && ln.endsWith("}")) {
+        pendingSide = null;
+        continue;
+      }
       explicitLines.push({ text: ln, sideHint: pendingSide });
-      pendingSide = null;
     }
   }
-  return explicitLines;
+  return mergeHybridTabletLines(explicitLines);
 }
 
 export function buildCnL1DegradedNotice(
@@ -437,7 +441,16 @@ export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
   const explicitEntries = extractExplicitLines(rawSections);
   const explicitLines = explicitEntries.map((entry) => entry.text);
 
-  const { mods, prefixCount, suffixCount, openSlots, hvTags } = classifyExplicitTabletMods({
+  const {
+    mods,
+    prefixCount,
+    suffixCount,
+    openSlots,
+    unclassifiedModCount,
+    overflowModCount,
+    warnings,
+    hvTags,
+  } = classifyExplicitTabletMods({
     explicitEntries,
     rarity,
     canonicalBase,
@@ -531,6 +544,9 @@ export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
     prefixCount,
     suffixCount,
     openSlots,
+    unclassifiedModCount,
+    overflowModCount,
+    warnings,
     mods,
     synergyTags,
     reverseRollAudit,
