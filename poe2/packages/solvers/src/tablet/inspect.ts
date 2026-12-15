@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ownValue } from "@pob4agents/core";
 import { encodeTrade2SearchUrl, makeSecurableStatus, type Realm } from "../shared/guards.js";
+import {
+  classifyExplicitTabletMods,
+  type ExplicitTabletLine,
+  mergeHybridTabletLines,
+  type TabletAffixSideResolver,
+} from "./mod_classifier.js";
 import { canonicalUniqueName } from "./plan.js";
 import {
   type CnL1DegradedNotice,
   ONE_USE_TABLET_UNIQUES,
-  type OpenSlots,
-  type ParsedTabletMod,
   PSEUDO_USES_REMAINING_ID,
   type RealmMeta,
   type ReverseRollAudit,
@@ -19,31 +23,30 @@ import {
   type TabletVerdict,
 } from "./types.js";
 
-const PREFIX_PATTERNS: readonly RegExp[] = [
-  /increased effectiveness|怪物的效用|怪物的效能/i,
-  /increased rarity of items|物品稀有度|物品的稀有度/i,
-  /increased pack size|怪物群大小|怪物群规模/i,
-  /increased magic monsters|魔法怪物/i,
-  /increased number of rare monsters|稀有怪物數量|稀有怪物数量/i,
-  /increased gold found|金幣的掉落量|金币数量提高/i,
-  /increased experience gain|經驗獲得|经验值提高/i,
-  /additional rare chest|額外稀有箱子|额外.*稀有箱子/i,
+const CTRL_ALT_MOD_HEADER_RE = /^\{\s*(Prefix|Suffix)\s+Modifier\b/i;
+
+const CN_REALM_TOKENS: readonly string[] = [
+  "石板",
+  "物品类别",
+  "物品种类",
+  "物品等级",
+  "剩余次数",
+  "地图",
+  "词缀",
+  "精华",
+  "宝箱",
 ];
 
-const HIGH_VALUE_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
-  ["effectiveness", /monsters have \d+% increased effectiveness|怪物的效用|怪物的效能/i],
-  ["random_mods", /additional random modifier|額外.*詞綴|额外的随机词缀/i],
-  ["pack_size", /increased pack size|怪物群大小|怪物群规模/i],
-  ["wombgifts", /wombgift|胎贈|孕育赠礼/i],
-  ["hiveblood", /hiveblood|巢裔之血|虫巢之血/i],
-  ["ritual_reroll", /reroll.*favour|重骰恩|重置恩典/i],
-  ["ritual_omen", /omen|徵兆|预兆/i],
-  ["abyss_extra", /additional abyss|額外.*深淵|额外.*深渊|desecrat|褻瀆|渎灵/i],
-  ["delirium_core", /pauses the delirium|simulacrum splinter|幻像斷片|拟像裂片/i],
-  ["expedition_core", /duplicate runic|logbook|verisium|維里西姆|维金/i],
-  ["boss_core", /dropped by map bosses|地圖頭目掉落|地图首领掉落/i],
-  ["temple_core", /additional crystal|vaal beacon|瓦爾烽塔|瓦尔灯塔/i],
-  ["experience", /increased experience gain|經驗獲得|经验值提高/i],
+const TW_REALM_TOKENS: readonly string[] = [
+  "物品種類",
+  "物品類別",
+  "物品等級",
+  "剩餘",
+  "地圖",
+  "詞綴",
+  "精髓",
+  "箱子",
+  "碑牌",
 ];
 
 const RARITY_MAP: Readonly<Record<string, string>> = {
@@ -59,15 +62,22 @@ const RARITY_MAP: Readonly<Record<string, string>> = {
 };
 
 export function detectTabletRealm(text: string): Realm {
-  for (const tok of ["石板", "稀 有 度", "剩余次数", "物品类别"]) {
-    if (text.includes(tok)) {
+  const compact = text.replace(/\s+/g, "");
+  for (const tok of CN_REALM_TOKENS) {
+    if (compact.includes(tok)) {
       return "cn";
     }
   }
-  for (const tok of ["碑牌", "稀有度", "剩餘", "物品種類"]) {
-    if (text.includes(tok)) {
+  for (const tok of TW_REALM_TOKENS) {
+    if (compact.includes(tok)) {
       return "tw";
     }
+  }
+  if (text.includes("稀 有 度")) {
+    return "cn";
+  }
+  if (text.includes("稀有度")) {
+    return "tw";
   }
   return "intl";
 }
@@ -161,6 +171,26 @@ function matchIntBeforePercentSuffix(
     return Number.parseInt(text.slice(start, end), 10);
   }
   return null;
+}
+
+function isItemClassHeaderLine(ln: string): boolean {
+  const asciiColon = ln.indexOf(":");
+  const fullColon = ln.indexOf("：");
+  const sep =
+    asciiColon >= 0 && fullColon >= 0
+      ? Math.min(asciiColon, fullColon)
+      : Math.max(asciiColon, fullColon);
+  if (sep <= 0) {
+    return false;
+  }
+  const keyComp = ln.slice(0, sep).replace(/\s+/g, "").toLowerCase();
+  return (
+    keyComp === "itemclass" ||
+    keyComp === "物品类别" ||
+    keyComp === "物品類別" ||
+    keyComp === "物品种类" ||
+    keyComp === "物品種類"
+  );
 }
 
 function parseRarityHeaderLine(ln: string): string | null {
@@ -271,8 +301,18 @@ export function auditReverseRoll(
   return null;
 }
 
-function extractExplicitLines(sections: readonly string[]): readonly string[] {
-  const explicitLines: string[] = [];
+function isImplicitSectionLine(ln: string): boolean {
+  const low = ln.toLowerCase();
+  return (
+    low.includes("(implicit)") ||
+    low.includes("(基底)") ||
+    low.includes("(固定词缀)") ||
+    low.includes("(固定詞綴)")
+  );
+}
+
+function extractExplicitLines(sections: readonly string[]): readonly ExplicitTabletLine[] {
+  const explicitLines: ExplicitTabletLine[] = [];
   for (let i = 1; i < sections.length; i += 1) {
     const sec = sections[i];
     if (sec === undefined) {
@@ -291,15 +331,27 @@ function extractExplicitLines(sections: readonly string[]): readonly string[] {
     if (lines.every((ln) => /^(?:Corrupted|已汙染|已污染|已腐化)$/i.test(ln))) {
       continue;
     }
-    if (lines.some((ln) => ln.toLowerCase().includes("(implicit)"))) {
+    if (lines.some((ln) => isImplicitSectionLine(ln))) {
       continue;
     }
     if (lines.every((ln) => /uses?\s+remaining|剩餘\d+次使用|剩余次数|使用剩余/i.test(ln))) {
       continue;
     }
-    explicitLines.push(...lines);
+    let pendingSide: "prefix" | "suffix" | null = null;
+    for (const ln of lines) {
+      const hdr = CTRL_ALT_MOD_HEADER_RE.exec(ln);
+      if (hdr !== null) {
+        pendingSide = (hdr[1] ?? "").toLowerCase() === "prefix" ? "prefix" : "suffix";
+        continue;
+      }
+      if (ln.startsWith("{") && ln.endsWith("}")) {
+        pendingSide = null;
+        continue;
+      }
+      explicitLines.push({ text: ln, sideHint: pendingSide });
+    }
   }
-  return explicitLines;
+  return mergeHybridTabletLines(explicitLines);
 }
 
 export function buildCnL1DegradedNotice(
@@ -341,6 +393,7 @@ export interface InspectTabletOptions {
   readonly text: string;
   readonly targetMeta: RealmMeta;
   readonly realm?: Realm | undefined;
+  readonly resolveAffixSide?: TabletAffixSideResolver | undefined;
 }
 
 export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
@@ -365,7 +418,7 @@ export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
       rarity = ownValue(RARITY_MAP, rawRar.toLowerCase()) ?? rawRar;
       continue;
     }
-    if (/^(?:Item Class|物品種類|物品類別|物品类别)\s*[:：]/i.test(ln)) {
+    if (isItemClassHeaderLine(ln)) {
       continue;
     }
     nameLines.push(ln);
@@ -385,46 +438,25 @@ export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
   const usesRemaining = parseUsesRemaining(opts.text);
   const maxUses: 1 | 10 = uniqueName !== null && ONE_USE_TABLET_UNIQUES.has(uniqueName) ? 1 : 10;
   const corrupted = /^(?:Corrupted|已汙染|已污染|已腐化)$/im.test(opts.text);
-  const explicitLines = extractExplicitLines(rawSections);
+  const explicitEntries = extractExplicitLines(rawSections);
+  const explicitLines = explicitEntries.map((entry) => entry.text);
 
-  const mods: ParsedTabletMod[] = [];
-  let prefixCount = 0;
-  let suffixCount = 0;
-  const hvTags = new Set<string>();
-
-  for (const ln of explicitLines) {
-    let tag: string | null = null;
-    for (const [hvName, hvPat] of HIGH_VALUE_PATTERNS) {
-      if (hvPat.test(ln)) {
-        tag = hvName;
-        hvTags.add(hvName);
-        break;
-      }
-    }
-    let slot: "prefix" | "suffix" | "unique";
-    if (rarity === "Unique") {
-      slot = "unique";
-    } else if (PREFIX_PATTERNS.some((p) => p.test(ln))) {
-      slot = "prefix";
-      prefixCount += 1;
-    } else {
-      slot = "suffix";
-      suffixCount += 1;
-    }
-    mods.push({ text: ln, slot, highValue: tag !== null, tag });
-  }
-
-  const maxPrefix = rarity === "Magic" ? 1 : rarity === "Rare" ? 2 : 0;
-  const maxSuffix = rarity === "Magic" ? 1 : rarity === "Rare" ? 2 : 0;
-  const openPrefix = Math.max(0, maxPrefix - prefixCount);
-  const openSuffix = Math.max(0, maxSuffix - suffixCount);
-  const openSlots: OpenSlots = {
-    maxPrefix,
-    maxSuffix,
-    openPrefix,
-    openSuffix,
-    summary: `${maxPrefix}P+${maxSuffix}S`,
-  };
+  const {
+    mods,
+    prefixCount,
+    suffixCount,
+    openSlots,
+    unclassifiedModCount,
+    overflowModCount,
+    warnings,
+    hvTags,
+  } = classifyExplicitTabletMods({
+    explicitEntries,
+    rarity,
+    canonicalBase,
+    resolveAffixSide: opts.resolveAffixSide,
+  });
+  const { openPrefix, openSuffix } = openSlots;
 
   const synergyTags: string[] = [];
   if (hvTags.has("effectiveness") && hvTags.has("random_mods")) {
@@ -512,6 +544,9 @@ export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
     prefixCount,
     suffixCount,
     openSlots,
+    unclassifiedModCount,
+    overflowModCount,
+    warnings,
     mods,
     synergyTags,
     reverseRollAudit,
