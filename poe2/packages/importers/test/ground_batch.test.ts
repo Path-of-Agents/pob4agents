@@ -46,6 +46,7 @@ describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () =
 
     assert.equal(res.ok, true);
     assert.equal(res.game, "poe2");
+    assert.equal(res.patch, "1.0.0");
     assert.equal(res.batch, true);
     assert.equal(res.activeEnginePatch, "0.5");
     assert.equal(res.inputQueryCount, 6);
@@ -79,16 +80,25 @@ describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () =
   });
 
   it("handles all-miss batches cleanly and propagates 1.0 drift review badges", () => {
-    const allMiss = groundBatchQuery(["qzxv_missing_alpha", "qzxv_missing_beta"], {
-      store,
-      activeEnginePatch: "0.5",
-    });
+    const allMiss = groundBatchQuery(
+      ["qzxv_missing_alpha", "Quantum Banana Exploder", "Nonexistent 1.0 Mechanic XYZ"],
+      {
+        store,
+        activeEnginePatch: "1.0",
+      },
+    );
     assert.equal(allMiss.ok, true);
+    assert.equal(allMiss.patch, "1.0.0");
     assert.equal(allMiss.count, 0);
     assert.equal(allMiss.cookbookCount, 0);
+    assert.equal(allMiss.referenceCount, 0);
     assert.equal(allMiss.hitQueryCount, 0);
-    assert.equal(allMiss.missQueryCount, 2);
-    assert.deepEqual(allMiss.missedQueries, ["qzxv_missing_alpha", "qzxv_missing_beta"]);
+    assert.equal(allMiss.missQueryCount, 3);
+    assert.deepEqual(allMiss.missedQueries, [
+      "qzxv_missing_alpha",
+      "Quantum Banana Exploder",
+      "Nonexistent 1.0 Mechanic XYZ",
+    ]);
 
     const verifiedBatch = groundBatchQuery(["armour mitigation", "deflection"], {
       store,

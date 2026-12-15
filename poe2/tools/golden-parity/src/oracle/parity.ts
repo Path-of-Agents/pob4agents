@@ -95,9 +95,10 @@ function alignCraftPatchForParity(
 
 /**
  * CONTRACT.md §7 #TG-TS16: frozen Phase 1 oracle `ground spirit --json` snapshot was recorded
- * when bundled `mechanics_facts.json` cards carried `patchVerified: "0.5.5"`. After verifying
- * all 59 SSOT cards to `"1.0.0"`, fail closed unless each paired card has identical `slug`
- * with `oracle="0.5.5"` and `candidate="1.0.0"`, then align `patchVerified` before comparison.
+ * when bundled `mechanics_facts.json` cards and top-level `patch` carried `"0.5.5"`. After
+ * verifying all SSOT cards to `"1.0.0"` and aligning top-level `patch` to `"1.0.0"`, fail closed
+ * unless `oracle="0.5.5"` and `candidate="1.0.0"` (for top-level `patch` and each paired card
+ * with identical `slug`), then align before comparison.
  */
 function alignGroundPatchVerifiedForParity(
   oracleNorm: Record<string, unknown> | null,
@@ -111,6 +112,8 @@ function alignGroundPatchVerifiedForParity(
   if (oCards === null || cCards === null || oCards.length !== cCards.length) {
     return oracleNorm;
   }
+  const alignedPatch =
+    oracleNorm.patch === "0.5.5" && candNorm.patch === "1.0.0" ? "1.0.0" : oracleNorm.patch;
   const alignedCards = oCards.map((oItem, idx) => {
     const cItem = cCards[idx];
     if (
@@ -125,7 +128,7 @@ function alignGroundPatchVerifiedForParity(
     }
     return oItem;
   });
-  return { ...oracleNorm, cards: alignedCards };
+  return { ...oracleNorm, patch: alignedPatch, cards: alignedCards };
 }
 
 async function runMetaAndCraftDiffs(
