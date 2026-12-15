@@ -716,4 +716,174 @@ describe("rankBuildSupports PoE2 uniqueness guardrails, --replace, spirit overfl
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("reserves >=75% quota for high-tier normal supports over Lineage gems when truncated and discloses all-zero EHP gain", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-rank-quota-zeroehp-"));
+    const skillsDir = path.join(dir, "Data", "Skills");
+    fs.mkdirSync(skillsDir, { recursive: true });
+
+    const gemLines = [
+      "return {",
+      '\t["Metadata/Items/Gems/SkillGemLeapSlam"] = { name = "Leap Slam", grantedEffectId = "LeapSlamPlayer", tags = { grants_active_skill = true, area = true }, gemType = "Attack", Tier = 7, naturalMaxLevel = 20 },',
+      '\t["Metadata/Items/Gems/SkillGemDecaySupport"] = { name = "Decay", grantedEffectId = "SupportDecayPlayer", tags = { support = true }, gemType = "Support", Tier = 1 },',
+    ];
+    const skillLines = [
+      "local skills = ...",
+      'skills["LeapSlamPlayer"] = { name = "Leap Slam", skillTypes = { [SkillType.Area] = true, [SkillType.Hit] = true } }',
+      'skills["SupportDecayPlayer"] = { name = "Decay", support = true, requireSkillTypes = { SkillType.Hit }, excludeSkillTypes = {}, addSkillTypes = {} }',
+    ];
+
+    // 35 Lineage supports
+    for (let i = 1; i <= 35; i += 1) {
+      const id = String(i).padStart(2, "0");
+      gemLines.push(
+        `\t["Metadata/Items/Gems/SkillGemLineage${id}"] = { name = "Lineage Sup ${id}", grantedEffectId = "SupportLineage${id}", tags = { support = true, lineage = true }, gemType = "Support", Tier = 0 },`,
+      );
+      skillLines.push(
+        `skills["SupportLineage${id}"] = { name = "Lineage Sup ${id}", support = true, isLineage = true, requireSkillTypes = {}, excludeSkillTypes = {}, addSkillTypes = {} }`,
+      );
+    }
+    // 30 Normal supports (10x Tier 3, 10x Tier 2, 10x Tier 1)
+    for (let i = 1; i <= 30; i += 1) {
+      const id = String(i).padStart(2, "0");
+      const tier = i <= 10 ? 3 : i <= 20 ? 2 : 1;
+      gemLines.push(
+        `\t["Metadata/Items/Gems/SkillGemNormal${id}"] = { name = "Normal Sup ${id}", grantedEffectId = "SupportNormal${id}", tags = { support = true }, gemType = "Support", Tier = ${tier} },`,
+      );
+      skillLines.push(
+        `skills["SupportNormal${id}"] = { name = "Normal Sup ${id}", support = true, requireSkillTypes = { SkillType.Area }, excludeSkillTypes = {}, addSkillTypes = {} }`,
+      );
+    }
+    gemLines.push("}");
+
+    fs.writeFileSync(path.join(dir, "Data", "Gems.lua"), gemLines.join("\n"), "utf8");
+    fs.writeFileSync(path.join(skillsDir, "fixture.lua"), skillLines.join("\n"), "utf8");
+    clearGameDataStoreCache();
+    try {
+      const store = new GameDataStore({ engineDir: dir });
+      let seenNames: string[] = [];
+      const worker = createTransportWorkerAdapter(
+        makeMockTransport(async (req) => {
+          if (req.method === "list_skills") {
+            return ok({
+              id: req.id,
+              durationMs: 1,
+              result: {
+                mainSocketGroup: 1,
+                groups: [
+                  {
+                    index: 1,
+                    enabled: true,
+                    mainActiveSkill: 1,
+                    gems: [
+                      {
+                        index: 1,
+                        name: "Leap Slam",
+                        skillId: "LeapSlamPlayer",
+                        enabled: true,
+                        support: false,
+                      },
+                    ],
+                  },
+                ],
+              },
+            });
+          }
+          if (req.method === "get_build_info") {
+            return ok({ id: req.id, durationMs: 1, result: { treeVersion: "1_0" } });
+          }
+          if (req.method === "rank_supports") {
+            const rawCands = Array.isArray(req.params?.candidates) ? req.params.candidates : [];
+            seenNames = rawCands.map((c) =>
+              typeof c === "object" && c !== null && "name" in c ? String(c.name) : "",
+            );
+            return ok({
+              id: req.id,
+              durationMs: 5,
+              result: {
+                groupIndex: 1,
+                metric: req.params?.metric,
+                defaultGemLevel: 20,
+                defaultGemQuality: 0,
+                baseline: {
+                  dpsKey: "CombinedDPS",
+                  dps: 10000,
+                  ehp: 20000,
+                  spiritUnreserved: 100,
+                  manaCost: 10,
+                },
+                postBaseline: {
+                  dpsKey: "CombinedDPS",
+                  dps: 10000,
+                  ehp: 20000,
+                  spiritUnreserved: 100,
+                  manaCost: 10,
+                },
+                verified: true,
+                drift: [],
+                results: seenNames.map((name, idx) => ({
+                  name,
+                  grantedEffectId: `Id_${idx}`,
+                  level: 20,
+                  quality: 0,
+                  effective: true,
+                  dps: 10000 + (idx + 1) * 100,
+                  dpsDelta: (idx + 1) * 100,
+                  dpsPct: idx + 1,
+                  ehp: 20000,
+                  ehpDelta: 0,
+                  ehpPct: 0,
+                  spiritDelta: 0,
+                  spiritUnreservedAfter: 100,
+                  manaCostAfter: 10,
+                  manaCostDelta: 0,
+                })),
+                elapsedMs: 5,
+              },
+            });
+          }
+          return ok({ id: req.id, durationMs: 1, result: {} });
+        }),
+        { engineDir: dir, caps: { supportRankKernel: true } },
+      );
+
+      const res = await rankBuildSupports(worker, {
+        store,
+        engineDir: dir,
+        rank: "ehp",
+        maxCandidates: 40,
+        top: 5,
+      });
+
+      assert.equal(res.totalEligibleCandidateCount, 66);
+      assert.equal(res.evaluatedCandidateCount, 40);
+      assert.equal(res.truncated, true);
+      assert.equal(res.truncatedCandidates, 26);
+
+      const evaluatedNormals = seenNames.filter((n) => !n.startsWith("Lineage Sup "));
+      const evaluatedLineages = seenNames.filter((n) => n.startsWith("Lineage Sup "));
+      assert.ok(
+        evaluatedNormals.length >= 30,
+        `Expected >=30 normal supports (75% of 40), got ${evaluatedNormals.length}`,
+      );
+      assert.equal(evaluatedLineages.length, 40 - evaluatedNormals.length);
+      for (let i = 1; i <= 20; i += 1) {
+        const expectedHighTier = `Normal Sup ${String(i).padStart(2, "0")}`;
+        assert.ok(
+          seenNames.includes(expectedHighTier),
+          `High-tier normal support ${expectedHighTier} must not be crowded out by Lineage gems`,
+        );
+      }
+
+      assert.equal(res.metricHasPositiveDelta, false);
+      assert.equal(res.allZeroTargetMetric, true);
+      assert.ok(
+        res.warnings.some((w) => w.includes("No evaluated support improved EHP")),
+        `Expected zero-EHP disclosure warning, got: ${JSON.stringify(res.warnings)}`,
+      );
+    } finally {
+      clearGameDataStoreCache();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

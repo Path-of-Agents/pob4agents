@@ -111,9 +111,14 @@ export interface RankBuildSupportsResult extends VersionStampMeta {
   readonly drift: readonly string[];
   readonly totalOfflineCandidates: number;
   readonly eligibleCandidates: number;
+  readonly totalEligibleCandidateCount: number;
   readonly evaluatedCount: number;
+  readonly evaluatedCandidateCount: number;
+  readonly truncated: boolean;
   readonly truncatedCandidates: number;
   readonly maxCandidates: number;
+  readonly metricHasPositiveDelta: boolean;
+  readonly allZeroTargetMetric: boolean;
   readonly top: number;
   readonly ranked: readonly RankedSupportCandidateRow[];
   readonly skippedConflicts: readonly SkippedSupportConflict[];

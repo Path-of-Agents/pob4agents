@@ -267,8 +267,10 @@ function resolveAddedTypeUnlockers(
 }
 
 /**
- * Evaluate chained `addSkillTypes` fixed-point resolution for `--with-supports`,
- * matching PoB2 `Modules/CalcActiveSkill.lua:185-211`.
+ * Evaluate bounded chained `addSkillTypes` fixed-point resolution for `--with-supports`
+ * (Pass 1 + bounded extra passes up to `max(2, withSupports.length)` until convergence,
+ * followed by Pass 2 re-validation against final `effectiveSkillTypes`), matching PoB2
+ * `Modules/CalcActiveSkill.lua:185-217`.
  */
 export function resolveActivePartWithSupports(
   part: SupportMatcherActivePartInput,

@@ -550,7 +550,7 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
         usage:
           '"<skill>" [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--with-supports "<a,b>"] | --by "<support>" [--skill "<skill>"]',
         summary:
-          "Offline sub-skill support matcher (PoB2 CalcTools RPN + addSkillTypes fixed-point).",
+          "Offline sub-skill support matcher (--part includes all-part supports; --only-part is exclusive to that part; bounded addSkillTypes fixed-point).",
       },
     ],
     handler: handleDataGroup,

@@ -155,7 +155,7 @@ export const DAEMON_RPC_PARAMS = {
     replace: posInt,
     rank: z.enum(["dps", "ehp"]).nullish(),
     top: z.number().int().min(1).max(120).nullish(),
-    max_candidates: z.number().int().min(1).max(120).nullish(),
+    max_candidates: z.number().int().min(1).max(400).nullish(),
     gem_level: z.number().int().min(1).max(40).nullish(),
     gem_quality: z.number().int().min(0).max(50).nullish(),
     realm: z.enum(["intl", "tw", "cn"]).nullish(),

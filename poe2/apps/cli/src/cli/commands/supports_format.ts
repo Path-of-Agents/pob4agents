@@ -6,6 +6,7 @@ import {
   querySupportsReverse,
   type SupportsForwardQueryResult,
   type SupportsReverseQueryResult,
+  UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
@@ -85,8 +86,13 @@ function renderSupportsForwardMarkdown(res: SupportsForwardQueryResult): string 
               : ""
           }`
         : "";
+    const isPatch10Removed =
+      item.unobtainableReasons.includes("patch_1_0_unobtainable") ||
+      item.unobtainableReasons.includes("patch_1_0_removed_guard");
     const unobtTag = !item.obtainable
-      ? ` | [UNOBTAINABLE: ${item.unobtainableReasons.join(",")}]`
+      ? isPatch10Removed
+        ? ` | ${UNOBTAINABLE_1_0_LABEL} (${item.unobtainableReasons.join(",")})`
+        : ` | [UNOBTAINABLE: ${item.unobtainableReasons.join(",")}]`
       : "";
     lines.push(
       `- **${label}** [${badge}${fam}] — parts: ${partsTag} | req: \`${req}\`${unlockTag}${unobtTag}`,
@@ -114,8 +120,15 @@ function renderSupportsReverseMarkdown(res: SupportsReverseQueryResult): string 
   const add =
     res.support.addSkillTypes.length > 0 ? res.support.addSkillTypes.join(", ") : "(none)";
 
+  const reverseUnobtBadge = !res.support.obtainable
+    ? res.support.unobtainableReasons.includes("patch_1_0_unobtainable") ||
+      res.support.unobtainableReasons.includes("patch_1_0_removed_guard")
+      ? ` ${UNOBTAINABLE_1_0_LABEL}`
+      : ` [UNOBTAINABLE]`
+    : "";
+
   const lines: string[] = [
-    `### PoE2 Offline Support Reverse Lookup — **${supLabel}** [${badge}${fam}] (realm=${res.realm})`,
+    `### PoE2 Offline Support Reverse Lookup — **${supLabel}** [${badge}${fam}]${reverseUnobtBadge} (realm=${res.realm})`,
     `- **requireSkillTypes**: \`${req}\` | **excludeSkillTypes**: \`${excl}\` | **addSkillTypes**: \`${add}\``,
   ];
 

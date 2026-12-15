@@ -44,12 +44,99 @@ import type {
   SkippedSupportEval,
 } from "./rank_supports_types.js";
 
-const DEFAULT_MAX_CANDIDATES = 40;
-const HARD_MAX_CANDIDATES = 120;
+const DEFAULT_MAX_CANDIDATES = 150;
+const HARD_MAX_CANDIDATES = 400;
+const NORMAL_SUPPORT_QUOTA_RATIO = 0.75;
 const DEFAULT_TOP = 15;
 const HARD_MAX_TOP = 120;
 
 type OfflineSupportCandidate = ReturnType<typeof querySupportsForward>["items"][number];
+
+function comparePoolPriority(a: OfflineSupportCandidate, b: OfflineSupportCandidate): number {
+  const unlockedDiff =
+    Number((b.unlockedBy?.length ?? 0) > 0) - Number((a.unlockedBy?.length ?? 0) > 0);
+  if (unlockedDiff !== 0) {
+    return unlockedDiff;
+  }
+  const allPartsDiff = Number(b.supportsAllParts) - Number(a.supportsAllParts);
+  if (allPartsDiff !== 0) {
+    return allPartsDiff;
+  }
+  const partCountDiff = b.supportedPartIndices.length - a.supportedPartIndices.length;
+  if (partCountDiff !== 0) {
+    return partCountDiff;
+  }
+  return a.name.localeCompare(b.name);
+}
+
+function orderNormalsByDescendingTierRoundRobin(
+  normals: readonly OfflineSupportCandidate[],
+): readonly OfflineSupportCandidate[] {
+  const byTier = new Map<number, OfflineSupportCandidate[]>();
+  for (const cand of normals) {
+    const tierKey = cand.tier ?? 0;
+    const bucket = byTier.get(tierKey);
+    if (bucket !== undefined) {
+      bucket.push(cand);
+    } else {
+      byTier.set(tierKey, [cand]);
+    }
+  }
+  const tierBuckets = [...byTier.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([, list]) => list.sort(comparePoolPriority));
+
+  const ordered: OfflineSupportCandidate[] = [];
+  let offset = 0;
+  let remaining = true;
+  while (remaining) {
+    remaining = false;
+    for (const bucket of tierBuckets) {
+      const item = bucket[offset];
+      if (item !== undefined) {
+        ordered.push(item);
+        if (offset + 1 < bucket.length) {
+          remaining = true;
+        }
+      }
+    }
+    offset += 1;
+  }
+  return ordered;
+}
+
+/**
+ * Select up to `maxCandidates` supports for CoW evaluation without letting Lineage supports
+ * crowd out core normal supports when truncation occurs:
+ * - Full pool when `eligible.length <= maxCandidates`.
+ * - Otherwise reserves at least 75% of slots for normal supports interleaved across tiers
+ *   (descending Tier round-robin: T5 -> T4 -> T3 -> T2 -> T1 so high tiers lead without
+ *   starving Tier 1/2 staples like Concentrated Area or Elemental Penetration), allocates
+ *   remaining slots to Lineage supports, and backfills any unused slots with remaining normals.
+ */
+function selectCandidateEvaluationPool(
+  eligible: readonly OfflineSupportCandidate[],
+  maxCandidates: number,
+): readonly OfflineSupportCandidate[] {
+  if (eligible.length <= maxCandidates) {
+    return eligible;
+  }
+  const normals = orderNormalsByDescendingTierRoundRobin(eligible.filter((c) => !c.isLineage));
+  const lineages = eligible.filter((c) => c.isLineage).sort(comparePoolPriority);
+
+  const normalQuota = Math.min(
+    normals.length,
+    Math.ceil(maxCandidates * NORMAL_SUPPORT_QUOTA_RATIO),
+  );
+  const pickedNormals = normals.slice(0, normalQuota);
+  const remainingAfterNormalQuota = maxCandidates - pickedNormals.length;
+  const pickedLineages = lineages.slice(0, remainingAfterNormalQuota);
+  const leftoverSlots = maxCandidates - pickedNormals.length - pickedLineages.length;
+  const extraNormals =
+    leftoverSlots > 0 ? normals.slice(normalQuota, normalQuota + leftoverSlots) : [];
+
+  return [...pickedNormals, ...extraNormals, ...pickedLineages];
+}
 
 function readBaselineSnapshot(
   raw: Readonly<Record<string, unknown>>,
@@ -165,6 +252,8 @@ function buildRankedRows(
 ): {
   readonly ranked: readonly RankedSupportCandidateRow[];
   readonly evaluatedCount: number;
+  readonly metricHasPositiveDelta: boolean;
+  readonly allZeroTargetMetric: boolean;
   readonly skippedEval: readonly SkippedSupportEval[];
 } {
   const skippedEval: SkippedSupportEval[] = [];
@@ -232,45 +321,101 @@ function buildRankedRows(
     return a.name.localeCompare(b.name);
   });
 
+  const targetDelta = (row: Omit<RankedSupportCandidateRow, "rank">): number =>
+    rank === "ehp" ? row.ehpDelta : row.dpsDelta;
+  const metricHasPositiveDelta = evaluatedRows.some((row) => targetDelta(row) > 0);
+  const allZeroTargetMetric =
+    evaluatedRows.length > 0 && evaluatedRows.every((row) => targetDelta(row) === 0);
+
   return {
     ranked: evaluatedRows.slice(0, top).map((row, idx) => ({ rank: idx + 1, ...row })),
     evaluatedCount: evaluatedRows.length,
+    metricHasPositiveDelta,
+    allZeroTargetMetric,
     skippedEval,
   };
+}
+
+function buildRankWarnings(input: {
+  readonly offlineWarnings: readonly string[];
+  readonly evalPoolCount: number;
+  readonly eligibleCount: number;
+  readonly truncatedCandidates: number;
+  readonly evaluatedCount: number;
+  readonly rank: RankSupportsMetric;
+  readonly metricHasPositiveDelta: boolean;
+  readonly allZeroTargetMetric: boolean;
+  readonly verified: boolean;
+  readonly drift: readonly string[];
+}): readonly string[] {
+  const warnings: string[] = [...input.offlineWarnings];
+  if (input.truncatedCandidates > 0) {
+    warnings.push(
+      `Evaluated ${input.evalPoolCount} of ${input.eligibleCount} eligible supports (${input.truncatedCandidates} truncated; pass --max-candidates ${Math.min(input.eligibleCount, HARD_MAX_CANDIDATES)} for a full scan or narrow with --part/--only-part/--only-require/--lineage/--tier).`,
+    );
+  }
+  if (input.evaluatedCount > 0 && !input.metricHasPositiveDelta) {
+    const metricLabel = input.rank === "ehp" ? "EHP" : "DPS";
+    const tieLabel = input.rank === "ehp" ? "DPS" : "EHP";
+    warnings.push(
+      input.allZeroTargetMetric
+        ? `No evaluated support improved ${metricLabel} (all ${metricLabel} deltas are 0); candidates are ordered by tie-breaker ${tieLabel}.`
+        : `No evaluated support improved ${metricLabel} (all ${metricLabel} deltas <= 0); candidates are ordered by ${metricLabel} delta then tie-breaker ${tieLabel}.`,
+    );
+  }
+  if (!input.verified) {
+    warnings.push(
+      `CoW baseline verification reported post-restore drift: ${input.drift.join("; ") || "unknown drift"}.`,
+    );
+  }
+  return warnings;
 }
 
 /**
  * Live build support-gem ranking (`pob2 skills supports`):
  * 1. Reuses Slice 1 `querySupportsForward` with the target group's active skill and
- *    existing supports (two-pass `addSkillTypes` fixed point).
+ *    existing supports (bounded `addSkillTypes` fixed point + Pass 2 re-check).
  * 2. Enforces PoE2 1.0 uniqueness constraints (same-group `gemFamily`, build-wide
  *    `isLineage` & global spirit reservation; allows standard supports across groups).
  * 3. Runs a single zero-residue CoW `rank_supports` Lua RPC over up to `maxCandidates`
- *    and ranks results by `--rank dps|ehp` with `[Spirit Overflow]` tagging and baseline
- *    zero-drift verification (`verified`).
+ *    (stratified normal-first pool selection when truncated) and ranks results by
+ *    `--rank dps|ehp` with `[Spirit Overflow]` tagging, zero-signal disclosure, and
+ *    baseline zero-drift verification (`verified`).
  */
+function parseRankNumericOptions(options: RankBuildSupportsOptions): {
+  readonly rank: RankSupportsMetric;
+  readonly top: number;
+  readonly maxCandidates: number;
+  readonly gemLevel: number | undefined;
+  readonly gemQuality: number | undefined;
+} {
+  return {
+    rank: options.rank ?? "dps",
+    top: clampBoundedInt(options.top, DEFAULT_TOP, 1, HARD_MAX_TOP, "--top"),
+    maxCandidates: clampBoundedInt(
+      options.maxCandidates,
+      DEFAULT_MAX_CANDIDATES,
+      1,
+      HARD_MAX_CANDIDATES,
+      "--max-candidates",
+    ),
+    gemLevel:
+      options.gemLevel !== undefined
+        ? clampBoundedInt(options.gemLevel, 20, 1, 40, "--gem-level")
+        : undefined,
+    gemQuality:
+      options.gemQuality !== undefined
+        ? clampBoundedInt(options.gemQuality, 0, 0, 50, "--gem-quality")
+        : undefined,
+  };
+}
+
 export async function rankBuildSupports(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: RankBuildSupportsOptions = {},
 ): Promise<RankBuildSupportsResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const rank: RankSupportsMetric = options.rank ?? "dps";
-  const top = clampBoundedInt(options.top, DEFAULT_TOP, 1, HARD_MAX_TOP, "--top");
-  const maxCandidates = clampBoundedInt(
-    options.maxCandidates,
-    DEFAULT_MAX_CANDIDATES,
-    1,
-    HARD_MAX_CANDIDATES,
-    "--max-candidates",
-  );
-  const gemLevel =
-    options.gemLevel !== undefined
-      ? clampBoundedInt(options.gemLevel, 20, 1, 40, "--gem-level")
-      : undefined;
-  const gemQuality =
-    options.gemQuality !== undefined
-      ? clampBoundedInt(options.gemQuality, 0, 0, 50, "--gem-quality")
-      : undefined;
+  const { rank, top, maxCandidates, gemLevel, gemQuality } = parseRankNumericOptions(options);
 
   if (worker.getCaps().supportRankKernel !== true) {
     throw new AppError(
@@ -360,8 +505,9 @@ export async function rankBuildSupports(
     return true;
   });
 
-  const truncatedCandidates = Math.max(0, eligible.length - maxCandidates);
-  const evalPool = eligible.slice(0, maxCandidates);
+  const evalPool = selectCandidateEvaluationPool(eligible, maxCandidates);
+  const truncatedCandidates = Math.max(0, eligible.length - evalPool.length);
+  const truncated = truncatedCandidates > 0;
   const candBySkillId = new Map(evalPool.map((c) => [c.skillId.toLowerCase(), c]));
   const candByName = new Map(evalPool.map((c) => [c.name.toLowerCase(), c]));
 
@@ -386,28 +532,30 @@ export async function rankBuildSupports(
   const defaultGemQuality = readInteger(luaRes, "defaultGemQuality", gemQuality ?? 0);
   const elapsedMs = readInteger(luaRes, "elapsedMs", 0);
 
-  const { ranked, evaluatedCount, skippedEval } = buildRankedRows(
-    readRecordArray(luaRes, "results"),
-    candBySkillId,
-    candByName,
-    baseline,
-    defaultGemLevel,
-    defaultGemQuality,
-    rank,
-    top,
-  );
+  const { ranked, evaluatedCount, metricHasPositiveDelta, allZeroTargetMetric, skippedEval } =
+    buildRankedRows(
+      readRecordArray(luaRes, "results"),
+      candBySkillId,
+      candByName,
+      baseline,
+      defaultGemLevel,
+      defaultGemQuality,
+      rank,
+      top,
+    );
 
-  const warnings: string[] = [...offlineRes.warnings];
-  if (truncatedCandidates > 0) {
-    warnings.push(
-      `Evaluated top ${evalPool.length} of ${eligible.length} eligible support candidates (${truncatedCandidates} truncated; raise --max-candidates up to ${HARD_MAX_CANDIDATES} or narrow with --part/--only-part/--only-require/--lineage/--tier).`,
-    );
-  }
-  if (!verified) {
-    warnings.push(
-      `CoW baseline verification reported post-restore drift: ${drift.join("; ") || "unknown drift"}.`,
-    );
-  }
+  const warnings = buildRankWarnings({
+    offlineWarnings: offlineRes.warnings,
+    evalPoolCount: evalPool.length,
+    eligibleCount: eligible.length,
+    truncatedCandidates,
+    evaluatedCount,
+    rank,
+    metricHasPositiveDelta,
+    allZeroTargetMetric,
+    verified,
+    drift,
+  });
 
   return attachVersionStamp(
     {
@@ -434,9 +582,14 @@ export async function rankBuildSupports(
       drift,
       totalOfflineCandidates: offlineRes.totalCount,
       eligibleCandidates: eligible.length,
+      totalEligibleCandidateCount: eligible.length,
       evaluatedCount,
+      evaluatedCandidateCount: evalPool.length,
+      truncated,
       truncatedCandidates,
       maxCandidates,
+      metricHasPositiveDelta,
+      allZeroTargetMetric,
       top,
       ranked,
       skippedConflicts,

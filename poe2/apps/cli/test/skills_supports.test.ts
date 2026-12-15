@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { AppError, isRecord, isUnknownArray, xmlToShareCode } from "@pob4agents/core";
 import { isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { startDaemonServer } from "@pob4agents/pob2-cli";
+import { formatSkillsSupportsMarkdown } from "../src/cli/commands/builds/skills_supports.js";
 import { registerSkillsSupportsHandler } from "../src/daemon/handlers/skills_supports.js";
 import { captureCli } from "./support/cli.js";
 
@@ -141,6 +142,53 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
       const bareReject = await captureCli(["skills", "--rank", "dps", "--json"], { env });
       assert.equal(bareReject.code, 1);
       assert.equal(parseJsonObj(bareReject.stdout).code, "POE2-INVALID-ARGS");
+
+      // Zero-EHP & truncation Markdown notices render prominently without misleading EHP gains
+      const md = formatSkillsSupportsMarkdown({
+        groupIndex: 1,
+        rank: "ehp",
+        verified: true,
+        skill: { name: "Leap Slam", zhCn: "跃击" },
+        baseline: {
+          dpsKey: "CombinedDPS",
+          dps: 1800,
+          ehp: 900,
+          spiritUnreserved: 100,
+          manaCost: 50,
+        },
+        totalOfflineCandidates: 226,
+        eligibleCandidates: 226,
+        totalEligibleCandidateCount: 226,
+        evaluatedCount: 150,
+        evaluatedCandidateCount: 150,
+        truncated: true,
+        truncatedCandidates: 76,
+        metricHasPositiveDelta: false,
+        allZeroTargetMetric: true,
+        elapsedMs: 4200,
+        ranked: [
+          {
+            rank: 1,
+            name: "Heavy Swing",
+            zhCn: "重击",
+            tier: 2,
+            isLineage: false,
+            dpsDelta: 785.3,
+            dpsPct: 42.8,
+            ehpDelta: 0,
+            ehpPct: 0,
+            spiritUnreservedAfter: 100,
+            spiritDelta: 0,
+            manaCostDelta: 0,
+            spiritOverflow: false,
+            effective: true,
+          },
+        ],
+      });
+      assert.ok(md.includes("rank=ehp (no EHP gain)"));
+      assert.ok(md.includes("> Note: Evaluated 150 of 226 eligible supports"));
+      assert.ok(md.includes("--max-candidates 226"));
+      assert.ok(md.includes("> Notice: No evaluated support improved EHP (all EHP deltas are 0)"));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
@@ -172,6 +220,7 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
         POB2_RUNTIME_DIR: tmpDir,
         POB2_ENGINE_DIR: engineDir,
         POB2_ASSETS_DIR: assets.assetsRoot,
+        ...(process.env.POB2_LUAJIT ? { POB2_LUAJIT: process.env.POB2_LUAJIT } : {}),
         POB2_OFFLINE: "1",
         POB2_NO_CHANGELOG_NOTICE: "1",
       };
@@ -223,6 +272,8 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
         true,
         `Expected verified=true, drift=${JSON.stringify(ehpObj.drift)}`,
       );
+      assert.equal(ehpObj.metricHasPositiveDelta, false);
+      assert.equal(ehpObj.allZeroTargetMetric, true);
       assert.ok(isUnknownArray(ehpObj.ranked) && ehpObj.ranked.length > 0);
 
       // Run --group 2 (non-main enabled group: Rolling Slam) -> verifies CoW switch + zero-drift restore to main group #1

@@ -35,7 +35,7 @@ function fmtSigned(val: number, digits = 1): string {
   return `${sign}${val.toFixed(digits)}`;
 }
 
-function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknown>>): string {
+export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknown>>): string {
   const skill = isRecord(res.skill) ? res.skill : {};
   const base = isRecord(res.baseline) ? res.baseline : {};
   const groupIdx = readNumberOr(res, "groupIndex", 1);
@@ -56,16 +56,46 @@ function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknown>>): s
   const baseEhp = readNumberOr(base, "ehp", 0);
   const baseSpirit = readNumberOr(base, "spiritUnreserved", 0);
   const baseMana = readNumberOr(base, "manaCost", 0);
-
-  const lines: string[] = [
-    `### PoE2 Live Support Ranking — **${skillLabel}** (Group #${groupIdx}${replaceNote} | rank=${rank} | verified=${String(verified)})`,
-    `- **Baseline**: ${dpsKey}=${baseDps.toFixed(1)} | TotalEHP=${baseEhp.toFixed(1)} | SpiritUnreserved=${baseSpirit.toFixed(0)} | ManaCost=${baseMana.toFixed(1)} | defaultGem=L${readNumberOr(res, "defaultGemLevel", 20)}/Q${readNumberOr(res, "defaultGemQuality", 0)}`,
-    `- **Pool**: offline=${readNumberOr(res, "totalOfflineCandidates", 0)} | eligible=${readNumberOr(res, "eligibleCandidates", 0)} | evaluated=${readNumberOr(res, "evaluatedCount", 0)} | truncated=${readNumberOr(res, "truncatedCandidates", 0)} | elapsed=${readNumberOr(res, "elapsedMs", 0)}ms`,
-  ];
-
   const ranked = isUnknownArray(res.ranked)
     ? res.ranked.filter((r): r is Record<string, unknown> => isRecord(r))
     : [];
+  const noTargetGain = res.metricHasPositiveDelta === false && ranked.length > 0;
+  const rankBadge = noTargetGain ? `rank=${rank} (no ${rank.toUpperCase()} gain)` : `rank=${rank}`;
+  const totalEligible = readNumberOr(
+    res,
+    "totalEligibleCandidateCount",
+    readNumberOr(res, "eligibleCandidates", 0),
+  );
+  const evaluatedPool = readNumberOr(
+    res,
+    "evaluatedCandidateCount",
+    readNumberOr(res, "evaluatedCount", 0),
+  );
+  const truncatedCount = readNumberOr(res, "truncatedCandidates", 0);
+  const isTruncated = res.truncated === true || truncatedCount > 0;
+
+  const lines: string[] = [
+    `### PoE2 Live Support Ranking — **${skillLabel}** (Group #${groupIdx}${replaceNote} | ${rankBadge} | verified=${String(verified)})`,
+    `- **Baseline**: ${dpsKey}=${baseDps.toFixed(1)} | TotalEHP=${baseEhp.toFixed(1)} | SpiritUnreserved=${baseSpirit.toFixed(0)} | ManaCost=${baseMana.toFixed(1)} | defaultGem=L${readNumberOr(res, "defaultGemLevel", 20)}/Q${readNumberOr(res, "defaultGemQuality", 0)}`,
+    `- **Pool**: offline=${readNumberOr(res, "totalOfflineCandidates", 0)} | eligible=${totalEligible} | evaluated=${readNumberOr(res, "evaluatedCount", 0)} | truncated=${truncatedCount} | elapsed=${readNumberOr(res, "elapsedMs", 0)}ms`,
+  ];
+
+  if (isTruncated) {
+    const suggestedCap = Math.min(totalEligible, 400);
+    lines.push(
+      `> Note: Evaluated ${evaluatedPool} of ${totalEligible} eligible supports (${truncatedCount} truncated); pass \`--max-candidates ${suggestedCap}\` for a full scan.`,
+    );
+  }
+  if (noTargetGain) {
+    const metricLabel = rank === "ehp" ? "EHP" : "DPS";
+    const tieLabel = rank === "ehp" ? "DPS" : "EHP";
+    const notice =
+      res.allZeroTargetMetric === true
+        ? `> Notice: No evaluated support improved ${metricLabel} (all ${metricLabel} deltas are 0); showing candidates ordered by tie-breaker ${tieLabel}.`
+        : `> Notice: No evaluated support improved ${metricLabel} (all ${metricLabel} deltas <= 0); showing candidates ordered by ${metricLabel} delta then tie-breaker ${tieLabel}.`;
+    lines.push(notice);
+  }
+
   if (ranked.length === 0) {
     lines.push("- (no ranked support candidates)");
   } else {
@@ -190,7 +220,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
   const top = parseIntFlag(parsed.strings.get("--top"), "--top", { min: 1, max: 120 });
   const maxCandidates = parseIntFlag(parsed.strings.get("--max-candidates"), "--max-candidates", {
     min: 1,
-    max: 120,
+    max: 400,
   });
   const gemLevel = parseIntFlag(parsed.strings.get("--gem-level"), "--gem-level", {
     min: 1,
