@@ -79,3 +79,12 @@ export function findInjectionHits(value: string): readonly string[] {
   }
   return hits;
 }
+
+/**
+ * Sanitizes untrusted text/URLs before embedding in error messages:
+ * breaks line separators and bounds length.
+ */
+export function sanitizeDiagnosticText(raw: string, maxChars = 160): string {
+  const flat = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+  return flat.length <= maxChars ? flat : `${flat.slice(0, maxChars - 3)}...`;
+}

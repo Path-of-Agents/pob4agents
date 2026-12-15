@@ -306,6 +306,7 @@ export const RuneInstillCatalogDocSchema = z.object({
       downgrade_to: z.string().min(1).nullable(),
     }),
   ),
+  soul_core_metadata_to_en: z.record(z.string().min(1), z.string().min(1)).optional(),
 });
 export type RuneInstillCatalogDoc = z.infer<typeof RuneInstillCatalogDocSchema>;
 

@@ -8,6 +8,7 @@
 - PoE2 1.0 开服 Day 3 实网刷新：国服官市 `trade2:refresh-cn -- --live --write` 吸收 `static` 647/647 对齐、词缀模板 `3,182 -> 3,441`（+265 新增，含 6 条去重归入 `poe2_craft_l10n`）、底材 +1（`zh_to_base` 3,530）、暗金 +7（`zh_to_unique` `890 -> 897`）、涂灌 `877 -> 956/960`（+79）；`sync-poe2db-l10n` 复核 0 缺口；三服 `trade2_meta` 静态快照刷新至 1.0 Day 3（`intl` 1,101 / `tw` 1,037 / `cn` 1,078 词条，0 断裂语义意图）。
 - `modsview_weights.json.gz` 只读探查：实测 `poe2db.tw` 上 1.0 新增职业底材（`One_Hand_Swords`、`Daggers`、`Traps`）仍为未实测占位权重（`max_DropChance = 1`），严守 R-10 不编造权重，保持既有 `modsview_weights.json.gz` 不变。
 - 微瑕收尾：WeGame 预先中止错误标签对齐为 `GetShare`，并补充 `Decay` 繁中碰撞跳过说明。
+- 官方 SoulCores 元数据轻映射表：新增可复现管线命令 `sync-soul-cores`（严格以 GGG 官方游戏数据导出 `RePoE2 base_items.min.json` 为上游，并与 PoB2 `v0.26.0` `Data/ModRunes.lua` 1:1 交叉校验含 `Legacy of Mjölner -> Legacy of Mjolner` 变音符归一化），在 `rune_instill_catalog.json.gz` 落地 `soul_core_metadata_to_en`（`318/318` 符文/灵魂核心/雕像满覆），接入 `pnpm data-pipeline` 离线漂移门禁与 `GameDataStore -> d2core` 运行时消费链。
 
 ### English
 
@@ -15,6 +16,7 @@
 - PoE2 1.0 launch Day 3 live refresh: CN Trade2 `trade2:refresh-cn -- --live --write` aligns 647/647 static items, merges `3,182 -> 3,441` stat templates (+265 new, with 6 deduplicated into `poe2_craft_l10n`), +1 base (`zh_to_base` 3,530), +7 uniques (`zh_to_unique` `890 -> 897`), and `877 -> 956/960` (+79) instills; `sync-poe2db-l10n` confirms zero remaining CN/TW gem, rune, or reference card gaps; tri-realm `trade2_meta` fixtures refresh to 1.0 Day 3 (`intl` 1,101 / `tw` 1,037 / `cn` 1,078 stats, zero broken normative intents).
 - Read-only `modsview_weights.json.gz` audit: live `poe2db.tw` ModsView data for new 1.0 item classes (`One_Hand_Swords`, `Daggers`, `Traps`) still carries placeholder `max_DropChance = 1` weights, so `modsview_weights.json.gz` is kept unchanged per R-10.
 - Minor polish: aligned pre-aborted WeGame share-fetch error label to `GetShare` and documented the `Decay` TW collision skip in regression tests.
+- Official SoulCores metadata SSOT map: added reproducible `sync-soul-cores` pipeline command (sourced strictly from official GGG game-data extraction `RePoE2 base_items.min.json`, cross-validated 1:1 against PoB2 `v0.26.0` `Data/ModRunes.lua` with `Legacy of Mjölner -> Legacy of Mjolner` diacritic canonicalization), persisted `soul_core_metadata_to_en` (`318/318` runes/soul cores/idols) in `rune_instill_catalog.json.gz`, wired offline drift verification into `pnpm data-pipeline`, and connected `GameDataStore` to the `d2core` importer.
 
 ## v0.2.9
 <!-- announce -->

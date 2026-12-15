@@ -45,6 +45,13 @@ export {
   probeCdnCx,
   REPOE2_BASE_URL,
 } from "./assets/ingress_external.js";
+export {
+  extractSoulCoreMetadataMap,
+  REPOE2_BASE_ITEMS_URL,
+  SOUL_CORE_METADATA_PREFIX,
+  syncSoulCoreMetadataToCatalog,
+  verifySoulCoreMetadataCatalog,
+} from "./assets/soul_cores_metadata.js";
 export { absorbPobToolsZhPack } from "./assets/zh_pack_absorb.js";
 export { runDriftCli } from "./check_drift.js";
 export { runRegenerateCli } from "./cli.js";
@@ -257,6 +264,7 @@ export {
   type TriRealmTabletRelicDict,
   TriRealmTabletRelicDictSchema,
 } from "./schemas.js";
+export { parseSyncSoulCoresArgs, runSyncSoulCoresCli } from "./sync_soul_cores.js";
 export {
   alignTrade2InstillsCnNames,
   alignTrade2ItemsCnNames,

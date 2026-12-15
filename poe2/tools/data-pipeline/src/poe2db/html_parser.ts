@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { sanitizeDiagnosticText } from "../common/text_security.js";
 import { DNT_ITEM_RE } from "../guards.js";
+
+export { sanitizeDiagnosticText };
 
 export type Poe2dbEntityKind = "gem" | "augment" | "passive" | "unique";
 
@@ -32,15 +35,6 @@ const NAMED_HTML_ENTITIES: ReadonlyMap<string, string> = new Map([
   ["apos", "'"],
   ["nbsp", " "],
 ]);
-
-/**
- * Sanitizes untrusted text/URLs before embedding in error messages:
- * breaks line separators and bounds length.
- */
-export function sanitizeDiagnosticText(raw: string, maxChars = 160): string {
-  const flat = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
-  return flat.length <= maxChars ? flat : `${flat.slice(0, maxChars - 3)}...`;
-}
 
 /**
  * Safely decodes HTML entities including decimal (`&#39;`) and hex (`&#x27;`) codepoints.

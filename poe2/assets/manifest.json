@@ -184,8 +184,8 @@
     },
     {
       "file": "data/CHANGELOG.md",
-      "bytes": 90063,
-      "sha256": "521845b778c2c2e17da6143a47e38b8714f3cdbc7deb02eb5482483f66ff2439"
+      "bytes": 91122,
+      "sha256": "9b38fb4d36a9f417f2b70602a25876c9a9f59e5dfca484491faabb512535805c"
     },
     {
       "file": "data/craft_jackpot_whitelist.json",
@@ -234,8 +234,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 70394,
-      "sha256": "090d87a4c449aa470b1efc5904e0ebc2169b92994514250a2720f1ee42ca8842"
+      "bytes": 74129,
+      "sha256": "8ff2f98127b00b594b627855390c2c452f41c9091dec03560b317b14e1fb51a7"
     },
     {
       "file": "data/tree_1_0.lua.gz",
