@@ -7,7 +7,13 @@ import {
 import { AppError, EXIT_CODES } from "../errors.js";
 import { foldHan } from "../i18n/han_fold.js";
 import { isAscii } from "../text.js";
-import { GROUND_STOPWORDS, tokenizeGroundText } from "./ground_tokens.js";
+import {
+  GROUND_STOPWORDS,
+  hasAsciiWordBoundaryPhrase,
+  isStopwordOnlyPhrase,
+  matchAsciiTokenInSet,
+  tokenizeGroundText,
+} from "./ground_tokens.js";
 import { checkInput, resolvePoe1ZhAlias } from "./rules.js";
 
 export {
@@ -63,7 +69,23 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   冰冻: "freeze",
   冰缓: "chill",
   流血: "bleeding",
+  坏死中毒: "necrotic poison",
+  坏死剧毒: "necrotic poison",
+  坏死之毒: "necrotic poison",
   中毒: "poison",
+  衰败: "decay",
+  毒气云: "gas cloud",
+  毒云: "gas cloud",
+  最大能量球: "maximum power charges",
+  最大暴击球: "maximum power charges",
+  最大狂怒球: "maximum frenzy charges",
+  最大耐力球: "maximum endurance charges",
+  能量球: "power charge",
+  暴击球: "power charge",
+  狂怒球: "frenzy charge",
+  耐力球: "endurance charge",
+  充能球: "maximum charges",
+  开锋之击: "opening blows",
   眩晕: "stun",
   重晕: "heavy stun",
   护符: "charms",
@@ -108,14 +130,22 @@ export interface FactCard {
   readonly patchVerified: string;
 }
 
+const DEFAULT_FACT_CARDS_PATCH = "1.0.0" as const;
+const SEMVER_PATCH_RE = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/i;
+
 interface IndexedFactCard {
   readonly card: FactCard;
+  readonly slugLow: string;
+  readonly titleLow: string;
   readonly fullBlob: string;
   readonly tagSet: ReadonlySet<string>;
-  readonly tokenSet: ReadonlySet<string>;
+  readonly tagTokens: ReadonlySet<string>;
+  readonly titleTokens: ReadonlySet<string>;
+  readonly bodyTokens: ReadonlySet<string>;
 }
 
 export interface FactCardIndex {
+  readonly patch: string;
   readonly cards: readonly FactCard[];
   readonly entries: readonly IndexedFactCard[];
 }
@@ -218,15 +248,53 @@ export function parseFactCards(input: string | unknown): FactCard[] {
   return cards;
 }
 
+function parsePatchTuple(raw: string): readonly [number, number, number] | null {
+  const match = SEMVER_PATCH_RE.exec(raw.trim());
+  if (match === null || match[1] === undefined || match[2] === undefined) {
+    return null;
+  }
+  return [
+    Number.parseInt(match[1], 10),
+    Number.parseInt(match[2], 10),
+    match[3] !== undefined ? Number.parseInt(match[3], 10) : 0,
+  ] as const;
+}
+
+function resolveIndexPatch(cards: readonly FactCard[]): string {
+  let bestPatch: string | null = null;
+  let bestTuple: readonly [number, number, number] | null = null;
+  for (const card of cards) {
+    const trimmed = card.patchVerified.trim();
+    const tuple = parsePatchTuple(trimmed);
+    if (tuple === null) {
+      continue;
+    }
+    if (
+      bestTuple === null ||
+      tuple[0] > bestTuple[0] ||
+      (tuple[0] === bestTuple[0] && tuple[1] > bestTuple[1]) ||
+      (tuple[0] === bestTuple[0] && tuple[1] === bestTuple[1] && tuple[2] > bestTuple[2])
+    ) {
+      bestTuple = tuple;
+      bestPatch = trimmed;
+    }
+  }
+  return bestPatch ?? DEFAULT_FACT_CARDS_PATCH;
+}
+
 export function buildFactCardIndex(cards: readonly FactCard[]): FactCardIndex {
   const entries: IndexedFactCard[] = cards.map((card) => {
+    const slugLow = card.slug.toLowerCase();
+    const titleLow = card.title.toLowerCase();
     const tagSet = new Set(card.tags.map((t) => t.toLowerCase()).filter((t) => t.length > 0));
-    const fullBlob =
-      `${card.slug} ${card.title} ${card.tags.join(" ")} ${card.poe2LiveRule} ${card.formulaExpr}`.toLowerCase();
-    const tokenSet = new Set(tokenizeGroundText(fullBlob));
-    return { card, fullBlob, tagSet, tokenSet };
+    const tagTokens = new Set(tokenizeGroundText(card.tags.join(" ")));
+    const titleTokens = new Set(tokenizeGroundText(`${slugLow} ${titleLow}`));
+    const bodyText = `${card.poe2LiveRule} ${card.formulaExpr}`.toLowerCase();
+    const bodyTokens = new Set(tokenizeGroundText(bodyText));
+    const fullBlob = `${slugLow} ${titleLow} ${card.tags.join(" ").toLowerCase()} ${bodyText}`;
+    return { card, slugLow, titleLow, fullBlob, tagSet, tagTokens, titleTokens, bodyTokens };
   });
-  return { cards: [...cards], entries };
+  return { patch: resolveIndexPatch(cards), cards: [...cards], entries };
 }
 
 function expandZhGroundQuery(query: string): {
@@ -240,10 +308,14 @@ function expandZhGroundQuery(query: string): {
     out = `${out} ${alias.enCanonical}`;
     added.push(alias.enCanonical.toLowerCase());
   }
+  // Consume longest-first Chinese spans on a scratch copy so compound terms (e.g. 坏死中毒,
+  // 能量护盾, 护甲破坏, 削切预兆) do not also emit shorter generic substrings (中毒, 护盾, 护甲, 预兆).
+  let remaining = out;
   for (const [zh, en] of ZH_GROUND_ALIASES) {
-    if (out.includes(zh)) {
+    if (remaining.includes(zh)) {
       out = `${out} ${en}`;
       added.push(en.toLowerCase());
+      remaining = remaining.split(zh).join(" ");
     }
   }
   return { expanded: out, zhPhrases: added };
@@ -265,7 +337,7 @@ export function queryFactCards(
 ): GroundQueryResult {
   const warnings = checkInput(query, "data_query", { expectedGame: "poe2" });
   const { expanded, zhPhrases } = expandZhGroundQuery(query);
-  const rawLow = query.toLowerCase().trim();
+  const rawFoldLow = foldHan(query.trim()).toLowerCase();
   const qLow = expanded.toLowerCase().trim();
   const scoreTokens =
     zhPhrases.length > 0
@@ -282,57 +354,103 @@ export function queryFactCards(
   const scored: Array<{ readonly score: number; readonly index: number; readonly card: FactCard }> =
     [];
 
+  const matchesTitlePhrase = (titleLow: string, phrase: string): boolean => {
+    if (phrase.length === 0 || isStopwordOnlyPhrase(phrase)) {
+      return false;
+    }
+    if (isAscii(phrase)) {
+      return phrase.length >= 3 && hasAsciiWordBoundaryPhrase(titleLow, phrase);
+    }
+    return phrase.length >= 2 && titleLow.includes(phrase);
+  };
+
   for (let i = 0; i < index.entries.length; i += 1) {
     const entry = index.entries[i];
     if (entry === undefined) {
       continue;
     }
-    const { card, fullBlob, tagSet, tokenSet } = entry;
+    const { card, slugLow, titleLow, fullBlob, tagSet, tagTokens, titleTokens, bodyTokens } = entry;
     if (catFilter !== null && card.category.toLowerCase() !== catFilter) {
       continue;
     }
 
     let score = 0;
     let matchedToks = 0;
-    if (rawLow.length > 0 && rawLow === card.slug.toLowerCase()) {
+    let highSignalToks = 0;
+    let hasDirectMatch = false;
+
+    if (rawFoldLow.length > 0 && rawFoldLow === slugLow) {
       score += 200;
+      hasDirectMatch = true;
     }
-    if ((rawLow.length > 0 && tagSet.has(rawLow)) || zhPhrases.some((p) => tagSet.has(p))) {
+    if ((rawFoldLow.length > 0 && tagSet.has(rawFoldLow)) || zhPhrases.some((p) => tagSet.has(p))) {
       score += 120;
+      hasDirectMatch = true;
     }
-    const titleLow = card.title.toLowerCase();
     if (
-      (rawLow.length >= 3 && titleLow.includes(rawLow)) ||
-      zhPhrases.some((p) => p.length >= 3 && titleLow.includes(p))
+      matchesTitlePhrase(titleLow, rawFoldLow) ||
+      zhPhrases.some((p) => matchesTitlePhrase(titleLow, p))
     ) {
       score += 80;
+      hasDirectMatch = true;
     }
 
     for (const tok of scoreTokens) {
-      if (tagSet.has(tok)) {
-        score += 45;
+      const asciiTok = isAscii(tok);
+      const tagMatch = asciiTok
+        ? matchAsciiTokenInSet(tagSet, tok)
+        : tagSet.has(tok)
+          ? "exact"
+          : null;
+      if (tagMatch !== null) {
+        score += tagMatch === "exact" ? 45 : 40;
         matchedToks += 1;
-      } else if (tokenSet.has(tok)) {
-        score += 20;
+        highSignalToks += 1;
+        continue;
+      }
+      const titleOrTagMatch = asciiTok
+        ? (matchAsciiTokenInSet(titleTokens, tok) ?? matchAsciiTokenInSet(tagTokens, tok))
+        : titleTokens.has(tok) || tagTokens.has(tok)
+          ? "exact"
+          : null;
+      if (titleOrTagMatch !== null) {
+        score += titleOrTagMatch === "exact" ? 30 : 25;
         matchedToks += 1;
-      } else if (!isAscii(tok) && tok.length >= 2 && fullBlob.includes(tok)) {
+        highSignalToks += 1;
+        continue;
+      }
+      const bodyMatch = asciiTok
+        ? matchAsciiTokenInSet(bodyTokens, tok)
+        : bodyTokens.has(tok)
+          ? "exact"
+          : null;
+      if (bodyMatch !== null) {
+        score += bodyMatch === "exact" ? 20 : 14;
+        matchedToks += 1;
+      } else if (!asciiTok && tok.length >= 2 && fullBlob.includes(tok)) {
         score += 25;
         matchedToks += 1;
-      } else if (isAscii(tok) && tok.length >= 4 && fullBlob.includes(tok)) {
-        score += 8;
-        matchedToks += 1;
+        if (titleLow.includes(tok)) {
+          highSignalToks += 1;
+        }
       }
     }
 
-    if (scoreTokens.length === 0) {
-      continue;
-    }
-    if (scoreTokens.length >= 2) {
-      if (score < 45 && !(matchedToks >= 2 && score >= 30)) {
+    if (!hasDirectMatch) {
+      if (scoreTokens.length === 0) {
         continue;
       }
-    } else if (score < 20) {
-      continue;
+      if (scoreTokens.length === 1) {
+        if (score < 20) {
+          continue;
+        }
+      } else if (scoreTokens.length === 2) {
+        if (matchedToks < 2 || score < 34) {
+          continue;
+        }
+      } else if (matchedToks * 2 <= scoreTokens.length || (highSignalToks === 0 && score < 50)) {
+        continue;
+      }
     }
     scored.push({ score, index: i, card });
   }
@@ -342,7 +460,7 @@ export function queryFactCards(
 
   return {
     game: "poe2",
-    patch: options.patch ?? "0.5.5",
+    patch: options.patch ?? index.patch,
     query,
     normalizedQuery: expanded,
     count: matched.length,

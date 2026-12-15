@@ -454,6 +454,9 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
           '["EffectiveMaxDamageForLeech"] = 40000,',
           '["dodge_roll_sprint_minimum_time_ms"] = 100,',
           '["AtlasPassiveRespecCost"] = 5000,',
+          '["max_endurance_charges"] = 3,',
+          '["max_frenzy_charges"] = 3,',
+          '["max_power_charges"] = 3,',
           "",
         ].join("\n"),
         "utf8",
@@ -659,6 +662,117 @@ describe("@pob4agents/importers ground --verify 1.0 playable-class and transitio
       );
       const resMissing = await createEngineDirFactProbeRunner(engMissing)(probe, card);
       assert.equal(resMissing.passed, false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("verifies Necrotic Poison, Decay, Gas Cloud, and Max Charges probes cleanly across 0.5.5 and 1.0.0 engine fixtures", async () => {
+    const { assetsRoot, treeLua: realTree10 } = readBundledTree10Lua();
+    const store = new GameDataStore({ assetsDir: assetsRoot });
+    const targetSlugs = [
+      "necrotic_poison_1_0",
+      "decay_debuff_1_0",
+      "gas_cloud_1_0_mechanics",
+      "maximum_charges_1_0_tree_cap",
+    ] as const;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-1_0-four-probes-"));
+    try {
+      const eng10 = path.join(tmp, "eng-1_0");
+      fs.mkdirSync(path.join(eng10, "PoE2", "Data", "Skills"), { recursive: true });
+      fs.mkdirSync(path.join(eng10, "PoE2", "Modules"), { recursive: true });
+      fs.mkdirSync(path.join(eng10, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(path.join(eng10, "PoE2", "TreeData", "1_0", "tree.lua"), realTree10, "utf8");
+      fs.writeFileSync(
+        path.join(eng10, "PoE2", "Data", "Misc.lua"),
+        [
+          '["BasePoisonDuration"] = 4,',
+          '["AssasinNecroticPoisonDurationOverrideMs"] = 16000,',
+          '["max_endurance_charges"] = 3,',
+          '["max_frenzy_charges"] = 3,',
+          '["max_power_charges"] = 3,',
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng10, "PoE2", "Data", "Skills", "act_int.lua"),
+        '"base_decay_to_inflict_per_minute"\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng10, "PoE2", "Data", "Skills", "sup_int.lua"),
+        '{ "support_decay_decay_inflicted_+%_final", 100 }\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng10, "PoE2", "Data", "Skills", "act_dex.lua"),
+        'description = "cloud that inflicts Necrotic Poison on enemies within it."\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng10, "PoE2", "Data", "Skills", "act_str.lua"),
+        'description = "leaving behind a growing gas cloud that inflicts Necrotic Poison"\n',
+        "utf8",
+      );
+
+      const rep10 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: eng10,
+        slugs: targetSlugs,
+      });
+      assert.equal(rep10.verifiedCount, 4);
+      assert.equal(rep10.needsReviewCount, 0);
+
+      const eng05 = path.join(tmp, "eng-0_5");
+      fs.mkdirSync(path.join(eng05, "PoE2", "Data", "Skills"), { recursive: true });
+      fs.mkdirSync(path.join(eng05, "PoE2", "Modules"), { recursive: true });
+      fs.mkdirSync(path.join(eng05, "PoE2", "TreeData", "0_5"), { recursive: true });
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "TreeData", "0_5", "tree.lua"),
+        makeAscendancyTreeLua(8),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "Data", "Misc.lua"),
+        [
+          '["BasePoisonDuration"] = 2,',
+          '["max_endurance_charges"] = 3,',
+          '["max_frenzy_charges"] = 3,',
+          '["max_power_charges"] = 3,',
+        ].join("\n"),
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "Data", "Skills", "act_int.lua"),
+        "-- 0.5\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "Data", "Skills", "sup_int.lua"),
+        "-- 0.5\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "Data", "Skills", "act_dex.lua"),
+        "-- 0.5\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(eng05, "PoE2", "Data", "Skills", "act_str.lua"),
+        "-- 0.5\n",
+        "utf8",
+      );
+
+      const rep05 = await verifyGroundFactCards(undefined, {
+        store,
+        assetsDir: assetsRoot,
+        engineDir: eng05,
+        slugs: targetSlugs,
+        env: { POB2_DISABLE_TREE_1_0_OVERLAY: "1" },
+      });
+      assert.equal(rep05.verifiedCount, 4);
+      assert.equal(rep05.needsReviewCount, 0);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
