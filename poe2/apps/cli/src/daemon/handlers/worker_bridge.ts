@@ -39,6 +39,7 @@ export function slotHistoryEntry(
 export function createSlotHistoryBridge(
   rec: DaemonSlotRecord,
   onMutated?: () => void,
+  onCommittedCode?: (afterCode: string) => void,
 ): SlotHistoryAdapter {
   return {
     slotName: rec.slotName,
@@ -54,6 +55,9 @@ export function createSlotHistoryBridge(
         rec.rev += 1;
       }
       rec.committedCode = afterCode ?? rec.committedCode;
+      if (afterCode !== null && afterCode.length > 0) {
+        onCommittedCode?.(afterCode);
+      }
       if (changed) {
         onMutated?.();
       }
@@ -78,6 +82,8 @@ export function wrapBridgeClientAsAnalyzerWorker(
 ): AnalyzerWorker {
   return createBridgeClientWorkerAdapter(client, {
     engineDir,
-    slotHistory: createSlotHistoryBridge(rec, onMutated),
+    slotHistory: createSlotHistoryBridge(rec, onMutated, (afterCode) => {
+      client.recordLoadedBuild(afterCode, rec.buildInfo ?? undefined);
+    }),
   });
 }

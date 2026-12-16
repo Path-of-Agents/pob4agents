@@ -22,6 +22,7 @@ export interface MockBuildState {
   xml: string;
   items: Array<Record<string, unknown>>;
   slots: Array<Record<string, unknown>>;
+  mainSocketGroup?: number;
   groups: Array<Record<string, unknown>>;
   skillWeaponSets: Array<Record<string, unknown>>;
   allocatedNodes: number[];
@@ -203,6 +204,8 @@ export function createDefaultMockState(overrides: Partial<MockBuildState> = {}):
       {
         label: "Galvanic Shards",
         enabled: true,
+        mainActiveSkill: 1,
+        skills: [{ index: 1, name: "Galvanic Shards" }],
         gems: [
           { nameSpec: "Galvanic Shards", level: 20, quality: 16, enabled: true },
           { nameSpec: "Martial Tempo", level: 20, quality: 20, enabled: true, gemFamily: "speed" },
@@ -211,6 +214,11 @@ export function createDefaultMockState(overrides: Partial<MockBuildState> = {}):
       {
         label: "Herald of Thunder",
         enabled: true,
+        mainActiveSkill: 1,
+        skills: [
+          { index: 1, name: "Herald of Thunder" },
+          { index: 2, name: "Herald of Thunder Bolt" },
+        ],
         gems: [
           { nameSpec: "Herald of Thunder", level: 20, quality: 10, enabled: true },
           { nameSpec: "Martial Tempo", level: 20, quality: 20, enabled: true, gemFamily: "speed" },
@@ -218,8 +226,8 @@ export function createDefaultMockState(overrides: Partial<MockBuildState> = {}):
       },
     ],
     skillWeaponSets: [
-      { index: 1, label: "Galvanic Shards", enabled: true, set1: true, set2: true },
-      { index: 2, label: "Herald of Thunder", enabled: true, set1: true, set2: false },
+      { index: 1, label: "Galvanic Shards", enabled: true, set1: true, set2: true, set3: false },
+      { index: 2, label: "Herald of Thunder", enabled: true, set1: true, set2: false, set3: false },
     ],
     allocatedNodes: [1, 10, 20, 30, 40],
     allocMode: 0,
@@ -328,7 +336,9 @@ function handleInspectRpc(
     const found = state.items.find((it) => Number(it.id ?? 0) === id);
     return { raw: typeof found?.raw === "string" ? found.raw : "" };
   }
-  if (method === "list_skills") return { mainSocketGroup: 1, groups: state.groups };
+  if (method === "list_skills") {
+    return { mainSocketGroup: state.mainSocketGroup ?? 1, groups: state.groups };
+  }
   if (method === "get_tree_state")
     return { allocatedNodes: [...state.allocatedNodes], overrides: {} };
   if (method === "list_config") {
@@ -400,6 +410,22 @@ function handleCowAndMutationRpc(
       ctx.state.xml = ctx.state.xml.replace(/\blevel="\d+"/, `level="${nextLv}"`);
       ctx.state.stats.Life = (ctx.state.stats.Life ?? 2409) + diff * 12;
       ctx.state.stats.CombinedDPS = (ctx.state.stats.CombinedDPS ?? 123729.47) + diff * 400;
+    } else if (params.field === "mainSocketGroup") {
+      const nextGrp = Number(params.value ?? 1);
+      ctx.state.mainSocketGroup = nextGrp;
+      ctx.state.xml = ctx.state.xml.replace(
+        /\bmainSocketGroup="\d+"/,
+        `mainSocketGroup="${nextGrp}"`,
+      );
+      ctx.state.stats.CombinedDPS = nextGrp === 2 ? 245000 : 123729.47;
+    } else if (params.field === "mainSkill") {
+      const activeIdx = Number(params.value ?? 1);
+      const curGrpIdx = ctx.state.mainSocketGroup ?? 1;
+      const grp = ctx.state.groups[curGrpIdx - 1];
+      if (grp !== undefined) {
+        grp.mainActiveSkill = activeIdx;
+      }
+      ctx.state.stats.CombinedDPS = (ctx.state.stats.CombinedDPS ?? 123729.47) + activeIdx * 15000;
     }
     return { ok: true };
   }
@@ -451,10 +477,15 @@ function handleCowAndMutationRpc(
     if (target === undefined) return { changed: false, noOp: true, matchedCount: 0 };
     const nextS1 = typeof params.set1 === "boolean" ? params.set1 : Boolean(target.set1);
     const nextS2 = typeof params.set2 === "boolean" ? params.set2 : Boolean(target.set2);
-    const changed = nextS1 !== Boolean(target.set1) || nextS2 !== Boolean(target.set2);
+    const nextS3 = typeof params.set3 === "boolean" ? params.set3 : Boolean(target.set3);
+    const changed =
+      nextS1 !== Boolean(target.set1) ||
+      nextS2 !== Boolean(target.set2) ||
+      nextS3 !== Boolean(target.set3);
     target.set1 = nextS1;
     target.set2 = nextS2;
-    return { set1: nextS1, set2: nextS2, changed, noOp: !changed };
+    target.set3 = nextS3;
+    return { set1: nextS1, set2: nextS2, set3: nextS3, changed, noOp: !changed };
   }
   if (method === "set_gem") {
     const delta = Number(params.level ?? 20) - 20;

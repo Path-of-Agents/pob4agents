@@ -12,6 +12,7 @@ import {
   formatUnrecognizedSupportsNote,
   type RawSkillNoteEntry,
 } from "./skill_notes.js";
+import { dedupeWeGameSkillGroups } from "./skill_selection.js";
 import { EQUIPMENT_SLOT_MAP } from "./tables.js";
 import {
   cleanWeGameText,
@@ -488,5 +489,5 @@ export function buildBoundWeGameSkillGroups(
     });
   }
 
-  return groups;
+  return dedupeWeGameSkillGroups(groups);
 }

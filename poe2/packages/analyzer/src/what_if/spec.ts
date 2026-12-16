@@ -39,6 +39,9 @@ export interface WhatIfMutationSpec {
   readonly gemEnabled?: boolean | undefined;
   readonly set1?: boolean | undefined;
   readonly set2?: boolean | undefined;
+  readonly set3?: boolean | undefined;
+  readonly mainSocketGroup?: number | undefined;
+  readonly mainActiveSkill?: number | undefined;
   readonly configKey?: string | undefined;
   readonly configValue?: unknown;
   readonly configVars?: Readonly<Record<string, unknown>> | undefined;
@@ -107,6 +110,13 @@ const FLAT_KEY_MAP: Readonly<Record<string, string>> = {
   gemEnabled: "gemEnabled",
   set1: "set1",
   set2: "set2",
+  set3: "set3",
+  main_socket_group: "mainSocketGroup",
+  mainSocketGroup: "mainSocketGroup",
+  main_active_skill: "mainActiveSkill",
+  mainActiveSkill: "mainActiveSkill",
+  main_skill: "mainActiveSkill",
+  mainSkill: "mainActiveSkill",
   config_key: "configKey",
   configKey: "configKey",
   config_value: "configValue",
@@ -175,14 +185,24 @@ const SKILL_KEYS: ReadonlySet<string> = new Set([
   "enabled",
   "set1",
   "set2",
+  "set3",
+  "main_socket_group",
+  "mainSocketGroup",
+  "main_active_skill",
+  "mainActiveSkill",
+  "main_skill",
+  "mainSkill",
 ]);
 
+function invalidArgs(message: string): AppError {
+  return new AppError("POE2-INVALID-ARGS", "InvalidArgs", message, {
+    exitCode: EXIT_CODES.INVALID_ARGS,
+  });
+}
+
 function rejectUnknownKeys(domain: string, badKeys: readonly string[]): never {
-  throw new AppError(
-    "POE2-INVALID-ARGS",
-    "InvalidArgs",
+  throw invalidArgs(
     `Unknown \`${domain}\` what-if spec key(s): ${[...badKeys].sort().join(", ")}.`,
-    { exitCode: EXIT_CODES.INVALID_ARGS },
   );
 }
 
@@ -223,26 +243,30 @@ function parseModEdits(raw: unknown): WhatIfModEdit[] {
   return out;
 }
 
+const FORBIDDEN_CONFIG_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+function setSafeConfigVar(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (FORBIDDEN_CONFIG_KEYS.has(key)) {
+    throw invalidArgs(`Forbidden prototype key '${key}' in what-if configVars.`);
+  }
+  target[key] = parseConfigValue(value);
+}
+
 function mergeNestedDomains(raw: Readonly<Record<string, unknown>>): {
   readonly flat: Record<string, unknown>;
   readonly configVars: Record<string, unknown>;
 } {
   const flat: Record<string, unknown> = {};
-  const configVars: Record<string, unknown> = {};
+  const configVars: Record<string, unknown> = Object.create(null);
 
   for (const [k, v] of Object.entries(raw)) {
     if (v === undefined) continue;
     if (k === "config") {
-      if (!isRecord(v)) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          "`config` section must be an object.",
-          {
-            exitCode: EXIT_CODES.INVALID_ARGS,
-          },
-        );
-      }
+      if (!isRecord(v)) throw invalidArgs("`config` section must be an object.");
       for (const [ck, cv] of Object.entries(v)) {
         if (ck === "level") flat.level = cv;
         else if (ck === "custom_mods" || ck === "customMods") flat.customMods = cv;
@@ -250,20 +274,11 @@ function mergeNestedDomains(raw: Readonly<Record<string, unknown>>): {
         else if (ck === "config_value" || ck === "configValue" || ck === "value") {
           flat.configValue = parseConfigValue(cv);
         } else {
-          configVars[ck] = parseConfigValue(cv);
+          setSafeConfigVar(configVars, ck, cv);
         }
       }
     } else if (k === "equip") {
-      if (!isRecord(v)) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          "`equip` section must be an object.",
-          {
-            exitCode: EXIT_CODES.INVALID_ARGS,
-          },
-        );
-      }
+      if (!isRecord(v)) throw invalidArgs("`equip` section must be an object.");
       const bad = Object.keys(v).filter((ek) => !EQUIP_KEYS.has(ek));
       if (bad.length > 0) rejectUnknownKeys("equip", bad);
       for (const [ek, ev] of Object.entries(v)) {
@@ -271,14 +286,7 @@ function mergeNestedDomains(raw: Readonly<Record<string, unknown>>): {
           if (typeof v.slot === "string" && v.slot.trim().length > 0) {
             flat.unequipSlot = v.slot;
           } else {
-            throw new AppError(
-              "POE2-INVALID-ARGS",
-              "InvalidArgs",
-              "`equip.unequip: true` requires `equip.slot`.",
-              {
-                exitCode: EXIT_CODES.INVALID_ARGS,
-              },
-            );
+            throw invalidArgs("`equip.unequip: true` requires `equip.slot`.");
           }
         } else if (ev !== undefined && ev !== null) {
           const mapped = ownValue(FLAT_KEY_MAP, ek);
@@ -289,16 +297,7 @@ function mergeNestedDomains(raw: Readonly<Record<string, unknown>>): {
         delete flat.slot;
       }
     } else if (k === "tree") {
-      if (!isRecord(v)) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          "`tree` section must be an object.",
-          {
-            exitCode: EXIT_CODES.INVALID_ARGS,
-          },
-        );
-      }
+      if (!isRecord(v)) throw invalidArgs("`tree` section must be an object.");
       const bad = Object.keys(v).filter((tk) => !TREE_KEYS.has(tk));
       if (bad.length > 0) rejectUnknownKeys("tree", bad);
       for (const [tk, tv] of Object.entries(v)) {
@@ -306,16 +305,7 @@ function mergeNestedDomains(raw: Readonly<Record<string, unknown>>): {
         if (mapped !== undefined && tv !== undefined && tv !== null) flat[mapped] = tv;
       }
     } else if (k === "skill") {
-      if (!isRecord(v)) {
-        throw new AppError(
-          "POE2-INVALID-ARGS",
-          "InvalidArgs",
-          "`skill` section must be an object.",
-          {
-            exitCode: EXIT_CODES.INVALID_ARGS,
-          },
-        );
-      }
+      if (!isRecord(v)) throw invalidArgs("`skill` section must be an object.");
       const bad = Object.keys(v).filter((sk) => !SKILL_KEYS.has(sk));
       if (bad.length > 0) rejectUnknownKeys("skill", bad);
       const skillMap: Readonly<Record<string, string>> = {
@@ -394,6 +384,31 @@ function readTreeAction(raw: unknown): "add" | "remove" | undefined {
   );
 }
 
+function readPositiveIntField(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
+): number | undefined {
+  const v = rec[key];
+  if (v === undefined || v === null) {
+    return undefined;
+  }
+  let parsed: number | undefined;
+  if (typeof v === "number" && Number.isSafeInteger(v)) {
+    parsed = v;
+  } else if (typeof v === "string" && /^\d+$/.test(v.trim())) {
+    const n = Number(v.trim());
+    if (Number.isSafeInteger(n)) {
+      parsed = n;
+    }
+  }
+  if (parsed === undefined || parsed < 1) {
+    throw invalidArgs(
+      `Invalid \`${key}\` ${JSON.stringify(v)}; expected a positive 1-based integer (>= 1).`,
+    );
+  }
+  return parsed;
+}
+
 function readOptBool(rec: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
   const v = rec[key];
   if (typeof v === "boolean") return v;
@@ -405,12 +420,29 @@ function readOptBool(rec: Readonly<Record<string, unknown>>, key: string): boole
   return undefined;
 }
 
+function readStrictOptBool(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
+): boolean | undefined {
+  const v = rec[key];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v === "boolean") return v;
+  if (typeof v === "string") {
+    const low = v.trim().toLowerCase();
+    if (low === "true" || low === "1" || low === "yes") return true;
+    if (low === "false" || low === "0" || low === "no") return false;
+  }
+  throw invalidArgs(
+    `Invalid \`${key}\` ${JSON.stringify(v)}; expected true|false (or 1|0|yes|no).`,
+  );
+}
+
 export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): WhatIfMutationSpec {
   const { flat, configVars } = mergeNestedDomains(raw);
 
   if (isRecord(flat.configVars)) {
     for (const [ck, cv] of Object.entries(flat.configVars)) {
-      configVars[ck] = parseConfigValue(cv);
+      setSafeConfigVar(configVars, ck, cv);
     }
   }
 
@@ -498,6 +530,12 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
     removeNodes = parseNodeIdList(flat.removeNodes, "removeNodes");
   }
 
+  const set1 = readStrictOptBool(flat, "set1");
+  const set2 = readStrictOptBool(flat, "set2");
+  const set3 = readStrictOptBool(flat, "set3");
+  const mainSocketGroup = readPositiveIntField(flat, "mainSocketGroup");
+  const mainActiveSkill = readPositiveIntField(flat, "mainActiveSkill");
+
   const spec: WhatIfMutationSpec = {
     ...(readOptBool(flat, "apply") !== undefined ? { apply: readOptBool(flat, "apply") } : {}),
     ...(readOptNum(flat, "level") !== undefined ? { level: readOptNum(flat, "level") } : {}),
@@ -538,8 +576,11 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
     ...(readOptBool(flat, "gemEnabled") !== undefined
       ? { gemEnabled: readOptBool(flat, "gemEnabled") }
       : {}),
-    ...(readOptBool(flat, "set1") !== undefined ? { set1: readOptBool(flat, "set1") } : {}),
-    ...(readOptBool(flat, "set2") !== undefined ? { set2: readOptBool(flat, "set2") } : {}),
+    ...(set1 !== undefined ? { set1 } : {}),
+    ...(set2 !== undefined ? { set2 } : {}),
+    ...(set3 !== undefined ? { set3 } : {}),
+    ...(mainSocketGroup !== undefined ? { mainSocketGroup } : {}),
+    ...(mainActiveSkill !== undefined ? { mainActiveSkill } : {}),
     ...(typeof flat.configKey === "string" && flat.configKey.trim().length > 0
       ? { configKey: flat.configKey.trim() }
       : {}),

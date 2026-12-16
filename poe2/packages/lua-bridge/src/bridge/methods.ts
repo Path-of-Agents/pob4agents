@@ -25,7 +25,10 @@ export type EngineMethodParams = {
   get_build_info: NoParams;
   get_build_header: NoParams;
   get_notes: NoParams;
-  set_build_field: { readonly field: "level"; readonly value: number };
+  set_build_field: {
+    readonly field: "level" | "mainSocketGroup" | "mainSkill";
+    readonly value: number;
+  };
 
   // Stats
   get_stats: NoParams;
