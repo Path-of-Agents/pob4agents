@@ -150,19 +150,19 @@ describe("@pob4agents/analyzer — live PoB2 engine ablate integration", () => {
     timeout: 120_000,
   }, async () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-ablate-"));
-    const assets = locatePoe2Assets();
-    const client = new BridgeClient({
-      engineDir,
-      runtimeDir,
-      luaDir: assets.luaDir,
-      slotName: "live_ablate",
-      startupTimeoutMs: 45_000,
-    });
-    const started = await client.start();
-    assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
-    const worker = createBridgeClientWorkerAdapter(client, { engineDir });
-
+    let client: BridgeClient | undefined;
     try {
+      const assets = locatePoe2Assets();
+      client = new BridgeClient({
+        engineDir,
+        runtimeDir,
+        luaDir: assets.luaDir,
+        slotName: "live_ablate",
+        startupTimeoutMs: 45_000,
+      });
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      const worker = createBridgeClientWorkerAdapter(client, { engineDir });
       const topo = await client.call("get_tree_topology", { version: "1_0" }, 20_000);
       const nodes = collectConnectedRangerNodes(topo, 30);
       await client.call(
@@ -262,7 +262,9 @@ describe("@pob4agents/analyzer — live PoB2 engine ablate integration", () => {
       const postStats = isRecord(postStatsRes.stats) ? postStatsRes.stats : {};
       assert.equal(postStats.CombinedDPS, expectedBaselineDps);
     } finally {
-      await client.close();
+      if (client !== undefined) {
+        await client.close();
+      }
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });

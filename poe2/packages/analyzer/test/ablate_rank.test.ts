@@ -2,16 +2,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  ABLATE_EARLY_STOP_STREAK,
   type AblateCandidate,
   type AblateMeasurement,
-  type AblateNodeMeta,
   type AnalyzerWorker,
   capCandidates,
   collectCandidates,
   configCandidates,
   coverageOf,
-  DEFAULT_COW_NODE_MAX_SINGLES,
   gemCandidates,
   honestyFlags,
   itemCandidates,
@@ -22,11 +19,13 @@ import {
   readDpsDelta,
   readEhpDelta,
   runAblate,
-  selectBaselineDps,
-  selectBaselineEhp,
 } from "@pob4agents/analyzer";
 import { AppError, isRecord, ownValue } from "@pob4agents/core";
 import type { EngineCaps } from "@pob4agents/lua-bridge";
+import type { AblateNodeMeta } from "../src/ablate/candidates.js";
+import { ABLATE_EARLY_STOP_STREAK } from "../src/ablate/eval.js";
+import { DEFAULT_COW_NODE_MAX_SINGLES } from "../src/ablate/index.js";
+import { selectBaselineDps, selectBaselineEhp } from "../src/ablate/rank.js";
 import { createStatefulMockBridge } from "./mock_bridge.js";
 
 const TREE_STATE = { allocatedNodes: [100, 200, 200.0, 0, -5, "x"] };
@@ -76,6 +75,18 @@ const SKILLS = {
       gems: [
         { index: 1, name: "Bow Shot", enabled: true, support: false, fromItem: true },
         { index: 2, name: "Martial Tempo", enabled: true, support: true, fromItem: false },
+      ],
+    },
+    {
+      index: 5,
+      label: "",
+      displayLabel: "Tree Granted",
+      enabled: true,
+      slotEnabled: true,
+      source: "Tree:1234",
+      gems: [
+        { index: 1, name: "Tree Skill", enabled: true, support: false, fromTree: true },
+        { index: 2, name: "Primal Armament", enabled: true, support: true },
       ],
     },
   ],
@@ -252,12 +263,14 @@ describe("ablate candidate enumeration", () => {
     const gems = gemCandidates(SKILLS);
     assert.deepEqual(
       gems.map((g) => g.id),
-      ["gem:1:1", "gem:4:2"],
+      ["gem:1:1", "gem:4:2", "gem:5:2"],
     );
     assert.equal(gems[0]?.label, "Spark / Spark");
     assert.equal(gems[1]?.label, "Bow Shot / Martial Tempo");
+    assert.equal(gems[2]?.label, "Tree Granted / Primal Armament");
     assert.deepEqual(gems[0]?.spec, { gemGroup: 1, gemIndex: 1, gemEnabled: false });
     assert.deepEqual(gems[1]?.spec, { gemGroup: 4, gemIndex: 2, gemEnabled: false });
+    assert.deepEqual(gems[2]?.spec, { gemGroup: 5, gemIndex: 2, gemEnabled: false });
   });
 
   it("prioritizes main and FullDPS skill groups ahead of secondary groups", () => {
@@ -312,7 +325,7 @@ describe("ablate candidate enumeration", () => {
   it("collects by kind and across kinds", () => {
     const state = { treeState: TREE_STATE, skills: SKILLS, items: ITEMS, config: CONFIG };
     assert.equal(collectCandidates("node", state).length, 2);
-    assert.equal(collectCandidates("all", state).length, 2 + 2 + 1 + 2);
+    assert.equal(collectCandidates("all", state).length, 2 + 3 + 1 + 2);
     assert.equal(collectCandidates("gem", { treeState: TREE_STATE }).length, 0);
   });
 
@@ -752,5 +765,92 @@ describe("runAblate orchestration contracts", () => {
     assert.ok(
       report.limitations.some((line) => line.includes(`top ${DEFAULT_COW_NODE_MAX_SINGLES}`)),
     );
+  });
+
+  it("preserves successful batch node results in kind=all when CoW gem candidates fail consecutively", async () => {
+    const nodeIds = Array.from({ length: 10 }, (_, i) => 2000 + i);
+    const worker = makeMockWorker(makeCaps({ evalNodePaths: true }), async (method, params) => {
+      if (method === "get_build_info") {
+        return { level: 90, treeVersion: "1_0" };
+      }
+      if (method === "get_tree_state") {
+        return { allocatedNodes: nodeIds };
+      }
+      if (method === "list_skills") {
+        return {
+          mainSocketGroup: 1,
+          groups: [
+            {
+              index: 1,
+              displayLabel: "Main",
+              enabled: true,
+              gems: Array.from({ length: 6 }, (_, i) => ({
+                index: i + 1,
+                name: `Failing Gem ${i + 1}`,
+                enabled: true,
+              })),
+            },
+          ],
+        };
+      }
+      if (method === "list_items") {
+        return { items: [], slots: [] };
+      }
+      if (method === "list_config") {
+        return { sections: [] };
+      }
+      if (method === "get_stats") {
+        return { stats: { FullDPS: 0, CombinedDPS: 100000, TotalEHP: 10000 } };
+      }
+      if (method === "get_sidebar") {
+        return { warnings: [] };
+      }
+      if (method === "get_build_header") {
+        return {};
+      }
+      if (method === "export_code") {
+        return { code: "snap-code" };
+      }
+      if (method === "cow_snapshot") {
+        return { snapId: "snap-1" };
+      }
+      if (method === "cow_restore" || method === "cow_drop") {
+        return { ok: true };
+      }
+      if (method === "eval_node_paths") {
+        const rawCands = Array.isArray(params.candidates) ? params.candidates : [];
+        const results = rawCands.map((entry, idx) => {
+          const rec = isRecord(entry) ? entry : {};
+          const key = typeof rec.key === "string" ? rec.key : "";
+          const delta = -(idx + 1) * 500;
+          return {
+            key,
+            mode: "remove",
+            nodeCount: 1,
+            outputStats: { FullDPS: 0, CombinedDPS: 100000 + delta, TotalEHP: 10000 },
+            deltas: { FullDPS: 0, CombinedDPS: delta, TotalEHP: 0 },
+          };
+        });
+        return {
+          useFullDPS: false,
+          baseStats: { FullDPS: 0, CombinedDPS: 100000, TotalEHP: 10000 },
+          results,
+          evaluatedCount: results.length,
+          elapsedMs: 5,
+        };
+      }
+      if (method === "set_gem") {
+        throw new Error("simulated gem failure");
+      }
+      return {};
+    });
+
+    const report = await runAblate(worker, { kind: "all", metric: "dps" });
+    assert.equal(report.candidateCount, 16);
+    assert.equal(report.evaluated, 16);
+    assert.equal(report.skipped, 6);
+    assert.equal(report.ranked.length, 10);
+    assert.equal(report.ranked[0]?.kind, "node");
+    assert.equal(report.ranked[0]?.loss, 5000);
   });
 });

@@ -183,9 +183,10 @@ export function nodeCandidates(
  * `includeInFullDPS` groups first.
  */
 export function gemCandidates(skills: unknown): readonly AblateCandidate[] {
+  const rawMainGroup = isRecord(skills) ? ownValue(skills, "mainSocketGroup") : undefined;
   const mainGroupIndex =
-    isRecord(skills) && typeof ownValue(skills, "mainSocketGroup") === "number"
-      ? Math.trunc(Number(ownValue(skills, "mainSocketGroup")))
+    typeof rawMainGroup === "number" && Number.isFinite(rawMainGroup)
+      ? Math.trunc(rawMainGroup)
       : null;
 
   const prioritizedGroups: Array<{
@@ -220,7 +221,9 @@ export function gemCandidates(skills: unknown): readonly AblateCandidate[] {
       readStringOr(group, "label").trim() ||
       readStringOr(group, "displayLabel").trim() ||
       String(groupIndex);
-    const isSourceGroup = ownValue(group, "source") === true;
+    const rawSource = ownValue(group, "source");
+    const isSourceGroup =
+      rawSource === true || (typeof rawSource === "string" && rawSource.trim().length > 0);
     for (const gem of recordArray(group, "gems")) {
       const rawGemIndex = ownValue(gem, "index");
       if (typeof rawGemIndex !== "number" || !Number.isFinite(rawGemIndex)) {
@@ -230,7 +233,11 @@ export function gemCandidates(skills: unknown): readonly AblateCandidate[] {
       if (gemIndex < 1 || ownValue(gem, "enabled") === false) {
         continue;
       }
-      if (ownValue(gem, "fromItem") === true || ownValue(gem, "fromNode") === true) {
+      if (
+        ownValue(gem, "fromItem") === true ||
+        ownValue(gem, "fromNode") === true ||
+        ownValue(gem, "fromTree") === true
+      ) {
         continue;
       }
       if (isSourceGroup && gemIndex === 1 && ownValue(gem, "support") !== true) {

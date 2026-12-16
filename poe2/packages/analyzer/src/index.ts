@@ -196,7 +196,6 @@ export {
   type AblateCandidate,
   type AblateKind,
   type AblateMetric,
-  type AblateNodeMeta,
   type AblateState,
   capCandidates,
   collectCandidates,
@@ -208,11 +207,9 @@ export {
   nodeCandidates,
 } from "./ablate/candidates.js";
 export {
-  ABLATE_EARLY_STOP_STREAK,
   ABLATE_SKIP_RATIO_LIMIT,
   type AblateOptions,
   type AblateReport,
-  DEFAULT_COW_NODE_MAX_SINGLES,
   runAblate,
 } from "./ablate/index.js";
 export {
@@ -220,7 +217,6 @@ export {
   type AblateMeasurement,
   type AblatePair,
   type AblateRow,
-  type BaselineMetricSelection,
   coverageOf,
   DPS_METRIC_KEYS,
   EHP_METRIC_KEYS,
@@ -231,9 +227,6 @@ export {
   rankMeasurements,
   readDpsDelta,
   readEhpDelta,
-  selectBaselineDps,
-  selectBaselineEhp,
-  selectBaselineMetric,
 } from "./ablate/rank.js";
 
 // ============================================================================

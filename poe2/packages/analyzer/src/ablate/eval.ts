@@ -227,8 +227,9 @@ export async function evaluateCowCandidates(
   metric: AblateMetric,
   baseline: BaselineContext,
   measurements: Map<string, AblateMeasurement>,
+  priorSuccessCount = 0,
 ): Promise<void> {
-  let successCount = 0;
+  let successCount = priorSuccessCount;
   let consecutiveFailures = 0;
   const failureSamples: Array<{ readonly id: string; readonly reason: string }> = [];
 

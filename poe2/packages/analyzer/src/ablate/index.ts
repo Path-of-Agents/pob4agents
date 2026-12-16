@@ -177,6 +177,68 @@ function optionsWithDefaults(options: AblateOptions): ResolvedAblateOptions {
   };
 }
 
+function buildDryRunReport(
+  worker: AnalyzerWorker,
+  info: Readonly<Record<string, unknown>>,
+  resolved: ResolvedAblateOptions,
+  allCandidates: readonly AblateCandidate[],
+  candidates: readonly AblateCandidate[],
+): AblateReport {
+  return attachVersionStamp(
+    {
+      ok: true as const,
+      game: GAME_ID,
+      mode: "ablate" as const,
+      kind: resolved.kind,
+      metric: resolved.metric,
+      dryRun: true,
+      candidateCount: allCandidates.length,
+      evaluated: 0,
+      skipped: 0,
+      skippedCandidates: [],
+      skippedPairs: 0,
+      complete: false,
+      qualityComplete: false,
+      coverage: { evaluated: 0, total: allCandidates.length, skipped: 0, byKind: {} },
+      baseline: { dps: null, ehp: null },
+      ranked: [],
+      rankedByKind: {},
+      pairs: [],
+      limits: {
+        top: resolved.top,
+        pairs: resolved.pairs,
+        maxSingles: resolved.maxSingles > 0 ? resolved.maxSingles : null,
+        pairPool: resolved.pairPool,
+      },
+      limitations: ["Dry run: candidates are listed, nothing was measured."],
+      candidates: candidates.map((candidate) => ({
+        id: candidate.id,
+        kind: candidate.kind,
+        label: candidate.label,
+        ...(candidate.detail === undefined ? {} : { detail: candidate.detail }),
+      })),
+    },
+    workerStampOptions(worker, info),
+  );
+}
+
+function countMetricSuccesses(
+  measurements: ReadonlyMap<string, AblateMeasurement>,
+  metric: AblateMetric,
+): number {
+  let count = 0;
+  for (const m of measurements.values()) {
+    if (m.skippedReason !== undefined) {
+      continue;
+    }
+    const delta = metric === "dps" ? m.dpsDelta : m.ehpDelta;
+    if (delta !== null) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export async function runAblate(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: AblateOptions = {},
@@ -191,42 +253,7 @@ export async function runAblate(
   let candidates = capCandidates(allCandidates, resolved.maxSingles);
 
   if (resolved.dryRun) {
-    return attachVersionStamp(
-      {
-        ok: true as const,
-        game: GAME_ID,
-        mode: "ablate" as const,
-        kind: resolved.kind,
-        metric: resolved.metric,
-        dryRun: true,
-        candidateCount: allCandidates.length,
-        evaluated: 0,
-        skipped: 0,
-        skippedCandidates: [],
-        skippedPairs: 0,
-        complete: false,
-        qualityComplete: false,
-        coverage: { evaluated: 0, total: allCandidates.length, skipped: 0, byKind: {} },
-        baseline: { dps: null, ehp: null },
-        ranked: [],
-        rankedByKind: {},
-        pairs: [],
-        limits: {
-          top: resolved.top,
-          pairs: resolved.pairs,
-          maxSingles: resolved.maxSingles > 0 ? resolved.maxSingles : null,
-          pairPool: resolved.pairPool,
-        },
-        limitations: ["Dry run: candidates are listed, nothing was measured."],
-        candidates: candidates.map((candidate) => ({
-          id: candidate.id,
-          kind: candidate.kind,
-          label: candidate.label,
-          ...(candidate.detail === undefined ? {} : { detail: candidate.detail }),
-        })),
-      },
-      workerStampOptions(worker, info),
-    );
+    return buildDryRunReport(worker, info, resolved, allCandidates, candidates);
   }
 
   const baselineStats = await worker.call("get_stats", {});
@@ -254,7 +281,17 @@ export async function runAblate(
     cowCandidates = candidates;
   }
 
-  await evaluateCowCandidates(worker, cowCandidates, resolved.metric, baseline, measurements);
+  const priorSuccessCount = usedBatchNodes
+    ? countMetricSuccesses(measurements, resolved.metric)
+    : 0;
+  await evaluateCowCandidates(
+    worker,
+    cowCandidates,
+    resolved.metric,
+    baseline,
+    measurements,
+    priorSuccessCount,
+  );
 
   // Ranking uses the attempted set; completeness must answer for *every*
   // candidate, including the ones a cap left unmeasured.
