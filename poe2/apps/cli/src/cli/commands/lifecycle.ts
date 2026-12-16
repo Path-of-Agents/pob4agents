@@ -254,7 +254,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
         })),
       };
 
-  const skillSync = checkOnly ? undefined : runPostUpdateSkillSync(ctx);
+  const skillSync = checkOnly || isOffline ? undefined : runPostUpdateSkillSync(ctx);
 
   const downgradeBlocked = snap.engineDowngradeBlocked === true;
   const skipReason =

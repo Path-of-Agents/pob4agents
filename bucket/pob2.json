@@ -11,8 +11,21 @@
     },
     "bin": "pob2.exe",
     "pre_install": "if (Get-Command pob2 -ErrorAction SilentlyContinue) { try { & pob2 stop 2>$null | Out-Null } catch {} }",
+    "post_install": [
+        "if (Test-Path -LiteralPath \"$dir\\pob2.exe\") {",
+        "    $prevEnc = $null; try { $prevEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}",
+        "    try {",
+        "        $out = (& \"$dir\\pob2.exe\" setup --refresh-existing 2>$null) -join \"`n\"",
+        "        if ($LASTEXITCODE -eq 0 -and $out -and -not $out.Contains('No existing pob2 skill deployments found.')) { Write-Host $out.Trim() }",
+        "    } catch {} finally {",
+        "        if ($null -ne $prevEnc) { try { [Console]::OutputEncoding = $prevEnc } catch {} }",
+        "        $global:LASTEXITCODE = 0",
+        "    }",
+        "}"
+    ],
     "pre_uninstall": "if (Test-Path \"$dir\\pob2.exe\") { try { & \"$dir\\pob2.exe\" stop 2>$null | Out-Null } catch {} }",
     "notes": [
+        "Run `pob2 setup --global` once to deploy the bundled AI agent skill globally (future updates auto-refresh existing copies).",
         "Run `pob2 bootstrap` (or `pob2 bootstrap --proxy http://127.0.0.1:7890`) once to install the headless PoB2 slim engine.",
         "Runtime state and managed engine live in %LOCALAPPDATA%\\pob4agents2 (override with POB2_RUNTIME_DIR)."
     ],

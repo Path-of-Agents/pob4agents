@@ -114,6 +114,20 @@ export function resolveSkillHomeDir(options: ResolveSkillHomeOptions = {}): stri
   return path.resolve(os.homedir());
 }
 
+/**
+ * Fast read-only probe checking whether any global Agent Skill directory candidate
+ * exists or cannot be inspected (avoids loading bundled assets when no global skills exist).
+ */
+export function hasGlobalSkillSyncCandidate(options: ResolveSkillHomeOptions = {}): boolean {
+  const homeDir = resolveSkillHomeDir(options);
+  for (const relSegments of GLOBAL_SKILL_SYNC_REL_DIRS) {
+    if (lstatSafe(path.join(homeDir, ...relSegments)).kind !== "missing") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function writeManagedSkillManifest(targetDir: string, relPaths: readonly string[]): void {
   const safeFiles = relPaths
     .map((p) => p.replaceAll("\\", "/"))

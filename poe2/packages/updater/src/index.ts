@@ -84,6 +84,7 @@ export {
   verifySums,
 } from "./net/signature.js";
 export {
+  hasGlobalSkillSyncCandidate,
   resolveSkillHomeDir,
   SKILL_SETUP_REL_DIRS,
   type SkillSyncErrorEntry,
