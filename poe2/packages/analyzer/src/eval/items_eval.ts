@@ -98,7 +98,7 @@ export async function rankUniquesForBuild(
 
 const IMPLICITS_RE = /^Implicits:\s*(\d+)\s*$/i;
 const META_HEADER_RE =
-  /^(?:Rarity:|Item Class:|Unique ID:|Item Level:|Quality:|Sockets:|Rune:|LevelReq:|Implicits:|Variant:|Selected |Has Alt |League:|Radius:|Limited to:|Armour:|Evasion:|Energy Shield:|Block Chance:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Requirements:|Str:|Dex:|Int:|Level:|--------$|Corrupted$|Mirrored$|Sanctified$)/i;
+  /^(?:Rarity:|Item Class:|Unique ID:|Item Level:|Quality:|Sockets:|Rune:|LevelReq:|Implicits:|Variant:|Selected |Has Alt |League:|Radius:|Limited to:|Armour:|Evasion:|Energy Shield:|Ward:|Runic Ward:|Block Chance:|Physical Damage:|Elemental Damage:|Chaos Damage:|Critical Hit Chance:|Attacks per Second:|Requirements:|Str:|Dex:|Int:|Level:|--------$|Corrupted$|Mirrored$|Sanctified$)/i;
 
 export interface AblationVariantSpec {
   readonly lineIndex: number;

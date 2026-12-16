@@ -156,7 +156,7 @@ export type {
   InspectedMod,
   ItemInspectionReport,
 } from "./item/inspector.js";
-export { inspectBasePool, inspectItemText } from "./item/inspector.js";
+export { inspectBasePool, inspectItemText, isOmenOfPutrefactionItem } from "./item/inspector.js";
 
 // ============================================================================
 // Mod Pool Engine, Outcomes & Target Resolution

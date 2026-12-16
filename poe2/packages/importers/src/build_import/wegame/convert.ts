@@ -146,8 +146,14 @@ function formatPob2Xml(params: {
     for (const g of grp.gems) {
       const corr = g.corrupted ? "true" : "nil";
       const xmlGemId = g.cand.gameId ?? g.cand.gemId;
+      // PoB2 SkillsTab.lua checks `if child.attrib.gemId` (empty string is truthy in Lua!) before
+      // falling back to `elseif child.attrib.skillId`; omit empty gemId/variantId so engine-only
+      // `Data/Skills/other.lua` skills resolve directly via `data.skills[skillId]`.
+      const gemIdAttr = xmlGemId.length > 0 ? ` gemId=${pob2XmlAttr(xmlGemId)}` : "";
+      const variantIdAttr =
+        g.cand.variantId.length > 0 ? ` variantId=${pob2XmlAttr(g.cand.variantId)}` : "";
       lines.push(
-        `\t\t\t\t<Gem count="1" skillId=${pob2XmlAttr(g.cand.skillId)} gemId=${pob2XmlAttr(xmlGemId)} variantId=${pob2XmlAttr(g.cand.variantId)} nameSpec=${pob2XmlAttr(g.cand.name)} level="${g.level}" quality="${g.quality}" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="${corr}"/>`,
+        `\t\t\t\t<Gem count="1" skillId=${pob2XmlAttr(g.cand.skillId)}${gemIdAttr}${variantIdAttr} nameSpec=${pob2XmlAttr(g.cand.name)} level="${g.level}" quality="${g.quality}" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="${corr}"/>`,
       );
     }
     lines.push("\t\t\t</Skill>");
@@ -281,6 +287,7 @@ function collectWeGameGear(
         name: gs.name,
         grantName: gs.grantName,
         level: gs.level,
+        hasGemEntry: gs.hasGemEntry,
       });
     }
     nextItemId += 1;

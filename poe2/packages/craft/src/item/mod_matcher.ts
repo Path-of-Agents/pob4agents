@@ -5,6 +5,7 @@
  */
 
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
+import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
 import type { AffixSide, CraftStructuredWarning, ItemRarity, ModEntry } from "../types.js";
 import { extractBounds, extractValues } from "./clipboard_parser.js";
 
@@ -34,7 +35,11 @@ export function pickBestModEntry(
 
   for (const m of filtered) {
     let score = 0.0;
-    if (opts.isDesecrated) {
+    if (opts.isDesecrated && !opts.isCrafted) {
+      // Well of Souls unveils from the combined desecrated + normal pools (never essence/crafted);
+      // prefer desecrated first, then normal, so a normal unveil is never misclassified as Essence.
+      score += m.sourcePool === "desecrated" ? 140.0 : m.sourcePool === "normal" ? 100.0 : 15.0;
+    } else if (opts.isDesecrated) {
       score += m.sourcePool === "desecrated" ? 140.0 : 20.0;
     } else if (opts.isCrafted) {
       score += m.isCraftedPool ? 140.0 : 20.0;
@@ -190,6 +195,98 @@ export function buildUnresolvedModWarning(params: {
     severity: "warning",
     message: `[unrecognized] 未能从当前做装词缀池精确匹配（保留原文）: ${cleanMod}`,
   };
+}
+
+/**
+ * PoE2 Omen of Putrefaction replaces all modifiers on a Rare item with up to 6 Desecrated
+ * modifiers and corrupts the item. Uncorrupted items or corrupted items mixing non-desecrated
+ * modifiers remain subject to the standard 1-Desecrated cap.
+ */
+export function isOmenOfPutrefactionItem(params: {
+  readonly rarity: ItemRarity;
+  readonly corrupted: boolean;
+  readonly totalExplicitMods: number;
+  readonly maxTotalExplicitMods: number;
+  readonly desecratedModCount: number;
+}): boolean {
+  return (
+    params.rarity === "RARE" &&
+    params.corrupted &&
+    params.desecratedModCount > 1 &&
+    params.totalExplicitMods > 0 &&
+    params.desecratedModCount === params.totalExplicitMods &&
+    params.desecratedModCount <= params.maxTotalExplicitMods
+  );
+}
+
+export function appendItemLegalityChecks(p: {
+  readonly rarity: ItemRarity;
+  readonly corrupted: boolean;
+  readonly baseName: string;
+  readonly prefixes: readonly { readonly resolved: boolean }[];
+  readonly suffixes: readonly { readonly resolved: boolean }[];
+  readonly maxP: number;
+  readonly maxS: number;
+  readonly craftedCount: number;
+  readonly desecratedCount: number;
+  readonly fracCraftLocked: boolean;
+  readonly legalityIssues: string[];
+  readonly warnings: string[];
+  readonly structuredWarnings: CraftStructuredWarning[];
+}): void {
+  if (
+    (p.rarity === "MAGIC" || p.rarity === "RARE") &&
+    p.prefixes.length === 0 &&
+    p.suffixes.length === 0
+  ) {
+    const msg = `[no-affix-lines] ${p.rarity} item has header lines (\`${p.baseName}\`) but zero prefix/suffix affix lines; paste full Ctrl+C item text including explicit modifiers.`;
+    p.warnings.push(msg);
+    p.structuredWarnings.push({ code: "NO_AFFIX_LINES", severity: "warning", message: msg });
+  }
+  if (p.rarity !== "UNIQUE" && p.craftedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted) {
+    const msg = `[0.5.0+ 非法遗产/违例] 检测到 ${p.craftedCount} 条 Crafted 保底词缀（精华/合金/涂灌共享上限，0.5.0+ 单件最多 ${CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted} 条）。`;
+    p.legalityIssues.push(msg);
+    p.structuredWarnings.push({ code: "CRAFTED_SLOT_OVERFLOW", severity: "error", message: msg });
+  }
+  // Exempt Abyssal Uniques (Heart of the Well, Grip of Kulemak) and Omen of Putrefaction
+  // corrupted Rares (replaces all modifiers with up to 6 Desecrated modifiers and corrupts).
+  const isPutrefaction = isOmenOfPutrefactionItem({
+    rarity: p.rarity,
+    corrupted: p.corrupted,
+    totalExplicitMods: p.prefixes.length + p.suffixes.length,
+    maxTotalExplicitMods: p.maxP + p.maxS,
+    desecratedModCount: p.desecratedCount,
+  });
+  if (
+    p.rarity !== "UNIQUE" &&
+    !isPutrefaction &&
+    p.desecratedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated
+  ) {
+    const msg = `[PoE2 违例] 检测到 ${p.desecratedCount} 条 Desecrated 渎灵/亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
+    p.legalityIssues.push(msg);
+    p.structuredWarnings.push({
+      code: "DESECRATED_SLOT_OVERFLOW",
+      severity: "error",
+      message: msg,
+    });
+  }
+  const resolvedP = p.prefixes.filter((m) => m.resolved).length;
+  const resolvedS = p.suffixes.filter((m) => m.resolved).length;
+  if (p.rarity !== "UNIQUE" && (resolvedP > p.maxP || resolvedS > p.maxS)) {
+    const msg = `词缀数量超槽位上限: 已解析前缀 ${resolvedP}/${p.maxP}，已解析后缀 ${resolvedS}/${p.maxS}。`;
+    p.legalityIssues.push(msg);
+    p.structuredWarnings.push({ code: "AFFIX_SLOT_OVERFLOW", severity: "error", message: msg });
+  }
+  if (p.fracCraftLocked) {
+    const msg =
+      "注意: 破裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
+    p.warnings.push(msg);
+    p.structuredWarnings.push({
+      code: "FRACTURED_CRAFTED_LOCKED",
+      severity: "warning",
+      message: msg,
+    });
+  }
 }
 
 export interface ItemRuneSocketState {

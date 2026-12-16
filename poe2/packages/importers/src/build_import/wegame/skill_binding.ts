@@ -43,6 +43,7 @@ export interface EquippedGrantedSkillRef {
   readonly name: string;
   readonly grantName?: string | undefined;
   readonly level: number | null;
+  readonly hasGemEntry?: boolean | undefined;
 }
 
 export interface TreeGrantedSkillRef {
@@ -391,6 +392,22 @@ export function buildBoundWeGameSkillGroups(
         preMatch.cand.name,
         extracted,
       );
+      // Engine-only triggered skills absent from Data/Gems.lua (hasGemEntry === false) are not
+      // emitted into env.grantedSkills by PoB2 ModParser.lua; binding `source="Item:..."` would
+      // cause CalcSetup.lua to prune the group on load, and bare `slot="..."` triggers legacy
+      // support migration onto other item skills in that slot. Emit a self-contained group with
+      // the active skill + linked supports so SkillsTab.lua resolves `data.skills[skillId]`.
+      if (preMatch.itemMatch.hasGemEntry === false || preMatch.cand.gemId.length === 0) {
+        const effLevel = rawLevel ?? preMatch.itemMatch.level ?? 1;
+        groups.push({
+          label: `${preMatch.cand.name} (${preMatch.itemMatch.slotName})`,
+          gems: [
+            { cand: preMatch.cand, level: effLevel, quality, corrupted },
+            ...extracted.supports,
+          ],
+        });
+        continue;
+      }
       // Match PoB2 ModParser.lua:2181-2188: level-less `Grants Skill: <Name>` parses as level 1.
       const effLevel = preMatch.itemMatch.level ?? 1;
       groups.push({

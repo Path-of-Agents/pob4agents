@@ -80,6 +80,7 @@ export interface RenderedWeGameGrantedSkill {
   readonly name: string;
   readonly grantName: string;
   readonly level: number | null;
+  readonly hasGemEntry: boolean;
   readonly implicitLine: string;
 }
 
@@ -176,6 +177,7 @@ export function extractWeGameItemGrantedSkills(
         name: skillName,
         grantName,
         level,
+        hasGemEntry: gemRes.candidate.gemId.length > 0,
         implicitLine:
           level !== null
             ? `Grants Skill: Level ${level} ${grantName}`
@@ -349,6 +351,12 @@ export function renderWeGameItemText(
   }
   const grantedSkillLines: string[] = [];
   for (const gs of extractWeGameItemGrantedSkills(item, translator, warnings)) {
+    // Engine-only skills absent from Data/Gems.lua (e.g. Conqueror weapon prefix Crater) cannot
+    // be emitted as `Grants Skill:` because PoB2 ModParser.lua only indexes Data/Gems.lua and
+    // would mis-resolve same-name entries to their support gem (e.g. SupportCraterPlayer).
+    if (!gs.hasGemEntry) {
+      continue;
+    }
     const normName = gs.name.toLowerCase();
     const normGrant = gs.grantName.toLowerCase();
     if (!existingGrantedNames.has(normName) && !existingGrantedNames.has(normGrant)) {

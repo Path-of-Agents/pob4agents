@@ -95,4 +95,94 @@ describe("Unique Abyssal items vs craftable Desecrated modifier cap", () => {
       true,
     );
   });
+
+  it("strips Runic Ward defence headers and accepts corrupted Omen of Putrefaction rare items without essence misclassification", () => {
+    const putrefactionCrown = [
+      "Rarity: RARE",
+      "Lost Coronet",
+      "Runeforged Cryptic Crown",
+      "Armour: 86",
+      "Energy Shield: 24",
+      "Runic Ward: 254",
+      "Item Level: 81",
+      "LevelReq: 80",
+      "Sockets: S S",
+      "Rune: Vorana's Carnage",
+      "Implicits: 1",
+      "{enchant}{rune}Can roll Berserking modifiers",
+      "{desecrated}+146 to maximum Life",
+      "{desecrated}+25 to Intelligence",
+      "{desecrated}+34% to Lightning Resistance",
+      "{desecrated}50% increased Warcry Speed",
+      "{desecrated}46% increased Rage Cost Efficiency",
+      "{desecrated}74% increased Glory generation",
+      "Corrupted",
+    ].join("\n");
+
+    const rep = inspectItemText(putrefactionCrown, engine);
+    assert.equal(rep.rarity, "RARE");
+    assert.equal(rep.corrupted, true);
+    assert.equal(rep.baseType, "Runeforged Cryptic Crown");
+    assert.equal(rep.prefixes.length + rep.suffixes.length, 6);
+    assert.equal(
+      [...rep.prefixes, ...rep.suffixes].some((m) => m.rawText.includes("Runic Ward")),
+      false,
+    );
+    const lightningRes = rep.suffixes.find((m) => m.rawText.includes("Lightning Resistance"));
+    assert.ok(lightningRes !== undefined, "expected Lightning Resistance suffix");
+    assert.equal(lightningRes.sourcePool, "normal");
+    assert.equal(lightningRes.isCrafted, false);
+    assert.equal(lightningRes.isDesecrated, true);
+    assert.equal(rep.craftedModCount, 0);
+    assert.equal(rep.desecratedModCount, 6);
+    assert.equal(rep.isLegal055, true);
+    assert.deepEqual(rep.legalityIssues, []);
+    assert.equal(
+      rep.structuredWarnings.some((w) => w.code === "DESECRATED_SLOT_OVERFLOW"),
+      false,
+    );
+  });
+
+  it("strips simplified and traditional Chinese Runic Ward headers during clipboard inspection", () => {
+    for (const wardLine of ["符文结界: 254", "符文結界: 254"]) {
+      const text = [
+        "Rarity: RARE",
+        "Runic Test Crown",
+        "Runeforged Cryptic Crown",
+        wardLine,
+        "Item Level: 81",
+        "Implicits: 0",
+        "+146 to maximum Life",
+        "{desecrated}74% increased Glory generation",
+      ].join("\n");
+      const rep = inspectItemText(text, engine);
+      assert.equal(rep.prefixes.length + rep.suffixes.length, 2);
+      assert.equal(rep.desecratedModCount, 1);
+      assert.equal(rep.isLegal055, true);
+    }
+  });
+
+  it("rejects corrupted rare items mixing multiple desecrated modifiers with non-desecrated modifiers", () => {
+    const mixedCorruptedRare = [
+      "Rarity: RARE",
+      "Corrupted Mismatch",
+      "Amethyst Ring",
+      "Item Level: 82",
+      "Implicits: 1",
+      "+13% to Chaos Resistance",
+      "+120 to maximum Life",
+      "{desecrated}+14% to Lightning and Chaos Resistances",
+      "{desecrated}11% increased Skill Effect Duration",
+      "Corrupted",
+    ].join("\n");
+
+    const rep = inspectItemText(mixedCorruptedRare, engine);
+    assert.equal(rep.corrupted, true);
+    assert.equal(rep.desecratedModCount, 2);
+    assert.equal(rep.isLegal055, false);
+    assert.equal(
+      rep.structuredWarnings.some((w) => w.code === "DESECRATED_SLOT_OVERFLOW"),
+      true,
+    );
+  });
 });
