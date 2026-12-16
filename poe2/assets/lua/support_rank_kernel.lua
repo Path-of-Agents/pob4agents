@@ -34,9 +34,11 @@ local function clone_gem_list(list)
 	return out
 end
 
-local function primary_dps(out)
-	local full = finite_num(out and out.FullDPS) or 0
-	if full > 0 then return full, "FullDPS" end
+local function primary_dps(out, allow_full_dps)
+	if allow_full_dps ~= false then
+		local full = finite_num(out and out.FullDPS) or 0
+		if full > 0 then return full, "FullDPS" end
+	end
 	local comb = finite_num(out and out.CombinedDPS)
 	if comb ~= nil then return comb, "CombinedDPS" end
 	return finite_num(out and out.TotalDPS) or 0, "TotalDPS"
@@ -50,12 +52,12 @@ local function read_dps_by_key(out, dps_key)
 	return finite_num(out and out.TotalDPS) or finite_num(out and out.CombinedDPS) or 0
 end
 
-local function snapshot_metrics(out, dps_key)
+local function snapshot_metrics(out, dps_key, allow_full_dps)
 	local dps, key
 	if dps_key ~= nil then
 		dps, key = read_dps_by_key(out, dps_key), dps_key
 	else
-		dps, key = primary_dps(out)
+		dps, key = primary_dps(out, allow_full_dps)
 	end
 	return {
 		dpsKey = key,
@@ -312,6 +314,144 @@ local function gem_lists_equal(a, b)
 	return true
 end
 
+local function validate_replace_gem_index(build, sg, raw_replace_idx)
+	if raw_replace_idx == nil then return nil end
+	local replace_idx = math.floor(tonumber(raw_replace_idx) or 0)
+	local gem_list = sg.gemList or {}
+	if replace_idx < 1 or replace_idx > #gem_list then
+		error("rank_supports: invalid replaceGemIndex " .. tostring(raw_replace_idx), 0)
+	end
+	local target_gem = gem_list[replace_idx]
+	local ge = target_gem and (target_gem.grantedEffect or (target_gem.gemData and target_gem.gemData.grantedEffect))
+	if not ge and target_gem and type(build.data) == "table" then
+		if type(target_gem.gemId) == "string" and type(build.data.gems) == "table" and build.data.gems[target_gem.gemId] then
+			ge = build.data.gems[target_gem.gemId].grantedEffect
+		elseif type(target_gem.skillId) == "string" and type(build.data.skills) == "table" then
+			ge = build.data.skills[target_gem.skillId]
+		end
+	end
+	if not (ge and ge.support) then
+		local nm = (target_gem and (target_gem.nameSpec or target_gem.name or target_gem.skillId)) or "unknown"
+		error(
+			"rank_supports: replaceGemIndex "
+				.. tostring(replace_idx)
+				.. " targets non-support skill '"
+				.. tostring(nm)
+				.. "'; only support gems can be replaced",
+			0
+		)
+	end
+	return replace_idx
+end
+
+local function init_fast_calculator(build, ct, base_metrics, allow_full_dps)
+	local calcs_mod = ct.calcs
+	if type(calcs_mod) ~= "table" or type(calcs_mod.getMiscCalculator) ~= "function" then
+		return nil, nil, false, nil
+	end
+	local ok_calc, fn, calc_base = pcall(calcs_mod.getMiscCalculator, build)
+	if not ok_calc or type(fn) ~= "function" or type(calc_base) ~= "table" then
+		return nil, nil, false, nil
+	end
+	local calc_ref_metrics = snapshot_metrics(calc_base, base_metrics.dpsKey, allow_full_dps)
+	local use_full_dps = (allow_full_dps and base_metrics.dpsKey == "FullDPS") and true or false
+	local fast_opts = {
+		nodeAlloc = true,
+		requirementsItems = true,
+		requirementsGems = true,
+		skipEHP = false,
+		fullDPSOnly = false,
+	}
+	return fn, calc_ref_metrics, use_full_dps, fast_opts
+end
+
+local function evaluate_candidates_loop(ctx)
+	local build, st, ct, sg = ctx.build, ctx.st, ctx.ct, ctx.sg
+	local saved_gems, saved_flags, replace_idx = ctx.saved_gems, ctx.saved_flags, ctx.replace_idx
+	local default_lvl, default_qual, base_metrics = ctx.default_lvl, ctx.default_qual, ctx.base_metrics
+	local calc_func, calc_ref_metrics, use_full_dps, fast_opts =
+		ctx.calc_func, ctx.calc_ref_metrics, ctx.use_full_dps, ctx.fast_opts
+	local results = {}
+	local slot_idx = replace_idx ~= nil and replace_idx or (#sg.gemList + 1)
+	local orig_slot_gem = replace_idx ~= nil and sg.gemList[replace_idx] or nil
+
+	for _, raw_cand in ipairs(ctx.candidates) do
+		local cand = type(raw_cand) == "table" and raw_cand or {}
+		local cand_name = tostring(cand.name or "")
+		local cand_lvl = cand.level ~= nil and math.floor(tonumber(cand.level) or default_lvl) or default_lvl
+		local cand_qual = cand.quality ~= nil and math.floor(tonumber(cand.quality) or default_qual) or default_qual
+		local gd = resolve_support_gem_data(build, st, cand)
+		if not gd then
+			results[#results + 1] = {
+				name = cand_name,
+				gemId = cand.gemId,
+				grantedEffectId = cand.grantedEffectId,
+				skippedReason = "gem_not_found_in_engine",
+				effective = false,
+			}
+		else
+			local gem_inst = prepare_support_gem_instance(gd, cand_name, cand_lvl, cand_qual)
+			local ok_eval, eval_row_or_err
+			if calc_func ~= nil then
+				ok_eval, eval_row_or_err = eval_candidate_fast(
+					build, sg, slot_idx, orig_slot_gem,
+					calc_func, use_full_dps, fast_opts, calc_ref_metrics,
+					gem_inst, gd, cand_name, cand_lvl, cand_qual
+				)
+				if not ok_eval then
+					ok_eval, eval_row_or_err = eval_candidate_full(
+						build, st, ct, sg, saved_gems, saved_flags, replace_idx,
+						gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual
+					)
+					slot_idx = replace_idx ~= nil and replace_idx or (#sg.gemList + 1)
+					orig_slot_gem = replace_idx ~= nil and sg.gemList[replace_idx] or nil
+				end
+			else
+				ok_eval, eval_row_or_err = eval_candidate_full(
+					build, st, ct, sg, saved_gems, saved_flags, replace_idx,
+					gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual
+				)
+			end
+			if ok_eval and type(eval_row_or_err) == "table" then
+				results[#results + 1] = eval_row_or_err
+			else
+				results[#results + 1] = {
+					name = gd.name or cand_name,
+					gemId = gd.id,
+					grantedEffectId = gd.grantedEffectId,
+					skippedReason = "eval_error: " .. tostring(eval_row_or_err),
+					effective = false,
+				}
+			end
+		end
+	end
+	return results
+end
+
+local function collect_baseline_drift(orig_metrics, post_metrics, sg_gems, saved_gems)
+	local drift = {}
+	if not values_close(post_metrics.dps, orig_metrics.dps) then
+		drift[#drift + 1] = string.format("dps: %.6f -> %.6f", orig_metrics.dps, post_metrics.dps)
+	end
+	if not values_close(post_metrics.ehp, orig_metrics.ehp) then
+		drift[#drift + 1] = string.format("ehp: %.6f -> %.6f", orig_metrics.ehp, post_metrics.ehp)
+	end
+	if not values_close(post_metrics.spiritUnreserved, orig_metrics.spiritUnreserved) then
+		drift[#drift + 1] = string.format(
+			"spiritUnreserved: %.6f -> %.6f",
+			orig_metrics.spiritUnreserved,
+			post_metrics.spiritUnreserved
+		)
+	end
+	if not values_close(post_metrics.manaCost, orig_metrics.manaCost) then
+		drift[#drift + 1] = string.format("manaCost: %.6f -> %.6f", orig_metrics.manaCost, post_metrics.manaCost)
+	end
+	if not gem_lists_equal(sg_gems, saved_gems) then
+		drift[#drift + 1] = "gemList_mismatch"
+	end
+	return drift
+end
+
 local function run_rank_supports(params)
 	params = type(params) == "table" and params or {}
 	local build, t0 = get_build(), now_ms()
@@ -336,35 +476,7 @@ local function run_rank_supports(params)
 		error("rank_supports requires candidates array", 0)
 	end
 
-	local replace_idx = nil
-	if params.replaceGemIndex ~= nil then
-		replace_idx = math.floor(tonumber(params.replaceGemIndex) or 0)
-		local gem_list = sg.gemList or {}
-		if replace_idx < 1 or replace_idx > #gem_list then
-			error("rank_supports: invalid replaceGemIndex " .. tostring(params.replaceGemIndex), 0)
-		end
-		local target_gem = gem_list[replace_idx]
-		local ge = target_gem and (target_gem.grantedEffect or (target_gem.gemData and target_gem.gemData.grantedEffect))
-		if not ge and target_gem and type(build.data) == "table" then
-			if type(target_gem.gemId) == "string" and type(build.data.gems) == "table" and build.data.gems[target_gem.gemId] then
-				ge = build.data.gems[target_gem.gemId].grantedEffect
-			elseif type(target_gem.skillId) == "string" and type(build.data.skills) == "table" then
-				ge = build.data.skills[target_gem.skillId]
-			end
-		end
-		if not (ge and ge.support) then
-			local nm = (target_gem and (target_gem.nameSpec or target_gem.name or target_gem.skillId)) or "unknown"
-			error(
-				"rank_supports: replaceGemIndex "
-					.. tostring(replace_idx)
-					.. " targets non-support skill '"
-					.. tostring(nm)
-					.. "'; only support gems can be replaced",
-				0
-			)
-		end
-	end
-
+	local replace_idx = validate_replace_gem_index(build, sg, params.replaceGemIndex)
 	local metric = tostring(params.metric or "dps"):lower()
 	if metric ~= "dps" and metric ~= "ehp" then metric = "dps" end
 
@@ -375,91 +487,38 @@ local function run_rank_supports(params)
 	-- Capture pre-mutation original state and baseline for strict zero-residue verification.
 	local saved_gems = clone_gem_list(sg.gemList)
 	local saved_flags = { set1 = sg.set1, set2 = sg.set2, set3 = sg.set3, forcedBoth = sg.forcedBoth }
-	local orig_metrics = snapshot_metrics(ct.mainOutput or {}, nil)
+	local orig_metrics = snapshot_metrics(ct.mainOutput or {}, nil, true)
+	local allow_full_dps = (sg.includeInFullDPS == true)
 
-	-- Focus target socket group if evaluating a non-main group so DPS/ManaCost reflect that group.
-	local switched_main = (group_idx ~= orig_main_sg)
-	if switched_main then
-		build.mainSocketGroup = group_idx
-		if ct.input then ct.input.skill_number = group_idx end
-		sync_and_recalc(build, st, sg)
-	end
-	local base_metrics = snapshot_metrics(ct.mainOutput or {}, nil)
-
-	-- Build one isolated upstream PoB2 misc calculator for fast incremental per-gem evaluation.
-	-- Falls back gracefully to full sync_and_recalc if unavailable or if a single gem errors.
-	local calc_func, calc_ref_metrics, use_full_dps, fast_opts = nil, nil, false, nil
-	local calcs_mod = ct.calcs
-	if type(calcs_mod) == "table" and type(calcs_mod.getMiscCalculator) == "function" then
-		local ok_calc, fn, calc_base = pcall(calcs_mod.getMiscCalculator, build)
-		if ok_calc and type(fn) == "function" and type(calc_base) == "table" then
-			calc_func = fn
-			calc_ref_metrics = snapshot_metrics(calc_base, base_metrics.dpsKey)
-			use_full_dps = (base_metrics.dpsKey == "FullDPS")
-			fast_opts = {
-				nodeAlloc = true,
-				requirementsItems = true,
-				requirementsGems = true,
-				skipEHP = false,
-				fullDPSOnly = false,
-			}
-		end
-	end
-
+	local base_metrics = nil
 	local results = {}
 	local ok_loop, loop_err = pcall(function()
-		local slot_idx = replace_idx ~= nil and replace_idx or (#sg.gemList + 1)
-		local orig_slot_gem = replace_idx ~= nil and sg.gemList[replace_idx] or nil
-		for _, raw_cand in ipairs(candidates) do
-			local cand = type(raw_cand) == "table" and raw_cand or {}
-			local cand_name = tostring(cand.name or "")
-			local cand_lvl = cand.level ~= nil and math.floor(tonumber(cand.level) or default_lvl) or default_lvl
-			local cand_qual = cand.quality ~= nil and math.floor(tonumber(cand.quality) or default_qual) or default_qual
-			local gd = resolve_support_gem_data(build, st, cand)
-			if not gd then
-				results[#results + 1] = {
-					name = cand_name,
-					gemId = cand.gemId,
-					grantedEffectId = cand.grantedEffectId,
-					skippedReason = "gem_not_found_in_engine",
-					effective = false,
-				}
-			else
-				local gem_inst = prepare_support_gem_instance(gd, cand_name, cand_lvl, cand_qual)
-				local ok_eval, eval_row_or_err
-				if calc_func ~= nil then
-					ok_eval, eval_row_or_err = eval_candidate_fast(
-						build, sg, slot_idx, orig_slot_gem,
-						calc_func, use_full_dps, fast_opts, calc_ref_metrics,
-						gem_inst, gd, cand_name, cand_lvl, cand_qual
-					)
-					if not ok_eval then
-						ok_eval, eval_row_or_err = eval_candidate_full(
-							build, st, ct, sg, saved_gems, saved_flags, replace_idx,
-							gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual
-						)
-						slot_idx = replace_idx ~= nil and replace_idx or (#sg.gemList + 1)
-						orig_slot_gem = replace_idx ~= nil and sg.gemList[replace_idx] or nil
-					end
-				else
-					ok_eval, eval_row_or_err = eval_candidate_full(
-						build, st, ct, sg, saved_gems, saved_flags, replace_idx,
-						gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual
-					)
-				end
-				if ok_eval and type(eval_row_or_err) == "table" then
-					results[#results + 1] = eval_row_or_err
-				else
-					results[#results + 1] = {
-						name = gd.name or cand_name,
-						gemId = gd.id,
-						grantedEffectId = gd.grantedEffectId,
-						skippedReason = "eval_error: " .. tostring(eval_row_or_err),
-						effective = false,
-					}
-				end
-			end
+		-- Focus target socket group inside pcall so any recalc error still triggers full restore.
+		if group_idx ~= orig_main_sg then
+			build.mainSocketGroup = group_idx
+			if ct.input then ct.input.skill_number = group_idx end
+			sync_and_recalc(build, st, sg)
 		end
+		base_metrics = snapshot_metrics(ct.mainOutput or {}, nil, allow_full_dps)
+		local calc_func, calc_ref_metrics, use_full_dps, fast_opts =
+			init_fast_calculator(build, ct, base_metrics, allow_full_dps)
+		results = evaluate_candidates_loop({
+			build = build,
+			st = st,
+			ct = ct,
+			sg = sg,
+			saved_gems = saved_gems,
+			saved_flags = saved_flags,
+			replace_idx = replace_idx,
+			default_lvl = default_lvl,
+			default_qual = default_qual,
+			base_metrics = base_metrics,
+			calc_func = calc_func,
+			calc_ref_metrics = calc_ref_metrics,
+			use_full_dps = use_full_dps,
+			fast_opts = fast_opts,
+			candidates = candidates,
+		})
 	end)
 
 	-- Strict final zero-residue restoration + derived cache wipe + post-baseline verification.
@@ -471,27 +530,8 @@ local function run_rank_supports(params)
 
 	if not ok_loop then error(loop_err, 0) end
 
-	local post_metrics = snapshot_metrics(ct.mainOutput or {}, orig_metrics.dpsKey)
-	local drift = {}
-	if not values_close(post_metrics.dps, orig_metrics.dps) then
-		drift[#drift + 1] = string.format("dps: %.6f -> %.6f", orig_metrics.dps, post_metrics.dps)
-	end
-	if not values_close(post_metrics.ehp, orig_metrics.ehp) then
-		drift[#drift + 1] = string.format("ehp: %.6f -> %.6f", orig_metrics.ehp, post_metrics.ehp)
-	end
-	if not values_close(post_metrics.spiritUnreserved, orig_metrics.spiritUnreserved) then
-		drift[#drift + 1] = string.format(
-			"spiritUnreserved: %.6f -> %.6f",
-			orig_metrics.spiritUnreserved,
-			post_metrics.spiritUnreserved
-		)
-	end
-	if not values_close(post_metrics.manaCost, orig_metrics.manaCost) then
-		drift[#drift + 1] = string.format("manaCost: %.6f -> %.6f", orig_metrics.manaCost, post_metrics.manaCost)
-	end
-	if not gem_lists_equal(sg.gemList, saved_gems) then
-		drift[#drift + 1] = "gemList_mismatch"
-	end
+	local post_metrics = snapshot_metrics(ct.mainOutput or {}, orig_metrics.dpsKey, true)
+	local drift = collect_baseline_drift(orig_metrics, post_metrics, sg.gemList, saved_gems)
 
 	return {
 		game = "poe2",

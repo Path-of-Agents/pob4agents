@@ -370,4 +370,93 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("ignores another group's FullDPS when ranking a non-FullDPS target group and restores zero drift", {
+    timeout: 120_000,
+  }, async (t) => {
+    const engineDir = resolveLiveEngineDir();
+    if (engineDir.length === 0) {
+      t.skip("No local PoB2 engine found; skipping live non-FullDPS group ranking test.");
+      return;
+    }
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-skills-non-fulldps-"));
+    const assets = locatePoe2Assets({});
+    const daemon = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir,
+      assetsDir: assets.assetsRoot,
+      luaDir: assets.luaDir,
+      dataDir: assets.dataDir,
+      offline: true,
+      idleTimeoutSec: 300,
+    });
+
+    try {
+      const env = {
+        POB2_RUNTIME_DIR: tmpDir,
+        POB2_ENGINE_DIR: engineDir,
+        POB2_ASSETS_DIR: assets.assetsRoot,
+        ...(process.env.POB2_LUAJIT ? { POB2_LUAJIT: process.env.POB2_LUAJIT } : {}),
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const mixedFullDpsXml = LIVE_WARRIOR_BUILD_XML.replace(
+        '<Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="false">\n      <Gem gemId="Metadata/Items/Gems/SkillGemLeapSlam"',
+        '<Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true">\n      <Gem gemId="Metadata/Items/Gems/SkillGemLeapSlam"',
+      );
+      assert.notEqual(mixedFullDpsXml, LIVE_WARRIOR_BUILD_XML);
+      const loadMixed = await captureCli(["load", xmlToShareCode(mixedFullDpsXml), "--json"], {
+        env,
+      });
+      assert.equal(loadMixed.code, 0, loadMixed.stderr || loadMixed.stdout);
+
+      const summaryBefore = parseJsonObj((await captureCli(["summary", "--json"], { env })).stdout);
+      assert.equal(summaryBefore.ok, true);
+
+      const run = await captureCli(
+        [
+          "skills",
+          "supports",
+          "--group",
+          "2",
+          "--rank",
+          "dps",
+          "--top",
+          "5",
+          "--max-candidates",
+          "30",
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(run.code, 0, run.stderr || run.stdout);
+      const obj = parseJsonObj(run.stdout);
+      assert.equal(obj.ok, true);
+      assert.equal(obj.groupIndex, 2);
+      assert.equal(obj.mainSocketGroup, 1);
+      assert.equal(
+        obj.verified,
+        true,
+        `Expected verified=true, drift=${JSON.stringify(obj.drift)}`,
+      );
+      assert.ok(
+        isRecord(obj.baseline) && obj.baseline.dpsKey !== "FullDPS",
+        `Expected non-FullDPS group #2 to ignore FullDPS, got ${JSON.stringify(obj.baseline)}`,
+      );
+      assert.equal(obj.metricHasPositiveDelta, true);
+      assert.ok(
+        isUnknownArray(obj.ranked) &&
+          obj.ranked.some((r) => isRecord(r) && typeof r.dpsDelta === "number" && r.dpsDelta > 0),
+        "Expected positive real CombinedDPS delta on non-FullDPS group #2",
+      );
+
+      const summaryAfter = parseJsonObj((await captureCli(["summary", "--json"], { env })).stdout);
+      assert.equal(summaryAfter.primaryDps, summaryBefore.primaryDps);
+      assert.equal(summaryAfter.totalEhp, summaryBefore.totalEhp);
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
