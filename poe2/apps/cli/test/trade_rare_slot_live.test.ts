@@ -276,7 +276,7 @@ async function withMockTrade2Server(fn: (baseUrl: string) => Promise<void>): Pro
                   price: { amount: 15, currency: "exalted" },
                 },
                 item: {
-                  name: "Solar Coil",
+                  name: "Solar\\|Coil",
                   typeLine: "Ruby Ring",
                   ilvl: 82,
                   corrupted: false,
@@ -521,6 +521,18 @@ describe("Trade2 rare-slot query extraction, timeout passthrough, fail-closed er
         assert.match(noDaemonMd.stdout, /Evaluated: 0 \(Lua eval not run\) \| Upgrades: 0/);
         assert.match(noDaemonMd.stdout, /\[warning\]/);
         assert.match(noDaemonMd.stdout, /unverified/);
+
+        // Explicit --target without a running daemon must fail closed rather than silently falling back.
+        const explicitTargetRes = await captureCliRaw(
+          ["trade", "recommend", "--slot", "Ring 1", "--target", "main", "--offline", "--json"],
+          { runtimeDir: noDaemonDir, env },
+        );
+        assert.notEqual(
+          explicitTargetRes.code,
+          0,
+          "expected explicit --target without running daemon to fail closed",
+        );
+        assert.match(explicitTargetRes.stdout + explicitTargetRes.stderr, /POE2-DAEMON-ERROR/);
       } finally {
         fs.rmSync(noDaemonDir, { recursive: true, force: true });
       }
@@ -624,7 +636,7 @@ describe("Trade2 rare-slot query extraction, timeout passthrough, fail-closed er
         );
         assert.match(
           mdRes.stdout,
-          /\| 1 \| Solar Coil Ruby Ring \| 15 exalted \| \+4\.2% \| \+3\.1% \| \+0\.084 \| upgrade \|/,
+          /\| 1 \| Solar\\\\\\\|Coil Ruby Ring \| 15 exalted \| \+4\.2% \| \+3\.1% \| \+0\.084 \| upgrade \|/,
         );
 
         const fieldsRes = await captureCliRaw(

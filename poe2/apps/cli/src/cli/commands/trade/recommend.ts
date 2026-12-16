@@ -39,6 +39,7 @@ type RecommendedListingRow = RecommendForSlotResult["results"][number];
 
 function escapeMdCell(raw: string): string {
   return raw
+    .replace(/\\/g, "\\\\")
     .replace(/[\r\n]+/g, " ")
     .replace(/\|/g, "\\|")
     .trim();
@@ -172,6 +173,17 @@ async function resolveRecommendBaseQuery(
     };
   }
   if (readDaemonState(ctx.runtimeDir) === null) {
+    if (options.explicitTarget !== undefined) {
+      throw new AppError(
+        "POE2-DAEMON-ERROR",
+        "DaemonError",
+        `PoB2 daemon is not running; cannot query build slot '${options.target}' for trade recommend.`,
+        {
+          exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
+          hint: `Run 'pob2 load <source> --target ${options.target}' first, or omit --target for an offline category-only search.`,
+        },
+      );
+    }
     return {
       baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
       daemonAvailable: false,
