@@ -10,6 +10,7 @@
 - 修复 `pob2 ablate` 四连环崩盘：正确解包 `WhatIfMetricDelta`、兼容 `group.gems`、`FullDPS=0` 时回退 `CombinedDPS`，并用 `eval_node_paths mode="remove"` 批量卸点（191 个节点由 109s 压至 804ms）。
 - `what-if` 支持主技能切换（`mainSocketGroup` / `mainActiveSkill`）与 `--set3`、1.0 `Weapon 1/2 Set 3` 槽位；WeGame 1.0 选项授予技能（如 `Sand of the Dunes` #30726）去重并默认挑选主技能；修复 `pob2 compare ref` 命名槽位。
 - `pob2 skills supports` 改用 PoB2 原生轻量 `calcs.getMiscCalculator`（230 颗辅助由 24.4s 超时压至 791ms，提速 34.5 倍，误差 0.0000），加入跨组非 FullDPS 保护、`LONG_RPC_METHODS` / `timeoutMs` 透传与按技能标签相关度预排截断，并把 `ablate_live_engine.test.js` 接入 CI live 清单。
+- 补齐 Skill 自动刷新闭环：人类模式启动期检测全局 Skill 漂移并同步刷新，Scoop `bucket/pob2.json` 增加 `post_install` / `pre_install` 自动刷新钩子，安装脚本自身也新增回归自检；README 与 `SKILL.md` 补充 PoE2 实测机制库 Cookbook（`cookbook.moulei.win`）入口与投稿触发规则（`pob2 cookbook draft` 生成预填确认链接），并在 `cookbook` / `ground` / `knowledge` 输出中加入发现提示。
 - 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
 
 ### English
@@ -19,6 +20,7 @@
 - Fixed four chained `pob2 ablate` crashes: correct `WhatIfMetricDelta` unpacking, `group.gems` lookup, `FullDPS=0` falling back to `CombinedDPS`, and `eval_node_paths mode="remove"` batch removal (191 nodes cut from 109s to 804ms).
 - `what-if` now supports main skill switching (`mainSocketGroup` / `mainActiveSkill`) with `--set3` and 1.0 `Weapon 1/2 Set 3` slots; WeGame 1.0 option-granted skills (such as `Sand of the Dunes` #30726) are deduplicated with a default main skill pick; `pob2 compare ref` named slots are fixed.
 - `pob2 skills supports` moves to PoB2's native lightweight `calcs.getMiscCalculator` (230 supports cut from a 24.4s timeout to 791ms, 34.5x faster, 0.0000 error), adds cross-group non-FullDPS protection, `LONG_RPC_METHODS` / `timeoutMs` passthrough and tag-relevance pre-ranking truncation, and wires `ablate_live_engine.test.js` into the CI live list.
+- Completed the Skill auto-refresh loop: human-mode startup detects and refreshes drifted global Skill deployments, the Scoop manifest `bucket/pob2.json` gains `post_install` / `pre_install` refresh hooks, and the installers gain their own regression self-tests; READMEs and `SKILL.md` surface the PoE2 in-game-verified Mechanics Cookbook (`cookbook.moulei.win`) with a contribution trigger rule (`pob2 cookbook draft` generates a pre-filled link), and `cookbook` / `ground` / `knowledge` output adds discovery hints.
 - The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
 
 ## v0.2.15
