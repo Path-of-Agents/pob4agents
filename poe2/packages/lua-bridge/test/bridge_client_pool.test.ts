@@ -26,6 +26,12 @@ import {
   validateRpcMethod,
 } from "@pob4agents/lua-bridge";
 
+import {
+  LONG_RPC_METHODS,
+  LONG_RPC_TIMEOUT_MS,
+  resolveRpcTimeoutMs,
+} from "../src/bridge/protocol.js";
+
 class MockNdjsonChild extends EventEmitter implements BridgeChildProcess {
   readonly stdin = new PassThrough();
   readonly stdout = new PassThrough();
@@ -761,5 +767,25 @@ describe("@pob4agents/lua-bridge gate_result LaunchServer.lua optional probe", (
       assert.doesNotMatch(blockedStart.error.message, /LaunchServer\.lua/);
     }
     await blockedClient.close();
+  });
+});
+
+describe("@pob4agents/lua-bridge LONG_RPC_METHODS and timeout resolution", () => {
+  it("includes trade_generate_query and trade_eval_items and rejects invalid timeoutMs", () => {
+    assert.equal(LONG_RPC_METHODS.has("trade_generate_query"), true);
+    assert.equal(LONG_RPC_METHODS.has("trade_eval_items"), true);
+    assert.equal(
+      resolveRpcTimeoutMs("trade_generate_query", undefined, 20_000),
+      LONG_RPC_TIMEOUT_MS,
+    );
+    assert.equal(resolveRpcTimeoutMs("trade_eval_items", undefined, 20_000), LONG_RPC_TIMEOUT_MS);
+    assert.equal(resolveRpcTimeoutMs("trade_generate_query", 120_000, 20_000), 120_000);
+    assert.equal(resolveRpcTimeoutMs("get_stats", undefined, 20_000), 20_000);
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      assert.throws(
+        () => resolveRpcTimeoutMs("get_stats", bad, 20_000),
+        /POE2-INVALID-ARGS|positive finite/,
+      );
+    }
   });
 });

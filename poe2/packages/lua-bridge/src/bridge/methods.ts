@@ -114,6 +114,15 @@ export type EngineMethodParams = {
     readonly maxScan: number;
     readonly stat?: string;
   };
+  trade_generate_query: {
+    readonly slotName: string;
+    readonly league?: string | undefined;
+    readonly stat?: string | undefined;
+    readonly ehpWeight?: number | undefined;
+    readonly includeCorrupted?: boolean | undefined;
+    readonly includeRunes?: boolean | undefined;
+    readonly jewelType?: string | undefined;
+  };
   trade_eval_items: {
     readonly slotName: string;
     readonly items: readonly { readonly id: string; readonly itemText: string }[];

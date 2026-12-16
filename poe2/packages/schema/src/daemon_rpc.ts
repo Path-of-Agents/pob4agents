@@ -66,11 +66,20 @@ const LoadParams = z.object({
   buildInfo: record,
 });
 
+export const MIN_BRIDGE_RPC_TIMEOUT_MS = 1;
+export const MAX_BRIDGE_RPC_TIMEOUT_MS = 300_000;
+
 const EngineRpcParams = z.object({
   ...target,
   method: z.string(),
   params: record,
   red_text_ack: str,
+  timeoutMs: z
+    .number()
+    .int()
+    .min(MIN_BRIDGE_RPC_TIMEOUT_MS)
+    .max(MAX_BRIDGE_RPC_TIMEOUT_MS)
+    .nullish(),
 });
 
 const CraftCandidate = z.object({

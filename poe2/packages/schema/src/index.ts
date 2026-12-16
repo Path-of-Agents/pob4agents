@@ -148,6 +148,8 @@ export {
   type DaemonRpcAction,
   type DaemonRpcParams,
   isDaemonRpcAction,
+  MAX_BRIDGE_RPC_TIMEOUT_MS,
+  MIN_BRIDGE_RPC_TIMEOUT_MS,
 } from "./daemon_rpc.js";
 export {
   type CraftL10nDoc,

@@ -6,7 +6,6 @@ import {
   hasForbiddenSubmissionControlChars,
   hasPrototypePollutionKey,
   ownValue,
-  readOptionalNumber,
 } from "@pob4agents/core";
 import {
   TRADE2_LOCKED_STATUS,
@@ -454,7 +453,15 @@ export function extractWeightedBodyFromPobQuery(
     readonly minWeight?: number | undefined;
   } = {},
 ): Trade2QueryBody {
-  if (!isRecord(rawPobQuery) || !isRecord(rawPobQuery.query)) {
+  if (hasPrototypePollutionKey(rawPobQuery)) {
+    throw new AppError(
+      "POE2-SCHEMA-INVARIANT",
+      "SchemaValidationError",
+      "PoB2 query payload contains a forbidden prototype key.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (!isRecord(rawPobQuery)) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
@@ -464,7 +471,39 @@ export function extractWeightedBodyFromPobQuery(
       },
     );
   }
-  const rawStats = Array.isArray(rawPobQuery.query.stats) ? rawPobQuery.query.stats : [];
+  let innerQuery: Readonly<Record<string, unknown>>;
+  if (Object.hasOwn(rawPobQuery, "query") && rawPobQuery.query !== undefined) {
+    if (!isRecord(rawPobQuery.query)) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "PoB2 query payload missing 'query' object.",
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+        },
+      );
+    }
+    innerQuery = rawPobQuery.query;
+  } else if (Object.hasOwn(rawPobQuery, "stats") && Array.isArray(rawPobQuery.stats)) {
+    // Defensive compatibility for bare inner query payloads ({ filters, status, stats }).
+    const unwrapped: Record<string, unknown> = {};
+    for (const key of Object.getOwnPropertyNames(rawPobQuery)) {
+      if (key !== "query" && key !== "sort") {
+        unwrapped[key] = ownValue(rawPobQuery, key);
+      }
+    }
+    innerQuery = unwrapped;
+  } else {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "PoB2 query payload missing 'query' object.",
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+      },
+    );
+  }
+  const rawStats = Array.isArray(innerQuery.stats) ? innerQuery.stats : [];
   const nonEmptyGroups = rawStats.filter(
     (g) => isRecord(g) && Array.isArray(g.filters) && g.filters.length > 0,
   );
@@ -492,7 +531,7 @@ export function extractWeightedBodyFromPobQuery(
   };
   const nextGroups = [nextFirst, ...nonEmptyGroups.slice(1)];
   const queryCopy: Record<string, unknown> = {
-    ...rawPobQuery.query,
+    ...innerQuery,
     status: { option: TRADE2_LOCKED_STATUS },
     stats: nextGroups,
   };
@@ -500,7 +539,5 @@ export function extractWeightedBodyFromPobQuery(
     query: queryCopy,
     sort: { "statgroup.0": "desc" },
   };
-  const minW = readOptionalNumber(nextFirst, "min");
-  void minW;
   return lockSecurableQuery(cleanBody);
 }

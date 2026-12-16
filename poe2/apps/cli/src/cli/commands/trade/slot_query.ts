@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, isUnknownArray, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isRecord, isUnknownArray, readStringOr } from "@pob4agents/core";
 import {
   buildBasicSecurableQuery,
   extractCleanUniqueName,
@@ -12,6 +12,7 @@ import {
 import type { Trade2QueryBody } from "@pob4agents/schema";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import type { CliCommandContext } from "../../types.js";
+import { isDaemonUnreachableError, sanitizeTradeErrorDetail } from "./helpers.js";
 
 export interface ResolveSlotQueryOptions {
   readonly canonSlot: string;
@@ -105,7 +106,9 @@ export async function resolveSlotSecurableQuery(
       weights: [],
       statName: options.statName,
       equippedItem: null,
-      warnings: [],
+      warnings: [
+        "No running PoB2 daemon; emitted offline category-locked securable query without build weights.",
+      ],
     };
   }
 
@@ -169,42 +172,53 @@ export async function resolveSlotSecurableQuery(
           stat: options.statName,
           ehpWeight: options.ehpWeight,
         },
+        timeoutMs: 120_000,
       },
       { ...daemonBaseOpts, timeoutMs: 120_000 },
     );
+    const luaErr = readStringOr(gen, "error").trim();
+    if (luaErr.length > 0) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        `trade_generate_query failed for slot '${options.canonSlot}': ${sanitizeTradeErrorDetail(luaErr)}`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
     const qJsonStr = readStringOr(gen, "queryJson");
-    if (qJsonStr.length > 0) {
-      const parsedQuery: unknown = JSON.parse(qJsonStr);
-      const body = extractWeightedBodyFromPobQuery(parsedQuery, {
-        maxFilters: options.maxFilters,
-        minWeight: options.minWeight,
-      });
+    if (qJsonStr.length === 0) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        `Daemon returned empty trade_generate_query for slot '${options.canonSlot}'.`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
+    const parsedQuery: unknown = JSON.parse(qJsonStr);
+    const body = extractWeightedBodyFromPobQuery(parsedQuery, {
+      maxFilters: options.maxFilters,
+      minWeight: options.minWeight,
+    });
+    return {
+      body,
+      weights: isUnknownArray(gen.filters) ? gen.filters.slice(0, options.maxFilters) : [],
+      statName: readStringOr(gen, "stat") || options.statName,
+      equippedItem: readStringOr(gen, "equippedItem") || null,
+      warnings: [],
+    };
+  } catch (err) {
+    if (isDaemonUnreachableError(err)) {
+      const detail = sanitizeTradeErrorDetail(err);
       return {
-        body,
-        weights: isUnknownArray(gen.filters) ? gen.filters.slice(0, options.maxFilters) : [],
-        statName: readStringOr(gen, "stat") || options.statName,
-        equippedItem: readStringOr(gen, "equippedItem") || null,
-        warnings: [],
+        body: buildBasicSecurableQuery({ slot: options.canonSlot }),
+        weights: [],
+        statName: options.statName,
+        equippedItem: null,
+        warnings: [
+          `PoB2 daemon unreachable (${detail}); emitted offline category-locked securable query without build weights.`,
+        ],
       };
     }
-    return {
-      body: buildBasicSecurableQuery({ slot: options.canonSlot }),
-      weights: [],
-      statName: options.statName,
-      equippedItem: null,
-      warnings: [
-        "Daemon returned empty trade_generate_query; emitted category-locked securable query.",
-      ],
-    };
-  } catch {
-    return {
-      body: buildBasicSecurableQuery({ slot: options.canonSlot }),
-      weights: [],
-      statName: options.statName,
-      equippedItem: null,
-      warnings: [
-        "Live daemon trade_generate_query unavailable; emitted offline category-locked securable query.",
-      ],
-    };
+    throw err;
   }
 }

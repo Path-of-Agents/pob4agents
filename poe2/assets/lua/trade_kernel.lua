@@ -117,13 +117,107 @@ local function run_generator(tqg, slot, options)
 	end
 end
 
+local function finite(v)
+	v = tonumber(v)
+	return v ~= nil and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function find_weight_group(query_tbl)
+	local stats = query_tbl and query_tbl.query and query_tbl.query.stats
+	if type(stats) ~= "table" then return nil end
+	for _, g in ipairs(stats) do
+		if type(g) == "table" and g.type == "weight" then return g end
+	end
+	return type(stats[1]) == "table" and stats[1] or nil
+end
+
 local function summarize_filters(query_tbl, labels)
 	local out = {}
-	local group = query_tbl and query_tbl.query and query_tbl.query.stats and query_tbl.query.stats[1]
+	local group = find_weight_group(query_tbl)
 	for i, f in ipairs((group and group.filters) or {}) do
 		out[i] = { id = f.id, label = labels[f.id] or f.id, weight = f.value and f.value.weight or 0 }
 	end
-	return out, (group and group.value and group.value.min) or 0
+	local min_weight = (group and group.value and group.value.min) or 0
+	if not finite(min_weight) then min_weight = 0 end
+	return out, min_weight
+end
+
+local function sanitize_query_inner_tables(inner)
+	if type(inner.filters) == "table" and next(inner.filters) == nil then
+		inner.filters = json_obj({})
+	end
+	if type(inner.stats) == "table" then
+		for _, g in ipairs(inner.stats) do
+			if type(g) == "table" and type(g.value) == "table" then
+				if g.value.min ~= nil and not finite(g.value.min) then g.value.min = nil end
+				if g.value.max ~= nil and not finite(g.value.max) then g.value.max = nil end
+				if next(g.value) == nil then g.value = json_obj({}) end
+			end
+		end
+	end
+end
+
+-- PoB2 0.26.0 TradeQueryGenerator passes a bare Lua table `{ filters, status, stats }` (no outer `.query`)
+-- to `requesterCallback`; older versions or harnesses may pass a JSON string or an already-wrapped `{ query, sort }`.
+-- Normalize all shapes into `{ query = { ... }, sort = { ["statgroup.0"] = "desc" } }` without double-wrapping.
+local function normalize_query_table(raw_payload, slot_name)
+	local decoded = nil
+	local payload_type = type(raw_payload)
+	if payload_type == "table" then
+		decoded = raw_payload
+	elseif payload_type == "string" then
+		if raw_payload == "" then
+			error("PoB2 trade query generator returned empty payload for slot '" .. slot_name .. "'", 0)
+		end
+		local parsed, _pos, decode_err = dkjson.decode(raw_payload)
+		if type(parsed) ~= "table" then
+			error(
+				"PoB2 trade query generator returned invalid JSON for slot '"
+					.. slot_name
+					.. "': "
+					.. tostring(decode_err or "expected JSON object"),
+				0
+			)
+		end
+		decoded = parsed
+	else
+		error(
+			"PoB2 trade query generator returned unexpected payload type '"
+				.. payload_type
+				.. "' for slot '"
+				.. slot_name
+				.. "'",
+			0
+		)
+	end
+
+	local normalized = nil
+	if type(decoded.query) == "table" then
+		local copy = {}
+		for k, v in pairs(decoded) do copy[k] = v end
+		if type(copy.sort) ~= "table" then copy.sort = { ["statgroup.0"] = "desc" } end
+		normalized = copy
+	else
+		local inner = {}
+		local outer_sort = nil
+		for k, v in pairs(decoded) do
+			if k == "sort" then
+				outer_sort = v
+			else
+				inner[k] = v
+			end
+		end
+		normalized = {
+			query = inner,
+			sort = type(outer_sort) == "table" and outer_sort or { ["statgroup.0"] = "desc" },
+		}
+	end
+
+	if type(normalized.query) ~= "table" or type(normalized.query.stats) ~= "table" then
+		error("PoB2 trade query generator returned query without 'stats' for slot '" .. slot_name .. "'", 0)
+	end
+	sanitize_query_inner_tables(normalized.query)
+	return normalized
 end
 
 -- PoB2's trade tab weights by FullDPS, but FullDPS only sums groups ticked "Include in Full DPS".
@@ -163,10 +257,10 @@ local function generate_query(build, slot, slot_name, params)
 
 	local power_stat, stat_weights, ehp_weight = build_stat_weights(build, params)
 
-	local captured_json, captured_err = nil, nil
+	local captured_payload, captured_err = nil, nil
 	tqg.requesterContext = { slotName = slot_name }
-	tqg.requesterCallback = function(_ctx, query_json, err_msg)
-		captured_json, captured_err = query_json, err_msg
+	tqg.requesterCallback = function(_ctx, query_payload, err_msg)
+		captured_payload, captured_err = query_payload, err_msg
 	end
 	local options = {
 		includeCorrupted = params.includeCorrupted == true,
@@ -177,23 +271,34 @@ local function generate_query(build, slot, slot_name, params)
 	}
 	local ok_q, q_err = pcall(run_generator, tqg, slot, options)
 	if not ok_q then error(q_err, 0) end
-	if not captured_json and not captured_err then
+	if captured_err ~= nil and tostring(captured_err) ~= "" then
+		error("PoB2 trade query generator failed for slot '" .. slot_name .. "': " .. tostring(captured_err), 0)
+	end
+	if captured_payload == nil then
 		error("PoB2 cannot build a weighted trade query for slot '" .. slot_name .. "'", 0)
 	end
 
-	local query_tbl = captured_json and dkjson.decode(captured_json) or nil
+	local query_tbl = normalize_query_table(captured_payload, slot_name)
 	local filters, min_weight = summarize_filters(query_tbl, trade_labels(tqg))
+	if #filters == 0 then
+		error("PoB2 trade query generator produced 0 weighted stat filters for slot '" .. slot_name .. "'", 0)
+	end
+	local ok_enc, encoded_json = pcall(dkjson.encode, query_tbl)
+	if not ok_enc or type(encoded_json) ~= "string" or encoded_json == "" then
+		error("Failed to encode PoB2 trade query JSON for slot '" .. slot_name .. "': " .. tostring(encoded_json), 0)
+	end
 	local item = build.itemsTab.items[slot.selItemId]
+	local equipped_name = item and (item.name or item.title) or nil
 	return {
 		slotName = slot_name,
-		equippedItem = item and (item.name or item.title) or json_obj({}),
+		equippedItem = type(equipped_name) == "string" and equipped_name or "",
 		equippedBase = item and item.baseName or nil,
 		stat = power_stat.stat,
 		ehpWeight = ehp_weight,
-		queryJson = captured_json or "",
+		queryJson = encoded_json,
 		filters = filters,
 		minWeight = min_weight,
-		error = captured_err,
+		error = nil,
 		elapsedMs = now_ms() - t0,
 	}
 end
@@ -230,11 +335,6 @@ local function weighted_ratio(build, base_out, new_out, stat_weights)
 		error("PoB2 TradeQueryGenerator.WeightedRatioOutputs is unavailable in this PoB2 version", 0)
 	end
 	return fn(base_out, new_out, stat_weights)
-end
-
-local function finite(v)
-	v = tonumber(v)
-	return v ~= nil and v == v and v ~= math.huge and v ~= -math.huge
 end
 
 -- Percent change, or nil when either side is missing/NaN/infinite (e.g. an "unkillable" EHP):

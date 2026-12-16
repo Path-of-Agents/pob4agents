@@ -6,7 +6,7 @@ import {
   type SecurablePriceQuote,
   type SecurableQuoteRequest,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import { AppError, boundLongTokens, EXIT_CODES, echoArg, redactSecrets } from "@pob4agents/core";
 import {
   assertNoCookieCliArgs,
   buildItemPricerQuery,
@@ -135,6 +135,25 @@ export function collectRedactedTradeWarnings(
     }
   }
   return out;
+}
+
+export function sanitizeTradeErrorDetail(errOrMessage: unknown): string {
+  const raw = errOrMessage instanceof Error ? errOrMessage.message : String(errOrMessage);
+  const clean = boundLongTokens(
+    redactSecrets(raw)
+      .replace(/[\r\n\u2028\u2029]+/g, " ")
+      .trim(),
+  );
+  return clean.length > 240 ? `${clean.slice(0, 237)}...` : clean;
+}
+
+export function isDaemonUnreachableError(err: unknown): boolean {
+  if (!(err instanceof AppError) || err.code !== "POE2-DAEMON-ERROR") {
+    return false;
+  }
+  return (
+    err.message === "PoB2 daemon is not running." || err.message.includes("refused the connection")
+  );
 }
 
 export function mergeDeduplicatedWarnings(
