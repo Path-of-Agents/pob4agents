@@ -10,6 +10,8 @@ export interface EquippedItemDetail {
   readonly rarity: string;
   readonly type: string;
   readonly rawText: string;
+  readonly inactive?: boolean | undefined;
+  readonly shown?: boolean | undefined;
 }
 
 export interface ConstantLifeFlaskContext {

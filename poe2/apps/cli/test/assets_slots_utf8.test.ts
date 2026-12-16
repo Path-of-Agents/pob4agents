@@ -275,6 +275,7 @@ describe("Stage 3 P0 Packaged SSOT Assets Discovery & Health", () => {
       for (const rel of [
         path.join("lua", "headless_runner.lua"),
         path.join("lua", "red_text_probe.lua"),
+        path.join("data", "affinity_catalog.json.gz"),
         path.join("data", "mechanics_facts.json"),
         path.join("data", "modsview_weights.json.gz"),
         path.join("data", "rune_instill_catalog.json.gz"),

@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
+  AFFINITY_TAGS,
+  type AffinityAuditResult,
+  type AffinityCatalog,
+  type AffinityCatalogEntry,
+  AffinityCatalogSchema,
+  type AffinityConflictAlert,
+  type AffinityEvaluatedEntry,
+  type AffinityMatchedSlot,
+  type AffinityTag,
+  type ItemAffinityModInfo,
+} from "./affinity.js";
+export {
   COOKBOOK_DIAGNOSE_NOTES_CAP,
   COOKBOOK_GATE_QUESTION_MAX_CHARS,
   COOKBOOK_SLUG_RE,

@@ -15,6 +15,7 @@ import {
 } from "@pob4agents/importers/pure";
 import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
 import type {
+  AffinityAuditResult,
   CookbookRuntimeBundle,
   DiagnoseCookbookNote,
   DiagnoseFinding,
@@ -45,10 +46,12 @@ import {
   readRecordArray,
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
+import { runAndAppendAffinityAudit } from "./affinity_audit.js";
 import {
   annotateWs2MetAttributeWarnings,
   appendCoreProbeFindings,
   appendExtensionFindings,
+  collectDeepAuditWarnings,
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
 import { getEffectiveInversionChance, parseEnemyEleResists } from "./enemy_resist_audit.js";
@@ -139,6 +142,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly engineDiagnostics: EngineDiagnostics;
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings: readonly string[];
+  readonly affinityAudit?: AffinityAuditResult | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
 }
 
@@ -301,6 +305,28 @@ function resolveAuditTreeHealthHints(
   });
 }
 
+function resolveAuditAltGemQuality(
+  skillsPayload: Readonly<Record<string, unknown>>,
+  treePayload: Readonly<Record<string, unknown>>,
+  engineDir: string | undefined,
+  treeVer: string,
+  lang: string | undefined,
+): boolean {
+  try {
+    return (
+      resolveUseAltGemQualityFromPayloads({
+        skillsPayload,
+        treePayload,
+        engineDir,
+        treeVersion: treeVer || undefined,
+        lang,
+      }) ?? false
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function runDeepAudit(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: DeepAuditOptions = {},
@@ -320,9 +346,7 @@ export async function runDeepAudit(
 
   const equippedItemDetails = await collectEquippedItemRecords(worker, itemsPayload);
   const resOverride = scanResOverrideLinesInItems(
-    equippedItemDetails
-      .filter((d) => d.rawText.length > 0)
-      .map((d) => ({ slotName: d.slotName, itemName: d.itemName, rawText: d.rawText })),
+    equippedItemDetails.filter((d) => d.rawText.length > 0),
   );
   const constantLifeFlask = detectConstantLifeFlaskSynergy(equippedItemDetails);
   const resAudit = evaluateResistancesCapOvercap(readRecord(probe, "resists"), {
@@ -374,19 +398,13 @@ export async function runDeepAudit(
     skillGroups,
     { liveProbe: options.liveManaProbe, mainSocketGroup },
   );
-  let useAltGemQualityStats = false;
-  try {
-    useAltGemQualityStats =
-      resolveUseAltGemQualityFromPayloads({
-        skillsPayload,
-        treePayload,
-        engineDir: resolvedEngineDir,
-        treeVersion: treeVer || undefined,
-        lang: options.lang,
-      }) ?? false;
-  } catch {
-    useAltGemQualityStats = false;
-  }
+  const useAltGemQualityStats = resolveAuditAltGemQuality(
+    skillsPayload,
+    treePayload,
+    resolvedEngineDir,
+    treeVer,
+    options.lang,
+  );
   const enemyEleResists = parseEnemyEleResists(probe.enemyEleResists);
   const qualityBreakpoints = detectQualityBreakpoints(skillGroups, {
     engineDir: resolvedEngineDir,
@@ -439,15 +457,16 @@ export async function runDeepAudit(
     patch10MigrationFindings,
   );
 
-  const warnings: string[] = [...resOverride.warnings, ...redTextRun.cookbookWarnings];
-  if (!redTextRun.probeOk) {
-    warnings.push(
-      "[red-text-probe-degraded] red_text_probe failed; red-text gate cache skipped for this call.",
-    );
-  }
-  if (incursionLimbs.lostOnDeathWarning !== null) {
-    warnings.push(incursionLimbs.lostOnDeathWarning);
-  }
+  const affinityAudit = runAndAppendAffinityAudit(findings, {
+    equippedItems: equippedItemDetails,
+    skillGroups,
+    treePayload,
+    probe,
+    enemyEleResists,
+    assetsDir: options.assetsDir,
+  });
+
+  const warnings = collectDeepAuditWarnings(resOverride, redTextRun, incursionLimbs);
 
   const treeHealthHints = resolveAuditTreeHealthHints(
     treePayload,
@@ -489,6 +508,7 @@ export async function runDeepAudit(
     engineDiagnostics: diag,
     findings,
     warnings,
+    ...(affinityAudit !== null ? { affinityAudit } : {}),
     ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
   };
 

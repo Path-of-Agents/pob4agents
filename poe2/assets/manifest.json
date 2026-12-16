@@ -5,14 +5,15 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 32,
-    "data": 15,
-    "total": 47
+    "data": 16,
+    "total": 48
   },
   "requiredRuntimeEntries": {
     "lua": [
       "lua/headless_runner.lua"
     ],
     "data": [
+      "data/affinity_catalog.json.gz",
       "data/mechanics_facts.json",
       "data/mechanics_cookbook.json.gz",
       "data/poe2db_reference.json.gz",
@@ -186,6 +187,11 @@
       "file": "lua/zh_translate.lua",
       "bytes": 12787,
       "sha256": "f3db7ab176633e31fa4a0cfe4b14a3fac8960203225dd3de3b2c45a56fe0cc4e"
+    },
+    {
+      "file": "data/affinity_catalog.json.gz",
+      "bytes": 16390,
+      "sha256": "4d16953762d67c5a41ec0764df6288cb358ea06d65ad485451280a976cdbcd96"
     },
     {
       "file": "data/CHANGELOG.md",

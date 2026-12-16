@@ -89,6 +89,7 @@ export {
 // Deep Audit, 4-Dim Dehydration, #36, #19, #15 & `diagnose`
 // ============================================================================
 
+export { auditBuildAffinities } from "./audit/affinity_audit.js";
 export {
   loadConfigOptionsFromEngine,
   type NativeConfigOptionMeta,

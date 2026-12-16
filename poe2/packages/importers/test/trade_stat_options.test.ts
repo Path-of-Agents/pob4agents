@@ -241,10 +241,10 @@ describe("@pob4agents/importers Trade2 compound stat|option and value.option bas
     assert.equal(twEntry.text, "賦予Moderate Reaper Affinity");
     assert.equal(twEntry.intlText, "Grants Moderate Reaper Affinity");
 
-    // tw fixture lacks |22; intl fallback ensures it is still indexed
-    const twFallback = twBundle.statCatalog.byId.get("explicit.stat_3850797892|22");
+    // tw official fixture lacks |54 (Moderate Order Affinity); intl fallback ensures it is still indexed
+    const twFallback = twBundle.statCatalog.byId.get("explicit.stat_3850797892|54");
     assert.ok(twFallback !== undefined);
-    assert.equal(twFallback.text, "Grants Moderate Thirst Affinity");
+    assert.equal(twFallback.text, "Grants Moderate Order Affinity");
 
     // Simplified query hits Traditional text via foldHan
     const foldedTwHits = searchTrade2StatCatalog(
@@ -253,14 +253,16 @@ describe("@pob4agents/importers Trade2 compound stat|option and value.option bas
     );
     assert.equal(foldedTwHits[0]?.id, "explicit.stat_3850797892|33");
 
-    // Base stat ID search returns all affinities deterministically
+    // Base stat ID search returns all 59 Moderate Affinities deterministically
     const byBase = searchTrade2StatCatalog(intlBundle.statCatalog, "explicit.stat_3850797892", {
       compoundOnly: true,
+      limit: 100,
     });
-    assert.deepEqual(
-      byBase.map((e) => e.id),
-      ["explicit.stat_3850797892|22", "explicit.stat_3850797892|33", "explicit.stat_3850797892|55"],
-    );
+    assert.equal(byBase.length, 59);
+    const byBaseIds = new Set(byBase.map((e) => e.id));
+    assert.ok(byBaseIds.has("explicit.stat_3850797892|22"));
+    assert.ok(byBaseIds.has("explicit.stat_3850797892|33"));
+    assert.ok(byBaseIds.has("explicit.stat_3850797892|55"));
     assert.ok(byBase.every((e) => e.filterMode === "compound_id"));
   });
 

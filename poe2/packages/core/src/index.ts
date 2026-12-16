@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
+  type AffinityCatalogIndex,
+  createAffinityCatalogIndex,
+  isPaleSovereignItem,
+  looksLikeAffinityGrantLine,
+  normalizeAffinityLookupText,
+  parseAffinityCatalog,
+  toItemAffinityModInfo,
+} from "./affinity.js";
+export {
   buildChangelogPayload,
   CHANGELOG_BEGIN_MARKER,
   CHANGELOG_END_MARKER,

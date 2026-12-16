@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+export {
+  clearAffinityCatalogCache,
+  loadAffinityCatalog,
+  loadAffinityCatalogFromDir,
+} from "./affinity_catalog.js";
 export { type DataQueryKind, queryGameData } from "./data_query.js";
 export { querySupportsForward, querySupportsReverse } from "./data_query_supports.js";
 export {

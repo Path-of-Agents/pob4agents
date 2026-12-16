@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { auditBuildAffinities } from "@pob4agents/analyzer";
 import {
+  type AffinityCatalogIndex,
   AppError,
   EXIT_CODES,
   echoArg,
@@ -10,10 +12,12 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
-import { inspectBasePool, inspectItemText } from "@pob4agents/craft";
+import { type CraftDataStore, inspectBasePool, inspectItemText } from "@pob4agents/craft";
 import { lockSecurableQuery, priceSingleItem, queryGameData } from "@pob4agents/importers";
+import type { AffinityAuditResult } from "@pob4agents/schema";
 import { parseRealm } from "@pob4agents/solvers";
 import {
+  loadAffinityCatalogAsset,
   loadCraftEngine,
   loadRuneInstillCatalog,
   loadTrade2MetaBundle,
@@ -172,6 +176,87 @@ function formatAblationMarkdown(res: Readonly<Record<string, unknown>>, lang = "
   return lines.join("\n");
 }
 
+async function computeLiveBuildAffinityAudit(
+  ctx: CliCommandContext,
+  target: string,
+  craftStore: CraftDataStore,
+  affinityCatalog: AffinityCatalogIndex | undefined,
+): Promise<AffinityAuditResult | null> {
+  if (affinityCatalog === undefined) {
+    return null;
+  }
+  try {
+    const rpcOpts = { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform };
+    const allItemsRes = await callDaemon("items", { target, include_raw: true }, rpcOpts);
+    const slots = isUnknownArray(allItemsRes.slots) ? allItemsRes.slots : [];
+    const items = isUnknownArray(allItemsRes.items) ? allItemsRes.items : [];
+    const byId = new Map<number, Readonly<Record<string, unknown>>>();
+    for (const it of items) {
+      if (!isRecord(it)) continue;
+      const id = Math.trunc(readNumberOr(it, "id", 0));
+      if (id > 0) byId.set(id, it);
+    }
+    const equippedItems: Array<{
+      readonly slotName: string;
+      readonly itemName: string;
+      readonly baseName: string;
+      readonly nameZh?: string | undefined;
+      readonly rarity: string;
+      readonly type: string;
+      readonly rawText: string;
+      readonly shown?: boolean | undefined;
+    }> = [];
+    for (const sl of slots) {
+      if (!isRecord(sl) || sl.inactive === true || sl.shown === false) continue;
+      const slotName = readStringOr(sl, "name").trim();
+      const selId = Math.trunc(
+        readNumberOr(sl, "selItemId", 0) ||
+          readNumberOr(sl, "selectedId", 0) ||
+          readNumberOr(sl, "itemId", 0),
+      );
+      if (slotName.length === 0 || selId <= 0) continue;
+      const meta = byId.get(selId);
+      if (meta === undefined) continue;
+      const nameZh = readStringOr(meta, "nameZh").trim() || undefined;
+      const shown = typeof sl.shown === "boolean" ? sl.shown : undefined;
+      equippedItems.push({
+        slotName,
+        itemName: readStringOr(meta, "name") || readStringOr(meta, "baseName") || `Item #${selId}`,
+        baseName: readStringOr(meta, "baseName"),
+        ...(nameZh !== undefined ? { nameZh } : {}),
+        rarity: readStringOr(meta, "rarity"),
+        type: readStringOr(meta, "type"),
+        rawText: readStringOr(meta, "raw"),
+        ...(shown !== undefined ? { shown } : {}),
+      });
+    }
+    let skillGroups: readonly Readonly<Record<string, unknown>>[] | undefined;
+    try {
+      const skRes = await callDaemon("skills", { target }, rpcOpts);
+      if (isUnknownArray(skRes.groups)) {
+        skillGroups = skRes.groups.filter((g): g is Record<string, unknown> => isRecord(g));
+      }
+    } catch {
+      skillGroups = undefined;
+    }
+    let treePayload: Readonly<Record<string, unknown>> | undefined;
+    try {
+      treePayload = await callDaemon("tree", { target }, rpcOpts);
+    } catch {
+      treePayload = undefined;
+    }
+    return auditBuildAffinities({
+      equippedItems,
+      skillGroups,
+      treePayload,
+      affinityCatalog,
+      craftStore,
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
@@ -319,12 +404,23 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
   } catch {
     socketBoundRuneNames = undefined;
   }
+  let affinityCatalog: AffinityCatalogIndex | undefined;
+  try {
+    affinityCatalog = loadAffinityCatalogAsset({
+      assetsDir: ctx.options.assetsDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+    });
+  } catch {
+    affinityCatalog = undefined;
+  }
   let rep: ReturnType<typeof inspectItemText>;
   try {
     rep = inspectItemText(rawText, engine, {
       ...(baseOverride !== undefined ? { baseOverride } : {}),
       ...(ilvlOverride !== undefined ? { ilvlOverride } : {}),
       ...(socketBoundRuneNames !== undefined ? { socketBoundRuneNames } : {}),
+      ...(affinityCatalog !== undefined ? { affinityCatalog } : {}),
     });
   } catch (err) {
     if (baseOverride === undefined && fallbackBase !== undefined) {
@@ -332,17 +428,24 @@ async function handleItemInspect(ctx: CliCommandContext, args: readonly string[]
         baseOverride: fallbackBase,
         ...(ilvlOverride !== undefined ? { ilvlOverride } : {}),
         ...(socketBoundRuneNames !== undefined ? { socketBoundRuneNames } : {}),
+        ...(affinityCatalog !== undefined ? { affinityCatalog } : {}),
       });
     } else {
       throw err;
     }
   }
 
+  const liveAffinityAudit =
+    canonSlot !== undefined && rep.affinities.length > 0
+      ? await computeLiveBuildAffinityAudit(ctx, target, engine.store, affinityCatalog)
+      : null;
+
   const payload: Record<string, unknown> = {
     ...serializeInspectionReport(rep),
     ...(canonSlot !== undefined ? { slot: canonSlot, targetSlot: target } : {}),
+    ...(liveAffinityAudit !== null ? { affinityAudit: liveAffinityAudit } : {}),
   };
-  return emitCommandOutput(ctx, payload, formatInspectMarkdown(rep));
+  return emitCommandOutput(ctx, payload, formatInspectMarkdown(rep, liveAffinityAudit));
 }
 
 async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Promise<number> {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { sanitizeDiagnosticText } from "../common/text_security.js";
+import { decodeHtmlEntities, sanitizeDiagnosticText } from "../common/text_security.js";
 import { DNT_ITEM_RE } from "../guards.js";
 
-export { sanitizeDiagnosticText };
+export { decodeHtmlEntities, sanitizeDiagnosticText };
 
 export type Poe2dbEntityKind = "gem" | "augment" | "passive" | "unique";
 
@@ -26,59 +26,6 @@ const ENTITY_CLASS_PATTERNS: Readonly<Record<Poe2dbEntityKind, RegExp>> = {
   passive: /\bPassiveSkills\b/i,
   unique: /\bUniqueItem\b/i,
 };
-
-const NAMED_HTML_ENTITIES: ReadonlyMap<string, string> = new Map([
-  ["amp", "&"],
-  ["lt", "<"],
-  ["gt", ">"],
-  ["quot", '"'],
-  ["apos", "'"],
-  ["nbsp", " "],
-]);
-
-/**
- * Safely decodes HTML entities including decimal (`&#39;`) and hex (`&#x27;`) codepoints.
- * Out-of-range or surrogate numeric entities (e.g. `&#99999999;`) are left untouched instead
- * of throwing a `RangeError` in `String.fromCodePoint`.
- */
-export function decodeHtmlEntities(raw: string): string {
-  if (!raw.includes("&")) {
-    return raw;
-  }
-  return raw.replace(
-    /&(?:#([0-9]{1,8})|#[xX]([0-9a-fA-F]{1,8})|([A-Za-z]{2,8}));/g,
-    (full, dec, hex, named) => {
-      if (typeof dec === "string") {
-        const code = Number.parseInt(dec, 10);
-        if (
-          Number.isInteger(code) &&
-          code >= 0 &&
-          code <= 0x10ffff &&
-          (code < 0xd800 || code > 0xdfff)
-        ) {
-          return String.fromCodePoint(code);
-        }
-        return full;
-      }
-      if (typeof hex === "string") {
-        const code = Number.parseInt(hex, 16);
-        if (
-          Number.isInteger(code) &&
-          code >= 0 &&
-          code <= 0x10ffff &&
-          (code < 0xd800 || code > 0xdfff)
-        ) {
-          return String.fromCodePoint(code);
-        }
-        return full;
-      }
-      if (typeof named === "string") {
-        return NAMED_HTML_ENTITIES.get(named.toLowerCase()) ?? full;
-      }
-      return full;
-    },
-  );
-}
 
 function stripHtmlTags(raw: string): string {
   return decodeHtmlEntities(raw.replace(/<[^>]+>/g, " "))

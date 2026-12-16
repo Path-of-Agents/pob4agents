@@ -236,6 +236,51 @@ function formatEnemyEleResistsMarkdown(raw: unknown): string {
   return `- Enemy Ele Resists (${metaParts.join(", ")}): ${body}`;
 }
 
+function formatAffinityAuditMarkdown(raw: unknown): string {
+  if (!isRecord(raw) || raw.hasPaleSovereign !== true) {
+    return "";
+  }
+  const affinities = isUnknownArray(raw.affinities) ? raw.affinities : [];
+  const conflicts = isUnknownArray(raw.conflicts) ? raw.conflicts : [];
+  const eligibleCount = readNumberOr(raw, "eligibleSlotCount", 0);
+  const lines = [
+    `#### Pale Sovereign's Demand / 苍白王谕 Affinity Audit (eligible gear slots: ${eligibleCount})`,
+  ];
+  for (const entry of affinities) {
+    if (!isRecord(entry)) continue;
+    const nameEn = readStringOr(entry, "nameEn", "Affinity");
+    const statId = readStringOr(entry, "statId");
+    const tags = isUnknownArray(entry.requiredTags)
+      ? entry.requiredTags.filter((t): t is string => typeof t === "string").join("/")
+      : "";
+    const count = readNumberOr(entry, "matchedSlotCount", 0);
+    const unlocked = readNumberOr(entry, "unlockedThreshold", 0);
+    const maxThr = readNumberOr(entry, "maxThreshold", 0);
+    const nextThr = typeof entry.nextThreshold === "number" ? entry.nextThreshold : null;
+    const missing = readNumberOr(entry, "missingForNext", 0);
+    const matchedSlots = isUnknownArray(entry.matchedSlots)
+      ? entry.matchedSlots
+          .filter((s): s is Record<string, unknown> => isRecord(s))
+          .map((s) => readStringOr(s, "slotName"))
+          .filter((s) => s.length > 0)
+      : [];
+    const nextPart = nextThr !== null ? ` | next=${nextThr} (missing ${missing})` : " | MAX";
+    const slotPart = matchedSlots.length > 0 ? ` [${matchedSlots.join(", ")}]` : "";
+    lines.push(
+      `- ${nameEn} (\`${statId}\`, Tag: ${tags}): ${count} items -> tier ${unlocked}/${maxThr}${nextPart}${slotPart}`,
+    );
+  }
+  for (const c of conflicts) {
+    if (!isRecord(c)) continue;
+    const sev = readStringOr(c, "severity", "warning").toUpperCase();
+    const msg = readStringOr(c, "message");
+    if (msg.length > 0) {
+      lines.push(`- [${sev} CONFLICT] ${msg}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 export function formatAuditMarkdown(
   res: Readonly<Record<string, unknown>>,
   options: { readonly includeBanner?: boolean; readonly lang?: string | undefined } = {},
@@ -257,6 +302,10 @@ export function formatAuditMarkdown(
   const enemyResLine = formatEnemyEleResistsMarkdown(res.enemyEleResists);
   if (enemyResLine.length > 0) {
     lines.push(enemyResLine);
+  }
+  const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit);
+  if (affinitySection.length > 0) {
+    lines.push("", affinitySection, "");
   }
   const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang);
   if (redTextSection.length > 0) {

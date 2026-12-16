@@ -5114,6 +5114,421 @@
           "id": "explicit.stat_1217651243",
           "text": "裂痕擴展半徑至少為#公尺\n只要仍有存活的裂痕怪物，裂痕就會保持開啟的狀態",
           "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|1",
+          "text": "賦予Lesser Molten Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|2",
+          "text": "賦予Lesser Glacial Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|3",
+          "text": "賦予Lesser Fulmination Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|4",
+          "text": "賦予Lesser Entropy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|5",
+          "text": "賦予Lesser Impact Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|6",
+          "text": "賦予Lesser Leadership Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|7",
+          "text": "賦予Lesser Vitae Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|8",
+          "text": "賦予Lesser Anima Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|9",
+          "text": "賦予Lesser Resilience Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|10",
+          "text": "賦予Lesser Elusion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|11",
+          "text": "賦予Lesser Aegis Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|12",
+          "text": "賦予Lesser Menace Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|13",
+          "text": "賦予Lesser Agility Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|14",
+          "text": "賦予Lesser Influence Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|15",
+          "text": "賦予Lesser Assault Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|16",
+          "text": "賦予Lesser Arcana Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|17",
+          "text": "賦予Lesser Defiance Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|18",
+          "text": "賦予Lesser Wasting Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|19",
+          "text": "賦予Lesser Bewitchment Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|1",
+          "text": "賦予Moderate Molten Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|3",
+          "text": "賦予Moderate Infernal Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|4",
+          "text": "賦予Moderate Glacial Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|5",
+          "text": "賦予Moderate Arctic Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|6",
+          "text": "賦予Moderate Gelid Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|7",
+          "text": "賦予Moderate Fulmination Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|8",
+          "text": "賦予Moderate Static Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|9",
+          "text": "賦予Moderate Charged Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|10",
+          "text": "賦予Moderate Entropy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|11",
+          "text": "賦予Moderate Viscera Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|12",
+          "text": "賦予Moderate Lancing Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|13",
+          "text": "賦予Moderate Subdual Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|14",
+          "text": "賦予Moderate Crushing Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|15",
+          "text": "賦予Moderate Osteomancy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|16",
+          "text": "賦予Moderate Root Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|17",
+          "text": "賦予Moderate Leadership Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|18",
+          "text": "賦予Moderate Horde Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|19",
+          "text": "賦予Moderate Bond Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|20",
+          "text": "賦予Moderate Adjuration Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|21",
+          "text": "賦予Moderate Vitae Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|22",
+          "text": "賦予Moderate Thirst Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|23",
+          "text": "賦予Moderate Hunger Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|24",
+          "text": "賦予Moderate Sanguimancy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|25",
+          "text": "賦予Moderate Anima Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|26",
+          "text": "賦予Moderate Welling Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|27",
+          "text": "賦予Moderate Satiety Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|28",
+          "text": "賦予Moderate Resilience Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|29",
+          "text": "賦予Moderate Elusion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|30",
+          "text": "賦予Moderate Aegis Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|31",
+          "text": "賦予Moderate Initiative Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|32",
+          "text": "賦予Moderate Marksman Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|34",
+          "text": "賦予Moderate Skulking Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|35",
+          "text": "賦予Moderate Agility Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|36",
+          "text": "賦予Moderate Tumble Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|37",
+          "text": "賦予Moderate Alacrity Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|38",
+          "text": "賦予Moderate Influence Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|39",
+          "text": "賦予Moderate Vigour Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|40",
+          "text": "賦予Moderate Morale Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|41",
+          "text": "賦予Moderate Enhancement Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|42",
+          "text": "賦予Moderate Bastion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|43",
+          "text": "賦予Moderate Berserk Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|44",
+          "text": "賦予Moderate Flow Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|45",
+          "text": "賦予Moderate Boast Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|46",
+          "text": "賦予Moderate Monument Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|47",
+          "text": "賦予Moderate Siege Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|48",
+          "text": "賦予Moderate Slinger Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|49",
+          "text": "賦予Moderate Idolatry Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|50",
+          "text": "賦予Moderate Principle Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|51",
+          "text": "賦予Moderate Dispersion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|52",
+          "text": "賦予Moderate Insulation Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|53",
+          "text": "賦予Moderate Conduction Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|56",
+          "text": "賦予Moderate Anemia Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|57",
+          "text": "賦予Moderate Bewitchment Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|58",
+          "text": "賦予Moderate Ruination Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|59",
+          "text": "賦予Moderate Liturgy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|1",
+          "text": "賦予Greater Molten Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|2",
+          "text": "賦予Greater Glacial Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|5",
+          "text": "賦予Greater Impact Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|6",
+          "text": "賦予Greater Leadership Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|9",
+          "text": "賦予Greater Resilience Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|12",
+          "text": "賦予Greater Menace Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|14",
+          "text": "賦予Greater Influence Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|17",
+          "text": "賦予Greater Defiance Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|18",
+          "text": "賦予Greater Wasting Affinity",
+          "type": "explicit"
         }
       ]
     },

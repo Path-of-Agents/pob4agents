@@ -17,7 +17,7 @@ const RANGE_OR_NUM_RE =
 const CTRL_ALT_HEADER_RE = /\{\s*(Prefix|Suffix)\s+Modifier\s+"([^"]+)"\s+\(Tier:\s*(\d+)\)/i;
 const POB_META_TAG_RE = /\{(?:mutated|unscalable|custom|range:[^}]+|tags:[^}]+|variant:[^}]+)\}/gi;
 const STAT_LINE_RE =
-  /^(?:\{|\[?[+-]?\d|adds\s+|gain\s+|grants\s+|leech\s+|used\s+when\s+|has\s+\d|socketed\s+|trigger\s+|bears\s+the\s+mark|allocates\s+|cannot\s+|can\s+|enemies\s+|minions\s+|companions\s+|attacks\s+|spells\s+|projectiles\s+|your\s+|you\s+|skills\s+|recover\s+|possessed\s+by\s+|energy\s+shield\s+|map\s+|area\s+|bosses\s+|when\s+|fountains\s+|also\s+grants\s+)/i;
+  /^(?:\{|\[?[+-]?\d|adds\s+|gain\s+|grants\s+|获得\s*|赋予\s*|賦予\s*|leech\s+|used\s+when\s+|has\s+\d|socketed\s+|trigger\s+|bears\s+the\s+mark|allocates\s+|cannot\s+|can\s+|enemies\s+|minions\s+|companions\s+|attacks\s+|spells\s+|projectiles\s+|your\s+|you\s+|skills\s+|recover\s+|possessed\s+by\s+|energy\s+shield\s+|map\s+|area\s+|bosses\s+|when\s+|fountains\s+|also\s+grants\s+)/i;
 const POE1_ILLEGAL_LINE_RE =
   /prefixes cannot be changed|suffixes cannot be changed|can have up to 3 crafted modifiers|cannot roll attack modifiers|cannot roll caster modifiers|前缀无法被改变|后缀无法被改变|最多可以有\s*3\s*个工艺词缀/i;
 const ITEM_START_HEADER_RE =
