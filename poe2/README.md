@@ -108,7 +108,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 | Codex / Antigravity / OpenCode / 通用 | `~/.agents/skills/pob2` |
 | DeepSeek Harness (DSH) | `~/.dsh/skills/pob2` |
 
-只装到当前工作区运行 `pob2 setup`，工作区和主目录同时安装运行 `pob2 setup --all`。后续通过 `install-poe2.ps1` / `install-poe2.sh` 升级或运行 `pob2 update` 时，会自动执行 `pob2 setup --refresh-existing` 同步刷新本机已存在的各 Agent Skill 副本（覆盖 `~/.agents`、`~/.claude`、`~/.dsh`、`~/.pi/agent`、`~/.codex`、`~/.gemini/antigravity`，严守跳过软链与源码仓、不给未安装 Agent 新建目录）。
+首次安装建议直接运行 `pob2 setup --global`（仅装当前工作区用 `pob2 setup`，两处同时安装用 `pob2 setup --all`）。后续无论通过 `install-poe2.ps1` / `install-poe2.sh`、Scoop 更新（`scoop update pob2`）、`pob2 update`，还是人类模式启动时的漂移检测，都会自动刷新本机已安装的全局 Skill 副本（覆盖 `~/.agents`、`~/.claude`、`~/.dsh`、`~/.pi/agent`、`~/.codex`、`~/.gemini/antigravity`，自动跳过软链与源码仓，不会替未安装的客户端新建目录）。
 
 ---
 
@@ -130,6 +130,17 @@ pob2 --help
 三服市集检索硬锁即时一口价（`securable`），登录凭证仅从环境变量 `POB2_POESESSID`（国际/台服）或 `POB2_CN_POESESSID`（国服）读取，绝不写入命令行参数或日志。
 
 `pob2 summary` / `pob2 diagnose` 的 `versionStamp` 中，`pob2Version` 是引擎自身版本号（如 `0.26.0`），`targetGamePatch` 是该引擎模拟的目标游戏补丁（如 `1.0`）。当载入的构筑树版本与当前引擎目标补丁不一致时，文本输出末尾会附加一行 `[待复核] <reviewReason>`，与 `--json` 的 `versionStamp` 保持同一来源。
+
+---
+
+## 4. 实测机制库（PoE2 Mechanics Cookbook）
+
+PoB2 无法及时覆盖所有 1.0 实装细节，我们将游戏内实测确认过的 PoB2 算错或未模拟机制整理成了公开机制库：**[https://cookbook.moulei.win](https://cookbook.moulei.win)**。
+
+- **免登录浏览**：直接打开网页就能查阅已知的 1.0 机制差异、复现方式与核验版本；`pob2` 本体也内置了对应的离线快照（`pob2 ground` / `pob2 diagnose` 纯离线读取，不联网）。
+- **两种投稿方式**：如果你在游戏里实测出了新的 PoB2 算错或未模拟机制，既可以直接在网页提交，也可以在聊天里把实测经过告诉 Agent，让它运行 `pob2 cookbook draft` 做本地校验并生成预填确认链接，打开核对无误后一键提交即可。
+
+---
 
 ## 文档与开源协议
 

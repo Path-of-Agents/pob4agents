@@ -294,4 +294,20 @@ describe("pob2 cookbook draft CLI workflow", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("includes the default Cookbook site URL in cookbook help output", async () => {
+    const env = { POB2_OFFLINE: "1", POB2_NO_CHANGELOG_NOTICE: "1" } as const;
+    for (const argv of [
+      ["cookbook", "--help"],
+      ["help", "cookbook"],
+      ["cookbook", "draft", "--help"],
+    ]) {
+      const res = await captureCli(argv, { env });
+      assert.equal(res.code, 0, `${argv.join(" ")} failed: ${res.stderr}`);
+      assert.ok(
+        res.stdout.includes("https://cookbook.moulei.win"),
+        `Expected ${argv.join(" ")} output to include default Cookbook site URL`,
+      );
+    }
+  });
 });

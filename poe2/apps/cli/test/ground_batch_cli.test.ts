@@ -173,14 +173,37 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
     assert.ok(mdText.includes("qzxv_unmodeled_topic"));
     assert.ok(mdText.includes("armour_formula_and_before_resistances"));
     assert.ok(mdText.includes("glacial-bolt-crystal-overlap-500ms"));
+    assert.ok(mdText.includes("https://cookbook.moulei.win"));
+    assert.ok(mdText.includes("pob2 cookbook draft"));
+    assert.equal(jsonRes.stdout.includes("cookbook.moulei.win"), false);
   });
 
-  it("handles all-zero-hit batch queries cleanly in both JSON and Markdown", async () => {
+  it("handles single and batch zero-hit queries with Cookbook guidance in Markdown while keeping JSON unchanged", async () => {
+    const singleMissJson = await captureCli(["ground", "zzz_nonexistent_single", "--json"], {
+      env,
+      runtimeDir,
+    });
+    assert.equal(singleMissJson.code, 0, singleMissJson.stderr);
+    const singleMissParsed = GroundSingleJsonSchema.parse(JSON.parse(singleMissJson.stdout));
+    assert.equal(singleMissParsed.count, 0);
+    assert.equal(singleMissParsed.cookbookCount, 0);
+    assert.equal(singleMissJson.stdout.includes("cookbook.moulei.win"), false);
+
+    const singleMissMd = await captureCli(["ground", "zzz_nonexistent_single"], {
+      env,
+      runtimeDir,
+    });
+    assert.equal(singleMissMd.code, 0, singleMissMd.stderr);
+    assert.ok(singleMissMd.stdout.includes("No verified mechanics fact card or cookbook entry"));
+    assert.ok(singleMissMd.stdout.includes("https://cookbook.moulei.win"));
+    assert.ok(singleMissMd.stdout.includes("pob2 cookbook draft"));
+
     const jsonRes = await captureCli(
       ["ground", "-q", "zzz_nonexistent_alpha", "-q", "zzz_nonexistent_beta", "--json"],
       { env, runtimeDir },
     );
     assert.equal(jsonRes.code, 0, jsonRes.stderr);
+    assert.equal(jsonRes.stdout.includes("cookbook.moulei.win"), false);
     const parsed = GroundBatchJsonSchema.parse(JSON.parse(jsonRes.stdout));
     assert.equal(parsed.hitQueryCount, 0);
     assert.equal(parsed.missQueryCount, 2);
@@ -196,6 +219,9 @@ describe("@pob4agents/pob2-cli ground batch queries, validation, and skill guard
     assert.ok(mdRes.stdout.includes("0 hit / 2 miss"));
     assert.ok(mdRes.stdout.includes("enginePatch=0.5"));
     assert.ok(mdRes.stdout.includes("No verified mechanics fact card or cookbook entry matched"));
+    assert.ok(mdRes.stdout.includes("https://cookbook.moulei.win"));
+    assert.ok(mdRes.stdout.includes("pob2 cookbook draft"));
+    assert.equal(mdRes.stdout.split("https://cookbook.moulei.win").length - 1, 1);
   });
 
   it("rejects mixed positional + -q, empty queries, >10 queries, and --verify with -q/--query", async () => {
