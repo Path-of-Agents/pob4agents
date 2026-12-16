@@ -34,6 +34,10 @@ import {
   findPrimaryActiveSkillQuery,
   resolveSupportMeta,
 } from "./rank_supports_conflicts.js";
+import {
+  type OfflineSupportCandidate,
+  selectCandidateEvaluationPool,
+} from "./rank_supports_pool.js";
 import type {
   RankBuildSupportsOptions,
   RankBuildSupportsResult,
@@ -46,97 +50,11 @@ import type {
 
 const DEFAULT_MAX_CANDIDATES = 150;
 const HARD_MAX_CANDIDATES = 400;
-const NORMAL_SUPPORT_QUOTA_RATIO = 0.75;
 const DEFAULT_TOP = 15;
 const HARD_MAX_TOP = 120;
-
-type OfflineSupportCandidate = ReturnType<typeof querySupportsForward>["items"][number];
-
-function comparePoolPriority(a: OfflineSupportCandidate, b: OfflineSupportCandidate): number {
-  const unlockedDiff =
-    Number((b.unlockedBy?.length ?? 0) > 0) - Number((a.unlockedBy?.length ?? 0) > 0);
-  if (unlockedDiff !== 0) {
-    return unlockedDiff;
-  }
-  const allPartsDiff = Number(b.supportsAllParts) - Number(a.supportsAllParts);
-  if (allPartsDiff !== 0) {
-    return allPartsDiff;
-  }
-  const partCountDiff = b.supportedPartIndices.length - a.supportedPartIndices.length;
-  if (partCountDiff !== 0) {
-    return partCountDiff;
-  }
-  return a.name.localeCompare(b.name);
-}
-
-function orderNormalsByDescendingTierRoundRobin(
-  normals: readonly OfflineSupportCandidate[],
-): readonly OfflineSupportCandidate[] {
-  const byTier = new Map<number, OfflineSupportCandidate[]>();
-  for (const cand of normals) {
-    const tierKey = cand.tier ?? 0;
-    const bucket = byTier.get(tierKey);
-    if (bucket !== undefined) {
-      bucket.push(cand);
-    } else {
-      byTier.set(tierKey, [cand]);
-    }
-  }
-  const tierBuckets = [...byTier.entries()]
-    .sort((a, b) => b[0] - a[0])
-    .map(([, list]) => list.sort(comparePoolPriority));
-
-  const ordered: OfflineSupportCandidate[] = [];
-  let offset = 0;
-  let remaining = true;
-  while (remaining) {
-    remaining = false;
-    for (const bucket of tierBuckets) {
-      const item = bucket[offset];
-      if (item !== undefined) {
-        ordered.push(item);
-        if (offset + 1 < bucket.length) {
-          remaining = true;
-        }
-      }
-    }
-    offset += 1;
-  }
-  return ordered;
-}
-
-/**
- * Select up to `maxCandidates` supports for CoW evaluation without letting Lineage supports
- * crowd out core normal supports when truncation occurs:
- * - Full pool when `eligible.length <= maxCandidates`.
- * - Otherwise reserves at least 75% of slots for normal supports interleaved across tiers
- *   (descending Tier round-robin: T5 -> T4 -> T3 -> T2 -> T1 so high tiers lead without
- *   starving Tier 1/2 staples like Concentrated Area or Elemental Penetration), allocates
- *   remaining slots to Lineage supports, and backfills any unused slots with remaining normals.
- */
-function selectCandidateEvaluationPool(
-  eligible: readonly OfflineSupportCandidate[],
-  maxCandidates: number,
-): readonly OfflineSupportCandidate[] {
-  if (eligible.length <= maxCandidates) {
-    return eligible;
-  }
-  const normals = orderNormalsByDescendingTierRoundRobin(eligible.filter((c) => !c.isLineage));
-  const lineages = eligible.filter((c) => c.isLineage).sort(comparePoolPriority);
-
-  const normalQuota = Math.min(
-    normals.length,
-    Math.ceil(maxCandidates * NORMAL_SUPPORT_QUOTA_RATIO),
-  );
-  const pickedNormals = normals.slice(0, normalQuota);
-  const remainingAfterNormalQuota = maxCandidates - pickedNormals.length;
-  const pickedLineages = lineages.slice(0, remainingAfterNormalQuota);
-  const leftoverSlots = maxCandidates - pickedNormals.length - pickedLineages.length;
-  const extraNormals =
-    leftoverSlots > 0 ? normals.slice(normalQuota, normalQuota + leftoverSlots) : [];
-
-  return [...pickedNormals, ...extraNormals, ...pickedLineages];
-}
+const DEFAULT_RANK_RPC_TIMEOUT_MS = 120_000;
+const MIN_RANK_RPC_TIMEOUT_MS = 1;
+const MAX_RANK_RPC_TIMEOUT_MS = 300_000;
 
 function readBaselineSnapshot(
   raw: Readonly<Record<string, unknown>>,
@@ -386,6 +304,7 @@ function parseRankNumericOptions(options: RankBuildSupportsOptions): {
   readonly rank: RankSupportsMetric;
   readonly top: number;
   readonly maxCandidates: number;
+  readonly timeoutMs: number;
   readonly gemLevel: number | undefined;
   readonly gemQuality: number | undefined;
 } {
@@ -399,6 +318,13 @@ function parseRankNumericOptions(options: RankBuildSupportsOptions): {
       HARD_MAX_CANDIDATES,
       "--max-candidates",
     ),
+    timeoutMs: clampBoundedInt(
+      options.timeoutMs,
+      DEFAULT_RANK_RPC_TIMEOUT_MS,
+      MIN_RANK_RPC_TIMEOUT_MS,
+      MAX_RANK_RPC_TIMEOUT_MS,
+      "timeoutMs",
+    ),
     gemLevel:
       options.gemLevel !== undefined
         ? clampBoundedInt(options.gemLevel, 20, 1, 40, "--gem-level")
@@ -410,12 +336,65 @@ function parseRankNumericOptions(options: RankBuildSupportsOptions): {
   };
 }
 
+function buildEligibleSupportPool(
+  offlineRes: ReturnType<typeof querySupportsForward>,
+  equipped: ReturnType<typeof collectEquippedSupports>,
+  spiritSupportNamesLow: ReadonlySet<string>,
+  maxCandidates: number,
+): {
+  readonly eligible: readonly OfflineSupportCandidate[];
+  readonly evalPool: readonly OfflineSupportCandidate[];
+  readonly skippedConflicts: readonly SkippedSupportConflict[];
+  readonly truncated: boolean;
+  readonly truncatedCandidates: number;
+} {
+  const skippedConflicts: SkippedSupportConflict[] = [];
+  const eligible = offlineRes.items.filter((cand) => {
+    const conflict = checkCandidateConflict(
+      cand,
+      equipped.sameGroup,
+      equipped.buildUnique,
+      spiritSupportNamesLow,
+    );
+    if (conflict !== null) {
+      skippedConflicts.push(conflict);
+      return false;
+    }
+    return true;
+  });
+
+  const relevantPartIndices = new Set<number>();
+  for (const cand of eligible) {
+    for (const partIdx of cand.supportedPartIndices) {
+      relevantPartIndices.add(partIdx);
+    }
+  }
+  const relevantParts =
+    relevantPartIndices.size > 0
+      ? offlineRes.skill.parts.filter((part) => relevantPartIndices.has(part.partIndex))
+      : offlineRes.skill.parts;
+  const evalPool = selectCandidateEvaluationPool(
+    eligible,
+    maxCandidates,
+    relevantParts.length > 0 ? relevantParts : offlineRes.skill.parts,
+  );
+  const truncatedCandidates = Math.max(0, eligible.length - evalPool.length);
+  return {
+    eligible,
+    evalPool,
+    skippedConflicts,
+    truncated: truncatedCandidates > 0,
+    truncatedCandidates,
+  };
+}
+
 export async function rankBuildSupports(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: RankBuildSupportsOptions = {},
 ): Promise<RankBuildSupportsResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
-  const { rank, top, maxCandidates, gemLevel, gemQuality } = parseRankNumericOptions(options);
+  const { rank, top, maxCandidates, timeoutMs, gemLevel, gemQuality } =
+    parseRankNumericOptions(options);
 
   if (worker.getCaps().supportRankKernel !== true) {
     throw new AppError(
@@ -490,39 +469,27 @@ export async function rankBuildSupports(
     limit: 500,
   });
 
-  const skippedConflicts: SkippedSupportConflict[] = [];
-  const eligible = offlineRes.items.filter((cand) => {
-    const conflict = checkCandidateConflict(
-      cand,
-      equipped.sameGroup,
-      equipped.buildUnique,
-      spiritSupportNamesLow,
-    );
-    if (conflict !== null) {
-      skippedConflicts.push(conflict);
-      return false;
-    }
-    return true;
-  });
-
-  const evalPool = selectCandidateEvaluationPool(eligible, maxCandidates);
-  const truncatedCandidates = Math.max(0, eligible.length - evalPool.length);
-  const truncated = truncatedCandidates > 0;
+  const { eligible, evalPool, skippedConflicts, truncated, truncatedCandidates } =
+    buildEligibleSupportPool(offlineRes, equipped, spiritSupportNamesLow, maxCandidates);
   const candBySkillId = new Map(evalPool.map((c) => [c.skillId.toLowerCase(), c]));
   const candByName = new Map(evalPool.map((c) => [c.name.toLowerCase(), c]));
 
-  const luaRes = await worker.call("rank_supports", {
-    groupIndex,
-    ...(options.replace !== undefined ? { replaceGemIndex: options.replace } : {}),
-    metric: rank,
-    ...(gemLevel !== undefined ? { gemLevel } : {}),
-    ...(gemQuality !== undefined ? { gemQuality } : {}),
-    candidates: evalPool.map((c) => ({
-      name: c.name,
-      gemId: c.gemId,
-      grantedEffectId: c.skillId,
-    })),
-  });
+  const luaRes = await worker.call(
+    "rank_supports",
+    {
+      groupIndex,
+      ...(options.replace !== undefined ? { replaceGemIndex: options.replace } : {}),
+      metric: rank,
+      ...(gemLevel !== undefined ? { gemLevel } : {}),
+      ...(gemQuality !== undefined ? { gemQuality } : {}),
+      candidates: evalPool.map((c) => ({
+        name: c.name,
+        gemId: c.gemId,
+        grantedEffectId: c.skillId,
+      })),
+    },
+    timeoutMs,
+  );
 
   const baseline = readBaselineSnapshot(readRecord(luaRes, "baseline"));
   const postBaseline = readBaselineSnapshot(readRecord(luaRes, "postBaseline"));

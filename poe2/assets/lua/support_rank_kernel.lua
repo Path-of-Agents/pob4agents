@@ -169,6 +169,137 @@ local function is_support_effective(build, sg, gem_inst)
 	return false
 end
 
+local function prepare_support_gem_instance(gd, cand_name, cand_lvl, cand_qual)
+	local gem_inst = {
+		gemId = gd.id,
+		skillId = gd.grantedEffectId,
+		nameSpec = gd.name or cand_name,
+		gemData = gd,
+		grantedEffect = gd.grantedEffect,
+		level = cand_lvl,
+		quality = cand_qual,
+		enabled = true,
+		count = 1,
+		enableGlobal1 = true,
+		enableGlobal2 = true,
+		enableGlobal3 = true,
+	}
+	if type(calcLib) == "table" and type(calcLib.validateGemLevel) == "function" then
+		pcall(calcLib.validateGemLevel, gem_inst)
+	end
+	return gem_inst
+end
+
+local function collect_socket_group_active_skills(build, sg)
+	if type(sg.displaySkillList) == "table" and #sg.displaySkillList > 0 then
+		return sg.displaySkillList
+	end
+	local out = {}
+	local env = build.calcsTab and build.calcsTab.mainEnv
+	if type(env) == "table" and type(env.player) == "table" then
+		if type(env.player.activeSkillList) == "table" then
+			for _, as in ipairs(env.player.activeSkillList) do
+				if type(as) == "table" and (as.socketGroup == nil or as.socketGroup == sg) then
+					out[#out + 1] = as
+				end
+			end
+		end
+		if #out == 0 and type(env.player.mainSkill) == "table" then
+			local ms = env.player.mainSkill
+			if ms.socketGroup == nil or ms.socketGroup == sg then
+				out[1] = ms
+			end
+		end
+	end
+	return out
+end
+
+local function can_support_socket_group(build, sg, gd, deltas_nonzero)
+	if deltas_nonzero then return true end
+	if type(calcLib) == "table" and type(calcLib.canGrantedEffectSupportActiveSkill) == "function" then
+		local active_skills = collect_socket_group_active_skills(build, sg)
+		if #active_skills > 0 then
+			local effects = {}
+			if type(gd.grantedEffect) == "table" then
+				effects[#effects + 1] = gd.grantedEffect
+			end
+			if type(gd.additionalGrantedEffects) == "table" then
+				for _, extra in ipairs(gd.additionalGrantedEffects) do
+					if type(extra) == "table" then effects[#effects + 1] = extra end
+				end
+			end
+			for _, eff in ipairs(effects) do
+				if eff.support then
+					for _, as in ipairs(active_skills) do
+						local ok_can, supported = pcall(calcLib.canGrantedEffectSupportActiveSkill, eff, as)
+						if ok_can and supported == true then return true end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function build_eval_row(gd, cand_name, gem_inst, cand_lvl, cand_qual, eff, cand_m, ref_m)
+	local dps_d = cand_m.dps - ref_m.dps
+	local ehp_d = cand_m.ehp - ref_m.ehp
+	local sp_d = cand_m.spiritUnreserved - ref_m.spiritUnreserved
+	local mana_d = cand_m.manaCost - ref_m.manaCost
+	return {
+		name = gd.name or cand_name,
+		gemId = gd.id,
+		grantedEffectId = gd.grantedEffectId,
+		level = gem_inst.level or cand_lvl,
+		quality = gem_inst.quality or cand_qual,
+		effective = eff,
+		dps = cand_m.dps,
+		dpsDelta = dps_d,
+		dpsPct = pct_delta(dps_d, ref_m.dps),
+		ehp = cand_m.ehp,
+		ehpDelta = ehp_d,
+		ehpPct = pct_delta(ehp_d, ref_m.ehp),
+		spiritDelta = sp_d,
+		spiritUnreservedAfter = cand_m.spiritUnreserved,
+		manaCostAfter = cand_m.manaCost,
+		manaCostDelta = mana_d,
+	}
+end
+
+local function eval_candidate_full(build, st, ct, sg, saved_gems, saved_flags, replace_idx, gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual)
+	local ok_eval, row_or_err = pcall(function()
+		restore_socket_group(sg, saved_gems, saved_flags)
+		if replace_idx ~= nil then
+			sg.gemList[replace_idx] = gem_inst
+		else
+			sg.gemList[#sg.gemList + 1] = gem_inst
+		end
+		sync_and_recalc(build, st, sg)
+		local cand_m = snapshot_metrics(ct.mainOutput or {}, base_metrics.dpsKey)
+		local eff = is_support_effective(build, sg, gem_inst)
+		return build_eval_row(gd, cand_name, gem_inst, cand_lvl, cand_qual, eff, cand_m, base_metrics)
+	end)
+	restore_socket_group(sg, saved_gems, saved_flags)
+	return ok_eval, row_or_err
+end
+
+local function eval_candidate_fast(build, sg, slot_idx, orig_slot_gem, calc_func, use_full_dps, fast_opts, ref_metrics, gem_inst, gd, cand_name, cand_lvl, cand_qual)
+	sg.gemList[slot_idx] = gem_inst
+	local ok_call, cand_out = pcall(calc_func, nil, use_full_dps, fast_opts)
+	sg.gemList[slot_idx] = orig_slot_gem
+	if not ok_call or type(cand_out) ~= "table" then
+		return false, ok_call and "calc_func returned non-table output" or cand_out
+	end
+	local cand_m = snapshot_metrics(cand_out, ref_metrics.dpsKey)
+	local deltas_nonzero =
+		math.abs(cand_m.dps - ref_metrics.dps) > 1e-6
+		or math.abs(cand_m.ehp - ref_metrics.ehp) > 1e-6
+		or math.abs(cand_m.spiritUnreserved - ref_metrics.spiritUnreserved) > 1e-6
+		or math.abs(cand_m.manaCost - ref_metrics.manaCost) > 1e-6
+	local eff = can_support_socket_group(build, sg, gd, deltas_nonzero)
+	return true, build_eval_row(gd, cand_name, gem_inst, cand_lvl, cand_qual, eff, cand_m, ref_metrics)
+end
+
 local function gem_lists_equal(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
 	for i = 1, #a do
@@ -255,8 +386,30 @@ local function run_rank_supports(params)
 	end
 	local base_metrics = snapshot_metrics(ct.mainOutput or {}, nil)
 
+	-- Build one isolated upstream PoB2 misc calculator for fast incremental per-gem evaluation.
+	-- Falls back gracefully to full sync_and_recalc if unavailable or if a single gem errors.
+	local calc_func, calc_ref_metrics, use_full_dps, fast_opts = nil, nil, false, nil
+	local calcs_mod = ct.calcs
+	if type(calcs_mod) == "table" and type(calcs_mod.getMiscCalculator) == "function" then
+		local ok_calc, fn, calc_base = pcall(calcs_mod.getMiscCalculator, build)
+		if ok_calc and type(fn) == "function" and type(calc_base) == "table" then
+			calc_func = fn
+			calc_ref_metrics = snapshot_metrics(calc_base, base_metrics.dpsKey)
+			use_full_dps = (base_metrics.dpsKey == "FullDPS")
+			fast_opts = {
+				nodeAlloc = true,
+				requirementsItems = true,
+				requirementsGems = true,
+				skipEHP = false,
+				fullDPSOnly = false,
+			}
+		end
+	end
+
 	local results = {}
 	local ok_loop, loop_err = pcall(function()
+		local slot_idx = replace_idx ~= nil and replace_idx or (#sg.gemList + 1)
+		local orig_slot_gem = replace_idx ~= nil and sg.gemList[replace_idx] or nil
 		for _, raw_cand in ipairs(candidates) do
 			local cand = type(raw_cand) == "table" and raw_cand or {}
 			local cand_name = tostring(cand.name or "")
@@ -272,53 +425,28 @@ local function run_rank_supports(params)
 					effective = false,
 				}
 			else
-				local gem_inst = {
-					gemId = gd.id,
-					skillId = gd.grantedEffectId,
-					nameSpec = gd.name or cand_name,
-					level = cand_lvl,
-					quality = cand_qual,
-					enabled = true,
-					count = 1,
-					enableGlobal1 = true,
-					enableGlobal2 = true,
-					enableGlobal3 = true,
-				}
-				local ok_eval, eval_row_or_err = pcall(function()
-					restore_socket_group(sg, saved_gems, saved_flags)
-					if replace_idx ~= nil then
-						sg.gemList[replace_idx] = gem_inst
-					else
-						sg.gemList[#sg.gemList + 1] = gem_inst
+				local gem_inst = prepare_support_gem_instance(gd, cand_name, cand_lvl, cand_qual)
+				local ok_eval, eval_row_or_err
+				if calc_func ~= nil then
+					ok_eval, eval_row_or_err = eval_candidate_fast(
+						build, sg, slot_idx, orig_slot_gem,
+						calc_func, use_full_dps, fast_opts, calc_ref_metrics,
+						gem_inst, gd, cand_name, cand_lvl, cand_qual
+					)
+					if not ok_eval then
+						ok_eval, eval_row_or_err = eval_candidate_full(
+							build, st, ct, sg, saved_gems, saved_flags, replace_idx,
+							gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual
+						)
+						slot_idx = replace_idx ~= nil and replace_idx or (#sg.gemList + 1)
+						orig_slot_gem = replace_idx ~= nil and sg.gemList[replace_idx] or nil
 					end
-					sync_and_recalc(build, st, sg)
-					local cand_m = snapshot_metrics(ct.mainOutput or {}, base_metrics.dpsKey)
-					local eff = is_support_effective(build, sg, gem_inst)
-					local dps_d = cand_m.dps - base_metrics.dps
-					local ehp_d = cand_m.ehp - base_metrics.ehp
-					local sp_d = cand_m.spiritUnreserved - base_metrics.spiritUnreserved
-					local mana_d = cand_m.manaCost - base_metrics.manaCost
-					return {
-						name = gd.name or cand_name,
-						gemId = gd.id,
-						grantedEffectId = gd.grantedEffectId,
-						level = gem_inst.level or cand_lvl,
-						quality = gem_inst.quality or cand_qual,
-						effective = eff,
-						dps = cand_m.dps,
-						dpsDelta = dps_d,
-						dpsPct = pct_delta(dps_d, base_metrics.dps),
-						ehp = cand_m.ehp,
-						ehpDelta = ehp_d,
-						ehpPct = pct_delta(ehp_d, base_metrics.ehp),
-						spiritDelta = sp_d,
-						spiritUnreservedAfter = cand_m.spiritUnreserved,
-						manaCostAfter = cand_m.manaCost,
-						manaCostDelta = mana_d,
-					}
-				end)
-				-- Always restore original gemList immediately after each candidate.
-				restore_socket_group(sg, saved_gems, saved_flags)
+				else
+					ok_eval, eval_row_or_err = eval_candidate_full(
+						build, st, ct, sg, saved_gems, saved_flags, replace_idx,
+						gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual
+					)
+				end
 				if ok_eval and type(eval_row_or_err) == "table" then
 					results[#results + 1] = eval_row_or_err
 				else

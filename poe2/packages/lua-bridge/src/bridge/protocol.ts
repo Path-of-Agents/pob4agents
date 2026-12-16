@@ -20,6 +20,7 @@ export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "node_power",
   "eval_node_paths",
   "gem_search",
+  "rank_supports",
   "import_code",
   "trade_generate_query",
   "trade_eval_items",

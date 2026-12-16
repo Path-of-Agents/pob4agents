@@ -133,10 +133,15 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
         assert.equal(parseJsonObj(res.stdout).code, "POE2-INVALID-ARGS");
       }
 
-      // `pob2 help skills` shows the `supports` subcommand while preserving bare `skills` usage
+      // `pob2 help skills` lists `supports` and `pob2 help skills supports` matches `--max-candidates 150`
       const helpRes = await captureCli(["help", "skills"], { env });
       assert.equal(helpRes.code, 0, helpRes.stderr);
       assert.ok(helpRes.stdout.includes("supports"));
+
+      const subHelpRes = await captureCli(["help", "skills", "supports"], { env });
+      assert.equal(subHelpRes.code, 0, subHelpRes.stderr);
+      assert.ok(subHelpRes.stdout.includes("--max-candidates 150"));
+      assert.equal(subHelpRes.stdout.includes("--max-candidates 40"), false);
 
       // Bare `pob2 skills` rejects `supports`-only flags (proves bare `skills` parser is untouched)
       const bareReject = await captureCli(["skills", "--rank", "dps", "--json"], { env });
@@ -234,10 +239,12 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
       assert.equal(skillsBefore.ok, true);
       assert.equal(summaryBefore.ok, true);
 
-      // Run --rank dps --top 5 (with small --max-candidates 15 for fast test execution)
+      // Run --rank dps --top 5 with default full pool (150) AND full-scan (--max-candidates 260) on real PoB2
       const dpsRun = await captureCli(
-        ["skills", "supports", "--rank", "dps", "--top", "5", "--max-candidates", "15", "--json"],
-        { env },
+        ["skills", "supports", "--rank", "dps", "--top", "5", "--json"],
+        {
+          env,
+        },
       );
       assert.equal(dpsRun.code, 0, dpsRun.stderr || dpsRun.stdout);
       const dpsObj = parseJsonObj(dpsRun.stdout);
@@ -248,15 +255,50 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
         `Expected verified=true, drift=${JSON.stringify(dpsObj.drift)}`,
       );
       assert.ok(
+        typeof dpsObj.evaluatedCount === "number" && dpsObj.evaluatedCount >= 150,
+        `Expected default pool to evaluate >= 150 supports, got ${String(dpsObj.evaluatedCount)}`,
+      );
+      assert.ok(
         isRecord(dpsObj.baseline) &&
           typeof dpsObj.baseline.dps === "number" &&
           dpsObj.baseline.dps > 0,
       );
-      assert.ok(isUnknownArray(dpsObj.ranked) && dpsObj.ranked.length > 0);
-      assert.ok(dpsObj.ranked.length <= 5);
+      assert.ok(isUnknownArray(dpsObj.ranked) && dpsObj.ranked.length === 5);
       assert.ok(
         dpsObj.ranked.some((r) => isRecord(r) && typeof r.dpsDelta === "number" && r.dpsDelta > 0),
         "Expected at least one positive real DPS delta on Leap Slam",
+      );
+
+      // Full-pool scan (200+ eligible supports) completes cleanly with deterministic Top 5 and zero drift
+      const fullScanRun1 = await captureCli(
+        ["skills", "supports", "--rank", "dps", "--top", "5", "--max-candidates", "260", "--json"],
+        { env },
+      );
+      assert.equal(fullScanRun1.code, 0, fullScanRun1.stderr || fullScanRun1.stdout);
+      const fullScanObj1 = parseJsonObj(fullScanRun1.stdout);
+      assert.equal(fullScanObj1.ok, true);
+      assert.equal(fullScanObj1.verified, true);
+      assert.equal(fullScanObj1.truncated, false);
+      assert.ok(
+        typeof fullScanObj1.evaluatedCount === "number" && fullScanObj1.evaluatedCount >= 200,
+        `Expected full scan to evaluate >= 200 supports, got ${String(fullScanObj1.evaluatedCount)}`,
+      );
+      assert.ok(isUnknownArray(fullScanObj1.ranked) && fullScanObj1.ranked.length === 5);
+      const topNames1 = fullScanObj1.ranked.map((r) => (isRecord(r) ? r.name : ""));
+
+      const fullScanRun2 = await captureCli(
+        ["skills", "supports", "--rank", "dps", "--top", "5", "--max-candidates", "260", "--json"],
+        { env },
+      );
+      assert.equal(fullScanRun2.code, 0, fullScanRun2.stderr || fullScanRun2.stdout);
+      const fullScanObj2 = parseJsonObj(fullScanRun2.stdout);
+      assert.equal(fullScanObj2.verified, true);
+      assert.ok(isUnknownArray(fullScanObj2.ranked));
+      const topNames2 = fullScanObj2.ranked.map((r) => (isRecord(r) ? r.name : ""));
+      assert.deepEqual(
+        topNames2,
+        topNames1,
+        "Full-pool Top 5 support ranking must be deterministic",
       );
 
       // Run --rank ehp --top 5

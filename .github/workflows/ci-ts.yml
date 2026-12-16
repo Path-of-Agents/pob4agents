@@ -560,6 +560,7 @@ jobs:
               packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
               packages/analyzer/dist/test/live_nightguard_audit.test.js \
+              packages/analyzer/dist/test/ablate_live_engine.test.js \
               apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js \
               apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js \
               apps/cli/dist/test/skills_supports.test.js \

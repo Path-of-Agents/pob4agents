@@ -23,6 +23,7 @@ export interface RankBuildSupportsOptions {
   readonly rank?: RankSupportsMetric | undefined;
   readonly top?: number | undefined;
   readonly maxCandidates?: number | undefined;
+  readonly timeoutMs?: number | undefined;
   readonly gemLevel?: number | undefined;
   readonly gemQuality?: number | undefined;
   readonly realm?: Trade2Realm | undefined;

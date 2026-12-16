@@ -437,7 +437,7 @@ export function registerInspectCommands(registry: CliCommandRegistry): void {
       {
         name: "supports",
         usage:
-          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--replace <gemIdx>] [--rank dps|ehp] [--top 15] [--max-candidates 40] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
+          "[--group <n>] [--part <p>|--only-part <p>|--all-parts] [--exclude-part <p>] [--require-type <T>|--only-require <T>] [--lineage|--no-lineage] [--tier <n>] [--family <f>] [--replace <gemIdx>] [--rank dps|ehp] [--top 15] [--max-candidates 150] [--gem-level <n>] [--gem-quality <n>] [--target main|compare]",
         summary:
           "Zero-residue CoW batch ranking of compatible support gems for a build skill group.",
       },
