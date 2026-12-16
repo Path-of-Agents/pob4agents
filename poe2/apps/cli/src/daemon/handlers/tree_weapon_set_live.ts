@@ -266,6 +266,7 @@ export async function handleLiveWeaponSetMode(params: {
   readonly lockedNodeIds: ReadonlySet<number>;
   readonly unlockContext: NodeUnlockContext;
   readonly gainMap: ReadonlyMap<number, number>;
+  readonly fetchFallbackGainMap?: (() => Promise<ReadonlyMap<number, number>>) | undefined;
   readonly metric: TreeOptimizeMetric;
   readonly charLevel: number;
   readonly explicitMaxPts?: number | undefined;
@@ -273,6 +274,8 @@ export async function handleLiveWeaponSetMode(params: {
 }): Promise<Record<string, unknown>> {
   const budget = resolveBuildWeaponSetBudget(params.treeState, params.explicitMaxPts);
   const { dist } = bfsDistancesFromSources(params.graph, params.allocSet, params.lockedNodeIds);
+  const warnings: string[] = [];
+  let effectiveGainMap: ReadonlyMap<number, number> = params.gainMap;
 
   const liveById = new Map<
     number,
@@ -281,6 +284,7 @@ export async function handleLiveWeaponSetMode(params: {
   if (params.worker.getCaps().evalUnallocatedNotables === true) {
     try {
       const concreteExtra =
+        params.metric === "TotalDPS" ||
         params.metric === "Life" ||
         params.metric === "EnergyShield" ||
         params.metric === "Armour" ||
@@ -292,11 +296,16 @@ export async function handleLiveWeaponSetMode(params: {
         params.worker,
         {
           includeKeystones: false,
+          useFullDPS: params.metric === "FullDPS",
           ...(concreteExtra !== undefined ? { metric: concreteExtra } : {}),
-          ...(params.metric === "FullDPS" ? { useFullDPS: true } : {}),
         },
         60_000,
       );
+      if (batch.errorCount > 0) {
+        warnings.push(
+          `[tree-plan-degraded] eval_unallocated_notables(${params.metric}) skipped ${batch.errorCount} node(s) due to calculation errors.`,
+        );
+      }
       for (const n of batch.nodes) {
         liveById.set(n.id, {
           dpsPct: n.dpsPct,
@@ -304,8 +313,22 @@ export async function handleLiveWeaponSetMode(params: {
           ...(n.metricPct !== undefined ? { metricPct: n.metricPct } : {}),
         });
       }
-    } catch {
+    } catch (error) {
       liveById.clear();
+      const msg = error instanceof Error ? error.message : String(error);
+      warnings.push(
+        `[tree-plan-degraded] eval_unallocated_notables(${params.metric}) failed (${msg}); falling back to node_power.`,
+      );
+      if (effectiveGainMap.size === 0 && params.fetchFallbackGainMap !== undefined) {
+        try {
+          effectiveGainMap = await params.fetchFallbackGainMap();
+        } catch (fbError) {
+          const fbMsg = fbError instanceof Error ? fbError.message : String(fbError);
+          warnings.push(
+            `[tree-plan-degraded] fallback node_power(${params.metric}) also failed (${fbMsg}); weapon-set candidate discovery degraded.`,
+          );
+        }
+      }
     }
   }
 
@@ -344,7 +367,7 @@ export async function handleLiveWeaponSetMode(params: {
         metricGain = live.ehpPct * 0.6;
       }
     } else {
-      metricGain = params.gainMap.get(nd.id) ?? 0;
+      metricGain = effectiveGainMap.get(nd.id) ?? 0;
     }
     if (metricGain <= 0) {
       continue;
@@ -399,8 +422,10 @@ export async function handleLiveWeaponSetMode(params: {
   });
 
   const activeWsNum = readOptionalNumber(params.treeState.weaponSetState, "activeWeaponSet");
+  const mergedWarnings = [...warnings, ...plan.warnings];
   return {
     ...plan,
+    warnings: mergedWarnings,
     game: GAME_ID,
     mode: "weapon-set",
     metric: params.metric,

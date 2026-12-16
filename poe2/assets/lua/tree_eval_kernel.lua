@@ -506,12 +506,7 @@ local function handle_eval_unallocated_notables(params)
 	calc_base = calc_base or {}
 
 	local base_full = finite_num(calc_base.FullDPS) or 0
-	local use_full_dps
-	if params.useFullDPS ~= nil then
-		use_full_dps = params.useFullDPS == true and base_full > 0
-	else
-		use_full_dps = base_full > 0
-	end
+	local use_full_dps = params.useFullDPS == true and base_full > 0
 	local dps_key = use_full_dps and "FullDPS" or "CombinedDPS"
 	local base_dps = read_primary_dps(calc_base, use_full_dps)
 	local base_ehp = finite_num(calc_base.TotalEHP) or 0

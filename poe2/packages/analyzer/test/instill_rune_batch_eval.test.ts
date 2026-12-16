@@ -23,6 +23,7 @@ import {
 } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { parseRuneInstillCatalog } from "@pob4agents/solvers";
+import { fetchMergedNodePowerSignals } from "../src/tree/plan_signals.js";
 
 function resolveLiveEngineDir(): string {
   const envCandidates = [process.env.POB2_ENGINE_DIR, process.env.POB2_ROOT];
@@ -301,6 +302,154 @@ describe("instill rank single-pass Lua batch and rune rank armour default metric
     const weaponAuto = await evaluateRunesLive(worker, { catalog, slot: "Weapon 1" });
     assert.equal(weaponAuto.metric, "CombinedDPS");
     assert.equal(weaponAuto.metricAutoSelected, undefined);
+  });
+
+  it("passes explicit useFullDPS:false and metric:'TotalDPS', surfaces errorCount warnings, and omits maxDepth on legacy node_power fallback", async () => {
+    const receivedParams: Array<{
+      readonly method: string;
+      readonly params: Record<string, unknown>;
+    }> = [];
+    const batchTransport: BridgeTransport = {
+      start: async () => ok(undefined),
+      health: async () => ok({ ready: true, backend: "mock" }),
+      close: async () => undefined,
+      request: async (req) => {
+        const params = isRecord(req.params) ? req.params : {};
+        receivedParams.push({ method: req.method, params });
+        if (req.method === "eval_unallocated_notables") {
+          return ok({
+            id: req.id,
+            durationMs: 1,
+            result: {
+              useFullDPS: false,
+              dpsKey: "CombinedDPS",
+              metricKey: "TotalDPS",
+              baseDps: 100_000,
+              baseEhp: 20_000,
+              baseMetric: 80_000,
+              nodes: [
+                {
+                  id: 10_001,
+                  name: "Test Notable 1",
+                  kind: "notable",
+                  anointable: true,
+                  dps: 102_000,
+                  dpsDelta: 2000,
+                  dpsPct: 2.0,
+                  ehp: 20_000,
+                  ehpDelta: 0,
+                  ehpPct: 0,
+                  metric: 88_000,
+                  metricDelta: 8000,
+                  metricPct: 10.0,
+                },
+                {
+                  id: 10_002,
+                  name: "Test Notable 2",
+                  kind: "notable",
+                  anointable: true,
+                  dps: 110_000,
+                  dpsDelta: 10_000,
+                  dpsPct: 10.0,
+                  ehp: 20_000,
+                  ehpDelta: 0,
+                  ehpPct: 0,
+                  metric: 81_600,
+                  metricDelta: 1600,
+                  metricPct: 2.0,
+                },
+              ],
+              evaluatedCount: 2,
+              skippedLockedCount: 0,
+              errorCount: 3,
+              elapsedMs: 2,
+            },
+          });
+        }
+        if (req.method === "list_items") {
+          return ok({
+            id: req.id,
+            durationMs: 1,
+            result: {
+              slots: [{ name: "Amulet", selItemId: 1 }],
+              items: [
+                {
+                  id: 1,
+                  type: "Amulet",
+                  baseName: "Gold Amulet",
+                  raw: "Rarity: RARE\nSolar Locket\nGold Amulet\nImplicits: 0\n+40 to maximum Life",
+                },
+              ],
+            },
+          });
+        }
+        if (req.method === "get_tree_state") {
+          return ok({ id: req.id, durationMs: 1, result: { allocatedNodes: [1], overrides: {} } });
+        }
+        return ok({ id: req.id, durationMs: 1, result: {} });
+      },
+    };
+    const batchWorker = createTransportWorkerAdapter(batchTransport, {
+      caps: { evalUnallocatedNotables: true, nodePowerKernel: true },
+    });
+
+    const planWarnings: string[] = [];
+    const signals = await fetchMergedNodePowerSignals(batchWorker, "TotalDPS", planWarnings);
+    assert.equal(signals.get(10_001)?.power, 10.0, "TotalDPS must read metricPct, not dpsPct");
+    assert.equal(signals.get(10_002)?.power, 2.0);
+    assert.ok(planWarnings.some((w) => w.includes("skipped 3 node(s)")));
+    const planReq = receivedParams.find((r) => r.method === "eval_unallocated_notables")?.params;
+    assert.equal(planReq?.useFullDPS, false);
+    assert.equal(planReq?.metric, "TotalDPS");
+
+    const catalog = makeLargeMockInstillCatalog(2);
+    const instillRes = await evaluateInstillsLive(batchWorker, {
+      catalog,
+      metric: "TotalDPS",
+      limit: 5,
+    });
+    assert.equal(
+      instillRes.topCandidates[0]?.name,
+      "Test Notable 1",
+      "instill TotalDPS must rank by metricDelta/metricPct rather than CombinedDPS",
+    );
+    assert.ok(instillRes.warnings.some((w) => w.includes("skipped 3 candidate(s)")));
+
+    // Legacy bridge without nodePowerKernel must NOT receive maxDepth: 0 on node_power fallback.
+    const legacyCalls: Array<Record<string, unknown>> = [];
+    const legacyTransport: BridgeTransport = {
+      start: async () => ok(undefined),
+      health: async () => ok({ ready: true, backend: "mock" }),
+      close: async () => undefined,
+      request: async (req) => {
+        if (req.method === "node_power") {
+          legacyCalls.push(isRecord(req.params) ? req.params : {});
+          return ok({ id: req.id, durationMs: 1, result: { report: [] } });
+        }
+        return ok({ id: req.id, durationMs: 1, result: {} });
+      },
+    };
+    const legacyWorker = createTransportWorkerAdapter(legacyTransport, { caps: {} });
+    await fetchMergedNodePowerSignals(legacyWorker, "CombinedDPS", []);
+    assert.equal(legacyCalls.length, 1);
+    assert.equal(Object.hasOwn(legacyCalls[0] ?? {}, "maxDepth"), false);
+
+    const kernelCalls: Array<Record<string, unknown>> = [];
+    const kernelWorker = createTransportWorkerAdapter(
+      {
+        ...legacyTransport,
+        request: async (req) => {
+          if (req.method === "node_power") {
+            kernelCalls.push(isRecord(req.params) ? req.params : {});
+            return ok({ id: req.id, durationMs: 1, result: { report: [] } });
+          }
+          return ok({ id: req.id, durationMs: 1, result: {} });
+        },
+      },
+      { caps: { nodePowerKernel: true } },
+    );
+    await fetchMergedNodePowerSignals(kernelWorker, "CombinedDPS", []);
+    assert.equal(kernelCalls[0]?.maxDepth, 0);
   });
 
   const engineDir = resolveLiveEngineDir();

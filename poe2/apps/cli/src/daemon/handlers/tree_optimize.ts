@@ -138,6 +138,7 @@ async function fetchNodePowerSignals(
   worker: AnalyzerWorker,
   metric: TreeOptimizeMetric,
   allocSet: ReadonlySet<number>,
+  maxDepth = 4,
 ): Promise<{
   readonly gainMap: Map<number, number>;
   readonly pruneLossMap: Map<number, number>;
@@ -147,7 +148,8 @@ async function fetchNodePowerSignals(
   const pruneLossMap = new Map<number, number>();
   const nodeNameZhMap = new Map<number, string>();
   const npStat = resolveNodePowerStatsForMetric(metric)[0] ?? "CombinedDPS";
-  const npRes = await worker.call("node_power", { maxDepth: 4, stat: npStat }, 30_000);
+  const depthParam = worker.getCaps().nodePowerKernel === true ? { maxDepth } : {};
+  const npRes = await worker.call("node_power", { stat: npStat, ...depthParam }, 30_000);
   for (const row of readRecordList(npRes, "report")) {
     const nid = readOptionalNumber(row, "id") ?? readOptionalNumber(row, "nodeId");
     const nameZh = readNonBlankString(row, "nameZh");
@@ -194,7 +196,12 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
     ctx.mode === "rank-wheels" ||
     (ctx.mode === "weapon-set" && ctx.worker.getCaps().evalUnallocatedNotables !== true);
   const { gainMap, pruneLossMap, nodeNameZhMap } = needsLegacyNodePower
-    ? await fetchNodePowerSignals(ctx.worker, ctx.metric, ctx.allocSet)
+    ? await fetchNodePowerSignals(
+        ctx.worker,
+        ctx.metric,
+        ctx.allocSet,
+        ctx.mode === "weapon-set" ? 0 : 4,
+      )
     : {
         gainMap: new Map<number, number>(),
         pruneLossMap: new Map<number, number>(),
@@ -301,6 +308,8 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       lockedNodeIds: ctx.lockedNodeIds,
       unlockContext: ctx.unlockContext,
       gainMap,
+      fetchFallbackGainMap: async () =>
+        (await fetchNodePowerSignals(ctx.worker, ctx.metric, ctx.allocSet, 0)).gainMap,
       metric: ctx.metric,
       charLevel: ctx.charLevel,
       explicitMaxPts: readOptionalNumber(ctx.params, "maxWeaponSetPoints"),

@@ -492,6 +492,11 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
       fallbackNote !== null && !offlineHeuristic
         ? [...report.warnings, fallbackNote]
         : [...report.warnings];
+    if (ignoreCorrupted) {
+      offlineWarnings.push(
+        "--ignore-corrupted only applies in live mode (offline heuristic mode does not inspect the equipped Amulet).",
+      );
+    }
     if (gateWarn !== null && !offlineWarnings.includes(gateWarn)) {
       offlineWarnings.push(gateWarn);
     }

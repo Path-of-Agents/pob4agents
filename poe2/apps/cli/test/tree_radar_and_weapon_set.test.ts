@@ -453,8 +453,152 @@ describe("instill [hypothetical] and rune armour default CLI formatting", () => 
       assert.ok(wsMdRes.stdout.includes("| WS1 | Blade Mastery | #2 |"));
       assert.ok(wsMdRes.stdout.includes("| WS2 | Iron Wall | #3 |"));
       assert.ok(wsMdRes.stdout.includes("| WS3 | Storm Reflex | #4 |"));
+
+      // Offline instill rank with --ignore-corrupted must warn that the flag is live-only
+      const offInstillRes = await captureCli(
+        ["instill", "rank", "--offline-heuristic", "--ignore-corrupted", "--json"],
+        { env },
+      );
+      assert.equal(offInstillRes.code, 0, offInstillRes.stdout + offInstillRes.stderr);
+      const offInstillJson: unknown = JSON.parse(offInstillRes.stdout);
+      assert.ok(
+        isRecord(offInstillJson) &&
+          Array.isArray(offInstillJson.warnings) &&
+          offInstillJson.warnings.some(
+            (w) => typeof w === "string" && w.includes("--ignore-corrupted only applies in live"),
+          ),
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("emits [tree-plan-degraded] warning and falls back when eval_unallocated_notables fails in weapon-set mode, and escapes role in Markdown", async () => {
+    const escapedRoleMd = formatTreeWeaponSetMarkdown({
+      weaponSetCount: 2,
+      maxWeaponSetPoints: 24,
+      weaponSets: [
+        { set: 1, used: 4, max: 24, totalGain: 5.5, role: "Primary\\DPS|Boss" },
+        { set: 2, used: 2, max: 24, totalGain: 3.1, role: "Defense|Swap" },
+      ],
+      assignments: [],
+    });
+    assert.ok(
+      escapedRoleMd.includes("[Primary\\\\DPS\\|Boss]"),
+      "budget role must escape backslash before pipe",
+    );
+    assert.ok(escapedRoleMd.includes("[Defense\\|Swap]"));
+
+    const nodes = [
+      {
+        id: 1,
+        name: "Start",
+        kind: "start" as const,
+        isAscendancy: false,
+        isClassStart: true,
+        isAscendancyStart: false,
+        isJewelSocket: false,
+        groupId: 0,
+        stats: [],
+        neighbors: [2],
+      },
+      {
+        id: 2,
+        name: "Fallback Power",
+        kind: "notable" as const,
+        isAscendancy: false,
+        isClassStart: false,
+        isAscendancyStart: false,
+        isJewelSocket: false,
+        groupId: 1,
+        stats: ["25% increased Attack Damage"],
+        neighbors: [1],
+      },
+    ];
+    const graph = buildTreeGraph(nodes);
+    const failingWorker = createTransportWorkerAdapter(
+      {
+        start: async () => ok(undefined),
+        health: async () => ok({ ready: true, backend: "mock" }),
+        close: async () => undefined,
+        request: async () => {
+          throw new Error("simulated lua timeout");
+        },
+      },
+      { caps: { evalUnallocatedNotables: true } },
+    );
+    const stamp = buildVersionStamp({ pob2Version: "0.26.0", treeVersion: "1_0" });
+    const treeState: AllocatedTreeResult = {
+      ok: true,
+      game: "poe2",
+      classId: 2,
+      className: "Ranger",
+      ascendClassName: "Deadeye",
+      allocatedCount: 1,
+      allocatedNodes: [1],
+      ascendancyNotables: [],
+      keystones: [],
+      points: {
+        weaponSets: [
+          { used: 0, max: 24 },
+          { used: 0, max: 24 },
+        ],
+      },
+      weaponSetState: { activeWeaponSet: 1, weaponSetCount: 2 },
+      overrides: {},
+      activeSpecId: 1,
+      specs: [],
+      pob2Version: stamp.pob2Version,
+      gamePatch: stamp.gamePatch,
+      versionStamp: stamp,
+    };
+
+    const recovered = await handleLiveWeaponSetMode({
+      worker: failingWorker,
+      treeState,
+      graph,
+      graphNodes: nodes,
+      allocatedIds: [1],
+      allocSet: new Set([1]),
+      lockedNodeIds: new Set(),
+      unlockContext: { ascendancyName: "Deadeye", allocatedNodeIds: new Set([1]) },
+      gainMap: new Map(),
+      fetchFallbackGainMap: async () => new Map([[2, 7.5]]),
+      metric: "CombinedDPS",
+      charLevel: 90,
+      topologySource: "bridge_runtime",
+    });
+    assert.ok(
+      Array.isArray(recovered.warnings) &&
+        recovered.warnings.some((w) => typeof w === "string" && w.includes("[tree-plan-degraded]")),
+      "must record [tree-plan-degraded] warning on batch failure",
+    );
+    assert.ok(
+      Array.isArray(recovered.assignments) && recovered.assignments.length === 1,
+      "must populate candidates via fallback gain map instead of returning empty",
+    );
+
+    const bothFailed = await handleLiveWeaponSetMode({
+      worker: failingWorker,
+      treeState,
+      graph,
+      graphNodes: nodes,
+      allocatedIds: [1],
+      allocSet: new Set([1]),
+      lockedNodeIds: new Set(),
+      unlockContext: { ascendancyName: "Deadeye", allocatedNodeIds: new Set([1]) },
+      gainMap: new Map(),
+      fetchFallbackGainMap: async () => {
+        throw new Error("fallback node_power failed");
+      },
+      metric: "CombinedDPS",
+      charLevel: 90,
+      topologySource: "bridge_runtime",
+    });
+    assert.ok(
+      Array.isArray(bothFailed.warnings) &&
+        bothFailed.warnings.some((w) => typeof w === "string" && w.includes("fallback node_power")),
+      "must retain explicit warning when fallback also fails",
+    );
   });
 });

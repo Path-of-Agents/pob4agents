@@ -287,4 +287,124 @@ describe("eval_unallocated_notables schema and live PoB2 engine contract", () =>
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("keeps CombinedDPS and TotalDPS distinct from FullDPS on a FullDPS > 0 build unless useFullDPS is true", {
+    skip: engineDir.length === 0 ? "PoB2 engine not installed in environment" : false,
+  }, async () => {
+    const FULL_DPS_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" className="Ranger" ascendClassName="Deadeye" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="0_5" classId="2" ascendClassId="1" nodes="50459,13828,1140,56651,38143"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1" includeInFullDPS="true">
+        <Gem nameSpec="Lightning Arrow" level="20" quality="20" enabled="true"/>
+      </Skill>
+      <Skill enabled="true" slot="Weapon 1" mainActiveSkill="1" includeInFullDPS="true">
+        <Gem nameSpec="Lightning Rod" level="20" quality="20" enabled="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: RARE
+Tempest Bow
+Gemini Bow
+Quality: 20
+Implicits: 0
+Adds 30 to 60 Physical Damage
+Adds 20 to 50 Fire Damage
+</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default"/>
+  </Config>
+</PathOfBuilding2>`;
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-eval-notables-fulldps-"));
+    const client = new BridgeClient({
+      slotName: "main",
+      engineDir,
+      runtimeDir,
+      startupTimeoutMs: 45_000,
+      defaultTimeoutMs: 60_000,
+    });
+    try {
+      await client.start();
+      await client.call("import_code", {
+        code: xmlToShareCode(FULL_DPS_XML),
+        mode: "replace",
+      });
+
+      const statsRes = await client.call("get_stats", {});
+      const stats = isRecord(statsRes.stats) ? statsRes.stats : {};
+      const fullDps = typeof stats.FullDPS === "number" ? stats.FullDPS : 0;
+      const combinedDps = typeof stats.CombinedDPS === "number" ? stats.CombinedDPS : 0;
+      const totalDps = typeof stats.TotalDPS === "number" ? stats.TotalDPS : 0;
+      assert.ok(fullDps > 0, `expected FullDPS > 0, got ${fullDps}`);
+      assert.ok(combinedDps > 0, `expected CombinedDPS > 0, got ${combinedDps}`);
+      assert.ok(totalDps > 0, `expected TotalDPS > 0, got ${totalDps}`);
+      assert.ok(
+        Math.abs(fullDps - combinedDps) > 1,
+        `expected FullDPS (${fullDps}) != CombinedDPS (${combinedDps}) with two FullDPS groups`,
+      );
+
+      // Default (omitted useFullDPS) must stay on CombinedDPS and never auto-switch to FullDPS.
+      const defaultBatch = await callEvalUnallocatedNotables(
+        client,
+        { includeKeystones: false },
+        90_000,
+      );
+      assert.equal(defaultBatch.useFullDPS, false);
+      assert.equal(defaultBatch.dpsKey, "CombinedDPS");
+      assert.ok(
+        Math.abs(defaultBatch.baseDps - combinedDps) <= Math.max(1, combinedDps * 1e-4),
+        `expected default baseDps=${defaultBatch.baseDps} to match CombinedDPS=${combinedDps} (not FullDPS=${fullDps})`,
+      );
+      const sampleIds = defaultBatch.nodes.slice(0, 5).map((n) => n.id);
+      assert.ok(sampleIds.length > 0);
+
+      // Explicit metric="TotalDPS" with useFullDPS: false must expose TotalDPS via baseMetric/metric.
+      const totalDpsBatch = await callEvalUnallocatedNotables(
+        client,
+        { nodeIds: sampleIds, includeKeystones: false, useFullDPS: false, metric: "TotalDPS" },
+        90_000,
+      );
+      assert.equal(totalDpsBatch.useFullDPS, false);
+      assert.equal(totalDpsBatch.dpsKey, "CombinedDPS");
+      assert.equal(totalDpsBatch.metricKey, "TotalDPS");
+      assert.ok(
+        Math.abs((totalDpsBatch.baseMetric ?? 0) - totalDps) <= Math.max(1, totalDps * 1e-4),
+        `expected baseMetric=${totalDpsBatch.baseMetric} to match TotalDPS=${totalDps}`,
+      );
+      assert.ok(
+        totalDpsBatch.nodes.every(
+          (n) =>
+            typeof n.metric === "number" &&
+            typeof n.metricDelta === "number" &&
+            typeof n.metricPct === "number",
+        ),
+      );
+
+      // Explicit useFullDPS: true must opt into FullDPS.
+      const fullDpsBatch = await callEvalUnallocatedNotables(
+        client,
+        { nodeIds: sampleIds, includeKeystones: false, useFullDPS: true },
+        90_000,
+      );
+      assert.equal(fullDpsBatch.useFullDPS, true);
+      assert.equal(fullDpsBatch.dpsKey, "FullDPS");
+      assert.ok(
+        Math.abs(fullDpsBatch.baseDps - fullDps) <= Math.max(1, fullDps * 1e-4),
+        `expected useFullDPS=true baseDps=${fullDpsBatch.baseDps} to match FullDPS=${fullDps}`,
+      );
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -169,7 +169,7 @@ export function formatTreeWeaponSetMarkdown(
       const used = Math.trunc(readNumberOr(ws, "used", 0));
       const cap = Math.trunc(readNumberOr(ws, "max", maxPts));
       const gain = readOptionalNumber(ws, "totalGain");
-      const role = readStringOr(ws, "role").trim();
+      const role = escapeMarkdownCell(readStringOr(ws, "role"));
       const gainStr = gain !== undefined ? `, gain=${fmtSigned(gain)}` : "";
       const roleStr = role.length > 0 ? ` [${role}]` : "";
       budgetParts.push(`WS${idx} ${used}/${cap}${gainStr}${roleStr}`);

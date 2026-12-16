@@ -31,6 +31,7 @@ import {
 const ALLOCATES_LINE_RE = /^(?:\{[^}]+\})*allocates\s+(.+)$/i;
 const IMPLICITS_RE = /^Implicits:\s*(\d+)\s*$/i;
 const CONCRETE_INSTILL_METRICS: ReadonlyMap<string, string> = new Map([
+  ["totaldps", "TotalDPS"],
   ["life", "Life"],
   ["energyshield", "EnergyShield"],
   ["armour", "Armour"],
@@ -179,6 +180,7 @@ async function evalInstillsViaLuaNotableBatch(params: {
   readonly metric: string;
   readonly existingAnoint: string | null;
   readonly unanointedRaw: string;
+  readonly warnings: string[];
 }): Promise<RankedCandidate[]> {
   if (params.evalPool.length === 0) {
     return [];
@@ -190,14 +192,19 @@ async function evalInstillsViaLuaNotableBatch(params: {
     {
       nodeIds: params.evalPool.map((p) => p.instill.nodeId),
       includeKeystones: false,
+      useFullDPS: metricLow === "fulldps",
       ...(extraMetricKey !== undefined ? { metric: extraMetricKey } : {}),
-      ...(metricLow === "fulldps" ? { useFullDPS: true } : {}),
       ...(params.existingAnoint !== null
         ? { replaceSlotName: "Amulet", replaceItemRaw: params.unanointedRaw }
         : {}),
     },
     90_000,
   );
+  if (res.errorCount > 0) {
+    params.warnings.push(
+      `[live-eval-degraded] eval_unallocated_notables(${params.metric}) skipped ${res.errorCount} candidate(s) due to calculation errors.`,
+    );
+  }
 
   const byNodeId = new Map(res.nodes.map((n) => [n.id, n]));
   const unDps = res.replacedBaseDps ?? res.baseDps;
@@ -495,6 +502,7 @@ export async function evaluateInstillsLive(
         metric,
         existingAnoint,
         unanointedRaw: effectiveUnanointedRaw,
+        warnings,
       });
       usedFullLuaBatch = true;
     } else {

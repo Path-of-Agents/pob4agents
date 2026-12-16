@@ -14,6 +14,7 @@ export interface NodePowerSignal {
 }
 
 const CONCRETE_EXTRA_METRICS: ReadonlySet<string> = new Set([
+  "TotalDPS",
   "Life",
   "EnergyShield",
   "Armour",
@@ -112,17 +113,23 @@ export async function fetchMergedNodePowerSignals(
   metric: TreeOptimizeMetric,
   warnings: string[],
 ): Promise<Map<number, NodePowerSignal>> {
-  if (worker.getCaps().evalUnallocatedNotables === true) {
+  const caps = worker.getCaps();
+  if (caps.evalUnallocatedNotables === true) {
     try {
       const res = await callEvalUnallocatedNotables(
         worker,
         {
           includeKeystones: true,
+          useFullDPS: metric === "FullDPS",
           ...(CONCRETE_EXTRA_METRICS.has(metric) ? { metric } : {}),
-          ...(metric === "FullDPS" ? { useFullDPS: true } : {}),
         },
         60_000,
       );
+      if (res.errorCount > 0) {
+        warnings.push(
+          `[tree-plan-degraded] eval_unallocated_notables(${metric}) skipped ${res.errorCount} node(s) due to calculation errors.`,
+        );
+      }
       return notableBatchToPowerMap(res.nodes, metric, res.baseDps, res.baseEhp, res.baseMetric);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -132,11 +139,12 @@ export async function fetchMergedNodePowerSignals(
     }
   }
 
+  const depthParam = caps.nodePowerKernel === true ? { maxDepth: 0 } : {};
   const stats = resolveNodePowerStatsForMetric(metric);
   if (stats.length === 1) {
     const stat = stats[0] ?? "CombinedDPS";
     try {
-      const npRaw = await worker.call("node_power", { stat, maxDepth: 0 }, 45_000);
+      const npRaw = await worker.call("node_power", { stat, ...depthParam }, 45_000);
       return parseNodePowerMap(npRaw);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -150,7 +158,7 @@ export async function fetchMergedNodePowerSignals(
   const maps: Map<number, NodePowerSignal>[] = [];
   for (const stat of stats) {
     try {
-      const npRaw = await worker.call("node_power", { stat, maxDepth: 0 }, 45_000);
+      const npRaw = await worker.call("node_power", { stat, ...depthParam }, 45_000);
       maps.push(parseNodePowerMap(npRaw));
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
