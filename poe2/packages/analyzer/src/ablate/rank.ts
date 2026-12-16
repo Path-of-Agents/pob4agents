@@ -6,6 +6,7 @@
  * build loses without it. Ranking, pair interaction and the completeness flags
  * are pure so the arithmetic can be tested without an engine.
  */
+import { isRecord, ownValue } from "@pob4agents/core";
 import type { AblateCandidate, AblateKind, AblateMetric } from "./candidates.js";
 
 /** One measured candidate. `null` means the engine reported no such stat. */
@@ -55,42 +56,135 @@ export const DPS_METRIC_KEYS: readonly string[] = [
   "MinionCombinedDPS",
   "TotalDPS",
   "TotalDotDPS",
+  "AverageDamage",
 ];
 
 export const EHP_METRIC_KEYS: readonly string[] = ["TotalEHP"];
 
-/** Pick the first present DPS stat from a what-if delta table. */
-export function readDpsDelta(delta: Readonly<Record<string, unknown>>): number | null {
-  for (const key of DPS_METRIC_KEYS) {
-    const entry = delta[key];
-    if (typeof entry === "number" && Number.isFinite(entry)) {
-      return entry;
-    }
-  }
-  return null;
+export interface BaselineMetricSelection {
+  readonly key: string | null;
+  readonly value: number | null;
 }
 
-export function readEhpDelta(delta: Readonly<Record<string, unknown>>): number | null {
-  for (const key of EHP_METRIC_KEYS) {
-    const entry = delta[key];
-    if (typeof entry === "number" && Number.isFinite(entry)) {
-      return entry;
+/**
+ * Pick the highest-priority positive finite stat from a raw engine stat map.
+ * Falls back to the first finite (e.g. `0`) stat only when every candidate key
+ * is non-positive, preventing an inactive `FullDPS = 0` from hiding `CombinedDPS`.
+ */
+export function selectBaselineMetric(
+  stats: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): BaselineMetricSelection {
+  let firstFinite: BaselineMetricSelection | null = null;
+  for (const key of keys) {
+    const value = ownValue(stats, key);
+    if (typeof value === "number" && Number.isFinite(value)) {
+      if (value > 0) {
+        return { key, value };
+      }
+      if (firstFinite === null) {
+        firstFinite = { key, value };
+      }
     }
   }
-  return null;
+  return firstFinite ?? { key: null, value: null };
+}
+
+export function selectBaselineDps(
+  stats: Readonly<Record<string, unknown>>,
+): BaselineMetricSelection {
+  return selectBaselineMetric(stats, DPS_METRIC_KEYS);
+}
+
+export function selectBaselineEhp(
+  stats: Readonly<Record<string, unknown>>,
+): BaselineMetricSelection {
+  return selectBaselineMetric(stats, EHP_METRIC_KEYS);
+}
+
+function extractDeltaEntry(
+  entry: unknown,
+): { readonly delta: number; readonly active: boolean } | null {
+  if (typeof entry === "number" && Number.isFinite(entry)) {
+    return { delta: entry, active: entry !== 0 };
+  }
+  if (!isRecord(entry)) {
+    return null;
+  }
+  const delta = ownValue(entry, "delta");
+  if (typeof delta !== "number" || !Number.isFinite(delta)) {
+    return null;
+  }
+  const before = ownValue(entry, "before");
+  const after = ownValue(entry, "after");
+  const hasPositiveScale =
+    (typeof before === "number" && Number.isFinite(before) && before > 0) ||
+    (typeof after === "number" && Number.isFinite(after) && after > 0);
+  return { delta, active: hasPositiveScale || delta !== 0 };
+}
+
+function readMetricDelta(
+  delta: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+  preferredKey?: string | null,
+): number | null {
+  if (preferredKey !== undefined) {
+    if (preferredKey === null) {
+      return null;
+    }
+    const entry = extractDeltaEntry(ownValue(delta, preferredKey));
+    return entry === null ? null : entry.delta;
+  }
+  let fallback: number | null = null;
+  for (const key of keys) {
+    const entry = extractDeltaEntry(ownValue(delta, key));
+    if (entry === null) {
+      continue;
+    }
+    if (entry.active) {
+      return entry.delta;
+    }
+    if (fallback === null) {
+      fallback = entry.delta;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Extract a DPS delta from either a `what-if` `{ before, after, delta, deltaPct }`
+ * table or a numeric delta map (e.g. `eval_node_paths`). When `preferredKey` is
+ * pinned from baseline selection, only that exact key is consulted.
+ */
+export function readDpsDelta(
+  delta: Readonly<Record<string, unknown>>,
+  preferredKey?: string | null,
+): number | null {
+  return readMetricDelta(delta, DPS_METRIC_KEYS, preferredKey);
+}
+
+export function readEhpDelta(
+  delta: Readonly<Record<string, unknown>>,
+  preferredKey?: string | null,
+): number | null {
+  return readMetricDelta(delta, EHP_METRIC_KEYS, preferredKey);
 }
 
 function metricLoss(measurement: AblateMeasurement, metric: AblateMetric): number | null {
   const delta = metric === "dps" ? measurement.dpsDelta : measurement.ehpDelta;
   // A negative delta means the build lost that much, so the loss is its negation.
-  return delta === null ? null : -delta;
+  if (delta === null) {
+    return null;
+  }
+  return delta === 0 ? 0 : -delta;
 }
 
 function pct(loss: number | null, before: number | null): number | null {
   if (loss === null || before === null || before === 0) {
     return null;
   }
-  return (loss / Math.abs(before)) * 100;
+  const value = (loss / Math.abs(before)) * 100;
+  return value === 0 ? 0 : value;
 }
 
 export interface RankOptions {

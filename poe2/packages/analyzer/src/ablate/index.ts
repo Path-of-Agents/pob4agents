@@ -3,14 +3,15 @@
  * `pob2 ablate` orchestration: rank what the build would lose without each
  * contribution.
  *
- * Every measurement goes through `runWhatIf`, so the build is restored by the
- * same CoW transaction that proves `what-if` leaves no drift. A run that skips
- * more than half its candidates fails loudly instead of returning a ranking it
- * cannot stand behind.
+ * Passive-node ablation uses the zero-residue `eval_node_paths` batch kernel
+ * (`mode: "remove"`) when available; gems, items, config switches, and fallback
+ * node runs execute through CoW `runWhatIf` with early-stop protection. A run
+ * that skips more than half its candidates fails loudly instead of returning a
+ * ranking it cannot stand behind.
  */
-import { AppError, type BridgeTransport, GAME_ID, isRecord } from "@pob4agents/core";
+import { AppError, type BridgeTransport, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
+import { discoverRuntimeTreeTopology } from "../jewel/topology.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
-import { runWhatIf } from "../what_if/what_if.js";
 import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
@@ -26,20 +27,30 @@ import {
   collectCandidates,
 } from "./candidates.js";
 import {
+  ABLATE_EARLY_STOP_STREAK,
+  canUseEvalNodePaths,
+  evaluateCowCandidates,
+  evaluateNodeCandidatesBatch,
+  evaluatePairInteractions,
+  readBaselineContext,
+} from "./eval.js";
+import {
   type AblateMeasurement,
   type AblatePair,
   type AblateRow,
   coverageOf,
   honestyFlags,
-  pairCombinations,
   pairInteractions,
   rankMeasurements,
-  readDpsDelta,
-  readEhpDelta,
 } from "./rank.js";
 
 /** Above this share of unmeasurable candidates the run is not a ranking. */
 export const ABLATE_SKIP_RATIO_LIMIT = 0.5;
+
+/** Default node cap when `eval_node_paths` is unavailable and serial CoW is used. */
+export const DEFAULT_COW_NODE_MAX_SINGLES = 40;
+
+export { ABLATE_EARLY_STOP_STREAK };
 
 export interface AblateOptions {
   readonly kind?: AblateKind | "all" | undefined;
@@ -66,7 +77,11 @@ export interface AblateReport extends VersionStampMeta {
   readonly complete: boolean;
   readonly qualityComplete: boolean;
   readonly coverage: ReturnType<typeof coverageOf>;
-  readonly baseline: { readonly dps: number | null; readonly ehp: number | null };
+  readonly baseline: {
+    readonly dps: number | null;
+    readonly ehp: number | null;
+    readonly dpsKey?: string | undefined;
+  };
   readonly ranked: readonly AblateRow[];
   readonly rankedByKind: Readonly<Record<string, readonly AblateRow[]>>;
   readonly pairs: readonly AblatePair[];
@@ -79,23 +94,42 @@ export interface AblateReport extends VersionStampMeta {
   readonly limitations: readonly string[];
 }
 
-function readStatsNumbers(stats: Readonly<Record<string, unknown>>): {
-  dps: number | null;
-  ehp: number | null;
-} {
-  return { dps: readDpsDelta(stats), ehp: readEhpDelta(stats) };
+interface ResolvedAblateOptions {
+  readonly kind: AblateKind | "all";
+  readonly metric: AblateMetric;
+  readonly top: number;
+  readonly pairs: number;
+  readonly maxSingles: number;
+  readonly pairPool: number;
+  readonly dryRun: boolean;
 }
 
-async function readState(worker: AnalyzerWorker, kind: AblateKind | "all"): Promise<AblateState> {
+async function readState(
+  worker: AnalyzerWorker,
+  kind: AblateKind | "all",
+  treeVersion: string | undefined,
+): Promise<AblateState> {
   const wanted = (target: AblateKind): boolean => kind === "all" || kind === target;
   const state: {
     treeState?: unknown;
+    nodeMeta?: AblateState["nodeMeta"];
     skills?: unknown;
     items?: unknown;
     config?: unknown;
   } = {};
   if (wanted("node")) {
     state.treeState = await worker.call("get_tree_state", {});
+    try {
+      const topology = await discoverRuntimeTreeTopology(worker, {
+        engineDir: worker.engineDir,
+        treeVersion,
+      });
+      if (topology.nodes.size > 0) {
+        state.nodeMeta = topology.nodes;
+      }
+    } catch {
+      // Fall back to raw node IDs when topology files/RPC are unavailable.
+    }
   }
   if (wanted("gem")) {
     state.skills = await worker.call("list_skills", {});
@@ -109,29 +143,26 @@ async function readState(worker: AnalyzerWorker, kind: AblateKind | "all"): Prom
   return state;
 }
 
-function measureFromDelta(
-  delta: Readonly<Record<string, unknown>>,
-  verified: boolean,
-): AblateMeasurement {
-  return {
-    dpsDelta: readDpsDelta(delta),
-    ehpDelta: readEhpDelta(delta),
-    verified,
-  };
-}
-
-function readDeltaMap(value: unknown): Readonly<Record<string, unknown>> {
-  return isRecord(value) ? value : {};
-}
-
-interface ResolvedAblateOptions {
-  readonly kind: AblateKind | "all";
-  readonly metric: AblateMetric;
-  readonly top: number;
-  readonly pairs: number;
-  readonly maxSingles: number;
-  readonly pairPool: number;
-  readonly dryRun: boolean;
+function applyDefaultCowNodeCap(
+  candidates: readonly AblateCandidate[],
+  cap: number,
+): { readonly kept: readonly AblateCandidate[]; readonly truncated: boolean } {
+  let nodeCount = 0;
+  let truncated = false;
+  const kept: AblateCandidate[] = [];
+  for (const candidate of candidates) {
+    if (candidate.kind === "node") {
+      if (nodeCount < cap) {
+        kept.push(candidate);
+        nodeCount += 1;
+      } else {
+        truncated = true;
+      }
+    } else {
+      kept.push(candidate);
+    }
+  }
+  return { kept, truncated };
 }
 
 function optionsWithDefaults(options: AblateOptions): ResolvedAblateOptions {
@@ -146,6 +177,68 @@ function optionsWithDefaults(options: AblateOptions): ResolvedAblateOptions {
   };
 }
 
+function buildDryRunReport(
+  worker: AnalyzerWorker,
+  info: Readonly<Record<string, unknown>>,
+  resolved: ResolvedAblateOptions,
+  allCandidates: readonly AblateCandidate[],
+  candidates: readonly AblateCandidate[],
+): AblateReport {
+  return attachVersionStamp(
+    {
+      ok: true as const,
+      game: GAME_ID,
+      mode: "ablate" as const,
+      kind: resolved.kind,
+      metric: resolved.metric,
+      dryRun: true,
+      candidateCount: allCandidates.length,
+      evaluated: 0,
+      skipped: 0,
+      skippedCandidates: [],
+      skippedPairs: 0,
+      complete: false,
+      qualityComplete: false,
+      coverage: { evaluated: 0, total: allCandidates.length, skipped: 0, byKind: {} },
+      baseline: { dps: null, ehp: null },
+      ranked: [],
+      rankedByKind: {},
+      pairs: [],
+      limits: {
+        top: resolved.top,
+        pairs: resolved.pairs,
+        maxSingles: resolved.maxSingles > 0 ? resolved.maxSingles : null,
+        pairPool: resolved.pairPool,
+      },
+      limitations: ["Dry run: candidates are listed, nothing was measured."],
+      candidates: candidates.map((candidate) => ({
+        id: candidate.id,
+        kind: candidate.kind,
+        label: candidate.label,
+        ...(candidate.detail === undefined ? {} : { detail: candidate.detail }),
+      })),
+    },
+    workerStampOptions(worker, info),
+  );
+}
+
+function countMetricSuccesses(
+  measurements: ReadonlyMap<string, AblateMeasurement>,
+  metric: AblateMetric,
+): number {
+  let count = 0;
+  for (const m of measurements.values()) {
+    if (m.skippedReason !== undefined) {
+      continue;
+    }
+    const delta = metric === "dps" ? m.dpsDelta : m.ehpDelta;
+    if (delta !== null) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export async function runAblate(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   options: AblateOptions = {},
@@ -153,99 +246,68 @@ export async function runAblate(
   const worker = ensureAnalyzerWorker(workerOrTransport);
   const resolved = optionsWithDefaults(options);
 
-  const state = await readState(worker, resolved.kind);
-  const allCandidates = collectCandidates(resolved.kind, state);
-  const candidates = capCandidates(allCandidates, resolved.maxSingles);
   const info = await fetchBuildInfoOrEmpty(worker);
+  const treeVersion = readStringOr(info, "treeVersion").trim() || undefined;
+  const state = await readState(worker, resolved.kind, treeVersion);
+  const allCandidates = collectCandidates(resolved.kind, state);
+  let candidates = capCandidates(allCandidates, resolved.maxSingles);
 
   if (resolved.dryRun) {
-    return attachVersionStamp(
-      {
-        ok: true as const,
-        game: GAME_ID,
-        mode: "ablate" as const,
-        kind: resolved.kind,
-        metric: resolved.metric,
-        dryRun: true,
-        candidateCount: allCandidates.length,
-        evaluated: 0,
-        skipped: 0,
-        skippedCandidates: [],
-        skippedPairs: 0,
-        complete: false,
-        qualityComplete: false,
-        coverage: { evaluated: 0, total: allCandidates.length, skipped: 0, byKind: {} },
-        baseline: { dps: null, ehp: null },
-        ranked: [],
-        rankedByKind: {},
-        pairs: [],
-        limits: {
-          top: resolved.top,
-          pairs: resolved.pairs,
-          maxSingles: resolved.maxSingles > 0 ? resolved.maxSingles : null,
-          pairPool: resolved.pairPool,
-        },
-        limitations: ["Dry run: candidates are listed, nothing was measured."],
-        candidates: candidates.map((candidate) => ({
-          id: candidate.id,
-          kind: candidate.kind,
-          label: candidate.label,
-          ...(candidate.detail === undefined ? {} : { detail: candidate.detail }),
-        })),
-      },
-      workerStampOptions(worker, info),
-    );
+    return buildDryRunReport(worker, info, resolved, allCandidates, candidates);
   }
 
   const baselineStats = await worker.call("get_stats", {});
   const baselineRaw = isRecord(baselineStats.stats) ? baselineStats.stats : {};
-  const baseline = readStatsNumbers(baselineRaw);
+  const baseline = readBaselineContext(baselineRaw);
 
   const measurements = new Map<string, AblateMeasurement>();
-  for (const candidate of candidates) {
-    try {
-      const res = await runWhatIf(worker, candidate.spec, { apply: false });
-      measurements.set(
-        candidate.id,
-        measureFromDelta(readDeltaMap(res.delta), res.verified === true),
-      );
-    } catch (err) {
-      measurements.set(candidate.id, {
-        dpsDelta: null,
-        ehpDelta: null,
-        verified: false,
-        skippedReason: err instanceof Error ? err.message : String(err),
-      });
-      // A rollback that failed can leave the build changed; every later row
-      // would then be measured against the wrong baseline. Fail closed instead.
-      const failureStats = await worker.call("get_stats", {});
-      const drifted = readStatsNumbers(isRecord(failureStats.stats) ? failureStats.stats : {});
-      if (drifted.dps !== baseline.dps || drifted.ehp !== baseline.ehp) {
-        throw new AppError(
-          "POE2-ABLATE-INCOMPLETE",
-          "BridgeError",
-          `The build no longer matches the baseline after measuring '${candidate.id}'; the ranking would be unreliable.`,
-          {
-            exitCode: 5,
-            details: { candidate: candidate.id, baseline, after: drifted },
-          },
-        );
-      }
-    }
+  const nodeSlice = candidates.filter((candidate) => candidate.kind === "node");
+  let usedBatchNodes = false;
+  let appliedDefaultCowNodeCap = false;
+
+  if (nodeSlice.length > 0 && canUseEvalNodePaths(worker, resolved.metric, baseline)) {
+    usedBatchNodes = await evaluateNodeCandidatesBatch(worker, nodeSlice, baseline, measurements);
   }
+
+  let cowCandidates: readonly AblateCandidate[];
+  if (usedBatchNodes) {
+    cowCandidates = candidates.filter((candidate) => candidate.kind !== "node");
+  } else {
+    if (resolved.maxSingles === 0 && nodeSlice.length > DEFAULT_COW_NODE_MAX_SINGLES) {
+      const capped = applyDefaultCowNodeCap(candidates, DEFAULT_COW_NODE_MAX_SINGLES);
+      candidates = capped.kept;
+      appliedDefaultCowNodeCap = capped.truncated;
+    }
+    cowCandidates = candidates;
+  }
+
+  const priorSuccessCount = usedBatchNodes
+    ? countMetricSuccesses(measurements, resolved.metric)
+    : 0;
+  await evaluateCowCandidates(
+    worker,
+    cowCandidates,
+    resolved.metric,
+    baseline,
+    measurements,
+    priorSuccessCount,
+  );
 
   // Ranking uses the attempted set; completeness must answer for *every*
   // candidate, including the ones a cap left unmeasured.
   const { rows, skipped } = rankMeasurements(candidates, measurements, {
     metric: resolved.metric,
-    beforeDps: baseline.dps,
-    beforeEhp: baseline.ehp,
+    beforeDps: baseline.dps.value,
+    beforeEhp: baseline.ehp.value,
   });
+  const capReason = appliedDefaultCowNodeCap
+    ? `not measured: excluded by default serial CoW node cap (${DEFAULT_COW_NODE_MAX_SINGLES}); pass --max-singles to override`
+    : "not measured: excluded by --max-singles";
   const capSkipped = allCandidates
     .filter((candidate) => !measurements.has(candidate.id))
     .map((candidate) => ({
       id: candidate.id,
-      reason: "not measured: excluded by --max-singles",
+      reason: capReason,
     }));
   const allSkipped = [...skipped, ...capSkipped];
   const flags = honestyFlags(candidates, measurements, skipped, 0);
@@ -270,25 +332,14 @@ export async function runAblate(
   const poolCandidates = pairPool
     .map((row) => candidates.find((candidate) => candidate.id === row.id))
     .filter((candidate): candidate is AblateCandidate => candidate !== undefined);
-  const pairMeasurements = new Map<string, number>();
-  let skippedPairs = 0;
-  if (resolved.pairs > 0) {
-    for (const [a, b] of pairCombinations(poolCandidates, resolved.pairs)) {
-      try {
-        const res = await runWhatIf(worker, { ops: [a.spec, b.spec] }, { apply: false });
-        const measurement = measureFromDelta(readDeltaMap(res.delta), res.verified === true);
-        const delta = resolved.metric === "dps" ? measurement.dpsDelta : measurement.ehpDelta;
-        if (delta === null) {
-          skippedPairs += 1;
-        } else {
-          // Stored as a positive loss, the convention rank.ts uses.
-          pairMeasurements.set(`${a.id}+${b.id}`, -delta);
-        }
-      } catch {
-        skippedPairs += 1;
-      }
-    }
-  }
+  const { pairMeasurements, skippedPairs } = await evaluatePairInteractions(
+    worker,
+    poolCandidates,
+    resolved.pairs,
+    resolved.metric,
+    baseline,
+    usedBatchNodes,
+  );
   const pairs = pairInteractions(
     poolCandidates,
     measurements,
@@ -297,13 +348,29 @@ export async function runAblate(
     resolved.pairs,
   );
 
-  const rankedByKind: Record<string, readonly AblateRow[]> = {};
+  const rankedByKindMap = new Map<string, AblateRow[]>();
   for (const row of rows) {
-    const bucket = rankedByKind[row.kind] ?? [];
-    rankedByKind[row.kind] = [...bucket, row];
+    const bucket = rankedByKindMap.get(row.kind) ?? [];
+    bucket.push(row);
+    rankedByKindMap.set(row.kind, bucket);
   }
+  const rankedByKind: Readonly<Record<string, readonly AblateRow[]>> =
+    Object.fromEntries(rankedByKindMap);
   const coverage = coverageOf(allCandidates, measurements, allSkipped);
   const finalFlags = honestyFlags(allCandidates, measurements, allSkipped, skippedPairs);
+
+  const limitations: string[] = [
+    usedBatchNodes
+      ? "Passive node removals used eval_node_paths batch mode (isolated self contribution without dropping downstream path nodes)."
+      : "A node removal is a path contribution: the engine also drops nodes that become unreachable.",
+    "A gem result measures disabling the gem inside its group, not deleting the group.",
+    "complete=false means some candidates could not be measured; qualityComplete=false also counts skipped pairs.",
+  ];
+  if (appliedDefaultCowNodeCap) {
+    limitations.push(
+      `Serial CoW fallback capped node evaluation to the top ${DEFAULT_COW_NODE_MAX_SINGLES} prioritized passive nodes (evaluated ${measurements.size} of ${allCandidates.length}); pass --max-singles to override.`,
+    );
+  }
 
   return attachVersionStamp(
     {
@@ -321,21 +388,26 @@ export async function runAblate(
       complete: finalFlags.complete,
       qualityComplete: finalFlags.qualityComplete,
       coverage,
-      baseline,
+      baseline: {
+        dps: baseline.dps.value,
+        ehp: baseline.ehp.value,
+        ...(baseline.dps.key !== null ? { dpsKey: baseline.dps.key } : {}),
+      },
       ranked: rows.slice(0, resolved.top),
       rankedByKind,
       pairs,
       limits: {
         top: resolved.top,
         pairs: resolved.pairs,
-        maxSingles: resolved.maxSingles > 0 ? resolved.maxSingles : null,
+        maxSingles:
+          resolved.maxSingles > 0
+            ? resolved.maxSingles
+            : appliedDefaultCowNodeCap
+              ? DEFAULT_COW_NODE_MAX_SINGLES
+              : null,
         pairPool: resolved.pairPool,
       },
-      limitations: [
-        "A node removal is a path contribution: the engine also drops nodes that become unreachable.",
-        "A gem result measures disabling the gem inside its group, not deleting the group.",
-        "complete=false means some candidates could not be measured; qualityComplete=false also counts skipped pairs.",
-      ],
+      limitations,
     },
     workerStampOptions(worker, info),
   );
