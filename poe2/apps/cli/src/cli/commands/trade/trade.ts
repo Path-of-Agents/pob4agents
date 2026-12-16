@@ -35,17 +35,21 @@ import {
 import { handleTradeRecommend } from "./recommend.js";
 import { handleTradeAppraise, handleTradeShoppingList } from "./shopping.js";
 import { resolveSlotSecurableQuery } from "./slot_query.js";
+import { applyCliStatFilters, handleTradeStats, loadCliTrade2MetaBundle } from "./stats.js";
 
 async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--no-check"],
+      booleans: ["--no-check", "--no-slot-mods"],
+      multiples: ["--stat-filter"],
       strings: [
         "--slot",
         "--realm",
         "--league",
         "--stat",
+        "--stat-group",
+        "--stat-min-match",
         "--ehp-weight",
         "--budget",
         "--currency",
@@ -96,17 +100,21 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
   const queryRaw = parsed.strings.get("--query");
   const typeRaw = parsed.strings.get("--type");
   const nameRaw = parsed.strings.get("--name");
+  const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
+  const metaDir = parsed.strings.get("--meta-dir");
+  const includeSlotMods = parsed.booleans.get("--no-slot-mods") !== true;
 
   if (
     canonSlot === undefined &&
     queryRaw === undefined &&
     typeRaw === undefined &&
-    nameRaw === undefined
+    nameRaw === undefined &&
+    rawStatFilters.length === 0
   ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "trade link requires --slot <SLOT>, --type <Base>, --name <Unique>, or --query <json|@file>.",
+      "trade link requires --slot <SLOT>, --type <Base>, --name <Unique>, --query <json|@file>, or --stat-filter <spec>.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -129,6 +137,9 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
       ehpWeight,
       maxFilters,
       minWeight,
+      includeSlotMods,
+      loadStatCatalog: async () =>
+        (await loadCliTrade2MetaBundle(ctx, session, realm, metaDir)).statCatalog,
     });
     body = resolved.body;
     weights = resolved.weights;
@@ -139,14 +150,15 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     body = buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
   }
 
-  const filtered = applyTradeFilters(body, { budget, currency, maxLevel });
-  const localized = await localizeCliTrade2Query(
-    ctx,
-    session,
+  const withStats = await applyCliStatFilters(ctx, session, body, {
     realm,
-    filtered,
-    parsed.strings.get("--meta-dir"),
-  );
+    rawStatFilters,
+    rawStatGroup: parsed.strings.get("--stat-group"),
+    rawStatMinMatch: parsed.strings.get("--stat-min-match"),
+    explicitMetaDir: metaDir,
+  });
+  const filtered = applyTradeFilters(withStats, { budget, currency, maxLevel });
+  const localized = await localizeCliTrade2Query(ctx, session, realm, filtered, metaDir);
   warnings.push(...localized.warnings);
   const link = buildTrade2Shortlink(realm, league, localized.query);
   const authTier = session.client.getAuthTier(realm);
@@ -185,6 +197,8 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
   const parsed = parseSubFlags(
     args,
     {
+      booleans: ["--no-slot-mods"],
+      multiples: ["--stat-filter"],
       strings: [
         "--query",
         "--type",
@@ -193,6 +207,8 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
         "--realm",
         "--league",
         "--stat",
+        "--stat-group",
+        "--stat-min-match",
         "--ehp-weight",
         "--max-filters",
         "--min-weight",
@@ -243,17 +259,21 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
       : undefined;
   const typeRaw = parsed.strings.get("--type");
   const nameRaw = parsed.strings.get("--name");
+  const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
+  const metaDir = parsed.strings.get("--meta-dir");
+  const includeSlotMods = parsed.booleans.get("--no-slot-mods") !== true;
 
   if (
     queryRaw === undefined &&
     canonSlot === undefined &&
     typeRaw === undefined &&
-    nameRaw === undefined
+    nameRaw === undefined &&
+    rawStatFilters.length === 0
   ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "trade search requires --query <json|@file>, --type <Base>, --name <Unique>, or --slot <SLOT>.",
+      "trade search requires --query <json|@file>, --type <Base>, --name <Unique>, --slot <SLOT>, or --stat-filter <spec>.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -272,20 +292,24 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
       ehpWeight,
       maxFilters,
       minWeight,
+      includeSlotMods,
+      loadStatCatalog: async () =>
+        (await loadCliTrade2MetaBundle(ctx, session, realm, metaDir)).statCatalog,
     });
     baseQuery = resolved.body;
     slotWarnings.push(...resolved.warnings);
   } else {
     baseQuery = buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
   }
-  const filteredQuery = applyTradeFilters(baseQuery, { budget, currency, maxLevel });
-  const localized = await localizeCliTrade2Query(
-    ctx,
-    session,
+  const withStats = await applyCliStatFilters(ctx, session, baseQuery, {
     realm,
-    filteredQuery,
-    parsed.strings.get("--meta-dir"),
-  );
+    rawStatFilters,
+    rawStatGroup: parsed.strings.get("--stat-group"),
+    rawStatMinMatch: parsed.strings.get("--stat-min-match"),
+    explicitMetaDir: metaDir,
+  });
+  const filteredQuery = applyTradeFilters(withStats, { budget, currency, maxLevel });
+  const localized = await localizeCliTrade2Query(ctx, session, realm, filteredQuery, metaDir);
 
   const priceBook = await resolveCliCxPriceBook(ctx, league);
   const res = await session.client.search({
@@ -441,6 +465,8 @@ async function handleTradeGroup(ctx: CliCommandContext): Promise<number> {
   const sub = ctx.subArgs[0];
   const rest = ctx.subArgs.slice(1);
   switch (sub) {
+    case "stats":
+      return handleTradeStats(ctx, rest);
     case "link":
       return handleTradeLink(ctx, rest);
     case "shopping-list":
@@ -458,8 +484,8 @@ async function handleTradeGroup(ctx: CliCommandContext): Promise<number> {
         "POE2-INVALID-ARGS",
         "InvalidArgs",
         sub === undefined
-          ? "Missing trade subcommand. Expected one of: link, shopping-list, appraise, search, price, recommend."
-          : `Unknown trade subcommand '${echoArg(sub)}'. Expected one of: link, shopping-list, appraise, search, price, recommend.`,
+          ? "Missing trade subcommand. Expected one of: stats, link, shopping-list, appraise, search, price, recommend."
+          : `Unknown trade subcommand '${echoArg(sub)}'. Expected one of: stats, link, shopping-list, appraise, search, price, recommend.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
   }
@@ -469,13 +495,20 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "trade",
     summary:
-      "PoE2 Instant Buyout (securable-locked) Trade2 suite: link, shopping-list, appraise, search, price, recommend.",
-    usage: "<link|shopping-list|appraise|search|price|recommend> [options]",
+      "PoE2 Instant Buyout (securable-locked) Trade2 suite: stats, link, shopping-list, appraise, search, price, recommend.",
+    usage: "<stats|link|shopping-list|appraise|search|price|recommend> [options]",
     subcommands: [
+      {
+        name: "stats",
+        usage:
+          "<query> [--realm intl|tw|cn] [--type explicit|implicit|enchant|...] [--compound-only] [--limit 20] [--meta-dir <dir>]",
+        summary:
+          "Search Trade2 stat IDs (scalar, stat|option compound IDs, and value.option entries).",
+      },
       {
         name: "link",
         usage:
-          "--slot <S> [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
+          "(--slot <S> | --type <B> | --name <U> | --query <json|@file> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
         summary: "Generate Instant Buyout (securable) Trade2 weighted or slot shortlink.",
       },
       {
@@ -494,7 +527,7 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
       {
         name: "search",
         usage:
-          "(--query <json|@file> | --type <B> | --name <U> | --slot <S>) [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--fetch 10]",
+          "(--query <json|@file> | --type <B> | --name <U> | --slot <S> | --stat-filter <spec>) [--stat-filter <spec>]... [--stat-group and|count|not] [--stat-min-match N] [--no-slot-mods] [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--fetch 10]",
         summary: "Dual-mode Auth/Guest L1 securable Trade2 search with graceful L0 degradation.",
       },
       {
@@ -506,7 +539,7 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
       {
         name: "recommend",
         usage:
-          "--slot <S> [--realm intl|tw|cn] [--budget <N>] [--fetch 20] [--limit 5] [--target main]",
+          "--slot <S> [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--fetch 20] [--limit 5] [--target main]",
         summary: "Recommend PoB2-evaluated Instant Buyout upgrades for an equipped slot.",
       },
     ],

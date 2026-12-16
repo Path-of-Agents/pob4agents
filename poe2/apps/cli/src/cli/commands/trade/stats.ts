@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
+import {
+  isExplicitStatFilterSpec,
+  type LoadedTrade2MetaBundle,
+  loadTrade2MetaBundle as loadLiveTrade2MetaBundle,
+  type MergeableStatGroupType,
+  mergeStatFiltersIntoQuery,
+  parseStatFilterSpec,
+  searchTrade2StatCatalog,
+  TRADE2_STAT_GROUP_TYPES,
+  type Trade2StatCatalog,
+  type Trade2StatCatalogEntry,
+} from "@pob4agents/importers";
+import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
+import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
+import { parseIntFlag, parseSubFlags } from "../../args.js";
+import { emitCommandOutput } from "../../output.js";
+import type { CliCommandContext } from "../../types.js";
+import { type CliTrade2Session, createCliTrade2Session, parseTrade2RealmFlag } from "./helpers.js";
+
+const STAT_GROUP_TYPE_SET: ReadonlySet<string> = new Set(TRADE2_STAT_GROUP_TYPES);
+
+export async function loadCliTrade2MetaBundle(
+  ctx: CliCommandContext,
+  session: CliTrade2Session,
+  realm: Trade2Realm,
+  explicitMetaDir?: string | undefined,
+): Promise<LoadedTrade2MetaBundle> {
+  const fixtureDir = explicitMetaDir?.trim() || ctx.options.metaDir?.trim() || undefined;
+  return loadLiveTrade2MetaBundle(realm, {
+    fixtureDir,
+    assetsDir: resolveEffectiveAssetsDir({
+      assetsDir: ctx.options.assetsDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+    }),
+    cwd: ctx.cwd,
+    cacheDir: session.cacheDir,
+    offline: session.offline,
+    client: session.httpClient,
+    env: ctx.env,
+  });
+}
+
+function parseStatGroupFlag(raw: string | undefined): MergeableStatGroupType | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const low = raw.trim().toLowerCase();
+  if (low === "and" || low === "count" || low === "not") {
+    return low;
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unsupported --stat-group '${echoArg(raw)}' (expected and|count|not).`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
+function parseCatalogTypeFlag(raw: string | undefined): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const low = raw.trim().toLowerCase();
+  if (STAT_GROUP_TYPE_SET.has(low)) {
+    return low;
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unsupported --type '${echoArg(raw)}' (expected one of: ${TRADE2_STAT_GROUP_TYPES.join("|")}).`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
+export interface ApplyCliStatFiltersOptions {
+  readonly realm: Trade2Realm;
+  readonly rawStatFilters: readonly string[];
+  readonly rawStatGroup?: string | undefined;
+  readonly rawStatMinMatch?: string | undefined;
+  readonly explicitMetaDir?: string | undefined;
+}
+
+/**
+ * Shared CLI parser/merger for repeatable `--stat-filter`, `--stat-group`, and `--stat-min-match`
+ * across `trade search` and `trade link`. Lazily loads Trade2 stats metadata only when needed.
+ */
+export async function applyCliStatFilters(
+  ctx: CliCommandContext,
+  session: CliTrade2Session,
+  queryBody: Trade2QueryBody,
+  options: ApplyCliStatFiltersOptions,
+): Promise<Trade2QueryBody> {
+  const statGroup = parseStatGroupFlag(options.rawStatGroup);
+  const statMinMatch = parseIntFlag(options.rawStatMinMatch, "--stat-min-match", { min: 1 });
+
+  if (options.rawStatFilters.length === 0) {
+    if (statGroup !== undefined || statMinMatch !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Options '--stat-group' and '--stat-min-match' require at least one '--stat-filter'.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return queryBody;
+  }
+
+  let catalog: Trade2StatCatalog | undefined;
+  if (options.rawStatFilters.some((spec) => !isExplicitStatFilterSpec(spec))) {
+    const bundle = await loadCliTrade2MetaBundle(
+      ctx,
+      session,
+      options.realm,
+      options.explicitMetaDir,
+    );
+    catalog = bundle.statCatalog;
+  }
+
+  const parsedFilters = options.rawStatFilters.map((spec) => parseStatFilterSpec(spec, catalog));
+  return mergeStatFiltersIntoQuery(queryBody, parsedFilters, {
+    groupType: statGroup,
+    minMatch: statMinMatch,
+  });
+}
+
+function formatEntryMarkdownLine(entry: Trade2StatCatalogEntry): string {
+  const textLabel =
+    entry.text === entry.intlText ? entry.text : `${entry.text} (en: ${entry.intlText})`;
+  return `- \`${entry.id}\` [${entry.filterMode} | ${entry.groupType}] ${textLabel} — \`${JSON.stringify(entry.filter)}\``;
+}
+
+export async function handleTradeStats(
+  ctx: CliCommandContext,
+  args: readonly string[],
+): Promise<number> {
+  const parsed = parseSubFlags(
+    args,
+    {
+      positionals: Infinity,
+      booleans: ["--compound-only"],
+      strings: ["--realm", "--type", "--limit", "--meta-dir"],
+    },
+    "trade stats",
+  );
+  const session = createCliTrade2Session(ctx);
+  const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
+  const groupType = parseCatalogTypeFlag(parsed.strings.get("--type"));
+  const compoundOnly = parsed.booleans.get("--compound-only") === true;
+  const limit =
+    parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 100, fallback: 20 }) ??
+    20;
+  const query = parsed.positionals.join(" ").trim();
+
+  if (query.length === 0 && !compoundOnly && groupType === undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "trade stats requires a <query> (or --compound-only / --type <group>).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  const bundle = await loadCliTrade2MetaBundle(
+    ctx,
+    session,
+    realm,
+    parsed.strings.get("--meta-dir"),
+  );
+  const matches = searchTrade2StatCatalog(bundle.statCatalog, query, {
+    limit: limit + 1,
+    groupType,
+    compoundOnly,
+  });
+  const truncated = matches.length > limit;
+  const entries = matches.slice(0, limit);
+
+  const payload: Record<string, unknown> = {
+    ok: true,
+    game: GAME_ID,
+    realm,
+    source: bundle.source,
+    query,
+    ...(groupType !== undefined ? { groupType } : {}),
+    compoundOnly,
+    limit,
+    count: entries.length,
+    truncated,
+    entries,
+  };
+  const headerQuery = query.length > 0 ? ` | query="${query}"` : "";
+  const md = [
+    `### PoE2 Trade2 Stats (${realm} | source=${bundle.source} | matches=${entries.length}${truncated ? "+" : ""}${headerQuery})`,
+    ...(entries.length > 0
+      ? entries.map(formatEntryMarkdownLine)
+      : ["- No matching Trade2 stat entries found."]),
+  ].join("\n");
+  return emitCommandOutput(ctx, payload, md);
+}

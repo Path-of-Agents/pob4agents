@@ -95,7 +95,8 @@ pob2 tablet regex --strategy <S> [--realm intl|tw|cn] [--preset strategy|full_ch
 pob2 regex waystone [--list|--list-bricks] [--avoid <b1,b2,...>] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--max-chars 50] [--bench-iterations N] [--bricks-file <json>]   # At most 50 characters, decoy-safe
 pob2 regex starter [--want <k1,k2,...>] [--avoid <k1,...>] [--max-level N] [--currency exalted|chaos|divine] [--realm intl|tw|cn] [--max-chars 50]   # Campaign vendor regex
 pob2 relic plan [--pool <path>] [--bench-iterations N] [--realm intl|tw|cn] [--league L] [--shape <S>] [--stat <expr>]... [--budget N] [--currency C] [--meta-dir <dir>]   # Sekhema relic board exact cover + tri-realm securable Trade2 shortlinks
-pob2 trade link | search | price | recommend | shopping-list | appraise ...       # See trade.md
+pob2 trade stats <query> [--realm intl|tw|cn] [--type <group>] [--compound-only] [--limit 20] [--meta-dir <dir>]   # Bilingual Trade2 stat ID lookup (scalar, stat|option compound IDs, and value.option entries)
+pob2 trade link | search | price | recommend | shopping-list | appraise ...       # See trade.md (link/search also support repeatable --stat-filter, --stat-group and|count|not, --stat-min-match N, --no-slot-mods; --budget without --currency defaults to exalted)
 
 # Offline grounding & encyclopedia (no daemon unless ground --verify probes a running one)
 pob2 ground [<query...>] [-q|--query <term>]... [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>] [--target <slot>]   # PoE2 mechanics cards, formulas, PoE1 traps, native batch lookup (`-q`/`--query`, 1..10 deduplicated terms; rejects mixing with positionals or `--verify`), and --verify engine self-check (default exits 0 when needs_review=0 even with unprobed cards; drift or --strict with unprobed>0 emits ok:false, code:"POE2-DRIFT-CIRCUIT-BREAKER", failureReason and exits 1 per CONTRACT.md {0,1,5} exit-code contract)
