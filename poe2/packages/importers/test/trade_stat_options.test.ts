@@ -10,6 +10,7 @@ import {
   formatCompoundTrade2StatId,
   indexTrade2StatCatalog,
   isCompoundTrade2StatId,
+  isExplicitStatFilterSpec,
   loadTrade2MetaBundle,
   lockSecurableQuery,
   mergeStatFiltersIntoQuery,
@@ -509,5 +510,69 @@ describe("@pob4agents/importers Trade2 compound stat|option and value.option bas
       { id: "explicit.stat_3850797892|33" },
       { id: "enchant.stat_2954116742", value: { option: 12345 } },
     ]);
+  });
+
+  it("handles pathological whitespace/operator inputs linearly, fails closed on bad operators or empty bounds, and preserves $ in option text", () => {
+    // 1. Pathological inputs that triggered polynomial ReDoS in regex splitters
+    const redosInputs = [
+      `!=${" ".repeat(2000)}`,
+      `!=${" ".repeat(20000)}x`,
+      `${"a".repeat(2000)}${" ".repeat(2000)}!=1`,
+    ];
+    for (const raw of redosInputs) {
+      assert.equal(isExplicitStatFilterSpec(raw), false);
+      assert.throws(
+        () => parseStatFilterSpec(raw),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+      );
+    }
+
+    // 2. Explicit stat prefix with unsupported operators or empty RHS fails closed without needing stats catalog
+    const badExplicitSpecs = [
+      "explicit.stat_3299347043 > 80",
+      "explicit.stat_3299347043 < 50",
+      "explicit.stat_3299347043 != 80",
+      "explicit.stat_3299347043>=",
+      "explicit.stat_3299347043<=   ",
+      "explicit.stat_3299347043 =   ",
+    ];
+    for (const spec of badExplicitSpecs) {
+      assert.equal(
+        isExplicitStatFilterSpec(spec),
+        true,
+        `Expected isExplicitStatFilterSpec=true for '${spec}'`,
+      );
+      assert.throws(
+        () => parseStatFilterSpec(spec),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-INVALID-ARGS" &&
+          !err.message.includes("without Trade2 stats metadata"),
+      );
+    }
+
+    // 3. Literal '$' replacement sequences in nested option.options[] text are preserved verbatim
+    const dollarDoc = {
+      result: [
+        {
+          id: "enchant",
+          entries: [
+            {
+              id: "enchant.stat_2954116742",
+              text: "Allocates #",
+              type: "enchant",
+              option: {
+                options: [{ id: 777, text: "Literal $& and $1" }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const dollarCatalog = indexTrade2StatCatalog(dollarDoc, dollarDoc);
+    const entry = dollarCatalog.byId.get("enchant.stat_2954116742@777");
+    assert.ok(entry !== undefined);
+    assert.equal(entry.text, "Allocates Literal $& and $1");
+    assert.equal(entry.intlText, "Allocates Literal $& and $1");
   });
 });

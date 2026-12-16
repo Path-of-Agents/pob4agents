@@ -31,8 +31,73 @@ export interface MergeStatFiltersOptions {
 }
 
 const STAT_GROUP_PREFIX_RE = new RegExp(`^(?:${TRADE2_STAT_GROUP_TYPES.join("|")})\\.`, "i");
-const EXPLICIT_RANGE_SPLIT_RE = /^([^\s<>=]+?)(?:\s*(>=|<=|=)\s*(.+))?$/;
 const FINITE_NUM_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+
+type SupportedRangeOp = ">=" | "<=" | "=";
+
+interface SplitStatFilterRange {
+  readonly lhs: string;
+  readonly op?: string | undefined;
+  readonly rhs?: string | undefined;
+  readonly invalidOp: boolean;
+}
+
+/**
+ * Pure linear O(n) operator scan (zero regex backtracking): locates the earliest range/comparison
+ * operator (`>=`, `<=`, `=`, or unsupported `!=`, `>`, `<`) and splits into trimmed `lhs`/`op`/`rhs`.
+ */
+function splitStatFilterRange(trimmed: string): SplitStatFilterRange {
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === ">" || ch === "<") {
+      const next = trimmed[i + 1];
+      if (next === "=") {
+        return {
+          lhs: trimmed.slice(0, i).trim(),
+          op: `${ch}=`,
+          rhs: trimmed.slice(i + 2).trim(),
+          invalidOp: false,
+        };
+      }
+      return {
+        lhs: trimmed.slice(0, i).trim(),
+        op: ch,
+        rhs: trimmed.slice(i + 1).trim(),
+        invalidOp: true,
+      };
+    }
+    if (ch === "!" && trimmed[i + 1] === "=") {
+      return {
+        lhs: trimmed.slice(0, i).trim(),
+        op: "!=",
+        rhs: trimmed.slice(i + 2).trim(),
+        invalidOp: true,
+      };
+    }
+    if (ch === "=") {
+      return {
+        lhs: trimmed.slice(0, i).trim(),
+        op: "=",
+        rhs: trimmed.slice(i + 1).trim(),
+        invalidOp: false,
+      };
+    }
+  }
+  return { lhs: trimmed, invalidOp: false };
+}
+
+function isSupportedRangeOp(op: string): op is SupportedRangeOp {
+  return op === ">=" || op === "<=" || op === "=";
+}
+
+function looksLikeExplicitStatIdPart(lhs: string): boolean {
+  if (lhs.length === 0) {
+    return false;
+  }
+  return (
+    STAT_GROUP_PREFIX_RE.test(lhs) || (!/\s/.test(lhs) && (lhs.includes("|") || lhs.includes("@")))
+  );
+}
 
 function parseFiniteBound(raw: string, fullSpec: string): number {
   const trimmed = raw.trim();
@@ -110,12 +175,8 @@ export function isExplicitStatFilterSpec(rawSpec: string): boolean {
   if (trimmed.length === 0) {
     return false;
   }
-  const m = EXPLICIT_RANGE_SPLIT_RE.exec(trimmed);
-  if (m === null || m[1] === undefined) {
-    return false;
-  }
-  const idPart = m[1];
-  return STAT_GROUP_PREFIX_RE.test(idPart) || idPart.includes("|") || idPart.includes("@");
+  const split = splitStatFilterRange(trimmed);
+  return looksLikeExplicitStatIdPart(split.lhs);
 }
 
 /**
@@ -150,21 +211,29 @@ export function parseStatFilterSpec(
     );
   }
 
-  if (isExplicitStatFilterSpec(trimmed)) {
-    const m = EXPLICIT_RANGE_SPLIT_RE.exec(trimmed);
-    const idPart = m?.[1];
-    const op = m?.[2];
-    const rhs = m?.[3];
-    if (idPart === undefined) {
+  const split = splitStatFilterRange(trimmed);
+  if (looksLikeExplicitStatIdPart(split.lhs)) {
+    const idPart = split.lhs;
+    if (split.invalidOp && split.op !== undefined) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Malformed --stat-filter '${echoArg(trimmed)}'.`,
+        `Unsupported operator '${split.op}' in --stat-filter '${echoArg(trimmed)}' (expected >=, <=, or =).`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    if (split.op !== undefined && (split.rhs === undefined || split.rhs.length === 0)) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Missing numeric bound after '${split.op}' in --stat-filter '${echoArg(trimmed)}'.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
     const range =
-      op !== undefined && rhs !== undefined ? parseRangeSuffix(op, rhs, trimmed) : undefined;
+      split.op !== undefined && isSupportedRangeOp(split.op) && split.rhs !== undefined
+        ? parseRangeSuffix(split.op, split.rhs, trimmed)
+        : undefined;
     if (idPart.includes("|") || idPart.includes("@")) {
       const parsed = parseCompoundTrade2StatId(idPart);
       if (parsed === null) {

@@ -324,7 +324,7 @@ function extractRawStatEntries(statsDoc: unknown): {
 
 function formatOptionStatText(templateText: string, optionText: string): string {
   if (templateText.includes("#")) {
-    return templateText.replace("#", optionText);
+    return templateText.replace("#", () => optionText);
   }
   return `${templateText}: ${optionText}`;
 }
