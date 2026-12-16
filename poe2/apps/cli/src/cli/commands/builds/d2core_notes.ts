@@ -39,6 +39,7 @@ export async function handleD2CoreNotesCommand(
 
   const variant = parseIntFlag(parsed.strings.get("--var"), "--var", { min: 1 });
   const includeComments = parsed.booleans.get("--no-comments") !== true;
+  const full = parsed.booleans.get("--full") === true;
   const sectionFilter = ctx.flags.section?.trim() || undefined;
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
   const effectiveProxy = resolveProxy(undefined, ctx.env);
@@ -58,6 +59,7 @@ export async function handleD2CoreNotesCommand(
     variant,
     includeComments,
     section: sectionFilter,
+    full,
   });
 
   const payload: Record<string, unknown> = {

@@ -53,10 +53,10 @@ All cookie handling is in one file, `packages/importers/src/trade/live/auth_guar
 ### `pob2 trade stats`
 
 ```text
-pob2 trade stats <query> [--realm intl|tw|cn] [--type explicit|implicit|enchant|crafted|fractured|desecrated|sanctified|rune|sanctum|pseudo|monster|skill|ultimatum] [--compound-only] [--limit 20] [--meta-dir <dir>]
+pob2 trade stats <query> [--realm intl|tw|cn] [--type explicit|implicit|enchant|crafted|fractured|desecrated|sanctified|rune|sanctum|pseudo|monster|skill|ultimatum] [--compound-only] [--all-types] [--limit 20] [--meta-dir <dir>]
 ```
 
-Bilingual (`foldHan` + case-insensitive) Trade2 stat catalog lookup across scalar stats, pre-expanded `stat|option` compound IDs (`filterMode: "compound_id"`), and nested `option.options[]` stats (`filterMode: "value_option"`, addressable as `<baseStatId>@<optionId>`). Works offline against bundled/local `trade2_meta` fixtures (and uses the 24 h `loadTrade2MetaBundle` cache online), outputting each match's `id`, `filterMode`, localized/English text, and copy-pasteable `filter` JSON for `--query` or `--stat-filter`. `--limit` is `1..100` (default `20`); `--compound-only` restricts to option-bearing stats (`compound_id` and `value_option`).
+Bilingual (`foldHan` + case-insensitive + CN/EN synonym-aligned) Trade2 stat catalog lookup across scalar stats, pre-expanded `stat|option` compound IDs (`filterMode: "compound_id"`), and nested `option.options[]` stats (`filterMode: "value_option"`, addressable as `<baseStatId>@<optionId>`). Identical `stat_*` prefix variants (`explicit`/`crafted`/`fractured`/`desecrated`/`enchant`/`rune`/etc.) are folded into a single primary row (preferring `explicit`) by default; pass `--all-types`, `--type <group>`, or an explicit prefixed ID (e.g. `crafted.stat_3299347043`) to inspect prefixes individually. Works offline against bundled/local `trade2_meta` fixtures (and uses the 24 h `loadTrade2MetaBundle` cache online), outputting each match's `id`, `filterMode`, localized/English text, and copy-pasteable `filter` JSON for `--query` or `--stat-filter`. `--limit` is `1..100` (default `20`); `--compound-only` restricts to option-bearing stats (`compound_id` and `value_option`).
 
 ### `pob2 trade link`
 

@@ -263,14 +263,16 @@ export {
   isCompoundTrade2StatId,
   type ParsedCompoundTrade2StatId,
   parseCompoundTrade2StatId,
-  type SearchTrade2StatCatalogOptions,
-  searchTrade2StatCatalog,
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
   type Trade2StatCatalogEntry,
   type Trade2StatCatalogGroupType,
   type Trade2StatFilterMode,
 } from "./trade/stat_options.js";
+export {
+  type SearchTrade2StatCatalogOptions,
+  searchTrade2StatCatalog,
+} from "./trade/stat_search_helpers.js";
 export {
   aggregateConsumables,
   type ConsumablesBucket,

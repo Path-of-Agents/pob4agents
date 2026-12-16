@@ -501,7 +501,7 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
       {
         name: "stats",
         usage:
-          "<query> [--realm intl|tw|cn] [--type explicit|implicit|enchant|...] [--compound-only] [--limit 20] [--meta-dir <dir>]",
+          "<query> [--realm intl|tw|cn] [--type explicit|implicit|enchant|...] [--compound-only] [--all-types] [--limit 20] [--meta-dir <dir>]",
         summary:
           "Search Trade2 stat IDs (scalar, stat|option compound IDs, and value.option entries).",
       },

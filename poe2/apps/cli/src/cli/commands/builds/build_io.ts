@@ -477,7 +477,7 @@ async function handleNotesCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--no-comments"],
+      booleans: ["--no-comments", "--full"],
       strings: ["--target", "--slot", "--var"],
     },
     "notes",
@@ -488,13 +488,14 @@ async function handleNotesCommand(ctx: CliCommandContext): Promise<number> {
   }
   if (
     parsed.booleans.get("--no-comments") === true ||
+    parsed.booleans.get("--full") === true ||
     parsed.strings.has("--var") ||
     (ctx.flags.section !== undefined && ctx.flags.section.trim().length > 0)
   ) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "Flags --var, --no-comments, and --section on 'notes' require a direct <d2core_url> positional argument.",
+      "Flags --var, --no-comments, --full, and --section on 'notes' require a direct <d2core_url> positional argument.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -552,7 +553,8 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
     name: "notes",
     summary:
       "Show loaded build Notes (daemon) or read full d2core.com PoE2 guide & comments directly without starting the engine.",
-    usage: "[<d2core_url>] [--var <N>] [--no-comments] [--section <id>] [--target main|compare]",
+    usage:
+      "[<d2core_url>] [--var <N>] [--no-comments] [--full] [--section <id>] [--target main|compare]",
     handler: handleNotesCommand,
   });
 

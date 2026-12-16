@@ -2,9 +2,11 @@
 import { performance } from "node:perf_hooks";
 import {
   AppError,
+  CrossGameError,
   EXIT_CODES,
   type FactCard,
   type GroundCookbookMatch,
+  LegacyPatchError,
   queryCookbookEntries,
   queryFactCards,
   queryReferenceEntries,
@@ -86,6 +88,12 @@ export interface GroundBatchQueryItemStatus {
   readonly query: string;
   readonly normalizedQuery: string;
   readonly hit: boolean;
+  readonly blocked?: boolean | undefined;
+  readonly blockCode?: string | undefined;
+  readonly blockRuleId?: string | undefined;
+  readonly blockError?: string | undefined;
+  readonly blockRemediation?: string | undefined;
+  readonly blockEquivalentCommand?: string | undefined;
   readonly cardCount: number;
   readonly cookbookCount: number;
   readonly referenceCount: number;
@@ -110,6 +118,8 @@ export interface GroundBatchLookupResult {
   readonly hitQueryCount: number;
   readonly missQueryCount: number;
   readonly missedQueries: readonly string[];
+  readonly blockedQueryCount?: number | undefined;
+  readonly blockedQueries?: readonly string[] | undefined;
   readonly limitPerQuery: number;
   readonly results: readonly GroundBatchQueryItemStatus[];
   readonly elapsedMs: number;
@@ -245,6 +255,14 @@ export function reconcileBatchQueryStatuses(
       query: item.query,
       normalizedQuery: item.normalizedQuery,
       hit: item.hit,
+      ...(item.blocked === true ? { blocked: true } : {}),
+      ...(item.blockCode !== undefined ? { blockCode: item.blockCode } : {}),
+      ...(item.blockRuleId !== undefined ? { blockRuleId: item.blockRuleId } : {}),
+      ...(item.blockError !== undefined ? { blockError: item.blockError } : {}),
+      ...(item.blockRemediation !== undefined ? { blockRemediation: item.blockRemediation } : {}),
+      ...(item.blockEquivalentCommand !== undefined
+        ? { blockEquivalentCommand: item.blockEquivalentCommand }
+        : {}),
       cardCount: keptCards.length,
       cookbookCount: keptCookbook.length,
       referenceCount: keptReferences.length,
@@ -397,40 +415,87 @@ export function groundBatchQuery(
   const perQueryResults: GroundLookupResult[] = [];
   const statuses: GroundBatchQueryItemStatus[] = [];
   const missedQueries: string[] = [];
+  const blockedQueries: string[] = [];
   const warningMap = new Map<string, HallucinationWarning>();
 
   for (const query of queries) {
-    const single = runGroundQueryWithPatchContext(query, store, patchCtx, {
-      ...options,
-      limit: limitPerQuery,
-      referenceLimit: clampReferenceLimit(options.referenceLimit ?? limitPerQuery),
-    });
-    perQueryResults.push(single);
-    const hit =
-      single.cards.length > 0 ||
-      single.cookbookEntries.length > 0 ||
-      single.referenceEntries.length > 0;
-    if (!hit) {
-      missedQueries.push(query);
-    }
-    for (const warning of single.warnings) {
-      const warnKey = `${warning.ruleId}\u0000${warning.warning}`;
-      if (!warningMap.has(warnKey)) {
-        warningMap.set(warnKey, warning);
+    try {
+      const single = runGroundQueryWithPatchContext(query, store, patchCtx, {
+        ...options,
+        limit: limitPerQuery,
+        referenceLimit: clampReferenceLimit(options.referenceLimit ?? limitPerQuery),
+      });
+      perQueryResults.push(single);
+      const hit =
+        single.cards.length > 0 ||
+        single.cookbookEntries.length > 0 ||
+        single.referenceEntries.length > 0;
+      if (!hit) {
+        missedQueries.push(query);
       }
+      for (const warning of single.warnings) {
+        const warnKey = `${warning.ruleId}\u0000${warning.warning}`;
+        if (!warningMap.has(warnKey)) {
+          warningMap.set(warnKey, warning);
+        }
+      }
+      statuses.push({
+        query,
+        normalizedQuery: single.normalizedQuery,
+        hit,
+        cardCount: single.cards.length,
+        cookbookCount: single.cookbookEntries.length,
+        referenceCount: single.referenceEntries.length,
+        cardSlugs: single.cards.map((c) => c.slug),
+        cookbookSlugs: single.cookbookEntries.map((c) => c.slug),
+        referenceSlugs: single.referenceEntries.map((e) => e.slug),
+        warningRuleIds: single.warnings.map((w) => w.ruleId),
+      });
+    } catch (err) {
+      if (err instanceof CrossGameError || err instanceof LegacyPatchError) {
+        // Isolate cross-game / legacy-patch traps to this single query so valid sibling PoE2 queries still succeed.
+        const ruleId =
+          err.ruleId ?? (err instanceof CrossGameError ? "CROSS_GAME_BLOCK" : "LEGACY_PATCH_BLOCK");
+        blockedQueries.push(query);
+        const warning: HallucinationWarning = {
+          game: "poe2",
+          ruleId,
+          category: err instanceof LegacyPatchError ? "legacy_patch" : "false_friend",
+          trigger: err.trigger || query,
+          warning: err.message,
+          poe1Behavior: err.message,
+          poe2Behavior: err.remediation ?? "",
+          ...(err.remediation !== undefined ? { remediation: err.remediation } : {}),
+          sourceRef: ruleId,
+        };
+        const warnKey = `${warning.ruleId}\u0000${warning.warning}`;
+        if (!warningMap.has(warnKey)) {
+          warningMap.set(warnKey, warning);
+        }
+        statuses.push({
+          query,
+          normalizedQuery: query.toLowerCase(),
+          hit: false,
+          blocked: true,
+          blockCode: err.code,
+          blockRuleId: ruleId,
+          blockError: err.message,
+          ...(err.remediation !== undefined ? { blockRemediation: err.remediation } : {}),
+          ...(err.equivalentCommand !== undefined
+            ? { blockEquivalentCommand: err.equivalentCommand }
+            : {}),
+          cardCount: 0,
+          cookbookCount: 0,
+          referenceCount: 0,
+          cardSlugs: [],
+          cookbookSlugs: [],
+          referenceSlugs: [],
+          warningRuleIds: [ruleId],
+        });
+        continue;
+      }
+      throw err;
     }
-    statuses.push({
-      query,
-      normalizedQuery: single.normalizedQuery,
-      hit,
-      cardCount: single.cards.length,
-      cookbookCount: single.cookbookEntries.length,
-      referenceCount: single.referenceEntries.length,
-      cardSlugs: single.cards.map((c) => c.slug),
-      cookbookSlugs: single.cookbookEntries.map((c) => c.slug),
-      referenceSlugs: single.referenceEntries.map((e) => e.slug),
-      warningRuleIds: single.warnings.map((w) => w.ruleId),
-    });
   }
 
   const cardMerge = selectUniqueBoundedItems(
@@ -475,9 +540,12 @@ export function groundBatchQuery(
     queries,
     inputQueryCount: rawQueries.length,
     queryCount: queries.length,
-    hitQueryCount: queries.length - missedQueries.length,
+    hitQueryCount: queries.length - missedQueries.length - blockedQueries.length,
     missQueryCount: missedQueries.length,
     missedQueries,
+    ...(blockedQueries.length > 0
+      ? { blockedQueryCount: blockedQueries.length, blockedQueries }
+      : {}),
     limitPerQuery,
     results: reconciledStatuses,
     elapsedMs,

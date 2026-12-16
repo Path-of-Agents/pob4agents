@@ -129,7 +129,11 @@ export async function applyCliStatFilters(
 function formatEntryMarkdownLine(entry: Trade2StatCatalogEntry): string {
   const textLabel =
     entry.text === entry.intlText ? entry.text : `${entry.text} (en: ${entry.intlText})`;
-  return `- \`${entry.id}\` [${entry.filterMode} | ${entry.groupType}] ${textLabel} — \`${JSON.stringify(entry.filter)}\``;
+  const variantsTag =
+    entry.variantTypes !== undefined && entry.variantTypes.length > 1
+      ? ` [variants: ${entry.variantTypes.join(", ")}]`
+      : "";
+  return `- \`${entry.id}\` [${entry.filterMode} | ${entry.groupType}]${variantsTag} ${textLabel} — \`${JSON.stringify(entry.filter)}\``;
 }
 
 export async function handleTradeStats(
@@ -140,7 +144,7 @@ export async function handleTradeStats(
     args,
     {
       positionals: Infinity,
-      booleans: ["--compound-only"],
+      booleans: ["--compound-only", "--all-types"],
       strings: ["--realm", "--type", "--limit", "--meta-dir"],
     },
     "trade stats",
@@ -149,6 +153,7 @@ export async function handleTradeStats(
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const groupType = parseCatalogTypeFlag(parsed.strings.get("--type"));
   const compoundOnly = parsed.booleans.get("--compound-only") === true;
+  const allTypes = parsed.booleans.get("--all-types") === true;
   const limit =
     parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 100, fallback: 20 }) ??
     20;
@@ -173,9 +178,13 @@ export async function handleTradeStats(
     limit: limit + 1,
     groupType,
     compoundOnly,
+    foldVariants: !allTypes,
   });
   const truncated = matches.length > limit;
   const entries = matches.slice(0, limit);
+  const hasFoldedEntries = entries.some(
+    (e) => e.variantTypes !== undefined && e.variantTypes.length > 1,
+  );
 
   const payload: Record<string, unknown> = {
     ok: true,
@@ -185,17 +194,23 @@ export async function handleTradeStats(
     query,
     ...(groupType !== undefined ? { groupType } : {}),
     compoundOnly,
+    allTypes,
     limit,
     count: entries.length,
     truncated,
     entries,
   };
   const headerQuery = query.length > 0 ? ` | query="${query}"` : "";
-  const md = [
+  const mdLines = [
     `### PoE2 Trade2 Stats (${realm} | source=${bundle.source} | matches=${entries.length}${truncated ? "+" : ""}${headerQuery})`,
     ...(entries.length > 0
       ? entries.map(formatEntryMarkdownLine)
       : ["- No matching Trade2 stat entries found."]),
-  ].join("\n");
-  return emitCommandOutput(ctx, payload, md);
+  ];
+  if (hasFoldedEntries) {
+    mdLines.push(
+      "- Tip: identical `stat_*` variants are folded to one row (preferring `explicit`); pass `--all-types` or a prefixed stat ID (e.g. `crafted.stat_...`) to expand all prefixes.",
+    );
+  }
+  return emitCommandOutput(ctx, payload, mdLines.join("\n"));
 }

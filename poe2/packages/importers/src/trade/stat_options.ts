@@ -58,6 +58,8 @@ export interface Trade2StatCatalogEntry {
   readonly text: string;
   readonly intlText: string;
   readonly filter: Trade2StatFilter;
+  readonly variantTypes?: readonly string[] | undefined;
+  readonly variantIds?: readonly string[] | undefined;
 }
 
 export interface Trade2StatCatalog {
@@ -68,12 +70,6 @@ export interface Trade2StatCatalog {
     string,
     readonly Trade2StatCatalogEntry[]
   >;
-}
-
-export interface SearchTrade2StatCatalogOptions {
-  readonly limit?: number | undefined;
-  readonly groupType?: string | undefined;
-  readonly compoundOnly?: boolean | undefined;
 }
 
 function isTrade2StatCatalogGroupType(value: string): value is Trade2StatCatalogGroupType {
@@ -487,89 +483,4 @@ export function indexTrade2StatCatalog(
     byExactNormalizedText,
     optionEntriesByExactNormalizedText,
   };
-}
-
-/**
- * Bilingual (`foldHan` + case-insensitive) deterministic search over a `Trade2StatCatalog`.
- * Exact ID and exact text hits rank first, followed by exact `baseStatId`, prefix, substring,
- * and multi-token matches.
- */
-export function searchTrade2StatCatalog(
-  catalog: Trade2StatCatalog,
-  query: string,
-  options: SearchTrade2StatCatalogOptions = {},
-): readonly Trade2StatCatalogEntry[] {
-  const limit = Math.max(1, Math.min(200, Math.trunc(options.limit ?? 20)));
-  const groupFilter = options.groupType?.trim().toLowerCase() || undefined;
-  const compoundOnly = options.compoundOnly === true;
-  const rawTrimmed = query.trim();
-  const qRawLower = rawTrimmed.toLowerCase();
-  const qNorm = normalizeStatMatchText(rawTrimmed);
-  const tokens = qNorm.length > 0 ? qNorm.split(" ").filter((t) => t.length > 0) : [];
-
-  const scored: Array<{
-    readonly tier: number;
-    readonly len: number;
-    readonly entry: Trade2StatCatalogEntry;
-  }> = [];
-
-  for (const entry of catalog.entries) {
-    if (groupFilter !== undefined && entry.groupType.toLowerCase() !== groupFilter) {
-      continue;
-    }
-    if (compoundOnly && entry.filterMode === "scalar") {
-      continue;
-    }
-    if (qNorm.length === 0) {
-      scored.push({
-        tier: 0,
-        len: Math.min(entry.text.length, entry.intlText.length),
-        entry,
-      });
-      continue;
-    }
-
-    const idLow = entry.id.toLowerCase();
-    const baseLow = entry.baseStatId.toLowerCase();
-    const normText = normalizeStatMatchText(entry.text);
-    const normIntl = normalizeStatMatchText(entry.intlText);
-
-    let tier = -1;
-    if (idLow === qRawLower) {
-      tier = 0;
-    } else if (normText === qNorm || normIntl === qNorm) {
-      tier = 1;
-    } else if (baseLow === qRawLower) {
-      tier = 2;
-    } else if (
-      idLow.startsWith(qRawLower) ||
-      normText.startsWith(qNorm) ||
-      normIntl.startsWith(qNorm)
-    ) {
-      tier = 3;
-    } else if (normText.includes(qNorm) || normIntl.includes(qNorm) || idLow.includes(qRawLower)) {
-      tier = 4;
-    } else if (
-      tokens.length > 1 &&
-      tokens.every((tok) => normText.includes(tok) || normIntl.includes(tok) || idLow.includes(tok))
-    ) {
-      tier = 5;
-    }
-
-    if (tier >= 0) {
-      scored.push({
-        tier,
-        len: Math.min(entry.text.length, entry.intlText.length),
-        entry,
-      });
-    }
-  }
-
-  scored.sort((a, b) => {
-    if (a.tier !== b.tier) return a.tier - b.tier;
-    if (a.len !== b.len) return a.len - b.len;
-    return a.entry.id.localeCompare(b.entry.id);
-  });
-
-  return scored.slice(0, limit).map((s) => s.entry);
 }

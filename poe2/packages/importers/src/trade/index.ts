@@ -98,9 +98,9 @@ export {
   indexTrade2StatCatalog,
   isCompoundTrade2StatId,
   parseCompoundTrade2StatId,
-  searchTrade2StatCatalog,
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
   type Trade2StatCatalogEntry,
 } from "./stat_options.js";
+export { searchTrade2StatCatalog } from "./stat_search_helpers.js";
 export { stripConsumablesFromItemRaw } from "./strip_consumables.js";

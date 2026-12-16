@@ -63,6 +63,7 @@ export interface FetchD2CoreNotesOptions extends D2CoreClientOptions {
   readonly variant?: number | undefined;
   readonly includeComments?: boolean | undefined;
   readonly section?: string | undefined;
+  readonly full?: boolean | undefined;
   readonly commentPages?: number | undefined;
 }
 
@@ -478,7 +479,10 @@ export function formatD2CoreNotesForPob2Xml(
       ? selectedComments
       : fullDoc.comments.slice(0, Math.min(5, MAX_XML_COMMENTS_IN_NOTES));
 
-  const body = renderD2CoreNotesMarkdown({ ...fullDoc, comments: effectiveComments });
+  const body = renderD2CoreNotesMarkdown(
+    { ...fullDoc, comments: effectiveComments },
+    { full: true },
+  );
   const footerLines: string[] = [];
   if (plan.variants.length > 1) {
     footerLines.push(
@@ -535,5 +539,9 @@ export async function fetchD2CoreNotes(
     includeComments,
     section: options.section,
   });
-  return { document, markdown: renderD2CoreNotesMarkdown(document), warnings };
+  return {
+    document,
+    markdown: renderD2CoreNotesMarkdown(document, { full: options.full }),
+    warnings,
+  };
 }
