@@ -28,7 +28,7 @@ pob2 ablate --kind node --dry-run          # 只列候选，不测量
 ```
 
 - `loss` 是「没有这一项时损失多少」，**正数=损失**；负数表示移除反而变强（例如去掉了副作用）。
-- 节点是**路径贡献**：引擎会连带移除因此不可达的点，报告会列出 `removedNodes`/`orphaned`；宝石是「组内禁用」，不是删除组。
+- 节点默认走批量 `eval_node_paths`（`mode=remove`）评估**单点孤立贡献**（无额外连带移除）；当引擎不支持批量接口时自动回退到串行 CoW，并默认按 40 点上限截断（`--max-singles` 可调）。宝石是「组内禁用」，不是删除组。
 - 诚实标记必须一起读：`complete`（是否全部测到）、`qualityComplete`（且无跳过项/跳过对）、`skippedCandidates`。跳过率 >50% 时命令直接失败（`POE2-ABLATE-INCOMPLETE`），不会把残缺排名当结论。
 - `--pairs K` 给两两交互：`interaction > 0` 表示两者一起移除比各自损失之和更痛（超加成）。
 - `--kind all` 可能耗时数分钟：交互式问答先用 `--kind node`。
@@ -120,7 +120,7 @@ pob2 skills supports --lineage --gem-level 20 --gem-quality 20 --red-text-ack <g
 ```
 
 - **红字闸门**：与其他优化命令一致，经 Daemon `runGated` 检查红字闸门（可用 `--red-text-ack <gateKey>` 放行）。
-- **候选池上限与分层选池**：默认 `--max-candidates 150`（硬上限 `400`）；发生截断时优先保底 `>=75%` 高 Tier 常规辅助名额（防止血脉辅助挤出常规高收益辅助），并在 JSON 与 Markdown 顶部显式提示全量扫描参数。
+- **候选池上限与相关度分层选池**：默认 `--max-candidates 150`（硬上限 `400`）；发生截断时按目标技能的伤害类型/标签相关度与 Tier 分层预排并保底 `>=75%` 常规辅助名额（避免按字母序砍掉核心增伤辅助或让血脉辅助挤出常规辅助），并在 JSON 与 Markdown 顶部显式提示全量扫描参数。
 - **无信号透明披露**：当 `--rank ehp`（或 `dps`）全部有效候选目标指标增量均 `<= 0` 时，JSON 标注 `metricHasPositiveDelta: false` / `allZeroTargetMetric`，Markdown 顶部明示改按次级指标排序，防止误读。
 - **PoE2 `1.0` 唯一性护栏**：同组同 `gemFamily`（支持逗号多家族集合交集）辅助自动跳过（`--replace <gemIdx>` 时放行被替换槽位的 family 且禁止替换主动技能）；全构筑仅限 1 颗的 `isLineage` 血脉辅助与全局精魂保留辅助跨组去重，普通辅助允许跨组复用；精魂不足标 `[Spirit Overflow]`。
 - **零残留自证**：试算完自动恢复 `gemList`、主技能组与派生缓存并回验基线（`verified: true`）；无子命令的 `pob2 skills` 100% 保持原样兼容。

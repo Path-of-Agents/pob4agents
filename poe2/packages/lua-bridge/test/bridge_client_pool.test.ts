@@ -771,14 +771,17 @@ describe("@pob4agents/lua-bridge gate_result LaunchServer.lua optional probe", (
 });
 
 describe("@pob4agents/lua-bridge LONG_RPC_METHODS and timeout resolution", () => {
-  it("includes trade_generate_query and trade_eval_items and rejects invalid timeoutMs", () => {
+  it("includes trade_generate_query, trade_eval_items, and rank_supports and rejects invalid timeoutMs", () => {
     assert.equal(LONG_RPC_METHODS.has("trade_generate_query"), true);
     assert.equal(LONG_RPC_METHODS.has("trade_eval_items"), true);
+    assert.equal(LONG_RPC_METHODS.has("rank_supports"), true);
     assert.equal(
       resolveRpcTimeoutMs("trade_generate_query", undefined, 20_000),
       LONG_RPC_TIMEOUT_MS,
     );
     assert.equal(resolveRpcTimeoutMs("trade_eval_items", undefined, 20_000), LONG_RPC_TIMEOUT_MS);
+    assert.equal(resolveRpcTimeoutMs("rank_supports", undefined, 20_000), LONG_RPC_TIMEOUT_MS);
+    assert.equal(resolveRpcTimeoutMs("rank_supports", 120_000, 20_000), 120_000);
     assert.equal(resolveRpcTimeoutMs("trade_generate_query", 120_000, 20_000), 120_000);
     assert.equal(resolveRpcTimeoutMs("get_stats", undefined, 20_000), 20_000);
     for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {

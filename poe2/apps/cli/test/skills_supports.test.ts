@@ -133,10 +133,15 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
         assert.equal(parseJsonObj(res.stdout).code, "POE2-INVALID-ARGS");
       }
 
-      // `pob2 help skills` shows the `supports` subcommand while preserving bare `skills` usage
+      // `pob2 help skills` lists `supports` and `pob2 help skills supports` matches `--max-candidates 150`
       const helpRes = await captureCli(["help", "skills"], { env });
       assert.equal(helpRes.code, 0, helpRes.stderr);
       assert.ok(helpRes.stdout.includes("supports"));
+
+      const subHelpRes = await captureCli(["help", "skills", "supports"], { env });
+      assert.equal(subHelpRes.code, 0, subHelpRes.stderr);
+      assert.ok(subHelpRes.stdout.includes("--max-candidates 150"));
+      assert.equal(subHelpRes.stdout.includes("--max-candidates 40"), false);
 
       // Bare `pob2 skills` rejects `supports`-only flags (proves bare `skills` parser is untouched)
       const bareReject = await captureCli(["skills", "--rank", "dps", "--json"], { env });
@@ -234,10 +239,12 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
       assert.equal(skillsBefore.ok, true);
       assert.equal(summaryBefore.ok, true);
 
-      // Run --rank dps --top 5 (with small --max-candidates 15 for fast test execution)
+      // Run --rank dps --top 5 with default full pool (150) AND full-scan (--max-candidates 260) on real PoB2
       const dpsRun = await captureCli(
-        ["skills", "supports", "--rank", "dps", "--top", "5", "--max-candidates", "15", "--json"],
-        { env },
+        ["skills", "supports", "--rank", "dps", "--top", "5", "--json"],
+        {
+          env,
+        },
       );
       assert.equal(dpsRun.code, 0, dpsRun.stderr || dpsRun.stdout);
       const dpsObj = parseJsonObj(dpsRun.stdout);
@@ -248,15 +255,50 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
         `Expected verified=true, drift=${JSON.stringify(dpsObj.drift)}`,
       );
       assert.ok(
+        typeof dpsObj.evaluatedCount === "number" && dpsObj.evaluatedCount >= 150,
+        `Expected default pool to evaluate >= 150 supports, got ${String(dpsObj.evaluatedCount)}`,
+      );
+      assert.ok(
         isRecord(dpsObj.baseline) &&
           typeof dpsObj.baseline.dps === "number" &&
           dpsObj.baseline.dps > 0,
       );
-      assert.ok(isUnknownArray(dpsObj.ranked) && dpsObj.ranked.length > 0);
-      assert.ok(dpsObj.ranked.length <= 5);
+      assert.ok(isUnknownArray(dpsObj.ranked) && dpsObj.ranked.length === 5);
       assert.ok(
         dpsObj.ranked.some((r) => isRecord(r) && typeof r.dpsDelta === "number" && r.dpsDelta > 0),
         "Expected at least one positive real DPS delta on Leap Slam",
+      );
+
+      // Full-pool scan (200+ eligible supports) completes cleanly with deterministic Top 5 and zero drift
+      const fullScanRun1 = await captureCli(
+        ["skills", "supports", "--rank", "dps", "--top", "5", "--max-candidates", "260", "--json"],
+        { env },
+      );
+      assert.equal(fullScanRun1.code, 0, fullScanRun1.stderr || fullScanRun1.stdout);
+      const fullScanObj1 = parseJsonObj(fullScanRun1.stdout);
+      assert.equal(fullScanObj1.ok, true);
+      assert.equal(fullScanObj1.verified, true);
+      assert.equal(fullScanObj1.truncated, false);
+      assert.ok(
+        typeof fullScanObj1.evaluatedCount === "number" && fullScanObj1.evaluatedCount >= 200,
+        `Expected full scan to evaluate >= 200 supports, got ${String(fullScanObj1.evaluatedCount)}`,
+      );
+      assert.ok(isUnknownArray(fullScanObj1.ranked) && fullScanObj1.ranked.length === 5);
+      const topNames1 = fullScanObj1.ranked.map((r) => (isRecord(r) ? r.name : ""));
+
+      const fullScanRun2 = await captureCli(
+        ["skills", "supports", "--rank", "dps", "--top", "5", "--max-candidates", "260", "--json"],
+        { env },
+      );
+      assert.equal(fullScanRun2.code, 0, fullScanRun2.stderr || fullScanRun2.stdout);
+      const fullScanObj2 = parseJsonObj(fullScanRun2.stdout);
+      assert.equal(fullScanObj2.verified, true);
+      assert.ok(isUnknownArray(fullScanObj2.ranked));
+      const topNames2 = fullScanObj2.ranked.map((r) => (isRecord(r) ? r.name : ""));
+      assert.deepEqual(
+        topNames2,
+        topNames1,
+        "Full-pool Top 5 support ranking must be deterministic",
       );
 
       // Run --rank ehp --top 5
@@ -321,6 +363,95 @@ describe("skills supports daemon handler, CLI validation, and backward compatibi
       const summaryAfter = parseJsonObj((await captureCli(["summary", "--json"], { env })).stdout);
       assert.equal(skillsAfter.mainSocketGroup, skillsBefore.mainSocketGroup);
       assert.deepEqual(skillsAfter.groups, skillsBefore.groups);
+      assert.equal(summaryAfter.primaryDps, summaryBefore.primaryDps);
+      assert.equal(summaryAfter.totalEhp, summaryBefore.totalEhp);
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores another group's FullDPS when ranking a non-FullDPS target group and restores zero drift", {
+    timeout: 120_000,
+  }, async (t) => {
+    const engineDir = resolveLiveEngineDir();
+    if (engineDir.length === 0) {
+      t.skip("No local PoB2 engine found; skipping live non-FullDPS group ranking test.");
+      return;
+    }
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-skills-non-fulldps-"));
+    const assets = locatePoe2Assets({});
+    const daemon = await startDaemonServer({
+      runtimeDir: tmpDir,
+      engineDir,
+      assetsDir: assets.assetsRoot,
+      luaDir: assets.luaDir,
+      dataDir: assets.dataDir,
+      offline: true,
+      idleTimeoutSec: 300,
+    });
+
+    try {
+      const env = {
+        POB2_RUNTIME_DIR: tmpDir,
+        POB2_ENGINE_DIR: engineDir,
+        POB2_ASSETS_DIR: assets.assetsRoot,
+        ...(process.env.POB2_LUAJIT ? { POB2_LUAJIT: process.env.POB2_LUAJIT } : {}),
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const mixedFullDpsXml = LIVE_WARRIOR_BUILD_XML.replace(
+        '<Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="false">\n      <Gem gemId="Metadata/Items/Gems/SkillGemLeapSlam"',
+        '<Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true">\n      <Gem gemId="Metadata/Items/Gems/SkillGemLeapSlam"',
+      );
+      assert.notEqual(mixedFullDpsXml, LIVE_WARRIOR_BUILD_XML);
+      const loadMixed = await captureCli(["load", xmlToShareCode(mixedFullDpsXml), "--json"], {
+        env,
+      });
+      assert.equal(loadMixed.code, 0, loadMixed.stderr || loadMixed.stdout);
+
+      const summaryBefore = parseJsonObj((await captureCli(["summary", "--json"], { env })).stdout);
+      assert.equal(summaryBefore.ok, true);
+
+      const run = await captureCli(
+        [
+          "skills",
+          "supports",
+          "--group",
+          "2",
+          "--rank",
+          "dps",
+          "--top",
+          "5",
+          "--max-candidates",
+          "30",
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(run.code, 0, run.stderr || run.stdout);
+      const obj = parseJsonObj(run.stdout);
+      assert.equal(obj.ok, true);
+      assert.equal(obj.groupIndex, 2);
+      assert.equal(obj.mainSocketGroup, 1);
+      assert.equal(
+        obj.verified,
+        true,
+        `Expected verified=true, drift=${JSON.stringify(obj.drift)}`,
+      );
+      assert.ok(
+        isRecord(obj.baseline) && obj.baseline.dpsKey !== "FullDPS",
+        `Expected non-FullDPS group #2 to ignore FullDPS, got ${JSON.stringify(obj.baseline)}`,
+      );
+      assert.equal(obj.metricHasPositiveDelta, true);
+      assert.ok(
+        isUnknownArray(obj.ranked) &&
+          obj.ranked.some((r) => isRecord(r) && typeof r.dpsDelta === "number" && r.dpsDelta > 0),
+        "Expected positive real CombinedDPS delta on non-FullDPS group #2",
+      );
+
+      const summaryAfter = parseJsonObj((await captureCli(["summary", "--json"], { env })).stdout);
       assert.equal(summaryAfter.primaryDps, summaryBefore.primaryDps);
       assert.equal(summaryAfter.totalEhp, summaryBefore.totalEhp);
     } finally {
