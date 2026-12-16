@@ -196,7 +196,7 @@ export function buildItemSemanticComboIndex(
  */
 const CHOICE_BOX_SELECTOR_LINE_RE = /\b(?:select|choose)\s+(?:a|an|\d+)\b/i;
 
-export function isChoiceBoxSelectorLine(line: string): boolean {
+function isChoiceBoxSelectorLine(line: string): boolean {
   return CHOICE_BOX_SELECTOR_LINE_RE.test(line);
 }
 

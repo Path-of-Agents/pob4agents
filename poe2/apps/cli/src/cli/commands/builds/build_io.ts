@@ -146,13 +146,14 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--clipboard"],
+      booleans: ["--clipboard", "--force"],
       strings: ["--target", "--slot", "--file", "--builds-dir"],
     },
     "load",
   );
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
+  const forceReload = parsed.booleans.get("--force") === true;
   const fileFlag = parsed.strings.get("--file");
   const inlinePos = parsed.positionals[0];
   const resolvedInput = resolveCliInput({
@@ -276,6 +277,7 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
         ...(buildsDirRaw !== undefined ? { builds_dir: path.resolve(ctx.cwd, buildsDirRaw) } : {}),
         ...(effectiveProxy !== null ? { proxy: effectiveProxy } : {}),
         ...(isOffline ? { offline: true } : {}),
+        ...(forceReload ? { force: true } : {}),
       },
       { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
     );
@@ -563,7 +565,8 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
     name: "load",
     summary:
       "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
-    usage: "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>]",
+    usage:
+      "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
     handler: handleLoadCommand,
   });
 

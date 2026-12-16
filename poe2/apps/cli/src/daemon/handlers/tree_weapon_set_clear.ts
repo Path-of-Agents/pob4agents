@@ -114,6 +114,7 @@ export async function handleTreeWeaponSetClearRpc(
     rec.buildInfo = mergedBuildInfo;
     rec.pendingRehydrate = false;
     rec.rev += 1;
+    rec.lastLoadSnapshot = undefined;
     client.recordLoadedBuild(nextCode, mergedBuildInfo);
     host.persistSlotsRecovery();
 

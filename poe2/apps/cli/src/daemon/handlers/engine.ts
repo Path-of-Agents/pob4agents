@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  clearSlotRedTextGate,
   ensureSlotRedTextGate,
   markSlotRedTextProbeDegraded,
   recordSlotRedTextAck,
@@ -34,6 +35,54 @@ const BRIDGE_RPC_SLOT_EXEMPT_METHODS: ReadonlySet<string> = new Set([
   "set_locale",
   "set_translate",
 ]);
+
+// Strictly read-only bridge methods; any other (or unknown) method is treated as
+// potentially mutating LuaJIT state and invalidates the slot's idempotent load cache.
+const BRIDGE_RPC_READ_ONLY_METHODS: ReadonlySet<string> = new Set([
+  "ping",
+  "version",
+  "get_engine_diagnostics",
+  "export_code",
+  "save_xml",
+  "get_build_info",
+  "get_build_header",
+  "get_notes",
+  "get_stats",
+  "get_sidebar",
+  "direct_calc",
+  "list_skills",
+  "list_config",
+  "list_items",
+  "list_specs",
+  "item_raw",
+  "item_tooltip",
+  "get_weapon_set_state",
+  "get_tree_state",
+  "get_tree_topology",
+  "tree_data",
+  "eval_isolated_node",
+  "node_power",
+  "eval_node_paths",
+  "rank_supports",
+  "rank_uniques_slot",
+  "trade_generate_query",
+  "trade_eval_items",
+  "compute_grad_build",
+  "deep_audit_probe",
+  "eval_honest_dehydration",
+  "get_spirit_breakdown",
+  "red_text_probe",
+]);
+
+const BRIDGE_RPC_BUILD_REPLACE_METHODS: ReadonlySet<string> = new Set([
+  "import_code",
+  "load_xml",
+  "new_build",
+]);
+
+function isReadOnlyBridgeRpcMethod(method: string): boolean {
+  return BRIDGE_RPC_READ_ONLY_METHODS.has(method) || method.startsWith("inspect_");
+}
 
 /**
  * Run `fn` with every engine stopped and every slot held, so nothing spawns
@@ -191,7 +240,24 @@ export async function handleBridgeRpc(
         }
       }
     }
-    return client.callRaw(method, rpcParams, timeoutMs);
+    const rpcResult = await client.callRaw(method, rpcParams, timeoutMs);
+    if (!isReadOnlyBridgeRpcMethod(method)) {
+      const slotRec = rec ?? host.getSlotRecord(target);
+      slotRec.lastLoadSnapshot = undefined;
+      slotRec.rev += 1;
+      if (BRIDGE_RPC_BUILD_REPLACE_METHODS.has(method)) {
+        slotRec.committedCode = null;
+        slotRec.buildInfo = null;
+        slotRec.pendingRehydrate = false;
+        clearSlotRedTextGate(slotRec);
+        client.lastGoodCode = null;
+        if (method === "new_build") {
+          client.hasLoadedBuild = false;
+        }
+        host.persistSlotsRecovery();
+      }
+    }
+    return rpcResult;
   });
   return { ok: true, game: GAME_ID, target, method, result };
 }

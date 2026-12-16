@@ -21,8 +21,9 @@ import {
   isValidEngineDir,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
-import { DaemonManager } from "@pob4agents/pob2-cli";
+import { DaemonManager, startDaemonServer } from "@pob4agents/pob2-cli";
 import { formatAuditMarkdown } from "../src/cli/commands/builds/audit_format.js";
+import { captureCli } from "./support/cli.js";
 
 function makeSampleBuildXml(level: number, notes = "Baseline"): string {
   return [
@@ -279,8 +280,98 @@ describe("Daemon slot load idempotency, WeGame resident cache, and diagnose Mark
       const afterEvict = await manager.dispatch("load", { target: "main", source: xmlB });
       assert.equal(afterEvict.reused, undefined);
       assert.equal(telemetry.importCalls, importsBeforeEvictReload + 1);
+
+      // Mutating bridge_rpc (set_config) bypasses high-level handlers -> must invalidate fast-path!
+      const readOnlyRes = await manager.dispatch("bridge_rpc", {
+        target: "main",
+        method: "get_stats",
+        params: {},
+      });
+      assert.equal(readOnlyRes.ok, true);
+      const stillReusedAfterReadOnly = await manager.dispatch("load", {
+        target: "main",
+        source: xmlB,
+      });
+      assert.equal(stillReusedAfterReadOnly.reused, true);
+
+      const mutRpc = await manager.dispatch("bridge_rpc", {
+        target: "main",
+        method: "set_config",
+        params: { var: "enemyIsBoss", value: "Pinnacle" },
+      });
+      assert.equal(mutRpc.ok, true);
+      const importsBeforeMutReload = telemetry.importCalls;
+      const afterMutBridgeRpc = await manager.dispatch("load", { target: "main", source: xmlB });
+      assert.equal(afterMutBridgeRpc.reused, undefined);
+      assert.equal(telemetry.importCalls, importsBeforeMutReload + 1);
+
+      // Build-replacing bridge_rpc (import_code) must clear committedCode + snapshot so reloading xmlB never reuses stale state!
+      const replaceRpc = await manager.dispatch("bridge_rpc", {
+        target: "main",
+        method: "import_code",
+        params: { code: xmlToShareCode(xmlA), mode: "replace" },
+      });
+      assert.equal(replaceRpc.ok, true);
+      const importsBeforeReplaceReload = telemetry.importCalls;
+      const afterReplaceBridgeRpc = await manager.dispatch("load", {
+        target: "main",
+        source: xmlB,
+      });
+      assert.equal(afterReplaceBridgeRpc.reused, undefined);
+      assert.equal(telemetry.importCalls, importsBeforeReplaceReload + 1);
+      const restoredNotes = await manager.dispatch("notes", { target: "main" });
+      assert.equal(restoredNotes.text, "Updated");
     } finally {
       await manager.shutdownAll();
+      fs.rmSync(rtDir, { recursive: true, force: true });
+    }
+  });
+
+  it("forwards CLI load --force to bypass daemon idempotent fast-path while keeping default reload reused", async () => {
+    const rtDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-load-force-"));
+    const telemetry: MockLoadTelemetry = { importCalls: 0, redTextCalls: 0, spawnCount: 0 };
+    const server = await startDaemonServer({
+      runtimeDir: rtDir,
+      engineDir: rtDir,
+      bridgeClientFactory: createCountingBridgeFactory(rtDir, telemetry),
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
+    });
+    try {
+      const env = {
+        ...process.env,
+        POB2_RUNTIME_DIR: rtDir,
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const code = xmlToShareCode(makeSampleBuildXml(91, "Baseline"));
+
+      const load1 = await captureCli(["load", code, "--json"], { runtimeDir: rtDir, env });
+      assert.equal(load1.code, 0, load1.stderr);
+      const parsed1: unknown = JSON.parse(load1.stdout);
+      assert.ok(isRecord(parsed1));
+      assert.equal(parsed1.reused, undefined);
+      assert.equal(telemetry.importCalls, 1);
+
+      const load2 = await captureCli(["load", code, "--json"], { runtimeDir: rtDir, env });
+      assert.equal(load2.code, 0, load2.stderr);
+      const parsed2: unknown = JSON.parse(load2.stdout);
+      assert.ok(isRecord(parsed2));
+      assert.equal(parsed2.reused, true);
+      assert.equal(telemetry.importCalls, 1);
+
+      const loadForce = await captureCli(["load", code, "--force", "--json"], {
+        runtimeDir: rtDir,
+        env,
+      });
+      assert.equal(loadForce.code, 0, loadForce.stderr);
+      const parsedForce: unknown = JSON.parse(loadForce.stdout);
+      assert.ok(isRecord(parsedForce));
+      assert.equal(parsedForce.reused, undefined);
+      assert.equal(telemetry.importCalls, 2);
+    } finally {
+      await server.stop();
       fs.rmSync(rtDir, { recursive: true, force: true });
     }
   });
