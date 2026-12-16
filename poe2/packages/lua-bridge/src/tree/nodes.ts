@@ -70,6 +70,8 @@ export interface TreeLuaNode {
   readonly connections: readonly number[];
   /** Quoted stat lines from `stats`, in file order. */
   readonly stats: readonly string[];
+  /** Quoted stat lines from nested `options` entries (e.g. PoE2 1.0 switchable ascendancy nodes). */
+  readonly optionStats?: readonly string[] | undefined;
   /** Optional PoE2 1.0 conditional unlock constraint (`unlockConstraint`). */
   readonly unlockConstraint?: NodeUnlockConstraint | undefined;
 }
@@ -102,6 +104,20 @@ function readConnections(entry: string): number[] {
 function readPositiveIntField(re: RegExp, block: string): number | undefined {
   const n = readNumber(re, block);
   return n !== null && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+function readOptionStats(entry: string): string[] {
+  const optionsBody = extractLuaTableBody(entry, "options");
+  if (optionsBody === null) {
+    return [];
+  }
+  const out: string[] = [];
+  forEachLuaIdBlock(optionsBody, (_optId, optEntry) => {
+    for (const line of readQuoted(extractLuaTableBody(optEntry, "stats"))) {
+      out.push(line);
+    }
+  });
+  return out;
 }
 
 function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
@@ -153,6 +169,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
   forEachLuaIdBlock(nodesBody, (id, entry) => {
     const block = luaTopLevelFields(entry);
     const classesStartBody = extractLuaTableBody(entry, "classesStart");
+    const optionStats = readOptionStats(entry);
     const unlockConstraint = readUnlockConstraint(entry);
     nodes.push({
       id,
@@ -176,6 +193,7 @@ export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
       y: readNumber(RE_Y, block),
       connections: readConnections(entry),
       stats: readQuoted(extractLuaTableBody(entry, "stats")),
+      ...(optionStats.length > 0 ? { optionStats } : {}),
       ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
     });
   });

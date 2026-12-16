@@ -17,7 +17,7 @@
   pob2 diagnose [--target main] [--overcap 20] [--chaos-floor 0] [--node-power] [--all-red] [--section S] [--fields F]
   pob2 summary [--target main] [--section S] [--fields F]     # Fast snapshot with PoB2 patch stamp
   pob2 audit [--target main] [--overcap 20] [--chaos-floor 0] [--all-red] # 4-dim dehydration + red-text/unsimulated triage
-  pob2 compare [REF_SOURCE] [--ref-target ref] [--target main] # 5-dim Compare Power Report
+  pob2 compare [REF_SLOT|REF_SOURCE] [--ref-target ref] [--target main] # 5-dim Compare Power Report
   pob2 diff <source> [--target main]                          # Structural diff against another source
   pob2 items [--slot S] | pob2 skills | pob2 tree | pob2 config | pob2 notes [<d2core_url> [--var N] [--no-comments] [--section S]] | pob2 export [--xml] [--share poe2db [--lang en|zh-CN|zh-TW]] [--drop-weapon-set 1|2|3]
   pob2 tree weapon-set clear <1|2|3> [--apply] [--target main] # Dry-run by default; clears one weapon set (useful for Master at Arms WS3 before poe2db.tw sharing)
@@ -49,11 +49,11 @@ All `what-if` subcommands execute inside an in-memory CoW snapshot (`applied=fal
 - **`restoreFallback` Honest Disclosure**: If `what-if` returns a non-empty `restoreFallback` (indicating a full build re-import fallback to clear engine state drift), ALWAYS relay that string verbatim to the user — never omit or silence it.
 ```powershell
 pob2 what-if equip --slot "Weapon 1" (--item-text "<txt>" | --item-file f | --unequip) [--weapon-swap] [--apply]
-# Shorthand unequip: pob2 what-if equip --unequip "Body Armour"
-pob2 what-if tree --tree-node <id> [--alloc-mode 0|1|2] [--attribute-node <id> --attribute str|dex|int] [--apply]
-pob2 what-if skill --gem-group G [--gem-index I] [--gem-level N] [--gem-quality Q] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--apply]
+# Supports WS1/WS2/WS3 slots ("Weapon 1 Set 3", "Weapon 2 Set 3"); shorthand unequip: pob2 what-if equip --unequip "Body Armour"
+pob2 what-if tree --tree-node <id> [--alloc-mode 0|1|2|3] [--attribute-node <id> --attribute str|dex|int] [--apply]
+pob2 what-if skill [--main-socket-group G] [--main-active-skill A] [--gem-group G [--gem-index I] [--gem-level N] [--gem-quality Q] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]
 pob2 what-if config [--level N] [--config-key K --config-value V] [--custom-mods "<txt>"] [--apply]
-pob2 what-if apply --spec '{"config":{"level":95,"enemyLevel":82},"tree":{"tree_node":331}}' [--apply]
+pob2 what-if apply (--spec '{"config":{"level":95},"mainSocketGroup":4}' | --ops '[{"mainSocketGroup":4},{"gemGroup":4,"set3":true}]') [--apply]
 # Also accepts --spec-file <path> with flat or nested JSON specs
 ```
 

@@ -36,6 +36,7 @@ import {
   type TreeGrantedSkillRef,
 } from "./skill_binding.js";
 import { buildWeGameNotesText } from "./skill_notes.js";
+import { selectDefaultMainSocketGroup } from "./skill_selection.js";
 import {
   CHARACTER_RUNE_SLOTS,
   type ClassSpec,
@@ -100,12 +101,7 @@ function formatPob2Xml(params: {
 }): string {
   const csv = (nums: readonly number[]): string => nums.join(",");
   const ascInternal = params.spec.ascendancyInternalId || "nil";
-  const firstActiveIdx = params.skillGroups.findIndex(
-    (g) => g.enabled !== false && g.gems.some((gem) => !gem.cand.isSupport),
-  );
-  const firstEnabledIdx =
-    firstActiveIdx >= 0 ? firstActiveIdx : params.skillGroups.findIndex((g) => g.enabled !== false);
-  const mainGroupNum = firstEnabledIdx >= 0 ? firstEnabledIdx + 1 : 1;
+  const mainGroupNum = selectDefaultMainSocketGroup(params.skillGroups);
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     "<PathOfBuilding2>",

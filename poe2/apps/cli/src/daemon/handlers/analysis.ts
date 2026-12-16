@@ -42,7 +42,7 @@ import {
   readOptionalBoolean,
   readOptionalNumber,
 } from "@pob4agents/core";
-import { normalizeSlotName } from "@pob4agents/lua-bridge";
+import { type BridgeClient, normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcHost } from "../types.js";
 import { registerAblateHandler } from "./ablate.js";
 import { requireBridgePool } from "./engine.js";
@@ -54,7 +54,7 @@ import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge
 async function runAnalyzerOnSlot<T extends object>(
   host: DaemonRpcHost,
   rawTarget: string | undefined,
-  fn: (worker: AnalyzerWorker) => Promise<T>,
+  fn: (worker: AnalyzerWorker, client: BridgeClient) => Promise<T>,
 ): Promise<Record<string, unknown>> {
   const target = normalizeSlotName(rawTarget);
   const rec = host.requireLoadedSlot(target);
@@ -64,7 +64,7 @@ async function runAnalyzerOnSlot<T extends object>(
     const worker = wrapBridgeClientAsAnalyzerWorker(client, rec, host.engineDir, () =>
       host.persistSlotsRecovery(),
     );
-    const result = await fn(worker);
+    const result = await fn(worker, client);
     return Object.fromEntries(Object.entries(result));
   });
 }
@@ -356,7 +356,7 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
       red_text_ack: _ignoredAck,
       ...spec
     } = params;
-    return runAnalyzerOnSlot(host, target, async (worker) => {
+    return runAnalyzerOnSlot(host, target, async (worker, client) => {
       const gateRev = rec.rev;
       const gate = await ensureSlotRedTextGate(rec, worker);
       const run = () => runWhatIf(worker, spec, { apply, target });
@@ -369,6 +369,14 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
         gateRev,
       );
       if (apply) {
+        const freshInfo = await worker.call("get_build_info", {}).catch(() => null);
+        if (isRecord(freshInfo)) {
+          rec.buildInfo = freshInfo;
+          if (rec.committedCode !== null && rec.committedCode.length > 0) {
+            client.recordLoadedBuild(rec.committedCode, freshInfo);
+          }
+          host.persistSlotsRecovery();
+        }
         await refreshSlotRedTextGate(rec, worker).catch(() => markSlotRedTextProbeDegraded(rec));
       }
       return stamped;

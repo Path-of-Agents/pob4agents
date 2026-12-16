@@ -37,12 +37,16 @@ const LEGACY_WHATIF_FLAG_DOMAIN: Readonly<Record<string, string>> = {
   "--gem-enabled": "skill",
   "--set1": "skill",
   "--set2": "skill",
+  "--set3": "skill",
+  "--main-socket-group": "skill",
+  "--main-active-skill": "skill",
   "--level": "config",
   "--config-key": "config",
   "--config-value": "config",
   "--custom-mods": "config",
   "--spec": "apply",
   "--spec-file": "apply",
+  "--ops": "apply",
   "--variants": "apply",
 };
 
@@ -288,6 +292,9 @@ async function handleWhatIfSkill(ctx: CliCommandContext, args: readonly string[]
         "--gem-enabled",
         "--set1",
         "--set2",
+        "--set3",
+        "--main-socket-group",
+        "--main-active-skill",
       ],
     },
     "what-if skill",
@@ -307,36 +314,53 @@ async function handleWhatIfSkill(ctx: CliCommandContext, args: readonly string[]
   const gemEnabled = parseBoolOption(parsed.strings.get("--gem-enabled"), "--gem-enabled");
   const set1 = parseBoolOption(parsed.strings.get("--set1"), "--set1");
   const set2 = parseBoolOption(parsed.strings.get("--set2"), "--set2");
+  const set3 = parseBoolOption(parsed.strings.get("--set3"), "--set3");
+  const mainSocketGroup = parseIntFlag(
+    parsed.strings.get("--main-socket-group"),
+    "--main-socket-group",
+    { min: 1 },
+  );
+  const mainActiveSkill = parseIntFlag(
+    parsed.strings.get("--main-active-skill"),
+    "--main-active-skill",
+    { min: 1 },
+  );
 
-  if (
-    gemIndex === undefined &&
-    gemLevel === undefined &&
-    gemQuality === undefined &&
-    gemEnabled === undefined &&
-    set1 === undefined &&
-    set2 === undefined
-  ) {
+  const hasGemOrWeaponSetEdit =
+    gemIndex !== undefined ||
+    gemLevel !== undefined ||
+    gemQuality !== undefined ||
+    gemEnabled !== undefined ||
+    set1 !== undefined ||
+    set2 !== undefined ||
+    set3 !== undefined;
+  const hasMainSkillEdit = mainSocketGroup !== undefined || mainActiveSkill !== undefined;
+
+  if (!hasGemOrWeaponSetEdit && !hasMainSkillEdit) {
     throw makeNoOpError(
-      "what-if skill requires at least one skill edit (--gem-level, --gem-quality, --gem-enabled, --set1, or --set2) (POE2-NO-OP).",
+      "what-if skill requires at least one skill edit (--main-socket-group, --main-active-skill, --gem-level, --gem-quality, --gem-enabled, --set1, --set2, or --set3) (POE2-NO-OP).",
     );
   }
-  if (gemGroup === undefined) {
+  if (hasGemOrWeaponSetEdit && gemGroup === undefined) {
     throw new AppError(
       "POE2-INVALID-ARGS",
       "InvalidArgs",
-      "what-if skill requires --gem-group <1-based index>.",
+      "what-if skill requires --gem-group <1-based index> for gem or weapon-set edits.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
 
   return dispatchWhatIf(ctx, target, apply, {
-    gem_group: gemGroup,
+    ...(gemGroup !== undefined ? { gem_group: gemGroup } : {}),
     ...(gemIndex !== undefined ? { gem_index: gemIndex } : {}),
     ...(gemLevel !== undefined ? { gem_level: gemLevel } : {}),
     ...(gemQuality !== undefined ? { gem_quality: gemQuality } : {}),
     ...(gemEnabled !== undefined ? { gem_enabled: gemEnabled } : {}),
     ...(set1 !== undefined ? { set1 } : {}),
     ...(set2 !== undefined ? { set2 } : {}),
+    ...(set3 !== undefined ? { set3 } : {}),
+    ...(mainSocketGroup !== undefined ? { main_socket_group: mainSocketGroup } : {}),
+    ...(mainActiveSkill !== undefined ? { main_active_skill: mainActiveSkill } : {}),
   });
 }
 
@@ -377,7 +401,7 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
     args,
     {
       booleans: ["--apply", "--commit"],
-      strings: ["--target", "--spec", "--spec-file", "--variants"],
+      strings: ["--target", "--spec", "--spec-file", "--ops", "--variants"],
     },
     "what-if apply",
   );
@@ -385,7 +409,21 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
   const doApply =
     parsed.booleans.get("--apply") === true || parsed.booleans.get("--commit") === true;
   const specRaw = parsed.strings.get("--spec") ?? parsed.strings.get("--spec-file");
+  const opsRaw = parsed.strings.get("--ops");
   const variantsRaw = parsed.strings.get("--variants");
+
+  const modeCount =
+    (specRaw !== undefined ? 1 : 0) +
+    (opsRaw !== undefined ? 1 : 0) +
+    (variantsRaw !== undefined ? 1 : 0);
+  if (modeCount > 1) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Use only one of --spec/--spec-file, --ops, or --variants in `what-if apply`.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
 
   if (variantsRaw !== undefined) {
     const parsedVariants = parseJsonOrFile(variantsRaw, ctx.cwd);
@@ -397,9 +435,22 @@ async function handleWhatIfApply(ctx: CliCommandContext, args: readonly string[]
     return dispatchWhatIf(ctx, target, false, { variants: parsedVariants });
   }
 
+  if (opsRaw !== undefined) {
+    const parsedOps = parseJsonOrFile(opsRaw, ctx.cwd);
+    if (!Array.isArray(parsedOps)) {
+      throw new AppError("POE2-INVALID-ARGS", "InvalidArgs", "--ops must be a JSON array.", {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+      });
+    }
+    if (parsedOps.length === 0) {
+      throw makeNoOpError("Empty `--ops` array provided to `what-if apply` (POE2-NO-OP).");
+    }
+    return dispatchWhatIf(ctx, target, doApply, { ops: parsedOps });
+  }
+
   if (specRaw === undefined) {
     throw makeNoOpError(
-      "what-if apply requires --spec <json|@file> or --spec-file <path> (POE2-NO-OP).",
+      "what-if apply requires --spec <json|@file>, --spec-file <path>, --ops <json|@file>, or --variants <json|@file> (POE2-NO-OP).",
     );
   }
   const parsedSpec = parseJsonOrFile(specRaw, ctx.cwd);
@@ -506,8 +557,9 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
       {
         name: "skill",
         usage:
-          "--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false]",
-        summary: "Test gem edits or skill group weapon-set bindings (enforces POE2-NO-OP).",
+          "[--main-socket-group <n>] [--main-active-skill <n>] [--gem-group <n> [--gem-index <n>] [--gem-level <n>] [--gem-quality <n>] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]",
+        summary:
+          "Switch main skill group/active skill, test gem edits, or edit WS1/WS2/WS3 bindings (enforces POE2-NO-OP).",
       },
       {
         name: "config",
@@ -526,7 +578,7 @@ export function registerWhatIfCommands(registry: CliCommandRegistry): void {
       {
         name: "apply",
         usage:
-          "(--spec <json|@file> | --spec-file <path> | --variants <json|@file>) [--apply|--commit]",
+          "(--spec <json|@file> | --spec-file <path> | --ops <json|@file> | --variants <json|@file>) [--apply|--commit]",
         summary: "Execute atomic multi-domain CoW mutation or variant batch.",
       },
     ],

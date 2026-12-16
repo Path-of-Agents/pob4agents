@@ -569,13 +569,21 @@ export function parseTreeGrantedSkillsFromLua(
   treeLuaText: string,
 ): readonly TreeGrantedSkillEntry[] {
   const out: TreeGrantedSkillEntry[] = [];
+  const seen = new Set<string>();
   for (const node of readTreeLuaNodes(treeLuaText)) {
-    for (const stat of node.stats) {
+    const statSources =
+      node.optionStats !== undefined ? [...node.stats, ...node.optionStats] : node.stats;
+    for (const stat of statSources) {
       const m = TREE_GRANTS_SKILL_RE.exec(stat.trim());
       const rawName = m?.[2]?.trim() ?? "";
       if (rawName.length === 0) {
         continue;
       }
+      const dedupeKey = `${node.id}::${rawName.toLowerCase()}`;
+      if (seen.has(dedupeKey)) {
+        continue;
+      }
+      seen.add(dedupeKey);
       const level = m?.[1] !== undefined ? Number.parseInt(m[1], 10) : 1;
       out.push({
         nodeId: node.id,

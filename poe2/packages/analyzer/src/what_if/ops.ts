@@ -40,9 +40,15 @@ export async function applySkillWeaponSetOp(
       } else {
         const curSet1 = typeof existing.set1 === "boolean" ? existing.set1 : undefined;
         const curSet2 = typeof existing.set2 === "boolean" ? existing.set2 : undefined;
+        const curSet3 = typeof existing.set3 === "boolean" ? existing.set3 : undefined;
         const set1Same = spec.set1 === undefined || curSet1 === spec.set1;
         const set2Same = spec.set2 === undefined || curSet2 === spec.set2;
-        if (curSet1 !== undefined && curSet2 !== undefined && set1Same && set2Same) {
+        const set3Same = spec.set3 === undefined || curSet3 === spec.set3;
+        const allRequestedKnown =
+          (spec.set1 === undefined || curSet1 !== undefined) &&
+          (spec.set2 === undefined || curSet2 !== undefined) &&
+          (spec.set3 === undefined || curSet3 !== undefined);
+        if (allRequestedKnown && set1Same && set2Same && set3Same) {
           preNoOp = true;
         }
       }
@@ -77,6 +83,7 @@ export async function applySkillWeaponSetOp(
     ...(spec.gemIndex !== undefined ? { gemIndex: spec.gemIndex } : {}),
     ...(spec.set1 !== undefined ? { set1: spec.set1 } : {}),
     ...(spec.set2 !== undefined ? { set2: spec.set2 } : {}),
+    ...(spec.set3 !== undefined ? { set3: spec.set3 } : {}),
   };
 
   const wsRes = await worker.call("set_skill_weapon_set", wsp);
@@ -85,6 +92,7 @@ export async function applySkillWeaponSetOp(
     wsRes.changed === false ||
     (wsRes.matchedCount !== undefined && readInteger(wsRes, "matchedCount", 1) === 0);
   const isNoOp = rpcNoOp || (wsRes.changed !== true && preNoOp);
+  const set3Suffix = spec.set3 !== undefined ? ` set3=${String(spec.set3)}` : "";
 
   return {
     changed: !isNoOp,
@@ -95,7 +103,7 @@ export async function applySkillWeaponSetOp(
       op: "set_skill_weapon_set",
       applied: !isNoOp,
       noOp: isNoOp,
-      detail: `group #${grpIdx} set1=${String(spec.set1 ?? "keep")} set2=${String(spec.set2 ?? "keep")}`,
+      detail: `group #${grpIdx} set1=${String(spec.set1 ?? "keep")} set2=${String(spec.set2 ?? "keep")}${set3Suffix}`,
     },
   };
 }
@@ -265,6 +273,149 @@ async function applySetGemOp(
   };
 }
 
+async function applyMainSkillSelectionOps(
+  worker: SnapshotWorker,
+  spec: WhatIfMutationSpec,
+  outcomes: InternalOpOutcome[],
+): Promise<void> {
+  if (spec.mainSocketGroup === undefined && spec.mainActiveSkill === undefined) {
+    return;
+  }
+  if (
+    spec.mainSocketGroup !== undefined &&
+    (!Number.isSafeInteger(spec.mainSocketGroup) || spec.mainSocketGroup < 1)
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid mainSocketGroup ${String(spec.mainSocketGroup)}; must be a 1-based positive integer.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (
+    spec.mainActiveSkill !== undefined &&
+    (!Number.isSafeInteger(spec.mainActiveSkill) || spec.mainActiveSkill < 1)
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Invalid mainActiveSkill ${String(spec.mainActiveSkill)}; must be a 1-based positive integer.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  let curMainGroup: number | undefined;
+  let groups: Array<Record<string, unknown>> = [];
+  let skillsLoaded = false;
+  try {
+    const skills = await worker.call("list_skills", {});
+    const parsedMain = readInteger(skills, "mainSocketGroup", -1);
+    if (parsedMain >= 1) {
+      curMainGroup = parsedMain;
+    }
+    groups = readRecordArray(skills, "groups");
+    skillsLoaded = true;
+  } catch {
+    skillsLoaded = false;
+  }
+
+  if (spec.mainSocketGroup !== undefined && skillsLoaded) {
+    if (groups.length === 0 || spec.mainSocketGroup > groups.length) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `mainSocketGroup ${spec.mainSocketGroup} is out of range (build has ${groups.length} socket group(s); valid range: 1..${Math.max(1, groups.length)}).`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+  }
+
+  const targetGroupIdx = spec.mainSocketGroup ?? curMainGroup ?? 1;
+  const targetGroup = skillsLoaded ? groups[targetGroupIdx - 1] : undefined;
+  if (spec.mainActiveSkill !== undefined && targetGroup !== undefined) {
+    if (Array.isArray(targetGroup.skills)) {
+      const activeCount = targetGroup.skills.length;
+      if (activeCount === 0 || spec.mainActiveSkill > activeCount) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `mainActiveSkill ${spec.mainActiveSkill} is out of range for socket group #${targetGroupIdx} (has ${activeCount} active skill(s)).`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+    }
+  }
+
+  if (spec.mainSocketGroup !== undefined) {
+    if (curMainGroup !== undefined && curMainGroup === spec.mainSocketGroup) {
+      outcomes.push({
+        changed: false,
+        noOpReason: `mainSocketGroup is already #${spec.mainSocketGroup} (POE2-NO-OP).`,
+        op: {
+          op: "set_main_socket_group",
+          applied: false,
+          noOp: true,
+          detail: `mainSocketGroup already #${spec.mainSocketGroup}`,
+        },
+      });
+    } else {
+      const res = await worker.call("set_build_field", {
+        field: "mainSocketGroup",
+        value: spec.mainSocketGroup,
+      });
+      const noOp = res.noOp === true || res.changed === false;
+      outcomes.push({
+        changed: !noOp,
+        noOpReason: noOp
+          ? `set_build_field(mainSocketGroup=${spec.mainSocketGroup}) reported no-op (POE2-NO-OP).`
+          : undefined,
+        op: {
+          op: "set_main_socket_group",
+          applied: !noOp,
+          noOp,
+          detail: `mainSocketGroup=${spec.mainSocketGroup}`,
+        },
+      });
+    }
+  }
+
+  if (spec.mainActiveSkill !== undefined) {
+    const curActiveRaw =
+      targetGroup !== undefined ? readInteger(targetGroup, "mainActiveSkill", -1) : -1;
+    const curMainActive = curActiveRaw >= 1 ? curActiveRaw : undefined;
+    if (curMainActive !== undefined && curMainActive === spec.mainActiveSkill) {
+      outcomes.push({
+        changed: false,
+        noOpReason: `mainActiveSkill for group #${targetGroupIdx} is already #${spec.mainActiveSkill} (POE2-NO-OP).`,
+        op: {
+          op: "set_main_active_skill",
+          applied: false,
+          noOp: true,
+          detail: `group #${targetGroupIdx} mainActiveSkill already #${spec.mainActiveSkill}`,
+        },
+      });
+    } else {
+      const res = await worker.call("set_build_field", {
+        field: "mainSkill",
+        value: spec.mainActiveSkill,
+      });
+      const noOp = res.noOp === true || res.changed === false;
+      outcomes.push({
+        changed: !noOp,
+        noOpReason: noOp
+          ? `set_build_field(mainSkill=${spec.mainActiveSkill}) reported no-op (POE2-NO-OP).`
+          : undefined,
+        op: {
+          op: "set_main_active_skill",
+          applied: !noOp,
+          noOp,
+          detail: `group #${targetGroupIdx} mainActiveSkill=${spec.mainActiveSkill}`,
+        },
+      });
+    }
+  }
+}
+
 async function applySkillAndConfigOps(
   worker: SnapshotWorker,
   spec: WhatIfMutationSpec,
@@ -296,6 +447,8 @@ async function applySkillAndConfigOps(
     }
   }
 
+  await applyMainSkillSelectionOps(worker, spec, outcomes);
+
   if (
     spec.gemGroup !== undefined &&
     spec.gemIndex !== undefined &&
@@ -304,7 +457,7 @@ async function applySkillAndConfigOps(
     outcomes.push(await applySetGemOp(worker, spec));
   }
 
-  if (spec.set1 !== undefined || spec.set2 !== undefined) {
+  if (spec.set1 !== undefined || spec.set2 !== undefined || spec.set3 !== undefined) {
     outcomes.push(await applySkillWeaponSetOp(worker, spec));
   }
 

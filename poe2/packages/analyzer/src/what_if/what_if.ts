@@ -276,7 +276,16 @@ export async function whatIfSkill(
   workerOrTransport: AnalyzerWorker | BridgeTransport,
   spec: Pick<
     WhatIfMutationSpec,
-    "gemGroup" | "gemIndex" | "gemLevel" | "gemQuality" | "gemEnabled" | "set1" | "set2"
+    | "gemGroup"
+    | "gemIndex"
+    | "gemLevel"
+    | "gemQuality"
+    | "gemEnabled"
+    | "set1"
+    | "set2"
+    | "set3"
+    | "mainSocketGroup"
+    | "mainActiveSkill"
   >,
   options: WhatIfExecutionOptions = {},
 ): Promise<WhatIfExecutionResult> {

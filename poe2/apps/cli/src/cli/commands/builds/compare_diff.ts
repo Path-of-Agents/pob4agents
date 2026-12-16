@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import fs from "node:fs";
+import path from "node:path";
 import {
   AppError,
   EXIT_CODES,
@@ -8,6 +9,7 @@ import {
   isTruthyEnv,
   readNumberOr,
   readStringOr,
+  shareCodeToXml,
 } from "@pob4agents/core";
 import { normalizeSlotName } from "@pob4agents/lua-bridge";
 import type { DaemonRpcParams } from "@pob4agents/schema";
@@ -86,6 +88,45 @@ export function formatDiffMarkdown(res: Readonly<Record<string, unknown>>, lang 
   return lines.join("\n");
 }
 
+const COMPARE_SLOT_NAME_RE = /^[a-zA-Z0-9._-]{1,48}$/;
+const BUILD_FILE_EXT_RE = /\.(?:xml|json|build|txt|pob)$/i;
+
+function isNamedCompareSlotArg(raw: string, cwd: string): boolean {
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed === "-" ||
+    trimmed === "." ||
+    trimmed === ".." ||
+    trimmed.startsWith("<") ||
+    trimmed.startsWith("@") ||
+    trimmed.includes("://") ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    /\s/.test(trimmed)
+  ) {
+    return false;
+  }
+  if (BUILD_FILE_EXT_RE.test(trimmed)) {
+    return false;
+  }
+  if (fs.existsSync(trimmed) || fs.existsSync(path.resolve(cwd, trimmed))) {
+    return false;
+  }
+  if (!COMPARE_SLOT_NAME_RE.test(trimmed)) {
+    return false;
+  }
+  // Distinguish a very short valid PoB share code (<=48 base64url chars) from a named slot.
+  try {
+    if (shareCodeToXml(trimmed).trim().startsWith("<")) {
+      return false;
+    }
+  } catch {
+    // Not a PoB share code; treat as a named build slot.
+  }
+  return true;
+}
+
 function resolveOptionalBuildSourceArg(
   ctx: CliCommandContext,
   inline: string | undefined,
@@ -122,10 +163,9 @@ async function handleCompareCommand(ctx: CliCommandContext): Promise<number> {
     "compare",
   );
 
-  let mainSlot = resolveTargetSlot(
-    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
-    ctx.env,
-  );
+  const targetFlag = parsed.strings.get("--target");
+  const slotFlag = parsed.strings.get("--slot");
+  let mainSlot = resolveTargetSlot(targetFlag ?? slotFlag, ctx.env);
   let refTargetRaw = parsed.strings.get("--ref-target");
   let refInline = parsed.positionals[0];
   const extraPos = parsed.positionals[1];
@@ -133,18 +173,38 @@ async function handleCompareCommand(ctx: CliCommandContext): Promise<number> {
   const useClipboard = parsed.booleans.get("--clipboard") === true;
 
   if (extraPos !== undefined && refInline !== undefined) {
+    if (targetFlag !== undefined || slotFlag !== undefined || refTargetRaw !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Cannot combine two positional arguments with --target, --slot, or --ref-target.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     mainSlot = normalizeSlotName(refInline);
-    if (
-      extraPos.includes("://") ||
-      extraPos.trim().startsWith("<") ||
-      extraPos.startsWith("@") ||
-      fs.existsSync(extraPos)
-    ) {
-      refInline = extraPos;
-    } else {
+    if (isNamedCompareSlotArg(extraPos, ctx.cwd)) {
       refInline = undefined;
       refTargetRaw = extraPos;
+    } else {
+      refInline = extraPos;
     }
+  } else if (
+    extraPos === undefined &&
+    refInline !== undefined &&
+    fileFlag === undefined &&
+    !useClipboard &&
+    isNamedCompareSlotArg(refInline, ctx.cwd)
+  ) {
+    if (refTargetRaw !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Cannot specify both a positional reference slot and --ref-target.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    refTargetRaw = refInline;
+    refInline = undefined;
   }
 
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
@@ -221,7 +281,8 @@ export function registerCompareDiffCommands(registry: CliCommandRegistry): void 
   registry.register({
     name: "compare",
     summary: "5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config) + treeDiff.",
-    usage: "[<other-source>] [--ref-target <slot>] [--target main|compare] [--clipboard]",
+    usage:
+      "[<slot|other-source>] [<ref-slot|other-source>] [--ref-target <slot>] [--target main|ref|compare] [--clipboard]",
     handler: handleCompareCommand,
   });
 
