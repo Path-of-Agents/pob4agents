@@ -3,7 +3,6 @@ export {
   type AffinityCatalogIndex,
   createAffinityCatalogIndex,
   isPaleSovereignItem,
-  isPaleSovereignName,
   looksLikeAffinityGrantLine,
   normalizeAffinityLookupText,
   parseAffinityCatalog,

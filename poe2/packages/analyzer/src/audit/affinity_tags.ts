@@ -25,8 +25,8 @@ const AFFINITY_PRIMARY_WEAPON_SLOTS: ReadonlySet<string> = new Set(["Weapon 1", 
 const AFFINITY_SWAP_WEAPON_SLOTS: ReadonlySet<string> = new Set([
   "Weapon 1 Swap",
   "Weapon 2 Swap",
-  "Weapon 1 Swap 2",
-  "Weapon 2 Swap 2",
+  "Weapon 1 Set 3",
+  "Weapon 2 Set 3",
 ]);
 
 /** Official PoE2 Equipped Inventory slots eligible for Affinity counting (excludes Flasks/Charms/Jewels). */
@@ -38,7 +38,7 @@ export const AFFINITY_ELIGIBLE_SLOTS: ReadonlySet<string> = new Set([
 const POB_TAGS_BRACE_RE = /\{tags:([^}]+)\}/i;
 const RUNE_MARKER_RE = /\{rune\}|\(rune\)|\(符文\)/i;
 const KEYED_HEADER_LINE_RE =
-  /^(?:Rarity|Item Class|Item Level|Quality(?:\s*\([^)]{1,40}\))?|Sockets|Armour|Evasion|Energy Shield|Ward|Block|Physical Damage|Elemental Damage|Chaos Damage|Critical Hit Chance|Attacks per Second|Weapon Range|Reload Time|Spirit|LevelReq|Level|Str|Dex|Int|Implicits|Unique ID|Variant|Selected Variant|Radius|Limited to|Catalyst|Requires|Note)\s*[:：]/i;
+  /^(?:Rarity|Item Class|Item Level|Quality(?:\s*\([^)]{1,40}\))?|Sockets|Armour|Evasion|Energy Shield|Ward|Block(?:\s+Chance)?|Physical Damage|Elemental Damage|Chaos Damage|Critical Hit Chance|Attacks per Second|Weapon Range|Reload Time|Spirit|LevelReq|Level|Str|Dex|Int|Implicits|Unique ID|Variant|Selected Variant|Radius|Limited to|Catalyst|Requires|Note)\s*[:：]/i;
 const STANDALONE_REQUIREMENTS_RE = /^Requirements\s*[:：]?$/i;
 const FLAG_HEADER_LINE_RE =
   /^(?:Corrupted|Sanctified|Mirrored|Unidentified|-{4,}|已腐化|已污染|已汙染|已神圣化|已聖化|已复制|已複製|未鉴定|未鑑定)$/i;

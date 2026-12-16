@@ -146,10 +146,33 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
         "Regenerate 1.5% of maximum Life per second",
       ]),
       // Only metadata headers (no matching explicit mods) -> must NOT count
-      makeItem("Boots", "Plain Greaves", ["Armour: 300", "Evasion: 200", "Energy Shield: 100"]),
+      makeItem("Boots", "Plain Greaves", [
+        "Armour: 300",
+        "Evasion: 200",
+        "Energy Shield: 100",
+        "Block Chance: 25% (Energy Shield)",
+      ]),
+      // Explicit mod starting with Block Chance (no colon) -> must NOT be stripped
+      makeItem("Weapon 2", "Lucky Buckler", [
+        "Block Chance: 25%",
+        "Block Chance is Lucky with Fire Damage",
+      ]),
     ];
 
-    const res = auditBuildAffinities({ equippedItems, affinityCatalog, craftStore });
+    const res = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign([
+          "Grants Lesser Aegis Affinity",
+          "Grants Lesser Impact Affinity",
+          "Grants Lesser Resilience Affinity",
+          "Grants Lesser Vitae Affinity",
+          "Grants Lesser Molten Affinity",
+        ]),
+        ...equippedItems.slice(1),
+      ],
+      affinityCatalog,
+      craftStore,
+    });
     assert.ok(res !== null);
     const byKey = new Map(res.affinities.map((a) => [a.key, a]));
     assert.deepEqual(
@@ -167,6 +190,10 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
     assert.deepEqual(
       byKey.get("lesser_vitae")?.matchedSlots.map((s) => s.slotName),
       ["Body Armour"],
+    );
+    assert.deepEqual(
+      byKey.get("lesser_molten")?.matchedSlots.map((s) => s.slotName),
+      ["Body Armour", "Weapon 2"],
     );
   });
 
@@ -209,6 +236,41 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
       ["Weapon 1 Swap", "Helmet"],
     );
     assert.equal(ws2Active.affinities[0]?.matchedSlotCount, 2);
+
+    const ws3Active = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Lesser Molten Affinity"], "Jewel 40415", { shown: true }),
+        makeItem("Weapon 1", "Hidden WS1 Wand", ["{tags:fire}30% increased Fire Damage"], "RARE", {
+          shown: false,
+        }),
+        makeItem(
+          "Weapon 1 Set 3",
+          "Active WS3 Spear",
+          ["{tags:fire}50% increased Fire Damage"],
+          "RARE",
+          {
+            shown: true,
+          },
+        ),
+        makeItem(
+          "Weapon 2 Set 3",
+          "Active WS3 Buckler",
+          ["{tags:fire}+25% to Fire Resistance"],
+          "RARE",
+          {
+            shown: true,
+          },
+        ),
+      ],
+      affinityCatalog,
+      craftStore,
+    });
+    assert.ok(ws3Active !== null);
+    assert.deepEqual(
+      ws3Active.affinities[0]?.matchedSlots.map((s) => s.slotName),
+      ["Weapon 1 Set 3", "Weapon 2 Set 3"],
+    );
+    assert.equal(ws3Active.affinities[0]?.matchedSlotCount, 2);
   });
 
   it("flags Greater Molten Affinity + Rakiata's Flow at >=5 Fire items and avoids false positives at <5", () => {
