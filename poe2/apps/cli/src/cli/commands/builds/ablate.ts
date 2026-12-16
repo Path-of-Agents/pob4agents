@@ -93,6 +93,15 @@ function formatAblateMarkdown(res: Readonly<Record<string, unknown>>): string {
     `### PoE2 Ablate (kind=${kind} | metric=${metric})`,
     `- candidates: ${total}, measured: ${evaluated}, complete=${String(complete)}, qualityComplete=${String(quality)}`,
   ];
+  if (isRecord(res.baseline)) {
+    const baseDps = numberOrNull(res.baseline.dps);
+    const baseEhp = numberOrNull(res.baseline.ehp);
+    const dpsKey = readStringOr(res.baseline, "dpsKey").trim();
+    if (baseDps !== null || baseEhp !== null) {
+      const dpsTag = dpsKey.length > 0 ? `dps(${dpsKey})=${fmt(baseDps)}` : `dps=${fmt(baseDps)}`;
+      lines.push(`- baseline: ${dpsTag}, ehp=${fmt(baseEhp)}`);
+    }
+  }
   if (res.dryRun === true) {
     const candidates = Array.isArray(res.candidates) ? res.candidates : [];
     lines.push(`- dry run: ${candidates.length} candidate(s), nothing measured`);

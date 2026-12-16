@@ -11,7 +11,7 @@
  * `list_items`, `list_config`) and tolerate missing fields: an unreadable
  * payload yields fewer candidates rather than a crash.
  */
-import { isRecord, readStringOr } from "@pob4agents/core";
+import { isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import type { WhatIfMutationSpec } from "../what_if/spec.js";
 
 export type AblateKind = "node" | "gem" | "item" | "config";
@@ -38,59 +38,208 @@ export interface AblateCandidate {
   readonly spec: WhatIfMutationSpec;
 }
 
+export interface AblateNodeMeta {
+  readonly name: string;
+  readonly isKeystone: boolean;
+  readonly isNotable: boolean;
+  readonly isJewelSocket: boolean;
+  readonly isSmall: boolean;
+  readonly isClassStart: boolean;
+  readonly isAscendancyStart: boolean;
+  readonly isAscendancy: boolean;
+}
+
 function recordArray(source: unknown, key: string): readonly Readonly<Record<string, unknown>>[] {
   if (!isRecord(source)) {
     return [];
   }
-  const value = source[key];
+  const value = ownValue(source, key);
   if (!Array.isArray(value)) {
     return [];
   }
   return value.filter(isRecord);
 }
 
-function numbers(source: unknown, key: string): number[] {
+function positiveIntIds(source: unknown, key: string): number[] {
   if (!isRecord(source)) {
     return [];
   }
-  const value = source[key];
+  const value = ownValue(source, key);
   if (!Array.isArray(value)) {
     return [];
   }
-  return value
-    .filter((item): item is number => typeof item === "number" && Number.isFinite(item))
-    .map((item) => Math.trunc(item));
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isFinite(item)) {
+      continue;
+    }
+    const id = Math.trunc(item);
+    if (id <= 0 || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
 }
 
-/** Allocated passive nodes, each measured by deallocating it. */
-export function nodeCandidates(treeState: unknown): readonly AblateCandidate[] {
-  return numbers(treeState, "allocatedNodes").map((id) => ({
-    id: `node:${id}`,
-    kind: "node" as const,
-    label: `node ${id}`,
-    detail: `allocated passive ${id}`,
-    spec: { treeNode: id, treeAction: "remove" },
-  }));
+function nodePriorityTier(meta: AblateNodeMeta | undefined): number {
+  if (meta === undefined) {
+    return 6;
+  }
+  if (meta.isKeystone) {
+    return 0;
+  }
+  if (meta.isAscendancy && meta.isNotable) {
+    return 1;
+  }
+  if (meta.isNotable) {
+    return 2;
+  }
+  if (meta.isJewelSocket) {
+    return 3;
+  }
+  if (meta.isAscendancy) {
+    return 4;
+  }
+  if (meta.isSmall) {
+    return 5;
+  }
+  // Mastery or other non-small special node.
+  return 3;
 }
 
-/** Enabled gems, each measured by disabling it. */
+function nodeKindTag(meta: AblateNodeMeta): string {
+  if (meta.isKeystone) {
+    return "keystone";
+  }
+  if (meta.isAscendancy && meta.isNotable) {
+    return "ascendancy notable";
+  }
+  if (meta.isAscendancy) {
+    return "ascendancy passive";
+  }
+  if (meta.isNotable) {
+    return "notable";
+  }
+  if (meta.isJewelSocket) {
+    return "jewel socket";
+  }
+  return meta.isSmall ? "passive" : "mastery";
+}
+
+/**
+ * Allocated passive nodes, each measured by deallocating it.
+ * When `nodeMeta` is provided, un-removable class/ascendancy start roots are
+ * omitted and high-value nodes (Keystone / Ascendancy / Notable / Socket) are
+ * prioritized ahead of small travel nodes.
+ */
+export function nodeCandidates(
+  treeState: unknown,
+  nodeMeta?: ReadonlyMap<number, AblateNodeMeta>,
+): readonly AblateCandidate[] {
+  const ids = positiveIntIds(treeState, "allocatedNodes");
+  const items: Array<{
+    readonly tier: number;
+    readonly order: number;
+    readonly candidate: AblateCandidate;
+  }> = [];
+  for (let order = 0; order < ids.length; order += 1) {
+    const id = ids[order];
+    if (id === undefined) {
+      continue;
+    }
+    const meta = nodeMeta?.get(id);
+    if (meta !== undefined && (meta.isClassStart || meta.isAscendancyStart)) {
+      continue;
+    }
+    const name = meta?.name.trim() ?? "";
+    const label = name.length > 0 ? name : `node ${id}`;
+    const detail = meta !== undefined ? `${nodeKindTag(meta)} #${id}` : `allocated passive ${id}`;
+    items.push({
+      tier: nodePriorityTier(meta),
+      order,
+      candidate: {
+        id: `node:${id}`,
+        kind: "node" as const,
+        label,
+        detail,
+        spec: { treeNode: id, treeAction: "remove" },
+      },
+    });
+  }
+  if (nodeMeta !== undefined && nodeMeta.size > 0) {
+    items.sort((a, b) => a.tier - b.tier || a.order - b.order);
+  }
+  return items.map((entry) => entry.candidate);
+}
+
+/**
+ * Enabled gems from `list_skills` (`group.gems`), each measured by disabling it.
+ * Skips disabled groups, slot-disabled groups, disabled gems, empty gem slots,
+ * and non-disableable item/node-generated source skills (while keeping support
+ * gems socketed into those source groups). Prioritizes the main skill group and
+ * `includeInFullDPS` groups first.
+ */
 export function gemCandidates(skills: unknown): readonly AblateCandidate[] {
-  const out: AblateCandidate[] = [];
+  const mainGroupIndex =
+    isRecord(skills) && typeof ownValue(skills, "mainSocketGroup") === "number"
+      ? Math.trunc(Number(ownValue(skills, "mainSocketGroup")))
+      : null;
+
+  const prioritizedGroups: Array<{
+    readonly tier: number;
+    readonly groupIndex: number;
+    readonly group: Readonly<Record<string, unknown>>;
+  }> = [];
+
   for (const group of recordArray(skills, "groups")) {
-    const groupIndex = typeof group.index === "number" ? group.index : null;
-    if (groupIndex === null) {
+    const rawGroupIndex = ownValue(group, "index");
+    if (typeof rawGroupIndex !== "number" || !Number.isFinite(rawGroupIndex)) {
       continue;
     }
-    if (group.enabled === false) {
+    const groupIndex = Math.trunc(rawGroupIndex);
+    if (groupIndex < 1) {
       continue;
     }
-    const groupLabel = readStringOr(group, "label") || String(groupIndex);
-    for (const gem of recordArray(group, "gemList")) {
-      const gemIndex = typeof gem.index === "number" ? gem.index : null;
-      if (gemIndex === null || gem.enabled === false) {
+    if (ownValue(group, "enabled") === false || ownValue(group, "slotEnabled") === false) {
+      continue;
+    }
+    const isMain = ownValue(group, "isMain") === true || groupIndex === mainGroupIndex;
+    const inFullDps = ownValue(group, "includeInFullDPS") === true;
+    const tier = isMain ? 0 : inFullDps ? 1 : 2;
+    prioritizedGroups.push({ tier, groupIndex, group });
+  }
+
+  prioritizedGroups.sort((a, b) => a.tier - b.tier || a.groupIndex - b.groupIndex);
+
+  const out: AblateCandidate[] = [];
+  for (const { groupIndex, group } of prioritizedGroups) {
+    const groupLabel =
+      readStringOr(group, "label").trim() ||
+      readStringOr(group, "displayLabel").trim() ||
+      String(groupIndex);
+    const isSourceGroup = ownValue(group, "source") === true;
+    for (const gem of recordArray(group, "gems")) {
+      const rawGemIndex = ownValue(gem, "index");
+      if (typeof rawGemIndex !== "number" || !Number.isFinite(rawGemIndex)) {
         continue;
       }
-      const name = readStringOr(gem, "name") || readStringOr(gem, "nameSpec") || `gem ${gemIndex}`;
+      const gemIndex = Math.trunc(rawGemIndex);
+      if (gemIndex < 1 || ownValue(gem, "enabled") === false) {
+        continue;
+      }
+      if (ownValue(gem, "fromItem") === true || ownValue(gem, "fromNode") === true) {
+        continue;
+      }
+      if (isSourceGroup && gemIndex === 1 && ownValue(gem, "support") !== true) {
+        continue;
+      }
+      const name = readStringOr(gem, "name").trim() || readStringOr(gem, "nameSpec").trim();
+      if (name.length === 0) {
+        continue;
+      }
       out.push({
         id: `gem:${groupIndex}:${gemIndex}`,
         kind: "gem",
@@ -180,6 +329,7 @@ export function configCandidates(config: unknown): readonly AblateCandidate[] {
 
 export interface AblateState {
   readonly treeState?: unknown;
+  readonly nodeMeta?: ReadonlyMap<number, AblateNodeMeta> | undefined;
   readonly skills?: unknown;
   readonly items?: unknown;
   readonly config?: unknown;
@@ -194,7 +344,7 @@ export function collectCandidates(
   const out: AblateCandidate[] = [];
   for (const current of wanted) {
     if (current === "node") {
-      out.push(...nodeCandidates(state.treeState));
+      out.push(...nodeCandidates(state.treeState, state.nodeMeta));
     } else if (current === "gem") {
       out.push(...gemCandidates(state.skills));
     } else if (current === "item") {
