@@ -271,8 +271,9 @@ export function registerCoreCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "setup",
     summary:
-      "Deploy bundled skill/ offline (workspace-only by default; pass --global or --all for home dirs).",
-    usage: "[--workspace <dir>] [--workspace-only | --global | --global-only | --all] [--json]",
+      "Deploy bundled skill/ offline (workspace-only by default; --global/--all for home dirs; --refresh-existing to sync installed copies).",
+    usage:
+      "[--workspace <dir>] [--workspace-only | --global | --global-only | --all | --refresh-existing] [--json]",
     handler: handleSetupCommand,
   });
 }

@@ -108,7 +108,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 | Codex / Antigravity / OpenCode / 通用 | `~/.agents/skills/pob2` |
 | DeepSeek Harness (DSH) | `~/.dsh/skills/pob2` |
 
-只装到当前工作区运行 `pob2 setup`，工作区和主目录同时安装运行 `pob2 setup --all`。
+只装到当前工作区运行 `pob2 setup`，工作区和主目录同时安装运行 `pob2 setup --all`。后续通过 `install-poe2.ps1` / `install-poe2.sh` 升级或运行 `pob2 update` 时，会自动执行 `pob2 setup --refresh-existing` 同步刷新本机已存在的各 Agent Skill 副本（覆盖 `~/.agents`、`~/.claude`、`~/.dsh`、`~/.pi/agent`、`~/.codex`、`~/.gemini/antigravity`，严守跳过软链与源码仓、不给未安装 Agent 新建目录）。
 
 ---
 

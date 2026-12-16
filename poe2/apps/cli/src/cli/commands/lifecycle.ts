@@ -5,12 +5,15 @@ import {
   bootstrapEngine,
   checkAndApplyUpdates,
   detectLocalVersions,
+  formatSkillSyncError,
   loadUpdateState,
   OK_STATES,
   resolveEngineRef,
   resolveMirror,
   resolveProxy,
   resolveReleaseSource,
+  resolveSkillHomeDir,
+  type SkillSyncResult,
   STATE_BOOTSTRAP_MISSING,
 } from "@pob4agents/updater";
 import { assertPackagedAssetsHealth } from "../../assets/ssot_assets.js";
@@ -24,6 +27,7 @@ import {
 import { parseIntFlag, parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";
+import { refreshDeployedSkills } from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 
 async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
@@ -91,6 +95,60 @@ async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
 
 // An update downloads the engine; allow far longer than an ordinary action.
 const UPDATE_RPC_TIMEOUT_MS = 15 * 60_000;
+
+function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
+  try {
+    const res = refreshDeployedSkills({
+      homeDir: ctx.options.homeDir,
+      sourceDir: ctx.options.skillsSourceDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    return {
+      ok: res.ok,
+      homeDir: res.homeDir,
+      workspaceDir: res.workspaceDir,
+      refreshed: res.refreshed,
+      upToDate: res.upToDate,
+      skippedSymlinks: res.skippedSymlinks,
+      errors: res.errors,
+    };
+  } catch (err) {
+    const homeDir = resolveSkillHomeDir({
+      homeDir: ctx.options.homeDir,
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    return {
+      ok: false,
+      homeDir,
+      workspaceDir: null,
+      refreshed: [],
+      upToDate: [],
+      skippedSymlinks: [],
+      errors: [
+        {
+          scope: "global",
+          dir: homeDir,
+          reason: formatSkillSyncError(err),
+        },
+      ],
+    };
+  }
+}
+
+function appendSkillSyncMarkdownLines(mdLines: string[], skillSync: SkillSyncResult): void {
+  for (const entry of skillSync.refreshed) {
+    mdLines.push(`Skill refreshed: ${entry.dir}`);
+  }
+  for (const entry of skillSync.skippedSymlinks) {
+    mdLines.push(`Skill skipped (${entry.reason}): ${entry.dir}`);
+  }
+  for (const entry of skillSync.errors) {
+    mdLines.push(`Skill sync warning (${entry.dir}): ${entry.reason}`);
+  }
+}
 
 async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
@@ -196,6 +254,8 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
         })),
       };
 
+  const skillSync = checkOnly ? undefined : runPostUpdateSkillSync(ctx);
+
   const downgradeBlocked = snap.engineDowngradeBlocked === true;
   const skipReason =
     typeof snap.engineUpdateSkippedReason === "string" &&
@@ -221,8 +281,11 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
   if (userHint !== null) {
     mdLines.push(`Hint: ${userHint}`);
   }
+  if (skillSync !== undefined) {
+    appendSkillSyncMarkdownLines(mdLines, skillSync);
+  }
   const md = mdLines.join("\n");
-  return emitCommandOutput(ctx, { ...snap }, md);
+  return emitCommandOutput(ctx, { ...snap, ...(skillSync !== undefined ? { skillSync } : {}) }, md);
 }
 
 async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {

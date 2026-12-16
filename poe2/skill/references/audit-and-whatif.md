@@ -117,7 +117,7 @@ pob2 tree steiner --targets <id1,id2,...>
 ## 4. Lifecycle, Sandbox Recovery & CN Mirror Install
 ```powershell
 pob2 bootstrap [--proxy URL] [--mirror URL]
-pob2 status [--no-start] | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check [--cli]] [--mirror URL] | pob2 stop | pob2 help --brief
+pob2 status [--no-start] | pob2 lang [zh-CN|zh-TW|en] | pob2 update [--check [--cli]] [--mirror URL] | pob2 setup [--global|--refresh-existing] | pob2 stop | pob2 help --brief
 ```
 - **Restricted Sandbox Permissions**: If default user data directory (`%LOCALAPPDATA%` / `~/.local/share`) returns `EACCES`/`EPERM`/`WinError 5`, set `POB2_RUNTIME_DIR=<workspace-writable-dir>` and retry. Never fabricate downloaders or hand-compute SHA1 manifests if `pob2 bootstrap` fails connectivity precheck; configure `POB2_PROXY`, `POB2_SOURCE=gitcode`, `POB2_GITHUB_MIRROR`, or `--from-dir` instead.
 - **CN Direct Install via Official GitCode Mirror (Ed25519 + SHA256 enforced)**:

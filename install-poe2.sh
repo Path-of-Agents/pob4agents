@@ -166,6 +166,19 @@ handle_post_install_changelog() { # installed-bin prev-version
   esac
 }
 
+sync_post_install_skills() { # installed-bin
+  local b="$1" out rc=0
+  [ -x "$b" ] || return 0
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(timeout 15 "$b" setup --refresh-existing 2>/dev/null)" || rc=$?
+  else
+    out="$("$b" setup --refresh-existing 2>/dev/null)" || rc=$?
+  fi
+  [ "$rc" -eq 0 ] || { say "Warning: skill sync failed (exit $rc)."; return 0; }
+  case "$out" in "" | *"No existing pob2 skill deployments found."*) return 0 ;; esac
+  printf '%s\n' "$out"
+}
+
 # --- Ed25519 (RFC 8032, OpenSSL 3 or Node built-in crypto) ------------------------------------
 
 OPENSSL_BIN=""
@@ -544,6 +557,7 @@ main() {
   fi
 
   installed_bin="${POB2_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pob4agents2/bin}/pob2"
+  sync_post_install_skills "$installed_bin"
   say ""
   say "Next steps:"
   say "  1. Deploy bundled agent skill (optional): pob2 setup"

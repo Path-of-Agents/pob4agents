@@ -455,6 +455,7 @@ describe("Stage-1 CLI command contracts (tablet, regex, relic, craft, fix-gaps, 
       assert.ok(Number(spiritJson.achievedSpirit) > 0);
 
       const updRes = await captureCli(["update", "--offline", "--json"], {
+        homeDir: path.join(tmpRuntime, "home"),
         env: { POB2_RUNTIME_DIR: tmpRuntime },
       });
       assert.equal(updRes.code, 0, updRes.stdout + updRes.stderr);
