@@ -190,7 +190,9 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
         ? false
         : undefined;
   const offlineHeuristic = parsed.booleans.get("--offline-heuristic") === true;
-  const metric = parsed.strings.get("--metric") ?? "CombinedDPS";
+  const explicitMetric = parsed.strings.get("--metric")?.trim();
+  const metricParam =
+    explicitMetric !== undefined && explicitMetric.length > 0 ? explicitMetric : undefined;
   const maxBudgetEx = parseFloatFlag(parsed.strings.get("--budget"), "--budget", { min: 0 });
   const limit =
     parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 100, fallback: 12 }) ??
@@ -215,7 +217,7 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
         slot: canonSlot,
         item_type: itemType,
         base_name: baseName,
-        metric,
+        ...(metricParam !== undefined ? { metric: metricParam } : {}),
         ...(maxBudgetEx !== undefined ? { budget: maxBudgetEx } : {}),
         limit,
         top_live_eval: topLive,
@@ -253,7 +255,7 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
       baseName,
       charLevel: charLevel ?? 90,
       isShaman: isShaman ?? false,
-      metric,
+      metric: metricParam,
       maxBudgetEx,
       limit,
     });
@@ -425,7 +427,7 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--offline-heuristic"],
+      booleans: ["--offline-heuristic", "--ignore-corrupted"],
       strings: ["--metric", "--budget", "--limit", "--target", "--slot", "--top-live"],
     },
     "instill rank",
@@ -442,6 +444,7 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
       fallback: 20,
     }) ?? 20;
   const offlineHeuristic = parsed.booleans.get("--offline-heuristic") === true;
+  const ignoreCorrupted = parsed.booleans.get("--ignore-corrupted") === true;
 
   let dataOut: Record<string, unknown> | null = null;
   let fallbackNote: string | null = null;
@@ -457,6 +460,7 @@ async function handleInstillRank(ctx: CliCommandContext, args: readonly string[]
         ...(maxBudgetEx !== undefined ? { budget: maxBudgetEx } : {}),
         limit,
         top_live_eval: topLive,
+        ...(ignoreCorrupted ? { ignore_corrupted: true } : {}),
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
       },
       {
@@ -582,8 +586,10 @@ export function registerRuneInstillCommands(registry: CliCommandRegistry): void 
     subcommands: [
       {
         name: "rank",
-        usage: "[--metric CombinedDPS|TotalEHP] [--budget <ex>] [--limit 15] [--offline-heuristic]",
-        summary: "Pareto-rank all 875 amulet instillations (live daemon CoW or offline heuristic).",
+        usage:
+          "[--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--limit 15] [--ignore-corrupted] [--offline-heuristic]",
+        summary:
+          "Pareto-rank all unlocked amulet instillations in one live Lua batch (use --ignore-corrupted for hypothetical corrupted-amulet ranking).",
       },
       {
         name: "lookup",

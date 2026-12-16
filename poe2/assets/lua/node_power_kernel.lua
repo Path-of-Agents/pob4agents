@@ -423,12 +423,21 @@ local function handle_node_power(params)
 	local power_stat = pick_power_stat(build, req_stat, req_stat ~= nil and req_stat ~= "")
 	if not power_stat then error("unknown power stat: " .. tostring(req_stat), 0) end
 
-	local max_depth = tonumber(params.maxDepth or params.max_depth)
+	local raw_depth = tonumber(params.maxDepth or params.max_depth)
+	local max_depth = (raw_depth and raw_depth > 0) and math.floor(raw_depth) or nil
 	local raw_node_ids = params.nodeIds or params.node_ids
 	local has_subset = type(raw_node_ids) == "table" and #raw_node_ids > 0
 
 	local saved_view = build.viewMode
 	local saved_depth = build.calcsTab.nodePowerMaxDepth
+	local saved_power_stat = build.calcsTab.powerStat
+	local saved_path_queue = build.calcsTab.pathPowerQueue
+	local function restore_calcs_state()
+		build.viewMode = saved_view
+		build.calcsTab.nodePowerMaxDepth = saved_depth
+		build.calcsTab.powerStat = saved_power_stat
+		build.calcsTab.pathPowerQueue = saved_path_queue
+	end
 	if power_stat.stat ~= "FullDPS" then build.viewMode = "CALCS" end
 	build.calcsTab.powerStat = power_stat
 	build.calcsTab.nodePowerMaxDepth = max_depth
@@ -437,8 +446,7 @@ local function handle_node_power(params)
 	local report, requested_ids, missing_ids, locked_ids
 	if has_subset then
 		local ok, r1, r2, r3, r4 = pcall(eval_subset_node_power, build, power_stat, raw_node_ids, params.includePathPower ~= false)
-		build.viewMode = saved_view
-		build.calcsTab.nodePowerMaxDepth = saved_depth
+		restore_calcs_state()
 		if not ok then error(r1, 0) end
 		report, requested_ids, missing_ids, locked_ids = r1, r2, r3, r4
 	else
@@ -446,8 +454,7 @@ local function handle_node_power(params)
 			build.calcsTab:PowerBuilder()
 			return build.treeTab:BuildPowerReportList(power_stat)
 		end)
-		build.viewMode = saved_view
-		build.calcsTab.nodePowerMaxDepth = saved_depth
+		restore_calcs_state()
 		if not ok then error(report_or_err, 0) end
 		local raw_report = report_or_err or {}
 		local spec = build.spec

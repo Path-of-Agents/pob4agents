@@ -201,7 +201,7 @@ export const DAEMON_RPC_PARAMS = {
     limit: z.number().int().min(1).max(100).nullish(),
     maxPoints: z.number().int().min(1).max(50).nullish(),
     maxClusterSize: z.number().int().min(1).max(24).nullish(),
-    maxWeaponSetPoints: z.number().int().min(0).max(24).nullish(),
+    maxWeaponSetPoints: z.number().int().min(0).max(124).nullish(),
     weaponSet: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullish(),
     apply: bool,
     includeUnsafe: bool,
@@ -265,6 +265,7 @@ export const DAEMON_RPC_PARAMS = {
     budget: num,
     limit: num,
     top_live_eval: num,
+    ignore_corrupted: bool,
     red_text_ack: str,
   }),
   fix_gaps: z.object({

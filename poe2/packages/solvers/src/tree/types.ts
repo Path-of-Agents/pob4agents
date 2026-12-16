@@ -16,7 +16,7 @@ export type PassiveNodeKind =
   | "ascendancy"
   | "ascendancyStart";
 
-export type WeaponSetAllocMode = 0 | 1 | 2;
+export type WeaponSetAllocMode = 0 | 1 | 2 | 3;
 
 export interface TreeNode {
   readonly id: number;
@@ -143,10 +143,37 @@ export interface SteinerPathResult {
 
 export interface WeaponSetCandidateNode {
   readonly nodeId: number;
-  readonly preferredSet: 1 | 2;
+  readonly preferredSet: 1 | 2 | 3;
   readonly metricGain: number;
   readonly metricName: string;
   readonly roleTag?: string | undefined;
+  readonly reason?: string | undefined;
+  readonly dpsPct?: number | undefined;
+  readonly ehpPct?: number | undefined;
+}
+
+export interface WeaponSetBudgetSummary {
+  readonly set: 1 | 2 | 3;
+  readonly used: number;
+  readonly max: number;
+  readonly totalGain: number;
+  readonly connected: boolean;
+  readonly nodeIds: readonly number[];
+  readonly role?: string | undefined;
+}
+
+export interface WeaponSetAssignedNode {
+  readonly nodeId: number;
+  readonly name: string;
+  readonly nameZh?: string | undefined;
+  readonly weaponSet: 1 | 2 | 3;
+  readonly pointsCost: number;
+  readonly pathNodeIds: readonly number[];
+  readonly metricGain: number;
+  readonly metricName: string;
+  readonly dpsPct?: number | undefined;
+  readonly ehpPct?: number | undefined;
+  readonly reason?: string | undefined;
 }
 
 export interface WeaponSetPlanInput {
@@ -154,25 +181,35 @@ export interface WeaponSetPlanInput {
   readonly sharedNodeIds: readonly number[];
   readonly currentWs1NodeIds?: readonly number[] | undefined;
   readonly currentWs2NodeIds?: readonly number[] | undefined;
+  readonly currentWs3NodeIds?: readonly number[] | undefined;
   readonly candidates: readonly WeaponSetCandidateNode[];
   readonly characterLevel: number;
   readonly maxWeaponSetPoints?: number | undefined;
+  readonly weaponSetCount?: 2 | 3 | undefined;
+  readonly setRoles?: Readonly<Record<number, string>> | undefined;
   readonly unlockContext?: NodeUnlockContext | undefined;
 }
 
 export interface WeaponSetPlanResult {
   readonly ok: true;
+  readonly weaponSetCount: 2 | 3;
   readonly maxWeaponSetPoints: number;
   readonly sharedNodeIds: readonly number[];
   readonly ws1NodeIds: readonly number[];
   readonly ws2NodeIds: readonly number[];
+  readonly ws3NodeIds?: readonly number[] | undefined;
   readonly allocModes: Readonly<Record<number, WeaponSetAllocMode>>;
   readonly ws1PointsUsed: number;
   readonly ws2PointsUsed: number;
+  readonly ws3PointsUsed?: number | undefined;
   readonly ws1TotalGain: number;
   readonly ws2TotalGain: number;
+  readonly ws3TotalGain?: number | undefined;
   readonly ws1Connected: boolean;
   readonly ws2Connected: boolean;
+  readonly ws3Connected?: boolean | undefined;
+  readonly weaponSets: readonly WeaponSetBudgetSummary[];
+  readonly assignments: readonly WeaponSetAssignedNode[];
   readonly respecGoldCost: number;
   readonly rejectedNodeIds: readonly number[];
   readonly warnings: readonly string[];

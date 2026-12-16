@@ -6,12 +6,49 @@ import {
 } from "@pob4agents/core";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import type { RuneInstillCatalog } from "./catalog.js";
+import { ARMOUR_TYPES } from "./item_types.js";
 import { type PriceLookup, priceInstillRecipe, resolveRunePriceEx } from "./pricing.js";
 import {
   eligibleRunesForItem,
   resolveItemAugmentTypes,
   socketEffectMultiplier,
 } from "./socket_rules.js";
+
+const ARMOUR_SLOT_NAMES: ReadonlySet<string> = new Set([
+  "body armour",
+  "helmet",
+  "gloves",
+  "boots",
+]);
+
+export function resolveDefaultRuneMetric(params: {
+  readonly explicitMetric?: string | undefined;
+  readonly slotName?: string | undefined;
+  readonly baseType?: "weapon" | "armour" | "caster" | null | undefined;
+  readonly itemType?: string | undefined;
+}): {
+  readonly metric: string;
+  readonly autoSelected: boolean;
+  readonly reason?: string | undefined;
+} {
+  const explicit = params.explicitMetric?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return { metric: explicit, autoSelected: false };
+  }
+  const slotLow = (params.slotName ?? "").trim().toLowerCase();
+  const typeLow = (params.itemType ?? "").trim().toLowerCase();
+  const isArmour =
+    params.baseType === "armour" || ARMOUR_SLOT_NAMES.has(slotLow) || ARMOUR_TYPES.has(typeLow);
+  if (isArmour) {
+    const label = params.slotName?.trim() || params.itemType?.trim() || "armour";
+    return {
+      metric: "TotalEHP",
+      autoSelected: true,
+      reason: `armour slot '${label}'`,
+    };
+  }
+  return { metric: "CombinedDPS", autoSelected: false };
+}
 
 const PER_DENOM_RE = /\bper\s+\d[\d,.]*/gi;
 const PCT_RE = /(\d+(?:\.\d+)?)%/g;
@@ -47,6 +84,12 @@ const NON_DPS_SKIP: readonly string[] = [
 
 export function scoreStatLinesOffline(lines: readonly string[], metric = "CombinedDPS"): number {
   const mLow = metric.toLowerCase();
+  if (mLow === "balanced") {
+    return roundDecimals(
+      scoreStatLinesOffline(lines, "CombinedDPS") + 0.6 * scoreStatLinesOffline(lines, "TotalEHP"),
+      4,
+    );
+  }
   const isDef = ["ehp", "life", "res", "def", "armour", "evasion", "shield"].some((k) =>
     mLow.includes(k),
   );
@@ -161,6 +204,8 @@ export interface RankedCandidate {
 export interface ParetoRankingReport {
   readonly kind: "rune" | "instill";
   readonly metric: string;
+  readonly metricAutoSelected?: boolean | undefined;
+  readonly defaultMetricReason?: string | undefined;
   readonly evaluatedCount: number;
   readonly bisAnchor: RankedCandidate | null;
   readonly budgetChampion: RankedCandidate | null;
@@ -275,17 +320,31 @@ export interface RankRunesOptions {
 }
 
 export function rankRunesOffline(opts: RankRunesOptions): ParetoRankingReport {
-  const metric = opts.metric ?? "CombinedDPS";
   const parity = resolveItemAugmentTypes({
     itemType: opts.itemType,
     rawText: opts.rawItemText,
     baseName: opts.baseName,
     socketBoundNames: opts.catalog.socketBoundNames,
   });
+  const resolvedMetric = resolveDefaultRuneMetric({
+    explicitMetric: opts.metric,
+    baseType: parity.baseType,
+    itemType: opts.itemType,
+  });
+  const metric = resolvedMetric.metric;
+  const metricMeta = resolvedMetric.autoSelected
+    ? {
+        metricAutoSelected: true as const,
+        ...(resolvedMetric.reason !== undefined
+          ? { defaultMetricReason: resolvedMetric.reason }
+          : {}),
+      }
+    : {};
   if (parity.isMirrored) {
     return {
       kind: "rune",
       metric,
+      ...metricMeta,
       evaluatedCount: 0,
       bisAnchor: null,
       budgetChampion: null,
@@ -310,6 +369,7 @@ export function rankRunesOffline(opts: RankRunesOptions): ParetoRankingReport {
     return {
       kind: "rune",
       metric,
+      ...metricMeta,
       evaluatedCount: 0,
       bisAnchor: null,
       budgetChampion: null,
@@ -370,6 +430,7 @@ export function rankRunesOffline(opts: RankRunesOptions): ParetoRankingReport {
   return {
     kind: "rune",
     metric,
+    ...metricMeta,
     evaluatedCount: candidates.length,
     bisAnchor: pf.bisAnchor,
     budgetChampion: pf.budgetChampion,

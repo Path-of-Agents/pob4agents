@@ -5,10 +5,8 @@ import {
   EXIT_CODES,
   echoArg,
   GAME_ID,
-  isRecord,
   parseCsvTokens,
   readNumberOr,
-  readStringOr,
 } from "@pob4agents/core";
 import {
   planWeaponSetAllocation,
@@ -38,6 +36,10 @@ import {
 import { formatJewelRadarTradeMarkdown, runJewelRadarTradeSearch } from "./tree_jewel_trade.js";
 import { parseIntCsv, parseOfflineGraphDoc } from "./tree_offline.js";
 import { formatTreePlanMarkdown } from "./tree_plan_format.js";
+import {
+  formatTreeJewelRadarMarkdown,
+  formatTreeWeaponSetMarkdown,
+} from "./tree_radar_ws_format.js";
 
 async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(args, { strings: ["--target", "--slot"] }, "tree inspect");
@@ -388,12 +390,10 @@ async function handleTreeWeaponSet(
     },
     "tree weapon-set",
   );
-  const maxWeaponSetPoints =
-    parseIntFlag(parsed.strings.get("--max-points"), "--max-points", {
-      min: 0,
-      max: 24,
-      fallback: 24,
-    }) ?? 24;
+  const explicitMaxPts = parseIntFlag(parsed.strings.get("--max-points"), "--max-points", {
+    min: 0,
+    max: 124,
+  });
   const level =
     parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100, fallback: 90 }) ??
     90;
@@ -402,23 +402,27 @@ async function handleTreeWeaponSet(
 
   if (graphFile !== undefined) {
     const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
+    const maxWeaponSetPoints =
+      explicitMaxPts ?? doc.maxWeaponSetPoints ?? (doc.weaponSetCount === 3 ? 30 : 24);
     const plan = planWeaponSetAllocation({
       graph: doc.graph,
       sharedNodeIds: doc.allocatedIds,
       candidates: doc.wsCandidates,
       characterLevel: level,
       maxWeaponSetPoints,
+      ...(doc.weaponSetCount !== undefined ? { weaponSetCount: doc.weaponSetCount } : {}),
     });
     const payload = {
       ...plan,
       game: GAME_ID,
       mode: "weapon-set",
+      metric,
       topologySource: "offline_graph_file",
     };
     return emitCommandOutput(
       ctx,
       payload,
-      `### PoE2 WS1/WS2 24-pt Plan: WS1=${plan.ws1PointsUsed}/${plan.maxWeaponSetPoints}, WS2=${plan.ws2PointsUsed}/${plan.maxWeaponSetPoints}, respec=${plan.respecGoldCost} Gold`,
+      formatTreeWeaponSetMarkdown(payload, resolveDisplayLang(ctx)),
     );
   }
 
@@ -428,14 +432,15 @@ async function handleTreeWeaponSet(
   );
   const res = await callDaemon(
     "tree_optimize",
-    { mode: "weapon-set", target, maxWeaponSetPoints, metric },
+    {
+      mode: "weapon-set",
+      target,
+      ...(explicitMaxPts !== undefined ? { maxWeaponSetPoints: explicitMaxPts } : {}),
+      metric,
+    },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(
-    ctx,
-    res,
-    `### PoE2 WS1/WS2 24-pt Plan: WS1=${readNumberOr(res, "ws1PointsUsed", 0)}/${maxWeaponSetPoints}, WS2=${readNumberOr(res, "ws2PointsUsed", 0)}/${maxWeaponSetPoints}`,
-  );
+  return emitCommandOutput(ctx, res, formatTreeWeaponSetMarkdown(res, resolveDisplayLang(ctx)));
 }
 
 async function handleTreeJewelRadar(
@@ -490,24 +495,7 @@ async function handleTreeJewelRadar(
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform, timeoutMs: 90_000 },
   );
-  const cands = Array.isArray(res.candidates) ? res.candidates : [];
-  const hotspots = Array.isArray(res.overlapHotspots)
-    ? res.overlapHotspots.filter((h): h is Record<string, unknown> => isRecord(h))
-    : [];
-  const hotspotSummary = hotspots
-    .map((h) => {
-      const socks = Array.isArray(h.socketNodeIds) ? h.socketNodeIds.join("+") : "";
-      return `${readNumberOr(h, "overlapCount", 0)}x[${socks}](notables=${readNumberOr(h, "allocatedNotableCount", 0)})`;
-    })
-    .join("; ");
-  const mdLines = [
-    `### PoE2 Dynamic Special Jewel Radar (sockets=${readNumberOr(res, "discoveredSocketCount", 0)}, source=${readStringOr(res, "topologySource", "bridge_runtime")})`,
-    `- Candidates: ${cands.length} (Stage 2 evaluated: ${readNumberOr(res, "stage2EvaluatedCount", 0)})`,
-    ...(hotspotSummary.length > 0
-      ? [`- Overlap hotspots (Top ${hotspots.length}): ${hotspotSummary}`]
-      : []),
-    `- ${readStringOr(res, "r01Disclosure", "")}`,
-  ];
+  const mdLines = formatTreeJewelRadarMarkdown(res, resolveDisplayLang(ctx));
 
   let payload: Record<string, unknown> = { ...res };
   if (parsed.booleans.get("--trade") === true) {
@@ -587,7 +575,7 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "tree",
     summary:
-      "Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan 24-pt WS1/WS2, and run Special Jewel Radar.",
+      "Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan WS1/WS2/WS3 weapon-set splits, and run Special Jewel Radar.",
     usage: "[inspect|plan|rank-wheels|prune|steiner|weapon-set|jewel-radar] [options]",
     subcommands: [
       {
@@ -622,9 +610,9 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
       {
         name: "weapon-set",
         usage:
-          "[clear <1|2|3> [--apply] [--target main]] | [--target main] [--max-points 24] [--level 90] [--graph-file <json>]",
+          "[clear <1|2|3> [--apply] [--target main]] | [--target main] [--max-points <N>] [--level 90] [--metric CombinedDPS|TotalEHP|balanced] [--graph-file <json>]",
         summary:
-          "Plan WS1/WS2 split allocations (#30) or clear a weapon set (e.g. `tree weapon-set clear 3 --apply`).",
+          "Plan WS1/WS2/WS3 weapon-set split allocations (auto-detects 2-set 24-pt vs 3-set 30-pt caps) or clear a weapon set.",
       },
       {
         name: "jewel-radar",

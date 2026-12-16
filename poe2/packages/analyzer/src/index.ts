@@ -148,11 +148,8 @@ export {
   generateItemAblationVariants,
   rankUniquesForBuild,
 } from "./eval/items_eval.js";
-export {
-  evaluateInstillsLive,
-  evaluateRunesLive,
-  parseTooltipMetricDelta,
-} from "./eval/live_eval.js";
+export { evaluateRunesLive, parseTooltipMetricDelta } from "./eval/live_eval.js";
+export { evaluateInstillsLive } from "./eval/live_instill_eval.js";
 
 // ============================================================================
 // CoW `what-if` (`equip | tree | skill | config | apply`) + #TG-TS3 `POE2-NO-OP`

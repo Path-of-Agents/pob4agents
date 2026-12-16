@@ -32,12 +32,32 @@ export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>, la
   const mode = readStringOr(data, "evalMode", "offline_heuristic");
   const kind = readStringOr(data, "kind", "rune");
   const metric = readStringOr(data, "metric", "CombinedDPS");
+  const metricAutoSelected = data.metricAutoSelected === true;
+  const defaultMetricReason = readStringOr(data, "defaultMetricReason");
+  const hypothetical = data.hypothetical === true;
   const evaluated = readNumberOr(data, "evaluatedCount", 0);
   const slot = readStringOr(data, "slot");
   const zhKeys = ["nameZh", "zhCn"] as const;
+  const hypTag = hypothetical ? " [hypothetical]" : "";
+  const metricTag = metricAutoSelected ? `${metric} (default)` : metric;
   const lines = [
-    `### PoE2 Pareto Ranking (${kind} | mode=${mode}${slot ? ` | slot=${slot}` : ""} | metric=${metric} | evaluated=${evaluated})`,
+    `### PoE2 Pareto Ranking${hypTag} (${kind} | mode=${mode}${slot ? ` | slot=${slot}` : ""} | metric=${metricTag} | evaluated=${evaluated})`,
   ];
+  const warnings: readonly unknown[] = isUnknownArray(data.warnings) ? data.warnings : [];
+  const hypWarning = warnings.find(
+    (w): w is string => typeof w === "string" && w.trim().startsWith("[hypothetical]"),
+  );
+  if (hypothetical) {
+    lines.push(
+      `- ${hypWarning !== undefined ? hypWarning.trim() : "[hypothetical] Current equipped Amulet is corrupted/immutable; ranking below is hypothetical for a replacement amulet."}`,
+    );
+  }
+  if (metricAutoSelected) {
+    const reasonSuffix = defaultMetricReason ? ` for ${defaultMetricReason}` : " for armour slot";
+    lines.push(
+      `- [Default Metric] Auto-selected \`${metric}\`${reasonSuffix} (pass \`--metric CombinedDPS\` to rank by DPS).`,
+    );
+  }
   const currentAnoint = pickLocalizedField(data, ["currentAnointZh"], ["currentAnoint"], lang);
   if (currentAnoint.length > 0) {
     const status = readStringOr(data, "currentAnointStatus");
@@ -90,9 +110,11 @@ export function formatParetoMarkdown(data: Readonly<Record<string, unknown>>, la
       `- ${rowName}: ${formatCandidateMetrics(row)} (${readNumberOr(row, "pctOfBis").toFixed(1)}% BiS)`,
     );
   }
-  const warnings: readonly unknown[] = isUnknownArray(data.warnings) ? data.warnings : [];
   for (const w of warnings) {
     if (typeof w === "string" && w.length > 0) {
+      if (hypothetical && w.trim().startsWith("[hypothetical]")) {
+        continue;
+      }
       lines.push(`- [warning] ${w}`);
     }
   }

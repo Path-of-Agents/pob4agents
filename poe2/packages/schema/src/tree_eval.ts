@@ -101,3 +101,97 @@ export const EvalNodePathsResponseSchema = z
     elapsedMs: z.number().finite().nonnegative(),
   })
   .strict();
+
+export type EvalUnallocatedNotablesRequest = {
+  readonly anointableOnly?: boolean | undefined;
+  readonly includeKeystones?: boolean | undefined;
+  readonly nodeIds?: readonly number[] | undefined;
+  readonly metric?: string | undefined;
+  readonly useFullDPS?: boolean | undefined;
+  readonly replaceSlotName?: string | undefined;
+  readonly replaceItemRaw?: string | undefined;
+};
+
+export const EvalUnallocatedNotablesRequestSchema = z
+  .object({
+    anointableOnly: z.boolean().exactOptional(),
+    includeKeystones: z.boolean().exactOptional(),
+    nodeIds: z.array(z.number().int().positive()).readonly().exactOptional(),
+    metric: z.string().min(1).exactOptional(),
+    useFullDPS: z.boolean().exactOptional(),
+    replaceSlotName: z.string().min(1).exactOptional(),
+    replaceItemRaw: z.string().min(1).exactOptional(),
+  })
+  .strict();
+
+export interface EvalUnallocatedNotableItem {
+  readonly id: number;
+  readonly name: string;
+  readonly nameZh?: string | undefined;
+  readonly kind: "notable" | "keystone";
+  readonly anointable: boolean;
+  readonly dps: number;
+  readonly dpsDelta: number;
+  readonly dpsPct: number;
+  readonly ehp: number;
+  readonly ehpDelta: number;
+  readonly ehpPct: number;
+  readonly metric?: number | undefined;
+  readonly metricDelta?: number | undefined;
+  readonly metricPct?: number | undefined;
+}
+
+export const EvalUnallocatedNotableItemSchema = z
+  .object({
+    id: z.number().int().positive(),
+    name: z.string(),
+    nameZh: z.string().exactOptional(),
+    kind: z.enum(["notable", "keystone"]),
+    anointable: z.boolean(),
+    dps: z.number().finite(),
+    dpsDelta: z.number().finite(),
+    dpsPct: z.number().finite(),
+    ehp: z.number().finite(),
+    ehpDelta: z.number().finite(),
+    ehpPct: z.number().finite(),
+    metric: z.number().finite().exactOptional(),
+    metricDelta: z.number().finite().exactOptional(),
+    metricPct: z.number().finite().exactOptional(),
+  })
+  .strict();
+
+export interface EvalUnallocatedNotablesResponse {
+  readonly useFullDPS: boolean;
+  readonly dpsKey: string;
+  readonly baseDps: number;
+  readonly baseEhp: number;
+  readonly metricKey?: string | undefined;
+  readonly baseMetric?: number | undefined;
+  readonly replacedBaseDps?: number | undefined;
+  readonly replacedBaseEhp?: number | undefined;
+  readonly replacedBaseMetric?: number | undefined;
+  readonly nodes: readonly EvalUnallocatedNotableItem[];
+  readonly evaluatedCount: number;
+  readonly skippedLockedCount: number;
+  readonly errorCount: number;
+  readonly elapsedMs: number;
+}
+
+export const EvalUnallocatedNotablesResponseSchema = z
+  .object({
+    useFullDPS: z.boolean(),
+    dpsKey: z.string().min(1),
+    baseDps: z.number().finite(),
+    baseEhp: z.number().finite(),
+    metricKey: z.string().min(1).exactOptional(),
+    baseMetric: z.number().finite().exactOptional(),
+    replacedBaseDps: z.number().finite().exactOptional(),
+    replacedBaseEhp: z.number().finite().exactOptional(),
+    replacedBaseMetric: z.number().finite().exactOptional(),
+    nodes: z.array(EvalUnallocatedNotableItemSchema).readonly(),
+    evaluatedCount: z.number().int().nonnegative(),
+    skippedLockedCount: z.number().int().nonnegative(),
+    errorCount: z.number().int().nonnegative(),
+    elapsedMs: z.number().finite().nonnegative(),
+  })
+  .strict();

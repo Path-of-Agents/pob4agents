@@ -7,7 +7,6 @@ import {
   isRecord,
   type NodeUnlockContext,
   ownValue,
-  readNonBlankString,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
@@ -25,7 +24,7 @@ import {
 import type { EquippedItemsResult } from "../inspect.js";
 import type { SkillGroupsResult } from "../inspect_tree_skills.js";
 import type { RuntimeTreeTopology } from "../jewel/topology.js";
-import type { AnalyzerWorker } from "../worker_adapter.js";
+import type { NodePowerSignal } from "./plan_signals.js";
 import type { GlobalPassiveTierItem } from "./plan_types.js";
 
 const JEWEL_SLOT_NODE_RE = /^Jewel\s+(\d+)$/i;
@@ -36,12 +35,6 @@ export interface SocketOccupancySummary {
   readonly allocatedTotal: number;
   readonly allocatedOccupied: number;
   readonly allocatedEmptyIds: readonly number[];
-}
-
-export interface NodePowerSignal {
-  readonly power: number;
-  readonly pathPower: number;
-  readonly nameZh?: string | undefined;
 }
 
 export interface PreparedSocketTarget {
@@ -204,109 +197,6 @@ export function inferSkillProfileHints(
   };
 }
 
-export function parseNodePowerMap(
-  npRaw: Readonly<Record<string, unknown>>,
-): Map<number, NodePowerSignal> {
-  const out = new Map<number, NodePowerSignal>();
-  const report = Array.isArray(npRaw.report) ? npRaw.report : [];
-  for (const row of report) {
-    if (!isRecord(row)) continue;
-    const nid = readOptionalNumber(row, "id") ?? readOptionalNumber(row, "nodeId");
-    if (nid === undefined) continue;
-    const power = readOptionalNumber(row, "power") ?? 0;
-    const pathPower = readOptionalNumber(row, "pathPower") ?? power;
-    const nameZh = readNonBlankString(row, "nameZh");
-    out.set(Math.trunc(nid), {
-      power,
-      pathPower,
-      ...(nameZh !== undefined ? { nameZh } : {}),
-    });
-  }
-  return out;
-}
-
-/**
- * Fetch and merge engine-real `node_power` signals for `metric`.
- * For `"balanced"`, queries BOTH `CombinedDPS` and `TotalEHP` and combines normalized
- * positive scores (`dpsNorm + 0.6 * ehpNorm`) so pure-EHP notables/keystones stay visible.
- * Never swallows unexpected errors silently: appends a `[tree-plan-degraded]` warning.
- */
-export async function fetchMergedNodePowerSignals(
-  worker: AnalyzerWorker,
-  metric: TreeOptimizeMetric,
-  warnings: string[],
-): Promise<Map<number, NodePowerSignal>> {
-  const stats = resolveNodePowerStatsForMetric(metric);
-  if (stats.length === 1) {
-    const stat = stats[0] ?? "CombinedDPS";
-    try {
-      const npRaw = await worker.call("node_power", { stat }, 45_000);
-      return parseNodePowerMap(npRaw);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      warnings.push(
-        `[tree-plan-degraded] node_power(${stat}) failed (${msg}); global passive & wheel prefilter coverage degraded.`,
-      );
-      return new Map();
-    }
-  }
-
-  const maps: Map<number, NodePowerSignal>[] = [];
-  for (const stat of stats) {
-    try {
-      const npRaw = await worker.call("node_power", { stat }, 45_000);
-      maps.push(parseNodePowerMap(npRaw));
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      warnings.push(
-        `[tree-plan-degraded] node_power(${stat}) failed (${msg}); balanced scan partially degraded.`,
-      );
-      maps.push(new Map());
-    }
-  }
-
-  const dpsMap = maps[0] ?? new Map<number, NodePowerSignal>();
-  const ehpMap = maps[1] ?? new Map<number, NodePowerSignal>();
-  let maxDps = 0;
-  let maxDpsPath = 0;
-  for (const sig of dpsMap.values()) {
-    if (sig.power > maxDps) maxDps = sig.power;
-    if (sig.pathPower > maxDpsPath) maxDpsPath = sig.pathPower;
-  }
-  let maxEhp = 0;
-  let maxEhpPath = 0;
-  for (const sig of ehpMap.values()) {
-    if (sig.power > maxEhp) maxEhp = sig.power;
-    if (sig.pathPower > maxEhpPath) maxEhpPath = sig.pathPower;
-  }
-
-  const merged = new Map<number, NodePowerSignal>();
-  const allIds = new Set<number>([...dpsMap.keys(), ...ehpMap.keys()]);
-  for (const id of allIds) {
-    const dSig = dpsMap.get(id);
-    const eSig = ehpMap.get(id);
-    const dpsNorm =
-      maxDps > 0 && dSig !== undefined && dSig.power > 0 ? (dSig.power / maxDps) * 100 : 0;
-    const ehpNorm =
-      maxEhp > 0 && eSig !== undefined && eSig.power > 0 ? (eSig.power / maxEhp) * 100 : 0;
-    const dpsPathNorm =
-      maxDpsPath > 0 && dSig !== undefined && dSig.pathPower > 0
-        ? (dSig.pathPower / maxDpsPath) * 100
-        : 0;
-    const ehpPathNorm =
-      maxEhpPath > 0 && eSig !== undefined && eSig.pathPower > 0
-        ? (eSig.pathPower / maxEhpPath) * 100
-        : 0;
-    const nameZh = dSig?.nameZh ?? eSig?.nameZh;
-    merged.set(id, {
-      power: dpsNorm + 0.6 * ehpNorm,
-      pathPower: dpsPathNorm + 0.6 * ehpPathNorm,
-      ...(nameZh !== undefined ? { nameZh } : {}),
-    });
-  }
-  return merged;
-}
-
 export function collectGlobalPassiveBuckets(
   graph: TreeGraph,
   allocatedIds: readonly number[],
@@ -376,6 +266,8 @@ export function collectGlobalPassiveBuckets(
       pathDist,
       pathIds,
       enginePower: sig.power,
+      ...(sig.dpsPct !== undefined ? { dpsPct: sig.dpsPct } : {}),
+      ...(sig.ehpPct !== undefined ? { ehpPct: sig.ehpPct } : {}),
       doNotPathDirectly: tier === "far",
       advice,
     };

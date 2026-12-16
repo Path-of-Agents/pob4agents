@@ -16,6 +16,10 @@ export interface EngineCaps {
   readonly treeTopology?: boolean;
   /** `eval_node_paths` exists for zero-residue batch CoW passive path evaluation. */
   readonly evalNodePaths?: boolean;
+  /** `eval_unallocated_notables` exists for single-pass Notable+Keystone batch evaluation. */
+  readonly evalUnallocatedNotables?: boolean;
+  /** `node_power` is handled by `node_power_kernel.lua` with guaranteed state restoration. */
+  readonly nodePowerKernel?: boolean;
   /** `rank_supports` exists for zero-residue batch CoW support-gem evaluation. */
   readonly supportRankKernel?: boolean;
   /** The deep-audit probe handlers are loaded. */
@@ -35,6 +39,8 @@ const CAP_FLAGS = [
   "clearDerivedCache",
   "treeTopology",
   "evalNodePaths",
+  "evalUnallocatedNotables",
+  "nodePowerKernel",
   "supportRankKernel",
   "deepAuditProbe",
   "localeSwitch",

@@ -19,6 +19,7 @@ export const BEFORE_START_HOOK = Symbol("pob2.bridgeClient.beforeStartHook");
 export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "node_power",
   "eval_node_paths",
+  "eval_unallocated_notables",
   "gem_search",
   "rank_supports",
   "import_code",

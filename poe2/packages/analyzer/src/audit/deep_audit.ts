@@ -541,8 +541,13 @@ export async function diagnoseBuild(
   let nodePower: Record<string, unknown> | undefined;
   if (options.includeNodePower) {
     try {
+      const caps = worker.getCaps();
+      // node_power_kernel.lua saves & restores calcsTab.nodePowerMaxDepth/powerStat/viewMode;
+      // on legacy bridge.lua (nodePowerKernel !== true) mutating maxDepth persists across calls,
+      // so only pass default maxDepth when the restoring kernel is explicitly advertised.
+      const effectiveMaxDepth = options.maxDepth ?? (caps.nodePowerKernel === true ? 4 : undefined);
       const npParams = {
-        maxDepth: options.maxDepth ?? 4,
+        ...(effectiveMaxDepth !== undefined ? { maxDepth: effectiveMaxDepth } : {}),
         ...(options.nodePowerStat !== undefined && options.nodePowerStat.trim().length > 0
           ? { stat: options.nodePowerStat.trim() }
           : {}),

@@ -14,13 +14,12 @@ import {
 import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
 import {
   collectGlobalPassiveBuckets,
-  fetchMergedNodePowerSignals,
-  type NodePowerSignal,
   normalizeTreeOptimizeMetric,
   type PreparedSocketTarget,
   readEvalStat,
   recordUnparsedProxyWarnings,
 } from "./plan_helpers.js";
+import { fetchMergedNodePowerSignals, type NodePowerSignal } from "./plan_signals.js";
 import type { GlobalPassiveTierItem } from "./plan_types.js";
 
 export function prefilterWheelPackages(

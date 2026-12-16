@@ -420,6 +420,7 @@ do
 	if type(tek) == "table" and type(tek.rpc_handlers) == "table" then
 		register_handlers(tek.rpc_handlers)
 		if tek.rpc_handlers.eval_node_paths then CAPS.evalNodePaths = true end
+		if tek.rpc_handlers.eval_unallocated_notables then CAPS.evalUnallocatedNotables = true end
 	end
 	local ap = load_ext("agent_probes.lua")
 	if type(ap) == "table" and type(ap.rpc_handlers) == "table" then
