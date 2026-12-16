@@ -5,12 +5,14 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
+import type { AffinityCatalogIndex } from "@pob4agents/core";
+import type { ItemAffinityModInfo } from "@pob4agents/schema";
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";
 import {
   appendItemLegalityChecks,
   appendRuneAndCorruptionWarnings,
-  buildUnresolvedModWarning,
+  buildUnmatchedModPair,
   checkOutOfRangeWarning,
   extractItemRuneSockets,
   extractRollValues,
@@ -65,6 +67,7 @@ export interface InspectedMod {
   readonly isDesecrated: boolean;
   readonly resolved: boolean;
   readonly weightConfidence: WeightConfidence;
+  readonly affinity?: ItemAffinityModInfo | undefined;
 }
 
 export interface CraftedSlotSummary {
@@ -98,6 +101,7 @@ export interface ItemInspectionReport {
   readonly prefixes: readonly InspectedMod[];
   readonly suffixes: readonly InspectedMod[];
   readonly implicits: readonly string[];
+  readonly affinities: readonly ItemAffinityModInfo[];
   readonly craftedModCount: number;
   readonly craftedSlot: CraftedSlotSummary;
   readonly desecratedModCount: number;
@@ -138,6 +142,7 @@ interface ResolvedLinesResult {
   readonly suffixes: InspectedMod[];
   readonly implicits: string[];
   readonly craftMods: CraftingMod[];
+  readonly affinities: ItemAffinityModInfo[];
 }
 
 function resolveDocumentModLines(
@@ -146,6 +151,7 @@ function resolveDocumentModLines(
   engine: ModPoolEngine,
   warnings: string[],
   structuredWarnings: CraftStructuredWarning[],
+  affinityCatalog?: AffinityCatalogIndex | undefined,
 ): ResolvedLinesResult {
   const { patMap, hybridSublinePats } = engine.store.getInspectorSlugIndex(base.poe2dbSlug);
   const catScalar = doc.catalystTag !== null && doc.quality > 0 ? 1.0 + doc.quality / 100.0 : 1.0;
@@ -154,6 +160,7 @@ function resolveDocumentModLines(
   const prefixes: InspectedMod[] = [];
   const suffixes: InspectedMod[] = [];
   const craftMods: CraftingMod[] = [];
+  const affinities: ItemAffinityModInfo[] = [];
 
   let idx = 0;
   while (idx < doc.rawModLines.length) {
@@ -279,48 +286,30 @@ function resolveDocumentModLines(
     } else {
       const side: AffixSide =
         curLine.sideHint ?? (prefixes.length < base.maxPrefixes ? "prefix" : "suffix");
-      const syn = `Unresolved_${idx}`;
-      cm = {
-        modId: syn,
-        modType: syn,
-        familyId: syn,
-        families: [syn],
-        affixSide: side,
-        displayTier: curLine.tierHint ?? 1,
-        requiredLevel: 1,
-        statText: cleanMod,
-        sourcePool: "unknown",
-        addsTags: [],
-        modTags: [],
-        fractured,
-        isCrafted,
-        isDesecrated,
-        isAbyssMark: false,
-      };
-      im = {
-        rawText: cleanMod,
-        translatedText: lookupMod,
-        modId: syn,
-        affixSide: side,
-        sourcePool: "unknown",
-        familyId: syn,
-        displayTier: curLine.tierHint ?? 1,
-        requiredLevel: 1,
-        isCrafted,
-        fractured,
-        isDesecrated,
-        resolved: false,
-        weightConfidence: "unmeasured",
-      };
-      const sw = buildUnresolvedModWarning({
+      const fallback = buildUnmatchedModPair({
+        idx,
         cleanMod,
+        lookupMod,
+        side,
+        tierHint: curLine.tierHint,
+        fractured,
+        isCrafted,
+        isDesecrated,
         baseSlug: base.poe2dbSlug,
         rarity: doc.rarity,
         translated: tr.translated,
         inGlobalModPool: engine.store.getGlobalModPatterns().has(stripNumbersToPattern(lookupMod)),
+        affinityCatalog,
       });
-      warnings.push(sw.message);
-      structuredWarnings.push(sw);
+      cm = fallback.cm;
+      im = fallback.imFields;
+      if (fallback.affinity !== null) {
+        affinities.push(fallback.affinity);
+      }
+      if (fallback.warning !== null) {
+        warnings.push(fallback.warning.message);
+        structuredWarnings.push(fallback.warning);
+      }
     }
 
     craftMods.push(cm);
@@ -329,13 +318,14 @@ function resolveDocumentModLines(
     idx += consumed;
   }
 
-  return { prefixes, suffixes, implicits, craftMods };
+  return { prefixes, suffixes, implicits, craftMods, affinities };
 }
 
 export interface InspectItemOptions {
   readonly baseOverride?: string;
   readonly ilvlOverride?: number;
   readonly socketBoundRuneNames?: ReadonlySet<string>;
+  readonly affinityCatalog?: AffinityCatalogIndex | undefined;
 }
 
 export function inspectItemText(
@@ -403,12 +393,13 @@ export function inspectItemText(
     });
   }
 
-  const { prefixes, suffixes, implicits, craftMods } = resolveDocumentModLines(
+  const { prefixes, suffixes, implicits, craftMods, affinities } = resolveDocumentModLines(
     doc,
     base,
     engine,
     warnings,
     structuredWarnings,
+    options?.affinityCatalog,
   );
   const state = createCraftingState(base, doc.ilvl, {
     rarity: doc.rarity,
@@ -495,6 +486,7 @@ export function inspectItemText(
     prefixes,
     suffixes,
     implicits,
+    affinities,
     craftedModCount: craftedCount,
     craftedSlot: {
       count: craftedCount,

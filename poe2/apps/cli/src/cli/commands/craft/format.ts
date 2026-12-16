@@ -2,10 +2,12 @@
 import {
   type BasePoolInspectionReport,
   type CraftPlan,
+  type InspectedMod,
   type ItemInspectionReport,
   isOmenOfPutrefactionItem,
   type SweetspotReport,
 } from "@pob4agents/craft";
+import type { AffinityAuditResult } from "@pob4agents/schema";
 
 export function formatBasePoolMarkdown(baseReport: BasePoolInspectionReport): string {
   const lines: string[] = [
@@ -44,6 +46,7 @@ export function serializeInspectionReport(rep: ItemInspectionReport): Record<str
     prefixes: rep.prefixes,
     suffixes: rep.suffixes,
     implicits: rep.implicits,
+    ...(rep.affinities.length > 0 ? { affinities: rep.affinities } : {}),
     craftedModCount: rep.craftedModCount,
     craftedSlot: {
       count: rep.craftedModCount,
@@ -62,7 +65,17 @@ export function serializeInspectionReport(rep: ItemInspectionReport): Record<str
   };
 }
 
-export function formatInspectMarkdown(rep: ItemInspectionReport): string {
+function formatModBullet(mod: InspectedMod): string {
+  if (mod.affinity !== undefined) {
+    return `  - [Affinity:${mod.affinity.tier} ${mod.affinity.statId}] ${mod.rawText}`;
+  }
+  return `  - [T${mod.displayTier} ${mod.sourcePool}] ${mod.rawText}`;
+}
+
+export function formatInspectMarkdown(
+  rep: ItemInspectionReport,
+  affinityAudit?: AffinityAuditResult | null,
+): string {
   const isPutrefaction = isOmenOfPutrefactionItem({
     rarity: rep.rarity,
     corrupted: rep.corrupted,
@@ -95,13 +108,39 @@ export function formatInspectMarkdown(rep: ItemInspectionReport): string {
   if (rep.prefixes.length > 0) {
     lines.push("- Prefixes:");
     for (const p of rep.prefixes) {
-      lines.push(`  - [T${p.displayTier} ${p.sourcePool}] ${p.rawText}`);
+      lines.push(formatModBullet(p));
     }
   }
   if (rep.suffixes.length > 0) {
     lines.push("- Suffixes:");
     for (const s of rep.suffixes) {
-      lines.push(`  - [T${s.displayTier} ${s.sourcePool}] ${s.rawText}`);
+      lines.push(formatModBullet(s));
+    }
+  }
+  if (rep.affinities.length > 0) {
+    lines.push("- Affinities:");
+    const evalByStatId = new Map(
+      (affinityAudit?.affinities ?? []).map((entry) => [entry.statId, entry]),
+    );
+    for (const aff of rep.affinities) {
+      const live = evalByStatId.get(aff.statId);
+      const livePart =
+        live !== undefined
+          ? ` | Build: ${live.matchedSlotCount} items -> tier ${live.unlockedThreshold}/${live.maxThreshold}${live.nextThreshold !== null ? ` (next ${live.nextThreshold}, missing ${live.missingForNext})` : " (MAX)"}`
+          : "";
+      lines.push(
+        `  - ${aff.nameEn} (\`${aff.statId}\`, ${aff.tier}, Tag: ${aff.requiredTags.join("/")}, max ${aff.maxThreshold})${livePart}`,
+      );
+      if (live !== undefined && live.matchedSlots.length > 0) {
+        lines.push(
+          `    - Matched slots: ${live.matchedSlots.map((s) => `${s.slotName} (${s.matchedModLine})`).join("; ")}`,
+        );
+      }
+      const thrSummary = aff.thresholds.map((t) => `[${t.minItems}] ${t.effectCn}`).join(" | ");
+      lines.push(`    - Thresholds: ${thrSummary}`);
+    }
+    for (const c of affinityAudit?.conflicts ?? []) {
+      lines.push(`  - [${c.severity.toUpperCase()} CONFLICT] ${c.message}`);
     }
   }
   for (const issue of rep.legalityIssues) {

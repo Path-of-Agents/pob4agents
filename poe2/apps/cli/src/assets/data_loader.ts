@@ -10,13 +10,20 @@ import {
   loadTrade2MetaBundleFromDir,
   loadWaystoneBricksFromFile,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, echoPath, POB2_ENV_KEYS, stripUtf8Bom } from "@pob4agents/core";
+import {
+  type AffinityCatalogIndex,
+  AppError,
+  EXIT_CODES,
+  echoPath,
+  POB2_ENV_KEYS,
+  stripUtf8Bom,
+} from "@pob4agents/core";
 import type {
   JackpotWhitelistDoc,
   ModPoolEngine,
   ParseJackpotWhitelistOptions,
 } from "@pob4agents/craft";
-import { findRepoTrade2MetaDir } from "@pob4agents/importers";
+import { findRepoTrade2MetaDir, loadAffinityCatalogFromDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type {
   Realm,
@@ -90,6 +97,15 @@ export function loadRuneInstillCatalog(options: DataLoadOptions = {}): RuneInsti
     env: options.env,
   });
   return loadRuneInstillCatalogFromDir(assets.dataDir);
+}
+
+export function loadAffinityCatalogAsset(options: DataLoadOptions = {}): AffinityCatalogIndex {
+  const assets = locatePoe2Assets({
+    assetsDir: resolveEffectiveAssetsDir(options),
+    startDir: options.cwd,
+    env: options.env,
+  });
+  return loadAffinityCatalogFromDir(assets.dataDir);
 }
 
 export function resolveTrade2MetaDir(options: DataLoadOptions = {}): string {

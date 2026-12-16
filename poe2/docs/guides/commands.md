@@ -62,7 +62,7 @@ pob2 ablate [--kind all|node|gem|item|config] [--metric dps|ehp] [--top N] [--pa
 # A node removal is a path contribution (the engine also drops unreachable nodes); a gem result measures disabling it inside its group. The report carries complete / qualityComplete and lists skippedCandidates; a run that skips more than half fails with POE2-ABLATE-INCOMPLETE instead of returning a partial ranking. --dry-run lists candidates without measuring.
 
 # Items, crafting, runes, instills & rebalance
-pob2 item inspect [SLOT] [--slot <S> | --text <T> | --file <F> | --clipboard] [--base <B>] [--ilvl N] [--no-implicits] [--ablate] [--target <slot>]   # Affixes and 1.0+ legality; --ablate (needs a slot) measures each affix in the engine
+pob2 item inspect [SLOT] [--slot <S> | --text <T> | --file <F> | --clipboard] [--base <B>] [--ilvl N] [--no-implicits] [--ablate] [--target <slot>]   # Affixes, 1.0+ legality & Pale Sovereign's Demand Affinity resolution (with live build tag counts/thresholds on --slot); --ablate measures each affix in the engine
 pob2 item inspect (--text|--file|--clipboard) [--realm intl|tw|cn] [--price] [--meta-dir <dir>]   # A tablet is handed to tablet inspect; --price works only there
 pob2 item db [--slot <S>] [--search <query>] [--sort <stat>] [--stat <stat>] [--limit 15] [--top N] [--realm intl|tw|cn] [--no-sanctified] [--offline-catalog] [--target <slot>]   # --slot without --search ranks uniques in the engine; otherwise the offline catalog
 pob2 craft inspect [--text <txt> | --file <path> | --clipboard | --base <Base> [--ilvl 82]] [--lever <L>] [--omen <O>]...   # Affixes, open slots, stale bases (STALE_BASE_PREFIX), legality

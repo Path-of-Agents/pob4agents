@@ -90,6 +90,12 @@ export {
 // ============================================================================
 
 export {
+  AFFINITY_ELIGIBLE_SLOTS,
+  type AffinityAuditBuildContext,
+  auditBuildAffinities,
+  buildAffinityAuditFindings,
+} from "./audit/affinity_audit.js";
+export {
   loadConfigOptionsFromEngine,
   type NativeConfigOptionMeta,
   parseConfigOptionsLuaText,

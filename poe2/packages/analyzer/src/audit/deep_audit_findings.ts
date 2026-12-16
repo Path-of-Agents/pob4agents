@@ -480,3 +480,20 @@ export function appendExtensionFindings(
     findings.push(mig);
   }
 }
+
+export function collectDeepAuditWarnings(
+  resOverride: ResOverrideScanResult,
+  redTextRun: { readonly probeOk: boolean; readonly cookbookWarnings: readonly string[] },
+  incursionLimbs: IncursionLimbsAudit,
+): string[] {
+  const warnings = [...resOverride.warnings, ...redTextRun.cookbookWarnings];
+  if (!redTextRun.probeOk) {
+    warnings.push(
+      "[red-text-probe-degraded] red_text_probe failed; red-text gate cache skipped for this call.",
+    );
+  }
+  if (incursionLimbs.lostOnDeathWarning !== null) {
+    warnings.push(incursionLimbs.lostOnDeathWarning);
+  }
+  return warnings;
+}
