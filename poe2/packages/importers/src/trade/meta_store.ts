@@ -9,6 +9,7 @@ import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/n
 import { isRecord } from "../shared/guards.js";
 import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize.js";
 import { TRADE2_REALM_HOSTS } from "./securable.js";
+import { indexTrade2StatCatalog, type Trade2StatCatalog } from "./stat_options.js";
 
 export const TRADE2_META_TTL_MS = 24 * 60 * 60 * 1000;
 const EXCLUDED_DEFAULT_LEAGUE_RE =
@@ -24,12 +25,15 @@ export interface LoadedTrade2MetaBundle {
   readonly source: "fixture" | "cache" | "live" | "stale_cache";
   readonly statTextById: ReadonlyMap<string, string>;
   readonly intlStatTextById: ReadonlyMap<string, string>;
+  readonly statCatalog: Trade2StatCatalog;
   readonly uniqueEnToLocal: Readonly<Record<string, string>>;
   readonly baseEnToLocal: Readonly<Record<string, string>>;
 }
 
 export interface LoadTrade2MetaOptions {
   readonly fixtureDir?: string | undefined;
+  readonly assetsDir?: string | undefined;
+  readonly cwd?: string | undefined;
   readonly cacheDir?: string | undefined;
   readonly offline?: boolean | undefined;
   readonly refresh?: boolean | undefined;
@@ -198,7 +202,12 @@ async function fetchOrLoadRealmDocs(
   const offline = options.offline ?? options.client?.offline ?? isOfflineEnv(env);
   const explicitFixture =
     options.fixtureDir !== undefined || (env.POB2_META_FIXTURE_DIR ?? "").trim().length > 0;
-  const fixtureDir = resolveTrade2MetaFixtureDir({ fixtureDir: options.fixtureDir, env });
+  const fixtureDir = resolveTrade2MetaFixtureDir({
+    fixtureDir: options.fixtureDir,
+    assetsDir: options.assetsDir,
+    cwd: options.cwd,
+    env,
+  });
 
   if ((explicitFixture || offline) && fixtureDir !== null) {
     const docs = readTrade2RealmDocs(fixtureDir, realm);
@@ -291,6 +300,7 @@ export async function loadTrade2MetaBundle(
   const intlStatTextById = indexStatsById(intlLoaded.docs.stats);
   const statTextById =
     realm === "intl" ? intlStatTextById : indexStatsById(targetLoaded.docs.stats);
+  const statCatalog = indexTrade2StatCatalog(targetLoaded.docs.stats, intlLoaded.docs.stats);
 
   const aligned = alignTrade2MetaItems(
     intlLoaded.docs.items,
@@ -307,6 +317,7 @@ export async function loadTrade2MetaBundle(
     source: targetLoaded.source,
     statTextById,
     intlStatTextById,
+    statCatalog,
     uniqueEnToLocal,
     baseEnToLocal,
   };

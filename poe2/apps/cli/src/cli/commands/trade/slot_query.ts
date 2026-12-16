@@ -3,8 +3,11 @@ import { isRecord, isUnknownArray, readStringOr } from "@pob4agents/core";
 import {
   buildBasicSecurableQuery,
   extractCleanUniqueName,
+  extractExactOptionStatFiltersFromItemRaw,
   extractWeightedBodyFromPobQuery,
+  mergeStatFiltersIntoQuery,
   parseItemTextToSecurableQuery,
+  type Trade2StatCatalog,
 } from "@pob4agents/importers";
 import type { Trade2QueryBody } from "@pob4agents/schema";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
@@ -18,6 +21,8 @@ export interface ResolveSlotQueryOptions {
   readonly ehpWeight: number;
   readonly maxFilters: number;
   readonly minWeight?: number | undefined;
+  readonly includeSlotMods?: boolean | undefined;
+  readonly loadStatCatalog?: (() => Promise<Trade2StatCatalog>) | undefined;
 }
 
 export interface ResolvedSlotQuery {
@@ -33,7 +38,11 @@ const UNIQUE_RAW_HEADER_RE = /^Rarity:\s*(?:UNIQUE|传奇|傳奇)\b/im;
 function extractUniqueSlotQuery(
   itemsRes: Readonly<Record<string, unknown>>,
   canonSlot: string,
-): { readonly body: Trade2QueryBody; readonly equippedItem: string | null } | null {
+): {
+  readonly body: Trade2QueryBody;
+  readonly equippedItem: string | null;
+  readonly rawText: string;
+} | null {
   const firstItem =
     Array.isArray(itemsRes.items) && isRecord(itemsRes.items[0]) ? itemsRes.items[0] : null;
   const rawText =
@@ -74,6 +83,7 @@ function extractUniqueSlotQuery(
       type: finalBase,
     }),
     equippedItem: finalName ?? finalBase ?? null,
+    rawText,
   };
 }
 
@@ -114,8 +124,29 @@ export async function resolveSlotSecurableQuery(
     );
     const uniqueHit = extractUniqueSlotQuery(itemsRes, options.canonSlot);
     if (uniqueHit !== null) {
+      let uniqueBody = uniqueHit.body;
+      if (
+        options.includeSlotMods !== false &&
+        uniqueHit.rawText.trim().length > 0 &&
+        options.loadStatCatalog !== undefined
+      ) {
+        try {
+          const catalog = await options.loadStatCatalog();
+          const optionFilters = extractExactOptionStatFiltersFromItemRaw(
+            uniqueHit.rawText,
+            catalog,
+          );
+          if (optionFilters.length > 0) {
+            uniqueBody = mergeStatFiltersIntoQuery(uniqueBody, optionFilters, {
+              groupType: "and",
+            });
+          }
+        } catch {
+          // Graceful fallback to unique name+type query if Trade2 stats metadata is unavailable.
+        }
+      }
       return {
-        body: uniqueHit.body,
+        body: uniqueBody,
         weights: [],
         statName: options.statName,
         equippedItem: uniqueHit.equippedItem,

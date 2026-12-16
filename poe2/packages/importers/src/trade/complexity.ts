@@ -24,6 +24,11 @@ const INDIVIDUAL_ELE_RESIST_IDS: ReadonlySet<string> = new Set([
   "pseudo.pseudo_total_lightning_resistance",
 ]);
 
+const FORBIDDEN_WEIGHT_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 const INDIVIDUAL_ATTR_IDS: ReadonlySet<string> = new Set([
   "pseudo.pseudo_total_strength",
   "pseudo.pseudo_total_dexterity",
@@ -128,7 +133,11 @@ export function estimateQueryComplexity(body: Trade2QueryBody): ComplexityEstima
 }
 
 function hasHardRangeBound(filter: Trade2StatFilter): boolean {
-  return filter.value?.min !== undefined || filter.value?.max !== undefined;
+  return (
+    filter.value?.min !== undefined ||
+    filter.value?.max !== undefined ||
+    filter.value?.option !== undefined
+  );
 }
 
 function consolidateBucketInGroup(
@@ -341,7 +350,7 @@ export function prepareDualModeQuery(
   for (const grp of locked.query.stats ?? []) {
     if (grp.type === "weight") {
       for (const f of grp.filters) {
-        if ((f.value?.weight ?? 0) > 0) {
+        if ((f.value?.weight ?? 0) > 0 && !FORBIDDEN_WEIGHT_KEYS.has(f.id)) {
           localWeights[f.id] = f.value?.weight ?? 0;
         }
       }
@@ -354,15 +363,24 @@ export function prepareDualModeQuery(
   const authTrimmed = trimWeightGroupToBudget(consolidated, COMPLEXITY_BUDGET_AUTH);
   const l0Built = buildTrade2Shortlink(options.realm, options.league, authTrimmed);
 
-  // Merge consolidated weight IDs for Guest L1 top-K selection.
-  const consolidatedWeights: Record<string, number> = {};
+  // Merge consolidated weighted filters for Guest L1 top-K selection (preserving `value.option`).
+  const consolidatedWeightMap = new Map<
+    string,
+    { readonly weight: number; readonly filter: Trade2StatFilter }
+  >();
   for (const grp of authTrimmed.query.stats ?? []) {
     if (grp.type === "weight") {
       for (const f of grp.filters) {
-        if ((f.value?.weight ?? 0) > 0) {
-          consolidatedWeights[f.id] = f.value?.weight ?? 0;
-          if (localWeights[f.id] === undefined) {
-            localWeights[f.id] = f.value?.weight ?? 0;
+        const w = f.value?.weight ?? 0;
+        if (w > 0) {
+          const optVal = f.value?.option;
+          const mapKey =
+            optVal === undefined ? f.id : `${f.id}\u0000${typeof optVal}:${String(optVal)}`;
+          const countFilter: Trade2StatFilter =
+            optVal !== undefined ? { id: f.id, value: { option: optVal } } : { id: f.id };
+          consolidatedWeightMap.set(mapKey, { weight: w, filter: countFilter });
+          if (!FORBIDDEN_WEIGHT_KEYS.has(f.id) && localWeights[f.id] === undefined) {
+            localWeights[f.id] = w;
           }
         }
       }
@@ -403,7 +421,7 @@ export function prepareDualModeQuery(
     consolidated.sort !== undefined && !(strippedWeightGroup && hasStatGroupSort)
       ? consolidated.sort
       : ({ price: "asc" } as const);
-  const rankedWeights = Object.entries(consolidatedWeights).sort((a, b) => b[1] - a[1]);
+  const rankedWeights = [...consolidatedWeightMap.values()].sort((a, b) => b.weight - a.weight);
   let k = Math.min(options.guestTopK ?? 6, rankedWeights.length);
 
   const buildGuestCandidate = (
@@ -412,7 +430,7 @@ export function prepareDualModeQuery(
   ): Trade2QueryBody => {
     const groups: Trade2StatGroup[] = [...keepAnd];
     if (takeK > 0) {
-      const picked = rankedWeights.slice(0, takeK).map(([id]): Trade2StatFilter => ({ id }));
+      const picked = rankedWeights.slice(0, takeK).map((entry): Trade2StatFilter => entry.filter);
       groups.push({
         type: "count",
         value: { min: Math.min(2, picked.length) },

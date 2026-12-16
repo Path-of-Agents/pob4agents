@@ -250,6 +250,28 @@ export {
   type TimelessConqueror,
 } from "./trade/special_jewels.js";
 export {
+  extractExactOptionStatFiltersFromItemRaw,
+  isExplicitStatFilterSpec,
+  type MergeableStatGroupType,
+  type MergeStatFiltersOptions,
+  mergeStatFiltersIntoQuery,
+  parseStatFilterSpec,
+} from "./trade/stat_filter_spec.js";
+export {
+  formatCompoundTrade2StatId,
+  indexTrade2StatCatalog,
+  isCompoundTrade2StatId,
+  type ParsedCompoundTrade2StatId,
+  parseCompoundTrade2StatId,
+  type SearchTrade2StatCatalogOptions,
+  searchTrade2StatCatalog,
+  TRADE2_STAT_GROUP_TYPES,
+  type Trade2StatCatalog,
+  type Trade2StatCatalogEntry,
+  type Trade2StatCatalogGroupType,
+  type Trade2StatFilterMode,
+} from "./trade/stat_options.js";
+export {
   aggregateConsumables,
   type ConsumablesBucket,
   extractAllocatesNotable,
