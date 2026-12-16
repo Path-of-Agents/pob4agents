@@ -9,6 +9,12 @@ import {
   parseJewelSlotsFromLua,
   readTreeLuaNodes,
 } from "@pob4agents/lua-bridge";
+import {
+  expandZhTreeQueryTerms,
+  getRuntimePassiveZhLookup,
+  matchesExpandedAsciiTerm,
+  type RuntimePassiveZhLookup,
+} from "./data_query_tree_zh.js";
 import type { GameDataStore } from "./store.js";
 
 type RuntimeClassEntry = ReturnType<typeof parseClassSpecsFromLua>[number];
@@ -50,6 +56,7 @@ interface CompiledTreeQuery {
   readonly hasAsciiLetters: boolean;
   readonly singularized: string;
   readonly canonicalPhrase: string;
+  readonly expandedAsciiTerms: readonly string[];
 }
 
 const TREE_CATALOG_CACHE = new WeakMap<GameDataStore, PassiveTreeCatalog>();
@@ -180,7 +187,15 @@ function compileTreeQuery(rawQuery: string): CompiledTreeQuery {
   const ascii = hasAsciiLetter(rawLow);
   const singularized = ascii ? singularizeAsciiWords(rawLow) : rawLow;
   const canonicalPhrase = ascii ? canonicalizeTreePhrase(singularized) : singularized;
-  return { rawLow, folded, hasAsciiLetters: ascii, singularized, canonicalPhrase };
+  const expandedAsciiTerms = expandZhTreeQueryTerms(rawQuery);
+  return {
+    rawLow,
+    folded,
+    hasAsciiLetters: ascii,
+    singularized,
+    canonicalPhrase,
+    expandedAsciiTerms,
+  };
 }
 
 function matchesTreeQuery(haystack: string, compiled: CompiledTreeQuery): boolean {
@@ -394,7 +409,21 @@ function getPassiveTreeCatalog(store: GameDataStore): PassiveTreeCatalog | null 
   return null;
 }
 
-function nodeMatchesQuery(node: IndexedTreeNode, compiled: CompiledTreeQuery): boolean {
+function matchesExpandedTerms(
+  combinedLower: string,
+  expandedAsciiTerms: readonly string[],
+): boolean {
+  if (expandedAsciiTerms.length === 0 || combinedLower.length === 0) {
+    return false;
+  }
+  return expandedAsciiTerms.every((term) => matchesExpandedAsciiTerm(combinedLower, term));
+}
+
+function nodeMatchesQuery(
+  node: IndexedTreeNode,
+  compiled: CompiledTreeQuery,
+  zhLookup: RuntimePassiveZhLookup,
+): boolean {
   if (matchesTreeQuery(node.name, compiled)) {
     return true;
   }
@@ -404,17 +433,43 @@ function nodeMatchesQuery(node: IndexedTreeNode, compiled: CompiledTreeQuery): b
   if (node.stats.some((s) => matchesTreeQuery(s, compiled))) {
     return true;
   }
-  return node.joinedStats.length > 0 && matchesTreeQuery(node.joinedStats, compiled);
+  if (node.joinedStats.length > 0 && matchesTreeQuery(node.joinedStats, compiled)) {
+    return true;
+  }
+  if (compiled.expandedAsciiTerms.length > 0) {
+    const combinedLower = normalizeWhitespaceAndEscapes(
+      `${node.name} ${node.ascendancyName} ${node.joinedStats}`,
+    ).toLowerCase();
+    if (matchesExpandedTerms(combinedLower, compiled.expandedAsciiTerms)) {
+      return true;
+    }
+  }
+  if (zhLookup.enToZh.size > 0 && compiled.rawLow.length > 0) {
+    const zhName = zhLookup.enToZh.get(node.name.toLowerCase());
+    if (zhName !== undefined && matchesTreeQuery(zhName, compiled)) {
+      return true;
+    }
+    for (const st of node.stats) {
+      const zhStat = zhLookup.enToZh.get(st.toLowerCase());
+      if (zhStat !== undefined && matchesTreeQuery(zhStat, compiled)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function serializeTreeNode(
   node: IndexedTreeNode,
   catalog: PassiveTreeCatalog,
+  zhLookup: RuntimePassiveZhLookup,
 ): Record<string, unknown> {
+  const zhName = zhLookup.enToZh.get(node.name.toLowerCase());
   return {
     entryType: node.entryType,
     nodeId: node.nodeId,
     name: node.name,
+    ...(zhName !== undefined ? { zhCn: zhName } : {}),
     ...(node.ascendancyName.length > 0 ? { ascendancyName: node.ascendancyName } : {}),
     ...(node.unlockConstraint !== undefined ? { unlockConstraint: node.unlockConstraint } : {}),
     stats: node.stats,
@@ -427,9 +482,14 @@ export function queryTreeData(
   store: GameDataStore,
   rawQuery: string,
   limit: number,
-): { readonly items: Record<string, unknown>[]; readonly warnings: readonly string[] } {
+): {
+  readonly items: Record<string, unknown>[];
+  readonly totalMatched: number;
+  readonly warnings: readonly string[];
+} {
   const compiled = compileTreeQuery(rawQuery);
   const catalog = getPassiveTreeCatalog(store);
+  const zhLookup = getRuntimePassiveZhLookup(store);
   const warnings: string[] = [];
   if (catalog === null) {
     warnings.push(
@@ -439,104 +499,107 @@ export function queryTreeData(
 
   const out: Record<string, unknown>[] = [];
   const seenNodeIds = new Set<number>();
+  let totalMatched = 0;
+
+  const recordMatch = (entry: Record<string, unknown>): void => {
+    totalMatched += 1;
+    if (out.length < limit) {
+      out.push(entry);
+    }
+  };
 
   // 1. Instillable notables (preserve backward-compatible `notable_instill` schema & priority)
   for (const inst of store.getRuneInstillData().instills) {
     const liveNode = catalog?.byId.get(inst.nodeId);
+    const instCombined =
+      compiled.expandedAsciiTerms.length > 0
+        ? normalizeWhitespaceAndEscapes(`${inst.name} ${inst.stats.join(" ")}`).toLowerCase()
+        : "";
     const matched =
       matchesTreeQuery(inst.name, compiled) ||
       matchesTreeQuery(inst.zhCn, compiled) ||
       inst.stats.some((s) => matchesTreeQuery(s, compiled)) ||
       (inst.stats.length > 1 && matchesTreeQuery(inst.stats.join(" "), compiled)) ||
-      (liveNode !== undefined && nodeMatchesQuery(liveNode, compiled));
+      matchesExpandedTerms(instCombined, compiled.expandedAsciiTerms) ||
+      (liveNode !== undefined && nodeMatchesQuery(liveNode, compiled, zhLookup));
     if (matched) {
       seenNodeIds.add(inst.nodeId);
-      out.push({ entryType: "notable_instill", ...inst });
-      if (out.length >= limit) {
-        return { items: out, warnings };
-      }
+      recordMatch({ entryType: "notable_instill", ...inst });
     }
   }
 
   if (catalog === null) {
-    return { items: out, warnings };
+    return { items: out, totalMatched, warnings };
   }
 
   // 2. Exact class/ascendancy specs & jewel sockets when explicitly queried
   const emittedClassKeys = new Set<string>();
+  const singleExpanded =
+    compiled.expandedAsciiTerms.length === 1 ? compiled.expandedAsciiTerms[0] : undefined;
   if (compiled.rawLow.length > 0) {
-    if (catalog.jewelSockets.length > 0 && matchesTreeQuery("jewel socket", compiled)) {
-      out.push({
+    if (
+      catalog.jewelSockets.length > 0 &&
+      (matchesTreeQuery("jewel socket", compiled) ||
+        matchesExpandedTerms("jewel socket", compiled.expandedAsciiTerms))
+    ) {
+      recordMatch({
         entryType: "jewel_sockets",
         count: catalog.jewelSockets.length,
         nodeIds: catalog.jewelSockets,
       });
-      if (out.length >= limit) {
-        return { items: out, warnings };
-      }
     }
     for (const c of catalog.classes) {
-      if (out.length >= limit) {
-        return { items: out, warnings };
-      }
       const clsLow = c.className.toLowerCase();
       const ascLow = c.ascendancyName.toLowerCase();
       const isExactClassOrAsc =
-        (ascLow.length === 0 && clsLow === compiled.rawLow) ||
-        (ascLow.length > 0 && ascLow === compiled.rawLow);
+        (ascLow.length === 0 && (clsLow === compiled.rawLow || clsLow === singleExpanded)) ||
+        (ascLow.length > 0 && (ascLow === compiled.rawLow || ascLow === singleExpanded));
       if (isExactClassOrAsc) {
         const key = `${c.classId}:${c.ascendId}`;
         emittedClassKeys.add(key);
-        out.push({ entryType: "class_spec", ...c });
+        recordMatch({ entryType: "class_spec", ...c });
       }
     }
   }
 
   // 3. Non-instill keystones, notables, and ascendancy notables from full passive tree
   for (const node of catalog.majorNodes) {
-    if (out.length >= limit) {
-      return { items: out, warnings };
-    }
     if (seenNodeIds.has(node.nodeId)) {
       continue;
     }
-    if (nodeMatchesQuery(node, compiled)) {
+    if (nodeMatchesQuery(node, compiled, zhLookup)) {
       seenNodeIds.add(node.nodeId);
-      out.push(serializeTreeNode(node, catalog));
+      recordMatch(serializeTreeNode(node, catalog, zhLookup));
     }
   }
 
   // 4. Remaining partial class/ascendancy spec matches
   for (const c of catalog.classes) {
-    if (out.length >= limit) {
-      return { items: out, warnings };
-    }
     const key = `${c.classId}:${c.ascendId}`;
     if (emittedClassKeys.has(key)) {
       continue;
     }
+    const classCombined = `${c.className} ${c.ascendancyName}`.toLowerCase();
     if (
       matchesTreeQuery(c.ascendancyName || c.className, compiled) ||
-      matchesTreeQuery(c.className, compiled)
+      matchesTreeQuery(c.className, compiled) ||
+      matchesExpandedTerms(classCombined, compiled.expandedAsciiTerms)
     ) {
       emittedClassKeys.add(key);
-      out.push({ entryType: "class_spec", ...c });
+      recordMatch({ entryType: "class_spec", ...c });
     }
   }
 
   // 5. Small passive & ascendancy passive nodes from full passive tree
   for (const node of catalog.smallNodes) {
-    if (out.length >= limit) {
-      return { items: out, warnings };
-    }
     if (seenNodeIds.has(node.nodeId)) {
       continue;
     }
-    if (nodeMatchesQuery(node, compiled)) {
+    if (nodeMatchesQuery(node, compiled, zhLookup)) {
       seenNodeIds.add(node.nodeId);
-      out.push(serializeTreeNode(node, catalog));
+      recordMatch(serializeTreeNode(node, catalog, zhLookup));
     }
   }
 
-  return { items: out, warnings };
+  return { items: out, totalMatched, warnings };
 }

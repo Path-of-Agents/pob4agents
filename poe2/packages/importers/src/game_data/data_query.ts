@@ -13,6 +13,7 @@ import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { normalizeLookupKey } from "../shared/guards.js";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTreeData } from "./data_query_tree.js";
+import { queryUniquesData } from "./data_query_uniques.js";
 import type { FilteredUnobtainableGemSummary } from "./gem_obtainability.js";
 import {
   type GameDataStore,
@@ -20,12 +21,7 @@ import {
   getGameDataStore,
   type MissingTranslationEntry,
 } from "./store.js";
-import {
-  resolveTabletOrRelicBase,
-  resolveTabletUnique,
-  TABLET_BASES,
-  TABLET_UNIQUES,
-} from "./tablet_relic_dict.js";
+import { resolveTabletOrRelicBase, TABLET_BASES } from "./tablet_relic_dict.js";
 
 export type DataQueryKind =
   | "gem"
@@ -53,6 +49,7 @@ export interface DataQueryResult {
   readonly query: string;
   readonly realm: Trade2Realm;
   readonly count: number;
+  readonly totalMatched?: number | undefined;
   readonly items: readonly Record<string, unknown>[];
   readonly warnings: readonly string[];
   readonly filteredUnobtainableCount?: number | undefined;
@@ -191,71 +188,6 @@ function queryRunes(
       if (out.length >= limit) {
         break;
       }
-    }
-  }
-  return out;
-}
-
-function queryUniques(
-  store: GameDataStore,
-  rawQuery: string,
-  realm: Trade2Realm,
-  limit: number,
-): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-  const seen = new Set<string>();
-  const needleLow = normalizeLookupKey(rawQuery);
-  const needleFolded = foldHan(needleLow);
-
-  const direct = resolveTabletUnique(rawQuery);
-  if (direct !== null) {
-    seen.add(direct.canonicalEn);
-    out.push({
-      name: direct.canonicalEn,
-      localizedName: direct.realmNames[realm],
-      baseType: direct.canonicalBase,
-      itemClass: "Tablet",
-      usesMax: direct.usesMax,
-      isOneUseFullCharge: direct.isOneUseFullCharge,
-      reverseBetterRoll: direct.reverseBetterRoll,
-      mods: [direct.riskNote],
-    });
-  }
-
-  for (const tu of TABLET_UNIQUES) {
-    if (out.length >= limit || seen.has(tu.canonicalEn)) {
-      continue;
-    }
-    if (
-      matchesNeedle(tu.canonicalEn, needleLow, needleFolded) ||
-      matchesNeedle(tu.realmNames.tw, needleLow, needleFolded) ||
-      matchesNeedle(tu.realmNames.cn, needleLow, needleFolded) ||
-      matchesNeedle(tu.canonicalBase, needleLow, needleFolded)
-    ) {
-      seen.add(tu.canonicalEn);
-      out.push({
-        name: tu.canonicalEn,
-        localizedName: tu.realmNames[realm],
-        baseType: tu.canonicalBase,
-        itemClass: "Tablet",
-        usesMax: tu.usesMax,
-        isOneUseFullCharge: tu.isOneUseFullCharge,
-        reverseBetterRoll: tu.reverseBetterRoll,
-        mods: [tu.riskNote],
-      });
-    }
-  }
-
-  for (const u of store.getUniques()) {
-    if (out.length >= limit || seen.has(u.name)) {
-      continue;
-    }
-    if (
-      matchesNeedle(u.name, needleLow, needleFolded) ||
-      matchesNeedle(u.baseType, needleLow, needleFolded)
-    ) {
-      seen.add(u.name);
-      out.push({ ...u });
     }
   }
   return out;
@@ -495,8 +427,14 @@ export function queryGameData(
       return { ...baseEnvelope, count: items.length, items };
     }
     case "unique": {
-      const items = queryUniques(store, query, realm, limit);
-      return { ...baseEnvelope, count: items.length, items };
+      const res = queryUniquesData(store, query, realm, limit);
+      return {
+        ...baseEnvelope,
+        count: res.items.length,
+        ...(res.totalMatched > res.items.length ? { totalMatched: res.totalMatched } : {}),
+        items: res.items,
+        warnings: res.warnings,
+      };
     }
     case "companion": {
       const res = queryCompanions(store, needleLow, needleFolded, options, limit);
@@ -524,7 +462,15 @@ export function queryGameData(
     }
     case "tree": {
       const res = queryTreeData(store, query, limit);
-      return { ...baseEnvelope, count: res.items.length, items: res.items, warnings: res.warnings };
+      return {
+        ...baseEnvelope,
+        count: res.items.length,
+        ...(res.totalMatched !== undefined && res.totalMatched > res.items.length
+          ? { totalMatched: res.totalMatched }
+          : {}),
+        items: res.items,
+        warnings: res.warnings,
+      };
     }
   }
 }

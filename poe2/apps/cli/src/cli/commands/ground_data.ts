@@ -28,9 +28,8 @@ import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { formatDataItemLines, formatFilteredUnobtainableGemsLines } from "./data_format.js";
 import {
-  formatDataItemLines,
-  formatFilteredUnobtainableGemsLines,
   renderGroundBatchLookupMarkdown,
   renderGroundLookupMarkdown,
   renderGroundVerifyMarkdown,
@@ -292,7 +291,7 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       positionals: Number.POSITIVE_INFINITY,
-      booleans: ["--verify", "--strict"],
+      booleans: ["--verify", "--strict", "--verbose"],
       strings: ["--category", "--limit", "--patch", "--engine-dir", "--target", "--slot"],
       multiples: ["--query"],
       aliases: { "-q": "--query" },
@@ -301,6 +300,7 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   );
   const verify = parsed.booleans.get("--verify") === true;
   const strict = parsed.booleans.get("--strict") === true;
+  const verbose = parsed.booleans.get("--verbose") === true;
   const batchQueries = parsed.multiples.get("--query") ?? [];
   const hasBatchQueries = batchQueries.length > 0;
   const hasPositionals = parsed.positionals.length > 0;
@@ -388,7 +388,11 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   };
   if (hasBatchQueries) {
     const batchRes = groundBatchQuery(batchQueries, groundOpts);
-    return emitCommandOutput(ctx, { ...batchRes }, renderGroundBatchLookupMarkdown(batchRes));
+    return emitCommandOutput(
+      ctx,
+      { ...batchRes },
+      renderGroundBatchLookupMarkdown(batchRes, { verbose }),
+    );
   }
   const res = groundQuery(query, groundOpts);
   return emitCommandOutput(ctx, { ...res }, renderGroundLookupMarkdown(res));
@@ -461,11 +465,35 @@ function handleDataGroup(ctx: CliCommandContext): number {
     includeUnobtainable,
   });
 
+  const countLabel =
+    res.totalMatched !== undefined && res.totalMatched > res.count
+      ? `${res.count}/${res.totalMatched}`
+      : String(res.count);
   const lines = [
-    `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}, count=${res.count})`,
+    `### PoE2 Offline Data — \`${res.kind}\` (query=\`${echoArg(res.query) || "*"}\`, realm=${res.realm}, count=${countLabel})`,
   ];
-  for (const item of res.items.slice(0, 20)) {
-    lines.push(...formatDataItemLines(res.kind, item));
+  const MAX_DATA_MD_CHARS = 14_000;
+  let renderedChars = lines[0]?.length ?? 0;
+  let renderedCount = 0;
+  for (const item of res.items) {
+    const itemLines = formatDataItemLines(res.kind, item);
+    const itemChars = itemLines.reduce((sum, ln) => sum + ln.length + 1, 0);
+    if (renderedCount > 0 && renderedChars + itemChars > MAX_DATA_MD_CHARS) {
+      break;
+    }
+    lines.push(...itemLines);
+    renderedChars += itemChars;
+    renderedCount += 1;
+  }
+  if (renderedCount < res.items.length) {
+    lines.push(
+      `- ... omitted ${res.items.length - renderedCount} additional item(s) from Markdown output (use \`--json\`, narrow your query, or lower \`--limit\`).`,
+    );
+  }
+  if (res.totalMatched !== undefined && res.totalMatched > res.count) {
+    lines.push(
+      `- Showing ${res.count} of ${res.totalMatched} matches; pass \`--limit <N>\` or narrow your query to see more.`,
+    );
   }
   if (
     res.kind === "gem" &&
@@ -494,7 +522,7 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
     summary:
       "Fast (<15ms, daemon-free) PoE2 mechanics grounding (single or `-q`/`--query` batch), formulas, trap checks, and `--verify` self-check.",
     usage:
-      "[<query...>] [-q|--query <term>]... [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]",
+      "[<query...>] [-q|--query <term>]... [--verbose] [--verify [--strict]] [--category <cat>] [--limit 5] [--patch <ver>] [--engine-dir <dir>]",
     handler: handleGroundCommand,
   });
 

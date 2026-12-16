@@ -17,11 +17,11 @@ import {
   normalizeStatMatchText,
   parseBaseTrade2StatId,
   parseCompoundTrade2StatId,
-  searchTrade2StatCatalog,
   TRADE2_STAT_GROUP_TYPES,
   type Trade2StatCatalog,
   type Trade2StatCatalogEntry,
 } from "./stat_options.js";
+import { searchTrade2StatCatalog } from "./stat_search_helpers.js";
 
 export type MergeableStatGroupType = "and" | "count" | "not";
 

@@ -171,24 +171,12 @@ export const POE1_ONLY_TRAPS_FOR_POB2: readonly TrapRule[] = [
       "zealotry",
       "wrath",
       "anger",
-      "haste",
       "pride",
       "malevolence",
       "purity of elements",
       "divine blessing",
     ],
-    zhExact: [
-      "坚定",
-      "优雅",
-      "憎恨",
-      "狂热",
-      "雷霆",
-      "愤怒",
-      "迅捷",
-      "尊严",
-      "元素净化",
-      "神圣祝福",
-    ],
+    zhExact: ["坚定", "优雅", "憎恨", "狂热", "雷霆", "愤怒", "尊严", "元素净化", "神圣祝福"],
     enWords: [
       "mana reservation efficiency",
       "increased mana reservation efficiency",
@@ -214,6 +202,22 @@ export const POE1_ONLY_TRAPS_FOR_POB2: readonly TrapRule[] = [
       "PoE1 Mana Reservation Efficiency and PoE1 reservation auras (Determination/Grace/Hatred/etc.) do not exist in PoE2.",
     remediation:
       "PoE2 persistent buffs, heralds, banners, meta-gems, and permanent minions reserve Spirit (精魂), not Mana.",
+    equivalentCommand: 'pob2 ground "spirit"',
+  },
+  {
+    ruleId: "POE1_HASTE_AURA_VS_POE2_HASTE",
+    scopes: ["gem_name", "stat_query", "config_var", "calc_query", "data_query"],
+    sourceRef: "PoE2/Data/Gems.lua; PoE2/Data/ModMonster.lua",
+    enExact: ["haste"],
+    zhExact: ["迅捷"],
+    enWords: ["haste aura", "vaal haste"],
+    zhPhrases: ["迅捷光环", "瓦尔迅捷"],
+    excludeEnRe: /essence\s+of\s+haste|of\s+haste|haste\s+shrine/i,
+    excludeZhCompounds: ["迅捷合金", "迅捷精华", "迅捷神龛", "之迅捷"],
+    error:
+      "PoE2 has no PoE1 'Haste' (迅捷) reservation aura skill gem; however, 'Haste' still appears in PoE2 as monster/shrine/modifier speed concepts (e.g. monster Haste aura mod, Essence of Haste, Relic of Haste).",
+    remediation:
+      "Do not treat Haste as a player reservation aura gem in PoE2; player speed buffs come from Spirit buffs, Tailwind/Onslaught, shrines, or item mods.",
     equivalentCommand: 'pob2 ground "spirit"',
   },
   {

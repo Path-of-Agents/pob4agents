@@ -132,6 +132,7 @@ export {
   queryCookbookEntries,
   queryFactCards,
   queryReferenceEntries,
+  resolvePoe1ZhAlias,
   scanCookbookInjection,
   selectMemoryForTopic,
   stripPobColorCodes,
