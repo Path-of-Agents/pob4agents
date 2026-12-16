@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  type AllocatedTreeResult,
   type AnalyzerWorker,
   appendRedTextGateWarningIfNeeded,
   buildTreePlan,
@@ -29,17 +30,12 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import type { TreeOptimizeMetric } from "@pob4agents/schema";
-import {
-  buildTreeGraph,
-  planWeaponSetAllocation,
-  rankWheels,
-  steinerShortestPath,
-  type WeaponSetCandidateNode,
-} from "@pob4agents/solvers";
+import { buildTreeGraph, rankWheels, steinerShortestPath } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
 import { handleLivePruneMode, readNumList, readRecordList } from "./tree_prune_live.js";
 import { handleTreeWeaponSetClearRpc } from "./tree_weapon_set_clear.js";
+import { handleLiveWeaponSetMode } from "./tree_weapon_set_live.js";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
 
@@ -142,6 +138,7 @@ async function fetchNodePowerSignals(
   worker: AnalyzerWorker,
   metric: TreeOptimizeMetric,
   allocSet: ReadonlySet<number>,
+  maxDepth = 4,
 ): Promise<{
   readonly gainMap: Map<number, number>;
   readonly pruneLossMap: Map<number, number>;
@@ -151,7 +148,8 @@ async function fetchNodePowerSignals(
   const pruneLossMap = new Map<number, number>();
   const nodeNameZhMap = new Map<number, string>();
   const npStat = resolveNodePowerStatsForMetric(metric)[0] ?? "CombinedDPS";
-  const npRes = await worker.call("node_power", { maxDepth: 4, stat: npStat }, 30_000);
+  const depthParam = worker.getCaps().nodePowerKernel === true ? { maxDepth } : {};
+  const npRes = await worker.call("node_power", { stat: npStat, ...depthParam }, 30_000);
   for (const row of readRecordList(npRes, "report")) {
     const nid = readOptionalNumber(row, "id") ?? readOptionalNumber(row, "nodeId");
     const nameZh = readNonBlankString(row, "nameZh");
@@ -175,58 +173,10 @@ async function fetchNodePowerSignals(
   return { gainMap, pruneLossMap, nodeNameZhMap };
 }
 
-function handleLiveWeaponSetMode(params: {
-  readonly graph: ReturnType<typeof buildTreeGraph>;
-  readonly graphNodes: readonly ReturnType<typeof topologyToTreeGraph>["nodes"][number][];
-  readonly allocatedIds: readonly number[];
-  readonly allocSet: ReadonlySet<number>;
-  readonly lockedNodeIds: ReadonlySet<number>;
-  readonly unlockContext: NodeUnlockContext;
-  readonly gainMap: ReadonlyMap<number, number>;
-  readonly metric: TreeOptimizeMetric;
-  readonly charLevel: number;
-  readonly maxPts: number;
-  readonly topologySource: DiscoveredTopology["source"];
-}): Record<string, unknown> {
-  const candidates: WeaponSetCandidateNode[] = [];
-  for (const nd of params.graphNodes) {
-    if (
-      params.allocSet.has(nd.id) ||
-      params.lockedNodeIds.has(nd.id) ||
-      nd.kind !== "notable" ||
-      nd.isAscendancy
-    ) {
-      continue;
-    }
-    const gain = params.gainMap.get(nd.id) ?? 0;
-    if (gain > 0) {
-      candidates.push({
-        nodeId: nd.id,
-        preferredSet: candidates.length % 2 === 0 ? 1 : 2,
-        metricGain: gain,
-        metricName: params.metric,
-      });
-    }
-  }
-  const plan = planWeaponSetAllocation({
-    graph: params.graph,
-    sharedNodeIds: params.allocatedIds,
-    candidates: candidates.slice(0, 40),
-    characterLevel: params.charLevel,
-    maxWeaponSetPoints: params.maxPts,
-    unlockContext: params.unlockContext,
-  });
-  return {
-    ...plan,
-    game: GAME_ID,
-    mode: "weapon-set",
-    topologySource: params.topologySource,
-  };
-}
-
 async function dispatchSecondaryTreeOptimizeMode(ctx: {
   readonly host: DaemonRpcHost;
   readonly worker: AnalyzerWorker;
+  readonly treeState: AllocatedTreeResult;
   readonly params: Readonly<Record<string, unknown>>;
   readonly mode: string;
   readonly target: string | undefined;
@@ -242,14 +192,21 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
   readonly unlockContext: NodeUnlockContext;
   readonly lockedNodeIds: ReadonlySet<number>;
 }): Promise<Record<string, unknown>> {
-  const { gainMap, pruneLossMap, nodeNameZhMap } =
-    ctx.mode === "rank-wheels" || ctx.mode === "weapon-set"
-      ? await fetchNodePowerSignals(ctx.worker, ctx.metric, ctx.allocSet)
-      : {
-          gainMap: new Map<number, number>(),
-          pruneLossMap: new Map<number, number>(),
-          nodeNameZhMap: new Map<number, string>(),
-        };
+  const needsLegacyNodePower =
+    ctx.mode === "rank-wheels" ||
+    (ctx.mode === "weapon-set" && ctx.worker.getCaps().evalUnallocatedNotables !== true);
+  const { gainMap, pruneLossMap, nodeNameZhMap } = needsLegacyNodePower
+    ? await fetchNodePowerSignals(
+        ctx.worker,
+        ctx.metric,
+        ctx.allocSet,
+        ctx.mode === "weapon-set" ? 0 : 4,
+      )
+    : {
+        gainMap: new Map<number, number>(),
+        pruneLossMap: new Map<number, number>(),
+        nodeNameZhMap: new Map<number, string>(),
+      };
 
   const needsNameZhMerge =
     nodeNameZhMap.size > 0 &&
@@ -342,6 +299,8 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
 
   if (ctx.mode === "weapon-set") {
     return handleLiveWeaponSetMode({
+      worker: ctx.worker,
+      treeState: ctx.treeState,
       graph,
       graphNodes,
       allocatedIds: ctx.allocatedIds,
@@ -349,9 +308,11 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       lockedNodeIds: ctx.lockedNodeIds,
       unlockContext: ctx.unlockContext,
       gainMap,
+      fetchFallbackGainMap: async () =>
+        (await fetchNodePowerSignals(ctx.worker, ctx.metric, ctx.allocSet, 0)).gainMap,
       metric: ctx.metric,
       charLevel: ctx.charLevel,
-      maxPts: readOptionalNumber(ctx.params, "maxWeaponSetPoints") ?? 24,
+      explicitMaxPts: readOptionalNumber(ctx.params, "maxWeaponSetPoints"),
       topologySource: ctx.topology.source,
     });
   }
@@ -466,6 +427,7 @@ export async function handleTreeOptimizeRpc(
     return dispatchSecondaryTreeOptimizeMode({
       host,
       worker,
+      treeState,
       params,
       mode,
       target,

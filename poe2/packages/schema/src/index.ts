@@ -378,6 +378,11 @@ export {
   EvalNodePathsRequestSchema,
   type EvalNodePathsResponse,
   EvalNodePathsResponseSchema,
+  type EvalUnallocatedNotableItem,
+  type EvalUnallocatedNotablesRequest,
+  EvalUnallocatedNotablesRequestSchema,
+  type EvalUnallocatedNotablesResponse,
+  EvalUnallocatedNotablesResponseSchema,
   TREE_OPTIMIZE_METRICS,
   type TreeOptimizeMetric,
 } from "./tree_eval.js";

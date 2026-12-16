@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { collectLockedNodeIds } from "@pob4agents/core";
+import { collectLockedNodeIds, ownValue } from "@pob4agents/core";
 import {
   auditResistances,
   effectiveAttrDeficits,
@@ -11,6 +11,8 @@ import { computeGoldRespecCost, isSubgraphConnectedToRoots } from "./optimizers.
 import type {
   TreeGraph,
   WeaponSetAllocMode,
+  WeaponSetAssignedNode,
+  WeaponSetBudgetSummary,
   WeaponSetCandidateNode,
   WeaponSetPlanInput,
   WeaponSetPlanResult,
@@ -19,7 +21,7 @@ import type {
   WeaponSwapSurvivalAudit,
 } from "./types.js";
 
-/** Default weapon set passive point cap (unchanged in 1.0 Patch Notes; verify against TreeData/1_0 on unpack). */
+/** Default weapon set passive point cap for standard 2-set builds (Master at Arms unlocks 3 sets with 30 pts each). */
 export const MAX_WEAPON_SET_POINTS = 24;
 
 function isWeaponSetEligibleNode(graph: TreeGraph, nodeId: number): boolean {
@@ -89,7 +91,142 @@ function shortestPathToPool(
   return null;
 }
 
+function allocateSingleWeaponSet(params: {
+  readonly graph: TreeGraph;
+  readonly preferredSet: 1 | 2 | 3;
+  readonly maxPts: number;
+  readonly sharedSet: ReadonlySet<number>;
+  readonly lockedSet: ReadonlySet<number>;
+  readonly ownSet: Set<number>;
+  readonly otherSets: readonly ReadonlySet<number>[];
+  readonly sortedCandidates: readonly WeaponSetCandidateNode[];
+  readonly rejectedNodeIds: number[];
+  readonly warnings: string[];
+  readonly assignments: WeaponSetAssignedNode[];
+}): number {
+  let totalGain = 0.0;
+  const gainByNode = new Map<number, number>();
+  const setCands: WeaponSetCandidateNode[] = [];
+  for (const c of params.sortedCandidates) {
+    if (c.preferredSet === params.preferredSet) {
+      setCands.push(c);
+      gainByNode.set(c.nodeId, c.metricGain);
+    }
+  }
+
+  for (const cand of setCands) {
+    if (params.sharedSet.has(cand.nodeId) || params.ownSet.has(cand.nodeId)) {
+      continue;
+    }
+    if (!isWeaponSetEligibleNode(params.graph, cand.nodeId) || params.lockedSet.has(cand.nodeId)) {
+      if (!params.rejectedNodeIds.includes(cand.nodeId)) {
+        params.rejectedNodeIds.push(cand.nodeId);
+      }
+      params.warnings.push(
+        params.lockedSet.has(cand.nodeId)
+          ? `Node ${cand.nodeId} cannot be assigned to WS${params.preferredSet} (unlockConstraint not satisfied).`
+          : `Node ${cand.nodeId} cannot be assigned to WS${params.preferredSet} (start/ascendancy/jewel/keystone restricted).`,
+      );
+      continue;
+    }
+    const pool = new Set<number>([...params.sharedSet, ...params.ownSet]);
+    const blocked = new Set<number>(params.lockedSet);
+    for (const other of params.otherSets) {
+      for (const id of other) {
+        blocked.add(id);
+      }
+    }
+    const path = shortestPathToPool(params.graph, pool, cand.nodeId, blocked);
+    if (path === null) {
+      if (!params.rejectedNodeIds.includes(cand.nodeId)) {
+        params.rejectedNodeIds.push(cand.nodeId);
+      }
+      continue;
+    }
+    if (params.ownSet.size + path.length > params.maxPts) {
+      continue;
+    }
+    for (const pid of path) {
+      params.ownSet.add(pid);
+      totalGain += gainByNode.get(pid) ?? 0.0;
+    }
+    const nd = params.graph.nodes.get(cand.nodeId);
+    const reason = cand.reason ?? cand.roleTag;
+    params.assignments.push({
+      nodeId: cand.nodeId,
+      name: nd?.name ?? `Node_${cand.nodeId}`,
+      ...(nd?.nameZh !== undefined && nd.nameZh.length > 0 ? { nameZh: nd.nameZh } : {}),
+      weaponSet: params.preferredSet,
+      pointsCost: path.length,
+      pathNodeIds: path,
+      metricGain: roundDecimals(cand.metricGain, 4),
+      metricName: cand.metricName,
+      ...(cand.dpsPct !== undefined ? { dpsPct: roundDecimals(cand.dpsPct, 3) } : {}),
+      ...(cand.ehpPct !== undefined ? { ehpPct: roundDecimals(cand.ehpPct, 3) } : {}),
+      ...(reason !== undefined && reason.length > 0 ? { reason } : {}),
+    });
+  }
+  return roundDecimals(totalGain, 4);
+}
+
+function buildWeaponSetBudgetSummaries(params: {
+  readonly weaponSetCount: 2 | 3;
+  readonly maxPts: number;
+  readonly ws1Ids: readonly number[];
+  readonly ws2Ids: readonly number[];
+  readonly ws3Ids: readonly number[];
+  readonly ws1TotalGain: number;
+  readonly ws2TotalGain: number;
+  readonly ws3TotalGain: number;
+  readonly ws1Connected: boolean;
+  readonly ws2Connected: boolean;
+  readonly ws3Connected: boolean | undefined;
+  readonly setRoles?: Readonly<Record<number, string>> | undefined;
+}): readonly WeaponSetBudgetSummary[] {
+  const roleOf = (s: 1 | 2 | 3): string | undefined => {
+    const raw = params.setRoles !== undefined ? ownValue(params.setRoles, String(s)) : undefined;
+    return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
+  };
+  return [
+    {
+      set: 1,
+      used: params.ws1Ids.length,
+      max: params.maxPts,
+      totalGain: params.ws1TotalGain,
+      connected: params.ws1Connected,
+      nodeIds: params.ws1Ids,
+      ...(roleOf(1) !== undefined ? { role: roleOf(1) } : {}),
+    },
+    {
+      set: 2,
+      used: params.ws2Ids.length,
+      max: params.maxPts,
+      totalGain: params.ws2TotalGain,
+      connected: params.ws2Connected,
+      nodeIds: params.ws2Ids,
+      ...(roleOf(2) !== undefined ? { role: roleOf(2) } : {}),
+    },
+    ...(params.weaponSetCount === 3
+      ? [
+          {
+            set: 3 as const,
+            used: params.ws3Ids.length,
+            max: params.maxPts,
+            totalGain: params.ws3TotalGain,
+            connected: params.ws3Connected === true,
+            nodeIds: params.ws3Ids,
+            ...(roleOf(3) !== undefined ? { role: roleOf(3) } : {}),
+          },
+        ]
+      : []),
+  ];
+}
+
 export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPlanResult {
+  const hasWs3Input =
+    (input.currentWs3NodeIds !== undefined && input.currentWs3NodeIds.length > 0) ||
+    input.candidates.some((c) => c.preferredSet === 3);
+  const weaponSetCount: 2 | 3 = input.weaponSetCount ?? (hasWs3Input ? 3 : 2);
   const maxPts = Math.max(0, Math.floor(input.maxWeaponSetPoints ?? MAX_WEAPON_SET_POINTS));
   const sharedSet = new Set<number>(input.sharedNodeIds);
   const lockedSet =
@@ -98,117 +235,123 @@ export function planWeaponSetAllocation(input: WeaponSetPlanInput): WeaponSetPla
       : new Set<number>();
   const ws1Set = new Set<number>();
   const ws2Set = new Set<number>();
+  const ws3Set = new Set<number>();
   const rejectedNodeIds: number[] = [];
   const warnings: string[] = [];
+  const assignments: WeaponSetAssignedNode[] = [];
 
   const sortedCandidates = [...input.candidates].sort(
     (a, b) => b.metricGain - a.metricGain || a.nodeId - b.nodeId,
   );
 
-  const allocOneSet = (
-    preferredSet: 1 | 2,
-    ownSet: Set<number>,
-    otherSet: ReadonlySet<number>,
-  ): number => {
-    let totalGain = 0.0;
-    const gainByNode = new Map<number, number>();
-    const setCands: WeaponSetCandidateNode[] = [];
-    for (const c of sortedCandidates) {
-      if (c.preferredSet === preferredSet) {
-        setCands.push(c);
-        gainByNode.set(c.nodeId, c.metricGain);
-      }
-    }
-
-    for (const cand of setCands) {
-      if (sharedSet.has(cand.nodeId) || ownSet.has(cand.nodeId)) {
-        continue;
-      }
-      if (!isWeaponSetEligibleNode(input.graph, cand.nodeId) || lockedSet.has(cand.nodeId)) {
-        if (!rejectedNodeIds.includes(cand.nodeId)) {
-          rejectedNodeIds.push(cand.nodeId);
-        }
-        warnings.push(
-          lockedSet.has(cand.nodeId)
-            ? `Node ${cand.nodeId} cannot be assigned to WS${preferredSet} (unlockConstraint not satisfied).`
-            : `Node ${cand.nodeId} cannot be assigned to WS${preferredSet} (start/ascendancy/jewel/keystone restricted).`,
-        );
-        continue;
-      }
-      const pool = new Set<number>([...sharedSet, ...ownSet]);
-      const blocked = lockedSet.size > 0 ? new Set<number>([...otherSet, ...lockedSet]) : otherSet;
-      const path = shortestPathToPool(input.graph, pool, cand.nodeId, blocked);
-      if (path === null) {
-        if (!rejectedNodeIds.includes(cand.nodeId)) {
-          rejectedNodeIds.push(cand.nodeId);
-        }
-        continue;
-      }
-      if (ownSet.size + path.length > maxPts) {
-        continue;
-      }
-      for (const pid of path) {
-        ownSet.add(pid);
-        totalGain += gainByNode.get(pid) ?? 0.0;
-      }
-    }
-    return roundDecimals(totalGain, 4);
+  const commonAlloc = {
+    graph: input.graph,
+    maxPts,
+    sharedSet,
+    lockedSet,
+    sortedCandidates,
+    rejectedNodeIds,
+    warnings,
+    assignments,
   };
-
-  const ws1TotalGain = allocOneSet(1, ws1Set, ws2Set);
-  const ws2TotalGain = allocOneSet(2, ws2Set, ws1Set);
+  const ws1TotalGain = allocateSingleWeaponSet({
+    ...commonAlloc,
+    preferredSet: 1,
+    ownSet: ws1Set,
+    otherSets: [ws2Set, ws3Set],
+  });
+  const ws2TotalGain = allocateSingleWeaponSet({
+    ...commonAlloc,
+    preferredSet: 2,
+    ownSet: ws2Set,
+    otherSets: [ws1Set, ws3Set],
+  });
+  const ws3TotalGain =
+    weaponSetCount === 3
+      ? allocateSingleWeaponSet({
+          ...commonAlloc,
+          preferredSet: 3,
+          ownSet: ws3Set,
+          otherSets: [ws1Set, ws2Set],
+        })
+      : 0;
 
   const allocModes: Record<number, WeaponSetAllocMode> = {};
-  for (const id of [...sharedSet].sort((a, b) => a - b)) {
-    allocModes[id] = 0;
-  }
-  for (const id of [...ws1Set].sort((a, b) => a - b)) {
-    allocModes[id] = 1;
-  }
-  for (const id of [...ws2Set].sort((a, b) => a - b)) {
-    allocModes[id] = 2;
+  for (const id of [...sharedSet].sort((a, b) => a - b)) allocModes[id] = 0;
+  for (const id of [...ws1Set].sort((a, b) => a - b)) allocModes[id] = 1;
+  for (const id of [...ws2Set].sort((a, b) => a - b)) allocModes[id] = 2;
+  if (weaponSetCount === 3) {
+    for (const id of [...ws3Set].sort((a, b) => a - b)) allocModes[id] = 3;
   }
 
-  const ws1Combined = new Set<number>([...sharedSet, ...ws1Set]);
-  const ws2Combined = new Set<number>([...sharedSet, ...ws2Set]);
-  const ws1Connected = isSubgraphConnectedToRoots(input.graph, ws1Combined);
-  const ws2Connected = isSubgraphConnectedToRoots(input.graph, ws2Combined);
+  const ws1Connected = isSubgraphConnectedToRoots(
+    input.graph,
+    new Set<number>([...sharedSet, ...ws1Set]),
+  );
+  const ws2Connected = isSubgraphConnectedToRoots(
+    input.graph,
+    new Set<number>([...sharedSet, ...ws2Set]),
+  );
+  const ws3Connected =
+    weaponSetCount === 3
+      ? isSubgraphConnectedToRoots(input.graph, new Set<number>([...sharedSet, ...ws3Set]))
+      : undefined;
 
-  if (!ws1Connected) {
-    warnings.push("WS1 passive subgraph is disconnected from class start.");
-  }
-  if (!ws2Connected) {
-    warnings.push("WS2 passive subgraph is disconnected from class start.");
-  }
+  if (!ws1Connected) warnings.push("WS1 passive subgraph is disconnected from class start.");
+  if (!ws2Connected) warnings.push("WS2 passive subgraph is disconnected from class start.");
+  if (ws3Connected === false)
+    warnings.push("WS3 passive subgraph is disconnected from class start.");
 
-  const prevWs1 = new Set<number>(input.currentWs1NodeIds ?? []);
-  const prevWs2 = new Set<number>(input.currentWs2NodeIds ?? []);
   const droppedNodes: number[] = [];
-  for (const id of prevWs1) {
-    if (!ws1Set.has(id) && !sharedSet.has(id)) {
-      droppedNodes.push(id);
-    }
+  for (const id of new Set<number>(input.currentWs1NodeIds ?? [])) {
+    if (!ws1Set.has(id) && !sharedSet.has(id)) droppedNodes.push(id);
   }
-  for (const id of prevWs2) {
-    if (!ws2Set.has(id) && !sharedSet.has(id)) {
-      droppedNodes.push(id);
-    }
+  for (const id of new Set<number>(input.currentWs2NodeIds ?? [])) {
+    if (!ws2Set.has(id) && !sharedSet.has(id)) droppedNodes.push(id);
+  }
+  for (const id of new Set<number>(input.currentWs3NodeIds ?? [])) {
+    if (!ws3Set.has(id) && !sharedSet.has(id)) droppedNodes.push(id);
   }
   const respec = computeGoldRespecCost(droppedNodes, input.graph, input.characterLevel);
 
+  const ws1IdsSorted = [...ws1Set].sort((a, b) => a - b);
+  const ws2IdsSorted = [...ws2Set].sort((a, b) => a - b);
+  const ws3IdsSorted = [...ws3Set].sort((a, b) => a - b);
+  const weaponSets = buildWeaponSetBudgetSummaries({
+    weaponSetCount,
+    maxPts,
+    ws1Ids: ws1IdsSorted,
+    ws2Ids: ws2IdsSorted,
+    ws3Ids: ws3IdsSorted,
+    ws1TotalGain,
+    ws2TotalGain,
+    ws3TotalGain,
+    ws1Connected,
+    ws2Connected,
+    ws3Connected,
+    setRoles: input.setRoles,
+  });
+
   return {
     ok: true,
+    weaponSetCount,
     maxWeaponSetPoints: maxPts,
     sharedNodeIds: [...sharedSet].sort((a, b) => a - b),
-    ws1NodeIds: [...ws1Set].sort((a, b) => a - b),
-    ws2NodeIds: [...ws2Set].sort((a, b) => a - b),
+    ws1NodeIds: ws1IdsSorted,
+    ws2NodeIds: ws2IdsSorted,
+    ...(weaponSetCount === 3 ? { ws3NodeIds: ws3IdsSorted } : {}),
     allocModes,
     ws1PointsUsed: ws1Set.size,
     ws2PointsUsed: ws2Set.size,
+    ...(weaponSetCount === 3 ? { ws3PointsUsed: ws3Set.size } : {}),
     ws1TotalGain,
     ws2TotalGain,
+    ...(weaponSetCount === 3 ? { ws3TotalGain } : {}),
     ws1Connected,
     ws2Connected,
+    ...(ws3Connected !== undefined ? { ws3Connected } : {}),
+    weaponSets,
+    assignments,
     respecGoldCost: respec.totalGold,
     rejectedNodeIds: rejectedNodeIds.sort((a, b) => a - b),
     warnings,

@@ -42,12 +42,12 @@ import {
 import {
   collectProtectedHealthHintIds,
   detectSocketOccupancyFromItems,
-  fetchMergedNodePowerSignals,
   inferSkillProfileHints,
   normalizeTreeOptimizeMetric,
   prepareSocketBenchmarkTargets,
   readEvalStat,
 } from "./plan_helpers.js";
+import { fetchMergedNodePowerSignals } from "./plan_signals.js";
 import type {
   LiveRankWheelsOptions,
   LiveRankWheelsResult,

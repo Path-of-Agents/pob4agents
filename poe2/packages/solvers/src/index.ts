@@ -98,6 +98,7 @@ export {
   type RankedCandidate,
   rankInstillationsOffline,
   rankRunesOffline,
+  resolveDefaultRuneMetric,
   scoreStatLinesOffline,
 } from "./rune/ranker.js";
 export {

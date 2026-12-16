@@ -70,13 +70,13 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22685,
-      "sha256": "41354630a51c863a5a8e3769f54a71421184b0f35b45151d8154665382a93824"
+      "bytes": 22778,
+      "sha256": "ca454cf11abdc522648825af57212389a41d52376a4c14f2cb309b31a9cbdce2"
     },
     {
       "file": "lua/node_power_kernel.lua",
-      "bytes": 18561,
-      "sha256": "05d1d2e613e3e39072ea085ad8625612569bf574add2bf1009561763a75634ec"
+      "bytes": 18859,
+      "sha256": "2b38178f70ad274b9a8ad56adc34ed67fc921a158904b6d98f0e43cf950cd208"
     },
     {
       "file": "lua/pob_host.lua",
@@ -145,8 +145,8 @@
     },
     {
       "file": "lua/tree_eval_kernel.lua",
-      "bytes": 10719,
-      "sha256": "65e4ce2e0728086cf2d28539c709c3cb745180fa57e5a5593005164a4c65cadd"
+      "bytes": 18090,
+      "sha256": "1dc2e9b8400a6d96cce2dc032bcb1f6d7e2dd52987113e4ea25eb1db915c86c9"
     },
     {
       "file": "lua/tree_topology_kernel.lua",

@@ -42,7 +42,7 @@ pob2 tree plan [--target <slot>] [--metric CombinedDPS|TotalEHP|balanced] [--max
 pob2 tree rank-wheels [--target <slot>] [--metric CombinedDPS] [--max-points 12] [--limit N] [--graph-file <json>]   # Reachable minimal wheel sub-packages by engine-real gain per point
 pob2 tree prune [--target <slot>] [--metric CombinedDPS] [--level N] [--max-cluster 14] [--protect <ids>] [--limit N] [--include-occupied-sockets] [--include-unsafe] [--graph-file <json>]   # Multi-dim safe prunable branches with PoE2 guardrails & gold respec cost
 pob2 tree steiner --targets <id1,id2,...> [--allocated <ids>] [--target <slot>] [--graph-file <json>]   # Shortest path connecting the targets
-pob2 tree weapon-set [--target <slot>] [--max-points 24] [--level 90] [--metric M] [--graph-file <json>]   # 24-point WS1/WS2 split with connectivity and gold audit
+pob2 tree weapon-set [--target <slot>] [--max-points <N>] [--level 90] [--metric M] [--graph-file <json>]   # WS1/WS2 (24-pt) or 1.0 WS1/WS2/WS3 (30-pt) role-based split with connectivity, budget table, and gold audit
 pob2 tree weapon-set clear [<1|2|3>] [--weapon-set <1|2|3>] [--apply|--commit] [--target <slot>]   # Strip one weapon set's exclusive nodes/overrides/sockets (dry-run by default; --apply commits to slot with undo support; POE2-NO-OP if empty)
 pob2 tree jewel-radar [--target <slot>] [--families <csv>] [--radius large] [--include-timeless] [--top-stage2 N] [--main-skill <name>] [--trade [--realm intl|tw|cn] [--league L] [--budget N] [--currency C] [--fetch 10] [--meta-dir <dir>]]   # Special jewels across the build's sockets (optional securable Trade2 search)
 pob2 what-if equip [--slot <S> (--item-text <T>|--item-file <F>|--clipboard)] [--mod-edit <edit>]... [--unequip [S]] [--weapon-swap true|false] [--target <slot>] [--apply]
@@ -79,10 +79,10 @@ pob2 craft omens [--modelled-only]   # Every crafting omen with modelled/unsuppo
 pob2 craft base-price --base <Base> [--realm intl|tw|cn] --league <L>   # Live securable price of a normal base; a status instead of a guess when no cookie/listing
 pob2 craft plan|plan-v2 ... --auto-target --slot <S> [--target <slot>]   # Derive up to 3 targets from that slot's trade weights; needs a running daemon (refuses instead of guessing)
 pob2 craft for-slot --slot <S> --budget <ex> (--base <B> [--ilvl N] --want <mod>... | --candidates <json|@file>) [--exclude <mod>]... [--realm R] [--league L] [--sims N] [--seed N] [--target <slot>]   # Rank crafting bundles for a slot; uses a running daemon if there is one
-pob2 rune rank [--type <ItemType>] [--slot <S>] [--base <B>] [--level N] [--metric CombinedDPS|TotalEHP|Spirit] [--budget <ex>] [--limit N] [--top-live N] [--shaman|--no-shaman] [--offline-heuristic] [--target <slot>]   # Pareto rank of legal runes, soul cores and idols: engine CoW with a running daemon, else an offline heuristic
+pob2 rune rank [--type <ItemType>] [--slot <S>] [--base <B>] [--level N] [--metric CombinedDPS|TotalEHP|Spirit] [--budget <ex>] [--limit N] [--top-live N] [--shaman|--no-shaman] [--offline-heuristic] [--target <slot>]   # Pareto rank of legal runes, soul cores and idols: engine CoW with a running daemon, else an offline heuristic (armour/shield/focus slots default to TotalEHP when --metric is omitted)
 pob2 rune list [--kind <kind>] [--search <q>] [--limit 50]
 pob2 rune inspect <name>
-pob2 instill rank [--metric CombinedDPS|TotalEHP] [--budget <ex>] [--limit 15] [--top-live N] [--offline-heuristic] [--target <slot>]   # Pareto rank of the 875 amulet instillations
+pob2 instill rank [--metric CombinedDPS|TotalEHP|balanced] [--budget <ex>] [--limit 15] [--ignore-corrupted] [--top-live N] [--offline-heuristic] [--target <slot>]   # Single-pass live Lua batch Pareto rank of all unlocked amulet instillations (--ignore-corrupted emits [hypothetical] ranking for corrupted amulets)
 pob2 instill lookup [<query>] [--emotions E1,E2,E3] [--limit 10]               # Ordered slot 1 -> 2 -> 3 recipe and emotion cost
 pob2 instill bridge <emotion>                                                    # Map short, legacy Distilled and Liquid Emotion names
 pob2 fix-gaps [--build <xml|json> | --build-summary <path|json> | --target <slot>] [--overcap 20] [--chaos-target 0] [--apply]   # 5-stage zero-buy attribute and resistance solver; caps plus overcap, never equalizes; --build runs offline and refuses --apply

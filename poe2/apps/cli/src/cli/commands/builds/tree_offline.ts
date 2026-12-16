@@ -75,6 +75,8 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
   readonly allocatedIds: readonly number[];
   readonly metricGains: ReadonlyMap<number, number>;
   readonly wsCandidates: readonly WeaponSetCandidateNode[];
+  readonly weaponSetCount?: 2 | 3 | undefined;
+  readonly maxWeaponSetPoints?: number | undefined;
 } {
   if (!isRecord(rawDoc) || !Array.isArray(rawDoc.nodes)) {
     throw new AppError(
@@ -144,7 +146,9 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
     for (const c of rawDoc.candidates) {
       if (!isRecord(c)) continue;
       const nodeId = Math.trunc(readNumberOr(c, "nodeId", -1));
-      const pref = readNumberOr(c, "preferredSet", 1) === 2 ? 2 : 1;
+      const rawPref = Math.trunc(readNumberOr(c, "preferredSet", 1));
+      const pref: 1 | 2 | 3 = rawPref === 3 ? 3 : rawPref === 2 ? 2 : 1;
+      const reason = readStringOr(c, "reason").trim();
       if (nodeId >= 0) {
         wsCandidates.push({
           nodeId,
@@ -152,15 +156,28 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
           metricGain: readNumberOr(c, "metricGain", 0),
           metricName: readStringOr(c, "metricName", "CombinedDPS"),
           roleTag: readStringOr(c, "roleTag") || undefined,
+          ...(reason.length > 0 ? { reason } : {}),
         });
       }
     }
   }
+
+  const rawWsCount =
+    typeof rawDoc.weaponSetCount === "number" && Number.isFinite(rawDoc.weaponSetCount)
+      ? Math.trunc(rawDoc.weaponSetCount)
+      : undefined;
+  const weaponSetCount: 2 | 3 | undefined = rawWsCount === 3 ? 3 : rawWsCount === 2 ? 2 : undefined;
+  const rawMaxWsPts =
+    typeof rawDoc.maxWeaponSetPoints === "number" && Number.isFinite(rawDoc.maxWeaponSetPoints)
+      ? Math.max(0, Math.min(124, Math.trunc(rawDoc.maxWeaponSetPoints)))
+      : undefined;
 
   return {
     graph: buildTreeGraph(nodes, goldPrices),
     allocatedIds,
     metricGains,
     wsCandidates,
+    ...(weaponSetCount !== undefined ? { weaponSetCount } : {}),
+    ...(rawMaxWsPts !== undefined ? { maxWeaponSetPoints: rawMaxWsPts } : {}),
   };
 }

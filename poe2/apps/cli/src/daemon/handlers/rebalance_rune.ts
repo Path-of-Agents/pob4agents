@@ -423,7 +423,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         baseName: readNonBlankString(params, "base_name"),
         charLevel: readOptionalNumber(params, "level"),
         isShaman: readOptionalBoolean(params, "shaman"),
-        metric: readNonBlankString(params, "metric") ?? "CombinedDPS",
+        metric: readNonBlankString(params, "metric"),
         maxBudgetEx: readOptionalNumber(params, "budget"),
         limit: readOptionalNumber(params, "limit") ?? 12,
         topLiveEval: readOptionalNumber(params, "top_live_eval") ?? 28,
@@ -451,6 +451,7 @@ export function registerRebalanceRuneRpcHandlers(host: DaemonRpcHost): void {
         maxBudgetEx: readOptionalNumber(params, "budget"),
         limit: readOptionalNumber(params, "limit") ?? 15,
         topLiveEval: readOptionalNumber(params, "top_live_eval") ?? 20,
+        ignoreCorrupted: readOptionalBoolean(params, "ignore_corrupted") === true,
         engineDir: host.engineDir,
       });
       return appendRedTextGateWarningIfNeeded(rec, gate, ack, {

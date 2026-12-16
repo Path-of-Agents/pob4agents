@@ -7,7 +7,7 @@
  * Results stay records that callers narrow. Add a method here before calling it.
  */
 
-import type { EvalNodePathsRequest } from "@pob4agents/schema";
+import type { EvalNodePathsRequest, EvalUnallocatedNotablesRequest } from "@pob4agents/schema";
 
 type NoParams = Readonly<Record<string, never>>;
 
@@ -152,6 +152,7 @@ export type EngineMethodParams = {
     readonly includePathPower?: boolean;
   };
   eval_node_paths: EvalNodePathsRequest;
+  eval_unallocated_notables: EvalUnallocatedNotablesRequest;
 
   // Analysis kernels
   compute_grad_build: { readonly includeResists: boolean };

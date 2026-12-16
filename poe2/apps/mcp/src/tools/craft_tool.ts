@@ -71,7 +71,7 @@ async function executeLiveAugmentRank(
         : evaluateRunesLive(worker, {
             catalog,
             slot: args.slot ?? "Weapon 1",
-            metric: args.metric ?? "CombinedDPS",
+            metric: args.metric,
             limit: args.limit ?? 10,
             maxBudgetEx: args.max_budget_ex,
           }),
