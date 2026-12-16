@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.17
+<!-- announce -->
+
+### 中文
+
+- 新增单次 Lua `eval_unallocated_notables` 批算，`tree plan`（2,728ms，覆盖 Near/Mid/Far 消除 5 跳漏扫）与全量 `instill rank`（864 涂油 2,604ms，零前 20 盲砍，新增 `--ignore-corrupted` 标 `[hypothetical]`）共享；修复 `nodePowerMaxDepth` 状态还原与 `TotalDPS` / `CombinedDPS` 口径；`rune rank` 的防具/盾/法器槽未指定 `--metric` 时默认 `TotalEHP`（含 MCP）；补齐 `tree jewel-radar` / `tree weapon-set` Markdown 表格并支持 1.0 武器大师 3 套 `30/30/30`；3 条真引擎 live 测试接入 `ci-ts.yml`（20 文件 65/65 0-skip）。
+- `data unique` 接入 `zhToUnique` 897 条、`u.mods` 正文与 `poe2db_reference`，并给 1.0 缺词缀暗金 `trade search` 指引；`data tree` 中文术语扩展并可选运行期 `PobTools-zh` `passives.json` 查表（`怒火` 召回 6 → 77 节点）；批量 `ground -q` 自动紧凑摘要（5 词 37,702 → 9,602 字）并单条隔离 `Haste` / 跨游戏陷阱；`d2core notes` 默认在 12,000 字以内附章节目录并支持 `--full`；国服 `trade stats` 按 `stat_*` 折叠 8 种变体并补中英同义词对齐（`最大生命` 命中 `explicit.stat_3299347043` #1）。
+- 热 Daemon 同槽 `committedCode` 幂等快路径（重载 2,927ms → 1.2ms，含 `--force` 与全写路径/非只读 `bridge_rpc` 失效）以及在线 WeGame 常驻指纹化有界缓存（2,115.4ms → 1.8ms）；`diagnose` 数据驱动过滤已选子项的 1.0 多选升华占位父节点出 `[CORE]`、过滤 `<100` 或 `<5% Life` 微弱 ES 混沌预警误报，默认 Markdown 体量降 32.1%。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- A shared single-pass Lua `eval_unallocated_notables` batch powers both `tree plan` (2,728ms, covering Near/Mid/Far with the 5-hop gap closed) and full `instill rank` (864 instills in 2,604ms, no blind top-20 cut, new `--ignore-corrupted` labelled `[hypothetical]`); `nodePowerMaxDepth` state restore and `TotalDPS` / `CombinedDPS` semantics are fixed; `rune rank` defaults armour/shield/focus slots without `--metric` to `TotalEHP` (including MCP); `tree jewel-radar` / `tree weapon-set` gain Markdown tables and 1.0 Weapon Mastery 3-set `30/30/30` support; three real-engine live tests are wired into `ci-ts.yml` (20 files, 65/65, 0 skipped).
+- `data unique` uses the 897-entry `zhToUnique`, `u.mods` text and `poe2db_reference`, and points 1.0 mod-less uniques at `trade search`; `data tree` expands Chinese terms and can optionally consult the runtime `PobTools-zh` `passives.json` (`怒火` recall 6 -> 77 nodes); batch `ground -q` auto-compacts summaries (5 terms 37,702 -> 9,602 chars) with per-term isolation for `Haste` / cross-game traps; `d2core notes` stays under 12,000 chars with a section index and adds `--full`; CN `trade stats` folds the 8 `stat_*` variants and aligns Chinese/English synonyms (`最大生命` hits `explicit.stat_3299347043` #1).
+- A warm-daemon same-slot `committedCode` idempotent fast path (reload 2,927ms -> 1.2ms, with `--force` and write-path admission/non-read-only `bridge_rpc` invalidation) and a resident fingerprinted bounded online WeGame cache (2,115.4ms -> 1.8ms); `diagnose` data-drives filtering of unselected 1.0 choice-ascendancy placeholder parents out of `[CORE]`, drops `<100` / `<5% Life` micro-ES chaos-warning noise, and shrinks default Markdown output by 32.1%.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.16
 <!-- announce -->
 
