@@ -164,6 +164,36 @@ function buildSpiritOverloadedFinding(
   };
 }
 
+function appendEsChaosCiFinding(
+  esCi: Readonly<Record<string, unknown>>,
+  findings: DiagnoseFinding[],
+): void {
+  if (readBooleanOr(esCi, "ciStunFreezeLockRisk", false)) {
+    findings.push({
+      category: "ci_1life_stun_freeze_lock",
+      severity: "critical",
+      message:
+        "Chaos Inoculation (1 Life) without ES-based Stun/Freeze threshold or immunity exposes the character to permanent stun/freeze locks.",
+      details: esCi,
+    });
+    return;
+  }
+  if (!readBooleanOr(esCi, "chaosDoubleEsDamage", false)) {
+    return;
+  }
+  const energyShield = readFiniteNumber(esCi, "energyShield", 0);
+  const life = readFiniteNumber(esCi, "life", 0);
+  const isNegligibleEs = energyShield < 100 || (life > 0 && energyShield < life * 0.05);
+  if (!isNegligibleEs) {
+    findings.push({
+      category: "chaos_2x_es_and_poison_bypass",
+      severity: "warning",
+      message: `Non-CI Energy Shield (${energyShield.toFixed(0)} ES / ${life.toFixed(0)} Life) takes 2x Chaos damage to ES and Poison bypasses ES directly to Life.`,
+      details: esCi,
+    });
+  }
+}
+
 export function appendCoreProbeFindings(
   probe: Readonly<Record<string, unknown>>,
   dehydration: Readonly<Record<string, unknown>>,
@@ -258,23 +288,7 @@ export function appendCoreProbeFindings(
     });
   }
 
-  const esCi = readRecord(probe, "esChaosCi");
-  if (readBooleanOr(esCi, "ciStunFreezeLockRisk", false)) {
-    findings.push({
-      category: "ci_1life_stun_freeze_lock",
-      severity: "critical",
-      message:
-        "Chaos Inoculation (1 Life) without ES-based Stun/Freeze threshold or immunity exposes the character to permanent stun/freeze locks.",
-      details: esCi,
-    });
-  } else if (readBooleanOr(esCi, "chaosDoubleEsDamage", false)) {
-    findings.push({
-      category: "chaos_2x_es_and_poison_bypass",
-      severity: "warning",
-      message: `Non-CI Energy Shield (${readFiniteNumber(esCi, "energyShield", 0).toFixed(0)} ES / ${readFiniteNumber(esCi, "life", 0).toFixed(0)} Life) takes 2x Chaos damage to ES and Poison bypasses ES directly to Life.`,
-      details: esCi,
-    });
-  }
+  appendEsChaosCiFinding(readRecord(probe, "esChaosCi"), findings);
 
   const sp = readRecord(probe, "spirit");
   const wsSwap = readRecord(probe, "weaponSetSwapAudit");

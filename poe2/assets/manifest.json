@@ -130,8 +130,8 @@
     },
     {
       "file": "lua/red_text_probe.lua",
-      "bytes": 21627,
-      "sha256": "fffadcbda38cb7588b50d1163f9db494da7eb9dc034d47dfb0bb2ab135cfba96"
+      "bytes": 23459,
+      "sha256": "8dbba378ba8663306fcefdf620b141f9316ba01e4878f7113e9738310345e209"
     },
     {
       "file": "lua/support_rank_kernel.lua",

@@ -22,7 +22,14 @@ export function formatRedTextBanner(rawGate: unknown): string | null {
   return `> **[RED-TEXT-GATE]** 检测到 ${coreCount} 条核心红字/未模拟机制未计入 PoB2 面板（gateKey=\`${gateKey}\`）；优化/换装/改天赋/市集推荐前请先向用户确认保护范围（详见下方红字清单）；未获用户明确回复前严禁跑下游优化或自填 \`--red-text-ack\`。`;
 }
 
-function formatRedTextEntryLine(entry: unknown, tag: string, lang: string): string | null {
+const GENERIC_RED_TEXT_SUMMARY_RE = /^PoB2 未解析该词条，/;
+
+function formatRedTextEntryLine(
+  entry: unknown,
+  tag: string,
+  lang: string,
+  compact = false,
+): string | null {
   if (!isRecord(entry)) {
     return null;
   }
@@ -30,7 +37,9 @@ function formatRedTextEntryLine(entry: unknown, tag: string, lang: string): stri
   const sourceName = pickLocalizedField(entry, ["sourceNameZh"], ["sourceName"], lang, "Unknown");
   const label = slot.length > 0 ? `${slot} / ${sourceName}` : sourceName;
   const line = readStringOr(entry, "line");
-  const summary = readStringOr(entry, "impactSummary");
+  const rawSummary = readStringOr(entry, "impactSummary");
+  const summary =
+    compact && tag === "IMPACT" && GENERIC_RED_TEXT_SUMMARY_RE.test(rawSummary) ? "" : rawSummary;
   const extraFlags: string[] = [];
   if (readBooleanOr(entry, "demotedFromCore", false)) {
     extraFlags.push("溢出降级");
@@ -54,7 +63,7 @@ function formatRedTextEntryLine(entry: unknown, tag: string, lang: string): stri
   return `- [${tag}] ${label}${flagSuffix}: ${line}${summary.length > 0 && summary !== line ? ` — ${summary}` : ""}${questionSuffix}`;
 }
 
-export function formatCookbookNotesMarkdown(rawNotes: unknown, lang: string): string {
+export function formatCookbookNotesMarkdown(rawNotes: unknown, lang: string, maxItems = 5): string {
   if (!isUnknownArray(rawNotes) || rawNotes.length === 0) {
     return "";
   }
@@ -62,7 +71,7 @@ export function formatCookbookNotesMarkdown(rawNotes: unknown, lang: string): st
     ? `#### PoE2 实测机制备注 (Cookbook) · ${DEFAULT_COOKBOOK_BASE_URL}`
     : `#### PoE2 Mechanics Notes (Cookbook) · ${DEFAULT_COOKBOOK_BASE_URL}`;
   const lines = [heading];
-  for (const item of rawNotes.slice(0, 5)) {
+  for (const item of rawNotes.slice(0, maxItems)) {
     if (!isRecord(item)) {
       continue;
     }
@@ -82,10 +91,18 @@ export function formatCookbookNotesMarkdown(rawNotes: unknown, lang: string): st
     const stalePart = staleNotice.length > 0 ? ` ${staleNotice}` : "";
     lines.push(`- [${badges}] **${title}** (\`${slug}\`)${stalePart}: ${summary}`);
   }
+  if (rawNotes.length > maxItems) {
+    const omitted = rawNotes.length - maxItems;
+    lines.push(
+      isZhDisplayLang(lang)
+        ? `- ... 其余 ${omitted} 条 Cookbook 备注已折叠（传 \`--full\` 或 \`--json\` 查看）`
+        : `- ... ${omitted} more Cookbook note(s) omitted; use \`--full\` or \`--json\``,
+    );
+  }
   return lines.length > 1 ? lines.join("\n") : "";
 }
 
-function formatUnsupportedModsMarkdown(raw: unknown, lang: string): string {
+function formatUnsupportedModsMarkdown(raw: unknown, lang: string, verbose = false): string {
   if (!isRecord(raw)) {
     return "";
   }
@@ -99,28 +116,30 @@ function formatUnsupportedModsMarkdown(raw: unknown, lang: string): string {
     return "";
   }
 
+  const impactLimit = verbose ? 15 : 5;
   const lines = [
     "#### PoB2 红字 / 未模拟影响清单",
     `- 核心待确认: **${core.length}** | 中度影响: **${impactful.length}** | 低相关（非激活武器组）: **${lowCount}** | 已过滤低噪: ${filteredCount}`,
   ];
   for (const item of core) {
-    const formatted = formatRedTextEntryLine(item, "CORE", lang);
+    const formatted = formatRedTextEntryLine(item, "CORE", lang, false);
     if (formatted !== null) {
       lines.push(formatted);
     }
   }
-  for (const item of impactful.slice(0, 15)) {
-    const formatted = formatRedTextEntryLine(item, "IMPACT", lang);
+  for (const item of impactful.slice(0, impactLimit)) {
+    const formatted = formatRedTextEntryLine(item, "IMPACT", lang, !verbose);
     if (formatted !== null) {
       lines.push(formatted);
     }
   }
-  if (impactful.length > 15) {
-    lines.push(`- ... 其余 ${impactful.length - 15} 条中度红字请用 \`--json\` 查看`);
+  if (impactful.length > impactLimit) {
+    const hint = verbose ? "`--json`" : "`--all-red` 或 `--json`";
+    lines.push(`- ... 其余 ${impactful.length - impactLimit} 条中度红字请用 ${hint} 查看`);
   }
   if (lowRel !== null && lowRel.length > 0) {
     for (const item of lowRel.slice(0, 15)) {
-      const formatted = formatRedTextEntryLine(item, "LOW", lang);
+      const formatted = formatRedTextEntryLine(item, "LOW", lang, false);
       if (formatted !== null) {
         lines.push(formatted);
       }
@@ -282,55 +301,115 @@ function formatAffinityAuditMarkdown(raw: unknown): string {
   return lines.join("\n");
 }
 
+const FINDING_SEVERITY_RANK: Readonly<Record<string, number>> = {
+  critical: 0,
+  warning: 1,
+  advisory: 2,
+  info: 3,
+};
+
+function sortFindingsBySeverity(
+  findings: readonly unknown[],
+): readonly Readonly<Record<string, unknown>>[] {
+  const indexed: Array<{
+    readonly item: Readonly<Record<string, unknown>>;
+    readonly rank: number;
+    readonly index: number;
+  }> = [];
+  for (let i = 0; i < findings.length; i += 1) {
+    const item = findings[i];
+    if (!isRecord(item)) {
+      continue;
+    }
+    const sev = readStringOr(item, "severity", "info").toLowerCase();
+    const rank = ownValue(FINDING_SEVERITY_RANK, sev) ?? 3;
+    indexed.push({ item, rank, index: i });
+  }
+  indexed.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return indexed.map((entry) => entry.item);
+}
+
 export function formatAuditMarkdown(
   res: Readonly<Record<string, unknown>>,
-  options: { readonly includeBanner?: boolean; readonly lang?: string | undefined } = {},
+  options: {
+    readonly includeBanner?: boolean;
+    readonly lang?: string | undefined;
+    readonly verbose?: boolean | undefined;
+  } = {},
 ): string {
   const lang = options.lang ?? "en";
+  const verbose = options.verbose === true;
   const resAudit = isRecord(res.resistances) ? res.resistances : {};
   const policy = readStringOr(resAudit, "policy", "cap_plus_overcap_buffer_no_equalization");
-  const findings: readonly unknown[] = isUnknownArray(res.findings) ? res.findings : [];
-  const sections: string[] = [];
+  const rawFindings: readonly unknown[] = isUnknownArray(res.findings) ? res.findings : [];
+  const findings = sortFindingsBySeverity(rawFindings);
+  const blocks: string[] = [];
   if (options.includeBanner !== false) {
     const banner = formatRedTextBanner(res.redTextGate);
     if (banner !== null) {
-      sections.push(banner);
+      blocks.push(banner);
     }
   }
-  const lines = [
-    `### PoE2 Deep Audit | Resistance Policy: \`${policy}\` | Findings: ${findings.length}`,
+
+  const headerLines = [
+    `### PoE2 Deep Audit | Resistance Policy: \`${policy}\` | Findings: ${rawFindings.length}`,
   ];
   const enemyResLine = formatEnemyEleResistsMarkdown(res.enemyEleResists);
   if (enemyResLine.length > 0) {
-    lines.push(enemyResLine);
+    headerLines.push(enemyResLine);
   }
+  blocks.push(headerLines.join("\n"));
+
   const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit);
   if (affinitySection.length > 0) {
-    lines.push("", affinitySection, "");
+    blocks.push(affinitySection);
   }
-  const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang);
+  const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang, verbose);
   if (redTextSection.length > 0) {
-    lines.push("", redTextSection, "");
+    blocks.push(redTextSection);
   }
-  const cookbookSection = formatCookbookNotesMarkdown(res.cookbookNotes, lang);
+  const cookbookSection = formatCookbookNotesMarkdown(res.cookbookNotes, lang, verbose ? 5 : 3);
   if (cookbookSection.length > 0) {
-    lines.push("", cookbookSection, "");
+    blocks.push(cookbookSection);
   }
-  for (const item of findings.slice(0, 25)) {
-    if (!isRecord(item)) continue;
+
+  const findingLimit = verbose ? 25 : 12;
+  const findingLines: string[] = [];
+  const renderedCategories = new Set<string>();
+  for (const item of findings.slice(0, findingLimit)) {
     const sev = readStringOr(item, "severity", "info").toUpperCase();
     const cat = readStringOr(item, "category", "audit");
     const msg = readStringOr(item, "message", "");
-    lines.push(`- [${sev} ${cat}] ${msg}`);
+    renderedCategories.add(cat);
+    findingLines.push(`- [${sev} ${cat}] ${msg}`);
+  }
+  if (findings.length > findingLimit) {
+    const omitted = findings.length - findingLimit;
+    findingLines.push(
+      isZhDisplayLang(lang)
+        ? `- ... 其余 ${omitted} 条发现已折叠（传 \`--full\` 或 \`--json\` 查看）`
+        : `- ... ${omitted} more finding(s) omitted; use \`--full\` or \`--json\``,
+    );
   }
   const quest = isRecord(res.questRewards) ? res.questRewards : null;
-  if (quest !== null && isUnknownArray(quest.missedRewards) && quest.missedRewards.length > 0) {
-    lines.push(`- Missed campaign quest rewards: ${quest.missedRewards.length}`);
+  if (
+    quest !== null &&
+    isUnknownArray(quest.missedRewards) &&
+    quest.missedRewards.length > 0 &&
+    !renderedCategories.has("campaign_quest_rewards")
+  ) {
+    findingLines.push(`- Missed campaign quest rewards: ${quest.missedRewards.length}`);
   }
   const mana = isRecord(res.manaSustainability) ? res.manaSustainability : null;
-  if (mana !== null && typeof mana.firstOomLevelDelta === "number") {
-    lines.push(`- Mana OOM curve: first OOM at +${mana.firstOomLevelDelta} gem level(s)`);
+  if (
+    mana !== null &&
+    typeof mana.firstOomLevelDelta === "number" &&
+    !renderedCategories.has("mana_oom_level_redline")
+  ) {
+    findingLines.push(`- Mana OOM curve: first OOM at +${mana.firstOomLevelDelta} gem level(s)`);
   }
-  sections.push(lines.join("\n"));
-  return sections.join("\n\n");
+  if (findingLines.length > 0) {
+    blocks.push(findingLines.join("\n"));
+  }
+  return blocks.join("\n\n");
 }

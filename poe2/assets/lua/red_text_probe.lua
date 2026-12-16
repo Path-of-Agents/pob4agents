@@ -14,49 +14,30 @@ local BASE_SLOTS = {
 	"Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3",
 }
 local META_REASON = "PoB2 does not simulate PoE2 Meta Energy generation / trigger rate."
+local META_ISSUE = "#181/#2166"
 local UNSIMULATED_PATTERNS = {
 	{ match = "tempest bell", issue = "#2123", name = "Tempest Bell", reason = "PoB2 does not simulate Bell strike cadence, combo hit rate, or shockwave overlap." },
 	{ match = "infernal cry", issue = "#714", name = "Infernal Cry", reason = "PoB2 does not simulate Infernal Cry exert cadence or combust explosion overlap." },
 	{ match = "ember fusillade", issue = "#1850", name = "Ember Fusillade", reason = "PoB2 does not simulate multi-projectile volley delay / overlapping shotgunning." },
-	{ match = "cast on critical", issue = "#181/#2166", name = "Cast on Critical (Meta Energy)", reason = META_REASON },
-	{ match = "cast on freeze", issue = "#181/#2166", name = "Cast on Freeze (Meta Energy)", reason = META_REASON },
-	{ match = "cast on shock", issue = "#181/#2166", name = "Cast on Shock (Meta Energy)", reason = META_REASON },
-	{ match = "cast on ignite", issue = "#181/#2166", name = "Cast on Ignite (Meta Energy)", reason = META_REASON },
-	{ match = "cast on minion death", issue = "#181/#2166", name = "Cast on Minion Death (Meta Energy)", reason = META_REASON },
-	{ match = "cast on dodge", issue = "#181/#2166", name = "Cast on Dodge (Meta Energy)", reason = META_REASON },
-	{ match = "invocation", issue = "#181/#2166", name = "Meta Invocation", reason = "PoB2 does not simulate Meta Invocation Energy accumulation or release cadence." },
+	{ match = "cast on critical", issue = META_ISSUE, name = "Cast on Critical (Meta Energy)", reason = META_REASON },
+	{ match = "cast on freeze", issue = META_ISSUE, name = "Cast on Freeze (Meta Energy)", reason = META_REASON },
+	{ match = "cast on shock", issue = META_ISSUE, name = "Cast on Shock (Meta Energy)", reason = META_REASON },
+	{ match = "cast on ignite", issue = META_ISSUE, name = "Cast on Ignite (Meta Energy)", reason = META_REASON },
+	{ match = "cast on minion death", issue = META_ISSUE, name = "Cast on Minion Death (Meta Energy)", reason = META_REASON },
+	{ match = "cast on dodge", issue = META_ISSUE, name = "Cast on Dodge (Meta Energy)", reason = META_REASON },
+	{ match = "invocation", issue = META_ISSUE, name = "Meta Invocation", reason = "PoB2 does not simulate Meta Invocation Energy accumulation or release cadence." },
 }
 
 local function fold_line(s) return (tostring(s or ""):gsub("\r\n", " "):gsub("[\r\n]", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")) end
-local function tr_zh(s)
-	if type(s) ~= "string" or s == "" or type(PobToolsTranslateDisplay) ~= "function" then return nil end
-	local zh = PobToolsTranslateDisplay(s)
-	return (type(zh) == "string" and zh ~= "" and zh ~= s) and zh or nil
-end
-local function item_tr_zh(item, fallback_name)
-	if type(item) == "table" and type(PobToolsItemNameZh) == "function" then
-		local zh = PobToolsItemNameZh(item)
-		if type(zh) == "string" and zh ~= "" and zh ~= fallback_name then return zh end
-	end
-	return tr_zh(fallback_name)
-end
-local function gem_tr_zh(gem, name)
-	if type(name) ~= "string" or name == "" then return nil end
+local function ok_zh(zh, base) return (type(zh) == "string" and zh ~= "" and zh ~= base) and zh or nil end
+local function tr_zh(s) return (type(s) == "string" and s ~= "" and type(PobToolsTranslateDisplay) == "function") and ok_zh(PobToolsTranslateDisplay(s), s) or nil end
+local function item_tr_zh(item, fb) return (type(item) == "table" and type(PobToolsItemNameZh) == "function" and ok_zh(PobToolsItemNameZh(item), fb)) or tr_zh(fb) end
+local function gem_tr_zh(gem, nm)
+	if type(nm) ~= "string" or nm == "" then return nil end
 	local gid = type(gem) == "table" and (gem.grantedEffectId or (gem.gemData and gem.gemData.grantedEffectId)) or nil
-	if type(PobToolsGemNameZh) == "function" then
-		local zh = PobToolsGemNameZh(gid, name)
-		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
-	end
-	return tr_zh(name)
+	return (type(PobToolsGemNameZh) == "function" and ok_zh(PobToolsGemNameZh(gid, nm), nm)) or tr_zh(nm)
 end
-local function asc_tr_zh(name)
-	if type(name) ~= "string" or name == "" then return nil end
-	if type(PobToolsAscendancyNameZh) == "function" then
-		local zh = PobToolsAscendancyNameZh(nil, name)
-		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
-	end
-	return tr_zh(name)
-end
+local function asc_tr_zh(nm) return (type(nm) == "string" and nm ~= "") and ((type(PobToolsAscendancyNameZh) == "function" and ok_zh(PobToolsAscendancyNameZh(nil, nm), nm)) or tr_zh(nm)) or nil end
 local function is_zero_line(line) return itemLib and type(itemLib.isZeroValueLine) == "function" and itemLib.isZeroValueLine(line) and true or false end
 local function format_item_line(ml)
 	local raw = tostring(ml.line or "")
@@ -165,20 +146,64 @@ local function scan_items_and_jewels(build, mod_db, output, active_ws)
 	return hits, active_items
 end
 
+local function choice_parent_info(spec, nid, nd, has_var, sk)
+	if has_var then return false, false end
+	local tt = type
+	local tnd = (tt(spec.tree) == "table" and tt(spec.tree.nodes) == "table" and spec.tree.nodes[nid]) or nd
+	if tt(tnd) ~= "table" then return false, false end
+	if tnd.isMultipleChoiceVariant == true and tt(tnd.options) == "table" and #tnd.options > 0 then
+		for _, o in pairs(spec.allocNodes) do
+			if tt(o) == "table" and tt(o.variantRequirement) == "table" and o.variantRequirement.nodeId == nid then return true, true end
+		end
+		for _, opt in ipairs(tnd.options) do
+			for _, st in ipairs(tt(opt) == "table" and tt(opt.stats) == "table" and opt.stats or {}) do
+				local g = tt(st) == "string" and (st:match("^Grants Skill:%s*Level%s+%d+%s+(.+)$") or st:match("^Grants Skill:%s*(.+)$")) or nil
+				if g and sk[g:lower()] then return true, true end
+			end
+		end
+		return true, false
+	end
+	local snd = (tt(spec.nodes) == "table" and spec.nodes[nid]) or nd
+	local lnk = tt(snd) == "table" and tt(snd.linked) == "table" and snd.linked or nil
+	if tnd.isMultipleChoice == true then
+		for _, c in ipairs(lnk or {}) do
+			if tt(c) == "table" and c.isMultipleChoiceOption == true and c.id ~= nil and spec.allocNodes[c.id] ~= nil then return true, true end
+		end
+		return true, false
+	end
+	local asc = tt(tnd.ascendancyName) == "string" and tnd.ascendancyName or ""
+	if asc ~= "" and (tnd.isNotable == true or nd.type == "Notable") and lnk then
+		local n, sel = 0, false
+		for _, c in ipairs(lnk) do
+			if tt(c) == "table" and c.ascendancyName == asc and c.type == "Notable" and tt(c.linked) == "table" and #c.linked == 1 then
+				n = n + 1; if c.id ~= nil and spec.allocNodes[c.id] ~= nil then sel = true end
+			end
+		end
+		if n >= 2 then return true, sel end
+	end
+	return false, false
+end
+
 local function scan_allocated_passives(build, active_ws)
 	local spec = build.spec
 	if type(spec) ~= "table" or type(spec.allocNodes) ~= "table" then return {} end
-	local ids, hits = {}, {}
+	local ids, hits, sk = {}, {}, {}
+	for _, g in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
+		if type(g) == "table" and g.enabled ~= false then
+			for _, m in ipairs(g.gemList or {}) do
+				local k = type(m) == "table" and m.enabled ~= false and tostring(m.nameSpec or (m.gemData and m.gemData.name) or (m.grantedEffect and m.grantedEffect.name) or ""):lower() or ""
+				if k ~= "" then sk[k] = true end
+			end
+		end
+	end
 	for nid in pairs(spec.allocNodes) do if type(nid) == "number" then ids[#ids + 1] = nid end end
 	table.sort(ids)
 	for _, nid in ipairs(ids) do
 		local nd = spec.allocNodes[nid]
 		if type(nd) == "table" and nd.allMasteryOptions ~= true and type(nd.sd) == "table" and type(nd.mods) == "table" then
-			-- #2793 appends display-only unselected variant headers/lines to node.sd on isMultipleChoiceVariant
-			-- nodes (and PassiveSpec:BuildAllDependsAndPaths re-runs ProcessStats, stripping isVariantName).
-			-- PassiveSpec:SwitchVariantNode records variantEffectId on spec.hashOverrides[nid], not allocNodes[nid].
 			local ov = type(spec.hashOverrides) == "table" and spec.hashOverrides[nid] or nil
 			local has_variant = (nd.variantEffectId ~= nil) or (type(ov) == "table" and ov.variantEffectId ~= nil)
+			local is_cp, has_sel = choice_parent_info(spec, nid, nd, has_variant, sk)
 			local max_i = (nd.isMultipleChoiceVariant == true and not has_variant and type(nd.stats) == "table") and #nd.stats or #nd.sd
 			for i = 1, max_i do
 				local line, m = nd.sd[i], nd.mods[i]
@@ -193,6 +218,7 @@ local function scan_allocated_passives(build, active_ws)
 							ascendancyName = asc_str, ascendancyNameZh = asc_str and asc_tr_zh(asc_str) or nil,
 							allocMode = tonumber(nd.allocMode) or 0, activeWeaponSet = active_ws, line = fold_line(line),
 							extraFragment = (type(m.extra) == "string" and m.extra ~= "") and fold_line(m.extra) or nil,
+							isMultipleChoiceParent = is_cp and true or nil, hasSelectedOption = has_sel and true or nil,
 						}
 					end
 				end
@@ -337,17 +363,9 @@ local function scan_fox_idol_unsimulated(build, can_use_bonded)
 end
 
 local CHARM_CORE_PASSIVES = {
-	["for utopia"] = true,
-	["intricate sigils"] = true,
-	["mind phylacteries"] = true,
-	["vale shelter"] = true,
-	["primal protection"] = true,
-	["hunter's talisman"] = true,
-	["magnum opus"] = true,
-	["efficient alchemy"] = true,
-	["thicket warding"] = true,
-	["lucky rabbit foot"] = true,
-	["woodland aspect"] = true,
+	["for utopia"] = true, ["intricate sigils"] = true, ["mind phylacteries"] = true, ["vale shelter"] = true,
+	["primal protection"] = true, ["hunter's talisman"] = true, ["magnum opus"] = true, ["efficient alchemy"] = true,
+	["thicket warding"] = true, ["lucky rabbit foot"] = true, ["woodland aspect"] = true,
 }
 
 local function collect_charm_core_passives(build)

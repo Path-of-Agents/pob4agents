@@ -27,12 +27,13 @@ import {
   isWeGameShareUrl,
   type Poe2DbPageLang,
   type Poe2DbShareResult,
+  parseWeGameShareUrl,
   type ResolvedBuildSource,
   resolvePoe2BuildSource,
   shareBuildToPoe2Db,
 } from "@pob4agents/importers";
 import { resolveEngineRoot, resolveProxy } from "@pob4agents/updater";
-import { callDaemon } from "../../../daemon/index.js";
+import { callDaemon, hasRunningDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";
 import {
@@ -145,13 +146,14 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     ctx.subArgs,
     {
       positionals: 1,
-      booleans: ["--clipboard"],
+      booleans: ["--clipboard", "--force"],
       strings: ["--target", "--slot", "--file", "--builds-dir"],
     },
     "load",
   );
 
   const useClipboard = parsed.booleans.get("--clipboard") === true;
+  const forceReload = parsed.booleans.get("--force") === true;
   const fileFlag = parsed.strings.get("--file");
   const inlinePos = parsed.positionals[0];
   const resolvedInput = resolveCliInput({
@@ -221,22 +223,40 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
       isWeGameShareUrl(trimmed) ||
       isD2CoreUrl(trimmed)
     ) {
-      try {
-        const engineDir = resolveEngineRoot(ctx.runtimeDir, {
-          env: ctx.env,
-          platform: ctx.options.platform,
-        });
-        preResolved = await resolvePoe2BuildSource(trimmed, {
-          engineDir,
-          env: ctx.env,
-          proxy: effectiveProxy ?? undefined,
-          offline: isOffline ? true : undefined,
-        });
-      } catch (err) {
-        if (resolvedInput.fromClipboard && err instanceof AppError) {
-          throw sanitizeClipboardBuildImportError(err);
+      let delegateWeGameToDaemon = false;
+      if (isWeGameShareUrl(trimmed) && !isOffline) {
+        try {
+          parseWeGameShareUrl(trimmed);
+          delegateWeGameToDaemon = await hasRunningDaemon({
+            runtimeDir: ctx.runtimeDir,
+            env: ctx.env,
+            platform: ctx.options.platform,
+          }).catch(() => false);
+        } catch (err) {
+          if (resolvedInput.fromClipboard && err instanceof AppError) {
+            throw sanitizeClipboardBuildImportError(err);
+          }
+          throw err;
         }
-        throw err;
+      }
+      if (!delegateWeGameToDaemon) {
+        try {
+          const engineDir = resolveEngineRoot(ctx.runtimeDir, {
+            env: ctx.env,
+            platform: ctx.options.platform,
+          });
+          preResolved = await resolvePoe2BuildSource(trimmed, {
+            engineDir,
+            env: ctx.env,
+            proxy: effectiveProxy ?? undefined,
+            offline: isOffline ? true : undefined,
+          });
+        } catch (err) {
+          if (resolvedInput.fromClipboard && err instanceof AppError) {
+            throw sanitizeClipboardBuildImportError(err);
+          }
+          throw err;
+        }
       }
     }
   }
@@ -246,18 +266,27 @@ async function handleLoadCommand(ctx: CliCommandContext): Promise<number> {
     preResolved !== null && preResolved.sourceLabel.trim().length > 0
       ? preResolved.sourceLabel
       : sourceLabel;
-  const rawRes = await callDaemon(
-    "load",
-    {
-      target,
-      source: effectiveSourcePayload,
-      sourceLabel: effectiveSourceLabel,
-      ...(buildsDirRaw !== undefined ? { builds_dir: path.resolve(ctx.cwd, buildsDirRaw) } : {}),
-      ...(effectiveProxy !== null ? { proxy: effectiveProxy } : {}),
-      ...(isOffline ? { offline: true } : {}),
-    },
-    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
-  );
+  let rawRes: Record<string, unknown>;
+  try {
+    rawRes = await callDaemon(
+      "load",
+      {
+        target,
+        source: effectiveSourcePayload,
+        sourceLabel: effectiveSourceLabel,
+        ...(buildsDirRaw !== undefined ? { builds_dir: path.resolve(ctx.cwd, buildsDirRaw) } : {}),
+        ...(effectiveProxy !== null ? { proxy: effectiveProxy } : {}),
+        ...(isOffline ? { offline: true } : {}),
+        ...(forceReload ? { force: true } : {}),
+      },
+      { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
+    );
+  } catch (err) {
+    if (resolvedInput.fromClipboard && err instanceof AppError) {
+      throw sanitizeClipboardBuildImportError(err);
+    }
+    throw err;
+  }
 
   let res: Record<string, unknown> = rawRes;
   if (preResolved !== null) {
@@ -537,7 +566,8 @@ export function registerBuildIoCommands(registry: CliCommandRegistry): void {
     name: "load",
     summary:
       "Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).",
-    usage: "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>]",
+    usage:
+      "[<source>] [--clipboard] [--file <path>] [--target main|compare] [--builds-dir <dir>] [--force]",
     handler: handleLoadCommand,
   });
 

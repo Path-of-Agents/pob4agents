@@ -47,6 +47,7 @@ import {
 import {
   buildItemSemanticComboIndex,
   isCharmBuildFocused,
+  isResolvedChoiceBoxParentPlaceholder,
   shouldKeepCharmRedTextLine,
 } from "./red_text_semantics.js";
 
@@ -383,7 +384,7 @@ function ingestPassives(
       buckets.zero += 1;
       continue;
     }
-    if (isQolNoiseLine(line)) {
+    if (isQolNoiseLine(line) || isResolvedChoiceBoxParentPlaceholder(node, line)) {
       buckets.qol += 1;
       continue;
     }
