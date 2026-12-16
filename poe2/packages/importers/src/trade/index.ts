@@ -44,6 +44,7 @@ export { createTrade2Client, Trade2Client } from "./live/trade2_client.js";
 export {
   findPackagedTrade2MetaDir,
   findRepoTrade2MetaDir,
+  type LoadedTrade2MetaBundle,
   loadTrade2MetaBundle,
   type RawTrade2RealmDocs,
   readTrade2RealmDocs,
@@ -85,4 +86,21 @@ export {
   type SpecialJewelTradeDescriptor,
   type SpecialJewelTradeFilterInput,
 } from "./special_jewels.js";
+export {
+  extractExactOptionStatFiltersFromItemRaw,
+  isExplicitStatFilterSpec,
+  type MergeableStatGroupType,
+  mergeStatFiltersIntoQuery,
+  parseStatFilterSpec,
+} from "./stat_filter_spec.js";
+export {
+  formatCompoundTrade2StatId,
+  indexTrade2StatCatalog,
+  isCompoundTrade2StatId,
+  parseCompoundTrade2StatId,
+  searchTrade2StatCatalog,
+  TRADE2_STAT_GROUP_TYPES,
+  type Trade2StatCatalog,
+  type Trade2StatCatalogEntry,
+} from "./stat_options.js";
 export { stripConsumablesFromItemRaw } from "./strip_consumables.js";

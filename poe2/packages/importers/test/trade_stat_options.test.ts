@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { AppError } from "@pob4agents/core";
+import {
+  COMPLEXITY_BUDGET_GUEST,
+  consolidatePseudoStats,
+  estimateQueryComplexity,
+  extractExactOptionStatFiltersFromItemRaw,
+  formatCompoundTrade2StatId,
+  indexTrade2StatCatalog,
+  isCompoundTrade2StatId,
+  loadTrade2MetaBundle,
+  lockSecurableQuery,
+  mergeStatFiltersIntoQuery,
+  parseCompoundTrade2StatId,
+  parseStatFilterSpec,
+  prepareDualModeQuery,
+  resolveTrade2MetaFixtureDir,
+  searchTrade2StatCatalog,
+  shardCountCandidates,
+} from "@pob4agents/importers";
+
+function makeSyntheticDualFormDocs(): {
+  readonly intl: Record<string, unknown>;
+  readonly cn: Record<string, unknown>;
+} {
+  return {
+    intl: {
+      result: [
+        {
+          id: "explicit",
+          label: "Explicit",
+          entries: [
+            {
+              id: "explicit.stat_3850797892|33",
+              text: "Grants Moderate Reaper Affinity",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_3850797892|22",
+              text: "Grants Moderate Thirst Affinity",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_3299347043",
+              text: "+# to maximum Life",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_2954116742",
+              text: "Allocates #",
+              type: "explicit",
+              option: {
+                options: [
+                  { id: 12345, text: "Beef" },
+                  { id: 67890, text: "Deep Breathing" },
+                ],
+              },
+            },
+          ],
+        },
+        {
+          id: "implicit",
+          label: "Implicit",
+          entries: [
+            {
+              id: "implicit.stat_3299347043",
+              text: "+# to maximum Life",
+              type: "implicit",
+            },
+          ],
+        },
+        {
+          id: "enchant",
+          label: "Enchant",
+          entries: [
+            {
+              id: "enchant.stat_2954116742",
+              text: "Allocates #",
+              type: "enchant",
+              option: {
+                options: [
+                  { id: 12345, text: "Beef" },
+                  { id: "key_custom", text: "Custom Notable" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+    cn: {
+      result: [
+        {
+          id: "explicit",
+          label: "Explicit",
+          entries: [
+            {
+              id: "explicit.stat_3850797892|33",
+              text: "获得 Moderate Reaper Affinity",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_3299347043",
+              text: "+# 最大生命",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_2954116742",
+              text: "配置 #",
+              type: "explicit",
+              option: {
+                options: [{ id: 12345, text: "蛮牛" }],
+              },
+            },
+          ],
+        },
+        {
+          id: "enchant",
+          label: "Enchant",
+          entries: [
+            {
+              id: "enchant.stat_2954116742",
+              text: "配置 #",
+              type: "enchant",
+              option: {
+                options: [
+                  { id: 12345, text: "蛮牛" },
+                  { id: "key_custom", text: "自定义核心" },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+describe("@pob4agents/importers Trade2 compound stat|option and value.option base", () => {
+  it("parses, formats, and strictly validates compound stat|option IDs and value.option shorthands", () => {
+    const compound = parseCompoundTrade2StatId("explicit.stat_3850797892|33");
+    assert.deepEqual(compound, {
+      mode: "compound_id",
+      id: "explicit.stat_3850797892|33",
+      baseStatId: "explicit.stat_3850797892",
+      groupType: "explicit",
+      optionId: "33",
+      optionValue: 33,
+    });
+    assert.equal(isCompoundTrade2StatId("explicit.stat_3850797892|33"), true);
+    assert.equal(
+      formatCompoundTrade2StatId("explicit.stat_3850797892", 33),
+      "explicit.stat_3850797892|33",
+    );
+    assert.equal(
+      formatCompoundTrade2StatId("ultimatum.stat_5", "alpha_1"),
+      "ultimatum.stat_5|alpha_1",
+    );
+
+    const valueOptNum = parseCompoundTrade2StatId("enchant.stat_2954116742@12345");
+    assert.deepEqual(valueOptNum, {
+      mode: "value_option",
+      id: "enchant.stat_2954116742",
+      baseStatId: "enchant.stat_2954116742",
+      groupType: "enchant",
+      optionId: "12345",
+      optionValue: 12345,
+    });
+    assert.equal(isCompoundTrade2StatId("enchant.stat_2954116742@12345"), false);
+
+    const valueOptStr = parseCompoundTrade2StatId("explicit.stat_99@key_custom");
+    assert.equal(valueOptStr?.optionValue, "key_custom");
+
+    const leadingZero = parseCompoundTrade2StatId("explicit.stat_99@012");
+    assert.equal(leadingZero?.optionValue, "012");
+
+    const invalidInputs = [
+      "",
+      "explicit.stat_3850797892",
+      "explicit.stat_3850797892|",
+      "explicit.stat_3850797892|33|44",
+      "explicit.stat_3850797892@1@2",
+      "explicit.stat_3850797892|33@44",
+      "explicit.stat_3850797892| 33",
+      "explicit.stat_3850797892|33\n",
+      "unknown.stat_1|2",
+      "__proto__.stat_1|2",
+      "explicit.__proto__|2",
+      "explicit.stat_1|__proto__",
+      "explicit.stat_1|constructor",
+      "explicit.stat_1|prototype",
+    ];
+    for (const bad of invalidInputs) {
+      assert.equal(parseCompoundTrade2StatId(bad), null, `Expected null for '${bad}'`);
+      assert.equal(isCompoundTrade2StatId(bad), false, `Expected false for '${bad}'`);
+    }
+
+    assert.throws(
+      () => formatCompoundTrade2StatId("bad.stat_1", 1),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+    assert.throws(
+      () => formatCompoundTrade2StatId("explicit.stat_1", Number.NaN),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+    assert.throws(
+      () => formatCompoundTrade2StatId("explicit.stat_1", "constructor"),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+  });
+
+  it("indexes real tri-realm Trade2 fixtures and supports bilingual foldHan search on statCatalog", async () => {
+    const fixtureDir = resolveTrade2MetaFixtureDir();
+    assert.ok(fixtureDir !== null, "Expected bundled trade2_meta fixture directory");
+
+    const [intlBundle, cnBundle, twBundle] = await Promise.all([
+      loadTrade2MetaBundle("intl", { fixtureDir }),
+      loadTrade2MetaBundle("cn", { fixtureDir }),
+      loadTrade2MetaBundle("tw", { fixtureDir }),
+    ]);
+
+    // Real fixture entry present across intl, cn, tw
+    const intlEntry = intlBundle.statCatalog.byId.get("explicit.stat_3850797892|33");
+    assert.ok(intlEntry !== undefined);
+    assert.equal(intlEntry.filterMode, "compound_id");
+    assert.equal(intlEntry.baseStatId, "explicit.stat_3850797892");
+    assert.equal(intlEntry.optionId, "33");
+    assert.equal(intlEntry.text, "Grants Moderate Reaper Affinity");
+    assert.deepEqual(intlEntry.filter, { id: "explicit.stat_3850797892|33" });
+
+    const cnEntry = cnBundle.statCatalog.byId.get("explicit.stat_3850797892|33");
+    assert.ok(cnEntry !== undefined);
+    assert.equal(cnEntry.text, "获得 Moderate Reaper Affinity");
+    assert.equal(cnEntry.intlText, "Grants Moderate Reaper Affinity");
+
+    const twEntry = twBundle.statCatalog.byId.get("explicit.stat_3850797892|33");
+    assert.ok(twEntry !== undefined);
+    assert.equal(twEntry.text, "賦予Moderate Reaper Affinity");
+    assert.equal(twEntry.intlText, "Grants Moderate Reaper Affinity");
+
+    // tw fixture lacks |22; intl fallback ensures it is still indexed
+    const twFallback = twBundle.statCatalog.byId.get("explicit.stat_3850797892|22");
+    assert.ok(twFallback !== undefined);
+    assert.equal(twFallback.text, "Grants Moderate Thirst Affinity");
+
+    // Simplified query hits Traditional text via foldHan
+    const foldedTwHits = searchTrade2StatCatalog(
+      twBundle.statCatalog,
+      "赋予Moderate Reaper Affinity",
+    );
+    assert.equal(foldedTwHits[0]?.id, "explicit.stat_3850797892|33");
+
+    // Base stat ID search returns all affinities deterministically
+    const byBase = searchTrade2StatCatalog(intlBundle.statCatalog, "explicit.stat_3850797892", {
+      compoundOnly: true,
+    });
+    assert.deepEqual(
+      byBase.map((e) => e.id),
+      ["explicit.stat_3850797892|22", "explicit.stat_3850797892|33", "explicit.stat_3850797892|55"],
+    );
+    assert.ok(byBase.every((e) => e.filterMode === "compound_id"));
+  });
+
+  it("indexes nested entry.option.options[] entries alongside compound_id entries and parses --stat-filter specs", () => {
+    const docs = makeSyntheticDualFormDocs();
+    const catalog = indexTrade2StatCatalog(docs.cn, docs.intl);
+
+    // Nested option.options[] expanded with localized + English text and fallback intl-only options
+    const enchantBeef = catalog.byId.get("enchant.stat_2954116742@12345");
+    assert.ok(enchantBeef !== undefined);
+    assert.equal(enchantBeef.filterMode, "value_option");
+    assert.equal(enchantBeef.text, "配置 蛮牛");
+    assert.equal(enchantBeef.intlText, "Allocates Beef");
+    assert.deepEqual(enchantBeef.filter, {
+      id: "enchant.stat_2954116742",
+      value: { option: 12345 },
+    });
+
+    const explicitDeep = catalog.byId.get("explicit.stat_2954116742@67890");
+    assert.ok(explicitDeep !== undefined);
+    assert.equal(explicitDeep.text, "Allocates Deep Breathing");
+
+    const compoundOnlyHits = searchTrade2StatCatalog(catalog, "", { compoundOnly: true });
+    assert.ok(compoundOnlyHits.some((e) => e.filterMode === "compound_id"));
+    assert.ok(compoundOnlyHits.some((e) => e.filterMode === "value_option"));
+    assert.ok(compoundOnlyHits.every((e) => e.filterMode !== "scalar"));
+
+    // parseStatFilterSpec: explicit compound, value.option shorthand, scalar ranges, bilingual exact text
+    assert.deepEqual(parseStatFilterSpec("explicit.stat_3850797892|33"), {
+      id: "explicit.stat_3850797892|33",
+    });
+    assert.deepEqual(parseStatFilterSpec("explicit.stat_3418580811|24=1000..5000"), {
+      id: "explicit.stat_3418580811|24",
+      value: { min: 1000, max: 5000 },
+    });
+    assert.deepEqual(parseStatFilterSpec("enchant.stat_2954116742@12345"), {
+      id: "enchant.stat_2954116742",
+      value: { option: 12345 },
+    });
+    assert.deepEqual(parseStatFilterSpec("enchant.stat_2954116742@key_custom>=2"), {
+      id: "enchant.stat_2954116742",
+      value: { option: "key_custom", min: 2 },
+    });
+    assert.deepEqual(parseStatFilterSpec("explicit.stat_3299347043>=80"), {
+      id: "explicit.stat_3299347043",
+      value: { min: 80 },
+    });
+    assert.deepEqual(parseStatFilterSpec("explicit.stat_3299347043=80..120"), {
+      id: "explicit.stat_3299347043",
+      value: { min: 80, max: 120 },
+    });
+    assert.deepEqual(parseStatFilterSpec("explicit.stat_3299347043<=50"), {
+      id: "explicit.stat_3299347043",
+      value: { max: 50 },
+    });
+    assert.deepEqual(parseStatFilterSpec("Grants Moderate Reaper Affinity", catalog), {
+      id: "explicit.stat_3850797892|33",
+    });
+    assert.deepEqual(parseStatFilterSpec("获得 Moderate Reaper Affinity", catalog), {
+      id: "explicit.stat_3850797892|33",
+    });
+
+    // Fail-closed on ambiguous exact text ("Allocates Beef" matches both explicit and enchant)
+    assert.throws(
+      () => parseStatFilterSpec("Allocates Beef", catalog),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Ambiguous") &&
+        (err.hint ?? "").includes("explicit.stat_2954116742@12345") &&
+        (err.hint ?? "").includes("enchant.stat_2954116742@12345"),
+    );
+
+    // Fail-closed on 0-match text with candidate hints
+    assert.throws(
+      () => parseStatFilterSpec("Moderate Reaper", catalog),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        (err.hint ?? "").includes("explicit.stat_3850797892|33"),
+    );
+
+    // Fail-closed on inverted range or bad compound ID
+    assert.throws(
+      () => parseStatFilterSpec("explicit.stat_3299347043=120..80"),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+    assert.throws(
+      () => parseStatFilterSpec("explicit.stat_3850797892|33|99"),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+  });
+
+  it("merges stat filters while locking securable status and preserving existing weight groups", () => {
+    const weighted = lockSecurableQuery({
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "weight",
+            filters: [{ id: "pseudo.pseudo_total_life", value: { weight: 3 } }],
+          },
+        ],
+      },
+      sort: { "statgroup.0": "desc" },
+    });
+
+    const merged = mergeStatFiltersIntoQuery(
+      weighted,
+      [
+        { id: "explicit.stat_3850797892|33" },
+        { id: "enchant.stat_2954116742", value: { option: 12345 } },
+      ],
+      { groupType: "count", minMatch: 2 },
+    );
+
+    assert.equal(merged.query.status.option, "securable");
+    assert.equal(merged.query.stats?.[0]?.type, "weight");
+    assert.equal(merged.query.stats?.[1]?.type, "count");
+    assert.equal(merged.query.stats?.[1]?.value?.min, 2);
+    assert.deepEqual(merged.query.stats?.[1]?.filters, [
+      { id: "explicit.stat_3850797892|33" },
+      { id: "enchant.stat_2954116742", value: { option: 12345 } },
+    ]);
+
+    assert.throws(
+      () =>
+        mergeStatFiltersIntoQuery(weighted, [{ id: "explicit.stat_3850797892|33" }], {
+          groupType: "and",
+          minMatch: 1,
+        }),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+    assert.throws(
+      () =>
+        mergeStatFiltersIntoQuery(weighted, [{ id: "explicit.stat_3850797892|33" }], {
+          groupType: "count",
+          minMatch: 2,
+        }),
+      (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+    );
+  });
+
+  it("extracts only 100% exact explicit option-stat lines from unique item raw text", () => {
+    const docs = makeSyntheticDualFormDocs();
+    const catalog = indexTrade2StatCatalog(docs.cn, docs.intl);
+    const raw = [
+      "Rarity: UNIQUE",
+      "Pale Sovereign's Demand",
+      "Diamond",
+      "Selected Variant: 2",
+      "Item Level: 82",
+      "Implicits: 1",
+      "Allocates Beef",
+      "{variant:1}Grants Moderate Thirst Affinity",
+      "{variant:2}{tags:jewel}Grants Moderate Reaper Affinity",
+      "Allocates Beef",
+      "Allocates Custom Notable (enchant)",
+      "{enchant}Allocates Beef",
+      "+10 to Intelligence",
+    ].join("\r\n");
+
+    const extracted = extractExactOptionStatFiltersFromItemRaw(raw, catalog);
+    // Implicit line skipped, inactive variant:1 skipped, (enchant)/{enchant} skipped,
+    // ambiguous scalar skipped; explicit compound + explicit value_option extracted cleanly!
+    assert.deepEqual(extracted, [
+      { id: "explicit.stat_3850797892|33" },
+      { id: "explicit.stat_2954116742", value: { option: 12345 } },
+    ]);
+  });
+
+  it("preserves compound stat|option IDs and value.option filters across complexity.ts functions", () => {
+    const query = lockSecurableQuery({
+      query: {
+        status: { option: "securable" },
+        stats: [
+          {
+            type: "weight",
+            filters: [
+              { id: "explicit.stat_3850797892|33", value: { weight: 10 } },
+              { id: "enchant.stat_2954116742", value: { weight: 8, option: 12345 } },
+              { id: "enchant.stat_2954116742", value: { weight: 6, option: 67890 } },
+            ],
+          },
+          {
+            type: "and",
+            filters: [
+              { id: "explicit.stat_3850797892|22" },
+              { id: "explicit.stat_2954116742", value: { option: 12345 } },
+            ],
+          },
+        ],
+      },
+      sort: { "statgroup.0": "desc" },
+    });
+
+    assert.ok(estimateQueryComplexity(query).estimated > 0);
+
+    const consolidated = consolidatePseudoStats(query);
+    assert.deepEqual(consolidated.queryPayload.query.stats, query.query.stats);
+
+    const authPlan = prepareDualModeQuery(query, {
+      realm: "intl",
+      league: "Standard",
+      authTier: "auth",
+    });
+    assert.equal(
+      authPlan.liveQuery?.query.stats?.[0]?.filters[0]?.id,
+      "explicit.stat_3850797892|33",
+    );
+    assert.equal(authPlan.liveQuery?.query.stats?.[0]?.filters[1]?.value?.option, 12345);
+    assert.equal(authPlan.liveQuery?.query.stats?.[0]?.filters[2]?.value?.option, 67890);
+
+    const guestPlan = prepareDualModeQuery(query, {
+      realm: "intl",
+      league: "Standard",
+      authTier: "guest",
+    });
+    assert.ok(guestPlan.complexity.estimated <= COMPLEXITY_BUDGET_GUEST);
+    const guestGroups = guestPlan.liveQuery?.query.stats ?? [];
+    const guestAnd = guestGroups.find((g) => g.type === "and");
+    const guestCount = guestGroups.find((g) => g.type === "count");
+    assert.deepEqual(guestAnd?.filters, [
+      { id: "explicit.stat_3850797892|22" },
+      { id: "explicit.stat_2954116742", value: { option: 12345 } },
+    ]);
+    assert.deepEqual(guestCount?.filters, [
+      { id: "explicit.stat_3850797892|33" },
+      { id: "enchant.stat_2954116742", value: { option: 12345 } },
+      { id: "enchant.stat_2954116742", value: { option: 67890 } },
+    ]);
+
+    const sharded = shardCountCandidates({
+      baseQuery: lockSecurableQuery({
+        query: { status: { option: "securable" }, name: "Pale Sovereign's Demand", stats: [] },
+      }),
+      candidates: [
+        { id: "explicit.stat_3850797892|33" },
+        { id: "enchant.stat_2954116742", value: { option: 12345 } },
+      ],
+      minMatch: 1,
+      realm: "intl",
+      league: "Standard",
+      authTier: "auth",
+    });
+    assert.deepEqual(sharded.liveShards[0]?.query.stats?.[0]?.filters, [
+      { id: "explicit.stat_3850797892|33" },
+      { id: "enchant.stat_2954116742", value: { option: 12345 } },
+    ]);
+  });
+});
