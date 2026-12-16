@@ -1,5 +1,20 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.15
+<!-- announce -->
+
+### 中文
+
+- 新增通用 Trade2 `stat|option` 复合词缀与嵌套 `value.option` 筛选底座：`pob2 trade stats <query>` 离线/缓存双语查表（标量 ID、`stat|option` 复合 ID、`value.option` 条目，可加 `@option` 简写）；`trade search` / `trade link` 支持可重复 `--stat-filter`（复合 ID、`@option` 简写、数值区间或双语查表，未命中或歧义时 fail-closed 给出候选）、`--stat-group and|count|not`、`--stat-min-match` 与 `--no-slot-mods`，暗金槽位默认自动附带 100% 精确显式选项词缀，全程硬锁 `securable`。
+- 加入 PoE2 1.0 苍白王谕（`Pale Sovereign's Demand`）97 条官方亲和系统：新增离线 SSOT 资产 `affinity_catalog.json.gz` 与三服 `trade2_meta` 的 97 条复合词缀（`manifest.json` 为 32 Lua / 16 data / 48 项）；`pob2 item inspect` 支持 EN/CN/TW 亲和识别（消除 `[T1 unknown]`）与在线 `--slot` 构筑摘要；`diagnose` / `audit` 增加零额外开销的全身激活装备 Tag 计件（含 WS2 `Weapon 1/2 Swap` 与 WS3 `Weapon 1/2 Set 3`，单件每 Tag 至多 +1）、3/5/7 档解锁与构筑冲突预警（`Rakiata's Flow`、`Original Sin`、`Primal Hunger`、`Chaos Inoculation`）。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- New generic Trade2 `stat|option` compound and nested `value.option` filtering foundation: `pob2 trade stats <query>` does an offline/cached bilingual stat lookup (scalar IDs, `stat|option` compound IDs, `value.option` entries, addressable with the `@option` shorthand); `trade search` / `trade link` accept repeatable `--stat-filter` (compound IDs, `@option` shorthands, value bounds or bilingual text, failing closed with up to 5 candidates when unmatched or ambiguous), `--stat-group and|count|not`, `--stat-min-match` and `--no-slot-mods`, and unique slots automatically attach 100% exact-matched explicit option stats, with `securable` still hard-locked.
+- Added the PoE2 1.0 Pale Sovereign's Demand 97-Affinity system: a new offline `affinity_catalog.json.gz` SSOT asset and the 97 compound stats in all three realms' `trade2_meta` (`manifest.json` at 32 Lua / 16 data / 48 entries); `pob2 item inspect` recognizes EN/CN/TW affinities (no more `[T1 unknown]`) plus an online `--slot` build summary, and `diagnose` / `audit` gain zero-extra-cost active-gear Tag counting across the whole build (including WS2 `Weapon 1/2 Swap` and WS3 `Weapon 1/2 Set 3`, at most +1 per Tag per item), 3/5/7-tier unlock tracking and build conflict warnings (`Rakiata's Flow`, `Original Sin`, `Primal Hunger`, `Chaos Inoculation`).
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.14
 <!-- announce -->
 
