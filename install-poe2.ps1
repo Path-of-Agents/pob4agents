@@ -248,6 +248,14 @@ function Get-InstalledPob2Version([string]$ExePath) {
     return Extract-Pob2Version (Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("--version") -TimeoutMs 5000)
 }
 
+function Sync-PostInstallSkills([string]$ExePath) {
+    $out = Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("setup", "--refresh-existing") -TimeoutMs 15000
+    if ($null -eq $out) { Write-Warning "Could not refresh existing pob2 skills automatically (non-fatal)."; return }
+    $trim = $out.Trim()
+    if (-not $trim -or $trim.Contains("No existing pob2 skill deployments found.")) { return }
+    Write-Host $trim
+}
+
 function Show-PostInstallChangelog([string]$ExePath, [string]$PrevVer, [string]$NewVer) {
     $cliArgs = @("changelog")
     if ($PrevVer -and $NewVer -and ($PrevVer -ne $NewVer)) {
@@ -324,6 +332,7 @@ if ($SelfTest) {
         throw "Timeout self-test failed"
     }
     if ($ProgressPreference -ne "SilentlyContinue") { throw "ProgressPreference self-test failed" }
+    if (-not (Get-Command Sync-PostInstallSkills -ErrorAction SilentlyContinue)) { throw "SkillSync self-test failed" }
     Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
@@ -432,6 +441,7 @@ try {
     $NewVersion = Extract-Pob2Version $VerOut
     Write-Host ""
     Write-Host "Installed successfully: $VerOut ($InstalledExe)"
+    Sync-PostInstallSkills -ExePath $InstalledExe
     Write-Host "Next steps:"
     Write-Host "  1. Open a new terminal (or run directly in this shell)."
     Write-Host "  2. Deploy the bundled agent skill (optional): pob2 setup"

@@ -108,7 +108,7 @@ Optionally pin a specific release tag with `POB2_RELEASE_TAG=poe2-vX.Y.Z`, or te
 | Codex / Antigravity / OpenCode / Generic | `~/.agents/skills/pob2` |
 | DeepSeek Harness (DSH) | `~/.dsh/skills/pob2` |
 
-Run `pob2 setup` for the current workspace only, or `pob2 setup --all` for both workspace and home.
+Run `pob2 setup` for the current workspace only, or `pob2 setup --all` for both workspace and home. Subsequent upgrades via `install-poe2.ps1` / `install-poe2.sh` or `pob2 update` automatically run `pob2 setup --refresh-existing` to sync already-deployed Agent Skill copies (`~/.agents`, `~/.claude`, `~/.dsh`, `~/.pi/agent`, `~/.codex`, `~/.gemini/antigravity`) while skipping symlinks/source checkouts and never creating folders for unused agents.
 
 ---
 

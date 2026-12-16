@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { HttpTransport } from "@pob4agents/importers";
-import type { HttpFetcher } from "@pob4agents/updater";
+import type { BinarySkillSyncRunner, HttpFetcher } from "@pob4agents/updater";
 
 export interface CliIo {
   readonly stdout: (text: string) => void;
@@ -35,6 +35,10 @@ export interface CliRunOptions {
   readonly publicKeys?: readonly string[] | undefined;
   /** Optional HTTP transport override for deterministic loopback tests (e.g. `export --share poe2db`). */
   readonly httpTransport?: HttpTransport | undefined;
+  /** Optional newly-installed binary path for post-update external skill sync. */
+  readonly postUpdateSkillSyncBinary?: string | undefined;
+  /** Optional subprocess runner override for deterministic external binary skill sync tests. */
+  readonly skillSyncRunner?: BinarySkillSyncRunner | undefined;
 }
 
 export interface GlobalCliFlags {

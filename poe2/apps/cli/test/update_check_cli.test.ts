@@ -240,6 +240,7 @@ describe("pob2 update --check --cli", () => {
     fs.rmSync(runtimeDir, { recursive: true, force: true });
   });
   const baseOptions: CliRunOptions = {
+    homeDir: path.join(runtimeDir, "home"),
     env: { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" },
   };
 

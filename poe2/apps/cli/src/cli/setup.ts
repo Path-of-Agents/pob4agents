@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { getAsset, getAssetKeys, isSea } from "node:sea";
 import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
 import { findUpDir, isRunningAsSea, resolveRealExecPath } from "@pob4agents/lua-bridge";
+import {
+  atomicWriteFile,
+  resolveSkillHomeDir,
+  SKILL_SETUP_REL_DIRS,
+  type SkillSyncErrorEntry,
+  type SkillSyncRefreshedEntry,
+  type SkillSyncSkippedEntry,
+  type SkillSyncUpToDateEntry,
+  syncDeployedSkills,
+  writeManagedSkillManifest,
+} from "@pob4agents/updater";
 import {
   assertPackagedAssetsHealth,
   type PackagedAssetsHealthReport,
@@ -23,6 +33,7 @@ export interface SkillAssetEntry {
 export interface LoadedSkillBundle {
   readonly source: "sea-embedded" | "sea-staged" | "repo-ssot" | "override";
   readonly files: readonly SkillAssetEntry[];
+  readonly sourceDir?: string | undefined;
 }
 
 export interface SetupTargetReport {
@@ -105,7 +116,7 @@ export function loadBundledSkillAssets(options?: {
         { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
       );
     }
-    return { source: "override", files: walkSkillDir(abs) };
+    return { source: "override", files: walkSkillDir(abs), sourceDir: abs };
   }
 
   const fromSea = tryLoadFromSeaAssets();
@@ -116,7 +127,7 @@ export function loadBundledSkillAssets(options?: {
   if (isRunningAsSea()) {
     const stagedDir = path.join(path.dirname(resolveRealExecPath()), "assets", "skill");
     if (fs.existsSync(path.join(stagedDir, "SKILL.md"))) {
-      return { source: "sea-staged", files: walkSkillDir(stagedDir) };
+      return { source: "sea-staged", files: walkSkillDir(stagedDir), sourceDir: stagedDir };
     }
   }
 
@@ -127,7 +138,7 @@ export function loadBundledSkillAssets(options?: {
   const repoRoot = findUpDir(path.join("skill", "SKILL.md"), extraAnchors);
   if (repoRoot !== undefined) {
     const ssotDir = path.join(repoRoot, "skill");
-    return { source: "repo-ssot", files: walkSkillDir(ssotDir) };
+    return { source: "repo-ssot", files: walkSkillDir(ssotDir), sourceDir: ssotDir };
   }
 
   throw new AppError(
@@ -150,7 +161,32 @@ export interface DeploySkillsOptions {
   readonly workspaceOnly?: boolean | undefined;
   readonly sourceDir?: string | undefined;
   readonly cwd?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
   readonly assetsHealth?: PackagedAssetsHealthReport | undefined;
+}
+
+export interface RefreshSkillsOptions {
+  readonly workspaceDir?: string | undefined;
+  readonly homeDir?: string | undefined;
+  readonly sourceDir?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
+}
+
+export interface SkillRefreshCommandPayload {
+  readonly ok: boolean;
+  readonly game: "poe2";
+  readonly mode: "refresh-existing";
+  readonly source: LoadedSkillBundle["source"];
+  readonly homeDir: string;
+  readonly workspaceDir: string | null;
+  readonly files: readonly string[];
+  readonly refreshed: readonly SkillSyncRefreshedEntry[];
+  readonly upToDate: readonly SkillSyncUpToDateEntry[];
+  readonly skippedSymlinks: readonly SkillSyncSkippedEntry[];
+  readonly errors: readonly SkillSyncErrorEntry[];
 }
 
 export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCommandPayload {
@@ -196,22 +232,24 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
   const resolvedWorkspace = includeWorkspace
     ? path.resolve(options.workspaceDir ?? options.cwd ?? process.cwd())
     : null;
-  const resolvedHome = includeGlobal ? path.resolve(options.homeDir ?? os.homedir()) : null;
+  const resolvedHome = includeGlobal
+    ? resolveSkillHomeDir({
+        homeDir: options.homeDir,
+        env: options.env,
+        platform: options.platform,
+      })
+    : null;
 
   const targetSpecs: Array<{ readonly scope: "workspace" | "global"; readonly dir: string }> = [];
   if (resolvedWorkspace !== null) {
-    targetSpecs.push(
-      { scope: "workspace", dir: path.join(resolvedWorkspace, ".claude", "skills", "pob2") },
-      { scope: "workspace", dir: path.join(resolvedWorkspace, ".dsh", "skills", "pob2") },
-      { scope: "workspace", dir: path.join(resolvedWorkspace, ".agents", "skills", "pob2") },
-    );
+    for (const relSegments of SKILL_SETUP_REL_DIRS) {
+      targetSpecs.push({ scope: "workspace", dir: path.join(resolvedWorkspace, ...relSegments) });
+    }
   }
   if (resolvedHome !== null) {
-    targetSpecs.push(
-      { scope: "global", dir: path.join(resolvedHome, ".claude", "skills", "pob2") },
-      { scope: "global", dir: path.join(resolvedHome, ".dsh", "skills", "pob2") },
-      { scope: "global", dir: path.join(resolvedHome, ".agents", "skills", "pob2") },
-    );
+    for (const relSegments of SKILL_SETUP_REL_DIRS) {
+      targetSpecs.push({ scope: "global", dir: path.join(resolvedHome, ...relSegments) });
+    }
   }
 
   const targets: SetupTargetReport[] = [];
@@ -231,9 +269,10 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
           allBackedUp.push(backupPath);
         }
       }
-      fs.writeFileSync(destPath, file.content, "utf8");
+      atomicWriteFile(destPath, file.content, { guardRuntimePermission: false });
       written.push(file.relPath);
     }
+    writeManagedSkillManifest(spec.dir, written);
     targets.push({
       scope: spec.scope,
       dir: spec.dir,
@@ -278,15 +317,115 @@ export function formatSetupMarkdown(payload: SetupCommandPayload): string {
   return lines.join("\n");
 }
 
+export function refreshDeployedSkills(
+  options: RefreshSkillsOptions = {},
+): SkillRefreshCommandPayload {
+  const bundle = loadBundledSkillAssets({
+    sourceDir: options.sourceDir,
+    cwd: options.cwd ?? options.workspaceDir,
+  });
+  const sync = syncDeployedSkills(bundle.files, {
+    homeDir: options.homeDir,
+    workspaceDir: options.workspaceDir,
+    sourceDir: bundle.sourceDir,
+    env: options.env,
+    platform: options.platform,
+  });
+  return {
+    ok: sync.ok,
+    game: GAME_ID,
+    mode: "refresh-existing",
+    source: bundle.source,
+    homeDir: sync.homeDir,
+    workspaceDir: sync.workspaceDir,
+    files: bundle.files.map((f) => f.relPath),
+    refreshed: sync.refreshed,
+    upToDate: sync.upToDate,
+    skippedSymlinks: sync.skippedSymlinks,
+    errors: sync.errors,
+  };
+}
+
+export function formatSkillRefreshMarkdown(payload: SkillRefreshCommandPayload): string {
+  const totalTouched =
+    payload.refreshed.length +
+    payload.upToDate.length +
+    payload.skippedSymlinks.length +
+    payload.errors.length;
+  if (totalTouched === 0) {
+    return "No existing pob2 skill deployments found. Run `pob2 setup --global` to deploy.";
+  }
+
+  const lines: string[] = [`### PoE2 Skill Sync (source: ${payload.source})`];
+  for (const entry of payload.refreshed) {
+    const details = [
+      `${entry.updatedFiles.length} updated`,
+      ...(entry.removedFiles.length > 0 ? [`${entry.removedFiles.length} removed`] : []),
+    ].join(", ");
+    lines.push(`- Refreshed: ${entry.dir} (${details})`);
+  }
+  for (const entry of payload.upToDate) {
+    lines.push(`- Up to date: ${entry.dir}`);
+  }
+  for (const entry of payload.skippedSymlinks) {
+    lines.push(`- Skipped (${entry.reason}): ${entry.dir}`);
+  }
+  for (const entry of payload.errors) {
+    lines.push(`- Warning (${entry.dir}): ${entry.reason}`);
+  }
+  return lines.join("\n");
+}
+
 export function handleSetupCommand(ctx: CliCommandContext): number {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
-      booleans: ["--global-only", "--workspace-only", "--global", "--all"],
+      booleans: ["--global-only", "--workspace-only", "--global", "--all", "--refresh-existing"],
       strings: ["--workspace"],
     },
     "setup",
   );
+
+  const refreshExisting = parsed.booleans.get("--refresh-existing") === true;
+  if (refreshExisting) {
+    const conflicting =
+      parsed.booleans.get("--global-only") === true ||
+      parsed.booleans.get("--workspace-only") === true ||
+      parsed.booleans.get("--global") === true ||
+      parsed.booleans.get("--all") === true;
+    if (conflicting) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Cannot combine '--refresh-existing' with '--workspace-only', '--global', '--global-only', or '--all'.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const refreshPayload = refreshDeployedSkills({
+      workspaceDir: parsed.strings.get("--workspace"),
+      homeDir: ctx.options.homeDir,
+      sourceDir: ctx.options.skillsSourceDir,
+      cwd: ctx.cwd,
+      env: ctx.env,
+      platform: ctx.options.platform,
+    });
+    return emitCommandOutput(
+      ctx,
+      {
+        ok: true,
+        mode: refreshPayload.mode,
+        source: refreshPayload.source,
+        homeDir: refreshPayload.homeDir,
+        workspaceDir: refreshPayload.workspaceDir,
+        files: refreshPayload.files,
+        refreshed: refreshPayload.refreshed,
+        upToDate: refreshPayload.upToDate,
+        skippedSymlinks: refreshPayload.skippedSymlinks,
+        errors: refreshPayload.errors,
+      },
+      formatSkillRefreshMarkdown(refreshPayload),
+    );
+  }
 
   const assetsHealth = assertPackagedAssetsHealth({
     assetsDir: ctx.options.assetsDir,
@@ -305,6 +444,8 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
     workspaceOnly: parsed.booleans.get("--workspace-only") === true,
     sourceDir: ctx.options.skillsSourceDir,
     cwd: ctx.cwd,
+    env: ctx.env,
+    platform: ctx.options.platform,
     assetsHealth,
   });
 

@@ -93,13 +93,17 @@ export {
   type DeploySkillsOptions,
   deployBundledSkills,
   formatSetupMarkdown,
+  formatSkillRefreshMarkdown,
   handleSetupCommand,
   type LoadedSkillBundle,
   loadBundledSkillAssets,
+  type RefreshSkillsOptions,
+  refreshDeployedSkills,
   type SetupCommandPayload,
   type SetupTargetReport,
   SKILL_ASSET_PREFIX,
   type SkillAssetEntry,
+  type SkillRefreshCommandPayload,
 } from "./cli/setup.js";
 export type {
   CliCommandContext,
