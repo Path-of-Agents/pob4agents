@@ -8,6 +8,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
+import { DEFAULT_COOKBOOK_BASE_URL } from "../cookbook.js";
 
 export function formatRedTextBanner(rawGate: unknown): string | null {
   if (!isRecord(rawGate) || readBooleanOr(rawGate, "required", false) !== true) {
@@ -58,8 +59,8 @@ export function formatCookbookNotesMarkdown(rawNotes: unknown, lang: string): st
     return "";
   }
   const heading = isZhDisplayLang(lang)
-    ? "#### PoE2 实测机制备注 (Cookbook)"
-    : "#### PoE2 Mechanics Notes (Cookbook)";
+    ? `#### PoE2 实测机制备注 (Cookbook) · ${DEFAULT_COOKBOOK_BASE_URL}`
+    : `#### PoE2 Mechanics Notes (Cookbook) · ${DEFAULT_COOKBOOK_BASE_URL}`;
   const lines = [heading];
   for (const item of rawNotes.slice(0, 5)) {
     if (!isRecord(item)) {

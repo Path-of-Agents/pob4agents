@@ -443,8 +443,7 @@ function handleCookbook(ctx: CliCommandContext): number {
 export function registerCookbookCommands(registry: CliCommandRegistry): void {
   registry.register({
     name: "cookbook",
-    summary:
-      "Validate a PoE2 empirical mechanics submission (v2) locally and generate a pre-filled confirmation URL.",
+    summary: `Validate a PoE2 empirical mechanics submission (v2) locally and generate a pre-filled confirmation URL (default site: ${DEFAULT_COOKBOOK_BASE_URL}).`,
     usage:
       "draft (--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> ...) [--json]",
     subcommands: [
@@ -452,7 +451,7 @@ export function registerCookbookCommands(registry: CliCommandRegistry): void {
         name: "draft",
         usage:
           "(--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> --entity-kind <k> --entity-name-en <en> --entity-name-zh <zh> --trigger-skill <s> --trigger-item <i> --trigger-passive <p> --trigger-all-of <clause> --trigger-condition <c> --game-patch <ver> --severity <gate|advisory> [--gate-question-zh <q>] --pob-behavior <p> --actual-behavior <a> --summary-zh <zh> [--summary-en <en>] --evidence-type <t> --repro-steps <r> [--evidence-url <https>] [--contributor <name>])",
-        summary: "Validate a v2 Cookbook draft locally and emit a prefill confirmation link.",
+        summary: `Validate a v2 Cookbook draft locally and emit a prefill confirmation link (default: ${DEFAULT_COOKBOOK_BASE_URL}).`,
       },
     ],
     handler: handleCookbook,

@@ -10,6 +10,7 @@ import { CLI_VERSION } from "../version.js";
 import { parseGlobalArgs } from "./args.js";
 import { consumeStartupChangelogNotice, shouldRunStartupChangelogNotice } from "./changelog.js";
 import { emitCliError } from "./output.js";
+import { consumeStartupSkillSyncNotice, shouldRunStartupSkillSync } from "./skill_startup.js";
 import type { CliCommandContext, CliCommandRegistry, CliIo, CliRunOptions } from "./types.js";
 
 interface LegacyMigrationRule {
@@ -170,6 +171,19 @@ export async function runCli(
     });
     if (notice !== null) {
       io.stdout(`\n${redactSecrets(notice)}\n`);
+    }
+  }
+
+  if (shouldRunStartupSkillSync(parsed.command, effectiveCommand, flags, argv, exitCode)) {
+    const skillNotice = consumeStartupSkillSyncNotice({
+      homeDir: options.homeDir,
+      sourceDir: options.skillsSourceDir,
+      cwd,
+      env,
+      platform: options.platform,
+    });
+    if (skillNotice !== null) {
+      io.stderr(`${redactSecrets(skillNotice)}\n`);
     }
   }
 

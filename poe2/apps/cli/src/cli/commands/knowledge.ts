@@ -44,6 +44,7 @@ import {
 import { parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { DEFAULT_COOKBOOK_BASE_URL } from "./cookbook.js";
 
 const SUBCOMMANDS: ReadonlySet<string> = new Set([
   "status",
@@ -168,7 +169,7 @@ function handleStatus(ctx: CliCommandContext, rest: readonly string[]): number {
       renderTrustLine(trust, coverage.byTrust[trust]),
     ),
     `- unknown review age: ${coverage.unknownAge.length}`,
-    `Cookbook: ${cookbook.total} entries from mechanics_cookbook.json.gz (active=${cookbook.active}, needs_reverify=${cookbook.needsReverify}, stale=${cookbook.staleByPatch}, upstream_fixed=${cookbook.upstreamFixed}, retired=${cookbook.retired})`,
+    `Cookbook: ${cookbook.total} entries from mechanics_cookbook.json.gz (active=${cookbook.active}, needs_reverify=${cookbook.needsReverify}, stale=${cookbook.staleByPatch}, upstream_fixed=${cookbook.upstreamFixed}, retired=${cookbook.retired}) — browse/submit: ${DEFAULT_COOKBOOK_BASE_URL}`,
     `- evidence tiers: engine_verified=${cookbook.byEvidenceTier.engine_verified}, empirical_verified=${cookbook.byEvidenceTier.empirical_verified}, wiki_cross_checked=${cookbook.byEvidenceTier.wiki_cross_checked}`,
     `- severities: gate=${cookbook.bySeverity.gate}, advisory=${cookbook.bySeverity.advisory}`,
     `Memory: ${memory.total} entries at ${store.file}`,

@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import {
   assertSafeSkillDeployTarget,
   formatSkillSyncError,
+  hasGlobalSkillSyncCandidate,
   syncDeployedSkills,
   writeManagedSkillManifest,
 } from "@pob4agents/updater";
@@ -316,5 +317,22 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
     const truncated = formatSkillSyncError(hugeErr);
     assert.ok(truncated.endsWith("..."));
     assert.ok(truncated.length <= 260);
+  });
+
+  it("probes whether any global skill candidate exists without scanning workspace directories", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-probe-"));
+    const homeDir = path.join(tmp, "home");
+    try {
+      assert.equal(hasGlobalSkillSyncCandidate({ homeDir }), false);
+
+      // Unrelated workspace directory under homeDir does not trigger the global candidate probe.
+      fs.mkdirSync(path.join(homeDir, "project", ".agents", "skills", "pob2"), { recursive: true });
+      assert.equal(hasGlobalSkillSyncCandidate({ homeDir }), false);
+
+      fs.mkdirSync(path.join(homeDir, ".codex", "skills", "pob2"), { recursive: true });
+      assert.equal(hasGlobalSkillSyncCandidate({ homeDir }), true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

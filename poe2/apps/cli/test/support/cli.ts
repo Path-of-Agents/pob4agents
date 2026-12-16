@@ -17,6 +17,14 @@ export async function captureCli(
   options: CaptureCliOptions = {},
 ): Promise<CliCapture> {
   const { stdin, ...runOptions } = options;
+  const hasExplicitHome =
+    runOptions.homeDir !== undefined ||
+    runOptions.env?.HOME !== undefined ||
+    runOptions.env?.USERPROFILE !== undefined;
+  const effectiveEnv =
+    hasExplicitHome || runOptions.env?.POB2_NO_SKILL_SYNC !== undefined
+      ? runOptions.env
+      : { ...(runOptions.env ?? process.env), POB2_NO_SKILL_SYNC: "1" };
   let stdout = "";
   let stderr = "";
   const code = await runCli(
@@ -30,7 +38,7 @@ export async function captureCli(
       },
       ...(stdin !== undefined ? { readStdin: () => stdin } : {}),
     },
-    runOptions,
+    effectiveEnv !== undefined ? { ...runOptions, env: effectiveEnv } : runOptions,
   );
   return { code, stdout, stderr };
 }
