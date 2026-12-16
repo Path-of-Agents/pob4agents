@@ -31,7 +31,7 @@ pob2 trade shopping-list                          # links for every equipped ite
 | `cn` | `https://poe.game.qq.com` | `POB2_CN_POESESSID` |
 
 - `--league` defaults to the current challenge league in the bundled Trade2 metadata for that realm (permanent, HC and SSF leagues are skipped), or `Standard` when the metadata cannot be read. `--meta-dir` reads the metadata from another directory.
-- `--currency exalted|chaos|divine` (default `exalted`) sets the budget's currency. Listing and craft currency valuations resolve in priority order: 1st GGG official CDN CX (`web.poecdn.com/api/currency-exchange/poe2/{hour_ts}`) -> 2nd `poe.ninja/poe2` -> 3rd `poe2scout.com` -> 4th `offline_baseline` (`packages/importers/src/market/cx_valuation.ts`), cached hourly as `.json.gz` under `<cache>/cx/`. `--offline` or `POB2_OFFLINE=1` (and any network error) falls back cleanly to `offline_baseline` without throwing.
+- `--currency any|exalted|chaos|divine`: on `trade link`, `trade search`, and `trade recommend`, omitting `--currency` leaves `price.option` unset (and preserves any `price.option` in `--query`); `--currency any` clears `price.option` (cannot be combined with `--budget`); `--budget <N>` without `--currency` preserves an existing query `price.option` or defaults to `exalted`. On `trade shopping-list`, `trade appraise`, and `trade price`, `--currency exalted|chaos|divine` defaults to `exalted`. Listing and craft currency valuations resolve in priority order: 1st GGG official CDN CX (`web.poecdn.com/api/currency-exchange/poe2/{hour_ts}`) -> 2nd `poe.ninja/poe2` -> 3rd `poe2scout.com` -> 4th `offline_baseline` (`packages/importers/src/market/cx_valuation.ts`), cached hourly as `.json.gz` under `<cache>/cx/`. `--offline` or `POB2_OFFLINE=1` (and any network error) falls back cleanly to `offline_baseline` without throwing.
 
 ## Sessions and tiers
 
@@ -51,18 +51,18 @@ All cookie handling is in one file, `packages/importers/src/trade/live/auth_guar
 ### `pob2 trade link`
 
 ```text
-pob2 trade link (--slot <S> | --type <B> | --name <U> | --query <json|@file>) [--stat <s>] [--ehp-weight 0.5] [--budget N] [--currency C] [--max-filters 20] [--min-weight W] [--max-level N] [--realm R] [--league L] [--target <slot>] [--no-check]
+pob2 trade link (--slot <S> | --type <B> | --name <U> | --query <json|@file>) [--stat <s>] [--ehp-weight 0.5] [--budget N] [--currency any|exalted|chaos|divine] [--max-filters 20] [--min-weight W] [--max-level N] [--realm R] [--league L] [--target <slot>] [--no-check]
 ```
 
-A Trade2 link (L0, no request to the trade site, so listings are never counted; `--no-check` is accepted and changes nothing). With `--slot` alone and a running daemon, the engine builds the weighted query from the equipped item (`trade_generate_query`); without a daemon, or when that fails, it is a plain category link with a warning. `--max-filters` is 1..35.
+A Trade2 link (L0, no request to the trade site, so listings are never counted; `--no-check` is accepted and changes nothing). With `--slot` alone and a running daemon, an equipped Unique produces an exact `name` + `type` link (localized per `--realm`) and a non-unique slot builds a weighted query (`trade_generate_query`); without a daemon, or when that fails, it emits a category-locked link (including passive tree jewel slots such as `Jewel 40415`) with a warning. `--query` accepts both `{ query, sort }` and bare inner `{ name, type, stats, filters }` JSON while hard-locking `status.option = "securable"`. `--max-filters` is 1..35.
 
 ### `pob2 trade search`
 
 ```text
-pob2 trade search (--query <json|@file> | --type <B> | --name <U> | --slot <S>) [--budget N] [--currency C] [--max-level N] [--fetch 10] [--realm R] [--league L]
+pob2 trade search (--query <json|@file> | --type <B> | --name <U> | --slot <S>) [--stat <s>] [--ehp-weight 0.5] [--max-filters 20] [--min-weight W] [--budget N] [--currency any|exalted|chaos|divine] [--max-level N] [--fetch 10] [--target <slot>] [--realm R] [--league L]
 ```
 
-One live Search, then Fetch in batches of 10 ids (`--fetch` 0..50). A weighted query the site calls too complex is retried with fewer filters (12, then 6). The answer lists listings with sellers deduplicated (`distinctAccounts`), the query, and both the site and API URLs.
+One live Search, then Fetch in batches of 10 ids (`--fetch` 0..50). With `--slot` alone and a running daemon, equipped Uniques emit exact `name` + `type` queries localized per `--realm`, and non-unique slots use `trade_generate_query`. A weighted query the site calls too complex is retried with fewer filters (12, then 6). Short HTTP 429 rate limits (`Retry-After` or `X-Rate-Limit-*-State` timeout `<= 15s`) retry automatically with bounded backoff (at most 2 retries); longer penalties degrade immediately to an L0 shortlink with `retryAfterSec` in `warnings[]`. The answer lists listings with sellers deduplicated (`distinctAccounts`), the query, and both the site and API URLs.
 
 ### `pob2 trade price`
 

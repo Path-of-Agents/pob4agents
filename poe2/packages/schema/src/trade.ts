@@ -61,6 +61,7 @@ export const Trade2StatFilterValueSchema = z.object({
   min: z.number().finite().optional(),
   max: z.number().finite().optional(),
   weight: z.number().finite().optional(),
+  option: z.union([z.string().min(1), z.number().finite()]).optional(),
 });
 export type Trade2StatFilterValue = z.infer<typeof Trade2StatFilterValueSchema>;
 
@@ -131,38 +132,47 @@ const Trade2SortSchema = z
   );
 
 export const Trade2QueryBodySchema = z.object({
-  query: z.object({
-    status: Trade2StatusSchema,
-    type: z.string().min(1).optional(),
-    name: z.string().min(1).optional(),
-    term: z.string().min(1).optional(),
-    stats: z.array(Trade2StatGroupSchema).optional(),
-    filters: z
-      .object({
-        type_filters: z
-          .object({
-            filters: z.object({
-              category: z.object({ option: z.string().min(1) }).optional(),
-              rarity: z.object({ option: z.string().min(1) }).optional(),
-            }),
-          })
-          .optional(),
-        trade_filters: z
-          .object({
-            filters: z.object({
-              price: Trade2PriceFilterSchema.optional(),
-            }),
-          })
-          .optional(),
-        misc_filters: z
-          .object({
-            filters: z.record(z.string(), z.unknown()),
-          })
-          .optional(),
-      })
-      .passthrough()
-      .optional(),
-  }),
+  query: z
+    .object({
+      status: Trade2StatusSchema,
+      type: z.string().min(1).optional(),
+      name: z.string().min(1).optional(),
+      term: z.string().min(1).optional(),
+      stats: z.array(Trade2StatGroupSchema).optional(),
+      filters: z
+        .object({
+          type_filters: z
+            .object({
+              filters: z
+                .object({
+                  category: z.object({ option: z.string().min(1) }).optional(),
+                  rarity: z.object({ option: z.string().min(1) }).optional(),
+                })
+                .passthrough(),
+            })
+            .passthrough()
+            .optional(),
+          trade_filters: z
+            .object({
+              filters: z
+                .object({
+                  price: Trade2PriceFilterSchema.optional(),
+                })
+                .passthrough(),
+            })
+            .passthrough()
+            .optional(),
+          misc_filters: z
+            .object({
+              filters: z.record(z.string(), z.unknown()),
+            })
+            .passthrough()
+            .optional(),
+        })
+        .passthrough()
+        .optional(),
+    })
+    .passthrough(),
   sort: Trade2SortSchema.optional(),
 });
 export type Trade2QueryBody = z.infer<typeof Trade2QueryBodySchema>;

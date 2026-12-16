@@ -133,6 +133,10 @@ function getHeaderCI(headers: Readonly<Record<string, string>>, key: string): st
   return undefined;
 }
 
+const RATE_LIMIT_STATE_HEADER_RE = /^x-rate-limit-([a-z0-9_-]+)-state$/;
+const RATE_LIMIT_RULE_HEADER_RE = /^x-rate-limit-([a-z0-9_-]+)$/;
+const IGNORED_RATE_LIMIT_META_KEYS: ReadonlySet<string> = new Set(["policy", "rules"]);
+
 export function parseRateLimitHeaders(
   headers: Readonly<Record<string, string>>,
   fallbackPolicy: string,
@@ -145,8 +149,26 @@ export function parseRateLimitHeaders(
     .map((r) => r.trim().toLowerCase())
     .filter((r) => r.length > 0);
 
+  const ruleNames = new Set<string>(rawRules);
+  for (const rawKey of Object.keys(headers)) {
+    const lowKey = rawKey.trim().toLowerCase();
+    const stateMatch = RATE_LIMIT_STATE_HEADER_RE.exec(lowKey);
+    if (stateMatch?.[1] !== undefined) {
+      ruleNames.add(stateMatch[1]);
+      continue;
+    }
+    const ruleMatch = RATE_LIMIT_RULE_HEADER_RE.exec(lowKey);
+    if (
+      ruleMatch?.[1] !== undefined &&
+      !IGNORED_RATE_LIMIT_META_KEYS.has(ruleMatch[1]) &&
+      !ruleMatch[1].endsWith("-state")
+    ) {
+      ruleNames.add(ruleMatch[1]);
+    }
+  }
+
   const rules: ParsedRateLimitRule[] = [];
-  for (const rule of rawRules) {
+  for (const rule of ruleNames) {
     const limits = parseRateLimitSpec(getHeaderCI(headers, `x-rate-limit-${rule}`));
     const states = parseRateLimitStateSpec(getHeaderCI(headers, `x-rate-limit-${rule}-state`));
     if (limits.length > 0 || states.length > 0) {
@@ -540,8 +562,20 @@ export class GGGRateLimiter {
             }));
             target.updatedAtSec = nowSec;
           }
-          if (parsed.retryAfterSec !== null && parsed.retryAfterSec > 0) {
-            target.retryAfterEpochSec = nowSec + parsed.retryAfterSec;
+          let maxActiveTimeoutSec = 0;
+          for (const rule of parsed.rules) {
+            for (const st of rule.states) {
+              if (st.activeTimeoutSec > maxActiveTimeoutSec) {
+                maxActiveTimeoutSec = st.activeTimeoutSec;
+              }
+            }
+          }
+          const effectivePenaltySec = Math.max(parsed.retryAfterSec ?? 0, maxActiveTimeoutSec);
+          if (effectivePenaltySec > 0) {
+            target.retryAfterEpochSec = Math.max(
+              target.retryAfterEpochSec,
+              nowSec + effectivePenaltySec,
+            );
           }
         }
         this.prunePolicy(target, nowSec);

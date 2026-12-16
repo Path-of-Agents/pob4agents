@@ -4,15 +4,12 @@ import {
   EXIT_CODES,
   echoArg,
   GAME_ID,
-  isUnknownArray,
   normalizePoe2EquipmentSlot,
-  readStringOr,
 } from "@pob4agents/core";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
   buildTrade2Shortlink,
-  extractWeightedBodyFromPobQuery,
   lockSecurableQuery,
   parseItemTextToSecurableQuery,
   priceSingleItem,
@@ -20,7 +17,6 @@ import {
 import { TRADE2_LOCKED_STATUS, type Trade2QueryBody } from "@pob4agents/schema";
 import { inspectTablet, parseRealm } from "@pob4agents/solvers";
 import { loadTrade2MetaBundle, parseJsonOrFile } from "../../../assets/data_loader.js";
-import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
@@ -30,6 +26,7 @@ import {
   collectRedactedTradeWarnings,
   createCliTrade2Session,
   localizeCliTrade2Query,
+  parseOptionalTrade2CurrencyFlag,
   parseTrade2CurrencyFlag,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,
@@ -37,6 +34,7 @@ import {
 } from "./helpers.js";
 import { handleTradeRecommend } from "./recommend.js";
 import { handleTradeAppraise, handleTradeShoppingList } from "./shopping.js";
+import { resolveSlotSecurableQuery } from "./slot_query.js";
 
 async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
@@ -71,7 +69,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     parsed.strings.get("--league"),
     parsed.strings.get("--meta-dir"),
   );
-  const currency = parseTrade2CurrencyFlag(parsed.strings.get("--currency"));
+  const currency = parseOptionalTrade2CurrencyFlag(parsed.strings.get("--currency"));
   const budget = parseFloatFlag(parsed.strings.get("--budget"), "--budget", { min: 0.01 });
   const maxFilters =
     parseIntFlag(parsed.strings.get("--max-filters"), "--max-filters", {
@@ -121,48 +119,22 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
 
   if (queryRaw !== undefined) {
     body = lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd));
-  } else if (
-    canonSlot !== undefined &&
-    typeRaw === undefined &&
-    nameRaw === undefined &&
-    readDaemonState(ctx.runtimeDir) !== null
-  ) {
-    try {
-      const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
-      const gen = await callDaemon(
-        "rpc",
-        {
-          target,
-          method: "trade_generate_query",
-          params: { slotName: canonSlot, league, stat: statName, ehpWeight },
-        },
-        {
-          runtimeDir: ctx.runtimeDir,
-          env: ctx.env,
-          platform: ctx.options.platform,
-          autoStart: false,
-          timeoutMs: 120_000,
-        },
-      );
-      const qJsonStr = readStringOr(gen, "queryJson");
-      if (qJsonStr.length > 0) {
-        const parsedQuery: unknown = JSON.parse(qJsonStr);
-        body = extractWeightedBodyFromPobQuery(parsedQuery, { maxFilters, minWeight });
-        weights = isUnknownArray(gen.filters) ? gen.filters.slice(0, maxFilters) : [];
-        statName = readStringOr(gen, "stat") || statName;
-        equippedItem = readStringOr(gen, "equippedItem") || null;
-      } else {
-        body = buildBasicSecurableQuery({ slot: canonSlot });
-        warnings.push(
-          "Daemon returned empty trade_generate_query; emitted category-locked L0 link.",
-        );
-      }
-    } catch {
-      body = buildBasicSecurableQuery({ slot: canonSlot });
-      warnings.push(
-        "Live daemon trade_generate_query unavailable; emitted offline L0 securable link.",
-      );
-    }
+  } else if (canonSlot !== undefined && typeRaw === undefined && nameRaw === undefined) {
+    const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
+    const resolved = await resolveSlotSecurableQuery(ctx, {
+      canonSlot,
+      league,
+      target,
+      statName,
+      ehpWeight,
+      maxFilters,
+      minWeight,
+    });
+    body = resolved.body;
+    weights = resolved.weights;
+    statName = resolved.statName;
+    equippedItem = resolved.equippedItem;
+    warnings.push(...resolved.warnings);
   } else {
     body = buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
   }
@@ -220,10 +192,15 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
         "--slot",
         "--realm",
         "--league",
+        "--stat",
+        "--ehp-weight",
+        "--max-filters",
+        "--min-weight",
         "--budget",
         "--currency",
         "--max-level",
         "--fetch",
+        "--target",
         "--meta-dir",
       ],
     },
@@ -237,8 +214,20 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     parsed.strings.get("--league"),
     parsed.strings.get("--meta-dir"),
   );
-  const currency = parseTrade2CurrencyFlag(parsed.strings.get("--currency"));
+  const currency = parseOptionalTrade2CurrencyFlag(parsed.strings.get("--currency"));
   const budget = parseFloatFlag(parsed.strings.get("--budget"), "--budget", { min: 0.01 });
+  const maxFilters =
+    parseIntFlag(parsed.strings.get("--max-filters"), "--max-filters", {
+      min: 1,
+      max: 35,
+      fallback: 20,
+    }) ?? 20;
+  const minWeight = parseFloatFlag(parsed.strings.get("--min-weight"), "--min-weight", { min: 0 });
+  const ehpWeight =
+    parseFloatFlag(parsed.strings.get("--ehp-weight"), "--ehp-weight", {
+      min: 0,
+      fallback: 0.5,
+    }) ?? 0.5;
   const maxLevel = parseIntFlag(parsed.strings.get("--max-level"), "--max-level", {
     min: 1,
     max: 100,
@@ -269,10 +258,26 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     );
   }
 
-  const baseQuery =
-    queryRaw !== undefined
-      ? lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd))
-      : buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
+  let baseQuery: Trade2QueryBody;
+  const slotWarnings: string[] = [];
+  if (queryRaw !== undefined) {
+    baseQuery = lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd));
+  } else if (canonSlot !== undefined && typeRaw === undefined && nameRaw === undefined) {
+    const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
+    const resolved = await resolveSlotSecurableQuery(ctx, {
+      canonSlot,
+      league,
+      target,
+      statName: parsed.strings.get("--stat"),
+      ehpWeight,
+      maxFilters,
+      minWeight,
+    });
+    baseQuery = resolved.body;
+    slotWarnings.push(...resolved.warnings);
+  } else {
+    baseQuery = buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
+  }
   const filteredQuery = applyTradeFilters(baseQuery, { budget, currency, maxLevel });
   const localized = await localizeCliTrade2Query(
     ctx,
@@ -293,7 +298,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
   });
   const safeWarnings = collectRedactedTradeWarnings(
     session,
-    [...localized.warnings, ...res.warnings],
+    [...slotWarnings, ...localized.warnings, ...res.warnings],
     {
       authFallback: res.authFallback,
       degradedReason: res.degradedReason,
@@ -470,7 +475,7 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
       {
         name: "link",
         usage:
-          "--slot <S> [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency exalted|chaos|divine]",
+          "--slot <S> [--realm intl|tw|cn] [--league <L>] [--budget <N>] [--currency any|exalted|chaos|divine]",
         summary: "Generate Instant Buyout (securable) Trade2 weighted or slot shortlink.",
       },
       {
@@ -489,7 +494,7 @@ export function registerTradeCommands(registry: CliCommandRegistry): void {
       {
         name: "search",
         usage:
-          "(--query <json|@file> | --type <B> | --name <U> | --slot <S>) [--realm intl|tw|cn] [--fetch 10]",
+          "(--query <json|@file> | --type <B> | --name <U> | --slot <S>) [--realm intl|tw|cn] [--budget <N>] [--currency any|exalted|chaos|divine] [--target <slot>] [--fetch 10]",
         summary: "Dual-mode Auth/Guest L1 securable Trade2 search with graceful L0 degradation.",
       },
       {
