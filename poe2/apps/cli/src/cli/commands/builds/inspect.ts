@@ -80,7 +80,11 @@ async function handleAuditCommand(ctx: CliCommandContext): Promise<number> {
     { target, overcap, chaos_floor: chaosFloor, ...(allRed ? { all_red: true } : {}) },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx) }));
+  return emitCommandOutput(
+    ctx,
+    res,
+    formatAuditMarkdown(res, { lang: resolveDisplayLang(ctx), verbose: allRed }),
+  );
 }
 
 async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
@@ -183,9 +187,9 @@ async function handleDiagnoseCommand(ctx: CliCommandContext): Promise<number> {
       : [];
   const mdParts = [
     ...(banner !== null ? [banner] : []),
-    ...(gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
+    ...(banner === null && gateWarns.length > 0 ? [gateWarns.map((w) => `> ${w}`).join("\n")] : []),
     formatSummaryMarkdown(summaryRec, auditRec, lang),
-    formatAuditMarkdown(auditForMd, { includeBanner: false, lang }),
+    formatAuditMarkdown(auditForMd, { includeBanner: false, lang, verbose: full || allRed }),
     ...(nodePowerMd.length > 0 ? [nodePowerMd] : []),
     ...(treeHintsLines.length > 0 ? [treeHintsLines.join("\n")] : []),
   ];

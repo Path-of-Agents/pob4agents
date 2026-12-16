@@ -102,13 +102,17 @@ export async function executeDaemonSlotLoad(
   const sourceLabel = readOptionalString(params, "sourceLabel") ?? resolved.sourceLabel;
   const rec = host.getSlotRecord(target);
 
-  let buildInfo: Record<string, unknown> = isRecord(params.buildInfo)
-    ? { ...params.buildInfo }
-    : { ...parseBuildInfoFromXml(resolved.xml) };
-  let notes = extractNotesFromXmlFallback(resolved.xml);
+  const forceReload = readOptionalBoolean(params, "force") === true;
+  const explicitBuildInfo = isRecord(params.buildInfo) ? params.buildInfo : null;
+  let buildInfo: Record<string, unknown> =
+    explicitBuildInfo !== null
+      ? { ...explicitBuildInfo }
+      : { ...parseBuildInfoFromXml(resolved.xml) };
+  let notes: Record<string, unknown> = { ...extractNotesFromXmlFallback(resolved.xml) };
   let fixupWarnings: readonly string[] = [];
   let loadExtras: Record<string, unknown> = {};
   let effectiveCode = resolved.code;
+  let reused = false;
   // Commit under the slot lock so concurrent loads never split record and engine.
   const commitRecord = (): void => {
     pushUndoSnapshot(rec);
@@ -117,6 +121,7 @@ export async function executeDaemonSlotLoad(
     rec.buildInfo = buildInfo;
     rec.pendingRehydrate = false;
     rec.rev += 1;
+    rec.lastLoadSnapshot = undefined;
     clearSlotRedTextGate(rec);
     host.persistSlotsRecovery();
   };
@@ -124,14 +129,57 @@ export async function executeDaemonSlotLoad(
   const bridgePool = host.getBridgePool();
   if (bridgePool !== null) {
     await bridgePool.runOnSlot(target, async (client) => {
+      const snap = rec.lastLoadSnapshot;
+      const committedCode = rec.committedCode;
+      const cachedBuildInfo = rec.buildInfo;
+      if (
+        !forceReload &&
+        explicitBuildInfo === null &&
+        snap !== undefined &&
+        committedCode !== null &&
+        cachedBuildInfo !== null &&
+        rec.pendingRehydrate !== true &&
+        client.isAlive() &&
+        client.hasLoadedBuild &&
+        client.lastGoodCode === committedCode &&
+        snap.rev === rec.rev &&
+        snap.committedCode === committedCode &&
+        snap.locale === client.getLocale() &&
+        (snap.inputCode === resolved.code || committedCode === resolved.code) &&
+        rec.redTextGate !== undefined &&
+        rec.redTextGate.rev === rec.rev &&
+        rec.redTextProbeDegradedRev !== rec.rev
+      ) {
+        reused = true;
+        effectiveCode = committedCode;
+        buildInfo = { ...cachedBuildInfo };
+        notes = { ...snap.notes };
+        fixupWarnings = [...snap.fixupWarnings];
+        loadExtras = { ...snap.loadExtras };
+        if (rec.sourceLabel !== sourceLabel) {
+          rec.sourceLabel = sourceLabel;
+          host.persistSlotsRecovery();
+        }
+        return;
+      }
+
       const res = await runBridgeLoadWithFixups(client, resolved.code, resolved.xml);
       effectiveCode = res.effectiveCode;
       buildInfo = res.buildInfo;
-      notes = res.notes;
+      notes = { ...res.notes };
       fixupWarnings = res.fixupWarnings;
       loadExtras = res.loadExtras;
       commitRecord();
       await refreshSlotRedTextGate(rec, client).catch(() => markSlotRedTextProbeDegraded(rec));
+      rec.lastLoadSnapshot = {
+        inputCode: resolved.code,
+        committedCode: effectiveCode,
+        locale: client.getLocale(),
+        rev: rec.rev,
+        notes: { ...notes },
+        fixupWarnings: [...fixupWarnings],
+        loadExtras: { ...loadExtras },
+      };
     });
   } else {
     const aug = await augmentPostLoadFixups({
@@ -150,6 +198,7 @@ export async function executeDaemonSlotLoad(
     ok: true,
     game: GAME_ID,
     loaded: true,
+    ...(reused ? { reused: true } : {}),
     target,
     sourceKind: resolved.sourceKind,
     sourceLabel,
@@ -160,6 +209,7 @@ export async function executeDaemonSlotLoad(
     notes,
     importWarnings: resolved.warnings,
     fixupWarnings,
+    ...(Object.keys(resolved.summary).length > 0 ? { importSummary: resolved.summary } : {}),
     ...loadExtras,
     ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
   };
@@ -201,6 +251,7 @@ export async function executeDaemonSlotUndoRedo(
     rec.buildInfo = nextEntry.buildInfo;
     rec.pendingRehydrate = false;
     rec.rev += 1;
+    rec.lastLoadSnapshot = undefined;
     clearSlotRedTextGate(rec);
     host.persistSlotsRecovery();
     if (client !== null) {

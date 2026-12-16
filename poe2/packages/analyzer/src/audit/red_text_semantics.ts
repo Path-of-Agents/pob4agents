@@ -187,3 +187,33 @@ export function buildItemSemanticComboIndex(
 
   return { primaryByIndex, skipIndices };
 }
+
+/**
+ * Matches UI choice-box prompt prose on multi-choice ascendancy parent nodes
+ * (e.g. `Select a clever trick learned in your youth`, `Choose a culture ...`,
+ * `Select 1 free Weapon Mastery for each Weapon Set`) without matching real
+ * mechanical restrictions or stat lines (e.g. `Can only use a Normal Body Armour`).
+ */
+const CHOICE_BOX_SELECTOR_LINE_RE = /\b(?:select|choose)\s+(?:a|an|\d+)\b/i;
+
+export function isChoiceBoxSelectorLine(line: string): boolean {
+  return CHOICE_BOX_SELECTOR_LINE_RE.test(line);
+}
+
+/**
+ * Data-driven filter for resolved ascendancy choice-box parent placeholders:
+ * returns true only when the probe confirms both that the node is a multi-choice
+ * parent (`isMultipleChoiceParent === true`) AND that a concrete child/variant option
+ * is already active in the build (`hasSelectedOption === true`), AND the line itself is
+ * selector prose rather than a standalone mechanical modifier.
+ */
+export function isResolvedChoiceBoxParentPlaceholder(
+  node: Readonly<Record<string, unknown>>,
+  line: string,
+): boolean {
+  return (
+    readBooleanOr(node, "isMultipleChoiceParent", false) &&
+    readBooleanOr(node, "hasSelectedOption", false) &&
+    isChoiceBoxSelectorLine(line)
+  );
+}

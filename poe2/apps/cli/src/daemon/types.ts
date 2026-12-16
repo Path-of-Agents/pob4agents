@@ -32,6 +32,17 @@ export interface SlotSnapshotEntry {
   readonly buildInfo: Record<string, unknown> | null;
 }
 
+/** In-memory only (never persisted): captures the last full load result for idempotent reuse. */
+export interface SlotLoadSnapshot {
+  readonly inputCode: string;
+  readonly committedCode: string;
+  readonly locale: string | undefined;
+  readonly rev: number;
+  readonly notes: Record<string, unknown>;
+  readonly fixupWarnings: readonly string[];
+  readonly loadExtras: Record<string, unknown>;
+}
+
 export interface DaemonSlotRecord {
   readonly slotName: string;
   committedCode: string | null;
@@ -45,6 +56,8 @@ export interface DaemonSlotRecord {
   /** In-memory only (never persisted to slots_recovery.json): rev where red_text_probe failed with no verified gate. */
   redTextProbeDegradedRev?: number | undefined;
   ackedGateKey?: string | undefined;
+  /** In-memory only (never persisted to slots_recovery.json): snapshot of the last live load for idempotent fast-path. */
+  lastLoadSnapshot?: SlotLoadSnapshot | undefined;
 }
 
 export interface DaemonManagerOptions {

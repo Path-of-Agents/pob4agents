@@ -53,6 +53,7 @@ export function createSlotHistoryBridge(
           rec.redoStack.length = 0;
         }
         rec.rev += 1;
+        rec.lastLoadSnapshot = undefined;
       }
       rec.committedCode = afterCode ?? rec.committedCode;
       if (afterCode !== null && afterCode.length > 0) {

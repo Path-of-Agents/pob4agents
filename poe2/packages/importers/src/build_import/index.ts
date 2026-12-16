@@ -41,7 +41,7 @@ export {
   type PinnedDnsAddress,
 } from "./url_guard.js";
 export { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
-export { fetchWeGameShare } from "./wegame/fetch.js";
+export { fetchWeGameShare, parseWeGameShareUrl } from "./wegame/fetch.js";
 
 export { sanitizeWeGameResponses } from "./wegame/sanitize.js";
 

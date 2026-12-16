@@ -63,6 +63,7 @@ const LoadParams = z.object({
   builds_dir: str,
   proxy: str,
   offline: bool,
+  force: bool,
   buildInfo: record,
 });
 

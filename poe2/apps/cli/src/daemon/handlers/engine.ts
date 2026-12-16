@@ -103,6 +103,7 @@ async function handleLang(
   const pool = host.getBridgePool();
   if (pool !== null) {
     for (const slot of pool.listSlots()) {
+      host.getSlotRecord(slot).lastLoadSnapshot = undefined;
       slotsUpdated[slot] = await pool.runOnSlot(slot, (c) => c.setLocale(saved.lang));
     }
   }
