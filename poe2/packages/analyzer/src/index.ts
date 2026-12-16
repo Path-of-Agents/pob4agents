@@ -89,12 +89,7 @@ export {
 // Deep Audit, 4-Dim Dehydration, #36, #19, #15 & `diagnose`
 // ============================================================================
 
-export {
-  AFFINITY_ELIGIBLE_SLOTS,
-  type AffinityAuditBuildContext,
-  auditBuildAffinities,
-  buildAffinityAuditFindings,
-} from "./audit/affinity_audit.js";
+export { auditBuildAffinities } from "./audit/affinity_audit.js";
 export {
   loadConfigOptionsFromEngine,
   type NativeConfigOptionMeta,

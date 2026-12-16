@@ -14,14 +14,55 @@ import { AppError, EXIT_CODES } from "./errors.js";
 import { foldHan } from "./i18n/han_fold.js";
 import { stripRichLinks } from "./text.js";
 
-const POB_TAG_PREFIX_RE = /^(?:\{[^}]*\}\s*)+/;
-const GRANT_PREFIX_RE = /^(?:grants\s+|获得\s*|赋予\s*)/i;
+const TRAILING_DOMAIN_SUFFIXES = [
+  "(explicit)",
+  "(implicit)",
+  "(fractured)",
+  "(crafted)",
+  "(corrupted)",
+  "(mutated)",
+] as const;
+const GRANT_PREFIX_RE = /^(?:grants |获得 ?|赋予 ?)/i;
+const AFFINITY_GRANT_LINE_RE =
+  /^(?:grants |获得 ?|赋予 ?)?(?:lesser|moderate|greater) [a-z-]+(?: [a-z-]+)* affinity$/i;
 const PALE_SOVEREIGN_FOLDED_NAMES: ReadonlySet<string> = new Set([
   "pale sovereign's demand",
   "pale sovereigns demand",
   "苍白王谕",
   "苍白君主的号令",
 ]);
+
+/** Linear O(n) stripping of leading `{...}` PoB2 metadata brace tags without regex backtracking. */
+function stripLeadingBraceTags(raw: string): string {
+  let i = 0;
+  const len = raw.length;
+  while (i < len) {
+    while (i < len && raw.charCodeAt(i) <= 32) {
+      i += 1;
+    }
+    if (i >= len || raw.charCodeAt(i) !== 123) {
+      break;
+    }
+    const closeIdx = raw.indexOf("}", i + 1);
+    if (closeIdx === -1) {
+      break;
+    }
+    i = closeIdx + 1;
+  }
+  return raw.slice(i).trim();
+}
+
+/** Linear O(n) stripping of trailing domain parentheticals (`(explicit)`, `(fractured)`, ...). */
+function stripTrailingDomainSuffix(text: string): string {
+  const cur = text.trim();
+  const low = cur.toLowerCase();
+  for (const suffix of TRAILING_DOMAIN_SUFFIXES) {
+    if (low.endsWith(suffix)) {
+      return cur.slice(0, cur.length - suffix.length).trimEnd();
+    }
+  }
+  return cur;
+}
 
 function normalizeItemTitleForMatch(text: string): string {
   return foldHan(text)
@@ -67,26 +108,19 @@ export function isPaleSovereignItem(rawText: string, itemName?: string, nameZh?:
 
 /** Normalize an Affinity modifier line or bare affinity name for `Map` lookup (EN/CN/TW). */
 export function normalizeAffinityLookupText(raw: string): string {
-  const cleaned = stripRichLinks(raw)
-    .replace(POB_TAG_PREFIX_RE, "")
-    .replace(/\s*\((?:explicit|implicit|fractured|crafted|corrupted|mutated)\)\s*$/i, "")
-    .trim();
+  const cleaned = stripTrailingDomainSuffix(stripLeadingBraceTags(stripRichLinks(raw)));
   const folded = foldHan(cleaned).replace(/\s+/g, " ").trim().toLowerCase();
   return folded.replace(GRANT_PREFIX_RE, "").trim();
 }
 
 /** True when a raw modifier line looks like an Affinity grant line even before catalog lookup. */
 export function looksLikeAffinityGrantLine(raw: string): boolean {
-  const stripped = stripRichLinks(raw).replace(POB_TAG_PREFIX_RE, "").trim();
+  const stripped = stripTrailingDomainSuffix(stripLeadingBraceTags(stripRichLinks(raw)));
   if (stripped.length === 0) {
     return false;
   }
   const folded = foldHan(stripped).replace(/\s+/g, " ").trim();
-  return (
-    /^(?:grants\s+|获得\s*|赋予\s*)(?:lesser|moderate|greater)\s+[a-z][a-z\s-]+\s+affinity$/i.test(
-      folded,
-    ) || /^(?:lesser|moderate|greater)\s+[a-z][a-z\s-]+\s+affinity$/i.test(folded)
-  );
+  return AFFINITY_GRANT_LINE_RE.test(folded);
 }
 
 export interface AffinityCatalogIndex {

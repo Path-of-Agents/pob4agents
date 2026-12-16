@@ -11,6 +11,11 @@ import {
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import { sanitizeDiagnosticText } from "./common/text_security.js";
 import { parseJsonSafely } from "./guards.js";
+import { fetchHtmlWithProxy, sanitizeUrlForDiagnostic } from "./poe2db/http_client.js";
+
+const LIVE_FETCH_MAX_BYTES = 16 * 1024 * 1024;
+const LIVE_FETCH_CONNECT_TIMEOUT_MS = 15_000;
+const LIVE_FETCH_BODY_TIMEOUT_MS = 30_000;
 
 const LIVE_URLS = {
   intlStats: "https://www.pathofexile.com/api/trade2/data/stats",
@@ -29,6 +34,7 @@ export interface SyncAffinityCliArgs {
   readonly write: boolean;
   readonly json: boolean;
   readonly patch: string;
+  readonly proxyUrl: string | undefined;
   readonly assetsDataDir: string;
   readonly trade2MetaDir: string;
 }
@@ -55,6 +61,7 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
   let write = false;
   let json = false;
   let patch = "1.0.0";
+  let proxyUrl: string | undefined;
   let assetsDataDir = resolveDefaultSsotDataDir();
   let trade2MetaDir = defaultTrade2MetaDir();
 
@@ -75,6 +82,10 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
       const next = argv[++i];
       if (next === undefined || next.startsWith("-")) throw new Error("--patch requires a version");
       patch = next.trim();
+    } else if (arg === "--proxy") {
+      const next = argv[++i];
+      if (next === undefined || next.startsWith("-")) throw new Error("--proxy requires a URL");
+      proxyUrl = next.trim();
     } else if (arg === "--assets-dir") {
       const next = argv[++i];
       if (next === undefined || next.startsWith("-"))
@@ -88,17 +99,21 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
       throw new Error(`Unknown argument: ${sanitizeDiagnosticText(arg, 64)}`);
     }
   }
-  return { help, check, live, fromDir, write, json, patch, assetsDataDir, trade2MetaDir };
+  return { help, check, live, fromDir, write, json, patch, proxyUrl, assetsDataDir, trade2MetaDir };
 }
 
-async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": "pob4agents-data-pipeline/1.0" },
+async function fetchText(url: string, proxyUrl?: string | undefined): Promise<string> {
+  const res = await fetchHtmlWithProxy(url, {
+    proxyUrl,
+    connectTimeoutMs: LIVE_FETCH_CONNECT_TIMEOUT_MS,
+    bodyTimeoutMs: LIVE_FETCH_BODY_TIMEOUT_MS,
+    maxBytes: LIVE_FETCH_MAX_BYTES,
+    userAgent: "pob4agents-data-pipeline/1.0",
   });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} fetching ${url}`);
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`HTTP ${res.status} fetching ${sanitizeUrlForDiagnostic(url)}`);
   }
-  return res.text();
+  return res.html;
 }
 
 export async function runSyncAffinityCli(argv: readonly string[]): Promise<number> {
@@ -156,12 +171,12 @@ export async function runSyncAffinityCli(argv: readonly string[]): Promise<numbe
       poe2dbTwHtml = fs.readFileSync(path.join(srcDir, "poe2db_tw_psd.html"), "utf8");
     } else {
       const [intlRaw, cnRaw, twRaw, usHtml, cnHtml, twHtml] = await Promise.all([
-        fetchText(LIVE_URLS.intlStats),
-        fetchText(LIVE_URLS.cnStats),
-        fetchText(LIVE_URLS.twStats),
-        fetchText(LIVE_URLS.poe2dbUs),
-        fetchText(LIVE_URLS.poe2dbCn),
-        fetchText(LIVE_URLS.poe2dbTw),
+        fetchText(LIVE_URLS.intlStats, args.proxyUrl),
+        fetchText(LIVE_URLS.cnStats, args.proxyUrl),
+        fetchText(LIVE_URLS.twStats, args.proxyUrl),
+        fetchText(LIVE_URLS.poe2dbUs, args.proxyUrl),
+        fetchText(LIVE_URLS.poe2dbCn, args.proxyUrl),
+        fetchText(LIVE_URLS.poe2dbTw, args.proxyUrl),
       ]);
       intlStatsDoc = parseJsonSafely(intlRaw, LIVE_URLS.intlStats);
       cnStatsDoc = parseJsonSafely(cnRaw, LIVE_URLS.cnStats);

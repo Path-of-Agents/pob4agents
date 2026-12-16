@@ -204,9 +204,10 @@ async function computeLiveBuildAffinityAudit(
       readonly rarity: string;
       readonly type: string;
       readonly rawText: string;
+      readonly shown?: boolean | undefined;
     }> = [];
     for (const sl of slots) {
-      if (!isRecord(sl) || sl.inactive === true) continue;
+      if (!isRecord(sl) || sl.inactive === true || sl.shown === false) continue;
       const slotName = readStringOr(sl, "name").trim();
       const selId = Math.trunc(
         readNumberOr(sl, "selItemId", 0) ||
@@ -217,6 +218,7 @@ async function computeLiveBuildAffinityAudit(
       const meta = byId.get(selId);
       if (meta === undefined) continue;
       const nameZh = readStringOr(meta, "nameZh").trim() || undefined;
+      const shown = typeof sl.shown === "boolean" ? sl.shown : undefined;
       equippedItems.push({
         slotName,
         itemName: readStringOr(meta, "name") || readStringOr(meta, "baseName") || `Item #${selId}`,
@@ -225,6 +227,7 @@ async function computeLiveBuildAffinityAudit(
         rarity: readStringOr(meta, "rarity"),
         type: readStringOr(meta, "type"),
         rawText: readStringOr(meta, "raw"),
+        ...(shown !== undefined ? { shown } : {}),
       });
     }
     let skillGroups: readonly Readonly<Record<string, unknown>>[] | undefined;

@@ -8,10 +8,8 @@ import { type CraftDataStore, stripNumbersToPattern } from "@pob4agents/craft";
 import type { AffinityMatchedSlot, AffinityTag } from "@pob4agents/schema";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 
-/** Official PoE2 Equipped Inventory slots eligible for Affinity counting (excludes Flasks/Charms/Jewels/Swap). */
-export const AFFINITY_ELIGIBLE_SLOTS: ReadonlySet<string> = new Set([
-  "Weapon 1",
-  "Weapon 2",
+/** Non-weapon equipped inventory slots always eligible when active & shown. */
+const AFFINITY_ARMOUR_JEWELLERY_SLOTS: ReadonlySet<string> = new Set([
   "Helmet",
   "Body Armour",
   "Gloves",
@@ -23,11 +21,27 @@ export const AFFINITY_ELIGIBLE_SLOTS: ReadonlySet<string> = new Set([
   "Belt",
 ]);
 
+const AFFINITY_PRIMARY_WEAPON_SLOTS: ReadonlySet<string> = new Set(["Weapon 1", "Weapon 2"]);
+const AFFINITY_SWAP_WEAPON_SLOTS: ReadonlySet<string> = new Set([
+  "Weapon 1 Swap",
+  "Weapon 2 Swap",
+  "Weapon 1 Swap 2",
+  "Weapon 2 Swap 2",
+]);
+
+/** Official PoE2 Equipped Inventory slots eligible for Affinity counting (excludes Flasks/Charms/Jewels). */
+export const AFFINITY_ELIGIBLE_SLOTS: ReadonlySet<string> = new Set([
+  ...AFFINITY_PRIMARY_WEAPON_SLOTS,
+  ...AFFINITY_ARMOUR_JEWELLERY_SLOTS,
+]);
+
 const POB_TAGS_BRACE_RE = /\{tags:([^}]+)\}/i;
-const POB_LEADING_BRACES_RE = /^(?:\{[^}]*\}\s*)+/;
 const RUNE_MARKER_RE = /\{rune\}|\(rune\)|\(符文\)/i;
-const HEADER_LINE_RE =
-  /^(?:Rarity|Item Class|Item Level|Quality|Sockets|Armour|Evasion|Energy Shield|Ward|Block|Physical Damage|Elemental Damage|Chaos Damage|Critical Hit Chance|Attacks per Second|Weapon Range|Reload Time|Spirit|Requirements|LevelReq|Level|Str|Dex|Int|Implicits|Unique ID|Variant|Selected Variant|Radius|Limited to|Catalyst|Corrupted|Sanctified|Mirrored|Unidentified|Requires|Note|--------)/i;
+const KEYED_HEADER_LINE_RE =
+  /^(?:Rarity|Item Class|Item Level|Quality(?:\s*\([^)]{1,40}\))?|Sockets|Armour|Evasion|Energy Shield|Ward|Block|Physical Damage|Elemental Damage|Chaos Damage|Critical Hit Chance|Attacks per Second|Weapon Range|Reload Time|Spirit|LevelReq|Level|Str|Dex|Int|Implicits|Unique ID|Variant|Selected Variant|Radius|Limited to|Catalyst|Requires|Note)\s*[:：]/i;
+const STANDALONE_REQUIREMENTS_RE = /^Requirements\s*[:：]?$/i;
+const FLAG_HEADER_LINE_RE =
+  /^(?:Corrupted|Sanctified|Mirrored|Unidentified|-{4,}|已腐化|已污染|已汙染|已神圣化|已聖化|已复制|已複製|未鉴定|未鑑定)$/i;
 
 const RAW_TAG_TO_AFFINITY: ReadonlyMap<string, readonly AffinityTag[]> = new Map([
   ["fire", ["Fire"]],
@@ -88,7 +102,7 @@ const PATTERN_TAG_RULES: ReadonlyArray<readonly [RegExp, readonly AffinityTag[]]
   [/\b(?:physical damage|physical skills|impale|bleed(?:ing)?)\b/i, ["Physical"]],
   [/\b(?:minions?|companions?)\b/i, ["Minion"]],
   [
-    /\b(?:maximum life|life regeneration|regenerate .* life|life leech|recouped as life|life on kill|life on hit)\b/i,
+    /\b(?:maximum life|life regeneration|life leech|recouped as life|life on kill|life on hit)\b/i,
     ["Life"],
   ],
   [
@@ -166,6 +180,52 @@ function getGlobalModsviewPatternTagMap(
   return map;
 }
 
+function stripLeadingBraceTags(raw: string): string {
+  let i = 0;
+  const len = raw.length;
+  while (i < len) {
+    while (i < len && raw.charCodeAt(i) <= 32) {
+      i += 1;
+    }
+    if (i >= len || raw.charCodeAt(i) !== 123) {
+      break;
+    }
+    const closeIdx = raw.indexOf("}", i + 1);
+    if (closeIdx === -1) {
+      break;
+    }
+    i = closeIdx + 1;
+  }
+  return raw.slice(i).trim();
+}
+
+/** Linear O(n) check for `"Regenerate <amount> Life ..."` without regex backtracking. */
+function matchesRegenerateLifePhrase(cleanLine: string): boolean {
+  const low = cleanLine.toLowerCase();
+  let searchFrom = 0;
+  while (searchFrom < low.length) {
+    const regenIdx = low.indexOf("regenerate ", searchFrom);
+    if (regenIdx === -1) {
+      return false;
+    }
+    const windowEnd = Math.min(low.length, regenIdx + 48);
+    const windowSlice = low.slice(regenIdx, windowEnd);
+    const lifePos = windowSlice.indexOf(" life");
+    if (lifePos !== -1) {
+      const afterLife = regenIdx + lifePos + 5;
+      const nextCh = afterLife < low.length ? low.charCodeAt(afterLife) : 0;
+      const isWordEnd =
+        afterLife >= low.length ||
+        !((nextCh >= 97 && nextCh <= 122) || (nextCh >= 48 && nextCh <= 57) || nextCh === 95);
+      if (isWordEnd) {
+        return true;
+      }
+    }
+    searchFrom = regenIdx + 11;
+  }
+  return false;
+}
+
 function classifyLineTags(
   rawLine: string,
   patternMap: Map<string, ReadonlySet<AffinityTag>> | null,
@@ -175,7 +235,7 @@ function classifyLineTags(
   readonly cleanLine: string;
 } {
   const trimmed = stripRichLinks(rawLine).trim();
-  const cleanLine = trimmed.replace(POB_LEADING_BRACES_RE, "").trim();
+  const cleanLine = stripLeadingBraceTags(trimmed);
   if (cleanLine.length === 0 || RUNE_MARKER_RE.test(trimmed)) {
     return { tags: [], source: "item_mod_tag", cleanLine };
   }
@@ -205,7 +265,18 @@ function classifyLineTags(
       }
     }
   }
+  if (matchesRegenerateLifePhrase(cleanLine)) {
+    matched.add("Life");
+  }
   return { tags: [...matched], source: "pattern_classifier", cleanLine };
+}
+
+function isMetadataHeaderLine(line: string): boolean {
+  return (
+    KEYED_HEADER_LINE_RE.test(line) ||
+    STANDALONE_REQUIREMENTS_RE.test(line) ||
+    FLAG_HEADER_LINE_RE.test(line)
+  );
 }
 
 /** Extract non-header modifier lines from PoB2 or clipboard item text. */
@@ -222,8 +293,8 @@ export function extractItemModifierLines(rawText: string): string[] {
       passedHeader = true;
       continue;
     }
-    if (HEADER_LINE_RE.test(line)) {
-      if (/^Implicits\s*:/i.test(line)) {
+    if (isMetadataHeaderLine(line)) {
+      if (/^Implicits\s*[:：]/i.test(line)) {
         passedHeader = true;
       }
       continue;
@@ -240,6 +311,43 @@ export function extractItemModifierLines(rawText: string): string[] {
     out.push(line);
   }
   return out;
+}
+
+/**
+ * Select active, visible equipped items eligible for Affinity Tag counting.
+ * Respects PoB2 `inactive`/`shown` flags so active WS2/WS3 swap weapons count when shown,
+ * while inactive/hidden weapons, Flasks, Charms, Jewels, and Incursion limbs are excluded.
+ */
+export function selectActiveAffinityEquippedItems(
+  equippedItems: readonly EquippedItemDetail[],
+): EquippedItemDetail[] {
+  const anyWeaponHasShownFlag = equippedItems.some((item) => {
+    const slot = item.slotName.trim();
+    return (
+      (AFFINITY_PRIMARY_WEAPON_SLOTS.has(slot) || AFFINITY_SWAP_WEAPON_SLOTS.has(slot)) &&
+      item.shown !== undefined
+    );
+  });
+
+  const selected: EquippedItemDetail[] = [];
+  for (const item of equippedItems) {
+    if (item.inactive === true || item.shown === false) {
+      continue;
+    }
+    const slot = item.slotName.trim();
+    if (AFFINITY_ARMOUR_JEWELLERY_SLOTS.has(slot)) {
+      selected.push(item);
+      continue;
+    }
+    if (AFFINITY_PRIMARY_WEAPON_SLOTS.has(slot)) {
+      selected.push(item);
+      continue;
+    }
+    if (AFFINITY_SWAP_WEAPON_SLOTS.has(slot) && anyWeaponHasShownFlag && item.shown === true) {
+      selected.push(item);
+    }
+  }
+  return selected;
 }
 
 /**

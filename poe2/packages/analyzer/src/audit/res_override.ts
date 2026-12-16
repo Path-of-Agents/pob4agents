@@ -59,6 +59,8 @@ export async function collectEquippedItemRecords(
       }
       const nameZh =
         readStringOr(meta, "nameZh").trim() || readStringOr(meta, "itemNameZh").trim() || undefined;
+      const inactive = sl.inactive === true ? true : undefined;
+      const shown = typeof sl.shown === "boolean" ? sl.shown : undefined;
       equipped.push({
         slotName,
         itemName:
@@ -71,6 +73,8 @@ export async function collectEquippedItemRecords(
         rarity: readStringOr(meta, "rarity"),
         type: readStringOr(meta, "type"),
         rawText,
+        ...(inactive !== undefined ? { inactive } : {}),
+        ...(shown !== undefined ? { shown } : {}),
       });
     }
   }

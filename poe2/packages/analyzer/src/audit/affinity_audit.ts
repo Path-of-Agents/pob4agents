@@ -30,6 +30,7 @@ import {
   AFFINITY_ELIGIBLE_SLOTS,
   buildEquippedTagSlotIndex,
   extractItemModifierLines,
+  selectActiveAffinityEquippedItems,
 } from "./affinity_tags.js";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 
@@ -84,6 +85,9 @@ function collectBuildConflictSignals(ctx: AffinityAuditBuildContext): BuildConfl
   let hasChaosInoculation = false;
 
   for (const item of ctx.equippedItems) {
+    if (item.inactive === true || item.shown === false) {
+      continue;
+    }
     const titleFolded = foldHan(`${item.itemName} ${item.nameZh ?? ""}`).toLowerCase();
     const rawLow = item.rawText.toLowerCase();
     if (
@@ -287,6 +291,9 @@ function evaluateAffinityConflicts(
  */
 export function auditBuildAffinities(ctx: AffinityAuditBuildContext): AffinityAuditResult | null {
   const paleJewels = ctx.equippedItems.filter((item) => {
+    if (item.inactive === true || item.shown === false) {
+      return false;
+    }
     if (isPaleSovereignItem(item.rawText, item.itemName, item.nameZh)) {
       return true;
     }
@@ -307,9 +314,7 @@ export function auditBuildAffinities(ctx: AffinityAuditBuildContext): AffinityAu
     return null;
   }
 
-  const eligibleItems = ctx.equippedItems.filter((item) =>
-    AFFINITY_ELIGIBLE_SLOTS.has(item.slotName.trim()),
-  );
+  const eligibleItems = selectActiveAffinityEquippedItems(ctx.equippedItems);
   let craftStore = ctx.craftStore;
   if (craftStore === undefined) {
     try {

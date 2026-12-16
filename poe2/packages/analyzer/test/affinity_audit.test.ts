@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { looksLikeAffinityGrantLine, normalizeAffinityLookupText, ok } from "@pob4agents/core";
 import { loadAffinityCatalogFromDir } from "@pob4agents/importers";
+import { buildAffinityAuditFindings } from "../src/audit/affinity_audit.js";
 import {
   auditBuildAffinities,
-  buildAffinityAuditFindings,
+  createTransportWorkerAdapter,
   loadCraftEngineFromDir,
+  runDeepAudit,
 } from "../src/index.js";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -17,7 +20,13 @@ const ASSETS_DATA_DIR = path.join(POE2_ROOT, "assets", "data");
 const affinityCatalog = loadAffinityCatalogFromDir(ASSETS_DATA_DIR);
 const craftStore = loadCraftEngineFromDir(ASSETS_DATA_DIR).store;
 
-function makeItem(slotName: string, itemName: string, lines: readonly string[], rarity = "RARE") {
+function makeItem(
+  slotName: string,
+  itemName: string,
+  lines: readonly string[],
+  rarity = "RARE",
+  extra?: { readonly inactive?: boolean | undefined; readonly shown?: boolean | undefined },
+) {
   return {
     slotName,
     itemName,
@@ -25,10 +34,16 @@ function makeItem(slotName: string, itemName: string, lines: readonly string[], 
     rarity,
     type: slotName,
     rawText: [`Rarity: ${rarity}`, itemName, "Implicits: 0", ...lines].join("\n"),
+    ...(extra?.inactive !== undefined ? { inactive: extra.inactive } : {}),
+    ...(extra?.shown !== undefined ? { shown: extra.shown } : {}),
   };
 }
 
-function makePaleSovereign(lines: readonly string[], slotName = "Jewel 40415") {
+function makePaleSovereign(
+  lines: readonly string[],
+  slotName = "Jewel 40415",
+  extra?: { readonly inactive?: boolean | undefined; readonly shown?: boolean | undefined },
+) {
   return {
     slotName,
     itemName: "Pale Sovereign's Demand",
@@ -42,6 +57,8 @@ function makePaleSovereign(lines: readonly string[], slotName = "Jewel 40415") {
       "Implicits: 0",
       ...lines,
     ].join("\n"),
+    ...(extra?.inactive !== undefined ? { inactive: extra.inactive } : {}),
+    ...(extra?.shown !== undefined ? { shown: extra.shown } : {}),
   };
 }
 
@@ -66,16 +83,13 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
         "Grants Moderate Molten Affinity",
         "Grants Greater Molten Affinity",
       ]),
-      // Single Ring with 3 Fire mods -> must count as +1 only
       makeItem("Ring 1", "Inferno Ring", [
         "{tags:fire,resistance}+35% to Fire Resistance",
         "{tags:fire,damage}Adds 10 to 20 Fire Damage to Attacks",
         "{tags:fire,damage}25% increased Fire Damage",
       ]),
-      // Helmet matched via ModsView / pattern without explicit {tags:...}
       makeItem("Helmet", "Flame Crown", ["+32% to Fire Resistance"]),
       makeItem("Gloves", "Ember Grips", ["{tags:fire}+22% to Fire Resistance"]),
-      // Excluded slots that must NOT contribute to Fire count:
       makeItem("Weapon 1 Swap", "Swapped Torch", ["{tags:fire}40% increased Fire Damage"]),
       makeItem("Flask 1", "Ruby Flask", ["{tags:fire}+50% to Fire Resistance"]),
       makeItem("Charm 1", "Dousing Charm", ["{tags:fire}+25% to Fire Resistance"]),
@@ -111,6 +125,90 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
       greater.matchedSlots.map((s) => s.slotName),
       ["Ring 1", "Helmet", "Gloves"],
     );
+  });
+
+  it("preserves explicit mods starting with Armour/Energy Shield/Physical Damage while skipping keyed headers", () => {
+    const equippedItems = [
+      makePaleSovereign([
+        "Grants Lesser Aegis Affinity",
+        "Grants Lesser Impact Affinity",
+        "Grants Lesser Resilience Affinity",
+        "Grants Lesser Vitae Affinity",
+      ]),
+      makeItem("Helmet", "Unique Crown", [
+        "Armour: 420",
+        "Energy Shield: 180",
+        "Energy Shield Recharge starts 30% faster",
+      ]),
+      makeItem("Body Armour", "Unique Plate", [
+        "Physical Damage from Hits taken as Fire Damage",
+        "Armour applies to Fire Damage",
+        "Regenerate 1.5% of maximum Life per second",
+      ]),
+      // Only metadata headers (no matching explicit mods) -> must NOT count
+      makeItem("Boots", "Plain Greaves", ["Armour: 300", "Evasion: 200", "Energy Shield: 100"]),
+    ];
+
+    const res = auditBuildAffinities({ equippedItems, affinityCatalog, craftStore });
+    assert.ok(res !== null);
+    const byKey = new Map(res.affinities.map((a) => [a.key, a]));
+    assert.deepEqual(
+      byKey.get("lesser_aegis")?.matchedSlots.map((s) => s.slotName),
+      ["Helmet"],
+    );
+    assert.deepEqual(
+      byKey.get("lesser_impact")?.matchedSlots.map((s) => s.slotName),
+      ["Body Armour"],
+    );
+    assert.deepEqual(
+      byKey.get("lesser_resilience")?.matchedSlots.map((s) => s.slotName),
+      ["Body Armour"],
+    );
+    assert.deepEqual(
+      byKey.get("lesser_vitae")?.matchedSlots.map((s) => s.slotName),
+      ["Body Armour"],
+    );
+  });
+
+  it("counts active WS2 swap weapons when shown and ignores inactive Pale Sovereign jewels", () => {
+    const inactiveOnly = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Lesser Molten Affinity"], "Jewel 40415", { inactive: true }),
+        makeItem("Helmet", "Flame Crown", ["{tags:fire}+30% to Fire Resistance"]),
+      ],
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(inactiveOnly, null);
+
+    const ws2Active = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Lesser Molten Affinity"], "Jewel 40415", { shown: true }),
+        makeItem("Weapon 1", "Hidden WS1 Wand", ["{tags:fire}30% increased Fire Damage"], "RARE", {
+          shown: false,
+        }),
+        makeItem(
+          "Weapon 1 Swap",
+          "Active WS2 Staff",
+          ["{tags:fire}45% increased Fire Damage"],
+          "RARE",
+          {
+            shown: true,
+          },
+        ),
+        makeItem("Helmet", "Flame Crown", ["{tags:fire}+30% to Fire Resistance"], "RARE", {
+          shown: true,
+        }),
+      ],
+      affinityCatalog,
+      craftStore,
+    });
+    assert.ok(ws2Active !== null);
+    assert.deepEqual(
+      ws2Active.affinities[0]?.matchedSlots.map((s) => s.slotName),
+      ["Weapon 1 Swap", "Helmet"],
+    );
+    assert.equal(ws2Active.affinities[0]?.matchedSlotCount, 2);
   });
 
   it("flags Greater Molten Affinity + Rakiata's Flow at >=5 Fire items and avoids false positives at <5", () => {
@@ -168,6 +266,100 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
     );
   });
 
+  it("enforces exact threshold boundaries for low_life_trigger_at_5/6 and chaos_res_scaling_at_2 under CI", () => {
+    const ciProbe = { esChaosCi: { isCI: true } };
+    const makeSlots = (tag: string, count: number) => {
+      const names = ["Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Ring 1", "Ring 2"];
+      return names
+        .slice(0, count)
+        .map((slot, i) => makeItem(slot, `Item_${i}`, [`{tags:${tag}}+10% test mod`]));
+    };
+
+    const vitaeAt4 = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Moderate Vitae Affinity"]),
+        ...makeSlots("life", 4),
+      ],
+      probe: ciProbe,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      vitaeAt4?.conflicts.some((c) => c.code === "affinity_ci_low_life_unreachable"),
+      false,
+    );
+
+    const vitaeAt5 = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Moderate Vitae Affinity"]),
+        ...makeSlots("life", 5),
+      ],
+      probe: ciProbe,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      vitaeAt5?.conflicts.some((c) => c.code === "affinity_ci_low_life_unreachable"),
+      true,
+    );
+
+    const wastingAt5 = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Greater Wasting Affinity"]),
+        ...makeSlots("ailment", 5),
+      ],
+      probe: ciProbe,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      wastingAt5?.conflicts.some((c) => c.code === "affinity_ci_low_life_unreachable"),
+      false,
+    );
+
+    const wastingAt6 = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Greater Wasting Affinity"]),
+        ...makeSlots("ailment", 6),
+      ],
+      probe: ciProbe,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      wastingAt6?.conflicts.some((c) => c.code === "affinity_ci_low_life_unreachable"),
+      true,
+    );
+
+    const entropyAt1 = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Greater Entropy Affinity"]),
+        ...makeSlots("chaos", 1),
+      ],
+      probe: ciProbe,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      entropyAt1?.conflicts.some((c) => c.code === "affinity_ci_chaos_res_dead"),
+      false,
+    );
+
+    const entropyAt2 = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Greater Entropy Affinity"]),
+        ...makeSlots("chaos", 2),
+      ],
+      probe: ciProbe,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      entropyAt2?.conflicts.some((c) => c.code === "affinity_ci_chaos_res_dead"),
+      true,
+    );
+  });
+
   it("flags Original Sin, Primal Hunger, and Chaos Inoculation conflicts without false positives", () => {
     const equippedItems = [
       makePaleSovereign([
@@ -216,10 +408,114 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
     assert.equal(codes.has("affinity_original_sin_ignore_ele_res"), true);
     assert.equal(codes.has("affinity_primal_hunger_no_rage_effect"), true);
     assert.equal(codes.has("affinity_ci_spell_life_cost"), true);
-    // Lesser Entropy (3/3 Phys taken as Chaos) is a CI synergy and must NOT trigger a dead-stat conflict
     assert.equal(
       res.conflicts.some((c) => c.affinityStatId === "explicit.stat_1867001943|4"),
       false,
     );
+  });
+
+  it("integrates affinityAudit into runDeepAudit when Pale Sovereign is equipped and omits it otherwise", async () => {
+    const makeMockWorker = (withPale: boolean) =>
+      createTransportWorkerAdapter({
+        async start() {
+          return ok(undefined);
+        },
+        async health() {
+          return ok({ ready: true, backend: "mock" });
+        },
+        async close() {},
+        async request(req) {
+          const dispatch = (): Record<string, unknown> => {
+            switch (req.method) {
+              case "deep_audit_probe":
+                return {
+                  resists: { Fire: 75, Cold: 75, Lightning: 75, Chaos: 0 },
+                  esChaosCi: { isCI: false },
+                  pob2Version: "0.26.0",
+                  treeVersion: "1_0",
+                };
+              case "eval_honest_dehydration":
+                return { dpsInflationRatio: 1, ehpInflationRatio: 1 };
+              case "get_engine_diagnostics":
+                return { ok: true };
+              case "list_items":
+                return withPale
+                  ? {
+                      slots: [
+                        { name: "Jewel 40415", selItemId: 1, shown: true },
+                        { name: "Helmet", selItemId: 2, shown: true },
+                      ],
+                      items: [
+                        {
+                          id: 1,
+                          name: "Pale Sovereign's Demand",
+                          baseName: "Diamond",
+                          rarity: "UNIQUE",
+                          type: "Jewel",
+                          raw: "Rarity: UNIQUE\nPale Sovereign's Demand\nDiamond\nImplicits: 0\nGrants Lesser Molten Affinity",
+                        },
+                        {
+                          id: 2,
+                          name: "Flame Crown",
+                          baseName: "Greathelm",
+                          rarity: "RARE",
+                          type: "Helmet",
+                          raw: "Rarity: RARE\nFlame Crown\nImplicits: 0\n{tags:fire,resistance}+30% to Fire Resistance",
+                        },
+                      ],
+                    }
+                  : { slots: [], items: [] };
+              case "list_skills":
+                return { groups: [], mainSocketGroup: 1 };
+              case "list_config":
+                return { sections: [] };
+              case "get_stats":
+                return { stats: { CombinedDPS: 10000, TotalEHP: 20000 } };
+              case "get_tree_state":
+                return { allocatedNodes: [] };
+              case "red_text_probe":
+                return { ok: true, unsupportedLines: [] };
+              case "get_notes":
+                return { text: "" };
+              case "get_build_info":
+                return { level: 90 };
+              default:
+                return {};
+            }
+          };
+          return ok({ id: req.id, result: dispatch(), durationMs: 1 });
+        },
+      });
+
+    const withoutPale = await runDeepAudit(makeMockWorker(false), {
+      assetsDir: path.join(POE2_ROOT, "assets"),
+    });
+    assert.equal("affinityAudit" in withoutPale, false);
+
+    const withPale = await runDeepAudit(makeMockWorker(true), {
+      assetsDir: path.join(POE2_ROOT, "assets"),
+    });
+    assert.ok(withPale.affinityAudit !== undefined);
+    assert.equal(withPale.affinityAudit.hasPaleSovereign, true);
+    assert.equal(withPale.affinityAudit.affinities[0]?.matchedSlotCount, 1);
+  });
+
+  it("handles pathological adversarial space and regenerate inputs in linear time", () => {
+    const startMs = Date.now();
+    assert.equal(normalizeAffinityLookupText(`${" ".repeat(50_000)}(explicit)`), "");
+    assert.equal(looksLikeAffinityGrantLine(`Grants Lesser ${" ".repeat(30_000)}x`), false);
+
+    const noisyRes = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Lesser Vitae Affinity"]),
+        makeItem("Helmet", "Adversarial Helm", [`${"regenerate ".repeat(10_000)}mana`]),
+      ],
+      affinityCatalog,
+      craftStore,
+    });
+    assert.ok(noisyRes !== null);
+    assert.equal(noisyRes.affinities[0]?.matchedSlotCount, 0);
+    const elapsedMs = Date.now() - startMs;
+    assert.ok(elapsedMs < 1_000, `Expected linear runtime (<1000ms), got ${elapsedMs}ms`);
   });
 });

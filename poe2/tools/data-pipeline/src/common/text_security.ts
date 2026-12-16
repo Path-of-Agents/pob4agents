@@ -88,3 +88,56 @@ export function sanitizeDiagnosticText(raw: string, maxChars = 160): string {
   const flat = raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
   return flat.length <= maxChars ? flat : `${flat.slice(0, maxChars - 3)}...`;
 }
+
+const NAMED_HTML_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
+
+/**
+ * Safely decodes HTML entities including decimal (`&#39;`) and hex (`&#x27;`) codepoints.
+ * Out-of-range or surrogate numeric entities (e.g. `&#99999999;`) are left untouched instead
+ * of throwing a `RangeError` in `String.fromCodePoint`.
+ */
+export function decodeHtmlEntities(raw: string): string {
+  if (!raw.includes("&")) {
+    return raw;
+  }
+  return raw.replace(
+    /&(?:#([0-9]{1,8})|#[xX]([0-9a-fA-F]{1,8})|([A-Za-z]{2,8}));/g,
+    (full, dec, hex, named) => {
+      if (typeof dec === "string") {
+        const code = Number.parseInt(dec, 10);
+        if (
+          Number.isInteger(code) &&
+          code >= 0 &&
+          code <= 0x10ffff &&
+          (code < 0xd800 || code > 0xdfff)
+        ) {
+          return String.fromCodePoint(code);
+        }
+        return full;
+      }
+      if (typeof hex === "string") {
+        const code = Number.parseInt(hex, 16);
+        if (
+          Number.isInteger(code) &&
+          code >= 0 &&
+          code <= 0x10ffff &&
+          (code < 0xd800 || code > 0xdfff)
+        ) {
+          return String.fromCodePoint(code);
+        }
+        return full;
+      }
+      if (typeof named === "string") {
+        return NAMED_HTML_ENTITIES.get(named.toLowerCase()) ?? full;
+      }
+      return full;
+    },
+  );
+}

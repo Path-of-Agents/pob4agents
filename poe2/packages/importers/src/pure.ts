@@ -6,16 +6,6 @@
  */
 
 export {
-  type AffinityCatalogIndex,
-  createAffinityCatalogIndex,
-  isPaleSovereignItem,
-  isPaleSovereignName,
-  looksLikeAffinityGrantLine,
-  normalizeAffinityLookupText,
-  parseAffinityCatalog,
-  toItemAffinityModInfo,
-} from "@pob4agents/core";
-export {
   classifyImportInput,
   type DecodedBuildPayload,
   decodeBuildPayloadPure,

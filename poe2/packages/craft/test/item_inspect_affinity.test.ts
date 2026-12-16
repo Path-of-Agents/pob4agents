@@ -115,4 +115,33 @@ describe("item inspect Pale Sovereign's Demand Affinity recognition", () => {
       true,
     );
   });
+
+  it("recognizes pure Traditional Chinese Pale Sovereign's Demand clipboard text", () => {
+    const { engine, affinityCatalog } = loadTestEngineAndAffinities();
+    const rawTw = [
+      "稀 有 度: 傳奇",
+      "蒼白王諭",
+      "鑽石",
+      "--------",
+      "物品等級: 82",
+      "--------",
+      "賦予Lesser Molten Affinity",
+      "賦予Moderate Reaper Affinity",
+      "賦予Greater Aegis Affinity",
+    ].join("\n");
+
+    const rep = inspectItemText(rawTw, engine, { affinityCatalog });
+    assert.equal(rep.rarity, "UNIQUE");
+    assert.equal(rep.baseType, "Diamond");
+    assert.equal(rep.affinities.length, 3);
+    assert.deepEqual(
+      rep.affinities.map((a) => a.statId),
+      ["explicit.stat_1867001943|1", "explicit.stat_3850797892|33", "explicit.stat_2541588780|11"],
+    );
+    const allMods = [...rep.prefixes, ...rep.suffixes];
+    assert.equal(
+      allMods.every((m) => m.resolved && m.sourcePool === "affinity"),
+      true,
+    );
+  });
 });

@@ -11,13 +11,13 @@ import {
   parseAffinityCatalog,
 } from "@pob4agents/core";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
-import type { AffinityCatalogEntry } from "@pob4agents/schema";
 
-export const AFFINITY_CATALOG_FILENAME = "affinity_catalog.json.gz";
+const AFFINITY_CATALOG_FILENAME = "affinity_catalog.json.gz";
+const MAX_AFFINITY_CATALOG_BYTES = 2 * 1024 * 1024;
 
 const catalogIndexCache = new Map<string, AffinityCatalogIndex>();
 
-export interface LoadAffinityCatalogOptions {
+interface LoadAffinityCatalogOptions {
   readonly assetsDir?: string | undefined;
   readonly startDir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
@@ -42,7 +42,9 @@ export function loadAffinityCatalogFromDir(dataDir: string): AffinityCatalogInde
   let parsedJson: unknown;
   try {
     const gz = fs.readFileSync(catalogPath);
-    const inflated = zlib.gunzipSync(gz).toString("utf8");
+    const inflated = zlib
+      .gunzipSync(gz, { maxOutputLength: MAX_AFFINITY_CATALOG_BYTES })
+      .toString("utf8");
     parsedJson = JSON.parse(inflated);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -69,22 +71,6 @@ export function loadAffinityCatalog(
     env: options.env,
   });
   return loadAffinityCatalogFromDir(assets.dataDir);
-}
-
-/** Lookup an Affinity entry by EN/CN/TW grant line or affinity name from the cached SSOT catalog. */
-export function lookupAffinityByText(
-  rawText: string,
-  options: LoadAffinityCatalogOptions = {},
-): AffinityCatalogEntry | null {
-  return loadAffinityCatalog(options).lookupByText(rawText);
-}
-
-/** Lookup an Affinity entry by official `stat|option` compound ID from the cached SSOT catalog. */
-export function lookupAffinityByStatId(
-  statId: string,
-  options: LoadAffinityCatalogOptions = {},
-): AffinityCatalogEntry | null {
-  return loadAffinityCatalog(options).lookupByStatId(statId);
 }
 
 /** Clear the in-process affinity catalog cache (intended for isolated test fixtures). */
