@@ -248,12 +248,22 @@ function Get-InstalledPob2Version([string]$ExePath) {
     return Extract-Pob2Version (Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("--version") -TimeoutMs 5000)
 }
 
+function Write-HostUtf8([string]$Text, [switch]$LeadingBlankLine) {
+    $prevEnc = $null
+    try { $prevEnc = [Console]::OutputEncoding } catch {}
+    try {
+        try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+        if ($LeadingBlankLine) { Write-Host "" }
+        Write-Host $Text
+    } finally { if ($null -ne $prevEnc) { try { [Console]::OutputEncoding = $prevEnc } catch {} } }
+}
+
 function Sync-PostInstallSkills([string]$ExePath) {
     $out = Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs @("setup", "--refresh-existing") -TimeoutMs 15000
     if ($null -eq $out) { Write-Warning "Could not refresh existing pob2 skills automatically (non-fatal)."; return }
     $trim = $out.Trim()
     if (-not $trim -or $trim.Contains("No existing pob2 skill deployments found.")) { return }
-    Write-Host $trim
+    Write-HostUtf8 $trim
 }
 
 function Show-PostInstallChangelog([string]$ExePath, [string]$PrevVer, [string]$NewVer) {
@@ -267,12 +277,7 @@ function Show-PostInstallChangelog([string]$ExePath, [string]$PrevVer, [string]$
     $cliArgs += @("--mark-seen")
     $notes = Invoke-Pob2Utf8 -ExePath $ExePath -CliArgs $cliArgs -TimeoutMs 15000
     if ($notes -and $notes.Contains("--- BEGIN USER RELEASE NOTES ---")) {
-        $prevEnc = $null
-        try { $prevEnc = [Console]::OutputEncoding } catch {}
-        try {
-            try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
-            Write-Host ""; Write-Host ($notes.Trim())
-        } finally { if ($null -ne $prevEnc) { try { [Console]::OutputEncoding = $prevEnc } catch {} } }
+        Write-HostUtf8 ($notes.Trim()) -LeadingBlankLine
     }
 }
 

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, echoText, isTruthyEnv } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isTruthyEnv } from "@pob4agents/core";
 import {
   bootstrapEngine,
   checkAndApplyUpdates,
   detectLocalVersions,
-  invokeBinarySkillSync,
+  formatSkillSyncError,
   loadUpdateState,
   OK_STATES,
   resolveEngineRef,
@@ -97,15 +97,6 @@ async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
 const UPDATE_RPC_TIMEOUT_MS = 15 * 60_000;
 
 function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
-  const externalBinary = ctx.options.postUpdateSkillSyncBinary?.trim();
-  if (externalBinary !== undefined && externalBinary.length > 0) {
-    return invokeBinarySkillSync(externalBinary, {
-      homeDir: ctx.options.homeDir,
-      env: ctx.env,
-      platform: ctx.options.platform,
-      runner: ctx.options.skillSyncRunner,
-    });
-  }
   try {
     const res = refreshDeployedSkills({
       homeDir: ctx.options.homeDir,
@@ -124,8 +115,6 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
       errors: res.errors,
     };
   } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err);
-    const safeReason = echoText(raw.replace(/[\r\n\u2028\u2029]+/g, " ").trim());
     const homeDir = resolveSkillHomeDir({
       homeDir: ctx.options.homeDir,
       env: ctx.env,
@@ -142,7 +131,7 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
         {
           scope: "global",
           dir: homeDir,
-          reason: safeReason.length > 0 ? safeReason : "Post-update skill sync failed",
+          reason: formatSkillSyncError(err),
         },
       ],
     };

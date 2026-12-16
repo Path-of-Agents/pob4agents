@@ -84,28 +84,16 @@ export {
   verifySums,
 } from "./net/signature.js";
 export {
-  GLOBAL_SKILL_SYNC_REL_DIRS,
-  type ResolveSkillHomeOptions,
   resolveSkillHomeDir,
-  SKILL_MANAGED_MANIFEST_FILENAME,
   SKILL_SETUP_REL_DIRS,
   type SkillSyncErrorEntry,
-  type SkillSyncFileEntry,
-  type SkillSyncOptions,
   type SkillSyncRefreshedEntry,
   type SkillSyncResult,
   type SkillSyncSkippedEntry,
-  type SkillSyncSkipReason,
   type SkillSyncUpToDateEntry,
   syncDeployedSkills,
   writeManagedSkillManifest,
 } from "./skill_sync.js";
-export {
-  type BinarySkillSyncExecResult,
-  type BinarySkillSyncRunner,
-  type InvokeBinarySkillSyncOptions,
-  invokeBinarySkillSync,
-  SKILL_SYNC_SUBPROCESS_TIMEOUT_MS,
-} from "./skill_sync_subprocess.js";
+export { assertSafeSkillDeployTarget, formatSkillSyncError } from "./skill_sync_guards.js";
 export { verifyPobToolsManifest, verifyPobToolsSignature } from "./zh_pack/trust.js";
 export { extractZipSafely, fetchPobToolsLatestInfo } from "./zh_pack/zip.js";

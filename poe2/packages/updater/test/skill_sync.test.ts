@@ -6,15 +6,16 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
-  type BinarySkillSyncRunner,
-  GLOBAL_SKILL_SYNC_REL_DIRS,
-  invokeBinarySkillSync,
-  SKILL_MANAGED_MANIFEST_FILENAME,
-  SKILL_SYNC_SUBPROCESS_TIMEOUT_MS,
-  type SkillSyncFileEntry,
+  assertSafeSkillDeployTarget,
+  formatSkillSyncError,
   syncDeployedSkills,
   writeManagedSkillManifest,
 } from "@pob4agents/updater";
+import { GLOBAL_SKILL_SYNC_REL_DIRS } from "../src/skill_sync.js";
+import {
+  SKILL_MANAGED_MANIFEST_FILENAME,
+  type SkillSyncFileEntry,
+} from "../src/skill_sync_guards.js";
 
 const BUNDLE_V1: readonly SkillSyncFileEntry[] = [
   { relPath: "SKILL.md", content: "# PoE2 Skill v1\n" },
@@ -34,9 +35,21 @@ function createSymlinkDir(target: string, linkPath: string): void {
   fs.symlinkSync(target, linkPath, linkType);
 }
 
-function createSymlinkFile(target: string, linkPath: string): void {
+function tryCreateSymlinkFile(target: string, linkPath: string): boolean {
   fs.mkdirSync(path.dirname(linkPath), { recursive: true });
-  fs.symlinkSync(target, linkPath, "file");
+  try {
+    fs.symlinkSync(target, linkPath, "file");
+    return true;
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err && typeof err.code === "string"
+        ? err.code
+        : "";
+    if (code === "EPERM" || code === "EACCES") {
+      return false;
+    }
+    throw err;
+  }
 }
 
 describe("deployed skill auto-sync (@pob4agents/updater)", () => {
@@ -79,7 +92,6 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
         assert.equal(fs.existsSync(path.join(dir, SKILL_MANAGED_MANIFEST_FILENAME)), true);
       }
 
-      // Absent agent roots must NEVER be created.
       for (const absent of [
         path.join(homeDir, ".dsh"),
         path.join(homeDir, ".codex"),
@@ -88,10 +100,8 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
         assert.equal(fs.existsSync(absent), false, `must not create absent agent dir: ${absent}`);
       }
 
-      // Verify SSOT covers all 6 documented global locations.
       assert.equal(GLOBAL_SKILL_SYNC_REL_DIRS.length >= 6, true);
 
-      // Second pass is strictly idempotent with zero rewrites.
       const beforeMtime = fs.statSync(path.join(agentsDir, "SKILL.md")).mtimeMs;
       const second = syncDeployedSkills(BUNDLE_V2, { homeDir });
       assert.equal(second.ok, true);
@@ -106,7 +116,7 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
     }
   });
 
-  it("cleans up removed managed files while preserving custom user files", () => {
+  it("cleans up removed managed files while preserving custom user files and case-variant matches on win32/darwin", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-managed-"));
     const homeDir = path.join(tmp, "home");
     try {
@@ -121,7 +131,6 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
         targetDir,
         BUNDLE_V1.map((f) => f.relPath),
       );
-      // User custom files (unmanaged) must never be deleted.
       const customRef = path.join(targetDir, "references", "my-personal-notes.md");
       const customExtra = path.join(targetDir, "custom", "extra.txt");
       fs.mkdirSync(path.dirname(customExtra), { recursive: true });
@@ -135,6 +144,30 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
       assert.equal(fs.existsSync(path.join(targetDir, "references", "obsolete.md")), false);
       assert.equal(fs.readFileSync(customRef, "utf8"), "# user custom note\n");
       assert.equal(fs.readFileSync(customExtra, "utf8"), "keep me\n");
+
+      // Case-insensitive FS (win32/darwin): case-variant legacy manifest entries must NOT unlink fresh files.
+      for (const plat of ["win32", "darwin"] as const) {
+        const ciHome = path.join(tmp, `home-${plat}`);
+        const ciDir = path.join(ciHome, ".agents", "skills", "pob2");
+        fs.mkdirSync(path.join(ciDir, "references"), { recursive: true });
+        fs.writeFileSync(path.join(ciDir, "SKILL.md"), "# stale\n", "utf8");
+        fs.writeFileSync(path.join(ciDir, "references", "keep.md"), "# stale\n", "utf8");
+        fs.writeFileSync(path.join(ciDir, "references", "obsolete.md"), "# old\n", "utf8");
+        fs.writeFileSync(
+          path.join(ciDir, SKILL_MANAGED_MANIFEST_FILENAME),
+          JSON.stringify({
+            schemaVersion: 1,
+            files: ["skill.md", "references/KEEP.md", "references/obsolete.md"],
+          }),
+          "utf8",
+        );
+        const ciRes = syncDeployedSkills(BUNDLE_V2, { homeDir: ciHome, platform: plat });
+        assert.equal(ciRes.ok, true);
+        assert.deepEqual(ciRes.refreshed[0]?.removedFiles, ["references/obsolete.md"]);
+        assert.equal(fs.existsSync(path.join(ciDir, "SKILL.md")), true);
+        assert.equal(fs.existsSync(path.join(ciDir, "references", "keep.md")), true);
+        assert.equal(fs.existsSync(path.join(ciDir, "references", "obsolete.md")), false);
+      }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -144,7 +177,6 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-symlinks-"));
     const homeDir = path.join(tmp, "home");
     try {
-      // 1. Target symlink -> simulated source repo
       const sourceRepoSkill = path.join(tmp, "repo", "poe2", "skill");
       fs.mkdirSync(path.join(tmp, "repo", ".git"), { recursive: true });
       fs.mkdirSync(sourceRepoSkill, { recursive: true });
@@ -153,14 +185,12 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
       const claudeLink = path.join(homeDir, ".claude", "skills", "pob2");
       createSymlinkDir(sourceRepoSkill, claudeLink);
 
-      // 2. Ancestor symlink (.dsh/skills -> external dir)
       const externalSkillsRoot = path.join(tmp, "external-skills");
       fs.mkdirSync(path.join(externalSkillsRoot, "pob2"), { recursive: true });
       const ancestorCanary = "# ANCESTOR_SYMLINK_CANARY\n";
       fs.writeFileSync(path.join(externalSkillsRoot, "pob2", "SKILL.md"), ancestorCanary, "utf8");
       createSymlinkDir(externalSkillsRoot, path.join(homeDir, ".dsh", "skills"));
 
-      // 3. Direct git clone inside ~/.codex/skills/pob2 (.git present)
       const codexGitDir = path.join(homeDir, ".codex", "skills", "pob2");
       fs.mkdirSync(path.join(codexGitDir, ".git"), { recursive: true });
       const gitCanary = "# GIT_CLONE_CANARY\n";
@@ -180,7 +210,6 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
       );
       assert.equal(reasonsByDir.get(codexGitDir), "source_repo");
 
-      // All canary files remain byte-for-byte untouched.
       assert.equal(fs.readFileSync(path.join(sourceRepoSkill, "SKILL.md"), "utf8"), sourceCanary);
       assert.equal(
         fs.readFileSync(path.join(externalSkillsRoot, "pob2", "SKILL.md"), "utf8"),
@@ -192,22 +221,11 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
     }
   });
 
-  it("refuses to follow or overwrite single-file or subdirectory symlinks inside a skill directory", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-file-link-"));
+  it("refuses internal subdir symlinks, non-regular file collisions, and (when OS permits) single-file symlinks", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-collisions-"));
     const homeDir = path.join(tmp, "home");
     try {
-      const outsideSecret = path.join(tmp, "outside-secret.md");
-      const outsideCanary = "# OUTSIDE_SECRET_MUST_NOT_CHANGE\n";
-      fs.writeFileSync(outsideSecret, outsideCanary, "utf8");
-
-      // Case A: single file inside real ~/.agents/skills/pob2 is a symlink
-      const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
-      fs.mkdirSync(path.join(agentsDir, "references"), { recursive: true });
-      fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# outdated\n", "utf8");
-      const linkedFile = path.join(agentsDir, "references", "keep.md");
-      createSymlinkFile(outsideSecret, linkedFile);
-
-      // Case B: references subdir inside real ~/.gemini/antigravity/skills/pob2 is a symlink
+      // Case 1 (always runs on Win32/POSIX): references/ subdir is a directory symlink/Junction.
       const outsideRefsDir = path.join(tmp, "outside-refs");
       fs.mkdirSync(outsideRefsDir, { recursive: true });
       const outsideRefCanary = "# OUTSIDE_REFS_CANARY\n";
@@ -217,112 +235,86 @@ describe("deployed skill auto-sync (@pob4agents/updater)", () => {
       fs.writeFileSync(path.join(geminiDir, "SKILL.md"), "# outdated\n", "utf8");
       createSymlinkDir(outsideRefsDir, path.join(geminiDir, "references"));
 
+      // Case 2 (always runs on Win32/POSIX): SKILL.md replaced by a directory.
+      const piDir = path.join(homeDir, ".pi", "agent", "skills", "pob2");
+      fs.mkdirSync(path.join(piDir, "SKILL.md"), { recursive: true });
+
+      // Case 3 (always runs on Win32/POSIX): manifest path replaced by a directory.
+      const dshDir = path.join(homeDir, ".dsh", "skills", "pob2");
+      fs.mkdirSync(path.join(dshDir, SKILL_MANAGED_MANIFEST_FILENAME), { recursive: true });
+
+      // Case 4 (runs on POSIX and Windows Developer Mode; tolerates Win32 non-admin EPERM/EACCES):
+      // single file symlink inside a real skill directory + symlinked manifest.
+      const outsideSecret = path.join(tmp, "outside-secret.md");
+      const outsideCanary = "# OUTSIDE_SECRET_MUST_NOT_CHANGE\n";
+      fs.writeFileSync(outsideSecret, outsideCanary, "utf8");
+      const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
+      fs.mkdirSync(path.join(agentsDir, "references"), { recursive: true });
+      fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# outdated\n", "utf8");
+      const linkedFile = path.join(agentsDir, "references", "keep.md");
+      const fileSymlinkCreated = tryCreateSymlinkFile(outsideSecret, linkedFile);
+
+      let manifestSymlinkCreated = false;
+      const codexDir = path.join(homeDir, ".codex", "skills", "pob2");
+      if (fileSymlinkCreated) {
+        fs.mkdirSync(codexDir, { recursive: true });
+        manifestSymlinkCreated = tryCreateSymlinkFile(
+          outsideSecret,
+          path.join(codexDir, SKILL_MANAGED_MANIFEST_FILENAME),
+        );
+      } else {
+        // Without file symlink capability, remove empty agentsDir so expectations stay deterministic.
+        fs.rmSync(agentsDir, { recursive: true, force: true });
+      }
+
+      const expectedErrorCount =
+        3 + (fileSymlinkCreated ? 1 : 0) + (manifestSymlinkCreated ? 1 : 0);
       const res = syncDeployedSkills(BUNDLE_V2, { homeDir });
       assert.equal(res.ok, false);
       assert.equal(res.refreshed.length, 0);
-      assert.equal(res.errors.length, 2);
+      assert.equal(res.errors.length, expectedErrorCount);
 
-      // Both symlink targets and the symlinks themselves stay completely intact.
-      assert.equal(fs.lstatSync(linkedFile).isSymbolicLink(), true);
-      assert.equal(fs.readFileSync(outsideSecret, "utf8"), outsideCanary);
       assert.equal(fs.readFileSync(path.join(outsideRefsDir, "keep.md"), "utf8"), outsideRefCanary);
-      assert.equal(fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"), "# outdated\n");
+      assert.equal(fs.readFileSync(path.join(geminiDir, "SKILL.md"), "utf8"), "# outdated\n");
+      assert.equal(fs.lstatSync(path.join(piDir, "SKILL.md")).isDirectory(), true);
+      assert.equal(
+        fs.lstatSync(path.join(dshDir, SKILL_MANAGED_MANIFEST_FILENAME)).isDirectory(),
+        true,
+      );
+      if (fileSymlinkCreated) {
+        assert.equal(fs.lstatSync(linkedFile).isSymbolicLink(), true);
+        assert.equal(fs.readFileSync(outsideSecret, "utf8"), outsideCanary);
+        assert.equal(fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"), "# outdated\n");
+      }
+
+      // assertSafeSkillDeployTarget also rejects symlinked target dirs and internal subdir symlinks.
+      assert.throws(
+        () =>
+          assertSafeSkillDeployTarget(
+            homeDir,
+            [".gemini", "antigravity", "skills", "pob2"],
+            BUNDLE_V2,
+          ),
+        /symbolic link/i,
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  it("invokes an external binary with windowsHide, scrubbed env, timeout, and non-fatal error handling", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-subproc-"));
-    const homeDir = path.join(tmp, "home");
-    try {
-      const seenCalls: Array<{
-        readonly binaryPath: string;
-        readonly args: readonly string[];
-        readonly env: Readonly<NodeJS.ProcessEnv>;
-        readonly timeoutMs: number;
-        readonly windowsHide: boolean;
-      }> = [];
+  it("formats long >120-char multiline errors cleanly without collapsing them to a placeholder", () => {
+    const longNormalErr = new Error(
+      "EACCES: permission denied while renaming temporary skill file into /var/data/example-workspace/path-of-exile-2/custom-agent-directory/.agents/skills/pob2/SKILL.md\nsecond line detail",
+    );
+    const formatted = formatSkillSyncError(longNormalErr);
+    assert.equal(formatted.includes("<"), false, `should not collapse normal error: ${formatted}`);
+    assert.equal(formatted.includes("\n"), false, "must fold newlines to spaces");
+    assert.ok(formatted.includes("EACCES: permission denied"));
+    assert.ok(formatted.includes("second line detail"));
 
-      const okRunner: BinarySkillSyncRunner = (binaryPath, args, options) => {
-        seenCalls.push({ binaryPath, args, ...options });
-        return {
-          status: 0,
-          stdout: JSON.stringify({
-            ok: true,
-            game: "poe2",
-            mode: "refresh-existing",
-            homeDir,
-            workspaceDir: null,
-            refreshed: [
-              {
-                scope: "global",
-                dir: path.join(homeDir, ".agents", "skills", "pob2"),
-                updatedFiles: ["SKILL.md"],
-                removedFiles: [],
-              },
-            ],
-            upToDate: [],
-            skippedSymlinks: [
-              {
-                scope: "global",
-                dir: path.join(homeDir, ".claude", "skills", "pob2"),
-                reason: "target_symlink",
-              },
-            ],
-            errors: [],
-          }),
-          stderr: "",
-        };
-      };
-
-      const res = invokeBinarySkillSync("/opt/new/pob2", {
-        homeDir,
-        env: {
-          PATH: "/usr/bin",
-          POB2_POESESSID: "secret-intl-cookie",
-          POB2_CN_POESESSID: "secret-cn-cookie",
-        },
-        runner: okRunner,
-      });
-      assert.equal(res.ok, true);
-      assert.equal(res.refreshed.length, 1);
-      assert.equal(res.skippedSymlinks.length, 1);
-      assert.equal(seenCalls.length, 1);
-      assert.equal(seenCalls[0]?.binaryPath, "/opt/new/pob2");
-      assert.deepEqual(seenCalls[0]?.args, ["setup", "--refresh-existing", "--json"]);
-      assert.equal(seenCalls[0]?.windowsHide, true);
-      assert.equal(seenCalls[0]?.timeoutMs, SKILL_SYNC_SUBPROCESS_TIMEOUT_MS);
-      assert.equal(seenCalls[0]?.env.POB2_POESESSID, undefined);
-      assert.equal(seenCalls[0]?.env.POB2_CN_POESESSID, undefined);
-      assert.equal(seenCalls[0]?.env.POB2_NO_CHANGELOG_NOTICE, "1");
-      assert.equal(seenCalls[0]?.env.HOME, homeDir);
-
-      // Non-zero exit and malformed JSON degrade to non-fatal errors without throwing.
-      const failRes = invokeBinarySkillSync("/opt/new/pob2", {
-        homeDir,
-        runner: () => ({ status: 2, stdout: "", stderr: "permission denied\nline2" }),
-      });
-      assert.equal(failRes.ok, false);
-      assert.equal(failRes.errors.length, 1);
-      assert.match(failRes.errors[0]?.reason ?? "", /status 2/);
-
-      const badJsonRes = invokeBinarySkillSync("/opt/new/pob2", {
-        homeDir,
-        runner: () => ({ status: 0, stdout: "not-json", stderr: "" }),
-      });
-      assert.equal(badJsonRes.ok, false);
-      assert.equal(badJsonRes.errors.length, 1);
-      assert.match(badJsonRes.errors[0]?.reason ?? "", /non-JSON/);
-
-      const spawnErrRes = invokeBinarySkillSync("/opt/missing/pob2", {
-        homeDir,
-        runner: () => ({ status: null, stdout: "", stderr: "", errorCode: "ENOENT" }),
-      });
-      assert.equal(spawnErrRes.ok, false);
-      assert.match(spawnErrRes.errors[0]?.reason ?? "", /ENOENT/);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
+    const hugeErr = new Error(`Prefix error: ${"word ".repeat(80)}`);
+    const truncated = formatSkillSyncError(hugeErr);
+    assert.ok(truncated.endsWith("..."));
+    assert.ok(truncated.length <= 260);
   });
 });

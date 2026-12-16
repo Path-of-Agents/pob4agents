@@ -8,7 +8,6 @@ import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
 import { findUpDir } from "@pob4agents/lua-bridge";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
-import type { BinarySkillSyncRunner } from "@pob4agents/updater";
 import { captureCli } from "./support/cli.js";
 
 function parseJsonRecord(raw: string): Record<string, unknown> {
@@ -31,7 +30,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
     const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" };
 
     try {
-      // 1. Empty home reports cleanly without creating any directory.
       const emptyRes = await captureCli(["setup", "--refresh-existing"], {
         homeDir,
         runtimeDir,
@@ -41,7 +39,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.match(emptyRes.stdout, /No existing pob2 skill deployments found/);
       assert.equal(fs.existsSync(path.join(homeDir, ".agents")), false);
 
-      // 2. Seed two real agent skill dirs + one symlink to a simulated source repo.
       const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
       const piDir = path.join(homeDir, ".pi", "agent", "skills", "pob2");
       const sourceSkillDir = path.join(tmp, "repo", "poe2", "skill");
@@ -71,7 +68,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.ok(Array.isArray(payload.skippedSymlinks));
       assert.equal(payload.skippedSymlinks.length, 1);
 
-      // Bundled skills were written and include current 1.0 commands (`skills [supports]`).
       const updatedAgentsSkill = fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8");
       assert.ok(updatedAgentsSkill.includes("skills [supports]"));
       assert.equal(fs.readFileSync(path.join(piDir, "SKILL.md"), "utf8"), updatedAgentsSkill);
@@ -80,7 +76,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.equal(fs.existsSync(path.join(homeDir, ".codex")), false);
       assert.equal(fs.existsSync(path.join(homeDir, ".gemini")), false);
 
-      // 3. Re-running in text mode reports Up to date and Skipped symlink.
       const syncTextRes = await captureCli(["setup", "--refresh-existing"], {
         homeDir,
         runtimeDir,
@@ -91,7 +86,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.match(syncTextRes.stdout, /Up to date:.*\.pi/);
       assert.match(syncTextRes.stdout, /Skipped \(target_symlink\):.*\.claude/);
 
-      // 4. Conflicting flags fail fast with POE2-INVALID-ARGS.
       const conflictRes = await captureCli(["setup", "--refresh-existing", "--global", "--json"], {
         homeDir,
         runtimeDir,
@@ -107,7 +101,88 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
     }
   });
 
-  it("triggers idempotent skill sync on pob2 update while keeping update --check read-only", async () => {
+  it("reports ok=false on --refresh-existing internal collisions and supports --workspace <dir>", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-skill-ws-err-"));
+    const homeDir = path.join(tmp, "home");
+    const wsDir = path.join(tmp, "workspace");
+    const runtimeDir = path.join(tmp, "runtime");
+    const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+
+    try {
+      // Seed a real workspace copy + a real global copy, leaving other workspace/global dirs absent.
+      const wsAgentsDir = path.join(wsDir, ".agents", "skills", "pob2");
+      const globalClaudeDir = path.join(homeDir, ".claude", "skills", "pob2");
+      fs.mkdirSync(wsAgentsDir, { recursive: true });
+      fs.mkdirSync(globalClaudeDir, { recursive: true });
+      fs.writeFileSync(path.join(wsAgentsDir, "SKILL.md"), "# stale ws\n", "utf8");
+      fs.writeFileSync(path.join(globalClaudeDir, "SKILL.md"), "# stale global\n", "utf8");
+
+      const wsRefresh = await captureCli(
+        ["setup", "--refresh-existing", "--workspace", wsDir, "--json"],
+        { homeDir, runtimeDir, env },
+      );
+      assert.equal(wsRefresh.code, 0, wsRefresh.stdout + wsRefresh.stderr);
+      const wsPayload = parseJsonRecord(wsRefresh.stdout);
+      assert.equal(wsPayload.ok, true);
+      assert.equal(wsPayload.workspaceDir, wsDir);
+      assert.ok(Array.isArray(wsPayload.refreshed));
+      assert.equal(wsPayload.refreshed.length, 2);
+      assert.ok(
+        fs.readFileSync(path.join(wsAgentsDir, "SKILL.md"), "utf8").includes("skills [supports]"),
+      );
+      assert.equal(fs.existsSync(path.join(wsDir, ".claude")), false);
+      assert.equal(fs.existsSync(path.join(wsDir, ".dsh")), false);
+
+      // Deduplicate when --workspace matches homeDir.
+      const dedupRes = await captureCli(
+        ["setup", "--refresh-existing", "--workspace", homeDir, "--json"],
+        { homeDir, runtimeDir, env },
+      );
+      assert.equal(dedupRes.code, 0, dedupRes.stdout + dedupRes.stderr);
+      const dedupPayload = parseJsonRecord(dedupRes.stdout);
+      assert.ok(Array.isArray(dedupPayload.upToDate));
+      assert.equal(dedupPayload.upToDate.length, 1);
+
+      // Introduce an internal collision (SKILL.md as directory) -> JSON envelope reports ok: false.
+      const brokenDir = path.join(homeDir, ".dsh", "skills", "pob2");
+      fs.mkdirSync(path.join(brokenDir, "SKILL.md"), { recursive: true });
+      const errRes = await captureCli(["setup", "--refresh-existing", "--json"], {
+        homeDir,
+        runtimeDir,
+        env,
+      });
+      assert.equal(errRes.code, 0, errRes.stdout + errRes.stderr);
+      const errPayload = parseJsonRecord(errRes.stdout);
+      assert.equal(errPayload.ok, false);
+      assert.ok(Array.isArray(errPayload.errors));
+      assert.equal(errPayload.errors.length, 1);
+
+      // Explicit `pob2 setup --workspace` also refuses to deploy through a symlinked target dir.
+      const symlinkWs = path.join(tmp, "ws-symlink");
+      const outsideTarget = path.join(tmp, "outside-target");
+      fs.mkdirSync(outsideTarget, { recursive: true });
+      fs.writeFileSync(path.join(outsideTarget, "SKILL.md"), "# DO_NOT_CLOBBER\n", "utf8");
+      createDirSymlink(outsideTarget, path.join(symlinkWs, ".agents", "skills", "pob2"));
+      const deployBlocked = await captureCli(["setup", "--workspace", symlinkWs, "--json"], {
+        homeDir,
+        runtimeDir,
+        env,
+      });
+      assert.equal(deployBlocked.code, 1);
+      assert.equal(
+        CliErrorEnvelopeSchema.parse(JSON.parse(deployBlocked.stdout)).code,
+        "POE2-INVALID-ARGS",
+      );
+      assert.equal(
+        fs.readFileSync(path.join(outsideTarget, "SKILL.md"), "utf8"),
+        "# DO_NOT_CLOBBER\n",
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("triggers idempotent skill sync on pob2 update, keeps update --check read-only, and stays non-fatal on sync warnings", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-update-sync-"));
     const homeDir = path.join(tmp, "home");
     const runtimeDir = path.join(tmp, "runtime");
@@ -118,7 +193,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       fs.mkdirSync(agentsDir, { recursive: true });
       fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# stale before update\n", "utf8");
 
-      // `--check` is read-only and must not modify deployed skills.
       const checkRes = await captureCli(["update", "--check", "--offline", "--json"], {
         homeDir,
         runtimeDir,
@@ -132,7 +206,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
         "# stale before update\n",
       );
 
-      // Non-check `pob2 update` refreshes stale deployed skills automatically.
       const updRes = await captureCli(["update", "--offline", "--json"], {
         homeDir,
         runtimeDir,
@@ -148,7 +221,6 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
         fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8").includes("skills [supports]"),
       );
 
-      // Text output prints refreshed skill paths when stale files were updated.
       fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# stale again\n", "utf8");
       const updTextRes = await captureCli(["update", "--offline"], {
         homeDir,
@@ -157,91 +229,30 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       });
       assert.equal(updTextRes.code, 0, updTextRes.stdout + updTextRes.stderr);
       assert.match(updTextRes.stdout, /Skill refreshed:.*\.agents/);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
-  });
 
-  it("invokes the newly replaced binary path instead of writing old-process skills and stays non-fatal on sync failure", async () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-newbin-sync-"));
-    const homeDir = path.join(tmp, "home");
-    const runtimeDir = path.join(tmp, "runtime");
-    const oldSkillsDir = path.join(tmp, "old-process-skills");
-    const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" };
-
-    try {
-      fs.mkdirSync(oldSkillsDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(oldSkillsDir, "SKILL.md"),
-        "# OLD_PROCESS_SKILL_MUST_NOT_BE_WRITTEN\n",
-        "utf8",
-      );
-      const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
-      fs.mkdirSync(agentsDir, { recursive: true });
-      fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# stale v0.2.14\n", "utf8");
-
-      const newBinaryPath = path.join(tmp, "bin", "pob2-new.exe");
-      const invokedBinaries: string[] = [];
-      const newBinaryRunner: BinarySkillSyncRunner = (binaryPath, args, options) => {
-        invokedBinaries.push(binaryPath);
-        assert.deepEqual(args, ["setup", "--refresh-existing", "--json"]);
-        assert.equal(options.windowsHide, true);
-        fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# NEW_BINARY_SKILL_v0.2.16\n", "utf8");
-        return {
-          status: 0,
-          stdout: JSON.stringify({
-            ok: true,
-            game: "poe2",
-            mode: "refresh-existing",
-            homeDir,
-            workspaceDir: null,
-            refreshed: [
-              {
-                scope: "global",
-                dir: agentsDir,
-                updatedFiles: ["SKILL.md"],
-                removedFiles: [],
-              },
-            ],
-            upToDate: [],
-            skippedSymlinks: [],
-            errors: [],
-          }),
-          stderr: "",
-        };
-      };
-
-      const updRes = await captureCli(["update", "--offline", "--json"], {
+      // Non-fatal warning when a skill directory has a real collision or skillsSourceDir is missing.
+      const brokenDir = path.join(homeDir, ".dsh", "skills", "pob2");
+      fs.mkdirSync(path.join(brokenDir, "SKILL.md"), { recursive: true });
+      const warnJsonRes = await captureCli(["update", "--offline", "--json"], {
         homeDir,
         runtimeDir,
-        skillsSourceDir: oldSkillsDir,
-        postUpdateSkillSyncBinary: newBinaryPath,
-        skillSyncRunner: newBinaryRunner,
         env,
       });
-      assert.equal(updRes.code, 0, updRes.stdout + updRes.stderr);
-      assert.deepEqual(invokedBinaries, [newBinaryPath]);
-      assert.equal(
-        fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"),
-        "# NEW_BINARY_SKILL_v0.2.16\n",
-      );
+      assert.equal(warnJsonRes.code, 0, warnJsonRes.stdout + warnJsonRes.stderr);
+      const warnJson = parseJsonRecord(warnJsonRes.stdout);
+      assert.ok(isRecord(warnJson.skillSync));
+      assert.equal(warnJson.skillSync.ok, false);
+      assert.ok(Array.isArray(warnJson.skillSync.errors));
+      assert.equal(warnJson.skillSync.errors.length, 1);
 
-      // When external binary sync fails, pob2 update still succeeds and emits a warning.
-      const failingRunner: BinarySkillSyncRunner = () => ({
-        status: 1,
-        stdout: "",
-        stderr: "simulated refresh failure",
-      });
-      const warnRes = await captureCli(["update", "--offline"], {
+      const missingSourceRes = await captureCli(["update", "--offline"], {
         homeDir,
         runtimeDir,
-        skillsSourceDir: oldSkillsDir,
-        postUpdateSkillSyncBinary: newBinaryPath,
-        skillSyncRunner: failingRunner,
+        skillsSourceDir: path.join(tmp, "missing-skills-source"),
         env,
       });
-      assert.equal(warnRes.code, 0, warnRes.stdout + warnRes.stderr);
-      assert.match(warnRes.stdout, /Skill sync warning/);
+      assert.equal(missingSourceRes.code, 0, missingSourceRes.stdout + missingSourceRes.stderr);
+      assert.match(missingSourceRes.stdout, /Skill sync warning/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -5,6 +5,7 @@ import { getAsset, getAssetKeys, isSea } from "node:sea";
 import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
 import { findUpDir, isRunningAsSea, resolveRealExecPath } from "@pob4agents/lua-bridge";
 import {
+  assertSafeSkillDeployTarget,
   atomicWriteFile,
   resolveSkillHomeDir,
   SKILL_SETUP_REL_DIRS,
@@ -240,21 +241,37 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
       })
     : null;
 
-  const targetSpecs: Array<{ readonly scope: "workspace" | "global"; readonly dir: string }> = [];
+  const targetSpecs: Array<{
+    readonly scope: "workspace" | "global";
+    readonly rootDir: string;
+    readonly relSegments: readonly string[];
+    readonly dir: string;
+  }> = [];
   if (resolvedWorkspace !== null) {
     for (const relSegments of SKILL_SETUP_REL_DIRS) {
-      targetSpecs.push({ scope: "workspace", dir: path.join(resolvedWorkspace, ...relSegments) });
+      targetSpecs.push({
+        scope: "workspace",
+        rootDir: resolvedWorkspace,
+        relSegments,
+        dir: path.join(resolvedWorkspace, ...relSegments),
+      });
     }
   }
   if (resolvedHome !== null) {
     for (const relSegments of SKILL_SETUP_REL_DIRS) {
-      targetSpecs.push({ scope: "global", dir: path.join(resolvedHome, ...relSegments) });
+      targetSpecs.push({
+        scope: "global",
+        rootDir: resolvedHome,
+        relSegments,
+        dir: path.join(resolvedHome, ...relSegments),
+      });
     }
   }
 
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
   for (const spec of targetSpecs) {
+    assertSafeSkillDeployTarget(spec.rootDir, spec.relSegments, bundle.files, options.platform);
     const written: string[] = [];
     const targetBackups: string[] = [];
     for (const file of bundle.files) {
@@ -412,7 +429,7 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
     return emitCommandOutput(
       ctx,
       {
-        ok: true,
+        ok: refreshPayload.ok,
         mode: refreshPayload.mode,
         source: refreshPayload.source,
         homeDir: refreshPayload.homeDir,
