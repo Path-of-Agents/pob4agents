@@ -70,10 +70,52 @@ export interface RawTrade2AffinityEntry {
   readonly type: string;
 }
 
+function isHtmlBreakTagAt(raw: string, openIdx: number): boolean {
+  if (openIdx + 2 >= raw.length) {
+    return false;
+  }
+  const c1 = raw.charCodeAt(openIdx + 1);
+  const c2 = raw.charCodeAt(openIdx + 2);
+  if ((c1 !== 98 && c1 !== 66) || (c2 !== 114 && c2 !== 82)) {
+    return false;
+  }
+  if (openIdx + 3 >= raw.length) {
+    return true;
+  }
+  const c3 = raw.charCodeAt(openIdx + 3);
+  return c3 === 62 || c3 === 47 || c3 === 32 || c3 === 9 || c3 === 10 || c3 === 13;
+}
+
 function stripHtmlTags(raw: string): string {
-  return decodeHtmlEntities(raw.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, ""))
-    .replace(/\s+/g, " ")
-    .trim();
+  let plain = "";
+  let inTag = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === undefined) {
+      continue;
+    }
+    if (!inTag) {
+      if (ch === "<") {
+        if (isHtmlBreakTagAt(raw, i)) {
+          plain += " ";
+        }
+        inTag = true;
+      } else if (ch !== ">") {
+        plain += ch;
+      }
+    } else if (ch === ">") {
+      inTag = false;
+    }
+  }
+  const decoded = decodeHtmlEntities(plain);
+  let sanitized = "";
+  for (let i = 0; i < decoded.length; i += 1) {
+    const ch = decoded[i];
+    if (ch !== undefined && ch !== "<" && ch !== ">") {
+      sanitized += ch;
+    }
+  }
+  return sanitized.replace(/\s+/g, " ").trim();
 }
 
 function extractKeywordBodyRule(htmlText: string): string {

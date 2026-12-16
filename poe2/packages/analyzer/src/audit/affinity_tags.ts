@@ -35,7 +35,7 @@ export const AFFINITY_ELIGIBLE_SLOTS: ReadonlySet<string> = new Set([
   ...AFFINITY_ARMOUR_JEWELLERY_SLOTS,
 ]);
 
-const POB_TAGS_BRACE_RE = /\{tags:([^}]+)\}/i;
+const MAX_POB_TAGS_SEGMENT_CHARS = 512;
 const RUNE_MARKER_RE = /\{rune\}|\(rune\)|\(符文\)/i;
 const KEYED_HEADER_LINE_RE =
   /^(?:Rarity|Item Class|Item Level|Quality(?:\s*\([^)]{1,40}\))?|Sockets|Armour|Evasion|Energy Shield|Ward|Block(?:\s+Chance)?|Physical Damage|Elemental Damage|Chaos Damage|Critical Hit Chance|Attacks per Second|Weapon Range|Reload Time|Spirit|LevelReq|Level|Str|Dex|Int|Implicits|Unique ID|Variant|Selected Variant|Radius|Limited to|Catalyst|Requires|Note)\s*[:：]/i;
@@ -226,6 +226,35 @@ function matchesRegenerateLifePhrase(cleanLine: string): boolean {
   return false;
 }
 
+function extractPobTagList(line: string): readonly string[] {
+  const lower = line.toLowerCase();
+  let pos = 0;
+  while (pos < lower.length) {
+    const startIdx = lower.indexOf("{tags:", pos);
+    if (startIdx === -1) {
+      return [];
+    }
+    const bodyStart = startIdx + 6;
+    const endIdx = lower.indexOf("}", bodyStart);
+    if (endIdx === -1) {
+      return [];
+    }
+    const segLen = endIdx - bodyStart;
+    if (segLen > 0 && segLen <= MAX_POB_TAGS_SEGMENT_CHARS) {
+      const parts = line
+        .slice(bodyStart, endIdx)
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (parts.length > 0) {
+        return parts;
+      }
+    }
+    pos = endIdx + 1;
+  }
+  return [];
+}
+
 function classifyLineTags(
   rawLine: string,
   patternMap: Map<string, ReadonlySet<AffinityTag>> | null,
@@ -240,9 +269,8 @@ function classifyLineTags(
     return { tags: [], source: "item_mod_tag", cleanLine };
   }
 
-  const tagMatch = POB_TAGS_BRACE_RE.exec(trimmed);
-  if (tagMatch?.[1] !== undefined) {
-    const rawTags = tagMatch[1].split(",").map((s) => s.trim());
+  const rawTags = extractPobTagList(trimmed);
+  if (rawTags.length > 0) {
     const mapped = mapRawTagsToAffinity(rawTags);
     if (mapped.length > 0) {
       return { tags: mapped, source: "item_mod_tag", cleanLine };

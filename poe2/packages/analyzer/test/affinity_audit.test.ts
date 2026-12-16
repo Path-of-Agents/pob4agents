@@ -580,4 +580,20 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
     const elapsedMs = Date.now() - startMs;
     assert.ok(elapsedMs < 1_000, `Expected linear runtime (<1000ms), got ${elapsedMs}ms`);
   });
+
+  it("handles repeated unclosed {tags: prefixes in linear time without backtracking", () => {
+    const startMs = Date.now();
+    const res = auditBuildAffinities({
+      equippedItems: [
+        makePaleSovereign(["Grants Lesser Molten Affinity"]),
+        makeItem("Helmet", "Unclosed Tag Helm", [`${"{tags:".repeat(5_000)}plain text`]),
+      ],
+      affinityCatalog,
+      craftStore,
+    });
+    const elapsedMs = Date.now() - startMs;
+    assert.ok(res !== null);
+    assert.equal(res.affinities[0]?.matchedSlotCount, 0);
+    assert.ok(elapsedMs < 200, `Expected linear {tags: scan (<200ms), got ${elapsedMs}ms`);
+  });
 });
