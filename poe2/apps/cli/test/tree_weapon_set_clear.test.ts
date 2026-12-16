@@ -282,6 +282,36 @@ describe("pob2 tree weapon-set clear, 3-WS tree display, and Unique Desecrated i
     assert.ok(!res.stdout.includes("Desecrated: 4/1"), res.stdout);
     assert.ok(!res.stdout.includes("[Legality]"), res.stdout);
   });
+
+  it("renders corrupted Omen of Putrefaction Runic Ward helmet as legal with Putrefaction label in pob2 item inspect", async () => {
+    const putrefactionRaw = [
+      "Rarity: RARE",
+      "Lost Coronet",
+      "Runeforged Cryptic Crown",
+      "Armour: 86",
+      "Energy Shield: 24",
+      "Runic Ward: 254",
+      "Item Level: 81",
+      "LevelReq: 80",
+      "Implicits: 0",
+      "{desecrated}+146 to maximum Life",
+      "{desecrated}+25 to Intelligence",
+      "{desecrated}+34% to Lightning Resistance",
+      "{desecrated}50% increased Warcry Speed",
+      "{desecrated}46% increased Rage Cost Efficiency",
+      "{desecrated}74% increased Glory generation",
+      "Corrupted",
+    ].join("\n");
+    const res = await captureCli(["item", "inspect", "--text", putrefactionRaw], {
+      env: { POB2_NO_CHANGELOG_NOTICE: "1" },
+    });
+    assert.equal(res.code, 0, res.stderr);
+    assert.ok(res.stdout.includes("Legal(0.5.5+): true"), res.stdout);
+    assert.ok(res.stdout.includes("Crafted: 0/1"), res.stdout);
+    assert.ok(res.stdout.includes("Desecrated: 6/6 (Omen of Putrefaction)"), res.stdout);
+    assert.ok(!res.stdout.includes("Runic Ward: 254"), res.stdout);
+    assert.ok(!res.stdout.includes("[Legality]"), res.stdout);
+  });
 });
 
 const WS3_RED_TEXT_BUILD_XML = [

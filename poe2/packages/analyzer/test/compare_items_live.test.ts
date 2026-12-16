@@ -162,6 +162,26 @@ describe("@pob4agents/analyzer — compare, diff, item db, #37 ablate & live run
     assert.equal(variants[1]?.section, "explicit");
     assert.ok(variants[1]?.ablatedRaw.includes("Implicits: 1"));
 
+    // Runic Ward and Ward defence headers must be skipped by ablation variant generation.
+    const runicHelmRaw = [
+      "Rarity: RARE",
+      "Lost Coronet",
+      "Runeforged Cryptic Crown",
+      "Armour: 86",
+      "Energy Shield: 24",
+      "Runic Ward: 254",
+      "Ward: 254",
+      "Implicits: 0",
+      "+146 to maximum Life",
+      "+25 to Intelligence",
+    ].join("\n");
+    const runicVariants = generateItemAblationVariants(runicHelmRaw, true);
+    assert.equal(runicVariants.length, 2);
+    assert.equal(
+      runicVariants.some((v) => v.lineText.includes("Ward")),
+      false,
+    );
+
     // Fast single-batch trade_eval_items path.
     const ablatedFast = await ablateItemAffixes(transport, { slot: "Weapon 1" });
     assert.equal(ablatedFast.evaluationMode, "trade_eval_batch");

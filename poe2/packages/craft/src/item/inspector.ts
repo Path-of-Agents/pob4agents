@@ -8,6 +8,7 @@
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";
 import {
+  appendItemLegalityChecks,
   appendRuneAndCorruptionWarnings,
   buildUnresolvedModWarning,
   checkOutOfRangeWarning,
@@ -17,7 +18,7 @@ import {
   pickBestModEntry,
 } from "./mod_matcher.js";
 
-export { pickBestModEntry } from "./mod_matcher.js";
+export { isOmenOfPutrefactionItem, pickBestModEntry } from "./mod_matcher.js";
 
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import type { ModPoolEngine } from "../pool/engine.js";
@@ -253,7 +254,7 @@ function resolveDocumentModLines(
         warnings.push(oorWarn);
         structuredWarnings.push({ code: "OUT_OF_RANGE", severity: "warning", message: oorWarn });
       }
-      const effCrafted = isCrafted || chosen.isCraftedPool;
+      const effCrafted = isCrafted || (!isDesecrated && chosen.isCraftedPool);
       const effDesec = isDesecrated || chosen.sourcePool === "desecrated";
       cm = craftingModFromEntry(chosen, {
         fractured,
@@ -335,73 +336,6 @@ export interface InspectItemOptions {
   readonly baseOverride?: string;
   readonly ilvlOverride?: number;
   readonly socketBoundRuneNames?: ReadonlySet<string>;
-}
-
-function appendItemLegalityChecks(params: {
-  readonly rarity: ItemRarity;
-  readonly baseName: string;
-  readonly prefixes: readonly InspectedMod[];
-  readonly suffixes: readonly InspectedMod[];
-  readonly maxP: number;
-  readonly maxS: number;
-  readonly craftedCount: number;
-  readonly desecratedCount: number;
-  readonly fracCraftLocked: boolean;
-  readonly legalityIssues: string[];
-  readonly warnings: string[];
-  readonly structuredWarnings: CraftStructuredWarning[];
-}): void {
-  const {
-    rarity,
-    baseName,
-    prefixes,
-    suffixes,
-    maxP,
-    maxS,
-    craftedCount,
-    desecratedCount,
-    fracCraftLocked,
-    legalityIssues,
-    warnings,
-    structuredWarnings,
-  } = params;
-  if ((rarity === "MAGIC" || rarity === "RARE") && prefixes.length === 0 && suffixes.length === 0) {
-    const msg = `[no-affix-lines] ${rarity} item has header lines (\`${baseName}\`) but zero prefix/suffix affix lines; paste full Ctrl+C item text including explicit modifiers.`;
-    warnings.push(msg);
-    structuredWarnings.push({ code: "NO_AFFIX_LINES", severity: "warning", message: msg });
-  }
-  if (rarity !== "UNIQUE" && craftedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted) {
-    const msg = `[0.5.0+ 非法遗产/违例] 检测到 ${craftedCount} 条 Crafted 保底词缀（精华/合金/涂灌共享上限，0.5.0+ 单件最多 ${CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted} 条）。`;
-    legalityIssues.push(msg);
-    structuredWarnings.push({ code: "CRAFTED_SLOT_OVERFLOW", severity: "error", message: msg });
-  }
-  // PoE2 Abyssal Uniques (e.g. Heart of the Well, Grip of Kulemak, The Unborn Lich) intrinsically
-  // roll multiple {desecrated} modifiers; the 1-mod Desecrated cap applies only to craftable items.
-  if (
-    rarity !== "UNIQUE" &&
-    desecratedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated
-  ) {
-    const msg = `[PoE2 违例] 检测到 ${desecratedCount} 条 Desecrated 渎灵/亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
-    legalityIssues.push(msg);
-    structuredWarnings.push({ code: "DESECRATED_SLOT_OVERFLOW", severity: "error", message: msg });
-  }
-  const resolvedP = prefixes.filter((m) => m.resolved).length;
-  const resolvedS = suffixes.filter((m) => m.resolved).length;
-  if (rarity !== "UNIQUE" && (resolvedP > maxP || resolvedS > maxS)) {
-    const msg = `词缀数量超槽位上限: 已解析前缀 ${resolvedP}/${maxP}，已解析后缀 ${resolvedS}/${maxS}。`;
-    legalityIssues.push(msg);
-    structuredWarnings.push({ code: "AFFIX_SLOT_OVERFLOW", severity: "error", message: msg });
-  }
-  if (fracCraftLocked) {
-    const msg =
-      "注意: 破裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
-    warnings.push(msg);
-    structuredWarnings.push({
-      code: "FRACTURED_CRAFTED_LOCKED",
-      severity: "warning",
-      message: msg,
-    });
-  }
 }
 
 export function inspectItemText(
@@ -499,6 +433,7 @@ export function inspectItemText(
 
   appendItemLegalityChecks({
     rarity: doc.rarity,
+    corrupted: doc.corrupted,
     baseName: base.name,
     prefixes,
     suffixes,

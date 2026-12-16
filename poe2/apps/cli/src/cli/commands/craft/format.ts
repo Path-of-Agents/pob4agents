@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type {
-  BasePoolInspectionReport,
-  CraftPlan,
-  ItemInspectionReport,
-  SweetspotReport,
+import {
+  type BasePoolInspectionReport,
+  type CraftPlan,
+  type ItemInspectionReport,
+  isOmenOfPutrefactionItem,
+  type SweetspotReport,
 } from "@pob4agents/craft";
 
 export function formatBasePoolMarkdown(baseReport: BasePoolInspectionReport): string {
@@ -62,12 +63,21 @@ export function serializeInspectionReport(rep: ItemInspectionReport): Record<str
 }
 
 export function formatInspectMarkdown(rep: ItemInspectionReport): string {
+  const isPutrefaction = isOmenOfPutrefactionItem({
+    rarity: rep.rarity,
+    corrupted: rep.corrupted,
+    totalExplicitMods: rep.prefixes.length + rep.suffixes.length,
+    maxTotalExplicitMods: rep.maxPrefixes + rep.maxSuffixes,
+    desecratedModCount: rep.desecratedModCount,
+  });
   const desecratedDisplay =
     rep.rarity === "UNIQUE"
       ? rep.desecratedModCount > 0
         ? `${rep.desecratedModCount} (unique intrinsic)`
         : "0"
-      : `${rep.desecratedModCount}/1`;
+      : isPutrefaction
+        ? `${rep.desecratedModCount}/${rep.maxPrefixes + rep.maxSuffixes} (Omen of Putrefaction)`
+        : `${rep.desecratedModCount}/1`;
   const lines: string[] = [
     `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${rep.baseType}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
     `- Rarity: ${rep.rarity} | Open slots: ${rep.openPrefixes}P / ${rep.openSuffixes}S | Legal(0.5.5+): ${rep.isLegal055}`,
