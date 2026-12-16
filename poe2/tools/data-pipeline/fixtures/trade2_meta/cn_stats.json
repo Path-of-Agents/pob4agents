@@ -5319,6 +5319,461 @@
           "id": "explicit.stat_2954116742|40213",
           "text": "配置 赤色之味",
           "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|1",
+          "text": "获得 Lesser Molten Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|2",
+          "text": "获得 Lesser Glacial Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|3",
+          "text": "获得 Lesser Fulmination Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|4",
+          "text": "获得 Lesser Entropy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|5",
+          "text": "获得 Lesser Impact Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|6",
+          "text": "获得 Lesser Leadership Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|7",
+          "text": "获得 Lesser Vitae Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|8",
+          "text": "获得 Lesser Anima Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|9",
+          "text": "获得 Lesser Resilience Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|10",
+          "text": "获得 Lesser Elusion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|11",
+          "text": "获得 Lesser Aegis Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|12",
+          "text": "获得 Lesser Menace Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|13",
+          "text": "获得 Lesser Agility Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|14",
+          "text": "获得 Lesser Influence Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|15",
+          "text": "获得 Lesser Assault Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|16",
+          "text": "获得 Lesser Arcana Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|17",
+          "text": "获得 Lesser Defiance Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|18",
+          "text": "获得 Lesser Wasting Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_1867001943|19",
+          "text": "获得 Lesser Bewitchment Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|1",
+          "text": "获得 Moderate Molten Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|2",
+          "text": "获得 Moderate Scorching Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|3",
+          "text": "获得 Moderate Infernal Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|4",
+          "text": "获得 Moderate Glacial Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|5",
+          "text": "获得 Moderate Arctic Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|6",
+          "text": "获得 Moderate Gelid Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|7",
+          "text": "获得 Moderate Fulmination Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|8",
+          "text": "获得 Moderate Static Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|9",
+          "text": "获得 Moderate Charged Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|10",
+          "text": "获得 Moderate Entropy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|11",
+          "text": "获得 Moderate Viscera Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|12",
+          "text": "获得 Moderate Lancing Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|13",
+          "text": "获得 Moderate Subdual Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|14",
+          "text": "获得 Moderate Crushing Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|15",
+          "text": "获得 Moderate Osteomancy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|16",
+          "text": "获得 Moderate Root Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|17",
+          "text": "获得 Moderate Leadership Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|18",
+          "text": "获得 Moderate Horde Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|19",
+          "text": "获得 Moderate Bond Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|20",
+          "text": "获得 Moderate Adjuration Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|21",
+          "text": "获得 Moderate Vitae Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|23",
+          "text": "获得 Moderate Hunger Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|24",
+          "text": "获得 Moderate Sanguimancy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|25",
+          "text": "获得 Moderate Anima Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|26",
+          "text": "获得 Moderate Welling Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|27",
+          "text": "获得 Moderate Satiety Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|28",
+          "text": "获得 Moderate Resilience Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|29",
+          "text": "获得 Moderate Elusion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|30",
+          "text": "获得 Moderate Aegis Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|31",
+          "text": "获得 Moderate Initiative Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|32",
+          "text": "获得 Moderate Marksman Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|34",
+          "text": "获得 Moderate Skulking Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|35",
+          "text": "获得 Moderate Agility Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|36",
+          "text": "获得 Moderate Tumble Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|37",
+          "text": "获得 Moderate Alacrity Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|38",
+          "text": "获得 Moderate Influence Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|39",
+          "text": "获得 Moderate Vigour Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|40",
+          "text": "获得 Moderate Morale Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|41",
+          "text": "获得 Moderate Enhancement Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|42",
+          "text": "获得 Moderate Bastion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|43",
+          "text": "获得 Moderate Berserk Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|44",
+          "text": "获得 Moderate Flow Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|45",
+          "text": "获得 Moderate Boast Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|46",
+          "text": "获得 Moderate Monument Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|47",
+          "text": "获得 Moderate Siege Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|48",
+          "text": "获得 Moderate Slinger Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|49",
+          "text": "获得 Moderate Idolatry Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|50",
+          "text": "获得 Moderate Principle Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|51",
+          "text": "获得 Moderate Dispersion Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|52",
+          "text": "获得 Moderate Insulation Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|53",
+          "text": "获得 Moderate Conduction Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|54",
+          "text": "获得 Moderate Order Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|56",
+          "text": "获得 Moderate Anemia Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|57",
+          "text": "获得 Moderate Bewitchment Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|58",
+          "text": "获得 Moderate Ruination Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_3850797892|59",
+          "text": "获得 Moderate Liturgy Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|1",
+          "text": "获得 Greater Molten Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|2",
+          "text": "获得 Greater Glacial Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|5",
+          "text": "获得 Greater Impact Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|6",
+          "text": "获得 Greater Leadership Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|7",
+          "text": "获得 Greater Vitae Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|8",
+          "text": "获得 Greater Anima Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|9",
+          "text": "获得 Greater Resilience Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|11",
+          "text": "获得 Greater Aegis Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|12",
+          "text": "获得 Greater Menace Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|13",
+          "text": "获得 Greater Agility Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|14",
+          "text": "获得 Greater Influence Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|15",
+          "text": "获得 Greater Assault Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|16",
+          "text": "获得 Greater Arcana Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|17",
+          "text": "获得 Greater Defiance Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|18",
+          "text": "获得 Greater Wasting Affinity",
+          "type": "explicit"
+        },
+        {
+          "id": "explicit.stat_2541588780|19",
+          "text": "获得 Greater Bewitchment Affinity",
+          "type": "explicit"
         }
       ]
     },

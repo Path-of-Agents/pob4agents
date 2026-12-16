@@ -3,6 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  type VerifyAffinityCatalogResult,
+  verifyAffinityCatalogOffline,
+} from "./assets/affinity_catalog.js";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import {
   type VerifySoulCoreCatalogResult,
@@ -98,6 +102,16 @@ function checkDefaultSoulCoreMetadata(): VerifySoulCoreCatalogResult | null {
   return verifySoulCoreMetadataCatalog(catalog);
 }
 
+function checkDefaultAffinityCatalog(trade2MetaDir: string): VerifyAffinityCatalogResult | null {
+  let dataDir: string;
+  try {
+    dataDir = resolveDefaultSsotDataDir();
+  } catch {
+    return null;
+  }
+  return verifyAffinityCatalogOffline(dataDir, trade2MetaDir);
+}
+
 export function runDriftCli(argv: readonly string[]): number {
   let args: DriftCliArgs;
   try {
@@ -124,12 +138,17 @@ export function runDriftCli(argv: readonly string[]): number {
   if (args.candidateDir === null) {
     const fp = computeSnapshotFingerprint(args.baselineDir);
     const soulCoreCheck = checkDefaultSoulCoreMetadata();
+    const affinityCheck =
+      path.resolve(args.baselineDir) === path.resolve(defaultFixturesDir())
+        ? checkDefaultAffinityCatalog(args.baselineDir)
+        : null;
     if (args.json) {
       console.log(
         JSON.stringify(
           {
             ...fp,
             ...(soulCoreCheck !== null ? { soulCoreMetadata: soulCoreCheck } : {}),
+            ...(affinityCheck !== null ? { affinityCatalog: affinityCheck } : {}),
           },
           null,
           2,
@@ -149,10 +168,21 @@ export function runDriftCli(argv: readonly string[]): number {
           `  soulCoreMetadata: ${soulCoreCheck.entryCount}/${soulCoreCheck.runeCount} ok=${soulCoreCheck.ok}`,
         );
       }
+      if (affinityCheck !== null) {
+        console.log(
+          `  affinityCatalog: ${affinityCheck.entryCount} (intl=${affinityCheck.intlMatchedCount}/cn=${affinityCheck.cnMatchedCount}/tw=${affinityCheck.twMatchedCount}) ok=${affinityCheck.ok}`,
+        );
+      }
     }
     if (soulCoreCheck !== null && !soulCoreCheck.ok) {
       for (const v of soulCoreCheck.violations) {
         console.error(`soulCoreMetadata drift violation: ${v}`);
+      }
+      return 1;
+    }
+    if (affinityCheck !== null && !affinityCheck.ok) {
+      for (const v of affinityCheck.violations) {
+        console.error(`affinityCatalog drift violation: ${v}`);
       }
       return 1;
     }
