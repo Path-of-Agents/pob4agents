@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.14
+<!-- announce -->
+
+### 中文
+
+- `trade link` / `trade search` / `trade recommend` 不再默认强锁 `exalted` 币种：新增 `--currency any|exalted|chaos|divine`，省略 `--currency` 时保持查询里的 `price.option`（`--query` 同时接受 `{ query, sort }` 与裸内部对象并保留 `value.option` / filter），`--currency any` 清掉 `price.option`，`status.option = "securable"` 仍硬锁。
+- `trade search/link --slot <UniqueJewel>` 读 Daemon 的暗金名与基底并按 `--realm` 双语本地化，无 Daemon 时给出明确的类别锁定链接；Trade2 请求新增 HTTP 429 有界退避重试与 `X-Rate-Limit-*-State` 兜底解析。
+- `item inspect` 剥离 EN/CN/TW 的 `Runic Ward:` 防御头泄漏；修复 `{desecrated}` 普通池误判，合法腐化 `Omen of Putrefaction`（6/6 全渎灵）稀有装豁免；合成 PoB2 `Data/Skills/other.lua` 引擎独有的 `Triggered*Player` 武器触发技能（如 `Crater` / 陨坑 L18 + 5 辅助），消除 WeGame `load` 的 `Unknown gem (active)` 误报并接入 `pob2 data gem`。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- `trade link` / `trade search` / `trade recommend` no longer hard-lock `exalted` by default: new `--currency any|exalted|chaos|divine`; omitting `--currency` keeps any `price.option` in the query (`--query` accepts both `{ query, sort }` and the bare inner object and preserves `value.option` / filters), `--currency any` clears `price.option`, and `status.option = "securable"` stays hard-locked.
+- `trade search/link --slot <UniqueJewel>` reads the daemon's unique name and base and localizes them for `--realm`, emitting an explicit category-locked link without a daemon; Trade2 requests gain bounded HTTP 429 backoff retry and `X-Rate-Limit-*-State` fallback parsing.
+- `item inspect` strips the EN/CN/TW `Runic Ward:` defence header leak, fixes the `{desecrated}` normal-pool misclassification and exempts legitimately desecrated `Omen of Putrefaction` (6/6 full-desecrated) rares, and synthesizes engine-only `Triggered*Player` weapon trigger skills from PoB2 `Data/Skills/other.lua` (for example `Crater` L18 + 5 supports), removing the WeGame `load` `Unknown gem (active)` false warning and wiring them into `pob2 data gem`.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.13
 <!-- announce -->
 
