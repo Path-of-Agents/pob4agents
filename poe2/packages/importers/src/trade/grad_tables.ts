@@ -197,6 +197,9 @@ const DEFAULT_SLOT_CATEGORIES: ReadonlyMap<string, string> = new Map([
   ["weapon 1 swap", "weapon"],
 ]);
 
+const PASSIVE_JEWEL_SLOT_RE = /^jewel(?:\s+\d+)?$/;
+const EQUIP_JEWEL_SOCKET_RE = /\bjewel\s+socket\s+\d+$/;
+
 /**
  * Default Trade2 category for a canonical equipment slot.
  * `Weapon 2` and `Weapon 2 Swap` are intentionally left unbound (`undefined`) because offhands can
@@ -204,7 +207,15 @@ const DEFAULT_SLOT_CATEGORIES: ReadonlyMap<string, string> = new Map([
  * `category` or item `type` when known.
  */
 export function defaultCategoryForSlot(slotLow: string): string | undefined {
-  return DEFAULT_SLOT_CATEGORIES.get(slotLow.trim().toLowerCase());
+  const norm = slotLow.trim().toLowerCase();
+  const direct = DEFAULT_SLOT_CATEGORIES.get(norm);
+  if (direct !== undefined) {
+    return direct;
+  }
+  if (PASSIVE_JEWEL_SLOT_RE.test(norm) || EQUIP_JEWEL_SOCKET_RE.test(norm)) {
+    return "jewel";
+  }
+  return undefined;
 }
 
 export function isArmourCategory(category: string | undefined): boolean {

@@ -89,8 +89,19 @@ function assertValidRawSort(rawSort: unknown): void {
   }
 }
 
+const KNOWN_INNER_QUERY_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  "type",
+  "term",
+  "stats",
+  "filters",
+  "status",
+]);
+
 /**
  * Deep-clone `body`, hard-lock `query.status = { option: "securable" }`, and validate via Zod v4.
+ * Also wraps bare inner Trade2 query payloads (`{ name, type, stats, filters, ... }`) into `{ query }`,
+ * while failing closed on objects that carry neither `query` nor any known inner query key.
  */
 export function lockSecurableQuery(body: unknown): Trade2QueryBody {
   if (hasPrototypePollutionKey(body)) {
@@ -110,14 +121,49 @@ export function lockSecurableQuery(body: unknown): Trade2QueryBody {
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  if (Object.hasOwn(cloned, "sort") && cloned.sort !== undefined) {
+  const hasSort = Object.hasOwn(cloned, "sort") && cloned.sort !== undefined;
+  if (hasSort) {
     assertValidRawSort(cloned.sort);
   }
-  const queryObj: Record<string, unknown> = isRecord(cloned.query) ? { ...cloned.query } : {};
-  queryObj.status = { option: TRADE2_LOCKED_STATUS };
-  cloned.query = queryObj;
 
-  const parsed = Trade2QueryBodySchema.safeParse(cloned);
+  let normalizedBody: Record<string, unknown>;
+  if (Object.hasOwn(cloned, "query") && cloned.query !== undefined) {
+    if (!isRecord(cloned.query)) {
+      throw new AppError(
+        "POE2-SCHEMA-INVARIANT",
+        "SchemaValidationError",
+        "Trade2 query 'query' field must be a JSON object.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const queryObj: Record<string, unknown> = {
+      ...cloned.query,
+      status: { option: TRADE2_LOCKED_STATUS },
+    };
+    normalizedBody = { ...cloned, query: queryObj };
+  } else {
+    const topKeys = Object.getOwnPropertyNames(cloned).filter((k) => k !== "query" && k !== "sort");
+    const hasKnownInnerKey = topKeys.some((k) => KNOWN_INNER_QUERY_KEYS.has(k));
+    if (!hasKnownInnerKey) {
+      throw new AppError(
+        "POE2-SCHEMA-INVARIANT",
+        "SchemaValidationError",
+        "Trade2 query body must contain a 'query' object or known inner query fields (name, type, term, stats, filters, status).",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const queryObj: Record<string, unknown> = {};
+    for (const key of topKeys) {
+      queryObj[key] = ownValue(cloned, key);
+    }
+    queryObj.status = { option: TRADE2_LOCKED_STATUS };
+    normalizedBody = {
+      query: queryObj,
+      ...(hasSort ? { sort: cloned.sort } : {}),
+    };
+  }
+
+  const parsed = Trade2QueryBodySchema.safeParse(normalizedBody);
   if (!parsed.success) {
     throw new AppError(
       "POE2-SCHEMA-INVARIANT",
@@ -149,9 +195,11 @@ export function hasCustomTrade2Sort(body: Trade2QueryBody): boolean {
   return !(entries.length === 1 && entries[0]?.[0] === "price" && entries[0]?.[1] === "asc");
 }
 
+export type Trade2CurrencyFilterOption = Trade2Currency | "any";
+
 export interface ApplyTradeFiltersOptions {
   readonly budget?: number | undefined;
-  readonly currency?: Trade2Currency | undefined;
+  readonly currency?: Trade2CurrencyFilterOption | undefined;
   readonly maxLevel?: number | undefined;
   readonly collapse?: boolean | undefined;
 }
@@ -164,6 +212,15 @@ export function applyTradeFilters(
   body: Trade2QueryBody,
   options: ApplyTradeFiltersOptions = {},
 ): Trade2QueryBody {
+  if (options.currency === "any" && options.budget !== undefined && options.budget > 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Trade2 --budget requires a specific currency (exalted|chaos|divine), not 'any'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
   const locked = lockSecurableQuery(body);
   const filters: Record<string, unknown> = isRecord(locked.query.filters)
     ? { ...locked.query.filters }
@@ -177,10 +234,29 @@ export function applyTradeFilters(
     : {};
 
   if (options.budget !== undefined && options.budget > 0) {
+    const existingPrice = isRecord(tradeInner.price) ? { ...tradeInner.price } : {};
+    const existingOption =
+      existingPrice.option === "exalted" ||
+      existingPrice.option === "chaos" ||
+      existingPrice.option === "divine"
+        ? existingPrice.option
+        : undefined;
+    const resolvedCurrency = options.currency === "any" ? undefined : options.currency;
     tradeInner.price = {
-      option: options.currency ?? "exalted",
+      ...existingPrice,
+      option: resolvedCurrency ?? existingOption ?? "exalted",
       max: options.budget,
     };
+  } else if (options.currency === "any") {
+    if (isRecord(tradeInner.price)) {
+      const nextPrice: Record<string, unknown> = { ...tradeInner.price };
+      delete nextPrice.option;
+      if (Object.keys(nextPrice).length > 0) {
+        tradeInner.price = nextPrice;
+      } else {
+        delete tradeInner.price;
+      }
+    }
   } else if (options.currency !== undefined) {
     const existingPrice = isRecord(tradeInner.price) ? { ...tradeInner.price } : {};
     tradeInner.price = { ...existingPrice, option: options.currency };
@@ -191,6 +267,13 @@ export function applyTradeFilters(
   if (Object.keys(tradeInner).length > 0) {
     tradeFilters.filters = tradeInner;
     filters.trade_filters = tradeFilters;
+  } else if (Object.hasOwn(filters, "trade_filters")) {
+    delete tradeFilters.filters;
+    if (Object.keys(tradeFilters).length > 0) {
+      filters.trade_filters = tradeFilters;
+    } else {
+      delete filters.trade_filters;
+    }
   }
 
   if (
@@ -209,12 +292,16 @@ export function applyTradeFilters(
     filters.req_filters = reqFilters;
   }
 
+  const nextQuery: Record<string, unknown> = { ...locked.query };
+  if (Object.keys(filters).length > 0) {
+    nextQuery.filters = filters;
+  } else {
+    delete nextQuery.filters;
+  }
+
   return lockSecurableQuery({
     ...locked,
-    query: {
-      ...locked.query,
-      ...(Object.keys(filters).length > 0 ? { filters } : {}),
-    },
+    query: nextQuery,
   });
 }
 

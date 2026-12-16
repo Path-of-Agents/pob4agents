@@ -25,7 +25,7 @@ import { fetchLiveSlotRedTextGateWarning, isNoBuildError } from "../live_build.j
 import {
   collectRedactedTradeWarnings,
   createCliTrade2Session,
-  parseTrade2CurrencyFlag,
+  parseOptionalTrade2CurrencyFlag,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,
   resolveDefaultLeagueForRealm,
@@ -73,7 +73,7 @@ export async function handleTradeRecommend(
     parsed.strings.get("--league"),
     parsed.strings.get("--meta-dir"),
   );
-  const currency = parseTrade2CurrencyFlag(parsed.strings.get("--currency"));
+  const currency = parseOptionalTrade2CurrencyFlag(parsed.strings.get("--currency"));
   const budget = parseFloatFlag(parsed.strings.get("--budget"), "--budget", { min: 0.01 });
   const statName = parsed.strings.get("--stat");
   const ehpWeight =

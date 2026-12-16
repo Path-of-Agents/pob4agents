@@ -181,6 +181,24 @@ export function parseTrade2CurrencyFlag(raw: string | undefined): Trade2Currency
   );
 }
 
+export function parseOptionalTrade2CurrencyFlag(
+  raw: string | undefined,
+): Trade2Currency | "any" | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const low = raw.trim().toLowerCase();
+  if (low === "any" || low === "exalted" || low === "chaos" || low === "divine") {
+    return low;
+  }
+  throw new AppError(
+    "POE2-INVALID-ARGS",
+    "InvalidArgs",
+    `Unsupported --currency '${echoArg(raw)}' (expected any|exalted|chaos|divine).`,
+    { exitCode: EXIT_CODES.INVALID_ARGS },
+  );
+}
+
 /**
  * Single CLI gateway into `@pob4agents/importers` `auth_guard.ts`.
  * `apps/cli` NEVER reads `POB2_POESESSID` / `POB2_POE_COOKIE` / `POB2_CN_POESESSID` directly
