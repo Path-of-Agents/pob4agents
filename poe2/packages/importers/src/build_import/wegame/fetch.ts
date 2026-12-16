@@ -15,6 +15,7 @@ import {
   loadPassiveNamesByStringIdFromTree,
   parsePassiveNamesByStringIdFromLua,
 } from "@pob4agents/lua-bridge";
+import { enrichCatalogGemsFromEngineLua } from "../../game_data/engine_triggered_skills.js";
 import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import {
   assertNotOffline,
@@ -292,7 +293,13 @@ function readL10nEntries(filePath: string): ReadonlyArray<readonly [string, stri
   }
 }
 
-const L10N_FILES = ["items.json", "uniques.json", "passives.json", "stats.json"] as const;
+const L10N_FILES = [
+  "items.json",
+  "uniques.json",
+  "passives.json",
+  "stats.json",
+  "gems.json",
+] as const;
 const MAX_TRANSLATOR_CACHE_PER_STORE = 8;
 const TRANSLATOR_STORE_CACHE = new WeakMap<GameDataStore, Map<string, WeGameTranslator>>();
 
@@ -481,39 +488,15 @@ export function createWeGameTranslatorFromStore(
   const runes = runeInstillData.runes;
   const instills = runeInstillData.instills;
   const rawGems = s.getGems();
-  const baseTypeBySkillId = new Map<string, string>();
-  const gameIdByGemId = new Map<string, string>();
-  const gameIdBySkillId = new Map<string, string>();
-  if (s.engineDir !== undefined && s.engineDir.trim().length > 0) {
-    const luaSource = s.getGemLuaSource();
-    for (const sk of luaSource.skills) {
-      if (sk.fromItem === true && sk.baseTypeName !== undefined && sk.baseTypeName.length > 0) {
-        baseTypeBySkillId.set(sk.skillId, sk.baseTypeName);
-      }
-    }
-    for (const lg of luaSource.gems) {
-      if (lg.gameId !== undefined && lg.gameId.length > 0) {
-        gameIdByGemId.set(lg.gemId, lg.gameId);
-        if (!gameIdBySkillId.has(lg.grantedEffectId)) {
-          gameIdBySkillId.set(lg.grantedEffectId, lg.gameId);
-        }
-      }
-    }
-  }
   const gems =
-    baseTypeBySkillId.size > 0 || gameIdByGemId.size > 0
-      ? rawGems.map((g) => {
-          const baseTypeName = baseTypeBySkillId.get(g.skillId);
-          const gameId = gameIdByGemId.get(g.gemId) ?? gameIdBySkillId.get(g.skillId);
-          if (baseTypeName === undefined && gameId === undefined) {
-            return g;
-          }
-          return {
-            ...g,
-            ...(baseTypeName !== undefined ? { baseTypeName } : {}),
-            ...(gameId !== undefined ? { gameId } : {}),
-          };
-        })
+    s.engineDir !== undefined && s.engineDir.trim().length > 0
+      ? (() => {
+          const luaSource = s.getGemLuaSource();
+          return enrichCatalogGemsFromEngineLua(rawGems, luaSource.gems, luaSource.skills, {
+            twDir,
+            cnDir,
+          });
+        })()
       : rawGems;
 
   const validBases = Object.keys(l10n.baseToSlug);

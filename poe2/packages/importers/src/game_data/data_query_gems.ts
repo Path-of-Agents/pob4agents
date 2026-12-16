@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan } from "@pob4agents/core";
+import { buildEngineOnlyTriggeredCatalogGems } from "./engine_triggered_skills.js";
 import {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
+  getPatch10RemovedGemNote,
   UNOBTAINABLE_1_0_LABEL,
 } from "./gem_obtainability.js";
 import {
@@ -34,21 +36,71 @@ export function matchesNeedle(haystack: string, needleLow: string, needleFolded:
   return low.includes(needleLow) || foldHan(low).includes(needleFolded);
 }
 
-export function queryGemsData(
-  store: GameDataStore,
-  needleLow: string,
-  needleFolded: string,
-  limit: number,
-  options: QueryGemsOptions = {},
-): QueryGemsResult {
-  const includeUnobtainable = options.includeUnobtainable === true;
-  const luaSrc = store.getGemLuaSource();
-  const hasLoadedEngineGems = luaSrc.gems.length > 0;
+function appendEngineOnlyTriggeredGems(params: {
+  readonly store: GameDataStore;
+  readonly catalogGems: readonly ReturnType<GameDataStore["getGems"]>[number][];
+  readonly luaSrc: ReturnType<GameDataStore["getGemLuaSource"]>;
+  readonly skillById: ReadonlyMap<string, ParsedSkillQualityEntry>;
+  readonly needleLow: string;
+  readonly needleFolded: string;
+  readonly limit: number;
+  readonly includeUnobtainable: boolean;
+  readonly out: Record<string, unknown>[];
+}): void {
+  if (params.out.length >= params.limit || params.luaSrc.skills.length === 0) {
+    return;
+  }
+  const engineTriggered = buildEngineOnlyTriggeredCatalogGems(
+    params.catalogGems,
+    params.luaSrc.gems,
+    params.luaSrc.skills,
+    { engineDir: params.store.engineDir },
+  );
+  for (const gem of engineTriggered) {
+    if (params.out.length >= params.limit) {
+      break;
+    }
+    if (
+      !matchesNeedle(gem.name, params.needleLow, params.needleFolded) &&
+      !matchesNeedle(gem.zhCn, params.needleLow, params.needleFolded) &&
+      !matchesNeedle(gem.zhTw, params.needleLow, params.needleFolded) &&
+      !matchesNeedle(gem.skillId, params.needleLow, params.needleFolded)
+    ) {
+      continue;
+    }
+    if (getPatch10RemovedGemNote(gem.name) !== undefined && !params.includeUnobtainable) {
+      continue;
+    }
+    const luaSkill = params.skillById.get(gem.skillId);
+    const tags = luaSkill?.skillTypes !== undefined ? [...new Set(luaSkill.skillTypes)] : [];
+    params.out.push({
+      ...gem,
+      gemType: "Item-Granted",
+      ...(tags.length > 0 ? { tags } : {}),
+      ...(luaSkill?.manaCost !== undefined ? { manaCost: luaSkill.manaCost } : {}),
+      ...(luaSkill?.castTime !== undefined ? { castTime: luaSkill.castTime } : {}),
+      ...(luaSkill?.levelRequirement !== undefined
+        ? { levelRequirement: luaSkill.levelRequirement }
+        : {}),
+      ...(luaSkill?.description ? { description: luaSkill.description } : {}),
+      ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
+        ? { stats: luaSkill.statLines }
+        : {}),
+    });
+  }
+}
+
+function buildGemLuaLookups(luaGems: readonly ParsedGemLuaEntry[]): {
+  readonly gemLuaById: ReadonlyMap<string, ParsedGemLuaEntry>;
+  readonly gemLuaByGameId: ReadonlyMap<string, ParsedGemLuaEntry>;
+  readonly gemLuaByName: ReadonlyMap<string, ParsedGemLuaEntry>;
+  readonly gemLuaByGrantedEffectId: ReadonlyMap<string, ParsedGemLuaEntry>;
+} {
   const gemLuaById = new Map<string, ParsedGemLuaEntry>();
   const gemLuaByGameId = new Map<string, ParsedGemLuaEntry>();
   const gemLuaByName = new Map<string, ParsedGemLuaEntry>();
   const gemLuaByGrantedEffectId = new Map<string, ParsedGemLuaEntry>();
-  for (const g of luaSrc.gems) {
+  for (const g of luaGems) {
     gemLuaById.set(g.gemId, g);
     if (g.gameId !== undefined && g.gameId.length > 0) {
       gemLuaByGameId.set(g.gameId, g);
@@ -66,6 +118,22 @@ export function queryGemsData(
       }
     }
   }
+  return { gemLuaById, gemLuaByGameId, gemLuaByName, gemLuaByGrantedEffectId };
+}
+
+export function queryGemsData(
+  store: GameDataStore,
+  needleLow: string,
+  needleFolded: string,
+  limit: number,
+  options: QueryGemsOptions = {},
+): QueryGemsResult {
+  const includeUnobtainable = options.includeUnobtainable === true;
+  const luaSrc = store.getGemLuaSource();
+  const hasLoadedEngineGems = luaSrc.gems.length > 0;
+  const { gemLuaById, gemLuaByGameId, gemLuaByName, gemLuaByGrantedEffectId } = buildGemLuaLookups(
+    luaSrc.gems,
+  );
   const skillById = new Map(luaSrc.skills.map((s) => [s.skillId, s]));
   const skillByName = new Map(luaSrc.skills.map((s) => [s.name.toLowerCase(), s]));
   const spiritSupByName = new Map(
@@ -76,7 +144,8 @@ export function queryGemsData(
   const filteredUnobtainable: FilteredUnobtainableGemSummary[] = [];
   let filteredUnobtainableCount = 0;
 
-  for (const gem of store.getGems()) {
+  const catalogGems = store.getGems();
+  for (const gem of catalogGems) {
     if (
       !matchesNeedle(gem.name, needleLow, needleFolded) &&
       !matchesNeedle(gem.zhCn, needleLow, needleFolded) &&
@@ -217,6 +286,18 @@ export function queryGemsData(
       break;
     }
   }
+
+  appendEngineOnlyTriggeredGems({
+    store,
+    catalogGems,
+    luaSrc,
+    skillById,
+    needleLow,
+    needleFolded,
+    limit,
+    includeUnobtainable,
+    out,
+  });
 
   const warnings: string[] = [];
   if (filteredUnobtainableCount > 0) {
