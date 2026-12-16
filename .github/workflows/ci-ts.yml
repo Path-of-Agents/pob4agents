@@ -562,7 +562,8 @@ jobs:
               packages/analyzer/dist/test/live_nightguard_audit.test.js \
               apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js \
               apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js \
-              apps/cli/dist/test/skills_supports.test.js | tee "$tap_log"
+              apps/cli/dist/test/skills_supports.test.js \
+              apps/cli/dist/test/trade_rare_slot_live.test.js | tee "$tap_log"
           node -e '
             const fs = require("node:fs");
             const tap = fs.readFileSync(process.argv[1], "utf8");

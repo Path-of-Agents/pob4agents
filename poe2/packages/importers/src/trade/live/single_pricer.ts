@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readOptionalString } from "@pob4agents/core";
+import { boundLongTokens, readOptionalString, redactSecrets } from "@pob4agents/core";
 import type {
   Trade2AuthTier,
   Trade2Currency,
@@ -78,6 +78,7 @@ export interface RecommendForSlotResult {
   readonly total: number | null;
   readonly evaluated: number;
   readonly upgrades: number;
+  readonly luaEvaluated: boolean;
   readonly searchUrl: string | null;
   readonly tradeUrl: string;
   readonly results: readonly RecommendedListingRow[];
@@ -165,6 +166,7 @@ export async function recommendForSlot(
       total: searchRes.total,
       evaluated: 0,
       upgrades: 0,
+      luaEvaluated: false,
       searchUrl: searchRes.searchUrl,
       tradeUrl: searchRes.tradeUrl,
       results: [],
@@ -182,17 +184,76 @@ export async function recommendForSlot(
   }
 
   const evalMap = new Map<string, EvaluatedCandidateItem>();
-  if (options.evaluateItems !== undefined) {
+  const evalWarnings: string[] = [];
+  if (options.evaluateItems === undefined) {
+    evalWarnings.push(
+      "PoB2 engine evaluation (trade_eval_items) was skipped because no live daemon build is available; DPS/EHP deltas were not calculated.",
+    );
+  } else {
     const payload = searchRes.listings.map((row) => ({
       id: row.id,
       itemText: tradeListingToPob2ItemText(rawById.get(row.id) ?? {}),
     }));
-    const evalResults = await options.evaluateItems(payload);
-    if (evalResults !== undefined) {
-      for (const ev of evalResults) {
-        evalMap.set(ev.id, ev);
+    try {
+      const evalResults = await options.evaluateItems(payload);
+      if (evalResults !== undefined) {
+        for (const ev of evalResults) {
+          evalMap.set(ev.id, ev);
+        }
       }
+      if (evalMap.size === 0) {
+        evalWarnings.push(
+          "PoB2 engine evaluation (trade_eval_items) returned 0 results; DPS/EHP deltas were not calculated.",
+        );
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const clean = boundLongTokens(
+        redactSecrets(raw)
+          .replace(/[\r\n\u2028\u2029]+/g, " ")
+          .trim(),
+      );
+      const detail = clean.length > 240 ? `${clean.slice(0, 237)}...` : clean;
+      evalWarnings.push(
+        `PoB2 engine evaluation (trade_eval_items) failed (${detail}); DPS/EHP deltas were not calculated.`,
+      );
     }
+  }
+
+  const luaEvaluated = evalMap.size > 0;
+  if (!luaEvaluated) {
+    const unverifiedRows: RecommendedListingRow[] = searchRes.listings
+      .slice(0, limit)
+      .map((row, idx) => ({
+        ...row,
+        rank: idx + 1,
+        valid: false,
+        scoreDelta: 0,
+        dpsPct: null,
+        ehpPct: null,
+      }));
+    return {
+      ok: true,
+      game: "poe2",
+      tier: "L1",
+      slot: options.slot,
+      realm: options.realm,
+      league: options.league,
+      authTier: searchRes.authTier,
+      authFallback: searchRes.authFallback,
+      ...(searchRes.degradedReason !== undefined
+        ? { degradedReason: searchRes.degradedReason }
+        : {}),
+      total: searchRes.total,
+      evaluated: 0,
+      upgrades: 0,
+      luaEvaluated: false,
+      searchUrl: searchRes.searchUrl,
+      tradeUrl: searchRes.tradeUrl,
+      results: unverifiedRows,
+      byBase: [],
+      warnings: [...searchRes.warnings, ...evalWarnings],
+    };
   }
 
   const combined: RecommendedListingRow[] = searchRes.listings.map((row, idx) => {
@@ -200,8 +261,8 @@ export async function recommendForSlot(
     return {
       ...row,
       rank: idx + 1,
-      valid: ev !== undefined ? ev.valid : true,
-      scoreDelta: ev !== undefined ? ev.scoreDelta : (row.localScore ?? 0),
+      valid: ev !== undefined ? ev.valid : false,
+      scoreDelta: ev !== undefined ? ev.scoreDelta : 0,
       dpsPct: ev !== undefined ? ev.dpsPct : null,
       ehpPct: ev !== undefined ? ev.ehpPct : null,
     };
@@ -209,6 +270,9 @@ export async function recommendForSlot(
 
   const usable = combined.filter((r) => r.valid).sort((a, b) => b.scoreDelta - a.scoreDelta);
   const upgrades = usable.filter((r) => r.scoreDelta > 0);
+  const rankedResults: RecommendedListingRow[] = (upgrades.length > 0 ? upgrades : usable)
+    .slice(0, limit)
+    .map((row, idx) => ({ ...row, rank: idx + 1 }));
   const bestByBase = new Map<string, RecommendedListingRow>();
   for (const row of usable) {
     if (row.baseType.length === 0) {
@@ -219,7 +283,9 @@ export async function recommendForSlot(
       bestByBase.set(row.baseType, row);
     }
   }
-  const byBase = [...bestByBase.values()].sort((a, b) => b.scoreDelta - a.scoreDelta);
+  const byBase = [...bestByBase.values()]
+    .sort((a, b) => b.scoreDelta - a.scoreDelta)
+    .map((row, idx) => ({ ...row, rank: idx + 1 }));
 
   return {
     ok: true,
@@ -232,12 +298,13 @@ export async function recommendForSlot(
     authFallback: searchRes.authFallback,
     ...(searchRes.degradedReason !== undefined ? { degradedReason: searchRes.degradedReason } : {}),
     total: searchRes.total,
-    evaluated: searchRes.listings.length,
+    evaluated: evalMap.size,
     upgrades: upgrades.length,
+    luaEvaluated: true,
     searchUrl: searchRes.searchUrl,
     tradeUrl: searchRes.tradeUrl,
-    results: (upgrades.length > 0 ? upgrades : usable).slice(0, limit),
+    results: rankedResults,
     byBase,
-    warnings: searchRes.warnings,
+    warnings: [...searchRes.warnings, ...evalWarnings],
   };
 }

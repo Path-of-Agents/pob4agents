@@ -365,9 +365,8 @@ function dispatchMockRpc(
   }
   if (method === "trade_generate_query") {
     return {
-      queryJson: JSON.stringify({
-        query: { status: { option: "securable" }, stats: [{ type: "and", filters: [] }] },
-      }),
+      queryJson:
+        '{"query":{"status":{"option":"securable"},"stats":[{"type":"weight","filters":[{"id":"explicit.stat_3299347043","value":{"weight":10}}]}]},"sort":{"statgroup.0":"desc"}}',
     };
   }
   if (method === "compute_grad_build") {

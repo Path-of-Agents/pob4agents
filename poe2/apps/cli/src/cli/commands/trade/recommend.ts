@@ -25,11 +25,225 @@ import { fetchLiveSlotRedTextGateWarning, isNoBuildError } from "../live_build.j
 import {
   collectRedactedTradeWarnings,
   createCliTrade2Session,
+  isDaemonUnreachableError,
+  mergeDeduplicatedWarnings,
   parseOptionalTrade2CurrencyFlag,
   parseTrade2RealmFlag,
   resolveCliCxPriceBook,
   resolveDefaultLeagueForRealm,
+  sanitizeTradeErrorDetail,
 } from "./helpers.js";
+
+type RecommendForSlotResult = Awaited<ReturnType<typeof recommendForSlot>>;
+type RecommendedListingRow = RecommendForSlotResult["results"][number];
+
+function escapeMdCell(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\|/g, "\\|")
+    .trim();
+}
+
+function formatCandidateItemLabel(row: RecommendedListingRow): string {
+  const name = row.name.trim();
+  const base = row.baseType.trim();
+  let label =
+    name.length > 0 && base.length > 0 && name !== base && !name.endsWith(base)
+      ? `${name} (${base})`
+      : name || base || row.id;
+  if (row.corrupted) {
+    label = `${label} [corrupted]`;
+  }
+  return escapeMdCell(label);
+}
+
+function formatCandidatePrice(row: RecommendedListingRow): string {
+  if (row.priceAmount === null) {
+    return "N/A";
+  }
+  const currency = row.priceCurrency.trim() || "exalted";
+  const base = `${row.priceAmount} ${currency}`;
+  if (row.priceEx !== null && currency !== "exalted") {
+    return escapeMdCell(`${base} (~${row.priceEx} ex)`);
+  }
+  return escapeMdCell(base);
+}
+
+function formatSignedPct(val: number | null): string {
+  if (val === null || !Number.isFinite(val)) {
+    return "N/A";
+  }
+  const sign = val > 0 ? "+" : "";
+  return `${sign}${val.toFixed(1)}%`;
+}
+
+function formatSignedScore(val: number): string {
+  if (!Number.isFinite(val)) {
+    return "N/A";
+  }
+  const sign = val > 0 ? "+" : "";
+  return `${sign}${val.toFixed(3)}`;
+}
+
+function renderTradeRecommendMarkdown(
+  rec: RecommendForSlotResult,
+  safeWarnings: readonly string[],
+  queriedAt: string,
+): string {
+  const evalSuffix = rec.tier === "L1" && !rec.luaEvaluated ? " (Lua eval not run)" : "";
+  const lines: string[] = [
+    `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`,
+    `- Total: ${rec.total ?? "N/A"} | Evaluated: ${rec.evaluated}${evalSuffix} | Upgrades: ${rec.upgrades}`,
+    `- URL: ${rec.searchUrl ?? rec.tradeUrl}`,
+    `- Snapshot: ${queriedAt} (live point-in-time; do not cache or reuse)`,
+    ...safeWarnings.map((w) => `- [warning] ${w}`),
+  ];
+
+  if (rec.results.length > 0) {
+    if (!rec.luaEvaluated) {
+      lines.push(
+        "- Note: Lua DPS/EHP evaluation was not run; listings below are unverified search hits, not confirmed upgrades.",
+      );
+      lines.push(
+        "",
+        "| # | Item | Price | DPS Δ | EHP Δ | Status |",
+        "| --- | --- | --- | --- | --- | --- |",
+      );
+      for (const row of rec.results) {
+        lines.push(
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | unverified |`,
+        );
+      }
+    } else {
+      lines.push(
+        "",
+        "| # | Item | Price | DPS Δ | EHP Δ | Score Δ | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+      );
+      for (const row of rec.results) {
+        const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
+        lines.push(
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status} |`,
+        );
+      }
+    }
+  } else if (rec.tier === "L0") {
+    lines.push(
+      "- No live listings fetched (L0 shortlink mode; open the Trade2 URL above to browse).",
+    );
+  } else if (!rec.luaEvaluated) {
+    lines.push("- No candidate listings evaluated (Lua DPS/EHP evaluation was not run).");
+  } else {
+    lines.push(`- No valid upgrade candidates found among ${rec.evaluated} evaluated listing(s).`);
+  }
+
+  return lines.join("\n");
+}
+
+interface ResolvedRecommendQuery {
+  readonly baseQuery: Trade2QueryBody;
+  readonly daemonAvailable: boolean;
+  readonly warnings: readonly string[];
+}
+
+async function resolveRecommendBaseQuery(
+  ctx: CliCommandContext,
+  options: {
+    readonly queryRaw: string | undefined;
+    readonly canonSlot: string;
+    readonly league: string;
+    readonly statName: string | undefined;
+    readonly ehpWeight: number;
+    readonly target: string;
+    readonly explicitTarget: string | undefined;
+  },
+): Promise<ResolvedRecommendQuery> {
+  if (options.queryRaw !== undefined) {
+    const baseQuery = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
+    const daemonAvailable = readDaemonState(ctx.runtimeDir) !== null;
+    return {
+      baseQuery,
+      daemonAvailable,
+      warnings: daemonAvailable
+        ? []
+        : [
+            "PoB2 daemon is not running; Lua DPS/EHP evaluation (trade_eval_items) will be skipped.",
+          ],
+    };
+  }
+  if (readDaemonState(ctx.runtimeDir) === null) {
+    return {
+      baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
+      daemonAvailable: false,
+      warnings: [
+        "PoB2 daemon is not running; used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.",
+      ],
+    };
+  }
+  try {
+    const gen = await callDaemon(
+      "rpc",
+      {
+        target: options.target,
+        method: "trade_generate_query",
+        params: {
+          slotName: options.canonSlot,
+          league: options.league,
+          stat: options.statName,
+          ehpWeight: options.ehpWeight,
+        },
+        timeoutMs: 120_000,
+        ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
+      },
+      {
+        runtimeDir: ctx.runtimeDir,
+        env: ctx.env,
+        platform: ctx.options.platform,
+        autoStart: false,
+        timeoutMs: 120_000,
+      },
+    );
+    const luaErr = readStringOr(gen, "error").trim();
+    if (luaErr.length > 0) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        `trade_generate_query failed for slot '${options.canonSlot}': ${sanitizeTradeErrorDetail(luaErr)}`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
+    const qJson = readStringOr(gen, "queryJson");
+    if (qJson.length === 0) {
+      throw new AppError(
+        "POE2-BRIDGE-ERROR",
+        "BridgeError",
+        `Daemon returned empty trade_generate_query for slot '${options.canonSlot}'.`,
+        { exitCode: EXIT_CODES.ENGINE_UNAVAILABLE },
+      );
+    }
+    const parsedQuery: unknown = JSON.parse(qJson);
+    return {
+      baseQuery: extractWeightedBodyFromPobQuery(parsedQuery, { maxFilters: 35 }),
+      daemonAvailable: true,
+      warnings: [],
+    };
+  } catch (err) {
+    if (options.explicitTarget !== undefined && isNoBuildError(err)) {
+      throw err;
+    }
+    if (options.explicitTarget === undefined && isDaemonUnreachableError(err)) {
+      const detail = sanitizeTradeErrorDetail(err);
+      return {
+        baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
+        daemonAvailable: false,
+        warnings: [
+          `PoB2 daemon unreachable (${detail}); used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.`,
+        ],
+      };
+    }
+    throw err;
+  }
+}
 
 export async function handleTradeRecommend(
   ctx: CliCommandContext,
@@ -88,48 +302,18 @@ export async function handleTradeRecommend(
   const explicitTarget = parsed.strings.get("--target");
   const target = resolveTargetSlot(explicitTarget, ctx.env);
 
-  const queryRaw = parsed.strings.get("--query");
-  let baseQuery: Trade2QueryBody;
-  let daemonAvailable = false;
-
-  if (queryRaw !== undefined) {
-    baseQuery = lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd));
-  } else if (readDaemonState(ctx.runtimeDir) !== null) {
-    try {
-      const gen = await callDaemon(
-        "rpc",
-        {
-          target,
-          method: "trade_generate_query",
-          params: { slotName: canonSlot, league, stat: statName, ehpWeight },
-          ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
-        },
-        {
-          runtimeDir: ctx.runtimeDir,
-          env: ctx.env,
-          platform: ctx.options.platform,
-          autoStart: false,
-          timeoutMs: 120_000,
-        },
-      );
-      const qJson = readStringOr(gen, "queryJson");
-      if (qJson.length > 0) {
-        const parsedQuery: unknown = JSON.parse(qJson);
-        baseQuery = extractWeightedBodyFromPobQuery(parsedQuery, { maxFilters: 35 });
-        daemonAvailable = true;
-      } else {
-        baseQuery = buildBasicSecurableQuery({ slot: canonSlot });
-        daemonAvailable = false;
-      }
-    } catch (err) {
-      if (explicitTarget !== undefined && isNoBuildError(err)) {
-        throw err;
-      }
-      baseQuery = buildBasicSecurableQuery({ slot: canonSlot });
-    }
-  } else {
-    baseQuery = buildBasicSecurableQuery({ slot: canonSlot });
-  }
+  const resolved = await resolveRecommendBaseQuery(ctx, {
+    queryRaw: parsed.strings.get("--query"),
+    canonSlot,
+    league,
+    statName,
+    ehpWeight,
+    target,
+    explicitTarget,
+  });
+  const baseQuery = resolved.baseQuery;
+  const daemonAvailable = resolved.daemonAvailable;
+  const preWarnings = resolved.warnings;
 
   const finalQuery = applyTradeFilters(baseQuery, { budget, currency });
   const evaluateItems = daemonAvailable
@@ -142,6 +326,7 @@ export async function handleTradeRecommend(
             target,
             method: "trade_eval_items",
             params: { slotName: canonSlot, stat: statName, ehpWeight, items },
+            timeoutMs: 120_000,
           },
           {
             runtimeDir: ctx.runtimeDir,
@@ -179,14 +364,14 @@ export async function handleTradeRecommend(
     client: session.client,
     ...(evaluateItems !== undefined ? { evaluateItems } : {}),
   });
-  const safeWarnings = collectRedactedTradeWarnings(session, rec.warnings, {
-    authFallback: rec.authFallback,
-    degradedReason: rec.degradedReason,
-  });
   const redTextGateWarning = await fetchLiveSlotRedTextGateWarning(ctx, target);
-  if (redTextGateWarning !== null && !safeWarnings.includes(redTextGateWarning)) {
-    safeWarnings.push(redTextGateWarning);
-  }
+  const safeWarnings = mergeDeduplicatedWarnings(
+    collectRedactedTradeWarnings(session, [...preWarnings, ...rec.warnings], {
+      authFallback: rec.authFallback,
+      degradedReason: rec.degradedReason,
+    }),
+    redTextGateWarning !== null ? [redTextGateWarning] : undefined,
+  );
   const payload = {
     ...rec,
     cxSource: priceBook.sourceSummary,
@@ -194,12 +379,6 @@ export async function handleTradeRecommend(
     warnings: safeWarnings,
   };
   const queriedAt = new Date().toISOString();
-  const md = [
-    `### PoE2 Trade2 Upgrades — ${rec.slot} (${rec.tier} | realm=${rec.realm} | authTier=${rec.authTier})`,
-    `- Total: ${rec.total ?? "N/A"} | Evaluated: ${rec.evaluated} | Upgrades: ${rec.upgrades}`,
-    `- URL: ${rec.searchUrl ?? rec.tradeUrl}`,
-    `- Snapshot: ${queriedAt} (live point-in-time; do not cache or reuse)`,
-    ...safeWarnings.map((w) => `- [warning] ${w}`),
-  ].join("\n");
+  const md = renderTradeRecommendMarkdown(rec, safeWarnings, queriedAt);
   return emitCommandOutput(ctx, payload, md);
 }

@@ -16,7 +16,11 @@ import {
 } from "@pob4agents/core";
 import { clearGameDataStoreCache } from "@pob4agents/importers";
 import { type BridgePool, normalizeSlotName, validateRpcMethod } from "@pob4agents/lua-bridge";
-import type { RedTextGateSummary } from "@pob4agents/schema";
+import {
+  MAX_BRIDGE_RPC_TIMEOUT_MS,
+  MIN_BRIDGE_RPC_TIMEOUT_MS,
+  type RedTextGateSummary,
+} from "@pob4agents/schema";
 import { checkAndApplyUpdates, getActiveLang, setActiveLang } from "@pob4agents/updater";
 import type { DaemonRpcHost } from "../types.js";
 
@@ -126,6 +130,32 @@ export function requireBridgePool(host: DaemonRpcHost): BridgePool {
   return pool;
 }
 
+function parseOptionalBridgeTimeoutMs(
+  params: Readonly<Record<string, unknown>>,
+): number | undefined {
+  if (!Object.hasOwn(params, "timeoutMs")) {
+    return undefined;
+  }
+  const raw = params.timeoutMs;
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (
+    typeof raw !== "number" ||
+    !Number.isSafeInteger(raw) ||
+    raw < MIN_BRIDGE_RPC_TIMEOUT_MS ||
+    raw > MAX_BRIDGE_RPC_TIMEOUT_MS
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `bridge_rpc 'timeoutMs' must be an integer between ${MIN_BRIDGE_RPC_TIMEOUT_MS} and ${MAX_BRIDGE_RPC_TIMEOUT_MS}.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  return raw;
+}
+
 /** One raw bridge method on a slot's engine (the `bridge_rpc` action). */
 export async function handleBridgeRpc(
   host: DaemonRpcHost,
@@ -141,6 +171,7 @@ export async function handleBridgeRpc(
     });
   }
   validateRpcMethod(method);
+  const timeoutMs = parseOptionalBridgeTimeoutMs(params);
   const exempt = BRIDGE_RPC_SLOT_EXEMPT_METHODS.has(method);
   const rec = exempt ? undefined : host.requireLoadedSlot(target);
   const ack = readOptionalString(params, "red_text_ack");
@@ -159,7 +190,7 @@ export async function handleBridgeRpc(
         }
       }
     }
-    return client.callRaw(method, rpcParams);
+    return client.callRaw(method, rpcParams, timeoutMs);
   });
   return { ok: true, game: GAME_ID, target, method, result };
 }

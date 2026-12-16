@@ -21,7 +21,28 @@ export const LONG_RPC_METHODS: ReadonlySet<string> = new Set([
   "eval_node_paths",
   "gem_search",
   "import_code",
+  "trade_generate_query",
+  "trade_eval_items",
 ]);
+
+export function resolveRpcTimeoutMs(
+  method: string,
+  timeoutMs: number | undefined,
+  defaultTimeoutMs: number,
+): number {
+  if (timeoutMs !== undefined) {
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Bridge RPC timeoutMs must be a positive finite number (got ${String(timeoutMs)}).`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    return timeoutMs;
+  }
+  return LONG_RPC_METHODS.has(method) ? LONG_RPC_TIMEOUT_MS : defaultTimeoutMs;
+}
 
 const OPTIONAL_BRIDGE_GATE_PREFIX = "LaunchServer.lua present (OAuth loopback)";
 

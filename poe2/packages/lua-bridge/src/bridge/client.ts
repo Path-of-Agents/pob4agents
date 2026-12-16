@@ -30,11 +30,10 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_STARTUP_TIMEOUT_MS,
   defaultSpawnChild,
-  LONG_RPC_METHODS,
-  LONG_RPC_TIMEOUT_MS,
   makeBridgeUnavailableError,
   makePipeBridgeError,
   resolveBlockingBridgeGateFailures,
+  resolveRpcTimeoutMs,
   toBridgeAppError,
   validateBatchCalls,
   wireChildStreamDecoders,
@@ -547,8 +546,7 @@ export class BridgeClient implements BridgeTransport {
     params: Readonly<Record<string, unknown>> = {},
     timeoutMs?: number | undefined,
   ): Promise<Record<string, unknown>> {
-    const effTimeout =
-      timeoutMs ?? (LONG_RPC_METHODS.has(method) ? LONG_RPC_TIMEOUT_MS : this.defaultTimeoutMs);
+    const effTimeout = resolveRpcTimeoutMs(method, timeoutMs, this.defaultTimeoutMs);
     const results = await this.callBatchRaw([{ method, params }], effTimeout);
     return results[0] ?? {};
   }
