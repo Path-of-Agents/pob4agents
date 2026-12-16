@@ -139,6 +139,7 @@
   ```bash
   curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh | bash
   ```
+- **PoE2 实测机制库**：[https://cookbook.moulei.win](https://cookbook.moulei.win)（免登录浏览已知 PoB2 算错/未模拟的 1.0 机制，支持网页投稿或在聊天中用 `pob2 cookbook draft` 生成预填确认链接）。
 
 #### 国内直连与 GitCode 镜像（按版本区分，切勿混用）
 
@@ -158,7 +159,7 @@
   - **版本边界**：现网 `poe2-v0.1.2` 尚未包含上述两个归档；在 `0.1.2` 上初始化引擎若直连 GitHub 失败，仍需配合 `--proxy` / `POB2_PROXY`、`--mirror` / `POB2_GITHUB_MIRROR` 或 `--from-dir`。
 - **PoE1（`pob`，暂未接入 GitCode 安装源）**：**不存在 `POB_SOURCE=gitcode`，切勿编造或尝试**。直连 GitHub 失败时，先询问用户本地代理地址并设置 `POB_PROXY`（如 `http://127.0.0.1:<端口>`）或 `POB_GITHUB_MIRROR` 后重试；引擎初始化失败走 `pob bootstrap --from-dir "<本地路径>"`。
 
-后续升级：PoE1 运行 `pob self-update` + `pob setup --global`；PoE2 重新运行上方 `install-poe2` 脚本更新 CLI，再用 `pob2 update` 更新引擎（`poe2-v0.1.3+` 国内直连可加 `--source gitcode`；仅查 CLI 是否有新版用 `pob2 update --check --cli`），最后运行 `pob2 setup --global` 同步 Skill。
+后续升级：PoE1 运行 `pob self-update` + `pob setup --global`；PoE2 首次安装建议运行 `pob2 setup --global`，后续通过 `install-poe2` 脚本、Scoop 更新（`scoop update pob2`）、`pob2 update`（`poe2-v0.1.3+` 国内直连可加 `--source gitcode`；仅查 CLI 是否有新版用 `pob2 update --check --cli`）或人类模式启动期漂移检测均会自动刷新本机已安装的全局 Skill 副本。
 
 ### 2. 初始化本地 PoB 引擎与语言
 
@@ -213,7 +214,7 @@ pob2 setup --global   # 流放之路 2
   > **安装完别在当前窗口直接聊 BD，请开启新对话进行使用！**
 - **升级完成**：
   - **PoE1（`pob`）**：当用户要求更新 `pob4agents` 时，升级前先记录旧版本号（`pob --version`），再运行 `pob self-update`（或安装脚本）和 `pob setup --global`；随后将本次升级区间对应的更新说明（来自 `pob self-update` 输出、`pob changelog --since <旧版本号>`，或当旧版本早于 `pob changelog` 时直接读取 [`poe1/CHANGELOG.md`](poe1/CHANGELOG.md)）**直接以正文完整原样转达给用户**（保留全部条目、吐槽与末尾署名/star 提示，不要套代码块、不要删减改写，也不要额外重复总结）。
-  - **PoE2（`pob2`）**：重新运行 `install-poe2` 脚本更新 CLI，运行 `pob2 update` 更新引擎（`poe2-v0.1.3+` 国内直连可用 `pob2 update --source gitcode`）并执行 `pob2 setup --global`，更新日志见 `pob2 changelog` 或 [`poe2/CHANGELOG.md`](poe2/CHANGELOG.md)。
+  - **PoE2（`pob2`）**：首次安装建议运行 `pob2 setup --global`；后续通过 `install-poe2` 脚本、Scoop 更新、`pob2 update`（`poe2-v0.1.3+` 国内直连可用 `pob2 update --source gitcode`）或人类模式启动期漂移检测均会自动刷新本机已安装的全局 Skill 副本，更新日志见 `pob2 changelog` 或 [`poe2/CHANGELOG.md`](poe2/CHANGELOG.md)。
   - 升级完成后，提醒用户新开一个对话窗口让新 Skill 生效（如变动了安装路径，先彻底退出并重启客户端再新开窗口）。
 - **收到用户发来的 Cookie 时（PoE1 与 PoE2 环境变量名不同，严禁混写）**：
 

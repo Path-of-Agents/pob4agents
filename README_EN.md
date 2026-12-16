@@ -21,7 +21,7 @@ This repository ships two physically isolated headless Path of Building CLIs tha
 | **Agent Skill** | [`poe1/cli/src/pob_cli/skill/SKILL.md`](poe1/cli/src/pob_cli/skill/SKILL.md) (`pob-poe1`) | [`poe2/skill/SKILL.md`](poe2/skill/SKILL.md) (`pob-poe2`, bundled inside `pob2` and deployed via `pob2 setup --global`) |
 | **Highlights** | Global/TW/CN trade search & budget planner, fast Timeless Jewel seed hunt, T16/T17 map regex, stat weights & multi-variant comparison | Passwordless CN WeGame share-link import, `pob2 craft` crafting odds & MDP routes, amulet instillation & rune/soul-core Pareto ranking, resistance cap+overcap fixing & Spirit knapsack |
 
-> **PoE2 (`pob2`) Quick Start**: On Windows run `irm https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1 | iex` (macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh | bash`; for CN direct downloads set `POB2_SOURCE=gitcode` via the official [GitCode mirror](https://gitcode.com/exilemoulei/pob4agents)), then run `pob2 bootstrap` to initialize the headless PoB2 engine and `pob2 setup --global` to install the bundled Skill. See [`poe2/README_EN.md`](poe2/README_EN.md) for details.
+> **PoE2 (`pob2`) Quick Start**: On Windows run `irm https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.ps1 | iex` (macOS/Linux: `curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh | bash`; for CN direct downloads set `POB2_SOURCE=gitcode` via the official [GitCode mirror](https://gitcode.com/exilemoulei/pob4agents)), then run `pob2 bootstrap` to initialize the headless PoB2 engine and `pob2 setup --global` to install the bundled Skill. Browse or submit in-game verified PoB2 `1.0` discrepancies at the **PoE2 Mechanics Cookbook** ([https://cookbook.moulei.win](https://cookbook.moulei.win), or generate a pre-filled link via `pob2 cookbook draft`). See [`poe2/README_EN.md`](poe2/README_EN.md) for details.
 
 ---
 
@@ -169,7 +169,7 @@ In Chinese / mainland China environments, skip direct GitHub downloads and **pri
   - **Release boundary**: `poe2-v0.1.2` does **not** include those two archives yet. On `0.1.2`, if direct GitHub engine downloads fail, pass `--proxy` / `POB2_PROXY`, `--mirror` / `POB2_GITHUB_MIRROR`, or `--from-dir`.
 - **PoE1 (`pob`, GitCode source NOT supported yet)**: **there is no `POB_SOURCE=gitcode` — do NOT invent or run it**. If direct GitHub access fails, ask the user for their proxy URL and set `POB_PROXY` (e.g. `http://127.0.0.1:<port>`) or `POB_GITHUB_MIRROR` before retrying, or use `pob bootstrap --from-dir "<local-path>"`.
 
-For future updates: PoE1 runs `pob self-update` + `pob setup --global`; PoE2 re-runs the `install-poe2` script for the CLI, `pob2 update` for the engine (on `poe2-v0.1.3+`, add `--source gitcode` for zero-GitHub updates; check CLI version only with `pob2 update --check --cli`), and `pob2 setup --global` to refresh the Skill.
+For future updates: PoE1 runs `pob self-update` + `pob setup --global`; for PoE2, run `pob2 setup --global` on first install, and subsequent upgrades via `install-poe2.ps1/.sh`, Scoop (`scoop update pob2`), `pob2 update` (on `poe2-v0.1.3+`, add `--source gitcode` for zero-GitHub updates; check CLI version only with `pob2 update --check --cli`), or human-mode startup drift checks automatically refresh installed global Skill copies.
 
 ### 2. Bootstrap the Local PoB Engine & Language
 
@@ -226,7 +226,7 @@ It writes the Skill (`SKILL.md` and `references/`) into the skills folders of th
   > **Don't start analyzing your build in this install thread (carrying setup logs wastes tokens) — please start a new chat window before using it!**
 - **Upgrade completion**:
   - **PoE1 (`pob`)**: when the user asks to update `pob4agents`, record the old version (`pob --version`) first, run `pob self-update` (or the install script) and `pob setup --global`; then include the release notes for the upgraded version range (from `pob self-update` output, `pob changelog --since <old_ver>`, or [`poe1/CHANGELOG.md`](poe1/CHANGELOG.md) when upgrading from a build predating `pob changelog`) **verbatim as normal reply text** (preserving all items, remarks, and closing credit/Star link — do not wrap in a code block, summarize, rewrite, omit, or add a duplicate summary).
-  - **PoE2 (`pob2`)**: re-run the `install-poe2` script to update the CLI, run `pob2 update` for engine updates (add `--source gitcode` on `poe2-v0.1.3+` for zero-GitHub updates), and run `pob2 setup --global`; see `pob2 changelog` or [`poe2/CHANGELOG.md`](poe2/CHANGELOG.md) for release notes.
+  - **PoE2 (`pob2`)**: run `pob2 setup --global` on first install; later upgrades via `install-poe2.ps1/.sh`, Scoop updates, `pob2 update` (add `--source gitcode` on `poe2-v0.1.3+` for zero-GitHub updates), or human-mode startup drift checks automatically refresh installed global Skill copies. See `pob2 changelog` or [`poe2/CHANGELOG.md`](poe2/CHANGELOG.md) for release notes.
   - Remind the user to open a new chat window so the refreshed Skill takes effect (and to fully restart the client if the install path changed).
 - **When the user sends a Cookie (PoE1 & PoE2 use different env vars — never mix them)**:
 

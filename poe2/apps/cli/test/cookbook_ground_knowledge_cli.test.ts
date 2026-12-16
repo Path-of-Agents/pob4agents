@@ -119,6 +119,8 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     const statusText = await captureCli(["knowledge", "status"], { env, runtimeDir });
     assert.equal(statusText.code, 0, statusText.stderr);
     assert.ok(statusText.stdout.includes("empirical_verified=3"));
+    assert.ok(statusText.stdout.includes("https://cookbook.moulei.win"));
+    assert.equal(statusJson.stdout.includes("cookbook.moulei.win"), false);
 
     const auditStale = await captureCli(["knowledge", "audit", "--patch", "1.0", "--json"], {
       env,
@@ -317,8 +319,34 @@ describe("Cookbook CLI integration: ground, knowledge status/audit/show, and dia
     );
 
     assert.ok(md.includes("PoE2 实测机制备注 (Cookbook)"));
+    assert.ok(md.includes("https://cookbook.moulei.win"));
     assert.ok(md.includes("glacial-bolt-crystal-overlap-500ms"));
     assert.ok(md.includes("上次验证于 0.5.5，当前 1.0 待复核"));
     assert.ok(md.includes("gate->advisory"));
+
+    const enMd = formatAuditMarkdown(
+      {
+        resistances: { policy: "cap_plus_overcap_buffer_no_equalization" },
+        findings: [],
+        cookbookNotes: [
+          {
+            slug: "glacial-bolt-crystal-overlap-500ms",
+            title: "Glacial Bolt",
+            titleZh: "冰川弩箭",
+            summary: "Single crystal baseline.",
+            summaryZh: "单冰晶基线。",
+            category: "skill",
+            patchVerified: "1.0.0",
+            stale: false,
+            downgradedFromGate: false,
+            evidenceTier: "engine_verified",
+            matchedBy: ["skill:glacial bolt"],
+          },
+        ],
+      },
+      { lang: "en" },
+    );
+    assert.ok(enMd.includes("PoE2 Mechanics Notes (Cookbook)"));
+    assert.ok(enMd.includes("https://cookbook.moulei.win"));
   });
 });

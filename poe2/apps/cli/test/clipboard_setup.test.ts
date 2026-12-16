@@ -454,15 +454,21 @@ describe("#TG-TS5 pob2 setup offline skill deployment", () => {
         }
       }
 
-      // #TG-L1b: enforce SKILL.md simulated CRLF byte budget (<=6500 B) and empirical guardrails
+      // #TG-L1b: enforce SKILL.md simulated CRLF byte budget (<=6500 B), line limits, and empirical guardrails
       const skillText = fs.readFileSync(
         path.join(workspaceDir, ".agents", "skills", "pob2", "SKILL.md"),
         "utf8",
       );
       const lfText = skillText.replace(/\r\n/g, "\n");
       const crlfBytes = Buffer.byteLength(lfText.replace(/\n/g, "\r\n"), "utf8");
+      const skillLines = lfText.replace(/\n$/, "").split("\n");
       assert.ok(Buffer.byteLength(lfText, "utf8") <= 6250, `SKILL.md LF bytes exceeded 6250`);
       assert.ok(crlfBytes <= 6500, `SKILL.md simulated CRLF bytes ${crlfBytes} > 6500`);
+      assert.ok(skillLines.length <= 160, `SKILL.md line count ${skillLines.length} > 160`);
+      for (let i = 0; i < skillLines.length; i += 1) {
+        const lineLen = Array.from(skillLines[i] ?? "").length;
+        assert.ok(lineLen <= 220, `SKILL.md line ${i + 1} length ${lineLen} > 220 codepoints`);
+      }
       for (const token of [
         "--clipboard",
         "POB2_RUNTIME_DIR",
@@ -472,6 +478,9 @@ describe("#TG-TS5 pob2 setup offline skill deployment", () => {
         "POE2-NO-OP",
         "POE2-UNKNOWN-BASE",
         "POE2-CROSS-GAME-BLOCK",
+        "Cookbook 投稿触发",
+        "references/knowledge-and-verify.md",
+        "pob2 cookbook draft",
       ]) {
         assert.ok(skillText.includes(token), `SKILL.md missing guardrail token: ${token}`);
       }

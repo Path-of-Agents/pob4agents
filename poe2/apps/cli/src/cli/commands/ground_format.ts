@@ -16,6 +16,9 @@ import {
   UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/importers";
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
+import { DEFAULT_COOKBOOK_BASE_URL } from "./cookbook.js";
+
+const COOKBOOK_MISS_GUIDANCE = `Browse verified mechanics at ${DEFAULT_COOKBOOK_BASE_URL}; if you verified an in-game PoB2 discrepancy, run \`pob2 cookbook draft\` to generate a submission link.`;
 
 function appendGroundWarnings(lines: string[], warnings: readonly HallucinationWarning[]): void {
   for (const w of warnings) {
@@ -157,7 +160,9 @@ export function renderGroundLookupMarkdown(res: GroundLookupResult): string {
     res.cookbookEntries.length === 0 &&
     res.referenceEntries.length === 0
   ) {
-    lines.push("- No verified mechanics fact card or cookbook entry matched this query.");
+    lines.push(
+      `- No verified mechanics fact card or cookbook entry matched this query. ${COOKBOOK_MISS_GUIDANCE}`,
+    );
   }
   appendFactCardsMarkdown(lines, res.cards);
   appendCookbookEntriesMarkdown(lines, res.cookbookEntries);
@@ -211,9 +216,12 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
     }
     lines.push(`  - \`${echoArg(item.query)}\` — hit (${parts.join("; ")})`);
   }
+  const allMissed =
+    res.cards.length === 0 && res.cookbookEntries.length === 0 && res.referenceEntries.length === 0;
   if (res.missedQueries.length > 0) {
+    const missSuffix = allMissed ? "" : ` (${COOKBOOK_MISS_GUIDANCE})`;
     lines.push(
-      `- **Missed Queries (0 hits)**: ${res.missedQueries.map((q) => `\`${echoArg(q)}\``).join(", ")}`,
+      `- **Missed Queries (0 hits)**: ${res.missedQueries.map((q) => `\`${echoArg(q)}\``).join(", ")}${missSuffix}`,
     );
   }
   if (res.truncated) {
@@ -222,13 +230,9 @@ export function renderGroundBatchLookupMarkdown(res: GroundBatchLookupResult): s
     );
   }
   appendGroundWarnings(lines, res.warnings);
-  if (
-    res.cards.length === 0 &&
-    res.cookbookEntries.length === 0 &&
-    res.referenceEntries.length === 0
-  ) {
+  if (allMissed) {
     lines.push(
-      "- No verified mechanics fact card or cookbook entry matched any query in this batch.",
+      `- No verified mechanics fact card or cookbook entry matched any query in this batch. ${COOKBOOK_MISS_GUIDANCE}`,
     );
   }
   appendFactCardsMarkdown(lines, res.cards);

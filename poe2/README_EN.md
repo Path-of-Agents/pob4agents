@@ -108,7 +108,7 @@ Optionally pin a specific release tag with `POB2_RELEASE_TAG=poe2-vX.Y.Z`, or te
 | Codex / Antigravity / OpenCode / Generic | `~/.agents/skills/pob2` |
 | DeepSeek Harness (DSH) | `~/.dsh/skills/pob2` |
 
-Run `pob2 setup` for the current workspace only, or `pob2 setup --all` for both workspace and home. Subsequent upgrades via `install-poe2.ps1` / `install-poe2.sh` or `pob2 update` automatically run `pob2 setup --refresh-existing` to sync already-deployed Agent Skill copies (`~/.agents`, `~/.claude`, `~/.dsh`, `~/.pi/agent`, `~/.codex`, `~/.gemini/antigravity`) while skipping symlinks/source checkouts and never creating folders for unused agents.
+`pob2 setup --global` is recommended on first install (use `pob2 setup` for the current workspace only, or `pob2 setup --all` for both). Afterwards, upgrading via `install-poe2.ps1` / `install-poe2.sh`, Scoop (`scoop update pob2`), `pob2 update`, or the human-mode startup drift check automatically refreshes already-installed global Skill copies (`~/.agents`, `~/.claude`, `~/.dsh`, `~/.pi/agent`, `~/.codex`, `~/.gemini/antigravity`) while skipping symlinks and source checkouts and never creating folders for unused clients.
 
 ---
 
@@ -130,6 +130,17 @@ pob2 --help
 Trade2 queries are read-only and hard-locked to Instant Buyout (`securable`). Session cookies come only from `POB2_POESESSID` (intl/tw) or `POB2_CN_POESESSID` (cn) — never pass them on the command line.
 
 In `pob2 summary` / `pob2 diagnose` output, `versionStamp.pob2Version` is the engine's own version (e.g. `0.26.0`) while `versionStamp.targetGamePatch` is the game patch that engine simulates (e.g. `1.0`). When a loaded build's tree version differs from the installed engine's target patch, the human-readable output appends one `[待复核] <reviewReason>` line sourced from the same `versionStamp` returned by `--json`.
+
+---
+
+## 4. PoE2 Mechanics Cookbook
+
+PoB2 cannot keep up with every live `1.0` interaction immediately, so we publish in-game verified discrepancies and unmodeled mechanics in the public library: **[https://cookbook.moulei.win](https://cookbook.moulei.win)**.
+
+- **Browse without signing in**: check known PoB2 calculation gaps, reproduction steps, and verified patches directly in your browser. `pob2` also ships an offline snapshot for `pob2 ground` and `pob2 diagnose` with zero external HTTP calls.
+- **Submit new findings**: if you confirm a PoB2 miscalculation or unmodeled `1.0` mechanic in-game, submit it straight on the website — or share your test steps in chat and let your agent run `pob2 cookbook draft` to validate locally and generate a pre-filled confirmation link.
+
+---
 
 ## Docs & License
 
