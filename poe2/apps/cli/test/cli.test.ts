@@ -213,7 +213,11 @@ describe("@pob4agents/pob2-cli unified CLI kernel", () => {
   it("prints help, help --brief, version, about (GPL-3.0-only & poe2brain), and lang", async () => {
     const tmpRuntime = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-core-"));
     try {
-      const env = { POB2_RUNTIME_DIR: tmpRuntime, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const env = {
+        POB2_RUNTIME_DIR: tmpRuntime,
+        POB2_NO_CHANGELOG_NOTICE: "1",
+        POB2_NO_SKILL_SYNC: "1",
+      };
 
       const help = await captureCli(["--help"], { env });
       assert.equal(help.code, 0);
@@ -360,7 +364,11 @@ describe("@pob4agents/pob2-cli unified CLI kernel", () => {
         handler: (ctx) => emitPlainText(ctx, overLimitText),
       });
 
-      const env = { POB2_RUNTIME_DIR: tmpRuntime, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const env = {
+        POB2_RUNTIME_DIR: tmpRuntime,
+        POB2_NO_CHANGELOG_NOTICE: "1",
+        POB2_NO_SKILL_SYNC: "1",
+      };
 
       // Exact 16,000 codepoints passes through unaltered
       let atLimitOut = "";

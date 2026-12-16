@@ -467,8 +467,38 @@ self_test() {
   printf '\162' >"$d/m"
   verify_"$BACKEND" "${RFC_KEYS[1]}" "$d/m" "${RFC_SIGS[1]}" ||
     die "Backend self-test: verify_$BACKEND rejected an RFC 8032 vector when called from this shell."
+  cat >"$d/pob2-ok" <<'EOF'
+#!/bin/sh
+[ "$1" = "setup" ] && [ "$2" = "--refresh-existing" ] || exit 9
+printf '%s\n' '### PoE2 Skill Sync (source: sea-embedded)'
+printf '%s\n' '- Refreshed: test-dir (1 updated)'
+EOF
+  cat >"$d/pob2-empty" <<'EOF'
+#!/bin/sh
+printf '%s\n' 'No existing pob2 skill deployments found. Run `pob2 setup --global` to deploy.'
+EOF
+  cat >"$d/pob2-fail" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+  chmod +x "$d/pob2-ok" "$d/pob2-empty" "$d/pob2-fail"
+  local sync_ok sync_empty sync_fail sync_missing
+  sync_ok="$(sync_post_install_skills "$d/pob2-ok")"
+  case "$sync_ok" in
+    *"### PoE2 Skill Sync"*) ;;
+    *) rm -rf "$d"; die "SkillSync self-test: expected refreshed summary from sync_post_install_skills." ;;
+  esac
+  sync_empty="$(sync_post_install_skills "$d/pob2-empty")"
+  [ -z "$sync_empty" ] || { rm -rf "$d"; die "SkillSync self-test: expected silent output when no skills deployed."; }
+  sync_fail="$(sync_post_install_skills "$d/pob2-fail")"
+  case "$sync_fail" in
+    *"Warning: skill sync failed"*) ;;
+    *) rm -rf "$d"; die "SkillSync self-test: expected non-fatal warning on non-zero exit." ;;
+  esac
+  sync_missing="$(sync_post_install_skills "$d/missing-pob2")"
+  [ -z "$sync_missing" ] || { rm -rf "$d"; die "SkillSync self-test: expected silent no-op on missing binary."; }
   rm -rf "$d"
-  say "Ed25519 + mirror + source + pure-SEA + timeout self-test passed."
+  say "Ed25519 + mirror + source + pure-SEA + timeout + skill-sync self-test passed."
 }
 
 main() {
@@ -560,7 +590,7 @@ main() {
   sync_post_install_skills "$installed_bin"
   say ""
   say "Next steps:"
-  say "  1. Deploy bundled agent skill (optional): pob2 setup"
+  say "  1. First-time AI agent skill setup:       pob2 setup --global  (existing copies auto-refresh)"
   say "  2. Bootstrap the PoB2 slim engine once:   pob2 bootstrap   (uses POB2_GITHUB_MIRROR / --proxy if set)"
   say "  3. Verify with:                           pob2 about --json && pob2 status"
   handle_post_install_changelog "$installed_bin" "$prev_version"

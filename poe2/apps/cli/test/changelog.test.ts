@@ -98,6 +98,7 @@ function createSandbox(changelogMarkdown?: string): TempSandbox {
   const env: NodeJS.ProcessEnv = {
     POB2_RUNTIME_DIR: runtimeDir,
     POB2_ASSETS_DIR: assetsDir,
+    POB2_NO_SKILL_SYNC: "1",
   };
 
   return {

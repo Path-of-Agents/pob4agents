@@ -337,8 +337,29 @@ if ($SelfTest) {
         throw "Timeout self-test failed"
     }
     if ($ProgressPreference -ne "SilentlyContinue") { throw "ProgressPreference self-test failed" }
-    if (-not (Get-Command Sync-PostInstallSkills -ErrorAction SilentlyContinue)) { throw "SkillSync self-test failed" }
-    Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
+    if (-not (Get-Command Sync-PostInstallSkills -ErrorAction SilentlyContinue)) { throw "SkillSync self-test failed: function missing" }
+    $skillTestDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pob2-selftest-skill-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $skillTestDir -Force | Out-Null
+    $savedWarnPref = $WarningPreference
+    try {
+        $okCmd = Join-Path $skillTestDir "pob2-ok.cmd"
+        $emptyCmd = Join-Path $skillTestDir "pob2-empty.cmd"
+        $failCmd = Join-Path $skillTestDir "pob2-fail.cmd"
+        Set-Content -LiteralPath $okCmd -Encoding Ascii -Value "@echo off`r`nif not `"%~1`"==`"setup`" exit /b 9`r`nif not `"%~2`"==`"--refresh-existing`" exit /b 9`r`necho ### PoE2 Skill Sync (source: sea-embedded)`r`necho - Refreshed: test-dir (1 updated)"
+        Set-Content -LiteralPath $emptyCmd -Encoding Ascii -Value "@echo off`r`necho No existing pob2 skill deployments found. Run ``pob2 setup --global`` to deploy."
+        Set-Content -LiteralPath $failCmd -Encoding Ascii -Value "@echo off`r`nexit /b 1"
+        $okOut = Invoke-Pob2Utf8 -ExePath $okCmd -CliArgs @("setup", "--refresh-existing") -TimeoutMs 10000
+        if (-not $okOut -or -not $okOut.Contains("PoE2 Skill Sync")) { throw "SkillSync self-test failed: unexpected ok output" }
+        $WarningPreference = "SilentlyContinue"
+        Sync-PostInstallSkills -ExePath $okCmd
+        Sync-PostInstallSkills -ExePath $emptyCmd
+        Sync-PostInstallSkills -ExePath $failCmd
+        Sync-PostInstallSkills -ExePath (Join-Path $skillTestDir "missing-pob2.exe")
+    } finally {
+        $WarningPreference = $savedWarnPref
+        if (Test-Path -LiteralPath $skillTestDir) { Remove-Item -LiteralPath $skillTestDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress + skill-sync self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
 
@@ -449,7 +470,7 @@ try {
     Sync-PostInstallSkills -ExePath $InstalledExe
     Write-Host "Next steps:"
     Write-Host "  1. Open a new terminal (or run directly in this shell)."
-    Write-Host "  2. Deploy the bundled agent skill (optional): pob2 setup"
+    Write-Host "  2. First-time AI agent skill setup (existing copies auto-refresh): pob2 setup --global"
     Write-Host "  3. Bootstrap the headless PoB2 slim engine (uses POB2_GITHUB_MIRROR / --proxy if set):"
     Write-Host "       pob2 bootstrap"
     Write-Host "       pob2 bootstrap --proxy http://127.0.0.1:7890"
