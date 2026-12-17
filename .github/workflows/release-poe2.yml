@@ -7,8 +7,8 @@ name: Release (PoE2 Pure SEA)
 #   -> publish (draft, attest, upload, verify uploaded; promote stable poe2-v* to /releases/latest,
 #      keeping prereleases and drafts --latest=false)
 #   -> mirror-gitcode (dispatch the GitCode mirror: a GITHUB_TOKEN-published release never triggers it)
-#   -> latest-check (verify /releases/latest names a PoE2 poe2-v* release) + installer tests
-#   -> Scoop PR (bucket/pob2.json) -> best-effort main-branch GitCode mirror sync.
+#   -> latest-check (verify /releases/latest names a PoE2 poe2-v* release) + installer tests (Windows + POSIX)
+#   -> Scoop PR (bucket/pob2.json, gated on publish + Windows installer) -> best-effort main-branch GitCode mirror sync.
 on:
   push:
     tags: ["poe2-v*"]
@@ -802,7 +802,7 @@ jobs:
 
   scoop:
     name: Update the Scoop manifest (bucket/pob2.json)
-    needs: [prepare, publish, installer, installer-posix]
+    needs: [prepare, publish, installer]
     if: needs.prepare.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     permissions:
@@ -830,22 +830,84 @@ jobs:
         id: scoop_pr
         run: |
           set -euo pipefail
+          manifest_version_status() {
+            node -e '
+              const fs = require("node:fs");
+              const manifest = JSON.parse(fs.readFileSync(0, "utf8"));
+              const existing = String(manifest.version || "").trim();
+              const target = String(process.env.VERSION || "").trim();
+              const parse = (v) => {
+                const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
+                return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+              };
+              const a = parse(existing);
+              const b = parse(target);
+              if (!a || !b) {
+                process.stdout.write(`unknown ${existing || "unknown"}`);
+                process.exit(0);
+              }
+              for (let i = 0; i < 3; i += 1) {
+                if (a[i] > b[i]) { process.stdout.write(`newer ${existing}`); process.exit(0); }
+                if (a[i] < b[i]) { process.stdout.write(`older ${existing}`); process.exit(0); }
+              }
+              process.stdout.write(`equal ${existing}`);
+            '
+          }
+          check_closed_pr() {
+            local ver_info ver_cmp existing_ver
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            ver_info="$(git show origin/main:bucket/pob2.json | manifest_version_status)"
+            ver_cmp="${ver_info%% *}"
+            existing_ver="${ver_info#* }"
+            if [ "$ver_cmp" = "newer" ]; then
+              echo "Scoop PR $url is CLOSED and bucket/pob2.json on origin/main ($existing_ver) is newer than $VERSION; refusing to downgrade."
+              exit 0
+            elif [ "$ver_cmp" = "equal" ]; then
+              echo "Scoop PR $url is CLOSED, and bucket/pob2.json on origin/main already points at $VERSION."
+              echo "sync_mirror=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Scoop manifest PR $url is CLOSED while origin/main bucket/pob2.json is $existing_ver (expected >= $VERSION)."
+            exit 1
+          }
+
+          base_sha="$(git rev-parse HEAD)"
+          branch="release/scoop-$TAG"
           gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
           zip="pob4agents2-$VERSION-windows-x64.zip"
           sha="$(awk -v f="$zip" '$2 == f || $2 == "*" f { print $1 }' "$RUNNER_TEMP/SHA256SUMS.txt")"
           [ -n "$sha" ] || { echo "::error::$zip is missing from SHA256SUMS.txt"; exit 1; }
+
+          ver_info="$(manifest_version_status < bucket/pob2.json)"
+          ver_cmp="${ver_info%% *}"
+          existing_ver="${ver_info#* }"
+          if [ "$ver_cmp" = "newer" ]; then
+            echo "bucket/pob2.json on main ($existing_ver) is newer than $VERSION; refusing to downgrade."
+            open_url="$(gh pr list --head "$branch" --base main --state open --json url --jq '.[0].url // empty' || true)"
+            if [ -n "$open_url" ]; then
+              gh pr close "$open_url" --delete-branch || true
+            fi
+            exit 0
+          fi
+
           node poe2/apps/cli/scripts/release-tools.mjs update-scoop --manifest bucket/pob2.json --version "$VERSION" --sha256 "$sha"
           if git diff --quiet -- bucket/pob2.json; then
             echo "bucket/pob2.json already points at $TAG."
+            open_url="$(gh pr list --head "$branch" --base main --state open --json url --jq '.[0].url // empty' || true)"
+            if [ -n "$open_url" ]; then
+              gh pr close "$open_url" --delete-branch || true
+            fi
+            echo "sync_mirror=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          branch="release/scoop-$TAG"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
           git add bucket/pob2.json
           git commit -m "chore(scoop): update pob2 manifest to $TAG"
-          remote_sha="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
+          remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"
+          remote_sha="$(printf '%s\n' "$remote_ref" | cut -f1)"
           if [ -n "$remote_sha" ]; then
             git push --force-with-lease="refs/heads/$branch:$remote_sha" origin "$branch"
           else
@@ -857,15 +919,88 @@ jobs:
               --title "chore(scoop): update pob2 manifest to $TAG" \
               --body "Points \`scoop update pob2\` and PoE2 installers at the $TAG release. Opened by the PoE2 SEA release workflow.")"
           fi
-          gh pr merge "$url" --squash --delete-branch
-          echo "merged=true" >> "$GITHUB_OUTPUT"
+          [ -n "$url" ] || { echo "::error::Failed to resolve or create Scoop manifest PR for $branch"; exit 1; }
+
+          merged=false
+          # Wait briefly for GitHub's async PR mergeability/head sync before first merge attempt.
+          sleep 5
+          for attempt in 1 2 3 4 5; do
+            state="$(gh pr view "$url" --json state --jq .state 2>/dev/null || true)"
+            if [ "$state" = "MERGED" ]; then
+              merged=true
+              break
+            elif [ "$state" = "CLOSED" ]; then
+              check_closed_pr
+            fi
+            if gh pr merge "$url" --squash --delete-branch; then
+              merged=true
+              break
+            fi
+            state="$(gh pr view "$url" --json state --jq .state 2>/dev/null || true)"
+            if [ "$state" = "MERGED" ]; then
+              merged=true
+              break
+            elif [ "$state" = "CLOSED" ]; then
+              check_closed_pr
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              break
+            fi
+            delay=$((attempt * 5))
+            echo "::warning::Scoop PR merge attempt $attempt failed; checking main and retrying in ${delay}s"
+            if git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main; then
+              new_main_sha="$(git rev-parse origin/main)"
+              if [ "$new_main_sha" != "$base_sha" ]; then
+                echo "origin/main advanced ($base_sha -> $new_main_sha); rebuilding $branch on origin/main."
+                git checkout -B "$branch" origin/main
+                base_sha="$new_main_sha"
+                ver_info="$(manifest_version_status < bucket/pob2.json)"
+                ver_cmp="${ver_info%% *}"
+                existing_ver="${ver_info#* }"
+                if [ "$ver_cmp" = "newer" ]; then
+                  echo "bucket/pob2.json on origin/main ($existing_ver) is newer than $VERSION; refusing to downgrade."
+                  gh pr close "$url" --delete-branch || true
+                  exit 0
+                fi
+                node poe2/apps/cli/scripts/release-tools.mjs update-scoop --manifest bucket/pob2.json --version "$VERSION" --sha256 "$sha"
+                if git diff --quiet -- bucket/pob2.json; then
+                  echo "bucket/pob2.json on origin/main already points at $TAG."
+                  gh pr close "$url" --delete-branch || true
+                  echo "sync_mirror=true" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                git add bucket/pob2.json
+                git commit -m "chore(scoop): update pob2 manifest to $TAG"
+              fi
+              local_sha="$(git rev-parse HEAD)"
+              if remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"; then
+                remote_sha="$(printf '%s\n' "$remote_ref" | cut -f1)"
+                if [ -z "$remote_sha" ]; then
+                  echo "::warning::Remote branch $branch no longer exists; skipping push so next attempt can inspect PR state."
+                elif [ "$local_sha" != "$remote_sha" ]; then
+                  git push --force-with-lease="refs/heads/$branch:$remote_sha" origin "$branch" \
+                    || echo "::warning::Failed to update $branch on attempt $attempt; will retry."
+                fi
+              else
+                echo "::warning::git ls-remote for $branch failed on attempt $attempt; will retry."
+              fi
+            else
+              echo "::warning::git fetch origin main failed on attempt $attempt; will retry."
+            fi
+            sleep "$delay"
+          done
+          if [ "$merged" != true ]; then
+            echo "::error::Failed to merge Scoop manifest PR $url after 5 attempts."
+            exit 1
+          fi
+          echo "sync_mirror=true" >> "$GITHUB_OUTPUT"
 
       - name: Sync merged bucket/pob2.json to GitCode mirror
         # Merging the Scoop PR with GITHUB_TOKEN does not trigger `push: main` on mirror-gitcode.yml.
         # Dispatching without `tag` runs a lightweight main/tags sync (concurrency group refs/heads/main,
         # skips release asset re-upload) so raw.gitcode.com/.../bucket/pob2.json stays current;
         # continue-on-error prevents transient mirror dispatch glitches from failing the release.
-        if: steps.scoop_pr.outputs.merged == 'true'
+        if: steps.scoop_pr.outputs.sync_mirror == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
