@@ -1,5 +1,26 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.18
+<!-- announce -->
+
+### 中文
+
+- 统一 `@pob4agents/core` 的 EN/CN/TW 不可变尾行分类（含 PoE2 1.0 `Twice Corrupted` / `双重腐化` / `雙重汙染` 等），跨包复用于 `instill rank --ignore-corrupted`、`clipboard_parser`、`socket_rules`（`applyAnointToAmuletRaw` / `applyRunesToItemRaw`）与 `red_text_rules`，修补 `Twice Corrupted` 项链涂油漏检。
+- WeGame 1.0 物品授予技能 `Compose Requiem`（`CrossbowRequiemAmmoPlayer`）补齐 `谱写镇魂曲` / `安魂之奏` 多路径 locale overlay 与离线兜底，消除导入时的 `Unknown gem (active): 谱写镇魂曲` 告警与 `pob2 data gem` 零命中。
+- `pob2 trade search` / `trade link` 的 `--stat-filter` 在精确命中 0 条或同 `stat_*` 族多前缀时复用双向同义词表并做线性 O(n) 区间拆分精确解析（如 `最大生命`、`最大生命>=80`、`# 生命上限` 自动折叠到 `explicit.stat_3299347043`），跨族与 `value_option` 冲突仍保持 fail-closed。
+- 离线精简快照（`source === "fixture"`）下 `pob2 trade stats` 显式输出 `partialCatalog: true`、`warnings` 与 Markdown 提示，避免误把缺项当成不存在。
+- 发版流水线：`release-poe2.yml` 的 Scoop 清单自动更新 job 与 macOS `xcode-27` 安装测试解耦（`needs: [prepare, publish, installer]`），`gh pr merge` 加固为 5 次退避重试、`origin/main` 确定性重建、语义化版本防降级、`CLOSED` 早停与统一触发 GitCode 同步。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- Unified immutable trailing-line classification (including PoE2 1.0 `Twice Corrupted` / `双重腐化` / `雙重汙染`) in `@pob4agents/core` and reused it across `instill rank --ignore-corrupted`, `clipboard_parser`, `socket_rules` (`applyAnointToAmuletRaw` / `applyRunesToItemRaw`) and `red_text_rules`, fixing the missed `Twice Corrupted` amulet anoint detection.
+- Added multi-path locale overlays and an offline fallback for the WeGame 1.0 item-granted skill `Compose Requiem` (`CrossbowRequiemAmmoPlayer`, `谱写镇魂曲` / `安魂之奏`), removing the import-time `Unknown gem (active): 谱写镇魂曲` warning and the `pob2 data gem` zero-hit case.
+- `--stat-filter` in `pob2 trade search` / `trade link` now reuses the bidirectional synonym table and a linear O(n) range splitter for exact resolution when there is no exact hit or several prefixes in the same `stat_*` family (e.g. `最大生命`, `最大生命>=80`, `# 生命上限` fold to `explicit.stat_3299347043`), while cross-family and `value_option` conflicts stay fail-closed.
+- Under the offline slim snapshot (`source === "fixture"`), `pob2 trade stats` now explicitly emits `partialCatalog: true`, `warnings` and a Markdown notice so missing entries are not mistaken for nonexistent ones.
+- Release pipeline: the Scoop manifest auto-update job in `release-poe2.yml` is decoupled from the macOS `xcode-27` installer test (`needs: [prepare, publish, installer]`), and `gh pr merge` is hardened with 5 backoff retries, deterministic `origin/main` rebuild, semantic-version downgrade protection, early `CLOSED` exit and unified GitCode sync triggering.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.17
 <!-- announce -->
 
