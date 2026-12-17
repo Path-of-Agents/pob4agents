@@ -10,6 +10,7 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import type { SquireEquipmentSlotName } from "@pob4agents/schema";
 import type { GameDataStore } from "../../game_data/store.js";
 import { CLASS_SPECS, type ClassSpec } from "../wegame/tables.js";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
@@ -29,84 +30,13 @@ import {
   type D2CoreRenderedSkillGroup,
   extractD2CoreFromItemSkillLevels,
 } from "./skills.js";
+import {
+  applyD2CoreVariantSquire,
+  formatD2CoreSquireItemSetsXml,
+  selectD2CoreMainSocketGroup,
+} from "./squire.js";
+import { mapD2CoreStoryRewards } from "./story_rewards.js";
 import type { ParsedD2CoreUrl } from "./url.js";
-
-const STORY_REWARD_OPTIONS: Readonly<
-  Record<string, Readonly<Record<string, readonly [string, string]>>>
-> = {
-  "titan-medallion": {
-    charges: [
-      "questAct 2Valley of the TitansMedallion",
-      "30% increased Charm Charges Gained\n\t+1 Charm Slot",
-    ],
-    duration: [
-      "questAct 2Valley of the TitansMedallion",
-      "30% increased Charm Effect Duration\n\t+1 Charm Slot",
-    ],
-  },
-  "venom-draught": {
-    stun: ["questAct 3Venom CryptsVenom Draught", "25% increased Stun Threshold"],
-    ailments: ["questAct 3Venom CryptsVenom Draught", "30% increased Elemental Ailment Threshold"],
-    ailment: ["questAct 3Venom CryptsVenom Draught", "30% increased Elemental Ailment Threshold"],
-    mana: ["questAct 3Venom CryptsVenom Draught", "25% increased Mana Regeneration Rate"],
-  },
-  "great-white-one": {
-    kaom: [
-      "questAct 4Eye of HinekoraTribal Medicine",
-      "30% increased Global Armour, Evasion and Energy Shield",
-    ],
-    rakiata: [
-      "questAct 4Eye of HinekoraTribal Medicine",
-      "+15% of Armour also applies to Elemental Damage\n\tGain Deflection Rating equal to 12% of Evasion Rating\n\t12% faster start of Energy Shield Recharge",
-    ],
-  },
-  "tawhoa-tattoo": {
-    dex: ["questAct 4Halls Of The DeadTawhoa's Test", "+5 to Dexterity"],
-    dexterity: ["questAct 4Halls Of The DeadTawhoa's Test", "+5 to Dexterity"],
-    lightning: ["questAct 4Halls Of The DeadTawhoa's Test", "+5% to Lightning Resistance"],
-  },
-  "tasalio-tattoo": {
-    int: ["questAct 4Halls Of The DeadTasalio's Test", "+5 to Intelligence"],
-    intelligence: ["questAct 4Halls Of The DeadTasalio's Test", "+5 to Intelligence"],
-    cold: ["questAct 4Halls Of The DeadTasalio's Test", "+5% to Cold Resistance"],
-  },
-  "ngamahu-tattoo": {
-    str: ["questAct 4Halls Of The DeadNgamahu's Test", "+5 to Strength"],
-    strength: ["questAct 4Halls Of The DeadNgamahu's Test", "+5 to Strength"],
-    fire: ["questAct 4Halls Of The DeadNgamahu's Test", "+5% to Fire Resistance"],
-  },
-  "goddess-of-justice": {
-    life: [
-      "questAct 4Abandoned PrisonGoddess of Justice",
-      "30% increased Life Recovery from Flasks",
-    ],
-    mana: [
-      "questAct 4Abandoned PrisonGoddess of Justice",
-      "30% increased Mana Recovery from Flasks",
-    ],
-  },
-  "seven-pillars": {
-    resistances: ["questInterlude 2QimahSeven Pillars", "+5% to all Elemental Resistances"],
-    movement: ["questInterlude 2QimahSeven Pillars", "3% increased Movement Speed"],
-    speed: ["questInterlude 2QimahSeven Pillars", "3% increased Movement Speed"],
-    defences: [
-      "questInterlude 2QimahSeven Pillars",
-      "15% increased Global Armour, Evasion and Energy Shield",
-    ],
-    defence: [
-      "questInterlude 2QimahSeven Pillars",
-      "15% increased Global Armour, Evasion and Energy Shield",
-    ],
-    presence: ["questInterlude 2QimahSeven Pillars", "20% increased Presence Area Of Effect"],
-    aoe: ["questInterlude 2QimahSeven Pillars", "20% increased Presence Area Of Effect"],
-    cooldown: ["questInterlude 2QimahSeven Pillars", "12% increased Cooldown Recovery Rate"],
-    attributes: ["questInterlude 2QimahSeven Pillars", "+5 to all Attributes"],
-    experience: [
-      "questInterlude 2QimahSeven Pillars",
-      "5% increased Experience Gain\n\t-5% to all Elemental Resistances\n\t3% reduced Movement Speed\n\t15% reduced Global Armour, Evasion and Energy Shield\n\t20% reduced Presence Area Of Effect\n\t12% reduced Cooldown Recovery Rate\n\t5% reduced Attributes",
-    ],
-  },
-};
 
 export interface D2CoreConvertOptions {
   readonly tables: D2CoreEngineTables;
@@ -144,24 +74,10 @@ interface BuiltVariantData {
   readonly treeVersion: string;
   readonly passives: ParsedD2CorePassives;
   readonly slotBindings: readonly (readonly [string, number])[];
+  readonly squireSlotBindings: readonly (readonly [SquireEquipmentSlotName, number])[];
   readonly jewelSockets: readonly (readonly [number, number])[];
   readonly skillGroups: readonly D2CoreRenderedSkillGroup[];
   readonly questOptions: readonly (readonly [string, string])[];
-}
-
-function mapStoryRewards(rawStory: unknown): Array<readonly [string, string]> {
-  if (!isRecord(rawStory)) return [];
-  const out: Array<readonly [string, string]> = [];
-  for (const [questKey, choiceVal] of Object.entries(rawStory)) {
-    if (typeof choiceVal !== "string") continue;
-    const questTable = ownValue(STORY_REWARD_OPTIONS, questKey.trim().toLowerCase());
-    if (questTable === undefined) continue;
-    const mapped = ownValue(questTable, choiceVal.trim().toLowerCase());
-    if (mapped !== undefined) {
-      out.push(mapped);
-    }
-  }
-  return out;
 }
 
 function selectActiveVariantIndex(
@@ -286,10 +202,7 @@ function formatMultiVariantPob2Xml(params: {
 }): string {
   const csv = (nums: readonly number[]): string => nums.join(",");
   const activeOneBased = params.activeIdx + 1;
-  const firstActiveSkill = params.active.skillGroups.findIndex(
-    (g) => g.enabled && g.gems.some((gem) => !gem.meta.isSupport),
-  );
-  const mainGroupNum = firstActiveSkill >= 0 ? firstActiveSkill + 1 : 1;
+  const mainGroupNum = selectD2CoreMainSocketGroup(params.active.skillGroups);
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -372,6 +285,7 @@ function formatMultiVariantPob2Xml(params: {
     }
     lines.push("\t\t</ItemSet>");
   }
+  lines.push(...formatD2CoreSquireItemSetsXml(params.variants, params.variants.length + 1));
   lines.push(
     "\t</Items>",
     `\t<Notes>${escapeXmlText(params.notesText)}</Notes>`,
@@ -449,14 +363,24 @@ export function convertD2CorePlanToPob2Xml(
       planHasModernGear,
       fromItemSkillLevels,
     );
-    const skillGroups = buildD2CoreSkillGroups(
+    const rawSkillGroups = buildD2CoreSkillGroups(
       rawSkill,
       rawVar.skillGroupOrder,
       tables,
       gear.equippedGrantedSkills,
       warnings,
     );
-    const questOptions = mapStoryRewards(rawVar.storyRewards);
+    const squire = applyD2CoreVariantSquire({
+      variantName: name,
+      rawSquireGear: rawVar.squireGear ?? (i === 0 ? plan.rawSquireGear : undefined),
+      passivesNodes: passives.nodes,
+      skillGroups: rawSkillGroups,
+      tables,
+      allItems,
+      nextItemIdBox,
+      warnings,
+    });
+    const questOptions = mapD2CoreStoryRewards(rawVar.storyRewards);
     builtVariants.push({
       index: i + 1,
       name,
@@ -465,8 +389,9 @@ export function convertD2CorePlanToPob2Xml(
       treeVersion: passives.treeVersionHint ?? tables.treeVersion,
       passives,
       slotBindings: gear.slotBindings,
+      squireSlotBindings: squire.squireSlotBindings,
       jewelSockets: gear.jewelSockets,
-      skillGroups,
+      skillGroups: squire.skillGroups,
       questOptions,
     });
   }

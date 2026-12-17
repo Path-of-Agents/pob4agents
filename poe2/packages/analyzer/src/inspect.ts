@@ -3,7 +3,9 @@ import {
   type BridgeTransport,
   GAME_ID,
   isRecord,
+  isSquireItemSetTitle,
   normalizePoe2EquipmentSlot,
+  normalizeSquireEquipmentSlot,
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
@@ -17,7 +19,13 @@ import {
   compactDigestSummary,
   parseNumericOrNull,
 } from "@pob4agents/lua-bridge";
-import type { BuildInfo, BuildPoints, BuildSetEntry, EngineDiagnostics } from "@pob4agents/schema";
+import type {
+  BuildInfo,
+  BuildPoints,
+  BuildSetEntry,
+  EngineDiagnostics,
+  SquireSummary,
+} from "@pob4agents/schema";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
   hasEngineDiagnosticIssues,
@@ -26,6 +34,8 @@ import {
   slimWeaponSetState,
   slotSelectedItemId,
 } from "./inspect_slim.js";
+import { itemsPayloadHasSquireSet } from "./squire.js";
+import { buildSquireEquippedItemsPayload, inspectSquireWithLivePayloads } from "./squire_worker.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
 import { extractNormalizedCustomMods } from "./what_if/helpers.js";
 import {
@@ -69,6 +79,7 @@ export interface BuildSummaryResult extends VersionStampMeta {
   readonly warnings: readonly string[];
   readonly engineDiagnostics?: EngineDiagnostics | undefined;
   readonly weaponSetState?: Readonly<Record<string, unknown>> | undefined;
+  readonly squire?: SquireSummary | undefined;
 }
 
 export interface BuildNotesResult extends VersionStampMeta {
@@ -85,6 +96,7 @@ export interface InspectItemsOptions {
   readonly slot?: string | undefined;
   readonly includeRaw?: boolean | undefined;
   readonly full?: boolean | undefined;
+  readonly squire?: boolean | undefined;
 }
 
 export interface EquippedItemsResult extends VersionStampMeta {
@@ -96,6 +108,7 @@ export interface EquippedItemsResult extends VersionStampMeta {
   readonly itemSets: readonly BuildSetEntry[];
   readonly slot?: string | undefined;
   readonly raw?: string | null | undefined;
+  readonly squire?: SquireSummary | undefined;
 }
 
 export interface InspectConfigOptions {
@@ -280,6 +293,11 @@ export async function buildSummary(
         )
       : readStringOr(buildRaw, "ascendClassNameZh") || undefined;
 
+  const squire =
+    ascendClassName.trim().toLowerCase() === "knight"
+      ? await inspectSquireWithLivePayloads(worker, { buildInfo: info }).catch(() => undefined)
+      : undefined;
+
   const basePayload = {
     ok: true as const,
     game: GAME_ID,
@@ -304,6 +322,7 @@ export async function buildSummary(
     warnings,
     ...(effectiveDiagnostics !== undefined ? { engineDiagnostics: effectiveDiagnostics } : {}),
     ...(effectiveWeaponSetState !== undefined ? { weaponSetState: effectiveWeaponSetState } : {}),
+    ...(squire !== undefined ? { squire } : {}),
   };
 
   const tree10OverlayActive = worker.getCaps().tree10Overlay === true;
@@ -341,6 +360,44 @@ export async function inspectEquippedItems(
   options: InspectItemsOptions = {},
 ): Promise<EquippedItemsResult> {
   const worker = ensureAnalyzerWorker(workerOrTransport);
+  if (options.squire === true) {
+    const squireSlot =
+      options.slot !== undefined && options.slot.trim().length > 0
+        ? normalizeSquireEquipmentSlot(options.slot)
+        : undefined;
+    const res = await worker.call("list_items", {});
+    const info = await fetchBuildInfoOrEmpty(worker);
+    const rawSetId = res.activeItemSetId;
+    const activeItemSetId =
+      typeof rawSetId === "number" || typeof rawSetId === "string" ? rawSetId : null;
+    const itemSets = normalizeBuildSetEntries(
+      readRecordArray(res, "itemSets"),
+      activeItemSetId,
+      "Item Set",
+    ).filter((entry) => entry.active || !isSquireItemSetTitle(entry.title));
+    const sq = await buildSquireEquippedItemsPayload(
+      worker,
+      res,
+      info,
+      squireSlot,
+      options.includeRaw,
+    );
+    return attachVersionStamp(
+      {
+        ok: true as const,
+        game: GAME_ID,
+        slots: sq.slots,
+        items: sq.items,
+        activeItemSetId,
+        itemSets,
+        ...(squireSlot !== undefined ? { slot: squireSlot } : {}),
+        ...(options.includeRaw ? { raw: sq.rawText } : {}),
+        ...(sq.squire !== undefined ? { squire: sq.squire } : {}),
+      },
+      workerStampOptions(worker, info),
+    );
+  }
+
   const canonSlot =
     options.slot !== undefined && options.slot.trim().length > 0
       ? normalizePoe2EquipmentSlot(options.slot, { command: "items" })
@@ -447,7 +504,7 @@ export async function inspectEquippedItems(
     readRecordArray(res, "itemSets"),
     activeItemSetId,
     "Item Set",
-  );
+  ).filter((entry) => entry.active || !isSquireItemSetTitle(entry.title));
 
   const full = options.full === true;
   const outputSlots = full
@@ -456,6 +513,18 @@ export async function inspectEquippedItems(
         ? slots
         : slots.filter((s) => slotSelectedItemId(s) > 0 || s.shown === true)
       ).map(slimItemSlot);
+
+  const shouldCheckSquire =
+    canonSlot === undefined &&
+    (itemsPayloadHasSquireSet(res) ||
+      readStringOr(info, "ascendClassName").trim().toLowerCase() === "knight");
+  const squire = shouldCheckSquire
+    ? await inspectSquireWithLivePayloads(worker, {
+        buildInfo: info,
+        itemsPayload: res,
+        includeRaw: options.includeRaw,
+      }).catch(() => undefined)
+    : undefined;
 
   return attachVersionStamp(
     {
@@ -467,6 +536,7 @@ export async function inspectEquippedItems(
       itemSets,
       ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
       ...(options.includeRaw ? { raw: rawText } : {}),
+      ...(squire !== undefined ? { squire } : {}),
     },
     workerStampOptions(worker, info),
   );

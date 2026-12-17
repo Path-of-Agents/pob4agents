@@ -390,6 +390,28 @@ function compactItemRecord(
   return out;
 }
 
+function stripSquireSlotRaw(candidate: Record<string, unknown>): boolean {
+  if (!isRecord(candidate.squire) || !Array.isArray(candidate.squire.slots)) {
+    return false;
+  }
+  let stripped = false;
+  const nextSlots = candidate.squire.slots.map((entry) => {
+    if (!isRecord(entry) || !Object.hasOwn(entry, "raw")) {
+      return entry;
+    }
+    stripped = true;
+    const copy: Record<string, unknown> = { ...entry };
+    delete copy.raw;
+    return copy;
+  });
+  if (!stripped) {
+    return false;
+  }
+  candidate.squire = { ...candidate.squire, slots: nextSlots };
+  candidate.squireRawOmitted = true;
+  return true;
+}
+
 function trimNonCoreSlots(candidate: Record<string, unknown>): boolean {
   if (!Array.isArray(candidate.slots)) {
     return false;
@@ -447,6 +469,9 @@ function projectItemsView(
         candidate.items = items;
         candidate.itemRawOmitted = true;
         if (utf8JsonBytes(candidate) <= limit) return candidate;
+      }
+      if (stripSquireSlotRaw(candidate) && utf8JsonBytes(candidate) <= limit) {
+        return candidate;
       }
     }
 

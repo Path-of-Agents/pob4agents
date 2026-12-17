@@ -219,6 +219,25 @@ export {
   xmlToShareCode,
 } from "./share_codec.js";
 export {
+  classifySquireDefensiveOffhandItem,
+  detectSquireDefensiveOffhandRisk,
+  formatSquireItemSetTitle,
+  isSquireEquipmentSlotName,
+  isSquireItemSetTitle,
+  isSquireSkillGemIdentity,
+  normalizeSquireEquipmentSlot,
+  SQUIRE_ASCENDANCY_NODE_ID,
+  SQUIRE_EQUIPMENT_SLOTS,
+  SQUIRE_GEM_GAME_ID,
+  SQUIRE_GEM_ID,
+  SQUIRE_SKILL_ID,
+  SQUIRE_SKILL_NAME,
+  SQUIRE_SKILL_NAME_ZH_CN,
+  SQUIRE_SKILL_NAME_ZH_TW,
+  selectSquireItemSetForActiveSet,
+} from "./squire.js";
+export { parseSquireSignalsFromXml } from "./squire_xml.js";
+export {
   type ActivePartWithSupportsState,
   canGrantedEffectSupportActiveSkill,
   extractExpressionSkillTypes,

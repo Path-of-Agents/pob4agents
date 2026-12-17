@@ -5,6 +5,7 @@ import {
   EXIT_CODES,
   echoArg,
   GAME_ID,
+  isSquireItemSetTitle,
   readStringOr,
 } from "@pob4agents/core";
 import {
@@ -191,13 +192,25 @@ function planSetSwitches(
     );
     if (sw !== null) planned.push(sw);
   }
-  if (targetSpec.itemSetId !== undefined) {
+  const requestedItemSetId = targetSpec.itemSetId;
+  if (requestedItemSetId !== undefined) {
+    const requestedSquireSet = currentSets.itemSets.find(
+      (entry) => sameSetId(entry.id, requestedItemSetId) && isSquireItemSetTitle(entry.title),
+    );
+    if (requestedSquireSet !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `ItemSet '${echoArg(String(requestedSquireSet.id))}' (${echoArg(requestedSquireSet.title)}) is a Knight Squire [Squire] equipment set and cannot be activated as player equipment.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     const sw = resolvePlannedSwitch(
       "item_set",
       "ItemSet",
-      targetSpec.itemSetId,
+      requestedItemSetId,
       currentSets.activeItemSetId,
-      currentSets.itemSets,
+      currentSets.itemSets.filter((entry) => entry.active || !isSquireItemSetTitle(entry.title)),
     );
     if (sw !== null) planned.push(sw);
   }
@@ -247,7 +260,9 @@ export async function evaluateSetSwitch(
     );
   }
 
-  const currentSets = await fetchSetsSnapshot(worker, requestedDomains);
+  const currentSets = await fetchSetsSnapshot(worker, requestedDomains, {
+    includeSquireItemSets: requestedDomains.has("item_set"),
+  });
   const planned = planSetSwitches(targetSpec, currentSets);
   if (planned.length === 0) {
     throw makeNoOpError("All requested set targets are already active (POE2-NO-OP).");

@@ -49,6 +49,7 @@ import {
   RedTextNativeConfigHintSchema,
   UnsupportedModsAuditSchema,
 } from "./red_text.js";
+import { SquireSummarySchema } from "./squire.js";
 import {
   TabletInspectOutputSchema,
   TabletPlanInputSchema,
@@ -136,6 +137,7 @@ export const SCHEMA_REGISTRY = {
   CookbookRuntimeBundle: CookbookRuntimeBundleSchema,
   CookbookSubmissionV2: CookbookSubmissionV2Schema,
   DiagnoseCookbookNote: DiagnoseCookbookNoteSchema,
+  SquireSummary: SquireSummarySchema,
 } as const;
 
 export type SchemaRegistryName = keyof typeof SCHEMA_REGISTRY;

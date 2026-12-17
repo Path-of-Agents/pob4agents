@@ -2,10 +2,13 @@
 import {
   AppError,
   EXIT_CODES,
+  isSquireSkillGemIdentity,
   ownValue,
   readNonBlankString,
   readOptionalNumber,
   readOptionalString,
+  SQUIRE_ASCENDANCY_NODE_ID,
+  SQUIRE_SKILL_NAME,
   validateBuildXml,
 } from "@pob4agents/core";
 import { isRecord } from "../../shared/guards.js";
@@ -443,6 +446,14 @@ export function convertWeGameBundleToPob2Xml(
   const allocatedTreeGrantedSkills = treeGrantedSkillsMatchVersion
     ? (options.treeGrantedSkills ?? []).filter((entry) => allocatedNodeSet.has(entry.nodeId))
     : [];
+  const effectiveTreeGrantedSkills: readonly TreeGrantedSkillRef[] =
+    allocatedNodeSet.has(SQUIRE_ASCENDANCY_NODE_ID) &&
+    !allocatedTreeGrantedSkills.some((entry) => entry.nodeId === SQUIRE_ASCENDANCY_NODE_ID)
+      ? [
+          ...allocatedTreeGrantedSkills,
+          { nodeId: SQUIRE_ASCENDANCY_NODE_ID, skillName: SQUIRE_SKILL_NAME, level: 1 },
+        ]
+      : allocatedTreeGrantedSkills;
   const rawSkills = Array.isArray(rawBundle.skills)
     ? rawBundle.skills.filter((s): s is Record<string, unknown> => isRecord(s))
     : [];
@@ -452,7 +463,7 @@ export function convertWeGameBundleToPob2Xml(
     translator,
     warnings,
     gear.equippedGrantedSkills,
-    allocatedTreeGrantedSkills,
+    effectiveTreeGrantedSkills,
     preservedSkillNotes,
   );
 
@@ -472,6 +483,14 @@ export function convertWeGameBundleToPob2Xml(
   if (gear.hasSwapWeapon || tree.ws2.length > 0 || tree.ws3.length > 0) {
     warnings.add(
       "WeGame does not export skill weapon-set bindings; assign WS1/WS2/WS3 bindings on the Skills tab.",
+    );
+  }
+  const hasSquire =
+    allocatedNodeSet.has(SQUIRE_ASCENDANCY_NODE_ID) ||
+    skillGroups.some((g) => g.gems.some((gem) => isSquireSkillGemIdentity(gem.cand)));
+  if (hasSquire) {
+    warnings.add(
+      "WeGame API 不导出骑士侍从 6 槽装备，仅还原「召唤侍从」技能组 (CN WeGame API does not export Knight Squire's 6-slot equipment; only the Summon Squire skill group was imported).",
     );
   }
 

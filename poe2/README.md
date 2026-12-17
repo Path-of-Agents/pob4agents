@@ -118,6 +118,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 pob2 load <pobb.in / poe.ninja / poe2db.tw / WeGame 链接，或 @文件 / --clipboard>
 pob2 diagnose
 pob2 summary
+pob2 items --squire              # 查看骑士升华侍从（Summon Squire）独立 6 槽装备与风险提示
 pob2 tree plan                   # 1.0 一站式天赋规划（剪枝 / 轮盘 ROI / 63 珠宝槽体检）
 pob2 export --share poe2db       # 导出 poe2db.tw 分享链接（可选 --drop-weapon-set 1|2|3）
 pob2 craft plan-v2 --base "Gemini Bow" --ilvl 82 --want "T1 Physical Damage"

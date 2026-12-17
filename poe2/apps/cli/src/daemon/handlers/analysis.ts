@@ -500,6 +500,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
         slot: readNonBlankString(params, "slot"),
         includeRaw: readOptionalBoolean(params, "include_raw"),
         full: readOptionalBoolean(params, "full") === true,
+        squire: readOptionalBoolean(params, "squire") === true,
       }),
     ),
   );

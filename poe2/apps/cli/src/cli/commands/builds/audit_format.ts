@@ -9,6 +9,7 @@ import {
 } from "@pob4agents/core";
 import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
 import { DEFAULT_COOKBOOK_BASE_URL } from "../cookbook.js";
+import { formatSquireAuditSectionMarkdown } from "./squire_format.js";
 
 export function formatRedTextBanner(rawGate: unknown): string | null {
   if (!isRecord(rawGate) || readBooleanOr(rawGate, "required", false) !== true) {
@@ -363,6 +364,10 @@ export function formatAuditMarkdown(
   const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit);
   if (affinitySection.length > 0) {
     blocks.push(affinitySection);
+  }
+  const squireSection = formatSquireAuditSectionMarkdown(res.squire, lang);
+  if (squireSection.length > 0) {
+    blocks.push(squireSection);
   }
   const redTextSection = formatUnsupportedModsMarkdown(res.unsupportedMods, lang, verbose);
   if (redTextSection.length > 0) {

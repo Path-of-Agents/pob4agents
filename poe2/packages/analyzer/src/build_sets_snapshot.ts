@@ -2,6 +2,7 @@
 import {
   AppError,
   EXIT_CODES,
+  isSquireItemSetTitle,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
@@ -161,6 +162,7 @@ function wrapSnapshotError(label: string, error: unknown): AppError {
 export async function fetchSetsSnapshot(
   worker: AnalyzerWorker,
   requiredDomains?: ReadonlySet<SetSwitchDomain>,
+  options?: { readonly includeSquireItemSets?: boolean | undefined },
 ): Promise<BuildSetsSummary> {
   const shouldFetch = (domain: SetSwitchDomain): boolean =>
     requiredDomains === undefined || requiredDomains.has(domain);
@@ -171,11 +173,15 @@ export async function fetchSetsSnapshot(
     try {
       const res = await worker.call("list_items", {});
       activeItemSetId = readSetId(res.activeItemSetId);
-      itemSets = normalizeBuildSetEntries(
+      const normalized = normalizeBuildSetEntries(
         readRecordArray(res, "itemSets"),
         activeItemSetId,
         "Item Set",
       );
+      itemSets =
+        options?.includeSquireItemSets === true
+          ? normalized
+          : normalized.filter((entry) => entry.active || !isSquireItemSetTitle(entry.title));
     } catch (error) {
       if (requiredDomains?.has("item_set")) {
         throw wrapSnapshotError("ItemSet", error);

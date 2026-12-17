@@ -561,6 +561,7 @@ jobs:
               packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
               packages/analyzer/dist/test/live_nightguard_audit.test.js \
+              packages/analyzer/dist/test/live_squire_engine.test.js \
               packages/analyzer/dist/test/ablate_live_engine.test.js \
               packages/analyzer/dist/test/instill_rune_batch_eval.test.js \
               apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js \

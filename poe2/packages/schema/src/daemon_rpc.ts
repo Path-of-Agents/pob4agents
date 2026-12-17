@@ -146,7 +146,7 @@ export const DAEMON_RPC_PARAMS = {
     offline: bool,
   }),
   diff: z.object({ ...target, source: str, xml: str, offline: bool }),
-  items: z.object({ ...target, slot: str, include_raw: bool, full: bool }),
+  items: z.object({ ...target, slot: str, include_raw: bool, full: bool, squire: bool }),
   skills: z.object({ ...target, full: bool }),
   skills_supports: z.object({
     ...target,

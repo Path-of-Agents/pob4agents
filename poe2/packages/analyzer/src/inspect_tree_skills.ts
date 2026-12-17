@@ -12,6 +12,7 @@ import type {
   ActiveSkillDetail,
   AllocatedTreeNotableEntry,
   BuildSetEntry,
+  SquireSummary,
   TreeSpecEntry,
 } from "@pob4agents/schema";
 import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
@@ -23,6 +24,8 @@ import {
   resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
+import { skillGroupsContainSquire } from "./squire.js";
+import { inspectSquireWithLivePayloads } from "./squire_worker.js";
 import {
   extractAlternateStartIdsFromTreeState,
   resolveTreeHealthHintsLive,
@@ -57,6 +60,7 @@ export interface SkillGroupsResult extends VersionStampMeta {
   readonly skillSets: readonly BuildSetEntry[];
   readonly useAltGemQualityStats?: boolean | undefined;
   readonly activeSkillDetails: readonly ActiveSkillDetail[];
+  readonly squire?: SquireSummary | undefined;
 }
 
 export interface InspectTreeOptions {
@@ -164,6 +168,16 @@ export async function inspectSkillGroups(
     allocatedQualitySourceNodes,
   });
 
+  const shouldCheckSquire =
+    skillGroupsContainSquire(rawGroups) ||
+    readStringOr(info, "ascendClassName").trim().toLowerCase() === "knight";
+  const squire = shouldCheckSquire
+    ? await inspectSquireWithLivePayloads(worker, {
+        buildInfo: info,
+        skillsPayload: res,
+      }).catch(() => undefined)
+    : undefined;
+
   return attachVersionStamp(
     {
       ok: true as const,
@@ -177,6 +191,7 @@ export async function inspectSkillGroups(
         ? { useAltGemQualityStats: effectiveUseAltQuality }
         : {}),
       activeSkillDetails,
+      ...(squire !== undefined ? { squire } : {}),
     },
     workerStampOptions(worker, info),
   );

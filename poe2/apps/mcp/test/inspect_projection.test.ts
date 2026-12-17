@@ -328,4 +328,41 @@ describe("MCP inspect budget projection for skills and items views", () => {
     assert.equal(rawWire.truncated, undefined);
     assert.equal(rawWire.rawTruncated, true);
   });
+
+  it("strips bulky squire.slots[*].raw in multi-slot items view to fit MCP budget without fallback truncation", () => {
+    const squireRawBlob = "Rarity: RARE\n".concat("Explicit Mod Line\n".repeat(160));
+    const payload: Record<string, unknown> = {
+      ok: true,
+      game: "poe2",
+      build_id: "bld_squire_raw",
+      view: "items",
+      activeItemSetId: 1,
+      itemSets: [{ id: 1, title: "Default", active: true }],
+      slots: [{ name: "Weapon 1", selItemId: 1, shown: true }],
+      items: [{ id: 1, slot: "Weapon 1", name: "Player Sword", rarity: "RARE" }],
+      squire: {
+        present: true,
+        simulationPhase: "phase1_import_only",
+        equipmentStatus: "equipped",
+        equippedSlotCount: 2,
+        missingSlots: ["Helmet", "Body Armour", "Gloves", "Boots"],
+        slots: [
+          { slot: "Weapon 1", itemId: 101, name: "Squire Sword", raw: squireRawBlob },
+          { slot: "Weapon 2", itemId: 102, name: "Squire Shield", raw: squireRawBlob },
+        ],
+        skillGroups: [],
+      },
+    };
+    const budget = 1_600;
+    const projected = projectInspectForMcp("items", payload, budget);
+    const wire = parseFormattedPayload(projected, budget);
+    assert.equal(wire.truncated, undefined);
+    assert.equal(wire.squireRawOmitted, true);
+    assert.ok(isRecord(wire.squire) && Array.isArray(wire.squire.slots));
+    assert.equal(wire.squire.slots.length, 2);
+    for (const sl of wire.squire.slots) {
+      assert.ok(isRecord(sl));
+      assert.equal(Object.hasOwn(sl, "raw"), false);
+    }
+  });
 });

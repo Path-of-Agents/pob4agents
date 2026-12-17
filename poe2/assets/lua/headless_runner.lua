@@ -427,6 +427,10 @@ do
 		register_handlers(ap.rpc_handlers)
 		CAPS.agentProbes = true
 	end
+	local sqp = load_ext("squire_items_probe.lua")
+	if type(sqp) == "table" and type(sqp.rpc_handlers) == "table" then
+		register_handlers(sqp.rpc_handlers)
+	end
 	local dap = load_ext("deep_audit_probe.lua")
 	if type(dap) == "table" and type(dap.rpc_handlers) == "table" then
 		register_handlers(dap.rpc_handlers)
