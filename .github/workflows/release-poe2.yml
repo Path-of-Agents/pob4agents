@@ -7,8 +7,8 @@ name: Release (PoE2 Pure SEA)
 #   -> publish (draft, attest, upload, verify uploaded; promote stable poe2-v* to /releases/latest,
 #      keeping prereleases and drafts --latest=false)
 #   -> mirror-gitcode (dispatch the GitCode mirror: a GITHUB_TOKEN-published release never triggers it)
-#   -> latest-check (verify /releases/latest names a PoE2 poe2-v* release) + installer tests
-#   -> Scoop PR (bucket/pob2.json) -> best-effort main-branch GitCode mirror sync.
+#   -> latest-check (verify /releases/latest names a PoE2 poe2-v* release) + installer tests (Windows + POSIX)
+#   -> Scoop PR (bucket/pob2.json, gated on publish + Windows installer) -> best-effort main-branch GitCode mirror sync.
 on:
   push:
     tags: ["poe2-v*"]
@@ -802,7 +802,7 @@ jobs:
 
   scoop:
     name: Update the Scoop manifest (bucket/pob2.json)
-    needs: [prepare, publish, installer, installer-posix]
+    needs: [prepare, publish, installer]
     if: needs.prepare.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     permissions:
@@ -857,7 +857,69 @@ jobs:
               --title "chore(scoop): update pob2 manifest to $TAG" \
               --body "Points \`scoop update pob2\` and PoE2 installers at the $TAG release. Opened by the PoE2 SEA release workflow.")"
           fi
-          gh pr merge "$url" --squash --delete-branch
+          merged=false
+          # Wait briefly for GitHub's async PR mergeability/head sync before first merge attempt.
+          sleep 5
+          for attempt in 1 2 3 4 5; do
+            state="$(gh pr view "$url" --json state --jq .state 2>/dev/null || true)"
+            if [ "$state" = "MERGED" ]; then
+              merged=true
+              break
+            fi
+            if gh pr merge "$url" --squash --delete-branch; then
+              merged=true
+              break
+            fi
+            state="$(gh pr view "$url" --json state --jq .state 2>/dev/null || true)"
+            if [ "$state" = "MERGED" ]; then
+              merged=true
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              break
+            fi
+            delay=$((attempt * 5))
+            echo "::warning::Scoop PR merge attempt $attempt failed; checking main and retrying in ${delay}s"
+            if git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main; then
+              if ! git merge-base --is-ancestor origin/main HEAD; then
+                echo "origin/main advanced; rebasing $branch onto origin/main."
+                if ! git rebase origin/main; then
+                  git rebase --abort || true
+                  git checkout -B "$branch" origin/main
+                  node poe2/apps/cli/scripts/release-tools.mjs update-scoop --manifest bucket/pob2.json --version "$VERSION" --sha256 "$sha"
+                  if git diff --quiet -- bucket/pob2.json; then
+                    echo "bucket/pob2.json on origin/main already points at $TAG."
+                    gh pr close "$url" --delete-branch || true
+                    exit 0
+                  fi
+                  git add bucket/pob2.json
+                  git commit -m "chore(scoop): update pob2 manifest to $TAG"
+                fi
+              fi
+              local_sha="$(git rev-parse HEAD)"
+              if remote_ref="$(git ls-remote --heads origin "refs/heads/$branch")"; then
+                remote_sha="$(printf '%s\n' "$remote_ref" | cut -f1)"
+                if [ "$local_sha" != "$remote_sha" ]; then
+                  if [ -n "$remote_sha" ]; then
+                    git push --force-with-lease="refs/heads/$branch:$remote_sha" origin "$branch" \
+                      || echo "::warning::Failed to update $branch on attempt $attempt; will retry."
+                  else
+                    git push origin "$branch" \
+                      || echo "::warning::Failed to push $branch on attempt $attempt; will retry."
+                  fi
+                fi
+              else
+                echo "::warning::git ls-remote for $branch failed on attempt $attempt; will retry."
+              fi
+            else
+              echo "::warning::git fetch origin main failed on attempt $attempt; will retry."
+            fi
+            sleep "$delay"
+          done
+          if [ "$merged" != true ]; then
+            echo "::error::Failed to merge Scoop manifest PR $url after 5 attempts."
+            exit 1
+          fi
           echo "merged=true" >> "$GITHUB_OUTPUT"
 
       - name: Sync merged bucket/pob2.json to GitCode mirror
