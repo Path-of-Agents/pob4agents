@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
+import { queryGameData } from "../src/game_data/data_query.js";
 import { queryGemsData } from "../src/game_data/data_query_gems.js";
 import {
   buildEngineOnlyTriggeredCatalogGems,
@@ -305,6 +306,139 @@ describe("Engine-only Conqueror triggered weapon skills (Crater)", () => {
       assert.ok(
         zhRes.items.some((item) => item.skillId === "TriggeredCraterFromEnduranceChargePlayer"),
       );
+    } finally {
+      eng.cleanup();
+    }
+  });
+
+  it("maps WeGame 1.0 item-granted '谱写镇魂曲' <-> 'Compose Requiem' (CrossbowRequiemAmmoPlayer) in import, data gem, and data translate", () => {
+    const requiemBundle = {
+      format: "wegame",
+      version: 1,
+      role: { level: 92, class_name: "战术家" },
+      equipments: [
+        {
+          inventoryId: "Weapon",
+          frameType: 3,
+          name: "测试弩",
+          baseType: "Dyad Crossbow",
+          ilvl: 82,
+          grantedSkills: [
+            {
+              name: "获得技能",
+              values: [["等级 20 谱写镇魂曲", 25]],
+            },
+          ],
+        },
+      ],
+      talent_tree: {
+        hashes: [],
+        specialisations: {},
+        skill_overrides: {},
+        quest_stats: [],
+        tree_version: "1_0",
+      },
+      jewel_data: "",
+      skills: [
+        {
+          baseType: "谱写镇魂曲",
+          typeLine: "谱写镇魂曲",
+          support: false,
+          inventoryId: null,
+          properties: [{ name: "等级", type: 5, values: [["20", 0]] }],
+          socketedItems: [
+            {
+              baseType: "元素穿透",
+              typeLine: "元素穿透",
+              support: true,
+              properties: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    // 1. Offline (no engineDir / no PobTools-zh files) still maps 谱写镇魂曲 cleanly
+    const offlineStore = new GameDataStore();
+    const offlineTranslator = createWeGameTranslatorFromStore(offlineStore, undefined, {});
+    const offlineImport = convertWeGameBundleToPob2Xml(requiemBundle, {
+      translator: offlineTranslator,
+      treeVersion: "1_0",
+    });
+    assert.equal(
+      offlineImport.warnings.some((w) => w.includes("Unknown gem (active): 谱写镇魂曲")),
+      false,
+      `unexpected warning: ${offlineImport.warnings.join("; ")}`,
+    );
+    assert.ok(offlineImport.xml.includes("Grants Skill: Level 20 Compose Requiem"));
+    assert.ok(offlineImport.xml.includes('skillId="CrossbowRequiemAmmoPlayer"'));
+
+    const offlineGemZh = queryGameData("gem", "谱写镇魂曲", { store: offlineStore, limit: 10 });
+    assert.ok(
+      offlineGemZh.items.some(
+        (item) =>
+          item.skillId === "CrossbowRequiemAmmoPlayer" && item.baseTypeName === "Compose Requiem",
+      ),
+    );
+    const offlineGemEn = queryGameData("gem", "Compose Requiem", {
+      store: offlineStore,
+      limit: 10,
+    });
+    assert.ok(offlineGemEn.items.some((item) => item.skillId === "CrossbowRequiemAmmoPlayer"));
+
+    const trZhToEn = queryGameData("translate", "谱写镇魂曲", {
+      store: offlineStore,
+      realm: "intl",
+      limit: 10,
+    });
+    assert.equal(trZhToEn.missingTranslations.length, 0);
+    assert.ok(
+      trZhToEn.items.some(
+        (item) =>
+          item.domain === "gem" && item.en === "Compose Requiem" && item.cn === "谱写镇魂曲",
+      ),
+    );
+    const trEnToCn = queryGameData("translate", "Compose Requiem", {
+      store: offlineStore,
+      realm: "cn",
+      limit: 10,
+    });
+    assert.ok(
+      trEnToCn.items.some(
+        (item) =>
+          item.domain === "gem" &&
+          item.en === "Compose Requiem" &&
+          item.targetRealmValue === "谱写镇魂曲",
+      ),
+    );
+
+    // 2. With synthetic engine Lua + zh-rCN/zh-rTW gems.json overlays, hydrates dynamically from data
+    const eng = createSyntheticEngineDir();
+    try {
+      const skillsPath = path.join(eng.dir, "PoE2", "Data", "Skills", "act_str.lua");
+      fs.writeFileSync(
+        skillsPath,
+        `local skills = ...\nskills["CrossbowRequiemAmmoPlayer"] = {\n\tname = "Compose Requiem",\n\tbaseTypeName = "Compose Requiem",\n\tfromItem = true,\n\tlevels = { [1] = { levelRequirement = 0 }, [20] = { levelRequirement = 90 } },\n}\n`,
+        "utf8",
+      );
+      const cnPath = path.join(eng.dir, "Data", "poe2", "zh-rCN", "gems.json");
+      fs.writeFileSync(
+        cnPath,
+        JSON.stringify({ entries: { "Compose Requiem": "谱写镇魂曲", Requiem: "镇魂曲" } }),
+        "utf8",
+      );
+      const twPath = path.join(eng.dir, "Data", "poe2", "zh-rTW", "gems.json");
+      fs.writeFileSync(
+        twPath,
+        JSON.stringify({ entries: { "Compose Requiem": "安魂之奏", Requiem: "安魂曲" } }),
+        "utf8",
+      );
+      const engStore = new GameDataStore({ engineDir: eng.dir });
+      const engTranslator = createWeGameTranslatorFromStore(engStore, eng.dir);
+      const engRes = engTranslator.translateGem("安魂之奏", false, { preferItemGranted: true });
+      assert.equal(engRes.warning, null);
+      assert.equal(engRes.candidate?.skillId, "CrossbowRequiemAmmoPlayer");
+      assert.equal(engRes.candidate?.baseTypeName, "Compose Requiem");
     } finally {
       eng.cleanup();
     }

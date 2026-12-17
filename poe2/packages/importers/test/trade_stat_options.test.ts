@@ -577,4 +577,124 @@ describe("@pob4agents/importers Trade2 compound stat|option and value.option bas
     assert.equal(entry.text, "Allocates Literal $& and $1");
     assert.equal(entry.intlText, "Allocates Literal $& and $1");
   });
+
+  it("resolves unambiguous synonym and placeholder-stripped text --stat-filter with numeric ranges while failing closed on multi-family conflicts", () => {
+    const cnMultiPrefix = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            { id: "explicit.stat_3299347043", text: "# 生命上限", type: "explicit" },
+            { id: "explicit.stat_587431675", text: "#% 暴击率", type: "explicit" },
+            { id: "explicit.stat_2375316951", text: "#% 暴击几率", type: "explicit" },
+          ],
+        },
+        {
+          id: "implicit",
+          entries: [{ id: "implicit.stat_3299347043", text: "# 生命上限", type: "implicit" }],
+        },
+        {
+          id: "crafted",
+          entries: [{ id: "crafted.stat_3299347043", text: "# 生命上限", type: "crafted" }],
+        },
+      ],
+    };
+    const intlMultiPrefix = {
+      result: [
+        {
+          id: "explicit",
+          entries: [
+            { id: "explicit.stat_3299347043", text: "+# to maximum Life", type: "explicit" },
+            {
+              id: "explicit.stat_587431675",
+              text: "#% increased Global Critical Hit Chance",
+              type: "explicit",
+            },
+            {
+              id: "explicit.stat_2375316951",
+              text: "#% increased Critical Hit Chance",
+              type: "explicit",
+            },
+          ],
+        },
+        {
+          id: "implicit",
+          entries: [
+            { id: "implicit.stat_3299347043", text: "+# to maximum Life", type: "implicit" },
+          ],
+        },
+        {
+          id: "crafted",
+          entries: [{ id: "crafted.stat_3299347043", text: "+# to maximum Life", type: "crafted" }],
+        },
+      ],
+    };
+    const catalog = indexTrade2StatCatalog(cnMultiPrefix, intlMultiPrefix);
+
+    // Unambiguous single stat_* family across explicit/implicit/crafted prefers explicit
+    assert.deepEqual(parseStatFilterSpec("最大生命", catalog), {
+      id: "explicit.stat_3299347043",
+    });
+    assert.deepEqual(parseStatFilterSpec("生命上限", catalog), {
+      id: "explicit.stat_3299347043",
+    });
+    assert.deepEqual(parseStatFilterSpec("最大生命>=80", catalog), {
+      id: "explicit.stat_3299347043",
+      value: { min: 80 },
+    });
+    assert.deepEqual(parseStatFilterSpec("生命上限=80..120", catalog), {
+      id: "explicit.stat_3299347043",
+      value: { min: 80, max: 120 },
+    });
+    assert.deepEqual(parseStatFilterSpec("最大生命<=50", catalog), {
+      id: "explicit.stat_3299347043",
+      value: { max: 50 },
+    });
+    assert.deepEqual(parseStatFilterSpec("+# to maximum Life>=80", catalog), {
+      id: "explicit.stat_3299347043",
+      value: { min: 80 },
+    });
+
+    // CN-only catalog resolves English "+# to maximum Life" via stripped synonym alignment
+    const cnOnlyCatalog = indexTrade2StatCatalog(cnMultiPrefix, cnMultiPrefix);
+    assert.deepEqual(parseStatFilterSpec("+# to maximum Life", cnOnlyCatalog), {
+      id: "explicit.stat_3299347043",
+    });
+
+    // Multi-family conflict (two distinct stat_* IDs matching 暴击率/暴击几率) fails closed
+    assert.throws(
+      () => parseStatFilterSpec("暴击率", catalog),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Ambiguous") &&
+        (err.hint ?? "").includes("explicit.stat_587431675") &&
+        (err.hint ?? "").includes("explicit.stat_2375316951"),
+    );
+
+    // Unknown term fails closed
+    assert.throws(
+      () => parseStatFilterSpec("完全不存在的词缀xyz", catalog),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Unknown --stat-filter"),
+    );
+
+    // Unsupported operator or empty range bound on text spec fails closed
+    assert.throws(
+      () => parseStatFilterSpec("最大生命 > 80", catalog),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Unsupported operator"),
+    );
+    assert.throws(
+      () => parseStatFilterSpec("最大生命>=", catalog),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Missing numeric bound"),
+    );
+  });
 });

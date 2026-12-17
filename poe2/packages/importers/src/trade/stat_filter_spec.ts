@@ -21,7 +21,10 @@ import {
   type Trade2StatCatalog,
   type Trade2StatCatalogEntry,
 } from "./stat_options.js";
-import { searchTrade2StatCatalog } from "./stat_search_helpers.js";
+import {
+  resolveUnambiguousTrade2StatBySynonym,
+  searchTrade2StatCatalog,
+} from "./stat_search_helpers.js";
 
 export type MergeableStatGroupType = "and" | "count" | "not";
 
@@ -157,6 +160,23 @@ function parseRangeSuffix(
   }
   const exact = parseFiniteBound(rhs, fullSpec);
   return { min: exact, max: exact };
+}
+
+function applyRangeToFilter(
+  filter: Trade2StatFilter,
+  range: { readonly min?: number | undefined; readonly max?: number | undefined } | undefined,
+): Trade2StatFilter {
+  const cloned = cloneTrade2StatFilter(filter);
+  if (range === undefined) {
+    return cloned;
+  }
+  return {
+    ...cloned,
+    value: {
+      ...(cloned.value ?? {}),
+      ...range,
+    },
+  };
 }
 
 function formatCandidateLines(candidates: readonly Trade2StatCatalogEntry[]): readonly string[] {
@@ -305,7 +325,53 @@ export function parseStatFilterSpec(
     );
   }
 
-  const suggestions = searchTrade2StatCatalog(catalog, trimmed, { limit: 5 });
+  if (split.invalidOp && split.op !== undefined) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Unsupported operator '${split.op}' in --stat-filter '${echoArg(trimmed)}' (expected >=, <=, or =).`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (split.op !== undefined && (split.rhs === undefined || split.rhs.length === 0)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Missing numeric bound after '${split.op}' in --stat-filter '${echoArg(trimmed)}'.`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const textRange =
+    split.op !== undefined && isSupportedRangeOp(split.op) && split.rhs !== undefined
+      ? parseRangeSuffix(split.op, split.rhs, trimmed)
+      : undefined;
+  const textPart = split.op !== undefined ? split.lhs : trimmed;
+
+  if (textPart.length > 0) {
+    const resolved = resolveUnambiguousTrade2StatBySynonym(catalog, textPart);
+    if (resolved.kind === "unique") {
+      return applyRangeToFilter(resolved.entry.filter, textRange);
+    }
+    if (resolved.kind === "ambiguous") {
+      const candidates = formatCandidateLines(resolved.candidates);
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Ambiguous --stat-filter '${echoArg(trimmed)}' matched ${resolved.candidates.length} distinct Trade2 stat families (${resolved.totalMatches} entries). Use an exact stat ID instead.`,
+        {
+          exitCode: EXIT_CODES.INVALID_ARGS,
+          hint: `Top candidates:\n  - ${candidates.join("\n  - ")}`,
+          details: {
+            query: echoArg(trimmed),
+            matchCount: resolved.candidates.length,
+            candidates,
+          },
+        },
+      );
+    }
+  }
+
+  const suggestions = searchTrade2StatCatalog(catalog, textPart || trimmed, { limit: 5 });
   const candidates = formatCandidateLines(suggestions);
   throw new AppError(
     "POE2-INVALID-ARGS",

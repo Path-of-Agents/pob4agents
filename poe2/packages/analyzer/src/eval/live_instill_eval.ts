@@ -59,25 +59,48 @@ interface PricedInstillEntry {
   readonly displayZh: string;
 }
 
-function detectImmutableAmuletReason(
-  rawText: string,
-): "corrupted" | "sanctified" | "mirrored" | null {
+type ImmutableAmuletReason = "twice corrupted" | "corrupted" | "sanctified" | "mirrored";
+
+const IMMUTABLE_AMULET_LINE_REASONS: ReadonlyMap<string, ImmutableAmuletReason> = new Map([
+  ["twice corrupted", "twice corrupted"],
+  ["双重腐化", "twice corrupted"],
+  ["双重污染", "twice corrupted"],
+  ["雙重汙染", "twice corrupted"],
+  ["雙重腐化", "twice corrupted"],
+  ["corrupted", "corrupted"],
+  ["已腐化", "corrupted"],
+  ["已污染", "corrupted"],
+  ["已汙染", "corrupted"],
+  ["sanctified", "sanctified"],
+  ["已神圣化", "sanctified"],
+  ["已聖化", "sanctified"],
+  ["mirrored", "mirrored"],
+  ["已复制", "mirrored"],
+  ["已複製", "mirrored"],
+]);
+
+function normalizeImmutableFlagLine(line: string): string {
+  return line.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function detectImmutableAmuletReason(rawText: string): ImmutableAmuletReason | null {
+  let detected: ImmutableAmuletReason | null = null;
   for (const ln of rawText.split(/\r?\n/)) {
-    const low = ln.trim().toLowerCase();
-    if (low === "corrupted" || low === "sanctified" || low === "mirrored") {
-      return low;
+    const reason = IMMUTABLE_AMULET_LINE_REASONS.get(normalizeImmutableFlagLine(ln));
+    if (reason === "twice corrupted") {
+      return reason;
+    }
+    if (reason !== undefined && detected === null) {
+      detected = reason;
     }
   }
-  return null;
+  return detected;
 }
 
 function stripImmutableFlagsForHypothetical(rawText: string): string {
   return rawText
     .split(/\r?\n/)
-    .filter((ln) => {
-      const low = ln.trim().toLowerCase();
-      return low !== "corrupted" && low !== "sanctified" && low !== "mirrored";
-    })
+    .filter((ln) => !IMMUTABLE_AMULET_LINE_REASONS.has(normalizeImmutableFlagLine(ln)))
     .join("\n");
 }
 

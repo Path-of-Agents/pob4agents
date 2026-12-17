@@ -491,7 +491,18 @@ export function parseItemDocument(
         legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 不存在）: ${cleanLn}`);
         continue;
       }
-      if (low === "corrupted" || low === "已腐化" || low === "已污染" || low === "已汙染") {
+      const normFlag = low.replace(/\s+/g, " ");
+      if (
+        normFlag === "corrupted" ||
+        normFlag === "twice corrupted" ||
+        normFlag === "已腐化" ||
+        normFlag === "已污染" ||
+        normFlag === "已汙染" ||
+        normFlag === "双重腐化" ||
+        normFlag === "双重污染" ||
+        normFlag === "雙重汙染" ||
+        normFlag === "雙重腐化"
+      ) {
         meta.inHeader = false;
         corrupted = true;
         continue;

@@ -14,6 +14,7 @@ import { normalizeLookupKey } from "../shared/guards.js";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTreeData } from "./data_query_tree.js";
 import { queryUniquesData } from "./data_query_uniques.js";
+import { enrichCatalogGemsFromEngineLua } from "./engine_triggered_skills.js";
 import type { FilteredUnobtainableGemSummary } from "./gem_obtainability.js";
 import {
   type GameDataStore,
@@ -322,6 +323,64 @@ function queryTranslate(
     }
     if (matchesNeedle(zh, needleLow, needleFolded) || matchesNeedle(en, needleLow, needleFolded)) {
       items.push({ domain: "base", en, localized: zh });
+    }
+  }
+  if (items.length < limit) {
+    const luaSrc = store.getGemLuaSource();
+    const enrichedGems = enrichCatalogGemsFromEngineLua(
+      store.getGems(),
+      luaSrc.gems,
+      luaSrc.skills,
+      { engineDir: store.engineDir },
+    );
+    const seenGemKeys = new Set<string>();
+    const pushGemTranslate = (en: string, cn: string, tw: string, skillId: string): void => {
+      if (items.length >= limit || en.length === 0) {
+        return;
+      }
+      const key = `${en.toLowerCase()}|${cn}|${tw}`;
+      if (seenGemKeys.has(key)) {
+        return;
+      }
+      seenGemKeys.add(key);
+      const targetVal = realm === "cn" ? cn || tw || en : realm === "tw" ? tw || cn || en : en;
+      items.push({
+        domain: "gem",
+        en,
+        ...(cn.length > 0 ? { cn } : {}),
+        ...(tw.length > 0 ? { tw } : {}),
+        targetRealmValue: targetVal,
+        localized: targetVal,
+        ...(skillId.length > 0 ? { skillId } : {}),
+      });
+    };
+    for (const gem of enrichedGems) {
+      if (items.length >= limit) {
+        break;
+      }
+      if (
+        gem.baseTypeName !== undefined &&
+        gem.baseTypeName.length > 0 &&
+        gem.baseTypeName.toLowerCase() !== gem.name.toLowerCase()
+      ) {
+        const btCn = gem.baseTypeNameZhCn ?? "";
+        const btTw = gem.baseTypeNameZhTw ?? "";
+        if (
+          matchesNeedle(gem.baseTypeName, needleLow, needleFolded) ||
+          (btCn.length > 0 && matchesNeedle(btCn, needleLow, needleFolded)) ||
+          (btTw.length > 0 && matchesNeedle(btTw, needleLow, needleFolded))
+        ) {
+          pushGemTranslate(gem.baseTypeName, btCn || gem.zhCn, btTw || gem.zhTw, gem.skillId);
+        }
+      }
+      if (
+        (gem.zhCn.length > 0 || gem.zhTw.length > 0) &&
+        (matchesNeedle(gem.name, needleLow, needleFolded) ||
+          matchesNeedle(gem.zhCn, needleLow, needleFolded) ||
+          matchesNeedle(gem.zhTw, needleLow, needleFolded))
+      ) {
+        pushGemTranslate(gem.name, gem.zhCn, gem.zhTw, gem.skillId);
+      }
     }
   }
   for (const [zhStat, enStat] of Object.entries(l10n.zhStatTemplates)) {

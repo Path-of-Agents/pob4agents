@@ -112,8 +112,13 @@ function makeBatchMockWorker(cfg: {
   readonly bodyArmourRaw?: string | undefined;
   readonly shieldRaw?: string | undefined;
   readonly bowRaw?: string | undefined;
-}): { readonly worker: AnalyzerWorker; readonly calls: string[] } {
+}): {
+  readonly worker: AnalyzerWorker;
+  readonly calls: string[];
+  readonly evalNotableReplaceRaws: string[];
+} {
   const calls: string[] = [];
+  const evalNotableReplaceRaws: string[] = [];
   const transport: BridgeTransport = {
     start: async () => ok(undefined),
     health: async () => ok({ ready: true, backend: "mock" }),
@@ -186,6 +191,10 @@ function makeBatchMockWorker(cfg: {
         });
       }
       if (method === "eval_unallocated_notables") {
+        const replaceRawVal = isRecord(params) ? ownValue(params, "replaceItemRaw") : undefined;
+        if (typeof replaceRawVal === "string") {
+          evalNotableReplaceRaws.push(replaceRawVal);
+        }
         const rawNodeIds = isRecord(params) ? ownValue(params, "nodeIds") : undefined;
         const rawIds: number[] = Array.isArray(rawNodeIds)
           ? rawNodeIds.filter((n): n is number => typeof n === "number")
@@ -225,7 +234,7 @@ function makeBatchMockWorker(cfg: {
   const worker = createTransportWorkerAdapter(transport, {
     caps: { evalUnallocatedNotables: true, evalNodePaths: true, nodePowerKernel: true },
   });
-  return { worker, calls };
+  return { worker, calls, evalNotableReplaceRaws };
 }
 
 describe("instill rank single-pass Lua batch and rune rank armour default metric", () => {
@@ -271,6 +280,57 @@ describe("instill rank single-pass Lua batch and rune rank armour default metric
     assert.equal(corrHyp.hypothetical, true);
     assert.equal(corrHyp.topCandidates[0]?.name, "Test Notable 28");
     assert.ok(corrHyp.warnings.some((w) => w.includes("[hypothetical]")));
+
+    // PoE2 1.0 Twice Corrupted (and Chinese immutable footer variants) block by default
+    // and strip immutable lines when evaluating hypothetical replacement with --ignore-corrupted.
+    for (const [footer, expectedReason] of [
+      ["Twice Corrupted", "twice corrupted"],
+      ["双重腐化", "twice corrupted"],
+      ["雙重汙染", "twice corrupted"],
+      ["已神圣化", "sanctified"],
+    ] as const) {
+      const immutableAmulet = [
+        "Rarity: UNIQUE",
+        "Choir of the Storm",
+        "Jade Amulet",
+        "Implicits: 1",
+        "Allocates Test Notable 1",
+        "+30% to Lightning Resistance",
+        footer,
+      ].join("\n");
+
+      const blocked = await evaluateInstillsLive(
+        makeBatchMockWorker({ amuletRaw: immutableAmulet }).worker,
+        { catalog, metric: "CombinedDPS" },
+      );
+      assert.equal(blocked.evaluatedCount, 0, `expected 0 evaluated for ${footer}`);
+      assert.equal(blocked.hypothetical, undefined);
+      assert.ok(
+        blocked.warnings.some(
+          (w) => w.includes(expectedReason) && w.includes("--ignore-corrupted"),
+        ),
+        `expected warning mentioning ${expectedReason} for ${footer}`,
+      );
+
+      const hypMock = makeBatchMockWorker({ amuletRaw: immutableAmulet });
+      const hyp = await evaluateInstillsLive(hypMock.worker, {
+        catalog,
+        metric: "CombinedDPS",
+        ignoreCorrupted: true,
+      });
+      const capturedReplaceRaw = hypMock.evalNotableReplaceRaws[0] ?? "";
+      assert.equal(hyp.evaluatedCount, 29);
+      assert.equal(hyp.hypothetical, true);
+      assert.ok(
+        hyp.warnings.some((w) => w.includes("[hypothetical]") && w.includes(expectedReason)),
+      );
+      assert.ok(capturedReplaceRaw.includes("Choir of the Storm"));
+      assert.equal(
+        capturedReplaceRaw.includes(footer),
+        false,
+        `expected hypothetical replaceItemRaw to strip '${footer}'`,
+      );
+    }
   });
 
   it("auto-selects TotalEHP for armour and shield slots when --metric is omitted, while respecting explicit --metric dps", async () => {

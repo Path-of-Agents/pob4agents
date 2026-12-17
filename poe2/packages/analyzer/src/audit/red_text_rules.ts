@@ -28,7 +28,7 @@ const LEADING_MOD_TAGS_RE = /^(?:\{[^{}]*\}\s*)+/;
 const BONDED_PREFIX_RE = /^(?:bonded|羁绊|羈絆|结合|結合)\s*[:：]/i;
 
 const QOL_NOISE_PATTERNS: readonly RegExp[] = [
-  /^(?:mirrored|corrupted|split)$/i,
+  /^(?:twice\s+corrupted|mirrored|corrupted|split|sanctified)$/i,
   /^[+-]?\d+(?:\.\d+)?%?\s+(?:increased|reduced|to)\s+light radius$/i,
   /\b(?:gold found|quantity of gold|increased gold|rarity of items found)\b/i,
   /\b(?:pickup radius|item pickup|extra gore|character size|cosmetic|footprints?)\b/i,

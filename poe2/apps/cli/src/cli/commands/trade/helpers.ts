@@ -240,6 +240,7 @@ export function createCliTrade2Session(ctx: CliCommandContext): CliTrade2Session
     env: targetEnv,
     offline,
     cacheDir,
+    ...(ctx.options.httpTransport !== undefined ? { transport: ctx.options.httpTransport } : {}),
   });
   const client = createTrade2Client({
     authProvider,

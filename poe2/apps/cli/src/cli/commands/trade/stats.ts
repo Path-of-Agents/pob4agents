@@ -186,11 +186,19 @@ export async function handleTradeStats(
     (e) => e.variantTypes !== undefined && e.variantTypes.length > 1,
   );
 
+  const isFixtureSnapshot = bundle.source === "fixture";
+  const warnings: string[] = [];
+  if (isFixtureSnapshot) {
+    warnings.push(
+      "Offline bundled Trade2 stats snapshot only includes option-bearing/affinity stats; run online or with a warm cache to search general scalar stats (e.g. maximum Life, resistances).",
+    );
+  }
   const payload: Record<string, unknown> = {
     ok: true,
     game: GAME_ID,
     realm,
     source: bundle.source,
+    ...(isFixtureSnapshot ? { partialCatalog: true, warnings } : {}),
     query,
     ...(groupType !== undefined ? { groupType } : {}),
     compoundOnly,
@@ -210,6 +218,11 @@ export async function handleTradeStats(
   if (hasFoldedEntries) {
     mdLines.push(
       "- Tip: identical `stat_*` variants are folded to one row (preferring `explicit`); pass `--all-types` or a prefixed stat ID (e.g. `crafted.stat_...`) to expand all prefixes.",
+    );
+  }
+  if (isFixtureSnapshot) {
+    mdLines.push(
+      "- Note: Offline bundled Trade2 stats snapshot (`source=fixture`) only includes option-bearing/affinity stats; run online or with a warm cache to search general scalar stats (e.g. maximum Life, resistances).",
     );
   }
   return emitCommandOutput(ctx, payload, mdLines.join("\n"));
