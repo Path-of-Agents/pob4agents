@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  classifyImmutableItemFlagLine,
+  detectImmutableItemFlag,
+  GAME_ID,
+} from "@pob4agents/core";
 import { callEvalUnallocatedNotables } from "@pob4agents/lua-bridge";
 import {
   applyAnointToAmuletRaw,
@@ -59,25 +64,10 @@ interface PricedInstillEntry {
   readonly displayZh: string;
 }
 
-function detectImmutableAmuletReason(
-  rawText: string,
-): "corrupted" | "sanctified" | "mirrored" | null {
-  for (const ln of rawText.split(/\r?\n/)) {
-    const low = ln.trim().toLowerCase();
-    if (low === "corrupted" || low === "sanctified" || low === "mirrored") {
-      return low;
-    }
-  }
-  return null;
-}
-
 function stripImmutableFlagsForHypothetical(rawText: string): string {
   return rawText
     .split(/\r?\n/)
-    .filter((ln) => {
-      const low = ln.trim().toLowerCase();
-      return low !== "corrupted" && low !== "sanctified" && low !== "mirrored";
-    })
+    .filter((ln) => classifyImmutableItemFlagLine(ln) === null)
     .join("\n");
 }
 
@@ -437,7 +427,7 @@ export async function evaluateInstillsLive(
   }
 
   const { unanointedRaw, existingAnoint } = stripAnointFromAmuletRaw(equippedAm.rawText);
-  const immutableReason = detectImmutableAmuletReason(equippedAm.rawText);
+  const immutableReason = detectImmutableItemFlag(equippedAm.rawText);
   let hypothetical = false;
   if (immutableReason !== null) {
     if (options.ignoreCorrupted !== true) {

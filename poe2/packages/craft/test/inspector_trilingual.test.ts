@@ -657,5 +657,31 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
     assert.equal(repSpear.baseType, "Bladed Spear");
     assert.equal(repSpear.baseSlug, "Spears");
     assert.equal(repSpear.itemCategory, "equipment");
+
+    // PoE2 1.0 Twice Corrupted (EN/CN/TW) marks corrupted=true without leaking into rawModLines
+    for (const footer of ["Twice Corrupted", "双重腐化", "双重污染", "雙重汙染", "雙重腐化"]) {
+      const amuletText = [
+        "Rarity: UNIQUE",
+        "Choir of the Storm",
+        "Jade Amulet",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        "+30% to Lightning Resistance",
+        "--------",
+        footer,
+      ].join("\n");
+      const doc = parseItemDocument(amuletText);
+      assert.equal(doc.corrupted, true, `Expected corrupted=true for '${footer}'`);
+      assert.equal(
+        doc.rawModLines.some((m) => m.rawLine === footer),
+        false,
+        `Expected '${footer}' not to leak into rawModLines`,
+      );
+      assert.deepEqual(
+        doc.rawModLines.map((m) => m.rawLine),
+        ["+30% to Lightning Resistance"],
+      );
+    }
   });
 });

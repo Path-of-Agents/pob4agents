@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan } from "@pob4agents/core";
-import { buildEngineOnlyTriggeredCatalogGems } from "./engine_triggered_skills.js";
+import {
+  buildEngineOnlyTriggeredCatalogGems,
+  enrichCatalogGemsFromEngineLua,
+} from "./engine_triggered_skills.js";
 import {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
@@ -34,6 +37,32 @@ export function matchesNeedle(haystack: string, needleLow: string, needleFolded:
   }
   const low = haystack.toLowerCase();
   return low.includes(needleLow) || foldHan(low).includes(needleFolded);
+}
+
+function matchesEnrichedGemNeedle(
+  gem: {
+    readonly name: string;
+    readonly zhCn: string;
+    readonly zhTw: string;
+    readonly skillId: string;
+    readonly baseTypeName?: string | undefined;
+    readonly baseTypeNameZhCn?: string | undefined;
+    readonly baseTypeNameZhTw?: string | undefined;
+  },
+  needleLow: string,
+  needleFolded: string,
+): boolean {
+  return (
+    matchesNeedle(gem.name, needleLow, needleFolded) ||
+    matchesNeedle(gem.zhCn, needleLow, needleFolded) ||
+    matchesNeedle(gem.zhTw, needleLow, needleFolded) ||
+    matchesNeedle(gem.skillId, needleLow, needleFolded) ||
+    (gem.baseTypeName !== undefined && matchesNeedle(gem.baseTypeName, needleLow, needleFolded)) ||
+    (gem.baseTypeNameZhCn !== undefined &&
+      matchesNeedle(gem.baseTypeNameZhCn, needleLow, needleFolded)) ||
+    (gem.baseTypeNameZhTw !== undefined &&
+      matchesNeedle(gem.baseTypeNameZhTw, needleLow, needleFolded))
+  );
 }
 
 function appendEngineOnlyTriggeredGems(params: {
@@ -144,14 +173,12 @@ export function queryGemsData(
   const filteredUnobtainable: FilteredUnobtainableGemSummary[] = [];
   let filteredUnobtainableCount = 0;
 
-  const catalogGems = store.getGems();
+  const catalogGems = enrichCatalogGemsFromEngineLua(store.getGems(), luaSrc.gems, luaSrc.skills, {
+    engineDir: store.engineDir,
+    includeEngineOnlyTriggered: false,
+  });
   for (const gem of catalogGems) {
-    if (
-      !matchesNeedle(gem.name, needleLow, needleFolded) &&
-      !matchesNeedle(gem.zhCn, needleLow, needleFolded) &&
-      !matchesNeedle(gem.zhTw, needleLow, needleFolded) &&
-      !matchesNeedle(gem.skillId, needleLow, needleFolded)
-    ) {
+    if (!matchesEnrichedGemNeedle(gem, needleLow, needleFolded)) {
       continue;
     }
 

@@ -8,7 +8,7 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import { isRecord, xmlToShareCode } from "@pob4agents/core";
-import { decodeTrade2Shortlink } from "@pob4agents/importers";
+import { decodeTrade2Shortlink, type HttpTransport } from "@pob4agents/importers";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
@@ -124,6 +124,16 @@ function writeDualFormMetaFixture(metaDir: string): void {
           {
             id: "explicit.stat_3299347043",
             text: "+# to maximum Life",
+            type: "explicit",
+          },
+          {
+            id: "explicit.stat_587431675",
+            text: "#% increased Critical Hit Chance",
+            type: "explicit",
+          },
+          {
+            id: "explicit.stat_2375316951",
+            text: "#% increased Critical Hit Chance",
             type: "explicit",
           },
         ],
@@ -433,8 +443,8 @@ describe("CLI trade stats subcommand, --stat-filter wiring, and unique slot opti
         { id: "explicit.stat_3299347043", value: { min: 80 } },
       ]);
 
-      // 3. Ambiguous text --stat-filter fails closed with POE2-INVALID-ARGS and candidate hints
-      const ambig = await captureCli([
+      // 3. Same-family multi-prefix exact text folds to explicit, while distinct stat_* families fail closed
+      const foldedLife = await captureCli([
         "trade",
         "search",
         "--stat-filter",
@@ -443,11 +453,31 @@ describe("CLI trade stats subcommand, --stat-filter wiring, and unique slot opti
         metaDir,
         "--offline",
         "--json",
+        "--fields",
+        "tradeUrl",
+      ]);
+      assert.equal(foldedLife.code, 0, foldedLife.stderr);
+      const foldedOut = parseJsonObj(foldedLife.stdout);
+      const foldedDecoded = decodeTrade2Shortlink(String(foldedOut.tradeUrl));
+      assert.deepEqual(foldedDecoded.query.stats?.[0]?.filters, [
+        { id: "explicit.stat_3299347043" },
+      ]);
+
+      const ambig = await captureCli([
+        "trade",
+        "search",
+        "--stat-filter",
+        "#% increased Critical Hit Chance",
+        "--meta-dir",
+        metaDir,
+        "--offline",
+        "--json",
       ]);
       assert.notEqual(ambig.code, 0);
       const ambigCombined = `${ambig.stdout}\n${ambig.stderr}`;
       assert.ok(ambigCombined.includes("POE2-INVALID-ARGS"));
-      assert.ok(ambigCombined.includes("explicit.stat_3299347043"));
+      assert.ok(ambigCombined.includes("explicit.stat_587431675"));
+      assert.ok(ambigCombined.includes("explicit.stat_2375316951"));
 
       // 4. --stat-min-match without --stat-group count fails closed
       const badMinMatch = await captureCli([
@@ -579,6 +609,119 @@ describe("CLI trade stats subcommand, --stat-filter wiring, and unique slot opti
       assert.deepEqual(noDecoded.query.stats, []);
     } finally {
       await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("emits explicit partialCatalog notice for offline fixture trade stats and omits it for live/cache sources", async () => {
+    const tmp = makeTempDir("pob2-cli-trade-stats-notice-");
+    try {
+      // 1. Offline bundled fixture snapshot surfaces partialCatalog + warnings + Markdown note
+      const offlineJson = await captureCli(
+        ["trade", "stats", "最大生命", "--realm", "cn", "--offline", "--json"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp, POB2_OFFLINE: "1" } },
+      );
+      assert.equal(offlineJson.code, 0, offlineJson.stderr);
+      const offOut = parseJsonObj(offlineJson.stdout);
+      assert.equal(offOut.source, "fixture");
+      assert.equal(offOut.partialCatalog, true);
+      assert.ok(
+        Array.isArray(offOut.warnings) &&
+          offOut.warnings.some(
+            (w) => typeof w === "string" && w.includes("Offline bundled Trade2 stats snapshot"),
+          ),
+      );
+
+      const offlineMd = await captureCli(
+        ["trade", "stats", "最大生命", "--realm", "cn", "--offline"],
+        { runtimeDir: tmp, env: { POB2_RUNTIME_DIR: tmp, POB2_OFFLINE: "1" } },
+      );
+      assert.equal(offlineMd.code, 0, offlineMd.stderr);
+      assert.ok(offlineMd.stdout.includes("Offline bundled Trade2 stats snapshot"));
+
+      // 2. Live and cached Trade2 metadata do NOT emit partialCatalog or fixture warnings
+      const liveTransport: HttpTransport = async (req) => {
+        const isCn = req.url.includes("poe.game.qq.com");
+        if (req.url.endsWith("/api/trade2/data/leagues")) {
+          return {
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: Buffer.from(
+              JSON.stringify({
+                result: [{ id: isCn ? "瓦尔克拉斯征服者" : "Conquerors of Wraeclast" }],
+              }),
+              "utf8",
+            ),
+          };
+        }
+        if (req.url.endsWith("/api/trade2/data/items")) {
+          return {
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: Buffer.from(JSON.stringify({ result: [] }), "utf8"),
+          };
+        }
+        if (req.url.endsWith("/api/trade2/data/stats")) {
+          return {
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: Buffer.from(
+              JSON.stringify({
+                result: [
+                  {
+                    id: "explicit",
+                    label: "Explicit",
+                    entries: [
+                      {
+                        id: "explicit.stat_3299347043",
+                        text: isCn ? "# 生命上限" : "+# to maximum Life",
+                        type: "explicit",
+                      },
+                    ],
+                  },
+                ],
+              }),
+              "utf8",
+            ),
+          };
+        }
+        return {
+          status: 404,
+          headers: { "content-type": "application/json" },
+          body: Buffer.from("{}", "utf8"),
+        };
+      };
+
+      const onlineOpts = {
+        runtimeDir: tmp,
+        env: { POB2_RUNTIME_DIR: tmp, POB2_OFFLINE: "0" },
+        httpTransport: liveTransport,
+      };
+      const liveRes = await captureCli(
+        ["trade", "stats", "最大生命", "--realm", "cn", "--json"],
+        onlineOpts,
+      );
+      assert.equal(liveRes.code, 0, liveRes.stderr);
+      const liveOut = parseJsonObj(liveRes.stdout);
+      assert.equal(liveOut.source, "live");
+      assert.equal(liveOut.partialCatalog, undefined);
+      assert.equal(liveOut.warnings, undefined);
+      assert.equal(liveOut.count, 1);
+
+      const cacheRes = await captureCli(
+        ["trade", "stats", "最大生命", "--realm", "cn", "--json"],
+        onlineOpts,
+      );
+      assert.equal(cacheRes.code, 0, cacheRes.stderr);
+      const cacheOut = parseJsonObj(cacheRes.stdout);
+      assert.equal(cacheOut.source, "cache");
+      assert.equal(cacheOut.partialCatalog, undefined);
+      assert.equal(cacheOut.warnings, undefined);
+
+      const cacheMd = await captureCli(["trade", "stats", "最大生命", "--realm", "cn"], onlineOpts);
+      assert.equal(cacheMd.code, 0, cacheMd.stderr);
+      assert.equal(cacheMd.stdout.includes("Offline bundled Trade2 stats snapshot"), false);
+    } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

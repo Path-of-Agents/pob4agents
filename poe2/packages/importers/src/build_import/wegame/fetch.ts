@@ -488,16 +488,14 @@ export function createWeGameTranslatorFromStore(
   const runes = runeInstillData.runes;
   const instills = runeInstillData.instills;
   const rawGems = s.getGems();
-  const gems =
+  const luaSource =
     s.engineDir !== undefined && s.engineDir.trim().length > 0
-      ? (() => {
-          const luaSource = s.getGemLuaSource();
-          return enrichCatalogGemsFromEngineLua(rawGems, luaSource.gems, luaSource.skills, {
-            twDir,
-            cnDir,
-          });
-        })()
-      : rawGems;
+      ? s.getGemLuaSource()
+      : { gems: [], skills: [] };
+  const gems = enrichCatalogGemsFromEngineLua(rawGems, luaSource.gems, luaSource.skills, {
+    twDir,
+    cnDir,
+  });
 
   const validBases = Object.keys(l10n.baseToSlug);
   const validSet = new Set(validBases);

@@ -121,6 +121,17 @@ describe("@pob4agents/solvers linear mod, socket, spirit, and tablet parsing", (
     if (anointed.ok) {
       assert.ok(anointed.value.includes("{enchant}Allocates Pure Power"));
     }
+
+    for (const footer of ["Twice Corrupted", "双重腐化"]) {
+      const blocked = applyAnointToAmuletRaw(
+        `Rarity: Unique\nChoir of the Storm\nJade Amulet\nImplicits: 0\n${footer}`,
+        "Pure Power",
+      );
+      assert.equal(blocked.ok, false);
+      if (!blocked.ok) {
+        assert.ok(blocked.error.message.includes("twice corrupted"));
+      }
+    }
   });
 
   it("inspects tablets and reverse rolls linearly on normal and adversarial inputs", () => {

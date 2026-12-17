@@ -371,3 +371,103 @@ export function searchTrade2StatCatalog(
 
   return finalCandidates.slice(0, limit).map((s) => s.entry);
 }
+
+export type UnambiguousSynonymStatResolution =
+  | { readonly kind: "unique"; readonly entry: Trade2StatCatalogEntry }
+  | {
+      readonly kind: "ambiguous";
+      readonly candidates: readonly Trade2StatCatalogEntry[];
+      readonly totalMatches: number;
+    }
+  | { readonly kind: "none" };
+
+function statFamilyKey(entry: Trade2StatCatalogEntry): {
+  readonly familyKey: string;
+  readonly priority: number;
+} {
+  if (entry.filterMode === "scalar") {
+    const info = getTrade2StatFoldKey(entry.id);
+    if (info.foldable) {
+      return { familyKey: info.foldKey, priority: info.priority };
+    }
+  }
+  return { familyKey: entry.id, priority: 99 };
+}
+
+function buildSynonymTargetKeys(textPart: string): ReadonlySet<string> {
+  const lhsNorm = normalizeStatMatchText(textPart);
+  const lhsStripped = stripStatPlaceholders(lhsNorm);
+  const keys = new Set<string>();
+  const addVariants = (seed: string): void => {
+    for (const v of expandTrade2StatQueryVariants(seed)) {
+      if (v.text.length > 0) {
+        keys.add(v.text);
+      }
+      const stripped = stripStatPlaceholders(v.text);
+      if (stripped.length > 0) {
+        keys.add(stripped);
+      }
+    }
+  };
+  if (lhsNorm.length > 0) {
+    addVariants(lhsNorm);
+  }
+  if (lhsStripped.length > 0 && lhsStripped !== lhsNorm) {
+    addVariants(lhsStripped);
+  }
+  return keys;
+}
+
+/**
+ * Fail-closed exact/synonym + placeholder-stripped stat resolver:
+ * resolves only when every matched entry belongs to a single base `stat_*` family
+ * (folding `explicit`/`implicit`/`crafted`/... variants via `FOLDABLE_PREFIX_ORDER`);
+ * returns `ambiguous` when >=2 distinct stat families match, or `none` on 0 matches.
+ */
+export function resolveUnambiguousTrade2StatBySynonym(
+  catalog: Trade2StatCatalog,
+  textPart: string,
+): UnambiguousSynonymStatResolution {
+  const targetKeys = buildSynonymTargetKeys(textPart);
+  if (targetKeys.size === 0) {
+    return { kind: "none" };
+  }
+  const families = new Map<string, { priority: number; entry: Trade2StatCatalogEntry }>();
+  let totalMatches = 0;
+  for (const entry of catalog.entries) {
+    const normText = normalizeStatMatchText(entry.text);
+    const normIntl = normalizeStatMatchText(entry.intlText);
+    const matched =
+      targetKeys.has(normText) ||
+      targetKeys.has(normIntl) ||
+      targetKeys.has(stripStatPlaceholders(normText)) ||
+      targetKeys.has(stripStatPlaceholders(normIntl));
+    if (!matched) {
+      continue;
+    }
+    totalMatches += 1;
+    const fam = statFamilyKey(entry);
+    const prev = families.get(fam.familyKey);
+    if (
+      prev === undefined ||
+      fam.priority < prev.priority ||
+      (fam.priority === prev.priority && entry.id.localeCompare(prev.entry.id) < 0)
+    ) {
+      families.set(fam.familyKey, { priority: fam.priority, entry });
+    }
+  }
+  if (families.size === 0) {
+    return { kind: "none" };
+  }
+  const reps = [...families.values()].sort(
+    (a, b) => a.priority - b.priority || a.entry.id.localeCompare(b.entry.id),
+  );
+  if (reps.length === 1 && reps[0] !== undefined) {
+    return { kind: "unique", entry: reps[0].entry };
+  }
+  return {
+    kind: "ambiguous",
+    candidates: reps.map((r) => r.entry),
+    totalMatches,
+  };
+}

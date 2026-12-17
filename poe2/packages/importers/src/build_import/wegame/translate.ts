@@ -68,6 +68,8 @@ export interface GemCandidate {
   readonly variantId: string;
   readonly isItemGranted: boolean;
   readonly baseTypeName?: string | undefined;
+  readonly baseTypeNameZhCn?: string | undefined;
+  readonly baseTypeNameZhTw?: string | undefined;
   readonly zhCn?: string | undefined;
   readonly zhTw?: string | undefined;
 }
@@ -214,6 +216,12 @@ export class WeGameTranslator {
       }
       if (g.zhCn !== undefined && g.zhCn.length > 0) {
         this.registerGem(g.zhCn, g);
+      }
+      if (g.baseTypeNameZhTw !== undefined && g.baseTypeNameZhTw.length > 0) {
+        this.registerGem(g.baseTypeNameZhTw, g);
+      }
+      if (g.baseTypeNameZhCn !== undefined && g.baseTypeNameZhCn.length > 0) {
+        this.registerGem(g.baseTypeNameZhCn, g);
       }
     }
   }

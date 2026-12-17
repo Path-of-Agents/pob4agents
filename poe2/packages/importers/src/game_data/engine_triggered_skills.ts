@@ -1,12 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { foldHan } from "@pob4agents/core";
 import { isRecord } from "../shared/guards.js";
 import {
   getGemGrantedEffectIds,
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
 } from "./gem_quality_parser.js";
+
+const POE1_SUPPORT_SUFFIX_RE = /(?:[（(]辅[）)]|辅助)$/;
+
+interface ItemGrantedBaseAlias {
+  readonly baseTypeName: string;
+  readonly zhCn: string;
+  readonly zhTw: string;
+}
+
+/**
+ * Offline fallback aliases for PoE2 1.0 `fromItem = true` skills whose `baseTypeName`
+ * differs from `Gems.lua` `name` (used only when engine Lua or `Data/poe2/zh-r{CN,TW}/gems.json`
+ * is unavailable; live engine Lua and locale overlays take precedence when present).
+ */
+const ITEM_GRANTED_BASE_ALIAS_FALLBACKS: ReadonlyMap<string, ItemGrantedBaseAlias> = new Map([
+  [
+    "CrossbowRequiemAmmoPlayer",
+    { baseTypeName: "Compose Requiem", zhCn: "谱写镇魂曲", zhTw: "安魂之奏" },
+  ],
+  [
+    "SummonSkeletalWarriorsPlayer",
+    {
+      baseTypeName: "Skeletal Warrior Minion",
+      zhCn: "魔侍武士召唤生物",
+      zhTw: "骷髏戰士召喚物",
+    },
+  ],
+]);
 
 export interface EngineTriggeredCatalogGem {
   readonly name: string;
@@ -155,16 +184,7 @@ export function buildEngineOnlyTriggeredCatalogGems(
     return [];
   }
 
-  const cnDir =
-    opts?.cnDir ??
-    (opts?.engineDir !== undefined && opts.engineDir.trim().length > 0
-      ? path.join(opts.engineDir, "Data", "poe2", "zh-rCN")
-      : null);
-  const twDir =
-    opts?.twDir ??
-    (opts?.engineDir !== undefined && opts.engineDir.trim().length > 0
-      ? path.join(opts.engineDir, "Data", "poe2", "zh-rTW")
-      : null);
+  const { cnDir, twDir } = resolveGemLocaleOverlayDirs(opts);
   if (cnDir !== null) {
     readGemsJsonOverlay(path.join(cnDir, "gems.json"), zhCnByEnLower);
   }
@@ -192,11 +212,96 @@ export interface EnrichedTranslatorGem extends MinimalCatalogGemSeed {
   readonly variantId: string;
   readonly isItemGranted: boolean;
   readonly baseTypeName?: string | undefined;
+  readonly baseTypeNameZhCn?: string | undefined;
+  readonly baseTypeNameZhTw?: string | undefined;
   readonly gameId?: string | undefined;
 }
 
+function resolveExistingLocaleDir(engineDir: string, locale: "zh-rCN" | "zh-rTW"): string | null {
+  const trimmed = engineDir.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const candidates = [
+    path.join(trimmed, "Data", "poe2", locale),
+    path.join(trimmed, "PoE2", "Data", "poe2", locale),
+    path.join(path.dirname(trimmed), "Data", "poe2", locale),
+  ];
+  for (const cand of candidates) {
+    if (fs.existsSync(cand) && fs.statSync(cand).isDirectory()) {
+      return cand;
+    }
+  }
+  return candidates[0] ?? null;
+}
+
+function resolveGemLocaleOverlayDirs(opts?: {
+  readonly twDir?: string | null | undefined;
+  readonly cnDir?: string | null | undefined;
+  readonly engineDir?: string | undefined;
+}): { readonly cnDir: string | null; readonly twDir: string | null } {
+  const cnDir =
+    opts?.cnDir ??
+    (opts?.engineDir !== undefined ? resolveExistingLocaleDir(opts.engineDir, "zh-rCN") : null);
+  const twDir =
+    opts?.twDir ??
+    (opts?.engineDir !== undefined ? resolveExistingLocaleDir(opts.engineDir, "zh-rTW") : null);
+  return { cnDir, twDir };
+}
+
+function buildGemZhOwnerMap(gems: readonly MinimalCatalogGemSeed[]): Map<string, string> {
+  const owners = new Map<string, string>();
+  const claim = (isSupport: boolean, label: string, skillId: string): void => {
+    const folded = foldHan(label.trim()).toLowerCase();
+    if (folded.length === 0 || skillId.length === 0) {
+      return;
+    }
+    const key = `${isSupport ? "S" : "A"}::${folded}`;
+    if (!owners.has(key)) {
+      owners.set(key, skillId);
+    }
+  };
+  for (const g of gems) {
+    claim(g.isSupport, g.zhCn, g.skillId);
+    claim(g.isSupport, g.zhTw, g.skillId);
+  }
+  return owners;
+}
+
+function pickSafeBaseTypeZhAlias(
+  rawCandidate: string | undefined,
+  existingOwnLabels: readonly string[],
+  isSupport: boolean,
+  skillId: string,
+  owners: Map<string, string>,
+): string | undefined {
+  const cleaned = rawCandidate?.trim() ?? "";
+  if (cleaned.length === 0 || POE1_SUPPORT_SUFFIX_RE.test(cleaned)) {
+    return undefined;
+  }
+  const folded = foldHan(cleaned).toLowerCase();
+  if (folded.length === 0) {
+    return undefined;
+  }
+  for (const own of existingOwnLabels) {
+    if (own.trim().length > 0 && foldHan(own.trim()).toLowerCase() === folded) {
+      return undefined;
+    }
+  }
+  const key = `${isSupport ? "S" : "A"}::${folded}`;
+  const owner = owners.get(key);
+  if (owner !== undefined && owner !== skillId) {
+    return undefined;
+  }
+  if (owner === undefined && skillId.length > 0) {
+    owners.set(key, skillId);
+  }
+  return cleaned;
+}
+
 /**
- * Enrich catalog gems with PoB2 engine `baseTypeName`/`gameId` metadata and append engine-only
+ * Enrich catalog gems with PoB2 engine `baseTypeName`/`gameId` metadata, localized `baseTypeName`
+ * CN/TW overlays (e.g. `Compose Requiem` <-> `谱写镇魂曲` / `安魂之奏`), and optional engine-only
  * `Data/Skills/other.lua` triggered active skills (e.g. Conqueror weapon prefix `Crater`).
  */
 export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
@@ -206,6 +311,8 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
   opts?: {
     readonly twDir?: string | null | undefined;
     readonly cnDir?: string | null | undefined;
+    readonly engineDir?: string | undefined;
+    readonly includeEngineOnlyTriggered?: boolean | undefined;
   },
 ): readonly EnrichedTranslatorGem[] {
   const baseTypeBySkillId = new Map<string, string>();
@@ -224,21 +331,72 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
       }
     }
   }
+
+  const { cnDir, twDir } = resolveGemLocaleOverlayDirs(opts);
+  const l10nCnByEnLower = new Map<string, string>();
+  const l10nTwByEnLower = new Map<string, string>();
+  if (cnDir !== null) {
+    readGemsJsonOverlay(path.join(cnDir, "gems.json"), l10nCnByEnLower);
+  }
+  if (twDir !== null) {
+    readGemsJsonOverlay(path.join(twDir, "gems.json"), l10nTwByEnLower);
+  }
+
+  const zhOwners = buildGemZhOwnerMap(rawGems);
+  const enriched: readonly EnrichedTranslatorGem[] = rawGems.map((g) => {
+    const fallback = ITEM_GRANTED_BASE_ALIAS_FALLBACKS.get(g.skillId);
+    const baseTypeName =
+      baseTypeBySkillId.get(g.skillId) ?? g.baseTypeName ?? fallback?.baseTypeName;
+    const gameId = gameIdByGemId.get(g.gemId) ?? gameIdBySkillId.get(g.skillId);
+
+    let baseTypeNameZhCn = g.baseTypeNameZhCn;
+    let baseTypeNameZhTw = g.baseTypeNameZhTw;
+    if (
+      baseTypeName !== undefined &&
+      baseTypeName.trim().length > 0 &&
+      baseTypeName.trim().toLowerCase() !== g.name.trim().toLowerCase()
+    ) {
+      const btLower = baseTypeName.trim().toLowerCase();
+      if (baseTypeNameZhCn === undefined) {
+        baseTypeNameZhCn = pickSafeBaseTypeZhAlias(
+          l10nCnByEnLower.get(btLower) ?? fallback?.zhCn,
+          [g.zhCn, g.zhTw],
+          g.isSupport,
+          g.skillId,
+          zhOwners,
+        );
+      }
+      if (baseTypeNameZhTw === undefined) {
+        baseTypeNameZhTw = pickSafeBaseTypeZhAlias(
+          l10nTwByEnLower.get(btLower) ?? fallback?.zhTw,
+          [g.zhCn, g.zhTw],
+          g.isSupport,
+          g.skillId,
+          zhOwners,
+        );
+      }
+    }
+
+    if (
+      baseTypeName === g.baseTypeName &&
+      baseTypeNameZhCn === g.baseTypeNameZhCn &&
+      baseTypeNameZhTw === g.baseTypeNameZhTw &&
+      gameId === undefined
+    ) {
+      return g;
+    }
+    return {
+      ...g,
+      ...(baseTypeName !== undefined ? { baseTypeName } : {}),
+      ...(baseTypeNameZhCn !== undefined ? { baseTypeNameZhCn } : {}),
+      ...(baseTypeNameZhTw !== undefined ? { baseTypeNameZhTw } : {}),
+      ...(gameId !== undefined ? { gameId } : {}),
+    };
+  });
+
+  if (opts?.includeEngineOnlyTriggered === false) {
+    return enriched;
+  }
   const extraTriggered = buildEngineOnlyTriggeredCatalogGems(rawGems, luaGems, luaSkills, opts);
-  const enriched: readonly EnrichedTranslatorGem[] =
-    baseTypeBySkillId.size > 0 || gameIdByGemId.size > 0
-      ? rawGems.map((g) => {
-          const baseTypeName = baseTypeBySkillId.get(g.skillId);
-          const gameId = gameIdByGemId.get(g.gemId) ?? gameIdBySkillId.get(g.skillId);
-          if (baseTypeName === undefined && gameId === undefined) {
-            return g;
-          }
-          return {
-            ...g,
-            ...(baseTypeName !== undefined ? { baseTypeName } : {}),
-            ...(gameId !== undefined ? { gameId } : {}),
-          };
-        })
-      : rawGems;
   return extraTriggered.length > 0 ? [...enriched, ...extraTriggered] : enriched;
 }

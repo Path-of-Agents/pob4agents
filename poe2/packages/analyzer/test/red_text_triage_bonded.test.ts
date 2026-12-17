@@ -434,4 +434,42 @@ describe("@pob4agents/analyzer — redTextGate key order, prompt hygiene, Fox Id
       true,
     );
   });
+
+  it("filters Twice Corrupted and Sanctified item status footers as QoL noise without false red-text alerts", () => {
+    const triaged = triageRedTextProbe({
+      activeWeaponSet: 1,
+      canUseBonded: false,
+      items: [
+        {
+          slot: "Amulet",
+          itemId: 1,
+          itemName: "Choir of the Storm",
+          rarity: "UNIQUE",
+          isJewel: false,
+          isFlaskOrCharm: false,
+          weaponSet: null,
+          inWeaponSetActive: true,
+          line: "Twice Corrupted",
+          extraFragment: "Twice Corrupted",
+          parseFailure: "extra",
+        },
+        {
+          slot: "Ring 1",
+          itemId: 2,
+          itemName: "Sanctified Band",
+          rarity: "RARE",
+          isJewel: false,
+          isFlaskOrCharm: false,
+          weaponSet: null,
+          inWeaponSetActive: true,
+          line: "Sanctified",
+          extraFragment: "Sanctified",
+          parseFailure: "extra",
+        },
+      ],
+    });
+    assert.equal(triaged.coreSuspects.length, 0);
+    assert.equal(triaged.impactful.length, 0);
+    assert.equal(triaged.filteredByRule.qol, 2);
+  });
 });
