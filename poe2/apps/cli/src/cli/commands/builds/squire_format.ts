@@ -1,22 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, isUnknownArray, readNumberOr, readStringOr } from "@pob4agents/core";
-
-function pickLocalizedField(
-  rec: Readonly<Record<string, unknown>>,
-  zhKeys: readonly string[],
-  enKeys: readonly string[],
-  lang: string,
-  fallback: string,
-): string {
-  const keys = lang.toLowerCase().startsWith("zh") ? [...zhKeys, ...enKeys] : enKeys;
-  for (const k of keys) {
-    const val = readStringOr(rec, k).trim();
-    if (val.length > 0) {
-      return val;
-    }
-  }
-  return fallback;
-}
+import { pickLocalizedField } from "../../display_lang.js";
 
 function formatSkillGemLabel(gem: Readonly<Record<string, unknown>>, lang: string): string {
   const name = pickLocalizedField(gem, ["nameZh"], ["name"], lang, "Skill");
@@ -74,7 +58,7 @@ export function formatSquireSummaryLine(rawSquire: unknown, lang = "en"): string
   const risk = isRecord(rawSquire.defensiveOffhandRisk) ? rawSquire.defensiveOffhandRisk : null;
   const riskSuffix =
     risk !== null && risk.detected === true
-      ? ` | [AI risk: ${readStringOr(risk, "kind", "offhand")} in Weapon 2]`
+      ? ` | [AI risk: ${readStringOr(risk, "kind", "offhand")} in ${readStringOr(risk, "slot", "Weapon 2")}]`
       : "";
   return `- Squire (Summon Squire): ${gearText} | Skills: ${skillsText}${riskSuffix} | Phase 1 import only (Squire DPS not independently simulated)`;
 }

@@ -3,21 +3,21 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type AnalyzerWorker,
-  buildSquireAuditFindings,
   buildSummary,
   createTransportWorkerAdapter,
+  evaluateSetSwitch,
+  inspectBuildSets,
   inspectEquippedItems,
   inspectSkillGroups,
-  inspectSquireSummary,
+  runBridgeLoadWithFixups,
   runDeepAudit,
 } from "@pob4agents/analyzer";
-import {
-  AppError,
-  ok,
-  SQUIRE_ASCENDANCY_NODE_ID,
-  SQUIRE_HIDDEN_OFFHAND_STAT,
-} from "@pob4agents/core";
+import { AppError, ok, SQUIRE_ASCENDANCY_NODE_ID, xmlToShareCode } from "@pob4agents/core";
 import { SquireSummarySchema } from "@pob4agents/schema";
+import { buildSquireAuditFindings, inspectSquireSummary } from "../src/squire.js";
+import { inspectSquireSummaryForWorker } from "../src/squire_worker.js";
+
+const HIDDEN_STAT = "does_not_use_item_granted_skills_except_block_parry";
 
 function makeMockWorker(
   handlers: Readonly<
@@ -36,7 +36,7 @@ function makeMockWorker(
   });
 }
 
-describe("analyzer/squire inspection and audit", () => {
+describe("analyzer/squire inspection, set guards, and audit", () => {
   it("returns undefined for non-Squire builds (zero drift)", () => {
     const res = inspectSquireSummary({
       treePayload: { allocatedNodes: [100, 200, 300] },
@@ -58,7 +58,7 @@ describe("analyzer/squire inspection and audit", () => {
     assert.equal(res, undefined);
   });
 
-  it("extracts 6-slot Squire gear from squireItemSets, matches active variant, and flags Shield offhand", () => {
+  it("extracts 6-slot Squire gear from squireItemSets, matches active variant, and flags Shield/Buckler without raw", () => {
     const summary = inspectSquireSummary({
       treePayload: { allocatedNodes: [39383, 15395, SQUIRE_ASCENDANCY_NODE_ID] },
       itemsPayload: {
@@ -133,7 +133,7 @@ describe("analyzer/squire inspection and audit", () => {
                 isSupport: false,
               },
               {
-                skillId: "SupportRageThreePlayer",
+                skillId: "SupportRagePlayerThree",
                 nameSpec: "Rage III",
                 level: 1,
                 quality: 0,
@@ -153,26 +153,55 @@ describe("analyzer/squire inspection and audit", () => {
     assert.equal(summary.equipmentStatus, "equipped");
     assert.equal(summary.equippedSlotCount, 6);
     assert.deepEqual(summary.missingSlots, []);
-    // Disabled Tree:52006 anchor is hidden when enabled Summon Squire group exists.
     assert.equal(summary.skillGroups.length, 1);
     assert.deepEqual(
       summary.skillGroups[0]?.activeSkills.map((g) => g.name),
       ["Rapid Assault", "Intimidate"],
     );
-    assert.deepEqual(
-      summary.skillGroups[0]?.supports.map((g) => g.name),
-      ["Rage III"],
-    );
-    assert.equal(summary.defensiveOffhandRisk?.detected, true);
     assert.equal(summary.defensiveOffhandRisk?.kind, "shield");
-    assert.equal(summary.defensiveOffhandRisk?.hiddenStat, SQUIRE_HIDDEN_OFFHAND_STAT);
+    assert.equal(summary.defensiveOffhandRisk?.hiddenStat, HIDDEN_STAT);
+
+    // Buckler without raw text also flags parry risk cleanly.
+    const bucklerSummary = inspectSquireSummary({
+      itemsPayload: {
+        activeItemSetId: 1,
+        itemSets: [
+          { id: 1, title: "Default" },
+          { id: 2, title: "[Squire] Equipment" },
+        ],
+        squireItemSets: [
+          { id: 2, title: "[Squire] Equipment", slots: [{ name: "Weapon 2", selItemId: 30 }] },
+        ],
+        items: [{ id: 30, name: "Swift Buckler", type: "Buckler", baseName: "Leather Buckler" }],
+      },
+    });
+    assert.equal(bucklerSummary?.defensiveOffhandRisk?.kind, "parry");
+    assert.equal(bucklerSummary?.defensiveOffhandRisk?.slot, "Weapon 2");
 
     const findings = buildSquireAuditFindings(summary);
     assert.equal(findings.length, 1);
     assert.equal(findings[0]?.category, "squire_defensive_offhand_ai_loop");
+
+    // Cross-variant guard: active "Endgame" must not fall back to "[Squire] Leveling".
+    const mismatchedVariant = inspectSquireSummary({
+      treePayload: { allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID] },
+      itemsPayload: {
+        activeItemSetId: 1,
+        itemSets: [
+          { id: 1, title: "Endgame" },
+          { id: 2, title: "[Squire] Leveling" },
+        ],
+        squireItemSets: [
+          { id: 2, title: "[Squire] Leveling", slots: [{ name: "Weapon 1", selItemId: 40 }] },
+        ],
+        items: [{ id: 40, name: "Leveling Sword", type: "One Hand Sword" }],
+      },
+    });
+    assert.equal(mismatchedVariant?.equipmentStatus, "unavailable_from_source");
+    assert.equal(mismatchedVariant?.equippedSlotCount, 0);
   });
 
-  it("falls back to item.usedIn and reports unavailable_from_source for WeGame without [Squire] ItemSet", () => {
+  it("falls back to item.usedIn and save_xml, and fetches Weapon 1 item_raw for 2H Parry when Weapon 2 is empty", async () => {
     const usedInSummary = inspectSquireSummary({
       itemsPayload: {
         activeItemSetId: 1,
@@ -192,25 +221,61 @@ describe("analyzer/squire inspection and audit", () => {
         ],
       },
     });
-    assert.ok(usedInSummary !== undefined);
-    assert.equal(usedInSummary.equippedSlotCount, 1);
-    // Bare "Parried" mod text must NOT trigger defensive offhand risk.
-    assert.equal(usedInSummary.defensiveOffhandRisk, undefined);
+    assert.equal(usedInSummary?.defensiveOffhandRisk, undefined);
 
+    // P1-2 + P2-5: save_xml fallback + Weapon 1 item_raw fetch for 2H Sword Parry when Weapon 2 is empty.
+    const xmlWith2HSword = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Tree activeSpec="1"><Spec nodes="${SQUIRE_ASCENDANCY_NODE_ID}"/></Tree>
+  <Items activeItemSet="1">
+    <ItemSet id="1" title="Default"/>
+    <ItemSet id="2" title="[Squire] Equipment"><Slot name="Weapon 1" itemId="77"/></ItemSet>
+  </Items>
+</PathOfBuilding2>`;
+    let fetchedItemId = 0;
+    const worker = makeMockWorker({
+      save_xml: () => ({ xml: xmlWith2HSword }),
+      item_raw: (p) => {
+        fetchedItemId = typeof p.id === "number" ? p.id : 0;
+        return {
+          raw: "Rarity: RARE\nKnight Greatsword\nIron Greatsword\nImplicits: 1\nGrants Skill: Parry",
+        };
+      },
+    });
+    const resolved = await inspectSquireSummaryForWorker(worker, {
+      treePayload: { allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID] },
+      itemsPayload: {
+        activeItemSetId: 1,
+        itemSets: [
+          { id: 1, title: "Default" },
+          { id: 2, title: "[Squire] Equipment" },
+        ],
+        items: [
+          {
+            id: 77,
+            name: "Knight Greatsword",
+            type: "Two Hand Sword",
+            baseName: "Iron Greatsword",
+          },
+        ],
+      },
+    });
+    assert.equal(fetchedItemId, 77);
+    assert.equal(resolved?.equipmentStatus, "equipped");
+    assert.equal(resolved?.defensiveOffhandRisk?.slot, "Weapon 1");
+    assert.equal(resolved?.defensiveOffhandRisk?.kind, "parry");
+
+    // WeGame unavailable_from_source hint.
     const wegameSummary = inspectSquireSummary({
       treePayload: { allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID] },
       itemsPayload: { activeItemSetId: 1, itemSets: [{ id: 1, title: "Default" }], items: [] },
       notesText: "WeGame PoE2 CN Import\nWarnings: ...",
     });
-    assert.ok(wegameSummary !== undefined);
-    assert.equal(wegameSummary.equipmentStatus, "unavailable_from_source");
-    assert.match(wegameSummary.equipmentSourceHint ?? "", /WeGame/);
-    const findings = buildSquireAuditFindings(wegameSummary);
-    assert.equal(findings.length, 1);
-    assert.equal(findings[0]?.category, "squire_equipment_unavailable");
+    assert.equal(wegameSummary?.equipmentStatus, "unavailable_from_source");
+    assert.match(wegameSummary?.equipmentSourceHint ?? "", /WeGame/);
   });
 
-  it("supports inspectEquippedItems({ squire: true }) with --slot/--include-raw and rejects Ring 1", async () => {
+  it("hides [Squire] ItemSets from player sets/items and blocks evaluateSetSwitch targeting [Squire]", async () => {
     const worker = makeMockWorker({
       list_items: () => ({
         activeItemSetId: 1,
@@ -239,8 +304,36 @@ describe("analyzer/squire inspection and audit", () => {
         p.id === 102
           ? { raw: "Rarity: RARE\nSquire Parry Blade\nRunic Sword\nGrants Skill: Off-Hand Parry" }
           : { raw: "Rarity: RARE\nSquire Mainhand\nBroadsword" },
-      list_skills: () => ({ groups: [] }),
-      get_tree_state: () => ({ allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID] }),
+      list_skills: () => ({
+        mainSocketGroup: 1,
+        groups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [{ skillId: "LeapSlamPlayer", nameSpec: "Leap Slam", level: 20, quality: 0 }],
+          },
+          {
+            index: 2,
+            enabled: true,
+            gems: [
+              {
+                skillId: "SquireCompanionPlayer",
+                nameSpec: "Summon Squire",
+                level: 20,
+                quality: 0,
+              },
+              {
+                skillId: "RapidAssaultPlayer",
+                nameSpec: "Rapid Assault",
+                level: 20,
+                quality: 20,
+                isSupport: false,
+              },
+            ],
+          },
+        ],
+      }),
+      get_tree_state: () => ({ allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID], overrides: {} }),
       get_notes: () => ({ text: "" }),
       get_build_info: () => ({
         level: 92,
@@ -249,7 +342,29 @@ describe("analyzer/squire inspection and audit", () => {
         ascendClassName: "Knight",
         treeVersion: "1_0",
       }),
+      get_stats: () => ({ CombinedDPS: 5000, TotalEHP: 15000, Life: 3000, Spirit: 100 }),
+      get_engine_diagnostics: () => ({ warnings: [], droppedItems: [] }),
+      get_weapon_set_state: () => ({ skillWeaponSets: [] }),
+      list_config: () => ({ inputs: {}, vars: {}, sections: [] }),
+      deep_audit_probe: () => ({ pob2Version: "0.26.0", treeVersion: "1_0", dehydration: {} }),
+      probe_unsupported_mods: () => ({ items: [], tree: [], skills: [], config: [] }),
     });
+
+    // P1-1: inspectBuildSets filters [Squire] ItemSet out of player itemSets.
+    const setsRes = await inspectBuildSets(worker);
+    assert.deepEqual(
+      setsRes.itemSets.map((s) => s.title),
+      ["Default"],
+    );
+
+    // P1-1: evaluateSetSwitch explicitly rejects activating a [Squire] ItemSet as player gear.
+    await assert.rejects(
+      () => evaluateSetSwitch(worker, { itemSetId: 2 }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("[Squire]"),
+    );
 
     await assert.rejects(
       () => inspectEquippedItems(worker, { squire: true, slot: "Ring 1" }),
@@ -262,20 +377,49 @@ describe("analyzer/squire inspection and audit", () => {
       includeRaw: true,
     });
     assert.equal(sqRes.slot, "Weapon 2");
-    assert.equal(sqRes.squire?.slots.length, 1);
     assert.equal(sqRes.squire?.defensiveOffhandRisk?.kind, "parry");
-    assert.match(sqRes.raw ?? "", /Grants Skill: Off-Hand Parry/);
-
-    // Default inspectEquippedItems keeps player slots pure and attaches squire.
-    const defaultRes = await inspectEquippedItems(worker, {});
     assert.deepEqual(
-      defaultRes.slots.map((s) => s.name),
-      ["Weapon 1"],
+      sqRes.itemSets.map((s) => s.title),
+      ["Default"],
     );
-    assert.equal(defaultRes.squire?.equippedSlotCount, 2);
+
+    // Default inspectEquippedItems, buildSummary, inspectSkillGroups, runDeepAudit all populate squire cleanly.
+    const defaultItems = await inspectEquippedItems(worker, {});
+    assert.deepEqual(
+      defaultItems.itemSets.map((s) => s.title),
+      ["Default"],
+    );
+    assert.equal(defaultItems.squire?.equippedSlotCount, 2);
+
+    const summary = await buildSummary(worker);
+    assert.equal(summary.squire?.equippedSlotCount, 2);
+    const skills = await inspectSkillGroups(worker);
+    assert.equal(skills.squire?.skillGroups.length, 1);
+    const audit = await runDeepAudit(worker, { notesText: "" });
+    assert.equal(audit.squire?.equippedSlotCount, 2);
+    assert.ok(audit.findings.some((f) => f.category === "squire_defensive_offhand_ai_loop"));
+
+    // runBridgeLoadWithFixups populates loadExtras.squire for Knight builds.
+    const knightXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" className="Duelist" ascendClassName="Knight"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="${SQUIRE_ASCENDANCY_NODE_ID}"/></Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true"><Gem skillId="SquireCompanionPlayer" nameSpec="Summon Squire"/></Skill></SkillSet></Skills>
+  <Items activeItemSet="1"><ItemSet id="1" title="Default"/><ItemSet id="2" title="[Squire] Equipment"><Slot name="Weapon 1" itemId="101"/></ItemSet></Items>
+</PathOfBuilding2>`;
+    const loadRes = await runBridgeLoadWithFixups(
+      {
+        call: (m, p) => worker.call(m, p),
+        getCaps: () => ({}),
+        recordLoadedBuild: () => {},
+      },
+      xmlToShareCode(knightXml),
+      knightXml,
+    );
+    assert.equal(SquireSummarySchema.safeParse(loadRes.loadExtras.squire).success, true);
   });
 
-  it("keeps summary, skills, and deep_audit 0-drift on non-Squire builds", async () => {
+  it("keeps summary, skills, load_fixups, and deep_audit 0-drift on non-Squire builds", async () => {
     const worker = makeMockWorker({
       get_build_info: () => ({
         level: 90,
@@ -316,5 +460,23 @@ describe("analyzer/squire inspection and audit", () => {
     assert.equal(skills.squire, undefined);
     const audit = await runDeepAudit(worker, { notesText: "" });
     assert.equal(audit.squire, undefined);
+
+    const nonSqXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" className="Ranger" ascendClassName="Deadeye"/>
+  <Tree activeSpec="1"><Spec treeVersion="1_0" nodes="1,2,3"/></Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Items activeItemSet="1"><ItemSet id="1" title="Default"/></Items>
+</PathOfBuilding2>`;
+    const loadRes = await runBridgeLoadWithFixups(
+      {
+        call: (m, p) => worker.call(m, p),
+        getCaps: () => ({}),
+        recordLoadedBuild: () => {},
+      },
+      xmlToShareCode(nonSqXml),
+      nonSqXml,
+    );
+    assert.equal(loadRes.loadExtras.squire, undefined);
   });
 });

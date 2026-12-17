@@ -97,7 +97,7 @@ export const SquireSkillGroupSummarySchema = z
 
 export interface SquireDefensiveOffhandRisk {
   readonly detected: true;
-  readonly slot: "Weapon 2";
+  readonly slot: "Weapon 1" | "Weapon 2";
   readonly itemName: string;
   readonly kind: SquireDefensiveOffhandKind;
   readonly hiddenStat: "does_not_use_item_granted_skills_except_block_parry";
@@ -107,7 +107,7 @@ export interface SquireDefensiveOffhandRisk {
 export const SquireDefensiveOffhandRiskSchema = z
   .object({
     detected: z.literal(true),
-    slot: z.literal("Weapon 2"),
+    slot: z.enum(["Weapon 1", "Weapon 2"]),
     itemName: z.string().min(1),
     kind: SquireDefensiveOffhandKindSchema,
     hiddenStat: z.literal("does_not_use_item_granted_skills_except_block_parry"),

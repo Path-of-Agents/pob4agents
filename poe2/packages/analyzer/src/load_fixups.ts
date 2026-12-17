@@ -18,7 +18,7 @@ import {
   partitionItemBondedLines,
 } from "@pob4agents/importers";
 import type { EngineCaller, EngineCaps } from "@pob4agents/lua-bridge";
-import { inspectSquireWithLivePayloads } from "./squire.js";
+import { inspectSquireWithLivePayloads } from "./squire_worker.js";
 
 export interface TreeDisconnectedFixup {
   readonly disconnectedNodesDropped: number;

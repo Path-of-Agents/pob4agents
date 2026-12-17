@@ -82,9 +82,9 @@ itemBases["Metadata/Items/Rings/FourRing1"] = { name = "Iron Ring", type = "Ring
     },
     {
       name: "Rage III",
-      gemId: "Metadata/Items/Gems/SupportGemRageThree",
-      skillId: "SupportRageThreePlayer",
-      variantId: "RageThree",
+      gemId: "Metadata/Items/Gems/SkillGemRageSupportThree",
+      skillId: "SupportRagePlayerThree",
+      variantId: "RageSupportThree",
       isSupport: true,
       isItemGranted: false,
     },
@@ -98,6 +98,10 @@ itemBases["Metadata/Items/Rings/FourRing1"] = { name = "Iron Ring", type = "Ring
     if (g.skillId === SQUIRE_SKILL_ID) {
       gemByGameId.set(SQUIRE_GEM_GAME_ID.toLowerCase(), g);
       gemByTailLower.set("skillgemascendancysquirecompanion", g);
+    }
+    if (g.skillId === "SupportRagePlayerThree") {
+      gemByGameId.set("metadata/items/gems/supportgemragethree", g);
+      gemByTailLower.set("supportgemragethree", g);
     }
     const tail = g.gemId.split("/").pop()?.toLowerCase() ?? "";
     if (tail.length > 0) {
@@ -269,7 +273,7 @@ describe("importers/squire import support", () => {
     assert.match(res.xml, /skillId="RapidAssaultPlayer"/);
     assert.match(res.xml, /skillId="IntimidatePlayer"/);
     assert.match(res.xml, /skillId="SupportMeatShieldTwoPlayer"/);
-    assert.match(res.xml, /skillId="SupportRageThreePlayer"/);
+    assert.match(res.xml, /skillId="SupportRagePlayerThree"/);
 
     // Non-active [Squire] Endgame ItemSet holds strictly the 6 Squire slots (Ring skipped).
     const parsed = parseSquireSignalsFromXml(res.xml);
@@ -322,9 +326,9 @@ describe("importers/squire import support", () => {
         {
           name: "Rage III",
           isSupport: true,
-          gemId: "Metadata/Items/Gems/SupportGemRageThree",
-          skillId: "SupportRageThreePlayer",
-          variantId: "RageThree",
+          gemId: "Metadata/Items/Gems/SkillGemRageSupportThree",
+          skillId: "SupportRagePlayerThree",
+          variantId: "RageSupportThree",
           isItemGranted: false,
           zhCn: "狂怒 III",
           zhTw: "狂怒 III",
@@ -399,7 +403,7 @@ describe("importers/squire import support", () => {
     assert.match(res.xml, /skillId="SquireCompanionPlayer"/);
     assert.match(res.xml, /skillId="LightningSpearPlayer"/);
     assert.match(res.xml, /skillId="ShatteringPalmPlayer"/);
-    assert.match(res.xml, /skillId="SupportRageThreePlayer"/);
+    assert.match(res.xml, /skillId="SupportRagePlayerThree"/);
     assert.match(res.xml, /skillId="SupportRicochetTwoPlayer"/);
     // Summon Squire is demoted so mainSocketGroup selects Sunder (#3), NOT Summon Squire (#2).
     assert.match(res.xml, /mainSocketGroup="3"/);

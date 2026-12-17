@@ -24,7 +24,8 @@ import {
   resolveUseAltGemQualityFromPayloads,
 } from "./inspect_details.js";
 import { slimSkillGroup } from "./inspect_slim.js";
-import { inspectSquireWithLivePayloads, skillGroupsContainSquire } from "./squire.js";
+import { skillGroupsContainSquire } from "./squire.js";
+import { inspectSquireWithLivePayloads } from "./squire_worker.js";
 import {
   extractAlternateStartIdsFromTreeState,
   resolveTreeHealthHintsLive,

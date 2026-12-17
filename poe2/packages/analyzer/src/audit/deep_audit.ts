@@ -30,7 +30,7 @@ import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
 import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
-import { runAndAppendSquireAudit } from "../squire.js";
+import { runAndAppendSquireAudit } from "../squire_worker.js";
 import { resolveTreeHealthHints } from "../tree/health_hints.js";
 import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
 import {

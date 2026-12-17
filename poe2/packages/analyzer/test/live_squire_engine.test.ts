@@ -8,14 +8,16 @@ import {
   buildSummary,
   createBridgeClientWorkerAdapter,
   diagnoseBuild,
+  evaluateSetSwitch,
+  inspectBuildSets,
   inspectEquippedItems,
   inspectSkillGroups,
 } from "@pob4agents/analyzer";
 import {
+  AppError,
   isRecord,
   parseSquireSignalsFromXml,
   SQUIRE_ASCENDANCY_NODE_ID,
-  SQUIRE_HIDDEN_OFFHAND_STAT,
   xmlToShareCode,
 } from "@pob4agents/core";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
@@ -116,7 +118,7 @@ Implicits: 0
         <Gem count="1" skillId="SquireCompanionPlayer" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" variantId="SquireCompanion" nameSpec="Summon Squire" level="20" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
         <Gem count="1" skillId="RapidAssaultPlayer" gemId="Metadata/Items/Gems/SkillGemRapidAssault" variantId="RapidAssault" nameSpec="Rapid Assault" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
         <Gem count="1" skillId="IntimidatePlayer" gemId="Metadata/Items/Gems/SkillGemIntimidate" variantId="Intimidate" nameSpec="Intimidate" level="20" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
-        <Gem count="1" skillId="SupportRageThreePlayer" gemId="Metadata/Items/Gems/SupportGemRageThree" variantId="RageThree" nameSpec="Rage III" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+        <Gem count="1" skillId="SupportRagePlayerThree" gemId="Metadata/Items/Gems/SkillGemRageSupportThree" variantId="RageSupportThree" nameSpec="Rage III" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
       </Skill>
       <Skill enabled="false" mainActiveSkill="nil" includeInFullDPS="nil" label="" source="Tree:${SQUIRE_ASCENDANCY_NODE_ID}">
         <Gem count="1" skillId="SquireCompanionPlayer" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" variantId="SquireCompanion" nameSpec="Summon Squire" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
@@ -204,7 +206,24 @@ describe("live PoB2 engine: Knight Summon Squire zero-pollution and round-trip",
       assert.equal(sqItems.squire.equipmentStatus, "equipped");
       assert.equal(sqItems.squire.equippedSlotCount, 6);
       assert.equal(sqItems.squire.defensiveOffhandRisk?.kind, "shield");
-      assert.equal(sqItems.squire.defensiveOffhandRisk?.hiddenStat, SQUIRE_HIDDEN_OFFHAND_STAT);
+      assert.equal(
+        sqItems.squire.defensiveOffhandRisk?.hiddenStat,
+        "does_not_use_item_granted_skills_except_block_parry",
+      );
+      // P1-1: Player itemSets hide [Squire] and switch-set rejects activating [Squire].
+      assert.deepEqual(
+        sqItems.itemSets.map((s) => s.title),
+        ["Default"],
+      );
+      const liveSets = await inspectBuildSets(worker);
+      assert.deepEqual(
+        liveSets.itemSets.map((s) => s.title),
+        ["Default"],
+      );
+      await assert.rejects(
+        () => evaluateSetSwitch(worker, { itemSetId: 2 }),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-INVALID-ARGS",
+      );
 
       const sqSkills = await inspectSkillGroups(worker);
       assert.equal(sqSkills.squire?.skillGroups.length, 1);

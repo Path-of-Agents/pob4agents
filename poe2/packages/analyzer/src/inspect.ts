@@ -3,6 +3,7 @@ import {
   type BridgeTransport,
   GAME_ID,
   isRecord,
+  isSquireItemSetTitle,
   normalizePoe2EquipmentSlot,
   normalizeSquireEquipmentSlot,
   readOptionalString,
@@ -33,11 +34,8 @@ import {
   slimWeaponSetState,
   slotSelectedItemId,
 } from "./inspect_slim.js";
-import {
-  buildSquireEquippedItemsPayload,
-  inspectSquireWithLivePayloads,
-  itemsPayloadHasSquireSet,
-} from "./squire.js";
+import { itemsPayloadHasSquireSet } from "./squire.js";
+import { buildSquireEquippedItemsPayload, inspectSquireWithLivePayloads } from "./squire_worker.js";
 import { attachVersionStamp, type VersionStampMeta } from "./version_stamp.js";
 import { extractNormalizedCustomMods } from "./what_if/helpers.js";
 import {
@@ -376,7 +374,7 @@ export async function inspectEquippedItems(
       readRecordArray(res, "itemSets"),
       activeItemSetId,
       "Item Set",
-    );
+    ).filter((entry) => entry.active || !isSquireItemSetTitle(entry.title));
     const sq = await buildSquireEquippedItemsPayload(
       worker,
       res,
@@ -506,7 +504,7 @@ export async function inspectEquippedItems(
     readRecordArray(res, "itemSets"),
     activeItemSetId,
     "Item Set",
-  );
+  ).filter((entry) => entry.active || !isSquireItemSetTitle(entry.title));
 
   const full = options.full === true;
   const outputSlots = full

@@ -4,9 +4,9 @@
   "license": "GPL-3.0-only",
   "assetRoot": "assets",
   "counts": {
-    "lua": 32,
+    "lua": 33,
     "data": 16,
-    "total": 48
+    "total": 49
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -30,8 +30,8 @@
   "files": [
     {
       "file": "lua/agent_probes.lua",
-      "bytes": 23380,
-      "sha256": "067ce2b5639328bff20a874900c386015fb9357b998e0f2b06042f4ff25b1148"
+      "bytes": 21816,
+      "sha256": "b38696f3c1af91eb0da074e8d99cc4cf4b10facc00ebca7dd4a2a8974682b132"
     },
     {
       "file": "lua/cow_derived_cache.lua",
@@ -70,8 +70,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22778,
-      "sha256": "ca454cf11abdc522648825af57212389a41d52376a4c14f2cb309b31a9cbdce2"
+      "bytes": 22937,
+      "sha256": "b4f80c34be50d58f55e858ac1b05499dedd0d498ddc1505d0127282e7a55c00b"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -132,6 +132,11 @@
       "file": "lua/red_text_probe.lua",
       "bytes": 23459,
       "sha256": "8dbba378ba8663306fcefdf620b141f9316ba01e4878f7113e9738310345e209"
+    },
+    {
+      "file": "lua/squire_items_probe.lua",
+      "bytes": 1890,
+      "sha256": "58e58eb23139d7c73ef91692180212c8eb29f0dcbe44771e16b35b7df9c29ef5"
     },
     {
       "file": "lua/support_rank_kernel.lua",

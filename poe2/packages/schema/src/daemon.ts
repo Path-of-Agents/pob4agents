@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DiagnoseCookbookNoteSchema } from "./cookbook.js";
 import { GameIdSchema } from "./envelope.js";
 import { RedTextGateSummarySchema, UnsupportedModsAuditSchema } from "./red_text.js";
+import { SquireSummarySchema } from "./squire.js";
 
 /**
  * Version of the CLI <-> daemon RPC. Bump it whenever an action, its params or
@@ -151,6 +152,7 @@ export const LoadOutputSchema = z.object({
   requestedNodeCount: z.number().int().nonnegative().optional(),
   loadedNodeCount: z.number().int().nonnegative().optional(),
   droppedNodeIds: z.array(z.number().int()).optional(),
+  squire: SquireSummarySchema.exactOptional(),
 });
 
 export type LoadOutput = z.infer<typeof LoadOutputSchema>;
@@ -169,6 +171,7 @@ export const SummaryOutputSchema = z.object({
   defence: z.record(z.string(), z.number().finite().nullable()),
   warnings: z.array(z.string()),
   engineDiagnostics: EngineDiagnosticsSchema.exactOptional(),
+  squire: SquireSummarySchema.exactOptional(),
 });
 
 export type SummaryOutput = z.infer<typeof SummaryOutputSchema>;
@@ -259,6 +262,7 @@ export const DiagnoseOutputSchema = z.object({
     resistances: ResistanceAuditSchema,
     dehydration: DehydrationAuditSchema.or(z.record(z.string(), z.unknown())),
     unsupportedMods: UnsupportedModsAuditSchema.exactOptional(),
+    squire: SquireSummarySchema.exactOptional(),
   }),
   redTextGate: RedTextGateSummarySchema.exactOptional(),
   cookbookNotes: z.array(DiagnoseCookbookNoteSchema).readonly().exactOptional(),
