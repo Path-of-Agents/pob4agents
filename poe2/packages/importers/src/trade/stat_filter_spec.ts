@@ -312,6 +312,10 @@ export function parseStatFilterSpec(
   }
 
   if (exactHits.length > 1) {
+    const resolved = resolveUnambiguousTrade2StatBySynonym(catalog, trimmed);
+    if (resolved.kind === "unique") {
+      return cloneTrade2StatFilter(resolved.entry.filter);
+    }
     const candidates = formatCandidateLines(exactHits);
     throw new AppError(
       "POE2-INVALID-ARGS",

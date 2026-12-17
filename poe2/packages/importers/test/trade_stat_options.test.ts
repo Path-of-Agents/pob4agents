@@ -632,10 +632,17 @@ describe("@pob4agents/importers Trade2 compound stat|option and value.option bas
     const catalog = indexTrade2StatCatalog(cnMultiPrefix, intlMultiPrefix);
 
     // Unambiguous single stat_* family across explicit/implicit/crafted prefers explicit
+    // (both bare synonym queries AND exact multi-prefix catalog lines without range suffix)
     assert.deepEqual(parseStatFilterSpec("最大生命", catalog), {
       id: "explicit.stat_3299347043",
     });
     assert.deepEqual(parseStatFilterSpec("生命上限", catalog), {
+      id: "explicit.stat_3299347043",
+    });
+    assert.deepEqual(parseStatFilterSpec("# 生命上限", catalog), {
+      id: "explicit.stat_3299347043",
+    });
+    assert.deepEqual(parseStatFilterSpec("+# to maximum Life", catalog), {
       id: "explicit.stat_3299347043",
     });
     assert.deepEqual(parseStatFilterSpec("最大生命>=80", catalog), {

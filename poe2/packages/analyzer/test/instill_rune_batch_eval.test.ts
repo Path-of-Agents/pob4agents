@@ -112,13 +112,16 @@ function makeBatchMockWorker(cfg: {
   readonly bodyArmourRaw?: string | undefined;
   readonly shieldRaw?: string | undefined;
   readonly bowRaw?: string | undefined;
+  readonly evalUnallocatedNotablesCap?: boolean | undefined;
 }): {
   readonly worker: AnalyzerWorker;
   readonly calls: string[];
   readonly evalNotableReplaceRaws: string[];
+  readonly itemTooltipRaws: string[];
 } {
   const calls: string[] = [];
   const evalNotableReplaceRaws: string[] = [];
+  const itemTooltipRaws: string[] = [];
   const transport: BridgeTransport = {
     start: async () => ok(undefined),
     health: async () => ok({ ready: true, backend: "mock" }),
@@ -174,6 +177,7 @@ function makeBatchMockWorker(cfg: {
       if (method === "item_tooltip") {
         const rawVal = isRecord(params) ? ownValue(params, "raw") : undefined;
         const raw = typeof rawVal === "string" ? rawVal : "";
+        itemTooltipRaws.push(raw);
         const isIron = raw.includes("Iron Rune");
         const isBody = raw.includes("Body Rune");
         return reply({
@@ -232,9 +236,13 @@ function makeBatchMockWorker(cfg: {
     },
   };
   const worker = createTransportWorkerAdapter(transport, {
-    caps: { evalUnallocatedNotables: true, evalNodePaths: true, nodePowerKernel: true },
+    caps: {
+      evalUnallocatedNotables: cfg.evalUnallocatedNotablesCap ?? true,
+      evalNodePaths: true,
+      nodePowerKernel: true,
+    },
   });
-  return { worker, calls, evalNotableReplaceRaws };
+  return { worker, calls, evalNotableReplaceRaws, itemTooltipRaws };
 }
 
 describe("instill rank single-pass Lua batch and rune rank armour default metric", () => {
@@ -296,6 +304,7 @@ describe("instill rank single-pass Lua batch and rune rank armour default metric
         "Implicits: 1",
         "Allocates Test Notable 1",
         "+30% to Lightning Resistance",
+        "Corrupted Blood cannot be inflicted on you",
         footer,
       ].join("\n");
 
@@ -325,11 +334,44 @@ describe("instill rank single-pass Lua batch and rune rank armour default metric
         hyp.warnings.some((w) => w.includes("[hypothetical]") && w.includes(expectedReason)),
       );
       assert.ok(capturedReplaceRaw.includes("Choir of the Storm"));
+      assert.ok(
+        capturedReplaceRaw.includes("Corrupted Blood cannot be inflicted on you"),
+        "normal mod lines mentioning 'Corrupted' must never be stripped",
+      );
       assert.equal(
         capturedReplaceRaw.includes(footer),
         false,
         `expected hypothetical replaceItemRaw to strip '${footer}'`,
       );
+    }
+
+    // Legacy fallback path (evalUnallocatedNotables: false) also handles Twice Corrupted cleanly
+    const legacyTwiceAmulet = [
+      "Rarity: UNIQUE",
+      "Choir of the Storm",
+      "Jade Amulet",
+      "Implicits: 1",
+      "Allocates Test Notable 1",
+      "Corrupted Blood cannot be inflicted on you",
+      "Twice Corrupted",
+    ].join("\n");
+    const legacyMock = makeBatchMockWorker({
+      amuletRaw: legacyTwiceAmulet,
+      evalUnallocatedNotablesCap: false,
+    });
+    const legacyHyp = await evaluateInstillsLive(legacyMock.worker, {
+      catalog: makeLargeMockInstillCatalog(5),
+      metric: "CombinedDPS",
+      ignoreCorrupted: true,
+      topLiveEval: 3,
+    });
+    assert.equal(legacyHyp.hypothetical, true);
+    assert.ok(legacyHyp.evaluatedCount >= 1);
+    assert.ok(legacyMock.calls.includes("item_tooltip"));
+    assert.ok(legacyMock.itemTooltipRaws.length >= 2);
+    for (const rawSent of legacyMock.itemTooltipRaws) {
+      assert.ok(rawSent.includes("Corrupted Blood cannot be inflicted on you"));
+      assert.equal(rawSent.includes("Twice Corrupted"), false);
     }
   });
 

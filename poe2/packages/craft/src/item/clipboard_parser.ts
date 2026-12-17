@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { escapeRegExp, foldHan, hasCjk, ownValue, stripRichLinks } from "@pob4agents/core";
+import {
+  classifyImmutableItemFlagLine,
+  escapeRegExp,
+  foldHan,
+  hasCjk,
+  ownValue,
+  stripRichLinks,
+} from "@pob4agents/core";
 /**
  * Unified Trilingual (EN / TW / CN) PoE2 `ItemDocument` & Ctrl+C clipboard parser.
  * Supports equipment, jewels, flasks, charms, waystones, tablets, relics,
@@ -491,33 +498,24 @@ export function parseItemDocument(
         legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 不存在）: ${cleanLn}`);
         continue;
       }
-      const normFlag = low.replace(/\s+/g, " ");
-      if (
-        normFlag === "corrupted" ||
-        normFlag === "twice corrupted" ||
-        normFlag === "已腐化" ||
-        normFlag === "已污染" ||
-        normFlag === "已汙染" ||
-        normFlag === "双重腐化" ||
-        normFlag === "双重污染" ||
-        normFlag === "雙重汙染" ||
-        normFlag === "雙重腐化"
-      ) {
+      const immutableFlag = classifyImmutableItemFlagLine(cleanLn);
+      if (immutableFlag === "corrupted" || immutableFlag === "twice corrupted") {
         meta.inHeader = false;
         corrupted = true;
         continue;
       }
-      if (low === "sanctified" || low === "已神圣化" || low === "已聖化") {
+      if (immutableFlag === "sanctified") {
         meta.inHeader = false;
         sanctified = true;
         continue;
       }
-      if (low === "mirrored" || low === "已复制" || low === "已複製") {
+      if (immutableFlag === "mirrored") {
         meta.inHeader = false;
         mirrored = true;
         continue;
       }
-      if (low === "unidentified" || low === "未鉴定" || low === "未鑑定") {
+      const normLow = low.replace(/\s+/g, " ");
+      if (normLow === "unidentified" || normLow === "未鉴定" || normLow === "未鑑定") {
         meta.inHeader = false;
         unidentified = true;
         continue;

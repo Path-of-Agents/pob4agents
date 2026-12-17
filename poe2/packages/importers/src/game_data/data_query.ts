@@ -370,7 +370,7 @@ function queryTranslate(
           (btCn.length > 0 && matchesNeedle(btCn, needleLow, needleFolded)) ||
           (btTw.length > 0 && matchesNeedle(btTw, needleLow, needleFolded))
         ) {
-          pushGemTranslate(gem.baseTypeName, btCn || gem.zhCn, btTw || gem.zhTw, gem.skillId);
+          pushGemTranslate(gem.baseTypeName, btCn, btTw, gem.skillId);
         }
       }
       if (

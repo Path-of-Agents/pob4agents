@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID } from "@pob4agents/core";
+import {
+  type BridgeTransport,
+  classifyImmutableItemFlagLine,
+  detectImmutableItemFlag,
+  GAME_ID,
+} from "@pob4agents/core";
 import { callEvalUnallocatedNotables } from "@pob4agents/lua-bridge";
 import {
   applyAnointToAmuletRaw,
@@ -59,48 +64,10 @@ interface PricedInstillEntry {
   readonly displayZh: string;
 }
 
-type ImmutableAmuletReason = "twice corrupted" | "corrupted" | "sanctified" | "mirrored";
-
-const IMMUTABLE_AMULET_LINE_REASONS: ReadonlyMap<string, ImmutableAmuletReason> = new Map([
-  ["twice corrupted", "twice corrupted"],
-  ["双重腐化", "twice corrupted"],
-  ["双重污染", "twice corrupted"],
-  ["雙重汙染", "twice corrupted"],
-  ["雙重腐化", "twice corrupted"],
-  ["corrupted", "corrupted"],
-  ["已腐化", "corrupted"],
-  ["已污染", "corrupted"],
-  ["已汙染", "corrupted"],
-  ["sanctified", "sanctified"],
-  ["已神圣化", "sanctified"],
-  ["已聖化", "sanctified"],
-  ["mirrored", "mirrored"],
-  ["已复制", "mirrored"],
-  ["已複製", "mirrored"],
-]);
-
-function normalizeImmutableFlagLine(line: string): string {
-  return line.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function detectImmutableAmuletReason(rawText: string): ImmutableAmuletReason | null {
-  let detected: ImmutableAmuletReason | null = null;
-  for (const ln of rawText.split(/\r?\n/)) {
-    const reason = IMMUTABLE_AMULET_LINE_REASONS.get(normalizeImmutableFlagLine(ln));
-    if (reason === "twice corrupted") {
-      return reason;
-    }
-    if (reason !== undefined && detected === null) {
-      detected = reason;
-    }
-  }
-  return detected;
-}
-
 function stripImmutableFlagsForHypothetical(rawText: string): string {
   return rawText
     .split(/\r?\n/)
-    .filter((ln) => !IMMUTABLE_AMULET_LINE_REASONS.has(normalizeImmutableFlagLine(ln)))
+    .filter((ln) => classifyImmutableItemFlagLine(ln) === null)
     .join("\n");
 }
 
@@ -460,7 +427,7 @@ export async function evaluateInstillsLive(
   }
 
   const { unanointedRaw, existingAnoint } = stripAnointFromAmuletRaw(equippedAm.rawText);
-  const immutableReason = detectImmutableAmuletReason(equippedAm.rawText);
+  const immutableReason = detectImmutableItemFlag(equippedAm.rawText);
   let hypothetical = false;
   if (immutableReason !== null) {
     if (options.ignoreCorrupted !== true) {

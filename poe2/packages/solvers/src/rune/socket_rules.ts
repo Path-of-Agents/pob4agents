@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
+  classifyImmutableItemFlagLine,
+  detectImmutableItemFlag,
   EXIT_CODES,
   err,
   ok,
@@ -516,8 +518,7 @@ export function applyRunesToItemRaw(
   if (implicitCountIdx === null) {
     let tailIdx = outHeader.length;
     for (let i = 0; i < outHeader.length; i += 1) {
-      const low = (outHeader[i] ?? "").trim().toLowerCase();
-      if (low === "corrupted" || low === "sanctified" || low === "mirrored") {
+      if (classifyImmutableItemFlagLine(outHeader[i] ?? "") !== null) {
         tailIdx = i;
         break;
       }
@@ -556,15 +557,16 @@ export function extractExistingAnoint(rawText: string): string | null {
 
 export function applyAnointToAmuletRaw(rawText: string, notableName: string): Result<string> {
   const lines = rawText.split(/\r?\n/);
-  for (const ln of lines) {
-    const low = ln.trim().toLowerCase();
-    if (low === "corrupted" || low === "sanctified" || low === "mirrored") {
-      return err(
-        new AppError("POE2-INVALID-ARGS", "InvalidArgs", `Cannot instill amulet: item is ${low}.`, {
-          exitCode: EXIT_CODES.INVALID_ARGS,
-        }),
-      );
-    }
+  const immutableFlag = detectImmutableItemFlag(rawText);
+  if (immutableFlag !== null) {
+    return err(
+      new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Cannot instill amulet: item is ${immutableFlag}.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      ),
+    );
   }
   const allocLine = `{enchant}Allocates ${notableName.trim()}`;
   const impIdx = lines.findIndex((ln) => IMPLICITS_RE.test(ln.trim()));

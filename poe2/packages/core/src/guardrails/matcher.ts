@@ -89,6 +89,53 @@ const INFLUENCE_LINES: ReadonlySet<string> = new Set([
   "synthesised item",
 ]);
 
+export type ImmutableItemFlag = "twice corrupted" | "corrupted" | "sanctified" | "mirrored";
+
+const IMMUTABLE_ITEM_FLAG_MAP: ReadonlyMap<string, ImmutableItemFlag> = new Map([
+  ["twice corrupted", "twice corrupted"],
+  ["双重腐化", "twice corrupted"],
+  ["双重污染", "twice corrupted"],
+  ["雙重汙染", "twice corrupted"],
+  ["雙重腐化", "twice corrupted"],
+  ["corrupted", "corrupted"],
+  ["已腐化", "corrupted"],
+  ["已污染", "corrupted"],
+  ["已汙染", "corrupted"],
+  ["sanctified", "sanctified"],
+  ["已神圣化", "sanctified"],
+  ["已聖化", "sanctified"],
+  ["mirrored", "mirrored"],
+  ["已复制", "mirrored"],
+  ["已複製", "mirrored"],
+]);
+
+/**
+ * Classify a standalone item status footer line (`Twice Corrupted`, `Corrupted`, `Sanctified`,
+ * `Mirrored`, and CN/TW equivalents) into its canonical English immutable reason.
+ */
+export function classifyImmutableItemFlagLine(line: string): ImmutableItemFlag | null {
+  const norm = line.trim().toLowerCase().replace(/\s+/g, " ");
+  return IMMUTABLE_ITEM_FLAG_MAP.get(norm) ?? null;
+}
+
+/**
+ * Scan raw PoB2/clipboard item text for standalone immutable status footers, preferring
+ * `twice corrupted` when present alongside other flags.
+ */
+export function detectImmutableItemFlag(rawText: string): ImmutableItemFlag | null {
+  let detected: ImmutableItemFlag | null = null;
+  for (const ln of rawText.split(/\r?\n/)) {
+    const flag = classifyImmutableItemFlagLine(ln);
+    if (flag === "twice corrupted") {
+      return flag;
+    }
+    if (flag !== null && detected === null) {
+      detected = flag;
+    }
+  }
+  return detected;
+}
+
 const WORD_EN_CACHE = new Map<string, RegExp>();
 
 export function stripPobColorCodes(text: string | null | undefined): string {

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 import { queryGameData } from "../src/game_data/data_query.js";
@@ -11,6 +12,7 @@ import { queryGemsData } from "../src/game_data/data_query_gems.js";
 import {
   buildEngineOnlyTriggeredCatalogGems,
   collectEngineOnlyTriggeredActiveSkills,
+  enrichCatalogGemsFromEngineLua,
 } from "../src/game_data/engine_triggered_skills.js";
 import {
   parseGemsLuaText,
@@ -411,34 +413,162 @@ describe("Engine-only Conqueror triggered weapon skills (Crater)", () => {
           item.targetRealmValue === "谱写镇魂曲",
       ),
     );
+  });
 
-    // 2. With synthetic engine Lua + zh-rCN/zh-rTW gems.json overlays, hydrates dynamically from data
+  it("prioritizes live gems.json overlays over offline fallbacks, preserves same-Han-origin baseTypeNameZhTw, and discovers nested PoE2 locale dirs", () => {
     const eng = createSyntheticEngineDir();
     try {
       const skillsPath = path.join(eng.dir, "PoE2", "Data", "Skills", "act_str.lua");
       fs.writeFileSync(
         skillsPath,
-        `local skills = ...\nskills["CrossbowRequiemAmmoPlayer"] = {\n\tname = "Compose Requiem",\n\tbaseTypeName = "Compose Requiem",\n\tfromItem = true,\n\tlevels = { [1] = { levelRequirement = 0 }, [20] = { levelRequirement = 90 } },\n}\n`,
+        [
+          "local skills = ...",
+          'skills["CrossbowRequiemAmmoPlayer"] = {',
+          '\tname = "Compose Requiem",',
+          '\tbaseTypeName = "Compose Requiem",',
+          "\tfromItem = true,",
+          "\tlevels = { [1] = { levelRequirement = 0 }, [20] = { levelRequirement = 90 } },",
+          "}",
+          'skills["SyntheticSameOriginPlayer"] = {',
+          '\tname = "Meteor Drop",',
+          '\tbaseTypeName = "Meteor Drop",',
+          "\tfromItem = true,",
+          "\tlevels = { [1] = { levelRequirement = 0 } },",
+          "}",
+        ].join("\n"),
         "utf8",
       );
       const cnPath = path.join(eng.dir, "Data", "poe2", "zh-rCN", "gems.json");
       fs.writeFileSync(
         cnPath,
-        JSON.stringify({ entries: { "Compose Requiem": "谱写镇魂曲", Requiem: "镇魂曲" } }),
+        JSON.stringify({
+          entries: {
+            "Compose Requiem": "合成镇魂曲覆写",
+            Requiem: "镇魂曲",
+            "Meteor Drop": "陨星坠落",
+          },
+        }),
         "utf8",
       );
       const twPath = path.join(eng.dir, "Data", "poe2", "zh-rTW", "gems.json");
       fs.writeFileSync(
         twPath,
-        JSON.stringify({ entries: { "Compose Requiem": "安魂之奏", Requiem: "安魂曲" } }),
+        JSON.stringify({
+          entries: {
+            "Compose Requiem": "合成安魂之奏覆寫",
+            Requiem: "安魂曲",
+            "Meteor Drop": "隕星墜落",
+          },
+        }),
         "utf8",
       );
       const engStore = new GameDataStore({ engineDir: eng.dir });
       const engTranslator = createWeGameTranslatorFromStore(engStore, eng.dir);
-      const engRes = engTranslator.translateGem("安魂之奏", false, { preferItemGranted: true });
-      assert.equal(engRes.warning, null);
-      assert.equal(engRes.candidate?.skillId, "CrossbowRequiemAmmoPlayer");
-      assert.equal(engRes.candidate?.baseTypeName, "Compose Requiem");
+      const engCnRes = engTranslator.translateGem("合成镇魂曲覆写", false, {
+        preferItemGranted: true,
+      });
+      assert.equal(engCnRes.warning, null);
+      assert.equal(engCnRes.candidate?.skillId, "CrossbowRequiemAmmoPlayer");
+      assert.equal(engCnRes.candidate?.baseTypeName, "Compose Requiem");
+
+      const engTwRes = engTranslator.translateGem("合成安魂之奏覆寫", false, {
+        preferItemGranted: true,
+      });
+      assert.equal(engTwRes.warning, null);
+      assert.equal(engTwRes.candidate?.skillId, "CrossbowRequiemAmmoPlayer");
+
+      // Same-Han-origin CN/TW pair ("陨星坠落" vs "隕星墜落") must preserve baseTypeNameZhTw
+      const luaSrc = engStore.getGemLuaSource();
+      const enriched = enrichCatalogGemsFromEngineLua(
+        [
+          {
+            name: "Star Fall",
+            isSupport: false,
+            gemId: "Metadata/Items/Gems/SkillGemStarFall",
+            skillId: "SyntheticSameOriginPlayer",
+            variantId: "StarFall",
+            isItemGranted: true,
+            zhCn: "星落",
+            zhTw: "星辰墜落",
+          },
+        ],
+        luaSrc.gems,
+        luaSrc.skills,
+        { engineDir: eng.dir },
+      );
+      const sameOrigin = enriched.find((g) => g.skillId === "SyntheticSameOriginPlayer");
+      assert.ok(sameOrigin !== undefined);
+      assert.equal(sameOrigin.baseTypeName, "Meteor Drop");
+      assert.equal(sameOrigin.baseTypeNameZhCn, "陨星坠落");
+      assert.equal(sameOrigin.baseTypeNameZhTw, "隕星墜落");
+
+      // Nested <engineDir>/PoE2/Data/poe2/zh-r{CN,TW} layout is also discovered when root Data/poe2 is absent
+      fs.rmSync(path.join(eng.dir, "Data", "poe2"), { recursive: true, force: true });
+      const nestedCnDir = path.join(eng.dir, "PoE2", "Data", "poe2", "zh-rCN");
+      fs.mkdirSync(nestedCnDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(nestedCnDir, "gems.json"),
+        JSON.stringify({ entries: { "Meteor Drop": "嵌套路径陨星" } }),
+        "utf8",
+      );
+      const nestedEnriched = enrichCatalogGemsFromEngineLua(
+        [
+          {
+            name: "Star Fall",
+            isSupport: false,
+            gemId: "Metadata/Items/Gems/SkillGemStarFall",
+            skillId: "SyntheticSameOriginPlayer",
+            variantId: "StarFall",
+            isItemGranted: true,
+            zhCn: "星落",
+            zhTw: "星辰墜落",
+          },
+        ],
+        luaSrc.gems,
+        luaSrc.skills,
+        { engineDir: eng.dir },
+      );
+      const nestedGem = nestedEnriched.find((g) => g.skillId === "SyntheticSameOriginPlayer");
+      assert.equal(nestedGem?.baseTypeNameZhCn, "嵌套路径陨星");
+      assert.equal(nestedGem?.baseTypeNameZhTw, undefined);
+
+      // queryGameData("translate") must not leak base gem zhTw when baseTypeNameZhTw is missing
+      const tmpDataDir = path.join(eng.dir, "synth-data");
+      fs.mkdirSync(tmpDataDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDataDir, "wegame_runes_gems.json.gz"),
+        zlib.gzipSync(
+          JSON.stringify({
+            version: "1.0.0",
+            bases: [],
+            runes: [],
+            gems: [
+              [
+                "Star Fall",
+                0,
+                "Metadata/Items/Gems/SkillGemStarFall",
+                "SyntheticSameOriginPlayer",
+                "StarFall",
+                1,
+                "星落",
+                "星辰墜落",
+              ],
+            ],
+          }),
+        ),
+      );
+      const synthStore = new GameDataStore({ dataDir: tmpDataDir, engineDir: eng.dir });
+      const synthTr = queryGameData("translate", "Meteor Drop", {
+        store: synthStore,
+        realm: "tw",
+        limit: 10,
+      });
+      const meteorRow = synthTr.items.find(
+        (item) => item.domain === "gem" && item.en === "Meteor Drop",
+      );
+      assert.ok(meteorRow !== undefined);
+      assert.equal(meteorRow.cn, "嵌套路径陨星");
+      assert.equal(meteorRow.tw, undefined, "must not leak base gem zhTw into baseTypeName entry");
     } finally {
       eng.cleanup();
     }

@@ -39,6 +39,32 @@ export function matchesNeedle(haystack: string, needleLow: string, needleFolded:
   return low.includes(needleLow) || foldHan(low).includes(needleFolded);
 }
 
+function matchesEnrichedGemNeedle(
+  gem: {
+    readonly name: string;
+    readonly zhCn: string;
+    readonly zhTw: string;
+    readonly skillId: string;
+    readonly baseTypeName?: string | undefined;
+    readonly baseTypeNameZhCn?: string | undefined;
+    readonly baseTypeNameZhTw?: string | undefined;
+  },
+  needleLow: string,
+  needleFolded: string,
+): boolean {
+  return (
+    matchesNeedle(gem.name, needleLow, needleFolded) ||
+    matchesNeedle(gem.zhCn, needleLow, needleFolded) ||
+    matchesNeedle(gem.zhTw, needleLow, needleFolded) ||
+    matchesNeedle(gem.skillId, needleLow, needleFolded) ||
+    (gem.baseTypeName !== undefined && matchesNeedle(gem.baseTypeName, needleLow, needleFolded)) ||
+    (gem.baseTypeNameZhCn !== undefined &&
+      matchesNeedle(gem.baseTypeNameZhCn, needleLow, needleFolded)) ||
+    (gem.baseTypeNameZhTw !== undefined &&
+      matchesNeedle(gem.baseTypeNameZhTw, needleLow, needleFolded))
+  );
+}
+
 function appendEngineOnlyTriggeredGems(params: {
   readonly store: GameDataStore;
   readonly catalogGems: readonly ReturnType<GameDataStore["getGems"]>[number][];
@@ -152,23 +178,7 @@ export function queryGemsData(
     includeEngineOnlyTriggered: false,
   });
   for (const gem of catalogGems) {
-    if (
-      !matchesNeedle(gem.name, needleLow, needleFolded) &&
-      !matchesNeedle(gem.zhCn, needleLow, needleFolded) &&
-      !matchesNeedle(gem.zhTw, needleLow, needleFolded) &&
-      !matchesNeedle(gem.skillId, needleLow, needleFolded) &&
-      !(
-        gem.baseTypeName !== undefined && matchesNeedle(gem.baseTypeName, needleLow, needleFolded)
-      ) &&
-      !(
-        gem.baseTypeNameZhCn !== undefined &&
-        matchesNeedle(gem.baseTypeNameZhCn, needleLow, needleFolded)
-      ) &&
-      !(
-        gem.baseTypeNameZhTw !== undefined &&
-        matchesNeedle(gem.baseTypeNameZhTw, needleLow, needleFolded)
-      )
-    ) {
+    if (!matchesEnrichedGemNeedle(gem, needleLow, needleFolded)) {
       continue;
     }
 

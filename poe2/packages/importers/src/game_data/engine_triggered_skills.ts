@@ -217,6 +217,24 @@ export interface EnrichedTranslatorGem extends MinimalCatalogGemSeed {
   readonly gameId?: string | undefined;
 }
 
+function resolveExistingLocaleDir(engineDir: string, locale: "zh-rCN" | "zh-rTW"): string | null {
+  const trimmed = engineDir.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const candidates = [
+    path.join(trimmed, "Data", "poe2", locale),
+    path.join(trimmed, "PoE2", "Data", "poe2", locale),
+    path.join(path.dirname(trimmed), "Data", "poe2", locale),
+  ];
+  for (const cand of candidates) {
+    if (fs.existsSync(cand) && fs.statSync(cand).isDirectory()) {
+      return cand;
+    }
+  }
+  return candidates[0] ?? null;
+}
+
 function resolveGemLocaleOverlayDirs(opts?: {
   readonly twDir?: string | null | undefined;
   readonly cnDir?: string | null | undefined;
@@ -224,14 +242,10 @@ function resolveGemLocaleOverlayDirs(opts?: {
 }): { readonly cnDir: string | null; readonly twDir: string | null } {
   const cnDir =
     opts?.cnDir ??
-    (opts?.engineDir !== undefined && opts.engineDir.trim().length > 0
-      ? path.join(opts.engineDir, "Data", "poe2", "zh-rCN")
-      : null);
+    (opts?.engineDir !== undefined ? resolveExistingLocaleDir(opts.engineDir, "zh-rCN") : null);
   const twDir =
     opts?.twDir ??
-    (opts?.engineDir !== undefined && opts.engineDir.trim().length > 0
-      ? path.join(opts.engineDir, "Data", "poe2", "zh-rTW")
-      : null);
+    (opts?.engineDir !== undefined ? resolveExistingLocaleDir(opts.engineDir, "zh-rTW") : null);
   return { cnDir, twDir };
 }
 
@@ -355,7 +369,7 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
       if (baseTypeNameZhTw === undefined) {
         baseTypeNameZhTw = pickSafeBaseTypeZhAlias(
           l10nTwByEnLower.get(btLower) ?? fallback?.zhTw,
-          [g.zhCn, g.zhTw, baseTypeNameZhCn ?? ""],
+          [g.zhCn, g.zhTw],
           g.isSupport,
           g.skillId,
           zhOwners,

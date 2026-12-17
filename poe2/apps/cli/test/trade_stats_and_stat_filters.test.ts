@@ -126,6 +126,16 @@ function writeDualFormMetaFixture(metaDir: string): void {
             text: "+# to maximum Life",
             type: "explicit",
           },
+          {
+            id: "explicit.stat_587431675",
+            text: "#% increased Critical Hit Chance",
+            type: "explicit",
+          },
+          {
+            id: "explicit.stat_2375316951",
+            text: "#% increased Critical Hit Chance",
+            type: "explicit",
+          },
         ],
       },
       {
@@ -433,8 +443,8 @@ describe("CLI trade stats subcommand, --stat-filter wiring, and unique slot opti
         { id: "explicit.stat_3299347043", value: { min: 80 } },
       ]);
 
-      // 3. Ambiguous text --stat-filter fails closed with POE2-INVALID-ARGS and candidate hints
-      const ambig = await captureCli([
+      // 3. Same-family multi-prefix exact text folds to explicit, while distinct stat_* families fail closed
+      const foldedLife = await captureCli([
         "trade",
         "search",
         "--stat-filter",
@@ -443,11 +453,31 @@ describe("CLI trade stats subcommand, --stat-filter wiring, and unique slot opti
         metaDir,
         "--offline",
         "--json",
+        "--fields",
+        "tradeUrl",
+      ]);
+      assert.equal(foldedLife.code, 0, foldedLife.stderr);
+      const foldedOut = parseJsonObj(foldedLife.stdout);
+      const foldedDecoded = decodeTrade2Shortlink(String(foldedOut.tradeUrl));
+      assert.deepEqual(foldedDecoded.query.stats?.[0]?.filters, [
+        { id: "explicit.stat_3299347043" },
+      ]);
+
+      const ambig = await captureCli([
+        "trade",
+        "search",
+        "--stat-filter",
+        "#% increased Critical Hit Chance",
+        "--meta-dir",
+        metaDir,
+        "--offline",
+        "--json",
       ]);
       assert.notEqual(ambig.code, 0);
       const ambigCombined = `${ambig.stdout}\n${ambig.stderr}`;
       assert.ok(ambigCombined.includes("POE2-INVALID-ARGS"));
-      assert.ok(ambigCombined.includes("explicit.stat_3299347043"));
+      assert.ok(ambigCombined.includes("explicit.stat_587431675"));
+      assert.ok(ambigCombined.includes("explicit.stat_2375316951"));
 
       // 4. --stat-min-match without --stat-group count fails closed
       const badMinMatch = await captureCli([

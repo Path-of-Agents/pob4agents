@@ -102,6 +102,8 @@ export {
   validateMemoryEntry,
 } from "./knowledge_memory.js";
 export {
+  classifyImmutableItemFlagLine,
+  detectImmutableItemFlag,
   extractScannableItemParts,
   GUARDRAIL_SCOPES,
   type GuardrailScope,
