@@ -1,5 +1,20 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.19
+<!-- announce -->
+
+### 中文
+
+- 新增 PoE2 骑士升华侍从（`Summon Squire`）Phase 1 导入与检视支持：暗黑核 `d2core` 多变体 6 槽 `squireGear` 与多主动技能组完整导入；国服 WeGame `AscendancySkills`「召唤侍从」嵌套技能无损还原，含 CN/TW 别名与缺失装备显式提示；`poe.ninja` 与 PoB2 XML 往返及降级提示。
+- 侍从装备以独立非激活 `[Squire]` `<ItemSet>` 零污染存储；`pob2 items --squire` 与 `load` / `items` / `skills` / `summary` / `diagnose` / `audit` 均可展示（含盾/双手招架 AI 防御循环轻提示与 Phase 1 未独立建模 DPS 的诚实提示）；`sets` / `switch-set` 防误切隔离。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- Added PoE2 Knight ascendancy Summon Squire (Phase 1) import and inspection: full `d2core` multi-variant 6-slot `squireGear` with multi-active-skill-group import; lossless WeGame `AscendancySkills` "召唤侍从" nested-skill restore with CN/TW aliases and explicit missing-gear notices; `poe.ninja` and PoB2 XML round-trips with downgrade hints.
+- Squire gear is stored zero-pollution in a separate inactive `[Squire]` `<ItemSet>`; shown by `pob2 items --squire` and `load` / `items` / `skills` / `summary` / `diagnose` / `audit` (with shield/two-hand parry AI defence-loop hints and an honest note that Phase 1 does not model its DPS separately); `sets` / `switch-set` guard against accidental switches.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.18
 <!-- announce -->
 
