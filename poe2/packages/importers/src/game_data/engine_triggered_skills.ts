@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { foldHan } from "@pob4agents/core";
+import {
+  foldHan,
+  SQUIRE_GEM_GAME_ID,
+  SQUIRE_GEM_ID,
+  SQUIRE_SKILL_ID,
+  SQUIRE_SKILL_NAME,
+  SQUIRE_SKILL_NAME_ZH_CN,
+  SQUIRE_SKILL_NAME_ZH_TW,
+} from "@pob4agents/core";
 import { isRecord } from "../shared/guards.js";
 import {
   getGemGrantedEffectIds,
@@ -33,6 +41,40 @@ const ITEM_GRANTED_BASE_ALIAS_FALLBACKS: ReadonlyMap<string, ItemGrantedBaseAlia
       baseTypeName: "Skeletal Warrior Minion",
       zhCn: "魔侍武士召唤生物",
       zhTw: "骷髏戰士召喚物",
+    },
+  ],
+]);
+
+interface BuiltinGemL10nFallback {
+  readonly name: string;
+  readonly isSupport: boolean;
+  readonly gemId: string;
+  readonly gameId: string;
+  readonly skillId: string;
+  readonly variantId: string;
+  readonly isItemGranted: boolean;
+  readonly zhCn: string;
+  readonly zhTw: string;
+}
+
+/**
+ * Built-in fallback entries for PoE2 1.0 ascendancy gems whose CN/TW titles live outside
+ * `Data/poe2/zh-r{CN,TW}/gems.json` (e.g. `Summon Squire` is in `zh-rTW/items.json` only
+ * and absent from `gems.json` and offline static catalogs).
+ */
+const BUILTIN_GEM_L10N_FALLBACKS: ReadonlyMap<string, BuiltinGemL10nFallback> = new Map([
+  [
+    SQUIRE_SKILL_ID,
+    {
+      name: SQUIRE_SKILL_NAME,
+      isSupport: false,
+      gemId: SQUIRE_GEM_ID,
+      gameId: SQUIRE_GEM_GAME_ID,
+      skillId: SQUIRE_SKILL_ID,
+      variantId: "SquireCompanion",
+      isItemGranted: false,
+      zhCn: SQUIRE_SKILL_NAME_ZH_CN,
+      zhTw: SQUIRE_SKILL_NAME_ZH_TW,
     },
   ],
 ]);
@@ -337,30 +379,51 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
   const l10nTwByEnLower = new Map<string, string>();
   if (cnDir !== null) {
     readGemsJsonOverlay(path.join(cnDir, "gems.json"), l10nCnByEnLower);
+    readGemsJsonOverlay(path.join(cnDir, "items.json"), l10nCnByEnLower);
   }
   if (twDir !== null) {
     readGemsJsonOverlay(path.join(twDir, "gems.json"), l10nTwByEnLower);
+    readGemsJsonOverlay(path.join(twDir, "items.json"), l10nTwByEnLower);
   }
 
   const zhOwners = buildGemZhOwnerMap(rawGems);
-  const enriched: readonly EnrichedTranslatorGem[] = rawGems.map((g) => {
+  const seenSkillIds = new Set<string>();
+  const enrichedList: EnrichedTranslatorGem[] = rawGems.map((g) => {
+    if (g.skillId.length > 0) {
+      seenSkillIds.add(g.skillId);
+    }
     const fallback = ITEM_GRANTED_BASE_ALIAS_FALLBACKS.get(g.skillId);
+    const builtinGem = BUILTIN_GEM_L10N_FALLBACKS.get(g.skillId);
     const baseTypeName =
       baseTypeBySkillId.get(g.skillId) ?? g.baseTypeName ?? fallback?.baseTypeName;
-    const gameId = gameIdByGemId.get(g.gemId) ?? gameIdBySkillId.get(g.skillId);
+    const gameId =
+      gameIdByGemId.get(g.gemId) ?? gameIdBySkillId.get(g.skillId) ?? builtinGem?.gameId;
+    const nameLow = g.name.trim().toLowerCase();
+    const zhCn =
+      g.zhCn.trim().length > 0
+        ? g.zhCn
+        : builtinGem !== undefined
+          ? (l10nCnByEnLower.get(nameLow) ?? builtinGem.zhCn)
+          : g.zhCn;
+    const zhTw =
+      g.zhTw.trim().length > 0
+        ? g.zhTw
+        : builtinGem !== undefined
+          ? (l10nTwByEnLower.get(nameLow) ?? builtinGem.zhTw)
+          : g.zhTw;
 
     let baseTypeNameZhCn = g.baseTypeNameZhCn;
     let baseTypeNameZhTw = g.baseTypeNameZhTw;
     if (
       baseTypeName !== undefined &&
       baseTypeName.trim().length > 0 &&
-      baseTypeName.trim().toLowerCase() !== g.name.trim().toLowerCase()
+      baseTypeName.trim().toLowerCase() !== nameLow
     ) {
       const btLower = baseTypeName.trim().toLowerCase();
       if (baseTypeNameZhCn === undefined) {
         baseTypeNameZhCn = pickSafeBaseTypeZhAlias(
           l10nCnByEnLower.get(btLower) ?? fallback?.zhCn,
-          [g.zhCn, g.zhTw],
+          [zhCn, zhTw],
           g.isSupport,
           g.skillId,
           zhOwners,
@@ -369,7 +432,7 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
       if (baseTypeNameZhTw === undefined) {
         baseTypeNameZhTw = pickSafeBaseTypeZhAlias(
           l10nTwByEnLower.get(btLower) ?? fallback?.zhTw,
-          [g.zhCn, g.zhTw],
+          [zhCn, zhTw],
           g.isSupport,
           g.skillId,
           zhOwners,
@@ -378,6 +441,8 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
     }
 
     if (
+      zhCn === g.zhCn &&
+      zhTw === g.zhTw &&
       baseTypeName === g.baseTypeName &&
       baseTypeNameZhCn === g.baseTypeNameZhCn &&
       baseTypeNameZhTw === g.baseTypeNameZhTw &&
@@ -387,6 +452,8 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
     }
     return {
       ...g,
+      zhCn,
+      zhTw,
       ...(baseTypeName !== undefined ? { baseTypeName } : {}),
       ...(baseTypeNameZhCn !== undefined ? { baseTypeNameZhCn } : {}),
       ...(baseTypeNameZhTw !== undefined ? { baseTypeNameZhTw } : {}),
@@ -394,9 +461,27 @@ export function enrichCatalogGemsFromEngineLua<T extends EnrichedTranslatorGem>(
     };
   });
 
+  for (const [sid, builtin] of BUILTIN_GEM_L10N_FALLBACKS.entries()) {
+    if (seenSkillIds.has(sid)) {
+      continue;
+    }
+    const nameLow = builtin.name.toLowerCase();
+    enrichedList.push({
+      name: builtin.name,
+      isSupport: builtin.isSupport,
+      gemId: builtin.gemId,
+      gameId: builtin.gameId,
+      skillId: builtin.skillId,
+      variantId: builtin.variantId,
+      isItemGranted: builtin.isItemGranted,
+      zhCn: l10nCnByEnLower.get(nameLow) ?? builtin.zhCn,
+      zhTw: l10nTwByEnLower.get(nameLow) ?? builtin.zhTw,
+    });
+  }
+
   if (opts?.includeEngineOnlyTriggered === false) {
-    return enriched;
+    return enrichedList;
   }
   const extraTriggered = buildEngineOnlyTriggeredCatalogGems(rawGems, luaGems, luaSkills, opts);
-  return extraTriggered.length > 0 ? [...enriched, ...extraTriggered] : enriched;
+  return extraTriggered.length > 0 ? [...enrichedList, ...extraTriggered] : enrichedList;
 }

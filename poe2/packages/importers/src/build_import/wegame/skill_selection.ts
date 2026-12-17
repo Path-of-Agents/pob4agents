@@ -48,6 +48,7 @@ const SECONDARY_UTILITY_SKILLS: ReadonlySet<string> = new Set([
   "scavenged plating",
   "shield charge",
   "siphon elements",
+  "summon squire",
   "temporal chains",
   "temporal rift",
   "time of need",

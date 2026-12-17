@@ -78,6 +78,7 @@ export interface D2CorePlanDetail {
   readonly rawPassives: unknown;
   readonly rawSkill: Readonly<Record<string, unknown>> | undefined;
   readonly rawGear: Readonly<Record<string, unknown>> | undefined;
+  readonly rawSquireGear?: Readonly<Record<string, unknown>> | undefined;
   readonly commentCount: number;
 }
 
@@ -417,6 +418,7 @@ export function parseD2CorePlanDetailPayload(raw: unknown, bdId: string): D2Core
     rawPassives: Object.hasOwn(data, "passives") ? data.passives : undefined,
     rawSkill: isRecord(data.skill) ? data.skill : undefined,
     rawGear: isRecord(data.gear) ? data.gear : undefined,
+    rawSquireGear: isRecord(data.squireGear) ? data.squireGear : undefined,
     commentCount: readNumberOr(data, "comment_count", 0),
   };
 }

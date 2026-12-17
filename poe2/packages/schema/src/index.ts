@@ -310,6 +310,25 @@ export {
   UnsupportedModsAuditSchema,
 } from "./red_text.js";
 export {
+  SQUIRE_EQUIPMENT_SLOT_NAMES,
+  type SquireDefensiveOffhandKind,
+  SquireDefensiveOffhandKindSchema,
+  type SquireDefensiveOffhandRisk,
+  SquireDefensiveOffhandRiskSchema,
+  type SquireEquipmentSlotEntry,
+  SquireEquipmentSlotEntrySchema,
+  type SquireEquipmentSlotName,
+  SquireEquipmentSlotNameSchema,
+  type SquireEquipmentStatus,
+  SquireEquipmentStatusSchema,
+  type SquireSkillGemSummary,
+  SquireSkillGemSummarySchema,
+  type SquireSkillGroupSummary,
+  SquireSkillGroupSummarySchema,
+  type SquireSummary,
+  SquireSummarySchema,
+} from "./squire.js";
+export {
   type BuildAmplifierWarning,
   type BuildAmplifierWarningCode,
   BuildAmplifierWarningCodeSchema,

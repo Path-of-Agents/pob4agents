@@ -118,6 +118,7 @@ Optionally pin a specific release tag with `POB2_RELEASE_TAG=poe2-vX.Y.Z`, or te
 pob2 load <pobb.in / poe.ninja / poe2db.tw / WeGame link, or @file / --clipboard>
 pob2 diagnose
 pob2 summary
+pob2 items --squire              # inspect Knight Summon Squire 6-slot gear & off-hand AI advisory
 pob2 tree plan                   # one-stop 1.0 passive plan (prune, wheel ROI, 63 jewel sockets)
 pob2 export --share poe2db       # export poe2db.tw share link (optional --drop-weapon-set 1|2|3)
 pob2 craft plan-v2 --base "Gemini Bow" --ilvl 82 --want "T1 Physical Damage"

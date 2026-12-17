@@ -2,6 +2,7 @@
 
 import {
   isUnknownArray,
+  parseSquireSignalsFromXml,
   readOptionalString,
   readStringOr,
   resolveLocalizedPoe2ClassName,
@@ -17,6 +18,7 @@ import {
   partitionItemBondedLines,
 } from "@pob4agents/importers";
 import type { EngineCaller, EngineCaps } from "@pob4agents/lua-bridge";
+import { inspectSquireWithLivePayloads } from "./squire.js";
 
 export interface TreeDisconnectedFixup {
   readonly disconnectedNodesDropped: number;
@@ -464,6 +466,26 @@ export async function runBridgeLoadWithFixups(
     callBridge: (m, p) => client.call(m, p),
   });
   const loadExtras = buildLoadFixupExtras(aug, impRes);
+  const squireXml = fixups.savedXml ?? resolvedXml;
+  const squireSig = parseSquireSignalsFromXml(squireXml);
+  if (
+    squireSig.hasAscendancyNode ||
+    squireSig.hasSquireSkill ||
+    squireSig.hasSquireItemSet ||
+    (typeof ascendRaw === "string" && ascendRaw.trim().toLowerCase() === "knight")
+  ) {
+    const squire = await inspectSquireWithLivePayloads(
+      { call: (m, p) => client.call(m, p) },
+      {
+        buildInfo,
+        notesText: fixups.notes.text,
+        savedXml: squireXml,
+      },
+    ).catch(() => undefined);
+    if (squire !== undefined) {
+      loadExtras.squire = squire;
+    }
+  }
   const effectiveCode = await exportPostFixupCode(resolvedCode, aug, (m, p) => client.call(m, p));
   client.recordLoadedBuild(effectiveCode, buildInfo);
   return {

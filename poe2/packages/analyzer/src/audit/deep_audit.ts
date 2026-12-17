@@ -23,12 +23,14 @@ import type {
   EngineDiagnostics,
   RedTextGateSummary,
   ResistanceAudit,
+  SquireSummary,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
 import { resolveUseAltGemQualityFromPayloads } from "../inspect_details.js";
 import { normalizeEngineDiagnostics } from "../inspect_slim.js";
+import { runAndAppendSquireAudit } from "../squire.js";
 import { resolveTreeHealthHints } from "../tree/health_hints.js";
 import { resolveLockedNodeIdsForWorker } from "../tree/unlock_guard.js";
 import {
@@ -144,6 +146,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly warnings: readonly string[];
   readonly affinityAudit?: AffinityAuditResult | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
+  readonly squire?: SquireSummary | undefined;
 }
 
 export interface DiagnoseOptions extends DeepAuditOptions {
@@ -203,20 +206,8 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
     diag = {};
   }
 
-  let itemsPayload: Record<string, unknown> = {};
-  try {
-    itemsPayload = await worker.call("list_items", {});
-  } catch {
-    itemsPayload = {};
-  }
-
-  let skillsPayload: Record<string, unknown> = {};
-  try {
-    skillsPayload = await worker.call("list_skills", {});
-  } catch {
-    skillsPayload = {};
-  }
-
+  const itemsPayload = await worker.call("list_items", {}).catch(() => ({}));
+  const skillsPayload = await worker.call("list_skills", {}).catch(() => ({}));
   let configPayload: Record<string, unknown> = {};
   let configPayloadOk = false;
   try {
@@ -224,23 +215,12 @@ async function fetchDeepAuditRpcInputs(worker: AnalyzerWorker): Promise<{
     configPayloadOk = true;
   } catch {
     configPayload = {};
-    configPayloadOk = false;
   }
-
-  let statsPayload: Record<string, unknown> = {};
-  try {
-    const sRes = await worker.call("get_stats", {});
-    statsPayload = readRecord(sRes, "stats");
-  } catch {
-    statsPayload = {};
-  }
-
-  let treePayload: Record<string, unknown> = {};
-  try {
-    treePayload = await worker.call("get_tree_state", {});
-  } catch {
-    treePayload = {};
-  }
+  const statsPayload = await worker
+    .call("get_stats", {})
+    .then((sRes) => readRecord(sRes, "stats"))
+    .catch(() => ({}));
+  const treePayload = await worker.call("get_tree_state", {}).catch(() => ({}));
 
   return {
     diag,
@@ -466,6 +446,12 @@ export async function runDeepAudit(
     assetsDir: options.assetsDir,
   });
 
+  const squire = await runAndAppendSquireAudit(worker, findings, {
+    itemsPayload,
+    skillsPayload,
+    treePayload,
+    notesText,
+  });
   const warnings = collectDeepAuditWarnings(resOverride, redTextRun, incursionLimbs);
 
   const treeHealthHints = resolveAuditTreeHealthHints(
@@ -510,6 +496,7 @@ export async function runDeepAudit(
     warnings,
     ...(affinityAudit !== null ? { affinityAudit } : {}),
     ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
+    ...(squire !== undefined ? { squire } : {}),
   };
 
   const tree10OverlayActive = worker.getCaps().tree10Overlay === true;

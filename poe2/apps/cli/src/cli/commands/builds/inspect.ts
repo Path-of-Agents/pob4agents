@@ -7,6 +7,7 @@ import {
   isTruthyEnv,
   isUnknownArray,
   normalizePoe2EquipmentSlot,
+  normalizeSquireEquipmentSlot,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
@@ -26,6 +27,10 @@ import {
   resolveSkillGroupLabel,
 } from "./inspect_format.js";
 import { handleSkillsSupportsCommand } from "./skills_supports.js";
+import {
+  formatSquireItemsSectionMarkdown,
+  formatSquireSkillsSectionMarkdown,
+} from "./squire_format.js";
 
 function resolveTarget(
   parsed: ReturnType<typeof parseSubFlags>,
@@ -205,15 +210,19 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
   const parsed = parseSubFlags(
     ctx.subArgs,
     {
-      booleans: ["--include-raw", "--full"],
+      booleans: ["--include-raw", "--full", "--squire"],
       strings: ["--slot", "--target"],
     },
     "items",
   );
+  const squireMode = parsed.booleans.get("--squire") === true;
+  const includeRaw = parsed.booleans.get("--include-raw") === true;
   const rawSlot = parsed.strings.get("--slot");
   const canonSlot =
     rawSlot !== undefined && rawSlot.trim().length > 0
-      ? normalizePoe2EquipmentSlot(rawSlot, { command: "items" })
+      ? squireMode
+        ? normalizeSquireEquipmentSlot(rawSlot)
+        : normalizePoe2EquipmentSlot(rawSlot, { command: "items" })
       : undefined;
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const full = parsed.booleans.get("--full") === true;
@@ -222,12 +231,22 @@ async function handleItemsCommand(ctx: CliCommandContext): Promise<number> {
     {
       target,
       ...(canonSlot !== undefined ? { slot: canonSlot } : {}),
-      include_raw: parsed.booleans.get("--include-raw") === true,
+      include_raw: includeRaw,
       ...(full ? { full: true } : {}),
+      ...(squireMode ? { squire: true } : {}),
     },
     { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
   );
-  return emitCommandOutput(ctx, res, formatItemsMarkdown(res, canonSlot, resolveDisplayLang(ctx)));
+  const lang = resolveDisplayLang(ctx);
+  const md = squireMode
+    ? formatSquireItemsSectionMarkdown(res.squire, {
+        dedicated: true,
+        slot: canonSlot,
+        includeRaw,
+        lang,
+      })
+    : formatItemsMarkdown(res, canonSlot, lang);
+  return emitCommandOutput(ctx, res, md);
 }
 
 function formatMultiStatSetTag(
@@ -361,6 +380,10 @@ async function handleSkillsCommand(ctx: CliCommandContext): Promise<number> {
       }
     }
   }
+  const squireSkillsMd = formatSquireSkillsSectionMarkdown(res.squire, lang);
+  if (squireSkillsMd.length > 0) {
+    lines.push(squireSkillsMd);
+  }
   return emitCommandOutput(ctx, res, lines.join("\n"));
 }
 
@@ -428,8 +451,8 @@ export function registerInspectCommands(registry: CliCommandRegistry): void {
 
   registry.register({
     name: "items",
-    summary: "Inspect equipped PoE2 items and slots.",
-    usage: "[--slot <slot>] [--include-raw] [--full] [--target main|compare]",
+    summary: "Inspect equipped PoE2 items and slots (use --squire for Knight Squire 6-slot gear).",
+    usage: "[--squire] [--slot <slot>] [--include-raw] [--full] [--target main|compare]",
     handler: handleItemsCommand,
   });
 

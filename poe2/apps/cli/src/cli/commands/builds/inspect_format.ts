@@ -15,6 +15,7 @@ import {
   pickLocalizedField,
 } from "../../display_lang.js";
 import { collectEngineDiagnosticWarningTexts } from "./engine_warnings_format.js";
+import { formatSquireItemsSectionMarkdown, formatSquireSummaryLine } from "./squire_format.js";
 
 function readFiniteOptional(obj: Readonly<Record<string, unknown>>, key: string): number | null {
   const v = ownValue(obj, key);
@@ -175,6 +176,10 @@ export function formatSummaryMarkdown(
   }
   for (const text of collectEngineDiagnosticWarningTexts(res.engineDiagnostics, seenWarns)) {
     lines.push(`- [engine] ${text}`);
+  }
+  const squireLine = formatSquireSummaryLine(res.squire, lang);
+  if (squireLine.length > 0) {
+    lines.push(squireLine);
   }
   return lines.join("\n");
 }
@@ -496,6 +501,14 @@ export function formatItemsMarkdown(
       return `${s.active === true ? "*" : ""}#${id} ${title}`;
     });
     lines.push(`- Item Sets (${itemSets.length}): ${parts.join(" | ")}`);
+  }
+
+  const squireSection = formatSquireItemsSectionMarkdown(res.squire, {
+    dedicated: false,
+    lang,
+  });
+  if (squireSection.length > 0) {
+    lines.push("", squireSection);
   }
 
   return lines.join("\n");

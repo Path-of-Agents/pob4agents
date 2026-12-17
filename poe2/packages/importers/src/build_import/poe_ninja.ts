@@ -11,6 +11,7 @@ import {
   isUnknownArray,
   MAX_SHARE_XML_BYTES,
   ownValue,
+  parseSquireSignalsFromXml,
   readOptionalNumber,
   readOptionalString,
   redactSecrets,
@@ -485,13 +486,21 @@ export async function resolvePoeNinjaCharacterBuild(
 
     const code = trimOuterChars(rawBody.trim(), '"').trim();
     const decoded = decodeBuildPayloadPure(code, "poe_ninja", rawUrl);
+    const squireSignals = parseSquireSignalsFromXml(decoded.xml);
+    const warnings =
+      (squireSignals.hasAscendancyNode || squireSignals.hasSquireSkill) &&
+      !squireSignals.hasSquireItemSet
+        ? [
+            "poe.ninja PoB2 export does not include Knight Squire's 6-slot equipment; inspect Squire gear on the character page or import from d2core/PoB2 XML with a [Squire] ItemSet.",
+          ]
+        : [];
     return {
       xml: decoded.xml,
       code: decoded.code,
       sourceKind: "poe_ninja_url",
       sourceLabel: rawUrl,
       downloadUrl: codeUrl,
-      warnings: [],
+      warnings,
       stats: {},
       summary: {},
     };

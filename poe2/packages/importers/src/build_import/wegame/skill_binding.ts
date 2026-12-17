@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  isSquireSkillGemIdentity,
   ownValue,
   readNonBlankString,
   readOptionalBoolean,
@@ -452,7 +453,7 @@ export function buildBoundWeGameSkillGroups(
     );
     const supports = extracted.supports;
 
-    if (!isRegularSlot) {
+    if (!isRegularSlot || isSquireSkillGemIdentity(cand)) {
       const treeMatch = matchTreeGrantedSkill(cand, allocatedTreeGrantedSkills, usedTreeIndices);
       if (treeMatch !== null) {
         if (supports.length === 0) {

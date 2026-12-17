@@ -10,6 +10,7 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import type { SquireEquipmentSlotName } from "@pob4agents/schema";
 import type { GameDataStore } from "../../game_data/store.js";
 import { CLASS_SPECS, type ClassSpec } from "../wegame/tables.js";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
@@ -29,6 +30,11 @@ import {
   type D2CoreRenderedSkillGroup,
   extractD2CoreFromItemSkillLevels,
 } from "./skills.js";
+import {
+  applyD2CoreVariantSquire,
+  formatD2CoreSquireItemSetsXml,
+  selectD2CoreMainSocketGroup,
+} from "./squire.js";
 import type { ParsedD2CoreUrl } from "./url.js";
 
 const STORY_REWARD_OPTIONS: Readonly<
@@ -144,6 +150,7 @@ interface BuiltVariantData {
   readonly treeVersion: string;
   readonly passives: ParsedD2CorePassives;
   readonly slotBindings: readonly (readonly [string, number])[];
+  readonly squireSlotBindings: readonly (readonly [SquireEquipmentSlotName, number])[];
   readonly jewelSockets: readonly (readonly [number, number])[];
   readonly skillGroups: readonly D2CoreRenderedSkillGroup[];
   readonly questOptions: readonly (readonly [string, string])[];
@@ -286,10 +293,7 @@ function formatMultiVariantPob2Xml(params: {
 }): string {
   const csv = (nums: readonly number[]): string => nums.join(",");
   const activeOneBased = params.activeIdx + 1;
-  const firstActiveSkill = params.active.skillGroups.findIndex(
-    (g) => g.enabled && g.gems.some((gem) => !gem.meta.isSupport),
-  );
-  const mainGroupNum = firstActiveSkill >= 0 ? firstActiveSkill + 1 : 1;
+  const mainGroupNum = selectD2CoreMainSocketGroup(params.active.skillGroups);
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -372,6 +376,7 @@ function formatMultiVariantPob2Xml(params: {
     }
     lines.push("\t\t</ItemSet>");
   }
+  lines.push(...formatD2CoreSquireItemSetsXml(params.variants, params.variants.length + 1));
   lines.push(
     "\t</Items>",
     `\t<Notes>${escapeXmlText(params.notesText)}</Notes>`,
@@ -449,13 +454,23 @@ export function convertD2CorePlanToPob2Xml(
       planHasModernGear,
       fromItemSkillLevels,
     );
-    const skillGroups = buildD2CoreSkillGroups(
+    const rawSkillGroups = buildD2CoreSkillGroups(
       rawSkill,
       rawVar.skillGroupOrder,
       tables,
       gear.equippedGrantedSkills,
       warnings,
     );
+    const squire = applyD2CoreVariantSquire({
+      variantName: name,
+      rawSquireGear: rawVar.squireGear ?? (i === 0 ? plan.rawSquireGear : undefined),
+      passivesNodes: passives.nodes,
+      skillGroups: rawSkillGroups,
+      tables,
+      allItems,
+      nextItemIdBox,
+      warnings,
+    });
     const questOptions = mapStoryRewards(rawVar.storyRewards);
     builtVariants.push({
       index: i + 1,
@@ -465,8 +480,9 @@ export function convertD2CorePlanToPob2Xml(
       treeVersion: passives.treeVersionHint ?? tables.treeVersion,
       passives,
       slotBindings: gear.slotBindings,
+      squireSlotBindings: squire.squireSlotBindings,
       jewelSockets: gear.jewelSockets,
-      skillGroups,
+      skillGroups: squire.skillGroups,
       questOptions,
     });
   }

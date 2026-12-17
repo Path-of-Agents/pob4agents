@@ -84,6 +84,12 @@ export {
   inspectSkillGroups,
   type SkillGroupsResult,
 } from "./inspect_tree_skills.js";
+export {
+  buildSquireAuditFindings,
+  type InspectSquireInput,
+  inspectSquireSummary,
+  inspectSquireSummaryForWorker,
+} from "./squire.js";
 
 // ============================================================================
 // Deep Audit, 4-Dim Dehydration, #36, #19, #15 & `diagnose`

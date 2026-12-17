@@ -45,6 +45,7 @@ import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../../types.js";
 import { handleD2CoreNotesCommand } from "./d2core_notes.js";
 import { formatEngineWarningText } from "./engine_warnings_format.js";
+import { formatSquireSummaryLine } from "./squire_format.js";
 
 function resolveTargetSlotFlag(
   parsed: ReturnType<typeof parseSubFlags>,
@@ -127,6 +128,10 @@ export function formatLoadMarkdown(
         `- Active variant: #${activeIdx} of ${varLabels.length} (${varLabels.join(" | ")})`,
       );
     }
+  }
+  const squireLine = formatSquireSummaryLine(res.squire, lang);
+  if (squireLine.length > 0) {
+    lines.push(squireLine);
   }
   return lines.join("\n");
 }
