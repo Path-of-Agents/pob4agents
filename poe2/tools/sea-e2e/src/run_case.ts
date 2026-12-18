@@ -348,6 +348,19 @@ export async function explainProxyEffect(
   return `case ${failed.id} is not among the cases of its room`;
 }
 
+/**
+ * The line a re-run adds to a failure report. A re-run that fails itself, because the binary
+ * no longer starts for one, must not take the place of the problems it was meant to explain.
+ */
+export async function reportRerun(rerun: () => Promise<string>): Promise<string> {
+  try {
+    return await rerun();
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    return `The run with a closed port as its proxy failed itself, so it explains nothing: ${why}`;
+  }
+}
+
 /** Runs one case in its room and returns every way it missed its expectations. */
 export async function runCase(item: E2eCase, room: Room, ctx: CaseContext): Promise<CaseOutcome> {
   seedRoom(room, item.seed ?? {});

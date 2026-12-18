@@ -26,6 +26,7 @@ import {
   describeProxyEffect,
   explainProxyEffect,
   readJsonPath,
+  reportRerun,
   runCase,
 } from "../src/run_case.js";
 
@@ -418,6 +419,35 @@ describe("runCase, with Node.js standing in for the binary", () => {
     assert.match(
       describeProxyEffect(view("pid (node:1) late\n"), view("pid (node:2) late\n")),
       /stderr differs/,
+    );
+  });
+
+  it("keeps the problems of a command when running it again fails", async () => {
+    const item: E2eCase = { ...base, id: "unstartable", argv: script("") };
+    const gone = { ...stage, exe: path.join(scratch, "no-such-binary") };
+    const line = await reportRerun(() =>
+      explainProxyEffect(
+        [item],
+        item,
+        { exitCode: 0, stdout: "", stderr: "" },
+        createRoom(stage, "rerun-unstartable"),
+        { ...ctx, stage: gone },
+        "http://127.0.0.1:1",
+      ),
+    );
+    assert.match(
+      line,
+      /^The run with a closed port as its proxy failed itself, so it explains nothing: Could not run .*no-such-binary: /,
+    );
+    const report = describeFailure("unstartable (pob2 x)", ["exit code: expected 0, got 4", line]);
+    assert.match(
+      report,
+      /^unstartable \(pob2 x\):\nexit code: expected 0, got 4\nThe run with a closed port/,
+    );
+    assert.equal(await reportRerun(async () => "the same"), "the same");
+    assert.equal(
+      await reportRerun(() => Promise.reject("not an Error")),
+      "The run with a closed port as its proxy failed itself, so it explains nothing: not an Error",
     );
   });
 

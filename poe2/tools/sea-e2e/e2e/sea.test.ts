@@ -44,6 +44,7 @@ import {
   explainProxyEffect,
   normalizeContext,
   readJsonPath,
+  reportRerun,
   runCase,
 } from "../src/run_case.js";
 import { closedLoopbackUrl, startTripwire, type Tripwire, tripwireEnv } from "../src/tripwire.js";
@@ -194,10 +195,12 @@ describe("pob2 SEA binary, black box", () => {
             // Every command has the tripwire as its proxy: show what it does when the proxy is
             // a closed port instead. With no proxy at all, a command whose connection came too
             // late to be counted above would reach a real host.
-            const rerunRoom = createRoom(stage, `${RERUN_ROOM_PREFIX}${group.room}`);
-            const closed = await closedLoopbackUrl();
             problems.push(
-              await explainProxyEffect(group.cases, item, outcome.view, rerunRoom, ctx, closed),
+              await reportRerun(async () => {
+                const rerunRoom = createRoom(stage, `${RERUN_ROOM_PREFIX}${group.room}`);
+                const closed = await closedLoopbackUrl();
+                return explainProxyEffect(group.cases, item, outcome.view, rerunRoom, ctx, closed);
+              }),
             );
             assert.fail(describeFailure(`${item.id} (${describeCommand(item)})`, problems));
           }
