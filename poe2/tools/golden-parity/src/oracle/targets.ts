@@ -253,21 +253,8 @@ export function resolveCandidateTarget(paths: ParityPaths = resolveParityPaths()
   const runtimeDir = path.join(os.tmpdir(), "pob4agents-parity-candidate");
   const env = buildTargetEnv(paths, runtimeDir);
 
-  const seaExe = path.join(paths.tsCandidateDir, "dist", "pob2-cli.exe");
+  // The one place `tsc -b` writes the CLI entry (`rootDir: "."`, `outDir: "./dist"`).
   const distSrcCliEntry = path.join(paths.tsCandidateDir, "dist", "src", "cli", "index.js");
-  const distCliEntry = path.join(paths.tsCandidateDir, "dist", "cli", "index.js");
-  const distFlatEntry = path.join(paths.tsCandidateDir, "dist", "index.js");
-
-  if (fileExists(seaExe)) {
-    return {
-      id: "candidate",
-      label: "TypeScript CLI (apps/cli SEA)",
-      ready: true,
-      runtimeDir,
-      env,
-      buildCommand: (cliArgs) => ({ bin: seaExe, args: [...cliArgs] }),
-    };
-  }
 
   if (fileExists(distSrcCliEntry)) {
     return {
@@ -279,34 +266,6 @@ export function resolveCandidateTarget(paths: ParityPaths = resolveParityPaths()
       buildCommand: (cliArgs) => ({
         bin: process.execPath,
         args: [distSrcCliEntry, ...cliArgs],
-      }),
-    };
-  }
-
-  if (fileExists(distCliEntry)) {
-    return {
-      id: "candidate",
-      label: "TypeScript CLI (apps/cli dist/cli/index.js)",
-      ready: true,
-      runtimeDir,
-      env,
-      buildCommand: (cliArgs) => ({
-        bin: process.execPath,
-        args: [distCliEntry, ...cliArgs],
-      }),
-    };
-  }
-
-  if (fileExists(distFlatEntry)) {
-    return {
-      id: "candidate",
-      label: "TypeScript CLI (apps/cli dist/index.js)",
-      ready: true,
-      runtimeDir,
-      env,
-      buildCommand: (cliArgs) => ({
-        bin: process.execPath,
-        args: [distFlatEntry, ...cliArgs],
       }),
     };
   }
