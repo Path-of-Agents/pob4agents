@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { HttpTransport } from "@pob4agents/importers";
+import type { HttpTransport } from "@pob4agents/platform";
 import type { HttpFetcher } from "@pob4agents/updater";
 
 export interface CliIo {

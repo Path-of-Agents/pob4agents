@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord, shareCodeToXml, TOKEN_HEADER, xmlToShareCode } from "@pob4agents/core";
-import { createNodeHttpTransport, type HttpTransport } from "@pob4agents/importers";
+import { createNodeHttpTransport, type HttpTransport } from "@pob4agents/platform";
 import { CLI_VERSION, writeDaemonState } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema, DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
 import { captureCli } from "./support/cli.js";

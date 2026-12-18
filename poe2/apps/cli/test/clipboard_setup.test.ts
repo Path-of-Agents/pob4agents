@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { AppError, xmlToShareCode } from "@pob4agents/core";
-import { createNetHttpClient, resolvePoe2BuildSource } from "@pob4agents/importers";
+import { resolvePoe2BuildSource } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 import {
   type ClipboardExecRunner,
   emitCliError,
