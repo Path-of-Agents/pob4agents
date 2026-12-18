@@ -235,4 +235,94 @@ describe("quality flags bounded by the game-rule caps", () => {
     assert.equal(inspected.code, 0, `${inspected.stdout}\n${inspected.stderr}`);
     assert.equal(childRecord(inspected.stdout, "session").stepCount, 1);
   });
+
+  for (const sub of ["odds", "emulate"]) {
+    it(`craft ${sub} usage names --quality with its range and --catalyst`, async () => {
+      const help = await captureCli(["help", "craft", sub], { env, runtimeDir });
+      assert.equal(help.code, 0, `${help.stdout}\n${help.stderr}`);
+      // The line under "Usage:", not the title line that starts the answer.
+      const usage = help.stdout.split("\n").find((line) => line.startsWith(`  pob2 craft ${sub} `));
+      assert.ok(usage !== undefined, help.stdout);
+      assert.ok(
+        usage.includes(`[--quality 0..${MAX_ITEM_QUALITY}] [--catalyst <tag>]`),
+        `usage omits the quality and catalyst flags: ${usage}`,
+      );
+    });
+  }
+
+  it(`craft verify-playbook bounds a step's quality like --quality (0..${MAX_ITEM_QUALITY})`, async () => {
+    const verify = (quality: unknown) =>
+      captureCli(
+        [
+          "craft",
+          "verify-playbook",
+          "--text",
+          JSON.stringify({
+            base: "Amethyst Ring",
+            ilvl: 79,
+            goalTargets: ["T2 maximum Mana"],
+            steps: [
+              { id: "seed", lever: "Perfect Orb of Transmutation", onHit: "next", onMiss: "next" },
+              { id: "boost", lever: "Orb of Augmentation", quality, catalyst: "caster" },
+            ],
+          }),
+          "--sims",
+          "20",
+          "--json",
+        ],
+        { env, runtimeDir },
+      );
+
+    for (const quality of [0, MAX_ITEM_QUALITY, null]) {
+      const accepted = await verify(quality);
+      assert.equal(accepted.code, 0, `${String(quality)}: ${accepted.stdout}\n${accepted.stderr}`);
+    }
+
+    const field = "Playbook step[1] 'quality'";
+    const refusals: readonly (readonly [unknown, string])[] = [
+      [MAX_ITEM_QUALITY + 1, `must be <= ${MAX_ITEM_QUALITY} (got ${MAX_ITEM_QUALITY + 1}).`],
+      [-1, "must be >= 0 (got -1)."],
+      [20.5, "requires an integer value (got 20.5)."],
+      ["20", "requires an integer value (got string)."],
+    ];
+    for (const [quality, reason] of refusals) {
+      const refused = await verify(quality);
+      assert.equal(refused.code, 1, `${String(quality)}: ${refused.stdout}`);
+      assert.deepEqual(refusalOf(refused.stdout), {
+        code: "POE2-INVALID-ARGS",
+        error: `${field} ${reason}`,
+      });
+    }
+  });
+
+  it("craft emulate refuses a saved session whose quality is out of range", async () => {
+    const session = path.join(runtimeDir, "edited_bench.json");
+    const emulate = (action: string, extra: readonly string[]) =>
+      captureCli(["craft", "emulate", action, ...extra, "--session", session, "--json"], {
+        env,
+        runtimeDir,
+      });
+    const started = await emulate("start", ["--base", "Amethyst Ring"]);
+    assert.equal(started.code, 0, `${started.stdout}\n${started.stderr}`);
+
+    const saved = fs.readFileSync(session, "utf8");
+    const edited = saved.replace('"quality": 0', `"quality": ${MAX_ITEM_QUALITY + 1}`);
+    assert.notEqual(edited, saved, "the saved session must carry a quality to edit");
+    fs.writeFileSync(session, edited, "utf8");
+
+    const actions: readonly (readonly [string, readonly string[]])[] = [
+      ["inspect", []],
+      ["hover", catalysingExalt],
+      ["apply", ["--lever", "Orb of Alchemy"]],
+    ];
+    for (const [action, extra] of actions) {
+      const refused = await emulate(action, extra);
+      assert.equal(refused.code, 1, `${action}: ${refused.stdout}`);
+      assert.deepEqual(refusalOf(refused.stdout), {
+        code: "POE2-INVALID-ARGS",
+        error: `Invalid emulate session payload: 'quality' must be <= ${MAX_ITEM_QUALITY} (got ${MAX_ITEM_QUALITY + 1}).`,
+      });
+    }
+    assert.equal(fs.readFileSync(session, "utf8"), edited, "a refused action must not rewrite it");
+  });
 });

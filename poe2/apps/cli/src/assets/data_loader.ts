@@ -14,6 +14,7 @@ import {
   AppError,
   EXIT_CODES,
   echoPath,
+  isRecord,
   POB2_ENV_KEYS,
   stripUtf8Bom,
 } from "@pob4agents/core";
@@ -188,16 +189,45 @@ export function loadTrade2MetaBundle(
   return loadTrade2MetaBundleFromDir(resolveTrade2MetaDir(options), realm);
 }
 
+const UNREADABLE_BRICKS_CODES: ReadonlySet<string> = new Set([
+  "EISDIR",
+  "EACCES",
+  "EPERM",
+  "EBUSY",
+  "ERR_FS_FILE_TOO_LARGE",
+  "ERR_STRING_TOO_LONG",
+]);
+
+/**
+ * Read the brick table `--bricks-file` or `POB2_WAYSTONE_BRICKS_PATH` names. The caller wrote
+ * that file, so one that is not JSON, or is a directory or unreadable, is a bad request. The
+ * bundled copy is not read through here: a broken one stays the internal error it is.
+ */
+function loadCallerWaystoneBricks(filePath: string): WaystoneBricksDoc {
+  try {
+    return loadWaystoneBricksFromFile(filePath);
+  } catch (err) {
+    const errno = isRecord(err) && typeof err.code === "string" ? err.code : "";
+    if (!(err instanceof SyntaxError) && !UNREADABLE_BRICKS_CODES.has(errno)) {
+      throw err;
+    }
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Waystone bricks file is not readable JSON${errno.length > 0 ? ` (${errno})` : ""}: ${echoPath(filePath)}`,
+      { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
+    );
+  }
+}
+
 export function loadWaystoneBricks(options: DataLoadOptions = {}): WaystoneBricksDoc {
   const env = options.env ?? process.env;
   const explicit = options.bricksPath?.trim() || env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]?.trim();
-  let filePath: string | undefined;
   if (explicit !== undefined && explicit.length > 0) {
-    filePath = path.resolve(options.cwd ?? process.cwd(), explicit);
-  } else {
-    filePath = findBundledDataFile(SSOT_WAYSTONE_BRICKS_FILE, options);
+    return loadCallerWaystoneBricks(path.resolve(options.cwd ?? process.cwd(), explicit));
   }
 
+  const filePath = findBundledDataFile(SSOT_WAYSTONE_BRICKS_FILE, options);
   if (filePath === undefined) {
     throw new AppError(
       "POE2-ASSET-NOT-FOUND",

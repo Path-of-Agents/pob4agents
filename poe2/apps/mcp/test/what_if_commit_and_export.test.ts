@@ -159,9 +159,14 @@ describe("PoE2 MCP what_if commit write-back, export_build, tenant isolation, an
         assert.match(fileName, /^[0-9a-f]{64}\.json$/);
       }
       const allNames = listAllFileNamesRecursive(dir);
+      // A SHA-256 name can hold "9981" or "7742" by chance (about 1 name in 500), so a name that
+      // is nothing but a digest is not searched for tenant fragments; every other name is.
+      const searchedNames = allNames
+        .map((name) => name.toLowerCase())
+        .filter((name) => !/^[0-9a-f]{64}\.json$/.test(name));
       for (const leakedToken of ["alice", "bob", "github", "google", "9981", "7742"]) {
         assert.ok(
-          allNames.every((name) => !name.toLowerCase().includes(leakedToken)),
+          searchedNames.every((name) => !name.includes(leakedToken)),
           `Disk filename leaked tenant fragment '${leakedToken}': ${allNames.join(", ")}`,
         );
       }

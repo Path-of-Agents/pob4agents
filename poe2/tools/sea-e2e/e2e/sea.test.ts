@@ -23,6 +23,7 @@ import {
   removeStage,
   runInRoom,
   type Stage,
+  seedRoom,
   snapshotTree,
   stageBundle,
   type TreeDiff,
@@ -104,10 +105,12 @@ describe("pob2 SEA binary, black box", () => {
   async function run(
     room: Room,
     argv: readonly string[],
+    extraEnv: Readonly<Record<string, string>> = {},
   ): Promise<{ result: RunResult; diff: TreeDiff }> {
     const snapshot = snapshotTree(room.dir);
     const result = await runInRoom(stage.exe, argv, room, {
-      env: buildRoomEnv(room, { platform: ctx.platform, overlay: ctx.env ?? {} }),
+      // The run's overlay goes last, so no test takes the tripwire away from its command.
+      env: buildRoomEnv(room, { platform: ctx.platform, overlay: { ...extraEnv, ...ctx.env } }),
     });
     return { result, diff: diffTrees(snapshot, snapshotTree(room.dir)) };
   }
@@ -401,6 +404,79 @@ describe("pob2 SEA binary, black box", () => {
       const settled = await run(room, ["lang"]);
       assert.equal(settled.result.stderr, "");
       assert.deepEqual(settled.diff, NO_DIFF);
+    });
+  });
+
+  // The Trade2 snapshot and the waystone bricks ship under the bundle's assets. An asset root the
+  // user names replaces the bundle's: a command says what that directory lacks and never answers
+  // from the copy next to the binary.
+  describe("an assets directory without the Trade2 snapshot and the waystone bricks", () => {
+    const ASSETS = "bare-assets";
+    // What the asset locator requires of a root, and none of the data the commands below read.
+    const BARE_ASSETS = {
+      [`cwd/${ASSETS}/lua/headless_runner.lua`]: "{}",
+      [`cwd/${ASSETS}/data/mechanics_facts.json`]: "{}",
+      [`cwd/${ASSETS}/data/modsview_weights.json.gz`]: "{}",
+    };
+
+    async function refusal(
+      roomName: string,
+      argv: readonly string[],
+    ): Promise<{ exitCode: number | null; code: unknown; answer: string }> {
+      const room = createRoom(stage, roomName);
+      seedRoom(room, BARE_ASSETS);
+      const { result, diff } = await run(room, argv, {
+        POB2_ASSETS_DIR: path.join(room.cwd, ASSETS),
+      });
+      assert.equal(result.stderr, "");
+      assert.deepEqual(diff, NO_DIFF);
+      return {
+        exitCode: result.exitCode,
+        code: readJsonPath(parseJson(result), "code"),
+        answer: normalizeOutput(result.stdout, [], normalizeContext(ctx, room)).text,
+      };
+    }
+
+    it("tablet plan reports the missing snapshot and names that directory", async () => {
+      const { exitCode, code, answer } = await refusal("bare-assets-tablet-plan", [
+        "tablet",
+        "plan",
+        "--strategy",
+        "breach",
+        "--slots",
+        "3",
+        "--json",
+      ]);
+      assert.deepEqual([exitCode, code], [5, "POE2-ASSET-NOT-FOUND"], answer);
+      assert.ok(answer.includes(`'<ROOM>/cwd/${ASSETS}/data/trade2_meta'`), answer);
+      assert.ok(!answer.includes("<APP>"), answer);
+    });
+
+    it("regex waystone reports the missing bricks and names that file", async () => {
+      const { exitCode, code, answer } = await refusal("bare-assets-regex-waystone", [
+        "regex",
+        "waystone",
+        "--list",
+        "--json",
+      ]);
+      assert.deepEqual([exitCode, code], [5, "POE2-ASSET-NOT-FOUND"], answer);
+      assert.ok(answer.includes(`'<ROOM>/cwd/${ASSETS}/data/waystone_bricks.json'`), answer);
+      assert.ok(!answer.includes("<APP>"), answer);
+    });
+
+    // With the bundle's snapshot this command answers offline (case trade-stats-json). Without
+    // one it has only the network to ask, which offline mode refuses.
+    it("trade stats is refused offline, with no snapshot to answer from", async () => {
+      const { exitCode, code, answer } = await refusal("bare-assets-trade-stats", [
+        "trade",
+        "stats",
+        "maximum Life",
+        "--limit",
+        "2",
+        "--json",
+      ]);
+      assert.deepEqual([exitCode, code], [1, "POE2-OFFLINE-BLOCKED"], answer);
+      assert.ok(!answer.includes("<APP>"), answer);
     });
   });
 

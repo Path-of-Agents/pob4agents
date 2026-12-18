@@ -66,6 +66,17 @@ export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
   ],
 } as const;
 
+/**
+ * The workspace packages each `tools/*` workspace may depend on. A tool that is missing here
+ * fails, so a new tool states what it reaches into before it can land.
+ */
+export const TOOL_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
+  "@pob4agents/arch-lint": [],
+  "@pob4agents/data-pipeline": ["@pob4agents/core"],
+  "@pob4agents/golden-parity": [],
+  "@pob4agents/sea-e2e": [],
+} as const;
+
 export const ISOMORPHIC_PACKAGE_DIRS: ReadonlySet<string> = new Set([
   "packages/schema",
   "packages/core",

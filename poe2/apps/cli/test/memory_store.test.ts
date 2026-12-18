@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { AppError } from "@pob4agents/core";
+import { AppError, parsePromotionEvidence } from "@pob4agents/core";
 import { releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
 import {
   appendMemoryEntry,
@@ -13,6 +13,7 @@ import {
   MAX_MEMORY_ENTRIES,
   MEMORY_STORE_SCHEMA,
   type MemoryStore,
+  promoteMemoryEntry,
   readMemoryStore,
   resolveMemoryStore,
 } from "../src/knowledge/memory_store.js";
@@ -152,5 +153,50 @@ describe("memory_store locking and entry cap", () => {
     const afterAdd = appendMemoryEntry(store, makeEntryInput("m-after-forget"));
     assert.equal(afterAdd.length, MAX_MEMORY_ENTRIES);
     assert.equal(afterAdd[afterAdd.length - 1]?.id, "m-after-forget");
+  });
+
+  it("creates no directory when forget or promote meets a store that does not exist", () => {
+    const runtimeDir = path.join(rootDir, "absent-store");
+    const store = resolveMemoryStore(runtimeDir);
+
+    assert.equal(forgetMemoryEntry(store, "m-absent"), false);
+    assert.equal(fs.existsSync(runtimeDir), false, "forget must not create the store directory");
+
+    const evidence = parsePromotionEvidence({
+      command: "verify",
+      metric: "CombinedDPS",
+      before: 100,
+      after: 110,
+      delta: 10,
+      rev: 3,
+      statsDigest: "abc",
+      patch: "0.5.5",
+      treeVersion: "0_5",
+    });
+    assert.throws(
+      () => promoteMemoryEntry(store, "m-absent", evidence),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-MEMORY-INVALID" &&
+        err.message === "No memory entry 'm-absent' to promote." &&
+        err.details?.id === "m-absent",
+    );
+    assert.equal(fs.existsSync(runtimeDir), false, "promote must not create the store directory");
+  });
+
+  it("still creates the owner-only store directory on the first append, then changes it in place", () => {
+    const store = resolveMemoryStore(path.join(rootDir, "first-append"));
+    assert.equal(fs.existsSync(store.dir), false);
+
+    assert.equal(appendMemoryEntry(store, makeEntryInput("m-first")).length, 1);
+    assert.equal(fs.statSync(store.dir).isDirectory(), true);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(store.dir).mode & 0o777, 0o700);
+    }
+
+    assert.equal(forgetMemoryEntry(store, "m-unknown"), false);
+    assert.equal(forgetMemoryEntry(store, "m-first"), true);
+    assert.deepEqual(readMemoryStore(store), []);
+    assert.equal(fs.existsSync(path.join(store.dir, "memory.lock")), false);
   });
 });

@@ -10,6 +10,7 @@ import {
   isInternalDependencyAllowed,
   isIsomorphicWorkspace,
   isKoffiOwnerWorkspace,
+  isRelativeImportIntoTools,
 } from "./rules_manifest.js";
 import {
   type ArchViolation,
@@ -334,6 +335,14 @@ function checkImportRules(
             line: imp.line,
             message: `Relative import '${spec}' crosses workspace boundary into '${targetWs.name}'.`,
             fix: "Import via the workspace package name if permitted by the L0-L2 DAG.",
+          });
+        } else if (isRelativeImportIntoTools(ownerWs, resolved)) {
+          violations.push({
+            rule: "dag",
+            file: relPosixPath,
+            line: imp.line,
+            message: `Relative import '${spec}' reaches into 'tools/'; nothing under packages/ or apps/ may depend on a tool.`,
+            fix: "Move the shared logic into packages/* and import it by package name.",
           });
         }
       }

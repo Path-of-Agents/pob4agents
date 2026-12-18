@@ -9,6 +9,7 @@ import {
   KOFFI_OWNER_PKG_NAME,
   KOFFI_OWNER_REL_DIR,
   PACKAGE_DAG_ALLOWLIST,
+  TOOL_DAG_ALLOWLIST,
   toPosixPath,
   type WorkspaceGroup,
   type WorkspacePackage,
@@ -150,6 +151,14 @@ export function extractInternalPackageName(specifier: string): string | null {
   return `${parts[0]}/${parts[1]}`;
 }
 
+const REGISTER_TOOL_FIX =
+  "Add the tool to TOOL_DAG_ALLOWLIST in tools/arch-lint/src/types.ts with the workspace packages it may depend on.";
+
+/** Own keys only, so a workspace named after an Object.prototype member is not read as registered. */
+function toolAllowlist(toolName: string): readonly string[] | undefined {
+  return Object.hasOwn(TOOL_DAG_ALLOWLIST, toolName) ? TOOL_DAG_ALLOWLIST[toolName] : undefined;
+}
+
 export function isInternalDependencyAllowed(
   ws: WorkspacePackage,
   targetPkg: string,
@@ -206,8 +215,36 @@ export function isInternalDependencyAllowed(
     return { allowed: true, reason: "", fix: "" };
   }
 
-  // tools/* may inspect or invoke packages/* and apps/*, but never create cycles (checked separately).
+  const toolAllowedList = toolAllowlist(ws.name);
+  if (toolAllowedList === undefined) {
+    return {
+      allowed: false,
+      reason: `Tool '${ws.name}' is not registered in TOOL_DAG_ALLOWLIST, so it may not depend on '${targetPkg}'.`,
+      fix: REGISTER_TOOL_FIX,
+    };
+  }
+  if (!toolAllowedList.includes(targetPkg)) {
+    const expected = toolAllowedList.length > 0 ? toolAllowedList.join(", ") : "(none)";
+    return {
+      allowed: false,
+      reason: `Disallowed tool dependency '${ws.name}' -> '${targetPkg}'. Allowed: [${expected}].`,
+      fix: `Remove the dependency on '${targetPkg}'; a tool reaches only the workspace packages TOOL_DAG_ALLOWLIST gives it.`,
+    };
+  }
   return { allowed: true, reason: "", fix: "" };
+}
+
+/**
+ * True when a file of a `packages/*` or `apps/*` workspace resolves a relative import to
+ * somewhere under the workspace-root `tools/` directory, a tool workspace or loose scripts alike.
+ */
+export function isRelativeImportIntoTools(ws: WorkspacePackage, resolvedAbsPath: string): boolean {
+  if (ws.group === "tools") {
+    return false;
+  }
+  const toolsDir = toPosixPath(path.resolve(ws.absDir, "..", "..", "tools"));
+  const target = toPosixPath(path.resolve(resolvedAbsPath));
+  return target === toolsDir || target.startsWith(`${toolsDir}/`);
 }
 
 function detectWorkspaceCycles(workspaces: readonly WorkspacePackage[]): ArchViolation[] {
@@ -281,6 +318,17 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
   }
 
   for (const ws of workspaces) {
+    // Reported on the manifest itself: a tool with no workspace dependency has no edge to fail on.
+    if (ws.group === "tools" && toolAllowlist(ws.name) === undefined) {
+      violations.push({
+        rule: "dag",
+        file: ws.manifestRelPath,
+        line: findLineForJsonKey(ws.manifestText, "name"),
+        message: `Tool '${ws.name}' is not registered in TOOL_DAG_ALLOWLIST.`,
+        fix: REGISTER_TOOL_FIX,
+      });
+    }
+
     for (const section of DEP_SECTIONS) {
       const deps = ws.depsBySection[section] ?? [];
       for (const dep of deps) {

@@ -20,6 +20,7 @@ export {
   isInternalDependencyAllowed,
   isIsomorphicWorkspace,
   isKoffiOwnerWorkspace,
+  isRelativeImportIntoTools,
 } from "./rules_manifest.js";
 export { runArchLint } from "./runner.js";
 export {
@@ -34,6 +35,7 @@ export {
   KOFFI_OWNER_PKG_NAME,
   KOFFI_OWNER_REL_DIR,
   PACKAGE_DAG_ALLOWLIST,
+  TOOL_DAG_ALLOWLIST,
   type WorkspaceGroup,
   type WorkspacePackage,
 } from "./types.js";
