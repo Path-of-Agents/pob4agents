@@ -16,7 +16,7 @@ pob2 item db --slot S [--sort CombinedDPS|TotalEHP] [--limit 15] [--no-sanctifie
 # Standalone base summary works via `--base` without clipboard text
 pob2 craft inspect [--text "<txt>" | --file f | --base B [--ilvl 82]]
 
-# Single-step hit probability or full outcome breakdown (supports --quality <0..40> --catalyst <tag> for Omen of Catalysing Exaltation)
+# Single-step hit probability or full outcome breakdown (supports --quality <0..50> --catalyst <tag> for Omen of Catalysing Exaltation)
 pob2 craft odds --base "<Base>" --ilvl 82 (--want "T1 Spell Damage" [--want ...] | --outcomes) [--lever L] [--omen O] [--quality 20 --catalyst caster]
 
 # Multi-step MDP crafting route from a base item (supports Buy-vs-Craft `--buy-price`)

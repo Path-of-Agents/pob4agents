@@ -9,7 +9,7 @@ import {
   defaultRarityForLever,
   inspectItemText,
 } from "@pob4agents/craft";
-import { TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
+import { MAX_ITEM_QUALITY, TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
@@ -91,7 +91,7 @@ async function handleCraftOdds(ctx: CliCommandContext, args: readonly string[]):
     }) ?? 82;
   const qualityArg = parseIntFlag(parsed.strings.get("--quality"), "--quality", {
     min: 0,
-    max: 40,
+    max: MAX_ITEM_QUALITY,
   });
   const catalystArgRaw = parsed.strings.get("--catalyst")?.trim().toLowerCase();
   const catalystArg =

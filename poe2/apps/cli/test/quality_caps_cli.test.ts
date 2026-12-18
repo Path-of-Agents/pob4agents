@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { DAEMON_STATE_FILENAME, isRecord } from "@pob4agents/core";
-import { DAEMON_PROTOCOL_VERSION, MAX_GEM_QUALITY } from "@pob4agents/schema";
+import { catalysingModWeight } from "@pob4agents/craft";
+import { DAEMON_PROTOCOL_VERSION, MAX_GEM_QUALITY, MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import { CLI_VERSION } from "../src/version.js";
 import { captureCli } from "./support/cli.js";
 
@@ -99,9 +100,22 @@ async function withRecordingDaemon(
   }
 }
 
-function refusalOf(stdout: string): { readonly code: unknown; readonly error: unknown } {
+function jsonRecord(stdout: string): Record<string, unknown> {
   const body: unknown = JSON.parse(stdout);
-  return isRecord(body) ? { code: body.code, error: body.error } : { code: null, error: null };
+  assert.ok(isRecord(body), `expected a JSON object, got: ${stdout}`);
+  return body;
+}
+
+/** The record under `key` of a JSON answer, e.g. `evaluation` or `session`. */
+function childRecord(stdout: string, key: string): Record<string, unknown> {
+  const child = jsonRecord(stdout)[key];
+  assert.ok(isRecord(child), `expected '${key}' to be an object in: ${stdout}`);
+  return child;
+}
+
+function refusalOf(stdout: string): { readonly code: unknown; readonly error: unknown } {
+  const body = jsonRecord(stdout);
+  return { code: body.code, error: body.error };
 }
 
 describe("quality flags bounded by the game-rule caps", () => {
@@ -152,4 +166,73 @@ describe("quality flags bounded by the game-rule caps", () => {
       });
     });
   }
+
+  const catalysingExalt = ["--lever", "Exalted Orb", "--omen", "Omen of Catalysing Exaltation"];
+  const itemQualityRefusal = {
+    code: "POE2-INVALID-ARGS",
+    error: `Option '--quality' must be <= ${MAX_ITEM_QUALITY} (got ${MAX_ITEM_QUALITY + 1}).`,
+  };
+
+  it(`craft odds --quality accepts ${MAX_ITEM_QUALITY} and refuses ${MAX_ITEM_QUALITY + 1}`, async () => {
+    const odds = ["craft", "odds", "--base", "Amethyst Ring", "--want", "T1 Cast Speed"];
+    const run = (extra: readonly string[]) =>
+      captureCli([...odds, ...catalysingExalt, ...extra, "--json"], { env, runtimeDir });
+
+    // Without quality the omen boosts nothing, and the hint names the range the flag accepts.
+    const plain = await run([]);
+    assert.equal(plain.code, 0, `${plain.stdout}\n${plain.stderr}`);
+    const plainEval = childRecord(plain.stdout, "evaluation");
+    assert.ok(
+      String(plainEval.notes).includes(`--quality <1..${MAX_ITEM_QUALITY}>`),
+      String(plainEval.notes),
+    );
+
+    const capped = await run(["--quality", String(MAX_ITEM_QUALITY), "--catalyst", "caster"]);
+    assert.equal(capped.code, 0, `${capped.stdout}\n${capped.stderr}`);
+    assert.equal(
+      childRecord(capped.stdout, "evaluation").targetWeight,
+      catalysingModWeight(Number(plainEval.targetWeight), MAX_ITEM_QUALITY),
+    );
+
+    const refused = await run(["--quality", String(MAX_ITEM_QUALITY + 1), "--catalyst", "caster"]);
+    assert.equal(refused.code, 1, refused.stdout);
+    assert.deepEqual(refusalOf(refused.stdout), itemQualityRefusal);
+  });
+
+  it(`craft emulate --quality accepts ${MAX_ITEM_QUALITY} and refuses ${MAX_ITEM_QUALITY + 1}`, async () => {
+    const session = path.join(runtimeDir, "quality_bench.json");
+    const emulate = (action: string, extra: readonly string[]) =>
+      captureCli(["craft", "emulate", action, ...extra, "--session", session, "--json"], {
+        env,
+        runtimeDir,
+      });
+    const atCap = ["--quality", String(MAX_ITEM_QUALITY), "--catalyst", "caster"];
+    const overCap = ["--quality", String(MAX_ITEM_QUALITY + 1), "--catalyst", "caster"];
+
+    const started = await emulate("start", ["--base", "Amethyst Ring"]);
+    assert.equal(started.code, 0, `${started.stdout}\n${started.stderr}`);
+
+    // An action that does not consume the quality keeps it in the saved session.
+    const applied = await emulate("apply", ["--lever", "Orb of Alchemy", ...atCap]);
+    assert.equal(applied.code, 0, `${applied.stdout}\n${applied.stderr}`);
+    const appliedState = childRecord(applied.stdout, "session").state;
+    assert.equal(isRecord(appliedState) ? appliedState.quality : null, MAX_ITEM_QUALITY);
+
+    const hovered = await emulate("hover", [...catalysingExalt, ...atCap]);
+    assert.equal(hovered.code, 0, `${hovered.stdout}\n${hovered.stderr}`);
+    const hover = jsonRecord(hovered.stdout);
+    assert.equal(hover.isLegal, true, hovered.stdout);
+    assert.equal(JSON.stringify(hover.warnings).includes("catalyst_inactive"), false);
+
+    for (const action of ["hover", "apply"]) {
+      const refused = await emulate(action, [...catalysingExalt, ...overCap]);
+      assert.equal(refused.code, 1, `${action}: ${refused.stdout}`);
+      assert.deepEqual(refusalOf(refused.stdout), itemQualityRefusal);
+    }
+
+    // The refused apply left the session at its one applied step.
+    const inspected = await emulate("inspect", []);
+    assert.equal(inspected.code, 0, `${inspected.stdout}\n${inspected.stderr}`);
+    assert.equal(childRecord(inspected.stdout, "session").stepCount, 1);
+  });
 });

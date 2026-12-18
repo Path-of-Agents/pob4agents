@@ -12,6 +12,7 @@ import {
   emulateSerialize,
   emulateStart,
 } from "@pob4agents/craft";
+import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseIntFlag, parseSubFlags } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
@@ -189,7 +190,10 @@ export async function runCraftEmulateCommand(
     const league = resolveDefaultLeagueForRealm(ctx, realm, parsed.strings.get("--league"));
     const cxBook = await resolveCliCxPriceBook(ctx, league);
     const pb = cxToCraftPriceBook(cxBook);
-    const quality = parseIntFlag(parsed.strings.get("--quality"), "--quality", { min: 0, max: 20 });
+    const quality = parseIntFlag(parsed.strings.get("--quality"), "--quality", {
+      min: 0,
+      max: MAX_ITEM_QUALITY,
+    });
     const catalyst = parsed.strings.get("--catalyst")?.trim();
     const omens = parsed.multiples.get("--omen") ?? [];
     const targetMods = parsed.multiples.get("--want") ?? [];
