@@ -13,8 +13,11 @@ import {
   type RelicTradeCurrency,
 } from "./types.js";
 
+export const DEFAULT_RELIC_MAX_NODES = 2_000_000;
+
 export interface SolveRelicPoolOptions {
   readonly board?: RelicBoardSpec | undefined;
+  readonly maxNodes?: number | undefined;
   readonly realm?: Realm | undefined;
   readonly league?: string | undefined;
   readonly shapeKey?: RelicShapeKey | undefined;
@@ -63,6 +66,7 @@ interface TopEntry {
 
 interface PreparedRelic {
   readonly id: string;
+  readonly canonicalKey: string;
   readonly area: number;
   readonly score: number;
   readonly density: number;
@@ -79,6 +83,8 @@ interface CompiledRelicTables {
   readonly scores: Int32Array;
   readonly ids: readonly string[];
   readonly suffixMax: Float64Array;
+  readonly sameAsPrev: Uint8Array;
+  readonly groupEnd: Int32Array;
   readonly tagStart: Int32Array;
   readonly tagEnd: Int32Array;
   readonly tagFlat: Int32Array;
@@ -109,6 +115,7 @@ function compileRelicTables(poolDoc: RelicPoolDoc): CompiledRelicTables {
   }
 
   const items: PreparedRelic[] = [];
+  const keyCounts = new Map<string, number>();
   let minArea = legalCells;
   for (let i = 0; i < poolDoc.relics.length; i += 1) {
     const r = poolDoc.relics[i];
@@ -127,8 +134,14 @@ function compileRelicTables(poolDoc: RelicPoolDoc): CompiledRelicTables {
         tags.push(ti);
       }
     }
+    const sortedTagIdxs = [...tags].sort((a, b) => a - b);
+    const sortedAllTags = [...r.tags].sort(compareAscii);
+    const sortedMods = [...(r.mods ?? [])].sort(compareAscii);
+    const canonicalKey = `${r.width}x${r.height}|${r.score}|${sortedTagIdxs.join(",")}|${sortedAllTags.join("\u0002")}|${sortedMods.join("\u0002")}`;
+    keyCounts.set(canonicalKey, (keyCounts.get(canonicalKey) ?? 0) + 1);
     items.push({
       id: r.id,
+      canonicalKey,
       area,
       score: r.score,
       density: r.score / area,
@@ -137,14 +150,49 @@ function compileRelicTables(poolDoc: RelicPoolDoc): CompiledRelicTables {
     });
   }
 
+  let hasDuplicates = false;
+  for (const count of keyCounts.values()) {
+    if (count > 1) {
+      hasDuplicates = true;
+      break;
+    }
+  }
+
   items.sort((a, b) => {
     if (a.density !== b.density) {
       return b.density - a.density;
+    }
+    if (hasDuplicates) {
+      const keyCmp = compareAscii(a.canonicalKey, b.canonicalKey);
+      if (keyCmp !== 0) {
+        return keyCmp;
+      }
     }
     return compareAscii(a.id, b.id);
   });
 
   const n = items.length;
+  const sameAsPrev = new Uint8Array(n);
+  const groupEnd = new Int32Array(n);
+  if (hasDuplicates) {
+    let i = 0;
+    while (i < n) {
+      const key = items[i]?.canonicalKey ?? "";
+      let j = i + 1;
+      while (j < n && (items[j]?.canonicalKey ?? "") === key) {
+        sameAsPrev[j] = 1;
+        j += 1;
+      }
+      for (let k = i; k < j; k += 1) {
+        groupEnd[k] = j;
+      }
+      i = j;
+    }
+  } else {
+    for (let i = 0; i < n; i += 1) {
+      groupEnd[i] = i + 1;
+    }
+  }
   const areas = new Int32Array(n);
   const scores = new Int32Array(n);
   const ids: string[] = new Array<string>(n);
@@ -211,6 +259,8 @@ function compileRelicTables(poolDoc: RelicPoolDoc): CompiledRelicTables {
     scores,
     ids,
     suffixMax,
+    sameAsPrev,
+    groupEnd,
     tagStart,
     tagEnd,
     tagFlat,
@@ -226,6 +276,10 @@ export function solveRelicPool(
 ): RelicExactCoverResult {
   const effectiveDoc: RelicPoolDoc =
     options?.board !== undefined ? { ...poolDoc, board: options.board } : poolDoc;
+  const maxNodes =
+    options?.maxNodes !== undefined && Number.isFinite(options.maxNodes) && options.maxNodes >= 1
+      ? Math.trunc(options.maxNodes)
+      : DEFAULT_RELIC_MAX_NODES;
   const {
     legalCells,
     minArea,
@@ -235,6 +289,8 @@ export function solveRelicPool(
     scores,
     ids,
     suffixMax,
+    sameAsPrev,
+    groupEnd,
     tagStart,
     tagEnd,
     tagFlat,
@@ -252,6 +308,7 @@ export function solveRelicPool(
   let fifthScore = -1;
   let hasFive = false;
   let nodesExplored = 0;
+  let truncated = false;
 
   function maybeRecord(curScore: number, cellsUsed: number): void {
     if (curScore <= 0) {
@@ -293,7 +350,20 @@ export function solveRelicPool(
     }
   }
 
-  function dfs(idx: number, occ: number, freeCells: number, curScore: number): void {
+  function dfs(
+    idx: number,
+    occ: number,
+    freeCells: number,
+    curScore: number,
+    prevPlaceOffset: number,
+  ): void {
+    if (truncated) {
+      return;
+    }
+    if (nodesExplored >= maxNodes) {
+      truncated = true;
+      return;
+    }
     nodesExplored += 1;
     if (idx === n || freeCells < minArea) {
       maybeRecord(curScore, legalCells - freeCells);
@@ -325,10 +395,15 @@ export function solveRelicPool(
         const nextFree = freeCells - area;
         const ps = placeStart[idx] ?? 0;
         const pe = placeEnd[idx] ?? 0;
-        for (let p = ps; p < pe; p += 1) {
+        const startP =
+          sameAsPrev[idx] === 1 && prevPlaceOffset >= 0 ? ps + prevPlaceOffset + 1 : ps;
+        for (let p = startP; p < pe; p += 1) {
           const pm = placeFlat[p] ?? 0;
           if ((occ & pm) === 0) {
-            dfs(idx + 1, (occ | pm) >>> 0, nextFree, nextScore);
+            dfs(idx + 1, (occ | pm) >>> 0, nextFree, nextScore, p - ps);
+            if (truncated) {
+              break;
+            }
           }
         }
         chosenLen -= 1;
@@ -338,10 +413,12 @@ export function solveRelicPool(
         }
       }
     }
-    dfs(idx + 1, occ, freeCells, curScore);
+    if (!truncated) {
+      dfs(groupEnd[idx] ?? idx + 1, occ, freeCells, curScore, -1);
+    }
   }
 
-  dfs(0, 0, legalCells, 0);
+  dfs(0, 0, legalCells, 0, -1);
 
   const tradeQuery =
     options?.realm !== undefined
@@ -370,6 +447,9 @@ export function solveRelicPool(
     })),
     nodesExplored,
     weightDisclosure: RELIC_R10_DISCLOSURE,
+    ...(truncated
+      ? { truncated: true, truncationReason: "node_limit" as const, nodeBudget: maxNodes }
+      : {}),
     ...(tradeQuery !== undefined ? { tradeQuery } : {}),
   };
 }
@@ -391,7 +471,13 @@ export function reconstructRelicPlacements(
     }
     selected.push(item);
   }
-  selected.sort((a, b) => b.width * b.height - a.width * a.height || compareAscii(a.id, b.id));
+  selected.sort(
+    (a, b) =>
+      b.width * b.height - a.width * a.height ||
+      b.width - a.width ||
+      b.height - a.height ||
+      compareAscii(a.id, b.id),
+  );
 
   let blockedMask = 0;
   for (const cell of board.blockedCells) {
@@ -424,17 +510,27 @@ export function reconstructRelicPlacements(
   });
 
   const placed: RelicCellPlacement[] = [];
-  function backtrack(idx: number, occ: number): boolean {
+  let steps = 0;
+  function backtrack(idx: number, occ: number, prevPosIdx: number): boolean {
     if (idx === selected.length) {
       return true;
     }
+    if (steps >= DEFAULT_RELIC_MAX_NODES) {
+      return false;
+    }
+    steps += 1;
     const item = selected[idx];
     const positions = posLists[idx];
     if (item === undefined || positions === undefined) {
       return false;
     }
-    for (const pos of positions) {
-      if ((occ & pos.mask) !== 0) {
+    const prev = idx > 0 ? selected[idx - 1] : undefined;
+    const sameShapeAsPrev =
+      prev !== undefined && prev.width === item.width && prev.height === item.height;
+    const startP = sameShapeAsPrev && prevPosIdx >= 0 ? prevPosIdx + 1 : 0;
+    for (let p = startP; p < positions.length; p += 1) {
+      const pos = positions[p];
+      if (pos === undefined || (occ & pos.mask) !== 0) {
         continue;
       }
       placed.push({
@@ -445,7 +541,7 @@ export function reconstructRelicPlacements(
         height: item.height,
         cellMask: pos.mask,
       });
-      if (backtrack(idx + 1, (occ | pos.mask) >>> 0)) {
+      if (backtrack(idx + 1, (occ | pos.mask) >>> 0, p)) {
         return true;
       }
       placed.pop();
@@ -453,5 +549,5 @@ export function reconstructRelicPlacements(
     return false;
   }
 
-  return backtrack(0, 0) ? placed : null;
+  return backtrack(0, 0, -1) ? placed : null;
 }

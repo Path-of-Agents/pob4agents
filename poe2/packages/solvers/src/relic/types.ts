@@ -194,6 +194,9 @@ export interface RelicExactCoverResult {
   readonly top5: readonly RelicLayout[];
   readonly nodesExplored: number;
   readonly weightDisclosure: string;
+  readonly truncated?: boolean | undefined;
+  readonly truncationReason?: "node_limit" | undefined;
+  readonly nodeBudget?: number | undefined;
   readonly tradeQuery?: RelicTradeQueryResult | undefined;
 }
 
