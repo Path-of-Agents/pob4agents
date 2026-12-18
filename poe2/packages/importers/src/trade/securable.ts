@@ -19,7 +19,7 @@ import {
   type Trade2StatFilter,
   type Trade2StatGroup,
 } from "@pob4agents/schema";
-import { gzipDecodeBase64Url, gzipEncodeBase64UrlNoPad } from "../shared/gzip_pure.js";
+import { gzipDecodeBase64Url, gzipEncodeBase64UrlNoPad } from "./gzip_pure.js";
 
 export { TRADE2_REALM_HOSTS };
 

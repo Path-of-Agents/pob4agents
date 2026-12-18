@@ -23,6 +23,12 @@ export {
   type SlotBuildContext,
   type TradeFocusMode,
 } from "./grad_mapper.js";
+export {
+  deflateGzipPure,
+  encodeBase64UrlNoPad,
+  gzipDecodeBase64Url,
+  gzipEncodeBase64UrlNoPad,
+} from "./gzip_pure.js";
 export type { LocalizedTrade2QueryResult } from "./item_localize.js";
 export {
   type LocalizeTrade2QueryOptions,
