@@ -36,7 +36,6 @@ export {
   detectDroppedItemsAgainstLoaded,
   isPidAlive,
   MAX_UNDO_STEPS,
-  resolveSchemaErrorCode,
   sanitizeBridgeError,
   validatePoe2XmlRoot,
   validateRpcMethod,

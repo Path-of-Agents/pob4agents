@@ -10,8 +10,8 @@ import {
   isRecord,
   redactSecrets,
   redactUrlCredentials,
+  resolveSchemaErrorCode,
 } from "@pob4agents/core";
-import { resolveSchemaErrorCode } from "@pob4agents/lua-bridge";
 import type { ErrorCategory, ErrorCode } from "@pob4agents/schema";
 
 export const BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING =

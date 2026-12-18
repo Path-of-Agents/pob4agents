@@ -6,7 +6,6 @@ import { findRepoSsotFile, type SsotFixtureFile } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, POB2_ENV_KEYS } from "@pob4agents/core";
 import { findPackagedTrade2MetaDir, findRepoTrade2MetaDir } from "@pob4agents/importers";
 import { isRunningAsSea, locatePoe2Assets, resolveRealExecPath } from "@pob4agents/lua-bridge";
-import { ERROR_CODES, type ErrorCode } from "@pob4agents/schema";
 
 import {
   REQUIRED_SSOT_DATA_FILES,
@@ -42,21 +41,6 @@ export interface PackagedAssetsHealthReport {
     readonly workloadsAndBuilds: SsotGroupHealth;
   };
   readonly missing: readonly string[];
-}
-
-/**
- * Resolve a schema ErrorCode dynamically from `ERROR_CODES` without unsafe `as` casts.
- * Compiles cleanly before new error codes land in `@pob4agents/schema` and emits them
- * automatically as soon as they are present in `ERROR_CODES`.
- */
-export function resolveSchemaErrorCode(preferred: string, fallback: ErrorCode): ErrorCode {
-  for (const code of ERROR_CODES) {
-    const candidate: string = code;
-    if (candidate === preferred) {
-      return code;
-    }
-  }
-  return fallback;
 }
 
 function isDir(dirPath: string): boolean {

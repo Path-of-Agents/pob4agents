@@ -7,10 +7,10 @@ import {
   isRecord,
   normalizePoe2EquipmentSlot,
   ownValue,
+  resolveSchemaErrorCode,
 } from "@pob4agents/core";
 import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
-import { resolveSchemaErrorCode } from "../../../assets/ssot_assets.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";

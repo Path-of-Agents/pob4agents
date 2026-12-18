@@ -8,6 +8,7 @@ import {
   GAME_ID,
   isTruthyEnv,
   POB2_ENV_KEYS,
+  resolveSchemaErrorCode,
 } from "@pob4agents/core";
 import {
   type BridgeClient,
@@ -17,7 +18,7 @@ import {
 } from "@pob4agents/lua-bridge";
 import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob4agents/schema";
 import { getActiveLang, type HttpFetcher, resolveEngineRoot } from "@pob4agents/updater";
-import { resolveEffectiveAssetsDir, resolveSchemaErrorCode } from "../assets/ssot_assets.js";
+import { resolveEffectiveAssetsDir } from "../assets/ssot_assets.js";
 import { CpuWorkerPool } from "../workers/cpu_pool.js";
 import { registerAnalysisRpcHandlers } from "./handlers/analysis.js";
 import { handleBridgeRpc, registerEngineRpcHandlers } from "./handlers/engine.js";

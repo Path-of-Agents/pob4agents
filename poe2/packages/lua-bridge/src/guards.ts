@@ -10,8 +10,9 @@ import {
   MAX_SHARE_XML_BYTES,
   ownValue,
   POB2_ENV_KEYS,
+  resolveSchemaErrorCode,
 } from "@pob4agents/core";
-import { ERROR_CODES, type ErrorCategory, type ErrorCode } from "@pob4agents/schema";
+import type { ErrorCategory, ErrorCode } from "@pob4agents/schema";
 
 export const MAX_UNDO_STEPS = 30;
 
@@ -194,16 +195,6 @@ export interface DroppedItemAlert {
   readonly affectedSlots: readonly string[];
   readonly isWeaponSlot: boolean;
   readonly message: string;
-}
-
-export function resolveSchemaErrorCode(preferred: string, fallback: ErrorCode): ErrorCode {
-  for (const code of ERROR_CODES) {
-    const text: string = code;
-    if (text === preferred) {
-      return code;
-    }
-  }
-  return fallback;
 }
 
 export class BridgeContractError extends AppError {

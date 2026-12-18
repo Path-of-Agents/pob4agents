@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
-import { AppError } from "@pob4agents/core";
+import { AppError, resolveSchemaErrorCode } from "@pob4agents/core";
 import {
   AsyncMutex,
   type BridgeChildProcess,
@@ -20,7 +20,6 @@ import {
   normalizeSlotName,
   parseEngineCaps,
   resolvePinnedLuajitBinary,
-  resolveSchemaErrorCode,
   sanitizeBridgeError,
   validatePoe2XmlRoot,
   validateRpcMethod,

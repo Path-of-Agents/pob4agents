@@ -5,8 +5,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { redactSecrets, redactUrlCredentials } from "@pob4agents/core";
-import { resolveSchemaErrorCode } from "@pob4agents/lua-bridge";
+import { redactSecrets, redactUrlCredentials, resolveSchemaErrorCode } from "@pob4agents/core";
 import {
   BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING,
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
