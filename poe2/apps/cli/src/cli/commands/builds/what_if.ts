@@ -8,7 +8,7 @@ import {
   normalizePoe2EquipmentSlot,
   ownValue,
 } from "@pob4agents/core";
-import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL } from "@pob4agents/schema";
+import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { resolveSchemaErrorCode } from "../../../assets/ssot_assets.js";
 import { callDaemon } from "../../../daemon/index.js";
@@ -255,7 +255,7 @@ async function handleWhatIfTree(ctx: CliCommandContext, args: readonly string[])
   const treeNode = parseIntFlag(parsed.strings.get("--tree-node"), "--tree-node", { min: 1 });
   const allocMode = parseIntFlag(parsed.strings.get("--alloc-mode"), "--alloc-mode", {
     min: 0,
-    max: 3,
+    max: MAX_NODE_ALLOC_MODE,
   });
   const attributeNode = parseIntFlag(parsed.strings.get("--attribute-node"), "--attribute-node", {
     min: 1,
