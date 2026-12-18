@@ -268,10 +268,15 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
     }
   }
 
+  // Every target is vetted before the first write: a refusal part-way through would leave the
+  // earlier targets deployed by a command that reports failure.
+  for (const spec of targetSpecs) {
+    assertSafeSkillDeployTarget(spec.rootDir, spec.relSegments, bundle.files, options.platform);
+  }
+
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
   for (const spec of targetSpecs) {
-    assertSafeSkillDeployTarget(spec.rootDir, spec.relSegments, bundle.files, options.platform);
     const written: string[] = [];
     const targetBackups: string[] = [];
     for (const file of bundle.files) {

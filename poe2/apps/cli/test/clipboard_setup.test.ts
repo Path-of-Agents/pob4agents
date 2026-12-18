@@ -500,4 +500,34 @@ describe("#TG-TS5 pob2 setup offline skill deployment", () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("checks every target before the first write, so an unsafe later target deploys nothing", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-setup-unsafe-"));
+    const workspaceDir = path.join(tmpRoot, "ws");
+    const homeDir = path.join(tmpRoot, "home");
+    const runtimeDir = path.join(tmpRoot, "runtime");
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    // The last global target is the unsafe one: a regular file where its parent directory
+    // belongs. It needs no symlink privilege, so the case is the same on every platform.
+    fs.mkdirSync(path.join(homeDir, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(homeDir, ".agents", "skills"), "not a directory\n", "utf8");
+
+    try {
+      const res = await captureCli(["setup", "--workspace", workspaceDir, "--all", "--json"], {
+        homeDir,
+        runtimeDir,
+        env: { POB2_RUNTIME_DIR: runtimeDir },
+      });
+      assert.equal(res.code, 1, res.stdout + res.stderr);
+      const envelope = CliErrorEnvelopeSchema.parse(JSON.parse(res.stdout));
+      assert.equal(envelope.code, "POE2-INVALID-ARGS");
+      assert.match(envelope.error, /non-directory path/);
+
+      assert.deepEqual(fs.readdirSync(workspaceDir), [], "no workspace target may be written");
+      assert.deepEqual(fs.readdirSync(homeDir), [".agents"], "no global target may be written");
+      assert.deepEqual(fs.readdirSync(path.join(homeDir, ".agents")), ["skills"]);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
