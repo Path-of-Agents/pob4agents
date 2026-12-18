@@ -66,11 +66,7 @@ export {
   takeSnapshot,
   withCowSnapshot,
 } from "./snapshot/index.js";
-export {
-  type LoadBundledTreeLuaOptions,
-  type LoadedTreeLuaSource,
-  loadBundledOrEngineTreeLua,
-} from "./tree/bundled.js";
+export { type LoadBundledTreeLuaOptions, loadBundledOrEngineTreeLua } from "./tree/bundled.js";
 export {
   type AlternateClassStartBinding,
   findDisconnectedPassiveNodes,

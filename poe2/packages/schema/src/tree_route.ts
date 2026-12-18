@@ -79,7 +79,7 @@ export type TreeApplySpecEntry = z.infer<typeof TreeApplySpecEntrySchema>;
 
 export const TreeRouteIneligibleEntrySchema = z.strictObject({
   nodeId: PositiveNodeIdSchema,
-  set: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  set: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   reason: z.string().min(1),
 });
 

@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import {
   type TreeApplySpecEntry,
-  type TreeApplySpecEntrySchema,
+  TreeApplySpecEntrySchema,
   type TreeRouteSpecInput,
   type TreeRouteSpecInputSchema,
   type TreeRouteValidationResult,
@@ -200,5 +200,84 @@ describe("@pob4agents/analyzer offline tree routing, Duelist/Master at Arms 3-WS
     assert.equal(multi.activeSpecIndex, 2);
     assert.ok(multi.xml.includes('title="Stage 2"'));
     assert.ok(multi.xml.includes('activeSpec="2"'));
+
+    // Special characters `$&` and `"A & B"` in spec titles never corrupt XML and stay idempotent on re-apply
+    const specialTitle = "A & B $& $$ 'test'";
+    const withSpecial = applyTreeSpecsToBuildXml(single.xml, {
+      specs: [
+        {
+          title: specialTitle,
+          classId: 2,
+          treeVersion: "1_0",
+          shared: [50986, 62386],
+          ws1: [36252],
+          ws2: [39383],
+        },
+      ],
+    });
+    assert.equal(withSpecial.changed, true);
+    assert.ok(withSpecial.xml.includes('title="A &amp; B $&amp; $$ &apos;test&apos;"'));
+    assert.ok(withSpecial.xml.includes('classId="2"'));
+    assert.ok(withSpecial.xml.includes('classInternalId="2"'));
+    const specialIdempotent = applyTreeSpecsToBuildXml(withSpecial.xml, {
+      specs: [
+        {
+          title: specialTitle,
+          classId: 2,
+          treeVersion: "1_0",
+          shared: [50986, 62386],
+          ws1: [36252],
+          ws2: [39383],
+        },
+      ],
+    });
+    assert.equal(specialIdempotent.changed, false);
+
+    // Rejects conflicting specIndex + createSpec and out-of-range specIndex on empty <Tree>
+    assert.throws(
+      () =>
+        applyTreeSpecsToBuildXml(single.xml, {
+          specs: [{ shared: [50986] }],
+          specIndex: 1,
+          createSpec: true,
+        }),
+      /Cannot combine specIndex with createSpec/,
+    );
+    const emptyTreeXml = BASE_BUILD_XML.replace(
+      /<Tree[\s\S]*?<\/Tree>/,
+      '<Tree activeSpec="9"></Tree>',
+    );
+    assert.throws(
+      () =>
+        applyTreeSpecsToBuildXml(emptyTreeXml, {
+          specs: [{ shared: [50986] }],
+          specIndex: 1,
+        }),
+      /out of range/,
+    );
+
+    // Strict TreeApplySpecEntrySchema rejects unknown keys & non-positive node IDs
+    assert.equal(
+      TreeApplySpecEntrySchema.safeParse({ shared: [50986], extra: true }).success,
+      false,
+    );
+    assert.equal(TreeApplySpecEntrySchema.safeParse({ shared: [0] }).success, false);
+  });
+
+  it("blocks real tree_1_0.lua.gz Oracle-locked node #479 in sharedTargets without Oracle ascendancy", () => {
+    const tree = loadOfflineRoutingTree({ assetsDir: ASSETS_DIR, preferBundled: true });
+    const resolved = resolveOfflineClassAndCap(tree, {
+      classInput: "Duelist",
+      sharedIds: [479],
+    });
+    const res = solveTreeRoute({
+      graph: tree.graph,
+      rootIds: resolved.rootIds,
+      sharedTargets: [479],
+      wsCap: 24,
+    });
+    assert.equal(res.ok, false);
+    assert.ok(res.unreachable.shared.includes(479));
+    assert.equal(res.shared.includes(479), false);
   });
 });

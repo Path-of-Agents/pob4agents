@@ -8,12 +8,6 @@ export { type DataQueryKind, queryGameData } from "./data_query.js";
 export { querySupportsForward, querySupportsReverse } from "./data_query_supports.js";
 export { type ResolvedPassiveTreeNode, resolvePassiveNodesByIds } from "./data_query_tree.js";
 export {
-  type PassiveTreeByIdEntryType,
-  queryTreeDataByIds,
-  type TreeDataByIdOptions,
-  type TreeDataByIdResult,
-} from "./data_query_tree_by_id.js";
-export {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
   type GemObtainabilityInput,

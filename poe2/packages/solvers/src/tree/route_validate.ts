@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  collectLockedNodeIds,
   evaluateWeaponSetEligibility,
+  isNodeUnlocked,
   type NodeUnlockContext,
   normalizeAscendancyIdentity,
 } from "@pob4agents/core";
@@ -58,7 +58,7 @@ function findAscendancyStartIds(graph: TreeGraph, ascKey: string): number[] {
   return out.sort((a, b) => a - b);
 }
 
-function bfsWithinSet(
+export function bfsWithinSet(
   graph: TreeGraph,
   seeds: ReadonlySet<number>,
   allowed: ReadonlySet<number>,
@@ -163,6 +163,63 @@ export function resolveRouteRoots(
   };
 }
 
+export function buildRouteUnlockContext(
+  unlockContext: NodeUnlockContext | undefined,
+  ascKey: string,
+  allocatedNodeIds: ReadonlySet<number>,
+): NodeUnlockContext {
+  return {
+    ...(unlockContext !== undefined
+      ? {
+          ...(unlockContext.ascendancyName !== undefined
+            ? { ascendancyName: unlockContext.ascendancyName }
+            : {}),
+          ...(unlockContext.ascendancyInternalId !== undefined
+            ? { ascendancyInternalId: unlockContext.ascendancyInternalId }
+            : {}),
+          ...(unlockContext.variantOverrides !== undefined
+            ? { variantOverrides: unlockContext.variantOverrides }
+            : {}),
+        }
+      : {}),
+    ...(ascKey.length > 0 && unlockContext?.ascendancyName === undefined
+      ? { ascendancyName: ascKey }
+      : {}),
+    allocatedNodeIds,
+  };
+}
+
+function isUnlockedExcludingSelf(
+  nd: TreeNode,
+  allocated: ReadonlySet<number>,
+  unlockContext: NodeUnlockContext | undefined,
+  ascKey: string,
+): boolean {
+  if (nd.unlockConstraint === undefined) {
+    return true;
+  }
+  const allocWithoutSelf = new Set<number>(allocated);
+  allocWithoutSelf.delete(nd.id);
+  return isNodeUnlocked(
+    nd.unlockConstraint,
+    buildRouteUnlockContext(unlockContext, ascKey, allocWithoutSelf),
+  );
+}
+
+function selectConnectivitySeeds(
+  graph: TreeGraph,
+  roots: readonly number[],
+  inSet: ReadonlySet<number>,
+  isStartNode: (nd: TreeNode) => boolean,
+): Set<number> {
+  const startRoots = roots.filter((r) => {
+    const nd = graph.nodes.get(r);
+    return nd !== undefined && isStartNode(nd);
+  });
+  const effective = startRoots.length > 0 ? startRoots : roots;
+  return new Set<number>(effective.filter((r) => inSet.has(r)));
+}
+
 /**
  * Offline PoB2-parity validator for proposed `Shared + WS1/WS2/WS3` passive allocations.
  * Mirrors `PassiveSpec:FindStartFromNode` + `CanPathThroughAllocMode` + WS-eligibility rules.
@@ -212,20 +269,20 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
     }
   }
 
-  const allAllocated = new Set<number>([...shared, ...wsList[1], ...wsList[2], ...wsList[3]]);
-  const effectiveUnlock: NodeUnlockContext | undefined =
-    input.unlockContext !== undefined
-      ? { ...input.unlockContext, allocatedNodeIds: allAllocated }
-      : resolved.ascKey.length > 0
-        ? { ascendancyName: resolved.ascKey, allocatedNodeIds: allAllocated }
-        : undefined;
-  const lockedSet =
-    effectiveUnlock !== undefined
-      ? collectLockedNodeIds(input.graph.nodes.values(), effectiveUnlock)
-      : new Set<number>();
-
   const ineligible: TreeRouteIneligibleEntry[] = [];
+  for (const id of shared) {
+    const nd = input.graph.nodes.get(id);
+    if (nd === undefined) continue;
+    if (forbidSet.has(id)) {
+      ineligible.push({ nodeId: id, set: 0, reason: "forbidden" });
+      continue;
+    }
+    if (!isUnlockedExcludingSelf(nd, sharedSet, input.unlockContext, resolved.ascKey)) {
+      ineligible.push({ nodeId: id, set: 0, reason: "locked" });
+    }
+  }
   for (const wsNum of [1, 2, 3] as const) {
+    const branchAlloc = new Set<number>([...shared, ...wsList[wsNum]]);
     for (const id of wsList[wsNum]) {
       const nd = input.graph.nodes.get(id);
       if (nd === undefined) continue;
@@ -233,7 +290,7 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
         ineligible.push({ nodeId: id, set: wsNum, reason: "forbidden" });
         continue;
       }
-      if (lockedSet.has(id)) {
+      if (!isUnlockedExcludingSelf(nd, branchAlloc, input.unlockContext, resolved.ascKey)) {
         ineligible.push({ nodeId: id, set: wsNum, reason: "locked" });
         continue;
       }
@@ -252,14 +309,24 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
     if (nd.isAscendancy) sharedAsc.add(id);
     else sharedMain.add(id);
   }
-  const mainSeeds = new Set<number>(resolved.mainRoots.filter((r) => sharedMain.has(r)));
+  const mainSeeds = selectConnectivitySeeds(
+    input.graph,
+    resolved.mainRoots,
+    sharedMain,
+    (nd) => nd.isClassStart,
+  );
   const connectedSharedMain = bfsWithinSet(
     input.graph,
     mainSeeds,
     sharedMain,
     (nd) => !nd.isAscendancy && !nd.isMastery,
   );
-  const ascSeeds = new Set<number>(resolved.ascRoots.filter((r) => sharedAsc.has(r)));
+  const ascSeeds = selectConnectivitySeeds(
+    input.graph,
+    resolved.ascRoots,
+    sharedAsc,
+    (nd) => nd.isAscendancyStart,
+  );
   const connectedSharedAsc = bfsWithinSet(
     input.graph,
     ascSeeds,

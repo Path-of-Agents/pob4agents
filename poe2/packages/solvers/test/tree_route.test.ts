@@ -238,4 +238,130 @@ describe("@pob4agents/solvers multi-WS tree routing and steiner constraints", ()
     assert.deepEqual(wsOnly.unreachableTargets, [90, 91]);
     assert.deepEqual(wsOnly.addedNodeIds, [3, 4]);
   });
+
+  it("enforces unlockConstraint on sharedTargets via fixed-point propagation and never self-exempts in validateTreeRoute", () => {
+    const graph = buildTreeGraph([
+      makeNode(1, [2], { kind: "start", isClassStart: true }),
+      makeNode(2, [1, 95], { kind: "small" }),
+      makeNode(95, [2], {
+        kind: "notable",
+        unlockConstraint: { ascendancy: "Oracle", nodes: [701] },
+      }),
+      makeNode(700, [701], {
+        kind: "ascendancyStart",
+        isAscendancy: true,
+        isAscendancyStart: true,
+        ascendancyName: "Oracle",
+      }),
+      makeNode(701, [700], {
+        kind: "ascendancy",
+        isAscendancy: true,
+        ascendancyName: "Oracle",
+      }),
+    ]);
+
+    // Without Oracle ascendancy or prerequisite #701, #95 stays locked & unreachable even in sharedTargets.
+    const blocked = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      sharedTargets: [95],
+      wsCap: 24,
+    });
+    assert.equal(blocked.ok, false);
+    assert.deepEqual(blocked.unreachable.shared, [95]);
+    assert.equal(blocked.shared.includes(95), false);
+
+    // validateTreeRoute rejects #95 in shared when Oracle/#701 missing (never self-exempts!).
+    const badVal = validateTreeRoute({
+      graph,
+      rootIds: [1],
+      shared: [1, 2, 95],
+      wsCap: 24,
+    });
+    assert.equal(badVal.valid, false);
+    assert.ok(
+      badVal.ineligible.some((e) => e.nodeId === 95 && e.set === 0 && e.reason === "locked"),
+    );
+
+    // With Oracle ascendancy + prerequisite #701 in sharedTargets, fixed-point unlocks #95 cleanly!
+    const unlocked = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      ascendancyName: "Oracle",
+      sharedTargets: [701, 95],
+      wsCap: 24,
+    });
+    assert.equal(unlocked.ok, true, JSON.stringify(unlocked));
+    assert.ok(unlocked.shared.includes(701) && unlocked.shared.includes(95));
+  });
+
+  it("rejects disconnected non-start --from nodes alongside classStart, supports Abyssal Lich alias, inferred MaA weaponSetCount, and isFreeAllocate exclusion", () => {
+    const graph = buildTreeGraph([
+      makeNode(1, [2], { kind: "start", isClassStart: true }),
+      makeNode(2, [1], { kind: "small" }),
+      makeNode(88, [89], { kind: "small" }),
+      makeNode(89, [88], { kind: "notable" }),
+      makeNode(500, [501, 502], {
+        kind: "ascendancyStart",
+        isAscendancy: true,
+        isAscendancyStart: true,
+        ascendancyName: "Master at Arms",
+      }),
+      makeNode(501, [500], {
+        kind: "ascendancy",
+        isAscendancy: true,
+        ascendancyName: "Master at Arms",
+        isFreeAllocate: true,
+      }),
+      makeNode(502, [500], {
+        kind: "ascendancy",
+        isAscendancy: true,
+        ascendancyName: "Master at Arms",
+      }),
+      makeNode(600, [601], {
+        kind: "ascendancyStart",
+        isAscendancy: true,
+        isAscendancyStart: true,
+        ascendancyName: "Lich",
+      }),
+      makeNode(601, [600], {
+        kind: "ascendancy",
+        isAscendancy: true,
+        ascendancyName: "Abyssal Lich",
+      }),
+    ]);
+
+    // Isolated non-start #88 passed alongside classStart #1 must fail validation and NOT seed #89.
+    const iso = solveTreeRoute({
+      graph,
+      rootIds: [1, 88],
+      sharedTargets: [89],
+      wsCap: 24,
+    });
+    assert.equal(iso.ok, false);
+    assert.ok(iso.unreachable.shared.includes(89));
+    assert.ok(iso.validation.disconnectedShared.includes(88));
+
+    // Inferred Master at Arms from sharedTargets reports weaponSetCount=3 and excludes isFreeAllocate #501 from ascendancyPoints.
+    const maa = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      sharedTargets: [2, 501, 502],
+      wsCap: 24,
+    });
+    assert.equal(maa.ok, true);
+    assert.equal(maa.points.weaponSetCount, 3);
+    assert.equal(maa.points.ascendancyPoints, 1);
+
+    // Abyssal Lich shares Lich ascendancy start (#600).
+    const lich = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      ascendancyName: "Abyssal Lich",
+      sharedTargets: [2, 601],
+      wsCap: 24,
+    });
+    assert.equal(lich.ok, true);
+    assert.ok(lich.shared.includes(600) && lich.shared.includes(601));
+  });
 });

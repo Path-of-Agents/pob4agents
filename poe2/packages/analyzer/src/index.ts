@@ -267,8 +267,6 @@ export type { RankSupportsMetric } from "./supports/rank_supports_types.js";
 export {
   loadOfflineRoutingTree,
   type OfflineRoutingTree,
-  type ResolveClassAndCapInput,
-  type ResolvedClassAndCap,
   resolveOfflineClassAndCap,
 } from "./tree/offline_graph.js";
 export { buildTreePlan, rankTreeWheelsLive } from "./tree/plan.js";
@@ -278,12 +276,7 @@ export {
   normalizeTreeOptimizeMetric,
   resolveNodePowerStatsForMetric,
 } from "./tree/plan_helpers.js";
-export {
-  type ApplyTreeSpecsXmlOptions,
-  type ApplyTreeSpecsXmlResult,
-  applyTreeSpecsToBuildXml,
-  renderSpecXmlSnippet,
-} from "./xml_tree_spec.js";
+export { applyTreeSpecsToBuildXml, renderSpecXmlSnippet } from "./xml_tree_spec.js";
 export {
   buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,

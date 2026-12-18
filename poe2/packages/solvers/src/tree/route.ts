@@ -2,8 +2,9 @@
 import { evaluateWeaponSetEligibility, type NodeUnlockContext } from "@pob4agents/core";
 import type { TreeRouteConflictEntry, TreeRouteIneligibleEntry } from "@pob4agents/schema";
 import {
+  bfsWithinSet,
+  buildRouteUnlockContext,
   isNodeAnointOnly,
-  normalizeAscKey,
   resolveAscendancyKeyForNode,
   resolveRouteRoots,
   sortedUniquePositiveInts,
@@ -293,11 +294,81 @@ function screenRouteTargets(params: {
   };
 }
 
+function solveSharedWithUnlockFixedPoint(params: {
+  readonly graph: TreeGraph;
+  readonly mainSeeds: readonly number[];
+  readonly ascSeeds: readonly number[];
+  readonly ascActive: boolean;
+  readonly sharedMainTargets: readonly number[];
+  readonly sharedAscTargets: readonly number[];
+  readonly mainForbid: ReadonlySet<number>;
+  readonly ascForbid: ReadonlySet<number>;
+  readonly ascKey: string;
+  readonly unlockContext: NodeUnlockContext | undefined;
+}): {
+  readonly mainAdded: readonly number[];
+  readonly ascAdded: readonly number[];
+  readonly sharedUnreachable: readonly number[];
+} {
+  let knownAllocated = new Set<number>([...params.mainSeeds, ...params.ascSeeds]);
+  let mainAdded: readonly number[] = [];
+  let ascAdded: readonly number[] = [];
+  let sharedUnreachable: readonly number[] = [];
+
+  for (let pass = 0; pass < 8; pass += 1) {
+    const unlockCtx = buildRouteUnlockContext(params.unlockContext, params.ascKey, knownAllocated);
+    const mainRes = steinerShortestPath(
+      params.graph,
+      params.mainSeeds,
+      params.sharedMainTargets,
+      undefined,
+      unlockCtx,
+      { forbidNodeIds: params.mainForbid },
+    );
+    mainAdded = mainRes.addedNodeIds;
+
+    let ascUnreach: readonly number[] = [];
+    if (params.ascActive && params.ascSeeds.length > 0) {
+      const ascRes = steinerShortestPath(
+        params.graph,
+        params.ascSeeds,
+        params.sharedAscTargets,
+        undefined,
+        unlockCtx,
+        { forbidNodeIds: params.ascForbid },
+      );
+      ascAdded = ascRes.addedNodeIds;
+      ascUnreach = ascRes.unreachableTargets;
+    } else {
+      ascAdded = [];
+      ascUnreach = params.sharedAscTargets;
+    }
+
+    sharedUnreachable = sortedUniquePositiveInts([...mainRes.unreachableTargets, ...ascUnreach]);
+    const nextAllocated = new Set<number>([
+      ...params.mainSeeds,
+      ...mainAdded,
+      ...params.ascSeeds,
+      ...ascAdded,
+    ]);
+    const unchanged =
+      nextAllocated.size === knownAllocated.size &&
+      [...nextAllocated].every((id) => knownAllocated.has(id));
+    knownAllocated = nextAllocated;
+    if (unchanged || sharedUnreachable.length === 0) {
+      break;
+    }
+  }
+  return { mainAdded, ascAdded, sharedUnreachable };
+}
+
 function runIterativeRouteSolve(params: {
   readonly graph: TreeGraph;
   readonly rootIds: readonly number[];
   readonly mainRoots: readonly number[];
+  readonly mainSeeds: readonly number[];
   readonly ascRoots: readonly number[];
+  readonly ascSeeds: readonly number[];
   readonly ascKey: string;
   readonly sharedMainTargetsBase: readonly number[];
   readonly sharedAscTargets: readonly number[];
@@ -327,11 +398,14 @@ function runIterativeRouteSolve(params: {
     }
   }
 
+  const ascActive =
+    params.sharedAscTargets.length > 0 ||
+    params.rootIds.some((r) => params.graph.nodes.get(r)?.isAscendancy === true);
   const promotedBridges = new Set<number>();
   let sharedMainTargets = [...params.sharedMainTargetsBase];
   let sharedMain: number[] = [];
   let sharedAsc: number[] = [];
-  let sharedUnreachable: number[] = [];
+  let sharedUnreachable: readonly number[] = [];
   let wsSolved = solveWsBranches({
     graph: params.graph,
     sharedMain: [],
@@ -343,65 +417,43 @@ function runIterativeRouteSolve(params: {
 
   const maxIters = params.autoPromoteBridges ? 2 : 1;
   for (let iter = 0; iter < maxIters; iter += 1) {
-    const baseAlloc = new Set<number>([
-      ...params.mainRoots,
-      ...params.ascRoots,
-      ...sharedMainTargets,
-      ...params.sharedAscTargets,
-    ]);
-    const sharedUnlockCtx: NodeUnlockContext | undefined =
-      params.unlockContext !== undefined
-        ? { ...params.unlockContext, allocatedNodeIds: baseAlloc }
-        : params.ascKey.length > 0
-          ? { ascendancyName: params.ascKey, allocatedNodeIds: baseAlloc }
-          : undefined;
-
-    const mainRes = steinerShortestPath(
-      params.graph,
-      params.mainRoots,
+    const fp = solveSharedWithUnlockFixedPoint({
+      graph: params.graph,
+      mainSeeds: params.mainSeeds,
+      ascSeeds: params.ascSeeds,
+      ascActive,
       sharedMainTargets,
-      undefined,
-      sharedUnlockCtx,
-      { forbidNodeIds: mainForbid },
+      sharedAscTargets: params.sharedAscTargets,
+      mainForbid,
+      ascForbid,
+      ascKey: params.ascKey,
+      unlockContext: params.unlockContext,
+    });
+    const connectedSharedMain = sortedUniquePositiveInts([...params.mainSeeds, ...fp.mainAdded]);
+    sharedMain = sortedUniquePositiveInts([...params.mainRoots, ...fp.mainAdded]);
+    sharedAsc =
+      ascActive && params.ascRoots.length > 0
+        ? sortedUniquePositiveInts([...params.ascRoots, ...fp.ascAdded])
+        : [];
+    sharedUnreachable = fp.sharedUnreachable;
+
+    const connectedSharedSet = new Set<number>([
+      ...connectedSharedMain,
+      ...(ascActive ? [...params.ascSeeds, ...fp.ascAdded] : []),
+    ]);
+    const postSharedUnlockCtx = buildRouteUnlockContext(
+      params.unlockContext,
+      params.ascKey,
+      connectedSharedSet,
     );
-    sharedMain = sortedUniquePositiveInts([...params.mainRoots, ...mainRes.addedNodeIds]);
-
-    const ascActive =
-      params.sharedAscTargets.length > 0 ||
-      params.rootIds.some((r) => params.graph.nodes.get(r)?.isAscendancy === true);
-    let ascUnreach: readonly number[] = [];
-    if (ascActive && params.ascRoots.length > 0) {
-      const ascRes = steinerShortestPath(
-        params.graph,
-        params.ascRoots,
-        params.sharedAscTargets,
-        undefined,
-        sharedUnlockCtx,
-        { forbidNodeIds: ascForbid },
-      );
-      sharedAsc = sortedUniquePositiveInts([...params.ascRoots, ...ascRes.addedNodeIds]);
-      ascUnreach = ascRes.unreachableTargets;
-    } else {
-      sharedAsc = [];
-      ascUnreach = params.sharedAscTargets;
-    }
-    sharedUnreachable = sortedUniquePositiveInts([...mainRes.unreachableTargets, ...ascUnreach]);
-
-    const sharedSet = new Set<number>([...sharedMain, ...sharedAsc]);
-    const postSharedUnlockCtx: NodeUnlockContext | undefined =
-      params.unlockContext !== undefined
-        ? { ...params.unlockContext, allocatedNodeIds: sharedSet }
-        : params.ascKey.length > 0
-          ? { ascendancyName: params.ascKey, allocatedNodeIds: sharedSet }
-          : undefined;
 
     wsSolved = solveWsBranches({
       graph: params.graph,
-      sharedMain,
+      sharedMain: connectedSharedMain,
       targets: {
-        1: params.cleanWsTargets[1].filter((id) => !sharedSet.has(id)),
-        2: params.cleanWsTargets[2].filter((id) => !sharedSet.has(id)),
-        3: params.cleanWsTargets[3].filter((id) => !sharedSet.has(id)),
+        1: params.cleanWsTargets[1].filter((id) => !connectedSharedSet.has(id)),
+        2: params.cleanWsTargets[2].filter((id) => !connectedSharedSet.has(id)),
+        3: params.cleanWsTargets[3].filter((id) => !connectedSharedSet.has(id)),
       },
       forbidBase: params.forbidSet,
       unlockContext: postSharedUnlockCtx,
@@ -445,12 +497,6 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
     2: sortedUniquePositiveInts(input.ws2Targets ?? []),
     3: sortedUniquePositiveInts(input.ws3Targets ?? []),
   };
-  const weaponSetCount: 2 | 3 =
-    rawWsTargets[3].length > 0 ||
-    wsCap === 30 ||
-    normalizeAscKey(input.ascendancyName) === "master at arms"
-      ? 3
-      : 2;
 
   const resolved = resolveRouteRoots(
     input.graph,
@@ -459,6 +505,41 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
     input.ascendancyRootIds,
     sharedReq,
   );
+  const weaponSetCount: 2 | 3 =
+    rawWsTargets[3].length > 0 || wsCap === 30 || resolved.ascKey === "master at arms" ? 3 : 2;
+
+  const mainStartRoots = resolved.mainRoots.filter(
+    (id) => input.graph.nodes.get(id)?.isClassStart === true,
+  );
+  const mainSeeds =
+    mainStartRoots.length > 0
+      ? [
+          ...bfsWithinSet(
+            input.graph,
+            new Set<number>(mainStartRoots),
+            new Set<number>(resolved.mainRoots),
+            (nd) => !nd.isAscendancy && !nd.isMastery,
+          ),
+        ].sort((a, b) => a - b)
+      : resolved.mainRoots;
+
+  const ascStartRoots = resolved.ascRoots.filter(
+    (id) => input.graph.nodes.get(id)?.isAscendancyStart === true,
+  );
+  const ascSeeds =
+    ascStartRoots.length > 0
+      ? [
+          ...bfsWithinSet(
+            input.graph,
+            new Set<number>(ascStartRoots),
+            new Set<number>(resolved.ascRoots),
+            (nd) =>
+              nd.isAscendancy &&
+              (resolved.ascKey.length === 0 || resolveAscendancyKeyForNode(nd) === resolved.ascKey),
+          ),
+        ].sort((a, b) => a - b)
+      : resolved.ascRoots;
+
   const {
     unknown,
     conflicts,
@@ -480,7 +561,9 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
       graph: input.graph,
       rootIds: input.rootIds,
       mainRoots: resolved.mainRoots,
+      mainSeeds,
       ascRoots: resolved.ascRoots,
+      ascSeeds,
       ascKey: resolved.ascKey,
       sharedMainTargetsBase,
       sharedAscTargets,
@@ -500,9 +583,9 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
 
   const validation = validateTreeRoute({
     graph: input.graph,
-    rootIds: resolved.mainRoots,
+    rootIds: mainStartRoots.length > 0 ? mainStartRoots : resolved.mainRoots,
     ascendancyName: input.ascendancyName ?? (resolved.ascKey || undefined),
-    ascendancyRootIds: resolved.ascRoots,
+    ascendancyRootIds: ascStartRoots.length > 0 ? ascStartRoots : resolved.ascRoots,
     shared,
     ws1,
     ws2,

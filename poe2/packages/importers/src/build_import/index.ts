@@ -50,4 +50,4 @@ export { sanitizeWeGameResponses } from "./wegame/sanitize.js";
 
 export { HAS_CJK_RE, WeGameTranslator } from "./wegame/translate.js";
 export { extractXmlImportSummaryAndStats } from "./xml_summary.js";
-export { decodeXmlEntities } from "./xml_text.js";
+export { decodeXmlEntities, escapeXmlText } from "./xml_text.js";

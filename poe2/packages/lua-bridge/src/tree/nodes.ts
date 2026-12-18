@@ -40,6 +40,7 @@ const RE_IS_MULTIPLE_CHOICE_OPTION = luaField("isMultipleChoiceOption", TRUE);
 const RE_IS_MULTIPLE_CHOICE_VARIANT = luaField("isMultipleChoiceVariant", TRUE);
 const RE_IS_BLIGHTED = luaField("isBlighted", TRUE);
 const RE_IS_ATTRIBUTE = luaField("isAttribute", TRUE);
+const RE_IS_FREE_ALLOCATE = luaField("isFreeAllocate", TRUE);
 const RE_BLIGHTED_OVERLAY = /BlightedNotableFrameAllocated/;
 // tree.lua stores each edge as `[i]={ id=N, orbit=K }`; only `id` is a node id.
 const RE_CONNECTION_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/g;
@@ -69,6 +70,7 @@ export interface TreeLuaNode {
   /** True for anoint-only / disconnected blighted notables or sinister sockets (both `isBlighted=true` and `BlightedNotableFrameAllocated` overlay). */
   readonly isBlighted: boolean;
   readonly isAttribute: boolean;
+  readonly isFreeAllocate: boolean;
   /** A non-blank `classesStart` table. */
   readonly hasClassesStart: boolean;
   /** Trimmed class names quoted in `classesStart`. */
@@ -201,6 +203,7 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     isMultipleChoiceVariant: RE_IS_MULTIPLE_CHOICE_VARIANT.test(block),
     isBlighted,
     isAttribute: RE_IS_ATTRIBUTE.test(block),
+    isFreeAllocate: RE_IS_FREE_ALLOCATE.test(block),
     hasClassesStart: classesStartBody !== null && classesStartBody.trim().length > 0,
     classesStart: readQuoted(classesStartBody),
     classStartIndex: readNumber(RE_CLASS_START_INDEX, block),

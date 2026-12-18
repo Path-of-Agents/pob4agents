@@ -10,6 +10,7 @@ import {
   parseTreeLuaNodeBlock,
   type TreeLuaNode,
 } from "@pob4agents/lua-bridge";
+import { normalizeLuaStatLines } from "./data_query_tree.js";
 import { getRuntimePassiveZhLookup, type RuntimePassiveZhLookup } from "./data_query_tree_zh.js";
 import type { GameDataStore } from "./store.js";
 
@@ -35,30 +36,6 @@ export interface TreeDataByIdResult {
   readonly items: Record<string, unknown>[];
   readonly missingNodeIds: readonly number[];
   readonly warnings: readonly string[];
-}
-
-function normalizeStatLines(rawStats: readonly string[]): readonly string[] {
-  const out: string[] = [];
-  for (const raw of rawStats) {
-    const pieces = raw
-      .replaceAll("\\r\\n", "\\n")
-      .replaceAll("\r\n", "\n")
-      .split(/\\n|\n/);
-    let cur = "";
-    for (const pieceRaw of pieces) {
-      const piece = pieceRaw.replace(/\s+/g, " ").trim();
-      if (piece.length === 0) continue;
-      const code = piece.charCodeAt(0);
-      if (cur.length > 0 && code >= 97 && code <= 122) {
-        cur = `${cur} ${piece}`;
-      } else {
-        if (cur.length > 0) out.push(cur);
-        cur = piece;
-      }
-    }
-    if (cur.length > 0) out.push(cur);
-  }
-  return out;
 }
 
 function classifyNodeEntryType(
@@ -181,10 +158,63 @@ function extractSingleNodeBlockFast(nodesRegion: string, id: number): string | n
   return null;
 }
 
-/** Fast reverse-edge check: does any other node's `connections` reference `id`? */
+function isInsideLuaStringOrCommentOnLine(text: string, pos: number): boolean {
+  let lineStart = text.lastIndexOf("\n", pos - 1);
+  lineStart = lineStart < 0 ? 0 : lineStart + 1;
+  let inStr = false;
+  for (let i = lineStart; i < pos; i += 1) {
+    const ch = text.charCodeAt(i);
+    if (inStr) {
+      if (ch === 92) {
+        i += 1;
+        continue;
+      }
+      if (ch === 34) inStr = false;
+    } else if (ch === 34) {
+      inStr = true;
+    } else if (ch === 45 && i + 1 < pos && text.charCodeAt(i + 1) === 45) {
+      return true;
+    }
+  }
+  return inStr;
+}
+
+/** Fast reverse-edge check: does any other node's `connections` reference `id` outside strings/comments? */
 function hasIncomingConnectionFast(nodesRegion: string, id: number): boolean {
-  const needles = [`id=${id},`, `id=${id}}`, `id = ${id},`, `id = ${id}\n`, `id = ${id}\r`];
-  return needles.some((needle) => nodesRegion.includes(needle));
+  const idStr = String(id);
+  let from = 0;
+  while (from < nodesRegion.length) {
+    const idx = nodesRegion.indexOf(idStr, from);
+    if (idx < 0) return false;
+    from = idx + idStr.length;
+    const after =
+      idx + idStr.length < nodesRegion.length ? nodesRegion.charCodeAt(idx + idStr.length) : 0;
+    if (after >= 48 && after <= 57) continue;
+    let p = idx - 1;
+    while (p >= 0 && (nodesRegion.charCodeAt(p) === 32 || nodesRegion.charCodeAt(p) === 9)) p -= 1;
+    if (p < 0 || nodesRegion.charCodeAt(p) !== 61) continue;
+    p -= 1;
+    while (p >= 0 && (nodesRegion.charCodeAt(p) === 32 || nodesRegion.charCodeAt(p) === 9)) p -= 1;
+    let isIdKey = false;
+    if (p >= 1 && nodesRegion.charCodeAt(p) === 100 && nodesRegion.charCodeAt(p - 1) === 105) {
+      const before = p - 2 >= 0 ? nodesRegion.charCodeAt(p - 2) : 0;
+      const isIdent =
+        (before >= 48 && before <= 57) ||
+        (before >= 65 && before <= 90) ||
+        (before >= 97 && before <= 122) ||
+        before === 95;
+      isIdKey = !isIdent;
+    } else if (p >= 5 && nodesRegion.charCodeAt(p) === 93) {
+      const bracketStart = nodesRegion.lastIndexOf("[", p);
+      if (bracketStart >= 0 && p - bracketStart <= 10) {
+        isIdKey = nodesRegion.slice(bracketStart + 1, p).trim() === '"id"';
+      }
+    }
+    if (isIdKey && !isInsideLuaStringOrCommentOnLine(nodesRegion, idx)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function extractTopLevelTableFast(luaText: string, key: string): string | null {
@@ -299,7 +329,7 @@ function serializeTreeNodeById(params: {
     isAnointOnly,
   });
   const zhCn = resolveZhName(node, params.zhLookup, params.instillZhById);
-  const stats = normalizeStatLines(node.stats);
+  const stats = normalizeLuaStatLines(node.stats);
 
   const record: Record<string, unknown> = {
     nodeId: node.id,
@@ -417,7 +447,7 @@ export function queryTreeDataByIds(
   const neighborNodes = new Map<number, TreeLuaNode>();
   const neighborAdj = new Map<number, Set<number>>();
 
-  const recordEdge = (a: number, b: number): void => {
+  const recordDirected = (a: number, b: number): void => {
     if (a === b) return;
     let set = neighborAdj.get(a);
     if (set === undefined) {
@@ -425,6 +455,11 @@ export function queryTreeDataByIds(
       neighborAdj.set(a, set);
     }
     set.add(b);
+  };
+  const recordUndirectedForTargets = (a: number, b: number): void => {
+    if (a === b || a <= 0 || b <= 0) return;
+    if (targetSet.has(a)) recordDirected(a, b);
+    if (targetSet.has(b)) recordDirected(b, a);
   };
 
   if (!includeNeighbors) {
@@ -435,7 +470,7 @@ export function queryTreeDataByIds(
         const parsed = parseTreeLuaNodeBlock(id, block);
         targetNodes.set(id, parsed);
         for (const nb of parsed.connections) {
-          if (nb > 0 && nb !== id) recordEdge(id, nb);
+          recordUndirectedForTargets(id, nb);
         }
       }
     }
@@ -448,7 +483,7 @@ export function queryTreeDataByIds(
         targetNodes.set(id, parsed);
         for (const nb of parsed.connections) {
           if (nb > 0 && nb !== id) {
-            recordEdge(id, nb);
+            recordUndirectedForTargets(id, nb);
             if (!targetSet.has(nb)) forwardNeededIds.add(nb);
           }
         }
@@ -459,7 +494,7 @@ export function queryTreeDataByIds(
       let touchesTarget = false;
       for (const nb of conns) {
         if (targetSet.has(nb)) {
-          recordEdge(nb, id);
+          recordUndirectedForTargets(id, nb);
           touchesTarget = true;
         }
       }

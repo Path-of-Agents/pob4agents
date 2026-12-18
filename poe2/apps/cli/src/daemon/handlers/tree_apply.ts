@@ -3,28 +3,28 @@ import {
   appendRedTextGateWarningIfNeeded,
   applyTreeSpecsToBuildXml,
   computeTreeDisconnectedFixup,
-  discoverRuntimeTreeTopology,
   ensureCodeAndXml,
   ensureSlotRedTextGate,
   exportBuildFromWorker,
   loadOfflineRoutingTree,
   markSlotRedTextProbeDegraded,
+  type OfflineRoutingTree,
   parseBuildInfoFromXml,
   recordSlotRedTextAck,
   refreshSlotRedTextGate,
-  topologyToTreeGraph,
 } from "@pob4agents/analyzer";
 import {
   AppError,
   EXIT_CODES,
   GAME_ID,
+  normalizeAscendancyIdentity,
   readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { buildTreeDisconnectedWsContext } from "@pob4agents/importers";
+import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/importers";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import {
   type RedTextGateSummary,
@@ -91,40 +91,72 @@ function parseSpecsFromRpcParams(params: Readonly<Record<string, unknown>>): Tre
   ];
 }
 
-async function validateSpecsBeforeApply(params: {
+function resolveSpecAscendancyForValidation(
+  tree: OfflineRoutingTree,
+  sp: TreeApplySpecEntry,
+  baseInfo: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (sp.ascendancyInternalId !== undefined && sp.ascendancyInternalId.trim().length > 0) {
+    const key = normalizeAscendancyIdentity(sp.ascendancyInternalId);
+    const byInternal = tree.classSpecs.find(
+      (cs) =>
+        cs.ascendId > 0 &&
+        (normalizeAscendancyIdentity(cs.ascendancyName) === key ||
+          normalizeAscendancyIdentity(cs.ascendancyInternalId) === key),
+    );
+    if (byInternal !== undefined) return byInternal.ascendancyName;
+  }
+
+  const baseClassName = typeof baseInfo.className === "string" ? baseInfo.className.trim() : "";
+  const baseClassEntry =
+    baseClassName.length > 0
+      ? tree.classSpecs.find(
+          (cs) => cs.ascendId === 0 && cs.className.toLowerCase() === baseClassName.toLowerCase(),
+        )
+      : undefined;
+  const effectiveClassId = sp.classId ?? baseClassEntry?.classId;
+
+  if (sp.ascendClassId !== undefined) {
+    if (sp.ascendClassId === 0) return undefined;
+    const byId = tree.classSpecs.find(
+      (cs) =>
+        cs.ascendId === sp.ascendClassId &&
+        (effectiveClassId === undefined || cs.classId === effectiveClassId),
+    );
+    if (byId !== undefined) return byId.ascendancyName;
+  }
+
+  if (
+    sp.classId !== undefined &&
+    baseClassEntry !== undefined &&
+    sp.classId !== baseClassEntry.classId
+  ) {
+    return undefined;
+  }
+
+  const baseAsc =
+    typeof baseInfo.ascendClassName === "string" ? baseInfo.ascendClassName.trim() : "";
+  return baseAsc.length > 0 && baseAsc.toLowerCase() !== "none" ? baseAsc : undefined;
+}
+
+function validateSpecsBeforeApply(params: {
   readonly host: DaemonRpcHost;
-  readonly worker: ReturnType<typeof wrapBridgeClientAsAnalyzerWorker>;
   readonly specs: readonly TreeApplySpecEntry[];
   readonly baseInfo: Readonly<Record<string, unknown>>;
   readonly explicitWsCap: number | undefined;
-}): Promise<void> {
-  const topology = await discoverRuntimeTreeTopology(params.worker, {
+}): void {
+  const tree = loadOfflineRoutingTree({
+    assetsDir: params.host.assetsDir,
     engineDir: params.host.engineDir,
-  }).catch(() => null);
-  const offlineFallback =
-    topology === null || topology.nodes.size === 0
-      ? loadOfflineRoutingTree({
-          assetsDir: params.host.assetsDir,
-          engineDir: params.host.engineDir,
-          env: params.host.getEnv(),
-          preferBundled: true,
-        })
-      : null;
-  const graph =
-    offlineFallback !== null
-      ? offlineFallback.graph
-      : topology !== null
-        ? topologyToTreeGraph(topology).graph
-        : null;
-  if (graph === null) return;
+    env: params.host.getEnv(),
+    preferBundled: true,
+  });
+  const graph = tree.graph;
 
-  const ascName =
-    typeof params.baseInfo.ascendClassName === "string"
-      ? params.baseInfo.ascendClassName
-      : undefined;
   for (let i = 0; i < params.specs.length; i += 1) {
     const sp = params.specs[i];
     if (sp === undefined) continue;
+    const ascName = resolveSpecAscendancyForValidation(tree, sp, params.baseInfo);
     const ws3NonEmpty = (sp.ws3?.length ?? 0) > 0;
     const inferredCap =
       params.explicitWsCap ??
@@ -133,9 +165,16 @@ async function validateSpecsBeforeApply(params: {
       const nd = graph.nodes.get(id);
       return nd !== undefined && (nd.isClassStart || nd.isAscendancyStart);
     });
+    const classStarts = sp.classId !== undefined ? (tree.classStartById.get(sp.classId) ?? []) : [];
+    const rootIds =
+      rootsInShared.length > 0
+        ? rootsInShared
+        : classStarts.length > 0
+          ? classStarts
+          : [...graph.classStartIds];
     const val = validateTreeRoute({
       graph,
-      rootIds: rootsInShared.length > 0 ? rootsInShared : [...graph.classStartIds],
+      rootIds,
       ascendancyName: ascName,
       shared: sp.shared,
       ws1: sp.ws1,
@@ -190,7 +229,7 @@ export async function handleTreeApplyRpc(
     const baseInfo = parseBuildInfoFromXml(sourceXml);
 
     if (!force) {
-      await validateSpecsBeforeApply({ host, worker, specs, baseInfo, explicitWsCap });
+      validateSpecsBeforeApply({ host, specs, baseInfo, explicitWsCap });
     }
 
     const applied = applyTreeSpecsToBuildXml(sourceXml, {
@@ -241,32 +280,33 @@ export async function handleTreeApplyRpc(
 
     const warnings: string[] = [];
     let droppedNodeIds: readonly number[] = [];
-    const activeSpecEntry =
-      specs.length === 1 ? specs[0] : (specs[applied.activeSpecIndex - 1] ?? specs[0]);
-    if (
-      activeSpecEntry !== undefined &&
-      treeState !== null &&
-      Array.isArray(treeState.allocatedNodes)
-    ) {
-      const expected = new Set<number>([
-        ...activeSpecEntry.shared,
-        ...(activeSpecEntry.ws1 ?? []),
-        ...(activeSpecEntry.ws2 ?? []),
-        ...(activeSpecEntry.ws3 ?? []),
-      ]);
+    const expectedActive = new Set<number>(extractActiveSpecNodeIds(applied.xml));
+    if (expectedActive.size > 0 && treeState !== null && Array.isArray(treeState.allocatedNodes)) {
       const allocated = treeState.allocatedNodes
         .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
         .map((n) => Math.trunc(n));
       const allocSet = new Set<number>(allocated);
-      const dropped = [...expected].filter((id) => !allocSet.has(id)).sort((a, b) => a - b);
+      const dropped = [...expectedActive].filter((id) => !allocSet.has(id)).sort((a, b) => a - b);
       const disc = computeTreeDisconnectedFixup(
-        expected,
+        expectedActive,
         allocated,
         buildTreeDisconnectedWsContext(applied.xml, dropped),
       );
       if (disc !== null) {
         warnings.push(disc.warning);
         droppedNodeIds = disc.droppedNodeIds;
+      }
+    }
+
+    let committedCode = nextCode;
+    if (droppedNodeIds.length > 0) {
+      const reExported = await client.call("export_code", {}).catch(() => null);
+      if (
+        reExported !== null &&
+        typeof reExported.code === "string" &&
+        reExported.code.length > 0
+      ) {
+        committedCode = reExported.code;
       }
     }
 
@@ -277,12 +317,12 @@ export async function handleTreeApplyRpc(
     } else {
       rec.redoStack.length = 0;
     }
-    rec.committedCode = nextCode;
+    rec.committedCode = committedCode;
     rec.buildInfo = mergedBuildInfo;
     rec.pendingRehydrate = false;
     rec.rev += 1;
     rec.lastLoadSnapshot = undefined;
-    client.recordLoadedBuild(nextCode, mergedBuildInfo);
+    client.recordLoadedBuild(committedCode, mergedBuildInfo);
     host.persistSlotsRecovery();
 
     recordSlotRedTextAck(rec, gate, ack);

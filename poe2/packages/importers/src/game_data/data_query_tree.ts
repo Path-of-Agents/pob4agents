@@ -78,7 +78,7 @@ function normalizeWhitespaceAndEscapes(raw: string): string {
  * Normalize Lua stat strings: split true multi-stat `\n` boundaries (followed by uppercase/sign/digit)
  * into separate stat lines while joining mid-sentence line wraps (followed by lowercase) with a space.
  */
-function normalizeLuaStatLines(rawStats: readonly string[]): readonly string[] {
+export function normalizeLuaStatLines(rawStats: readonly string[]): readonly string[] {
   const out: string[] = [];
   for (const raw of rawStats) {
     const normalizedBreaks = raw.replaceAll("\\r\\n", "\\n").replaceAll("\r\n", "\n");

@@ -80,4 +80,35 @@ describe("@pob4agents/importers data tree --id lookup and [tree-disconnected] fo
       truncated,
     );
   });
+
+  it("preserves reverse undirected neighbors when both endpoints of a one-way tree.lua edge are queried together", () => {
+    // In tree_1_0.lua.gz, #13030 (Faster Ailments) has a one-way connection to #55 (Fast Acting Toxins).
+    const res = queryGameData("tree", "", {
+      assetsDir: ASSETS_DIR,
+      treeNodeIds: [55, 13030],
+      includeNeighbors: true,
+      preferBundledTree: true,
+    });
+    assert.equal(res.ok, true);
+    const byId = new Map(res.items.map((it) => [Number(it.nodeId), it]));
+    const n55 = byId.get(55);
+    const n13030 = byId.get(13030);
+    assert.equal(n55?.weaponSetEligible, true, JSON.stringify(n55));
+    assert.equal(n13030?.weaponSetEligible, true, JSON.stringify(n13030));
+    const nb55 = Array.isArray(n55?.neighbors)
+      ? n55.neighbors.map((x) =>
+          typeof x === "object" && x !== null && "nodeId" in x ? Number(x.nodeId) : 0,
+        )
+      : [];
+    const nb13030 = Array.isArray(n13030?.neighbors)
+      ? n13030.neighbors.map((x) =>
+          typeof x === "object" && x !== null && "nodeId" in x ? Number(x.nodeId) : 0,
+        )
+      : [];
+    assert.ok(nb55.includes(13030), `Expected 13030 in #55 neighbors, got ${JSON.stringify(nb55)}`);
+    assert.ok(
+      nb13030.includes(55),
+      `Expected 55 in #13030 neighbors, got ${JSON.stringify(nb13030)}`,
+    );
+  });
 });

@@ -568,6 +568,7 @@ jobs:
               apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js \
               apps/cli/dist/test/skills_supports.test.js \
               apps/cli/dist/test/trade_rare_slot_live.test.js \
+              apps/cli/dist/test/tree_route_cli.test.js \
               apps/cli/dist/test/what_if_skill_set3_and_compare_slot_live.test.js | tee "$tap_log"
           node -e '
             const fs = require("node:fs");

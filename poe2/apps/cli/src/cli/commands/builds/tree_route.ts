@@ -253,11 +253,23 @@ function executeSingleRouteStage(
     };
     const sharedPoints = proposedShared.filter((id) => {
       const nd = tree.graph.nodes.get(id);
-      return nd !== undefined && !nd.isClassStart && !nd.isAscendancyStart && !nd.isAscendancy;
+      return (
+        nd !== undefined &&
+        !nd.isClassStart &&
+        !nd.isAscendancyStart &&
+        !nd.isAscendancy &&
+        nd.isMultipleChoiceOption !== true &&
+        nd.isFreeAllocate !== true
+      );
     }).length;
     const ascendancyPoints = proposedShared.filter((id) => {
       const nd = tree.graph.nodes.get(id);
-      return nd?.isAscendancy === true && !nd.isAscendancyStart;
+      return (
+        nd?.isAscendancy === true &&
+        !nd.isAscendancyStart &&
+        nd.isMultipleChoiceOption !== true &&
+        nd.isFreeAllocate !== true
+      );
     }).length;
     return {
       applySpec,
@@ -364,6 +376,94 @@ function mergeRouteStageDefaults(
   };
 }
 
+function resolveRouteStagesFromArgs(params: {
+  readonly parsed: ReturnType<typeof parseSubFlags>;
+  readonly cwd: string;
+  readonly explicitWsCap: number | undefined;
+  readonly liveClass: string | undefined;
+  readonly liveAsc: string | undefined;
+  readonly liveFrom: readonly number[] | undefined;
+}): { readonly stages: TreeRouteStageInput[]; readonly isBatch: boolean } {
+  const { parsed, cwd, explicitWsCap, liveClass, liveAsc, liveFrom } = params;
+  const cliFromIds = parseIntCsv(parsed.strings.get("--from"), "--from");
+  const cliForbidIds = parseIntCsv(parsed.strings.get("--forbid"), "--forbid");
+  const effectiveFromDefault = cliFromIds.length > 0 ? cliFromIds : liveFrom;
+  const specRaw = parsed.strings.get("--spec");
+  if (specRaw !== undefined) {
+    const rawDoc = parseJsonOrFile(specRaw, cwd);
+    const checked = TreeRouteSpecInputSchema.safeParse(rawDoc);
+    if (!checked.success) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Invalid tree route --spec: ${checked.error.issues[0]?.message ?? "schema mismatch"}.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const doc = checked.data;
+    const cliAutoPromote = parsed.booleans.get("--auto-promote-bridges") === true;
+    const cliValidate = parsed.booleans.get("--validate") === true;
+    if ("stages" in doc) {
+      return {
+        isBatch: true,
+        stages: doc.stages.map((st) =>
+          mergeRouteStageDefaults(st, {
+            class: doc.class ?? parsed.strings.get("--class") ?? liveClass,
+            ascendancy: doc.ascendancy ?? parsed.strings.get("--ascendancy") ?? liveAsc,
+            from: effectiveFromDefault,
+            forbid: doc.forbid ?? (cliForbidIds.length > 0 ? cliForbidIds : undefined),
+            wsCap: doc.wsCap ?? explicitWsCap,
+            autoPromoteBridges: doc.autoPromoteBridges ?? cliAutoPromote,
+            validate: doc.validate ?? cliValidate,
+          }),
+        ),
+      };
+    }
+    return {
+      isBatch: false,
+      stages: [
+        mergeRouteStageDefaults(doc, {
+          title: parsed.strings.get("--spec-title"),
+          class: parsed.strings.get("--class") ?? liveClass,
+          ascendancy: parsed.strings.get("--ascendancy") ?? liveAsc,
+          from: effectiveFromDefault,
+          forbid: cliForbidIds.length > 0 ? cliForbidIds : undefined,
+          wsCap: explicitWsCap,
+          autoPromoteBridges: cliAutoPromote,
+          validate: cliValidate,
+        }),
+      ],
+    };
+  }
+  const sharedIds = parseIntCsv(parsed.strings.get("--shared"), "--shared");
+  const ws1Ids = parseIntCsv(parsed.strings.get("--ws1"), "--ws1");
+  const ws2Ids = parseIntCsv(parsed.strings.get("--ws2"), "--ws2");
+  const ws3Ids = parseIntCsv(parsed.strings.get("--ws3"), "--ws3");
+  return {
+    isBatch: false,
+    stages: [
+      mergeRouteStageDefaults(
+        {
+          ...(sharedIds.length > 0 ? { shared: sharedIds } : {}),
+          ...(ws1Ids.length > 0 ? { ws1: ws1Ids } : {}),
+          ...(ws2Ids.length > 0 ? { ws2: ws2Ids } : {}),
+          ...(ws3Ids.length > 0 ? { ws3: ws3Ids } : {}),
+        },
+        {
+          title: parsed.strings.get("--spec-title"),
+          class: parsed.strings.get("--class") ?? liveClass,
+          ascendancy: parsed.strings.get("--ascendancy") ?? liveAsc,
+          from: effectiveFromDefault,
+          forbid: cliForbidIds,
+          wsCap: explicitWsCap,
+          autoPromoteBridges: parsed.booleans.get("--auto-promote-bridges") === true,
+          validate: parsed.booleans.get("--validate") === true,
+        },
+      ),
+    ],
+  };
+}
+
 export async function handleTreeRoute(
   ctx: CliCommandContext,
   args: readonly string[],
@@ -417,6 +517,7 @@ export async function handleTreeRoute(
   });
 
   let liveFrom: number[] | undefined;
+  let liveClass: string | undefined;
   let liveAsc: string | undefined;
   if (parsed.booleans.get("--live") === true) {
     const liveRes = await callDaemon(
@@ -429,82 +530,24 @@ export async function handleTreeRoute(
         .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
         .map((n) => Math.trunc(n));
     }
+    const cls = readStringOr(liveRes, "className").trim();
+    if (cls.length > 0 && cls.toLowerCase() !== "none") {
+      liveClass = cls;
+    }
     const asc = readStringOr(liveRes, "ascendClassName").trim();
     if (asc.length > 0 && asc.toLowerCase() !== "none") {
       liveAsc = asc;
     }
   }
 
-  const specRaw = parsed.strings.get("--spec");
-  let stages: TreeRouteStageInput[];
-  let isBatch = false;
-  if (specRaw !== undefined) {
-    const rawDoc = parseJsonOrFile(specRaw, ctx.cwd);
-    const checked = TreeRouteSpecInputSchema.safeParse(rawDoc);
-    if (!checked.success) {
-      throw new AppError(
-        "POE2-INVALID-ARGS",
-        "InvalidArgs",
-        `Invalid tree route --spec: ${checked.error.issues[0]?.message ?? "schema mismatch"}.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-      );
-    }
-    const doc = checked.data;
-    const cliAutoPromote = parsed.booleans.get("--auto-promote-bridges") === true;
-    const cliValidate = parsed.booleans.get("--validate") === true;
-    if ("stages" in doc) {
-      isBatch = true;
-      stages = doc.stages.map((st) =>
-        mergeRouteStageDefaults(st, {
-          class: doc.class ?? parsed.strings.get("--class"),
-          ascendancy: doc.ascendancy ?? parsed.strings.get("--ascendancy") ?? liveAsc,
-          from: liveFrom,
-          forbid: doc.forbid,
-          wsCap: doc.wsCap ?? explicitWsCap,
-          autoPromoteBridges: doc.autoPromoteBridges ?? cliAutoPromote,
-          validate: doc.validate ?? cliValidate,
-        }),
-      );
-    } else {
-      stages = [
-        mergeRouteStageDefaults(doc, {
-          class: parsed.strings.get("--class"),
-          ascendancy: parsed.strings.get("--ascendancy") ?? liveAsc,
-          from: liveFrom,
-          wsCap: explicitWsCap,
-          autoPromoteBridges: cliAutoPromote,
-          validate: cliValidate,
-        }),
-      ];
-    }
-  } else {
-    const fromIds = parseIntCsv(parsed.strings.get("--from"), "--from");
-    const sharedIds = parseIntCsv(parsed.strings.get("--shared"), "--shared");
-    const ws1Ids = parseIntCsv(parsed.strings.get("--ws1"), "--ws1");
-    const ws2Ids = parseIntCsv(parsed.strings.get("--ws2"), "--ws2");
-    const ws3Ids = parseIntCsv(parsed.strings.get("--ws3"), "--ws3");
-    const forbidIds = parseIntCsv(parsed.strings.get("--forbid"), "--forbid");
-    stages = [
-      mergeRouteStageDefaults(
-        {
-          ...(sharedIds.length > 0 ? { shared: sharedIds } : {}),
-          ...(ws1Ids.length > 0 ? { ws1: ws1Ids } : {}),
-          ...(ws2Ids.length > 0 ? { ws2: ws2Ids } : {}),
-          ...(ws3Ids.length > 0 ? { ws3: ws3Ids } : {}),
-        },
-        {
-          title: parsed.strings.get("--spec-title"),
-          class: parsed.strings.get("--class"),
-          ascendancy: parsed.strings.get("--ascendancy") ?? liveAsc,
-          from: fromIds.length > 0 ? fromIds : liveFrom,
-          forbid: forbidIds,
-          wsCap: explicitWsCap,
-          autoPromoteBridges: parsed.booleans.get("--auto-promote-bridges") === true,
-          validate: parsed.booleans.get("--validate") === true,
-        },
-      ),
-    ];
-  }
+  const { stages, isBatch } = resolveRouteStagesFromArgs({
+    parsed,
+    cwd: ctx.cwd,
+    explicitWsCap,
+    liveClass,
+    liveAsc,
+    liveFrom,
+  });
 
   const results = stages.map((st) => executeSingleRouteStage(tree, st, includeXml));
   const allOk = results.every((r) => r.payload.ok === true);

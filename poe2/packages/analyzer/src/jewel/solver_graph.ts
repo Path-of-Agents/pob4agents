@@ -44,6 +44,7 @@ export function topologyToTreeGraph(
       ...(tn.isMultipleChoiceVariant === true ? { isMultipleChoiceVariant: true } : {}),
       ...(tn.isBlighted === true ? { isBlighted: true } : {}),
       ...(tn.isMastery === true ? { isMastery: true } : {}),
+      ...(tn.isFreeAllocate === true ? { isFreeAllocate: true } : {}),
       groupId: tn.groupId,
       stats: tn.stats,
       neighbors: tn.neighbors,

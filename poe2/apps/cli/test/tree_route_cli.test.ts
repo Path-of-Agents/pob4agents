@@ -44,6 +44,88 @@ const DUELIST_BASE_XML = [
   "</PathOfBuilding2>",
 ].join("\n");
 
+async function verifyCreateSpecAndWhatIfReplace(params: {
+  readonly env: Readonly<Record<string, string>>;
+  readonly sharedArr: readonly unknown[];
+  readonly ws1Expected: readonly unknown[];
+  readonly baselineAllocCount: number;
+}): Promise<void> {
+  const { env, sharedArr, ws1Expected, baselineAllocCount } = params;
+  const whatIfSpec = JSON.stringify({
+    tree: { replace: { shared: sharedArr, ws1: ws1Expected, ws2: [], ws3: [] } },
+  });
+  const trialRes = await captureCli(["what-if", "apply", "--spec", whatIfSpec, "--json"], { env });
+  assert.equal(trialRes.code, 0, trialRes.stderr);
+  const trialBody = parseJsonObj(trialRes.stdout);
+  assert.equal(trialBody.applied, false);
+  assert.equal(trialBody.verified, true);
+
+  const treeAfterTrial = parseJsonObj((await captureCli(["tree", "--json"], { env })).stdout);
+  assert.equal(
+    Array.isArray(treeAfterTrial.allocatedNodes) ? treeAfterTrial.allocatedNodes.length : -1,
+    baselineAllocCount,
+  );
+
+  // --create-spec --apply appends a second spec without false [tree-disconnected] warnings
+  const createSpecRes = await captureCli(
+    [
+      "tree",
+      "route",
+      "--class",
+      "Duelist",
+      "--ascendancy",
+      "Master at Arms",
+      "--shared",
+      "56910",
+      "--ws1",
+      "50609",
+      "--spec-title",
+      "Stage 2 Alt",
+      "--create-spec",
+      "--apply",
+      "--json",
+    ],
+    { env },
+  );
+  assert.equal(createSpecRes.code, 0, createSpecRes.stderr);
+  const createSpecBody = parseJsonObj(createSpecRes.stdout);
+  assert.ok(isRecord(createSpecBody.applyResult));
+  assert.equal(createSpecBody.applyResult.addedSpecCount, 1);
+  assert.equal(createSpecBody.applyResult.droppedNodeIds, undefined);
+  const createSpecWarnings = Array.isArray(createSpecBody.applyResult.warnings)
+    ? createSpecBody.applyResult.warnings.filter((w): w is string => typeof w === "string")
+    : [];
+  assert.equal(
+    createSpecWarnings.some((w) => w.includes("[tree-disconnected]")),
+    false,
+    `Unexpected [tree-disconnected] warning on --create-spec: ${JSON.stringify(createSpecWarnings)}`,
+  );
+
+  // Committed what-if apply --spec tree.replace --apply mutates tree cleanly and undo restores it
+  const commitWhatIfRes = await captureCli(
+    ["what-if", "apply", "--spec", whatIfSpec, "--apply", "--json"],
+    { env },
+  );
+  assert.equal(commitWhatIfRes.code, 0, commitWhatIfRes.stderr);
+  assert.equal(parseJsonObj(commitWhatIfRes.stdout).applied, true);
+
+  const treeAfterCommit = parseJsonObj((await captureCli(["tree", "--json"], { env })).stdout);
+  assert.equal(
+    Array.isArray(treeAfterCommit.allocatedNodes) ? treeAfterCommit.allocatedNodes.length : -1,
+    sharedArr.length + ws1Expected.length,
+  );
+
+  const undoCommitRes = await captureCli(["undo", "--json"], { env });
+  assert.equal(undoCommitRes.code, 0, undoCommitRes.stderr);
+  const treeAfterUndoCommit = parseJsonObj((await captureCli(["tree", "--json"], { env })).stdout);
+  assert.equal(
+    Array.isArray(treeAfterUndoCommit.allocatedNodes)
+      ? treeAfterUndoCommit.allocatedNodes.length
+      : -1,
+    baselineAllocCount,
+  );
+}
+
 describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live apply", () => {
   const assetsDir = locatePoe2Assets().assetsRoot;
 
@@ -130,6 +212,72 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
     assert.equal(batchBody.ok, true);
     assert.equal(batchBody.mode, "route-batch");
     assert.ok(Array.isArray(batchBody.stages) && batchBody.stages.length === 2);
+
+    // Single-stage --spec merges CLI --spec-title and --forbid, and --live extracts className even with 0 nodes
+    const liveRuntime = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-route-live0-"));
+    const liveToken = "test-route-live0-token";
+    const liveSrv = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        if (req.headers[TOKEN_HEADER.toLowerCase()] !== liveToken) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            result: { className: "Duelist", ascendClassName: "None", allocatedNodes: [] },
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => liveSrv.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const addr = liveSrv.address();
+      assert.ok(addr !== null && typeof addr === "object");
+      writeDaemonState(liveRuntime, {
+        game: "poe2",
+        protocol: DAEMON_PROTOCOL_VERSION,
+        cli_version: CLI_VERSION,
+        pid: process.pid,
+        host: "127.0.0.1",
+        port: addr.port,
+        token: liveToken,
+        started_at: new Date().toISOString(),
+        pob_dir: liveRuntime,
+      });
+      const singleSpecRes = await captureCli(
+        [
+          "tree",
+          "route",
+          "--live",
+          "--spec",
+          JSON.stringify({ shared: [56910] }),
+          "--spec-title",
+          "Live Zero",
+          "--xml-snippet",
+          "--json",
+        ],
+        { env: { ...env, POB2_RUNTIME_DIR: liveRuntime } },
+      );
+      assert.equal(singleSpecRes.code, 0, singleSpecRes.stderr);
+      const singleSpecBody = parseJsonObj(singleSpecRes.stdout);
+      assert.equal(singleSpecBody.ok, true);
+      assert.ok(
+        Array.isArray(singleSpecBody.shared) && singleSpecBody.shared.includes(50986),
+        "Expected Duelist class start #50986 resolved from --live className on 0-node build",
+      );
+      assert.ok(
+        typeof singleSpecBody.xmlSnippet === "string" &&
+          singleSpecBody.xmlSnippet.includes('title="Live Zero"') &&
+          singleSpecBody.xmlSnippet.includes('classId="3"'),
+      );
+    } finally {
+      await new Promise<void>((resolve) => liveSrv.close(() => resolve()));
+      fs.rmSync(liveRuntime, { recursive: true, force: true });
+    }
   });
 
   it("supports offline tree steiner (--from, --forbid, --weapon-set-eligible, --spec) and prints addedNodeIds + unreachableTargets in live Markdown", async () => {
@@ -345,32 +493,14 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       assert.equal(noopRes.code, 1);
       assert.ok(noopRes.stdout.includes("POE2-NO-OP") || noopRes.stderr.includes("POE2-NO-OP"));
 
-      // 5. what-if apply with tree.replace (dry-run apply=false) proves verified zero-residue rollback
+      // 5. Dry-run rollback, --create-spec --apply, and committed what-if tree.replace + undo
       const sharedArr = Array.isArray(applyBody.shared) ? applyBody.shared : [];
-      const whatIfSpec = JSON.stringify({
-        tree: {
-          replace: {
-            shared: sharedArr,
-            ws1: ws1Expected,
-            ws2: [],
-            ws3: [],
-          },
-        },
-      });
-      const trialRes = await captureCli(["what-if", "apply", "--spec", whatIfSpec, "--json"], {
+      await verifyCreateSpecAndWhatIfReplace({
         env,
+        sharedArr,
+        ws1Expected,
+        baselineAllocCount: allocAfter.length,
       });
-      assert.equal(trialRes.code, 0, trialRes.stderr);
-      const trialBody = parseJsonObj(trialRes.stdout);
-      assert.equal(trialBody.applied, false);
-      assert.equal(trialBody.verified, true);
-
-      const treeAfterTrial = await captureCli(["tree", "--json"], { env });
-      const treeAfterTrialBody = parseJsonObj(treeAfterTrial.stdout);
-      const allocAfterTrial = Array.isArray(treeAfterTrialBody.allocatedNodes)
-        ? treeAfterTrialBody.allocatedNodes
-        : [];
-      assert.equal(allocAfterTrial.length, allocAfter.length);
 
       // 6. Undo reverts back to starter build
       const undoRes = await captureCli(["undo", "--json"], { env });

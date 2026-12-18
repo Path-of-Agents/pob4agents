@@ -8,6 +8,7 @@ import {
 } from "../rebalance/types.js";
 import { roundDecimals } from "../shared/guards.js";
 import { computeGoldRespecCost, isSubgraphConnectedToRoots } from "./optimizers.js";
+import { isNodeAnointOnly } from "./route_validate.js";
 import type {
   TreeGraph,
   WeaponSetAllocMode,
@@ -29,10 +30,7 @@ function isWeaponSetEligibleNode(graph: TreeGraph, nodeId: number): boolean {
   if (nd === undefined) {
     return false;
   }
-  const isAnointOnly =
-    nd.isBlighted === true ||
-    (nd.neighbors.length === 0 && !nd.isClassStart && !nd.isAscendancyStart && !nd.isAscendancy);
-  return isWeaponSetEligible({ ...nd, isAnointOnly });
+  return isWeaponSetEligible({ ...nd, isAnointOnly: isNodeAnointOnly(nd) });
 }
 
 function shortestPathToPool(

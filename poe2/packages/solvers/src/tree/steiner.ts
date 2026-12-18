@@ -4,6 +4,7 @@ import {
   isWeaponSetEligible,
   type NodeUnlockContext,
 } from "@pob4agents/core";
+import { isNodeAnointOnly } from "./route_validate.js";
 import type { SteinerPathExtraOptions, SteinerPathResult, TreeGraph } from "./types.js";
 
 const EXACT_MAX_TERMINALS = 10;
@@ -497,13 +498,7 @@ export function steinerShortestPath(
       if (allocSet.has(nd.id)) {
         continue;
       }
-      const anointOnly =
-        nd.isBlighted === true ||
-        (nd.neighbors.length === 0 &&
-          !nd.isClassStart &&
-          !nd.isAscendancyStart &&
-          !nd.isAscendancy);
-      if (!isWeaponSetEligible({ ...nd, isAnointOnly: anointOnly })) {
+      if (!isWeaponSetEligible({ ...nd, isAnointOnly: isNodeAnointOnly(nd) })) {
         blockedSet.add(nd.id);
       }
     }

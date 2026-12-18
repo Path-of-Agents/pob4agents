@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { decodeXmlEntities, escapeXmlText } from "@pob4agents/importers";
 import type { TreeApplySpecEntry } from "@pob4agents/schema";
+import {
+  pruneOverridesBlock,
+  pruneSocketsBlock,
+  removeTagWithIndentLine,
+} from "./xml_spec_helpers.js";
 import {
   findFirstXmlTag,
   findXmlTagBlocks,
@@ -8,14 +14,6 @@ import {
   parseXmlAttributes,
   setTagAttribute,
 } from "./xml_utils.js";
-
-function escapeXmlAttr(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
 
 function sortedUnique(ids: readonly number[] | undefined): number[] {
   const out = new Set<number>();
@@ -25,97 +23,9 @@ function sortedUnique(ids: readonly number[] | undefined): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
-function removeTagWithIndentLine(xml: string, start: number, end: number): string {
-  let lineStart = start;
-  while (lineStart > 0 && (xml[lineStart - 1] === " " || xml[lineStart - 1] === "\t")) {
-    lineStart -= 1;
-  }
-  let lineEnd = end;
-  if (xml[lineEnd] === "\r" && xml[lineEnd + 1] === "\n") {
-    lineEnd += 2;
-  } else if (xml[lineEnd] === "\n") {
-    lineEnd += 1;
-  }
-  return `${xml.slice(0, lineStart)}${xml.slice(lineEnd)}`;
-}
-
-function filterCsvAttrByKeep(openTag: string, attrName: string, keep: ReadonlySet<number>): string {
-  const raw = parseXmlAttributes(openTag)[attrName];
-  if (raw === undefined || raw.trim().length === 0) return openTag;
-  const kept: number[] = [];
-  for (const m of raw.matchAll(/\d+/g)) {
-    const n = Number.parseInt(m[0], 10);
-    if (keep.has(n)) kept.push(n);
-  }
-  return setTagAttribute(openTag, attrName, kept.join(","));
-}
-
 function pruneSpecChildrenToAllocated(specInner: string, keep: ReadonlySet<number>): string {
-  let out = specInner;
-
-  const ovBlocks = findXmlTagBlocks(out, "Overrides");
-  for (let i = ovBlocks.length - 1; i >= 0; i -= 1) {
-    const ov = ovBlocks[i];
-    if (ov === undefined || ov.selfClosing) continue;
-    let inner = ov.inner;
-    const attrBlocks = findXmlTagBlocks(inner, "AttributeOverride");
-    for (let j = attrBlocks.length - 1; j >= 0; j -= 1) {
-      const ab = attrBlocks[j];
-      if (ab === undefined) continue;
-      const openEnd = ab.full.indexOf(">") + 1;
-      let newOpen = ab.full.slice(0, openEnd);
-      newOpen = filterCsvAttrByKeep(newOpen, "strNodes", keep);
-      newOpen = filterCsvAttrByKeep(newOpen, "dexNodes", keep);
-      newOpen = filterCsvAttrByKeep(newOpen, "intNodes", keep);
-      let abInner = ab.inner;
-      if (!ab.selfClosing && abInner.includes("<other")) {
-        const others = findXmlTagBlocks(abInner, "other");
-        for (let k = others.length - 1; k >= 0; k -= 1) {
-          const ob = others[k];
-          if (ob === undefined) continue;
-          const rawId = parseXmlAttributes(ob.header).id;
-          const numId = rawId !== undefined && /^\d+$/.test(rawId) ? Number.parseInt(rawId, 10) : 0;
-          if (numId > 0 && !keep.has(numId)) {
-            abInner = removeTagWithIndentLine(abInner, ob.start, ob.end);
-          }
-        }
-      }
-      const rebuilt = ab.selfClosing ? newOpen : `${newOpen}${abInner}</AttributeOverride>`;
-      inner = `${inner.slice(0, ab.start)}${rebuilt}${inner.slice(ab.end)}`;
-    }
-    const varBlocks = findXmlTagBlocks(inner, "VariantOverride");
-    for (let j = varBlocks.length - 1; j >= 0; j -= 1) {
-      const vb = varBlocks[j];
-      if (vb === undefined) continue;
-      const rawId = parseXmlAttributes(vb.header).nodeId;
-      const numId = rawId !== undefined && /^\d+$/.test(rawId) ? Number.parseInt(rawId, 10) : 0;
-      if (numId > 0 && !keep.has(numId)) {
-        inner = removeTagWithIndentLine(inner, vb.start, vb.end);
-      }
-    }
-    const openEnd = ov.full.indexOf(">") + 1;
-    out = `${out.slice(0, ov.start)}${ov.full.slice(0, openEnd)}${inner}</Overrides>${out.slice(ov.end)}`;
-  }
-
-  const sockContainers = findXmlTagBlocks(out, "Sockets");
-  for (let i = sockContainers.length - 1; i >= 0; i -= 1) {
-    const sc = sockContainers[i];
-    if (sc === undefined || sc.selfClosing) continue;
-    let inner = sc.inner;
-    const sockBlocks = findXmlTagBlocks(inner, "Socket");
-    for (let j = sockBlocks.length - 1; j >= 0; j -= 1) {
-      const sb = sockBlocks[j];
-      if (sb === undefined) continue;
-      const rawId = parseXmlAttributes(sb.header).nodeId;
-      const numId = rawId !== undefined && /^\d+$/.test(rawId) ? Number.parseInt(rawId, 10) : 0;
-      if (numId > 0 && !keep.has(numId)) {
-        inner = removeTagWithIndentLine(inner, sb.start, sb.end);
-      }
-    }
-    const openEnd = sc.full.indexOf(">") + 1;
-    out = `${out.slice(0, sc.start)}${sc.full.slice(0, openEnd)}${inner}</Sockets>${out.slice(sc.end)}`;
-  }
-  return out;
+  const shouldRemove = (id: number): boolean => !keep.has(id);
+  return pruneSocketsBlock(pruneOverridesBlock(specInner, shouldRemove), shouldRemove);
 }
 
 function upsertWeaponSetTag(specInner: string, wsNum: 1 | 2 | 3, ids: readonly number[]): string {
@@ -159,9 +69,9 @@ export function renderSpecXmlSnippet(spec: TreeApplySpecEntry): string {
   const allNodes = sortedUnique([...shared, ...ws1, ...ws2, ...ws3]);
   const attrs: string[] = [];
   if (spec.title !== undefined && spec.title.trim().length > 0) {
-    attrs.push(`title="${escapeXmlAttr(spec.title.trim())}"`);
+    attrs.push(`title="${escapeXmlText(spec.title.trim())}"`);
   }
-  attrs.push(`treeVersion="${escapeXmlAttr(spec.treeVersion ?? "1_0")}"`);
+  attrs.push(`treeVersion="${escapeXmlText(spec.treeVersion ?? "1_0")}"`);
   if (spec.classId !== undefined) {
     attrs.push(`classId="${spec.classId}"`);
     attrs.push(`classInternalId="${spec.classId}"`);
@@ -171,7 +81,7 @@ export function renderSpecXmlSnippet(spec: TreeApplySpecEntry): string {
   }
   attrs.push(`secondaryAscendClassId="nil"`);
   if (spec.ascendancyInternalId !== undefined) {
-    attrs.push(`ascendancyInternalId="${escapeXmlAttr(spec.ascendancyInternalId)}"`);
+    attrs.push(`ascendancyInternalId="${escapeXmlText(spec.ascendancyInternalId)}"`);
   }
   attrs.push(`nodes="${allNodes.join(",")}"`);
   attrs.push(`masteryEffects=""`);
@@ -229,12 +139,22 @@ function rewriteSingleSpecBlock(
   const titleChanged =
     entry.title !== undefined &&
     entry.title.trim().length > 0 &&
-    (prevAttrs.title ?? "").trim() !== entry.title.trim();
+    decodeXmlEntities(prevAttrs.title ?? "").trim() !== entry.title.trim();
   const classChanged =
-    entry.classId !== undefined && (prevAttrs.classId ?? "") !== String(entry.classId);
+    entry.classId !== undefined &&
+    ((prevAttrs.classId ?? "") !== String(entry.classId) ||
+      (prevAttrs.classInternalId !== undefined &&
+        prevAttrs.classInternalId !== String(entry.classId)));
   const ascChanged =
     entry.ascendClassId !== undefined &&
     (prevAttrs.ascendClassId ?? "") !== String(entry.ascendClassId);
+  const ascInternalChanged =
+    entry.ascendancyInternalId !== undefined &&
+    decodeXmlEntities(prevAttrs.ascendancyInternalId ?? "") !== entry.ascendancyInternalId;
+  const treeVersionChanged =
+    entry.treeVersion !== undefined &&
+    entry.treeVersion.trim().length > 0 &&
+    decodeXmlEntities(prevAttrs.treeVersion ?? "").trim() !== entry.treeVersion.trim();
 
   const nodesChanged =
     !sameSet(prevNodes, nextAll) ||
@@ -245,7 +165,14 @@ function rewriteSingleSpecBlock(
   const addedNodeIds = nextAll.filter((id) => !prevNodes.has(id));
   const removedNodeIds = [...prevNodes].filter((id) => !nextAllSet.has(id)).sort((a, b) => a - b);
 
-  if (!nodesChanged && !titleChanged && !classChanged && !ascChanged) {
+  if (
+    !nodesChanged &&
+    !titleChanged &&
+    !classChanged &&
+    !ascChanged &&
+    !ascInternalChanged &&
+    !treeVersionChanged
+  ) {
     return { rebuilt: specFull, changed: false, addedNodeIds: [], removedNodeIds: [] };
   }
 
@@ -253,10 +180,11 @@ function rewriteSingleSpecBlock(
   let openTag = specSelfClosing ? `${specFull.slice(0, openEnd - 2)}>` : specFull.slice(0, openEnd);
   openTag = setTagAttribute(openTag, "nodes", nextAll.join(","));
   if (entry.title !== undefined && entry.title.trim().length > 0) {
-    openTag = setTagAttribute(openTag, "title", escapeXmlAttr(entry.title.trim()));
+    openTag = setTagAttribute(openTag, "title", escapeXmlText(entry.title.trim()));
   }
   if (entry.classId !== undefined) {
     openTag = setTagAttribute(openTag, "classId", String(entry.classId));
+    openTag = setTagAttribute(openTag, "classInternalId", String(entry.classId));
   }
   if (entry.ascendClassId !== undefined) {
     openTag = setTagAttribute(openTag, "ascendClassId", String(entry.ascendClassId));
@@ -265,11 +193,11 @@ function rewriteSingleSpecBlock(
     openTag = setTagAttribute(
       openTag,
       "ascendancyInternalId",
-      escapeXmlAttr(entry.ascendancyInternalId),
+      escapeXmlText(entry.ascendancyInternalId),
     );
   }
   if (entry.treeVersion !== undefined && entry.treeVersion.trim().length > 0) {
-    openTag = setTagAttribute(openTag, "treeVersion", escapeXmlAttr(entry.treeVersion.trim()));
+    openTag = setTagAttribute(openTag, "treeVersion", escapeXmlText(entry.treeVersion.trim()));
   }
 
   let inner = specSelfClosing ? "" : pruneSpecChildrenToAllocated(specInner, nextAllSet);
@@ -316,6 +244,14 @@ export function applyTreeSpecsToBuildXml(
       exitCode: EXIT_CODES.INVALID_ARGS,
     });
   }
+  if (options.specIndex !== undefined && options.createSpec === true) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Cannot combine specIndex with createSpec=true.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const treeBlock = findFirstXmlTag(xml, "Tree");
   if (treeBlock === null || treeBlock.selfClosing) {
     throw new AppError(
@@ -328,6 +264,17 @@ export function applyTreeSpecsToBuildXml(
 
   const treeAttrs = parseXmlAttributes(treeBlock.header);
   const existingSpecs = findXmlTagBlocks(treeBlock.inner, "Spec");
+  if (
+    options.specIndex !== undefined &&
+    (options.specIndex < 1 || options.specIndex > existingSpecs.length)
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `specIndex ${options.specIndex} is out of range (build has ${existingSpecs.length} spec(s)).`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
   const curActiveRaw = (treeAttrs.activeSpec ?? "1").trim();
   const curActiveIdx = /^\d+$/.test(curActiveRaw) ? Number.parseInt(curActiveRaw, 10) : 1;
 
@@ -384,7 +331,10 @@ export function applyTreeSpecsToBuildXml(
       let matchedIdx = -1;
       if (options.createSpec !== true && normTitle !== undefined && normTitle.length > 0) {
         matchedIdx = existingSpecs.findIndex(
-          (sb) => (parseXmlAttributes(sb.header).title ?? "").trim().toLowerCase() === normTitle,
+          (sb) =>
+            decodeXmlEntities(parseXmlAttributes(sb.header).title ?? "")
+              .trim()
+              .toLowerCase() === normTitle,
         );
       }
       if (matchedIdx >= 0) {
@@ -443,11 +393,12 @@ export function applyTreeSpecsToBuildXml(
     }
   }
 
-  const totalSpecsAfter = existingSpecs.length + addedSpecCount;
+  const totalSpecsAfter = Math.max(1, existingSpecs.length + addedSpecCount);
+  const clampedCurrent = Math.max(1, Math.min(totalSpecsAfter, curActiveIdx));
   const nextActiveSpec =
     options.activeSpec !== undefined
       ? Math.max(1, Math.min(totalSpecsAfter, options.activeSpec))
-      : curActiveIdx;
+      : clampedCurrent;
   const activeChanged = nextActiveSpec !== curActiveIdx;
   if (!anyChanged && !activeChanged) {
     return {
