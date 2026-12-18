@@ -211,4 +211,71 @@ describe("Workload S2 (#24) Sekhema 18-Cell 2D Relic Exact-Cover Solver", () => 
       );
     }
   });
+
+  // A pool is a file a player writes. A board the 32-bit solver cannot hold, or a cell count that
+  // disagrees with the grid, used to come back as a confident plan that left relics out.
+  it("refuses a board the solver cannot represent instead of planning it wrongly", () => {
+    const relics = [
+      { id: "A", width: 1, height: 2, score: 10 },
+      { id: "B", width: 2, height: 2, score: 30 },
+      { id: "C", width: 1, height: 4, score: 20 },
+    ];
+    const pool = (board: Record<string, unknown>): unknown => ({ board, relics });
+
+    const whole = parseRelicPoolDoc(pool({ rows: 4, cols: 5, legalCells: 20 }));
+    assert.equal(whole.ok, true);
+    if (whole.ok) {
+      assert.equal(solveRelicPool(whole.value).bestScore, 60);
+    }
+    // The largest board allowed fills every bit of the mask, the sign bit included.
+    const columns = Array.from({ length: 8 }, (_, i) => ({
+      id: `col${i}`,
+      width: 1,
+      height: 4,
+      score: 100 + i,
+    }));
+    const widest = parseRelicPoolDoc({
+      board: { rows: 4, cols: 8, legalCells: 32 },
+      relics: columns,
+    });
+    assert.equal(widest.ok, true);
+    if (widest.ok) {
+      const filled = solveRelicPool(widest.value);
+      assert.equal(filled.bestScore, 828);
+      assert.equal(filled.top5[0]?.cellsUsed, 32);
+      assert.equal(filled.top5[0]?.relicIds.length, 8);
+    }
+
+    const refused: readonly (readonly [Record<string, unknown>, RegExp])[] = [
+      [
+        { rows: 4, cols: 5, legalCells: 3 },
+        /legalCells=3 must equal 4x5 minus the blocked cells \(20\)/,
+      ],
+      [{ rows: 4, cols: 5, legalCells: 18, blockedCells: [0, 0] }, /legalCells=18 must equal/],
+      [
+        { rows: 1, cols: 36, legalCells: 36 },
+        /1x36 is 36 cells, and the planner handles at most 32/,
+      ],
+      [
+        { rows: 4, cols: 5, legalCells: 18, blockedCells: [25, -1] },
+        /cell indexes .* from 0 to 19/,
+      ],
+      [{ rows: 4, cols: 5, legalCells: 19, blockedCells: [1.5] }, /cell indexes .* from 0 to 19/],
+      // A quoted index is not dropped: dropping it would leave cell 0 open and still add up.
+      [
+        { rows: 4, cols: 5, legalCells: 19, blockedCells: ["0", 19] },
+        /cell indexes .* from 0 to 19/,
+      ],
+      [{ rows: 4, cols: 5, legalCells: 20, blockedCells: "0,19" }, /blockedCells must be a list/],
+      [{ rows: 4, cols: 5, legalCells: 20, blockedCells: null }, /blockedCells must be a list/],
+    ];
+    for (const [board, message] of refused) {
+      const parsed = parseRelicPoolDoc(pool(board));
+      assert.equal(parsed.ok, false, JSON.stringify(board));
+      if (!parsed.ok) {
+        assert.equal(parsed.error.code, "POE2-INVALID-ARGS");
+        assert.match(parsed.error.message, message);
+      }
+    }
+  });
 });

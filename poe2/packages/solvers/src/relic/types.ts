@@ -252,6 +252,9 @@ export interface RelicTradeQueryResult {
   readonly weightDisclosure: string;
 }
 
+/** Cells the board solver can address: it keeps occupancy in one 32-bit mask. */
+export const MAX_RELIC_BOARD_CELLS = 32;
+
 export function parseRelicPoolDoc(raw: unknown): Result<RelicPoolDoc> {
   if (!isRecord(raw) || !isRecord(raw.board) || !isUnknownArray(raw.relics)) {
     return err(
@@ -282,6 +285,34 @@ export function parseRelicPoolDoc(raw: unknown): Result<RelicPoolDoc> {
         `Invalid relic board geometry: ${rows}x${cols} (legalCells=${legalCells})`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       ),
+    );
+  }
+
+  // The solver packs the board into one 32-bit mask and trusts `legalCells`, so a board it
+  // cannot represent would come back as a confident, wrong plan. Refuse it here instead.
+  const cellCount = rows * cols;
+  const usableCells = cellCount - new Set(blockedCells).size;
+  // Judged on the raw value: `readNumberArray` drops whatever is not a number, and a dropped
+  // entry would hand the planner a cell the pool meant to block.
+  const blockedRaw = b.blockedCells === undefined ? [] : b.blockedCells;
+  const blockedCellsValid =
+    isUnknownArray(blockedRaw) &&
+    blockedRaw.every(
+      (cell) => typeof cell === "number" && Number.isInteger(cell) && cell >= 0 && cell < cellCount,
+    );
+  const boardProblem =
+    cellCount > MAX_RELIC_BOARD_CELLS
+      ? `${rows}x${cols} is ${cellCount} cells, and the planner handles at most ${MAX_RELIC_BOARD_CELLS}`
+      : !blockedCellsValid
+        ? `blockedCells must be a list of cell indexes (row * cols + col) from 0 to ${cellCount - 1}`
+        : legalCells !== usableCells
+          ? `legalCells=${legalCells} must equal ${rows}x${cols} minus the blocked cells (${usableCells})`
+          : null;
+  if (boardProblem !== null) {
+    return err(
+      new AppError("POE2-INVALID-ARGS", "InvalidArgs", `Invalid relic board: ${boardProblem}.`, {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+      }),
     );
   }
 

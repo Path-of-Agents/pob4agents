@@ -104,7 +104,7 @@ No Search request (`searchApiCalls: 0`). The build comes from the daemon (`items
 - `pob2 tablet inspect --price` and `pob2 item inspect --price` (tablets only) price the item like `trade price`.
 - `pob2 craft buy-vs-craft` and `pob2 craft plan|next --compare-market` quote the base (item level and fractured filters) and return `medianEx`, `lowEx` and `sampleCount`.
 - `pob2 tree jewel-radar --trade` searches special jewel candidates on Trade2 (`securable` locked, Auth L1 / Guest L1 / L0 fallback, `1.0` stat-drift fallback).
-- `pob2 relic plan --realm intl|tw|cn [--shape <S>] [--stat <expr>] [--budget N] [--currency C]` generates tri-realm `securable` `sanctum.relic` Trade2 shortlinks. With `--pool <file>` it also plans the board for the relics in that JSON file: `{"board": {"rows", "cols", "legalCells", "blockedCells"?}, "maxTagCaps"?: {<tag>: N}, "relics": [{"id", "width", "height", "score", "tags"?, "mods"?}]}`. `score` is your own integer value for a relic and the plan maximises the total; without `--pool` there is no plan.
+- `pob2 relic plan --realm intl|tw|cn [--shape <S>] [--stat <expr>] [--budget N] [--currency C]` generates tri-realm `securable` `sanctum.relic` Trade2 shortlinks. With `--pool <file>` it also plans the board for the relics in that JSON file: `{"board": {"rows", "cols", "legalCells", "blockedCells"?}, "maxTagCaps"?: {<tag>: N}, "relics": [{"id", "width", "height", "score", "tags"?, "mods"?}]}`. `score` is your own integer value for a relic and the plan maximises the total; `legalCells` is `rows * cols` minus the blocked cells (`blockedCells` are `row * cols + col` indexes), a board has at most 32 cells, and relics are not rotated. Without `--pool` there is no plan.
 
 ---
 
