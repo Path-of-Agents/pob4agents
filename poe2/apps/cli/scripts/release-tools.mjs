@@ -410,7 +410,7 @@ function releaseNotes(version, since, until) {
 }
 
 function runSelfTest() {
-  runReleaseAssetsSelfTest();
+  runReleaseAssetsSelfTest(ASSETS, REPO_ROOT);
   const keys = readReleasePublicKeys();
   if (keys.length === 0 || Buffer.from(keys[0], "base64").length !== 32) {
     throw new Error("Self-test: RELEASE_PUBLIC_KEYS failed validation");
@@ -473,9 +473,6 @@ function runSelfTest() {
     if (probs.length > 0) {
       throw new Error(`Self-test verify failed: ${probs.join("; ")}`);
     }
-    if (expectedAssets(ver, PLATFORMS).size !== 18) {
-      throw new Error("Self-test: expected exact 18-file PoE2 release asset set");
-    }
 
     const sumsPath = path.join(assetsDir, SUMS_NAME);
     const origSums = fs.readFileSync(sumsPath);
@@ -496,7 +493,7 @@ function runSelfTest() {
       throw new Error("Self-test: release notes must not contain Python/PyPI install instructions");
     }
     process.stdout.write(
-      "release-tools self-test passed (18 assets incl. engine/zh bundles, Ed25519 + tamper check, scoop dry-run).\n",
+      `release-tools self-test passed (${expectedAssets(ver, PLATFORMS).size} assets incl. engine/zh bundles, consumer names, Ed25519 + tamper check, scoop dry-run).\n`,
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

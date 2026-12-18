@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Self-test of the release asset list (release-assets.mjs), run by `release-tools.mjs --self-test`.
 
+import fs from "node:fs";
+import path from "node:path";
 import { checkReleaseAssets, expandReleaseAssets } from "./release-assets.mjs";
 
 // A made-up list, so the cases below do not move when the real one changes.
@@ -76,18 +78,101 @@ const REFUSED_LISTS = [
   ],
 ];
 
-export function runReleaseAssetsSelfTest() {
+const SAMPLE_VERSION = "0.1.0";
+
+function captures(text, pattern) {
+  return Array.from(text.matchAll(pattern), (match) => match[1]);
+}
+
+function tsConstant(name) {
+  return new RegExp(`^export const ${name} = "([^"]+)"`, "gm");
+}
+
+// install-poe2.sh fills a printf format with the version and the tag that platform_tag prints,
+// so it can ask for the format filled with every tag that function knows.
+function shellArchiveNames(text, version) {
+  const format = /^platform_asset_name\(\) \{[^\n]*\n\s*printf '([^']+)'/m.exec(text)?.[1];
+  const tagBody = /^platform_tag\(\) \{\n([\s\S]*?)\n\}/m.exec(text)?.[1];
+  if (!format || !tagBody) {
+    return [];
+  }
+  const names = [];
+  for (const os of captures(tagBody, /\bos=(\w+)/g)) {
+    for (const arch of captures(tagBody, /\barch=(\w+)/g)) {
+      names.push(format.replace("%s", version).replace("%s", `${os}-${arch}`));
+    }
+  }
+  return names;
+}
+
+const README_ARCHIVES = /`([\w.-]+\.(?:tar\.gz|zip))`/g;
+const WORKFLOW = ".github/workflows/release-poe2.yml";
+const UPDATER = "poe2/packages/updater/src";
+
+// Where a release file is asked for by name outside the list: the file, what is read in it, and
+// the pattern (or function) that reads the names; a fourth entry reads the version those names
+// are for. The names stay literals there, because an installer must not trust an unsigned list
+// at install time and the updater cannot import from apps/. This table ties them to the list.
+const CONSUMERS = [
+  ["install-poe2.sh", "platform_asset_name and platform_tag", shellArchiveNames],
+  ["install-poe2.sh", "the downloads from $base", /"\$base\/([\w.-]+)"/g],
+  [
+    "install-poe2.ps1",
+    "Get-WindowsAssetName",
+    /^function Get-WindowsAssetName\(.*\{ return "([^"]+)" \}/gm,
+  ],
+  ["install-poe2.ps1", "the downloads from $ReleaseBase", /"\$ReleaseBase\/([\w.-]+)"/g],
+  [
+    "bucket/pob2.json",
+    "the archive URLs",
+    /"url": "[^"]*\/releases\/download\/[^"/]+\/([^"/]+)"/g,
+    /"version": "([^"]+)"/,
+  ],
+  ["bucket/pob2.json", "the hash URL", /"url": "\$baseurl\/([^"/]+)"/g],
+  [`${UPDATER}/constants.ts`, "POB2_ENGINE_BUNDLE_NAME", tsConstant("POB2_ENGINE_BUNDLE_NAME")],
+  [`${UPDATER}/constants.ts`, "POB2_ZH_PACK_BUNDLE_NAME", tsConstant("POB2_ZH_PACK_BUNDLE_NAME")],
+  [`${UPDATER}/net/signature.ts`, "SUMS_NAME", tsConstant("SUMS_NAME")],
+  [`${UPDATER}/net/signature.ts`, "SIG_NAME", tsConstant("SIG_NAME")],
+  ["poe2/README.md", "the archives it names", README_ARCHIVES],
+  ["poe2/README_EN.md", "the archives it names", README_ARCHIVES],
+  [WORKFLOW, "the Scoop job's archive", /^ +zip="([^"]+)"\r?$/gm],
+  [WORKFLOW, "the Scoop job's download", /gh release download "\$TAG" --pattern (\S+)/g],
+  [WORKFLOW, "the attested checksum list", /subject-checksums: release-assets\/(\S+)/g],
+];
+
+function consumerNameProblems(list, repoRoot) {
+  const problems = [];
+  for (const [file, what, read, versionOf] of CONSUMERS) {
+    const text = fs.readFileSync(path.join(repoRoot, ...file.split("/")), "utf8");
+    const version = versionOf?.exec(text)?.[1] ?? SAMPLE_VERSION;
+    const published = expandReleaseAssets(list, version).map((asset) => asset.name);
+    const names = typeof read === "function" ? read(text, version) : captures(text, read);
+    if (names.length === 0) {
+      problems.push(`${file}: no asset name found in ${what}; teach this check its new form`);
+    }
+    for (const raw of new Set(names)) {
+      // $Ver, $VERSION and $version are how the PowerShell, workflow and Scoop texts say it.
+      const name = raw.replace(/\$ver(?:sion)?\b/gi, () => version);
+      if (!published.includes(name)) {
+        problems.push(`${file} (${what}) asks for ${name}, which the list does not publish`);
+      }
+    }
+  }
+  return problems;
+}
+
+export function runReleaseAssetsSelfTest(list, repoRoot) {
   const sound = checkReleaseAssets(structuredClone(SOUND_LIST));
   const names = expandReleaseAssets(sound, "1.2.3", ["linux-x64"]).map((asset) => asset.name);
   if (names.join(" ") !== "SUMS.txt demo-1.2.3-linux-x64.tar.gz") {
     throw new Error(`Self-test: the release asset list expanded to: ${names.join(" ")}`);
   }
   for (const [what, edit, refusal] of REFUSED_LISTS) {
-    const list = structuredClone(SOUND_LIST);
-    edit(list);
+    const broken = structuredClone(SOUND_LIST);
+    edit(broken);
     let message = "";
     try {
-      checkReleaseAssets(list);
+      checkReleaseAssets(broken);
     } catch (err) {
       message = err instanceof Error ? err.message : String(err);
     }
@@ -95,6 +180,21 @@ export function runReleaseAssetsSelfTest() {
       throw new Error(
         `Self-test: a release asset list with ${what} drew: ${message || "no refusal"}`,
       );
+    }
+  }
+
+  const problems = consumerNameProblems(list, repoRoot);
+  if (problems.length > 0) {
+    throw new Error(
+      `Self-test: asset names out of step with release-assets.json:\n  ${problems.join("\n  ")}`,
+    );
+  }
+  // The made-up list publishes nothing a consumer asks for, so every row has to object to it:
+  // a row that stays silent here would stay silent about a real mismatch too.
+  const objections = consumerNameProblems(sound, repoRoot);
+  for (const [file, what] of CONSUMERS) {
+    if (!objections.some((problem) => problem.startsWith(`${file} (${what}) asks for `))) {
+      throw new Error(`Self-test: the asset name check of ${file} (${what}) cannot fail`);
     }
   }
 }
