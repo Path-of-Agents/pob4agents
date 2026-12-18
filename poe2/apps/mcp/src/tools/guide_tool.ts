@@ -19,7 +19,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   "2. Verbatim Guard: Never fabricate unseen gem, quality, ascendancy, keystone, or unique text. Separate `inherentQualityStats`, `gemlingAltQualityStats` (`Advanced Thaumaturgy`, `active=true`), and `externalQualitySources`. Verify via `poe2_inspect_build`/`poe2_ground` (batch `queries` for multi-term); if `enginePatch` lags the asked patch, stop after 1-2 misses and mark `[PoB2未模拟]`.",
   "3. Red-Text Two-Stage Gate: When `redTextGate.required=true` or `coreSuspects` is non-empty, STOP before optimization/commit. Show source, verbatim `lines`, and `nativeConfigHints` (PoB2 native toggles) and wait for explicit confirmation. NEVER auto-fill `red_text_ack` or guess `custom_mods`.",
   "4. Non-Destructive Trials: `poe2_what_if` defaults to `commit=false`; pass `commit=true` ONLY when saving is requested. Use `poe2_inspect_build(view='sets')` and `poe2_what_if(action='switch_set')` for multi-set builds.",
-  "5. Chinese-First & PoE2 1.0 Rules: Reply in Chinese for Chinese prompts. Follow PoE2 1.0 (10 classes/27 ascendancies, Spirit, 6 Charms, 50% quality cap, 63 jewel sockets/-30% radius, Poison 4s, no Volatility/Scouring/Alteration/Homogenising/Recombinator); note 0.5.5 compat until TreeData/1_0 unpack and never assume PoE1. Call `poe2_get_guide` for details.",
+  "5. Chinese-First & PoE2 1.0 Rules: Reply in Chinese for Chinese prompts. Follow PoE2 1.0 (native TreeData/1_0, 10 classes/27 ascendancies, 3 weapon sets, Spirit, 6 Charms, 50% quality cap, 63 jewel sockets/-30% radius, Poison 4s, no Volatility/Scouring/Alteration/Homogenising/Recombinator); never assume PoE1. Call `poe2_get_guide` for details.",
   "6. Cookbook Submission: Call `poe2_submit_cookbook` ONLY when PoB2 miscalculates/omits a verified mechanic AND the player approved the shown draft; never fabricate `game_patch` or `repro_steps`.",
 ].join("\n");
 
@@ -28,7 +28,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
  * and `poe2_diagnose_build` payloads for web clients that ignore server `instructions`.
  */
 export const MCP_COMPACT_AGENT_RULES =
-  "1.以工具真值为准，禁编升华/基石/品质/暗金（分inherentQualityStats、古灵gemlingAltQualityStats查active=true、externalQualitySources）；多词用poe2_ground(queries)，enginePatch落后1-2查无果标[PoB2未模拟]；2.redTextGate.required=true列coreSuspects/nativeConfigHints停机，禁自填red_text_ack/custom_mods；3.what_if默认commit=false；4.中文按PoE2 1.0口径（解包前注0.5.5兼容）禁套PoE1，详规调poe2_get_guide。";
+  "1.以工具真值为准，禁编升华/基石/品质/暗金（分inherentQualityStats、古灵gemlingAltQualityStats查active=true、externalQualitySources）；多词用poe2_ground(queries)，enginePatch落后1-2查无果标[PoB2未模拟]；2.redTextGate.required=true列coreSuspects/nativeConfigHints停机，禁自填red_text_ack/custom_mods；3.what_if默认commit=false；4.中文按PoE2 1.0口径（原生TreeData/1_0）禁套PoE1，详规调poe2_get_guide。";
 
 const GUIDE_CORE = [
   "# PoE2 MCP 核心防幻觉与工作流总纲",
@@ -38,7 +38,7 @@ const GUIDE_CORE = [
   "2. **未见原文绝不编造与版本落差止损**：技能宝石固有品质（`inherentQualityStats`）、古灵使徒异质品质（`gemlingAltQualityStats`，仅升华大点 `Advanced Thaumaturgy` 解锁，必须核对 `active === true`）、升华大点（`ascendancyNotables`）、基石（`keystones`）与暗金词条必须来自 `poe2_inspect_build` 或 `poe2_ground` 的实查原文；务必区分技能固有品质、古灵异质品质与升华/天赋外部品质来源（`externalQualitySources`）。多词查证优先单次调用 `poe2_ground({ queries: [...] })`（最多 10 词自动去重合并）。单概念核实 2 次仍无建模标 `[PoB2未模拟]`；若工具返回 `activeEnginePatch` / `enginePatch` 低于玩家提问版本（如 `0.5` 问 `1.0` 新升华/技能/暗金/机制），新版本专属内容跨主题合计查 1–2 次无果即停手标 `[PoB2未模拟]`，改用玩家提供的 PN/截图推演，禁换近义词空转。",
   "3. **红字两段停机确认闸门**：当 `redTextGate.required=true` 或 `coreSuspects` 非空时，先完整列出红字来源、`lines` 原文与 `nativeConfigHints`（提示 PoB2 已有原生配置开关可优先勾选），停机等待用户确认后再做优化或提交；严禁自填 `red_text_ack` 或猜测 `custom_mods`。",
   "4. **变更默认非破坏性试算**：`poe2_what_if` 默认 `commit=false` 试算对比，仅在明确需要落盘保存时传 `commit=true`；切套前先用 `poe2_inspect_build(view='sets')` 查看，再用 `poe2_what_if(action='switch_set')` 试算。",
-  "5. **中文汇报与 PoE2 1.0 边界**：中文提问默认全中文作答，遵循 PoE2 1.0（6 章战役、10 职业/27 升华、macOS 独立与 Steam 支持）官方口径，严禁套用 PoE1；在 `TreeData/1_0` 解包入引擎前，PoB2 运行态仍兼容 `0.5.5`（8 职业/旧天赋树），涉及未解包项须标注 `[待1.0解包]` 或 `[PoB2未模拟]`。",
+  "5. **中文汇报与 PoE2 1.0 边界**：中文提问默认全中文作答，遵循 PoE2 1.0（6 章战役、10 职业/27 升华、3 武器套、原生 `TreeData/1_0`、macOS 独立与 Steam 支持）官方口径，严禁套用 PoE1；若 PoB2 引擎尚未建模某项 1.0 机制或宿主机运行于旧版引擎，须如实标注 `[PoB2未模拟]`。",
   "",
   "## 标准调用顺序",
   "- 导入：`poe2_import_build` -> 获取 `build_id`、缺失核心槽位告警与基础摘要。",
@@ -60,7 +60,7 @@ const GUIDE_AUDIT = [
   "4. **升华、基石与技能品质防串台**：",
   "   - 调用 `poe2_inspect_build(view='tree')` 读取 `ascendancyNotables`、`keystones` 与 `specs` 原文。",
   "   - 调用 `poe2_inspect_build(view='skills')` 读取 `activeSkillDetails`：分别核对 `inherentQualityStats`（技能自身常规固有品质）、`gemlingAltQualityStats`（古灵使徒 `Advanced Thaumaturgy` 专属异质品质，仅当 `active === true` 时生效，`active === false` 时 `totalAtGemQuality === 0`）与 `externalQualitySources`（升华/天赋外部品质来源）；注意 `totalAtGemQuality` 严格对应宝石自身品质，若存在外部品质加成则会额外提供 `effectiveQuality` 与 `totalAtEffectiveQuality`，切勿把古灵异质品质或外部品质加值误说成技能固有品质。",
-  "5. **多套配置与版本衔接核验**：调用 `poe2_inspect_build(view='sets')` 查看 `itemSets`/`skillSets`/`specs`/`configSets`，用 `poe2_what_if(action='switch_set', commit=false)` 试算切套前后变化；同时核对 `versionStamp`（`gamePatch`/`treeVersion`/`reviewStatus`），在 `TreeData/1_0` 解包前注明 `0.5.5` 运行态引擎边界与 1.0 的 63 珠宝槽 / 半径 -30% 变更。",
+  "5. **多套配置与版本核验**：调用 `poe2_inspect_build(view='sets')` 查看 `itemSets`/`skillSets`/`specs`/`configSets`，用 `poe2_what_if(action='switch_set', commit=false)` 试算切套前后变化；同时核对 `versionStamp`（`gamePatch`/`treeVersion`/`reviewStatus`）确认已加载原生 `TreeData/1_0`（63 珠宝槽 / 半径 -30% / 3 武器套），若宿主机为旧版引擎则注明版本落差。",
 ].join("\n");
 
 const GUIDE_CRAFT = [
@@ -70,7 +70,7 @@ const GUIDE_CRAFT = [
   "   - 词缀阶位以 `T1` 为最高；物品本体品质硬上限提升至 `50%`（仅限物品自身品质，不含升华等外部品质），`Essence of the Breach` 以破裂词缀赋予 `+20%` 最大品质上限。",
   "   - `Fracturing Orb` 须稀有物品至少具备 `4` 条可分裂词缀，`Desecrated`（渎灵）词缀明确不可分裂；单件最多 1 条 `Crafted` 词缀（破裂仍占槽），`Desecrated` 独立最多 1 条。",
   "   - 已移除重铸石（Scouring）、改造石（Alteration）、同化预兆（Homogenising Omens）、合成器（Recombinator）及 4 种 Ritual 混沌预兆；重铸台改名 `Forgemaster's Bench`。",
-  "   - 溶剂（`Chilling`/`Blazing`/`Crackling`/`Void Flux`）仅转化 1 条随机词缀；`Celestial Alloy` 在战斗武器给 5–8% 局部暴率，`Swift Alloy` 移除腰带每秒药剂充能；法杖/魔杖/法器 `+法术等级` 降级并后缀改前缀（Staff `+4/+5`、Wand `+3/+4`、Focus `+1`），且增伤前缀改 `more`；战斗武器改局部暴率（T1 57–66%），手套去暴伤加暴率；盾牌细分 `Tower Shields`/`Crest Shields`/`Targes`（圆盾改招架）+ `Bucklers`；`Fox Idol` 胸甲不再激活自身 Bonded（0.5.5 兼容门控随 1.0 切换）。完整 1.0 权重待解包后同步。",
+  "   - 溶剂（`Chilling`/`Blazing`/`Crackling`/`Void Flux`）仅转化 1 条随机词缀；`Celestial Alloy` 在战斗武器给 5–8% 局部暴率，`Swift Alloy` 移除腰带每秒药剂充能；法杖/魔杖/法器 `+法术等级` 降级并后缀改前缀（Staff `+4/+5`、Wand `+3/+4`、Focus `+1`），且增伤前缀改 `more`；战斗武器改局部暴率（T1 57–66%），手套去暴伤加暴率；盾牌细分 `Tower Shields`/`Crest Shields`/`Targes`（圆盾改招架）+ `Bucklers`；`Fox Idol` 胸甲不再激活自身 Bonded（导入器保留旧文本向后兼容）。`1.0` 游戏数据已解包，做装工具在当前已核验权重快照上叠加 1.0 合法性规则提示。",
   "2. **工具调用边界**：",
   "   - 查现穿装备原文与词缀拆分：`poe2_craft_and_item(mode='item_inspect', ...)` 或 `poe2_inspect_build(view='items', slot=...)`。",
   "   - 查基底词缀池与权重：`mode='craft_inspect'`；查单步概率：`mode='craft_odds'`；求最优步骤与期望成本：`mode='craft_plan_v2'`。",
@@ -96,12 +96,12 @@ const GUIDE_MECHANICS = [
   "# PoE2 1.0 机制边界（严禁套用 PoE1 经验）",
   "",
   "1. **职业、精魂与技能辅助**：",
-  "   - PoE2 1.0 为 10 职业 / 27 升华（新增 `The Duelist`[`The Knight`/`The Master at Arms`]、`The Shadow`[`The Assassin`/`The Infiltrator`]；`TreeData/1_0` 解包前 PoB2 引擎兼容 0.5.5 8 职业）。",
-  "   - 独立精魂池（`SpiritUnreserved` 已扣减保留精魂，当 `SpiritUnreserved < 0` 即精魂超支、无法正常启用全部保留技能），核对精魂缺口先检查双武器组（Weapon Set 1/2）、重复技能组与 9 种精魂灵体重做。",
+  "   - PoE2 1.0 为 10 职业 / 27 升华（含 `The Duelist`[`The Knight`/`The Master at Arms`，解锁第 3 武器套]、`The Shadow`[`The Assassin`/`The Infiltrator`]；PoB2 `v0.26.0` 原生支持 `TreeData/1_0`）。",
+  "   - 独立精魂池（`SpiritUnreserved` 已扣减保留精魂，当 `SpiritUnreserved < 0` 即精魂超支、无法正常启用全部保留技能），核对精魂缺口先检查多武器组（Weapon Set 1/2/3）、重复技能组与 9 种精魂灵体重做。",
   "   - 常规辅助宝石可跨技能组复用（同组同族限 1）；全构筑唯一仅适用于血脉辅助（Lineage Support）与全局保留类辅助；1.0 触发辅助同时支持攻击与法术，非击中攻击（Hollow Form/投掷陷阱）不可连击中类辅助。",
   "2. **防御、珠宝与伤害转化**：",
   "   - 护甲在元素抗性之前参与减伤（按 `poe2_ground` 机制卡核实），伤害转化采用两步最终转化规则；混沌伤对 ES 造成 2 倍伤害，流血与中毒无视 ES。",
-  "   - 偏斜（Deflection）、50% 基础格挡上限、盾牌三细分（Tower/Crest/Targes 改招架 + Bucklers）、护符上限增至 **6 栏**（腰带 +1–2、武器 `Rune of Liberation` +1）、双武器组天赋（`allocMode` 0/1/2）；天赋树 63 珠宝槽移出主干道且所有范围珠宝半径 **-30%**；Witch Hunter `Sorcery Ward` 上限降为 `5,000`。",
+  "   - 偏斜（Deflection）、50% 基础格挡上限、盾牌三细分（Tower/Crest/Targes 改招架 + Bucklers）、护符上限增至 **6 栏**（腰带 +1–2、武器 `Rune of Liberation` +1）、多武器组天赋（基础 2 套，决斗者 `Master at Arms` 解锁第 3 套，`allocMode` 0/1/2/3）；天赋树 63 珠宝槽移出主干道且所有范围珠宝半径 **-30%**；Witch Hunter `Sorcery Ward` 上限降为 `5,000`。",
   "3. **1.0 核心战斗、品质与触发边界**：",
   "   - Poison 基础 **4s**（新 `Necrotic Poison` 不占上限）、新 `Decay` 减益、`Opening Blows`（`65/80/90/95%` 血量门槛）、Bleeding `30%`/8s、Ignite `5s`、Arcane Surge `8s`、Exposure `-30%`、**`Volatility` 全面移除**、Critical Weakness `+1%` 总暴率/8s/10 层、Withered `5%` DoT 易伤、Corrupted Blood 半血翻倍重做、Armour Break/Sunder `25%`/15s、Impale `20` 层（施加不可提取/中毒引爆）、能量球上限 `+2->+1`、双手 `1.3x`/`-9%`。",
   "   - 技能具体品质效果以 `poe2_inspect_build(view='skills')` 返回的 `inherentQualityStats`（常规固有）与 `gemlingAltQualityStats`（古灵 `Advanced Thaumaturgy` 专属，须核对 `active === true`）原文为准；武器/护甲品质为本地 1% MORE，切勿把升华异质品质混为技能固有品质；无 PoE1 0.033s CoC 档位（改用元能量 Meta Energy），遇不确定机制先调 `poe2_ground`（多词用 `queries: [...]` 一次查清），若 `activeEnginePatch` / `enginePatch` 低于提问版本且跨主题 1–2 次无果即标 `[PoB2未模拟]`，改用玩家 PN/截图推演。",
@@ -160,7 +160,7 @@ export const POE2_MCP_GUIDE_RESOURCES: readonly GuideResourceDescriptor[] = [
     uri: "pob2://guide/mechanics",
     title: "PoE2 1.0 vs PoE1 Mechanics Boundaries",
     description:
-      "Key PoE2 1.0 mechanics differences (with 0.5.5 engine compat notes) to prevent PoE1 assumptions.",
+      "Key PoE2 1.0 mechanics differences (native TreeData/1_0) to prevent PoE1 assumptions.",
   },
 ] as const;
 
@@ -187,7 +187,7 @@ export function registerGuideToolAndResources(server: McpServer, ctx: McpToolCon
     {
       title: "Get PoE2 1.0 MCP Rules & Guide",
       description:
-        "Read PoE2 1.0 MCP anti-hallucination rules and topic guides ('core' default, 'audit', 'craft', 'trade', 'mechanics'; notes 0.5.5 engine compatibility until TreeData/1_0 unpack). Zero-engine read-only reference for clients that do not read MCP resources or instructions.",
+        "Read PoE2 1.0 MCP anti-hallucination rules and topic guides ('core' default, 'audit', 'craft', 'trade', 'mechanics'; aligned with PoB2 native TreeData/1_0). Zero-engine read-only reference for clients that do not read MCP resources or instructions.",
       inputSchema: wrapGeminiCompatibleInputSchema(GET_GUIDE_SCHEMA),
       annotations: {
         readOnlyHint: true,
