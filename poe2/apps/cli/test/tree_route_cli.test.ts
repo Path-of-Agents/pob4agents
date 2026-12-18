@@ -45,22 +45,28 @@ const DUELIST_BASE_XML = [
 ].join("\n");
 
 async function verifyCreateSpecAndWhatIfReplace(params: {
-  readonly env: Readonly<Record<string, string>>;
+  readonly runtimeDir: string;
+  readonly env: Readonly<NodeJS.ProcessEnv>;
   readonly sharedArr: readonly unknown[];
   readonly ws1Expected: readonly unknown[];
   readonly baselineAllocCount: number;
 }): Promise<void> {
-  const { env, sharedArr, ws1Expected, baselineAllocCount } = params;
+  const { runtimeDir, env, sharedArr, ws1Expected, baselineAllocCount } = params;
   const whatIfSpec = JSON.stringify({
     tree: { replace: { shared: sharedArr, ws1: ws1Expected, ws2: [], ws3: [] } },
   });
-  const trialRes = await captureCli(["what-if", "apply", "--spec", whatIfSpec, "--json"], { env });
-  assert.equal(trialRes.code, 0, trialRes.stderr);
+  const trialRes = await captureCli(["what-if", "apply", "--spec", whatIfSpec, "--json"], {
+    runtimeDir,
+    env,
+  });
+  assert.equal(trialRes.code, 0, trialRes.stdout + trialRes.stderr);
   const trialBody = parseJsonObj(trialRes.stdout);
   assert.equal(trialBody.applied, false);
   assert.equal(trialBody.verified, true);
 
-  const treeAfterTrial = parseJsonObj((await captureCli(["tree", "--json"], { env })).stdout);
+  const treeAfterTrial = parseJsonObj(
+    (await captureCli(["tree", "--json"], { runtimeDir, env })).stdout,
+  );
   assert.equal(
     Array.isArray(treeAfterTrial.allocatedNodes) ? treeAfterTrial.allocatedNodes.length : -1,
     baselineAllocCount,
@@ -85,9 +91,9 @@ async function verifyCreateSpecAndWhatIfReplace(params: {
       "--apply",
       "--json",
     ],
-    { env },
+    { runtimeDir, env },
   );
-  assert.equal(createSpecRes.code, 0, createSpecRes.stderr);
+  assert.equal(createSpecRes.code, 0, createSpecRes.stdout + createSpecRes.stderr);
   const createSpecBody = parseJsonObj(createSpecRes.stdout);
   assert.ok(isRecord(createSpecBody.applyResult));
   assert.equal(createSpecBody.applyResult.addedSpecCount, 1);
@@ -104,20 +110,24 @@ async function verifyCreateSpecAndWhatIfReplace(params: {
   // Committed what-if apply --spec tree.replace --apply mutates tree cleanly and undo restores it
   const commitWhatIfRes = await captureCli(
     ["what-if", "apply", "--spec", whatIfSpec, "--apply", "--json"],
-    { env },
+    { runtimeDir, env },
   );
-  assert.equal(commitWhatIfRes.code, 0, commitWhatIfRes.stderr);
+  assert.equal(commitWhatIfRes.code, 0, commitWhatIfRes.stdout + commitWhatIfRes.stderr);
   assert.equal(parseJsonObj(commitWhatIfRes.stdout).applied, true);
 
-  const treeAfterCommit = parseJsonObj((await captureCli(["tree", "--json"], { env })).stdout);
+  const treeAfterCommit = parseJsonObj(
+    (await captureCli(["tree", "--json"], { runtimeDir, env })).stdout,
+  );
   assert.equal(
     Array.isArray(treeAfterCommit.allocatedNodes) ? treeAfterCommit.allocatedNodes.length : -1,
     sharedArr.length + ws1Expected.length,
   );
 
-  const undoCommitRes = await captureCli(["undo", "--json"], { env });
-  assert.equal(undoCommitRes.code, 0, undoCommitRes.stderr);
-  const treeAfterUndoCommit = parseJsonObj((await captureCli(["tree", "--json"], { env })).stdout);
+  const undoCommitRes = await captureCli(["undo", "--json"], { runtimeDir, env });
+  assert.equal(undoCommitRes.code, 0, undoCommitRes.stdout + undoCommitRes.stderr);
+  const treeAfterUndoCommit = parseJsonObj(
+    (await captureCli(["tree", "--json"], { runtimeDir, env })).stdout,
+  );
   assert.equal(
     Array.isArray(treeAfterUndoCommit.allocatedNodes)
       ? treeAfterUndoCommit.allocatedNodes.length
@@ -398,7 +408,8 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-route-live-"));
     const xmlFile = path.join(runtimeDir, "duelist.xml");
     fs.writeFileSync(xmlFile, DUELIST_BASE_XML, "utf8");
-    const env = {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
       POB2_RUNTIME_DIR: runtimeDir,
       POB2_ENGINE_DIR: engineDir,
       POB2_ASSETS_DIR: assetsDir,
@@ -411,11 +422,14 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       assetsDir,
       env,
       port: 0,
+      disableGlobalIdle: true,
+      offline: true,
+      announceStderr: () => {},
     });
     try {
       // 1. Load Duelist / Master at Arms starter build
-      const loadRes = await captureCli(["load", `@${xmlFile}`, "--json"], { env });
-      assert.equal(loadRes.code, 0, loadRes.stderr);
+      const loadRes = await captureCli(["load", `@${xmlFile}`, "--json"], { runtimeDir, env });
+      assert.equal(loadRes.code, 0, loadRes.stdout + loadRes.stderr);
 
       // 2. Route + atomic --apply for Shared + WS1 + WS2 + WS3
       const applyRes = await captureCli(
@@ -437,9 +451,9 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
           "--apply",
           "--json",
         ],
-        { env },
+        { runtimeDir, env },
       );
-      assert.equal(applyRes.code, 0, applyRes.stderr);
+      assert.equal(applyRes.code, 0, applyRes.stdout + applyRes.stderr);
       const applyBody = parseJsonObj(applyRes.stdout);
       assert.equal(applyBody.ok, true);
       assert.ok(isRecord(applyBody.applyResult));
@@ -447,8 +461,8 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       assert.equal(applyBody.applyResult.droppedNodeIds, undefined);
 
       // 3. Verify live PoB2 engine accepted 100% of nodes with exact WS1/WS2/WS3 counts
-      const treeAfter = await captureCli(["tree", "--json"], { env });
-      assert.equal(treeAfter.code, 0, treeAfter.stderr);
+      const treeAfter = await captureCli(["tree", "--json"], { runtimeDir, env });
+      assert.equal(treeAfter.code, 0, treeAfter.stdout + treeAfter.stderr);
       const treeBody = parseJsonObj(treeAfter.stdout);
       const allocAfter = Array.isArray(treeBody.allocatedNodes) ? treeBody.allocatedNodes : [];
       const expectedAll = Array.isArray(applyBody.allAllocated) ? applyBody.allAllocated : [];
@@ -488,7 +502,7 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
           "--apply",
           "--json",
         ],
-        { env },
+        { runtimeDir, env },
       );
       assert.equal(noopRes.code, 1);
       assert.ok(noopRes.stdout.includes("POE2-NO-OP") || noopRes.stderr.includes("POE2-NO-OP"));
@@ -496,6 +510,7 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       // 5. Dry-run rollback, --create-spec --apply, and committed what-if tree.replace + undo
       const sharedArr = Array.isArray(applyBody.shared) ? applyBody.shared : [];
       await verifyCreateSpecAndWhatIfReplace({
+        runtimeDir,
         env,
         sharedArr,
         ws1Expected,
@@ -503,8 +518,8 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       });
 
       // 6. Undo reverts back to starter build
-      const undoRes = await captureCli(["undo", "--json"], { env });
-      assert.equal(undoRes.code, 0, undoRes.stderr);
+      const undoRes = await captureCli(["undo", "--json"], { runtimeDir, env });
+      assert.equal(undoRes.code, 0, undoRes.stdout + undoRes.stderr);
     } finally {
       await daemon.stop();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
