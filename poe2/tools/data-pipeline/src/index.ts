@@ -137,7 +137,6 @@ export {
   checkCookbookDrift,
   compileCookbookEntriesDir,
 } from "./cookbook/compiler.js";
-export { parseCookbookMarkdown } from "./cookbook/frontmatter.js";
 export {
   assertJsonDepth,
   DepthGuardError,

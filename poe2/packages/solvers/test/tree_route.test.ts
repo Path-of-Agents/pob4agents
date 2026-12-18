@@ -301,7 +301,7 @@ describe("@pob4agents/solvers multi-WS tree routing and steiner constraints", ()
       makeNode(2, [1], { kind: "small" }),
       makeNode(88, [89], { kind: "small" }),
       makeNode(89, [88], { kind: "notable" }),
-      makeNode(500, [501, 502], {
+      makeNode(500, [501, 502, 503], {
         kind: "ascendancyStart",
         isAscendancy: true,
         isAscendancyStart: true,
@@ -317,6 +317,13 @@ describe("@pob4agents/solvers multi-WS tree routing and steiner constraints", ()
         kind: "ascendancy",
         isAscendancy: true,
         ascendancyName: "Master at Arms",
+        name: "Manifold Master",
+      }),
+      makeNode(503, [500], {
+        kind: "ascendancy",
+        isAscendancy: true,
+        ascendancyName: "Master at Arms",
+        name: "Other MaA Notable",
       }),
       makeNode(600, [601], {
         kind: "ascendancyStart",
@@ -342,7 +349,18 @@ describe("@pob4agents/solvers multi-WS tree routing and steiner constraints", ()
     assert.ok(iso.unreachable.shared.includes(89));
     assert.ok(iso.validation.disconnectedShared.includes(88));
 
-    // Inferred Master at Arms from sharedTargets reports weaponSetCount=3 and excludes isFreeAllocate #501 from ascendancyPoints.
+    // Master at Arms without Manifold Master stays at weaponSetCount=2 (with wsCap=24).
+    const maaNoManifold = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      sharedTargets: [2, 501, 503],
+      wsCap: 24,
+    });
+    assert.equal(maaNoManifold.ok, true);
+    assert.equal(maaNoManifold.points.weaponSetCount, 2);
+    assert.equal(maaNoManifold.points.ascendancyPoints, 1);
+
+    // Master at Arms with Manifold Master reports weaponSetCount=3 and excludes isFreeAllocate #501 from ascendancyPoints.
     const maa = solveTreeRoute({
       graph,
       rootIds: [1],

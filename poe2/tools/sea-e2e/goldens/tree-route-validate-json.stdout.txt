@@ -26,8 +26,8 @@
     "ws2Points": 0,
     "ws3Points": 0,
     "totalPassivePoints": 7,
-    "wsCap": 30,
-    "weaponSetCount": 3
+    "wsCap": 24,
+    "weaponSetCount": 2
   },
   "unknownNodeIds": [],
   "conflicts": [],

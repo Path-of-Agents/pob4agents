@@ -332,4 +332,126 @@ describe("@pob4agents/analyzer offline tree routing, Duelist/Master at Arms 3-WS
     assert.ok(res.unreachable.shared.includes(479));
     assert.equal(res.shared.includes(479), false);
   });
+
+  it("ignores engine auto-maintained class/ascendancy start nodes for idempotent re-apply without hiding real edits", () => {
+    const tree = loadOfflineRoutingTree({ assetsDir: ASSETS_DIR, preferBundled: true });
+    const startNodes = new Set<number>([
+      ...tree.graph.classStartIds,
+      ...tree.graph.ascendancyStartIds,
+    ]);
+    assert.ok(startNodes.has(50986)); // Duelist class start
+    assert.ok(startNodes.has(62386)); // Master at Arms ascendancy start
+
+    const engineExportedXml = BASE_BUILD_XML.replace(
+      'nodes="50986,62386"',
+      'nodes="50986,62386,56910,36252"',
+    ).replace('<WeaponSet1 nodes=""/>', '<WeaponSet1 nodes="36252"/>');
+
+    // Re-applying same real nodes while omitting ascendancy start #62386 reports changed=false (POE2-NO-OP).
+    const omitAscStart = applyTreeSpecsToBuildXml(engineExportedXml, {
+      specs: [
+        {
+          title: "Stage 1",
+          classId: 3,
+          ascendClassId: 1,
+          shared: [50986, 56910],
+          ws1: [36252],
+          ws2: [],
+        },
+      ],
+      ignoreStartNodeIds: startNodes,
+    });
+    assert.equal(omitAscStart.changed, false);
+    assert.deepEqual(omitAscStart.removedNodeIds, []);
+    assert.deepEqual(omitAscStart.addedNodeIds, []);
+
+    // Omitting both class start #50986 and ascendancy start #62386 with identical real nodes also reports changed=false.
+    const omitBothStarts = applyTreeSpecsToBuildXml(engineExportedXml, {
+      specs: [
+        {
+          title: "Stage 1",
+          classId: 3,
+          ascendClassId: 1,
+          shared: [56910],
+          ws1: [36252],
+          ws2: [],
+        },
+      ],
+      ignoreStartNodeIds: startNodes,
+    });
+    assert.equal(omitBothStarts.changed, false);
+
+    // Adding/removing real non-start nodes still triggers changed=true and excludes #62386 from removedNodeIds.
+    const realEdit = applyTreeSpecsToBuildXml(engineExportedXml, {
+      specs: [
+        {
+          title: "Stage 1",
+          classId: 3,
+          ascendClassId: 1,
+          shared: [50986, 44605],
+          ws1: [36252],
+          ws2: [],
+        },
+      ],
+      ignoreStartNodeIds: startNodes,
+    });
+    assert.equal(realEdit.changed, true);
+    assert.deepEqual(realEdit.addedNodeIds, [44605]);
+    assert.deepEqual(realEdit.removedNodeIds, [56910]);
+  });
+
+  it("defaults wsCap to 24 for Master at Arms without Manifold Master #50042, 30 with #50042, and blocks --ws3 without #50042", () => {
+    const tree = loadOfflineRoutingTree({ assetsDir: ASSETS_DIR, preferBundled: true });
+
+    const maaWithoutManifold = resolveOfflineClassAndCap(tree, {
+      classInput: "Duelist",
+      ascendancyInput: "Master at Arms",
+      sharedIds: [56910],
+    });
+    assert.equal(maaWithoutManifold.wsCap, 24);
+    assert.equal(maaWithoutManifold.weaponSetCount, 2);
+
+    const maaAliasWithoutManifold = resolveOfflineClassAndCap(tree, {
+      ascendancyInput: "Duelist1",
+      sharedIds: [56910],
+    });
+    assert.equal(maaAliasWithoutManifold.wsCap, 24);
+    assert.equal(maaAliasWithoutManifold.weaponSetCount, 2);
+
+    const maaWithExplicitCap = resolveOfflineClassAndCap(tree, {
+      classInput: "Duelist",
+      ascendancyInput: "Master at Arms",
+      sharedIds: [56910],
+      explicitWsCap: 30,
+    });
+    assert.equal(maaWithExplicitCap.wsCap, 30);
+
+    const maaWithManifold = resolveOfflineClassAndCap(tree, {
+      classInput: "Duelist",
+      ascendancyInput: "Master at Arms",
+      sharedIds: [56910, 50042],
+    });
+    assert.equal(maaWithManifold.wsCap, 30);
+    assert.equal(maaWithManifold.weaponSetCount, 3);
+
+    assert.throws(
+      () =>
+        resolveOfflineClassAndCap(tree, {
+          classInput: "Witch",
+          sharedIds: [56910],
+          ws3Ids: [41210],
+        }),
+      /Weapon Set 3/,
+    );
+    assert.throws(
+      () =>
+        resolveOfflineClassAndCap(tree, {
+          classInput: "Duelist",
+          ascendancyInput: "Master at Arms",
+          sharedIds: [56910],
+          ws3Ids: [41210],
+        }),
+      /Manifold Master/,
+    );
+  });
 });

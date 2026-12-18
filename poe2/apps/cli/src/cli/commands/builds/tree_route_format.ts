@@ -162,3 +162,41 @@ export function formatTreeRouteMarkdown(res: Readonly<Record<string, unknown>>):
   }
   return lines.join("\n");
 }
+
+function summarizeStageValidationFailure(
+  stage: Readonly<Record<string, unknown>>,
+  index: number,
+  isBatch: boolean,
+): string {
+  const title = readStringOr(stage, "title");
+  const label = isBatch ? `stage #${index + 1}${title ? ` (${title})` : ""}` : "tree route";
+  const parts: string[] = [];
+  const unknown = readNumArray(stage, "unknownNodeIds");
+  if (unknown.length > 0) parts.push(`unknown=[${unknown.slice(0, 10).join(",")}]`);
+  const val = isRecord(stage.validation) ? stage.validation : {};
+  const dropped = readNumArray(val, "droppedIfLoaded");
+  if (dropped.length > 0) parts.push(`droppedIfLoaded=[${dropped.slice(0, 10).join(",")}]`);
+  const conflicts = Array.isArray(stage.conflicts) ? stage.conflicts.length : 0;
+  if (conflicts > 0) parts.push(`conflicts=${conflicts}`);
+  const ineligible = Array.isArray(stage.ineligible) ? stage.ineligible.length : 0;
+  if (ineligible > 0) parts.push(`ineligible=${ineligible}`);
+  const overCap = Array.isArray(stage.overCap) ? stage.overCap.length : 0;
+  if (overCap > 0) parts.push(`overCap=${overCap}`);
+  return `${label}: ${parts.length > 0 ? parts.join(", ") : "validation failed"}`;
+}
+
+export function formatTreeRouteValidationFailureMessage(
+  out: Readonly<Record<string, unknown>>,
+): string {
+  if (Array.isArray(out.stages)) {
+    const failed: string[] = [];
+    for (let i = 0; i < out.stages.length; i += 1) {
+      const st = out.stages[i];
+      if (isRecord(st) && st.ok !== true) {
+        failed.push(summarizeStageValidationFailure(st, i, true));
+      }
+    }
+    return `Tree route --validate failed (${failed.length}/${out.stages.length} stage(s)): ${failed.join("; ")}.`;
+  }
+  return `Tree route --validate failed (${summarizeStageValidationFailure(out, 0, false)}).`;
+}

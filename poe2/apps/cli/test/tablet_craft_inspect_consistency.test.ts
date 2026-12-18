@@ -298,4 +298,110 @@ describe("CLI tablet inspect, item inspect, and craft inspect P/S consistency", 
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("rejects PoE1 items/maps/scarabs in tablet inspect via --text, --file, and --clipboard with POE2-CROSS-GAME-BLOCK", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tablet-cross-game-"));
+    try {
+      const env = { POB2_RUNTIME_DIR: tmpDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const poe1BodyArmour = [
+        "Item Class: Body Armours",
+        "Rarity: Rare",
+        "SecretNameDoom Shroud",
+        "Vaal Regalia",
+        "--------",
+        "Sockets: B-B-B-B-G-R",
+        "--------",
+        "Item Level: 86",
+        "--------",
+        "+14% chance to Suppress Spell Damage",
+        "Shaper Item",
+      ].join("\n");
+      const poe1Map = [
+        "Item Class: Maps",
+        "Rarity: Rare",
+        "Ruinous Trail",
+        "Dunes Map",
+        "--------",
+        "Map Tier: 16",
+        "Item Quantity: +95%",
+        "--------",
+        "Players have 60% less Recovery Rate of Life and Energy Shield",
+      ].join("\n");
+      const poe1Scarab = [
+        "Item Class: Map Fragments",
+        "Rarity: Normal",
+        "Ambush Scarab of Containment",
+        "--------",
+        "Area contains many additional Strongboxes",
+      ].join("\n");
+
+      // --text rejects PoE1 gear, PoE1 map, and PoE1 scarab with rc=1 + POE2-CROSS-GAME-BLOCK.
+      for (const [label, sample] of [
+        ["PoE1 Vaal Regalia", poe1BodyArmour],
+        ["PoE1 T16 Map", poe1Map],
+        ["PoE1 Scarab", poe1Scarab],
+      ] as const) {
+        const res = await captureCli(["tablet", "inspect", "--text", sample, "--json"], { env });
+        assert.equal(res.code, 1, `${label}: expected rc=1, got ${res.code} (${res.stdout})`);
+        const body = parseJsonObj(res.stdout);
+        assert.equal(body.ok, false, `${label}: ok`);
+        assert.equal(body.code, "POE2-CROSS-GAME-BLOCK", `${label}: code`);
+        assert.ok(isRecord(body.details) && body.details.detectedGame === "poe1", `${label}: game`);
+      }
+
+      // --file rejects PoE1 item text with rc=1 + POE2-CROSS-GAME-BLOCK.
+      const poe1File = path.join(tmpDir, "poe1_item.txt");
+      fs.writeFileSync(poe1File, poe1BodyArmour, "utf8");
+      const fileRes = await captureCli(["tablet", "inspect", "--file", poe1File, "--json"], {
+        env,
+      });
+      assert.equal(fileRes.code, 1, fileRes.stdout + fileRes.stderr);
+      const fileBody = parseJsonObj(fileRes.stdout);
+      assert.equal(fileBody.ok, false);
+      assert.equal(fileBody.code, "POE2-CROSS-GAME-BLOCK");
+
+      // --clipboard rejects PoE1 item & scarab text with rc=1 + POE2-CROSS-GAME-BLOCK and zero plaintext echo.
+      for (const [label, sample, leakedTokens] of [
+        ["PoE1 Vaal Regalia", poe1BodyArmour, ["SecretNameDoom Shroud", "Vaal Regalia"]],
+        ["PoE1 Scarab", poe1Scarab, ["Ambush Scarab", "Map Fragments"]],
+      ] as const) {
+        const clipRes = await captureCli(["tablet", "inspect", "--clipboard", "--json"], {
+          env,
+          clipboardRunner: () => ({ status: 0, stdout: sample, stderr: "" }),
+        });
+        assert.equal(clipRes.code, 1, `${label}: ${clipRes.stdout}${clipRes.stderr}`);
+        const clipBody = parseJsonObj(clipRes.stdout);
+        assert.equal(clipBody.ok, false, `${label}: ok`);
+        assert.equal(clipBody.code, "POE2-CROSS-GAME-BLOCK", `${label}: code`);
+        assert.ok(
+          isRecord(clipBody.details) && clipBody.details.trigger === "clipboard item",
+          `${label}: expected details.trigger === 'clipboard item', got ${JSON.stringify(clipBody.details)}`,
+        );
+        const combined = `${clipRes.stdout}\n${clipRes.stderr}`;
+        for (const tok of leakedTokens) {
+          assert.equal(
+            combined.includes(tok),
+            false,
+            `${label}: clipboard plaintext '${tok}' must never be echoed in cross-game errors`,
+          );
+        }
+      }
+
+      // Valid PoE2 tablet via --file and --clipboard still succeeds cleanly.
+      const poe2File = path.join(tmpDir, "poe2_tablet.txt");
+      fs.writeFileSync(poe2File, EN_RARE_BREACH_TABLET, "utf8");
+      const okFile = await captureCli(["tablet", "inspect", "--file", poe2File, "--json"], { env });
+      assert.equal(okFile.code, 0, okFile.stdout + okFile.stderr);
+      assert.equal(parseJsonObj(okFile.stdout).canonicalBase, "Breach Tablet");
+
+      const okClip = await captureCli(["tablet", "inspect", "--clipboard", "--json"], {
+        env,
+        clipboardRunner: () => ({ status: 0, stdout: EN_RARE_BREACH_TABLET, stderr: "" }),
+      });
+      assert.equal(okClip.code, 0, okClip.stdout + okClip.stderr);
+      assert.equal(parseJsonObj(okClip.stdout).canonicalBase, "Breach Tablet");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

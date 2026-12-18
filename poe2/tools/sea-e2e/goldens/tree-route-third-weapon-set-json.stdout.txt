@@ -1,0 +1,71 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "route",
+  "treeVersion": "1_0",
+  "topologySource": "bundled_tree_1_0",
+  "shared": [
+    97,
+    34061,
+    34463,
+    50042,
+    50986,
+    52442,
+    56910,
+    59915,
+    62386
+  ],
+  "ws1": [
+    14926,
+    50609
+  ],
+  "ws2": [],
+  "ws3": [],
+  "allAllocated": [
+    97,
+    14926,
+    34061,
+    34463,
+    50042,
+    50609,
+    50986,
+    52442,
+    56910,
+    59915,
+    62386
+  ],
+  "points": {
+    "sharedPoints": 5,
+    "ascendancyPoints": 2,
+    "ws1Points": 2,
+    "ws2Points": 0,
+    "ws3Points": 0,
+    "totalPassivePoints": 7,
+    "wsCap": 30,
+    "weaponSetCount": 3
+  },
+  "unknownNodeIds": [],
+  "unreachable": {
+    "shared": [],
+    "ws1": [],
+    "ws2": [],
+    "ws3": []
+  },
+  "conflicts": [],
+  "ineligible": [],
+  "overCap": [],
+  "bridgeCandidates": [],
+  "promotedBridges": [],
+  "validation": {
+    "valid": true,
+    "unknownNodeIds": [],
+    "disconnectedShared": [],
+    "disconnectedWs1": [],
+    "disconnectedWs2": [],
+    "disconnectedWs3": [],
+    "droppedIfLoaded": [],
+    "conflicts": [],
+    "ineligible": [],
+    "overCap": []
+  }
+}

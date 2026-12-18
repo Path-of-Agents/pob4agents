@@ -133,6 +133,99 @@ describe("@pob4agents/analyzer — compare, diff, item db, #37 ablate & live run
     assert.equal(td.afterNodeCount, 5);
   });
 
+  it("tracks Weapon Set 3 (allocMode=3) additions, removals, and cross-set mode switches in computeTreeDiff", () => {
+    // Before: 10(shared), 20(WS1), 30(WS2), 40(WS3), 50(WS3 removed)
+    // After:  10(WS3: 0->3), 20(WS3: 1->3), 30(WS2 unchanged), 40(shared: 3->0), 60(WS3 added), 70(shared added)
+    const xmlBefore = [
+      "<PathOfBuilding2>",
+      '  <Build level="90" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec treeVersion="1_0" nodes="10,20,30,40,50">',
+      '      <WeaponSet1 nodes="20"/>',
+      '      <WeaponSet2 nodes="30"/>',
+      '      <WeaponSet3 nodes="40,50"/>',
+      "    </Spec>",
+      "  </Tree>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+    const xmlAfter = [
+      "<PathOfBuilding2>",
+      '  <Build level="90" className="Duelist" ascendClassName="Master at Arms"/>',
+      '  <Tree activeSpec="1">',
+      '    <Spec treeVersion="1_0" nodes="10,20,30,40,60,70">',
+      '      <WeaponSet1 nodes=""/>',
+      '      <WeaponSet2 nodes="30"/>',
+      '      <WeaponSet3 nodes="10,20,60"/>',
+      "    </Spec>",
+      "  </Tree>",
+      "</PathOfBuilding2>",
+    ].join("\n");
+
+    const diff = computeTreeDiff(xmlBefore, xmlAfter);
+    assert.equal(diff.beforeNodeCount, 5);
+    assert.equal(diff.afterNodeCount, 6);
+
+    // Removed node #50 must keep allocMode=3 (never misclassified as shared mode 0).
+    assert.deepEqual(
+      diff.removedNodes.map((n) => [n.id, n.allocMode]),
+      [[50, 3]],
+    );
+    // Added nodes: #60 in WS3 (allocMode=3), #70 in shared (allocMode=0).
+    assert.deepEqual(
+      diff.addedNodes.map((n) => [n.id, n.allocMode]),
+      [
+        [60, 3],
+        [70, 0],
+      ],
+    );
+
+    // WeaponSet3 section counts and diff entries.
+    assert.equal(diff.weaponSets.set3.beforeCount, 2);
+    assert.equal(diff.weaponSets.set3.afterCount, 3);
+    assert.deepEqual(
+      diff.weaponSets.set3.removed.map((n) => [n.id, n.allocMode]),
+      [
+        [40, 3],
+        [50, 3],
+      ],
+    );
+    assert.deepEqual(
+      diff.weaponSets.set3.added.map((n) => [n.id, n.allocMode]),
+      [
+        [10, 3],
+        [20, 3],
+        [60, 3],
+      ],
+    );
+    assert.equal(diff.weaponSets.set1.beforeCount, 1);
+    assert.equal(diff.weaponSets.set1.afterCount, 0);
+    assert.equal(diff.weaponSets.set2.beforeCount, 1);
+    assert.equal(diff.weaponSets.set2.afterCount, 1);
+
+    // Cross-set allocMode switches involving WS3: 10 (0->3), 20 (1->3), 40 (3->0).
+    assert.deepEqual(
+      diff.weaponSets.allocModeChanges.map((c) => [c.id, c.beforeMode, c.afterMode]),
+      [
+        [10, 0, 3],
+        [20, 1, 3],
+        [40, 3, 0],
+      ],
+    );
+
+    // Also verify WS2 -> WS3 transition and WS3 nodes omitted from <Spec nodes> still union into total nodes.
+    const xmlWs2ToWs3Before = `<PathOfBuilding2><Build level="85"/><Tree activeSpec="1"><Spec treeVersion="1_0" nodes="100,200"><WeaponSet1 nodes=""/><WeaponSet2 nodes="200"/></Spec></Tree></PathOfBuilding2>`;
+    const xmlWs2ToWs3After = `<PathOfBuilding2><Build level="85"/><Tree activeSpec="1"><Spec treeVersion="1_0" nodes="100"><WeaponSet1 nodes=""/><WeaponSet2 nodes=""/><WeaponSet3 nodes="200"/></Spec></Tree></PathOfBuilding2>`;
+    const ws2ToWs3 = computeTreeDiff(xmlWs2ToWs3Before, xmlWs2ToWs3After);
+    assert.equal(ws2ToWs3.removedCount, 0);
+    assert.equal(ws2ToWs3.addedCount, 0);
+    assert.deepEqual(
+      ws2ToWs3.weaponSets.allocModeChanges.map((c) => [c.id, c.beforeMode, c.afterMode]),
+      [[200, 2, 3]],
+    );
+    assert.equal(ws2ToWs3.weaponSets.set3.beforeCount, 0);
+    assert.equal(ws2ToWs3.weaponSets.set3.afterCount, 1);
+  });
+
   it("ranks slot uniques via unique_rank_kernel and ablates single item affixes (#37) in batch & CoW fallback", async () => {
     const { transport } = createStatefulMockBridge();
     const uniques = await rankUniquesForBuild(transport, {

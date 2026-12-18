@@ -394,7 +394,7 @@ export function loadMcpServerConfig(
 ): McpServerConfig {
   const { serverName, serverTitle } = resolveMcpServerIdentity(overrides, env);
   const runtimeDir = path.resolve(
-    nonEmptyEnv(overrides.runtimeDir) ?? resolveRuntimeDir(undefined, env),
+    nonEmptyEnv(overrides.runtimeDir) ?? resolveRuntimeDir(undefined, { env }),
   );
   const engineDir = path.resolve(
     nonEmptyEnv(overrides.engineDir) ?? resolveEngineRoot(runtimeDir, { env }),

@@ -8,6 +8,7 @@ import {
 import {
   bfsWithinSet,
   buildRouteUnlockContext,
+  hasManifoldMasterInGraph,
   isNodeAnointOnly,
   resolveAscendancyKeyForNode,
   resolveRouteRoots,
@@ -510,8 +511,11 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
     sharedReq,
   );
   const isThreeSetCap = wsCap === MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS;
+  const hasManifoldMaster =
+    hasManifoldMasterInGraph(input.graph, sharedReq) ||
+    hasManifoldMasterInGraph(input.graph, input.rootIds);
   const weaponSetCount: 2 | 3 =
-    rawWsTargets[3].length > 0 || isThreeSetCap || resolved.ascKey === "master at arms" ? 3 : 2;
+    rawWsTargets[3].length > 0 || isThreeSetCap || hasManifoldMaster ? 3 : 2;
 
   const mainStartRoots = resolved.mainRoots.filter(
     (id) => input.graph.nodes.get(id)?.isClassStart === true,

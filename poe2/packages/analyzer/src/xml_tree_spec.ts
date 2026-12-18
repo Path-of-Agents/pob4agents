@@ -103,6 +103,7 @@ function rewriteSingleSpecBlock(
   specInner: string,
   specSelfClosing: boolean,
   entry: TreeApplySpecEntry,
+  ignoreStartNodeIds?: ReadonlySet<number>,
 ): {
   readonly rebuilt: string;
   readonly changed: boolean;
@@ -136,6 +137,27 @@ function rewriteSingleSpecBlock(
 
   const sameSet = (a: ReadonlySet<number>, b: readonly number[]): boolean =>
     a.size === b.length && b.every((id) => a.has(id));
+  const isIgnoredStart = (id: number): boolean => ignoreStartNodeIds?.has(id) === true;
+  const sameMainSet = (a: ReadonlySet<number>, b: readonly number[]): boolean => {
+    if (ignoreStartNodeIds === undefined || ignoreStartNodeIds.size === 0) {
+      return sameSet(a, b);
+    }
+    let effPrevCount = 0;
+    for (const id of a) {
+      if (!isIgnoredStart(id)) {
+        if (!nextAllSet.has(id)) return false;
+        effPrevCount += 1;
+      }
+    }
+    let effNextCount = 0;
+    for (const id of b) {
+      if (!isIgnoredStart(id)) {
+        if (!a.has(id)) return false;
+        effNextCount += 1;
+      }
+    }
+    return effPrevCount === effNextCount;
+  };
 
   const titleChanged =
     entry.title !== undefined &&
@@ -158,13 +180,15 @@ function rewriteSingleSpecBlock(
     decodeXmlEntities(prevAttrs.treeVersion ?? "").trim() !== entry.treeVersion.trim();
 
   const nodesChanged =
-    !sameSet(prevNodes, nextAll) ||
+    !sameMainSet(prevNodes, nextAll) ||
     !sameSet(prevWs1, ws1) ||
     !sameSet(prevWs2, ws2) ||
     !sameSet(prevWs3, ws3);
 
-  const addedNodeIds = nextAll.filter((id) => !prevNodes.has(id));
-  const removedNodeIds = [...prevNodes].filter((id) => !nextAllSet.has(id)).sort((a, b) => a - b);
+  const addedNodeIds = nextAll.filter((id) => !prevNodes.has(id) && !isIgnoredStart(id));
+  const removedNodeIds = [...prevNodes]
+    .filter((id) => !nextAllSet.has(id) && !isIgnoredStart(id))
+    .sort((a, b) => a - b);
 
   if (
     !nodesChanged &&
@@ -219,6 +243,7 @@ export interface ApplyTreeSpecsXmlOptions {
   readonly specIndex?: number | undefined;
   readonly createSpec?: boolean | undefined;
   readonly activeSpec?: number | undefined;
+  readonly ignoreStartNodeIds?: ReadonlySet<number> | undefined;
 }
 
 export interface ApplyTreeSpecsXmlResult {
@@ -236,6 +261,7 @@ function applyMultiSpecsToTreeInner(params: {
   readonly existingSpecs: ReturnType<typeof findXmlTagBlocks>;
   readonly specs: readonly TreeApplySpecEntry[];
   readonly createSpec: boolean;
+  readonly ignoreStartNodeIds?: ReadonlySet<number> | undefined;
 }): {
   readonly treeInner: string;
   readonly anyChanged: boolean;
@@ -269,7 +295,14 @@ function applyMultiSpecsToTreeInner(params: {
     if (matchedIdx >= 0) {
       const sb = existingSpecs[matchedIdx];
       if (sb !== undefined) {
-        const res = rewriteSingleSpecBlock(sb.full, sb.header, sb.inner, sb.selfClosing, entry);
+        const res = rewriteSingleSpecBlock(
+          sb.full,
+          sb.header,
+          sb.inner,
+          sb.selfClosing,
+          entry,
+          params.ignoreStartNodeIds,
+        );
         if (res.changed) {
           replacements.set(matchedIdx, res.rebuilt);
           anyChanged = true;
@@ -432,6 +465,7 @@ export function applyTreeSpecsToBuildXml(
         targetSpec.inner,
         targetSpec.selfClosing,
         entry,
+        options.ignoreStartNodeIds,
       );
       if (res.changed) {
         treeInner = `${treeInner.slice(0, targetSpec.start)}${res.rebuilt}${treeInner.slice(targetSpec.end)}`;
@@ -448,6 +482,9 @@ export function applyTreeSpecsToBuildXml(
       existingSpecs,
       specs: options.specs,
       createSpec: options.createSpec === true,
+      ...(options.ignoreStartNodeIds !== undefined
+        ? { ignoreStartNodeIds: options.ignoreStartNodeIds }
+        : {}),
     });
     treeInner = multiRes.treeInner;
     anyChanged = multiRes.anyChanged;

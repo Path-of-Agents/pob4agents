@@ -15,6 +15,21 @@ import type { TreeGraph, TreeNode, TreeRouteValidateInput } from "./types.js";
 
 export type WsNum = 1 | 2 | 3;
 
+export const MANIFOLD_MASTER_NODE_ID = 50042;
+
+export function hasManifoldMasterInGraph(graph: TreeGraph, ids: readonly number[]): boolean {
+  for (const id of ids) {
+    if (id === MANIFOLD_MASTER_NODE_ID) {
+      return true;
+    }
+    const nd = graph.nodes.get(id);
+    if (nd?.isAscendancy === true && nd.name.trim().toLowerCase() === "manifold master") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function sortedUniquePositiveInts(ids: Iterable<number>): number[] {
   const set = new Set<number>();
   for (const id of ids) {

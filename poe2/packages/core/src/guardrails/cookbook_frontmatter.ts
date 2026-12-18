@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { echoArg, stripUtf8Bom } from "../text.js";
+
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function assertSafeKey(key: string, lineNo: number): void {
@@ -20,7 +22,7 @@ function setUniqueKey(
 ): void {
   assertSafeKey(key, lineNo);
   if (Object.hasOwn(obj, key)) {
-    throw new Error(`Duplicate YAML key '${key}' at frontmatter line ${lineNo}`);
+    throw new Error(`Duplicate YAML key '${echoArg(key)}' at frontmatter line ${lineNo}`);
   }
   obj[key] = value;
 }
@@ -149,7 +151,9 @@ function parseScalarOrInline(raw: string, lineNo: number): unknown {
     for (const pair of splitTopLevelCsv(inner)) {
       const colon = findUnquotedColon(pair);
       if (colon <= 0) {
-        throw new Error(`Invalid inline mapping entry '${pair}' at frontmatter line ${lineNo}`);
+        throw new Error(
+          `Invalid inline mapping entry '${echoArg(pair)}' at frontmatter line ${lineNo}`,
+        );
       }
       const key = pair.slice(0, colon).trim();
       setUniqueKey(obj, key, parseScalarOrInline(pair.slice(colon + 1), lineNo), lineNo);
@@ -317,7 +321,7 @@ export interface ParsedCookbookMarkdown {
 }
 
 export function parseCookbookMarkdown(markdown: string): ParsedCookbookMarkdown {
-  const clean = markdown.charCodeAt(0) === 0xfeff ? markdown.slice(1) : markdown;
+  const clean = stripUtf8Bom(markdown);
   const normalized = clean.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
   const allLines = normalized.split("\n");
   if (allLines[0]?.trim() !== "---") {

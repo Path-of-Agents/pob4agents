@@ -74,9 +74,9 @@ const CRAFT_AND_ITEM_FLAT_SCHEMA = z
       .number()
       .int()
       .min(0)
-      .max(40)
+      .max(50)
       .optional()
-      .describe("Optional catalyst quality 0..40 (craft_odds with Catalysing Exaltation)."),
+      .describe("Optional catalyst quality 0..50 (craft_odds with Catalysing Exaltation)."),
     catalyst: z
       .string()
       .min(1)

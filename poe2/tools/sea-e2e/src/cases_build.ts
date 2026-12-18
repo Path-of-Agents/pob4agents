@@ -69,7 +69,16 @@ export const BUILD_CASES: readonly E2eCase[] = [
     argv: ["tree", "route", ...DUELIST, "--shared", "56910", "--ws1", "50609", "--json"],
     exit: 0,
     stdout: GOLDEN,
-    json: { ok: true, mode: "route", "points.ws1Points": 2, "points.weaponSetCount": 3 },
+    // The ascendancy alone keeps two weapon sets; the next case allocates the notable that adds one.
+    json: { ok: true, mode: "route", "points.ws1Points": 2, "points.weaponSetCount": 2 },
+  },
+  {
+    id: "tree-route-third-weapon-set-json",
+    area: "tree",
+    argv: ["tree", "route", ...DUELIST, "--shared", "56910,50042", "--ws1", "50609", "--json"],
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, mode: "route", "points.wsCap": 30, "points.weaponSetCount": 3 },
   },
   {
     id: "tree-route-text",
@@ -106,13 +115,18 @@ export const BUILD_CASES: readonly E2eCase[] = [
     json: { ok: true, validatedOnly: true, "validation.valid": true },
   },
   {
-    // A layout that fails validation is reported with ok false, and the exit code stays 0.
+    // A layout that fails validation is refused; the validation report rides in `details`.
     id: "tree-route-validate-disconnected-json",
     area: "tree",
     argv: ["tree", "route", "--class", "Witch", "--shared", "56910", "--validate", "--json"],
-    exit: 0,
+    exit: 1,
     stdout: GOLDEN,
-    json: { ok: false, validatedOnly: true, "validation.valid": false },
+    json: {
+      ok: false,
+      code: "POE2-INVALID-ARGS",
+      "details.validatedOnly": true,
+      "details.validation.valid": false,
+    },
   },
   {
     id: "tree-route-unknown-class-json",

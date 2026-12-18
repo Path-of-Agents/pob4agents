@@ -22,9 +22,21 @@ import type { TreeGraph } from "@pob4agents/solvers";
 import { topologyToTreeGraph } from "../jewel/solver_graph.js";
 import { parseTreeTopologyFromLua, type RuntimeTreeTopology } from "../jewel/topology.js";
 
-const MASTER_AT_ARMS_START_ID = 62386;
 const MANIFOLD_MASTER_NODE_ID = 50042;
 const WITCHHUNTER_WEAPON_MASTER_NODE_ID = 8272;
+
+function hasManifoldMasterNode(tree: OfflineRoutingTree, ids: readonly number[]): boolean {
+  for (const id of ids) {
+    if (id === MANIFOLD_MASTER_NODE_ID) {
+      return true;
+    }
+    const nd = tree.graph.nodes.get(id);
+    if (nd?.isAscendancy === true && nd.name.trim().toLowerCase() === "manifold master") {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface OfflineRoutingTree {
   readonly treeVersion: string;
@@ -230,13 +242,20 @@ export function resolveOfflineClassAndCap(
     }
   }
 
-  const isMasterAtArms =
-    ascEntry?.ascendancyName.toLowerCase() === "master at arms" ||
-    allBaseIds.includes(MASTER_AT_ARMS_START_ID) ||
-    allBaseIds.includes(MANIFOLD_MASTER_NODE_ID);
-  const hasWs3 = (input.ws3Ids !== undefined && input.ws3Ids.length > 0) || isMasterAtArms;
-  const weaponSetCount: 2 | 3 = hasWs3 ? 3 : 2;
-  const inferredCap = hasWs3 ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS : MAX_WEAPON_SET_POINTS;
+  const hasManifoldMaster = hasManifoldMasterNode(tree, allBaseIds);
+  const requestsWs3 = input.ws3Ids !== undefined && input.ws3Ids.length > 0;
+  if (requestsWs3 && !hasManifoldMaster) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Weapon Set 3 (--ws3) requires Duelist -> Master at Arms with Manifold Master (#50042) allocated in --shared or --from.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const weaponSetCount: 2 | 3 = hasManifoldMaster ? 3 : 2;
+  const inferredCap = hasManifoldMaster
+    ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS
+    : MAX_WEAPON_SET_POINTS;
   const wsCap =
     input.explicitWsCap !== undefined
       ? Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, Math.trunc(input.explicitWsCap)))

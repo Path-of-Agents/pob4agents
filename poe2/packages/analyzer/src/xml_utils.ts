@@ -19,6 +19,7 @@ export interface ParsedXmlTreeSpec {
   readonly nodes: ReadonlySet<number>;
   readonly ws1: ReadonlySet<number>;
   readonly ws2: ReadonlySet<number>;
+  readonly ws3: ReadonlySet<number>;
 }
 
 export function parseIntCsvSet(raw: string | undefined): Set<number> {
@@ -254,6 +255,7 @@ export function parseActiveTreeSpecFromXml(xmlText: string): ParsedXmlTreeSpec {
     nodes: new Set(),
     ws1: new Set(),
     ws2: new Set(),
+    ws3: new Set(),
   };
   if (!xmlText?.trimStart().startsWith("<")) {
     return empty;
@@ -288,19 +290,24 @@ export function parseActiveTreeSpecFromXml(xmlText: string): ParsedXmlTreeSpec {
   const treeVersion = (specAttrs.treeVersion ?? "").trim() || null;
   const ws1Block = findFirstXmlTag(chosen.inner, "WeaponSet1");
   const ws2Block = findFirstXmlTag(chosen.inner, "WeaponSet2");
+  const ws3Block = findFirstXmlTag(chosen.inner, "WeaponSet3");
   const ws1 = parseIntCsvSet(
     ws1Block !== null ? parseXmlAttributes(ws1Block.header).nodes : undefined,
   );
   const ws2 = parseIntCsvSet(
     ws2Block !== null ? parseXmlAttributes(ws2Block.header).nodes : undefined,
   );
+  const ws3 = parseIntCsvSet(
+    ws3Block !== null ? parseXmlAttributes(ws3Block.header).nodes : undefined,
+  );
   const baseNodes = parseIntCsvSet(specAttrs.nodes);
 
   const allNodes = new Set<number>(baseNodes);
   for (const n of ws1) allNodes.add(n);
   for (const n of ws2) allNodes.add(n);
+  for (const n of ws3) allNodes.add(n);
 
-  return { level, treeVersion, nodes: allNodes, ws1, ws2 };
+  return { level, treeVersion, nodes: allNodes, ws1, ws2, ws3 };
 }
 
 function replaceXmlSection(mainXml: string, refXml: string, tagName: string): string {

@@ -30,6 +30,7 @@
     "test": "node --test dist/test/*.test.js"
   },
   "dependencies": {
+    "@pob4agents/core": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
