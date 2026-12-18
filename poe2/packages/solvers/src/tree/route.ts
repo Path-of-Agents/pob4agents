@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { evaluateWeaponSetEligibility, type NodeUnlockContext } from "@pob4agents/core";
-import type { TreeRouteConflictEntry, TreeRouteIneligibleEntry } from "@pob4agents/schema";
+import {
+  MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
+  type TreeRouteConflictEntry,
+  type TreeRouteIneligibleEntry,
+} from "@pob4agents/schema";
 import {
   bfsWithinSet,
   buildRouteUnlockContext,
@@ -505,8 +509,9 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
     input.ascendancyRootIds,
     sharedReq,
   );
+  const isThreeSetCap = wsCap === MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS;
   const weaponSetCount: 2 | 3 =
-    rawWsTargets[3].length > 0 || wsCap === 30 || resolved.ascKey === "master at arms" ? 3 : 2;
+    rawWsTargets[3].length > 0 || isThreeSetCap || resolved.ascKey === "master at arms" ? 3 : 2;
 
   const mainStartRoots = resolved.mainRoots.filter(
     (id) => input.graph.nodes.get(id)?.isClassStart === true,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { collectLockedNodeIds, isWeaponSetEligible, ownValue } from "@pob4agents/core";
+import { MAX_WEAPON_SET_POINTS } from "@pob4agents/schema";
 import {
   auditResistances,
   effectiveAttrDeficits,
@@ -22,8 +23,8 @@ import type {
   WeaponSwapSurvivalAudit,
 } from "./types.js";
 
-/** Default weapon set passive point cap for standard 2-set builds (Master at Arms unlocks 3 sets with 30 pts each). */
-export const MAX_WEAPON_SET_POINTS = 24;
+// Defined once in schema's game_rules; re-exported for the callers that import it from solvers.
+export { MAX_WEAPON_SET_POINTS };
 
 function isWeaponSetEligibleNode(graph: TreeGraph, nodeId: number): boolean {
   const nd = graph.nodes.get(nodeId);
