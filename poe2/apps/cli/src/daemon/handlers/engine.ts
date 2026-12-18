@@ -22,7 +22,8 @@ import {
   MIN_BRIDGE_RPC_TIMEOUT_MS,
   type RedTextGateSummary,
 } from "@pob4agents/schema";
-import { checkAndApplyUpdates, getActiveLang, setActiveLang } from "@pob4agents/updater";
+import { checkAndApplyUpdates } from "@pob4agents/updater";
+import { getActiveLang, setActiveLang } from "../../locale/locale_cfg.js";
 import type { DaemonRpcHost } from "../types.js";
 
 // Methods that create or replace a build, or only read the engine, so they

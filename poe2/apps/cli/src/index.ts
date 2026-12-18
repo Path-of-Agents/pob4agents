@@ -20,7 +20,6 @@ export {
   resolvePackagedSsotRoot,
   resolvePackagedTrade2MetaDir,
   resolvePackagedWaystoneBricksPath,
-  resolveSchemaErrorCode,
   type SsotDiscoveryOptions,
   type SsotGroupHealth,
 } from "./assets/ssot_assets.js";

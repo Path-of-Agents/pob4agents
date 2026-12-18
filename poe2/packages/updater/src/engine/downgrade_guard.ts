@@ -9,8 +9,8 @@ import {
   readOptionalString,
   selectLatestTreeVersion,
 } from "@pob4agents/core";
+import { readJsonRecord } from "@pob4agents/platform";
 import { UPSTREAM_PIN_FILENAME } from "../constants.js";
-import { readJsonRecord } from "../json_io.js";
 import type { PobManifest } from "./manifest.js";
 
 const MANIFEST_TREE_LUA_RE = /^TreeData\/(\d+_\d+(?:_[a-z0-9]+)?)\/tree\.lua$/i;

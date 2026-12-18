@@ -4,7 +4,7 @@ import {
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
 } from "@pob4agents/core";
-import { currentLang } from "@pob4agents/updater";
+import { currentLang } from "../locale/locale_cfg.js";
 import type { CliCommandContext } from "./types.js";
 
 /** Resolve the effective display language from CLI context without throwing on corrupt config. */

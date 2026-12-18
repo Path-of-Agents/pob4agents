@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import os from "node:os";
-import path from "node:path";
 import {
-  APP_DIR_NAME,
   EXIT_CODES,
   echoArg,
   echoText,
   PACKAGE_VERSION,
   redactUrlCredentials,
 } from "@pob4agents/core";
-import { isValidEngineDir, POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG } from "@pob4agents/lua-bridge";
-import { UpdateAppError } from "./errors.js";
+import { POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG } from "@pob4agents/lua-bridge";
+import {
+  HOST_PORT_RE,
+  hasControlOrWhitespace,
+  splitHttpSchemeAuthorityRest,
+  UpdateAppError,
+} from "@pob4agents/platform";
 
 export { PACKAGE_VERSION, POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG };
-
-export const USER_AGENT = `pob4agents2/${PACKAGE_VERSION} (+https://github.com/Path-of-Agents/pob4agents)`;
 
 export const POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/releases/latest";
 export const POBTOOLS_DOWNLOAD_BASE =
@@ -128,166 +128,6 @@ export function resolveDownloadConcurrency(
     return DEFAULT_DOWNLOAD_CONCURRENCY;
   }
   return Math.min(MAX_DOWNLOAD_CONCURRENCY, parsed);
-}
-
-// Generic variables other tools share; only POB2_PROXY is pob2's own.
-const SHARED_PROXY_ENV_VARS = [
-  "HTTPS_PROXY",
-  "https_proxy",
-  "HTTP_PROXY",
-  "http_proxy",
-  "ALL_PROXY",
-  "all_proxy",
-] as const;
-
-const HOST_PORT_RE = /^(\[[0-9a-fA-F:]+\]|[^:\s]+)(?::([^/]*))?$/;
-
-interface HttpUrlParts {
-  readonly scheme: "http" | "https";
-  readonly authority: string;
-  readonly rest: string;
-}
-
-function splitHttpSchemeAuthorityRest(cleaned: string): HttpUrlParts | null {
-  const sepIdx = cleaned.indexOf("://");
-  if (sepIdx < 0) {
-    return null;
-  }
-  const schemeLower = cleaned.slice(0, sepIdx).toLowerCase();
-  if (schemeLower !== "http" && schemeLower !== "https") {
-    return null;
-  }
-  const authorityStart = sepIdx + 3;
-  let authorityEnd = cleaned.length;
-  for (let i = authorityStart; i < cleaned.length; i += 1) {
-    const code = cleaned.charCodeAt(i);
-    if (code === 47 || code === 63 || code === 35) {
-      authorityEnd = i;
-      break;
-    }
-  }
-  if (authorityEnd === authorityStart) {
-    return null;
-  }
-  return {
-    scheme: schemeLower,
-    authority: cleaned.slice(authorityStart, authorityEnd),
-    rest: cleaned.slice(authorityEnd),
-  };
-}
-
-function hasControlOrWhitespace(text: string): boolean {
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code <= 0x20 || code === 0x7f) {
-      return true;
-    }
-  }
-  return /\s/.test(text);
-}
-
-const SOCKS_PROXY_RE = /^socks[45]?h?:\/\//i;
-
-/**
- * The effective proxy: `proxy` (`--proxy`), then `POB2_PROXY`, then the first
- * shared variable that is not a socks URL. pob2 cannot speak SOCKS, and a
- * shell-wide socks `ALL_PROXY` is meant for other tools, so it is skipped;
- * an explicit socks proxy is returned and fails validation.
- */
-export function resolveProxy(
-  proxy?: string | null | undefined,
-  env: Readonly<NodeJS.ProcessEnv> = process.env,
-): string | null {
-  if (proxy !== undefined && proxy !== null && proxy.trim().length > 0) {
-    return proxy.trim();
-  }
-  const own = (env.POB2_PROXY ?? "").trim();
-  if (own.length > 0) {
-    return own;
-  }
-  for (const key of SHARED_PROXY_ENV_VARS) {
-    const val = (env[key] ?? "").trim();
-    if (val.length > 0 && !SOCKS_PROXY_RE.test(val)) {
-      return val;
-    }
-  }
-  return null;
-}
-
-export function validateProxyUrl(proxy: string): string {
-  const cleaned = proxy.trim();
-  const safe = echoText(redactUrlCredentials(cleaned));
-  if (cleaned.length === 0 || hasControlOrWhitespace(cleaned)) {
-    throw new UpdateAppError(
-      "POE2-INVALID-ARGS",
-      `Invalid proxy URL '${safe}': must not be empty or contain whitespace/control characters.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-      "POE2-INVALID-ARGS",
-    );
-  }
-  if (SOCKS_PROXY_RE.test(cleaned)) {
-    throw new UpdateAppError(
-      "POE2-INVALID-ARGS",
-      `Unsupported proxy URL '${safe}': pob2 supports http:// and https:// proxies only. Set POB2_PROXY or --proxy to an HTTP proxy, or unset it to go direct.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-      "POE2-INVALID-ARGS",
-    );
-  }
-  const urlParts = splitHttpSchemeAuthorityRest(cleaned);
-  if (urlParts === null) {
-    throw new UpdateAppError(
-      "POE2-INVALID-ARGS",
-      `Invalid proxy URL '${safe}': expected an http:// or https:// scheme with host.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-      "POE2-INVALID-ARGS",
-    );
-  }
-  const { authority } = urlParts;
-  const atIdx = authority.lastIndexOf("@");
-  if (atIdx >= 0) {
-    try {
-      // Node decodes the credentials when it builds the proxy agent; fail here instead.
-      decodeURIComponent(authority.slice(0, atIdx));
-    } catch {
-      throw new UpdateAppError(
-        "POE2-INVALID-ARGS",
-        `Invalid proxy URL '${safe}': the user name or password is not valid percent-encoding (write '%' as '%25').`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-        "POE2-INVALID-ARGS",
-      );
-    }
-  }
-  const hostPort = atIdx >= 0 ? authority.slice(atIdx + 1) : authority;
-  const hpMatch = HOST_PORT_RE.exec(hostPort);
-  if (hpMatch === null || !hpMatch[1]) {
-    throw new UpdateAppError(
-      "POE2-INVALID-ARGS",
-      `Invalid proxy URL '${safe}': missing host.`,
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-      "POE2-INVALID-ARGS",
-    );
-  }
-  const portStr = hpMatch[2];
-  if (portStr !== undefined) {
-    if (!/^\d+$/.test(portStr)) {
-      throw new UpdateAppError(
-        "POE2-INVALID-ARGS",
-        `Invalid proxy URL '${safe}': invalid port.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-        "POE2-INVALID-ARGS",
-      );
-    }
-    const portNum = Number.parseInt(portStr, 10);
-    if (portNum < 1 || portNum > 65535) {
-      throw new UpdateAppError(
-        "POE2-INVALID-ARGS",
-        `Invalid proxy URL '${safe}': port out of range (1..65535).`,
-        { exitCode: EXIT_CODES.INVALID_ARGS },
-        "POE2-INVALID-ARGS",
-      );
-    }
-  }
-  return cleaned;
 }
 
 const ENGINE_REF_RE = /^[A-Za-z0-9._/-]+$/;
@@ -486,81 +326,4 @@ export function rewriteGithubUrl(
     return url;
   }
   return `${effMirror}/${url}`;
-}
-
-export function resolveRuntimeDir(
-  runtimeDir?: string | null | undefined,
-  options: {
-    readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
-    readonly platform?: NodeJS.Platform | undefined;
-    readonly homeDir?: string | undefined;
-  } = {},
-): string {
-  if (runtimeDir !== undefined && runtimeDir !== null && runtimeDir.trim().length > 0) {
-    return path.resolve(runtimeDir.trim());
-  }
-  const env = options.env ?? process.env;
-  const envRt = (env.POB2_RUNTIME_DIR ?? "").trim();
-  if (envRt.length > 0) {
-    return path.resolve(envRt);
-  }
-  const envHome = (env.POB2_HOME ?? "").trim();
-  if (envHome.length > 0) {
-    return path.join(path.resolve(envHome), ".runtime");
-  }
-  const plat = options.platform ?? process.platform;
-  const home = options.homeDir ?? os.homedir();
-  if (plat === "win32") {
-    const localAppData = (env.LOCALAPPDATA ?? "").trim();
-    if (localAppData.length > 0) {
-      return path.join(localAppData, APP_DIR_NAME);
-    }
-    return path.join(home, `.${APP_DIR_NAME}`);
-  }
-  const xdgData = (env.XDG_DATA_HOME ?? "").trim();
-  if (xdgData.length > 0) {
-    return path.join(xdgData, APP_DIR_NAME);
-  }
-  return path.join(home, ".local", "share", APP_DIR_NAME);
-}
-
-export function resolveCacheDir(
-  runtimeDir?: string | null | undefined,
-  env: Readonly<NodeJS.ProcessEnv> = process.env,
-): string {
-  const envCache = (env.POB2_CACHE_DIR ?? "").trim();
-  if (envCache.length > 0) {
-    return path.resolve(envCache);
-  }
-  return path.join(resolveRuntimeDir(runtimeDir, { env }), "cache");
-}
-
-export function resolveEngineRoot(
-  runtimeDir?: string | null | undefined,
-  options: {
-    readonly legacyDir?: string | null | undefined;
-    readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
-    readonly platform?: NodeJS.Platform | undefined;
-  } = {},
-): string {
-  const env = options.env ?? process.env;
-  const envOverride = (env.POB2_ENGINE_DIR ?? "").trim() || (env.POB2_ROOT ?? "").trim();
-  if (envOverride.length > 0) {
-    return path.resolve(envOverride);
-  }
-  const managed = path.join(
-    resolveRuntimeDir(runtimeDir, { env, platform: options.platform }),
-    "engine",
-  );
-  if (isValidEngineDir(managed, { env, platform: options.platform })) {
-    return managed;
-  }
-  const legacyRaw = options.legacyDir?.trim() || (env.POB2_LEGACY_DIR ?? "").trim();
-  if (legacyRaw.length > 0) {
-    const legacy = path.resolve(legacyRaw);
-    if (isValidEngineDir(legacy, { env, platform: options.platform })) {
-      return legacy;
-    }
-  }
-  return managed;
 }

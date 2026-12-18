@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { EXIT_CODES } from "@pob4agents/core";
-import { UpdateAppError } from "../errors.js";
+import { UpdateAppError } from "@pob4agents/platform";
 
 // The PoE2 release key first, then the transitional key shared with PoE1; install-poe2.sh and
 // install-poe2.ps1 list the same keys in the same order (a test checks).

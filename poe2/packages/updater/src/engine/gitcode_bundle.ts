@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AppError, EXIT_CODES, isRecord, readOptionalString } from "@pob4agents/core";
+import { isProgrammingError, UpdateAppError } from "@pob4agents/platform";
 import {
   POB2_DEFAULT_BRANCH,
   POB2_ENGINE_BUNDLE_NAME,
@@ -13,7 +14,7 @@ import {
   STATE_UP_TO_DATE,
   STATE_UPDATED,
 } from "../constants.js";
-import { EngineGateError, EngineLockError, isProgrammingError, UpdateAppError } from "../errors.js";
+import { EngineGateError, EngineLockError } from "../errors.js";
 import { isSignatureVerificationError } from "../net/signature.js";
 import { extractZipSafely } from "../zh_pack/zip_extract.js";
 import { detectLocalLatestTreeVersion, readUpstreamPin } from "./downgrade_guard.js";

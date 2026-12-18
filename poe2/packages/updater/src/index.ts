@@ -13,20 +13,14 @@ export {
   POBTOOLS_LATEST_URL,
   POSIX_LUAJIT_COMMIT,
   POSIX_LUAUTF8_TAG,
-  resolveCacheDir,
   resolveEngineRef,
-  resolveEngineRoot,
   resolveMirror,
-  resolveProxy,
   resolveReleaseSource,
-  resolveRuntimeDir,
   rewriteGithubUrl,
   STATE_BOOTSTRAP_MISSING,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
-  USER_AGENT,
-  validateProxyUrl,
 } from "./constants.js";
 export { bootstrapEngine, checkAndApplyUpdates, runBootstrapPrecheck } from "./engine/bootstrap.js";
 export {
@@ -44,28 +38,13 @@ export {
   runtimeAssetName,
   runtimePin,
 } from "./engine/posix_runtime.js";
-
 export { detectLocalVersions, loadUpdateState } from "./engine/state.js";
-export {
-  BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING,
-  EngineBusyError,
-  isPermissionError,
-  UpdateAppError,
-} from "./errors.js";
-export { releaseFileLock, tryAcquireFileLock } from "./file_lock.js";
-export { atomicWriteFile, atomicWriteJson, ensureWritableDir, readJsonRecord } from "./json_io.js";
-export { currentLang, getActiveLang, SUPPORTED_LANGS, setActiveLang } from "./locale_cfg.js";
-export {
-  createHttpFetcher,
-  isLoopbackUrl,
-  resolveHttpFetcher,
-  shouldBypassProxy,
-} from "./net/http_fetch.js";
-export { createProxyAgents, PROXY_TUNNEL_SIGNAL, type ProxyAgents } from "./net/proxy_agents.js";
+export { BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING, EngineBusyError } from "./errors.js";
+export { createHttpFetcher, resolveHttpFetcher } from "./net/http_fetch.js";
+export type { HttpFetcher } from "./net/http_types.js";
 export {
   assetUrl,
   fetchSignedSums,
-  type HttpFetcher,
   latestReleaseTag,
   RELEASE_PLATFORMS,
   type ReleasePlatformTag,
@@ -83,18 +62,5 @@ export {
   verifyLocalDirSignature,
   verifySums,
 } from "./net/signature.js";
-export {
-  hasGlobalSkillSyncCandidate,
-  resolveSkillHomeDir,
-  SKILL_SETUP_REL_DIRS,
-  type SkillSyncErrorEntry,
-  type SkillSyncRefreshedEntry,
-  type SkillSyncResult,
-  type SkillSyncSkippedEntry,
-  type SkillSyncUpToDateEntry,
-  syncDeployedSkills,
-  writeManagedSkillManifest,
-} from "./skill_sync.js";
-export { assertSafeSkillDeployTarget, formatSkillSyncError } from "./skill_sync_guards.js";
 export { verifyPobToolsManifest, verifyPobToolsSignature } from "./zh_pack/trust.js";
 export { extractZipSafely, fetchPobToolsLatestInfo } from "./zh_pack/zip.js";

@@ -31,12 +31,11 @@ export {
   resolvePinnedLuajitBinary,
   stripSessionSecretsFromEnv,
 } from "./engine_command.js";
+export { resolveEngineRoot } from "./engine_root.js";
 export {
   BridgeContractError,
   detectDroppedItemsAgainstLoaded,
-  isPidAlive,
   MAX_UNDO_STEPS,
-  resolveSchemaErrorCode,
   sanitizeBridgeError,
   validatePoe2XmlRoot,
   validateRpcMethod,

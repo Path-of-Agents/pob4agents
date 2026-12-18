@@ -22,7 +22,8 @@ import {
   queryGameData,
   verifyGroundFactCards,
 } from "@pob4agents/importers";
-import { detectLocalVersions, resolveEngineRoot } from "@pob4agents/updater";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
+import { detectLocalVersions } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";

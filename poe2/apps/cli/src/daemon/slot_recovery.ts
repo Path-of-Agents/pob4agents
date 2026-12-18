@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isRecord } from "@pob4agents/core";
 import type { BridgeClient } from "@pob4agents/lua-bridge";
-import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "@pob4agents/updater";
+import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "@pob4agents/platform";
 import type { DaemonSlotRecord } from "./types.js";
 
 export const SLOT_RECOVERY_FILENAME = "slots_recovery.json" as const;

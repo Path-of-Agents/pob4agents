@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isRecord } from "@pob4agents/core";
-import { isPidAlive } from "@pob4agents/lua-bridge";
+import { isPidAlive } from "./pid.js";
 
 /**
  * Cross-process lock files (`{pid, ts, token}`, `ts` in seconds), created with

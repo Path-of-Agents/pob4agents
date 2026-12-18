@@ -2,6 +2,7 @@
 import {
   type CliErrorEnvelope,
   type EnvelopeMeta,
+  ERROR_CODES,
   type ErrorCategory,
   type ErrorCode,
   type ErrorDetail,
@@ -20,6 +21,21 @@ export const EXIT_CODES = {
   ENGINE_UNAVAILABLE: 5,
   INTERNAL: 10,
 } as const;
+
+/**
+ * Resolve a schema ErrorCode dynamically from `ERROR_CODES` without unsafe `as` casts.
+ * Compiles cleanly before new error codes land in `@pob4agents/schema` and emits them
+ * automatically as soon as they are present in `ERROR_CODES`.
+ */
+export function resolveSchemaErrorCode(preferred: string, fallback: ErrorCode): ErrorCode {
+  for (const code of ERROR_CODES) {
+    const candidate: string = code;
+    if (candidate === preferred) {
+      return code;
+    }
+  }
+  return fallback;
+}
 
 export interface AppErrorOptions {
   readonly exitCode?: number;

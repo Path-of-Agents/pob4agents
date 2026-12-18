@@ -9,6 +9,7 @@
     { "path": "./packages/craft/tsconfig.test.json" },
     { "path": "./packages/solvers" },
     { "path": "./packages/solvers/tsconfig.test.json" },
+    { "path": "./packages/platform" },
     { "path": "./packages/lua-bridge" },
     { "path": "./packages/updater" },
     { "path": "./packages/importers" },

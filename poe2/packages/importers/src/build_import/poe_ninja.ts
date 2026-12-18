@@ -18,7 +18,7 @@ import {
   trimOuterChars,
   trimTrailingChars,
 } from "@pob4agents/core";
-import { isLoopbackUrl } from "@pob4agents/updater";
+import { isLoopbackUrl } from "@pob4agents/platform";
 import {
   assertNotOffline,
   createNetHttpClient,

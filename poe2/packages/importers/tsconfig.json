@@ -10,7 +10,7 @@
   "references": [
     { "path": "../schema" },
     { "path": "../core" },
-    { "path": "../lua-bridge" },
-    { "path": "../updater" }
+    { "path": "../platform" },
+    { "path": "../lua-bridge" }
   ]
 }

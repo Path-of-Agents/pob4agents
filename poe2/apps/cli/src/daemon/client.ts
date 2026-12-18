@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import http from "node:http";
 import { AppError, EXIT_CODES, GAME_ID, isRecord, TOKEN_HEADER } from "@pob4agents/core";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
+import { resolveRuntimeDir } from "@pob4agents/platform";
 import {
   DAEMON_MAX_RPC_BODY_BYTES,
   DAEMON_PROTOCOL_VERSION,
@@ -10,7 +12,6 @@ import {
   ErrorCategorySchema,
   ErrorCodeSchema,
 } from "@pob4agents/schema";
-import { resolveEngineRoot, resolveRuntimeDir } from "@pob4agents/updater";
 import { CLI_VERSION } from "../version.js";
 import {
   acquireDaemonStartLock,

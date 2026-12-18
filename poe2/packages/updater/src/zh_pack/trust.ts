@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import crypto from "node:crypto";
-import { UpdateAppError } from "../errors.js";
-import { decodeResponseText, type HttpFetcher, type HttpFetchResponse } from "../net/releases.js";
+import { UpdateAppError } from "@pob4agents/platform";
+import type { HttpFetcher, HttpFetchResponse } from "../net/http_types.js";
+import { decodeResponseText } from "../net/releases.js";
 import { SignatureVerificationError, type SignatureVerificationResult } from "../net/signature.js";
 
 /**

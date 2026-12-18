@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import crypto from "node:crypto";
 import { EXIT_CODES, isRecord, parseSemverTuple, readOptionalString } from "@pob4agents/core";
+import { UpdateAppError } from "@pob4agents/platform";
 import {
   LARGE_DOWNLOAD_IDLE_TIMEOUT_MS,
   METADATA_FETCH_TIMEOUT_MS,
@@ -10,9 +11,9 @@ import {
   type ReleaseSource,
   resolveReleaseTagOverride,
 } from "../constants.js";
-import { UpdateAppError } from "../errors.js";
 import { fetchWithRetry, type SleepFn } from "../net/download_throttle.js";
-import { assetUrl, channelJsonUrl, decodeResponseText, type HttpFetcher } from "../net/releases.js";
+import type { HttpFetcher } from "../net/http_types.js";
+import { assetUrl, channelJsonUrl, decodeResponseText } from "../net/releases.js";
 import { parseSha256Sums, SIG_NAME, SUMS_NAME, verifyManifestSignature } from "../net/signature.js";
 
 const METADATA_RETRY_ATTEMPTS = 3;

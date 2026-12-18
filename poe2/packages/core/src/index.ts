@@ -32,6 +32,7 @@ export {
   POE1_INSTALL_URL,
   POE1_PRODUCT,
   poe1Redirect,
+  resolveSchemaErrorCode,
   toAppError,
 } from "./errors.js";
 export {

@@ -3,13 +3,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import {
-  createHttpFetcher,
-  latestReleaseTag,
-  resolveHttpFetcher,
-  resolveProxy,
-  validateProxyUrl,
-} from "@pob4agents/updater";
+import { resolveProxy, validateProxyUrl } from "@pob4agents/platform";
+import { createHttpFetcher, latestReleaseTag, resolveHttpFetcher } from "@pob4agents/updater";
 
 /** A forward proxy that records each request and answers plain-HTTP ones itself. */
 async function startRecordingProxy(): Promise<{

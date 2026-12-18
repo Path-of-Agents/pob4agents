@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { AppError, ENGINE_SUBDIR, readOptionalString } from "@pob4agents/core";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
+import { atomicWriteFile, isProgrammingError } from "@pob4agents/platform";
 import {
   buildPob2ManifestUrl,
   METADATA_FETCH_TIMEOUT_MS,
@@ -14,11 +15,10 @@ import {
   STATE_UP_TO_DATE,
   STATE_UPDATED,
 } from "../constants.js";
-import { EngineLockError, isProgrammingError } from "../errors.js";
-import { atomicWriteFile } from "../json_io.js";
+import { EngineLockError } from "../errors.js";
 import type { SleepFn } from "../net/download_throttle.js";
+import type { HttpFetcher } from "../net/http_types.js";
 import { probeRawDirectReachability } from "../net/raw_direct.js";
-import type { HttpFetcher } from "../net/releases.js";
 import { isSignatureVerificationError } from "../net/signature.js";
 import {
   evaluatePobToolsUpdate,

@@ -2,8 +2,11 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveRealExecPath } from "@pob4agents/lua-bridge";
-import { POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG } from "../constants.js";
+import {
+  POSIX_LUAJIT_COMMIT,
+  POSIX_LUAUTF8_TAG,
+  resolveRealExecPath,
+} from "@pob4agents/lua-bridge";
 import { releasePlatformTag } from "../net/releases.js";
 
 export const POSIX_RUNTIME_FILES = ["bin/luajit", "bin/lua-utf8.so"] as const;

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
+import { UpdateAppError } from "@pob4agents/platform";
 import {
   bootstrapEngine,
   buildPob2ManifestUrl,
@@ -20,7 +21,6 @@ import {
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
-  UpdateAppError,
 } from "@pob4agents/updater";
 import {
   POB2_DEFAULT_BRANCH,

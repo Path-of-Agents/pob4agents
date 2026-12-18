@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@pob4agents/core": "workspace:*",
+    "@pob4agents/platform": "workspace:*",
     "@pob4agents/schema": "workspace:*",
     "koffi": "catalog:"
   },

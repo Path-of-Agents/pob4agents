@@ -3,8 +3,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE_SUBDIR, EXIT_CODES, ownValue } from "@pob4agents/core";
+import { UpdateAppError } from "@pob4agents/platform";
 import { POB2_DEFAULT_BRANCH, rewriteGithubUrl } from "../constants.js";
-import { UpdateAppError } from "../errors.js";
 
 export const SLIM_IMAGE_EXTS: ReadonlySet<string> = new Set([
   ".png",

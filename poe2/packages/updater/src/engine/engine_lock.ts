@@ -4,11 +4,11 @@ import path from "node:path";
 import { boundedErrorMessage, echoPath } from "@pob4agents/core";
 import {
   createRuntimeDirPermissionError,
-  EngineBusyError,
-  EngineLockError,
   isPermissionError,
-} from "../errors.js";
-import { releaseFileLock, tryAcquireFileLock } from "../file_lock.js";
+  releaseFileLock,
+  tryAcquireFileLock,
+} from "@pob4agents/platform";
+import { EngineBusyError, EngineLockError } from "../errors.js";
 
 export const BACKUP_DIRNAME = ".bak" as const;
 export const STAGING_DIRNAME = ".staging" as const;
