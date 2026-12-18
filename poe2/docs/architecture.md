@@ -39,7 +39,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 - `schema`, `core`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
 - Only `lua-bridge` depends on or imports `koffi`. OS clipboard access lives only in `apps/cli/src/cli/clipboard.ts`.
-- `tools/arch-lint`, `tools/data-pipeline` and `tools/golden-parity` depend on no workspace package, and nothing depends on them.
+- Nothing depends on `tools/*`: `tools/arch-lint` and `tools/golden-parity` depend on no workspace package, and `tools/data-pipeline` may depend on L0 `@pob4agents/core`.
 
 ## Engine and paths
 

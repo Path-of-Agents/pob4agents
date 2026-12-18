@@ -7,11 +7,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { parseCookbookMarkdown } from "@pob4agents/core";
 import {
   buildCookbookAsset,
   checkCookbookDrift,
   compileCookbookEntriesDir,
-  parseCookbookMarkdown,
   TOTAL_BUNDLE_BUDGET_BYTES,
 } from "../src/index.js";
 

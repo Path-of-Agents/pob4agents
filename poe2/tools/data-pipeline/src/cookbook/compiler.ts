@@ -2,11 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseCookbookMarkdown } from "@pob4agents/core";
 import { z } from "zod";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
-import { parseCookbookMarkdown } from "./frontmatter.js";
 import { type CookbookCompileViolation, validateEntrySecurity } from "./security.js";
 
 export type { CookbookCompileViolation } from "./security.js";

@@ -6,8 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isRecord } from "@pob4agents/core";
-import { parseCookbookMarkdown } from "../src/cookbook/frontmatter.js";
+import { isRecord, parseCookbookMarkdown } from "@pob4agents/core";
 import { renderSafeMarkdownToHtml } from "../src/cookbook/markdown_html.js";
 import {
   COOKBOOK_CSP_HEADER,
