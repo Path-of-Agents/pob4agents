@@ -38,6 +38,7 @@ import {
   parseGemsLuaText,
   parseSkillQualityStatsLuaText,
 } from "./gem_quality_parser.js";
+import { parseGeneratedUniquesLuaText } from "./generated_uniques_parser.js";
 import {
   type CompanionRecord,
   parseQuestRewardsLuaText,
@@ -555,6 +556,24 @@ export class GameDataStore {
             itemClass,
           );
           out.push(...parsed);
+        }
+        const generatedPath = path.join(uniquesDir, "Special", "Generated.lua");
+        if (fs.existsSync(generatedPath) && fs.statSync(generatedPath).isFile()) {
+          const modVeiledPath = path.join(resolveGameDir(this.engineDir), "Data", "ModVeiled.lua");
+          const modVeiledSrc =
+            fs.existsSync(modVeiledPath) && fs.statSync(modVeiledPath).isFile()
+              ? fs.readFileSync(modVeiledPath, "utf8")
+              : undefined;
+          const seenNames = new Set(out.map((u) => u.name.toLowerCase()));
+          for (const gen of parseGeneratedUniquesLuaText(
+            fs.readFileSync(generatedPath, "utf8"),
+            modVeiledSrc,
+          )) {
+            if (!seenNames.has(gen.name.toLowerCase())) {
+              seenNames.add(gen.name.toLowerCase());
+              out.push(gen);
+            }
+          }
         }
       }
     }

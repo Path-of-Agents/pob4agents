@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readBooleanOr, readStringOr } from "@pob4agents/core";
+import {
+  classifySupportEmotionConflict,
+  type DarknessPassiveTextInput,
+  type DarknessSkillInput,
+  detectDarknessBuildState,
+  readBooleanOr,
+  readStringOr,
+} from "@pob4agents/core";
 import type { SupportMetaLookupEntry } from "@pob4agents/importers";
 import { KNOWN_LINEAGE_SUPPORTS, stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
-import { readInteger, readRecordArray } from "../worker_adapter.js";
-import type { SkippedSupportConflict } from "./rank_supports_types.js";
+import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";
+import type {
+  RankedSupportEmotionConflict,
+  SkippedSupportConflict,
+} from "./rank_supports_types.js";
 
 export interface EquippedGemInfo {
   readonly groupIndex: number;
@@ -283,4 +293,82 @@ export function checkCandidateConflict(
     }
   }
   return null;
+}
+
+export function buildSupportEmotionConflictInfo(cand: {
+  readonly name: string;
+  readonly skillId: string;
+  readonly gemId: string;
+}): RankedSupportEmotionConflict | undefined {
+  const kind = classifySupportEmotionConflict(cand);
+  if (kind === null) {
+    return undefined;
+  }
+  if (kind === "darkness_to_rage_bridge") {
+    return {
+      kind,
+      note: "Intentional Darkness->Rage bridge: converts consumed Darkness into Rage (100%).",
+    };
+  }
+  return {
+    kind,
+    note: "Rage gain removes Darkness in PoE2 1.0 (mutually exclusive Emotion resources; unmodeled in PoB2).",
+  };
+}
+
+export async function detectDarknessForSupportRanking(
+  worker: AnalyzerWorker,
+  groups: readonly Readonly<Record<string, unknown>>[],
+): Promise<boolean> {
+  const enabledSkills: DarknessSkillInput[] = [];
+  for (const grp of groups) {
+    if (grp.enabled === false) {
+      continue;
+    }
+    const g1 = readRecordArray(grp, "gems");
+    const gems = g1.length > 0 ? g1 : readRecordArray(grp, "gemList");
+    for (const gem of gems) {
+      if (gem.enabled === false) {
+        continue;
+      }
+      const name = (readStringOr(gem, "nameSpec") || readStringOr(gem, "name")).trim();
+      const skillId = readStringOr(gem, "skillId").trim();
+      const gemId = readStringOr(gem, "gemId").trim();
+      if (name.length > 0 || skillId.length > 0 || gemId.length > 0) {
+        enabledSkills.push({
+          ...(name.length > 0 ? { name } : {}),
+          ...(skillId.length > 0 ? { skillId } : {}),
+          ...(gemId.length > 0 ? { gemId } : {}),
+          isSupport: gem.support === true,
+        });
+      }
+    }
+  }
+  if (detectDarknessBuildState({ enabledSkills }).active) {
+    return true;
+  }
+  const treePayload: Record<string, unknown> = await worker
+    .call("get_tree_state", {})
+    .catch((): Record<string, unknown> => ({}));
+  const rawAlloc = treePayload.allocatedNodes;
+  const allocatedNodeIds = Array.isArray(rawAlloc)
+    ? rawAlloc
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+        .map((n) => Math.trunc(n))
+    : [];
+  const allocatedNodeTexts: DarknessPassiveTextInput[] = readRecordArray(treePayload, "nodes")
+    .filter((n) => n.allocated !== false)
+    .map((n) => {
+      const id = readInteger(n, "id", 0);
+      const name = readStringOr(n, "name") || readStringOr(n, "dn");
+      const stats = Array.isArray(n.stats)
+        ? n.stats.filter((s): s is string => typeof s === "string")
+        : [];
+      return {
+        ...(id > 0 ? { id } : {}),
+        ...(name.length > 0 ? { name } : {}),
+        stats,
+      };
+    });
+  return detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active;
 }

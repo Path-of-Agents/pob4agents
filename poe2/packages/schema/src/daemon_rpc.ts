@@ -162,6 +162,7 @@ export const DAEMON_RPC_PARAMS = {
     tier: z.number().int().min(0).max(10).nullish(),
     family: nonBlankStr,
     include_unobtainable: bool,
+    include_rage: bool,
     replace: posInt,
     rank: z.enum(["dps", "ehp"]).nullish(),
     top: z.number().int().min(1).max(120).nullish(),

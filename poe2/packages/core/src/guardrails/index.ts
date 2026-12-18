@@ -40,6 +40,17 @@ export {
   validateCookbookEntry,
 } from "./cookbook_validation.js";
 export {
+  classifyKnownRageUnique,
+  classifySupportEmotionConflict,
+  type DarknessItemInput,
+  type DarknessPassiveTextInput,
+  type DarknessSkillInput,
+  detectDarknessBuildState,
+  isRageGainTradeFilter,
+  matchPlayerRageGainMod,
+  normalizeWrappedModLines,
+} from "./emotion_conflict.js";
+export {
   buildFactCardIndex,
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,

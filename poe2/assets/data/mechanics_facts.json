@@ -1471,5 +1471,41 @@
     "formula_expr": "HonourResCap = min(75% + MaxHonourResFromRelics, 90%); SekhemasWardHitCausesHonourLoss_1_0 = TRUE; ZarokhUniqueRelics >= 1 (scales with +% Relic Quantity)",
     "source_ref": "PoE2 Patch 1.0.0 Notes (L640, L1826); https://www.poe2wiki.net/wiki/Relics",
     "patch_verified": "1.0.0"
+  },
+  {
+    "slug": "darkness_rage_valour_emotion_exclusivity_1_0",
+    "title": "Darkness, Rage & Valour Emotion Pool Mutual Exclusion (PoE2 1.0; Unmodeled in PoB2)",
+    "category": "combat",
+    "tags": [
+      "darkness",
+      "rage",
+      "valour",
+      "emotion",
+      "emotion resource",
+      "inner rage",
+      "eclipse",
+      "dark fortune",
+      "meginord's girdle",
+      "heart of the well",
+      "embrace the night",
+      "nightguard",
+      "assassin",
+      "shadow",
+      "黑暗",
+      "怒火",
+      "盛怒",
+      "勇气",
+      "英勇",
+      "情绪资源",
+      "内在怒火",
+      "泉井之心",
+      "梅吉诺德",
+      "1.0.0"
+    ],
+    "poe1_or_stale_trap": "Assuming Darkness and Rage can stack simultaneously in PoE2 1.0 (PoB2 v0.26.0 does NOT model Darkness or its mutual exclusion with Rage), slotting Rage I-III / Heart of the Well Rage-on-Hit / Meginord's Girdle (>=200 Str) on an Assassin/Darkness build without realizing it strips Darkness and interrupts Eclipse, or confusing the 1.0 Shadow Darkness resource with legacy Chayula 'Embrace the Darkness' (renamed to 'Embrace the Night' / Nightguard #14793).",
+    "poe2_live_rule": "In PoE2 1.0, Darkness, Rage, and Valour share a mutually exclusive Emotion resource pool: (1) Darkness (Shadow/Assassin Ambush resource: BaseMaximumDarkness=30, 30s decay delay, 5/s decay, +2% MORE damage per Darkness when Ambushing) vs Rage (BaseMaximumRage=30, +1% MORE Attack damage per Rage, 4s delay, max 1 hit-gain per 0.5s) vs Valour (base_maximum_valour=40, +1% MORE Armour & Evasion per Valour, 20s duration; cannot gain Rage or Darkness while holding Valour). Gaining Rage while holding Darkness removes an equal amount of Darkness (canceling Ambush scaling and prematurely ending Eclipse), and vice versa; (2) Inner Rage (SupportDeathsFuryPlayer) is an explicit intentional bridge that grants Rage equal to 100% of Darkness consumed — flag as a bridge trade-off rather than a blind conflict; (3) Keystone Embrace the Night (#14793, grants Nightguard and removes Spirit) replaced legacy Acolyte of Chayula Darkness and is NOT part of the Darkness/Rage/Valour emotion pool; (4) PoB2 v0.26.0 does not model Darkness or Darkness-vs-Rage mutual exclusion — high-risk conflict sources to audit are Rage I/II/III, Bloodthirst, Raging Cry, Relentless Rage, Helbrym's Hide, Heart of the Well desecrated mods (desecrated.stat_2709367754 Gain Rage on Melee Hit / desecrated.stat_3292710273 Gain Rage when Hit), and Meginord's Girdle (Gain 5-30 Rage when any Life Flask effect ends if you have at least 200 Strength; dormant when Str < 200).",
+    "formula_expr": "BaseMaxDarkness = 30 (+2% MORE/Darkness, 30s delay); BaseMaxRage = 30 (+1% MORE Attack/Rage, 4s delay); BaseMaxValour = 40 (+1% MORE Armour&Evasion/Valour); Gain(Rage) removes equal Darkness; InnerRage converts 100% consumed Darkness -> Rage; EmbraceTheNight(#14793) = Nightguard (non-Darkness)",
+    "source_ref": "PoB2 v0.26.0 Data/Misc.lua (BaseMaximumDarkness/BaseMoreDamagePerDarkness/BaseMaximumRage/base_maximum_valour) & Data/Skills/sup_str.lua (SupportDeathsFuryPlayer); PoE2DB 1.0 (Darkness/Rage/Valour & Meginord's Girdle)",
+    "patch_verified": "1.0.0"
   }
 ]

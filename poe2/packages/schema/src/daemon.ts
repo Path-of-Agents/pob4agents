@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
 import { DiagnoseCookbookNoteSchema } from "./cookbook.js";
+import { DarknessRageAuditResultSchema } from "./emotion_conflict.js";
 import { GameIdSchema } from "./envelope.js";
 import { RedTextGateSummarySchema, UnsupportedModsAuditSchema } from "./red_text.js";
 import { SquireSummarySchema } from "./squire.js";
@@ -262,6 +263,7 @@ export const DiagnoseOutputSchema = z.object({
     resistances: ResistanceAuditSchema,
     dehydration: DehydrationAuditSchema.or(z.record(z.string(), z.unknown())),
     unsupportedMods: UnsupportedModsAuditSchema.exactOptional(),
+    darknessRageAudit: DarknessRageAuditResultSchema.exactOptional(),
     squire: SquireSummarySchema.exactOptional(),
   }),
   redTextGate: RedTextGateSummarySchema.exactOptional(),

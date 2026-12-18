@@ -210,6 +210,14 @@ export {
   WeightsOverridesSchema,
 } from "./data_assets.js";
 export {
+  type DarknessRageAuditResult,
+  DarknessRageAuditResultSchema,
+  type DarknessRageConflictEntry,
+  type DarknessSignal,
+  type EmotionSupportConflictKind,
+  type TradeListingEmotionConflictKind,
+} from "./emotion_conflict.js";
+export {
   type EnemyElementResistDetail,
   type EnemyEleResistElement,
   type EnemyEleResistsContext,

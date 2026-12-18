@@ -109,6 +109,7 @@ export function registerSkillsSupportsHandler(
     const gemLevel = readOptionalNumber(params, "gem_level");
     const gemQuality = readOptionalNumber(params, "gem_quality");
     const includeUnobtainable = readOptionalBoolean(params, "include_unobtainable") === true;
+    const includeRage = readOptionalBoolean(params, "include_rage") === true;
 
     return runGated(target, ack, async (worker) =>
       Object.fromEntries(
@@ -126,6 +127,7 @@ export function registerSkillsSupportsHandler(
             tier,
             family,
             includeUnobtainable,
+            ...(includeRage ? { includeRage: true } : {}),
             rank,
             top,
             maxCandidates,

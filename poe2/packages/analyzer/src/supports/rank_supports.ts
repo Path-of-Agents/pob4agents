@@ -29,8 +29,10 @@ import {
   workerStampOptions,
 } from "../worker_adapter.js";
 import {
+  buildSupportEmotionConflictInfo,
   checkCandidateConflict,
   collectEquippedSupports,
+  detectDarknessForSupportRanking,
   findPrimaryActiveSkillQuery,
   resolveSupportMeta,
 } from "./rank_supports_conflicts.js";
@@ -167,6 +169,7 @@ function buildRankedRows(
   defaultGemQuality: number,
   rank: RankSupportsMetric,
   top: number,
+  darknessActive: boolean,
 ): {
   readonly ranked: readonly RankedSupportCandidateRow[];
   readonly evaluatedCount: number;
@@ -191,13 +194,23 @@ function buildRankedRows(
       readFiniteNumber(row, "spiritUnreservedAfter", baseline.spiritUnreserved),
       2,
     );
+    const resolvedName = meta?.name ?? rowName;
+    const resolvedGemId = meta?.gemId ?? readStringOr(row, "gemId");
+    const resolvedSkillId = meta?.skillId ?? rowSkillId;
+    const emotionConflict = darknessActive
+      ? buildSupportEmotionConflictInfo({
+          name: resolvedName,
+          gemId: resolvedGemId,
+          skillId: resolvedSkillId,
+        })
+      : undefined;
     evaluatedRows.push({
-      name: meta?.name ?? rowName,
+      name: resolvedName,
       zhCn: meta?.zhCn ?? "",
       zhTw: meta?.zhTw ?? "",
       localizedName: meta?.localizedName ?? rowName,
-      gemId: meta?.gemId ?? readStringOr(row, "gemId"),
-      skillId: meta?.skillId ?? rowSkillId,
+      gemId: resolvedGemId,
+      skillId: resolvedSkillId,
       ...(meta?.tier !== undefined ? { tier: meta.tier } : {}),
       isLineage: meta?.isLineage === true,
       ...(meta?.gemFamily !== undefined ? { gemFamily: meta.gemFamily } : {}),
@@ -219,10 +232,16 @@ function buildRankedRows(
       supportsAllParts: meta?.supportsAllParts ?? true,
       ...(meta?.unlockedBy !== undefined ? { unlockedBy: meta.unlockedBy } : {}),
       obtainable: meta?.obtainable ?? true,
+      ...(emotionConflict !== undefined ? { emotionConflict } : {}),
     });
   }
 
   evaluatedRows.sort((a, b) => {
+    const conflictA = a.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
+    const conflictB = b.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
+    if (conflictA !== conflictB) {
+      return conflictA - conflictB;
+    }
     const primaryA = rank === "ehp" ? a.ehpDelta : a.dpsDelta;
     const primaryB = rank === "ehp" ? b.ehpDelta : b.dpsDelta;
     if (primaryB !== primaryA) {
@@ -265,8 +284,14 @@ function buildRankWarnings(input: {
   readonly allZeroTargetMetric: boolean;
   readonly verified: boolean;
   readonly drift: readonly string[];
+  readonly excludedRageNames: readonly string[];
 }): readonly string[] {
   const warnings: string[] = [...input.offlineWarnings];
+  if (input.excludedRageNames.length > 0) {
+    warnings.push(
+      `Darkness build guardrail: excluded ${input.excludedRageNames.length} Rage-gaining support(s) (${input.excludedRageNames.join(", ")}) due to PoE2 1.0 Darkness/Rage mutual exclusion; pass --include-rage to evaluate them with conflict tags.`,
+    );
+  }
   if (input.truncatedCandidates > 0) {
     warnings.push(
       `Evaluated ${input.evalPoolCount} of ${input.eligibleCount} eligible supports (${input.truncatedCandidates} truncated; pass --max-candidates ${Math.min(input.eligibleCount, HARD_MAX_CANDIDATES)} for a full scan or narrow with --part/--only-part/--only-require/--lineage/--tier).`,
@@ -341,14 +366,17 @@ function buildEligibleSupportPool(
   equipped: ReturnType<typeof collectEquippedSupports>,
   spiritSupportNamesLow: ReadonlySet<string>,
   maxCandidates: number,
+  filterDarknessRage: boolean,
 ): {
   readonly eligible: readonly OfflineSupportCandidate[];
   readonly evalPool: readonly OfflineSupportCandidate[];
   readonly skippedConflicts: readonly SkippedSupportConflict[];
+  readonly excludedRageNames: readonly string[];
   readonly truncated: boolean;
   readonly truncatedCandidates: number;
 } {
   const skippedConflicts: SkippedSupportConflict[] = [];
+  const excludedRageNames: string[] = [];
   const eligible = offlineRes.items.filter((cand) => {
     const conflict = checkCandidateConflict(
       cand,
@@ -359,6 +387,21 @@ function buildEligibleSupportPool(
     if (conflict !== null) {
       skippedConflicts.push(conflict);
       return false;
+    }
+    if (filterDarknessRage) {
+      const emotion = buildSupportEmotionConflictInfo(cand);
+      if (emotion?.kind === "darkness_rage_conflict") {
+        excludedRageNames.push(cand.name);
+        skippedConflicts.push({
+          name: cand.name,
+          skillId: cand.skillId,
+          ...(cand.gemFamily !== undefined ? { gemFamily: cand.gemFamily } : {}),
+          reason: "emotion_resource_conflict",
+          conflictWith: "Darkness",
+          conflictGroupIndex: 0,
+        });
+        return false;
+      }
     }
     return true;
   });
@@ -383,6 +426,7 @@ function buildEligibleSupportPool(
     eligible,
     evalPool,
     skippedConflicts,
+    excludedRageNames,
     truncated: truncatedCandidates > 0,
     truncatedCandidates,
   };
@@ -469,8 +513,21 @@ export async function rankBuildSupports(
     limit: 500,
   });
 
-  const { eligible, evalPool, skippedConflicts, truncated, truncatedCandidates } =
-    buildEligibleSupportPool(offlineRes, equipped, spiritSupportNamesLow, maxCandidates);
+  const darknessActive = await detectDarknessForSupportRanking(worker, groups);
+  const {
+    eligible,
+    evalPool,
+    skippedConflicts,
+    excludedRageNames,
+    truncated,
+    truncatedCandidates,
+  } = buildEligibleSupportPool(
+    offlineRes,
+    equipped,
+    spiritSupportNamesLow,
+    maxCandidates,
+    darknessActive && options.includeRage !== true,
+  );
   const candBySkillId = new Map(evalPool.map((c) => [c.skillId.toLowerCase(), c]));
   const candByName = new Map(evalPool.map((c) => [c.name.toLowerCase(), c]));
 
@@ -509,6 +566,7 @@ export async function rankBuildSupports(
       defaultGemQuality,
       rank,
       top,
+      darknessActive,
     );
 
   const warnings = buildRankWarnings({
@@ -522,6 +580,7 @@ export async function rankBuildSupports(
     allZeroTargetMetric,
     verified,
     drift,
+    excludedRageNames,
   });
 
   return attachVersionStamp(

@@ -86,15 +86,15 @@ function findPrimaryZhName(
   zhByEnLow: ReadonlyMap<string, readonly string[]>,
   refUniques: readonly Poe2ReferenceEntry[],
 ): string | undefined {
-  const fromPatch = zhByEnLow.get(enLow);
-  if (fromPatch !== undefined && fromPatch.length > 0) {
-    const simplified = fromPatch.find((z) => foldHan(z) === z);
-    return simplified ?? fromPatch[0];
-  }
   for (const ref of refUniques) {
     if (ref.nameZh !== undefined && refMatchesEnKey(ref.name.toLowerCase(), enLow)) {
       return ref.nameZh;
     }
+  }
+  const fromPatch = zhByEnLow.get(enLow);
+  if (fromPatch !== undefined && fromPatch.length > 0) {
+    const simplified = fromPatch.find((z) => foldHan(z) === z);
+    return simplified ?? fromPatch[0];
   }
   return undefined;
 }
@@ -250,7 +250,11 @@ export function queryUniquesData(
     }
     seenEnLow.add(uKey);
     matchedEngineRecords.push(u);
-    const localizedName = zhHit?.zh ?? findPrimaryZhName(uKey, idx.zhByEnLow, idx.refUniques);
+    const refPrimaryZh = findPrimaryZhName(uKey, idx.zhByEnLow, idx.refUniques);
+    const localizedName =
+      refPrimaryZh !== undefined && idx.refUniques.some((r) => r.nameZh === refPrimaryZh)
+        ? refPrimaryZh
+        : (zhHit?.zh ?? refPrimaryZh);
     const record: Record<string, unknown> = {
       ...u,
       ...(localizedName !== undefined ? { localizedName } : {}),

@@ -12,6 +12,7 @@ import {
   buildBasicSecurableQuery,
   type EvaluatedCandidateItem,
   extractWeightedBodyFromPobQuery,
+  filterDarknessConflictingTradeQuery,
   lockSecurableQuery,
   recommendForSlot,
 } from "@pob4agents/importers";
@@ -33,6 +34,7 @@ import {
   resolveDefaultLeagueForRealm,
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
+import { detectLiveDarknessTradeContext, type LiveDarknessTradeContext } from "./slot_query.js";
 
 type RecommendForSlotResult = Awaited<ReturnType<typeof recommendForSlot>>;
 type RecommendedListingRow = RecommendForSlotResult["results"][number];
@@ -86,6 +88,18 @@ function formatSignedScore(val: number): string {
   return `${sign}${val.toFixed(3)}`;
 }
 
+function formatListingEmotionTag(row: RecommendedListingRow): string {
+  const ec = row.emotionConflict;
+  if (ec === undefined) {
+    return "";
+  }
+  if (ec.kind === "darkness_rage_conflict") {
+    return " [Darkness Conflict]";
+  }
+  const reqStr = ec.requiredStr ?? 200;
+  return ` [Rage@Str>=${reqStr}]`;
+}
+
 function renderTradeRecommendMarkdown(
   rec: RecommendForSlotResult,
   safeWarnings: readonly string[],
@@ -111,8 +125,9 @@ function renderTradeRecommendMarkdown(
         "| --- | --- | --- | --- | --- | --- |",
       );
       for (const row of rec.results) {
+        const tag = escapeMdCell(formatListingEmotionTag(row));
         lines.push(
-          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | unverified |`,
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | unverified${tag} |`,
         );
       }
     } else {
@@ -123,8 +138,9 @@ function renderTradeRecommendMarkdown(
       );
       for (const row of rec.results) {
         const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
+        const tag = escapeMdCell(formatListingEmotionTag(row));
         lines.push(
-          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status} |`,
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status}${tag} |`,
         );
       }
     }
@@ -264,6 +280,7 @@ export async function handleTradeRecommend(
   const parsed = parseSubFlags(
     args,
     {
+      booleans: ["--include-rage"],
       strings: [
         "--slot",
         "--realm",
@@ -313,6 +330,7 @@ export async function handleTradeRecommend(
     parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 20, fallback: 5 }) ?? 5;
   const explicitTarget = parsed.strings.get("--target");
   const target = resolveTargetSlot(explicitTarget, ctx.env);
+  const includeRage = parsed.booleans.get("--include-rage") === true;
 
   const resolved = await resolveRecommendBaseQuery(ctx, {
     queryRaw: parsed.strings.get("--query"),
@@ -323,9 +341,15 @@ export async function handleTradeRecommend(
     target,
     explicitTarget,
   });
-  const baseQuery = resolved.baseQuery;
   const daemonAvailable = resolved.daemonAvailable;
-  const preWarnings = resolved.warnings;
+  const darknessCtx: LiveDarknessTradeContext = daemonAvailable
+    ? await detectLiveDarknessTradeContext(ctx, target)
+    : { active: false, currentStr: null };
+  const guardedQuery = darknessCtx.active
+    ? filterDarknessConflictingTradeQuery(resolved.baseQuery, [], { includeRage })
+    : { query: resolved.baseQuery, warnings: [] };
+  const baseQuery = guardedQuery.query;
+  const preWarnings = [...resolved.warnings, ...guardedQuery.warnings];
 
   const finalQuery = applyTradeFilters(baseQuery, { budget, currency });
   const evaluateItems = daemonAvailable
@@ -374,6 +398,15 @@ export async function handleTradeRecommend(
     offline: session.offline,
     priceBook,
     client: session.client,
+    ...(darknessCtx.active
+      ? {
+          darknessGuardrail: {
+            active: true,
+            includeRage,
+            currentStr: darknessCtx.currentStr,
+          },
+        }
+      : {}),
     ...(evaluateItems !== undefined ? { evaluateItems } : {}),
   });
   const redTextGateWarning = await fetchLiveSlotRedTextGateWarning(ctx, target);

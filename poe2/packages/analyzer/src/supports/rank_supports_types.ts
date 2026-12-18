@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { GameDataStore } from "@pob4agents/importers";
-import type { Trade2Realm } from "@pob4agents/schema";
+import type { EmotionSupportConflictKind, Trade2Realm } from "@pob4agents/schema";
 import type { VersionStampMeta } from "../version_stamp.js";
 
 export type RankSupportsMetric = "dps" | "ehp";
 
-export type SupportConflictReason = "same_group_family_conflict" | "build_unique_support_conflict";
+export type SupportConflictReason =
+  | "same_group_family_conflict"
+  | "build_unique_support_conflict"
+  | "emotion_resource_conflict";
+
+export interface RankedSupportEmotionConflict {
+  readonly kind: EmotionSupportConflictKind;
+  readonly note: string;
+}
 
 export interface RankBuildSupportsOptions {
   readonly group?: number | undefined;
@@ -20,6 +28,7 @@ export interface RankBuildSupportsOptions {
   readonly tier?: number | undefined;
   readonly family?: string | undefined;
   readonly includeUnobtainable?: boolean | undefined;
+  readonly includeRage?: boolean | undefined;
   readonly rank?: RankSupportsMetric | undefined;
   readonly top?: number | undefined;
   readonly maxCandidates?: number | undefined;
@@ -71,6 +80,7 @@ export interface RankedSupportCandidateRow {
   readonly supportsAllParts: boolean;
   readonly unlockedBy?: readonly string[] | undefined;
   readonly obtainable: boolean;
+  readonly emotionConflict?: RankedSupportEmotionConflict | undefined;
 }
 
 export interface SkippedSupportConflict {

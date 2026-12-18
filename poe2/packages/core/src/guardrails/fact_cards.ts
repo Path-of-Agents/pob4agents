@@ -123,6 +123,15 @@ const ZH_GROUND_ALIASES: ReadonlyArray<readonly [string, string]> = Object.entri
   丝克玛: "sekhemas",
   荣誉抗性: "honour resistance",
   圣物数量: "relic quantity",
+  情绪资源: "darkness rage valour emotion",
+  内在怒火: "inner rage darkness",
+  泉井之心: "heart of the well darkness rage",
+  梅吉诺德: "meginord's girdle darkness rage",
+  黑暗: "darkness",
+  怒火: "rage",
+  盛怒: "rage",
+  勇气: "valour",
+  英勇: "valour",
 }).sort((a, b) => b[0].length - a[0].length);
 
 export interface FactCard {

@@ -144,6 +144,17 @@ function buildSecondaryAuditSignals(diag: DiagnoseBuildOutput): Record<string, u
       maxSustainableLevelDelta: diag.audit.manaSustainability.maxSustainableLevelDelta,
     };
   }
+  if (diag.audit.darknessRageAudit !== undefined) {
+    const dra = diag.audit.darknessRageAudit;
+    extra.darknessRageAudit = {
+      active: true,
+      hasActiveConflict: dra.hasActiveConflict,
+      ...(dra.currentStr !== undefined ? { currentStr: dra.currentStr } : {}),
+      signalSources: dra.signals.slice(0, 6).map((s) => s.source),
+      conflictCount: dra.conflicts.length,
+      bridgeCount: dra.bridges.length,
+    };
+  }
   return extra;
 }
 

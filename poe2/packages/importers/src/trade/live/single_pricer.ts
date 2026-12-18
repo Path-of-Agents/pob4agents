@@ -11,6 +11,10 @@ import type {
 import type { CxPriceBook } from "../../market/cx_valuation.js";
 
 import {
+  classifyTradeListingEmotionConflict,
+  type TradeListingEmotionConflict,
+} from "../emotion_conflict.js";
+import {
   type CompactListingRow,
   computeRobustPriceBand,
   type RobustPriceBand,
@@ -48,10 +52,17 @@ export interface EvaluatedCandidateItem {
   readonly ehpPct: number | null;
 }
 
+export interface DarknessTradeGuardrailOptions {
+  readonly active: boolean;
+  readonly includeRage?: boolean | undefined;
+  readonly currentStr?: number | null | undefined;
+}
+
 export interface RecommendForSlotOptions extends Trade2LiveSearchOptions {
   readonly slot: string;
   readonly limit?: number | undefined;
   readonly client?: Trade2Client | undefined;
+  readonly darknessGuardrail?: DarknessTradeGuardrailOptions | undefined;
   readonly evaluateItems?: (
     items: ReadonlyArray<{ readonly id: string; readonly itemText: string }>,
   ) => Promise<readonly EvaluatedCandidateItem[]> | undefined;
@@ -63,6 +74,7 @@ export interface RecommendedListingRow extends CompactListingRow {
   readonly scoreDelta: number;
   readonly dpsPct: number | null;
   readonly ehpPct: number | null;
+  readonly emotionConflict?: TradeListingEmotionConflict | undefined;
 }
 
 export interface RecommendForSlotResult {
@@ -137,6 +149,89 @@ export async function priceSingleItem(
     note: `L1 securable pricing from ${band.distinctAccounts} distinct account(s).`,
     band,
   };
+}
+
+function collectListingEmotionConflicts(
+  listings: readonly CompactListingRow[],
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  darknessGuard: DarknessTradeGuardrailOptions | null,
+): Map<string, TradeListingEmotionConflict> {
+  const conflictById = new Map<string, TradeListingEmotionConflict>();
+  if (darknessGuard === null) {
+    return conflictById;
+  }
+  for (const row of listings) {
+    const itemText = tradeListingToPob2ItemText(rawById.get(row.id) ?? {});
+    const hit = classifyTradeListingEmotionConflict(itemText, darknessGuard.currentStr);
+    if (hit !== null) {
+      conflictById.set(row.id, hit);
+    }
+  }
+  return conflictById;
+}
+
+function rankEvaluatedListings(
+  listings: readonly CompactListingRow[],
+  evalMap: ReadonlyMap<string, EvaluatedCandidateItem>,
+  conflictById: ReadonlyMap<string, TradeListingEmotionConflict>,
+  limit: number,
+  darknessGuard: DarknessTradeGuardrailOptions | null,
+): {
+  readonly rankedResults: readonly RecommendedListingRow[];
+  readonly byBase: readonly RecommendedListingRow[];
+  readonly upgradesCount: number;
+  readonly conflictWarning: string | null;
+} {
+  const combined: RecommendedListingRow[] = listings.map((row, idx) => {
+    const ev = evalMap.get(row.id);
+    const ec = conflictById.get(row.id);
+    return {
+      ...row,
+      rank: idx + 1,
+      valid: ev !== undefined ? ev.valid : false,
+      scoreDelta: ev !== undefined ? ev.scoreDelta : 0,
+      dpsPct: ev !== undefined ? ev.dpsPct : null,
+      ehpPct: ev !== undefined ? ev.ehpPct : null,
+      ...(ec !== undefined ? { emotionConflict: ec } : {}),
+    };
+  });
+  const demoteConflict = darknessGuard !== null && darknessGuard.includeRage !== true;
+  const sortRows = (a: RecommendedListingRow, b: RecommendedListingRow): number => {
+    if (demoteConflict) {
+      const ca = a.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
+      const cb = b.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
+      if (ca !== cb) {
+        return ca - cb;
+      }
+    }
+    return b.scoreDelta - a.scoreDelta;
+  };
+  const usable = combined.filter((r) => r.valid).sort(sortRows);
+  const upgrades = usable.filter((r) => r.scoreDelta > 0);
+  const rankedResults: RecommendedListingRow[] = (upgrades.length > 0 ? upgrades : usable)
+    .slice(0, limit)
+    .map((row, idx) => ({ ...row, rank: idx + 1 }));
+  const conflictCount = rankedResults.filter(
+    (r) => r.emotionConflict?.kind === "darkness_rage_conflict",
+  ).length;
+  const conflictWarning =
+    conflictCount > 0
+      ? `Darkness build guardrail: ${conflictCount} candidate listing(s) grant Rage and conflict with Darkness (${demoteConflict ? "demoted below clean upgrades; pass --include-rage to disable demotion" : "tagged with [Darkness Conflict]"}).`
+      : null;
+  const bestByBase = new Map<string, RecommendedListingRow>();
+  for (const row of usable) {
+    if (row.baseType.length === 0) {
+      continue;
+    }
+    const prev = bestByBase.get(row.baseType);
+    if (prev === undefined || sortRows(row, prev) < 0) {
+      bestByBase.set(row.baseType, row);
+    }
+  }
+  const byBase = [...bestByBase.values()]
+    .sort(sortRows)
+    .map((row, idx) => ({ ...row, rank: idx + 1 }));
+  return { rankedResults, byBase, upgradesCount: upgrades.length, conflictWarning };
 }
 
 /**
@@ -220,18 +315,26 @@ export async function recommendForSlot(
     }
   }
 
+  const darknessGuard =
+    options.darknessGuardrail?.active === true ? options.darknessGuardrail : null;
+  const conflictById = collectListingEmotionConflicts(searchRes.listings, rawById, darknessGuard);
+
   const luaEvaluated = evalMap.size > 0;
   if (!luaEvaluated) {
     const unverifiedRows: RecommendedListingRow[] = searchRes.listings
       .slice(0, limit)
-      .map((row, idx) => ({
-        ...row,
-        rank: idx + 1,
-        valid: false,
-        scoreDelta: 0,
-        dpsPct: null,
-        ehpPct: null,
-      }));
+      .map((row, idx) => {
+        const ec = conflictById.get(row.id);
+        return {
+          ...row,
+          rank: idx + 1,
+          valid: false,
+          scoreDelta: 0,
+          dpsPct: null,
+          ehpPct: null,
+          ...(ec !== undefined ? { emotionConflict: ec } : {}),
+        };
+      });
     return {
       ok: true,
       game: "poe2",
@@ -256,36 +359,16 @@ export async function recommendForSlot(
     };
   }
 
-  const combined: RecommendedListingRow[] = searchRes.listings.map((row, idx) => {
-    const ev = evalMap.get(row.id);
-    return {
-      ...row,
-      rank: idx + 1,
-      valid: ev !== undefined ? ev.valid : false,
-      scoreDelta: ev !== undefined ? ev.scoreDelta : 0,
-      dpsPct: ev !== undefined ? ev.dpsPct : null,
-      ehpPct: ev !== undefined ? ev.ehpPct : null,
-    };
-  });
-
-  const usable = combined.filter((r) => r.valid).sort((a, b) => b.scoreDelta - a.scoreDelta);
-  const upgrades = usable.filter((r) => r.scoreDelta > 0);
-  const rankedResults: RecommendedListingRow[] = (upgrades.length > 0 ? upgrades : usable)
-    .slice(0, limit)
-    .map((row, idx) => ({ ...row, rank: idx + 1 }));
-  const bestByBase = new Map<string, RecommendedListingRow>();
-  for (const row of usable) {
-    if (row.baseType.length === 0) {
-      continue;
-    }
-    const prev = bestByBase.get(row.baseType);
-    if (prev === undefined || row.scoreDelta > prev.scoreDelta) {
-      bestByBase.set(row.baseType, row);
-    }
+  const { rankedResults, byBase, upgradesCount, conflictWarning } = rankEvaluatedListings(
+    searchRes.listings,
+    evalMap,
+    conflictById,
+    limit,
+    darknessGuard,
+  );
+  if (conflictWarning !== null) {
+    evalWarnings.push(conflictWarning);
   }
-  const byBase = [...bestByBase.values()]
-    .sort((a, b) => b.scoreDelta - a.scoreDelta)
-    .map((row, idx) => ({ ...row, rank: idx + 1 }));
 
   return {
     ok: true,
@@ -299,7 +382,7 @@ export async function recommendForSlot(
     ...(searchRes.degradedReason !== undefined ? { degradedReason: searchRes.degradedReason } : {}),
     total: searchRes.total,
     evaluated: evalMap.size,
-    upgrades: upgrades.length,
+    upgrades: upgradesCount,
     luaEvaluated: true,
     searchUrl: searchRes.searchUrl,
     tradeUrl: searchRes.tradeUrl,
