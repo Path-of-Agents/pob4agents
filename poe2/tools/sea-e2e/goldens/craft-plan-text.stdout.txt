@@ -1,0 +1,5 @@
+### PoE2 Crafting MDP Plan [PoE2 1.0.0] — Kamasan Tiara (`Helmets_int`, ilvl 82)
+- Targets: +(150-174) to maximum Life (<=T1)
+- Recommendation: `craft` | Confidence: `verified_community`
+- Expected cost: **32.2 Ex** (~0.07 Div) | P50=21.9 / P80=52.5 / P95=96.4 Ex | Restart=90.3% (MDP 62 states / 5 iters)
+  1. [NORMAL (0P/0S)] Greater Orb of Transmutation (0.30 Ex, 3.08%) — +(150-174) to maximum Life (<=T1)

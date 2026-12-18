@@ -1,0 +1,8 @@
+### PoE2 Crafting Playbook Verification — Amethyst Ring (`Rings`, ilvl 79)
+- 状态: ✅ 合法通过 (valid) | 目标: +(165-179) to maximum Mana (<=T2) | 模拟次数: 60 (seed=42)
+- 期望成本: **50.18 Ex** (P50=31.5 / P80=76.5 / P95=148.5)
+- 预计点击: 11.2 | 预计重开: 10.15 (重开率 90.0%) | 完成率: 100.0%
+
+| Step ID | 通货 + 预兆 | 平均点击 | 平均成本 (Ex) | 成本占比 |
+| --- | --- | ---: | ---: | ---: |
+| t1 | Perfect Orb of Transmutation | 11.15 | 27.88 | 100.0% |

@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "EngineUnavailable",
+  "code": "POE2-ENGINE-NOT-FOUND",
+  "error": "PoB2 engine Data/Gems.lua or Data/Skills/*.lua not found for offline support matching.",
+  "hint": "Run 'pob2 bootstrap' or pass '--engine-dir <dir>' pointing to a PoB2 installation."
+}

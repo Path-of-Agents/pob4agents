@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "unique",
+  "query": "Tablet",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 2,
+  "totalMatched": 10,
+  "items": [
+    {
+      "name": "Clear Skies",
+      "localizedName": "Clear Skies",
+      "baseType": "Delirium Tablet",
+      "itemClass": "Tablet",
+      "usesMax": 10,
+      "isOneUseFullCharge": false,
+      "reverseBetterRoll": true,
+      "mods": [
+        "(-10 to 10)% reduced Deliriousness: positive values lower delirium risk. (1.0.0: Simulacrum Splinter drops are no longer withheld until the end of Delirium Encounters.)"
+      ]
+    },
+    {
+      "name": "Cruel Hegemony",
+      "localizedName": "Cruel Hegemony",
+      "baseType": "Overseer Tablet",
+      "itemClass": "Tablet",
+      "usesMax": 10,
+      "isOneUseFullCharge": false,
+      "reverseBetterRoll": false,
+      "mods": [
+        "Map Boss gains +1 additional modifier; high one-shot risk amplifier."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidArgs",
+  "code": "POE2-INVALID-ARGS",
+  "error": "Cookbook v2 draft validation failed (INVALID_FIELDS):\n  - entity_kind: Invalid option: expected one of \"active_skill\"|\"support_gem\"|\"unique_item\"|\"base_item\"|\"ascendancy_node\"|\"keystone\"|\"notable\"|\"mechanic\"\n  - trigger_condition: Invalid input: expected string, received undefined\n  - game_patch: Invalid input: expected string, received undefined\n  - severity: Invalid option: expected one of \"gate\"|\"advisory\"\n  - pob_behavior: Invalid input: expected string, received undefined\n  - actual_behavior: Invalid input: expected string, received undefined\n  - summary_zh: Invalid input: expected string, received undefined\n  - evidence_type: Invalid option: expected one of \"ingame_test\"|\"video\"|\"wiki_reddit\"|\"pob2_lua\"\n  - repro_steps: Invalid input: expected string, received undefined",
+  "hint": "Fix or ask the player for the missing verified facts (never fabricate game_patch or repro_steps).",
+  "details": {
+    "code": "INVALID_FIELDS",
+    "fieldErrors": {
+      "entity_kind": [
+        "Invalid option: expected one of \"active_skill\"|\"support_gem\"|\"unique_item\"|\"base_item\"|\"ascendancy_node\"|\"keystone\"|\"notable\"|\"mechanic\""
+      ],
+      "trigger_condition": [
+        "Invalid input: expected string, received undefined"
+      ],
+      "game_patch": [
+        "Invalid input: expected string, received undefined"
+      ],
+      "severity": [
+        "Invalid option: expected one of \"gate\"|\"advisory\""
+      ],
+      "pob_behavior": [
+        "Invalid input: expected string, received undefined"
+      ],
+      "actual_behavior": [
+        "Invalid input: expected string, received undefined"
+      ],
+      "summary_zh": [
+        "Invalid input: expected string, received undefined"
+      ],
+      "evidence_type": [
+        "Invalid option: expected one of \"ingame_test\"|\"video\"|\"wiki_reddit\"|\"pob2_lua\""
+      ],
+      "repro_steps": [
+        "Invalid input: expected string, received undefined"
+      ]
+    },
+    "formErrors": []
+  }
+}

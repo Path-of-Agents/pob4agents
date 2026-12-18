@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "base",
+  "query": "Expert Hexer's Robe",
+  "realm": "intl",
+  "warnings": [
+    "Legacy PoE2 0.1 'Expert' base prefix in 'Expert Hexer's Robe' was removed in Patch 0.2.0+; base item stats and modifier tiers may no longer match live PoE2 1.0+ items."
+  ],
+  "missingTranslations": [],
+  "count": 3,
+  "items": [
+    {
+      "name": "Hexer's Robe",
+      "slug": "Body_Armours_int"
+    },
+    {
+      "name": "Runeforged Hexer's Robe",
+      "slug": "Body_Armours_int"
+    },
+    {
+      "name": "Runemastered Hexer's Robe",
+      "slug": "Body_Armours_int"
+    }
+  ],
+  "staleBaseWarning": {
+    "kind": "stale-base",
+    "code": "POE2-STALE-BASE",
+    "legacyPrefix": "Expert",
+    "rawBase": "Expert Hexer's Robe",
+    "canonicalBase": "Hexer's Robe",
+    "patchRemoved": "0.2.0",
+    "message": "Legacy PoE2 0.1 'Expert' base prefix in 'Expert Hexer's Robe' was removed in Patch 0.2.0+; base item stats and modifier tiers may no longer match live PoE2 1.0+ items.",
+    "remediation": "Re-copy the item from a live PoE2 1.0+ client or check the updated base tier (stripped name: 'Hexer's Robe')."
+  }
+}

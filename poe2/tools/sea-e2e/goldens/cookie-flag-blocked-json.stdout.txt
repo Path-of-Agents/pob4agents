@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "SecurityBlock",
+  "code": "POE2-COOKIE-LEAK-BLOCK",
+  "error": "Passing session cookies via CLI option '--cookie' is forbidden. Use environment variables (POB2_POESESSID / POB2_CN_POESESSID) instead.",
+  "hint": "Never pass cookies in argv or shell history; configure POB2_POESESSID or POB2_CN_POESESSID in the environment."
+}

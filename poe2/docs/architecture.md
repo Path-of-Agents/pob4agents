@@ -23,7 +23,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 ## Packages and layers
 
-`poe2/` is a pnpm workspace of 8 libraries, the CLI and 3 tools. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
+`poe2/` is a pnpm workspace of 8 libraries, the CLI and 4 tools. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
 
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
@@ -39,7 +39,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 - `schema`, `core`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
 - Only `lua-bridge` depends on or imports `koffi`. OS clipboard access lives only in `apps/cli/src/cli/clipboard.ts`.
-- `tools/arch-lint`, `tools/data-pipeline` and `tools/golden-parity` depend on no workspace package, and nothing depends on them.
+- `tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity` and `tools/sea-e2e` depend on no workspace package, and nothing depends on them.
 
 ## Engine and paths
 
@@ -140,7 +140,7 @@ Agent-safety tightenings locked in section 7 of `CONTRACT.md` and verified by `g
 3. **Add the CLI** in the matching `apps/cli/src/cli/commands/` module (`builds/`, `craft/` or `trade/`, or the top level), with a `CliCommandDef` (name, summary, usage, subcommands) and a `parseSubFlags` spec, registered in `commands/index.ts`. Use `callDaemon`, `emitCommandOutput` and `AppError` codes from `schema`'s `ERROR_CODES` (add a code there, never a bare string).
 4. **Keep the contracts**: the envelope, exit codes `1` / `5`, `POE2-NO-OP` for an edit that does nothing, `--fields` / `--section` on reads, the input guard on any build or item argument, `POB2_*` names only, and PoE1 input refused without naming a PoE1 command.
 5. **Update the parity contract & snapshots.** Record CLI/JSON behaviour changes in `tools/golden-parity/CONTRACT.md` and refresh golden snapshots (`fixtures/oracle_snapshots.json`) as needed; any deliberate tightening gets a `#TG-TS*` row.
-6. **Test** with `node --test` in the package, offline and on fake engines (`launchSpecOverride`).
+6. **Test** with `node --test` in the package, offline and on fake engines (`launchSpecOverride`). A new command changes the `help` output that `tools/sea-e2e` pins and fails its coverage check: give a daemon-free command cases in `src/cases*.ts` and any other a reason in `src/coverage.ts`, then run `pnpm sea-e2e:update` and review the golden diff.
 7. **Document** every flag in [guides/commands.md](guides/commands.md) (and [guides/trade.md](guides/trade.md) for trade), and the recipe in `poe2/skill/` when agents should use it; a new skill file goes in `apps/cli/sea-assets.json`.
 
 ## Verification
@@ -154,6 +154,7 @@ From repo root (`python3 .github/scripts/check_layout.py`) and `poe2/` (`pnpm -C
 - `pnpm test`: `tsc -b`, then `node --test` in every package. No TypeScript test needs a real engine.
 - `pnpm data-pipeline`: fingerprints the `intl` / `tw` / `cn` Trade2 snapshots and checks that drift is detected (`--expect-drift`, `--fail-on-drift`). `--write-ssot` regenerates into `assets/data` and refreshes `assets/manifest.json`.
 - `pnpm golden-parity`: the `fixtures` suite. `parity:smoke`, `parity:gates`, `parity:oracle`, `parity:all` add the live suites against the built CLI or the SEA, with an isolated runtime dir and `POB2_OFFLINE=1`. The oracle side replays `tools/golden-parity/fixtures/oracle_snapshots.json`; `--record-oracle --oracle-dir <absolute dir>` (or `POB2_EXTERNAL_ORACLE_DIR`) re-records them from a runnable oracle such as `poe2/deprecated/oracle/`; a relative path resolves against the current directory, which under `pnpm --filter` is the golden-parity package. `gt` needs `POB2_GT_FIXTURES_DIR`.
+- `pnpm sea-e2e` (`tools/sea-e2e`): runs the built SEA binary (`POB2_E2E_BINARY`, else `apps/cli/dist/sea/pob2[.exe]`; a missing binary fails the run) as a child process in a clean room: a copy of the bundle directory, a temp home, runtime dir and cwd, an allowlisted environment, `POB2_OFFLINE=1` and a loopback listener as its proxy. Each case in `src/cases*.ts` pins a daemon-free command's exit code, its stdout against a normalized golden in `goldens/` (the same bytes on every OS) and the exact files it may write. A `--json` answer made of bundled game data is pinned by its key set and types (`*.stdout.shape.txt`) and a few facts in the case, and its values by the full golden of a text-mode case of the same command, which the coverage check requires, so a data refresh changes one golden. It also checks that `setup` installs the files of `apps/cli/sea-assets.json` and refreshes a drifted copy, that every command `help --json` registers has a case that exits 0 or a reason for none in `src/coverage.ts`, that no command reaches the proxy listener or leaves a daemon running, and that the bundle directory stays untouched; `src/known_defects.ts` lists the defects it pins on purpose. `pnpm sea-e2e:update` rebuilds the SEA, rewrites the goldens and deletes the ones no case reads (refused when `CI` is set); the package's `test` script covers the helpers without the binary.
 
 ## CI and releases
 

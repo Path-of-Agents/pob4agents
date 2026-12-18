@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "realm": "intl",
+  "mode": "tablet",
+  "strategy": "breach",
+  "avoid": [],
+  "regex": "\"10 uses\"",
+  "charCount": 9,
+  "maxChars": 50,
+  "truncated": false,
+  "coveredTargets": [
+    "full_charge_10"
+  ],
+  "omittedTargets": [],
+  "terms": [
+    "10 uses"
+  ],
+  "numericFilters": {
+    "minQuant": null,
+    "minQuantRegex": null,
+    "minPack": null,
+    "minPackRegex": null
+  }
+}

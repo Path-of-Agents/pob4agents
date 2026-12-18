@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "NoOp",
+  "code": "POE2-NO-OP",
+  "error": "what-if apply requires --spec <json|@file>, --spec-file <path>, --ops <json|@file>, or --variants <json|@file> (POE2-NO-OP)."
+}

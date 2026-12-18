@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "NoOp",
+  "code": "POE2-NO-OP",
+  "error": "what-if config requires at least one of --level, --config-key, or --custom-mods (POE2-NO-OP)."
+}

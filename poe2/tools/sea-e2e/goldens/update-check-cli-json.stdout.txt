@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "cli": {
+    "current": "<VERSION>",
+    "latest": null,
+    "upToDate": null,
+    "releasesUrl": "https://github.com/Path-of-Agents/pob4agents/releases"
+  },
+  "offline": true
+}

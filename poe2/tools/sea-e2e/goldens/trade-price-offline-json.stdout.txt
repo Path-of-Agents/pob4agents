@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "realm": "intl",
+  "league": "Conquerors of Wraeclast",
+  "statusOption": "securable",
+  "cxSource": "offline_baseline",
+  "tier": "L0",
+  "authTier": "guest",
+  "authFallback": false,
+  "degradedReason": "offline_blocked",
+  "tradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1VEqqSxIBYp5J-YmFifmKYRkJhYlKumAtQF1RcfWAgD9zUDKQwAAAA",
+  "note": "Offline mode: returned L0 Instant Buyout (securable) shortlink.",
+  "warnings": []
+}

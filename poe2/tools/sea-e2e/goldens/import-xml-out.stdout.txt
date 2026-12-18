@@ -1,0 +1,5 @@
+### Imported PoE2 Build (pob2_xml: inline_xml)
+- Class: 女巫 / 驱炎使 | Lv92 | tree=0_5
+- Main Skill: Group #1 | Nodes: 3 | Equipped: 0 | Skill Groups: 0
+- XML: 397 bytes | Share code: 368 chars | PlayerStats: 0 (none)
+- Written XML: <ROOM>/cwd/out/copy.xml

@@ -1,0 +1,9 @@
+pob2 instill — Pareto-rank, lookup, and bridge 875 ordered PoE2 0.5.5+ amulet instillations.
+
+Usage:
+  pob2 instill <rank|lookup|bridge> [options]
+
+Subcommands:
+  rank        Pareto-rank all unlocked amulet instillations in one live Lua batch (use --ignore-corrupted for hypothetical corrupted-amulet ranking).
+  lookup      Lookup ordered [Slot 1 -> Slot 2 -> Slot 3] instillation recipe and emotion cost.
+  bridge      Bridge short/legacy Distilled/live 0.5.5 Liquid Emotion names.

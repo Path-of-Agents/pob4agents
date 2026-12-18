@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "searchedDirs": [
+    "<ROOM>/cwd"
+  ],
+  "existingDirs": [
+    "<ROOM>/cwd"
+  ],
+  "count": 1,
+  "skippedPoe1Count": 0,
+  "builds": [
+    {
+      "name": "build",
+      "relativePath": "build.xml",
+      "filePath": "<ROOM>/cwd/build.xml",
+      "folder": "",
+      "game": "poe2",
+      "className": "Witch",
+      "ascendClassName": "Infernalist",
+      "level": 92,
+      "treeVersion": "0_5",
+      "sizeBytes": 398,
+      "mtimeMs": "<MTIME_MS>"
+    }
+  ]
+}

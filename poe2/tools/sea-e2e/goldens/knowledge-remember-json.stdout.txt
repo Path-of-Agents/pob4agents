@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "knowledge-remember",
+  "id": "<MEMORY_ID>",
+  "trust": "unverified",
+  "storePath": "<ROOM>/rt/memory/memory.json",
+  "entryCount": 1,
+  "note": "Unverified memory: promote it with 'knowledge promote --evidence' after a verify/ablate run."
+}

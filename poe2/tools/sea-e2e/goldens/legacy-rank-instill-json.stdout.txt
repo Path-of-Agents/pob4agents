@@ -1,0 +1,10 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidArgs",
+  "code": "POE2-CLI-MIGRATION",
+  "error": "Removed top-level command 'pob2 rank-instill'. Use 'pob2 instill rank ...' instead.",
+  "hint": "Use 'pob2 instill rank ...' instead of removed 'pob2 rank-instill'.",
+  "equivalentCommand": "pob2 instill rank",
+  "ruleId": "POE2_CLI_RANK_INSTILL_TO_INSTILL_RANK"
+}

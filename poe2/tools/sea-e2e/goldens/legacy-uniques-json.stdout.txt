@@ -1,0 +1,10 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidArgs",
+  "code": "POE2-CLI-MIGRATION",
+  "error": "Removed top-level command 'pob2 uniques'. Use 'pob2 item db --slot <Slot>' instead.",
+  "hint": "Use 'pob2 item db --slot <Slot>' instead of removed 'pob2 uniques'.",
+  "equivalentCommand": "pob2 item db --slot <Slot>",
+  "ruleId": "POE2_CLI_UNIQUES_TO_ITEM_DB"
+}

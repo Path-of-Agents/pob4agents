@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "rank-wheels",
+  "topologySource": "offline_graph_file",
+  "metric": "CombinedDPS",
+  "allocatedCount": 3,
+  "wheels": [
+    {
+      "wheelId": "group_2",
+      "groupId": 2,
+      "notableIds": [
+        4
+      ],
+      "notableNames": [
+        "Big Notable"
+      ],
+      "pathNodeIds": [
+        4
+      ],
+      "pointsNeeded": 1,
+      "metricName": "CombinedDPS",
+      "totalMetricGain": 8.5,
+      "gainPerPoint": 8.5
+    }
+  ]
+}

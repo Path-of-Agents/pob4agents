@@ -1,0 +1,8 @@
+### PoE2 Craft Emulate State — Rings (ilvl 79, RARE)
+- 步数: 1 | 累计花费: **0.25 Ex** | 词缀: 1P/3S
+- **前缀 (Prefixes):**
+  - (12-15)% increased Rarity of Items found (T2, req=29)
+- **后缀 (Suffixes):**
+  - +(8-10) to all Attributes (T2, req=22)
+  - (22-24)% increased Cast Speed (T1, req=60)
+  - +(21-25)% to Cold Resistance (T5, req=38)

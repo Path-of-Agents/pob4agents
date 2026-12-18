@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "pid": null,
+  "alive": false,
+  "winLuaHost": "<WIN32>",
+  "stateFile": "<ROOM>/rt/daemon_poe2.json",
+  "engineDir": "<ROOM>/rt/engine",
+  "runtimeDir": "<ROOM>/rt",
+  "main": {
+    "alive": false,
+    "hasLoadedBuild": false,
+    "buildInfo": null,
+    "hello": null
+  }
+}

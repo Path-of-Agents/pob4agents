@@ -1,0 +1,41 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "tier": "L0",
+  "realm": "intl",
+  "league": "Conquerors of Wraeclast",
+  "authTier": "guest",
+  "statusOption": "securable",
+  "ehpWeight": 0.5,
+  "equippedItem": null,
+  "minWeight": null,
+  "weights": [],
+  "format": "gzip_path",
+  "url": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1VEqqSxIBYp5J-YmFifmKYRkJhYlKumAtQF1RcfWAgD9zUDKQwAAAA",
+  "tradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1VEqqSxIBYp5J-YmFifmKYRkJhYlKumAtQF1RcfWAgD9zUDKQwAAAA",
+  "body": {
+    "query": {
+      "status": {
+        "option": "securable"
+      },
+      "type": "Kamasan Tiara",
+      "stats": []
+    },
+    "sort": {
+      "price": "asc"
+    }
+  },
+  "queryPayload": {
+    "query": {
+      "status": {
+        "option": "securable"
+      },
+      "type": "Kamasan Tiara",
+      "stats": []
+    },
+    "sort": {
+      "price": "asc"
+    }
+  },
+  "warnings": []
+}

@@ -1,0 +1,2 @@
+[POE2-INPUT-TOO-LARGE] Inline input length (4224 chars) exceeds the 4096-char CLI inline guard. Pass the build via --clipboard, @<file>, or '-' (stdin) instead of echoing raw share codes or XML on the command line.
+Hint: Use --clipboard, @<file>, or '-' (stdin) to avoid shell limits and context bloat.

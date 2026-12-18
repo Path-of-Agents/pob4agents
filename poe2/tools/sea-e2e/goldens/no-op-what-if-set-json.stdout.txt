@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "NoOp",
+  "code": "POE2-NO-OP",
+  "error": "what-if set requires --list or at least one of --item-set, --skill-set, --spec-id, or --config-set (POE2-NO-OP)."
+}

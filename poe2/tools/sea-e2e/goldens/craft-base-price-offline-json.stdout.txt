@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "craft-base-price",
+  "base": "Kamasan Tiara",
+  "status": "offline-blocked",
+  "realm": "intl",
+  "league": "Standard",
+  "count": 0,
+  "cheapestExalted": null,
+  "medianExalted": null,
+  "tradeUrl": null,
+  "statusOption": "securable",
+  "hint": "Network access is disabled; run without --offline / POB2_OFFLINE=1."
+}

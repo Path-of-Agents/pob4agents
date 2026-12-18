@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "tier": "L0",
+  "searchApiCalls": 0,
+  "realm": "intl",
+  "league": "Conquerors of Wraeclast",
+  "displayCurrency": "exalted",
+  "economyBasis": "offline_baseline",
+  "consumablesTotalEx": 0,
+  "consumablesTotalDisplay": 0,
+  "uniquesKnownTotalEx": 0,
+  "uniquesKnownTotalDisplay": 0,
+  "pricedUniqueSlots": [],
+  "unpricedUniqueSlots": [],
+  "uniquePricingNote": "No equipped uniques; GGG CDN CX covers stackable currency/socketables/emotions (0 Trade2 search API calls).",
+  "rareSlotLinks": [
+    {
+      "slot": "Helmet",
+      "tradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast?q=%7B%22query%22%3A%7B%22status%22%3A%7B%22option%22%3A%22securable%22%7D%2C%22stats%22%3A%5B%5D%2C%22filters%22%3A%7B%22type_filters%22%3A%7B%22filters%22%3A%7B%22category%22%3A%7B%22option%22%3A%22armour.helmet%22%7D%7D%7D%2C%22trade_filters%22%3A%7B%22filters%22%3A%7B%22price%22%3A%7B%22option%22%3A%22exalted%22%7D%7D%7D%7D%7D%2C%22sort%22%3A%7B%22price%22%3A%22asc%22%7D%7D",
+      "loadBearingTags": []
+    }
+  ],
+  "consumables": [],
+  "missingTranslations": [],
+  "warnings": []
+}

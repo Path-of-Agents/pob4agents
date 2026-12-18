@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "sourceKind": "pob2_xml",
+  "sourceLabel": "inline_xml",
+  "format": "summary",
+  "xmlBytes": 397,
+  "xmlPath": null,
+  "buildInfo": {
+    "level": 92,
+    "classId": 1,
+    "className": "Witch",
+    "ascendClassName": "Infernalist",
+    "treeVersion": "0_5"
+  },
+  "summary": {
+    "level": 92,
+    "className": "Witch",
+    "ascendClassName": "Infernalist",
+    "classNameZh": "女巫",
+    "ascendClassNameZh": "驱炎使",
+    "treeVersion": "0_5",
+    "mainSocketGroup": 1,
+    "mainSkillLabel": "",
+    "allocatedNodesCount": 3,
+    "equippedItemsCount": 0,
+    "skillGroupsCount": 0
+  },
+  "stats": {},
+  "statsSource": "none",
+  "warnings": []
+}

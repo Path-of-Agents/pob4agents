@@ -18,6 +18,7 @@
 | `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace) |
 | `tools/data-pipeline/` | Trade2 metadata snapshots for the three realms, the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
 | `tools/golden-parity/` | Black-box parity against recorded oracle output (`fixtures/oracle_snapshots.json`); the contract is `CONTRACT.md` |
+| `tools/sea-e2e/` | Black-box regression suite for the built SEA binary: a case table (`src/cases*.ts`) run in a clean room against committed `goldens/`, `setup` and purity checks |
 | `deprecated/oracle/` | The frozen Python `pob2_cli`, the parity baseline the snapshots were recorded from: not shipped, built or run in CI; change it only to re-record snapshots |
 | root of the repo | `install-poe2.{sh,ps1}`, `bucket/pob2.json`; workflows `ci-ts.yml`, `release-poe2.yml` (plus the shared `repo-layout.yml`, `mirror-gitcode.yml`, `codeql.yml`) |
 
@@ -34,10 +35,11 @@ pnpm assets:manifest          # re-sync assets/manifest.json after an asset edit
 pnpm golden-parity            # parity fixtures; `pnpm --filter @pob4agents/golden-parity run parity:all` runs every suite against the recorded snapshots
 pnpm --filter @pob4agents/craft test                   # one package
 pnpm --filter @pob4agents/pob2-cli run build:sea       # single-file binary in apps/cli/dist/sea/
+pnpm sea-e2e                  # black-box suite against that binary; fails without it. `pnpm sea-e2e:update` rebuilds the binary and rewrites the goldens
 node apps/cli/scripts/release-tools.mjs --self-test    # release packing and signing helpers
 ```
 
-A change to `assets/` or to behaviour covered by `CONTRACT.md` also runs `data-pipeline`, `parity:all` and, from the repo root, `check_layout.py`.
+A change to `assets/` or to behaviour covered by `CONTRACT.md` also runs `data-pipeline`, `parity:all` and, from the repo root, `check_layout.py`; a change to the binary's output re-records the suite with `pnpm sea-e2e:update`.
 
 ## Shared rules
 

@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "translate",
+  "query": "驱灵仪式石板",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 2,
+  "items": [
+    {
+      "domain": "tablet",
+      "en": "Ritual Tablet",
+      "tw": "祭祀碑牌",
+      "cn": "驱灵仪式石板",
+      "targetRealmValue": "Ritual Tablet"
+    },
+    {
+      "domain": "base",
+      "en": "Ritual Tablet",
+      "localized": "驱灵仪式石板"
+    }
+  ]
+}

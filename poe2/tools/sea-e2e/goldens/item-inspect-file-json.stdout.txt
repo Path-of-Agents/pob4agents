@@ -1,0 +1,106 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "realmHint": "intl",
+  "itemCategory": "equipment",
+  "rarity": "RARE",
+  "itemName": "Blight Crown",
+  "baseType": "Kamasan Tiara",
+  "baseSlug": "Helmets_int",
+  "ilvl": 82,
+  "quality": 0,
+  "catalystTag": null,
+  "usesRemaining": null,
+  "corrupted": false,
+  "sanctified": false,
+  "existingRunes": [],
+  "socketBoundRunes": [],
+  "replaceableRuneSockets": null,
+  "maxPrefixes": 3,
+  "maxSuffixes": 3,
+  "openPrefixes": 2,
+  "openSuffixes": 1,
+  "prefixes": [
+    {
+      "rawText": "+82 to maximum Life",
+      "translatedText": "+82 to maximum Life",
+      "modId": "IncreasedLife6",
+      "affixSide": "prefix",
+      "sourcePool": "normal",
+      "familyId": "IncreasedLife",
+      "displayTier": 5,
+      "requiredLevel": 38,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    }
+  ],
+  "suffixes": [
+    {
+      "rawText": "+38% to Fire Resistance",
+      "translatedText": "+38% to Fire Resistance",
+      "modId": "FireResist7",
+      "affixSide": "suffix",
+      "sourcePool": "normal",
+      "familyId": "FireResistance",
+      "displayTier": 2,
+      "requiredLevel": 71,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    },
+    {
+      "rawText": "+34% to Cold Resistance",
+      "translatedText": "+34% to Cold Resistance",
+      "modId": "ColdResist6",
+      "affixSide": "suffix",
+      "sourcePool": "normal",
+      "familyId": "ColdResistance",
+      "displayTier": 3,
+      "requiredLevel": 60,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    }
+  ],
+  "implicits": [],
+  "craftedModCount": 0,
+  "craftedSlot": {
+    "count": 0,
+    "max": 1,
+    "occupied": false
+  },
+  "desecratedModCount": 0,
+  "fracturedCraftedLocked": false,
+  "isLegal055": true,
+  "legalityIssues": [],
+  "warnings": [],
+  "structuredWarnings": [],
+  "staleBaseWarning": null,
+  "boundaryDisclosure": null,
+  "whittlingPreview": {
+    "minRequiredLevel": 38,
+    "targets": [
+      {
+        "modId": "IncreasedLife6",
+        "statText": "+(70-84) to maximum Life",
+        "affixSide": "prefix",
+        "displayTier": 5,
+        "requiredLevel": 38,
+        "isProtected": false,
+        "removeProbability": 1
+      }
+    ],
+    "collateralRisk": 0,
+    "isTied": false,
+    "collateralAlert": false,
+    "summary": "削切预兆锁定最低需求等级 req_lvl=38: +(70-84) to maximum Life [T5, req_lvl=38]"
+  }
+}

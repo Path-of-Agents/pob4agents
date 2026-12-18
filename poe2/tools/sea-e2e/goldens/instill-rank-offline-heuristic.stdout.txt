@@ -1,0 +1,7 @@
+### PoE2 Pareto Ranking (instill | mode=offline_heuristic | metric=CombinedDPS | evaluated=<COUNT>)
+- [BiS Anchor] 坚决回敬 | gain=+160.00 (+160.00%) | cost=64.5 Ex
+- [Budget Pareto] 压制打击 | 77.2% BiS | gain=+123.50 (+123.50%) | cost=56.0 Ex
+- 火焰守护者: gain=+65.00 (+65.00%) | cost=2.0 Ex (40.6% BiS)
+- 杀手本能: gain=+100.00 (+100.00%) | cost=7.0 Ex (62.5% BiS)
+- 压制打击: gain=+123.50 (+123.50%) | cost=56.0 Ex (77.2% BiS)
+- 坚决回敬: gain=+160.00 (+160.00%) | cost=64.5 Ex (100.0% BiS)

@@ -1,0 +1,34 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "tier": "L0",
+  "realm": "intl",
+  "league": "Conquerors of Wraeclast",
+  "authTier": "guest",
+  "authFallback": false,
+  "degradedReason": "offline_blocked",
+  "queryId": null,
+  "total": null,
+  "queryPayload": {
+    "query": {
+      "status": {
+        "option": "securable"
+      },
+      "type": "Kamasan Tiara",
+      "stats": []
+    },
+    "sort": {
+      "price": "asc"
+    }
+  },
+  "tradeUrl": "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/H4sIAAAAAAAA_6tWKi5JLCktVrKqVsovKMnMz1OyUipOTS4tSkzKSVWq1VEqqSxIBYp5J-YmFifmKYRkJhYlKumAtQF1RcfWAgD9zUDKQwAAAA",
+  "searchUrl": null,
+  "rawFetchedCount": 0,
+  "distinctAccounts": 0,
+  "listings": [],
+  "rawEntries": [],
+  "warnings": [
+    "Offline mode: returned L0 Instant Buyout (securable) shortlink."
+  ],
+  "cxSource": "offline_baseline"
+}

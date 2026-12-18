@@ -21,7 +21,9 @@
     "patch-notes:check": "node tools/patch-notes/check-pn.mjs",
     "patch-notes:remote": "node tools/patch-notes/check-pn.mjs --remote",
     "assets:manifest": "tsc -b tools/data-pipeline && pnpm --filter @pob4agents/data-pipeline run sync-assets-manifest",
-    "golden-parity": "tsc -b tools/golden-parity && pnpm --filter @pob4agents/golden-parity run parity"
+    "golden-parity": "tsc -b tools/golden-parity && pnpm --filter @pob4agents/golden-parity run parity",
+    "sea-e2e": "tsc -b tools/sea-e2e && pnpm --filter @pob4agents/sea-e2e run e2e",
+    "sea-e2e:update": "pnpm --filter @pob4agents/pob2-cli run build:sea && tsc -b tools/sea-e2e && pnpm --filter @pob4agents/sea-e2e run e2e:update"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

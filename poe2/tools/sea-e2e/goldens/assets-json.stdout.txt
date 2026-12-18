@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "assetsRoot": "<APP>/assets/ssot",
+  "luaDir": "<APP>/assets/ssot/lua",
+  "dataDir": "<APP>/assets/ssot/data",
+  "headlessRunnerPath": "<APP>/assets/ssot/lua/headless_runner.lua",
+  "mechanicsFactsPath": "<APP>/assets/ssot/data/mechanics_facts.json",
+  "weightsPath": "<APP>/assets/ssot/data/modsview_weights.json.gz",
+  "source": "option",
+  "ssotAssetsReady": true,
+  "assetsHealth": {
+    "ssotAssetsReady": true,
+    "packagedMode": true,
+    "ssotRoot": "<APP>/assets/ssot",
+    "groups": {
+      "lua": {
+        "ready": true,
+        "path": "<APP>/assets/ssot/lua",
+        "missing": []
+      },
+      "data": {
+        "ready": true,
+        "path": "<APP>/assets/ssot/data",
+        "missing": []
+      },
+      "trade2Meta": {
+        "ready": true,
+        "path": "<APP>/assets/ssot/trade2_meta",
+        "missing": []
+      },
+      "workloadsAndBuilds": {
+        "ready": true,
+        "path": "<APP>/assets/ssot",
+        "missing": []
+      }
+    },
+    "missing": []
+  }
+}

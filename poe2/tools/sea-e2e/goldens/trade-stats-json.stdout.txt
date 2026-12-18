@@ -1,0 +1,40 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "realm": "intl",
+  "source": "fixture",
+  "partialCatalog": true,
+  "warnings": [
+    "Offline bundled Trade2 stats snapshot only includes option-bearing/affinity stats; run online or with a warm cache to search general scalar stats (e.g. maximum Life, resistances)."
+  ],
+  "query": "maximum Life",
+  "compoundOnly": false,
+  "allTypes": false,
+  "limit": 2,
+  "count": 2,
+  "truncated": true,
+  "entries": [
+    {
+      "id": "explicit.stat_1633735772",
+      "baseStatId": "explicit.stat_1633735772",
+      "filterMode": "scalar",
+      "groupType": "explicit",
+      "text": "#% less maximum Life",
+      "intlText": "#% less maximum Life",
+      "filter": {
+        "id": "explicit.stat_1633735772"
+      }
+    },
+    {
+      "id": "explicit.stat_836936635",
+      "baseStatId": "explicit.stat_836936635",
+      "filterMode": "scalar",
+      "groupType": "explicit",
+      "text": "Regenerate #% of maximum Life per second",
+      "intlText": "Regenerate #% of maximum Life per second",
+      "filter": {
+        "id": "explicit.stat_836936635"
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+### PoE2 Offline Data — `gem` (query=`Spark`, realm=intl, count=2)
+- **Charged Sparks** (充能电球) [Support]
+- **Polar Sparks** (极地电球) [Support]

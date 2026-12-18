@@ -1,0 +1,6 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "stopped": false,
+  "pid": null
+}

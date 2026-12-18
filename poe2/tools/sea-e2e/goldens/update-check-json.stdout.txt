@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "state": "bootstrap_missing",
+  "localPobVersion": null,
+  "remotePobVersion": null,
+  "checkedAt": "<CHECKED_AT>",
+  "engineDir": "<ROOM>/rt/engine",
+  "networkError": "offline mode enabled and no valid PoB2 engine found",
+  "userHint": "No runnable PoB2 slim engine found (offline mode enabled and no valid PoB2 engine found). Run `pob2 bootstrap` (add `--source gitcode` or set POB2_SOURCE=gitcode in China/domestic networks; also supports POB2_PROXY, POB2_GITHUB_MIRROR, --from-dir, or POB2_ENGINE_DIR).",
+  "offline": true
+}

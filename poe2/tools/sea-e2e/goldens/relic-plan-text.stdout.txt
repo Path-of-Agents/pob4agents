@@ -1,0 +1,4 @@
+### PoE2 Sekhema Relic Trade2 Link (realm=intl | league=Conquerors of Wraeclast)
+- Instant Buyout URL (securable | sanctum.relic): https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast?q=%7B%22query%22%3A%7B%22status%22%3A%7B%22option%22%3A%22securable%22%7D%2C%22stats%22%3A%5B%5D%2C%22filters%22%3A%7B%22type_filters%22%3A%7B%22filters%22%3A%7B%22category%22%3A%7B%22option%22%3A%22sanctum.relic%22%7D%7D%7D%7D%7D%2C%22sort%22%3A%7B%22price%22%3A%22asc%22%7D%7D
+- No board plan: pass `--pool <file>` listing your own relics to plan the board.
+- R-10 disclosure: PoE2 Sekhema Relic affix pool DropChance=1 weights are undisclosed; exact crafting/reforge odds are intentionally not fabricated.

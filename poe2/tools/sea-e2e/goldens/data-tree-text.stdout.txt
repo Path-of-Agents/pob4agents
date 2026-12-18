@@ -1,0 +1,9 @@
+### PoE2 Offline Data — `tree` (query=`Chaos`, realm=intl, count=2/88)
+- **Agonising Calamity** (#43088) — 苦痛血祸
+  - 40% increased Chaos Damage while affected by Herald of Plague
+  - 40% increased Physical Damage while affected by Herald of Blood
+- **Blackfire Brew** (#143) — 黑焰陈酿
+  - 13% increased Fire Damage
+  - 13% increased Chaos Damage
+  - Remove Ignite on you when you use a Mana Flask
+- Showing 2 of 88 matches; pass `--limit <N>` or narrow your query to see more.

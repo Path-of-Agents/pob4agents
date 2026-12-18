@@ -18,6 +18,7 @@
     { "path": "./apps/mcp" },
     { "path": "./tools/arch-lint" },
     { "path": "./tools/data-pipeline" },
-    { "path": "./tools/golden-parity" }
+    { "path": "./tools/golden-parity" },
+    { "path": "./tools/sea-e2e" }
   ]
 }

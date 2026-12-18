@@ -1,0 +1,5 @@
+### PoE2 Pareto Ranking (rune | mode=offline_heuristic | slot=Weapon 1 | metric=CombinedDPS | evaluated=<COUNT>)
+- [BiS Anchor] 声望符文 | gain=+96.00 (+96.00%) | cost=1.5 Ex
+- [Budget Pareto] 声望符文 | 100.0% BiS | gain=+96.00 (+96.00%) | cost=1.5 Ex
+- 次级沙漠符文: gain=+38.40 (+38.40%) | cost=0.5 Ex (40.0% BiS)
+- 声望符文: gain=+96.00 (+96.00%) | cost=1.5 Ex (100.0% BiS)

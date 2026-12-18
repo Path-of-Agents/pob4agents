@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "mod",
+  "query": "Life",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 2,
+  "items": [
+    {
+      "modId": "IncreasedLife9",
+      "name": "Athlete's",
+      "affix": "Prefix",
+      "group": "IncreasedLife",
+      "ilvl": 60,
+      "weight": 1000,
+      "text": "+(120-149) to maximum Life",
+      "itemClassSlug": "Amulets"
+    },
+    {
+      "modId": "IncreasedLife8",
+      "name": "Virile",
+      "affix": "Prefix",
+      "group": "IncreasedLife",
+      "ilvl": 54,
+      "weight": 1000,
+      "text": "+(100-119) to maximum Life",
+      "itemClassSlug": "Amulets"
+    }
+  ]
+}

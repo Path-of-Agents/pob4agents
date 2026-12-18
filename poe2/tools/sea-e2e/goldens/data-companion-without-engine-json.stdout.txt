@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "companion",
+  "query": "Wolf",
+  "realm": "intl",
+  "warnings": [
+    "Spectres.lua not found in configured engineDir; provide engineDir or spectresLuaPath for full 619 companion lookup."
+  ],
+  "missingTranslations": [],
+  "count": 0,
+  "items": [],
+  "r05Disclosure": "R-05: Factual spirit cost, skills, and spawn areas only; random rare beast aura scoring is intentionally not fabricated."
+}

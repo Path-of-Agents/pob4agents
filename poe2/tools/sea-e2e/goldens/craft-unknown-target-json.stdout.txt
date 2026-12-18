@@ -1,0 +1,17 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "UnknownTarget",
+  "code": "POE2-UNKNOWN-TARGET",
+  "error": "[POE2-UNKNOWN-TARGET] Could not match modifier target \"Nonesuch Mod\" on `Helmets_int`. Valid examples for `Helmets_int`: T1 increased Armour, Evasion and Energy Shield, T1 Chaos Resistance, T1 increased Archon Buff duration, T1 increased effect of Arcane Surge on you, T1 Life Regeneration per second, T1 Cold and Chaos Resistances",
+  "details": {
+    "suggestions": [
+      "T1 increased Armour, Evasion and Energy Shield",
+      "T1 Chaos Resistance",
+      "T1 increased Archon Buff duration",
+      "T1 increased effect of Arcane Surge on you",
+      "T1 Life Regeneration per second",
+      "T1 Cold and Chaos Resistances"
+    ]
+  }
+}

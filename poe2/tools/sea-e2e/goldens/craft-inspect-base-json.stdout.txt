@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "base_pool",
+  "baseType": "Attuned Wand",
+  "ilvl": 82
+}

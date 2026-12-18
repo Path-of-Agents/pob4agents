@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "rune",
+  "query": "Iron",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 2,
+  "items": [
+    {
+      "name": "Greater Iron Rune",
+      "zhCn": "高级钢铁符文",
+      "zhTw": "高階鍛鐵符文",
+      "kind": "Rune",
+      "isSocketBound": false,
+      "reqLevel": 30,
+      "slots": {
+        "armour": [
+          "18% increased Armour, Evasion and Energy Shield"
+        ],
+        "staff": [
+          "50% increased Spell Damage"
+        ],
+        "wand": [
+          "50% increased Spell Damage"
+        ],
+        "weapon": [
+          "18% increased Physical Damage"
+        ]
+      }
+    },
+    {
+      "name": "Iron Rune",
+      "zhCn": "钢铁符文",
+      "zhTw": "鍛鐵符文",
+      "kind": "Rune",
+      "isSocketBound": false,
+      "reqLevel": 15,
+      "slots": {
+        "armour": [
+          "16% increased Armour, Evasion and Energy Shield"
+        ],
+        "staff": [
+          "40% increased Spell Damage"
+        ],
+        "wand": [
+          "40% increased Spell Damage"
+        ],
+        "weapon": [
+          "16% increased Physical Damage"
+        ]
+      }
+    }
+  ]
+}

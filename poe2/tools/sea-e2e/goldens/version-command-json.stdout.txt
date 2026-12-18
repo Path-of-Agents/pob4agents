@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "name": "pob2",
+  "version": "<VERSION>",
+  "runtime": "node",
+  "nodeVersion": "<NODE_VERSION>"
+}

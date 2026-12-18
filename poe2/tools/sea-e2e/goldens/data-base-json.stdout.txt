@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "base",
+  "query": "Tiara",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 2,
+  "items": [
+    {
+      "name": "Ancestral Tiara",
+      "slug": "Helmets_int"
+    },
+    {
+      "name": "Avian Tiara",
+      "slug": "Helmets_int"
+    }
+  ]
+}

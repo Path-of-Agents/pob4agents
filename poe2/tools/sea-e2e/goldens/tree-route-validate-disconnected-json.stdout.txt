@@ -1,0 +1,45 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "mode": "route",
+  "treeVersion": "1_0",
+  "topologySource": "bundled_tree_1_0",
+  "validatedOnly": true,
+  "shared": [
+    54447,
+    56910
+  ],
+  "ws1": [],
+  "ws2": [],
+  "ws3": [],
+  "points": {
+    "sharedPoints": 1,
+    "ascendancyPoints": 0,
+    "ws1Points": 0,
+    "ws2Points": 0,
+    "ws3Points": 0,
+    "totalPassivePoints": 1,
+    "wsCap": 24,
+    "weaponSetCount": 2
+  },
+  "unknownNodeIds": [],
+  "conflicts": [],
+  "ineligible": [],
+  "overCap": [],
+  "validation": {
+    "valid": false,
+    "unknownNodeIds": [],
+    "disconnectedShared": [
+      56910
+    ],
+    "disconnectedWs1": [],
+    "disconnectedWs2": [],
+    "disconnectedWs3": [],
+    "droppedIfLoaded": [
+      56910
+    ],
+    "conflicts": [],
+    "ineligible": [],
+    "overCap": []
+  }
+}
