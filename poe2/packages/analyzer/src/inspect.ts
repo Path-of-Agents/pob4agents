@@ -26,6 +26,7 @@ import type {
   EngineDiagnostics,
   SquireSummary,
 } from "@pob4agents/schema";
+import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import { normalizeBuildSetEntries } from "./build_sets.js";
 import {
   hasEngineDiagnosticIssues,
@@ -268,7 +269,7 @@ export async function buildSummary(
         : slimWeaponSetState(weaponSetState)
       : undefined;
 
-  const level = Math.max(1, Math.min(100, readInteger(buildRaw, "level", 1)));
+  const level = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, readInteger(buildRaw, "level", 1)));
   const classId = Math.max(0, readInteger(buildRaw, "classId", 0));
   const rawClassName = readOptionalString(buildRaw, "className")?.trim() ?? "";
   const className = rawClassName || "Unknown";

@@ -18,7 +18,7 @@ import {
 } from "@pob4agents/importers";
 import { readXmlAttr } from "@pob4agents/importers/pure";
 import type { BridgeClient, EngineCaller } from "@pob4agents/lua-bridge";
-import type { BuildInfo } from "@pob4agents/schema";
+import { type BuildInfo, MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import type {
   ResolvedBuildSource as AnalyzerResolvedBuildSource,
   BuildSourceResolver,
@@ -302,7 +302,7 @@ export function parseBuildInfoFromXml(xml: string, options?: ParseBuildInfoOptio
   const xmlNoComments = stripXmlComments(xml);
   const buildAttrs = BUILD_TAG_RE.exec(xmlNoComments)?.[1] ?? "";
   const parsedLevel = readNonNegativeIntXmlAttr(buildAttrs, "level") ?? 1;
-  const level = Math.max(1, Math.min(100, parsedLevel));
+  const level = Math.max(1, Math.min(MAX_CHARACTER_LEVEL, parsedLevel));
   const rawClassName = readXmlAttr(buildAttrs, "className")?.trim() ?? "";
   const specMeta = extractSpecMetadata(xmlNoComments);
   const buildClassId = readNonNegativeIntXmlAttr(buildAttrs, "classId");

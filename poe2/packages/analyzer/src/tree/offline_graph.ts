@@ -13,11 +13,15 @@ import {
   parseTreeGraphFromLua,
   type RuntimeClassEntry,
 } from "@pob4agents/lua-bridge";
-import { MAX_WEAPON_SET_POINTS, type TreeGraph } from "@pob4agents/solvers";
+import {
+  MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
+  MAX_WEAPON_SET_POINTS,
+  WEAPON_SET_POINTS_CEILING,
+} from "@pob4agents/schema";
+import type { TreeGraph } from "@pob4agents/solvers";
 import { topologyToTreeGraph } from "../jewel/solver_graph.js";
 import { parseTreeTopologyFromLua, type RuntimeTreeTopology } from "../jewel/topology.js";
 
-const MASTER_AT_ARMS_WS_CAP = 30;
 const MASTER_AT_ARMS_START_ID = 62386;
 const MANIFOLD_MASTER_NODE_ID = 50042;
 const WITCHHUNTER_WEAPON_MASTER_NODE_ID = 8272;
@@ -232,15 +236,15 @@ export function resolveOfflineClassAndCap(
     allBaseIds.includes(MANIFOLD_MASTER_NODE_ID);
   const hasWs3 = (input.ws3Ids !== undefined && input.ws3Ids.length > 0) || isMasterAtArms;
   const weaponSetCount: 2 | 3 = hasWs3 ? 3 : 2;
-  const inferredCap = hasWs3 ? MASTER_AT_ARMS_WS_CAP : MAX_WEAPON_SET_POINTS;
+  const inferredCap = hasWs3 ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS : MAX_WEAPON_SET_POINTS;
   const wsCap =
     input.explicitWsCap !== undefined
-      ? Math.max(0, Math.min(124, Math.trunc(input.explicitWsCap)))
+      ? Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, Math.trunc(input.explicitWsCap)))
       : inferredCap;
 
   if (input.explicitWsCap === undefined && allBaseIds.includes(WITCHHUNTER_WEAPON_MASTER_NODE_ID)) {
     warnings.push(
-      "Witchhunter 'Weapon Master' (#8272) converts 100 passive points into weapon-set points; pass `--ws-cap 124` if planning beyond default cap.",
+      `Witchhunter 'Weapon Master' (#8272) converts 100 passive points into weapon-set points; pass \`--ws-cap ${WEAPON_SET_POINTS_CEILING}\` if planning beyond default cap.`,
     );
   }
 

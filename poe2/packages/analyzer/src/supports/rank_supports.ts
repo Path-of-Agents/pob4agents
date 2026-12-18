@@ -14,6 +14,7 @@ import {
   querySupportsForward,
   type SupportMetaLookupEntry,
 } from "@pob4agents/importers";
+import { MAX_GEM_LEVEL } from "@pob4agents/schema";
 import { stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { attachVersionStamp } from "../version_stamp.js";
 import {
@@ -352,7 +353,7 @@ function parseRankNumericOptions(options: RankBuildSupportsOptions): {
     ),
     gemLevel:
       options.gemLevel !== undefined
-        ? clampBoundedInt(options.gemLevel, 20, 1, 40, "--gem-level")
+        ? clampBoundedInt(options.gemLevel, 20, 1, MAX_GEM_LEVEL, "--gem-level")
         : undefined,
     gemQuality:
       options.gemQuality !== undefined

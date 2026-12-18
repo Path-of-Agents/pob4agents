@@ -6,6 +6,7 @@ import {
   readOptionalNumber,
 } from "@pob4agents/core";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
+import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {
   buildMinimalWheelPackages,
   buildPoe2ProxyJewelTemplate,
@@ -245,7 +246,10 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
       : inspectEquippedItems(worker, { includeRaw: false }).catch(() => null),
     inspectSkillGroups(worker).catch(() => null),
   ]);
-  const charLevel = Math.max(1, Math.min(100, readOptionalNumber(info, "level") ?? 90));
+  const charLevel = Math.max(
+    1,
+    Math.min(MAX_CHARACTER_LEVEL, readOptionalNumber(info, "level") ?? 90),
+  );
   const topology = await discoverRuntimeTreeTopology(worker, {
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
