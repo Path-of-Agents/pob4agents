@@ -23,6 +23,15 @@ export function escapeRegExp(text: string): string {
 }
 
 /**
+ * Node heads each of its own warnings with `(node:<pid>)`, and no two runs share a pid. Only
+ * for comparing one run with another: a golden never holds a warning from Node, so no scrub
+ * takes the pid out of one.
+ */
+export function blankWarningPids(text: string): string {
+  return text.replace(/^\(node:\d+\) /gm, "(node:<PID>) ");
+}
+
+/**
  * Replaces each root with its placeholder and gives the rest of that path forward slashes.
  * Windows prints a root three ways: native, with every backslash doubled inside JSON, and with
  * forward slashes. A backslash counts as a separator on Windows only, so a JSON escape after a
@@ -192,6 +201,26 @@ export function applyScrubs(
     counts.set(name, kept);
   }
   return { text: out, hits, counts };
+}
+
+/** The scrubs whose values differ between any two runs of one command. */
+const PER_RUN_SCRUBS: readonly ScrubName[] = [
+  "elapsedMs",
+  "groundElapsed",
+  "mtimeMs",
+  "checkedAt",
+  "today",
+  "memoryId",
+];
+
+/**
+ * A stream without the values that differ between any two runs of one command, whether or not
+ * its case scrubs them: a case compared by shape scrubs nothing. Only for comparing one run
+ * with another.
+ */
+export function blankPerRunValues(text: string): string {
+  // None of these is the `version` scrub, the only one that reads the last argument.
+  return applyScrubs(text, PER_RUN_SCRUBS, "").text;
 }
 
 /** One stream as the goldens store it: LF, placeholders for roots, volatile fields scrubbed. */

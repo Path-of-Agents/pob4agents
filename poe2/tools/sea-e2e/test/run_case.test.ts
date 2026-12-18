@@ -385,6 +385,42 @@ describe("runCase, with Node.js standing in for the binary", () => {
     );
   });
 
+  it("does not take the pid in a Node warning for a difference between two runs", () => {
+    const warned = (pid: number, hint = "pob2 --trace-warnings ..."): string =>
+      `(node:${pid}) Warning: Code cache data rejected.\n` +
+      `(Use \`${hint}\` to show where the warning was created)\n`;
+    const view = (stderr: string) => ({ exitCode: 0, stdout: "answer\n", stderr });
+    assert.equal(
+      describeProxyEffect(view(warned(292)), view(warned(300))),
+      "Run again with the proxy variables pointing at a closed port, the command gives the " +
+        "same exit code, stdout and stderr: what the tripwire listener answers is not the cause.",
+    );
+    // Anything else that differs is still shown, beside the blanked pid.
+    assert.match(
+      describeProxyEffect(view(warned(292)), view(warned(300, "node --trace-warnings ..."))),
+      /stderr differs, first difference at line 2 .*\n {4}\(node:<PID>\) Warning: Code cache data rejected\.\n {2}- \(Use `node /,
+    );
+    // A timing in an answer whose case scrubs nothing (one compared by shape) is no difference
+    // either; a value the suite has no per-run rule for is one.
+    const timed = (ms: number, count: number) => ({
+      exitCode: 0,
+      stdout: `{\n  "elapsedMs": ${ms},\n  "count": ${count}\n}\n`,
+      stderr: "",
+    });
+    assert.match(describeProxyEffect(timed(25.703, 2), timed(24.949, 2)), /gives the same exit/);
+    assert.match(
+      describeProxyEffect(timed(25.703, 2), timed(24.949, 3)),
+      /stdout differs, first difference at line 3 .*\n {4}\{\n {4} {2}"elapsedMs": "<ELAPSED_MS>",\n {2}- {3}"count": 3,?\n {2}\+ {3}"count": 2/,
+    );
+    // The pid counts only where Node puts it: at the head of a line of stderr.
+    const inStdout = (pid: number) => ({ exitCode: 0, stdout: `(node:${pid}) x\n`, stderr: "" });
+    assert.match(describeProxyEffect(inStdout(1), inStdout(2)), /stdout differs/);
+    assert.match(
+      describeProxyEffect(view("pid (node:1) late\n"), view("pid (node:2) late\n")),
+      /stderr differs/,
+    );
+  });
+
   it("fails JSON facts on a command that printed no JSON answer, and reports a timeout", async () => {
     const silent = await run({ ...base, id: "silent", argv: script(""), json: { ok: true } });
     assert.match(silent.problems.join("\n"), /printed no --json answer/);

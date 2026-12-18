@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyScrubs,
+  blankPerRunValues,
+  blankWarningPids,
   normalizeOutput,
   type RootMapping,
   replaceRoots,
@@ -26,6 +28,45 @@ const WIN_ROOTS: readonly RootMapping[] = [
 describe("toLf", () => {
   it("turns CRLF into LF and leaves a lone CR alone", () => {
     assert.equal(toLf("a\r\nb\rc\n"), "a\nb\rc\n");
+  });
+});
+
+describe("blankWarningPids", () => {
+  it("blanks the pid at the head of each warning from Node and nothing else", () => {
+    const stderr =
+      "(node:292) Warning: Code cache data rejected.\n" +
+      "(Use `pob2 --trace-warnings ...` to show where the warning was created)\n" +
+      "[pob2] see (node:292) and node:292\n" +
+      "(node:4) [DEP0040] DeprecationWarning: x\n";
+    assert.equal(
+      blankWarningPids(stderr),
+      "(node:<PID>) Warning: Code cache data rejected.\n" +
+        "(Use `pob2 --trace-warnings ...` to show where the warning was created)\n" +
+        "[pob2] see (node:292) and node:292\n" +
+        "(node:<PID>) [DEP0040] DeprecationWarning: x\n",
+    );
+    assert.equal(blankWarningPids(""), "");
+  });
+});
+
+describe("blankPerRunValues", () => {
+  it("blanks what differs between two runs of one command and keeps what the data decides", () => {
+    const answer =
+      '{\n  "elapsedMs": 25.703,\n  "checkedAt": 1797600000000,\n  "mtimeMs": 1797600000000.5,\n' +
+      '  "today": "2026-12-18",\n  "id": "m-2026-12-18-0a1b2c3d",\n' +
+      '  "totalInCatalog": 318,\n  "version": "0.1.10",\n  "nodeVersion": "v26.15.1"\n}';
+    assert.equal(
+      blankPerRunValues(answer),
+      '{\n  "elapsedMs": "<ELAPSED_MS>",\n  "checkedAt": "<CHECKED_AT>",\n  "mtimeMs": "<MTIME_MS>",\n' +
+        '  "today": "<TODAY>",\n  "id": "<MEMORY_ID>",\n' +
+        '  "totalInCatalog": 318,\n  "version": "0.1.10",\n  "nodeVersion": "v26.15.1"\n}',
+    );
+    assert.equal(
+      blankPerRunValues("### PoE2 Mechanics Grounding (`Spirit`, 12.5 ms)"),
+      "### PoE2 Mechanics Grounding (`Spirit`, <ELAPSED> ms)",
+    );
+    const scrubbed = '"elapsedMs": "<ELAPSED_MS>"';
+    assert.equal(blankPerRunValues(scrubbed), scrubbed);
   });
 });
 

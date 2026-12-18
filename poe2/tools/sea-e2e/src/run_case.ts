@@ -25,6 +25,8 @@ import {
 } from "./golden.js";
 import { projectJsonShape } from "./json_shape.js";
 import {
+  blankPerRunValues,
+  blankWarningPids,
   escapeRegExp,
   type NormalizeContext,
   normalizeOutput,
@@ -276,23 +278,35 @@ export function describeFailure(title: string, problems: readonly string[]): str
   return `${title}:\n${problems.join("\n")}\n${ACCEPT_HINT}`;
 }
 
+/** A view without what differs between any two runs of one command, to compare two runs by. */
+function comparableView(view: RunView): RunView {
+  return {
+    exitCode: view.exitCode,
+    stdout: blankPerRunValues(view.stdout),
+    stderr: blankWarningPids(blankPerRunValues(view.stderr)),
+  };
+}
+
 /**
  * How a command behaved with the tripwire as its proxy and, run again, with a closed port as
  * its proxy. One extra run cannot tell the listener from a value that changes on every run, so
- * a difference is shown, not blamed.
+ * a difference is shown, not blamed. The values the suite knows to change on every run (a
+ * timing, the pid Node heads its own warnings with) are blanked on both sides first.
  */
 export function describeProxyEffect(tripwired: RunView, refused: RunView): string {
+  const first = comparableView(tripwired);
+  const again = comparableView(refused);
   const differences: string[] = [];
-  if (tripwired.exitCode !== refused.exitCode) {
+  if (first.exitCode !== again.exitCode) {
     differences.push(
-      `exit code ${String(refused.exitCode)} with the closed port, ` +
-        `${String(tripwired.exitCode)} with the tripwire`,
+      `exit code ${String(again.exitCode)} with the closed port, ` +
+        `${String(first.exitCode)} with the tripwire`,
     );
   }
   for (const stream of ["stdout", "stderr"] as const) {
-    if (tripwired[stream] !== refused[stream]) {
+    if (first[stream] !== again[stream]) {
       const sides = ["closed port", "tripwire"] as const;
-      const where = describeFirstDifference(refused[stream], tripwired[stream], sides);
+      const where = describeFirstDifference(again[stream], first[stream], sides);
       differences.push(`${stream} differs, ${where}`);
     }
   }
