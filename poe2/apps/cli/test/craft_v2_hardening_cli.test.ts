@@ -247,4 +247,27 @@ describe("@pob4agents/pob2-cli craft hardening (--quality/--catalyst, omen guard
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("craft verify-playbook reports a missing --file as invalid args, not an engine error", async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-craft-playbook-missing-"));
+    try {
+      const env = {
+        POB2_RUNTIME_DIR: runtimeDir,
+        POB2_OFFLINE: "1",
+        POB2_NO_CHANGELOG_NOTICE: "1",
+      };
+      const missing = path.join(runtimeDir, "no_such_playbook.json");
+      for (const argv of [
+        ["craft", "verify-playbook", "--file", missing, "--json"],
+        ["craft", "verify-playbook", missing, "--json"],
+      ]) {
+        const res = await captureCli(argv, { env });
+        assert.equal(res.code, 1, res.stderr || res.stdout);
+        assert.ok(res.stdout.includes("POE2-INVALID-ARGS"), res.stdout);
+        assert.equal(res.stdout.includes("ENOENT"), false, res.stdout);
+      }
+    } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });

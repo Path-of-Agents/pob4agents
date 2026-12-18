@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { cxToCraftPriceBook } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
 import {
@@ -12,6 +10,7 @@ import {
 } from "@pob4agents/craft";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseIntFlag, parseSubFlags } from "../../args.js";
+import { resolveCliInput } from "../../clipboard.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
@@ -158,7 +157,8 @@ export async function runCraftVerifyPlaybookCommand(
   if (inlineText !== undefined && inlineText.trim().length > 0) {
     rawJson = inlineText;
   } else if (filePath !== undefined && filePath.trim().length > 0) {
-    rawJson = readFileSync(resolve(ctx.cwd, filePath), "utf8");
+    // The shared resolver turns a missing file into POE2-INVALID-ARGS instead of a raw ENOENT.
+    rawJson = resolveCliInput({ filePath, cwd: ctx.cwd, io: ctx.io }).content;
   } else {
     throw new AppError(
       "POE2-INVALID-ARGS",
