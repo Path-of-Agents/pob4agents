@@ -84,16 +84,17 @@ function captures(text, pattern) {
   return Array.from(text.matchAll(pattern), (match) => match[1]);
 }
 
-// A download may take its name from a variable. The name is then the literal that variable is
-// set to, in either installer's syntax; a variable set any other way stays as written, which no
-// list publishes.
-function literalName(text, name) {
-  const variable = /^\$\{?(\w+)\}?$/.exec(name)?.[1];
-  if (!variable) {
-    return name;
-  }
-  const assigned = new RegExp(`(?:^|[\\s;])\\$?${variable}\\s*=\\s*["']([^"'$]+)["']`, "m");
-  return assigned.exec(text)?.[1] ?? name;
+// A download may take its name from a variable. A variable counts as the quoted literal it is
+// set to, in either installer's syntax (PowerShell names ignore case); one set any other way
+// stays as written, and the name is then reported as one this check cannot read.
+function literalName(text, name, ignoreCase) {
+  return name.replace(/\$\{?(\w+)\}?/g, (written, variable) => {
+    const assigned = new RegExp(
+      `(?:^|[\\s;])\\$?${variable}\\s*=\\s*["']([^"'$]+)["']`,
+      ignoreCase ? "im" : "m",
+    );
+    return assigned.exec(text)?.[1] ?? written;
+  });
 }
 
 function tsConstant(name) {
@@ -139,7 +140,7 @@ const UPDATER = "poe2/packages/updater/src";
 //
 // The two download rows read everything an installer fetches from the release, so a name moved
 // into a variable is still read. They skip $1 and $AssetName, which carry the archive name that
-// the row above each already reads.
+// the row above each already reads; nameProblem sends its reader to these two exemptions.
 const CONSUMERS = [
   ["install-poe2.sh", "platform_asset_name and platform_tag", shellArchiveNames],
   ["install-poe2.sh", "the downloads from $base", /"\$base\/(?!\$1")([^"]+)"/g],
@@ -180,7 +181,11 @@ function consumerRequests(list, repoRoot) {
     const raw = typeof read === "function" ? read(text, version, list) : captures(text, read);
     // $Ver, $VERSION and $version are how the PowerShell, workflow and Scoop texts say it.
     const names = raw.map((name) =>
-      literalName(text, name).replace(/\$ver(?:sion)?\b/gi, () => version),
+      literalName(
+        text,
+        name.replace(/\$ver(?:sion)?\b/gi, () => version),
+        file.endsWith(".ps1"),
+      ),
     );
     return { file, what, version, names: [...new Set(names)], optional };
   });
@@ -189,6 +194,19 @@ function consumerRequests(list, repoRoot) {
 function unpublished(list, { version, names }) {
   const published = expandReleaseAssets(list, version).map((asset) => asset.name);
   return names.filter((name) => !published.includes(name));
+}
+
+// A name that still holds a variable is not a wrong name: the check could not read it. The
+// message says so and what to do, because whoever edits an installer has not seen this file.
+function nameProblem(file, what, name) {
+  if (!name.includes("$")) {
+    return `${file} (${what}) asks for ${name}, which the list does not publish`;
+  }
+  return (
+    `${file} (${what}) downloads ${name}, which needs a variable this check cannot read. ` +
+    "Assign the variable a quoted literal, or exempt it beside $AssetName and $1 in " +
+    "poe2/apps/cli/scripts/release-assets-selftest.mjs."
+  );
 }
 
 export function runReleaseAssetsSelfTest(list, repoRoot) {
@@ -218,11 +236,15 @@ export function runReleaseAssetsSelfTest(list, repoRoot) {
     throw new Error(`Self-test: a README was read as asking for: ${asked.join(" ")}`);
   }
 
-  const held = ["$Sig", "$sig", "$Call", "plain.txt"].map((name) =>
-    literalName("$Sig = 'a.sig'\n  local sig='b.sig'\n$Call = Get-Name\n", name),
-  );
-  if (held.join(" ") !== "a.sig b.sig $Call plain.txt") {
-    throw new Error(`Self-test: names kept in variables were read as: ${held.join(" ")}`);
+  // The same names as a shell script holds them, then as PowerShell does.
+  const script = "$Sig = 'a.sig'\n  local sig='b.sig'\n$Call = Get-Name\n";
+  const readAs = (ignoreCase) =>
+    ["$Sig", "$sig.asc", "$SIG", "$Call", "plain.txt"]
+      .map((name) => literalName(script, name, ignoreCase))
+      .join(" ");
+  const held = `${readAs(false)} | ${readAs(true)}`;
+  if (held !== "a.sig b.sig.asc $SIG $Call plain.txt | a.sig a.sig.asc a.sig $Call plain.txt") {
+    throw new Error(`Self-test: names kept in variables were read as: ${held}`);
   }
 
   const requests = consumerRequests(list, repoRoot);
@@ -231,9 +253,7 @@ export function runReleaseAssetsSelfTest(list, repoRoot) {
     if (names.length === 0 && !optional) {
       return [`${file}: no asset name found in ${what}; teach this check its new form`];
     }
-    return unpublished(list, request).map(
-      (name) => `${file} (${what}) asks for ${name}, which the list does not publish`,
-    );
+    return unpublished(list, request).map((name) => nameProblem(file, what, name));
   });
   if (problems.length > 0) {
     throw new Error(
