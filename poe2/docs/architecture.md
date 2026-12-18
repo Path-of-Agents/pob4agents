@@ -32,8 +32,8 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 | L1 | `craft` | `schema`, `core` | Crafting: mod pool and probabilities, Bellman MDP, base catalog and localisation, item-text parsing, legality, sweetspot, price book, the omen catalogue |
 | L1 | `solvers` | `schema`, `core` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
 | L1 | `platform` | `schema`, `core` | Node primitives the other Node packages share: runtime and cache dirs, atomic file writes, file locks, proxy resolution, validation, agents and bypass rules, the `USER_AGENT`, the error classifiers and `UpdateAppError` |
-| L1 | `lua-bridge` | `schema`, `core`, `platform`, `koffi` | The engine host, `BridgeClient` / `BridgePool`, CoW snapshots and transactions, `locatePoe2Assets()` |
-| L1 | `updater` | `core`, `platform`, `lua-bridge` | Engine bootstrap and update, the engine dir, locale config |
+| L1 | `lua-bridge` | `schema`, `core`, `platform`, `koffi` | The engine host, `BridgeClient` / `BridgePool`, CoW snapshots and transactions, `locatePoe2Assets()`, the engine dir (`resolveEngineRoot`) |
+| L1 | `updater` | `core`, `platform`, `lua-bridge` | Engine bootstrap and update, locale config |
 | L2 | `importers` | `schema`, `core`, `lua-bridge`, `updater` | Build import (`build_import/`), offline game data and `ground` (`game_data/`), HTTP with proxy and rate limits (`http/`), currency and unique prices (`market/`), Trade2 and its metadata (`trade/`); `./pure` is an isomorphic subpath |
 | L2 | `analyzer` | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
 | L3+L4 | `apps/cli` (`@pob4agents/pob2-cli`) | `packages/*` only | CLI, daemon, CPU worker pool, clipboard, `setup`, SEA build |

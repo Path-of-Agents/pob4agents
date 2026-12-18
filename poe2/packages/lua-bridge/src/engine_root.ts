@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { isValidEngineDir } from "@pob4agents/lua-bridge";
 import { resolveRuntimeDir } from "@pob4agents/platform";
+import { isValidEngineDir } from "./engine_command.js";
 
 export function resolveEngineRoot(
   runtimeDir?: string | null | undefined,
