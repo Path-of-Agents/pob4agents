@@ -12,6 +12,7 @@ import {
   type RegisteredCommandsMap,
 } from "../types.js";
 import {
+  maskProductVersionField,
   normalizeCraftInspect,
   normalizeCraftOdds,
   normalizeCraftPlan,
@@ -169,7 +170,10 @@ async function runMetaAndCraftDiffs(
     "about",
     "--json",
   ]);
-  const aboutCmp = compareCommandResults(about.oracleRes, about.candRes);
+  const aboutCmp = compareCommandResults(
+    { ...about.oracleRes, json: maskProductVersionField(about.oracleRes.json) },
+    { ...about.candRes, json: maskProductVersionField(about.candRes.json) },
+  );
   checks.push({
     name: "oracle.about",
     passed: aboutCmp.passed,

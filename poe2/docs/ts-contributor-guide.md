@@ -247,7 +247,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 
 ## 7. 5 平台纯 SEA 构建与发布链路
 
-PoE2 发版由 `.github/workflows/release-poe2.yml` 驱动（触发条件为匹配 `poe2/apps/cli/package.json` 版本号的 `poe2-v*` 标签），全程零 Python、不发布 PyPI：
+PoE2 发版由 `.github/workflows/release-poe2.yml` 驱动（触发条件为匹配 `poe2/packages/core/src/game_profile.ts` 中 `PACKAGE_VERSION` 的 `poe2-v*` 标签；产品版本号只写在这一处），全程零 Python、不发布 PyPI：
 
 1. **前置门禁**：跑通 `check_layout.py`、`lint`、`arch-lint`、`typecheck`、`test` 与全量 Python-free `golden-parity`。
 2. **5 平台独立 SEA 矩阵**：在 `windows-x64`、`macos-arm64`、`macos-x64`、`linux-x64`、`linux-arm64` 上由 `apps/cli/scripts/build-sea.mjs` 打包单文件 `pob2` / `pob2.exe` + `cpu_worker.cjs` + `assets/ssot/` + `LICENSE` + `ATTRIBUTION.md`（Windows 附 `koffi.node`；macOS 自动执行 `codesign --remove-signature` -> `NODE_SEA` 注入 -> ad-hoc 签名；Linux/macOS 由 `apps/cli/scripts/build-posix-runtime.sh` 编译并随包附带固定版本 LuaJIT `2460b3f` + `luautf8 0.1.6` 至 `runtime/bin/`，同时产出 4 份独立 POSIX runtime 压缩包供 `updater` 使用）。
