@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { validateBuildXml, xmlToShareCode } from "@pob4agents/core";
+import { AppError, EXIT_CODES, validateBuildXml, xmlToShareCode } from "@pob4agents/core";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import { ensureCodeAndXml, exportBuildFromWorker } from "../bridge_adapter.js";
+import { loadOfflineRoutingTree } from "../tree/offline_graph.js";
 import { applyTreeSpecsToBuildXml } from "../xml_tree_spec.js";
 import type { InternalOpOutcome } from "./equip_op.js";
+
+const MANIFOLD_MASTER_NODE_ID = 50042;
 
 export interface WhatIfTreeReplaceSpec {
   readonly shared: readonly number[];
@@ -29,6 +32,30 @@ export async function applyTreeReplaceOp(
       ? exported.xml
       : ensureCodeAndXml(exported.code).xml;
 
+  if (
+    replaceSpec.ws3 !== undefined &&
+    replaceSpec.ws3.length > 0 &&
+    !replaceSpec.shared.includes(MANIFOLD_MASTER_NODE_ID)
+  ) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "tree.replace with non-empty ws3 requires Manifold Master (#50042) in shared.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+
+  let ignoreStartNodeIds: ReadonlySet<number> | undefined;
+  try {
+    const routingTree = loadOfflineRoutingTree({ preferBundled: true });
+    ignoreStartNodeIds = new Set<number>([
+      ...routingTree.graph.classStartIds,
+      ...routingTree.graph.ascendancyStartIds,
+    ]);
+  } catch {
+    ignoreStartNodeIds = undefined;
+  }
+
   const applied = applyTreeSpecsToBuildXml(sourceXml, {
     specs: [
       {
@@ -38,6 +65,7 @@ export async function applyTreeReplaceOp(
         ...(replaceSpec.ws3 !== undefined ? { ws3: replaceSpec.ws3 } : {}),
       },
     ],
+    ...(ignoreStartNodeIds !== undefined ? { ignoreStartNodeIds } : {}),
   });
 
   if (!applied.changed) {

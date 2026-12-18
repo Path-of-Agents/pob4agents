@@ -510,6 +510,13 @@ function handleRelicPlan(ctx: CliCommandContext, args: readonly string[]): numbe
     top5: solved.top5,
     bestPlacements,
     nodesExplored: solved.nodesExplored,
+    ...(solved.truncated === true
+      ? {
+          truncated: true,
+          truncationReason: solved.truncationReason,
+          nodeBudget: solved.nodeBudget,
+        }
+      : {}),
     tradeUrl: linkPayload.tradeUrl,
     queryPayload: linkPayload.queryPayload,
     tradeQuery,
@@ -527,7 +534,7 @@ function handleRelicPlan(ctx: CliCommandContext, args: readonly string[]): numbe
 
   const lines = [
     `### PoE2 Sekhema Relic 2D Exact-Cover Plan (${poolDoc.board.rows}x${poolDoc.board.cols}, ${poolDoc.board.legalCells} legal cells | realm=${tradeQuery.realm} | league=${tradeQuery.league})`,
-    `- Pool size: ${poolDoc.relics.length} | Best score: **${solved.bestScore}** | Nodes explored: ${solved.nodesExplored}`,
+    `- Pool size: ${poolDoc.relics.length} | Best score: **${solved.bestScore}** | Nodes explored: ${solved.nodesExplored}${solved.truncated === true ? ` (truncated at nodeBudget=${solved.nodeBudget})` : ""}`,
   ];
   if (best !== undefined) {
     lines.push(

@@ -567,9 +567,9 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
       {
         name: "route",
         usage:
-          "[--class <name|id>] [--ascendancy <name>] [--from <ids>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--forbid <ids>] [--validate] [--xml-snippet] [--spec <json|@file>] [--live] [--apply]",
+          "[--class <name|id>] [--ascendancy <name>] [--from <ids>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--forbid <ids>] [--auto-promote-bridges] [--validate] [--xml-snippet] [--spec <json|@file>] [--spec-title <title>] [--live] [--apply [--target <slot>] [--spec-index <n> | --create-spec] [--active-spec <n>] [--force]] [--engine-dir <dir>]",
         summary:
-          "Daemon-free constrained Shared + WS1/WS2/WS3 passive tree router, offline PoB2 validator, and atomic --apply committer.",
+          "Daemon-free constrained Shared + WS1/WS2/WS3 passive tree router, offline PoB2 validator (rc=1 on failure), and atomic --apply committer. --spec accepts strict JSON (no unknown keys): single stage {title?,class?,ascendancy?,from?,shared?,ws1?,ws2?,ws3?,forbid?,wsCap?,autoPromoteBridges?,validate?} or batch {class?,ascendancy?,forbid?,wsCap?,autoPromoteBridges?,validate?,activeSpec?,stages:[...]}.",
       },
       {
         name: "weapon-set",

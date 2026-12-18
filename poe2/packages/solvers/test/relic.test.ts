@@ -278,4 +278,132 @@ describe("Workload S2 (#24) Sekhema 18-Cell 2D Relic Exact-Cover Solver", () => 
       }
     }
   });
+
+  it("folds identical relics to prevent combinatorial blowup (12 & 20 identical), preserves mixed-pool optimum, and honors maxNodes budget", () => {
+    const sekhemaBoard = { rows: 4, cols: 5, blockedCells: [0, 19], legalCells: 18 };
+    const makeIdenticalPool = (count: number) => ({
+      board: sekhemaBoard,
+      maxTagCaps: { honour_res: 20 },
+      relics: Array.from({ length: count }, (_, i) => ({
+        id: `U${String(i + 1).padStart(2, "0")}`,
+        width: 1,
+        height: 2,
+        score: 100,
+        tags: ["honour_res"],
+        mods: ["+35% to Honour Resistance"],
+      })),
+    });
+
+    // 12 identical 1x2 relics: cols have heights [3,4,4,4,3], so at most 1+2+2+2+1=8 vertical 1x2 fit (score=800, 16 cells).
+    const res12 = solveRelicPool(makeIdenticalPool(12));
+    assert.equal(res12.bestScore, 800);
+    assert.equal(res12.truncated, undefined);
+    assert.equal(res12.top5[0]?.cellsUsed, 16);
+    assert.equal(res12.top5[0]?.relicIds.length, 8);
+    assert.ok(
+      res12.nodesExplored < 5_000,
+      `Expected symmetry-broken search < 5,000 nodes, got ${res12.nodesExplored}`,
+    );
+    const placed12 = reconstructRelicPlacements(
+      sekhemaBoard,
+      makeIdenticalPool(12).relics,
+      res12.top5[0]?.relicIds ?? [],
+    );
+    assert.ok(placed12 !== null && placed12.length === 8);
+
+    // 20 identical 1x2 relics: exact same optimal score (800) and symmetry-broken node count (no C(20,8)*8! blowup).
+    const res20 = solveRelicPool(makeIdenticalPool(20));
+    assert.equal(res20.bestScore, 800);
+    assert.equal(res20.truncated, undefined);
+    assert.equal(res20.top5[0]?.cellsUsed, 16);
+    assert.equal(res20.top5[0]?.relicIds.length, 8);
+    assert.equal(res20.nodesExplored, res12.nodesExplored);
+
+    // 20 identical 2x1 relics: rows have widths [4,5,5,4], so 2+2+2+2=8 fit (score=800) cleanly in <5,000 nodes.
+    const pool20Horiz = {
+      board: sekhemaBoard,
+      maxTagCaps: { honour_res: 20 },
+      relics: Array.from({ length: 20 }, (_, i) => ({
+        id: `H${String(i + 1).padStart(2, "0")}`,
+        width: 2,
+        height: 1,
+        score: 100,
+        tags: ["honour_res"],
+      })),
+    };
+    const res20Horiz = solveRelicPool(pool20Horiz);
+    assert.equal(res20Horiz.bestScore, 800);
+    assert.equal(res20Horiz.truncated, undefined);
+    assert.ok(res20Horiz.nodesExplored < 5_000);
+
+    // Mixed pool: identical duplicates combined with distinct high-density relics match exact distinct-mod reference optimum.
+    const mixedBaseRelics = [
+      { id: "BOSS_A", width: 2, height: 2, score: 260, tags: ["boss_dmg"] },
+      { id: "BOSS_B", width: 1, height: 4, score: 250, tags: ["boss_dmg"] },
+      { id: "MERCH_1", width: 2, height: 1, score: 130, tags: ["merchant"] },
+    ];
+    const mixedCaps = { boss_dmg: 2, honour_res: 4, merchant: 2 };
+    const mixedPool = {
+      board: sekhemaBoard,
+      maxTagCaps: mixedCaps,
+      relics: [
+        ...mixedBaseRelics,
+        ...Array.from({ length: 10 }, (_, i) => ({
+          id: `DUP_${String(i + 1).padStart(2, "0")}`,
+          width: 1,
+          height: 2,
+          score: 110,
+          tags: ["honour_res"],
+        })),
+      ],
+    };
+    const distinctRefPool = {
+      board: sekhemaBoard,
+      maxTagCaps: mixedCaps,
+      relics: [
+        ...mixedBaseRelics,
+        ...Array.from({ length: 4 }, (_, i) => ({
+          id: `DUP_${String(i + 1).padStart(2, "0")}`,
+          width: 1,
+          height: 2,
+          score: 110,
+          tags: ["honour_res"],
+          mods: [`unique_mod_${i}`],
+        })),
+      ],
+    };
+    const mixedRes = solveRelicPool(mixedPool);
+    const distinctRefRes = solveRelicPool(distinctRefPool);
+    assert.equal(mixedRes.truncated, undefined);
+    assert.equal(mixedRes.bestScore, distinctRefRes.bestScore);
+    assert.equal(mixedRes.top5[0]?.cellsUsed, distinctRefRes.top5[0]?.cellsUsed);
+    const mixedPlaced = reconstructRelicPlacements(
+      sekhemaBoard,
+      mixedPool.relics,
+      mixedRes.top5[0]?.relicIds ?? [],
+    );
+    assert.ok(
+      mixedPlaced !== null && mixedPlaced.length === (mixedRes.top5[0]?.relicIds.length ?? 0),
+    );
+
+    // Hard node-budget guardrail stops cleanly on tight maxNodes, returning best feasible solution + truncation metadata.
+    const raw45: unknown = JSON.parse(fs.readFileSync(relicPoolPath, "utf8"));
+    const parsed45 = parseRelicPoolDoc(raw45);
+    assert.equal(parsed45.ok, true);
+    if (parsed45.ok) {
+      const capped = solveRelicPool(parsed45.value, { maxNodes: 250 });
+      assert.equal(capped.truncated, true);
+      assert.equal(capped.truncationReason, "node_limit");
+      assert.equal(capped.nodeBudget, 250);
+      assert.equal(capped.nodesExplored, 250);
+      assert.ok(capped.bestScore > 0);
+      assert.ok(capped.top5.length >= 1);
+      const cappedPlaced = reconstructRelicPlacements(
+        parsed45.value.board,
+        parsed45.value.relics,
+        capped.top5[0]?.relicIds ?? [],
+      );
+      assert.ok(cappedPlaced !== null && cappedPlaced.length > 0);
+    }
+  });
 });

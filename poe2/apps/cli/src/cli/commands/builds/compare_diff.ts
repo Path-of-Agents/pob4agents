@@ -289,7 +289,7 @@ export function registerCompareDiffCommands(registry: CliCommandRegistry): void 
   registry.register({
     name: "diff",
     summary:
-      "Diff the active PoE2 build slot against another build (stats + passive/WS1-WS2/gold respec).",
+      "Diff the active PoE2 build slot against another build (stats + passive/WS1-WS3/gold respec).",
     usage: "<other-source> [--target main|compare] [--clipboard]",
     handler: handleDiffCommand,
   });

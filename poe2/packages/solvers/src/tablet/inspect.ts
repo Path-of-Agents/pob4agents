@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue } from "@pob4agents/core";
+import {
+  CrossGameError,
+  checkInputItemRaw,
+  checkPoe1BaseHallucination,
+  ownValue,
+} from "@pob4agents/core";
 import { encodeTrade2SearchUrl, makeSecurableStatus, type Realm } from "../shared/guards.js";
 import {
   classifyExplicitTabletMods,
@@ -396,6 +401,57 @@ export interface InspectTabletOptions {
   readonly resolveAffixSide?: TabletAffixSideResolver | undefined;
 }
 
+const POE1_TABLET_ITEM_CLASS_RE =
+  /^(?:Item Class|物品类别|物品類別|物品种类|物品種類)\s*[:：]\s*(?:Maps|Utility Flasks|Abyss Jewels|Divination Cards|Scarabs|异界地图|異界地圖|地圖|功能药剂|功能藥劑|深渊珠宝|深淵珠寶|命运卡|命運卡)\s*$/i;
+const POE1_MAP_TIER_RE = /^(?:Map Tier|地图阶级|地圖階級)\s*[:：]\s*\d+/im;
+const POE1_SCARAB_NAME_RE = /\bScarab\b|圣甲虫|聖甲蟲/i;
+
+function assertPoe2TabletInput(
+  rawText: string,
+  headerLines: readonly string[],
+  rarity: string,
+  nameLines: readonly string[],
+): void {
+  checkInputItemRaw(rawText, { expectedGame: "poe2" });
+  for (const ln of headerLines) {
+    if (POE1_TABLET_ITEM_CLASS_RE.test(ln)) {
+      throw new CrossGameError({
+        game: "poe2",
+        detectedGame: "poe1",
+        trigger: ln,
+        error: `Input item header '${ln}' belongs to Path of Exile 1; 'tablet inspect' only accepts PoE2 Precursor Tablets.`,
+        remediation: "Copy a PoE2 Precursor Tablet with Ctrl+C.",
+        ruleId: "POE1_ITEM_CLASS_IN_TABLET_INSPECT",
+      });
+    }
+  }
+  const mapTierHit = POE1_MAP_TIER_RE.exec(rawText);
+  if (mapTierHit !== null) {
+    throw new CrossGameError({
+      game: "poe2",
+      detectedGame: "poe1",
+      trigger: mapTierHit[0],
+      error: "Input contains PoE1 'Map Tier' header; PoE2 uses Waystones and Precursor Tablets.",
+      remediation: "Copy a PoE2 Precursor Tablet with Ctrl+C.",
+      ruleId: "POE1_MAP_TIER_IN_TABLET_INSPECT",
+    });
+  }
+  const candidates = rarity === "Rare" && nameLines.length >= 2 ? nameLines.slice(1) : nameLines;
+  for (const ln of candidates) {
+    checkPoe1BaseHallucination(ln);
+    if (POE1_SCARAB_NAME_RE.test(ln)) {
+      throw new CrossGameError({
+        game: "poe2",
+        detectedGame: "poe1",
+        trigger: ln,
+        error: `Input '${ln}' is a PoE1 Scarab; PoE2 Map Device uses Precursor Tablets.`,
+        remediation: "Copy a PoE2 Precursor Tablet with Ctrl+C.",
+        ruleId: "POE1_SCARAB_IN_TABLET_INSPECT",
+      });
+    }
+  }
+}
+
 export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
   const effectiveRealm = opts.realm ?? detectTabletRealm(opts.text);
 
@@ -423,6 +479,8 @@ export function inspectTablet(opts: InspectTabletOptions): TabletInspectResult {
     }
     nameLines.push(ln);
   }
+
+  assertPoe2TabletInput(opts.text, headerLines, rarity, nameLines);
 
   let [baseType, canonicalBase] = matchCanonicalBase(nameLines);
   let uniqueName: string | null = null;
