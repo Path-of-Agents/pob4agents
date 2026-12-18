@@ -79,6 +79,8 @@ const REFUSED_LISTS = [
 ];
 
 const SAMPLE_VERSION = "0.1.0";
+// The shape release-assets.mjs accepts as a version.
+const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 
 function captures(text, pattern) {
   return Array.from(text.matchAll(pattern), (match) => match[1]);
@@ -121,11 +123,26 @@ function shellArchiveNames(text, version) {
 // A README may name any archive. It asks for a release file only when the name starts like one
 // the list publishes (the same text up to the first dash), so a misspelt release file is still
 // caught and an archive that has nothing to do with a release is left alone.
+//
+// It may also name the archive of one real release. Such a name is a published name with that
+// release's version in place of `version`, and it is read as the published name. A pattern for
+// "a version inside the name" cannot do this, because it cannot tell a prerelease tag from the
+// platform that follows it; the published names can.
 function readmeArchiveNames(text, version, list) {
   const published = expandReleaseAssets(list, version).map((asset) => asset.name);
   const starts = new Set(published.map((name) => name.split("-")[0]));
-  const archives = captures(text, /`([\w.-]+\.(?:tar\.gz|zip))`/g);
-  return archives.filter((name) => starts.has(name.split("-")[0]));
+  const ofAnotherVersion = (name, right) => {
+    const [before, after] = right.split(version);
+    return (
+      after !== undefined &&
+      name.startsWith(before) &&
+      name.endsWith(after) &&
+      VERSION_RE.test(name.slice(before.length, name.length - after.length))
+    );
+  };
+  return captures(text, /`([\w.-]+\.(?:tar\.gz|zip))`/g)
+    .filter((name) => starts.has(name.split("-")[0]))
+    .map((name) => published.find((right) => ofAnotherVersion(name, right)) ?? name);
 }
 
 const WORKFLOW = ".github/workflows/release-poe2.yml";
@@ -231,8 +248,9 @@ export function runReleaseAssetsSelfTest(list, repoRoot) {
     }
   }
 
-  const asked = readmeArchiveNames("`demo-mac.zip` and `my-notes.zip`", "1.2.3", sound);
-  if (asked.join(" ") !== "demo-mac.zip") {
+  const readme = "`demo-mac.zip` `my-notes.zip` `demo-9.0.0-rc.1-win-x64.zip` `demo-9.0.0-mac.zip`";
+  const asked = readmeArchiveNames(readme, "1.2.3", sound);
+  if (asked.join(" ") !== "demo-mac.zip demo-1.2.3-win-x64.zip demo-9.0.0-mac.zip") {
     throw new Error(`Self-test: a README was read as asking for: ${asked.join(" ")}`);
   }
 
