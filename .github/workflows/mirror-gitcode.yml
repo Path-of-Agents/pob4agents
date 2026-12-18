@@ -122,9 +122,15 @@ jobs:
         # one until it comes back with the bytes this run pushed and fails when that never
         # happens. Tag runs push main too, from their own concurrency groups, so a file can come
         # back with the bytes of a commit newer than this run's; the run then stops with a notice
-        # and leaves the wait to a later main sync. A green main sync therefore means GitCode
-        # served what this run pushed, or its main had already moved on. A release-asset run skips
-        # the step: it exists for the assets, and release-poe2.yml watches it for only 20 minutes.
+        # and leaves the wait to a later main sync. GitCode also turns some runners away outright
+        # (HTTP 418 on every request for 15 minutes on 2026-12-18, while it served the same files
+        # to other addresses). Neither that nor a request without any answer says anything about a
+        # file, so a run that gets nothing else for a file, 15 times in a row or until its 15
+        # minutes end, stops with a warning. After any other answer for that file, the run fails
+        # as before unless the pushed bytes arrive. A green main sync therefore means GitCode
+        # served what this run pushed, its main had already moved on, or it never answered this
+        # runner about one of the files. A release-asset run skips the step: it exists for the
+        # assets, and release-poe2.yml watches it for only 20 minutes.
         if: >-
           steps.check_secret.outputs.enabled == 'true' &&
           !(github.event_name == 'release' || inputs.tag != '')
@@ -135,8 +141,13 @@ jobs:
           probe="$RUNNER_TEMP/gitcode_raw_probe"
           pushed="$(git rev-parse refs/remotes/origin/main)"
           deadline=$((SECONDS + 900))
+          # Requests in a row that GitCode refused to this runner (HTTP 418) or that got no answer
+          # at all (curl prints 000).
+          turned_away=0
           for path in install-poe2.sh install-poe2.ps1 bucket/pob2.json; do
             want="$(git show "$pushed:$path" | sha256sum | cut -d' ' -f1)"
+            # The last answer about this file that was not the pushed bytes.
+            about=""
             while :; do
               code="$(curl -sS -o "$probe" -w '%{http_code}' --max-time 30 "$base/$path" || true)"
               got=""
@@ -145,7 +156,19 @@ jobs:
               fi
               if [ "$got" = "$want" ]; then
                 echo "GitCode serves $path as pushed (after ${SECONDS}s)."
+                turned_away=0
                 break
+              fi
+              case "$code" in
+                418 | 000) turned_away=$((turned_away + 1)) ;;
+                *)
+                  turned_away=0
+                  about="${code:-none}"
+                  ;;
+              esac
+              if [ -z "$about" ] && { [ "$turned_away" -ge 15 ] || [ "$SECONDS" -ge "$deadline" ]; }; then
+                echo "::warning::GitCode gave this runner no answer about $path (last HTTP $code), so this run cannot tell whether it is served as pushed."
+                exit 0
               fi
               if [ "$code" = "200" ]; then
                 # The pushed commit or one of its ancestors means GitCode's raw files have yet to
@@ -158,7 +181,7 @@ jobs:
                 fi
               fi
               if [ "$SECONDS" -ge "$deadline" ]; then
-                echo "::error::GitCode does not serve $path as pushed after 15 minutes (last HTTP ${code:-none})."
+                echo "::error::GitCode does not serve $path as pushed after 15 minutes (last answer about it: HTTP $about)."
                 exit 1
               fi
               if [ "$code" = "200" ]; then
