@@ -10,6 +10,7 @@ import {
   redactSecrets,
 } from "@pob4agents/core";
 import { isValidEngineDir, resolveDataRoot, resolveGameDir } from "@pob4agents/lua-bridge";
+import { atomicWriteJson, readJsonRecord } from "@pob4agents/platform";
 import {
   OK_STATES,
   POBTOOLS_META_FILENAME,
@@ -25,7 +26,6 @@ import {
   UPSTREAM_PIN_FILENAME,
 } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
-import { atomicWriteJson, readJsonRecord } from "../json_io.js";
 import { detectLocalLatestTreeVersion, readUpstreamPin } from "./downgrade_guard.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
 

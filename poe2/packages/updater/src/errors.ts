@@ -10,7 +10,12 @@ import {
   redactSecrets,
   redactUrlCredentials,
 } from "@pob4agents/core";
-import { isAbortError, isProgrammingError, isTimeoutError, UpdateAppError } from "./errors_base.js";
+import {
+  isAbortError,
+  isProgrammingError,
+  isTimeoutError,
+  UpdateAppError,
+} from "@pob4agents/platform";
 
 export {
   createRuntimeDirPermissionError,
@@ -20,7 +25,7 @@ export {
   isTimeoutError,
   UpdateAppError,
   type UpdaterContractCode,
-} from "./errors_base.js";
+} from "@pob4agents/platform";
 
 export const BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING =
   "Do NOT write custom download scripts or fabricate/recompute SHA1 manifests.";

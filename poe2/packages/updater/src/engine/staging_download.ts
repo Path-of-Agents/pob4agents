@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ENGINE_SUBDIR, EXIT_CODES } from "@pob4agents/core";
+import { atomicWriteFile } from "@pob4agents/platform";
 import {
   LARGE_DOWNLOAD_IDLE_TIMEOUT_MS,
   METADATA_FETCH_TIMEOUT_MS,
@@ -10,7 +11,6 @@ import {
   resolveDownloadConcurrency,
 } from "../constants.js";
 import { UpdateAppError } from "../errors.js";
-import { atomicWriteFile } from "../json_io.js";
 import {
   AdaptiveConcurrencyLimiter,
   fetchWithRetry,

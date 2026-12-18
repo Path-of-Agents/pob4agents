@@ -7,15 +7,22 @@ import {
   redactUrlCredentials,
 } from "@pob4agents/core";
 import { POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG } from "@pob4agents/lua-bridge";
+import {
+  HOST_PORT_RE,
+  hasControlOrWhitespace,
+  splitHttpSchemeAuthorityRest,
+} from "@pob4agents/platform";
 import { UpdateAppError } from "./errors.js";
-import { HOST_PORT_RE, hasControlOrWhitespace, splitHttpSchemeAuthorityRest } from "./url_parts.js";
 
+export {
+  resolveCacheDir,
+  resolveProxy,
+  resolveRuntimeDir,
+  USER_AGENT,
+  validateProxyUrl,
+} from "@pob4agents/platform";
 export { resolveEngineRoot } from "./engine_root.js";
-export { resolveCacheDir, resolveRuntimeDir } from "./paths.js";
-export { resolveProxy, validateProxyUrl } from "./proxy.js";
 export { PACKAGE_VERSION, POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG };
-
-export const USER_AGENT = `pob4agents2/${PACKAGE_VERSION} (+https://github.com/Path-of-Agents/pob4agents)`;
 
 export const POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/releases/latest";
 export const POBTOOLS_DOWNLOAD_BASE =

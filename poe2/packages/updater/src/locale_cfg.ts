@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AppError, EXIT_CODES, echoArg, ownValue } from "@pob4agents/core";
+import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "@pob4agents/platform";
 import { resolveRuntimeDir } from "./constants.js";
-import { atomicWriteJson, ensureWritableDir, readJsonRecord } from "./json_io.js";
 
 export const SUPPORTED_LANGS = ["zh-CN", "zh-TW", "en"] as const;
 export type SupportedLang = (typeof SUPPORTED_LANGS)[number];

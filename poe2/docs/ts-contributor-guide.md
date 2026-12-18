@@ -57,11 +57,12 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     ├── skill/                      # PoE2 Agent Skill 真源（打包进 SEA 并由 pob2 setup 部署）
     ├── docs/                       # 架构文档、命令/市集指南与 unverified-mechanics.md
     ├── deprecated/oracle/          # 已冻结的 Python Oracle：不发布、不进 CI，仅用于重录对拍快照
-    ├── packages/                   # 8 个 @pob4agents/* 内部包 (L0 -> L2)
+    ├── packages/                   # 9 个 @pob4agents/* 内部包 (L0 -> L2)
     │   ├── schema/                 # L0 · Pure Isomorphic
     │   ├── core/                   # L0 · Pure Isomorphic
     │   ├── craft/                  # L1 · Pure Isomorphic
     │   ├── solvers/                # L1 · Pure Isomorphic
+    │   ├── platform/               # L1 · Node-only
     │   ├── lua-bridge/             # L1 · Node-only (唯一允许 koffi)
     │   ├── updater/                # L1 · Node-only
     │   ├── importers/              # L2 · Node-only (含 /pure 纯子路径)
@@ -82,6 +83,7 @@ flowchart TD
   core["L0: core (Pure)"]
   craft["L1: craft (Pure)"]
   solvers["L1: solvers (Pure)"]
+  platform["L1: platform (Node)"]
   bridge["L1: lua-bridge (koffi owner)"]
   updater["L1: updater (Node)"]
   importers["L2: importers (Node + /pure)"]
@@ -93,10 +95,12 @@ flowchart TD
   craft --> core
   solvers --> schema
   solvers --> core
+  platform --> schema
+  platform --> core
   bridge --> schema
   bridge --> core
-  updater --> schema
   updater --> core
+  updater --> platform
   updater --> bridge
   importers --> schema
   importers --> core
@@ -128,8 +132,9 @@ flowchart TD
 | `@pob4agents/core` | L0 | `schema` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | `AppError`、退出码、`BridgeTransport` 接口、`foldHan`、脱敏、`--fields` 投影与跨游戏护栏 |
 | `@pob4agents/craft` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | PoE2 `1.0+` 做装词缀解析、合法性校验、单步概率与 MDP 路线求解 |
 | `@pob4agents/solvers` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | 抗性补满留余量、精魂背包、碑牌规划/查价、涂灌/符文、圣物覆盖与 `<=50` 字符三服正则压缩 |
+| `@pob4agents/platform` | L1 | `schema`, `core` | Node-only（0 `koffi`） | 运行时/缓存目录解析、原子写文件、代理解析与校验、`USER_AGENT`、错误分类与 `UpdateAppError` 基类 |
 | `@pob4agents/lua-bridge` | L1 | `schema`, `core` | **Node-only（全仓唯一 `koffi` 宿主）** | `koffi` 加载 `lua51.dll`、`win_lua_host`、POSIX 定制 LuaJIT 启动、SSOT `asset_locator` 与 CoW 事务 |
-| `@pob4agents/updater` | L1 | `schema`, `core`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
+| `@pob4agents/updater` | L1 | `core`, `platform`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
 | `@pob4agents/importers` | L2 | `schema`, `core`, `lua-bridge`, `updater` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/WeGame 免密导入、Trade2 客户端与离线 `ground` 索引 |
 | `@pob4agents/analyzer` | L2 | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
 | `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`cpu_pool` 工作线程池、`setup`、SEA 打包与发版工具 |

@@ -1,4 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
+
+export {
+  atomicWriteFile,
+  atomicWriteJson,
+  createProxyAgents,
+  ensureWritableDir,
+  PROXY_TUNNEL_SIGNAL,
+  type ProxyAgents,
+  readJsonRecord,
+} from "@pob4agents/platform";
 export {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   buildPob2ManifestUrl,
@@ -44,7 +54,6 @@ export {
   runtimeAssetName,
   runtimePin,
 } from "./engine/posix_runtime.js";
-
 export { detectLocalVersions, loadUpdateState } from "./engine/state.js";
 export {
   BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING,
@@ -53,7 +62,6 @@ export {
   UpdateAppError,
 } from "./errors.js";
 export { releaseFileLock, tryAcquireFileLock } from "./file_lock.js";
-export { atomicWriteFile, atomicWriteJson, ensureWritableDir, readJsonRecord } from "./json_io.js";
 export { currentLang, getActiveLang, SUPPORTED_LANGS, setActiveLang } from "./locale_cfg.js";
 export {
   createHttpFetcher,
@@ -61,7 +69,6 @@ export {
   resolveHttpFetcher,
   shouldBypassProxy,
 } from "./net/http_fetch.js";
-export { createProxyAgents, PROXY_TUNNEL_SIGNAL, type ProxyAgents } from "./net/proxy_agents.js";
 export {
   assetUrl,
   fetchSignedSums,

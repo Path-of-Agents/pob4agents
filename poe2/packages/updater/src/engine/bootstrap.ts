@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { EXIT_CODES, readOptionalString } from "@pob4agents/core";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { ensureWritableDir, type WritableDirFsOps } from "@pob4agents/platform";
 import {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   isReleaseBundlesDisabled,
@@ -19,7 +20,6 @@ import {
   STATE_UPDATED,
 } from "../constants.js";
 import { EngineGateError, UpdateAppError } from "../errors.js";
-import { ensureWritableDir, type WritableDirFsOps } from "../json_io.js";
 import type { SleepFn } from "../net/download_throttle.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
 import { assetUrl, channelJsonUrl, type HttpFetcher } from "../net/releases.js";
