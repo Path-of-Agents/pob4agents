@@ -13,6 +13,15 @@ import {
   SSOT_TRADE2_META_SUBDIR,
   SSOT_WAYSTONE_BRICKS_FILE,
 } from "../src/assets/ssot_required.ts";
+import {
+  assertSeaDir,
+  emptySeaDir,
+  expectedSeaFiles,
+  renderSeaFileList,
+  SEA_BUILD_SCRATCH,
+  SEA_DEFAULT_DIR,
+  SEA_FILE_LIST_NAME,
+} from "./sea-file-set.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,7 +30,7 @@ const REPO_ROOT = path.resolve(APP_ROOT, "..", "..");
 const SEA_MANIFEST_PATH = path.join(APP_ROOT, "sea-assets.json");
 
 function parseCliArgs(argv) {
-  let outDir = path.join(APP_ROOT, "dist", "sea");
+  let outDir = SEA_DEFAULT_DIR;
   let posixRuntimeDir = (process.env.POB2_BUNDLE_RUNTIME ?? "").trim() || undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -148,7 +157,6 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
 function stageSeaAssets(seaDist) {
   const assetsDist = path.join(seaDist, "assets");
   const ssotDist = path.join(assetsDist, "ssot");
-  fs.rmSync(assetsDist, { recursive: true, force: true });
   fs.mkdirSync(assetsDist, { recursive: true });
 
   const seaAssetsMap = {};
@@ -199,28 +207,24 @@ function stageSeaAssets(seaDist) {
 }
 
 function stagePosixRuntime(posixRuntimeDir, seaDist) {
-  const destRoot = path.join(seaDist, "runtime");
-  fs.rmSync(destRoot, { recursive: true, force: true });
   if (!posixRuntimeDir) {
     return null;
   }
   const srcRoot = path.resolve(posixRuntimeDir);
   const srcBin = path.join(srcRoot, "bin");
-  const required = ["luajit", "lua-utf8.so"];
+  // The stamp is part of a bundled runtime: without it the CLI takes the runtime for stale.
+  const required = ["luajit", "lua-utf8.so", "runtime.stamp"];
   for (const name of required) {
     const srcFile = path.join(srcBin, name);
     if (!fs.existsSync(srcFile) || !fs.statSync(srcFile).isFile()) {
       throw new Error(`build-sea: missing POSIX runtime file ${srcFile}`);
     }
   }
-  const destBin = path.join(destRoot, "bin");
+  const destBin = path.join(seaDist, "runtime", "bin");
   fs.mkdirSync(destBin, { recursive: true });
   const staged = [];
-  for (const name of [...required, "runtime.stamp"]) {
+  for (const name of required) {
     const srcFile = path.join(srcBin, name);
-    if (!fs.existsSync(srcFile) || !fs.statSync(srcFile).isFile()) {
-      continue;
-    }
     const destFile = path.join(destBin, name);
     fs.copyFileSync(srcFile, destFile);
     if (process.platform !== "win32" && name !== "runtime.stamp") {
@@ -264,9 +268,21 @@ function locateKoffiNativeAddon() {
 
 async function main() {
   const { outDir: seaDist, posixRuntimeDir } = parseCliArgs(process.argv.slice(2));
-  fs.mkdirSync(seaDist, { recursive: true });
+  const fileSet = {
+    windows: process.platform === "win32",
+    posixRuntime: posixRuntimeDir !== undefined,
+  };
+  // Computed before anything is removed: lists that cannot be read must not cost the last build.
+  const fileList = renderSeaFileList(expectedSeaFiles(fileSet));
+  // --out-dir can name any directory, so whether this one may be emptied is not decided here:
+  // the file-set module knows the build's own directory and refuses what no build left.
+  emptySeaDir(seaDist);
+  // Written first, because the list is also what lets a later build empty this directory.
+  fs.writeFileSync(path.join(seaDist, SEA_FILE_LIST_NAME), fileList, "utf8");
 
-  const bundlePath = path.join(seaDist, "cli.cjs");
+  const bundlePath = path.join(seaDist, SEA_BUILD_SCRATCH.bundle);
+  const seaBlobPath = path.join(seaDist, SEA_BUILD_SCRATCH.blob);
+  const seaConfigPath = path.join(seaDist, SEA_BUILD_SCRATCH.config);
   await build({
     entryPoints: [path.join(APP_ROOT, "src", "cli", "index.ts")],
     bundle: true,
@@ -289,25 +305,19 @@ async function main() {
     outfile: workerBundlePath,
   });
 
+  // The addon is in the file set of every platform, so a build without it stops here, with the
+  // way to fix it, and not at the comparison below.
   const koffiAddonSrc = locateKoffiNativeAddon();
-  const koffiDistPath = path.join(seaDist, "koffi.node");
-  let hasKoffiAddon = false;
-  if (koffiAddonSrc && fs.existsSync(koffiAddonSrc)) {
-    fs.copyFileSync(koffiAddonSrc, koffiDistPath);
-    hasKoffiAddon = true;
-  } else if (process.platform === "win32") {
+  if (!koffiAddonSrc || !fs.existsSync(koffiAddonSrc)) {
     throw new Error(
       `Native koffi addon not found for ${process.platform}-${process.arch}. Run 'pnpm install' first.`,
     );
-  } else if (fs.existsSync(koffiDistPath)) {
-    fs.unlinkSync(koffiDistPath);
   }
+  fs.copyFileSync(koffiAddonSrc, path.join(seaDist, "koffi.node"));
 
   const { seaAssetsMap, bundledFiles, ssotSummary } = stageSeaAssets(seaDist);
   const posixRuntimeFiles = stagePosixRuntime(posixRuntimeDir, seaDist);
 
-  const seaBlobPath = path.join(seaDist, "sea-prep.blob");
-  const seaConfigPath = path.join(seaDist, "sea-config.json");
   const seaConfig = {
     main: bundlePath,
     output: seaBlobPath,
@@ -363,8 +373,10 @@ async function main() {
     throw new Error(`Unexpected SEA --version --json probe output: ${probe}`);
   }
 
-  const reportedNames = [exeName, "cpu_worker.cjs", ...(hasKoffiAddon ? ["koffi.node"] : [])];
-  const files = reportedNames.map((name) => {
+  // Last, on what would ship: the intermediate files are gone and the binary has run once.
+  assertSeaDir(seaDist, fileSet);
+
+  const files = [exeName, "cpu_worker.cjs", "koffi.node"].map((name) => {
     const st = fs.statSync(path.join(seaDist, name));
     return { name, bytes: st.size, mb: Number((st.size / (1024 * 1024)).toFixed(2)) };
   });
