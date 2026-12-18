@@ -6,6 +6,7 @@ import {
   type CraftPlaybookStepSpec,
   type CraftPlaybookVerifyReport,
   CraftSspV2Solver,
+  readItemQualityField,
   verifyCraftPlaybook,
 } from "@pob4agents/craft";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
@@ -39,11 +40,12 @@ function parseStepSpec(raw: unknown, index: number): CraftPlaybookStepSpec {
   }
   const id =
     typeof raw.id === "string" && raw.id.trim().length > 0 ? raw.id.trim() : `step_${index + 1}`;
+  const quality = readItemQualityField(raw.quality, `Playbook step[${index}] 'quality'`);
   return {
     id,
     lever: raw.lever.trim(),
     ...(Array.isArray(raw.omens) ? { omens: readStringList(raw.omens) } : {}),
-    ...(typeof raw.quality === "number" ? { quality: raw.quality } : {}),
+    ...(quality !== undefined ? { quality } : {}),
     ...(typeof raw.catalyst === "string" ? { catalyst: raw.catalyst.trim() } : {}),
     ...(Array.isArray(raw.targetMods) ? { targetMods: readStringList(raw.targetMods) } : {}),
     ...(typeof raw.onHit === "string" ? { onHit: raw.onHit.trim() } : {}),

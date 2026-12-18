@@ -233,6 +233,7 @@ export {
   catalysingWeightScalar,
   DEFAULT_CATALYST_REFILL_COST_EX,
 } from "./rules/catalyst_rules.js";
+export { readItemQualityField } from "./rules/item_quality.js";
 export type {
   BoneLevelFloors,
   CraftVersionRules,

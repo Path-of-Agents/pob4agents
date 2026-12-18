@@ -11,6 +11,7 @@ import type { ModPoolEngine } from "../pool/engine.js";
 import { validateAndParseOmens } from "../pool/outcomes.js";
 import { PriceBook } from "../price_book.js";
 import { roundDecimals, Xorshift64Star } from "../prng.js";
+import { readItemQualityField } from "../rules/item_quality.js";
 import { createCraftingState } from "../rules/state_helpers.js";
 import type {
   AffixSide,
@@ -404,11 +405,15 @@ export function emulateDeserialize(engine: ModPoolEngine, rawJson: string): Craf
   const rarity: ItemRarity =
     rarityRaw === "MAGIC" || rarityRaw === "RARE" || rarityRaw === "UNIQUE" ? rarityRaw : "NORMAL";
   const mods = parseCraftingModArray(parsed.mods);
+  const quality = readItemQualityField(
+    parsed.quality,
+    "Invalid emulate session payload: 'quality'",
+  );
   const state = createCraftingState(bEntry, parsed.ilvl, {
     rarity,
     mods,
     corrupted: parsed.corrupted === true,
-    quality: typeof parsed.quality === "number" ? parsed.quality : 0,
+    quality: quality ?? 0,
     catalystTag: typeof parsed.catalystTag === "string" ? parsed.catalystTag : null,
   });
   const history = parseHistoryArray(parsed.history);
