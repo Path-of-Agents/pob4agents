@@ -4,7 +4,7 @@ import path from "node:path";
 import { getAsset, getAssetKeys, isSea } from "node:sea";
 import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
 import { findUpDir, isRunningAsSea, resolveRealExecPath } from "@pob4agents/lua-bridge";
-import { atomicWriteFile } from "@pob4agents/updater";
+import { atomicWriteFile } from "@pob4agents/platform";
 import {
   assertPackagedAssetsHealth,
   type PackagedAssetsHealthReport,

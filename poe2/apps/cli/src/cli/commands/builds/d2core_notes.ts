@@ -6,7 +6,7 @@ import {
   isD2CoreUrl,
   resolveD2CoreAppAccessKey,
 } from "@pob4agents/importers";
-import { resolveProxy } from "@pob4agents/updater";
+import { resolveProxy } from "@pob4agents/platform";
 import { type ParsedSubFlags, parseIntFlag } from "../../args.js";
 import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";

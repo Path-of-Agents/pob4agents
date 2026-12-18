@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { CHANGELOG_BEGIN_MARKER, CHANGELOG_END_MARKER, RELEASES_URL } from "@pob4agents/core";
+import { resolveRuntimeDir } from "@pob4agents/platform";
 import {
   CHANGELOG_SEEN_FILENAME,
   consumeStartupChangelogNotice,
@@ -14,7 +15,7 @@ import {
   writeSeenVersion,
 } from "@pob4agents/pob2-cli";
 import { createCliSuccessEnvelopeSchema } from "@pob4agents/schema";
-import { POB2_GITCODE_RELEASES_URL, resolveRuntimeDir } from "@pob4agents/updater";
+import { POB2_GITCODE_RELEASES_URL } from "@pob4agents/updater";
 import { z } from "zod";
 import { setActiveLang } from "../src/locale/locale_cfg.js";
 

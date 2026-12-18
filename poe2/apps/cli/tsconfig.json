@@ -12,6 +12,7 @@
     { "path": "../../packages/core" },
     { "path": "../../packages/craft" },
     { "path": "../../packages/solvers" },
+    { "path": "../../packages/platform" },
     { "path": "../../packages/lua-bridge" },
     { "path": "../../packages/updater" },
     { "path": "../../packages/importers" },

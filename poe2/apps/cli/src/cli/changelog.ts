@@ -19,7 +19,8 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { isRunningAsSea, locatePoe2Assets, resolveRealExecPath } from "@pob4agents/lua-bridge";
-import { loadUpdateState, POB2_GITCODE_RELEASES_URL, resolveRuntimeDir } from "@pob4agents/updater";
+import { resolveRuntimeDir } from "@pob4agents/platform";
+import { loadUpdateState, POB2_GITCODE_RELEASES_URL } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir, resolvePackagedSsotRoot } from "../assets/ssot_assets.js";
 import { getActiveLang } from "../locale/locale_cfg.js";
 

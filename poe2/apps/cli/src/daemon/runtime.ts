@@ -16,20 +16,20 @@ import {
   GAME_ID,
 } from "@pob4agents/core";
 import {
-  isPidAlive,
   isRunningAsSea,
   resolveRealExecPath,
   spawnHiddenWinProcess,
   stripSessionSecretsFromEnv,
 } from "@pob4agents/lua-bridge";
-import { type DaemonStateFile, DaemonStateFileSchema } from "@pob4agents/schema";
 import {
   atomicWriteJson,
   ensureWritableDir,
+  isPidAlive,
   readJsonRecord,
   releaseFileLock,
   tryAcquireFileLock,
-} from "@pob4agents/updater";
+} from "@pob4agents/platform";
+import { type DaemonStateFile, DaemonStateFileSchema } from "@pob4agents/schema";
 import { resolvePackagedSsotRoot, resolvePackagedTrade2MetaDir } from "../assets/ssot_assets.js";
 
 export function resolveDaemonStatePath(runtimeDir: string): string {

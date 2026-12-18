@@ -116,6 +116,7 @@ flowchart TD
   cli --> analyzer
   cli --> importers
   cli --> updater
+  cli --> platform
   cli --> bridge
   cli --> solvers
   cli --> craft

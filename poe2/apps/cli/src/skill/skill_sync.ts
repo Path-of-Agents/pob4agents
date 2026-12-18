@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { echoPath } from "@pob4agents/core";
-import { atomicWriteFile, readJsonRecord } from "@pob4agents/updater";
+import { atomicWriteFile, readJsonRecord } from "@pob4agents/platform";
 import {
   auditTargetInternalPaths,
   formatSkillSyncError,

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import { releaseFileLock, tryAcquireFileLock } from "@pob4agents/updater";
+import { releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
 import {
   appendMemoryEntry,
   forgetMemoryEntry,

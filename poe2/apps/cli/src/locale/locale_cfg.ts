@@ -7,7 +7,7 @@ import {
   ensureWritableDir,
   readJsonRecord,
   resolveRuntimeDir,
-} from "@pob4agents/updater";
+} from "@pob4agents/platform";
 
 export const SUPPORTED_LANGS = ["zh-CN", "zh-TW", "en"] as const;
 export type SupportedLang = (typeof SUPPORTED_LANGS)[number];

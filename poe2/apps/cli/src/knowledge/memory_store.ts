@@ -18,7 +18,7 @@ import {
   parseMemoryStore,
   validateMemoryEntry,
 } from "@pob4agents/core";
-import { atomicWriteJson, releaseFileLock, tryAcquireFileLock } from "@pob4agents/updater";
+import { atomicWriteJson, releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
 
 export const MEMORY_STORE_SCHEMA = 1;
 const STORE_FILE = "memory.json";

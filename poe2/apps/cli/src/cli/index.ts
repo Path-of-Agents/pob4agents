@@ -11,7 +11,7 @@ import {
   resolveSchemaErrorCode,
 } from "@pob4agents/core";
 import { isRunningAsSea, runLuaHostCli } from "@pob4agents/lua-bridge";
-import { resolveRuntimeDir } from "@pob4agents/updater";
+import { resolveRuntimeDir } from "@pob4agents/platform";
 import { CLI_VERSION } from "../version.js";
 import { parseGlobalArgs } from "./args.js";
 import { consumeStartupChangelogNotice, shouldRunStartupChangelogNotice } from "./changelog.js";

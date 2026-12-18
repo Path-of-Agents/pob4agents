@@ -14,7 +14,7 @@ import {
   resolvePoe2ClassLocale,
 } from "@pob4agents/core";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
-import { resolveEngineRoot } from "@pob4agents/updater";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseFloatFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";

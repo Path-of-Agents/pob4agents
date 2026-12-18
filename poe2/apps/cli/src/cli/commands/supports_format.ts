@@ -8,7 +8,7 @@ import {
   type SupportsReverseQueryResult,
   UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/importers";
-import { resolveEngineRoot } from "@pob4agents/updater";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { parseIntFlag, parseSubFlags, requireNonBlankFlag } from "../args.js";
 import { emitCommandOutput } from "../output.js";

@@ -32,7 +32,7 @@ import {
   selectMemoryForTopic,
 } from "@pob4agents/core";
 import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
-import { resolveEngineRoot } from "@pob4agents/updater";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import {
   appendMemoryEntry,

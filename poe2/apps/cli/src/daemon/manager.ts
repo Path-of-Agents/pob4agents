@@ -15,9 +15,10 @@ import {
   BridgePool,
   isValidEngineDir,
   normalizeSlotName,
+  resolveEngineRoot,
 } from "@pob4agents/lua-bridge";
 import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob4agents/schema";
-import { type HttpFetcher, resolveEngineRoot } from "@pob4agents/updater";
+import type { HttpFetcher } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../assets/ssot_assets.js";
 import { getActiveLang } from "../locale/locale_cfg.js";
 import { CpuWorkerPool } from "../workers/cpu_pool.js";

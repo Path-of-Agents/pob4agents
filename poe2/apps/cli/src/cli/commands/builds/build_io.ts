@@ -32,7 +32,8 @@ import {
   resolvePoe2BuildSource,
   shareBuildToPoe2Db,
 } from "@pob4agents/importers";
-import { resolveEngineRoot, resolveProxy } from "@pob4agents/updater";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
+import { resolveProxy } from "@pob4agents/platform";
 import { callDaemon, hasRunningDaemon } from "../../../daemon/index.js";
 import { parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput, sanitizeClipboardBuildImportError } from "../../clipboard.js";

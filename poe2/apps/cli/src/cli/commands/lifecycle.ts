@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
 import { AppError, EXIT_CODES, isTruthyEnv } from "@pob4agents/core";
+import { resolveProxy } from "@pob4agents/platform";
 import {
   bootstrapEngine,
   checkAndApplyUpdates,
@@ -9,7 +10,6 @@ import {
   OK_STATES,
   resolveEngineRef,
   resolveMirror,
-  resolveProxy,
   resolveReleaseSource,
   STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
