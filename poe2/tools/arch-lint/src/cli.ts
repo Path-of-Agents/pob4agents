@@ -67,7 +67,7 @@ function printHelp(): void {
       "  3. koffi-owner   Only packages/lua-bridge may depend on or import koffi",
       "  4. type-safety   Zero explicit any, @ts-ignore/@ts-expect-error, or unsafe 'as <T>'",
       "  5. code-budget   Source <=650L/24KB, tests <=1000L/38KB, functions <=200L",
-      "  6. asset-ssot    No symlinks, .lua files, or duplicate PoE2 static data bundles",
+      "  6. asset-ssot    No symlinks, .lua files, duplicate PoE2 static data bundles, or shipped code naming a fixture tool",
       "  7. no-local-paths Zero hardcoded Windows/POSIX personal machine paths",
       "  8. skill-budget  skill/SKILL.md <=6500B CRLF / <=6250B LF, <=160L, <=220cp, desc<=420, top guardrails",
       "  9. env-injection packages/* (non-test code) use process.env only as an injectable env default",

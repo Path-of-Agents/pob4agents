@@ -3,7 +3,9 @@ export { runCli } from "./cli.js";
 export { checkCodeFileAst } from "./rules_ast.js";
 export {
   checkNoLocalPaths,
+  checkNoToolFixtureRefs,
   checkSkillMdBudget,
+  isShippedCodePath,
   SKILL_MD_BUDGET_LIMITS,
   scanWorkspaceTrees,
   verifyAssetsSsot,

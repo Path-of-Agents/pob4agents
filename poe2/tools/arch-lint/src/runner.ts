@@ -6,7 +6,9 @@ import { FolderGraph } from "./rules_folders.js";
 import {
   checkNoLocalPaths,
   checkNoRetiredOraclePaths,
+  checkNoToolFixtureRefs,
   checkSkillMdBudget,
+  isShippedCodePath,
   scanWorkspaceTrees,
   verifyAssetsSsot,
   verifySeaSkillBundling,
@@ -72,11 +74,17 @@ export function runArchLint(rootDir: string): ArchLintReport {
 
   const folderGraph = new FolderGraph();
   for (const file of files) {
-    if (!file.isText && !file.isCode) {
+    // Shipped code is read whatever its extension, so a shell build script is covered too.
+    const isShippedCode = isShippedCodePath(file.relPosixPath);
+    if (!file.isText && !file.isCode && !isShippedCode) {
       continue;
     }
     const rawBuffer = fs.readFileSync(file.absPath);
     const text = rawBuffer.toString("utf8");
+
+    if (isShippedCode) {
+      violations.push(...checkNoToolFixtureRefs(file.relPosixPath, text));
+    }
 
     if (file.isText) {
       violations.push(...checkNoLocalPaths(file.relPosixPath, text));
