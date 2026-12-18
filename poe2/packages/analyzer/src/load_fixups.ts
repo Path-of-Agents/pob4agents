@@ -10,12 +10,15 @@ import {
 } from "@pob4agents/core";
 import {
   applyPostLoadFixups,
+  buildTreeDisconnectedWsContext,
   type CleanBuildNotes,
   extractActiveSpecNodeIds,
   extractEquippedItemsFromXml,
   formatFoxIdolUnsimulatedWarning,
+  formatTreeDisconnectedWarning,
   hasFoxIdolEnablerInRaw,
   partitionItemBondedLines,
+  type TreeDisconnectedWarningContext,
 } from "@pob4agents/importers";
 import type { EngineCaller, EngineCaps } from "@pob4agents/lua-bridge";
 import { inspectSquireWithLivePayloads } from "./squire_worker.js";
@@ -39,6 +42,7 @@ export interface BondedNonShamanFixup {
 export function computeTreeDisconnectedFixup(
   requestedNodes: ReadonlySet<number>,
   allocatedNodes: readonly number[],
+  wsContext?: TreeDisconnectedWarningContext | undefined,
 ): TreeDisconnectedFixup | null {
   if (requestedNodes.size === 0) {
     return null;
@@ -60,10 +64,12 @@ export function computeTreeDisconnectedFixup(
   }
   dropped.sort((a, b) => a - b);
   const droppedSlice = dropped.slice(0, 20);
-  const warning =
-    `[tree-disconnected] ${dropped.length} passive node(s) from input XML were dropped on load ` +
-    `(${requestedNodes.size} requested -> ${loadedSet.size} allocated; disconnected from class start ` +
-    "or invalid for active treeVersion).";
+  const warning = formatTreeDisconnectedWarning(
+    requestedNodes.size,
+    loadedSet.size,
+    dropped,
+    wsContext,
+  );
   return {
     disconnectedNodesDropped: dropped.length,
     requestedNodeCount: requestedNodes.size,
@@ -303,7 +309,15 @@ export async function augmentPostLoadFixups(options: {
       if (isPlainRecord(treeState)) {
         const allocated = readNumArray(treeState.allocatedNodes);
         if (allocated !== null) {
-          treeDisconnected = computeTreeDisconnectedFixup(requestedNodes, allocated);
+          const loadedSet = new Set<number>(allocated);
+          const droppedForWs = [...requestedNodes]
+            .filter((id) => !loadedSet.has(id))
+            .sort((a, b) => a - b);
+          treeDisconnected = computeTreeDisconnectedFixup(
+            requestedNodes,
+            allocated,
+            buildTreeDisconnectedWsContext(options.resolvedXml, droppedForWs),
+          );
           if (treeDisconnected !== null) {
             warnings.push(treeDisconnected.warning);
             fixups.push(treeDisconnected.fixup);

@@ -35,12 +35,19 @@ export interface TopologyNode {
   readonly x: number;
   readonly y: number;
   readonly isJewelSocket: boolean;
+  readonly containJewelSocket?: boolean | undefined;
   readonly isKeystone: boolean;
   readonly isNotable: boolean;
   readonly isSmall: boolean;
   readonly isClassStart: boolean;
   readonly isAscendancyStart: boolean;
   readonly isAscendancy: boolean;
+  readonly isMastery?: boolean | undefined;
+  readonly isMultipleChoice?: boolean | undefined;
+  readonly isMultipleChoiceOption?: boolean | undefined;
+  readonly isMultipleChoiceVariant?: boolean | undefined;
+  readonly isBlighted?: boolean | undefined;
+  readonly isFreeAllocate?: boolean | undefined;
   readonly ascendancyName?: string | undefined;
   readonly unlockConstraint?: NodeUnlockConstraint | undefined;
   /** The tree's own group (a wheel of nodes around one centre); -1 when unknown. */
@@ -313,12 +320,19 @@ export function parseTreeTopologyFromLua(
       x,
       y,
       isJewelSocket,
+      ...(raw.containJewelSocket ? { containJewelSocket: true } : {}),
       isKeystone,
       isNotable,
       isSmall: !isJewelSocket && !isKeystone && !isNotable && !isClassStart && !isAscStart,
       isClassStart,
       isAscendancyStart: isAscStart,
       isAscendancy,
+      ...(raw.isMastery ? { isMastery: true } : {}),
+      ...(raw.isMultipleChoice ? { isMultipleChoice: true } : {}),
+      ...(raw.isMultipleChoiceOption ? { isMultipleChoiceOption: true } : {}),
+      ...(raw.isMultipleChoiceVariant ? { isMultipleChoiceVariant: true } : {}),
+      ...(raw.isBlighted ? { isBlighted: true } : {}),
+      ...(raw.isFreeAllocate ? { isFreeAllocate: true } : {}),
       ...(raw.ascendancyName.length > 0 ? { ascendancyName: raw.ascendancyName } : {}),
       ...(raw.unlockConstraint !== undefined ? { unlockConstraint: raw.unlockConstraint } : {}),
       groupId,
@@ -432,6 +446,7 @@ export async function discoverRuntimeTreeTopology(
             isClassStart,
             isAscendancyStart,
             isAscendancy: isAsc,
+            ...(readBooleanOr(rn, "isFreeAllocate", false) ? { isFreeAllocate: true } : {}),
             ...(ascendancyName.length > 0 ? { ascendancyName } : {}),
             ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
             groupId: readInteger(rn, "group", readInteger(rn, "groupId", -1)),

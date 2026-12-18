@@ -26,9 +26,12 @@ export {
 } from "./fixups/res_override.js";
 export {
   analyzeBuildXmlPostLoadWarnings,
+  buildTreeDisconnectedWsContext,
   extractEquippedItemsFromXml,
+  formatTreeDisconnectedWarning,
   parseBuildMetaFromXml,
   scanNonShamanBondedInXml,
+  type TreeDisconnectedWarningContext,
 } from "./fixups/scan.js";
 export { importLocalPob2Build, scanLocalPob2Builds } from "./local_builds.js";
 export { type ResolvedBuildSource, resolvePoe2BuildSource } from "./resolver.js";
@@ -47,4 +50,4 @@ export { sanitizeWeGameResponses } from "./wegame/sanitize.js";
 
 export { HAS_CJK_RE, WeGameTranslator } from "./wegame/translate.js";
 export { extractXmlImportSummaryAndStats } from "./xml_summary.js";
-export { decodeXmlEntities } from "./xml_text.js";
+export { decodeXmlEntities, escapeXmlText } from "./xml_text.js";

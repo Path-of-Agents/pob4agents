@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import { TreeOptimizeMetricSchema } from "./tree_eval.js";
+import { TreeApplySpecEntrySchema } from "./tree_route.js";
 
 const str = z.string().nullish();
 const nonBlankStr = z
@@ -210,6 +211,28 @@ export const DAEMON_RPC_PARAMS = {
     includeOccupiedSockets: bool,
     protectedNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
     targetNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
+    forbidNodeIds: z.array(z.number().int().positive()).readonly().nullish(),
+    weaponSetEligibleOnly: bool,
+    red_text_ack: str,
+  }),
+  tree_apply: z.object({
+    ...target,
+    shared: z.array(z.number().int().positive()).readonly().nullish(),
+    ws1: z.array(z.number().int().positive()).readonly().nullish(),
+    ws2: z.array(z.number().int().positive()).readonly().nullish(),
+    ws3: z.array(z.number().int().positive()).readonly().nullish(),
+    specs: z.array(TreeApplySpecEntrySchema).min(1).max(16).readonly().nullish(),
+    specTitle: str,
+    specIndex: posInt,
+    createSpec: bool,
+    activeSpec: posInt,
+    classId: z.number().int().nonnegative().nullish(),
+    ascendClassId: z.number().int().nonnegative().nullish(),
+    ascendancyInternalId: str,
+    wsCap: z.number().int().min(0).max(124).nullish(),
+    useEngineTree: bool,
+    apply: bool,
+    force: bool,
     red_text_ack: str,
   }),
   // Every other key is the mutation spec, which the analyzer validates.

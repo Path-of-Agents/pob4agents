@@ -21,6 +21,8 @@
   pob2 diff <source> [--target main]                          # Structural diff against another source
   pob2 items [--squire] [--slot S] [--include-raw] | pob2 skills | pob2 tree | pob2 config | pob2 notes [<d2core_url> [--var N] [--no-comments] [--section S]] | pob2 export [--xml] [--share poe2db [--lang en|zh-CN|zh-TW]] [--drop-weapon-set 1|2|3]
   pob2 tree weapon-set clear <1|2|3> [--apply] [--target main] # Dry-run by default; clears one weapon set (useful for Master at Arms WS3 before poe2db.tw sharing)
+  pob2 tree route --class <cls> [--ascendancy <asc>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--validate] [--xml-snippet] [--spec <json|@file>] [--apply]
+  pob2 data tree --id <id1,id2,...> [--neighbors]             # <15ms daemon-free node ID metadata + WS eligibility + neighbors
   pob2 ground "<kw>" [--category C] [--limit 5]               # <15ms daemon-free single grounding
   pob2 ground -q "<k1>" -q "<k2>" [--category C] [--limit 5]  # <15ms daemon-free batch grounding (1..10 terms, deduplicated; forbids --verify)
   ```
@@ -53,8 +55,8 @@ pob2 what-if equip --slot "Weapon 1" (--item-text "<txt>" | --item-file f | --un
 pob2 what-if tree --tree-node <id> [--alloc-mode 0|1|2|3] [--attribute-node <id> --attribute str|dex|int] [--apply]
 pob2 what-if skill [--main-socket-group G] [--main-active-skill A] [--gem-group G [--gem-index I] [--gem-level N] [--gem-quality Q] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]
 pob2 what-if config [--level N] [--config-key K --config-value V] [--custom-mods "<txt>"] [--apply]
-pob2 what-if apply (--spec '{"config":{"level":95},"mainSocketGroup":4}' | --ops '[{"mainSocketGroup":4},{"gemGroup":4,"set3":true}]') [--apply]
-# Also accepts --spec-file <path> with flat or nested JSON specs
+pob2 what-if apply (--spec '{"config":{"level":95},"tree":{"replace":{"shared":[...],"ws1":[...],"ws2":[...]}}}' | --ops '[...]') [--apply]
+# Also accepts --spec-file <path> with flat or nested JSON specs (`tree.replace` uses verified full-XML rollback on dry-run)
 ```
 
 ## 3. Core Solvers (`fix-gaps`, `spirit`, `instill`, `rune`)
@@ -78,8 +80,10 @@ pob2 rune inspect "<name>"
 pob2 tree plan [--target main] [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12] [--limit 8]
 pob2 tree prune [--max-cluster 14] [--protect <ids>] [--include-unsafe]
 pob2 tree rank-wheels [--metric CombinedDPS|TotalEHP|balanced] [--max-points 12]
-pob2 tree steiner --targets <id1,id2,...>
+pob2 tree steiner --targets <id1,id2,...> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>]
+pob2 tree route --class Duelist --ascendancy "Master at Arms" --shared <ids> --ws1 <ids> --ws2 <ids> --ws3 <ids> [--auto-promote-bridges] [--validate] [--xml-snippet] [--active-spec <n>] [--apply]
 ```
+- **Daemon-Free Multi-WS Tree Routing (`pob2 tree route`)**: Prefer `pob2 tree route` (offline against bundled `tree_1_0.lua.gz`, `<30ms`) and `pob2 data tree --id <ids> [--neighbors]` (`<15ms`) over hand-crafting PoB2 `<Spec>` XML or iterative `load` round-trips. Enforces Shared connectivity, Ascendancy sub-tree isolation, pairwise disjoint `WS1/WS2/WS3` with zero cross-talk, WS-ineligible filtering (Keystone, Jewel Socket, `containJewelSocket`, Ascendancy, Start, Mastery, MultipleChoice, anoint-only, locked `unlockConstraint`), and auto-cap (`30` for Master at Arms / 3-set, `24` for 2-set). Use `--spec <json|@file>` (with per-stage `title` and optional `activeSpec`) for multi-stage batch routing and `--apply [--active-spec <n>]` for atomic daemon commit with undo history.
 - **Passive Tree Planning Protocol (`pob2 tree plan`)**: Run `pob2 tree plan` before `what-if tree`. It combines four engine-real sections plus attribute-deficit / empty-socket health hints: **(a) Safe Prune** (Tarjan branches up to `14` pts; collapses strict-subset sub-spurs into maximal safe clusters, guarantees tier coverage sorted by `pointsFreed` DESC, cross-annotates `parentProtectedCluster` when a safe leaf sits inside a protected parent cluster, validates `--protect` IDs against the loaded tree, and guards Attr/Resist/Spirit/Reservation/EHP with `[Defense/Spirit/Attr protected]`), **(b) Distance-Tiered Global Core Passives** (Near `<=4` pts direct take, Mid `5–9` pts reroute/Steiner, Far `>=10` pts do-not-path -> Amulet Instillation `pob2 instill lookup/rank` or jump jewels; exposes tier totals and `pob2 data tree "<name>"` lookup for unlisted notables), **(c) Minimal Wheel Sub-Packages** (prunes dominated redundant supersets while preserving `[1.0 +1pt Socket]` / `[1.0 +1pt Bridge Socket]` bonus tags), and **(d) Jewel Socket ROI Traffic Light** (`[Proxy Benchmark]` 4-mod Rare Jewel vs top wheel ROI, splitting `path` vs `proxy` gains and emitting `highTravelCostWarning: true` / `[High Travel Cost Warning]` on `>4` pt RED detours).
 - **Resistance Policy Lock (`cap_plus_overcap_buffer_no_equalization`)**: Always cap elemental resistances and add overcap headroom (`--overcap 20` default, `--chaos-floor`, `--chaos-target`) against curses, minus-max maps, and `1.0` Exposure (`-30%`); never waste affixes equalizing three resistances.
 - **Spirit, Dual Weapon Set & Charm Audit**: Unreserved Spirit `< 0` means the build cannot enter maps as-is — first verify Weapon Set 1 / Weapon Set 2 (`set1`/`set2`) and de-duplicated skill groups before flagging a deficit, and audit node `allocMode 0|1|2` plus up to **6 Charm slots** (`Charm 1..6` in `1.0`, belt implicit `+1–2`, weapon `Rune of Liberation` `+1`).

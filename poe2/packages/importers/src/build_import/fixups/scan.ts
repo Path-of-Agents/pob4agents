@@ -278,14 +278,95 @@ export function formatBondedNonShamanWarning(
   );
 }
 
+export interface TreeDisconnectedWarningContext {
+  readonly ws1Dropped?: readonly number[] | undefined;
+  readonly ws2Dropped?: readonly number[] | undefined;
+  readonly ws3Dropped?: readonly number[] | undefined;
+}
+
+export function extractActiveSpecWeaponSetNodeIds(xmlText: string): {
+  readonly ws1: ReadonlySet<number>;
+  readonly ws2: ReadonlySet<number>;
+  readonly ws3: ReadonlySet<number>;
+} {
+  const empty = { ws1: new Set<number>(), ws2: new Set<number>(), ws3: new Set<number>() };
+  const treeMatch = TREE_BLOCK_RE.exec(xmlText);
+  if (treeMatch === null) {
+    return empty;
+  }
+  const activeSpecRaw = (readXmlAttr(treeMatch[1] ?? "", "activeSpec") ?? "1").trim();
+  const activeSpecIdx = /^\d+$/.test(activeSpecRaw)
+    ? Math.max(1, Number.parseInt(activeSpecRaw, 10))
+    : 1;
+  const specBodies: string[] = [];
+  SPEC_BLOCK_RE.lastIndex = 0;
+  let specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
+  while (specMatch !== null) {
+    specBodies.push(specMatch[2] ?? "");
+    specMatch = SPEC_BLOCK_RE.exec(treeMatch[2] ?? "");
+  }
+  const chosenBody = specBodies[activeSpecIdx - 1] ?? specBodies[0] ?? "";
+  const parseWs = (num: 1 | 2 | 3): Set<number> => {
+    const out = new Set<number>();
+    const re = new RegExp(`<WeaponSet${num}\\b([^>]*)\\/?>`, "i");
+    const m = re.exec(chosenBody);
+    const nodesAttr = m?.[1] !== undefined ? (readXmlAttr(m[1], "nodes") ?? "") : "";
+    for (const tok of nodesAttr.matchAll(/\d+/g)) {
+      const id = Number.parseInt(tok[0], 10);
+      if (Number.isInteger(id) && id > 0) out.add(id);
+    }
+    return out;
+  };
+  return { ws1: parseWs(1), ws2: parseWs(2), ws3: parseWs(3) };
+}
+
+export function buildTreeDisconnectedWsContext(
+  xmlText: string | undefined,
+  droppedIds: readonly number[],
+): TreeDisconnectedWarningContext | undefined {
+  if (xmlText === undefined || droppedIds.length === 0 || !xmlText.includes("<WeaponSet")) {
+    return undefined;
+  }
+  const ws = extractActiveSpecWeaponSetNodeIds(xmlText);
+  const ws1Dropped = droppedIds.filter((id) => ws.ws1.has(id));
+  const ws2Dropped = droppedIds.filter((id) => ws.ws2.has(id));
+  const ws3Dropped = droppedIds.filter((id) => ws.ws3.has(id));
+  if (ws1Dropped.length === 0 && ws2Dropped.length === 0 && ws3Dropped.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(ws1Dropped.length > 0 ? { ws1Dropped } : {}),
+    ...(ws2Dropped.length > 0 ? { ws2Dropped } : {}),
+    ...(ws3Dropped.length > 0 ? { ws3Dropped } : {}),
+  };
+}
+
 export function formatTreeDisconnectedWarning(
   requestedCount: number,
   loadedCount: number,
   droppedIds: readonly number[],
+  context?: TreeDisconnectedWarningContext | undefined,
 ): string {
+  const shown = droppedIds.slice(0, 20);
+  const remaining = droppedIds.length - shown.length;
+  const idList =
+    shown.length > 0
+      ? `; dropped: [${shown.join(", ")}${remaining > 0 ? `, +${remaining} more` : ""}]`
+      : "";
+  const wsParts: string[] = [];
+  const pushWs = (label: string, ids: readonly number[] | undefined): void => {
+    if (ids === undefined || ids.length === 0) return;
+    const cap = ids.slice(0, 10);
+    const more = ids.length - cap.length;
+    wsParts.push(`${label}: [${cap.join(", ")}${more > 0 ? `, +${more} more` : ""}]`);
+  };
+  pushWs("WS1", context?.ws1Dropped);
+  pushWs("WS2", context?.ws2Dropped);
+  pushWs("WS3", context?.ws3Dropped);
+  const wsSuffix = wsParts.length > 0 ? ` (${wsParts.join("; ")})` : "";
   return (
     `[tree-disconnected] ${droppedIds.length} passive node(s) from input XML were dropped on load ` +
-    `(${requestedCount} requested -> ${loadedCount} allocated; disconnected from class start ` +
+    `(${requestedCount} requested -> ${loadedCount} allocated${idList}${wsSuffix}; disconnected from class start ` +
     "or invalid for active treeVersion)."
   );
 }
@@ -414,6 +495,7 @@ export function analyzeBuildXmlPostLoadWarnings(
             disc.requestedNodeCount,
             disc.connectedNodeCount,
             disc.droppedNodeIds,
+            buildTreeDisconnectedWsContext(xmlText, disc.droppedNodeIds),
           ),
         );
       }

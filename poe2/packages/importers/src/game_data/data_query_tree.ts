@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
-import path from "node:path";
-import zlib from "node:zlib";
-import { foldHan, type NodeUnlockConstraint, selectLatestTreeVersion } from "@pob4agents/core";
+import { foldHan, type NodeUnlockConstraint } from "@pob4agents/core";
 import {
-  findTreeLua,
+  loadBundledOrEngineTreeLua,
   parseClassSpecsFromLua,
   parseJewelSlotsFromLua,
   readTreeLuaNodes,
@@ -18,10 +15,6 @@ import {
 import type { GameDataStore } from "./store.js";
 
 type RuntimeClassEntry = ReturnType<typeof parseClassSpecsFromLua>[number];
-
-const TREE_1_0_VERSION = "1_0";
-const TREE_1_0_ASSET_FILENAME = "tree_1_0.lua.gz";
-const MAX_TREE_LUA_BYTES = 32 * 1024 * 1024;
 
 export type PassiveTreeNodeEntryType =
   | "keystone"
@@ -85,7 +78,7 @@ function normalizeWhitespaceAndEscapes(raw: string): string {
  * Normalize Lua stat strings: split true multi-stat `\n` boundaries (followed by uppercase/sign/digit)
  * into separate stat lines while joining mid-sentence line wraps (followed by lowercase) with a space.
  */
-function normalizeLuaStatLines(rawStats: readonly string[]): readonly string[] {
+export function normalizeLuaStatLines(rawStats: readonly string[]): readonly string[] {
   const out: string[] = [];
   for (const raw of rawStats) {
     const normalizedBreaks = raw.replaceAll("\\r\\n", "\\n").replaceAll("\r\n", "\n");
@@ -220,84 +213,6 @@ function matchesTreeQuery(haystack: string, compiled: CompiledTreeQuery): boolea
   return canon.includes(compiled.canonicalPhrase);
 }
 
-function readGzipTreeFile(filePath: string): string | null {
-  try {
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-    const st = fs.statSync(filePath);
-    if (!st.isFile() || st.size <= 0 || st.size > MAX_TREE_LUA_BYTES) {
-      return null;
-    }
-    const buf = fs.readFileSync(filePath);
-    if (buf.byteLength < 2 || buf[0] !== 0x1f || buf[1] !== 0x8b) {
-      return null;
-    }
-    const text = zlib.gunzipSync(buf, { maxOutputLength: MAX_TREE_LUA_BYTES }).toString("utf8");
-    return text.length > 0 ? text : null;
-  } catch {
-    return null;
-  }
-}
-
-function readNativeTreeFile(filePath: string): string | null {
-  try {
-    if (!fs.existsSync(filePath)) {
-      return null;
-    }
-    const st = fs.statSync(filePath);
-    if (!st.isFile() || st.size <= 0 || st.size > MAX_TREE_LUA_BYTES) {
-      return null;
-    }
-    const text = fs.readFileSync(filePath, "utf8");
-    return text.length > 0 ? text : null;
-  } catch {
-    return null;
-  }
-}
-
-interface TreeSourceCandidate {
-  readonly kind: "engine_tree_lua" | "bundled_tree_1_0";
-  readonly filePath: string;
-  readonly treeVersion: string;
-}
-
-function collectTreeSourceCandidates(store: GameDataStore): readonly TreeSourceCandidate[] {
-  const candidates: TreeSourceCandidate[] = [];
-  const nativeFound =
-    store.engineDir !== undefined && store.engineDir.trim().length > 0
-      ? findTreeLua(store.engineDir, undefined, { allowOverlay: false })
-      : null;
-
-  const nativeIsAtLeast10 =
-    nativeFound !== null &&
-    selectLatestTreeVersion([nativeFound.version, TREE_1_0_VERSION], "") === nativeFound.version;
-
-  if (nativeFound !== null && nativeIsAtLeast10) {
-    candidates.push({
-      kind: "engine_tree_lua",
-      filePath: nativeFound.filePath,
-      treeVersion: nativeFound.version,
-    });
-  }
-
-  candidates.push({
-    kind: "bundled_tree_1_0",
-    filePath: path.join(store.dataDir, TREE_1_0_ASSET_FILENAME),
-    treeVersion: TREE_1_0_VERSION,
-  });
-
-  if (nativeFound !== null && !nativeIsAtLeast10) {
-    candidates.push({
-      kind: "engine_tree_lua",
-      filePath: nativeFound.filePath,
-      treeVersion: nativeFound.version,
-    });
-  }
-
-  return candidates;
-}
-
 function buildPassiveTreeCatalog(
   text: string,
   treeVersion: string,
@@ -390,18 +305,33 @@ function getPassiveTreeCatalog(store: GameDataStore): PassiveTreeCatalog | null 
     return cached;
   }
 
-  for (const cand of collectTreeSourceCandidates(store)) {
-    const text =
-      cand.kind === "bundled_tree_1_0"
-        ? readGzipTreeFile(cand.filePath)
-        : readNativeTreeFile(cand.filePath);
-    if (text === null) {
-      continue;
-    }
-    const catalog = buildPassiveTreeCatalog(text, cand.treeVersion, cand.kind);
+  const loaded = loadBundledOrEngineTreeLua({
+    engineDir: store.engineDir,
+    dataDir: store.dataDir,
+    preferBundled: false,
+  });
+  if (loaded !== null) {
+    const catalog = buildPassiveTreeCatalog(loaded.text, loaded.treeVersion, loaded.source);
     if (catalog !== null) {
       TREE_CATALOG_CACHE.set(store, catalog);
       return catalog;
+    }
+    if (loaded.source === "engine_tree_lua") {
+      const bundled = loadBundledOrEngineTreeLua({
+        dataDir: store.dataDir,
+        preferBundled: true,
+      });
+      if (bundled !== null) {
+        const fallbackCatalog = buildPassiveTreeCatalog(
+          bundled.text,
+          bundled.treeVersion,
+          bundled.source,
+        );
+        if (fallbackCatalog !== null) {
+          TREE_CATALOG_CACHE.set(store, fallbackCatalog);
+          return fallbackCatalog;
+        }
+      }
     }
   }
 

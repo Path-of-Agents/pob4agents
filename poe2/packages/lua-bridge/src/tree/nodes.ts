@@ -33,8 +33,15 @@ const RE_IS_MASTERY = luaField("isMastery", TRUE);
 const RE_IS_NOTABLE = luaField("isNotable", TRUE);
 const RE_IS_KEYSTONE = luaField("isKeystone", TRUE);
 const RE_IS_JEWEL_SOCKET = luaField("isJewelSocket", TRUE);
+const RE_CONTAIN_JEWEL_SOCKET = luaField("containJewelSocket", TRUE);
 const RE_IS_ASC_START = luaField("isAscendancyStart", TRUE);
+const RE_IS_MULTIPLE_CHOICE = luaField("isMultipleChoice", TRUE);
 const RE_IS_MULTIPLE_CHOICE_OPTION = luaField("isMultipleChoiceOption", TRUE);
+const RE_IS_MULTIPLE_CHOICE_VARIANT = luaField("isMultipleChoiceVariant", TRUE);
+const RE_IS_BLIGHTED = luaField("isBlighted", TRUE);
+const RE_IS_ATTRIBUTE = luaField("isAttribute", TRUE);
+const RE_IS_FREE_ALLOCATE = luaField("isFreeAllocate", TRUE);
+const RE_BLIGHTED_OVERLAY = /BlightedNotableFrameAllocated/;
 // tree.lua stores each edge as `[i]={ id=N, orbit=K }`; only `id` is a node id.
 const RE_CONNECTION_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/g;
 const RE_QUOTED = /"([^"]+)"/g;
@@ -54,8 +61,16 @@ export interface TreeLuaNode {
   readonly isKeystone: boolean;
   /** The `isJewelSocket` flag only; `jewelSlots` membership is the caller's to add. */
   readonly isJewelSocket: boolean;
+  /** True on ascendancy/hybrid nodes that host a jewel socket (e.g. `#17788` Crystalline Phylactery). */
+  readonly containJewelSocket: boolean;
   readonly isAscendancyStart: boolean;
+  readonly isMultipleChoice: boolean;
   readonly isMultipleChoiceOption: boolean;
+  readonly isMultipleChoiceVariant: boolean;
+  /** True for anoint-only / disconnected blighted notables or sinister sockets (both `isBlighted=true` and `BlightedNotableFrameAllocated` overlay). */
+  readonly isBlighted: boolean;
+  readonly isAttribute: boolean;
+  readonly isFreeAllocate: boolean;
   /** A non-blank `classesStart` table. */
   readonly hasClassesStart: boolean;
   /** Trimmed class names quoted in `classesStart`. */
@@ -161,41 +176,56 @@ function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
   };
 }
 
+/** Parse one `[id] = { ... }` node block from PoB2 `tree.lua` into a `TreeLuaNode`. */
+export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
+  const block = luaTopLevelFields(entry);
+  const classesStartBody = extractLuaTableBody(entry, "classesStart");
+  const optionStats = readOptionStats(entry);
+  const unlockConstraint = readUnlockConstraint(entry);
+  const nodeOverlayBody = extractLuaTableBody(entry, "nodeOverlay");
+  const isBlighted =
+    RE_IS_BLIGHTED.test(block) ||
+    (nodeOverlayBody !== null && RE_BLIGHTED_OVERLAY.test(nodeOverlayBody));
+  return {
+    id,
+    name: RE_NAME.exec(block)?.[1]?.trim() ?? "",
+    stringId: RE_STRING_ID.exec(block)?.[1]?.trim() ?? "",
+    ascendancyName: RE_ASC_NAME.exec(block)?.[1]?.trim() ?? "",
+    isOnlyImage: RE_IS_ONLY_IMAGE.test(block),
+    isMastery: RE_IS_MASTERY.test(block),
+    isNotable: RE_IS_NOTABLE.test(block),
+    isKeystone: RE_IS_KEYSTONE.test(block),
+    isJewelSocket: RE_IS_JEWEL_SOCKET.test(block),
+    containJewelSocket: RE_CONTAIN_JEWEL_SOCKET.test(block),
+    isAscendancyStart: RE_IS_ASC_START.test(block),
+    isMultipleChoice: RE_IS_MULTIPLE_CHOICE.test(block),
+    isMultipleChoiceOption: RE_IS_MULTIPLE_CHOICE_OPTION.test(block),
+    isMultipleChoiceVariant: RE_IS_MULTIPLE_CHOICE_VARIANT.test(block),
+    isBlighted,
+    isAttribute: RE_IS_ATTRIBUTE.test(block),
+    isFreeAllocate: RE_IS_FREE_ALLOCATE.test(block),
+    hasClassesStart: classesStartBody !== null && classesStartBody.trim().length > 0,
+    classesStart: readQuoted(classesStartBody),
+    classStartIndex: readNumber(RE_CLASS_START_INDEX, block),
+    group: readNumber(RE_GROUP, block),
+    orbit: readNumber(RE_ORBIT, block),
+    orbitIndex: readNumber(RE_ORBIT_INDEX, block),
+    x: readNumber(RE_X, block),
+    y: readNumber(RE_Y, block),
+    connections: readConnections(entry),
+    stats: readQuoted(extractLuaTableBody(entry, "stats")),
+    ...(optionStats.length > 0 ? { optionStats } : {}),
+    ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
+  };
+}
+
 /** Every node of a `tree.lua` text, in file order; empty when it has no `nodes` table. */
 export function readTreeLuaNodes(treeLuaText: string): TreeLuaNode[] {
   const nodesBody = extractLuaTableBody(treeLuaText, "nodes", { topLevelReturn: true });
   const nodes: TreeLuaNode[] = [];
   if (nodesBody === null) return nodes;
   forEachLuaIdBlock(nodesBody, (id, entry) => {
-    const block = luaTopLevelFields(entry);
-    const classesStartBody = extractLuaTableBody(entry, "classesStart");
-    const optionStats = readOptionStats(entry);
-    const unlockConstraint = readUnlockConstraint(entry);
-    nodes.push({
-      id,
-      name: RE_NAME.exec(block)?.[1]?.trim() ?? "",
-      stringId: RE_STRING_ID.exec(block)?.[1]?.trim() ?? "",
-      ascendancyName: RE_ASC_NAME.exec(block)?.[1]?.trim() ?? "",
-      isOnlyImage: RE_IS_ONLY_IMAGE.test(block),
-      isMastery: RE_IS_MASTERY.test(block),
-      isNotable: RE_IS_NOTABLE.test(block),
-      isKeystone: RE_IS_KEYSTONE.test(block),
-      isJewelSocket: RE_IS_JEWEL_SOCKET.test(block),
-      isAscendancyStart: RE_IS_ASC_START.test(block),
-      isMultipleChoiceOption: RE_IS_MULTIPLE_CHOICE_OPTION.test(block),
-      hasClassesStart: classesStartBody !== null && classesStartBody.trim().length > 0,
-      classesStart: readQuoted(classesStartBody),
-      classStartIndex: readNumber(RE_CLASS_START_INDEX, block),
-      group: readNumber(RE_GROUP, block),
-      orbit: readNumber(RE_ORBIT, block),
-      orbitIndex: readNumber(RE_ORBIT_INDEX, block),
-      x: readNumber(RE_X, block),
-      y: readNumber(RE_Y, block),
-      connections: readConnections(entry),
-      stats: readQuoted(extractLuaTableBody(entry, "stats")),
-      ...(optionStats.length > 0 ? { optionStats } : {}),
-      ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
-    });
+    nodes.push(parseTreeLuaNodeBlock(id, entry));
   });
   return nodes;
 }

@@ -13,6 +13,7 @@ import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { normalizeLookupKey } from "../shared/guards.js";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTreeData } from "./data_query_tree.js";
+import { queryTreeDataByIds } from "./data_query_tree_by_id.js";
 import { queryUniquesData } from "./data_query_uniques.js";
 import { enrichCatalogGemsFromEngineLua } from "./engine_triggered_skills.js";
 import type { FilteredUnobtainableGemSummary } from "./gem_obtainability.js";
@@ -40,6 +41,9 @@ export interface DataQueryOptions extends GameDataStoreOptions {
   readonly tameableOnly?: boolean | undefined;
   readonly maxSpirit?: number | undefined;
   readonly includeUnobtainable?: boolean | undefined;
+  readonly treeNodeIds?: readonly number[] | undefined;
+  readonly includeNeighbors?: boolean | undefined;
+  readonly preferBundledTree?: boolean | undefined;
   readonly store?: GameDataStore | undefined;
 }
 
@@ -51,6 +55,7 @@ export interface DataQueryResult {
   readonly realm: Trade2Realm;
   readonly count: number;
   readonly totalMatched?: number | undefined;
+  readonly missingNodeIds?: readonly number[] | undefined;
   readonly items: readonly Record<string, unknown>[];
   readonly warnings: readonly string[];
   readonly filteredUnobtainableCount?: number | undefined;
@@ -520,6 +525,19 @@ export function queryGameData(
       };
     }
     case "tree": {
+      if (options.treeNodeIds !== undefined && options.treeNodeIds.length > 0) {
+        const byId = queryTreeDataByIds(store, options.treeNodeIds, {
+          includeNeighbors: options.includeNeighbors,
+          preferBundled: options.preferBundledTree,
+        });
+        return {
+          ...baseEnvelope,
+          count: byId.items.length,
+          ...(byId.missingNodeIds.length > 0 ? { missingNodeIds: byId.missingNodeIds } : {}),
+          items: byId.items,
+          warnings: byId.warnings,
+        };
+      }
       const res = queryTreeData(store, query, limit);
       return {
         ...baseEnvelope,

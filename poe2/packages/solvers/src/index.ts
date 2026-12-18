@@ -183,6 +183,7 @@ export {
   evaluatePoe2PruneGuardrails,
   rankEvaluatedPruneBranches,
 } from "./tree/prune_guardrails.js";
+export { solveTreeRoute, validateTreeRoute } from "./tree/route.js";
 export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
 export type {
   EvaluatedPruneBranch,

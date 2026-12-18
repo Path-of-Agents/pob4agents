@@ -406,6 +406,20 @@ export {
   type TreeOptimizeMetric,
 } from "./tree_eval.js";
 export {
+  type TreeApplySpecEntry,
+  TreeApplySpecEntrySchema,
+  type TreeRouteConflictEntry,
+  type TreeRouteIneligibleEntry,
+  type TreeRouteOverCapEntry,
+  type TreeRouteSpecInput,
+  TreeRouteSpecInputSchema,
+  type TreeRouteStageInput,
+  type TreeRouteValidationResult,
+  TreeRouteValidationResultSchema,
+  type TreeSteinerBatchSpec,
+  TreeSteinerBatchSpecSchema,
+} from "./tree_route.js";
+export {
   type JewelRadiusTier,
   JewelRadiusTierSchema,
   TreeTopologyPayloadSchema,

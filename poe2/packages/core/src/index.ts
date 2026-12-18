@@ -286,6 +286,7 @@ export type {
   BridgeResponse,
   BridgeTransport,
 } from "./transport.js";
+export { evaluateWeaponSetEligibility, isWeaponSetEligible } from "./tree_eligibility.js";
 export {
   buildUnlockContextFromInfo,
   collectLockedNodeIds,

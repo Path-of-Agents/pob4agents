@@ -8,6 +8,9 @@ import {
 } from "@pob4agents/core";
 
 import { makeNoOpError } from "../worker_adapter.js";
+import type { WhatIfTreeReplaceSpec } from "./tree_replace.js";
+
+export type { WhatIfTreeReplaceSpec };
 
 export interface WhatIfModEdit {
   readonly target?: "item" | "custom_mods" | undefined;
@@ -28,6 +31,7 @@ export interface WhatIfMutationSpec {
   readonly treeNode?: number | undefined;
   readonly addNodes?: readonly number[] | undefined;
   readonly removeNodes?: readonly number[] | undefined;
+  readonly treeReplace?: WhatIfTreeReplaceSpec | undefined;
   readonly treeAction?: "add" | "remove" | undefined;
   readonly anointPreview?: boolean | undefined;
   readonly attributeNode?: number | undefined;
@@ -89,6 +93,9 @@ const FLAT_KEY_MAP: Readonly<Record<string, string>> = {
   remove_nodes: "removeNodes",
   removeNodes: "removeNodes",
   remove: "removeNodes",
+  replace: "treeReplace",
+  tree_replace: "treeReplace",
+  treeReplace: "treeReplace",
   tree_action: "treeAction",
   treeAction: "treeAction",
   anoint_preview: "anointPreview",
@@ -154,6 +161,9 @@ const TREE_KEYS: ReadonlySet<string> = new Set([
   "remove_nodes",
   "removeNodes",
   "remove",
+  "replace",
+  "tree_replace",
+  "treeReplace",
   "tree_action",
   "treeAction",
   "alloc_mode",
@@ -437,6 +447,35 @@ function readStrictOptBool(
   );
 }
 
+function parseTreeReplaceSpec(raw: unknown): WhatIfTreeReplaceSpec {
+  if (!isRecord(raw)) {
+    throw invalidArgs(
+      "`tree.replace` must be an object with `shared` (and optional `ws1`/`ws2`/`ws3`).",
+    );
+  }
+  const allowed = new Set(["shared", "ws1", "ws2", "ws3"]);
+  const bad = Object.keys(raw).filter((k) => !allowed.has(k));
+  if (bad.length > 0) rejectUnknownKeys("tree.replace", bad);
+  const shared = parseNodeIdList(raw.shared, "tree.replace.shared");
+  if (shared === undefined || shared.length === 0) {
+    throw invalidArgs("`tree.replace.shared` requires a non-empty list of positive node IDs.");
+  }
+  const optList = (val: unknown, name: string): number[] | undefined => {
+    if (val === undefined || val === null) return undefined;
+    if (Array.isArray(val) && val.length === 0) return [];
+    return parseNodeIdList(val, name);
+  };
+  const ws1 = optList(raw.ws1, "tree.replace.ws1");
+  const ws2 = optList(raw.ws2, "tree.replace.ws2");
+  const ws3 = optList(raw.ws3, "tree.replace.ws3");
+  return {
+    shared,
+    ...(ws1 !== undefined ? { ws1 } : {}),
+    ...(ws2 !== undefined ? { ws2 } : {}),
+    ...(ws3 !== undefined ? { ws3 } : {}),
+  };
+}
+
 export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): WhatIfMutationSpec {
   const { flat, configVars } = mergeNestedDomains(raw);
 
@@ -530,6 +569,8 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
     removeNodes = parseNodeIdList(flat.removeNodes, "removeNodes");
   }
 
+  const treeReplace =
+    flat.treeReplace !== undefined ? parseTreeReplaceSpec(flat.treeReplace) : undefined;
   const set1 = readStrictOptBool(flat, "set1");
   const set2 = readStrictOptBool(flat, "set2");
   const set3 = readStrictOptBool(flat, "set3");
@@ -551,6 +592,7 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
     ...(treeNode !== undefined ? { treeNode } : {}),
     ...(addNodes !== undefined ? { addNodes } : {}),
     ...(removeNodes !== undefined ? { removeNodes } : {}),
+    ...(treeReplace !== undefined ? { treeReplace } : {}),
     ...(treeAction !== undefined ? { treeAction } : {}),
     ...(readOptBool(flat, "anointPreview") !== undefined
       ? { anointPreview: readOptBool(flat, "anointPreview") }

@@ -15,6 +15,7 @@ import {
   restoreFailedWeaponSetNodes,
 } from "./helpers.js";
 import type { WhatIfMutationSpec } from "./spec.js";
+import { applyTreeReplaceOp } from "./tree_replace.js";
 
 export type { InternalOpOutcome };
 
@@ -355,6 +356,10 @@ export async function applyEquipAndTreeOps(
   applyFlag: boolean,
   outcomes: InternalOpOutcome[],
 ): Promise<void> {
+  if (spec.treeReplace !== undefined) {
+    outcomes.push(await applyTreeReplaceOp(worker, spec.treeReplace));
+  }
+
   if (spec.weaponSwap !== undefined) {
     let curSwap: boolean | undefined;
     try {
