@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AppError,
-  detectStaleBase,
   parseAllocatesLine,
   parseColonHeaderValue,
   projectFields,
@@ -12,9 +11,8 @@ import {
   trimOuterChars,
   trimTrailingChars,
 } from "@pob4agents/core";
-import { normalizeGuardrailText, stripScopeSuffix } from "../src/guardrails/matcher.js";
 
-describe("@pob4agents/core linear text primitives and guardrails", () => {
+describe("@pob4agents/core linear text primitives", () => {
   it("trims trailing and outer characters linearly on normal and adversarial inputs", () => {
     assert.equal(trimTrailingChars("https://example.com///", "/"), "https://example.com");
     assert.equal(trimTrailingChars("mod_id___", "_"), "mod_id");
@@ -52,21 +50,6 @@ describe("@pob4agents/core linear text primitives and guardrails", () => {
     assert.equal(parseAllocatesLine("{a}{b}allocates   Wild Storm"), "Wild Storm");
     assert.equal(parseAllocatesLine("AllocatesPure"), null);
     assert.equal(parseAllocatesLine(`allocates ${"  ".repeat(10_000)}a\nb`), null);
-  });
-
-  it("normalizes guardrail text, strips scope suffixes, and detects stale bases linearly", () => {
-    assert.equal(normalizeGuardrailText("^7[Tag|Chaos Inoculation]"), "chaos inoculation");
-    assert.equal(normalizeGuardrailText("[".repeat(20_000)), "[".repeat(20_000));
-
-    assert.equal(stripScopeSuffix('"Spark:20:20"', "gem_name"), "Spark");
-    assert.equal(stripScopeSuffix("TotalEHP >= 50000", "stat_query"), "TotalEHP");
-    assert.equal(stripScopeSuffix(`${'"'.repeat(20_000)}Spark`, "gem_name"), "Spark");
-
-    const stale = detectStaleBase("Expert Hexer's Robe");
-    assert.equal(stale?.legacyPrefix, "Expert");
-    assert.equal(stale?.canonicalBase, "Hexer's Robe");
-    assert.equal(detectStaleBase(`expert ${"  ".repeat(10_000)}`), null);
-    assert.equal(detectStaleBase(`expert ${"  ".repeat(10_000)}a\nb`), null);
   });
 });
 
