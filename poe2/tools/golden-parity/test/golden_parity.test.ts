@@ -14,7 +14,11 @@ import {
   validateWaystoneRegexOutput,
 } from "../src/comparator.js";
 import { runStage3NoBuildSlotCheck, runStage3SetupCheck } from "../src/gates/stage3.js";
-import { normalizeCraftInspect } from "../src/oracle/normalizers.js";
+import {
+  maskProductVersionField,
+  normalizeCraftInspect,
+  normalizeVersionOutput,
+} from "../src/oracle/normalizers.js";
 import {
   buildTargetEnv,
   createTempWorkDir,
@@ -52,6 +56,33 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     assert.equal(report.ok, true);
     assert.equal(report.failedCount, 0);
     assert.equal(await runParityCli(["--suite", "fixtures", "--root", repoRoot]), 0);
+  });
+
+  // A release bumps the product version; the recorded snapshots must not need an edit for it.
+  it("compares the product version by shape, so a release does not touch the snapshots", () => {
+    const recorded = normalizeVersionOutput("pob2, version 0.2.21\n", null);
+    assert.deepEqual(recorded, normalizeVersionOutput("pob2 9.8.7-rc.1 (poe2)\n", null));
+    assert.deepEqual(
+      recorded,
+      normalizeVersionOutput("", { ok: true, game: "poe2", name: "pob2", version: "0.3.0" }),
+    );
+    assert.notDeepEqual(recorded, normalizeVersionOutput("pob2 (poe2)\n", null));
+    assert.notDeepEqual(recorded, normalizeVersionOutput("", { name: "pob2", version: "dev" }));
+    for (const drifted of [{ name: "pob2", cliVersion: "0.3.0" }, { meta: { version: "0.3.0" } }]) {
+      assert.notDeepEqual(recorded, normalizeVersionOutput(JSON.stringify(drifted), drifted));
+    }
+
+    const about = { ok: true, package: "pob4agents2", version: "0.2.21", lang: "zh-CN" };
+    assert.deepEqual(
+      maskProductVersionField(about),
+      maskProductVersionField({ ...about, version: "1.0.0" }),
+    );
+    assert.notDeepEqual(
+      maskProductVersionField(about),
+      maskProductVersionField({ ...about, version: "" }),
+    );
+    assert.deepEqual(maskProductVersionField({ ok: true }), { ok: true });
+    assert.equal(maskProductVersionField(null), null);
   });
 
   it("diffs Oracle vs Candidate JSON with numeric tolerances and volatile-key ignoring", () => {
