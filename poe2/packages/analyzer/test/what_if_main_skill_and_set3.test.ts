@@ -7,6 +7,7 @@ import {
   runWhatIf,
   whatIfApply,
   whatIfSkill,
+  whatIfTree,
 } from "@pob4agents/analyzer";
 import { AppError, isRecord, shareCodeToXml } from "@pob4agents/core";
 import { normalizeWhatIfSpec } from "../src/what_if/spec.js";
@@ -131,5 +132,55 @@ describe("what-if mainSocketGroup / mainActiveSkill switching and Set 3 bindings
       () => runWhatIf(worker, { gemGroup: 2, set3: true }),
       (err: unknown) => err instanceof AppError && err.code === "POE2-NO-OP",
     );
+  });
+
+  it("blocks what-if tree allocMode=3 and tree.replace ws3 on builds without Weapon Set 3, while allowing WS3-unlocked builds", async () => {
+    const nonWs3Mock = createStatefulMockBridge();
+    const nonWs3Worker = createTransportWorkerAdapter(nonWs3Mock.transport, {
+      pobVersion: "0.26.0",
+    });
+
+    // Mercenary / Gemling Legionnaire does not unlock Weapon Set 3 -> allocMode=3 rejected.
+    await assert.rejects(
+      () => whatIfTree(nonWs3Worker, { allocMode: 3 }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("Weapon Set 3"),
+    );
+
+    // tree.replace with non-empty ws3 and no #50042 in shared is also rejected.
+    await assert.rejects(
+      () =>
+        whatIfApply(nonWs3Worker, {
+          treeReplace: { shared: [50986, 56910], ws3: [41210] },
+        }),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-INVALID-ARGS" &&
+        err.message.includes("50042"),
+    );
+
+    // Build with WS3 unlocked (weaponSet3Used reported by engine) allows allocMode=3.
+    const ws3BaseMock = createStatefulMockBridge();
+    const ws3WorkerBase = createTransportWorkerAdapter(ws3BaseMock.transport, {
+      pobVersion: "0.26.0",
+    });
+    const ws3Worker: typeof ws3WorkerBase = {
+      ...ws3WorkerBase,
+      async call(method, params) {
+        if (method === "get_weapon_set_state") {
+          const base = await ws3WorkerBase.call(method, params);
+          return { ...base, weaponSet1Used: 0, weaponSet2Used: 0, weaponSet3Used: 0 };
+        }
+        if (method === "get_build_info") {
+          const base = await ws3WorkerBase.call(method, params);
+          return { ...base, className: "Duelist", ascendClassName: "Master at Arms" };
+        }
+        return ws3WorkerBase.call(method, params);
+      },
+    };
+    const okRes = await whatIfTree(ws3Worker, { allocMode: 3 });
+    assert.equal(okRes.ok, true);
   });
 });

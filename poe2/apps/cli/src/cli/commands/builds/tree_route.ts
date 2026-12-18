@@ -24,6 +24,7 @@ import type { CliCommandContext } from "../../types.js";
 import { parseIntCsv, parseOfflineGraphDoc } from "./tree_offline.js";
 import {
   formatTreeRouteMarkdown,
+  formatTreeRouteValidationFailureMessage,
   formatTreeSteinerBatchMarkdown,
   formatTreeSteinerMarkdown,
 } from "./tree_route_format.js";
@@ -623,6 +624,22 @@ export async function handleTreeRoute(
         ...(isRecord(results[0]?.payload) ? results[0].payload : { ok: false }),
         ...(applyResult !== undefined ? { applyResult } : {}),
       };
+
+  const anyValidateFailed = stages.some(
+    (st, idx) => st.validate === true && results[idx]?.payload.ok !== true,
+  );
+  if (anyValidateFailed) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      formatTreeRouteValidationFailureMessage(out),
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: formatTreeRouteMarkdown(out),
+        details: out,
+      },
+    );
+  }
 
   return emitCommandOutput(ctx, out, formatTreeRouteMarkdown(out));
 }

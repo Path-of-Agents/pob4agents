@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, ownValue, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import {
   assertNodeUnlockedAgainstState,
@@ -350,6 +350,90 @@ export async function applyTreeNodeBatchOp(
   };
 }
 
+const MANIFOLD_MASTER_NODE_ID = "50042";
+
+function hasUnlockedWeaponSet3InState(
+  ws: Readonly<Record<string, unknown>> | undefined,
+  curMode: number | undefined,
+): boolean {
+  if (curMode === 3) {
+    return true;
+  }
+  if (ws === undefined) {
+    return false;
+  }
+  if (typeof ws.weaponSet3Used === "number" && Number.isFinite(ws.weaponSet3Used)) {
+    return true;
+  }
+  if (typeof ws.weaponSetCount === "number" && ws.weaponSetCount >= 3) {
+    return true;
+  }
+  if (ws.activeWeaponSet === 3) {
+    return true;
+  }
+  if (isRecord(ws.nodeModes)) {
+    if (Object.hasOwn(ws.nodeModes, MANIFOLD_MASTER_NODE_ID)) {
+      return true;
+    }
+    for (const val of Object.values(ws.nodeModes)) {
+      if (val === 3) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+async function assertWeaponSet3UnlockedForAllocMode(
+  worker: SnapshotWorker,
+  ws: Readonly<Record<string, unknown>> | undefined,
+  curMode: number | undefined,
+): Promise<void> {
+  if (hasUnlockedWeaponSet3InState(ws, curMode)) {
+    return;
+  }
+  const hasRichWsState =
+    ws !== undefined &&
+    typeof ws.weaponSet1Used === "number" &&
+    typeof ws.weaponSet2Used === "number";
+  let buildInfo: Record<string, unknown> | null = null;
+  try {
+    buildInfo = await worker.call("get_build_info", {});
+  } catch {
+    buildInfo = null;
+  }
+  if (buildInfo !== null && isRecord(buildInfo.points)) {
+    const ptWs3 = buildInfo.points.weaponSet3Used;
+    if (typeof ptWs3 === "number" && Number.isFinite(ptWs3)) {
+      return;
+    }
+  }
+  const className = buildInfo !== null ? readStringOr(buildInfo, "className").trim() : "";
+  const ascName = buildInfo !== null ? readStringOr(buildInfo, "ascendClassName").trim() : "";
+  const knownNonDuelist =
+    className.length > 0 &&
+    className.toLowerCase() !== "none" &&
+    className.toLowerCase() !== "duelist";
+  const knownNonMasterAtArms =
+    ascName.length > 0 &&
+    ascName.toLowerCase() !== "none" &&
+    ascName.toLowerCase() !== "master at arms";
+  if (hasRichWsState || knownNonDuelist || knownNonMasterAtArms) {
+    const buildLabel =
+      className.length > 0
+        ? ascName.length > 0 && ascName.toLowerCase() !== "none"
+          ? `${className} (${ascName})`
+          : className
+        : "current build";
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Weapon Set 3 (allocMode=3) is not unlocked on ${buildLabel} (requires Duelist -> Master at Arms with Manifold Master #50042 allocated).`,
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+}
+
 export async function applyEquipAndTreeOps(
   worker: SnapshotWorker,
   spec: WhatIfMutationSpec,
@@ -398,14 +482,18 @@ export async function applyEquipAndTreeOps(
   let prevAllocModeForRestore: number | undefined;
 
   if (spec.allocMode !== undefined) {
+    let wsState: Record<string, unknown> | undefined;
     let curMode: number | undefined;
     try {
-      const ws = await worker.call("get_weapon_set_state", {});
-      if (typeof ws.allocMode === "number" && Number.isFinite(ws.allocMode)) {
-        curMode = Math.trunc(ws.allocMode);
+      wsState = await worker.call("get_weapon_set_state", {});
+      if (typeof wsState.allocMode === "number" && Number.isFinite(wsState.allocMode)) {
+        curMode = Math.trunc(wsState.allocMode);
       }
     } catch {
       curMode = undefined;
+    }
+    if (spec.allocMode === 3) {
+      await assertWeaponSet3UnlockedForAllocMode(worker, wsState, curMode);
     }
     if (curMode !== undefined && curMode === spec.allocMode) {
       outcomes.push({

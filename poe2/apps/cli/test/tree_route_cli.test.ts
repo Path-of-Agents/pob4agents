@@ -335,6 +335,87 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
     }
   });
 
+  it("enforces rc=1 on --validate failure, wsCap=24 without #50042, non-WS3 --ws3 block, and full tree route --help summary", async () => {
+    const env = { POB2_NO_CHANGELOG_NOTICE: "1", POB2_ASSETS_DIR: assetsDir };
+
+    // Offline --validate failure exits rc=1 with structured error envelope & full diagnostics in details
+    const badValRes = await captureCli(
+      ["tree", "route", "--class", "Duelist", "--shared", "50986,41210", "--validate", "--json"],
+      { env },
+    );
+    assert.equal(badValRes.code, 1, `Expected rc=1 on --validate failure: ${badValRes.stdout}`);
+    const badValBody = parseJsonObj(badValRes.stdout);
+    assert.equal(badValBody.ok, false);
+    assert.equal(badValBody.code, "POE2-INVALID-ARGS");
+    assert.ok(isRecord(badValBody.details));
+    assert.equal(badValBody.details.validatedOnly, true);
+    assert.ok(
+      isRecord(badValBody.details.validation) &&
+        Array.isArray(badValBody.details.validation.droppedIfLoaded) &&
+        badValBody.details.validation.droppedIfLoaded.includes(41210),
+    );
+
+    // Master at Arms without #50042 defaults wsCap to 24 (weaponSetCount=2) and blocks --ws3
+    const maaNoManifoldRes = await captureCli(
+      [
+        "tree",
+        "route",
+        "--class",
+        "Duelist",
+        "--ascendancy",
+        "Master at Arms",
+        "--shared",
+        "56910",
+        "--json",
+      ],
+      { env },
+    );
+    assert.equal(maaNoManifoldRes.code, 0, maaNoManifoldRes.stderr);
+    const maaNoManifoldBody = parseJsonObj(maaNoManifoldRes.stdout);
+    assert.ok(isRecord(maaNoManifoldBody.points));
+    assert.equal(maaNoManifoldBody.points.wsCap, 24);
+    assert.equal(maaNoManifoldBody.points.weaponSetCount, 2);
+
+    const noWs3Res = await captureCli(
+      [
+        "tree",
+        "route",
+        "--class",
+        "Duelist",
+        "--ascendancy",
+        "Master at Arms",
+        "--shared",
+        "56910",
+        "--ws3",
+        "41210",
+        "--json",
+      ],
+      { env },
+    );
+    assert.equal(noWs3Res.code, 1, noWs3Res.stdout);
+    assert.equal(parseJsonObj(noWs3Res.stdout).code, "POE2-INVALID-ARGS");
+
+    // tree route --help lists key flags and strict --spec schema summary
+    const helpRes = await captureCli(["tree", "route", "--help"], { env });
+    assert.equal(helpRes.code, 0, helpRes.stderr);
+    for (const tok of [
+      "--spec",
+      "--spec-title",
+      "--create-spec",
+      "--spec-index",
+      "--active-spec",
+      "--validate",
+      "--live",
+      "--ws-cap",
+      "--auto-promote-bridges",
+    ]) {
+      assert.ok(
+        helpRes.stdout.includes(tok),
+        `tree route --help missing ${tok}:\n${helpRes.stdout}`,
+      );
+    }
+  });
+
   it("supports offline tree steiner (--from, --forbid, --weapon-set-eligible, --spec) and prints addedNodeIds + unreachableTargets in live Markdown", async () => {
     const env = { POB2_NO_CHANGELOG_NOTICE: "1", POB2_ASSETS_DIR: assetsDir };
     const offRes = await captureCli(
@@ -551,6 +632,50 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
       );
       assert.equal(noopRes.code, 1);
       assert.ok(noopRes.stdout.includes("POE2-NO-OP") || noopRes.stderr.includes("POE2-NO-OP"));
+
+      // 4b. Re-applying a non-ascendancy-node route on an ascended build returns POE2-NO-OP (not removedNodeIds:[62386])
+      const noAscFirst = await captureCli(
+        [
+          "tree",
+          "route",
+          "--class",
+          "Duelist",
+          "--ascendancy",
+          "Master at Arms",
+          "--shared",
+          "56910",
+          "--ws1",
+          "50609",
+          "--apply",
+          "--json",
+        ],
+        { runtimeDir, env },
+      );
+      assert.equal(noAscFirst.code, 0, noAscFirst.stdout + noAscFirst.stderr);
+      const noAscSecond = await captureCli(
+        [
+          "tree",
+          "route",
+          "--class",
+          "Duelist",
+          "--ascendancy",
+          "Master at Arms",
+          "--shared",
+          "56910",
+          "--ws1",
+          "50609",
+          "--apply",
+          "--json",
+        ],
+        { runtimeDir, env },
+      );
+      assert.equal(noAscSecond.code, 1, noAscSecond.stdout + noAscSecond.stderr);
+      assert.ok(
+        noAscSecond.stdout.includes("POE2-NO-OP") || noAscSecond.stderr.includes("POE2-NO-OP"),
+      );
+      // Restore full 3-WS allocation before downstream steps
+      const restoreFull = await captureCli(["undo", "--json"], { runtimeDir, env });
+      assert.equal(restoreFull.code, 0, restoreFull.stdout + restoreFull.stderr);
 
       // 5. Dry-run rollback, --create-spec --apply, and committed what-if tree.replace + undo
       const sharedArr = Array.isArray(applyBody.shared) ? applyBody.shared : [];

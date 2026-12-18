@@ -141,19 +141,28 @@ function resolveSpecAscendancyForValidation(
   return baseAsc.length > 0 && baseAsc.toLowerCase() !== "none" ? baseAsc : undefined;
 }
 
+const MANIFOLD_MASTER_NODE_ID = 50042;
+
+function hasManifoldMasterInSpec(tree: OfflineRoutingTree, ids: readonly number[]): boolean {
+  for (const id of ids) {
+    if (id === MANIFOLD_MASTER_NODE_ID) {
+      return true;
+    }
+    const nd = tree.graph.nodes.get(id);
+    if (nd?.isAscendancy === true && nd.name.trim().toLowerCase() === "manifold master") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function validateSpecsBeforeApply(params: {
-  readonly host: DaemonRpcHost;
+  readonly tree: OfflineRoutingTree;
   readonly specs: readonly TreeApplySpecEntry[];
   readonly baseInfo: Readonly<Record<string, unknown>>;
   readonly explicitWsCap: number | undefined;
-  readonly useEngineTree: boolean;
 }): void {
-  const tree = loadOfflineRoutingTree({
-    assetsDir: params.host.assetsDir,
-    engineDir: params.host.engineDir,
-    env: params.host.getEnv(),
-    preferBundled: !params.useEngineTree,
-  });
+  const { tree } = params;
   const graph = tree.graph;
 
   for (let i = 0; i < params.specs.length; i += 1) {
@@ -161,11 +170,18 @@ function validateSpecsBeforeApply(params: {
     if (sp === undefined) continue;
     const ascName = resolveSpecAscendancyForValidation(tree, sp, params.baseInfo);
     const ws3NonEmpty = (sp.ws3?.length ?? 0) > 0;
+    const hasManifoldMaster = hasManifoldMasterInSpec(tree, sp.shared);
+    if (ws3NonEmpty && !hasManifoldMaster) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        `Spec #${i + 1}${sp.title ? ` (${sp.title})` : ""} uses Weapon Set 3 (ws3) without Manifold Master (#50042) allocated in shared.`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     const inferredCap =
       params.explicitWsCap ??
-      (ws3NonEmpty || ascName?.toLowerCase() === "master at arms"
-        ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS
-        : MAX_WEAPON_SET_POINTS);
+      (hasManifoldMaster ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS : MAX_WEAPON_SET_POINTS);
     const rootsInShared = sp.shared.filter((id) => {
       const nd = graph.nodes.get(id);
       return nd !== undefined && (nd.isClassStart || nd.isAscendancyStart);
@@ -234,15 +250,42 @@ export async function handleTreeApplyRpc(
         : ensureCodeAndXml(exported.code).xml;
     const baseInfo = parseBuildInfoFromXml(sourceXml);
 
+    let routingTree: OfflineRoutingTree | null = null;
     if (!force) {
-      validateSpecsBeforeApply({ host, specs, baseInfo, explicitWsCap, useEngineTree });
+      routingTree = loadOfflineRoutingTree({
+        assetsDir: host.assetsDir,
+        engineDir: host.engineDir,
+        env: host.getEnv(),
+        preferBundled: !useEngineTree,
+      });
+      validateSpecsBeforeApply({ tree: routingTree, specs, baseInfo, explicitWsCap });
+    } else {
+      try {
+        routingTree = loadOfflineRoutingTree({
+          assetsDir: host.assetsDir,
+          engineDir: host.engineDir,
+          env: host.getEnv(),
+          preferBundled: !useEngineTree,
+        });
+      } catch {
+        routingTree = null;
+      }
     }
+
+    const ignoreStartNodeIds =
+      routingTree !== null
+        ? new Set<number>([
+            ...routingTree.graph.classStartIds,
+            ...routingTree.graph.ascendancyStartIds,
+          ])
+        : undefined;
 
     const applied = applyTreeSpecsToBuildXml(sourceXml, {
       specs,
       ...(specIndex !== undefined ? { specIndex: Math.trunc(specIndex) } : {}),
       createSpec,
       ...(activeSpec !== undefined ? { activeSpec: Math.trunc(activeSpec) } : {}),
+      ...(ignoreStartNodeIds !== undefined ? { ignoreStartNodeIds } : {}),
     });
 
     if (!applied.changed) {
