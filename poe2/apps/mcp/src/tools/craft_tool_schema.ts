@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { Trade2RealmSchema } from "@pob4agents/schema";
+import { MAX_ITEM_QUALITY, Trade2RealmSchema } from "@pob4agents/schema";
 import { z } from "zod";
 import { McpGuardError } from "../security.js";
 import {
@@ -74,7 +74,7 @@ const CRAFT_AND_ITEM_FLAT_SCHEMA = z
       .number()
       .int()
       .min(0)
-      .max(50)
+      .max(MAX_ITEM_QUALITY)
       .optional()
       .describe("Optional catalyst quality 0..50 (craft_odds with Catalysing Exaltation)."),
     catalyst: z
