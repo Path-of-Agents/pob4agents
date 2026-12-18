@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
-import { createNodeHttpTransport, type HttpTransport } from "@pob4agents/importers";
+import { createNodeHttpTransport, type HttpTransport } from "@pob4agents/platform";
 import { loadMcpServerConfig, startMcpHttpServer } from "../src/index.js";
 import {
   BUILD_A_XML,

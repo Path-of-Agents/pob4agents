@@ -6,7 +6,7 @@ import {
   createPinnedLookup,
   isPrivateOrBlockedIp,
   type PinnedDnsAddress,
-} from "@pob4agents/importers";
+} from "@pob4agents/platform";
 import { z } from "zod";
 import type { OAuthClientRecord, OAuthStore } from "./store.js";
 
