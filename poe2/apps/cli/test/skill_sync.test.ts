@@ -6,17 +6,17 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
-  assertSafeSkillDeployTarget,
-  formatSkillSyncError,
+  GLOBAL_SKILL_SYNC_REL_DIRS,
   hasGlobalSkillSyncCandidate,
   syncDeployedSkills,
   writeManagedSkillManifest,
-} from "@pob4agents/updater";
-import { GLOBAL_SKILL_SYNC_REL_DIRS } from "../src/skill_sync.js";
+} from "../src/skill/skill_sync.js";
 import {
+  assertSafeSkillDeployTarget,
+  formatSkillSyncError,
   SKILL_MANAGED_MANIFEST_FILENAME,
   type SkillSyncFileEntry,
-} from "../src/skill_sync_guards.js";
+} from "../src/skill/skill_sync_guards.js";
 
 const BUNDLE_V1: readonly SkillSyncFileEntry[] = [
   { relPath: "SKILL.md", content: "# PoE2 Skill v1\n" },
@@ -53,7 +53,7 @@ function tryCreateSymlinkFile(target: string, linkPath: string): boolean {
   }
 }
 
-describe("deployed skill auto-sync (@pob4agents/updater)", () => {
+describe("deployed skill auto-sync", () => {
   it("refreshes only existing agent directories, never creates missing ones, and is idempotent", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-existing-"));
     const homeDir = path.join(tmp, "home");

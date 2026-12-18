@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { echoPath } from "@pob4agents/core";
-import { atomicWriteFile, readJsonRecord } from "./json_io.js";
+import { atomicWriteFile, readJsonRecord } from "@pob4agents/updater";
 import {
   auditTargetInternalPaths,
   formatSkillSyncError,
@@ -22,7 +22,7 @@ import {
 
 /**
  * Default relative skill directories deployed by `pob2 setup` (workspace and global).
- * Kept as a single source of truth shared with `apps/cli`.
+ * Kept as a single source of truth shared with `cli/setup.ts`.
  */
 export const SKILL_SETUP_REL_DIRS: readonly (readonly string[])[] = [
   [".claude", "skills", "pob2"],

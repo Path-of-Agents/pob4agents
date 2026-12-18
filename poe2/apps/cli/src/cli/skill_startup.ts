@@ -4,7 +4,7 @@ import {
   hasGlobalSkillSyncCandidate,
   type SkillSyncErrorEntry,
   type SkillSyncRefreshedEntry,
-} from "@pob4agents/updater";
+} from "../skill/skill_sync.js";
 import { refreshDeployedSkills } from "./setup.js";
 import type { GlobalCliFlags } from "./types.js";
 
@@ -113,7 +113,7 @@ function formatStartupSkillSyncNotice(
 
 /**
  * Best-effort startup drift check and safe refresh for already-installed global agent skills.
- * Reuses `@pob4agents/updater` SSOT guards: never creates missing dirs, never touches workspace
+ * Reuses the `skill/` sync guards: never creates missing dirs, never touches workspace
  * dirs, performs zero writes when up to date, and degrades gracefully on read-only/permission errors.
  */
 export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions): string | null {

@@ -4,9 +4,12 @@ import path from "node:path";
 import { getAsset, getAssetKeys, isSea } from "node:sea";
 import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
 import { findUpDir, isRunningAsSea, resolveRealExecPath } from "@pob4agents/lua-bridge";
+import { atomicWriteFile } from "@pob4agents/updater";
 import {
-  assertSafeSkillDeployTarget,
-  atomicWriteFile,
+  assertPackagedAssetsHealth,
+  type PackagedAssetsHealthReport,
+} from "../assets/ssot_assets.js";
+import {
   resolveSkillHomeDir,
   SKILL_SETUP_REL_DIRS,
   type SkillSyncErrorEntry,
@@ -15,11 +18,8 @@ import {
   type SkillSyncUpToDateEntry,
   syncDeployedSkills,
   writeManagedSkillManifest,
-} from "@pob4agents/updater";
-import {
-  assertPackagedAssetsHealth,
-  type PackagedAssetsHealthReport,
-} from "../assets/ssot_assets.js";
+} from "../skill/skill_sync.js";
+import { assertSafeSkillDeployTarget } from "../skill/skill_sync_guards.js";
 import { parseSubFlags } from "./args.js";
 import { emitCommandOutput } from "./output.js";
 import type { CliCommandContext } from "./types.js";

@@ -5,15 +5,12 @@ import {
   bootstrapEngine,
   checkAndApplyUpdates,
   detectLocalVersions,
-  formatSkillSyncError,
   loadUpdateState,
   OK_STATES,
   resolveEngineRef,
   resolveMirror,
   resolveProxy,
   resolveReleaseSource,
-  resolveSkillHomeDir,
-  type SkillSyncResult,
   STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
 } from "@pob4agents/updater";
@@ -25,6 +22,8 @@ import {
   runDaemonUntilStopped,
   stopDaemon,
 } from "../../daemon/index.js";
+import { resolveSkillHomeDir, type SkillSyncResult } from "../../skill/skill_sync.js";
+import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";

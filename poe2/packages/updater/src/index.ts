@@ -83,18 +83,5 @@ export {
   verifyLocalDirSignature,
   verifySums,
 } from "./net/signature.js";
-export {
-  hasGlobalSkillSyncCandidate,
-  resolveSkillHomeDir,
-  SKILL_SETUP_REL_DIRS,
-  type SkillSyncErrorEntry,
-  type SkillSyncRefreshedEntry,
-  type SkillSyncResult,
-  type SkillSyncSkippedEntry,
-  type SkillSyncUpToDateEntry,
-  syncDeployedSkills,
-  writeManagedSkillManifest,
-} from "./skill_sync.js";
-export { assertSafeSkillDeployTarget, formatSkillSyncError } from "./skill_sync_guards.js";
 export { verifyPobToolsManifest, verifyPobToolsSignature } from "./zh_pack/trust.js";
 export { extractZipSafely, fetchPobToolsLatestInfo } from "./zh_pack/zip.js";
