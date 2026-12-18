@@ -99,6 +99,7 @@ jobs:
               poe2/tsconfig.base.json|\
               poe2/LICENSE|\
               poe2/ATTRIBUTION.md|\
+              poe2/tools/sea-e2e/*|\
               poe2/apps/cli/scripts/*|\
               poe2/apps/cli/sea-assets.json|\
               poe2/apps/cli/tsconfig.json|\
@@ -206,7 +207,7 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
-  # Full 3-OS SEA packaging, smoke tests, installer checks, and macOS unit tests.
+  # Full 3-OS SEA packaging, the sea-e2e black-box suite, installer checks, and macOS unit tests.
   # Runs unconditionally on push/workflow_dispatch, and on PRs that touch SEA/installer/runtime/deps.
   sea:
     name: TS SEA + macOS (${{ matrix.label }})
@@ -254,93 +255,10 @@ jobs:
       - name: Build the single-file binary
         run: pnpm --filter @pob4agents/pob2-cli run build:sea
 
-      - name: Smoke-test standalone SEA in clean temp directory (Linux, macOS)
-        if: runner.os != 'Windows'
-        working-directory: .
-        shell: bash
-        run: |
-          set -euo pipefail
-          smoke="$RUNNER_TEMP/pob2-sea-smoke"
-          rt="$RUNNER_TEMP/pob2-sea-rt"
-          ws="$RUNNER_TEMP/pob2-sea-ws"
-          trap 'rm -rf "$smoke" "$rt" "$ws"' EXIT
-          rm -rf "$smoke" "$rt" "$ws"
-          cp -R poe2/apps/cli/dist/sea "$smoke"
-          mkdir -p "$rt" "$ws"
-          exe="$smoke/pob2"
-          chmod +x "$exe"
-          env -u POB2_ASSETS_DIR -u POB2_META_FIXTURE_DIR -u POB2_ENGINE_DIR -u POB2_ROOT \
-            POB2_RUNTIME_DIR="$rt" POB2_OFFLINE=1 bash -euo pipefail -c '
-              "$1" --version --json | node -e "const d = JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")); if (!d.ok || !d.version) process.exit(1);"
-              "$1" about --json >/dev/null
-              "$1" assets --json >/dev/null
-              "$1" ground "Spirit" --json >/dev/null
-              "$1" regex waystone --list --json >/dev/null
-              "$1" tablet plan --strategy breach --slots 3 --json >/dev/null
-              "$1" craft --help >/dev/null
-              "$1" instill --help >/dev/null
-              "$1" setup --workspace "$2" --json >/dev/null
-              set +e
-              "$1" status --no-start >/dev/null 2>&1
-              code=$?
-              set -e
-              if [ "$code" -ne 1 ] && [ "$code" -ne 5 ]; then
-                echo "::error::Expected exit 1 or 5 for status --no-start, got $code"
-                exit 1
-              fi
-            ' _ "$exe" "$ws"
-          echo "Standalone SEA smoke test passed."
-
-      - name: Smoke-test standalone SEA in clean temp directory (Windows)
-        if: runner.os == 'Windows'
-        working-directory: .
-        shell: pwsh
-        run: |
-          $smoke = Join-Path $env:RUNNER_TEMP "pob2-sea-smoke"
-          $rt = Join-Path $env:RUNNER_TEMP "pob2-sea-rt"
-          $ws = Join-Path $env:RUNNER_TEMP "pob2-sea-ws"
-          try {
-            if (Test-Path $smoke) { Remove-Item $smoke -Recurse -Force }
-            if (Test-Path $rt) { Remove-Item $rt -Recurse -Force }
-            if (Test-Path $ws) { Remove-Item $ws -Recurse -Force }
-            Copy-Item -Path "poe2/apps/cli/dist/sea" -Destination $smoke -Recurse -Force
-            New-Item -ItemType Directory -Path $rt, $ws -Force | Out-Null
-            $exe = Join-Path $smoke "pob2.exe"
-            $env:POB2_ASSETS_DIR = ""
-            $env:POB2_META_FIXTURE_DIR = ""
-            $env:POB2_ENGINE_DIR = ""
-            $env:POB2_ROOT = ""
-            $env:POB2_RUNTIME_DIR = $rt
-            $env:POB2_OFFLINE = "1"
-            $verObj = (& $exe --version --json) | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or -not $verObj.ok -or -not $verObj.version) {
-              throw "SEA pob2.exe --version --json failed (exit $LASTEXITCODE)"
-            }
-            & $exe about --json | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe about --json failed" }
-            & $exe assets --json | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe assets --json failed" }
-            & $exe ground "Spirit" --json | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe ground failed" }
-            & $exe regex waystone --list --json | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe regex waystone failed" }
-            & $exe tablet plan --strategy breach --slots 3 --json | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe tablet plan failed" }
-            & $exe craft --help | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe craft --help failed" }
-            & $exe instill --help | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe instill --help failed" }
-            & $exe setup --workspace $ws --json | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "SEA pob2.exe setup failed" }
-            $out = & $exe status --no-start 2>&1 | Out-String
-            if ($LASTEXITCODE -ne 1 -and $LASTEXITCODE -ne 5) {
-              throw "Expected exit 1 or 5 for status --no-start, got $LASTEXITCODE. Output: $out"
-            }
-            Write-Host "Windows standalone SEA smoke test passed ($($verObj.version))."
-          } finally {
-            Remove-Item -Path $smoke, $rt, $ws -Recurse -Force -ErrorAction SilentlyContinue
-          }
-          exit 0
+      # No environment or temp directories are prepared here: tools/sea-e2e runs a copy of
+      # dist/sea with its own home, runtime dir, cwd and environment for every command.
+      - name: Run the black-box suite against the standalone SEA (sea-e2e)
+        run: pnpm sea-e2e
 
       - name: Check install-poe2.sh & build-posix-runtime.sh (Linux)
         if: runner.os == 'Linux'
