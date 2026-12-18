@@ -8,6 +8,7 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import { MAX_GEM_LEVEL } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, requireNonBlankFlag, resolveTargetSlot } from "../../args.js";
 import { emitCommandOutput, escapeMdTableCell } from "../../output.js";
@@ -244,7 +245,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
   });
   const gemLevel = parseIntFlag(parsed.strings.get("--gem-level"), "--gem-level", {
     min: 1,
-    max: 40,
+    max: MAX_GEM_LEVEL,
   });
   const gemQuality = parseIntFlag(parsed.strings.get("--gem-quality"), "--gem-quality", {
     min: 0,

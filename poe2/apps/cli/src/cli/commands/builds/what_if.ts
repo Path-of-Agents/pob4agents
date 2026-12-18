@@ -8,6 +8,7 @@ import {
   normalizePoe2EquipmentSlot,
   ownValue,
 } from "@pob4agents/core";
+import { MAX_GEM_LEVEL } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { resolveSchemaErrorCode } from "../../../assets/ssot_assets.js";
 import { callDaemon } from "../../../daemon/index.js";
@@ -305,7 +306,7 @@ async function handleWhatIfSkill(ctx: CliCommandContext, args: readonly string[]
   const gemIndex = parseIntFlag(parsed.strings.get("--gem-index"), "--gem-index", { min: 1 });
   const gemLevel = parseIntFlag(parsed.strings.get("--gem-level"), "--gem-level", {
     min: 1,
-    max: 40,
+    max: MAX_GEM_LEVEL,
   });
   const gemQuality = parseIntFlag(parsed.strings.get("--gem-quality"), "--gem-quality", {
     min: 0,
