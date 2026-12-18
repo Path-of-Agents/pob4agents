@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { Trade2RealmSchema } from "@pob4agents/schema";
 import { z } from "zod";
 import { McpGuardError } from "../security.js";
 import {
@@ -7,7 +8,7 @@ import {
   wrapGeminiCompatibleInputSchema,
 } from "./schema_compat.js";
 
-const REALM_ENUM = z.enum(["intl", "tw", "cn"]);
+const REALM_ENUM = Trade2RealmSchema;
 const METRIC_ENUM = z.enum([
   "CombinedDPS",
   "TotalDPS",

@@ -14,7 +14,7 @@ import {
   lockSecurableQuery,
   parseItemTextToSecurableQuery,
 } from "@pob4agents/importers";
-import { TabletStrategySchema, TRADE2_LOCKED_STATUS } from "@pob4agents/schema";
+import { TabletStrategySchema, TRADE2_LOCKED_STATUS, Trade2RealmSchema } from "@pob4agents/schema";
 import {
   compileTabletRegex,
   compileWaystoneRegex,
@@ -39,7 +39,7 @@ import {
   resolveMcpWaystoneBricksPath,
 } from "./types.js";
 
-const REALM_ENUM = z.enum(["intl", "tw", "cn"]);
+const REALM_ENUM = Trade2RealmSchema;
 const CURRENCY_ENUM = z.enum(["exalted", "chaos", "divine"]);
 
 const TRADE_REGEX_MODES = ["trade_link", "tablet_plan", "tablet_regex", "waystone_regex"] as const;
