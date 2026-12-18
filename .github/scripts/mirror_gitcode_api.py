@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """HTTP transport for the GitCode mirror: GitHub release reads and GitCode attachment writes.
 
-Split out of `mirror_gitcode_release.py` so the policy (skip rules, closed asset set, SHA256
-verification) stays readable and the per-asset transfer calls can run from a bounded pool.
+Split out of `mirror_gitcode_release.py` so the policy (skip rules, completeness against the
+checksum list, SHA256 verification) stays readable and the per-asset transfer calls can run
+from a bounded pool.
 Every helper here is stateless except `GitCodeClient`, which only carries the repo, the token
 and the request headers; it keeps no per-asset state, so workers may share one instance.
 """

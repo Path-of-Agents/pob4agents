@@ -2,10 +2,11 @@
 """Sync a GitHub Release and its assets to GitCode (API v5).
 
 Dual-track guardrails:
-  1. PoE2 (`poe2-v*`): verify SHA256SUMS.txt matches the GitHub Release asset set 1:1,
-     enforces the 18-asset closed set with `pob2-engine.zip` and `pob2-zh-pack.zip` for
-     `poe2-v0.1.3+` (historical `poe2-v0.1.2` exempted at 16 assets), and ensures every
-     required asset is present in `mirrored_names`. PoE1 (`v*`) remains untouched.
+  1. PoE2 (`poe2-v*`): a release is described by its own SHA256SUMS.txt, so no asset count is
+     written here. The list must match the GitHub Release asset set 1:1 and name
+     `pob2-engine.zip` and `pob2-zh-pack.zip` (`poe2-v0.1.2` predates both), and the mirror is
+     complete only when `mirrored_names` holds the list, its signature and every file the
+     list names. PoE1 (`v*`) remains untouched.
   2. Fail-closed same-name same-size skip (both tracks): never skip checksums, signatures,
      or small metadata files (`SHA256SUMS.txt`, `SHA256SUMS.txt.sig`, `*.sig`, `*.sha256`,
      `*.txt`, `*.json`). Emit a `::warning::` annotation on skip; download & verify new
@@ -51,9 +52,8 @@ from mirror_gitcode_api import (
 NEVER_SKIP_EXACT = frozenset({"SHA256SUMS.txt", "SHA256SUMS.txt.sig"})
 NEVER_SKIP_SUFFIXES = (".sig", ".sha256", ".txt", ".json")
 POE2_REQUIRED_BUNDLES = frozenset({"pob2-engine.zip", "pob2-zh-pack.zip"})
-POE2_LEGACY_16_ASSET_TAGS = frozenset({"poe2-v0.1.2"})
-POE2_LEGACY_ASSET_COUNT = 16
-POE2_MIN_ASSET_COUNT = 18
+# Published before the two bundles existed, so its checksum list rightly names neither.
+POE2_TAGS_BEFORE_BUNDLES = frozenset({"poe2-v0.1.2"})
 
 USAGE = (
     "usage: mirror_gitcode_release.py [--force-reupload] [--concurrency N] [--tag TAG]\n"
@@ -194,8 +194,11 @@ def verify_mirrored_release(
     mirrored_names: set[str],
     sha256sums_text: str | None,
 ) -> str | None:
-    """Verify PoE2 release closed set against GitHub assets and SHA256SUMS.txt.
+    """Verify a mirrored PoE2 release against GitHub assets and its own SHA256SUMS.txt.
 
+    The checksum list decides what a complete release is, whatever its size: the list itself,
+    its signature and every file it names. A fixed count here would refuse the first release
+    that ships fewer files, and only after it was published.
     PoE1 (`v*`) tags are intentionally left untouched and return None.
     """
     if not tag.startswith("poe2-v"):
@@ -219,8 +222,7 @@ def verify_mirrored_release(
             f"PoE2 release {tag} SHA256SUMS.txt does not match GitHub Release assets ({'; '.join(details)})."
         )
 
-    is_legacy_16 = tag in POE2_LEGACY_16_ASSET_TAGS
-    if not is_legacy_16:
+    if tag not in POE2_TAGS_BEFORE_BUNDLES:
         missing_bundles = sorted(POE2_REQUIRED_BUNDLES - parsed_sum_filenames)
         if missing_bundles:
             raise SystemExit(
@@ -228,20 +230,14 @@ def verify_mirrored_release(
             )
 
     required_poe2 = set(NEVER_SKIP_EXACT) | parsed_sum_filenames
-    min_assets = POE2_LEGACY_ASSET_COUNT if is_legacy_16 else POE2_MIN_ASSET_COUNT
-    if len(required_poe2) < min_assets:
-        raise SystemExit(
-            f"PoE2 release {tag} resolved only {len(required_poe2)} assets (expected >= {min_assets})."
-        )
-
     missing_mirrored = sorted(required_poe2 - mirrored_names)
     if missing_mirrored:
         raise SystemExit(
-            f"PoE2 release {tag} is missing required SEA/runtime/bundle/checksum asset(s) on GitCode mirror: "
+            f"PoE2 release {tag} is missing required asset(s) on GitCode mirror: "
             f"{', '.join(missing_mirrored)}"
         )
     return (
-        f"Verified all {len(required_poe2)} PoE2 SEA/runtime/bundle/checksum assets "
+        f"Verified all {len(required_poe2)} PoE2 assets "
         f"(exact match with GitHub Release and SHA256SUMS.txt) for {tag}."
     )
 
@@ -350,6 +346,24 @@ def sync_release_from_env(
 
     client = GitCodeClient(owner=gc_owner, repo=gc_repo, token=gc_token)
     gh_rel = fetch_github_release(gh_repo, gh_token, tag)
+    sync_release(
+        tag, gh_rel, client, lambda url, dest: download_to(url, dest, gh_token), force_reupload, width
+    )
+
+
+def sync_release(
+    tag: str,
+    gh_rel: Mapping[str, object],
+    client: GitCodeClient,
+    download: Callable[[str, Path], None],
+    force_reupload: bool,
+    width: int,
+) -> None:
+    """Mirror one GitHub release to GitCode, then check that the mirrored set is complete.
+
+    The GitCode client and the GitHub download come in as arguments, so the self-test can run
+    the whole transfer against in-memory stand-ins, with no network and no token.
+    """
     gc_rel, listed = client.ensure_release(tag, gh_rel)
     remote_attachments = extract_remote_attachments(listed, gc_rel)
 
@@ -381,7 +395,7 @@ def sync_release_from_env(
                     tag,
                     Path(tmp) / name,
                     name in remote_attachments,
-                    lambda dest, url=asset.download_url: download_to(url, dest, gh_token),
+                    lambda dest, url=asset.download_url: download(url, dest),
                     lambda asset_name=name: client.delete_attachment(tag, asset_name),
                     lambda src, asset_name=name: client.upload(tag, asset_name, src),
                 )

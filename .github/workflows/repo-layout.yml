@@ -31,3 +31,9 @@ jobs:
 
       - name: Check the tracked tree
         run: python3 .github/scripts/check_layout.py
+
+      # The mirror itself runs only once a release is published, so without this step a broken
+      # completeness check is first seen there. The self-test is offline (GitHub and GitCode are
+      # in-memory stand-ins, no token) and rides along here because this workflow has no path filter.
+      - name: Run the GitCode mirror self-test
+        run: python3 .github/scripts/mirror_gitcode_release.py --self-test
