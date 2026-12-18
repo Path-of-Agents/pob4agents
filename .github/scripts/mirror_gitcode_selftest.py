@@ -397,13 +397,24 @@ def _check_cli(mirror) -> None:
 
 
 def run_self_test(mirror) -> None:
-    _check_skip_rules(mirror)
-    _check_checksum_list_guard(mirror)
-    _check_sync_follows_the_list(mirror)
-    _check_transfer_order(mirror)
-    _check_concurrency_parsing()
-    _check_bounded_pool()
-    _check_cli(mirror)
+    # The checks drive warning and failure paths on purpose. A CI runner turns every output line
+    # that starts with `::warning::` or `::error::` into an annotation, even on a passing run, so
+    # what the checked code logs is held back. A failing check gets it back behind a prefix,
+    # which keeps the runner from reading those lines as commands.
+    held = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(held):
+            _check_skip_rules(mirror)
+            _check_checksum_list_guard(mirror)
+            _check_sync_follows_the_list(mirror)
+            _check_transfer_order(mirror)
+            _check_concurrency_parsing()
+            _check_bounded_pool()
+            _check_cli(mirror)
+    except BaseException:
+        for line in held.getvalue().splitlines():
+            print(f"log| {line}", file=sys.stderr)
+        raise
     print(
         "mirror_gitcode_release self-test passed "
         "(PoE2 checksum list on 18-, 13- and 9-file releases + v0.1.2 without bundles, PoE1 untouched, "
