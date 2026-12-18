@@ -15,6 +15,7 @@ import {
   resolveSkillHomeDir,
   type SkillSyncResult,
   STATE_BOOTSTRAP_MISSING,
+  STATE_UP_TO_DATE,
 } from "@pob4agents/updater";
 import { assertPackagedAssetsHealth } from "../../assets/ssot_assets.js";
 import {
@@ -262,8 +263,16 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     snap.engineUpdateSkippedReason.trim().length > 0
       ? snap.engineUpdateSkippedReason.trim()
       : null;
+  // "up_to_date" with a pending update means nothing was installed: --check never installs, and
+  // an update that cannot take the engine lock steps aside. The state alone would hide both.
+  const updatePending = snap.state === STATE_UP_TO_DATE && snap.updateAvailable === true;
+  const updateSkipped =
+    updatePending && typeof snap.updateSkipped === "string" && snap.updateSkipped.trim().length > 0
+      ? snap.updateSkipped.trim()
+      : null;
   const summaryLine = [
     `PoB2 update: state=${String(snap.state)}`,
+    ...(updatePending ? ["update=available"] : []),
     ...(downgradeBlocked ? ["engine=downgrade-blocked"] : []),
     `local=${String(snap.localPobVersion ?? "none")} remote=${String(snap.remotePobVersion ?? "unknown")}`,
     `engineDir=${String(snap.engineDir)}`,
@@ -273,8 +282,15 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
       ? snap.userHint.trim()
       : snap.state === STATE_BOOTSTRAP_MISSING
         ? "No runnable PoB2 slim engine found. Run `pob2 bootstrap` (add `--source gitcode` in China/domestic networks)."
-        : null;
+        : updateSkipped !== null
+          ? "The update was not installed. Clear the cause above, then run `pob2 update` again."
+          : updatePending
+            ? "An update is available. Run `pob2 update` to install it."
+            : null;
   const mdLines = [summaryLine];
+  if (updateSkipped !== null) {
+    mdLines.push(`Note: Update skipped: ${updateSkipped}`);
+  }
   if (downgradeBlocked && skipReason !== null) {
     mdLines.push(`Note: ${skipReason}`);
   }

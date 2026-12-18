@@ -749,6 +749,42 @@ describe("pob2 update --check --cli", () => {
       const legacyRt = path.join(tmp, "legacy-rt");
       writeLegacy0250Engine(path.join(legacyRt, "engine"));
       const updFixture = createSignedGithubReleaseFixture("poe2-v0.2.0");
+
+      // --check keeps the cached engine state, so the plain-text line has to say an update is pending.
+      const pendingCheck = await capture(["update", "--check"], {
+        fetcher: updFixture.fetcher,
+        publicKeys: [updFixture.publicKeyB64],
+        env: { POB2_RUNTIME_DIR: legacyRt, POB2_NO_CHANGELOG_NOTICE: "1" },
+        platform: "win32",
+      });
+      assert.equal(pendingCheck.code, 0, pendingCheck.stdout + pendingCheck.stderr);
+      assert.match(pendingCheck.stdout, /state=up_to_date \| update=available \|/);
+      assert.match(pendingCheck.stdout, /Hint: An update is available\. Run `pob2 update`/);
+
+      // An update that finds the engine lock held installs nothing. Saying "run `pob2 update`"
+      // to someone who just did would send them in a circle, so the reason is printed instead.
+      // It runs in its own runtime dir: a skipped update still writes update_state.json.
+      const lockedRt = path.join(tmp, "locked-rt");
+      writeLegacy0250Engine(path.join(lockedRt, "engine"));
+      const heldLock = path.join(lockedRt, "engine", ".update_poe2.lock");
+      fs.writeFileSync(
+        heldLock,
+        JSON.stringify({ pid: process.pid, ts: Date.now() / 1000, token: "held-by-test" }),
+        "utf8",
+      );
+      const skippedUpdate = await capture(["update"], {
+        fetcher: updFixture.fetcher,
+        publicKeys: [updFixture.publicKeyB64],
+        env: { POB2_RUNTIME_DIR: lockedRt, POB2_NO_CHANGELOG_NOTICE: "1" },
+        platform: "win32",
+      });
+      fs.rmSync(heldLock, { force: true });
+      assert.equal(skippedUpdate.code, 0, skippedUpdate.stdout + skippedUpdate.stderr);
+      assert.match(skippedUpdate.stdout, /state=up_to_date \| update=available \|/);
+      assert.match(skippedUpdate.stdout, /\nNote: Update skipped: Another pob2 process is/);
+      assert.match(skippedUpdate.stdout, /\nHint: The update was not installed\./);
+      assert.doesNotMatch(skippedUpdate.stdout, /Run `pob2 update` to install it/);
+
       const updRes = await capture(["update", "--json"], {
         fetcher: updFixture.fetcher,
         publicKeys: [updFixture.publicKeyB64],
@@ -786,6 +822,16 @@ describe("pob2 update --check --cli", () => {
         false,
         `expected zero bundle downloads on matching tag+SHA-256, saw: ${updFixture.seenUrls.join(", ")}`,
       );
+
+      const steadyCheck = await capture(["update", "--check"], {
+        fetcher: updFixture.fetcher,
+        publicKeys: [updFixture.publicKeyB64],
+        env: { POB2_RUNTIME_DIR: legacyRt, POB2_NO_CHANGELOG_NOTICE: "1" },
+        platform: "win32",
+      });
+      assert.equal(steadyCheck.code, 0, steadyCheck.stdout + steadyCheck.stderr);
+      assert.match(steadyCheck.stdout, /state=up_to_date \| local=/);
+      assert.doesNotMatch(steadyCheck.stdout, /update=available|An update is available/);
 
       // (c) Daemon `update` RPC defaults to signed GitHub dual bundles and switches to raw manifest on engine_ref.
       const daemonRt = path.join(tmp, "daemon-rt");
