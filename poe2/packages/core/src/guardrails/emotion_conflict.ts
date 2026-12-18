@@ -1,178 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { DarknessSignal, EmotionSupportConflictKind } from "@pob4agents/schema";
 import { foldHan } from "../i18n/han_fold.js";
+import {
+  type ActiveRageSkillInfo,
+  DARKNESS_FALSE_POSITIVE_NAMES_LOW,
+  DARKNESS_FALSE_POSITIVE_NODE_IDS,
+  DARKNESS_PASSIVE_NODE_IDS,
+  DARKNESS_PASSIVE_NODE_LABELS,
+  DARKNESS_SKILL_IDS_LOW,
+  DARKNESS_SKILL_NAMES_LOW,
+  DARKNESS_SUPPORT_IDS_LOW,
+  DARKNESS_SUPPORT_NAMES_LOW,
+  INNER_RAGE_BRIDGE_IDS_LOW,
+  INNER_RAGE_BRIDGE_NAMES_LOW,
+  KNOWN_RAGE_UNIQUES,
+  type KnownRageUniqueInfo,
+  RAGE_GAIN_ACTIVE_SKILL_IDS,
+  RAGE_GAIN_ACTIVE_SKILL_NAMES,
+  RAGE_GAIN_SUPPORT_IDS_LOW,
+  RAGE_GAIN_SUPPORT_NAMES_LOW,
+  RAGE_GAIN_TRADE_STAT_SUFFIXES,
+} from "./emotion_conflict_catalog.js";
 
-/**
- * PoE2 1.0 Darkness passive node IDs verified in PoB2 v0.26.0 `TreeData/1_0/tree.lua`.
- * Excludes legacy Nightguard (`14793` Embrace the Night) and unrelated chaos/minion/Demonflame
- * notables whose names contain "Darkness".
- */
-export const DARKNESS_PASSIVE_NODE_IDS: ReadonlySet<number> = new Set([
-  63282, // Dark Fortune (Assassin)
-  10414, // Darkness Effect (Assassin)
-  162, // Ambush Damage and Maximum Darkness
-  20445, // Maximum Darkness
-  50587, // Maximum Darkness
-  47569, // A Debt to Darkness
-  49819, // Commandments of Silence
-  8478, // Weapon Mastery: Malice (Master at Arms)
-]);
-
-const DARKNESS_PASSIVE_NODE_LABELS = new Map<number, string>([
-  [63282, "Dark Fortune"],
-  [10414, "Darkness Effect"],
-  [162, "Ambush Damage and Maximum Darkness"],
-  [20445, "Maximum Darkness"],
-  [50587, "Maximum Darkness"],
-  [47569, "A Debt to Darkness"],
-  [49819, "Commandments of Silence"],
-  [8478, "Weapon Mastery: Malice"],
-]);
-
-/** False-positive node IDs that must NEVER trigger 1.0 Darkness emotion-resource detection. */
-export const DARKNESS_FALSE_POSITIVE_NODE_IDS: ReadonlySet<number> = new Set([
-  14793, // Embrace the Night (Nightguard, replaced old Chayula Darkness)
-  8957, // Right Hand of Darkness (chaos/minion)
-  19644, // Left Hand of Darkness (chaos/minion)
-  61267, // Mastered Darkness (Infernalist Demonflame)
-]);
-
-const DARKNESS_FALSE_POSITIVE_NAMES_LOW: ReadonlySet<string> = new Set([
-  "embrace the night",
-  "embrace the darkness",
-  "right hand of darkness",
-  "left hand of darkness",
-  "mastered darkness",
-  "against the darkness",
-  "darkness enthroned",
-  "vestige of darkness",
-  "拥抱黑夜",
-  "拥抱黑暗",
-  "抗衡黑暗",
-  "黑暗王座",
-]);
-
-const DARKNESS_SKILL_IDS_LOW: ReadonlySet<string> = new Set([
-  "eclipseplayer",
-  "grimbargainplayer",
-  "cloakofdarknessplayer",
-  "engulfedindarknessplayer",
-  "engulfedindarknessfromhitwithchaosskillsplayer",
-  "bladeofnightplayer",
-  "duplicityplayer",
-  "nightmareplayer",
-  "nulltrapthrowplayer",
-  "shadowextractionplayer",
-  "supportconcealplayer",
-  "supportdarktortureplayer",
-]);
-
-const DARKNESS_SUPPORT_IDS_LOW: ReadonlySet<string> = new Set([
-  "supportconcealplayer",
-  "supportdarktortureplayer",
-]);
-
-const DARKNESS_SKILL_NAMES_LOW: ReadonlySet<string> = new Set([
-  "eclipse",
-  "grim bargain",
-  "cloak of darkness",
-  "grasp of darkness",
-  "blade of night",
-  "duplicity",
-  "nightmare",
-  "null trap",
-  "shadow extraction",
-  "月蚀",
-  "月蚀（辅）",
-  "月蚀(辅)",
-  "黑暗斗篷",
-  "暗影斗篷",
-  "黑暗之握",
-  "暗夜之刃",
-  "阴森交易",
-]);
-
-const DARKNESS_SUPPORT_NAMES_LOW: ReadonlySet<string> = new Set([
-  "conceal",
-  "dark torture",
-  "隐匿",
-  "暗黑折磨",
-]);
-
-const RAGE_GAIN_SUPPORT_IDS_LOW: ReadonlySet<string> = new Set([
-  "supportrageplayer",
-  "supportrageplayertwo",
-  "supportrageplayerthree",
-  "supportbloodrageplayer",
-  "supportragingcryplayer",
-  "supportrelentlessrageplayer",
-  "supporthelbrymshideplayer",
-  "metadata/items/gems/skillgemragesupport",
-  "metadata/items/gems/skillgembloodragesupport",
-  "metadata/items/gems/skillgemragingcrysupport",
-  "metadata/items/gems/skillgemrelentlessragesupport",
-  "metadata/items/gems/skillgemhelbrymshidesupport",
-]);
-
-const RAGE_GAIN_SUPPORT_NAMES_LOW: ReadonlySet<string> = new Set([
-  "rage",
-  "rage i",
-  "rage ii",
-  "rage iii",
-  "bloodthirst",
-  "raging cry",
-  "relentless rage",
-  "helbrym's hide",
-  "fount of rage",
-  "怒火",
-  "怒火 i",
-  "怒火 ii",
-  "怒火 iii",
-  "盛怒",
-  "盛怒 i",
-  "盛怒 ii",
-  "盛怒 iii",
-  "嗜血",
-  "狂怒战吼",
-  "无情怒火",
-  "怒火之泉",
-]);
-
-const INNER_RAGE_BRIDGE_IDS_LOW: ReadonlySet<string> = new Set([
-  "supportdeathsfuryplayer",
-  "metadata/items/gems/skillgemdeathsfurysupport",
-  "metadata/items/gems/supportgeminnerrage",
-  "deathsfurysupport",
-]);
-
-const INNER_RAGE_BRIDGE_NAMES_LOW: ReadonlySet<string> = new Set([
-  "inner rage",
-  "内在怒火",
-  "内蕴怒火",
-]);
-
-export interface KnownRageUniqueInfo {
-  readonly name: string;
-  readonly defaultRequiredStr?: number | undefined;
-}
-
-const KNOWN_RAGE_UNIQUES = new Map<string, KnownRageUniqueInfo>([
-  ["meginord's girdle", { name: "Meginord's Girdle", defaultRequiredStr: 200 }],
-  ["梅吉诺德的力量泉源", { name: "Meginord's Girdle", defaultRequiredStr: 200 }],
-  ["bristleboar", { name: "Bristleboar" }],
-  ["棘体猪肤", { name: "Bristleboar" }],
-  ["blood of the warrior", { name: "Blood of the Warrior" }],
-  ["hateforge", { name: "Hateforge" }],
-  ["怨恨锻炉", { name: "Hateforge" }],
-  ["horns of bynden", { name: "Horns of Bynden" }],
-  ["wings of caelyn", { name: "Wings of Caelyn" }],
-]);
-
-/** Official Trade2 stat ID suffixes known to grant Rage (explicit/desecrated/fractured/rune/crafted). */
-export const RAGE_GAIN_TRADE_STAT_SUFFIXES: ReadonlySet<string> = new Set([
-  "stat_2709367754", // Gain # Rage on Melee Hit
-  "stat_3292710273", // Gain # Rage when Hit by an Enemy
-]);
+export {
+  type ActiveRageSkillInfo,
+  DARKNESS_FALSE_POSITIVE_NODE_IDS,
+  DARKNESS_PASSIVE_NODE_IDS,
+  type KnownRageUniqueInfo,
+  RAGE_GAIN_TRADE_STAT_SUFFIXES,
+};
 
 const MAX_MOD_LINE_SCAN_CHARS = 512;
 
@@ -181,21 +37,21 @@ const EN_DARKNESS_NODE_STAT_RE =
   /(?:\+\d{1,3}\s+to\s+maximum\s+darkness|\bregenerate\s+\d{1,3}\s+darkness\s+per\s+second\b|\bdarkness\s+remnants?\b|\bconsume\s+darkness\b|\bper\s+darkness\s+spent\b)/i;
 const ZH_DARKNESS_NODE_STAT_RE = /(?:黑暗上限|每秒回复\s*\d{1,3}\s*点?黑暗|消耗黑暗|黑暗残片)/;
 const EN_DARKNESS_ITEM_STAT_RE =
-  /(?:\+\(?\d{1,3}(?:-\d{1,3})?\)?\s+to\s+maximum\s+darkness|\bgain\s+(?:\(\d{1,3}-\d{1,3}\)|\d{1,3}|#)\s+darkness\s+on\s+hit\b|\btrigger\s+engulf\s+in\s+darkness\b)/i;
+  /(?:\+\(?\d{1,3}(?:-\d{1,3})?\)?\s+to\s+maximum\s+darkness|\bgain\s+(?:\(\d{1,3}-\d{1,3}\)|\d{1,3}|#)\s+darkness\s+(?:on|when)\b|\btrigger\s+engulf\s+in\s+darkness\b)/i;
 const ZH_DARKNESS_ITEM_STAT_RE =
-  /(?:黑暗上限|击中时获得\s*(?:\(\d{1,3}-\d{1,3}\)|\d{1,3}|#)\s*点?黑暗|触发黑暗环绕)/;
+  /(?:黑暗上限|获得\s*(?:\(\d{1,3}-\d{1,3}\)|\d{1,3}|#)\s*点?黑暗|触发黑暗环绕)/;
 
 const EN_RAGE_GAIN_NUM_RE =
   /\b(?:gain|gains|grant|grants)\s+(?:\(\d{1,3}-\d{1,3}\)|\d{1,3}(?:-\d{1,3})?|#)\s+rage\b/i;
 const EN_RAGE_REGEN_RE =
-  /\bregenerate\s+(?:\(\d{1,3}(?:\.\d{1,2})?-\d{1,3}(?:\.\d{1,2})?\)|\d{1,3}(?:\.\d{1,2})?|#)\s+rage\s+per\s+second\b/i;
+  /\bregenerate\s+(?:\(\d{1,3}(?:\.\d{1,2})?-\d{1,3}(?:\.\d{1,2})?\)|\d{1,3}(?:\.\d{1,2})?|#)(?:%\s+of\s+(?:your\s+)?maximum)?\s+rage\s+per\s+second\b/i;
 const EN_RAGE_MAX_GAIN_RE =
   /\b(?:gain|gains|grant|grants)\s+(?:up\s+to\s+your\s+)?maximum\s+rage\b/i;
 const EN_RAGE_ON_HIT_TEXT_RE = /\b(?:grant|grants|gain|gains)\s+rage\s+(?:on|when)\b/i;
 const ZH_RAGE_GAIN_RE =
   /(?:获得|产生|回复)\s*(?:\(\d{1,3}-\d{1,3}\)|\d{1,3}(?:-\d{1,3})?|#)\s*点?(?:怒火|盛怒)/;
 const ZH_RAGE_REGEN_RE =
-  /每秒回复\s*(?:\(\d{1,3}(?:\.\d{1,2})?-\d{1,3}(?:\.\d{1,2})?\)|\d{1,3}(?:\.\d{1,2})?|#)\s*点?(?:怒火|盛怒)/;
+  /每秒回复\s*(?:\(\d{1,3}(?:\.\d{1,2})?-\d{1,3}(?:\.\d{1,2})?\)|\d{1,3}(?:\.\d{1,2})?|#)(?:%\s*(?:你的)?最大|点)?(?:怒火|盛怒)/;
 
 const EN_STR_GATE_RE = /\bif\s+you\s+have\s+at\s+least\s+(\d{1,4})\s+strength\b/i;
 const ZH_STR_GATE_RE = /(?:至少拥有|拥有至少|力量不低于|力量至少|力量达到)\s*(\d{1,4})\s*点?力量?/;
@@ -527,6 +383,39 @@ export function classifySupportEmotionConflict(
   }
 
   return null;
+}
+
+export interface ActiveSkillEmotionCandidate {
+  readonly name?: string | undefined;
+  readonly skillId?: string | undefined;
+  readonly gemId?: string | undefined;
+  readonly isSupport?: boolean | undefined;
+}
+
+/**
+ * Classify an active/persistent skill that directly generates player Rage
+ * (e.g. `Eternal Rage`, `Ferocious Roar`, `Maul`, `Fury of the Mountain`,
+ * `Walking Calamity`, `Sanguine Revelry`). Excludes Rage-spenders (`Berserk`,
+ * `Blood Rage`, `Furious Slam`, `Molten Crash`, `Rampage`, `Flame Breath`).
+ */
+export function classifyActiveSkillEmotionConflict(
+  candidate: ActiveSkillEmotionCandidate,
+): ActiveRageSkillInfo | null {
+  if (candidate.isSupport === true) {
+    return null;
+  }
+  const skillIdLow = (candidate.skillId ?? "").trim().toLowerCase();
+  const bySkillId = RAGE_GAIN_ACTIVE_SKILL_IDS.get(skillIdLow);
+  if (bySkillId !== undefined) {
+    return bySkillId;
+  }
+  const gemIdLow = (candidate.gemId ?? "").trim().toLowerCase();
+  const byGemId = RAGE_GAIN_ACTIVE_SKILL_IDS.get(gemIdLow);
+  if (byGemId !== undefined) {
+    return byGemId;
+  }
+  const nameLow = normalizeNameKey(candidate.name ?? "");
+  return RAGE_GAIN_ACTIVE_SKILL_NAMES.get(nameLow) ?? null;
 }
 
 export interface RageGainModMatch {

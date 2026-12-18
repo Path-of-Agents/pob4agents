@@ -156,6 +156,13 @@ export function parseGeneratedUniquesLuaText(
     if (name.toLowerCase() === "heart of the well" && modVeiledSource !== undefined) {
       mods.push(...extractModVeiledHeartMods(modVeiledSource));
     }
+    // Skip dynamic generated templates whose mods are populated only at runtime in PoB2 Lua
+    // (e.g. Against the Darkness, From Nothing, Prism of Belief, Megalomaniac) so they never
+    // shadow richer `poe2db_reference.json.gz` entries with empty `mods: []`.
+    if (mods.length === 0) {
+      match = headerRe.exec(generatedSource);
+      continue;
+    }
     const baseLow = baseType.toLowerCase();
     const itemClass =
       baseLow.includes("diamond") || baseLow.includes("jewel") ? "jewel" : "generated";

@@ -70,6 +70,11 @@ function writeTradeMetaFixture(metaDir: string): void {
           label: "Explicit",
           entries: [
             { id: "explicit.stat_2709367754", text: "Gain # Rage on Melee Hit", type: "explicit" },
+            {
+              id: "explicit.stat_8888888888",
+              text: "Gain # Rage when Hit by a Boss",
+              type: "explicit",
+            },
             { id: "explicit.stat_3299347043", text: "+# to maximum Life", type: "explicit" },
           ],
         },
@@ -85,7 +90,10 @@ interface MockDarknessCounters {
   summaryCalls: number;
 }
 
-function createDarknessDaemonSpawner(counters: MockDarknessCounters): BridgeChildSpawner {
+function createDarknessDaemonSpawner(
+  counters: MockDarknessCounters,
+  mode: "skill" | "item_only" = "skill",
+): BridgeChildSpawner {
   return () => {
     const emitter = new EventEmitter();
     const stdin = new PassThrough();
@@ -128,20 +136,32 @@ function createDarknessDaemonSpawner(counters: MockDarknessCounters): BridgeChil
           return {
             mainSocketGroup: 1,
             groups: [
-              {
-                enabled: true,
-                label: "Eclipse",
-                gems: [{ name: "Eclipse", skillId: "EclipsePlayer", enabled: true }],
-              },
+              mode === "skill"
+                ? {
+                    enabled: true,
+                    label: "Eclipse",
+                    gems: [{ name: "Eclipse", skillId: "EclipsePlayer", enabled: true }],
+                  }
+                : {
+                    enabled: true,
+                    label: "Ice Strike",
+                    gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
+                  },
             ],
           };
         case "get_tree_state":
           counters.treeCalls += 1;
-          return { allocatedNodes: [63282], nodes: [] };
+          return { allocatedNodes: mode === "skill" ? [63282] : [], nodes: [] };
         case "list_items":
           return {
             activeItemSetId: "1",
-            slots: [{ name: "Ring 1", selItemId: 1 }],
+            slots:
+              mode === "item_only"
+                ? [
+                    { name: "Ring 1", selItemId: 1 },
+                    { name: "Body Armour", selItemId: 2 },
+                  ]
+                : [{ name: "Ring 1", selItemId: 1 }],
             items: [
               {
                 id: 1,
@@ -149,6 +169,17 @@ function createDarknessDaemonSpawner(counters: MockDarknessCounters): BridgeChil
                 baseName: "Ruby Ring",
                 rarity: "RARE",
               },
+              ...(mode === "item_only"
+                ? [
+                    {
+                      id: 2,
+                      name: "Shroud Coat",
+                      baseName: "Sleek Jacket",
+                      rarity: "RARE",
+                      raw: "Rarity: RARE\nShroud Coat\nSleek Jacket\nGain (10-15) Darkness when you enter Stealth",
+                    },
+                  ]
+                : []),
             ],
           };
         case "trade_generate_query":
@@ -234,6 +265,41 @@ function createDarknessDaemonSpawner(counters: MockDarknessCounters): BridgeChil
   };
 }
 
+async function startMockDarknessDaemon(
+  tmp: string,
+  runtimeDir: string,
+  counters: MockDarknessCounters,
+  mode: "skill" | "item_only" = "skill",
+) {
+  const spawner = createDarknessDaemonSpawner(counters, mode);
+  const factory: BridgeClientFactory = (slotName) =>
+    new BridgeClient({
+      slotName,
+      engineDir: tmp,
+      runtimeDir: tmp,
+      spawnChild: spawner,
+      launchSpecOverride: {
+        exe: "mock",
+        args: [],
+        cwd: tmp,
+        env: {},
+        gameDir: tmp,
+        dataRoot: tmp,
+        bridgeLua: path.join(tmp, "bridge.lua"),
+        runnerLua: path.join(tmp, "runner.lua"),
+        backend: "custom-cmd",
+      },
+      skipVersionProbe: true,
+    });
+  return startDaemonServer({
+    runtimeDir,
+    engineDir: tmp,
+    bridgeClientFactory: factory,
+    disableGlobalIdle: true,
+    offline: true,
+  });
+}
+
 describe("@pob4agents/pob2-cli Darkness vs Rage Markdown escaping & live Trade2 guardrails", () => {
   it("escapes backslash, pipe, and newlines in skills supports & deep audit Markdown output", () => {
     const supMd = formatSkillsSupportsMarkdown({
@@ -289,39 +355,13 @@ describe("@pob4agents/pob2-cli Darkness vs Rage Markdown escaping & live Trade2 
     assert.ok(auditMd.includes("- [ADVISORY] Belt\\\\\\|Meginord Str=92"));
   });
 
-  it("strips label-matched Rage stats, enforces securable, guards --stat-filter, and skips extra RPCs on --include-rage", async () => {
+  it("strips label-matched Rage stats, enforces securable, guards --stat-filter & --query, and skips extra RPCs on --include-rage", async () => {
     const tmp = makeTempDir("pob2-cli-darkness-trade-");
     const runtimeDir = path.join(tmp, "runtime");
     const metaDir = path.join(tmp, "meta");
     writeTradeMetaFixture(metaDir);
     const counters: MockDarknessCounters = { skillsCalls: 0, treeCalls: 0, summaryCalls: 0 };
-    const spawner = createDarknessDaemonSpawner(counters);
-    const factory: BridgeClientFactory = (slotName) =>
-      new BridgeClient({
-        slotName,
-        engineDir: tmp,
-        runtimeDir: tmp,
-        spawnChild: spawner,
-        launchSpecOverride: {
-          exe: "mock",
-          args: [],
-          cwd: tmp,
-          env: {},
-          gameDir: tmp,
-          dataRoot: tmp,
-          bridgeLua: path.join(tmp, "bridge.lua"),
-          runnerLua: path.join(tmp, "runner.lua"),
-          backend: "custom-cmd",
-        },
-        skipVersionProbe: true,
-      });
-    const daemon = await startDaemonServer({
-      runtimeDir,
-      engineDir: tmp,
-      bridgeClientFactory: factory,
-      disableGlobalIdle: true,
-      offline: true,
-    });
+    const daemon = await startMockDarknessDaemon(tmp, runtimeDir, counters, "skill");
     try {
       const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" };
       const loadRes = await captureCli(["load", DARKNESS_SHARE_CODE, "--json"], { env });
@@ -394,7 +434,7 @@ describe("@pob4agents/pob2-cli Darkness vs Rage Markdown escaping & live Trade2 
         false,
       );
 
-      // 3. Explicit --stat-filter Rage stat is stripped without --include-rage and preserved with --include-rage
+      // 3. Explicit --stat-filter & --query unknown Rage stat IDs are stripped via catalog label lookup
       const linkStatStripped = await captureCli(
         [
           "trade",
@@ -403,6 +443,8 @@ describe("@pob4agents/pob2-cli Darkness vs Rage Markdown escaping & live Trade2 
           "Diamond",
           "--stat-filter",
           "explicit.stat_2709367754>=1",
+          "--stat-filter",
+          "explicit.stat_8888888888>=1",
           "--stat-filter",
           "explicit.stat_3299347043>=10",
           "--realm",
@@ -422,7 +464,43 @@ describe("@pob4agents/pob2-cli Darkness vs Rage Markdown escaping & live Trade2 
         g.filters.map((f) => f.id),
       );
       assert.equal(remainingIds.includes("explicit.stat_2709367754"), false);
+      assert.equal(remainingIds.includes("explicit.stat_8888888888"), false);
       assert.equal(remainingIds.includes("explicit.stat_3299347043"), true);
+
+      // --query with unknown Rage stat ID is stripped via catalog label lookup & cleans empty weight group
+      const rawQueryJson = JSON.stringify({
+        query: {
+          status: { option: "online" },
+          stats: [
+            {
+              type: "weight",
+              filters: [{ id: "explicit.stat_8888888888", value: { weight: 5 } }],
+            },
+          ],
+        },
+        sort: { "statgroup.0": "desc" },
+      });
+      const linkRawQuery = await captureCli(
+        [
+          "trade",
+          "link",
+          "--query",
+          rawQueryJson,
+          "--realm",
+          "intl",
+          "--meta-dir",
+          metaDir,
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(linkRawQuery.code, 0, linkRawQuery.stderr);
+      const rawQueryDecoded = decodeTrade2Shortlink(
+        String(parseJsonObj(linkRawQuery.stdout).tradeUrl ?? ""),
+      );
+      assert.equal(rawQueryDecoded.query.status.option, "securable");
+      assert.deepEqual(rawQueryDecoded.query.stats, []);
+      assert.equal("statgroup.0" in (rawQueryDecoded.sort ?? {}), false);
 
       const linkStatOptIn = await captureCli(
         [
@@ -469,6 +547,44 @@ describe("@pob4agents/pob2-cli Darkness vs Rage Markdown escaping & live Trade2 
       assert.equal(recDecoded.query.status.option, "securable");
       const recIds = (recDecoded.query.stats ?? []).flatMap((g) => g.filters.map((f) => f.id));
       assert.deepEqual(recIds, ["explicit.stat_3299347043"]);
+    } finally {
+      await daemon.stop();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("detects item-only Darkness builds via live items probe in trade link while honoring --include-rage", async () => {
+    const tmp = makeTempDir("pob2-cli-darkness-item-only-");
+    const runtimeDir = path.join(tmp, "runtime");
+    const metaDir = path.join(tmp, "meta");
+    writeTradeMetaFixture(metaDir);
+    const counters: MockDarknessCounters = { skillsCalls: 0, treeCalls: 0, summaryCalls: 0 };
+    const daemon = await startMockDarknessDaemon(tmp, runtimeDir, counters, "item_only");
+    try {
+      const env = { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" };
+      const loadRes = await captureCli(["load", DARKNESS_SHARE_CODE, "--json"], { env });
+      assert.equal(loadRes.code, 0, loadRes.stderr);
+
+      const linkMeg = await captureCli(
+        [
+          "trade",
+          "link",
+          "--name",
+          "Meginord's Girdle",
+          "--realm",
+          "intl",
+          "--meta-dir",
+          metaDir,
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(linkMeg.code, 0, linkMeg.stderr);
+      const megPayload = parseJsonObj(linkMeg.stdout);
+      assert.ok(
+        Array.isArray(megPayload.warnings) &&
+          megPayload.warnings.some((w) => String(w).includes("currently dormant")),
+      );
     } finally {
       await daemon.stop();
       fs.rmSync(tmp, { recursive: true, force: true });

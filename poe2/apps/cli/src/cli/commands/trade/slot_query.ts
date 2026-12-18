@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
+  type DarknessItemInput,
   detectDarknessBuildState,
   EXIT_CODES,
   extractAllocatedNodeIdsFromTree,
@@ -17,9 +18,11 @@ import {
   extractExactOptionStatFiltersFromItemRaw,
   extractWeightedBodyFromPobQuery,
   filterDarknessConflictingTradeQuery,
+  getGameDataStore,
   lockSecurableQuery,
   mergeStatFiltersIntoQuery,
   parseItemTextToSecurableQuery,
+  resolvePassiveNodesByIds,
   type Trade2StatCatalog,
 } from "@pob4agents/importers";
 import type { Trade2QueryBody } from "@pob4agents/schema";
@@ -39,8 +42,53 @@ export interface LiveDarknessTradeContext {
   readonly currentStr: number | null;
 }
 
+function extractActiveItemInputsFromDaemon(
+  itemsRes: Readonly<Record<string, unknown>>,
+): DarknessItemInput[] {
+  const slots = isUnknownArray(itemsRes.slots)
+    ? itemsRes.slots.filter((s): s is Record<string, unknown> => isRecord(s))
+    : [];
+  const items = isUnknownArray(itemsRes.items)
+    ? itemsRes.items.filter((i): i is Record<string, unknown> => isRecord(i))
+    : [];
+  const byId = new Map<number, Record<string, unknown>>();
+  for (const it of items) {
+    const id = typeof it.id === "number" && Number.isFinite(it.id) ? Math.trunc(it.id) : 0;
+    if (id > 0) {
+      byId.set(id, it);
+    }
+  }
+  const out: DarknessItemInput[] = [];
+  for (const sl of slots) {
+    if (sl.inactive === true || sl.shown === false || sl.active === false) {
+      continue;
+    }
+    const slotName = readStringOr(sl, "name").trim();
+    const rawSel = sl.selItemId ?? sl.selectedId ?? sl.itemId;
+    const selId = typeof rawSel === "number" && Number.isFinite(rawSel) ? Math.trunc(rawSel) : 0;
+    const meta = selId > 0 ? byId.get(selId) : undefined;
+    if (slotName.length === 0 || meta === undefined) {
+      continue;
+    }
+    const rawText = readStringOr(meta, "raw");
+    if (rawText.length === 0) {
+      continue;
+    }
+    const itemName = readStringOr(meta, "name") || readStringOr(meta, "title") || slotName;
+    const nameZh = readStringOr(meta, "nameZh").trim() || undefined;
+    out.push({
+      slotName,
+      itemName,
+      ...(nameZh !== undefined ? { nameZh } : {}),
+      rawText,
+    });
+  }
+  return out;
+}
+
 /**
  * Lightweight read-only probe of whether the loaded daemon build actively uses 1.0 Darkness.
+ * Checks skills -> tree (IDs + cached tree stats) -> active equipped items.
  * Returns `{ active: false, currentStr: null }` silently when offline or no build is loaded.
  */
 export async function detectLiveDarknessTradeContext(
@@ -72,10 +120,33 @@ export async function detectLiveDarknessTradeContext(
   if (!active) {
     try {
       const treeRes = await callDaemon("tree", { target }, daemonOpts);
-      active = detectDarknessBuildState({
-        allocatedNodeIds: extractAllocatedNodeIdsFromTree(treeRes),
-        allocatedNodeTexts: extractAllocatedPassiveTextsFromTree(treeRes),
-      }).active;
+      const allocatedNodeIds = extractAllocatedNodeIdsFromTree(treeRes);
+      const inlineTexts = extractAllocatedPassiveTextsFromTree(treeRes);
+      let allocatedNodeTexts = inlineTexts;
+      if (allocatedNodeIds.length > 0 && inlineTexts.length === 0) {
+        try {
+          const store = getGameDataStore({
+            engineDir: ctx.env.POB2_ENGINE_DIR,
+            assetsDir: ctx.env.POB2_ASSETS_DIR,
+          });
+          allocatedNodeTexts = [...resolvePassiveNodesByIds(store, allocatedNodeIds)];
+        } catch {
+          allocatedNodeTexts = inlineTexts;
+        }
+      }
+      active = detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active;
+    } catch {
+      active = false;
+    }
+  }
+
+  if (!active) {
+    try {
+      const itemsRes = await callDaemon("items", { target, include_raw: true }, daemonOpts);
+      const equippedItems = extractActiveItemInputsFromDaemon(itemsRes);
+      if (equippedItems.length > 0) {
+        active = detectDarknessBuildState({ equippedItems }).active;
+      }
     } catch {
       active = false;
     }
@@ -340,6 +411,38 @@ export interface ResolvedTradeBaseWithDarkness {
   readonly warnings: readonly string[];
 }
 
+function resolveQueryStatLabelFilters(
+  queryBody: Trade2QueryBody,
+  catalog: Trade2StatCatalog | null,
+): readonly { readonly id: string; readonly label: string }[] {
+  if (catalog === null || !Array.isArray(queryBody.query.stats)) {
+    return [];
+  }
+  const out: Array<{ readonly id: string; readonly label: string }> = [];
+  const seen = new Set<string>();
+  for (const grp of queryBody.query.stats) {
+    if (!isRecord(grp) || !Array.isArray(grp.filters)) {
+      continue;
+    }
+    for (const f of grp.filters) {
+      if (!isRecord(f)) {
+        continue;
+      }
+      const id = readStringOr(f, "id").trim();
+      if (id.length === 0 || seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      const entry = catalog.byId.get(id);
+      const label = (entry?.intlText || entry?.text || "").trim();
+      if (label.length > 0) {
+        out.push({ id, label });
+      }
+    }
+  }
+  return out;
+}
+
 export async function resolveTradeQueryWithDarknessGuard(
   ctx: CliCommandContext,
   session: ReturnType<typeof createCliTrade2Session>,
@@ -371,11 +474,26 @@ export async function resolveTradeQueryWithDarknessGuard(
     ? { active: false, currentStr: null }
     : await detectLiveDarknessTradeContext(ctx, options.target);
 
+  let cachedCatalog: Trade2StatCatalog | null | undefined;
+  const loadCatalogSafe = async (): Promise<Trade2StatCatalog | null> => {
+    if (cachedCatalog !== undefined) {
+      return cachedCatalog;
+    }
+    try {
+      cachedCatalog = (await loadCliTrade2MetaBundle(ctx, session, options.realm, options.metaDir))
+        .statCatalog;
+    } catch {
+      cachedCatalog = null;
+    }
+    return cachedCatalog;
+  };
+
   let baseQuery: Trade2QueryBody;
   if (options.queryRaw !== undefined) {
     const rawLocked = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
     if (darknessCtx.active) {
-      const guarded = filterDarknessConflictingTradeQuery(rawLocked, [], {
+      const labelFilters = resolveQueryStatLabelFilters(rawLocked, await loadCatalogSafe());
+      const guarded = filterDarknessConflictingTradeQuery(rawLocked, labelFilters, {
         includeRage: options.includeRage,
       });
       baseQuery = guarded.query;
@@ -429,7 +547,8 @@ export async function resolveTradeQueryWithDarknessGuard(
     explicitMetaDir: options.metaDir,
   });
   if (options.rawStatFilters.length > 0 && darknessCtx.active) {
-    const guardedStats = filterDarknessConflictingTradeQuery(withStats, [], {
+    const labelFilters = resolveQueryStatLabelFilters(withStats, await loadCatalogSafe());
+    const guardedStats = filterDarknessConflictingTradeQuery(withStats, labelFilters, {
       includeRage: options.includeRage,
     });
     withStats = guardedStats.query;

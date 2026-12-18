@@ -65,9 +65,11 @@ export function filterDarknessConflictingTradeQuery(
 
   const innerQuery = locked.query;
   const rawStats = Array.isArray(innerQuery.stats) ? innerQuery.stats : [];
-  const nextStats = rawStats.map((group) => {
+  const nextStats: unknown[] = [];
+  for (const group of rawStats) {
     if (!isRecord(group) || !Array.isArray(group.filters)) {
-      return group;
+      nextStats.push(group);
+      continue;
     }
     const kept = group.filters.filter((f) => {
       if (!isRecord(f)) {
@@ -81,8 +83,10 @@ export function filterDarknessConflictingTradeQuery(
       }
       return true;
     });
-    return { ...group, filters: kept };
-  });
+    if (kept.length > 0) {
+      nextStats.push({ ...group, filters: kept });
+    }
+  }
 
   const nextWeightFilters = weightFilters.filter((wf) => {
     if (!isRecord(wf)) {
@@ -97,12 +101,26 @@ export function filterDarknessConflictingTradeQuery(
     return true;
   });
 
+  const firstStat = nextStats[0];
+  const hasLeadingWeightGroup = isRecord(firstStat) && firstStat.type === "weight";
+  let nextSort = locked.sort;
+  if (!hasLeadingWeightGroup && isRecord(locked.sort) && "statgroup.0" in locked.sort) {
+    const cleanedSort: Record<string, "asc" | "desc"> = {};
+    for (const [k, v] of Object.entries(locked.sort)) {
+      if (k !== "statgroup.0" && (v === "asc" || v === "desc")) {
+        cleanedSort[k] = v;
+      }
+    }
+    nextSort = Object.keys(cleanedSort).length > 0 ? cleanedSort : { price: "asc" };
+  }
+
   const nextQuery = lockSecurableQuery({
     ...locked,
     query: {
       ...innerQuery,
-      stats: nextStats,
+      ...(nextStats.length > 0 ? { stats: nextStats } : { stats: [] }),
     },
+    ...(nextSort !== undefined ? { sort: nextSort } : {}),
   });
 
   const warnings =

@@ -8,7 +8,11 @@ import {
   readBooleanOr,
   readStringOr,
 } from "@pob4agents/core";
-import type { SupportMetaLookupEntry } from "@pob4agents/importers";
+import {
+  getGameDataStore,
+  resolvePassiveNodesByIds,
+  type SupportMetaLookupEntry,
+} from "@pob4agents/importers";
 import { KNOWN_LINEAGE_SUPPORTS, stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";
 import type {
@@ -339,8 +343,16 @@ export async function detectDarknessForSupportRanking(
   const treePayload: Record<string, unknown> = await worker
     .call("get_tree_state", {})
     .catch((): Record<string, unknown> => ({}));
-  return detectDarknessBuildState({
-    allocatedNodeIds: extractAllocatedNodeIdsFromTree(treePayload),
-    allocatedNodeTexts: extractAllocatedPassiveTextsFromTree(treePayload),
-  }).active;
+  const allocatedNodeIds = extractAllocatedNodeIdsFromTree(treePayload);
+  const inlineTexts = extractAllocatedPassiveTextsFromTree(treePayload);
+  let allocatedNodeTexts = inlineTexts;
+  if (allocatedNodeIds.length > 0 && inlineTexts.length === 0) {
+    try {
+      const store = getGameDataStore({ engineDir: worker.engineDir });
+      allocatedNodeTexts = [...resolvePassiveNodesByIds(store, allocatedNodeIds)];
+    } catch {
+      allocatedNodeTexts = inlineTexts;
+    }
+  }
+  return detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active;
 }

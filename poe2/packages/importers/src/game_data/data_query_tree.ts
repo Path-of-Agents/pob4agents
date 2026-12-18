@@ -603,3 +603,43 @@ export function queryTreeData(
 
   return { items: out, totalMatched, warnings };
 }
+
+export interface ResolvedPassiveTreeNode {
+  readonly id: number;
+  readonly name: string;
+  readonly stats: readonly string[];
+}
+
+/**
+ * Resolve allocated passive node IDs against the cached PoE2 passive tree catalog
+ * (`engine_tree_lua` or bundled `assets/data/tree_1_0.lua.gz`) with zero engine RPCs.
+ */
+export function resolvePassiveNodesByIds(
+  store: GameDataStore,
+  nodeIds: readonly number[],
+): readonly ResolvedPassiveTreeNode[] {
+  if (nodeIds.length === 0) {
+    return [];
+  }
+  const catalog = getPassiveTreeCatalog(store);
+  if (catalog === null) {
+    return [];
+  }
+  const out: ResolvedPassiveTreeNode[] = [];
+  const seen = new Set<number>();
+  for (const rawId of nodeIds) {
+    if (!Number.isFinite(rawId)) {
+      continue;
+    }
+    const id = Math.trunc(rawId);
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const node = catalog.byId.get(id);
+    if (node !== undefined) {
+      out.push({ id: node.nodeId, name: node.name, stats: node.stats });
+    }
+  }
+  return out;
+}

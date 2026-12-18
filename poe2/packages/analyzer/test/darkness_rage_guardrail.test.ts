@@ -65,6 +65,14 @@ function writeMockSupportsEngine(tmp: string): void {
         Tier = 1,
         tags = { support = true },
       },
+      ["Metadata/Items/Gems/SkillGemMedvedsFellingSupport"] = {
+        name = "Medved's Felling",
+        grantedEffectId = "SupportMedvedsFelling",
+        gemType = "Support",
+        gemFamily = "Rage",
+        Tier = 1,
+        tags = { support = true },
+      },
     }\n`,
     "utf8",
   );
@@ -99,6 +107,12 @@ skills["SupportRageforgedPlayer"] = {
   support = true,
   requireSkillTypes = { SkillType.Attack },
   gemFamily = { "Rageforged" },
+}
+skills["SupportMedvedsFelling"] = {
+  name = "Medved's Felling",
+  support = true,
+  requireSkillTypes = { SkillType.Attack },
+  gemFamily = { "Rage" },
 }\n`,
     "utf8",
   );
@@ -378,6 +392,8 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
           { name: "Jewel 22613", selItemId: 6 },
           { name: "Boots", selItemId: 7, inactive: true },
           { name: "Ring 1", selItemId: 8, shown: false },
+          { name: "Flask 1", selItemId: 9, active: false },
+          { name: "Flask 2", selItemId: 10, active: true },
         ],
         items: [
           {
@@ -444,12 +460,40 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
             type: "Ring",
             raw: "Rarity: RARE\nHidden Rage Ring\nIron Ring\nGain 5 Rage on Melee Hit",
           },
+          {
+            id: 9,
+            name: "Blood of the Warrior",
+            baseName: "Ultimate Life Flask",
+            rarity: "UNIQUE",
+            type: "Flask",
+            raw: "Rarity: UNIQUE\nBlood of the Warrior\nUltimate Life Flask\nGrants up to your maximum Rage on use",
+          },
+          {
+            id: 10,
+            name: "Blood of the Warrior",
+            baseName: "Ultimate Life Flask",
+            rarity: "UNIQUE",
+            type: "Flask",
+            raw: "Rarity: UNIQUE\nBlood of the Warrior\nUltimate Life Flask\nGrants up to your maximum Rage on use",
+          },
         ],
         groups: [
           {
             enabled: true,
             label: "Ice Strike",
             gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
+          },
+          {
+            enabled: true,
+            label: "Eternal Rage",
+            gems: [
+              { name: "Eternal Rage", skillId: "EternalRagePlayer", enabled: true, support: false },
+            ],
+          },
+          {
+            enabled: true,
+            label: "Berserk",
+            gems: [{ name: "Berserk", skillId: "BerserkPlayer", enabled: true, support: false }],
           },
         ],
       });
@@ -472,8 +516,22 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
     assert.equal(slotsHit.has("Helmet"), true);
     assert.equal(slotsHit.has("Belt"), true);
     assert.equal(slotsHit.has("Jewel 22613"), true);
+    assert.equal(slotsHit.has("Flask 2"), true);
+    assert.equal(slotsHit.has("Flask 1"), false);
     assert.equal(slotsHit.has("Boots"), false);
     assert.equal(slotsHit.has("Ring 1"), false);
+    assert.ok(
+      dra.conflicts.some(
+        (c) =>
+          c.kind === "skill" &&
+          c.code === "darkness_rage_skill_conflict" &&
+          c.source.includes("Eternal Rage"),
+      ),
+    );
+    assert.equal(
+      dra.conflicts.some((c) => c.source.includes("Berserk")),
+      false,
+    );
 
     const diagNullStr = await diagnoseBuild(makeDiagWorker(false), { full: true });
     const draNull = diagNullStr.audit.darknessRageAudit;
@@ -483,6 +541,48 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
     assert.equal(beltNull?.code, "darkness_rage_gated_item_dormant");
     assert.equal(beltNull?.severity, "advisory");
     assert.equal(beltNull?.currentStr, undefined);
+  });
+
+  it("resolves real PoE2 1.0 passive tree Rage nodes from allocatedNodes-only get_tree_state without fake nodes array", async () => {
+    // Real 1.0 tree node IDs:
+    // #63282 Dark Fortune (Darkness), #7341 Ignore Pain (Gain 3 Rage when Hit),
+    // #35762 Furious Wellspring (Regenerate 6% of your maximum Rage per second),
+    // #53187 Warlord Berserker (Allies in your Presence - must NOT trigger),
+    // #14793 Embrace the Night (Nightguard - must NOT trigger).
+    const mock = createStatefulMockBridge({
+      treeVersion: "1_0",
+      classId: 4,
+      className: "Shadow",
+      ascendClassName: "Assassin",
+      allocatedNodes: [63282, 7341, 35762, 53187, 14793],
+      slots: [],
+      items: [],
+      groups: [
+        {
+          enabled: true,
+          label: "Ice Strike",
+          gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
+        },
+      ],
+    });
+    const diag = await diagnoseBuild(createTransportWorkerAdapter(mock.transport), { full: true });
+    const parsed = DiagnoseOutputSchema.parse(diag);
+    const dra = parsed.audit.darknessRageAudit;
+    assert.ok(dra !== undefined);
+    assert.equal(dra.active, true);
+    const passiveSources = dra.conflicts
+      .filter((c) => c.kind === "passive" && c.code === "darkness_rage_passive_conflict")
+      .map((c) => c.source);
+    assert.ok(
+      passiveSources.includes("Ignore Pain"),
+      `Expected Ignore Pain in ${passiveSources.join(",")}`,
+    );
+    assert.ok(
+      passiveSources.includes("Furious Wellspring"),
+      `Expected Furious Wellspring in ${passiveSources.join(",")}`,
+    );
+    assert.equal(passiveSources.includes("Warlord Berserker"), false);
+    assert.equal(passiveSources.includes("Embrace the Night"), false);
   });
 
   it("filters Rage-gaining supports in rankBuildSupports, keeps Rageforged & Inner Rage, honors includeRage, and skips redundant tree RPCs", async () => {
@@ -496,7 +596,7 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
       });
       assert.equal(darkCounters.treeStateCalls, 0);
       assert.equal(
-        darkDefault.ranked.some((r) => r.name === "Rage I"),
+        darkDefault.ranked.some((r) => r.name === "Rage I" || r.name === "Medved's Felling"),
         false,
       );
       const rageforgedRow = darkDefault.ranked.find((r) => r.name === "Rageforged I");
@@ -507,15 +607,20 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
       const skippedRage = darkDefault.skippedConflicts.find((s) => s.name === "Rage I");
       assert.equal(skippedRage?.reason, "emotion_resource_conflict");
       assert.equal(skippedRage?.conflictWith, "Darkness");
+      const skippedMedved = darkDefault.skippedConflicts.find((s) => s.name === "Medved's Felling");
+      assert.equal(skippedMedved?.reason, "emotion_resource_conflict");
       assert.ok(darkDefault.warnings.some((w) => w.includes("Darkness build guardrail")));
 
       const darkOptIn = await rankBuildSupports(
         makeRankSupportsWorker(tmp, true, { treeStateCalls: 0 }),
         { engineDir: tmp, includeRage: true },
       );
-      assert.equal(darkOptIn.ranked.length, 4);
-      assert.equal(darkOptIn.ranked[3]?.name, "Rage I");
-      assert.equal(darkOptIn.ranked[3]?.emotionConflict?.kind, "darkness_rage_conflict");
+      assert.equal(darkOptIn.ranked.length, 5);
+      const conflictRows = darkOptIn.ranked.filter(
+        (r) => r.emotionConflict?.kind === "darkness_rage_conflict",
+      );
+      assert.equal(conflictRows.length, 2);
+      assert.ok(conflictRows.some((r) => r.name === "Medved's Felling"));
 
       const noRageCounters = { treeStateCalls: 0 };
       const nonRageOnly = await rankBuildSupports(

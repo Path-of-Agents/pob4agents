@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  classifyActiveSkillEmotionConflict,
   classifyKnownRageUnique,
   classifySupportEmotionConflict,
   DARKNESS_FALSE_POSITIVE_NODE_IDS,
@@ -40,6 +41,18 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
     });
     assert.equal(byItem.active, true);
     assert.equal(byItem.signals[0]?.kind, "item");
+
+    const byStealthItem = detectDarknessBuildState({
+      equippedItems: [
+        {
+          slotName: "Body Armour",
+          itemName: "Shroud Coat",
+          rawText: "Gain (10-15) Darkness when you enter Stealth",
+        },
+      ],
+    });
+    assert.equal(byStealthItem.active, true);
+    assert.equal(byStealthItem.signals[0]?.kind, "item");
     assert.ok(DARKNESS_PASSIVE_NODE_IDS.has(63282));
     assert.ok(DARKNESS_FALSE_POSITIVE_NODE_IDS.has(14793));
   });
@@ -111,16 +124,27 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
       { name: "Rage I", skillId: "SupportRagePlayer" },
       { name: "Rage II", skillId: "SupportRagePlayerTwo" },
       { name: "Rage III", skillId: "SupportRagePlayerThree" },
+      { name: "狂怒 III" },
       { name: "Bloodthirst", skillId: "SupportBloodRagePlayer" },
       { name: "Raging Cry", skillId: "SupportRagingCryPlayer" },
+      { name: "愤怒战吼" },
+      { name: "憤怒戰吼" },
       { name: "Relentless Rage", skillId: "SupportRelentlessRagePlayer" },
+      { name: "无尽怒火" },
       { name: "Helbrym's Hide", skillId: "SupportHelbrymsHidePlayer" },
+      { name: "赫尔布林的隐瞒" },
+      { name: "海爾賓姆的躲藏" },
+      { name: "Medved's Felling", skillId: "SupportMedvedsFelling" },
+      { gemId: "Metadata/Items/Gems/SkillGemMedvedsFellingSupport" },
+      { name: "梅德维德的砍伐" },
+      { name: "梅德偉的殞落" },
       { name: "Fount of Rage" },
+      { name: "怒火源泉" },
     ]) {
       assert.equal(
         classifySupportEmotionConflict(conflictCand),
         "darkness_rage_conflict",
-        `Expected conflict for ${conflictCand.name ?? conflictCand.skillId}`,
+        `Expected conflict for ${conflictCand.name ?? conflictCand.skillId ?? conflictCand.gemId}`,
       );
     }
 
@@ -128,6 +152,7 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
       { name: "Rageforged I", skillId: "SupportRageforgedPlayer" },
       { name: "Rageforged II", skillId: "SupportRageforgedPlayerTwo" },
       { name: "Enraged Warcry I", skillId: "SupportEnragedWarcryPlayer" },
+      { name: "Prototype Seventeen", skillId: "SupportPrototypeSeventeenPlayer" },
       { name: "Berserk", skillId: "BerserkPlayer" },
       { name: "Rapid Attacks II" },
     ]) {
@@ -135,6 +160,40 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
         classifySupportEmotionConflict(nonConflict),
         null,
         `Expected null for ${nonConflict.name}`,
+      );
+    }
+
+    for (const activeCand of [
+      { name: "Eternal Rage", skillId: "EternalRagePlayer" },
+      { name: "永恒狂怒" },
+      { name: "無盡怒火", isSupport: false },
+      { name: "Ferocious Roar", skillId: "FerociousRoarMetaPlayer" },
+      { name: "凶蛮咆哮" },
+      { name: "Maul", skillId: "BearMaulPlayer" },
+      { name: "重殴" },
+      { name: "Fury of the Mountain", skillId: "BearFuryOfTheMountainPlayer" },
+      { name: "Walking Calamity", skillId: "WalkingCalamityPlayer" },
+      { name: "Sanguine Revelry", skillId: "SanguineRevelryPlayer" },
+    ]) {
+      assert.ok(
+        classifyActiveSkillEmotionConflict(activeCand) !== null,
+        `Expected active Rage skill conflict for ${activeCand.name}`,
+      );
+    }
+
+    for (const nonActive of [
+      { name: "Berserk", skillId: "BerserkPlayer" },
+      { name: "Blood Rage", skillId: "BloodRagePlayer" },
+      { name: "Furious Slam", skillId: "FuriousSlamPlayer" },
+      { name: "Molten Crash", skillId: "MoltenCrashPlayer" },
+      { name: "Rampage", skillId: "BearRampagePlayer" },
+      { name: "Flame Breath", skillId: "WyvernFlameBreathPlayer" },
+      { name: "無盡怒火", isSupport: true },
+    ]) {
+      assert.equal(
+        classifyActiveSkillEmotionConflict(nonActive),
+        null,
+        `Must not classify active Rage conflict for ${nonActive.name}`,
       );
     }
   });
@@ -170,6 +229,12 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
     const cnGated = matchPlayerRageGainMod("药剂结束时获得 12 点盛怒，如果你至少拥有 200 点力量");
     assert.equal(cnGated?.requiredStr, 200);
 
+    // Percentage Rage regeneration (EN + CN/TW)
+    assert.ok(matchPlayerRageGainMod("Regenerate 6% of your maximum Rage per second") !== null);
+    assert.ok(matchPlayerRageGainMod("Regenerate 4.5% of maximum Rage per second") !== null);
+    assert.ok(matchPlayerRageGainMod("每秒回复 6% 最大怒火") !== null);
+    assert.ok(matchPlayerRageGainMod("每秒回复 6% 你的最大盛怒") !== null);
+
     // Exclusions: allies/companions/minions/cannot/spenders/caps
     for (const nonMatch of [
       "Companions in your Presence gain 1 Rage on hit",
@@ -185,8 +250,21 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
   });
 
   it("recognizes Trade2 Rage-gain stat IDs, known Rage uniques, and remains linear under 20k-char input", () => {
-    assert.equal(isRageGainTradeStatId("desecrated.stat_2709367754"), true);
-    assert.equal(isRageGainTradeStatId("explicit.stat_3292710273"), true);
+    for (const rageStat of [
+      "desecrated.stat_2709367754",
+      "explicit.stat_3292710273",
+      "explicit.stat_2258007247",
+      "explicit.stat_630587372",
+      "explicit.stat_1466716929",
+      "explicit.stat_555311715",
+      "explicit.stat_3342433734",
+      "explicit.stat_2934385135",
+      "explicit.stat_2853314994",
+      "rune.stat_3816212813",
+      "skill.eternal_rage",
+    ]) {
+      assert.equal(isRageGainTradeStatId(rageStat), true, `Expected Rage stat: ${rageStat}`);
+    }
     assert.equal(isRageGainTradeStatId("explicit.stat_1050105434"), false);
     assert.equal(isRageGainTradeFilter("explicit.stat_999", "Gain # Rage on Melee Hit"), true);
     assert.equal(isRageGainTradeFilter("explicit.stat_999", "+# to Maximum Life"), false);
@@ -196,8 +274,8 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
     assert.equal(classifyKnownRageUnique("Hateforge")?.name, "Hateforge");
     assert.equal(classifyKnownRageUnique("Headhunter"), null);
 
-    // 20,000-character adversarial input must run linearly in milliseconds
-    const adversarial = `${"{tag}".repeat(2000)} ${"Gain ".repeat(2000)}Rage ${"a".repeat(4000)}`;
+    // 20,000-character adversarial input (including percentage regen backtracking probe) runs linearly
+    const adversarial = `${"{tag}".repeat(2000)} ${"Regenerate 6% ".repeat(1000)}${"Gain ".repeat(1000)}Rage ${"a".repeat(4000)}`;
     const t0 = performance.now();
     const lines = normalizeWrappedModLines(adversarial);
     for (const ln of lines) {

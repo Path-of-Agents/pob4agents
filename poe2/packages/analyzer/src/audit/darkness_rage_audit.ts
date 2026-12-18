@@ -6,6 +6,7 @@
  */
 
 import {
+  classifyActiveSkillEmotionConflict,
   classifyKnownRageUnique,
   classifySupportEmotionConflict,
   type DarknessItemInput,
@@ -18,6 +19,7 @@ import {
   normalizeWrappedModLines,
   readStringOr,
 } from "@pob4agents/core";
+import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/importers";
 import type {
   DarknessRageAuditResult,
   DarknessRageConflictEntry,
@@ -34,12 +36,46 @@ export interface DarknessRageAuditContext {
   readonly statsPayload?: Readonly<Record<string, unknown>> | undefined;
   readonly configPayload?: Readonly<Record<string, unknown>> | undefined;
   readonly probe?: Readonly<Record<string, unknown>> | undefined;
+  readonly engineDir?: string | undefined;
+  readonly assetsDir?: string | undefined;
 }
 
 function selectActivePlayerItems(
   equippedItems: readonly EquippedItemDetail[],
 ): readonly EquippedItemDetail[] {
-  return equippedItems.filter((item) => item.inactive !== true && item.shown !== false);
+  return equippedItems.filter(
+    (item) => item.inactive !== true && item.shown !== false && item.active !== false,
+  );
+}
+
+function resolveAuditPassiveTexts(
+  allocatedNodeIds: readonly number[],
+  ctx: DarknessRageAuditContext,
+): ReturnType<typeof extractAllocatedPassiveTextsFromTree> {
+  const inlineTexts = extractAllocatedPassiveTextsFromTree(ctx.treePayload, ctx.probe);
+  if (allocatedNodeIds.length === 0) {
+    return inlineTexts;
+  }
+  const seenIds = new Set<number>();
+  for (const node of inlineTexts) {
+    if (node.id !== undefined && node.id > 0) {
+      seenIds.add(node.id);
+    }
+  }
+  const missingIds = allocatedNodeIds.filter((id) => !seenIds.has(id));
+  if (missingIds.length === 0) {
+    return inlineTexts;
+  }
+  try {
+    const store = getGameDataStore({ engineDir: ctx.engineDir, assetsDir: ctx.assetsDir });
+    const resolved = resolvePassiveNodesByIds(store, missingIds);
+    if (resolved.length === 0) {
+      return inlineTexts;
+    }
+    return [...inlineTexts, ...resolved];
+  } catch {
+    return inlineTexts;
+  }
 }
 
 function extractCurrentStr(
@@ -113,6 +149,34 @@ function scanSkillRageSources(
       const gemName = (readStringOr(gem, "nameSpec") || readStringOr(gem, "name")).trim();
       const skillId = readStringOr(gem, "skillId").trim();
       const gemId = readStringOr(gem, "gemId").trim();
+      const isSupport = gem.support === true;
+      const isMain = groupIndex === mainSocketGroup;
+
+      if (!isSupport) {
+        const activeSkill = classifyActiveSkillEmotionConflict({
+          name: gemName,
+          skillId,
+          gemId,
+          isSupport: false,
+        });
+        if (activeSkill !== null) {
+          const displayName = gemName || activeSkill.canonicalName;
+          const dedupKey = `active_skill:${groupIndex}:${activeSkill.canonicalName.toLowerCase()}`;
+          if (!seen.has(dedupKey)) {
+            seen.add(dedupKey);
+            conflicts.push({
+              kind: "skill",
+              severity: isMain ? "critical" : "warning",
+              code: "darkness_rage_skill_conflict",
+              source: `Group #${groupIndex} (${groupLabel}) / ${displayName}`,
+              detail: `${activeSkill.canonicalName}: ${activeSkill.detail}`,
+              message: `技能组 #${groupIndex}（${groupLabel}）启用产怒火主动/持续技能 \`${displayName}\`（${activeSkill.detail}），与 1.0 黑暗（Darkness）情绪池互斥：获得怒火会等量扣除黑暗并打断 \`Eclipse\`（PoB2 未建模该冲突）。`,
+            });
+          }
+          continue;
+        }
+      }
+
       const kind = classifySupportEmotionConflict({ name: gemName, skillId, gemId });
       if (kind === null) {
         continue;
@@ -133,7 +197,6 @@ function scanSkillRageSources(
           message: `技能组 #${groupIndex}（${groupLabel}）中的 \`${displayName}\` 为刻意的 Darkness->Rage 桥接辅助（消耗黑暗时按 100% 转化为怒火），属资源置换而非误配冲突。`,
         });
       } else {
-        const isMain = groupIndex === mainSocketGroup;
         conflicts.push({
           kind: "support",
           severity: isMain ? "critical" : "warning",
@@ -298,7 +361,8 @@ export function auditDarknessRageConflict(
   ctx: DarknessRageAuditContext,
 ): DarknessRageAuditResult | null {
   const activeItems = selectActivePlayerItems(ctx.equippedItems);
-  const passiveTexts = extractAllocatedPassiveTextsFromTree(ctx.treePayload, ctx.probe);
+  const allocatedNodeIds = extractAllocatedNodeIdsFromTree(ctx.treePayload);
+  const passiveTexts = resolveAuditPassiveTexts(allocatedNodeIds, ctx);
   const itemInputs: DarknessItemInput[] = activeItems.map((it) => ({
     slotName: it.slotName,
     itemName: it.itemName,
@@ -307,7 +371,7 @@ export function auditDarknessRageConflict(
   }));
 
   const darkness = detectDarknessBuildState({
-    allocatedNodeIds: extractAllocatedNodeIdsFromTree(ctx.treePayload),
+    allocatedNodeIds,
     allocatedNodeTexts: passiveTexts,
     enabledSkills: extractDarknessSkillsFromGroups(ctx.skillGroups),
     equippedItems: itemInputs,

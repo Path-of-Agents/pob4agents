@@ -458,6 +458,8 @@ export async function runDeepAudit(
     statsPayload,
     configPayload,
     probe,
+    engineDir: resolvedEngineDir,
+    assetsDir: options.assetsDir,
   });
 
   const squire = await runAndAppendSquireAudit(worker, findings, {

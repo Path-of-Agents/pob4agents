@@ -234,6 +234,45 @@ function rankEvaluatedListings(
   return { rankedResults, byBase, upgradesCount: upgrades.length, conflictWarning };
 }
 
+function buildUnverifiedListingRows(
+  listings: readonly CompactListingRow[],
+  conflictById: ReadonlyMap<string, TradeListingEmotionConflict>,
+  limit: number,
+  darknessGuard: DarknessTradeGuardrailOptions | null,
+): { readonly rows: readonly RecommendedListingRow[]; readonly conflictWarning: string | null } {
+  const demoteConflict = darknessGuard !== null && darknessGuard.includeRage !== true;
+  const rawRows: RecommendedListingRow[] = listings.map((row, idx) => {
+    const ec = conflictById.get(row.id);
+    return {
+      ...row,
+      rank: idx + 1,
+      valid: false,
+      scoreDelta: 0,
+      dpsPct: null,
+      ehpPct: null,
+      ...(ec !== undefined ? { emotionConflict: ec } : {}),
+    };
+  });
+  if (demoteConflict) {
+    rawRows.sort((a, b) => {
+      const ca = a.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
+      const cb = b.emotionConflict?.kind === "darkness_rage_conflict" ? 1 : 0;
+      return ca !== cb ? ca - cb : a.rank - b.rank;
+    });
+  }
+  const conflictCount = rawRows.filter(
+    (r) => r.emotionConflict?.kind === "darkness_rage_conflict",
+  ).length;
+  const conflictWarning =
+    conflictCount > 0
+      ? `Darkness build guardrail: ${conflictCount} candidate listing(s) grant Rage and conflict with Darkness (${demoteConflict ? "demoted below clean listings; pass --include-rage to disable demotion" : "tagged with [Darkness Conflict]"}).`
+      : null;
+  return {
+    rows: rawRows.slice(0, limit).map((row, idx) => ({ ...row, rank: idx + 1 })),
+    conflictWarning,
+  };
+}
+
 /**
  * `#21` Live slot upgrade recommender (`trade recommend`) supporting both Auth L1 and Guest L1
  * with optional PoB2 engine evaluation callback (`trade_eval_items`) + per-base best summary.
@@ -321,20 +360,15 @@ export async function recommendForSlot(
 
   const luaEvaluated = evalMap.size > 0;
   if (!luaEvaluated) {
-    const unverifiedRows: RecommendedListingRow[] = searchRes.listings
-      .slice(0, limit)
-      .map((row, idx) => {
-        const ec = conflictById.get(row.id);
-        return {
-          ...row,
-          rank: idx + 1,
-          valid: false,
-          scoreDelta: 0,
-          dpsPct: null,
-          ehpPct: null,
-          ...(ec !== undefined ? { emotionConflict: ec } : {}),
-        };
-      });
+    const { rows: unverifiedRows, conflictWarning } = buildUnverifiedListingRows(
+      searchRes.listings,
+      conflictById,
+      limit,
+      darknessGuard,
+    );
+    if (conflictWarning !== null) {
+      evalWarnings.push(conflictWarning);
+    }
     return {
       ok: true,
       game: "poe2",

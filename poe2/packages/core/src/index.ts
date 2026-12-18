@@ -79,6 +79,7 @@ export {
   checkInput,
   checkInputItemRaw,
   checkPoe1BaseHallucination,
+  classifyActiveSkillEmotionConflict,
   classifyFactProvenance,
   classifyImmutableItemFlagLine,
   classifyKnownRageUnique,

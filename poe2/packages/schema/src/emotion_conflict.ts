@@ -14,6 +14,7 @@ export type DarknessSignal = z.infer<typeof DarknessSignalSchema>;
 export const DarknessRageConflictKindSchema = z.enum([
   "support",
   "bridge_support",
+  "skill",
   "item",
   "gated_item_active",
   "gated_item_dormant",

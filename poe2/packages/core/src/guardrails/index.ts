@@ -40,6 +40,7 @@ export {
   validateCookbookEntry,
 } from "./cookbook_validation.js";
 export {
+  classifyActiveSkillEmotionConflict,
   classifyKnownRageUnique,
   classifySupportEmotionConflict,
   type DarknessItemInput,

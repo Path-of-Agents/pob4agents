@@ -94,6 +94,13 @@ describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well index
         "Limited to: 1",
       }
       table.insert(data.uniques.generated, table.concat(heart, "\\n"))
+      local against = {
+        "Against the Darkness",
+        "Time-Lost Diamond",
+        "Limited to: 1",
+        "Radius: Large",
+      }
+      table.insert(data.uniques.generated, table.concat(against, "\\n"))
     `;
     const fakeModVeiled = `
       return {
@@ -135,6 +142,14 @@ describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well index
       assert.equal(hit.baseType, "Diamond");
       assert.equal(hit.modsMissingInEngine, undefined);
       assert.equal(Array.isArray(hit.mods) ? hit.mods.length : 0, 3);
+
+      // Dynamic empty-mod template Against the Darkness must NOT pollute engine uniques with empty mods.
+      const againstRes = queryUniquesData(engineStore, "Against the Darkness", "intl", 5);
+      const againstHit = againstRes.items.find((it) =>
+        String(it.name ?? "").startsWith("Against the Darkness"),
+      );
+      assert.ok(againstHit !== undefined);
+      assert.ok(Array.isArray(againstHit.mods) && againstHit.mods.length > 0);
 
       // Single-pass Lua unescape does not corrupt `\\n` into backslash+newline.
       assert.equal(
@@ -178,6 +193,24 @@ describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well index
     const optIn = filterDarknessConflictingTradeQuery(query, weights, { includeRage: true });
     assert.equal(optIn.strippedStatIds.length, 0);
     assert.equal(optIn.filters.length, 3);
+
+    // Stripping ALL filters from a weight group drops the empty group and removes dangling statgroup.0 sort.
+    const allRageQuery = {
+      query: {
+        status: { option: "securable" as const },
+        stats: [
+          {
+            type: "weight" as const,
+            filters: [{ id: "desecrated.stat_2709367754", value: { weight: 10 } }],
+          },
+        ],
+      },
+      sort: { "statgroup.0": "desc" as const },
+    };
+    const emptied = filterDarknessConflictingTradeQuery(allRageQuery, []);
+    assert.equal(emptied.query.query.status.option, "securable");
+    assert.deepEqual(emptied.query.query.stats, []);
+    assert.equal("statgroup.0" in (emptied.query.sort ?? {}), false);
 
     const meginordText =
       "Rarity: UNIQUE\nMeginord's Girdle\nRawhide Belt\nGain 12 Rage when any Life Flask effect ends if you have at least 200 Strength";
@@ -273,5 +306,20 @@ describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well index
     });
     assert.equal(keptOrder.results[0]?.id, "id_rage");
     assert.equal(keptOrder.results[0]?.emotionConflict?.kind, "darkness_rage_conflict");
+
+    // L1 without Lua evaluation (evaluateItems omitted) still demotes conflicting listings & warns unless includeRage.
+    const l1Unverified = await recommendForSlot({
+      slot: "Belt",
+      realm: "intl",
+      league: "Standard",
+      queryBody: filtered.query,
+      client: mockClient,
+      darknessGuardrail: { active: true, currentStr: 92 },
+    });
+    assert.equal(l1Unverified.luaEvaluated, false);
+    assert.equal(l1Unverified.results[0]?.id, "id_clean");
+    assert.equal(l1Unverified.results[1]?.id, "id_rage");
+    assert.equal(l1Unverified.results[1]?.emotionConflict?.kind, "darkness_rage_conflict");
+    assert.ok(l1Unverified.warnings.some((w) => w.includes("Darkness build guardrail")));
   });
 });
