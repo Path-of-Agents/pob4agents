@@ -11,6 +11,8 @@
 set -euo pipefail
 
 REPO="Path-of-Agents/pob4agents"
+# The GitCode mirror has its own owner (GITCODE_OWNER/GITCODE_REPO in mirror-gitcode.yml).
+GITCODE_REPO="exilemoulei/pob4agents"
 # Release signing keys: base64 raw Ed25519 public keys, strictly matching RELEASE_PUBLIC_KEYS in
 # poe2/packages/updater/src/net/signature.ts and $ReleasePublicKeys in install-poe2.ps1.
 # Order: the PoE2 release key first, the transitional shared key second.
@@ -37,7 +39,7 @@ resolve_release_source() {
 channel_manifest_url() {
   if [ "$1" = "gitcode" ]; then
     local ts="${2:-$(date +%s)}"
-    printf 'https://raw.gitcode.com/%s/raw/main/bucket/pob2.json?t=%s' "$REPO" "$ts"
+    printf 'https://raw.gitcode.com/%s/raw/main/bucket/pob2.json?t=%s' "$GITCODE_REPO" "$ts"
   else
     printf 'https://raw.githubusercontent.com/%s/main/bucket/pob2.json' "$REPO"
   fi
@@ -45,7 +47,7 @@ channel_manifest_url() {
 
 release_base_url() {
   if [ "$1" = "gitcode" ]; then
-    printf 'https://gitcode.com/%s/releases/download/%s' "$REPO" "$2"
+    printf 'https://gitcode.com/%s/releases/download/%s' "$GITCODE_REPO" "$2"
   else
     printf 'https://github.com/%s/releases/download/%s' "$REPO" "$2"
   fi
@@ -432,7 +434,7 @@ self_test() {
   local gc_manifest gh_manifest
   gc_manifest="$(channel_manifest_url gitcode)"
   case "$gc_manifest" in
-    "https://raw.gitcode.com/$REPO/raw/main/bucket/pob2.json?t="[0-9]*) ;;
+    "https://raw.gitcode.com/$GITCODE_REPO/raw/main/bucket/pob2.json?t="[0-9]*) ;;
     *) die "Source self-test: gitcode manifest URL missing cache-bust query ($gc_manifest)." ;;
   esac
   [ "$(github_url "$gc_manifest" "https://mirror.example")" = "$gc_manifest" ] ||
@@ -440,7 +442,7 @@ self_test() {
   gh_manifest="$(channel_manifest_url github)"
   [ "$gh_manifest" = "https://raw.githubusercontent.com/$REPO/main/bucket/pob2.json" ] ||
     die "Source self-test: github manifest URL mismatch."
-  [ "$(release_base_url gitcode poe2-v0.1.0)" = "https://gitcode.com/$REPO/releases/download/poe2-v0.1.0" ] ||
+  [ "$(release_base_url gitcode poe2-v0.1.0)" = "https://gitcode.com/$GITCODE_REPO/releases/download/poe2-v0.1.0" ] ||
     die "Source self-test: gitcode release base URL mismatch."
   if (resolve_release_source "gitlab" >/dev/null 2>&1); then
     die "Source self-test: invalid POB2_SOURCE was accepted."

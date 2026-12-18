@@ -78,7 +78,7 @@ const SUBMIT_COOKBOOK_SCHEMA = z
     game_patch: z
       .string()
       .describe(
-        "Tested PoE2 game patch in major.minor[.patch] format (e.g. '0.5.5' or '1.0.0'). Ask the player if unknown; never fabricate.",
+        "Tested PoE2 game patch in major.minor[.patch] format (e.g. '1.0.0'). Ask the player if unknown; never fabricate.",
       ),
     severity: CookbookSeveritySchema.describe(
       "'gate' (seriously misleads DPS/gear decisions) or 'advisory' (short pitfall note).",

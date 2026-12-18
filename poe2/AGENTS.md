@@ -13,6 +13,8 @@
 | `skill/` | The PoE2 agent skill (`SKILL.md`, `references/`), single source for every copy shipped |
 | `packages/` | 8 `@pob4agents/*` libraries, L0 -> L2 (see TypeScript rules) |
 | `apps/cli/` | `@pob4agents/pob2-cli`: CLI, daemon, worker pool; SEA and release scripts (`scripts/build-sea.mjs`, `build-posix-runtime.sh`, `release-tools.mjs`, `release-pack.mjs`), `sea-assets.json` |
+| `apps/mcp/` | `@pob4agents/pob2-mcp`: remote Streamable HTTP MCP server (OAuth 2.1 + PKCE/CIMD, tenant-isolated build cache, pooled engine workers, guide/ground/diagnose/what-if/craft/trade tools) |
+| `apps/cookbook/` | `@pob4agents/pob2-cookbook`: Mechanics Cookbook v2 submission validation web service and prefill preview server |
 | `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace) |
 | `tools/data-pipeline/` | Trade2 metadata snapshots for the three realms, the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
 | `tools/golden-parity/` | Black-box parity against recorded oracle output (`fixtures/oracle_snapshots.json`); the contract is `CONTRACT.md` |

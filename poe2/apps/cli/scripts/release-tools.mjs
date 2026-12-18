@@ -28,6 +28,7 @@ const POE2_ROOT = path.resolve(__dirname, "..", "..", "..");
 const REPO_ROOT = path.resolve(POE2_ROOT, "..");
 
 const REPO_SLUG = "Path-of-Agents/pob4agents";
+const GITCODE_REPO_SLUG = "exilemoulei/pob4agents";
 const PRODUCT = "pob4agents2";
 const TAG_PREFIX = "poe2-v";
 const SCOOP_MANIFEST_REL = "bucket/pob2.json";
@@ -412,7 +413,7 @@ function releaseNotes(version, since, until) {
   text += `**Windows (PowerShell):**\n\`\`\`powershell\nirm https://raw.githubusercontent.com/${REPO_SLUG}/main/install-poe2.ps1 | iex\n\`\`\`\n\n`;
   text += `**macOS / Linux (Bash):**\n\`\`\`bash\ncurl -fsSL https://raw.githubusercontent.com/${REPO_SLUG}/main/install-poe2.sh | bash\n\`\`\`\n\n`;
   text += `**Scoop (\`bucket/pob2.json\`):**\n\`\`\`powershell\nscoop bucket add pob https://github.com/${REPO_SLUG}\nscoop install pob2   # later: scoop update pob2\n\`\`\`\n\n`;
-  text += `**China mirror (GitCode):** set \`POB2_SOURCE=gitcode\` and fetch installers from \`https://raw.gitcode.com/${REPO_SLUG}/raw/main/install-poe2.{ps1,sh}\`.\n\n`;
+  text += `**China mirror (GitCode):** set \`POB2_SOURCE=gitcode\` and fetch installers from \`https://raw.gitcode.com/${GITCODE_REPO_SLUG}/raw/main/install-poe2.{ps1,sh}\`.\n\n`;
   text += `Then run \`pob2 setup\` (deploy agent skill) and \`pob2 bootstrap\` once (add \`--proxy http://127.0.0.1:7890\` if needed) to install the PoB2 slim engine.\n\n`;
   text += `Every asset is listed in \`${SUMS_NAME}\`, signed in \`${SIG_NAME}\` (Ed25519), and tagged \`${tag}\`.\n`;
 
