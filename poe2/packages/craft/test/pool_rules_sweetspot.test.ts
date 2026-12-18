@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
+import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import {
   AUGMENT_ORB_FLOORS,
   CHAOS_ORB_FLOORS,
@@ -435,7 +436,7 @@ describe("PoE2 0.5.5+ Crafting Rules, Odds, PriceBook & #17 Sweetspot", () => {
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.fractureMinMods, 4);
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods, 4);
     assert.equal(CRAFT_VERSION_RULES.singleItemModCaps.desecratedFracturable, false);
-    assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.onItemHardCap, 50);
+    assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.onItemHardCap, MAX_ITEM_QUALITY);
     assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.previousHardCap, 40);
     assert.equal(CRAFT_VERSION_RULES.itemQualityCaps.breachEssenceFracturedMaxQualityBonus, 20);
     assert.equal(CRAFT_VERSION_RULES.patch10Notes.benchNameEn, "Forgemaster's Bench");

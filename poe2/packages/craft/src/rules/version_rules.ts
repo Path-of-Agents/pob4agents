@@ -6,6 +6,7 @@
  * flux / spell-gear / gloves rules, and disabled legacy currencies into one Pure Isomorphic
  * config module (`0 node:*`, `0 any`).
  */
+import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 
 export interface TieredOrbFloors {
   readonly base: number;
@@ -187,7 +188,7 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
     desecratedFracturable: false,
   },
   itemQualityCaps: {
-    onItemHardCap: 50,
+    onItemHardCap: MAX_ITEM_QUALITY,
     previousHardCap: 40,
     breachEssenceFracturedMaxQualityBonus: 20,
   },
