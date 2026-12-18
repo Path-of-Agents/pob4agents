@@ -1,5 +1,26 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.21
+<!-- announce -->
+
+### 中文
+
+- 新增免 Daemon 的多武器组约束排树与校验命令 `pob2 tree route`：支持 `--class` / `--ascendancy` / `--from` / `--shared` / `--ws1` / `--ws2` / `--ws3` / `--ws-cap` / `--forbid` / `--auto-promote-bridges` / `--validate` / `--xml-snippet`、多阶段 `--spec`、`--live` 与 `--apply` / `--active-spec`，主树与升华子图各自连通，武器组严格禁止跨组串扰与禁用节点，万兵之主 3 套自动遵守 30 点上限。
+- 升级 `pob2 tree steiner`：支持内置 `tree_1_0.lua.gz` 离线 `--from <ids|class>`、`--forbid`、`--weapon-set-eligible` 与批量 `--spec`，并修复 live 默认 Markdown 未打印 `addedNodeIds` 与 `unreachableTargets` 的问题。
+- `[tree-disconnected]` 告警正文直接列出被精确丢弃的节点 ID（前 20 个 + 超出计数）及 `WS1` / `WS2` / `WS3` 分布；新增 `<15ms` 免 Daemon 的 `pob2 data tree --id <id1,id2,...> [--neighbors]` 节点批量反查（含武器组资格、中译与无向邻居）。
+- 支持原子批量应用整套天赋树：`tree route --apply`（含多 `--spec` 与 `--active-spec`）与 `what-if apply` 单 spec `tree.replace` 全量 XML 回滚，`DAEMON_PROTOCOL_VERSION` 升至 `5`。
+- 同步更新 `poe2/skill/SKILL.md`、`references/audit-and-whatif.md` 与 `docs/guides/commands.md`。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- Added the daemon-free multi-weapon-set constrained tree router and validator `pob2 tree route`: `--class` / `--ascendancy` / `--from` / `--shared` / `--ws1` / `--ws2` / `--ws3` / `--ws-cap` / `--forbid` / `--auto-promote-bridges` / `--validate` / `--xml-snippet`, multi-phase `--spec`, `--live` and `--apply` / `--active-spec`; the main tree and ascendancy subgraphs each stay connected, weapon sets are strictly blocked from cross-set leakage and forbidden nodes, and Master at Arms 3-set builds automatically respect the 30-point cap.
+- Upgraded `pob2 tree steiner` with offline `--from <ids|class>` against the bundled `tree_1_0.lua.gz`, `--forbid`, `--weapon-set-eligible` and batch `--spec`, and fixed live default Markdown omitting `addedNodeIds` and `unreachableTargets`.
+- The `[tree-disconnected]` warning body now prints the exact dropped node IDs (first 20 plus an overflow count) and their `WS1` / `WS2` / `WS3` distribution; added a `<15ms` daemon-free `pob2 data tree --id <id1,id2,...> [--neighbors]` batch node lookup with weapon-set eligibility, Chinese names and undirected neighbours.
+- Atomic whole-tree batch apply: `tree route --apply` (with multiple `--spec` and `--active-spec`) and `what-if apply` single-spec `tree.replace` with full XML rollback; `DAEMON_PROTOCOL_VERSION` bumps to `5`.
+- Updated `poe2/skill/SKILL.md`, `references/audit-and-whatif.md` and `docs/guides/commands.md`.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.20
 <!-- announce -->
 
