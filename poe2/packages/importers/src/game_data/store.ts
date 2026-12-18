@@ -38,11 +38,11 @@ import {
   parseGemsLuaText,
   parseSkillQualityStatsLuaText,
 } from "./gem_quality_parser.js";
+import { loadEngineUniques } from "./generated_uniques_parser.js";
 import {
   type CompanionRecord,
   parseQuestRewardsLuaText,
   parseSpectresLuaText,
-  parseUniquesLuaText,
   type QuestRewardRecord,
   type UniqueItemRecord,
 } from "./lua_parsers.js";
@@ -542,21 +542,7 @@ export class GameDataStore {
     }));
 
     if (this.engineDir !== undefined) {
-      const uniquesDir = path.join(resolveGameDir(this.engineDir), "Data", "Uniques");
-      if (fs.existsSync(uniquesDir) && fs.statSync(uniquesDir).isDirectory()) {
-        const files = fs
-          .readdirSync(uniquesDir)
-          .filter((f) => f.endsWith(".lua"))
-          .sort();
-        for (const f of files) {
-          const itemClass = f.replace(/\.lua$/i, "");
-          const parsed = parseUniquesLuaText(
-            fs.readFileSync(path.join(uniquesDir, f), "utf8"),
-            itemClass,
-          );
-          out.push(...parsed);
-        }
-      }
+      out.push(...loadEngineUniques(this.engineDir));
     }
     this.uniquesCache = out;
     return out;

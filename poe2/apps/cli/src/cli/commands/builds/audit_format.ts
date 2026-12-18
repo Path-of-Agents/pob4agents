@@ -8,6 +8,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
+import { escapeMdTableCell } from "../../output.js";
 import { DEFAULT_COOKBOOK_BASE_URL } from "../cookbook.js";
 import { formatSquireAuditSectionMarkdown } from "./squire_format.js";
 
@@ -302,6 +303,39 @@ function formatAffinityAuditMarkdown(raw: unknown): string {
   return lines.join("\n");
 }
 
+function formatDarknessRageAuditMarkdown(raw: unknown): string {
+  if (!isRecord(raw) || raw.active !== true) {
+    return "";
+  }
+  const signals = isUnknownArray(raw.signals)
+    ? raw.signals
+        .filter((s): s is Record<string, unknown> => isRecord(s))
+        .map((s) => escapeMdTableCell(readStringOr(s, "source")))
+        .filter((s) => s.length > 0)
+    : [];
+  const conflicts = isUnknownArray(raw.conflicts)
+    ? raw.conflicts.filter((c): c is Record<string, unknown> => isRecord(c))
+    : [];
+  const bridges = isUnknownArray(raw.bridges)
+    ? raw.bridges.filter((b): b is Record<string, unknown> => isRecord(b))
+    : [];
+  if (conflicts.length === 0 && bridges.length === 0) {
+    return "";
+  }
+  const strPart = typeof raw.currentStr === "number" ? ` | Str=${raw.currentStr}` : "";
+  const lines = [
+    `#### Darkness vs Rage 情绪池冲突审计 (signals: ${signals.slice(0, 6).join(", ")}${strPart})`,
+  ];
+  for (const entry of [...conflicts, ...bridges]) {
+    const sev = readStringOr(entry, "severity", "warning").toUpperCase();
+    const msg = escapeMdTableCell(readStringOr(entry, "message"));
+    if (msg.length > 0) {
+      lines.push(`- [${sev}] ${msg}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 const FINDING_SEVERITY_RANK: Readonly<Record<string, number>> = {
   critical: 0,
   warning: 1,
@@ -364,6 +398,10 @@ export function formatAuditMarkdown(
   const affinitySection = formatAffinityAuditMarkdown(res.affinityAudit);
   if (affinitySection.length > 0) {
     blocks.push(affinitySection);
+  }
+  const darknessSection = formatDarknessRageAuditMarkdown(res.darknessRageAudit);
+  if (darknessSection.length > 0) {
+    blocks.push(darknessSection);
   }
   const squireSection = formatSquireAuditSectionMarkdown(res.squire, lang);
   if (squireSection.length > 0) {

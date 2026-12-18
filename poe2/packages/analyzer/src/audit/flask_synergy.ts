@@ -12,6 +12,7 @@ export interface EquippedItemDetail {
   readonly rawText: string;
   readonly inactive?: boolean | undefined;
   readonly shown?: boolean | undefined;
+  readonly active?: boolean | undefined;
 }
 
 export interface ConstantLifeFlaskContext {

@@ -17,6 +17,7 @@ import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
 import type {
   AffinityAuditResult,
   CookbookRuntimeBundle,
+  DarknessRageAuditResult,
   DiagnoseCookbookNote,
   DiagnoseFinding,
   EnemyEleResistsContext,
@@ -49,6 +50,7 @@ import {
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
 import { runAndAppendAffinityAudit } from "./affinity_audit.js";
+import { runAndAppendDarknessRageAudit } from "./darkness_rage_audit.js";
 import {
   annotateWs2MetAttributeWarnings,
   appendCoreProbeFindings,
@@ -56,6 +58,7 @@ import {
   collectDeepAuditWarnings,
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
+import { assembleDeepAuditBasePayload } from "./deep_audit_payload.js";
 import { getEffectiveInversionChance, parseEnemyEleResists } from "./enemy_resist_audit.js";
 import {
   detectConstantLifeFlaskSynergy,
@@ -145,6 +148,7 @@ export interface DeepAuditResult extends VersionStampMeta {
   readonly findings: readonly DiagnoseFinding[];
   readonly warnings: readonly string[];
   readonly affinityAudit?: AffinityAuditResult | undefined;
+  readonly darknessRageAudit?: DarknessRageAuditResult | undefined;
   readonly treeHealthHints?: TreeHealthHints | undefined;
   readonly squire?: SquireSummary | undefined;
 }
@@ -446,6 +450,18 @@ export async function runDeepAudit(
     assetsDir: options.assetsDir,
   });
 
+  const darknessRageAudit = runAndAppendDarknessRageAudit(findings, {
+    equippedItems: equippedItemDetails,
+    skillGroups,
+    mainSocketGroup,
+    treePayload,
+    statsPayload,
+    configPayload,
+    probe,
+    engineDir: resolvedEngineDir,
+    assetsDir: options.assetsDir,
+  });
+
   const squire = await runAndAppendSquireAudit(worker, findings, {
     itemsPayload,
     skillsPayload,
@@ -462,25 +478,11 @@ export async function runDeepAudit(
     options,
   );
 
-  const basePayload = {
-    ok: true as const,
-    game: GAME_ID,
-    redTextGate: unsupportedMods.gate,
+  const basePayload = assembleDeepAuditBasePayload({
+    probe,
     dehydration,
-    conversion: readRecord(probe, "conversion"),
-    tabulateAttribution: readRecordArray(probe, "tabulateAttribution"),
-    armour: readRecord(probe, "armour"),
-    deflection: readRecord(probe, "deflection"),
-    block: readRecord(probe, "block"),
-    esChaosCi: readRecord(probe, "esChaosCi"),
-    pinnacleBuildup: readRecord(probe, "pinnacleBuildup"),
-    crossbow: readOptionalRecord(probe, "crossbow") ?? null,
-    spirit: readRecord(probe, "spirit"),
-    charmBloat: readRecord(probe, "charmBloat"),
-    bondedRunes: readRecord(probe, "bondedRunes"),
-    weaponSetSwapAudit: readRecord(probe, "weaponSetSwapAudit"),
-    ...(enemyEleResists !== null ? { enemyEleResists } : {}),
-    resistances: resAudit,
+    enemyEleResists,
+    resAudit,
     resOverride,
     unsupportedMods,
     cookbookNotes,
@@ -491,13 +493,14 @@ export async function runDeepAudit(
     manaSustainability,
     qualityBreakpoints,
     incursionLimbs,
-    engineDiagnostics: diag,
+    diag,
     findings,
     warnings,
-    ...(affinityAudit !== null ? { affinityAudit } : {}),
-    ...(treeHealthHints.hasIssues ? { treeHealthHints } : {}),
-    ...(squire !== undefined ? { squire } : {}),
-  };
+    affinityAudit,
+    darknessRageAudit,
+    treeHealthHints,
+    squire,
+  });
 
   const tree10OverlayActive = worker.getCaps().tree10Overlay === true;
   return attachVersionStamp(basePayload, {

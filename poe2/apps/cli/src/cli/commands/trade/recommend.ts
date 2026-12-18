@@ -3,6 +3,7 @@ import {
   AppError,
   EXIT_CODES,
   isRecord,
+  isUnknownArray,
   normalizePoe2EquipmentSlot,
   readOptionalNumber,
   readStringOr,
@@ -12,6 +13,7 @@ import {
   buildBasicSecurableQuery,
   type EvaluatedCandidateItem,
   extractWeightedBodyFromPobQuery,
+  filterDarknessConflictingTradeQuery,
   lockSecurableQuery,
   recommendForSlot,
 } from "@pob4agents/importers";
@@ -19,7 +21,7 @@ import { TRADE2_LOCKED_STATUS, type Trade2QueryBody } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
-import { emitCommandOutput } from "../../output.js";
+import { emitCommandOutput, escapeMdTableCell } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import { fetchLiveSlotRedTextGateWarning, isNoBuildError } from "../live_build.js";
 import {
@@ -33,17 +35,10 @@ import {
   resolveDefaultLeagueForRealm,
   sanitizeTradeErrorDetail,
 } from "./helpers.js";
+import { detectLiveDarknessTradeContext, type LiveDarknessTradeContext } from "./slot_query.js";
 
 type RecommendForSlotResult = Awaited<ReturnType<typeof recommendForSlot>>;
 type RecommendedListingRow = RecommendForSlotResult["results"][number];
-
-function escapeMdCell(raw: string): string {
-  return raw
-    .replace(/\\/g, "\\\\")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\|/g, "\\|")
-    .trim();
-}
 
 function formatCandidateItemLabel(row: RecommendedListingRow): string {
   const name = row.name.trim();
@@ -55,7 +50,7 @@ function formatCandidateItemLabel(row: RecommendedListingRow): string {
   if (row.corrupted) {
     label = `${label} [corrupted]`;
   }
-  return escapeMdCell(label);
+  return escapeMdTableCell(label);
 }
 
 function formatCandidatePrice(row: RecommendedListingRow): string {
@@ -65,9 +60,9 @@ function formatCandidatePrice(row: RecommendedListingRow): string {
   const currency = row.priceCurrency.trim() || "exalted";
   const base = `${row.priceAmount} ${currency}`;
   if (row.priceEx !== null && currency !== "exalted") {
-    return escapeMdCell(`${base} (~${row.priceEx} ex)`);
+    return escapeMdTableCell(`${base} (~${row.priceEx} ex)`);
   }
-  return escapeMdCell(base);
+  return escapeMdTableCell(base);
 }
 
 function formatSignedPct(val: number | null): string {
@@ -84,6 +79,18 @@ function formatSignedScore(val: number): string {
   }
   const sign = val > 0 ? "+" : "";
   return `${sign}${val.toFixed(3)}`;
+}
+
+function formatListingEmotionTag(row: RecommendedListingRow): string {
+  const ec = row.emotionConflict;
+  if (ec === undefined) {
+    return "";
+  }
+  if (ec.kind === "darkness_rage_conflict") {
+    return " [Darkness Conflict]";
+  }
+  const reqStr = ec.requiredStr ?? 200;
+  return ` [Rage@Str>=${reqStr}]`;
 }
 
 function renderTradeRecommendMarkdown(
@@ -111,8 +118,9 @@ function renderTradeRecommendMarkdown(
         "| --- | --- | --- | --- | --- | --- |",
       );
       for (const row of rec.results) {
+        const tag = escapeMdTableCell(formatListingEmotionTag(row));
         lines.push(
-          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | unverified |`,
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | N/A | N/A | unverified${tag} |`,
         );
       }
     } else {
@@ -123,8 +131,9 @@ function renderTradeRecommendMarkdown(
       );
       for (const row of rec.results) {
         const status = !row.valid ? "invalid" : row.scoreDelta > 0 ? "upgrade" : "no-upgrade";
+        const tag = escapeMdTableCell(formatListingEmotionTag(row));
         lines.push(
-          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status} |`,
+          `| ${row.rank} | ${formatCandidateItemLabel(row)} | ${formatCandidatePrice(row)} | ${formatSignedPct(row.dpsPct)} | ${formatSignedPct(row.ehpPct)} | ${formatSignedScore(row.scoreDelta)} | ${status}${tag} |`,
         );
       }
     }
@@ -143,6 +152,7 @@ function renderTradeRecommendMarkdown(
 
 interface ResolvedRecommendQuery {
   readonly baseQuery: Trade2QueryBody;
+  readonly filters: readonly unknown[];
   readonly daemonAvailable: boolean;
   readonly warnings: readonly string[];
 }
@@ -164,6 +174,7 @@ async function resolveRecommendBaseQuery(
     const daemonAvailable = readDaemonState(ctx.runtimeDir) !== null;
     return {
       baseQuery,
+      filters: [],
       daemonAvailable,
       warnings: daemonAvailable
         ? []
@@ -186,6 +197,7 @@ async function resolveRecommendBaseQuery(
     }
     return {
       baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
+      filters: [],
       daemonAvailable: false,
       warnings: [
         "PoB2 daemon is not running; used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.",
@@ -234,8 +246,10 @@ async function resolveRecommendBaseQuery(
       );
     }
     const parsedQuery: unknown = JSON.parse(qJson);
+    const rawFilters = isUnknownArray(gen.filters) ? gen.filters.slice(0, 35) : [];
     return {
       baseQuery: extractWeightedBodyFromPobQuery(parsedQuery, { maxFilters: 35 }),
+      filters: rawFilters,
       daemonAvailable: true,
       warnings: [],
     };
@@ -247,6 +261,7 @@ async function resolveRecommendBaseQuery(
       const detail = sanitizeTradeErrorDetail(err);
       return {
         baseQuery: buildBasicSecurableQuery({ slot: options.canonSlot }),
+        filters: [],
         daemonAvailable: false,
         warnings: [
           `PoB2 daemon unreachable (${detail}); used category-only search without build stat weights and skipped Lua DPS/EHP evaluation.`,
@@ -264,6 +279,7 @@ export async function handleTradeRecommend(
   const parsed = parseSubFlags(
     args,
     {
+      booleans: ["--include-rage"],
       strings: [
         "--slot",
         "--realm",
@@ -313,6 +329,7 @@ export async function handleTradeRecommend(
     parseIntFlag(parsed.strings.get("--limit"), "--limit", { min: 1, max: 20, fallback: 5 }) ?? 5;
   const explicitTarget = parsed.strings.get("--target");
   const target = resolveTargetSlot(explicitTarget, ctx.env);
+  const includeRage = parsed.booleans.get("--include-rage") === true;
 
   const resolved = await resolveRecommendBaseQuery(ctx, {
     queryRaw: parsed.strings.get("--query"),
@@ -323,9 +340,15 @@ export async function handleTradeRecommend(
     target,
     explicitTarget,
   });
-  const baseQuery = resolved.baseQuery;
   const daemonAvailable = resolved.daemonAvailable;
-  const preWarnings = resolved.warnings;
+  const darknessCtx: LiveDarknessTradeContext = daemonAvailable
+    ? await detectLiveDarknessTradeContext(ctx, target)
+    : { active: false, currentStr: null };
+  const guardedQuery = darknessCtx.active
+    ? filterDarknessConflictingTradeQuery(resolved.baseQuery, resolved.filters, { includeRage })
+    : { query: resolved.baseQuery, warnings: [] };
+  const baseQuery = guardedQuery.query;
+  const preWarnings = [...resolved.warnings, ...guardedQuery.warnings];
 
   const finalQuery = applyTradeFilters(baseQuery, { budget, currency });
   const evaluateItems = daemonAvailable
@@ -374,6 +397,15 @@ export async function handleTradeRecommend(
     offline: session.offline,
     priceBook,
     client: session.client,
+    ...(darknessCtx.active
+      ? {
+          darknessGuardrail: {
+            active: true,
+            includeRage,
+            currentStr: darknessCtx.currentStr,
+          },
+        }
+      : {}),
     ...(evaluateItems !== undefined ? { evaluateItems } : {}),
   });
   const redTextGateWarning = await fetchLiveSlotRedTextGateWarning(ctx, target);

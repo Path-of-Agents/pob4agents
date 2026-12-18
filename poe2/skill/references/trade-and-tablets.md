@@ -12,6 +12,7 @@ pob2 trade link --slot S [--league L] [--budget N --currency exalted|divine] [--
 - Computes PoB2 stat weights (all enabled skills if none ticked for Full DPS) and generates a Trade2 `?q=` link sorted by weight with `status.option="securable"` locked.
 - Makes no request to the trade site: the league is `--league` or the bundled Trade2 metadata's, and listings are not counted (`--no-check` is accepted and changes nothing). Open the link in a browser logged into `pathofexile.com`.
 - **Locking**: weight generation runs in the daemon and blocks other calls on that build slot until complete (seconds; longer on large builds).
+- **Darkness vs Rage Guardrail (`--include-rage`)**: When the loaded build actively uses `1.0` Darkness (e.g. Assassin `Dark Fortune` / `Eclipse` / `Conceal`), `pob2 trade link|search|recommend` and `pob2 skills supports` automatically filter Rage-gaining stats/supports (such as `stat_2709367754` / `stat_3292710273` on `Heart of the Well` or `Rage I-III`) and tag/demote conflicting listings (`[Darkness Conflict]`, or `[Rage@Str>=200]` for `Meginord's Girdle`); pass `--include-rage` to override.
 
 ### `pob2 trade recommend` (Live Top-N PoB2 Slot Evaluation)
 ```powershell

@@ -220,8 +220,8 @@
     },
     {
       "file": "data/mechanics_facts.json",
-      "bytes": 123805,
-      "sha256": "e3d11710ca09fc41d72034dc48386e20f8476fe39f8fef70451c3ce56f1206a6"
+      "bytes": 127030,
+      "sha256": "6c8e5bbc05a26c9bbf43bef6c6f00eb996b6809d8e46de910ba9ef342626b8d2"
     },
     {
       "file": "data/modsview_weights.json.gz",
@@ -245,8 +245,8 @@
     },
     {
       "file": "data/poe2db_reference.json.gz",
-      "bytes": 98627,
-      "sha256": "9d908c88e9cf4185d7ab3f1835b1cfcba55b5f81f572de08acbedac6992c086c"
+      "bytes": 99652,
+      "sha256": "6c395c95099a99f3bb1eb34f13cdeba91390c14845a802ad2459211e49574163"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",

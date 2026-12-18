@@ -34,14 +34,14 @@ import {
 } from "./helpers.js";
 import { handleTradeRecommend } from "./recommend.js";
 import { handleTradeAppraise, handleTradeShoppingList } from "./shopping.js";
-import { resolveSlotSecurableQuery } from "./slot_query.js";
-import { applyCliStatFilters, handleTradeStats, loadCliTrade2MetaBundle } from "./stats.js";
+import { resolveTradeQueryWithDarknessGuard } from "./slot_query.js";
+import { handleTradeStats } from "./stats.js";
 
 async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--no-check", "--no-slot-mods"],
+      booleans: ["--no-check", "--no-slot-mods", "--include-rage"],
       multiples: ["--stat-filter"],
       strings: [
         "--slot",
@@ -103,6 +103,7 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
   const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
   const metaDir = parsed.strings.get("--meta-dir");
   const includeSlotMods = parsed.booleans.get("--no-slot-mods") !== true;
+  const includeRage = parsed.booleans.get("--include-rage") === true;
 
   if (
     canonSlot === undefined &&
@@ -119,45 +120,32 @@ async function handleTradeLink(ctx: CliCommandContext, args: readonly string[]):
     );
   }
 
-  let body: Trade2QueryBody;
-  let weights: readonly unknown[] = [];
-  let statName: string | undefined = parsed.strings.get("--stat");
-  let equippedItem: string | null = null;
-  const warnings: string[] = [];
-
-  if (queryRaw !== undefined) {
-    body = lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd));
-  } else if (canonSlot !== undefined && typeRaw === undefined && nameRaw === undefined) {
-    const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
-    const resolved = await resolveSlotSecurableQuery(ctx, {
-      canonSlot,
-      league,
-      target,
-      statName,
-      ehpWeight,
-      maxFilters,
-      minWeight,
-      includeSlotMods,
-      loadStatCatalog: async () =>
-        (await loadCliTrade2MetaBundle(ctx, session, realm, metaDir)).statCatalog,
-    });
-    body = resolved.body;
-    weights = resolved.weights;
-    statName = resolved.statName;
-    equippedItem = resolved.equippedItem;
-    warnings.push(...resolved.warnings);
-  } else {
-    body = buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
-  }
-
-  const withStats = await applyCliStatFilters(ctx, session, body, {
+  const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
+  const resolvedBase = await resolveTradeQueryWithDarknessGuard(ctx, session, {
     realm,
+    league,
+    target,
+    metaDir,
+    queryRaw,
+    canonSlot,
+    typeRaw,
+    nameRaw,
+    statName: parsed.strings.get("--stat"),
+    ehpWeight,
+    maxFilters,
+    minWeight,
+    includeSlotMods,
+    includeRage,
     rawStatFilters,
     rawStatGroup: parsed.strings.get("--stat-group"),
     rawStatMinMatch: parsed.strings.get("--stat-min-match"),
-    explicitMetaDir: metaDir,
   });
-  const filtered = applyTradeFilters(withStats, { budget, currency, maxLevel });
+  const weights = resolvedBase.weights;
+  const statName = resolvedBase.statName;
+  const equippedItem = resolvedBase.equippedItem;
+  const warnings = [...resolvedBase.warnings];
+
+  const filtered = applyTradeFilters(resolvedBase.query, { budget, currency, maxLevel });
   const localized = await localizeCliTrade2Query(ctx, session, realm, filtered, metaDir);
   warnings.push(...localized.warnings);
   const link = buildTrade2Shortlink(realm, league, localized.query);
@@ -197,7 +185,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
   const parsed = parseSubFlags(
     args,
     {
-      booleans: ["--no-slot-mods"],
+      booleans: ["--no-slot-mods", "--include-rage"],
       multiples: ["--stat-filter"],
       strings: [
         "--query",
@@ -262,6 +250,7 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
   const rawStatFilters = parsed.multiples.get("--stat-filter") ?? [];
   const metaDir = parsed.strings.get("--meta-dir");
   const includeSlotMods = parsed.booleans.get("--no-slot-mods") !== true;
+  const includeRage = parsed.booleans.get("--include-rage") === true;
 
   if (
     queryRaw === undefined &&
@@ -278,37 +267,28 @@ async function handleTradeSearch(ctx: CliCommandContext, args: readonly string[]
     );
   }
 
-  let baseQuery: Trade2QueryBody;
-  const slotWarnings: string[] = [];
-  if (queryRaw !== undefined) {
-    baseQuery = lockSecurableQuery(parseJsonOrFile(queryRaw, ctx.cwd));
-  } else if (canonSlot !== undefined && typeRaw === undefined && nameRaw === undefined) {
-    const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
-    const resolved = await resolveSlotSecurableQuery(ctx, {
-      canonSlot,
-      league,
-      target,
-      statName: parsed.strings.get("--stat"),
-      ehpWeight,
-      maxFilters,
-      minWeight,
-      includeSlotMods,
-      loadStatCatalog: async () =>
-        (await loadCliTrade2MetaBundle(ctx, session, realm, metaDir)).statCatalog,
-    });
-    baseQuery = resolved.body;
-    slotWarnings.push(...resolved.warnings);
-  } else {
-    baseQuery = buildBasicSecurableQuery({ slot: canonSlot, type: typeRaw, name: nameRaw });
-  }
-  const withStats = await applyCliStatFilters(ctx, session, baseQuery, {
+  const searchTarget = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
+  const resolvedSearch = await resolveTradeQueryWithDarknessGuard(ctx, session, {
     realm,
+    league,
+    target: searchTarget,
+    metaDir,
+    queryRaw,
+    canonSlot,
+    typeRaw,
+    nameRaw,
+    statName: parsed.strings.get("--stat"),
+    ehpWeight,
+    maxFilters,
+    minWeight,
+    includeSlotMods,
+    includeRage,
     rawStatFilters,
     rawStatGroup: parsed.strings.get("--stat-group"),
     rawStatMinMatch: parsed.strings.get("--stat-min-match"),
-    explicitMetaDir: metaDir,
   });
-  const filteredQuery = applyTradeFilters(withStats, { budget, currency, maxLevel });
+  const slotWarnings = [...resolvedSearch.warnings];
+  const filteredQuery = applyTradeFilters(resolvedSearch.query, { budget, currency, maxLevel });
   const localized = await localizeCliTrade2Query(ctx, session, realm, filteredQuery, metaDir);
 
   const priceBook = await resolveCliCxPriceBook(ctx, league);

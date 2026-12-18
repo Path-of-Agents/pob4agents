@@ -10,7 +10,7 @@ import {
 } from "@pob4agents/core";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, requireNonBlankFlag, resolveTargetSlot } from "../../args.js";
-import { emitCommandOutput } from "../../output.js";
+import { emitCommandOutput, escapeMdTableCell } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import { parseTrade2RealmFlag } from "../trade/helpers.js";
 
@@ -124,11 +124,22 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
       if (row.effective === false) {
         tags.push("[Inactive]");
       }
+      if (isRecord(row.emotionConflict)) {
+        const ecKind = readStringOr(row.emotionConflict, "kind");
+        if (ecKind === "darkness_to_rage_bridge") {
+          tags.push("[Darkness->Rage]");
+        } else if (ecKind === "darkness_rage_conflict") {
+          tags.push("[Darkness Conflict]");
+        }
+      }
       if (isUnknownArray(row.unlockedBy) && row.unlockedBy.length > 0) {
         tags.push(`unlocked:${row.unlockedBy.map(String).join(",")}`);
       }
+      const safeLabel = escapeMdTableCell(label);
+      const safeTier = escapeMdTableCell(tierStr);
+      const safeTags = escapeMdTableCell(tags.join(" ")) || "-";
       lines.push(
-        `| ${readNumberOr(row, "rank", 0)} | ${label} | ${tierStr} | ${fmtSigned(dpsDelta)} (${fmtSigned(dpsPct)}%) | ${fmtSigned(ehpDelta)} (${fmtSigned(ehpPct)}%) | ${spAfter.toFixed(0)} (${fmtSigned(spDelta, 0)}) | ${fmtSigned(manaDelta)} | ${tags.join(" ") || "-"} |`,
+        `| ${readNumberOr(row, "rank", 0)} | ${safeLabel} | ${safeTier} | ${fmtSigned(dpsDelta)} (${fmtSigned(dpsPct)}%) | ${fmtSigned(ehpDelta)} (${fmtSigned(ehpPct)}%) | ${spAfter.toFixed(0)} (${fmtSigned(spDelta, 0)}) | ${fmtSigned(manaDelta)} | ${safeTags} |`,
       );
     }
   }
@@ -139,8 +150,10 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
   if (conflicts.length > 0) {
     lines.push("", `#### Skipped Conflicts (${conflicts.length})`);
     for (const c of conflicts.slice(0, 10)) {
+      const grpNum = readNumberOr(c, "conflictGroupIndex", 0);
+      const grpSuffix = grpNum > 0 ? ` in Group #${grpNum}` : "";
       lines.push(
-        `- **${readStringOr(c, "name")}**: ${readStringOr(c, "reason")} (conflicts with ${readStringOr(c, "conflictWith")} in Group #${readNumberOr(c, "conflictGroupIndex", 1)})`,
+        `- **${readStringOr(c, "name")}**: ${readStringOr(c, "reason")} (conflicts with ${readStringOr(c, "conflictWith")}${grpSuffix})`,
       );
     }
   }
@@ -162,7 +175,13 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
   const parsed = parseSubFlags(
     ctx.subArgs.slice(1),
     {
-      booleans: ["--all-parts", "--lineage", "--no-lineage", "--include-unobtainable"],
+      booleans: [
+        "--all-parts",
+        "--lineage",
+        "--no-lineage",
+        "--include-unobtainable",
+        "--include-rage",
+      ],
       strings: [
         "--group",
         "--part",
@@ -196,6 +215,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
   const lineage = parsed.booleans.get("--lineage") === true;
   const noLineage = parsed.booleans.get("--no-lineage") === true;
   const includeUnobtainable = parsed.booleans.get("--include-unobtainable") === true;
+  const includeRage = parsed.booleans.get("--include-rage") === true;
 
   if (lineage && noLineage) {
     throw new AppError(
@@ -256,6 +276,7 @@ export async function handleSkillsSupportsCommand(ctx: CliCommandContext): Promi
       ...(tier !== undefined ? { tier } : {}),
       ...(family !== undefined ? { family } : {}),
       ...(includeUnobtainable ? { include_unobtainable: true } : {}),
+      ...(includeRage ? { include_rage: true } : {}),
       ...(replace !== undefined ? { replace } : {}),
       rank,
       ...(top !== undefined ? { top } : {}),

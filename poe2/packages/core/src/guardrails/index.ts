@@ -40,6 +40,23 @@ export {
   validateCookbookEntry,
 } from "./cookbook_validation.js";
 export {
+  classifyActiveSkillEmotionConflict,
+  classifyKnownRageUnique,
+  classifySupportEmotionConflict,
+  type DarknessItemInput,
+  detectDarknessBuildState,
+  isRageGainTradeFilter,
+  matchPlayerRageGainMod,
+  normalizeWrappedModLines,
+} from "./emotion_conflict.js";
+export {
+  extractActiveDarknessItemsFromListing,
+  extractAllocatedNodeIdsFromTree,
+  extractAllocatedPassiveTextsFromTree,
+  extractDarknessSkillsFromGroups,
+  isToggleableActiveItemSlot,
+} from "./emotion_conflict_extract.js";
+export {
   buildFactCardIndex,
   evaluateFactCardAssertionValue,
   FACT_CARD_PROBE_ASSERTIONS,

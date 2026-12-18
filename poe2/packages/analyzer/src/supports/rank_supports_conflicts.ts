@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readBooleanOr, readStringOr } from "@pob4agents/core";
-import type { SupportMetaLookupEntry } from "@pob4agents/importers";
+import {
+  classifySupportEmotionConflict,
+  detectDarknessBuildState,
+  extractAllocatedNodeIdsFromTree,
+  extractAllocatedPassiveTextsFromTree,
+  extractDarknessSkillsFromGroups,
+  isToggleableActiveItemSlot,
+  readBooleanOr,
+  readStringOr,
+} from "@pob4agents/core";
+import {
+  getGameDataStore,
+  resolvePassiveNodesByIds,
+  type SupportMetaLookupEntry,
+} from "@pob4agents/importers";
 import { KNOWN_LINEAGE_SUPPORTS, stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
-import { readInteger, readRecordArray } from "../worker_adapter.js";
-import type { SkippedSupportConflict } from "./rank_supports_types.js";
+import { collectEquippedItemRecords } from "../audit/res_override.js";
+import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";
+import type {
+  RankedSupportEmotionConflict,
+  SkippedSupportConflict,
+} from "./rank_supports_types.js";
 
 export interface EquippedGemInfo {
   readonly groupIndex: number;
@@ -283,4 +300,79 @@ export function checkCandidateConflict(
     }
   }
   return null;
+}
+
+export function buildSupportEmotionConflictInfo(cand: {
+  readonly name: string;
+  readonly skillId: string;
+  readonly gemId: string;
+}): RankedSupportEmotionConflict | undefined {
+  const kind = classifySupportEmotionConflict(cand);
+  if (kind === null) {
+    return undefined;
+  }
+  if (kind === "darkness_to_rage_bridge") {
+    return {
+      kind,
+      note: "Intentional Darkness->Rage bridge: converts consumed Darkness into Rage (100%).",
+    };
+  }
+  return {
+    kind,
+    note: "Rage gain removes Darkness in PoE2 1.0 (mutually exclusive Emotion resources; unmodeled in PoB2).",
+  };
+}
+
+export async function detectDarknessForSupportRanking(
+  worker: AnalyzerWorker,
+  groups: readonly Readonly<Record<string, unknown>>[],
+  candidates?: readonly Readonly<{
+    readonly name?: string | undefined;
+    readonly skillId?: string | undefined;
+    readonly gemId?: string | undefined;
+  }>[],
+): Promise<boolean> {
+  if (
+    candidates !== undefined &&
+    !candidates.some((c) => classifySupportEmotionConflict(c) !== null)
+  ) {
+    return false;
+  }
+  const enabledSkills = extractDarknessSkillsFromGroups(groups);
+  if (detectDarknessBuildState({ enabledSkills }).active) {
+    return true;
+  }
+  const treePayload: Record<string, unknown> = await worker
+    .call("get_tree_state", {})
+    .catch((): Record<string, unknown> => ({}));
+  const allocatedNodeIds = extractAllocatedNodeIdsFromTree(treePayload);
+  const inlineTexts = extractAllocatedPassiveTextsFromTree(treePayload);
+  let allocatedNodeTexts = inlineTexts;
+  if (allocatedNodeIds.length > 0 && inlineTexts.length === 0) {
+    try {
+      const store = getGameDataStore({ engineDir: worker.engineDir });
+      allocatedNodeTexts = [...resolvePassiveNodesByIds(store, allocatedNodeIds)];
+    } catch {
+      allocatedNodeTexts = inlineTexts;
+    }
+  }
+  if (detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active) {
+    return true;
+  }
+  const records = await collectEquippedItemRecords(worker).catch(() => []);
+  const equippedItems = records
+    .filter(
+      (it) =>
+        it.rawText.length > 0 &&
+        it.inactive !== true &&
+        it.shown !== false &&
+        !(isToggleableActiveItemSlot(it.slotName) && it.active === false),
+    )
+    .map((it) => ({
+      slotName: it.slotName,
+      itemName: it.itemName,
+      ...(it.nameZh !== undefined ? { nameZh: it.nameZh } : {}),
+      rawText: it.rawText,
+    }));
+  return equippedItems.length > 0 && detectDarknessBuildState({ equippedItems }).active;
 }

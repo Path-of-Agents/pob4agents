@@ -419,6 +419,12 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "Trial of the Sekhemas Honour Resistance cap (75%/90% hard max), 1.0 Ward-causes-Honour-loss rule, and Zarokh Unique Relic quantity scaling remain patch-sensitive.",
     "Verify in-game HonourResistance tooltip, Patch 1.0+ Ward/Honour rules, and Zarokh Relic drops",
   ],
+  darkness_rage_valour_emotion_exclusivity_1_0: [
+    "MEDIUM",
+    ["S1", "S2"],
+    "PoE2 1.0 Darkness/Rage/Valour emotion pool mutual exclusion and Meginord's Girdle 1.0 Str>=200 Rage trigger are not yet modeled in PoB2 v0.26.0 calc modules.",
+    "Verify Data/Misc.lua Darkness/Rage/Valour constants, Data/Skills/sup_str.lua SupportDeathsFuryPlayer, and live PoB2 calc modeling",
+  ],
 };
 
 export function getGround10RiskMeta(

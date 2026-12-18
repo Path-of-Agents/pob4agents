@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readStringOr } from "@pob4agents/core";
+import { isToggleableActiveItemSlot, readStringOr } from "@pob4agents/core";
 import {
   type EquippedItemRawTuple,
   type ResOverrideScanResult,
@@ -61,6 +61,10 @@ export async function collectEquippedItemRecords(
         readStringOr(meta, "nameZh").trim() || readStringOr(meta, "itemNameZh").trim() || undefined;
       const inactive = sl.inactive === true ? true : undefined;
       const shown = typeof sl.shown === "boolean" ? sl.shown : undefined;
+      const active =
+        isToggleableActiveItemSlot(slotName) && typeof sl.active === "boolean"
+          ? sl.active
+          : undefined;
       equipped.push({
         slotName,
         itemName:
@@ -75,6 +79,7 @@ export async function collectEquippedItemRecords(
         rawText,
         ...(inactive !== undefined ? { inactive } : {}),
         ...(shown !== undefined ? { shown } : {}),
+        ...(active !== undefined ? { active } : {}),
       });
     }
   }

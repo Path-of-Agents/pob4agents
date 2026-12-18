@@ -11,6 +11,10 @@ export {
   shardCountCandidates,
 } from "./complexity.js";
 export {
+  buildKnownRageUniqueTradeWarning,
+  filterDarknessConflictingTradeQuery,
+} from "./emotion_conflict.js";
+export {
   buildWeightedQueryFromGradients,
   FORBIDDEN_WEIGHTED_STAT_IDS,
   type GradDimEntry,

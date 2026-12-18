@@ -65,36 +65,72 @@ function getUniqueZhLookupIndex(store: GameDataStore): UniqueZhLookupIndex {
   return built;
 }
 
-function refMatchesEngineUnique(refNameLow: string, u: UniqueItemRecord): boolean {
+function refMatchesEngineUnique(ref: Poe2ReferenceEntry, u: UniqueItemRecord): boolean {
+  const refNameLow = ref.name.toLowerCase();
   const uNameLow = u.name.toLowerCase();
   if (refNameLow === uNameLow) {
     return true;
   }
   const uBaseLow = u.baseType.toLowerCase();
-  if (uBaseLow.length > 0 && refNameLow === `${uNameLow} ${uBaseLow}`) {
+  const withBase = uBaseLow.length > 0 ? `${uNameLow} ${uBaseLow}` : "";
+  if (withBase.length > 0 && refNameLow === withBase) {
     return true;
   }
-  return refNameLow.startsWith(`${uNameLow} `);
+  return (
+    ref.aliases?.some((alias) => {
+      const al = alias.toLowerCase();
+      return al === uNameLow || (withBase.length > 0 && al === withBase);
+    }) === true
+  );
 }
 
-function refMatchesEnKey(refNameLow: string, enLow: string): boolean {
-  return refNameLow === enLow || refNameLow.startsWith(`${enLow} `);
+function refMatchesEnKey(
+  ref: Poe2ReferenceEntry,
+  enLow: string,
+  baseTypeLow?: string | undefined,
+  store?: GameDataStore | undefined,
+): boolean {
+  const refNameLow = ref.name.toLowerCase();
+  if (refNameLow === enLow) {
+    return true;
+  }
+  const withBase =
+    baseTypeLow !== undefined && baseTypeLow.length > 0 ? `${enLow} ${baseTypeLow}` : "";
+  if (withBase.length > 0 && refNameLow === withBase) {
+    return true;
+  }
+  if (
+    ref.aliases?.some((alias) => {
+      const al = alias.toLowerCase();
+      return al === enLow || (withBase.length > 0 && al === withBase);
+    }) === true
+  ) {
+    return true;
+  }
+  if (store !== undefined && refNameLow.startsWith(`${enLow} `)) {
+    const trailingBase = ref.name.slice(enLow.length + 1).trim();
+    if (trailingBase.length > 0 && store.resolveBaseName(trailingBase) !== null) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function findPrimaryZhName(
   enLow: string,
   zhByEnLow: ReadonlyMap<string, readonly string[]>,
   refUniques: readonly Poe2ReferenceEntry[],
+  baseTypeLow?: string | undefined,
 ): string | undefined {
+  for (const ref of refUniques) {
+    if (ref.nameZh !== undefined && refMatchesEnKey(ref, enLow, baseTypeLow)) {
+      return ref.nameZh;
+    }
+  }
   const fromPatch = zhByEnLow.get(enLow);
   if (fromPatch !== undefined && fromPatch.length > 0) {
     const simplified = fromPatch.find((z) => foldHan(z) === z);
     return simplified ?? fromPatch[0];
-  }
-  for (const ref of refUniques) {
-    if (ref.nameZh !== undefined && refMatchesEnKey(ref.name.toLowerCase(), enLow)) {
-      return ref.nameZh;
-    }
   }
   return undefined;
 }
@@ -214,7 +250,7 @@ export function queryUniquesData(
 
   // Also map poe2db_reference Chinese names & aliases to help resolve engine uniques by ZH alias.
   const matchedRefSlugs = new Set<string>();
-  const matchedRefEnPrefixes: string[] = [];
+  const matchedRefEntries: Poe2ReferenceEntry[] = [];
   for (const ref of idx.refUniques) {
     const refMatched =
       needleLow.length === 0 ||
@@ -224,7 +260,7 @@ export function queryUniquesData(
       matchesNeedle(ref.summary, needleLow, needleFolded);
     if (refMatched) {
       matchedRefSlugs.add(ref.slug);
-      matchedRefEnPrefixes.push(ref.name.toLowerCase());
+      matchedRefEntries.push(ref);
     }
   }
 
@@ -237,8 +273,7 @@ export function queryUniquesData(
     }
     const zhHit = matchedZhToEn.get(uKey);
     const refAliasHit =
-      needleLow.length > 0 &&
-      matchedRefEnPrefixes.some((refLow) => refMatchesEngineUnique(refLow, u));
+      needleLow.length > 0 && matchedRefEntries.some((ref) => refMatchesEngineUnique(ref, u));
     const nameOrBaseHit =
       matchesNeedle(u.name, needleLow, needleFolded) ||
       matchesNeedle(u.baseType, needleLow, needleFolded) ||
@@ -250,7 +285,16 @@ export function queryUniquesData(
     }
     seenEnLow.add(uKey);
     matchedEngineRecords.push(u);
-    const localizedName = zhHit?.zh ?? findPrimaryZhName(uKey, idx.zhByEnLow, idx.refUniques);
+    const refPrimaryZh = findPrimaryZhName(
+      uKey,
+      idx.zhByEnLow,
+      idx.refUniques,
+      u.baseType.toLowerCase(),
+    );
+    const localizedName =
+      refPrimaryZh !== undefined && idx.refUniques.some((r) => r.nameZh === refPrimaryZh)
+        ? refPrimaryZh
+        : (zhHit?.zh ?? refPrimaryZh);
     const record: Record<string, unknown> = {
       ...u,
       ...(localizedName !== undefined ? { localizedName } : {}),
@@ -271,13 +315,13 @@ export function queryUniquesData(
     }
     const refLow = ref.name.toLowerCase();
     const alreadyInEngine =
-      seenEnLow.has(refLow) || matchedEngineRecords.some((u) => refMatchesEngineUnique(refLow, u));
+      seenEnLow.has(refLow) || matchedEngineRecords.some((u) => refMatchesEngineUnique(ref, u));
     if (alreadyInEngine) {
       continue;
     }
     seenEnLow.add(refLow);
     for (const [enLow] of matchedZhToEn) {
-      if (refMatchesEnKey(refLow, enLow)) {
+      if (refMatchesEnKey(ref, enLow, undefined, store)) {
         coveredByRefEnLow.add(enLow);
       }
     }
