@@ -99,22 +99,19 @@ jobs:
               poe2/tsconfig.base.json|\
               poe2/LICENSE|\
               poe2/ATTRIBUTION.md|\
+              poe2/CHANGELOG.md|\
               poe2/tools/sea-e2e/*|\
+              poe2/tools/data-pipeline/fixtures/*|\
+              poe2/tools/golden-parity/fixtures/workloads/*|\
+              poe2/tools/golden-parity/fixtures/builds/*|\
               poe2/apps/cli/scripts/*|\
               poe2/apps/cli/sea-assets.json|\
               poe2/apps/cli/tsconfig.json|\
-              poe2/apps/cli/src/cli/index.ts|\
-              poe2/apps/cli/src/cli/setup.ts|\
-              poe2/apps/cli/src/cli/changelog.ts|\
-              poe2/apps/cli/src/workers/cpu_worker.ts|\
-              poe2/apps/cli/src/workers/cpu_pool.ts|\
-              poe2/apps/cli/src/assets/ssot_required.ts|\
-              poe2/apps/cli/src/assets/ssot_assets.ts|\
-              poe2/packages/lua-bridge/src/index.ts|\
-              poe2/packages/lua-bridge/src/asset_locator.ts|\
-              poe2/packages/lua-bridge/src/paths.ts|\
-              poe2/packages/lua-bridge/src/win_lua_host_bin.ts|\
-              poe2/packages/lua-bridge/src/win/koffi_loader.ts)
+              poe2/apps/cli/src/*|\
+              poe2/packages/*/tsconfig.json|\
+              poe2/packages/*/src/*|\
+              poe2/assets/*|\
+              poe2/skill/*)
                 matched+=("$path")
                 ;;
             esac
@@ -208,7 +205,9 @@ jobs:
         run: pnpm test
 
   # Full 3-OS SEA packaging, the sea-e2e black-box suite, installer checks, and macOS unit tests.
-  # Runs unconditionally on push/workflow_dispatch, and on PRs that touch SEA/installer/runtime/deps.
+  # Runs unconditionally on push/workflow_dispatch, and on PRs that touch what the binary is built
+  # from or checked with: CLI and package sources, assets, the skill, the fixtures, changelog and
+  # notices it ships, SEA scripts, the sea-e2e suite, installers, deps.
   sea:
     name: TS SEA + macOS (${{ matrix.label }})
     needs: static
