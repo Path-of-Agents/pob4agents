@@ -22,6 +22,7 @@ export {
   parseSemverTuple,
   RELEASES_URL,
 } from "./changelog.js";
+export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
 export {
   AppError,
   type AppErrorOptions,
@@ -139,7 +140,6 @@ export {
   POE1_ONLY_BASES,
   POE1_ZH_TO_POE2_ALIAS,
   type Poe2ReferenceIndex,
-  parseCookbookMarkdown,
   parseFactCards,
   parseMemoryStore,
   parsePatchMajorMinor,

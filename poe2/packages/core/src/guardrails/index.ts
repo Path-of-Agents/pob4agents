@@ -9,7 +9,6 @@ export {
   ZH_COLLISION_ADVISORIES,
   type ZhCollisionAdvisory,
 } from "./advisories.js";
-export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
 export {
   COOKBOOK_PREFILL_MAX_CHARS,
   decodeCookbookPrefill,
