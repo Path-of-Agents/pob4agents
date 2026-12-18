@@ -2,7 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { verifyAssetsManifest } from "./rules_assets_manifest.js";
-import { type ArchViolation, isRecord, SKIP_DIR_NAMES, toPosixPath } from "./types.js";
+import {
+  type ArchViolation,
+  isRecord,
+  isTestFilePath,
+  SKIP_DIR_NAMES,
+  toPosixPath,
+} from "./types.js";
 
 const SCAN_ROOTS = ["packages", "apps", "tools"] as const;
 
@@ -73,6 +79,15 @@ const RETIRED_ORACLE_PATH_RE = new RegExp(
   `(?:poe2[/\\\\]${RETIRED_ORACLE_DIR}(?![A-Za-z0-9_-])|(?<![A-Za-z0-9_.-])${RETIRED_ORACLE_DIR}[/\\\\]src[/\\\\]pob2_cli)`,
   "i",
 );
+
+// The tools that keep fixture trees, matched by name alone. A pattern for the whole path
+// (`tools/<tool>/fixtures`) is easy to miss by accident: a comment between `path.join` arguments,
+// a join in two steps, a concatenation, a constant for one segment or a template literal all get
+// past it, and every one of them still has to spell the tool's name. The name must stand alone:
+// `\b` would also match it as a part of a longer hyphenated name, so the edges exclude `-` too.
+const FIXTURE_TOOL_NAME_RE = /(?<![\w-])(data-pipeline|golden-parity)(?![\w-])/g;
+const SHIPPED_CODE_PATH_RE = /^(?:packages\/[^/]+\/src|apps\/[^/]+\/(?:src|scripts))\//;
+const SEA_ASSETS_MANIFEST_REL = "apps/cli/sea-assets.json";
 
 const PHASE2_SKILL_SEA_OPT_IN_RE = /["'`]skill\/|["']assets["']\s*:|\bassets\s*:\s*\{/;
 
@@ -390,6 +405,40 @@ export function checkNoRetiredOraclePaths(relPosixPath: string, text: string): A
         fix: "Use 'assets/{lua,data}' or @pob4agents/lua-bridge locatePoe2Assets() instead.",
       });
     }
+  }
+  return violations;
+}
+
+/**
+ * Files the shipped binary is built from: package and app sources, app build scripts and the SEA
+ * asset list. Tests are not shipped and may read fixtures freely.
+ */
+export function isShippedCodePath(relPosixPath: string): boolean {
+  if (isTestFilePath(relPosixPath)) {
+    return false;
+  }
+  return relPosixPath === SEA_ASSETS_MANIFEST_REL || SHIPPED_CODE_PATH_RE.test(relPosixPath);
+}
+
+/**
+ * Runtime data ships from `assets/{lua,data}/` only. A fixture tree under `tools/` exists for
+ * tests, is not in the SEA, and must never become a second place the binary reads data from.
+ * Shipped code has no other reason to name those tools, so any mention of one fails, in code or
+ * in a comment: that leaves no spelling of the path for the rule to miss.
+ */
+export function checkNoToolFixtureRefs(relPosixPath: string, text: string): ArchViolation[] {
+  if (!isShippedCodePath(relPosixPath)) {
+    return [];
+  }
+  const violations: ArchViolation[] = [];
+  for (const match of text.matchAll(FIXTURE_TOOL_NAME_RE)) {
+    violations.push({
+      rule: "asset-ssot",
+      file: relPosixPath,
+      line: text.slice(0, match.index).split("\n").length,
+      message: `Shipped code must not name the tool '${match[1] ?? "*"}': its fixtures are not runtime data.`,
+      fix: "Ship the data in 'assets/{lua,data}/' and find it through @pob4agents/lua-bridge locatePoe2Assets(); fixtures are for tests. In a comment, describe the tool without its directory name.",
+    });
   }
   return violations;
 }

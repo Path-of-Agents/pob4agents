@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { findRepoSsotFile, type SsotFixtureFile } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, POB2_ENV_KEYS } from "@pob4agents/core";
-import { findPackagedTrade2MetaDir, findRepoTrade2MetaDir } from "@pob4agents/importers";
 import { isRunningAsSea, locatePoe2Assets, resolveRealExecPath } from "@pob4agents/lua-bridge";
 
 import {
   REQUIRED_SSOT_DATA_FILES,
   REQUIRED_SSOT_LUA_FILES,
   REQUIRED_SSOT_TRADE2_META_FILES,
+  SSOT_TRADE2_META_SUBDIR,
+  SSOT_WAYSTONE_BRICKS_FILE,
 } from "./ssot_required.js";
 
 export interface SsotDiscoveryOptions {
   readonly assetsDir?: string | undefined;
   readonly metaDir?: string | undefined;
   readonly bricksPath?: string | undefined;
-  readonly poolPath?: string | undefined;
   readonly cwd?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly execPath?: string | undefined;
@@ -38,7 +36,6 @@ export interface PackagedAssetsHealthReport {
     readonly lua: SsotGroupHealth;
     readonly data: SsotGroupHealth;
     readonly trade2Meta: SsotGroupHealth;
-    readonly workloadsAndBuilds: SsotGroupHealth;
   };
   readonly missing: readonly string[];
 }
@@ -56,17 +53,6 @@ function isFile(filePath: string): boolean {
     return fs.statSync(filePath).isFile();
   } catch {
     return false;
-  }
-}
-
-export function getModuleAnchorDir(): string | undefined {
-  if (isRunningAsSea()) {
-    return path.dirname(resolveRealExecPath());
-  }
-  try {
-    return path.dirname(fileURLToPath(import.meta.url));
-  } catch {
-    return undefined;
   }
 }
 
@@ -123,43 +109,6 @@ export function resolveEffectiveAssetsDir(options: SsotDiscoveryOptions = {}): s
   return resolvePackagedSsotRoot(options.execPath);
 }
 
-export function resolvePackagedTrade2MetaDir(
-  options: SsotDiscoveryOptions = {},
-): string | undefined {
-  return findPackagedTrade2MetaDir({
-    assetsDir: options.assetsDir,
-    env: options.env,
-    execPath: options.execPath,
-  });
-}
-
-/** A packaged fixture: `<assetsDir or POB2_ASSETS_DIR>/<rel>`, then the executable's bundle. */
-function findPackagedSsotFile(
-  rel: SsotFixtureFile,
-  options: SsotDiscoveryOptions,
-): string | undefined {
-  const env = options.env ?? process.env;
-  const explicitAssets = options.assetsDir?.trim() || env.POB2_ASSETS_DIR?.trim();
-  const roots: string[] = [];
-  if (explicitAssets !== undefined && explicitAssets.length > 0) {
-    roots.push(path.resolve(explicitAssets));
-  }
-  roots.push(...getPackagedSsotCandidateDirs(options.execPath));
-  return roots.map((root) => path.join(root, ...rel.split("/"))).find(isFile);
-}
-
-export function resolvePackagedWaystoneBricksPath(
-  options: SsotDiscoveryOptions = {},
-): string | undefined {
-  return findPackagedSsotFile("builds/waystone_bricks.json", options);
-}
-
-export function resolvePackagedRelicPoolPath(
-  options: SsotDiscoveryOptions = {},
-): string | undefined {
-  return findPackagedSsotFile("workloads/relic_pool_45.json", options);
-}
-
 function checkMissingInDir(
   dir: string | null,
   relFiles: readonly string[],
@@ -177,17 +126,51 @@ function checkMissingInDir(
   return missing;
 }
 
-/** Where to walk up from for checkout assets: the given cwd, then this module (or the SEA). */
-export function findRepoAnchorDirs(cwd?: string | undefined): string[] {
-  const anchors: string[] = [];
-  if (cwd !== undefined && cwd.trim().length > 0) {
-    anchors.push(path.resolve(cwd));
+interface OverridableDataHealth {
+  readonly metaDir: string | null;
+  readonly metaDirIsExplicit: boolean;
+  readonly metaMissing: string[];
+  readonly bricksMissing: string[];
+}
+
+/**
+ * The Trade2 snapshot and the waystone bricks ship in the data directory, but `--meta-dir`,
+ * `--bricks-file` and their env vars each stand in for the bundled copy, so both are checked
+ * where the commands will read them.
+ */
+function checkOverridableData(
+  dataDir: string | null,
+  options: SsotDiscoveryOptions,
+): OverridableDataHealth {
+  const env = options.env ?? process.env;
+  const cwd = options.cwd ?? process.cwd();
+
+  const explicitMeta = options.metaDir?.trim() || env.POB2_META_FIXTURE_DIR?.trim();
+  const metaDirIsExplicit = explicitMeta !== undefined && explicitMeta.length > 0;
+  let metaDir: string | null = null;
+  if (metaDirIsExplicit) {
+    metaDir = path.resolve(cwd, explicitMeta);
+  } else if (dataDir !== null) {
+    metaDir = path.join(dataDir, SSOT_TRADE2_META_SUBDIR);
   }
-  const modAnchor = getModuleAnchorDir();
-  if (modAnchor !== undefined) {
-    anchors.push(modAnchor);
+  const metaMissing = checkMissingInDir(
+    metaDir,
+    REQUIRED_SSOT_TRADE2_META_FILES,
+    `data/${SSOT_TRADE2_META_SUBDIR}`,
+  );
+
+  const explicitBricks =
+    options.bricksPath?.trim() || env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]?.trim();
+  let bricksFile: string | null = null;
+  if (explicitBricks !== undefined && explicitBricks.length > 0) {
+    bricksFile = path.resolve(cwd, explicitBricks);
+  } else if (dataDir !== null) {
+    bricksFile = path.join(dataDir, SSOT_WAYSTONE_BRICKS_FILE);
   }
-  return anchors;
+  const bricksMissing =
+    bricksFile !== null && isFile(bricksFile) ? [] : [`data/${SSOT_WAYSTONE_BRICKS_FILE}`];
+
+  return { metaDir, metaDirIsExplicit, metaMissing, bricksMissing };
 }
 
 function checkPackagedRootHealth(
@@ -203,35 +186,17 @@ function checkPackagedRootHealth(
 
   const luaDir = path.join(effRoot, "lua");
   const dataDir = path.join(effRoot, "data");
-  const explicitMeta = options.metaDir?.trim() || env.POB2_META_FIXTURE_DIR?.trim();
-  const metaDir =
-    explicitMeta !== undefined && explicitMeta.length > 0
-      ? path.resolve(options.cwd ?? process.cwd(), explicitMeta)
-      : path.join(effRoot, "trade2_meta");
+  const overridable = checkOverridableData(dataDir, options);
 
   const luaMissing = checkMissingInDir(luaDir, REQUIRED_SSOT_LUA_FILES, "lua");
-  const dataMissing = checkMissingInDir(dataDir, REQUIRED_SSOT_DATA_FILES, "data");
-  const metaMissing = checkMissingInDir(metaDir, REQUIRED_SSOT_TRADE2_META_FILES, "trade2_meta");
+  const dataMissing = [
+    ...checkMissingInDir(dataDir, REQUIRED_SSOT_DATA_FILES, "data"),
+    ...overridable.bricksMissing,
+  ];
+  const metaMissing = overridable.metaMissing;
+  const metaDir = overridable.metaDir;
 
-  const wbMissing: string[] = [];
-  const relicPath =
-    options.poolPath !== undefined && options.poolPath.trim().length > 0
-      ? path.resolve(options.cwd ?? process.cwd(), options.poolPath)
-      : path.join(effRoot, "workloads", "relic_pool_45.json");
-  if (!isFile(relicPath)) {
-    wbMissing.push("workloads/relic_pool_45.json");
-  }
-  const explicitBricks =
-    options.bricksPath?.trim() || env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]?.trim();
-  const bricksPath =
-    explicitBricks !== undefined && explicitBricks.length > 0
-      ? path.resolve(options.cwd ?? process.cwd(), explicitBricks)
-      : path.join(effRoot, "builds", "waystone_bricks.json");
-  if (!isFile(bricksPath)) {
-    wbMissing.push("builds/waystone_bricks.json");
-  }
-
-  const missing = [...luaMissing, ...dataMissing, ...metaMissing, ...wbMissing];
+  const missing = [...luaMissing, ...dataMissing, ...metaMissing];
   return {
     ssotAssetsReady: missing.length === 0,
     packagedMode: true,
@@ -249,13 +214,8 @@ function checkPackagedRootHealth(
       },
       trade2Meta: {
         ready: metaMissing.length === 0,
-        path: isDir(metaDir) ? metaDir : null,
+        path: metaDir !== null && isDir(metaDir) ? metaDir : null,
         missing: metaMissing,
-      },
-      workloadsAndBuilds: {
-        ready: wbMissing.length === 0,
-        path: isDir(effRoot) ? effRoot : null,
-        missing: wbMissing,
       },
     },
     missing,
@@ -277,10 +237,7 @@ export function checkPackagedAssetsHealth(
     return checkPackagedRootHealth(defaultCandidate, options);
   }
 
-  // Non-SEA dev/test environment: verify all 4 SSOT asset groups via standard resolution.
-  const env = options.env ?? process.env;
-  const anchors = findRepoAnchorDirs(options.cwd);
-
+  // Non-SEA dev/test environment: verify the same asset groups via standard resolution.
   let luaDir: string | null = null;
   let dataDir: string | null = null;
   let assetsRoot: string | null = null;
@@ -288,7 +245,7 @@ export function checkPackagedAssetsHealth(
     const located = locatePoe2Assets({
       assetsDir: resolveEffectiveAssetsDir(options),
       startDir: options.cwd,
-      env,
+      env: options.env ?? process.env,
     });
     luaDir = located.luaDir;
     dataDir = located.dataDir;
@@ -297,43 +254,21 @@ export function checkPackagedAssetsHealth(
     luaDir = null;
     dataDir = null;
   }
-
-  const explicitMeta = options.metaDir?.trim() || env.POB2_META_FIXTURE_DIR?.trim();
-  let metaDir: string | null = null;
-  if (explicitMeta !== undefined && explicitMeta.length > 0) {
-    metaDir = path.resolve(options.cwd ?? process.cwd(), explicitMeta);
-  } else {
-    metaDir = findRepoTrade2MetaDir(anchors) ?? null;
-  }
-
-  const explicitBricks =
-    options.bricksPath?.trim() || env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]?.trim();
-  let bricksFile: string | null = null;
-  if (explicitBricks !== undefined && explicitBricks.length > 0) {
-    bricksFile = path.resolve(options.cwd ?? process.cwd(), explicitBricks);
-  } else {
-    bricksFile = findRepoSsotFile("builds/waystone_bricks.json", anchors) ?? null;
-  }
-
-  let relicFile: string | null = null;
-  if (options.poolPath !== undefined && options.poolPath.trim().length > 0) {
-    relicFile = path.resolve(options.cwd ?? process.cwd(), options.poolPath);
-  } else {
-    relicFile = findRepoSsotFile("workloads/relic_pool_45.json", anchors) ?? null;
-  }
+  const overridable = checkOverridableData(dataDir, options);
 
   const luaMissing = checkMissingInDir(luaDir, REQUIRED_SSOT_LUA_FILES, "lua");
-  const dataMissing = checkMissingInDir(dataDir, REQUIRED_SSOT_DATA_FILES, "data");
-  const metaMissing = checkMissingInDir(metaDir, REQUIRED_SSOT_TRADE2_META_FILES, "trade2_meta");
-  const wbMissing: string[] = [];
-  if (relicFile === null || !isFile(relicFile)) {
-    wbMissing.push("workloads/relic_pool_45.json");
-  }
-  if (bricksFile === null || !isFile(bricksFile)) {
-    wbMissing.push("builds/waystone_bricks.json");
-  }
+  const dataMissing = [
+    ...checkMissingInDir(dataDir, REQUIRED_SSOT_DATA_FILES, "data"),
+    ...overridable.bricksMissing,
+  ];
+  const metaMissing = overridable.metaMissing;
+  // An explicit directory is echoed as given; the default one only when it is really there.
+  const metaDir =
+    overridable.metaDirIsExplicit || (overridable.metaDir !== null && isDir(overridable.metaDir))
+      ? overridable.metaDir
+      : null;
 
-  const missing = [...luaMissing, ...dataMissing, ...metaMissing, ...wbMissing];
+  const missing = [...luaMissing, ...dataMissing, ...metaMissing];
   return {
     ssotAssetsReady: missing.length === 0,
     packagedMode: false,
@@ -342,11 +277,6 @@ export function checkPackagedAssetsHealth(
       lua: { ready: luaMissing.length === 0, path: luaDir, missing: luaMissing },
       data: { ready: dataMissing.length === 0, path: dataDir, missing: dataMissing },
       trade2Meta: { ready: metaMissing.length === 0, path: metaDir, missing: metaMissing },
-      workloadsAndBuilds: {
-        ready: wbMissing.length === 0,
-        path: bricksFile !== null ? path.dirname(bricksFile) : null,
-        missing: wbMissing,
-      },
     },
     missing,
   };

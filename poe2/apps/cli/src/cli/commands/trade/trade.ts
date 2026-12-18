@@ -378,6 +378,7 @@ async function handleTradePrice(ctx: CliCommandContext, args: readonly string[])
     if (looksLikeTabletItemText(rawText)) {
       const rRes = parseRealm(realm);
       const bundle = loadTrade2MetaBundle(rRes.ok ? rRes.value : "intl", {
+        assetsDir: ctx.options.assetsDir,
         metaDir: parsed.strings.get("--meta-dir") ?? ctx.options.metaDir,
         cwd: ctx.cwd,
         env: ctx.env,

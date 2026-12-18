@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { syncAssetsManifestForDataSubdir } from "./assets/assets_manifest.js";
+import {
+  resolveDefaultTrade2MetaDir,
+  resolveTrade2DriftDirFor,
+} from "./assets/trade2_meta_dirs.js";
 import { fetchTrade2Snapshot } from "./trade2/snapshot.js";
 
 interface FetchCliArgs {
@@ -11,24 +15,8 @@ interface FetchCliArgs {
   readonly help: boolean;
 }
 
-function defaultMetaDir(): string {
-  let cursor = path.dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 4; i += 1) {
-    const candidate = path.join(cursor, "fixtures", "trade2_meta");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      break;
-    }
-    cursor = parent;
-  }
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/trade2_meta");
-}
-
 function parseArgs(argv: readonly string[]): FetchCliArgs {
-  let metaDir = defaultMetaDir();
+  let metaDir = resolveDefaultTrade2MetaDir();
   let driftDir = "";
   let help = false;
 
@@ -57,7 +45,7 @@ function parseArgs(argv: readonly string[]): FetchCliArgs {
 
   return {
     metaDir,
-    driftDir: driftDir.length > 0 ? driftDir : path.join(metaDir, "drifted_1_0"),
+    driftDir: driftDir.length > 0 ? driftDir : resolveTrade2DriftDirFor(metaDir),
     help,
   };
 }
@@ -71,7 +59,15 @@ async function main(): Promise<void> {
     return;
   }
   const summary = await fetchTrade2Snapshot(args.metaDir, args.driftDir);
-  console.log(JSON.stringify({ summary }, null, 2));
+  // The default snapshots are indexed runtime assets; a custom --out is not, and syncs nothing.
+  const manifestSync = syncAssetsManifestForDataSubdir(args.metaDir);
+  console.log(
+    JSON.stringify(
+      { summary, ...(manifestSync !== null ? { assetsManifest: manifestSync.manifestPath } : {}) },
+      null,
+      2,
+    ),
+  );
 }
 
 const isMainEntry =

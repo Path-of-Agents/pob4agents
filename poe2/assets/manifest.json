@@ -5,8 +5,8 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 33,
-    "data": 16,
-    "total": 49
+    "data": 26,
+    "total": 59
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -254,9 +254,59 @@
       "sha256": "8ff2f98127b00b594b627855390c2c452f41c9091dec03560b317b14e1fb51a7"
     },
     {
+      "file": "data/trade2_meta/cn_items.json",
+      "bytes": 3637,
+      "sha256": "909efae298c41491c2e8e7cf1961879ba77507f5c01f5ee52ef4edc9d680272b"
+    },
+    {
+      "file": "data/trade2_meta/cn_leagues.json",
+      "bytes": 465,
+      "sha256": "a2e21b05fbb1d2b6bd6975dd676d02348f1a05319f226241565393d5c6295cbd"
+    },
+    {
+      "file": "data/trade2_meta/cn_stats.json",
+      "bytes": 189772,
+      "sha256": "e76d1c6bb51c623bd580517f0c25a45037a5a7705157691dbd0c1473edafe17f"
+    },
+    {
+      "file": "data/trade2_meta/intl_items.json",
+      "bytes": 3622,
+      "sha256": "9ba1b5af34c70822bc33471fbe5bfd8b75800532443ed99e1db36b8a109136cf"
+    },
+    {
+      "file": "data/trade2_meta/intl_leagues.json",
+      "bytes": 427,
+      "sha256": "a89921364d356ffd267031a1eec9d2c78429321fcef8163b896ac25213a66c29"
+    },
+    {
+      "file": "data/trade2_meta/intl_stats.json",
+      "bytes": 201499,
+      "sha256": "0f1c828c770be32854d770e117be35ec11f60aeba5e309f14f19c711199cb4f0"
+    },
+    {
+      "file": "data/trade2_meta/tw_items.json",
+      "bytes": 3585,
+      "sha256": "7516995bded4d9b1ebe9c010dd1d17f4097d88b17f9b84d3ab17405c2368a7d6"
+    },
+    {
+      "file": "data/trade2_meta/tw_leagues.json",
+      "bytes": 467,
+      "sha256": "ce0f7f83eb9b7e82e6442e2b34d275ee2585cf86cc27704d2d59e5a2a81dd326"
+    },
+    {
+      "file": "data/trade2_meta/tw_stats.json",
+      "bytes": 181958,
+      "sha256": "68b7fa4d532fffd63006c2a933546314fff30713bb4fbe06858415a60b7b2146"
+    },
+    {
       "file": "data/tree_1_0.lua.gz",
       "bytes": 263634,
       "sha256": "f9df0e4945215fa7f30a877db8ef1752c469fa4fe33a21cfcfe7501005a0781c"
+    },
+    {
+      "file": "data/waystone_bricks.json",
+      "bytes": 9272,
+      "sha256": "e0de8128736c9dcbaa2452cf1087c98974103aa886f1cad521e09a20175ed978"
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",

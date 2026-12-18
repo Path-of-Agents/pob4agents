@@ -10,7 +10,7 @@ Zod v4-validated PoE2 `1.0` data regeneration pipeline, PoB2 `Data/*.lua` parser
 - `src/trade2/localization.ts`: Cross-realm `stat_id` alignment (`intl`/`tw`/`cn`) with automatic English fallback and `1.0` launch-week missing-translation reports, plus bilingual base index overlay builder.
 - `src/trade2/schema_fingerprints.ts`: `schema_fingerprints.json` row-count/column/key-shape fingerprinter that fails closed on `1.0` structural breaks (`MISSING_TABLE`, `ROW_COUNT_DROP`, `REMOVED_COLUMN`, `COLUMN_TYPE_CHANGED`, `REQUIRED_FIELD_BROKE`), plus JSON & Markdown version diff reports.
 - `src/trade2/snapshot.ts`, `src/fetch_trade2_snapshot.ts`, `src/trade2/fingerprint.ts`, `src/check_drift.ts`, `src/regenerate.ts`: Offline Trade2 snapshot fetcher, drift checker, and regeneration CLI.
-- `fixtures/trade2_meta/` & `fixtures/schema_fingerprints.json`: Trimmed tri-realm Trade2 metadata snapshots (`drifted_1_0/` included) and baseline structural schema fingerprints.
+- `fixtures/trade2_meta/drifted_1_0/` & `fixtures/schema_fingerprints.json`: The drifted copy of the trimmed tri-realm Trade2 metadata snapshots and the baseline structural schema fingerprints. The baseline snapshots are runtime data and live in `poe2/assets/data/trade2_meta/`; a refresh re-syncs `assets/manifest.json`.
 
 ## Usage
 
@@ -20,7 +20,7 @@ pnpm data-pipeline
 
 # Verify deterministic drift detection against drifted_1_0 fixtures
 node tools/data-pipeline/dist/src/check_drift.js \
-  --baseline tools/data-pipeline/fixtures/trade2_meta \
+  --baseline assets/data/trade2_meta \
   --candidate tools/data-pipeline/fixtures/trade2_meta/drifted_1_0 \
   --expect-drift
 
@@ -36,5 +36,7 @@ pnpm trade2:refresh-cn -- --live --write
 ## Asset Bundle Budget (`TOTAL_BUNDLE_BUDGET_BYTES`)
 
 - The fail-closed SSOT `poe2/assets/data/` bundle budget (`TOTAL_BUNDLE_BUDGET_BYTES` / `TOTAL_DATA_BUNDLE_BUDGET_BYTES`) was raised from `1,572,864` B (`1.50 MiB`) to `2,097,152` B (`2.00 MiB`) to provide sustainable headroom (`~519 KiB` at PoE2 `1.0.0` launch) for ongoing PoE2 `1.0` passive tree, reference, and CN Trade2 dual-source localization refreshes while keeping single-file SEA packaging bounded.
+- The budget counts every file under `poe2/assets/data/`, at any depth, except the nine Trade2 metadata snapshots `{intl,tw,cn}_{leagues,items,stats}.json` in `trade2_meta/`. They are verbatim API responses, not bundles this pipeline generates, and they were outside the budget while they lived under `fixtures/`. Everything else is counted, including a new subdirectory and any other file placed in `trade2_meta/`, so nothing grows the binary unnoticed. The rule is `listBudgetedDataFiles` in `src/assets/ssot_staging.ts` (the names in `src/guards.ts`), and `@pob4agents/schema` states it for the packages (`isBudgetedDataFile`).
+- The writers that add to an existing data directory check that total before they write: `refresh-cn-l10n`, `absorb-zh-pack`, `sync-soul-cores`, `sync-affinity-catalog`, `sync-poe2db-l10n` and `cookbook:build`. `regenerate` (`--write-ssot`, `--emit-ssot`, `--write-gz`) budgets only the bundles it emits, and `build-tree-1-0` writes without a budget check. For those, and for a file added by hand, the shipped directory is checked afterwards: by `pnpm data-pipeline` (the affinity catalog verification and `cookbook:check`), by this package's tests, and by `packages/schema/test/poe2_reference_schema.test.ts` and `packages/importers/test/wegame_ssot_coverage_gate.test.ts`.
 - `CnTrade2RefreshReport.items.singletonAlignedPairs` is diagnostic audit output emitted only in CLI/API refresh reports (never persisted to runtime `poe2/assets/data/*` bundles). It is capped at `200` entries (`MAX_REPORT_SINGLETON_ALIGNED_PAIRS`), with `items.singletonUniqueAligned` reporting the exact full count and `items.singletonAlignedPairsTruncated` flagging truncation.
 

@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { resolveDefaultTrade2MetaDir } from "../src/assets/trade2_meta_dirs.js";
 import {
   computeDisplayTiers,
   isPoE1DormantCurrency,
@@ -22,11 +22,7 @@ import { extractPob2LuaDataDir, runRegeneratePipeline } from "../src/regenerate.
 import { SchemaValidationError } from "../src/schemas.js";
 import { isRecord, isUnknownArray } from "../src/types.js";
 
-const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
-const TOOL_ROOT = path.resolve(TEST_DIR, "..");
-const BASE_FIXTURES_DIR = TOOL_ROOT.endsWith(`${path.sep}dist`)
-  ? path.resolve(TOOL_ROOT, "../fixtures/trade2_meta")
-  : path.resolve(TOOL_ROOT, "fixtures/trade2_meta");
+const BASE_FIXTURES_DIR = resolveDefaultTrade2MetaDir();
 
 const SAMPLE_BASES_LUA = `
 -- PoB2 Bases sample

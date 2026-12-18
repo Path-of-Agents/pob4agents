@@ -26,7 +26,6 @@ export {
 } from "./load_fixups.js";
 export {
   cxToCraftPriceBook,
-  findRepoSsotFile,
   loadCraftEngineFromDir,
   loadCraftJackpotWhitelistFromFile,
   loadRelicPoolFromFile,
@@ -34,7 +33,6 @@ export {
   loadTrade2MetaBundleFromDir,
   loadWaystoneBricksFromFile,
   resolveDefaultLeagueFromMetaDir,
-  type SsotFixtureFile,
 } from "./ssot_loaders.js";
 export { buildVersionStamp, TARGET_GAME_PATCH } from "./version_stamp.js";
 export {

@@ -16,7 +16,7 @@ import {
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const POE2_ROOT = path.resolve(THIS_DIR, "..", "..", "..", "..");
 const ASSETS_DATA_DIR = path.join(POE2_ROOT, "assets", "data");
-const TRADE2_META_DIR = path.join(POE2_ROOT, "tools", "data-pipeline", "fixtures", "trade2_meta");
+const TRADE2_META_DIR = path.join(ASSETS_DATA_DIR, "trade2_meta");
 
 describe("Affinity catalog integrity and tri-realm Trade2 stat|option mapping", () => {
   it("loads all 97 official Affinity entries with valid tiers, tags, and thresholds", () => {

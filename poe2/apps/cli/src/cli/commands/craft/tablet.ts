@@ -182,6 +182,7 @@ async function handleTabletPlan(ctx: CliCommandContext, args: readonly string[])
   const buildSummarySnapshot = await resolveTabletPlanBuildSnapshot(ctx, parsed);
 
   const metaBundle = loadTrade2MetaBundle(realmRes.value, {
+    assetsDir: ctx.options.assetsDir,
     metaDir: parsed.strings.get("--meta-dir") ?? ctx.options.metaDir,
     cwd: ctx.cwd,
     env: ctx.env,
@@ -368,6 +369,7 @@ async function handleTabletInspect(
   }
 
   const metaBundle = loadTrade2MetaBundle(realmRes.value, {
+    assetsDir: ctx.options.assetsDir,
     metaDir: parsed.strings.get("--meta-dir") ?? ctx.options.metaDir,
     cwd: ctx.cwd,
     env: ctx.env,
@@ -508,6 +510,7 @@ function handleTabletRegex(ctx: CliCommandContext, args: readonly string[]): num
   );
 
   const metaBundle = loadTrade2MetaBundle(realmRes.value, {
+    assetsDir: ctx.options.assetsDir,
     metaDir: parsed.strings.get("--meta-dir") ?? ctx.options.metaDir,
     cwd: ctx.cwd,
     env: ctx.env,

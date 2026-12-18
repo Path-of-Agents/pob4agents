@@ -218,6 +218,7 @@ function handleRegexWaystone(ctx: CliCommandContext, args: readonly string[]): n
     throw realmRes.error;
   }
   const bricksDoc = loadWaystoneBricks({
+    assetsDir: ctx.options.assetsDir,
     bricksPath: parsed.strings.get("--bricks-file") ?? ctx.options.bricksPath,
     cwd: ctx.cwd,
     env: ctx.env,

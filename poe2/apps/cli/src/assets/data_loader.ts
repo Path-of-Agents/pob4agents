@@ -2,7 +2,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  findRepoSsotFile,
   loadCraftEngineFromDir,
   loadCraftJackpotWhitelistFromFile,
   loadRelicPoolFromFile,
@@ -23,7 +22,7 @@ import type {
   ModPoolEngine,
   ParseJackpotWhitelistOptions,
 } from "@pob4agents/craft";
-import { findRepoTrade2MetaDir, loadAffinityCatalogFromDir } from "@pob4agents/importers";
+import { findBundledTrade2MetaDir, loadAffinityCatalogFromDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type {
   Realm,
@@ -33,12 +32,8 @@ import type {
   WaystoneBricksDoc,
 } from "@pob4agents/solvers";
 
-import {
-  findRepoAnchorDirs,
-  resolveEffectiveAssetsDir,
-  resolvePackagedTrade2MetaDir,
-  resolvePackagedWaystoneBricksPath,
-} from "./ssot_assets.js";
+import { resolveEffectiveAssetsDir } from "./ssot_assets.js";
+import { SSOT_TRADE2_META_SUBDIR, SSOT_WAYSTONE_BRICKS_FILE } from "./ssot_required.js";
 
 export interface DataLoadOptions {
   readonly assetsDir?: string | undefined;
@@ -107,6 +102,45 @@ export function loadAffinityCatalogAsset(options: DataLoadOptions = {}): Affinit
   return loadAffinityCatalogFromDir(assets.dataDir);
 }
 
+/** The located asset data directory; undefined when no asset root is found. */
+function locateAssetDataDir(options: DataLoadOptions): string | undefined {
+  try {
+    return locatePoe2Assets({
+      assetsDir: resolveEffectiveAssetsDir(options),
+      startDir: options.cwd,
+      env: options.env,
+    }).dataDir;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A file in the located asset data directory; undefined when it or the assets are missing. */
+function findBundledDataFile(name: string, options: DataLoadOptions): string | undefined {
+  const dataDir = locateAssetDataDir(options);
+  if (dataDir === undefined) {
+    return undefined;
+  }
+  const filePath = path.join(dataDir, name);
+  return fs.existsSync(filePath) ? filePath : undefined;
+}
+
+/**
+ * Where the bundled copy of a data entry is read from, quoted for a hint. A custom assets
+ * directory moves it away from the executable, so the hint names the place that was searched
+ * instead of the default layout.
+ */
+function describeBundledDataPath(name: string, options: DataLoadOptions): string {
+  const dataDir = locateAssetDataDir(options);
+  if (dataDir !== undefined) {
+    return `'${echoPath(path.join(dataDir, name))}'`;
+  }
+  const assetsDir = resolveEffectiveAssetsDir(options);
+  return assetsDir === undefined
+    ? `'assets/ssot/data/${name}' alongside pob2`
+    : `'${echoPath(path.join(assetsDir, "data", name))}'`;
+}
+
 export function resolveTrade2MetaDir(options: DataLoadOptions = {}): string {
   const env = options.env ?? process.env;
   const explicit = options.metaDir?.trim() || env.POB2_META_FIXTURE_DIR?.trim();
@@ -119,21 +153,21 @@ export function resolveTrade2MetaDir(options: DataLoadOptions = {}): string {
         `Trade2 metadata directory missing intl_stats.json: ${resolved}`,
         {
           exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-          hint: "Ensure the bundled 'assets/ssot/trade2_meta/' directory is intact alongside pob2, or set POB2_META_FIXTURE_DIR.",
+          hint: `--meta-dir or POB2_META_FIXTURE_DIR names that directory: point it at a complete snapshot, or drop the override to read ${describeBundledDataPath(SSOT_TRADE2_META_SUBDIR, options)}.`,
         },
       );
     }
     return resolved;
   }
 
-  const packagedMeta = resolvePackagedTrade2MetaDir(options);
-  if (packagedMeta !== undefined) {
-    return packagedMeta;
-  }
-
-  const repoMeta = findRepoTrade2MetaDir(findRepoAnchorDirs(options.cwd));
-  if (repoMeta !== undefined) {
-    return repoMeta;
+  const bundledMeta = findBundledTrade2MetaDir({
+    assetsDir: resolveEffectiveAssetsDir(options),
+    execPath: options.execPath,
+    env,
+    cwd: options.cwd,
+  });
+  if (bundledMeta !== undefined) {
+    return bundledMeta;
   }
 
   throw new AppError(
@@ -142,7 +176,7 @@ export function resolveTrade2MetaDir(options: DataLoadOptions = {}): string {
     "Could not locate Trade2 offline metadata fixtures ({intl,tw,cn}_{leagues,items,stats}.json).",
     {
       exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-      hint: "Ensure the bundled 'assets/ssot/trade2_meta/' directory is present alongside pob2, or set POB2_META_FIXTURE_DIR.",
+      hint: `Ensure ${describeBundledDataPath(SSOT_TRADE2_META_SUBDIR, options)} holds them, or set POB2_META_FIXTURE_DIR.`,
     },
   );
 }
@@ -161,8 +195,7 @@ export function loadWaystoneBricks(options: DataLoadOptions = {}): WaystoneBrick
   if (explicit !== undefined && explicit.length > 0) {
     filePath = path.resolve(options.cwd ?? process.cwd(), explicit);
   } else {
-    filePath = resolvePackagedWaystoneBricksPath(options);
-    filePath ??= findRepoSsotFile("builds/waystone_bricks.json", findRepoAnchorDirs(options.cwd));
+    filePath = findBundledDataFile(SSOT_WAYSTONE_BRICKS_FILE, options);
   }
 
   if (filePath === undefined) {
@@ -172,7 +205,7 @@ export function loadWaystoneBricks(options: DataLoadOptions = {}): WaystoneBrick
       "Could not locate waystone_bricks.json asset.",
       {
         exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-        hint: "Pass --bricks-file <path>, set POB2_WAYSTONE_BRICKS_PATH, or ensure bundled 'assets/ssot/builds/waystone_bricks.json' is present alongside pob2.",
+        hint: `Pass --bricks-file <path>, set POB2_WAYSTONE_BRICKS_PATH, or ensure ${describeBundledDataPath(SSOT_WAYSTONE_BRICKS_FILE, options)} is present.`,
       },
     );
   }

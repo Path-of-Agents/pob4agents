@@ -5,18 +5,26 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
-import { Poe2ReferenceBundleSchema, TOTAL_DATA_BUNDLE_BUDGET_BYTES } from "../src/index.js";
+import {
+  isBudgetedDataFile,
+  Poe2ReferenceBundleSchema,
+  TOTAL_DATA_BUNDLE_BUDGET_BYTES,
+  TRADE2_META_DATA_SUBDIR,
+  TRADE2_META_SNAPSHOT_FILES,
+} from "../src/index.js";
 import { Poe2ReferenceEntrySchema } from "../src/poe2_reference.js";
 
-function walkDiskBytes(dir: string): number {
+// The bytes the data budget counts: every file under the data directory that `isBudgetedDataFile`
+// accepts. The data pipeline enforces the same rule on its side (tools/data-pipeline/src/guards.ts).
+function budgetedDataBytes(dataDir: string): number {
   let total = 0;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const abs = path.join(dir, entry.name);
-    const stat = fs.lstatSync(abs);
-    if (stat.isDirectory()) {
-      total += walkDiskBytes(abs);
-    } else if (stat.isFile()) {
-      total += stat.size;
+  for (const entry of fs.readdirSync(dataDir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const abs = path.join(entry.parentPath, entry.name);
+    if (isBudgetedDataFile(path.relative(dataDir, abs).split(path.sep).join("/"))) {
+      total += fs.statSync(abs).size;
     }
   }
   return total;
@@ -89,11 +97,27 @@ describe("@pob4agents/schema — PoE2 1.0 offline reference bundle strict contra
     const kinds = new Set(bundle.entries.map((e) => e.kind));
     assert.deepEqual(kinds, new Set(["keyword", "ascendancy", "keystone", "unique"]));
 
-    const totalDataBytes = walkDiskBytes(dataDir);
+    const totalDataBytes = budgetedDataBytes(dataDir);
     assert.ok(
       totalDataBytes <= TOTAL_DATA_BUNDLE_BUDGET_BYTES,
-      `assets/data total bytes (${totalDataBytes}) exceeds 2.00 MiB budget (${TOTAL_DATA_BUNDLE_BUDGET_BYTES})`,
+      `assets/data total bytes (${totalDataBytes}, every file at any depth except the Trade2 snapshots in ${TRADE2_META_DATA_SUBDIR}/) exceeds 2.00 MiB budget (${TOTAL_DATA_BUNDLE_BUDGET_BYTES})`,
     );
+  });
+
+  it("budgets every data file except the nine Trade2 snapshots, wherever else a file sits", () => {
+    assert.equal(TRADE2_META_SNAPSHOT_FILES.length, 9);
+    for (const name of TRADE2_META_SNAPSHOT_FILES) {
+      assert.equal(isBudgetedDataFile(`${TRADE2_META_DATA_SUBDIR}/${name}`), false, name);
+      // The same name anywhere else is an ordinary data file.
+      assert.equal(isBudgetedDataFile(name), true, name);
+      assert.equal(isBudgetedDataFile(`future/${TRADE2_META_DATA_SUBDIR}/${name}`), true, name);
+      assert.equal(isBudgetedDataFile(`${TRADE2_META_DATA_SUBDIR}/nested/${name}`), true, name);
+    }
+    // An extra file beside the snapshots is counted: the directory is not a way around the budget.
+    assert.equal(isBudgetedDataFile(`${TRADE2_META_DATA_SUBDIR}/extra.json`), true);
+    assert.equal(isBudgetedDataFile(`${TRADE2_META_DATA_SUBDIR}/intl_stats.json.gz`), true);
+    assert.equal(isBudgetedDataFile("mechanics_facts.json"), true);
+    assert.equal(isBudgetedDataFile("future/extra.json"), true);
   });
 
   it("keeps TOTAL_DATA_BUNDLE_BUDGET_BYTES equal to data-pipeline TOTAL_BUNDLE_BUDGET_BYTES", async () => {
@@ -106,5 +130,11 @@ describe("@pob4agents/schema — PoE2 1.0 offline reference bundle strict contra
     const pipelineBudget: unknown = Reflect.get(guardsMod, "TOTAL_BUNDLE_BUDGET_BYTES");
     assert.equal(typeof pipelineBudget, "number");
     assert.equal(pipelineBudget, TOTAL_DATA_BUNDLE_BUDGET_BYTES);
+
+    // The budget is one rule only if both sides also leave the same files out of it.
+    assert.equal(Reflect.get(guardsMod, "TRADE2_META_DATA_SUBDIR"), TRADE2_META_DATA_SUBDIR);
+    assert.deepEqual(Reflect.get(guardsMod, "TRADE2_META_SNAPSHOT_FILES"), [
+      ...TRADE2_META_SNAPSHOT_FILES,
+    ]);
   });
 });

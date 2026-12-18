@@ -14,6 +14,10 @@ import {
   resolveDefaultSsotDataDir,
   verifyCrossAssetInvariants,
 } from "../src/assets/emit_ssot.js";
+import {
+  resolveDefaultTrade2DriftDir,
+  resolveDefaultTrade2MetaDir,
+} from "../src/assets/trade2_meta_dirs.js";
 import { runRegenerateCli } from "../src/cli.js";
 import { EMPTY_POBTOOLS_ZH_PACK } from "../src/common/pobtools_zh.js";
 import { runRegeneratePipeline } from "../src/pipeline_runner.js";
@@ -37,8 +41,8 @@ const TOOL_ROOT = path.resolve(TEST_DIR, "..");
 const FIXTURES_ROOT = TOOL_ROOT.endsWith(`${path.sep}dist`)
   ? path.resolve(TOOL_ROOT, "../fixtures")
   : path.resolve(TOOL_ROOT, "fixtures");
-const BASE_META_DIR = path.join(FIXTURES_ROOT, "trade2_meta");
-const DRIFTED_META_DIR = path.join(BASE_META_DIR, "drifted_1_0");
+const BASE_META_DIR = resolveDefaultTrade2MetaDir();
+const DRIFTED_META_DIR = resolveDefaultTrade2DriftDir();
 const BASELINE_FP_PATH = path.join(FIXTURES_ROOT, "schema_fingerprints.json");
 
 describe("Duplicate stat_id string[], english_verbatim, P0/P1/P2 tiering, and waystone/craftCore intents", () => {

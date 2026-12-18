@@ -16,8 +16,15 @@ import {
 import { type CliCapture, captureCli as captureCliWith } from "./support/cli.js";
 
 const REPO_ROOT = findUpDir("pnpm-workspace.yaml") ?? process.cwd();
-const META_DIR = path.join(REPO_ROOT, "tools", "data-pipeline", "fixtures", "trade2_meta");
-const DRIFTED_META_DIR = path.join(META_DIR, "drifted_1_0");
+const META_DIR = path.join(REPO_ROOT, "assets", "data", "trade2_meta");
+const DRIFTED_META_DIR = path.join(
+  REPO_ROOT,
+  "tools",
+  "data-pipeline",
+  "fixtures",
+  "trade2_meta",
+  "drifted_1_0",
+);
 const TABLETS_DIR = path.join(REPO_ROOT, "tools", "golden-parity", "fixtures", "tablets");
 const RELIC_POOL = path.join(
   REPO_ROOT,

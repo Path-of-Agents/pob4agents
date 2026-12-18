@@ -6,11 +6,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { AppError, EXIT_CODES } from "@pob4agents/core";
-import { buildCxPriceBook, findRepoTrade2MetaDir } from "@pob4agents/importers";
+import { buildCxPriceBook } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import {
   cxToCraftPriceBook,
-  findRepoSsotFile,
   loadCraftEngineFromDir,
   loadCraftJackpotWhitelistFromFile,
   loadRelicPoolFromFile,
@@ -22,33 +21,38 @@ import {
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DATA_DIR = locatePoe2Assets({ startDir: THIS_DIR }).dataDir;
-const TRADE2_META_DIR = findRepoTrade2MetaDir([THIS_DIR]) ?? "";
+const TRADE2_META_DIR = path.join(ASSETS_DATA_DIR, "trade2_meta");
+const WAYSTONE_BRICKS_PATH = path.join(ASSETS_DATA_DIR, "waystone_bricks.json");
+// The sample relic pool is a parity fixture only: no loader looks it up, so the test names it.
+const RELIC_POOL_FIXTURE = path.join(
+  path.dirname(locatePoe2Assets({ startDir: THIS_DIR }).assetsRoot),
+  "tools",
+  "golden-parity",
+  "fixtures",
+  "workloads",
+  "relic_pool_45.json",
+);
 
 describe("SSOT static data loaders", () => {
-  it("findRepoSsotFile locates checkout fixtures and prioritizes explicit anchor dirs", () => {
-    const bricks = findRepoSsotFile("builds/waystone_bricks.json", [THIS_DIR]);
-    const relics = findRepoSsotFile("workloads/relic_pool_45.json", [THIS_DIR]);
-    assert.ok(bricks !== undefined && fs.existsSync(bricks));
-    assert.ok(relics !== undefined && fs.existsSync(relics));
-
-    const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ssot-anchor-"));
-    try {
-      const nested = path.join(sandboxRoot, "nested", "dir");
-      const customBricks = path.join(
-        sandboxRoot,
-        "tools",
-        "golden-parity",
-        "fixtures",
-        "builds",
-        "waystone_bricks.json",
-      );
-      fs.mkdirSync(nested, { recursive: true });
-      fs.mkdirSync(path.dirname(customBricks), { recursive: true });
-      fs.writeFileSync(customBricks, "{}", "utf8");
-      assert.equal(findRepoSsotFile("builds/waystone_bricks.json", [nested]), customBricks);
-    } finally {
-      fs.rmSync(sandboxRoot, { recursive: true, force: true });
+  it("finds the waystone bricks and the Trade2 snapshot in the located asset data directory", () => {
+    assert.ok(fs.existsSync(WAYSTONE_BRICKS_PATH));
+    for (const realm of ["intl", "tw", "cn"]) {
+      for (const kind of ["leagues", "items", "stats"]) {
+        assert.ok(fs.existsSync(path.join(TRADE2_META_DIR, `${realm}_${kind}.json`)));
+      }
     }
+    // A missing brick table names the path it looked at, and the hint says where the default copy
+    // sits relative to whichever assets directory is in use, not beside the executable.
+    const missingBricks = path.join(ASSETS_DATA_DIR, "no_such_bricks.json");
+    assert.throws(
+      () => loadWaystoneBricksFromFile(missingBricks),
+      (err: unknown) =>
+        err instanceof AppError &&
+        err.code === "POE2-ASSET-NOT-FOUND" &&
+        err.message.includes(missingBricks) &&
+        (err.hint ?? "").includes("'data/waystone_bricks.json' in its assets directory") &&
+        !(err.hint ?? "").includes("alongside pob2"),
+    );
   });
 
   it("loadCraftEngineFromDir loads and caches real SSOT crafting data and fails on missing dir", () => {
@@ -155,14 +159,10 @@ describe("SSOT static data loaders", () => {
   });
 
   it("loadWaystoneBricksFromFile and loadRelicPoolFromFile parse real fixtures and throw when missing", () => {
-    const bricksPath = findRepoSsotFile("builds/waystone_bricks.json", [THIS_DIR]);
-    const relicsPath = findRepoSsotFile("workloads/relic_pool_45.json", [THIS_DIR]);
-    assert.ok(bricksPath !== undefined && relicsPath !== undefined);
-
-    const bricksDoc = loadWaystoneBricksFromFile(bricksPath);
+    const bricksDoc = loadWaystoneBricksFromFile(WAYSTONE_BRICKS_PATH);
     assert.ok(bricksDoc.bricks.length >= 16);
 
-    const relicDoc = loadRelicPoolFromFile(relicsPath);
+    const relicDoc = loadRelicPoolFromFile(RELIC_POOL_FIXTURE);
     assert.ok(relicDoc.relics.length > 0);
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-fixture-missing-"));

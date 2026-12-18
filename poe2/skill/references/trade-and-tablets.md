@@ -34,7 +34,7 @@ pob2 trade recommend --slot S [--league L] [--budget N --currency exalted|divine
 
 - Cookies are sent ONLY to their realm's allowlisted host (keep `POB2_PROXY` trusted), scrubbed from process env immediately after load (`delete process.env.*`), and redacted from all logs/errors/JSON.
 - **Expired Configured Cookie Notice**: When a user-configured cookie (`POB2_POESESSID`, `POB2_POE_COOKIE`, or `POB2_CN_POESESSID`) returns `401`/`403`/login-required, the CLI emits an explicit one-line warning (both JSON `warnings[]` and Markdown, zero cookie echo) prompting a refresh while degrading cleanly; when no cookie was configured, zero cookie-expiry warning is emitted.
-- **Bundled Trade2 Metadata**: Tri-realm `{intl,tw,cn}_{leagues,items,stats}.json` metadata ships bundled under `assets/ssot/trade2_meta` alongside the `pob2` binary (zero extra setup required for `--offline` or fallback mode); set `POB2_META_FIXTURE_DIR` only if you want to override it with a custom snapshot directory.
+- **Bundled Trade2 Metadata**: Tri-realm `{intl,tw,cn}_{leagues,items,stats}.json` metadata ships bundled under `assets/ssot/data/trade2_meta` alongside the `pob2` binary (zero extra setup required for `--offline` or fallback mode); set `POB2_META_FIXTURE_DIR` only if you want to override it with a custom snapshot directory.
 
 ## 3. Map Device Tablets (`pob2 tablet`) & Sekhema Relics
 ```powershell

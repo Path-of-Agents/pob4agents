@@ -60,6 +60,8 @@ export interface ApplyCnTrade2RefreshOptions {
   readonly docs: RawDualSourceTrade2Docs;
   readonly assetsDataDir: string;
   readonly trade2MetaDir?: string | undefined;
+  /** Where the drifted CN copy goes; defaults to the drift directory paired with `trade2MetaDir`. */
+  readonly trade2DriftDir?: string | undefined;
   readonly zhDir?: string | undefined;
   readonly patch?: string | undefined;
   readonly write?: boolean | undefined;
@@ -365,10 +367,11 @@ function writeJsonAtomic(filePath: string, payload: unknown): void {
 
 export function writeCnTrade2MetaFixtures(
   trade2MetaDir: string,
+  trade2DriftDir: string,
   docs: RawDualSourceTrade2Docs,
 ): string[] {
   const absMeta = path.resolve(trade2MetaDir);
-  const driftDir = path.join(absMeta, "drifted_1_0");
+  const driftDir = path.resolve(trade2DriftDir);
   const { keepIds, driftRemoveIds } = selectStatIdsFromIntl(docs.intlStats);
   const cnLeaguesTrimmed = trimLeagues(docs.cnLeagues);
   const cnItemsTrimmed = trimItemsWithStats(docs.cnItems).doc;

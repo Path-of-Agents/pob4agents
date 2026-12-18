@@ -10,7 +10,8 @@ import {
   REQUIRED_SSOT_DATA_FILES,
   REQUIRED_SSOT_LUA_FILES,
   REQUIRED_SSOT_TRADE2_META_FILES,
-  REQUIRED_SSOT_WORKLOAD_BUILD_FILES,
+  SSOT_TRADE2_META_SUBDIR,
+  SSOT_WAYSTONE_BRICKS_FILE,
 } from "../src/assets/ssot_required.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -94,65 +95,30 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
     name.toLowerCase().endsWith(".lua"),
   );
 
-  // 2. Data files: assets/data/*.{json,json.gz,lua.gz} + CHANGELOG.md -> <outDir>/assets/ssot/data/
+  // 2. Data files: assets/data/**/*.{json,json.gz,lua.gz} + CHANGELOG.md -> <outDir>/assets/ssot/data/
+  //    Recursive, so the Trade2 snapshots in data/trade2_meta/ ship with the rest of the data.
   const dataRel = typeof ssotCfg.data === "string" ? ssotCfg.data : "assets/data";
   const dataSrc = path.join(REPO_ROOT, ...dataRel.split("/"));
   const dataDest = path.join(ssotDist, "data");
-  const dataFiles = copyFilteredDir(dataSrc, dataDest, ssotDist, (name) => {
-    const low = name.toLowerCase();
-    return (
-      low.endsWith(".json") ||
-      low.endsWith(".json.gz") ||
-      low.endsWith(".lua.gz") ||
-      name === "CHANGELOG.md"
-    );
-  });
-
-  // 3. Trade2 metadata fixtures (including drifted_1_0/ subdir) -> <outDir>/assets/ssot/trade2_meta/
-  const metaRel =
-    typeof ssotCfg.trade2_meta === "string"
-      ? ssotCfg.trade2_meta
-      : "tools/data-pipeline/fixtures/trade2_meta";
-  const metaSrc = path.join(REPO_ROOT, ...metaRel.split("/"));
-  const metaDest = path.join(ssotDist, "trade2_meta");
-  const metaFiles = copyFilteredDir(
-    metaSrc,
-    metaDest,
+  const dataFiles = copyFilteredDir(
+    dataSrc,
+    dataDest,
     ssotDist,
-    (name) => name.toLowerCase().endsWith(".json"),
+    (name) => {
+      const low = name.toLowerCase();
+      return (
+        low.endsWith(".json") ||
+        low.endsWith(".json.gz") ||
+        low.endsWith(".lua.gz") ||
+        name === "CHANGELOG.md"
+      );
+    },
     true,
   );
 
-  // 4. Workloads (relic_pool_45.json) & Builds (waystone_bricks.json) -> <outDir>/assets/ssot/{workloads,builds}/
-  const singleFileSpecs = Array.isArray(ssotCfg.files)
-    ? ssotCfg.files
-    : [
-        {
-          src: "tools/golden-parity/fixtures/workloads/relic_pool_45.json",
-          dest: "workloads/relic_pool_45.json",
-        },
-        {
-          src: "tools/golden-parity/fixtures/builds/waystone_bricks.json",
-          dest: "builds/waystone_bricks.json",
-        },
-      ];
-  const workloadAndBuildFiles = [];
-  for (const spec of singleFileSpecs) {
-    if (!spec || typeof spec.src !== "string" || typeof spec.dest !== "string") {
-      continue;
-    }
-    const srcAbs = path.join(REPO_ROOT, ...spec.src.split("/"));
-    if (!fs.existsSync(srcAbs) || !fs.statSync(srcAbs).isFile()) {
-      throw new Error(`Missing required SSOT fixture file: ${spec.src}`);
-    }
-    const destAbs = path.join(ssotDist, ...spec.dest.split("/"));
-    fs.mkdirSync(path.dirname(destAbs), { recursive: true });
-    fs.copyFileSync(srcAbs, destAbs);
-    workloadAndBuildFiles.push(spec.dest);
-  }
-
-  // Mandatory post-staging completeness check across ALL 4 SSOT asset groups
-  // The CLI's required lists, plus what only the SEA ships: the changelog and the drift fixture.
+  // Mandatory post-staging completeness check.
+  // The CLI's required lists, plus what only the SEA must ship: the bundles no health check
+  // names and the data changelog.
   const requiredStaged = [
     ...REQUIRED_SSOT_LUA_FILES.map((f) => `lua/${f}`),
     ...REQUIRED_SSOT_DATA_FILES.map((f) => `data/${f}`),
@@ -160,20 +126,13 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
     "data/poe2db_reference.json.gz",
     "data/craft_jackpot_whitelist.json",
     "data/CHANGELOG.md",
-    ...REQUIRED_SSOT_TRADE2_META_FILES.map((f) => `trade2_meta/${f}`),
-    "trade2_meta/drifted_1_0/intl_stats.json",
-    ...REQUIRED_SSOT_WORKLOAD_BUILD_FILES,
+    `data/${SSOT_WAYSTONE_BRICKS_FILE}`,
+    ...REQUIRED_SSOT_TRADE2_META_FILES.map((f) => `data/${SSOT_TRADE2_META_SUBDIR}/${f}`),
   ];
   const missingStaged = requiredStaged.filter(
     (rel) => !fs.existsSync(path.join(ssotDist, ...rel.split("/"))),
   );
-  if (
-    missingStaged.length > 0 ||
-    luaFiles.length === 0 ||
-    dataFiles.length === 0 ||
-    metaFiles.length === 0 ||
-    workloadAndBuildFiles.length < 2
-  ) {
+  if (missingStaged.length > 0 || luaFiles.length === 0 || dataFiles.length === 0) {
     throw new Error(
       `Incomplete SEA SSOT asset staging under ${ssotDist}; missing: ${missingStaged.join(", ") || "empty asset group"}`,
     );
@@ -182,10 +141,7 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
   return {
     lua: luaFiles.length,
     data: dataFiles.length,
-    trade2Meta: metaFiles.length,
-    workloadsAndBuilds: workloadAndBuildFiles.length,
-    totalFiles:
-      luaFiles.length + dataFiles.length + metaFiles.length + workloadAndBuildFiles.length,
+    totalFiles: luaFiles.length + dataFiles.length,
   };
 }
 
@@ -236,7 +192,7 @@ function stageSeaAssets(seaDist) {
   seaAssetsMap["CHANGELOG.md"] = stagedChangelog;
   bundledFiles.push("CHANGELOG.md");
 
-  // Stage ALL 4 runtime SSOT asset groups into <outDir>/assets/ssot/
+  // Stage the runtime SSOT assets (lua and data) into <outDir>/assets/ssot/
   const ssotSummary = stageSsotRuntimeAssets(manifest.ssot, ssotDist);
 
   return { seaAssetsMap, bundledFiles, ssotSummary };

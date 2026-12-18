@@ -55,8 +55,15 @@ function loadMetaDocs(metaDir: string, realm: Realm): RawTrade2RealmDocs {
 
 describe("Gate 2 (#25) Map Device Tablet Pure Kernel", () => {
   const repoRoot = findRepoRoot();
-  const metaDir = path.join(repoRoot, "tools", "data-pipeline", "fixtures", "trade2_meta");
-  const driftedDir = path.join(metaDir, "drifted_1_0");
+  const metaDir = path.join(repoRoot, "assets", "data", "trade2_meta");
+  const driftedDir = path.join(
+    repoRoot,
+    "tools",
+    "data-pipeline",
+    "fixtures",
+    "trade2_meta",
+    "drifted_1_0",
+  );
   const tabletsDir = path.join(repoRoot, "tools", "golden-parity", "fixtures", "tablets");
   const riskyPath = path.join(
     repoRoot,

@@ -19,14 +19,22 @@ import {
 import {
   assertPackagedAssetsHealth,
   httpPostRpc,
+  loadWaystoneBricks,
   resolveEffectiveAssetsDir,
-  resolvePackagedRelicPoolPath,
   resolvePackagedSsotRoot,
-  resolvePackagedTrade2MetaDir,
-  resolvePackagedWaystoneBricksPath,
+  resolveTrade2MetaDir,
   startDaemonServer,
 } from "@pob4agents/pob2-cli";
-import { CliErrorEnvelopeSchema, LoadOutputSchema } from "@pob4agents/schema";
+import {
+  CliErrorEnvelopeSchema,
+  LoadOutputSchema,
+  TRADE2_META_DATA_SUBDIR,
+  TRADE2_META_SNAPSHOT_FILES,
+} from "@pob4agents/schema";
+import {
+  REQUIRED_SSOT_TRADE2_META_FILES,
+  SSOT_TRADE2_META_SUBDIR,
+} from "../src/assets/ssot_required.js";
 import { captureCli } from "./support/cli.js";
 
 const SAMPLE_POE2_BONDED_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -281,17 +289,16 @@ describe("Stage 3 P0 Packaged SSOT Assets Discovery & Health", () => {
         path.join("data", "rune_instill_catalog.json.gz"),
         path.join("data", "poe2_en_bases.json.gz"),
         path.join("data", "poe2_craft_l10n.json.gz"),
-        path.join("trade2_meta", "intl_leagues.json"),
-        path.join("trade2_meta", "intl_items.json"),
-        path.join("trade2_meta", "intl_stats.json"),
-        path.join("trade2_meta", "tw_leagues.json"),
-        path.join("trade2_meta", "tw_items.json"),
-        path.join("trade2_meta", "tw_stats.json"),
-        path.join("trade2_meta", "cn_leagues.json"),
-        path.join("trade2_meta", "cn_items.json"),
-        path.join("trade2_meta", "cn_stats.json"),
-        path.join("workloads", "relic_pool_45.json"),
-        path.join("builds", "waystone_bricks.json"),
+        path.join("data", "trade2_meta", "intl_leagues.json"),
+        path.join("data", "trade2_meta", "intl_items.json"),
+        path.join("data", "trade2_meta", "intl_stats.json"),
+        path.join("data", "trade2_meta", "tw_leagues.json"),
+        path.join("data", "trade2_meta", "tw_items.json"),
+        path.join("data", "trade2_meta", "tw_stats.json"),
+        path.join("data", "trade2_meta", "cn_leagues.json"),
+        path.join("data", "trade2_meta", "cn_items.json"),
+        path.join("data", "trade2_meta", "cn_stats.json"),
+        path.join("data", "waystone_bricks.json"),
       ]) {
         const dest = path.join(ssot, rel);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -301,29 +308,43 @@ describe("Stage 3 P0 Packaged SSOT Assets Discovery & Health", () => {
       const opts = { execPath: fakeExe, env: {}, forcePackagedCheck: true };
       assert.equal(resolvePackagedSsotRoot(fakeExe), ssot);
       assert.equal(resolveEffectiveAssetsDir(opts), ssot);
-      assert.equal(resolvePackagedTrade2MetaDir(opts), path.join(ssot, "trade2_meta"));
-      assert.equal(
-        resolvePackagedWaystoneBricksPath(opts),
-        path.join(ssot, "builds", "waystone_bricks.json"),
-      );
-      assert.equal(
-        resolvePackagedRelicPoolPath(opts),
-        path.join(ssot, "workloads", "relic_pool_45.json"),
-      );
+      const metaDir = path.join(ssot, "data", "trade2_meta");
+      assert.equal(resolveTrade2MetaDir(opts), metaDir);
 
       const health = assertPackagedAssetsHealth(opts);
       assert.equal(health.ssotAssetsReady, true);
       assert.equal(health.packagedMode, true);
       assert.equal(health.missing.length, 0);
+      // The snapshot and the brick table are data files: no group of their own outside data/.
+      assert.deepEqual(Object.keys(health.groups), ["lua", "data", "trade2Meta"]);
+      assert.equal(health.groups.data.path, path.join(ssot, "data"));
+      assert.equal(health.groups.trade2Meta.path, metaDir);
 
-      // Corrupt packaged assets -> fail fast with POE2-ASSET-NOT-FOUND
-      fs.unlinkSync(path.join(ssot, "builds", "waystone_bricks.json"));
+      // The pre-move bundle layout no longer satisfies the check.
+      fs.renameSync(metaDir, path.join(ssot, "trade2_meta"));
       assert.throws(
         () => assertPackagedAssetsHealth(opts),
         (err: unknown) =>
           isRecord(err) &&
           err.code === "POE2-ASSET-NOT-FOUND" &&
-          String(err.message).includes("waystone_bricks.json"),
+          String(err.message).includes("data/trade2_meta/intl_leagues.json"),
+      );
+      // An explicit directory still stands in for the bundled snapshot.
+      assert.equal(
+        assertPackagedAssetsHealth({ ...opts, metaDir: path.join(ssot, "trade2_meta") })
+          .ssotAssetsReady,
+        true,
+      );
+      fs.renameSync(path.join(ssot, "trade2_meta"), metaDir);
+
+      // Corrupt packaged assets -> fail fast with POE2-ASSET-NOT-FOUND
+      fs.unlinkSync(path.join(ssot, "data", "waystone_bricks.json"));
+      assert.throws(
+        () => assertPackagedAssetsHealth(opts),
+        (err: unknown) =>
+          isRecord(err) &&
+          err.code === "POE2-ASSET-NOT-FOUND" &&
+          String(err.message).includes("data/waystone_bricks.json"),
       );
 
       // `pob2 assets --json` surfaces ssotAssetsReady: true in workspace
@@ -333,6 +354,72 @@ describe("Stage 3 P0 Packaged SSOT Assets Discovery & Health", () => {
       assert.equal(assetsRes.code, 0, assetsRes.stdout);
       const assetsObj = parseJsonObj(assetsRes.stdout);
       assert.equal(assetsObj.ssotAssetsReady, true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("requires the snapshot directory and files that the schema package names", () => {
+    // ssot_required.ts cannot import a package (the SEA build loads it as source), so its copy
+    // of the names is held equal to the one every package uses.
+    assert.equal(SSOT_TRADE2_META_SUBDIR, TRADE2_META_DATA_SUBDIR);
+    assert.deepEqual(
+      [...REQUIRED_SSOT_TRADE2_META_FILES].sort(),
+      [...TRADE2_META_SNAPSHOT_FILES].sort(),
+    );
+  });
+
+  it("names the directory it searched when a custom assets directory lacks the snapshot or the bricks", () => {
+    const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pob2-custom-assets-")));
+    try {
+      // Enough for the locator to accept the directory, and nothing a command would then read.
+      const assetsDir = path.join(tmpRoot, "custom-assets");
+      for (const rel of [
+        path.join("lua", "headless_runner.lua"),
+        path.join("data", "mechanics_facts.json"),
+        path.join("data", "modsview_weights.json.gz"),
+      ]) {
+        const dest = path.join(assetsDir, rel);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, "{}", "utf8");
+      }
+      const opts = { assetsDir, env: {} };
+      const metaDir = path.join(assetsDir, "data", "trade2_meta");
+      const bricksPath = path.join(assetsDir, "data", "waystone_bricks.json");
+      const hintOf = (err: unknown): string =>
+        isRecord(err) && typeof err.hint === "string" ? err.hint : "";
+
+      // No fallback to the checkout or to the executable's bundle, and no hint that points there.
+      assert.throws(
+        () => resolveTrade2MetaDir(opts),
+        (err: unknown) =>
+          isRecord(err) &&
+          err.code === "POE2-ASSET-NOT-FOUND" &&
+          hintOf(err).includes(`'${metaDir}'`) &&
+          !hintOf(err).includes("alongside pob2"),
+      );
+      assert.throws(
+        () => loadWaystoneBricks(opts),
+        (err: unknown) =>
+          isRecord(err) &&
+          err.code === "POE2-ASSET-NOT-FOUND" &&
+          hintOf(err).includes(`'${bricksPath}'`) &&
+          !hintOf(err).includes("alongside pob2"),
+      );
+
+      // An override that holds no snapshot is the thing to fix; the hint says so and names the
+      // bundled directory the command would read without it.
+      const emptyMeta = path.join(tmpRoot, "empty-meta");
+      fs.mkdirSync(emptyMeta);
+      assert.throws(
+        () => resolveTrade2MetaDir({ ...opts, metaDir: emptyMeta }),
+        (err: unknown) =>
+          isRecord(err) &&
+          err.code === "POE2-ASSET-NOT-FOUND" &&
+          String(err.message).includes(emptyMeta) &&
+          hintOf(err).includes("--meta-dir or POB2_META_FIXTURE_DIR") &&
+          hintOf(err).includes(`'${metaDir}'`),
+      );
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

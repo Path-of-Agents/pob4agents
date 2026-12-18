@@ -290,6 +290,7 @@ export function resolveDefaultLeagueForRealm(
   let resolvedMetaDir: string | undefined;
   try {
     resolvedMetaDir = resolveTrade2MetaDir({
+      assetsDir: ctx.options.assetsDir,
       metaDir: metaDir ?? ctx.options.metaDir,
       cwd: ctx.cwd,
       env: ctx.env,
@@ -360,6 +361,11 @@ export function createCliSecurableMarketPricer(
           ? envCacheDir
           : path.join(ctx.runtimeDir, "cache");
       statIndexPromise = loadLiveTrade2MetaBundle(realm, {
+        assetsDir: resolveEffectiveAssetsDir({
+          assetsDir: ctx.options.assetsDir,
+          cwd: ctx.cwd,
+          env: ctx.env,
+        }),
         offline: session.offline,
         env: ctx.env,
         cacheDir,

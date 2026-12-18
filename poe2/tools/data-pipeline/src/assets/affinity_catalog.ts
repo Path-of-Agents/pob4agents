@@ -17,9 +17,12 @@ import {
   type RawTrade2AffinityEntry,
   tierFromStatId,
 } from "./affinity_parser.js";
-import { syncAssetsManifestForDataDir } from "./assets_manifest.js";
+import {
+  syncAssetsManifestForDataDir,
+  syncAssetsManifestForDataSubdir,
+} from "./assets_manifest.js";
 import { deterministicGzip, writeGzipAtomic } from "./gzip_io.js";
-import { readGzJsonFile } from "./ssot_staging.js";
+import { computeTotalDataDirBytes, DATA_BUDGET_SCOPE, readGzJsonFile } from "./ssot_staging.js";
 
 export { makeAffinityKey, parsePoe2DbAffinityPage };
 
@@ -197,17 +200,8 @@ export function mergeAffinityStatsIntoRealmDoc(
   return { doc: { ...statsDoc, result: groups }, addedCount, updatedCount };
 }
 
-export function sumDirectoryBytes(dirPath: string): number {
-  let total = 0;
-  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-    const full = path.join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      total += sumDirectoryBytes(full);
-    } else if (entry.isFile()) {
-      total += fs.statSync(full).size;
-    }
-  }
-  return total;
+function budgetedDataDirBytes(dataDir: string): number {
+  return computeTotalDataDirBytes(dataDir, new Map());
 }
 
 export interface VerifyAffinityCatalogResult {
@@ -241,7 +235,7 @@ export function verifyAffinityCatalogOffline(
       intlMatchedCount: 0,
       cnMatchedCount: 0,
       twMatchedCount: 0,
-      totalAssetsDataBytes: fs.existsSync(assetsDataDir) ? sumDirectoryBytes(assetsDataDir) : 0,
+      totalAssetsDataBytes: fs.existsSync(assetsDataDir) ? budgetedDataDirBytes(assetsDataDir) : 0,
       budgetBytes,
       violations: [`Missing ${AFFINITY_CATALOG_FILE} in ${assetsDataDir}`],
     };
@@ -310,9 +304,11 @@ export function verifyAffinityCatalogOffline(
     violations.push("tw_stats.json contains 0 affinity stat entries");
   }
 
-  const totalAssetsDataBytes = sumDirectoryBytes(assetsDataDir);
+  const totalAssetsDataBytes = budgetedDataDirBytes(assetsDataDir);
   if (totalAssetsDataBytes > budgetBytes) {
-    violations.push(`assets/data size ${totalAssetsDataBytes} B exceeds budget ${budgetBytes} B`);
+    violations.push(
+      `assets/data size ${totalAssetsDataBytes} B exceeds budget ${budgetBytes} B (counting ${DATA_BUDGET_SCOPE})`,
+    );
   }
   return {
     ok: violations.length === 0,
@@ -347,10 +343,10 @@ export function writeAffinityCatalogAndTradeMeta(params: {
   const existingPath = path.join(params.assetsDataDir, AFFINITY_CATALOG_FILE);
   const existingBytes = fs.existsSync(existingPath) ? fs.statSync(existingPath).size : 0;
   const projectedTotal =
-    sumDirectoryBytes(params.assetsDataDir) - existingBytes + gz.gzBuffer.byteLength;
+    budgetedDataDirBytes(params.assetsDataDir) - existingBytes + gz.gzBuffer.byteLength;
   if (projectedTotal > budgetBytes) {
     throw new Error(
-      `BLOCK_FATAL: Projected assets/data size ${projectedTotal} B exceeds ${budgetBytes} B.`,
+      `BLOCK_FATAL: Projected assets/data size ${projectedTotal} B exceeds ${budgetBytes} B (counting ${DATA_BUDGET_SCOPE}).`,
     );
   }
   const meta = writeGzipAtomic(existingPath, params.catalog);
@@ -386,9 +382,11 @@ export function writeAffinityCatalogAndTradeMeta(params: {
   }
 
   syncAssetsManifestForDataDir(params.assetsDataDir);
+  // The snapshots are indexed too, and may sit in another assets tree than `assetsDataDir`.
+  syncAssetsManifestForDataSubdir(params.trade2MetaDir);
   return {
     diskBytes: meta.diskBytes,
-    totalAssetsDataBytes: sumDirectoryBytes(params.assetsDataDir),
+    totalAssetsDataBytes: budgetedDataDirBytes(params.assetsDataDir),
     addedByRealm,
   };
 }

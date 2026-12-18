@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
+import { resolveDefaultTrade2MetaDir } from "./assets/trade2_meta_dirs.js";
 import { DepthGuardError, PayloadSizeError } from "./guards.js";
 import {
   type PipelineProfile,
@@ -29,30 +30,13 @@ interface ParsedCliArgs {
   readonly options: RegenerateOptions;
 }
 
-function defaultFixturesRoot(): string {
-  let cursor = path.dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 4; i += 1) {
-    const candidate = path.join(cursor, "fixtures");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      break;
-    }
-    cursor = parent;
-  }
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures");
-}
-
 function isPipelineProfile(val: string): val is PipelineProfile {
   return VALID_PROFILES.has(val);
 }
 
 function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
-  const fixturesRoot = defaultFixturesRoot();
   let command: CliSubcommand = "regenerate";
-  let metaDir = path.join(fixturesRoot, "trade2_meta");
+  let metaDir = resolveDefaultTrade2MetaDir();
   let luaDataDir: string | undefined;
   let poe2RootDir: string | undefined;
   let zhDir: string | undefined;

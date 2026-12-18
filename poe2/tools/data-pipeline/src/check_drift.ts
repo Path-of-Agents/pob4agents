@@ -13,6 +13,7 @@ import {
   verifySoulCoreMetadataCatalog,
 } from "./assets/soul_cores_metadata.js";
 import { readGzJsonFile } from "./assets/ssot_staging.js";
+import { resolveDefaultTrade2MetaDir } from "./assets/trade2_meta_dirs.js";
 import { RuneInstillCatalogDocSchema } from "./common/schemas.js";
 import { parseWithSchema } from "./schemas.js";
 import { compareSnapshots, computeSnapshotFingerprint } from "./trade2/fingerprint.js";
@@ -27,24 +28,8 @@ interface DriftCliArgs {
   readonly help: boolean;
 }
 
-function defaultFixturesDir(): string {
-  let cursor = path.dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 4; i += 1) {
-    const candidate = path.join(cursor, "fixtures", "trade2_meta");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      break;
-    }
-    cursor = parent;
-  }
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/trade2_meta");
-}
-
 function parseArgs(argv: readonly string[]): DriftCliArgs {
-  let baselineDir = defaultFixturesDir();
+  let baselineDir = resolveDefaultTrade2MetaDir();
   let candidateDir: string | null = null;
   let json = false;
   let expectDrift = false;
@@ -139,7 +124,7 @@ export function runDriftCli(argv: readonly string[]): number {
     const fp = computeSnapshotFingerprint(args.baselineDir);
     const soulCoreCheck = checkDefaultSoulCoreMetadata();
     const affinityCheck =
-      path.resolve(args.baselineDir) === path.resolve(defaultFixturesDir())
+      path.resolve(args.baselineDir) === path.resolve(resolveDefaultTrade2MetaDir())
         ? checkDefaultAffinityCatalog(args.baselineDir)
         : null;
     if (args.json) {

@@ -53,7 +53,17 @@ export function resolveParityPaths(
   const poe2AssetsDir = path.join(root, "assets");
   const poe2LuaDir = path.join(poe2AssetsDir, "lua");
   const poe2DataDir = path.join(poe2AssetsDir, "data");
-  const metaFixtureDir = path.join(root, "tools", "data-pipeline", "fixtures", "trade2_meta");
+  // The baseline snapshot and the brick table are runtime assets; only the drifted snapshot,
+  // which exists to exercise drift handling, is a tool fixture.
+  const metaFixtureDir = path.join(poe2DataDir, "trade2_meta");
+  const driftedMetaDir = path.join(
+    root,
+    "tools",
+    "data-pipeline",
+    "fixtures",
+    "trade2_meta",
+    "drifted_1_0",
+  );
   const fixturesDir = path.join(root, "tools", "golden-parity", "fixtures");
   const oracleSnapshotsPath = path.join(fixturesDir, "oracle_snapshots.json");
   const buildsDir = path.join(fixturesDir, "builds");
@@ -70,13 +80,13 @@ export function resolveParityPaths(
     poe2DataDir,
     weightsGzPath: path.join(poe2DataDir, "modsview_weights.json.gz"),
     metaFixtureDir,
-    driftedMetaDir: path.join(metaFixtureDir, "drifted_1_0"),
+    driftedMetaDir,
     fixturesDir,
     buildsDir,
     tabletsDir,
     tabletsManifestPath: path.join(tabletsDir, "manifest.json"),
     riskySummaryPath: path.join(buildsDir, "sample_summary_risky.json"),
-    waystoneBricksPath: path.join(buildsDir, "waystone_bricks.json"),
+    waystoneBricksPath: path.join(poe2DataDir, "waystone_bricks.json"),
     workloadsDir,
     craftCasesPath: path.join(workloadsDir, "craft_cases.json"),
     relicPoolPath: path.join(workloadsDir, "relic_pool_45.json"),

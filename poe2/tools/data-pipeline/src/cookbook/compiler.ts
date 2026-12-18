@@ -6,6 +6,7 @@ import { parseCookbookMarkdown } from "@pob4agents/core";
 import { z } from "zod";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
+import { DATA_BUDGET_SCOPE, listBudgetedDataFiles } from "../assets/ssot_staging.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import { type CookbookCompileViolation, validateEntrySecurity } from "./security.js";
 
@@ -331,11 +332,10 @@ function computeDataDirBundleBytes(outPath: string, candidateDiskBytes: number):
   if (!fs.existsSync(dataDir) || !fs.statSync(dataDir).isDirectory()) {
     return total;
   }
-  for (const dirent of fs.readdirSync(dataDir, { withFileTypes: true })) {
-    if (!dirent.isFile() || dirent.name.toLowerCase() === targetBase) {
-      continue;
+  for (const file of listBudgetedDataFiles(dataDir)) {
+    if (file.relPath.toLowerCase() !== targetBase) {
+      total += file.size;
     }
-    total += fs.statSync(path.join(dataDir, dirent.name)).size;
   }
   return total;
 }
@@ -360,7 +360,7 @@ export function buildCookbookAsset(options: CookbookBuildOptions = {}): Cookbook
   const totalDataDirBytes = computeDataDirBundleBytes(outPath, staged.gzBuffer.byteLength);
   if (totalDataDirBytes > TOTAL_BUNDLE_BUDGET_BYTES) {
     throw new Error(
-      `BLOCK_FATAL: Total SSOT assets/data bundle size ${totalDataDirBytes} bytes exceeds hard budget ${TOTAL_BUNDLE_BUDGET_BYTES} bytes (2.00 MiB).`,
+      `BLOCK_FATAL: Total SSOT assets/data bundle size ${totalDataDirBytes} bytes exceeds hard budget ${TOTAL_BUNDLE_BUDGET_BYTES} bytes (2.00 MiB). The total counts ${DATA_BUDGET_SCOPE}.`,
     );
   }
 
@@ -414,7 +414,7 @@ export function checkCookbookDrift(
     violations.push({
       file: path.basename(outPath),
       slug: "bundle-budget",
-      message: `Total SSOT assets/data bundle size ${totalDataDirBytes} bytes exceeds hard budget ${TOTAL_BUNDLE_BUDGET_BYTES} bytes (2.00 MiB).`,
+      message: `Total SSOT assets/data bundle size ${totalDataDirBytes} bytes exceeds hard budget ${TOTAL_BUNDLE_BUDGET_BYTES} bytes (2.00 MiB). The total counts ${DATA_BUDGET_SCOPE}.`,
     });
   }
 

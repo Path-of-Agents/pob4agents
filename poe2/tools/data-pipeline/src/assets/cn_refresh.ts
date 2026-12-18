@@ -44,8 +44,10 @@ import {
 } from "../trade2/cn_refresh_io.js";
 import { buildTrade2CnStatPatch, type Trade2CnStatPatchResult } from "../trade2/cn_stat_patch.js";
 import type { Trade2LeaguesDoc } from "../types.js";
+import { syncAssetsManifestForDataSubdir } from "./assets_manifest.js";
 import { assertSafeOutDir } from "./emit_ssot.js";
 import { readGzJsonFile, type StagedAssetWrite, stageAndWriteSsotAssets } from "./ssot_staging.js";
+import { resolveTrade2DriftDirFor } from "./trade2_meta_dirs.js";
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
@@ -199,6 +201,7 @@ function stageAndPersistAssets(params: {
   readonly budgetBytes: number;
   readonly write: boolean;
   readonly trade2MetaDir: string | undefined;
+  readonly trade2DriftDir: string | undefined;
   readonly docs: ApplyCnTrade2RefreshOptions["docs"];
 }): { readonly totalAssetsDataBytes: number; readonly writtenFiles: readonly string[] } {
   const { totalAssetsDataBytes, writtenFiles } = stageAndWriteSsotAssets({
@@ -213,7 +216,18 @@ function stageAndPersistAssets(params: {
     params.trade2MetaDir !== undefined &&
     params.trade2MetaDir.trim().length > 0
   ) {
-    writtenFiles.push(...writeCnTrade2MetaFixtures(params.trade2MetaDir, params.docs));
+    writtenFiles.push(
+      ...writeCnTrade2MetaFixtures(
+        params.trade2MetaDir,
+        params.trade2DriftDir ?? resolveTrade2DriftDirFor(params.trade2MetaDir),
+        params.docs,
+      ),
+    );
+    // The staged write above indexed the manifest before these snapshots changed.
+    const manifestSync = syncAssetsManifestForDataSubdir(params.trade2MetaDir);
+    if (manifestSync !== null && !writtenFiles.includes(manifestSync.manifestPath)) {
+      writtenFiles.push(manifestSync.manifestPath);
+    }
   }
   return { totalAssetsDataBytes, writtenFiles };
 }
@@ -324,7 +338,8 @@ function buildRefreshReport(params: {
 
 /**
  * Deterministically aligns dual-source `intl` + `cn` Trade2 metadata against existing SSOT assets
- * and non-regressively updates `assets/data/*.json.gz`, `assets/manifest.json`, and CN fixtures.
+ * and non-regressively updates `assets/data/*.json.gz`, the CN Trade2 snapshots (with their
+ * drifted copy) and `assets/manifest.json`.
  */
 export function applyCnTrade2L10nRefresh(
   options: ApplyCnTrade2RefreshOptions,
@@ -473,6 +488,7 @@ export function applyCnTrade2L10nRefresh(
     budgetBytes,
     write,
     trade2MetaDir: options.trade2MetaDir,
+    trade2DriftDir: options.trade2DriftDir,
     docs: options.docs,
   });
 
