@@ -70,8 +70,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 22937,
-      "sha256": "b4f80c34be50d58f55e858ac1b05499dedd0d498ddc1505d0127282e7a55c00b"
+      "bytes": 22817,
+      "sha256": "d7347dc64bb68875906b09be33fb1b82c45dffca6b46fd45d625f940a3c55634"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -190,8 +190,8 @@
     },
     {
       "file": "lua/zh_translate.lua",
-      "bytes": 12787,
-      "sha256": "f3db7ab176633e31fa4a0cfe4b14a3fac8960203225dd3de3b2c45a56fe0cc4e"
+      "bytes": 12762,
+      "sha256": "d739bc9344be0f652996058be0a7786c3c4a79ddcfa72a42523717cda0e1729a"
     },
     {
       "file": "data/affinity_catalog.json.gz",

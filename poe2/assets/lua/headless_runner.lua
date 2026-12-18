@@ -24,7 +24,7 @@ function print(...)
 	RAW_STDERR:write(table.concat(t, "\t"), "\n"); RAW_STDERR:flush()
 end
 
-local engine_root = os.getenv("POB2_ENGINE_ROOT") or os.getenv("POB_ENGINE_ROOT")
+local engine_root = os.getenv("POB2_ENGINE_ROOT")
 if not engine_root or engine_root == "" then engine_root = GAME_DIR:match("^(.*)/[^/]+$") or "." end
 engine_root = norm_path(engine_root)
 
@@ -230,7 +230,7 @@ local function send_result(id, res) send_raw('{"id":' .. to_json(id, 0) .. ',"re
 local function send_error(id, code, msg) send_raw('{"id":' .. to_json(id, 0) .. ',"error":{"code":' .. jstr(tostring(code)) .. ',"message":' .. jstr(tostring(msg)) .. '}}') end
 
 -- SimpleGraphic headless API stubs
-local SW, SH = tonumber(os.getenv("POB_ZH_HEADLESS_W")) or 1920, tonumber(os.getenv("POB_ZH_HEADLESS_H")) or 1080
+local SW, SH = 1920, 1080
 __callbackTable__, __mainObject__ = {}, nil
 function SetCallback(n, f) __callbackTable__[n] = f end
 function GetCallback(n) return __callbackTable__[n] end

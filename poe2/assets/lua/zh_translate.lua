@@ -297,7 +297,7 @@ function M.install_pre_bridge(data_root_path, opts)
 	local norm = H.norm_path(data_root_path or os.getenv("POB2_DATA_ROOT") or ".")
 	if norm:lower():match("/poe2$") then data_poe2_root = norm else data_poe2_root = norm .. "/poe2" end
 	dict_cache, missing_subdirs, draw_override = {}, {}, nil
-	local init_raw = (type(opts) == "table" and opts.lang) or os.getenv("POB2_LANG") or os.getenv("POB_LANG") or "zh-CN"
+	local init_raw = (type(opts) == "table" and opts.lang) or os.getenv("POB2_LANG") or "zh-CN"
 	active_lang = M.normalize_lang(init_raw) or "zh-CN"
 	translate_enabled = (active_lang ~= "en")
 
