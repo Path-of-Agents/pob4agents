@@ -9,6 +9,7 @@ export {
   verifyAssetsSsot,
   verifySeaSkillBundling,
 } from "./rules_fs.js";
+export { checkAssetLuaEnvNamespace } from "./rules_lua.js";
 export {
   checkWorkspaceManifests,
   discoverWorkspaces,

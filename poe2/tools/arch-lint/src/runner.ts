@@ -11,6 +11,7 @@ import {
   verifyAssetsSsot,
   verifySeaSkillBundling,
 } from "./rules_fs.js";
+import { checkAssetLuaEnvNamespace } from "./rules_lua.js";
 import { checkWorkspaceManifests, discoverWorkspaces } from "./rules_manifest.js";
 import {
   type ArchLintReport,
@@ -67,6 +68,7 @@ export function runArchLint(rootDir: string): ArchLintReport {
   violations.push(...verifyAssetsSsot(resolvedRoot));
   violations.push(...verifySeaSkillBundling(resolvedRoot));
   violations.push(...checkSkillMdBudget(resolvedRoot));
+  violations.push(...checkAssetLuaEnvNamespace(resolvedRoot));
 
   const folderGraph = new FolderGraph();
   for (const file of files) {

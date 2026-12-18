@@ -13,7 +13,7 @@
 | `skill/` | The PoE2 agent skill (`SKILL.md`, `references/`), single source for every copy shipped |
 | `packages/` | 8 `@pob4agents/*` libraries, L0 -> L2 (see TypeScript rules) |
 | `apps/cli/` | `@pob4agents/pob2-cli`: CLI, daemon, worker pool; SEA and release scripts (`scripts/build-sea.mjs`, `build-posix-runtime.sh`, `release-tools.mjs`, `release-pack.mjs`), `sea-assets.json` |
-| `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles) |
+| `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace) |
 | `tools/data-pipeline/` | Trade2 metadata snapshots for the three realms, the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
 | `tools/golden-parity/` | Black-box parity against recorded oracle output (`fixtures/oracle_snapshots.json`); the contract is `CONTRACT.md` |
 | `deprecated/oracle/` | The frozen Python `pob2_cli`, the parity baseline the snapshots were recorded from: not shipped, built or run in CI; change it only to re-record snapshots |

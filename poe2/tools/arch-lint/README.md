@@ -14,6 +14,7 @@ Architecture gate for the PoB4Agents monorepo: workspace manifests plus a TypeSc
 8. **`skill-budget`**: `skill/SKILL.md` at most 6,500 bytes with CRLF (6,250 with LF), 160 lines, 220 code points a line and a 420-character description, with the guardrails at the top and every reference link resolving.
 9. **`env-injection`**: non-test code under `packages/` reads `process.env` (or `globalThis.process.env`, `process["env"]`, `const { env } = process`) only as the default of an injectable env (`env = process.env` or `options.env ?? process.env`); the CLI and tests may read it directly.
 10. **`folder-cycles`**: the top-level folders under each workspace's `src/` import each other in one direction only (no cycle such as `trade/` -> `tablet/` -> `trade/`). Type-only imports count. Files directly in `src/` and tests are exempt.
+11. **`env-namespace`**: bridge scripts under `assets/lua/` (any depth) name `POB2_*` environment variables only. A string literal starting with `POB_` fails, whether it is passed to `os.getenv`, an env helper or an aliased `getenv`, and also inside a comment: that is PoE1's namespace, and a PoE2 script that reads one inherits whatever a PoE1 install left in the user's shell. Setting `POB_*` names for the engine child process is not checked, since the third-party engine bridge defines some of them.
 
 ## Usage
 

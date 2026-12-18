@@ -9,7 +9,8 @@ export type ArchRuleId =
   | "no-local-paths"
   | "skill-budget"
   | "env-injection"
-  | "folder-cycles";
+  | "folder-cycles"
+  | "env-namespace";
 
 export interface ArchViolation {
   readonly rule: ArchRuleId;
