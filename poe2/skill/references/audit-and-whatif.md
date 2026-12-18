@@ -42,7 +42,7 @@ pob2 what-if equip --slot "Weapon 1" (--item-text "<txt>" | --item-file f | --un
 pob2 what-if tree --tree-node <id> [--alloc-mode 0|1|2|3] [--attribute-node <id> --attribute str|dex|int] [--apply]
 pob2 what-if skill [--main-socket-group G] [--main-active-skill A] [--gem-group G [--gem-index I] [--gem-level N] [--gem-quality Q] [--gem-enabled true|false] [--set1 true|false] [--set2 true|false] [--set3 true|false]] [--apply]
 pob2 what-if config [--level N] [--config-key K --config-value V] [--custom-mods "<txt>"] [--apply]
-pob2 what-if set [--item-set ID] [--skill-set ID] [--spec ID] [--config-set ID] [--apply]
+pob2 what-if set (--list | [--item-set ID] [--skill-set ID] [--spec-id <N>] [--config-set ID] [--apply])
 pob2 what-if apply (--spec '{"config":{"level":95},"tree":{"replace":{"shared":[...],"ws1":[...],"ws2":[...]}}}' | --ops '[...]' | --spec-file f) [--apply]
 ```
 
