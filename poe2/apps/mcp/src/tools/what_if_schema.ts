@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { SetSwitchTargetSpec, WhatIfMutationSpec } from "@pob4agents/analyzer";
 import { isRecord } from "@pob4agents/core";
+import { MAX_GEM_LEVEL } from "@pob4agents/schema";
 import { z } from "zod";
 import { assertNoCookiesOrSecrets, assertSafeTextInput, McpGuardError } from "../security.js";
 import {
@@ -82,7 +83,7 @@ const WHAT_IF_JSON_FIELDS = {
     .number()
     .int()
     .min(1)
-    .max(40)
+    .max(MAX_GEM_LEVEL)
     .optional()
     .describe("Gem level 1..40 (action='skill')."),
   gem_quality: z
