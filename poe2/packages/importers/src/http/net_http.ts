@@ -377,7 +377,7 @@ export function createNodeHttpTransport(
 }
 
 /** Atomic cache write; a cache is not the runtime dir, so permission errors stay raw. */
-export function writeFileAtomic(filePath: string, data: Uint8Array | string): void {
+function writeFileAtomic(filePath: string, data: Uint8Array | string): void {
   atomicWriteFile(filePath, data, { guardRuntimePermission: false });
 }
 

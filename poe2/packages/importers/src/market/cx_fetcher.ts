@@ -3,13 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { isRecord, isUnknownArray, trimTrailingChars } from "@pob4agents/core";
-import { resolveCacheDir } from "@pob4agents/platform";
-import {
-  createNetHttpClient,
-  isOfflineEnv,
-  type NetHttpClient,
-  writeFileAtomic,
-} from "../http/net_http.js";
+import { atomicWriteFile, resolveCacheDir } from "@pob4agents/platform";
+import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
 import {
   buildCxPriceBook,
   type CxPriceBook,
@@ -82,7 +77,7 @@ function writeHourlyCache(cacheDir: string, hourTs: number, payload: unknown): v
   const filePath = path.join(cxDir, `cx_poe2_${hourTs}.json.gz`);
   try {
     const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
-    writeFileAtomic(filePath, gz);
+    atomicWriteFile(filePath, gz, { guardRuntimePermission: false });
   } catch {
     // Best-effort cache write.
   }
