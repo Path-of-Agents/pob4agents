@@ -7,7 +7,6 @@ import {
   POSIX_LUAUTF8_TAG,
   resolveRealExecPath,
 } from "@pob4agents/lua-bridge";
-import { releasePlatformTag } from "../net/releases.js";
 
 export const POSIX_RUNTIME_FILES = ["bin/luajit", "bin/lua-utf8.so"] as const;
 export const POSIX_RUNTIME_STAMP = "bin/runtime.stamp" as const;
@@ -27,11 +26,6 @@ export interface PosixRuntimeHealth {
 
 export function runtimePin(): string {
   return `luajit=${POSIX_LUAJIT_COMMIT} lua-utf8=${POSIX_LUAUTF8_TAG}`;
-}
-
-export function runtimeAssetName(version: string, platformTag?: string | undefined): string {
-  const cleanVer = version.trim().replace(/^(?:poe2-)?v/i, "");
-  return `pob4agents2-runtime-${cleanVer}-${platformTag ?? releasePlatformTag()}.tar.gz`;
 }
 
 function isRuntimeOverridden(platform: NodeJS.Platform, env: Readonly<NodeJS.ProcessEnv>): boolean {

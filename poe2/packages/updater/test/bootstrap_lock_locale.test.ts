@@ -26,17 +26,13 @@ import {
   POBTOOLS_DOWNLOAD_BASE,
   POBTOOLS_LATEST_URL,
   POSIX_RUNTIME_STAMP,
-  RELEASE_PLATFORMS,
   recoverIdleEngine,
   resolveBundledPosixRuntimeDir,
   rewriteGithubUrl,
-  runtimeAssetName,
   runtimePin,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
-  seaArchiveAliasName,
-  seaArchiveName,
   verifyPobSha1,
   withEngineUpdateLock,
 } from "@pob4agents/updater";
@@ -94,24 +90,6 @@ describe("@pob4agents/updater Releases, Mirrors, Bootstrap, Incremental SHA-1 & 
     assert.equal(
       rewriteGithubUrl(POB2_CHANNEL_JSON_URL, undefined, env),
       `https://gh-proxy.example/${POB2_CHANNEL_JSON_URL}`,
-    );
-
-    // 5-platform pure-SEA archive naming contract matches release-poe2.yml & installers
-    assert.deepEqual(
-      RELEASE_PLATFORMS.map((p) => seaArchiveName("poe2-v0.2.0", p)),
-      [
-        "pob4agents2-0.2.0-windows-x64.zip",
-        "pob4agents2-0.2.0-macos-arm64.tar.gz",
-        "pob4agents2-0.2.0-macos-x64.tar.gz",
-        "pob4agents2-0.2.0-linux-x64.tar.gz",
-        "pob4agents2-0.2.0-linux-arm64.tar.gz",
-      ],
-    );
-    assert.equal(seaArchiveAliasName("windows-x64"), "pob4agents2-windows-x64.zip");
-    assert.equal(seaArchiveAliasName("linux-arm64"), "pob4agents2-linux-arm64.tar.gz");
-    assert.equal(
-      runtimeAssetName("poe2-v0.2.0", "macos-arm64"),
-      "pob4agents2-runtime-0.2.0-macos-arm64.tar.gz",
     );
   });
 
