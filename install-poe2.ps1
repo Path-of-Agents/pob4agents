@@ -474,7 +474,7 @@ try {
     Write-Host "  3. Bootstrap the headless PoB2 slim engine (uses POB2_GITHUB_MIRROR / --proxy if set):"
     Write-Host "       pob2 bootstrap"
     Write-Host "       pob2 bootstrap --proxy http://127.0.0.1:7890"
-    Write-Host "  4. Verify with: pob2 about --json && pob2 status"
+    Write-Host "  4. Verify with: pob2 about --json; pob2 status"
     Show-PostInstallChangelog -ExePath $InstalledExe -PrevVer $PrevVersion -NewVer $NewVersion
 } finally {
     if (Test-Path -LiteralPath $TempDir) { Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue }
