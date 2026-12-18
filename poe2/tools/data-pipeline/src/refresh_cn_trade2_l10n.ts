@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyCnTrade2L10nRefresh } from "./assets/cn_refresh.js";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
+import {
+  resolveDefaultTrade2MetaDir,
+  resolveTrade2DriftDirFor,
+} from "./assets/trade2_meta_dirs.js";
 import {
   fetchLiveCnDualSourceSnapshots,
   loadRawDualSourceTrade2Dir,
@@ -23,27 +26,13 @@ interface RefreshCliArgs {
   readonly json: boolean;
 }
 
-function defaultMetaDir(): string {
-  let cursor = path.dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 4; i += 1) {
-    const candidate = path.join(cursor, "fixtures", "trade2_meta");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) break;
-    cursor = parent;
-  }
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/trade2_meta");
-}
-
 function parseRefreshArgs(argv: readonly string[]): RefreshCliArgs {
   let help = false;
   let live = false;
   let fromDir: string | undefined;
   let saveRawDir: string | undefined;
   let assetsDataDir = resolveDefaultSsotDataDir();
-  let trade2MetaDir: string | undefined = defaultMetaDir();
+  let trade2MetaDir: string | undefined = resolveDefaultTrade2MetaDir();
   let zhDir: string | undefined;
   let patch = "1.0.0";
   let write = false;
@@ -141,6 +130,8 @@ export async function runRefreshCnTrade2Cli(argv: readonly string[]): Promise<nu
       docs,
       assetsDataDir: args.assetsDataDir,
       trade2MetaDir: args.trade2MetaDir,
+      trade2DriftDir:
+        args.trade2MetaDir !== undefined ? resolveTrade2DriftDirFor(args.trade2MetaDir) : undefined,
       zhDir: args.zhDir,
       patch: args.patch,
       write: args.write,

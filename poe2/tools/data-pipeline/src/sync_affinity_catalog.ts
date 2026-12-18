@@ -9,6 +9,7 @@ import {
   writeAffinityCatalogAndTradeMeta,
 } from "./assets/affinity_catalog.js";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
+import { resolveDefaultTrade2MetaDir } from "./assets/trade2_meta_dirs.js";
 import { sanitizeDiagnosticText } from "./common/text_security.js";
 import { parseJsonSafely } from "./guards.js";
 import { fetchHtmlWithProxy, sanitizeUrlForDiagnostic } from "./poe2db/http_client.js";
@@ -39,20 +40,6 @@ export interface SyncAffinityCliArgs {
   readonly trade2MetaDir: string;
 }
 
-function defaultTrade2MetaDir(): string {
-  let cursor = path.dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 4; i += 1) {
-    const candidate = path.join(cursor, "fixtures", "trade2_meta");
-    if (fs.existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) break;
-    cursor = parent;
-  }
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/trade2_meta");
-}
-
 export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliArgs {
   let help = false;
   let check = false;
@@ -63,7 +50,7 @@ export function parseSyncAffinityArgs(argv: readonly string[]): SyncAffinityCliA
   let patch = "1.0.0";
   let proxyUrl: string | undefined;
   let assetsDataDir = resolveDefaultSsotDataDir();
-  let trade2MetaDir = defaultTrade2MetaDir();
+  let trade2MetaDir = resolveDefaultTrade2MetaDir();
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];

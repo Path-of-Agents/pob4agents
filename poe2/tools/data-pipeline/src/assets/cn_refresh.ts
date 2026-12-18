@@ -46,6 +46,7 @@ import { buildTrade2CnStatPatch, type Trade2CnStatPatchResult } from "../trade2/
 import type { Trade2LeaguesDoc } from "../types.js";
 import { assertSafeOutDir } from "./emit_ssot.js";
 import { readGzJsonFile, type StagedAssetWrite, stageAndWriteSsotAssets } from "./ssot_staging.js";
+import { resolveTrade2DriftDirFor } from "./trade2_meta_dirs.js";
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
 
@@ -199,6 +200,7 @@ function stageAndPersistAssets(params: {
   readonly budgetBytes: number;
   readonly write: boolean;
   readonly trade2MetaDir: string | undefined;
+  readonly trade2DriftDir: string | undefined;
   readonly docs: ApplyCnTrade2RefreshOptions["docs"];
 }): { readonly totalAssetsDataBytes: number; readonly writtenFiles: readonly string[] } {
   const { totalAssetsDataBytes, writtenFiles } = stageAndWriteSsotAssets({
@@ -213,7 +215,13 @@ function stageAndPersistAssets(params: {
     params.trade2MetaDir !== undefined &&
     params.trade2MetaDir.trim().length > 0
   ) {
-    writtenFiles.push(...writeCnTrade2MetaFixtures(params.trade2MetaDir, params.docs));
+    writtenFiles.push(
+      ...writeCnTrade2MetaFixtures(
+        params.trade2MetaDir,
+        params.trade2DriftDir ?? resolveTrade2DriftDirFor(params.trade2MetaDir),
+        params.docs,
+      ),
+    );
   }
   return { totalAssetsDataBytes, writtenFiles };
 }
@@ -473,6 +481,7 @@ export function applyCnTrade2L10nRefresh(
     budgetBytes,
     write,
     trade2MetaDir: options.trade2MetaDir,
+    trade2DriftDir: options.trade2DriftDir,
     docs: options.docs,
   });
 
