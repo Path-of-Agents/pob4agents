@@ -6,6 +6,7 @@ import {
   type RespecCostEstimate,
   type TreeNodeMeta,
 } from "@pob4agents/lua-bridge";
+import type { NodeAllocMode } from "@pob4agents/schema";
 import { parseActiveTreeSpecFromXml } from "../xml_utils.js";
 
 export interface TreeNodeDiffEntry {
@@ -13,15 +14,15 @@ export interface TreeNodeDiffEntry {
   readonly name: string | null;
   readonly displayName: string;
   readonly isAscendancy: boolean | null;
-  readonly allocMode: 0 | 1 | 2;
+  readonly allocMode: NodeAllocMode;
 }
 
 export interface AllocModeChangeEntry {
   readonly id: number;
   readonly name: string | null;
   readonly displayName: string;
-  readonly beforeMode: 0 | 1 | 2;
-  readonly afterMode: 0 | 1 | 2;
+  readonly beforeMode: NodeAllocMode;
+  readonly afterMode: NodeAllocMode;
 }
 
 export interface WeaponSetDiffSection {
@@ -34,6 +35,7 @@ export interface WeaponSetDiffSection {
 export interface WeaponSetsDiff {
   readonly set1: WeaponSetDiffSection;
   readonly set2: WeaponSetDiffSection;
+  readonly set3: WeaponSetDiffSection;
   readonly allocModeChanges: readonly AllocModeChangeEntry[];
 }
 
@@ -62,12 +64,16 @@ function allocModeOf(
   nodeId: number,
   ws1: ReadonlySet<number>,
   ws2: ReadonlySet<number>,
-): 0 | 1 | 2 {
+  ws3: ReadonlySet<number>,
+): NodeAllocMode {
   if (ws1.has(nodeId)) {
     return 1;
   }
   if (ws2.has(nodeId)) {
     return 2;
+  }
+  if (ws3.has(nodeId)) {
+    return 3;
   }
   return 0;
 }
@@ -79,7 +85,7 @@ function isStartNode(nodeId: number, catalog: ReadonlyMap<number, TreeNodeMeta> 
 
 function makeNodeEntry(
   nodeId: number,
-  allocMode: 0 | 1 | 2,
+  allocMode: NodeAllocMode,
   catalog: ReadonlyMap<number, TreeNodeMeta> | null,
 ): TreeNodeDiffEntry {
   const meta = catalog?.get(nodeId);
@@ -136,10 +142,10 @@ export function computeTreeDiff(
   );
 
   const removedNodes = removedIds.map((nid) =>
-    makeNodeEntry(nid, allocModeOf(nid, before.ws1, before.ws2), catalog),
+    makeNodeEntry(nid, allocModeOf(nid, before.ws1, before.ws2, before.ws3), catalog),
   );
   const addedNodes = addedIds.map((nid) =>
-    makeNodeEntry(nid, allocModeOf(nid, after.ws1, after.ws2), catalog),
+    makeNodeEntry(nid, allocModeOf(nid, after.ws1, after.ws2, after.ws3), catalog),
   );
 
   const ws1Removed = setDiffSorted(before.ws1, after.ws1).map((nid) =>
@@ -154,6 +160,12 @@ export function computeTreeDiff(
   const ws2Added = setDiffSorted(after.ws2, before.ws2).map((nid) =>
     makeNodeEntry(nid, 2, catalog),
   );
+  const ws3Removed = setDiffSorted(before.ws3, after.ws3).map((nid) =>
+    makeNodeEntry(nid, 3, catalog),
+  );
+  const ws3Added = setDiffSorted(after.ws3, before.ws3).map((nid) =>
+    makeNodeEntry(nid, 3, catalog),
+  );
 
   const sharedIds: number[] = [];
   for (const nid of before.nodes) {
@@ -165,8 +177,8 @@ export function computeTreeDiff(
 
   const allocModeChanges: AllocModeChangeEntry[] = [];
   for (const nid of sharedIds) {
-    const beforeMode = allocModeOf(nid, before.ws1, before.ws2);
-    const afterMode = allocModeOf(nid, after.ws1, after.ws2);
+    const beforeMode = allocModeOf(nid, before.ws1, before.ws2, before.ws3);
+    const afterMode = allocModeOf(nid, after.ws1, after.ws2, after.ws3);
     if (beforeMode !== afterMode) {
       const meta = catalog?.get(nid);
       const name = meta !== undefined && meta.name.length > 0 ? meta.name : null;
@@ -209,6 +221,12 @@ export function computeTreeDiff(
         added: ws2Added,
         beforeCount: before.ws2.size,
         afterCount: after.ws2.size,
+      },
+      set3: {
+        removed: ws3Removed,
+        added: ws3Added,
+        beforeCount: before.ws3.size,
+        afterCount: after.ws3.size,
       },
       allocModeChanges,
     },
