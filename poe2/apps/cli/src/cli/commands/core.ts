@@ -14,9 +14,9 @@ import {
   TOKEN_HEADER,
 } from "@pob4agents/core";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
-import { getActiveLang, SUPPORTED_LANGS, setActiveLang } from "@pob4agents/updater";
 import { assertPackagedAssetsHealth, resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
+import { getActiveLang, SUPPORTED_LANGS, setActiveLang } from "../../locale/locale_cfg.js";
 import { parseSubFlags } from "../args.js";
 import { executeChangelogCommand } from "../changelog.js";
 import { emitCommandOutput, emitPlainText } from "../output.js";

@@ -16,7 +16,7 @@ import {
   toAppError,
 } from "@pob4agents/core";
 import type { CliErrorEnvelope } from "@pob4agents/schema";
-import { currentLang } from "@pob4agents/updater";
+import { currentLang } from "../locale/locale_cfg.js";
 import type { CliCommandContext } from "./types.js";
 
 export function escapeMdTableCell(raw: string): string {

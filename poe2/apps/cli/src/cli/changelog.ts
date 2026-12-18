@@ -19,13 +19,9 @@ import {
   readOptionalString,
 } from "@pob4agents/core";
 import { isRunningAsSea, locatePoe2Assets, resolveRealExecPath } from "@pob4agents/lua-bridge";
-import {
-  getActiveLang,
-  loadUpdateState,
-  POB2_GITCODE_RELEASES_URL,
-  resolveRuntimeDir,
-} from "@pob4agents/updater";
+import { loadUpdateState, POB2_GITCODE_RELEASES_URL, resolveRuntimeDir } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir, resolvePackagedSsotRoot } from "../assets/ssot_assets.js";
+import { getActiveLang } from "../locale/locale_cfg.js";
 
 export const CHANGELOG_SEEN_FILENAME = "changelog_seen.txt";
 export const CHANGELOG_ASSET_FILENAME = "CHANGELOG.md";

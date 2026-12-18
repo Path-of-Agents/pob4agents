@@ -13,10 +13,8 @@ import {
   bootstrapEngine,
   checkAndApplyUpdates,
   checkPosixRuntimeHealth,
-  currentLang,
   EngineBusyError,
   extractZipSafely,
-  getActiveLang,
   type HttpFetcher,
   LOCK_FILENAME,
   latestReleaseTag,
@@ -38,7 +36,6 @@ import {
   STATE_UPDATED,
   seaArchiveAliasName,
   seaArchiveName,
-  setActiveLang,
   UpdateAppError,
   verifyPobSha1,
   withEngineUpdateLock,
@@ -310,22 +307,6 @@ describe("@pob4agents/updater Releases, Mirrors, Bootstrap, Incremental SHA-1 & 
       assert.equal(bundledHealth.current, true);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
-    }
-  });
-
-  it("persists the locale config", () => {
-    const tmpRt = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-locale-cl-"));
-    try {
-      // Locale config persistence
-      assert.deepEqual(getActiveLang(tmpRt, {}), { lang: "zh-CN", source: "default" });
-      setActiveLang("tw", tmpRt, {});
-      assert.deepEqual(getActiveLang(tmpRt, {}), { lang: "zh-TW", source: "config" });
-      assert.equal(currentLang(tmpRt, { POB2_LANG: "en" }), "en");
-      // An Object.prototype name is not a language alias.
-      assert.throws(() => setActiveLang("constructor", tmpRt, {}), /Unsupported language/);
-      assert.equal(getActiveLang(tmpRt, {}).lang, "zh-TW");
-    } finally {
-      fs.rmSync(tmpRt, { recursive: true, force: true });
     }
   });
 

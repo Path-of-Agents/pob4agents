@@ -63,7 +63,6 @@ export {
   isPermissionError,
   UpdateAppError,
 } from "./errors.js";
-export { currentLang, getActiveLang, SUPPORTED_LANGS, setActiveLang } from "./locale_cfg.js";
 export {
   createHttpFetcher,
   isLoopbackUrl,

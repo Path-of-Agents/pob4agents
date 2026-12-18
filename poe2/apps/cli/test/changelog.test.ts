@@ -14,8 +14,9 @@ import {
   writeSeenVersion,
 } from "@pob4agents/pob2-cli";
 import { createCliSuccessEnvelopeSchema } from "@pob4agents/schema";
-import { POB2_GITCODE_RELEASES_URL, resolveRuntimeDir, setActiveLang } from "@pob4agents/updater";
+import { POB2_GITCODE_RELEASES_URL, resolveRuntimeDir } from "@pob4agents/updater";
 import { z } from "zod";
+import { setActiveLang } from "../src/locale/locale_cfg.js";
 
 const FIXTURE_CHANGELOG = `# PoE2 Changelog
 
