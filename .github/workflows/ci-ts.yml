@@ -10,6 +10,7 @@ on:
       - "bucket/pob2.json"
       - ".github/workflows/ci-ts.yml"
       - ".github/workflows/release-poe2.yml"
+      - ".github/workflows/mirror-gitcode.yml"
   pull_request:
     branches: ["main", "p4a2dev"]
     paths:
@@ -19,6 +20,7 @@ on:
       - "bucket/pob2.json"
       - ".github/workflows/ci-ts.yml"
       - ".github/workflows/release-poe2.yml"
+      - ".github/workflows/mirror-gitcode.yml"
   workflow_dispatch:
 
 permissions:

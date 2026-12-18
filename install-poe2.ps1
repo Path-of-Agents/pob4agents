@@ -30,6 +30,8 @@ $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = "Path-of-Agents/pob4agents"
+# The GitCode mirror has its own owner (GITCODE_OWNER/GITCODE_REPO in mirror-gitcode.yml).
+$GitCodeRepo = "exilemoulei/pob4agents"
 function Resolve-ReleaseSource([string]$RawSource) {
     if (-not $RawSource) { return "github" }
     $cleaned = $RawSource.Trim().ToLowerInvariant()
@@ -44,13 +46,13 @@ function Get-ChannelManifestUrl([string]$ResolvedSource, [string]$CacheBust = ""
     if ($ResolvedSource -eq "gitcode") {
         $epochUtc = New-Object System.DateTime(1970, 1, 1, 0, 0, 0, [System.DateTimeKind]::Utc)
         $ts = if ($CacheBust) { $CacheBust } else { [string][int64]([DateTime]::UtcNow - $epochUtc).TotalSeconds }
-        return "https://raw.gitcode.com/$Repo/raw/main/bucket/pob2.json?t=$ts"
+        return "https://raw.gitcode.com/$GitCodeRepo/raw/main/bucket/pob2.json?t=$ts"
     }
     return "https://raw.githubusercontent.com/$Repo/main/bucket/pob2.json"
 }
 
 function Get-ReleaseBaseUrl([string]$ResolvedSource, [string]$TagName) {
-    if ($ResolvedSource -eq "gitcode") { return "https://gitcode.com/$Repo/releases/download/$TagName" }
+    if ($ResolvedSource -eq "gitcode") { return "https://gitcode.com/$GitCodeRepo/releases/download/$TagName" }
     return "https://github.com/$Repo/releases/download/$TagName"
 }
 
@@ -320,13 +322,13 @@ if ($SelfTest) {
     }
     if ((Resolve-ReleaseSource "GitCode") -ne "gitcode") { throw "Source self-test: gitcode normalization failed" }
     $gcManifest = Get-ChannelManifestUrl "gitcode"
-    if ($gcManifest -notmatch "^https://raw\.gitcode\.com/$([regex]::Escape($Repo))/raw/main/bucket/pob2\.json\?t=([0-9]+)$") { throw "Source self-test: gitcode manifest URL missing cache-bust query ('$gcManifest')" }
+    if ($gcManifest -notmatch "^https://raw\.gitcode\.com/$([regex]::Escape($GitCodeRepo))/raw/main/bucket/pob2\.json\?t=([0-9]+)$") { throw "Source self-test: gitcode manifest URL missing cache-bust query ('$gcManifest')" }
     $gcTs = [int64]$Matches[1]
     $utcNowTs = [int64][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     if ([Math]::Abs($gcTs - $utcNowTs) -gt 60) { throw "Source self-test: gitcode cache-bust timestamp '$gcTs' drifted from UTC epoch '$utcNowTs'" }
     if ((Apply-Mirror $gcManifest "https://mirror.example") -ne $gcManifest) { throw "Source self-test: gitcode URL rewritten" }
     if ((Get-ChannelManifestUrl "github") -ne "https://raw.githubusercontent.com/$Repo/main/bucket/pob2.json") { throw "Source self-test: github manifest URL mismatch" }
-    if ((Get-ReleaseBaseUrl "gitcode" "poe2-v0.1.0") -ne "https://gitcode.com/$Repo/releases/download/poe2-v0.1.0") { throw "Source self-test: gitcode base mismatch" }
+    if ((Get-ReleaseBaseUrl "gitcode" "poe2-v0.1.0") -ne "https://gitcode.com/$GitCodeRepo/releases/download/poe2-v0.1.0") { throw "Source self-test: gitcode base mismatch" }
     $badSrc = $false; try { $null = Resolve-ReleaseSource "gitlab" } catch { $badSrc = $true }
     if (-not $badSrc) { throw "Source self-test: invalid POB2_SOURCE accepted" }
     if ((Get-WindowsAssetName "0.1.0") -ne "pob4agents2-0.1.0-windows-x64.zip") { throw "Asset self-test failed" }
