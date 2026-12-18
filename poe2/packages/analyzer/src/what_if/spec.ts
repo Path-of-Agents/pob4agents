@@ -6,8 +6,17 @@ import {
   normalizePoe2EquipmentSlot,
   ownValue,
 } from "@pob4agents/core";
+import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
 
 import { makeNoOpError } from "../worker_adapter.js";
+import {
+  invalidArgs,
+  readBoundedInt,
+  readOptBool,
+  readOptNum,
+  readPositiveIntField,
+  readStrictOptBool,
+} from "./spec_fields.js";
 import type { WhatIfTreeReplaceSpec } from "./tree_replace.js";
 
 export type { WhatIfTreeReplaceSpec };
@@ -204,12 +213,6 @@ const SKILL_KEYS: ReadonlySet<string> = new Set([
   "mainSkill",
 ]);
 
-function invalidArgs(message: string): AppError {
-  return new AppError("POE2-INVALID-ARGS", "InvalidArgs", message, {
-    exitCode: EXIT_CODES.INVALID_ARGS,
-  });
-}
-
 function rejectUnknownKeys(domain: string, badKeys: readonly string[]): never {
   throw invalidArgs(
     `Unknown \`${domain}\` what-if spec key(s): ${[...badKeys].sort().join(", ")}.`,
@@ -338,13 +341,6 @@ function mergeNestedDomains(raw: Readonly<Record<string, unknown>>): {
   return { flat, configVars };
 }
 
-function readOptNum(rec: Readonly<Record<string, unknown>>, key: string): number | undefined {
-  const v = rec[key];
-  if (typeof v === "number" && Number.isFinite(v)) return Math.trunc(v);
-  if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim())) return Number.parseInt(v.trim(), 10);
-  return undefined;
-}
-
 function parseNodeIdList(raw: unknown, fieldName: string): number[] | undefined {
   if (raw === undefined || raw === null) return undefined;
   const tokens: unknown[] = Array.isArray(raw)
@@ -391,59 +387,6 @@ function readTreeAction(raw: unknown): "add" | "remove" | undefined {
     "InvalidArgs",
     `Invalid \`treeAction\` ${JSON.stringify(raw)}; expected 'add' or 'remove'.`,
     { exitCode: EXIT_CODES.INVALID_ARGS },
-  );
-}
-
-function readPositiveIntField(
-  rec: Readonly<Record<string, unknown>>,
-  key: string,
-): number | undefined {
-  const v = rec[key];
-  if (v === undefined || v === null) {
-    return undefined;
-  }
-  let parsed: number | undefined;
-  if (typeof v === "number" && Number.isSafeInteger(v)) {
-    parsed = v;
-  } else if (typeof v === "string" && /^\d+$/.test(v.trim())) {
-    const n = Number(v.trim());
-    if (Number.isSafeInteger(n)) {
-      parsed = n;
-    }
-  }
-  if (parsed === undefined || parsed < 1) {
-    throw invalidArgs(
-      `Invalid \`${key}\` ${JSON.stringify(v)}; expected a positive 1-based integer (>= 1).`,
-    );
-  }
-  return parsed;
-}
-
-function readOptBool(rec: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
-  const v = rec[key];
-  if (typeof v === "boolean") return v;
-  if (typeof v === "string") {
-    const low = v.trim().toLowerCase();
-    if (low === "true") return true;
-    if (low === "false") return false;
-  }
-  return undefined;
-}
-
-function readStrictOptBool(
-  rec: Readonly<Record<string, unknown>>,
-  key: string,
-): boolean | undefined {
-  const v = rec[key];
-  if (v === undefined || v === null) return undefined;
-  if (typeof v === "boolean") return v;
-  if (typeof v === "string") {
-    const low = v.trim().toLowerCase();
-    if (low === "true" || low === "1" || low === "yes") return true;
-    if (low === "false" || low === "0" || low === "no") return false;
-  }
-  throw invalidArgs(
-    `Invalid \`${key}\` ${JSON.stringify(v)}; expected true|false (or 1|0|yes|no).`,
   );
 }
 
@@ -576,10 +519,15 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
   const set3 = readStrictOptBool(flat, "set3");
   const mainSocketGroup = readPositiveIntField(flat, "mainSocketGroup");
   const mainActiveSkill = readPositiveIntField(flat, "mainActiveSkill");
+  // The ranges `what-if config --level` and `what-if skill --gem-level/--gem-quality` accept: a
+  // JSON op is the same edit and must not reach the engine with a value those flags refuse.
+  const level = readBoundedInt(flat, "level", 1, MAX_CHARACTER_LEVEL);
+  const gemLevel = readBoundedInt(flat, "gemLevel", 1, MAX_GEM_LEVEL);
+  const gemQuality = readBoundedInt(flat, "gemQuality", 0, MAX_GEM_QUALITY);
 
   const spec: WhatIfMutationSpec = {
     ...(readOptBool(flat, "apply") !== undefined ? { apply: readOptBool(flat, "apply") } : {}),
-    ...(readOptNum(flat, "level") !== undefined ? { level: readOptNum(flat, "level") } : {}),
+    ...(level !== undefined ? { level } : {}),
     ...(slotStr !== undefined ? { slot: slotStr } : {}),
     ...(typeof flat.itemText === "string" ? { itemText: flat.itemText } : {}),
     ...(unequipStr !== undefined ? { unequipSlot: unequipStr } : {}),
@@ -609,12 +557,8 @@ export function normalizeWhatIfSpec(raw: Readonly<Record<string, unknown>>): Wha
     ...(readOptNum(flat, "gemIndex") !== undefined
       ? { gemIndex: readOptNum(flat, "gemIndex") }
       : {}),
-    ...(readOptNum(flat, "gemLevel") !== undefined
-      ? { gemLevel: readOptNum(flat, "gemLevel") }
-      : {}),
-    ...(readOptNum(flat, "gemQuality") !== undefined
-      ? { gemQuality: readOptNum(flat, "gemQuality") }
-      : {}),
+    ...(gemLevel !== undefined ? { gemLevel } : {}),
+    ...(gemQuality !== undefined ? { gemQuality } : {}),
     ...(readOptBool(flat, "gemEnabled") !== undefined
       ? { gemEnabled: readOptBool(flat, "gemEnabled") }
       : {}),
