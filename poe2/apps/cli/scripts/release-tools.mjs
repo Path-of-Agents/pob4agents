@@ -15,6 +15,13 @@ import {
   ZH_PACK_REQUIRED_ENTRIES,
 } from "./pack-engine-bundles.mjs";
 import {
+  checkReleaseVersion,
+  expandReleaseAssets,
+  fixedAssetName,
+  loadReleaseAssets,
+} from "./release-assets.mjs";
+import { runReleaseAssetsSelfTest } from "./release-assets-selftest.mjs";
+import {
   collectTreeEntries,
   tarProblems,
   writeReproducibleTarGz,
@@ -29,17 +36,17 @@ const REPO_ROOT = path.resolve(POE2_ROOT, "..");
 
 const REPO_SLUG = "Path-of-Agents/pob4agents";
 const GITCODE_REPO_SLUG = "exilemoulei/pob4agents";
-const PRODUCT = "pob4agents2";
-const TAG_PREFIX = "poe2-v";
+const ASSETS = loadReleaseAssets();
 const SCOOP_MANIFEST_REL = "bucket/pob2.json";
-const SUMS_NAME = "SHA256SUMS.txt";
-const SIG_NAME = "SHA256SUMS.txt.sig";
+const SUMS_NAME = fixedAssetName(ASSETS, "sums");
+const SIG_NAME = fixedAssetName(ASSETS, "signature");
 const SIGNATURE_TS_PATH = path.join(POE2_ROOT, "packages", "updater", "src", "net", "signature.ts");
 const PRODUCT_PATHS = ["poe2", "install-poe2.sh", "install-poe2.ps1"];
 
 const WINDOWS = "windows-x64";
-const POSIX_PLATFORMS = ["macos-arm64", "macos-x64", "linux-x64", "linux-arm64"];
-const PLATFORMS = [WINDOWS, ...POSIX_PLATFORMS];
+const PLATFORMS = Object.keys(ASSETS.platforms);
+// pack-posix writes the tarballs, so the archive format says which platforms it packs.
+const POSIX_PLATFORMS = PLATFORMS.filter((plat) => ASSETS.platforms[plat].archive === "tar.gz");
 const RUNTIME_FILES = ["bin/luajit", "bin/lua-utf8.so"];
 const RUNTIME_STAMP = "bin/runtime.stamp";
 const WIN_REQUIRED_ENTRIES = [
@@ -51,58 +58,29 @@ const WIN_REQUIRED_ENTRIES = [
 const POSIX_REQUIRED_EXECS = ["pob2", "runtime/bin/luajit", "runtime/bin/lua-utf8.so"];
 const POSIX_REQUIRED_FILES = ["cpu_worker.cjs", "assets/ssot/lua/headless_runner.lua"];
 
-const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
-function platformExt(platform) {
-  return platform === WINDOWS ? "zip" : "tar.gz";
-}
+const checkVersion = (rawVersion) => checkReleaseVersion(ASSETS, rawVersion);
+const releaseTag = (version) => `${ASSETS.tagPrefix}${checkVersion(version)}`;
 
-function checkVersion(rawVersion) {
-  let cleaned = String(rawVersion ?? "").trim();
-  if (cleaned.startsWith(TAG_PREFIX)) {
-    cleaned = cleaned.slice(TAG_PREFIX.length);
-  } else if (cleaned.startsWith("v") || cleaned.startsWith("V")) {
-    throw new Error(`PoE2 tags must use '${TAG_PREFIX}<version>', not bare 'v': ${rawVersion}`);
+// One platform's SEA archive, the copies the list publishes of it, and its standalone runtime
+// tarball when the list has one. `version` is not checked here: Scoop passes its own variable.
+function platformAssets(version, platform) {
+  const assets = expandReleaseAssets(ASSETS, version, [platform]);
+  const sea = assets.find((asset) => asset.role === "sea" && asset.platform === platform);
+  if (!sea) {
+    throw new Error(`No SEA archive is published for ${platform}`);
   }
-  if (!VERSION_RE.test(cleaned)) {
-    throw new Error(`Not a valid release version: '${rawVersion}' (expected X.Y.Z or X.Y.Z-pre)`);
-  }
-  return cleaned;
-}
-
-function releaseTag(version) {
-  return `${TAG_PREFIX}${checkVersion(version)}`;
-}
-
-function versionedName(version, platform) {
-  return `${PRODUCT}-${checkVersion(version)}-${platform}.${platformExt(platform)}`;
-}
-
-function stableName(platform) {
-  return `${PRODUCT}-${platform}.${platformExt(platform)}`;
-}
-
-function platformAssetNames(version, platform) {
-  return [versionedName(version, platform), stableName(platform)];
-}
-
-function runtimeName(version, platform) {
-  return `${PRODUCT}-runtime-${checkVersion(version)}-${platform}.tar.gz`;
+  return {
+    sea: sea.name,
+    copies: assets.filter((asset) => asset.copyOf === sea.role).map((asset) => asset.name),
+    runtime: assets.find((asset) => asset.role === "posix-runtime")?.name,
+  };
 }
 
 function expectedAssets(version, platforms) {
-  const ver = checkVersion(version);
-  const names = new Set([SUMS_NAME, SIG_NAME, ENGINE_BUNDLE_NAME, ZH_PACK_BUNDLE_NAME]);
-  for (const plat of platforms) {
-    for (const n of platformAssetNames(ver, plat)) {
-      names.add(n);
-    }
-    if (POSIX_PLATFORMS.includes(plat)) {
-      names.add(runtimeName(ver, plat));
-    }
-  }
-  return names;
+  const assets = expandReleaseAssets(ASSETS, checkVersion(version), platforms);
+  return new Set(assets.map((asset) => asset.name));
 }
 
 function sha256File(filePath) {
@@ -224,10 +202,10 @@ function packWindows(distDir, outDir, version) {
     }
   }
   fs.mkdirSync(outDir, { recursive: true });
-  const names = platformAssetNames(ver, WINDOWS);
-  const zipPath = path.join(outDir, names[0]);
+  const names = platformAssets(ver, WINDOWS);
+  const zipPath = path.join(outDir, names.sea);
   writeReproducibleZip(zipPath, distDir);
-  for (const alias of names.slice(1)) {
+  for (const alias of names.copies) {
     fs.copyFileSync(zipPath, path.join(outDir, alias));
   }
   return { path: zipPath, sha256: sha256File(zipPath) };
@@ -249,24 +227,26 @@ function packPosix(distDir, runtimeDir, outDir, version, platform) {
     }
   }
   fs.mkdirSync(outDir, { recursive: true });
-  const names = platformAssetNames(ver, platform);
-  const tarPath = path.join(outDir, names[0]);
+  const names = platformAssets(ver, platform);
+  const tarPath = path.join(outDir, names.sea);
   writeReproducibleTarGz(tarPath, collectTreeEntries(distDir), POSIX_REQUIRED_EXECS);
-  for (const alias of names.slice(1)) {
+  for (const alias of names.copies) {
     fs.copyFileSync(tarPath, path.join(outDir, alias));
   }
-  const rtEntries = [{ rel: "bin", full: path.join(runtimeDir, "bin"), kind: "dir" }];
-  for (const rel of RUNTIME_FILES) {
-    rtEntries.push({ rel, full: path.join(runtimeDir, ...rel.split("/")), kind: "file" });
+  if (names.runtime) {
+    const rtEntries = [{ rel: "bin", full: path.join(runtimeDir, "bin"), kind: "dir" }];
+    for (const rel of RUNTIME_FILES) {
+      rtEntries.push({ rel, full: path.join(runtimeDir, ...rel.split("/")), kind: "file" });
+    }
+    if (fs.existsSync(path.join(runtimeDir, ...RUNTIME_STAMP.split("/")))) {
+      rtEntries.push({
+        rel: RUNTIME_STAMP,
+        full: path.join(runtimeDir, ...RUNTIME_STAMP.split("/")),
+        kind: "file",
+      });
+    }
+    writeReproducibleTarGz(path.join(outDir, names.runtime), rtEntries, RUNTIME_FILES);
   }
-  if (fs.existsSync(path.join(runtimeDir, ...RUNTIME_STAMP.split("/")))) {
-    rtEntries.push({
-      rel: RUNTIME_STAMP,
-      full: path.join(runtimeDir, ...RUNTIME_STAMP.split("/")),
-      kind: "file",
-    });
-  }
-  writeReproducibleTarGz(path.join(outDir, runtimeName(ver, platform)), rtEntries, RUNTIME_FILES);
   return { path: tarPath, sha256: sha256File(tarPath) };
 }
 
@@ -326,7 +306,8 @@ function verifyReleaseDir(assetDir, version, platforms, publicKeys) {
     }
   }
   for (const plat of platforms) {
-    const names = platformAssetNames(ver, plat).filter((n) => sums.has(n));
+    const { sea, copies } = platformAssets(ver, plat);
+    const names = [sea, ...copies].filter((n) => sums.has(n));
     const uniqueHashes = new Set(names.map((n) => sums.get(n)));
     if (uniqueHashes.size > 1) {
       problems.push(`${plat} aliases differ from ${names[0]}`);
@@ -334,7 +315,7 @@ function verifyReleaseDir(assetDir, version, platforms, publicKeys) {
   }
 
   if (platforms.includes(WINDOWS)) {
-    const winZip = path.join(assetDir, versionedName(ver, WINDOWS));
+    const winZip = path.join(assetDir, platformAssets(ver, WINDOWS).sea);
     if (fs.existsSync(winZip)) {
       problems.push(...zipProblems(winZip, WIN_REQUIRED_ENTRIES));
     }
@@ -343,13 +324,13 @@ function verifyReleaseDir(assetDir, version, platforms, publicKeys) {
     if (!POSIX_PLATFORMS.includes(plat)) {
       continue;
     }
-    const seaTar = path.join(assetDir, versionedName(ver, plat));
-    const rtTar = path.join(assetDir, runtimeName(ver, plat));
+    const names = platformAssets(ver, plat);
+    const seaTar = path.join(assetDir, names.sea);
     if (fs.existsSync(seaTar)) {
       problems.push(...tarProblems(seaTar, POSIX_REQUIRED_EXECS, POSIX_REQUIRED_FILES));
     }
-    if (fs.existsSync(rtTar)) {
-      problems.push(...tarProblems(rtTar, RUNTIME_FILES));
+    if (names.runtime && fs.existsSync(path.join(assetDir, names.runtime))) {
+      problems.push(...tarProblems(path.join(assetDir, names.runtime), RUNTIME_FILES));
     }
   }
   problems.push(...bundleProblems(assetDir));
@@ -392,14 +373,14 @@ function updateScoopManifest(manifestPath, version, sha256) {
   base.architecture = base.architecture ?? {};
   base.architecture["64bit"] = {
     ...(base.architecture["64bit"] ?? {}),
-    url: `${dlBase}/${tag}/${versionedName(ver, WINDOWS)}`,
+    url: `${dlBase}/${tag}/${platformAssets(ver, WINDOWS).sea}`,
     hash: sha256.trim().toLowerCase(),
   };
   base.autoupdate = base.autoupdate ?? {};
   base.autoupdate.architecture = base.autoupdate.architecture ?? {};
   base.autoupdate.architecture["64bit"] = {
     ...(base.autoupdate.architecture["64bit"] ?? {}),
-    url: `${dlBase}/${TAG_PREFIX}$version/${PRODUCT}-$version-${WINDOWS}.zip`,
+    url: `${dlBase}/${ASSETS.tagPrefix}$version/${platformAssets("$version", WINDOWS).sea}`,
   };
   fs.mkdirSync(path.dirname(path.resolve(manifestPath)), { recursive: true });
   fs.writeFileSync(manifestPath, `${JSON.stringify(base, null, 4)}\n`, "utf8");
@@ -429,6 +410,7 @@ function releaseNotes(version, since, until) {
 }
 
 function runSelfTest() {
+  runReleaseAssetsSelfTest();
   const keys = readReleasePublicKeys();
   if (keys.length === 0 || Buffer.from(keys[0], "base64").length !== 32) {
     throw new Error("Self-test: RELEASE_PUBLIC_KEYS failed validation");

@@ -1,0 +1,29 @@
+{
+  "product": "pob4agents2",
+  "tagPrefix": "poe2-v",
+  "platforms": {
+    "windows-x64": { "archive": "zip" },
+    "macos-arm64": { "archive": "tar.gz" },
+    "macos-x64": { "archive": "tar.gz" },
+    "linux-x64": { "archive": "tar.gz" },
+    "linux-arm64": { "archive": "tar.gz" }
+  },
+  "assets": [
+    { "role": "sums", "name": "SHA256SUMS.txt" },
+    { "role": "signature", "name": "SHA256SUMS.txt.sig" },
+    { "role": "sea", "name": "{product}-{version}-{platform}.{archive}", "platforms": "all" },
+    {
+      "role": "sea-alias",
+      "name": "{product}-{platform}.{archive}",
+      "platforms": "all",
+      "copyOf": "sea"
+    },
+    {
+      "role": "posix-runtime",
+      "name": "{product}-runtime-{version}-{platform}.tar.gz",
+      "platforms": ["macos-arm64", "macos-x64", "linux-x64", "linux-arm64"]
+    },
+    { "role": "engine-bundle", "name": "pob2-engine.zip" },
+    { "role": "zh-pack", "name": "pob2-zh-pack.zip" }
+  ]
+}
