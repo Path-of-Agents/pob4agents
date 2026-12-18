@@ -105,14 +105,25 @@ function shellArchiveNames(text, version) {
   return names;
 }
 
-const README_ARCHIVES = /`([\w.-]+\.(?:tar\.gz|zip))`/g;
+// A README may name any archive. It asks for a release file only when the name starts like one
+// the list publishes (the same text up to the first dash), so a misspelt release file is still
+// caught and an archive that has nothing to do with a release is left alone.
+function readmeArchiveNames(text, version, list) {
+  const published = expandReleaseAssets(list, version).map((asset) => asset.name);
+  const starts = new Set(published.map((name) => name.split("-")[0]));
+  const archives = captures(text, /`([\w.-]+\.(?:tar\.gz|zip))`/g);
+  return archives.filter((name) => starts.has(name.split("-")[0]));
+}
+
 const WORKFLOW = ".github/workflows/release-poe2.yml";
 const UPDATER = "poe2/packages/updater/src";
 
 // Where a release file is asked for by name outside the list: the file, what is read in it, and
-// the pattern (or function) that reads the names; a fourth entry reads the version those names
-// are for. The names stay literals there, because an installer must not trust an unsigned list
-// at install time and the updater cannot import from apps/. This table ties them to the list.
+// the pattern (or function) that reads the names; a fourth entry holds what is special about a
+// row: `versionOf` reads the version its names are for, and `optional` lets it name no release
+// file at all (a README does not have to). The names stay literals there, because an installer
+// must not trust an unsigned list at install time and the updater cannot import from apps/.
+// This table ties them to the list.
 const CONSUMERS = [
   ["install-poe2.sh", "platform_asset_name and platform_tag", shellArchiveNames],
   ["install-poe2.sh", "the downloads from $base", /"\$base\/([\w.-]+)"/g],
@@ -126,39 +137,38 @@ const CONSUMERS = [
     "bucket/pob2.json",
     "the archive URLs",
     /"url": "[^"]*\/releases\/download\/[^"/]+\/([^"/]+)"/g,
-    /"version": "([^"]+)"/,
+    { versionOf: /"version": "([^"]+)"/ },
   ],
   ["bucket/pob2.json", "the hash URL", /"url": "\$baseurl\/([^"/]+)"/g],
   [`${UPDATER}/constants.ts`, "POB2_ENGINE_BUNDLE_NAME", tsConstant("POB2_ENGINE_BUNDLE_NAME")],
   [`${UPDATER}/constants.ts`, "POB2_ZH_PACK_BUNDLE_NAME", tsConstant("POB2_ZH_PACK_BUNDLE_NAME")],
   [`${UPDATER}/net/signature.ts`, "SUMS_NAME", tsConstant("SUMS_NAME")],
   [`${UPDATER}/net/signature.ts`, "SIG_NAME", tsConstant("SIG_NAME")],
-  ["poe2/README.md", "the archives it names", README_ARCHIVES],
-  ["poe2/README_EN.md", "the archives it names", README_ARCHIVES],
+  ["poe2/README.md", "the archives it names", readmeArchiveNames, { optional: true }],
+  ["poe2/README_EN.md", "the archives it names", readmeArchiveNames, { optional: true }],
   [WORKFLOW, "the Scoop job's archive", /^ +zip="([^"]+)"\r?$/gm],
   [WORKFLOW, "the Scoop job's download", /gh release download "\$TAG" --pattern (\S+)/g],
   [WORKFLOW, "the attested checksum list", /subject-checksums: release-assets\/(\S+)/g],
 ];
 
-function consumerNameProblems(list, repoRoot) {
-  const problems = [];
-  for (const [file, what, read, versionOf] of CONSUMERS) {
+// What every row asks for. The rows are read once, as the real list sees them, and the names
+// are then held against the real list and against the made-up one.
+function consumerRequests(list, repoRoot) {
+  return CONSUMERS.map(([file, what, read, { versionOf, optional = false } = {}]) => {
     const text = fs.readFileSync(path.join(repoRoot, ...file.split("/")), "utf8");
     const version = versionOf?.exec(text)?.[1] ?? SAMPLE_VERSION;
-    const published = expandReleaseAssets(list, version).map((asset) => asset.name);
-    const names = typeof read === "function" ? read(text, version) : captures(text, read);
-    if (names.length === 0) {
-      problems.push(`${file}: no asset name found in ${what}; teach this check its new form`);
-    }
-    for (const raw of new Set(names)) {
-      // $Ver, $VERSION and $version are how the PowerShell, workflow and Scoop texts say it.
-      const name = raw.replace(/\$ver(?:sion)?\b/gi, () => version);
-      if (!published.includes(name)) {
-        problems.push(`${file} (${what}) asks for ${name}, which the list does not publish`);
-      }
-    }
-  }
-  return problems;
+    const raw = typeof read === "function" ? read(text, version, list) : captures(text, read);
+    // $Ver, $VERSION and $version are how the PowerShell, workflow and Scoop texts say it.
+    const names = Array.from(new Set(raw), (name) =>
+      name.replace(/\$ver(?:sion)?\b/gi, () => version),
+    );
+    return { file, what, version, names, optional };
+  });
+}
+
+function unpublished(list, { version, names }) {
+  const published = expandReleaseAssets(list, version).map((asset) => asset.name);
+  return names.filter((name) => !published.includes(name));
 }
 
 export function runReleaseAssetsSelfTest(list, repoRoot) {
@@ -183,18 +193,33 @@ export function runReleaseAssetsSelfTest(list, repoRoot) {
     }
   }
 
-  const problems = consumerNameProblems(list, repoRoot);
+  const asked = readmeArchiveNames("`demo-mac.zip` and `my-notes.zip`", "1.2.3", sound);
+  if (asked.join(" ") !== "demo-mac.zip") {
+    throw new Error(`Self-test: a README was read as asking for: ${asked.join(" ")}`);
+  }
+
+  const requests = consumerRequests(list, repoRoot);
+  const problems = requests.flatMap((request) => {
+    const { file, what, names, optional } = request;
+    if (names.length === 0 && !optional) {
+      return [`${file}: no asset name found in ${what}; teach this check its new form`];
+    }
+    return unpublished(list, request).map(
+      (name) => `${file} (${what}) asks for ${name}, which the list does not publish`,
+    );
+  });
   if (problems.length > 0) {
     throw new Error(
       `Self-test: asset names out of step with release-assets.json:\n  ${problems.join("\n  ")}`,
     );
   }
-  // The made-up list publishes nothing a consumer asks for, so every row has to object to it:
-  // a row that stays silent here would stay silent about a real mismatch too.
-  const objections = consumerNameProblems(sound, repoRoot);
-  for (const [file, what] of CONSUMERS) {
-    if (!objections.some((problem) => problem.startsWith(`${file} (${what}) asks for `))) {
-      throw new Error(`Self-test: the asset name check of ${file} (${what}) cannot fail`);
+  // The made-up list publishes nothing a consumer asks for, so every row that read a name has to
+  // find one missing from it: a row that cannot would stay silent about a real mismatch too.
+  for (const request of requests) {
+    if (request.names.length > 0 && unpublished(sound, request).length === 0) {
+      throw new Error(
+        `Self-test: the asset name check of ${request.file} (${request.what}) cannot fail`,
+      );
     }
   }
 }
