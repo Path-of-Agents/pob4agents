@@ -4,6 +4,13 @@ import { countCodepoints } from "./io/output_valve.js";
 /** A PoB colour code (`^7`, `^xRRGGBB`); global, so use it only with `replace`. */
 export const POB_COLOR_CODE_RE = /\^(?:x[0-9A-Fa-f]{6}|\d)/g;
 
+export function stripPobColorCodes(text: string | null | undefined): string {
+  if (text === undefined || text === null || text.length === 0) {
+    return "";
+  }
+  return text.replace(POB_COLOR_CODE_RE, "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+
 /** `value` with every RegExp metacharacter escaped, to match it literally. */
 export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -28,6 +35,22 @@ export function isAscii(text: string): boolean {
     }
   }
   return true;
+}
+
+export function hasForbiddenSubmissionControlChars(text: string, allowNewlines: boolean): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
+      return true;
+    }
+    if (code < 0x20) {
+      if (allowNewlines && code === 0x0a) {
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 /** A name as a lookup key: trimmed, lower-case, inner whitespace runs as one space. */
