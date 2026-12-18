@@ -10,7 +10,7 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { USER_AGENT } from "@pob4agents/updater";
+import { USER_AGENT } from "@pob4agents/platform";
 import {
   createNetHttpClient,
   type HttpTransport,

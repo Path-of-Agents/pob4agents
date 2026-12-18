@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { trimTrailingChars } from "@pob4agents/core";
-import { resolveCacheDir } from "@pob4agents/updater";
+import { resolveCacheDir } from "@pob4agents/platform";
 import {
   createNetHttpClient,
   isOfflineEnv,

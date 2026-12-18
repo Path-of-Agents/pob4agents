@@ -367,12 +367,12 @@ importers:
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../lua-bridge
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../platform
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
-      '@pob4agents/updater':
-        specifier: workspace:*
-        version: link:../updater
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

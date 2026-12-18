@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { describe, it } from "node:test";
 import { AppError, shareCodeToXml, xmlToShareCode } from "@pob4agents/core";
-import { USER_AGENT } from "@pob4agents/updater";
+import { USER_AGENT } from "@pob4agents/platform";
 import { POE2DB_SHARE_ENDPOINT, shareBuildToPoe2Db } from "../src/build_export/poe2db_share.js";
 import { createNodeHttpTransport, type HttpTransport } from "../src/http/net_http.js";
 

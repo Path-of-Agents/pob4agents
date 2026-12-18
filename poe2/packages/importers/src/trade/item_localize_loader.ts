@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { POB2_ENV_KEYS, stripUtf8Bom } from "@pob4agents/core";
+import { resolveCacheDir } from "@pob4agents/platform";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
-import { resolveCacheDir } from "@pob4agents/updater";
 import { getGameDataStore } from "../game_data/store.js";
 import { isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
 import { isRecord } from "../shared/guards.js";

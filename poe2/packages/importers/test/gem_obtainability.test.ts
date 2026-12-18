@@ -18,8 +18,7 @@ import {
   queryGameData,
   UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/importers";
-import { resolveGameDir } from "@pob4agents/lua-bridge";
-import { resolveEngineRoot } from "@pob4agents/updater";
+import { resolveEngineRoot, resolveGameDir } from "@pob4agents/lua-bridge";
 
 function makeLuaGem(overrides: Partial<ParsedGemLuaEntry> & { name: string }): ParsedGemLuaEntry {
   return {

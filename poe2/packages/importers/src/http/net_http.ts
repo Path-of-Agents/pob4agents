@@ -23,7 +23,7 @@ import {
   shouldBypassProxy,
   USER_AGENT,
   validateProxyUrl,
-} from "@pob4agents/updater";
+} from "@pob4agents/platform";
 import { isRecord, isUnknownArray } from "../shared/guards.js";
 
 export interface HttpRequestSpec {
