@@ -211,7 +211,11 @@ export function emitCliError(err: unknown, ctx: Pick<CliCommandContext, "flags" 
     return exitCode;
   }
 
-  const lines = [`[${envelope.code}] ${envelope.error}`];
+  // Some messages already open with their own code (the JSON `error` field carries it too).
+  const codeTag = `[${envelope.code}]`;
+  const lines = [
+    envelope.error.startsWith(codeTag) ? envelope.error : `${codeTag} ${envelope.error}`,
+  ];
   if (envelope.hint !== undefined && envelope.hint.length > 0) {
     lines.push(`Hint: ${envelope.hint}`);
   }
