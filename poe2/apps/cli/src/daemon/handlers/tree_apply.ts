@@ -27,11 +27,13 @@ import {
 import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/importers";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import {
+  MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
+  MAX_WEAPON_SET_POINTS,
   type RedTextGateSummary,
   type TreeApplySpecEntry,
   TreeApplySpecEntrySchema,
 } from "@pob4agents/schema";
-import { MAX_WEAPON_SET_POINTS, validateTreeRoute } from "@pob4agents/solvers";
+import { validateTreeRoute } from "@pob4agents/solvers";
 import type { DaemonRpcHost } from "../types.js";
 import { requireBridgePool } from "./engine.js";
 import { readNumList } from "./tree_prune_live.js";
@@ -161,7 +163,9 @@ function validateSpecsBeforeApply(params: {
     const ws3NonEmpty = (sp.ws3?.length ?? 0) > 0;
     const inferredCap =
       params.explicitWsCap ??
-      (ws3NonEmpty || ascName?.toLowerCase() === "master at arms" ? 30 : MAX_WEAPON_SET_POINTS);
+      (ws3NonEmpty || ascName?.toLowerCase() === "master at arms"
+        ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS
+        : MAX_WEAPON_SET_POINTS);
     const rootsInShared = sp.shared.filter((id) => {
       const nd = graph.nodes.get(id);
       return nd !== undefined && (nd.isClassStart || nd.isAscendancyStart);

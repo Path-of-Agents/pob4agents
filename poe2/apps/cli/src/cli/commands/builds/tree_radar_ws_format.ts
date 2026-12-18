@@ -7,6 +7,7 @@ import {
   readStringArray,
   readStringOr,
 } from "@pob4agents/core";
+import { MAX_WEAPON_SET_POINTS } from "@pob4agents/schema";
 import { pickLocalizedField } from "../../display_lang.js";
 import { formatTreeWarningLines } from "./tree_format.js";
 
@@ -145,7 +146,7 @@ export function formatTreeWeaponSetMarkdown(
   res: Readonly<Record<string, unknown>>,
   lang = "en",
 ): string {
-  const maxPts = Math.trunc(readNumberOr(res, "maxWeaponSetPoints", 24));
+  const maxPts = Math.trunc(readNumberOr(res, "maxWeaponSetPoints", MAX_WEAPON_SET_POINTS));
   const rawSetCount = readOptionalNumber(res, "weaponSetCount");
   const wsArray = isUnknownArray(res.weaponSets)
     ? res.weaponSets.filter((s): s is Record<string, unknown> => isRecord(s))

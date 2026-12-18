@@ -14,19 +14,20 @@ import {
   readOptionalNumber,
 } from "@pob4agents/core";
 import { callEvalUnallocatedNotables } from "@pob4agents/lua-bridge";
-import type { TreeOptimizeMetric } from "@pob4agents/schema";
+import {
+  MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
+  MAX_WEAPON_SET_POINTS,
+  type TreeOptimizeMetric,
+  WEAPON_SET_POINTS_CEILING,
+} from "@pob4agents/schema";
 import {
   bfsDistancesFromSources,
   type buildTreeGraph,
-  MAX_WEAPON_SET_POINTS,
   planWeaponSetAllocation,
   type WeaponSetCandidateNode,
 } from "@pob4agents/solvers";
 
 type DiscoveredTopology = Awaited<ReturnType<typeof discoverRuntimeTreeTopology>>;
-
-const MASTER_AT_ARMS_MAX_WS_POINTS = 30;
-const MAX_ALLOWED_WS_POINTS = 124;
 
 const DEFENSIVE_STAT_RE =
   /\b(?:maximum life|energy shield|armour|evasion|deflection|block|resistance|life regeneration|recoup|damage taken|stun threshold|ailment threshold)\b/i;
@@ -128,11 +129,13 @@ export function resolveBuildWeaponSetBudget(
   }
 
   const fallbackMax =
-    detectedCount === 3 && isMasterAtArms ? MASTER_AT_ARMS_MAX_WS_POINTS : MAX_WEAPON_SET_POINTS;
+    detectedCount === 3 && isMasterAtArms
+      ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS
+      : MAX_WEAPON_SET_POINTS;
   const resolvedMax =
     explicitMaxPts !== undefined
-      ? Math.max(0, Math.min(MAX_ALLOWED_WS_POINTS, Math.trunc(explicitMaxPts)))
-      : Math.max(0, Math.min(MAX_ALLOWED_WS_POINTS, detectedMax ?? fallbackMax));
+      ? Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, Math.trunc(explicitMaxPts)))
+      : Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, detectedMax ?? fallbackMax));
 
   return {
     weaponSetCount: detectedCount,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, readNumberOr, readStringOr } from "@pob4agents/core";
+import { MAX_WEAPON_SET_POINTS } from "@pob4agents/schema";
 
 function readNumArray(obj: Readonly<Record<string, unknown>>, key: string): number[] {
   const raw = obj[key];
@@ -54,7 +55,7 @@ function formatSingleRouteStageLines(
   const ws1Pts = readNumberOr(pts, "ws1Points", 0);
   const ws2Pts = readNumberOr(pts, "ws2Points", 0);
   const ws3Pts = readNumberOr(pts, "ws3Points", 0);
-  const wsCap = readNumberOr(pts, "wsCap", 24);
+  const wsCap = readNumberOr(pts, "wsCap", MAX_WEAPON_SET_POINTS);
   const wsCount = readNumberOr(pts, "weaponSetCount", 2);
   const totalPassive = readNumberOr(pts, "totalPassivePoints", sharedPts);
 

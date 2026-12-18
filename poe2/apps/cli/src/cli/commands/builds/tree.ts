@@ -2,6 +2,11 @@
 import { normalizeTreeOptimizeMetric, parseWeaponSetIndex } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, echoArg, GAME_ID, parseCsvTokens } from "@pob4agents/core";
 import {
+  MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
+  MAX_WEAPON_SET_POINTS,
+  WEAPON_SET_POINTS_CEILING,
+} from "@pob4agents/schema";
+import {
   planWeaponSetAllocation,
   pruneNodes,
   rankWheels,
@@ -331,7 +336,7 @@ async function handleTreeWeaponSet(
   );
   const explicitMaxPts = parseIntFlag(parsed.strings.get("--max-points"), "--max-points", {
     min: 0,
-    max: 124,
+    max: WEAPON_SET_POINTS_CEILING,
   });
   const level =
     parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100, fallback: 90 }) ??
@@ -342,7 +347,9 @@ async function handleTreeWeaponSet(
   if (graphFile !== undefined) {
     const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
     const maxWeaponSetPoints =
-      explicitMaxPts ?? doc.maxWeaponSetPoints ?? (doc.weaponSetCount === 3 ? 30 : 24);
+      explicitMaxPts ??
+      doc.maxWeaponSetPoints ??
+      (doc.weaponSetCount === 3 ? MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS : MAX_WEAPON_SET_POINTS);
     const plan = planWeaponSetAllocation({
       graph: doc.graph,
       sharedNodeIds: doc.allocatedIds,

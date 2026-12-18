@@ -8,6 +8,7 @@ import {
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import { WEAPON_SET_POINTS_CEILING } from "@pob4agents/schema";
 import {
   buildTreeGraph,
   type PassiveNodeKind,
@@ -169,7 +170,7 @@ export function parseOfflineGraphDoc(rawDoc: unknown): {
   const weaponSetCount: 2 | 3 | undefined = rawWsCount === 3 ? 3 : rawWsCount === 2 ? 2 : undefined;
   const rawMaxWsPts =
     typeof rawDoc.maxWeaponSetPoints === "number" && Number.isFinite(rawDoc.maxWeaponSetPoints)
-      ? Math.max(0, Math.min(124, Math.trunc(rawDoc.maxWeaponSetPoints)))
+      ? Math.max(0, Math.min(WEAPON_SET_POINTS_CEILING, Math.trunc(rawDoc.maxWeaponSetPoints)))
       : undefined;
 
   return {

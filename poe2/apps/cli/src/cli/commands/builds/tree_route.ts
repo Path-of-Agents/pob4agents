@@ -12,6 +12,7 @@ import {
   TreeRouteSpecInputSchema,
   type TreeRouteStageInput,
   TreeSteinerBatchSpecSchema,
+  WEAPON_SET_POINTS_CEILING,
 } from "@pob4agents/schema";
 import { solveTreeRoute, steinerShortestPath, validateTreeRoute } from "@pob4agents/solvers";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
@@ -519,7 +520,7 @@ export async function handleTreeRoute(
   );
   const explicitWsCap = parseIntFlag(parsed.strings.get("--ws-cap"), "--ws-cap", {
     min: 0,
-    max: 124,
+    max: WEAPON_SET_POINTS_CEILING,
   });
 
   let liveFrom: number[] | undefined;
