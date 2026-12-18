@@ -32,6 +32,8 @@ const ShowSchema = z.object({
 
 const PromoteSchema = z.object({ trust: z.string() });
 
+const RefusalSchema = z.object({ ok: z.literal(false), code: z.string() });
+
 function tempRuntime(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pob2-knowledge-"));
 }
@@ -167,5 +169,45 @@ describe("pob2 knowledge (CLI)", () => {
   it("exits 1 for an unknown subcommand", async () => {
     const res = await captureCli(["knowledge", "bogus"], { env, runtimeDir });
     assert.equal(res.code, 1);
+  });
+
+  it("refuses forget and promote of an unknown id without creating the memory directory", async () => {
+    const freshDir = tempRuntime();
+    try {
+      const forgotten = await captureCli(
+        ["knowledge", "forget", "m-2026-01-01-deadbeef", "--json"],
+        {
+          env,
+          runtimeDir: freshDir,
+        },
+      );
+      assert.equal(forgotten.code, 1);
+      assert.equal(
+        RefusalSchema.parse(JSON.parse(forgotten.stdout)).code,
+        "POE2-KNOWLEDGE-MISSING",
+      );
+
+      const evidence = JSON.stringify({
+        command: "verify",
+        metric: "CombinedDPS",
+        before: 100,
+        after: 110,
+        delta: 10,
+        rev: 3,
+        statsDigest: "abc",
+        patch: "0.5.5",
+        treeVersion: "0_5",
+      });
+      const promoted = await captureCli(
+        ["knowledge", "promote", "m-2026-01-01-deadbeef", "--evidence", evidence, "--json"],
+        { env, runtimeDir: freshDir },
+      );
+      assert.equal(promoted.code, 1);
+      assert.equal(RefusalSchema.parse(JSON.parse(promoted.stdout)).code, "POE2-MEMORY-INVALID");
+
+      assert.deepEqual(fs.readdirSync(freshDir), [], "a refusal must leave the runtime dir empty");
+    } finally {
+      fs.rmSync(freshDir, { recursive: true, force: true });
+    }
   });
 });

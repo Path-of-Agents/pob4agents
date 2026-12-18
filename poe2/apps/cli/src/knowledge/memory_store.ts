@@ -59,8 +59,17 @@ function sleepMs(ms: number): void {
  * Without it two `pob2 knowledge` commands can read the same snapshot and the
  * later write silently drops the earlier change. Writes are atomic, but atomic
  * replacement only prevents a torn file, not a lost update.
+ *
+ * `whenAbsent` says what a store directory that does not exist means. A command
+ * that adds to the store passes `"create"`. One that only changes what the store
+ * already holds passes its answer for an empty store: there is nothing to lock or
+ * change, and a command that cannot succeed must not leave a directory behind.
  */
-function withStoreLock<T>(store: MemoryStore, run: () => T): T {
+function withStoreLock<T>(store: MemoryStore, whenAbsent: "create" | (() => T), run: () => T): T {
+  if (whenAbsent !== "create" && !fs.existsSync(store.dir)) {
+    return whenAbsent();
+  }
+  // Also for a store that was just seen: one removed since then is made again, not an error.
   fs.mkdirSync(store.dir, { recursive: true, mode: 0o700 });
   const lockPath = lockPathFor(store);
   const deadline = Date.now() + LOCK_WAIT_MS;
@@ -138,7 +147,7 @@ export function appendMemoryEntry(
   store: MemoryStore,
   input: AppendMemoryInput,
 ): readonly MemoryEntry[] {
-  return withStoreLock(store, () => {
+  return withStoreLock(store, "create", () => {
     const entries = readMemoryStore(store);
     if (entries.some((entry) => entry.id === input.id)) {
       throw new AppError(
@@ -173,6 +182,15 @@ export function appendMemoryEntry(
   });
 }
 
+function refuseUnknownPromotion(id: string): never {
+  throw new AppError(
+    "POE2-MEMORY-INVALID",
+    "SchemaValidationError",
+    `No memory entry '${id}' to promote.`,
+    { exitCode: EXIT_CODES.INVALID_ARGS, details: { id } },
+  );
+}
+
 /** Mark one entry `verified` once real engine evidence is supplied. */
 export function promoteMemoryEntry(
   store: MemoryStore,
@@ -187,7 +205,8 @@ export function promoteMemoryEntry(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
-  return withStoreLock(store, () => {
+  const whenAbsent = (): never => refuseUnknownPromotion(id);
+  return withStoreLock(store, whenAbsent, () => {
     const entries = readMemoryStore(store);
     let found = false;
     const next = entries.map((entry) => {
@@ -204,12 +223,7 @@ export function promoteMemoryEntry(
       });
     });
     if (!found) {
-      throw new AppError(
-        "POE2-MEMORY-INVALID",
-        "SchemaValidationError",
-        `No memory entry '${id}' to promote.`,
-        { exitCode: EXIT_CODES.INVALID_ARGS, details: { id } },
-      );
+      refuseUnknownPromotion(id);
     }
     writeMemoryStore(store, next);
     return next;
@@ -218,7 +232,8 @@ export function promoteMemoryEntry(
 
 /** Remove one entry; returns `false` when it did not exist. */
 export function forgetMemoryEntry(store: MemoryStore, id: string): boolean {
-  return withStoreLock(store, () => {
+  const whenAbsent = (): boolean => false;
+  return withStoreLock(store, whenAbsent, () => {
     const entries = readMemoryStore(store);
     const next = entries.filter((entry) => entry.id !== id);
     if (next.length === entries.length) {

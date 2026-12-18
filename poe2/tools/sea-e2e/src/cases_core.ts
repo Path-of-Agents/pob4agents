@@ -382,8 +382,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 1,
     stdout: GOLDEN,
     json: { ok: false, code: "POE2-KNOWLEDGE-MISSING" },
-    // The refusal still leaves the empty memory directory behind.
-    writes: ["rt/memory/"],
   },
   {
     // A real promotion needs evidence from a loaded build; without it only the refusal runs.
