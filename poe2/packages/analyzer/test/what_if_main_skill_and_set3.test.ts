@@ -182,5 +182,13 @@ describe("what-if mainSocketGroup / mainActiveSkill switching and Set 3 bindings
     };
     const okRes = await whatIfTree(ws3Worker, { allocMode: 3 });
     assert.equal(okRes.ok, true);
+
+    // tree.replace with non-empty ws3 succeeds cleanly when Manifold Master (#50042) is in shared.
+    const replaceOk = await runWhatIf(ws3Worker, {
+      treeReplace: { shared: [50986, 56910, 50042], ws3: [41210] },
+    });
+    assert.equal(replaceOk.ok, true);
+    assert.equal(replaceOk.applied, false);
+    assert.ok(replaceOk.ops.some((op) => op.op === "tree_replace" && op.applied === true));
   });
 });

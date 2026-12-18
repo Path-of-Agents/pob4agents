@@ -10,6 +10,7 @@ import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import { RED_TEXT_PROBE_DEGRADED_PREFIX } from "@pob4agents/analyzer";
 import {
+  AppError,
   isRecord,
   isUnknownArray,
   shareCodeToXml,
@@ -22,9 +23,11 @@ import {
   BridgeClient,
   type BridgeClientFactory,
   BridgePool,
+  locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
 import { CLI_VERSION, startDaemonServer, writeDaemonState } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema, DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
+import { handleTreeApplyRpc } from "../src/daemon/handlers/tree_apply.js";
 import { handleTreeWeaponSetClearRpc } from "../src/daemon/handlers/tree_weapon_set_clear.js";
 import type { DaemonRpcHost, DaemonSlotRecord } from "../src/daemon/types.js";
 import { captureCli } from "./support/cli.js";
@@ -653,6 +656,68 @@ describe("handleTreeWeaponSetClearRpc real daemon handler contract", () => {
         warns.some((w) => w.includes(RED_TEXT_PROBE_DEGRADED_PREFIX)),
         `Expected ${RED_TEXT_PROBE_DEGRADED_PREFIX} on double probe degradation, got: ${JSON.stringify(warns)}`,
       );
+    } finally {
+      await pool.closeAll();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("handleTreeApplyRpc rejects non-empty ws3 when Manifold Master #50042 is absent from shared", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-tree-apply-ws3-guard-"));
+    const ctrl: FakeWsClearBridgeController = {
+      xml: WS3_RED_TEXT_BUILD_XML,
+      failNextImport: false,
+      failAllRedTextProbes: true,
+    };
+    const pool = new BridgePool({
+      clientFactory: createWsClearBridgeFactory(tmpDir, ctrl),
+    });
+    const rec: DaemonSlotRecord = {
+      slotName: "main",
+      committedCode: xmlToShareCode(WS3_RED_TEXT_BUILD_XML),
+      sourceLabel: "ws3-apply-guard",
+      buildInfo: null,
+      rev: 1,
+      undoStack: [],
+      redoStack: [],
+    };
+    const host: DaemonRpcHost = {
+      runtimeDir: tmpDir,
+      engineDir: tmpDir,
+      assetsDir: locatePoe2Assets().assetsRoot,
+      dataDir: undefined,
+      offline: true,
+      getEnv: () => ({}),
+      getPlatform: () => process.platform,
+      getBridgePool: () => pool,
+      hasLoadedSlot: () => true,
+      requireLoadedSlot: () => rec,
+      getSlotRecord: () => rec,
+      ensureSlotRehydrated: async () => {},
+      persistSlotsRecovery: () => {},
+      loadIntoSlot: async () => ({}),
+      runBridgeRpc: async () => ({}),
+      registerRpcHandler: () => {},
+      getCpuPool: async () => {
+        throw new Error("unused");
+      },
+    };
+
+    try {
+      await assert.rejects(
+        () =>
+          handleTreeApplyRpc(host, {
+            target: "main",
+            shared: [50986, 56910],
+            ws3: [41210],
+            apply: true,
+          }),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.code === "POE2-INVALID-ARGS" &&
+          err.message.includes("50042"),
+      );
+      assert.equal(rec.rev, 1);
     } finally {
       await pool.closeAll();
       fs.rmSync(tmpDir, { recursive: true, force: true });

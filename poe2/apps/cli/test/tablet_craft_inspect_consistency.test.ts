@@ -360,20 +360,32 @@ describe("CLI tablet inspect, item inspect, and craft inspect P/S consistency", 
       assert.equal(fileBody.ok, false);
       assert.equal(fileBody.code, "POE2-CROSS-GAME-BLOCK");
 
-      // --clipboard rejects PoE1 item text with rc=1 + POE2-CROSS-GAME-BLOCK and zero plaintext echo.
-      const clipRes = await captureCli(["tablet", "inspect", "--clipboard", "--json"], {
-        env,
-        clipboardRunner: () => ({ status: 0, stdout: poe1BodyArmour, stderr: "" }),
-      });
-      assert.equal(clipRes.code, 1, clipRes.stdout + clipRes.stderr);
-      const clipBody = parseJsonObj(clipRes.stdout);
-      assert.equal(clipBody.ok, false);
-      assert.equal(clipBody.code, "POE2-CROSS-GAME-BLOCK");
-      assert.equal(
-        clipRes.stdout.includes("SecretNameDoom Shroud"),
-        false,
-        "Clipboard plaintext must never be echoed in cross-game errors",
-      );
+      // --clipboard rejects PoE1 item & scarab text with rc=1 + POE2-CROSS-GAME-BLOCK and zero plaintext echo.
+      for (const [label, sample, leakedTokens] of [
+        ["PoE1 Vaal Regalia", poe1BodyArmour, ["SecretNameDoom Shroud", "Vaal Regalia"]],
+        ["PoE1 Scarab", poe1Scarab, ["Ambush Scarab", "Map Fragments"]],
+      ] as const) {
+        const clipRes = await captureCli(["tablet", "inspect", "--clipboard", "--json"], {
+          env,
+          clipboardRunner: () => ({ status: 0, stdout: sample, stderr: "" }),
+        });
+        assert.equal(clipRes.code, 1, `${label}: ${clipRes.stdout}${clipRes.stderr}`);
+        const clipBody = parseJsonObj(clipRes.stdout);
+        assert.equal(clipBody.ok, false, `${label}: ok`);
+        assert.equal(clipBody.code, "POE2-CROSS-GAME-BLOCK", `${label}: code`);
+        assert.ok(
+          isRecord(clipBody.details) && clipBody.details.trigger === "clipboard item",
+          `${label}: expected details.trigger === 'clipboard item', got ${JSON.stringify(clipBody.details)}`,
+        );
+        const combined = `${clipRes.stdout}\n${clipRes.stderr}`;
+        for (const tok of leakedTokens) {
+          assert.equal(
+            combined.includes(tok),
+            false,
+            `${label}: clipboard plaintext '${tok}' must never be echoed in cross-game errors`,
+          );
+        }
+      }
 
       // Valid PoE2 tablet via --file and --clipboard still succeeds cleanly.
       const poe2File = path.join(tmpDir, "poe2_tablet.txt");
