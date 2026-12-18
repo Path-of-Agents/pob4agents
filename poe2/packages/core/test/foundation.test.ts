@@ -50,7 +50,7 @@ import {
   validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { compareTreeVersions } from "../src/game_profile.js";
+import { compareTreeVersions } from "../src/tree_version.js";
 
 describe("@pob4agents/core foundation (game_profile, han_fold, share_codec, guardrails, token-guard)", () => {
   it("extracts PoE2 1.0 classes and dynamic jewel sockets from tree.lua without hardcoded counts", () => {

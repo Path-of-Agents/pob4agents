@@ -22,6 +22,14 @@ export {
   parseSemverTuple,
   RELEASES_URL,
 } from "./changelog.js";
+export {
+  buildPoe2ClassNameToIdMap,
+  getValidPoe2ClassNames,
+  POE2_FALLBACK_CLASS_NAMES,
+  parseClassesFromTreeLua,
+  parseJewelSocketsFromTreeLua,
+  resolvePoe2Classes,
+} from "./class_table.js";
 export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
 export {
   AppError,
@@ -38,7 +46,6 @@ export {
 } from "./errors.js";
 export {
   APP_DIR_NAME,
-  buildPoe2ClassNameToIdMap,
   CLI_NAME,
   DAEMON_BOOT_ERROR_FILENAME,
   DAEMON_LOCK_FILENAME,
@@ -49,21 +56,12 @@ export {
   ENGINE_SUBDIR,
   GAME_ID,
   GAME_NAME,
-  getValidPoe2ClassNames,
   isTruthyEnv,
   LICENSE_SPDX,
   PACKAGE_NAME,
   PACKAGE_VERSION,
   POB2_ENV_KEYS,
-  POE2_BASE_RENAME_PAIRS,
-  POE2_FALLBACK_CLASS_NAMES,
-  POE2_RUNE_RENAME_PAIRS,
   POE2BRAIN_ATTRIBUTION,
-  parseClassesFromTreeLua,
-  parseJewelSocketsFromTreeLua,
-  parseTreeVersionTuple,
-  resolvePoe2Classes,
-  selectLatestTreeVersion,
   TOKEN_HEADER,
 } from "./game_profile.js";
 export {
@@ -205,6 +203,7 @@ export {
   redactSecretsForXml,
   redactUrlCredentials,
 } from "./io/redact.js";
+export { POE2_BASE_RENAME_PAIRS, POE2_RUNE_RENAME_PAIRS } from "./item_renames.js";
 export {
   extractLuaReturnTableBody,
   extractLuaTableBody,
@@ -303,5 +302,6 @@ export {
   parseNodeUnlockConstraint,
   parseVariantOverridesFromTreeState,
 } from "./tree_unlock.js";
+export { parseTreeVersionTuple, selectLatestTreeVersion } from "./tree_version.js";
 export { deflateRaw } from "./zlib/deflate.js";
 export { computeCrc32, inflateGzip } from "./zlib/inflate.js";
