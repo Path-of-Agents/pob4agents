@@ -41,7 +41,7 @@ pob2 trade recommend --slot S [--league L] [--budget N --currency exalted|divine
 pob2 tablet plan [--strategy breach|ritual|abyss|delirium|expedition|boss|temple|xp|safe] [--slots 1..6] [--budget starter|mid|endgame] [--realm intl|tw|cn] [--build <file> | --target <slot>]
 pob2 tablet inspect (--text "<txt>" | --file f) [--realm intl|tw|cn] [--price]
 pob2 tablet regex [--realm intl|tw|cn] [filters...]  # Hard-capped <= 50 Unicode runes
-pob2 relic plan [--pool <path>] [--realm intl|tw|cn] [--shape <shape>] [--stat <expr>] [--budget N] [--currency exalted|chaos|divine]
+pob2 relic plan [--pool <path> [--bench-iterations N]] [--realm intl|tw|cn] [--shape <shape>] [--stat <expr>] [--budget N] [--currency exalted|chaos|divine]
 pob2 regex waystone [--avoid "<词>" | --list] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--max-chars 50]  # Does not use --target; <= 50 chars, decoy-safe
 ```
 - **8 Tri-Realm Tablet Bases** (`INTL: Tablet` / `TW: 碑牌` / `CN: 石板`):
@@ -56,7 +56,7 @@ pob2 regex waystone [--avoid "<词>" | --list] [--min-quant N] [--min-pack N] [-
   - `Wraeclast Besieged` (negative `reduced Pack Size` increases pack size), `Clear Skies` (higher positive `reduced Deliriousness` is safer), `Freedom of Faith` (lower Tribute cost increase is better).
 - **Anti-Fabrication (`R-10` & Sekhema Relics)**:
   - Tablet/Relic crafting mod weights (`DropChance=1`) are undisclosed; NEVER fabricate roll probabilities.
-  - Sekhema Relics (`Urn`, `Amphora`, `Vase`, `Seal`, `Coffer`, `Tapestry`, `Incense`) support mod-pool inspection, 18-cell board planning, and tri-realm `securable` Trade2 shortlinks (`pob2 relic plan --realm intl|tw|cn`); report unmodeled mechanics honestly rather than fabricating values.
+  - Sekhema Relics (`Urn`, `Amphora`, `Vase`, `Seal`, `Coffer`, `Tapestry`, `Incense`) support mod-pool inspection, tri-realm `securable` Trade2 shortlinks (`pob2 relic plan --realm intl|tw|cn`), and board planning for the player's own relics (`--pool <file>`: JSON `{board: {rows, cols, legalCells}, relics: [{id, width, height, score}]}` with the player's own `score` per relic; without it no plan is returned); report unmodeled mechanics honestly rather than fabricating values.
 
 ## 4. PoE2 `1.0` Conquerors of Wraeclast & Endgame Atlas Rules
 - **Challenge League (`Conquerors of Wraeclast`)**: Launches with **Standard**, **Hardcore**, **Solo Self-Found (SSF)**, and **Private League** variations; **Hardcore** variations are parented to **Standard Conquerors of Wraeclast** (dying in HC continues in Standard Conquerors of Wraeclast). Early Access league character creation is closed (existing EA characters/items remain accessible).

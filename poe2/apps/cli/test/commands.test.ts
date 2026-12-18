@@ -19,6 +19,14 @@ const REPO_ROOT = findUpDir("pnpm-workspace.yaml") ?? process.cwd();
 const META_DIR = path.join(REPO_ROOT, "tools", "data-pipeline", "fixtures", "trade2_meta");
 const DRIFTED_META_DIR = path.join(META_DIR, "drifted_1_0");
 const TABLETS_DIR = path.join(REPO_ROOT, "tools", "golden-parity", "fixtures", "tablets");
+const RELIC_POOL = path.join(
+  REPO_ROOT,
+  "tools",
+  "golden-parity",
+  "fixtures",
+  "workloads",
+  "relic_pool_45.json",
+);
 const RISKY_SUMMARY = path.join(
   REPO_ROOT,
   "tools",
@@ -294,11 +302,51 @@ describe("Stage-1 CLI command contracts (tablet, regex, relic, craft, fix-gaps, 
     const starterJson = parseJsonRecord(starterRe.stdout);
     assert.ok(Number(starterJson.charCount) <= 50);
 
-    const relicRes = await captureCli(["relic", "plan", "--json"]);
+    const relicRes = await captureCli(["relic", "plan", "--pool", RELIC_POOL, "--json"]);
     assert.equal(relicRes.code, 0, relicRes.stdout + relicRes.stderr);
     const relicJson = parseJsonRecord(relicRes.stdout);
     assert.equal(relicJson.bestScore, 965);
     assert.equal(relicJson.nodesExplored, 630442);
+
+    // No pool, no plan: the answer is the trade link alone, never a board built from sample relics.
+    const linkRes = await captureCli(["relic", "plan", "--json"]);
+    assert.equal(linkRes.code, 0, linkRes.stdout + linkRes.stderr);
+    const linkJson = parseJsonRecord(linkRes.stdout);
+    assert.match(String(linkJson.tradeUrl), /^https:\/\//);
+    assert.match(String(linkJson.hint), /No board plan: pass `--pool <file>`/);
+    for (const planKey of [
+      "board",
+      "poolCount",
+      "bestScore",
+      "top5",
+      "bestPlacements",
+      "nodesExplored",
+      "bench",
+    ]) {
+      assert.equal(Object.hasOwn(linkJson, planKey), false, planKey);
+    }
+    const linkText = await captureCli(["relic", "plan"]);
+    assert.equal(linkText.code, 0, linkText.stdout + linkText.stderr);
+    assert.match(linkText.stdout, /No board plan: pass `--pool <file>`/);
+    assert.doesNotMatch(linkText.stdout, /Best score|Pool size/);
+
+    const benchRes = await captureCli(["relic", "plan", "--bench-iterations", "2", "--json"]);
+    assert.equal(benchRes.code, 1, benchRes.stdout + benchRes.stderr);
+    assert.equal(parseJsonRecord(benchRes.stdout).code, "POE2-INVALID-ARGS");
+    // A pool the caller cannot have meant (blank, a directory, not JSON) is a bad request too.
+    const poolDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-relic-pool-"));
+    try {
+      const notJson = path.join(poolDir, "pool.txt");
+      fs.writeFileSync(notJson, "Urn Relic, 1x2\n", "utf8");
+      for (const badPool of [" ", "--pool=", poolDir, notJson]) {
+        const badArgs = badPool === "--pool=" ? [badPool] : ["--pool", badPool];
+        const badRes = await captureCli(["relic", "plan", ...badArgs, "--json"]);
+        assert.equal(badRes.code, 1, badRes.stdout + badRes.stderr);
+        assert.equal(parseJsonRecord(badRes.stdout).code, "POE2-INVALID-ARGS", badPool);
+      }
+    } finally {
+      fs.rmSync(poolDir, { recursive: true, force: true });
+    }
   });
 
   it("craft inspect, odds, plan, sweetspot, and legacy --target rejection work end-to-end", async () => {

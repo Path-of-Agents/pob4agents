@@ -36,7 +36,6 @@ import type {
 import {
   findRepoAnchorDirs,
   resolveEffectiveAssetsDir,
-  resolvePackagedRelicPoolPath,
   resolvePackagedTrade2MetaDir,
   resolvePackagedWaystoneBricksPath,
 } from "./ssot_assets.js";
@@ -181,26 +180,12 @@ export function loadWaystoneBricks(options: DataLoadOptions = {}): WaystoneBrick
   return loadWaystoneBricksFromFile(filePath);
 }
 
+/** Load the caller's relic pool. There is no bundled default: a plan needs real relics. */
 export function loadRelicPoolDoc(
-  poolPath?: string | undefined,
-  options: DataLoadOptions = {},
+  poolPath: string,
+  options: Pick<DataLoadOptions, "cwd"> = {},
 ): RelicPoolDoc {
-  let filePath: string | undefined;
-  if (poolPath !== undefined && poolPath.trim().length > 0) {
-    filePath = path.resolve(options.cwd ?? process.cwd(), poolPath.trim());
-  } else {
-    filePath = resolvePackagedRelicPoolPath(options);
-    filePath ??= findRepoSsotFile("workloads/relic_pool_45.json", findRepoAnchorDirs(options.cwd));
-  }
-
-  if (filePath === undefined) {
-    throw new AppError("POE2-ASSET-NOT-FOUND", "AssetMissing", "Relic pool file not found.", {
-      exitCode: EXIT_CODES.INVALID_ARGS,
-      hint: "Pass --pool <path-to-relic-pool.json> or ensure bundled 'assets/ssot/workloads/relic_pool_45.json' is present alongside pob2.",
-    });
-  }
-
-  return loadRelicPoolFromFile(filePath);
+  return loadRelicPoolFromFile(path.resolve(options.cwd ?? process.cwd(), poolPath.trim()));
 }
 
 export function parseJsonOrFile(rawOrPath: string, cwd: string): unknown {

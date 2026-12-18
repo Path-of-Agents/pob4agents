@@ -438,10 +438,53 @@ function handleRelicPlan(ctx: CliCommandContext, args: readonly string[]): numbe
   const statTokens = rawStatArgs.flatMap((raw) => parseCsvTokens(raw));
   const statFilters = statTokens.map((tok) => parseRelicStatFilter(tok));
 
-  const poolDoc = loadRelicPoolDoc(parsed.strings.get("--pool"), {
-    cwd: ctx.cwd,
-    env: ctx.env,
+  const tradeQuery = buildRelicTradeQuery({
+    realm: realmRes.value,
+    league,
+    ...(shapeKey !== undefined ? { shapeKey } : {}),
+    ...(statFilters.length > 0 ? { statFilters } : {}),
+    ...(budget !== undefined ? { maxPrice: budget } : {}),
+    ...(currency !== undefined ? { priceCurrency: currency } : {}),
   });
+  const linkPayload = {
+    realm: tradeQuery.realm,
+    league: tradeQuery.league,
+    tradeUrl: tradeQuery.tradeUrl,
+    queryPayload: tradeQuery.queryPayload,
+    tradeQuery,
+    weightDisclosure: RELIC_R10_DISCLOSURE,
+  };
+  const linkLine = `- Instant Buyout URL (securable | sanctum.relic${tradeQuery.localBase !== null ? ` | ${tradeQuery.localBase}` : ""}): ${tradeQuery.tradeUrl}`;
+
+  // A board plan is only as real as the relics it is built from, so there is no default pool:
+  // without --pool the command answers the Trade2 link alone.
+  const poolPath = parsed.strings.get("--pool")?.trim();
+  if (poolPath === undefined || poolPath.length === 0) {
+    if (parsed.strings.has("--pool") || benchIterations !== undefined) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        parsed.strings.has("--pool")
+          ? "--pool needs the path of a relic pool JSON file."
+          : "--bench-iterations times the board solver and needs --pool <file>.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const noPlanHint =
+      "No board plan: pass `--pool <file>` listing your own relics to plan the board.";
+    return emitCommandOutput(
+      ctx,
+      { ...linkPayload, hint: noPlanHint },
+      [
+        `### PoE2 Sekhema Relic Trade2 Link (realm=${tradeQuery.realm} | league=${tradeQuery.league})`,
+        linkLine,
+        `- ${noPlanHint}`,
+        `- ${RELIC_R10_DISCLOSURE}`,
+      ].join("\n"),
+    );
+  }
+
+  const poolDoc = loadRelicPoolDoc(poolPath, { cwd: ctx.cwd });
 
   const t0 = performance.now();
   let solved = solveRelicPool(poolDoc);
@@ -458,26 +501,17 @@ function handleRelicPlan(ctx: CliCommandContext, args: readonly string[]): numbe
       ? (reconstructRelicPlacements(poolDoc.board, poolDoc.relics, best.relicIds) ?? [])
       : [];
 
-  const tradeQuery = buildRelicTradeQuery({
-    realm: realmRes.value,
-    league,
-    ...(shapeKey !== undefined ? { shapeKey } : {}),
-    ...(statFilters.length > 0 ? { statFilters } : {}),
-    ...(budget !== undefined ? { maxPrice: budget } : {}),
-    ...(currency !== undefined ? { priceCurrency: currency } : {}),
-  });
-
   const payload: Record<string, unknown> = {
-    realm: tradeQuery.realm,
-    league: tradeQuery.league,
+    realm: linkPayload.realm,
+    league: linkPayload.league,
     board: poolDoc.board,
     poolCount: poolDoc.relics.length,
     bestScore: solved.bestScore,
     top5: solved.top5,
     bestPlacements,
     nodesExplored: solved.nodesExplored,
-    tradeUrl: tradeQuery.tradeUrl,
-    queryPayload: tradeQuery.queryPayload,
+    tradeUrl: linkPayload.tradeUrl,
+    queryPayload: linkPayload.queryPayload,
     tradeQuery,
     weightDisclosure: RELIC_R10_DISCLOSURE,
     ...(benchIterations !== undefined
@@ -500,9 +534,7 @@ function handleRelicPlan(ctx: CliCommandContext, args: readonly string[]): numbe
       `- Top layout (${best.cellsUsed}/${poolDoc.board.legalCells} cells): ${best.relicIds.join(", ")}`,
     );
   }
-  lines.push(
-    `- Instant Buyout URL (securable | sanctum.relic${tradeQuery.localBase !== null ? ` | ${tradeQuery.localBase}` : ""}): ${tradeQuery.tradeUrl}`,
-  );
+  lines.push(linkLine);
   lines.push(`- ${RELIC_R10_DISCLOSURE}`);
   return emitCommandOutput(ctx, payload, lines.join("\n"));
 }
@@ -549,16 +581,16 @@ export function registerRegexAndRelicCommands(registry: CliCommandRegistry): voi
   registry.register({
     name: "relic",
     summary:
-      "Sekhema Trial 18-slot Relic 2D exact-cover planner (Workload S2) & tri-realm securable Trade2 links.",
+      "Tri-realm securable Trade2 links for Sekhema relics; with --pool, a 2D exact-cover board plan for your own relics.",
     usage:
-      "plan [--pool <path>] [--realm intl|tw|cn] [--league <L>] [--shape <S>] [--stat <filter>]... [--budget <N>] [--currency exalted|chaos|divine] [--bench-iterations N]",
+      "plan [--pool <path> [--bench-iterations N]] [--realm intl|tw|cn] [--league <L>] [--shape <S>] [--stat <filter>]... [--budget <N>] [--currency exalted|chaos|divine]",
     subcommands: [
       {
         name: "plan",
         usage:
-          "[--pool <path>] [--realm intl|tw|cn] [--league <L>] [--shape <S>] [--stat <filter>]... [--budget <N>] [--currency exalted|chaos|divine] [--bench-iterations N]",
+          "[--pool <path> [--bench-iterations N]] [--realm intl|tw|cn] [--league <L>] [--shape <S>] [--stat <filter>]... [--budget <N>] [--currency exalted|chaos|divine]",
         summary:
-          "Solve 2D exact-cover relic board packing and emit tri-realm securable sanctum.relic Trade2 shortlink.",
+          "Emit a tri-realm securable sanctum.relic Trade2 shortlink; with --pool, also solve the board packing for those relics.",
       },
     ],
     handler: handleRelicGroup,

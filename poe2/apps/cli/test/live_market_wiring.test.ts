@@ -794,8 +794,7 @@ describe("Wave 4 CLI Wiring — Live CX, Build Context, Jewel Trade, Tablet/Reli
       assert.equal(relicRes.code, 0, relicRes.stdout + relicRes.stderr);
       const relicObj = parseJsonObj(relicRes.stdout);
       assert.equal(relicObj.ok, true);
-      assert.equal(relicObj.bestScore, 965);
-      assert.equal(relicObj.nodesExplored, 630442);
+      assert.equal(Object.hasOwn(relicObj, "bestScore"), false);
       assert.equal(relicObj.realm, "cn");
       assert.match(
         String(relicObj.tradeUrl ?? ""),

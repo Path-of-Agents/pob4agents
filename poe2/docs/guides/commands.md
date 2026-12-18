@@ -95,7 +95,7 @@ pob2 tablet inspect (--text <txt> | --file <path> | --clipboard) [--realm intl|t
 pob2 tablet regex --strategy <S> [--realm intl|tw|cn] [--preset strategy|full_charge|safe_exclude] [--max-chars 50] [--bench-iterations N] [--meta-dir <dir>]
 pob2 regex waystone [--list|--list-bricks] [--avoid <b1,b2,...>] [--min-quant N] [--min-pack N] [--realm intl|tw|cn] [--max-chars 50] [--bench-iterations N] [--bricks-file <json>]   # At most 50 characters, decoy-safe
 pob2 regex starter [--want <k1,k2,...>] [--avoid <k1,...>] [--max-level N] [--currency exalted|chaos|divine] [--realm intl|tw|cn] [--max-chars 50]   # Campaign vendor regex
-pob2 relic plan [--pool <path>] [--bench-iterations N] [--realm intl|tw|cn] [--league L] [--shape <S>] [--stat <expr>]... [--budget N] [--currency C] [--meta-dir <dir>]   # Sekhema relic board exact cover + tri-realm securable Trade2 shortlinks
+pob2 relic plan [--pool <path> [--bench-iterations N]] [--realm intl|tw|cn] [--league L] [--shape <S>] [--stat <expr>]... [--budget N] [--currency C] [--meta-dir <dir>]   # Tri-realm securable Trade2 shortlinks for Sekhema relics; with --pool (your own relics as JSON), also the board exact cover
 pob2 trade stats <query> [--realm intl|tw|cn] [--type <group>] [--compound-only] [--all-types] [--limit 20] [--meta-dir <dir>]   # Bilingual Trade2 stat ID lookup with CN/EN synonyms & default stat_* variant-prefix folding (pass --all-types or a prefixed ID to expand all prefixes)
 pob2 trade link | search | price | recommend | shopping-list | appraise ...       # See trade.md (link/search also support repeatable --stat-filter, --stat-group and|count|not, --stat-min-match N, --no-slot-mods; --budget without --currency defaults to exalted)
 

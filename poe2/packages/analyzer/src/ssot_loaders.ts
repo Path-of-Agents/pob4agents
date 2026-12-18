@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { AppError, EXIT_CODES, echoPath, stripUtf8Bom } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoPath, isRecord, stripUtf8Bom } from "@pob4agents/core";
 import {
   CraftDataStore,
   type JackpotWhitelistDoc,
@@ -278,6 +278,8 @@ export function loadWaystoneBricksFromFile(filePath: string): WaystoneBricksDoc 
   return parsed.value;
 }
 
+const UNREADABLE_POOL_CODES: ReadonlySet<string> = new Set(["EISDIR", "EACCES", "EPERM", "EBUSY"]);
+
 /**
  * Load and validate a Sekhema relic pool JSON document from an explicit file path.
  */
@@ -290,11 +292,28 @@ export function loadRelicPoolFromFile(filePath: string): RelicPoolDoc {
       `Relic pool file not found: ${echoPath(resolvedPath)}`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,
-        hint: "Pass --pool <path-to-relic-pool.json> or ensure bundled 'assets/ssot/workloads/relic_pool_45.json' is present alongside pob2.",
+        hint: "Pass --pool <path-to-relic-pool.json>, a file listing your own relics.",
       },
     );
   }
-  const parsed = parseRelicPoolDoc(readJsonFile(resolvedPath));
+  let rawPool: unknown;
+  try {
+    rawPool = readJsonFile(resolvedPath);
+  } catch (err) {
+    // The pool is always a file the caller wrote, so one that is not JSON, or is a directory or
+    // unreadable, is a bad request. Anything else stays the internal error it is.
+    const errno = isRecord(err) && typeof err.code === "string" ? err.code : "";
+    if (!(err instanceof SyntaxError) && !UNREADABLE_POOL_CODES.has(errno)) {
+      throw err;
+    }
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Relic pool file is not readable JSON${errno.length > 0 ? ` (${errno})` : ""}: ${echoPath(resolvedPath)}`,
+      { exitCode: EXIT_CODES.INVALID_ARGS, cause: err },
+    );
+  }
+  const parsed = parseRelicPoolDoc(rawPool);
   if (!parsed.ok) {
     throw parsed.error;
   }
