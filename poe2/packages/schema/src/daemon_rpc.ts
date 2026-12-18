@@ -7,7 +7,7 @@
  * refused. `null` counts as absent, as the handlers' readers treat it.
  */
 import { z } from "zod";
-import { MAX_GEM_LEVEL, WEAPON_SET_POINTS_CEILING } from "./game_rules.js";
+import { MAX_GEM_LEVEL, MAX_GEM_QUALITY, WEAPON_SET_POINTS_CEILING } from "./game_rules.js";
 import { Trade2RealmSchema } from "./trade.js";
 import { TreeOptimizeMetricSchema } from "./tree_eval.js";
 import { TreeApplySpecEntrySchema } from "./tree_route.js";
@@ -171,7 +171,7 @@ export const DAEMON_RPC_PARAMS = {
     top: z.number().int().min(1).max(120).nullish(),
     max_candidates: z.number().int().min(1).max(400).nullish(),
     gem_level: z.number().int().min(1).max(MAX_GEM_LEVEL).nullish(),
-    gem_quality: z.number().int().min(0).max(50).nullish(),
+    gem_quality: z.number().int().min(0).max(MAX_GEM_QUALITY).nullish(),
     realm: Trade2RealmSchema.nullish(),
     red_text_ack: nonBlankStr,
   }),

@@ -74,6 +74,12 @@ describe("schemas bounded by the game-rule limits", () => {
   const cases: readonly (readonly [string, Parser, (value: number) => unknown, number])[] = [
     ["skills_supports.gem_level", rpc.skills_supports, (v) => ({ gem_level: v }), MAX_GEM_LEVEL],
     [
+      "skills_supports.gem_quality",
+      rpc.skills_supports,
+      (v) => ({ gem_quality: v }),
+      MAX_GEM_QUALITY,
+    ],
+    [
       "tree_optimize.maxWeaponSetPoints",
       rpc.tree_optimize,
       (v) => ({ maxWeaponSetPoints: v }),
