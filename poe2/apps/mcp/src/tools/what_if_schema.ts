@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { SetSwitchTargetSpec, WhatIfMutationSpec } from "@pob4agents/analyzer";
 import { isRecord } from "@pob4agents/core";
-import { MAX_GEM_LEVEL } from "@pob4agents/schema";
+import { MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { z } from "zod";
 import { assertNoCookiesOrSecrets, assertSafeTextInput, McpGuardError } from "../security.js";
 import {
@@ -64,9 +64,9 @@ const WHAT_IF_JSON_FIELDS = {
     .number()
     .int()
     .min(0)
-    .max(2)
+    .max(MAX_NODE_ALLOC_MODE)
     .optional()
-    .describe("Weapon-set passive allocation mode 0|1|2 (action='tree')."),
+    .describe("Weapon-set passive allocation mode 0|1|2|3 (action='tree')."),
   gem_group: z
     .number()
     .int()
@@ -90,12 +90,13 @@ const WHAT_IF_JSON_FIELDS = {
     .number()
     .int()
     .min(0)
-    .max(30)
+    .max(50)
     .optional()
-    .describe("Gem quality 0..30 (action='skill')."),
+    .describe("Gem quality 0..50 (action='skill')."),
   gem_enabled: z.boolean().optional().describe("Enable or disable gem (action='skill')."),
   set1: z.boolean().optional().describe("Enable skill group for weapon set 1 (action='skill')."),
   set2: z.boolean().optional().describe("Enable skill group for weapon set 2 (action='skill')."),
+  set3: z.boolean().optional().describe("Enable skill group for weapon set 3 (action='skill')."),
   config_key: z
     .string()
     .min(1)
@@ -251,6 +252,7 @@ const ALLOWED_KEYS_BY_ACTION: Readonly<Record<WhatIfAction, ReadonlySet<string>>
     "gem_enabled",
     "set1",
     "set2",
+    "set3",
   ]),
   config: new Set([...COMMON_KEYS, "config_key", "config_value", "config_vars", "custom_mods"]),
   switch_set: new Set([...COMMON_KEYS, "itemSetId", "skillSetId", "specId", "configSetId"]),
@@ -426,6 +428,17 @@ export function parseWhatIfCommand(args: WhatIfRuntimeArgs): ParsedWhatIfCommand
           "what_if action='skill' with gem_level, gem_quality, or gem_enabled requires both gem_group and gem_index.",
         );
       }
+      if (
+        !hasGemField &&
+        args.set1 === undefined &&
+        args.set2 === undefined &&
+        args.set3 === undefined
+      ) {
+        throw new McpGuardError(
+          "POE2-INVALID-ARGS",
+          "what_if action='skill' requires at least one of gem_level, gem_quality, gem_enabled, set1, set2, or set3.",
+        );
+      }
       return {
         kind: "mutation",
         spec: {
@@ -436,6 +449,7 @@ export function parseWhatIfCommand(args: WhatIfRuntimeArgs): ParsedWhatIfCommand
           ...(args.gem_enabled !== undefined ? { gemEnabled: args.gem_enabled } : {}),
           ...(args.set1 !== undefined ? { set1: args.set1 } : {}),
           ...(args.set2 !== undefined ? { set2: args.set2 } : {}),
+          ...(args.set3 !== undefined ? { set3: args.set3 } : {}),
         },
       };
     }
