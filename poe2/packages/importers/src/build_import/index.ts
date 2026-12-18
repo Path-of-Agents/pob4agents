@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
-  checkPublicHttpsUrl,
-  createPinnedLookup,
-  fetchPublicHttps,
-  isPrivateOrBlockedIp,
-  isPublicIpAddress,
-  type PinnedDnsAddress,
-} from "@pob4agents/platform";
-export {
   classifyImportInput,
   decodeBuildPayloadPure,
   extractActiveSpecNodeIds,

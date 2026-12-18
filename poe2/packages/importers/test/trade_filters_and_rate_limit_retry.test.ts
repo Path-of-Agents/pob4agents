@@ -6,13 +6,13 @@ import { AppError, isRecord } from "@pob4agents/core";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,
-  createNetHttpClient,
   createTrade2AuthProvider,
   createTrade2Client,
   GGGRateLimiter,
   lockSecurableQuery,
   parseRateLimitHeaders,
 } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 import { defaultCategoryForSlot } from "../src/trade/grad_tables.js";
 import {
   makeListing,

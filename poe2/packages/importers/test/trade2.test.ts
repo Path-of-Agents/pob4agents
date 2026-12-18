@@ -8,7 +8,6 @@ import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
 import {
   assertNoCookieCliArgs,
-  createNetHttpClient,
   createTrade2AuthProvider,
   createTrade2Client,
   GGGRateLimiter,
@@ -42,6 +41,7 @@ import {
   shardCountCandidates,
   stripConsumablesFromItemRaw,
 } from "@pob4agents/importers/pure";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

@@ -8,13 +8,13 @@ import { describe, it } from "node:test";
 import {
   buildAppraiseReport,
   buildShoppingList,
-  createNetHttpClient,
   decodeTrade2Shortlink,
   extractCleanUniqueName,
   fetchPoeNinjaUniquePrices,
   parsePoeNinjaUniqueOverviewPayload,
   stripConsumablesFromItemRaw,
 } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

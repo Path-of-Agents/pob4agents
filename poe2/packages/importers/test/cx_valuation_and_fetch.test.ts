@@ -8,7 +8,6 @@ import { describe, it } from "node:test";
 import {
   buildGggCxHourUrl,
   computeClosedHourTs,
-  createNetHttpClient,
   fetchOfficialCxPriceBook,
 } from "@pob4agents/importers";
 import {
@@ -17,6 +16,7 @@ import {
   parsePoeNinjaExchangePayload,
   resolveCxCanonicalKey,
 } from "@pob4agents/importers/pure";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
