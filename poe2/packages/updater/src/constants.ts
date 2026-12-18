@@ -11,17 +11,9 @@ import {
   HOST_PORT_RE,
   hasControlOrWhitespace,
   splitHttpSchemeAuthorityRest,
+  UpdateAppError,
 } from "@pob4agents/platform";
-import { UpdateAppError } from "./errors.js";
 
-export { resolveEngineRoot } from "@pob4agents/lua-bridge";
-export {
-  resolveCacheDir,
-  resolveProxy,
-  resolveRuntimeDir,
-  USER_AGENT,
-  validateProxyUrl,
-} from "@pob4agents/platform";
 export { PACKAGE_VERSION, POSIX_LUAJIT_COMMIT, POSIX_LUAUTF8_TAG };
 
 export const POBTOOLS_LATEST_URL = "https://github.com/Hsiung-Shao/PobTools-zh/releases/latest";

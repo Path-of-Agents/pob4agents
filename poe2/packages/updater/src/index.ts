@@ -1,16 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-
-export {
-  atomicWriteFile,
-  atomicWriteJson,
-  createProxyAgents,
-  ensureWritableDir,
-  PROXY_TUNNEL_SIGNAL,
-  type ProxyAgents,
-  readJsonRecord,
-  releaseFileLock,
-  tryAcquireFileLock,
-} from "@pob4agents/platform";
 export {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   buildPob2ManifestUrl,
@@ -25,20 +13,14 @@ export {
   POBTOOLS_LATEST_URL,
   POSIX_LUAJIT_COMMIT,
   POSIX_LUAUTF8_TAG,
-  resolveCacheDir,
   resolveEngineRef,
-  resolveEngineRoot,
   resolveMirror,
-  resolveProxy,
   resolveReleaseSource,
-  resolveRuntimeDir,
   rewriteGithubUrl,
   STATE_BOOTSTRAP_MISSING,
   STATE_DEGRADED_ROLLBACK,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
-  USER_AGENT,
-  validateProxyUrl,
 } from "./constants.js";
 export { bootstrapEngine, checkAndApplyUpdates, runBootstrapPrecheck } from "./engine/bootstrap.js";
 export {
@@ -57,22 +39,12 @@ export {
   runtimePin,
 } from "./engine/posix_runtime.js";
 export { detectLocalVersions, loadUpdateState } from "./engine/state.js";
-export {
-  BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING,
-  EngineBusyError,
-  isPermissionError,
-  UpdateAppError,
-} from "./errors.js";
-export {
-  createHttpFetcher,
-  isLoopbackUrl,
-  resolveHttpFetcher,
-  shouldBypassProxy,
-} from "./net/http_fetch.js";
+export { BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING, EngineBusyError } from "./errors.js";
+export { createHttpFetcher, resolveHttpFetcher } from "./net/http_fetch.js";
+export type { HttpFetcher } from "./net/http_types.js";
 export {
   assetUrl,
   fetchSignedSums,
-  type HttpFetcher,
   latestReleaseTag,
   RELEASE_PLATFORMS,
   type ReleasePlatformTag,

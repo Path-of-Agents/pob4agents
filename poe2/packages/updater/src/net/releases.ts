@@ -6,7 +6,7 @@ import {
   RELEASES_URL,
   readOptionalString,
 } from "@pob4agents/core";
-
+import { isProgrammingError } from "@pob4agents/platform";
 import {
   METADATA_FETCH_TIMEOUT_MS,
   POB2_CHANNEL_JSON_URL,
@@ -18,7 +18,6 @@ import {
   rewriteGithubUrl,
   trimTrailingSlashes,
 } from "../constants.js";
-import { isProgrammingError } from "../errors.js";
 import { fetchWithRetry, type SleepFn } from "./download_throttle.js";
 import { resolveHttpFetcher } from "./http_fetch.js";
 import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
@@ -31,8 +30,6 @@ import {
   verifyManifestSignature,
   verifySums,
 } from "./signature.js";
-
-export type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
 
 const METADATA_RETRY_ATTEMPTS = 3;
 const METADATA_BACKOFF_BASE_MS = 200;

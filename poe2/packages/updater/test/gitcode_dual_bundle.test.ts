@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { AppError } from "@pob4agents/core";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { UpdateAppError } from "@pob4agents/platform";
 import {
   bootstrapEngine,
   checkAndApplyUpdates,
@@ -19,7 +20,6 @@ import {
   isSignatureVerificationError,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
-  UpdateAppError,
 } from "@pob4agents/updater";
 import {
   POB2_ENGINE_BUNDLE_NAME,

@@ -7,6 +7,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { UpdateAppError } from "@pob4agents/platform";
 import {
   assetUrl,
   BACKUP_DIRNAME,
@@ -36,7 +37,6 @@ import {
   STATE_UPDATED,
   seaArchiveAliasName,
   seaArchiveName,
-  UpdateAppError,
   verifyPobSha1,
   withEngineUpdateLock,
 } from "@pob4agents/updater";

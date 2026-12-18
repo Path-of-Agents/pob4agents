@@ -7,16 +7,16 @@ import type { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { isProgrammingError, UpdateAppError } from "@pob4agents/platform";
 import {
   createHttpFetcher,
   fetchSignedSums,
   type HttpFetcher,
   latestReleaseTag,
-  UpdateAppError,
 } from "@pob4agents/updater";
 import { parsePobManifest } from "../src/engine/manifest.js";
 import { downloadManifestEntriesToStaging } from "../src/engine/staging_download.js";
-import { isProgrammingError, toNetworkUpdateError } from "../src/errors.js";
+import { toNetworkUpdateError } from "../src/errors.js";
 import { AdaptiveConcurrencyLimiter, fetchWithRetry } from "../src/net/download_throttle.js";
 
 interface LocalServer {

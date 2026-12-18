@@ -3,26 +3,30 @@
 import fs from "node:fs";
 import path from "node:path";
 import { EXIT_CODES, readOptionalString } from "@pob4agents/core";
-import { isValidEngineDir } from "@pob4agents/lua-bridge";
-import { ensureWritableDir, type WritableDirFsOps } from "@pob4agents/platform";
+import { isValidEngineDir, resolveEngineRoot } from "@pob4agents/lua-bridge";
+import {
+  ensureWritableDir,
+  resolveRuntimeDir,
+  UpdateAppError,
+  type WritableDirFsOps,
+} from "@pob4agents/platform";
 import {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   isReleaseBundlesDisabled,
   POB2_DEFAULT_BRANCH,
   resolveEngineRef,
-  resolveEngineRoot,
   resolveMirror,
   resolveReleaseSource,
   resolveReleaseTagOverride,
-  resolveRuntimeDir,
   STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
   STATE_UPDATED,
 } from "../constants.js";
-import { EngineGateError, UpdateAppError } from "../errors.js";
+import { EngineGateError } from "../errors.js";
 import type { SleepFn } from "../net/download_throttle.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
-import { assetUrl, channelJsonUrl, type HttpFetcher } from "../net/releases.js";
+import type { HttpFetcher } from "../net/http_types.js";
+import { assetUrl, channelJsonUrl } from "../net/releases.js";
 import { SUMS_NAME, verifyLocalDirSignature } from "../net/signature.js";
 import { recoverIdleEngine, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
 import { bootstrapEngineFromGitCode, checkAndApplyGitCodeUpdates } from "./gitcode_bundle.js";

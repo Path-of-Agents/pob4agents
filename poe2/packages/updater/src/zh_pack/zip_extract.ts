@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { UpdateAppError } from "@pob4agents/platform";
 import { trimBoundarySlashes } from "../constants.js";
-import { UpdateAppError } from "../errors.js";
 
 const EOCD_SIG = 0x06054b50;
 const CD_SIG = 0x02014b50;

@@ -4,20 +4,18 @@ import https from "node:https";
 import { EXIT_CODES, echoUrl, redactUrlCredentials } from "@pob4agents/core";
 import {
   createProxyAgents,
+  isProgrammingError,
   PROXY_TUNNEL_SIGNAL,
   type ProxyAgents,
-  shouldBypassProxy,
-} from "@pob4agents/platform";
-import {
-  METADATA_FETCH_TIMEOUT_MS,
   resolveProxy,
+  shouldBypassProxy,
+  UpdateAppError,
   USER_AGENT,
   validateProxyUrl,
-} from "../constants.js";
-import { isProgrammingError, toNetworkUpdateError, UpdateAppError } from "../errors.js";
+} from "@pob4agents/platform";
+import { METADATA_FETCH_TIMEOUT_MS } from "../constants.js";
+import { toNetworkUpdateError } from "../errors.js";
 import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
-
-export { isLoopbackUrl, shouldBypassProxy } from "@pob4agents/platform";
 
 const MAX_REDIRECTS = 10;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);

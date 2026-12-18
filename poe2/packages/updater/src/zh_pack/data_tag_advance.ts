@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
 import { compareSemver, isRecord, parseSemverTuple, readOptionalString } from "@pob4agents/core";
-
+import { isAbortError, isProgrammingError, UpdateAppError } from "@pob4agents/platform";
 import { POBTOOLS_DOWNLOAD_BASE } from "../constants.js";
-import { isAbortError, isProgrammingError, UpdateAppError } from "../errors.js";
 import { fetchWithRetry, type SleepFn } from "../net/download_throttle.js";
-import {
-  decodeResponseText,
-  type HttpFetcher,
-  type HttpFetchInit,
-  type HttpFetchResponse,
-} from "../net/releases.js";
+import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "../net/http_types.js";
+import { decodeResponseText } from "../net/releases.js";
 import { isSignatureVerificationError } from "../net/signature.js";
 import { verifyPobToolsManifest } from "./trust.js";
 

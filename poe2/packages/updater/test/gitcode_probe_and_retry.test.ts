@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
+import { UpdateAppError } from "@pob4agents/platform";
 import {
   checkAndApplyUpdates,
   createHttpFetcher,
@@ -18,7 +19,6 @@ import {
   releasesPageUrl,
   runBootstrapPrecheck,
   STATE_UP_TO_DATE,
-  UpdateAppError,
 } from "@pob4agents/updater";
 import { STATE_BOOTSTRAP_MISSING, STATE_DEGRADED_NETWORK } from "../src/constants.js";
 import { resolveGitCodeReleaseTag } from "../src/engine/gitcode_bundle.js";

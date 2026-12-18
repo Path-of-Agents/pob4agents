@@ -12,12 +12,9 @@ import {
 } from "../constants.js";
 import { EngineGateError } from "../errors.js";
 import { fetchWithRetry, type SleepFn } from "../net/download_throttle.js";
+import type { HttpFetcher } from "../net/http_types.js";
 import { probeRawDirectReachability } from "../net/raw_direct.js";
-import {
-  decodeResponseText,
-  type HttpFetcher,
-  verifyFetchedPayloadSignature,
-} from "../net/releases.js";
+import { decodeResponseText, verifyFetchedPayloadSignature } from "../net/releases.js";
 import { fetchPobToolsLatestInfo, stagePobToolsAssets } from "../zh_pack/zip.js";
 import { STAGING_DIRNAME } from "./engine_lock.js";
 import { runParallelAbortable } from "./gitcode_bundle.js";

@@ -7,18 +7,20 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { redactSecrets, redactUrlCredentials, resolveSchemaErrorCode } from "@pob4agents/core";
 import {
+  ensureWritableDir,
+  isPermissionError,
+  UpdateAppError,
+  validateProxyUrl,
+} from "@pob4agents/platform";
+import {
   BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING,
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   bootstrapEngine,
   ed25519Verify,
-  ensureWritableDir,
   fetchSignedSums,
   type HttpFetcher,
-  isPermissionError,
   resolveMirror,
   runBootstrapPrecheck,
-  UpdateAppError,
-  validateProxyUrl,
   verifySums,
 } from "@pob4agents/updater";
 

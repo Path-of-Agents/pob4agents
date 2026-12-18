@@ -17,16 +17,6 @@ import {
   UpdateAppError,
 } from "@pob4agents/platform";
 
-export {
-  createRuntimeDirPermissionError,
-  isAbortError,
-  isPermissionError,
-  isProgrammingError,
-  isTimeoutError,
-  UpdateAppError,
-  type UpdaterContractCode,
-} from "@pob4agents/platform";
-
 export const BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING =
   "Do NOT write custom download scripts or fabricate/recompute SHA1 manifests.";
 

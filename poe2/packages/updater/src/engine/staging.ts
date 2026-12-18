@@ -5,25 +5,25 @@ import path from "node:path";
 import { boundLongTokens, redactSecrets } from "@pob4agents/core";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
 import {
+  isProgrammingError,
+  resolveProxy,
+  UpdateAppError,
+  validateProxyUrl,
+} from "@pob4agents/platform";
+import {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   buildPob2ManifestUrl,
   isRawDirectDisabled,
   resolveEngineRef,
   resolveMirror,
-  resolveProxy,
   resolveReleaseSource,
   rewriteGithubUrl,
-  validateProxyUrl,
 } from "../constants.js";
-import {
-  createBootstrapPrecheckError,
-  EngineLockError,
-  isProgrammingError,
-  UpdateAppError,
-} from "../errors.js";
+import { createBootstrapPrecheckError, EngineLockError } from "../errors.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
+import type { HttpFetcher } from "../net/http_types.js";
 import { probeHeadOrRangeGet } from "../net/raw_direct.js";
-import { channelJsonUrl, type HttpFetcher } from "../net/releases.js";
+import { channelJsonUrl } from "../net/releases.js";
 import {
   BACKUP_DIRNAME,
   backupFile,

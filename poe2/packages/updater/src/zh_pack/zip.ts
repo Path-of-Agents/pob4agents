@@ -8,7 +8,7 @@ import {
   readOptionalString,
   redactUrlCredentials,
 } from "@pob4agents/core";
-import { atomicWriteFile } from "@pob4agents/platform";
+import { atomicWriteFile, UpdateAppError } from "@pob4agents/platform";
 import {
   LARGE_DOWNLOAD_IDLE_TIMEOUT_MS,
   METADATA_FETCH_TIMEOUT_MS,
@@ -20,9 +20,8 @@ import {
   rewriteGithubUrl,
   trimTrailingSlashes,
 } from "../constants.js";
-import { UpdateAppError } from "../errors.js";
 import { fetchWithRetry, type SleepFn } from "../net/download_throttle.js";
-import type { HttpFetcher } from "../net/releases.js";
+import type { HttpFetcher } from "../net/http_types.js";
 import {
   fetchPobToolsMetadata,
   isPobToolsIntegrityError,
