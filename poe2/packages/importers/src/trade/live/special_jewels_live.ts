@@ -6,7 +6,7 @@ import type {
   Trade2QueryBody,
   Trade2Realm,
 } from "@pob4agents/schema";
-import type { CxPriceBook } from "../../market/cx_valuation.js";
+import type { CxPriceBook } from "../../prices/cx_valuation.js";
 import { MAX_SHARDS_PER_COMMAND, shardCountCandidates } from "../complexity.js";
 import { lockSecurableQuery } from "../securable.js";
 import {

@@ -12,7 +12,7 @@ import {
   DEFAULT_CHAOS_RATE_EX,
   DEFAULT_DIVINE_RATE_EX,
   resolveCxCanonicalKey,
-} from "../../market/cx_valuation.js";
+} from "../../prices/cx_valuation.js";
 
 const MOD_KINDS = [
   "implicit",

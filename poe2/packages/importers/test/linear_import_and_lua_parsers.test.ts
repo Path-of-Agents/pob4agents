@@ -7,7 +7,7 @@ import {
   splitLeadingModTags,
 } from "../src/build_import/wegame/template_index.js";
 import { parseUniquesLuaText } from "../src/game_data/lua_parsers.js";
-import { buildGggCxHourUrl } from "../src/market/cx_fetcher.js";
+import { buildGggCxHourUrl } from "../src/prices/cx_fetcher.js";
 import { createTrade2AuthProvider } from "../src/trade/live/auth_guard.js";
 import { stripTradeMarkup } from "../src/trade/live/listings_valuation.js";
 import {

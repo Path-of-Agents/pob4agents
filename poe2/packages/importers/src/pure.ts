@@ -146,7 +146,7 @@ export {
   resolveCxCanonicalKey,
   type SecondaryPriceFeed,
   TIERED_CURRENCY_CHAINS,
-} from "./market/cx_valuation.js";
+} from "./prices/cx_valuation.js";
 export {
   COMPLEXITY_BUDGET_AUTH,
   COMPLEXITY_BUDGET_GUEST,

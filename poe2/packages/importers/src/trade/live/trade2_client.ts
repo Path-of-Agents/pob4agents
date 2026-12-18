@@ -7,7 +7,7 @@ import type {
   Trade2Realm,
 } from "@pob4agents/schema";
 import { createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
-import type { CxPriceBook } from "../../market/cx_valuation.js";
+import type { CxPriceBook } from "../../prices/cx_valuation.js";
 import { type DualModePreparedQuery, prepareDualModeQuery } from "../complexity.js";
 import {
   buildTrade2Shortlink,
