@@ -8,6 +8,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { isZhDisplayLang, pickLocalizedField } from "../../display_lang.js";
+import { escapeMdTableCell } from "../../output.js";
 import { DEFAULT_COOKBOOK_BASE_URL } from "../cookbook.js";
 import { formatSquireAuditSectionMarkdown } from "./squire_format.js";
 
@@ -302,14 +303,6 @@ function formatAffinityAuditMarkdown(raw: unknown): string {
   return lines.join("\n");
 }
 
-function escapeMdInline(raw: string): string {
-  return raw
-    .replace(/\\/g, "\\\\")
-    .replace(/\|/g, "\\|")
-    .replace(/[\r\n]+/g, " ")
-    .trim();
-}
-
 function formatDarknessRageAuditMarkdown(raw: unknown): string {
   if (!isRecord(raw) || raw.active !== true) {
     return "";
@@ -317,7 +310,7 @@ function formatDarknessRageAuditMarkdown(raw: unknown): string {
   const signals = isUnknownArray(raw.signals)
     ? raw.signals
         .filter((s): s is Record<string, unknown> => isRecord(s))
-        .map((s) => escapeMdInline(readStringOr(s, "source")))
+        .map((s) => escapeMdTableCell(readStringOr(s, "source")))
         .filter((s) => s.length > 0)
     : [];
   const conflicts = isUnknownArray(raw.conflicts)
@@ -335,7 +328,7 @@ function formatDarknessRageAuditMarkdown(raw: unknown): string {
   ];
   for (const entry of [...conflicts, ...bridges]) {
     const sev = readStringOr(entry, "severity", "warning").toUpperCase();
-    const msg = escapeMdInline(readStringOr(entry, "message"));
+    const msg = escapeMdTableCell(readStringOr(entry, "message"));
     if (msg.length > 0) {
       lines.push(`- [${sev}] ${msg}`);
     }

@@ -9,11 +9,11 @@ import {
   classifyKnownRageUnique,
   classifySupportEmotionConflict,
   type DarknessItemInput,
-  type DarknessPassiveTextInput,
-  type DarknessSkillInput,
   detectDarknessBuildState,
+  extractAllocatedNodeIdsFromTree,
+  extractAllocatedPassiveTextsFromTree,
+  extractDarknessSkillsFromGroups,
   isRecord,
-  isSquireEquipmentSlotName,
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
   readStringOr,
@@ -23,7 +23,7 @@ import type {
   DarknessRageConflictEntry,
   DiagnoseFinding,
 } from "@pob4agents/schema";
-import { readFiniteNumber, readInteger, readRecord, readRecordArray } from "../worker_adapter.js";
+import { readFiniteNumber, readRecord, readRecordArray } from "../worker_adapter.js";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 
 export interface DarknessRageAuditContext {
@@ -36,101 +36,10 @@ export interface DarknessRageAuditContext {
   readonly probe?: Readonly<Record<string, unknown>> | undefined;
 }
 
-function extractAllocatedNodeIds(
-  treePayload: Readonly<Record<string, unknown>> | undefined,
-): number[] {
-  if (treePayload === undefined || !Array.isArray(treePayload.allocatedNodes)) {
-    return [];
-  }
-  const out: number[] = [];
-  for (const raw of treePayload.allocatedNodes) {
-    if (typeof raw === "number" && Number.isFinite(raw)) {
-      out.push(Math.trunc(raw));
-    }
-  }
-  return out;
-}
-
-function extractAllocatedPassiveTexts(
-  treePayload: Readonly<Record<string, unknown>> | undefined,
-  probe: Readonly<Record<string, unknown>> | undefined,
-): DarknessPassiveTextInput[] {
-  const out: DarknessPassiveTextInput[] = [];
-  if (treePayload !== undefined) {
-    for (const node of readRecordArray(treePayload, "nodes")) {
-      if (node.allocated === false) {
-        continue;
-      }
-      const id = readInteger(node, "id", 0);
-      const name = readStringOr(node, "name") || readStringOr(node, "dn");
-      const rawStats = Array.isArray(node.stats)
-        ? node.stats.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
-        : [];
-      const line = readStringOr(node, "line").trim();
-      const stats = line.length > 0 ? [...rawStats, line] : rawStats;
-      if (name.length > 0 || stats.length > 0 || id > 0) {
-        out.push({
-          ...(id > 0 ? { id } : {}),
-          ...(name.length > 0 ? { name } : {}),
-          stats,
-        });
-      }
-    }
-  }
-  if (probe !== undefined) {
-    for (const node of readRecordArray(probe, "passives")) {
-      const id = readInteger(node, "id", 0);
-      const name = readStringOr(node, "dn") || readStringOr(node, "name");
-      const line = readStringOr(node, "line").trim();
-      if (line.length > 0) {
-        out.push({
-          ...(id > 0 ? { id } : {}),
-          ...(name.length > 0 ? { name } : {}),
-          stats: [line],
-        });
-      }
-    }
-  }
-  return out;
-}
-
-function extractEnabledSkills(
-  skillGroups: readonly Readonly<Record<string, unknown>>[],
-): DarknessSkillInput[] {
-  const out: DarknessSkillInput[] = [];
-  for (const grp of skillGroups) {
-    if (grp.enabled === false) {
-      continue;
-    }
-    const g1 = readRecordArray(grp, "gems");
-    const gems = g1.length > 0 ? g1 : readRecordArray(grp, "gemList");
-    for (const gem of gems) {
-      if (gem.enabled === false) {
-        continue;
-      }
-      const name = (readStringOr(gem, "nameSpec") || readStringOr(gem, "name")).trim();
-      const skillId = readStringOr(gem, "skillId").trim();
-      const gemId = readStringOr(gem, "gemId").trim();
-      if (name.length > 0 || skillId.length > 0 || gemId.length > 0) {
-        out.push({
-          ...(name.length > 0 ? { name } : {}),
-          ...(skillId.length > 0 ? { skillId } : {}),
-          ...(gemId.length > 0 ? { gemId } : {}),
-          isSupport: gem.support === true,
-        });
-      }
-    }
-  }
-  return out;
-}
-
 function selectActivePlayerItems(
   equippedItems: readonly EquippedItemDetail[],
 ): readonly EquippedItemDetail[] {
-  return equippedItems.filter(
-    (item) =>
-      item.inactive !== true && item.shown !== false && !isSquireEquipmentSlotName(item.slotName),
-  );
+  return equippedItems.filter((item) => item.inactive !== true && item.shown !== false);
 }
 
 function extractCurrentStr(
@@ -320,19 +229,32 @@ function scanItemRageSources(
 
     if (!matchedExplicitMod) {
       const known = classifyKnownRageUnique(`${item.itemName} ${item.nameZh ?? ""}`);
-      if (known?.defaultRequiredStr !== undefined) {
+      if (known !== null) {
         const dedupKey = `known_unique:${item.slotName.toLowerCase()}:${known.name.toLowerCase()}`;
         if (!seen.has(dedupKey)) {
           seen.add(dedupKey);
-          conflicts.push(
-            buildStrGatedEntry({
-              slotName: item.slotName,
-              itemName: item.itemName,
-              line: `${known.name} 1.0 Life Flask Rage trigger (requires >= ${known.defaultRequiredStr} Strength)`,
-              requiredStr: known.defaultRequiredStr,
-              currentStr,
-            }),
-          );
+          if (known.defaultRequiredStr !== undefined) {
+            conflicts.push(
+              buildStrGatedEntry({
+                slotName: item.slotName,
+                itemName: item.itemName,
+                line: `${known.name} 1.0 Life Flask Rage trigger (requires >= ${known.defaultRequiredStr} Strength)`,
+                requiredStr: known.defaultRequiredStr,
+                currentStr,
+              }),
+            );
+          } else {
+            const detail = `${known.name} grants Rage (mutually exclusive with PoE2 1.0 Darkness)`;
+            conflicts.push({
+              kind: "item",
+              severity: "warning",
+              code: "darkness_rage_item_conflict",
+              source: `${item.slotName} (${item.itemName})`,
+              detail,
+              slot: item.slotName,
+              message: `槽位 ${item.slotName}（${item.itemName}）为已知产怒火暗金（${known.name}），与 1.0 黑暗（Darkness）情绪池互斥：获得怒火会等量抵消黑暗（PoB2 未建模）。`,
+            });
+          }
         }
       }
     }
@@ -340,7 +262,7 @@ function scanItemRageSources(
 }
 
 function scanPassiveRageSources(
-  passives: readonly DarknessPassiveTextInput[],
+  passives: ReturnType<typeof extractAllocatedPassiveTextsFromTree>,
   conflicts: DarknessRageConflictEntry[],
   seen: Set<string>,
 ): void {
@@ -376,7 +298,7 @@ export function auditDarknessRageConflict(
   ctx: DarknessRageAuditContext,
 ): DarknessRageAuditResult | null {
   const activeItems = selectActivePlayerItems(ctx.equippedItems);
-  const passiveTexts = extractAllocatedPassiveTexts(ctx.treePayload, ctx.probe);
+  const passiveTexts = extractAllocatedPassiveTextsFromTree(ctx.treePayload, ctx.probe);
   const itemInputs: DarknessItemInput[] = activeItems.map((it) => ({
     slotName: it.slotName,
     itemName: it.itemName,
@@ -385,9 +307,9 @@ export function auditDarknessRageConflict(
   }));
 
   const darkness = detectDarknessBuildState({
-    allocatedNodeIds: extractAllocatedNodeIds(ctx.treePayload),
+    allocatedNodeIds: extractAllocatedNodeIdsFromTree(ctx.treePayload),
     allocatedNodeTexts: passiveTexts,
-    enabledSkills: extractEnabledSkills(ctx.skillGroups),
+    enabledSkills: extractDarknessSkillsFromGroups(ctx.skillGroups),
     equippedItems: itemInputs,
   });
 

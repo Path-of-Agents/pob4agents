@@ -38,12 +38,11 @@ import {
   parseGemsLuaText,
   parseSkillQualityStatsLuaText,
 } from "./gem_quality_parser.js";
-import { parseGeneratedUniquesLuaText } from "./generated_uniques_parser.js";
+import { loadEngineUniques } from "./generated_uniques_parser.js";
 import {
   type CompanionRecord,
   parseQuestRewardsLuaText,
   parseSpectresLuaText,
-  parseUniquesLuaText,
   type QuestRewardRecord,
   type UniqueItemRecord,
 } from "./lua_parsers.js";
@@ -543,39 +542,7 @@ export class GameDataStore {
     }));
 
     if (this.engineDir !== undefined) {
-      const uniquesDir = path.join(resolveGameDir(this.engineDir), "Data", "Uniques");
-      if (fs.existsSync(uniquesDir) && fs.statSync(uniquesDir).isDirectory()) {
-        const files = fs
-          .readdirSync(uniquesDir)
-          .filter((f) => f.endsWith(".lua"))
-          .sort();
-        for (const f of files) {
-          const itemClass = f.replace(/\.lua$/i, "");
-          const parsed = parseUniquesLuaText(
-            fs.readFileSync(path.join(uniquesDir, f), "utf8"),
-            itemClass,
-          );
-          out.push(...parsed);
-        }
-        const generatedPath = path.join(uniquesDir, "Special", "Generated.lua");
-        if (fs.existsSync(generatedPath) && fs.statSync(generatedPath).isFile()) {
-          const modVeiledPath = path.join(resolveGameDir(this.engineDir), "Data", "ModVeiled.lua");
-          const modVeiledSrc =
-            fs.existsSync(modVeiledPath) && fs.statSync(modVeiledPath).isFile()
-              ? fs.readFileSync(modVeiledPath, "utf8")
-              : undefined;
-          const seenNames = new Set(out.map((u) => u.name.toLowerCase()));
-          for (const gen of parseGeneratedUniquesLuaText(
-            fs.readFileSync(generatedPath, "utf8"),
-            modVeiledSrc,
-          )) {
-            if (!seenNames.has(gen.name.toLowerCase())) {
-              seenNames.add(gen.name.toLowerCase());
-              out.push(gen);
-            }
-          }
-        }
-      }
+      out.push(...loadEngineUniques(this.engineDir));
     }
     this.uniquesCache = out;
     return out;

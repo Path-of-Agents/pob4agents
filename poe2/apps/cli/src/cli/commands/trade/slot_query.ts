@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
-  type DarknessPassiveTextInput,
-  type DarknessSkillInput,
   detectDarknessBuildState,
   EXIT_CODES,
+  extractAllocatedNodeIdsFromTree,
+  extractAllocatedPassiveTextsFromTree,
+  extractDarknessSkillsFromGroups,
   isRecord,
   isUnknownArray,
   readStringOr,
@@ -16,14 +17,22 @@ import {
   extractExactOptionStatFiltersFromItemRaw,
   extractWeightedBodyFromPobQuery,
   filterDarknessConflictingTradeQuery,
+  lockSecurableQuery,
   mergeStatFiltersIntoQuery,
   parseItemTextToSecurableQuery,
   type Trade2StatCatalog,
 } from "@pob4agents/importers";
 import type { Trade2QueryBody } from "@pob4agents/schema";
+import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import type { CliCommandContext } from "../../types.js";
-import { isDaemonUnreachableError, sanitizeTradeErrorDetail } from "./helpers.js";
+import {
+  type createCliTrade2Session,
+  isDaemonUnreachableError,
+  type parseTrade2RealmFlag,
+  sanitizeTradeErrorDetail,
+} from "./helpers.js";
+import { applyCliStatFilters, loadCliTrade2MetaBundle } from "./stats.js";
 
 export interface LiveDarknessTradeContext {
   readonly active: boolean;
@@ -54,29 +63,7 @@ export async function detectLiveDarknessTradeContext(
     const groups = isUnknownArray(skillsRes.groups)
       ? skillsRes.groups.filter((g): g is Record<string, unknown> => isRecord(g))
       : [];
-    const enabledSkills: DarknessSkillInput[] = [];
-    for (const grp of groups) {
-      if (grp.enabled === false) continue;
-      const rawGems = isUnknownArray(grp.gems)
-        ? grp.gems
-        : isUnknownArray(grp.gemList)
-          ? grp.gemList
-          : [];
-      for (const rawGem of rawGems) {
-        if (!isRecord(rawGem) || rawGem.enabled === false) continue;
-        const name = (readStringOr(rawGem, "nameSpec") || readStringOr(rawGem, "name")).trim();
-        const skillId = readStringOr(rawGem, "skillId").trim();
-        const gemId = readStringOr(rawGem, "gemId").trim();
-        if (name.length > 0 || skillId.length > 0 || gemId.length > 0) {
-          enabledSkills.push({
-            ...(name.length > 0 ? { name } : {}),
-            ...(skillId.length > 0 ? { skillId } : {}),
-            ...(gemId.length > 0 ? { gemId } : {}),
-            isSupport: rawGem.support === true,
-          });
-        }
-      }
-    }
+    const enabledSkills = extractDarknessSkillsFromGroups(groups);
     active = detectDarknessBuildState({ enabledSkills }).active;
   } catch {
     return { active: false, currentStr: null };
@@ -85,28 +72,10 @@ export async function detectLiveDarknessTradeContext(
   if (!active) {
     try {
       const treeRes = await callDaemon("tree", { target }, daemonOpts);
-      const allocatedNodeIds = isUnknownArray(treeRes.allocatedNodes)
-        ? treeRes.allocatedNodes
-            .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
-            .map((n) => Math.trunc(n))
-        : [];
-      const allocatedNodeTexts: DarknessPassiveTextInput[] = isUnknownArray(treeRes.nodes)
-        ? treeRes.nodes
-            .filter((n): n is Record<string, unknown> => isRecord(n) && n.allocated !== false)
-            .map((n) => {
-              const id = typeof n.id === "number" && Number.isFinite(n.id) ? Math.trunc(n.id) : 0;
-              const name = readStringOr(n, "name") || readStringOr(n, "dn");
-              const stats = isUnknownArray(n.stats)
-                ? n.stats.filter((s): s is string => typeof s === "string")
-                : [];
-              return {
-                ...(id > 0 ? { id } : {}),
-                ...(name.length > 0 ? { name } : {}),
-                stats,
-              };
-            })
-        : [];
-      active = detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active;
+      active = detectDarknessBuildState({
+        allocatedNodeIds: extractAllocatedNodeIdsFromTree(treeRes),
+        allocatedNodeTexts: extractAllocatedPassiveTextsFromTree(treeRes),
+      }).active;
     } catch {
       active = false;
     }
@@ -267,7 +236,7 @@ export async function resolveSlotSecurableQuery(
         }
       }
       const uniqueWarnings: string[] = [];
-      if (options.darknessCtx?.active === true) {
+      if (options.darknessCtx?.active === true && options.includeRage !== true) {
         const rageUniqueWarn = buildKnownRageUniqueTradeWarning(
           uniqueHit.equippedItem,
           options.darknessCtx.currentStr,
@@ -361,4 +330,110 @@ export async function resolveSlotSecurableQuery(
     }
     throw err;
   }
+}
+
+export interface ResolvedTradeBaseWithDarkness {
+  readonly query: Trade2QueryBody;
+  readonly weights: readonly unknown[];
+  readonly statName: string | undefined;
+  readonly equippedItem: string | null;
+  readonly warnings: readonly string[];
+}
+
+export async function resolveTradeQueryWithDarknessGuard(
+  ctx: CliCommandContext,
+  session: ReturnType<typeof createCliTrade2Session>,
+  options: {
+    readonly realm: ReturnType<typeof parseTrade2RealmFlag>;
+    readonly league: string;
+    readonly target: string;
+    readonly metaDir: string | undefined;
+    readonly queryRaw: string | undefined;
+    readonly canonSlot: string | undefined;
+    readonly typeRaw: string | undefined;
+    readonly nameRaw: string | undefined;
+    readonly statName: string | undefined;
+    readonly ehpWeight: number;
+    readonly maxFilters: number;
+    readonly minWeight: number | undefined;
+    readonly includeSlotMods: boolean;
+    readonly includeRage: boolean;
+    readonly rawStatFilters: readonly string[];
+    readonly rawStatGroup: string | undefined;
+    readonly rawStatMinMatch: string | undefined;
+  },
+): Promise<ResolvedTradeBaseWithDarkness> {
+  const warnings: string[] = [];
+  let weights: readonly unknown[] = [];
+  let statName = options.statName;
+  let equippedItem: string | null = null;
+  const darknessCtx: LiveDarknessTradeContext = options.includeRage
+    ? { active: false, currentStr: null }
+    : await detectLiveDarknessTradeContext(ctx, options.target);
+
+  let baseQuery: Trade2QueryBody;
+  if (options.queryRaw !== undefined) {
+    const rawLocked = lockSecurableQuery(parseJsonOrFile(options.queryRaw, ctx.cwd));
+    if (darknessCtx.active) {
+      const guarded = filterDarknessConflictingTradeQuery(rawLocked, [], {
+        includeRage: options.includeRage,
+      });
+      baseQuery = guarded.query;
+      warnings.push(...guarded.warnings);
+    } else {
+      baseQuery = rawLocked;
+    }
+  } else if (
+    options.canonSlot !== undefined &&
+    options.typeRaw === undefined &&
+    options.nameRaw === undefined
+  ) {
+    const resolved = await resolveSlotSecurableQuery(ctx, {
+      canonSlot: options.canonSlot,
+      league: options.league,
+      target: options.target,
+      statName,
+      ehpWeight: options.ehpWeight,
+      maxFilters: options.maxFilters,
+      minWeight: options.minWeight,
+      includeSlotMods: options.includeSlotMods,
+      includeRage: options.includeRage,
+      darknessCtx,
+      loadStatCatalog: async () =>
+        (await loadCliTrade2MetaBundle(ctx, session, options.realm, options.metaDir)).statCatalog,
+    });
+    baseQuery = resolved.body;
+    weights = resolved.weights;
+    statName = resolved.statName;
+    equippedItem = resolved.equippedItem;
+    warnings.push(...resolved.warnings);
+  } else {
+    baseQuery = buildBasicSecurableQuery({
+      slot: options.canonSlot,
+      type: options.typeRaw,
+      name: options.nameRaw,
+    });
+    if (darknessCtx.active) {
+      const uniqueWarn = buildKnownRageUniqueTradeWarning(options.nameRaw, darknessCtx.currentStr);
+      if (uniqueWarn !== null) {
+        warnings.push(uniqueWarn);
+      }
+    }
+  }
+
+  let withStats = await applyCliStatFilters(ctx, session, baseQuery, {
+    realm: options.realm,
+    rawStatFilters: options.rawStatFilters,
+    rawStatGroup: options.rawStatGroup,
+    rawStatMinMatch: options.rawStatMinMatch,
+    explicitMetaDir: options.metaDir,
+  });
+  if (options.rawStatFilters.length > 0 && darknessCtx.active) {
+    const guardedStats = filterDarknessConflictingTradeQuery(withStats, [], {
+      includeRage: options.includeRage,
+    });
+    withStats = guardedStats.query;
+    warnings.push(...guardedStats.warnings);
+  }
+  return { query: withStats, weights, statName, equippedItem, warnings };
 }

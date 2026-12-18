@@ -43,13 +43,16 @@ export {
   classifyKnownRageUnique,
   classifySupportEmotionConflict,
   type DarknessItemInput,
-  type DarknessPassiveTextInput,
-  type DarknessSkillInput,
   detectDarknessBuildState,
   isRageGainTradeFilter,
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
 } from "./emotion_conflict.js";
+export {
+  extractAllocatedNodeIdsFromTree,
+  extractAllocatedPassiveTextsFromTree,
+  extractDarknessSkillsFromGroups,
+} from "./emotion_conflict_extract.js";
 export {
   buildFactCardIndex,
   evaluateFactCardAssertionValue,

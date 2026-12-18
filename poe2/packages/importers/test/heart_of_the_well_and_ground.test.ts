@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { getFactCardProbeAssertions } from "@pob4agents/core";
 import { queryUniquesData } from "../src/game_data/data_query_uniques.js";
 import { parseGeneratedUniquesLuaText } from "../src/game_data/generated_uniques_parser.js";
+import { unescapeLuaString } from "../src/game_data/lua_parsers.js";
 import { createNetHttpClient } from "../src/http/net_http.js";
 import {
   buildKnownRageUniqueTradeWarning,
@@ -118,14 +119,28 @@ describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well index
         "utf8",
       );
       fs.writeFileSync(path.join(tmp, "PoE2", "Data", "ModVeiled.lua"), fakeModVeiled, "utf8");
+      fs.writeFileSync(
+        path.join(tmp, "PoE2", "Data", "Uniques", "ring.lua"),
+        `return {\n[[\nHeart of the Wellspring\nRuby Ring\n+30 to maximum Life\n]],\n}\n`,
+        "utf8",
+      );
       const engineStore = new GameDataStore({ engineDir: tmp });
-      const engineRes = queryUniquesData(engineStore, "泉井之心", "cn", 5);
+      const engineRes = queryUniquesData(engineStore, "Heart of the Well", "cn", 10);
       const hit = engineRes.items.find((it) => it.name === "Heart of the Well");
+      const longerHit = engineRes.items.find((it) => it.name === "Heart of the Wellspring");
       assert.ok(hit !== undefined);
+      assert.ok(longerHit !== undefined);
       assert.equal(hit.localizedName, "泉井之心");
+      assert.notEqual(longerHit.localizedName, "泉井之心");
       assert.equal(hit.baseType, "Diamond");
       assert.equal(hit.modsMissingInEngine, undefined);
       assert.equal(Array.isArray(hit.mods) ? hit.mods.length : 0, 3);
+
+      // Single-pass Lua unescape does not corrupt `\\n` into backslash+newline.
+      assert.equal(
+        unescapeLuaString('line1\\\\nliteral\\nline2\\t\\"q\\"'),
+        'line1\\nliteral\nline2\t"q"',
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

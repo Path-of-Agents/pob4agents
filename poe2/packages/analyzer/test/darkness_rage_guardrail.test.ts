@@ -11,13 +11,194 @@ import {
   isRecord,
   ok,
 } from "@pob4agents/core";
-import type { DiagnoseFinding } from "@pob4agents/schema";
+import { type DiagnoseFinding, DiagnoseOutputSchema } from "@pob4agents/schema";
 import {
   auditDarknessRageConflict,
   runAndAppendDarknessRageAudit,
 } from "../src/audit/darkness_rage_audit.js";
+import { diagnoseBuild } from "../src/audit/deep_audit.js";
 import { rankBuildSupports } from "../src/supports/rank_supports.js";
 import { type AnalyzerWorker, createTransportWorkerAdapter } from "../src/worker_adapter.js";
+import { createStatefulMockBridge } from "./mock_bridge.js";
+
+function writeMockSupportsEngine(tmp: string): void {
+  const dataDir = path.join(tmp, "PoE2", "Data");
+  fs.mkdirSync(path.join(dataDir, "Skills"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir, "Gems.lua"),
+    `return {
+      ["Metadata/Items/Gems/SkillGemIceStrike"] = {
+        name = "Ice Strike",
+        grantedEffectId = "IceStrikePlayer",
+        gemType = "Attack",
+        tags = { attack = true, melee = true },
+      },
+      ["Metadata/Items/Gems/SkillGemRageSupport"] = {
+        name = "Rage I",
+        grantedEffectId = "SupportRagePlayer",
+        gemType = "Support",
+        gemFamily = "Rage",
+        Tier = 1,
+        tags = { support = true },
+      },
+      ["Metadata/Items/Gems/SkillGemDeathsFurySupport"] = {
+        name = "Inner Rage",
+        grantedEffectId = "SupportDeathsFuryPlayer",
+        gemType = "Support",
+        gemFamily = "DeathsFury",
+        Tier = 5,
+        tags = { support = true },
+      },
+      ["Metadata/Items/Gems/SkillGemMartialTempoSupport"] = {
+        name = "Rapid Attacks I",
+        grantedEffectId = "SupportMartialTempoPlayer",
+        gemType = "Support",
+        gemFamily = "AttackSpeed",
+        Tier = 1,
+        tags = { support = true },
+      },
+      ["Metadata/Items/Gems/SkillGemRageforgedSupport"] = {
+        name = "Rageforged I",
+        grantedEffectId = "SupportRageforgedPlayer",
+        gemType = "Support",
+        gemFamily = "Rageforged",
+        Tier = 1,
+        tags = { support = true },
+      },
+    }\n`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(dataDir, "Skills", "act_dex.lua"),
+    `local skills = ...\nskills["IceStrikePlayer"] = {\n  name = "Ice Strike",\n  skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true },\n}\n`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(dataDir, "Skills", "sup_str.lua"),
+    `local skills = ...
+skills["SupportRagePlayer"] = {
+  name = "Rage I",
+  support = true,
+  requireSkillTypes = { SkillType.Attack },
+  gemFamily = { "Rage" },
+}
+skills["SupportDeathsFuryPlayer"] = {
+  name = "Inner Rage",
+  support = true,
+  requireSkillTypes = { SkillType.Attack },
+  gemFamily = { "DeathsFury" },
+}
+skills["SupportMartialTempoPlayer"] = {
+  name = "Rapid Attacks I",
+  support = true,
+  requireSkillTypes = { SkillType.Attack },
+  gemFamily = { "AttackSpeed" },
+}
+skills["SupportRageforgedPlayer"] = {
+  name = "Rageforged I",
+  support = true,
+  requireSkillTypes = { SkillType.Attack },
+  gemFamily = { "Rageforged" },
+}\n`,
+    "utf8",
+  );
+}
+
+function makeRankSupportsWorker(
+  engineDir: string,
+  darknessEnabled: boolean,
+  counters: { treeStateCalls: number },
+): AnalyzerWorker {
+  const transport: BridgeTransport = {
+    start: async () => ok(undefined),
+    request: async (req: BridgeRequest) => {
+      const p = isRecord(req.params) ? req.params : {};
+      let result: Record<string, unknown> = {};
+      if (req.method === "list_skills") {
+        result = {
+          mainSocketGroup: 1,
+          groups: [
+            {
+              enabled: true,
+              label: "Ice Strike",
+              gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
+            },
+            ...(darknessEnabled
+              ? [
+                  {
+                    enabled: true,
+                    label: "Eclipse",
+                    gems: [{ name: "Eclipse", skillId: "EclipsePlayer", enabled: true }],
+                  },
+                ]
+              : []),
+          ],
+        };
+      } else if (req.method === "get_tree_state") {
+        counters.treeStateCalls += 1;
+        result = { allocatedNodes: darknessEnabled ? [63282] : [] };
+      } else if (req.method === "get_build_info") {
+        result = { treeVersion: "1_0" };
+      } else if (req.method === "rank_supports") {
+        const cands = Array.isArray(p.candidates) ? p.candidates : [];
+        const results = cands.map((raw) => {
+          const c = isRecord(raw) ? raw : {};
+          const nm = String(c.name ?? "");
+          const dpsDelta = nm === "Rage I" ? 5000 : nm === "Inner Rage" ? 2000 : 1000;
+          return {
+            name: nm,
+            gemId: String(c.gemId ?? ""),
+            grantedEffectId: String(c.grantedEffectId ?? ""),
+            level: 20,
+            quality: 0,
+            effective: true,
+            dps: 10000 + dpsDelta,
+            dpsDelta,
+            dpsPct: dpsDelta / 100,
+            ehp: 5000,
+            ehpDelta: 0,
+            ehpPct: 0,
+            spiritDelta: 0,
+            spiritUnreservedAfter: 20,
+            manaCostAfter: 10,
+            manaCostDelta: 0,
+          };
+        });
+        result = {
+          baseline: {
+            dpsKey: "CombinedDPS",
+            dps: 10000,
+            ehp: 5000,
+            spiritUnreserved: 20,
+            manaCost: 10,
+          },
+          postBaseline: {
+            dpsKey: "CombinedDPS",
+            dps: 10000,
+            ehp: 5000,
+            spiritUnreserved: 20,
+            manaCost: 10,
+          },
+          verified: true,
+          drift: [],
+          defaultGemLevel: 20,
+          defaultGemQuality: 0,
+          elapsedMs: 5,
+          results,
+        };
+      }
+      const resp: BridgeResponse = { id: req.id, result, durationMs: 1 };
+      return ok(resp);
+    },
+    health: async () => ok({ ready: true, backend: "mock" }),
+    close: async () => {},
+  };
+  return {
+    ...createTransportWorkerAdapter(transport),
+    engineDir,
+    getCaps: () => ({ supportRankKernel: true }),
+  };
+}
 
 describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrails", () => {
   it("audits active Darkness builds across supports, Inner Rage bridge, Heart of the Well jewels, Meginord Str gate, passives & config", () => {
@@ -111,10 +292,7 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
     assert.equal(codesLow.get("darkness_rage_config_conflict")?.severity, "advisory");
     assert.equal(findingsLowStr.length, lowRes.conflicts.length + lowRes.bridges.length);
 
-    const highRes = auditDarknessRageConflict({
-      ...baseCtx,
-      statsPayload: { Str: 220 },
-    });
+    const highRes = auditDarknessRageConflict({ ...baseCtx, statsPayload: { Str: 220 } });
     assert.ok(highRes !== null);
     const activeGate = highRes.conflicts.find((c) => c.code === "darkness_rage_gated_item_active");
     assert.ok(activeGate !== undefined);
@@ -167,173 +345,163 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
     assert.equal(findings.length, 0);
   });
 
-  it("filters Rage-gaining supports in rankBuildSupports on Darkness builds, retains Inner Rage bridge, and honors includeRage", async () => {
+  it("audits all 6 core player slots end-to-end through diagnoseBuild/list_items, detects unconditional known Rage uniques, skips inactive/hidden slots, and degrades Str:null cleanly", async () => {
+    const makeDiagWorker = (includeStr: boolean): AnalyzerWorker => {
+      const baseStats: Record<string, number> = {
+        CombinedDPS: 120_000,
+        TotalEHP: 42_000,
+        Life: 2400,
+        EnergyShield: 1200,
+        FireResist: 75,
+        ColdResist: 75,
+        LightningResist: 75,
+        ChaosResist: 40,
+        Spirit: 100,
+        SpiritUnreserved: 40,
+      };
+      if (includeStr) {
+        baseStats.Str = 92;
+      }
+      const mock = createStatefulMockBridge({
+        treeVersion: "1_0",
+        classId: 4,
+        className: "Shadow",
+        ascendClassName: "Assassin",
+        stats: baseStats,
+        allocatedNodes: [],
+        slots: [
+          { name: "Weapon 1", selItemId: 1 },
+          { name: "Gloves", selItemId: 2 },
+          { name: "Body Armour", selItemId: 3 },
+          { name: "Helmet", selItemId: 4 },
+          { name: "Belt", selItemId: 5 },
+          { name: "Jewel 22613", selItemId: 6 },
+          { name: "Boots", selItemId: 7, inactive: true },
+          { name: "Ring 1", selItemId: 8, shown: false },
+        ],
+        items: [
+          {
+            id: 1,
+            name: "Nightblade",
+            baseName: "Razor Quarterstaff",
+            rarity: "RARE",
+            type: "Quarterstaff",
+            raw: "Rarity: RARE\nNightblade\nRazor Quarterstaff\n+5 to Maximum Darkness",
+          },
+          {
+            id: 2,
+            name: "Hateforge",
+            baseName: "Moulded Mitts",
+            rarity: "UNIQUE",
+            type: "Gloves",
+            raw: "Rarity: UNIQUE\nHateforge\nMoulded Mitts\nVaal Skills can be used with Rage",
+          },
+          {
+            id: 3,
+            name: "Bristleboar",
+            baseName: "Iron Cuirass",
+            rarity: "UNIQUE",
+            type: "Body Armour",
+            raw: "Rarity: UNIQUE\nBristleboar\nIron Cuirass\n+100 to Armour",
+          },
+          {
+            id: 4,
+            name: "Horns of Bynden",
+            baseName: "Rusted Greathelm",
+            rarity: "UNIQUE",
+            type: "Helmet",
+            raw: "Rarity: UNIQUE\nHorns of Bynden\nRusted Greathelm\nGain 1 Rage on Melee Hit",
+          },
+          {
+            id: 5,
+            name: "Meginord's Girdle",
+            baseName: "Rawhide Belt",
+            rarity: "UNIQUE",
+            type: "Belt",
+            raw: "Rarity: UNIQUE\nMeginord's Girdle\nRawhide Belt\nGain 12 Rage when any Life Flask effect ends if you have at least 200 Strength",
+          },
+          {
+            id: 6,
+            name: "Heart of the Well",
+            baseName: "Diamond",
+            rarity: "UNIQUE",
+            type: "Jewel",
+            raw: "Rarity: UNIQUE\nHeart of the Well\nDiamond\n{desecrated}Gain 1 Rage when Hit by an Enemy",
+          },
+          {
+            id: 7,
+            name: "Inactive Rage Boots",
+            baseName: "Iron Greaves",
+            rarity: "RARE",
+            type: "Boots",
+            raw: "Rarity: RARE\nInactive Rage Boots\nIron Greaves\nGain 5 Rage on Melee Hit",
+          },
+          {
+            id: 8,
+            name: "Hidden Rage Ring",
+            baseName: "Iron Ring",
+            rarity: "RARE",
+            type: "Ring",
+            raw: "Rarity: RARE\nHidden Rage Ring\nIron Ring\nGain 5 Rage on Melee Hit",
+          },
+        ],
+        groups: [
+          {
+            enabled: true,
+            label: "Ice Strike",
+            gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
+          },
+        ],
+      });
+      if (!includeStr) {
+        delete mock.getState().stats.Str;
+      }
+      return createTransportWorkerAdapter(mock.transport);
+    };
+
+    const diagLowStr = await diagnoseBuild(makeDiagWorker(true), { full: true });
+    const parsedLow = DiagnoseOutputSchema.parse(diagLowStr);
+    const dra = parsedLow.audit.darknessRageAudit;
+    assert.ok(dra !== undefined);
+    assert.equal(dra.active, true);
+    assert.equal(dra.currentStr, 92);
+    assert.ok(dra.signals.some((s) => s.kind === "item" && s.source.includes("Weapon 1")));
+    const slotsHit = new Set(dra.conflicts.map((c) => c.slot));
+    assert.equal(slotsHit.has("Gloves"), true);
+    assert.equal(slotsHit.has("Body Armour"), true);
+    assert.equal(slotsHit.has("Helmet"), true);
+    assert.equal(slotsHit.has("Belt"), true);
+    assert.equal(slotsHit.has("Jewel 22613"), true);
+    assert.equal(slotsHit.has("Boots"), false);
+    assert.equal(slotsHit.has("Ring 1"), false);
+
+    const diagNullStr = await diagnoseBuild(makeDiagWorker(false), { full: true });
+    const draNull = diagNullStr.audit.darknessRageAudit;
+    assert.ok(draNull !== undefined);
+    assert.equal(draNull.currentStr, null);
+    const beltNull = draNull.conflicts.find((c) => c.slot === "Belt");
+    assert.equal(beltNull?.code, "darkness_rage_gated_item_dormant");
+    assert.equal(beltNull?.severity, "advisory");
+    assert.equal(beltNull?.currentStr, undefined);
+  });
+
+  it("filters Rage-gaining supports in rankBuildSupports, keeps Rageforged & Inner Rage, honors includeRage, and skips redundant tree RPCs", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-rank-darkness-"));
     try {
-      const dataDir = path.join(tmp, "PoE2", "Data");
-      fs.mkdirSync(path.join(dataDir, "Skills"), { recursive: true });
-      fs.writeFileSync(
-        path.join(dataDir, "Gems.lua"),
-        `return {
-          ["Metadata/Items/Gems/SkillGemIceStrike"] = {
-            name = "Ice Strike",
-            grantedEffectId = "IceStrikePlayer",
-            gemType = "Attack",
-            tags = { attack = true, melee = true },
-          },
-          ["Metadata/Items/Gems/SkillGemRageSupport"] = {
-            name = "Rage I",
-            grantedEffectId = "SupportRagePlayer",
-            gemType = "Support",
-            gemFamily = "Rage",
-            Tier = 1,
-            tags = { support = true },
-          },
-          ["Metadata/Items/Gems/SkillGemDeathsFurySupport"] = {
-            name = "Inner Rage",
-            grantedEffectId = "SupportDeathsFuryPlayer",
-            gemType = "Support",
-            gemFamily = "DeathsFury",
-            Tier = 5,
-            tags = { support = true },
-          },
-          ["Metadata/Items/Gems/SkillGemMartialTempoSupport"] = {
-            name = "Rapid Attacks I",
-            grantedEffectId = "SupportMartialTempoPlayer",
-            gemType = "Support",
-            gemFamily = "AttackSpeed",
-            Tier = 1,
-            tags = { support = true },
-          },
-        }\n`,
-        "utf8",
-      );
-      fs.writeFileSync(
-        path.join(dataDir, "Skills", "act_dex.lua"),
-        `local skills = ...\nskills["IceStrikePlayer"] = {\n  name = "Ice Strike",\n  skillTypes = { [SkillType.Attack] = true, [SkillType.Melee] = true },\n}\n`,
-        "utf8",
-      );
-      fs.writeFileSync(
-        path.join(dataDir, "Skills", "sup_str.lua"),
-        `local skills = ...
-skills["SupportRagePlayer"] = {
-  name = "Rage I",
-  support = true,
-  requireSkillTypes = { SkillType.Attack },
-  gemFamily = { "Rage" },
-}
-skills["SupportDeathsFuryPlayer"] = {
-  name = "Inner Rage",
-  support = true,
-  requireSkillTypes = { SkillType.Attack },
-  gemFamily = { "DeathsFury" },
-}
-skills["SupportMartialTempoPlayer"] = {
-  name = "Rapid Attacks I",
-  support = true,
-  requireSkillTypes = { SkillType.Attack },
-  gemFamily = { "AttackSpeed" },
-}\n`,
-        "utf8",
-      );
+      writeMockSupportsEngine(tmp);
 
-      const makeWorker = (darknessEnabled: boolean): AnalyzerWorker => {
-        const transport: BridgeTransport = {
-          start: async () => ok(undefined),
-          request: async (req: BridgeRequest) => {
-            const p = isRecord(req.params) ? req.params : {};
-            let result: Record<string, unknown> = {};
-            if (req.method === "list_skills") {
-              result = {
-                mainSocketGroup: 1,
-                groups: [
-                  {
-                    enabled: true,
-                    label: "Ice Strike",
-                    gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
-                  },
-                  ...(darknessEnabled
-                    ? [
-                        {
-                          enabled: true,
-                          label: "Eclipse",
-                          gems: [{ name: "Eclipse", skillId: "EclipsePlayer", enabled: true }],
-                        },
-                      ]
-                    : []),
-                ],
-              };
-            } else if (req.method === "get_tree_state") {
-              result = { allocatedNodes: darknessEnabled ? [63282] : [] };
-            } else if (req.method === "get_build_info") {
-              result = { treeVersion: "1_0" };
-            } else if (req.method === "rank_supports") {
-              const cands = Array.isArray(p.candidates) ? p.candidates : [];
-              const results = cands.map((raw) => {
-                const c = isRecord(raw) ? raw : {};
-                const nm = String(c.name ?? "");
-                const dpsDelta = nm === "Rage I" ? 5000 : nm === "Inner Rage" ? 2000 : 1000;
-                return {
-                  name: nm,
-                  gemId: String(c.gemId ?? ""),
-                  grantedEffectId: String(c.grantedEffectId ?? ""),
-                  level: 20,
-                  quality: 0,
-                  effective: true,
-                  dps: 10000 + dpsDelta,
-                  dpsDelta,
-                  dpsPct: dpsDelta / 100,
-                  ehp: 5000,
-                  ehpDelta: 0,
-                  ehpPct: 0,
-                  spiritDelta: 0,
-                  spiritUnreservedAfter: 20,
-                  manaCostAfter: 10,
-                  manaCostDelta: 0,
-                };
-              });
-              result = {
-                baseline: {
-                  dpsKey: "CombinedDPS",
-                  dps: 10000,
-                  ehp: 5000,
-                  spiritUnreserved: 20,
-                  manaCost: 10,
-                },
-                postBaseline: {
-                  dpsKey: "CombinedDPS",
-                  dps: 10000,
-                  ehp: 5000,
-                  spiritUnreserved: 20,
-                  manaCost: 10,
-                },
-                verified: true,
-                drift: [],
-                defaultGemLevel: 20,
-                defaultGemQuality: 0,
-                elapsedMs: 5,
-                results,
-              };
-            }
-            const resp: BridgeResponse = { id: req.id, result, durationMs: 1 };
-            return ok(resp);
-          },
-          health: async () => ok({ ready: true, backend: "mock" }),
-          close: async () => {},
-        };
-        const base = createTransportWorkerAdapter(transport);
-        return {
-          ...base,
-          engineDir: tmp,
-          getCaps: () => ({ supportRankKernel: true }),
-        };
-      };
-
-      const darkDefault = await rankBuildSupports(makeWorker(true), { engineDir: tmp });
+      const darkCounters = { treeStateCalls: 0 };
+      const darkDefault = await rankBuildSupports(makeRankSupportsWorker(tmp, true, darkCounters), {
+        engineDir: tmp,
+      });
+      assert.equal(darkCounters.treeStateCalls, 0);
       assert.equal(
         darkDefault.ranked.some((r) => r.name === "Rage I"),
         false,
       );
+      const rageforgedRow = darkDefault.ranked.find((r) => r.name === "Rageforged I");
+      assert.ok(rageforgedRow !== undefined);
+      assert.equal(rageforgedRow.emotionConflict, undefined);
       const innerRow = darkDefault.ranked.find((r) => r.name === "Inner Rage");
       assert.equal(innerRow?.emotionConflict?.kind, "darkness_to_rage_bridge");
       const skippedRage = darkDefault.skippedConflicts.find((s) => s.name === "Rage I");
@@ -341,15 +509,26 @@ skills["SupportMartialTempoPlayer"] = {
       assert.equal(skippedRage?.conflictWith, "Darkness");
       assert.ok(darkDefault.warnings.some((w) => w.includes("Darkness build guardrail")));
 
-      const darkOptIn = await rankBuildSupports(makeWorker(true), {
-        engineDir: tmp,
-        includeRage: true,
-      });
-      assert.equal(darkOptIn.ranked.length, 3);
-      assert.equal(darkOptIn.ranked[2]?.name, "Rage I");
-      assert.equal(darkOptIn.ranked[2]?.emotionConflict?.kind, "darkness_rage_conflict");
+      const darkOptIn = await rankBuildSupports(
+        makeRankSupportsWorker(tmp, true, { treeStateCalls: 0 }),
+        { engineDir: tmp, includeRage: true },
+      );
+      assert.equal(darkOptIn.ranked.length, 4);
+      assert.equal(darkOptIn.ranked[3]?.name, "Rage I");
+      assert.equal(darkOptIn.ranked[3]?.emotionConflict?.kind, "darkness_rage_conflict");
 
-      const normalRes = await rankBuildSupports(makeWorker(false), { engineDir: tmp });
+      const noRageCounters = { treeStateCalls: 0 };
+      const nonRageOnly = await rankBuildSupports(
+        makeRankSupportsWorker(tmp, false, noRageCounters),
+        { engineDir: tmp, family: "AttackSpeed" },
+      );
+      assert.equal(noRageCounters.treeStateCalls, 0);
+      assert.equal(nonRageOnly.ranked.length, 1);
+
+      const normalRes = await rankBuildSupports(
+        makeRankSupportsWorker(tmp, false, { treeStateCalls: 0 }),
+        { engineDir: tmp },
+      );
       assert.equal(normalRes.ranked[0]?.name, "Rage I");
       assert.equal(normalRes.ranked[0]?.emotionConflict, undefined);
       assert.equal(

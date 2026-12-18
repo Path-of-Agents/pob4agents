@@ -86,12 +86,25 @@ function matchLuaBoolField(block: string, field: string): boolean | undefined {
   return undefined;
 }
 
-function unescapeLuaString(raw: string): string {
-  return raw
-    .replaceAll("\\n", "\n")
-    .replaceAll("\\t", "\t")
-    .replaceAll('\\"', '"')
-    .replaceAll("\\\\", "\\");
+export function unescapeLuaString(raw: string): string {
+  return raw.replace(/\\(.)/g, (_match, ch: string) => {
+    switch (ch) {
+      case "n":
+        return "\n";
+      case "t":
+        return "\t";
+      case "r":
+        return "\r";
+      case '"':
+        return '"';
+      case "'":
+        return "'";
+      case "\\":
+        return "\\";
+      default:
+        return ch;
+    }
+  });
 }
 
 function matchLuaStringListField(block: string, field: string): string[] {

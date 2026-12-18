@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   classifySupportEmotionConflict,
-  type DarknessPassiveTextInput,
-  type DarknessSkillInput,
   detectDarknessBuildState,
+  extractAllocatedNodeIdsFromTree,
+  extractAllocatedPassiveTextsFromTree,
+  extractDarknessSkillsFromGroups,
   readBooleanOr,
   readStringOr,
 } from "@pob4agents/core";
@@ -319,56 +320,27 @@ export function buildSupportEmotionConflictInfo(cand: {
 export async function detectDarknessForSupportRanking(
   worker: AnalyzerWorker,
   groups: readonly Readonly<Record<string, unknown>>[],
+  candidates?: readonly Readonly<{
+    readonly name?: string | undefined;
+    readonly skillId?: string | undefined;
+    readonly gemId?: string | undefined;
+  }>[],
 ): Promise<boolean> {
-  const enabledSkills: DarknessSkillInput[] = [];
-  for (const grp of groups) {
-    if (grp.enabled === false) {
-      continue;
-    }
-    const g1 = readRecordArray(grp, "gems");
-    const gems = g1.length > 0 ? g1 : readRecordArray(grp, "gemList");
-    for (const gem of gems) {
-      if (gem.enabled === false) {
-        continue;
-      }
-      const name = (readStringOr(gem, "nameSpec") || readStringOr(gem, "name")).trim();
-      const skillId = readStringOr(gem, "skillId").trim();
-      const gemId = readStringOr(gem, "gemId").trim();
-      if (name.length > 0 || skillId.length > 0 || gemId.length > 0) {
-        enabledSkills.push({
-          ...(name.length > 0 ? { name } : {}),
-          ...(skillId.length > 0 ? { skillId } : {}),
-          ...(gemId.length > 0 ? { gemId } : {}),
-          isSupport: gem.support === true,
-        });
-      }
-    }
+  if (
+    candidates !== undefined &&
+    !candidates.some((c) => classifySupportEmotionConflict(c) !== null)
+  ) {
+    return false;
   }
+  const enabledSkills = extractDarknessSkillsFromGroups(groups);
   if (detectDarknessBuildState({ enabledSkills }).active) {
     return true;
   }
   const treePayload: Record<string, unknown> = await worker
     .call("get_tree_state", {})
     .catch((): Record<string, unknown> => ({}));
-  const rawAlloc = treePayload.allocatedNodes;
-  const allocatedNodeIds = Array.isArray(rawAlloc)
-    ? rawAlloc
-        .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
-        .map((n) => Math.trunc(n))
-    : [];
-  const allocatedNodeTexts: DarknessPassiveTextInput[] = readRecordArray(treePayload, "nodes")
-    .filter((n) => n.allocated !== false)
-    .map((n) => {
-      const id = readInteger(n, "id", 0);
-      const name = readStringOr(n, "name") || readStringOr(n, "dn");
-      const stats = Array.isArray(n.stats)
-        ? n.stats.filter((s): s is string => typeof s === "string")
-        : [];
-      return {
-        ...(id > 0 ? { id } : {}),
-        ...(name.length > 0 ? { name } : {}),
-        stats,
-      };
-    });
-  return detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active;
+  return detectDarknessBuildState({
+    allocatedNodeIds: extractAllocatedNodeIdsFromTree(treePayload),
+    allocatedNodeTexts: extractAllocatedPassiveTextsFromTree(treePayload),
+  }).active;
 }

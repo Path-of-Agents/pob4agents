@@ -19,6 +19,14 @@ import type { CliErrorEnvelope } from "@pob4agents/schema";
 import { currentLang } from "@pob4agents/updater";
 import type { CliCommandContext } from "./types.js";
 
+export function escapeMdTableCell(raw: string): string {
+  return raw
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+}
+
 export function normalizeCliEnvelope(
   payload: Readonly<Record<string, unknown>>,
   okOverride?: boolean,

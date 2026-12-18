@@ -10,7 +10,7 @@ import {
 } from "@pob4agents/core";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, requireNonBlankFlag, resolveTargetSlot } from "../../args.js";
-import { emitCommandOutput } from "../../output.js";
+import { emitCommandOutput, escapeMdTableCell } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import { parseTrade2RealmFlag } from "../trade/helpers.js";
 
@@ -135,8 +135,11 @@ export function formatSkillsSupportsMarkdown(res: Readonly<Record<string, unknow
       if (isUnknownArray(row.unlockedBy) && row.unlockedBy.length > 0) {
         tags.push(`unlocked:${row.unlockedBy.map(String).join(",")}`);
       }
+      const safeLabel = escapeMdTableCell(label);
+      const safeTier = escapeMdTableCell(tierStr);
+      const safeTags = escapeMdTableCell(tags.join(" ")) || "-";
       lines.push(
-        `| ${readNumberOr(row, "rank", 0)} | ${label} | ${tierStr} | ${fmtSigned(dpsDelta)} (${fmtSigned(dpsPct)}%) | ${fmtSigned(ehpDelta)} (${fmtSigned(ehpPct)}%) | ${spAfter.toFixed(0)} (${fmtSigned(spDelta, 0)}) | ${fmtSigned(manaDelta)} | ${tags.join(" ") || "-"} |`,
+        `| ${readNumberOr(row, "rank", 0)} | ${safeLabel} | ${safeTier} | ${fmtSigned(dpsDelta)} (${fmtSigned(dpsPct)}%) | ${fmtSigned(ehpDelta)} (${fmtSigned(ehpPct)}%) | ${spAfter.toFixed(0)} (${fmtSigned(spDelta, 0)}) | ${fmtSigned(manaDelta)} | ${safeTags} |`,
       );
     }
   }

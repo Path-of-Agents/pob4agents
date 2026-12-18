@@ -513,7 +513,7 @@ export async function rankBuildSupports(
     limit: 500,
   });
 
-  const darknessActive = await detectDarknessForSupportRanking(worker, groups);
+  const darknessActive = await detectDarknessForSupportRanking(worker, groups, offlineRes.items);
   const {
     eligible,
     evalPool,
