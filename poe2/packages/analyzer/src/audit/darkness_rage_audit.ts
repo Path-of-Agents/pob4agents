@@ -15,6 +15,7 @@ import {
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
   isRecord,
+  isToggleableActiveItemSlot,
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
   readStringOr,
@@ -44,7 +45,10 @@ function selectActivePlayerItems(
   equippedItems: readonly EquippedItemDetail[],
 ): readonly EquippedItemDetail[] {
   return equippedItems.filter(
-    (item) => item.inactive !== true && item.shown !== false && item.active !== false,
+    (item) =>
+      item.inactive !== true &&
+      item.shown !== false &&
+      !(isToggleableActiveItemSlot(item.slotName) && item.active === false),
   );
 }
 

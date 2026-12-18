@@ -22,13 +22,7 @@ import {
   RAGE_GAIN_TRADE_STAT_SUFFIXES,
 } from "./emotion_conflict_catalog.js";
 
-export {
-  type ActiveRageSkillInfo,
-  DARKNESS_FALSE_POSITIVE_NODE_IDS,
-  DARKNESS_PASSIVE_NODE_IDS,
-  type KnownRageUniqueInfo,
-  RAGE_GAIN_TRADE_STAT_SUFFIXES,
-};
+export { DARKNESS_FALSE_POSITIVE_NODE_IDS, DARKNESS_PASSIVE_NODE_IDS };
 
 const MAX_MOD_LINE_SCAN_CHARS = 512;
 

@@ -120,8 +120,8 @@ skills["SupportMedvedsFelling"] = {
 
 function makeRankSupportsWorker(
   engineDir: string,
-  darknessEnabled: boolean,
-  counters: { treeStateCalls: number },
+  mode: "skill" | "item_only" | "none",
+  counters: { treeStateCalls: number; listItemsCalls: number },
 ): AnalyzerWorker {
   const transport: BridgeTransport = {
     start: async () => ok(undefined),
@@ -137,7 +137,7 @@ function makeRankSupportsWorker(
               label: "Ice Strike",
               gems: [{ name: "Ice Strike", skillId: "IceStrikePlayer", enabled: true }],
             },
-            ...(darknessEnabled
+            ...(mode === "skill"
               ? [
                   {
                     enabled: true,
@@ -150,7 +150,23 @@ function makeRankSupportsWorker(
         };
       } else if (req.method === "get_tree_state") {
         counters.treeStateCalls += 1;
-        result = { allocatedNodes: darknessEnabled ? [63282] : [] };
+        result = { allocatedNodes: mode === "skill" ? [63282] : [] };
+      } else if (req.method === "list_items") {
+        counters.listItemsCalls += 1;
+        result =
+          mode === "item_only"
+            ? {
+                slots: [{ name: "Body Armour", selItemId: 1, active: false }],
+                items: [
+                  {
+                    id: 1,
+                    name: "Shroud Coat",
+                    baseName: "Sleek Jacket",
+                    raw: "Rarity: RARE\nShroud Coat\nSleek Jacket\nGain (10-15) Darkness when you enter Stealth",
+                  },
+                ],
+              }
+            : { slots: [], items: [] };
       } else if (req.method === "get_build_info") {
         result = { treeVersion: "1_0" };
       } else if (req.method === "rank_supports") {
@@ -251,6 +267,7 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
           baseName: "Rawhide Belt",
           rarity: "UNIQUE",
           type: "Belt",
+          active: false,
           rawText:
             "Rarity: UNIQUE\nMeginord's Girdle\nRawhide Belt\nGain 12 Rage when any Life Flask effect ends if you have at least 200 Strength",
         },
@@ -260,6 +277,7 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
           baseName: "Diamond",
           rarity: "UNIQUE",
           type: "Jewel",
+          active: false,
           rawText:
             "Rarity: UNIQUE\nHeart of the Well\nDiamond\n{desecrated}Gain 1 Rage on Melee Hit",
         },
@@ -384,14 +402,14 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
         stats: baseStats,
         allocatedNodes: [],
         slots: [
-          { name: "Weapon 1", selItemId: 1 },
-          { name: "Gloves", selItemId: 2 },
-          { name: "Body Armour", selItemId: 3 },
-          { name: "Helmet", selItemId: 4 },
-          { name: "Belt", selItemId: 5 },
-          { name: "Jewel 22613", selItemId: 6 },
-          { name: "Boots", selItemId: 7, inactive: true },
-          { name: "Ring 1", selItemId: 8, shown: false },
+          { name: "Weapon 1", selItemId: 1, active: false },
+          { name: "Gloves", selItemId: 2, active: false },
+          { name: "Body Armour", selItemId: 3, active: false },
+          { name: "Helmet", selItemId: 4, active: false },
+          { name: "Belt", selItemId: 5, active: false },
+          { name: "Jewel 22613", selItemId: 6, active: false },
+          { name: "Boots", selItemId: 7, inactive: true, active: false },
+          { name: "Ring 1", selItemId: 8, shown: false, active: false },
           { name: "Flask 1", selItemId: 9, active: false },
           { name: "Flask 2", selItemId: 10, active: true },
         ],
@@ -590,11 +608,15 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
     try {
       writeMockSupportsEngine(tmp);
 
-      const darkCounters = { treeStateCalls: 0 };
-      const darkDefault = await rankBuildSupports(makeRankSupportsWorker(tmp, true, darkCounters), {
-        engineDir: tmp,
-      });
+      const darkCounters = { treeStateCalls: 0, listItemsCalls: 0 };
+      const darkDefault = await rankBuildSupports(
+        makeRankSupportsWorker(tmp, "skill", darkCounters),
+        {
+          engineDir: tmp,
+        },
+      );
       assert.equal(darkCounters.treeStateCalls, 0);
+      assert.equal(darkCounters.listItemsCalls, 0);
       assert.equal(
         darkDefault.ranked.some((r) => r.name === "Rage I" || r.name === "Medved's Felling"),
         false,
@@ -611,8 +633,21 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
       assert.equal(skippedMedved?.reason, "emotion_resource_conflict");
       assert.ok(darkDefault.warnings.some((w) => w.includes("Darkness build guardrail")));
 
+      // Item-only Darkness build (with realistic bridge.lua active:false on Body Armour) is detected via list_items.
+      const itemOnlyCounters = { treeStateCalls: 0, listItemsCalls: 0 };
+      const itemOnlyRes = await rankBuildSupports(
+        makeRankSupportsWorker(tmp, "item_only", itemOnlyCounters),
+        { engineDir: tmp },
+      );
+      assert.equal(itemOnlyCounters.listItemsCalls, 1);
+      assert.equal(
+        itemOnlyRes.ranked.some((r) => r.name === "Rage I" || r.name === "Medved's Felling"),
+        false,
+      );
+      assert.ok(itemOnlyRes.warnings.some((w) => w.includes("Darkness build guardrail")));
+
       const darkOptIn = await rankBuildSupports(
-        makeRankSupportsWorker(tmp, true, { treeStateCalls: 0 }),
+        makeRankSupportsWorker(tmp, "skill", { treeStateCalls: 0, listItemsCalls: 0 }),
         { engineDir: tmp, includeRage: true },
       );
       assert.equal(darkOptIn.ranked.length, 5);
@@ -622,16 +657,17 @@ describe("@pob4agents/analyzer Darkness vs Rage audit & support ranking guardrai
       assert.equal(conflictRows.length, 2);
       assert.ok(conflictRows.some((r) => r.name === "Medved's Felling"));
 
-      const noRageCounters = { treeStateCalls: 0 };
+      const noRageCounters = { treeStateCalls: 0, listItemsCalls: 0 };
       const nonRageOnly = await rankBuildSupports(
-        makeRankSupportsWorker(tmp, false, noRageCounters),
+        makeRankSupportsWorker(tmp, "none", noRageCounters),
         { engineDir: tmp, family: "AttackSpeed" },
       );
       assert.equal(noRageCounters.treeStateCalls, 0);
+      assert.equal(noRageCounters.listItemsCalls, 0);
       assert.equal(nonRageOnly.ranked.length, 1);
 
       const normalRes = await rankBuildSupports(
-        makeRankSupportsWorker(tmp, false, { treeStateCalls: 0 }),
+        makeRankSupportsWorker(tmp, "none", { treeStateCalls: 0, listItemsCalls: 0 }),
         { engineDir: tmp },
       );
       assert.equal(normalRes.ranked[0]?.name, "Rage I");

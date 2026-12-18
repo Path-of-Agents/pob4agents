@@ -1,6 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, isUnknownArray, readStringOr } from "../guards.js";
-import type { DarknessPassiveTextInput, DarknessSkillInput } from "./emotion_conflict.js";
+import type {
+  DarknessItemInput,
+  DarknessPassiveTextInput,
+  DarknessSkillInput,
+} from "./emotion_conflict.js";
+
+const TOGGLEABLE_ACTIVE_ITEM_SLOT_RE = /^(?:flask|charm)\b/i;
+
+/**
+ * Only Flask and Charm slots honor PoB2's `slot.active` checkbox (`bridge.lua` reports
+ * `active: false` on all non-flask/charm equipment & jewel slots).
+ */
+export function isToggleableActiveItemSlot(slotName: string): boolean {
+  return TOGGLEABLE_ACTIVE_ITEM_SLOT_RE.test(slotName.trim());
+}
 
 function readRecordArrayField(
   obj: Readonly<Record<string, unknown>>,
@@ -121,6 +135,65 @@ export function extractAllocatedPassiveTextsFromTree(
         });
       }
     }
+  }
+  return out;
+}
+
+/**
+ * Extract active player equipped items (with non-empty `raw` text) from a PoB2 `list_items` /
+ * daemon `items` payload, skipping `inactive`, hidden (`shown === false`), and unchecked
+ * Flask/Charm slots (`isToggleableActiveItemSlot(slotName) && active === false`) while
+ * preserving non-flask/charm gear that `bridge.lua` always emits with `active: false`.
+ */
+export function extractActiveDarknessItemsFromListing(
+  itemsRes: Readonly<Record<string, unknown>> | undefined,
+): DarknessItemInput[] {
+  if (itemsRes === undefined) {
+    return [];
+  }
+  const slots = readRecordArrayField(itemsRes, "slots");
+  const items = readRecordArrayField(itemsRes, "items");
+  if (slots.length === 0 || items.length === 0) {
+    return [];
+  }
+  const byId = new Map<number, Readonly<Record<string, unknown>>>();
+  for (const it of items) {
+    const id = readPositiveIntField(it, "id");
+    if (id > 0) {
+      byId.set(id, it);
+    }
+  }
+  const out: DarknessItemInput[] = [];
+  for (const sl of slots) {
+    const slotName = readStringOr(sl, "name").trim();
+    if (
+      slotName.length === 0 ||
+      sl.inactive === true ||
+      sl.shown === false ||
+      (isToggleableActiveItemSlot(slotName) && sl.active === false)
+    ) {
+      continue;
+    }
+    const selId =
+      readPositiveIntField(sl, "selItemId") ||
+      readPositiveIntField(sl, "selectedId") ||
+      readPositiveIntField(sl, "itemId");
+    const meta = selId > 0 ? byId.get(selId) : undefined;
+    if (meta === undefined) {
+      continue;
+    }
+    const rawText = readStringOr(meta, "raw");
+    if (rawText.length === 0) {
+      continue;
+    }
+    const itemName = readStringOr(meta, "name") || readStringOr(meta, "title") || slotName;
+    const nameZh = readStringOr(meta, "nameZh").trim() || undefined;
+    out.push({
+      slotName,
+      itemName,
+      ...(nameZh !== undefined ? { nameZh } : {}),
+      rawText,
+    });
   }
   return out;
 }

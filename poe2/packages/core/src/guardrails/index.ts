@@ -50,9 +50,11 @@ export {
   normalizeWrappedModLines,
 } from "./emotion_conflict.js";
 export {
+  extractActiveDarknessItemsFromListing,
   extractAllocatedNodeIdsFromTree,
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
+  isToggleableActiveItemSlot,
 } from "./emotion_conflict_extract.js";
 export {
   buildFactCardIndex,

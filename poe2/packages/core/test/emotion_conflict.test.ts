@@ -13,6 +13,10 @@ import {
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
 } from "../src/guardrails/emotion_conflict.js";
+import {
+  extractActiveDarknessItemsFromListing,
+  isToggleableActiveItemSlot,
+} from "../src/guardrails/emotion_conflict_extract.js";
 
 describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => {
   it("activates Darkness detection on 1.0 Shadow/Assassin nodes, skills, supports, and Darkness items", () => {
@@ -273,6 +277,31 @@ describe("@pob4agents/core Darkness vs Rage emotion-conflict guardrails", () => 
     assert.equal(classifyKnownRageUnique("梅吉诺德的力量泉源, 生皮腰带")?.defaultRequiredStr, 200);
     assert.equal(classifyKnownRageUnique("Hateforge")?.name, "Hateforge");
     assert.equal(classifyKnownRageUnique("Headhunter"), null);
+
+    // Toggleable active slots: Flask & Charm honor active===false, all other gear/jewels ignore bridge.lua active:false
+    assert.equal(isToggleableActiveItemSlot("Flask 1"), true);
+    assert.equal(isToggleableActiveItemSlot("Charm 2"), true);
+    assert.equal(isToggleableActiveItemSlot("Belt"), false);
+    assert.equal(isToggleableActiveItemSlot("Weapon 1"), false);
+    assert.equal(isToggleableActiveItemSlot("Jewel 22613"), false);
+    const extractedItems = extractActiveDarknessItemsFromListing({
+      slots: [
+        { name: "Belt", selItemId: 1, active: false },
+        { name: "Flask 1", selItemId: 2, active: false },
+        { name: "Flask 2", selItemId: 3, active: true },
+        { name: "Charm 1", selItemId: 4, active: false },
+      ],
+      items: [
+        { id: 1, name: "Meginord's Girdle", raw: "Meginord's Girdle" },
+        { id: 2, name: "Blood of the Warrior", raw: "Blood of the Warrior" },
+        { id: 3, name: "Active Flask", raw: "Active Flask" },
+        { id: 4, name: "Inactive Charm", raw: "Inactive Charm" },
+      ],
+    });
+    assert.deepEqual(
+      extractedItems.map((i) => i.slotName),
+      ["Belt", "Flask 2"],
+    );
 
     // 20,000-character adversarial input (including percentage regen backtracking probe) runs linearly
     const adversarial = `${"{tag}".repeat(2000)} ${"Regenerate 6% ".repeat(1000)}${"Gain ".repeat(1000)}Rage ${"a".repeat(4000)}`;

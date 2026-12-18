@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
-  type DarknessItemInput,
   detectDarknessBuildState,
   EXIT_CODES,
+  extractActiveDarknessItemsFromListing,
   extractAllocatedNodeIdsFromTree,
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
@@ -40,50 +40,6 @@ import { applyCliStatFilters, loadCliTrade2MetaBundle } from "./stats.js";
 export interface LiveDarknessTradeContext {
   readonly active: boolean;
   readonly currentStr: number | null;
-}
-
-function extractActiveItemInputsFromDaemon(
-  itemsRes: Readonly<Record<string, unknown>>,
-): DarknessItemInput[] {
-  const slots = isUnknownArray(itemsRes.slots)
-    ? itemsRes.slots.filter((s): s is Record<string, unknown> => isRecord(s))
-    : [];
-  const items = isUnknownArray(itemsRes.items)
-    ? itemsRes.items.filter((i): i is Record<string, unknown> => isRecord(i))
-    : [];
-  const byId = new Map<number, Record<string, unknown>>();
-  for (const it of items) {
-    const id = typeof it.id === "number" && Number.isFinite(it.id) ? Math.trunc(it.id) : 0;
-    if (id > 0) {
-      byId.set(id, it);
-    }
-  }
-  const out: DarknessItemInput[] = [];
-  for (const sl of slots) {
-    if (sl.inactive === true || sl.shown === false || sl.active === false) {
-      continue;
-    }
-    const slotName = readStringOr(sl, "name").trim();
-    const rawSel = sl.selItemId ?? sl.selectedId ?? sl.itemId;
-    const selId = typeof rawSel === "number" && Number.isFinite(rawSel) ? Math.trunc(rawSel) : 0;
-    const meta = selId > 0 ? byId.get(selId) : undefined;
-    if (slotName.length === 0 || meta === undefined) {
-      continue;
-    }
-    const rawText = readStringOr(meta, "raw");
-    if (rawText.length === 0) {
-      continue;
-    }
-    const itemName = readStringOr(meta, "name") || readStringOr(meta, "title") || slotName;
-    const nameZh = readStringOr(meta, "nameZh").trim() || undefined;
-    out.push({
-      slotName,
-      itemName,
-      ...(nameZh !== undefined ? { nameZh } : {}),
-      rawText,
-    });
-  }
-  return out;
 }
 
 /**
@@ -143,7 +99,7 @@ export async function detectLiveDarknessTradeContext(
   if (!active) {
     try {
       const itemsRes = await callDaemon("items", { target, include_raw: true }, daemonOpts);
-      const equippedItems = extractActiveItemInputsFromDaemon(itemsRes);
+      const equippedItems = extractActiveDarknessItemsFromListing(itemsRes);
       if (equippedItems.length > 0) {
         active = detectDarknessBuildState({ equippedItems }).active;
       }

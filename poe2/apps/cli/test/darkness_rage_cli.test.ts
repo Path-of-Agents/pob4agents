@@ -158,10 +158,10 @@ function createDarknessDaemonSpawner(
             slots:
               mode === "item_only"
                 ? [
-                    { name: "Ring 1", selItemId: 1 },
-                    { name: "Body Armour", selItemId: 2 },
+                    { name: "Ring 1", selItemId: 1, active: false },
+                    { name: "Body Armour", selItemId: 2, active: false },
                   ]
-                : [{ name: "Ring 1", selItemId: 1 }],
+                : [{ name: "Ring 1", selItemId: 1, active: false }],
             items: [
               {
                 id: 1,

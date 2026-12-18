@@ -5,6 +5,7 @@ import {
   extractAllocatedNodeIdsFromTree,
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
+  isToggleableActiveItemSlot,
   readBooleanOr,
   readStringOr,
 } from "@pob4agents/core";
@@ -14,6 +15,7 @@ import {
   type SupportMetaLookupEntry,
 } from "@pob4agents/importers";
 import { KNOWN_LINEAGE_SUPPORTS, stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
+import { collectEquippedItemRecords } from "../audit/res_override.js";
 import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";
 import type {
   RankedSupportEmotionConflict,
@@ -354,5 +356,23 @@ export async function detectDarknessForSupportRanking(
       allocatedNodeTexts = inlineTexts;
     }
   }
-  return detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active;
+  if (detectDarknessBuildState({ allocatedNodeIds, allocatedNodeTexts }).active) {
+    return true;
+  }
+  const records = await collectEquippedItemRecords(worker).catch(() => []);
+  const equippedItems = records
+    .filter(
+      (it) =>
+        it.rawText.length > 0 &&
+        it.inactive !== true &&
+        it.shown !== false &&
+        !(isToggleableActiveItemSlot(it.slotName) && it.active === false),
+    )
+    .map((it) => ({
+      slotName: it.slotName,
+      itemName: it.itemName,
+      ...(it.nameZh !== undefined ? { nameZh: it.nameZh } : {}),
+      rawText: it.rawText,
+    }));
+  return equippedItems.length > 0 && detectDarknessBuildState({ equippedItems }).active;
 }
