@@ -7,11 +7,22 @@ import { describe, it } from "node:test";
 import { isRecord, ownValue } from "@pob4agents/core";
 import { loadMcpServerConfig, type McpEngineWorker, startMcpHttpServer } from "../src/index.js";
 import {
-  BUILD_A_XML,
+  buildTestXml,
   callModernTool,
   createStatefulTestWorker,
+  DOOM_BOW_TEXT,
   tenantAuthMiddleware,
 } from "./helpers/stateful_mcp_worker.js";
+
+// Weapon Set 3 is refused on any other class or ascendancy, so the build under test is this one.
+const MASTER_AT_ARMS_XML = buildTestXml({
+  level: 94,
+  className: "Duelist",
+  ascendClassName: "Master at Arms",
+  classId: 3,
+  weaponText: DOOM_BOW_TEXT,
+  notes: "Weapon Set 3 baseline notes",
+});
 
 const MODERN_META = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -169,7 +180,7 @@ describe("MCP what_if WS3/set3, quality bounds, and config env isolation", () =>
 
       // Import a build for live tool execution.
       const imp = await callModernTool(server, "token-alice", "poe2_import_build", {
-        source: BUILD_A_XML,
+        source: MASTER_AT_ARMS_XML,
       });
       assert.equal(imp.isError, false);
       const buildId = String(imp.payload.build_id ?? "");
