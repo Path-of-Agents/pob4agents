@@ -1,0 +1,73 @@
+pob2 <VERSION> (poe2) — Headless Path of Exile 2 CLI
+
+Usage:
+  pob2 [global options] <command> [command options]
+
+Global Options:
+  --json              Emit machine-readable JSON envelope
+  --compact           Emit compact single-line JSON (with --json)
+  --fields <paths>    Comma-separated case-insensitive dot-path projection
+  --section <names>   Comma-separated top-level section filter
+  --out, -o <file>    Write output to file instead of stdout
+  --offline           Skip network update and live market checks
+  --quiet, -q         Suppress startup changelog notices
+  -V, --version       Show CLI version
+  -h, --help          Show help message
+
+Build I/O & Daemon Lifecycle:
+  load          Load a PoE2 build (code, XML, @file, stdin, --clipboard, pobb.in/poe2db/poe.ninja/solvedexile/d2core.com/WeGame, or local Builds/*.xml).
+  import        Daemon-free PoE2 build importer: desktop Builds/*.xml scan (--list-local), d2core.com, WeGame, pobb.in/poe2db/poe.ninja/maxroll/solvedexile, XML, or share code.
+  export        Export the active PoE2 build slot as a PoB2 share code, XML, or PoE2DB share link.
+  notes         Show loaded build Notes (daemon) or read full d2core.com PoE2 guide & comments directly without starting the engine.
+  undo          Undo the last committed edit on the target PoE2 build slot.
+  redo          Redo the previously undone edit on the target PoE2 build slot.
+  status        Show PoB2 daemon status, capabilities, and loaded build slots.
+  stop          Stop the running local PoB2 daemon cleanly.
+  serve         Run the PoB2 headless HTTP daemon in the foreground.
+  bootstrap     Install or seed the headless PoB2 Slim LuaJIT engine.
+  update        Check for or apply PoB2 engine updates, or with '--check --cli' the CLI's own release.
+
+Build Inspection, Audit, Compare & What-If:
+  summary       Show PoE2 build headline summary (DPS, EHP, Life, Spirit, Resists, version stamp).
+  diagnose      One-shot PoE2 build diagnosis (optional <source>/--clipboard load + summary + deep audit + notes).
+  audit         Run PoE2 deep audit (4-dim dehydration, red-text/unsimulated triage, QuestRewards, Lineage conflicts, OOM curve, Vaal limbs).
+  compare       5-dimension Compare Power Report (Items/Tree/Main Skill/Supports/Config) + treeDiff.
+  diff          Diff the active PoE2 build slot against another build (stats + passive/WS1-WS3/gold respec).
+  items         Inspect equipped PoE2 items and slots (use --squire for Knight Squire 6-slot gear).
+  skills        Inspect PoE2 skill groups, gems, weapon-set bindings, and live CoW support ranking.
+  tree          Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan WS1/WS2/WS3 weapon-set splits, and run Special Jewel Radar.
+  config        Inspect PoB2 Configuration toggles and custom modifiers.
+  what-if       Run CoW what-if mutations by domain (equip|tree|skill|config|set|apply) with strict #TG-TS3 POE2-NO-OP exit 1.
+  verify        Assert a predicted change (--expect up|down|flat) on an item, tree node, gem or config, with rollback proof.
+  ablate        Rank what the build loses without each passive node, gem, item or config switch (self vs path contribution is labelled).
+
+Items, Crafting, Runes, Instills & Rebalance:
+  item          Inspect PoE2 items (--slot/--text/--file/--clipboard, #37 --ablate, auto tablet delegation) & unique ranking/catalog (item db).
+  craft         PoE2 0.5.5+ crafting inspector, odds, MDP/SSP-v2 planner, Buy-vs-Craft (#23), playbook verifier, and emulator.
+  rune          Rank, list, and inspect PoE2 0.5.5+ runes, soul cores, and idols (live or offline).
+  instill       Pareto-rank, lookup, and bridge 875 ordered PoE2 0.5.5+ amulet instillations.
+  fix-gaps      5-stage zero-buy PoE2 attribute & resistance cap+overcap gap solver (never equalizes resists).
+  spirit        PoE2 discrete Spirit knapsack solver (offline --budget packing, --build-summary, or daemon slot).
+
+Endgame Tablets, Regex, Relics & Trade2 (securable):
+  tablet        Map Device Tablet tri-realm planner, Ctrl+C inspector, and <=50-char regex compressor.
+  regex         Tri-realm <=50-rune regex compressor for Waystone rolling and starter vendor checks.
+  relic         Tri-realm securable Trade2 links for Sekhema relics; with --pool, a 2D exact-cover board plan for your own relics.
+  trade         PoE2 Instant Buyout (securable-locked) Trade2 suite: stats, link, shopping-list, appraise, search, price, recommend.
+
+Offline Mechanics Grounding & Encyclopedia:
+  ground        Fast (<15ms, daemon-free) PoE2 mechanics grounding (single or `-q`/`--query` batch), formulas, trap checks, and `--verify` self-check.
+  data          Offline PoE2 encyclopedia (#40 & #20 619 Spectres/Beasts): gem, unique, mod, base, rune, companion, translate, tree, supports.
+  knowledge     Inspect the bundled PoE2 fact knowledge and the locally learned memory (status, audit, show, remember, promote, forget).
+  cookbook      Validate a PoE2 empirical mechanics submission (v2) locally and generate a pre-filled confirmation URL (default site: https://cookbook.moulei.win).
+
+Core, Locale & Agent Setup:
+  help          Show compact 1-screen PoE2 CLI cheat-sheet (--brief) or command help.
+  version       Show CLI version and runtime info.
+  about         Show version, license (GPL-3.0-only), runtime profile, and poe2brain §7(b) attribution.
+  lang          Get or set display language (zh-CN, zh-TW, en).
+  changelog     Show bundled bilingual PoE2 release notes and manage seen watermark.
+  assets        Locate PoE2 SSOT lua/ and data/ assets.
+  setup         Deploy bundled skill/ offline (workspace-only by default; --global/--all for home dirs; --refresh-existing to sync installed copies).
+
+Tip: run 'pob2 help --brief' for a full subcommand cheat-sheet, or 'pob2 help <command>' for details.

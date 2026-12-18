@@ -1,0 +1,16 @@
+{
+  "name": "@pob4agents/sea-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "build": "tsc -b",
+    "test": "node --test dist/test/*.test.js",
+    "e2e": "node dist/src/main.js",
+    "e2e:update": "node dist/src/main.js --update"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}

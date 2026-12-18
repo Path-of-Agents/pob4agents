@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "tree",
+  "query": "",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 1,
+  "items": [
+    {
+      "nodeId": 56910,
+      "name": "Battle-hardened",
+      "entryType": "notable",
+      "ascendancyName": "",
+      "stats": [
+        "Hits against you have 20% reduced Critical Damage Bonus",
+        "20% increased Armour and Evasion Rating",
+        "+5 to Strength and Dexterity"
+      ],
+      "weaponSetEligible": true,
+      "treeVersion": "1_0",
+      "source": "bundled_tree_1_0",
+      "neighbors": [
+        {
+          "nodeId": 14926,
+          "name": "Life Regeneration",
+          "entryType": "passive_node",
+          "weaponSetEligible": true
+        },
+        {
+          "nodeId": 28510,
+          "name": "Attribute",
+          "entryType": "passive_node",
+          "weaponSetEligible": true
+        },
+        {
+          "nodeId": 29328,
+          "name": "Ailment Chance",
+          "entryType": "passive_node",
+          "weaponSetEligible": true
+        },
+        {
+          "nodeId": 34061,
+          "name": "Armour and Evasion",
+          "entryType": "passive_node",
+          "weaponSetEligible": true
+        },
+        {
+          "nodeId": 47150,
+          "name": "Armour and Evasion",
+          "entryType": "passive_node",
+          "weaponSetEligible": true
+        }
+      ]
+    }
+  ]
+}

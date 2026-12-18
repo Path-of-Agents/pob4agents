@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "mode": "prune",
+  "topologySource": "offline_graph_file",
+  "characterLevel": 90,
+  "metric": "CombinedDPS",
+  "candidates": [
+    {
+      "nodeId": 3,
+      "name": "Dead Leaf",
+      "kind": "small",
+      "isAscendancy": false,
+      "removedClusterIds": [
+        3
+      ],
+      "pointsFreed": 1,
+      "metricName": "CombinedDPS",
+      "metricLoss": 0.2,
+      "lossPerPoint": 0.2,
+      "goldRespecCost": 0
+    },
+    {
+      "nodeId": 2,
+      "name": "Path A",
+      "kind": "small",
+      "isAscendancy": false,
+      "removedClusterIds": [
+        2
+      ],
+      "pointsFreed": 1,
+      "metricName": "CombinedDPS",
+      "metricLoss": 2,
+      "lossPerPoint": 2,
+      "goldRespecCost": 0
+    }
+  ]
+}

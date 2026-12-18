@@ -1,0 +1,26 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidSection",
+  "code": "POE2-INVALID-SECTION",
+  "error": "[POE2-INVALID-SECTION] Unknown section(s): nonesuch. Valid sections: patch, activeEnginePatch, query, normalizedQuery, elapsedMs, count, cards, cookbookCount, cookbookEntries, referenceCount, referenceEntries, warnings.",
+  "details": {
+    "invalidSections": [
+      "nonesuch"
+    ],
+    "validSections": [
+      "patch",
+      "activeEnginePatch",
+      "query",
+      "normalizedQuery",
+      "elapsedMs",
+      "count",
+      "cards",
+      "cookbookCount",
+      "cookbookEntries",
+      "referenceCount",
+      "referenceEntries",
+      "warnings"
+    ]
+  }
+}

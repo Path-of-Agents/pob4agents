@@ -1,0 +1,41 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "count": 2,
+  "totalInCatalog": "<COUNT>",
+  "runes": [
+    {
+      "name": "Adept Rune",
+      "zhCn": "行家符文",
+      "zhTw": "嫻熟符文",
+      "kind": "Rune",
+      "reqLevel": 15,
+      "isSocketBound": false,
+      "priceEx": 1.5,
+      "priceSource": "baseline_positive",
+      "slotKeys": [
+        "armour",
+        "caster",
+        "staff",
+        "wand",
+        "weapon"
+      ]
+    },
+    {
+      "name": "Aldur's Legacy",
+      "zhCn": "奥杜尔的遗产",
+      "zhTw": "阿德爾的傳承",
+      "kind": "Rune",
+      "reqLevel": 0,
+      "isSocketBound": false,
+      "priceEx": 1.5,
+      "priceSource": "baseline_positive",
+      "slotKeys": [
+        "armour",
+        "caster",
+        "weapon"
+      ]
+    }
+  ]
+}

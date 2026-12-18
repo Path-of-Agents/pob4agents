@@ -1,0 +1,13 @@
+PoE2 Knowledge (target patch 1.0.0)
+Facts: <COUNT> cards from mechanics_facts.json
+- official: <COUNT>
+- manual: <COUNT>
+- unverified: <COUNT>
+- unknown review age: <COUNT>
+Cookbook: <COUNT> entries from mechanics_cookbook.json.gz (active=<COUNT>, needs_reverify=<COUNT>, stale=<COUNT>, upstream_fixed=<COUNT>, retired=<COUNT>) — browse/submit: https://cookbook.moulei.win
+- evidence tiers: engine_verified=<COUNT>, empirical_verified=<COUNT>, wiki_cross_checked=<COUNT>
+- severities: gate=<COUNT>, advisory=<COUNT>
+Memory: 1 entries at <ROOM>/rt/memory/memory.json
+- verified: 0, unverified: 1
+- stale: 0, expired: 0
+Memory entries are agent notes backed by one engine run, never build facts; `ground` does not read them.

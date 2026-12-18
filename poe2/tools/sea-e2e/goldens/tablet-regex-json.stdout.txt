@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "realm": "intl",
+  "mode": "tablet",
+  "strategy": "breach",
+  "avoid": [],
+  "regex": "\"cti|blo|f wo\"",
+  "charCount": 14,
+  "maxChars": 50,
+  "truncated": false,
+  "coveredTargets": [
+    "monster_effectiveness",
+    "breach_rare_eff",
+    "breach_hiveblood",
+    "breach_wombgifts"
+  ],
+  "omittedTargets": [],
+  "terms": [
+    "cti",
+    "blo",
+    "f wo"
+  ],
+  "numericFilters": {
+    "minQuant": null,
+    "minQuantRegex": null,
+    "minPack": null,
+    "minPackRegex": null
+  }
+}

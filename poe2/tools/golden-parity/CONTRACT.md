@@ -226,7 +226,7 @@ regex waystone (--avoid <b1,b2,...> | --list) [--min-quant N] [--min-pack N] [--
 ## 6. Parity Harness Targets (Phase 2 Python-Free Golden Parity)
 
 - **Golden Oracle Snapshots**: committed deterministic outputs at `tools/golden-parity/fixtures/oracle_snapshots.json` (captured from the retired Phase 1 Python implementation). Re-recording requires explicitly passing `--record-oracle --oracle-dir <absolute path to a runnable oracle>` (or `POB2_EXTERNAL_ORACLE_DIR`), such as the frozen `poe2/deprecated/oracle/`; normal runs require **zero** Python runtime.
-- **TypeScript Candidate**: `apps/cli` (`node apps/cli/dist/src/cli/index.js` or packaged SEA binary)
+- **TypeScript Candidate**: `apps/cli`, run as `node apps/cli/dist/src/cli/index.js`. The packaged SEA binary is not a parity target; `tools/sea-e2e` covers it.
 - **Product version**: `oracle.version` and `oracle.about` compare the product version by shape only (`X.Y.Z` or `X.Y.Z-pre`, on both sides). It changes with every release, so the value recorded in the snapshots is not updated at release time.
 - Verified against `tools/golden-parity/fixtures/oracle_snapshots.json`, `tools/golden-parity/fixtures/tablets/manifest.json`, `tools/data-pipeline/fixtures/trade2_meta/drifted_1_0/`, `tools/golden-parity/fixtures/builds/sample_summary_risky.json`, `tools/golden-parity/fixtures/builds/waystone_bricks.json`, and `tools/golden-parity/fixtures/workloads/chaos_payloads.json`.
 

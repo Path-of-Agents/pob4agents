@@ -30,7 +30,7 @@ The version ground truth, archived in-repo so every mechanics claim can be trace
 | [../ATTRIBUTION.md](../ATTRIBUTION.md) / [../CHANGELOG.md](../CHANGELOG.md) | `GPL-3.0-only` GPLv3 §7(b) attribution notices and release changelog |
 | [../tools/golden-parity/CONTRACT.md](../tools/golden-parity/CONTRACT.md) | The normative CLI and JSON contract: env vars, envelope, error codes, daemon, tablets, regex, `#TG-TS1..6`, and regression contracts `#34-B1..6` |
 | [../tools/golden-parity/WORKLOAD_SPEC.md](../tools/golden-parity/WORKLOAD_SPEC.md) | The S1..S4 workloads the parity suite runs |
-| [../tools/arch-lint/README.md](../tools/arch-lint/README.md), [../tools/data-pipeline/README.md](../tools/data-pipeline/README.md), [../tools/golden-parity/README.md](../tools/golden-parity/README.md) | The three workspace tools |
+| [../tools/arch-lint/README.md](../tools/arch-lint/README.md), [../tools/data-pipeline/README.md](../tools/data-pipeline/README.md), [../tools/golden-parity/README.md](../tools/golden-parity/README.md) | The workspace tools that have a README (`tools/sea-e2e` is described in [architecture.md](architecture.md)) |
 | [../skill/SKILL.md](../skill/SKILL.md) | PoE2 agent skill (bundled in SEA and deployed by `pob2 setup`), with topic references in [../skill/references/](../skill/references/) |
 | [../../CONTRIBUTING.md](../../CONTRIBUTING.md) | Where a new contributor starts |
 | [../../SECURITY.md](../../SECURITY.md) | How to report a vulnerability |

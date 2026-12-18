@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "OfflineBlocked",
+  "code": "POE2-OFFLINE-BLOCKED",
+  "error": "Network request blocked because POB2_OFFLINE is enabled: https://pobb.in/pob/sea-e2e-synthetic"
+}

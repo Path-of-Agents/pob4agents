@@ -1,0 +1,2 @@
+[POE2-INVALID-ARGS] Unknown command or option: nonesuch
+Hint: Run 'pob2 --help' to inspect available commands.

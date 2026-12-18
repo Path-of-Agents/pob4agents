@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidArgs",
+  "code": "POE2-INVALID-ARGS",
+  "error": "Input file cannot be read (EISDIR): <ROOM>/cwd"
+}

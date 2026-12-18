@@ -1,0 +1,10 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "AssetMissing",
+  "code": "POE2-KNOWLEDGE-MISSING",
+  "error": "No memory entry 'm-2026-01-01-deadbeef' to forget.",
+  "details": {
+    "id": "m-2026-01-01-deadbeef"
+  }
+}

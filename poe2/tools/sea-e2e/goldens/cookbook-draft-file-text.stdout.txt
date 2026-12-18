@@ -1,0 +1,18 @@
+PoE2 Cookbook v2 Draft Validated (ready for human confirmation)
+  Entity:    冰川弩箭 / Glacial Bolt (skill / active_skill)
+  Patch:     1.0.0 | Severity: gate
+  Condition: sea-e2e synthetic: only when a minion shatters the crystal within 500ms
+  Triggers:  {"skills":["Glacial Bolt"]}
+  PoB2:      sea-e2e synthetic: PoB2 keeps the single crystal model.
+  Actual:    sea-e2e synthetic: in game the scaling differs for several crystals.
+  Summary:   合成测试条目，仅用于黑盒回归。
+  Evidence:  ingame_test
+  Gate Q:    这是黑盒回归用的合成问题吗？
+
+Overlap Warnings (verify this reports a new-patch change/fix):
+  - glacial-bolt-crystal-overlap-500ms (verified 1.0.0): 与已有条目 'glacial-bolt-crystal-overlap-500ms'（冰川弩箭：单冰晶面板基线与 500ms 非自身击碎 -80% 惩罚，验证版本 1.0.0）实体及触发器高度重叠，请确认是否属于新版本机制变更或修复而非重复投稿。
+
+Prefill Confirmation URL (1098/6144 chars):
+https://cookbook.moulei.win/submit?prefill=eyJjYXRlZ29yeSI6InNraWxsIiwiZW50aXR5X2tpbmQiOiJhY3RpdmVfc2tpbGwiLCJlbnRpdHlfbmFtZV9lbiI6IkdsYWNpYWwgQm9sdCIsImVudGl0eV9uYW1lX3poIjoi5Yaw5bed5byp566tIiwidHJpZ2dlcnMiOnsic2tpbGxzIjpbIkdsYWNpYWwgQm9sdCJdfSwidHJpZ2dlcl9jb25kaXRpb24iOiJzZWEtZTJlIHN5bnRoZXRpYzogb25seSB3aGVuIGEgbWluaW9uIHNoYXR0ZXJzIHRoZSBjcnlzdGFsIHdpdGhpbiA1MDBtcyIsImdhbWVfcGF0Y2giOiIxLjAuMCIsInNldmVyaXR5IjoiZ2F0ZSIsImdhdGVfcXVlc3Rpb25femgiOiLov5nmmK_pu5Hnm5Llm57lvZLnlKjnmoTlkIjmiJDpl67popjlkJfvvJ8iLCJwb2JfYmVoYXZpb3IiOiJzZWEtZTJlIHN5bnRoZXRpYzogUG9CMiBrZWVwcyB0aGUgc2luZ2xlIGNyeXN0YWwgbW9kZWwuIiwiYWN0dWFsX2JlaGF2aW9yIjoic2VhLWUyZSBzeW50aGV0aWM6IGluIGdhbWUgdGhlIHNjYWxpbmcgZGlmZmVycyBmb3Igc2V2ZXJhbCBjcnlzdGFscy4iLCJzdW1tYXJ5X3poIjoi5ZCI5oiQ5rWL6K-V5p2h55uu77yM5LuF55So5LqO6buR55uS5Zue5b2S44CCIiwic3VtbWFyeV9lbiI6IlN5bnRoZXRpYyBzZWEtZTJlIGVudHJ5LCB1c2VkIG9ubHkgYnkgdGhlIGJsYWNrLWJveCBzdWl0ZS4iLCJldmlkZW5jZV90eXBlIjoiaW5nYW1lX3Rlc3QiLCJyZXByb19zdGVwcyI6IjEuIFJlY29yZCAzMCBoaXRzIHdpdGggc2VsZiBkZXRvbmF0aW9uLlxuMi4gQ29tcGFyZSB3aXRoIDMwIG1pbmlvbiBzaGF0dGVycy4iLCJzdWJtaXR0ZWRfdmlhIjoiY2xpX3ByZWZpbGwiLCJjb250cmlidXRvciI6InNlYV9lMmUifQ
+
+Open the link in a browser, verify all read-only fields, and click '确认提交' (Confirm & Submit).

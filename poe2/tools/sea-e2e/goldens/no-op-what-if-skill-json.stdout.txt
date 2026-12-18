@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "NoOp",
+  "code": "POE2-NO-OP",
+  "error": "what-if skill requires at least one skill edit (--main-socket-group, --main-active-skill, --gem-level, --gem-quality, --gem-enabled, --set1, --set2, or --set3) (POE2-NO-OP)."
+}

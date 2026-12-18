@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "NoOp",
+  "code": "POE2-NO-OP",
+  "error": "what-if tree requires at least one of --tree-node, --alloc-mode, or --attribute-node (POE2-NO-OP)."
+}

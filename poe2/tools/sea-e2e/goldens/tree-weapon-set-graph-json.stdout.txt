@@ -1,0 +1,66 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "weaponSetCount": 2,
+  "maxWeaponSetPoints": 24,
+  "sharedNodeIds": [
+    1,
+    2,
+    3
+  ],
+  "ws1NodeIds": [
+    4
+  ],
+  "ws2NodeIds": [],
+  "allocModes": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 1
+  },
+  "ws1PointsUsed": 1,
+  "ws2PointsUsed": 0,
+  "ws1TotalGain": 8.5,
+  "ws2TotalGain": 0,
+  "ws1Connected": true,
+  "ws2Connected": true,
+  "weaponSets": [
+    {
+      "set": 1,
+      "used": 1,
+      "max": 24,
+      "totalGain": 8.5,
+      "connected": true,
+      "nodeIds": [
+        4
+      ]
+    },
+    {
+      "set": 2,
+      "used": 0,
+      "max": 24,
+      "totalGain": 0,
+      "connected": true,
+      "nodeIds": []
+    }
+  ],
+  "assignments": [
+    {
+      "nodeId": 4,
+      "name": "Big Notable",
+      "weaponSet": 1,
+      "pointsCost": 1,
+      "pathNodeIds": [
+        4
+      ],
+      "metricGain": 8.5,
+      "metricName": "CombinedDPS"
+    }
+  ],
+  "respecGoldCost": 0,
+  "rejectedNodeIds": [],
+  "warnings": [],
+  "mode": "weapon-set",
+  "metric": "CombinedDPS",
+  "topologySource": "offline_graph_file"
+}

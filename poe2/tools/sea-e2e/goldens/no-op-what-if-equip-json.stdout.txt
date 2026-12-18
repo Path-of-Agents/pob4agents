@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "NoOp",
+  "code": "POE2-NO-OP",
+  "error": "what-if equip requires at least one mutation (--slot with --item-text/--item-file/--clipboard, --unequip, --weapon-swap, or --mod-edit)."
+}

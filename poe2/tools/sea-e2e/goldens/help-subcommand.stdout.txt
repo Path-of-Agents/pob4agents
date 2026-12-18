@@ -1,0 +1,4 @@
+pob2 craft plan — Solve optimal Bellman MDP crafting route with P50/P80/P95 replay & Buy-vs-Craft.
+
+Usage:
+  pob2 craft plan --base <Base> [--ilvl 82] --want <mod>... [--base-cost 2] [--buy-price <P>] [--compare-market]

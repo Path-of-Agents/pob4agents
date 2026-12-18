@@ -1,0 +1,25 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "InvalidField",
+  "code": "POE2-INVALID-FIELD",
+  "error": "[POE2-INVALID-FIELD] Unknown field 'nonesuch' (segment 'nonesuch' not found). Valid keys: activeEnginePatch, cards, cookbookCount, cookbookEntries, count, elapsedMs, normalizedQuery, patch, query, referenceCount, referenceEntries, warnings.",
+  "details": {
+    "field": "nonesuch",
+    "segment": "nonesuch",
+    "validKeys": [
+      "activeEnginePatch",
+      "cards",
+      "cookbookCount",
+      "cookbookEntries",
+      "count",
+      "elapsedMs",
+      "normalizedQuery",
+      "patch",
+      "query",
+      "referenceCount",
+      "referenceEntries",
+      "warnings"
+    ]
+  }
+}

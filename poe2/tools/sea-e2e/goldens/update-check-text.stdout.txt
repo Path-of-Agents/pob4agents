@@ -1,0 +1,2 @@
+PoB2 update: state=bootstrap_missing | local=none remote=unknown | engineDir=<ROOM>/rt/engine
+Hint: No runnable PoB2 slim engine found (offline mode enabled and no valid PoB2 engine found). Run `pob2 bootstrap` (add `--source gitcode` or set POB2_SOURCE=gitcode in China/domestic networks; also supports POB2_PROXY, POB2_GITHUB_MIRROR, --from-dir, or POB2_ENGINE_DIR).

@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "gem",
+  "query": "Brutus' Brain",
+  "realm": "intl",
+  "warnings": [
+    "Filtered 1 [1.0已移除/不可获取] gem(s) (pass --include-unobtainable to include removed/legacy entries)."
+  ],
+  "missingTranslations": [],
+  "count": 0,
+  "items": [],
+  "filteredUnobtainableCount": 1,
+  "filteredUnobtainable": [
+    {
+      "name": "Brutus' Brain",
+      "zhCn": "布鲁特斯之脑",
+      "zhTw": "布魯特斯的腦",
+      "label": "[1.0已移除/不可获取]",
+      "reasons": [
+        "patch_1_0_removed"
+      ],
+      "note": "PoE2 1.0 Patch Notes: Can no longer be obtained."
+    }
+  ]
+}

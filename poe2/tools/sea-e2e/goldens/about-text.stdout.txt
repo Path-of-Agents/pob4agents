@@ -1,0 +1,5 @@
+pob4agents2 (pob2) v<VERSION> — Path of Exile 2 [poe2]
+License: GPL-3.0-only
+Runtime: <ROOM>/rt (lang=zh-CN, source=default, header=X-PoB2-Token)
+Attribution: Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)
+Upstream & references: PathOfBuilding-PoE2 (MIT), ackness/pobr (MIT), PobTools-zh, pob4agents contributors

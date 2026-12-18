@@ -1,0 +1,2 @@
+[POE2-CLI-MIGRATION] Removed top-level command 'pob2 uniques'. Use 'pob2 item db --slot <Slot>' instead.
+Hint: Use 'pob2 item db --slot <Slot>' instead of removed 'pob2 uniques'.

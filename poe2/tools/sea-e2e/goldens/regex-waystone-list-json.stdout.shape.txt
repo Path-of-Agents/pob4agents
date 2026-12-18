@@ -1,0 +1,15 @@
+bricks: array
+bricks[]: object
+bricks[].aliases: array
+bricks[].aliases[]: string
+bricks[].cn: string
+bricks[].intl: string
+bricks[].key: string
+bricks[].statId: string
+bricks[].text: string
+bricks[].tw: string
+count: number
+game: string
+ok: boolean
+realm: string
+version: string

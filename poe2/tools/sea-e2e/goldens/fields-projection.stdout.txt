@@ -1,0 +1,1 @@
+{"ok":true,"game":"poe2","query":"Spirit","count":5}

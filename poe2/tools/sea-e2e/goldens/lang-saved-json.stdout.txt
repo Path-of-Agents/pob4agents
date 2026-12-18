@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "lang": "en",
+  "source": "config",
+  "supported": [
+    "zh-CN",
+    "zh-TW",
+    "en"
+  ]
+}

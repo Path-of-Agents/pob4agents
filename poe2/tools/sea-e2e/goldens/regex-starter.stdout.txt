@@ -1,0 +1,3 @@
+### PoE2 Starter Vendor Regex (realm=intl)
+- Regex (21/50 chars): `"mov|m li|resist|s-s"`
+- Covered (4): movement_speed, max_life, elemental_res, sockets

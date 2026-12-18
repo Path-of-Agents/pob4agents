@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "kind": "gem",
+  "query": "Brutus' Brain",
+  "realm": "intl",
+  "warnings": [],
+  "missingTranslations": [],
+  "count": 1,
+  "items": [
+    {
+      "name": "Brutus' Brain",
+      "isSupport": true,
+      "gemId": "Metadata/Items/Gems/SupportGemBrutusBrain",
+      "skillId": "SupportBrutusBrainPlayer",
+      "variantId": "BrutusBrainSupport",
+      "isItemGranted": false,
+      "zhCn": "布鲁特斯之脑",
+      "zhTw": "布魯特斯的腦",
+      "obtainable": false,
+      "obtainabilityLabel": "[1.0已移除/不可获取]",
+      "unobtainableReasons": [
+        "patch_1_0_removed"
+      ],
+      "unobtainableNote": "PoE2 1.0 Patch Notes: Can no longer be obtained."
+    }
+  ]
+}

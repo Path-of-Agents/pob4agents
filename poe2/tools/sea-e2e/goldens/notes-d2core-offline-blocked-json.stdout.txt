@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "OfflineBlocked",
+  "code": "POE2-OFFLINE-BLOCKED",
+  "error": "Network request blocked because POB2_OFFLINE is enabled: https://tcb-api.tencentcloudapi.com/web?env=diablocore-4gkv4qjs9c6a0b40"
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "short": "Greed",
+  "legacyName": "Distilled Greed",
+  "liveName": "Diluted Liquid Greed",
+  "tierLevel": 1,
+  "zhCn": "稀释的液化贪婪",
+  "zhTw": "稀釋的液態貪婪",
+  "radiusJewel": false
+}

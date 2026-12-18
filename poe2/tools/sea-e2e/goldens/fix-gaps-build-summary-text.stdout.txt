@@ -1,0 +1,5 @@
+### PoE2 5-Stage Fix-Gaps | Policy=`cap_plus_overcap_buffer_no_equalization` | HardFloorsMet=false
+- Cost: 0 Gold + 0.00 Ex | OvercapTarget=+20% | ChaosTarget=0%
+- After Res: Fire 61/75, Cold 87/75, Lightning 78/75, Chaos -18
+- After Attrs: Str 100/0, Dex 100/0, Int 100/0
+- Stage 5 Fallback Needed: true (Hard deficits remain after Stages 1-4; replace lowest-utility Rare slot 'Ring 2' with cap + overcap targets (policy=cap_plus_overcap_buffer_no_equalization).)

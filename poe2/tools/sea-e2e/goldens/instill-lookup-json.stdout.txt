@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "count": 2,
+  "instills": [
+    {
+      "nodeId": 16330,
+      "name": "A Thirst for More",
+      "zhCn": "贪得无厌",
+      "orderedRecipe": [
+        "Despair",
+        "Greed",
+        "Paranoia"
+      ],
+      "totalCostEx": 37.5,
+      "priceSources": [
+        "baseline_positive"
+      ],
+      "stats": [
+        "Recover 3% of maximum Life on Kill if you have used a Life Flask in the past 8 seconds"
+      ]
+    },
+    {
+      "nodeId": 4295,
+      "name": "Adverse Growth",
+      "zhCn": "逆向增生",
+      "orderedRecipe": [
+        "Ire",
+        "Paranoia",
+        "Disgust"
+      ],
+      "totalCostEx": 20.5,
+      "priceSources": [
+        "baseline_positive"
+      ],
+      "stats": [
+        "20% reduced Life Regeneration rate",
+        "20% of Damage taken Recouped as Mana"
+      ]
+    }
+  ],
+  "warnings": []
+}

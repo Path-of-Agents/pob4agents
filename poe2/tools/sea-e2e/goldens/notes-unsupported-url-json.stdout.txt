@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "ImportError",
+  "code": "POE2-IMPORT-ERROR",
+  "error": "d2core URL 'https://www.d2core.com/poe2/guide/1' cannot be imported (expected a d2core.com PoE2 planner URL ('https://www.d2core.com/poe2/planner?bd=<id>')).",
+  "hint": "Provide a valid PoE2 planner URL such as 'https://www.d2core.com/poe2/planner?bd=<id>'.",
+  "details": {
+    "reason": "d2core_unsupported_url",
+    "url": "https://www.d2core.com/poe2/guide/1"
+  }
+}

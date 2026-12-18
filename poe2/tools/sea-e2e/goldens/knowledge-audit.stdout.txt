@@ -1,0 +1,3 @@
+Knowledge audit: clean
+Cookbook: <COUNT> total (<COUNT> active, <COUNT> stale, <COUNT> needs_reverify, <COUNT> upstream_fixed, <COUNT> retired; empirical_verified=<COUNT>)
+Strict mode: off or clean.

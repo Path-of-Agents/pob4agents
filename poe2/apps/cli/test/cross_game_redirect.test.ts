@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { POE1_INSTALL_URL, poe1Redirect, xmlToShareCode } from "@pob4agents/core";
+import { AppError, POE1_INSTALL_URL, poe1Redirect, xmlToShareCode } from "@pob4agents/core";
 import { createNetHttpClient, resolvePoe2BuildSource } from "@pob4agents/importers";
 import { emitCliError, parseGlobalArgs } from "@pob4agents/pob2-cli";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
@@ -139,6 +139,36 @@ describe("PoE1 input refusals", () => {
     const profileEnv = CliErrorEnvelopeSchema.parse(JSON.parse(profileCli.stdout));
     assert.equal(profileEnv.code, "POE2-IMPORT-ERROR");
     assert.equal(profileEnv.details?.reason, "solvedexile_profile_page_unsupported");
+  });
+
+  // Many refusals open their message with their own code, and the text form used to add it again.
+  it("prints the error code once in text mode", () => {
+    const textOf = (err: AppError): string => {
+      let out = "";
+      emitCliError(err, {
+        flags: parseGlobalArgs([]).flags,
+        io: {
+          stdout: () => {},
+          stderr: (s) => {
+            out += s;
+          },
+        },
+      });
+      return out;
+    };
+    assert.equal(
+      textOf(new AppError("POE2-UNKNOWN-BASE", "UnknownBase", "[POE2-UNKNOWN-BASE] No such base.")),
+      "[POE2-UNKNOWN-BASE] No such base.\n",
+    );
+    assert.equal(
+      textOf(new AppError("POE2-INVALID-ARGS", "InvalidArgs", "Missing value for '--slot'.")),
+      "[POE2-INVALID-ARGS] Missing value for '--slot'.\n",
+    );
+    // Only the message's own code is recognised: another bracketed tag still gets the prefix.
+    assert.equal(
+      textOf(new AppError("POE2-INVALID-ARGS", "InvalidArgs", "[Weapon 1] is not a slot.")),
+      "[POE2-INVALID-ARGS] [Weapon 1] is not a slot.\n",
+    );
   });
 
   it("never tells the agent to run a pob command or set a POB_ variable", () => {

@@ -1,0 +1,4 @@
+## PoB2 Daemon Status (stopped, pid=none)
+- State file: <ROOM>/rt/daemon_poe2.json
+- Engine dir: <ROOM>/rt/engine
+- Win Lua Host: <WIN32>

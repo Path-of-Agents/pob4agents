@@ -1,0 +1,11 @@
+{
+  "ok": false,
+  "game": "poe2",
+  "errorKind": "AssetMissing",
+  "code": "POE2-KNOWLEDGE-MISSING",
+  "error": "No knowledge entry matches 'nonesuch'.",
+  "hint": "Run 'pob2 knowledge status' for coverage, or 'pob2 ground <query>' for fact search.",
+  "details": {
+    "topic": "nonesuch"
+  }
+}

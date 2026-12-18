@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "name": "Iron Rune",
+  "zhCn": "钢铁符文",
+  "zhTw": "鍛鐵符文",
+  "kind": "Rune",
+  "reqLevel": 15,
+  "isSocketBound": false,
+  "priceEx": 1.5,
+  "priceSource": "baseline_positive",
+  "slots": {
+    "armour": {
+      "slotKey": "armour",
+      "kind": "Rune",
+      "reqLevel": 15,
+      "isSocketBound": false,
+      "stats": [
+        "16% increased Armour, Evasion and Energy Shield"
+      ],
+      "bonded": [
+        "+20 to maximum Life",
+        "+20 to maximum Mana"
+      ]
+    },
+    "staff": {
+      "slotKey": "staff",
+      "kind": "Rune",
+      "reqLevel": 15,
+      "isSocketBound": false,
+      "stats": [
+        "40% increased Spell Damage"
+      ],
+      "bonded": [
+        "15% increased Immobilisation Buildup"
+      ]
+    },
+    "wand": {
+      "slotKey": "wand",
+      "kind": "Rune",
+      "reqLevel": 15,
+      "isSocketBound": false,
+      "stats": [
+        "40% increased Spell Damage"
+      ],
+      "bonded": [
+        "15% increased Immobilisation Buildup"
+      ]
+    },
+    "weapon": {
+      "slotKey": "weapon",
+      "kind": "Rune",
+      "reqLevel": 15,
+      "isSocketBound": false,
+      "stats": [
+        "16% increased Physical Damage"
+      ],
+      "bonded": [
+        "20% increased effect of Fully Broken Armour"
+      ]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+### PoE2 1.0.0 Item Inspection — Blight Crown (Kamasan Tiara, `Helmets_int`, ilvl 82)
+- Rarity: RARE | Open slots: 2P / 1S | Legal(0.5.5+): true
+- Crafted: 0/1 | Desecrated: 0/1 | Fractured-Crafted lock: false
+- Prefixes:
+  - [T5 normal] +82 to maximum Life
+- Suffixes:
+  - [T2 normal] +38% to Fire Resistance
+  - [T3 normal] +34% to Cold Resistance
+
+### PoE2 Next-Step Craft Evaluation [PoE2 1.0.0] — Kamasan Tiara (`Helmets_int`, ilvl 82)
+- Targets: +(150-174) to maximum Life (<=T1)
+- Recommendation: `stop_loss_restart` | Confidence: `verified_community`
+- Expected cost: **32.2 Ex** (~0.07 Div) | P50=21.6 / P80=52.5 / P95=95.7 Ex | Restart=100.0% (MDP 62 states / 5 iters)
+  1. [RARE (1P/2S)] Restart (Fresh Base) (2.00 Ex, 0.00%) — 推进稀有度/槽位检查点
+  2. [NORMAL (0P/0S)] Greater Orb of Transmutation (0.30 Ex, 3.08%) — +(150-174) to maximum Life (<=T1)

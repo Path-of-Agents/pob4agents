@@ -1,0 +1,1 @@
+lang=en (source=config, path=<ROOM>/rt/config.json)

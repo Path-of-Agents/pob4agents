@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "realm": "intl",
+  "mode": "waystone",
+  "strategy": null,
+  "avoid": [
+    "burning_ground"
+  ],
+  "regex": "\"!gn\"",
+  "charCount": 5,
+  "maxChars": 50,
+  "truncated": false,
+  "coveredTargets": [
+    "burning_ground"
+  ],
+  "omittedTargets": [],
+  "terms": [
+    "gn"
+  ],
+  "numericFilters": {
+    "minQuant": null,
+    "minPack": null
+  }
+}

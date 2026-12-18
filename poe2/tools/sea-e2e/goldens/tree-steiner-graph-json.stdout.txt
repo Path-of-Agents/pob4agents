@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "targetNodeIds": [
+    4
+  ],
+  "connectedTargets": [
+    4
+  ],
+  "unreachableTargets": [],
+  "addedNodeIds": [
+    4
+  ],
+  "totalPoints": 1,
+  "algorithm": "exact_dreyfus_wagner",
+  "mode": "steiner",
+  "topologySource": "offline_graph_file"
+}

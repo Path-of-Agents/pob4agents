@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "activeEnginePatch": null,
+  "query": "nonesuchtopicxyz",
+  "normalizedQuery": "nonesuchtopicxyz",
+  "elapsedMs": "<ELAPSED_MS>",
+  "count": 0,
+  "cards": [],
+  "cookbookCount": 0,
+  "cookbookEntries": [],
+  "referenceCount": 0,
+  "referenceEntries": [],
+  "warnings": []
+}
