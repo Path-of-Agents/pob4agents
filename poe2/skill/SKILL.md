@@ -21,8 +21,8 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 3. **CoW `restoreFallback`**：`what-if` 默认 `applied=false`；非空 `restoreFallback` 原样转述。
 4. **错误码**：JSON 含 `ok`/`game:"poe2"`；`rc=1` 如 `POE2-UNKNOWN-BASE`/`POE2-CROSS-GAME-BLOCK`/`POE2-NO-OP`；`rc=5` 引擎错（`status`/`stop`/`bootstrap`）。
 5. **红字闸门**：`redTextGate.required=true` 先停问，禁跑 `tree plan|prune`/`instill rank`/`rune rank`/`skills supports`/`diagnose --node-power`/`fix-gaps`/换装/市集，禁自填 `--red-text-ack`/`--custom-mods`。
-6. **天赋铁律**：改天赋先跑 `tree plan`；先剪空槽/废枝，`>5` 点裸路拿珠宝槽须胜邻近轮盘，`>=10` 点远端只涂油/跳点。
-7. **Cookbook 投稿触发**：玩家分享游戏内实测确认的 PoB2 算错/未模拟机制（或 `ground` 0 命中且玩家给出实测依据）时，主动询问是否生成 Cookbook 预填投稿链接；确认后再按需读 `references/knowledge-and-verify.md` §5 并跑 `pob2 cookbook draft`。
+6. **天赋铁律**：改天赋先跑 `tree plan`；多武器套规划/校验用无 Daemon `tree route [--validate|--apply]` 和 `data tree --id`，禁手写 XML；`>5` 点裸路拿槽须胜轮盘，`>=10` 点远端只涂油/跳点。
+7. **Cookbook 投稿触发**：玩家确认 PoB2 算错/未模拟机制时先问是否生成预填投稿链，确认后读 `references/knowledge-and-verify.md` §5 跑 `cookbook draft`。
 
 ## 2. PoE2 `1.0` 铁律（PoB2 `v0.26.0` `TreeData/1_0`）
 - **真源**：数据出 `pob2`；未读 `item inspect`/`ground` 原文的暗金/基底（`Mageblood`/`Runeforged`）只列名，禁按 PoE1 脑补。
@@ -37,9 +37,9 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 pob2 load <src> [--target main|ref] | pob2 import <src> [--load] # --clipboard/@file/-/URL/d2core/WeGame
 pob2 notes [<d2core_url>] [--var N] [--no-comments] [--section S] # 暗黑核攻略+评论
 pob2 diagnose [--all-red] [--node-power] [--fields F] | pob2 summary | pob2 audit
-pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>"|-q "<k1>" -q "<k2>" | pob2 data supports "<技>"|--by "<辅>"
+pob2 compare [REF] | pob2 diff <src> | pob2 ground "<kw>"|-q "<k1>" -q "<k2>" | pob2 data <supports|tree --id <ids>>
 pob2 <items|skills [supports]|tree|config|notes|export> [--slot S] [--xml] [--share poe2db] [--drop-weapon-set 1|2|3]
-pob2 tree <plan|prune|rank-wheels|steiner|weapon-set [clear N --apply]|jewel-radar> [--metric CombinedDPS|TotalEHP|balanced]
+pob2 tree <plan|prune|rank-wheels|steiner|route|weapon-set [clear N --apply]|jewel-radar> [--metric CombinedDPS|TotalEHP|balanced]
 pob2 what-if <equip|tree|skill|config|apply> ... [--apply] # CoW回滚; undo/redo
 pob2 verify <item|tree|gem|config> --expect up|down|flat | pob2 ablate | pob2 knowledge <status|audit|show|remember|promote|forget>
 pob2 cookbook draft (--json @file|- | --category ...) # 机制投稿预填(先确认)

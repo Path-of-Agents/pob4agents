@@ -264,6 +264,13 @@ export {
 export { topologyToTreeGraph } from "./jewel/solver_graph.js";
 export { rankBuildSupports } from "./supports/rank_supports.js";
 export type { RankSupportsMetric } from "./supports/rank_supports_types.js";
+export {
+  loadOfflineRoutingTree,
+  type OfflineRoutingTree,
+  type ResolveClassAndCapInput,
+  type ResolvedClassAndCap,
+  resolveOfflineClassAndCap,
+} from "./tree/offline_graph.js";
 export { buildTreePlan, rankTreeWheelsLive } from "./tree/plan.js";
 export {
   detectSocketOccupancyFromItems,
@@ -271,6 +278,12 @@ export {
   normalizeTreeOptimizeMetric,
   resolveNodePowerStatsForMetric,
 } from "./tree/plan_helpers.js";
+export {
+  type ApplyTreeSpecsXmlOptions,
+  type ApplyTreeSpecsXmlResult,
+  applyTreeSpecsToBuildXml,
+  renderSpecXmlSnippet,
+} from "./xml_tree_spec.js";
 export {
   buildPoe2DbWeaponSet3Warning,
   inspectBuildXmlWeaponSets,

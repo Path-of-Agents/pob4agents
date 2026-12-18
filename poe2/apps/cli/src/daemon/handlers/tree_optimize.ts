@@ -276,6 +276,8 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const forbidNodeIds = readNumList(ctx.params, "forbidNodeIds");
+    const weaponSetEligibleOnly = ctx.params.weaponSetEligibleOnly === true;
     const independentRootIds = await discoverIndependentJumpRoots(
       ctx.worker,
       ctx.topology,
@@ -288,6 +290,10 @@ async function dispatchSecondaryTreeOptimizeMode(ctx: {
       targetNodeIds,
       independentRootIds,
       ctx.unlockContext,
+      {
+        ...(forbidNodeIds.length > 0 ? { forbidNodeIds: new Set<number>(forbidNodeIds) } : {}),
+        ...(weaponSetEligibleOnly ? { weaponSetEligibleOnly: true } : {}),
+      },
     );
     return {
       ...steiner,

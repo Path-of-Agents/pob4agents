@@ -104,8 +104,17 @@ export function formatLoadMarkdown(
     res.disconnectedNodesDropped > 0 &&
     !lines.some((ln) => ln.includes("[tree-disconnected]"))
   ) {
+    const rawDropped = Array.isArray(res.droppedNodeIds)
+      ? res.droppedNodeIds.filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+      : [];
+    const shown = rawDropped.slice(0, 20).map((n) => Math.trunc(n));
+    const more = res.disconnectedNodesDropped - shown.length;
+    const idTail =
+      shown.length > 0
+        ? ` (dropped: [${shown.join(", ")}${more > 0 ? `, +${more} more` : ""}])`
+        : "";
     lines.push(
-      `- [tree-disconnected] ${res.disconnectedNodesDropped} passive node(s) dropped on load.`,
+      `- [tree-disconnected] ${res.disconnectedNodesDropped} passive node(s) dropped on load${idTail}.`,
     );
   }
   const notes = isRecord(res.notes) ? res.notes : {};

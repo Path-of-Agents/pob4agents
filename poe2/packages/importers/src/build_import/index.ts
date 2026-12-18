@@ -26,9 +26,12 @@ export {
 } from "./fixups/res_override.js";
 export {
   analyzeBuildXmlPostLoadWarnings,
+  buildTreeDisconnectedWsContext,
   extractEquippedItemsFromXml,
+  formatTreeDisconnectedWarning,
   parseBuildMetaFromXml,
   scanNonShamanBondedInXml,
+  type TreeDisconnectedWarningContext,
 } from "./fixups/scan.js";
 export { importLocalPob2Build, scanLocalPob2Builds } from "./local_builds.js";
 export { type ResolvedBuildSource, resolvePoe2BuildSource } from "./resolver.js";

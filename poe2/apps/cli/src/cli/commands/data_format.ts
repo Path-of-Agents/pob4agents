@@ -71,7 +71,15 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
   const unlockTag = formatUnlockConstraintTag(item.unlockConstraint);
 
   let kindTag = "";
-  if (entryType === "keystone") {
+  if (entryType === "class_start") {
+    kindTag = " [Class Start]";
+  } else if (entryType === "ascendancy_start") {
+    kindTag = ` [Ascendancy Start${ascName ? `: ${ascName}` : ""}]`;
+  } else if (entryType === "jewel_socket") {
+    kindTag = " [Jewel Socket]";
+  } else if (entryType === "mastery") {
+    kindTag = " [Mastery]";
+  } else if (entryType === "keystone") {
     kindTag = ` [Keystone${unlockTag}]`;
   } else if (entryType === "ascendancy_notable") {
     kindTag = ` [Ascendancy${ascName ? `: ${ascName}` : ""}]`;
@@ -85,9 +93,31 @@ function formatTreeDataItemLines(item: Readonly<Record<string, unknown>>): strin
     kindTag = ` [${unlockTag.slice(3)}]`;
   }
 
-  const lines = [`- **${name}**${idTag}${zhPart}${kindTag}`];
+  const wsTag =
+    typeof item.weaponSetEligible === "boolean"
+      ? item.weaponSetEligible
+        ? " [WS: eligible]"
+        : ` [WS: blocked${readStringOr(item, "weaponSetIneligibleReason") ? `:${readStringOr(item, "weaponSetIneligibleReason")}` : ""}]`
+      : "";
+
+  const lines = [`- **${name}**${idTag}${zhPart}${kindTag}${wsTag}`];
   for (const st of readStrArray(item, "stats").slice(0, 8)) {
     lines.push(`  - ${st}`);
+  }
+  if (Array.isArray(item.neighbors)) {
+    const nbParts: string[] = [];
+    for (const rawNb of item.neighbors) {
+      if (!isRecord(rawNb)) continue;
+      const nbId = readOptionalNumber(rawNb, "nodeId");
+      if (nbId === undefined) continue;
+      const nbName = readStringOr(rawNb, "name") || `#${Math.trunc(nbId)}`;
+      const nbZh = readStringOr(rawNb, "zhCn");
+      const nbLabel = nbZh && nbZh !== nbName ? `${nbName}/${nbZh}` : nbName;
+      nbParts.push(`#${Math.trunc(nbId)} ${nbLabel}`);
+    }
+    if (nbParts.length > 0) {
+      lines.push(`  - Neighbors (${nbParts.length}): ${nbParts.join(", ")}`);
+    }
   }
   return lines;
 }

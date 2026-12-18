@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {
+  collectLockedNodeIds,
+  evaluateWeaponSetEligibility,
+  type NodeUnlockContext,
+  normalizeAscendancyIdentity,
+} from "@pob4agents/core";
+import type {
+  TreeRouteConflictEntry,
+  TreeRouteIneligibleEntry,
+  TreeRouteOverCapEntry,
+  TreeRouteValidationResult,
+} from "@pob4agents/schema";
+import type { TreeGraph, TreeNode, TreeRouteValidateInput } from "./types.js";
+
+export type WsNum = 1 | 2 | 3;
+
+export function sortedUniquePositiveInts(ids: Iterable<number>): number[] {
+  const set = new Set<number>();
+  for (const id of ids) {
+    if (Number.isInteger(id) && id > 0) {
+      set.add(id);
+    }
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+export function isNodeAnointOnly(nd: TreeNode): boolean {
+  return (
+    nd.isBlighted === true ||
+    (nd.neighbors.length === 0 && !nd.isClassStart && !nd.isAscendancyStart && !nd.isAscendancy)
+  );
+}
+
+export function normalizeAscKey(raw: string | undefined): string {
+  const norm = normalizeAscendancyIdentity(raw);
+  return norm === "abyssal lich" ? "lich" : norm;
+}
+
+export function resolveAscendancyKeyForNode(nd: TreeNode): string {
+  if (!nd.isAscendancy) {
+    return "";
+  }
+  return normalizeAscKey(nd.ascendancyName);
+}
+
+function findAscendancyStartIds(graph: TreeGraph, ascKey: string): number[] {
+  if (ascKey.length === 0) {
+    return [];
+  }
+  const out: number[] = [];
+  for (const id of graph.ascendancyStartIds) {
+    const nd = graph.nodes.get(id);
+    if (nd !== undefined && resolveAscendancyKeyForNode(nd) === ascKey) {
+      out.push(id);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+function bfsWithinSet(
+  graph: TreeGraph,
+  seeds: ReadonlySet<number>,
+  allowed: ReadonlySet<number>,
+  predicate: (nd: TreeNode) => boolean,
+): Set<number> {
+  const visited = new Set<number>();
+  const queue: number[] = [];
+  for (const s of [...seeds].sort((a, b) => a - b)) {
+    const nd = graph.nodes.get(s);
+    if (nd !== undefined && allowed.has(s) && predicate(nd)) {
+      visited.add(s);
+      queue.push(s);
+    }
+  }
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head];
+    head += 1;
+    if (cur === undefined) continue;
+    const nd = graph.nodes.get(cur);
+    if (nd === undefined) continue;
+    for (const nb of nd.neighbors) {
+      if (visited.has(nb) || !allowed.has(nb)) continue;
+      const nbNode = graph.nodes.get(nb);
+      if (nbNode !== undefined && predicate(nbNode)) {
+        visited.add(nb);
+        queue.push(nb);
+      }
+    }
+  }
+  return visited;
+}
+
+export interface ResolvedRouteRoots {
+  readonly mainRoots: readonly number[];
+  readonly ascKey: string;
+  readonly ascRoots: readonly number[];
+  readonly ascMismatches: readonly number[];
+}
+
+export function resolveRouteRoots(
+  graph: TreeGraph,
+  rootIds: readonly number[],
+  ascendancyName: string | undefined,
+  explicitAscRoots: readonly number[] | undefined,
+  sharedIds: readonly number[],
+): ResolvedRouteRoots {
+  const mainRoots = new Set<number>();
+  const ascRoots = new Set<number>();
+  let ascKey = normalizeAscKey(ascendancyName);
+  const ascMismatches = new Set<number>();
+
+  for (const rid of rootIds) {
+    const nd = graph.nodes.get(rid);
+    if (nd === undefined) continue;
+    if (nd.isAscendancy) {
+      const k = resolveAscendancyKeyForNode(nd);
+      if (ascKey.length === 0 && k.length > 0) ascKey = k;
+      if (k.length === 0 || k === ascKey) {
+        ascRoots.add(rid);
+      } else {
+        ascMismatches.add(rid);
+      }
+    } else {
+      mainRoots.add(rid);
+    }
+  }
+
+  for (const arid of explicitAscRoots ?? []) {
+    const nd = graph.nodes.get(arid);
+    if (nd?.isAscendancy) {
+      const k = resolveAscendancyKeyForNode(nd);
+      if (ascKey.length === 0 && k.length > 0) ascKey = k;
+      if (k.length === 0 || k === ascKey) {
+        ascRoots.add(arid);
+      }
+    }
+  }
+
+  for (const sid of sharedIds) {
+    const nd = graph.nodes.get(sid);
+    if (nd === undefined || !nd.isAscendancy) continue;
+    const k = resolveAscendancyKeyForNode(nd);
+    if (ascKey.length === 0 && k.length > 0) {
+      ascKey = k;
+    } else if (ascKey.length > 0 && k.length > 0 && k !== ascKey) {
+      ascMismatches.add(sid);
+    }
+  }
+
+  if (ascKey.length > 0) {
+    for (const startId of findAscendancyStartIds(graph, ascKey)) {
+      ascRoots.add(startId);
+    }
+  }
+
+  return {
+    mainRoots: [...mainRoots].sort((a, b) => a - b),
+    ascKey,
+    ascRoots: [...ascRoots].sort((a, b) => a - b),
+    ascMismatches: [...ascMismatches].sort((a, b) => a - b),
+  };
+}
+
+/**
+ * Offline PoB2-parity validator for proposed `Shared + WS1/WS2/WS3` passive allocations.
+ * Mirrors `PassiveSpec:FindStartFromNode` + `CanPathThroughAllocMode` + WS-eligibility rules.
+ */
+export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValidationResult {
+  const shared = sortedUniquePositiveInts(input.shared);
+  const wsList: Record<WsNum, readonly number[]> = {
+    1: sortedUniquePositiveInts(input.ws1 ?? []),
+    2: sortedUniquePositiveInts(input.ws2 ?? []),
+    3: sortedUniquePositiveInts(input.ws3 ?? []),
+  };
+  const sharedSet = new Set<number>(shared);
+  const forbidSet = new Set<number>(input.forbidNodeIds ?? []);
+
+  const unknown = new Set<number>();
+  for (const id of [...shared, ...wsList[1], ...wsList[2], ...wsList[3]]) {
+    if (!input.graph.nodes.has(id)) {
+      unknown.add(id);
+    }
+  }
+
+  const resolved = resolveRouteRoots(
+    input.graph,
+    input.rootIds,
+    input.ascendancyName,
+    input.ascendancyRootIds,
+    shared,
+  );
+  const conflicts: TreeRouteConflictEntry[] = [];
+  for (const mid of resolved.ascMismatches) {
+    conflicts.push({ nodeId: mid, sets: [0], kind: "ascendancy_mismatch" });
+  }
+
+  const wsMembership = new Map<number, WsNum[]>();
+  for (const wsNum of [1, 2, 3] as const) {
+    for (const id of wsList[wsNum]) {
+      const list = wsMembership.get(id) ?? [];
+      list.push(wsNum);
+      wsMembership.set(id, list);
+    }
+  }
+  for (const [id, sets] of [...wsMembership.entries()].sort((a, b) => a[0] - b[0])) {
+    if (sharedSet.has(id)) {
+      conflicts.push({ nodeId: id, sets: [0, ...sets], kind: "shared_ws_overlap" });
+    } else if (sets.length > 1) {
+      conflicts.push({ nodeId: id, sets, kind: "ws_overlap" });
+    }
+  }
+
+  const allAllocated = new Set<number>([...shared, ...wsList[1], ...wsList[2], ...wsList[3]]);
+  const effectiveUnlock: NodeUnlockContext | undefined =
+    input.unlockContext !== undefined
+      ? { ...input.unlockContext, allocatedNodeIds: allAllocated }
+      : resolved.ascKey.length > 0
+        ? { ascendancyName: resolved.ascKey, allocatedNodeIds: allAllocated }
+        : undefined;
+  const lockedSet =
+    effectiveUnlock !== undefined
+      ? collectLockedNodeIds(input.graph.nodes.values(), effectiveUnlock)
+      : new Set<number>();
+
+  const ineligible: TreeRouteIneligibleEntry[] = [];
+  for (const wsNum of [1, 2, 3] as const) {
+    for (const id of wsList[wsNum]) {
+      const nd = input.graph.nodes.get(id);
+      if (nd === undefined) continue;
+      if (forbidSet.has(id)) {
+        ineligible.push({ nodeId: id, set: wsNum, reason: "forbidden" });
+        continue;
+      }
+      if (lockedSet.has(id)) {
+        ineligible.push({ nodeId: id, set: wsNum, reason: "locked" });
+        continue;
+      }
+      const check = evaluateWeaponSetEligibility({ ...nd, isAnointOnly: isNodeAnointOnly(nd) });
+      if (!check.eligible) {
+        ineligible.push({ nodeId: id, set: wsNum, reason: check.reason ?? "disallow_weapon_set" });
+      }
+    }
+  }
+
+  const sharedMain = new Set<number>();
+  const sharedAsc = new Set<number>();
+  for (const id of shared) {
+    const nd = input.graph.nodes.get(id);
+    if (nd === undefined) continue;
+    if (nd.isAscendancy) sharedAsc.add(id);
+    else sharedMain.add(id);
+  }
+  const mainSeeds = new Set<number>(resolved.mainRoots.filter((r) => sharedMain.has(r)));
+  const connectedSharedMain = bfsWithinSet(
+    input.graph,
+    mainSeeds,
+    sharedMain,
+    (nd) => !nd.isAscendancy && !nd.isMastery,
+  );
+  const ascSeeds = new Set<number>(resolved.ascRoots.filter((r) => sharedAsc.has(r)));
+  const connectedSharedAsc = bfsWithinSet(
+    input.graph,
+    ascSeeds,
+    sharedAsc,
+    (nd) =>
+      nd.isAscendancy &&
+      (resolved.ascKey.length === 0 || resolveAscendancyKeyForNode(nd) === resolved.ascKey),
+  );
+
+  const disconnectedShared: number[] = [];
+  for (const id of shared) {
+    if (unknown.has(id)) continue;
+    if (!connectedSharedMain.has(id) && !connectedSharedAsc.has(id)) {
+      disconnectedShared.push(id);
+    }
+  }
+
+  const disconnectedWs: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
+  for (const wsNum of [1, 2, 3] as const) {
+    const wsIds = wsList[wsNum];
+    if (wsIds.length === 0) continue;
+    const allowed = new Set<number>([...connectedSharedMain, ...wsIds]);
+    const reached = bfsWithinSet(
+      input.graph,
+      connectedSharedMain,
+      allowed,
+      (nd) => !nd.isAscendancy && !nd.isMastery,
+    );
+    for (const id of wsIds) {
+      if (!unknown.has(id) && !reached.has(id)) {
+        disconnectedWs[wsNum].push(id);
+      }
+    }
+  }
+
+  const overCap: TreeRouteOverCapEntry[] = [];
+  const cap = Math.max(0, Math.trunc(input.wsCap));
+  for (const wsNum of [1, 2, 3] as const) {
+    const used = wsList[wsNum].length;
+    if (used > cap) {
+      overCap.push({ set: wsNum, used, cap, overBy: used - cap });
+    }
+  }
+
+  const droppedIfLoaded = sortedUniquePositiveInts([
+    ...unknown,
+    ...disconnectedShared,
+    ...disconnectedWs[1],
+    ...disconnectedWs[2],
+    ...disconnectedWs[3],
+  ]);
+
+  const valid =
+    unknown.size === 0 &&
+    disconnectedShared.length === 0 &&
+    disconnectedWs[1].length === 0 &&
+    disconnectedWs[2].length === 0 &&
+    disconnectedWs[3].length === 0 &&
+    conflicts.length === 0 &&
+    ineligible.length === 0 &&
+    overCap.length === 0;
+
+  return {
+    valid,
+    unknownNodeIds: [...unknown].sort((a, b) => a - b),
+    disconnectedShared,
+    disconnectedWs1: disconnectedWs[1],
+    disconnectedWs2: disconnectedWs[2],
+    disconnectedWs3: disconnectedWs[3],
+    droppedIfLoaded,
+    conflicts,
+    ineligible,
+    overCap,
+  };
+}

@@ -913,7 +913,7 @@ describe("@pob4agents/schema", () => {
     );
 
     // Daemon protocol version reflects sets / switch_set / skills_supports RPC additions.
-    assert.equal(DAEMON_PROTOCOL_VERSION, 4);
+    assert.equal(DAEMON_PROTOCOL_VERSION, 5);
     assert.equal(DAEMON_RPC_PARAMS.sets.safeParse({ target: "main" }).success, true);
     assert.equal(
       DAEMON_RPC_PARAMS.switch_set.safeParse({ item_set_id: 2, spec_id: 1, config_set_id: "boss" })

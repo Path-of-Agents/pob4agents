@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { normalizeTreeOptimizeMetric, parseWeaponSetIndex } from "@pob4agents/analyzer";
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  GAME_ID,
-  parseCsvTokens,
-  readNumberOr,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, GAME_ID, parseCsvTokens } from "@pob4agents/core";
 import {
   planWeaponSetAllocation,
   pruneNodes,
   rankWheels,
   scoreStatLinesOffline,
-  steinerShortestPath,
   validateProtectedNodeIds,
 } from "@pob4agents/solvers";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
@@ -40,6 +32,7 @@ import {
   formatTreeJewelRadarMarkdown,
   formatTreeWeaponSetMarkdown,
 } from "./tree_radar_ws_format.js";
+import { handleTreeRoute, handleTreeSteiner } from "./tree_route.js";
 
 async function handleTreeInspect(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
   const parsed = parseSubFlags(args, { strings: ["--target", "--slot"] }, "tree inspect");
@@ -280,60 +273,6 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
   return emitCommandOutput(ctx, res, formatTreePruneMarkdown(res, metric, resolveDisplayLang(ctx)));
 }
 
-async function handleTreeSteiner(ctx: CliCommandContext, args: readonly string[]): Promise<number> {
-  const parsed = parseSubFlags(
-    args,
-    { positionals: 1, strings: ["--target", "--slot", "--targets", "--allocated", "--graph-file"] },
-    "tree steiner",
-  );
-  const targetNodeIds = parseIntCsv(
-    parsed.strings.get("--targets") ?? parsed.positionals[0],
-    "--targets",
-  );
-  if (targetNodeIds.length === 0) {
-    throw new AppError(
-      "POE2-INVALID-ARGS",
-      "InvalidArgs",
-      "tree steiner requires --targets <id1,id2,...>.",
-      { exitCode: EXIT_CODES.INVALID_ARGS },
-    );
-  }
-  const graphFile = parsed.strings.get("--graph-file");
-
-  if (graphFile !== undefined) {
-    const doc = parseOfflineGraphDoc(parseJsonOrFile(graphFile, ctx.cwd));
-    const overrideAlloc = parseIntCsv(parsed.strings.get("--allocated"), "--allocated");
-    const alloc = overrideAlloc.length > 0 ? overrideAlloc : doc.allocatedIds;
-    const steiner = steinerShortestPath(doc.graph, alloc, targetNodeIds);
-    const payload = {
-      ...steiner,
-      game: GAME_ID,
-      mode: "steiner",
-      topologySource: "offline_graph_file",
-    };
-    return emitCommandOutput(
-      ctx,
-      payload,
-      `### PoE2 Steiner Tree Path (${steiner.algorithm}): +${steiner.totalPoints} pts -> [${steiner.addedNodeIds.join(", ")}]`,
-    );
-  }
-
-  const target = resolveTargetSlot(
-    parsed.strings.get("--target") ?? parsed.strings.get("--slot"),
-    ctx.env,
-  );
-  const res = await callDaemon(
-    "tree_optimize",
-    { mode: "steiner", target, targetNodeIds },
-    { runtimeDir: ctx.runtimeDir, env: ctx.env, platform: ctx.options.platform },
-  );
-  return emitCommandOutput(
-    ctx,
-    res,
-    `### PoE2 Steiner Tree Path: +${readNumberOr(res, "totalPoints", 0)} pts`,
-  );
-}
-
 async function handleTreeWeaponSetClear(
   ctx: CliCommandContext,
   args: readonly string[],
@@ -557,6 +496,8 @@ async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
       return handleTreePrune(ctx, rest);
     case "steiner":
       return handleTreeSteiner(ctx, rest);
+    case "route":
+      return handleTreeRoute(ctx, rest);
     case "weapon-set":
       return handleTreeWeaponSet(ctx, rest);
     case "jewel-radar":
@@ -565,7 +506,7 @@ async function handleTreeGroup(ctx: CliCommandContext): Promise<number> {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",
-        `Unknown tree subcommand '${echoArg(first)}'. Expected one of: inspect, plan, rank-wheels, prune, steiner, weapon-set, jewel-radar.`,
+        `Unknown tree subcommand '${echoArg(first)}'. Expected one of: inspect, plan, rank-wheels, prune, steiner, route, weapon-set, jewel-radar.`,
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
   }
@@ -576,7 +517,7 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
     name: "tree",
     summary:
       "Inspect allocated passive tree, rank wheels, prune nodes, solve Steiner paths, plan WS1/WS2/WS3 weapon-set splits, and run Special Jewel Radar.",
-    usage: "[inspect|plan|rank-wheels|prune|steiner|weapon-set|jewel-radar] [options]",
+    usage: "[inspect|plan|rank-wheels|prune|steiner|route|weapon-set|jewel-radar] [options]",
     subcommands: [
       {
         name: "inspect",
@@ -604,8 +545,17 @@ export function registerTreeCommands(registry: CliCommandRegistry): void {
       },
       {
         name: "steiner",
-        usage: "--targets <id1,id2,...> [--target main] [--graph-file <json>]",
-        summary: "Solve shortest Steiner tree path connecting target passive nodes (#29).",
+        usage:
+          "--targets <id1,id2,...> [--from <ids|class>] [--forbid <ids>] [--weapon-set-eligible] [--spec <json|@file>] [--target main] [--graph-file <json>]",
+        summary:
+          "Solve shortest Steiner tree path connecting target passive nodes (offline or live).",
+      },
+      {
+        name: "route",
+        usage:
+          "[--class <name|id>] [--ascendancy <name>] [--from <ids>] [--shared <ids>] [--ws1 <ids>] [--ws2 <ids>] [--ws3 <ids>] [--ws-cap 24|30] [--forbid <ids>] [--validate] [--xml-snippet] [--spec <json|@file>] [--live] [--apply]",
+        summary:
+          "Daemon-free constrained Shared + WS1/WS2/WS3 passive tree router, offline PoB2 validator, and atomic --apply committer.",
       },
       {
         name: "weapon-set",

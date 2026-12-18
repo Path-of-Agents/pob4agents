@@ -183,6 +183,7 @@ export {
   evaluatePoe2PruneGuardrails,
   rankEvaluatedPruneBranches,
 } from "./tree/prune_guardrails.js";
+export { solveTreeRoute, validateTreeRoute } from "./tree/route.js";
 export { bfsDistancesFromSources, reconstructPath } from "./tree/steiner.js";
 export type {
   EvaluatedPruneBranch,
@@ -190,9 +191,15 @@ export type {
   PassiveNodeKind,
   PrunableBranch,
   PruneCandidate,
+  SteinerPathExtraOptions,
   SteinerPathResult,
   TreeGraph,
   TreeNode,
+  TreeRoutePointSummary,
+  TreeRouteSolveInput,
+  TreeRouteSolveResult,
+  TreeRouteUnreachableSummary,
+  TreeRouteValidateInput,
   WeaponSetAllocMode,
   WeaponSetCandidateNode,
   WeaponSetPlanInput,

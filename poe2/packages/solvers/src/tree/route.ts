@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { evaluateWeaponSetEligibility, type NodeUnlockContext } from "@pob4agents/core";
+import type { TreeRouteConflictEntry, TreeRouteIneligibleEntry } from "@pob4agents/schema";
+import {
+  isNodeAnointOnly,
+  normalizeAscKey,
+  resolveAscendancyKeyForNode,
+  resolveRouteRoots,
+  sortedUniquePositiveInts,
+  validateTreeRoute,
+  type WsNum,
+} from "./route_validate.js";
+import { steinerShortestPath } from "./steiner.js";
+import type {
+  TreeGraph,
+  TreeRoutePointSummary,
+  TreeRouteSolveInput,
+  TreeRouteSolveResult,
+} from "./types.js";
+
+export { validateTreeRoute };
+
+const WS_ORDER_2: readonly (readonly WsNum[])[] = [
+  [1, 2],
+  [2, 1],
+];
+
+const WS_ORDER_3: readonly (readonly WsNum[])[] = [
+  [1, 2, 3],
+  [1, 3, 2],
+  [2, 1, 3],
+  [2, 3, 1],
+  [3, 1, 2],
+  [3, 2, 1],
+];
+
+interface WsSolveCandidate {
+  readonly ws: Record<WsNum, readonly number[]>;
+  readonly unreachable: Record<WsNum, readonly number[]>;
+  readonly unreachableTotal: number;
+  readonly totalOverCap: number;
+  readonly totalWsPoints: number;
+  readonly maxSingleWsPoints: number;
+  readonly canonicalKey: string;
+}
+
+function compareWsCandidates(a: WsSolveCandidate, b: WsSolveCandidate): number {
+  return (
+    a.unreachableTotal - b.unreachableTotal ||
+    a.totalOverCap - b.totalOverCap ||
+    a.totalWsPoints - b.totalWsPoints ||
+    a.maxSingleWsPoints - b.maxSingleWsPoints ||
+    (a.canonicalKey < b.canonicalKey ? -1 : a.canonicalKey > b.canonicalKey ? 1 : 0)
+  );
+}
+
+function countRoutePoints(
+  graph: TreeGraph,
+  shared: readonly number[],
+  ws1: readonly number[],
+  ws2: readonly number[],
+  ws3: readonly number[],
+  wsCap: number,
+  weaponSetCount: 2 | 3,
+): TreeRoutePointSummary {
+  let sharedPoints = 0;
+  let ascendancyPoints = 0;
+  for (const id of shared) {
+    const nd = graph.nodes.get(id);
+    if (
+      nd === undefined ||
+      nd.isClassStart ||
+      nd.isAscendancyStart ||
+      nd.isMultipleChoiceOption === true ||
+      nd.isFreeAllocate === true
+    ) {
+      continue;
+    }
+    if (nd.isAscendancy) {
+      ascendancyPoints += 1;
+    } else {
+      sharedPoints += 1;
+    }
+  }
+  const ws1Points = ws1.length;
+  const ws2Points = ws2.length;
+  const ws3Points = ws3.length;
+  return {
+    sharedPoints,
+    ascendancyPoints,
+    ws1Points,
+    ws2Points,
+    ws3Points,
+    totalPassivePoints: sharedPoints + Math.max(ws1Points, ws2Points, ws3Points),
+    wsCap,
+    weaponSetCount,
+  };
+}
+
+function solveWsBranches(params: {
+  readonly graph: TreeGraph;
+  readonly sharedMain: readonly number[];
+  readonly targets: Record<WsNum, readonly number[]>;
+  readonly forbidBase: ReadonlySet<number>;
+  readonly unlockContext: NodeUnlockContext | undefined;
+  readonly wsCap: number;
+}): {
+  readonly best: WsSolveCandidate;
+  readonly bridgeCandidates: readonly number[];
+} {
+  const activeSets: WsNum[] = ([1, 2, 3] as const).filter((k) => params.targets[k].length > 0);
+  const emptyResult: WsSolveCandidate = {
+    ws: { 1: [], 2: [], 3: [] },
+    unreachable: { 1: [], 2: [], 3: [] },
+    unreachableTotal: 0,
+    totalOverCap: 0,
+    totalWsPoints: 0,
+    maxSingleWsPoints: 0,
+    canonicalKey: "",
+  };
+  if (activeSets.length === 0) {
+    return { best: emptyResult, bridgeCandidates: [] };
+  }
+
+  const indepWs: Record<WsNum, readonly number[]> = { 1: [], 2: [], 3: [] };
+  const indepUnreach: Record<WsNum, readonly number[]> = { 1: [], 2: [], 3: [] };
+  for (const k of activeSets) {
+    const st = steinerShortestPath(
+      params.graph,
+      params.sharedMain,
+      params.targets[k],
+      undefined,
+      params.unlockContext,
+      { forbidNodeIds: params.forbidBase, weaponSetEligibleOnly: true },
+    );
+    indepWs[k] = st.addedNodeIds;
+    indepUnreach[k] = st.unreachableTargets;
+  }
+
+  const hitCount = new Map<number, number>();
+  for (const k of activeSets) {
+    for (const id of indepWs[k]) {
+      hitCount.set(id, (hitCount.get(id) ?? 0) + 1);
+    }
+  }
+  const overlapping = [...hitCount.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => id)
+    .sort((a, b) => a - b);
+
+  const cap = Math.max(0, Math.trunc(params.wsCap));
+  if (overlapping.length === 0) {
+    return {
+      best: {
+        ws: indepWs,
+        unreachable: indepUnreach,
+        unreachableTotal: indepUnreach[1].length + indepUnreach[2].length + indepUnreach[3].length,
+        totalOverCap: activeSets.reduce((sum, k) => sum + Math.max(0, indepWs[k].length - cap), 0),
+        totalWsPoints: indepWs[1].length + indepWs[2].length + indepWs[3].length,
+        maxSingleWsPoints: Math.max(indepWs[1].length, indepWs[2].length, indepWs[3].length),
+        canonicalKey: `${indepWs[1].join(",")}|${indepWs[2].join(",")}|${indepWs[3].join(",")}`,
+      },
+      bridgeCandidates: [],
+    };
+  }
+
+  const orders: readonly (readonly WsNum[])[] =
+    activeSets.length === 3 ? WS_ORDER_3 : activeSets.length === 2 ? WS_ORDER_2 : [activeSets];
+  const activeLookup = new Set<WsNum>(activeSets);
+  let best: WsSolveCandidate | null = null;
+
+  for (const order of orders) {
+    const claimed = new Set<number>();
+    const ws: Record<WsNum, readonly number[]> = { 1: [], 2: [], 3: [] };
+    const unreachable: Record<WsNum, readonly number[]> = { 1: [], 2: [], 3: [] };
+    for (const k of order) {
+      if (!activeLookup.has(k)) continue;
+      const forbid = new Set<number>(params.forbidBase);
+      for (const cid of claimed) forbid.add(cid);
+      const st = steinerShortestPath(
+        params.graph,
+        params.sharedMain,
+        params.targets[k],
+        undefined,
+        params.unlockContext,
+        { forbidNodeIds: forbid, weaponSetEligibleOnly: true },
+      );
+      ws[k] = st.addedNodeIds;
+      unreachable[k] = st.unreachableTargets;
+      for (const id of st.addedNodeIds) claimed.add(id);
+    }
+    const cand: WsSolveCandidate = {
+      ws,
+      unreachable,
+      unreachableTotal: unreachable[1].length + unreachable[2].length + unreachable[3].length,
+      totalOverCap: activeSets.reduce((sum, k) => sum + Math.max(0, ws[k].length - cap), 0),
+      totalWsPoints: ws[1].length + ws[2].length + ws[3].length,
+      maxSingleWsPoints: Math.max(ws[1].length, ws[2].length, ws[3].length),
+      canonicalKey: `${ws[1].join(",")}|${ws[2].join(",")}|${ws[3].join(",")}`,
+    };
+    if (best === null || compareWsCandidates(cand, best) < 0) {
+      best = cand;
+    }
+  }
+
+  return { best: best ?? emptyResult, bridgeCandidates: overlapping };
+}
+
+function screenRouteTargets(params: {
+  readonly graph: TreeGraph;
+  readonly rootIds: readonly number[];
+  readonly sharedReq: readonly number[];
+  readonly rawWsTargets: Readonly<Record<WsNum, readonly number[]>>;
+  readonly forbidSet: ReadonlySet<number>;
+  readonly ascMismatches: readonly number[];
+}): {
+  readonly unknown: Set<number>;
+  readonly conflicts: TreeRouteConflictEntry[];
+  readonly ineligible: TreeRouteIneligibleEntry[];
+  readonly cleanWsTargets: Record<WsNum, number[]>;
+  readonly sharedMainTargetsBase: number[];
+  readonly sharedAscTargets: number[];
+} {
+  const unknown = new Set<number>();
+  for (const id of [
+    ...params.rootIds,
+    ...params.sharedReq,
+    ...params.rawWsTargets[1],
+    ...params.rawWsTargets[2],
+    ...params.rawWsTargets[3],
+  ]) {
+    if (!params.graph.nodes.has(id)) unknown.add(id);
+  }
+
+  const conflicts: TreeRouteConflictEntry[] = [];
+  const ascMismatchSet = new Set<number>(params.ascMismatches);
+  for (const mid of params.ascMismatches) {
+    conflicts.push({ nodeId: mid, sets: [0], kind: "ascendancy_mismatch" });
+  }
+
+  const wsTargetOwners = new Map<number, WsNum[]>();
+  for (const k of [1, 2, 3] as const) {
+    for (const id of params.rawWsTargets[k]) {
+      const list = wsTargetOwners.get(id) ?? [];
+      list.push(k);
+      wsTargetOwners.set(id, list);
+    }
+  }
+  const dupWsTargets = new Set<number>();
+  for (const [id, sets] of [...wsTargetOwners.entries()].sort((a, b) => a[0] - b[0])) {
+    if (sets.length > 1) {
+      dupWsTargets.add(id);
+      conflicts.push({ nodeId: id, sets, kind: "duplicate_ws_target" });
+    }
+  }
+
+  const ineligible: TreeRouteIneligibleEntry[] = [];
+  const cleanWsTargets: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
+  for (const k of [1, 2, 3] as const) {
+    for (const id of params.rawWsTargets[k]) {
+      if (unknown.has(id) || dupWsTargets.has(id)) continue;
+      const nd = params.graph.nodes.get(id);
+      if (nd === undefined) continue;
+      if (params.forbidSet.has(id)) {
+        ineligible.push({ nodeId: id, set: k, reason: "forbidden" });
+        continue;
+      }
+      const check = evaluateWeaponSetEligibility({ ...nd, isAnointOnly: isNodeAnointOnly(nd) });
+      if (!check.eligible) {
+        ineligible.push({ nodeId: id, set: k, reason: check.reason ?? "disallow_weapon_set" });
+        continue;
+      }
+      cleanWsTargets[k].push(id);
+    }
+  }
+
+  const sharedMainTargetsBase: number[] = [];
+  const sharedAscTargets: number[] = [];
+  for (const id of params.sharedReq) {
+    if (unknown.has(id) || ascMismatchSet.has(id)) continue;
+    const nd = params.graph.nodes.get(id);
+    if (nd === undefined) continue;
+    if (nd.isAscendancy) sharedAscTargets.push(id);
+    else sharedMainTargetsBase.push(id);
+  }
+  return {
+    unknown,
+    conflicts,
+    ineligible,
+    cleanWsTargets,
+    sharedMainTargetsBase,
+    sharedAscTargets,
+  };
+}
+
+function runIterativeRouteSolve(params: {
+  readonly graph: TreeGraph;
+  readonly rootIds: readonly number[];
+  readonly mainRoots: readonly number[];
+  readonly ascRoots: readonly number[];
+  readonly ascKey: string;
+  readonly sharedMainTargetsBase: readonly number[];
+  readonly sharedAscTargets: readonly number[];
+  readonly cleanWsTargets: Readonly<Record<WsNum, readonly number[]>>;
+  readonly forbidSet: ReadonlySet<number>;
+  readonly wsCap: number;
+  readonly autoPromoteBridges: boolean;
+  readonly unlockContext: NodeUnlockContext | undefined;
+}): {
+  readonly sharedMain: readonly number[];
+  readonly sharedAsc: readonly number[];
+  readonly sharedUnreachable: readonly number[];
+  readonly wsSolved: ReturnType<typeof solveWsBranches>;
+  readonly promotedBridges: readonly number[];
+} {
+  const mainForbid = new Set<number>(params.forbidSet);
+  const ascForbid = new Set<number>(params.forbidSet);
+  for (const nd of params.graph.nodes.values()) {
+    if (nd.isAscendancy || nd.isMastery || isNodeAnointOnly(nd)) {
+      mainForbid.add(nd.id);
+    }
+    if (
+      !nd.isAscendancy ||
+      (params.ascKey.length > 0 && resolveAscendancyKeyForNode(nd) !== params.ascKey)
+    ) {
+      ascForbid.add(nd.id);
+    }
+  }
+
+  const promotedBridges = new Set<number>();
+  let sharedMainTargets = [...params.sharedMainTargetsBase];
+  let sharedMain: number[] = [];
+  let sharedAsc: number[] = [];
+  let sharedUnreachable: number[] = [];
+  let wsSolved = solveWsBranches({
+    graph: params.graph,
+    sharedMain: [],
+    targets: { 1: [], 2: [], 3: [] },
+    forbidBase: params.forbidSet,
+    unlockContext: undefined,
+    wsCap: params.wsCap,
+  });
+
+  const maxIters = params.autoPromoteBridges ? 2 : 1;
+  for (let iter = 0; iter < maxIters; iter += 1) {
+    const baseAlloc = new Set<number>([
+      ...params.mainRoots,
+      ...params.ascRoots,
+      ...sharedMainTargets,
+      ...params.sharedAscTargets,
+    ]);
+    const sharedUnlockCtx: NodeUnlockContext | undefined =
+      params.unlockContext !== undefined
+        ? { ...params.unlockContext, allocatedNodeIds: baseAlloc }
+        : params.ascKey.length > 0
+          ? { ascendancyName: params.ascKey, allocatedNodeIds: baseAlloc }
+          : undefined;
+
+    const mainRes = steinerShortestPath(
+      params.graph,
+      params.mainRoots,
+      sharedMainTargets,
+      undefined,
+      sharedUnlockCtx,
+      { forbidNodeIds: mainForbid },
+    );
+    sharedMain = sortedUniquePositiveInts([...params.mainRoots, ...mainRes.addedNodeIds]);
+
+    const ascActive =
+      params.sharedAscTargets.length > 0 ||
+      params.rootIds.some((r) => params.graph.nodes.get(r)?.isAscendancy === true);
+    let ascUnreach: readonly number[] = [];
+    if (ascActive && params.ascRoots.length > 0) {
+      const ascRes = steinerShortestPath(
+        params.graph,
+        params.ascRoots,
+        params.sharedAscTargets,
+        undefined,
+        sharedUnlockCtx,
+        { forbidNodeIds: ascForbid },
+      );
+      sharedAsc = sortedUniquePositiveInts([...params.ascRoots, ...ascRes.addedNodeIds]);
+      ascUnreach = ascRes.unreachableTargets;
+    } else {
+      sharedAsc = [];
+      ascUnreach = params.sharedAscTargets;
+    }
+    sharedUnreachable = sortedUniquePositiveInts([...mainRes.unreachableTargets, ...ascUnreach]);
+
+    const sharedSet = new Set<number>([...sharedMain, ...sharedAsc]);
+    const postSharedUnlockCtx: NodeUnlockContext | undefined =
+      params.unlockContext !== undefined
+        ? { ...params.unlockContext, allocatedNodeIds: sharedSet }
+        : params.ascKey.length > 0
+          ? { ascendancyName: params.ascKey, allocatedNodeIds: sharedSet }
+          : undefined;
+
+    wsSolved = solveWsBranches({
+      graph: params.graph,
+      sharedMain,
+      targets: {
+        1: params.cleanWsTargets[1].filter((id) => !sharedSet.has(id)),
+        2: params.cleanWsTargets[2].filter((id) => !sharedSet.has(id)),
+        3: params.cleanWsTargets[3].filter((id) => !sharedSet.has(id)),
+      },
+      forbidBase: params.forbidSet,
+      unlockContext: postSharedUnlockCtx,
+      wsCap: params.wsCap,
+    });
+
+    if (
+      iter + 1 < maxIters &&
+      wsSolved.bridgeCandidates.length > 0 &&
+      (wsSolved.best.unreachableTotal > 0 || wsSolved.best.totalOverCap > 0)
+    ) {
+      for (const bid of wsSolved.bridgeCandidates) promotedBridges.add(bid);
+      sharedMainTargets = sortedUniquePositiveInts([
+        ...params.sharedMainTargetsBase,
+        ...promotedBridges,
+      ]);
+      continue;
+    }
+    break;
+  }
+
+  return {
+    sharedMain,
+    sharedAsc,
+    sharedUnreachable,
+    wsSolved,
+    promotedBridges: [...promotedBridges].sort((a, b) => a - b),
+  };
+}
+
+/**
+ * Deterministic multi-weapon-set constrained passive tree router (`Shared + WS1/WS2/WS3`).
+ * Enforces PoB2 connectivity, pairwise WS disjointness, WS-eligibility, and ascendancy isolation.
+ */
+export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult {
+  const wsCap = Math.max(0, Math.trunc(input.wsCap));
+  const forbidSet = new Set<number>(input.forbidNodeIds ?? []);
+  const sharedReq = sortedUniquePositiveInts(input.sharedTargets);
+  const rawWsTargets: Record<WsNum, readonly number[]> = {
+    1: sortedUniquePositiveInts(input.ws1Targets ?? []),
+    2: sortedUniquePositiveInts(input.ws2Targets ?? []),
+    3: sortedUniquePositiveInts(input.ws3Targets ?? []),
+  };
+  const weaponSetCount: 2 | 3 =
+    rawWsTargets[3].length > 0 ||
+    wsCap === 30 ||
+    normalizeAscKey(input.ascendancyName) === "master at arms"
+      ? 3
+      : 2;
+
+  const resolved = resolveRouteRoots(
+    input.graph,
+    input.rootIds,
+    input.ascendancyName,
+    input.ascendancyRootIds,
+    sharedReq,
+  );
+  const {
+    unknown,
+    conflicts,
+    ineligible,
+    cleanWsTargets,
+    sharedMainTargetsBase,
+    sharedAscTargets,
+  } = screenRouteTargets({
+    graph: input.graph,
+    rootIds: input.rootIds,
+    sharedReq,
+    rawWsTargets,
+    forbidSet,
+    ascMismatches: resolved.ascMismatches,
+  });
+
+  const { sharedMain, sharedAsc, sharedUnreachable, wsSolved, promotedBridges } =
+    runIterativeRouteSolve({
+      graph: input.graph,
+      rootIds: input.rootIds,
+      mainRoots: resolved.mainRoots,
+      ascRoots: resolved.ascRoots,
+      ascKey: resolved.ascKey,
+      sharedMainTargetsBase,
+      sharedAscTargets,
+      cleanWsTargets,
+      forbidSet,
+      wsCap,
+      autoPromoteBridges: input.autoPromoteBridges === true,
+      unlockContext: input.unlockContext,
+    });
+
+  const shared = sortedUniquePositiveInts([...sharedMain, ...sharedAsc]);
+  const ws1 = wsSolved.best.ws[1];
+  const ws2 = wsSolved.best.ws[2];
+  const ws3 = wsSolved.best.ws[3];
+  const allAllocated = sortedUniquePositiveInts([...shared, ...ws1, ...ws2, ...ws3]);
+  const points = countRoutePoints(input.graph, shared, ws1, ws2, ws3, wsCap, weaponSetCount);
+
+  const validation = validateTreeRoute({
+    graph: input.graph,
+    rootIds: resolved.mainRoots,
+    ascendancyName: input.ascendancyName ?? (resolved.ascKey || undefined),
+    ascendancyRootIds: resolved.ascRoots,
+    shared,
+    ws1,
+    ws2,
+    ws3,
+    forbidNodeIds: input.forbidNodeIds,
+    wsCap,
+    unlockContext: input.unlockContext,
+  });
+
+  const mergedConflicts: TreeRouteConflictEntry[] = [...conflicts];
+  for (const c of validation.conflicts) {
+    if (!mergedConflicts.some((e) => e.nodeId === c.nodeId && e.kind === c.kind)) {
+      mergedConflicts.push(c);
+    }
+  }
+  const mergedIneligible: TreeRouteIneligibleEntry[] = [...ineligible];
+  for (const ie of validation.ineligible) {
+    if (!mergedIneligible.some((e) => e.nodeId === ie.nodeId && e.set === ie.set)) {
+      mergedIneligible.push(ie);
+    }
+  }
+
+  const ok =
+    validation.valid &&
+    unknown.size === 0 &&
+    sharedUnreachable.length === 0 &&
+    wsSolved.best.unreachableTotal === 0 &&
+    mergedConflicts.length === 0 &&
+    mergedIneligible.length === 0;
+
+  return {
+    ok,
+    shared,
+    ws1,
+    ws2,
+    ws3,
+    allAllocated,
+    points,
+    unknownNodeIds: [...unknown].sort((a, b) => a - b),
+    unreachable: {
+      shared: sharedUnreachable,
+      ws1: wsSolved.best.unreachable[1],
+      ws2: wsSolved.best.unreachable[2],
+      ws3: wsSolved.best.unreachable[3],
+    },
+    conflicts: mergedConflicts,
+    ineligible: mergedIneligible,
+    overCap: validation.overCap,
+    bridgeCandidates: wsSolved.bridgeCandidates,
+    promotedBridges,
+    validation,
+  };
+}

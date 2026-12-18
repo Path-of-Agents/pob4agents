@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import {
+  type TreeApplySpecEntry,
+  type TreeApplySpecEntrySchema,
+  type TreeRouteSpecInput,
+  type TreeRouteSpecInputSchema,
+  type TreeRouteValidationResult,
+  TreeRouteValidationResultSchema,
+  type TreeSteinerBatchSpec,
+  type TreeSteinerBatchSpecSchema,
+} from "@pob4agents/schema";
+import { solveTreeRoute, validateTreeRoute } from "@pob4agents/solvers";
+import {
+  applyTreeSpecsToBuildXml,
+  loadOfflineRoutingTree,
+  renderSpecXmlSnippet,
+  resolveOfflineClassAndCap,
+} from "../src/index.js";
+
+const ASSETS_DIR = locatePoe2Assets().assetsRoot;
+
+type Same<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+
+const _checkSpecSame: Same<
+  TreeRouteSpecInput,
+  ReturnType<typeof TreeRouteSpecInputSchema.parse>
+> = true;
+const _checkSteinerSame: Same<
+  TreeSteinerBatchSpec,
+  ReturnType<typeof TreeSteinerBatchSpecSchema.parse>
+> = true;
+const _checkApplySame: Same<
+  TreeApplySpecEntry,
+  ReturnType<typeof TreeApplySpecEntrySchema.parse>
+> = true;
+const _checkValSame: Same<
+  TreeRouteValidationResult,
+  ReturnType<typeof TreeRouteValidationResultSchema.parse>
+> = true;
+
+const BASE_BUILD_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+\t<Build level="90" className="Duelist" ascendClassName="Master at Arms" mainSocketGroup="1"/>
+\t<Tree activeSpec="1">
+\t\t<Spec title="Stage 1" treeVersion="1_0" classId="3" ascendClassId="1" secondaryAscendClassId="nil" nodes="50986,62386" masteryEffects="">
+\t\t\t<WeaponSet1 nodes=""/>
+\t\t\t<WeaponSet2 nodes=""/>
+\t\t\t<Overrides>
+\t\t\t\t<AttributeOverride strNodes="50986,9999" dexNodes="8888" intNodes=""/>
+\t\t\t</Overrides>
+\t\t\t<Sockets>
+\t\t\t\t<Socket nodeId="11753" itemId="1"/>
+\t\t\t</Sockets>
+\t\t</Spec>
+\t</Tree>
+\t<Items activeItemSet="1" weaponSet="1"><ItemSet id="1" weaponSet="1"/></Items>
+\t<Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+\t<Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>`;
+
+describe("@pob4agents/analyzer offline tree routing, Duelist/Master at Arms 3-WS fixture, and XML spec writer", () => {
+  it("routes a real tree_1_0.lua.gz Duelist / Master at Arms 3-weapon-set build with auto 30-pt cap and zero conflicts", () => {
+    assert.equal(_checkSpecSame && _checkSteinerSame && _checkApplySame && _checkValSame, true);
+
+    const tree = loadOfflineRoutingTree({ assetsDir: ASSETS_DIR, preferBundled: true });
+    assert.equal(tree.treeVersion, "1_0");
+    assert.equal(tree.source, "bundled_tree_1_0");
+
+    const resolved = resolveOfflineClassAndCap(tree, {
+      classInput: "Duelist",
+      ascendancyInput: "Master at Arms",
+      sharedIds: [56910, 44605, 50042],
+      ws3Ids: [41210],
+    });
+    assert.equal(resolved.classId, 3);
+    assert.equal(resolved.ascendClassId, 1);
+    assert.equal(resolved.wsCap, 30);
+    assert.equal(resolved.weaponSetCount, 3);
+    assert.ok(resolved.rootIds.includes(50986));
+    assert.ok(resolved.ascendancyRootIds.includes(62386));
+
+    const routed = solveTreeRoute({
+      graph: tree.graph,
+      rootIds: resolved.rootIds,
+      ascendancyName: resolved.ascendancyName,
+      ascendancyRootIds: resolved.ascendancyRootIds,
+      sharedTargets: [56910, 44605, 50042],
+      ws1Targets: [50609],
+      ws2Targets: [44836],
+      ws3Targets: [41210],
+      wsCap: resolved.wsCap,
+    });
+
+    assert.equal(routed.ok, true, JSON.stringify(routed));
+    assert.equal(routed.validation.valid, true);
+    assert.ok(routed.shared.includes(50986));
+    assert.ok(routed.shared.includes(62386));
+    assert.ok(routed.shared.includes(50042));
+    assert.ok(routed.shared.includes(56910));
+    assert.ok(routed.ws1.includes(50609));
+    assert.ok(routed.ws2.includes(44836));
+    assert.ok(routed.ws3.includes(41210));
+    assert.equal(routed.points.ascendancyPoints, 2); // 34463 + 50042
+    assert.equal(routed.points.wsCap, 30);
+    assert.equal(routed.overCap.length, 0);
+
+    // Pairwise disjoint invariant across Shared, WS1, WS2, WS3
+    const sSet = new Set(routed.shared);
+    const w1Set = new Set(routed.ws1);
+    const w2Set = new Set(routed.ws2);
+    for (const id of routed.ws1) assert.equal(sSet.has(id), false);
+    for (const id of routed.ws2) {
+      assert.equal(sSet.has(id), false);
+      assert.equal(w1Set.has(id), false);
+    }
+    for (const id of routed.ws3) {
+      assert.equal(sSet.has(id), false);
+      assert.equal(w1Set.has(id), false);
+      assert.equal(w2Set.has(id), false);
+    }
+
+    // Strict Zod round-trip on validation output
+    assert.doesNotThrow(() => TreeRouteValidationResultSchema.parse(routed.validation));
+
+    // Re-validating with an injected cross-WS disconnected node fails cleanly
+    const broken = validateTreeRoute({
+      graph: tree.graph,
+      rootIds: resolved.rootIds,
+      ascendancyName: resolved.ascendancyName,
+      ascendancyRootIds: resolved.ascendancyRootIds,
+      shared: routed.shared,
+      ws1: routed.ws1,
+      ws2: [41210], // disconnected from shared without ws3 travel nodes
+      wsCap: 30,
+    });
+    assert.equal(broken.valid, false);
+    assert.ok(broken.disconnectedWs2.includes(41210));
+  });
+
+  it("rewrites single and multi-spec <Tree> XML atomically, prunes orphaned overrides/sockets, and detects no-op", () => {
+    const snippet = renderSpecXmlSnippet({
+      title: "Endgame",
+      classId: 3,
+      ascendClassId: 1,
+      shared: [50986, 62386],
+      ws1: [36252],
+      ws2: [39383],
+      ws3: [55536],
+    });
+    assert.ok(snippet.includes('<WeaponSet3 nodes="55536"/>'));
+    assert.ok(snippet.includes('nodes="36252,39383,50986,55536,62386"'));
+
+    const single = applyTreeSpecsToBuildXml(BASE_BUILD_XML, {
+      specs: [
+        {
+          title: "Stage 1",
+          shared: [50986, 62386],
+          ws1: [36252],
+          ws2: [39383],
+          ws3: [],
+        },
+      ],
+    });
+    assert.equal(single.changed, true);
+    assert.equal(single.updatedSpecCount, 1);
+    assert.ok(single.xml.includes('<WeaponSet1 nodes="36252"/>'));
+    assert.ok(!single.xml.includes("<WeaponSet3"));
+    assert.ok(!single.xml.includes("9999"));
+    assert.ok(!single.xml.includes("8888"));
+    assert.ok(!single.xml.includes('nodeId="11753"'));
+
+    // Applying identical spec again reports changed=false
+    const noop = applyTreeSpecsToBuildXml(single.xml, {
+      specs: [
+        {
+          title: "Stage 1",
+          shared: [50986, 62386],
+          ws1: [36252],
+          ws2: [39383],
+          ws3: [],
+        },
+      ],
+    });
+    assert.equal(noop.changed, false);
+
+    // Multi-spec batch updates Stage 1 and appends Stage 2 atomically
+    const multi = applyTreeSpecsToBuildXml(single.xml, {
+      specs: [
+        { title: "Stage 1", shared: [50986, 62386], ws1: [36252], ws2: [39383] },
+        { title: "Stage 2", shared: [50986, 62386], ws1: [36252], ws2: [39383], ws3: [55536] },
+      ],
+      activeSpec: 2,
+    });
+    assert.equal(multi.changed, true);
+    assert.equal(multi.addedSpecCount, 1);
+    assert.equal(multi.activeSpecIndex, 2);
+    assert.ok(multi.xml.includes('title="Stage 2"'));
+    assert.ok(multi.xml.includes('activeSpec="2"'));
+  });
+});

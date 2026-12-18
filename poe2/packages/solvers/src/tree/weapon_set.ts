@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { collectLockedNodeIds, ownValue } from "@pob4agents/core";
+import { collectLockedNodeIds, isWeaponSetEligible, ownValue } from "@pob4agents/core";
 import {
   auditResistances,
   effectiveAttrDeficits,
@@ -29,17 +29,10 @@ function isWeaponSetEligibleNode(graph: TreeGraph, nodeId: number): boolean {
   if (nd === undefined) {
     return false;
   }
-  if (
-    nd.isClassStart ||
-    nd.isAscendancyStart ||
-    nd.isAscendancy ||
-    nd.isJewelSocket ||
-    nd.kind === "keystone" ||
-    nd.disallowWeaponSet === true
-  ) {
-    return false;
-  }
-  return true;
+  const isAnointOnly =
+    nd.isBlighted === true ||
+    (nd.neighbors.length === 0 && !nd.isClassStart && !nd.isAscendancyStart && !nd.isAscendancy);
+  return isWeaponSetEligible({ ...nd, isAnointOnly });
 }
 
 function shortestPathToPool(

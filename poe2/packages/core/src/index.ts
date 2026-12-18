@@ -287,6 +287,13 @@ export type {
   BridgeTransport,
 } from "./transport.js";
 export {
+  evaluateWeaponSetEligibility,
+  isWeaponSetEligible,
+  type WeaponSetEligibilityInput,
+  type WeaponSetEligibilityResult,
+  type WeaponSetIneligibleReason,
+} from "./tree_eligibility.js";
+export {
   buildUnlockContextFromInfo,
   collectLockedNodeIds,
   evaluateNodeUnlockConstraint,

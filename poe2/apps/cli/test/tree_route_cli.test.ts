@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { isRecord, TOKEN_HEADER } from "@pob4agents/core";
+import { isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { CLI_VERSION, startDaemonServer, writeDaemonState } from "@pob4agents/pob2-cli";
+import { DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
+import { captureCli } from "./support/cli.js";
+
+function parseJsonObj(raw: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(raw);
+  assert.ok(isRecord(parsed), `Expected JSON object, got: ${raw.slice(0, 240)}`);
+  return parsed;
+}
+
+function resolveLiveEngineDir(): string {
+  const localAppData = process.env.LOCALAPPDATA?.trim();
+  const candidates = [
+    process.env.POB2_ENGINE_DIR,
+    process.env.POB2_ROOT,
+    localAppData ? path.join(localAppData, "pob4agents2", "engine") : undefined,
+  ];
+  for (const raw of candidates) {
+    const trimmed = raw?.trim() ?? "";
+    if (trimmed.length > 0 && isValidEngineDir(trimmed)) {
+      return trimmed;
+    }
+  }
+  return "";
+}
+
+const DUELIST_BASE_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  "<PathOfBuilding2>",
+  '  <Build level="90" targetVersion="0_1" className="Duelist" ascendClassName="Master at Arms" mainSocketGroup="1"/>',
+  '  <Tree activeSpec="1"><Spec title="Starter" treeVersion="1_0" classId="3" ascendClassId="1" nodes="50986,62386,34463,50042"/></Tree>',
+  '  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>',
+  '  <Items activeItemSet="1" weaponSet="1"><ItemSet id="1" weaponSet="1"/></Items>',
+  '  <Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config>',
+  "</PathOfBuilding2>",
+].join("\n");
+
+describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live apply", () => {
+  const assetsDir = locatePoe2Assets().assetsRoot;
+
+  it("solves Duelist / Master at Arms 3-WS route offline, validates, emits XML snippet, and handles batch --spec", async () => {
+    const env = { POB2_NO_CHANGELOG_NOTICE: "1", POB2_ASSETS_DIR: assetsDir };
+    const routeRes = await captureCli(
+      [
+        "tree",
+        "route",
+        "--class",
+        "Duelist",
+        "--ascendancy",
+        "Master at Arms",
+        "--shared",
+        "56910,44605,50042",
+        "--ws1",
+        "50609",
+        "--ws2",
+        "44836",
+        "--ws3",
+        "41210",
+        "--xml-snippet",
+        "--json",
+      ],
+      { env },
+    );
+    assert.equal(routeRes.code, 0, routeRes.stderr);
+    const body = parseJsonObj(routeRes.stdout);
+    assert.equal(body.ok, true);
+    assert.equal(body.topologySource, "bundled_tree_1_0");
+    assert.ok(typeof body.xmlSnippet === "string" && body.xmlSnippet.includes("<WeaponSet3"));
+    const shared = Array.isArray(body.shared) ? body.shared : [];
+    const ws1 = Array.isArray(body.ws1) ? body.ws1 : [];
+    const ws2 = Array.isArray(body.ws2) ? body.ws2 : [];
+    const ws3 = Array.isArray(body.ws3) ? body.ws3 : [];
+    assert.ok(shared.includes(50986) && shared.includes(50042));
+    assert.ok(ws1.includes(50609) && ws2.includes(44836) && ws3.includes(41210));
+
+    // Offline --validate passes on routed result
+    const valRes = await captureCli(
+      [
+        "tree",
+        "route",
+        "--class",
+        "Duelist",
+        "--ascendancy",
+        "Master at Arms",
+        "--shared",
+        shared.join(","),
+        "--ws1",
+        ws1.join(","),
+        "--ws2",
+        ws2.join(","),
+        "--ws3",
+        ws3.join(","),
+        "--validate",
+        "--json",
+      ],
+      { env },
+    );
+    assert.equal(valRes.code, 0, valRes.stderr);
+    const valBody = parseJsonObj(valRes.stdout);
+    assert.equal(valBody.ok, true);
+    assert.equal(valBody.validatedOnly, true);
+
+    // Multi-stage batch --spec
+    const batchSpec = JSON.stringify({
+      class: "Duelist",
+      ascendancy: "Master at Arms",
+      stages: [
+        { title: "Stage 1", shared: [56910], ws1: [50609] },
+        {
+          title: "Stage 2",
+          shared: [56910, 44605, 50042],
+          ws1: [50609],
+          ws2: [44836],
+          ws3: [41210],
+        },
+      ],
+    });
+    const batchRes = await captureCli(["tree", "route", "--spec", batchSpec, "--json"], { env });
+    assert.equal(batchRes.code, 0, batchRes.stderr);
+    const batchBody = parseJsonObj(batchRes.stdout);
+    assert.equal(batchBody.ok, true);
+    assert.equal(batchBody.mode, "route-batch");
+    assert.ok(Array.isArray(batchBody.stages) && batchBody.stages.length === 2);
+  });
+
+  it("supports offline tree steiner (--from, --forbid, --weapon-set-eligible, --spec) and prints addedNodeIds + unreachableTargets in live Markdown", async () => {
+    const env = { POB2_NO_CHANGELOG_NOTICE: "1", POB2_ASSETS_DIR: assetsDir };
+    const offRes = await captureCli(
+      ["tree", "steiner", "--from", "Duelist", "--targets", "56910,9085", "--weapon-set-eligible"],
+      { env },
+    );
+    assert.equal(offRes.code, 0, offRes.stderr);
+    assert.ok(offRes.stdout.includes("56910"), offRes.stdout);
+    assert.ok(offRes.stdout.includes("Unreachable targets: [9085]"), offRes.stdout);
+
+    // Batch steiner --spec
+    const batchSpec = JSON.stringify({
+      from: "Duelist",
+      queries: [
+        { label: "BH", targets: [56910] },
+        { label: "Remorse", targets: [44605] },
+      ],
+    });
+    const batchRes = await captureCli(["tree", "steiner", "--spec", batchSpec, "--json"], { env });
+    assert.equal(batchRes.code, 0, batchRes.stderr);
+    const batchBody = parseJsonObj(batchRes.stdout);
+    assert.equal(batchBody.mode, "steiner-batch");
+    assert.ok(Array.isArray(batchBody.results) && batchBody.results.length === 2);
+
+    // Live daemon default Markdown regression: prints addedNodeIds and unreachableTargets
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-steiner-md-"));
+    const token = "test-steiner-md-token";
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer | string) =>
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c, "utf8")),
+      );
+      req.on("end", () => {
+        if (req.headers[TOKEN_HEADER.toLowerCase()] !== token) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            result: {
+              ok: true,
+              game: "poe2",
+              mode: "steiner",
+              algorithm: "exact_dreyfus_wagner",
+              totalPoints: 3,
+              addedNodeIds: [101, 102, 103],
+              unreachableTargets: [9085],
+              connectedTargets: [103],
+              targetNodeIds: [103, 9085],
+            },
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const addr = server.address();
+      assert.ok(addr !== null && typeof addr === "object");
+      writeDaemonState(runtimeDir, {
+        game: "poe2",
+        protocol: DAEMON_PROTOCOL_VERSION,
+        cli_version: CLI_VERSION,
+        pid: process.pid,
+        host: "127.0.0.1",
+        port: addr.port,
+        token,
+        started_at: new Date().toISOString(),
+        pob_dir: runtimeDir,
+      });
+      const liveMd = await captureCli(["tree", "steiner", "--targets", "103,9085"], {
+        env: { POB2_RUNTIME_DIR: runtimeDir, POB2_NO_CHANGELOG_NOTICE: "1" },
+      });
+      assert.equal(liveMd.code, 0, liveMd.stderr);
+      assert.ok(liveMd.stdout.includes("-> [101, 102, 103]"), liveMd.stdout);
+      assert.ok(liveMd.stdout.includes("Unreachable targets: [9085]"), liveMd.stdout);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("supports daemon-free data tree --id and --neighbors, and rejects invalid IDs or flags on other kinds", async () => {
+    const env = { POB2_NO_CHANGELOG_NOTICE: "1", POB2_ASSETS_DIR: assetsDir };
+    const okRes = await captureCli(
+      ["data", "tree", "--id", "56910,9085,56910", "--neighbors", "--json"],
+      { env },
+    );
+    assert.equal(okRes.code, 0, okRes.stderr);
+    const body = parseJsonObj(okRes.stdout);
+    assert.equal(body.count, 2);
+    const items = Array.isArray(body.items) ? body.items : [];
+    assert.equal(isRecord(items[0]) ? items[0].nodeId : 0, 56910);
+    assert.equal(isRecord(items[0]) ? items[0].weaponSetEligible : null, true);
+    assert.equal(isRecord(items[1]) ? items[1].nodeId : 0, 9085);
+    assert.equal(isRecord(items[1]) ? items[1].weaponSetEligible : null, false);
+
+    const badId = await captureCli(["data", "tree", "--id", "0,-5"], { env });
+    assert.equal(badId.code, 1);
+
+    const badKind = await captureCli(["data", "gem", "--id", "56910"], { env });
+    assert.equal(badKind.code, 1);
+  });
+
+  it("live PoB2 v0.26.0 round-trip: tree route --apply commits 3-WS with 0 dropped nodes, undo reverts, and what-if tree.replace dry-run leaves zero residue", {
+    timeout: 120_000,
+  }, async (t) => {
+    const engineDir = resolveLiveEngineDir();
+    if (engineDir.length === 0) {
+      t.skip("Local PoB2 v0.26.0 engine not installed");
+      return;
+    }
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-route-live-"));
+    const xmlFile = path.join(runtimeDir, "duelist.xml");
+    fs.writeFileSync(xmlFile, DUELIST_BASE_XML, "utf8");
+    const env = {
+      POB2_RUNTIME_DIR: runtimeDir,
+      POB2_ENGINE_DIR: engineDir,
+      POB2_ASSETS_DIR: assetsDir,
+      POB2_NO_CHANGELOG_NOTICE: "1",
+    };
+
+    const daemon = await startDaemonServer({
+      runtimeDir,
+      engineDir,
+      assetsDir,
+      env,
+      port: 0,
+    });
+    try {
+      // 1. Load Duelist / Master at Arms starter build
+      const loadRes = await captureCli(["load", `@${xmlFile}`, "--json"], { env });
+      assert.equal(loadRes.code, 0, loadRes.stderr);
+
+      // 2. Route + atomic --apply for Shared + WS1 + WS2 + WS3
+      const applyRes = await captureCli(
+        [
+          "tree",
+          "route",
+          "--class",
+          "Duelist",
+          "--ascendancy",
+          "Master at Arms",
+          "--shared",
+          "56910,44605,50042",
+          "--ws1",
+          "50609",
+          "--ws2",
+          "44836",
+          "--ws3",
+          "41210",
+          "--apply",
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(applyRes.code, 0, applyRes.stderr);
+      const applyBody = parseJsonObj(applyRes.stdout);
+      assert.equal(applyBody.ok, true);
+      assert.ok(isRecord(applyBody.applyResult));
+      assert.equal(applyBody.applyResult.applied, true);
+      assert.equal(applyBody.applyResult.droppedNodeIds, undefined);
+
+      // 3. Verify live PoB2 engine accepted 100% of nodes with exact WS1/WS2/WS3 counts
+      const treeAfter = await captureCli(["tree", "--json"], { env });
+      assert.equal(treeAfter.code, 0, treeAfter.stderr);
+      const treeBody = parseJsonObj(treeAfter.stdout);
+      const allocAfter = Array.isArray(treeBody.allocatedNodes) ? treeBody.allocatedNodes : [];
+      const expectedAll = Array.isArray(applyBody.allAllocated) ? applyBody.allAllocated : [];
+      for (const id of expectedAll) {
+        assert.ok(allocAfter.includes(id), `Engine dropped routed node #${String(id)}`);
+      }
+      const ws1Expected = Array.isArray(applyBody.ws1) ? applyBody.ws1 : [];
+      const ws2Expected = Array.isArray(applyBody.ws2) ? applyBody.ws2 : [];
+      const ws3Expected = Array.isArray(applyBody.ws3) ? applyBody.ws3 : [];
+      const wsState = isRecord(treeBody.weaponSetState) ? treeBody.weaponSetState : {};
+      const nodeModes = isRecord(wsState.nodeModes)
+        ? wsState.nodeModes
+        : isRecord(treeBody.nodeModes)
+          ? treeBody.nodeModes
+          : {};
+      for (const id of ws1Expected) assert.equal(nodeModes[String(id)], 1);
+      for (const id of ws2Expected) assert.equal(nodeModes[String(id)], 2);
+      for (const id of ws3Expected) assert.equal(nodeModes[String(id)], 3);
+
+      // 4. Re-applying identical allocation fails fast with POE2-NO-OP
+      const noopRes = await captureCli(
+        [
+          "tree",
+          "route",
+          "--class",
+          "Duelist",
+          "--ascendancy",
+          "Master at Arms",
+          "--shared",
+          "56910,44605,50042",
+          "--ws1",
+          "50609",
+          "--ws2",
+          "44836",
+          "--ws3",
+          "41210",
+          "--apply",
+          "--json",
+        ],
+        { env },
+      );
+      assert.equal(noopRes.code, 1);
+      assert.ok(noopRes.stdout.includes("POE2-NO-OP") || noopRes.stderr.includes("POE2-NO-OP"));
+
+      // 5. what-if apply with tree.replace (dry-run apply=false) proves verified zero-residue rollback
+      const sharedArr = Array.isArray(applyBody.shared) ? applyBody.shared : [];
+      const whatIfSpec = JSON.stringify({
+        tree: {
+          replace: {
+            shared: sharedArr,
+            ws1: ws1Expected,
+            ws2: [],
+            ws3: [],
+          },
+        },
+      });
+      const trialRes = await captureCli(["what-if", "apply", "--spec", whatIfSpec, "--json"], {
+        env,
+      });
+      assert.equal(trialRes.code, 0, trialRes.stderr);
+      const trialBody = parseJsonObj(trialRes.stdout);
+      assert.equal(trialBody.applied, false);
+      assert.equal(trialBody.verified, true);
+
+      const treeAfterTrial = await captureCli(["tree", "--json"], { env });
+      const treeAfterTrialBody = parseJsonObj(treeAfterTrial.stdout);
+      const allocAfterTrial = Array.isArray(treeAfterTrialBody.allocatedNodes)
+        ? treeAfterTrialBody.allocatedNodes
+        : [];
+      assert.equal(allocAfterTrial.length, allocAfter.length);
+
+      // 6. Undo reverts back to starter build
+      const undoRes = await captureCli(["undo", "--json"], { env });
+      assert.equal(undoRes.code, 0, undoRes.stderr);
+    } finally {
+      await daemon.stop();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+});

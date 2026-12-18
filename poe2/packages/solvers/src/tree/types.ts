@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { NodeUnlockConstraint, NodeUnlockContext } from "@pob4agents/core";
+import type {
+  TreeRouteConflictEntry,
+  TreeRouteIneligibleEntry,
+  TreeRouteOverCapEntry,
+  TreeRouteValidationResult,
+} from "@pob4agents/schema";
 import type { ResistancePolicy, StatSnapshot } from "../rebalance/types.js";
 
 export const DEFAULT_PRUNE_MAX_CLUSTER_SIZE = 14;
@@ -24,9 +30,17 @@ export interface TreeNode {
   readonly nameZh?: string | undefined;
   readonly kind: PassiveNodeKind;
   readonly isAscendancy: boolean;
+  readonly ascendancyName?: string | undefined;
   readonly isClassStart: boolean;
   readonly isAscendancyStart: boolean;
   readonly isJewelSocket: boolean;
+  readonly containJewelSocket?: boolean | undefined;
+  readonly isMultipleChoice?: boolean | undefined;
+  readonly isMultipleChoiceOption?: boolean | undefined;
+  readonly isMultipleChoiceVariant?: boolean | undefined;
+  readonly isBlighted?: boolean | undefined;
+  readonly isMastery?: boolean | undefined;
+  readonly isFreeAllocate?: boolean | undefined;
   readonly groupId: number;
   readonly stats: readonly string[];
   readonly neighbors: readonly number[];
@@ -131,6 +145,11 @@ export interface EvaluatedPruneBranch extends PrunableBranch {
   readonly parentProtectedCluster?: ParentProtectedClusterNote | undefined;
 }
 
+export interface SteinerPathExtraOptions {
+  readonly forbidNodeIds?: ReadonlySet<number> | undefined;
+  readonly weaponSetEligibleOnly?: boolean | undefined;
+}
+
 export interface SteinerPathResult {
   readonly ok: true;
   readonly targetNodeIds: readonly number[];
@@ -139,6 +158,71 @@ export interface SteinerPathResult {
   readonly addedNodeIds: readonly number[];
   readonly totalPoints: number;
   readonly algorithm: "exact_dreyfus_wagner" | "metric_closure_mst";
+}
+
+export interface TreeRouteValidateInput {
+  readonly graph: TreeGraph;
+  readonly rootIds: readonly number[];
+  readonly ascendancyName?: string | undefined;
+  readonly ascendancyRootIds?: readonly number[] | undefined;
+  readonly shared: readonly number[];
+  readonly ws1?: readonly number[] | undefined;
+  readonly ws2?: readonly number[] | undefined;
+  readonly ws3?: readonly number[] | undefined;
+  readonly forbidNodeIds?: readonly number[] | undefined;
+  readonly wsCap: number;
+  readonly unlockContext?: NodeUnlockContext | undefined;
+}
+
+export interface TreeRouteSolveInput {
+  readonly graph: TreeGraph;
+  readonly rootIds: readonly number[];
+  readonly ascendancyName?: string | undefined;
+  readonly ascendancyRootIds?: readonly number[] | undefined;
+  readonly sharedTargets: readonly number[];
+  readonly ws1Targets?: readonly number[] | undefined;
+  readonly ws2Targets?: readonly number[] | undefined;
+  readonly ws3Targets?: readonly number[] | undefined;
+  readonly forbidNodeIds?: readonly number[] | undefined;
+  readonly wsCap: number;
+  readonly autoPromoteBridges?: boolean | undefined;
+  readonly unlockContext?: NodeUnlockContext | undefined;
+}
+
+export interface TreeRoutePointSummary {
+  readonly sharedPoints: number;
+  readonly ascendancyPoints: number;
+  readonly ws1Points: number;
+  readonly ws2Points: number;
+  readonly ws3Points: number;
+  readonly totalPassivePoints: number;
+  readonly wsCap: number;
+  readonly weaponSetCount: 2 | 3;
+}
+
+export interface TreeRouteUnreachableSummary {
+  readonly shared: readonly number[];
+  readonly ws1: readonly number[];
+  readonly ws2: readonly number[];
+  readonly ws3: readonly number[];
+}
+
+export interface TreeRouteSolveResult {
+  readonly ok: boolean;
+  readonly shared: readonly number[];
+  readonly ws1: readonly number[];
+  readonly ws2: readonly number[];
+  readonly ws3: readonly number[];
+  readonly allAllocated: readonly number[];
+  readonly points: TreeRoutePointSummary;
+  readonly unknownNodeIds: readonly number[];
+  readonly unreachable: TreeRouteUnreachableSummary;
+  readonly conflicts: readonly TreeRouteConflictEntry[];
+  readonly ineligible: readonly TreeRouteIneligibleEntry[];
+  readonly overCap: readonly TreeRouteOverCapEntry[];
+  readonly bridgeCandidates: readonly number[];
+  readonly promotedBridges: readonly number[];
+  readonly validation: TreeRouteValidationResult;
 }
 
 export interface WeaponSetCandidateNode {

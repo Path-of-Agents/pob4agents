@@ -95,6 +95,16 @@ function specUsesCustomMods(spec: WhatIfMutationSpec): boolean {
   return false;
 }
 
+function specUsesTreeReplace(spec: WhatIfMutationSpec): boolean {
+  if (spec.treeReplace !== undefined) {
+    return true;
+  }
+  if (spec.ops !== undefined) {
+    return spec.ops.some((sub) => specUsesTreeReplace(sub));
+  }
+  return false;
+}
+
 function buildDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
   const out: Record<string, WhatIfMetricDelta> = {};
   for (const row of diff.deltas) {
@@ -165,7 +175,7 @@ export async function runWhatIf(
     },
     {
       apply: doApply,
-      scope: "ACTIVE_SETS",
+      scope: specUsesTreeReplace(spec) ? "REPLACES_BUILD" : "ACTIVE_SETS",
       verifyRestore: options.verifyRestore ?? true,
       isolatedDerivedStats: options.isolatedDerivedStats ?? DERIVED_CACHE_STAT_KEYS,
     },

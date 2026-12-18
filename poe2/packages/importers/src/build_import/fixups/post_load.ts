@@ -26,6 +26,7 @@ import {
   scanResOverrideLinesInItems,
 } from "./res_override.js";
 import {
+  buildTreeDisconnectedWsContext,
   extractAlternateClassStartsFromXml,
   extractEquippedItemsFromXml,
   formatBondedNonShamanWarning,
@@ -571,7 +572,14 @@ async function detectDisconnectedTreeNodes(
         droppedNodeIds: capped,
       },
     ],
-    warnings: [formatTreeDisconnectedWarning(requestedSet.size, loadedCount, droppedIds)],
+    warnings: [
+      formatTreeDisconnectedWarning(
+        requestedSet.size,
+        loadedCount,
+        droppedIds,
+        buildTreeDisconnectedWsContext(options.inputXml, droppedIds),
+      ),
+    ],
     disconnectedNodesDropped: droppedIds.length,
     requestedNodeCount: requestedSet.size,
     loadedNodeCount: loadedCount,

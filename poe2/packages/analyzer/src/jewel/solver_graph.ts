@@ -32,9 +32,18 @@ export function topologyToTreeGraph(
         : {}),
       kind: passiveKind(tn),
       isAscendancy: tn.isAscendancy,
+      ...(tn.ascendancyName !== undefined && tn.ascendancyName.length > 0
+        ? { ascendancyName: tn.ascendancyName }
+        : {}),
       isClassStart: tn.isClassStart,
       isAscendancyStart: tn.isAscendancyStart,
       isJewelSocket: tn.isJewelSocket,
+      ...(tn.containJewelSocket === true ? { containJewelSocket: true } : {}),
+      ...(tn.isMultipleChoice === true ? { isMultipleChoice: true } : {}),
+      ...(tn.isMultipleChoiceOption === true ? { isMultipleChoiceOption: true } : {}),
+      ...(tn.isMultipleChoiceVariant === true ? { isMultipleChoiceVariant: true } : {}),
+      ...(tn.isBlighted === true ? { isBlighted: true } : {}),
+      ...(tn.isMastery === true ? { isMastery: true } : {}),
       groupId: tn.groupId,
       stats: tn.stats,
       neighbors: tn.neighbors,

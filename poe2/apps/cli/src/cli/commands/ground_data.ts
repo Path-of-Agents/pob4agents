@@ -28,6 +28,7 @@ import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
+import { parseIntCsv } from "./builds/tree_offline.js";
 import { formatDataItemLines, formatFilteredUnobtainableGemsLines } from "./data_format.js";
 import {
   renderGroundBatchLookupMarkdown,
@@ -418,8 +419,9 @@ function handleDataGroup(ctx: CliCommandContext): number {
     ctx.subArgs.slice(1),
     {
       positionals: Number.POSITIVE_INFINITY,
-      booleans: ["--tameable", "--include-unobtainable"],
+      booleans: ["--tameable", "--include-unobtainable", "--neighbors"],
       strings: ["--realm", "--limit", "--max-spirit", "--engine-dir", "--spectres-lua"],
+      multiples: ["--id"],
     },
     `data ${rawKind}`,
   );
@@ -429,6 +431,34 @@ function handleDataGroup(ctx: CliCommandContext): number {
       "POE2-INVALID-ARGS",
       "InvalidArgs",
       "Option '--include-unobtainable' is only valid for 'pob2 data gem'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const rawIdArgs = parsed.multiples.get("--id") ?? [];
+  const includeNeighbors = parsed.booleans.get("--neighbors") === true;
+  if ((rawIdArgs.length > 0 || includeNeighbors) && rawKind !== "tree") {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Options '--id' and '--neighbors' are only valid for 'pob2 data tree'.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  const treeNodeIds: number[] = [];
+  const seenTreeIds = new Set<number>();
+  for (const rawIdChunk of rawIdArgs) {
+    for (const nid of parseIntCsv(rawIdChunk, "--id")) {
+      if (!seenTreeIds.has(nid)) {
+        seenTreeIds.add(nid);
+        treeNodeIds.push(nid);
+      }
+    }
+  }
+  if (includeNeighbors && treeNodeIds.length === 0) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Option '--neighbors' requires '--id <id1,id2,...>'.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
@@ -463,6 +493,13 @@ function handleDataGroup(ctx: CliCommandContext): number {
     tameableOnly: parsed.booleans.get("--tameable") === true,
     maxSpirit,
     includeUnobtainable,
+    ...(treeNodeIds.length > 0
+      ? {
+          treeNodeIds,
+          includeNeighbors,
+          preferBundledTree: engineDirRaw === undefined,
+        }
+      : {}),
   });
 
   const countLabel =
@@ -509,6 +546,9 @@ function handleDataGroup(ctx: CliCommandContext): number {
   }
   if (res.r05Disclosure !== undefined) {
     lines.push(`- ${res.r05Disclosure}`);
+  }
+  if (res.missingNodeIds !== undefined && res.missingNodeIds.length > 0) {
+    lines.push(`- Missing node IDs: [${res.missingNodeIds.join(", ")}]`);
   }
   for (const w of res.warnings) {
     lines.push(`- [warning] ${w}`);
@@ -570,8 +610,8 @@ export function registerGroundAndDataCommands(registry: CliCommandRegistry): voi
       },
       {
         name: "tree",
-        usage: "[<query>] [--limit 20]",
-        summary: "Search passive tree notables, classes, and jewel sockets.",
+        usage: "[<query>] [--id <id1,id2,...> [--neighbors]] [--limit 20]",
+        summary: "Search passive tree notables/classes/sockets or look up exact node IDs (<15ms).",
       },
       {
         name: "supports",

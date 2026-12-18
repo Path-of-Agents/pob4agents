@@ -48,6 +48,7 @@ import { registerAblateHandler } from "./ablate.js";
 import { requireBridgePool } from "./engine.js";
 import { registerItemEvalHandlers } from "./item_eval.js";
 import { registerSkillsSupportsHandler } from "./skills_supports.js";
+import { handleTreeApplyRpc } from "./tree_apply.js";
 import { handleTreeOptimizeRpc } from "./tree_optimize.js";
 import { runKeepingRev, wrapBridgeClientAsAnalyzerWorker } from "./worker_bridge.js";
 
@@ -553,6 +554,7 @@ export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("tree_optimize", async (params) =>
     handleTreeOptimizeRpc(host, params, runAnalyzerOnSlot),
   );
+  host.registerRpcHandler("tree_apply", async (params) => handleTreeApplyRpc(host, params));
   registerMutationAndItemRpcHandlers(host);
   // Downstream optimisations (`ablate`, `skills supports`) share the same red-text gate.
   const runGated = (
