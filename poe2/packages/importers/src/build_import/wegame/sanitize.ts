@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, readOptionalNumber, readOptionalString } from "@pob4agents/core";
+import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import { isRecord } from "../../shared/guards.js";
 
 export const WEGAME_METHODS = [
@@ -177,7 +178,7 @@ export function sanitizeWeGameResponses(
 
   const level = readOptionalNumber(roleObj, "level");
   const className = (readOptionalString(roleObj, "class_name") ?? "").trim();
-  if (level === undefined || !Number.isInteger(level) || level < 1 || level > 100) {
+  if (level === undefined || !Number.isInteger(level) || level < 1 || level > MAX_CHARACTER_LEVEL) {
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",

@@ -10,7 +10,7 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
-import type { SquireEquipmentSlotName } from "@pob4agents/schema";
+import { MAX_CHARACTER_LEVEL, type SquireEquipmentSlotName } from "@pob4agents/schema";
 import type { GameDataStore } from "../../game_data/store.js";
 import { CLASS_SPECS, type ClassSpec } from "../wegame/tables.js";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
@@ -335,7 +335,7 @@ export function convertD2CorePlanToPob2Xml(
     if (rawVar === undefined) continue;
     const name = (readOptionalString(rawVar, "name") ?? "").trim() || `Variant ${i + 1}`;
     const rawLevel = readNumberOr(rawVar, "level", 1);
-    const level = Math.min(100, Math.max(1, Math.trunc(rawLevel)));
+    const level = Math.min(MAX_CHARACTER_LEVEL, Math.max(1, Math.trunc(rawLevel)));
     const rawPassives = rawVar.passives ?? (i === 0 ? plan.rawPassives : undefined);
     const passives = parseD2CorePassives(
       rawPassives,

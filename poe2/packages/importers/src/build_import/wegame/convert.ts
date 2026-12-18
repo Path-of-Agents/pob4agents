@@ -11,6 +11,7 @@ import {
   SQUIRE_SKILL_NAME,
   validateBuildXml,
 } from "@pob4agents/core";
+import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import { isRecord } from "../../shared/guards.js";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
 import { extractEquipmentJewelBindings } from "./equipment_jewels.js";
@@ -383,7 +384,7 @@ export function convertWeGameBundleToPob2Xml(
     );
   }
   const level = readOptionalNumber(role, "level");
-  if (level === undefined || !Number.isInteger(level) || level < 1 || level > 100) {
+  if (level === undefined || !Number.isInteger(level) || level < 1 || level > MAX_CHARACTER_LEVEL) {
     throw new AppError(
       "POE2-IMPORT-ERROR",
       "ImportError",
