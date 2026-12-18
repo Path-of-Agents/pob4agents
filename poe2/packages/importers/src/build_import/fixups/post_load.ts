@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  isRecord,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
@@ -13,7 +14,6 @@ import {
   loadTreeGraphFromTree,
   type TreeGraphData,
 } from "@pob4agents/lua-bridge";
-import { isRecord } from "../../shared/guards.js";
 import { extractActiveSpecNodeIds } from "../classify.js";
 import {
   formatFoxIdolUnsimulatedWarning,

@@ -2,6 +2,7 @@
 import {
   AppError,
   EXIT_CODES,
+  isRecord,
   isSquireSkillGemIdentity,
   ownValue,
   readNonBlankString,
@@ -12,7 +13,6 @@ import {
   validateBuildXml,
 } from "@pob4agents/core";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
-import { isRecord } from "../../shared/guards.js";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
 import { extractEquipmentJewelBindings } from "./equipment_jewels.js";
 import {

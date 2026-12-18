@@ -5,10 +5,10 @@ import {
   echoArg,
   foldHan,
   hasForbiddenSubmissionControlChars,
+  isRecord,
   readOptionalString,
 } from "@pob4agents/core";
 import type { Trade2StatFilter } from "@pob4agents/schema";
-import { isRecord } from "../shared/guards.js";
 
 export const TRADE2_STAT_GROUP_TYPES = [
   "explicit",

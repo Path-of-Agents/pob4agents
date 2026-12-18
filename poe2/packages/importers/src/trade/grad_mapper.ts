@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { roundDecimals as roundTo } from "@pob4agents/core";
 import type { Trade2QueryBody, Trade2StatFilter, Trade2StatGroup } from "@pob4agents/schema";
-import { roundTo } from "../shared/guards.js";
 import {
   ATTACK_FLAT_SLOTS,
   ATTR_STAT_IDS,

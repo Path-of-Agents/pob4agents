@@ -5,6 +5,8 @@ import {
   echoArg,
   hasForbiddenSubmissionControlChars,
   hasPrototypePollutionKey,
+  isRecord,
+  isUnknownArray,
   ownValue,
 } from "@pob4agents/core";
 import {
@@ -17,7 +19,6 @@ import {
   type Trade2StatFilter,
   type Trade2StatGroup,
 } from "@pob4agents/schema";
-import { deepCloneJson, isRecord } from "../shared/guards.js";
 import { gzipDecodeBase64Url, gzipEncodeBase64UrlNoPad } from "../shared/gzip_pure.js";
 
 export { TRADE2_REALM_HOSTS };
@@ -96,6 +97,25 @@ const KNOWN_INNER_QUERY_KEYS: ReadonlySet<string> = new Set([
   "filters",
   "status",
 ]);
+
+function deepCloneJson(value: unknown): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (isUnknownArray(value)) {
+    return value.map((item) => deepCloneJson(item));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    Object.defineProperty(out, k, {
+      value: deepCloneJson(v),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return out;
+}
 
 /**
  * Deep-clone `body`, hard-lock `query.status = { option: "securable" }`, and validate via Zod v4.

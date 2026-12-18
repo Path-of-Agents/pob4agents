@@ -8,12 +8,12 @@ import {
   findSupportUnlockers,
   foldHan,
   formatSkillTypeExpression,
+  normalizeLookupKey,
   resolveActivePartWithSupports,
   type SupportMatcherActivePartInput,
   type SupportMatchResult,
 } from "@pob4agents/core";
 import type { Trade2Realm } from "@pob4agents/schema";
-import { normalizeLookupKey } from "../shared/guards.js";
 import { getGameDataStore } from "./store.js";
 import {
   type ActiveSkillPartRecord,

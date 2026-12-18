@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue, readOptionalNumber, readOptionalString } from "@pob4agents/core";
-import { isRecord, isUnknownArray, roundTo } from "../shared/guards.js";
+import {
+  isRecord,
+  isUnknownArray,
+  ownValue,
+  readOptionalNumber,
+  readOptionalString,
+  roundDecimals as roundTo,
+} from "@pob4agents/core";
 import {
   ANCHOR_META_CHAOS,
   ANCHOR_META_DIVINE,

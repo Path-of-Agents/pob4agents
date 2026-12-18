@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  isRecord,
   isSquireSkillGemIdentity,
   ownValue,
   readNonBlankString,
@@ -7,7 +8,6 @@ import {
   readOptionalNumber,
   readOptionalString,
 } from "@pob4agents/core";
-import { isRecord } from "../../shared/guards.js";
 import {
   formatUnrecognizedSkillGroupNote,
   formatUnrecognizedSupportsNote,

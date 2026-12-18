@@ -4,13 +4,13 @@ import {
   foldHan,
   hasCjk,
   hasPrototypePollutionKey,
+  isRecord,
   normalizeLookupKey,
   readOptionalBoolean,
   readOptionalString,
 } from "@pob4agents/core";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import { RELIC_BASES, TABLET_BASES, TABLET_UNIQUES } from "../game_data/tablet_relic_dict.js";
-import { isRecord } from "../shared/guards.js";
 import { lockSecurableQuery } from "./securable.js";
 
 const DNT_ITEM_RE = /\[DNT\]/i;

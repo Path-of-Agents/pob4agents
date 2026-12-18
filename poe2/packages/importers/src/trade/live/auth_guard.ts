@@ -6,6 +6,7 @@ import {
   APP_DIR_NAME,
   AppError,
   EXIT_CODES,
+  isRecord,
   readOptionalString,
   redactSecrets,
   trimTrailingChars,
@@ -16,7 +17,6 @@ import type {
   Trade2DegradedReason,
   Trade2Realm,
 } from "@pob4agents/schema";
-import { isRecord } from "../../shared/guards.js";
 import { COMPLEXITY_BUDGET_AUTH, COMPLEXITY_BUDGET_GUEST } from "../complexity.js";
 import { TRADE2_REALM_HOSTS } from "../securable.js";
 

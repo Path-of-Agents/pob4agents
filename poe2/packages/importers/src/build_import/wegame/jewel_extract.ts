@@ -2,12 +2,13 @@
 import {
   AppError,
   EXIT_CODES,
+  isRecord,
+  isUnknownArray,
   ownValue,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
 } from "@pob4agents/core";
-import { isRecord, isUnknownArray } from "../../shared/guards.js";
 import { trimTrailingColons } from "./fallback_matchers.js";
 import { resolveJewelBaseFromMetadataId } from "./tables.js";
 import { cleanWeGameText, normWeGameKey, type WeGameTranslator } from "./translate.js";

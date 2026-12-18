@@ -5,6 +5,7 @@ import zlib from "node:zlib";
 import {
   AppError,
   EXIT_CODES,
+  isRecord,
   POB2_ENV_KEYS,
   stripRichLinks,
   trimTrailingChars,
@@ -23,7 +24,6 @@ import {
   type NetHttpClient,
   type RetrySleepFn,
 } from "../../http/net_http.js";
-import { isRecord } from "../../shared/guards.js";
 import { checkPublicHttpsUrl } from "../url_guard.js";
 import { callWeGameEndpointWithRetry, createWeGameAbortError } from "./retry.js";
 import {

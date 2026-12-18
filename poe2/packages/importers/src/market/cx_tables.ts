@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ownValue } from "@pob4agents/core";
-import { normalizeCanonicalKey } from "../shared/guards.js";
 
 export const MIN_TRUSTED_VOLUME_DIV = 0.08;
 export const HIGH_CONFIDENCE_VOLUME_DIV = 0.5;
@@ -118,6 +117,15 @@ export const THIN_BOOK_FLOORS: Readonly<Record<string, number>> = {
 export const ANCHOR_META_DIVINE = "Metadata/Items/Currency/CurrencyModValues";
 export const ANCHOR_META_CHAOS = "Metadata/Items/Currency/CurrencyRerollRare";
 export const ANCHOR_META_EXALTED = "Metadata/Items/Currency/CurrencyAddModToRare";
+
+function normalizeCanonicalKey(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replaceAll("'", "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
 
 export function resolveCxCanonicalKey(
   rawId: string,

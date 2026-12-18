@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readNonBlankString, readOptionalNumber, readOptionalString } from "@pob4agents/core";
-import { isRecord, isUnknownArray } from "../../shared/guards.js";
+import {
+  isRecord,
+  isUnknownArray,
+  readNonBlankString,
+  readOptionalNumber,
+  readOptionalString,
+} from "@pob4agents/core";
 import type { WeGameTranslator } from "./translate.js";
 
 /**

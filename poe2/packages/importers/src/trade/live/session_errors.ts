@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   countCodepoints,
+  isRecord,
   readOptionalNumber,
   readOptionalString,
   sliceCodepoints,
 } from "@pob4agents/core";
 import type { Trade2AuthTier } from "@pob4agents/schema";
-import { isRecord } from "../../shared/guards.js";
 
 export const MAX_TRADE2_ERROR_MESSAGE_CHARS = 240;
 
