@@ -217,6 +217,58 @@ function hasIncomingConnectionFast(nodesRegion: string, id: number): boolean {
   return false;
 }
 
+function looksLikeBalancedMultilineTableSlice(
+  luaText: string,
+  bodyStart: number,
+  endMarker: number,
+): boolean {
+  const afterClose = endMarker + 3;
+  if (
+    afterClose < luaText.length &&
+    luaText.charCodeAt(afterClose) !== 10 &&
+    luaText.charCodeAt(afterClose) !== 13
+  ) {
+    return false;
+  }
+  let head = bodyStart;
+  while (head < endMarker && luaText.charCodeAt(head) <= 32) head += 1;
+  let tail = endMarker - 1;
+  while (tail >= head && luaText.charCodeAt(tail) <= 32) tail -= 1;
+  if (head > tail) return true;
+  const firstCh = luaText.charCodeAt(head);
+  const lastCh = luaText.charCodeAt(tail);
+  const validStart =
+    firstCh === 91 ||
+    (firstCh >= 65 && firstCh <= 90) ||
+    (firstCh >= 97 && firstCh <= 122) ||
+    firstCh === 95;
+  const validEnd = lastCh === 125 || lastCh === 44;
+  if (!validStart || !validEnd) return false;
+  // Verify the final entry line ends with balanced braces outside Lua strings.
+  let lastLineStart = luaText.lastIndexOf("\n", tail);
+  lastLineStart = lastLineStart < bodyStart ? bodyStart : lastLineStart + 1;
+  let depth = 0;
+  let inStr = false;
+  for (let i = lastLineStart; i <= tail; i += 1) {
+    const ch = luaText.charCodeAt(i);
+    if (inStr) {
+      if (ch === 92) {
+        i += 1;
+        continue;
+      }
+      if (ch === 34) inStr = false;
+    } else if (ch === 34) {
+      inStr = true;
+    } else if (ch === 123) {
+      depth += 1;
+    } else if (ch === 125) {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return !inStr && depth === 0;
+}
+
 function extractTopLevelTableFast(luaText: string, key: string): string | null {
   const needle = `\n${key}={`;
   const idx = luaText.indexOf(needle);
@@ -224,13 +276,17 @@ function extractTopLevelTableFast(luaText: string, key: string): string | null {
     const bodyStart = idx + needle.length;
     if (luaText.charCodeAt(bodyStart) === 10 || luaText.charCodeAt(bodyStart) === 13) {
       const endMarker = luaText.indexOf("\n},", bodyStart);
-      if (endMarker >= bodyStart) {
+      if (
+        endMarker >= bodyStart &&
+        looksLikeBalancedMultilineTableSlice(luaText, bodyStart, endMarker)
+      ) {
         return luaText.slice(bodyStart, endMarker);
       }
-    }
-    const close = findMatchingBrace(luaText, bodyStart - 1);
-    if (close >= bodyStart) {
-      return luaText.slice(bodyStart, close);
+    } else {
+      const close = findMatchingBrace(luaText, bodyStart - 1);
+      if (close >= bodyStart) {
+        return luaText.slice(bodyStart, close);
+      }
     }
   }
   return extractLuaTableBody(luaText, key, { topLevelReturn: true });

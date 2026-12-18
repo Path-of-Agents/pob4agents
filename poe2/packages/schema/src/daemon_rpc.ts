@@ -230,6 +230,7 @@ export const DAEMON_RPC_PARAMS = {
     ascendClassId: z.number().int().nonnegative().nullish(),
     ascendancyInternalId: str,
     wsCap: z.number().int().min(0).max(124).nullish(),
+    useEngineTree: bool,
     apply: bool,
     force: bool,
     red_text_ack: str,

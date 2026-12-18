@@ -136,6 +136,51 @@ async function verifyCreateSpecAndWhatIfReplace(params: {
   );
 }
 
+async function verifyLiveBatchActiveSpecAndNoOp(params: {
+  readonly runtimeDir: string;
+  readonly env: Readonly<NodeJS.ProcessEnv>;
+}): Promise<void> {
+  const { runtimeDir, env } = params;
+  const batchDoc = JSON.stringify({
+    class: "Duelist",
+    ascendancy: "Master at Arms",
+    stages: [
+      { title: "Starter", shared: [56910, 50042], ws1: [50609] },
+      { title: "Batch Endgame", shared: [56910, 44605, 50042], ws1: [50609], ws2: [44836] },
+    ],
+  });
+  // Combining --spec-index with multi-stage batch --apply fails closed with POE2-INVALID-ARGS
+  const badSpecIdx = await captureCli(
+    ["tree", "route", "--spec", batchDoc, "--spec-index", "1", "--apply", "--json"],
+    { runtimeDir, env },
+  );
+  assert.equal(badSpecIdx.code, 1);
+  assert.ok(
+    badSpecIdx.stdout.includes("POE2-INVALID-ARGS") ||
+      badSpecIdx.stderr.includes("POE2-INVALID-ARGS"),
+  );
+
+  // Batch --apply --active-spec 3 activates the newly appended "Batch Endgame" spec (Starter + Stage 2 Alt + Batch Endgame)
+  const batchApply = await captureCli(
+    ["tree", "route", "--spec", batchDoc, "--active-spec", "3", "--apply", "--json"],
+    { runtimeDir, env },
+  );
+  assert.equal(batchApply.code, 0, batchApply.stdout + batchApply.stderr);
+  const batchBody = parseJsonObj(batchApply.stdout);
+  assert.ok(isRecord(batchBody.applyResult));
+  assert.equal(batchBody.applyResult.applied, true);
+  assert.equal(batchBody.applyResult.activeSpecIndex, 3);
+  assert.equal(batchBody.applyResult.droppedNodeIds, undefined);
+
+  // Re-applying identical batch with same activeSpec returns POE2-NO-OP
+  const batchNoOp = await captureCli(
+    ["tree", "route", "--spec", batchDoc, "--active-spec", "3", "--apply", "--json"],
+    { runtimeDir, env },
+  );
+  assert.equal(batchNoOp.code, 1);
+  assert.ok(batchNoOp.stdout.includes("POE2-NO-OP") || batchNoOp.stderr.includes("POE2-NO-OP"));
+}
+
 describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live apply", () => {
   const assetsDir = locatePoe2Assets().assetsRoot;
 
@@ -516,6 +561,9 @@ describe("@pob4agents/pob2-cli tree route, steiner, data tree --id, and live app
         ws1Expected,
         baselineAllocCount: allocAfter.length,
       });
+
+      // 5b. Batch multi-stage --spec --apply --active-spec activation + POE2-NO-OP idempotency
+      await verifyLiveBatchActiveSpecAndNoOp({ runtimeDir, env });
 
       // 6. Undo reverts back to starter build
       const undoRes = await captureCli(["undo", "--json"], { runtimeDir, env });

@@ -383,7 +383,11 @@ function resolveRouteStagesFromArgs(params: {
   readonly liveClass: string | undefined;
   readonly liveAsc: string | undefined;
   readonly liveFrom: readonly number[] | undefined;
-}): { readonly stages: TreeRouteStageInput[]; readonly isBatch: boolean } {
+}): {
+  readonly stages: TreeRouteStageInput[];
+  readonly isBatch: boolean;
+  readonly specActiveSpec?: number | undefined;
+} {
   const { parsed, cwd, explicitWsCap, liveClass, liveAsc, liveFrom } = params;
   const cliFromIds = parseIntCsv(parsed.strings.get("--from"), "--from");
   const cliForbidIds = parseIntCsv(parsed.strings.get("--forbid"), "--forbid");
@@ -406,6 +410,7 @@ function resolveRouteStagesFromArgs(params: {
     if ("stages" in doc) {
       return {
         isBatch: true,
+        ...(doc.activeSpec !== undefined ? { specActiveSpec: doc.activeSpec } : {}),
         stages: doc.stages.map((st) =>
           mergeRouteStageDefaults(st, {
             class: doc.class ?? parsed.strings.get("--class") ?? liveClass,
@@ -496,6 +501,7 @@ export async function handleTreeRoute(
         "--slot",
         "--spec-title",
         "--spec-index",
+        "--active-spec",
         "--engine-dir",
       ],
     },
@@ -540,7 +546,7 @@ export async function handleTreeRoute(
     }
   }
 
-  const { stages, isBatch } = resolveRouteStagesFromArgs({
+  const { stages, isBatch, specActiveSpec } = resolveRouteStagesFromArgs({
     parsed,
     cwd: ctx.cwd,
     explicitWsCap,
@@ -563,14 +569,28 @@ export async function handleTreeRoute(
       );
     }
     const specIndex = parseIntFlag(parsed.strings.get("--spec-index"), "--spec-index", { min: 1 });
+    if (specIndex !== undefined && stages.length > 1) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "Cannot combine --spec-index with multi-stage --spec batch apply (match specs by title or omit --spec-index).",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+    const cliActiveSpec = parseIntFlag(parsed.strings.get("--active-spec"), "--active-spec", {
+      min: 1,
+    });
+    const activeSpec = cliActiveSpec ?? specActiveSpec;
     applyResult = await callDaemon(
       "tree_apply",
       {
         target,
         specs: results.map((r) => r.applySpec),
         ...(specIndex !== undefined ? { specIndex } : {}),
+        ...(activeSpec !== undefined ? { activeSpec } : {}),
         ...(parsed.booleans.get("--create-spec") === true ? { createSpec: true } : {}),
         ...(explicitWsCap !== undefined ? { wsCap: explicitWsCap } : {}),
+        ...(explicitEngineDir !== undefined ? { useEngineTree: true } : {}),
         ...(parsed.booleans.get("--force") === true ? { force: true } : {}),
         ...(ctx.flags.redTextAck !== undefined ? { red_text_ack: ctx.flags.redTextAck } : {}),
         apply: true,

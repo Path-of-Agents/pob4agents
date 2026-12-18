@@ -43,15 +43,16 @@ function upsertWeaponSetTag(specInner: string, wsNum: 1 | 2 | 3, ids: readonly n
   if (blocks.length > 0) {
     const first = blocks[0];
     if (first === undefined) return specInner;
-    const openEnd = first.full.indexOf(">") + 1;
-    const nextOpen = setTagAttribute(first.full.slice(0, openEnd), "nodes", csv);
-    const rebuilt = first.selfClosing ? nextOpen : `${nextOpen}${first.inner}</${tagName}>`;
-    let out = `${specInner.slice(0, first.start)}${rebuilt}${specInner.slice(first.end)}`;
+    let out = specInner;
+    // Remove trailing duplicates in reverse order first so `first.start`/`first.end` offsets stay exact.
     for (let i = blocks.length - 1; i >= 1; i -= 1) {
       const dup = blocks[i];
       if (dup !== undefined) out = removeTagWithIndentLine(out, dup.start, dup.end);
     }
-    return out;
+    const openEnd = first.full.indexOf(">") + 1;
+    const nextOpen = setTagAttribute(first.full.slice(0, openEnd), "nodes", csv);
+    const rebuilt = first.selfClosing ? nextOpen : `${nextOpen}${first.inner}</${tagName}>`;
+    return `${out.slice(0, first.start)}${rebuilt}${out.slice(first.end)}`;
   }
   const tagLine = `\t\t\t<${tagName} nodes="${csv}"/>\n`;
   if (specInner.trim().length === 0) {
@@ -230,6 +231,106 @@ export interface ApplyTreeSpecsXmlResult {
   readonly activeSpecIndex: number;
 }
 
+function applyMultiSpecsToTreeInner(params: {
+  readonly treeInner: string;
+  readonly existingSpecs: ReturnType<typeof findXmlTagBlocks>;
+  readonly specs: readonly TreeApplySpecEntry[];
+  readonly createSpec: boolean;
+}): {
+  readonly treeInner: string;
+  readonly anyChanged: boolean;
+  readonly updatedSpecCount: number;
+  readonly addedSpecCount: number;
+  readonly addedIds: readonly number[];
+  readonly removedIds: readonly number[];
+} {
+  const { existingSpecs, specs, createSpec } = params;
+  const baseAttrs =
+    existingSpecs[0] !== undefined ? parseXmlAttributes(existingSpecs[0].header) : {};
+  const appendedSnippets: string[] = [];
+  const replacements = new Map<number, string>();
+  let anyChanged = false;
+  let updatedSpecCount = 0;
+  let addedSpecCount = 0;
+  const allAdded = new Set<number>();
+  const allRemoved = new Set<number>();
+
+  for (const entry of specs) {
+    const normTitle = entry.title?.trim().toLowerCase();
+    let matchedIdx = -1;
+    if (!createSpec && normTitle !== undefined && normTitle.length > 0) {
+      matchedIdx = existingSpecs.findIndex(
+        (sb) =>
+          decodeXmlEntities(parseXmlAttributes(sb.header).title ?? "")
+            .trim()
+            .toLowerCase() === normTitle,
+      );
+    }
+    if (matchedIdx >= 0) {
+      const sb = existingSpecs[matchedIdx];
+      if (sb !== undefined) {
+        const res = rewriteSingleSpecBlock(sb.full, sb.header, sb.inner, sb.selfClosing, entry);
+        if (res.changed) {
+          replacements.set(matchedIdx, res.rebuilt);
+          anyChanged = true;
+          updatedSpecCount += 1;
+          for (const id of res.addedNodeIds) allAdded.add(id);
+          for (const id of res.removedNodeIds) allRemoved.add(id);
+        }
+      }
+    } else {
+      const inheritedClassId =
+        entry.classId ??
+        (baseAttrs.classId !== undefined && /^\d+$/.test(baseAttrs.classId)
+          ? Number.parseInt(baseAttrs.classId, 10)
+          : undefined);
+      const inheritedAscId =
+        entry.ascendClassId ??
+        (baseAttrs.ascendClassId !== undefined && /^\d+$/.test(baseAttrs.ascendClassId)
+          ? Number.parseInt(baseAttrs.ascendClassId, 10)
+          : undefined);
+      const snippet = renderSpecXmlSnippet({
+        ...entry,
+        ...(inheritedClassId !== undefined ? { classId: inheritedClassId } : {}),
+        ...(inheritedAscId !== undefined ? { ascendClassId: inheritedAscId } : {}),
+        treeVersion: entry.treeVersion ?? baseAttrs.treeVersion ?? "1_0",
+      });
+      appendedSnippets.push(snippet);
+      anyChanged = true;
+      addedSpecCount += 1;
+      for (const id of sortedUnique([
+        ...entry.shared,
+        ...(entry.ws1 ?? []),
+        ...(entry.ws2 ?? []),
+        ...(entry.ws3 ?? []),
+      ])) {
+        allAdded.add(id);
+      }
+    }
+  }
+
+  let outInner = params.treeInner;
+  for (let i = existingSpecs.length - 1; i >= 0; i -= 1) {
+    const rep = replacements.get(i);
+    const sb = existingSpecs[i];
+    if (rep !== undefined && sb !== undefined) {
+      outInner = `${outInner.slice(0, sb.start)}${rep}${outInner.slice(sb.end)}`;
+    }
+  }
+  if (appendedSnippets.length > 0) {
+    const sep = outInner.endsWith("\n") ? "" : "\n";
+    outInner = `${outInner}${sep}${appendedSnippets.join("\n")}\n\t`;
+  }
+  return {
+    treeInner: outInner,
+    anyChanged,
+    updatedSpecCount,
+    addedSpecCount,
+    addedIds: [...allAdded],
+    removedIds: [...allRemoved],
+  };
+}
+
 /**
  * Pure, side-effect-free atomic update of one or more `<Spec>` blocks inside `<Tree>`
  * of a `<PathOfBuilding2>` XML document (replaces `nodes`, `<WeaponSet1/2/3>`, and
@@ -251,6 +352,27 @@ export function applyTreeSpecsToBuildXml(
       "Cannot combine specIndex with createSpec=true.",
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
+  }
+  if (options.specIndex !== undefined && options.specs.length > 1) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      "Cannot combine specIndex with multi-spec batch updates (match specs by title or omit --spec-index).",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  if (options.specs.length > 1 && options.createSpec !== true) {
+    for (let idx = 0; idx < options.specs.length; idx += 1) {
+      const title = options.specs[idx]?.title?.trim() ?? "";
+      if (title.length === 0) {
+        throw new AppError(
+          "POE2-INVALID-ARGS",
+          "InvalidArgs",
+          `Multi-spec batch entry #${idx + 1} is missing a non-empty title (required for idempotent spec matching unless createSpec=true).`,
+          { exitCode: EXIT_CODES.INVALID_ARGS },
+        );
+      }
+    }
   }
   const treeBlock = findFirstXmlTag(xml, "Tree");
   if (treeBlock === null || treeBlock.selfClosing) {
@@ -321,76 +443,18 @@ export function applyTreeSpecsToBuildXml(
     }
   } else {
     // Multi-spec (or createSpec): match by title if present, else append new `<Spec>` blocks.
-    const baseAttrs =
-      existingSpecs[0] !== undefined ? parseXmlAttributes(existingSpecs[0].header) : {};
-    const appendedSnippets: string[] = [];
-    const replacements = new Map<number, string>();
-
-    for (const entry of options.specs) {
-      const normTitle = entry.title?.trim().toLowerCase();
-      let matchedIdx = -1;
-      if (options.createSpec !== true && normTitle !== undefined && normTitle.length > 0) {
-        matchedIdx = existingSpecs.findIndex(
-          (sb) =>
-            decodeXmlEntities(parseXmlAttributes(sb.header).title ?? "")
-              .trim()
-              .toLowerCase() === normTitle,
-        );
-      }
-      if (matchedIdx >= 0) {
-        const sb = existingSpecs[matchedIdx];
-        if (sb !== undefined) {
-          const res = rewriteSingleSpecBlock(sb.full, sb.header, sb.inner, sb.selfClosing, entry);
-          if (res.changed) {
-            replacements.set(matchedIdx, res.rebuilt);
-            anyChanged = true;
-            updatedSpecCount += 1;
-            for (const id of res.addedNodeIds) allAdded.add(id);
-            for (const id of res.removedNodeIds) allRemoved.add(id);
-          }
-        }
-      } else {
-        const inheritedClassId =
-          entry.classId ??
-          (baseAttrs.classId !== undefined && /^\d+$/.test(baseAttrs.classId)
-            ? Number.parseInt(baseAttrs.classId, 10)
-            : undefined);
-        const inheritedAscId =
-          entry.ascendClassId ??
-          (baseAttrs.ascendClassId !== undefined && /^\d+$/.test(baseAttrs.ascendClassId)
-            ? Number.parseInt(baseAttrs.ascendClassId, 10)
-            : undefined);
-        const snippet = renderSpecXmlSnippet({
-          ...entry,
-          ...(inheritedClassId !== undefined ? { classId: inheritedClassId } : {}),
-          ...(inheritedAscId !== undefined ? { ascendClassId: inheritedAscId } : {}),
-          treeVersion: entry.treeVersion ?? baseAttrs.treeVersion ?? "1_0",
-        });
-        appendedSnippets.push(snippet);
-        anyChanged = true;
-        addedSpecCount += 1;
-        for (const id of sortedUnique([
-          ...entry.shared,
-          ...(entry.ws1 ?? []),
-          ...(entry.ws2 ?? []),
-          ...(entry.ws3 ?? []),
-        ])) {
-          allAdded.add(id);
-        }
-      }
-    }
-
-    for (let i = existingSpecs.length - 1; i >= 0; i -= 1) {
-      const rep = replacements.get(i);
-      const sb = existingSpecs[i];
-      if (rep !== undefined && sb !== undefined) {
-        treeInner = `${treeInner.slice(0, sb.start)}${rep}${treeInner.slice(sb.end)}`;
-      }
-    }
-    if (appendedSnippets.length > 0) {
-      const sep = treeInner.endsWith("\n") ? "" : "\n";
-      treeInner = `${treeInner}${sep}${appendedSnippets.join("\n")}\n\t`;
-    }
+    const multiRes = applyMultiSpecsToTreeInner({
+      treeInner,
+      existingSpecs,
+      specs: options.specs,
+      createSpec: options.createSpec === true,
+    });
+    treeInner = multiRes.treeInner;
+    anyChanged = multiRes.anyChanged;
+    updatedSpecCount = multiRes.updatedSpecCount;
+    addedSpecCount = multiRes.addedSpecCount;
+    for (const id of multiRes.addedIds) allAdded.add(id);
+    for (const id of multiRes.removedIds) allRemoved.add(id);
   }
 
   const totalSpecsAfter = Math.max(1, existingSpecs.length + addedSpecCount);

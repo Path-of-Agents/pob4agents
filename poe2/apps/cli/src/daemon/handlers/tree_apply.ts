@@ -144,12 +144,13 @@ function validateSpecsBeforeApply(params: {
   readonly specs: readonly TreeApplySpecEntry[];
   readonly baseInfo: Readonly<Record<string, unknown>>;
   readonly explicitWsCap: number | undefined;
+  readonly useEngineTree: boolean;
 }): void {
   const tree = loadOfflineRoutingTree({
     assetsDir: params.host.assetsDir,
     engineDir: params.host.engineDir,
     env: params.host.getEnv(),
-    preferBundled: true,
+    preferBundled: !params.useEngineTree,
   });
   const graph = tree.graph;
 
@@ -203,6 +204,7 @@ export async function handleTreeApplyRpc(
   const createSpec = readOptionalBoolean(params, "createSpec") === true;
   const activeSpec = readOptionalNumber(params, "activeSpec");
   const explicitWsCap = readOptionalNumber(params, "wsCap");
+  const useEngineTree = readOptionalBoolean(params, "useEngineTree") === true;
   const apply = readOptionalBoolean(params, "apply") === true;
   const force = readOptionalBoolean(params, "force") === true;
   const ack = readNonBlankString(params, "red_text_ack");
@@ -229,7 +231,7 @@ export async function handleTreeApplyRpc(
     const baseInfo = parseBuildInfoFromXml(sourceXml);
 
     if (!force) {
-      validateSpecsBeforeApply({ host, specs, baseInfo, explicitWsCap });
+      validateSpecsBeforeApply({ host, specs, baseInfo, explicitWsCap, useEngineTree });
     }
 
     const applied = applyTreeSpecsToBuildXml(sourceXml, {

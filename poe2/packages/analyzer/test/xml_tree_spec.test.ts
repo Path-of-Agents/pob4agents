@@ -262,6 +262,58 @@ describe("@pob4agents/analyzer offline tree routing, Duelist/Master at Arms 3-WS
       false,
     );
     assert.equal(TreeApplySpecEntrySchema.safeParse({ shared: [0] }).success, false);
+
+    // Duplicate <WeaponSet1> tags with both longer and shorter updated CSV never corrupt XML
+    const dupWsXml = BASE_BUILD_XML.replace(
+      '<WeaponSet1 nodes=""/>',
+      '<WeaponSet1 nodes="11,22"/>\n\t\t\t<WeaponSet1 nodes="33,44"/>',
+    );
+    const dupLonger = applyTreeSpecsToBuildXml(dupWsXml, {
+      specs: [
+        { title: "Stage 1", shared: [50986, 62386], ws1: [10001, 20002, 30003], ws2: [39383] },
+      ],
+    });
+    assert.equal(dupLonger.changed, true);
+    assert.equal((dupLonger.xml.match(/<WeaponSet1\b/g) ?? []).length, 1);
+    assert.ok(dupLonger.xml.includes('<WeaponSet1 nodes="10001,20002,30003"/>'));
+    assert.ok(dupLonger.xml.includes('<WeaponSet2 nodes="39383"/>'));
+
+    const dupShorter = applyTreeSpecsToBuildXml(dupWsXml, {
+      specs: [{ title: "Stage 1", shared: [50986, 62386], ws1: [5], ws2: [39383] }],
+    });
+    assert.equal(dupShorter.changed, true);
+    assert.equal((dupShorter.xml.match(/<WeaponSet1\b/g) ?? []).length, 1);
+    assert.ok(dupShorter.xml.includes('<WeaponSet1 nodes="5"/>'));
+    assert.ok(dupShorter.xml.includes('<WeaponSet2 nodes="39383"/>'));
+
+    // Multi-spec without createSpec rejects untitled entries and rejects specIndex; repeated titled batch is idempotent
+    assert.throws(
+      () =>
+        applyTreeSpecsToBuildXml(single.xml, {
+          specs: [{ title: "Stage 1", shared: [50986] }, { shared: [50986, 62386] }],
+        }),
+      /missing a non-empty title/,
+    );
+    assert.throws(
+      () =>
+        applyTreeSpecsToBuildXml(single.xml, {
+          specs: [
+            { title: "Stage 1", shared: [50986] },
+            { title: "Stage 2", shared: [50986, 62386] },
+          ],
+          specIndex: 1,
+        }),
+      /Cannot combine specIndex with multi-spec/,
+    );
+    const multiRepeat = applyTreeSpecsToBuildXml(multi.xml, {
+      specs: [
+        { title: "Stage 1", shared: [50986, 62386], ws1: [36252], ws2: [39383] },
+        { title: "Stage 2", shared: [50986, 62386], ws1: [36252], ws2: [39383], ws3: [55536] },
+      ],
+      activeSpec: 2,
+    });
+    assert.equal(multiRepeat.changed, false);
+    assert.equal(multiRepeat.activeSpecIndex, 2);
   });
 
   it("blocks real tree_1_0.lua.gz Oracle-locked node #479 in sharedTargets without Oracle ascendancy", () => {

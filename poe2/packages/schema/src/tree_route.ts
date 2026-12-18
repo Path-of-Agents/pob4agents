@@ -28,6 +28,7 @@ export const TreeRouteBatchSpecSchema = z.strictObject({
   wsCap: z.number().int().min(0).max(124).exactOptional(),
   autoPromoteBridges: z.boolean().exactOptional(),
   validate: z.boolean().exactOptional(),
+  activeSpec: z.number().int().positive().exactOptional(),
   stages: z.array(TreeRouteStageInputSchema).min(1).max(16).readonly(),
 });
 
