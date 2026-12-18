@@ -3,6 +3,7 @@ import { normalizeTreeOptimizeMetric, parseWeaponSetIndex } from "@pob4agents/an
 import { AppError, EXIT_CODES, echoArg, GAME_ID, parseCsvTokens } from "@pob4agents/core";
 import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
+  MAX_CHARACTER_LEVEL,
   MAX_WEAPON_SET_POINTS,
   WEAPON_SET_POINTS_CEILING,
 } from "@pob4agents/schema";
@@ -199,8 +200,11 @@ async function handleTreePrune(ctx: CliCommandContext, args: readonly string[]):
   );
   const metric = normalizeTreeOptimizeMetric(parsed.strings.get("--metric"));
   const level =
-    parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100, fallback: 90 }) ??
-    90;
+    parseIntFlag(parsed.strings.get("--level"), "--level", {
+      min: 1,
+      max: MAX_CHARACTER_LEVEL,
+      fallback: 90,
+    }) ?? 90;
   const maxClusterSize = parseIntFlag(parsed.strings.get("--max-cluster"), "--max-cluster", {
     min: 1,
     max: 24,
@@ -339,8 +343,11 @@ async function handleTreeWeaponSet(
     max: WEAPON_SET_POINTS_CEILING,
   });
   const level =
-    parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100, fallback: 90 }) ??
-    90;
+    parseIntFlag(parsed.strings.get("--level"), "--level", {
+      min: 1,
+      max: MAX_CHARACTER_LEVEL,
+      fallback: 90,
+    }) ?? 90;
   const metric = normalizeTreeOptimizeMetric(parsed.strings.get("--metric"));
   const graphFile = parsed.strings.get("--graph-file");
 

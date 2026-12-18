@@ -29,7 +29,7 @@ import {
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
-import type { TreeOptimizeMetric } from "@pob4agents/schema";
+import { MAX_CHARACTER_LEVEL, type TreeOptimizeMetric } from "@pob4agents/schema";
 import { buildTreeGraph, rankWheels, steinerShortestPath } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";
 import type { DaemonRpcHost } from "../types.js";
@@ -351,7 +351,10 @@ export async function handleTreeOptimizeRpc(
   return runAnalyzerOnSlot(host, target, async (worker) => {
     const treeState = await inspectAllocatedTree(worker, { includeHealthHints: false });
     const info = await worker.call("get_build_info", {}).catch(() => ({}));
-    const charLevel = Math.max(1, Math.min(100, readOptionalNumber(info, "level") ?? 90));
+    const charLevel = Math.max(
+      1,
+      Math.min(MAX_CHARACTER_LEVEL, readOptionalNumber(info, "level") ?? 90),
+    );
     const topology = await discoverRuntimeTreeTopology(worker, {
       engineDir: host.engineDir,
       treeVersion: treeState.versionStamp.treeVersion,

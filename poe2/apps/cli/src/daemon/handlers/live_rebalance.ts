@@ -8,6 +8,7 @@ import {
 } from "@pob4agents/analyzer";
 import { isRecord, ownValue, readNonBlankString, readOptionalNumber } from "@pob4agents/core";
 import { BuildTransaction, captureDigest } from "@pob4agents/lua-bridge";
+import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {
   type AttributeKey,
   type AttributeNodeInfo,
@@ -510,7 +511,10 @@ export async function runLiveFixGaps(
   const warnings: string[] = [];
   const apply = options.apply === true;
   const info = await worker.call("get_build_info", {});
-  const level = Math.max(1, Math.min(100, Math.trunc(readOptionalNumber(info, "level") ?? 90)));
+  const level = Math.max(
+    1,
+    Math.min(MAX_CHARACTER_LEVEL, Math.trunc(readOptionalNumber(info, "level") ?? 90)),
+  );
   const ascendancy =
     readNonBlankString(info, "ascendClassName") ?? readNonBlankString(info, "ascendancyName") ?? "";
   const isShaman = ascendancy.toLowerCase() === "shaman";

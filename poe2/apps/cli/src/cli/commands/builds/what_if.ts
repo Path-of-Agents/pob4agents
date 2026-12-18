@@ -8,7 +8,7 @@ import {
   normalizePoe2EquipmentSlot,
   ownValue,
 } from "@pob4agents/core";
-import { MAX_GEM_LEVEL } from "@pob4agents/schema";
+import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { resolveSchemaErrorCode } from "../../../assets/ssot_assets.js";
 import { callDaemon } from "../../../daemon/index.js";
@@ -379,7 +379,10 @@ async function handleWhatIfConfig(
   );
   const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
   const apply = parsed.booleans.get("--apply") === true;
-  const level = parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100 });
+  const level = parseIntFlag(parsed.strings.get("--level"), "--level", {
+    min: 1,
+    max: MAX_CHARACTER_LEVEL,
+  });
   const configKey = parsed.strings.get("--config-key");
   const configValueRaw = parsed.strings.get("--config-value");
   const customMods = parsed.strings.get("--custom-mods");

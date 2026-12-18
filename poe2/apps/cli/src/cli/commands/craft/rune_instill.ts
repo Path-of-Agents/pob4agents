@@ -13,6 +13,7 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { findTreeLua, readTreeLuaNodes } from "@pob4agents/lua-bridge";
+import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {
   lookupInstillByRecipe,
   lookupRune,
@@ -182,7 +183,10 @@ async function handleRuneRank(ctx: CliCommandContext, args: readonly string[]): 
     }
   }
   const canonSlot = normalizePoe2EquipmentSlot(slotRaw, { command: "rune rank" });
-  const charLevel = parseIntFlag(parsed.strings.get("--level"), "--level", { min: 1, max: 100 });
+  const charLevel = parseIntFlag(parsed.strings.get("--level"), "--level", {
+    min: 1,
+    max: MAX_CHARACTER_LEVEL,
+  });
   const isShaman =
     parsed.booleans.get("--shaman") === true
       ? true
