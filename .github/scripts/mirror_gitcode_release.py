@@ -346,6 +346,24 @@ def sync_release_from_env(
 
     client = GitCodeClient(owner=gc_owner, repo=gc_repo, token=gc_token)
     gh_rel = fetch_github_release(gh_repo, gh_token, tag)
+    sync_release(
+        tag, gh_rel, client, lambda url, dest: download_to(url, dest, gh_token), force_reupload, width
+    )
+
+
+def sync_release(
+    tag: str,
+    gh_rel: Mapping[str, object],
+    client: GitCodeClient,
+    download: Callable[[str, Path], None],
+    force_reupload: bool,
+    width: int,
+) -> None:
+    """Mirror one GitHub release to GitCode, then check that the mirrored set is complete.
+
+    The GitCode client and the GitHub download come in as arguments, so the self-test can run
+    the whole transfer against in-memory stand-ins, with no network and no token.
+    """
     gc_rel, listed = client.ensure_release(tag, gh_rel)
     remote_attachments = extract_remote_attachments(listed, gc_rel)
 
@@ -377,7 +395,7 @@ def sync_release_from_env(
                     tag,
                     Path(tmp) / name,
                     name in remote_attachments,
-                    lambda dest, url=asset.download_url: download_to(url, dest, gh_token),
+                    lambda dest, url=asset.download_url: download(url, dest),
                     lambda asset_name=name: client.delete_attachment(tag, asset_name),
                     lambda src, asset_name=name: client.upload(tag, asset_name, src),
                 )
