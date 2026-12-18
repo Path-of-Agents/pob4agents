@@ -173,6 +173,7 @@ export async function runJewelRadarTradeSearch(
   let knownStatIds: ReadonlySet<string> | undefined;
   try {
     const bundle = loadTrade2MetaBundle(options.realm, {
+      assetsDir: ctx.options.assetsDir,
       metaDir: options.metaDir ?? ctx.options.metaDir,
       cwd: ctx.cwd,
       env: ctx.env,

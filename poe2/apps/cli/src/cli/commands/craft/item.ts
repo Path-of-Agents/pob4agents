@@ -61,6 +61,7 @@ async function delegateToTabletInspect(
     throw realmRes.error;
   }
   const metaBundle = loadTrade2MetaBundle(realmRes.value, {
+    assetsDir: ctx.options.assetsDir,
     metaDir: parsed.strings.get("--meta-dir") ?? ctx.options.metaDir,
     cwd: ctx.cwd,
     env: ctx.env,

@@ -27,6 +27,7 @@ import {
 } from "@pob4agents/importers";
 import type { Trade2QueryBody } from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
+import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import type { CliCommandContext } from "../../types.js";
 import {
@@ -83,7 +84,11 @@ export async function detectLiveDarknessTradeContext(
         try {
           const store = getGameDataStore({
             engineDir: ctx.env.POB2_ENGINE_DIR,
-            assetsDir: ctx.env.POB2_ASSETS_DIR,
+            assetsDir: resolveEffectiveAssetsDir({
+              assetsDir: ctx.options.assetsDir,
+              cwd: ctx.cwd,
+              env: ctx.env,
+            }),
           });
           allocatedNodeTexts = [...resolvePassiveNodesByIds(store, allocatedNodeIds)];
         } catch {
