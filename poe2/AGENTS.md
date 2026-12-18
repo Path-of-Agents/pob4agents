@@ -12,7 +12,7 @@
 | `docs/` | Architecture, the contributor guide, command and trade guides, `unverified-mechanics.md` |
 | `skill/` | The PoE2 agent skill (`SKILL.md`, `references/`), single source for every copy shipped |
 | `packages/` | 9 `@pob4agents/*` libraries, L0 -> L2 (see TypeScript rules) |
-| `apps/cli/` | `@pob4agents/pob2-cli`: CLI, daemon, worker pool; SEA and release scripts (`scripts/build-sea.mjs`, `build-posix-runtime.sh`, `release-tools.mjs`, `release-pack.mjs`), `sea-assets.json` |
+| `apps/cli/` | `@pob4agents/pob2-cli`: CLI, daemon, worker pool; SEA and release scripts (`scripts/build-sea.mjs`, `build-posix-runtime.sh`, `release-tools.mjs`, `release-pack.mjs`), `sea-assets.json`, `release-assets.json` |
 | `apps/mcp/` | `@pob4agents/pob2-mcp`: remote Streamable HTTP MCP server (OAuth 2.1 + PKCE/CIMD, tenant-isolated build cache, pooled engine workers, guide/ground/diagnose/what-if/craft/trade tools) |
 | `apps/cookbook/` | `@pob4agents/pob2-cookbook`: Mechanics Cookbook v2 submission validation web service and prefill preview server |
 | `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace) |

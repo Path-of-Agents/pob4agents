@@ -29,6 +29,7 @@ import {
   ZH_PACK_APP_PREFIXES,
   ZH_PACK_PREFIXES,
 } from "./pack-engine-upstream.mjs";
+import { fixedAssetName, loadReleaseAssets } from "./release-assets.mjs";
 import {
   assertZipSizeCap,
   collectFilesRecursive,
@@ -41,8 +42,9 @@ const __filename = fileURLToPath(import.meta.url);
 
 export { loadEngineUpstreamConfig, packEngineFromCommit };
 
-export const ENGINE_BUNDLE_NAME = "pob2-engine.zip";
-export const ZH_PACK_BUNDLE_NAME = "pob2-zh-pack.zip";
+const RELEASE_ASSETS = loadReleaseAssets();
+export const ENGINE_BUNDLE_NAME = fixedAssetName(RELEASE_ASSETS, "engine-bundle");
+export const ZH_PACK_BUNDLE_NAME = fixedAssetName(RELEASE_ASSETS, "zh-pack");
 export const DEFAULT_MAX_BUNDLE_BYTES = 50 * 1024 * 1024;
 export const ENGINE_REQUIRED_ENTRIES = [
   "PoE2/manifest.xml",

@@ -115,6 +115,61 @@ jobs:
           done < <(git tag)
           echo "Pushed $pushed new tag(s) to GitCode."
 
+      - name: Wait until GitCode serves the installers and the Scoop manifest
+        # GitCode refuses a raw file for the first minutes after a push (HTTP 403 for two to seven
+        # minutes on 2026-12-18) and has no setting that turns the delay off. Installs and the
+        # update check read these three files from raw.gitcode.com, so a main sync asks for each
+        # one until it comes back with the bytes this run pushed and fails when that never
+        # happens. Tag runs push main too, from their own concurrency groups, so a file can come
+        # back with the bytes of a commit newer than this run's; the run then stops with a notice
+        # and leaves the wait to a later main sync. A green main sync therefore means GitCode
+        # served what this run pushed, or its main had already moved on. A release-asset run skips
+        # the step: it exists for the assets, and release-poe2.yml watches it for only 20 minutes.
+        if: >-
+          steps.check_secret.outputs.enabled == 'true' &&
+          !(github.event_name == 'release' || inputs.tag != '')
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          base="https://raw.gitcode.com/${GITCODE_OWNER}/${GITCODE_REPO}/raw/main"
+          probe="$RUNNER_TEMP/gitcode_raw_probe"
+          pushed="$(git rev-parse refs/remotes/origin/main)"
+          deadline=$((SECONDS + 900))
+          for path in install-poe2.sh install-poe2.ps1 bucket/pob2.json; do
+            want="$(git show "$pushed:$path" | sha256sum | cut -d' ' -f1)"
+            while :; do
+              code="$(curl -sS -o "$probe" -w '%{http_code}' --max-time 30 "$base/$path" || true)"
+              got=""
+              if [ "$code" = "200" ]; then
+                got="$(sha256sum "$probe" | cut -d' ' -f1)"
+              fi
+              if [ "$got" = "$want" ]; then
+                echo "GitCode serves $path as pushed (after ${SECONDS}s)."
+                break
+              fi
+              if [ "$code" = "200" ]; then
+                # The pushed commit or one of its ancestors means GitCode's raw files have yet to
+                # catch up; any other commit means GitCode's main moved on.
+                head="$(GIT_TERMINAL_PROMPT=0 timeout 30 git ls-remote "$GITCODE_REMOTE" refs/heads/main \
+                  | awk '$2 == "refs/heads/main" { print $1 }' || true)"
+                if [ -n "$head" ] && ! git merge-base --is-ancestor "$head" "$pushed" 2>/dev/null; then
+                  echo "::notice::GitCode main moved past this run's commit; a later main sync does the waiting."
+                  exit 0
+                fi
+              fi
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::GitCode does not serve $path as pushed after 15 minutes (last HTTP ${code:-none})."
+                exit 1
+              fi
+              if [ "$code" = "200" ]; then
+                echo "Waiting for $path (served, but not the bytes this run pushed)."
+              else
+                echo "Waiting for $path (HTTP ${code:-none})."
+              fi
+              sleep 20
+            done
+          done
+
       - name: Set up Python for release asset sync
         if: >-
           steps.check_secret.outputs.enabled == 'true' &&

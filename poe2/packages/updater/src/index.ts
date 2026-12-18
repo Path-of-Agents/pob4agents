@@ -35,7 +35,6 @@ export {
   POSIX_RUNTIME_STAMP,
   type PosixRuntimeHealth,
   resolveBundledPosixRuntimeDir,
-  runtimeAssetName,
   runtimePin,
 } from "./engine/posix_runtime.js";
 export { detectLocalVersions, loadUpdateState } from "./engine/state.js";
@@ -46,11 +45,7 @@ export {
   assetUrl,
   fetchSignedSums,
   latestReleaseTag,
-  RELEASE_PLATFORMS,
-  type ReleasePlatformTag,
   releasesPageUrl,
-  seaArchiveAliasName,
-  seaArchiveName,
 } from "./net/releases.js";
 export {
   ed25519Verify,

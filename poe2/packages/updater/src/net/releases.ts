@@ -52,46 +52,6 @@ export function decodeResponseText(resp: HttpFetchResponse): string {
   return Buffer.from(resp.body).toString("utf8");
 }
 
-export const RELEASE_PLATFORMS = [
-  "windows-x64",
-  "macos-arm64",
-  "macos-x64",
-  "linux-x64",
-  "linux-arm64",
-] as const;
-
-export type ReleasePlatformTag = (typeof RELEASE_PLATFORMS)[number];
-
-export function releasePlatformTag(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-): ReleasePlatformTag {
-  if (platform === "win32") {
-    return "windows-x64";
-  }
-  const osPart = platform === "darwin" ? "macos" : "linux";
-  const normArch = arch === "arm64" ? "arm64" : "x64";
-  if (osPart === "macos") {
-    return normArch === "arm64" ? "macos-arm64" : "macos-x64";
-  }
-  return normArch === "arm64" ? "linux-arm64" : "linux-x64";
-}
-
-export function seaArchiveExtension(platformTag: string): "zip" | "tar.gz" {
-  return platformTag === "windows-x64" ? "zip" : "tar.gz";
-}
-
-export function seaArchiveName(version: string, platformTag?: string | undefined): string {
-  const cleanVer = version.trim().replace(/^(?:poe2-)?v/i, "");
-  const tag = platformTag ?? releasePlatformTag();
-  return `pob4agents2-${cleanVer}-${tag}.${seaArchiveExtension(tag)}`;
-}
-
-export function seaArchiveAliasName(platformTag?: string | undefined): string {
-  const tag = platformTag ?? releasePlatformTag();
-  return `pob4agents2-${tag}.${seaArchiveExtension(tag)}`;
-}
-
 export function isNewerReleaseVersion(candidate: string, current: string): boolean {
   if (parseSemverTuple(candidate) === null || parseSemverTuple(current) === null) {
     return false;
