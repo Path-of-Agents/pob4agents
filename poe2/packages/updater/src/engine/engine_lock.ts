@@ -2,13 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { boundedErrorMessage, echoPath } from "@pob4agents/core";
+import { releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
 import {
   createRuntimeDirPermissionError,
   EngineBusyError,
   EngineLockError,
   isPermissionError,
 } from "../errors.js";
-import { releaseFileLock, tryAcquireFileLock } from "../file_lock.js";
 
 export const BACKUP_DIRNAME = ".bak" as const;
 export const STAGING_DIRNAME = ".staging" as const;

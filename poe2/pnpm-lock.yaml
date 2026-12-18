@@ -383,6 +383,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../platform
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema

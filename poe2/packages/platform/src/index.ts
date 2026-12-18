@@ -8,6 +8,7 @@ export {
   UpdateAppError,
   type UpdaterContractCode,
 } from "./errors.js";
+export { releaseFileLock, tryAcquireFileLock } from "./file_lock.js";
 export {
   type AtomicWriteOptions,
   atomicWriteFile,
@@ -17,6 +18,7 @@ export {
   type WritableDirFsOps,
 } from "./json_io.js";
 export { resolveCacheDir, resolveRuntimeDir } from "./paths.js";
+export { isPidAlive } from "./pid.js";
 export { resolveProxy, validateProxyUrl } from "./proxy.js";
 export { createProxyAgents, PROXY_TUNNEL_SIGNAL, type ProxyAgents } from "./proxy_agents.js";
 export { isLoopbackUrl, shouldBypassProxy } from "./proxy_bypass.js";

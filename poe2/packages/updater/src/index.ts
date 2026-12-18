@@ -8,6 +8,8 @@ export {
   PROXY_TUNNEL_SIGNAL,
   type ProxyAgents,
   readJsonRecord,
+  releaseFileLock,
+  tryAcquireFileLock,
 } from "@pob4agents/platform";
 export {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
@@ -61,7 +63,6 @@ export {
   isPermissionError,
   UpdateAppError,
 } from "./errors.js";
-export { releaseFileLock, tryAcquireFileLock } from "./file_lock.js";
 export { currentLang, getActiveLang, SUPPORTED_LANGS, setActiveLang } from "./locale_cfg.js";
 export {
   createHttpFetcher,
