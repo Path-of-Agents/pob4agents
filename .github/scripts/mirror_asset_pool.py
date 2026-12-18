@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bounded work, per-asset timing logs and failure aggregation for the GitCode mirror.
 
-The mirror used to move one release asset at a time, so the closed 18-asset set cost 10m25s
-on `poe2-v0.1.4` while the very same set took 158s on `poe2-v0.1.3`: the wall clock was
-sequential single-file transfer, not payload size. Every asset now runs through this pool.
+The mirror used to move one release asset at a time, so the 18 assets of `poe2-v0.1.4` cost
+10m25s while the very same set took 158s on `poe2-v0.1.3`: the wall clock was sequential
+single-file transfer, not payload size. Every asset now runs through this pool.
 
 Contracts:
   * `MIRROR_CONCURRENCY` (default 3) is validated and clamped to 1..6. Width 1 runs strictly
