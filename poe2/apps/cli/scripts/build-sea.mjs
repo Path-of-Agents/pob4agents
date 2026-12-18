@@ -123,14 +123,10 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
     true,
   );
 
-  // 4. Workloads (relic_pool_45.json) & Builds (waystone_bricks.json) -> <outDir>/assets/ssot/{workloads,builds}/
+  // 4. Builds (waystone_bricks.json) -> <outDir>/assets/ssot/builds/
   const singleFileSpecs = Array.isArray(ssotCfg.files)
     ? ssotCfg.files
     : [
-        {
-          src: "tools/golden-parity/fixtures/workloads/relic_pool_45.json",
-          dest: "workloads/relic_pool_45.json",
-        },
         {
           src: "tools/golden-parity/fixtures/builds/waystone_bricks.json",
           dest: "builds/waystone_bricks.json",
@@ -172,7 +168,7 @@ function stageSsotRuntimeAssets(ssotCfg, ssotDist) {
     luaFiles.length === 0 ||
     dataFiles.length === 0 ||
     metaFiles.length === 0 ||
-    workloadAndBuildFiles.length < 2
+    workloadAndBuildFiles.length < 1
   ) {
     throw new Error(
       `Incomplete SEA SSOT asset staging under ${ssotDist}; missing: ${missingStaged.join(", ") || "empty asset group"}`,

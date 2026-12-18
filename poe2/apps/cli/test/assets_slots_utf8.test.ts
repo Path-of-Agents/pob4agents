@@ -20,7 +20,6 @@ import {
   assertPackagedAssetsHealth,
   httpPostRpc,
   resolveEffectiveAssetsDir,
-  resolvePackagedRelicPoolPath,
   resolvePackagedSsotRoot,
   resolvePackagedTrade2MetaDir,
   resolvePackagedWaystoneBricksPath,
@@ -290,7 +289,6 @@ describe("Stage 3 P0 Packaged SSOT Assets Discovery & Health", () => {
         path.join("trade2_meta", "cn_leagues.json"),
         path.join("trade2_meta", "cn_items.json"),
         path.join("trade2_meta", "cn_stats.json"),
-        path.join("workloads", "relic_pool_45.json"),
         path.join("builds", "waystone_bricks.json"),
       ]) {
         const dest = path.join(ssot, rel);
@@ -305,10 +303,6 @@ describe("Stage 3 P0 Packaged SSOT Assets Discovery & Health", () => {
       assert.equal(
         resolvePackagedWaystoneBricksPath(opts),
         path.join(ssot, "builds", "waystone_bricks.json"),
-      );
-      assert.equal(
-        resolvePackagedRelicPoolPath(opts),
-        path.join(ssot, "workloads", "relic_pool_45.json"),
       );
 
       const health = assertPackagedAssetsHealth(opts);

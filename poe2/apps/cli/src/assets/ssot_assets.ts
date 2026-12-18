@@ -17,7 +17,6 @@ export interface SsotDiscoveryOptions {
   readonly assetsDir?: string | undefined;
   readonly metaDir?: string | undefined;
   readonly bricksPath?: string | undefined;
-  readonly poolPath?: string | undefined;
   readonly cwd?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly execPath?: string | undefined;
@@ -154,12 +153,6 @@ export function resolvePackagedWaystoneBricksPath(
   return findPackagedSsotFile("builds/waystone_bricks.json", options);
 }
 
-export function resolvePackagedRelicPoolPath(
-  options: SsotDiscoveryOptions = {},
-): string | undefined {
-  return findPackagedSsotFile("workloads/relic_pool_45.json", options);
-}
-
 function checkMissingInDir(
   dir: string | null,
   relFiles: readonly string[],
@@ -214,13 +207,6 @@ function checkPackagedRootHealth(
   const metaMissing = checkMissingInDir(metaDir, REQUIRED_SSOT_TRADE2_META_FILES, "trade2_meta");
 
   const wbMissing: string[] = [];
-  const relicPath =
-    options.poolPath !== undefined && options.poolPath.trim().length > 0
-      ? path.resolve(options.cwd ?? process.cwd(), options.poolPath)
-      : path.join(effRoot, "workloads", "relic_pool_45.json");
-  if (!isFile(relicPath)) {
-    wbMissing.push("workloads/relic_pool_45.json");
-  }
   const explicitBricks =
     options.bricksPath?.trim() || env[POB2_ENV_KEYS.WAYSTONE_BRICKS_PATH]?.trim();
   const bricksPath =
@@ -315,20 +301,10 @@ export function checkPackagedAssetsHealth(
     bricksFile = findRepoSsotFile("builds/waystone_bricks.json", anchors) ?? null;
   }
 
-  let relicFile: string | null = null;
-  if (options.poolPath !== undefined && options.poolPath.trim().length > 0) {
-    relicFile = path.resolve(options.cwd ?? process.cwd(), options.poolPath);
-  } else {
-    relicFile = findRepoSsotFile("workloads/relic_pool_45.json", anchors) ?? null;
-  }
-
   const luaMissing = checkMissingInDir(luaDir, REQUIRED_SSOT_LUA_FILES, "lua");
   const dataMissing = checkMissingInDir(dataDir, REQUIRED_SSOT_DATA_FILES, "data");
   const metaMissing = checkMissingInDir(metaDir, REQUIRED_SSOT_TRADE2_META_FILES, "trade2_meta");
   const wbMissing: string[] = [];
-  if (relicFile === null || !isFile(relicFile)) {
-    wbMissing.push("workloads/relic_pool_45.json");
-  }
   if (bricksFile === null || !isFile(bricksFile)) {
     wbMissing.push("builds/waystone_bricks.json");
   }

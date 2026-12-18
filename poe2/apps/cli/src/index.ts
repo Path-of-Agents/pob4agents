@@ -16,7 +16,6 @@ export {
   getPackagedSsotCandidateDirs,
   type PackagedAssetsHealthReport,
   resolveEffectiveAssetsDir,
-  resolvePackagedRelicPoolPath,
   resolvePackagedSsotRoot,
   resolvePackagedTrade2MetaDir,
   resolvePackagedWaystoneBricksPath,

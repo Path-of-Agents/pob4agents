@@ -26,7 +26,4 @@ export const REQUIRED_SSOT_TRADE2_META_FILES = [
   "cn_stats.json",
 ] as const;
 
-export const REQUIRED_SSOT_WORKLOAD_BUILD_FILES = [
-  "workloads/relic_pool_45.json",
-  "builds/waystone_bricks.json",
-] as const;
+export const REQUIRED_SSOT_WORKLOAD_BUILD_FILES = ["builds/waystone_bricks.json"] as const;

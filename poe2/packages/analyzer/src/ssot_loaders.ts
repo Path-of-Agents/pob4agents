@@ -27,8 +27,8 @@ import {
   type WaystoneBricksDoc,
 } from "@pob4agents/solvers";
 
-/** Workload and build fixtures a packaged pob2 ships under `assets/ssot/`, as POSIX paths. */
-export type SsotFixtureFile = "builds/waystone_bricks.json" | "workloads/relic_pool_45.json";
+/** Build fixtures a packaged pob2 ships under `assets/ssot/`, as POSIX paths. */
+export type SsotFixtureFile = "builds/waystone_bricks.json";
 
 export interface LoadJackpotWhitelistFileOptions extends ParseJackpotWhitelistOptions {
   readonly useCache?: boolean | undefined;

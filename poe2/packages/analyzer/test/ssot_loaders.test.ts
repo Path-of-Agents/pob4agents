@@ -23,13 +23,20 @@ import {
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DATA_DIR = locatePoe2Assets({ startDir: THIS_DIR }).dataDir;
 const TRADE2_META_DIR = findRepoTrade2MetaDir([THIS_DIR]) ?? "";
+// The sample relic pool is a parity fixture only: no loader looks it up, so the test names it.
+const RELIC_POOL_FIXTURE = path.join(
+  path.dirname(locatePoe2Assets({ startDir: THIS_DIR }).assetsRoot),
+  "tools",
+  "golden-parity",
+  "fixtures",
+  "workloads",
+  "relic_pool_45.json",
+);
 
 describe("SSOT static data loaders", () => {
   it("findRepoSsotFile locates checkout fixtures and prioritizes explicit anchor dirs", () => {
     const bricks = findRepoSsotFile("builds/waystone_bricks.json", [THIS_DIR]);
-    const relics = findRepoSsotFile("workloads/relic_pool_45.json", [THIS_DIR]);
     assert.ok(bricks !== undefined && fs.existsSync(bricks));
-    assert.ok(relics !== undefined && fs.existsSync(relics));
 
     const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-ssot-anchor-"));
     try {
@@ -156,13 +163,12 @@ describe("SSOT static data loaders", () => {
 
   it("loadWaystoneBricksFromFile and loadRelicPoolFromFile parse real fixtures and throw when missing", () => {
     const bricksPath = findRepoSsotFile("builds/waystone_bricks.json", [THIS_DIR]);
-    const relicsPath = findRepoSsotFile("workloads/relic_pool_45.json", [THIS_DIR]);
-    assert.ok(bricksPath !== undefined && relicsPath !== undefined);
+    assert.ok(bricksPath !== undefined);
 
     const bricksDoc = loadWaystoneBricksFromFile(bricksPath);
     assert.ok(bricksDoc.bricks.length >= 16);
 
-    const relicDoc = loadRelicPoolFromFile(relicsPath);
+    const relicDoc = loadRelicPoolFromFile(RELIC_POOL_FIXTURE);
     assert.ok(relicDoc.relics.length > 0);
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-fixture-missing-"));
