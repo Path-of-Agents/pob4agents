@@ -2,7 +2,7 @@ name: Release (PoE2 Pure SEA)
 
 # prepare -> gate (layout + lint + arch-lint + typecheck + test + data-pipeline + golden-parity all)
 #   + 5-platform SEA builds (windows-x64, macos-arm64, macos-x64, linux-x64, linux-arm64; zero Python/PyPI)
-#   -> assemble (SHA256SUMS.txt; dry runs sign with a throwaway key and verify all 18 assets)
+#   -> assemble (SHA256SUMS.txt; dry runs sign with a throwaway key and verify the whole asset set)
 #   -> sign (tag runs only, environment "release-poe2": sign with POE2_RELEASE_SIGNING_KEY and verify)
 #   -> publish (draft, attest, upload, verify uploaded; promote stable poe2-v* to /releases/latest,
 #      keeping prereleases and drafts --latest=false)
@@ -30,6 +30,7 @@ on:
       - ".github/workflows/release-poe2.yml"
       - "poe2/apps/cli/scripts/**"
       - "poe2/apps/cli/engine-upstream.json"
+      - "poe2/apps/cli/release-assets.json"
       - "poe2/apps/cli/sea-assets.json"
       - "install-poe2.ps1"
       - "install-poe2.sh"
@@ -487,7 +488,7 @@ jobs:
       - name: Write SHA256SUMS.txt
         run: node poe2/apps/cli/scripts/release-tools.mjs sums --dir release-assets
 
-      - name: Dry run - sign with a throwaway key and verify the 18-file release set
+      - name: Dry run - sign with a throwaway key and verify the release asset set
         if: needs.prepare.outputs.dry_run == 'true'
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -652,7 +653,7 @@ jobs:
     steps:
       - name: Dispatch mirror-gitcode.yml for $TAG
         # A release published with GITHUB_TOKEN never fires `release: published`, so the GitCode
-        # mirror (10m25s for the 18 assets of poe2-v0.1.4) is dispatched here instead of waiting
+        # mirror (10m25s for the assets of poe2-v0.1.4) is dispatched here instead of waiting
         # for a human. Retries cover transient API failures; the last one is red on purpose,
         # because a published release with a stale GitCode mirror must never look green.
         run: |
