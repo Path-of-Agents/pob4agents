@@ -9,6 +9,7 @@ import {
   countCodepoints,
   EXIT_CODES,
   echoPath,
+  isRecord,
   shareCodeToXml,
   stripUtf8Bom,
   validateUrl,
@@ -270,6 +271,19 @@ export function validateClipboardPayload(raw: string): ValidatedClipboardPayload
   );
 }
 
+const UNREADABLE_INPUT_CODES: ReadonlySet<string> = new Set([
+  "EISDIR",
+  "EACCES",
+  "EPERM",
+  "EBUSY",
+  "ENOENT",
+  "ENOTDIR",
+  "ELOOP",
+  "ENAMETOOLONG",
+  "ERR_FS_FILE_TOO_LARGE",
+  "ERR_STRING_TOO_LONG",
+]);
+
 function readLocalFileStrict(filePath: string, cwd: string): { content: string; resolved: string } {
   const resolved = path.resolve(cwd, filePath);
   if (!fs.existsSync(resolved)) {
@@ -282,10 +296,28 @@ function readLocalFileStrict(filePath: string, cwd: string): { content: string; 
       },
     );
   }
-  return {
-    content: stripUtf8Bom(fs.readFileSync(resolved, "utf8")),
-    resolved,
-  };
+  let raw: string;
+  try {
+    raw = fs.readFileSync(resolved, "utf8");
+  } catch (err) {
+    const reason = isRecord(err) && typeof err.code === "string" ? err.code : "";
+    // Only what the caller can put right (a directory, no permission, a file another program
+    // holds open, an oversized file) is a bad request. A machine fault such as EMFILE or EIO
+    // stays an internal error.
+    if (!UNREADABLE_INPUT_CODES.has(reason)) {
+      throw err;
+    }
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Input file cannot be read (${reason}): ${echoPath(resolved)}`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        cause: err,
+      },
+    );
+  }
+  return { content: stripUtf8Bom(raw), resolved };
 }
 
 function readStdinText(io?: CliIo): string {

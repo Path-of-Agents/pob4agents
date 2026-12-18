@@ -248,7 +248,7 @@ describe("@pob4agents/pob2-cli craft hardening (--quality/--catalyst, omen guard
     }
   });
 
-  it("craft verify-playbook reports a missing --file as invalid args, not an engine error", async () => {
+  it("reports a missing or unreadable --file as invalid args, not an internal error", async () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-craft-playbook-missing-"));
     try {
       const env = {
@@ -265,6 +265,18 @@ describe("@pob4agents/pob2-cli craft hardening (--quality/--catalyst, omen guard
         assert.equal(res.code, 1, res.stderr || res.stdout);
         assert.ok(res.stdout.includes("POE2-INVALID-ARGS"), res.stdout);
         assert.equal(res.stdout.includes("ENOENT"), false, res.stdout);
+      }
+
+      // A path that exists but is not a readable file goes the same way, for every command
+      // that takes its input through the shared resolver.
+      for (const argv of [
+        ["craft", "verify-playbook", "--file", runtimeDir, "--json"],
+        ["craft", "inspect", "--file", runtimeDir, "--json"],
+      ]) {
+        const res = await captureCli(argv, { env });
+        assert.equal(res.code, 1, res.stderr || res.stdout);
+        assert.ok(res.stdout.includes("POE2-INVALID-ARGS"), res.stdout);
+        assert.ok(res.stdout.includes("Input file cannot be read (EISDIR)"), res.stdout);
       }
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
