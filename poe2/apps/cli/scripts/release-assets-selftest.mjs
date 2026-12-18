@@ -84,6 +84,18 @@ function captures(text, pattern) {
   return Array.from(text.matchAll(pattern), (match) => match[1]);
 }
 
+// A download may take its name from a variable. The name is then the literal that variable is
+// set to, in either installer's syntax; a variable set any other way stays as written, which no
+// list publishes.
+function literalName(text, name) {
+  const variable = /^\$\{?(\w+)\}?$/.exec(name)?.[1];
+  if (!variable) {
+    return name;
+  }
+  const assigned = new RegExp(`(?:^|[\\s;])\\$?${variable}\\s*=\\s*["']([^"'$]+)["']`, "m");
+  return assigned.exec(text)?.[1] ?? name;
+}
+
 function tsConstant(name) {
   return new RegExp(`^export const ${name} = "([^"]+)"`, "gm");
 }
@@ -124,15 +136,23 @@ const UPDATER = "poe2/packages/updater/src";
 // file at all (a README does not have to). The names stay literals there, because an installer
 // must not trust an unsigned list at install time and the updater cannot import from apps/.
 // This table ties them to the list.
+//
+// The two download rows read everything an installer fetches from the release, so a name moved
+// into a variable is still read. They skip $1 and $AssetName, which carry the archive name that
+// the row above each already reads.
 const CONSUMERS = [
   ["install-poe2.sh", "platform_asset_name and platform_tag", shellArchiveNames],
-  ["install-poe2.sh", "the downloads from $base", /"\$base\/([\w.-]+)"/g],
+  ["install-poe2.sh", "the downloads from $base", /"\$base\/(?!\$1")([^"]+)"/g],
   [
     "install-poe2.ps1",
     "Get-WindowsAssetName",
     /^function Get-WindowsAssetName\(.*\{ return "([^"]+)" \}/gm,
   ],
-  ["install-poe2.ps1", "the downloads from $ReleaseBase", /"\$ReleaseBase\/([\w.-]+)"/g],
+  [
+    "install-poe2.ps1",
+    "the downloads from $ReleaseBase",
+    /"\$ReleaseBase\/(?!\$AssetName")([^"]+)"/g,
+  ],
   [
     "bucket/pob2.json",
     "the archive URLs",
@@ -159,10 +179,10 @@ function consumerRequests(list, repoRoot) {
     const version = versionOf?.exec(text)?.[1] ?? SAMPLE_VERSION;
     const raw = typeof read === "function" ? read(text, version, list) : captures(text, read);
     // $Ver, $VERSION and $version are how the PowerShell, workflow and Scoop texts say it.
-    const names = Array.from(new Set(raw), (name) =>
-      name.replace(/\$ver(?:sion)?\b/gi, () => version),
+    const names = raw.map((name) =>
+      literalName(text, name).replace(/\$ver(?:sion)?\b/gi, () => version),
     );
-    return { file, what, version, names, optional };
+    return { file, what, version, names: [...new Set(names)], optional };
   });
 }
 
@@ -196,6 +216,13 @@ export function runReleaseAssetsSelfTest(list, repoRoot) {
   const asked = readmeArchiveNames("`demo-mac.zip` and `my-notes.zip`", "1.2.3", sound);
   if (asked.join(" ") !== "demo-mac.zip") {
     throw new Error(`Self-test: a README was read as asking for: ${asked.join(" ")}`);
+  }
+
+  const held = ["$Sig", "$sig", "$Call", "plain.txt"].map((name) =>
+    literalName("$Sig = 'a.sig'\n  local sig='b.sig'\n$Call = Get-Name\n", name),
+  );
+  if (held.join(" ") !== "a.sig b.sig $Call plain.txt") {
+    throw new Error(`Self-test: names kept in variables were read as: ${held.join(" ")}`);
   }
 
   const requests = consumerRequests(list, repoRoot);
