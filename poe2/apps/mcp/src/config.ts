@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, isLoopbackHost, isTruthyEnv, POB2_ENV_KEYS } from "@pob4agents/core";
+import {
+  AppError,
+  EXIT_CODES,
+  isLoopbackHost,
+  isTruthyEnv,
+  PACKAGE_VERSION,
+  POB2_ENV_KEYS,
+} from "@pob4agents/core";
 import { resolveEngineRoot, resolveRuntimeDir } from "@pob4agents/updater";
 
 export const MCP_HEALTH_SERVICE_NAME = "pob2-mcp" as const;
 export const DEFAULT_MCP_SERVER_NAME = "p4a2" as const;
-export const MCP_SERVER_VERSION = "0.2.21" as const;
+export const MCP_SERVER_VERSION = PACKAGE_VERSION;
 
 const MAX_MCP_SERVER_NAME_LENGTH = 64;
 const MAX_MCP_SERVER_TITLE_LENGTH = 128;

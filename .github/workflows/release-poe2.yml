@@ -78,16 +78,13 @@ jobs:
           set -euo pipefail
           version_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
           sha="$(git rev-parse HEAD)"
+          # The product version is written once, in core; CLI, daemon, MCP and updater re-export it.
           version="$(node -e '
             const fs = require("node:fs");
-            const pkg = JSON.parse(fs.readFileSync("poe2/apps/cli/package.json", "utf8"));
-            const ver = String(pkg.version || "").trim();
-            const cliSrc = fs.readFileSync("poe2/apps/cli/src/version.ts", "utf8");
-            const updSrc = fs.readFileSync("poe2/packages/updater/src/constants.ts", "utf8");
-            const cliVer = (/CLI_VERSION\s*=\s*"([^"]+)"/.exec(cliSrc) || [])[1];
-            const updVer = (/PACKAGE_VERSION\s*=\s*"([^"]+)"/.exec(updSrc) || [])[1];
-            if (!ver || cliVer !== ver || updVer !== ver) {
-              console.error(`Version mismatch: package.json=${ver}, CLI_VERSION=${cliVer}, PACKAGE_VERSION=${updVer}`);
+            const src = fs.readFileSync("poe2/packages/core/src/game_profile.ts", "utf8");
+            const ver = (/^export const PACKAGE_VERSION = "([^"]+)";/m.exec(src) || [])[1];
+            if (!ver) {
+              console.error("No PACKAGE_VERSION literal in poe2/packages/core/src/game_profile.ts");
               process.exit(1);
             }
             process.stdout.write(ver);
@@ -96,7 +93,7 @@ jobs:
             dry_run=false
             tag="$REF_NAME"
             if [ "poe2-v$version" != "$tag" ]; then
-              echo "::error::Tag $tag does not match poe2/apps/cli/package.json version '$version' (expected poe2-v$version)."
+              echo "::error::Tag $tag does not match PACKAGE_VERSION '$version' in poe2/packages/core/src/game_profile.ts (expected poe2-v$version)."
               exit 1
             fi
             if [ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)" = false ]; then

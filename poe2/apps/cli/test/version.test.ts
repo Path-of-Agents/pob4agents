@@ -4,59 +4,72 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { PACKAGE_VERSION } from "@pob4agents/core";
 import { CLI_VERSION } from "@pob4agents/pob2-cli";
-import { PACKAGE_VERSION } from "@pob4agents/updater";
+import { PACKAGE_VERSION as UPDATER_PACKAGE_VERSION } from "@pob4agents/updater";
 
 // dist/test/ -> apps/cli/ -> poe2/
 const CLI_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const POE2_ROOT = path.resolve(CLI_ROOT, "..", "..");
+const VERSION_HOME = "packages/core/src/game_profile.ts";
+const VERSION_LITERAL_RE = /^export const PACKAGE_VERSION = "([^"]+)";/m;
 
-function readPackageVersion(): string {
-  const pkg: unknown = JSON.parse(fs.readFileSync(path.join(CLI_ROOT, "package.json"), "utf8"));
-  const version: unknown =
-    typeof pkg === "object" && pkg !== null ? Reflect.get(pkg, "version") : undefined;
-  assert.equal(typeof version, "string", "apps/cli/package.json must declare a string version");
-  if (typeof version !== "string" || version.trim().length === 0) {
-    assert.fail("apps/cli/package.json version must be non-empty");
-  }
-  return version;
+function readPoe2File(relPath: string): string {
+  return fs.readFileSync(path.join(POE2_ROOT, ...relPath.split("/")), "utf8");
 }
 
-describe("CLI version", () => {
-  // The daemon handshake replaces a daemon whose cli_version differs, so a
-  // release must change CLI_VERSION; tie it to the versions a release bumps.
-  it("matches the package version and the release version", () => {
-    const pkgVersion = readPackageVersion();
-    assert.equal(pkgVersion, CLI_VERSION);
-    // release-poe2.yml refuses a tag unless these three agree.
-    assert.equal(PACKAGE_VERSION, CLI_VERSION);
+describe("product version", () => {
+  // The daemon handshake replaces a daemon whose cli_version differs, so a release must change
+  // CLI_VERSION. It is the product version, which is what a release tag is checked against.
+  it("is what the CLI and the updater report", () => {
+    assert.equal(CLI_VERSION, PACKAGE_VERSION);
+    assert.equal(UPDATER_PACKAGE_VERSION, PACKAGE_VERSION);
+    assert.match(PACKAGE_VERSION, /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/);
   });
 
-  // release-poe2.yml prepare parses source literals directly via these regexes
-  // (and PRs touching version.ts / constants.ts skip the release dry-run matrix),
-  // so verify the exact source format on every unit test run.
-  it("keeps version source literals parseable by the release-poe2.yml prepare contract", () => {
-    const pkgVersion = readPackageVersion();
-    const cliSrc = fs.readFileSync(path.join(CLI_ROOT, "src", "version.ts"), "utf8");
-    const updSrc = fs.readFileSync(
-      path.join(POE2_ROOT, "packages", "updater", "src", "constants.ts"),
+  // release-poe2.yml prepare reads the literal before anything is installed or built, so a
+  // reformatted declaration, or a regex edited on one side only, would fail at tag push.
+  it("is a literal the release workflow parses with the same regex", () => {
+    assert.equal(
+      VERSION_LITERAL_RE.exec(readPoe2File(VERSION_HOME))?.[1],
+      PACKAGE_VERSION,
+      `${VERSION_HOME} must declare \`export const PACKAGE_VERSION = "X.Y.Z";\` on one line`,
+    );
+    const workflow = fs.readFileSync(
+      path.join(POE2_ROOT, "..", ".github", "workflows", "release-poe2.yml"),
       "utf8",
     );
-
-    const cliMatch = /CLI_VERSION\s*=\s*"([^"]+)"/.exec(cliSrc);
-    const cliLiteral = cliMatch?.[1];
     assert.ok(
-      cliLiteral !== undefined && cliLiteral.length > 0,
-      'apps/cli/src/version.ts must match /CLI_VERSION\\s*=\\s*"([^"]+)"/',
+      workflow.includes(`/${VERSION_LITERAL_RE.source}/m.exec(src)`),
+      "release-poe2.yml must read PACKAGE_VERSION with the regex this test checks",
     );
-    assert.equal(cliLiteral, pkgVersion);
+  });
 
-    const updMatch = /PACKAGE_VERSION\s*=\s*"([^"]+)"/.exec(updSrc);
-    const updLiteral = updMatch?.[1];
-    assert.ok(
-      updLiteral !== undefined && updLiteral.length > 0,
-      'packages/updater/src/constants.ts must match /PACKAGE_VERSION\\s*=\\s*"([^"]+)"/',
-    );
-    assert.equal(updLiteral, pkgVersion);
+  // The files a release used to bump. A version written back into one of them would pass every
+  // other check and then go stale at the next release, or send a tag to a failed workflow run.
+  it("is written nowhere else", () => {
+    for (const relPath of [
+      "apps/cli/src/version.ts",
+      "apps/mcp/src/config.ts",
+      "packages/updater/src/constants.ts",
+    ]) {
+      assert.doesNotMatch(
+        readPoe2File(relPath),
+        /"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"/,
+        `${relPath} must re-export PACKAGE_VERSION from ${VERSION_HOME}, not repeat it`,
+      );
+    }
+    for (const relPath of ["apps/cli/package.json", "apps/mcp/package.json"]) {
+      const manifest: unknown = JSON.parse(readPoe2File(relPath));
+      const version: unknown =
+        typeof manifest === "object" && manifest !== null
+          ? Reflect.get(manifest, "version")
+          : undefined;
+      assert.equal(
+        version,
+        "0.1.0",
+        `${relPath} keeps the workspace version; bump PACKAGE_VERSION in ${VERSION_HOME} instead`,
+      );
+    }
   });
 });
