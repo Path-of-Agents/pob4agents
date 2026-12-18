@@ -390,7 +390,7 @@ function writeOctal(buf, offset, length, value) {
   buf[offset + length - 1] = 0;
 }
 
-function buildTarHeader(nameStr, mode, size, typeflag) {
+export function buildTarHeader(nameStr, mode, size, typeflag) {
   const hdr = Buffer.alloc(512, 0);
   const nameBuf = Buffer.from(nameStr, "utf8");
   nameBuf.copy(hdr, 0, 0, Math.min(100, nameBuf.length));
@@ -513,18 +513,20 @@ function parsePaxRecords(buf) {
   return out;
 }
 
-export function tarProblems(tarGzPath, requiredExecutables, requiredFiles = []) {
+// Every member in archive order, a repeated name included: a check of the whole member list has
+// to see a name the archive holds twice. Throws when the archive cannot be read to its end.
+export function listTarMembers(tarGzPath) {
   const base = path.basename(tarGzPath);
   let tarBuf;
   try {
     tarBuf = zlib.gunzipSync(fs.readFileSync(tarGzPath));
   } catch (err) {
-    return [
+    throw new Error(
       `${base} is not a readable .tar.gz: ${err instanceof Error ? err.message : String(err)}`,
-    ];
+    );
   }
 
-  const members = new Map();
+  const members = [];
   let paxOverrides = null;
   let pos = 0;
 
@@ -546,7 +548,7 @@ export function tarProblems(tarGzPath, requiredExecutables, requiredFiles = []) 
     const mode = parseTarOctal(hdr, 100, 8);
     const size = parseTarOctal(hdr, 124, 12);
     if (!Number.isFinite(size) || size < 0) {
-      return [`${base} has invalid entry size for ${rawName}`];
+      throw new Error(`${base} has invalid entry size for ${rawName}`);
     }
     const typeflag = String.fromCharCode(hdr[156] ?? 0);
     const rawLink = readTarString(hdr, 157, 100);
@@ -554,7 +556,7 @@ export function tarProblems(tarGzPath, requiredExecutables, requiredFiles = []) 
     const dataEnd = dataStart + size;
     const nextPos = dataStart + Math.ceil(size / 512) * 512;
     if (dataEnd > tarBuf.length) {
-      return [`${base} is truncated inside entry ${rawName}`];
+      throw new Error(`${base} is truncated inside entry ${rawName}`);
     }
 
     if (typeflag === "x") {
@@ -568,8 +570,21 @@ export function tarProblems(tarGzPath, requiredExecutables, requiredFiles = []) 
     const linkname = paxOverrides?.linkpath ?? rawLink;
     paxOverrides = null;
 
-    members.set(name, { name, mode, typeflag, linkname });
+    members.push({ name, mode, typeflag, linkname });
     pos = nextPos;
+  }
+  return members;
+}
+
+export function tarProblems(tarGzPath, requiredExecutables, requiredFiles = []) {
+  const base = path.basename(tarGzPath);
+  const members = new Map();
+  try {
+    for (const member of listTarMembers(tarGzPath)) {
+      members.set(member.name, member);
+    }
+  } catch (err) {
+    return [err instanceof Error ? err.message : String(err)];
   }
 
   const problems = [];

@@ -28,6 +28,7 @@ import {
   writeReproducibleZip,
   zipProblems,
 } from "./release-pack.mjs";
+import { runSeaFileSetSelfTest } from "./sea-file-set-selftest.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -445,6 +446,7 @@ function runSelfTest() {
     }
   };
   try {
+    runSeaFileSetSelfTest(tmp);
     const winDist = path.join(tmp, "win-dist");
     const posixDist = path.join(tmp, "posix-dist");
     const rtDist = path.join(tmp, "rt-dist");
