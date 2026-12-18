@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import zlib from "node:zlib";
+import { AppError } from "@pob4agents/core";
+import { createNetHttpClient } from "@pob4agents/importers";
+
+function makeTempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+async function withLoopbackServer(
+  handler: http.RequestListener,
+  fn: (baseUrl: string) => Promise<void>,
+): Promise<void> {
+  const server = http.createServer(handler);
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = server.address();
+  assert.ok(addr !== null && typeof addr === "object");
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    await fn(baseUrl);
+  } finally {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+    });
+  }
+}
+
+describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX Valuation", () => {
+  it("enforces POB2_OFFLINE, redacts POB2_PROXY secrets, and falls back to stale cache on HTTP 503", async () => {
+    const tmp = makeTempDir("pob2-http-");
+    try {
+      // Malformed proxy port must reject and never leak password
+      assert.throws(
+        () =>
+          createNetHttpClient({
+            cacheDir: tmp,
+            proxy: "http://alice:TOPSECRET999@127.0.0.1:notaport",
+          }),
+        (err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          return !msg.includes("TOPSECRET999");
+        },
+      );
+
+      // POB2_OFFLINE blocks external requests
+      const offlineClient = createNetHttpClient({ cacheDir: tmp, offline: true });
+      await assert.rejects(
+        () => offlineClient.request({ method: "GET", url: "https://web.poecdn.com/test" }),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-OFFLINE-BLOCKED",
+      );
+
+      // Real loopback server: 200 populates disk cache; subsequent 503 after TTL returns stale cache!
+      let mode: "ok" | "503" = "ok";
+      await withLoopbackServer(
+        (_req, res) => {
+          if (mode === "ok") {
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ value: 42 }));
+          } else {
+            res.writeHead(503, { "Content-Type": "text/plain" });
+            res.end("Service Unavailable");
+          }
+        },
+        async (baseUrl) => {
+          const client = createNetHttpClient({ cacheDir: tmp, offline: false });
+          const fresh = await client.getCachedJson({
+            url: `${baseUrl}/data.json`,
+            cacheKey: "unit_stale_test",
+            ttlMs: 1_000,
+            nowMs: 10_000,
+          });
+          assert.equal(fresh.fromCache, false);
+          assert.equal(fresh.stale, false);
+          assert.deepEqual(fresh.data, { value: 42 });
+
+          mode = "503";
+          const stale = await client.getCachedJson({
+            url: `${baseUrl}/data.json`,
+            cacheKey: "unit_stale_test",
+            ttlMs: 1_000,
+            nowMs: 20_000,
+          });
+          assert.equal(stale.fromCache, true);
+          assert.equal(stale.stale, true);
+          assert.equal(stale.staleReason, "http_503");
+          assert.deepEqual(stale.data, { value: 42 });
+        },
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("builds an offline client whatever proxy is configured", () => {
+    for (const env of [
+      { POB2_OFFLINE: "1", POB2_PROXY: "socks5://127.0.0.1:1080" },
+      { POB2_OFFLINE: "1", ALL_PROXY: "socks5://127.0.0.1:1080" },
+    ]) {
+      const client = createNetHttpClient({ env, cacheDir: makeTempDir("pob2-offline-proxy-") });
+      assert.equal(client.offline, true);
+      assert.equal(client.proxy, null);
+    }
+    const online = createNetHttpClient({
+      env: { ALL_PROXY: "socks5://127.0.0.1:1080" },
+      cacheDir: makeTempDir("pob2-socks-skip-"),
+    });
+    assert.equal(online.proxy, null);
+    assert.throws(
+      () =>
+        createNetHttpClient({
+          env: { POB2_PROXY: "socks5://127.0.0.1:1080" },
+          cacheDir: makeTempDir("pob2-socks-own-"),
+        }),
+      AppError,
+    );
+  });
+
+  it("refetches in getCachedJson when cachedAtMs > nowMs (clock rollback)", async () => {
+    const tmp = makeTempDir("pob2-http-clock-rollback-");
+    let fetchCount = 0;
+    try {
+      const client = createNetHttpClient({
+        cacheDir: tmp,
+        offline: false,
+        transport: async () => {
+          fetchCount += 1;
+          return {
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: Buffer.from(JSON.stringify({ rev: fetchCount }), "utf8"),
+          };
+        },
+      });
+      const first = await client.getCachedJson({
+        url: "https://example.test/clock",
+        cacheKey: "clock_rollback",
+        ttlMs: 60_000,
+        nowMs: 20_000,
+      });
+      assert.equal(first.fromCache, false);
+      assert.equal(fetchCount, 1);
+
+      const rolledBack = await client.getCachedJson({
+        url: "https://example.test/clock",
+        cacheKey: "clock_rollback",
+        ttlMs: 60_000,
+        nowMs: 10_000,
+      });
+      assert.equal(rolledBack.fromCache, false);
+      assert.equal(fetchCount, 2);
+      assert.deepEqual(rolledBack.data, { rev: 2 });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("caps gzip zip-bomb decompression by maxBytes", async () => {
+    // Gzip zip-bomb decompression is capped by maxBytes (prevents OOM).
+    const bombPayload = zlib.gzipSync(Buffer.alloc(256 * 1024, 0x41));
+    assert.ok(bombPayload.byteLength < 4096);
+    await withLoopbackServer(
+      (_req, res) => {
+        res.writeHead(200, { "Content-Type": "text/plain", "Content-Encoding": "gzip" });
+        res.end(bombPayload);
+      },
+      async (baseUrl) => {
+        const client = createNetHttpClient({});
+        await assert.rejects(
+          () => client.request({ method: "GET", url: `${baseUrl}/bomb`, maxBytes: 16 * 1024 }),
+          (err: unknown) => err instanceof AppError,
+        );
+      },
+    );
+  });
+});
