@@ -14,7 +14,7 @@ Commands:
   config                 [--target main|compare] [--full]
   cookbook draft         (--draft @<file>|- | --input @<file>|- | --json @<file>|- | --category <c> --entity-kind <k> --entity-name-en <en> --entity-name-zh <zh> --trigger-skill <s> --trigger-item <i> --trigger-passive <p> --trigger-all-of <clause> --trigger-condition <c> --game-patch <ver> --severity <gate|advisory> [--gate-question-zh <q>] --pob-behavior <p> --actual-behavior <a> --summary-zh <zh> [--summary-en <en>] --evidence-type <t> --repro-steps <r> [--evidence-url <https>] [--contributor <name>])
   craft inspect          [--text <txt> | --file <path> | --clipboard | --base <Base> [--ilvl 82]]
-  craft odds             --base <Base> [--ilvl 82] (--want <mod>... | --outcomes) [--lever <L>] [--omen <O>...]
+  craft odds             --base <Base> [--ilvl 82] (--want <mod>... | --outcomes) [--lever <L>] [--omen <O>...] [--quality 0..50] [--catalyst <tag>]
   craft plan             --base <Base> [--ilvl 82] --want <mod>... [--base-cost 2] [--buy-price <P>] [--compare-market]
   craft plan-v2          --base <Base> [--ilvl 82] (--want <mod>... | --flex <a|b>...) [--base-cost <ex>] [--buy-price <ex>] [--fractured-buyout <ex> [--fractured-target <mod>]] [--compare-market [--base-rarity normal|magic|any]] [--jackpot [--jackpot-resale <id>=<ex>]] [--compare-v1]
   craft next             (--text <txt> | --file <path> | --clipboard) --want <mod>... [--protect-existing] [--compare-market]
@@ -25,7 +25,7 @@ Commands:
   craft omens            [--modelled-only]
   craft base-price       --base <Base> [--realm intl|tw|cn] --league <L>
   craft verify-playbook  (--file <playbook.json> | --text '<json>') [--sims 1000] [--seed 42] [--compare-v2]
-  craft emulate          <start|hover|apply|inspect> [--session <path>] [--base <B>] [--lever <L>] [--omen <O>...]
+  craft emulate          <start|hover|apply|inspect> [--session <path>] [--base <B>] [--lever <L>] [--omen <O>...] [--quality 0..50] [--catalyst <tag>]
   data gem               [<query>] [--limit 20] [--include-unobtainable]
   data unique            [<query>] [--realm intl|tw|cn] [--limit 20]
   data mod               [<query>] [--limit 20]

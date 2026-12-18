@@ -236,6 +236,20 @@ describe("quality flags bounded by the game-rule caps", () => {
     assert.equal(childRecord(inspected.stdout, "session").stepCount, 1);
   });
 
+  for (const sub of ["odds", "emulate"]) {
+    it(`craft ${sub} usage names --quality with its range and --catalyst`, async () => {
+      const help = await captureCli(["help", "craft", sub], { env, runtimeDir });
+      assert.equal(help.code, 0, `${help.stdout}\n${help.stderr}`);
+      // The line under "Usage:", not the title line that starts the answer.
+      const usage = help.stdout.split("\n").find((line) => line.startsWith(`  pob2 craft ${sub} `));
+      assert.ok(usage !== undefined, help.stdout);
+      assert.ok(
+        usage.includes(`[--quality 0..${MAX_ITEM_QUALITY}] [--catalyst <tag>]`),
+        `usage omits the quality and catalyst flags: ${usage}`,
+      );
+    });
+  }
+
   it(`craft verify-playbook bounds a step's quality like --quality (0..${MAX_ITEM_QUALITY})`, async () => {
     const verify = (quality: unknown) =>
       captureCli(

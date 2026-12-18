@@ -551,8 +551,7 @@ export function registerCraftCommands(registry: CliCommandRegistry): void {
       },
       {
         name: "odds",
-        usage:
-          "--base <Base> [--ilvl 82] (--want <mod>... | --outcomes) [--lever <L>] [--omen <O>...]",
+        usage: `--base <Base> [--ilvl 82] (--want <mod>... | --outcomes) [--lever <L>] [--omen <O>...] [--quality 0..${MAX_ITEM_QUALITY}] [--catalyst <tag>]`,
         summary:
           "Compute single-step currency + omen hit probabilities or full ModFamily breakdown.",
       },
@@ -618,8 +617,7 @@ export function registerCraftCommands(registry: CliCommandRegistry): void {
       },
       {
         name: "emulate",
-        usage:
-          "<start|hover|apply|inspect> [--session <path>] [--base <B>] [--lever <L>] [--omen <O>...]",
+        usage: `<start|hover|apply|inspect> [--session <path>] [--base <B>] [--lever <L>] [--omen <O>...] [--quality 0..${MAX_ITEM_QUALITY}] [--catalyst <tag>]`,
         summary:
           "Stateful offline crafting workbench: start, non-mutating hover (removal/whittling preview), apply, and inspect.",
       },
