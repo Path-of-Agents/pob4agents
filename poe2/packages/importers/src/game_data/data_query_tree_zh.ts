@@ -3,12 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   foldHan,
+  isRecord,
   resolvePoe1ZhAlias,
   searchPoe2ClassOrAscendancyI18n,
   stripUtf8Bom,
 } from "@pob4agents/core";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
-import { isRecord } from "../shared/guards.js";
 import type { GameDataStore } from "./store.js";
 
 const MAX_PASSIVES_JSON_BYTES = 16 * 1024 * 1024;

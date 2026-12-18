@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { roundDecimals as roundTo } from "@pob4agents/core";
 import type { Trade2Currency, Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import {
   type CxPriceBook,
   DEFAULT_CHAOS_RATE_EX,
   DEFAULT_DIVINE_RATE_EX,
   resolveCxCanonicalKey,
-} from "../market/cx_valuation.js";
-import { roundTo } from "../shared/guards.js";
+} from "../prices/cx_valuation.js";
 import {
   buildWeightedQueryFromGradients,
   type GradDimEntry,

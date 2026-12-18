@@ -9,7 +9,9 @@ import {
   AppError,
   EXIT_CODES,
   echoUrl,
+  isRecord,
   isTruthyEnv,
+  isUnknownArray,
   readOptionalNumber,
   redactSecrets,
 } from "@pob4agents/core";
@@ -24,7 +26,6 @@ import {
   USER_AGENT,
   validateProxyUrl,
 } from "@pob4agents/platform";
-import { isRecord, isUnknownArray } from "../shared/guards.js";
 
 export interface HttpRequestSpec {
   readonly method: "GET" | "POST";
@@ -376,7 +377,7 @@ export function createNodeHttpTransport(
 }
 
 /** Atomic cache write; a cache is not the runtime dir, so permission errors stay raw. */
-export function writeFileAtomic(filePath: string, data: Uint8Array | string): void {
+function writeFileAtomic(filePath: string, data: Uint8Array | string): void {
   atomicWriteFile(filePath, data, { guardRuntimePermission: false });
 }
 

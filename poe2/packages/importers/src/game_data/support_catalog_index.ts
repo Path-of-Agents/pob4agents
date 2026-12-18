@@ -4,11 +4,11 @@ import {
   EXIT_CODES,
   echoArg,
   foldHan,
+  normalizeLookupKey,
   type SupportMatcherActivePartInput,
   type SupportMatcherSupportInput,
 } from "@pob4agents/core";
 import type { Trade2Realm } from "@pob4agents/schema";
-import { normalizeLookupKey } from "../shared/guards.js";
 import { getGemGrantedEffectIds } from "./gem_quality_parser.js";
 import {
   getSupportLuaCatalog,

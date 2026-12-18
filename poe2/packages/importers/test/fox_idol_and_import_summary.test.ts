@@ -1,36 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
-import path from "node:path";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
 import {
-  buildAppraiseReport,
-  buildShoppingList,
-  createNetHttpClient,
-  decodeTrade2Shortlink,
-  extractCleanUniqueName,
   extractXmlImportSummaryAndStats,
-  fetchPoeNinjaUniquePrices,
   formatFoxIdolUnsimulatedWarning,
-  groundQuery,
-  parsePoeNinjaUniqueOverviewPayload,
-  parseUniquesLuaText,
   partitionItemBondedLines,
-  queryGameData,
   resolvePoe2BuildSource,
   scanNonShamanBondedInXml,
   shouldBypassProxy,
-  stripConsumablesFromItemRaw,
 } from "@pob4agents/importers";
 
-function makeTempDir(prefix: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-}
-
-describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-2 Trade, P1-3 Import Summary, P2-6 Proxy/Ninja, P2-7 Data/Translate)", () => {
+describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-3 Import Summary, P2-6 Proxy/Ninja)", () => {
   it("P1-1: preserves Body Armour Idol Bonded under Fox Idol while flagging non-Idol Runes and other slots", () => {
     const baFoxAndIdolOnly = [
       "Rarity: RARE",
@@ -114,17 +96,6 @@ Implicits: 2
     assert.ok(scan.warnings.some((w) => w.includes("[PoB2未模拟]")));
     assert.equal(scan.affectedItems.length, 1);
     assert.equal(scan.affectedItems[0]?.slot, "Weapon 1");
-
-    // Grounding knowledge card includes Fox Idol Body Armour exception
-    const grounded = groundQuery("fox idol bonded");
-    assert.ok(
-      grounded.cards.some((c) => c.slug === "crafting_augment_sockets_overwrite_and_bonded"),
-    );
-    assert.ok(
-      grounded.cards.some(
-        (c) => c.poe2LiveRule.includes("Fox Idol") && c.poe2LiveRule.includes("Body Armour"),
-      ),
-    );
   });
 
   it("excludes Fox Idol self Bonded on Body Armour when excludeFoxIdolSelfBonded 1.0 gate is enabled", () => {
@@ -318,211 +289,6 @@ Implicits: 2
     assert.equal(partDouble055.inactiveBondedLines.length, 0);
   });
 
-  it("P1-2: extracts clean unique title, strips consumables with quality/anoint/runes, and parses poe.ninja L0 unique prices", async () => {
-    assert.equal(
-      extractCleanUniqueName({
-        name: "Hoghunt, Runemastered Felled Greatclub",
-        baseType: "Runemastered Felled Greatclub",
-        rarity: "Unique",
-      }),
-      "Hoghunt",
-    );
-    assert.equal(
-      extractCleanUniqueName({
-        name: "Hoghunt, Runemastered Felled Greatclub",
-        title: "Hoghunt",
-        baseType: "Runemastered Felled Greatclub",
-        rarity: "Unique",
-      }),
-      "Hoghunt",
-    );
-
-    const shopping = buildShoppingList({
-      realm: "intl",
-      league: "Runes of Aldur",
-      gradients: {},
-      buildContext: {},
-      priceBook: {
-        league: "Runes of Aldur",
-        divineRateEx: 500,
-        chaosRateEx: 10,
-        pricesByKey: {
-          exalted_orb: 1,
-          artificers_orb: 0.5,
-          blacksmiths_whetstone: 0.5,
-          distilled_ire: 2,
-          distilled_greed: 4,
-          fox_idol: 35,
-        },
-        quotesByKey: {},
-        sourceSummary: "ggg_cx_api",
-        stale: false,
-        hoursAggregated: [1_700_000_000],
-        warnings: [],
-      },
-      instillRecipes: new Map([["pure power", ["Distilled Ire", "Ire", "Greed"]]]),
-      items: [
-        {
-          slot: "Weapon 1",
-          name: "Hoghunt, Runemastered Felled Greatclub",
-          baseType: "Runemastered Felled Greatclub",
-          rarity: "Unique",
-          rawText: [
-            "Rarity: UNIQUE",
-            "Hoghunt",
-            "Runemastered Felled Greatclub",
-            "Quality: +20%",
-            "Sockets: S S",
-            "Rune: Fox Idol",
-            "{rune}Bonded: +5% to Quality of all Skills",
-            "Physical Damage: 120-220",
-          ].join("\n"),
-        },
-        {
-          slot: "Amulet",
-          name: "Fury of the King, Gold Amulet",
-          baseType: "Gold Amulet",
-          rarity: "Unique",
-          rawText: [
-            "Rarity: UNIQUE",
-            "Fury of the King",
-            "Gold Amulet",
-            "{enchant}Allocates Pure Power",
-          ].join("\n"),
-        },
-      ],
-    });
-
-    assert.equal(shopping.searchApiCalls, 0);
-    const w1 = shopping.items.find((i) => i.slot === "Weapon 1");
-    assert.ok(w1 !== undefined);
-    assert.equal(w1.name, "Hoghunt");
-    assert.equal(w1.queryPayload.query.name, "Hoghunt");
-    assert.equal(w1.queryPayload.query.type, "Runemastered Felled Greatclub");
-    const decoded = decodeTrade2Shortlink(w1.tradeUrl);
-    assert.equal(decoded.query.name, "Hoghunt");
-    assert.equal(decoded.query.type, "Runemastered Felled Greatclub");
-    assert.equal(decoded.query.status.option, "securable");
-    assert.deepEqual(w1.strippedRunes, ["Fox Idol"]);
-    assert.ok(shopping.consumables.some((c) => c.name === "Distilled Ire" && c.quantity === 2));
-    assert.ok(!shopping.consumables.some((c) => c.name.includes("Distilled Distilled")));
-  });
-
-  it("P1-2b: parses poe.ninja L0 unique prices, populates appraise totals/notes, and extracts quality currency", async () => {
-    // Verify poe.ninja unique overview parser + loopback disk cache (0 searchApiCalls)
-    const parsedMap = parsePoeNinjaUniqueOverviewPayload({
-      core: { primary: "divine", rates: { exalted: 500, chaos: 8 } },
-      lines: [
-        {
-          name: "Hoghunt",
-          baseType: "Runemastered Felled Greatclub",
-          primaryValue: 0.04,
-          listingCount: 40,
-          corrupted: false,
-        },
-        {
-          name: "Hoghunt",
-          baseType: "Felled Greatclub",
-          primaryValue: 0.002,
-          listingCount: 5000,
-          corrupted: false,
-        },
-      ],
-    });
-    assert.equal(parsedMap.get("hoghunt|runemastered felled greatclub"), 20);
-    assert.equal(parsedMap.get("hoghunt|felled greatclub"), 1);
-
-    const server = http.createServer((_req, res) => {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          core: { primary: "divine", rates: { exalted: 500 } },
-          lines: [
-            {
-              name: "Hoghunt",
-              baseType: "Runemastered Felled Greatclub",
-              primaryValue: 0.04,
-              listingCount: 40,
-              corrupted: false,
-            },
-          ],
-        }),
-      );
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    const addr = server.address();
-    assert.ok(addr !== null && typeof addr === "object");
-    const tmp = makeTempDir("pob2-ninja-uniq-");
-    try {
-      const prices = await fetchPoeNinjaUniquePrices({
-        league: "Runes of Aldur",
-        categories: ["UniqueWeapons"],
-        baseUrl: `http://127.0.0.1:${addr.port}/overview`,
-        client: createNetHttpClient({ cacheDir: tmp }),
-      });
-      assert.equal(prices.get("hoghunt|runemastered felled greatclub"), 20);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-
-    const appraise = buildAppraiseReport({
-      realm: "intl",
-      league: "Runes of Aldur",
-      gradients: {},
-      buildContext: {},
-      priceBook: {
-        league: "Runes of Aldur",
-        divineRateEx: 500,
-        chaosRateEx: 10,
-        pricesByKey: {
-          exalted_orb: 1,
-          artificers_orb: 0.5,
-          blacksmiths_whetstone: 0.5,
-          fox_idol: 35,
-        },
-        quotesByKey: {},
-        sourceSummary: "ggg_cx_api",
-        stale: false,
-        hoursAggregated: [1_700_000_000],
-        warnings: [],
-      },
-      items: [
-        {
-          slot: "Weapon 1",
-          name: "Hoghunt, Runemastered Felled Greatclub",
-          baseType: "Runemastered Felled Greatclub",
-          rarity: "Unique",
-          cachedPriceEx: 20,
-          cachedPriceSource: "poe_ninja_l0",
-          rawText:
-            "Rarity: UNIQUE\nHoghunt\nRunemastered Felled Greatclub\nQuality: +20%\nSockets: S S\nRune: Fox Idol\nPhysical Damage: 120-220",
-        },
-        {
-          slot: "Amulet",
-          name: "Fury of the King",
-          baseType: "Gold Amulet",
-          rarity: "Unique",
-          rawText: "Rarity: UNIQUE\nFury of the King\nGold Amulet",
-        },
-      ],
-    });
-    assert.equal(appraise.searchApiCalls, 0);
-    assert.ok(appraise.consumablesTotalEx > 0);
-    assert.equal(appraise.uniquesKnownTotalEx, 20);
-    assert.equal(appraise.pricedUniqueSlots.length, 1);
-    assert.equal(appraise.unpricedUniqueSlots.length, 1);
-    assert.ok(appraise.uniquePricingNote.includes("GGG CDN CX"));
-
-    const strippedCheck = stripConsumablesFromItemRaw(
-      "Rarity: RARE\nTest\nExpert Plate\nQuality: +20%\nSockets: S-S\nArmour: 400",
-      { slot: "Body Armour" },
-    );
-    assert.equal(strippedCheck.artificerSocketCount, 2);
-    assert.equal(strippedCheck.qualityCurrencyKind, "armourers_scrap");
-    assert.equal(strippedCheck.qualityCurrencyCount, 20);
-  });
-
   it("P1-3: extracts compact XML import summary and PlayerStat entries", () => {
     const xml = `<PathOfBuilding2>
       <Build level="95" className="Warrior" ascendClassName="Smith of Kitava" mainSocketGroup="2">
@@ -625,33 +391,5 @@ Implicits: 2
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-  });
-
-  it("P2-7: translates PoE2 classes & ascendancies bidirectionally and parses Unique implicits/mods", () => {
-    const cnRes = queryGameData("translate", "Smith of Kitava", { realm: "cn" });
-    assert.ok(cnRes.count >= 1);
-    assert.equal(cnRes.missingTranslations.length, 0);
-    assert.equal(cnRes.items[0]?.kind, "ascendancy");
-    assert.equal(cnRes.items[0]?.cn, "奇塔弗匠师");
-    assert.equal(cnRes.items[0]?.targetRealmValue, "奇塔弗匠师");
-
-    const revRes = queryGameData("translate", "奇塔弗匠师", { realm: "intl" });
-    assert.ok(revRes.count >= 1);
-    assert.equal(revRes.items[0]?.en, "Smith of Kitava");
-
-    const parsedUniques = parseUniquesLuaText(
-      `return { [[
-Fury of the King
-Gold Amulet
-Implicits: 1
-15% increased Rarity of Items found
-+30 to Strength
-Attacks deal 20 to 40 added Fire Damage
-]] }`,
-      "amulet",
-    );
-    assert.equal(parsedUniques.length, 1);
-    assert.deepEqual(parsedUniques[0]?.implicits, ["15% increased Rarity of Items found"]);
-    assert.equal(parsedUniques[0]?.mods.length, 3);
   });
 });

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { ownValue, readOptionalNumber } from "@pob4agents/core";
-import { isRecord } from "../../shared/guards.js";
+import { isRecord, ownValue, readOptionalNumber } from "@pob4agents/core";
 import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "./quest_config.js";
 import { isProgressCounterStat, type WeGameTranslator } from "./translate.js";
 

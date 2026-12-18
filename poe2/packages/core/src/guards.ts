@@ -76,3 +76,38 @@ export function readStringArray(obj: Fields, key: string): readonly string[] {
   }
   return out;
 }
+
+const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+export function hasPrototypePollutionKey(value: unknown, depth = 0): boolean {
+  if (depth > 24) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (hasPrototypePollutionKey(item, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+      return true;
+    }
+    if (isRecord(value)) {
+      const child = ownValue(value, key);
+      if (hasPrototypePollutionKey(child, depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}

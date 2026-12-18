@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isRecord } from "@pob4agents/core";
 import type {
   Trade2AuthTier,
   Trade2QueryBody,
@@ -6,7 +7,6 @@ import type {
   Trade2StatFilter,
   Trade2StatGroup,
 } from "@pob4agents/schema";
-import { isRecord } from "../shared/guards.js";
 import { buildTrade2Shortlink, lockSecurableQuery, withDefaultTrade2Sort } from "./securable.js";
 
 export const COMPLEXITY_BUDGET_AUTH = 160;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { AppError, EXIT_CODES, readOptionalString, stripUtf8Bom } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isRecord, readOptionalString, stripUtf8Bom } from "@pob4agents/core";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { resolveCacheDir } from "@pob4agents/platform";
 import {
@@ -10,7 +10,6 @@ import {
   type Trade2Realm,
 } from "@pob4agents/schema";
 import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
-import { isRecord } from "../shared/guards.js";
 import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize.js";
 import { TRADE2_REALM_HOSTS } from "./securable.js";
 import { indexTrade2StatCatalog, type Trade2StatCatalog } from "./stat_options.js";

@@ -15,8 +15,6 @@ export const GUARDRAIL_SCOPES = [
 
 export type GuardrailScope = (typeof GUARDRAIL_SCOPES)[number];
 
-export { POB_COLOR_CODE_RE };
-
 const COMBINING_MARK_RE = /\p{Mn}/gu;
 const GEM_LEVEL_SUFFIX_RE = /:\d+(?::\d+)?$/;
 const STAT_THRESHOLD_SUFFIX_RE = /(?:>=|<=|=|>|<)\s*[-+]?\d+(?:\.\d+)?$/;
@@ -137,13 +135,6 @@ export function detectImmutableItemFlag(rawText: string): ImmutableItemFlag | nu
 }
 
 const WORD_EN_CACHE = new Map<string, RegExp>();
-
-export function stripPobColorCodes(text: string | null | undefined): string {
-  if (text === undefined || text === null || text.length === 0) {
-    return "";
-  }
-  return text.replace(POB_COLOR_CODE_RE, "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
-}
 
 export function normalizeGuardrailText(text: string | null | undefined): string {
   if (text === undefined || text === null || text.length === 0) {

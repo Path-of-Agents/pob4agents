@@ -23,6 +23,15 @@ export {
   RELEASES_URL,
 } from "./changelog.js";
 export {
+  buildPoe2ClassNameToIdMap,
+  getValidPoe2ClassNames,
+  POE2_FALLBACK_CLASS_NAMES,
+  parseClassesFromTreeLua,
+  parseJewelSocketsFromTreeLua,
+  resolvePoe2Classes,
+} from "./class_table.js";
+export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
+export {
   AppError,
   type AppErrorOptions,
   boundedErrorMessage,
@@ -37,7 +46,6 @@ export {
 } from "./errors.js";
 export {
   APP_DIR_NAME,
-  buildPoe2ClassNameToIdMap,
   CLI_NAME,
   DAEMON_BOOT_ERROR_FILENAME,
   DAEMON_LOCK_FILENAME,
@@ -48,21 +56,12 @@ export {
   ENGINE_SUBDIR,
   GAME_ID,
   GAME_NAME,
-  getValidPoe2ClassNames,
   isTruthyEnv,
   LICENSE_SPDX,
   PACKAGE_NAME,
   PACKAGE_VERSION,
   POB2_ENV_KEYS,
-  POE2_BASE_RENAME_PAIRS,
-  POE2_FALLBACK_CLASS_NAMES,
-  POE2_RUNE_RENAME_PAIRS,
   POE2BRAIN_ATTRIBUTION,
-  parseClassesFromTreeLua,
-  parseJewelSocketsFromTreeLua,
-  parseTreeVersionTuple,
-  resolvePoe2Classes,
-  selectLatestTreeVersion,
   TOKEN_HEADER,
 } from "./game_profile.js";
 export {
@@ -115,8 +114,6 @@ export {
   type GroundVerificationReport,
   getFactCardProbeAssertions,
   getGuardrailRulesByKind,
-  hasForbiddenSubmissionControlChars,
-  hasPrototypePollutionKey,
   isCookbookPatchStale,
   isDenylistedCookbookSourceRef,
   isMemoryStale,
@@ -138,11 +135,9 @@ export {
   memoryStaleness,
   normalizePoe2EquipmentSlot,
   normalizeWrappedModLines,
-  POB_COLOR_CODE_RE,
   POE1_ONLY_BASES,
   POE1_ZH_TO_POE2_ALIAS,
   type Poe2ReferenceIndex,
-  parseCookbookMarkdown,
   parseFactCards,
   parseMemoryStore,
   parsePatchMajorMinor,
@@ -153,7 +148,6 @@ export {
   resolvePoe1ZhAlias,
   scanCookbookInjection,
   selectMemoryForTopic,
-  stripPobColorCodes,
   unquotableFactSlugs,
   VALID_POE2_EQUIPMENT_SLOTS,
   type VerifiedFactCardEntry,
@@ -165,6 +159,7 @@ export {
   validateUrl,
 } from "./guardrails/index.js";
 export {
+  hasPrototypePollutionKey,
   isRecord,
   isUnknownArray,
   ownValue,
@@ -208,6 +203,7 @@ export {
   redactSecretsForXml,
   redactUrlCredentials,
 } from "./io/redact.js";
+export { POE2_BASE_RENAME_PAIRS, POE2_RUNE_RENAME_PAIRS } from "./item_renames.js";
 export {
   extractLuaReturnTableBody,
   extractLuaTableBody,
@@ -272,12 +268,16 @@ export {
   echoText,
   echoUrl,
   escapeRegExp,
+  hasForbiddenSubmissionControlChars,
+  isAscii,
   isLoopbackHost,
   normalizeLookupKey,
   normalizeZhPunct,
+  POB_COLOR_CODE_RE,
   parseAllocatesLine,
   parseColonHeaderValue,
   roundDecimals,
+  stripPobColorCodes,
   stripRichLinks,
   stripUtf8Bom,
   trimOuterChars,
@@ -302,5 +302,6 @@ export {
   parseNodeUnlockConstraint,
   parseVariantOverridesFromTreeState,
 } from "./tree_unlock.js";
+export { parseTreeVersionTuple, selectLatestTreeVersion } from "./tree_version.js";
 export { deflateRaw } from "./zlib/deflate.js";
 export { computeCrc32, inflateGzip } from "./zlib/inflate.js";

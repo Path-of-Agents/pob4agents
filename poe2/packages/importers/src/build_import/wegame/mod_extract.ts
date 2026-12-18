@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { readOptionalBoolean, readOptionalString } from "@pob4agents/core";
-import { isRecord, isUnknownArray } from "../../shared/guards.js";
+import {
+  isRecord,
+  isUnknownArray,
+  readOptionalBoolean,
+  readOptionalString,
+} from "@pob4agents/core";
 import { sameStringArray } from "./fallback_matchers.js";
 import { splitLeadingModTags } from "./stat_patterns.js";
 import {

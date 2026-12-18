@@ -5,12 +5,12 @@ import {
   detectStaleBase,
   EXIT_CODES,
   foldHan,
+  normalizeLookupKey,
   ownValue,
   POE2_RUNE_RENAME_PAIRS,
   searchPoe2ClassOrAscendancyI18n,
 } from "@pob4agents/core";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
-import { normalizeLookupKey } from "../shared/guards.js";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTreeData } from "./data_query_tree.js";
 import { queryTreeDataByIds } from "./data_query_tree_by_id.js";

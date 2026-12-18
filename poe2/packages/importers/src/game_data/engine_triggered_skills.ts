@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   foldHan,
+  isRecord,
   SQUIRE_GEM_GAME_ID,
   SQUIRE_GEM_ID,
   SQUIRE_SKILL_ID,
@@ -10,7 +11,6 @@ import {
   SQUIRE_SKILL_NAME_ZH_CN,
   SQUIRE_SKILL_NAME_ZH_TW,
 } from "@pob4agents/core";
-import { isRecord } from "../shared/guards.js";
 import {
   getGemGrantedEffectIds,
   type ParsedGemLuaEntry,

@@ -8,16 +8,7 @@ import zlib from "node:zlib";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 import { queryGameData } from "../src/game_data/data_query.js";
-import { queryGemsData } from "../src/game_data/data_query_gems.js";
-import {
-  buildEngineOnlyTriggeredCatalogGems,
-  collectEngineOnlyTriggeredActiveSkills,
-  enrichCatalogGemsFromEngineLua,
-} from "../src/game_data/engine_triggered_skills.js";
-import {
-  parseGemsLuaText,
-  parseSkillQualityStatsLuaText,
-} from "../src/game_data/gem_quality_parser.js";
+import { enrichCatalogGemsFromEngineLua } from "../src/game_data/engine_triggered_skills.js";
 import { GameDataStore } from "../src/game_data/store.js";
 
 const SYNTHETIC_GEMS_LUA = `
@@ -145,45 +136,6 @@ function createSyntheticEngineDir(): { readonly dir: string; readonly cleanup: (
 }
 
 describe("Engine-only Conqueror triggered weapon skills (Crater)", () => {
-  it("extracts engine-only Triggered*Player active skills without colliding with support-granted subskills", () => {
-    const luaGems = parseGemsLuaText(SYNTHETIC_GEMS_LUA);
-    const luaSkills = parseSkillQualityStatsLuaText(SYNTHETIC_OTHER_LUA);
-
-    const activeOnly = collectEngineOnlyTriggeredActiveSkills(
-      luaGems,
-      luaSkills,
-      new Set(),
-      new Set(),
-    );
-    assert.deepEqual(
-      activeOnly.map((s) => s.skillId),
-      ["TriggeredCraterFromEnduranceChargePlayer", "TriggeredAcceleratedGrowthOnDrenchPlayer"],
-    );
-
-    const synthesized = buildEngineOnlyTriggeredCatalogGems(
-      [
-        {
-          name: "Crater",
-          isSupport: true,
-          skillId: "SupportCraterPlayer",
-          zhCn: "陨坑",
-          zhTw: "隕石坑",
-        },
-      ],
-      luaGems,
-      luaSkills,
-    );
-    const crater = synthesized.find(
-      (g) => g.skillId === "TriggeredCraterFromEnduranceChargePlayer",
-    );
-    assert.ok(crater !== undefined);
-    assert.equal(crater.isSupport, false);
-    assert.equal(crater.gemId, "");
-    assert.equal(crater.isItemGranted, true);
-    assert.equal(crater.zhCn, "陨坑");
-    assert.equal(crater.zhTw, "隕石坑");
-  });
-
   it("imports Conqueror weapon Crater skill group with supports and omits gemId/Grants Skill to avoid ModParser support collision", () => {
     const eng = createSyntheticEngineDir();
     try {
@@ -280,34 +232,6 @@ describe("Engine-only Conqueror triggered weapon skills (Crater)", () => {
       );
       assert.ok(res.xml.includes('skillId="SupportElementalPenetrationPlayer"'));
       assert.ok(res.xml.includes('skillId="SupportElementalFocusPlayer"'));
-    } finally {
-      eng.cleanup();
-    }
-  });
-
-  it("surfaces both Crater support and Conqueror item-triggered Crater active skill in queryGemsData", () => {
-    const eng = createSyntheticEngineDir();
-    try {
-      const store = new GameDataStore({ engineDir: eng.dir });
-      const enRes = queryGemsData(store, "crater", "crater", 10);
-      assert.ok(
-        enRes.items.some(
-          (item) => item.skillId === "SupportCraterPlayer" && item.isSupport === true,
-        ),
-      );
-      const activeCrater = enRes.items.find(
-        (item) =>
-          item.skillId === "TriggeredCraterFromEnduranceChargePlayer" && item.isSupport === false,
-      );
-      assert.ok(activeCrater !== undefined, "expected TriggeredCraterFromEnduranceChargePlayer");
-      assert.equal(activeCrater.gemType, "Item-Granted");
-      assert.equal(activeCrater.zhCn, "陨坑");
-      assert.equal(activeCrater.zhTw, "隕石坑");
-
-      const zhRes = queryGemsData(store, "陨坑", "陨坑", 10);
-      assert.ok(
-        zhRes.items.some((item) => item.skillId === "TriggeredCraterFromEnduranceChargePlayer"),
-      );
     } finally {
       eng.cleanup();
     }

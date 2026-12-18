@@ -18,13 +18,12 @@ import {
   trimOuterChars,
   trimTrailingChars,
 } from "@pob4agents/core";
-import { isLoopbackUrl } from "@pob4agents/platform";
+import { atomicWriteFile, isLoopbackUrl } from "@pob4agents/platform";
 import {
   assertNotOffline,
   createNetHttpClient,
   type HttpResponsePayload,
   type NetHttpClient,
-  writeFileAtomic,
 } from "../http/net_http.js";
 import {
   decodeBuildPayloadPure,
@@ -283,7 +282,9 @@ function writeDiskSnapshotCache(
   cachedAtMs: number,
 ): void {
   try {
-    writeFileAtomic(filePath, JSON.stringify({ cachedAtMs, entries }));
+    atomicWriteFile(filePath, JSON.stringify({ cachedAtMs, entries }), {
+      guardRuntimePermission: false,
+    });
   } catch {
     // Best-effort cache write; read-only cache dirs must not fail build import.
   }

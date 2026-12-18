@@ -9,6 +9,8 @@ import {
   EMPTY_POE2_REFERENCE_INDEX,
   type FactCardIndex,
   foldHan,
+  isRecord,
+  normalizeLookupKey,
   ownValue,
   POE2_BASE_RENAME_PAIRS,
   type Poe2ReferenceIndex,
@@ -22,7 +24,6 @@ import {
   Poe2ReferenceBundleSchema,
   type Trade2Realm,
 } from "@pob4agents/schema";
-import { isRecord, normalizeLookupKey } from "../shared/guards.js";
 import {
   parseGemsFromWegamePayload,
   parseModsViewSummary,

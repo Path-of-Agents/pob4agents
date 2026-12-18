@@ -146,13 +146,7 @@ export {
   resolveCxCanonicalKey,
   type SecondaryPriceFeed,
   TIERED_CURRENCY_CHAINS,
-} from "./market/cx_valuation.js";
-export {
-  deflateGzipPure,
-  encodeBase64UrlNoPad,
-  gzipDecodeBase64Url,
-  gzipEncodeBase64UrlNoPad,
-} from "./shared/gzip_pure.js";
+} from "./prices/cx_valuation.js";
 export {
   COMPLEXITY_BUDGET_AUTH,
   COMPLEXITY_BUDGET_GUEST,
@@ -181,6 +175,12 @@ export {
   type SlotBuildContext,
   type TradeFocusMode,
 } from "./trade/grad_mapper.js";
+export {
+  deflateGzipPure,
+  encodeBase64UrlNoPad,
+  gzipDecodeBase64Url,
+  gzipEncodeBase64UrlNoPad,
+} from "./trade/gzip_pure.js";
 export { alignTrade2MetaItems, createTrade2ItemLocalizer } from "./trade/item_localize.js";
 export {
   type CompactListingRow,

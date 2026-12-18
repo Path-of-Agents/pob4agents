@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  isRecord,
   ownValue,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
+  roundDecimals as roundTo,
   stripRichLinks,
 } from "@pob4agents/core";
 import {
   DEFAULT_CHAOS_RATE_EX,
   DEFAULT_DIVINE_RATE_EX,
   resolveCxCanonicalKey,
-} from "../../market/cx_valuation.js";
-import { isRecord, roundTo } from "../../shared/guards.js";
+} from "../../prices/cx_valuation.js";
 
 const MOD_KINDS = [
   "implicit",

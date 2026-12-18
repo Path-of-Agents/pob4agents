@@ -6,16 +6,10 @@ import {
   type CookbookTriggers,
   validateCookbookEvidenceUrl,
 } from "@pob4agents/schema";
-import { isRecord, ownValue } from "../guards.js";
+import { hasPrototypePollutionKey, isRecord, ownValue } from "../guards.js";
 import { foldHan } from "../i18n/han_fold.js";
-import { normalizeLookupKey } from "../text.js";
+import { hasForbiddenSubmissionControlChars, normalizeLookupKey } from "../text.js";
 import { scanCookbookInjection } from "./cookbook_validation.js";
-
-const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
 
 const OPTIONAL_BLANK_STRIP_KEYS: ReadonlySet<string> = new Set([
   "entity_name_en",
@@ -65,51 +59,6 @@ export type CookbookSubmissionValidationResult =
       readonly fieldErrors: Readonly<Record<string, readonly string[]>>;
       readonly formErrors: readonly string[];
     };
-
-export function hasPrototypePollutionKey(value: unknown, depth = 0): boolean {
-  if (depth > 24) {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (hasPrototypePollutionKey(item, depth + 1)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (FORBIDDEN_PROTO_KEYS.has(key)) {
-      return true;
-    }
-    if (isRecord(value)) {
-      const child = ownValue(value, key);
-      if (hasPrototypePollutionKey(child, depth + 1)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-export function hasForbiddenSubmissionControlChars(text: string, allowNewlines: boolean): boolean {
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (code === 0x7f || (code >= 0x80 && code <= 0x9f) || code === 0x2028 || code === 0x2029) {
-      return true;
-    }
-    if (code < 0x20) {
-      if (allowNewlines && code === 0x0a) {
-        continue;
-      }
-      return true;
-    }
-  }
-  return false;
-}
 
 function normalizeMatchTerm(raw: string): string {
   return normalizeLookupKey(foldHan(raw));

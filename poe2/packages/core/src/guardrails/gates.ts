@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { getValidPoe2ClassNames } from "../class_table.js";
 import { AppError, CrossGameError, EXIT_CODES } from "../errors.js";
-import { getValidPoe2ClassNames } from "../game_profile.js";
 import { redactSecrets } from "../io/redact.js";
 import { echoArg, echoUrl } from "../text.js";
 

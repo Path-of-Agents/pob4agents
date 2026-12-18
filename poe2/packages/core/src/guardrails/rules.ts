@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { HallucinationWarning } from "@pob4agents/schema";
 import { CrossGameError, LegacyPatchError } from "../errors.js";
+import { POB_COLOR_CODE_RE } from "../text.js";
 import {
   type FalseFriendRule,
   POE1_ZH_TO_POE2_ALIAS,
@@ -17,7 +18,6 @@ import {
   matchWordEn,
   normalizeGuardrailText,
   normalizeZhCompact,
-  POB_COLOR_CODE_RE,
   stripScopeSuffix,
 } from "./matcher.js";
 import {

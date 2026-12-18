@@ -9,7 +9,6 @@ export {
   ZH_COLLISION_ADVISORIES,
   type ZhCollisionAdvisory,
 } from "./advisories.js";
-export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
 export {
   COOKBOOK_PREFILL_MAX_CHARS,
   decodeCookbookPrefill,
@@ -28,8 +27,6 @@ export {
   type CookbookOverlapCandidate,
   type CookbookOverlapWarning,
   type CookbookSubmissionErrorCode,
-  hasForbiddenSubmissionControlChars,
-  hasPrototypePollutionKey,
   validateCookbookSubmissionV2,
 } from "./cookbook_submission.js";
 export {
@@ -129,9 +126,7 @@ export {
   matchWordEn,
   normalizeGuardrailText,
   normalizeZhCompact,
-  POB_COLOR_CODE_RE,
   type ScannableItemParts,
-  stripPobColorCodes,
   stripScopeSuffix,
 } from "./matcher.js";
 export {

@@ -3,11 +3,11 @@ import {
   checkPoe1BaseHallucination,
   detectStaleBase,
   foldHan,
+  normalizeLookupKey,
   ownValue,
   POE1_ONLY_BASES,
 } from "@pob4agents/core";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
-import { normalizeLookupKey } from "../shared/guards.js";
 
 export interface TriRealmNameMap {
   readonly intl: string;

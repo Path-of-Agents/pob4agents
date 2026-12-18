@@ -23,6 +23,12 @@ export {
   type SlotBuildContext,
   type TradeFocusMode,
 } from "./grad_mapper.js";
+export {
+  deflateGzipPure,
+  encodeBase64UrlNoPad,
+  gzipDecodeBase64Url,
+  gzipEncodeBase64UrlNoPad,
+} from "./gzip_pure.js";
 export type { LocalizedTrade2QueryResult } from "./item_localize.js";
 export {
   type LocalizeTrade2QueryOptions,
@@ -35,6 +41,7 @@ export {
   type Trade2AuthProvider,
 } from "./live/auth_guard.js";
 export { computeRobustPriceBand, deduplicateListingsByAccount } from "./live/listings_valuation.js";
+export { GGGRateLimiter, getGGGRateLimiter, parseRateLimitHeaders } from "./live/rate_limiter.js";
 export {
   type EvaluatedCandidateItem,
   priceSingleItem,
