@@ -13,6 +13,7 @@ import {
   type Result,
 } from "@pob4agents/core";
 import { clearGameDataStoreCache, GameDataStore } from "@pob4agents/importers";
+import { MAX_GEM_QUALITY } from "@pob4agents/schema";
 import { rankBuildSupports } from "../src/supports/rank_supports.js";
 import { createTransportWorkerAdapter } from "../src/worker_adapter.js";
 
@@ -81,6 +82,21 @@ function createRelevanceFixtureEngineDir(): string {
   return dir;
 }
 
+/** `list_skills` answer for a build whose main group holds only the fixture's Leap Slam. */
+const LEAP_SLAM_SKILLS = {
+  mainSocketGroup: 1,
+  groups: [
+    {
+      index: 1,
+      enabled: true,
+      mainActiveSkill: 1,
+      gems: [
+        { index: 1, name: "Leap Slam", skillId: "LeapSlamPlayer", enabled: true, support: false },
+      ],
+    },
+  ],
+};
+
 describe("rankBuildSupports tag relevance pre-ranking and RPC timeout passthrough", () => {
   it("prioritizes high-relevance Z/Y/X-named supports over A/B-named generic supports when truncated", async () => {
     const engineDir = createRelevanceFixtureEngineDir();
@@ -93,29 +109,7 @@ describe("rankBuildSupports tag relevance pre-ranking and RPC timeout passthroug
       const worker = createTransportWorkerAdapter(
         makeMockTransport(async (req) => {
           if (req.method === "list_skills") {
-            return ok({
-              id: req.id,
-              durationMs: 1,
-              result: {
-                mainSocketGroup: 1,
-                groups: [
-                  {
-                    index: 1,
-                    enabled: true,
-                    mainActiveSkill: 1,
-                    gems: [
-                      {
-                        index: 1,
-                        name: "Leap Slam",
-                        skillId: "LeapSlamPlayer",
-                        enabled: true,
-                        support: false,
-                      },
-                    ],
-                  },
-                ],
-              },
-            });
+            return ok({ id: req.id, durationMs: 1, result: LEAP_SLAM_SKILLS });
           }
           if (req.method === "get_build_info") {
             return ok({ id: req.id, durationMs: 1, result: { treeVersion: "1_0" } });
@@ -218,6 +212,54 @@ describe("rankBuildSupports tag relevance pre-ranking and RPC timeout passthroug
         );
       }
       assert.equal(seenTimeouts.length, 2);
+    } finally {
+      clearGameDataStoreCache();
+      fs.rmSync(engineDir, { recursive: true, force: true });
+    }
+  });
+
+  it("forwards a gem quality at MAX_GEM_QUALITY and refuses the next value before any RPC", async () => {
+    const engineDir = createRelevanceFixtureEngineDir();
+    clearGameDataStoreCache();
+    try {
+      const store = new GameDataStore({ engineDir });
+      const seenQualities: unknown[] = [];
+      let rpcCount = 0;
+      const worker = createTransportWorkerAdapter(
+        makeMockTransport(async (req) => {
+          rpcCount += 1;
+          if (req.method === "list_skills") {
+            return ok({ id: req.id, durationMs: 1, result: LEAP_SLAM_SKILLS });
+          }
+          if (req.method === "rank_supports") {
+            seenQualities.push(req.params?.gemQuality);
+          }
+          return ok({ id: req.id, durationMs: 1, result: {} });
+        }),
+        { engineDir, caps: { supportRankKernel: true } },
+      );
+
+      const res = await rankBuildSupports(worker, {
+        store,
+        engineDir,
+        gemQuality: MAX_GEM_QUALITY,
+      });
+      assert.deepEqual(seenQualities, [MAX_GEM_QUALITY]);
+      assert.equal(res.defaultGemQuality, MAX_GEM_QUALITY);
+
+      const rpcCountBefore = rpcCount;
+      for (const badQuality of [MAX_GEM_QUALITY + 1, -1, 1.5]) {
+        await assert.rejects(
+          rankBuildSupports(worker, { store, engineDir, gemQuality: badQuality }),
+          (err: unknown) =>
+            err instanceof AppError &&
+            err.code === "POE2-INVALID-ARGS" &&
+            err.message.includes(
+              `--gem-quality' must be an integer between 0 and ${MAX_GEM_QUALITY}`,
+            ),
+        );
+      }
+      assert.equal(rpcCount, rpcCountBefore);
     } finally {
       clearGameDataStoreCache();
       fs.rmSync(engineDir, { recursive: true, force: true });

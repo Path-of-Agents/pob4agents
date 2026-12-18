@@ -14,7 +14,7 @@ import {
   querySupportsForward,
   type SupportMetaLookupEntry,
 } from "@pob4agents/importers";
-import { MAX_GEM_LEVEL } from "@pob4agents/schema";
+import { MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
 import { stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { attachVersionStamp } from "../version_stamp.js";
 import {
@@ -357,7 +357,7 @@ function parseRankNumericOptions(options: RankBuildSupportsOptions): {
         : undefined,
     gemQuality:
       options.gemQuality !== undefined
-        ? clampBoundedInt(options.gemQuality, 0, 0, 50, "--gem-quality")
+        ? clampBoundedInt(options.gemQuality, 0, 0, MAX_GEM_QUALITY, "--gem-quality")
         : undefined,
   };
 }
