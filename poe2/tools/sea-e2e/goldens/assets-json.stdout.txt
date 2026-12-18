@@ -26,12 +26,7 @@
       },
       "trade2Meta": {
         "ready": true,
-        "path": "<APP>/assets/ssot/trade2_meta",
-        "missing": []
-      },
-      "workloadsAndBuilds": {
-        "ready": true,
-        "path": "<APP>/assets/ssot",
+        "path": "<APP>/assets/ssot/data/trade2_meta",
         "missing": []
       }
     },

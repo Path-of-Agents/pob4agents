@@ -1,9 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
 import { FactCardSchema } from "./craft.js";
+import { Trade2RealmSchema } from "./trade.js";
 
 export const MAX_JSON_DEPTH = 32;
 export const TOTAL_DATA_BUNDLE_BUDGET_BYTES = 2_097_152;
+
+/** The subdirectory of the asset data directory that holds the bundled Trade2 snapshots. */
+export const TRADE2_META_DATA_SUBDIR = "trade2_meta";
+
+/**
+ * The nine snapshot files in `TRADE2_META_DATA_SUBDIR`, one per realm and endpoint. They are the
+ * only files under `assets/data` that `TOTAL_DATA_BUNDLE_BUDGET_BYTES` does not count: verbatim
+ * API responses, not bundles the data pipeline generates. The pipeline is a tool and cannot
+ * import a workspace package, so it lists the same names beside its own budget constant, and a
+ * test of this package fails when the two lists differ.
+ */
+export const TRADE2_META_SNAPSHOT_FILES: readonly string[] = Trade2RealmSchema.options.flatMap(
+  (realm) => ["leagues", "items", "stats"].map((endpoint) => `${realm}_${endpoint}.json`),
+);
+
+const UNBUDGETED_DATA_FILES: ReadonlySet<string> = new Set(
+  TRADE2_META_SNAPSHOT_FILES.map((name) => `${TRADE2_META_DATA_SUBDIR}/${name}`),
+);
+
+/**
+ * Whether `TOTAL_DATA_BUNDLE_BUDGET_BYTES` counts a file, given its `/`-separated path below the
+ * asset data directory. Every file counts, at any depth, except the nine snapshots; another file
+ * placed beside them counts too, so nothing ships uncounted by sitting in that subdirectory.
+ */
+export function isBudgetedDataFile(relPath: string): boolean {
+  return !UNBUDGETED_DATA_FILES.has(relPath);
+}
 
 export const FACT_CARD_PROVENANCE_RE =
   /(?:\.lua\b|poe2db\.tw|poe2wiki\.net|pathofexile\.com|Patch\s+\d+\.\d|RePoE\s+[a-z0-9_.[\]]+|EE2\s+[a-z0-9_.]+|PoB2\s+)/i;

@@ -2,4 +2,4 @@ PoE2 SSOT Assets (source=option, ssotAssetsReady=true):
 - Root: <APP>/assets/ssot
 - Lua: <APP>/assets/ssot/lua
 - Data: <APP>/assets/ssot/data
-- Trade2 Meta: <APP>/assets/ssot/trade2_meta
+- Trade2 Meta: <APP>/assets/ssot/data/trade2_meta

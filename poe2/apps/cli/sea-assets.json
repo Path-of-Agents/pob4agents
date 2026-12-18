@@ -10,13 +10,6 @@
   ],
   "ssot": {
     "lua": "assets/lua",
-    "data": "assets/data",
-    "trade2_meta": "tools/data-pipeline/fixtures/trade2_meta",
-    "files": [
-      {
-        "src": "tools/golden-parity/fixtures/builds/waystone_bricks.json",
-        "dest": "builds/waystone_bricks.json"
-      }
-    ]
+    "data": "assets/data"
   }
 }

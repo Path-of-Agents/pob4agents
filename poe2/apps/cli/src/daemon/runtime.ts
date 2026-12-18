@@ -30,7 +30,7 @@ import {
   tryAcquireFileLock,
 } from "@pob4agents/platform";
 import { type DaemonStateFile, DaemonStateFileSchema } from "@pob4agents/schema";
-import { resolvePackagedSsotRoot, resolvePackagedTrade2MetaDir } from "../assets/ssot_assets.js";
+import { resolvePackagedSsotRoot } from "../assets/ssot_assets.js";
 
 export function resolveDaemonStatePath(runtimeDir: string): string {
   return path.join(path.resolve(runtimeDir), DAEMON_STATE_FILENAME);
@@ -275,18 +275,12 @@ export function spawnHiddenDaemon(options: {
   const mergedEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env };
   const cleanEnv = stripSessionSecretsFromEnv(mergedEnv);
 
-  // Inject packaged assets/ssot paths into background _daemon env when not explicitly overridden
-  // so daemon & worker threads find SSOT lua/data/trade2_meta/fixtures from any working directory.
+  // Inject the packaged assets/ssot root into the background _daemon env when not explicitly
+  // overridden, so daemon & worker threads find every SSOT asset from any working directory.
   if (!cleanEnv.POB2_ASSETS_DIR?.trim()) {
     const packagedSsot = resolvePackagedSsotRoot(spec.exePath);
     if (packagedSsot !== undefined) {
       cleanEnv.POB2_ASSETS_DIR = packagedSsot;
-    }
-  }
-  if (!cleanEnv.POB2_META_FIXTURE_DIR?.trim()) {
-    const packagedMeta = resolvePackagedTrade2MetaDir({ env: cleanEnv, execPath: spec.exePath });
-    if (packagedMeta !== undefined) {
-      cleanEnv.POB2_META_FIXTURE_DIR = packagedMeta;
     }
   }
 

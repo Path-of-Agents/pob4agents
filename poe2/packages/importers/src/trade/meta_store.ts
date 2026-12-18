@@ -2,9 +2,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { AppError, EXIT_CODES, readOptionalString, stripUtf8Bom } from "@pob4agents/core";
-import { findUpDir, resolveRealExecPath } from "@pob4agents/lua-bridge";
+import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { resolveCacheDir } from "@pob4agents/platform";
-import type { RawTrade2RealmDocs, Trade2Realm } from "@pob4agents/schema";
+import {
+  type RawTrade2RealmDocs,
+  TRADE2_META_DATA_SUBDIR,
+  type Trade2Realm,
+} from "@pob4agents/schema";
 import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
 import { isRecord } from "../shared/guards.js";
 import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize.js";
@@ -43,8 +47,6 @@ export interface LoadTrade2MetaOptions {
 }
 
 const TRADE2_META_MARKER = "intl_stats.json";
-/** The checkout's Trade2 metadata snapshot, relative to the `poe2/` workspace root. */
-export const REPO_TRADE2_META_REL = path.join("tools", "data-pipeline", "fixtures", "trade2_meta");
 
 export interface Trade2MetaDirOptions {
   readonly fixtureDir?: string | undefined;
@@ -52,38 +54,32 @@ export interface Trade2MetaDirOptions {
   readonly execPath?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly cwd?: string | undefined;
-  /** Directories to walk up from for a checkout snapshot; default `[cwd]`. */
-  readonly anchors?: readonly string[] | undefined;
 }
 
 /**
- * A packaged snapshot: `<assetsDir or POB2_ASSETS_DIR>/trade2_meta` first, as the explicit choice,
- * then `assets/ssot/trade2_meta` beside the executable or one level above it.
+ * The bundled snapshot: `trade2_meta` in the data directory `locatePoe2Assets()` finds, so it
+ * follows `assetsDir`, `POB2_ASSETS_DIR`, the SEA's `assets/ssot` and the checkout like every
+ * other asset. Undefined when the assets cannot be located or hold no snapshot.
  */
-export function findPackagedTrade2MetaDir(options: Trade2MetaDirOptions = {}): string | undefined {
-  const env = options.env ?? process.env;
-  const candidates: string[] = [];
-  const assetsDir = options.assetsDir?.trim() || env.POB2_ASSETS_DIR?.trim();
-  if (assetsDir !== undefined && assetsDir.length > 0) {
-    candidates.push(path.join(path.resolve(assetsDir), "trade2_meta"));
+export function findBundledTrade2MetaDir(options: Trade2MetaDirOptions = {}): string | undefined {
+  let dataDir: string;
+  try {
+    dataDir = locatePoe2Assets({
+      assetsDir: options.assetsDir,
+      execPath: options.execPath,
+      env: options.env,
+      startDir: options.cwd,
+    }).dataDir;
+  } catch {
+    return undefined;
   }
-  const execDir = path.dirname(resolveRealExecPath(options.execPath));
-  candidates.push(
-    path.join(execDir, "assets", "ssot", "trade2_meta"),
-    path.resolve(execDir, "..", "assets", "ssot", "trade2_meta"),
-  );
-  return candidates.find((dir) => fs.existsSync(path.join(dir, TRADE2_META_MARKER)));
-}
-
-/** The checkout snapshot, found by walking up from each anchor. */
-export function findRepoTrade2MetaDir(anchors: readonly string[]): string | undefined {
-  const root = findUpDir(path.join(REPO_TRADE2_META_REL, TRADE2_META_MARKER), [...anchors]);
-  return root === undefined ? undefined : path.join(root, REPO_TRADE2_META_REL);
+  const metaDir = path.join(dataDir, TRADE2_META_DATA_SUBDIR);
+  return fs.existsSync(path.join(metaDir, TRADE2_META_MARKER)) ? metaDir : undefined;
 }
 
 /**
  * The Trade2 metadata directory: an explicit `fixtureDir` or `POB2_META_FIXTURE_DIR` (null when
- * it does not exist), else a packaged snapshot, else the checkout's.
+ * it does not exist), else the bundled snapshot.
  */
 export function resolveTrade2MetaFixtureDir(options: Trade2MetaDirOptions = {}): string | null {
   const env = options.env ?? process.env;
@@ -93,9 +89,7 @@ export function resolveTrade2MetaFixtureDir(options: Trade2MetaDirOptions = {}):
     const resolved = path.resolve(cwd, explicit);
     return fs.existsSync(resolved) ? resolved : null;
   }
-  return (
-    findPackagedTrade2MetaDir(options) ?? findRepoTrade2MetaDir(options.anchors ?? [cwd]) ?? null
-  );
+  return findBundledTrade2MetaDir(options) ?? null;
 }
 
 export function pickCurrentSoftcoreLeague(leaguesDoc: unknown): string {
@@ -269,7 +263,7 @@ async function fetchOrLoadRealmDocs(
           ? statsRes.reason
           : new Error("Unknown Trade2 metadata error");
 
-  // Graceful fallback to repo bundled fixtures if available
+  // The network failed: fall back to the bundled snapshot for whatever it could not fetch.
   const fixtureDocs = fixtureDir !== null ? readTrade2RealmDocs(fixtureDir, realm) : null;
   if (fixtureDocs !== null) {
     return {

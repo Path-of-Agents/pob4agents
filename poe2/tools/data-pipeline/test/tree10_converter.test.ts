@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { computeTotalDataDirBytes } from "../src/assets/ssot_staging.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../src/guards.js";
 import { buildTree10Asset, runTree10Cli } from "../src/tree10/cli.js";
 import { convertGggTree10Data } from "../src/tree10/convert.js";
@@ -448,12 +449,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
       `tree_1_0.lua.gz size ${gzBuf.byteLength}B exceeds 350 KiB target`,
     );
 
-    let totalDataBytes = 0;
-    for (const entry of fs.readdirSync(dataDir, { withFileTypes: true })) {
-      if (entry.isFile()) {
-        totalDataBytes += fs.statSync(path.join(dataDir, entry.name)).size;
-      }
-    }
+    const totalDataBytes = computeTotalDataDirBytes(dataDir, new Map());
     assert.ok(
       totalDataBytes <= 2_097_152 && totalDataBytes <= TOTAL_BUNDLE_BUDGET_BYTES,
       `assets/data total ${totalDataBytes}B must stay <= 2.00 MiB hard cap (2,097,152B / ${TOTAL_BUNDLE_BUDGET_BYTES}B)`,

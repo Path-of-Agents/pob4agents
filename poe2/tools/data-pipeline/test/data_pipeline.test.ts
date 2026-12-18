@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
-import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import {
+  resolveDefaultTrade2DriftDir,
+  resolveDefaultTrade2MetaDir,
+} from "../src/assets/trade2_meta_dirs.js";
 import { runDriftCli } from "../src/check_drift.js";
 import {
   compareSnapshots,
@@ -20,13 +22,9 @@ import {
 } from "../src/trade2/snapshot.js";
 import { TRADE2_REALMS } from "../src/types.js";
 
-const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
-const TOOL_ROOT = path.resolve(TEST_DIR, "..");
-// Support running either directly from test/ or from compiled dist/test/
-const BASE_FIXTURES_DIR = TOOL_ROOT.endsWith(`${path.sep}dist`)
-  ? path.resolve(TOOL_ROOT, "../fixtures/trade2_meta")
-  : path.resolve(TOOL_ROOT, "fixtures/trade2_meta");
-const DRIFTED_FIXTURES_DIR = path.join(BASE_FIXTURES_DIR, "drifted_1_0");
+// The baseline is the runtime snapshot in assets/data; only its drifted copy is a tool fixture.
+const BASE_FIXTURES_DIR = resolveDefaultTrade2MetaDir();
+const DRIFTED_FIXTURES_DIR = resolveDefaultTrade2DriftDir();
 
 describe("data-pipeline offline Trade2 fixtures & drift detector", () => {
   it("loads all 18 Trade2 baseline and drifted_1_0 fixtures cleanly", () => {

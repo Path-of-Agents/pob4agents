@@ -47,15 +47,8 @@ function loadMetaDocs(metaDir: string, realm: Realm): RawTrade2RealmDocs {
 
 describe("Gate 3 (#26) Tri-Realm <=50-Rune Regex Compressor", () => {
   const repoRoot = findRepoRoot();
-  const bricksPath = path.join(
-    repoRoot,
-    "tools",
-    "golden-parity",
-    "fixtures",
-    "builds",
-    "waystone_bricks.json",
-  );
-  const metaDir = path.join(repoRoot, "tools", "data-pipeline", "fixtures", "trade2_meta");
+  const bricksPath = path.join(repoRoot, "assets", "data", "waystone_bricks.json");
+  const metaDir = path.join(repoRoot, "assets", "data", "trade2_meta");
 
   it("gteIntRegex(N) matches every decimal integer >= N with zero false positives", () => {
     const thresholds = [0, 1, 5, 9, 10, 19, 25, 40, 50, 79, 80, 99, 100, 105, 120, 150, 200];

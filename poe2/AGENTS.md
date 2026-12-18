@@ -16,7 +16,7 @@
 | `apps/mcp/` | `@pob4agents/pob2-mcp`: remote Streamable HTTP MCP server (OAuth 2.1 + PKCE/CIMD, tenant-isolated build cache, pooled engine workers, guide/ground/diagnose/what-if/craft/trade tools) |
 | `apps/cookbook/` | `@pob4agents/pob2-cookbook`: Mechanics Cookbook v2 submission validation web service and prefill preview server |
 | `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace) |
-| `tools/data-pipeline/` | Trade2 metadata snapshots for the three realms, the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
+| `tools/data-pipeline/` | The Trade2 metadata snapshot fetcher for the three realms (into `assets/data/trade2_meta`), the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
 | `tools/golden-parity/` | Black-box parity against recorded oracle output (`fixtures/oracle_snapshots.json`); the contract is `CONTRACT.md` |
 | `tools/sea-e2e/` | Black-box regression suite for the built SEA binary: a case table (`src/cases*.ts`) run in a clean room against committed `goldens/`, `setup` and purity checks |
 | `deprecated/oracle/` | The frozen Python `pob2_cli`, the parity baseline the snapshots were recorded from: not shipped, built or run in CI; change it only to re-record snapshots |

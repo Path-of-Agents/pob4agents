@@ -609,10 +609,7 @@ Rune: Soul Core of Tacati
 
   it("loads 3-realm Trade2 metadata bundles via fixture dir (intl/tw/cn) with English fallback", async () => {
     const fixtureDir = resolveTrade2MetaFixtureDir();
-    assert.ok(
-      fixtureDir !== null,
-      "Expected repo tools/data-pipeline/fixtures/trade2_meta to exist",
-    );
+    assert.ok(fixtureDir !== null, "Expected the checkout's assets/data/trade2_meta to exist");
 
     for (const realm of ["intl", "tw", "cn"] as const) {
       const bundle = await loadTrade2MetaBundle(realm, { fixtureDir });
@@ -623,12 +620,27 @@ Rune: Soul Core of Tacati
       assert.ok(bundle.league.length > 0);
     }
 
-    // Packaged SEA assets/ssot/trade2_meta alongside execPath takes precedence over monorepo fixture walk
+    // The snapshot is found only inside the located asset root: the SEA's assets/ssot beside the
+    // executable wins over the checkout this test runs in.
     const tmpPack = makeTempDir("pob2-trade2-packaged-");
+    const stageAssetRoot = (root: string, withSnapshot: boolean): string => {
+      for (const rel of [
+        path.join("lua", "headless_runner.lua"),
+        path.join("data", "mechanics_facts.json"),
+        path.join("data", "modsview_weights.json.gz"),
+      ]) {
+        fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+        fs.writeFileSync(path.join(root, rel), "", "utf8");
+      }
+      const metaDir = path.join(root, "data", "trade2_meta");
+      if (withSnapshot) {
+        fs.mkdirSync(metaDir, { recursive: true });
+        fs.writeFileSync(path.join(metaDir, "intl_stats.json"), '{"result":[]}', "utf8");
+      }
+      return metaDir;
+    };
     try {
-      const packedMeta = path.join(tmpPack, "assets", "ssot", "trade2_meta");
-      fs.mkdirSync(packedMeta, { recursive: true });
-      fs.writeFileSync(path.join(packedMeta, "intl_stats.json"), '{"result":[]}', "utf8");
+      const packedMeta = stageAssetRoot(path.join(tmpPack, "assets", "ssot"), true);
       const resolvedDirect = resolveTrade2MetaFixtureDir({
         execPath: path.join(tmpPack, "pob2.exe"),
         env: {},
@@ -643,14 +655,26 @@ Rune: Soul Core of Tacati
 
       // An explicit POB2_ASSETS_DIR wins over the executable's bundle.
       const explicitAssets = path.join(tmpPack, "explicit");
-      fs.mkdirSync(path.join(explicitAssets, "trade2_meta"), { recursive: true });
-      fs.writeFileSync(path.join(explicitAssets, "trade2_meta", "intl_stats.json"), "{}", "utf8");
+      const explicitMeta = stageAssetRoot(explicitAssets, true);
       assert.equal(
         resolveTrade2MetaFixtureDir({
           execPath: path.join(tmpPack, "pob2.exe"),
           env: { POB2_ASSETS_DIR: explicitAssets },
         }),
-        path.join(explicitAssets, "trade2_meta"),
+        explicitMeta,
+      );
+      // An asset root without a snapshot is not papered over by another root's, and the
+      // pre-move location beside data/ is no longer read.
+      const bareAssets = path.join(tmpPack, "bare");
+      stageAssetRoot(bareAssets, false);
+      fs.mkdirSync(path.join(bareAssets, "trade2_meta"), { recursive: true });
+      fs.writeFileSync(path.join(bareAssets, "trade2_meta", "intl_stats.json"), "{}", "utf8");
+      assert.equal(
+        resolveTrade2MetaFixtureDir({
+          execPath: path.join(tmpPack, "pob2.exe"),
+          env: { POB2_ASSETS_DIR: bareAssets },
+        }),
+        null,
       );
       // POB2_META_FIXTURE_DIR resolves against cwd, and a missing one is not replaced by a fallback.
       assert.equal(

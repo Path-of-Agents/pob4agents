@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { resolveDefaultTrade2MetaDir } from "../src/assets/trade2_meta_dirs.js";
 import {
   buildTriRealmTabletRelicDict,
   buildZhToBaseOverlay,
@@ -39,7 +40,7 @@ const TOOL_ROOT = path.resolve(TEST_DIR, "..");
 const FIXTURES_ROOT = TOOL_ROOT.endsWith(`${path.sep}dist`)
   ? path.resolve(TOOL_ROOT, "../fixtures")
   : path.resolve(TOOL_ROOT, "fixtures");
-const BASE_META_DIR = path.join(FIXTURES_ROOT, "trade2_meta");
+const BASE_META_DIR = resolveDefaultTrade2MetaDir();
 const BASELINE_FP_PATH = path.join(FIXTURES_ROOT, "schema_fingerprints.json");
 
 describe("#34-B6 Native Tri-Realm Tablet & Relic Base Dictionary", () => {

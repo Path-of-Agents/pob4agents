@@ -46,8 +46,7 @@ export {
 } from "./live/special_jewels_live.js";
 export { createTrade2Client, Trade2Client } from "./live/trade2_client.js";
 export {
-  findPackagedTrade2MetaDir,
-  findRepoTrade2MetaDir,
+  findBundledTrade2MetaDir,
   type LoadedTrade2MetaBundle,
   loadTrade2MetaBundle,
   type RawTrade2RealmDocs,

@@ -2,8 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { TRADE2_META_DATA_SUBDIR } from "../guards.js";
+import { resolveDefaultSsotDataDir } from "./emit_ssot.js";
 
-const TRADE2_META_DIR_NAME = "trade2_meta";
+// The directory under `fixtures/`. It is a different tree from the data subdirectory that
+// `TRADE2_META_DATA_SUBDIR` names, and the budget rule there does not depend on this one.
+const TRADE2_FIXTURE_DIR_NAME = "trade2_meta";
 const TRADE2_DRIFT_DIR_NAME = "drifted_1_0";
 
 /** `tools/data-pipeline/fixtures`, found from this module whether it runs from `src/` or `dist/src/`. */
@@ -24,14 +28,20 @@ function resolveFixturesRoot(): string {
   return path.resolve(moduleDir, "../../fixtures");
 }
 
-/** The baseline Trade2 snapshots, `{intl,tw,cn}_{leagues,items,stats}.json`. */
+/**
+ * The baseline Trade2 snapshots, `{intl,tw,cn}_{leagues,items,stats}.json`. They are runtime data
+ * the binary ships, so they live in `<workspace>/assets/data/trade2_meta`.
+ */
 export function resolveDefaultTrade2MetaDir(): string {
-  return path.join(resolveFixturesRoot(), TRADE2_META_DIR_NAME);
+  return path.join(resolveDefaultSsotDataDir(), TRADE2_META_DATA_SUBDIR);
 }
 
-/** The drifted copy of the snapshots that the drift check must tell apart from the baseline. */
+/**
+ * The drifted copy of the snapshots that the drift check must tell apart from the baseline. It is
+ * a test fixture and stays in `tools/data-pipeline/fixtures`, never beside the runtime data.
+ */
 export function resolveDefaultTrade2DriftDir(): string {
-  return path.join(resolveFixturesRoot(), TRADE2_META_DIR_NAME, TRADE2_DRIFT_DIR_NAME);
+  return path.join(resolveFixturesRoot(), TRADE2_FIXTURE_DIR_NAME, TRADE2_DRIFT_DIR_NAME);
 }
 
 /**

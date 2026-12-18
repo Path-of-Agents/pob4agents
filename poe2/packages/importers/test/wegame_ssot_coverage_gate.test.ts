@@ -11,9 +11,31 @@ import {
   WeGameStatTemplateIndex,
 } from "@pob4agents/importers/pure";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import { isBudgetedDataFile, TRADE2_META_DATA_SUBDIR } from "@pob4agents/schema";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 
 const SEA_HARD_BUDGET_BYTES = 2_097_152; // 2.00 MiB
+
+interface BudgetedDataFile {
+  readonly relPath: string;
+  readonly size: number;
+}
+
+// The files the data budget counts; the rule itself is `isBudgetedDataFile` in @pob4agents/schema.
+function listBudgetedDataFiles(dataDir: string): BudgetedDataFile[] {
+  const files: BudgetedDataFile[] = [];
+  for (const entry of fs.readdirSync(dataDir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile()) {
+      continue;
+    }
+    const abs = path.join(entry.parentPath, entry.name);
+    const relPath = path.relative(dataDir, abs).split(path.sep).join("/");
+    if (isBudgetedDataFile(relPath)) {
+      files.push({ relPath, size: fs.statSync(abs).size });
+    }
+  }
+  return files;
+}
 
 function readGzJson(filePath: string): unknown {
   return JSON.parse(zlib.gunzipSync(fs.readFileSync(filePath)).toString("utf8"));
@@ -221,20 +243,18 @@ describe("WeGame SSOT offline coverage and safety regression gate", () => {
       `Expected >=400 unique EN items in zh_to_unique, got ${uniqueEnTargets.size}`,
     );
 
-    // Every single asset file AND total assets/data bundle must stay <= 2.00 MiB SEA budget
+    // Every budgeted asset file AND their total must stay <= 2.00 MiB SEA budget
     let totalBytes = 0;
-    for (const entry of fs.readdirSync(dataDir, { withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const size = fs.statSync(path.join(dataDir, entry.name)).size;
+    for (const file of listBudgetedDataFiles(dataDir)) {
       assert.ok(
-        size <= SEA_HARD_BUDGET_BYTES,
-        `Asset '${entry.name}' (${size} B) exceeds 2.00 MiB SEA single-file budget`,
+        file.size <= SEA_HARD_BUDGET_BYTES,
+        `Asset '${file.relPath}' (${file.size} B) exceeds 2.00 MiB SEA single-file budget`,
       );
-      totalBytes += size;
+      totalBytes += file.size;
     }
     assert.ok(
       totalBytes <= SEA_HARD_BUDGET_BYTES,
-      `Total assets/data bundle (${totalBytes} B) exceeds 2.00 MiB SEA budget`,
+      `Total assets/data bundle (${totalBytes} B, every file at any depth except the Trade2 snapshots in ${TRADE2_META_DATA_SUBDIR}/) exceeds 2.00 MiB SEA budget`,
     );
   });
 

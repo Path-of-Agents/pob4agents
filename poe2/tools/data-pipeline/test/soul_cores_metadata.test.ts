@@ -295,7 +295,7 @@ return {
     // 1. loadExistingSoulCoreMetadata + runRegeneratePipeline preserve soul_core_metadata_to_en
     const loadedExisting = loadExistingSoulCoreMetadata(dataDir);
     assert.ok(loadedExisting !== null && Object.keys(loadedExisting).length === check.entryCount);
-    const metaDir = path.resolve(dataDir, "../../tools/data-pipeline/fixtures/trade2_meta");
+    const metaDir = path.join(dataDir, "trade2_meta");
     const regen = runRegeneratePipeline({ metaDir, profile: "trade-only" });
     assert.equal(regen.ok, true);
     assert.equal(

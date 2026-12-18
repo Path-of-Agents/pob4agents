@@ -17,8 +17,6 @@ export {
   type PackagedAssetsHealthReport,
   resolveEffectiveAssetsDir,
   resolvePackagedSsotRoot,
-  resolvePackagedTrade2MetaDir,
-  resolvePackagedWaystoneBricksPath,
   type SsotDiscoveryOptions,
   type SsotGroupHealth,
 } from "./assets/ssot_assets.js";

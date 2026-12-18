@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { findRepoSsotFile } from "@pob4agents/analyzer";
-import {
-  findRepoTrade2MetaDir,
-  type HttpTransport,
-  resolveTrade2MetaFixtureDir,
-} from "@pob4agents/importers";
+import { type HttpTransport, resolveTrade2MetaFixtureDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type { AuthContext } from "../auth.js";
 import type { McpServerConfig } from "../config.js";
@@ -50,10 +45,6 @@ export function resolveMcpTrade2MetaDir(config: McpServerConfig): string {
   if (located !== null) {
     return located;
   }
-  const fromRepo = findRepoTrade2MetaDir([]);
-  if (fromRepo !== undefined) {
-    return fromRepo;
-  }
   throw new McpGuardError(
     "POE2-ENGINE-UNAVAILABLE",
     "Trade2 offline metadata directory is not available on this server.",
@@ -65,15 +56,14 @@ export function resolveMcpWaystoneBricksPath(config: McpServerConfig): string {
   if (explicit !== undefined && explicit.length > 0) {
     return path.resolve(explicit);
   }
-  if (config.assetsDir !== undefined && config.assetsDir.trim().length > 0) {
-    return path.join(path.resolve(config.assetsDir), "builds", "waystone_bricks.json");
+  let dataDir: string;
+  try {
+    dataDir = resolveMcpAssetsDataDir(config);
+  } catch {
+    throw new McpGuardError(
+      "POE2-ENGINE-UNAVAILABLE",
+      "Waystone bricks SSOT asset is not available on this server.",
+    );
   }
-  const repoPath = findRepoSsotFile("builds/waystone_bricks.json", []);
-  if (repoPath !== undefined) {
-    return repoPath;
-  }
-  throw new McpGuardError(
-    "POE2-ENGINE-UNAVAILABLE",
-    "Waystone bricks SSOT asset is not available on this server.",
-  );
+  return path.join(dataDir, "waystone_bricks.json");
 }

@@ -44,6 +44,7 @@ import {
 } from "../trade2/cn_refresh_io.js";
 import { buildTrade2CnStatPatch, type Trade2CnStatPatchResult } from "../trade2/cn_stat_patch.js";
 import type { Trade2LeaguesDoc } from "../types.js";
+import { syncAssetsManifestForDataSubdir } from "./assets_manifest.js";
 import { assertSafeOutDir } from "./emit_ssot.js";
 import { readGzJsonFile, type StagedAssetWrite, stageAndWriteSsotAssets } from "./ssot_staging.js";
 import { resolveTrade2DriftDirFor } from "./trade2_meta_dirs.js";
@@ -222,6 +223,11 @@ function stageAndPersistAssets(params: {
         params.docs,
       ),
     );
+    // The staged write above indexed the manifest before these snapshots changed.
+    const manifestSync = syncAssetsManifestForDataSubdir(params.trade2MetaDir);
+    if (manifestSync !== null && !writtenFiles.includes(manifestSync.manifestPath)) {
+      writtenFiles.push(manifestSync.manifestPath);
+    }
   }
   return { totalAssetsDataBytes, writtenFiles };
 }
@@ -332,7 +338,8 @@ function buildRefreshReport(params: {
 
 /**
  * Deterministically aligns dual-source `intl` + `cn` Trade2 metadata against existing SSOT assets
- * and non-regressively updates `assets/data/*.json.gz`, `assets/manifest.json`, and CN fixtures.
+ * and non-regressively updates `assets/data/*.json.gz`, the CN Trade2 snapshots (with their
+ * drifted copy) and `assets/manifest.json`.
  */
 export function applyCnTrade2L10nRefresh(
   options: ApplyCnTrade2RefreshOptions,

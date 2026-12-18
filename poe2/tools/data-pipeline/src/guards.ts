@@ -3,6 +3,23 @@
 export const MAX_JSON_DEPTH = 32;
 export const MAX_PAYLOAD_BYTES = 32 * 1024 * 1024;
 export const TOTAL_BUNDLE_BUDGET_BYTES = 2_097_152;
+/**
+ * The subdirectory of `assets/data` that holds the Trade2 snapshots, and the nine snapshot files
+ * in it, one per realm and endpoint. Those nine are the only files under `assets/data` that
+ * `TOTAL_BUNDLE_BUDGET_BYTES` does not count: verbatim API responses, not bundles the pipeline
+ * generates, and never part of the budget while they lived under `fixtures/`. Every other file is
+ * counted, at any depth, and so is any other file placed in that subdirectory
+ * (`listBudgetedDataFiles` in `assets/ssot_staging.ts`).
+ *
+ * A workspace package cannot import a tool, so `@pob4agents/schema` states the same rule for the
+ * tests that check the shipped directory (`TRADE2_META_DATA_SUBDIR`, `TRADE2_META_SNAPSHOT_FILES`
+ * and `isBudgetedDataFile` in `packages/schema/src/data_assets.ts`). Its test loads this file as
+ * source and fails when either value differs, which is also why this file imports nothing.
+ */
+export const TRADE2_META_DATA_SUBDIR = "trade2_meta";
+export const TRADE2_META_SNAPSHOT_FILES: readonly string[] = ["intl", "tw", "cn"].flatMap((realm) =>
+  ["leagues", "items", "stats"].map((endpoint) => `${realm}_${endpoint}.json`),
+);
 
 export const DNT_ITEM_RE = /\[DNT\]|Playtest|\(not visible to players\)/i;
 

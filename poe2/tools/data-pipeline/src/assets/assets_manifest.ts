@@ -112,3 +112,12 @@ export function syncAssetsManifestForDataDir(dataDir: string): SyncAssetsManifes
     totalCount: allEntries.length,
   };
 }
+
+/**
+ * The same refresh after a write into a directory directly inside `.../assets/data/`, such as the
+ * Trade2 snapshots in `data/trade2_meta`. Null when `subdir` is anywhere else, so a caller's own
+ * scratch directory is left alone.
+ */
+export function syncAssetsManifestForDataSubdir(subdir: string): SyncAssetsManifestResult | null {
+  return syncAssetsManifestForDataDir(path.dirname(path.resolve(subdir)));
+}

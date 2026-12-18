@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { syncAssetsManifestForDataSubdir } from "./assets/assets_manifest.js";
 import {
   resolveDefaultTrade2MetaDir,
   resolveTrade2DriftDirFor,
@@ -58,7 +59,15 @@ async function main(): Promise<void> {
     return;
   }
   const summary = await fetchTrade2Snapshot(args.metaDir, args.driftDir);
-  console.log(JSON.stringify({ summary }, null, 2));
+  // The default snapshots are indexed runtime assets; a custom --out is not, and syncs nothing.
+  const manifestSync = syncAssetsManifestForDataSubdir(args.metaDir);
+  console.log(
+    JSON.stringify(
+      { summary, ...(manifestSync !== null ? { assetsManifest: manifestSync.manifestPath } : {}) },
+      null,
+      2,
+    ),
+  );
 }
 
 const isMainEntry =

@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { assertSafeOutDir, resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
-import { computeTotalDataDirBytes, readGzJsonFile } from "../assets/ssot_staging.js";
+import {
+  computeTotalDataDirBytes,
+  DATA_BUDGET_SCOPE,
+  readGzJsonFile,
+} from "../assets/ssot_staging.js";
 import { loadHanFoldMap } from "../common/pobtools_zh.js";
 import { WegameRunesGemsDocSchema } from "../common/schemas.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
@@ -245,7 +249,7 @@ export async function syncPoe2dbL10n(
   const totalDataDirBytes = computeTotalDataDirBytes(absDataDir, overrides);
   if (totalDataDirBytes > budgetBytes) {
     throw new Error(
-      `BLOCK_FATAL: assets/data total size ${totalDataDirBytes} bytes exceeds hard budget ${budgetBytes} bytes (2.00 MiB).`,
+      `BLOCK_FATAL: assets/data total size ${totalDataDirBytes} bytes exceeds hard budget ${budgetBytes} bytes (2.00 MiB). The total counts ${DATA_BUDGET_SCOPE}.`,
     );
   }
 

@@ -13,7 +13,6 @@ import {
   parseJackpotWhitelistDoc,
 } from "@pob4agents/craft";
 import { type CxPriceBook, readTrade2RealmDocs } from "@pob4agents/importers";
-import { findUpDir } from "@pob4agents/lua-bridge";
 import {
   parseRelicPoolDoc,
   parseRuneInstillCatalog,
@@ -26,9 +25,6 @@ import {
   resolveRealmMetaBundle,
   type WaystoneBricksDoc,
 } from "@pob4agents/solvers";
-
-/** Build fixtures a packaged pob2 ships under `assets/ssot/`, as POSIX paths. */
-export type SsotFixtureFile = "builds/waystone_bricks.json";
 
 export interface LoadJackpotWhitelistFileOptions extends ParseJackpotWhitelistOptions {
   readonly useCache?: boolean | undefined;
@@ -64,16 +60,6 @@ function readOptionalJson(filePath: string): unknown {
     return undefined;
   }
   return readJsonFile(filePath);
-}
-
-/** The checkout's copy of a fixture, under `tools/golden-parity/fixtures/`. */
-export function findRepoSsotFile(
-  rel: SsotFixtureFile,
-  anchors: readonly string[],
-): string | undefined {
-  const marker = path.join("tools", "golden-parity", "fixtures", ...rel.split("/"));
-  const root = findUpDir(marker, [...anchors]);
-  return root === undefined ? undefined : path.join(root, marker);
 }
 
 /**
@@ -267,7 +253,7 @@ export function loadWaystoneBricksFromFile(filePath: string): WaystoneBricksDoc 
       `Could not locate waystone_bricks.json asset: ${echoPath(resolvedPath)}`,
       {
         exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-        hint: "Pass --bricks-file <path>, set POB2_WAYSTONE_BRICKS_PATH, or ensure bundled 'assets/ssot/builds/waystone_bricks.json' is present alongside pob2.",
+        hint: "Pass --bricks-file <path> or set POB2_WAYSTONE_BRICKS_PATH to an existing file; without either, pob2 reads 'data/waystone_bricks.json' in its assets directory.",
       },
     );
   }
