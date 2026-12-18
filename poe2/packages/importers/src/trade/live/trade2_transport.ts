@@ -2,10 +2,10 @@
 import { AppError, isRecord, isUnknownArray } from "@pob4agents/core";
 import type { Trade2AuthTier, Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import type { NetHttpClient } from "../../http/net_http.js";
-import type { GGGRateLimiter } from "../../http/rate_limiter.js";
 import { applyTradeFilters, lockSecurableQuery, TRADE2_GAME_REALM } from "../securable.js";
 import type { Trade2AuthProvider } from "./auth_guard.js";
 import { extractRetryAfterSecFromError, runWithBounded429Retry } from "./rate_limit_retry.js";
+import type { GGGRateLimiter } from "./rate_limiter.js";
 import {
   extractTrade2PayloadError,
   formatTrade2ErrorMessage,

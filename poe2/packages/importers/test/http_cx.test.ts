@@ -20,7 +20,7 @@ import {
   parsePoeNinjaExchangePayload,
   resolveCxCanonicalKey,
 } from "@pob4agents/importers/pure";
-import { DEFAULT_POE2_SEARCH_WINDOWS } from "../src/http/rate_limiter.js";
+import { DEFAULT_POE2_SEARCH_WINDOWS } from "../src/trade/live/rate_limiter.js";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, isRecord, readOptionalNumber } from "@pob4agents/core";
-import { parseRateLimitHeaders } from "../../http/rate_limiter.js";
+import { parseRateLimitHeaders } from "./rate_limiter.js";
 
 export const DEFAULT_MAX_429_RETRIES = 2;
 export const DEFAULT_MAX_429_RETRY_WAIT_SEC = 15;

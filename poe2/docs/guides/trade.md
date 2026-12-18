@@ -110,7 +110,7 @@ No Search request (`searchApiCalls: 0`). The build comes from the daemon (`items
 
 ## Rate limits
 
-- Limits are read from GGG's `X-Rate-Limit-*` and `Retry-After` headers, with defaults until the first answer, and shared between processes through `<cache>/trade2_ratelimit_<realm>.json` (`packages/importers/src/http/rate_limiter.ts`; the cache is `POB2_CACHE_DIR` or `<runtime>/cache`).
+- Limits are read from GGG's `X-Rate-Limit-*` and `Retry-After` headers, with defaults until the first answer, and shared between processes through `<cache>/trade2_ratelimit_<realm>.json` (`packages/importers/src/trade/live/rate_limiter.ts`; the cache is `POB2_CACHE_DIR` or `<runtime>/cache`).
 - A request waits up to 30 s for its window. A longer wait or an active penalty fails with `POE2-RATE-LIMITED`; for a Search, that and HTTP 429 fall back to an L0 link (`rate_limited`).
 - Each request times out after 20 s. Searches and fetches are never cached.
 

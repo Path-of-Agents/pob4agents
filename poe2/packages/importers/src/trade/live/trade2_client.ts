@@ -7,7 +7,6 @@ import type {
   Trade2Realm,
 } from "@pob4agents/schema";
 import { createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
-import { type GGGRateLimiter, getGGGRateLimiter } from "../../http/rate_limiter.js";
 import type { CxPriceBook } from "../../market/cx_valuation.js";
 import { type DualModePreparedQuery, prepareDualModeQuery } from "../complexity.js";
 import {
@@ -30,6 +29,7 @@ import {
   defaultTrade2Sleep,
   formatRateLimitedWarning,
 } from "./rate_limit_retry.js";
+import { type GGGRateLimiter, getGGGRateLimiter } from "./rate_limiter.js";
 import {
   formatTrade2ErrorMessage,
   isTrade2ComplexityError,
