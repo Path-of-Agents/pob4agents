@@ -23,7 +23,7 @@ import {
   loadTrade2MetaBundle,
 } from "../../../assets/data_loader.js";
 import { resolveEffectiveAssetsDir } from "../../../assets/ssot_assets.js";
-import { callDaemon, readDaemonState } from "../../../daemon/index.js";
+import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
 import { pickLocalizedField, resolveDisplayLang } from "../../display_lang.js";
@@ -478,47 +478,13 @@ async function handleItemDb(ctx: CliCommandContext, args: readonly string[]): Pr
   const realm = parseTrade2RealmFlag(parsed.strings.get("--realm"));
   const forceOffline = parsed.booleans.get("--offline-catalog") === true || ctx.flags.offline;
 
-  const canTryLive =
-    rawSlot !== undefined &&
-    rawSlot.trim().length > 0 &&
-    searchQuery.length === 0 &&
-    !forceOffline &&
-    readDaemonState(ctx.runtimeDir) !== null;
-
-  if (canTryLive && rawSlot !== undefined) {
-    const canonSlot = normalizePoe2EquipmentSlot(rawSlot, { command: "item db" });
-    const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
-    const sortStat = parsed.strings.get("--sort") ?? parsed.strings.get("--stat");
-    const res = await callDaemon(
-      "uniques",
-      {
-        target,
-        slot: canonSlot,
-        ...(sortStat !== undefined ? { stat: sortStat } : {}),
-        top: limit,
-        eval_sanctified: parsed.booleans.get("--no-sanctified") !== true,
-      },
-      {
-        runtimeDir: ctx.runtimeDir,
-        env: ctx.env,
-        platform: ctx.options.platform,
-        timeoutMs: 90_000,
-      },
-    );
-    return emitCommandOutput(
-      ctx,
-      res,
-      formatLiveUniquesMarkdown(res, canonSlot, resolveDisplayLang(ctx)),
-    );
-  }
-
   if (
     rawSlot !== undefined &&
     rawSlot.trim().length > 0 &&
     !forceOffline &&
     searchQuery.length === 0
   ) {
-    // Explicit live slot ranking requested with no running daemon -> auto-start daemon or error cleanly.
+    // Live slot ranking: callDaemon reuses a running daemon and auto-starts one otherwise.
     const canonSlot = normalizePoe2EquipmentSlot(rawSlot, { command: "item db" });
     const target = resolveTargetSlot(parsed.strings.get("--target"), ctx.env);
     const sortStat = parsed.strings.get("--sort") ?? parsed.strings.get("--stat");
