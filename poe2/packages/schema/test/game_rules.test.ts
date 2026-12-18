@@ -2,14 +2,26 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  BuildInfoSchema,
+  DAEMON_RPC_PARAMS,
+  EvalNodePathsRequestSchema,
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
   MAX_CHARACTER_LEVEL,
   MAX_GEM_LEVEL,
   MAX_NODE_ALLOC_MODE,
   MAX_WEAPON_SET_POINTS,
   NODE_ALLOC_MODES,
+  TreeRouteSpecInputSchema,
   WEAPON_SET_POINTS_CEILING,
 } from "../src/index.js";
+
+interface Parser {
+  safeParse(value: unknown): { readonly success: boolean };
+}
+
+function accepts(schema: Parser, value: unknown): boolean {
+  return schema.safeParse(value).success;
+}
 
 describe("game-rule limits", () => {
   // Pinned on purpose: changing a game rule must show up as a diff here too.
@@ -44,4 +56,44 @@ describe("game-rule limits", () => {
       Array.from({ length: MAX_NODE_ALLOC_MODE + 1 }, (_, mode) => mode),
     );
   });
+});
+
+// Each schema must take its bound from the limit: a literal copy that drifts
+// from the constant fails here.
+describe("schemas bounded by the game-rule limits", () => {
+  const rpc = DAEMON_RPC_PARAMS;
+  const evalRequest = (allocMode: number) => ({
+    candidates: [{ key: "k", mode: "add", nodeIds: [1], allocMode }],
+  });
+  const cases: readonly (readonly [string, Parser, (value: number) => unknown, number])[] = [
+    ["skills_supports.gem_level", rpc.skills_supports, (v) => ({ gem_level: v }), MAX_GEM_LEVEL],
+    [
+      "tree_optimize.maxWeaponSetPoints",
+      rpc.tree_optimize,
+      (v) => ({ maxWeaponSetPoints: v }),
+      WEAPON_SET_POINTS_CEILING,
+    ],
+    ["tree_apply.wsCap", rpc.tree_apply, (v) => ({ wsCap: v }), WEAPON_SET_POINTS_CEILING],
+    [
+      "route stage wsCap",
+      TreeRouteSpecInputSchema,
+      (v) => ({ wsCap: v }),
+      WEAPON_SET_POINTS_CEILING,
+    ],
+    [
+      "route batch wsCap",
+      TreeRouteSpecInputSchema,
+      (v) => ({ wsCap: v, stages: [{}] }),
+      WEAPON_SET_POINTS_CEILING,
+    ],
+    ["eval_node_paths allocMode", EvalNodePathsRequestSchema, evalRequest, MAX_NODE_ALLOC_MODE],
+    ["BuildInfo.level", BuildInfoSchema.shape.level, (v) => v, MAX_CHARACTER_LEVEL],
+  ];
+
+  for (const [name, schema, build, limit] of cases) {
+    it(`${name} accepts ${limit} and refuses ${limit + 1}`, () => {
+      assert.ok(accepts(schema, build(limit)), `${name} must accept ${limit}`);
+      assert.ok(!accepts(schema, build(limit + 1)), `${name} must refuse ${limit + 1}`);
+    });
+  }
 });

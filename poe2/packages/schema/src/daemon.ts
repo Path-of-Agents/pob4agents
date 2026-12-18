@@ -3,6 +3,7 @@ import { z } from "zod";
 import { DiagnoseCookbookNoteSchema } from "./cookbook.js";
 import { DarknessRageAuditResultSchema } from "./emotion_conflict.js";
 import { GameIdSchema } from "./envelope.js";
+import { MAX_CHARACTER_LEVEL } from "./game_rules.js";
 import { RedTextGateSummarySchema, UnsupportedModsAuditSchema } from "./red_text.js";
 import { SquireSummarySchema } from "./squire.js";
 
@@ -44,7 +45,7 @@ export const BuildPointsSchema = z.object({
 export type BuildPoints = z.infer<typeof BuildPointsSchema>;
 
 export const BuildInfoSchema = z.object({
-  level: z.number().int().min(1).max(100),
+  level: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
   classId: z.number().int().nonnegative(),
   className: z.string().min(1),
   ascendClassName: z.string(),

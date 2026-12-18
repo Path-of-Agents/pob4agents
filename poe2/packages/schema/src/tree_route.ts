@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
+import { WEAPON_SET_POINTS_CEILING } from "./game_rules.js";
 
 const PositiveNodeIdSchema = z.number().int().positive();
 const NodeIdListSchema = z.array(PositiveNodeIdSchema).readonly();
@@ -14,7 +15,7 @@ export const TreeRouteStageInputSchema = z.strictObject({
   ws2: NodeIdListSchema.exactOptional(),
   ws3: NodeIdListSchema.exactOptional(),
   forbid: NodeIdListSchema.exactOptional(),
-  wsCap: z.number().int().min(0).max(124).exactOptional(),
+  wsCap: z.number().int().min(0).max(WEAPON_SET_POINTS_CEILING).exactOptional(),
   autoPromoteBridges: z.boolean().exactOptional(),
   validate: z.boolean().exactOptional(),
 });
@@ -25,7 +26,7 @@ export const TreeRouteBatchSpecSchema = z.strictObject({
   class: z.union([z.string().min(1), z.number().int().nonnegative()]).exactOptional(),
   ascendancy: z.string().min(1).exactOptional(),
   forbid: NodeIdListSchema.exactOptional(),
-  wsCap: z.number().int().min(0).max(124).exactOptional(),
+  wsCap: z.number().int().min(0).max(WEAPON_SET_POINTS_CEILING).exactOptional(),
   autoPromoteBridges: z.boolean().exactOptional(),
   validate: z.boolean().exactOptional(),
   activeSpec: z.number().int().positive().exactOptional(),

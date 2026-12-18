@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
+import { NODE_ALLOC_MODES, type NodeAllocMode } from "./game_rules.js";
 
 export const TREE_OPTIMIZE_METRICS = [
   "CombinedDPS",
@@ -18,15 +19,12 @@ export const TreeOptimizeMetricSchema = z.enum(TREE_OPTIMIZE_METRICS);
 export type TreeOptimizeMetric = z.infer<typeof TreeOptimizeMetricSchema>;
 
 export type EvalNodePathMode = "add" | "remove";
-export type EvalNodePathAllocMode = 0 | 1 | 2 | 3;
+export type EvalNodePathAllocMode = NodeAllocMode;
 
 export const EvalNodePathModeSchema = z.enum(["add", "remove"]);
-export const EvalNodePathAllocModeSchema = z.union([
-  z.literal(0),
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-]);
+// One literal per mode, not one multi-value literal: the union keeps the
+// per-mode issues and the anyOf JSON Schema the RPC contract already has.
+export const EvalNodePathAllocModeSchema = z.union(NODE_ALLOC_MODES.map((mode) => z.literal(mode)));
 
 export type EvalNodePathCandidate = {
   readonly key: string;

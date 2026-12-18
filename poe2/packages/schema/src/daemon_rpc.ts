@@ -7,6 +7,7 @@
  * refused. `null` counts as absent, as the handlers' readers treat it.
  */
 import { z } from "zod";
+import { MAX_GEM_LEVEL, WEAPON_SET_POINTS_CEILING } from "./game_rules.js";
 import { TreeOptimizeMetricSchema } from "./tree_eval.js";
 import { TreeApplySpecEntrySchema } from "./tree_route.js";
 
@@ -168,7 +169,7 @@ export const DAEMON_RPC_PARAMS = {
     rank: z.enum(["dps", "ehp"]).nullish(),
     top: z.number().int().min(1).max(120).nullish(),
     max_candidates: z.number().int().min(1).max(400).nullish(),
-    gem_level: z.number().int().min(1).max(40).nullish(),
+    gem_level: z.number().int().min(1).max(MAX_GEM_LEVEL).nullish(),
     gem_quality: z.number().int().min(0).max(50).nullish(),
     realm: z.enum(["intl", "tw", "cn"]).nullish(),
     red_text_ack: nonBlankStr,
@@ -204,7 +205,7 @@ export const DAEMON_RPC_PARAMS = {
     limit: z.number().int().min(1).max(100).nullish(),
     maxPoints: z.number().int().min(1).max(50).nullish(),
     maxClusterSize: z.number().int().min(1).max(24).nullish(),
-    maxWeaponSetPoints: z.number().int().min(0).max(124).nullish(),
+    maxWeaponSetPoints: z.number().int().min(0).max(WEAPON_SET_POINTS_CEILING).nullish(),
     weaponSet: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullish(),
     apply: bool,
     includeUnsafe: bool,
@@ -229,7 +230,7 @@ export const DAEMON_RPC_PARAMS = {
     classId: z.number().int().nonnegative().nullish(),
     ascendClassId: z.number().int().nonnegative().nullish(),
     ascendancyInternalId: str,
-    wsCap: z.number().int().min(0).max(124).nullish(),
+    wsCap: z.number().int().min(0).max(WEAPON_SET_POINTS_CEILING).nullish(),
     useEngineTree: bool,
     apply: bool,
     force: bool,
