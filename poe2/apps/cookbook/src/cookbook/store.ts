@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { foldSearchText } from "@pob4agents/core";
+import { foldSearchText, parseCookbookMarkdown } from "@pob4agents/core";
 import {
   type CookbookCategory,
   type CookbookEntryFrontmatter,
   CookbookEntryFrontmatterSchema,
   type CookbookSeverity,
 } from "@pob4agents/schema";
-import { parseCookbookMarkdown } from "./frontmatter.js";
 import { renderSafeMarkdownToHtml } from "./markdown_html.js";
 
 export type CookbookEntryStatus = CookbookEntryFrontmatter["status"];
