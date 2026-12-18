@@ -1,5 +1,22 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.20
+<!-- announce -->
+
+### 中文
+
+- 新增 PoE2 1.0 暗影黑暗（Darkness）与怒火（Rage）/ 勇气（Valour）情绪池冲突全链路护栏：L0 规则真源（`schema` + `core/guardrails/emotion_conflict*`）覆盖情绪池互斥、`Embrace the Night`（Nightguard）与假阳性排除、`Inner Rage` 转化桥接分类、6 个主动产怒火技能、含 `Medved's Felling` 在内的产怒火辅助、15 条 1.0 Trade2 产怒火 stat 与线性双语 / 百分比怒火回复匹配。
+- 新增 `Heart of the Well`（泉井之心）1.0 双路径索引：`mechanics_facts.json` 第 66 张 1.0 机制卡（5 条真引擎探针 + 中文别名 + `skill/references/` 说明），并运行期展开 `Generated.lua` / `ModVeiled.lua` 73 条 `Heart of the Well` 词缀与 `poe2db_reference.json.gz` 离线兜底（主译名「泉井之心」）。
+- `diagnose` / `audit` 零额外 RPC 接通真实 1.0 被动树与活跃玩家装备/珠宝（仅药剂/护符槽判 `active === false`，`Meginord's Girdle` 按 `Str >= 200` 分层预警）并同步 CLI / MCP 输出；`skills supports` 与 `trade`（`link` / `search` / `recommend`）在纯 TS 层自动过滤/标红产怒火项并提供 `--include-rage`，`status.option = "securable"` 仍硬锁。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- Added full-stack PoE2 1.0 Darkness vs Rage / Valour emotion-pool conflict guardrails: an L0 rule source of truth (`schema` + `core/guardrails/emotion_conflict*`) covering pool mutual exclusion, `Embrace the Night` (Nightguard) and false-positive exclusion, `Inner Rage` conversion-bridge classification, 6 active rage-generating skills, rage-generating supports including `Medved's Felling`, 15 PoE2 1.0 Trade2 rage stats and linear bilingual / percent rage-recovery matching.
+- Added the dual-path `Heart of the Well` (泉井之心) PoE2 1.0 index: the 66th 1.0 mechanics card in `mechanics_facts.json` (5 real-engine probes, Chinese alias and a `skill/references/` note), plus runtime expansion of 73 `Heart of the Well` modifiers from `Generated.lua` / `ModVeiled.lua` with an offline `poe2db_reference.json.gz` fallback.
+- `diagnose` / `audit` now connect the real 1.0 passive tree and active player gear/jewels with zero extra RPC (only flask/charm slots are checked for `active === false`, and `Meginord's Girdle` warns in tiers at `Str >= 200`), projected through CLI and MCP; `skills supports` and `trade` (`link` / `search` / `recommend`) filter or flag rage-generating entries in the pure TS layer with `--include-rage`, while `status.option = "securable"` stays hard-locked.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.19
 <!-- announce -->
 
