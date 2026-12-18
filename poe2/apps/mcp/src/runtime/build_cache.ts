@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { RedTextGateSlotState } from "@pob4agents/analyzer";
 import { isRecord, ownValue } from "@pob4agents/core";
-import { atomicWriteFile } from "@pob4agents/updater";
+import { atomicWriteFile } from "@pob4agents/platform";
 import { McpGuardError } from "../security.js";
 import { normalizeRuntimeCacheVersion, type RuntimeCacheVersion } from "./cache_version.js";
 

@@ -297,6 +297,9 @@ importers:
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../../packages/lua-bridge
+      '@pob4agents/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../../packages/schema

@@ -8,7 +8,8 @@ import {
   PACKAGE_VERSION,
   POB2_ENV_KEYS,
 } from "@pob4agents/core";
-import { resolveEngineRoot, resolveRuntimeDir } from "@pob4agents/updater";
+import { resolveEngineRoot } from "@pob4agents/lua-bridge";
+import { resolveRuntimeDir } from "@pob4agents/platform";
 
 export const MCP_HEALTH_SERVICE_NAME = "pob2-mcp" as const;
 export const DEFAULT_MCP_SERVER_NAME = "p4a2" as const;
