@@ -10,7 +10,7 @@ import { parseGeneratedUniquesLuaText } from "../src/game_data/generated_uniques
 import { unescapeLuaString } from "../src/game_data/lua_parsers.js";
 import { GameDataStore, groundQuery, verifyGroundFactCards } from "../src/index.js";
 
-describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well indexing & Trade2 guardrails", () => {
+describe("@pob4agents/importers Darkness/Rage fact card & Heart of the Well indexing", () => {
   it("resolves Darkness/Rage/Valour fact card via ZH/EN queries and verifies all 5 probes on 1.0", async () => {
     const store = new GameDataStore();
     assert.equal(store.getFactCardIndex().cards.length, 66);

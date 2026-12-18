@@ -16,7 +16,7 @@ const POE2_ROOT = path.resolve(THIS_DIR, "..", "..", "..", "..");
 const ASSETS_DATA_DIR = path.join(POE2_ROOT, "assets", "data");
 const TRADE2_META_DIR = path.join(ASSETS_DATA_DIR, "trade2_meta");
 
-describe("Affinity catalog integrity and tri-realm Trade2 stat|option mapping", () => {
+describe("Affinity tri-realm Trade2 stat|option mapping", () => {
   it("matches all 97 Affinity compound stat|option IDs offline across intl, cn, and tw catalogs", () => {
     const index = loadAffinityCatalogFromDir(ASSETS_DATA_DIR);
     const intlDocs = readTrade2RealmDocs(TRADE2_META_DIR, "intl");

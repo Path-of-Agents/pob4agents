@@ -12,7 +12,7 @@ import {
   shouldBypassProxy,
 } from "@pob4agents/importers";
 
-describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-2 Trade, P1-3 Import Summary, P2-6 Proxy/Ninja, P2-7 Data/Translate)", () => {
+describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-3 Import Summary, P2-6 Proxy/Ninja)", () => {
   it("P1-1: preserves Body Armour Idol Bonded under Fox Idol while flagging non-Idol Runes and other slots", () => {
     const baFoxAndIdolOnly = [
       "Rarity: RARE",

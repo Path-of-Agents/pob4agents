@@ -13,7 +13,7 @@ import {
 import { alignTrade2MetaItems } from "@pob4agents/importers/pure";
 import { pickCurrentSoftcoreLeague } from "../src/trade/meta_store.js";
 
-describe("Trade2 CN 1.0 and WeGame 1.0 dual-source l10n runtime consumers", () => {
+describe("Trade2 CN 1.0 dual-source l10n runtime consumers", () => {
   it("selects 瓦尔克拉斯征服者 over permanent/HC CN and TW leagues in pickCurrentSoftcoreLeague", () => {
     const cnLeaguesScrambled = {
       result: [

@@ -6,7 +6,7 @@ import { queryGameData } from "../src/index.js";
 
 const ASSETS_DIR = locatePoe2Assets().assetsRoot;
 
-describe("@pob4agents/importers data tree --id lookup and [tree-disconnected] formatting", () => {
+describe("@pob4agents/importers data tree --id lookup", () => {
   it("looks up real tree_1_0.lua.gz nodes by ID preserving first-seen dedupe order, WS eligibility, and undirected neighbors", () => {
     // 50986=DUELIST start, 62386=Master at Arms asc start, 56910=Battle-hardened notable,
     // 9085=Crimson Assault keystone, 11753=Jewel Socket, 17788=Crystalline Phylactery (containJewelSocket),

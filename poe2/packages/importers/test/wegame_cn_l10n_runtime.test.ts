@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { GameDataStore } from "@pob4agents/importers";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";
 
-describe("Trade2 CN 1.0 and WeGame 1.0 dual-source l10n runtime consumers", () => {
+describe("WeGame 1.0 dual-source l10n runtime consumer", () => {
   it("resolves 1.0 Runic Ward, Chakra instills, Wombgift bases, new 1.0 runes/uniques, and 1.0 + legacy stats in WeGameTranslator", () => {
     const store = new GameDataStore();
     const patch = store.getWegameCnStatPatch();

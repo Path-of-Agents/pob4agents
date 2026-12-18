@@ -10,7 +10,7 @@ import {
 } from "../src/index.js";
 import { classifyTradeListingEmotionConflict } from "../src/trade/emotion_conflict.js";
 
-describe("@pob4agents/importers Darkness/Rage fact card, Heart of the Well indexing & Trade2 guardrails", () => {
+describe("@pob4agents/importers Darkness/Rage Trade2 guardrails", () => {
   it("strips Rage-gaining Trade2 stats while preserving securable lock and demotes conflicting recommend listings", async () => {
     const query = {
       query: {

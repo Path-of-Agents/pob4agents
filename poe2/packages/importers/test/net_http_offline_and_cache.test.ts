@@ -33,7 +33,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX Valuation", () => {
+describe("@pob4agents/importers HTTP client", () => {
   it("enforces POB2_OFFLINE, redacts POB2_PROXY secrets, and falls back to stale cache on HTTP 503", async () => {
     const tmp = makeTempDir("pob2-http-");
     try {

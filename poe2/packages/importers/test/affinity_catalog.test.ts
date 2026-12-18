@@ -10,7 +10,7 @@ const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const POE2_ROOT = path.resolve(THIS_DIR, "..", "..", "..", "..");
 const ASSETS_DATA_DIR = path.join(POE2_ROOT, "assets", "data");
 
-describe("Affinity catalog integrity and tri-realm Trade2 stat|option mapping", () => {
+describe("Affinity catalog integrity and tri-realm grant line lookup", () => {
   it("loads all 97 official Affinity entries with valid tiers, tags, and thresholds", () => {
     clearAffinityCatalogCache();
     const index = loadAffinityCatalogFromDir(ASSETS_DATA_DIR);

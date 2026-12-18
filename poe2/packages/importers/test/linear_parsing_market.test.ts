@@ -9,7 +9,7 @@ import {
   stripConsumablesFromItemRaw,
 } from "../src/trade/strip_consumables.js";
 
-describe("@pob4agents/importers linear parsing and XML comment sanitization", () => {
+describe("@pob4agents/importers linear parsing of Trade2 and price inputs", () => {
   it("trims slashes linearly in CX URLs and CN trade auth base URLs", () => {
     assert.equal(
       buildGggCxHourUrl(1_700_000_000, `https://web.poecdn.com/api${"/".repeat(20_000)}`),

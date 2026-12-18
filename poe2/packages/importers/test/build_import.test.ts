@@ -62,7 +62,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers build importers, SSRF guard, WeGame, res_override, #32 Builds/*.xml", () => {
+describe("@pob4agents/importers build importers, loopback override, WeGame, res_override, #32 Builds/*.xml", () => {
   it("decodes PoB2 share codes & XML while hard-blocking PoE1 <PathOfBuilding> with POE2-CROSS-GAME-BLOCK", () => {
     const code = xmlToShareCode(VALID_POE2_XML);
     const decoded = decodeBuildPayloadPure(code, "pob_code");

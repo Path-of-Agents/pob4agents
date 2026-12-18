@@ -42,7 +42,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX Valuation", () => {
+describe("@pob4agents/importers Official CDN CX Valuation", () => {
   it("computes GGG CDN CX valuation with MixedCase Metadata, anti-spike gating, thin floors, and 3-tier monotonicity", () => {
     assert.equal(
       resolveCxCanonicalKey("Metadata/Items/Currency/CurrencyRerollRare3"),

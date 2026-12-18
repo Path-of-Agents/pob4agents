@@ -12,7 +12,7 @@ function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-describe("@pob4agents/importers HTTP client, GGGRateLimiter, and Official CDN CX Valuation", () => {
+describe("@pob4agents/importers GGGRateLimiter", () => {
   it("parses GGG rate-limit headers, shares cross-process state, and circuit-breaks active penalties without sleeping", async () => {
     const parsed = parseRateLimitHeaders(
       {

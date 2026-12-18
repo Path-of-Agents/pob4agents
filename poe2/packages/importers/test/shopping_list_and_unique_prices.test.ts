@@ -20,7 +20,7 @@ function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-2 Trade, P1-3 Import Summary, P2-6 Proxy/Ninja, P2-7 Data/Translate)", () => {
+describe("PoE2 7-Fix Suite (P1-2 Trade)", () => {
   it("P1-2: extracts clean unique title, strips consumables with quality/anoint/runes, and parses poe.ninja L0 unique prices", async () => {
     assert.equal(
       extractCleanUniqueName({
