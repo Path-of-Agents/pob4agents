@@ -2,7 +2,7 @@
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { MAX_DOWNLOAD_CONCURRENCY, MIN_DOWNLOAD_CONCURRENCY } from "../constants.js";
 import { isProgrammingError, toNetworkUpdateError, UpdateAppError } from "../errors.js";
-import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./releases.js";
+import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
 import { isSignatureVerificationError } from "./signature.js";
 
 export const DEFAULT_MAX_DOWNLOAD_ATTEMPTS = 5;

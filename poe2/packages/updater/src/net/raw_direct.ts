@@ -5,7 +5,7 @@ import {
   POB2_MANIFEST_URL,
   RAW_DIRECT_PROBE_TIMEOUT_MS,
 } from "../constants.js";
-import type { HttpFetcher, HttpFetchResponse } from "./releases.js";
+import type { HttpFetcher, HttpFetchResponse } from "./http_types.js";
 
 export interface RawDirectProbeOptions {
   readonly fetcher: HttpFetcher;
