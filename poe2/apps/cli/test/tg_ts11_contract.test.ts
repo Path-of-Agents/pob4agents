@@ -72,12 +72,24 @@ const VerifyMismatchErrorSchema = ErrorEnvelopeSchema.extend({
   }),
 });
 
+/** A `what_if` answer whose DPS rises, so `--expect up` is met and verify exits 0. */
+const RISING_WHAT_IF = {
+  applied: false,
+  verified: true,
+  rev: 3,
+  before: { primaryDpsKey: "CombinedDPS", primaryDps: 100_000, totalEhp: 25_000 },
+  after: { primaryDpsKey: "CombinedDPS", primaryDps: 104_000, totalEhp: 25_000 },
+  delta: { CombinedDPS: { before: 100_000, after: 104_000, delta: 4_000 } },
+};
+
 async function withStubDaemon(
   runtimeDir: string,
   whatIfResponse: Readonly<Record<string, unknown>>,
-  run: () => Promise<void>,
+  run: (whatIfParams: readonly unknown[]) => Promise<void>,
 ): Promise<void> {
   const token = "tg-ts11-stub-token";
+  // Params of every what_if call in arrival order, so a test can assert what the CLI sent.
+  const whatIfParams: unknown[] = [];
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer | string) => {
@@ -108,6 +120,7 @@ async function withStubDaemon(
         return;
       }
       if (action === "what_if") {
+        whatIfParams.push(isRecord(parsed) ? parsed.params : undefined);
         res.end(JSON.stringify({ ok: true, result: { game: "poe2", ...whatIfResponse } }));
         return;
       }
@@ -141,7 +154,7 @@ async function withStubDaemon(
   );
 
   try {
-    await run();
+    await run(whatIfParams);
   } finally {
     fs.rmSync(statePath, { force: true });
     await new Promise<void>((resolve) => {
@@ -285,6 +298,70 @@ describe("#TG-TS11 contract", () => {
       const metJson = VerifySuccessSchema.parse(JSON.parse(met.stdout));
       assert.equal(metJson.expectation.met, true);
     });
+  });
+
+  it("verify tree --alloc-mode accepts 0..3 and forwards each mode to the daemon", async () => {
+    await withStubDaemon(runtimeDir, RISING_WHAT_IF, async (whatIfParams) => {
+      for (const mode of [0, 1, 2, 3]) {
+        const res = await captureCli(
+          ["verify", "tree", "--alloc-mode", String(mode), "--expect", "up", "--json"],
+          { env, runtimeDir },
+        );
+        assert.equal(res.code, 0, `--alloc-mode ${mode}: ${res.stdout}\n${res.stderr}`);
+        const out: unknown = JSON.parse(res.stdout);
+        VerifySuccessSchema.parse(out);
+        assert.deepEqual(isRecord(out) ? out.spec : undefined, { alloc_mode: mode });
+        assert.deepEqual(whatIfParams.at(-1), { target: "main", apply: false, alloc_mode: mode });
+      }
+    });
+  });
+
+  it("verify tree sends a third-weapon-set node edit the way what-if tree does", async () => {
+    await withStubDaemon(runtimeDir, RISING_WHAT_IF, async (whatIfParams) => {
+      const verify = await captureCli(
+        ["verify", "tree", "--node", "5", "--alloc-mode", "3", "--expect", "up", "--json"],
+        { env, runtimeDir },
+      );
+      assert.equal(verify.code, 0, `${verify.stdout}\n${verify.stderr}`);
+      const verifyParams = whatIfParams.at(-1);
+
+      const whatIf = await captureCli(
+        ["what-if", "tree", "--tree-node", "5", "--alloc-mode", "3", "--json"],
+        { env, runtimeDir },
+      );
+      assert.equal(whatIf.code, 0, `${whatIf.stdout}\n${whatIf.stderr}`);
+
+      assert.deepEqual(verifyParams, { target: "main", apply: false, tree_node: 5, alloc_mode: 3 });
+      assert.equal(whatIfParams.length, 2);
+      assert.deepEqual(whatIfParams.at(-1), verifyParams);
+    });
+  });
+
+  it("verify tree --alloc-mode refuses a mode outside 0..3 before calling the daemon", async () => {
+    await withStubDaemon(runtimeDir, RISING_WHAT_IF, async (whatIfParams) => {
+      const refusals = [
+        { mode: "4", bound: /must be <= 3 \(got 4\)/ },
+        { mode: "-1", bound: /must be >= 0 \(got -1\)/ },
+      ];
+      for (const { mode, bound } of refusals) {
+        const res = await captureCli(
+          ["verify", "tree", "--alloc-mode", mode, "--expect", "up", "--json"],
+          { env, runtimeDir },
+        );
+        assert.equal(res.code, 1, `--alloc-mode ${mode}: ${res.stdout}`);
+        const parsed = ErrorEnvelopeSchema.parse(JSON.parse(res.stdout));
+        assert.equal(parsed.code, "POE2-INVALID-ARGS");
+        assert.match(parsed.error, /--alloc-mode/);
+        assert.match(parsed.error, bound);
+      }
+      assert.equal(whatIfParams.length, 0);
+    });
+  });
+
+  it("verify tree usage spells the full --alloc-mode range", async () => {
+    const help = await captureCli(["help", "verify", "tree"], { env, runtimeDir });
+    assert.equal(help.code, 0, help.stderr);
+    assert.ok(help.stdout.includes("--alloc-mode 0|1|2|3"), help.stdout);
   });
 
   it("craft omens stays offline and names a reason for every unmodelled omen", async () => {

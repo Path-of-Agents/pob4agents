@@ -17,7 +17,7 @@ import {
   parseExpectation,
 } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord, normalizePoe2EquipmentSlot } from "@pob4agents/core";
-import { MAX_GEM_LEVEL } from "@pob4agents/schema";
+import { MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE, NODE_ALLOC_MODES } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
@@ -162,7 +162,7 @@ function buildTreeSpec(rest: readonly string[]): DomainRun {
   const node = parseIntFlag(parsed.strings.get("--node"), "--node", { min: 1 });
   const allocMode = parseIntFlag(parsed.strings.get("--alloc-mode"), "--alloc-mode", {
     min: 0,
-    max: 2,
+    max: MAX_NODE_ALLOC_MODE,
   });
   const attributeNode = parseIntFlag(parsed.strings.get("--attribute-node"), "--attribute-node", {
     min: 1,
@@ -476,8 +476,7 @@ export function registerVerifyCommands(registry: CliCommandRegistry): void {
       },
       {
         name: "tree",
-        usage:
-          "--node N [--deallocate] | --attribute-node N --attribute str|dex|int | --alloc-mode 0|1|2",
+        usage: `--node N [--deallocate] | --attribute-node N --attribute str|dex|int | --alloc-mode ${NODE_ALLOC_MODES.join("|")}`,
         summary: "Compare allocating or removing a passive node.",
       },
       {

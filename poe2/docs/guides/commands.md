@@ -55,7 +55,7 @@ pob2 what-if apply (--spec <json|@file> | --spec-file <path> | --ops <json|@file
 # what-if rolls back unless --apply/--commit; an edit that changes nothing exits 1 with POE2-NO-OP (#TG-TS3); a non-empty restoreFallback means the build was re-imported to restore it.
 pob2 verify <item|tree|gem|config> ... --expect up|down|flat [--metric <stat>] [--tolerance N] [--fail-on-mismatch] [--target <slot>]   # Runs the same CoW transaction as what-if (apply=false) and checks the measured change against the prediction
 pob2 verify item --slot <S> (--text <T> | --file <F> | --clipboard)   # Compare equipping an item against the current slot
-pob2 verify tree (--node <id> [--deallocate] | --attribute-node <id> --attribute str|dex|int | --alloc-mode 0|1|2)   # Compare a passive allocation change
+pob2 verify tree (--node <id> [--deallocate] | --attribute-node <id> --attribute str|dex|int | --alloc-mode 0|1|2|3)   # Compare a passive allocation change
 pob2 verify gem [--group <n>] [--gem-index <n>] (--gem-level <n> | --gem-quality <n> | --gem-enabled true|false)   # Compare a gem edit
 pob2 verify config (--config-key <k> --config-value <v> | --custom-mods <txt>)   # Compare a config or custom-mods change
 # verify exits 0 with expectation.met=false when the prediction does not hold; --fail-on-mismatch turns that into exit 1 / POE2-EXPECT-MISMATCH. A failed prediction is a result, not an error, so scripts opt in.
