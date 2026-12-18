@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { performance } from "node:perf_hooks";
-import { AppError, EXIT_CODES, echoArg, normalizeLookupKey, ownValue } from "@pob4agents/core";
+import {
+  AppError,
+  CrossGameError,
+  EXIT_CODES,
+  echoArg,
+  normalizeLookupKey,
+  ownValue,
+} from "@pob4agents/core";
 import { inspectItemText } from "@pob4agents/craft";
 import { lockSecurableQuery, priceSingleItem } from "@pob4agents/importers";
 import {
@@ -256,7 +263,7 @@ function buildCraftTabletSideResolver(
     });
     rep = inspectItemText(rawText, engine);
   } catch (err) {
-    if (err instanceof AppError) {
+    if (err instanceof AppError && err.code !== "POE2-CROSS-GAME-BLOCK") {
       return undefined;
     }
     throw err;
@@ -366,12 +373,30 @@ async function handleTabletInspect(
     env: ctx.env,
   });
 
-  const inspected = inspectTabletWithCraftPool(
-    ctx,
-    resolvedInput.content,
-    metaBundle.targetMeta,
-    explicitRealmRaw !== undefined ? realmRes.value : undefined,
-  );
+  let inspected: ReturnType<typeof inspectTablet>;
+  try {
+    inspected = inspectTabletWithCraftPool(
+      ctx,
+      resolvedInput.content,
+      metaBundle.targetMeta,
+      explicitRealmRaw !== undefined ? realmRes.value : undefined,
+    );
+  } catch (err) {
+    if (
+      resolvedInput.fromClipboard &&
+      err instanceof AppError &&
+      err.code === "POE2-CROSS-GAME-BLOCK"
+    ) {
+      throw new CrossGameError({
+        trigger: "clipboard item",
+        error:
+          "Clipboard item belongs to Path of Exile 1; PoE2 `tablet inspect` supports Path of Exile 2 tablets only.",
+        remediation: err.remediation ?? "Copy a Path of Exile 2 Precursor Tablet with Ctrl+C.",
+        ...(err.ruleId !== undefined ? { ruleId: err.ruleId } : {}),
+      });
+    }
+    throw err;
+  }
 
   const payload: Record<string, unknown> = {
     realm: inspected.realm,
