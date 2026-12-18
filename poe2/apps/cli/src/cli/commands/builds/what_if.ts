@@ -9,7 +9,12 @@ import {
   ownValue,
   resolveSchemaErrorCode,
 } from "@pob4agents/core";
-import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
+import {
+  MAX_CHARACTER_LEVEL,
+  MAX_GEM_LEVEL,
+  MAX_GEM_QUALITY,
+  MAX_NODE_ALLOC_MODE,
+} from "@pob4agents/schema";
 import { parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
@@ -310,7 +315,7 @@ async function handleWhatIfSkill(ctx: CliCommandContext, args: readonly string[]
   });
   const gemQuality = parseIntFlag(parsed.strings.get("--gem-quality"), "--gem-quality", {
     min: 0,
-    max: 30,
+    max: MAX_GEM_QUALITY,
   });
   const gemEnabled = parseBoolOption(parsed.strings.get("--gem-enabled"), "--gem-enabled");
   const set1 = parseBoolOption(parsed.strings.get("--set1"), "--set1");

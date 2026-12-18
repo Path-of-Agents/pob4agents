@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { SetSwitchTargetSpec, WhatIfMutationSpec } from "@pob4agents/analyzer";
 import { isRecord } from "@pob4agents/core";
-import { MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
+import { MAX_GEM_LEVEL, MAX_GEM_QUALITY, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { z } from "zod";
 import { assertNoCookiesOrSecrets, assertSafeTextInput, McpGuardError } from "../security.js";
 import {
@@ -90,7 +90,7 @@ const WHAT_IF_JSON_FIELDS = {
     .number()
     .int()
     .min(0)
-    .max(50)
+    .max(MAX_GEM_QUALITY)
     .optional()
     .describe("Gem quality 0..50 (action='skill')."),
   gem_enabled: z.boolean().optional().describe("Enable or disable gem (action='skill')."),

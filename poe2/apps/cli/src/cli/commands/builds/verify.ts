@@ -17,7 +17,12 @@ import {
   parseExpectation,
 } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, isRecord, normalizePoe2EquipmentSlot } from "@pob4agents/core";
-import { MAX_GEM_LEVEL, MAX_NODE_ALLOC_MODE, NODE_ALLOC_MODES } from "@pob4agents/schema";
+import {
+  MAX_GEM_LEVEL,
+  MAX_GEM_QUALITY,
+  MAX_NODE_ALLOC_MODE,
+  NODE_ALLOC_MODES,
+} from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
@@ -214,7 +219,7 @@ function buildGemSpec(rest: readonly string[]): DomainRun {
   });
   const quality = parseIntFlag(parsed.strings.get("--gem-quality"), "--gem-quality", {
     min: 0,
-    max: 30,
+    max: MAX_GEM_QUALITY,
   });
   const enabled = readBool(parsed.strings.get("--gem-enabled"), "--gem-enabled");
   if (level === undefined && quality === undefined && enabled === undefined) {

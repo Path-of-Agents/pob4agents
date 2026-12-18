@@ -39,7 +39,7 @@
 | 精華 | Magic→Rare 保底加 1；完美/腐化精華 = Rare 删 1 加 1 | 删词侧由 `Sinistral/Dextral Crystallisation` 控制；与工藝位互斥；`Essence of the Abyss` 的印记继承被删词所在侧 |
 | 合金 | Rare 删 1 加 1 高阶词 | 同样占工藝位 |
 | 破裂 | 4+ 词随机锁 1 条，1/k | 破裂词免疫移除、封家族；4 词 25% |
-| 催化剂 | 1% 品质 = 匹配标签词数值 +1% | `1.0.0` 硬上限 50%；`Essence of the Breach` 为**破裂** `+20% 最大品质`；`Omen of Catalysing Exaltation` 消耗全部品质换匹配标签权重（CoE 经验拟合：20% 为 5×，40% 为 7.4×，50% 为 8.6×），可用 `pob2 craft odds --quality <1..40> --catalyst <tag>` 实算 |
+| 催化剂 | 1% 品质 = 匹配标签词数值 +1% | `1.0.0` 硬上限 50%；`Essence of the Breach` 为**破裂** `+20% 最大品质`；`Omen of Catalysing Exaltation` 消耗全部品质换匹配标签权重（CoE 经验拟合：20% 为 5×，40% 为 7.4×，50% 为 8.6×），可用 `pob2 craft odds --quality <1..50> --catalyst <tag>` 实算 |
 
 ## 4. 可逆性矩阵（失败 → 回退）
 

@@ -26,6 +26,19 @@ export const MAX_NODE_ALLOC_MODE = 3;
 export const MAX_GEM_LEVEL = 40;
 
 /**
+ * Highest gem quality, in percent, an input may ask for: the 1.0 gem quality
+ * cap as the product owner states it. poe2/AGENTS.md does not list this one.
+ */
+export const MAX_GEM_QUALITY = 50;
+
+/**
+ * Highest quality, in percent, an input may give an item: the 1.0 hard cap on
+ * an item's own quality (poe2/AGENTS.md, mechanics red lines). Quality granted
+ * to the item from outside it is not under this cap.
+ */
+export const MAX_ITEM_QUALITY = 50;
+
+/**
  * Highest character level an input may carry. An input bound, the one every
  * validator used before this module, not a statement about the game.
  */

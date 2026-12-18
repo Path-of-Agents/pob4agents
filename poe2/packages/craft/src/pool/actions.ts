@@ -4,6 +4,7 @@
  * for `ModPoolEngine`. Pure isomorphic module (0 node:* imports).
  */
 
+import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import { getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
   blockedFamiliesOf,
@@ -126,7 +127,7 @@ function evalAddOrb(
     }
   }
   if (hasCat && (state.quality <= 0 || state.catalystTag === null)) {
-    extraNote += ", catalyst_inactive=set --quality <1..40> and --catalyst <tag>";
+    extraNote += `, catalyst_inactive=set --quality <1..${MAX_ITEM_QUALITY}> and --catalyst <tag>`;
   }
   return {
     lever,

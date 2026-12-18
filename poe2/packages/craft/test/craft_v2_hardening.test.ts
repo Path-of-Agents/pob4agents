@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
+import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import {
+  catalysingModWeight,
   craftingModFromEntry,
   createCraftingState,
   DEFAULT_V2_GATE_CONFIG,
@@ -267,6 +269,21 @@ describe("PoE2 craft hardening: omen validation, exact pool math, overrides & ss
     assert.match(ev0.notes, /catalyst_inactive/);
     assert.equal(ev20.targetWeight, ev0.targetWeight * 5);
     assert.ok(ev20.hitProbability > ev0.hitProbability * 3.5);
+
+    // The inactive hint names the range the --quality flags accept, and quality at the item
+    // cap still reaches the weight scalar unclamped.
+    assert.ok(ev0.notes.includes(`--quality <1..${MAX_ITEM_QUALITY}>`), ev0.notes);
+    const qCap = createCraftingState(ring, 82, {
+      rarity: "RARE",
+      quality: MAX_ITEM_QUALITY,
+      catalystTag: "caster",
+    });
+    const evCap = engine.evaluateAction(qCap, castIds, "Exalted Orb", [
+      "Omen of Catalysing Exaltation",
+    ]);
+    assert.equal(evCap.targetWeight, catalysingModWeight(ev0.targetWeight, MAX_ITEM_QUALITY));
+    assert.ok(evCap.hitProbability > ev20.hitProbability);
+    assert.doesNotMatch(evCap.notes, /catalyst_inactive/);
   });
 
   it("synthesizes Omen of Light reversible desecration, Necromancy+Echoes, Boss Omens, and Sinistral/Dextral Erasure in ssp_v2", () => {

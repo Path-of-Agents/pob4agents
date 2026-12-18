@@ -8,6 +8,8 @@ import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
   MAX_CHARACTER_LEVEL,
   MAX_GEM_LEVEL,
+  MAX_GEM_QUALITY,
+  MAX_ITEM_QUALITY,
   MAX_NODE_ALLOC_MODE,
   MAX_WEAPON_SET_POINTS,
   NODE_ALLOC_MODES,
@@ -31,6 +33,8 @@ describe("game-rule limits", () => {
         NODE_ALLOC_MODES,
         MAX_NODE_ALLOC_MODE,
         MAX_GEM_LEVEL,
+        MAX_GEM_QUALITY,
+        MAX_ITEM_QUALITY,
         MAX_CHARACTER_LEVEL,
         MAX_WEAPON_SET_POINTS,
         MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
@@ -40,6 +44,8 @@ describe("game-rule limits", () => {
         NODE_ALLOC_MODES: [0, 1, 2, 3],
         MAX_NODE_ALLOC_MODE: 3,
         MAX_GEM_LEVEL: 40,
+        MAX_GEM_QUALITY: 50,
+        MAX_ITEM_QUALITY: 50,
         MAX_CHARACTER_LEVEL: 100,
         MAX_WEAPON_SET_POINTS: 24,
         MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS: 30,
@@ -67,6 +73,12 @@ describe("schemas bounded by the game-rule limits", () => {
   });
   const cases: readonly (readonly [string, Parser, (value: number) => unknown, number])[] = [
     ["skills_supports.gem_level", rpc.skills_supports, (v) => ({ gem_level: v }), MAX_GEM_LEVEL],
+    [
+      "skills_supports.gem_quality",
+      rpc.skills_supports,
+      (v) => ({ gem_quality: v }),
+      MAX_GEM_QUALITY,
+    ],
     [
       "tree_optimize.maxWeaponSetPoints",
       rpc.tree_optimize,
