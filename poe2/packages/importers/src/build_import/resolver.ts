@@ -18,8 +18,16 @@ import {
   xmlToShareCode,
 } from "@pob4agents/core";
 import { findTreeLua, loadClassSpecsFromTree } from "@pob4agents/lua-bridge";
+import {
+  assertNotOffline,
+  checkPublicHttpsUrl,
+  createNetHttpClient,
+  fetchPublicHttps,
+  isBlockedFetchResponse,
+  type NetHttpClient,
+  type UrlGuardOptions,
+} from "@pob4agents/platform";
 import type { GameDataStore } from "../game_data/store.js";
-import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../http/net_http.js";
 import {
   classifyImportInput,
   decodeBuildPayloadPure,
@@ -52,12 +60,6 @@ import {
   classifySolvedExileUrl,
   createSolvedExileUnsupportedUrlError,
 } from "./solved_exile_pure.js";
-import {
-  checkPublicHttpsUrl,
-  fetchPublicHttps,
-  isBlockedFetchResponse,
-  type UrlGuardOptions,
-} from "./url_guard.js";
 import { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
 import { buildWeGameConvertOptionsFromEngine } from "./wegame/engine_options.js";
 import {

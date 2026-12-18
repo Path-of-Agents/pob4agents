@@ -10,13 +10,13 @@ import {
   validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { USER_AGENT } from "@pob4agents/platform";
 import {
   createNetHttpClient,
   type HttpTransport,
   isOfflineEnv,
   type NetHttpClient,
-} from "../http/net_http.js";
+  USER_AGENT,
+} from "@pob4agents/platform";
 
 export const POE2DB_SHARE_ENDPOINT = "https://poe2db.tw/pob/api/gen" as const;
 

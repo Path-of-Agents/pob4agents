@@ -15,17 +15,12 @@ import {
   readOptionalNumber,
   redactSecrets,
 } from "@pob4agents/core";
-import {
-  atomicWriteFile,
-  createProxyAgents,
-  isLoopbackUrl,
-  PROXY_TUNNEL_SIGNAL,
-  resolveCacheDir,
-  resolveProxy,
-  shouldBypassProxy,
-  USER_AGENT,
-  validateProxyUrl,
-} from "@pob4agents/platform";
+import { atomicWriteFile } from "./json_io.js";
+import { resolveCacheDir } from "./paths.js";
+import { resolveProxy, validateProxyUrl } from "./proxy.js";
+import { createProxyAgents, PROXY_TUNNEL_SIGNAL } from "./proxy_agents.js";
+import { isLoopbackUrl, shouldBypassProxy } from "./proxy_bypass.js";
+import { USER_AGENT } from "./user_agent.js";
 
 export interface HttpRequestSpec {
   readonly method: "GET" | "POST";

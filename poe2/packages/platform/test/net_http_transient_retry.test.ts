@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import { createNetHttpClient } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 async function startLoopbackServer(
   handler: (req: http.IncomingMessage, res: http.ServerResponse, attempt: number) => void,

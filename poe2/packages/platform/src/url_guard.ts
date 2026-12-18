@@ -3,7 +3,7 @@ import type dnsTypes from "node:dns";
 import dns from "node:dns/promises";
 import net from "node:net";
 import { AppError, EXIT_CODES, MAX_SHARE_XML_BYTES, redactSecrets } from "@pob4agents/core";
-import type { HttpResponsePayload, NetHttpClient } from "../http/net_http.js";
+import type { HttpResponsePayload, NetHttpClient } from "./net_http.js";
 
 export const MAX_URL_REDIRECTS = 5;
 

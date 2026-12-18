@@ -16,15 +16,15 @@ import {
   loadPassiveNamesByStringIdFromTree,
   parsePassiveNamesByStringIdFromLua,
 } from "@pob4agents/lua-bridge";
-import { enrichCatalogGemsFromEngineLua } from "../../game_data/engine_triggered_skills.js";
-import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import {
   assertNotOffline,
+  checkPublicHttpsUrl,
   createNetHttpClient,
   type NetHttpClient,
   type RetrySleepFn,
-} from "../../http/net_http.js";
-import { checkPublicHttpsUrl } from "../url_guard.js";
+} from "@pob4agents/platform";
+import { enrichCatalogGemsFromEngineLua } from "../../game_data/engine_triggered_skills.js";
+import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import { callWeGameEndpointWithRetry, createWeGameAbortError } from "./retry.js";
 import {
   type SanitizedWeGameBundle,

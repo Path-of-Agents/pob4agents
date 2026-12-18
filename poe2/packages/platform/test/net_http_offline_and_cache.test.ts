@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { AppError } from "@pob4agents/core";
-import { createNetHttpClient } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

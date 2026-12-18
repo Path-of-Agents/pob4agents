@@ -16,8 +16,14 @@ import {
   readStringArray,
   redactSecrets,
 } from "@pob4agents/core";
-import { assertNotOffline, createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
-import { checkPublicHttpsUrl, createPinnedLookup, type UrlGuardOptions } from "../url_guard.js";
+import {
+  assertNotOffline,
+  checkPublicHttpsUrl,
+  createNetHttpClient,
+  createPinnedLookup,
+  type NetHttpClient,
+  type UrlGuardOptions,
+} from "@pob4agents/platform";
 
 export const D2CORE_TCB_ENV = "diablocore-4gkv4qjs9c6a0b40" as const;
 export const D2CORE_TCB_ENDPOINT =

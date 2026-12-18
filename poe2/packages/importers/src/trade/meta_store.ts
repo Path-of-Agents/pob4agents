@@ -3,13 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { AppError, EXIT_CODES, isRecord, readOptionalString, stripUtf8Bom } from "@pob4agents/core";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
-import { resolveCacheDir } from "@pob4agents/platform";
+import {
+  createNetHttpClient,
+  isOfflineEnv,
+  type NetHttpClient,
+  resolveCacheDir,
+} from "@pob4agents/platform";
 import {
   type RawTrade2RealmDocs,
   TRADE2_META_DATA_SUBDIR,
   type Trade2Realm,
 } from "@pob4agents/schema";
-import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
 import { alignTrade2MetaItems, safeRecordFromMap } from "./item_localize.js";
 import { TRADE2_REALM_HOSTS } from "./securable.js";
 import { indexTrade2StatCatalog, type Trade2StatCatalog } from "./stat_options.js";

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-export { isLoopbackUrl, shouldBypassProxy } from "@pob4agents/platform";
 export {
   createNetHttpClient,
   createNodeHttpTransport,
   type HttpTransport,
+  isLoopbackUrl,
   isOfflineEnv,
   type NetHttpClient,
-} from "./net_http.js";
+  shouldBypassProxy,
+} from "@pob4agents/platform";

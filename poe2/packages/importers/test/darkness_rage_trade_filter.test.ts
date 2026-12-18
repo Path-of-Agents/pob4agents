@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createNetHttpClient } from "../src/http/net_http.js";
+import { createNetHttpClient } from "@pob4agents/platform";
 import {
   buildKnownRageUniqueTradeWarning,
   createTrade2Client,

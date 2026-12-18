@@ -17,11 +17,33 @@ export {
   readJsonRecord,
   type WritableDirFsOps,
 } from "./json_io.js";
+export {
+  assertNotOffline,
+  createNetHttpClient,
+  createNodeHttpTransport,
+  type HttpRequestSpec,
+  type HttpResponsePayload,
+  type HttpTransport,
+  isOfflineEnv,
+  type NetHttpClient,
+  type RetrySleepFn,
+  sleepWithSignal,
+} from "./net_http.js";
 export { resolveCacheDir, resolveRuntimeDir } from "./paths.js";
 export { isPidAlive } from "./pid.js";
 export { resolveProxy, validateProxyUrl } from "./proxy.js";
 export { createProxyAgents, PROXY_TUNNEL_SIGNAL, type ProxyAgents } from "./proxy_agents.js";
 export { isLoopbackUrl, shouldBypassProxy } from "./proxy_bypass.js";
+export {
+  checkPublicHttpsUrl,
+  createPinnedLookup,
+  fetchPublicHttps,
+  isBlockedFetchResponse,
+  isPrivateOrBlockedIp,
+  isPublicIpAddress,
+  type PinnedDnsAddress,
+  type UrlGuardOptions,
+} from "./url_guard.js";
 export {
   HOST_PORT_RE,
   type HttpUrlParts,
