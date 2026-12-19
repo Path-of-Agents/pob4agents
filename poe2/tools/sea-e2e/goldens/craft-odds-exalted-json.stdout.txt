@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "base": "Attuned Wand",
+  "baseSlug": "Wands",
+  "ilvl": 82,
+  "matchedTiers": [
+    {
+      "modId": "SpellDamageOnWeapon8_",
+      "tier": "T1",
+      "displayTier": 1,
+      "ilvlReq": 80,
+      "valueRange": [
+        105,
+        119
+      ],
+      "statText": "(105-119)% increased Spell Damage",
+      "weight": 50,
+      "probability": 0.00043706
+    },
+    {
+      "modId": "SpellDamageOnWeapon7",
+      "tier": "T2",
+      "displayTier": 2,
+      "ilvlReq": 70,
+      "valueRange": [
+        90,
+        104
+      ],
+      "statText": "(90-104)% increased Spell Damage",
+      "weight": 100,
+      "probability": 0.00087413
+    }
+  ],
+  "evaluation": {
+    "lever": "Exalted Orb",
+    "omens": [],
+    "hitProbability": 0.0013111888111888112,
+    "targetWeight": 150,
+    "eligiblePoolWeight": 114400,
+    "collateralRemoveProbability": 0,
+    "weightConfidence": "verified_community",
+    "notes": "floor=1",
+    "whittling": null
+  }
+}

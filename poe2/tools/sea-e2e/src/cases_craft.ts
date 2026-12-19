@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { type E2eCase, GOLDEN, JSON_SHAPE } from "./case_types.js";
-import { CRAFT_PLAYBOOK_JSON, POE2_RARE_HELMET } from "./fixtures.js";
+import { CRAFT_PLAYBOOK_JSON, POE2_RARE_BOW, POE2_RARE_HELMET } from "./fixtures.js";
 
 const BASE = ["--base", "Kamasan Tiara", "--ilvl", "82"] as const;
 const WANT_LIFE = [...BASE, "--want", "Life"] as const;
+const WAND_SPELL = ["--base", "Attuned Wand", "--ilvl", "82", "--want", "T2 Spell Damage"] as const;
 const HELMET = { "cwd/helmet.txt": POE2_RARE_HELMET } as const;
+const BOW = { "cwd/bow.txt": POE2_RARE_BOW } as const;
 const PLAYBOOK = { "cwd/playbook.json": CRAFT_PLAYBOOK_JSON } as const;
 const RING = ["--base", "Amethyst Ring", "--ilvl", "79"] as const;
 const SESSION = ["--session", "bench.json"] as const;
@@ -75,6 +77,40 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: JSON_SHAPE,
     json: { ok: true, baseType: "Kamasan Tiara", baseSlug: "Helmets_int", ilvl: 82 },
+  },
+
+  // The three inputs of the #TG-TS15 comparison with the frozen oracle's 0.5.5 recording, pinned
+  // in full on the 1.0 data: every mod id, tier, weight, probability and cost, and the patch.
+  {
+    id: "craft-inspect-bow-json",
+    area: "craft",
+    argv: ["craft", "inspect", "--file", "bow.txt", "--json"],
+    seed: BOW,
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, patch: "1.0.0", baseType: "Warmonger Bow", ilvl: 82 },
+  },
+  {
+    id: "craft-odds-exalted-json",
+    area: "craft",
+    argv: ["craft", "odds", ...WAND_SPELL, "--lever", "Exalted Orb", "--json"],
+    exit: 0,
+    stdout: GOLDEN,
+    json: {
+      ok: true,
+      patch: "1.0.0",
+      base: "Attuned Wand",
+      ilvl: 82,
+      "evaluation.lever": "Exalted Orb",
+    },
+  },
+  {
+    id: "craft-plan-wand-json",
+    area: "craft",
+    argv: ["craft", "plan", ...WAND_SPELL, "--json"],
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, patch: "1.0.0", baseType: "Attuned Wand", ilvl: 82 },
   },
   {
     id: "craft-plan-v2-text",
