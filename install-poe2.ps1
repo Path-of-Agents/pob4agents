@@ -283,6 +283,27 @@ function Show-PostInstallChangelog([string]$ExePath, [string]$PrevVer, [string]$
     }
 }
 
+# Why a stage cannot be installed, or $null. An archive with sea-files.txt names every file it
+# ships; one without (releases before the list) is held to the names they all have.
+function Get-StageLayoutProblem([string]$Dir, [string]$Asset) {
+    $listPath = Join-Path $Dir "sea-files.txt"
+    if (-not (Test-Path -LiteralPath $listPath -PathType Leaf)) {
+        foreach ($reqFile in @("pob2.exe", "cpu_worker.cjs", "koffi.node", "assets\ssot\lua\headless_runner.lua")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $Dir $reqFile))) { return "'$reqFile' not found in $Asset." }
+        }
+        return $null
+    }
+    $text = [IO.File]::ReadAllText($listPath)
+    if (-not $text) { return "sea-files.txt is empty." }
+    # Windows drops a trailing dot or space from a name, so such a segment could name another file.
+    foreach ($entry in ($text -replace '\n\z', '').Split("`n")) {
+        if ($entry -notmatch '^[^\\:\r]+$' -or "/$entry/" -match '//|[. ]/') { return "sea-files.txt entry '$entry' is not a safe relative path." }
+        if (-not (Test-Path -LiteralPath (Join-Path $Dir $entry) -PathType Leaf)) { return "'$entry' is listed in sea-files.txt but missing from $Asset." }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $Dir "pob2.exe") -PathType Leaf)) { return "'pob2.exe' not found in $Asset." }
+    return $null
+}
+
 if ($SelfTest) {
     $vectors = @(
         @("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
@@ -361,7 +382,30 @@ if ($SelfTest) {
         $WarningPreference = $savedWarnPref
         if (Test-Path -LiteralPath $skillTestDir) { Remove-Item -LiteralPath $skillTestDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
-    Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress + skill-sync self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
+    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("pob2-selftest-stage-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        $null = New-Item -ItemType Directory -Path (Join-Path $stage "assets\ssot\lua") -Force
+        foreach ($f in @("pob2.exe", "cpu_worker.cjs", "koffi.node", "assets\ssot\lua\headless_runner.lua")) { [IO.File]::WriteAllText((Join-Path $stage $f), "") }
+        if (Get-StageLayoutProblem $stage "a.zip") { throw "Layout self-test: fixed names refused" }
+        Remove-Item -LiteralPath (Join-Path $stage "cpu_worker.cjs")
+        $listPath = Join-Path $stage "sea-files.txt"
+        [IO.File]::WriteAllText($listPath, "pob2.exe`nassets/ssot/lua/headless_runner.lua`nsea-files.txt`n")
+        if (Get-StageLayoutProblem $stage "a.zip") { throw "Layout self-test: complete list with forward slashes refused" }
+        [IO.File]::WriteAllText($listPath, "pob2.exe`ncpu_worker.cjs`n")
+        if ("$(Get-StageLayoutProblem $stage 'a.zip')" -notlike "*missing*") { throw "Layout self-test: missing listed file accepted" }
+        foreach ($bad in @("assets/../pob2.exe", "/pob2.exe", "./pob2.exe", "assets\ssot\lua\headless_runner.lua", "C:/pob2.exe", "", "pob2.exe`r", "pob2.exe.", "pob2.exe ")) {
+            [IO.File]::WriteAllText($listPath, "pob2.exe`n$bad`n")
+            if ("$(Get-StageLayoutProblem $stage 'a.zip')" -notlike "*not a safe*") { throw "Layout self-test: unsafe entry '$bad' accepted" }
+        }
+        [IO.File]::WriteAllText($listPath, "")
+        if ((Get-StageLayoutProblem $stage "a.zip") -ne "sea-files.txt is empty.") { throw "Layout self-test: empty list accepted" }
+        Remove-Item -LiteralPath (Join-Path $stage "pob2.exe")
+        [IO.File]::WriteAllText($listPath, "sea-files.txt`n")
+        if ("$(Get-StageLayoutProblem $stage 'a.zip')" -notlike "*pob2.exe*") { throw "Layout self-test: list without pob2.exe accepted" }
+        Remove-Item -LiteralPath $listPath
+        if (-not (Get-StageLayoutProblem $stage "a.zip")) { throw "Layout self-test: missing fixed name accepted" }
+    } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress + skill-sync + layout self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
 
@@ -415,11 +459,8 @@ try {
     Write-Host "SHA256 verified: $actualHash"
 
     Expand-Archive -LiteralPath $ZipPath -DestinationPath $StageDir -Force
-    foreach ($reqFile in @("pob2.exe", "cpu_worker.cjs", "koffi.node", "assets\ssot\lua\headless_runner.lua")) {
-        if (-not (Test-Path -LiteralPath (Join-Path $StageDir $reqFile))) {
-            throw "Invalid SEA archive layout: '$reqFile' not found in $AssetName."
-        }
-    }
+    $layoutProblem = Get-StageLayoutProblem $StageDir $AssetName
+    if ($layoutProblem) { throw "Invalid SEA archive layout: $layoutProblem" }
 
     $PrevVersion = $null
     $ExistingExe = Join-Path $InstallDir "pob2.exe"
