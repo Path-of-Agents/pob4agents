@@ -181,9 +181,19 @@ export function extractInternalPackageName(
 const REGISTER_TOOL_FIX =
   "Add the tool to TOOL_DAG_ALLOWLIST in tools/arch-lint/src/types.ts with the workspace packages it may depend on.";
 
+const REGISTER_PACKAGE_FIX =
+  "Add the package to PACKAGE_DAG_ALLOWLIST in tools/arch-lint/src/types.ts with the packages it may depend on.";
+
 /** Own keys only, so a workspace named after an Object.prototype member is not read as registered. */
 function toolAllowlist(toolName: string): readonly string[] | undefined {
   return Object.hasOwn(TOOL_DAG_ALLOWLIST, toolName) ? TOOL_DAG_ALLOWLIST[toolName] : undefined;
+}
+
+/** Own keys only, as for tools. */
+function packageAllowlist(packageName: string): readonly string[] | undefined {
+  return Object.hasOwn(PACKAGE_DAG_ALLOWLIST, packageName)
+    ? PACKAGE_DAG_ALLOWLIST[packageName]
+    : undefined;
 }
 
 export function isInternalDependencyAllowed(
@@ -204,7 +214,7 @@ export function isInternalDependencyAllowed(
   }
 
   if (ws.group === "packages") {
-    const allowedList = PACKAGE_DAG_ALLOWLIST[ws.name];
+    const allowedList = packageAllowlist(ws.name);
     if (allowedList === undefined) {
       return {
         allowed: false,
@@ -345,7 +355,8 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
   }
 
   for (const ws of workspaces) {
-    // Reported on the manifest itself: a tool with no workspace dependency has no edge to fail on.
+    // Reported on the manifest itself: a tool or package with no workspace dependency has no edge
+    // to fail on.
     if (ws.group === "tools" && toolAllowlist(ws.name) === undefined) {
       violations.push({
         rule: "dag",
@@ -353,6 +364,15 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
         line: findLineForJsonKey(ws.manifestText, "name"),
         message: `Tool '${ws.name}' is not registered in TOOL_DAG_ALLOWLIST.`,
         fix: REGISTER_TOOL_FIX,
+      });
+    }
+    if (ws.group === "packages" && packageAllowlist(ws.name) === undefined) {
+      violations.push({
+        rule: "dag",
+        file: ws.manifestRelPath,
+        line: findLineForJsonKey(ws.manifestText, "name"),
+        message: `Package '${ws.name}' is not registered in PACKAGE_DAG_ALLOWLIST.`,
+        fix: REGISTER_PACKAGE_FIX,
       });
     }
 

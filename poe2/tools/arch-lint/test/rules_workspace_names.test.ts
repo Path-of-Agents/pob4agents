@@ -86,3 +86,27 @@ describe("arch-lint dag rule: a workspace package is known by its own name", () 
     );
   });
 });
+
+describe("arch-lint dag rule: every packages/* workspace is registered", () => {
+  it("rejects a package missing from PACKAGE_DAG_ALLOWLIST, even with no workspace dependency", () => {
+    withTempWorkspace(
+      {
+        "packages/schema/package.json": makeManifest("@pob4agents/schema"),
+        "packages/schema/src/index.ts": "export const s = 1;\n",
+        "packages/stray/package.json": makeManifest("@pob4agents/stray", { zod: "4.0.0" }),
+        "packages/stray/src/index.ts": "export const t = 1;\n",
+        "packages/constructor/package.json": makeManifest("constructor"),
+        "packages/constructor/src/index.ts": "export const c = 1;\n",
+      },
+      (rootDir) => {
+        assert.deepEqual(dagMessages(rootDir, "packages/schema/package.json"), []);
+        assert.deepEqual(dagMessages(rootDir, "packages/stray/package.json"), [
+          "Package '@pob4agents/stray' is not registered in PACKAGE_DAG_ALLOWLIST.",
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "packages/constructor/package.json"), [
+          "Package 'constructor' is not registered in PACKAGE_DAG_ALLOWLIST.",
+        ]);
+      },
+    );
+  });
+});
