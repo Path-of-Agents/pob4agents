@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES } from "./errors.js";
+import { isPrototypePollutionKey } from "./guards.js";
 import { echoArg } from "./text.js";
 
-const FORBIDDEN_SEGMENTS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const DEFAULT_ENVELOPE_KEYS: readonly string[] = ["ok", "game"] as const;
 
 export interface ProjectFieldsOptions {
@@ -64,7 +64,7 @@ function extractPathValue(
   if (head === undefined) {
     return data;
   }
-  if (FORBIDDEN_SEGMENTS.has(head)) {
+  if (isPrototypePollutionKey(head)) {
     throw new AppError(
       "POE2-INVALID-FIELD",
       "InvalidField",
@@ -188,12 +188,7 @@ function writePath(
   let cursor = target;
   for (let i = 0; i < segments.length - 1; i += 1) {
     const segment = segments[i];
-    if (
-      segment === undefined ||
-      segment === "__proto__" ||
-      segment === "constructor" ||
-      segment === "prototype"
-    ) {
+    if (segment === undefined || isPrototypePollutionKey(segment)) {
       return;
     }
     const existing = Object.hasOwn(cursor, segment) ? cursor[segment] : undefined;
@@ -211,12 +206,7 @@ function writePath(
     }
   }
   const leaf = segments[segments.length - 1];
-  if (
-    leaf !== undefined &&
-    leaf !== "__proto__" &&
-    leaf !== "constructor" &&
-    leaf !== "prototype"
-  ) {
+  if (leaf !== undefined && !isPrototypePollutionKey(leaf)) {
     Object.defineProperty(cursor, leaf, {
       value,
       writable: true,

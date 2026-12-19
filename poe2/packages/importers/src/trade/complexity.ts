@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord } from "@pob4agents/core";
+import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
 import type {
   Trade2AuthTier,
   Trade2QueryBody,
@@ -24,11 +24,6 @@ const INDIVIDUAL_ELE_RESIST_IDS: ReadonlySet<string> = new Set([
   "pseudo.pseudo_total_lightning_resistance",
 ]);
 
-const FORBIDDEN_WEIGHT_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
 const INDIVIDUAL_ATTR_IDS: ReadonlySet<string> = new Set([
   "pseudo.pseudo_total_strength",
   "pseudo.pseudo_total_dexterity",
@@ -350,7 +345,7 @@ export function prepareDualModeQuery(
   for (const grp of locked.query.stats ?? []) {
     if (grp.type === "weight") {
       for (const f of grp.filters) {
-        if ((f.value?.weight ?? 0) > 0 && !FORBIDDEN_WEIGHT_KEYS.has(f.id)) {
+        if ((f.value?.weight ?? 0) > 0 && !isPrototypePollutionKey(f.id)) {
           localWeights[f.id] = f.value?.weight ?? 0;
         }
       }
@@ -379,7 +374,7 @@ export function prepareDualModeQuery(
           const countFilter: Trade2StatFilter =
             optVal !== undefined ? { id: f.id, value: { option: optVal } } : { id: f.id };
           consolidatedWeightMap.set(mapKey, { weight: w, filter: countFilter });
-          if (!FORBIDDEN_WEIGHT_KEYS.has(f.id) && localWeights[f.id] === undefined) {
+          if (!isPrototypePollutionKey(f.id) && localWeights[f.id] === undefined) {
             localWeights[f.id] = w;
           }
         }

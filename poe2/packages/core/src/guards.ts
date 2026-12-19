@@ -83,6 +83,14 @@ const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
   "prototype",
 ]);
 
+/**
+ * True for `__proto__`, `constructor` and `prototype`: a key that, written onto or read through a
+ * plain object, can reach or replace its prototype.
+ */
+export function isPrototypePollutionKey(key: string): boolean {
+  return FORBIDDEN_PROTO_KEYS.has(key);
+}
+
 export function hasPrototypePollutionKey(value: unknown, depth = 0): boolean {
   if (depth > 24) {
     return true;
@@ -99,7 +107,7 @@ export function hasPrototypePollutionKey(value: unknown, depth = 0): boolean {
     return false;
   }
   for (const key of Object.getOwnPropertyNames(value)) {
-    if (FORBIDDEN_PROTO_KEYS.has(key)) {
+    if (isPrototypePollutionKey(key)) {
       return true;
     }
     if (isRecord(value)) {

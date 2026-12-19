@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isPrototypePollutionKey } from "@pob4agents/core";
 import {
   buildGemOccupancy,
   collidesWithOtherSkill,
   countFoldedGemCollisions,
   foldHanLite,
-  isPrototypePollutionKey,
   POE1_GEM_SUPPORT_SUFFIX_RE,
   type PobToolsZhPack,
   registerGemOccupancy,

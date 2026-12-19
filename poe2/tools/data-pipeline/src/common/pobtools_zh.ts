@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isPrototypePollutionKey } from "@pob4agents/core";
 import { parseJsonSafely } from "../guards.js";
 import { isRecord } from "../types.js";
 
@@ -226,16 +227,6 @@ export function countFoldedGemCollisions(
     if (owners.size > 1) collisions += 1;
   }
   return collisions;
-}
-
-const PROTOTYPE_POLLUTION_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
-export function isPrototypePollutionKey(key: string): boolean {
-  return PROTOTYPE_POLLUTION_KEYS.has(key);
 }
 
 export interface PobToolsZhPack {

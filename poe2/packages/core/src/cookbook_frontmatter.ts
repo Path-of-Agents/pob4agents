@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isPrototypePollutionKey } from "./guards.js";
 import { echoArg, stripUtf8Bom } from "./text.js";
 
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-
 function assertSafeKey(key: string, lineNo: number): void {
-  if (FORBIDDEN_KEYS.has(key)) {
+  if (isPrototypePollutionKey(key)) {
     throw new Error(`Forbidden prototype key '${key}' at frontmatter line ${lineNo}`);
   }
 }

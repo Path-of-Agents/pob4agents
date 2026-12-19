@@ -7,6 +7,8 @@ import {
   CrossGameError,
   EXIT_CODES,
   err,
+  hasPrototypePollutionKey,
+  isPrototypePollutionKey,
   isTruthyEnv,
   LegacyPatchError,
   mapResult,
@@ -182,6 +184,19 @@ describe("@pob4agents/core", () => {
     }
     for (const off of [undefined, "", "0", "false", "no", "off", "2"]) {
       assert.equal(isTruthyEnv(off), false, String(off));
+    }
+  });
+});
+
+describe("isPrototypePollutionKey", () => {
+  it("names exactly the three keys that reach an object's prototype", () => {
+    for (const key of ["__proto__", "constructor", "prototype"]) {
+      assert.equal(isPrototypePollutionKey(key), true, key);
+      const parsed: unknown = JSON.parse(`{"${key}": 1}`);
+      assert.equal(hasPrototypePollutionKey(parsed), true, key);
+    }
+    for (const key of ["", "toString", "hasOwnProperty", "__proto", "Constructor", " prototype"]) {
+      assert.equal(isPrototypePollutionKey(key), false, key);
     }
   });
 });
