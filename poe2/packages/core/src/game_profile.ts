@@ -12,7 +12,7 @@ export const PACKAGE_NAME = "pob4agents2" as const;
  * the MCP server info and the updater's User-Agent all read it, and `release-poe2.yml` accepts a
  * `poe2-v*` tag only when it matches this literal (it parses this line, so keep its shape).
  */
-export const PACKAGE_VERSION = "0.2.21";
+export const PACKAGE_VERSION = "0.2.22";
 export const LICENSE_SPDX = "GPL-3.0-only" as const;
 export const ENGINE_SUBDIR = "PoE2" as const;
 export const APP_DIR_NAME = "pob4agents2" as const;

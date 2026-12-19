@@ -1,5 +1,36 @@
 # Changelog (`pob4agents2` / `pob2`)
 
+## v0.2.22
+<!-- announce -->
+
+### 中文
+
+- **Breaking Change**：`pob2 relic plan` 在未传入 `--pool` 时不再使用本地假设池排盘，仅返回 Trade2 立即购买（`securable`）搜索链接与查询载荷。
+- **下线预告**：本版已先移出 4 个 POSIX 无版本别名包（发版资产由 `18` 精简至 `14`，非 Windows 包同时移除 `koffi.node` 与废弃 `CpuWorkerPool`）；**Windows 无版本别名包（`pob4agents2-windows-x64.zip`）将于下一版本（`14 -> 13`）正式移出**，请改用带版本号资产（`pob4agents2-v<ver>-windows-x64.zip`）、官方安装脚本或 Scoop。
+- **PoE2 1.0 装备词缀池与做装修复（#393 / #395）**：`data-pipeline` 新增 PoB2 `Data/ModItem.lua` 对账补齐 26 类底材 364 条 PoE2 1.0 缺失常规前后缀（含单手锤/双手锤/剑/护身符 `+X to Maximum Rage` 等）；修复 `pob2 item inspect` 与做装求解器未知词缀跨池判边、空槽封顶及暗金装 `0P/0S` `Unique Modifiers` 展示；`ModItem.lua` 零权重补录目标在 `craft odds` / `plan` / `plan-v2` 中诚实降级为 `unmeasured` 并透出 `[UNMEASURED_TARGET_WEIGHT]` 说明。
+- **知识卡时效清零（#398）**：在 `schema` / `game-data` / `data-pipeline` 接入可选公历 ISO 日期字段 `review_date`，为全部 66 张内置机制卡补齐 `review_date: "2026-12-19"`，`pob2 knowledge status` 的 `unknownAge` 由 `66` 清零至 `0`。
+- **CLI / MCP / Skill 体验与边界修复（#363 / #364 / #365 / #369 / #372 / #378 / #387）**：
+  - 物品与宝石品质上限统一收口至 `50%`，MCP 补齐 WS3/`set3` 支持与环境变量隔离，Skill 瘦身并清除过期 `0.5.5` 文案；
+  - `tree_diff` 补齐 `<WeaponSet3>` / `allocMode=3` 对比，`tablet inspect` 接入跨游戏拦截与剪贴板脱敏，`tree route` 补全幂等/武器大师边界与 `--validate` 退出码，`relic` 求解器加入同构折叠与节点上限防卡死；
+  - `pob2 data gem` 改为精确 > 前缀 > 子串稳定排序（解决 `Spark --limit 2` 等碰撞），`pob2 data companion` 无引擎警告改印真实 CLI flags，`pob2 craft plan-v2` / `next-v2` 对高价 `min_clicks` 路线补充性价比提示；
+  - Skill 安装与刷新不再在目录中留 `.bak`（用户自改备份至 `<runtime>/backups/skills/<time>/`），`--offline` / `POB2_OFFLINE=1` 跳过技能检查与升级提示，升级提示精简为 stderr 单行指引；`what-if` / `craft` / `--bricks-file` 越界与损坏参数统一返回 `POE2-INVALID-ARGS`，`setup --all` 遇不安全目标全量回滚零写入。
+- **发布包完整性、更新器与 GitCode 镜像加固（#362 / #367 / #374 / #376 / #381 / #386 / #394 / #396）**：Release 压缩包新增闭合文件清单 `sea-files.txt` 并在打包与安装解包双向校验；发版 CI 对全部平台 SEA 二进制执行 `sea-e2e`；SEA 代码缓存隔离 `NODE_OPTIONS`；更新全程持有并每分钟续租引擎锁；GitCode 发版后短时 HTTP 403 自动等待重试（每 20s 最多 8 分钟）并修正 4 份 README 的 macOS/Linux 镜像安装命令。
+- 引擎 pin 与汉化包不变：PoB2 `v0.26.0`（`3d6df1a6`，branch `master`），`PobTools-zh` `v1.8.17` / `data-30`。
+
+### English
+
+- **Breaking Change**: `pob2 relic plan` without `--pool` no longer runs local packing against a synthetic pool and now returns only Trade2 Instant Buyout (`securable`) search links and query payloads.
+- **Deprecation Notice**: This release trims 4 POSIX unversioned alias tarballs (reducing release assets from `18` to `14`, and removing `koffi.node` on non-Windows plus the retired `CpuWorkerPool`); the **Windows unversioned alias zip (`pob4agents2-windows-x64.zip`) will be removed in the next release (`14 -> 13`)** — please switch to versioned archives (`pob4agents2-v<ver>-windows-x64.zip`), the official installer scripts, or Scoop.
+- **PoE2 1.0 affix pools & crafting fixes (#393 / #395)**: `data-pipeline` reconciles PoB2 `Data/ModItem.lua` to backfill 364 missing PoE2 1.0 regular affixes across 26 base classes (including `+X to Maximum Rage` on maces/swords/amulets); fixed `pob2 item inspect` and solver open-slot caps, cross-pool side lookup, and `0P/0S` `Unique Modifiers` display for uniques; zero-weight `ModItem.lua` targets now degrade honestly to `unmeasured` with `[UNMEASURED_TARGET_WEIGHT]` across `craft odds` / `plan` / `plan-v2`.
+- **Knowledge card review dates (#398)**: wired optional Gregorian ISO `review_date` across `schema`, `game-data`, and `data-pipeline`, and backfilled `review_date: "2026-12-19"` on all 66 bundled mechanics cards (`pob2 knowledge status` `unknownAge` drops from `66` to `0`).
+- **CLI, MCP, and skill improvements (#363 / #364 / #365 / #369 / #372 / #378 / #387)**:
+  - Unified item and gem quality caps to `50%`, added MCP WS3/`set3` support and env isolation, slimmed skill docs and removed stale `0.5.5` copy;
+  - Added `<WeaponSet3>` / `allocMode=3` support in `tree_diff`, cross-game blocking and clipboard redaction in `tablet inspect`, `tree route` idempotency/Master-at-Arms guards and `--validate` exit codes, and isomorphism folding + node cap in the relic solver;
+  - Fixed `pob2 data gem` ranking (exact > prefix > substring), `pob2 data companion` missing-engine warning flags, and added a cost-efficiency note for high-cost `min_clicks` routes in `craft plan-v2` / `next-v2`;
+  - Skill install/refresh no longer writes `.bak` files in place (user edits back up under `<runtime>/backups/skills/<time>/`), `--offline` / `POB2_OFFLINE=1` skips skill and upgrade checks, upgrade hints emit a single stderr line, out-of-range `what-if` / `craft` / `--bricks-file` inputs return `POE2-INVALID-ARGS`, and `setup --all` rolls back cleanly on unsafe targets.
+- **Release integrity, updater & GitCode mirror hardening (#362 / #367 / #374 / #376 / #381 / #386 / #394 / #396)**: closed archive file list `sea-files.txt` verified at pack and install time; all release binaries verified by `sea-e2e` before packing; `NODE_OPTIONS` isolated from SEA code cache; updater holds and renews the engine lock every minute; GitCode post-release HTTP 403 auto-retries (every 20s up to 8 min) and macOS/Linux mirror install commands fixed across all 4 READMEs.
+- The engine pin and Chinese pack are unchanged: PoB2 `v0.26.0` (`3d6df1a6`, branch `master`) and `PobTools-zh` `v1.8.17` / `data-30`.
+
 ## v0.2.21
 <!-- announce -->
 
