@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { buildCookbookAsset, checkCookbookDrift } from "./compiler.js";
 
 interface CookbookCliArgs {
@@ -108,9 +107,6 @@ export function runCookbookCli(argv: readonly string[]): number {
   return report.ok ? 0 : 1;
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   process.exitCode = runCookbookCli(process.argv.slice(2));
 }

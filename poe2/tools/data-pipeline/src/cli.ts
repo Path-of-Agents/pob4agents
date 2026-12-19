@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import { resolveDefaultTrade2MetaDir } from "./assets/trade2_meta_dirs.js";
 import { DepthGuardError, PayloadSizeError } from "./guards.js";
@@ -294,9 +293,6 @@ export function runRegenerateCli(argv: readonly string[]): number {
   }
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   process.exitCode = runRegenerateCli(process.argv.slice(2));
 }

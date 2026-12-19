@@ -3,7 +3,6 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { convertGggTree10Data } from "./convert.js";
 import { gzipTree10Lua, serializeTree10Lua } from "./serialize.js";
@@ -138,9 +137,6 @@ export function runTree10Cli(argv: readonly string[]): number {
   }
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   process.exitCode = runTree10Cli(process.argv.slice(2));
 }
