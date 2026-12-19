@@ -10,7 +10,6 @@ import { isRecord } from "@pob4agents/core";
 import { findUpDir } from "@pob4agents/lua-bridge";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
 import { buildPob2ManifestUrl, type HttpFetcher } from "@pob4agents/updater";
-import { shouldRunStartupSkillSync } from "../src/cli/skill_startup.js";
 import { SKILL_SYNCED_VERSION_FILENAME } from "../src/skill/skill_sync_stamp.js";
 import { captureCli } from "./support/cli.js";
 
@@ -393,28 +392,12 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
         assert.doesNotMatch(res.stderr, /Auto-refreshed|pob2 setup --global/);
       }
 
-      // `mcp` command and POB2_NO_SKILL_SYNC=1 must also skip cleanly.
-      assert.equal(
-        shouldRunStartupSkillSync(
-          "mcp",
-          "mcp",
-          {
-            json: false,
-            compact: false,
-            fields: undefined,
-            section: undefined,
-            outPath: undefined,
-            redTextAck: undefined,
-            offline: false,
-            quiet: false,
-            help: false,
-            version: false,
-          },
-          ["mcp"],
-          0,
-        ),
-        false,
-      );
+      // A failed command (`mcp` is not one: the MCP server is a separate app) and
+      // POB2_NO_SKILL_SYNC=1 must also skip cleanly.
+      const unknownRes = await captureCli(["mcp"], { homeDir, cwd: wsDir, runtimeDir, env });
+      assert.notEqual(unknownRes.code, 0);
+      assert.doesNotMatch(unknownRes.stderr, /Auto-refreshed|pob2 setup --global/);
+      assert.equal(fs.readFileSync(agentsSkill, "utf8"), "# stale global skill\n");
       const suppressedRes = await captureCli(["about"], {
         homeDir,
         cwd: wsDir,

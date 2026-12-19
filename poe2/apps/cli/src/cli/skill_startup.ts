@@ -17,7 +17,6 @@ const STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
   "setup",
   "update",
   "help",
-  "mcp",
   "changelog",
   "version",
   "--version",
