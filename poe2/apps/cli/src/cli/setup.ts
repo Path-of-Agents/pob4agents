@@ -22,6 +22,7 @@ import {
   syncDeployedSkills,
 } from "../skill/skill_sync.js";
 import { assertSafeSkillDeployTarget } from "../skill/skill_sync_guards.js";
+import { clearSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
 import { parseSubFlags } from "./args.js";
 import { emitCommandOutput } from "./output.js";
 import type { CliCommandContext } from "./types.js";
@@ -303,12 +304,16 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
     spec,
     plan: planSkillFolderUpdate(spec, bundle.files, platform, true),
   }));
-  const sink = createSkillBackupSink(resolveSkillRuntimeDir(options));
+  const runtimeDir = resolveSkillRuntimeDir(options);
+  const sink = createSkillBackupSink(runtimeDir);
   if (planned.some(({ plan }) => plan.needsBackup)) {
     // Checked before the first write too: a runtime dir that cannot keep the copies stops setup
     // with POE2-RUNTIME-DIR-PERMISSION, naming the backups folder, and nothing is replaced.
     sink.prepare();
   }
+  // Dropped before the first write, so even a setup that stops part way makes the next start
+  // check the copies again (#359).
+  clearSkillSyncedVersion(runtimeDir);
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
   for (const { spec, plan } of planned) {
@@ -400,6 +405,15 @@ export function refreshDeployedSkills(
   };
 }
 
+/** Whether a refresh wrote or removed a skill file anywhere. */
+export function refreshChangedSkills(payload: {
+  readonly refreshed: readonly SkillSyncRefreshedEntry[];
+}): boolean {
+  return payload.refreshed.some(
+    (entry) => entry.updatedFiles.length > 0 || entry.removedFiles.length > 0,
+  );
+}
+
 export function formatSkillRefreshMarkdown(payload: SkillRefreshCommandPayload): string {
   const totalTouched =
     payload.refreshed.length +
@@ -479,6 +493,10 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
       env: ctx.env,
       platform: ctx.options.platform,
     });
+    if (refreshChangedSkills(refreshPayload)) {
+      // The startup check runs again at the next start, whatever its version (#359).
+      clearSkillSyncedVersion(ctx.runtimeDir);
+    }
     return emitCommandOutput(
       ctx,
       {

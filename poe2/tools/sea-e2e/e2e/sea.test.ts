@@ -405,7 +405,7 @@ describe("pob2 SEA binary, black box", () => {
       assert.deepEqual(readJsonPath(parseJson(again.result), "refreshed"), []);
     });
 
-    it("an online text-mode command restores a drifted home skill and says so; --json or offline leaves it", async () => {
+    it("an online text-mode command restores a drifted home skill once per version and says so; --json or offline leaves it", async () => {
       const room = createRoom(stage, "setup-auto-refresh");
       await run(room, ["setup", "--global-only", "--json"]);
       const changed = "userhome/.claude/skills/pob2/SKILL.md";
@@ -427,7 +427,7 @@ describe("pob2 SEA binary, black box", () => {
       assert.equal(text.result.exitCode, 0, text.result.stderr);
       const [backup = "", ...runtimeFiles] = addedFiles(text.diff);
       assert.match(backup, skillBackupPattern("global-claude"));
-      assert.deepEqual(runtimeFiles, ["rt/changelog_seen.txt"]);
+      assert.deepEqual(runtimeFiles, ["rt/changelog_seen.txt", "rt/skill_synced_version.txt"]);
       assert.deepEqual([text.diff.changed, text.diff.removed], [[changed], []]);
       assert.equal(readRoomFile(room, backup), "locally edited\n");
       assert.equal(readRoomFile(room, changed), original);
@@ -440,6 +440,12 @@ describe("pob2 SEA binary, black box", () => {
       const settled = await run(room, ["lang"], ONLINE);
       assert.equal(settled.result.stderr, "");
       assert.deepEqual(settled.diff, NO_DIFF);
+
+      // This version has checked: a later edit waits for the next version or `pob2 setup`.
+      writeRoomFile(room, changed, "edited again\n");
+      const recorded = await run(room, ["lang"], ONLINE);
+      assert.equal(recorded.result.stderr, "");
+      assert.deepEqual(recorded.diff, NO_DIFF);
     });
   });
 

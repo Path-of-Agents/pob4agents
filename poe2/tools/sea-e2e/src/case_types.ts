@@ -97,6 +97,12 @@ export interface E2eCase {
  */
 export const SEEN_WATERMARK = "rt/changelog_seen.txt";
 
+/**
+ * The version whose startup skill check last finished without errors: the first online
+ * text-mode command of a version saves it, found skill folders or not.
+ */
+export const SKILL_SYNC_STAMP = "rt/skill_synced_version.txt";
+
 /** The `env` of a case that runs online, for the startup notice and the skill check. */
 export const ONLINE: Readonly<Record<string, string | undefined>> = { POB2_OFFLINE: undefined };
 

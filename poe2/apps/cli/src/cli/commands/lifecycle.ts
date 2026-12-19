@@ -24,10 +24,15 @@ import {
 } from "../../daemon/index.js";
 import { resolveSkillHomeDir, type SkillSyncResult } from "../../skill/skill_sync.js";
 import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
+import { clearSkillSyncedVersion } from "../../skill/skill_sync_stamp.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";
-import { formatBackupFailureWarning, refreshDeployedSkills } from "../setup.js";
+import {
+  formatBackupFailureWarning,
+  refreshChangedSkills,
+  refreshDeployedSkills,
+} from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 
 async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
@@ -106,6 +111,10 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
       env: ctx.env,
       platform: ctx.options.platform,
     });
+    if (refreshChangedSkills(res)) {
+      // The startup check runs again at the next start, whatever its version (#359).
+      clearSkillSyncedVersion(ctx.runtimeDir);
+    }
     return {
       ok: res.ok,
       homeDir: res.homeDir,

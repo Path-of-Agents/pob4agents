@@ -9,6 +9,7 @@ import { deployBundledSkills } from "../src/cli/setup.js";
 import { readSkillManifest } from "../src/skill/skill_manifest.js";
 import { syncDeployedSkills } from "../src/skill/skill_sync.js";
 import { SKILL_MANAGED_MANIFEST_FILENAME } from "../src/skill/skill_sync_guards.js";
+import { SKILL_SYNCED_VERSION_FILENAME } from "../src/skill/skill_sync_stamp.js";
 import { captureCli } from "./support/cli.js";
 
 const V1 = { "SKILL.md": "# v1\n", "references/a.md": "# a1\n" };
@@ -243,6 +244,77 @@ describe("one backup rule for every skill write (#359)", () => {
       );
       assert.equal(lines.length, 2);
       assert.equal(read(box.claude, "SKILL.md"), "# mine\n");
+
+      // Nothing else failed, so the check is recorded and the next run says nothing.
+      assert.ok(fs.existsSync(path.join(box.runtimeDir, SKILL_SYNCED_VERSION_FILENAME)));
+      const next = await captureCli(["about"], {
+        homeDir: box.homeDir,
+        cwd: box.tmp,
+        runtimeDir: box.runtimeDir,
+        skillsSourceDir: box.v2,
+        env: box.env,
+      });
+      assert.equal(next.stderr, "");
+    });
+  });
+
+  it("drops the check's record before setup's first write, so a setup that stops part way still forces a check", async (t) => {
+    if (!canLockDirectories()) {
+      t.skip("needs a non-root POSIX user to lock a directory");
+      return;
+    }
+    await withSandbox("pob2-rule-partial-setup-", async (box) => {
+      deployV1(box);
+      const record = path.join(box.runtimeDir, SKILL_SYNCED_VERSION_FILENAME);
+      fs.writeFileSync(record, "0.0.0\n", "utf8");
+      // Setup writes .claude, then fails on .dsh.
+      const dsh = path.join(box.homeDir, ".dsh", "skills", "pob2");
+      fs.chmodSync(dsh, 0o555);
+      try {
+        assert.throws(() =>
+          deployBundledSkills({
+            globalOnly: true,
+            homeDir: box.homeDir,
+            runtimeDir: box.runtimeDir,
+            sourceDir: box.v2,
+          }),
+        );
+      } finally {
+        fs.chmodSync(dsh, 0o755);
+      }
+      assert.equal(read(box.claude, "SKILL.md"), "# v2\n");
+      assert.equal(read(dsh, "SKILL.md"), "# v1\n");
+      assert.equal(fs.existsSync(record), false);
+    });
+  });
+
+  it("says nothing of kept files when the whole runtime dir is read-only, on any run", async (t) => {
+    if (!canLockDirectories()) {
+      t.skip("needs a non-root POSIX user to lock a directory");
+      return;
+    }
+    await withSandbox("pob2-rule-readonly-runtime-", async (box) => {
+      deployV1(box);
+      fs.writeFileSync(path.join(box.claude, "SKILL.md"), "# mine\n", "utf8");
+      // Neither a backup nor the check's record can be saved: like the changelog notice, the
+      // warning would otherwise come back on every run.
+      fs.chmodSync(box.runtimeDir, 0o555);
+      const outputs: string[] = [];
+      for (let run = 0; run < 2; run += 1) {
+        const res = await captureCli(["about"], {
+          homeDir: box.homeDir,
+          cwd: box.tmp,
+          runtimeDir: box.runtimeDir,
+          skillsSourceDir: box.v2,
+          env: box.env,
+        });
+        assert.equal(res.code, 0, res.stdout + res.stderr);
+        outputs.push(res.stderr);
+      }
+      assert.deepEqual(outputs, ["[pob2] Auto-refreshed 3 global agent skills.\n", ""]);
+      assert.equal(read(box.claude, "SKILL.md"), "# mine\n");
+      assert.equal(read(box.claude, "references/a.md"), "# a2\n");
+      assert.equal(fs.existsSync(path.join(box.runtimeDir, SKILL_SYNCED_VERSION_FILENAME)), false);
     });
   });
 });

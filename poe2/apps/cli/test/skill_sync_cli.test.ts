@@ -11,6 +11,7 @@ import { findUpDir } from "@pob4agents/lua-bridge";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
 import { buildPob2ManifestUrl, type HttpFetcher } from "@pob4agents/updater";
 import { shouldRunStartupSkillSync } from "../src/cli/skill_startup.js";
+import { SKILL_SYNCED_VERSION_FILENAME } from "../src/skill/skill_sync_stamp.js";
 import { captureCli } from "./support/cli.js";
 
 function parseJsonRecord(raw: string): Record<string, unknown> {
@@ -251,6 +252,9 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
       fs.mkdirSync(agentsDir, { recursive: true });
       fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# stale before update\n", "utf8");
+      // The startup check's record; an update that writes skill files drops it.
+      const stamp = path.join(runtimeDir, SKILL_SYNCED_VERSION_FILENAME);
+      fs.writeFileSync(stamp, "0.0.0\n", "utf8");
 
       // --check and --offline (flag or env) must NOT touch deployed skills.
       for (const [argv, extraEnv] of [
@@ -273,6 +277,7 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
           fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8"),
           "# stale before update\n",
         );
+        assert.equal(fs.readFileSync(stamp, "utf8"), "0.0.0\n");
       }
 
       // Online `pob2 update` (non---check, non---offline) automatically refreshes existing global skills.
@@ -292,6 +297,7 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.ok(
         fs.readFileSync(path.join(agentsDir, "SKILL.md"), "utf8").includes("skills [supports]"),
       );
+      assert.equal(fs.existsSync(stamp), false);
 
       fs.writeFileSync(path.join(agentsDir, "SKILL.md"), "# stale again\n", "utf8");
       const updTextRes = await captureCli(["update", "--engine-ref", "dev"], {
@@ -442,6 +448,8 @@ describe("pob2 setup --refresh-existing and post-update skill sync CLI", () => {
       assert.equal(fs.statSync(agentsSkill).mtimeMs, mtimeAfterRefresh);
 
       // 4. Read-only / permission-denied target degrades cleanly to 1-line `pob2 setup --global` hint with exit 0.
+      // Step 2 recorded this version as synced; a new version would check again, so drop the record.
+      fs.rmSync(path.join(runtimeDir, SKILL_SYNCED_VERSION_FILENAME));
       fs.writeFileSync(agentsSkill, "# stale locked skill\n", "utf8");
       const canTestPosixReadOnlyDir =
         process.platform !== "win32" && typeof process.getuid === "function"
