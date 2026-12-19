@@ -1,5 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-only
+export {
+  parseGemsFromWegamePayload,
+  parseModsViewSummary,
+  parseRuneInstillJson,
+  parseWegameCnStatPatchJson,
+} from "./catalog/catalog_parsers.js";
+export type {
+  CatalogGemEntry,
+  CraftL10nCatalog,
+  ModPoolSummaryEntry,
+  RuneInstillData,
+  WegameCnStatPatchCatalog,
+} from "./catalog/catalog_types.js";
+export {
+  classifyGemObtainability,
+  type FilteredUnobtainableGemSummary,
+  type GemObtainabilityInput,
+  type GemObtainabilityResult,
+  type GemUnobtainableReason,
+  getPatch10RemovedGemNote,
+  UNOBTAINABLE_1_0_LABEL,
+} from "./catalog/gem_obtainability.js";
+export {
+  buildGemQualityRulesFromLua,
+  formatQualityStatLabel,
+  type GemGrantedEffectCarrier,
+  type GemQualityRuleRecord,
+  type GemQualityRulesFilterOptions,
+  type GemQualityStatEntry,
+  getGemGrantedEffectIds,
+  type ParsedGemLuaEntry,
+  type ParsedSkillQualityEntry,
+  parseGemsLuaText,
+  parseSkillQualityStatsLuaText,
+} from "./catalog/gem_quality_parser.js";
+export {
+  type ParsedGemSupportEntry,
+  type ParsedSkillSupportEntry,
+  type ParsedSupportLuaCatalog,
+  parseGemsSupportLuaText,
+  parseSkillsSupportLuaText,
+} from "./catalog/gem_support_parser.js";
+export { parseGeneratedUniquesLuaText } from "./catalog/generated_uniques_parser.js";
 export { POE2_BASE_RENAME_PAIRS, POE2_RUNE_RENAME_PAIRS } from "./catalog/item_renames.js";
+export {
+  type CompanionRecord,
+  parseQuestRewardsLuaText,
+  parseSpectresLuaText,
+  parseUniquesLuaText,
+  type QuestRewardRecord,
+  type UniqueItemRecord,
+  unescapeLuaString,
+} from "./catalog/lua_parsers.js";
+export {
+  classifySupportObtainability,
+  evaluatePatch10SupportGuard,
+  getPatch10UnobtainableActiveNote,
+  type Patch10SupportGuardState,
+  type SupportUnobtainableReason,
+} from "./catalog/support_patch10_guard.js";
+export {
+  auditBaseItemTraps,
+  type BaseTrapAudit,
+  buildTabletRelicZhToEnMap,
+  formatTabletOrRelicForRealm,
+  ONE_USE_TABLET_UNIQUE_NAMES,
+  RELIC_BASES,
+  type RelicBaseEntry,
+  type ResolvedTabletOrRelicBase,
+  resolveTabletOrRelicBase,
+  resolveTabletUnique,
+  TABLET_BASES,
+  TABLET_UNIQUES,
+  type TabletBaseEntry,
+  type TabletUniqueEntry,
+  type TriRealmNameMap,
+} from "./catalog/tablet_relic_dict.js";
 export {
   POE2_CLASSES_AND_ASCENDANCIES_I18N,
   resolveLocalizedPoe2ClassName,
@@ -78,6 +154,16 @@ export {
   parseFactCards,
   queryFactCards,
 } from "./knowledge/fact_cards.js";
+export {
+  GROUND_1_0_RISK_SLUGS,
+  type Ground10RiskLevel,
+  type Ground10RiskMeta,
+  type Ground10Surface,
+  type GroundRiskOverrideHook,
+  type GroundVerificationStatus,
+  getGround10RiskMeta,
+  getGround10RiskSummary,
+} from "./knowledge/ground_risk_1_0.js";
 export {
   auditFactKnowledge,
   classifyFactProvenance,

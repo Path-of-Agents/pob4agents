@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import {
+  parseGeneratedUniquesLuaText,
+  parseUniquesLuaText,
+  type UniqueItemRecord,
+} from "@pob4agents/game-data";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
-import { parseGeneratedUniquesLuaText } from "./generated_uniques_parser.js";
-import { parseUniquesLuaText, type UniqueItemRecord } from "./lua_parsers.js";
 
 /**
  * Load all PoB2 engine uniques from `Data/Uniques/*.lua` plus `Data/Uniques/Special/Generated.lua`

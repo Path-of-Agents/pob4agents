@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { matchingBraceEnd } from "@pob4agents/game-data";
+import { matchingBraceEnd } from "../lua/lua_table.js";
 import { type UniqueItemRecord, unescapeLuaString } from "./lua_parsers.js";
 
 const GENERATED_METADATA_PREFIXES: readonly string[] = [

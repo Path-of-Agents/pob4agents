@@ -9,15 +9,42 @@ import {
   ownValue,
   readOptionalString,
 } from "@pob4agents/core";
+import type {
+  CatalogGemEntry,
+  CraftL10nCatalog,
+  ModPoolSummaryEntry,
+  RuneInstillData,
+  WegameCnStatPatchCatalog,
+} from "@pob4agents/game-data";
 import {
   buildFactCardIndex,
+  buildGemQualityRulesFromLua,
   buildPoe2ReferenceIndex,
+  buildTabletRelicZhToEnMap,
+  type CompanionRecord,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   EMPTY_POE2_REFERENCE_INDEX,
   type FactCardIndex,
+  type GemQualityRuleRecord,
+  type GemQualityRulesFilterOptions,
+  type ParsedGemLuaEntry,
+  type ParsedSkillQualityEntry,
   POE2_BASE_RENAME_PAIRS,
   type Poe2ReferenceIndex,
   parseFactCards,
+  parseGemsFromWegamePayload,
+  parseGemsLuaText,
+  parseModsViewSummary,
+  parseQuestRewardsLuaText,
+  parseRuneInstillJson,
+  parseSkillQualityStatsLuaText,
+  parseSpectresLuaText,
+  parseWegameCnStatPatchJson,
+  type QuestRewardRecord,
+  RELIC_BASES,
+  TABLET_BASES,
+  TABLET_UNIQUES,
+  type UniqueItemRecord,
 } from "@pob4agents/game-data";
 import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
@@ -26,42 +53,7 @@ import {
   Poe2ReferenceBundleSchema,
   type Trade2Realm,
 } from "@pob4agents/schema";
-import {
-  parseGemsFromWegamePayload,
-  parseModsViewSummary,
-  parseRuneInstillJson,
-  parseWegameCnStatPatchJson,
-} from "./catalog_parsers.js";
-import type {
-  CatalogGemEntry,
-  CraftL10nCatalog,
-  ModPoolSummaryEntry,
-  RuneInstillData,
-  WegameCnStatPatchCatalog,
-} from "./catalog_types.js";
-import {
-  buildGemQualityRulesFromLua,
-  type GemQualityRuleRecord,
-  type GemQualityRulesFilterOptions,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-  parseGemsLuaText,
-  parseSkillQualityStatsLuaText,
-} from "./gem_quality_parser.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
-import {
-  type CompanionRecord,
-  parseQuestRewardsLuaText,
-  parseSpectresLuaText,
-  type QuestRewardRecord,
-  type UniqueItemRecord,
-} from "./lua_parsers.js";
-import {
-  buildTabletRelicZhToEnMap,
-  RELIC_BASES,
-  TABLET_BASES,
-  TABLET_UNIQUES,
-} from "./tablet_relic_dict.js";
 
 export interface MissingTranslationEntry {
   readonly kind: "stat" | "base" | "unique" | "gem" | "rune";

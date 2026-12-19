@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   type ParsedGemSupportEntry,
   type ParsedSkillSupportEntry,
   type ParsedSupportLuaCatalog,
   parseGemsSupportLuaText,
   parseSkillsSupportLuaText,
-} from "./gem_support_parser.js";
+} from "@pob4agents/game-data";
+import { resolveGameDir } from "@pob4agents/lua-bridge";
 import { type GameDataStore, SKIPPED_SKILLS_LUA_FILES } from "./store.js";
 
 const SUPPORT_CATALOG_CACHE = new WeakMap<GameDataStore, ParsedSupportLuaCatalog>();

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, foldHan, normalizeLookupKey, ownValue } from "@pob4agents/core";
+import type { FilteredUnobtainableGemSummary } from "@pob4agents/game-data";
 import {
   checkPoe1BaseHallucination,
   detectStaleBase,
   POE2_RUNE_RENAME_PAIRS,
+  resolveTabletOrRelicBase,
   searchPoe2ClassOrAscendancyI18n,
+  TABLET_BASES,
 } from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
@@ -12,14 +15,12 @@ import { queryTreeData } from "./data_query_tree.js";
 import { queryTreeDataByIds } from "./data_query_tree_by_id.js";
 import { queryUniquesData } from "./data_query_uniques.js";
 import { enrichCatalogGemsFromEngineLua } from "./engine_triggered_skills.js";
-import type { FilteredUnobtainableGemSummary } from "./gem_obtainability.js";
 import {
   type GameDataStore,
   type GameDataStoreOptions,
   getGameDataStore,
   type MissingTranslationEntry,
 } from "./store.js";
-import { resolveTabletOrRelicBase, TABLET_BASES } from "./tablet_relic_dict.js";
 
 export type DataQueryKind =
   | "gem"

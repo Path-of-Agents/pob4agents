@@ -4,7 +4,7 @@ import {
   luaTopLevelFields,
   matchingBraceEnd,
   stripLuaComments,
-} from "@pob4agents/game-data";
+} from "../lua/lua_table.js";
 import { matchAdditionalGrantedEffectIds } from "./gem_quality_parser.js";
 
 const NO_LONGER_OBTAINABLE_RE = /can\s+no\s+longer\s+be\s+obtained/i;

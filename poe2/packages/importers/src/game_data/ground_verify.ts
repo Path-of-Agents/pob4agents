@@ -9,8 +9,10 @@ import {
   type FactCardProbeOutcome,
   type FactCardProbeRunner,
   type FactCardSelfCheckStatus,
+  type GroundRiskOverrideHook,
   type GroundVerificationReport,
   getFactCardProbeAssertions,
+  getGround10RiskMeta,
   parseClassesFromTreeLua,
   parseTreeVersionTuple,
   type VerifiedFactCardEntry,
@@ -21,7 +23,6 @@ import {
   parseClassSpecsFromLua,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import { type GroundRiskOverrideHook, getGround10RiskMeta } from "./ground_risk_1_0.js";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
 
 export interface VerifyGroundFactCardsOptions extends GameDataStoreOptions {
