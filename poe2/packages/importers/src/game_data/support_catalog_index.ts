@@ -5,15 +5,16 @@ import type {
   SupportMatcherSupportInput,
 } from "@pob4agents/game-data";
 import type { Trade2Realm } from "@pob4agents/schema";
+import type { CatalogGemEntry } from "./catalog_types.js";
 import { getGemGrantedEffectIds } from "./gem_quality_parser.js";
-import {
-  getSupportLuaCatalog,
-  type ParsedGemSupportEntry,
-  type ParsedSkillSupportEntry,
-  type ParsedSupportLuaCatalog,
+import { getSupportLuaCatalog } from "./gem_support_loader.js";
+import type {
+  ParsedGemSupportEntry,
+  ParsedSkillSupportEntry,
+  ParsedSupportLuaCatalog,
 } from "./gem_support_parser.js";
 import { detectInstalledEnginePatch } from "./ground_verify.js";
-import type { CatalogGemEntry, GameDataStore } from "./store.js";
+import type { GameDataStore } from "./store.js";
 import {
   classifySupportObtainability,
   evaluatePatch10SupportGuard,
