@@ -186,7 +186,8 @@ export function extractInternalPackageName(
 
 /**
  * The workspace a dependency of `ws` reaches under its own name: `workspace:<name>@<range>` names
- * it, and `link:`, `file:` or `workspace:` with a path names its directory. Null otherwise.
+ * it, and `link:`, `file:` or `workspace:` with a path names its directory or a path inside it
+ * (its `dist/`, a packed `.tgz`). Null otherwise.
  */
 function aliasedWorkspace(
   ws: WorkspacePackage,
@@ -213,8 +214,18 @@ function aliasedWorkspace(
   if (dir === undefined) {
     return null;
   }
-  const target = path.resolve(ws.absDir, dir);
-  return workspaces.find((other) => path.resolve(other.absDir) === target)?.name ?? null;
+  const ownRoot = path.resolve(ws.absDir);
+  const target = path.resolve(ownRoot, dir);
+  const owner = workspaces.find((other) => {
+    const root = path.resolve(other.absDir);
+    if (target === root) {
+      return true;
+    }
+    // A path inside the declaring workspace itself (a vendored `file:./vendor/x`) is not a
+    // dependency on it.
+    return root !== ownRoot && target.startsWith(`${root}${path.sep}`);
+  });
+  return owner?.name ?? null;
 }
 
 /**

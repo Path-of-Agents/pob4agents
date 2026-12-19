@@ -132,6 +132,44 @@ describe("arch-lint dag rule: a dependency alias is followed to its workspace", 
       },
     );
   });
+
+  it("follows a link: or file: path inside another workspace, and only inside it", () => {
+    withTempWorkspace(
+      {
+        "packages/craft/package.json": makeManifest("@pob4agents/craft"),
+        "packages/craft/src/index.ts": "export const c = 1;\n",
+        "packages/core/package.json": makeManifest("@pob4agents/core", {
+          sibling: "link:../craft-extra",
+          vendored: "file:./vendor/thing",
+        }),
+        "packages/core/src/index.ts": 'import { v } from "vendored";\nexport const x = v;\n',
+        "apps/cli/package.json": makeManifest("@pob4agents/pob2-cli", {
+          built: "link:../../tools/sea-e2e/dist",
+          packed: "file:../../tools/sea-e2e/sea-e2e-0.1.0.tgz",
+        }),
+        "apps/cli/src/index.ts":
+          'import { b } from "built";\nimport { p } from "packed";\nexport const y = [b, p];\n',
+        "tools/sea-e2e/package.json": makeManifest("@pob4agents/sea-e2e"),
+        "tools/sea-e2e/src/index.ts": "export const b = 1;\nexport const p = 2;\n",
+      },
+      (rootDir) => {
+        const toTool =
+          "App '@pob4agents/pob2-cli' must not depend on tools workspace '@pob4agents/sea-e2e'.";
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/package.json"), [
+          `${toTool} (declared in dependencies)`,
+          `${toTool} (declared in dependencies)`,
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/src/index.ts"), [
+          `${toTool} (imported as 'built')`,
+          `${toTool} (imported as 'packed')`,
+        ]);
+        // `craft-extra` only shares a prefix with the craft workspace, which core may not reach,
+        // and a vendored path inside core itself is not a dependency on core.
+        assert.deepEqual(dagMessages(rootDir, "packages/core/package.json"), []);
+        assert.deepEqual(dagMessages(rootDir, "packages/core/src/index.ts"), []);
+      },
+    );
+  });
 });
 
 describe("arch-lint dag rule: every packages/* workspace is registered", () => {
