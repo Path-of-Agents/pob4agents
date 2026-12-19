@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { SetSwitchTargetSpec, WhatIfMutationSpec } from "@pob4agents/analyzer";
-import { isRecord } from "@pob4agents/core";
+import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
 import { MAX_GEM_LEVEL, MAX_GEM_QUALITY, MAX_NODE_ALLOC_MODE } from "@pob4agents/schema";
 import { z } from "zod";
 import { assertNoCookiesOrSecrets, assertSafeTextInput, McpGuardError } from "../security.js";
@@ -259,11 +259,10 @@ const ALLOWED_KEYS_BY_ACTION: Readonly<Record<WhatIfAction, ReadonlySet<string>>
 };
 
 const FINITE_NUMBER_TEXT_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
-const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function assertValidConfigKey(rawKey: string, fieldName: string): string {
   const trimmed = rawKey.trim();
-  if (trimmed.length === 0 || BLOCKED_OBJECT_KEYS.has(trimmed)) {
+  if (trimmed.length === 0 || isPrototypePollutionKey(trimmed)) {
     throw new McpGuardError("POE2-INVALID-ARGS", `Invalid ${fieldName} '${rawKey}'.`);
   }
   assertSafeTextInput(trimmed, fieldName);

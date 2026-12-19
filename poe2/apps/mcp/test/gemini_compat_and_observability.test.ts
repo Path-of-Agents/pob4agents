@@ -21,7 +21,8 @@ import {
   startMcpHttpServer,
 } from "../src/index.js";
 import { ReadOnlyResultCache } from "../src/runtime/result_cache.js";
-import { formatToolError } from "../src/security.js";
+import { formatToolError, McpGuardError } from "../src/security.js";
+import { parseWhatIfCommand } from "../src/tools/what_if_schema.js";
 import { postOversizedBody } from "./helpers/oversized_body.js";
 import {
   BUILD_A_XML,
@@ -230,7 +231,7 @@ describe("Gemini tool schema compatibility, flat tool validation, transport hard
       assert.equal(cfgOk.payload.verified, true);
 
       // what_if config rejects prototype-pollution and blank config_key / record config_vars keys.
-      for (const badKey of ["__proto__", "constructor", "   "]) {
+      for (const badKey of ["__proto__", "constructor", "prototype", "   "]) {
         const badCfg = await callModernTool(server, "token-alice", "poe2_what_if", {
           action: "config",
           build_id: buildId,
@@ -812,5 +813,62 @@ describe("Gemini tool schema compatibility, flat tool validation, transport hard
       await server.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("rejects __proto__, constructor, and prototype in what_if config keys while preserving normal keys", () => {
+    for (const badKey of ["__proto__", "constructor", "prototype", "  prototype  "]) {
+      assert.throws(
+        () =>
+          parseWhatIfCommand({
+            action: "config",
+            build_id: "bld_1",
+            config_key: badKey,
+            config_value: "true",
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-INVALID-ARGS",
+      );
+
+      assert.throws(
+        () =>
+          parseWhatIfCommand({
+            action: "config",
+            build_id: "bld_1",
+            config_vars: [{ key: badKey, value: "1" }],
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-INVALID-ARGS",
+      );
+
+      const rawVars: Record<string, string> = {};
+      Object.defineProperty(rawVars, badKey, {
+        value: "1",
+        enumerable: true,
+        configurable: true,
+      });
+      assert.throws(
+        () =>
+          parseWhatIfCommand({
+            action: "config",
+            build_id: "bld_1",
+            config_vars: rawVars,
+          }),
+        (err: unknown) => err instanceof McpGuardError && err.code === "POE2-INVALID-ARGS",
+      );
+    }
+
+    const ok = parseWhatIfCommand({
+      action: "config",
+      build_id: "bld_1",
+      config_key: "enemyIsBoss",
+      config_value: "true",
+      config_vars: { enemyLevel: "84", conditionFullLife: "false" },
+    });
+    assert.deepEqual(ok, {
+      kind: "mutation",
+      spec: {
+        configKey: "enemyIsBoss",
+        configValue: true,
+        configVars: { enemyLevel: 84, conditionFullLife: false },
+      },
+    });
   });
 });

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { CookbookOverlapCandidate, CookbookOverlapWarning } from "@pob4agents/core";
+import {
+  type CookbookOverlapCandidate,
+  type CookbookOverlapWarning,
+  isPrototypePollutionKey,
+} from "@pob4agents/core";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import type { CookbookServerConfig } from "../config.js";
 import type { FormTokenManager, FormTokenRejectReason } from "../security/form_token.js";
@@ -19,8 +23,6 @@ import type { UiLang } from "../web/i18n.js";
 import { renderSubmissionErrorHtml, renderSubmissionReceiptHtml } from "../web/submit_page.js";
 import { sendHtml, sendJson } from "./headers.js";
 import { MAX_SUBMISSION_BODY_BYTES, readBoundedRequestBody } from "./request_body.js";
-
-const FORBIDDEN_FORM_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 export interface SubmissionHandlerDeps {
   readonly config: CookbookServerConfig;
@@ -136,7 +138,7 @@ function parseRequestPayload(
     const params = new URLSearchParams(bodyText);
     const out: Record<string, unknown> = Object.create(null);
     for (const [key, value] of params.entries()) {
-      if (FORBIDDEN_FORM_KEYS.has(key)) {
+      if (isPrototypePollutionKey(key)) {
         return { kind: "forbidden_key" };
       }
       if (
