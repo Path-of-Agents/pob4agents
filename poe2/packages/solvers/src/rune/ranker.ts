@@ -3,7 +3,7 @@ import {
   isNodeUnlocked,
   type NodeUnlockConstraint,
   type NodeUnlockContext,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import type { RuneInstillCatalog } from "./catalog.js";
 import { ARMOUR_TYPES } from "./item_types.js";

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { collectLockedNodeIds, isWeaponSetEligible, ownValue } from "@pob4agents/core";
+import { ownValue } from "@pob4agents/core";
+import { collectLockedNodeIds, isWeaponSetEligible } from "@pob4agents/game-data";
 import { MAX_WEAPON_SET_POINTS } from "@pob4agents/schema";
 import {
   auditResistances,

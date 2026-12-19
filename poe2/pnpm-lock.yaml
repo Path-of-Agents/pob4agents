@@ -443,6 +443,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
