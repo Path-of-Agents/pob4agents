@@ -33,7 +33,12 @@ import {
   runCommandAsync,
   runCommandSync,
 } from "../src/oracle/targets.js";
-import { runParityCli, runParitySuite, verifyGoldenFixtures } from "../src/run_parity.js";
+import {
+  preflightCandidate,
+  runParityCli,
+  runParitySuite,
+  verifyGoldenFixtures,
+} from "../src/run_parity.js";
 import { DPS_TOLERANCE_RATIO, GOLDEN_PRIMARY_DPS, type ParityTarget } from "../src/types.js";
 
 describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
@@ -261,6 +266,53 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     const badCmp = compareCommandResults(mockOracleRes, mismatchCand);
     assert.equal(badCmp.passed, false);
     assert.ok(badCmp.diffs.some((d) => d.kind === "exit_code_mismatch"));
+  });
+
+  it("reports a CLI that cannot start once, with the head of its stderr", () => {
+    const paths = resolveParityPaths(discoverRepoRoot());
+    const tmpDir = createTempWorkDir("pob2-parity-preflight-");
+    try {
+      const target = (label: string, script: string, ready = true): ParityTarget => {
+        const file = path.join(tmpDir, `${label}.mjs`);
+        fs.writeFileSync(file, script, "utf8");
+        return {
+          id: "candidate",
+          label,
+          ready,
+          runtimeDir: path.join(tmpDir, "rt"),
+          env: buildTargetEnv(paths, path.join(tmpDir, "rt")),
+          buildCommand: (cliArgs) => ({ bin: process.execPath, args: [file, ...cliArgs] }),
+        };
+      };
+
+      assert.equal(
+        preflightCandidate(paths, target("healthy", 'console.log("pob2 1.0.0");')),
+        null,
+      );
+
+      const stderr = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
+      const stale = preflightCandidate(
+        paths,
+        target("stale", `process.stderr.write(${JSON.stringify(stderr)}); process.exit(1);`),
+      );
+      assert.ok(stale !== null);
+      assert.equal(stale.passed, false);
+      assert.equal(stale.skipped, false);
+      assert.match(stale.detail, /stale --version exited 1/);
+      assert.match(stale.detail, /pnpm golden-parity/);
+      assert.ok(
+        stale.detail.endsWith(
+          "stderr:\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8",
+        ),
+      );
+
+      const unbuilt = preflightCandidate(paths, target("unbuilt", "", false));
+      assert.ok(unbuilt !== null);
+      assert.equal(unbuilt.passed, false);
+      assert.match(unbuilt.detail, /^unbuilt: the live suites did not run/);
+    } finally {
+      removeDirSafe(tmpDir);
+    }
   });
 
   it("supports compareParityJson, tablet regex validation, and dynamic env discovery", () => {

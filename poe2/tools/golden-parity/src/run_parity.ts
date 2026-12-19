@@ -13,6 +13,7 @@ import {
   resolveGtFixturesDir,
   resolveOracleTarget,
   resolveParityPaths,
+  runCommandSync,
 } from "./oracle/targets.js";
 import {
   type GtConsistencySummary,
@@ -22,6 +23,7 @@ import {
   type ParityRunOptions,
   type ParitySuiteName,
   type ParitySuiteReport,
+  type ParityTarget,
 } from "./types.js";
 
 const VALID_SUITES: ReadonlySet<ParitySuiteName> = new Set([
@@ -194,6 +196,53 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
   return checks;
 }
 
+const PREFLIGHT_STDERR_HEAD_LINES = 8;
+const PREFLIGHT_REBUILD_HINT = "rebuild it from poe2/ with `pnpm golden-parity`";
+
+function headLines(text: string, max: number): string {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+    .slice(0, max)
+    .join("\n");
+}
+
+/**
+ * Every live check spawns the built CLI, so a build that cannot start (missing, or stale and
+ * importing a module that is gone) would fail each of them with the same bare exit code. It is
+ * probed once instead, and its own error is reported.
+ */
+export function preflightCandidate(
+  paths: ParityPaths,
+  candidate: ParityTarget = resolveCandidateTarget(paths),
+): ParityCheckRecord | null {
+  if (!candidate.ready) {
+    return {
+      name: "candidate.preflight",
+      passed: false,
+      skipped: false,
+      detail: `${candidate.label}: the live suites did not run; ${PREFLIGHT_REBUILD_HINT}`,
+      diffs: [],
+    };
+  }
+  const res = runCommandSync(candidate.buildCommand(["--version"]), {
+    cwd: paths.repoRoot,
+    env: candidate.env,
+    timeoutMs: 30_000,
+  });
+  if (res.exitCode === 0) {
+    return null;
+  }
+  const output = res.stderr.trim().length > 0 ? res.stderr : (res.spawnError ?? res.stdout);
+  return {
+    name: "candidate.preflight",
+    passed: false,
+    skipped: false,
+    detail: `${candidate.label} --version exited ${res.exitCode}, so the live suites did not run; ${PREFLIGHT_REBUILD_HINT}. stderr:\n${headLines(output, PREFLIGHT_STDERR_HEAD_LINES)}`,
+    diffs: [],
+  };
+}
+
 export async function runParitySuite(
   suite: ParitySuiteName,
   repoRootOrOptions?: string | ParityRunOptions,
@@ -215,19 +264,30 @@ export async function runParitySuite(
   if (suite === "fixtures" || suite === "all") {
     checks.push(...verifyGoldenFixtures(paths));
   }
-  if (suite === "gates" || suite === "all") {
+  const gtDir =
+    suite === "gt" || suite === "all"
+      ? resolveGtFixturesDir(options.gtFixturesDir, options.env)
+      : null;
+  const runsCandidate =
+    suite === "gates" || suite === "oracle" || suite === "all" || gtDir !== null;
+  const preflight = runsCandidate ? preflightCandidate(paths) : null;
+  if (preflight !== null) {
+    checks.push(preflight);
+    candidateReady = false;
+  }
+  const live = runsCandidate && preflight === null;
+  if (live && (suite === "gates" || suite === "all")) {
     const gates = await runGatesVerification(paths, options);
     candidateReady = gates.candidateReady;
     checks.push(...gates.checks);
   }
-  if (suite === "oracle" || suite === "all") {
+  if (live && (suite === "oracle" || suite === "all")) {
     const oracleRes = await runOracleParity(paths, options);
     oracleReady = oracleRes.oracleReady;
     candidateReady = oracleRes.candidateReady;
     checks.push(...oracleRes.checks);
   }
   if (suite === "gt" || suite === "all") {
-    const gtDir = resolveGtFixturesDir(options.gtFixturesDir, options.env);
     if (gtDir === null) {
       checks.push({
         name: "gt.trilingual_fixtures",
@@ -237,7 +297,7 @@ export async function runParitySuite(
           "Skipped external GT fixtures batch (pass --gt-fixtures-dir <dir> or set POB2_GT_FIXTURES_DIR)",
         diffs: [],
       });
-    } else {
+    } else if (live) {
       const gtRes = await runGtFixturesVerification(paths, gtDir, options);
       candidateReady = gtRes.candidateReady;
       checks.push(...gtRes.checks);

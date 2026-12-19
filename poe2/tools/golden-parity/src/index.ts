@@ -51,7 +51,12 @@ export {
   runCommandSync,
   runWithConcurrency,
 } from "./oracle/targets.js";
-export { runParityCli, runParitySuite, verifyGoldenFixtures } from "./run_parity.js";
+export {
+  preflightCandidate,
+  runParityCli,
+  runParitySuite,
+  verifyGoldenFixtures,
+} from "./run_parity.js";
 export {
   type CommandRunResult,
   type CommandSpec,

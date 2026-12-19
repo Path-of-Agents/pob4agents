@@ -211,7 +211,7 @@ poe2/assets/manifest.json
 | `pnpm -C poe2 typecheck` | `tsc -b` 全工作区复合类型检查 | 改类型签名或提交前 |
 | `pnpm -C poe2 test` | `tsc -b && pnpm -r --if-present test`（`node --test`） | 每次改动后 |
 | `pnpm -C poe2 data-pipeline` | Trade2 三服元数据漂移离线校验 | 改元数据或 Trade2 逻辑后 |
-| `pnpm -C poe2 golden-parity` | 夹具与黄金快照对拍（`--filter @pob4agents/golden-parity run parity:all` 跑全部套件，对照录制的 Oracle 快照） | 改 CLI 行为或错误码后 |
+| `pnpm -C poe2 golden-parity` | 构建 CLI 后跑全部对拍套件（同 `--filter @pob4agents/golden-parity run parity:all`，对照录制的 Oracle 快照） | 改 CLI 行为或错误码后 |
 
 单包迭代与本地 SEA 构建：
 

@@ -32,14 +32,14 @@ pnpm typecheck                # tsc -b over the workspace
 pnpm test                     # tsc -b, then node --test in every package
 pnpm data-pipeline            # Trade2 drift check (offline)
 pnpm assets:manifest          # re-sync assets/manifest.json after an asset edit
-pnpm golden-parity            # parity fixtures; `pnpm --filter @pob4agents/golden-parity run parity:all` runs every suite against the recorded snapshots
+pnpm golden-parity            # builds the CLI, then runs every parity suite against it and the recorded snapshots
 pnpm --filter @pob4agents/craft test                   # one package
 pnpm --filter @pob4agents/pob2-cli run build:sea       # single-file binary in apps/cli/dist/sea/
 pnpm sea-e2e                  # black-box suite against that binary; fails without it. `pnpm sea-e2e:update` rebuilds the binary and rewrites the goldens
 node apps/cli/scripts/release-tools.mjs --self-test    # release packing and signing helpers
 ```
 
-A change to `assets/` or to behaviour covered by `CONTRACT.md` also runs `data-pipeline`, `parity:all` and, from the repo root, `check_layout.py`; a change to the binary's output re-records the suite with `pnpm sea-e2e:update`.
+A change to `assets/` or to behaviour covered by `CONTRACT.md` also runs `data-pipeline`, `golden-parity` and, from the repo root, `check_layout.py`; a change to the binary's output re-records the suite with `pnpm sea-e2e:update`.
 
 ## Shared rules
 
