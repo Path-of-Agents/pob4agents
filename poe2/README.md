@@ -67,11 +67,11 @@
 
 **Windows 客户端受限沙箱（如 DSH）排障**：若执行 `irm`/`curl` 连国内源也报「接收时发生错误」或 `SEC_E_NO_CREDENTIALS (0x8009030e)`，系沙箱拦截了系统 Schannel TLS 凭据，修改 `POB2_RUNTIME_DIR` 无效；直接切换为完整权限，或在系统普通 PowerShell 中完成一键安装后再回到客户端继续使用。
 
-**macOS 浏览器手动下载压缩包排障**：主推上方 `install-poe2.sh` 一键脚本（`curl` 下载不带隔离属性，不会触发 Gatekeeper 拦截）。若通过浏览器手动下载并解压 `pob4agents2-macos-arm64.tar.gz`（或 `x64`）遇到「无法验证开发者 / 已损坏」提示，请对整个解压目录递归清除隔离属性（压缩包根目录平铺了 `pob2` 与内置 `runtime/bin/{luajit,lua-utf8.so}`，务必用 `-dr` 作用在整个目录而非单个二进制）：
+**macOS 浏览器手动下载压缩包排障**：主推上方 `install-poe2.sh` 一键脚本（`curl` 下载不带隔离属性，不会触发 Gatekeeper 拦截）。若通过浏览器手动下载并解压 `pob4agents2-<version>-macos-arm64.tar.gz`（或 `x64`）遇到「无法验证开发者 / 已损坏」提示，请对整个解压目录递归清除隔离属性（压缩包根目录平铺了 `pob2` 与内置 `runtime/bin/{luajit,lua-utf8.so}`，务必用 `-dr` 作用在整个目录而非单个二进制）：
 
 ```bash
 xattr -dr com.apple.quarantine <解压目录>
-# 例：xattr -dr com.apple.quarantine ~/Downloads/pob4agents2-macos-arm64
+# 例：xattr -dr com.apple.quarantine ~/Downloads/pob4agents2-<version>-macos-arm64
 ```
 
 ---
