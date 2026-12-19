@@ -4,16 +4,16 @@
  * Zero `node:*` imports.
  */
 
-import { trimOuterChars } from "@pob4agents/core";
+import { stripNumbersToPattern, trimOuterChars } from "@pob4agents/core";
 import { isModEntryCraftedPool } from "../rules/state_helpers.js";
 import type { AffixSide, ModEntry, WeightConfidence } from "../types.js";
 import { ELEMENT_LOCK_MAP } from "./base_catalog.js";
 import type { RawClassEntry, RawModEntry, WeightsOverridesData } from "./schemas.js";
 
+export { stripNumbersToPattern };
+
 const CASTER_WEAPON_SLUGS: ReadonlySet<string> = new Set(["Wands", "Staves"]);
 const NORM_KEY_RE = /[^a-z0-9]+/g;
-const NUMBER_RE = /[+-]?\d+(?:\.\d+)?/g;
-const MULTI_WS_RE = /\s+/g;
 
 /** Override `confidence` labels are free-form data; only these four map onto `WeightConfidence`. */
 const OVERRIDE_CONFIDENCE: Readonly<Record<string, WeightConfidence>> = {
@@ -26,34 +26,6 @@ const OVERRIDE_CONFIDENCE: Readonly<Record<string, WeightConfidence>> = {
 function overrideConfidence(raw: string | undefined): WeightConfidence {
   if (raw === undefined) return "empirical_estimate";
   return OVERRIDE_CONFIDENCE[raw.trim()] ?? "empirical_estimate";
-}
-
-function replaceParenRanges(text: string): string {
-  if (!text.includes("(")) {
-    return text;
-  }
-  let out = "";
-  let cursor = 0;
-  while (cursor < text.length) {
-    const open = text.indexOf("(", cursor);
-    if (open === -1) {
-      out += text.slice(cursor);
-      break;
-    }
-    const close = text.indexOf(")", open + 1);
-    if (close === -1) {
-      out += text.slice(cursor);
-      break;
-    }
-    const start =
-      open > cursor && (text.charAt(open - 1) === "+" || text.charAt(open - 1) === "-")
-        ? open - 1
-        : open;
-    out += text.slice(cursor, start);
-    out += "#";
-    cursor = close + 1;
-  }
-  return out;
 }
 
 function stripTrailingDigitsAndOptionalUnderscore(text: string): string {
@@ -75,14 +47,6 @@ function stripTrailingDigitsAndOptionalUnderscore(text: string): string {
 
 export function normKey(text: string): string {
   return trimOuterChars(text.trim().toLowerCase().replace(NORM_KEY_RE, "_"), "_");
-}
-
-export function stripNumbersToPattern(text: string): string {
-  return replaceParenRanges(text)
-    .replace(NUMBER_RE, "#")
-    .replace(MULTI_WS_RE, " ")
-    .trim()
-    .toLowerCase();
 }
 
 function genTypeToSide(genTypeId: number | null): AffixSide {

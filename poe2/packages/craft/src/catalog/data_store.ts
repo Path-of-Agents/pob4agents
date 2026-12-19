@@ -9,7 +9,13 @@ import { foldHan, hasCjk, ownValue } from "@pob4agents/core";
 
 import { UnknownBaseError } from "../rules/errors.js";
 import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
-import type { BaseItemEntry, BaseResolutionResult, LeverEntry, ModEntry } from "../types.js";
+import type {
+  AffixSide,
+  BaseItemEntry,
+  BaseResolutionResult,
+  LeverEntry,
+  ModEntry,
+} from "../types.js";
 import {
   buildStaticLevers,
   checkPoe1BaseHallucination,
@@ -51,6 +57,7 @@ export class CraftDataStore {
   private leversCache: readonly LeverEntry[] | null = null;
   private leversByKeyCache: ReadonlyMap<string, LeverEntry> | null = null;
   private globalPatCache: ReadonlySet<string> | null = null;
+  private globalPatSideCache: ReadonlyMap<string, AffixSide | "ambiguous"> | null = null;
 
   constructor(catalog: CraftingDataCatalog) {
     this.catalog = catalog;
@@ -179,11 +186,19 @@ export class CraftDataStore {
     return res;
   }
 
-  getGlobalModPatterns(): ReadonlySet<string> {
-    if (this.globalPatCache !== null) {
-      return this.globalPatCache;
+  getGlobalModSideMap(): ReadonlyMap<string, AffixSide | "ambiguous"> {
+    if (this.globalPatSideCache !== null) {
+      return this.globalPatSideCache;
     }
-    const pats = new Set<string>();
+    const sides = new Map<string, AffixSide | "ambiguous">();
+    const recordSide = (pat: string, side: AffixSide): void => {
+      const existing = sides.get(pat);
+      if (existing === undefined) {
+        sides.set(pat, side);
+      } else if (existing !== side) {
+        sides.set(pat, "ambiguous");
+      }
+    };
     for (const info of Object.values(this.catalog.modsView.classes)) {
       const lists = [
         info.pools.normal,
@@ -200,20 +215,29 @@ export class CraftDataStore {
           if (item.stat_text.length === 0) {
             continue;
           }
-          pats.add(stripNumbersToPattern(item.stat_text));
+          const side: AffixSide = item.gen_type_id === 1 ? "prefix" : "suffix";
+          recordSide(stripNumbersToPattern(item.stat_text), side);
           if (item.stat_text.includes("\n")) {
             for (const rawLn of item.stat_text.split(/\r?\n/)) {
               const ln = rawLn.trim();
               if (ln.length > 0) {
-                pats.add(stripNumbersToPattern(ln));
+                recordSide(stripNumbersToPattern(ln), side);
               }
             }
           }
         }
       }
     }
-    this.globalPatCache = pats;
-    return pats;
+    this.globalPatSideCache = sides;
+    return sides;
+  }
+
+  getGlobalModPatterns(): ReadonlySet<string> {
+    if (this.globalPatCache !== null) {
+      return this.globalPatCache;
+    }
+    this.globalPatCache = new Set(this.getGlobalModSideMap().keys());
+    return this.globalPatCache;
   }
 
   private makeBaseEntry(

@@ -123,9 +123,11 @@ describe("Unique Abyssal items vs craftable Desecrated modifier cap", () => {
     assert.equal(rep.rarity, "RARE");
     assert.equal(rep.corrupted, true);
     assert.equal(rep.baseType, "Runeforged Cryptic Crown");
-    assert.equal(rep.prefixes.length + rep.suffixes.length, 6);
+    assert.equal(rep.prefixes.length + rep.suffixes.length + rep.unknownAffixes.length, 6);
     assert.equal(
-      [...rep.prefixes, ...rep.suffixes].some((m) => m.rawText.includes("Runic Ward")),
+      [...rep.prefixes, ...rep.suffixes, ...rep.unknownAffixes].some((m) =>
+        m.rawText.includes("Runic Ward"),
+      ),
       false,
     );
     const lightningRes = rep.suffixes.find((m) => m.rawText.includes("Lightning Resistance"));

@@ -43,8 +43,10 @@ export function serializeInspectionReport(rep: ItemInspectionReport): Record<str
     maxSuffixes: rep.maxSuffixes,
     openPrefixes: rep.openPrefixes,
     openSuffixes: rep.openSuffixes,
+    ...(rep.unknownAffixes.length > 0 ? { openTotal: rep.openTotal } : {}),
     prefixes: rep.prefixes,
     suffixes: rep.suffixes,
+    ...(rep.unknownAffixes.length > 0 ? { unknownAffixes: rep.unknownAffixes } : {}),
     implicits: rep.implicits,
     ...(rep.affinities.length > 0 ? { affinities: rep.affinities } : {}),
     craftedModCount: rep.craftedModCount,
@@ -79,7 +81,7 @@ export function formatInspectMarkdown(
   const isPutrefaction = isOmenOfPutrefactionItem({
     rarity: rep.rarity,
     corrupted: rep.corrupted,
-    totalExplicitMods: rep.prefixes.length + rep.suffixes.length,
+    totalExplicitMods: rep.prefixes.length + rep.suffixes.length + rep.unknownAffixes.length,
     maxTotalExplicitMods: rep.maxPrefixes + rep.maxSuffixes,
     desecratedModCount: rep.desecratedModCount,
   });
@@ -91,9 +93,15 @@ export function formatInspectMarkdown(
       : isPutrefaction
         ? `${rep.desecratedModCount}/${rep.maxPrefixes + rep.maxSuffixes} (Omen of Putrefaction)`
         : `${rep.desecratedModCount}/1`;
+  const openSlotsDisplay =
+    rep.rarity !== "UNIQUE" &&
+    rep.unknownAffixes.length > 0 &&
+    rep.openTotal > rep.openPrefixes + rep.openSuffixes
+      ? `${rep.openPrefixes}P / ${rep.openSuffixes}S (${rep.openTotal} total open, ${rep.unknownAffixes.length} unknown-side)`
+      : `${rep.openPrefixes}P / ${rep.openSuffixes}S`;
   const lines: string[] = [
     `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${rep.baseType}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
-    `- Rarity: ${rep.rarity} | Open slots: ${rep.openPrefixes}P / ${rep.openSuffixes}S | Legal(0.5.5+): ${rep.isLegal055}`,
+    `- Rarity: ${rep.rarity} | Open slots: ${openSlotsDisplay} | Legal(0.5.5+): ${rep.isLegal055}`,
     `- Crafted: ${rep.craftedModCount}/1 | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
   ];
   if (rep.existingRunes.length > 0) {
@@ -115,6 +123,20 @@ export function formatInspectMarkdown(
     lines.push("- Suffixes:");
     for (const s of rep.suffixes) {
       lines.push(formatModBullet(s));
+    }
+  }
+  if (rep.unknownAffixes.length > 0) {
+    if (rep.rarity === "UNIQUE") {
+      lines.push("- Unique Modifiers:");
+      for (const u of rep.unknownAffixes) {
+        const tag = u.isDesecrated ? "unique/desecrated" : "unique";
+        lines.push(`  - [${tag}] ${u.rawText}`);
+      }
+    } else {
+      lines.push("- Unknown-side Modifiers:");
+      for (const u of rep.unknownAffixes) {
+        lines.push(`  - [unknown] ${u.rawText}`);
+      }
     }
   }
   if (rep.affinities.length > 0) {

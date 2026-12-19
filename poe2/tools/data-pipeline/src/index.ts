@@ -157,6 +157,14 @@ export {
   parseLuaReturnTable,
 } from "./lua/lua_reader.js";
 export {
+  deriveSlugTagsFromBases,
+  evaluateModItemWeight,
+  type Pob2ItemMod,
+  parseModItemLua,
+  type ReconcileModsviewResult,
+  reconcileModsviewWithModItemLua,
+} from "./lua/mod_item.js";
+export {
   computeDisplayTiers,
   isPoE1DormantCurrency,
   isRemovedLeverInPatch,

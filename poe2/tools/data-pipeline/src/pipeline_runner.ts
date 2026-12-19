@@ -40,6 +40,11 @@ import type {
 import { buildTriRealmTabletRelicDict } from "./common/tablet_relic_dict.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "./guards.js";
 import {
+  type Pob2ItemMod,
+  parseModItemLua,
+  reconcileModsviewWithModItemLua,
+} from "./lua/mod_item.js";
+import {
   parseBasesLua,
   parseEssencesLua,
   parseGemsLua,
@@ -106,6 +111,7 @@ export interface ExtractedPob2LuaData {
   readonly tree: Pob2TreeSummary | null;
   readonly questRewards: readonly Pob2QuestReward[];
   readonly spectres: readonly Pob2Spectre[];
+  readonly itemMods: readonly Pob2ItemMod[];
 }
 
 function readLuaDirFiles(dirPath: string): Array<{ fileName: string; content: string }> {
@@ -199,6 +205,11 @@ export function extractPob2LuaDataDir(
     ? parseSpectresLua(fs.readFileSync(spectresPath, "utf8"))
     : [];
 
+  const modItemPath = path.join(absDataDir, "ModItem.lua");
+  const itemMods = fs.existsSync(modItemPath)
+    ? parseModItemLua(fs.readFileSync(modItemPath, "utf8"))
+    : [];
+
   return {
     bases,
     uniques: [...uniques, ...generatedUniques],
@@ -214,6 +225,7 @@ export function extractPob2LuaDataDir(
     tree,
     questRewards,
     spectres,
+    itemMods,
   };
 }
 
@@ -508,12 +520,20 @@ export function runRegeneratePipeline(options: RegenerateOptions): RegenerateRes
   let modsviewWeights: ModsviewWeightsDoc | null = null;
   if (loadWeights && options.modsviewPath !== undefined) {
     const rawModsview = readMaybeGzippedJson(path.resolve(options.modsviewPath));
-    modsviewWeights = compileModsviewWeights(
+    const initialDoc = compileModsviewWeights(
       rawModsview,
       weightsOverrides ?? undefined,
       poe2Patch,
       generatedAt,
     ).doc;
+    const rec =
+      luaData !== null && luaData.itemMods.length > 0 && luaData.bases.length > 0
+        ? reconcileModsviewWithModItemLua(initialDoc, luaData.itemMods, luaData.bases)
+        : null;
+    modsviewWeights =
+      rec !== null && rec.addedCount > 0
+        ? compileModsviewWeights(rec.doc, weightsOverrides ?? undefined, poe2Patch, generatedAt).doc
+        : initialDoc;
   }
 
   const datasets = buildPipelineDatasets(statMap, tabletRelicDict, luaData ?? undefined);

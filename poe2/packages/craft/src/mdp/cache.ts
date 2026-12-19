@@ -9,8 +9,7 @@ import type { ModPoolEngine } from "../pool/engine.js";
 import { exactThreeChoiceUnveilProb, filterPoolWithFamilyExemption } from "../pool/outcomes.js";
 import type { PriceBook } from "../price_book.js";
 import {
-  countPrefixes,
-  countSuffixes,
+  effectiveAffixCounts,
   hasAbyssMark,
   hasCraftedMod,
   hasDesecratedMod,
@@ -102,11 +101,12 @@ export function stateToMdpKey(state: CraftingState, targets: readonly TargetSpec
       }
     }
   }
+  const { nPref, nSuff } = effectiveAffixCounts(state);
   return {
     rarity: state.rarity,
     hitMask: mask,
-    nPref: Math.min(countPrefixes(state), state.base.maxPrefixes),
-    nSuff: Math.min(countSuffixes(state), state.base.maxSuffixes),
+    nPref,
+    nSuff,
     hasCrafted: hasCraftedMod(state),
     hasDesecrated: hasDesecratedMod(state),
     hasFracturedTarget: hasFracTarget,

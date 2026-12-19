@@ -18,8 +18,7 @@
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import type { ModPoolEngine } from "../pool/engine.js";
 import {
-  countPrefixes,
-  countSuffixes,
+  effectiveAffixCounts,
   hasAbyssMark,
   hasCraftedMod,
   hasDesecratedMod,
@@ -299,11 +298,12 @@ export function craftingStateToV2State(
     }
   }
 
+  const { nPref, nSuff } = effectiveAffixCounts(state);
   return {
     rarity: v2Rarity,
     hitMask,
-    nPref: Math.min(countPrefixes(state), state.base.maxPrefixes),
-    nSuff: Math.min(countSuffixes(state), state.base.maxSuffixes),
+    nPref,
+    nSuff,
     whittleState,
     sideWhittleMask,
     heavyPad,

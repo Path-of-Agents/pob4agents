@@ -247,7 +247,9 @@ function fuzzyMatchLadder(
         return b !== null && b[0] <= requestedVal && requestedVal <= b[1];
       });
     if (sample.includes(qLow) || tokOk || wordOk) {
-      const poolBonus = spool === "normal" ? 100 : spool === "desecrated" ? 60 : 40;
+      const hasRollableWeight = spool !== "normal" || list.some((x) => x.weight > 0);
+      const poolBonus =
+        spool === "normal" ? (hasRollableWeight ? 100 : 10) : spool === "desecrated" ? 60 : 40;
       const exactSub = list.some((x) => x.statText.toLowerCase().includes(qLow)) ? 50 : 0;
       let minLen = Infinity;
       for (const x of list) {
@@ -447,9 +449,11 @@ export function resolveTargetSpec(
   );
   if (byType.length > 0) {
     const normalOnly = byType.filter((m) => m.sourcePool === "normal");
-    if (normalOnly.length > 0 && normalOnly[0] !== undefined) {
-      const firstT = normalOnly[0].modType;
-      byType = normalOnly.filter((m) => m.modType === firstT);
+    const rollableNormal = normalOnly.filter((m) => m.weight > 0);
+    const preferred = rollableNormal.length > 0 ? rollableNormal : normalOnly;
+    if (preferred.length > 0 && preferred[0] !== undefined) {
+      const firstT = preferred[0].modType;
+      byType = preferred.filter((m) => m.modType === firstT);
     }
   } else {
     byType = fuzzyMatchLadder(candidates, modTiers, qLow, requestedVal, baseSlug, rawQuery);

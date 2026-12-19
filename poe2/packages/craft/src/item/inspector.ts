@@ -12,13 +12,14 @@ import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./cl
 import {
   appendItemLegalityChecks,
   appendRuneAndCorruptionWarnings,
-  buildUnmatchedModPair,
   checkOutOfRangeWarning,
   extractItemRuneSockets,
-  extractRollValues,
-  hybridValsPlausible,
-  pickBestModEntry,
 } from "./mod_matcher.js";
+import {
+  buildUniqueModPair,
+  buildUnmatchedModPair,
+  matchBasePoolModLine,
+} from "./mod_resolution.js";
 
 export { isOmenOfPutrefactionItem, pickBestModEntry } from "./mod_matcher.js";
 
@@ -28,6 +29,7 @@ import { computeNextStepOutcomes, type NextStepOutcomesReport } from "../pool/ou
 import { UnknownBaseError } from "../rules/errors.js";
 import { collectCraft10ItemAdvisories, getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
+  computeOpenSlots,
   countCraftedMods,
   countDesecratedMods,
   craftingModFromEntry,
@@ -47,7 +49,6 @@ import type {
   CraftStructuredWarning,
   ItemCategory,
   ItemRarity,
-  ModEntry,
   StaleBaseWarning,
   WeightConfidence,
   WhittlingReport,
@@ -98,8 +99,10 @@ export interface ItemInspectionReport {
   readonly maxSuffixes: number;
   readonly openPrefixes: number;
   readonly openSuffixes: number;
+  readonly openTotal: number;
   readonly prefixes: readonly InspectedMod[];
   readonly suffixes: readonly InspectedMod[];
+  readonly unknownAffixes: readonly InspectedMod[];
   readonly implicits: readonly string[];
   readonly affinities: readonly ItemAffinityModInfo[];
   readonly craftedModCount: number;
@@ -140,9 +143,21 @@ export interface BasePoolInspectionReport {
 interface ResolvedLinesResult {
   readonly prefixes: InspectedMod[];
   readonly suffixes: InspectedMod[];
+  readonly unknownAffixes: InspectedMod[];
   readonly implicits: string[];
   readonly craftMods: CraftingMod[];
   readonly affinities: ItemAffinityModInfo[];
+}
+
+function pushInspectedMod(
+  im: InspectedMod,
+  prefixes: InspectedMod[],
+  suffixes: InspectedMod[],
+  unknownAffixes: InspectedMod[],
+): void {
+  if (im.affixSide === "prefix") prefixes.push(im);
+  else if (im.affixSide === "suffix") suffixes.push(im);
+  else unknownAffixes.push(im);
 }
 
 function resolveDocumentModLines(
@@ -159,6 +174,7 @@ function resolveDocumentModLines(
   const implicits: string[] = [...doc.implicits];
   const prefixes: InspectedMod[] = [];
   const suffixes: InspectedMod[] = [];
+  const unknownAffixes: InspectedMod[] = [];
   const craftMods: CraftingMod[] = [];
   const affinities: ItemAffinityModInfo[] = [];
 
@@ -177,83 +193,52 @@ function resolveDocumentModLines(
 
     const tr = engine.store.l10n.translateZhStatLine(cleanedText);
     const lookupMod = tr.text;
-    let cleanMod = cleanedText;
-    let chosen: ModEntry | null = null;
-    let matchedCands: readonly ModEntry[] = [];
-    let matchedVals: number[] = [];
-    let matchedLookup = lookupMod;
-    let consumed = 1;
+    const attempt = matchBasePoolModLine({
+      doc,
+      idx,
+      cleanedText,
+      lookupMod,
+      domain,
+      fractured,
+      isCrafted,
+      isDesecrated,
+      patMap,
+      catScalar,
+      engine,
+    });
 
-    if (idx + 1 < doc.rawModLines.length) {
-      const nxtLine = doc.rawModLines[idx + 1];
-      if (nxtLine !== undefined) {
-        const nxt = detectDomainAndStrip(nxtLine.rawLine);
-        if (
-          nxt.domain === domain &&
-          nxt.fractured === fractured &&
-          nxt.isCrafted === isCrafted &&
-          nxt.isDesecrated === isDesecrated
-        ) {
-          const nxtTr = engine.store.l10n.translateZhStatLine(nxt.cleanedText);
-          const comboLookup = `${lookupMod}\n${nxtTr.text}`;
-          const comboRaw = `${cleanMod}\n${nxt.cleanedText}`;
-          const cands = patMap.get(stripNumbersToPattern(comboLookup)) ?? [];
-          if (cands.length > 0) {
-            const cvals = extractRollValues(comboLookup, comboRaw);
-            const bothStandalone =
-              (patMap.get(stripNumbersToPattern(lookupMod))?.length ?? 0) > 0 &&
-              (patMap.get(stripNumbersToPattern(nxtTr.text))?.length ?? 0) > 0;
-            if (!bothStandalone || hybridValsPlausible(cands, cvals, catScalar)) {
-              const cand = pickBestModEntry(cands, {
-                ilvl: doc.ilvl,
-                sideHint: curLine.sideHint,
-                tierHint: curLine.tierHint,
-                nameHint: curLine.nameHint,
-                isCrafted,
-                isDesecrated,
-                vals: cvals,
-                catalystScalar: catScalar,
-              });
-              if (cand !== null) {
-                chosen = cand;
-                cleanMod = comboRaw;
-                matchedLookup = comboLookup;
-                matchedCands = cands;
-                matchedVals = cvals;
-                consumed = 2;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    if (chosen === null) {
-      const cands = patMap.get(stripNumbersToPattern(lookupMod)) ?? [];
-      const cvals = extractRollValues(lookupMod, cleanMod);
-      chosen = pickBestModEntry(cands, {
-        ilvl: doc.ilvl,
+    if (doc.rarity === "UNIQUE") {
+      const uniquePair = buildUniqueModPair({
+        idx,
+        cleanMod: attempt.cleanMod,
+        lookupMod: attempt.matchedLookup,
         sideHint: curLine.sideHint,
-        tierHint: curLine.tierHint,
-        nameHint: curLine.nameHint,
+        fractured,
         isCrafted,
         isDesecrated,
-        vals: cvals,
-        catalystScalar: catScalar,
+        baseSlug: base.poe2dbSlug,
+        translated: tr.translated,
+        basePoolMatch: attempt.chosen,
+        affinityCatalog,
       });
-      if (chosen !== null) {
-        matchedCands = cands;
-        matchedVals = cvals;
+      if (uniquePair.affinity !== null) affinities.push(uniquePair.affinity);
+      if (uniquePair.warning !== null) {
+        structuredWarnings.push(uniquePair.warning);
+        if (uniquePair.warning.severity !== "info") warnings.push(uniquePair.warning.message);
       }
+      craftMods.push(uniquePair.cm);
+      pushInspectedMod(uniquePair.imFields, prefixes, suffixes, unknownAffixes);
+      idx += attempt.consumed;
+      continue;
     }
 
     let cm: CraftingMod;
     let im: InspectedMod;
-    if (chosen !== null) {
+    if (attempt.chosen !== null) {
       const oorWarn = checkOutOfRangeWarning(
-        matchedLookup,
-        matchedCands,
-        matchedVals,
+        attempt.matchedLookup,
+        attempt.matchedCands,
+        attempt.matchedVals,
         catScalar,
         hybridSublinePats,
       );
@@ -261,34 +246,36 @@ function resolveDocumentModLines(
         warnings.push(oorWarn);
         structuredWarnings.push({ code: "OUT_OF_RANGE", severity: "warning", message: oorWarn });
       }
-      const effCrafted = isCrafted || (!isDesecrated && chosen.isCraftedPool);
-      const effDesec = isDesecrated || chosen.sourcePool === "desecrated";
-      cm = craftingModFromEntry(chosen, {
+      const effCrafted = isCrafted || (!isDesecrated && attempt.chosen.isCraftedPool);
+      const effDesec = isDesecrated || attempt.chosen.sourcePool === "desecrated";
+      cm = craftingModFromEntry(attempt.chosen, {
         fractured,
         isCrafted: effCrafted,
         isDesecrated: effDesec,
       });
       im = {
-        rawText: cleanMod,
-        translatedText: matchedLookup,
-        modId: chosen.modId,
-        affixSide: chosen.affixSide,
-        sourcePool: chosen.sourcePool,
-        familyId: chosen.familyId,
-        displayTier: chosen.displayTier,
-        requiredLevel: chosen.requiredLevel,
+        rawText: attempt.cleanMod,
+        translatedText: attempt.matchedLookup,
+        modId: attempt.chosen.modId,
+        affixSide: attempt.chosen.affixSide,
+        sourcePool: attempt.chosen.sourcePool,
+        familyId: attempt.chosen.familyId,
+        displayTier: attempt.chosen.displayTier,
+        requiredLevel: attempt.chosen.requiredLevel,
         isCrafted: effCrafted,
         fractured,
         isDesecrated: effDesec,
         resolved: true,
-        weightConfidence: chosen.weightConfidence,
+        weightConfidence: attempt.chosen.weightConfidence,
       };
     } else {
+      const globalSide = engine.store.getGlobalModSideMap().get(stripNumbersToPattern(lookupMod));
       const side: AffixSide =
-        curLine.sideHint ?? (prefixes.length < base.maxPrefixes ? "prefix" : "suffix");
+        curLine.sideHint ??
+        (globalSide === "prefix" || globalSide === "suffix" ? globalSide : "none");
       const fallback = buildUnmatchedModPair({
         idx,
-        cleanMod,
+        cleanMod: attempt.cleanMod,
         lookupMod,
         side,
         tierHint: curLine.tierHint,
@@ -298,14 +285,12 @@ function resolveDocumentModLines(
         baseSlug: base.poe2dbSlug,
         rarity: doc.rarity,
         translated: tr.translated,
-        inGlobalModPool: engine.store.getGlobalModPatterns().has(stripNumbersToPattern(lookupMod)),
+        inGlobalModPool: globalSide !== undefined,
         affinityCatalog,
       });
       cm = fallback.cm;
       im = fallback.imFields;
-      if (fallback.affinity !== null) {
-        affinities.push(fallback.affinity);
-      }
+      if (fallback.affinity !== null) affinities.push(fallback.affinity);
       if (fallback.warning !== null) {
         warnings.push(fallback.warning.message);
         structuredWarnings.push(fallback.warning);
@@ -313,12 +298,11 @@ function resolveDocumentModLines(
     }
 
     craftMods.push(cm);
-    if (im.affixSide === "prefix") prefixes.push(im);
-    else suffixes.push(im);
-    idx += consumed;
+    pushInspectedMod(im, prefixes, suffixes, unknownAffixes);
+    idx += attempt.consumed;
   }
 
-  return { prefixes, suffixes, implicits, craftMods, affinities };
+  return { prefixes, suffixes, unknownAffixes, implicits, craftMods, affinities };
 }
 
 export interface InspectItemOptions {
@@ -393,14 +377,15 @@ export function inspectItemText(
     });
   }
 
-  const { prefixes, suffixes, implicits, craftMods, affinities } = resolveDocumentModLines(
-    doc,
-    base,
-    engine,
-    warnings,
-    structuredWarnings,
-    options?.affinityCatalog,
-  );
+  const { prefixes, suffixes, unknownAffixes, implicits, craftMods, affinities } =
+    resolveDocumentModLines(
+      doc,
+      base,
+      engine,
+      warnings,
+      structuredWarnings,
+      options?.affinityCatalog,
+    );
   const state = createCraftingState(base, doc.ilvl, {
     rarity: doc.rarity,
     mods: craftMods,
@@ -410,6 +395,13 @@ export function inspectItemText(
     sanctified: doc.sanctified,
   });
   const [maxP, maxS] = maxSlotsForRarity(state);
+  const openSlots = computeOpenSlots({
+    maxP,
+    maxS,
+    knownP: prefixes.length,
+    knownS: suffixes.length,
+    unknown: unknownAffixes.length,
+  });
   const craftedCount = countCraftedMods(state);
   const desecratedCount = countDesecratedMods(state);
   const fracturableCount = countFracturableMods(craftMods);
@@ -428,6 +420,7 @@ export function inspectItemText(
     baseName: base.name,
     prefixes,
     suffixes,
+    unknownAffixes,
     maxP,
     maxS,
     craftedCount,
@@ -453,7 +446,7 @@ export function inspectItemText(
     corrupted: doc.corrupted,
     sanctified: doc.sanctified,
     mirrored: doc.mirrored,
-    mods: [...prefixes, ...suffixes],
+    mods: [...prefixes, ...suffixes, ...unknownAffixes],
   })) {
     warnings.push(note);
   }
@@ -481,10 +474,12 @@ export function inspectItemText(
     replaceableRuneSockets: runeState.replaceableRuneSockets,
     maxPrefixes: maxP,
     maxSuffixes: maxS,
-    openPrefixes: Math.max(0, maxP - prefixes.length),
-    openSuffixes: Math.max(0, maxS - suffixes.length),
+    openPrefixes: openSlots.openPrefixes,
+    openSuffixes: openSlots.openSuffixes,
+    openTotal: openSlots.openTotal,
     prefixes,
     suffixes,
+    unknownAffixes,
     implicits,
     affinities,
     craftedModCount: craftedCount,

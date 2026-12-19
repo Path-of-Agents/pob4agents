@@ -9,8 +9,10 @@ import { getCraft10LeverNote } from "../rules/patch10_advisories.js";
 import {
   blockedFamiliesOf,
   cloneCraftingState,
+  computeOpenSlots,
   countPrefixes,
   countSuffixes,
+  countUnknownSideMods,
   hasAbyssMark,
   hasCraftedMod,
   hasDesecratedMod,
@@ -20,6 +22,7 @@ import {
   hasOpenSuffix,
   lowestConfidence,
   MARK_OF_ABYSS_MOD_ID,
+  maxSlotsForRarity,
 } from "../rules/state_helpers.js";
 import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
 import type {
@@ -117,13 +120,23 @@ function evalAddOrb(
   let p1 = totW > 0 ? hitW / totW : 0.0;
   let extraNote = "";
   if (extraMods && totW > 0) {
-    const openP =
-      sideCon === "suffix" ? 0 : Math.max(0, state.base.maxPrefixes - countPrefixes(state));
-    const openS =
-      sideCon === "prefix" ? 0 : Math.max(0, state.base.maxSuffixes - countSuffixes(state));
-    p1 = exactTwoDrawAddProb(elig, targetIds, openP, openS);
-    if (openP + openS <= 1) {
+    const [maxP, maxS] = maxSlotsForRarity(state, nextRar);
+    const knownP = countPrefixes(state);
+    const knownS = countSuffixes(state);
+    const { openTotal } = computeOpenSlots({
+      maxP,
+      maxS,
+      knownP,
+      knownS,
+      unknown: countUnknownSideMods(state),
+    });
+    const openP = sideCon === "suffix" ? 0 : Math.min(openTotal, Math.max(0, maxP - knownP));
+    const openS = sideCon === "prefix" ? 0 : Math.min(openTotal, Math.max(0, maxS - knownS));
+    const effectiveDraws = Math.min(openTotal, openP + openS);
+    if (effectiveDraws <= 1) {
       extraNote += ", capped_by_open_slots=1";
+    } else {
+      p1 = exactTwoDrawAddProb(elig, targetIds, openP, openS);
     }
   }
   if (hasCat && (state.quality <= 0 || state.catalystTag === null)) {

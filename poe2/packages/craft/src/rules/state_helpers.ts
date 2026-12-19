@@ -211,7 +211,7 @@ export function maxSlotsForRarity(
   rarity?: ItemRarity,
 ): readonly [number, number] {
   const rar = rarity ?? state.rarity;
-  if (rar === "NORMAL") {
+  if (rar === "NORMAL" || rar === "UNIQUE") {
     return [0, 0];
   }
   if (rar === "MAGIC") {
@@ -240,14 +240,101 @@ export function countSuffixes(state: CraftingState): number {
   return n;
 }
 
+export function countUnknownSideMods(state: CraftingState): number {
+  let n = 0;
+  for (const m of state.mods) {
+    if (m.affixSide === "none") {
+      n += 1;
+    }
+  }
+  return n;
+}
+
+export interface OpenSlotCounts {
+  readonly openPrefixes: number;
+  readonly openSuffixes: number;
+  readonly openTotal: number;
+}
+
+/**
+ * Computes conservative per-side and total open affix slot counts for craftable items.
+ * Guarantees `openPrefixes + openSuffixes <= openTotal` for all non-negative counts:
+ * when one side is full (e.g. 3P + 2S + 1U on Rare), unknown-side mods necessarily occupy
+ * the remaining side so open slots become `0P / 0S`; when neither side is full (e.g. 2P + 2S + 1U),
+ * neither side claims an unguaranteed slot beyond `openTotal`.
+ */
+export function computeOpenSlots(params: {
+  readonly maxP: number;
+  readonly maxS: number;
+  readonly knownP: number;
+  readonly knownS: number;
+  readonly unknown: number;
+}): OpenSlotCounts {
+  const maxTotal = Math.max(0, params.maxP + params.maxS);
+  const totalExplicit = params.knownP + params.knownS + params.unknown;
+  const openTotal = Math.max(0, maxTotal - totalExplicit);
+  const capP = Math.max(0, params.maxP - params.knownP);
+  const capS = Math.max(0, params.maxS - params.knownS);
+  const openPrefixes = Math.max(0, Math.min(openTotal, capP - params.unknown));
+  const openSuffixes = Math.max(0, Math.min(openTotal, capS - params.unknown));
+  return { openPrefixes, openSuffixes, openTotal };
+}
+
+export interface EffectiveAffixCounts {
+  readonly nPref: number;
+  readonly nSuff: number;
+  readonly openPrefixes: number;
+  readonly openSuffixes: number;
+  readonly openTotal: number;
+}
+
+/**
+ * Computes effective occupied `(nPref, nSuff)` and open slot counts for a `CraftingState`,
+ * accounting for unknown-side explicit mods (`affixSide === "none"`):
+ * - Total occupied slots `nPref + nSuff` always equals `Math.min(maxP + maxS, knownP + knownS + unknown)`.
+ * - When one side is already full (`knownP >= maxP` or `knownS >= maxS`), all unknown mods fill
+ *   the other side up to its cap (exact deduction).
+ * - When neither side is full, unknown mods deterministically fill remaining capacity up to each
+ *   side's cap so solvers never leak phantom open slots on 5-mod Rare / 2-mod Magic items.
+ */
+export function effectiveAffixCounts(
+  state: CraftingState,
+  rarity?: ItemRarity,
+): EffectiveAffixCounts {
+  const [maxP, maxS] = maxSlotsForRarity(state, rarity);
+  const knownP = countPrefixes(state);
+  const knownS = countSuffixes(state);
+  const unknown = countUnknownSideMods(state);
+  const cappedP = Math.min(knownP, maxP);
+  const cappedS = Math.min(knownS, maxS);
+  const addP = Math.min(unknown, Math.max(0, maxP - cappedP));
+  const addS = Math.min(unknown - addP, Math.max(0, maxS - cappedS));
+  const slots = computeOpenSlots({ maxP, maxS, knownP, knownS, unknown });
+  return {
+    nPref: cappedP + addP,
+    nSuff: cappedS + addS,
+    openPrefixes: slots.openPrefixes,
+    openSuffixes: slots.openSuffixes,
+    openTotal: slots.openTotal,
+  };
+}
+
 export function hasOpenPrefix(state: CraftingState, rarity?: ItemRarity): boolean {
-  const [maxP] = maxSlotsForRarity(state, rarity);
-  return countPrefixes(state) < maxP;
+  const [maxP, maxS] = maxSlotsForRarity(state, rarity);
+  const knownP = countPrefixes(state);
+  const knownS = countSuffixes(state);
+  const unknown = countUnknownSideMods(state);
+  const openTotal = Math.max(0, maxP + maxS - knownP - knownS - unknown);
+  return openTotal > 0 && knownP < maxP;
 }
 
 export function hasOpenSuffix(state: CraftingState, rarity?: ItemRarity): boolean {
-  const [, maxS] = maxSlotsForRarity(state, rarity);
-  return countSuffixes(state) < maxS;
+  const [maxP, maxS] = maxSlotsForRarity(state, rarity);
+  const knownP = countPrefixes(state);
+  const knownS = countSuffixes(state);
+  const unknown = countUnknownSideMods(state);
+  const openTotal = Math.max(0, maxP + maxS - knownP - knownS - unknown);
+  return openTotal > 0 && knownS < maxS;
 }
 
 export function countCraftedMods(state: CraftingState): number {
