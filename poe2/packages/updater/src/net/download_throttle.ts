@@ -2,7 +2,7 @@
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { isProgrammingError, UpdateAppError } from "@pob4agents/platform";
 import { isGitCodeUrl, MAX_DOWNLOAD_CONCURRENCY, MIN_DOWNLOAD_CONCURRENCY } from "../constants.js";
-import { toNetworkUpdateError } from "../errors.js";
+import { EngineLockError, toNetworkUpdateError } from "../errors.js";
 import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
 import { isSignatureVerificationError } from "./signature.js";
 
@@ -333,6 +333,10 @@ const NON_RETRYABLE_UPDATE_REASONS: ReadonlySet<string> = new Set([
 
 function isNonRetryableError(err: unknown): boolean {
   if (isProgrammingError(err) || isSignatureVerificationError(err)) {
+    return true;
+  }
+  // A GitCode wait inside the fetcher found the engine lock taken over: stop, never retry.
+  if (err instanceof EngineLockError) {
     return true;
   }
   if (err instanceof AppError && err.code === "POE2-INVALID-ARGS") {

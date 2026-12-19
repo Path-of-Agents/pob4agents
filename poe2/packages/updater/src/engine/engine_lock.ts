@@ -207,9 +207,12 @@ export async function withEngineUpdateLock<T>(
 }
 
 /**
- * `waiter`, renewing this process's update lock on `engineDir` (when it holds one) before each
- * wait: GitCode waits under the lock can outlast its stale age, and a holder that is alive and
- * waiting must never look stale to a second `pob2 update` or to the daemon.
+ * `waiter`, renewing this process's update lock on `engineDir` (when it holds one) before and
+ * after each wait: GitCode waits under the lock can outlast its stale age, and a holder that is
+ * alive and waiting must never look stale to a second `pob2 update` or to the daemon. A lock
+ * found lost (taken after a gap past the stale age inside a wait: system sleep, a stopped
+ * process) stops the run with `EngineBusyError` before it writes anything, since its new holder
+ * writes now; a renewal that fails for another reason (a sharing violation) carries on.
  */
 export function renewingEngineLockOnWait(
   waiter: GitCodeWaiter | undefined,
@@ -218,14 +221,25 @@ export function renewingEngineLockOnWait(
   if (waiter === undefined) {
     return undefined;
   }
-  const key = normalizeLockKey(path.resolve(engineDir));
+  const eng = path.resolve(engineDir);
+  const key = normalizeLockKey(eng);
+  const renewOrStop = (): void => {
+    const held = heldInProcess.get(key);
+    if (held !== undefined && refreshFileLock(held.lockPath, held.token) === "lost") {
+      throw new EngineBusyError(
+        `Another pob2 process took over updating ${eng} while this one waited for GitCode; let it finish first.`,
+        { details: { engineDir: eng, lockPath: held.lockPath } },
+      );
+    }
+  };
   return {
-    wait: (file, signal) => {
-      const held = heldInProcess.get(key);
-      if (held !== undefined) {
-        refreshFileLock(held.lockPath, held.token);
-      }
-      return waiter.wait(file, signal);
+    wait: async (file, signal) => {
+      renewOrStop();
+      const granted = await waiter.wait(file, signal);
+      // The gap that loses the lock falls inside a wait, and GitCode often serves the file
+      // right after it, so no later wait would look again before the files are written.
+      renewOrStop();
+      return granted;
     },
   };
 }

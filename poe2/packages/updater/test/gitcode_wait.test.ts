@@ -10,6 +10,7 @@ import {
   bootstrapEngine,
   checkAndApplyUpdates,
   createGitCodeWaiter,
+  EngineBusyError,
   type GitCodeWaitEvent,
   type GitCodeWaiter,
   type HttpFetcher,
@@ -85,25 +86,66 @@ function makeRuntimeWithEngine(): { readonly rt: string; readonly eng: string } 
 
 /**
  * A waiter whose sleep records whether a second process could take the engine lock at each wait
- * (stale age 600 s, as the engine lock), then ages the lock an hour, so only a renewal before
- * the next wait keeps it.
+ * (stale age 600 s, as the engine lock), then ages the lock an hour, so only a renewal between
+ * the waits keeps it. At wait `takeOverAt` a second updater takes the lock over instead, as
+ * after a system sleep longer than the stale age. From wait `unreadableAt` to the next one the
+ * lock reads as empty, so a renewal there can tell nothing, as when another process has it open.
  */
-function lockAgingWaiter(lockPath: string): {
+function lockAgingWaiter(
+  lockPath: string,
+  options: {
+    readonly takeOverAt?: number;
+    readonly unreadableAt?: number;
+    readonly calls?: readonly string[];
+  } = {},
+): {
   readonly waiter: GitCodeWaiter;
   readonly heldAtWait: boolean[];
+  readonly newLock: string[];
+  readonly asksAfterTakeover: () => number;
 } {
+  const { takeOverAt, unreadableAt, calls = [] } = options;
   const heldAtWait: boolean[] = [];
+  const newLock: string[] = [];
+  let callsAtTakeover = Number.NaN;
+  let hidden: string | undefined;
   const waiter = createGitCodeWaiter({
     onWait: () => {},
     sleep: async () => {
       heldAtWait.push(tryAcquireFileLock(lockPath, 600) === null);
-      const text = fs.readFileSync(lockPath, "utf8");
+      if (heldAtWait.length === takeOverAt) {
+        fs.rmSync(lockPath);
+        if (tryAcquireFileLock(lockPath, 600) !== null) {
+          newLock.push(fs.readFileSync(lockPath, "utf8"));
+        }
+        callsAtTakeover = calls.length;
+        return;
+      }
+      const text = hidden ?? fs.readFileSync(lockPath, "utf8");
+      hidden = undefined;
+      if (heldAtWait.length === unreadableAt) {
+        hidden = text;
+        fs.writeFileSync(lockPath, "");
+        return;
+      }
       fs.writeFileSync(lockPath, text.replace(/"ts":[\d.]+/, `"ts":${Date.now() / 1000 - 3600}`));
       const old = new Date(Date.now() - 3_600_000);
       fs.utimesSync(lockPath, old, old);
     },
   });
-  return { waiter, heldAtWait };
+  return { waiter, heldAtWait, newLock, asksAfterTakeover: () => calls.length - callsAtTakeover };
+}
+
+/**
+ * That the run stopped at the end of the wait in which the lock was taken over, asking GitCode
+ * nothing more and never retrying, wrote nothing, and left the new holder's lock as it was.
+ */
+function assertStoppedAfterTakeover(eng: string, taken: ReturnType<typeof lockAgingWaiter>): void {
+  assert.equal(taken.heldAtWait.length, 2, "no wait after the takeover");
+  assert.equal(taken.asksAfterTakeover(), 0, "no ask after the takeover");
+  assert.equal(fs.existsSync(path.join(eng, ".staging")), false, "nothing was staged");
+  assert.equal(taken.newLock.length, 1);
+  assert.equal(fs.readFileSync(path.join(eng, LOCK_FILENAME), "utf8"), taken.newLock[0]);
 }
 
 describe("GitCode HTTP 403 wait (explicit commands only)", () => {
@@ -376,6 +418,44 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
         /HTTP 404/,
       );
       assert.deepEqual(heldAtWait, [true, true, true]);
+
+      // Another updater takes the lock over during the second wait, after which the file is
+      // still refused or served at once: either way bootstrap fails with that, asking no more.
+      for (const afterTakeover of [403, 200]) {
+        const target2 = path.join(rt, `taken-engine-${afterTakeover}`);
+        const planned = plannedFetcher({
+          // The precheck, the tag fetch and its ask after the first wait are refused; the next
+          // ask, the first after the takeover, would get `afterTakeover`.
+          [POB2_GITCODE_CHANNEL_JSON_URL]: [403, 403, 403, afterTakeover, 200],
+          [GITCODE_RELEASE]: [404],
+        });
+        const taken = lockAgingWaiter(path.join(target2, LOCK_FILENAME), {
+          takeOverAt: 2,
+          calls: planned.calls,
+        });
+        const err = await bootstrapEngine({
+          runtimeDir: rt,
+          targetDir: target2,
+          source: "gitcode",
+          platform: "win32",
+          env: {},
+          fetcher: planned.fetcher,
+          gitcodeWait: taken.waiter,
+          // Retries allowed, so a lost lock that were retried as a network error would show.
+          maxAttempts: 3,
+          sleep: async () => {},
+        }).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        assert.ok(err instanceof EngineBusyError, `${afterTakeover}: ${String(err)}`);
+        assert.match(
+          err.message,
+          /took over updating .*taken-engine-\d+ while this one waited for GitCode/,
+        );
+        assert.equal(err.details?.lockPath, path.join(target2, LOCK_FILENAME));
+        assertStoppedAfterTakeover(target2, taken);
+      }
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });
     }
@@ -384,7 +464,11 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
   it("renews the engine lock at each GitCode wait under it (update)", async () => {
     const { rt, eng } = makeRuntimeWithEngine();
     try {
-      const { waiter, heldAtWait } = lockAgingWaiter(path.join(eng, LOCK_FILENAME));
+      // A renewal that cannot read the lock around the fifth wait carries on: only a lock found
+      // lost stops the update.
+      const { waiter, heldAtWait } = lockAgingWaiter(path.join(eng, LOCK_FILENAME), {
+        unreadableAt: 5,
+      });
       // No installed tag, so the release files are fetched under the lock, and stay refused.
       const lasting = plannedFetcher({
         [POB2_GITCODE_CHANNEL_JSON_URL]: [200],
@@ -407,6 +491,41 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
       assert.deepEqual(new Set(heldAtWait), new Set([true]));
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });
+    }
+
+    // Another updater takes the lock over during the second wait, after which the release files
+    // are still refused or served at once: either way this update steps aside.
+    for (const afterTakeover of [403, 200]) {
+      const second = makeRuntimeWithEngine();
+      try {
+        const planned = plannedFetcher({
+          [POB2_GITCODE_CHANNEL_JSON_URL]: [200],
+          // SHA256SUMS.txt and its .sig are refused once each; asks after the takeover would get
+          // `afterTakeover`.
+          [GITCODE_RELEASE]: [403, 403, afterTakeover],
+        });
+        const taken = lockAgingWaiter(path.join(second.eng, LOCK_FILENAME), {
+          takeOverAt: 2,
+          calls: planned.calls,
+        });
+        const snap = await checkAndApplyUpdates({
+          runtimeDir: second.rt,
+          engineDir: second.eng,
+          source: "gitcode",
+          platform: "win32",
+          env: {},
+          fetcher: planned.fetcher,
+          gitcodeWait: taken.waiter,
+          maxAttempts: 3,
+          sleep: async () => {},
+        });
+        assert.equal(snap.state, STATE_UP_TO_DATE, String(afterTakeover));
+        assert.equal(snap.updateAvailable, true);
+        assert.match(String(snap.updateSkipped), /took over updating .* while this one waited/);
+        assertStoppedAfterTakeover(second.eng, taken);
+      } finally {
+        fs.rmSync(second.rt, { recursive: true, force: true });
+      }
     }
   });
 
