@@ -5,8 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { AGENT_SKILL_DIRS } from "../src/skill/skill_dirs.js";
 import {
-  GLOBAL_SKILL_SYNC_REL_DIRS,
   hasGlobalSkillSyncCandidate,
   syncDeployedSkills,
   writeManagedSkillManifest,
@@ -101,7 +101,7 @@ describe("deployed skill auto-sync", () => {
         assert.equal(fs.existsSync(absent), false, `must not create absent agent dir: ${absent}`);
       }
 
-      assert.equal(GLOBAL_SKILL_SYNC_REL_DIRS.length >= 6, true);
+      assert.equal(AGENT_SKILL_DIRS.length >= 6, true);
 
       const beforeMtime = fs.statSync(path.join(agentsDir, "SKILL.md")).mtimeMs;
       const second = syncDeployedSkills(BUNDLE_V2, { homeDir });

@@ -9,9 +9,9 @@ import {
   assertPackagedAssetsHealth,
   type PackagedAssetsHealthReport,
 } from "../assets/ssot_assets.js";
+import { SETUP_SKILL_DIRS } from "../skill/skill_dirs.js";
 import {
   resolveSkillHomeDir,
-  SKILL_SETUP_REL_DIRS,
   type SkillSyncErrorEntry,
   type SkillSyncRefreshedEntry,
   type SkillSyncSkippedEntry,
@@ -248,7 +248,7 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
     readonly dir: string;
   }> = [];
   if (resolvedWorkspace !== null) {
-    for (const relSegments of SKILL_SETUP_REL_DIRS) {
+    for (const { relSegments } of SETUP_SKILL_DIRS) {
       targetSpecs.push({
         scope: "workspace",
         rootDir: resolvedWorkspace,
@@ -258,7 +258,7 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
     }
   }
   if (resolvedHome !== null) {
-    for (const relSegments of SKILL_SETUP_REL_DIRS) {
+    for (const { relSegments } of SETUP_SKILL_DIRS) {
       targetSpecs.push({
         scope: "global",
         rootDir: resolvedHome,

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { echoPath } from "@pob4agents/core";
 import { atomicWriteFile, readJsonRecord } from "@pob4agents/platform";
+import { AGENT_SKILL_DIRS, SETUP_SKILL_DIRS } from "./skill_dirs.js";
 import {
   auditTargetInternalPaths,
   formatSkillSyncError,
@@ -19,29 +20,6 @@ import {
   type SkillSyncSkipReason,
   tryRealpath,
 } from "./skill_sync_guards.js";
-
-/**
- * Default relative skill directories deployed by `pob2 setup` (workspace and global).
- * Kept as a single source of truth shared with `cli/setup.ts`.
- */
-export const SKILL_SETUP_REL_DIRS: readonly (readonly string[])[] = [
-  [".claude", "skills", "pob2"],
-  [".dsh", "skills", "pob2"],
-  [".agents", "skills", "pob2"],
-] as const;
-
-/**
- * Single source of truth for global Agent Skill directories checked when refreshing
- * already-deployed `pob2` skill copies.
- */
-export const GLOBAL_SKILL_SYNC_REL_DIRS: readonly (readonly string[])[] = [
-  [".agents", "skills", "pob2"],
-  [".claude", "skills", "pob2"],
-  [".dsh", "skills", "pob2"],
-  [".pi", "agent", "skills", "pob2"],
-  [".codex", "skills", "pob2"],
-  [".gemini", "antigravity", "skills", "pob2"],
-] as const;
 
 const SKILL_MANAGED_MANIFEST_SCHEMA_VERSION = 1;
 
@@ -120,7 +98,7 @@ export function resolveSkillHomeDir(options: ResolveSkillHomeOptions = {}): stri
  */
 export function hasGlobalSkillSyncCandidate(options: ResolveSkillHomeOptions = {}): boolean {
   const homeDir = resolveSkillHomeDir(options);
-  for (const relSegments of GLOBAL_SKILL_SYNC_REL_DIRS) {
+  for (const { relSegments } of AGENT_SKILL_DIRS) {
     if (lstatSafe(path.join(homeDir, ...relSegments)).kind !== "missing") {
       return true;
     }
@@ -305,11 +283,11 @@ function buildCandidates(
     candidates.push({ scope, rootDir, relSegments, dir });
   };
 
-  for (const relSegments of GLOBAL_SKILL_SYNC_REL_DIRS) {
+  for (const { relSegments } of AGENT_SKILL_DIRS) {
     pushCandidate("global", homeDir, relSegments);
   }
   if (workspaceDir !== null) {
-    for (const relSegments of SKILL_SETUP_REL_DIRS) {
+    for (const { relSegments } of SETUP_SKILL_DIRS) {
       pushCandidate("workspace", workspaceDir, relSegments);
     }
   }
