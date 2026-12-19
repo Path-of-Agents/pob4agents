@@ -65,8 +65,6 @@ export {
   DPS_TOLERANCE_RATIO,
   GOLDEN_PRIMARY_DPS,
   type GtConsistencySummary,
-  INTENTIONAL_TIGHTENING_RULES,
-  type IntentionalTighteningRule,
   type NumericTolerance,
   type ParityCheckRecord,
   type ParityComparisonResult,
@@ -78,5 +76,4 @@ export {
   type ParityTarget,
   type ParityTrackId,
   type RegisteredCommandsMap,
-  type TighteningId,
 } from "./types.js";

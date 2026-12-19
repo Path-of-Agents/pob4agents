@@ -234,7 +234,7 @@ regex waystone (--avoid <b1,b2,...> | --list) [--min-quant N] [--min-pack N] [--
 
 ## 7. Intentional Tightening vs the Frozen Python Oracle (`#TG-TS1 ~ #TG-TS16`)
 
-The Python oracle was frozen during Phase 1, its outputs were recorded into `tools/golden-parity/fixtures/oracle_snapshots.json`, and Phase 2 retired it to `poe2/deprecated/oracle/` (not shipped or run). The TypeScript track intentionally tightens these behaviors (`#TG-TS1 ~ #TG-TS10`) to prevent agent context blowups, Windows argv overflow (`WinError 206`), silent no-op regressions and malformed-URL redaction crashes, to keep PoE1 refusals from naming PoE1 commands, and to install only third-party engine files their publisher signed. Parity checks against these cases MUST supply an `IntentionalTighteningRule` in `tools/golden-parity` (`CompareOptions.intentionalTightening`) so intentional TS `exit 1` rejections pass parity instead of triggering false `exit_code_mismatch` failures.
+The Python oracle was frozen during Phase 1, its outputs were recorded into `tools/golden-parity/fixtures/oracle_snapshots.json`, and Phase 2 retired it to `poe2/deprecated/oracle/` (not shipped or run). The TypeScript track intentionally tightens these behaviors (`#TG-TS1 ~ #TG-TS10`) to prevent agent context blowups, Windows argv overflow (`WinError 206`), silent no-op regressions and malformed-URL redaction crashes, to keep PoE1 refusals from naming PoE1 commands, and to install only third-party engine files their publisher signed.
 
 | ID | Scope | Intentional Tightening vs Frozen Python Oracle | Normative TS Contract |
 |---|---|---|---|
