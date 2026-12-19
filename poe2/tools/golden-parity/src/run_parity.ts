@@ -6,13 +6,7 @@ import { fileURLToPath } from "node:url";
 import { runGatesVerification } from "./gates/runner.js";
 import { runGtFixturesVerification } from "./gt_fixtures_runner.js";
 import { runOracleParity } from "./oracle/parity.js";
-import {
-  createSnapshotEntryFromResult,
-  getOracleSnapshotResult,
-  loadOracleSnapshots,
-  missingOracleSnapshotKeys,
-  writeOracleSnapshots,
-} from "./oracle/snapshots.js";
+import { loadOracleSnapshots, missingOracleSnapshotKeys } from "./oracle/snapshots.js";
 import {
   discoverRepoRoot,
   resolveCandidateTarget,
@@ -29,11 +23,11 @@ import {
   type ParityRunOptions,
   type ParitySuiteName,
   type ParitySuiteReport,
+  type ParityTarget,
 } from "./types.js";
 
 const VALID_SUITES: ReadonlySet<ParitySuiteName> = new Set([
   "fixtures",
-  "smoke",
   "gates",
   "oracle",
   "gt",
@@ -43,7 +37,6 @@ const VALID_SUITES: ReadonlySet<ParitySuiteName> = new Set([
 function isParitySuiteName(value: string): value is ParitySuiteName {
   return (
     value === "fixtures" ||
-    value === "smoke" ||
     value === "gates" ||
     value === "oracle" ||
     value === "gt" ||
@@ -203,99 +196,51 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
   return checks;
 }
 
-export function runSmokeParity(
-  paths: ParityPaths,
-  options: ParityRunOptions = {},
-): {
-  oracleReady: boolean;
-  candidateReady: boolean;
-  checks: ParityCheckRecord[];
-} {
-  const recordMode = options.recordOracle === true;
-  const oracle = resolveOracleTarget(paths, {
-    recordOracle: recordMode,
-    oracleDir: options.oracleDir,
-  });
-  const candidate = resolveCandidateTarget(paths);
-  const checks: ParityCheckRecord[] = [];
+const PREFLIGHT_STDERR_HEAD_LINES = 8;
+const PREFLIGHT_REBUILD_HINT = "rebuild it from poe2/ with `pnpm golden-parity`";
 
-  if (!oracle.ready || !candidate.ready) {
-    checks.push({
-      name: "smoke.cli_help_and_version",
+function headLines(text: string, max: number): string {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+    .slice(0, max)
+    .join("\n");
+}
+
+/**
+ * Every live check spawns the built CLI, so a build that cannot start (missing, or stale and
+ * importing a module that is gone) would fail each of them with the same bare exit code. It is
+ * probed once instead, and its own error is reported.
+ */
+export function preflightCandidate(
+  paths: ParityPaths,
+  candidate: ParityTarget = resolveCandidateTarget(paths),
+): ParityCheckRecord | null {
+  if (!candidate.ready) {
+    return {
+      name: "candidate.preflight",
       passed: false,
       skipped: false,
-      detail: `Smoke parity unavailable (oracleReady=${oracle.ready}, candidateReady=${candidate.ready})`,
+      detail: `${candidate.label}: the live suites did not run; ${PREFLIGHT_REBUILD_HINT}`,
       diffs: [],
-    });
-    return { oracleReady: oracle.ready, candidateReady: candidate.ready, checks };
+    };
   }
-
-  const existingSnapshots = loadOracleSnapshots(paths.oracleSnapshotsPath);
-  const recordedEntries = { ...(existingSnapshots?.entries ?? {}) };
-
-  const oracleHelp = recordMode
-    ? runCommandSync(oracle.buildCommand(["--help"]), {
-        cwd: paths.repoRoot,
-        env: oracle.env,
-        timeoutMs: 30_000,
-      })
-    : getOracleSnapshotResult(existingSnapshots, "smoke.cli_help");
-  const candHelp = runCommandSync(candidate.buildCommand(["--help"]), {
+  const res = runCommandSync(candidate.buildCommand(["--version"]), {
     cwd: paths.repoRoot,
     env: candidate.env,
     timeoutMs: 30_000,
   });
-  if (recordMode) {
-    recordedEntries["smoke.cli_help"] = createSnapshotEntryFromResult("--help", oracleHelp);
+  if (res.exitCode === 0) {
+    return null;
   }
-  const helpOk =
-    oracleHelp.exitCode === 0 &&
-    candHelp.exitCode === 0 &&
-    oracleHelp.stdout.trim().length > 0 &&
-    candHelp.stdout.trim().length > 0;
-  checks.push({
-    name: "smoke.cli_help",
-    passed: helpOk,
+  const output = res.stderr.trim().length > 0 ? res.stderr : (res.spawnError ?? res.stdout);
+  return {
+    name: "candidate.preflight",
+    passed: false,
     skipped: false,
-    detail: `oracleExit=${oracleHelp.exitCode}, candidateExit=${candHelp.exitCode}`,
+    detail: `${candidate.label} --version exited ${res.exitCode}, so the live suites did not run; ${PREFLIGHT_REBUILD_HINT}. stderr:\n${headLines(output, PREFLIGHT_STDERR_HEAD_LINES)}`,
     diffs: [],
-  });
-
-  const oracleVer = recordMode
-    ? runCommandSync(oracle.buildCommand(["--version"]), {
-        cwd: paths.repoRoot,
-        env: oracle.env,
-        timeoutMs: 30_000,
-      })
-    : getOracleSnapshotResult(existingSnapshots, "smoke.cli_version");
-  const candVer = runCommandSync(candidate.buildCommand(["--version"]), {
-    cwd: paths.repoRoot,
-    env: candidate.env,
-    timeoutMs: 30_000,
-  });
-  if (recordMode) {
-    recordedEntries["smoke.cli_version"] = createSnapshotEntryFromResult("--version", oracleVer);
-    writeOracleSnapshots(paths.oracleSnapshotsPath, {
-      schemaVersion: 1,
-      source: "frozen-python-oracle-phase1",
-      recordedAt: new Date().toISOString().slice(0, 10),
-      entries: recordedEntries,
-    });
-  }
-  const verOk =
-    oracleVer.exitCode === 0 &&
-    candVer.exitCode === 0 &&
-    oracleVer.stdout.trim().length > 0 &&
-    candVer.stdout.trim().length > 0;
-  checks.push({
-    name: "smoke.cli_version",
-    passed: verOk,
-    skipped: false,
-    detail: `oracle="${oracleVer.stdout.trim()}", candidate="${candVer.stdout.trim()}"`,
-    diffs: [],
-  });
-
-  return { oracleReady: oracle.ready, candidateReady: candidate.ready, checks };
+  };
 }
 
 export async function runParitySuite(
@@ -319,25 +264,30 @@ export async function runParitySuite(
   if (suite === "fixtures" || suite === "all") {
     checks.push(...verifyGoldenFixtures(paths));
   }
-  if (suite === "smoke" || suite === "all") {
-    const smoke = runSmokeParity(paths, options);
-    oracleReady = smoke.oracleReady;
-    candidateReady = smoke.candidateReady;
-    checks.push(...smoke.checks);
+  const gtDir =
+    suite === "gt" || suite === "all"
+      ? resolveGtFixturesDir(options.gtFixturesDir, options.env)
+      : null;
+  const runsCandidate =
+    suite === "gates" || suite === "oracle" || suite === "all" || gtDir !== null;
+  const preflight = runsCandidate ? preflightCandidate(paths) : null;
+  if (preflight !== null) {
+    checks.push(preflight);
+    candidateReady = false;
   }
-  if (suite === "gates" || suite === "all") {
+  const live = runsCandidate && preflight === null;
+  if (live && (suite === "gates" || suite === "all")) {
     const gates = await runGatesVerification(paths, options);
     candidateReady = gates.candidateReady;
     checks.push(...gates.checks);
   }
-  if (suite === "oracle" || suite === "all") {
+  if (live && (suite === "oracle" || suite === "all")) {
     const oracleRes = await runOracleParity(paths, options);
     oracleReady = oracleRes.oracleReady;
     candidateReady = oracleRes.candidateReady;
     checks.push(...oracleRes.checks);
   }
   if (suite === "gt" || suite === "all") {
-    const gtDir = resolveGtFixturesDir(options.gtFixturesDir, options.env);
     if (gtDir === null) {
       checks.push({
         name: "gt.trilingual_fixtures",
@@ -347,7 +297,7 @@ export async function runParitySuite(
           "Skipped external GT fixtures batch (pass --gt-fixtures-dir <dir> or set POB2_GT_FIXTURES_DIR)",
         diffs: [],
       });
-    } else {
+    } else if (live) {
       const gtRes = await runGtFixturesVerification(paths, gtDir, options);
       candidateReady = gtRes.candidateReady;
       checks.push(...gtRes.checks);
@@ -428,9 +378,7 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
     } else if (arg === "--suite" || arg.startsWith("--suite=")) {
       const { val, step } = readOptionValue(argv, i, "--suite");
       if (!isParitySuiteName(val) || !VALID_SUITES.has(val)) {
-        throw new Error(
-          `Invalid --suite value '${val}' (expected fixtures|smoke|gates|oracle|gt|all)`,
-        );
+        throw new Error(`Invalid --suite value '${val}' (expected fixtures|gates|oracle|gt|all)`);
       }
       suite = val;
       i += step;
@@ -470,7 +418,7 @@ export async function runParityCli(argv: readonly string[]): Promise<number> {
 
   if (args.help) {
     console.log(
-      "Usage: golden-parity [--suite fixtures|smoke|gates|oracle|gt|all] [--root <dir>] [--gt-fixtures-dir <dir>] [--engine-dir <dir>] [--record-oracle --oracle-dir <dir>] [--json] [--help]",
+      "Usage: golden-parity [--suite fixtures|gates|oracle|gt|all] [--root <dir>] [--gt-fixtures-dir <dir>] [--engine-dir <dir>] [--record-oracle --oracle-dir <dir>] [--json] [--help]",
     );
     return 0;
   }

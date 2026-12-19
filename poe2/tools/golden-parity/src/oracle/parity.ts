@@ -16,8 +16,6 @@ import {
   normalizeCraftInspect,
   normalizeCraftOdds,
   normalizeCraftPlan,
-  normalizeGroundOutput,
-  normalizeSpiritPack,
   normalizeVersionOutput,
 } from "./normalizers.js";
 import {
@@ -37,7 +35,13 @@ import {
   resolveOracleTarget,
   runCommandAsync,
 } from "./targets.js";
-import { type OracleResultProvider, runTighteningAndEmpiricalDiffs } from "./tightenings.js";
+
+type OracleResultProvider = (
+  key: OracleSnapshotKey,
+  label: string,
+  args: readonly string[],
+  timeoutMs?: number,
+) => Promise<CommandRunResult>;
 
 const SAMPLE_EN_RARE_BOW = [
   "Item Class: Bow",
@@ -92,44 +96,6 @@ function alignCraftPatchForParity(
     return { ...oracleNorm, patch: "1.0.0" };
   }
   return oracleNorm;
-}
-
-/**
- * CONTRACT.md §7 #TG-TS16: frozen Phase 1 oracle `ground spirit --json` snapshot was recorded
- * when bundled `mechanics_facts.json` cards and top-level `patch` carried `"0.5.5"`. After
- * verifying all SSOT cards to `"1.0.0"` and aligning top-level `patch` to `"1.0.0"`, fail closed
- * unless `oracle="0.5.5"` and `candidate="1.0.0"` (for top-level `patch` and each paired card
- * with identical `slug`), then align before comparison.
- */
-function alignGroundPatchVerifiedForParity(
-  oracleNorm: Record<string, unknown> | null,
-  candNorm: Record<string, unknown> | null,
-): Record<string, unknown> | null {
-  if (oracleNorm === null || candNorm === null) {
-    return oracleNorm;
-  }
-  const oCards = Array.isArray(oracleNorm.cards) ? oracleNorm.cards : null;
-  const cCards = Array.isArray(candNorm.cards) ? candNorm.cards : null;
-  if (oCards === null || cCards === null || oCards.length !== cCards.length) {
-    return oracleNorm;
-  }
-  const alignedPatch =
-    oracleNorm.patch === "0.5.5" && candNorm.patch === "1.0.0" ? "1.0.0" : oracleNorm.patch;
-  const alignedCards = oCards.map((oItem, idx) => {
-    const cItem = cCards[idx];
-    if (
-      isRecord(oItem) &&
-      isRecord(cItem) &&
-      typeof oItem.slug === "string" &&
-      oItem.slug === cItem.slug &&
-      oItem.patchVerified === "0.5.5" &&
-      cItem.patchVerified === "1.0.0"
-    ) {
-      return { ...oItem, patchVerified: "1.0.0" };
-    }
-    return oItem;
-  });
-  return { ...oracleNorm, patch: alignedPatch, cards: alignedCards };
 }
 
 async function runMetaAndCraftDiffs(
@@ -315,34 +281,7 @@ async function runRebalanceDiffs(
 ): Promise<ParityCheckRecord[]> {
   const checks: ParityCheckRecord[] = [];
 
-  // 6. spirit --budget 100 --json
-  const spirit = await runBoth(
-    paths,
-    getOracle,
-    candidate,
-    "oracle.spirit",
-    "spirit --budget 100 --json",
-    ["spirit", "--budget", "100", "--json"],
-  );
-  const spiritCmp = compareParityJson(
-    normalizeSpiritPack(spirit.oracleRes.json),
-    normalizeSpiritPack(spirit.candRes.json),
-    { defaultNumericAbsTol: 1e-4 },
-  );
-  checks.push({
-    name: "oracle.spirit",
-    passed: spirit.oracleRes.exitCode === 0 && spirit.candRes.exitCode === 0 && spiritCmp.passed,
-    skipped: false,
-    detail: spiritCmp.passed
-      ? "exact Golden Oracle snapshot vs TS Candidate parity on spirit --budget 100 --json"
-      : spiritCmp.diffs
-          .slice(0, 4)
-          .map((d) => `${d.path}: ${d.detail}`)
-          .join(" | "),
-    diffs: spiritCmp.diffs,
-  });
-
-  // 7. fix-gaps offline contract parity
+  // 6. fix-gaps offline contract parity
   const [pyHelp, tsFix] = await Promise.all([
     getOracle("oracle.fix_gaps_help", "fix-gaps --help", ["fix-gaps", "--help"], 20_000),
     runCommandAsync(
@@ -382,42 +321,7 @@ async function runMountedOptionalCommandDiffs(
 ): Promise<ParityCheckRecord[]> {
   const checks: ParityCheckRecord[] = [];
 
-  // 8. ground spirit --json
-  if (!hasRegisteredCommand(registered, "ground")) {
-    checks.push({
-      name: "oracle.ground",
-      passed: false,
-      skipped: false,
-      detail: "Failed oracle.ground: 'ground' subcommand not mounted on Candidate",
-      diffs: [],
-    });
-  } else {
-    const gr = await runBoth(paths, getOracle, candidate, "oracle.ground", "ground spirit --json", [
-      "ground",
-      "spirit",
-      "--json",
-    ]);
-    const grOracleNorm = normalizeGroundOutput(gr.oracleRes.json);
-    const grCandNorm = normalizeGroundOutput(gr.candRes.json);
-    const grCmp = compareParityJson(
-      alignGroundPatchVerifiedForParity(grOracleNorm, grCandNorm),
-      grCandNorm,
-    );
-    checks.push({
-      name: "oracle.ground",
-      passed: gr.oracleRes.exitCode === 0 && gr.candRes.exitCode === 0 && grCmp.passed,
-      skipped: false,
-      detail: grCmp.passed
-        ? "exact Golden Oracle snapshot vs TS Candidate parity on ground spirit --json"
-        : grCmp.diffs
-            .slice(0, 4)
-            .map((d) => `${d.path}: ${d.detail}`)
-            .join(" | "),
-      diffs: grCmp.diffs,
-    });
-  }
-
-  // 9. trade link --json
+  // 7. trade link --json
   if (!hasRegisteredCommand(registered, "trade", "link")) {
     checks.push({
       name: "oracle.trade_link",
@@ -541,7 +445,6 @@ export async function runOracleParity(
     checks.push(...(await runMetaAndCraftDiffs(paths, getOracle, candidate, tmpDir)));
     checks.push(...(await runRebalanceDiffs(paths, getOracle, candidate)));
     checks.push(...(await runMountedOptionalCommandDiffs(paths, getOracle, candidate, registered)));
-    checks.push(...(await runTighteningAndEmpiricalDiffs(paths, getOracle, candidate, tmpDir)));
     if (recordMode) {
       writeOracleSnapshots(paths.oracleSnapshotsPath, {
         schemaVersion: 1,

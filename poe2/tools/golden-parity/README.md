@@ -11,13 +11,15 @@ Python-free golden contract & parity harness comparing committed **Golden Oracle
 - `fixtures/tablets/`: EN/TW/CN Ctrl+C tablet fixtures and `manifest.json` expected assertions.
 - `fixtures/workloads/`: `craft_cases.json`, `relic_pool_45.json`, and 23-case `chaos_payloads.json`.
 - `src/oracle/targets.ts`, `src/oracle/snapshots.ts`: the recorded oracle snapshots (`fixtures/oracle_snapshots.json`) and their loader, TypeScript CLI (`apps/cli`) discovery, isolated `POB2_*` env builder, dynamic engine discovery (`POB2_ENGINE_DIR` / `%LOCALAPPDATA%/pob4agents2/engine`), process runners, and the optional `--record-oracle` runner for an external oracle (`--oracle-dir` or `POB2_EXTERNAL_ORACLE_DIR`, such as `poe2/deprecated/oracle`).
-- `src/comparator.ts`: Structural JSON diff comparator (`compareParityJson` / `compareJsonValues` / `compareCommandResults`) with numeric tolerances, `IntentionalTighteningRule` support, and Gate 2/3 contract validators.
+- `src/comparator.ts`: Structural JSON diff comparator (`compareParityJson` / `compareJsonValues` / `compareCommandResults`) with numeric tolerances and Gate 2/3 contract validators.
 - `src/gates/` (`runner`, `tablet`, `regex`, `workloads`, `stage3`): Live Candidate verification for Gate 1, Gate 2 (including loopback HTTP `401` CN L0 fallback zero-leak check), Gate 3 (`<=50`-rune regex), Workloads S1/S2/S4, `#TG-TS1~TS5`, and `#34-B1~B6`.
-- `src/oracle/` (`parity`, `normalizers`, `tightenings`): recorded oracle output vs TypeScript Candidate black-box diff runner routed through `compareParityJson` + `IntentionalTighteningRule`.
+- `src/oracle/` (`parity`, `normalizers`): recorded oracle output vs TypeScript Candidate black-box diff runner routed through `compareParityJson`.
 - `src/gt_fixtures_runner.ts`: Optional external `--gt-fixtures-dir <dir>` (or `POB2_GT_FIXTURES_DIR`) batch verifier across trilingual `clipboard/{en,cn,tw,negative}/**/*.txt` fixtures.
-- `src/run_parity.ts`: CLI parity runner (`--suite fixtures|smoke|gates|oracle|gt|all`).
+- `src/run_parity.ts`: CLI parity runner (`--suite fixtures|gates|oracle|gt|all`).
 
 ## Usage
+
+From `poe2/`, `pnpm golden-parity` rebuilds the TypeScript CLI (`apps/cli`) and this tool (`tsc -b --force`, so build output that went missing is written again), then runs every suite (`--suite all`, the package's `parity` and `parity:all` scripts). The `parity:*` scripts and the commands below run against the existing build. Before the live suites (`gates`, `oracle`, `gt` with a fixtures dir) the CLI's `--version` runs once; a build that cannot start is reported as one failed `candidate.preflight` check with the head of its stderr, and the live suites do not run.
 
 ```bash
 # Offline fixture integrity verification (fast default)

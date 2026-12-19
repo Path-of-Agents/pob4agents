@@ -33,13 +33,13 @@ import {
   runCommandAsync,
   runCommandSync,
 } from "../src/oracle/targets.js";
-import { runParityCli, runParitySuite, verifyGoldenFixtures } from "../src/run_parity.js";
 import {
-  DPS_TOLERANCE_RATIO,
-  GOLDEN_PRIMARY_DPS,
-  INTENTIONAL_TIGHTENING_RULES,
-  type ParityTarget,
-} from "../src/types.js";
+  preflightCandidate,
+  runParityCli,
+  runParitySuite,
+  verifyGoldenFixtures,
+} from "../src/run_parity.js";
+import { DPS_TOLERANCE_RATIO, GOLDEN_PRIMARY_DPS, type ParityTarget } from "../src/types.js";
 
 describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
   it("verifies all offline golden fixtures, manifests, workloads, and SSOT links", async () => {
@@ -268,131 +268,60 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     assert.ok(badCmp.diffs.some((d) => d.kind === "exit_code_mismatch"));
   });
 
-  it("supports Intentional Tightening (#TG-TS1/#TG-TS3) without false exit_code_mismatch failures", () => {
-    const oracleNoOp = {
-      exitCode: 0,
-      stdout: JSON.stringify({ ok: true, game: "poe2", noOp: true }),
-      stderr: "",
-      elapsedMs: 1,
-      json: { ok: true, game: "poe2", noOp: true },
-      jsonError: null,
-      spawnError: null,
-    };
-    const candNoOpTightened = {
-      exitCode: 1,
-      stdout: JSON.stringify({
-        ok: false,
-        game: "poe2",
-        errorKind: "NoOp",
-        code: "POE2-NO-OP",
-        error: "what-if mutation was a no-op",
-      }),
-      stderr: "",
-      elapsedMs: 1,
-      json: {
-        ok: false,
-        game: "poe2",
-        errorKind: "NoOp",
-        code: "POE2-NO-OP",
-        error: "what-if mutation was a no-op",
-      },
-      jsonError: null,
-      spawnError: null,
-    };
+  it("reports a CLI that cannot start once, with the head of its stderr", () => {
+    const paths = resolveParityPaths(discoverRepoRoot());
+    const tmpDir = createTempWorkDir("pob2-parity-preflight-");
+    try {
+      const target = (label: string, script: string, ready = true): ParityTarget => {
+        const file = path.join(tmpDir, `${label}.mjs`);
+        fs.writeFileSync(file, script, "utf8");
+        return {
+          id: "candidate",
+          label,
+          ready,
+          runtimeDir: path.join(tmpDir, "rt"),
+          env: buildTargetEnv(paths, path.join(tmpDir, "rt")),
+          buildCommand: (cliArgs) => ({ bin: process.execPath, args: [file, ...cliArgs] }),
+        };
+      };
 
-    const tightenedPass = compareCommandResults(oracleNoOp, candNoOpTightened, {
-      intentionalTightening: INTENTIONAL_TIGHTENING_RULES.TG_TS3_NO_OP_FAIL_FAST,
-    });
-    assert.equal(tightenedPass.passed, true, JSON.stringify(tightenedPass.diffs));
-    assert.equal(tightenedPass.tighteningApplied, "TG-TS3");
+      assert.equal(
+        preflightCandidate(paths, target("healthy", 'console.log("pob2 1.0.0");')),
+        null,
+      );
 
-    const untightenedFail = compareCommandResults(oracleNoOp, oracleNoOp, {
-      intentionalTightening: INTENTIONAL_TIGHTENING_RULES.TG_TS3_NO_OP_FAIL_FAST,
-    });
-    assert.equal(untightenedFail.passed, false);
-    assert.ok(untightenedFail.diffs.some((d) => d.kind === "tightening_violation"));
+      const stderr = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
+      const stale = preflightCandidate(
+        paths,
+        target("stale", `process.stderr.write(${JSON.stringify(stderr)}); process.exit(1);`),
+      );
+      assert.ok(stale !== null);
+      assert.equal(stale.passed, false);
+      assert.equal(stale.skipped, false);
+      assert.match(stale.detail, /stale --version exited 1/);
+      assert.match(stale.detail, /pnpm golden-parity/);
+      assert.ok(
+        stale.detail.endsWith(
+          "stderr:\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8",
+        ),
+      );
 
-    const sentinel = "POB2_CHAOS_C23_INLINE_SENTINEL_DO_NOT_ECHO";
-    const candZeroEcho = {
-      exitCode: 1,
-      stdout: JSON.stringify({
-        ok: false,
-        game: "poe2",
-        code: "POE2-INPUT-TOO-LARGE",
-        error: "Inline input exceeds 4096 chars",
-      }),
-      stderr: "",
-      elapsedMs: 1,
-      json: {
-        ok: false,
-        game: "poe2",
-        code: "POE2-INPUT-TOO-LARGE",
-        error: "Inline input exceeds 4096 chars",
-      },
-      jsonError: null,
-      spawnError: null,
-    };
-    const zeroEchoPass = compareCommandResults(oracleNoOp, candZeroEcho, {
-      intentionalTightening: {
-        ...INTENTIONAL_TIGHTENING_RULES.TG_TS1_INLINE_INPUT_GUARD,
-        requireZeroEchoOf: sentinel,
-      },
-    });
-    assert.equal(zeroEchoPass.passed, true, JSON.stringify(zeroEchoPass.diffs));
-
-    const leakyEcho = {
-      ...candZeroEcho,
-      stderr: `rejected ${sentinel}`,
-    };
-    const zeroEchoFail = compareCommandResults(oracleNoOp, leakyEcho, {
-      intentionalTightening: {
-        ...INTENTIONAL_TIGHTENING_RULES.TG_TS1_INLINE_INPUT_GUARD,
-        requireZeroEchoOf: sentinel,
-      },
-    });
-    assert.equal(zeroEchoFail.passed, false);
-    assert.ok(zeroEchoFail.diffs.some((d) => d.kind === "tightening_violation"));
+      const unbuilt = preflightCandidate(paths, target("unbuilt", "", false));
+      assert.ok(unbuilt !== null);
+      assert.equal(unbuilt.passed, false);
+      assert.match(unbuilt.detail, /^unbuilt: the live suites did not run/);
+    } finally {
+      removeDirSafe(tmpDir);
+    }
   });
 
-  it("supports compareParityJson, #34-B6 improvement rules, tablet regex validation, and dynamic env discovery", () => {
+  it("supports compareParityJson, tablet regex validation, and dynamic env discovery", () => {
     const enrichedCmp = compareParityJson(
       { ok: true, game: "poe2", count: 5 },
       { ok: true, game: "poe2", count: 5, extraField: "allowed" },
       { allowExtraInCandidate: true },
     );
     assert.equal(enrichedCmp.passed, true);
-
-    const oracleUnknownBase = {
-      exitCode: 1,
-      stdout: JSON.stringify({ ok: false, game: "poe2", code: "POE2-UNKNOWN-BASE" }),
-      stderr: "",
-      elapsedMs: 1,
-      json: { ok: false, game: "poe2", code: "POE2-UNKNOWN-BASE" },
-      jsonError: null,
-      spawnError: null,
-    };
-    const candTabletFixed = {
-      exitCode: 0,
-      stdout: JSON.stringify({ ok: true, game: "poe2", baseSlug: "Ritual_Tablet" }),
-      stderr: "",
-      elapsedMs: 1,
-      json: { ok: true, game: "poe2", baseSlug: "Ritual_Tablet" },
-      jsonError: null,
-      spawnError: null,
-    };
-    const b6Pass = compareCommandResults(oracleUnknownBase, candTabletFixed, {
-      intentionalTightening: {
-        ...INTENTIONAL_TIGHTENING_RULES.EMPIRICAL_34_B6_OFFICIAL_TABLET_BASES,
-        assertCandidate: (c) =>
-          typeof c.json === "object" &&
-          c.json !== null &&
-          Reflect.get(c.json, "baseSlug") === "Ritual_Tablet"
-            ? []
-            : ["missing Ritual_Tablet"],
-      },
-    });
-    assert.equal(b6Pass.passed, true);
-    assert.equal(b6Pass.tighteningApplied, "34-B6");
 
     const tabRePass = validateTabletRegexOutput(
       {

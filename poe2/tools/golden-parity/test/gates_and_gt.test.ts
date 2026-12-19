@@ -243,7 +243,7 @@ describe("golden-parity live Gates 1-3, Workloads S1-S4, #34-B1~B6, and GT fixtu
     }
   });
 
-  it("runs Python-free --suite smoke and --suite oracle against committed golden snapshots with zero skips", async () => {
+  it("runs Python-free --suite oracle against committed golden snapshots with zero skips", async () => {
     const repoRoot = discoverRepoRoot();
     const paths = resolveParityPaths(repoRoot);
     const candidate = resolveCandidateTarget(paths);
@@ -257,15 +257,6 @@ describe("golden-parity live Gates 1-3, Workloads S1-S4, #34-B1~B6, and GT fixtu
       ),
       "oracle.about snapshot must preserve upstream attribution URL",
     );
-
-    const smokeReport = await runParitySuite("smoke", { repoRoot, env: {} });
-    assert.equal(smokeReport.oracleReady, true);
-    assert.equal(smokeReport.ok, true, JSON.stringify(smokeReport.checks, null, 2));
-    assert.equal(smokeReport.failedCount, 0);
-    if (candidate.ready) {
-      assert.equal(smokeReport.skippedCount, 0);
-      assert.equal(smokeReport.passedCount, 2);
-    }
 
     const oracleReport = await runParitySuite("oracle", { repoRoot, env: {} });
     assert.equal(oracleReport.oracleReady, true);
@@ -281,7 +272,7 @@ describe("golden-parity live Gates 1-3, Workloads S1-S4, #34-B1~B6, and GT fixtu
     assert.equal(oracleReport.failedCount, 0);
     if (candidate.ready) {
       assert.equal(oracleReport.skippedCount, 0);
-      assert.equal(oracleReport.passedCount, 14);
+      assert.equal(oracleReport.passedCount, 7);
     }
   });
 

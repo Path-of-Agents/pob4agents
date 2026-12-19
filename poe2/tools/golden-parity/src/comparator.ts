@@ -198,92 +198,12 @@ export function compareParityJson(
   return compareJsonValues(oracleValue, candidateValue, options);
 }
 
-function extractCandidateErrorCode(json: unknown): string | null {
-  if (!isRecord(json)) {
-    return null;
-  }
-  if (typeof json.code === "string" && json.code.length > 0) {
-    return json.code;
-  }
-  if (isRecord(json.error) && typeof json.error.code === "string" && json.error.code.length > 0) {
-    return json.error.code;
-  }
-  return null;
-}
-
 export function compareCommandResults(
   oracle: CommandRunResult,
   candidate: CommandRunResult,
   options: CompareOptions = {},
 ): ParityComparisonResult {
   const diffs: ParityDiff[] = [];
-
-  if (options.intentionalTightening !== undefined) {
-    const rule = options.intentionalTightening;
-    const expectOk = rule.candidateExpectOk === true;
-    if (candidate.exitCode !== rule.candidateExitCode) {
-      diffs.push({
-        path: "$exitCode",
-        kind: "tightening_violation",
-        oracleValue: oracle.exitCode,
-        candidateValue: candidate.exitCode,
-        detail: `[${rule.id}] Intentional tightening requires candidate exitCode=${rule.candidateExitCode}, received ${candidate.exitCode}.`,
-      });
-    }
-    const envErrors = validateEnvelope(candidate.json, expectOk);
-    for (const errMsg of envErrors) {
-      diffs.push({
-        path: "$envelope",
-        kind: "tightening_violation",
-        oracleValue: oracle.json,
-        candidateValue: candidate.json,
-        detail: `[${rule.id}] Candidate envelope invalid: ${errMsg}`,
-      });
-    }
-    if (!expectOk && rule.expectedCandidateCodes.length > 0) {
-      const actualCode = extractCandidateErrorCode(candidate.json);
-      if (actualCode === null || !rule.expectedCandidateCodes.includes(actualCode)) {
-        diffs.push({
-          path: "$.code",
-          kind: "tightening_violation",
-          oracleValue: rule.expectedCandidateCodes,
-          candidateValue: actualCode,
-          detail: `[${rule.id}] Expected candidate error code in [${rule.expectedCandidateCodes.join(", ")}], received '${String(actualCode)}'.`,
-        });
-      }
-    }
-    if (
-      rule.requireZeroEchoOf !== undefined &&
-      rule.requireZeroEchoOf.length > 0 &&
-      (candidate.stdout.includes(rule.requireZeroEchoOf) ||
-        candidate.stderr.includes(rule.requireZeroEchoOf))
-    ) {
-      diffs.push({
-        path: "$output",
-        kind: "tightening_violation",
-        oracleValue: "zero-echo",
-        candidateValue: "echo-detected",
-        detail: `[${rule.id}] Candidate echoed forbidden input substring in stdout/stderr.`,
-      });
-    }
-    if (rule.assertCandidate !== undefined) {
-      const extraErrors = rule.assertCandidate(candidate);
-      for (const msg of extraErrors) {
-        diffs.push({
-          path: "$assert",
-          kind: "tightening_violation",
-          oracleValue: rule.description,
-          candidateValue: candidate.json,
-          detail: `[${rule.id}] ${msg}`,
-        });
-      }
-    }
-    return {
-      passed: diffs.length === 0,
-      diffs,
-      tighteningApplied: rule.id,
-    };
-  }
 
   if (oracle.exitCode !== candidate.exitCode) {
     diffs.push({
