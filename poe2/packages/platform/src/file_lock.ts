@@ -68,6 +68,10 @@ function breakStaleLock(lockPath: string, staleSec: number): boolean {
   return stale;
 }
 
+function lockPayload(token: string): string {
+  return JSON.stringify({ pid: process.pid, ts: Date.now() / 1000, token });
+}
+
 /**
  * Create `lockPath` exclusively, breaking it first if stale. Returns the
  * release token, or `null` while another live holder has it. Errors other
@@ -75,7 +79,7 @@ function breakStaleLock(lockPath: string, staleSec: number): boolean {
  */
 export function tryAcquireFileLock(lockPath: string, staleSec: number): string | null {
   const token = crypto.randomBytes(8).toString("hex");
-  const payload = JSON.stringify({ pid: process.pid, ts: Date.now() / 1000, token });
+  const payload = lockPayload(token);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const fd = fs.openSync(lockPath, "wx", 0o600);
@@ -109,6 +113,58 @@ export function tryAcquireFileLock(lockPath: string, staleSec: number): string |
     }
   }
   return null;
+}
+
+/**
+ * What renewing a held lock found: `"renewed"`; `"lost"` when the lock file is
+ * gone or holds another token, so someone else holds the lock now; `"failed"`
+ * when it could not be opened, read as a lock (a new holder's file is empty
+ * between its exclusive create and its write) or written, which says nothing
+ * about who holds it.
+ */
+export type FileLockRenewal = "renewed" | "lost" | "failed";
+
+/**
+ * Renew `ts` (and the mtime) of `lockPath` while it still holds `token`, so a
+ * holder that is alive but waiting longer than the stale age never looks
+ * stale. One open file is read and written, so if a breaker renamed the lock
+ * away meanwhile, the renewal lands on the renamed file, whose second look
+ * puts it back.
+ */
+export function refreshFileLock(lockPath: string, token: string): FileLockRenewal {
+  let fd: number;
+  try {
+    fd = fs.openSync(lockPath, "r+");
+  } catch (err) {
+    // Anything but a missing file (a sharing violation, a permission) cannot tell.
+    return isRecord(err) && err.code === "ENOENT" ? "lost" : "failed";
+  }
+  try {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(fs.readFileSync(fd, "utf8"));
+    } catch {
+      return "failed";
+    }
+    if (!isRecord(raw) || typeof raw.token !== "string") {
+      return "failed";
+    }
+    if (raw.token !== token) {
+      return "lost";
+    }
+    fs.ftruncateSync(fd, 0);
+    fs.writeSync(fd, lockPayload(token), 0, "utf8");
+    return "renewed";
+  } catch {
+    // Unwritable: the stale check still judges it by age.
+    return "failed";
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // The renewal's outcome stands.
+    }
+  }
 }
 
 /** Remove `lockPath` only if it still holds `token`. */

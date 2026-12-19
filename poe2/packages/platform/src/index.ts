@@ -8,7 +8,12 @@ export {
   UpdateAppError,
   type UpdaterContractCode,
 } from "./errors.js";
-export { releaseFileLock, tryAcquireFileLock } from "./file_lock.js";
+export {
+  type FileLockRenewal,
+  refreshFileLock,
+  releaseFileLock,
+  tryAcquireFileLock,
+} from "./file_lock.js";
 export {
   type AtomicWriteOptions,
   atomicWriteFile,
