@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
-import { assertSafeOutDir, resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
+import { resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
 import { deterministicGzip, writeGzipAtomic } from "../assets/gzip_io.js";
 import {
   computeTotalDataDirBytes,
@@ -118,7 +118,6 @@ async function fetchRequiredPage(
 export async function syncPoe2dbL10n(
   options: SyncPoe2dbL10nOptions,
 ): Promise<SyncPoe2dbL10nResult> {
-  assertSafeOutDir(options.dataDir);
   const absDataDir = path.resolve(options.dataDir);
   const baseUrl = (options.baseUrl ?? POE2DB_BASE_URL).replace(/\/+$/, "");
   const dryRun = options.dryRun === true;

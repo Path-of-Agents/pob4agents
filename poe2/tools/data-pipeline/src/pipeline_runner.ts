@@ -9,7 +9,6 @@ import {
   readMaybeGzippedJson,
 } from "./assets/curated.js";
 import {
-  assertSafeOutDir,
   type CompiledSsotArtifacts,
   type CrossAssetInvariantReport,
   compileSsotArtifacts,
@@ -403,7 +402,6 @@ function writePipelineOutputs(params: {
   if (options.outDir === undefined) {
     return null;
   }
-  assertSafeOutDir(options.outDir);
   const absOut = path.resolve(options.outDir);
   fs.mkdirSync(absOut, { recursive: true });
   writeSchemaFingerprintsFile(path.join(absOut, "schema_fingerprints.json"), fingerprints);
