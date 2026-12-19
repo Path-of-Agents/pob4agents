@@ -51,6 +51,7 @@ export interface ArchLintReport {
 export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
   "@pob4agents/schema": [],
   "@pob4agents/core": ["@pob4agents/schema"],
+  "@pob4agents/game-data": ["@pob4agents/schema", "@pob4agents/core"],
   "@pob4agents/craft": ["@pob4agents/schema", "@pob4agents/core"],
   "@pob4agents/solvers": ["@pob4agents/schema", "@pob4agents/core"],
   "@pob4agents/platform": ["@pob4agents/schema", "@pob4agents/core"],
@@ -86,6 +87,7 @@ export const TOOL_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
 export const ISOMORPHIC_PACKAGE_DIRS: ReadonlySet<string> = new Set([
   "packages/schema",
   "packages/core",
+  "packages/game-data",
   "packages/craft",
   "packages/solvers",
 ]);
@@ -93,6 +95,7 @@ export const ISOMORPHIC_PACKAGE_DIRS: ReadonlySet<string> = new Set([
 export const ISOMORPHIC_PACKAGE_NAMES: ReadonlySet<string> = new Set([
   "@pob4agents/schema",
   "@pob4agents/core",
+  "@pob4agents/game-data",
   "@pob4agents/craft",
   "@pob4agents/solvers",
 ]);

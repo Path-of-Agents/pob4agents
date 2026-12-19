@@ -22,12 +22,13 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 ## Packages and layers
 
-`poe2/` is a pnpm workspace of 9 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
+`poe2/` is a pnpm workspace of 10 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
 
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
 | L0 | `schema` | none (`zod` only) | Zod DTOs and JSON Schema export: the envelope (`GAME_ID`, `SCHEMA_VERSION`), `ERROR_CODES` / `ERROR_CATEGORIES`, craft, daemon state and RPC params, trade (`z.literal("securable")`), tablet, fingerprints |
 | L0 | `core` | `schema` | `AppError` and `EXIT_CODES`; game identity (`POB2_ENV_KEYS`, `TOKEN_HEADER`, classes, tree versions); cross-game and stale-base `guardrails/` (including the `knowledge_facts` / `knowledge_memory` trust and memory rules); `foldHan`; `redact`; the input guard, output valve and `--fields` projection; share-code codec and zlib; the `BridgeTransport` interface |
+| L1 | `game-data` | `schema`, `core` | The game rules and tables: classes and their names in three realms, tree versions and node unlock rules, the Lua table scanner, Squire, affinity and support matching, the emotion-conflict rules, the cookbook, fact-card, reference-card and memory rules, and the cross-game and stale-base guardrails |
 | L1 | `craft` | `schema`, `core` | Crafting: mod pool and probabilities, Bellman MDP, base catalog and localisation, item-text parsing, legality, sweetspot, price book, the omen catalogue |
 | L1 | `solvers` | `schema`, `core` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
 | L1 | `platform` | `schema`, `core` | Node primitives the other Node packages share: runtime and cache dirs, atomic file writes, file locks, proxy resolution, validation, agents and bypass rules, the HTTP client (`net_http.ts`: proxy, the `POB2_OFFLINE` gate, disk cache), the public URL guard (`url_guard.ts`), the `USER_AGENT`, the error classifiers and `UpdateAppError` |
@@ -37,7 +38,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 | L2 | `analyzer` | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
 | L3+L4 | `apps/cli` (`@pob4agents/pob2-cli`) | `packages/*` only | CLI, daemon, clipboard, the display language config, `setup`, SEA build |
 
-- `schema`, `core`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `platform`, `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
+- `schema`, `core`, `game-data`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `platform`, `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
 - Only `lua-bridge` depends on or imports `koffi`. OS clipboard access lives only in `apps/cli/src/cli/clipboard.ts`.
 - Nothing depends on `tools/*`: `tools/arch-lint`, `tools/golden-parity` and `tools/sea-e2e` depend on no workspace package, and `tools/data-pipeline` may depend on L0 `@pob4agents/core`.
 

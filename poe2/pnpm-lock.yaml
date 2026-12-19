@@ -365,6 +365,15 @@ importers:
         specifier: 'catalog:'
         version: 26.6.12
 
+  packages/game-data:
+    dependencies:
+      '@pob4agents/core':
+        specifier: workspace:*
+        version: link:../core
+      '@pob4agents/schema':
+        specifier: workspace:*
+        version: link:../schema
+
   packages/importers:
     dependencies:
       '@pob4agents/core':

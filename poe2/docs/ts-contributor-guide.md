@@ -56,9 +56,10 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   └── data/                   # mechanics_facts.json, modsview_weights.json.gz, CHANGELOG.md 等
     ├── skill/                      # PoE2 Agent Skill 真源（打包进 SEA 并由 pob2 setup 部署）
     ├── docs/                       # 架构文档、命令/市集指南与 unverified-mechanics.md
-    ├── packages/                   # 9 个 @pob4agents/* 内部包 (L0 -> L2)
+    ├── packages/                   # 10 个 @pob4agents/* 内部包 (L0 -> L2)
     │   ├── schema/                 # L0 · Pure Isomorphic
     │   ├── core/                   # L0 · Pure Isomorphic
+    │   ├── game-data/              # L1 · Pure Isomorphic
     │   ├── craft/                  # L1 · Pure Isomorphic
     │   ├── solvers/                # L1 · Pure Isomorphic
     │   ├── platform/               # L1 · Node-only
@@ -80,6 +81,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
 flowchart TD
   schema["L0: schema (Pure)"]
   core["L0: core (Pure)"]
+  gamedata["L1: game-data (Pure)"]
   craft["L1: craft (Pure)"]
   solvers["L1: solvers (Pure)"]
   platform["L1: platform (Node)"]
@@ -90,6 +92,8 @@ flowchart TD
   cli["L3+L4: poe2/apps/cli"]
 
   core --> schema
+  gamedata --> schema
+  gamedata --> core
   craft --> schema
   craft --> core
   solvers --> schema
@@ -131,6 +135,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- |
 | `@pob4agents/schema` | L0 | 无（外部仅 `zod` v4） | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | DTO、统一 JSON 信封、错误码、指纹与 JSON Schema 导出 |
 | `@pob4agents/core` | L0 | `schema` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | `AppError`、退出码、`BridgeTransport` 接口、`foldHan`、脱敏、`--fields` 投影与跨游戏护栏 |
+| `@pob4agents/game-data` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | 游戏规则与数据表：职业及其三服名称、天赋树版本与节点解锁、Lua 表扫描、Squire、亲和与辅助匹配、情绪冲突、cookbook/事实卡/参考卡/记忆规则、跨游戏与过时基底护栏 |
 | `@pob4agents/craft` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | PoE2 `1.0+` 做装词缀解析、合法性校验、单步概率与 MDP 路线求解 |
 | `@pob4agents/solvers` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | 抗性补满留余量、精魂背包、碑牌规划/查价、涂灌/符文、圣物覆盖与 `<=50` 字符三服正则压缩 |
 | `@pob4agents/platform` | L1 | `schema`, `core` | Node-only（0 `koffi`） | 运行时/缓存目录解析、原子写文件、文件锁、代理解析与校验、`USER_AGENT`、错误分类与 `UpdateAppError` 基类 |
@@ -144,7 +149,7 @@ flowchart TD
 | `@pob4agents/golden-parity` | Tool | 无 | Node-only | `CONTRACT.md`、工作负载规格与夹具 vs TS CLI 黑盒对拍（零 Python 依赖） |
 
 > [!TIP]
-> 前 4 个 Pure Isomorphic 包（`schema`、`core`、`craft`、`solvers`）在 `tsconfig.json` 中显式锁定 `"types": []`，保证 `src/` 零 Node 依赖，可无痛复用到浏览器或扩展端；只有 `test/`（经 `tsconfig.test.json`）使用 `node:test` 与 `node:assert/strict`。
+> 前 5 个 Pure Isomorphic 包（`schema`、`core`、`game-data`、`craft`、`solvers`）在 `tsconfig.json` 中显式锁定 `"types": []`，保证 `src/` 零 Node 依赖，可无痛复用到浏览器或扩展端；只有 `test/`（经 `tsconfig.test.json`）使用 `node:test` 与 `node:assert/strict`。
 
 ---
 
@@ -241,7 +246,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 | 规则 ID | 强制约束 | 正确写法 |
 | :--- | :--- | :--- |
 | `dag` | 严格遵守第 3 节依赖白名单，禁止循环依赖与跨包相对路径导入 | 跨包一律走 `@pob4agents/*` workspace 依赖 |
-| `isomorphic` | `packages/{schema,core,craft,solvers}` 的 `src/` 禁用 `node:*`、裸内置模块、`koffi`、剪贴板包及 `process`/`Buffer`/`__dirname`/`__filename` | I/O 与剪贴板逻辑放到 `apps/cli` 或 Node-only 包，或通过接口注入 |
+| `isomorphic` | `packages/{schema,core,game-data,craft,solvers}` 的 `src/` 禁用 `node:*`、裸内置模块、`koffi`、剪贴板包及 `process`/`Buffer`/`__dirname`/`__filename` | I/O 与剪贴板逻辑放到 `apps/cli` 或 Node-only 包，或通过接口注入 |
 | `koffi-owner` | 全仓仅 `packages/lua-bridge` 可声明或导入 `koffi` | 其他包通过 `@pob4agents/lua-bridge` 调用 |
 | `type-safety` | `0` 显式 `any`、`0` `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck`、`0` `as <Type>` / `<Type>expr` 类型断言 | 仅允许 `as const`；外部数据一律用 Zod 或类型守卫收窄 |
 | `code-budget` | 源码 `<= 650L` 且 `<= 24,000B`（CRLF）；测试 `<= 1,000L` 且 `<= 38,000B`；单函数 `<= 200L` | 接近上限前按职责拆文件；严禁添加 ignore 注释 |
