@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /** Readers for the scalar fields of a what-if spec, shared by `normalizeWhatIfSpec`. */
-import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
 
 export function invalidArgs(message: string): AppError {
   return new AppError("POE2-INVALID-ARGS", "InvalidArgs", message, {
@@ -29,13 +29,16 @@ export function readBoundedInt(
   max: number,
 ): number | undefined {
   const value = readOptNum(rec, key);
-  if (value !== undefined && value < min) {
-    throw invalidArgs(`\`${key}\` must be >= ${min} (got ${value}).`);
+  if (value === undefined || (value >= min && value <= max)) {
+    return value;
   }
-  if (value !== undefined && value > max) {
-    throw invalidArgs(`\`${key}\` must be <= ${max} (got ${value}).`);
+  // The value as given, not its truncation: `gemLevel: 0.5` is refused as 0.5, not as 0.
+  const raw = rec[key];
+  const given = echoArg(typeof raw === "string" ? raw.trim() : String(raw));
+  if (value < min) {
+    throw invalidArgs(`\`${key}\` must be >= ${min} (got ${given}).`);
   }
-  return value;
+  throw invalidArgs(`\`${key}\` must be <= ${max} (got ${given}).`);
 }
 
 export function readPositiveIntField(
