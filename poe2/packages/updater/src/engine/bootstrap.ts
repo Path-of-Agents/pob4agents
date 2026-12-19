@@ -24,7 +24,7 @@ import {
 } from "../constants.js";
 import { EngineGateError } from "../errors.js";
 import type { SleepFn } from "../net/download_throttle.js";
-import { type GitCodeWaiter, withGitCodeWait } from "../net/gitcode_wait.js";
+import { type GitCodeWaiter, isGitCodeNotReadyFor, withGitCodeWait } from "../net/gitcode_wait.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
 import type { HttpFetcher } from "../net/http_types.js";
 import { assetUrl, channelJsonUrl } from "../net/releases.js";
@@ -278,7 +278,7 @@ export async function bootstrapEngine(
         bundleProbeUrl = undefined;
       }
     }
-    await runBootstrapPrecheck({
+    const precheck = await runBootstrapPrecheck({
       fetcher: options.fetcher,
       proxy: options.proxy,
       mirror: options.mirror,
@@ -295,26 +295,34 @@ export async function bootstrapEngine(
       gitcodeWait,
     );
     if (effSource === "gitcode" || useGithubBundles) {
-      return bootstrapEngineFromGitCode({
-        engDir,
-        rtDir,
-        env,
-        platform: plat,
-        fetcher,
-        source: effSource,
-        mirror: options.mirror,
-        includeZh: options.includeZh,
-        releaseTag: options.releaseTag,
-        gitcodeChannelUrl: options.gitcodeChannelUrl,
-        gitcodeDownloadBase: options.gitcodeDownloadBase,
-        publicKeys: options.publicKeys,
-        probeFn: options.probeFn,
-        idleTimeoutMs: options.idleTimeoutMs,
-        maxAttempts: options.maxAttempts,
-        baseBackoffMs: options.baseBackoffMs,
-        maxRetryAfterMs: options.maxRetryAfterMs,
-        sleep: options.sleep,
-      });
+      try {
+        return await bootstrapEngineFromGitCode({
+          engDir,
+          rtDir,
+          env,
+          platform: plat,
+          fetcher,
+          source: effSource,
+          mirror: options.mirror,
+          includeZh: options.includeZh,
+          releaseTag: options.releaseTag,
+          gitcodeChannelUrl: options.gitcodeChannelUrl,
+          gitcodeDownloadBase: options.gitcodeDownloadBase,
+          publicKeys: options.publicKeys,
+          probeFn: options.probeFn,
+          idleTimeoutMs: options.idleTimeoutMs,
+          maxAttempts: options.maxAttempts,
+          baseBackoffMs: options.baseBackoffMs,
+          maxRetryAfterMs: options.maxRetryAfterMs,
+          sleep: options.sleep,
+        });
+      } catch (err) {
+        // The wait for the file the precheck let through gave up: end as the precheck would have.
+        if (precheck.gitcodeRefusal !== undefined && isGitCodeNotReadyFor(err, precheck.url)) {
+          throw precheck.gitcodeRefusal;
+        }
+        throw err;
+      }
     }
 
     return bootstrapEngineFromGitHub({

@@ -84,6 +84,11 @@ export function withGitCodeWait(
   };
 }
 
+/** Whether `value` (an error or snapshot) reports the GitCode file at `url` as answering 403. */
+export function isGitCodeNotReadyFor(value: unknown, url: string): boolean {
+  return gitCodeNotReadyFile(value) === gitCodeFileOf(url);
+}
+
 /**
  * The GitCode file a failed fetch (`details.gitcodeNotReady`, set by `fetchWithRetry`) or an
  * update snapshot reports as answering HTTP 403, else null.

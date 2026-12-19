@@ -405,4 +405,56 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
       fs.rmSync(rt, { recursive: true, force: true });
     }
   });
+
+  it("ends a bootstrap whose wait for the precheck's file gives up as the precheck did", async () => {
+    const failure = (run: Promise<unknown>): Promise<unknown> =>
+      run.then(
+        () => null,
+        (err: unknown) => err,
+      );
+    const refused = plannedFetcher({ [POB2_GITCODE_CHANNEL_JSON_URL]: [403] });
+    const before = await failure(
+      runBootstrapPrecheck({ source: "gitcode", env: {}, fetcher: refused.fetcher }),
+    );
+    assert.ok(before instanceof UpdateAppError);
+    const { rt } = makeRuntimeWithEngine();
+    const bootstrap = (fetcher: HttpFetcher, waiter: GitCodeWaiter): Promise<unknown> =>
+      failure(
+        bootstrapEngine({
+          runtimeDir: rt,
+          targetDir: path.join(rt, "fresh-engine"),
+          source: "gitcode",
+          platform: "win32",
+          env: {},
+          fetcher,
+          gitcodeWait: waiter,
+          maxAttempts: 1,
+        }),
+      );
+    try {
+      const spent = recordingWaiter();
+      const lasting = plannedFetcher({ [POB2_GITCODE_CHANNEL_JSON_URL]: [403] });
+      const after = await bootstrap(lasting.fetcher, spent.waiter);
+      assert.ok(after instanceof UpdateAppError);
+      assert.equal(after.contractCode, "POE2-BOOTSTRAP-PRECHECK-FAILED");
+      assert.equal(after.message, before.message);
+      assert.equal(after.hint, before.hint);
+      assert.deepEqual(after.details, before.details);
+      assert.equal(spent.slept.length, 24);
+      assert.equal(spent.givenUp.length, 1);
+
+      // A release file that stays refused fails as itself: only the precheck's file maps back.
+      const sums = recordingWaiter();
+      const sumsRefused = plannedFetcher({
+        [POB2_GITCODE_CHANNEL_JSON_URL]: [403, 200],
+        [GITCODE_RELEASE]: [403],
+      });
+      const other = await bootstrap(sumsRefused.fetcher, sums.waiter);
+      assert.ok(other instanceof UpdateAppError);
+      assert.equal(other.contractCode, "POE2-UPDATE-ERROR");
+      assert.match(other.message, /SHA256SUMS\.txt(\.sig)? \(HTTP 403\)/);
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
 });

@@ -178,6 +178,27 @@ describe("pob2 explicit update commands wait out a GitCode HTTP 403", () => {
     assert.deepEqual(lines(res.stderr), [WAIT_LINE("0:00")]);
     assert.deepEqual(slept, [20_000]);
   });
+
+  it("bootstrap --source gitcode fails as its precheck did once the manifest wait gives up", async () => {
+    const { fetcher } = plannedFetcher({ [POB2_GITCODE_CHANNEL_JSON_URL]: [403] }, "");
+    const { sleep, slept } = sleepSpy();
+    const res = await captureCli(["bootstrap", "--source", "gitcode", "--json"], {
+      runtimeDir: path.join(tmp, "rt-bootstrap-budget"),
+      env,
+      fetcher,
+      sleep,
+    });
+    assert.equal(res.code, 1, res.stdout + res.stderr);
+    const envelope = CliErrorEnvelopeSchema.parse(JSON.parse(res.stdout));
+    assert.equal(envelope.code, "POE2-BOOTSTRAP-PRECHECK-FAILED");
+    assert.match(
+      envelope.error,
+      /precheck failed for .*bucket\/pob2\.json.*: HTTP 403 from upstream/,
+    );
+    assert.match(envelope.hint ?? "", /--from-dir/);
+    assert.equal(lines(res.stderr).at(-1), GIVE_UP_LINE);
+    assert.equal(slept.length, 24);
+  });
 });
 
 describe("retryWhileGitCodeNotReady (pob2 update through the daemon)", () => {

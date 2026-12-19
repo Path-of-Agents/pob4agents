@@ -65,6 +65,11 @@ export interface BootstrapPrecheckResult {
   readonly status: number;
   readonly durationMs: number;
   readonly source: string;
+  /**
+   * The error this precheck would have thrown for the GitCode 403 it let through for a waiting
+   * command; the caller throws it if the wait for that file gives up, so the end is as before.
+   */
+  readonly gitcodeRefusal?: UpdateAppError | undefined;
 }
 
 export interface ApplyStagedResult {
@@ -175,16 +180,20 @@ export async function runBootstrapPrecheck(
         }
       }
     }
+    const refusal =
+      resp.status < 200 || resp.status >= 400
+        ? createBootstrapPrecheckError(`HTTP ${resp.status} from upstream`, {
+            url: effectiveProbeUrl,
+            proxy: effProxy ?? undefined,
+            source: effSource,
+            mirror: effMirror ?? undefined,
+            timeoutMs: effTimeout,
+          })
+        : undefined;
     const gitcodeWillWait =
       options.gitcodeWait !== undefined && resp.status === 403 && isGitCodeUrl(effectiveProbeUrl);
-    if (!gitcodeWillWait && (resp.status < 200 || resp.status >= 400)) {
-      throw createBootstrapPrecheckError(`HTTP ${resp.status} from upstream`, {
-        url: effectiveProbeUrl,
-        proxy: effProxy ?? undefined,
-        source: effSource,
-        mirror: effMirror ?? undefined,
-        timeoutMs: effTimeout,
-      });
+    if (refusal !== undefined && !gitcodeWillWait) {
+      throw refusal;
     }
     return {
       ok: true,
@@ -192,6 +201,7 @@ export async function runBootstrapPrecheck(
       status: resp.status,
       durationMs: Math.max(0, Date.now() - started),
       source: effSource,
+      ...(refusal !== undefined ? { gitcodeRefusal: refusal } : {}),
     };
   } catch (err) {
     if (
