@@ -9,7 +9,11 @@
 import type { ModPoolEngine } from "../pool/engine.js";
 import type { PriceBook } from "../price_book.js";
 import { percentileSorted, roundDecimals } from "../prng.js";
-import { lowestConfidence } from "../rules/state_helpers.js";
+import {
+  formatUnmeasuredTargetWarning,
+  isUnmeasuredWeightOnlyTarget,
+  lowestConfidence,
+} from "../rules/state_helpers.js";
 import type { BaseItemEntry, WeightConfidence } from "../types.js";
 import {
   buildBidirectionalHypergraph,
@@ -358,13 +362,19 @@ function buildGraphInfeasibleResult(args: {
           warnings: args.warnings,
         })
       : null;
+  const unmeasuredTargets = args.goalSet.allTargets.filter(isUnmeasuredWeightOnlyTarget);
   const reason = args.graph.stats.truncated
     ? "前向搜索触发 8000 状态截断上限且未抵达目标词缀集合，无法产出可执行方案。"
     : fracComp !== null
       ? fracComp.craftExpectedCostEx <= 1e-6
         ? `常规起手路线在当前可用通货约束下不可达；但所报分裂底 "${fracComp.targetLabel}" 本身已满足目标（底材 ${fracComp.totalExpectedEx.toFixed(1)} Ex）。`
         : `常规起手路线在当前可用通货约束下不可达；但可从分裂底 "${fracComp.targetLabel}" 继续制作达标（底材 ${fracComp.fracturedBaseBuyoutEx.toFixed(1)} + 残余制作 ${fracComp.craftExpectedCostEx.toFixed(1)} = ${fracComp.totalExpectedEx.toFixed(1)} Ex）。`
-      : "当前底材、物品等级与可用通货约束下无法抵达目标词缀集合（不可达）。";
+      : unmeasuredTargets.length > 0
+        ? formatUnmeasuredTargetWarning(
+            unmeasuredTargets.map((t) => t.label).join("、"),
+            args.bEntry.poe2dbSlug,
+          )
+        : "当前底材、物品等级与可用通货约束下无法抵达目标词缀集合（不可达）。";
   args.warnings.push(`[INFEASIBLE] ${reason}`);
   return buildInfeasibleReport({
     patch: args.engine.patch,

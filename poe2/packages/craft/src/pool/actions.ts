@@ -13,6 +13,7 @@ import {
   countPrefixes,
   countSuffixes,
   countUnknownSideMods,
+  guardUnmeasuredTargetEval,
   hasAbyssMark,
   hasCraftedMod,
   hasDesecratedMod,
@@ -23,6 +24,7 @@ import {
   lowestConfidence,
   MARK_OF_ABYSS_MOD_ID,
   maxSlotsForRarity,
+  type UnmeasuredSubstateGuardOptions,
 } from "../rules/state_helpers.js";
 import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
 import type {
@@ -45,11 +47,34 @@ import {
 } from "./outcomes.js";
 
 export interface PoolActionHost extends PoolQueryDelegate {
+  getModTiers(baseSlug: string, sourcePool?: string): ModEntry[];
   analyzeWhittling(
     state: CraftingState,
     protectedModIds?: ReadonlySet<string>,
     sideConstraint?: AffixSide | null,
   ): WhittlingReport;
+}
+
+function applyUnmeasuredTargetGuard(
+  eng: PoolActionHost,
+  subStates: readonly CraftingState[],
+  targetIds: ReadonlySet<string>,
+  sourcePools: readonly string[],
+  result: PoolEvalResult,
+  opts?: UnmeasuredSubstateGuardOptions,
+): PoolEvalResult {
+  const first = subStates[0];
+  if (
+    first === undefined ||
+    result.hitProbability > 0 ||
+    result.eligiblePoolWeight <= 0 ||
+    targetIds.size === 0
+  ) {
+    return result;
+  }
+  const mods: ModEntry[] = [];
+  for (const pool of sourcePools) mods.push(...eng.getModTiers(first.base.poe2dbSlug, pool));
+  return guardUnmeasuredTargetEval(mods, subStates, targetIds, result, opts);
 }
 
 function poolConfidence(
@@ -142,7 +167,7 @@ function evalAddOrb(
   if (hasCat && (state.quality <= 0 || state.catalystTag === null)) {
     extraNote += `, catalyst_inactive=set --quality <1..${MAX_ITEM_QUALITY}> and --catalyst <tag>`;
   }
-  return {
+  const res: PoolEvalResult = {
     lever,
     omens,
     hitProbability: p1,
@@ -160,6 +185,11 @@ function evalAddOrb(
     notes: `floor=${floor}${sideCon !== null ? `, side=${sideCon}` : ""}${extraNote}`,
     whittling: null,
   };
+  return applyUnmeasuredTargetGuard(eng, [state], targetIds, ["normal"], res, {
+    targetRarity: nextRar,
+    sideConstraint: sideCon,
+    minModLevel: floor,
+  });
 }
 
 function evalChaosOrb(
@@ -185,6 +215,7 @@ function evalChaosOrb(
   let lastHw = 0;
   const matched = new Map<string, ModEntry>();
   const confs: WeightConfidence[] = [];
+  const evalSubs: CraftingState[] = [];
   for (const idx of rem) {
     const pRem = 1.0 / rem.length;
     if (prot.has(state.mods[idx]?.modId ?? "")) {
@@ -193,6 +224,7 @@ function evalChaosOrb(
     }
     const sub = cloneCraftingState(state);
     sub.mods.splice(idx, 1);
+    evalSubs.push(sub);
     const elig = eng.eligiblePool(sub, { targetRarity: "RARE", minModLevel: floor });
     confs.push(poolConfidence(elig));
     let tw = 0;
@@ -208,18 +240,25 @@ function evalChaosOrb(
     lastHw = hw;
     if (tw > 0) totalP += pRem * (hw / tw);
   }
-  return {
-    lever,
-    omens,
-    hitProbability: totalP,
-    collateralRemoveProbability: collat,
-    eligiblePoolWeight: lastTw,
-    targetWeight: lastHw,
-    matchingTiers: [...matched.values()],
-    weightConfidence: confs.length > 0 ? lowestConfidence(confs) : "exact_deterministic",
-    notes: wRep !== null ? wRep.summary : `floor=${floor}`,
-    whittling: wRep,
-  };
+  return applyUnmeasuredTargetGuard(
+    eng,
+    evalSubs,
+    targetIds,
+    ["normal"],
+    {
+      lever,
+      omens,
+      hitProbability: totalP,
+      collateralRemoveProbability: collat,
+      eligiblePoolWeight: lastTw,
+      targetWeight: lastHw,
+      matchingTiers: [...matched.values()],
+      weightConfidence: confs.length > 0 ? lowestConfidence(confs) : "exact_deterministic",
+      notes: wRep !== null ? wRep.summary : `floor=${floor}`,
+      whittling: wRep,
+    },
+    { targetRarity: "RARE", minModLevel: floor },
+  );
 }
 
 function evalCraftedLever(
@@ -367,75 +406,70 @@ function evalBoneAction(
     return { p3, tw, hw, mt, conf };
   };
 
+  const bonePools = ["normal", "desecrated"] as const;
+  let evalSubs: CraftingState[] = [state];
+  let collateralRemoveProbability = 0;
+  let u: {
+    p3: number;
+    tw: number;
+    hw: number;
+    mt: ModEntry[];
+    conf: WeightConfidence;
+  } = { p3: 0, tw: 0, hw: 0, mt: [], conf: "empirical_estimate" };
+  let notes = `3-choice unveil (floor=${floor})`;
   if (hasAbyssMark(state)) {
     const sub = cloneCraftingState(state);
     sub.mods = sub.mods.filter((m) => !m.isAbyssMark);
-    const u = unveil(sub);
-    return {
+    u = unveil(sub);
+    evalSubs = [sub];
+    notes = `Replaces Mark of the Abyssal Lord + 3-choice unveil${hasEchoes ? " + Echoes" : ""}`;
+  } else {
+    const needsRem =
+      state.mods.length >= state.base.maxPrefixes + state.base.maxSuffixes ||
+      (sideCon === "prefix" && !hasOpenPrefix(state, "RARE")) ||
+      (sideCon === "suffix" && !hasOpenSuffix(state, "RARE"));
+    if (needsRem) {
+      const rem = eng.removableIndices(state, { sideConstraint: sideCon });
+      if (rem.length === 0)
+        return zeroEval(lever, omens, "No removable mods", "empirical_estimate");
+      evalSubs = [];
+      let pAcc = 0;
+      for (const idx of rem) {
+        if (prot.has(state.mods[idx]?.modId ?? "")) {
+          collateralRemoveProbability += 1.0 / rem.length;
+          continue;
+        }
+        const sub = cloneCraftingState(state);
+        sub.mods.splice(idx, 1);
+        evalSubs.push(sub);
+        u = unveil(sub);
+        pAcc += (1.0 / rem.length) * u.p3;
+      }
+      u = { ...u, p3: pAcc };
+      notes = `Full-affix overwrite + 3-choice unveil (floor=${floor})`;
+    } else {
+      u = unveil(state);
+    }
+  }
+  return applyUnmeasuredTargetGuard(
+    eng,
+    evalSubs,
+    targetIds,
+    bonePools,
+    {
       lever,
       omens,
       hitProbability: u.p3,
-      collateralRemoveProbability: 0,
+      collateralRemoveProbability,
       eligiblePoolWeight: u.tw,
       targetWeight: u.hw,
       matchingTiers: u.mt,
       weightConfidence: u.conf,
-      notes: `Replaces Mark of the Abyssal Lord + 3-choice unveil${hasEchoes ? " + Echoes" : ""}`,
+      notes,
       whittling: null,
-    };
-  }
-  let needsRem = state.mods.length >= state.base.maxPrefixes + state.base.maxSuffixes;
-  if (sideCon === "prefix" && !hasOpenPrefix(state, "RARE")) needsRem = true;
-  if (sideCon === "suffix" && !hasOpenSuffix(state, "RARE")) needsRem = true;
-  if (needsRem) {
-    const rem = eng.removableIndices(state, { sideConstraint: sideCon });
-    if (rem.length === 0) return zeroEval(lever, omens, "No removable mods", "empirical_estimate");
-    let pAcc = 0;
-    let collat = 0;
-    let tw = 0;
-    let hw = 0;
-    let mt: ModEntry[] = [];
-    let conf: WeightConfidence = "empirical_estimate";
-    for (const idx of rem) {
-      if (prot.has(state.mods[idx]?.modId ?? "")) {
-        collat += 1.0 / rem.length;
-        continue;
-      }
-      const sub = cloneCraftingState(state);
-      sub.mods.splice(idx, 1);
-      const u = unveil(sub);
-      tw = u.tw;
-      hw = u.hw;
-      mt = u.mt;
-      conf = u.conf;
-      pAcc += (1.0 / rem.length) * u.p3;
-    }
-    return {
-      lever,
-      omens,
-      hitProbability: pAcc,
-      collateralRemoveProbability: collat,
-      eligiblePoolWeight: tw,
-      targetWeight: hw,
-      matchingTiers: mt,
-      weightConfidence: conf,
-      notes: `Full-affix overwrite + 3-choice unveil (floor=${floor})`,
-      whittling: null,
-    };
-  }
-  const u = unveil(state);
-  return {
-    lever,
-    omens,
-    hitProbability: u.p3,
-    collateralRemoveProbability: 0,
-    eligiblePoolWeight: u.tw,
-    targetWeight: u.hw,
-    matchingTiers: u.mt,
-    weightConfidence: u.conf,
-    notes: `3-choice unveil (floor=${floor})`,
-    whittling: null,
-  };
+    },
+    { targetRarity: "RARE", sideConstraint: sideCon, minModLevel: floor },
+  );
 }
 
 export function evaluateActionImpl(
@@ -589,7 +623,7 @@ export function evaluateActionImpl(
     }
     const ps = tw > 0 ? hw / tw : 0.0;
     const draws = p.sideConstraint !== null ? 3 : 4;
-    return {
+    const res: PoolEvalResult = {
       lever,
       omens: omenEntries,
       hitProbability: 1.0 - (1.0 - ps) ** draws,
@@ -601,6 +635,11 @@ export function evaluateActionImpl(
       notes: "4-mod Rare opener",
       whittling: null,
     };
+    return applyUnmeasuredTargetGuard(eng, [state], targetModIds, ["normal"], res, {
+      targetRarity: "RARE",
+      sideConstraint: p.sideConstraint,
+      minModLevel: 1,
+    });
   }
   if (lever.category === "flux") {
     const fluxNote =

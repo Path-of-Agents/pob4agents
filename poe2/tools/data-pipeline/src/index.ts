@@ -157,8 +157,6 @@ export {
   parseLuaReturnTable,
 } from "./lua/lua_reader.js";
 export {
-  deriveSlugTagsFromBases,
-  evaluateModItemWeight,
   type Pob2ItemMod,
   parseModItemLua,
   type ReconcileModsviewResult,

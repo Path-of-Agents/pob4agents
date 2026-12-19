@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { stripNumbersToPattern } from "@pob4agents/core";
 import type {
   AffixSide,
   BaseItemEntry,
@@ -283,13 +284,10 @@ export function computeOpenSlots(params: {
 export interface EffectiveAffixCounts {
   readonly nPref: number;
   readonly nSuff: number;
-  readonly openPrefixes: number;
-  readonly openSuffixes: number;
-  readonly openTotal: number;
 }
 
 /**
- * Computes effective occupied `(nPref, nSuff)` and open slot counts for a `CraftingState`,
+ * Computes effective occupied `(nPref, nSuff)` counts for a `CraftingState`,
  * accounting for unknown-side explicit mods (`affixSide === "none"`):
  * - Total occupied slots `nPref + nSuff` always equals `Math.min(maxP + maxS, knownP + knownS + unknown)`.
  * - When one side is already full (`knownP >= maxP` or `knownS >= maxS`), all unknown mods fill
@@ -309,13 +307,9 @@ export function effectiveAffixCounts(
   const cappedS = Math.min(knownS, maxS);
   const addP = Math.min(unknown, Math.max(0, maxP - cappedP));
   const addS = Math.min(unknown - addP, Math.max(0, maxS - cappedS));
-  const slots = computeOpenSlots({ maxP, maxS, knownP, knownS, unknown });
   return {
     nPref: cappedP + addP,
     nSuff: cappedS + addS,
-    openPrefixes: slots.openPrefixes,
-    openSuffixes: slots.openSuffixes,
-    openTotal: slots.openTotal,
   };
 }
 
@@ -398,6 +392,187 @@ export function effectiveTagsOf(state: CraftingState): Set<string> {
   return tags;
 }
 
+export function isModTagEligible(
+  mod: Pick<ModEntry, "modTags" | "statText">,
+  effectiveTags: ReadonlySet<string>,
+): boolean {
+  if (mod.modTags.includes("caster") || mod.statText.includes("Spell")) {
+    for (const el of ["fire", "cold", "lightning", "chaos", "physical"]) {
+      if (mod.modTags.includes(el) && effectiveTags.has(`no_${el}_spell_mods`)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Official GGG / Craft of Exile 2 `Greater`/`Perfect` mod-family floor exemption:
+ * - Filter `mod.requiredLevel <= ilvl` first.
+ * - If a family/ladder's highest ilvl-eligible tier has `maxReq >= minModLevel`,
+ *   prune lower tiers with `requiredLevel < minModLevel`.
+ * - If `maxReq < minModLevel`, the family is EXEMPTED and retains `requiredLevel === maxReq`.
+ */
+export function filterPoolWithFamilyExemption(
+  candidates: readonly ModEntry[],
+  ilvl: number,
+  minModLevel: number,
+): ModEntry[] {
+  const ilvlOk = candidates.filter((m) => m.requiredLevel <= ilvl);
+  if (minModLevel <= 1 || ilvlOk.length === 0) {
+    return ilvlOk;
+  }
+  const maxReqByLadder = new Map<string, number>();
+  for (const m of ilvlOk) {
+    const key = `${m.sourcePool}\0${m.affixSide}\0${m.familyId}\0${stripNumbersToPattern(m.statText)}`;
+    const prev = maxReqByLadder.get(key);
+    if (prev === undefined || m.requiredLevel > prev) {
+      maxReqByLadder.set(key, m.requiredLevel);
+    }
+  }
+  const out: ModEntry[] = [];
+  for (const m of ilvlOk) {
+    const key = `${m.sourcePool}\0${m.affixSide}\0${m.familyId}\0${stripNumbersToPattern(m.statText)}`;
+    const maxReq = maxReqByLadder.get(key) ?? -1;
+    if (maxReq >= minModLevel) {
+      if (m.requiredLevel >= minModLevel) {
+        out.push(m);
+      }
+    } else if (m.requiredLevel === maxReq) {
+      out.push(m);
+    }
+  }
+  return out;
+}
+
 export function isTargetSatisfied(target: TargetSpec, state: CraftingState): boolean {
   return state.mods.some((m) => target.matchingModIds.has(m.modId));
+}
+
+export const UNMEASURED_TARGET_NOTE_TAG = "target_weight_unmeasured";
+
+export const UNMEASURED_TARGET_NOTE = `${UNMEASURED_TARGET_NOTE_TAG}: target mod spawn weight is unmeasured in the current craft data snapshot (weight=0 backfill from PoB2 ModItem.lua; 0% reflects missing weight data rather than impossibility)`;
+
+export function hasUnmeasuredTargetNote(notes: string): boolean {
+  return notes.includes(UNMEASURED_TARGET_NOTE_TAG);
+}
+
+export interface UnmeasuredTargetCheckOptions {
+  readonly sideConstraint?: AffixSide | null;
+  readonly openPrefix?: boolean;
+  readonly openSuffix?: boolean;
+  readonly blockedFamilies?: ReadonlySet<string>;
+  readonly effectiveTags?: ReadonlySet<string>;
+  readonly minModLevel?: number;
+}
+
+/**
+ * Returns true when at least one eligible target mod entry in `mods` is an unmeasured
+ * `weight <= 0` backfill and zero eligible target mod entries have positive spawn weight.
+ * Mirrors `ModPoolEngine.eligiblePool` filtering (side, open slots, blocked families,
+ * `no_*_spell_mods` tag eligibility, ilvl, and `minModLevel` family exemption).
+ */
+export function hasOnlyUnmeasuredTargets(
+  mods: readonly ModEntry[],
+  targetIds: ReadonlySet<string>,
+  ilvl: number,
+  opts?: UnmeasuredTargetCheckOptions,
+): boolean {
+  if (targetIds.size === 0) return false;
+  const sideCon = opts?.sideConstraint ?? null;
+  const openP = opts?.openPrefix ?? true;
+  const openS = opts?.openSuffix ?? true;
+  const blocked = opts?.blockedFamilies;
+  const effTags = opts?.effectiveTags;
+  const minModLevel = opts?.minModLevel ?? 1;
+
+  const preFiltered: ModEntry[] = [];
+  for (const m of mods) {
+    if (m.affixSide !== "prefix" && m.affixSide !== "suffix") continue;
+    if (sideCon !== null && m.affixSide !== sideCon) continue;
+    if (m.affixSide === "prefix" && !openP) continue;
+    if (m.affixSide === "suffix" && !openS) continue;
+    if (blocked !== undefined && m.families.some((f) => blocked.has(f))) continue;
+    if (effTags !== undefined && !isModTagEligible(m, effTags)) continue;
+    preFiltered.push(m);
+  }
+
+  let foundUnmeasured = false;
+  for (const m of filterPoolWithFamilyExemption(preFiltered, ilvl, minModLevel)) {
+    if (!targetIds.has(m.modId)) continue;
+    if (m.weight > 0) return false;
+    if (m.weightConfidence === "unmeasured") foundUnmeasured = true;
+  }
+  return foundUnmeasured;
+}
+
+/**
+ * Returns true when a resolved `TargetSpec` only matches unmeasured `ModItem.lua` normal-pool
+ * backfills (`weight <= 0`, `weightConfidence === "unmeasured"`) with no measured rollable entry
+ * or deterministic crafted lever in `matchingEntries`.
+ */
+export function isUnmeasuredWeightOnlyTarget(target: TargetSpec): boolean {
+  let hasUnmeasuredNormal = false;
+  for (const m of target.matchingEntries) {
+    if (CRAFTED_SOURCE_POOLS.has(m.sourcePool)) return false;
+    if (m.weight > 0) return false;
+    if (m.sourcePool === "normal" && m.weightConfidence === "unmeasured") {
+      hasUnmeasuredNormal = true;
+    }
+  }
+  return hasUnmeasuredNormal;
+}
+
+export interface UnmeasuredSubstateGuardOptions {
+  readonly targetRarity?: ItemRarity;
+  readonly sideConstraint?: AffixSide | null;
+  readonly minModLevel?: number;
+}
+
+export function guardUnmeasuredTargetEval<
+  T extends {
+    readonly hitProbability: number;
+    readonly eligiblePoolWeight: number;
+    readonly weightConfidence: WeightConfidence;
+    readonly notes: string;
+  },
+>(
+  mods: readonly ModEntry[],
+  subStates: readonly CraftingState[],
+  targetIds: ReadonlySet<string>,
+  result: T,
+  opts?: UnmeasuredSubstateGuardOptions,
+): T {
+  if (
+    result.hitProbability > 0 ||
+    result.eligiblePoolWeight <= 0 ||
+    targetIds.size === 0 ||
+    subStates.length === 0
+  ) {
+    return result;
+  }
+  const anyUnmeasured = subStates.some((sub) => {
+    const rar = opts?.targetRarity ?? sub.rarity;
+    return hasOnlyUnmeasuredTargets(mods, targetIds, sub.ilvl, {
+      sideConstraint: opts?.sideConstraint ?? null,
+      openPrefix: hasOpenPrefix(sub, rar),
+      openSuffix: hasOpenSuffix(sub, rar),
+      blockedFamilies: blockedFamiliesOf(sub),
+      effectiveTags: effectiveTagsOf(sub),
+      minModLevel: opts?.minModLevel ?? 1,
+    });
+  });
+  if (!anyUnmeasured) return result;
+  return {
+    ...result,
+    weightConfidence: "unmeasured",
+    notes:
+      result.notes.length > 0
+        ? `${result.notes}; ${UNMEASURED_TARGET_NOTE}`
+        : UNMEASURED_TARGET_NOTE,
+  };
+}
+
+export function formatUnmeasuredTargetWarning(targetLabel: string, baseSlug: string): string {
+  return `[UNMEASURED_TARGET_WEIGHT] 目标 \`${targetLabel}\` 在 \`${baseSlug}\` 当前权重快照中常规池权重未实测（weight=0，来自 PoB2 ModItem.lua 回填），无法计算真实命中概率与期望成本（0% 仅代表缺少权重数据，不代表无法洗出）。`;
 }

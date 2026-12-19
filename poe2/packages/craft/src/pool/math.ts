@@ -4,8 +4,10 @@
  * and target suggestion ranking. Pure isomorphic module (0 node:* imports).
  */
 
-import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
+import { filterPoolWithFamilyExemption } from "../rules/state_helpers.js";
 import type { AffixSide, LeverEntry, ModEntry } from "../types.js";
+
+export { filterPoolWithFamilyExemption };
 
 export const CRAFTED_LEVER_CATEGORIES: ReadonlySet<string> = new Set([
   "essence",
@@ -60,45 +62,6 @@ export function parseOmens(omenEntries: readonly LeverEntry[]): ParsedOmens {
     hasCatalyst,
     extraMods,
   };
-}
-
-/**
- * Official GGG / Craft of Exile 2 `Greater`/`Perfect` mod-family floor exemption:
- * - Filter `mod.requiredLevel <= ilvl` first.
- * - If a family/ladder's highest ilvl-eligible tier has `maxReq >= minModLevel`,
- *   prune lower tiers with `requiredLevel < minModLevel`.
- * - If `maxReq < minModLevel`, the family is EXEMPTED and retains `requiredLevel === maxReq`.
- */
-export function filterPoolWithFamilyExemption(
-  candidates: readonly ModEntry[],
-  ilvl: number,
-  minModLevel: number,
-): ModEntry[] {
-  const ilvlOk = candidates.filter((m) => m.requiredLevel <= ilvl);
-  if (minModLevel <= 1 || ilvlOk.length === 0) {
-    return ilvlOk;
-  }
-  const maxReqByLadder = new Map<string, number>();
-  for (const m of ilvlOk) {
-    const key = `${m.sourcePool}\0${m.affixSide}\0${m.familyId}\0${stripNumbersToPattern(m.statText)}`;
-    const prev = maxReqByLadder.get(key);
-    if (prev === undefined || m.requiredLevel > prev) {
-      maxReqByLadder.set(key, m.requiredLevel);
-    }
-  }
-  const out: ModEntry[] = [];
-  for (const m of ilvlOk) {
-    const key = `${m.sourcePool}\0${m.affixSide}\0${m.familyId}\0${stripNumbersToPattern(m.statText)}`;
-    const maxReq = maxReqByLadder.get(key) ?? -1;
-    if (maxReq >= minModLevel) {
-      if (m.requiredLevel >= minModLevel) {
-        out.push(m);
-      }
-    } else if (m.requiredLevel === maxReq) {
-      out.push(m);
-    }
-  }
-  return out;
 }
 
 /** Exact probability that >=1 of 3 without-replacement weighted draws hits `targetModIds`. */
