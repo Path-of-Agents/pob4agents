@@ -5,6 +5,7 @@ import {
   GOLDEN,
   JSON_SHAPE,
   matching,
+  ONLINE,
   SEEN_WATERMARK,
   stdoutOf,
 } from "./case_types.js";
@@ -74,7 +75,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["version"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "about-json",
@@ -99,7 +99,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["assets"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "assets-json",
@@ -249,7 +248,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["lang"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "lang-default-json",
@@ -266,7 +264,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["lang", "en"],
     exit: 0,
     stdout: GOLDEN,
-    writes: ["rt/config.json", SEEN_WATERMARK],
+    writes: ["rt/config.json"],
   },
   {
     id: "lang-saved-json",
@@ -303,7 +301,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["knowledgeCounts"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-status-json",
@@ -326,7 +323,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["knowledgeCounts"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-show",
@@ -334,7 +330,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["knowledge", "show", "spirit"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-show-unknown",
@@ -373,7 +368,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["knowledgeCounts"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-forget-unknown-json",
@@ -432,6 +426,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     id: "quiet-skips-watermark",
     area: "global-flags",
     argv: ["lang", "--quiet"],
+    env: ONLINE,
     exit: 0,
     stdout: GOLDEN,
   },
@@ -440,16 +435,27 @@ export const CORE_CASES: readonly E2eCase[] = [
     area: "global-flags",
     room: "changelog-notice",
     argv: ["lang", "--json"],
+    env: ONLINE,
     seed: { [SEEN_WATERMARK]: "0.0.1\n" },
     exit: 0,
     stdout: matching(/^\{\n {2}"ok": true,/, /\}\n$/),
     json: { ok: true, lang: "zh-CN" },
   },
   {
+    // Offline, the upgrade waits: no notice, and the watermark stays where it was.
+    id: "notice-offline-silent",
+    area: "global-flags",
+    room: "changelog-notice",
+    argv: ["lang"],
+    exit: 0,
+    stdout: matching(/^lang=zh-CN \(source=default\)\n$/),
+  },
+  {
     id: "notice-text-prints-once",
     area: "global-flags",
     room: "changelog-notice",
     argv: ["lang"],
+    env: ONLINE,
     exit: 0,
     stdout: matching(
       /^lang=zh-CN \(source=default\)\n\n/,
@@ -463,6 +469,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     area: "global-flags",
     room: "changelog-notice",
     argv: ["lang"],
+    env: ONLINE,
     exit: 0,
     stdout: GOLDEN,
   },

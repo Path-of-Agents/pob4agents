@@ -258,7 +258,11 @@ export function runCaseCommand(item: E2eCase, room: Room, ctx: CaseContext): Pro
   seedRoom(room, item.seed ?? {});
   return runInRoom(ctx.stage.exe, item.argv, room, {
     stdin: item.stdin,
-    env: buildRoomEnv(room, { platform: ctx.platform, overlay: ctx.env ?? {} }),
+    // The run's overlay goes last, so no case takes the tripwire away from its command.
+    env: buildRoomEnv(room, {
+      platform: ctx.platform,
+      overlay: { ...(item.env ?? {}), ...(ctx.env ?? {}) },
+    }),
     ...(ctx.timeoutMs !== undefined ? { timeoutMs: ctx.timeoutMs } : {}),
   });
 }

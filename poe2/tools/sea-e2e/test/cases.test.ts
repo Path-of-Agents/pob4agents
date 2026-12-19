@@ -96,6 +96,15 @@ describe("case table", () => {
     }
   });
 
+  it("lets a case's environment lift POB2_OFFLINE and change nothing else", () => {
+    for (const item of ALL_CASES) {
+      for (const [name, value] of Object.entries(item.env ?? {})) {
+        assert.equal(name, "POB2_OFFLINE", item.id);
+        assert.equal(value, undefined, item.id);
+      }
+    }
+  });
+
   it("declares writes and seeds as room-relative paths under a room directory", () => {
     for (const item of ALL_CASES) {
       for (const rel of [...(item.writes ?? []), ...Object.keys(item.seed ?? {})]) {

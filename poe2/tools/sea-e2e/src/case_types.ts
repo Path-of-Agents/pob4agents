@@ -82,14 +82,23 @@ export interface E2eCase {
   readonly files?: Readonly<Record<string, FileExpectation>>;
   /** Cases naming the same room run in table order in one room; the default is a room each. */
   readonly room?: string;
+  /**
+   * Added to the room's environment; `undefined` removes a variable. Only `ONLINE` lifts the
+   * suite's `POB2_OFFLINE=1`, for the startup work an offline run skips; the tripwire proxy
+   * stays, so a command that dials out still fails its case.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly knownDefect?: KnownDefectId;
 }
 
 /**
  * The startup changelog watermark: every successful text-mode command outside its exclusion
- * list saves it.
+ * list saves it, unless it runs offline, as the suite's commands do.
  */
 export const SEEN_WATERMARK = "rt/changelog_seen.txt";
+
+/** The `env` of a case that runs online, for the startup notice and the skill check. */
+export const ONLINE: Readonly<Record<string, string | undefined>> = { POB2_OFFLINE: undefined };
 
 /** Starts the name of the room a failed case is run in again; no case may name one. */
 export const RERUN_ROOM_PREFIX = "rerun-";

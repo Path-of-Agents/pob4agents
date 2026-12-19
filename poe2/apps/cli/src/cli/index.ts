@@ -11,7 +11,7 @@ import {
   resolveSchemaErrorCode,
 } from "@pob4agents/core";
 import { isRunningAsSea, runLuaHostCli } from "@pob4agents/lua-bridge";
-import { resolveRuntimeDir } from "@pob4agents/platform";
+import { isOfflineEnv, resolveRuntimeDir } from "@pob4agents/platform";
 import { CLI_VERSION } from "../version.js";
 import { parseGlobalArgs } from "./args.js";
 import { consumeStartupChangelogNotice, shouldRunStartupChangelogNotice } from "./changelog.js";
@@ -162,7 +162,12 @@ export async function runCli(
     exitCode = emitCliError(err, ctx);
   }
 
+  // An offline run neither announces an upgrade nor scans the agent skill folders: it reads and
+  // writes nothing beyond what its command needs (#359).
+  const offline = flags.offline || isOfflineEnv(env);
+
   if (
+    !offline &&
     !flags.quiet &&
     !flags.json &&
     !flags.compact &&
@@ -180,7 +185,10 @@ export async function runCli(
     }
   }
 
-  if (shouldRunStartupSkillSync(parsed.command, effectiveCommand, flags, argv, exitCode)) {
+  if (
+    !offline &&
+    shouldRunStartupSkillSync(parsed.command, effectiveCommand, flags, argv, exitCode)
+  ) {
     const skillNotice = consumeStartupSkillSyncNotice({
       runtimeDir,
       homeDir: options.homeDir,

@@ -12,7 +12,7 @@ import {
   resolveBinary,
   UPDATE_ENV,
 } from "../src/binary.js";
-import { type E2eCase, groupCases, RERUN_ROOM_PREFIX } from "../src/case_types.js";
+import { type E2eCase, groupCases, ONLINE, RERUN_ROOM_PREFIX } from "../src/case_types.js";
 import { ALL_CASES } from "../src/cases.js";
 import {
   buildRoomEnv,
@@ -114,7 +114,7 @@ describe("pob2 SEA binary, black box", () => {
   async function run(
     room: Room,
     argv: readonly string[],
-    extraEnv: Readonly<Record<string, string>> = {},
+    extraEnv: Readonly<Record<string, string | undefined>> = {},
   ): Promise<{ result: RunResult; diff: TreeDiff }> {
     const snapshot = snapshotTree(room.dir);
     const result = await runInRoom(stage.exe, argv, room, {
@@ -405,19 +405,25 @@ describe("pob2 SEA binary, black box", () => {
       assert.deepEqual(readJsonPath(parseJson(again.result), "refreshed"), []);
     });
 
-    it("a text-mode command restores a drifted home skill and says so; a --json one leaves it", async () => {
+    it("an online text-mode command restores a drifted home skill and says so; --json or offline leaves it", async () => {
       const room = createRoom(stage, "setup-auto-refresh");
       await run(room, ["setup", "--global-only", "--json"]);
       const changed = "userhome/.claude/skills/pob2/SKILL.md";
       const original = readRoomFile(room, changed);
       writeRoomFile(room, changed, "locally edited\n");
 
-      const quiet = await run(room, ["lang", "--json"]);
+      const quiet = await run(room, ["lang", "--json"], ONLINE);
       assert.equal(quiet.result.exitCode, 0, quiet.result.stderr);
       assert.equal(quiet.result.stderr, "");
       assert.deepEqual(quiet.diff, NO_DIFF);
 
-      const text = await run(room, ["lang"]);
+      // The suite's own POB2_OFFLINE=1: no scan, no notice, no watermark.
+      const offline = await run(room, ["lang"]);
+      assert.equal(offline.result.exitCode, 0, offline.result.stderr);
+      assert.equal(offline.result.stderr, "");
+      assert.deepEqual(offline.diff, NO_DIFF);
+
+      const text = await run(room, ["lang"], ONLINE);
       assert.equal(text.result.exitCode, 0, text.result.stderr);
       const [backup = "", ...runtimeFiles] = addedFiles(text.diff);
       assert.match(backup, skillBackupPattern("global-claude"));
@@ -431,7 +437,7 @@ describe("pob2 SEA binary, black box", () => {
         "[pob2] Auto-refreshed global agent skill: <ROOM>/userhome/.claude/skills/pob2\n",
       );
 
-      const settled = await run(room, ["lang"]);
+      const settled = await run(room, ["lang"], ONLINE);
       assert.equal(settled.result.stderr, "");
       assert.deepEqual(settled.diff, NO_DIFF);
     });

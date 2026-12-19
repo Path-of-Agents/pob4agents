@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, fileText, GOLDEN, JSON_SHAPE, SEEN_WATERMARK } from "./case_types.js";
+import { type E2eCase, fileText, GOLDEN, JSON_SHAPE } from "./case_types.js";
 import {
   BUILD_SUMMARY_JSON,
   POE2_BUILD_XML,
@@ -32,7 +32,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["groundElapsed"],
-    writes: [SEEN_WATERMARK],
   },
   {
     // A lower-case query at the default limit, pinned in full: the whole ranking and the 1.0
@@ -109,7 +108,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["data", "gem", "Spark", "--limit", "2"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "data-unique-json",
@@ -181,7 +179,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["data", "tree", "Chaos", "--limit", "2"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "data-tree-id-json",
@@ -341,7 +338,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["regex", "waystone", "--list"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "regex-waystone-list-json",
@@ -373,7 +369,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["regex", "starter"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "regex-starter-json",
@@ -399,7 +394,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["tablet", "plan", "--strategy", "breach", "--slots", "3"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "tablet-regex-json",
@@ -416,7 +410,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     seed: TABLET,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "tablet-inspect-json",
@@ -482,7 +475,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     argv: ["relic", "plan"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "relic-plan-json",
@@ -508,7 +500,6 @@ export const QUERY_CASES: readonly E2eCase[] = [
     seed: RELIC_POOL,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "relic-bench-without-pool-json",

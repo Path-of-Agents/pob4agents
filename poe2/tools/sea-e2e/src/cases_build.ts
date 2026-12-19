@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, GOLDEN, JSON_SHAPE, SEEN_WATERMARK } from "./case_types.js";
+import { type E2eCase, GOLDEN, JSON_SHAPE } from "./case_types.js";
 import { BUILD_SUMMARY_JSON, TREE_GRAPH_JSON } from "./fixtures.js";
 
 const GRAPH = { "cwd/graph.json": TREE_GRAPH_JSON } as const;
@@ -23,7 +23,6 @@ export const BUILD_CASES: readonly E2eCase[] = [
     seed: GRAPH,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "tree-steiner-graph-json",
@@ -86,7 +85,6 @@ export const BUILD_CASES: readonly E2eCase[] = [
     argv: ["tree", "route", "--class", "Witch", "--shared", "56910"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "tree-route-xml-snippet-json",
@@ -152,7 +150,6 @@ export const BUILD_CASES: readonly E2eCase[] = [
     argv: ["spirit", "--budget", "100"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "fix-gaps-build-summary-json",
@@ -175,6 +172,5 @@ export const BUILD_CASES: readonly E2eCase[] = [
     seed: SUMMARY,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
 ];
