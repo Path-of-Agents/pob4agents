@@ -17,12 +17,13 @@ import {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   bootstrapEngine,
   ed25519Verify,
-  fetchSignedSums,
   type HttpFetcher,
+  isSignatureVerificationError,
   resolveMirror,
   runBootstrapPrecheck,
   verifySums,
 } from "@pob4agents/updater";
+import { fetchVerifiedGitCodeSums } from "../src/engine/gitcode_fetch.js";
 
 // RFC 8032 section 7.1 TEST 1 (empty message)
 const RFC_PUB_HEX = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
@@ -248,15 +249,18 @@ describe("@pob4agents/updater #TG-TS2 Guards (Permissions, 5s Precheck, Safe Pro
       }
       return { status: 404, url, headers: {}, body: new Uint8Array() };
     };
-    const parsed = await fetchSignedSums("poe2-v0.2.0", {
+    // The release-bundle install and update fetch SHA256SUMS.txt and its .sig through this.
+    const parsed = await fetchVerifiedGitCodeSums("poe2-v0.2.0", {
+      source: "github",
       fetcher: okFetcher,
       publicKeys: [keyB64],
       env: {},
     });
-    assert.equal(Object.getPrototypeOf(parsed), null);
-    assert.deepEqual({ ...parsed }, { "pob4agents2-0.2.0-windows-x64.zip": "a".repeat(64) });
+    assert.equal(parsed.sumsSignatureVerified, true);
+    assert.equal(Object.getPrototypeOf(parsed.sums), null);
+    assert.deepEqual({ ...parsed.sums }, { "pob4agents2-0.2.0-windows-x64.zip": "a".repeat(64) });
 
-    // Tampered 1 byte in SHA256SUMS.txt must be rejected (null)
+    // Tampered 1 byte in SHA256SUMS.txt must be rejected, fail-closed
     const tamperedFetcher: HttpFetcher = async (url) => {
       if (url.endsWith("SHA256SUMS.txt")) {
         return { status: 200, url, headers: {}, body: Buffer.from(`${sumsText}!`, "utf8") };
@@ -266,12 +270,15 @@ describe("@pob4agents/updater #TG-TS2 Guards (Permissions, 5s Precheck, Safe Pro
       }
       return { status: 404, url, headers: {}, body: new Uint8Array() };
     };
-    const rejected = await fetchSignedSums("poe2-v0.2.0", {
-      fetcher: tamperedFetcher,
-      publicKeys: [keyB64],
-      env: {},
-    });
-    assert.equal(rejected, null);
+    await assert.rejects(
+      fetchVerifiedGitCodeSums("poe2-v0.2.0", {
+        source: "github",
+        fetcher: tamperedFetcher,
+        publicKeys: [keyB64],
+        env: {},
+      }),
+      isSignatureVerificationError,
+    );
   });
 
   it("parses proxy and mirror URLs in linear time across valid, malformed, and long adversarial inputs", () => {
