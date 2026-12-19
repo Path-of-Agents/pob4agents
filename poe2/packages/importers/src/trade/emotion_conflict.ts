@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isRecord, readStringOr } from "@pob4agents/core";
 import {
   classifyKnownRageUnique,
   isRageGainTradeFilter,
-  isRecord,
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { Trade2QueryBody, TradeListingEmotionConflictKind } from "@pob4agents/schema";
 import { lockSecurableQuery } from "./securable.js";
 

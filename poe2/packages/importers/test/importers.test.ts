@@ -44,7 +44,7 @@ describe("@pob4agents/importers", () => {
     const violations: string[] = [];
     const importRe = /(?:import|export)[\s\S]*?from\s+["']([^"']+)["']/g;
     // Workspace packages that arch-lint keeps free of Node (`ISOMORPHIC_PACKAGE_DIRS`).
-    const purePackages = new Set(["schema", "core", "craft", "solvers"]);
+    const purePackages = new Set(["schema", "core", "game-data", "craft", "solvers"]);
 
     const walk = (filePath: string): void => {
       const norm = path.resolve(filePath);

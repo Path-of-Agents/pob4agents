@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { foldHan, normalizeLookupKey, ownValue } from "@pob4agents/core";
 import {
   checkPoe1BaseHallucination,
   detectStaleBase,
-  foldHan,
-  normalizeLookupKey,
-  ownValue,
   POE1_ONLY_BASES,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 
 export interface TriRealmNameMap {

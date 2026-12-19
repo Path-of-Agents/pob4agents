@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { performance } from "node:perf_hooks";
+import { AppError, CrossGameError, EXIT_CODES, LegacyPatchError } from "@pob4agents/core";
 import {
-  AppError,
-  CrossGameError,
-  EXIT_CODES,
   type FactCard,
   type GroundCookbookMatch,
-  LegacyPatchError,
   queryCookbookEntries,
   queryFactCards,
   queryReferenceEntries,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
 import {
   type Ground10RiskMeta,

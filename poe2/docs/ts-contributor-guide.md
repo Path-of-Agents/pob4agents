@@ -112,6 +112,7 @@ flowchart TD
   updater --> bridge
   importers --> schema
   importers --> core
+  importers --> gamedata
   importers --> platform
   importers --> bridge
   analyzer --> schema
@@ -145,7 +146,7 @@ flowchart TD
 | `@pob4agents/platform` | L1 | `schema`, `core` | Node-only（0 `koffi`） | 运行时/缓存目录解析、原子写文件、文件锁、代理解析与校验、`USER_AGENT`、错误分类与 `UpdateAppError` 基类 |
 | `@pob4agents/lua-bridge` | L1 | `schema`, `core`, `game-data`, `platform` | **Node-only（全仓唯一 `koffi` 宿主）** | `koffi` 加载 `lua51.dll`、`win_lua_host`、POSIX 定制 LuaJIT 启动、SSOT `asset_locator` 与 CoW 事务 |
 | `@pob4agents/updater` | L1 | `core`, `game-data`, `platform`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
-| `@pob4agents/importers` | L2 | `schema`, `core`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/WeGame 免密导入、Trade2 客户端与离线 `ground` 索引 |
+| `@pob4agents/importers` | L2 | `schema`, `core`, `game-data`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/WeGame 免密导入、Trade2 客户端与离线 `ground` 索引 |
 | `@pob4agents/analyzer` | L2 | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
 | `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`setup`、SEA 打包与发版工具 |
 | `@pob4agents/arch-lint` | Tool | 无 | Node-only | Babel TS AST（`@babel/parser`）+ manifest 架构门禁 |

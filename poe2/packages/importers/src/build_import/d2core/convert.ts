@@ -7,9 +7,9 @@ import {
   ownValue,
   readNumberOr,
   readOptionalString,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import { MAX_CHARACTER_LEVEL, type SquireEquipmentSlotName } from "@pob4agents/schema";
 import type { GameDataStore } from "../../game_data/store.js";
 import { CLASS_SPECS, type ClassSpec } from "../wegame/tables.js";

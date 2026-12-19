@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { extractLuaTableBody, matchingBraceEnd, splitTopLevelLuaEntries } from "@pob4agents/core";
+import {
+  extractLuaTableBody,
+  matchingBraceEnd,
+  splitTopLevelLuaEntries,
+} from "@pob4agents/game-data";
 
 export interface StatLimitBound {
   readonly kind: "range" | "not";

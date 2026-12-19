@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   isRecord,
-  isSquireSkillGemIdentity,
   ownValue,
   readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
 } from "@pob4agents/core";
+import { isSquireSkillGemIdentity } from "@pob4agents/game-data";
 import {
   formatUnrecognizedSkillGroupNote,
   formatUnrecognizedSupportsNote,

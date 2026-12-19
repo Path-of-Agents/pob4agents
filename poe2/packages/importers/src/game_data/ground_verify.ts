@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { escapeRegExp } from "@pob4agents/core";
 import {
-  escapeRegExp,
   evaluateFactCardAssertionValue,
   type FactCard,
   type FactCardProbeAssertion,
@@ -14,7 +14,7 @@ import {
   parseClassesFromTreeLua,
   parseTreeVersionTuple,
   type VerifiedFactCardEntry,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   detectLatestTreeVersion,
   findTreeLua,

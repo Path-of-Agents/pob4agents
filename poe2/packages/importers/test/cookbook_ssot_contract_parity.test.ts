@@ -7,13 +7,13 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { isRecord } from "@pob4agents/core";
 import {
-  isRecord,
   matchCookbookForBuild,
   queryCookbookEntries,
   validateCookbookCollection,
   validateCookbookEntry,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { type CookbookEntryFrontmatter, CookbookRuntimeBundleSchema } from "@pob4agents/schema";
 import { groundQuery } from "../src/index.js";
 

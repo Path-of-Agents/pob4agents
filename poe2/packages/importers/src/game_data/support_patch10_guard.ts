@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { parsePatchMajorMinor } from "@pob4agents/core";
+import { parsePatchMajorMinor } from "@pob4agents/game-data";
 import { getPatch10RemovedGemNote } from "./gem_obtainability.js";
 import type { ParsedGemSupportEntry, ParsedSkillSupportEntry } from "./gem_support_parser.js";
 

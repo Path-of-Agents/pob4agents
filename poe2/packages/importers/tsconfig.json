@@ -10,6 +10,7 @@
   "references": [
     { "path": "../schema" },
     { "path": "../core" },
+    { "path": "../game-data" },
     { "path": "../platform" },
     { "path": "../lua-bridge" }
   ]

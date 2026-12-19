@@ -9,10 +9,9 @@ import {
   redactSecrets,
   shareCodeToXml,
   trimOuterChars,
-  validateBuildXml,
-  validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
 import { classifyD2CoreUrl } from "./d2core/url.js";
 import { classifyPassiveTreeUrl } from "./passive_tree_url.js";
 import { classifySolvedExileUrl } from "./solved_exile_pure.js";

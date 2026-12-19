@@ -6,7 +6,7 @@ import {
   luaTopLevelFields,
   matchingBraceEnd,
   stripLuaComments,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
 import { matchAdditionalGrantedEffectIds } from "./gem_quality_parser.js";
 import { type GameDataStore, SKIPPED_SKILLS_LUA_FILES } from "./store.js";

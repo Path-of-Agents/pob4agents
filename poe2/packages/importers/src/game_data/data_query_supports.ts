@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES, foldHan, normalizeLookupKey } from "@pob4agents/core";
 import {
   type ActivePartWithSupportsState,
-  AppError,
   canGrantedEffectSupportActiveSkill,
-  EXIT_CODES,
   extractExpressionSkillTypes,
   findSupportUnlockers,
-  foldHan,
   formatSkillTypeExpression,
-  normalizeLookupKey,
   resolveActivePartWithSupports,
   type SupportMatcherActivePartInput,
   type SupportMatchResult,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { Trade2Realm } from "@pob4agents/schema";
 import { getGameDataStore } from "./store.js";
 import {

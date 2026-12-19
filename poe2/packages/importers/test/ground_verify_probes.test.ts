@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { getFactCardProbeAssertions, isTruthyEnv } from "@pob4agents/core";
+import { isTruthyEnv } from "@pob4agents/core";
+import { getFactCardProbeAssertions } from "@pob4agents/game-data";
 import {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,

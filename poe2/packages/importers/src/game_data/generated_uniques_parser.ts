@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { matchingBraceEnd } from "@pob4agents/core";
+import { matchingBraceEnd } from "@pob4agents/game-data";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
 import { parseUniquesLuaText, type UniqueItemRecord, unescapeLuaString } from "./lua_parsers.js";
 

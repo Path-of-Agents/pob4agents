@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
-import { getFactCardProbeAssertions, scanCookbookInjection } from "@pob4agents/core";
+import { getFactCardProbeAssertions, scanCookbookInjection } from "@pob4agents/game-data";
 import { GameDataStore, groundBatchQuery, groundQuery } from "@pob4agents/importers";
 import { Poe2ReferenceBundleSchema } from "@pob4agents/schema";
 
