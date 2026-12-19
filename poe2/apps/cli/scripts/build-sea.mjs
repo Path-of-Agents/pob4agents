@@ -308,15 +308,17 @@ async function main() {
     outfile: workerBundlePath,
   });
 
-  // The addon is in the file set of every platform, so a build without it stops here, with the
-  // way to fix it, and not at the comparison below.
-  const koffiAddonSrc = locateKoffiNativeAddon();
-  if (!koffiAddonSrc || !fs.existsSync(koffiAddonSrc)) {
-    throw new Error(
-      `Native koffi addon not found for ${process.platform}-${process.arch}. Run 'pnpm install' first.`,
-    );
+  // Only Windows loads lua51.dll through koffi, so only its file set has the addon. A Windows
+  // build without it stops here, with the way to fix it, and not at the comparison below.
+  if (fileSet.windows) {
+    const koffiAddonSrc = locateKoffiNativeAddon();
+    if (!koffiAddonSrc || !fs.existsSync(koffiAddonSrc)) {
+      throw new Error(
+        `Native koffi addon not found for ${process.platform}-${process.arch}. Run 'pnpm install' first.`,
+      );
+    }
+    fs.copyFileSync(koffiAddonSrc, path.join(seaDist, "koffi.node"));
   }
-  fs.copyFileSync(koffiAddonSrc, path.join(seaDist, "koffi.node"));
 
   const { seaAssetsMap, bundledFiles, ssotSummary } = stageSeaAssets(seaDist);
   const posixRuntimeFiles = stagePosixRuntime(posixRuntimeDir, seaDist);
@@ -400,7 +402,8 @@ async function main() {
   // Last, on what would ship: the intermediate files are gone and the binary has run once.
   assertSeaDir(seaDist, fileSet);
 
-  const files = [exeName, "cpu_worker.cjs", "koffi.node"].map((name) => {
+  const shipped = [exeName, "cpu_worker.cjs", ...(fileSet.windows ? ["koffi.node"] : [])];
+  const files = shipped.map((name) => {
     const st = fs.statSync(path.join(seaDist, name));
     return { name, bytes: st.size, mb: Number((st.size / (1024 * 1024)).toFixed(2)) };
   });

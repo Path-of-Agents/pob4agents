@@ -6,7 +6,8 @@
 // directions: a file nobody listed does not ship, and a listed file does not go missing.
 //
 // Two things change the set, and a target must state both:
-//   windows       the executable is pob2.exe instead of pob2; nothing else differs by platform.
+//   windows       the executable is pob2.exe instead of pob2, and koffi.node sits beside it: only
+//                 Windows hosts the engine in-process, loading lua51.dll through that FFI addon.
 //   posixRuntime  the pinned LuaJIT runtime sits in runtime/bin. Every macOS and Linux release
 //                 archive has it; a local build has it only when it was given a runtime.
 // A target may also name `poe2Root`, the checkout whose lists are read; the default is this one.
@@ -38,12 +39,12 @@ const STAGED_ASSETS_DIR = "assets";
 const STAGED_SSOT_DIR = "assets/ssot";
 const FIXED_FILES = [
   "cpu_worker.cjs",
-  "koffi.node",
   "LICENSE",
   "ATTRIBUTION.md",
   `${STAGED_ASSETS_DIR}/CHANGELOG.md`,
   SEA_FILE_LIST_NAME,
 ];
+const WINDOWS_FILES = ["pob2.exe", "koffi.node"];
 const RUNTIME_EXECUTABLES = ["runtime/bin/luajit", "runtime/bin/lua-utf8.so"];
 const RUNTIME_FILES = [...RUNTIME_EXECUTABLES, "runtime/bin/runtime.stamp"];
 
@@ -131,7 +132,7 @@ export function expectedSeaFiles(target) {
   const poe2Root = target.poe2Root ?? POE2_ROOT;
   const seaAssets = readList(poe2Root, SEA_ASSETS_REL);
   const files = [
-    target.windows ? "pob2.exe" : "pob2",
+    ...(target.windows ? WINDOWS_FILES : ["pob2"]),
     ...FIXED_FILES,
     ...(target.posixRuntime ? RUNTIME_FILES : []),
     ...skillFiles(seaAssets),
