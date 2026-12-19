@@ -91,6 +91,8 @@ $ArchiveTimeoutSec = 300
 # for up to this many seconds of waiting per file.
 $GitCodePollSec = 20
 $GitCodeBudgetSec = 480
+# How a PowerShell user switches to GitHub, ready to copy (single quotes keep it literal).
+$GitHubSourceHint = '$env:POB2_SOURCE="github"'
 
 function Format-MinSec([int]$Sec) { return "{0}:{1:D2}" -f [Math]::Floor($Sec / 60), ($Sec % 60) }
 
@@ -104,10 +106,10 @@ function Invoke-GitCodeRetry([string]$Url, [scriptblock]$Request, [scriptblock]$
             $status = if ($webResponse -and $webResponse.Value) { [int]$webResponse.Value.StatusCode } else { 0 }
             if ($status -ne 403 -or $Url -notmatch '^https://(raw\.)?gitcode\.com/') { throw }
             if ($waited -ge $GitCodeBudgetSec) {
-                Write-Host "GitCode still refuses $file (HTTP 403) after $(Format-MinSec $waited); try again later or set POB2_SOURCE=github."
+                Write-Host "GitCode still refuses $file (HTTP 403) after $(Format-MinSec $waited); try again later, or set $GitHubSourceHint and run this again."
                 throw
             }
-            Write-Host "GitCode is still preparing $file (HTTP 403); retrying in $GitCodePollSec s ($(Format-MinSec $waited) of up to $(Format-MinSec $GitCodeBudgetSec)). Ctrl-C stops; POB2_SOURCE=github avoids it."
+            Write-Host "GitCode is still preparing $file (HTTP 403); retrying in $GitCodePollSec s ($(Format-MinSec $waited) of up to $(Format-MinSec $GitCodeBudgetSec)). Ctrl-C stops; $GitHubSourceHint avoids it."
             & $Sleep $GitCodePollSec
             $waited += $GitCodePollSec
         }

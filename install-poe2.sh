@@ -108,21 +108,28 @@ GITCODE_BUDGET_S=480
 mmss() { printf '%d:%02d' "$(($1 / 60))" "$(($1 % 60))"; }
 
 # The status comes from %{http_code}: macOS curl 8.14 with --retry exits 0 on an HTTP 4xx.
+# curl's own error waits in <out-file>.err and is shown only when fetch stops, so a wait is one line.
 fetch() { # url out-file [max-time]
   local args=() code rc file waited=0
   local max_time="${3:-$ARCHIVE_MAX_TIME}"
   while IFS= read -r a; do args+=("$a"); done < <(curl_args "$max_time")
   while :; do
     rc=0
-    code="$(curl "${args[@]}" -w '%{http_code}' -o "$2" "$1")" || rc=$?
+    code="$(curl "${args[@]}" -w '%{http_code}' -o "$2" "$1" 2>"$2.err")" || rc=$?
     case "$code:$1" in
       403:https://gitcode.com/* | 403:https://raw.gitcode.com/*) ;;
-      *) return "$rc" ;;
+      *)
+        cat "$2.err" >&2
+        rm -f "$2.err"
+        return "$rc"
+        ;;
     esac
     file="${1%%\?*}"
     file="${file#*/raw/main/}"
     file="${file#*/releases/download/}"
     if [ "$waited" -ge "$GITCODE_BUDGET_S" ]; then
+      cat "$2.err" >&2
+      rm -f "$2.err"
       say "GitCode still refuses $file (HTTP 403) after $(mmss "$waited"); try again later or set POB2_SOURCE=github." >&2
       return 22
     fi
@@ -132,13 +139,11 @@ fetch() { # url out-file [max-time]
   done
 }
 
-latest_tag() { # source
-  local url f ver
+latest_tag() { # source work-dir
+  local url f="$2/pob2.json" ver
   url="$(github_url "$(channel_manifest_url "$1")")"
-  f="$(mktemp)"
-  fetch "$url" "$f" "$METADATA_MAX_TIME" || { rm -f "$f"; die "Could not fetch $url. Set POB2_VERSION or POB2_PROXY."; }
+  fetch "$url" "$f" "$METADATA_MAX_TIME" || die "Could not fetch $url. Set POB2_VERSION or POB2_PROXY."
   ver="$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$f" | head -n 1)"
-  rm -f "$f"
   if [ -z "$ver" ]; then
     die "Could not parse version from bucket/pob2.json ($url). Set POB2_VERSION or POB2_PROXY."
   fi
@@ -478,21 +483,26 @@ self_test_layout() (
 )
 
 # fetch's GitCode 403 wait with curl and sleep stubbed: the Nth curl call answers the Nth code
-# in $d/codes (the last one repeats); sleep only logs.
+# in $d/codes (the last one repeats), printing it only for -w '%{http_code}'; on a 4xx it exits
+# $fail_rc (22 as curl --fail, or 0 as macOS curl 8.14 with --retry) after curl's error line.
 self_test_gitcode_wait() (
   d="$(mktemp -d)"
   trap 'rm -rf "$d"' EXIT
   curl() {
-    local code
+    local code a w=""
+    for a in "$@"; do [ "$a" != '%{http_code}' ] || w=1; done
     code="$(sed -n "$(($(wc -l <"$d/calls") + 1))p" "$d/codes")"
     [ -n "$code" ] || code="$(tail -n 1 "$d/codes")"
     echo "$code" >>"$d/calls"
-    printf '%s' "$code"
-    [ "$code" -lt 400 ] || return 22
+    [ -z "$w" ] || printf '%s' "$code"
+    if [ "$code" -lt 400 ] || [ "$fail_rc" = 0 ]; then return 0; fi
+    echo "curl: (22) The requested URL returned error: $code" >&2
+    return "$fail_rc"
   }
   sleep() { echo "$1" >>"$d/sleeps"; }
-  check_fetch() { # codes url fetch-status sleeps calls
+  check_fetch() { # codes url fetch-status sleeps calls [curl-4xx-status]
     local rc=0
+    fail_rc="${6:-22}"
     printf '%s\n' "$1" | tr ' ' '\n' >"$d/codes"
     : >"$d/calls"
     : >"$d/sleeps"
@@ -500,14 +510,22 @@ self_test_gitcode_wait() (
     [ "$rc" = "$3" ] && [ "$(($(wc -l <"$d/sleeps")))" = "$4" ] && [ "$(($(wc -l <"$d/calls")))" = "$5" ]
   }
   gc="https://raw.gitcode.com/$GITCODE_REPO/raw/main/bucket/pob2.json?t=1"
+  gh="https://github.com/$REPO/releases/download/v/SHA256SUMS.txt"
+  gcr="https://gitcode.com/$GITCODE_REPO/releases/download/v/SHA256SUMS.txt"
   check_fetch "403 403 200" "$gc" 0 2 3 || die "GitCode wait self-test: a GitCode 403 was not waited out."
+  [ "$(grep -c . "$d/err")" = 2 ] && [ "$(grep -c '^\[pob2-install\] GitCode is still preparing' "$d/err")" = 2 ] ||
+    die "GitCode wait self-test: a wait printed more than its one progress line."
   grep -qF "[pob2-install] GitCode is still preparing bucket/pob2.json (HTTP 403); retrying in 20 s (0:20 of up to 8:00). Ctrl-C stops; POB2_SOURCE=github avoids it." "$d/err" ||
     die "GitCode wait self-test: progress line missing."
-  check_fetch 403 "https://github.com/$REPO/releases/download/v/SHA256SUMS.txt" 22 0 1 || die "GitCode wait self-test: a GitHub 403 was retried."
+  check_fetch 403 "$gh" 22 0 1 || die "GitCode wait self-test: a GitHub 403 was retried."
+  grep -qF "curl: (22)" "$d/err" || die "GitCode wait self-test: curl's error was not shown on a failure."
   check_fetch 404 "$gc" 22 0 1 || die "GitCode wait self-test: a GitCode 404 was retried."
-  check_fetch 403 "https://gitcode.com/$GITCODE_REPO/releases/download/v/SHA256SUMS.txt" 22 24 25 ||
-    die "GitCode wait self-test: the budget did not end the wait."
+  check_fetch 403 "$gcr" 22 24 25 || die "GitCode wait self-test: the budget did not end the wait."
   grep -qF "GitCode still refuses v/SHA256SUMS.txt (HTTP 403) after 8:00;" "$d/err" || die "GitCode wait self-test: give-up line missing."
+  [ "$(grep -c '^curl: (22)' "$d/err")" = 1 ] || die "GitCode wait self-test: curl's error should show once, at the end."
+  # macOS curl 8.14 with --retry exits 0 on a 4xx: only %{http_code} tells.
+  check_fetch "403 403 200" "$gc" 0 2 3 0 || die "GitCode wait self-test: a GitCode 403 was not waited out (macOS curl)."
+  check_fetch 403 "$gcr" 22 24 25 0 || die "GitCode wait self-test: the budget did not fail the fetch (macOS curl)."
 )
 
 self_test() {
@@ -646,6 +664,9 @@ main() {
 
   plat="$(platform_tag)" || die "Unsupported platform ($(uname -s)/$(uname -m)). Pure-SEA releases support macos-arm64, macos-x64, linux-x64, and linux-arm64."
 
+  # Before the first download, so a run stopped during a GitCode wait leaves nothing behind.
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
   if [ -n "${POB2_VERSION:-}" ]; then
     case "$POB2_VERSION" in
       poe2-v*) tag="$POB2_VERSION" ;;
@@ -653,7 +674,7 @@ main() {
       *) tag="poe2-v$POB2_VERSION" ;;
     esac
   else
-    tag="$(latest_tag "$source")"
+    tag="$(latest_tag "$source" "$tmp")"
   fi
   [[ "$tag" =~ $TAG_PATTERN ]] || die "'$tag' is not a PoE2 release tag (expected poe2-vX.Y.Z); refusing to install."
   version="${tag#poe2-v}"
@@ -671,8 +692,6 @@ main() {
     say "WARNING: POB2_SKIP_SIGNATURE=1: the release signature of $tag is NOT checked; trusting HTTPS from GitHub and SHA-256 only."
   fi
 
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
   base="$(release_base_url "$source" "$tag")"
 
   fetch "$(github_url "$base/SHA256SUMS.txt")" "$tmp/SHA256SUMS.txt" "$METADATA_MAX_TIME" || die "Could not download SHA256SUMS.txt for $tag."
