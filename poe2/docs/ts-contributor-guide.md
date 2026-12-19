@@ -207,7 +207,7 @@ poe2/assets/manifest.json
 | `python3 .github/scripts/check_layout.py` | 仓根布局、SPDX、LICENSE 与退役目录守卫（加 `--self-test` 验证规则自测） | 新增/移动文件或提交前 |
 | `pnpm -C poe2 install --frozen-lockfile` | 按锁文件安装工作区依赖 | 首次拉取或同步依赖 |
 | `pnpm -C poe2 lint` | `biome check .`（格式、导入排序、lint） | 每次提交前（`format` 自动排版） |
-| `pnpm -C poe2 arch-lint` | 8 项架构与 Skill 预算门禁 | 改依赖、新增文件或提交前 |
+| `pnpm -C poe2 arch-lint` | 12 项架构与 Skill 预算门禁 | 改依赖、新增文件或提交前 |
 | `pnpm -C poe2 typecheck` | `tsc -b` 全工作区复合类型检查 | 改类型签名或提交前 |
 | `pnpm -C poe2 test` | `tsc -b && pnpm -r --if-present test`（`node --test`） | 每次改动后 |
 | `pnpm -C poe2 data-pipeline` | Trade2 三服元数据漂移离线校验 | 改元数据或 Trade2 逻辑后 |
@@ -237,7 +237,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 
 1. **Biome（`poe2/biome.json`）**：2 空格缩进、100 列宽、LF、自动排序 imports、强制 `node:` 协议导入、禁用 `noExplicitAny`。
 2. **TypeScript 严格模式（`poe2/tsconfig.base.json`）**：`strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、`noImplicitOverride`、`verbatimModuleSyntax`、`NodeNext`（相对路径导入必须以 `.js` 结尾）。
-3. **架构门禁（`tools/arch-lint`，8 条规则）**：
+3. **架构门禁（`tools/arch-lint`，12 条规则）**：
 
 | 规则 ID | 强制约束 | 正确写法 |
 | :--- | :--- | :--- |
