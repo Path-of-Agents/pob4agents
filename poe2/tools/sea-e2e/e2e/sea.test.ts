@@ -55,6 +55,15 @@ const SKILL_HOSTS = [".claude", ".dsh", ".agents"] as const;
 const SKILL_MANIFEST = ".pob2-skill-manifest.json";
 const NO_DIFF: TreeDiff = { added: [], changed: [], removed: [] };
 
+/** Where a run keeps its copy of a changed `SKILL.md` of the skill folder `folderId`. */
+function skillBackupPattern(folderId: string): RegExp {
+  return new RegExp(`^rt/backups/skills/\\d{8}T\\d{9}Z/${folderId}/SKILL\\.md$`);
+}
+
+function addedFiles(diff: TreeDiff): string[] {
+  return diff.added.filter((rel) => !rel.endsWith("/"));
+}
+
 function isTruthy(value: string | undefined): boolean {
   return value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
 }
@@ -287,15 +296,22 @@ describe("pob2 SEA binary, black box", () => {
       );
     });
 
-    it("overwrites a changed workspace skill and keeps no backup", async () => {
+    it("overwrites a changed workspace skill after keeping a copy under the runtime dir", async () => {
       const room = createRoom(stage, "setup-workspace-changed");
       await run(room, ["setup", "--workspace", "ws", "--json"]);
       const changed = "cwd/ws/.claude/skills/pob2/SKILL.md";
+      const original = readRoomFile(room, changed);
       writeRoomFile(room, changed, "locally edited\n");
       const again = await run(room, ["setup", "--workspace", "ws", "--json"]);
       assert.equal(again.result.exitCode, 0, again.result.stderr);
-      assert.deepEqual(again.diff, { added: [], changed: [changed], removed: [] });
-      assert.deepEqual(readJsonPath(parseJson(again.result), "backedUpFiles"), []);
+      const [backup = "", ...more] = addedFiles(again.diff);
+      assert.deepEqual(more, [], JSON.stringify(again.diff.added));
+      assert.match(backup, skillBackupPattern("workspace-claude"));
+      assert.deepEqual([again.diff.changed, again.diff.removed], [[changed], []]);
+      assert.equal(readRoomFile(room, backup), "locally edited\n");
+      assert.equal(readRoomFile(room, changed), original);
+      const backedUp = readJsonPath(parseJson(again.result), "backedUpFiles");
+      assert.ok(Array.isArray(backedUp) && backedUp.length === 1, JSON.stringify(backedUp));
     });
 
     it("installs into the home skill directories with --global-only, and again without a trace", async () => {
@@ -313,9 +329,9 @@ describe("pob2 SEA binary, black box", () => {
       assert.deepEqual(second.diff, NO_DIFF);
     });
 
-    // CONTRACT.md #TG-TS5: --all deploys to all six directories and backs up a differing
-    // global file to `.bak`; a workspace file is replaced without one.
-    it("installs into workspace and home with --all, and backs up only a changed home file", async () => {
+    // CONTRACT.md #TG-TS5: --all deploys to all six directories and keeps a copy of a changed
+    // file, home or workspace, under the runtime dir's `backups/skills/`, never beside it.
+    it("installs into workspace and home with --all, and backs up each changed file", async () => {
       const room = createRoom(stage, "setup-all");
       const first = await run(room, ["setup", "--all", "--json"]);
       assert.equal(first.result.exitCode, 0, first.result.stderr);
@@ -335,19 +351,29 @@ describe("pob2 SEA binary, black box", () => {
       writeRoomFile(room, inWorkspace, "locally edited\n");
       const again = await run(room, ["setup", "--all", "--json"]);
       assert.equal(again.result.exitCode, 0, again.result.stderr);
-      assert.deepEqual(again.diff, {
-        added: [`${inHome}.bak`],
-        changed: [inWorkspace, inHome],
-        removed: [],
-      });
-      assert.equal(readRoomFile(room, `${inHome}.bak`), "locally edited\n");
+      const [homeBackup = "", workspaceBackup = "", ...more] = addedFiles(again.diff);
+      assert.deepEqual(more, [], JSON.stringify(again.diff.added));
+      assert.match(homeBackup, skillBackupPattern("global-claude"));
+      assert.match(workspaceBackup, skillBackupPattern("workspace-claude"));
+      assert.ok(
+        again.diff.added.every((rel) => rel.startsWith("rt/backups/")),
+        JSON.stringify(again.diff.added),
+      );
+      assert.deepEqual([again.diff.changed, again.diff.removed], [[inWorkspace, inHome], []]);
+      assert.equal(readRoomFile(room, homeBackup), "locally edited\n");
+      assert.equal(readRoomFile(room, workspaceBackup), "locally edited\n");
       assert.equal(readRoomFile(room, inHome), original);
       assert.equal(readRoomFile(room, inWorkspace), original);
       const backedUp = readJsonPath(parseJson(again.result), "backedUpFiles");
-      assert.ok(Array.isArray(backedUp) && backedUp.length === 1, JSON.stringify(backedUp));
+      assert.ok(Array.isArray(backedUp), JSON.stringify(backedUp));
+      const copies: readonly unknown[] = backedUp;
+      assert.deepEqual(
+        copies.map((copy) => normalizeOutput(String(copy), [], normalizeContext(ctx, room)).text),
+        [`<ROOM>/${workspaceBackup}`, `<ROOM>/${homeBackup}`],
+      );
     });
 
-    it("restores only the drifted home skill with --refresh-existing, and keeps no backup", async () => {
+    it("restores only the drifted home skill with --refresh-existing, after keeping a copy", async () => {
       const room = createRoom(stage, "setup-refresh-existing");
       await run(room, ["setup", "--global-only", "--json"]);
       const changed = "userhome/.claude/skills/pob2/SKILL.md";
@@ -355,7 +381,11 @@ describe("pob2 SEA binary, black box", () => {
       writeRoomFile(room, changed, "locally edited\n");
       const refresh = await run(room, ["setup", "--refresh-existing", "--json"]);
       assert.equal(refresh.result.exitCode, 0, refresh.result.stderr);
-      assert.deepEqual(refresh.diff, { added: [], changed: [changed], removed: [] });
+      const [backup = "", ...more] = addedFiles(refresh.diff);
+      assert.deepEqual(more, [], JSON.stringify(refresh.diff.added));
+      assert.match(backup, skillBackupPattern("global-claude"));
+      assert.deepEqual([refresh.diff.changed, refresh.diff.removed], [[changed], []]);
+      assert.equal(readRoomFile(room, backup), "locally edited\n");
       assert.equal(readRoomFile(room, changed), original);
       const payload = parseJson(refresh.result);
       assert.equal(readJsonPath(payload, "mode"), "refresh-existing");
@@ -389,11 +419,11 @@ describe("pob2 SEA binary, black box", () => {
 
       const text = await run(room, ["lang"]);
       assert.equal(text.result.exitCode, 0, text.result.stderr);
-      assert.deepEqual(text.diff, {
-        added: ["rt/changelog_seen.txt"],
-        changed: [changed],
-        removed: [],
-      });
+      const [backup = "", ...runtimeFiles] = addedFiles(text.diff);
+      assert.match(backup, skillBackupPattern("global-claude"));
+      assert.deepEqual(runtimeFiles, ["rt/changelog_seen.txt"]);
+      assert.deepEqual([text.diff.changed, text.diff.removed], [[changed], []]);
+      assert.equal(readRoomFile(room, backup), "locally edited\n");
       assert.equal(readRoomFile(room, changed), original);
       const notice = normalizeOutput(text.result.stderr, [], normalizeContext(ctx, room));
       assert.equal(

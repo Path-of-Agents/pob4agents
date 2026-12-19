@@ -192,7 +192,7 @@ pob setup --global    # 流放之路 1
 pob2 setup --global   # 流放之路 2
 ```
 
-它把对应 Skill（`SKILL.md` 及 `references/`）写入用户主目录下的技能目录（被改过的文件先备份为 `*.bak`）：
+它把对应 Skill（`SKILL.md` 及 `references/`）写入用户主目录下的技能目录（被改过的文件先备份：`pob` 备份为 `*.bak`，`pob2` 备份到其运行目录的 `backups/skills/`）：
 
 | 客户端 | PoE1（`pob`）目录 | PoE2（`pob2`）目录 |
 | :--- | :--- | :--- |

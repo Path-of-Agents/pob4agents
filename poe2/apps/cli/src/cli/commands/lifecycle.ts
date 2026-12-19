@@ -27,7 +27,7 @@ import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
 import { emitCommandOutput } from "../output.js";
 import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";
-import { refreshDeployedSkills } from "../setup.js";
+import { formatBackupFailureWarning, refreshDeployedSkills } from "../setup.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
 
 async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
@@ -99,6 +99,7 @@ const UPDATE_RPC_TIMEOUT_MS = 15 * 60_000;
 function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
   try {
     const res = refreshDeployedSkills({
+      runtimeDir: ctx.runtimeDir,
       homeDir: ctx.options.homeDir,
       sourceDir: ctx.options.skillsSourceDir,
       cwd: ctx.cwd,
@@ -113,6 +114,7 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
       upToDate: res.upToDate,
       skippedSymlinks: res.skippedSymlinks,
       errors: res.errors,
+      ...(res.backupFailure !== undefined ? { backupFailure: res.backupFailure } : {}),
     };
   } catch (err) {
     const homeDir = resolveSkillHomeDir({
@@ -147,6 +149,9 @@ function appendSkillSyncMarkdownLines(mdLines: string[], skillSync: SkillSyncRes
   }
   for (const entry of skillSync.errors) {
     mdLines.push(`Skill sync warning (${entry.dir}): ${entry.reason}`);
+  }
+  if (skillSync.backupFailure !== undefined) {
+    mdLines.push(`Skill sync warning: ${formatBackupFailureWarning(skillSync)}`);
   }
 }
 

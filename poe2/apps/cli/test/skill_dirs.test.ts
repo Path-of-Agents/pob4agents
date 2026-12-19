@@ -56,7 +56,13 @@ describe("agent skill folders", () => {
       const workspaceDir = path.join(tmp, "ws");
       const homeDir = path.join(tmp, "home");
 
-      const payload = deployBundledSkills({ all: true, workspaceDir, homeDir, sourceDir });
+      const payload = deployBundledSkills({
+        all: true,
+        workspaceDir,
+        homeDir,
+        sourceDir,
+        runtimeDir: path.join(tmp, "runtime"),
+      });
       assert.deepEqual(
         payload.targets.map((target) => [target.scope, target.dir]),
         [
@@ -84,6 +90,7 @@ describe("agent skill folders", () => {
       const res = syncDeployedSkills([{ relPath: "SKILL.md", content: "# skill\n" }], {
         homeDir,
         workspaceDir,
+        runtimeDir: path.join(tmp, "runtime"),
       });
       assert.equal(res.ok, true);
       assert.deepEqual(

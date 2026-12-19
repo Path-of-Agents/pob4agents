@@ -6,11 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { AGENT_SKILL_DIRS } from "../src/skill/skill_dirs.js";
-import {
-  hasGlobalSkillSyncCandidate,
-  syncDeployedSkills,
-  writeManagedSkillManifest,
-} from "../src/skill/skill_sync.js";
+import { writeManagedSkillManifest } from "../src/skill/skill_manifest.js";
+import { hasGlobalSkillSyncCandidate, syncDeployedSkills } from "../src/skill/skill_sync.js";
 import {
   assertSafeSkillDeployTarget,
   formatSkillSyncError,
@@ -57,6 +54,7 @@ describe("deployed skill auto-sync", () => {
   it("refreshes only existing agent directories, never creates missing ones, and is idempotent", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-existing-"));
     const homeDir = path.join(tmp, "home");
+    const runtimeDir = path.join(tmp, "runtime");
     try {
       const agentsDir = path.join(homeDir, ".agents", "skills", "pob2");
       const claudeDir = path.join(homeDir, ".claude", "skills", "pob2");
@@ -67,7 +65,7 @@ describe("deployed skill auto-sync", () => {
         fs.writeFileSync(path.join(dir, "references", "keep.md"), "# stale keep\n", "utf8");
       }
 
-      const first = syncDeployedSkills(BUNDLE_V2, { homeDir });
+      const first = syncDeployedSkills(BUNDLE_V2, { homeDir, runtimeDir });
       assert.equal(first.ok, true);
       assert.equal(first.errors.length, 0);
       assert.equal(first.skippedSymlinks.length, 0);
@@ -104,7 +102,7 @@ describe("deployed skill auto-sync", () => {
       assert.equal(AGENT_SKILL_DIRS.length >= 6, true);
 
       const beforeMtime = fs.statSync(path.join(agentsDir, "SKILL.md")).mtimeMs;
-      const second = syncDeployedSkills(BUNDLE_V2, { homeDir });
+      const second = syncDeployedSkills(BUNDLE_V2, { homeDir, runtimeDir });
       assert.equal(second.ok, true);
       assert.equal(second.refreshed.length, 0);
       assert.deepEqual(
@@ -120,6 +118,7 @@ describe("deployed skill auto-sync", () => {
   it("cleans up removed managed files while preserving custom user files and case-variant matches on win32/darwin", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-managed-"));
     const homeDir = path.join(tmp, "home");
+    const runtimeDir = path.join(tmp, "runtime");
     try {
       const targetDir = path.join(homeDir, ".agents", "skills", "pob2");
       fs.mkdirSync(path.join(targetDir, "references"), { recursive: true });
@@ -128,20 +127,20 @@ describe("deployed skill auto-sync", () => {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(dest, file.content, "utf8");
       }
-      writeManagedSkillManifest(
-        targetDir,
-        BUNDLE_V1.map((f) => f.relPath),
-      );
+      writeManagedSkillManifest(targetDir, BUNDLE_V1);
       const customRef = path.join(targetDir, "references", "my-personal-notes.md");
       const customExtra = path.join(targetDir, "custom", "extra.txt");
       fs.mkdirSync(path.dirname(customExtra), { recursive: true });
       fs.writeFileSync(customRef, "# user custom note\n", "utf8");
       fs.writeFileSync(customExtra, "keep me\n", "utf8");
 
-      const res = syncDeployedSkills(BUNDLE_V2, { homeDir });
+      const res = syncDeployedSkills(BUNDLE_V2, { homeDir, runtimeDir });
       assert.equal(res.ok, true);
       assert.equal(res.refreshed.length, 1);
       assert.deepEqual(res.refreshed[0]?.removedFiles, ["references/obsolete.md"]);
+      // Unchanged since pob2 wrote it (the manifest's hash says so): deleted, not kept.
+      assert.equal(res.refreshed[0]?.backedUpFiles, undefined);
+      assert.equal(fs.existsSync(path.join(runtimeDir, "backups")), false);
       assert.equal(fs.existsSync(path.join(targetDir, "references", "obsolete.md")), false);
       assert.equal(fs.readFileSync(customRef, "utf8"), "# user custom note\n");
       assert.equal(fs.readFileSync(customExtra, "utf8"), "keep me\n");
@@ -162,9 +161,21 @@ describe("deployed skill auto-sync", () => {
           }),
           "utf8",
         );
-        const ciRes = syncDeployedSkills(BUNDLE_V2, { homeDir: ciHome, platform: plat });
+        const ciRes = syncDeployedSkills(BUNDLE_V2, {
+          homeDir: ciHome,
+          runtimeDir,
+          platform: plat,
+        });
         assert.equal(ciRes.ok, true);
         assert.deepEqual(ciRes.refreshed[0]?.removedFiles, ["references/obsolete.md"]);
+        // A manifest without hashes cannot vouch for any file: the two it replaces and the one
+        // it removes are copied first.
+        const copies = ciRes.refreshed[0]?.backedUpFiles ?? [];
+        assert.deepEqual(copies.map((copy) => fs.readFileSync(copy, "utf8")).sort(), [
+          "# old\n",
+          "# stale\n",
+          "# stale\n",
+        ]);
         assert.equal(fs.existsSync(path.join(ciDir, "SKILL.md")), true);
         assert.equal(fs.existsSync(path.join(ciDir, "references", "keep.md")), true);
         assert.equal(fs.existsSync(path.join(ciDir, "references", "obsolete.md")), false);
@@ -177,6 +188,7 @@ describe("deployed skill auto-sync", () => {
   it("strictly skips target symlinks, ancestor symlinks, and git source-repo skill trees", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-symlinks-"));
     const homeDir = path.join(tmp, "home");
+    const runtimeDir = path.join(tmp, "runtime");
     try {
       const sourceRepoSkill = path.join(tmp, "repo", "poe2", "skill");
       fs.mkdirSync(path.join(tmp, "repo", ".git"), { recursive: true });
@@ -197,7 +209,11 @@ describe("deployed skill auto-sync", () => {
       const gitCanary = "# GIT_CLONE_CANARY\n";
       fs.writeFileSync(path.join(codexGitDir, "SKILL.md"), gitCanary, "utf8");
 
-      const res = syncDeployedSkills(BUNDLE_V2, { homeDir, sourceDir: sourceRepoSkill });
+      const res = syncDeployedSkills(BUNDLE_V2, {
+        homeDir,
+        runtimeDir,
+        sourceDir: sourceRepoSkill,
+      });
       assert.equal(res.ok, true);
       assert.equal(res.refreshed.length, 0);
       assert.equal(res.errors.length, 0);
@@ -225,6 +241,7 @@ describe("deployed skill auto-sync", () => {
   it("refuses internal subdir symlinks, non-regular file collisions, and (when OS permits) single-file symlinks", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-skill-sync-collisions-"));
     const homeDir = path.join(tmp, "home");
+    const runtimeDir = path.join(tmp, "runtime");
     try {
       // Case 1 (always runs on Win32/POSIX): references/ subdir is a directory symlink/Junction.
       const outsideRefsDir = path.join(tmp, "outside-refs");
@@ -270,7 +287,7 @@ describe("deployed skill auto-sync", () => {
 
       const expectedErrorCount =
         3 + (fileSymlinkCreated ? 1 : 0) + (manifestSymlinkCreated ? 1 : 0);
-      const res = syncDeployedSkills(BUNDLE_V2, { homeDir });
+      const res = syncDeployedSkills(BUNDLE_V2, { homeDir, runtimeDir });
       assert.equal(res.ok, false);
       assert.equal(res.refreshed.length, 0);
       assert.equal(res.errors.length, expectedErrorCount);

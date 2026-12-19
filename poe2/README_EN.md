@@ -100,7 +100,7 @@ Optionally pin a specific release tag with `POB2_RELEASE_TAG=poe2-vX.Y.Z`, or te
 - **Weak-network & mirror tuning**:
   - `pob2 bootstrap --mirror <mirror_url>` (or `POB2_GITHUB_MIRROR`) automatically probes direct `raw.githubusercontent.com` reachability by default: when direct access works, raw engine files bypass the public mirror to prevent HTTP 429 rate limits. Set `POB2_RAW_DIRECT=0` to disable this probe.
   - `POB2_DOWNLOAD_CONCURRENCY=<1..16>` sets download worker concurrency (default `12`). On HTTP 429 it honors `Retry-After` / exponential backoff and throttles concurrency down automatically; interrupted downloads resume by SHA-1 from `.staging`, and large archives use a 25s idle read timeout.
-- **Install Skill**: `pob2 setup --global` deploys the bundled [`skill/`](skill) (`SKILL.md` and `references/`) into your agent's global skills directories (existing edited copies are backed up as `.bak`). After first install or `PATH` changes, **fully quit and restart your client (such as DeepSeek Harness or your terminal), then open a new chat window** so both the CLI and Skill take effect:
+- **Install Skill**: `pob2 setup --global` deploys the bundled [`skill/`](skill) (`SKILL.md` and `references/`) into your agent's global skills directories (a copy you edited is backed up under the runtime folder's `backups/skills/` first, not beside the skill). After first install or `PATH` changes, **fully quit and restart your client (such as DeepSeek Harness or your terminal), then open a new chat window** so both the CLI and Skill take effect:
 
 | Client | Target Directory |
 | :--- | :--- |

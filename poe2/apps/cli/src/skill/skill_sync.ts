@@ -1,33 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { echoPath } from "@pob4agents/core";
-import { atomicWriteFile, readJsonRecord } from "@pob4agents/platform";
-import { AGENT_SKILL_DIRS, SETUP_SKILL_DIRS } from "./skill_dirs.js";
+import { createSkillBackupSink, type SkillBackupSink } from "./skill_backup.js";
+import { hasCleanupWork } from "./skill_cleanup.js";
+import {
+  AGENT_SKILL_DIRS,
+  type AgentSkillDir,
+  SETUP_SKILL_DIRS,
+  skillBackupFolderId,
+} from "./skill_dirs.js";
+import {
+  applySkillFolderUpdate,
+  planSkillFolderUpdate,
+  recordMissingHashes,
+} from "./skill_folder_update.js";
 import {
   auditTargetInternalPaths,
   formatSkillSyncError,
   inspectCandidateTarget,
-  isSafeManagedRelPath,
   lstatSafe,
   normalizeBundleFiles,
   normalizePathKey,
-  normalizeRelPathKey,
-  SKILL_MANAGED_MANIFEST_FILENAME,
   type SkillSyncFileEntry,
   type SkillSyncSkipReason,
   tryRealpath,
 } from "./skill_sync_guards.js";
-
-const SKILL_MANAGED_MANIFEST_SCHEMA_VERSION = 1;
 
 export interface SkillSyncRefreshedEntry {
   readonly scope: "global" | "workspace";
   readonly dir: string;
   readonly updatedFiles: readonly string[];
   readonly removedFiles: readonly string[];
+  /** Present when a replaced or removed file was copied to the backup folder first. */
+  readonly backedUpFiles?: readonly string[];
+  /** Present when a file that may hold the user's work stayed: no copy of it could be made. */
+  readonly keptFiles?: readonly string[];
+}
+
+/** The backups folder a refresh could not write, so files were kept as they were. */
+export interface SkillBackupFailure {
+  readonly dir: string;
+  readonly reason: string;
 }
 
 export interface SkillSyncUpToDateEntry {
@@ -55,6 +70,8 @@ export interface SkillSyncResult {
   readonly upToDate: readonly SkillSyncUpToDateEntry[];
   readonly skippedSymlinks: readonly SkillSyncSkippedEntry[];
   readonly errors: readonly SkillSyncErrorEntry[];
+  /** Present when some copy could not be made; the files it was for are each entry's `keptFiles`. */
+  readonly backupFailure?: SkillBackupFailure;
 }
 
 export interface ResolveSkillHomeOptions {
@@ -64,6 +81,8 @@ export interface ResolveSkillHomeOptions {
 }
 
 export interface SkillSyncOptions extends ResolveSkillHomeOptions {
+  /** Holds `backups/skills/`, where a file that may hold the user's work is copied first. */
+  readonly runtimeDir: string;
   readonly workspaceDir?: string | undefined;
   /** Real source directory when loaded from disk (prevents self-writing source tree). */
   readonly sourceDir?: string | undefined;
@@ -74,6 +93,7 @@ interface CandidateTarget {
   readonly rootDir: string;
   readonly relSegments: readonly string[];
   readonly dir: string;
+  readonly folderId: string;
 }
 
 export function resolveSkillHomeDir(options: ResolveSkillHomeOptions = {}): string {
@@ -106,158 +126,53 @@ export function hasGlobalSkillSyncCandidate(options: ResolveSkillHomeOptions = {
   return false;
 }
 
-export function writeManagedSkillManifest(targetDir: string, relPaths: readonly string[]): void {
-  const safeFiles = relPaths
-    .map((p) => p.replaceAll("\\", "/"))
-    .filter((p) => isSafeManagedRelPath(p) && p.toLowerCase().endsWith(".md"))
-    .sort((a, b) => a.localeCompare(b));
-  const payload = {
-    schemaVersion: SKILL_MANAGED_MANIFEST_SCHEMA_VERSION,
-    files: [...new Set(safeFiles)],
-  };
-  const manifestPath = path.join(targetDir, SKILL_MANAGED_MANIFEST_FILENAME);
-  atomicWriteFile(manifestPath, `${JSON.stringify(payload, null, 2)}\n`, {
-    guardRuntimePermission: false,
-  });
-}
-
-function readManagedSkillManifestFiles(targetDir: string): readonly string[] {
-  const manifestPath = path.join(targetDir, SKILL_MANAGED_MANIFEST_FILENAME);
-  const record = readJsonRecord(manifestPath);
-  if (record === null || record.schemaVersion !== SKILL_MANAGED_MANIFEST_SCHEMA_VERSION) {
-    return [];
-  }
-  if (!Array.isArray(record.files)) {
-    return [];
-  }
-  const out: string[] = [];
-  for (const item of record.files) {
-    if (
-      typeof item === "string" &&
-      isSafeManagedRelPath(item) &&
-      item.toLowerCase().endsWith(".md")
-    ) {
-      out.push(item);
-    }
-  }
-  return out;
-}
-
-function collectSafeStaleManagedFiles(
-  targetDir: string,
-  previousManaged: readonly string[],
-  expectedRelKeySet: ReadonlySet<string>,
-  platform: NodeJS.Platform,
-): readonly string[] {
-  const stale: string[] = [];
-  const seenStaleKeys = new Set<string>();
-  for (const relPath of previousManaged) {
-    const key = normalizeRelPathKey(relPath, platform);
-    if (expectedRelKeySet.has(key) || seenStaleKeys.has(key)) {
-      continue;
-    }
-    seenStaleKeys.add(key);
-    const segments = relPath.split("/");
-    let blockedBySymlink = false;
-    for (let i = 0; i < segments.length - 1; i += 1) {
-      const subStat = lstatSafe(path.join(targetDir, ...segments.slice(0, i + 1)));
-      if (subStat.kind !== "ok" || subStat.stat.isSymbolicLink() || !subStat.stat.isDirectory()) {
-        blockedBySymlink = true;
-        break;
-      }
-    }
-    if (blockedBySymlink) {
-      continue;
-    }
-    const fileStat = lstatSafe(path.join(targetDir, ...segments));
-    if (fileStat.kind === "ok" && !fileStat.stat.isSymbolicLink() && fileStat.stat.isFile()) {
-      stale.push(relPath);
-    }
-  }
-  stale.sort((a, b) => a.localeCompare(b));
-  return stale;
-}
-
 function syncOneTargetDir(
   candidate: CandidateTarget,
   bundleFiles: readonly SkillSyncFileEntry[],
-  expectedRelKeySet: ReadonlySet<string>,
   platform: NodeJS.Platform,
+  sink: SkillBackupSink,
 ):
   | { readonly kind: "upToDate" }
-  | { readonly kind: "refreshed"; readonly entry: SkillSyncRefreshedEntry }
+  | {
+      readonly kind: "refreshed";
+      readonly entry: SkillSyncRefreshedEntry;
+      readonly backupError: unknown;
+    }
   | { readonly kind: "error"; readonly reason: string } {
   const auditError = auditTargetInternalPaths(candidate.dir, bundleFiles);
   if (auditError !== null) {
     return { kind: "error", reason: auditError };
   }
-
-  const previousManaged = readManagedSkillManifestFiles(candidate.dir);
-  const staleToRemove = collectSafeStaleManagedFiles(
-    candidate.dir,
-    previousManaged,
-    expectedRelKeySet,
-    platform,
-  );
-  const filesToWrite: SkillSyncFileEntry[] = [];
-
   for (const entry of bundleFiles) {
-    const destPath = path.join(candidate.dir, ...entry.relPath.split("/"));
-    const check = lstatSafe(destPath);
-    if (check.kind === "missing") {
-      filesToWrite.push(entry);
-      continue;
-    }
+    const check = lstatSafe(path.join(candidate.dir, ...entry.relPath.split("/")));
     if (check.kind === "error") {
       return { kind: "error", reason: check.reason };
     }
-    if (check.stat.isSymbolicLink() || !check.stat.isFile()) {
+    if (check.kind === "ok" && (check.stat.isSymbolicLink() || !check.stat.isFile())) {
       return {
         kind: "error",
         reason: `Refused to overwrite non-regular file inside skill directory: ${echoPath(entry.relPath)}`,
       };
     }
-    const existing = fs.readFileSync(destPath, "utf8");
-    if (existing !== entry.content) {
-      filesToWrite.push(entry);
-    }
   }
 
-  if (filesToWrite.length === 0 && staleToRemove.length === 0) {
+  const plan = planSkillFolderUpdate(candidate, bundleFiles, platform, false);
+  if (plan.writes.length === 0 && !hasCleanupWork(plan.cleanup)) {
+    recordMissingHashes(plan, platform);
     return { kind: "upToDate" };
   }
-
-  const updatedFiles: string[] = [];
-  for (const entry of filesToWrite) {
-    const destPath = path.join(candidate.dir, ...entry.relPath.split("/"));
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    atomicWriteFile(destPath, entry.content, { guardRuntimePermission: false });
-    updatedFiles.push(entry.relPath);
-  }
-
-  const removedFiles: string[] = [];
-  for (const staleRel of staleToRemove) {
-    const stalePath = path.join(candidate.dir, ...staleRel.split("/"));
-    const recheck = lstatSafe(stalePath);
-    if (recheck.kind === "ok" && !recheck.stat.isSymbolicLink() && recheck.stat.isFile()) {
-      fs.unlinkSync(stalePath);
-      removedFiles.push(staleRel);
-    }
-  }
-
-  writeManagedSkillManifest(
-    candidate.dir,
-    bundleFiles.map((f) => f.relPath),
-  );
-
+  const update = applySkillFolderUpdate(plan, platform, sink);
   return {
     kind: "refreshed",
     entry: {
       scope: candidate.scope,
       dir: candidate.dir,
-      updatedFiles,
-      removedFiles,
+      updatedFiles: update.written,
+      removedFiles: update.removed,
+      ...(update.backedUp.length > 0 ? { backedUpFiles: update.backedUp } : {}),
+      ...(update.kept.length > 0 ? { keptFiles: update.kept } : {}),
     },
+    backupError: update.backupFailure?.error,
   };
 }
 
@@ -272,23 +187,29 @@ function buildCandidates(
   const pushCandidate = (
     scope: "global" | "workspace",
     rootDir: string,
-    relSegments: readonly string[],
+    skillDir: AgentSkillDir,
   ): void => {
-    const dir = path.join(rootDir, ...relSegments);
+    const dir = path.join(rootDir, ...skillDir.relSegments);
     const key = normalizePathKey(dir, platform);
     if (seen.has(key)) {
       return;
     }
     seen.add(key);
-    candidates.push({ scope, rootDir, relSegments, dir });
+    candidates.push({
+      scope,
+      rootDir,
+      relSegments: skillDir.relSegments,
+      dir,
+      folderId: skillBackupFolderId(scope, skillDir),
+    });
   };
 
-  for (const { relSegments } of AGENT_SKILL_DIRS) {
-    pushCandidate("global", homeDir, relSegments);
+  for (const skillDir of AGENT_SKILL_DIRS) {
+    pushCandidate("global", homeDir, skillDir);
   }
   if (workspaceDir !== null) {
-    for (const { relSegments } of SETUP_SKILL_DIRS) {
-      pushCandidate("workspace", workspaceDir, relSegments);
+    for (const skillDir of SETUP_SKILL_DIRS) {
+      pushCandidate("workspace", workspaceDir, skillDir);
     }
   }
   return candidates;
@@ -297,11 +218,15 @@ function buildCandidates(
 /**
  * Refresh ONLY already-existing deployed `pob2` skill directories using the provided bundle.
  * Never creates missing agent directories; strictly skips symlinks, Windows Junctions,
- * ancestor symlinks, and source-repository skill trees.
+ * ancestor symlinks, and source-repository skill trees. In a folder with a pob2 manifest it
+ * also takes out what pob2 left there itself: files the skill no longer ships and the `.bak`
+ * copies older releases kept beside managed files. A file that may hold the user's work is
+ * copied to the backups folder first; when that cannot be done, it stays and is listed, and the
+ * rest of the refresh goes on.
  */
 export function syncDeployedSkills(
   files: readonly SkillSyncFileEntry[],
-  options: SkillSyncOptions = {},
+  options: SkillSyncOptions,
 ): SkillSyncResult {
   const platform = options.platform ?? process.platform;
   const homeDir = resolveSkillHomeDir(options);
@@ -315,15 +240,14 @@ export function syncDeployedSkills(
       : null;
 
   const bundleFiles = normalizeBundleFiles(files, platform);
-  const expectedRelKeySet = new Set(
-    bundleFiles.map((f) => normalizeRelPathKey(f.relPath, platform)),
-  );
   const candidates = buildCandidates(homeDir, workspaceDir, platform);
+  const sink = createSkillBackupSink(options.runtimeDir);
 
   const refreshed: SkillSyncRefreshedEntry[] = [];
   const upToDate: SkillSyncUpToDateEntry[] = [];
   const skippedSymlinks: SkillSyncSkippedEntry[] = [];
   const errors: SkillSyncErrorEntry[] = [];
+  const backupErrors: unknown[] = [];
 
   for (const candidate of candidates) {
     try {
@@ -354,11 +278,14 @@ export function syncDeployedSkills(
         continue;
       }
 
-      const outcome = syncOneTargetDir(candidate, bundleFiles, expectedRelKeySet, platform);
+      const outcome = syncOneTargetDir(candidate, bundleFiles, platform, sink);
       if (outcome.kind === "upToDate") {
         upToDate.push({ scope: candidate.scope, dir: candidate.dir });
       } else if (outcome.kind === "refreshed") {
         refreshed.push(outcome.entry);
+        if (outcome.entry.keptFiles !== undefined) {
+          backupErrors.push(outcome.backupError);
+        }
       } else {
         errors.push({ scope: candidate.scope, dir: candidate.dir, reason: outcome.reason });
       }
@@ -379,5 +306,8 @@ export function syncDeployedSkills(
     upToDate,
     skippedSymlinks,
     errors,
+    ...(backupErrors.length > 0
+      ? { backupFailure: { dir: sink.root, reason: formatSkillSyncError(backupErrors[0]) } }
+      : {}),
   };
 }

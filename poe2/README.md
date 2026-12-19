@@ -100,7 +100,7 @@ pob2 update --check --source gitcode  # 仅检查更新
 - **弱网与公益镜像调优**：
   - `pob2 bootstrap --mirror <mirror_url>`（或 `POB2_GITHUB_MIRROR`）默认会自动探测 `raw.githubusercontent.com` 能否直连——直连通时引擎原始文件直接走 `raw`，避免把高并发小文件打给公益镜像触发 HTTP 429；如需强制关闭直连探测，设置 `POB2_RAW_DIRECT=0`。
   - `POB2_DOWNLOAD_CONCURRENCY=<1..16>` 控制下载并发（默认 `12`）。遇 HTTP 429 时会自动解析 `Retry-After` / 指数退避并降档；中断重跑时 `.staging` 会按 SHA-1 自动断点续传，大包采用 25 秒空闲读超时。
-- **挂载 Skill**：`pob2 setup --global` 直接把内置的 [`skill/`](skill)（`SKILL.md` 及 `references/`）部署到各客户端技能目录（已修改过的旧文件会先备份为 `.bak`）。首次安装或变动 `PATH` 后，**请先彻底退出并重启客户端（如 DeepSeek Harness / 终端），再新开一个对话窗口**让命令与 Skill 同时生效：
+- **挂载 Skill**：`pob2 setup --global` 直接把内置的 [`skill/`](skill)（`SKILL.md` 及 `references/`）部署到各客户端技能目录（被手动改过的旧文件会先备份到运行目录的 `backups/skills/` 下，不留在技能目录里）。首次安装或变动 `PATH` 后，**请先彻底退出并重启客户端（如 DeepSeek Harness / 终端），再新开一个对话窗口**让命令与 Skill 同时生效：
 
 | 客户端 | 部署目录 |
 | :--- | :--- |

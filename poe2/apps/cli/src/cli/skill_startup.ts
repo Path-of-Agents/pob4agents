@@ -5,7 +5,11 @@ import {
   type SkillSyncErrorEntry,
   type SkillSyncRefreshedEntry,
 } from "../skill/skill_sync.js";
-import { refreshDeployedSkills } from "./setup.js";
+import {
+  formatBackupFailureWarning,
+  refreshDeployedSkills,
+  type SkillRefreshCommandPayload,
+} from "./setup.js";
 import type { GlobalCliFlags } from "./types.js";
 
 const STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
@@ -27,6 +31,7 @@ const STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 
 export interface StartupSkillSyncOptions {
+  readonly runtimeDir: string;
   readonly homeDir?: string | undefined;
   readonly sourceDir?: string | undefined;
   readonly cwd?: string | undefined;
@@ -111,10 +116,23 @@ function formatStartupSkillSyncNotice(
   return `[pob2] Auto-refreshed ${refreshed.length} global agent skill(s), ${errors.length} failed; run \`pob2 setup --global\` to update.`;
 }
 
+/** The refresh line, then at most one warning for files a backup could not be made of. */
+function formatStartupNotice(res: SkillRefreshCommandPayload): string | null {
+  const changed = res.refreshed.filter(
+    (entry) => entry.updatedFiles.length > 0 || entry.removedFiles.length > 0,
+  );
+  const lines = [formatStartupSkillSyncNotice(changed, res.errors)];
+  if (res.backupFailure !== undefined) {
+    lines.push(`[pob2] ${formatBackupFailureWarning(res)}`);
+  }
+  const said = lines.filter((line) => line !== null);
+  return said.length > 0 ? said.join("\n") : null;
+}
+
 /**
  * Best-effort startup drift check and safe refresh for already-installed global agent skills.
  * Reuses the `skill/` sync guards: never creates missing dirs, never touches workspace
- * dirs, performs zero writes when up to date, and degrades gracefully on read-only/permission errors.
+ * dirs, writes no skill file when up to date, and degrades gracefully on read-only/permission errors.
  */
 export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions): string | null {
   const env = options.env ?? process.env;
@@ -132,13 +150,14 @@ export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions):
       return null;
     }
     const res = refreshDeployedSkills({
+      runtimeDir: options.runtimeDir,
       homeDir: options.homeDir,
       sourceDir: options.sourceDir,
       cwd: options.cwd,
       env,
       platform: options.platform,
     });
-    return formatStartupSkillSyncNotice(res.refreshed, res.errors);
+    return formatStartupNotice(res);
   } catch {
     return "[pob2] Could not auto-refresh global agent skill; run `pob2 setup --global` to update.";
   }

@@ -182,6 +182,7 @@ export async function runCli(
 
   if (shouldRunStartupSkillSync(parsed.command, effectiveCommand, flags, argv, exitCode)) {
     const skillNotice = consumeStartupSkillSyncNotice({
+      runtimeDir,
       homeDir: options.homeDir,
       sourceDir: options.skillsSourceDir,
       cwd,

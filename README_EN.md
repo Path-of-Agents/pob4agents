@@ -204,7 +204,7 @@ pob setup --global    # Path of Exile 1
 pob2 setup --global   # Path of Exile 2
 ```
 
-It writes the Skill (`SKILL.md` and `references/`) into the skills folders of the home directory (an edited copy is kept as `*.bak` first):
+It writes the Skill (`SKILL.md` and `references/`) into the skills folders of the home directory (an edited copy is kept first: by `pob` as `*.bak`, by `pob2` under its runtime folder's `backups/skills/`):
 
 | Client | PoE1 (`pob`) folder | PoE2 (`pob2`) folder |
 | :--- | :--- | :--- |
