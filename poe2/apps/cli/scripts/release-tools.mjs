@@ -26,8 +26,9 @@ import {
   tarProblems,
   writeReproducibleTarGz,
   writeReproducibleZip,
-  zipProblems,
 } from "./release-pack.mjs";
+import { assertSeaDir, seaArchiveProblems, seaExecutables } from "./sea-file-set.mjs";
+import { runSeaFileSetSelfTest, writeSeaStubTree } from "./sea-file-set-selftest.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,14 +50,8 @@ const PLATFORMS = Object.keys(ASSETS.platforms);
 const POSIX_PLATFORMS = PLATFORMS.filter((plat) => ASSETS.platforms[plat].archive === "tar.gz");
 const RUNTIME_FILES = ["bin/luajit", "bin/lua-utf8.so"];
 const RUNTIME_STAMP = "bin/runtime.stamp";
-const WIN_REQUIRED_ENTRIES = [
-  "pob2.exe",
-  "cpu_worker.cjs",
-  "koffi.node",
-  "assets/ssot/lua/headless_runner.lua",
-];
-const POSIX_REQUIRED_EXECS = ["pob2", "runtime/bin/luajit", "runtime/bin/lua-utf8.so"];
-const POSIX_REQUIRED_FILES = ["cpu_worker.cjs", "assets/ssot/lua/headless_runner.lua"];
+// The file set a release ships for a platform: every macOS and Linux archive bundles the runtime.
+const seaTarget = (plat) => ({ windows: plat === WINDOWS, posixRuntime: plat !== WINDOWS });
 
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
@@ -196,11 +191,7 @@ function parseSums(text) {
 
 function packWindows(distDir, outDir, version) {
   const ver = checkVersion(version);
-  for (const req of WIN_REQUIRED_ENTRIES) {
-    if (!fs.existsSync(path.join(distDir, ...req.split("/")))) {
-      throw new Error(`Expected ${req} inside ${distDir}`);
-    }
-  }
+  assertSeaDir(distDir, seaTarget(WINDOWS));
   fs.mkdirSync(outDir, { recursive: true });
   const names = platformAssets(ver, WINDOWS);
   const zipPath = path.join(outDir, names.sea);
@@ -216,11 +207,8 @@ function packPosix(distDir, runtimeDir, outDir, version, platform) {
   if (!POSIX_PLATFORMS.includes(platform)) {
     throw new Error(`Not a macOS/Linux platform: ${platform}`);
   }
-  for (const req of [...POSIX_REQUIRED_EXECS, ...POSIX_REQUIRED_FILES]) {
-    if (!fs.existsSync(path.join(distDir, ...req.split("/")))) {
-      throw new Error(`Expected ${req} inside ${distDir}`);
-    }
-  }
+  const target = seaTarget(platform);
+  assertSeaDir(distDir, target);
   for (const req of RUNTIME_FILES) {
     if (!fs.existsSync(path.join(runtimeDir, ...req.split("/")))) {
       throw new Error(`Expected ${req} inside ${runtimeDir}`);
@@ -229,7 +217,7 @@ function packPosix(distDir, runtimeDir, outDir, version, platform) {
   fs.mkdirSync(outDir, { recursive: true });
   const names = platformAssets(ver, platform);
   const tarPath = path.join(outDir, names.sea);
-  writeReproducibleTarGz(tarPath, collectTreeEntries(distDir), POSIX_REQUIRED_EXECS);
+  writeReproducibleTarGz(tarPath, collectTreeEntries(distDir), seaExecutables(target));
   for (const alias of names.copies) {
     fs.copyFileSync(tarPath, path.join(outDir, alias));
   }
@@ -314,20 +302,11 @@ function verifyReleaseDir(assetDir, version, platforms, publicKeys) {
     }
   }
 
-  if (platforms.includes(WINDOWS)) {
-    const winZip = path.join(assetDir, platformAssets(ver, WINDOWS).sea);
-    if (fs.existsSync(winZip)) {
-      problems.push(...zipProblems(winZip, WIN_REQUIRED_ENTRIES));
-    }
-  }
   for (const plat of platforms) {
-    if (!POSIX_PLATFORMS.includes(plat)) {
-      continue;
-    }
     const names = platformAssets(ver, plat);
-    const seaTar = path.join(assetDir, names.sea);
-    if (fs.existsSync(seaTar)) {
-      problems.push(...tarProblems(seaTar, POSIX_REQUIRED_EXECS, POSIX_REQUIRED_FILES));
+    const seaArchive = path.join(assetDir, names.sea);
+    if (fs.existsSync(seaArchive)) {
+      problems.push(...seaArchiveProblems(seaArchive, seaTarget(plat)));
     }
     if (names.runtime && fs.existsSync(path.join(assetDir, names.runtime))) {
       problems.push(...tarProblems(path.join(assetDir, names.runtime), RUNTIME_FILES));
@@ -451,8 +430,9 @@ function runSelfTest() {
     const engDist = path.join(tmp, "eng-dist");
     const zhDist = path.join(tmp, "zh-dist");
     const assetsDir = path.join(tmp, "assets");
-    writeStubs(winDist, WIN_REQUIRED_ENTRIES);
-    writeStubs(posixDist, [...POSIX_REQUIRED_EXECS, ...POSIX_REQUIRED_FILES]);
+    const posix = POSIX_PLATFORMS[0];
+    writeSeaStubTree(winDist, seaTarget(WINDOWS));
+    writeSeaStubTree(posixDist, seaTarget(posix));
     writeStubs(rtDist, [...RUNTIME_FILES, RUNTIME_STAMP]);
     writeStubs(engDist, ENGINE_REQUIRED_ENTRIES);
     writeStubs(zhDist, ZH_PACK_REQUIRED_ENTRIES);
@@ -469,15 +449,23 @@ function runSelfTest() {
     const pubB64 = keygen(keyPath);
     signSums(assetsDir, keyPath);
 
-    const probs = verifyReleaseDir(assetsDir, ver, PLATFORMS, [pubB64]);
+    const verify = () => verifyReleaseDir(assetsDir, ver, PLATFORMS, [pubB64]);
+    const probs = verify();
     if (probs.length > 0) {
       throw new Error(`Self-test verify failed: ${probs.join("; ")}`);
     }
+    // The stub trees go through this file's own pack and verify: a drifted one must fail both.
+    const out = path.join(tmp, "drifted");
+    const posixTar = path.join(assetsDir, platformAssets(ver, posix).sea);
+    runSeaFileSetSelfTest(tmp, verify, [
+      [seaTarget(WINDOWS), winDist, winPacked.path, () => packWindows(winDist, out, ver)],
+      [seaTarget(posix), posixDist, posixTar, () => packPosix(posixDist, rtDist, out, ver, posix)],
+    ]);
 
     const sumsPath = path.join(assetsDir, SUMS_NAME);
     const origSums = fs.readFileSync(sumsPath);
     fs.writeFileSync(sumsPath, Buffer.concat([origSums, Buffer.from(" ")]));
-    const tampered = verifyReleaseDir(assetsDir, ver, PLATFORMS, [pubB64]);
+    const tampered = verify();
     if (tampered.length === 0) {
       throw new Error("Self-test: tampered SHA256SUMS.txt was accepted");
     }
