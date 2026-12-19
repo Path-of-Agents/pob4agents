@@ -33,6 +33,8 @@ on:
       - "poe2/apps/cli/engine-upstream.json"
       - "poe2/apps/cli/release-assets.json"
       - "poe2/apps/cli/sea-assets.json"
+      - "poe2/tools/sea-e2e/**"
+      - "poe2/tools/golden-parity/fixtures/workloads/**"
       - "install-poe2.ps1"
       - "install-poe2.sh"
 
