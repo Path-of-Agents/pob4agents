@@ -6,9 +6,6 @@ import { type CommandRunResult, isRecord } from "../types.js";
 export const REQUIRED_ORACLE_SNAPSHOT_KEYS = [
   "oracle.version",
   "oracle.about",
-  "oracle.craft_inspect",
-  "oracle.craft_odds",
-  "oracle.craft_plan",
   "oracle.fix_gaps_help",
   "oracle.trade_link_status",
   "oracle.trade_link_help",

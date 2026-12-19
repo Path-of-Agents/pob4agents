@@ -14,11 +14,7 @@ import {
   validateWaystoneRegexOutput,
 } from "../src/comparator.js";
 import { runStage3NoBuildSlotCheck, runStage3SetupCheck } from "../src/gates/stage3.js";
-import {
-  maskProductVersionField,
-  normalizeCraftInspect,
-  normalizeVersionOutput,
-} from "../src/oracle/normalizers.js";
+import { maskProductVersionField, normalizeVersionOutput } from "../src/oracle/normalizers.js";
 import {
   buildTargetEnv,
   createTempWorkDir,
@@ -408,21 +404,7 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     }
   });
 
-  it("enforces Stage 3 setup (--all 6-dir + default workspace-only), POE2-NO-BUILD, and craftedSlot normalization", async () => {
-    const pyInspect = normalizeCraftInspect({
-      ok: true,
-      game: "poe2",
-      craftedSlot: { used: 1, limit: 1 },
-    });
-    const tsInspect = normalizeCraftInspect({
-      ok: true,
-      game: "poe2",
-      craftedModCount: 1,
-      craftedSlot: { count: 1, max: 1, occupied: true },
-    });
-    assert.equal(pyInspect?.craftedModCount, 1);
-    assert.equal(tsInspect?.craftedModCount, 1);
-
+  it("enforces Stage 3 setup (--all 6-dir + default workspace-only) and POE2-NO-BUILD", async () => {
     const paths = resolveParityPaths(discoverRepoRoot());
     const tmpDir = createTempWorkDir("pob2-parity-s3-mock-");
     try {

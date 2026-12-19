@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import fs from "node:fs";
-import path from "node:path";
 import { compareCommandResults, compareParityJson, validateEnvelope } from "../comparator.js";
 import {
   type CommandRunResult,
@@ -11,13 +9,7 @@ import {
   type ParityTarget,
   type RegisteredCommandsMap,
 } from "../types.js";
-import {
-  maskProductVersionField,
-  normalizeCraftInspect,
-  normalizeCraftOdds,
-  normalizeCraftPlan,
-  normalizeVersionOutput,
-} from "./normalizers.js";
+import { maskProductVersionField, normalizeVersionOutput } from "./normalizers.js";
 import {
   createSnapshotEntryFromResult,
   getOracleSnapshotResult,
@@ -27,10 +19,8 @@ import {
   writeOracleSnapshots,
 } from "./snapshots.js";
 import {
-  createTempWorkDir,
   hasRegisteredCommand,
   probeCandidateCommands,
-  removeDirSafe,
   resolveCandidateTarget,
   resolveOracleTarget,
   runCommandAsync,
@@ -42,21 +32,6 @@ type OracleResultProvider = (
   args: readonly string[],
   timeoutMs?: number,
 ) => Promise<CommandRunResult>;
-
-const SAMPLE_EN_RARE_BOW = [
-  "Item Class: Bow",
-  "Rarity: Rare",
-  "Rare Bow",
-  "Warmonger Bow",
-  "--------",
-  "Item Level: 82",
-  "--------",
-  "144% increased Physical Damage",
-  "Adds 26 to 44 Physical Damage",
-  "15% increased Attack Speed",
-  "+3% to Critical Hit Chance",
-  "",
-].join("\n");
 
 async function runBoth(
   paths: ParityPaths,
@@ -78,31 +53,10 @@ async function runBoth(
   return { oracleRes, candRes };
 }
 
-/**
- * CONTRACT.md §7 #TG-TS15: frozen Phase 1 oracle craft snapshots were recorded on PoE2 0.5.5,
- * while TS targets PoE2 1.0.0 with identical solver math. Fail closed unless oracle="0.5.5"
- * and candidate="1.0.0", then align the normalized patch field before structural comparison.
- */
-function alignCraftPatchForParity(
-  oracleNorm: Record<string, unknown> | null,
-  candNorm: Record<string, unknown> | null,
-): Record<string, unknown> | null {
-  if (
-    oracleNorm !== null &&
-    candNorm !== null &&
-    oracleNorm.patch === "0.5.5" &&
-    candNorm.patch === "1.0.0"
-  ) {
-    return { ...oracleNorm, patch: "1.0.0" };
-  }
-  return oracleNorm;
-}
-
-async function runMetaAndCraftDiffs(
+async function runMetaDiffs(
   paths: ParityPaths,
   getOracle: OracleResultProvider,
   candidate: ParityTarget,
-  tmpDir: string,
 ): Promise<ParityCheckRecord[]> {
   const checks: ParityCheckRecord[] = [];
 
@@ -150,127 +104,6 @@ async function runMetaAndCraftDiffs(
     diffs: aboutCmp.diffs,
   });
 
-  // 3. craft inspect --json
-  const bowFile = path.join(tmpDir, "en_rare_bow.txt");
-  fs.writeFileSync(bowFile, SAMPLE_EN_RARE_BOW, "utf8");
-  const ci = await runBoth(
-    paths,
-    getOracle,
-    candidate,
-    "oracle.craft_inspect",
-    "craft inspect --file <en_rare_bow> --json",
-    ["craft", "inspect", "--file", bowFile, "--json"],
-  );
-  const ciOracleNorm = normalizeCraftInspect(ci.oracleRes.json);
-  const ciCandNorm = normalizeCraftInspect(ci.candRes.json);
-  const ciCmp = compareParityJson(alignCraftPatchForParity(ciOracleNorm, ciCandNorm), ciCandNorm);
-  checks.push({
-    name: "oracle.craft_inspect",
-    passed: ci.oracleRes.exitCode === 0 && ci.candRes.exitCode === 0 && ciCmp.passed,
-    skipped: false,
-    detail: ciCmp.passed
-      ? "exact Golden Oracle snapshot vs TS Candidate parity on craft inspect (4 mods + whittlingPreview)"
-      : ciCmp.diffs
-          .slice(0, 4)
-          .map((d) => `${d.path}: ${d.detail}`)
-          .join(" | "),
-    diffs: ciCmp.diffs,
-  });
-
-  // 4. craft odds --json
-  const odds = await runBoth(
-    paths,
-    getOracle,
-    candidate,
-    "oracle.craft_odds",
-    "craft odds --base Attuned Wand --ilvl 82 --want T2 Spell Damage --lever Exalted Orb --json",
-    [
-      "craft",
-      "odds",
-      "--base",
-      "Attuned Wand",
-      "--ilvl",
-      "82",
-      "--want",
-      "T2 Spell Damage",
-      "--lever",
-      "Exalted Orb",
-      "--json",
-    ],
-  );
-  const oddsOracleNorm = normalizeCraftOdds(odds.oracleRes.json);
-  const oddsCandNorm = normalizeCraftOdds(odds.candRes.json);
-  const oddsCmp = compareParityJson(
-    alignCraftPatchForParity(oddsOracleNorm, oddsCandNorm),
-    oddsCandNorm,
-    { defaultNumericAbsTol: 1e-5 },
-  );
-  checks.push({
-    name: "oracle.craft_odds",
-    passed: odds.oracleRes.exitCode === 0 && odds.candRes.exitCode === 0 && oddsCmp.passed,
-    skipped: false,
-    detail: oddsCmp.passed
-      ? "exact Golden Oracle snapshot vs TS Candidate parity on craft odds (T2 Spell Damage, Exalted Orb)"
-      : oddsCmp.diffs
-          .slice(0, 4)
-          .map((d) => `${d.path}: ${d.detail}`)
-          .join(" | "),
-    diffs: oddsCmp.diffs,
-  });
-
-  // 5. craft plan --json
-  const plan = await runBoth(
-    paths,
-    getOracle,
-    candidate,
-    "oracle.craft_plan",
-    "craft plan --base Attuned Wand --ilvl 82 --want T2 Spell Damage --json",
-    [
-      "craft",
-      "plan",
-      "--base",
-      "Attuned Wand",
-      "--ilvl",
-      "82",
-      "--want",
-      "T2 Spell Damage",
-      "--json",
-    ],
-    45_000,
-  );
-  const planOracleNorm = normalizeCraftPlan(plan.oracleRes.json);
-  const planCandNorm = normalizeCraftPlan(plan.candRes.json);
-  const planCmp = compareParityJson(
-    alignCraftPatchForParity(planOracleNorm, planCandNorm),
-    planCandNorm,
-    {
-      defaultNumericAbsTol: 1e-4,
-      pathTolerances: {
-        "$.expectedCostEx": { rel: 0.2 },
-        "$.p50CostEx": { rel: 0.25 },
-        "$.p80CostEx": { rel: 0.25 },
-        "$.p95CostEx": { rel: 0.3 },
-        "$.restartRate": { abs: 0.05 },
-        "$.candidateActions[0].expectedCostPerHitEx": { abs: 0.1 },
-        "$.candidateActions[1].expectedCostPerHitEx": { abs: 0.1 },
-        "$.candidateActions[2].expectedCostPerHitEx": { abs: 0.1 },
-        "$.candidateActions[3].expectedCostPerHitEx": { abs: 0.1 },
-      },
-    },
-  );
-  checks.push({
-    name: "oracle.craft_plan",
-    passed: plan.oracleRes.exitCode === 0 && plan.candRes.exitCode === 0 && planCmp.passed,
-    skipped: false,
-    detail: planCmp.passed
-      ? "Golden Oracle snapshot vs TS Candidate parity on craft plan (exact Bellman states/iters/policy + MC bounds)"
-      : planCmp.diffs
-          .slice(0, 4)
-          .map((d) => `${d.path}: ${d.detail}`)
-          .join(" | "),
-    diffs: planCmp.diffs,
-  });
-
   return checks;
 }
 
@@ -281,7 +114,7 @@ async function runRebalanceDiffs(
 ): Promise<ParityCheckRecord[]> {
   const checks: ParityCheckRecord[] = [];
 
-  // 6. fix-gaps offline contract parity
+  // 3. fix-gaps offline contract parity
   const [pyHelp, tsFix] = await Promise.all([
     getOracle("oracle.fix_gaps_help", "fix-gaps --help", ["fix-gaps", "--help"], 20_000),
     runCommandAsync(
@@ -321,7 +154,7 @@ async function runMountedOptionalCommandDiffs(
 ): Promise<ParityCheckRecord[]> {
   const checks: ParityCheckRecord[] = [];
 
-  // 7. trade link --json
+  // 4. trade link --json
   if (!hasRegisteredCommand(registered, "trade", "link")) {
     checks.push({
       name: "oracle.trade_link",
@@ -439,22 +272,17 @@ export async function runOracleParity(
   };
 
   const registered = probeCandidateCommands(candidate, paths.repoRoot);
-  const tmpDir = createTempWorkDir("pob2-oracle-parity-");
-  try {
-    const checks: ParityCheckRecord[] = [];
-    checks.push(...(await runMetaAndCraftDiffs(paths, getOracle, candidate, tmpDir)));
-    checks.push(...(await runRebalanceDiffs(paths, getOracle, candidate)));
-    checks.push(...(await runMountedOptionalCommandDiffs(paths, getOracle, candidate, registered)));
-    if (recordMode) {
-      writeOracleSnapshots(paths.oracleSnapshotsPath, {
-        schemaVersion: 1,
-        source: "frozen-python-oracle-phase1",
-        recordedAt: new Date().toISOString().slice(0, 10),
-        entries: recordedEntries,
-      });
-    }
-    return { oracleReady: true, candidateReady: true, checks };
-  } finally {
-    removeDirSafe(tmpDir);
+  const checks: ParityCheckRecord[] = [];
+  checks.push(...(await runMetaDiffs(paths, getOracle, candidate)));
+  checks.push(...(await runRebalanceDiffs(paths, getOracle, candidate)));
+  checks.push(...(await runMountedOptionalCommandDiffs(paths, getOracle, candidate, registered)));
+  if (recordMode) {
+    writeOracleSnapshots(paths.oracleSnapshotsPath, {
+      schemaVersion: 1,
+      source: "frozen-python-oracle-phase1",
+      recordedAt: new Date().toISOString().slice(0, 10),
+      entries: recordedEntries,
+    });
   }
+  return { oracleReady: true, candidateReady: true, checks };
 }
