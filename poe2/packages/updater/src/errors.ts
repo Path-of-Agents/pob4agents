@@ -99,6 +99,15 @@ export class EngineBusyError extends EngineLockError {
   }
 }
 
+/**
+ * The run lost its update lock to another updater midway (`assertEngineLockStillHeld`), as
+ * opposed to finding it held at the start. That updater may have finished already, so the
+ * stopped run must not save its stale update state over the one just written.
+ */
+export function isEngineLockTakeover(err: unknown): boolean {
+  return err instanceof EngineBusyError && err.details?.takenOver === true;
+}
+
 export function createBootstrapPrecheckError(
   detail: string,
   context: {

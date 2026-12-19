@@ -34,9 +34,14 @@ import {
   evaluateEngineDowngradeGuard,
   extractManifestLatestTreeVersion,
 } from "./downgrade_guard.js";
-import { STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
+import { assertEngineLockStillHeld, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
 import { diffPobManifest, hasIncompleteLocalSlimFiles, type PobManifest } from "./manifest.js";
-import { applyStagedFilesWithGate, type EngineProbeFn, makeSnapshotRecord } from "./staging.js";
+import {
+  applyStagedFilesWithGate,
+  type EngineProbeFn,
+  makeLockSkippedRecord,
+  makeSnapshotRecord,
+} from "./staging.js";
 import {
   downloadManifestEntriesToStaging,
   fetchRemoteManifestForCheck,
@@ -169,8 +174,14 @@ async function applyIncrementalManifestUpdate(params: {
     zhCheck,
   } = params;
   const gameSubdir = resolveGameSubdir(activeDir, params.poe2Dir);
+  const remoteRefField =
+    params.prevEngineRef !== params.effEngineRef ? { remoteEngineRef: params.effEngineRef } : {};
   const stagingDir = path.join(activeDir, STAGING_DIRNAME);
+  // The lock was taken just before this, with nothing fetched under it yet. Each download below
+  // is held in memory and verified, and the lock checked again right before it is written.
   prepareResumableStagingDir(stagingDir, gameSubdir);
+  const beforeWrite = (): void =>
+    assertEngineLockStillHeld(activeDir, "before this one staged its download");
 
   const staged = new Map<string, string>();
   if (needsEngineUpdate && remoteManifest !== null) {
@@ -186,6 +197,7 @@ async function applyIncrementalManifestUpdate(params: {
         gameSubdir,
         env,
         platform: params.plat,
+        beforeWrite,
         concurrency: options.concurrency,
         idleTimeoutMs: options.idleTimeoutMs,
         maxAttempts: options.maxAttempts,
@@ -200,6 +212,7 @@ async function applyIncrementalManifestUpdate(params: {
     const manifestRel =
       gameSubdir.length > 0 ? path.posix.join(gameSubdir, "manifest.xml") : "manifest.xml";
     const manifestOut = path.join(stagingDir, ...manifestRel.split("/"));
+    beforeWrite();
     atomicWriteFile(manifestOut, Buffer.from(remoteManifest.rawXml, "utf8"));
     staged.set(manifestRel, manifestOut);
   }
@@ -214,6 +227,7 @@ async function applyIncrementalManifestUpdate(params: {
         includeZh: options.includeZh,
         mirror: params.effMirror,
         env,
+        beforeWrite,
         idleTimeoutMs: options.idleTimeoutMs,
         maxAttempts: options.maxAttempts,
         baseBackoffMs: options.baseBackoffMs,
@@ -225,6 +239,11 @@ async function applyIncrementalManifestUpdate(params: {
       }
       zhApplyStatus = "updated";
     } catch (err) {
+      // A lock lost before this error, too, leaves `_extract` and the state to the new holder.
+      if (err instanceof EngineLockError) {
+        throw err;
+      }
+      beforeWrite();
       fs.rmSync(path.join(stagingDir, "_extract"), { recursive: true, force: true });
       if (isFatalUpdateError(err)) {
         throw err;
@@ -237,9 +256,7 @@ async function applyIncrementalManifestUpdate(params: {
           localPobVersion: localVers.localPobVersion,
           remotePobVersion: remoteVer,
           engineRef: params.prevEngineRef,
-          ...(params.prevEngineRef !== params.effEngineRef
-            ? { remoteEngineRef: params.effEngineRef }
-            : {}),
+          ...remoteRefField,
           pobManifestEtag: params.prevStateEtag,
           pobToolsVersion: localVers.pobToolsVersion,
           pobToolsTag: localVers.pobToolsTag,
@@ -271,9 +288,7 @@ async function applyIncrementalManifestUpdate(params: {
       localPobVersion: localVers.localPobVersion,
       remotePobVersion: remoteVer,
       engineRef: params.prevEngineRef,
-      ...(params.prevEngineRef !== params.effEngineRef
-        ? { remoteEngineRef: params.effEngineRef }
-        : {}),
+      ...remoteRefField,
       pobManifestEtag: params.prevStateEtag,
       pobToolsVersion: localVers.pobToolsVersion,
       pobToolsTag: localVers.pobToolsTag,
@@ -555,7 +570,7 @@ export async function checkAndApplyGithubUpdates(params: {
     });
   } catch (err) {
     if (err instanceof EngineLockError) {
-      return makeSnapshotRecord(STATE_UP_TO_DATE, activeDir, rtDir, env, {
+      return makeLockSkippedRecord(err, activeDir, rtDir, env, {
         localPobVersion: localVers.localPobVersion,
         remotePobVersion: remoteVer,
         engineRef: prevEngineRef,
@@ -566,8 +581,6 @@ export async function checkAndApplyGithubUpdates(params: {
         dataVersion: localVers.dataVersion,
         pobToolsUpdateStatus: zhCheck.needsZhUpdate ? "skipped" : zhCheck.status,
         pobToolsUpdateReason: zhCheck.needsZhUpdate ? err.message : zhCheck.reason,
-        updateAvailable: true,
-        updateSkipped: err.message,
       });
     }
     throw err;

@@ -24,6 +24,7 @@ export {
   resolveInternalPackageNames,
   type WorkspaceNames,
 } from "./rules_manifest.js";
+export { checkReleaseKeyCopies } from "./rules_release_keys.js";
 export { runArchLint } from "./runner.js";
 export {
   type ArchLintReport,

@@ -50,12 +50,7 @@ export {
 } from "./net/gitcode_wait.js";
 export { createHttpFetcher, resolveHttpFetcher } from "./net/http_fetch.js";
 export type { HttpFetcher } from "./net/http_types.js";
-export {
-  assetUrl,
-  fetchSignedSums,
-  latestReleaseTag,
-  releasesPageUrl,
-} from "./net/releases.js";
+export { assetUrl, latestReleaseTag, releasesPageUrl } from "./net/releases.js";
 export {
   ed25519Verify,
   isSignatureVerificationError,

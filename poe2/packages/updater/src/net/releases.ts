@@ -21,15 +21,11 @@ import {
 import { fetchWithRetry, type SleepFn } from "./download_throttle.js";
 import { type GitCodeWaiter, withGitCodeWait } from "./gitcode_wait.js";
 import { resolveHttpFetcher } from "./http_fetch.js";
-import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
+import type { HttpFetcher, HttpFetchResponse } from "./http_types.js";
 import {
   extractHeaderSignature,
-  parseSha256Sums,
-  SIG_NAME,
   type SignatureVerificationResult,
-  SUMS_NAME,
   verifyManifestSignature,
-  verifySums,
 } from "./signature.js";
 
 const METADATA_RETRY_ATTEMPTS = 3;
@@ -42,16 +38,11 @@ export interface ReleaseFetchOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly proxy?: string | null | undefined;
   readonly timeoutMs?: number | undefined;
-  readonly publicKeys?: readonly string[] | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly maxAttempts?: number | undefined;
   readonly baseBackoffMs?: number | undefined;
   readonly sleep?: SleepFn | undefined;
-  /**
-   * Read by `latestReleaseTag` only. Explicit commands pass one; without it a GitCode 403 is an
-   * answer at once. (`fetchSignedSums` runs two fetches under a bare `Promise.all`, where a
-   * waiting sibling would outlive a failure.)
-   */
+  /** Explicit commands pass one; without it a GitCode 403 is an answer at once. */
   readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
@@ -170,50 +161,6 @@ export async function latestReleaseTag(options: ReleaseFetchOptions = {}): Promi
       return null;
     }
     return ver.startsWith("poe2-v") ? ver : `poe2-v${ver.replace(/^v/i, "")}`;
-  } catch (err) {
-    if (isProgrammingError(err)) {
-      throw err;
-    }
-    return null;
-  }
-}
-
-/**
- * Fetch and Ed25519-verify `SHA256SUMS.txt` + `SHA256SUMS.txt.sig` for `tag`.
- * Returns null if either download fails or Ed25519 verification fails.
- */
-export async function fetchSignedSums(
-  tag: string,
-  options: ReleaseFetchOptions = {},
-): Promise<Record<string, string> | null> {
-  const fetcher = resolveHttpFetcher(options);
-  const sumsUrl = assetUrl(tag, SUMS_NAME, options);
-  const sigUrl = assetUrl(tag, SIG_NAME, options);
-  const init: HttpFetchInit = {
-    timeoutMs: options.timeoutMs ?? METADATA_FETCH_TIMEOUT_MS,
-    signal: options.signal,
-  };
-  const retryCommon = {
-    fetcher,
-    rejectEmptyBody: true,
-    retryOnTransportError: false,
-    retryOnHttpStatus: false,
-    signal: options.signal,
-    maxAttempts: options.maxAttempts ?? METADATA_RETRY_ATTEMPTS,
-    baseBackoffMs: options.baseBackoffMs ?? METADATA_BACKOFF_BASE_MS,
-    sleep: options.sleep,
-  };
-
-  try {
-    const [sumsResp, sigResp] = await Promise.all([
-      fetchWithRetry(sumsUrl, init, { ...retryCommon, label: `${tag}/${SUMS_NAME}` }),
-      fetchWithRetry(sigUrl, init, { ...retryCommon, label: `${tag}/${SIG_NAME}` }),
-    ]);
-    const sigText = decodeResponseText(sigResp);
-    if (!verifySums(sumsResp.body, sigText, options.publicKeys)) {
-      return null;
-    }
-    return parseSha256Sums(decodeResponseText(sumsResp));
   } catch (err) {
     if (isProgrammingError(err)) {
       throw err;

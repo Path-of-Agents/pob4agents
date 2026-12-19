@@ -8,12 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isProgrammingError, UpdateAppError } from "@pob4agents/platform";
-import {
-  createHttpFetcher,
-  fetchSignedSums,
-  type HttpFetcher,
-  latestReleaseTag,
-} from "@pob4agents/updater";
+import { createHttpFetcher, type HttpFetcher, latestReleaseTag } from "@pob4agents/updater";
+import { fetchVerifiedGitCodeSums } from "../src/engine/gitcode_fetch.js";
 import { parsePobManifest } from "../src/engine/manifest.js";
 import { downloadManifestEntriesToStaging } from "../src/engine/staging_download.js";
 import { toNetworkUpdateError } from "../src/errors.js";
@@ -422,7 +418,8 @@ describe("@pob4agents/updater streaming limits, abort decoupling, limiter relay,
     assert.equal(wrapped.code, "POE2-UPDATE-ERROR");
     assert.equal(wrapped.details?.networkError, true);
 
-    // Consolidated fetchWithRetry in fetchSignedSums retries transient 0-byte 200 and propagates programming errors.
+    // fetchVerifiedGitCodeSums, which fetches SHA256SUMS.txt and its .sig for every release-bundle
+    // install and update, retries a transient 0-byte 200 and propagates a programming error.
     const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
     const spki = publicKey.export({ format: "der", type: "spki" });
     const pubB64 = spki.subarray(spki.length - 32).toString("base64");
@@ -442,16 +439,34 @@ describe("@pob4agents/updater streaming limits, abort decoupling, limiter relay,
       }
       return { status: 200, url, headers: {}, body: Buffer.from(sigBody, "utf8") };
     };
-    const parsedSums = await fetchSignedSums("poe2-v0.2.0", {
+    const sumsOptions = {
       source: "gitcode",
-      fetcher: flakySumsFetcher,
       publicKeys: [pubB64],
       maxAttempts: 3,
       sleep: async () => {},
       env: {},
+    } as const;
+    const parsedSums = await fetchVerifiedGitCodeSums("poe2-v0.2.0", {
+      ...sumsOptions,
+      fetcher: flakySumsFetcher,
     });
     assert.equal(sumsCalls, 2);
-    assert.equal(parsedSums?.["pob2-engine.zip"], "a".repeat(64));
+    assert.equal(parsedSums.sums["pob2-engine.zip"], "a".repeat(64));
+
+    const sumsArgErr = makeCodedTypeError("Invalid URL", "ERR_INVALID_URL");
+    let sumsArgCalls = 0;
+    await assert.rejects(
+      () =>
+        fetchVerifiedGitCodeSums("poe2-v0.2.0", {
+          ...sumsOptions,
+          fetcher: async () => {
+            sumsArgCalls += 1;
+            throw sumsArgErr;
+          },
+        }),
+      (thrown) => thrown === sumsArgErr,
+    );
+    assert.ok(sumsArgCalls <= 2, "at most one ask each for SHA256SUMS.txt and its .sig, no retry");
 
     const argErr = makeCodedTypeError("Invalid URL", "ERR_INVALID_URL");
     await assert.rejects(

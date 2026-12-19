@@ -15,6 +15,7 @@ import {
 } from "./rules_fs.js";
 import { checkAssetLuaEnvNamespace } from "./rules_lua.js";
 import { checkWorkspaceManifests, discoverWorkspaces } from "./rules_manifest.js";
+import { checkReleaseKeyCopies } from "./rules_release_keys.js";
 import { checkTestPreload } from "./rules_test_preload.js";
 import {
   type ArchLintReport,
@@ -73,6 +74,7 @@ export function runArchLint(rootDir: string): ArchLintReport {
   violations.push(...verifySeaSkillBundling(resolvedRoot));
   violations.push(...checkSkillMdBudget(resolvedRoot));
   violations.push(...checkAssetLuaEnvNamespace(resolvedRoot));
+  violations.push(...checkReleaseKeyCopies(resolvedRoot));
 
   const folderGraph = new FolderGraph();
   for (const file of files) {

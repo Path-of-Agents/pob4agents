@@ -248,7 +248,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 
 1. **Biome（`poe2/biome.json`）**：2 空格缩进、100 列宽、LF、自动排序 imports、强制 `node:` 协议导入、禁用 `noExplicitAny`。
 2. **TypeScript 严格模式（`poe2/tsconfig.base.json`）**：`strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、`noImplicitOverride`、`verbatimModuleSyntax`、`NodeNext`（相对路径导入必须以 `.js` 结尾）。
-3. **架构门禁（`tools/arch-lint`，12 条规则）**：
+3. **架构门禁（`tools/arch-lint`，13 条规则）**：
 
 | 规则 ID | 强制约束 | 正确写法 |
 | :--- | :--- | :--- |
@@ -264,6 +264,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 | `folder-cycles` | 禁止同一工作区 `src/` 下顶层子目录之间通过相对路径导入形成循环依赖（`src/` 根目录文件与测试文件除外） | 保持 `src/` 顶层子目录单向依赖；公共逻辑下沉至底层目录或双方共同导入的独立目录 |
 | `env-namespace` | `poe2/assets/lua/**/*.lua` 桥接脚本禁止引用 PoE1 的 `POB_*` 环境变量名（字符串与长括号字面量全扫描，含注释） | 仅读取启动器注入的 `POB2_*` 环境变量（见 `packages/lua-bridge/src/engine_command.ts`） |
 | `test-preload` | 各工作区 `package.json` 中所有运行 `node --test`（含 `tsx --test`）的脚本必须预加载工作区根目录的 `test-home.mjs`，并拒绝无法静态解析的命令形式 | 写作 `node --import ../../test-home.mjs --test ...`（`node` 前仅允许 `NAME=value` 或裸 `cross-env`/`env`/`npx`/`pnpm exec\|dlx`） |
+| `release-keys` | 仓库根目录 `install-poe2.sh` 的 `RELEASE_PUBLIC_KEYS=( ... )` 与 `install-poe2.ps1` 的 `$ReleasePublicKeys = @( ... )` 必须与 `packages/updater/src/net/signature.ts` 的 `RELEASE_PUBLIC_KEYS` 逐个一致且顺序相同；任一清单缺失、为空或含非 base64 公钥行亦失败；对该变量的任何其他顶层（不缩进）赋值（`+=`、单个元素、单行清单、`declare`/`readonly` 前缀，PowerShell 中任意大小写、`${...}` 花括号变量名、作用域或类型约束）同样失败，缩进的重新赋值（安装脚本的自检）不读；行首看不出的赋值（`Set-Variable`、叠加特性、`declare --`、`&&` 或 `;` 之后、`read -a`）不在检查范围内，留给评审 | 轮换密钥时以 `signature.ts` 为真源，按相同顺序逐个复制到两个安装脚本，每行一个 base64 公钥 |
 
 ---
 

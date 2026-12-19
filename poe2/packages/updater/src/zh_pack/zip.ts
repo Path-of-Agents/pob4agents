@@ -359,6 +359,8 @@ export async function stagePobToolsAssets(
     readonly mirror?: string | null | undefined;
     readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
     readonly signal?: AbortSignal | undefined;
+    /** Runs right before each verified zip is extracted into `stagingDir`; a throw stops it. */
+    readonly beforeWrite?: (() => void) | undefined;
     readonly idleTimeoutMs?: number | undefined;
     readonly maxAttempts?: number | undefined;
     readonly baseBackoffMs?: number | undefined;
@@ -372,7 +374,6 @@ export async function stagePobToolsAssets(
   const stagedFiles = new Map<string, string>();
   const via = (url: string): string => rewriteGithubUrl(url, options.mirror, options.env);
   const extractRoot = path.join(stagingDir, "_extract");
-  fs.rmSync(extractRoot, { recursive: true, force: true });
 
   const appAsset = pickPobToolsAppAsset(toolsInfo.manifest);
   if (appAsset === null) {
@@ -395,6 +396,9 @@ export async function stagePobToolsAssets(
   if (options.signal?.aborted) {
     throw options.signal.reason ?? new DOMException("Download aborted", "AbortError");
   }
+  // Nothing in `stagingDir` changes until the app zip is in memory and verified.
+  options.beforeWrite?.();
+  fs.rmSync(extractRoot, { recursive: true, force: true });
   const appExtracted = extractZipSafely(
     appBytes,
     path.join(extractRoot, path.parse(safeAppName).name),
@@ -433,6 +437,7 @@ export async function stagePobToolsAssets(
         if (options.signal?.aborted) {
           throw options.signal.reason ?? new DOMException("Download aborted", "AbortError");
         }
+        options.beforeWrite?.();
         const dataExtracted = extractZipSafely(
           dataBytes,
           path.join(extractRoot, path.parse(safeDataName).name),

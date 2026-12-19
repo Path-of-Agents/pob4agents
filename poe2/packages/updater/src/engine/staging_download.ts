@@ -33,6 +33,8 @@ export interface DownloadStagingOptions {
   readonly gameSubdir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
+  /** Runs right before each verified file is written; a throw stops the batch. */
+  readonly beforeWrite?: (() => void) | undefined;
   readonly concurrency?: number | undefined;
   readonly limiter?: AdaptiveConcurrencyLimiter | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -387,6 +389,7 @@ export async function downloadManifestEntriesToStaging(
     if (batchController.signal.aborted) {
       return null;
     }
+    options.beforeWrite?.();
     atomicWriteFile(item.outPath, resp.body);
     return [item.rel, item.outPath];
   };
