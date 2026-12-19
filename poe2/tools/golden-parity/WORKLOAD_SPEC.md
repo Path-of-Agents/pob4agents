@@ -94,7 +94,7 @@ Schema: `{caseId, slug, ilvl, targetsCount, stateCount, policyIters, expectedEx,
 | `ring_5t` | `Rings` | 5 | 1940 | 10 | `1074.6077` | `857.55` | `1629.82` | `2622.51` | `0.9814` |
 
 ### S1.9 Warm & Parallel Execution Modes
-- **Python Oracle (`oracle`)**: serial warm steady-state and pre-warmed `ProcessPoolExecutor` batch execution.
+- **Python Oracle (frozen in `poe2/deprecated/oracle/`, no longer run)**: serial warm steady-state and pre-warmed `ProcessPoolExecutor` batch execution.
 - **TypeScript Candidate (`apps/cli`)**: serial warm steady-state in the CLI process (`pob2 craft`); there is no worker pool.
 
 ---

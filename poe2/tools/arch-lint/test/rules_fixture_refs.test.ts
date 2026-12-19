@@ -49,7 +49,7 @@ describe("arch-lint asset-ssot rule: no runtime reference to tool fixtures", () 
       "apps/cli/test/support/cli.ts",
       "apps/cli/package.json",
       "apps/mcp/README.md",
-      "tools/golden-parity/src/oracle/targets.ts",
+      "tools/golden-parity/src/targets.ts",
       "tools/data-pipeline/src/assets/trade2_meta_dirs.ts",
     ]) {
       assert.equal(isShippedCodePath(notShipped), false, notShipped);
@@ -172,7 +172,7 @@ describe("arch-lint asset-ssot rule: no runtime reference to tool fixtures", () 
 
     assert.deepEqual(fixtureRefLines("apps/cli/test/commands.test.ts", `const d = ${ref};\n`), []);
     assert.deepEqual(
-      fixtureRefLines("tools/golden-parity/src/oracle/targets.ts", `const d = ${ref};\n`),
+      fixtureRefLines("tools/golden-parity/src/targets.ts", `const d = ${ref};\n`),
       [],
     );
     // Only the two names standing alone: a longer word, a longer hyphenated name (which a plain

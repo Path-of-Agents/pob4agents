@@ -4,15 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { runGtFixturesVerification } from "../src/gt_fixtures_runner.js";
-import { loadOracleSnapshots, missingOracleSnapshotKeys } from "../src/oracle/snapshots.js";
+import { runParityCli, runParitySuite } from "../src/run_parity.js";
 import {
   createTempWorkDir,
   discoverRepoRoot,
   removeDirSafe,
   resolveCandidateTarget,
   resolveParityPaths,
-} from "../src/oracle/targets.js";
-import { runParityCli, runParitySuite } from "../src/run_parity.js";
+} from "../src/targets.js";
 
 function writeFixtureFile(root: string, relPosix: string, content: string): void {
   const full = path.join(root, ...relPosix.split("/"));
@@ -162,51 +161,9 @@ function buildSyntheticGtFixtureTree(rootDir: string): void {
   );
 }
 
-describe("golden-parity live Gates 1-3, Workloads S1-S4, #34-B1~B6, and GT fixtures runner", () => {
-  it("runs --suite gates end-to-end against built apps/cli with zero failures", async () => {
-    const repoRoot = discoverRepoRoot();
-    const paths = resolveParityPaths(repoRoot);
-    const candidate = resolveCandidateTarget(paths);
-
-    const report = await runParitySuite("gates", { repoRoot });
-    assert.equal(
-      report.ok,
-      true,
-      JSON.stringify(
-        report.checks.filter((c) => !c.passed),
-        null,
-        2,
-      ),
-    );
-    assert.equal(report.failedCount, 0);
-
-    if (candidate.ready) {
-      const byName = new Map(report.checks.map((c) => [c.name, c]));
-      assert.equal(byName.get("gate1.version_and_about")?.passed, true);
-      assert.equal(byName.get("gate1.fields_projection")?.passed, true);
-      assert.equal(byName.get("gate1.cross_game_xml_block")?.passed, true);
-      assert.equal(byName.get("gate2.tablet_inspect_manifest")?.passed, true);
-      assert.equal(byName.get("gate2.tablet_plan_securable_and_1use_uniques")?.passed, true);
-      assert.equal(byName.get("gate2.tablet_plan_scenario_c_amplifiers")?.passed, true);
-      assert.equal(byName.get("gate2.tablet_plan_drifted_1_0_breaker")?.passed, true);
-      assert.equal(byName.get("gate2.cn_401_l0_fallback_zero_leak")?.passed, true);
-      assert.equal(byName.get("gate3.tablet_regex_tri_realm")?.passed, true);
-      assert.equal(byName.get("gate3.waystone_regex_tri_realm")?.passed, true);
-      assert.equal(byName.get("gate3.waystone_regex_chinese_aliases")?.passed, true);
-      assert.equal(byName.get("workloads.s1_craft_inspect_and_plan")?.passed, true);
-      assert.equal(byName.get("workloads.s2_relic_plan_exact_965")?.passed, true);
-      assert.equal(byName.get("workloads.s4_tg_ts1_inline_too_large_zero_echo")?.passed, true);
-      assert.equal(byName.get("workloads.s4_tg_ts2_proxy_redaction_no_crash")?.passed, true);
-      assert.equal(byName.get("workloads.s4_forbidden_flags_rejected")?.passed, true);
-      assert.equal(byName.get("workloads.s4_tg_ts5_setup_4_skill_paths")?.passed, true);
-      assert.equal(byName.get("empirical_34.b1_cn_numeric_tiers")?.passed, true);
-      assert.equal(byName.get("empirical_34.b2_tencent_prefix_norm")?.passed, true);
-      assert.equal(byName.get("empirical_34.b6_cn_tw_tablet_bases")?.passed, true);
-      assert.equal(byName.get("empirical_34.b3_stale_expert_base_warning")?.passed, true);
-      assert.equal(byName.get("empirical_34.b5_tablet_relic_boundary_disclosure")?.passed, true);
-    }
-  });
-
+// The other live suites run only in `pnpm golden-parity` (CI's parity job), not here: these
+// tests feed the GT runner a synthetic fixture tree and check the runner's flags.
+describe("golden-parity GT fixtures runner and CLI flags", () => {
   it("verifies external --gt-fixtures-dir batch runner on a synthetic trilingual fixture tree", async () => {
     const repoRoot = discoverRepoRoot();
     const paths = resolveParityPaths(repoRoot);
@@ -240,39 +197,6 @@ describe("golden-parity live Gates 1-3, Workloads S1-S4, #34-B1~B6, and GT fixtu
       assert.equal(cliRc, 0);
     } finally {
       removeDirSafe(tmpGtDir);
-    }
-  });
-
-  it("runs Python-free --suite oracle against committed golden snapshots with zero skips", async () => {
-    const repoRoot = discoverRepoRoot();
-    const paths = resolveParityPaths(repoRoot);
-    const candidate = resolveCandidateTarget(paths);
-
-    const snapshots = loadOracleSnapshots(paths.oracleSnapshotsPath);
-    assert.ok(snapshots !== null, "committed oracle_snapshots.json must load");
-    assert.deepEqual(missingOracleSnapshotKeys(snapshots), []);
-    assert.ok(
-      snapshots.entries["oracle.about"]?.stdout.includes(
-        "https://github.com/lifan-builds/poe2brain",
-      ),
-      "oracle.about snapshot must preserve upstream attribution URL",
-    );
-
-    const oracleReport = await runParitySuite("oracle", { repoRoot, env: {} });
-    assert.equal(oracleReport.oracleReady, true);
-    assert.equal(
-      oracleReport.ok,
-      true,
-      JSON.stringify(
-        oracleReport.checks.filter((c) => !c.passed),
-        null,
-        2,
-      ),
-    );
-    assert.equal(oracleReport.failedCount, 0);
-    if (candidate.ready) {
-      assert.equal(oracleReport.skippedCount, 0);
-      assert.equal(oracleReport.passedCount, 7);
     }
   });
 

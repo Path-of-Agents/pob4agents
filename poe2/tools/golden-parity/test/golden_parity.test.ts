@@ -4,44 +4,34 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
-  compareCommandResults,
-  compareJsonValues,
-  compareParityJson,
   sameKeySet,
   validateGteRegex,
   validateTabletInspectOutput,
   validateTabletRegexOutput,
   validateWaystoneRegexOutput,
 } from "../src/comparator.js";
-import { runStage3NoBuildSlotCheck, runStage3SetupCheck } from "../src/gates/stage3.js";
-import {
-  maskProductVersionField,
-  normalizeCraftInspect,
-  normalizeVersionOutput,
-} from "../src/oracle/normalizers.js";
-import {
-  buildTargetEnv,
-  createTempWorkDir,
-  discoverEngineDir,
-  discoverRepoRoot,
-  parseJsonStdout,
-  removeDirSafe,
-  resolveCandidateTarget,
-  resolveGtFixturesDir,
-  resolveOracleTarget,
-  resolveParityPaths,
-  runCommandAsync,
-  runCommandSync,
-} from "../src/oracle/targets.js";
+import { runStage3SetupCheck } from "../src/gates/stage3.js";
 import {
   preflightCandidate,
   runParityCli,
   runParitySuite,
   verifyGoldenFixtures,
 } from "../src/run_parity.js";
-import { DPS_TOLERANCE_RATIO, GOLDEN_PRIMARY_DPS, type ParityTarget } from "../src/types.js";
+import {
+  buildTargetEnv,
+  createTempWorkDir,
+  discoverRepoRoot,
+  parseJsonStdout,
+  removeDirSafe,
+  resolveCandidateTarget,
+  resolveGtFixturesDir,
+  resolveParityPaths,
+  runCommandAsync,
+  runCommandSync,
+} from "../src/targets.js";
+import type { ParityTarget } from "../src/types.js";
 
-describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
+describe("golden-parity fixtures, validators, and CLI target wiring", () => {
   it("verifies all offline golden fixtures, manifests, workloads, and SSOT links", async () => {
     const repoRoot = discoverRepoRoot();
     const paths = resolveParityPaths(repoRoot);
@@ -56,78 +46,6 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     assert.equal(report.ok, true);
     assert.equal(report.failedCount, 0);
     assert.equal(await runParityCli(["--suite", "fixtures", "--root", repoRoot]), 0);
-  });
-
-  // A release bumps the product version; the recorded snapshots must not need an edit for it.
-  it("compares the product version by shape, so a release does not touch the snapshots", () => {
-    const recorded = normalizeVersionOutput("pob2, version 0.2.21\n", null);
-    assert.deepEqual(recorded, normalizeVersionOutput("pob2 9.8.7-rc.1 (poe2)\n", null));
-    assert.deepEqual(
-      recorded,
-      normalizeVersionOutput("", { ok: true, game: "poe2", name: "pob2", version: "0.3.0" }),
-    );
-    assert.notDeepEqual(recorded, normalizeVersionOutput("pob2 (poe2)\n", null));
-    assert.notDeepEqual(recorded, normalizeVersionOutput("", { name: "pob2", version: "dev" }));
-    for (const drifted of [{ name: "pob2", cliVersion: "0.3.0" }, { meta: { version: "0.3.0" } }]) {
-      assert.notDeepEqual(recorded, normalizeVersionOutput(JSON.stringify(drifted), drifted));
-    }
-
-    const about = { ok: true, package: "pob4agents2", version: "0.2.21", lang: "zh-CN" };
-    assert.deepEqual(
-      maskProductVersionField(about),
-      maskProductVersionField({ ...about, version: "1.0.0" }),
-    );
-    assert.notDeepEqual(
-      maskProductVersionField(about),
-      maskProductVersionField({ ...about, version: "" }),
-    );
-    assert.deepEqual(maskProductVersionField({ ok: true }), { ok: true });
-    assert.equal(maskProductVersionField(null), null);
-  });
-
-  it("diffs Oracle vs Candidate JSON with numeric tolerances and volatile-key ignoring", () => {
-    const oraclePayload = {
-      ok: true,
-      game: "poe2",
-      pid: 1001,
-      elapsedMs: 12.3,
-      primaryDps: GOLDEN_PRIMARY_DPS,
-      life: 2409,
-      build: { level: 92, className: "Mercenary" },
-    };
-    const withinTolCandidate = {
-      ok: true,
-      game: "poe2",
-      pid: 9999,
-      elapsedMs: 4.1,
-      primaryDps: GOLDEN_PRIMARY_DPS * 1.0005,
-      life: 2409,
-      build: { level: 92, className: "Mercenary" },
-    };
-
-    const okCmp = compareJsonValues(oraclePayload, withinTolCandidate, {
-      pathTolerances: { "$.primaryDps": { rel: DPS_TOLERANCE_RATIO } },
-    });
-    assert.equal(okCmp.passed, true, JSON.stringify(okCmp.diffs));
-
-    const driftedCandidate = {
-      ok: true,
-      game: "poe2",
-      primaryDps: GOLDEN_PRIMARY_DPS * 1.02,
-      life: "2409",
-      build: { level: 92 },
-      extraKey: true,
-    };
-    const badCmp = compareJsonValues(oraclePayload, driftedCandidate, {
-      pathTolerances: { "$.primaryDps": { rel: DPS_TOLERANCE_RATIO } },
-    });
-    assert.equal(badCmp.passed, false);
-    assert.ok(badCmp.diffs.some((d) => d.path === "$.primaryDps" && d.kind === "value_mismatch"));
-    assert.ok(badCmp.diffs.some((d) => d.path === "$.life" && d.kind === "type_mismatch"));
-    assert.ok(
-      badCmp.diffs.some((d) => d.path === "$.build.className" && d.kind === "missing_in_candidate"),
-    );
-    assert.ok(badCmp.diffs.some((d) => d.path === "$.extraKey" && d.kind === "extra_in_candidate"));
   });
 
   it("validates Gate 2 tablet inspect and Gate 3 regex / gteIntRegex contracts", () => {
@@ -232,16 +150,13 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     assert.ok(waystoneFail.some((e) => e.includes("matched decoy")));
   });
 
-  it("wires Oracle/TS paths, strips POB_* env leakage, and runs end-to-end command parity", async () => {
+  it("wires the CLI target, strips POB_* env leakage, and runs commands", async () => {
     const paths = resolveParityPaths(discoverRepoRoot());
-    const oracle = resolveOracleTarget(paths);
     const candidate = resolveCandidateTarget(paths);
 
-    assert.equal(oracle.id, "oracle");
-    assert.equal(candidate.id, "candidate");
-    assert.equal(oracle.env.POB2_OFFLINE, "1");
+    assert.equal(candidate.env.POB2_OFFLINE, "1");
     assert.equal(
-      Object.keys(buildTargetEnv(paths, oracle.runtimeDir)).some((k) => k.startsWith("POB_")),
+      Object.keys(buildTargetEnv(paths, candidate.runtimeDir)).some((k) => k.startsWith("POB_")),
       false,
     );
     const ownHome = path.join(candidate.runtimeDir, "home");
@@ -285,24 +200,25 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     const parsed = parseJsonStdout('noise\n{"ok":true,"game":"poe2"}\n');
     assert.equal(parsed.ok, true);
 
-    const mockOracleRes = runCommandSync({
+    const syncRes = runCommandSync({
       bin: process.execPath,
-      args: ["-e", 'console.log(JSON.stringify({ok:true,game:"poe2",pid:11,score:965}))'],
+      args: ["-e", 'console.log(JSON.stringify({ok:true,game:"poe2",score:965}))'],
     });
-    const mockCandRes = await runCommandAsync({
+    assert.equal(syncRes.exitCode, 0);
+    assert.deepEqual(syncRes.json, { ok: true, game: "poe2", score: 965 });
+    const asyncRes = await runCommandAsync({
       bin: process.execPath,
-      args: ["-e", 'console.log(JSON.stringify({ok:true,game:"poe2",pid:22,score:965}))'],
+      args: ["-e", 'console.log(JSON.stringify({ok:true,game:"poe2",score:965}))'],
     });
-    const cmp = compareCommandResults(mockOracleRes, mockCandRes);
-    assert.equal(cmp.passed, true, JSON.stringify(cmp.diffs));
+    assert.equal(asyncRes.exitCode, 0);
+    assert.deepEqual(asyncRes.json, syncRes.json);
 
-    const mismatchCand = runCommandSync({
+    const failed = runCommandSync({
       bin: process.execPath,
       args: ["-e", 'console.log(JSON.stringify({ok:false,game:"poe2"})); process.exit(1);'],
     });
-    const badCmp = compareCommandResults(mockOracleRes, mismatchCand);
-    assert.equal(badCmp.passed, false);
-    assert.ok(badCmp.diffs.some((d) => d.kind === "exit_code_mismatch"));
+    assert.equal(failed.exitCode, 1);
+    assert.deepEqual(failed.json, { ok: false, game: "poe2" });
   });
 
   it("reports a CLI that cannot start once, with the head of its stderr", () => {
@@ -313,7 +229,6 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
         const file = path.join(tmpDir, `${label}.mjs`);
         fs.writeFileSync(file, script, "utf8");
         return {
-          id: "candidate",
           label,
           ready,
           runtimeDir: path.join(tmpDir, "rt"),
@@ -352,14 +267,7 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     }
   });
 
-  it("supports compareParityJson, tablet regex validation, and dynamic env discovery", () => {
-    const enrichedCmp = compareParityJson(
-      { ok: true, game: "poe2", count: 5 },
-      { ok: true, game: "poe2", count: 5, extraField: "allowed" },
-      { allowExtraInCandidate: true },
-    );
-    assert.equal(enrichedCmp.passed, true);
-
+  it("validates tablet regex output and resolves the GT fixtures dir", () => {
     const tabRePass = validateTabletRegexOutput(
       {
         ok: true,
@@ -390,46 +298,15 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     );
     assert.ok(tabReDecoyFail.some((e) => e.includes("matched decoy")));
 
-    const tmpDir = createTempWorkDir("pob2-parity-env-");
-    try {
-      const fakeEngine = path.join(tmpDir, "pob4agents2", "engine");
-      fs.mkdirSync(path.join(fakeEngine, "PoE2"), { recursive: true });
-      fs.writeFileSync(path.join(fakeEngine, "PoE2", "lua51.dll"), "stub", "utf8");
-      assert.equal(discoverEngineDir(undefined, { LOCALAPPDATA: tmpDir }), fakeEngine);
-      assert.equal(discoverEngineDir(fakeEngine, {}), fakeEngine);
-      assert.equal(
-        discoverEngineDir(undefined, { LOCALAPPDATA: path.join(tmpDir, "empty") }),
-        null,
-      );
-      assert.equal(resolveGtFixturesDir(undefined, {}), null);
-      assert.equal(resolveGtFixturesDir(undefined, { POB2_GT_FIXTURES_DIR: tmpDir }), tmpDir);
-    } finally {
-      removeDirSafe(tmpDir);
-    }
+    const gtDir = path.resolve("gt-fixtures");
+    assert.equal(resolveGtFixturesDir(undefined, {}), null);
+    assert.equal(resolveGtFixturesDir(undefined, { POB2_GT_FIXTURES_DIR: gtDir }), gtDir);
   });
 
-  it("enforces Stage 3 setup (--all 6-dir + default workspace-only), POE2-NO-BUILD, and craftedSlot normalization", async () => {
-    const pyInspect = normalizeCraftInspect({
-      ok: true,
-      game: "poe2",
-      craftedSlot: { used: 1, limit: 1 },
-    });
-    const tsInspect = normalizeCraftInspect({
-      ok: true,
-      game: "poe2",
-      craftedModCount: 1,
-      craftedSlot: { count: 1, max: 1, occupied: true },
-    });
-    assert.equal(pyInspect?.craftedModCount, 1);
-    assert.equal(tsInspect?.craftedModCount, 1);
-
+  it("enforces Stage 3 setup (--all 6-dir + default workspace-only)", async () => {
     const paths = resolveParityPaths(discoverRepoRoot());
     const tmpDir = createTempWorkDir("pob2-parity-s3-mock-");
     try {
-      const fakeEngine = path.join(tmpDir, "engine");
-      fs.mkdirSync(path.join(fakeEngine, "PoE2"), { recursive: true });
-      fs.writeFileSync(path.join(fakeEngine, "PoE2", "lua51.dll"), "stub", "utf8");
-
       const mockScript = path.join(tmpDir, "mock_cli.mjs");
       fs.writeFileSync(
         mockScript,
@@ -461,21 +338,12 @@ if (cmd === "setup") {
   console.log(JSON.stringify({ ok: true, game: "poe2", targets: dirs.map((dir) => ({ dir })) }));
   process.exit(0);
 }
-if (cmd === "summary") {
-  console.log(JSON.stringify({ ok: false, game: "poe2", code: "POE2-NO-BUILD", error: "Build slot has no build loaded" }));
-  process.exit(1);
-}
-if (cmd === "stop") {
-  console.log(JSON.stringify({ ok: true, game: "poe2", stopped: false }));
-  process.exit(0);
-}
 process.exit(1);
 `,
         "utf8",
       );
 
       const mockCandidate: ParityTarget = {
-        id: "candidate",
         label: "Mock Stage 3 CLI",
         ready: true,
         runtimeDir: path.join(tmpDir, "rt"),
@@ -486,17 +354,6 @@ process.exit(1);
       const setupRes = await runStage3SetupCheck(paths, mockCandidate);
       assert.equal(setupRes.stage3CliDetected, true);
       assert.equal(setupRes.check.passed, true, setupRes.check.detail);
-
-      const registered = new Map<string, Set<string>>([["summary", new Set()]]);
-      const noBuildRes = await runStage3NoBuildSlotCheck(
-        paths,
-        mockCandidate,
-        registered,
-        { engineDir: fakeEngine },
-        true,
-      );
-      assert.equal(noBuildRes.skipped, false);
-      assert.equal(noBuildRes.passed, true, noBuildRes.detail);
     } finally {
       removeDirSafe(tmpDir);
     }

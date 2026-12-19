@@ -1,6 +1,6 @@
 # PoE2 oracle (`pob2_cli`)
 
-**Deprecated and frozen.** This is the Python implementation of `pob2` that shipped until the Phase 2 cutover, kept at its last state as the baseline `tools/golden-parity/fixtures/oracle_snapshots.json` was recorded from. It is not shipped, built or run in CI. It still runs from here (`uv run --project poe2/deprecated/oracle pob2 ...` finds `poe2/assets`), but the paths below and its own gate scripts predate the move from `poe2/oracle/`. Change it only to re-record those snapshots (`--record-oracle --oracle-dir <absolute path to poe2/deprecated/oracle>`); the product is the TypeScript workspace, see [../../AGENTS.md](../../AGENTS.md). Licensed `GPL-3.0-only` (see `ATTRIBUTION.md`).
+**Deprecated and frozen.** This is the Python implementation of `pob2` that shipped until the Phase 2 cutover, kept at its last state for reference. It is not shipped, built or run in CI, and no check uses it any more: `tools/golden-parity` no longer compares against its recorded output. It still runs from here (`uv run --project poe2/deprecated/oracle pob2 ...` finds `poe2/assets`), but the paths below and its own gate scripts predate the move from `poe2/oracle/`. Do not change it; the product is the TypeScript workspace, see [../../AGENTS.md](../../AGENTS.md). Licensed `GPL-3.0-only` (see `ATTRIBUTION.md`).
 
 ## Commands (from the repo root)
 
