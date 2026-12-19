@@ -14,8 +14,6 @@ export {
 export { runGatesVerification } from "./gates/runner.js";
 export {
   runGate3WaystoneChineseCheck,
-  runStage3LiveWhatIfNoOpCheck,
-  runStage3NoBuildSlotCheck,
   runStage3SetupCheck,
   type Stage3SetupCheckResult,
 } from "./gates/stage3.js";
@@ -36,7 +34,6 @@ export {
 export {
   buildTargetEnv,
   createTempWorkDir,
-  discoverEngineDir,
   discoverRepoRoot,
   hasRegisteredCommand,
   parseJsonStdout,
@@ -62,8 +59,6 @@ export {
   type CommandSpec,
   type CompareOptions,
   DEFAULT_VOLATILE_KEYS,
-  DPS_TOLERANCE_RATIO,
-  GOLDEN_PRIMARY_DPS,
   type GtConsistencySummary,
   type NumericTolerance,
   type ParityCheckRecord,

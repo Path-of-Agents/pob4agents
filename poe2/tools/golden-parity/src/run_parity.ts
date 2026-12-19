@@ -276,7 +276,7 @@ export async function runParitySuite(
   }
   const live = runsCandidate && preflight === null;
   if (live && (suite === "gates" || suite === "all")) {
-    const gates = await runGatesVerification(paths, options);
+    const gates = await runGatesVerification(paths);
     candidateReady = gates.candidateReady;
     checks.push(...gates.checks);
   }
@@ -325,7 +325,6 @@ interface ParityCliArgs {
   readonly suite: ParitySuiteName;
   readonly root: string;
   readonly gtFixturesDir?: string | undefined;
-  readonly engineDir?: string | undefined;
   readonly recordOracle: boolean;
   readonly oracleDir?: string | undefined;
   readonly json: boolean;
@@ -357,7 +356,6 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
   let suite: ParitySuiteName = "fixtures";
   let root = discoverRepoRoot();
   let gtFixturesDir: string | undefined;
-  let engineDir: string | undefined;
   let recordOracle = false;
   let oracleDir: string | undefined;
   let json = false;
@@ -389,10 +387,6 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
       const { val, step } = readOptionValue(argv, i, "--gt-fixtures-dir");
       gtFixturesDir = path.resolve(val);
       i += step;
-    } else if (arg === "--engine-dir" || arg.startsWith("--engine-dir=")) {
-      const { val, step } = readOptionValue(argv, i, "--engine-dir");
-      engineDir = path.resolve(val);
-      i += step;
     } else if (arg === "--oracle-dir" || arg.startsWith("--oracle-dir=")) {
       const { val, step } = readOptionValue(argv, i, "--oracle-dir");
       oracleDir = path.resolve(val);
@@ -402,7 +396,7 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
     }
   }
 
-  return { suite, root, gtFixturesDir, engineDir, recordOracle, oracleDir, json, help };
+  return { suite, root, gtFixturesDir, recordOracle, oracleDir, json, help };
 }
 
 export async function runParityCli(argv: readonly string[]): Promise<number> {
@@ -417,7 +411,7 @@ export async function runParityCli(argv: readonly string[]): Promise<number> {
 
   if (args.help) {
     console.log(
-      "Usage: golden-parity [--suite fixtures|gates|oracle|gt|all] [--root <dir>] [--gt-fixtures-dir <dir>] [--engine-dir <dir>] [--record-oracle --oracle-dir <dir>] [--json] [--help]",
+      "Usage: golden-parity [--suite fixtures|gates|oracle|gt|all] [--root <dir>] [--gt-fixtures-dir <dir>] [--record-oracle --oracle-dir <dir>] [--json] [--help]",
     );
     return 0;
   }
@@ -425,7 +419,6 @@ export async function runParityCli(argv: readonly string[]): Promise<number> {
   const report = await runParitySuite(args.suite, {
     repoRoot: args.root,
     gtFixturesDir: args.gtFixturesDir,
-    engineDir: args.engineDir,
     recordOracle: args.recordOracle,
     oracleDir: args.oracleDir,
   });

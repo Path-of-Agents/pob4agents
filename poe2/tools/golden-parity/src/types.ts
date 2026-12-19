@@ -123,7 +123,6 @@ export interface ParitySuiteReport {
 export interface ParityRunOptions {
   readonly repoRoot?: string | undefined;
   readonly gtFixturesDir?: string | undefined;
-  readonly engineDir?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly concurrency?: number | undefined;
   readonly recordOracle?: boolean | undefined;
@@ -141,9 +140,6 @@ export const DEFAULT_VOLATILE_KEYS: ReadonlySet<string> = new Set([
   "usPerIter",
   "runtimeDir",
 ]);
-
-export const GOLDEN_PRIMARY_DPS = 123_729.4658;
-export const DPS_TOLERANCE_RATIO = 0.001;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

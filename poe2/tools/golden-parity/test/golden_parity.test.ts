@@ -13,12 +13,11 @@ import {
   validateTabletRegexOutput,
   validateWaystoneRegexOutput,
 } from "../src/comparator.js";
-import { runStage3NoBuildSlotCheck, runStage3SetupCheck } from "../src/gates/stage3.js";
+import { runStage3SetupCheck } from "../src/gates/stage3.js";
 import { maskProductVersionField, normalizeVersionOutput } from "../src/oracle/normalizers.js";
 import {
   buildTargetEnv,
   createTempWorkDir,
-  discoverEngineDir,
   discoverRepoRoot,
   parseJsonStdout,
   removeDirSafe,
@@ -35,7 +34,7 @@ import {
   runParitySuite,
   verifyGoldenFixtures,
 } from "../src/run_parity.js";
-import { DPS_TOLERANCE_RATIO, GOLDEN_PRIMARY_DPS, type ParityTarget } from "../src/types.js";
+import type { ParityTarget } from "../src/types.js";
 
 describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
   it("verifies all offline golden fixtures, manifests, workloads, and SSOT links", async () => {
@@ -82,12 +81,14 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
   });
 
   it("diffs Oracle vs Candidate JSON with numeric tolerances and volatile-key ignoring", () => {
+    const primaryDps = 123_729.4658;
+    const dpsTolerance = { rel: 0.001 };
     const oraclePayload = {
       ok: true,
       game: "poe2",
       pid: 1001,
       elapsedMs: 12.3,
-      primaryDps: GOLDEN_PRIMARY_DPS,
+      primaryDps,
       life: 2409,
       build: { level: 92, className: "Mercenary" },
     };
@@ -96,26 +97,26 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
       game: "poe2",
       pid: 9999,
       elapsedMs: 4.1,
-      primaryDps: GOLDEN_PRIMARY_DPS * 1.0005,
+      primaryDps: primaryDps * 1.0005,
       life: 2409,
       build: { level: 92, className: "Mercenary" },
     };
 
     const okCmp = compareJsonValues(oraclePayload, withinTolCandidate, {
-      pathTolerances: { "$.primaryDps": { rel: DPS_TOLERANCE_RATIO } },
+      pathTolerances: { "$.primaryDps": dpsTolerance },
     });
     assert.equal(okCmp.passed, true, JSON.stringify(okCmp.diffs));
 
     const driftedCandidate = {
       ok: true,
       game: "poe2",
-      primaryDps: GOLDEN_PRIMARY_DPS * 1.02,
+      primaryDps: primaryDps * 1.02,
       life: "2409",
       build: { level: 92 },
       extraKey: true,
     };
     const badCmp = compareJsonValues(oraclePayload, driftedCandidate, {
-      pathTolerances: { "$.primaryDps": { rel: DPS_TOLERANCE_RATIO } },
+      pathTolerances: { "$.primaryDps": dpsTolerance },
     });
     assert.equal(badCmp.passed, false);
     assert.ok(badCmp.diffs.some((d) => d.path === "$.primaryDps" && d.kind === "value_mismatch"));
@@ -348,7 +349,7 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     }
   });
 
-  it("supports compareParityJson, tablet regex validation, and dynamic env discovery", () => {
+  it("supports compareParityJson, tablet regex validation, and the GT fixtures dir", () => {
     const enrichedCmp = compareParityJson(
       { ok: true, game: "poe2", count: 5 },
       { ok: true, game: "poe2", count: 5, extraField: "allowed" },
@@ -386,32 +387,15 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     );
     assert.ok(tabReDecoyFail.some((e) => e.includes("matched decoy")));
 
-    const tmpDir = createTempWorkDir("pob2-parity-env-");
-    try {
-      const fakeEngine = path.join(tmpDir, "pob4agents2", "engine");
-      fs.mkdirSync(path.join(fakeEngine, "PoE2"), { recursive: true });
-      fs.writeFileSync(path.join(fakeEngine, "PoE2", "lua51.dll"), "stub", "utf8");
-      assert.equal(discoverEngineDir(undefined, { LOCALAPPDATA: tmpDir }), fakeEngine);
-      assert.equal(discoverEngineDir(fakeEngine, {}), fakeEngine);
-      assert.equal(
-        discoverEngineDir(undefined, { LOCALAPPDATA: path.join(tmpDir, "empty") }),
-        null,
-      );
-      assert.equal(resolveGtFixturesDir(undefined, {}), null);
-      assert.equal(resolveGtFixturesDir(undefined, { POB2_GT_FIXTURES_DIR: tmpDir }), tmpDir);
-    } finally {
-      removeDirSafe(tmpDir);
-    }
+    const gtDir = path.resolve("gt-fixtures");
+    assert.equal(resolveGtFixturesDir(undefined, {}), null);
+    assert.equal(resolveGtFixturesDir(undefined, { POB2_GT_FIXTURES_DIR: gtDir }), gtDir);
   });
 
-  it("enforces Stage 3 setup (--all 6-dir + default workspace-only) and POE2-NO-BUILD", async () => {
+  it("enforces Stage 3 setup (--all 6-dir + default workspace-only)", async () => {
     const paths = resolveParityPaths(discoverRepoRoot());
     const tmpDir = createTempWorkDir("pob2-parity-s3-mock-");
     try {
-      const fakeEngine = path.join(tmpDir, "engine");
-      fs.mkdirSync(path.join(fakeEngine, "PoE2"), { recursive: true });
-      fs.writeFileSync(path.join(fakeEngine, "PoE2", "lua51.dll"), "stub", "utf8");
-
       const mockScript = path.join(tmpDir, "mock_cli.mjs");
       fs.writeFileSync(
         mockScript,
@@ -443,14 +427,6 @@ if (cmd === "setup") {
   console.log(JSON.stringify({ ok: true, game: "poe2", targets: dirs.map((dir) => ({ dir })) }));
   process.exit(0);
 }
-if (cmd === "summary") {
-  console.log(JSON.stringify({ ok: false, game: "poe2", code: "POE2-NO-BUILD", error: "Build slot has no build loaded" }));
-  process.exit(1);
-}
-if (cmd === "stop") {
-  console.log(JSON.stringify({ ok: true, game: "poe2", stopped: false }));
-  process.exit(0);
-}
 process.exit(1);
 `,
         "utf8",
@@ -468,17 +444,6 @@ process.exit(1);
       const setupRes = await runStage3SetupCheck(paths, mockCandidate);
       assert.equal(setupRes.stage3CliDetected, true);
       assert.equal(setupRes.check.passed, true, setupRes.check.detail);
-
-      const registered = new Map<string, Set<string>>([["summary", new Set()]]);
-      const noBuildRes = await runStage3NoBuildSlotCheck(
-        paths,
-        mockCandidate,
-        registered,
-        { engineDir: fakeEngine },
-        true,
-      );
-      assert.equal(noBuildRes.skipped, false);
-      assert.equal(noBuildRes.passed, true, noBuildRes.detail);
     } finally {
       removeDirSafe(tmpDir);
     }

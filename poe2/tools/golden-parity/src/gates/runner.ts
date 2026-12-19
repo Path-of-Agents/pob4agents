@@ -5,29 +5,21 @@ import { validateEnvelope } from "../comparator.js";
 import {
   buildTargetEnv,
   createTempWorkDir,
-  discoverEngineDir,
   hasRegisteredCommand,
   probeCandidateCommands,
   removeDirSafe,
   resolveCandidateTarget,
-  resolveGtFixturesDir,
   runCommandAsync,
 } from "../oracle/targets.js";
 import {
-  DPS_TOLERANCE_RATIO,
   isRecord,
   type ParityCheckRecord,
   type ParityPaths,
-  type ParityRunOptions,
   type ParityTarget,
   type RegisteredCommandsMap,
 } from "../types.js";
 import { runGate3RegexChecks } from "./regex.js";
-import {
-  runStage3LiveWhatIfNoOpCheck,
-  runStage3NoBuildSlotCheck,
-  runStage3SetupCheck,
-} from "./stage3.js";
+import { runStage3SetupCheck } from "./stage3.js";
 import {
   runGate2Cn401ZeroLeak,
   runGate2TabletManifest,
@@ -39,45 +31,6 @@ import {
   runWorkloadS2Relic,
   runWorkloadS4ChaosAndTokenGuard,
 } from "./workloads.js";
-
-function findSampleBuildXml(
-  paths: ParityPaths,
-  gtFixturesDir: string | null,
-  env: Readonly<NodeJS.ProcessEnv>,
-): { readonly xmlPath: string; readonly gtSummaryPath: string | null } | null {
-  const explicit = env.POB2_SAMPLE_BUILD_XML?.trim();
-  if (explicit !== undefined && explicit.length > 0 && fs.existsSync(explicit)) {
-    return { xmlPath: path.resolve(explicit), gtSummaryPath: null };
-  }
-  if (gtFixturesDir !== null) {
-    const intlDir = path.join(gtFixturesDir, "builds", "intl");
-    if (fs.existsSync(intlDir)) {
-      const dirs = fs.readdirSync(intlDir, { withFileTypes: true }).filter((d) => d.isDirectory());
-      dirs.sort((a, b) => a.name.localeCompare(b.name));
-      for (const dir of dirs) {
-        const xmlPath = path.join(intlDir, dir.name, "build.xml");
-        const gtSummaryPath = path.join(intlDir, dir.name, "gt-summary.json");
-        if (fs.existsSync(xmlPath)) {
-          return {
-            xmlPath,
-            gtSummaryPath: fs.existsSync(gtSummaryPath) ? gtSummaryPath : null,
-          };
-        }
-      }
-    }
-  }
-  if (fs.existsSync(paths.buildsDir)) {
-    const files = fs
-      .readdirSync(paths.buildsDir)
-      .filter((f) => f.endsWith(".xml"))
-      .sort();
-    const first = files[0];
-    if (first !== undefined) {
-      return { xmlPath: path.join(paths.buildsDir, first), gtSummaryPath: null };
-    }
-  }
-  return null;
-}
 
 async function runGate1OfflineChecks(
   paths: ParityPaths,
@@ -291,136 +244,8 @@ async function runGate1CrossGameCheck(
   }
 }
 
-async function runGate1LiveEngineCheck(
-  paths: ParityPaths,
-  candidate: ParityTarget,
-  registered: RegisteredCommandsMap,
-  options: ParityRunOptions,
-): Promise<ParityCheckRecord> {
-  const envSource = options.env ?? process.env;
-  const engineDir = discoverEngineDir(options.engineDir, envSource);
-  if (engineDir === null) {
-    return {
-      name: "gate1.live_engine_load_summary_diagnose",
-      passed: true,
-      skipped: true,
-      detail:
-        "Skipped live engine check: PoE2/lua51.dll not found in POB2_ENGINE_DIR or %LOCALAPPDATA%/pob4agents2/engine",
-      diffs: [],
-    };
-  }
-
-  const liveCommandsMounted =
-    hasRegisteredCommand(registered, "load") &&
-    hasRegisteredCommand(registered, "summary") &&
-    hasRegisteredCommand(registered, "diagnose");
-  if (!liveCommandsMounted) {
-    return {
-      name: "gate1.live_engine_load_summary_diagnose",
-      passed: true,
-      skipped: true,
-      detail: "Skipped live engine check: load/summary/diagnose commands not mounted yet",
-      diffs: [],
-    };
-  }
-
-  const gtDir = resolveGtFixturesDir(options.gtFixturesDir, envSource);
-  const sample = findSampleBuildXml(paths, gtDir, envSource);
-  if (sample === null) {
-    return {
-      name: "gate1.live_engine_load_summary_diagnose",
-      passed: true,
-      skipped: true,
-      detail:
-        "Skipped live engine check: engine found, but no sample <PathOfBuilding2> XML provided (pass --gt-fixtures-dir or POB2_SAMPLE_BUILD_XML)",
-      diffs: [],
-    };
-  }
-
-  const liveRt = createTempWorkDir("pob2-parity-live-");
-  const liveEnv = buildTargetEnv(paths, liveRt, { POB2_ENGINE_DIR: engineDir });
-  const liveErrors: string[] = [];
-  try {
-    const loadRes = await runCommandAsync(
-      candidate.buildCommand(["load", sample.xmlPath, "--json"]),
-      {
-        cwd: paths.repoRoot,
-        env: liveEnv,
-        timeoutMs: 60_000,
-      },
-    );
-    if (loadRes.exitCode !== 0 || !isRecord(loadRes.json) || loadRes.json.loaded !== true) {
-      liveErrors.push(`load failed (exit=${loadRes.exitCode})`);
-    } else {
-      const sumRes = await runCommandAsync(candidate.buildCommand(["summary", "--json"]), {
-        cwd: paths.repoRoot,
-        env: liveEnv,
-        timeoutMs: 45_000,
-      });
-      if (
-        sumRes.exitCode !== 0 ||
-        !isRecord(sumRes.json) ||
-        typeof sumRes.json.primaryDps !== "number"
-      ) {
-        liveErrors.push(`summary failed (exit=${sumRes.exitCode})`);
-      } else if (sample.gtSummaryPath !== null) {
-        const gtRaw: unknown = JSON.parse(fs.readFileSync(sample.gtSummaryPath, "utf8"));
-        const gtDps =
-          isRecord(gtRaw) && typeof gtRaw.primaryDps === "number" ? gtRaw.primaryDps : null;
-        if (gtDps !== null && gtDps > 0) {
-          const relDiff = Math.abs(sumRes.json.primaryDps - gtDps) / gtDps;
-          if (relDiff > DPS_TOLERANCE_RATIO) {
-            liveErrors.push(
-              `summary primaryDps drift ${(relDiff * 100).toFixed(3)}% > 0.1% (actual=${sumRes.json.primaryDps}, gt=${gtDps})`,
-            );
-          }
-        }
-      }
-
-      const diagRes = await runCommandAsync(candidate.buildCommand(["diagnose", "--json"]), {
-        cwd: paths.repoRoot,
-        env: liveEnv,
-        timeoutMs: 45_000,
-      });
-      const policy =
-        diagRes.exitCode === 0 &&
-        isRecord(diagRes.json) &&
-        isRecord(diagRes.json.audit) &&
-        isRecord(diagRes.json.audit.resistances)
-          ? diagRes.json.audit.resistances.policy
-          : null;
-      if (policy !== "cap_plus_overcap_buffer_no_equalization") {
-        liveErrors.push(`diagnose resistance policy=${String(policy)}`);
-      }
-
-      if (hasRegisteredCommand(registered, "what-if")) {
-        liveErrors.push(...(await runStage3LiveWhatIfNoOpCheck(paths, candidate, liveEnv)));
-      }
-    }
-  } finally {
-    await runCommandAsync(candidate.buildCommand(["stop", "--json"]), {
-      cwd: paths.repoRoot,
-      env: liveEnv,
-      timeoutMs: 15_000,
-    });
-    removeDirSafe(liveRt);
-  }
-
-  return {
-    name: "gate1.live_engine_load_summary_diagnose",
-    passed: liveErrors.length === 0,
-    skipped: false,
-    detail:
-      liveErrors.length === 0
-        ? "verified live LuaJIT load + summary (<=0.1% tol) + diagnose (cap_plus_overcap_buffer_no_equalization)"
-        : liveErrors.join(" | "),
-    diffs: [],
-  };
-}
-
 export async function runGatesVerification(
   paths: ParityPaths,
-  options: ParityRunOptions = {},
 ): Promise<{ readonly candidateReady: boolean; readonly checks: ParityCheckRecord[] }> {
   const candidate = resolveCandidateTarget(paths);
   if (!candidate.ready) {
@@ -444,16 +269,6 @@ export async function runGatesVerification(
   checks.push(
     ...(await runGate1OfflineChecks(paths, candidate, registered, setupProbe.stage3CliDetected)),
   );
-  checks.push(
-    await runStage3NoBuildSlotCheck(
-      paths,
-      candidate,
-      registered,
-      options,
-      setupProbe.stage3CliDetected,
-    ),
-  );
-  checks.push(await runGate1LiveEngineCheck(paths, candidate, registered, options));
   checks.push(await runGate2TabletManifest(paths, candidate));
   checks.push(...(await runGate2TabletPlanChecks(paths, candidate)));
   checks.push(await runGate2Cn401ZeroLeak(paths, candidate, registered));

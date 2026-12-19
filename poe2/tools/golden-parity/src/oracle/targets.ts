@@ -95,34 +95,6 @@ export function resolveParityPaths(
 }
 
 /**
- * Dynamically discover a runnable PoB2 engine directory (`PoE2/lua51.dll`) using
- * `POB2_ENGINE_DIR` or `%LOCALAPPDATA%/pob4agents2/engine` (zero hardcoded local paths).
- */
-export function discoverEngineDir(
-  explicitDir?: string | undefined,
-  env: Readonly<NodeJS.ProcessEnv> = process.env,
-): string | null {
-  const candidates: string[] = [];
-  if (explicitDir !== undefined && explicitDir.trim().length > 0) {
-    candidates.push(path.resolve(explicitDir.trim()));
-  }
-  const envEngine = env.POB2_ENGINE_DIR?.trim();
-  if (envEngine !== undefined && envEngine.length > 0) {
-    candidates.push(path.resolve(envEngine));
-  }
-  const localAppData = env.LOCALAPPDATA?.trim();
-  if (localAppData !== undefined && localAppData.length > 0) {
-    candidates.push(path.join(localAppData, "pob4agents2", "engine"));
-  }
-  for (const dir of candidates) {
-    if (fileExists(path.join(dir, "PoE2", "lua51.dll"))) {
-      return dir;
-    }
-  }
-  return null;
-}
-
-/**
  * Resolve optional external GT fixtures directory from CLI flag or `POB2_GT_FIXTURES_DIR`.
  */
 export function resolveGtFixturesDir(
