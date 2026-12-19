@@ -35,6 +35,17 @@ export const QUERY_CASES: readonly E2eCase[] = [
     writes: [SEEN_WATERMARK],
   },
   {
+    // A lower-case query at the default limit, pinned in full: the whole ranking and the 1.0
+    // patch fields, which golden-parity compared with a 0.5.5 recording until #TG-TS16 retired.
+    id: "ground-default-limit-json",
+    area: "ground",
+    argv: ["ground", "spirit", "--json"],
+    exit: 0,
+    stdout: GOLDEN,
+    json: { ok: true, query: "spirit", normalizedQuery: "spirit", count: 5, patch: "1.0.0" },
+    scrub: ["elapsedMs"],
+  },
+  {
     id: "ground-zh-query-json",
     area: "ground",
     argv: ["ground", ZH_RITUAL_TABLET, "--limit", "2", "--json"],

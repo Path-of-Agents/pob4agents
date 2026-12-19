@@ -9,9 +9,7 @@ export const REQUIRED_ORACLE_SNAPSHOT_KEYS = [
   "oracle.craft_inspect",
   "oracle.craft_odds",
   "oracle.craft_plan",
-  "oracle.spirit",
   "oracle.fix_gaps_help",
-  "oracle.ground",
   "oracle.trade_link_status",
   "oracle.trade_link_help",
 ] as const;

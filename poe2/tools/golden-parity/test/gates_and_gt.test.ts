@@ -272,7 +272,7 @@ describe("golden-parity live Gates 1-3, Workloads S1-S4, #34-B1~B6, and GT fixtu
     assert.equal(oracleReport.failedCount, 0);
     if (candidate.ready) {
       assert.equal(oracleReport.skippedCount, 0);
-      assert.equal(oracleReport.passedCount, 9);
+      assert.equal(oracleReport.passedCount, 7);
     }
   });
 

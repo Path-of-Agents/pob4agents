@@ -1,0 +1,223 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "activeEnginePatch": null,
+  "query": "spirit",
+  "normalizedQuery": "spirit",
+  "elapsedMs": "<ELAPSED_MS>",
+  "count": 5,
+  "cards": [
+    {
+      "slug": "spirit_reservation_and_weapon_sets",
+      "title": "Spirit Reservation Resource & Per-Weapon-Set Spirit/Passives",
+      "category": "gems",
+      "tags": [
+        "spirit",
+        "reservation",
+        "auras",
+        "minions",
+        "heralds",
+        "sceptre",
+        "weapon set",
+        "weapon set 3",
+        "master at arms",
+        "embrace the night",
+        "nightguard",
+        "拥抱黑夜",
+        "夜卫",
+        "companion",
+        "archon of undeath",
+        "alpha's howl",
+        "against the darkness"
+      ],
+      "poe1OrStaleTrap": "Reserving Mana for Heralds/Auras/Banners like PoE1, assuming Early Access Interlude 3 Lythara (+40 Spirit) still exists in 1.0.0, or ignoring Embrace the Night's 0-Spirit Nightguard branch and 1.0.0 Spirit unique nerfs.",
+      "poe2LiveRule": "Spirit (not Mana) powers Permanent Minions, Heralds, Persistent Buffs & Meta-Gems. Baseline 2 Weapon Sets (base_number_of_weapon_sets=2) + 3rd Weapon Set via Duelist Master at Arms (skill=50042; set1/2/3 in PoB2 v0.26.0), each with independent Spirit/toggles/passives (item-granted buffs cannot duplicate an equipped gem). 1.0.0: (1) 6-Act campaign removed Interludes (+100 campaign Spirit: Act 1 +30, Act 3 +30, +40 relocated; QuestRewards.lua still keys +40 under legacy Interlude 3); (2) Embrace the Night keystone sets Spirit=0, grants Nightguard (100 + 10/lvl, 5s reserve before Life/ES); (3) Alpha's Howl +60 (was 100), Against the Darkness +6-8 (was 8-12), Guiding Palm -50% Spirit, 9 Rite of the Passage buffs reworked; (4) Companions revive 15s (other minions 7.5s); Archon of Undeath 25% more Undead dmg & 100% inc Undead CDR.",
+      "formulaExpr": "AvailableSpirit(ws) = 0 if EmbraceTheNight else Floor((CampaignSpirit + GearSpirit(ws)) * (1 + IncSpirit)) - ReservedSpirit(ws); NightguardMax = 100 + 10*Level (5s reserve)",
+      "sourceRef": "PoB2 v0.26.0 Data/Misc.lua, QuestRewards.lua, Modules/Build.lua:1027 & TreeData/1_0/tree.lua (50042, 14793); PoE2 1.0.0 PN",
+      "patchVerified": "1.0.0",
+      "risk10": {
+        "slug": "spirit_reservation_and_weapon_sets",
+        "risk": "HIGH",
+        "surfaces": [
+          "S2",
+          "S3"
+        ],
+        "driftReason": "1.0 6-Act campaign (+100 Spirit) and Duelist Master at Arms 3rd Weapon Set; verify WS1/WS2/WS3 Spirit reservation.",
+        "dayOneCheck": "pob2 spirit --json on multi weapon-set build",
+        "status": "verified_1_0"
+      }
+    },
+    {
+      "slug": "grim_feast_minion_revival_rework",
+      "title": "Grim Feast Reworked from ES Overflow Aura into Minion Revival Skill (Stale 0.1 Trap!)",
+      "category": "defence",
+      "tags": [
+        "grim feast",
+        "energy shield",
+        "minion",
+        "revive",
+        "spirit"
+      ],
+      "poe1OrStaleTrap": "Recommending 'Grim Feast' as a mandatory Spirit gem to double Energy Shield via ES overflow remnants (its broken 0.1.0 behavior).",
+      "poe2LiveRule": "GGG disabled and reworked Grim Feast: it NO LONGER grants or overflows Energy Shield. In PoE2 1.0.0 (verified in PoB2 v0.26.0 Data/Skills/act_int.lua GrimFeastPlayer), it is a 30-Spirit Minion persistent skill whose reviving minions drop 8s Grim Remnants storing 35% of their max Life (+0.25%/quality; 1.0.0 fixed increased remnant effect scaling) for mass revival via Grim Resurrection. Patch 1.0.0 Minion/Companion timing: Companions now have a separate 15s revival timer while non-companion minions continue to revive after 7.5s; Archon of Undeath grants 25% more Undead Minion Damage (was all Minion Damage) and 100% increased Cooldown recovery for Undead Minion Command Skills (was 200% more); Infernalist Loyal Hellhound is no longer considered a Companion (new Loyal Pack adds +2 Infernal Hounds).",
+      "formulaExpr": "GrimFeast_ES_Bonus = 0; CompanionRevive = 15s; NonCompanionMinionRevive = 7.5s",
+      "sourceRef": "PoB2 v0.26.0 Data/Skills/act_int.lua:11674-11748 (GrimFeastPlayer); PoE2 Patch 1.0.0 Notes (L654, L672, L856-857, L1981)",
+      "patchVerified": "1.0.0",
+      "risk10": {
+        "slug": "grim_feast_minion_revival_rework",
+        "risk": "MEDIUM",
+        "surfaces": [
+          "S1",
+          "S3"
+        ],
+        "driftReason": "Grim Feast underwent repeated reworks since 0.2.",
+        "dayOneCheck": "Verify Grim Feast skill effect in 1.0 Data/Skills",
+        "status": "verified_1_0"
+      }
+    },
+    {
+      "slug": "uncut_gems_and_jewellers_sockets",
+      "title": "Sockets Live on Skill Gems (Jeweller's Orbs), Never on Gear Links",
+      "category": "gems",
+      "tags": [
+        "sockets",
+        "links",
+        "jewellers orb",
+        "uncut gem",
+        "six link",
+        "fusing",
+        "chromatic",
+        "crossbow",
+        "grenade",
+        "banner",
+        "glory",
+        "totem",
+        "ancestral boost",
+        "stout crossbow",
+        "战弩",
+        "榴弹",
+        "旗帜",
+        "图腾",
+        "先祖加持"
+      ],
+      "poe1OrStaleTrap": "Telling players to use Chromatic Orbs or Orbs of Fusing on gear to 6-link skills, or assuming 0.5.5 shared Banner limit / 200 Glory, simultaneous Grenade launches, self-paying Totems, or 1-Ancestor Ancestral Boost.",
+      "poe2LiveRule": "Chromatic Orbs and Orbs of Fusing do NOT exist in PoE2. Active Skill Gems inherently hold 2 Support sockets and upgrade via Lesser (->3), Greater (->4), and Perfect (->5 = 6-link) Jeweller's Orbs or Vaal corruption (+1). Patch 1.0.0 skill updates (57 new skills across Duelist/Shadow/Other + Rending Staff Soul Rend, 70 new supports, 12 new Lineage supports; first Trial of the Sekhemas Rattlecage, the Earthbreaker kill drops an Uncut Spirit Gem; Hooded One reshapes craftable gems into uncut gems for Gold): (1) Crossbows/Grenades: inactive ammo skills reload in the background and pay costs on skill use (was reload), each Grenade consumes 1 cooldown use (extra grenades fire as a quick barrage), Poison clouds no longer detonate on Ignited enemies, Rapid Shot no longer overheats, Stout Crossbow base can no longer be obtained, and keystone Trarthan Ingenuity allows Grenade Skills with any Main Hand Martial Weapon (consuming 10 Mana Flask charges); (2) Banners: max 1 per Banner type with NO shared global cap (now baseline; Tactician Whoever Pays Best stores double max Glory), cost 100 Glory (was 200), half Glory/hit, 10s duration, 4.5-6.1m radius (Lv4-20), 50% less Glory vs Unique monsters; (3) Totems/proxies: player pays skill costs, shares skill cooldowns, and Totems can spend player Charges/Infusions; (4) Ancestrally Boosted strikes create 2 Ancestors dealing 50% less damage each, work on channelled Strikes, and cannot use skills with usage conditions (e.g. Glory); (5) Hazards can only trigger while armed, duration only ticks while armed, and end-of-duration triggers obey arming time without resetting duration on rearming.",
+      "formulaExpr": "GemSupportSockets in {2, 3, 4, 5}; BannerCost = 100 Glory (1 per type, 10s); AncestralBoost = 2 ancestors * 0.50x dmg",
+      "sourceRef": "PoB2 v0.26.0 Data/CurrencyNames.lua:71-73 (CurrencyAddSkillGemSocket3..5) & TreeData/1_0/tree.lua (Trarthan Ingenuity); PoE2 Patch 1.0.0 Notes",
+      "patchVerified": "1.0.0",
+      "risk10": {
+        "slug": "uncut_gems_and_jewellers_sockets",
+        "risk": "HIGH",
+        "surfaces": [
+          "S1"
+        ],
+        "driftReason": "1.0 gem socket progression, 57 new skills, Banner/Totem/Crossbow/Hazard rules remain patch-sensitive.",
+        "dayOneCheck": "pob2 skills --json; verify Data/CurrencyNames.lua & Gems socket rules",
+        "status": "verified_1_0"
+      }
+    },
+    {
+      "slug": "meta_gems_energy_mechanics",
+      "title": "Meta-Gems & Per-Skill Energy Trigger Scaling",
+      "category": "gems",
+      "tags": [
+        "meta gem",
+        "cast on shock",
+        "cast on freeze",
+        "cast on crit",
+        "energy",
+        "trigger"
+      ],
+      "poe1OrStaleTrap": "Assuming Cast on Crit / Cast on Shock triggers on a fixed 0.15s cooldown with no Energy bar like PoE1.",
+      "poe2LiveRule": "Meta-Gems (Cast on Critical, Cast on Elemental Ailment, Cast on Block, Cast on Dodge, Cast on Charm Use, Elemental Invocation, etc.) reserve Spirit, hold both triggered Skill Gems and Support Gems in their sockets, and build an independent Energy pool per Meta-Gem. Maximum Energy required per trigger scales directly with socketed skills' cast/use time (100 Energy/s base cast time + 200 Energy/s added cast time), excess Energy is discarded on trigger (except Invocations), and PoB2 v0.26.0 Modules/CalcTriggers.lua natively simulates MaxEnergy, EnergyPerSecond, and SkillTriggerRate for Meta-Gems and Invocations. Patch 1.0.0 updates: Energy generation scaled by % of enemy Ailment Threshold is capped at 100% (max base Energy per hit = target Monster Power, enforced in CalcTriggers.lua:175); Player Power is 1 (was 5); Cast on Critical removed a hidden Energy multiplier and grants 10% inc Crit Chance (was 20%); Cast on Dodge grants 0.5m Dodge Roll distance (was 1m); Cast on Elemental Ailment Ignite Energy scales with unmitigated Ignite damage / enemy Ailment Threshold; trigger supports support both Spells and Attacks; Uhtred's Constellation can no longer support Triggered Gems (150% cost multiplier).",
+      "formulaExpr": "MaxEnergy = sum(100*BaseCastTime + 200*AddedCastTime); HitEnergy <= MonsterPower (AilmentThresholdPct <= 100%); PlayerPower = 1",
+      "sourceRef": "PoB2 v0.26.0 Modules/CalcTriggers.lua:46-630 & Data/Skills/act_int.lua; PoE2 Patch 1.0.0 Notes (L734-735, L984, L1197-1198, L1513)",
+      "patchVerified": "1.0.0",
+      "risk10": {
+        "slug": "meta_gems_energy_mechanics",
+        "risk": "MEDIUM",
+        "surfaces": [
+          "S3"
+        ],
+        "driftReason": "PoB2 v0.26.0 CalcTriggers.lua models Meta-Gem Energy and 100% Ailment Threshold cap; Energy thresholds remain balance-sensitive.",
+        "dayOneCheck": "Check Modules/CalcTriggers.lua and Meta gem Energy fields in pob2 skills",
+        "status": "verified_1_0"
+      }
+    },
+    {
+      "slug": "crafting_sanctification_and_corruption_finishers",
+      "title": "Sanctification (Divine + Omen of Sanctification: 0.78x-1.22x) vs Vaal Corruption",
+      "category": "crafting",
+      "tags": [
+        "sanctified",
+        "omen of sanctification",
+        "divine orb",
+        "vaal orb",
+        "omen of corruption",
+        "infuser"
+      ],
+      "poe1OrStaleTrap": "Not knowing what 'Sanctified' items are on trade or trying to craft further on a Sanctified item.",
+      "poe2LiveRule": "Using a Divine Orb while 'Omen of Sanctification' is active Sanctifies a Rare item: each modifier's numeric value is independently multiplied by a random factor in [78%, 122%] (Patch 1.0.0 fixed a bug where Sanctification was rolling 80%-120% instead of the intended 78%-122% — capable of pushing +Skill Level or Spirit/Resist breakpoints past normal T1 caps!), locking the item against further currency crafting and corruption (PoB2 v0.26.0 Classes/Item.lua corruptible = not self.sanctified; standard Runes/Soul Cores with canSocketInCorruptedSanctified=true can still be socketed). Vaal Orbs (+ Omen of Corruption to eliminate the no-change outcome) corrupt items unpredictably; Vaal Infusers push Quality up to 30% with corruption risk, and Patch 1.0.0 raised the overall item quality hard cap to 50% (was 40%).",
+      "formulaExpr": "SanctifiedModValue_i = ModValue_i * Uniform(0.78, 1.22); CraftingLocked = true",
+      "sourceRef": "PoB2 v0.26.0 Classes/Item.lua:725-726,1913; PoE2 1.0 client keyword [Sanctified Items]; PoE2 Patch 1.0.0 Notes (L1784, L2025)",
+      "patchVerified": "1.0.0",
+      "risk10": {
+        "slug": "crafting_sanctification_and_corruption_finishers",
+        "risk": "MEDIUM",
+        "surfaces": [
+          "S3"
+        ],
+        "driftReason": "1.0 fixed Sanctification roll bounds back to 0.78-1.22x and raised item quality hard cap to 50%.",
+        "dayOneCheck": "Verify Classes/Item.lua sanctified lock and 1.0 quality/Sanctification rules",
+        "status": "verified_1_0"
+      }
+    }
+  ],
+  "cookbookCount": 0,
+  "cookbookEntries": [],
+  "referenceCount": 5,
+  "referenceEntries": [
+    {
+      "kind": "keyword",
+      "slug": "kw_spirit",
+      "name": "Spirit",
+      "nameZh": "精魂",
+      "summary": "Spirit is a reserve of power used to activate and maintain skills with permanent effects. Spirit-powered skills are managed within the Skills Panel. Weapon Sets can have differing amounts of available Spirit, due to weapons with Spirit (such as Sceptres), Weapon Set Passive Skills, or Persistent Skills that are active in specific Weapon Sets.",
+      "source": "poe2db_1_0"
+    },
+    {
+      "kind": "keyword",
+      "slug": "kw_spirit-influenced",
+      "name": "Spirit-Influenced",
+      "nameZh": "魂靈掌控",
+      "summary": "A Spirit-Influenced monster is a Normal or Magic monster that has been passed through by an Azmeri Spirit. These monsters are empowered by the Spirit and gain bonuses depending on the type of Spirit that passed through them. Defeating Spirit-Influenced monsters makes the resulting Possessed monster more rewarding.",
+      "source": "poe2db_1_0"
+    },
+    {
+      "kind": "keyword",
+      "slug": "kw_spirit_of_the_owl",
+      "name": "Spirit Of The Owl",
+      "nameZh": "貓頭鷹之魂",
+      "summary": "Players possessed by the Spirit Of The Owl have 25% increased Energy Shield Recharge Rate, 30% increased Damage and Gain 20% of Damage as Extra Cold Damage. Players will also periodically summon a spiritual Owl that conjures a Cold tornado.",
+      "source": "poe2db_1_0"
+    },
+    {
+      "kind": "keyword",
+      "slug": "kw_spirit_of_the_serpent",
+      "name": "Spirit Of The Serpent",
+      "nameZh": "蝮蛇之魂",
+      "summary": "Players possessed by the Spirit Of The Serpent have 20% of Damage as Extra Chaos Damage, 50% increased Magnitude of Poison you inflict and 30% increased Damage. Players will also be accompanied by Spiritual Snakes that periodically strike enemies with Poisoning Chaos Damage.",
+      "source": "poe2db_1_0"
+    },
+    {
+      "kind": "keyword",
+      "slug": "kw_spirit_of_the_primate",
+      "name": "Spirit Of The Primate",
+      "nameZh": "猿猴之魂",
+      "summary": "Players possessed by the Spirit Of The Primate have +23% to Chaos Resistance, +3% to Maximum Chaos Resistance and 30% increased Minion Damage. Players will also periodically summon a group of spiritual Primates.",
+      "source": "poe2db_1_0"
+    }
+  ],
+  "warnings": []
+}
