@@ -1,7 +1,8 @@
 name: Release (PoE2 Pure SEA)
 
 # prepare -> gate (layout + lint + arch-lint + typecheck + test + data-pipeline + golden-parity all)
-#   + 5-platform SEA builds (windows-x64, macos-arm64, macos-x64, linux-x64, linux-arm64; zero Python/PyPI)
+#   + 5-platform SEA builds (windows-x64, macos-arm64, macos-x64, linux-x64, linux-arm64; zero Python/PyPI),
+#     each smoke-tested and run through the sea-e2e suite on its own runner before it is packed
 #   -> assemble (SHA256SUMS.txt; dry runs sign with a throwaway key and verify the whole asset set)
 #   -> sign (tag runs only, environment "release-poe2": sign with POE2_RELEASE_SIGNING_KEY and verify)
 #   -> publish (draft, attest, upload, verify uploaded; promote stable poe2-v* to /releases/latest,
@@ -32,6 +33,8 @@ on:
       - "poe2/apps/cli/engine-upstream.json"
       - "poe2/apps/cli/release-assets.json"
       - "poe2/apps/cli/sea-assets.json"
+      - "poe2/tools/sea-e2e/**"
+      - "poe2/tools/golden-parity/fixtures/workloads/**"
       - "install-poe2.ps1"
       - "install-poe2.sh"
 
@@ -280,6 +283,13 @@ jobs:
           }
           exit 0
 
+      # No environment or temp directories are prepared here: tools/sea-e2e runs a copy of
+      # dist/sea with its own home, runtime dir, cwd and environment for every command.
+      - name: Run the black-box suite against the standalone SEA (sea-e2e)
+        run: |
+          pnpm -C poe2 sea-e2e
+          if ($LASTEXITCODE -ne 0) { throw "sea-e2e failed" }
+
       - name: Package Windows SEA zip and alias
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -418,6 +428,12 @@ jobs:
               POB2_RUNTIME_DIR="$live_rt" "$exe" stop --json >/dev/null
           fi
           echo "Standalone POSIX SEA smoke test passed ($ver)."
+
+      # The suite copies the whole of dist/sea, bundled runtime included, and runs that copy with
+      # its own home, runtime dir, cwd and environment for every command; nothing is prepared here.
+      - name: Run the black-box suite against the standalone SEA as packed (sea-e2e)
+        working-directory: poe2
+        run: pnpm sea-e2e
 
       - name: Package POSIX SEA tarball, alias, and pinned runtime tarball
         env:
