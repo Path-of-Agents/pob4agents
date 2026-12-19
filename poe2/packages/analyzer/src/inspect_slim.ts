@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, readStringOr } from "@pob4agents/core";
+import { isPrototypePollutionKey, isRecord, readStringOr } from "@pob4agents/core";
 import {
   type EngineDiagnostics,
   EngineDiagnosticsSchema,
@@ -93,7 +93,7 @@ export function hasEngineDiagnosticIssues(
 }
 
 function setOwnEntry(out: Record<string, unknown>, key: string, value: unknown): void {
-  if (key === "__proto__" || key === "constructor" || key === "prototype") {
+  if (isPrototypePollutionKey(key)) {
     return;
   }
   Object.defineProperty(out, key, {

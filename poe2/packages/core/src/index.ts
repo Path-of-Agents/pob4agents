@@ -160,6 +160,7 @@ export {
 } from "./guardrails/index.js";
 export {
   hasPrototypePollutionKey,
+  isPrototypePollutionKey,
   isRecord,
   isUnknownArray,
   ownValue,

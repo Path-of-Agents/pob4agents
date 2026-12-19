@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CraftBaseQuoteRarity } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, isPrototypePollutionKey } from "@pob4agents/core";
 import {
   DEFAULT_V2_GATE_CONFIG,
   type FinisherSpec,
@@ -199,12 +199,6 @@ export function parseV2GateConfig(strings: ReadonlyMap<string, string>): Partial
   };
 }
 
-const FORBIDDEN_RECORD_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
 export function parseJackpotResaleOverrides(
   rawSpecs: readonly string[],
 ): Record<string, number> | null {
@@ -224,7 +218,7 @@ export function parseJackpotResaleOverrides(
     }
     const id = trimmed.slice(0, eqIdx).trim();
     const val = Number(trimmed.slice(eqIdx + 1).trim());
-    if (id.length === 0 || FORBIDDEN_RECORD_KEYS.has(id) || !Number.isFinite(val) || val < 0) {
+    if (id.length === 0 || isPrototypePollutionKey(id) || !Number.isFinite(val) || val < 0) {
       throw new AppError(
         "POE2-INVALID-ARGS",
         "InvalidArgs",

@@ -33,8 +33,11 @@ export interface WorkspacePackage {
   readonly manifestRelPath: string;
   readonly manifestText: string;
   readonly depsBySection: Readonly<Record<string, readonly string[]>>;
-  /** Each dependency's version spec, all sections together, to follow an alias to its workspace. */
-  readonly depSpecs: ReadonlyMap<string, string>;
+  /**
+   * Each dependency's version spec by section, to follow an alias to its workspace; one name may
+   * be an alias in one section and a plain range in another.
+   */
+  readonly depSpecs: Readonly<Record<string, ReadonlyMap<string, string>>>;
 }
 
 export interface ArchLintReport {

@@ -291,6 +291,9 @@ async function main() {
     format: "cjs",
     minify: true,
     external: ["koffi"],
+    // CommonJS has no import.meta. The CLI entry asks isRunningAsSea() before import.meta.main,
+    // so in the SEA that branch is dead; defining it keeps esbuild from warning about it.
+    define: { "import.meta.main": "false" },
     outfile: bundlePath,
   });
 

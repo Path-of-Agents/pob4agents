@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord } from "@pob4agents/core";
+import { isPrototypePollutionKey, isRecord } from "@pob4agents/core";
 import { decodeXmlEntities } from "@pob4agents/importers";
 
 const INT_TOKEN_RE = /\d+/g;
-const FORBIDDEN_MAP_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function isXmlAttrNameStart(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
@@ -74,7 +73,7 @@ export function parseXmlAttributes(openTagHeader: string): Record<string, string
     }
     const key = openTagHeader.slice(keyStart, keyEnd);
     const val = openTagHeader.slice(j + 1, qEnd);
-    if (!FORBIDDEN_MAP_KEYS.has(key)) {
+    if (!isPrototypePollutionKey(key)) {
       attrs[key] = val;
     }
     i = qEnd + 1;
@@ -185,7 +184,7 @@ export function extractConfigValuesFromSections(
       const varName = item.var.trim();
       if (
         varName.length === 0 ||
-        FORBIDDEN_MAP_KEYS.has(varName) ||
+        isPrototypePollutionKey(varName) ||
         !Object.hasOwn(item, "value") ||
         item.value === undefined
       ) {
@@ -228,7 +227,7 @@ export function parseActiveConfigSetInputsFromXml(
       continue;
     }
     const name = decodeXmlEntities(rawName).trim();
-    if (name.length === 0 || FORBIDDEN_MAP_KEYS.has(name)) {
+    if (name.length === 0 || isPrototypePollutionKey(name)) {
       continue;
     }
     if (attrs.boolean !== undefined) {

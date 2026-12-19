@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { isPrototypePollutionKey } from "../common/pobtools_zh.js";
+import { isPrototypePollutionKey } from "@pob4agents/core";
 import { type RuneInstillCatalogDoc, RuneInstillCatalogDocSchema } from "../common/schemas.js";
 import { sanitizeDiagnosticText } from "../common/text_security.js";
 import {

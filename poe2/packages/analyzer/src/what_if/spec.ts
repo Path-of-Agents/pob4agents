@@ -2,6 +2,7 @@
 import {
   AppError,
   EXIT_CODES,
+  isPrototypePollutionKey,
   isRecord,
   normalizePoe2EquipmentSlot,
   ownValue,
@@ -256,14 +257,8 @@ function parseModEdits(raw: unknown): WhatIfModEdit[] {
   return out;
 }
 
-const FORBIDDEN_CONFIG_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
-
 function setSafeConfigVar(target: Record<string, unknown>, key: string, value: unknown): void {
-  if (FORBIDDEN_CONFIG_KEYS.has(key)) {
+  if (isPrototypePollutionKey(key)) {
     throw invalidArgs(`Forbidden prototype key '${key}' in what-if configVars.`);
   }
   target[key] = parseConfigValue(value);

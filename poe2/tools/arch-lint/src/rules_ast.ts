@@ -10,7 +10,7 @@ import {
   isIsomorphicWorkspace,
   isKoffiOwnerWorkspace,
   isRelativeImportIntoTools,
-  resolveInternalPackageName,
+  resolveInternalPackageNames,
 } from "./rules_manifest.js";
 import {
   type ArchViolation,
@@ -313,17 +313,19 @@ function checkImportRules(
 
     // Rule 1: dag (workspace package imports + cross-workspace relative escapes)
     if (ownerWs !== null) {
-      const internalPkg = resolveInternalPackageName(ownerWs, spec, workspaces, byName);
-      if (internalPkg !== null) {
-        const check = isInternalDependencyAllowed(ownerWs, internalPkg, byName, isTest);
-        if (!check.allowed) {
-          violations.push({
-            rule: "dag",
-            file: relPosixPath,
-            line: imp.line,
-            message: `${check.reason} (imported as '${spec}')`,
-            fix: check.fix,
-          });
+      const internalPkgs = resolveInternalPackageNames(ownerWs, spec, workspaces, byName);
+      if (internalPkgs.length > 0) {
+        for (const internalPkg of internalPkgs) {
+          const check = isInternalDependencyAllowed(ownerWs, internalPkg, byName, isTest);
+          if (!check.allowed) {
+            violations.push({
+              rule: "dag",
+              file: relPosixPath,
+              line: imp.line,
+              message: `${check.reason} (imported as '${spec}')`,
+              fix: check.fix,
+            });
+          }
         }
       } else if (spec.startsWith(".")) {
         const resolved = path.resolve(path.dirname(absPath), spec);

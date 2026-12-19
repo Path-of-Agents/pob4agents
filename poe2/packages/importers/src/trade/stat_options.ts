@@ -5,6 +5,7 @@ import {
   echoArg,
   foldHan,
   hasForbiddenSubmissionControlChars,
+  isPrototypePollutionKey,
   isRecord,
   readOptionalString,
 } from "@pob4agents/core";
@@ -29,11 +30,6 @@ export const TRADE2_STAT_GROUP_TYPES = [
 export type Trade2StatCatalogGroupType = (typeof TRADE2_STAT_GROUP_TYPES)[number];
 
 const TRADE2_STAT_GROUP_TYPE_SET: ReadonlySet<string> = new Set(TRADE2_STAT_GROUP_TYPES);
-const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-]);
 const BASE_STAT_ID_RE = /^([a-z]+)\.([a-zA-Z0-9_]+)$/;
 const OPTION_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const INT_OPTION_RE = /^-?\d+$/;
@@ -82,7 +78,7 @@ function hasUnsafeTokenChars(raw: string): boolean {
     raw.trim() !== raw ||
     /\s/.test(raw) ||
     hasForbiddenSubmissionControlChars(raw, false) ||
-    FORBIDDEN_PROTO_KEYS.has(raw)
+    isPrototypePollutionKey(raw)
   );
 }
 
@@ -102,8 +98,8 @@ export function parseBaseTrade2StatId(
     prefix === undefined ||
     suffix === undefined ||
     !isTrade2StatCatalogGroupType(prefix) ||
-    FORBIDDEN_PROTO_KEYS.has(prefix) ||
-    FORBIDDEN_PROTO_KEYS.has(suffix)
+    isPrototypePollutionKey(prefix) ||
+    isPrototypePollutionKey(suffix)
   ) {
     return null;
   }
