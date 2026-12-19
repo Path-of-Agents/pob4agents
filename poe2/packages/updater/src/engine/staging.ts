@@ -19,14 +19,16 @@ import {
   resolveMirror,
   resolveReleaseSource,
   rewriteGithubUrl,
+  STATE_UP_TO_DATE,
 } from "../constants.js";
-import { createBootstrapPrecheckError, EngineLockError } from "../errors.js";
+import { createBootstrapPrecheckError, EngineLockError, isEngineLockTakeover } from "../errors.js";
 import type { GitCodeWaiter } from "../net/gitcode_wait.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
 import type { HttpFetcher } from "../net/http_types.js";
 import { probeHeadOrRangeGet } from "../net/raw_direct.js";
 import { channelJsonUrl } from "../net/releases.js";
 import {
+  assertEngineLockStillHeld,
   BACKUP_DIRNAME,
   backupFile,
   backupInTheWay,
@@ -233,6 +235,10 @@ export async function applyStagedFilesWithGate(
   const eng = path.resolve(engineDir);
   const bakDir = path.join(eng, BACKUP_DIRNAME);
   const stagingDir = path.join(eng, STAGING_DIRNAME);
+  // Before the first write (restoring an interrupted swap writes), and outside the try below,
+  // whose cleanup would delete the `.staging` of an updater that took the lock over during the
+  // downloads. This is the one check every path passes before it swaps.
+  assertEngineLockStillHeld(eng, "before this one applied its files");
   restoreInterruptedApply(eng);
 
   const blocked = backupInTheWay(eng);
@@ -448,4 +454,26 @@ export function makeSnapshotRecord(
     saveUpdateState(snapshot, rtDir, env);
   }
   return snapshot;
+}
+
+/**
+ * The `up_to_date` snapshot of an update that stepped aside for another updater's lock, `fields`
+ * describing what is installed. It is saved unless the lock was taken over midway
+ * (`isEngineLockTakeover`): that updater may have saved its finished update already.
+ */
+export function makeLockSkippedRecord(
+  err: EngineLockError,
+  engDir: string,
+  rtDir: string,
+  env: Readonly<NodeJS.ProcessEnv>,
+  fields: Partial<UpdateStateSnapshot>,
+): UpdateStateSnapshot {
+  return makeSnapshotRecord(
+    STATE_UP_TO_DATE,
+    engDir,
+    rtDir,
+    env,
+    { ...fields, updateAvailable: true, updateSkipped: err.message },
+    { persist: !isEngineLockTakeover(err) },
+  );
 }

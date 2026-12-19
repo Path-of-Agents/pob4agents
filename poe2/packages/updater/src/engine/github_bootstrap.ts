@@ -16,7 +16,7 @@ import type { HttpFetcher } from "../net/http_types.js";
 import { probeRawDirectReachability } from "../net/raw_direct.js";
 import { decodeResponseText, verifyFetchedPayloadSignature } from "../net/releases.js";
 import { fetchPobToolsLatestInfo, stagePobToolsAssets } from "../zh_pack/zip.js";
-import { STAGING_DIRNAME } from "./engine_lock.js";
+import { assertEngineLockStillHeld, STAGING_DIRNAME } from "./engine_lock.js";
 import { runParallelAbortable } from "./gitcode_bundle.js";
 import { diffPobManifest, parsePobManifest } from "./manifest.js";
 import { ensurePosixPermissions } from "./posix_runtime.js";
@@ -115,6 +115,12 @@ export async function bootstrapEngineFromGitHub(
     slim: true,
   });
   const etag = mResp.headers.etag ?? null;
+  // The metadata above went to memory; stop before the first write to `.staging` if another
+  // updater took the lock over meanwhile. Each download below is held in memory and verified,
+  // and the lock checked again right before it is written.
+  const beforeWrite = (): void =>
+    assertEngineLockStillHeld(engDir, "before this one staged its download");
+  beforeWrite();
   const stagingDir = path.join(engDir, STAGING_DIRNAME);
   prepareResumableStagingDir(stagingDir);
 
@@ -131,6 +137,7 @@ export async function bootstrapEngineFromGitHub(
         mirror: effMirror,
         env,
         signal,
+        beforeWrite,
         idleTimeoutMs: params.idleTimeoutMs,
         maxAttempts: params.maxAttempts,
         baseBackoffMs: params.baseBackoffMs,
@@ -147,6 +154,7 @@ export async function bootstrapEngineFromGitHub(
         platform: plat,
         concurrency: params.concurrency,
         signal,
+        beforeWrite,
         idleTimeoutMs: params.idleTimeoutMs,
         maxAttempts: params.maxAttempts,
         baseBackoffMs: params.baseBackoffMs,
@@ -158,6 +166,7 @@ export async function bootstrapEngineFromGitHub(
     staged.set(rel, full);
   }
   const manifestOut = path.join(stagingDir, "PoE2", "manifest.xml");
+  beforeWrite();
   fs.mkdirSync(path.dirname(manifestOut), { recursive: true });
   fs.writeFileSync(manifestOut, manifest.rawXml, "utf8");
   staged.set("PoE2/manifest.xml", manifestOut);

@@ -19,7 +19,7 @@ import { gitCodeNotReadyUrl } from "../net/gitcode_wait.js";
 import { isSignatureVerificationError } from "../net/signature.js";
 import { extractZipSafely } from "../zh_pack/zip_extract.js";
 import { detectLocalLatestTreeVersion, readUpstreamPin } from "./downgrade_guard.js";
-import { STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
+import { assertEngineLockStillHeld, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
 import {
   downloadAndVerifyGitCodeBundle,
   extractRequiredBundleShas,
@@ -35,6 +35,7 @@ import {
   applyStagedFilesWithGate,
   defaultEngineGateProbe,
   type EngineProbeFn,
+  makeLockSkippedRecord,
   makeSnapshotRecord,
 } from "./staging.js";
 import { type LocalEngineVersions, loadUpdateState, type UpdateStateSnapshot } from "./state.js";
@@ -162,6 +163,9 @@ async function stageGitCodeDualBundles(
       downloadAndVerifyGitCodeBundle(tag, POB2_ZH_PACK_BUNDLE_NAME, zhPackSha, signal, options),
   );
 
+  // The bundles were downloaded into memory, maybe for minutes: an updater that took the lock
+  // over meanwhile owns `.staging` now, so stop before the first write to it.
+  assertEngineLockStillHeld(options.engDir, "before this one staged its download");
   const stagingDir = path.join(options.engDir, STAGING_DIRNAME);
   removeIfSymlinkOrFile(stagingDir);
   fs.mkdirSync(stagingDir, { recursive: true });
@@ -459,13 +463,11 @@ export async function checkAndApplyGitCodeUpdates(
     });
   } catch (err) {
     if (err instanceof EngineLockError) {
-      return makeSnapshotRecord(STATE_UP_TO_DATE, options.engDir, options.rtDir, options.env, {
+      return makeLockSkippedRecord(err, options.engDir, options.rtDir, options.env, {
         ...preserved,
         remotePobVersion: options.localVers.localPobVersion,
         remoteReleaseTag: tag,
         source: bundleSource,
-        updateAvailable: true,
-        updateSkipped: err.message,
       });
     }
     throw err;
