@@ -87,6 +87,53 @@ describe("arch-lint dag rule: a workspace package is known by its own name", () 
   });
 });
 
+describe("arch-lint dag rule: a dependency alias is followed to its workspace", () => {
+  it("checks workspace:<name>@, link:, file: and workspace:<path> aliases and their imports", () => {
+    withTempWorkspace(
+      {
+        "packages/schema/package.json": makeManifest("@pob4agents/schema"),
+        "packages/schema/src/index.ts": "export const s = 1;\n",
+        "packages/craft/package.json": makeManifest("@pob4agents/craft"),
+        "packages/craft/src/index.ts": "export const c = 1;\n",
+        "packages/core/package.json": makeManifest("@pob4agents/core", {
+          "via-path": "workspace:../schema",
+          "via-file": "file:../craft",
+        }),
+        "packages/core/src/index.ts":
+          'import { s } from "via-path";\nimport { c } from "via-file";\nexport const x = [s, c];\n',
+        "apps/cli/package.json": makeManifest("@pob4agents/pob2-cli", {
+          devtool: "workspace:@pob4agents/sea-e2e@*",
+          helper: "link:../../tools/sea-e2e",
+        }),
+        "apps/cli/src/index.ts":
+          'import { d } from "devtool";\nimport { h } from "helper/dist/index.js";\nexport const y = [d, h];\n',
+        "tools/sea-e2e/package.json": makeManifest("@pob4agents/sea-e2e"),
+        "tools/sea-e2e/src/index.ts": "export const d = 1;\nexport const h = 2;\n",
+      },
+      (rootDir) => {
+        const craftEdge =
+          "Disallowed DAG edge '@pob4agents/core' -> '@pob4agents/craft'. Allowed: [@pob4agents/schema].";
+        assert.deepEqual(dagMessages(rootDir, "packages/core/package.json"), [
+          `${craftEdge} (declared in dependencies)`,
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "packages/core/src/index.ts"), [
+          `${craftEdge} (imported as 'via-file')`,
+        ]);
+        const toTool =
+          "App '@pob4agents/pob2-cli' must not depend on tools workspace '@pob4agents/sea-e2e'.";
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/package.json"), [
+          `${toTool} (declared in dependencies)`,
+          `${toTool} (declared in dependencies)`,
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/src/index.ts"), [
+          `${toTool} (imported as 'devtool')`,
+          `${toTool} (imported as 'helper/dist/index.js')`,
+        ]);
+      },
+    );
+  });
+});
+
 describe("arch-lint dag rule: every packages/* workspace is registered", () => {
   it("rejects a package missing from PACKAGE_DAG_ALLOWLIST, even with no workspace dependency", () => {
     withTempWorkspace(

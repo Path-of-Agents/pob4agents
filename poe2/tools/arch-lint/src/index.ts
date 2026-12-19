@@ -21,6 +21,7 @@ export {
   isIsomorphicWorkspace,
   isKoffiOwnerWorkspace,
   isRelativeImportIntoTools,
+  resolveInternalPackageName,
   type WorkspaceNames,
 } from "./rules_manifest.js";
 export { runArchLint } from "./runner.js";

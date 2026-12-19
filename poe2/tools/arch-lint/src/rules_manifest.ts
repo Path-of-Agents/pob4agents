@@ -111,8 +111,13 @@ export function discoverWorkspaces(repoRoot: string): {
       }
 
       const depsBySection: Record<string, readonly string[]> = {};
+      const depSpecs = new Map<string, string>();
       for (const section of DEP_SECTIONS) {
         depsBySection[section] = extractDepNames(parsed, section);
+        const block = parsed[section];
+        for (const [dep, spec] of isRecord(block) ? Object.entries(block) : []) {
+          if (typeof spec === "string") depSpecs.set(dep, spec);
+        }
       }
 
       workspaces.push({
@@ -125,6 +130,7 @@ export function discoverWorkspaces(repoRoot: string): {
         manifestRelPath,
         manifestText,
         depsBySection,
+        depSpecs,
       });
     }
   }
@@ -176,6 +182,54 @@ export function extractInternalPackageName(
   }
   const name = barePackageName(specifier);
   return name !== null && workspaceNames.has(name) ? name : null;
+}
+
+/**
+ * The workspace a dependency of `ws` reaches under its own name: `workspace:<name>@<range>` names
+ * it, and `link:`, `file:` or `workspace:` with a path names its directory. Null otherwise.
+ */
+function aliasedWorkspace(
+  ws: WorkspacePackage,
+  depName: string,
+  workspaces: readonly WorkspacePackage[],
+  workspaceNames: WorkspaceNames,
+): string | null {
+  const spec = ws.depSpecs.get(depName);
+  if (spec === undefined) {
+    return null;
+  }
+  let dir: string | undefined;
+  if (spec.startsWith("link:") || spec.startsWith("file:")) {
+    dir = spec.slice(spec.indexOf(":") + 1);
+  } else if (spec.startsWith("workspace:")) {
+    const rest = spec.slice("workspace:".length);
+    if (!rest.startsWith(".") && !rest.startsWith("/")) {
+      // A bare range (`workspace:*`) names the dependency itself, which the caller reads.
+      const at = rest.indexOf("@", 1);
+      return at > 0 ? extractInternalPackageName(rest.slice(0, at), workspaceNames) : null;
+    }
+    dir = rest;
+  }
+  if (dir === undefined) {
+    return null;
+  }
+  const target = path.resolve(ws.absDir, dir);
+  return workspaces.find((other) => path.resolve(other.absDir) === target)?.name ?? null;
+}
+
+/**
+ * The workspace package an import or dependency of `ws` reaches: through an alias in its
+ * package.json when it has one, else by the package name itself.
+ */
+export function resolveInternalPackageName(
+  ws: WorkspacePackage,
+  specifier: string,
+  workspaces: readonly WorkspacePackage[],
+  workspaceNames: WorkspaceNames,
+): string | null {
+  const name = barePackageName(specifier);
+  const aliased = name !== null ? aliasedWorkspace(ws, name, workspaces, workspaceNames) : null;
+  return aliased ?? extractInternalPackageName(specifier, workspaceNames);
 }
 
 const REGISTER_TOOL_FIX =
@@ -409,7 +463,7 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
           });
         }
 
-        const internalPkg = extractInternalPackageName(dep, byName);
+        const internalPkg = resolveInternalPackageName(ws, dep, workspaces, byName);
         if (internalPkg !== null) {
           const check = isInternalDependencyAllowed(ws, internalPkg, byName);
           if (!check.allowed) {
