@@ -11,7 +11,8 @@ export type ArchRuleId =
   | "env-injection"
   | "folder-cycles"
   | "env-namespace"
-  | "test-preload";
+  | "test-preload"
+  | "release-keys";
 
 export interface ArchViolation {
   readonly rule: ArchRuleId;

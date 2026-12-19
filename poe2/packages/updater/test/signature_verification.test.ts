@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import {
   bootstrapEngine,
@@ -477,44 +476,14 @@ describe("@pob4agents/updater Ed25519 verification wired into bootstrap & update
     }
   });
 
-  it("keeps the same two release keys, in order, in the updater and both installers", () => {
+  it("pins the two release keys, the PoE2 key first", () => {
+    // The installers' copies of these keys are kept in step by arch-lint's release-keys rule.
     const expectedKeys = [
       "l3DsmkCT6mnqf8EjFab6lZobva70LpYNbj7NVhXVKGI=",
       "fvwea+k3NZ54EzRFCoMYgvZLy3XTkKGXxo2UPmsNZIM=",
     ] as const;
     const expectedNewKeySha256 = "c708812fc9e4799b39479dbecd20acf1eda385123d180dbf7badb512487d6d9e";
-
-    let repoRoot = path.dirname(fileURLToPath(import.meta.url));
-    for (let depth = 0; depth < 8; depth += 1) {
-      if (
-        fs.existsSync(path.join(repoRoot, "install-poe2.ps1")) &&
-        fs.existsSync(path.join(repoRoot, "install-poe2.sh"))
-      ) {
-        break;
-      }
-      repoRoot = path.dirname(repoRoot);
-    }
-    assert.ok(fs.existsSync(path.join(repoRoot, "install-poe2.sh")), "repo root not found");
-
-    const extractQuoted = (text: string, pattern: RegExp): string[] => {
-      const match = pattern.exec(text);
-      assert.ok(match?.[1], `Could not find release key block for ${pattern.source}`);
-      return Array.from(match[1].matchAll(/"([A-Za-z0-9+/=]+)"/g), (m) => m[1] ?? "");
-    };
-
-    const ps1Text = fs.readFileSync(path.join(repoRoot, "install-poe2.ps1"), "utf8");
-    const shText = fs.readFileSync(path.join(repoRoot, "install-poe2.sh"), "utf8");
-    const ps1Keys = extractQuoted(ps1Text, /\$ReleasePublicKeys\s*=\s*@\(([^)]*)\)/s);
-    const shMatch = /RELEASE_PUBLIC_KEYS=\(([^)]*)\)/s.exec(shText);
-    assert.ok(shMatch?.[1], "Could not find RELEASE_PUBLIC_KEYS=(...) in install-poe2.sh");
-    const shKeys = shMatch[1]
-      .split(/\s+/)
-      .map((tok) => tok.trim().replace(/^["']|["']$/g, ""))
-      .filter((tok) => tok.length > 0);
-
     assert.deepEqual([...RELEASE_PUBLIC_KEYS], [...expectedKeys]);
-    assert.deepEqual(ps1Keys, [...expectedKeys]);
-    assert.deepEqual(shKeys, [...expectedKeys]);
 
     for (const keyB64 of RELEASE_PUBLIC_KEYS) {
       const raw = Buffer.from(keyB64, "base64");

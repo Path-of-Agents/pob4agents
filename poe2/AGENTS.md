@@ -15,7 +15,7 @@
 | `apps/cli/` | `@pob4agents/pob2-cli`: CLI, daemon; SEA and release scripts (`scripts/build-sea.mjs`, `build-posix-runtime.sh`, `release-tools.mjs`, `release-pack.mjs`), `sea-assets.json`, `release-assets.json` |
 | `apps/mcp/` | `@pob4agents/pob2-mcp`: remote Streamable HTTP MCP server (OAuth 2.1 + PKCE/CIMD, tenant-isolated build cache, pooled engine workers, guide/ground/diagnose/what-if/craft/trade tools) |
 | `apps/cookbook/` | `@pob4agents/pob2-cookbook`: Mechanics Cookbook v2 submission validation web service and prefill preview server |
-| `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace, test preload) |
+| `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace, test preload, the installers' release keys) |
 | `tools/data-pipeline/` | The Trade2 metadata snapshot fetcher for the three realms (into `assets/data/trade2_meta`), the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
 | `tools/golden-parity/` | Black-box checks of the built CLI against the contract (`CONTRACT.md`) and the committed fixtures |
 | `tools/sea-e2e/` | Black-box regression suite for the built SEA binary: a case table (`src/cases*.ts`) run in a clean room against committed `goldens/`, `setup` and purity checks |

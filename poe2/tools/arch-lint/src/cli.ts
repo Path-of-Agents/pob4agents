@@ -74,6 +74,7 @@ function printHelp(): void {
       " 10. folder-cycles the top-level folders of each workspace's src/ import each other one way only",
       " 11. env-namespace assets/lua/**/*.lua name POB2_* environment variables only, never PoE1's POB_*",
       " 12. test-preload  every node --test script preloads the workspace root's test-home.mjs",
+      " 13. release-keys  ../install-poe2.{sh,ps1} list the updater's RELEASE_PUBLIC_KEYS, same order",
     ].join("\n"),
   );
 }
