@@ -10,7 +10,8 @@ export type ArchRuleId =
   | "skill-budget"
   | "env-injection"
   | "folder-cycles"
-  | "env-namespace";
+  | "env-namespace"
+  | "test-preload";
 
 export interface ArchViolation {
   readonly rule: ArchRuleId;

@@ -16,7 +16,7 @@
     "parity:gates": "node dist/src/run_parity.js --suite gates",
     "parity:oracle": "node dist/src/run_parity.js --suite oracle",
     "parity:all": "node dist/src/run_parity.js --suite all",
-    "test": "node --test dist/test/*.test.js"
+    "test": "node --import ../../test-home.mjs --test dist/test/*.test.js"
   },
   "devDependencies": {
     "@types/node": "catalog:"

@@ -27,7 +27,7 @@
     "sync": "node dist/src/cli.js sync",
     "verify": "node dist/src/cli.js verify",
     "accept-baseline": "node dist/src/cli.js accept-baseline",
-    "test": "node --test dist/test/*.test.js"
+    "test": "node --import ../../test-home.mjs --test dist/test/*.test.js"
   },
   "dependencies": {
     "@pob4agents/core": "workspace:*",

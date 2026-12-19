@@ -136,6 +136,26 @@ export function resolveGtFixturesDir(
   return path.resolve(raw);
 }
 
+// Inherited variables that would point a parity run at the developer's own state (cache, memory,
+// local builds) or hand it their credentials; a check that needs one, such as the CN 401 check's
+// fake session, sets it through extraEnv.
+const DEVELOPER_ENV_DROPPED: ReadonlySet<string> = new Set([
+  "POB2_HOME",
+  "POB2_CACHE_DIR",
+  "POB2_MEMORY_DIR",
+  "POB2_BUILDS_DIR",
+  "POB2_POESESSID",
+  "POB2_POE_COOKIE",
+  "POB2_CN_POESESSID",
+  "POB2_CN_TRADE_BASE_URL",
+  "POB2_OAUTH_TOKEN",
+  "POB2_COOKBOOK_AGENT_TOKEN",
+  "POB2_COOKBOOK_INTERNAL_URL",
+  "POB2_D2CORE_APP_ACCESS_KEY",
+  "POESESSID",
+  "POE_COOKIE",
+]);
+
 export function buildTargetEnv(
   paths: ParityPaths,
   runtimeDir: string,
@@ -143,7 +163,11 @@ export function buildTargetEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith("POB_")) {
+    if (
+      value !== undefined &&
+      !key.startsWith("POB_") &&
+      !DEVELOPER_ENV_DROPPED.has(key.toUpperCase())
+    ) {
       env[key] = value;
     }
   }
@@ -151,6 +175,11 @@ export function buildTargetEnv(
   env.POB2_RUNTIME_DIR = runtimeDir;
   env.POB2_META_FIXTURE_DIR = paths.metaFixtureDir;
   env.POB2_OFFLINE = "1";
+  // The CLI finds secrets.json and the global agent-skill folders through the home directory;
+  // one inside the throwaway runtime dir keeps a parity run off the developer's own.
+  const home = path.join(runtimeDir, "home");
+  env.HOME = home;
+  env.USERPROFILE = home;
   for (const [key, value] of Object.entries(extraEnv)) {
     if (value === undefined) {
       delete env[key];

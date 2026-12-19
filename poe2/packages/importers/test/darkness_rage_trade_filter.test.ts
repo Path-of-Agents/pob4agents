@@ -6,6 +6,7 @@ import {
   buildKnownRageUniqueTradeWarning,
   createTrade2Client,
   filterDarknessConflictingTradeQuery,
+  GGGRateLimiter,
   recommendForSlot,
 } from "../src/index.js";
 import { classifyTradeListingEmotionConflict } from "../src/trade/emotion_conflict.js";
@@ -124,6 +125,9 @@ describe("@pob4agents/importers Darkness/Rage Trade2 guardrails", () => {
     const mockClient = createTrade2Client({
       httpClient: mockHttpClient,
       sleepMs: async () => {},
+      // The default limiter persists to the user's real cache dir, which the real
+      // `pob2 trade` commands share; keep the fake hits in memory.
+      rateLimiterFactory: (realm) => new GGGRateLimiter(realm, { disableDiskPersistence: true }),
     });
 
     const evalFn = async () => [
