@@ -8,7 +8,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
-  assertSafeOutDir,
   deterministicGzip,
   emitSsotBundle,
   resolveDefaultSsotDataDir,
@@ -166,14 +165,9 @@ describe("Duplicate stat_id string[], english_verbatim, P0/P1/P2 tiering, and wa
 });
 
 describe("Deterministic mtime:0 SSOT emission, <=2.00 MiB budget, safety guards, and unified CLI", () => {
-  it("emits byte-reproducible mtime:0 SSOT .json.gz + data_manifest.json, defaults SSOT target to assets/data, and rejects writes into the deprecated oracle", () => {
-    assert.throws(
-      () => assertSafeOutDir(path.join("poe2", "deprecated", "oracle", "src", "pob2_cli", "data")),
-      /Refusing to write/,
-    );
+  it("emits byte-reproducible mtime:0 SSOT .json.gz + data_manifest.json, and defaults SSOT target to assets/data", () => {
     const defaultTarget = resolveDefaultSsotDataDir();
     assert.match(defaultTarget.replaceAll("\\", "/"), /\/assets\/data$/);
-    assert.doesNotThrow(() => assertSafeOutDir(defaultTarget));
 
     const g1 = deterministicGzip({ b: 2, a: 1 });
     const g2 = deterministicGzip({ a: 1, b: 2 });

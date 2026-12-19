@@ -1,6 +1,6 @@
 # `@pob4agents/golden-parity`
 
-Python-free golden contract & parity harness: black-box checks of the **TypeScript CLI (`apps/cli`)** against the contract (`CONTRACT.md`) and the committed fixtures. The comparison with outputs recorded from the frozen Python oracle (`poe2/deprecated/oracle`) is retired; `tools/sea-e2e` and the package tests pin those answers.
+Python-free golden contract & parity harness: black-box checks of the **TypeScript CLI (`apps/cli`)** against the contract (`CONTRACT.md`) and the committed fixtures. The comparison with outputs recorded from the old Python oracle is retired; `tools/sea-e2e` and the package tests pin those answers.
 
 ## Contents
 

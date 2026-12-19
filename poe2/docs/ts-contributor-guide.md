@@ -1,6 +1,6 @@
 # PoE2 纯 TypeScript Monorepo 贡献指南（`poe2/`）
 
-本指南面向参与 `pob2`（`poe2/`）开发的协作者。PoE2 已完成纯 TypeScript 架构切换，旧 Python 实现已退役并冻结在 `poe2/deprecated/oracle/`（不发布、不进 CI），仓根门禁禁止其回到原路径；只需 Node.js 与 pnpm，1 分钟即可跑通全套本地门禁、离线单测和独立 SEA 打包。
+本指南面向参与 `pob2`（`poe2/`）开发的协作者。PoE2 已完成纯 TypeScript 架构切换，旧 Python 实现已退役并删除（历史代码留在 Git 记录里），仓根门禁禁止其回到原路径；只需 Node.js 与 pnpm，1 分钟即可跑通全套本地门禁、离线单测和独立 SEA 打包。
 
 > [!IMPORTANT]
 > **动手前先记住三条硬边界**：
@@ -56,7 +56,6 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   └── data/                   # mechanics_facts.json, modsview_weights.json.gz, CHANGELOG.md 等
     ├── skill/                      # PoE2 Agent Skill 真源（打包进 SEA 并由 pob2 setup 部署）
     ├── docs/                       # 架构文档、命令/市集指南与 unverified-mechanics.md
-    ├── deprecated/oracle/          # 已冻结的 Python Oracle：不发布、不进 CI，已不被任何检查使用
     ├── packages/                   # 9 个 @pob4agents/* 内部包 (L0 -> L2)
     │   ├── schema/                 # L0 · Pure Isomorphic
     │   ├── core/                   # L0 · Pure Isomorphic

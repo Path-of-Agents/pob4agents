@@ -15,7 +15,7 @@ import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import { parseBasesLua, parseUniquesLua } from "../lua/parsers.js";
 import { parseGeneratedUniquesLua } from "../lua/parsers_extended.js";
 import { type Pob2BaseItem, parseWithSchema } from "../schemas.js";
-import { assertSafeOutDir, collectModsviewTemplateKeys, isCraftStatTemplate } from "./emit_ssot.js";
+import { collectModsviewTemplateKeys, isCraftStatTemplate } from "./emit_ssot.js";
 import { readGzJsonFile, stageAndWriteSsotAssets } from "./ssot_staging.js";
 import {
   absorbRuneInstillCatalog,
@@ -137,7 +137,6 @@ function assertNonEmptyZhPack(zhDir: string, zhPack: PobToolsZhPack): void {
  */
 export function absorbPobToolsZhPack(options: AbsorbPobToolsZhOptions): AbsorbPobToolsZhReport {
   const absDataDir = path.resolve(options.assetsDataDir);
-  assertSafeOutDir(absDataDir);
   const patch = options.patch ?? "1.0.0";
   const write = options.write === true;
   const budgetBytes = options.bundleBudgetBytes ?? TOTAL_BUNDLE_BUDGET_BYTES;

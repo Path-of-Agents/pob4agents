@@ -45,7 +45,6 @@ import {
 import { buildTrade2CnStatPatch, type Trade2CnStatPatchResult } from "../trade2/cn_stat_patch.js";
 import type { Trade2LeaguesDoc } from "../types.js";
 import { syncAssetsManifestForDataSubdir } from "./assets_manifest.js";
-import { assertSafeOutDir } from "./emit_ssot.js";
 import { readGzJsonFile, type StagedAssetWrite, stageAndWriteSsotAssets } from "./ssot_staging.js";
 import { resolveTrade2DriftDirFor } from "./trade2_meta_dirs.js";
 
@@ -345,7 +344,6 @@ export function applyCnTrade2L10nRefresh(
   options: ApplyCnTrade2RefreshOptions,
 ): CnTrade2RefreshReport {
   const absDataDir = path.resolve(options.assetsDataDir);
-  assertSafeOutDir(absDataDir);
   const patch = options.patch ?? "1.0.0";
   const write = options.write === true;
   const budgetBytes = options.bundleBudgetBytes ?? TOTAL_BUNDLE_BUDGET_BYTES;
