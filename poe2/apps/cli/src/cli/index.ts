@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   AppError,
   EXIT_CODES,
@@ -207,19 +206,11 @@ export async function runCli(
   return exitCode;
 }
 
+// import.meta.main is Node's own answer, true however the entry was named (through a symlink, or
+// without `.js`), where process.argv[1] keeps the path as typed. The SEA bundle is CommonJS with
+// an empty import.meta (build-sea.mjs defines `main` as false), so the SEA is recognised first.
 function isDirectCliExecution(): boolean {
-  if (isRunningAsSea()) {
-    return true;
-  }
-  const entry = process.argv[1];
-  if (!entry) {
-    return false;
-  }
-  try {
-    return path.resolve(entry) === path.resolve(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
+  return isRunningAsSea() || import.meta.main;
 }
 
 if (isDirectCliExecution()) {
