@@ -16,12 +16,6 @@ export const REQUIRED_ORACLE_SNAPSHOT_KEYS = [
   "oracle.ground",
   "oracle.trade_link_status",
   "oracle.trade_link_help",
-  "oracle.tightening_tg_ts1_inline_guard",
-  "oracle.improvement_34_b1_low",
-  "oracle.improvement_34_b1_high",
-  "oracle.improvement_34_b2",
-  "oracle.improvement_34_b6",
-  "oracle.improvement_34_b3",
 ] as const;
 
 export type OracleSnapshotKey = (typeof REQUIRED_ORACLE_SNAPSHOT_KEYS)[number];

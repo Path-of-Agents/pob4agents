@@ -214,9 +214,9 @@ async function runS4InlineGuardCheck(
       if (
         !isRecord(res.json) ||
         res.json.code !== "POE2-INPUT-TOO-LARGE" ||
-        res.json.ok !== false
+        validateEnvelope(res.json, false).length > 0
       ) {
-        failures.push(`${label}: expected ok=false code=POE2-INPUT-TOO-LARGE`);
+        failures.push(`${label}: expected ok=false game=poe2 code=POE2-INPUT-TOO-LARGE`);
       }
       if (
         res.stdout.includes(sentinel) ||
@@ -405,7 +405,10 @@ export async function runEmpirical34Checks(
         { cwd: paths.repoRoot, env: candidate.env, timeoutMs: 20_000 },
       );
       const pref = res.exitCode === 0 ? readFirstPrefixMod(res.json) : null;
-      if (pref === null || !pref.resolved) {
+      const envErrs = validateEnvelope(res.json, true);
+      if (envErrs.length > 0) {
+        b1Failures.push(`${pct}%: ${envErrs.join("; ")}`);
+      } else if (pref === null || !pref.resolved) {
         b1Failures.push(`${pct}%: unresolved or failed (exit=${res.exitCode})`);
       } else {
         b1ModIds.push(pref.modId);
@@ -442,7 +445,11 @@ export async function runEmpirical34Checks(
       { cwd: paths.repoRoot, env: candidate.env, timeoutMs: 20_000 },
     );
     const b2Pref = b2Res.exitCode === 0 ? readFirstPrefixMod(b2Res.json) : null;
-    const b2Ok = b2Pref?.resolved === true && !b2Pref.modId.startsWith("Unresolved_");
+    const b2EnvErrs = validateEnvelope(b2Res.json, true);
+    const b2Ok =
+      b2EnvErrs.length === 0 &&
+      b2Pref?.resolved === true &&
+      !b2Pref.modId.startsWith("Unresolved_");
     checks.push({
       name: "empirical_34.b2_tencent_prefix_norm",
       passed: b2Ok,
@@ -450,7 +457,7 @@ export async function runEmpirical34Checks(
       detail:
         b2Ok && b2Pref !== null
           ? `verified '该装备的物理伤害提高 145%' -> ${b2Pref.modId} (T${b2Pref.displayTier})`
-          : `failed to resolve Tencent prefix cleanly (exit=${b2Res.exitCode}, pref=${JSON.stringify(b2Pref)})`,
+          : `failed to resolve Tencent prefix cleanly (exit=${b2Res.exitCode}, envelope=[${b2EnvErrs.join("; ")}], pref=${JSON.stringify(b2Pref)})`,
       diffs: [],
     });
 
@@ -475,14 +482,15 @@ export async function runEmpirical34Checks(
         candidate.buildCommand(["craft", "inspect", "--file", fp, "--json"]),
         { cwd: paths.repoRoot, env: candidate.env, timeoutMs: 20_000 },
       );
+      const envErrs = validateEnvelope(res.json, true);
       if (
         res.exitCode !== 0 ||
         !isRecord(res.json) ||
-        res.json.ok !== true ||
+        envErrs.length > 0 ||
         res.json.baseSlug !== "Ritual_Tablet"
       ) {
         b6Failures.push(
-          `${label}: exit=${res.exitCode}, baseSlug=${isRecord(res.json) ? String(res.json.baseSlug) : "null"}`,
+          `${label}: exit=${res.exitCode}, envelope=[${envErrs.join("; ")}], baseSlug=${isRecord(res.json) ? String(res.json.baseSlug) : "null"}`,
         );
       }
     }
@@ -519,14 +527,15 @@ export async function runEmpirical34Checks(
     const b3HasCode = b3StructWarns.some(
       (w) => isRecord(w) && typeof w.code === "string" && /STALE_BASE/i.test(w.code),
     );
-    const b3Ok = b3Res.exitCode === 0 && b3WarnObj !== null && b3HasCode;
+    const b3EnvErrs = validateEnvelope(b3Res.json, true);
+    const b3Ok = b3Res.exitCode === 0 && b3EnvErrs.length === 0 && b3WarnObj !== null && b3HasCode;
     checks.push({
       name: "empirical_34.b3_stale_expert_base_warning",
       passed: b3Ok,
       skipped: false,
       detail: b3Ok
         ? "verified Expert Hexer's Robe emits structured staleBaseWarning + STALE_BASE_PREFIX"
-        : `staleBaseWarning missing (exit=${b3Res.exitCode}, hasWarnObj=${b3WarnObj !== null}, hasCode=${b3HasCode})`,
+        : `staleBaseWarning missing (exit=${b3Res.exitCode}, envelope=[${b3EnvErrs.join("; ")}], hasWarnObj=${b3WarnObj !== null}, hasCode=${b3HasCode})`,
       diffs: [],
     });
 

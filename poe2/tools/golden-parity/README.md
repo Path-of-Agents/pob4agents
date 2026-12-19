@@ -13,7 +13,7 @@ Python-free golden contract & parity harness comparing committed **Golden Oracle
 - `src/oracle/targets.ts`, `src/oracle/snapshots.ts`: the recorded oracle snapshots (`fixtures/oracle_snapshots.json`) and their loader, TypeScript CLI (`apps/cli`) discovery, isolated `POB2_*` env builder, dynamic engine discovery (`POB2_ENGINE_DIR` / `%LOCALAPPDATA%/pob4agents2/engine`), process runners, and the optional `--record-oracle` runner for an external oracle (`--oracle-dir` or `POB2_EXTERNAL_ORACLE_DIR`, such as `poe2/deprecated/oracle`).
 - `src/comparator.ts`: Structural JSON diff comparator (`compareParityJson` / `compareJsonValues` / `compareCommandResults`) with numeric tolerances, `IntentionalTighteningRule` support, and Gate 2/3 contract validators.
 - `src/gates/` (`runner`, `tablet`, `regex`, `workloads`, `stage3`): Live Candidate verification for Gate 1, Gate 2 (including loopback HTTP `401` CN L0 fallback zero-leak check), Gate 3 (`<=50`-rune regex), Workloads S1/S2/S4, `#TG-TS1~TS5`, and `#34-B1~B6`.
-- `src/oracle/` (`parity`, `normalizers`, `tightenings`): recorded oracle output vs TypeScript Candidate black-box diff runner routed through `compareParityJson` + `IntentionalTighteningRule`.
+- `src/oracle/` (`parity`, `normalizers`): recorded oracle output vs TypeScript Candidate black-box diff runner routed through `compareParityJson`.
 - `src/gt_fixtures_runner.ts`: Optional external `--gt-fixtures-dir <dir>` (or `POB2_GT_FIXTURES_DIR`) batch verifier across trilingual `clipboard/{en,cn,tw,negative}/**/*.txt` fixtures.
 - `src/run_parity.ts`: CLI parity runner (`--suite fixtures|smoke|gates|oracle|gt|all`).
 

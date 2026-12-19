@@ -37,7 +37,13 @@ import {
   resolveOracleTarget,
   runCommandAsync,
 } from "./targets.js";
-import { type OracleResultProvider, runTighteningAndEmpiricalDiffs } from "./tightenings.js";
+
+type OracleResultProvider = (
+  key: OracleSnapshotKey,
+  label: string,
+  args: readonly string[],
+  timeoutMs?: number,
+) => Promise<CommandRunResult>;
 
 const SAMPLE_EN_RARE_BOW = [
   "Item Class: Bow",
@@ -541,7 +547,6 @@ export async function runOracleParity(
     checks.push(...(await runMetaAndCraftDiffs(paths, getOracle, candidate, tmpDir)));
     checks.push(...(await runRebalanceDiffs(paths, getOracle, candidate)));
     checks.push(...(await runMountedOptionalCommandDiffs(paths, getOracle, candidate, registered)));
-    checks.push(...(await runTighteningAndEmpiricalDiffs(paths, getOracle, candidate, tmpDir)));
     if (recordMode) {
       writeOracleSnapshots(paths.oracleSnapshotsPath, {
         schemaVersion: 1,
