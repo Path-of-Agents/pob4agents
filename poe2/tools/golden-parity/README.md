@@ -19,7 +19,7 @@ Python-free golden contract & parity harness comparing committed **Golden Oracle
 
 ## Usage
 
-From `poe2/`, `pnpm golden-parity` rebuilds the TypeScript CLI (`apps/cli`) and this tool (`tsc -b --force`, so build output that went missing is written again), then runs every suite (`--suite all`, the package's `parity` and `parity:all` scripts). The `parity:*` scripts and the commands below run against the existing build. Before the live suites (`gates`, `oracle`, `gt` with a fixtures dir) the CLI's `--version` runs once; a build that cannot start is reported as one failed `candidate.preflight` check with the head of its stderr, and the live suites do not run.
+From `poe2/`, `pnpm golden-parity` rebuilds the TypeScript CLI (`apps/cli`) and this tool (`tsc -b --force`, so build output that went missing is written again), then runs every suite (`--suite all`, the package's `parity` and `parity:all` scripts). The `parity:*` scripts and the commands below run against the existing build. The package's `test` script (part of `pnpm test`) runs only the offline checks and the `gt` suite on a synthetic fixture tree, none of the other live suites: CI runs those once, in its `parity` job (`pnpm golden-parity`). Before the live suites (`gates`, `oracle`, `gt` with a fixtures dir) the CLI's `--version` runs once; a build that cannot start is reported as one failed `candidate.preflight` check with the head of its stderr, and the live suites do not run.
 
 ```bash
 # Offline fixture integrity verification (fast default)

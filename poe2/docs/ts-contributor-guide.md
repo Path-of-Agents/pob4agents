@@ -233,7 +233,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 
 ## 6. 硬门禁与代码质量红线
 
-`.github/workflows/ci-ts.yml`（Node 26）在 Ubuntu 上运行一次 `pnpm lint`、`pnpm arch-lint`、`pnpm typecheck`、`pnpm data-pipeline` 与发版工具自测，在 Ubuntu、Windows 与 macOS 上运行 `pnpm test`、SEA 构建、干净目录冒烟与安装脚本自测，在 Ubuntu 与 Windows 上运行 `parity:all`。本地提交前必须全绿。
+`.github/workflows/ci-ts.yml`（Node 26）在 Ubuntu 上运行一次 `pnpm lint`、`pnpm arch-lint`、`pnpm typecheck`、`pnpm data-pipeline` 与发版工具自测，在 Ubuntu、Windows 与 macOS 上运行 `pnpm test`、SEA 构建、干净目录冒烟与安装脚本自测，在 Ubuntu 与 Windows 上运行 `pnpm golden-parity`（实时对拍套件只在此运行；`pnpm test` 中的 golden-parity 单测只跑离线检查与合成 GT 夹具上的 `gt` 套件）。本地提交前必须全绿。
 
 1. **Biome（`poe2/biome.json`）**：2 空格缩进、100 列宽、LF、自动排序 imports、强制 `node:` 协议导入、禁用 `noExplicitAny`。
 2. **TypeScript 严格模式（`poe2/tsconfig.base.json`）**：`strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、`noImplicitOverride`、`verbatimModuleSyntax`、`NodeNext`（相对路径导入必须以 `.js` 结尾）。
