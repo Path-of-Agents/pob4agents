@@ -23,7 +23,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 ## Packages and layers
 
-`poe2/` is a pnpm workspace of 9 libraries, the CLI and 4 tools. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
+`poe2/` is a pnpm workspace of 9 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
 
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
