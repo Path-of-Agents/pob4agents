@@ -229,7 +229,6 @@ export async function runGate2TabletManifest(
       failures.length === 0
         ? "10/10 manifest cases verified (reverseRollAudit, R-10, securable)"
         : failures.slice(0, 4).join(" | "),
-    diffs: [],
   };
 }
 
@@ -307,7 +306,6 @@ async function runGate2SecurableAndUniques(
       planFailures.length === 0
         ? "verified securable hard-lock across intl/tw/cn and minUsesApplied=1 on all 4 1-use uniques"
         : planFailures.slice(0, 4).join(" | "),
-    diffs: [],
   };
 }
 
@@ -362,7 +360,6 @@ async function runGate2ScenarioC(
       scenarioFailures.length === 0
         ? `verified Scenario C amplifier warnings: [${[...observedCodes].sort().join(", ")}]`
         : scenarioFailures.join(" | "),
-    diffs: [],
   };
 }
 
@@ -424,7 +421,6 @@ async function runGate2DriftedBreaker(
       driftedFailures.length === 0
         ? "verified drifted_1_0 circuit breaker (fallbackApplied=true, non-empty driftWarnings, 0 unresolved stat_id)"
         : driftedFailures.join(" | "),
-    diffs: [],
   };
 }
 
@@ -492,7 +488,6 @@ export async function runGate2Cn401ZeroLeak(
         passed: false,
         skipped: false,
         detail: "SECURITY FAILURE: POB2_CN_POESESSID leaked into CLI stdout/stderr!",
-        diffs: [],
       };
     }
 
@@ -502,7 +497,6 @@ export async function runGate2Cn401ZeroLeak(
         passed: false,
         skipped: false,
         detail: `exitCode=${res.exitCode}, missing price payload`,
-        diffs: [],
       };
     }
 
@@ -518,7 +512,6 @@ export async function runGate2Cn401ZeroLeak(
       detail: ok
         ? `loopback HTTP 401 (${requestCount} req) -> tier=L0, authFallback=true, degradedReason="cn_session_expired", ZERO POB2_CN_POESESSID leak`
         : `tier=${String(price.tier)}, authFallback=${String(price.authFallback)}, degradedReason=${String(price.degradedReason)}, requests=${requestCount}`,
-      diffs: [],
     };
   } finally {
     await new Promise<void>((resolveClose) => {

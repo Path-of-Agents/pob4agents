@@ -4,13 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { runGatesVerification } from "./gates/runner.js";
 import { runGtFixturesVerification } from "./gt_fixtures_runner.js";
-import { runOracleParity } from "./oracle/parity.js";
-import { loadOracleSnapshots, missingOracleSnapshotKeys } from "./oracle/snapshots.js";
 import {
   discoverRepoRoot,
   resolveCandidateTarget,
   resolveGtFixturesDir,
-  resolveOracleTarget,
   resolveParityPaths,
   runCommandSync,
 } from "./oracle/targets.js";
@@ -25,22 +22,10 @@ import {
   type ParityTarget,
 } from "./types.js";
 
-const VALID_SUITES: ReadonlySet<ParitySuiteName> = new Set([
-  "fixtures",
-  "gates",
-  "oracle",
-  "gt",
-  "all",
-]);
+const VALID_SUITES: ReadonlySet<ParitySuiteName> = new Set(["fixtures", "gates", "gt", "all"]);
 
 function isParitySuiteName(value: string): value is ParitySuiteName {
-  return (
-    value === "fixtures" ||
-    value === "gates" ||
-    value === "oracle" ||
-    value === "gt" ||
-    value === "all"
-  );
+  return value === "fixtures" || value === "gates" || value === "gt" || value === "all";
 }
 
 function readJson(filePath: string): unknown {
@@ -73,7 +58,6 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       detail: ok
         ? `verified ${cases.length} tablet cases and fixture files`
         : `cases=${cases.length}, missing=${JSON.stringify(missingFiles)}`,
-      diffs: [],
     });
   } catch (err) {
     checks.push({
@@ -81,7 +65,6 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       passed: false,
       skipped: false,
       detail: err instanceof Error ? err.message : String(err),
-      diffs: [],
     });
   }
 
@@ -98,7 +81,6 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       passed: ok,
       skipped: false,
       detail: `bricks=${bricks.length}, decoys=${decoys.length}, riskySummaryOk=${riskyOk}`,
-      diffs: [],
     });
   } catch (err) {
     checks.push({
@@ -106,7 +88,6 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       passed: false,
       skipped: false,
       detail: err instanceof Error ? err.message : String(err),
-      diffs: [],
     });
   }
 
@@ -164,7 +145,6 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       passed: ok,
       skipped: false,
       detail: `craftCases=${craftCases.length}, relics=${relics.length}, badDyadic=${badDyadic.length}, chaosCases=${chaosCases.length}, tgCasesOk=${tgCasesOk}`,
-      diffs: [],
     });
   } catch (err) {
     checks.push({
@@ -172,24 +152,19 @@ export function verifyGoldenFixtures(paths: ParityPaths): ParityCheckRecord[] {
       passed: false,
       skipped: false,
       detail: err instanceof Error ? err.message : String(err),
-      diffs: [],
     });
   }
 
-  // 4. SSOT weights + Trade2 meta fixture directory + committed golden Oracle snapshots presence
+  // 4. SSOT weights + Trade2 meta fixture directory
   const weightsOk = fs.existsSync(paths.weightsGzPath);
   const metaOk =
     fs.existsSync(path.join(paths.metaFixtureDir, "intl_stats.json")) &&
     fs.existsSync(path.join(paths.driftedMetaDir, "intl_stats.json"));
-  const snapshotsDoc = loadOracleSnapshots(paths.oracleSnapshotsPath);
-  const missingSnapshots = missingOracleSnapshotKeys(snapshotsDoc);
-  const snapshotsOk = snapshotsDoc !== null && missingSnapshots.length === 0;
   checks.push({
     name: "fixtures.ssot_and_meta_links",
-    passed: weightsOk && metaOk && snapshotsOk,
+    passed: weightsOk && metaOk,
     skipped: false,
-    detail: `weightsGz=${weightsOk}, trade2Meta=${metaOk}, oracleSnapshots=${snapshotsOk}${missingSnapshots.length > 0 ? ` (missing=${missingSnapshots.length})` : ""}`,
-    diffs: [],
+    detail: `weightsGz=${weightsOk}, trade2Meta=${metaOk}`,
   });
 
   return checks;
@@ -221,7 +196,6 @@ export function preflightCandidate(
       passed: false,
       skipped: false,
       detail: `${candidate.label}: the live suites did not run; ${PREFLIGHT_REBUILD_HINT}`,
-      diffs: [],
     };
   }
   const res = runCommandSync(candidate.buildCommand(["--version"]), {
@@ -238,7 +212,6 @@ export function preflightCandidate(
     passed: false,
     skipped: false,
     detail: `${candidate.label} --version exited ${res.exitCode}, so the live suites did not run; ${PREFLIGHT_REBUILD_HINT}. stderr:\n${headLines(output, PREFLIGHT_STDERR_HEAD_LINES)}`,
-    diffs: [],
   };
 }
 
@@ -251,12 +224,8 @@ export async function runParitySuite(
       ? { repoRoot: repoRootOrOptions }
       : (repoRootOrOptions ?? {});
   const repoRoot = options.repoRoot ?? discoverRepoRoot();
-  const paths = resolveParityPaths(repoRoot, options.oracleDir);
+  const paths = resolveParityPaths(repoRoot);
   const checks: ParityCheckRecord[] = [];
-  let oracleReady = resolveOracleTarget(paths, {
-    recordOracle: options.recordOracle,
-    oracleDir: options.oracleDir,
-  }).ready;
   let candidateReady = resolveCandidateTarget(paths).ready;
   let gtSummary: GtConsistencySummary | undefined;
 
@@ -267,8 +236,7 @@ export async function runParitySuite(
     suite === "gt" || suite === "all"
       ? resolveGtFixturesDir(options.gtFixturesDir, options.env)
       : null;
-  const runsCandidate =
-    suite === "gates" || suite === "oracle" || suite === "all" || gtDir !== null;
+  const runsCandidate = suite === "gates" || suite === "all" || gtDir !== null;
   const preflight = runsCandidate ? preflightCandidate(paths) : null;
   if (preflight !== null) {
     checks.push(preflight);
@@ -280,12 +248,6 @@ export async function runParitySuite(
     candidateReady = gates.candidateReady;
     checks.push(...gates.checks);
   }
-  if (live && (suite === "oracle" || suite === "all")) {
-    const oracleRes = await runOracleParity(paths, options);
-    oracleReady = oracleRes.oracleReady;
-    candidateReady = oracleRes.candidateReady;
-    checks.push(...oracleRes.checks);
-  }
   if (suite === "gt" || suite === "all") {
     if (gtDir === null) {
       checks.push({
@@ -294,7 +256,6 @@ export async function runParitySuite(
         skipped: true,
         detail:
           "Skipped external GT fixtures batch (pass --gt-fixtures-dir <dir> or set POB2_GT_FIXTURES_DIR)",
-        diffs: [],
       });
     } else if (live) {
       const gtRes = await runGtFixturesVerification(paths, gtDir, options);
@@ -311,7 +272,6 @@ export async function runParitySuite(
   return {
     suite,
     ok: failedCount === 0,
-    oracleReady,
     candidateReady,
     passedCount,
     failedCount,
@@ -325,8 +285,6 @@ interface ParityCliArgs {
   readonly suite: ParitySuiteName;
   readonly root: string;
   readonly gtFixturesDir?: string | undefined;
-  readonly recordOracle: boolean;
-  readonly oracleDir?: string | undefined;
   readonly json: boolean;
   readonly help: boolean;
 }
@@ -356,8 +314,6 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
   let suite: ParitySuiteName = "fixtures";
   let root = discoverRepoRoot();
   let gtFixturesDir: string | undefined;
-  let recordOracle = false;
-  let oracleDir: string | undefined;
   let json = false;
   let help = false;
 
@@ -370,12 +326,10 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
       help = true;
     } else if (arg === "--json") {
       json = true;
-    } else if (arg === "--record-oracle") {
-      recordOracle = true;
     } else if (arg === "--suite" || arg.startsWith("--suite=")) {
       const { val, step } = readOptionValue(argv, i, "--suite");
       if (!isParitySuiteName(val) || !VALID_SUITES.has(val)) {
-        throw new Error(`Invalid --suite value '${val}' (expected fixtures|gates|oracle|gt|all)`);
+        throw new Error(`Invalid --suite value '${val}' (expected fixtures|gates|gt|all)`);
       }
       suite = val;
       i += step;
@@ -387,16 +341,12 @@ function parseArgs(argv: readonly string[]): ParityCliArgs {
       const { val, step } = readOptionValue(argv, i, "--gt-fixtures-dir");
       gtFixturesDir = path.resolve(val);
       i += step;
-    } else if (arg === "--oracle-dir" || arg.startsWith("--oracle-dir=")) {
-      const { val, step } = readOptionValue(argv, i, "--oracle-dir");
-      oracleDir = path.resolve(val);
-      i += step;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
-  return { suite, root, gtFixturesDir, recordOracle, oracleDir, json, help };
+  return { suite, root, gtFixturesDir, json, help };
 }
 
 export async function runParityCli(argv: readonly string[]): Promise<number> {
@@ -411,7 +361,7 @@ export async function runParityCli(argv: readonly string[]): Promise<number> {
 
   if (args.help) {
     console.log(
-      "Usage: golden-parity [--suite fixtures|gates|oracle|gt|all] [--root <dir>] [--gt-fixtures-dir <dir>] [--record-oracle --oracle-dir <dir>] [--json] [--help]",
+      "Usage: golden-parity [--suite fixtures|gates|gt|all] [--root <dir>] [--gt-fixtures-dir <dir>] [--json] [--help]",
     );
     return 0;
   }
@@ -419,8 +369,6 @@ export async function runParityCli(argv: readonly string[]): Promise<number> {
   const report = await runParitySuite(args.suite, {
     repoRoot: args.root,
     gtFixturesDir: args.gtFixturesDir,
-    recordOracle: args.recordOracle,
-    oracleDir: args.oracleDir,
   });
   if (args.json) {
     console.log(JSON.stringify(report, null, 2));

@@ -129,7 +129,6 @@ async function runGate3TabletRegex(
       failures.length === 0
         ? `verified ${totalRuns} tablet regex runs across intl/tw/cn (all <=50 runes, 0 decoy false positives)`
         : failures.slice(0, 4).join(" | "),
-    diffs: [],
   };
 }
 
@@ -195,7 +194,6 @@ async function runGate3WaystoneRegex(
       failures.length === 0
         ? "verified regex waystone across intl/tw/cn (<=50 runes, 0 decoy false positives, exact gteIntRegex(80))"
         : failures.join(" | "),
-    diffs: [],
   };
 }
 

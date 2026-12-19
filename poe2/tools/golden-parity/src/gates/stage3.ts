@@ -162,7 +162,6 @@ export async function runStage3SetupCheck(
             ? "verified pob2 setup --all (6 paths) AND default workspace-only (3 paths, HOME/USERPROFILE untouched)"
             : "verified pob2 setup deployed skill/SKILL.md to all 6 paths (pre-Stage-3 CLI)"
           : failures.join(" | "),
-      diffs: [],
     },
   };
 }
@@ -234,6 +233,5 @@ export async function runGate3WaystoneChineseCheck(
       failures.length === 0
         ? 'verified Chinese regex waystone --avoid 最大抗性,无法回复,怪物晕眩积累 ("!..." syntax, <=50 runes, 0 decoy collisions)'
         : failures.join(" | "),
-    diffs: [],
   };
 }

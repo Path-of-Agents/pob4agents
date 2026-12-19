@@ -84,7 +84,6 @@ async function runGate1OfflineChecks(
       vaErrors.length === 0
         ? "verified --version --json and about --json envelopes, license, and X-PoB2-Token"
         : vaErrors.join(" | "),
-    diffs: [],
   });
 
   // 1b. status --no-start --json (isolated runtime dir -> stopped daemon exits 5)
@@ -125,7 +124,6 @@ async function runGate1OfflineChecks(
         sErrors.length === 0
           ? `verified status --no-start --json (alive=${String(aliveFlag)}, exit=${statusRes.exitCode})`
           : sErrors.join(" | "),
-      diffs: [],
     });
   } finally {
     removeDirSafe(tmpStatusRt);
@@ -185,7 +183,6 @@ async function runGate1OfflineChecks(
       fErrors.length === 0
         ? "verified case-insensitive --fields projection, list traversal, and unknown field exit 1 POE2-INVALID-FIELD"
         : fErrors.join(" | "),
-    diffs: [],
   });
 
   checks.push(await runGate1CrossGameCheck(paths, candidate, registered));
@@ -237,7 +234,6 @@ async function runGate1CrossGameCheck(
       detail: ok
         ? `verified PoE1 <PathOfBuilding> XML blocked via '${useLoad ? "load" : "craft inspect"}' (exit 1, POE2-CROSS-GAME-BLOCK, #TG-TS6 clean redirect)`
         : `exitCode=${res.exitCode}, code=${isRecord(res.json) ? String(res.json.code) : "null"}, tgTs6Ok=${tgTs6Ok}`,
-      diffs: [],
     };
   } finally {
     removeDirSafe(tmpXmlDir);
@@ -257,7 +253,6 @@ export async function runGatesVerification(
           passed: true,
           skipped: true,
           detail: "Skipped live Gates 1-3 & Workloads verification (apps/cli not built).",
-          diffs: [],
         },
       ],
     };

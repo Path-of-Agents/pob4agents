@@ -131,7 +131,6 @@ export async function runWorkloadS1Craft(
       failures.length === 0
         ? `verified craft inspect across ${cases.length} craft_cases.json bases + craft plan MDP solve`
         : failures.join(" | "),
-    diffs: [],
   };
 }
 
@@ -177,7 +176,6 @@ export async function runWorkloadS2Relic(
       failures.length === 0
         ? "verified relic plan on relic_pool_45.json (bestScore=965, nodesExplored=630442, exact top5[0])"
         : failures.join(" | "),
-    diffs: [],
   };
 }
 
@@ -235,7 +233,6 @@ async function runS4InlineGuardCheck(
       failures.length === 0
         ? "verified C23 >4,096-char bare inline rejected (exit 1, POE2-INPUT-TOO-LARGE, 0 chars echoed)"
         : failures.join(" | "),
-    diffs: [],
   };
 }
 
@@ -296,7 +293,6 @@ async function runS4ProxyRedactionCheck(
       failures.length === 0
         ? "verified C21 (:notaport) and C22 (:99999) proxy credentials redacted cleanly without TypeError crash"
         : failures.join(" | "),
-    diffs: [],
   };
 }
 
@@ -354,7 +350,6 @@ async function runS4ForbiddenFlagsAndSetup(
         flagFailures.length === 0
           ? "verified --status, --cookie, and --poesessid rejected (exit 1, zero secret echo)"
           : flagFailures.join(" | "),
-      diffs: [],
     },
     setupCheck,
   ];
@@ -430,7 +425,6 @@ export async function runEmpirical34Checks(
         b1Failures.length === 0
           ? `verified 44%/97%/174% resolved to 3 distinct tiers: ${b1ModIds.map((m, i) => `${m}(T${b1Tiers[i]})`).join(", ")}`
           : b1Failures.join(" | "),
-      diffs: [],
     });
 
     // #34-B2: Tencent CN prefix `该装备的物理伤害提高 145%`
@@ -458,7 +452,6 @@ export async function runEmpirical34Checks(
         b2Ok && b2Pref !== null
           ? `verified '该装备的物理伤害提高 145%' -> ${b2Pref.modId} (T${b2Pref.displayTier})`
           : `failed to resolve Tencent prefix cleanly (exit=${b2Res.exitCode}, envelope=[${b2EnvErrs.join("; ")}], pref=${JSON.stringify(b2Pref)})`,
-      diffs: [],
     });
 
     // #34-B6: CN/TW official tablet bases `驱灵仪式石板` & `祭祀碑牌`
@@ -502,7 +495,6 @@ export async function runEmpirical34Checks(
         b6Failures.length === 0
           ? "verified 驱灵仪式石板 (CN) & 祭祀碑牌 (TW) resolve to Ritual_Tablet without POE2-UNKNOWN-BASE"
           : b6Failures.join(" | "),
-      diffs: [],
     });
 
     // #34-B3: Expert Hexer's Robe structured stale-base warning
@@ -536,7 +528,6 @@ export async function runEmpirical34Checks(
       detail: b3Ok
         ? "verified Expert Hexer's Robe emits structured staleBaseWarning + STALE_BASE_PREFIX"
         : `staleBaseWarning missing (exit=${b3Res.exitCode}, envelope=[${b3EnvErrs.join("; ")}], hasWarnObj=${b3WarnObj !== null}, hasCode=${b3HasCode})`,
-      diffs: [],
     });
 
     // #34-B5: Tablet & Relic boundary disclosure
@@ -571,7 +562,6 @@ export async function runEmpirical34Checks(
         b5Failures.length === 0
           ? "verified Ritual Tablet & Urn Relic emit structured boundaryDisclosure (affixPoolSupported=true, chargesModeled=false, R-10)"
           : b5Failures.join(" | "),
-      diffs: [],
     });
   } finally {
     removeDirSafe(tmpDir);

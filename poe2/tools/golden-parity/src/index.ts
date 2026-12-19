@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
-  compareCommandResults,
-  compareJsonValues,
-  compareParityJson,
   sameKeySet,
   type TabletInspectExpected,
   validateEnvelope,
@@ -18,19 +15,6 @@ export {
   type Stage3SetupCheckResult,
 } from "./gates/stage3.js";
 export { runGtFixturesVerification } from "./gt_fixtures_runner.js";
-export { runOracleParity } from "./oracle/parity.js";
-export {
-  createSnapshotEntryFromResult,
-  getOracleSnapshotResult,
-  loadOracleSnapshots,
-  missingOracleSnapshotKeys,
-  type OracleSnapshotEntry,
-  type OracleSnapshotKey,
-  type OracleSnapshotsFile,
-  REQUIRED_ORACLE_SNAPSHOT_KEYS,
-  snapshotEntryToRunResult,
-  writeOracleSnapshots,
-} from "./oracle/snapshots.js";
 export {
   buildTargetEnv,
   createTempWorkDir,
@@ -41,8 +25,6 @@ export {
   removeDirSafe,
   resolveCandidateTarget,
   resolveGtFixturesDir,
-  resolveLiveExternalOracleTarget,
-  resolveOracleTarget,
   resolveParityPaths,
   runCommandAsync,
   runCommandSync,
@@ -54,21 +36,15 @@ export {
   runParitySuite,
   verifyGoldenFixtures,
 } from "./run_parity.js";
-export {
-  type CommandRunResult,
-  type CommandSpec,
-  type CompareOptions,
-  DEFAULT_VOLATILE_KEYS,
-  type GtConsistencySummary,
-  type NumericTolerance,
-  type ParityCheckRecord,
-  type ParityComparisonResult,
-  type ParityDiff,
-  type ParityPaths,
-  type ParityRunOptions,
-  type ParitySuiteName,
-  type ParitySuiteReport,
-  type ParityTarget,
-  type ParityTrackId,
-  type RegisteredCommandsMap,
+export type {
+  CommandRunResult,
+  CommandSpec,
+  GtConsistencySummary,
+  ParityCheckRecord,
+  ParityPaths,
+  ParityRunOptions,
+  ParitySuiteName,
+  ParitySuiteReport,
+  ParityTarget,
+  RegisteredCommandsMap,
 } from "./types.js";

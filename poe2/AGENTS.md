@@ -17,9 +17,9 @@
 | `apps/cookbook/` | `@pob4agents/pob2-cookbook`: Mechanics Cookbook v2 submission validation web service and prefill preview server |
 | `tools/arch-lint/` | The architecture gate (DAG, purity, type safety, budgets, asset SSOT and manifest, local paths, skill budget, env injection, folder cycles, Lua env namespace, test preload) |
 | `tools/data-pipeline/` | The Trade2 metadata snapshot fetcher for the three realms (into `assets/data/trade2_meta`), the schema-drift check, and regeneration into `assets/data` (`--write-ssot`) |
-| `tools/golden-parity/` | Black-box parity against recorded oracle output (`fixtures/oracle_snapshots.json`); the contract is `CONTRACT.md` |
+| `tools/golden-parity/` | Black-box checks of the built CLI against the contract (`CONTRACT.md`) and the committed fixtures |
 | `tools/sea-e2e/` | Black-box regression suite for the built SEA binary: a case table (`src/cases*.ts`) run in a clean room against committed `goldens/`, `setup` and purity checks |
-| `deprecated/oracle/` | The frozen Python `pob2_cli`, the parity baseline the snapshots were recorded from: not shipped, built or run in CI; change it only to re-record snapshots |
+| `deprecated/oracle/` | The frozen Python `pob2_cli` that `pob2` replaced: not shipped, built or run in CI, and no longer used by any check |
 | root of the repo | `install-poe2.{sh,ps1}`, `bucket/pob2.json`; workflows `ci-ts.yml`, `release-poe2.yml` (plus the shared `repo-layout.yml`, `mirror-gitcode.yml`, `codeql.yml`) |
 
 ## Commands (from `poe2/`; Node >= 26 LTS, latest 26.x recommended; pnpm pinned by `packageManager`)
@@ -32,7 +32,7 @@ pnpm typecheck                # tsc -b over the workspace
 pnpm test                     # tsc -b, then node --test in every package, each test process under a temp home (test-home.mjs)
 pnpm data-pipeline            # Trade2 drift check (offline)
 pnpm assets:manifest          # re-sync assets/manifest.json after an asset edit
-pnpm golden-parity            # builds the CLI, then runs every parity suite against it and the recorded snapshots
+pnpm golden-parity            # builds the CLI, then runs every parity suite against it
 pnpm --filter @pob4agents/craft test                   # one package
 pnpm --filter @pob4agents/pob2-cli run build:sea       # single-file binary in apps/cli/dist/sea/
 pnpm sea-e2e                  # black-box suite against that binary; fails without it. `pnpm sea-e2e:update` rebuilds the binary and rewrites the goldens
@@ -45,7 +45,7 @@ A change to `assets/` or to behaviour covered by `CONTRACT.md` also runs `data-p
 
 - **Asset SSOT.** Runtime Lua and static data exist only under `assets/{lua,data}/`, indexed by `assets/manifest.json`. Code finds them only through `locatePoe2Assets()`: options, then `POB2_ASSETS_DIR`, then `<executable dir>/assets/ssot` in the SEA, then the checkout's `assets/`. `POB2_DATA_DIR` names the engine's `Data/` only. Never copy or symlink `.lua` files, data bundles or `SKILL.md` into `packages/`, `apps/` or `tools/` (test fixtures excepted).
 - **Namespace.** Never import `pob_cli` or read `POB_*`. Use `POB2_*` env vars (`POB2_RUNTIME_DIR`, `POB2_ENGINE_DIR`, `POB2_DATA_DIR`, `POB2_ASSETS_DIR`, `POB2_LANG`, `POB2_SLOT`, `POB2_OFFLINE`, `POB2_PROXY`, `POB2_GITHUB_MIRROR`, `POB2_SOURCE`), `X-PoB2-Token`, the `pob4agents2` app dir, and `"game": "poe2"` in JSON.
-- **Parity.** A behaviour change updates `tools/golden-parity/CONTRACT.md`. Where TS deliberately differs from the recorded oracle output, the contract records it (section 7); the snapshots are not edited to match. Re-recording them (`--record-oracle`, with `POB2_EXTERNAL_ORACLE_DIR` naming a runnable oracle such as `deprecated/oracle`) is a deliberate, reviewed change.
+- **Parity.** A behaviour change updates `tools/golden-parity/CONTRACT.md`; a deliberate difference from the frozen oracle's behaviour gets a `#TG-TS*` row there (section 7).
 - **Skill.** `skill/` is the only copy (`SKILL.md` at most 6,500 bytes, 160 lines and 220 characters a line). The SEA bundles the files listed in `apps/cli/sea-assets.json`, and `pob2 setup` installs them into `.claude/skills/pob2`, `.agents/skills/pob2` and `.dsh/skills/pob2` (workspace, home with `--global`, or both with `--all`); arch-lint fails a stale or incomplete list.
 - **Releases.** A `poe2-v*` tag that matches `PACKAGE_VERSION` (`packages/core/src/game_profile.ts`, the only place the product version is written; the workspace `package.json` versions are not it) runs `release-poe2.yml`: SEA archives for `windows-x64` (zip, plus its stable alias) and `macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64` (tar.gz), the pinned LuaJIT runtime for each POSIX platform, and an Ed25519-signed `SHA256SUMS.txt`. Stable `poe2-v*` releases publish with `--latest` so `/releases/latest` points to PoE2 (drafts and prereleases stay `--latest=false`, and `latest-check` fails if `/releases/latest` does not match `poe2-v[0-9]*`); client updates still use `bucket/pob2.json` as the channel-discovery source of truth. After publishing, the workflow updates `bucket/pob2.json` and dispatches `mirror-gitcode.yml` (a `GITHUB_TOKEN`-published release never fires `release: published`, so a dedicated job dispatches it and then waits for that tag's run, failing the release rather than leaving a stale mirror). Tag only when a release is asked for.
 

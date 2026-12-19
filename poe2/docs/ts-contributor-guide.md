@@ -56,7 +56,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   └── data/                   # mechanics_facts.json, modsview_weights.json.gz, CHANGELOG.md 等
     ├── skill/                      # PoE2 Agent Skill 真源（打包进 SEA 并由 pob2 setup 部署）
     ├── docs/                       # 架构文档、命令/市集指南与 unverified-mechanics.md
-    ├── deprecated/oracle/          # 已冻结的 Python Oracle：不发布、不进 CI，仅用于重录对拍快照
+    ├── deprecated/oracle/          # 已冻结的 Python Oracle：不发布、不进 CI，已不被任何检查使用
     ├── packages/                   # 9 个 @pob4agents/* 内部包 (L0 -> L2)
     │   ├── schema/                 # L0 · Pure Isomorphic
     │   ├── core/                   # L0 · Pure Isomorphic
@@ -72,7 +72,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     └── tools/
         ├── arch-lint/              # Babel TS AST + manifest 架构门禁
         ├── data-pipeline/          # Trade2 三服元数据快照（目标 poe2/assets/data）与 1.0 漂移检测
-        └── golden-parity/          # CONTRACT.md 与录制的 Oracle 快照 vs TS CLI 黑盒对拍
+        └── golden-parity/          # CONTRACT.md 与夹具 vs TS CLI 黑盒对拍
 ```
 
 ### 分层依赖图
@@ -142,7 +142,7 @@ flowchart TD
 | `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`setup`、SEA 打包与发版工具 |
 | `@pob4agents/arch-lint` | Tool | 无 | Node-only | Babel TS AST（`@babel/parser`）+ manifest 架构门禁 |
 | `@pob4agents/data-pipeline` | Tool | 无 | Node-only | Trade2 三服元数据快照抓取、`poe2/assets/data` 更新与 `1.0` 漂移检测 |
-| `@pob4agents/golden-parity` | Tool | 无 | Node-only | `CONTRACT.md`、工作负载规格与录制的 Oracle 快照 vs TS CLI 黑盒对拍（零 Python 依赖） |
+| `@pob4agents/golden-parity` | Tool | 无 | Node-only | `CONTRACT.md`、工作负载规格与夹具 vs TS CLI 黑盒对拍（零 Python 依赖） |
 
 > [!TIP]
 > 前 4 个 Pure Isomorphic 包（`schema`、`core`、`craft`、`solvers`）在 `tsconfig.json` 中显式锁定 `"types": []`，保证 `src/` 零 Node 依赖，可无痛复用到浏览器或扩展端；只有 `test/`（经 `tsconfig.test.json`）使用 `node:test` 与 `node:assert/strict`。
@@ -211,7 +211,7 @@ poe2/assets/manifest.json
 | `pnpm -C poe2 typecheck` | `tsc -b` 全工作区复合类型检查 | 改类型签名或提交前 |
 | `pnpm -C poe2 test` | `tsc -b && pnpm -r --if-present test`（`node --test`） | 每次改动后 |
 | `pnpm -C poe2 data-pipeline` | Trade2 三服元数据漂移离线校验 | 改元数据或 Trade2 逻辑后 |
-| `pnpm -C poe2 golden-parity` | 构建 CLI 后跑全部对拍套件（同 `--filter @pob4agents/golden-parity run parity:all`，对照录制的 Oracle 快照） | 改 CLI 行为或错误码后 |
+| `pnpm -C poe2 golden-parity` | 构建 CLI 后跑全部对拍套件（同 `--filter @pob4agents/golden-parity run parity:all`） | 改 CLI 行为或错误码后 |
 
 单包迭代与本地 SEA 构建：
 
@@ -225,7 +225,7 @@ pnpm -C poe2 --filter @pob4agents/pob2-cli run start -- --version --json
 # 构建单文件独立 SEA（产物在 poe2/apps/cli/dist/sea/）
 pnpm -C poe2 --filter @pob4agents/pob2-cli run build:sea
 
-# 运行全量黄金对拍（对照录制的 Oracle 快照，零 Python）
+# 运行全量黄金对拍（零 Python）
 pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 ```
 

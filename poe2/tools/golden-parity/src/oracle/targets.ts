@@ -13,7 +13,6 @@ import {
   type ParityTarget,
   type RegisteredCommandsMap,
 } from "../types.js";
-import { loadOracleSnapshots, missingOracleSnapshotKeys } from "./snapshots.js";
 
 function fileExists(filePath: string): boolean {
   try {
@@ -41,14 +40,8 @@ export function discoverRepoRoot(startDir?: string): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 }
 
-export function resolveParityPaths(
-  repoRoot = discoverRepoRoot(),
-  explicitOracleDir?: string | undefined,
-): ParityPaths {
+export function resolveParityPaths(repoRoot = discoverRepoRoot()): ParityPaths {
   const root = path.resolve(repoRoot);
-  const envOracleDir = (process.env.POB2_EXTERNAL_ORACLE_DIR ?? "").trim();
-  const rawOracleDir = explicitOracleDir?.trim() || envOracleDir;
-  const pythonOracleDir = rawOracleDir.length > 0 ? path.resolve(rawOracleDir) : "";
   const tsCandidateDir = path.join(root, "apps", "cli");
   const poe2AssetsDir = path.join(root, "assets");
   const poe2LuaDir = path.join(poe2AssetsDir, "lua");
@@ -65,15 +58,12 @@ export function resolveParityPaths(
     "drifted_1_0",
   );
   const fixturesDir = path.join(root, "tools", "golden-parity", "fixtures");
-  const oracleSnapshotsPath = path.join(fixturesDir, "oracle_snapshots.json");
   const buildsDir = path.join(fixturesDir, "builds");
   const tabletsDir = path.join(fixturesDir, "tablets");
   const workloadsDir = path.join(fixturesDir, "workloads");
 
   return {
     repoRoot: root,
-    pythonOracleDir,
-    oracleSnapshotsPath,
     tsCandidateDir,
     poe2AssetsDir,
     poe2LuaDir,
@@ -161,104 +151,6 @@ export function buildTargetEnv(
   return env;
 }
 
-function isCommandAvailable(bin: string, args: readonly string[]): boolean {
-  try {
-    execFileSync(bin, [...args], {
-      stdio: "ignore",
-      timeout: 3_000,
-      windowsHide: true,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function resolveLiveExternalOracleTarget(
-  paths: ParityPaths,
-  explicitOracleDir?: string | undefined,
-): ParityTarget {
-  const runtimeDir = path.join(os.tmpdir(), "pob4agents-parity-oracle");
-  const env = buildTargetEnv(paths, runtimeDir);
-  const oracleDir = (explicitOracleDir?.trim() || paths.pythonOracleDir).trim();
-
-  if (oracleDir.length === 0) {
-    return {
-      id: "oracle",
-      label: "External Python Oracle (not configured)",
-      ready: false,
-      runtimeDir,
-      env,
-      buildCommand: (cliArgs) => ({ bin: "uv", args: [...cliArgs] }),
-    };
-  }
-
-  const winVenvExe = path.join(oracleDir, ".venv", "Scripts", "pob2.exe");
-  const posixVenvExe = path.join(oracleDir, ".venv", "bin", "pob2");
-  const pyprojectExists = fileExists(path.join(oracleDir, "pyproject.toml"));
-
-  if (fileExists(winVenvExe)) {
-    return {
-      id: "oracle",
-      label: "External Python Oracle (.venv)",
-      ready: true,
-      runtimeDir,
-      env,
-      buildCommand: (cliArgs) => ({ bin: winVenvExe, args: [...cliArgs] }),
-    };
-  }
-
-  if (fileExists(posixVenvExe)) {
-    return {
-      id: "oracle",
-      label: "External Python Oracle (.venv)",
-      ready: true,
-      runtimeDir,
-      env,
-      buildCommand: (cliArgs) => ({ bin: posixVenvExe, args: [...cliArgs] }),
-    };
-  }
-
-  const uvAvailable = pyprojectExists && isCommandAvailable("uv", ["--version"]);
-  return {
-    id: "oracle",
-    label: "External Python Oracle (via uv)",
-    ready: uvAvailable,
-    runtimeDir,
-    env,
-    buildCommand: (cliArgs) => ({
-      bin: "uv",
-      args: ["run", "--project", oracleDir, "pob2", ...cliArgs],
-    }),
-  };
-}
-
-export function resolveOracleTarget(
-  paths: ParityPaths = resolveParityPaths(),
-  options: {
-    readonly recordOracle?: boolean | undefined;
-    readonly oracleDir?: string | undefined;
-  } = {},
-): ParityTarget {
-  if (options.recordOracle === true) {
-    return resolveLiveExternalOracleTarget(paths, options.oracleDir);
-  }
-  const runtimeDir = path.join(os.tmpdir(), "pob4agents-parity-oracle");
-  const env = buildTargetEnv(paths, runtimeDir);
-  const snapshots = loadOracleSnapshots(paths.oracleSnapshotsPath);
-  const complete = snapshots !== null && missingOracleSnapshotKeys(snapshots).length === 0;
-  return {
-    id: "oracle",
-    label: complete
-      ? "Golden Oracle Snapshots (fixtures/oracle_snapshots.json)"
-      : "Golden Oracle Snapshots (missing or incomplete)",
-    ready: complete,
-    runtimeDir,
-    env,
-    buildCommand: (cliArgs) => ({ bin: "snapshot", args: [...cliArgs] }),
-  };
-}
-
 export function resolveCandidateTarget(paths: ParityPaths = resolveParityPaths()): ParityTarget {
   const runtimeDir = path.join(os.tmpdir(), "pob4agents-parity-candidate");
   const env = buildTargetEnv(paths, runtimeDir);
@@ -268,7 +160,6 @@ export function resolveCandidateTarget(paths: ParityPaths = resolveParityPaths()
 
   if (fileExists(distSrcCliEntry)) {
     return {
-      id: "candidate",
       label: "TypeScript CLI (apps/cli dist/src/cli/index.js)",
       ready: true,
       runtimeDir,
@@ -281,7 +172,6 @@ export function resolveCandidateTarget(paths: ParityPaths = resolveParityPaths()
   }
 
   return {
-    id: "candidate",
     label: "TypeScript CLI (apps/cli not built)",
     ready: false,
     runtimeDir,
