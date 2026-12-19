@@ -107,7 +107,8 @@ GITCODE_BUDGET_S=480
 
 mmss() { printf '%d:%02d' "$(($1 / 60))" "$(($1 % 60))"; }
 
-# The status comes from %{http_code}: macOS curl 8.14 with --retry exits 0 on an HTTP 4xx.
+# The status comes from %{http_code}: macOS curl 8.14 with --retry exits 0 on an HTTP 4xx and on
+# no answer at all (status 000), so any status but 2xx fails the fetch, as --fail meant to.
 # curl's own error waits in <out-file>.err and is shown only when fetch stops, so a wait is one line.
 fetch() { # url out-file [max-time]
   local args=() code rc file waited=0
@@ -119,6 +120,7 @@ fetch() { # url out-file [max-time]
     case "$code:$1" in
       403:https://gitcode.com/* | 403:https://raw.gitcode.com/*) ;;
       *)
+        case "$code" in 2[0-9][0-9]) ;; *) [ "$rc" -ne 0 ] || rc=22 ;; esac
         cat "$2.err" >&2
         rm -f "$2.err"
         return "$rc"
@@ -495,7 +497,7 @@ self_test_gitcode_wait() (
     [ -n "$code" ] || code="$(tail -n 1 "$d/codes")"
     echo "$code" >>"$d/calls"
     [ -z "$w" ] || printf '%s' "$code"
-    if [ "$code" -lt 400 ] || [ "$fail_rc" = 0 ]; then return 0; fi
+    if { [ "$code" -ge 200 ] && [ "$code" -lt 400 ]; } || [ "$fail_rc" = 0 ]; then return 0; fi
     echo "curl: (22) The requested URL returned error: $code" >&2
     return "$fail_rc"
   }
@@ -526,6 +528,9 @@ self_test_gitcode_wait() (
   # macOS curl 8.14 with --retry exits 0 on a 4xx: only %{http_code} tells.
   check_fetch "403 403 200" "$gc" 0 2 3 0 || die "GitCode wait self-test: a GitCode 403 was not waited out (macOS curl)."
   check_fetch 403 "$gcr" 22 24 25 0 || die "GitCode wait self-test: the budget did not fail the fetch (macOS curl)."
+  check_fetch 404 "$gh" 22 0 1 0 || die "Fetch self-test: a GitHub 404 passed as a download (macOS curl)."
+  check_fetch 000 "$gh" 22 0 1 0 || die "Fetch self-test: no answer passed as a download (macOS curl)."
+  check_fetch 200 "$gh" 0 0 1 0 || die "Fetch self-test: a 200 failed."
 )
 
 self_test() {
