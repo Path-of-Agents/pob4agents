@@ -160,7 +160,6 @@ export {
 export {
   deriveSlugTagsFromBases,
   evaluateModItemWeight,
-  normalizeModStatPattern,
   type Pob2ItemMod,
   parseModItemLua,
   type ReconcileModsviewResult,

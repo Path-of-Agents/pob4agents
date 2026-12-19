@@ -278,6 +278,7 @@ export {
   parseAllocatesLine,
   parseColonHeaderValue,
   roundDecimals,
+  stripNumbersToPattern,
   stripPobColorCodes,
   stripRichLinks,
   stripUtf8Bom,

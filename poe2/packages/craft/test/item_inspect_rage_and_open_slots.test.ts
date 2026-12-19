@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { inspectItemText } from "../src/index.js";
-import { hasOpenPrefix, hasOpenSuffix } from "../src/rules/state_helpers.js";
+import { stripNumbersToPattern as coreStripNumbersToPattern } from "@pob4agents/core";
+import {
+  CraftMdpSolver,
+  CraftSspV2Solver,
+  stripNumbersToPattern as craftStripNumbersToPattern,
+  inspectItemText,
+  PriceBook,
+} from "../src/index.js";
+import { stateToMdpKey } from "../src/mdp/cache.js";
+import { effectiveAffixCounts, hasOpenPrefix, hasOpenSuffix } from "../src/rules/state_helpers.js";
+import { craftingStateToV2State, resolveGoalSet } from "../src/ssp_v2/state_codec.js";
 import { loadRealEngine } from "./ssot_fixture_loader.js";
 
 describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Unique modifiers", () => {
@@ -291,5 +300,218 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
       (w) => w.code === "NOT_IN_BASE_POOL" && w.severity === "info",
     );
     assert.equal(infoNotInPool.length, 2);
+  });
+
+  it("caps Greater Exaltation to 1 draw on 2P+2S+1U Rare and blocks Exalt/Augment on full unknown-side items", () => {
+    const unknownLine = "Grants +7 Phantom Mystery Power on Tuesday";
+    const fiveModRare = [
+      "Rarity: RARE",
+      "Five Mod Mace",
+      "Crown Mace",
+      "Item Level: 82",
+      "Implicits: 0",
+      unknownLine,
+      "Adds 13 to 24 Physical Damage",
+      "Adds 3 to 143 Lightning Damage",
+      "24% increased Attack Speed",
+      "+4 to Level of all Melee Skills",
+    ].join("\n");
+    const rep5 = inspectItemText(fiveModRare, engine);
+    assert.equal(rep5.openTotal, 1);
+
+    const physTarget = engine.resolveTarget("One_Hand_Maces", "T1 increased Physical Damage", 82);
+    const singleExalt = engine.evaluateAction(rep5.state, physTarget.matchingModIds, "Exalted Orb");
+    const greaterExalt = engine.evaluateAction(
+      rep5.state,
+      physTarget.matchingModIds,
+      "Exalted Orb",
+      ["Omen of Greater Exaltation"],
+    );
+    assert.ok(singleExalt.hitProbability > 0, "expected non-zero single Exalt hit probability");
+    assert.equal(greaterExalt.hitProbability, singleExalt.hitProbability);
+    assert.equal(greaterExalt.notes.includes(", capped_by_open_slots=1"), true);
+
+    // Full 6-mod Rare (3P + 2S + 1U): Exalted Orb & Greater Exaltation must be impossible (0)
+    const fullSixRare = [
+      "Rarity: RARE",
+      "Full Six Mace",
+      "Crown Mace",
+      "Item Level: 82",
+      "Implicits: 0",
+      unknownLine,
+      "Adds 13 to 24 Physical Damage",
+      "Adds 3 to 143 Lightning Damage",
+      "Gain 15% of Damage as Extra Physical Damage",
+      "24% increased Attack Speed",
+      "+4 to Level of all Melee Skills",
+    ].join("\n");
+    const rep6 = inspectItemText(fullSixRare, engine);
+    const fullExalt = engine.evaluateAction(rep6.state, physTarget.matchingModIds, "Exalted Orb");
+    const fullGreater = engine.evaluateAction(
+      rep6.state,
+      physTarget.matchingModIds,
+      "Exalted Orb",
+      ["Omen of Greater Exaltation"],
+    );
+    assert.equal(fullExalt.hitProbability, 0);
+    assert.equal(fullExalt.eligiblePoolWeight, 0);
+    assert.equal(fullGreater.hitProbability, 0);
+    assert.equal(fullGreater.eligiblePoolWeight, 0);
+
+    // Full 2-mod Magic (1P + 0S + 1U): Orb of Augmentation must be impossible (0)
+    const fullMagic = [
+      "Rarity: MAGIC",
+      "Crown Mace",
+      "Item Level: 82",
+      "Implicits: 0",
+      "Adds 13 to 24 Physical Damage",
+      unknownLine,
+    ].join("\n");
+    const repMagic = inspectItemText(fullMagic, engine);
+    const augRes = engine.evaluateAction(
+      repMagic.state,
+      physTarget.matchingModIds,
+      "Orb of Augmentation",
+    );
+    assert.equal(augRes.hitProbability, 0);
+    assert.equal(augRes.eligiblePoolWeight, 0);
+  });
+
+  it("encodes unknown-side explicit mods into MDP and SSPv2 state codecs and blocks impossible add steps on full items", () => {
+    const unknownLine = "Grants +7 Phantom Mystery Power on Tuesday";
+    const fullSixRare = [
+      "Rarity: RARE",
+      "Full Six Mace",
+      "Crown Mace",
+      "Item Level: 82",
+      "Implicits: 0",
+      unknownLine,
+      "Adds 13 to 24 Physical Damage",
+      "Adds 3 to 143 Lightning Damage",
+      "Gain 15% of Damage as Extra Physical Damage",
+      "24% increased Attack Speed",
+      "+4 to Level of all Melee Skills",
+    ].join("\n");
+    const rep6 = inspectItemText(fullSixRare, engine);
+    const counts6 = effectiveAffixCounts(rep6.state);
+    assert.equal(counts6.nPref, 3);
+    assert.equal(counts6.nSuff, 3);
+    assert.equal(counts6.openTotal, 0);
+
+    const targets = [
+      engine.resolveTarget("One_Hand_Maces", "T1 increased Physical Damage", 82),
+      engine.resolveTarget("One_Hand_Maces", "T1 Attack Speed", 82),
+    ];
+    const mdpKey6 = stateToMdpKey(rep6.state, targets);
+    assert.equal(mdpKey6.nPref, 3);
+    assert.equal(mdpKey6.nSuff, 3);
+
+    const { resolved: goalSet } = resolveGoalSet(engine, "One_Hand_Maces", 82, {
+      mustHave: ["T1 increased Physical Damage", "T1 Attack Speed"],
+    });
+    const v2Key6 = craftingStateToV2State(rep6.state, goalSet);
+    assert.equal(v2Key6.nPref, 3);
+    assert.equal(v2Key6.nSuff, 3);
+
+    // Full 2-mod Magic (1P + 0S + 1U) encodes as full 1P/1S in both MDP and SSPv2
+    const fullMagic = [
+      "Rarity: MAGIC",
+      "Crown Mace",
+      "Item Level: 82",
+      "Implicits: 0",
+      "Adds 13 to 24 Physical Damage",
+      unknownLine,
+    ].join("\n");
+    const repMagic = inspectItemText(fullMagic, engine);
+    const mdpMagic = stateToMdpKey(repMagic.state, targets);
+    const v2Magic = craftingStateToV2State(repMagic.state, goalSet);
+    assert.equal(mdpMagic.nPref, 1);
+    assert.equal(mdpMagic.nSuff, 1);
+    assert.equal(v2Magic.nPref, 1);
+    assert.equal(v2Magic.nSuff, 1);
+
+    // 5-mod Rare (2P + 2S + 1U) encodes with exactly 5 occupied slots (1 open total, never 2)
+    const fiveModRare = [
+      "Rarity: RARE",
+      "Five Mod Mace",
+      "Crown Mace",
+      "Item Level: 82",
+      "Implicits: 0",
+      unknownLine,
+      "Adds 13 to 24 Physical Damage",
+      "Adds 3 to 143 Lightning Damage",
+      "24% increased Attack Speed",
+      "+4 to Level of all Melee Skills",
+    ].join("\n");
+    const rep5 = inspectItemText(fiveModRare, engine);
+    const mdp5 = stateToMdpKey(rep5.state, targets);
+    const v2_5 = craftingStateToV2State(rep5.state, goalSet);
+    assert.equal(mdp5.nPref + mdp5.nSuff, 5);
+    assert.ok(mdp5.nPref <= 3 && mdp5.nSuff <= 3);
+    assert.equal(v2_5.nPref + v2_5.nSuff, 5);
+    assert.ok(v2_5.nPref <= 3 && v2_5.nSuff <= 3);
+
+    // Neither CraftMdpSolver nor CraftSspV2Solver recommends an impossible non-overwrite add on full 3P+2S+1U
+    const priceBook = PriceBook.build();
+    const mdpSolver = new CraftMdpSolver(engine);
+    const mdpPlan = mdpSolver.planCraft("Crown Mace", 82, ["T1 increased Physical Damage"], {
+      startingState: rep6.state,
+      priceBook,
+      nSims: 40,
+      seed: 42,
+    });
+    const mdpStep1 = mdpPlan.policySteps[0];
+    if (mdpStep1 !== undefined) {
+      assert.equal(
+        mdpStep1.stage.includes("3P/2S"),
+        false,
+        `MDP must not encode full 3P+2S+1U as 3P/2S (got stage: ${mdpStep1.stage})`,
+      );
+      assert.equal(
+        /Exalted Orb/i.test(mdpStep1.action),
+        false,
+        `MDP step 1 must not recommend Exalted Orb on full 3P+2S+1U item (got: ${mdpStep1.action})`,
+      );
+    }
+
+    const v2Solver = new CraftSspV2Solver(engine);
+    const v2Plan = v2Solver.planCraftV2(
+      "Crown Mace",
+      82,
+      { mustHave: ["T1 increased Physical Damage"] },
+      { startingState: rep6.state, priceBook, nSims: 40, seed: 42 },
+    );
+    for (const route of v2Plan.routes) {
+      const step1 = route.policySteps[0];
+      if (step1 === undefined) continue;
+      assert.equal(
+        step1.stage.includes("3P/2S"),
+        false,
+        `SSPv2 route ${route.profileId} must not encode full 3P+2S+1U as 3P/2S (got: ${step1.stage})`,
+      );
+      assert.equal(
+        /Exalted Orb/i.test(step1.action),
+        false,
+        `SSPv2 route ${route.profileId} step 1 must not recommend Exalted Orb on full 3P+2S+1U (got: ${step1.action})`,
+      );
+      if (/Jawbone/i.test(step1.action)) {
+        assert.equal(
+          /overwrite|replace|6-mod|annul|替换|满词缀|3P\/3S/i.test(
+            `${step1.stage} ${step1.action} ${step1.goal}`,
+          ),
+          true,
+          `SSPv2 Jawbone on full 3P+2S+1U must be an overwrite on 3P/3S, not a free add (got: ${step1.stage} / ${step1.action} / ${step1.goal})`,
+        );
+      }
+    }
+  });
+
+  it("shares a single stripNumbersToPattern implementation from @pob4agents/core", () => {
+    assert.equal(craftStripNumbersToPattern, coreStripNumbersToPattern);
+    assert.equal(coreStripNumbersToPattern("+(5-8) to Maximum Rage"), "# to maximum rage");
+    assert.equal(
+      coreStripNumbersToPattern("Adds (10-16) to (18-26) Physical Damage"),
+      "adds # to # physical damage",
+    );
   });
 });

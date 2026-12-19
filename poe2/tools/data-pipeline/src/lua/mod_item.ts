@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { stripNumbersToPattern } from "@pob4agents/core";
 import type { ModsviewClass, ModsviewModEntry, ModsviewWeightsDoc } from "../common/schemas.js";
 import type { Pob2BaseItem } from "../schemas.js";
 import {
@@ -25,46 +26,6 @@ export interface ReconcileModsviewResult {
   readonly doc: ModsviewWeightsDoc;
   readonly addedCount: number;
   readonly updatedSlugs: readonly string[];
-}
-
-const NUMBER_RE = /[+-]?\d+(?:\.\d+)?/g;
-const MULTI_WS_RE = /\s+/g;
-
-function replaceParenRanges(text: string): string {
-  if (!text.includes("(")) {
-    return text;
-  }
-  let out = "";
-  let cursor = 0;
-  while (cursor < text.length) {
-    const open = text.indexOf("(", cursor);
-    if (open === -1) {
-      out += text.slice(cursor);
-      break;
-    }
-    const close = text.indexOf(")", open + 1);
-    if (close === -1) {
-      out += text.slice(cursor);
-      break;
-    }
-    const start =
-      open > cursor && (text.charAt(open - 1) === "+" || text.charAt(open - 1) === "-")
-        ? open - 1
-        : open;
-    out += text.slice(cursor, start);
-    out += "#";
-    cursor = close + 1;
-  }
-  return out;
-}
-
-/** Matches `@pob4agents/craft`'s `stripNumbersToPattern` without violating package DAG boundaries. */
-export function normalizeModStatPattern(text: string): string {
-  return replaceParenRanges(text)
-    .replace(NUMBER_RE, "#")
-    .replace(MULTI_WS_RE, " ")
-    .trim()
-    .toLowerCase();
 }
 
 function isExcludedBaseTag(tag: string): boolean {
@@ -227,7 +188,7 @@ export function reconcileModsviewWithModItemLua(
         existingIds.add(entry.mod_id);
       }
       if (typeof entry.stat_text === "string" && entry.stat_text.length > 0) {
-        existingPatterns.add(normalizeModStatPattern(entry.stat_text));
+        existingPatterns.add(stripNumbersToPattern(entry.stat_text));
       }
     }
 
@@ -239,7 +200,7 @@ export function reconcileModsviewWithModItemLua(
       if (existingIds.has(mod.id)) {
         continue;
       }
-      if (existingPatterns.has(normalizeModStatPattern(mod.statText))) {
+      if (existingPatterns.has(stripNumbersToPattern(mod.statText))) {
         continue;
       }
       additions.push({

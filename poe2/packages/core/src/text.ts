@@ -273,3 +273,46 @@ export function isLoopbackHost(host: string): boolean {
     .replace(/^\[|\]$/g, "");
   return low === "127.0.0.1" || low === "::1" || low === "localhost";
 }
+
+const STAT_NUMBER_RE = /[+-]?\d+(?:\.\d+)?/g;
+const STAT_MULTI_WS_RE = /\s+/g;
+
+function replaceParenRanges(text: string): string {
+  if (!text.includes("(")) {
+    return text;
+  }
+  let out = "";
+  let cursor = 0;
+  while (cursor < text.length) {
+    const open = text.indexOf("(", cursor);
+    if (open === -1) {
+      out += text.slice(cursor);
+      break;
+    }
+    const close = text.indexOf(")", open + 1);
+    if (close === -1) {
+      out += text.slice(cursor);
+      break;
+    }
+    const start =
+      open > cursor && (text.charAt(open - 1) === "+" || text.charAt(open - 1) === "-")
+        ? open - 1
+        : open;
+    out += text.slice(cursor, start);
+    out += "#";
+    cursor = close + 1;
+  }
+  return out;
+}
+
+/**
+ * Normalize a PoE2 modifier stat line into a number-stripped, lower-case lookup pattern
+ * (e.g. `+(5-8) to Maximum Rage` -> `# to maximum rage`).
+ */
+export function stripNumbersToPattern(text: string): string {
+  return replaceParenRanges(text)
+    .replace(STAT_NUMBER_RE, "#")
+    .replace(STAT_MULTI_WS_RE, " ")
+    .trim()
+    .toLowerCase();
+}
