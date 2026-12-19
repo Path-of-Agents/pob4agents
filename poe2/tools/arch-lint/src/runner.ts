@@ -15,6 +15,7 @@ import {
 } from "./rules_fs.js";
 import { checkAssetLuaEnvNamespace } from "./rules_lua.js";
 import { checkWorkspaceManifests, discoverWorkspaces } from "./rules_manifest.js";
+import { checkTestPreload } from "./rules_test_preload.js";
 import {
   type ArchLintReport,
   type ArchViolation,
@@ -59,6 +60,7 @@ export function runArchLint(rootDir: string): ArchLintReport {
   const { workspaces, violations: manifestLoadViolations } = discoverWorkspaces(resolvedRoot);
   violations.push(...manifestLoadViolations);
   violations.push(...checkWorkspaceManifests(workspaces));
+  violations.push(...checkTestPreload(resolvedRoot, workspaces));
 
   const byName = new Map<string, WorkspacePackage>();
   for (const ws of workspaces) {
