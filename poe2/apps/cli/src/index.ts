@@ -148,12 +148,6 @@ export {
   writeDaemonState,
 } from "./daemon/index.js";
 export {
-  CpuWorkerPool,
-  type CpuWorkerPoolOptions,
-  type CpuWorkerSpec,
-  resolveCpuWorkerSpec,
-} from "./workers/cpu_pool.js";
-export {
   type WorkerCraftResult,
   WorkerCraftResultSchema,
   type WorkerInitData,

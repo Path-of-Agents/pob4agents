@@ -321,25 +321,10 @@ async function handleSlotRedTextGate(
   };
 }
 
-/** Engine lifecycle, language, raw bridge calls and CPU-pool probes. */
+/** Engine lifecycle, language and raw bridge calls. */
 export function registerEngineRpcHandlers(host: DaemonRpcHost): void {
   host.registerRpcHandler("update", (params) => handleUpdate(host, params));
   host.registerRpcHandler("lang", (params) => handleLang(host, params));
   host.registerRpcHandler("bridge_rpc", (params) => handleBridgeRpc(host, params));
   host.registerRpcHandler("slot_red_text_gate", (params) => handleSlotRedTextGate(host, params));
-  host.registerRpcHandler("cpu_ping", async (params) => {
-    const pool = await host.getCpuPool();
-    const res = await pool.ping(readOptionalString(params, "payload") ?? "ping");
-    return { ok: true, game: GAME_ID, ...res };
-  });
-  host.registerRpcHandler("craft_mdp", async (params) => {
-    const pool = await host.getCpuPool();
-    const res = await pool.runCraft(readOptionalString(params, "caseId") ?? "wand_3t");
-    return { ok: true, game: GAME_ID, ...res };
-  });
-  host.registerRpcHandler("relic_2d", async () => {
-    const pool = await host.getCpuPool();
-    const res = await pool.runRelic();
-    return { ok: true, game: GAME_ID, ...res };
-  });
 }

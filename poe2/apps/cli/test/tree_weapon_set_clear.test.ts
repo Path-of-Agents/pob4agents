@@ -634,9 +634,6 @@ describe("handleTreeWeaponSetClearRpc real daemon handler contract", () => {
       loadIntoSlot: async () => ({}),
       runBridgeRpc: async () => ({}),
       registerRpcHandler: () => {},
-      getCpuPool: async () => {
-        throw new Error("unused");
-      },
     };
 
     try {
@@ -698,9 +695,6 @@ describe("handleTreeWeaponSetClearRpc real daemon handler contract", () => {
       loadIntoSlot: async () => ({}),
       runBridgeRpc: async () => ({}),
       registerRpcHandler: () => {},
-      getCpuPool: async () => {
-        throw new Error("unused");
-      },
     };
 
     try {

@@ -95,7 +95,7 @@ Schema: `{caseId, slug, ilvl, targetsCount, stateCount, policyIters, expectedEx,
 
 ### S1.9 Warm & Parallel Execution Modes
 - **Python Oracle (`oracle`)**: serial warm steady-state and pre-warmed `ProcessPoolExecutor` batch execution.
-- **TypeScript Candidate (`apps/cli`)**: serial warm steady-state and `worker_threads` CPU worker pool execution (`apps/cli/src/workers/cpu_pool.ts`).
+- **TypeScript Candidate (`apps/cli`)**: serial warm steady-state in the CLI process (`pob2 craft`); there is no worker pool.
 
 ---
 
@@ -123,8 +123,8 @@ Schema: `{bestScore, top5: [{score, cellsUsed, relicIds}], nodesExplored}`.
 
 Both Python Oracle and TypeScript CLI daemons expose the same loopback RPC interface on `http://127.0.0.1:<port>/rpc`:
 - **Headers**: `X-PoB2-Token: <secret>` required (`401 POE2-UNAUTHORIZED` on mismatch). Presence of PoE1 `X-PoB-Token` MUST return `403 POE2-CROSS-GAME-HEADER`.
-- **Methods** (`POST /rpc` JSON `{"method": "...", "params": {...}}`): `ping`, `status`, `craft_mdp`, `relic_2d`, `stop`.
-- **Execution Modes Compared**: Python (`process-pool`) vs TypeScript (`worker_threads`).
+- **Methods** (`POST /rpc` JSON `{"method": "...", "params": {...}}`): `ping`, `status`, `stop`.
+- **No CPU burst to compare**: the TypeScript daemon's `craft_mdp` and `relic_2d` actions were removed with the `worker_threads` pool that served them (they only ever answered `POE2-NOT-IMPLEMENTED`), and the frozen oracle has no such methods. No gate runs this workload; `pob2 craft` and `pob2 relic` solve in the CLI process.
 
 ---
 

@@ -68,7 +68,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   ├── importers/              # L2 · Node-only (含 /pure 纯子路径)
     │   └── analyzer/               # L2 · Engine-backed (0 koffi)
     ├── apps/
-    │   └── cli/                    # L3+L4 · CLI、常驻 Daemon、CPU Worker 池、SEA 与发版脚本
+    │   └── cli/                    # L3+L4 · CLI、常驻 Daemon、SEA 与发版脚本
     └── tools/
         ├── arch-lint/              # Babel TS AST + manifest 架构门禁
         ├── data-pipeline/          # Trade2 三服元数据快照（目标 poe2/assets/data）与 1.0 漂移检测
@@ -139,7 +139,7 @@ flowchart TD
 | `@pob4agents/updater` | L1 | `core`, `platform`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
 | `@pob4agents/importers` | L2 | `schema`, `core`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/WeGame 免密导入、Trade2 客户端与离线 `ground` 索引 |
 | `@pob4agents/analyzer` | L2 | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
-| `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`cpu_pool` 工作线程池、`setup`、SEA 打包与发版工具 |
+| `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`setup`、SEA 打包与发版工具 |
 | `@pob4agents/arch-lint` | Tool | 无 | Node-only | Babel TS AST（`@babel/parser`）+ manifest 架构门禁 |
 | `@pob4agents/data-pipeline` | Tool | 无 | Node-only | Trade2 三服元数据快照抓取、`poe2/assets/data` 更新与 `1.0` 漂移检测 |
 | `@pob4agents/golden-parity` | Tool | 无 | Node-only | `CONTRACT.md`、工作负载规格与录制的 Oracle 快照 vs TS CLI 黑盒对拍（零 Python 依赖） |
