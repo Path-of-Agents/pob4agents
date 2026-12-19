@@ -4,15 +4,34 @@
 // variables at a fresh temp directory, so a default runtime, cache, config, secrets or agent-skill
 // path can never resolve into the developer's real folders. A test once filled the real Trade2
 // rate-limiter state, which the real `pob2 trade` commands read, with fake hits.
-// POB2_* variables pass through as the shell sets them (CI's live-engine job relies on
-// POB2_ENGINE_DIR); a test of their precedence sets or clears the ones it checks.
+// It also removes every POB2_* variable the developer's shell exported, except the few in
+// PASSED_THROUGH, and the bare session cookies, so an exported runtime or cache dir, offline
+// switch, language, session or token never reaches a test. A test of a variable's precedence sets
+// or clears the ones it checks.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// The values from before any sandbox, for the guard test in packages/platform. Set once, so a
-// test process started from a sandboxed one still records the developer's real ones.
+// The sandboxed variables' values from before any sandbox, and the names removed and let through,
+// for the guard test in packages/platform. Set once, so a test process started from a sandboxed
+// one still records the developer's real ones (and keeps what its parent set for it).
 const ORIGINAL_ENV_VAR = "POB4AGENTS2_TEST_ORIGINAL_ENV";
+
+// The only POB2_* variables a test takes from the developer's shell.
+const PASSED_THROUGH = [
+  // Where the live-engine tests find the engine and its Lua runtime; without one they skip.
+  "POB2_ENGINE_DIR",
+  "POB2_ROOT",
+  "POB2_LUAJIT",
+  "POB2_LUA51_DLL",
+  "POB2_ENGINE_CMD",
+  // Opt-in test knobs: timing slack for a slow machine, and the live d2core samples.
+  "POB2_TEST_PERF_SLACK",
+  "POB2_LIVE_D2CORE_TESTS",
+];
+
+// Session cookies under their bare names, which the engine launcher also strips from its child.
+const SESSION_VARS = ["POESESSID", "POE_COOKIE"];
 
 // Each variable's place inside the temp home follows the usual layout, so a path built from HOME
 // and one built from the variable agree.
@@ -28,11 +47,26 @@ const SANDBOXED = {
 };
 
 if (process.env[ORIGINAL_ENV_VAR] === undefined) {
-  const original = {};
+  const sandboxed = {};
   for (const name of Object.keys(SANDBOXED)) {
-    original[name] = process.env[name] ?? null;
+    sandboxed[name] = process.env[name] ?? null;
   }
-  process.env[ORIGINAL_ENV_VAR] = JSON.stringify(original);
+  // Names only: a removed value may be a cookie or a token. Upper-cased, since Windows reads a
+  // variable whatever its case.
+  const removed = [];
+  for (const name of Object.keys(process.env)) {
+    const upper = name.toUpperCase();
+    const isPob2 = upper.startsWith("POB2_");
+    if ((isPob2 && !PASSED_THROUGH.includes(upper)) || SESSION_VARS.includes(upper)) {
+      delete process.env[name];
+      removed.push(name);
+    }
+  }
+  process.env[ORIGINAL_ENV_VAR] = JSON.stringify({
+    sandboxed,
+    removed: removed.sort(),
+    passedThrough: PASSED_THROUGH,
+  });
 }
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-test-home-"));
