@@ -23,6 +23,7 @@
     "@pob4agents/analyzer": "workspace:*",
     "@pob4agents/core": "workspace:*",
     "@pob4agents/craft": "workspace:*",
+    "@pob4agents/game-data": "workspace:*",
     "@pob4agents/importers": "workspace:*",
     "@pob4agents/lua-bridge": "workspace:*",
     "@pob4agents/platform": "workspace:*",

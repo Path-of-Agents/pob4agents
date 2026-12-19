@@ -7,13 +7,8 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
-import {
-  isRecord,
-  isUnknownArray,
-  readOptionalString,
-  resolvePoe2ClassOrAscendancyEn,
-  xmlToShareCode,
-} from "@pob4agents/core";
+import { isRecord, isUnknownArray, readOptionalString, xmlToShareCode } from "@pob4agents/core";
+import { resolvePoe2ClassOrAscendancyEn } from "@pob4agents/game-data";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,

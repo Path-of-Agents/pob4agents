@@ -20,9 +20,8 @@ import {
   POB2_ENV_KEYS,
   readOptionalBoolean,
   readOptionalString,
-  validateBuildXml,
-  validateUrl,
 } from "@pob4agents/core";
+import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
 import { isWeGameShareUrl } from "@pob4agents/importers";
 import {
   type BridgeClient,

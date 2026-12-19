@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, echoArg, formatSkillTypeExpression } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import { formatSkillTypeExpression } from "@pob4agents/game-data";
 import {
   querySupportsForward,
   querySupportsReverse,

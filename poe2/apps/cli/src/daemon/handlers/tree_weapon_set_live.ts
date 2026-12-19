@@ -9,10 +9,10 @@ import {
   GAME_ID,
   isRecord,
   isUnknownArray,
-  type NodeUnlockContext,
   readNonBlankString,
   readOptionalNumber,
 } from "@pob4agents/core";
+import type { NodeUnlockContext } from "@pob4agents/game-data";
 import { callEvalUnallocatedNotables } from "@pob4agents/lua-bridge";
 import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,

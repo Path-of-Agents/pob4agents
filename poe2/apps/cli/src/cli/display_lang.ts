@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  readStringOr,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
-} from "@pob4agents/core";
+import { readStringOr } from "@pob4agents/core";
+import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import { currentLang } from "../locale/locale_cfg.js";
 import type { CliCommandContext } from "./types.js";
 

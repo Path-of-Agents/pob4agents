@@ -4,10 +4,10 @@ import {
   EXIT_CODES,
   isRecord,
   isUnknownArray,
-  normalizePoe2EquipmentSlot,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,

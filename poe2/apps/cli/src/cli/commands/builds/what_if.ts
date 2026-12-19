@@ -5,10 +5,10 @@ import {
   EXIT_CODES,
   echoArg,
   isRecord,
-  normalizePoe2EquipmentSlot,
   ownValue,
   resolveSchemaErrorCode,
 } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   MAX_CHARACTER_LEVEL,
   MAX_GEM_LEVEL,

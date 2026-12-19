@@ -6,12 +6,11 @@ import {
   echoArg,
   foldHan,
   GAME_ID,
-  type NodeUnlockConstraint,
-  normalizePoe2EquipmentSlot,
   ownValue,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import { type NodeUnlockConstraint, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { findTreeLua, readTreeLuaNodes } from "@pob4agents/lua-bridge";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {

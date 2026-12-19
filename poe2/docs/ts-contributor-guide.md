@@ -129,6 +129,7 @@ flowchart TD
   cli --> bridge
   cli --> solvers
   cli --> craft
+  cli --> gamedata
   cli --> core
   cli --> schema
 ```

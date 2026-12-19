@@ -18,9 +18,9 @@ import {
   readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import type { RedTextGateSummary } from "@pob4agents/schema";
 import type { DaemonRpcHost } from "../types.js";

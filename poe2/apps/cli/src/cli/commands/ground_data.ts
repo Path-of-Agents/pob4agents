@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { AppError, EXIT_CODES, echoArg, isRecord, readStringOr } from "@pob4agents/core";
 import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
   evaluateFactCardAssertionValue,
   type FactCardProbeAssertion,
   type FactCardProbeOutcome,
   type FactCardProbeRunner,
   type GroundVerificationReport,
-  isRecord,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   createEngineDirFactProbeRunner,
   type DataQueryKind,

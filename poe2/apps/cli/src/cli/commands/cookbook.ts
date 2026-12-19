@@ -3,17 +3,19 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   AppError,
-  COOKBOOK_PREFILL_MAX_CHARS,
-  type CookbookOverlapWarning,
   EXIT_CODES,
   echoArg,
-  encodeCookbookPrefill,
   hasPrototypePollutionKey,
   isLoopbackHost,
   isRecord,
   POB2_ENV_KEYS,
-  validateCookbookSubmissionV2,
 } from "@pob4agents/core";
+import {
+  COOKBOOK_PREFILL_MAX_CHARS,
+  type CookbookOverlapWarning,
+  encodeCookbookPrefill,
+  validateCookbookSubmissionV2,
+} from "@pob4agents/game-data";
 import { getGameDataStore } from "@pob4agents/importers";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";

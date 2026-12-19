@@ -9,15 +9,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import {
-  AppError,
-  EXIT_CODES,
   type MemoryContext,
   type MemoryEntry,
   type MemorySource,
   parseMemoryStore,
   validateMemoryEntry,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { atomicWriteJson, releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
 
 export const MEMORY_STORE_SCHEMA = 1;

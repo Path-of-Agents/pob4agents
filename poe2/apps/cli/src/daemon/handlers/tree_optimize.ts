@@ -21,14 +21,13 @@ import {
 } from "@pob4agents/analyzer";
 import {
   AppError,
-  buildUnlockContextFromInfo,
   EXIT_CODES,
   GAME_ID,
-  type NodeUnlockContext,
   readNonBlankString,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
+import { buildUnlockContextFromInfo, type NodeUnlockContext } from "@pob4agents/game-data";
 import { MAX_CHARACTER_LEVEL, type TreeOptimizeMetric } from "@pob4agents/schema";
 import { buildTreeGraph, rankWheels, steinerShortestPath } from "@pob4agents/solvers";
 import { loadRuneInstillCatalog } from "../../assets/data_loader.js";

@@ -6,11 +6,10 @@ import {
   isRecord,
   isTruthyEnv,
   isUnknownArray,
-  normalizePoe2EquipmentSlot,
-  normalizeSquireEquipmentSlot,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot, normalizeSquireEquipmentSlot } from "@pob4agents/game-data";
 import type { DaemonRpcParams } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";

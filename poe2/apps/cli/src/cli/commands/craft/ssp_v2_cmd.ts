@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { cxToCraftPriceBook, orchestrateCraftV2 } from "@pob4agents/analyzer";
-import { AppError, checkInputItemRaw, EXIT_CODES } from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { type GoalSetInput, inspectItemText } from "@pob4agents/craft";
+import { checkInputItemRaw } from "@pob4agents/game-data";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
 import { parseIntFlag } from "../../args.js";
 import { resolveCliInput } from "../../clipboard.js";
