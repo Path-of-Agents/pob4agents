@@ -275,10 +275,11 @@ const UNREADABLE_POOL_CODES: ReadonlySet<string> = new Set(["EISDIR", "EACCES", 
  */
 export function loadRelicPoolFromFile(filePath: string): RelicPoolDoc {
   const resolvedPath = path.resolve(filePath);
+  // The pool is always a file the caller names, so a missing one is a bad request, not an asset.
   if (!fs.existsSync(resolvedPath)) {
     throw new AppError(
-      "POE2-ASSET-NOT-FOUND",
-      "AssetMissing",
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
       `Relic pool file not found: ${echoPath(resolvedPath)}`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,

@@ -174,11 +174,12 @@ describe("SSOT static data loaders", () => {
           err.code === "POE2-ASSET-NOT-FOUND" &&
           err.exitCode === EXIT_CODES.ENGINE_UNAVAILABLE,
       );
+      // A pool is never bundled: a missing one is the caller's error, code and exit alike.
       assert.throws(
         () => loadRelicPoolFromFile(path.join(tmpDir, "missing.json")),
         (err: unknown) =>
           err instanceof AppError &&
-          err.code === "POE2-ASSET-NOT-FOUND" &&
+          err.code === "POE2-INVALID-ARGS" &&
           err.exitCode === EXIT_CODES.INVALID_ARGS,
       );
     } finally {
