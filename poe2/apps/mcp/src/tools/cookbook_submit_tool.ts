@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
-import {
-  GAME_ID,
-  isLoopbackHost,
-  isRecord,
-  ownValue,
-  readOptionalString,
-  validateCookbookSubmissionV2,
-} from "@pob4agents/core";
+import { GAME_ID, isLoopbackHost, isRecord, ownValue, readOptionalString } from "@pob4agents/core";
+import { validateCookbookSubmissionV2 } from "@pob4agents/game-data";
 import {
   CookbookCategorySchema,
   CookbookEntityKindSchema,

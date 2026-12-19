@@ -294,6 +294,9 @@ importers:
       '@pob4agents/craft':
         specifier: workspace:*
         version: link:../../packages/craft
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
       '@pob4agents/importers':
         specifier: workspace:*
         version: link:../../packages/importers

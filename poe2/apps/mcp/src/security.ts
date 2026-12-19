@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import {
-  AppError,
-  isRecord,
-  redactSecrets,
-  redactSecretsForXml,
-  validateBuildXml,
-} from "@pob4agents/core";
+import { AppError, isRecord, redactSecrets, redactSecretsForXml } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 
 export { redactSecretsForXml };
 
