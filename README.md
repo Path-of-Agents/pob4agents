@@ -153,7 +153,7 @@
     ```
   - **macOS / Linux**：
     ```bash
-    POB2_SOURCE=gitcode curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | bash
+    curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | POB2_SOURCE=gitcode bash
     ```
   - **零 GitHub 引擎初始化与更新（`poe2-v0.1.3+` 正式生效）**：自 `poe2-v0.1.3` 起，每次 `poe2-v*` 发版都会将瘦身无头引擎 `pob2-engine.zip`（约 5.0 MB）与 PobTools-zh 桥接汉化包 `pob2-zh-pack.zip`（约 4.3 MB）写入 `SHA256SUMS.txt`、经 Ed25519 `.sig` 强校验并同步到 GitCode Release。国内环境可直接运行 `pob2 bootstrap --source gitcode`（或 `POB2_SOURCE=gitcode pob2 bootstrap`）、`pob2 update --source gitcode`、`pob2 update --check --source gitcode`，全程不请求 GitHub；需要固定版本时可加 `POB2_RELEASE_TAG=poe2-vX.Y.Z`。
   - **版本边界**：现网 `poe2-v0.1.2` 尚未包含上述两个归档；在 `0.1.2` 上初始化引擎若直连 GitHub 失败，仍需配合 `--proxy` / `POB2_PROXY`、`--mirror` / `POB2_GITHUB_MIRROR` 或 `--from-dir`。

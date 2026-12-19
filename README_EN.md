@@ -163,7 +163,7 @@ In Chinese / mainland China environments, skip direct GitHub downloads and **pri
     ```
   - **macOS / Linux**:
     ```bash
-    POB2_SOURCE=gitcode curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | bash
+    curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | POB2_SOURCE=gitcode bash
     ```
   - **Zero-GitHub engine bootstrap & updates (`poe2-v0.1.3+`)**: starting with `poe2-v0.1.3`, every `poe2-v*` release publishes two slim archives — `pob2-engine.zip` (~5.0 MB, headless PoB2 engine) and `pob2-zh-pack.zip` (~4.3 MB, PobTools-zh bridge and localization) — signed in `SHA256SUMS.txt` + Ed25519 `.sig` and mirrored to GitCode Releases. Run `pob2 bootstrap --source gitcode` (or `POB2_SOURCE=gitcode pob2 bootstrap`), `pob2 update --source gitcode`, and `pob2 update --check --source gitcode` without hitting GitHub; optionally pin a release via `POB2_RELEASE_TAG=poe2-vX.Y.Z`.
   - **Release boundary**: `poe2-v0.1.2` does **not** include those two archives yet. On `0.1.2`, if direct GitHub engine downloads fail, pass `--proxy` / `POB2_PROXY`, `--mirror` / `POB2_GITHUB_MIRROR`, or `--from-dir`.
