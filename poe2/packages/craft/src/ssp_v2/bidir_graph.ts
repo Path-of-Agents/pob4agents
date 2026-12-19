@@ -5,6 +5,10 @@
  */
 
 import type { PriceBook } from "../price_book.js";
+import {
+  formatUnmeasuredTargetWarning,
+  isUnmeasuredWeightOnlyTarget,
+} from "../rules/state_helpers.js";
 import type { BaseItemEntry } from "../types.js";
 import {
   type HyperedgeAction,
@@ -362,6 +366,11 @@ export function collectInitialWarnings(
   const warnings: string[] = [...pb.warnings];
   if (!bEntry.hasMeasuredWeights) {
     warnings.push(`底材 \`${bEntry.poe2dbSlug}\` 常规权重未实测（confidence=unmeasured）。`);
+  }
+  for (const tgt of goalSet.allTargets) {
+    if (isUnmeasuredWeightOnlyTarget(tgt)) {
+      warnings.push(formatUnmeasuredTargetWarning(tgt.label, bEntry.poe2dbSlug));
+    }
   }
   if (graph.stats.truncated) {
     warnings.push(

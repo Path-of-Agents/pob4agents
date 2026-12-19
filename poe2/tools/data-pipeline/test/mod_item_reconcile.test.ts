@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  collectCraftableBaseTagSetsBySlug,
   compileModsviewWeights,
-  deriveSlugTagsFromBases,
   evaluateModItemWeight,
+  isModEligibleForSlugBases,
   type ModsviewWeightsDoc,
   type Pob2BaseItem,
   parseModItemLua,
@@ -100,18 +101,21 @@ describe("ModItem.lua parsing and ModsView reconciliation", () => {
       false,
     );
 
-    const slugTags = deriveSlugTagsFromBases(SAMPLE_BASES);
-    const oneHandMaceTags = slugTags.get("One_Hand_Maces");
-    const twoHandMaceTags = slugTags.get("Two_Hand_Maces");
-    assert.ok(oneHandMaceTags !== undefined && twoHandMaceTags !== undefined);
+    const slugBaseTagSets = collectCraftableBaseTagSetsBySlug(SAMPLE_BASES);
+    const oneHandMaceSets = slugBaseTagSets.get("One_Hand_Maces");
+    const twoHandMaceSets = slugBaseTagSets.get("Two_Hand_Maces");
+    assert.ok(oneHandMaceSets !== undefined && oneHandMaceSets[0] !== undefined);
+    assert.ok(twoHandMaceSets !== undefined && twoHandMaceSets[0] !== undefined);
 
     const mr1 = itemMods.find((m) => m.id === "MaximumRage1");
     const mr2h1 = itemMods.find((m) => m.id === "MaximumRageTwoHand1");
     assert.ok(mr1 !== undefined && mr2h1 !== undefined);
-    assert.equal(evaluateModItemWeight(mr1, oneHandMaceTags), 1);
-    assert.equal(evaluateModItemWeight(mr1, twoHandMaceTags), 0);
-    assert.equal(evaluateModItemWeight(mr2h1, oneHandMaceTags), 0);
-    assert.equal(evaluateModItemWeight(mr2h1, twoHandMaceTags), 1);
+    assert.equal(evaluateModItemWeight(mr1, oneHandMaceSets[0]), 1);
+    assert.equal(evaluateModItemWeight(mr1, twoHandMaceSets[0]), 0);
+    assert.equal(evaluateModItemWeight(mr2h1, oneHandMaceSets[0]), 0);
+    assert.equal(evaluateModItemWeight(mr2h1, twoHandMaceSets[0]), 1);
+    assert.equal(isModEligibleForSlugBases(mr1, oneHandMaceSets), true);
+    assert.equal(isModEligibleForSlugBases(mr1, twoHandMaceSets), false);
 
     const baseDoc = makeBaseModsviewDoc();
     const rec1 = reconcileModsviewWithModItemLua(baseDoc, itemMods, SAMPLE_BASES);
@@ -147,5 +151,117 @@ describe("ModItem.lua parsing and ModsView reconciliation", () => {
     // 2nd reconciliation pass is strictly 0-drift idempotent
     const rec2 = reconcileModsviewWithModItemLua(compiled, itemMods, SAMPLE_BASES);
     assert.equal(rec2.addedCount, 0);
+  });
+
+  it("evaluates per real base without synthetic majority tag merging, preventing cross-base leakage and handling Traps tags accurately", () => {
+    // Counterexample to synthetic tag-merging: 3 bases each carry a distinct blocking tag (b, c, d).
+    // Majority tag merging would drop b/c/d and fall through to default=1, falsely accepting the mod;
+    // exact per-base evaluation gets 0 on every real base.
+    const heterogeneousBases: readonly Pob2BaseItem[] = [
+      {
+        name: "Alpha Base",
+        type: "Test",
+        baseSlug: "Test_Class",
+        tags: ["shared", "block_a", "default"],
+      },
+      {
+        name: "Beta Base",
+        type: "Test",
+        baseSlug: "Test_Class",
+        tags: ["shared", "block_b", "default"],
+      },
+      {
+        name: "Gamma Base",
+        type: "Test",
+        baseSlug: "Test_Class",
+        tags: ["shared", "block_c", "default"],
+      },
+    ];
+    const blockedEverywhere = {
+      weightKey: ["block_a", "block_b", "block_c", "default"],
+      weightVal: [0, 0, 0, 1],
+    };
+    const testSets = collectCraftableBaseTagSetsBySlug(heterogeneousBases).get("Test_Class");
+    assert.ok(testSets !== undefined && testSets.length === 3);
+    assert.equal(isModEligibleForSlugBases(blockedEverywhere, testSets), false);
+
+    // Outlier protection: 1 untagged Demigod shield among str tower shields neither leaks ES mods
+    // nor vetoes standard str_armour mods.
+    const shieldBases: readonly Pob2BaseItem[] = [
+      {
+        name: "Aged Tower Shield",
+        type: "Shield",
+        baseSlug: "Shields_str",
+        tags: ["armour", "default", "shield", "str_armour", "str_shield"],
+      },
+      {
+        name: "Barricade Tower Shield",
+        type: "Shield",
+        baseSlug: "Shields_str",
+        tags: ["armour", "default", "shield", "str_armour", "str_shield"],
+      },
+      {
+        name: "Golden Shield",
+        type: "Shield",
+        baseSlug: "Shields_str",
+        tags: ["armour", "default", "shield"],
+      },
+    ];
+    const shieldSets = collectCraftableBaseTagSetsBySlug(shieldBases).get("Shields_str");
+    assert.ok(shieldSets !== undefined && shieldSets.length === 3);
+    const esMod = {
+      weightKey: ["str_armour", "shield", "default"],
+      weightVal: [0, 1, 0],
+    };
+    const strArmourMod = {
+      weightKey: ["str_armour", "default"],
+      weightVal: [1, 0],
+    };
+    assert.equal(isModEligibleForSlugBases(esMod, shieldSets), false);
+    assert.equal(isModEligibleForSlugBases(strArmourMod, shieldSets), true);
+
+    // PoB2 1.0 Traps (Data/Bases/traptool.lua): every Trap base carries two_hand_weapon + weapon + ranged + trap.
+    const trapBases: readonly Pob2BaseItem[] = [
+      {
+        name: "Basket Trap",
+        type: "Trap",
+        baseSlug: "Traps",
+        tags: [
+          "default",
+          "ezomyte_basetype",
+          "ranged",
+          "trap",
+          "two_hand_weapon",
+          "twohand",
+          "weapon",
+        ],
+      },
+      {
+        name: "Masterwork Trap",
+        type: "Trap",
+        baseSlug: "Traps",
+        tags: [
+          "default",
+          "ranged",
+          "thebeast_basetype",
+          "trap",
+          "two_hand_weapon",
+          "twohand",
+          "weapon",
+        ],
+      },
+    ];
+    const trapSets = collectCraftableBaseTagSetsBySlug(trapBases).get("Traps");
+    assert.ok(trapSets !== undefined && trapSets.length === 2);
+    const trapColdMod = {
+      weightKey: ["one_hand_weapon", "crossbow", "trap", "default"],
+      weightVal: [0, 1, 1, 0],
+    };
+    const oneHandOnlyMod = {
+      weightKey: ["two_hand_weapon", "weapon", "default"],
+      weightVal: [0, 1, 0],
+    };
+    assert.equal(isModEligibleForSlugBases(trapColdMod, trapSets), true);
+    assert.equal(isModEligibleForSlugBases(oneHandOnlyMod, trapSets), false);
   });
 });

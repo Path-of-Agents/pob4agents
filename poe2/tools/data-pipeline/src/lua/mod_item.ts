@@ -92,44 +92,31 @@ export function parseModItemLua(source: string): Pob2ItemMod[] {
 }
 
 /**
- * Derives canonical item tag sets per `baseSlug` from PoB2 `Data/Bases/*.lua` entries.
- * Excludes special non-craftable bases (`demigods`, `not_for_sale`) and keeps modal tags
- * (>= 50% prevalence within the slug) plus `"default"`.
+ * Collects exact per-base craft tag sets grouped by `baseSlug` from PoB2 `Data/Bases/*.lua`.
+ * Excludes non-craftable reward/untradeable bases (`demigods`, `not_for_sale`) and strips
+ * non-normal-pool / per-base runtime-lock tags (`genesis_tree_*`, `no_*`, `*_implicit_skill`,
+ * `ezomyte_basetype`), while NEVER merging tags across different bases into synthetic tag sets.
  */
-export function deriveSlugTagsFromBases(
+export function collectCraftableBaseTagSetsBySlug(
   bases: readonly Pob2BaseItem[],
-): Map<string, ReadonlySet<string>> {
-  const bySlug = new Map<string, Pob2BaseItem[]>();
+): Map<string, readonly ReadonlySet<string>[]> {
+  const out = new Map<string, ReadonlySet<string>[]>();
   for (const base of bases) {
     if (base.tags.includes("demigods") || base.tags.includes("not_for_sale")) {
       continue;
     }
-    const list = bySlug.get(base.baseSlug);
+    const baseTags = new Set<string>(["default"]);
+    for (const tag of base.tags) {
+      if (!isExcludedBaseTag(tag)) {
+        baseTags.add(tag);
+      }
+    }
+    const list = out.get(base.baseSlug);
     if (list !== undefined) {
-      list.push(base);
+      list.push(baseTags);
     } else {
-      bySlug.set(base.baseSlug, [base]);
+      out.set(base.baseSlug, [baseTags]);
     }
-  }
-
-  const out = new Map<string, ReadonlySet<string>>();
-  for (const [slug, list] of bySlug.entries()) {
-    const counts = new Map<string, number>();
-    for (const base of list) {
-      for (const tag of base.tags) {
-        if (!isExcludedBaseTag(tag)) {
-          counts.set(tag, (counts.get(tag) ?? 0) + 1);
-        }
-      }
-    }
-    const threshold = Math.ceil(list.length / 2);
-    const canonical = new Set<string>(["default"]);
-    for (const [tag, count] of counts.entries()) {
-      if (count >= threshold) {
-        canonical.add(tag);
-      }
-    }
-    out.set(slug, canonical);
   }
   return out;
 }
@@ -137,16 +124,45 @@ export function deriveSlugTagsFromBases(
 /** Evaluates PoE first-match-wins `weightKey` / `weightVal` lookup against a base's tag set. */
 export function evaluateModItemWeight(
   mod: Pick<Pob2ItemMod, "weightKey" | "weightVal">,
-  slugTags: ReadonlySet<string>,
+  baseTags: ReadonlySet<string>,
 ): number {
   const len = Math.min(mod.weightKey.length, mod.weightVal.length);
   for (let i = 0; i < len; i += 1) {
     const key = mod.weightKey[i];
-    if (key !== undefined && slugTags.has(key)) {
+    if (key !== undefined && baseTags.has(key)) {
       return mod.weightVal[i] ?? 0;
     }
   }
   return 0;
+}
+
+/**
+ * Evaluates a `ModItem.lua` entry against each real craftable base in a slug independently
+ * (exact PoB2 `Classes/Item.lua:GetModSpawnWeight` first-match rule per base) and returns true
+ * when at least a majority of craftable bases in the slug can roll the mod.
+ * Evaluating per real base avoids synthetic tag-set merging bugs (where mutually exclusive or
+ * per-base blocking tags get dropped or combined across distinct bases) while still preventing
+ * single-base outliers (e.g. untagged Demigod bases or niche sub-bases) from polluting or vetoing
+ * the slug-wide pool.
+ */
+export function isModEligibleForSlugBases(
+  mod: Pick<Pob2ItemMod, "weightKey" | "weightVal">,
+  baseTagSets: readonly ReadonlySet<string>[],
+): boolean {
+  if (baseTagSets.length === 0) {
+    return false;
+  }
+  const threshold = Math.ceil(baseTagSets.length / 2);
+  let matchingBases = 0;
+  for (const baseTags of baseTagSets) {
+    if (evaluateModItemWeight(mod, baseTags) > 0) {
+      matchingBases += 1;
+      if (matchingBases >= threshold) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -164,7 +180,7 @@ export function reconcileModsviewWithModItemLua(
   itemMods: readonly Pob2ItemMod[],
   bases: readonly Pob2BaseItem[],
 ): ReconcileModsviewResult {
-  const slugTagMap = deriveSlugTagsFromBases(bases);
+  const slugBaseTagSets = collectCraftableBaseTagSetsBySlug(bases);
   const nextClasses: Record<string, ModsviewClass> = {};
   const updatedSlugs: string[] = [];
   let addedCount = 0;
@@ -174,9 +190,9 @@ export function reconcileModsviewWithModItemLua(
     if (cls === undefined) {
       continue;
     }
-    const slugTags = slugTagMap.get(slug);
+    const baseTagSets = slugBaseTagSets.get(slug);
     const existingNormal = cls.pools.normal ?? [];
-    if (slugTags === undefined) {
+    if (baseTagSets === undefined || baseTagSets.length === 0) {
       nextClasses[slug] = cls;
       continue;
     }
@@ -194,7 +210,7 @@ export function reconcileModsviewWithModItemLua(
 
     const additions: ModsviewModEntry[] = [];
     for (const mod of itemMods) {
-      if (evaluateModItemWeight(mod, slugTags) <= 0) {
+      if (!isModEligibleForSlugBases(mod, baseTagSets)) {
         continue;
       }
       if (existingIds.has(mod.id)) {

@@ -12,12 +12,14 @@ import { percentileSorted } from "../prng.js";
 import {
   cloneCraftingState,
   createCraftingState,
+  formatUnmeasuredTargetWarning,
   hasDesecratedMod,
   hasFracturedCraftedMod,
   hasFracturedMod,
   hasOpenPrefix,
   hasOpenSuffix,
   isTargetSatisfied,
+  isUnmeasuredWeightOnlyTarget,
   lowestConfidence,
 } from "../rules/state_helpers.js";
 import {
@@ -302,6 +304,10 @@ export class CraftMdpSolver {
     if (!bEntry.hasMeasuredWeights) {
       warnings.push(`底材 \`${bEntry.poe2dbSlug}\` 常规权重未实测（confidence=unmeasured）。`);
     }
+    const unmeasuredTargets = targets.filter(isUnmeasuredWeightOnlyTarget);
+    for (const ut of unmeasuredTargets) {
+      warnings.push(formatUnmeasuredTargetWarning(ut.label, bEntry.poe2dbSlug));
+    }
 
     const freshTotal = (values.get(freshCode) ?? MDP_INF_COST) + baseCostEx;
     const startPolicyAct = policy.get(startCode);
@@ -344,7 +350,7 @@ export class CraftMdpSolver {
       playbook.length > 0
         ? playbook.map((s) => s.weightConfidence)
         : cands.slice(0, 5).map((a) => a.weightConfidence);
-    if (!bEntry.hasMeasuredWeights) confs.push("unmeasured");
+    if (!bEntry.hasMeasuredWeights || unmeasuredTargets.length > 0) confs.push("unmeasured");
     const overallConf: WeightConfidence = confs.length > 0 ? lowestConfidence(confs) : "unmeasured";
 
     return {

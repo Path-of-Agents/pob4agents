@@ -6,6 +6,7 @@ import {
   CraftMdpSolver,
   CraftSspV2Solver,
   stripNumbersToPattern as craftStripNumbersToPattern,
+  createCraftingState,
   inspectItemText,
   PriceBook,
 } from "../src/index.js";
@@ -394,9 +395,7 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
     ].join("\n");
     const rep6 = inspectItemText(fullSixRare, engine);
     const counts6 = effectiveAffixCounts(rep6.state);
-    assert.equal(counts6.nPref, 3);
-    assert.equal(counts6.nSuff, 3);
-    assert.equal(counts6.openTotal, 0);
+    assert.deepEqual(counts6, { nPref: 3, nSuff: 3 });
 
     const targets = [
       engine.resolveTarget("One_Hand_Maces", "T1 increased Physical Damage", 82),
@@ -444,6 +443,7 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
       "+4 to Level of all Melee Skills",
     ].join("\n");
     const rep5 = inspectItemText(fiveModRare, engine);
+    assert.deepEqual(effectiveAffixCounts(rep5.state), { nPref: 3, nSuff: 2 });
     const mdp5 = stateToMdpKey(rep5.state, targets);
     const v2_5 = craftingStateToV2State(rep5.state, goalSet);
     assert.equal(mdp5.nPref + mdp5.nSuff, 5);
@@ -512,6 +512,104 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
     assert.equal(
       coreStripNumbersToPattern("Adds (10-16) to (18-26) Physical Damage"),
       "adds # to # physical damage",
+    );
+  });
+
+  it("reports unmeasured confidence and honest warnings for weight=0 ModItem.lua backfill targets across actions, MDP, and SSPv2", () => {
+    const base = engine.resolveBase("Crown Mace");
+    const rageTarget = engine.resolveTarget(base.poe2dbSlug, "Maximum Rage", 82);
+    assert.ok(rageTarget.matchingModIds.size > 0);
+    assert.equal(
+      rageTarget.matchingEntries.every(
+        (m) => m.weight === 0 && m.weightConfidence === "unmeasured",
+      ),
+      true,
+    );
+
+    // 1. Exalted Orb on open-slot Rare Crown Mace must NEVER report verified_community
+    const openRare = createCraftingState(base, 82, { rarity: "RARE" });
+    const exaltRes = engine.evaluateAction(openRare, rageTarget.matchingModIds, "Exalted Orb");
+    assert.equal(exaltRes.hitProbability, 0);
+    assert.ok(exaltRes.eligiblePoolWeight > 0);
+    assert.equal(exaltRes.weightConfidence, "unmeasured");
+    assert.equal(exaltRes.notes.includes("target_weight_unmeasured"), true);
+    assert.equal(exaltRes.notes.includes("ModItem.lua"), true);
+
+    // 2. Prefix-only Omen of Sinistral Exaltation genuinely cannot hit Suffix Maximum Rage -> stays verified_community
+    const sinistralExalt = engine.evaluateAction(
+      openRare,
+      rageTarget.matchingModIds,
+      "Exalted Orb",
+      ["Omen of Sinistral Exaltation"],
+    );
+    assert.equal(sinistralExalt.hitProbability, 0);
+    assert.equal(sinistralExalt.weightConfidence, "verified_community");
+    assert.equal(sinistralExalt.notes.includes("target_weight_unmeasured"), false);
+
+    // 3. Transmutation, Alchemy, Chaos, and Bone also downgrade to unmeasured with explicit note
+    const normalState = createCraftingState(base, 82, { rarity: "NORMAL" });
+    const transmuteRes = engine.evaluateAction(
+      normalState,
+      rageTarget.matchingModIds,
+      "Orb of Transmutation",
+    );
+    assert.equal(transmuteRes.weightConfidence, "unmeasured");
+    assert.equal(transmuteRes.notes.includes("target_weight_unmeasured"), true);
+
+    const alchRes = engine.evaluateAction(normalState, rageTarget.matchingModIds, "Orb of Alchemy");
+    assert.equal(alchRes.weightConfidence, "unmeasured");
+    assert.equal(alchRes.notes.includes("target_weight_unmeasured"), true);
+
+    const oneModRare = inspectItemText(
+      [
+        "Rarity: RARE",
+        "One Mod Mace",
+        "Crown Mace",
+        "Item Level: 82",
+        "Implicits: 0",
+        "Adds 13 to 24 Physical Damage",
+      ].join("\n"),
+      engine,
+    ).state;
+    const chaosRes = engine.evaluateAction(oneModRare, rageTarget.matchingModIds, "Chaos Orb");
+    assert.equal(chaosRes.weightConfidence, "unmeasured");
+    assert.equal(chaosRes.notes.includes("target_weight_unmeasured"), true);
+
+    const boneRes = engine.evaluateAction(openRare, rageTarget.matchingModIds, "Ancient Jawbone");
+    assert.equal(boneRes.weightConfidence, "unmeasured");
+    assert.equal(boneRes.notes.includes("target_weight_unmeasured"), true);
+
+    // 4. CraftMdpSolver.planCraft must report weightConfidence=unmeasured + explicit warning
+    const priceBook = PriceBook.build();
+    const mdpSolver = new CraftMdpSolver(engine);
+    const mdpPlan = mdpSolver.planCraft("Crown Mace", 82, ["Maximum Rage"], {
+      priceBook,
+      nSims: 25,
+      seed: 42,
+    });
+    assert.equal(mdpPlan.weightConfidence, "unmeasured");
+    assert.equal(
+      mdpPlan.warnings.some(
+        (w) => w.includes("[UNMEASURED_TARGET_WEIGHT]") && w.includes("weight=0"),
+      ),
+      true,
+    );
+
+    // 5. CraftSspV2Solver.planCraftV2 must surface unmeasured-weight reason + warning (not bare impossibility)
+    const v2Solver = new CraftSspV2Solver(engine);
+    const v2Plan = v2Solver.planCraftV2(
+      "Crown Mace",
+      82,
+      { mustHave: ["Maximum Rage"] },
+      { priceBook, nSims: 25, seed: 42 },
+    );
+    assert.equal(v2Plan.feasible, false);
+    assert.ok(v2Plan.infeasibleReason !== null);
+    assert.equal(v2Plan.infeasibleReason.includes("weight=0"), true);
+    assert.equal(v2Plan.infeasibleReason.includes("ModItem.lua"), true);
+    assert.equal(
+      v2Plan.warnings.some((w) => w.includes("[UNMEASURED_TARGET_WEIGHT]")),
+      true,
     );
   });
 });

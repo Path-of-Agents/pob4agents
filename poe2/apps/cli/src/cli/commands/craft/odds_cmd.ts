@@ -173,7 +173,8 @@ export async function handleCraftOdds(
         : {}),
       ...stale,
     };
-    const md = `[${engine.patch}] ${ev.lever.name} -> hit ${(ev.hitProbability * 100).toFixed(4)}% (${ev.targetWeight}/${ev.eligiblePoolWeight}) | confidence=${ev.weightConfidence}`;
+    const noteLine = ev.notes.includes("target_weight_unmeasured") ? `\n- [Note] ${ev.notes}` : "";
+    const md = `[${engine.patch}] ${ev.lever.name} -> hit ${(ev.hitProbability * 100).toFixed(4)}% (${ev.targetWeight}/${ev.eligiblePoolWeight}) | confidence=${ev.weightConfidence}${noteLine}`;
     return emitCommandOutput(ctx, payload, withStaleBaseNote(md, stale));
   }
 
