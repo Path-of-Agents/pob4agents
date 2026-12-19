@@ -13,7 +13,7 @@ import {
 import { parseModRunesLua } from "../lua/parsers.js";
 import { parseWithSchema } from "../schemas.js";
 import { isRecord } from "../types.js";
-import { assertSafeOutDir, resolveDefaultSsotDataDir } from "./emit_ssot.js";
+import { resolveDefaultSsotDataDir } from "./emit_ssot.js";
 import { REPOE2_BASE_URL } from "./ingress_external.js";
 import { readGzJsonFile, stageAndWriteSsotAssets } from "./ssot_staging.js";
 
@@ -316,7 +316,6 @@ export async function syncSoulCoreMetadataToCatalog(
   options: SyncSoulCoreMetadataOptions,
 ): Promise<SyncSoulCoreMetadataReport> {
   const absDataDir = path.resolve(options.assetsDataDir);
-  assertSafeOutDir(absDataDir);
 
   const catalogPath = path.join(absDataDir, "rune_instill_catalog.json.gz");
   if (!fs.existsSync(catalogPath)) {

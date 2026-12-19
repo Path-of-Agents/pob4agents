@@ -2,7 +2,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdir, open } from "node:fs/promises";
 import path from "node:path";
-import type { CookbookOverlapWarning } from "@pob4agents/core";
+import type { CookbookOverlapWarning } from "@pob4agents/game-data";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 
 export type SubmissionRecordStatus = "queued_local" | "bridged_github";

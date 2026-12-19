@@ -2,14 +2,16 @@
 import {
   AppError,
   EXIT_CODES,
-  isSquireItemSetTitle,
   readOptionalBoolean,
   readOptionalNumber,
   readOptionalString,
   readStringOr,
+} from "@pob4agents/core";
+import {
+  isSquireItemSetTitle,
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { captureDigest, diffDigest, statDrift } from "@pob4agents/lua-bridge";
 import type {
   BuildSetEntry,

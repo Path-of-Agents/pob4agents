@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  GAME_ID,
-  normalizePoe2EquipmentSlot,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, GAME_ID } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   applyTradeFilters,
   buildBasicSecurableQuery,

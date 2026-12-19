@@ -5,15 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  evaluatePatch10SupportGuard,
+  parseGemsSupportLuaText,
+  parseSkillsSupportLuaText,
+} from "@pob4agents/game-data";
+import {
   querySupportsForward,
   querySupportsReverse,
 } from "../src/game_data/data_query_supports.js";
-import {
-  parseGemsSupportLuaText,
-  parseSkillsSupportLuaText,
-} from "../src/game_data/gem_support_parser.js";
 import { clearGameDataStoreCache, GameDataStore } from "../src/game_data/store.js";
-import { evaluatePatch10SupportGuard } from "../src/game_data/support_patch10_guard.js";
 
 const SAMPLE_GEMS_LUA_PRE10 = [
   "-- Generated sample Gems.lua (pre-1.0 snapshot with CRLF & nested comments)",

@@ -1,0 +1,86 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "baseType": "Attuned Wand",
+  "baseSlug": "Wands",
+  "ilvl": 82,
+  "targets": [
+    "(105-119)% increased Spell Damage (<=T2)"
+  ],
+  "expectedCostEx": 110.6543333333333,
+  "expectedCostDiv": 0.24589851851851843,
+  "p50CostEx": 81.09999999999997,
+  "p80CostEx": 183.74000000000012,
+  "p95CostEx": 310.33500000000015,
+  "restartRate": 0.9566666666666667,
+  "mdpStatesSolved": 62,
+  "mdpIterations": 4,
+  "recommendation": "craft",
+  "weightConfidence": "verified_community",
+  "policySteps": [
+    {
+      "stepIndex": 1,
+      "stage": "NORMAL (0P/0S)",
+      "action": "Greater Orb of Transmutation",
+      "omens": [],
+      "goal": "(105-119)% increased Spell Damage (<=T2)",
+      "stepCostEx": 0.3,
+      "hitProbability": 0.005494505494505495,
+      "onMiss": "止损重开（换白底重新起手）",
+      "weightConfidence": "verified_community",
+      "notes": ""
+    }
+  ],
+  "candidateActions": [
+    {
+      "lever": "Orb of Transmutation",
+      "omens": [],
+      "stepCostEx": 0.05,
+      "hitProbability": 0.0013111888111888112,
+      "expectedCostPerHitEx": 38.13333333333333,
+      "collateralRisk": 0,
+      "weightConfidence": "verified_community",
+      "notes": "floor=1",
+      "whittling": null
+    },
+    {
+      "lever": "Orb of Alchemy",
+      "omens": [],
+      "stepCostEx": 0.25,
+      "hitProbability": 0.0052344489620758106,
+      "expectedCostPerHitEx": 47.7605191704569,
+      "collateralRisk": 0,
+      "weightConfidence": "verified_community",
+      "notes": "4-mod Rare opener",
+      "whittling": null
+    },
+    {
+      "lever": "Greater Orb of Transmutation",
+      "omens": [],
+      "stepCostEx": 0.3,
+      "hitProbability": 0.005494505494505495,
+      "expectedCostPerHitEx": 54.599999999999994,
+      "collateralRisk": 0,
+      "weightConfidence": "verified_community",
+      "notes": "floor=55",
+      "whittling": null
+    },
+    {
+      "lever": "Perfect Orb of Transmutation",
+      "omens": [],
+      "stepCostEx": 2.5,
+      "hitProbability": 0.012448132780082987,
+      "expectedCostPerHitEx": 200.83333333333334,
+      "collateralRisk": 0,
+      "weightConfidence": "verified_community",
+      "notes": "floor=70",
+      "whittling": null
+    }
+  ],
+  "warnings": [],
+  "usedFallbackPrices": true,
+  "buyPriceEx": null,
+  "buyVsCraft": null,
+  "cxSource": "offline_baseline"
+}

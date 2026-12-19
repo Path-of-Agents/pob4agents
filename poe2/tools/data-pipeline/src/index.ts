@@ -16,7 +16,6 @@ export {
   readMaybeGzippedJson,
 } from "./assets/curated.js";
 export {
-  assertSafeOutDir,
   type CompiledSsotArtifacts,
   type CrossAssetInvariantReport,
   canonicalizeJson,

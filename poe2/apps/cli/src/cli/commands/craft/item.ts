@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { auditBuildAffinities } from "@pob4agents/analyzer";
 import {
-  type AffinityCatalogIndex,
   AppError,
   EXIT_CODES,
   echoArg,
   GAME_ID,
   isRecord,
   isUnknownArray,
-  normalizePoe2EquipmentSlot,
   readNumberOr,
   readStringOr,
 } from "@pob4agents/core";
 import { type CraftDataStore, inspectBasePool, inspectItemText } from "@pob4agents/craft";
+import { type AffinityCatalogIndex, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { lockSecurableQuery, priceSingleItem, queryGameData } from "@pob4agents/importers";
 import type { AffinityAuditResult } from "@pob4agents/schema";
 import { parseRealm } from "@pob4agents/solvers";

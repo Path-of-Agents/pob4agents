@@ -86,52 +86,6 @@ export {
 } from "./build_import/wegame/translate.js";
 export { decodeXmlEntities, readXmlAttr } from "./build_import/xml_text.js";
 export {
-  GROUND_1_0_RISK_SLUGS,
-  type Ground10RiskLevel,
-  type Ground10RiskMeta,
-  type Ground10Surface,
-  type GroundRiskOverrideHook,
-  type GroundVerificationStatus,
-  getGround10RiskMeta,
-  getGround10RiskSummary,
-} from "./game_data/ground_risk_1_0.js";
-export {
-  buildGemQualityRulesFromLua,
-  type CompanionRecord,
-  formatQualityStatLabel,
-  type GemGrantedEffectCarrier,
-  type GemQualityRuleRecord,
-  type GemQualityRulesFilterOptions,
-  type GemQualityStatEntry,
-  getGemGrantedEffectIds,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-  parseGemsLuaText,
-  parseQuestRewardsLuaText,
-  parseSkillQualityStatsLuaText,
-  parseSpectresLuaText,
-  parseUniquesLuaText,
-  type QuestRewardRecord,
-  type UniqueItemRecord,
-} from "./game_data/lua_parsers.js";
-export {
-  auditBaseItemTraps,
-  type BaseTrapAudit,
-  buildTabletRelicZhToEnMap,
-  formatTabletOrRelicForRealm,
-  ONE_USE_TABLET_UNIQUE_NAMES,
-  RELIC_BASES,
-  type RelicBaseEntry,
-  type ResolvedTabletOrRelicBase,
-  resolveTabletOrRelicBase,
-  resolveTabletUnique,
-  TABLET_BASES,
-  TABLET_UNIQUES,
-  type TabletBaseEntry,
-  type TabletUniqueEntry,
-  type TriRealmNameMap,
-} from "./game_data/tablet_relic_dict.js";
-export {
   buildCxPriceBook,
   CX_METADATA_TO_CANONICAL_KEY,
   type CxPriceBook,

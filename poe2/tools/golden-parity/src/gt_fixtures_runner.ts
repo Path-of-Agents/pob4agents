@@ -9,7 +9,7 @@ import {
   resolveCandidateTarget,
   runCommandAsync,
   runWithConcurrency,
-} from "./oracle/targets.js";
+} from "./targets.js";
 import {
   type GtConsistencySummary,
   isRecord,
@@ -216,7 +216,6 @@ async function probeCraftInspectBatch(
         failures.length === 0
           ? `verified ${entries.length} clipboard fixtures (${craftInspectOk} ok, ${craftInspectStructuredErrors} expected negative blocks, 0 crashes)`
           : failures.slice(0, 4).join(" | "),
-      diffs: [],
     },
   };
 }
@@ -305,7 +304,6 @@ async function probeTabletInspectBatch(
         failures.length === 0
           ? `verified CN ${cnOk}/${cnOfficial.length} & TW ${twOk}/${twOfficial.length} official tablets + ${tabOk}/${tabletResults.length} tablet inspect OK`
           : failures.slice(0, 4).join(" | "),
-      diffs: [],
     },
   };
 }
@@ -359,7 +357,6 @@ function evaluateTrilingualConsistency(craftRows: readonly CraftProbeRow[]): {
         mismatches.length === 0
           ? `verified ${consistent}/${total} EN/CN/TW trilingual groups 100% consistent (0 diffs)`
           : mismatches.slice(0, 4).join(" | "),
-      diffs: [],
     },
   };
 }
@@ -384,7 +381,6 @@ async function probeItemInspectSample(
         passed: true,
         skipped: true,
         detail: "Skipped gt.item_inspect_sample: 'item inspect' not mounted yet (pre-w1e-cli-full)",
-        diffs: [],
       },
     };
   }
@@ -420,7 +416,6 @@ async function probeItemInspectSample(
         failures.length === 0
           ? `verified ${okCount}/${sampleRes.length} trilingual gear/tablet/relic/charm fixtures via item inspect`
           : `failed item inspect: ${failures.join(", ")}`,
-      diffs: [],
     },
   };
 }
@@ -444,7 +439,6 @@ export async function runGtFixturesVerification(
           passed: true,
           skipped: true,
           detail: "Skipped external GT fixtures batch verification (apps/cli not built).",
-          diffs: [],
         },
       ],
     };
@@ -460,7 +454,6 @@ export async function runGtFixturesVerification(
           passed: false,
           skipped: false,
           detail: `GT fixtures clipboard directory not found: ${clipboardRoot}`,
-          diffs: [],
         },
       ],
     };

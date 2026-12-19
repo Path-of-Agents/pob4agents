@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { CookbookOverlapWarning } from "@pob4agents/core";
+import type { CookbookOverlapWarning } from "@pob4agents/game-data";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import { escapeHtml } from "../cookbook/markdown_html.js";
 import { renderPageShell, renderValidationErrorListHtml } from "./html.js";

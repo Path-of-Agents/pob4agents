@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, normalizeLookupKey } from "@pob4agents/core";
+import type { UniqueItemRecord } from "@pob4agents/game-data";
+import { resolveTabletUnique, TABLET_UNIQUES } from "@pob4agents/game-data";
 import type { Poe2ReferenceEntry, Trade2Realm } from "@pob4agents/schema";
 import { matchesNeedle } from "./data_query_gems.js";
-import type { UniqueItemRecord } from "./lua_parsers.js";
 import type { GameDataStore } from "./store.js";
-import { resolveTabletUnique, TABLET_UNIQUES } from "./tablet_relic_dict.js";
 
 export interface QueryUniquesResult {
   readonly items: Record<string, unknown>[];

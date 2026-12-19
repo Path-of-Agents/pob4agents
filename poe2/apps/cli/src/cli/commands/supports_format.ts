@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { AppError, EXIT_CODES, echoArg, formatSkillTypeExpression } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import { formatSkillTypeExpression, UNOBTAINABLE_1_0_LABEL } from "@pob4agents/game-data";
 import {
   querySupportsForward,
   querySupportsReverse,
   type SupportsForwardQueryResult,
   type SupportsReverseQueryResult,
-  UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";

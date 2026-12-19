@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isRecord, isUnknownArray, ownValue, readNumberOr } from "@pob4agents/core";
 import {
   formatSquireItemSetTitle,
-  isRecord,
   isSquireSkillGemIdentity,
-  isUnknownArray,
-  ownValue,
-  readNumberOr,
   SQUIRE_ASCENDANCY_NODE_ID,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { SquireEquipmentSlotName } from "@pob4agents/schema";
 import { pob2XmlAttr } from "../xml_text.js";
 import type { D2CoreEngineTables } from "./engine_tables.js";

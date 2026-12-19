@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { xmlToShareCode } from "@pob4agents/core";
 import {
   parseSquireSignalsFromXml,
   SQUIRE_ASCENDANCY_NODE_ID,
@@ -8,8 +9,7 @@ import {
   SQUIRE_SKILL_ID,
   SQUIRE_SKILL_NAME,
   SQUIRE_SKILL_NAME_ZH_CN,
-  xmlToShareCode,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { createNetHttpClient } from "@pob4agents/platform";
 import type { D2CorePlanDetail } from "../src/build_import/d2core/client.js";
 import { convertD2CorePlanToPob2Xml } from "../src/build_import/d2core/convert.js";

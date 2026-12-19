@@ -5,6 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  buildGemQualityRulesFromLua,
+  GROUND_1_0_RISK_SLUGS,
+  getGemGrantedEffectIds,
+  parseGemsLuaText,
+  parseQuestRewardsLuaText,
+  parseSkillQualityStatsLuaText,
+} from "@pob4agents/game-data";
+import {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
   GameDataStore,
@@ -12,14 +20,6 @@ import {
   queryGameData,
   verifyGroundFactCards,
 } from "@pob4agents/importers";
-import {
-  buildGemQualityRulesFromLua,
-  GROUND_1_0_RISK_SLUGS,
-  getGemGrantedEffectIds,
-  parseGemsLuaText,
-  parseQuestRewardsLuaText,
-  parseSkillQualityStatsLuaText,
-} from "@pob4agents/importers/pure";
 
 const SAMPLE_GEMS_LUA = `
 return {

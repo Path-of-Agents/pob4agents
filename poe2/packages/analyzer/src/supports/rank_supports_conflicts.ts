@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { readBooleanOr, readStringOr } from "@pob4agents/core";
 import {
   classifySupportEmotionConflict,
   detectDarknessBuildState,
@@ -6,9 +7,7 @@ import {
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
   isToggleableActiveItemSlot,
-  readBooleanOr,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   getGameDataStore,
   resolvePassiveNodesByIds,

@@ -5,7 +5,7 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
-import type { AffinityCatalogIndex } from "@pob4agents/core";
+import type { AffinityCatalogIndex } from "@pob4agents/game-data";
 import type { ItemAffinityModInfo } from "@pob4agents/schema";
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";

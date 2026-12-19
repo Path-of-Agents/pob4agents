@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { COOKBOOK_PREFILL_MAX_CHARS, encodeCookbookPrefill, isRecord } from "@pob4agents/core";
+import { isRecord } from "@pob4agents/core";
+import { COOKBOOK_PREFILL_MAX_CHARS, encodeCookbookPrefill } from "@pob4agents/game-data";
 import {
   createCookbookRequestHandler,
   loadCookbookServerConfig,

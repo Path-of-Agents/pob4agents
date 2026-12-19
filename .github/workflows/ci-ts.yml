@@ -310,11 +310,10 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the workspace
-        run: pnpm typecheck
-
-      - name: Run golden parity against the recorded oracle snapshots
-        run: pnpm --filter @pob4agents/golden-parity run parity:all
+      # The one place this workflow runs the live parity suites: the tool's own tests in
+      # `pnpm test` run only its offline checks and the gt suite on a synthetic fixture tree.
+      - name: Build the CLI and run every golden parity suite
+        run: pnpm golden-parity
 
   # Real PoB2 LuaJIT engine RPC coverage on Linux (runs in parallel without slowing static/unit jobs).
   live-engine:

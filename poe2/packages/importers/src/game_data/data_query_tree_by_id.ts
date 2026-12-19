@@ -3,7 +3,7 @@ import {
   evaluateWeaponSetEligibility,
   extractLuaTableBody,
   forEachLuaIdBlock,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   loadBundledOrEngineTreeLua,
   parseJewelSlotsFromLua,

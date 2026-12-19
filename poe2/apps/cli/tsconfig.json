@@ -10,6 +10,7 @@
   "references": [
     { "path": "../../packages/schema" },
     { "path": "../../packages/core" },
+    { "path": "../../packages/game-data" },
     { "path": "../../packages/craft" },
     { "path": "../../packages/solvers" },
     { "path": "../../packages/platform" },

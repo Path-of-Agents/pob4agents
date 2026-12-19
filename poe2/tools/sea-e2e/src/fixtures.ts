@@ -38,6 +38,20 @@ Item Level: 82
 +34% to Cold Resistance
 `;
 
+/** A rare bow with two prefixes and two suffixes, so one slot of each side is open. */
+export const POE2_RARE_BOW = `Item Class: Bow
+Rarity: Rare
+Rare Bow
+Warmonger Bow
+--------
+Item Level: 82
+--------
+144% increased Physical Damage
+Adds 26 to 44 Physical Damage
+15% increased Attack Speed
++3% to Critical Hit Chance
+`;
+
 /** A PoE1 body armour: its base does not exist in PoE2 and its sockets are colour-linked. */
 export const POE1_RARE_BODY_ARMOUR = `Item Class: Body Armours
 Rarity: Rare

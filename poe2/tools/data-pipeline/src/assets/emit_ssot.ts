@@ -50,9 +50,6 @@ export { canonicalizeJson, deterministicGzip, writeGzipAtomic };
 
 export const DEFAULT_SSOT_DATA_REL_DIR = path.join("assets", "data");
 
-/** The deprecated Python oracle is frozen: nothing regenerates into it. */
-const FROZEN_ORACLE_DIR = "/deprecated/oracle";
-
 /** `<workspace>/assets/data`, the workspace being the nearest directory with `pnpm-workspace.yaml`. */
 export function resolveDefaultSsotDataDir(workspaceRoot?: string): string {
   if (workspaceRoot !== undefined) {
@@ -68,15 +65,6 @@ export function resolveDefaultSsotDataDir(workspaceRoot?: string): string {
       throw new Error("No pnpm-workspace.yaml above the data pipeline; pass --out-dir instead.");
     }
     cursor = parent;
-  }
-}
-
-export function assertSafeOutDir(outDir: string): void {
-  const normalized = path.resolve(outDir).replaceAll("\\", "/").toLowerCase();
-  if (normalized.endsWith(FROZEN_ORACLE_DIR) || normalized.includes(`${FROZEN_ORACLE_DIR}/`)) {
-    throw new Error(
-      `Refusing to write data-pipeline outputs into the frozen deprecated oracle '${outDir}'. Target 'assets/data' or pass an explicit --out-dir instead.`,
-    );
   }
 }
 
@@ -562,7 +550,6 @@ export function emitSsotBundle(
   generatedAt: string,
   budgetBytes = TOTAL_BUNDLE_BUDGET_BYTES,
 ): EmitSsotResult {
-  assertSafeOutDir(outDir);
   const absOut = path.resolve(outDir);
 
   const candidates: Array<{ readonly fileName: string; readonly payload: unknown }> = [

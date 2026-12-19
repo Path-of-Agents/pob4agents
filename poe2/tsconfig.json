@@ -5,6 +5,8 @@
     { "path": "./packages/schema/tsconfig.test.json" },
     { "path": "./packages/core" },
     { "path": "./packages/core/tsconfig.test.json" },
+    { "path": "./packages/game-data" },
+    { "path": "./packages/game-data/tsconfig.test.json" },
     { "path": "./packages/craft" },
     { "path": "./packages/craft/tsconfig.test.json" },
     { "path": "./packages/solvers" },

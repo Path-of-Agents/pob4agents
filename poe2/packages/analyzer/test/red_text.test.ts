@@ -15,14 +15,8 @@ import {
   triageRedTextProbe,
   whatIfConfig,
 } from "@pob4agents/analyzer";
-import {
-  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
-  isRecord,
-  isUnknownArray,
-  ownValue,
-  readStringOr,
-  xmlToShareCode,
-} from "@pob4agents/core";
+import { isRecord, isUnknownArray, ownValue, readStringOr, xmlToShareCode } from "@pob4agents/core";
+import { EMPTY_COOKBOOK_RUNTIME_BUNDLE } from "@pob4agents/game-data";
 import { BridgeClient, isValidEngineDir } from "@pob4agents/lua-bridge";
 import {
   DiagnoseOutputSchema,

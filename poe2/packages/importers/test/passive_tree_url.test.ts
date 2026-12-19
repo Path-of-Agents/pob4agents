@@ -12,8 +12,8 @@ import {
   isRecord,
   ownValue,
   readOptionalString,
-  validateBuildXml,
 } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import { resolvePoe2BuildSource } from "@pob4agents/importers";
 import { classifyImportInput, extractActiveSpecNodeIds } from "@pob4agents/importers/pure";
 import {

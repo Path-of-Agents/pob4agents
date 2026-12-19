@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, checkInput, EXIT_CODES, normalizePoe2EquipmentSlot } from "@pob4agents/core";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
+import { checkInput, normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import type { EngineMethodParams, SnapshotWorker } from "@pob4agents/lua-bridge";
 import { makeNoOpError, readInteger, readRecordArray } from "../worker_adapter.js";
 import {

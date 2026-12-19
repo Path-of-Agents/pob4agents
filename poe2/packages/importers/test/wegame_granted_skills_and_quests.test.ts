@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { parseQuestRewardsLuaText, parseSkillQualityStatsLuaText } from "@pob4agents/game-data";
 import {
   convertWeGameBundleToPob2Xml,
   matchQuestRewardsFromStats,
-  parseQuestRewardsLuaText,
-  parseSkillQualityStatsLuaText,
   sanitizeWeGameResponses,
   WeGameTranslator,
 } from "@pob4agents/importers/pure";

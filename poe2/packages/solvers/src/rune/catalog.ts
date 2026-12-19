@@ -4,13 +4,13 @@ import {
   EXIT_CODES,
   err,
   ok,
-  POE2_RUNE_RENAME_PAIRS,
   type Result,
   readBooleanOr,
   readNumberOr,
   readOptionalString,
   readStringOr,
 } from "@pob4agents/core";
+import { POE2_RUNE_RENAME_PAIRS } from "@pob4agents/game-data";
 import { isRecord, normalizeLookupKey, readStringArray } from "../shared/guards.js";
 
 export interface RuneSlotEffect {

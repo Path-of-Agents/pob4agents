@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { getFactCardProbeAssertions, isTruthyEnv } from "@pob4agents/core";
+import { isTruthyEnv } from "@pob4agents/core";
+import { getFactCardProbeAssertions, getGround10RiskMeta } from "@pob4agents/game-data";
 import {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
@@ -20,7 +21,6 @@ import {
   locatePoe2Assets,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import { getGround10RiskMeta } from "../src/game_data/ground_risk_1_0.js";
 import {
   detectNativeEngineDataPatch,
   resolveCardRiskPatch,

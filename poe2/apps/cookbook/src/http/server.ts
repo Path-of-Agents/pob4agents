@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import { decodeCookbookPrefill } from "@pob4agents/core";
+import { decodeCookbookPrefill } from "@pob4agents/game-data";
 import { COOKBOOK_SERVICE_NAME, type CookbookServerConfig } from "../config.js";
 import {
   type CookbookCatalog,

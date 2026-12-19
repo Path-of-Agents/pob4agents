@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { foldHan, ownValue } from "@pob4agents/core";
 import {
-  foldHan,
-  ownValue,
   POE2_CLASSES_AND_ASCENDANCIES_I18N,
   resolvePoe2ClassOrAscendancyEn,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 
 export interface ClassSpec {
   readonly className: string;

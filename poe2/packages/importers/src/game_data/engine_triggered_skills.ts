@@ -1,21 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { foldHan, isRecord } from "@pob4agents/core";
 import {
-  foldHan,
-  isRecord,
+  getGemGrantedEffectIds,
+  type ParsedGemLuaEntry,
+  type ParsedSkillQualityEntry,
   SQUIRE_GEM_GAME_ID,
   SQUIRE_GEM_ID,
   SQUIRE_SKILL_ID,
   SQUIRE_SKILL_NAME,
   SQUIRE_SKILL_NAME_ZH_CN,
   SQUIRE_SKILL_NAME_ZH_TW,
-} from "@pob4agents/core";
-import {
-  getGemGrantedEffectIds,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-} from "./gem_quality_parser.js";
+} from "@pob4agents/game-data";
 
 const POE1_SUPPORT_SUFFIX_RE = /(?:[（(]辅[）)]|辅助)$/;
 

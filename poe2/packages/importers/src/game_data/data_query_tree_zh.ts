@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import {
-  foldHan,
-  isRecord,
-  resolvePoe1ZhAlias,
-  searchPoe2ClassOrAscendancyI18n,
-  stripUtf8Bom,
-} from "@pob4agents/core";
+import { foldHan, isRecord, stripUtf8Bom } from "@pob4agents/core";
+import { resolvePoe1ZhAlias, searchPoe2ClassOrAscendancyI18n } from "@pob4agents/game-data";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
 import type { GameDataStore } from "./store.js";
 

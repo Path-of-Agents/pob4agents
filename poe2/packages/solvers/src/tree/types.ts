@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { NodeUnlockConstraint, NodeUnlockContext } from "@pob4agents/core";
+import type { NodeUnlockConstraint, NodeUnlockContext } from "@pob4agents/game-data";
 import type {
   TreeRouteConflictEntry,
   TreeRouteIneligibleEntry,

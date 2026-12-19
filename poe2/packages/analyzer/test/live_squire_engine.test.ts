@@ -13,13 +13,8 @@ import {
   inspectEquippedItems,
   inspectSkillGroups,
 } from "@pob4agents/analyzer";
-import {
-  AppError,
-  isRecord,
-  parseSquireSignalsFromXml,
-  SQUIRE_ASCENDANCY_NODE_ID,
-  xmlToShareCode,
-} from "@pob4agents/core";
+import { AppError, isRecord, xmlToShareCode } from "@pob4agents/core";
+import { parseSquireSignalsFromXml, SQUIRE_ASCENDANCY_NODE_ID } from "@pob4agents/game-data";
 import { BridgeClient, isValidEngineDir, locatePoe2Assets } from "@pob4agents/lua-bridge";
 import { SquireSummarySchema } from "@pob4agents/schema";
 

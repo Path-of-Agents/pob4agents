@@ -1,27 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { escapeRegExp } from "@pob4agents/core";
 import {
-  escapeRegExp,
   evaluateFactCardAssertionValue,
   type FactCard,
   type FactCardProbeAssertion,
   type FactCardProbeOutcome,
   type FactCardProbeRunner,
   type FactCardSelfCheckStatus,
+  type GroundRiskOverrideHook,
   type GroundVerificationReport,
   getFactCardProbeAssertions,
+  getGround10RiskMeta,
   parseClassesFromTreeLua,
   parseTreeVersionTuple,
   type VerifiedFactCardEntry,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   detectLatestTreeVersion,
   findTreeLua,
   parseClassSpecsFromLua,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import { type GroundRiskOverrideHook, getGround10RiskMeta } from "./ground_risk_1_0.js";
 import { type GameDataStore, type GameDataStoreOptions, getGameDataStore } from "./store.js";
 
 export interface VerifyGroundFactCardsOptions extends GameDataStoreOptions {

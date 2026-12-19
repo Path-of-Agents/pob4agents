@@ -8,14 +8,6 @@ export { type DataQueryKind, queryGameData } from "./data_query.js";
 export { querySupportsForward, querySupportsReverse } from "./data_query_supports.js";
 export { type ResolvedPassiveTreeNode, resolvePassiveNodesByIds } from "./data_query_tree.js";
 export {
-  classifyGemObtainability,
-  type FilteredUnobtainableGemSummary,
-  type GemObtainabilityInput,
-  type GemObtainabilityResult,
-  type GemUnobtainableReason,
-  UNOBTAINABLE_1_0_LABEL,
-} from "./gem_obtainability.js";
-export {
   createEngineDirFactProbeRunner,
   detectInstalledEnginePatch,
   type EnrichedFactCard,
@@ -28,21 +20,6 @@ export {
   reconcileBatchQueryStatuses,
   verifyGroundFactCards,
 } from "./ground_query.js";
-export { GROUND_1_0_RISK_SLUGS, getGround10RiskSummary } from "./ground_risk_1_0.js";
-export {
-  buildGemQualityRulesFromLua,
-  formatQualityStatLabel,
-  type GemGrantedEffectCarrier,
-  type GemQualityRuleRecord,
-  getGemGrantedEffectIds,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-  parseGemsLuaText,
-  parseQuestRewardsLuaText,
-  parseSkillQualityStatsLuaText,
-  parseSpectresLuaText,
-  parseUniquesLuaText,
-} from "./lua_parsers.js";
 export {
   clearGameDataStoreCache,
   GameDataStore,
@@ -57,13 +34,3 @@ export type {
   SupportsForwardQueryResult,
   SupportsReverseQueryResult,
 } from "./support_query_types.js";
-export {
-  auditBaseItemTraps,
-  formatTabletOrRelicForRealm,
-  ONE_USE_TABLET_UNIQUE_NAMES,
-  RELIC_BASES,
-  resolveTabletOrRelicBase,
-  resolveTabletUnique,
-  TABLET_BASES,
-  TABLET_UNIQUES,
-} from "./tablet_relic_dict.js";

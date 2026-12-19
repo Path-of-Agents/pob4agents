@@ -7,8 +7,9 @@ import {
   optimizeCraftForSlot,
   orchestrateBuyVsCraft,
 } from "@pob4agents/analyzer";
-import { AppError, EXIT_CODES, isRecord, normalizePoe2EquipmentSlot } from "@pob4agents/core";
+import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
 import { computeIlvlSweetspot } from "@pob4agents/craft";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { loadCraftEngine, parseJsonOrFile } from "../../../assets/data_loader.js";
 import { callDaemon, readDaemonState } from "../../../daemon/index.js";
 import { parseFloatFlag, parseIntFlag, parseSubFlags, resolveTargetSlot } from "../../args.js";

@@ -4,9 +4,9 @@ import {
   type BridgeTransport,
   EXIT_CODES,
   GAME_ID,
-  normalizePoe2EquipmentSlot,
   readStringOr,
 } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   BuildTransaction,
   captureDigest,

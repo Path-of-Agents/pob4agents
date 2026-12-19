@@ -94,7 +94,7 @@ Schema: `{caseId, slug, ilvl, targetsCount, stateCount, policyIters, expectedEx,
 | `ring_5t` | `Rings` | 5 | 1940 | 10 | `1074.6077` | `857.55` | `1629.82` | `2622.51` | `0.9814` |
 
 ### S1.9 Warm & Parallel Execution Modes
-- **Python Oracle (`oracle`)**: serial warm steady-state and pre-warmed `ProcessPoolExecutor` batch execution.
+- **Python Oracle (deleted)**: serial warm steady-state and pre-warmed `ProcessPoolExecutor` batch execution.
 - **TypeScript Candidate (`apps/cli`)**: serial warm steady-state in the CLI process (`pob2 craft`); there is no worker pool.
 
 ---
@@ -121,10 +121,10 @@ Schema: `{bestScore, top5: [{score, cellsUsed, relicIds}], nodesExplored}`.
 
 ## S3B · Heavy CPU Burst vs HTTP Read Tail Latency (`HeavyDaemon`) {#s3b-heavy-daemon}
 
-Both Python Oracle and TypeScript CLI daemons expose the same loopback RPC interface on `http://127.0.0.1:<port>/rpc`:
+The TypeScript CLI daemon exposes this loopback RPC interface on `http://127.0.0.1:<port>/rpc`, as the deleted Python oracle's daemon did:
 - **Headers**: `X-PoB2-Token: <secret>` required (`401 POE2-UNAUTHORIZED` on mismatch). Presence of PoE1 `X-PoB-Token` MUST return `403 POE2-CROSS-GAME-HEADER`.
 - **Methods** (`POST /rpc` JSON `{"method": "...", "params": {...}}`): `ping`, `status`, `stop`.
-- **No CPU burst to compare**: the TypeScript daemon's `craft_mdp` and `relic_2d` actions were removed with the `worker_threads` pool that served them (they only ever answered `POE2-NOT-IMPLEMENTED`), and the frozen oracle has no such methods. No gate runs this workload; `pob2 craft` and `pob2 relic` solve in the CLI process.
+- **No CPU burst to compare**: the TypeScript daemon's `craft_mdp` and `relic_2d` actions were removed with the `worker_threads` pool that served them (they only ever answered `POE2-NOT-IMPLEMENTED`), and the Python oracle had no such methods. No gate runs this workload; `pob2 craft` and `pob2 relic` solve in the CLI process.
 
 ---
 

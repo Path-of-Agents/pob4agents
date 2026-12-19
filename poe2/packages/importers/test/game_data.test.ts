@@ -7,12 +7,6 @@ import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { AppError } from "@pob4agents/core";
 import {
-  GameDataStore,
-  groundQuery,
-  type MissingTranslationEntry,
-  queryGameData,
-} from "@pob4agents/importers";
-import {
   auditBaseItemTraps,
   formatTabletOrRelicForRealm,
   getGround10RiskSummary,
@@ -25,7 +19,13 @@ import {
   resolveTabletUnique,
   TABLET_BASES,
   TABLET_UNIQUES,
-} from "@pob4agents/importers/pure";
+} from "@pob4agents/game-data";
+import {
+  GameDataStore,
+  groundQuery,
+  type MissingTranslationEntry,
+  queryGameData,
+} from "@pob4agents/importers";
 
 const SAMPLE_SPECTRES_LUA = `
 return {

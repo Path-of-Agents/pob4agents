@@ -4,16 +4,13 @@
  * Zero-overhead fast path: returns `null` immediately when no Pale Sovereign / Affinity jewel is equipped.
  */
 
+import { foldHan, isRecord, readBooleanOr, readStringOr } from "@pob4agents/core";
+import type { CraftDataStore } from "@pob4agents/craft";
 import {
   type AffinityCatalogIndex,
-  foldHan,
   isPaleSovereignItem,
-  isRecord,
   looksLikeAffinityGrantLine,
-  readBooleanOr,
-  readStringOr,
-} from "@pob4agents/core";
-import type { CraftDataStore } from "@pob4agents/craft";
+} from "@pob4agents/game-data";
 import { loadAffinityCatalog } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type {

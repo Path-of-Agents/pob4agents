@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES, isRecord, isUnknownArray, readStringOr } from "@pob4agents/core";
 import {
-  AppError,
   detectDarknessBuildState,
-  EXIT_CODES,
   extractActiveDarknessItemsFromListing,
   extractAllocatedNodeIdsFromTree,
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
-  isRecord,
-  isUnknownArray,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   buildBasicSecurableQuery,
   buildKnownRageUniqueTradeWarning,

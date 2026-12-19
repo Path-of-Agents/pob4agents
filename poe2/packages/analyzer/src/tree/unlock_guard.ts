@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES, readStringOr } from "@pob4agents/core";
 import {
-  AppError,
   buildUnlockContextFromInfo,
   collectLockedNodeIds,
-  EXIT_CODES,
   evaluateNodeUnlockConstraint,
   formatNodeUnlockConstraintError,
   type NodeUnlockContext,
   normalizeAscendancyIdentity,
   parseVariantOverridesFromTreeState,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import type { TreeGraph } from "@pob4agents/solvers";
 import {

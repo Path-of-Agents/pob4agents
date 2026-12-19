@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
-import { createAffinityCatalogIndex, parseAffinityCatalog } from "@pob4agents/core";
+import { createAffinityCatalogIndex, parseAffinityCatalog } from "@pob4agents/game-data";
 import {
   CraftDataStore,
   inspectItemText,

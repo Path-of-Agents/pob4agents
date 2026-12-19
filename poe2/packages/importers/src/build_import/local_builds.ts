@@ -8,9 +8,9 @@ import {
   echoPath,
   MAX_SHARE_XML_BYTES,
   POB2_ENV_KEYS,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 
 export interface LocalBuildEntry {
   readonly name: string;

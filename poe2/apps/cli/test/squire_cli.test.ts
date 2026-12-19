@@ -7,7 +7,8 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
-import { isRecord, SQUIRE_EQUIPMENT_SLOTS, xmlToShareCode } from "@pob4agents/core";
+import { isRecord, xmlToShareCode } from "@pob4agents/core";
+import { SQUIRE_EQUIPMENT_SLOTS } from "@pob4agents/game-data";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,

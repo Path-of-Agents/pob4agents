@@ -9,8 +9,8 @@ import {
   POB2_ENV_KEYS,
   stripRichLinks,
   trimTrailingChars,
-  validateUrl,
 } from "@pob4agents/core";
+import { validateUrl } from "@pob4agents/game-data";
 import {
   detectLatestTreeVersion,
   loadPassiveNamesByStringIdFromTree,

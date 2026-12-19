@@ -2,17 +2,15 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isTruthyEnv, ownValue, POB2_ENV_KEYS } from "@pob4agents/core";
 import {
   extractLuaTableBody,
-  isTruthyEnv,
   type NodeUnlockConstraint,
-  ownValue,
-  POB2_ENV_KEYS,
   parseLuaIntTable,
   parseTreeVersionTuple,
   selectLatestTreeVersion,
   splitTopLevelLuaEntries,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { resolveGameDir } from "../paths.js";
 import { parsePassiveNamesByStringIdFromLua, readTreeLuaNodes } from "./nodes.js";
 import {

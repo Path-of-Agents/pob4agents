@@ -2,11 +2,11 @@
 import { readStringOr } from "@pob4agents/core";
 import {
   formatQualityStatLabel,
-  getGameDataStore,
   getGemGrantedEffectIds,
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-data";
+import { getGameDataStore } from "@pob4agents/importers";
 import {
   type ActiveSkillDetail,
   type AllocatedTreeNotableEntry,

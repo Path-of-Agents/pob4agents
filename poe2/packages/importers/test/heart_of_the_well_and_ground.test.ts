@@ -4,10 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { getFactCardProbeAssertions } from "@pob4agents/core";
+import {
+  getFactCardProbeAssertions,
+  parseGeneratedUniquesLuaText,
+  unescapeLuaString,
+} from "@pob4agents/game-data";
 import { queryUniquesData } from "../src/game_data/data_query_uniques.js";
-import { parseGeneratedUniquesLuaText } from "../src/game_data/generated_uniques_parser.js";
-import { unescapeLuaString } from "../src/game_data/lua_parsers.js";
 import { GameDataStore, groundQuery, verifyGroundFactCards } from "../src/index.js";
 
 describe("@pob4agents/importers Darkness/Rage fact card & Heart of the Well indexing", () => {

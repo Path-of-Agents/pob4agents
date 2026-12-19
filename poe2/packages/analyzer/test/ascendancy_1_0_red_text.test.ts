@@ -10,7 +10,8 @@ import {
   diagnoseBuild,
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
-import { EMPTY_COOKBOOK_RUNTIME_BUNDLE, xmlToShareCode } from "@pob4agents/core";
+import { xmlToShareCode } from "@pob4agents/core";
+import { EMPTY_COOKBOOK_RUNTIME_BUNDLE } from "@pob4agents/game-data";
 import {
   BridgeClient,
   isValidEngineDir,

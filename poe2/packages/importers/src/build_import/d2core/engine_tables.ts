@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import {
-  extractLuaTableBody,
-  forEachLuaIdBlock,
-  matchingBraceEnd,
-  ownValue,
-} from "@pob4agents/core";
+import { ownValue } from "@pob4agents/core";
+import { extractLuaTableBody, forEachLuaIdBlock, matchingBraceEnd } from "@pob4agents/game-data";
 import {
   discoverLatestTreeVersion,
   findTreeLua,

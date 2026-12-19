@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, type NodeUnlockConstraint } from "@pob4agents/core";
+import { foldHan } from "@pob4agents/core";
+import type { NodeUnlockConstraint } from "@pob4agents/game-data";
 import {
   loadBundledOrEngineTreeLua,
   parseClassSpecsFromLua,

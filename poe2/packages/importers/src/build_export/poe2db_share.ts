@@ -7,9 +7,9 @@ import {
   parseChangelogLang,
   redactSecretsForXml,
   shareCodeToXml,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import {
   createNetHttpClient,
   type HttpTransport,

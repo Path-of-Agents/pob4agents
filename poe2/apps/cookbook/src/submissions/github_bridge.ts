@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type CookbookOverlapWarning, echoText, redactSecrets } from "@pob4agents/core";
+import { echoText, redactSecrets } from "@pob4agents/core";
+import type { CookbookOverlapWarning } from "@pob4agents/game-data";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import { z } from "zod";
 import { sanitizeMarkdownForGithubIssue } from "../security/submission_schema.js";

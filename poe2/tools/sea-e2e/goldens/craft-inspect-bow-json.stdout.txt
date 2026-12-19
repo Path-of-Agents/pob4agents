@@ -1,0 +1,123 @@
+{
+  "ok": true,
+  "game": "poe2",
+  "patch": "1.0.0",
+  "realmHint": "intl",
+  "itemCategory": "equipment",
+  "rarity": "RARE",
+  "itemName": "Rare Bow",
+  "baseType": "Warmonger Bow",
+  "baseSlug": "Bows",
+  "ilvl": 82,
+  "quality": 0,
+  "catalystTag": null,
+  "usesRemaining": null,
+  "corrupted": false,
+  "sanctified": false,
+  "existingRunes": [],
+  "socketBoundRunes": [],
+  "replaceableRuneSockets": null,
+  "maxPrefixes": 3,
+  "maxSuffixes": 3,
+  "openPrefixes": 1,
+  "openSuffixes": 1,
+  "prefixes": [
+    {
+      "rawText": "144% increased Physical Damage",
+      "translatedText": "144% increased Physical Damage",
+      "modId": "LocalIncreasedPhysicalDamagePercent6",
+      "affixSide": "prefix",
+      "sourcePool": "normal",
+      "familyId": "LocalPhysicalDamagePercent",
+      "displayTier": 3,
+      "requiredLevel": 60,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    },
+    {
+      "rawText": "Adds 26 to 44 Physical Damage",
+      "translatedText": "Adds 26 to 44 Physical Damage",
+      "modId": "LocalAddedPhysicalDamage9",
+      "affixSide": "prefix",
+      "sourcePool": "normal",
+      "familyId": "PhysicalDamage",
+      "displayTier": 1,
+      "requiredLevel": 75,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    }
+  ],
+  "suffixes": [
+    {
+      "rawText": "15% increased Attack Speed",
+      "translatedText": "15% increased Attack Speed",
+      "modId": "LocalIncreasedAttackSpeed4",
+      "affixSide": "suffix",
+      "sourcePool": "normal",
+      "familyId": "IncreasedAttackSpeed",
+      "displayTier": 2,
+      "requiredLevel": 30,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    },
+    {
+      "rawText": "+3% to Critical Hit Chance",
+      "translatedText": "+3% to Critical Hit Chance",
+      "modId": "LocalCriticalStrikeChance4",
+      "affixSide": "suffix",
+      "sourcePool": "normal",
+      "familyId": "CriticalStrikeChanceIncrease",
+      "displayTier": 3,
+      "requiredLevel": 44,
+      "isCrafted": false,
+      "fractured": false,
+      "isDesecrated": false,
+      "resolved": true,
+      "weightConfidence": "verified_community"
+    }
+  ],
+  "implicits": [],
+  "craftedModCount": 0,
+  "craftedSlot": {
+    "count": 0,
+    "max": 1,
+    "occupied": false
+  },
+  "desecratedModCount": 0,
+  "fracturedCraftedLocked": false,
+  "isLegal055": true,
+  "legalityIssues": [],
+  "warnings": [
+    "[1.0 词缀变更] PoE2 1.0 起战斗武器暴击率词缀已改为提高局部暴击率（T1 57–66%，原为固定 +4.41–5%）；现有物品不受影响。"
+  ],
+  "structuredWarnings": [],
+  "staleBaseWarning": null,
+  "boundaryDisclosure": null,
+  "whittlingPreview": {
+    "minRequiredLevel": 30,
+    "targets": [
+      {
+        "modId": "LocalIncreasedAttackSpeed4",
+        "statText": "(14-16)% increased Attack Speed",
+        "affixSide": "suffix",
+        "displayTier": 2,
+        "requiredLevel": 30,
+        "isProtected": false,
+        "removeProbability": 1
+      }
+    ],
+    "collateralRisk": 0,
+    "isTied": false,
+    "collateralAlert": false,
+    "summary": "削切预兆锁定最低需求等级 req_lvl=30: (14-16)% increased Attack Speed [T2, req_lvl=30]"
+  }
+}

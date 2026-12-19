@@ -5,7 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { AppError, parsePromotionEvidence } from "@pob4agents/core";
+import { AppError } from "@pob4agents/core";
+import { parsePromotionEvidence } from "@pob4agents/game-data";
 import { releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
 import {
   appendMemoryEntry,

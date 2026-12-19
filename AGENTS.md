@@ -5,7 +5,7 @@ Headless Path of Building CLIs for AI agents, one product per game. Each game is
 | Directory | Product | Stack | License |
 | --- | --- | --- | --- |
 | `poe1/` | `pob`, Path of Exile 1 (`3.30`): CLI, agent skill, docs, examples | Python 3.11+ | `GPL-3.0-or-later` |
-| `poe2/` | `pob2`, Path of Exile 2 (`0.5.5+`): TypeScript workspace, agent skill; the frozen Python oracle in `deprecated/` | TypeScript (Node >= 26 LTS, pnpm) | `GPL-3.0-only` |
+| `poe2/` | `pob2`, Path of Exile 2 (`0.5.5+`): TypeScript workspace, agent skill | TypeScript (Node >= 26 LTS, pnpm) | `GPL-3.0-only` |
 | root | `.github/`, `install.{sh,ps1}`, `install-poe2.{sh,ps1}`, `bucket/` | | |
 
 Each game's `AGENTS.md` holds its own rules. Read the one for the code you touch; this file holds only what is repo-wide.
@@ -28,7 +28,7 @@ Each game's `AGENTS.md` lists the rest (fast gates, self-tests, data pipeline, p
 
 - **Zero coupling.** Nothing under `poe1/` imports, reads or runs anything under `poe2/`, or the reverse (the layout gate scans code, config, installers and workflows; each product's lint bans the other's package). Namespaces stay apart: `POB_*` vs `POB2_*` env vars, `pob4agents` vs `pob4agents2` runtime dirs, `v*` vs `poe2-v*` release tags.
 - **One-way license boundary.** Never copy `GPL-3.0-only` code from `poe2/` into `poe1/` (`GPL-3.0-or-later`). Every code file starts on line 1 (or line 2 after a shebang) with its product's `SPDX-License-Identifier`, and every `LICENSE` copy (`poe1/cli/`, `poe2/`, kept inside each distributable project so its wheel or binary ships it) matches the root `LICENSE` byte for byte; the layout gate checks both.
-- **Single-runtime user bundles.** A distribution never mixes Python and Node.js runtimes: `poe1` ships Python, `poe2` ships single-file Node binaries. The PoE2 Python oracle is frozen in `poe2/deprecated/oracle/`: never shipped (no PyPI `pob4agents2`), built or run in CI, and the layout gate bars its old `poe2/oracle` path.
+- **Single-runtime user bundles.** A distribution never mixes Python and Node.js runtimes: `poe1` ships Python, `poe2` ships single-file Node binaries. The PoE2 Python oracle is deleted (no PyPI `pob4agents2`; its code stays in git history), and the layout gate bars its old paths, `poe2/oracle` and `poe2/deprecated`.
 - **The root stays plumbing.** Product code, docs and skills live in their game's directory. The installers and `bucket/` stay at the root because installed clients fetch them from fixed `main` URLs; never move or rename them. A new root entry, required product file or workflow is registered in `.github/scripts/check_layout.py`.
 
 ## Repo-wide conventions

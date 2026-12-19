@@ -3,20 +3,49 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
-  buildFactCardIndex,
-  buildPoe2ReferenceIndex,
-  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
-  EMPTY_POE2_REFERENCE_INDEX,
-  type FactCardIndex,
   foldHan,
   isRecord,
   normalizeLookupKey,
   ownValue,
+  readOptionalString,
+} from "@pob4agents/core";
+import type {
+  CatalogGemEntry,
+  CraftL10nCatalog,
+  ModPoolSummaryEntry,
+  RuneInstillData,
+  WegameCnStatPatchCatalog,
+} from "@pob4agents/game-data";
+import {
+  buildFactCardIndex,
+  buildGemQualityRulesFromLua,
+  buildPoe2ReferenceIndex,
+  buildTabletRelicZhToEnMap,
+  type CompanionRecord,
+  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
+  EMPTY_POE2_REFERENCE_INDEX,
+  type FactCardIndex,
+  type GemQualityRuleRecord,
+  type GemQualityRulesFilterOptions,
+  type ParsedGemLuaEntry,
+  type ParsedSkillQualityEntry,
   POE2_BASE_RENAME_PAIRS,
   type Poe2ReferenceIndex,
   parseFactCards,
-  readOptionalString,
-} from "@pob4agents/core";
+  parseGemsFromWegamePayload,
+  parseGemsLuaText,
+  parseModsViewSummary,
+  parseQuestRewardsLuaText,
+  parseRuneInstillJson,
+  parseSkillQualityStatsLuaText,
+  parseSpectresLuaText,
+  parseWegameCnStatPatchJson,
+  type QuestRewardRecord,
+  RELIC_BASES,
+  TABLET_BASES,
+  TABLET_UNIQUES,
+  type UniqueItemRecord,
+} from "@pob4agents/game-data";
 import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   type CookbookRuntimeBundle,
@@ -24,120 +53,7 @@ import {
   Poe2ReferenceBundleSchema,
   type Trade2Realm,
 } from "@pob4agents/schema";
-import {
-  parseGemsFromWegamePayload,
-  parseModsViewSummary,
-  parseRuneInstillJson,
-  parseWegameCnStatPatchJson,
-} from "./catalog_parsers.js";
-import {
-  buildGemQualityRulesFromLua,
-  type GemQualityRuleRecord,
-  type GemQualityRulesFilterOptions,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-  parseGemsLuaText,
-  parseSkillQualityStatsLuaText,
-} from "./gem_quality_parser.js";
-import { loadEngineUniques } from "./generated_uniques_parser.js";
-import {
-  type CompanionRecord,
-  parseQuestRewardsLuaText,
-  parseSpectresLuaText,
-  type QuestRewardRecord,
-  type UniqueItemRecord,
-} from "./lua_parsers.js";
-import {
-  buildTabletRelicZhToEnMap,
-  RELIC_BASES,
-  TABLET_BASES,
-  TABLET_UNIQUES,
-} from "./tablet_relic_dict.js";
-
-export interface CatalogRuneEntry {
-  readonly name: string;
-  readonly zhCn: string;
-  readonly zhTw: string;
-  readonly kind: string;
-  readonly isSocketBound: boolean;
-  readonly reqLevel: number;
-  readonly slots: Readonly<Record<string, readonly string[]>>;
-}
-
-export interface CatalogEmotionEntry {
-  readonly short: string;
-  readonly legacyName: string;
-  readonly liveName: string;
-  readonly metadataId: string;
-  readonly tier: number;
-  readonly zhCn: string;
-  readonly zhTw: string;
-}
-
-export interface CatalogInstillEntry {
-  readonly nodeId: number;
-  readonly name: string;
-  readonly zhCn: string;
-  readonly recipe: readonly string[];
-  readonly stats: readonly string[];
-}
-
-export interface CatalogSpiritSupportEntry {
-  readonly name: string;
-  readonly skillId: string;
-  readonly spiritCost: number;
-  readonly zhCn: string;
-}
-
-export interface RuneInstillData {
-  readonly version: string;
-  readonly runes: readonly CatalogRuneEntry[];
-  readonly socketBoundNames: ReadonlySet<string>;
-  readonly emotions: readonly CatalogEmotionEntry[];
-  readonly instills: readonly CatalogInstillEntry[];
-  readonly goldRespecPrices: readonly number[];
-  readonly spiritSupports: readonly CatalogSpiritSupportEntry[];
-  readonly soulCoreMetadataToEn: Readonly<Record<string, string>>;
-}
-
-export interface CatalogGemEntry {
-  readonly name: string;
-  readonly isSupport: boolean;
-  readonly gemId: string;
-  readonly skillId: string;
-  readonly variantId: string;
-  readonly isItemGranted: boolean;
-  readonly zhCn: string;
-  readonly zhTw: string;
-}
-
-export interface ModPoolSummaryEntry {
-  readonly modId: string;
-  readonly name: string;
-  readonly affix: string;
-  readonly group: string;
-  readonly ilvl: number;
-  readonly weight: number;
-  readonly text: string;
-  readonly itemClassSlug: string;
-}
-
-export interface CraftL10nCatalog {
-  readonly version: string;
-  readonly baseToSlug: Readonly<Record<string, string>>;
-  readonly zhToBase: Readonly<Record<string, string>>;
-  readonly zhStatTemplates: Readonly<Record<string, string>>;
-}
-
-export interface WegameCnStatPatchCatalog {
-  readonly version: string;
-  readonly maxPlaceholders: number;
-  readonly templates: Readonly<Record<string, string>>;
-  readonly zhToUnique: Readonly<Record<string, string>>;
-  readonly staticEnToCn: Readonly<Record<string, string>>;
-  readonly baseEnToCn: Readonly<Record<string, string>>;
-  readonly cnLeagues: readonly string[];
-}
+import { loadEngineUniques } from "./generated_uniques_loader.js";
 
 export interface MissingTranslationEntry {
   readonly kind: "stat" | "base" | "unique" | "gem" | "rune";

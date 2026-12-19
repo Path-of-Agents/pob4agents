@@ -4,9 +4,9 @@ import {
   EXIT_CODES,
   isPrototypePollutionKey,
   isRecord,
-  normalizePoe2EquipmentSlot,
   ownValue,
 } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { MAX_CHARACTER_LEVEL, MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
 
 import { makeNoOpError } from "../worker_adapter.js";

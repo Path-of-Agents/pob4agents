@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
-  collectLockedNodeIds,
   EXIT_CODES,
   echoArg,
   isRecord,
-  type NodeUnlockContext,
   ownValue,
   readOptionalNumber,
   readStringOr,
 } from "@pob4agents/core";
+import { collectLockedNodeIds, type NodeUnlockContext } from "@pob4agents/game-data";
 import { TREE_OPTIMIZE_METRICS, type TreeOptimizeMetric } from "@pob4agents/schema";
 import {
   type BuildProfileHintInput,

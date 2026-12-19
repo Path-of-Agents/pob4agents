@@ -11,7 +11,6 @@ import {
   WAYSTONE_BRICKS_FILE_HINT,
 } from "@pob4agents/analyzer";
 import {
-  type AffinityCatalogIndex,
   AppError,
   EXIT_CODES,
   echoPath,
@@ -24,6 +23,7 @@ import type {
   ModPoolEngine,
   ParseJackpotWhitelistOptions,
 } from "@pob4agents/craft";
+import type { AffinityCatalogIndex } from "@pob4agents/game-data";
 import { findBundledTrade2MetaDir, loadAffinityCatalogFromDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type {

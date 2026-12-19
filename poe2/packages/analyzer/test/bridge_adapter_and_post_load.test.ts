@@ -13,10 +13,10 @@ import {
   err,
   isRecord,
   ok,
-  POE2_FALLBACK_CLASS_NAMES,
   readOptionalString,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { POE2_FALLBACK_CLASS_NAMES } from "@pob4agents/game-data";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,
@@ -184,7 +184,7 @@ describe("bridge adapter, build XML parsing, and source resolution", () => {
       '<PathOfBuilding2><Build level="85" className="Sorceress" /><Tree activeSpec="1"><Spec treeVersion="0_5" classId="-1" /><Spec treeVersion="0_5" classId="abc" /></Tree></PathOfBuilding2>';
     assert.equal(parseBuildInfoFromXml(badSpecAttrXml).classId, 7);
 
-    // Without any <Spec classId>, every 1.0 className (incl. Duelist=3, Shadow=4) matches core POE2_FALLBACK_CLASS_NAMES
+    // Without any <Spec classId>, every 1.0 className (incl. Duelist=3, Shadow=4) matches game-data POE2_FALLBACK_CLASS_NAMES
     for (const [idStr, expectedName] of Object.entries(POE2_FALLBACK_CLASS_NAMES)) {
       const expectedId = Number.parseInt(idStr, 10);
       const xmlNoSpecId = `<PathOfBuilding2><Build level="90" className="${expectedName.toUpperCase()}" /><Tree><Spec treeVersion="1_0" /></Tree></PathOfBuilding2>`;

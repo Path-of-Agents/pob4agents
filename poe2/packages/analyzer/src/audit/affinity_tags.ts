@@ -3,8 +3,9 @@
  * PoE2 1.0 Equipped-item Affinity Tag classifier (3-tier: PoB2 `{tags:...}` -> ModsView -> pattern fallback).
  */
 
-import { looksLikeAffinityGrantLine, stripRichLinks } from "@pob4agents/core";
+import { stripRichLinks } from "@pob4agents/core";
 import { type CraftDataStore, stripNumbersToPattern } from "@pob4agents/craft";
+import { looksLikeAffinityGrantLine } from "@pob4agents/game-data";
 import type { AffinityMatchedSlot, AffinityTag } from "@pob4agents/schema";
 import type { EquippedItemDetail } from "./flask_synergy.js";
 

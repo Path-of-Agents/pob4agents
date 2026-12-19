@@ -223,6 +223,9 @@ importers:
       '@pob4agents/craft':
         specifier: workspace:*
         version: link:../../packages/craft
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
       '@pob4agents/importers':
         specifier: workspace:*
         version: link:../../packages/importers
@@ -260,6 +263,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -291,6 +297,9 @@ importers:
       '@pob4agents/craft':
         specifier: workspace:*
         version: link:../../packages/craft
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
       '@pob4agents/importers':
         specifier: workspace:*
         version: link:../../packages/importers
@@ -325,6 +334,9 @@ importers:
       '@pob4agents/craft':
         specifier: workspace:*
         version: link:../craft
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       '@pob4agents/importers':
         specifier: workspace:*
         version: link:../importers
@@ -357,6 +369,22 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
+      '@pob4agents/schema':
+        specifier: workspace:*
+        version: link:../schema
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+
+  packages/game-data:
+    dependencies:
+      '@pob4agents/core':
+        specifier: workspace:*
+        version: link:../core
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
@@ -370,6 +398,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../lua-bridge
@@ -389,6 +420,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       '@pob4agents/platform':
         specifier: workspace:*
         version: link:../platform
@@ -431,6 +465,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
@@ -444,6 +481,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../game-data
       '@pob4agents/lua-bridge':
         specifier: workspace:*
         version: link:../lua-bridge

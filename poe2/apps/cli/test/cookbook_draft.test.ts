@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { decodeCookbookPrefill, isRecord } from "@pob4agents/core";
+import { isRecord } from "@pob4agents/core";
+import { decodeCookbookPrefill } from "@pob4agents/game-data";
 import { captureCli } from "./support/cli.js";
 
 function makeValidDraftJson(overrides: Record<string, unknown> = {}): Record<string, unknown> {

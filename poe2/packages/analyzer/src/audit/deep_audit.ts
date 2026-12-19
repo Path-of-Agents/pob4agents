@@ -6,9 +6,8 @@ import {
   readBooleanOr,
   readOptionalString,
   readStringOr,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
+import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import {
   type ResOverrideScanResult,
   scanResOverrideLinesInItems,
