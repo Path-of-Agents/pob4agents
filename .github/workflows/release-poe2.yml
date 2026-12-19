@@ -435,7 +435,7 @@ jobs:
         working-directory: poe2
         run: pnpm sea-e2e
 
-      - name: Package POSIX SEA tarball, alias, and pinned runtime tarball
+      - name: Package POSIX SEA tarball and pinned runtime tarball
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           PLATFORM: ${{ matrix.platform }}

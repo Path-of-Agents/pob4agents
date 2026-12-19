@@ -67,11 +67,11 @@ Every official install path verifies `SHA256SUMS.txt` and its Ed25519 signature 
 
 **Windows restricted client sandboxes (e.g. DSH)**: if `irm` or `curl` fails even against GitCode with a receive error or `SEC_E_NO_CREDENTIALS (0x8009030e)`, the sandbox is blocking Windows Schannel TLS credentials and changing `POB2_RUNTIME_DIR` will not help — switch the client to full permissions, or complete the one-line install in a normal system PowerShell window before returning to the client.
 
-**macOS manual browser downloads (Gatekeeper)**: prefer the `install-poe2.sh` one-line installer above (`curl` does not attach a quarantine flag, so Gatekeeper will not block it). Only if you manually downloaded and extracted `pob4agents2-macos-arm64.tar.gz` (or `x64`) in a browser and hit macOS's "cannot be verified / is damaged" prompt, clear quarantine recursively on the whole extracted directory (the tarball unpacks `pob2` and bundled `runtime/bin/{luajit,lua-utf8.so}` flat at its root, so run `-dr` on the directory rather than `pob2` alone):
+**macOS manual browser downloads (Gatekeeper)**: prefer the `install-poe2.sh` one-line installer above (`curl` does not attach a quarantine flag, so Gatekeeper will not block it). Only if you manually downloaded and extracted `pob4agents2-<version>-macos-arm64.tar.gz` (or `x64`) in a browser and hit macOS's "cannot be verified / is damaged" prompt, clear quarantine recursively on the whole extracted directory (the tarball unpacks `pob2` and bundled `runtime/bin/{luajit,lua-utf8.so}` flat at its root, so run `-dr` on the directory rather than `pob2` alone):
 
 ```bash
 xattr -dr com.apple.quarantine <extracted-dir>
-# Example: xattr -dr com.apple.quarantine ~/Downloads/pob4agents2-macos-arm64
+# Example: xattr -dr com.apple.quarantine ~/Downloads/pob4agents2-<version>-macos-arm64
 ```
 
 ---

@@ -68,7 +68,7 @@ pnpm -C poe2 lint && pnpm -C poe2 arch-lint && pnpm -C poe2 typecheck && pnpm -C
     │   ├── importers/              # L2 · Node-only (含 /pure 纯子路径)
     │   └── analyzer/               # L2 · Engine-backed (0 koffi)
     ├── apps/
-    │   └── cli/                    # L3+L4 · CLI、常驻 Daemon、CPU Worker 池、SEA 与发版脚本
+    │   └── cli/                    # L3+L4 · CLI、常驻 Daemon、SEA 与发版脚本
     └── tools/
         ├── arch-lint/              # Babel TS AST + manifest 架构门禁
         ├── data-pipeline/          # Trade2 三服元数据快照（目标 poe2/assets/data）与 1.0 漂移检测
@@ -139,7 +139,7 @@ flowchart TD
 | `@pob4agents/updater` | L1 | `core`, `platform`, `lua-bridge` | Node-only（0 `koffi`） | 引擎引导（`bootstrap`）、SHA-1 增量更新、Ed25519 签名校验与 5 平台 SEA 产物命名 |
 | `@pob4agents/importers` | L2 | `schema`, `core`, `platform`, `lua-bridge` | Node-only（提供 `./pure` 纯解析子路径） | 分享码/XML/pobb.in/poe2db/poe.ninja/Solved Exile/WeGame 免密导入、Trade2 客户端与离线 `ground` 索引 |
 | `@pob4agents/analyzer` | L2 | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed（0 `koffi`） | 构筑摘要、4 维脱水审计、5 维对比、珠宝雷达与 CoW 事务试改编排 |
-| `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`cpu_pool` 工作线程池、`setup`、SEA 打包与发版工具 |
+| `@pob4agents/pob2-cli` | L3+L4 | 任意 `@pob4agents/*`（禁止 `tools/*`） | Node-only（0 `koffi` 直引[^1]） | CLI 入口、常驻 Daemon、`setup`、SEA 打包与发版工具 |
 | `@pob4agents/arch-lint` | Tool | 无 | Node-only | Babel TS AST（`@babel/parser`）+ manifest 架构门禁 |
 | `@pob4agents/data-pipeline` | Tool | 无 | Node-only | Trade2 三服元数据快照抓取、`poe2/assets/data` 更新与 `1.0` 漂移检测 |
 | `@pob4agents/golden-parity` | Tool | 无 | Node-only | `CONTRACT.md`、工作负载规格与录制的 Oracle 快照 vs TS CLI 黑盒对拍（零 Python 依赖） |
@@ -261,7 +261,7 @@ pnpm -C poe2 --filter @pob4agents/golden-parity run parity:all
 PoE2 发版由 `.github/workflows/release-poe2.yml` 驱动（触发条件为匹配 `poe2/packages/core/src/game_profile.ts` 中 `PACKAGE_VERSION` 的 `poe2-v*` 标签；产品版本号只写在这一处），全程零 Python、不发布 PyPI：
 
 1. **前置门禁**：跑通 `check_layout.py`、`lint`、`arch-lint`、`typecheck`、`test` 与全量 Python-free `golden-parity`。
-2. **5 平台独立 SEA 矩阵**：在 `windows-x64`、`macos-arm64`、`macos-x64`、`linux-x64`、`linux-arm64` 上由 `apps/cli/scripts/build-sea.mjs` 打包单文件 `pob2` / `pob2.exe` + `cpu_worker.cjs` + `assets/ssot/` + `LICENSE` + `ATTRIBUTION.md`（Windows 附 `koffi.node`；macOS 自动执行 `codesign --remove-signature` -> `NODE_SEA` 注入 -> ad-hoc 签名；Linux/macOS 由 `apps/cli/scripts/build-posix-runtime.sh` 编译并随包附带固定版本 LuaJIT `2460b3f` + `luautf8 0.1.6` 至 `runtime/bin/`，同时为每个 POSIX 平台产出一份独立 runtime 压缩包供 `updater` 使用）。每个平台在打包前于自己的 runner 上对刚构建的二进制运行 `pnpm sea-e2e` 黑盒套件（POSIX 平台按打包形态、随包 runtime 在位；用例不启动引擎）。
+2. **5 平台独立 SEA 矩阵**：在 `windows-x64`、`macos-arm64`、`macos-x64`、`linux-x64`、`linux-arm64` 上由 `apps/cli/scripts/build-sea.mjs` 打包单文件 `pob2` / `pob2.exe` + `assets/ssot/` + `LICENSE` + `ATTRIBUTION.md`（Windows 附 `koffi.node`；macOS 自动执行 `codesign --remove-signature` -> `NODE_SEA` 注入 -> ad-hoc 签名；Linux/macOS 由 `apps/cli/scripts/build-posix-runtime.sh` 编译并随包附带固定版本 LuaJIT `2460b3f` + `luautf8 0.1.6` 至 `runtime/bin/`，同时为每个 POSIX 平台产出一份独立 runtime 压缩包供 `updater` 使用）。每个平台在打包前于自己的 runner 上对刚构建的二进制运行 `pnpm sea-e2e` 黑盒套件（POSIX 平台按打包形态、随包 runtime 在位；用例不启动引擎）。
 3. **签名与发布校验**：由纯 Node 脚本 `apps/cli/scripts/release-tools.mjs` 生成 `SHA256SUMS.txt` 并进行 Ed25519 签名（`SHA256SUMS.txt.sig`；发布文件清单以 `apps/cli/release-assets.json` 为唯一真源），正式 `poe2-v*` 发版使用 `--latest` 接管 GitHub `/releases/latest`（draft 与 prerelease 仍保持 `--latest=false`），并通过 `latest-check` 校验 `/releases/latest` 指向 `poe2-v[0-9]*`；客户端更新仍以 `bucket/pob2.json` 为渠道发现真源。发版后自动更新 `bucket/pob2.json`（Scoop），并由 `mirror-gitcode.yml` 同步至官方 GitCode 镜像（`https://gitcode.com/exilemoulei/pob4agents`）。
 4. **发版检查注记（Gate 2 上游引擎 Pin 防降级守卫）**：当 `apps/cli/engine-upstream.json` 以 `<base>+dev.<sha>`（如 `0.26.0+dev.3d6df1a6`）锁定上游瘦身引擎归档时，自更新门禁实行**等值即拦**策略——远端 `master` 仍停留在同基础版本 `0.x.y`（如 `0.26.0`）时不会覆盖已安装的 `+dev` pin（防止回退），仅当上游提升至严格更高的 `0.x.y`（如 `0.26.1`）才自动放行。因此每次同步后续上游 `0.x.y` 补丁发版时，必须同步抬升 `engine-upstream.json` 的 pin base 版本并验证 `packages/updater/test/archive_pin_026_guard.test.ts` 通过。
 

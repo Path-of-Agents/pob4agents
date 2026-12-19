@@ -302,9 +302,6 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       loadIntoSlot: async () => ({}),
       runBridgeRpc: async () => ({}),
       registerRpcHandler: () => {},
-      getCpuPool: async () => {
-        throw new Error("unused in unit test");
-      },
     };
 
     const rpcCounts = new Map<string, number>();
@@ -648,9 +645,6 @@ describe("pob2 tree plan CLI formatting, redTextGate & lightweight hints", () =>
       loadIntoSlot: async () => ({}),
       runBridgeRpc: async () => ({}),
       registerRpcHandler: () => {},
-      getCpuPool: async () => {
-        throw new Error("unused in unit test");
-      },
     };
 
     const twigCount = 60;

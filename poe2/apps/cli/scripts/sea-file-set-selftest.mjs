@@ -36,12 +36,12 @@ const DEMO_MANIFEST = {
 const DEMO_SHARED =
   "ATTRIBUTION.md LICENSE assets/CHANGELOG.md assets/skill/SKILL.md " +
   "assets/skill/references/notes.md assets/ssot/data/facts.json " +
-  "assets/ssot/data/meta/items.json assets/ssot/lua/runner.lua cpu_worker.cjs koffi.node";
+  "assets/ssot/data/meta/items.json assets/ssot/lua/runner.lua";
 const DEMO_RUNTIME = "runtime/bin/lua-utf8.so runtime/bin/luajit runtime/bin/runtime.stamp";
 // The whole set of each target and the files of it that must be executable, written out: what a
 // platform and a runtime add is pinned here.
 const DEMO_SETS = [
-  [{ windows: true, posixRuntime: false }, `${DEMO_SHARED} pob2.exe sea-files.txt`, ""],
+  [{ windows: true, posixRuntime: false }, `${DEMO_SHARED} koffi.node pob2.exe sea-files.txt`, ""],
   [{ windows: false, posixRuntime: false }, `${DEMO_SHARED} pob2 sea-files.txt`, "pob2"],
   [
     { windows: false, posixRuntime: true },
@@ -388,11 +388,13 @@ function checkDemoTrees(tmp, poe2Root) {
 
 // What a release archive of each kind holds and what it must not, stated here and not taken from
 // a target. A stub tree is built from the target release-tools.mjs hands over, so the two agree
-// even when that target is wrong: a tarball without the runtime, a zip with it.
+// even when that target is wrong: a tarball without the runtime or with the koffi addon, a zip
+// with the runtime or without the addon.
+const WINDOWS_ONLY = ["pob2.exe", "koffi.node"];
 const POSIX_ONLY = ["pob2", ...DEMO_RUNTIME.split(" ")];
 const RELEASE_KINDS = [
-  [".zip", ["pob2.exe"], POSIX_ONLY],
-  [".tar.gz", POSIX_ONLY, ["pob2.exe"]],
+  [".zip", WINDOWS_ONLY, POSIX_ONLY],
+  [".tar.gz", POSIX_ONLY, WINDOWS_ONLY],
 ];
 
 /**

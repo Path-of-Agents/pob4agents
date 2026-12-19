@@ -21,7 +21,6 @@ import { DAEMON_RPC_PARAMS, type DaemonRpcAction, isDaemonRpcAction } from "@pob
 import type { HttpFetcher } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../assets/ssot_assets.js";
 import { getActiveLang } from "../locale/locale_cfg.js";
-import { CpuWorkerPool } from "../workers/cpu_pool.js";
 import { registerAnalysisRpcHandlers } from "./handlers/analysis.js";
 import { handleBridgeRpc, registerEngineRpcHandlers } from "./handlers/engine.js";
 import { registerRebalanceRuneRpcHandlers } from "./handlers/rebalance_rune.js";
@@ -93,9 +92,7 @@ export class DaemonManager implements DaemonRpcHost {
   private readonly customHandlers = new Map<DaemonRpcAction, DaemonRpcHandler>();
   private readonly bridgePool: BridgePool | null;
   private readonly prewarmTasks = new Map<string, Promise<void>>();
-  private readonly cpuPool: CpuWorkerPool;
   private readonly warmMainWorker: boolean;
-  private cpuPoolReady = false;
   private lastActiveMs: number;
   private stopping = false;
   private onShutdownCallback: (() => Promise<void> | void) | null = null;
@@ -155,12 +152,6 @@ export class DaemonManager implements DaemonRpcHost {
     } else {
       this.bridgePool = null;
     }
-
-    this.cpuPool = new CpuWorkerPool(
-      options.cpuWorkerCount ?? 1,
-      options.cpuWorkerInit ?? {},
-      options.cpuPoolOptions ?? {},
-    );
 
     registerEngineRpcHandlers(this);
     registerAnalysisRpcHandlers(this);
@@ -322,14 +313,6 @@ export class DaemonManager implements DaemonRpcHost {
     return rec;
   }
 
-  async getCpuPool(): Promise<CpuWorkerPool> {
-    if (!this.cpuPoolReady) {
-      await this.cpuPool.init();
-      this.cpuPoolReady = true;
-    }
-    return this.cpuPool;
-  }
-
   isIdle(nowMs = Date.now()): boolean {
     if (this.disableGlobalIdle || this.stopping) {
       return false;
@@ -461,9 +444,6 @@ export class DaemonManager implements DaemonRpcHost {
     if (this.prewarmTasks.size > 0) {
       await Promise.allSettled([...this.prewarmTasks.values()]);
     }
-    // Even a pool whose init failed may have respawned a live worker.
-    await this.cpuPool.close();
-    this.cpuPoolReady = false;
     if (this.onShutdownCallback !== null) {
       await this.onShutdownCallback();
     }

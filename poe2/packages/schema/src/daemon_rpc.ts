@@ -118,9 +118,6 @@ export const DAEMON_RPC_PARAMS = {
   lang: z.object({ lang: str }),
   bridge_rpc: EngineRpcParams,
   rpc: EngineRpcParams,
-  cpu_ping: z.object({ payload: str }),
-  craft_mdp: z.object({ caseId: str }),
-  relic_2d: NoParams,
 
   export: z.object({ ...target, include_xml: bool, format: str }),
   notes: TargetOnly,

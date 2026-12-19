@@ -3,8 +3,6 @@ import type http from "node:http";
 import type { BridgeClient, BridgeClientFactory, BridgePool } from "@pob4agents/lua-bridge";
 import type { DaemonRpcAction, DaemonStateFile, RedTextGateSummary } from "@pob4agents/schema";
 import type { HttpFetcher } from "@pob4agents/updater";
-import type { CpuWorkerPool, CpuWorkerPoolOptions } from "../workers/cpu_pool.js";
-import type { WorkerInitData } from "../workers/cpu_worker_protocol.js";
 
 export interface DaemonConfig {
   readonly runtimeDir: string;
@@ -73,9 +71,6 @@ export interface DaemonManagerOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly bridgeClientFactory?: BridgeClientFactory | undefined;
-  readonly cpuWorkerCount?: number | undefined;
-  readonly cpuWorkerInit?: WorkerInitData | undefined;
-  readonly cpuPoolOptions?: CpuWorkerPoolOptions | undefined;
   readonly warmMainWorker?: boolean | undefined;
   readonly maxLiveSlots?: number | undefined;
   readonly fetcher?: HttpFetcher | undefined;
@@ -97,9 +92,6 @@ export interface DaemonServerOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly bridgeClientFactory?: BridgeClientFactory | undefined;
-  readonly cpuWorkerCount?: number | undefined;
-  readonly cpuWorkerInit?: WorkerInitData | undefined;
-  readonly cpuPoolOptions?: CpuWorkerPoolOptions | undefined;
   readonly warmMainWorker?: boolean | undefined;
   readonly prewarmMainWorker?: boolean | undefined;
   readonly announceStderr?: ((text: string) => void) | undefined;
@@ -128,7 +120,6 @@ export interface DaemonRpcHost {
   loadIntoSlot(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
   runBridgeRpc(params: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>>;
   registerRpcHandler(action: DaemonRpcAction, handler: DaemonRpcHandler): void;
-  getCpuPool(): Promise<CpuWorkerPool>;
 }
 
 export interface RunningDaemonServer {

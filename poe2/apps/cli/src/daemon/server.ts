@@ -249,9 +249,6 @@ export async function startDaemonServer(
       env,
       platform: options.platform,
       bridgeClientFactory: options.bridgeClientFactory,
-      cpuWorkerCount: options.cpuWorkerCount,
-      cpuWorkerInit: options.cpuWorkerInit,
-      cpuPoolOptions: options.cpuPoolOptions,
       warmMainWorker: options.warmMainWorker,
     });
     await manager.start();

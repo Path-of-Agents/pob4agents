@@ -127,7 +127,8 @@ function shellArchiveNames(text, version) {
 // It may also name the archive of one real release. Such a name is a published name with that
 // release's version in place of `version`, and it is read as the published name. A pattern for
 // "a version inside the name" cannot do this, because it cannot tell a prerelease tag from the
-// platform that follows it; the published names can.
+// platform that follows it; the published names can. A name that says `<version>` where the
+// version goes is read with `version` there.
 function readmeArchiveNames(text, version, list) {
   const published = expandReleaseAssets(list, version).map((asset) => asset.name);
   const starts = new Set(published.map((name) => name.split("-")[0]));
@@ -140,7 +141,8 @@ function readmeArchiveNames(text, version, list) {
       VERSION_RE.test(name.slice(before.length, name.length - after.length))
     );
   };
-  return captures(text, /`([\w.-]+\.(?:tar\.gz|zip))`/g)
+  return captures(text, /`((?:[\w.-]|<version>)+\.(?:tar\.gz|zip))`/g)
+    .map((name) => name.replaceAll("<version>", version))
     .filter((name) => starts.has(name.split("-")[0]))
     .map((name) => published.find((right) => ofAnotherVersion(name, right)) ?? name);
 }
@@ -248,10 +250,16 @@ export function runReleaseAssetsSelfTest(list, repoRoot) {
     }
   }
 
-  const readme = "`demo-mac.zip` `my-notes.zip` `demo-9.0.0-rc.1-win-x64.zip` `demo-9.0.0-mac.zip`";
-  const asked = readmeArchiveNames(readme, "1.2.3", sound);
-  if (asked.join(" ") !== "demo-mac.zip demo-1.2.3-win-x64.zip demo-9.0.0-mac.zip") {
-    throw new Error(`Self-test: a README was read as asking for: ${asked.join(" ")}`);
+  const readme =
+    "`demo-mac.zip` `my-notes.zip` `demo-9.0.0-rc.1-win-x64.zip` `demo-9.0.0-mac.zip` " +
+    "`demo-<version>-linux-x64.tar.gz` `demo-<version>-mac.tar.gz`";
+  const asked = readmeArchiveNames(readme, "1.2.3", sound).join(" ");
+  if (
+    asked !==
+    "demo-mac.zip demo-1.2.3-win-x64.zip demo-9.0.0-mac.zip " +
+      "demo-1.2.3-linux-x64.tar.gz demo-1.2.3-mac.tar.gz"
+  ) {
+    throw new Error(`Self-test: a README was read as asking for: ${asked}`);
   }
 
   // The same names as a shell script holds them, then as PowerShell does.
