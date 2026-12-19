@@ -39,6 +39,15 @@ export {
 } from "./engine/posix_runtime.js";
 export { detectLocalVersions, loadUpdateState } from "./engine/state.js";
 export { BOOTSTRAP_NO_CUSTOM_SCRIPT_WARNING, EngineBusyError } from "./errors.js";
+export {
+  createGitCodeWaiter,
+  GITCODE_WAIT_BUDGET_MS,
+  GITCODE_WAIT_POLL_MS,
+  type GitCodeWaitEvent,
+  type GitCodeWaiter,
+  gitCodeNotReadyUrl,
+  waitUntilGitCodeServes,
+} from "./net/gitcode_wait.js";
 export { createHttpFetcher, resolveHttpFetcher } from "./net/http_fetch.js";
 export type { HttpFetcher } from "./net/http_types.js";
 export {

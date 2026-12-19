@@ -57,7 +57,7 @@ Every official install path verifies `SHA256SUMS.txt` and its Ed25519 signature 
 > **China Mainland Users: Use the Official GitCode Mirror First (`https://gitcode.com/exilemoulei/pob4agents`)**
 > In mainland China, prefer installing and bootstrapping `pob2` directly from the official GitCode mirror (same Ed25519 `.sig` + `SHA256SUMS.txt` verification):
 > - Windows: `$env:POB2_SOURCE="gitcode"; irm https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.ps1 | iex`, then run `pob2 bootstrap --source gitcode`
-> - macOS / Linux: `POB2_SOURCE=gitcode curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | bash`, then run `pob2 bootstrap --source gitcode`
+> - macOS / Linux: `curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | POB2_SOURCE=gitcode bash`, then run `pob2 bootstrap --source gitcode`
 >
 > **Do not judge GitHub Release archive speed by whether GitHub web pages or `raw` links load**: small manifests may return instantly while large Release archives still stall or time out; switching to GitCode usually takes only tens of seconds.
 >

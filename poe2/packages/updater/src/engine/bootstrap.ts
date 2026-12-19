@@ -24,11 +24,17 @@ import {
 } from "../constants.js";
 import { EngineGateError } from "../errors.js";
 import type { SleepFn } from "../net/download_throttle.js";
+import { type GitCodeWaiter, isGitCodeNotReadyFor, withGitCodeWait } from "../net/gitcode_wait.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
 import type { HttpFetcher } from "../net/http_types.js";
 import { assetUrl, channelJsonUrl } from "../net/releases.js";
 import { SUMS_NAME, verifyLocalDirSignature } from "../net/signature.js";
-import { recoverIdleEngine, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
+import {
+  recoverIdleEngine,
+  renewingEngineLockOnWait,
+  STAGING_DIRNAME,
+  withEngineUpdateLock,
+} from "./engine_lock.js";
 import { bootstrapEngineFromGitCode, checkAndApplyGitCodeUpdates } from "./gitcode_bundle.js";
 import { bootstrapEngineFromGitHub } from "./github_bootstrap.js";
 import { checkAndApplyGithubUpdates } from "./github_update.js";
@@ -90,6 +96,8 @@ export interface BootstrapEngineOptions {
   readonly requireSignature?: boolean | undefined;
   /** PobTools-zh ECDSA P-256 keys; defaults to its pinned release keys. */
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
+  /** Only explicit commands pass one; without it a GitCode 403 is an answer at once. */
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 export interface IncrementalUpdateOptions {
@@ -124,6 +132,7 @@ export interface IncrementalUpdateOptions {
   readonly publicKeys?: readonly string[] | undefined;
   readonly requireSignature?: boolean | undefined;
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 function shouldUseGithubReleaseBundles(
@@ -182,6 +191,8 @@ export async function bootstrapEngine(
   });
   const engDir = path.resolve(options.targetDir ?? path.join(rtDir, "engine"));
 
+  // Every fetch below runs under the engine lock, so each GitCode wait renews it.
+  const gitcodeWait = renewingEngineLockOnWait(options.gitcodeWait, engDir);
   return withEngineUpdateLock(engDir, async () => {
     if (options.fromDir) {
       const localSig = verifyLocalDirSignature(options.fromDir, {
@@ -267,7 +278,7 @@ export async function bootstrapEngine(
         bundleProbeUrl = undefined;
       }
     }
-    await runBootstrapPrecheck({
+    const precheck = await runBootstrapPrecheck({
       fetcher: options.fetcher,
       proxy: options.proxy,
       mirror: options.mirror,
@@ -277,29 +288,41 @@ export async function bootstrapEngine(
       gitcodeChannelUrl: options.gitcodeChannelUrl,
       env,
       timeoutMs: options.precheckTimeoutMs ?? BOOTSTRAP_PRECHECK_TIMEOUT_MS,
+      gitcodeWait,
     });
-    const fetcher = resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env });
+    const fetcher = withGitCodeWait(
+      resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
+      gitcodeWait,
+    );
     if (effSource === "gitcode" || useGithubBundles) {
-      return bootstrapEngineFromGitCode({
-        engDir,
-        rtDir,
-        env,
-        platform: plat,
-        fetcher,
-        source: effSource,
-        mirror: options.mirror,
-        includeZh: options.includeZh,
-        releaseTag: options.releaseTag,
-        gitcodeChannelUrl: options.gitcodeChannelUrl,
-        gitcodeDownloadBase: options.gitcodeDownloadBase,
-        publicKeys: options.publicKeys,
-        probeFn: options.probeFn,
-        idleTimeoutMs: options.idleTimeoutMs,
-        maxAttempts: options.maxAttempts,
-        baseBackoffMs: options.baseBackoffMs,
-        maxRetryAfterMs: options.maxRetryAfterMs,
-        sleep: options.sleep,
-      });
+      try {
+        return await bootstrapEngineFromGitCode({
+          engDir,
+          rtDir,
+          env,
+          platform: plat,
+          fetcher,
+          source: effSource,
+          mirror: options.mirror,
+          includeZh: options.includeZh,
+          releaseTag: options.releaseTag,
+          gitcodeChannelUrl: options.gitcodeChannelUrl,
+          gitcodeDownloadBase: options.gitcodeDownloadBase,
+          publicKeys: options.publicKeys,
+          probeFn: options.probeFn,
+          idleTimeoutMs: options.idleTimeoutMs,
+          maxAttempts: options.maxAttempts,
+          baseBackoffMs: options.baseBackoffMs,
+          maxRetryAfterMs: options.maxRetryAfterMs,
+          sleep: options.sleep,
+        });
+      } catch (err) {
+        // The wait for the file the precheck let through gave up: end as the precheck would have.
+        if (precheck.gitcodeRefusal !== undefined && isGitCodeNotReadyFor(err, precheck.url)) {
+          throw precheck.gitcodeRefusal;
+        }
+        throw err;
+      }
     }
 
     return bootstrapEngineFromGitHub({
@@ -407,6 +430,7 @@ export async function checkAndApplyUpdates(
       publicKeys: options.publicKeys,
       requireSignature: options.requireSignature,
       pobToolsPublicKeys: options.pobToolsPublicKeys,
+      gitcodeWait: options.gitcodeWait,
     });
   }
 
@@ -434,7 +458,11 @@ export async function checkAndApplyUpdates(
   const effMirror = resolveMirror(options.mirror, env);
   const effSource = resolveReleaseSource(options.source, env);
   assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
-  const fetcher = resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env });
+  // The release files are fetched under the engine lock, which each GitCode wait renews.
+  const fetcher = withGitCodeWait(
+    resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
+    renewingEngineLockOnWait(options.gitcodeWait, activeDir),
+  );
   const useGithubBundles = shouldUseGithubReleaseBundles(effSource, options, env);
   if (effSource === "gitcode" || useGithubBundles) {
     return checkAndApplyGitCodeUpdates({

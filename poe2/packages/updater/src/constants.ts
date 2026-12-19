@@ -38,6 +38,35 @@ export const POB2_BUNDLE_MAX_BYTES = 50 * 1024 * 1024;
 export const RELEASE_SOURCES = ["github", "gitcode"] as const;
 export type ReleaseSource = (typeof RELEASE_SOURCES)[number];
 
+const GITCODE_HOSTS: ReadonlySet<string> = new Set(["gitcode.com", "raw.gitcode.com"]);
+
+/** Whether GitCode itself serves `url` (`gitcode.com`, `raw.gitcode.com`). */
+export function isGitCodeUrl(url: string): boolean {
+  try {
+    return GITCODE_HOSTS.has(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/** The file a GitCode raw or release URL names: `bucket/pob2.json`, `<tag>/SHA256SUMS.txt`. */
+export function gitCodeFileOf(url: string): string {
+  const pathOnly = url.split(/[?#]/, 1)[0] ?? url;
+  // Path segments, not a regex: the URL can come from the daemon, and an unanchored pattern
+  // ending in `(.+)$` backtracks quadratically on a path that repeats `/raw/<x>/`.
+  const segs = pathOnly.split("/");
+  for (let k = 1; k + 2 < segs.length; k += 1) {
+    const marks =
+      (segs[k] === "raw" && segs[k + 1] !== "") ||
+      (segs[k] === "releases" && segs[k + 1] === "download");
+    const rest = marks ? segs.slice(k + 2).join("/") : "";
+    if (rest !== "") {
+      return rest;
+    }
+  }
+  return pathOnly;
+}
+
 export const POSIX_LUAJIT_TARBALL_URL = `https://github.com/LuaJIT/LuaJIT/archive/${POSIX_LUAJIT_COMMIT}.tar.gz`;
 export const POSIX_LUAUTF8_TARBALL_URL = `https://github.com/starwing/luautf8/archive/refs/tags/${POSIX_LUAUTF8_TAG}.tar.gz`;
 export const POSIX_LUAJIT_TARBALL_SHA256 =

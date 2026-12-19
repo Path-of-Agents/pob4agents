@@ -13,6 +13,7 @@ import {
   resolveReleaseSource,
   STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
+  waitUntilGitCodeServes,
 } from "@pob4agents/updater";
 import { assertPackagedAssetsHealth } from "../../assets/ssot_assets.js";
 import {
@@ -26,6 +27,7 @@ import { resolveSkillHomeDir, type SkillSyncResult } from "../../skill/skill_syn
 import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
 import { clearSkillSyncedVersion } from "../../skill/skill_sync_stamp.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
+import { createCliGitCodeWaiter, retryWhileGitCodeNotReady } from "../gitcode_wait.js";
 import { emitCommandOutput } from "../output.js";
 import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";
 import {
@@ -75,6 +77,7 @@ async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
     publicKeys: ctx.options.publicKeys,
     platform: ctx.options.platform,
     env: ctx.env,
+    gitcodeWait: createCliGitCodeWaiter(ctx),
   });
 
   if (!OK_STATES.has(snap.state)) {
@@ -182,6 +185,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
   const isOffline = ctx.flags.offline || isTruthyEnv(ctx.env.POB2_OFFLINE);
   const checkOnly = parsed.booleans.get("--check") === true;
   const force = parsed.booleans.get("--force") === true;
+  const gitcodeWait = createCliGitCodeWaiter(ctx);
 
   // `--cli` compares the CLI's own version with the release channel; it reads the
   // bucket manifest only and never boots, updates or locks the engine.
@@ -213,6 +217,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
       mirror: parsed.strings.get("--mirror"),
       source: parsed.strings.get("--source"),
       env: ctx.env,
+      gitcodeWait,
     });
     return emitCommandOutput(
       ctx,
@@ -236,18 +241,27 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     engineDirRaw === undefined &&
     (await hasRunningDaemon(daemonOptions));
   const snap: Readonly<Record<string, unknown>> = viaDaemon
-    ? await callDaemon(
-        "update",
-        {
-          force,
-          // Explicit, so a daemon started with --offline still goes online.
-          offline: false,
-          proxy: resolveProxy(parsed.strings.get("--proxy"), ctx.env),
-          mirror: resolveMirror(parsed.strings.get("--mirror"), ctx.env),
-          source: resolveReleaseSource(parsed.strings.get("--source"), ctx.env),
-          ...(engineRefRaw !== undefined ? { engine_ref: engineRefRaw } : {}),
-        },
-        daemonOptions,
+    ? await retryWhileGitCodeNotReady(
+        () =>
+          callDaemon(
+            "update",
+            {
+              force,
+              // Explicit, so a daemon started with --offline still goes online.
+              offline: false,
+              proxy: resolveProxy(parsed.strings.get("--proxy"), ctx.env),
+              mirror: resolveMirror(parsed.strings.get("--mirror"), ctx.env),
+              source: resolveReleaseSource(parsed.strings.get("--source"), ctx.env),
+              ...(engineRefRaw !== undefined ? { engine_ref: engineRefRaw } : {}),
+            },
+            daemonOptions,
+          ),
+        (url) =>
+          waitUntilGitCodeServes(url, gitcodeWait, {
+            fetcher: ctx.options.fetcher,
+            proxy: parsed.strings.get("--proxy"),
+            env: ctx.env,
+          }),
       )
     : {
         ...(await checkAndApplyUpdates({
@@ -265,6 +279,7 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
           publicKeys: ctx.options.publicKeys,
           platform: ctx.options.platform,
           env: ctx.env,
+          gitcodeWait,
         })),
       };
 

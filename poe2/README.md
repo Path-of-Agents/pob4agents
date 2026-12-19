@@ -57,7 +57,7 @@
 > **国内环境优先走官方 GitCode 源（`https://gitcode.com/exilemoulei/pob4agents`）**
 > 国内环境安装与初始化 `pob2` 建议直接优先使用 GitCode 源（同样强校验 Ed25519 `.sig` 签名与 `SHA256SUMS.txt`）：
 > - Windows：`$env:POB2_SOURCE="gitcode"; irm https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.ps1 | iex`，装完执行 `pob2 bootstrap --source gitcode`
-> - macOS / Linux：`POB2_SOURCE=gitcode curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | bash`，装完执行 `pob2 bootstrap --source gitcode`
+> - macOS / Linux：`curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | POB2_SOURCE=gitcode bash`，装完执行 `pob2 bootstrap --source gitcode`
 >
 > **不要以「能打开 GitHub 网页或 raw 链接」去推断 GitHub Release 大包的下载速度**：小清单文件可能秒过，但几十 MB 的 Release 压缩包容易卡死超时，切到 GitCode 源通常数十秒内即可完成。
 >

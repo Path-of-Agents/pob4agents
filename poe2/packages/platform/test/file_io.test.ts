@@ -4,7 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { atomicWriteFile, releaseFileLock, tryAcquireFileLock } from "@pob4agents/platform";
+import {
+  atomicWriteFile,
+  refreshFileLock,
+  releaseFileLock,
+  tryAcquireFileLock,
+} from "@pob4agents/platform";
 
 function withLockPath(fn: (lockPath: string) => void): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-file-lock-"));
@@ -56,6 +61,51 @@ describe("@pob4agents/platform file locks", () => {
       assert.equal(tryAcquireFileLock(lockPath, 60), null);
       releaseFileLock(lockPath, next ?? "");
       assert.equal(fs.existsSync(lockPath), false);
+    });
+  });
+
+  it("renews a held lock so a holder that waits past the stale age keeps it", () => {
+    withLockPath((lockPath) => {
+      const token = tryAcquireFileLock(lockPath, 60);
+      assert.ok(token !== null);
+      const age = (): void => {
+        // Longer than a fresh payload, so a renewal must not leave its tail behind.
+        writeLock(lockPath, {
+          pid: process.pid,
+          ts: Date.now() / 1000 - 120,
+          token,
+          pad: "x".repeat(40),
+        });
+        const old = new Date(Date.now() - 120_000);
+        fs.utimesSync(lockPath, old, old);
+      };
+      age();
+      assert.equal(refreshFileLock(lockPath, token), "renewed");
+      const renewed = fs.readFileSync(lockPath, "utf8");
+      assert.ok(renewed.endsWith(`"token":"${token}"}`), renewed);
+      assert.ok(Date.now() / 1000 - Number(/"ts":([\d.]+)/.exec(renewed)?.[1]) < 60, renewed);
+      assert.ok(Date.now() - fs.statSync(lockPath).mtimeMs < 60_000);
+      assert.equal(tryAcquireFileLock(lockPath, 60), null, "a renewed lock is not stale");
+      assert.equal(refreshFileLock(lockPath, "not-the-token"), "lost");
+
+      age();
+      const next = tryAcquireFileLock(lockPath, 60);
+      assert.notEqual(next, null, "the same lock, not renewed, is broken");
+      assert.equal(refreshFileLock(lockPath, token), "lost", "nor renews its successor's");
+      releaseFileLock(lockPath, next ?? "");
+      assert.equal(refreshFileLock(lockPath, token), "lost", "a missing lock is not created");
+      assert.equal(fs.existsSync(lockPath), false);
+
+      // Failures that say nothing about the holder: a new holder's still empty file, and a
+      // path that cannot be opened for writing (a directory here; a sharing violation on
+      // Windows); neither is touched.
+      fs.writeFileSync(lockPath, "");
+      assert.equal(refreshFileLock(lockPath, token), "failed");
+      assert.equal(fs.readFileSync(lockPath, "utf8"), "");
+      fs.rmSync(lockPath);
+      fs.mkdirSync(lockPath);
+      assert.equal(refreshFileLock(lockPath, token), "failed");
+      assert.equal(fs.statSync(lockPath).isDirectory(), true);
     });
   });
 });

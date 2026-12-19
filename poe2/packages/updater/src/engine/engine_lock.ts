@@ -5,10 +5,12 @@ import { boundedErrorMessage, echoPath } from "@pob4agents/core";
 import {
   createRuntimeDirPermissionError,
   isPermissionError,
+  refreshFileLock,
   releaseFileLock,
   tryAcquireFileLock,
 } from "@pob4agents/platform";
 import { EngineBusyError, EngineLockError } from "../errors.js";
+import type { GitCodeWaiter } from "../net/gitcode_wait.js";
 
 export const BACKUP_DIRNAME = ".bak" as const;
 export const STAGING_DIRNAME = ".staging" as const;
@@ -19,7 +21,7 @@ const DISCARDED_DIRNAME = ".bak-done";
 const PARTIAL_SUFFIX = ".pob2-partial";
 const DEFAULT_STALE_LOCK_SEC = 600;
 
-const heldInProcess = new Set<string>();
+const heldInProcess = new Map<string, { readonly lockPath: string; readonly token: string }>();
 
 function normalizeLockKey(engineDir: string): string {
   const abs = path.resolve(engineDir);
@@ -194,7 +196,7 @@ export async function withEngineUpdateLock<T>(
     );
   }
 
-  heldInProcess.add(key);
+  heldInProcess.set(key, { lockPath, token });
   try {
     restoreInterruptedApply(eng);
     return await fn();
@@ -202,6 +204,44 @@ export async function withEngineUpdateLock<T>(
     heldInProcess.delete(key);
     releaseFileLock(lockPath, token);
   }
+}
+
+/**
+ * `waiter`, renewing this process's update lock on `engineDir` (when it holds one) before and
+ * after each wait: GitCode waits under the lock can outlast its stale age, and a holder that is
+ * alive and waiting must never look stale to a second `pob2 update` or to the daemon. A lock
+ * found lost (taken after a gap past the stale age inside a wait: system sleep, a stopped
+ * process) stops the run with `EngineBusyError` before it writes anything, since its new holder
+ * writes now; a renewal that fails for another reason (a sharing violation) carries on.
+ */
+export function renewingEngineLockOnWait(
+  waiter: GitCodeWaiter | undefined,
+  engineDir: string,
+): GitCodeWaiter | undefined {
+  if (waiter === undefined) {
+    return undefined;
+  }
+  const eng = path.resolve(engineDir);
+  const key = normalizeLockKey(eng);
+  const renewOrStop = (): void => {
+    const held = heldInProcess.get(key);
+    if (held !== undefined && refreshFileLock(held.lockPath, held.token) === "lost") {
+      throw new EngineBusyError(
+        `Another pob2 process took over updating ${eng} while this one waited for GitCode; let it finish first.`,
+        { details: { engineDir: eng, lockPath: held.lockPath } },
+      );
+    }
+  };
+  return {
+    wait: async (file, signal) => {
+      renewOrStop();
+      const granted = await waiter.wait(file, signal);
+      // The gap that loses the lock falls inside a wait, and GitCode often serves the file
+      // right after it, so no later wait would look again before the files are written.
+      renewOrStop();
+      return granted;
+    },
+  };
 }
 
 export function recoverIdleEngine(
