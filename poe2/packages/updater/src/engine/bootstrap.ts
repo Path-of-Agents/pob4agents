@@ -191,7 +191,7 @@ export async function bootstrapEngine(
   });
   const engDir = path.resolve(options.targetDir ?? path.join(rtDir, "engine"));
 
-  // Every fetch below runs under the engine lock, so each GitCode wait renews it.
+  // Every fetch below runs under the engine lock, which each GitCode wait checks.
   const gitcodeWait = renewingEngineLockOnWait(options.gitcodeWait, engDir);
   return withEngineUpdateLock(engDir, async () => {
     if (options.fromDir) {
@@ -458,7 +458,7 @@ export async function checkAndApplyUpdates(
   const effMirror = resolveMirror(options.mirror, env);
   const effSource = resolveReleaseSource(options.source, env);
   assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
-  // The release files are fetched under the engine lock, which each GitCode wait renews.
+  // The release files are fetched under the engine lock, which each GitCode wait checks.
   const fetcher = withGitCodeWait(
     resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
     renewingEngineLockOnWait(options.gitcodeWait, activeDir),

@@ -638,3 +638,68 @@ describe("engine lock taken over before this run writes", () => {
     }
   });
 });
+
+describe("engine lock renewed while held", () => {
+  /** `text` written back as the lock, aged past the stale age by its `ts` and its mtime. */
+  const age = (lockPath: string, text: string): string => {
+    const aged = text.replace(/"ts":[\d.]+/, '"ts":1');
+    fs.writeFileSync(lockPath, aged);
+    fs.utimesSync(lockPath, 1, 1);
+    return aged;
+  };
+
+  it("renews the lock every 60 s through one long step, and never after release", async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const { rt, eng } = makeRuntimeWithEngine();
+    const lockPath = path.join(eng, LOCK_FILENAME);
+    try {
+      let held = "";
+      await withEngineUpdateLock(eng, () => {
+        held = fs.readFileSync(lockPath, "utf8");
+        const token = /"token":"([^"]+)"/.exec(held)?.[1];
+        assert.ok(token !== undefined, held);
+        // Eleven minutes with no check and no wait, as in one slow download.
+        for (let minute = 1; minute <= 11; minute += 1) {
+          const aged = age(lockPath, held);
+          t.mock.timers.tick(59_999);
+          assert.equal(fs.readFileSync(lockPath, "utf8"), aged, `minute ${minute}: not yet`);
+          t.mock.timers.tick(1);
+          const renewed = fs.readFileSync(lockPath, "utf8");
+          assert.notEqual(renewed, aged, `minute ${minute}`);
+          assert.ok(renewed.includes(`"token":"${token}"`), renewed);
+          assert.equal(tryAcquireFileLock(lockPath, 600), null, "a second updater finds it busy");
+        }
+      });
+      assert.equal(fs.existsSync(lockPath), false, "released");
+      // The same lock back, aged: a timer left running would renew it.
+      const aged = age(lockPath, held);
+      t.mock.timers.tick(10 * 60_000);
+      assert.equal(fs.readFileSync(lockPath, "utf8"), aged);
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves an unreadable or another updater's lock alone, and the run goes on", async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const { rt, eng } = makeRuntimeWithEngine();
+    const lockPath = path.join(eng, LOCK_FILENAME);
+    try {
+      const theirs = await withEngineUpdateLock(eng, () => {
+        fs.writeFileSync(lockPath, "");
+        t.mock.timers.tick(60_000);
+        assert.equal(fs.readFileSync(lockPath, "utf8"), "");
+        fs.rmSync(lockPath);
+        assert.notEqual(tryAcquireFileLock(lockPath, 600), null);
+        const lock = fs.readFileSync(lockPath, "utf8");
+        t.mock.timers.tick(60_000);
+        assert.equal(fs.readFileSync(lockPath, "utf8"), lock);
+        return lock;
+      });
+      // Not this run's lock to release either.
+      assert.equal(fs.readFileSync(lockPath, "utf8"), theirs);
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
+});

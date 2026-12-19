@@ -20,6 +20,8 @@ const KEPT_MARKER = ".bak-kept";
 const DISCARDED_DIRNAME = ".bak-done";
 const PARTIAL_SUFFIX = ".pob2-partial";
 const DEFAULT_STALE_LOCK_SEC = 600;
+/** How often a held update lock is renewed: well inside the stale age above. */
+const LOCK_RENEW_INTERVAL_MS = 60_000;
 
 const heldInProcess = new Map<string, { readonly lockPath: string; readonly token: string }>();
 
@@ -197,10 +199,17 @@ export async function withEngineUpdateLock<T>(
   }
 
   heldInProcess.set(key, { lockPath, token });
+  // One download (a 100+ MB bundle on a slow link) can outlast the stale age with no check or
+  // wait inside it, so the lock is renewed on a timer: a live holder never looks stale. The
+  // outcome is ignored: a lost lock stops the run at its next `assertEngineLockStillHeld`, and
+  // a failed renewal is tried again on the next tick.
+  const renewal = setInterval(() => refreshFileLock(lockPath, token), LOCK_RENEW_INTERVAL_MS);
+  renewal.unref();
   try {
     restoreInterruptedApply(eng);
     return await fn();
   } finally {
+    clearInterval(renewal);
     heldInProcess.delete(key);
     releaseFileLock(lockPath, token);
   }
@@ -228,10 +237,10 @@ export function assertEngineLockStillHeld(engineDir: string, when: string): void
 }
 
 /**
- * `waiter`, renewing this process's update lock on `engineDir` (when it holds one) before and
- * after each wait: GitCode waits under the lock can outlast its stale age, and a holder that is
- * alive and waiting must never look stale to a second `pob2 update` or to the daemon. A lock
- * found lost inside a wait stops the run there (`assertEngineLockStillHeld`).
+ * `waiter`, checking this process's update lock on `engineDir` (when it holds one) before and
+ * after each wait (`assertEngineLockStillHeld`), so a run whose lock another updater took over
+ * stops at a wait instead of asking GitCode again. The lock stays fresh through a wait by the
+ * renewal timer of `withEngineUpdateLock`; each check renews it as well.
  */
 export function renewingEngineLockOnWait(
   waiter: GitCodeWaiter | undefined,
@@ -246,8 +255,9 @@ export function renewingEngineLockOnWait(
     wait: async (file, signal) => {
       renewOrStop();
       const granted = await waiter.wait(file, signal);
-      // The gap that loses the lock falls inside a wait, and GitCode often serves the file
-      // right after it, so stopping here saves asking for and downloading it in vain.
+      // A gap that loses the lock (a system sleep) may fall inside a wait, and GitCode often
+      // serves the file right after it, so stopping here saves asking for and downloading it in
+      // vain.
       renewOrStop();
       return granted;
     },
