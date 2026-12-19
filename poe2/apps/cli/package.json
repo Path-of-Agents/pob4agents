@@ -17,7 +17,7 @@
     "build": "tsc -b",
     "build:sea": "tsc -b && node scripts/build-sea.mjs",
     "start": "node dist/src/cli/index.js",
-    "test": "node --test dist/test/*.test.js"
+    "test": "node --import ../../test-home.mjs --test dist/test/*.test.js"
   },
   "dependencies": {
     "@pob4agents/analyzer": "workspace:*",

@@ -12,6 +12,7 @@
       "apps/**",
       "tools/**",
       "package.json",
+      "test-home.mjs",
       "tsconfig.json",
       "tsconfig.base.json",
       "biome.json",

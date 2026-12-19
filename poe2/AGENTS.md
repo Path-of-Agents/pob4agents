@@ -29,7 +29,7 @@ pnpm install --frozen-lockfile
 pnpm lint                     # Biome; `pnpm format` rewrites
 pnpm arch-lint                # architecture gate
 pnpm typecheck                # tsc -b over the workspace
-pnpm test                     # tsc -b, then node --test in every package
+pnpm test                     # tsc -b, then node --test in every package, each test process under a temp home (test-home.mjs)
 pnpm data-pipeline            # Trade2 drift check (offline)
 pnpm assets:manifest          # re-sync assets/manifest.json after an asset edit
 pnpm golden-parity            # builds the CLI, then runs every parity suite against it and the recorded snapshots

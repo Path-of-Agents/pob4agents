@@ -13,7 +13,7 @@
   "scripts": {
     "build": "tsc -b",
     "arch-lint": "node dist/src/cli.js --root ../..",
-    "test": "node --test dist/test/*.test.js"
+    "test": "node --import ../../test-home.mjs --test dist/test/*.test.js"
   },
   "dependencies": {
     "@babel/parser": "catalog:",
