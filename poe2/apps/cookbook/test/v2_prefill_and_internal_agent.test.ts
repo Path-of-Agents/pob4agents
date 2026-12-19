@@ -681,18 +681,42 @@ describe("Cookbook v2 strict API, ?prefill= confirmation card, and loopback /int
       const hpJson: unknown = await stickyHp.json();
       assert.equal(isRecord(hpJson) && hpJson.code === "HONEYPOT", true);
 
-      // 4. Form-urlencoded __proto__=x returns 400 INVALID_FIELDS instead of silently skipping.
-      const protoForm = await fetch(`${running.url}/api/submissions`, {
+      // 4. Form-urlencoded prototype-pollution keys return 400 INVALID_FIELDS instead of silently skipping.
+      for (const badKey of ["__proto__", "constructor", "prototype"]) {
+        const protoForm = await fetch(`${running.url}/api/submissions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+          },
+          body: `_form_token=${encodeURIComponent(tokHp)}&${badKey}=x`,
+        });
+        assert.equal(protoForm.status, 400);
+        const protoJson: unknown = await protoForm.json();
+        assert.equal(
+          isRecord(protoJson) &&
+            protoJson.code === "INVALID_FIELDS" &&
+            protoJson.error === "Forbidden prototype-pollution key.",
+          true,
+        );
+      }
+
+      // 5. Normal form-urlencoded submission with valid fields still succeeds after prototype-key rejections.
+      const normalForm = await fetch(`${running.url}/api/submissions`, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json",
         },
-        body: `_form_token=${encodeURIComponent(tokHp)}&__proto__=x`,
+        body: new URLSearchParams({
+          _form_token: prefillToken,
+          website_url: "",
+          _prefill_payload: JSON.stringify(encoded.data),
+        }).toString(),
       });
-      assert.equal(protoForm.status, 400);
-      const protoJson: unknown = await protoForm.json();
-      assert.equal(isRecord(protoJson) && protoJson.code === "INVALID_FIELDS", true);
+      assert.equal(normalForm.status, 202);
+      const normalJson: unknown = await normalForm.json();
+      assert.equal(isRecord(normalJson) && normalJson.ok === true, true);
     } finally {
       await running.close();
       fs.rmSync(dataDir, { recursive: true, force: true });
