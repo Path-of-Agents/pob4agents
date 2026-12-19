@@ -17,7 +17,12 @@ import {
 import { FACT_CARD_PROVENANCE_RE, FactCardSchema } from "@pob4agents/schema";
 import { validateFactProvenance } from "../src/knowledge/fact_cards.js";
 
-function card(slug: string, sourceRef: string, patchVerified = "0.5.5"): FactCard {
+function card(
+  slug: string,
+  sourceRef: string,
+  patchVerified = "0.5.5",
+  reviewDate?: string,
+): FactCard {
   return {
     slug,
     title: slug,
@@ -28,6 +33,7 @@ function card(slug: string, sourceRef: string, patchVerified = "0.5.5"): FactCar
     formulaExpr: "1",
     sourceRef,
     patchVerified,
+    ...(reviewDate !== undefined ? { reviewDate } : {}),
   };
 }
 
@@ -105,7 +111,7 @@ describe("knowledge fact trust classification", () => {
     }
   });
 
-  it("counts coverage and reports every card without a review date", () => {
+  it("counts coverage and honors both card.reviewDate and knownReviewDates", () => {
     const cards = [
       card("a", "PoB2 CalcOffence.lua"),
       card("b", "https://poe2db.tw/us/Flux"),
@@ -118,8 +124,40 @@ describe("knowledge fact trust classification", () => {
     assert.equal(coverage.byTrust.unverified, 1);
     assert.deepEqual([...coverage.unknownAge], ["a", "b", "c"]);
 
-    const reviewed = auditFactKnowledge(cards, ["b"]);
-    assert.deepEqual([...reviewed.unknownAge], ["a", "c"]);
+    const reviewedByArg = auditFactKnowledge(cards, ["b"]);
+    assert.deepEqual([...reviewedByArg.unknownAge], ["a", "c"]);
+
+    const mixedCards = [
+      card("a", "PoB2 CalcOffence.lua", "1.0.0", "2026-12-19"),
+      card("b", "https://poe2db.tw/us/Flux", "1.0.0"),
+      card("c", "docs/PHASE1_MVP.md", "1.0.0", "   "),
+    ];
+    const reviewedMixed = auditFactKnowledge(mixedCards, ["b"]);
+    assert.deepEqual([...reviewedMixed.unknownAge], ["c"]);
+  });
+
+  it("parses review_date onto FactCard when present and rejects invalid calendar dates", () => {
+    const base = {
+      slug: "review_date_passthrough",
+      title: "Review date passthrough",
+      category: "mechanics",
+      tags: ["review"],
+      poe1_or_stale_trap: "old",
+      poe2_live_rule: "live",
+      formula_expr: "1",
+      source_ref: "Patch 1.0.0 Notes",
+      patch_verified: "1.0.0",
+    };
+
+    const withDate = parseFactCards([{ ...base, review_date: "2026-12-19" }]);
+    assert.equal(withDate.length, 1);
+    assert.equal(withDate[0]?.reviewDate, "2026-12-19");
+
+    const withoutDate = parseFactCards([base]);
+    assert.equal(withoutDate.length, 1);
+    assert.equal(withoutDate[0] !== undefined && "reviewDate" in withoutDate[0], false);
+
+    assert.throws(() => parseFactCards([{ ...base, review_date: "2026-02-30" }]));
   });
 
   it("lists unquotable cards by trust and by weak patch tier", () => {
@@ -165,6 +203,14 @@ describe("knowledge fact trust classification", () => {
     }
 
     const cards = parseFactCards(rawText);
+    assert.equal(cards.length, 66);
+    for (const entry of cards) {
+      assert.equal(entry.reviewDate, "2026-12-19", `card '${entry.slug}' must carry reviewDate`);
+    }
+    const shippedCoverage = auditFactKnowledge(cards);
+    assert.equal(shippedCoverage.total, 66);
+    assert.deepEqual([...shippedCoverage.unknownAge], []);
+
     for (const slug of targetSlugs) {
       const found = cards.find((c) => c.slug === slug);
       assert.ok(found !== undefined);

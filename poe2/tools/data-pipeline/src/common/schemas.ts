@@ -194,6 +194,7 @@ export const MechanicsFactCardSchema = z
     formula_expr: z.string(),
     source_ref: z.string().min(1),
     patch_verified: z.string().min(1),
+    review_date: z.iso.date().exactOptional(),
     keywords: z.array(z.string()).optional(),
     zh: z.array(z.string()).optional(),
   })

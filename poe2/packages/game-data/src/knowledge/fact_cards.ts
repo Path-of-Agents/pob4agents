@@ -142,6 +142,7 @@ export interface FactCard {
   readonly formulaExpr: string;
   readonly sourceRef: string;
   readonly patchVerified: string;
+  readonly reviewDate?: string;
 }
 
 const DEFAULT_FACT_CARDS_PATCH = "1.0.0" as const;
@@ -255,6 +256,7 @@ export function parseFactCards(input: string | unknown): FactCard[] {
       formulaExpr: parsed.formula_expr,
       sourceRef: parsed.source_ref,
       patchVerified: parsed.patch_verified,
+      ...(parsed.review_date !== undefined ? { reviewDate: parsed.review_date } : {}),
     };
     validateFactProvenance(card);
     cards.push(card);
