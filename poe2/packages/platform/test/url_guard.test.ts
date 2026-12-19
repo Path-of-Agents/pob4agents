@@ -9,7 +9,7 @@ import {
   isPublicIpAddress,
 } from "@pob4agents/platform";
 
-describe("@pob4agents/importers SSRF guard", () => {
+describe("@pob4agents/platform SSRF guard", () => {
   it("blocks private/link-local/loopback/credential SSRF URLs", async () => {
     const blockedUrls = [
       "http://pobb.in/test123",

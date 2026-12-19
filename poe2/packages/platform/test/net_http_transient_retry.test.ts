@@ -29,7 +29,7 @@ async function startLoopbackServer(
   };
 }
 
-describe("@pob4agents/importers HTTP client transient network retry", () => {
+describe("@pob4agents/platform HTTP client transient network retry", () => {
   it("walks nested err.cause chains for ETIMEDOUT / UND_ERR_SOCKET and skips non-transient or cyclic errors", async () => {
     for (const code of ["ETIMEDOUT", "UND_ERR_SOCKET"]) {
       let calls = 0;

@@ -33,7 +33,7 @@ async function startRecordingProxy(): Promise<{
   };
 }
 
-describe("@pob4agents/importers HTTP transport proxy", () => {
+describe("@pob4agents/platform HTTP transport proxy", () => {
   let proxy: Awaited<ReturnType<typeof startRecordingProxy>>;
   before(async () => {
     proxy = await startRecordingProxy();
