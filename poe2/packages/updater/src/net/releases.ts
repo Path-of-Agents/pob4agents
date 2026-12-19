@@ -19,6 +19,7 @@ import {
   trimTrailingSlashes,
 } from "../constants.js";
 import { fetchWithRetry, type SleepFn } from "./download_throttle.js";
+import { type GitCodeWaiter, withGitCodeWait } from "./gitcode_wait.js";
 import { resolveHttpFetcher } from "./http_fetch.js";
 import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
 import {
@@ -46,6 +47,12 @@ export interface ReleaseFetchOptions {
   readonly maxAttempts?: number | undefined;
   readonly baseBackoffMs?: number | undefined;
   readonly sleep?: SleepFn | undefined;
+  /**
+   * Read by `latestReleaseTag` only. Explicit commands pass one; without it a GitCode 403 is an
+   * answer at once. (`fetchSignedSums` runs two fetches under a bare `Promise.all`, where a
+   * waiting sibling would outlive a failure.)
+   */
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 export function decodeResponseText(resp: HttpFetchResponse): string {
@@ -127,7 +134,7 @@ export function assetUrl(
  * (GitHub or GitCode channel discovery; does not rely on `/releases/latest` redirects).
  */
 export async function latestReleaseTag(options: ReleaseFetchOptions = {}): Promise<string | null> {
-  const fetcher = resolveHttpFetcher(options);
+  const fetcher = withGitCodeWait(resolveHttpFetcher(options), options.gitcodeWait);
   const url = channelJsonUrl({
     source: options.source,
     mirror: options.mirror,

@@ -24,6 +24,7 @@ import {
 } from "../constants.js";
 import { EngineGateError } from "../errors.js";
 import type { SleepFn } from "../net/download_throttle.js";
+import { type GitCodeWaiter, withGitCodeWait } from "../net/gitcode_wait.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
 import type { HttpFetcher } from "../net/http_types.js";
 import { assetUrl, channelJsonUrl } from "../net/releases.js";
@@ -90,6 +91,8 @@ export interface BootstrapEngineOptions {
   readonly requireSignature?: boolean | undefined;
   /** PobTools-zh ECDSA P-256 keys; defaults to its pinned release keys. */
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
+  /** Only explicit commands pass one; without it a GitCode 403 is an answer at once. */
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 export interface IncrementalUpdateOptions {
@@ -124,6 +127,7 @@ export interface IncrementalUpdateOptions {
   readonly publicKeys?: readonly string[] | undefined;
   readonly requireSignature?: boolean | undefined;
   readonly pobToolsPublicKeys?: readonly string[] | undefined;
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 function shouldUseGithubReleaseBundles(
@@ -277,8 +281,12 @@ export async function bootstrapEngine(
       gitcodeChannelUrl: options.gitcodeChannelUrl,
       env,
       timeoutMs: options.precheckTimeoutMs ?? BOOTSTRAP_PRECHECK_TIMEOUT_MS,
+      gitcodeWait: options.gitcodeWait,
     });
-    const fetcher = resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env });
+    const fetcher = withGitCodeWait(
+      resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
+      options.gitcodeWait,
+    );
     if (effSource === "gitcode" || useGithubBundles) {
       return bootstrapEngineFromGitCode({
         engDir,
@@ -407,6 +415,7 @@ export async function checkAndApplyUpdates(
       publicKeys: options.publicKeys,
       requireSignature: options.requireSignature,
       pobToolsPublicKeys: options.pobToolsPublicKeys,
+      gitcodeWait: options.gitcodeWait,
     });
   }
 
@@ -434,7 +443,10 @@ export async function checkAndApplyUpdates(
   const effMirror = resolveMirror(options.mirror, env);
   const effSource = resolveReleaseSource(options.source, env);
   assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
-  const fetcher = resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env });
+  const fetcher = withGitCodeWait(
+    resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
+    options.gitcodeWait,
+  );
   const useGithubBundles = shouldUseGithubReleaseBundles(effSource, options, env);
   if (effSource === "gitcode" || useGithubBundles) {
     return checkAndApplyGitCodeUpdates({

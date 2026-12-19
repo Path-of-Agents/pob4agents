@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { CLI_NAME, compareSemver } from "@pob4agents/core";
-import { type HttpFetcher, latestReleaseTag, releasesPageUrl } from "@pob4agents/updater";
+import {
+  type GitCodeWaiter,
+  type HttpFetcher,
+  latestReleaseTag,
+  releasesPageUrl,
+} from "@pob4agents/updater";
 
 /** What `pob2 update --check --cli` reports: the CLI's own release, never the engine's. */
 export interface CliReleaseCheck {
@@ -19,6 +24,8 @@ export interface CliReleaseCheckOptions {
   readonly mirror?: string | null | undefined;
   readonly source?: string | null | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  /** Waits out GitCode's HTTP 403 for a changed bucket/pob2.json; explicit commands only. */
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 const RELEASE_TAG_PREFIX_RE = /^poe2-v/i;
@@ -45,6 +52,7 @@ export async function checkCliRelease(options: CliReleaseCheckOptions): Promise<
     mirror: options.mirror,
     source: options.source,
     env: options.env,
+    gitcodeWait: options.gitcodeWait,
   });
   if (tag === null) {
     return unresolved;

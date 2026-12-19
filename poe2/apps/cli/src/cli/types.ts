@@ -31,6 +31,8 @@ export interface CliRunOptions {
   readonly skillsSourceDir?: string | undefined;
   /** So `update --check --cli` and bootstrap/update can be exercised without network access. */
   readonly fetcher?: HttpFetcher | undefined;
+  /** Waits of explicit update commands on a GitCode HTTP 403; injected by tests so none takes real time. */
+  readonly sleep?: ((ms: number) => Promise<void>) | undefined;
   /** Optional Ed25519 public-key override for deterministic bootstrap/update tests. */
   readonly publicKeys?: readonly string[] | undefined;
   /** Optional HTTP transport override for deterministic loopback tests (e.g. `export --share poe2db`). */

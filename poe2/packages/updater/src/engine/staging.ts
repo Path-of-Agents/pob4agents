@@ -13,6 +13,7 @@ import {
 import {
   BOOTSTRAP_PRECHECK_TIMEOUT_MS,
   buildPob2ManifestUrl,
+  isGitCodeUrl,
   isRawDirectDisabled,
   resolveEngineRef,
   resolveMirror,
@@ -20,6 +21,7 @@ import {
   rewriteGithubUrl,
 } from "../constants.js";
 import { createBootstrapPrecheckError, EngineLockError } from "../errors.js";
+import type { GitCodeWaiter } from "../net/gitcode_wait.js";
 import { resolveHttpFetcher } from "../net/http_fetch.js";
 import type { HttpFetcher } from "../net/http_types.js";
 import { probeHeadOrRangeGet } from "../net/raw_direct.js";
@@ -53,6 +55,8 @@ export interface BootstrapPrecheckOptions {
   readonly timeoutMs?: number | undefined;
   readonly probeUrl?: string | undefined;
   readonly gitcodeChannelUrl?: string | undefined;
+  /** Set by explicit commands, whose fetches wait out a GitCode 403: such a 403 shows the host is reachable. */
+  readonly gitcodeWait?: GitCodeWaiter | undefined;
 }
 
 export interface BootstrapPrecheckResult {
@@ -171,7 +175,9 @@ export async function runBootstrapPrecheck(
         }
       }
     }
-    if (resp.status < 200 || resp.status >= 400) {
+    const gitcodeWillWait =
+      options.gitcodeWait !== undefined && resp.status === 403 && isGitCodeUrl(effectiveProbeUrl);
+    if (!gitcodeWillWait && (resp.status < 200 || resp.status >= 400)) {
       throw createBootstrapPrecheckError(`HTTP ${resp.status} from upstream`, {
         url: effectiveProbeUrl,
         proxy: effProxy ?? undefined,
@@ -375,6 +381,7 @@ export function makeSnapshotRecord(
     ...(fields.offline !== undefined ? { offline: fields.offline } : {}),
     ...(fields.updateAvailable !== undefined ? { updateAvailable: fields.updateAvailable } : {}),
     ...(fields.updateSkipped !== undefined ? { updateSkipped: fields.updateSkipped } : {}),
+    ...(fields.gitcodeNotReady !== undefined ? { gitcodeNotReady: fields.gitcodeNotReady } : {}),
     ...(fields.pobManifestEtag !== undefined ? { pobManifestEtag: fields.pobManifestEtag } : {}),
     ...(fields.pobToolsVersion !== undefined ? { pobToolsVersion: fields.pobToolsVersion } : {}),
     ...(fields.pobToolsTag !== undefined ? { pobToolsTag: fields.pobToolsTag } : {}),

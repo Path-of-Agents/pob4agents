@@ -82,6 +82,8 @@ export interface UpdateStateSnapshot {
   readonly offline?: boolean | undefined;
   readonly updateAvailable?: boolean | undefined;
   readonly updateSkipped?: string | undefined;
+  /** The GitCode file that answered HTTP 403 when the check failed (see `gitCodeNotReadyFile`). */
+  readonly gitcodeNotReady?: string | undefined;
   readonly pobManifestEtag?: string | null | undefined;
   readonly pobToolsVersion?: string | null | undefined;
   readonly pobToolsTag?: string | null | undefined;

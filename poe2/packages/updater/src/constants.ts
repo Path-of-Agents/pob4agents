@@ -38,6 +38,24 @@ export const POB2_BUNDLE_MAX_BYTES = 50 * 1024 * 1024;
 export const RELEASE_SOURCES = ["github", "gitcode"] as const;
 export type ReleaseSource = (typeof RELEASE_SOURCES)[number];
 
+const GITCODE_HOSTS: ReadonlySet<string> = new Set(["gitcode.com", "raw.gitcode.com"]);
+
+/** Whether GitCode itself serves `url` (`gitcode.com`, `raw.gitcode.com`). */
+export function isGitCodeUrl(url: string): boolean {
+  try {
+    return GITCODE_HOSTS.has(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/** The file a GitCode raw or release URL names: `bucket/pob2.json`, `<tag>/SHA256SUMS.txt`. */
+export function gitCodeFileOf(url: string): string {
+  const pathOnly = url.split(/[?#]/, 1)[0] ?? url;
+  const named = /\/(?:raw\/[^/]+|releases\/download)\/(.+)$/.exec(pathOnly);
+  return named?.[1] ?? pathOnly;
+}
+
 export const POSIX_LUAJIT_TARBALL_URL = `https://github.com/LuaJIT/LuaJIT/archive/${POSIX_LUAJIT_COMMIT}.tar.gz`;
 export const POSIX_LUAUTF8_TARBALL_URL = `https://github.com/starwing/luautf8/archive/refs/tags/${POSIX_LUAUTF8_TAG}.tar.gz`;
 export const POSIX_LUAJIT_TARBALL_SHA256 =
