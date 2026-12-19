@@ -170,6 +170,33 @@ describe("arch-lint dag rule: a dependency alias is followed to its workspace", 
       },
     );
   });
+
+  it("keeps an alias in one section when another section gives the same name a plain range", () => {
+    const cli = {
+      name: "@pob4agents/pob2-cli",
+      version: "0.1.0",
+      devDependencies: { helper: "workspace:../../tools/sea-e2e" },
+      peerDependencies: { helper: "^0.1.0" },
+    };
+    withTempWorkspace(
+      {
+        "apps/cli/package.json": `${JSON.stringify(cli, null, 2)}\n`,
+        "apps/cli/src/index.ts": 'import { h } from "helper";\nexport const y = h;\n',
+        "tools/sea-e2e/package.json": makeManifest("@pob4agents/sea-e2e"),
+        "tools/sea-e2e/src/index.ts": "export const h = 1;\n",
+      },
+      (rootDir) => {
+        const toTool =
+          "App '@pob4agents/pob2-cli' must not depend on tools workspace '@pob4agents/sea-e2e'.";
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/package.json"), [
+          `${toTool} (declared in devDependencies)`,
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/src/index.ts"), [
+          `${toTool} (imported as 'helper')`,
+        ]);
+      },
+    );
+  });
 });
 
 describe("arch-lint dag rule: every packages/* workspace is registered", () => {
