@@ -154,9 +154,12 @@ function dropWrappers(command: readonly string[]): readonly string[] {
   }
 }
 
-function isNodeBinary(word: string): boolean {
-  const base = (word.split(/[\\/]/).pop() ?? "").toLowerCase();
-  return base === "node" || base === "node.exe";
+const programName = (word: string): string => (word.split(/[\\/]/).pop() ?? "").toLowerCase();
+const isTsx = (word: string): boolean => ["tsx", "tsx.cmd"].includes(programName(word));
+
+/** Node, or tsx, which starts node with the same options (and `--test`) plus its own loader. */
+function isNodeProgram(word: string): boolean {
+  return ["node", "node.exe"].includes(programName(word)) || isTsx(word);
 }
 
 /** Reads one command; a node command with `--test` that cannot be read is "unreadable". */
@@ -164,17 +167,19 @@ function readNodeTestCommand(command: readonly string[]): NodeTestCommand {
   if (!command.includes("--test")) {
     return { kind: "other" };
   }
-  const [program = "", ...args] = dropWrappers(command);
+  const [program = "", ...programArgs] = dropWrappers(command);
   if (EXPANSION_RE.test(program)) {
     return { kind: "unreadable" };
   }
-  if (!isNodeBinary(program)) {
+  if (!isNodeProgram(program)) {
     // A wrapper this reader does not know (`c8`, `time`, `env -u X`) may still run node.
-    const node = args.findIndex(isNodeBinary);
-    return node >= 0 && args.slice(node + 1).includes("--test")
+    const node = programArgs.findIndex(isNodeProgram);
+    return node >= 0 && programArgs.slice(node + 1).includes("--test")
       ? { kind: "unreadable" }
       : { kind: "other" };
   }
+  // `tsx watch` is a subcommand, not a script: node's options follow it.
+  const args = isTsx(program) && programArgs[0] === "watch" ? programArgs.slice(1) : programArgs;
   const imports: string[] = [];
   let isTest = false;
   let mayHaveTakenValue = false;

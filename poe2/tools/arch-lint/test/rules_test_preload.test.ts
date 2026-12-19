@@ -60,6 +60,10 @@ describe("arch-lint test-preload rule", () => {
       patternPipe: `node ${PRELOAD} --test --test-name-pattern="a|b" x.test.js`,
       envAndWrappers: `NODE_OPTIONS=--trace-warnings cross-env X=1 pnpm exec node ${PRELOAD} --test x`,
       nodeExe: `/opt/node/bin/node.exe ${PRELOAD} --test x.test.js`,
+      tsx: `tsx ${PRELOAD} --test x.test.ts`,
+      tsxCmd: `node_modules\\.bin\\tsx.CMD ${PRELOAD} --test x.test.ts`,
+      tsxWatch: `pnpm exec tsx watch ${PRELOAD} --test x.test.ts`,
+      tsxAppArgument: "tsx scripts/run.ts --test",
       appArgument: "node dist/src/cli.js --test",
       flagThenApp: "node --enable-source-maps dist/src/cli.js --test",
       python: "python3 scripts/check.py --test",
@@ -92,6 +96,11 @@ describe("arch-lint test-preload rule", () => {
         configFile: "node --config-file --test x.test.js",
         experimentalConfigFile: "node --experimental-config-file --test x.test.js",
         dashValue: "node --import --test x.test.js",
+        tsx: "tsx --test x.test.ts",
+        tsxPath: "./node_modules/.bin/tsx --test x.test.ts",
+        tsxCmd: "node_modules\\.bin\\tsx.cmd --test x.test.ts",
+        tsxWatch: "tsx watch --test x.test.ts",
+        tsxOtherFile: "pnpm exec tsx --import ./test-home.mjs --test x.test.ts",
       },
       (n) => lines.push(n),
     );
@@ -113,6 +122,11 @@ describe("arch-lint test-preload rule", () => {
       "configFile missing",
       "experimentalConfigFile missing",
       "dashValue missing",
+      "tsx missing",
+      "tsxPath missing",
+      "tsxCmd missing",
+      "tsxWatch missing",
+      "tsxOtherFile missing",
     ]);
     assert.equal(lines[0], 6, "a finding points at its script's line");
   });
@@ -133,6 +147,8 @@ describe("arch-lint test-preload rule", () => {
         npxYes: "npx --yes node --test x.test.js",
         pnpmFilter: "pnpm --filter x exec /usr/bin/node --test x.test.js",
         exec: "exec node.exe --test x.test.js",
+        c8Tsx: "c8 tsx --test x.test.ts",
+        tsxValueOption: "tsx --tsconfig ./tsconfig.test.json --test x.test.ts",
       }),
       [
         "variable unreadable",
@@ -148,6 +164,8 @@ describe("arch-lint test-preload rule", () => {
         "npxYes unreadable",
         "pnpmFilter unreadable",
         "exec unreadable",
+        "c8Tsx unreadable",
+        "tsxValueOption unreadable",
       ],
     );
   });
