@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export type ParityTrackId = "oracle" | "candidate";
 
-export type ParitySuiteName = "fixtures" | "smoke" | "gates" | "oracle" | "gt" | "all";
+export type ParitySuiteName = "fixtures" | "gates" | "oracle" | "gt" | "all";
 
 export interface CommandSpec {
   readonly bin: string;

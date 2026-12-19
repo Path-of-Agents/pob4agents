@@ -15,7 +15,7 @@ Python-free golden contract & parity harness comparing committed **Golden Oracle
 - `src/gates/` (`runner`, `tablet`, `regex`, `workloads`, `stage3`): Live Candidate verification for Gate 1, Gate 2 (including loopback HTTP `401` CN L0 fallback zero-leak check), Gate 3 (`<=50`-rune regex), Workloads S1/S2/S4, `#TG-TS1~TS5`, and `#34-B1~B6`.
 - `src/oracle/` (`parity`, `normalizers`): recorded oracle output vs TypeScript Candidate black-box diff runner routed through `compareParityJson`.
 - `src/gt_fixtures_runner.ts`: Optional external `--gt-fixtures-dir <dir>` (or `POB2_GT_FIXTURES_DIR`) batch verifier across trilingual `clipboard/{en,cn,tw,negative}/**/*.txt` fixtures.
-- `src/run_parity.ts`: CLI parity runner (`--suite fixtures|smoke|gates|oracle|gt|all`).
+- `src/run_parity.ts`: CLI parity runner (`--suite fixtures|gates|oracle|gt|all`).
 
 ## Usage
 

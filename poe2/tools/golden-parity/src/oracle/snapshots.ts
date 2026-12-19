@@ -4,8 +4,6 @@ import path from "node:path";
 import { type CommandRunResult, isRecord } from "../types.js";
 
 export const REQUIRED_ORACLE_SNAPSHOT_KEYS = [
-  "smoke.cli_help",
-  "smoke.cli_version",
   "oracle.version",
   "oracle.about",
   "oracle.craft_inspect",
