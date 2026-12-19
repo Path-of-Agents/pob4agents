@@ -12,6 +12,12 @@ import {
 } from "../src/comparator.js";
 import { runStage3SetupCheck } from "../src/gates/stage3.js";
 import {
+  preflightCandidate,
+  runParityCli,
+  runParitySuite,
+  verifyGoldenFixtures,
+} from "../src/run_parity.js";
+import {
   buildTargetEnv,
   createTempWorkDir,
   discoverRepoRoot,
@@ -22,13 +28,7 @@ import {
   resolveParityPaths,
   runCommandAsync,
   runCommandSync,
-} from "../src/oracle/targets.js";
-import {
-  preflightCandidate,
-  runParityCli,
-  runParitySuite,
-  verifyGoldenFixtures,
-} from "../src/run_parity.js";
+} from "../src/targets.js";
 import type { ParityTarget } from "../src/types.js";
 
 describe("golden-parity fixtures, validators, and CLI target wiring", () => {

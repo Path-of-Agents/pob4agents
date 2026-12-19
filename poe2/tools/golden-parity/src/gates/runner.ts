@@ -10,7 +10,7 @@ import {
   removeDirSafe,
   resolveCandidateTarget,
   runCommandAsync,
-} from "../oracle/targets.js";
+} from "../targets.js";
 import {
   isRecord,
   type ParityCheckRecord,

@@ -9,7 +9,7 @@ import {
   resolveCandidateTarget,
   runCommandAsync,
   runWithConcurrency,
-} from "./oracle/targets.js";
+} from "./targets.js";
 import {
   type GtConsistencySummary,
   isRecord,

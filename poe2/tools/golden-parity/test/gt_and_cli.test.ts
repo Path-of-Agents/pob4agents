@@ -4,14 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { runGtFixturesVerification } from "../src/gt_fixtures_runner.js";
+import { runParityCli, runParitySuite } from "../src/run_parity.js";
 import {
   createTempWorkDir,
   discoverRepoRoot,
   removeDirSafe,
   resolveCandidateTarget,
   resolveParityPaths,
-} from "../src/oracle/targets.js";
-import { runParityCli, runParitySuite } from "../src/run_parity.js";
+} from "../src/targets.js";
 
 function writeFixtureFile(root: string, relPosix: string, content: string): void {
   const full = path.join(root, ...relPosix.split("/"));

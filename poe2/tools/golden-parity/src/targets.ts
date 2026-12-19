@@ -12,7 +12,7 @@ import {
   type ParityPaths,
   type ParityTarget,
   type RegisteredCommandsMap,
-} from "../types.js";
+} from "./types.js";
 
 function fileExists(filePath: string): boolean {
   try {

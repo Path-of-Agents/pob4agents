@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { validateTabletRegexOutput, validateWaystoneRegexOutput } from "../comparator.js";
-import { runCommandAsync, runWithConcurrency } from "../oracle/targets.js";
+import { runCommandAsync, runWithConcurrency } from "../targets.js";
 import { isRecord, type ParityCheckRecord, type ParityPaths, type ParityTarget } from "../types.js";
 import { runGate3WaystoneChineseCheck } from "./stage3.js";
 import { extractExplicitStats } from "./tablet.js";

@@ -16,6 +16,12 @@ export {
 } from "./gates/stage3.js";
 export { runGtFixturesVerification } from "./gt_fixtures_runner.js";
 export {
+  preflightCandidate,
+  runParityCli,
+  runParitySuite,
+  verifyGoldenFixtures,
+} from "./run_parity.js";
+export {
   buildTargetEnv,
   createTempWorkDir,
   discoverRepoRoot,
@@ -29,13 +35,7 @@ export {
   runCommandAsync,
   runCommandSync,
   runWithConcurrency,
-} from "./oracle/targets.js";
-export {
-  preflightCandidate,
-  runParityCli,
-  runParitySuite,
-  verifyGoldenFixtures,
-} from "./run_parity.js";
+} from "./targets.js";
 export type {
   CommandRunResult,
   CommandSpec,

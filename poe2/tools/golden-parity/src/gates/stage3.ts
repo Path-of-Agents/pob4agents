@@ -2,12 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { validateWaystoneRegexOutput } from "../comparator.js";
-import {
-  buildTargetEnv,
-  createTempWorkDir,
-  removeDirSafe,
-  runCommandAsync,
-} from "../oracle/targets.js";
+import { buildTargetEnv, createTempWorkDir, removeDirSafe, runCommandAsync } from "../targets.js";
 import { isRecord, type ParityCheckRecord, type ParityPaths, type ParityTarget } from "../types.js";
 
 export interface Stage3SetupCheckResult {

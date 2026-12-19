@@ -7,7 +7,7 @@ import {
   validateEnvelope,
   validateTabletInspectOutput,
 } from "../comparator.js";
-import { buildTargetEnv, runCommandAsync, runWithConcurrency } from "../oracle/targets.js";
+import { buildTargetEnv, runCommandAsync, runWithConcurrency } from "../targets.js";
 import {
   isRecord,
   type ParityCheckRecord,

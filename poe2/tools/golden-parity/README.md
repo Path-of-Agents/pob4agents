@@ -9,7 +9,7 @@ Python-free golden contract & parity harness: black-box checks of the **TypeScri
 - `fixtures/builds/`: Risky build summary. The 3-realm Waystone brick mod pool is runtime data (`poe2/assets/data/waystone_bricks.json`).
 - `fixtures/tablets/`: EN/TW/CN Ctrl+C tablet fixtures and `manifest.json` expected assertions.
 - `fixtures/workloads/`: `craft_cases.json`, `relic_pool_45.json`, and 23-case `chaos_payloads.json`.
-- `src/oracle/targets.ts`: TypeScript CLI (`apps/cli`) discovery, isolated `POB2_*` env builder, and process runners.
+- `src/targets.ts`: TypeScript CLI (`apps/cli`) discovery, isolated `POB2_*` env builder, and process runners.
 - `src/comparator.ts`: JSON envelope and key-set checks and the Gate 2/3 contract validators.
 - `src/gates/` (`runner`, `tablet`, `regex`, `workloads`, `stage3`): Live Candidate verification for Gate 1, Gate 2 (including loopback HTTP `401` CN L0 fallback zero-leak check), Gate 3 (`<=50`-rune regex), Workloads S1/S2/S4, `#TG-TS1~TS5`, and `#34-B1~B6`.
 - `src/gt_fixtures_runner.ts`: Optional external `--gt-fixtures-dir <dir>` (or `POB2_GT_FIXTURES_DIR`) batch verifier across trilingual `clipboard/{en,cn,tw,negative}/**/*.txt` fixtures.

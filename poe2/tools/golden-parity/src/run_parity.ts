@@ -10,7 +10,7 @@ import {
   resolveGtFixturesDir,
   resolveParityPaths,
   runCommandSync,
-} from "./oracle/targets.js";
+} from "./targets.js";
 import {
   type GtConsistencySummary,
   isRecord,
