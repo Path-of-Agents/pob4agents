@@ -86,11 +86,39 @@ function Apply-Mirror([string]$Url, [string]$OverrideMirror = $Mirror) {
 $MetadataTimeoutSec = 60
 $ArchiveTimeoutSec = 300
 
+# GitCode answers HTTP 403 for a file it has not served since the file changed and serves it
+# minutes later (66 s to 7.5 min seen after releases), so a GitCode 403 is retried this often,
+# for up to this many seconds of waiting per file.
+$GitCodePollSec = 20
+$GitCodeBudgetSec = 480
+
+function Format-MinSec([int]$Sec) { return "{0}:{1:D2}" -f [Math]::Floor($Sec / 60), ($Sec % 60) }
+
+# Runs $Request (an Invoke-WebRequest) and waits out a GitCode 403; anything else is rethrown.
+function Invoke-GitCodeRetry([string]$Url, [scriptblock]$Request, [scriptblock]$Sleep = { param($Sec) Start-Sleep -Seconds $Sec }) {
+    $waited = 0
+    $file = ($Url -replace '\?.*$', '') -replace '^.*/(raw/main|releases/download)/', ''
+    while ($true) {
+        try { return (& $Request) } catch {
+            $webResponse = $_.Exception.PSObject.Properties["Response"]
+            $status = if ($webResponse -and $webResponse.Value) { [int]$webResponse.Value.StatusCode } else { 0 }
+            if ($status -ne 403 -or $Url -notmatch '^https://(raw\.)?gitcode\.com/') { throw }
+            if ($waited -ge $GitCodeBudgetSec) {
+                Write-Host "GitCode still refuses $file (HTTP 403) after $(Format-MinSec $waited); try again later or set POB2_SOURCE=github."
+                throw
+            }
+            Write-Host "GitCode is still preparing $file (HTTP 403); retrying in $GitCodePollSec s ($(Format-MinSec $waited) of up to $(Format-MinSec $GitCodeBudgetSec)). Ctrl-C stops; POB2_SOURCE=github avoids it."
+            & $Sleep $GitCodePollSec
+            $waited += $GitCodePollSec
+        }
+    }
+}
+
 function Download-File([string]$Url, [string]$OutFile, [string]$ProxyUrl, [int]$TimeoutSec = $ArchiveTimeoutSec) {
     $p = @{ Uri = $Url; OutFile = $OutFile; Headers = @{ "User-Agent" = "pob2-installer/2.0" }; TimeoutSec = $TimeoutSec }
     if ($PSVersionTable.PSVersion.Major -lt 6) { $p["UseBasicParsing"] = $true }
     if ($ProxyUrl) { $p["Proxy"] = $ProxyUrl }
-    Invoke-WebRequest @p
+    Invoke-GitCodeRetry $Url { Invoke-WebRequest @p }
 }
 
 function Resolve-LatestTag([string]$ProxyUrl, [int]$TimeoutSec = $MetadataTimeoutSec) {
@@ -99,7 +127,7 @@ function Resolve-LatestTag([string]$ProxyUrl, [int]$TimeoutSec = $MetadataTimeou
     $p = @{ Uri = $manifestUrl; Headers = @{ "User-Agent" = "pob2-installer/2.0" }; TimeoutSec = $TimeoutSec }
     if ($PSVersionTable.PSVersion.Major -lt 6) { $p["UseBasicParsing"] = $true }
     if ($ProxyUrl) { $p["Proxy"] = $ProxyUrl }
-    $resp = Invoke-WebRequest @p
+    $resp = Invoke-GitCodeRetry $manifestUrl { Invoke-WebRequest @p }
     $raw = if ($resp.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($resp.Content) } else { [string]$resp.Content }
     $data = $raw | ConvertFrom-Json
     $ver = if ($data -and $data.version) { ([string]$data.version).Trim() } else { "" }
@@ -359,6 +387,32 @@ if ($SelfTest) {
     if ($MetadataTimeoutSec -le 0 -or $ArchiveTimeoutSec -lt $MetadataTimeoutSec -or -not (Get-Command Download-File).Parameters.ContainsKey("TimeoutSec") -or -not (Get-Command Resolve-LatestTag).Parameters.ContainsKey("TimeoutSec")) {
         throw "Timeout self-test failed"
     }
+    # Invoke-GitCodeRetry with the request and sleep stubbed: the Nth call answers the Nth code
+    # (the last one repeats) and sleep only logs.
+    $gcCalls = New-Object System.Collections.ArrayList
+    $gcSlept = New-Object System.Collections.ArrayList
+    $gcUrl = "https://raw.gitcode.com/$GitCodeRepo/raw/main/bucket/pob2.json?t=1"
+    foreach ($case in @(
+            @(@(403, 403, 200), $gcUrl, $true, 2, 3),
+            @(@(403), "https://github.com/$Repo/releases/download/v/SHA256SUMS.txt", $false, 0, 1),
+            @(@(404), $gcUrl, $false, 0, 1),
+            @(@(403), "https://gitcode.com/$GitCodeRepo/releases/download/v/SHA256SUMS.txt", $false, 24, 25))) {
+        $gcCodes = $case[0]; $gcCalls.Clear(); $gcSlept.Clear()
+        $gcRequest = {
+            $code = $gcCodes[[Math]::Min($gcCalls.Count, $gcCodes.Count - 1)]
+            [void]$gcCalls.Add($code)
+            if ($code -eq 200) { return "ok" }
+            $webError = [System.Exception]::new("HTTP $code")
+            Add-Member -InputObject $webError -NotePropertyName Response -NotePropertyValue ([pscustomobject]@{ StatusCode = $code })
+            throw $webError
+        }
+        $gcOk = $true
+        try { $null = Invoke-GitCodeRetry $case[1] $gcRequest { param($Sec) [void]$gcSlept.Add($Sec) } 6>$null } catch { $gcOk = $false }
+        if ($gcOk -ne $case[2] -or $gcSlept.Count -ne $case[3] -or $gcCalls.Count -ne $case[4]) {
+            throw "GitCode wait self-test failed for $($case[1]) answering $($gcCodes -join ', ')"
+        }
+    }
+    if ((Format-MinSec 460) -ne "7:40") { throw "GitCode wait self-test: Format-MinSec failed" }
     if ($ProgressPreference -ne "SilentlyContinue") { throw "ProgressPreference self-test failed" }
     if (-not (Get-Command Sync-PostInstallSkills -ErrorAction SilentlyContinue)) { throw "SkillSync self-test failed: function missing" }
     $skillTestDir = Join-Path ([System.IO.Path]::GetTempPath()) ("pob2-selftest-skill-" + [Guid]::NewGuid().ToString("N"))
@@ -405,7 +459,7 @@ if ($SelfTest) {
         Remove-Item -LiteralPath $listPath
         if (-not (Get-StageLayoutProblem $stage "a.zip")) { throw "Layout self-test: missing fixed name accepted" }
     } finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress + skill-sync + layout self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
+    Write-Host "Ed25519 + mirror + source + pure-SEA + timeout + progress + GitCode-wait + skill-sync + layout self-test passed (RFC 8032 vectors, PowerShell $($PSVersionTable.PSVersion))."
     return
 }
 

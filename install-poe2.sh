@@ -99,19 +99,46 @@ curl_args() { # [max-time]
   if [ -n "${POB2_PROXY:-}" ]; then printf '%s\n' -x "$POB2_PROXY"; fi
 }
 
+# GitCode answers HTTP 403 for a file it has not served since the file changed and serves it
+# minutes later (66 s to 7.5 min seen after releases), so fetch polls a GitCode 403 this often,
+# for up to this many seconds of waiting per file.
+GITCODE_POLL_S=20
+GITCODE_BUDGET_S=480
+
+mmss() { printf '%d:%02d' "$(($1 / 60))" "$(($1 % 60))"; }
+
+# The status comes from %{http_code}: macOS curl 8.14 with --retry exits 0 on an HTTP 4xx.
 fetch() { # url out-file [max-time]
-  local args=()
+  local args=() code rc file waited=0
   local max_time="${3:-$ARCHIVE_MAX_TIME}"
   while IFS= read -r a; do args+=("$a"); done < <(curl_args "$max_time")
-  curl "${args[@]}" -o "$2" "$1"
+  while :; do
+    rc=0
+    code="$(curl "${args[@]}" -w '%{http_code}' -o "$2" "$1")" || rc=$?
+    case "$code:$1" in
+      403:https://gitcode.com/* | 403:https://raw.gitcode.com/*) ;;
+      *) return "$rc" ;;
+    esac
+    file="${1%%\?*}"
+    file="${file#*/raw/main/}"
+    file="${file#*/releases/download/}"
+    if [ "$waited" -ge "$GITCODE_BUDGET_S" ]; then
+      say "GitCode still refuses $file (HTTP 403) after $(mmss "$waited"); try again later or set POB2_SOURCE=github." >&2
+      return 22
+    fi
+    say "GitCode is still preparing $file (HTTP 403); retrying in $GITCODE_POLL_S s ($(mmss "$waited") of up to $(mmss "$GITCODE_BUDGET_S")). Ctrl-C stops; POB2_SOURCE=github avoids it." >&2
+    sleep "$GITCODE_POLL_S"
+    waited=$((waited + GITCODE_POLL_S))
+  done
 }
 
 latest_tag() { # source
-  local args=() url body ver
-  while IFS= read -r a; do args+=("$a"); done < <(curl_args "$METADATA_MAX_TIME")
+  local url f ver
   url="$(github_url "$(channel_manifest_url "$1")")"
-  body="$(curl "${args[@]}" "$url")" || die "Could not fetch $url. Set POB2_VERSION or POB2_PROXY."
-  ver="$(printf '%s\n' "$body" | sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  f="$(mktemp)"
+  fetch "$url" "$f" "$METADATA_MAX_TIME" || { rm -f "$f"; die "Could not fetch $url. Set POB2_VERSION or POB2_PROXY."; }
+  ver="$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$f" | head -n 1)"
+  rm -f "$f"
   if [ -z "$ver" ]; then
     die "Could not parse version from bucket/pob2.json ($url). Set POB2_VERSION or POB2_PROXY."
   fi
@@ -450,6 +477,39 @@ self_test_layout() (
   if check_stage_layout "$s" >/dev/null; then die "Layout self-test: missing fixed name accepted."; fi
 )
 
+# fetch's GitCode 403 wait with curl and sleep stubbed: the Nth curl call answers the Nth code
+# in $d/codes (the last one repeats); sleep only logs.
+self_test_gitcode_wait() (
+  d="$(mktemp -d)"
+  trap 'rm -rf "$d"' EXIT
+  curl() {
+    local code
+    code="$(sed -n "$(($(wc -l <"$d/calls") + 1))p" "$d/codes")"
+    [ -n "$code" ] || code="$(tail -n 1 "$d/codes")"
+    echo "$code" >>"$d/calls"
+    printf '%s' "$code"
+    [ "$code" -lt 400 ] || return 22
+  }
+  sleep() { echo "$1" >>"$d/sleeps"; }
+  check_fetch() { # codes url fetch-status sleeps calls
+    local rc=0
+    printf '%s\n' "$1" | tr ' ' '\n' >"$d/codes"
+    : >"$d/calls"
+    : >"$d/sleeps"
+    fetch "$2" "$d/out" 2>"$d/err" || rc=$?
+    [ "$rc" = "$3" ] && [ "$(($(wc -l <"$d/sleeps")))" = "$4" ] && [ "$(($(wc -l <"$d/calls")))" = "$5" ]
+  }
+  gc="https://raw.gitcode.com/$GITCODE_REPO/raw/main/bucket/pob2.json?t=1"
+  check_fetch "403 403 200" "$gc" 0 2 3 || die "GitCode wait self-test: a GitCode 403 was not waited out."
+  grep -qF "[pob2-install] GitCode is still preparing bucket/pob2.json (HTTP 403); retrying in 20 s (0:20 of up to 8:00). Ctrl-C stops; POB2_SOURCE=github avoids it." "$d/err" ||
+    die "GitCode wait self-test: progress line missing."
+  check_fetch 403 "https://github.com/$REPO/releases/download/v/SHA256SUMS.txt" 22 0 1 || die "GitCode wait self-test: a GitHub 403 was retried."
+  check_fetch 404 "$gc" 22 0 1 || die "GitCode wait self-test: a GitCode 404 was retried."
+  check_fetch 403 "https://gitcode.com/$GITCODE_REPO/releases/download/v/SHA256SUMS.txt" 22 24 25 ||
+    die "GitCode wait self-test: the budget did not end the wait."
+  grep -qF "GitCode still refuses v/SHA256SUMS.txt (HTTP 403) after 8:00;" "$d/err" || die "GitCode wait self-test: give-up line missing."
+)
+
 self_test() {
   local b found=0 d
   [ "${#RELEASE_PUBLIC_KEYS[@]}" -eq 2 ] || die "Release key self-test: expected 2 keys in RELEASE_PUBLIC_KEYS."
@@ -556,7 +616,8 @@ EOF
   [ -z "$sync_missing" ] || { rm -rf "$d"; die "SkillSync self-test: expected silent no-op on missing binary."; }
   rm -rf "$d"
   self_test_layout
-  say "Ed25519 + mirror + source + pure-SEA + timeout + skill-sync + layout self-test passed."
+  self_test_gitcode_wait
+  say "Ed25519 + mirror + source + pure-SEA + timeout + skill-sync + layout + GitCode-wait self-test passed."
 }
 
 main() {
