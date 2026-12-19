@@ -147,17 +147,3 @@ export {
   writeDaemonBootError,
   writeDaemonState,
 } from "./daemon/index.js";
-export {
-  type WorkerCraftResult,
-  WorkerCraftResultSchema,
-  type WorkerInitData,
-  WorkerInitDataSchema,
-  type WorkerOutMsg,
-  WorkerOutMsgSchema,
-  type WorkerPingResult,
-  WorkerPingResultSchema,
-  type WorkerRelicResult,
-  WorkerRelicResultSchema,
-  type WorkerTaskRequest,
-  WorkerTaskRequestSchema,
-} from "./workers/cpu_worker_protocol.js";

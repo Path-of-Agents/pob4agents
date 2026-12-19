@@ -36,7 +36,7 @@ const DEMO_MANIFEST = {
 const DEMO_SHARED =
   "ATTRIBUTION.md LICENSE assets/CHANGELOG.md assets/skill/SKILL.md " +
   "assets/skill/references/notes.md assets/ssot/data/facts.json " +
-  "assets/ssot/data/meta/items.json assets/ssot/lua/runner.lua cpu_worker.cjs";
+  "assets/ssot/data/meta/items.json assets/ssot/lua/runner.lua";
 const DEMO_RUNTIME = "runtime/bin/lua-utf8.so runtime/bin/luajit runtime/bin/runtime.stamp";
 // The whole set of each target and the files of it that must be executable, written out: what a
 // platform and a runtime add is pinned here.

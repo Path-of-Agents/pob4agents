@@ -297,17 +297,6 @@ async function main() {
     outfile: bundlePath,
   });
 
-  const workerBundlePath = path.join(seaDist, "cpu_worker.cjs");
-  await build({
-    entryPoints: [path.join(APP_ROOT, "src", "workers", "cpu_worker.ts")],
-    bundle: true,
-    platform: "node",
-    target: "node26",
-    format: "cjs",
-    minify: true,
-    outfile: workerBundlePath,
-  });
-
   // Only Windows loads lua51.dll through koffi, so only its file set has the addon. A Windows
   // build without it stops here, with the way to fix it, and not at the comparison below.
   if (fileSet.windows) {
@@ -402,7 +391,7 @@ async function main() {
   // Last, on what would ship: the intermediate files are gone and the binary has run once.
   assertSeaDir(seaDist, fileSet);
 
-  const shipped = [exeName, "cpu_worker.cjs", ...(fileSet.windows ? ["koffi.node"] : [])];
+  const shipped = [exeName, ...(fileSet.windows ? ["koffi.node"] : [])];
   const files = shipped.map((name) => {
     const st = fs.statSync(path.join(seaDist, name));
     return { name, bytes: st.size, mb: Number((st.size / (1024 * 1024)).toFixed(2)) };

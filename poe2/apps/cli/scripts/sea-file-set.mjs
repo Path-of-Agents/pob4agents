@@ -38,7 +38,6 @@ export const SEA_BUILD_SCRATCH = Object.freeze({
 const STAGED_ASSETS_DIR = "assets";
 const STAGED_SSOT_DIR = "assets/ssot";
 const FIXED_FILES = [
-  "cpu_worker.cjs",
   "LICENSE",
   "ATTRIBUTION.md",
   `${STAGED_ASSETS_DIR}/CHANGELOG.md`,
