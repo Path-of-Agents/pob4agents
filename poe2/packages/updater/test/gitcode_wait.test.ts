@@ -614,27 +614,44 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
   });
 
   it("waits for a file the daemon was refused, asking once after each wait", async () => {
-    const { waiter, waits, givenUp } = recordingWaiter();
-    const asked: Array<{ readonly url: string; readonly range: string | undefined }> = [];
-    const statuses = [403, 206];
-    const fetcher: HttpFetcher = async (url, init) => {
-      asked.push({ url, range: init?.headers?.Range });
-      const status = statuses[asked.length - 1] ?? 206;
-      return { status, url, headers: {}, body: new Uint8Array() };
+    const asker = (statuses: readonly number[]) => {
+      const asked: Array<{
+        readonly url: string;
+        readonly method: string | undefined;
+        readonly range: string | undefined;
+      }> = [];
+      const fetcher: HttpFetcher = async (url, init) => {
+        asked.push({ url, method: init?.method, range: init?.headers?.Range });
+        const status = statuses[asked.length - 1] ?? 200;
+        return { status, url, headers: {}, body: new Uint8Array() };
+      };
+      return { asked, fetcher };
     };
+    const { waiter, waits, givenUp } = recordingWaiter();
+    const bucket = asker([403, 200]);
     const refused = `${POB2_GITCODE_CHANNEL_JSON_URL}?t=1`;
-    assert.equal(await waitUntilGitCodeServes(refused, waiter, { fetcher }), true);
+    assert.equal(await waitUntilGitCodeServes(refused, waiter, { fetcher: bucket.fetcher }), true);
     assert.equal(waits.length, 2, "a wait comes before each ask");
-    assert.equal(asked.length, 2);
-    for (const { url, range } of asked) {
+    assert.equal(bucket.asked.length, 2);
+    for (const { url, method, range } of bucket.asked) {
       assert.ok(url.startsWith(`${POB2_GITCODE_CHANNEL_JSON_URL}?t=`) && url !== refused, url);
-      assert.equal(range, "bytes=0-0");
+      // raw.gitcode.com gets the plain GET the bootstrap precheck sends.
+      assert.equal(method, "GET");
+      assert.equal(range, undefined);
     }
     assert.deepEqual(givenUp, []);
 
+    // A release download (100+ MB for the bundles) is asked for one byte.
+    const zip = `${GITCODE_RELEASE}/pob2-engine.zip`;
+    const release = asker([206]);
+    assert.equal(
+      await waitUntilGitCodeServes(zip, recordingWaiter().waiter, { fetcher: release.fetcher }),
+      true,
+    );
+    assert.deepEqual(release.asked, [{ url: zip, method: "GET", range: "bytes=0-0" }]);
+
     const spent = recordingWaiter();
     const lasting = plannedFetcher({ [GITCODE_RELEASE]: [403] });
-    const zip = `${GITCODE_RELEASE}/pob2-engine.zip`;
     assert.equal(
       await waitUntilGitCodeServes(zip, spent.waiter, { fetcher: lasting.fetcher }),
       false,

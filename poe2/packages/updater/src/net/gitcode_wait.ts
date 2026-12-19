@@ -5,7 +5,7 @@ import { gitCodeFileOf, isGitCodeUrl, METADATA_FETCH_TIMEOUT_MS } from "../const
 import { defaultSleep, type SleepFn, sleepWithAbort } from "./download_throttle.js";
 import { resolveHttpFetcher } from "./http_fetch.js";
 import type { HttpFetcher } from "./http_types.js";
-import { probeHeadOrRangeGet } from "./raw_direct.js";
+import { isHeadForbiddenUrl, probeHeadOrRangeGet } from "./raw_direct.js";
 
 // GitCode answers HTTP 403 for a file it has not served since the file changed and serves it
 // minutes later (66 s to 7.5 min seen after releases), so an explicit command asks again this
@@ -126,9 +126,9 @@ function withFreshCacheBust(url: string): string {
 
 /**
  * Wait until GitCode serves `url`, which answered HTTP 403 to a fetch that did not wait (the
- * daemon's `update` action): each wait `waiter` grants comes first, then one ranged GET. True
- * once that answers anything but 403, or fails (the caller's next try tells then); false once
- * the file's budget is spent. Every true costs a wait, so retrying after it stays bounded.
+ * daemon's `update` action): each wait `waiter` grants comes first, then one GET. True once
+ * that answers anything but 403, or fails (the caller's next try tells then); false once the
+ * file's budget is spent. Every true costs a wait, so retrying after it stays bounded.
  */
 export async function waitUntilGitCodeServes(
   url: string,
@@ -146,7 +146,9 @@ export async function waitUntilGitCodeServes(
         fetcher,
         withFreshCacheBust(url),
         METADATA_FETCH_TIMEOUT_MS,
-        { avoidHead: true, useRangeFallback: true },
+        // A plain GET on raw.gitcode.com, as the bootstrap precheck sends (its CDN caches a bad
+        // body for other requests to a cold file); 1 byte of a release download (100+ MB).
+        { avoidHead: true, useRangeFallback: !isHeadForbiddenUrl(url) },
       );
       if (resp.status !== 403) {
         return true;
