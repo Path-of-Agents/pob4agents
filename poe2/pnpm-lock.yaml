@@ -263,6 +263,9 @@ importers:
       '@pob4agents/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@pob4agents/game-data':
+        specifier: workspace:*
+        version: link:../../packages/game-data
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../../packages/schema

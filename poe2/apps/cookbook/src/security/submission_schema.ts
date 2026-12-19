@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
-  type CookbookOverlapCandidate,
-  type CookbookOverlapWarning,
-  type CookbookSubmissionErrorCode,
   countCodepoints,
   echoArg,
   hasForbiddenSubmissionControlChars,
   hasPrototypePollutionKey,
   isRecord,
   ownValue,
-  validateCookbookSubmissionV2,
 } from "@pob4agents/core";
+import {
+  type CookbookOverlapCandidate,
+  type CookbookOverlapWarning,
+  type CookbookSubmissionErrorCode,
+  validateCookbookSubmissionV2,
+} from "@pob4agents/game-data";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 
 const PUBLIC_ENVELOPE_KEYS: ReadonlySet<string> = new Set(["_form_token", "website_url", "lang"]);
