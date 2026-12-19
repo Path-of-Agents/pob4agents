@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  classifyImmutableItemFlagLine,
-  escapeRegExp,
-  foldHan,
-  hasCjk,
-  ownValue,
-  stripRichLinks,
-} from "@pob4agents/core";
+import { escapeRegExp, foldHan, hasCjk, ownValue, stripRichLinks } from "@pob4agents/core";
+import { classifyImmutableItemFlagLine } from "@pob4agents/game-data";
 /**
  * Unified Trilingual (EN / TW / CN) PoE2 `ItemDocument` & Ctrl+C clipboard parser.
  * Supports equipment, jewels, flasks, charms, waystones, tablets, relics,

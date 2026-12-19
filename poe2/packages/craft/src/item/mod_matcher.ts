@@ -4,7 +4,7 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
-import { type AffinityCatalogIndex, toItemAffinityModInfo } from "@pob4agents/core";
+import { type AffinityCatalogIndex, toItemAffinityModInfo } from "@pob4agents/game-data";
 import type { ItemAffinityModInfo } from "@pob4agents/schema";
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
