@@ -4,11 +4,10 @@ import path from "node:path";
 import {
   compareSemver,
   parseSemverTuple,
-  parseTreeVersionTuple,
   readOptionalNumber,
   readOptionalString,
-  selectLatestTreeVersion,
 } from "@pob4agents/core";
+import { parseTreeVersionTuple, selectLatestTreeVersion } from "@pob4agents/game-data";
 import { readJsonRecord } from "@pob4agents/platform";
 import { UPSTREAM_PIN_FILENAME } from "../constants.js";
 import type { PobManifest } from "./manifest.js";

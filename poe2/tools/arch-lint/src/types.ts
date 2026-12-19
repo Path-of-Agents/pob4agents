@@ -61,7 +61,12 @@ export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
     "@pob4agents/game-data",
     "@pob4agents/platform",
   ],
-  "@pob4agents/updater": ["@pob4agents/core", "@pob4agents/platform", "@pob4agents/lua-bridge"],
+  "@pob4agents/updater": [
+    "@pob4agents/core",
+    "@pob4agents/game-data",
+    "@pob4agents/platform",
+    "@pob4agents/lua-bridge",
+  ],
   "@pob4agents/importers": [
     "@pob4agents/schema",
     "@pob4agents/core",
