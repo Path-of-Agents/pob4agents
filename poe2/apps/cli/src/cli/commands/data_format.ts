@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isRecord, readOptionalNumber, readStringOr } from "@pob4agents/core";
-import {
-  type DataQueryKind,
-  type FilteredUnobtainableGemSummary,
-  UNOBTAINABLE_1_0_LABEL,
-} from "@pob4agents/importers";
+import { type FilteredUnobtainableGemSummary, UNOBTAINABLE_1_0_LABEL } from "@pob4agents/game-data";
+import type { DataQueryKind } from "@pob4agents/importers";
 
 function readStrArray(obj: Readonly<Record<string, unknown>>, key: string): string[] {
   const raw = obj[key];
