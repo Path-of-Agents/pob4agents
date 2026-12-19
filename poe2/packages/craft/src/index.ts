@@ -6,8 +6,7 @@
  * ZERO `node:*` imports in `src/**`. Pass parsed `CraftingDataCatalog` payloads into constructors.
  */
 
-import { AppError, EXIT_CODES, err } from "@pob4agents/core";
-import type { CraftCaseSpec, CraftSolver, CraftTargetMod } from "./types.js";
+import type { CraftTargetMod } from "./types.js";
 
 // ============================================================================
 // Phase 0 Backward-Compatible Exports
@@ -33,21 +32,6 @@ export function normalizeCraftTargets(targets: readonly CraftTargetMod[]): Craft
     normalized.push(entry);
   }
   return normalized.sort((a, b) => a.modId.localeCompare(b.modId));
-}
-
-export function createSkeletonCraftSolver(): CraftSolver {
-  return {
-    solve(spec: CraftCaseSpec) {
-      return err(
-        new AppError(
-          "POE2-NOT-IMPLEMENTED",
-          "NotImplemented",
-          `Craft MDP solver is scheduled for Wave 1B (caseId=${spec.caseId})`,
-          { exitCode: EXIT_CODES.INVALID_ARGS },
-        ),
-      );
-    },
-  };
 }
 
 // ============================================================================

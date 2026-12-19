@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  createRelicSolver,
-  createSkeletonRelicSolver,
-  validateRelicGridDimensions,
-} from "@pob4agents/solvers";
+import { createRelicSolver, validateRelicGridDimensions } from "@pob4agents/solvers";
 
 describe("@pob4agents/solvers", () => {
   it("validates relic grid bounds cleanly", () => {
@@ -16,19 +12,6 @@ describe("@pob4agents/solvers", () => {
     assert.equal(invalid.ok, false);
     if (!invalid.ok) {
       assert.equal(invalid.error.code, "POE2-INVALID-ARGS");
-    }
-  });
-
-  it("keeps createSkeletonRelicSolver backward-compatible", () => {
-    const solver = createSkeletonRelicSolver();
-    const res = solver.solve({
-      gridWidth: 6,
-      gridHeight: 4,
-      relics: [{ id: "r1", width: 2, height: 1, score: 10 }],
-    });
-    assert.equal(res.ok, false);
-    if (!res.ok) {
-      assert.equal(res.error.code, "POE2-NOT-IMPLEMENTED");
     }
   });
 
