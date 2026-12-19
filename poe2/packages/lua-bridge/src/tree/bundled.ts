@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { selectLatestTreeVersion } from "@pob4agents/core";
+import { selectLatestTreeVersion } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "../asset_locator.js";
 import { TREE_1_0_ASSET_FILENAME, TREE_1_0_VERSION } from "./overlay.js";
 import { findTreeLua } from "./runtime.js";

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { luaTopLevelFields } from "@pob4agents/core";
+import { luaTopLevelFields } from "@pob4agents/game-data";
 import {
   cleanPointsRecord,
   discoverLatestTreeVersion,
