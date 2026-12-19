@@ -29,7 +29,12 @@ import { resolveHttpFetcher } from "../net/http_fetch.js";
 import type { HttpFetcher } from "../net/http_types.js";
 import { assetUrl, channelJsonUrl } from "../net/releases.js";
 import { SUMS_NAME, verifyLocalDirSignature } from "../net/signature.js";
-import { recoverIdleEngine, STAGING_DIRNAME, withEngineUpdateLock } from "./engine_lock.js";
+import {
+  recoverIdleEngine,
+  renewingEngineLockOnWait,
+  STAGING_DIRNAME,
+  withEngineUpdateLock,
+} from "./engine_lock.js";
 import { bootstrapEngineFromGitCode, checkAndApplyGitCodeUpdates } from "./gitcode_bundle.js";
 import { bootstrapEngineFromGitHub } from "./github_bootstrap.js";
 import { checkAndApplyGithubUpdates } from "./github_update.js";
@@ -186,6 +191,8 @@ export async function bootstrapEngine(
   });
   const engDir = path.resolve(options.targetDir ?? path.join(rtDir, "engine"));
 
+  // Every fetch below runs under the engine lock, so each GitCode wait renews it.
+  const gitcodeWait = renewingEngineLockOnWait(options.gitcodeWait, engDir);
   return withEngineUpdateLock(engDir, async () => {
     if (options.fromDir) {
       const localSig = verifyLocalDirSignature(options.fromDir, {
@@ -281,11 +288,11 @@ export async function bootstrapEngine(
       gitcodeChannelUrl: options.gitcodeChannelUrl,
       env,
       timeoutMs: options.precheckTimeoutMs ?? BOOTSTRAP_PRECHECK_TIMEOUT_MS,
-      gitcodeWait: options.gitcodeWait,
+      gitcodeWait,
     });
     const fetcher = withGitCodeWait(
       resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
-      options.gitcodeWait,
+      gitcodeWait,
     );
     if (effSource === "gitcode" || useGithubBundles) {
       return bootstrapEngineFromGitCode({
@@ -443,9 +450,10 @@ export async function checkAndApplyUpdates(
   const effMirror = resolveMirror(options.mirror, env);
   const effSource = resolveReleaseSource(options.source, env);
   assertEngineRefCompatibleWithSource(effSource, options.engineRef, effEngineRef);
+  // The release files are fetched under the engine lock, which each GitCode wait renews.
   const fetcher = withGitCodeWait(
     resolveHttpFetcher({ fetcher: options.fetcher, proxy: options.proxy, env }),
-    options.gitcodeWait,
+    renewingEngineLockOnWait(options.gitcodeWait, activeDir),
   );
   const useGithubBundles = shouldUseGithubReleaseBundles(effSource, options, env);
   if (effSource === "gitcode" || useGithubBundles) {

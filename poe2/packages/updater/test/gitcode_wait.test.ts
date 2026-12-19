@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import { UpdateAppError } from "@pob4agents/platform";
+import { tryAcquireFileLock, UpdateAppError } from "@pob4agents/platform";
 import {
   bootstrapEngine,
   checkAndApplyUpdates,
@@ -13,6 +13,7 @@ import {
   type GitCodeWaitEvent,
   type GitCodeWaiter,
   type HttpFetcher,
+  LOCK_FILENAME,
   latestReleaseTag,
   POB2_GITCODE_CHANNEL_JSON_URL,
   runBootstrapPrecheck,
@@ -76,6 +77,29 @@ function makeRuntimeWithEngine(): { readonly rt: string; readonly eng: string } 
   fs.writeFileSync(path.join(eng, "PoE2", "zlib1.dll"), "MZ", "utf8");
   fs.writeFileSync(path.join(eng, "Data", "bridge", "bridge.lua"), "-- bridge\n", "utf8");
   return { rt, eng };
+}
+
+/**
+ * A waiter whose sleep records whether a second process could take the engine lock at each wait
+ * (stale age 600 s, as the engine lock), then ages the lock an hour, so only a renewal before
+ * the next wait keeps it.
+ */
+function lockAgingWaiter(lockPath: string): {
+  readonly waiter: GitCodeWaiter;
+  readonly heldAtWait: boolean[];
+} {
+  const heldAtWait: boolean[] = [];
+  const waiter = createGitCodeWaiter({
+    onWait: () => {},
+    sleep: async () => {
+      heldAtWait.push(tryAcquireFileLock(lockPath, 600) === null);
+      const text = fs.readFileSync(lockPath, "utf8");
+      fs.writeFileSync(lockPath, text.replace(/"ts":[\d.]+/, `"ts":${Date.now() / 1000 - 3600}`));
+      const old = new Date(Date.now() - 3_600_000);
+      fs.utimesSync(lockPath, old, old);
+    },
+  });
+  return { waiter, heldAtWait };
 }
 
 describe("GitCode HTTP 403 wait (explicit commands only)", () => {
@@ -319,6 +343,64 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
         ["bucket/pob2.json"],
         "the precheck's 403 is followed by the tag fetch, which waits",
       );
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
+
+  it("renews the engine lock at each GitCode wait under it (bootstrap)", async () => {
+    const { rt } = makeRuntimeWithEngine();
+    try {
+      const target = path.join(rt, "fresh-engine");
+      const { waiter, heldAtWait } = lockAgingWaiter(path.join(target, LOCK_FILENAME));
+      // The precheck takes the first 403; the tag fetch then waits three times under the lock.
+      const cold = plannedFetcher({
+        [POB2_GITCODE_CHANNEL_JSON_URL]: [403, 403, 403, 403, 200],
+        [GITCODE_RELEASE]: [404],
+      });
+      await assert.rejects(
+        bootstrapEngine({
+          runtimeDir: rt,
+          targetDir: target,
+          source: "gitcode",
+          platform: "win32",
+          env: {},
+          fetcher: cold.fetcher,
+          gitcodeWait: waiter,
+          maxAttempts: 1,
+        }),
+        /HTTP 404/,
+      );
+      assert.deepEqual(heldAtWait, [true, true, true]);
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
+
+  it("renews the engine lock at each GitCode wait under it (update)", async () => {
+    const { rt, eng } = makeRuntimeWithEngine();
+    try {
+      const { waiter, heldAtWait } = lockAgingWaiter(path.join(eng, LOCK_FILENAME));
+      // No installed tag, so the release files are fetched under the lock, and stay refused.
+      const lasting = plannedFetcher({
+        [POB2_GITCODE_CHANNEL_JSON_URL]: [200],
+        [GITCODE_RELEASE]: [403],
+      });
+      await assert.rejects(
+        checkAndApplyUpdates({
+          runtimeDir: rt,
+          engineDir: eng,
+          source: "gitcode",
+          platform: "win32",
+          env: {},
+          fetcher: lasting.fetcher,
+          gitcodeWait: waiter,
+          maxAttempts: 1,
+        }),
+        /SHA256SUMS\.txt(\.sig)? \(HTTP 403\)/,
+      );
+      assert.equal(heldAtWait.length, 48, "SHA256SUMS.txt and its .sig, 24 waits each");
+      assert.deepEqual(new Set(heldAtWait), new Set([true]));
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });
     }
