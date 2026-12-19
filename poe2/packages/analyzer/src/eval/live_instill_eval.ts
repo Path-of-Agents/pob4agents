@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  type BridgeTransport,
-  classifyImmutableItemFlagLine,
-  detectImmutableItemFlag,
-  GAME_ID,
-} from "@pob4agents/core";
+import { type BridgeTransport, GAME_ID } from "@pob4agents/core";
+import { classifyImmutableItemFlagLine, detectImmutableItemFlag } from "@pob4agents/game-data";
 import { callEvalUnallocatedNotables } from "@pob4agents/lua-bridge";
 import {
   applyAnointToAmuletRaw,

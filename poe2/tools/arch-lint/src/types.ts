@@ -77,6 +77,7 @@ export const PACKAGE_DAG_ALLOWLIST: Readonly<Record<string, readonly string[]>> 
   "@pob4agents/analyzer": [
     "@pob4agents/schema",
     "@pob4agents/core",
+    "@pob4agents/game-data",
     "@pob4agents/craft",
     "@pob4agents/solvers",
     "@pob4agents/lua-bridge",

@@ -5,6 +5,7 @@
  * (including legacy Nightguard / `Embrace the Night` #14793 builds).
  */
 
+import { isRecord, readStringOr } from "@pob4agents/core";
 import {
   classifyActiveSkillEmotionConflict,
   classifyKnownRageUnique,
@@ -14,12 +15,10 @@ import {
   extractAllocatedNodeIdsFromTree,
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
-  isRecord,
   isToggleableActiveItemSlot,
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/importers";
 import type {
   DarknessRageAuditResult,

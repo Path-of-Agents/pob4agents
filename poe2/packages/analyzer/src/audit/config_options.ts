@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { isRecord, readOptionalBoolean, readStringOr, stripPobColorCodes } from "@pob4agents/core";
 import {
   extractLuaTableBody,
-  isRecord,
   luaTopLevelFields,
   matchingBraceEnd,
-  readOptionalBoolean,
-  readStringOr,
   splitTopLevelLuaEntries,
   stripLuaComments,
-  stripPobColorCodes,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { resolveGameDir } from "@pob4agents/lua-bridge";
 import { readRecordArray } from "../worker_adapter.js";
 import type { NativeConfigOptionMeta } from "./config_options_aliases.js";

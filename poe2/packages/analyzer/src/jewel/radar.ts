@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  type BridgeTransport,
-  buildUnlockContextFromInfo,
-  GAME_ID,
-  readStringOr,
-} from "@pob4agents/core";
+import { type BridgeTransport, GAME_ID, readStringOr } from "@pob4agents/core";
+import { buildUnlockContextFromInfo } from "@pob4agents/game-data";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,

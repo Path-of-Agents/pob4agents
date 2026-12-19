@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  AppError,
-  type BridgeTransport,
-  EXIT_CODES,
-  GAME_ID,
-  normalizePoe2EquipmentSlot,
-} from "@pob4agents/core";
+import { AppError, type BridgeTransport, EXIT_CODES, GAME_ID } from "@pob4agents/core";
 import {
   type BuyVsCraftComparison,
   CraftMdpSolver,
@@ -20,6 +14,7 @@ import {
   type TargetQueryInput,
   withFracturedMod,
 } from "@pob4agents/craft";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import { TRADE2_LOCKED_STATUS, type Trade2AuthTier, type Trade2Realm } from "@pob4agents/schema";
 import {
   type AnalyzerWorker,

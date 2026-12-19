@@ -13,10 +13,10 @@ import {
   err,
   isRecord,
   ok,
-  POE2_FALLBACK_CLASS_NAMES,
   readOptionalString,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { POE2_FALLBACK_CLASS_NAMES } from "@pob4agents/game-data";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,

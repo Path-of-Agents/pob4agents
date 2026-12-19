@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  type BridgeTransport,
-  buildUnlockContextFromInfo,
-  GAME_ID,
-  readOptionalNumber,
-} from "@pob4agents/core";
+import { type BridgeTransport, GAME_ID, readOptionalNumber } from "@pob4agents/core";
+import { buildUnlockContextFromInfo } from "@pob4agents/game-data";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import {

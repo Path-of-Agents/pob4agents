@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { ownValue, readOptionalBoolean, readStringOr } from "@pob4agents/core";
 import {
   type CookbookBuildSignals,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   matchCookbookForBuild,
-  ownValue,
-  readOptionalBoolean,
-  readStringOr,
   resolveLocalizedPoe2ClassName,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
 import type {
   CookbookCategory,

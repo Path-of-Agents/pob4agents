@@ -6,12 +6,14 @@ import {
   GAME_ID,
   readOptionalString,
   readStringOr,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
   shareCodeToXml,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import {
+  resolveLocalizedPoe2ClassName,
+  resolvePoe2ClassLocale,
+  validateBuildXml,
+} from "@pob4agents/game-data";
 import {
   BuildTransaction,
   captureDigest,

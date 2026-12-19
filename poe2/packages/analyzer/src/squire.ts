@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isRecord, readBooleanOr, readOptionalString, readStringOr } from "@pob4agents/core";
 import {
   classifySquireDefensiveOffhandItem,
   detectSquireDefensiveOffhandRisk,
-  isRecord,
   isSquireEquipmentSlotName,
   isSquireItemSetTitle,
   isSquireSkillGemIdentity,
   parseSquireSignalsFromXml,
-  readBooleanOr,
-  readOptionalString,
-  readStringOr,
   SQUIRE_ASCENDANCY_NODE_ID,
   SQUIRE_EQUIPMENT_SLOTS,
   selectSquireItemSetForActiveSet,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type {
   DiagnoseFinding,
   SquireEquipmentSlotEntry,

@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import fs from "node:fs";
+import { ownValue, readBooleanOr, readOptionalNumber, readStringOr } from "@pob4agents/core";
 import {
   extractLuaTableBody,
   forEachLuaIdBlock,
   isNodeUnlocked,
   type NodeUnlockConstraint,
   type NodeUnlockContext,
-  ownValue,
   parseLuaIntTable,
   parseNodeUnlockConstraint,
-  readBooleanOr,
-  readOptionalNumber,
-  readStringOr,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import {
   findTreeLua,
   parseJewelSlotsFromLua,

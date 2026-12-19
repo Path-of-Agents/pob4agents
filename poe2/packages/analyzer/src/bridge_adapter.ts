@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
-  buildPoe2ClassNameToIdMap,
   EXIT_CODES,
-  POE2_FALLBACK_CLASS_NAMES,
   readNonBlankString,
-  resolvePoe2Classes,
   shareCodeToXml,
   stripPobColorCodes,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import {
+  buildPoe2ClassNameToIdMap,
+  POE2_FALLBACK_CLASS_NAMES,
+  resolvePoe2Classes,
+  validateBuildXml,
+} from "@pob4agents/game-data";
 import {
   type ResolvedBuildSource as ImporterResolvedBuildSource,
   importLocalPob2Build,

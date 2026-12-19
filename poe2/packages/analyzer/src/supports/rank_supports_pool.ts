@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { extractExpressionSkillTypes } from "@pob4agents/core";
+import { extractExpressionSkillTypes } from "@pob4agents/game-data";
 import type { SupportsForwardQueryResult } from "@pob4agents/importers";
 
 const NORMAL_SUPPORT_QUOTA_RATIO = 0.75;
