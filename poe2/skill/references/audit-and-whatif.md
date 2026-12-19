@@ -101,3 +101,4 @@ pob2 bootstrap [--proxy URL] [--mirror URL] | pob2 status [--no-start] | pob2 la
   POB2_SOURCE=gitcode POB2_GITHUB_MIRROR=https://gh-proxy.com bash -c 'curl -fsSL https://raw.gitcode.com/exilemoulei/pob4agents/raw/main/install-poe2.sh | bash'
   pob2 bootstrap
   ```
+- **GitCode right after a release**: GitCode may refuse a just-changed file (HTTP 403) for several minutes; the installers, `pob2 bootstrap` and `pob2 update` then wait up to 8 min per file, one line per wait. Give them a long tool timeout, or use `--source github` / `POB2_SOURCE=github`.
