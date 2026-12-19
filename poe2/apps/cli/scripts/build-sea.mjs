@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -331,8 +331,18 @@ async function main() {
   };
   fs.writeFileSync(seaConfigPath, `${JSON.stringify(seaConfig, null, 2)}\n`, "utf8");
 
+  // V8 keys the code cache to its flags. A V8 flag in NODE_OPTIONS while the blob is made would be
+  // baked into the cache, and every user without that flag would get "Code cache data rejected."
+  // and a slower start on each run. The probe below runs under the same environment, with warnings
+  // shown, so a rejected cache fails the build.
+  const seaToolEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !["NODE_OPTIONS", "NODE_NO_WARNINGS"].includes(key.toUpperCase()),
+    ),
+  );
   execFileSync(process.execPath, ["--experimental-sea-config", seaConfigPath], {
     cwd: APP_ROOT,
+    env: seaToolEnv,
     stdio: "inherit",
     windowsHide: true,
   });
@@ -367,10 +377,21 @@ async function main() {
   fs.unlinkSync(seaConfigPath);
   fs.unlinkSync(bundlePath);
 
-  const probe = execFileSync(exePath, ["--version", "--json"], {
+  const probeRun = spawnSync(exePath, ["--version", "--json"], {
     encoding: "utf8",
+    env: seaToolEnv,
     windowsHide: true,
-  }).trim();
+  });
+  const probeStderr = probeRun.stderr ?? "";
+  if (probeRun.status !== 0) {
+    const cause = probeRun.error?.message ?? probeRun.signal ?? `exit ${probeRun.status}`;
+    throw new Error(`SEA --version --json probe failed (${cause}): ${probeStderr.trim()}`);
+  }
+  if (probeStderr.includes("Code cache data rejected")) {
+    throw new Error(`SEA code cache rejected by the built binary: ${probeStderr.trim()}`);
+  }
+  process.stderr.write(probeStderr);
+  const probe = probeRun.stdout.trim();
   const parsedProbe = JSON.parse(probe);
   if (parsedProbe?.ok !== true || typeof parsedProbe.version !== "string") {
     throw new Error(`Unexpected SEA --version --json probe output: ${probe}`);
