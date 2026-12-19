@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { SupportRejectionReason } from "@pob4agents/game-data";
-import type { Trade2Realm } from "@pob4agents/schema";
-import type { GameDataStore, GameDataStoreOptions } from "./store.js";
 import type {
   Patch10SupportGuardState,
+  SupportRejectionReason,
   SupportUnobtainableReason,
-} from "./support_patch10_guard.js";
+} from "@pob4agents/game-data";
+import type { Trade2Realm } from "@pob4agents/schema";
+import type { GameDataStore, GameDataStoreOptions } from "./store.js";
 
 export interface SupportQueryPartSummary {
   readonly partIndex: number;

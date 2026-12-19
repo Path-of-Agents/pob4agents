@@ -1,26 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, echoArg, foldHan, normalizeLookupKey } from "@pob4agents/core";
 import type {
+  CatalogGemEntry,
+  ParsedGemSupportEntry,
+  ParsedSkillSupportEntry,
+  ParsedSupportLuaCatalog,
   SupportMatcherActivePartInput,
   SupportMatcherSupportInput,
 } from "@pob4agents/game-data";
-import type { Trade2Realm } from "@pob4agents/schema";
-import { getGemGrantedEffectIds } from "./gem_quality_parser.js";
-import {
-  getSupportLuaCatalog,
-  type ParsedGemSupportEntry,
-  type ParsedSkillSupportEntry,
-  type ParsedSupportLuaCatalog,
-} from "./gem_support_parser.js";
-import { detectInstalledEnginePatch } from "./ground_verify.js";
-import type { CatalogGemEntry, GameDataStore } from "./store.js";
 import {
   classifySupportObtainability,
   evaluatePatch10SupportGuard,
+  getGemGrantedEffectIds,
   getPatch10UnobtainableActiveNote,
   type Patch10SupportGuardState,
   type SupportUnobtainableReason,
-} from "./support_patch10_guard.js";
+} from "@pob4agents/game-data";
+import type { Trade2Realm } from "@pob4agents/schema";
+import { getSupportLuaCatalog } from "./gem_support_loader.js";
+import { detectInstalledEnginePatch } from "./ground_verify.js";
+import type { GameDataStore } from "./store.js";
 
 export interface ActiveSkillPartRecord extends SupportMatcherActivePartInput {
   readonly partIndex: number;

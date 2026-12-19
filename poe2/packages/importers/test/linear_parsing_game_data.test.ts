@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseUniquesLuaText } from "../src/game_data/lua_parsers.js";
+import { parseUniquesLuaText } from "@pob4agents/game-data";
 
 describe("@pob4agents/importers linear parsing of unique-item Lua", () => {
   it("parses Lua unique [[...]] blocks linearly", () => {

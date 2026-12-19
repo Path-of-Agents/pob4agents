@@ -4,11 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { parseGemsLuaText } from "@pob4agents/game-data";
 import { GameDataStore } from "@pob4agents/importers";
 import {
   convertWeGameBundleToPob2Xml,
   matchQuestRewardsFromStats,
-  parseGemsLuaText,
   WeGameTranslator,
 } from "@pob4agents/importers/pure";
 import { createWeGameTranslatorFromStore } from "../src/build_import/wegame/fetch.js";

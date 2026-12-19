@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, normalizeLookupKey } from "@pob4agents/core";
 import {
+  classifyGemObtainability,
+  type FilteredUnobtainableGemSummary,
+  formatQualityStatLabel,
+  getGemGrantedEffectIds,
+  getPatch10RemovedGemNote,
+  type ParsedGemLuaEntry,
+  type ParsedSkillQualityEntry,
+  UNOBTAINABLE_1_0_LABEL,
+} from "@pob4agents/game-data";
+import {
   buildEngineOnlyTriggeredCatalogGems,
   enrichCatalogGemsFromEngineLua,
 } from "./engine_triggered_skills.js";
-import {
-  classifyGemObtainability,
-  type FilteredUnobtainableGemSummary,
-  getPatch10RemovedGemNote,
-  UNOBTAINABLE_1_0_LABEL,
-} from "./gem_obtainability.js";
-import {
-  formatQualityStatLabel,
-  getGemGrantedEffectIds,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-} from "./gem_quality_parser.js";
 import type { GameDataStore } from "./store.js";
 
 const MAX_FILTERED_UNOBTAINABLE_SUMMARIES = 20;

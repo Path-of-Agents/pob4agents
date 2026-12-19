@@ -7,7 +7,6 @@ import { describe, it } from "node:test";
 import {
   classifyGemObtainability,
   type FilteredUnobtainableGemSummary,
-  GameDataStore,
   type GemObtainabilityInput,
   type GemObtainabilityResult,
   type GemUnobtainableReason,
@@ -15,9 +14,9 @@ import {
   type ParsedSkillQualityEntry,
   parseGemsLuaText,
   parseSkillQualityStatsLuaText,
-  queryGameData,
   UNOBTAINABLE_1_0_LABEL,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-data";
+import { GameDataStore, queryGameData } from "@pob4agents/importers";
 import { resolveEngineRoot, resolveGameDir } from "@pob4agents/lua-bridge";
 
 function makeLuaGem(overrides: Partial<ParsedGemLuaEntry> & { name: string }): ParsedGemLuaEntry {

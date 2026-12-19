@@ -16,7 +16,7 @@ import type {
   ModPoolSummaryEntry,
   RuneInstillData,
   WegameCnStatPatchCatalog,
-} from "./store.js";
+} from "./catalog_types.js";
 
 function parseRuneSlots(rawSlots: unknown): Readonly<Record<string, readonly string[]>> {
   if (!isRecord(rawSlots)) {
