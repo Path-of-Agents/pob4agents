@@ -10,8 +10,8 @@ Rules (each failure line names its rule):
   root-entries     the root holds only ROOT_ENTRIES
   product-files    each product keeps its required files
   symlink          no tracked symlinks (Windows checkouts and packaging break on them)
-  retired-oracle   retired poe2/oracle directory and references never come back (the frozen copy
-                   under poe2/deprecated/ keeps its own historical references)
+  retired-oracle   the retired poe2/oracle and poe2/deprecated directories and poe2/oracle references
+                   never come back
   cross-product    code and config of one product never name the other's paths or package
   installer        each installer only knows its own product
   workflow-owner   every workflow belongs to one product (or is shared) and names only its paths
@@ -103,8 +103,8 @@ RETIRED_ORACLE_DIR = "poe2/" + "oracle"
 RETIRED_ORACLE_RE = re.compile(
     r"#subdirectory=" + "poe2" + r"/oracle\b|(?<![\w-])" + "poe2" + r"[/\\]oracle(?![\w-])"
 )
-# Frozen, unshipped, untested code kept for reference; its files name their old paths.
-DEPRECATED_DIR = "poe2/deprecated/"
+# Where the frozen Python oracle lived until it was deleted.
+DELETED_ORACLE_DIR = "poe2/deprecated"
 RETIRED_WORKFLOWS = frozenset({"ci-poe2.yml", "engine-poe2-pr.yml", "engine-poe2-release.yml"})
 SELF_PATH = ".github/scripts/check_layout.py"
 
@@ -275,10 +275,12 @@ def check(files: list[Tracked], read: Callable[[str], str]) -> list[str]:
         errors.append(fail("license-copy", "LICENSE", 1, "root LICENSE is missing", "Restore the root LICENSE file."))
     for f in sorted(files, key=lambda t: t.path):
         head = f.path.split("/", 1)[0]
-        if f.path == RETIRED_ORACLE_DIR or f.path.startswith(f"{RETIRED_ORACLE_DIR}/"):
-            errors.append(
-                fail("retired-oracle", f.path, 1, f"{RETIRED_ORACLE_DIR}/ is retired", "Use poe2/assets/{lua,data}.")
-            )
+        for retired_dir, hint in (
+            (RETIRED_ORACLE_DIR, "Use poe2/assets/{lua,data}."),
+            (DELETED_ORACLE_DIR, "Delete it; the oracle's code stays in git history."),
+        ):
+            if f.path == retired_dir or f.path.startswith(f"{retired_dir}/"):
+                errors.append(fail("retired-oracle", f.path, 1, f"{retired_dir}/ is retired", hint))
         if f.path.rsplit("/", 1)[-1] == "LICENSE" and f.path != "LICENSE" and read(f.path) != root_license:
             errors.append(fail("license-copy", f.path, 1, "differs from root LICENSE", "Copy root LICENSE over it."))
         owner = INSTALLERS.get(f.path) or (head if head in LICENSE_ID else None)
@@ -307,7 +309,6 @@ def check(files: list[Tracked], read: Callable[[str], str]) -> list[str]:
         head = f.path.split("/", 1)[0]
         if (
             f.path != SELF_PATH
-            and not f.path.startswith(DEPRECATED_DIR)
             and not f.path.endswith("pnpm-lock.yaml")
             and (head in OTHER or f.path in INSTALLERS or f.path.startswith(".github/"))
         ):
@@ -445,7 +446,6 @@ def self_test() -> int:
         + 'URL = "https://poe.ninja/poe2/x"  # Data/poe2/gems.json\nRE = r"poe2\\.ninja"\n',
         "poe2/assets/lua/headless_runner.lua": "-- SPDX-License-Identifier: GPL-3.0-only\nlocal src = 'poe1/gems.json'\n",
         "poe2/apps/cli/x.ts": "// SPDX-License-Identifier: GPL-3.0-only\n" + 'import { z } from "@pob4agents/core";\n',
-        "poe2/deprecated/oracle/README.md": f"Install with #subdirectory={retired}\n",
         ".github/workflows/ci.yml": "paths: ['poe1/**']\nworking-directory: poe1/cli\n",
         ".github/workflows/ci-ts.yml": "working-directory: poe2\nrun: pnpm -C poe2 test\n",
         ".github/workflows/release.yml": '  "poe2/",\n',
@@ -481,6 +481,7 @@ def self_test() -> int:
         ("product-files", removed_data, ()),
         ("symlink", base | {"poe2/skill/link.md": ""}, ("poe2/skill/link.md",)),
         ("retired-oracle", base | {f"{retired}/pyproject.toml": ""}, ()),
+        ("retired-oracle", base | {f"{DELETED_ORACLE_DIR}/oracle/pyproject.toml": ""}, ()),
         ("retired-oracle", base | {"install-poe2.sh": only + f"pip install 'git+https://x#subdirectory={retired}'\n"}, ()),
         ("retired-oracle", base | {"install-poe2.ps1": only + f'$u = "#subdirectory={retired}"\n'}, ()),
         ("retired-oracle", base | {".github/workflows/ci-ts.yml": f"run: python {retired}/x.py\n"}, ()),
