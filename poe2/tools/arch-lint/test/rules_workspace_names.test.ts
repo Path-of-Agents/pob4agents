@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { extractInternalPackageName } from "../src/rules_manifest.js";
+import { runArchLint } from "../src/runner.js";
+
+function withTempWorkspace(
+  files: Readonly<Record<string, string>>,
+  fn: (rootDir: string) => void,
+): void {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob4agents-arch-lint-names-"));
+  try {
+    for (const [relPath, content] of Object.entries(files)) {
+      const fullPath = path.join(rootDir, relPath);
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, content, "utf8");
+    }
+    fn(rootDir);
+  } finally {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+}
+
+function makeManifest(name: string, deps: Readonly<Record<string, string>> = {}): string {
+  return `${JSON.stringify({ name, version: "0.1.0", dependencies: deps }, null, 2)}\n`;
+}
+
+function dagMessages(rootDir: string, file: string): string[] {
+  return runArchLint(rootDir)
+    .violations.filter((v) => v.rule === "dag" && v.file === file)
+    .map((v) => v.message);
+}
+
+describe("arch-lint dag rule: a workspace package is known by its own name", () => {
+  it("reads a bare or deep specifier as the workspace package it names", () => {
+    const names = new Set(["plain-lib", "@other/lib"]);
+    assert.equal(extractInternalPackageName("plain-lib", names), "plain-lib");
+    assert.equal(extractInternalPackageName("plain-lib/deep/file.js", names), "plain-lib");
+    assert.equal(extractInternalPackageName("@other/lib/deep", names), "@other/lib");
+    assert.equal(extractInternalPackageName("@pob4agents/core/pure", names), "@pob4agents/core");
+    for (const outside of ["zod", "@other/elsewhere", "plain-lib-two", "./plain-lib", "node:fs"]) {
+      assert.equal(extractInternalPackageName(outside, names), null, outside);
+    }
+  });
+
+  it("checks an unscoped or foreign-scoped workspace package against the DAG", () => {
+    withTempWorkspace(
+      {
+        "packages/core/package.json": makeManifest("@pob4agents/core", {
+          "unscoped-tool": "workspace:*",
+          zod: "4.0.0",
+        }),
+        "packages/core/src/index.ts":
+          'import { t } from "unscoped-tool";\nimport { z } from "zod";\nexport const x = [t, z];\n',
+        "packages/plain-lib/package.json": makeManifest("plain-lib"),
+        "packages/plain-lib/src/index.ts": "export const p = 1;\n",
+        "packages/other-lib/package.json": makeManifest("@other/lib"),
+        "packages/other-lib/src/index.ts": "export const o = 1;\n",
+        "apps/cli/package.json": makeManifest("@pob4agents/pob2-cli", {
+          "@pob4agents/core": "workspace:*",
+          "plain-lib": "workspace:*",
+        }),
+        "apps/cli/src/index.ts":
+          'import { p } from "plain-lib/src/index.js";\nimport { o } from "@other/lib";\nexport const y = [p, o];\n',
+        "tools/unscoped-tool/package.json": makeManifest("unscoped-tool"),
+        "tools/unscoped-tool/src/index.ts": "export const t = 1;\n",
+      },
+      (rootDir) => {
+        assert.deepEqual(dagMessages(rootDir, "packages/core/package.json"), [
+          "Disallowed DAG edge '@pob4agents/core' -> 'unscoped-tool'. Allowed: [@pob4agents/schema]. (declared in dependencies)",
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "packages/core/src/index.ts"), [
+          "Disallowed DAG edge '@pob4agents/core' -> 'unscoped-tool'. Allowed: [@pob4agents/schema]. (imported as 'unscoped-tool')",
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/package.json"), [
+          "App '@pob4agents/pob2-cli' may only depend on packages/* (@pob4agents/*), not 'plain-lib'. (declared in dependencies)",
+        ]);
+        assert.deepEqual(dagMessages(rootDir, "apps/cli/src/index.ts"), [
+          "App '@pob4agents/pob2-cli' may only depend on packages/* (@pob4agents/*), not 'plain-lib'. (imported as 'plain-lib/src/index.js')",
+          "App '@pob4agents/pob2-cli' may only depend on packages/* (@pob4agents/*), not '@other/lib'. (imported as '@other/lib')",
+        ]);
+      },
+    );
+  });
+});

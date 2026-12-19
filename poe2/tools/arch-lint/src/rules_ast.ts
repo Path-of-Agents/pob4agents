@@ -311,9 +311,9 @@ function checkImportRules(
       }
     }
 
-    // Rule 1: dag (scoped package imports + cross-workspace relative escapes)
+    // Rule 1: dag (workspace package imports + cross-workspace relative escapes)
     if (ownerWs !== null) {
-      const internalPkg = extractInternalPackageName(spec);
+      const internalPkg = extractInternalPackageName(spec, byName);
       if (internalPkg !== null) {
         const check = isInternalDependencyAllowed(ownerWs, internalPkg, byName, isTest);
         if (!check.allowed) {

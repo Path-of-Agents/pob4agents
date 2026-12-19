@@ -140,15 +140,42 @@ export function isKoffiOwnerWorkspace(ws: WorkspacePackage): boolean {
   return ws.relDir === KOFFI_OWNER_REL_DIR || ws.name === KOFFI_OWNER_PKG_NAME;
 }
 
-export function extractInternalPackageName(specifier: string): string | null {
-  if (!specifier.startsWith(INTERNAL_SCOPE)) {
-    return null;
-  }
+/** The workspace package names, as read from each workspace's package.json. */
+export interface WorkspaceNames {
+  has(name: string): boolean;
+}
+
+/** The package a bare specifier names (`@scope/name` or `name`), without its subpath. */
+function barePackageName(specifier: string): string | null {
   const parts = specifier.split("/");
-  if (parts.length < 2 || parts[0] === undefined || parts[1] === undefined) {
+  const [head, second] = parts;
+  if (head === undefined || head.length === 0) {
     return null;
   }
-  return `${parts[0]}/${parts[1]}`;
+  if (!head.startsWith("@")) {
+    return head;
+  }
+  return second !== undefined && second.length > 0 ? `${head}/${second}` : null;
+}
+
+/**
+ * The workspace package an import or dependency names, or null for anything else. Every
+ * `@pob4agents/*` name counts, so one that names no workspace still meets the DAG check; any
+ * other name counts when it is a workspace's own, scoped or not.
+ */
+export function extractInternalPackageName(
+  specifier: string,
+  workspaceNames: WorkspaceNames,
+): string | null {
+  if (specifier.startsWith(INTERNAL_SCOPE)) {
+    const parts = specifier.split("/");
+    if (parts.length < 2 || parts[0] === undefined || parts[1] === undefined) {
+      return null;
+    }
+    return `${parts[0]}/${parts[1]}`;
+  }
+  const name = barePackageName(specifier);
+  return name !== null && workspaceNames.has(name) ? name : null;
 }
 
 const REGISTER_TOOL_FIX =
@@ -362,7 +389,7 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
           });
         }
 
-        const internalPkg = extractInternalPackageName(dep);
+        const internalPkg = extractInternalPackageName(dep, byName);
         if (internalPkg !== null) {
           const check = isInternalDependencyAllowed(ws, internalPkg, byName);
           if (!check.allowed) {
