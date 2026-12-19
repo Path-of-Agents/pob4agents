@@ -210,7 +210,7 @@ function queryCompanions(
   const warnings: string[] = [];
   if (all.length === 0) {
     warnings.push(
-      "Spectres.lua not found in configured engineDir; provide engineDir or spectresLuaPath for full 619 companion lookup.",
+      "Spectres.lua not found in configured PoB2 engine directory; run 'pob2 bootstrap', pass '--engine-dir <dir>' (or set POB2_ENGINE_DIR), or pass '--spectres-lua <file>' for full 619 companion lookup.",
     );
   }
   const out: Record<string, unknown>[] = [];

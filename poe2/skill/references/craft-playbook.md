@@ -3,6 +3,7 @@
 > 任何“这件装备怎么做最合理 / 买还是做便宜”先读本文件定序，再用 `pob2 craft plan-v2` / `next-v2` / `odds` 现算成本与概率。
 > - 已知构筑槽位自动提取词缀并比价：`pob2 craft plan-v2 --base <B> --auto-target --slot <S> --compare-market`
 > - 指定目标词缀（必选 + 弹性 N 选 K）并算买成品/分裂底对比：`pob2 craft plan-v2 --base <B> --ilvl <L> --want "<mod>" [--flex "K:<a|b>"] [--buy-price P] [--fractured-buyout P] [--compare-market]`
+> - 路线选择：`plan-v2` / `next-v2` 会同时给出 `safe_steady`、`min_cost` 与 `min_clicks`；`min_clicks` 为压低点击次数会采用高价通货，期望造价可能数倍于 `min_cost`（`>=2x` 时 Markdown 会自动提示），常规预算优先参考 `safe_steady` / `min_cost`。
 >
 > 铁律：**先锁后做、先独占后共享、先可撤销后不可撤销**；没有回退动作的步骤只能是最后一步。
 
