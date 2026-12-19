@@ -121,6 +121,66 @@ function appendBuyVsCraftSection(lines: string[], report: SspV2PlanReport, isZh:
   }
 }
 
+const MIN_CLICKS_COST_HINT_RATIO = 2;
+
+function formatMinClicksCostHint(report: SspV2PlanReport, isZh: boolean): string | null {
+  const minCost = report.routes.find((r) => r.profileId === "min_cost");
+  const minClicks = report.routes.find((r) => r.profileId === "min_clicks");
+  if (minCost === undefined || minClicks === undefined) {
+    return null;
+  }
+  if (!Number.isFinite(minCost.expectedCostEx) || !Number.isFinite(minClicks.expectedCostEx)) {
+    return null;
+  }
+  if (minCost.expectedCostEx <= 0) {
+    return null;
+  }
+  const ratio = minClicks.expectedCostEx / minCost.expectedCostEx;
+  if (!Number.isFinite(ratio) || ratio < MIN_CLICKS_COST_HINT_RATIO) {
+    return null;
+  }
+  const ratioText = `${ratio.toFixed(1)}x`;
+  const otherRecommended =
+    report.recommendedProfile !== null &&
+    report.recommendedProfile !== "min_cost" &&
+    report.recommendedProfile !== "min_clicks"
+      ? report.recommendedProfile
+      : null;
+  if (isZh) {
+    const prefer =
+      otherRecommended !== null ? `\`${otherRecommended}\` 或 \`min_cost\`` : "`min_cost`";
+    return `- [性价比提示] \`min_clicks\` 期望造价 (${minClicks.expectedCostEx.toFixed(1)} Ex) 约为 \`min_cost\` (${minCost.expectedCostEx.toFixed(1)} Ex) 的 **${ratioText}**（以高价通货换取更少点击）；常规预算优先参考 ${prefer}。`;
+  }
+  const prefer =
+    otherRecommended !== null ? `\`${otherRecommended}\` or \`min_cost\`` : "`min_cost`";
+  return `- [Cost note] \`min_clicks\` expected cost (${minClicks.expectedCostEx.toFixed(1)} Ex) is **${ratioText}** of \`min_cost\` (${minCost.expectedCostEx.toFixed(1)} Ex) to cut clicks; prefer ${prefer} for normal budgets.`;
+}
+
+function appendRoutesSummaryTable(lines: string[], report: SspV2PlanReport, isZh: boolean): void {
+  if (report.routes.length === 0) {
+    return;
+  }
+  lines.push(
+    "",
+    isZh
+      ? "| 备选路线 | 模型期望 (Ex) | P50 / P80 / P95 | 预计点击 | 预计重开 | 体感门控 | 风险提示 |"
+      : "| Route Profile | Model E[Cost] (Ex) | P50 / P80 / P95 | Clicks | Restarts | Gate | Risk Badges |",
+    "| --- | ---: | --- | ---: | ---: | --- | --- |",
+  );
+  for (const r of report.routes) {
+    const star = r.profileId === report.recommendedProfile ? " ★" : "";
+    const convTag = r.converged ? "" : isZh ? " [未收敛]" : " [unconverged]";
+    const fmtP = (v: number | null): string => (v === null ? "N/A" : v.toFixed(0));
+    lines.push(
+      `| ${r.profileId}${star}${convTag} | ${r.expectedCostEx.toFixed(1)} | ${fmtP(r.p50CostEx)} / ${fmtP(r.p80CostEx)} / ${fmtP(r.p95CostEx)} | ${r.expectedClicks.toFixed(1)} | ${r.expectedRestarts.toFixed(1)} | ${formatGateTag(r.gateTier, isZh)} | ${formatRiskTags(r, isZh)} |`,
+    );
+  }
+  const minClicksHint = formatMinClicksCostHint(report, isZh);
+  if (minClicksHint !== null) {
+    lines.push(minClicksHint);
+  }
+}
+
 function formatJackpotStatus(report: SspV2PlanReport, isZh: boolean): string {
   if (!report.jackpotEnabled) return isZh ? "关" : "off";
   const src = report.jackpotValuationSource;
@@ -193,23 +253,7 @@ export function formatCraftV2Markdown(
     );
   }
 
-  if (report.routes.length > 0) {
-    lines.push(
-      "",
-      isZh
-        ? "| 备选路线 | 模型期望 (Ex) | P50 / P80 / P95 | 预计点击 | 预计重开 | 体感门控 | 风险提示 |"
-        : "| Route Profile | Model E[Cost] (Ex) | P50 / P80 / P95 | Clicks | Restarts | Gate | Risk Badges |",
-      "| --- | ---: | --- | ---: | ---: | --- | --- |",
-    );
-    for (const r of report.routes) {
-      const star = r.profileId === report.recommendedProfile ? " ★" : "";
-      const convTag = r.converged ? "" : isZh ? " [未收敛]" : " [unconverged]";
-      const fmtP = (v: number | null): string => (v === null ? "N/A" : v.toFixed(0));
-      lines.push(
-        `| ${r.profileId}${star}${convTag} | ${r.expectedCostEx.toFixed(1)} | ${fmtP(r.p50CostEx)} / ${fmtP(r.p80CostEx)} / ${fmtP(r.p95CostEx)} | ${r.expectedClicks.toFixed(1)} | ${r.expectedRestarts.toFixed(1)} | ${formatGateTag(r.gateTier, isZh)} | ${formatRiskTags(r, isZh)} |`,
-      );
-    }
-  }
+  appendRoutesSummaryTable(lines, report, isZh);
 
   appendBuyVsCraftSection(lines, report, isZh);
 

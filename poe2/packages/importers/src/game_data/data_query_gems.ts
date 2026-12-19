@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan } from "@pob4agents/core";
+import { foldHan, normalizeLookupKey } from "@pob4agents/core";
 import {
   buildEngineOnlyTriggeredCatalogGems,
   enrichCatalogGemsFromEngineLua,
@@ -20,6 +20,30 @@ import type { GameDataStore } from "./store.js";
 
 const MAX_FILTERED_UNOBTAINABLE_SUMMARIES = 20;
 
+/** Match priority tier for gem queries: 0 = exact, 1 = prefix, 2 = substring. */
+type GemMatchTier = 0 | 1 | 2;
+
+interface RankedGemCandidate {
+  readonly tier: GemMatchTier;
+  readonly sortNameLower: string;
+  readonly sortName: string;
+  readonly isItemGranted: boolean;
+  readonly sortSkillIdLower: string;
+  readonly sortGemIdLower: string;
+  readonly sourceIndex: number;
+  readonly item: Record<string, unknown>;
+}
+
+interface GemMatchableFields {
+  readonly name: string;
+  readonly zhCn: string;
+  readonly zhTw: string;
+  readonly skillId: string;
+  readonly baseTypeName?: string | undefined;
+  readonly baseTypeNameZhCn?: string | undefined;
+  readonly baseTypeNameZhTw?: string | undefined;
+}
+
 export interface QueryGemsOptions {
   readonly includeUnobtainable?: boolean | undefined;
 }
@@ -39,44 +63,136 @@ export function matchesNeedle(haystack: string, needleLow: string, needleFolded:
   return low.includes(needleLow) || foldHan(low).includes(needleFolded);
 }
 
-function matchesEnrichedGemNeedle(
-  gem: {
-    readonly name: string;
-    readonly zhCn: string;
-    readonly zhTw: string;
-    readonly skillId: string;
-    readonly baseTypeName?: string | undefined;
-    readonly baseTypeNameZhCn?: string | undefined;
-    readonly baseTypeNameZhTw?: string | undefined;
-  },
+function scoreNeedleMatch(
+  haystack: string,
   needleLow: string,
   needleFolded: string,
-): boolean {
-  return (
-    matchesNeedle(gem.name, needleLow, needleFolded) ||
-    matchesNeedle(gem.zhCn, needleLow, needleFolded) ||
-    matchesNeedle(gem.zhTw, needleLow, needleFolded) ||
-    matchesNeedle(gem.skillId, needleLow, needleFolded) ||
-    (gem.baseTypeName !== undefined && matchesNeedle(gem.baseTypeName, needleLow, needleFolded)) ||
-    (gem.baseTypeNameZhCn !== undefined &&
-      matchesNeedle(gem.baseTypeNameZhCn, needleLow, needleFolded)) ||
-    (gem.baseTypeNameZhTw !== undefined &&
-      matchesNeedle(gem.baseTypeNameZhTw, needleLow, needleFolded))
-  );
+): GemMatchTier | null {
+  if (needleLow.length === 0) {
+    return 2;
+  }
+  const low = normalizeLookupKey(haystack);
+  if (low.length === 0) {
+    return null;
+  }
+  const folded = foldHan(low);
+  const hasFolded = needleFolded.length > 0;
+  if (low === needleLow || (hasFolded && folded === needleFolded)) {
+    return 0;
+  }
+  if (low.startsWith(needleLow) || (hasFolded && folded.startsWith(needleFolded))) {
+    return 1;
+  }
+  if (low.includes(needleLow) || (hasFolded && folded.includes(needleFolded))) {
+    return 2;
+  }
+  return null;
 }
 
-function appendEngineOnlyTriggeredGems(params: {
+function scoreEnrichedGemMatch(
+  gem: GemMatchableFields,
+  needleLow: string,
+  needleFolded: string,
+): GemMatchTier | null {
+  if (needleLow.length === 0) {
+    return 2;
+  }
+  const fields: readonly (string | undefined)[] = [
+    gem.name,
+    gem.zhCn,
+    gem.zhTw,
+    gem.skillId,
+    gem.baseTypeName,
+    gem.baseTypeNameZhCn,
+    gem.baseTypeNameZhTw,
+  ];
+  let best: GemMatchTier | null = null;
+  for (const field of fields) {
+    if (field === undefined || field.length === 0) {
+      continue;
+    }
+    const tier = scoreNeedleMatch(field, needleLow, needleFolded);
+    if (tier !== null && (best === null || tier < best)) {
+      best = tier;
+      if (best === 0) {
+        return 0;
+      }
+    }
+  }
+  return best;
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareRankedGemCandidates(a: RankedGemCandidate, b: RankedGemCandidate): number {
+  if (a.tier !== b.tier) {
+    return a.tier - b.tier;
+  }
+  const nameLowerCmp = compareCodeUnits(a.sortNameLower, b.sortNameLower);
+  if (nameLowerCmp !== 0) {
+    return nameLowerCmp;
+  }
+  const nameCmp = compareCodeUnits(a.sortName, b.sortName);
+  if (nameCmp !== 0) {
+    return nameCmp;
+  }
+  if (a.isItemGranted !== b.isItemGranted) {
+    return a.isItemGranted ? 1 : -1;
+  }
+  const skillIdCmp = compareCodeUnits(a.sortSkillIdLower, b.sortSkillIdLower);
+  if (skillIdCmp !== 0) {
+    return skillIdCmp;
+  }
+  const gemIdCmp = compareCodeUnits(a.sortGemIdLower, b.sortGemIdLower);
+  if (gemIdCmp !== 0) {
+    return gemIdCmp;
+  }
+  return a.sourceIndex - b.sourceIndex;
+}
+
+function collectGemQualityStatLists(relatedSkills: readonly ParsedSkillQualityEntry[]): {
+  readonly qualityStats: string[];
+  readonly gemlingAltQualityStats: string[];
+} {
+  const qualityStats: string[] = [];
+  const seenQualityStatIds = new Set<string>();
+  const gemlingAltQualityStats: string[] = [];
+  const seenAltQualityStatIds = new Set<string>();
+  for (const sk of relatedSkills) {
+    for (const q of sk.qualityStats) {
+      const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
+      if (q.stat.startsWith("dummy_") || seenQualityStatIds.has(dedupeKey)) {
+        continue;
+      }
+      seenQualityStatIds.add(dedupeKey);
+      qualityStats.push(formatQualityStatLabel(q.stat, q.valuePerQuality));
+    }
+    for (const q of sk.altQualityStats) {
+      const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
+      if (q.stat.startsWith("dummy_") || seenAltQualityStatIds.has(dedupeKey)) {
+        continue;
+      }
+      seenAltQualityStatIds.add(dedupeKey);
+      gemlingAltQualityStats.push(formatQualityStatLabel(q.stat, q.valuePerQuality));
+    }
+  }
+  return { qualityStats, gemlingAltQualityStats };
+}
+
+function collectEngineOnlyTriggeredGems(params: {
   readonly store: GameDataStore;
   readonly catalogGems: readonly ReturnType<GameDataStore["getGems"]>[number][];
   readonly luaSrc: ReturnType<GameDataStore["getGemLuaSource"]>;
   readonly skillById: ReadonlyMap<string, ParsedSkillQualityEntry>;
   readonly needleLow: string;
   readonly needleFolded: string;
-  readonly limit: number;
   readonly includeUnobtainable: boolean;
-  readonly out: Record<string, unknown>[];
+  readonly startIndex: number;
+  readonly candidates: RankedGemCandidate[];
 }): void {
-  if (params.out.length >= params.limit || params.luaSrc.skills.length === 0) {
+  if (params.luaSrc.skills.length === 0) {
     return;
   }
   const engineTriggered = buildEngineOnlyTriggeredCatalogGems(
@@ -85,16 +201,10 @@ function appendEngineOnlyTriggeredGems(params: {
     params.luaSrc.skills,
     { engineDir: params.store.engineDir },
   );
+  let nextIndex = params.startIndex;
   for (const gem of engineTriggered) {
-    if (params.out.length >= params.limit) {
-      break;
-    }
-    if (
-      !matchesNeedle(gem.name, params.needleLow, params.needleFolded) &&
-      !matchesNeedle(gem.zhCn, params.needleLow, params.needleFolded) &&
-      !matchesNeedle(gem.zhTw, params.needleLow, params.needleFolded) &&
-      !matchesNeedle(gem.skillId, params.needleLow, params.needleFolded)
-    ) {
+    const tier = scoreEnrichedGemMatch(gem, params.needleLow, params.needleFolded);
+    if (tier === null) {
       continue;
     }
     if (getPatch10RemovedGemNote(gem.name) !== undefined && !params.includeUnobtainable) {
@@ -102,20 +212,30 @@ function appendEngineOnlyTriggeredGems(params: {
     }
     const luaSkill = params.skillById.get(gem.skillId);
     const tags = luaSkill?.skillTypes !== undefined ? [...new Set(luaSkill.skillTypes)] : [];
-    params.out.push({
-      ...gem,
-      gemType: "Item-Granted",
-      ...(tags.length > 0 ? { tags } : {}),
-      ...(luaSkill?.manaCost !== undefined ? { manaCost: luaSkill.manaCost } : {}),
-      ...(luaSkill?.castTime !== undefined ? { castTime: luaSkill.castTime } : {}),
-      ...(luaSkill?.levelRequirement !== undefined
-        ? { levelRequirement: luaSkill.levelRequirement }
-        : {}),
-      ...(luaSkill?.description ? { description: luaSkill.description } : {}),
-      ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
-        ? { stats: luaSkill.statLines }
-        : {}),
+    params.candidates.push({
+      tier,
+      sortNameLower: gem.name.toLowerCase(),
+      sortName: gem.name,
+      isItemGranted: gem.isItemGranted,
+      sortSkillIdLower: gem.skillId.toLowerCase(),
+      sortGemIdLower: gem.gemId.toLowerCase(),
+      sourceIndex: nextIndex,
+      item: {
+        ...gem,
+        gemType: "Item-Granted",
+        ...(tags.length > 0 ? { tags } : {}),
+        ...(luaSkill?.manaCost !== undefined ? { manaCost: luaSkill.manaCost } : {}),
+        ...(luaSkill?.castTime !== undefined ? { castTime: luaSkill.castTime } : {}),
+        ...(luaSkill?.levelRequirement !== undefined
+          ? { levelRequirement: luaSkill.levelRequirement }
+          : {}),
+        ...(luaSkill?.description ? { description: luaSkill.description } : {}),
+        ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
+          ? { stats: luaSkill.statLines }
+          : {}),
+      },
     });
+    nextIndex += 1;
   }
 }
 
@@ -158,6 +278,11 @@ export function queryGemsData(
   options: QueryGemsOptions = {},
 ): QueryGemsResult {
   const includeUnobtainable = options.includeUnobtainable === true;
+  const normNeedleLow = normalizeLookupKey(needleLow);
+  const normNeedleFolded =
+    needleFolded.trim().length > 0
+      ? foldHan(normalizeLookupKey(needleFolded))
+      : foldHan(normNeedleLow);
   const luaSrc = store.getGemLuaSource();
   const hasLoadedEngineGems = luaSrc.gems.length > 0;
   const { gemLuaById, gemLuaByGameId, gemLuaByName, gemLuaByGrantedEffectId } = buildGemLuaLookups(
@@ -169,7 +294,7 @@ export function queryGemsData(
     store.getRuneInstillData().spiritSupports.map((s) => [s.name.toLowerCase(), s.spiritCost]),
   );
 
-  const out: Record<string, unknown>[] = [];
+  const candidates: RankedGemCandidate[] = [];
   const filteredUnobtainable: FilteredUnobtainableGemSummary[] = [];
   let filteredUnobtainableCount = 0;
 
@@ -177,8 +302,10 @@ export function queryGemsData(
     engineDir: store.engineDir,
     includeEngineOnlyTriggered: false,
   });
+  let sourceIndex = 0;
   for (const gem of catalogGems) {
-    if (!matchesEnrichedGemNeedle(gem, needleLow, needleFolded)) {
+    const tier = scoreEnrichedGemMatch(gem, normNeedleLow, normNeedleFolded);
+    if (tier === null) {
       continue;
     }
 
@@ -247,84 +374,67 @@ export function queryGemsData(
       continue;
     }
 
-    if (out.length >= limit) {
-      if (includeUnobtainable) {
-        break;
-      }
-      continue;
-    }
-
     const tags = [
       ...new Set([...(luaGem?.tags ?? []), ...relatedSkills.flatMap((sk) => sk.skillTypes ?? [])]),
     ];
     const spiritCost = luaSkill?.spiritReservation ?? spiritSupByName.get(gem.name.toLowerCase());
+    const { qualityStats, gemlingAltQualityStats } = collectGemQualityStatLists(relatedSkills);
 
-    const qualityStats: string[] = [];
-    const seenQualityStatIds = new Set<string>();
-    const gemlingAltQualityStats: string[] = [];
-    const seenAltQualityStatIds = new Set<string>();
-    for (const sk of relatedSkills) {
-      for (const q of sk.qualityStats) {
-        const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
-        if (q.stat.startsWith("dummy_") || seenQualityStatIds.has(dedupeKey)) {
-          continue;
-        }
-        seenQualityStatIds.add(dedupeKey);
-        qualityStats.push(formatQualityStatLabel(q.stat, q.valuePerQuality));
-      }
-      for (const q of sk.altQualityStats) {
-        const dedupeKey = `${q.stat}:${q.valuePerQuality}`;
-        if (q.stat.startsWith("dummy_") || seenAltQualityStatIds.has(dedupeKey)) {
-          continue;
-        }
-        seenAltQualityStatIds.add(dedupeKey);
-        gemlingAltQualityStats.push(formatQualityStatLabel(q.stat, q.valuePerQuality));
-      }
-    }
-
-    out.push({
-      ...gem,
-      ...(luaGem?.gemType ? { gemType: luaGem.gemType } : {}),
-      ...(luaGem?.tier !== undefined ? { tier: luaGem.tier } : {}),
-      ...(luaGem?.naturalMaxLevel !== undefined ? { naturalMaxLevel: luaGem.naturalMaxLevel } : {}),
-      ...(tags.length > 0 ? { tags } : {}),
-      ...(spiritCost !== undefined ? { spiritCost } : {}),
-      ...(luaSkill?.manaCost !== undefined ? { manaCost: luaSkill.manaCost } : {}),
-      ...(luaSkill?.castTime !== undefined ? { castTime: luaSkill.castTime } : {}),
-      ...(luaSkill?.levelRequirement !== undefined
-        ? { levelRequirement: luaSkill.levelRequirement }
-        : {}),
-      ...(qualityStats.length > 0 ? { qualityStats } : {}),
-      ...(gemlingAltQualityStats.length > 0 ? { gemlingAltQualityStats } : {}),
-      ...(luaSkill?.description ? { description: luaSkill.description } : {}),
-      ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
-        ? { stats: luaSkill.statLines }
-        : {}),
-      ...(!obtainability.obtainable
-        ? {
-            obtainable: false,
-            obtainabilityLabel: obtainability.label ?? UNOBTAINABLE_1_0_LABEL,
-            unobtainableReasons: obtainability.reasons,
-            ...(obtainability.note !== undefined ? { unobtainableNote: obtainability.note } : {}),
-          }
-        : {}),
+    candidates.push({
+      tier,
+      sortNameLower: gem.name.toLowerCase(),
+      sortName: gem.name,
+      isItemGranted: gem.isItemGranted,
+      sortSkillIdLower: gem.skillId.toLowerCase(),
+      sortGemIdLower: gem.gemId.toLowerCase(),
+      sourceIndex,
+      item: {
+        ...gem,
+        ...(luaGem?.gemType ? { gemType: luaGem.gemType } : {}),
+        ...(luaGem?.tier !== undefined ? { tier: luaGem.tier } : {}),
+        ...(luaGem?.naturalMaxLevel !== undefined
+          ? { naturalMaxLevel: luaGem.naturalMaxLevel }
+          : {}),
+        ...(tags.length > 0 ? { tags } : {}),
+        ...(spiritCost !== undefined ? { spiritCost } : {}),
+        ...(luaSkill?.manaCost !== undefined ? { manaCost: luaSkill.manaCost } : {}),
+        ...(luaSkill?.castTime !== undefined ? { castTime: luaSkill.castTime } : {}),
+        ...(luaSkill?.levelRequirement !== undefined
+          ? { levelRequirement: luaSkill.levelRequirement }
+          : {}),
+        ...(qualityStats.length > 0 ? { qualityStats } : {}),
+        ...(gemlingAltQualityStats.length > 0 ? { gemlingAltQualityStats } : {}),
+        ...(luaSkill?.description ? { description: luaSkill.description } : {}),
+        ...(luaSkill?.statLines !== undefined && luaSkill.statLines.length > 0
+          ? { stats: luaSkill.statLines }
+          : {}),
+        ...(!obtainability.obtainable
+          ? {
+              obtainable: false,
+              obtainabilityLabel: obtainability.label ?? UNOBTAINABLE_1_0_LABEL,
+              unobtainableReasons: obtainability.reasons,
+              ...(obtainability.note !== undefined ? { unobtainableNote: obtainability.note } : {}),
+            }
+          : {}),
+      },
     });
-    if (out.length >= limit && includeUnobtainable) {
-      break;
-    }
+    sourceIndex += 1;
   }
 
-  appendEngineOnlyTriggeredGems({
+  collectEngineOnlyTriggeredGems({
     store,
     catalogGems,
     luaSrc,
     skillById,
-    needleLow,
-    needleFolded,
-    limit,
+    needleLow: normNeedleLow,
+    needleFolded: normNeedleFolded,
     includeUnobtainable,
-    out,
+    startIndex: sourceIndex,
+    candidates,
   });
+
+  candidates.sort(compareRankedGemCandidates);
+  const out = candidates.slice(0, limit).map((c) => c.item);
 
   const warnings: string[] = [];
   if (filteredUnobtainableCount > 0) {
