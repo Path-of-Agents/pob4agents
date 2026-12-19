@@ -224,7 +224,7 @@ regex waystone (--avoid <b1,b2,...> | --list) [--min-quant N] [--min-pack N] [--
 
 ## 6. Parity Harness Targets (Phase 2 Python-Free Golden Parity)
 
-- **Oracle comparison (retired)**: the outputs once recorded from the retired Phase 1 Python implementation, and the `oracle` suite that compared the TypeScript CLI with them, are retired; `tools/sea-e2e` and the package tests pin the answers those checks covered. The frozen `poe2/deprecated/oracle/` is not used by any check, and no run needs a Python runtime.
+- **Oracle comparison (retired)**: the outputs once recorded from the retired Phase 1 Python implementation, and the `oracle` suite that compared the TypeScript CLI with them, are retired; `tools/sea-e2e` and the package tests pin the answers those checks covered. The oracle itself is deleted (its code stays in git history), and no run needs a Python runtime.
 - **TypeScript Candidate**: `apps/cli`, run as `node apps/cli/dist/src/cli/index.js`. The packaged SEA binary is not a parity target; `tools/sea-e2e` covers it.
 - Verified against `tools/golden-parity/fixtures/tablets/manifest.json`, `tools/data-pipeline/fixtures/trade2_meta/drifted_1_0/`, `tools/golden-parity/fixtures/builds/sample_summary_risky.json`, `assets/data/waystone_bricks.json`, and `tools/golden-parity/fixtures/workloads/chaos_payloads.json`.
 
@@ -232,7 +232,7 @@ regex waystone (--avoid <b1,b2,...> | --list) [--min-quant N] [--min-pack N] [--
 
 ## 7. Intentional Tightening vs the Frozen Python Oracle (`#TG-TS1 ~ #TG-TS16`)
 
-The Python oracle was frozen during Phase 1 and Phase 2 retired it to `poe2/deprecated/oracle/` (not shipped or run); the comparison with its recorded outputs is retired too (section 6), and the rows below stand as the TypeScript contract. The TypeScript track intentionally tightens these behaviors (`#TG-TS1 ~ #TG-TS10`) to prevent agent context blowups, Windows argv overflow (`WinError 206`), silent no-op regressions and malformed-URL redaction crashes, to keep PoE1 refusals from naming PoE1 commands, and to install only third-party engine files their publisher signed.
+The Python oracle was frozen during Phase 1, retired in Phase 2 and later deleted; the comparison with its recorded outputs is retired too (section 6), and the rows below stand as the TypeScript contract. The TypeScript track intentionally tightens these behaviors (`#TG-TS1 ~ #TG-TS10`) to prevent agent context blowups, Windows argv overflow (`WinError 206`), silent no-op regressions and malformed-URL redaction crashes, to keep PoE1 refusals from naming PoE1 commands, and to install only third-party engine files their publisher signed.
 
 | ID | Scope | Intentional Tightening vs Frozen Python Oracle | Normative TS Contract |
 |---|---|---|---|

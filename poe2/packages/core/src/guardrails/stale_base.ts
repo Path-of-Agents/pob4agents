@@ -84,8 +84,8 @@ export function detectStaleBaseInItemText(
 }
 
 /**
- * PoE1-only bases and uniques, with why each is not in PoE2. A copy of the
- * oracle's `craft/en_bases.py` table: keep the two in step.
+ * PoE1-only bases and uniques, with why each is not in PoE2. Ported from the
+ * `craft/en_bases.py` table of the deleted Python oracle.
  */
 export const POE1_ONLY_BASES: Readonly<Record<string, string>> = {
   "viridian jewel":
