@@ -5,14 +5,18 @@ import {
   type SkillSyncErrorEntry,
   type SkillSyncRefreshedEntry,
 } from "../skill/skill_sync.js";
-import { refreshDeployedSkills } from "./setup.js";
+import { readSkillSyncedVersion, writeSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
+import {
+  formatBackupFailureWarning,
+  refreshDeployedSkills,
+  type SkillRefreshCommandPayload,
+} from "./setup.js";
 import type { GlobalCliFlags } from "./types.js";
 
 const STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
   "setup",
   "update",
   "help",
-  "mcp",
   "changelog",
   "version",
   "--version",
@@ -27,6 +31,9 @@ const STARTUP_SKILL_SYNC_EXCLUDED_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 
 export interface StartupSkillSyncOptions {
+  readonly runtimeDir: string;
+  /** The running CLI's version; the check runs once for each. */
+  readonly version: string;
   readonly homeDir?: string | undefined;
   readonly sourceDir?: string | undefined;
   readonly cwd?: string | undefined;
@@ -112,13 +119,37 @@ function formatStartupSkillSyncNotice(
 }
 
 /**
+ * The refresh line, then at most one warning for files a backup could not be made of. Like the
+ * changelog notice, the warning needs the run's record saved (`recorded`): a runtime dir that
+ * cannot keep the record would print it on every run.
+ */
+function formatStartupNotice(res: SkillRefreshCommandPayload, recorded: boolean): string | null {
+  const changed = res.refreshed.filter(
+    (entry) => entry.updatedFiles.length > 0 || entry.removedFiles.length > 0,
+  );
+  const lines = [formatStartupSkillSyncNotice(changed, res.errors)];
+  if (res.backupFailure !== undefined && recorded) {
+    lines.push(`[pob2] ${formatBackupFailureWarning(res)}`);
+  }
+  const said = lines.filter((line) => line !== null);
+  return said.length > 0 ? said.join("\n") : null;
+}
+
+/**
  * Best-effort startup drift check and safe refresh for already-installed global agent skills.
  * Reuses the `skill/` sync guards: never creates missing dirs, never touches workspace
- * dirs, performs zero writes when up to date, and degrades gracefully on read-only/permission errors.
+ * dirs, writes no skill file when up to date, and degrades gracefully on read-only/permission
+ * errors. Runs once per CLI version: a check that ends without errors records the version.
  */
 export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions): string | null {
   const env = options.env ?? process.env;
   if (isTruthyEnv(env[POB2_ENV_KEYS.NO_SKILL_SYNC])) {
+    return null;
+  }
+  // The bundle changes only with the CLI: once this version has brought the copies up to date,
+  // later runs skip reading every file of every folder (#359). A hand edit waits for the next
+  // version, `pob2 update` or `pob2 setup`, which do not look at the stamp.
+  if (readSkillSyncedVersion(options.runtimeDir) === options.version) {
     return null;
   }
   try {
@@ -129,16 +160,19 @@ export function consumeStartupSkillSyncNotice(options: StartupSkillSyncOptions):
         platform: options.platform,
       })
     ) {
+      writeSkillSyncedVersion(options.runtimeDir, options.version);
       return null;
     }
     const res = refreshDeployedSkills({
+      runtimeDir: options.runtimeDir,
       homeDir: options.homeDir,
       sourceDir: options.sourceDir,
       cwd: options.cwd,
       env,
       platform: options.platform,
     });
-    return formatStartupSkillSyncNotice(res.refreshed, res.errors);
+    const recorded = res.ok && writeSkillSyncedVersion(options.runtimeDir, options.version);
+    return formatStartupNotice(res, recorded);
   } catch {
     return "[pob2] Could not auto-refresh global agent skill; run `pob2 setup --global` to update.";
   }

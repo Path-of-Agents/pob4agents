@@ -5,7 +5,9 @@ import {
   GOLDEN,
   JSON_SHAPE,
   matching,
+  ONLINE,
   SEEN_WATERMARK,
+  SKILL_SYNC_STAMP,
   stdoutOf,
 } from "./case_types.js";
 import { POE2_BUILD_XML } from "./fixtures.js";
@@ -74,7 +76,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["version"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "about-json",
@@ -99,7 +100,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["assets"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "assets-json",
@@ -249,7 +249,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["lang"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "lang-default-json",
@@ -266,7 +265,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["lang", "en"],
     exit: 0,
     stdout: GOLDEN,
-    writes: ["rt/config.json", SEEN_WATERMARK],
+    writes: ["rt/config.json"],
   },
   {
     id: "lang-saved-json",
@@ -303,7 +302,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["knowledgeCounts"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-status-json",
@@ -326,7 +324,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["knowledgeCounts"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-show",
@@ -334,7 +331,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     argv: ["knowledge", "show", "spirit"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-show-unknown",
@@ -373,7 +369,6 @@ export const CORE_CASES: readonly E2eCase[] = [
     exit: 0,
     stdout: GOLDEN,
     scrub: ["knowledgeCounts"],
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "knowledge-forget-unknown-json",
@@ -393,7 +388,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     json: { ok: false, code: "POE2-MEMORY-INVALID" },
   },
 
-  // Global flags, and the startup changelog notice: the only text a command adds to its answer.
+  // Global flags, and the startup changelog notice: one line on stderr, never in the answer.
   {
     id: "fields-projection",
     area: "global-flags",
@@ -432,6 +427,7 @@ export const CORE_CASES: readonly E2eCase[] = [
     id: "quiet-skips-watermark",
     area: "global-flags",
     argv: ["lang", "--quiet"],
+    env: ONLINE,
     exit: 0,
     stdout: GOLDEN,
   },
@@ -440,29 +436,42 @@ export const CORE_CASES: readonly E2eCase[] = [
     area: "global-flags",
     room: "changelog-notice",
     argv: ["lang", "--json"],
+    env: ONLINE,
     seed: { [SEEN_WATERMARK]: "0.0.1\n" },
     exit: 0,
     stdout: matching(/^\{\n {2}"ok": true,/, /\}\n$/),
     json: { ok: true, lang: "zh-CN" },
   },
   {
-    id: "notice-text-prints-once",
+    // Offline, the upgrade waits: no notice, and the watermark stays where it was.
+    id: "notice-offline-silent",
     area: "global-flags",
     room: "changelog-notice",
     argv: ["lang"],
     exit: 0,
-    stdout: matching(
-      /^lang=zh-CN \(source=default\)\n\n/,
-      /--- BEGIN USER RELEASE NOTES ---\n/,
-      /--- END USER RELEASE NOTES ---\n$/,
+    stdout: matching(/^lang=zh-CN \(source=default\)\n$/),
+  },
+  {
+    id: "notice-text-prints-once",
+    area: "global-flags",
+    room: "changelog-notice",
+    argv: ["lang"],
+    env: ONLINE,
+    exit: 0,
+    // The answer alone on stdout; the notice is one line on stderr in the display language
+    // (zh-CN here), its version by design new.
+    stdout: matching(/^lang=zh-CN \(source=default\)\n$/),
+    stderr: matching(
+      /^\[pob2\] 已从 0\.0\.1 更新到 \d+\.\d+\.\d+\S*；运行 `pob2 changelog --since 0\.0\.1` 查看更新说明。\n$/,
     ),
-    writes: [SEEN_WATERMARK],
+    writes: [SEEN_WATERMARK, SKILL_SYNC_STAMP],
   },
   {
     id: "notice-text-silent-after",
     area: "global-flags",
     room: "changelog-notice",
     argv: ["lang"],
+    env: ONLINE,
     exit: 0,
     stdout: GOLDEN,
   },

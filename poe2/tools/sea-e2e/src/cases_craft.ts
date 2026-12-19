@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, GOLDEN, JSON_SHAPE, SEEN_WATERMARK } from "./case_types.js";
+import { type E2eCase, GOLDEN, JSON_SHAPE } from "./case_types.js";
 import { CRAFT_PLAYBOOK_JSON, POE2_RARE_HELMET } from "./fixtures.js";
 
 const BASE = ["--base", "Kamasan Tiara", "--ilvl", "82"] as const;
@@ -19,7 +19,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "inspect", "--base", "Attuned Wand", "--ilvl", "82"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-inspect-base-json",
@@ -46,7 +45,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: HELMET,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-odds-text",
@@ -54,7 +52,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "odds", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-odds-json",
@@ -70,7 +67,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "plan", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-plan-json",
@@ -86,7 +82,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "plan-v2", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-plan-v2-json",
@@ -108,7 +103,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "sweetspot", "--base", "Kamasan Tiara", "--want", "Life"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-omens-text",
@@ -116,7 +110,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "omens"],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-base-price-offline-json",
@@ -151,7 +144,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: HELMET,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-next-json",
@@ -169,7 +161,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: HELMET,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-buy-vs-craft-offline-text",
@@ -177,7 +168,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "buy-vs-craft", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-buy-vs-craft-offline-json",
@@ -193,7 +183,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "for-slot", "--slot", "Helmet", "--budget", "10", ...WANT_LIFE],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-for-slot-offline-json",
@@ -220,7 +209,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     seed: PLAYBOOK,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "craft-verify-playbook-missing-file-json",
@@ -300,7 +288,6 @@ export const CRAFT_CASES: readonly E2eCase[] = [
     argv: ["craft", "emulate", "inspect", ...SESSION],
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
     knownDefect: "craft-emulate-forgets-base-name",
   },
   {

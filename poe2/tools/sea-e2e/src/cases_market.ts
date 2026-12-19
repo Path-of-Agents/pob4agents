@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type E2eCase, EMPTY, GOLDEN, SEEN_WATERMARK } from "./case_types.js";
+import { type E2eCase, EMPTY, GOLDEN } from "./case_types.js";
 import { COOKBOOK_DRAFT_JSON, POE2_RARE_HELMET, TRADE_BUILD_FILE_JSON } from "./fixtures.js";
 
 const HELMET = { "cwd/helmet.txt": POE2_RARE_HELMET } as const;
@@ -37,7 +37,6 @@ export const MARKET_CASES: readonly E2eCase[] = [
     stdout: GOLDEN,
     scrub: ["catalogTotal"],
     catalogFloor: 40,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "instill-lookup-json",
@@ -64,7 +63,7 @@ export const MARKET_CASES: readonly E2eCase[] = [
     stdout: GOLDEN,
     scrub: ["catalogTotal"],
     catalogFloor: 480,
-    writes: [SEEN_WATERMARK, "rt/cache/tree-overlay/*/tree.*.lua"],
+    writes: ["rt/cache/tree-overlay/*/tree.*.lua"],
   },
   {
     id: "item-inspect-file-json",
@@ -178,7 +177,6 @@ export const MARKET_CASES: readonly E2eCase[] = [
     seed: DRAFT,
     exit: 0,
     stdout: GOLDEN,
-    writes: [SEEN_WATERMARK],
   },
   {
     id: "cookbook-draft-invalid-json",

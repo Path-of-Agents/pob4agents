@@ -4,22 +4,25 @@ import path from "node:path";
 import { getAsset, getAssetKeys, isSea } from "node:sea";
 import { AppError, EXIT_CODES, GAME_ID } from "@pob4agents/core";
 import { findUpDir, isRunningAsSea, resolveRealExecPath } from "@pob4agents/lua-bridge";
-import { atomicWriteFile } from "@pob4agents/platform";
+import { resolveRuntimeDir } from "@pob4agents/platform";
 import {
   assertPackagedAssetsHealth,
   type PackagedAssetsHealthReport,
 } from "../assets/ssot_assets.js";
+import { createSkillBackupSink } from "../skill/skill_backup.js";
+import { SETUP_SKILL_DIRS, skillBackupFolderId } from "../skill/skill_dirs.js";
+import { applySkillFolderUpdate, planSkillFolderUpdate } from "../skill/skill_folder_update.js";
 import {
   resolveSkillHomeDir,
-  SKILL_SETUP_REL_DIRS,
+  type SkillBackupFailure,
   type SkillSyncErrorEntry,
   type SkillSyncRefreshedEntry,
   type SkillSyncSkippedEntry,
   type SkillSyncUpToDateEntry,
   syncDeployedSkills,
-  writeManagedSkillManifest,
 } from "../skill/skill_sync.js";
 import { assertSafeSkillDeployTarget } from "../skill/skill_sync_guards.js";
+import { clearSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
 import { parseSubFlags } from "./args.js";
 import { emitCommandOutput } from "./output.js";
 import type { CliCommandContext } from "./types.js";
@@ -41,8 +44,11 @@ export interface SetupTargetReport {
   readonly scope: "workspace" | "global";
   readonly dir: string;
   readonly filesWritten: readonly string[];
+  /** Copies under `<runtimeDir>/backups/skills/`, never beside the skill files. */
   readonly backedUpFiles: readonly string[];
   readonly status: "deployed";
+  /** Present when setup took out files pob2 no longer ships or `.bak` copies it once left. */
+  readonly removedFiles?: readonly string[];
 }
 
 export interface SetupCommandPayload {
@@ -165,6 +171,8 @@ export interface DeploySkillsOptions {
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
   readonly assetsHealth?: PackagedAssetsHealthReport | undefined;
+  /** Holds `backups/skills/`; resolved as `runCli` resolves it when absent. */
+  readonly runtimeDir?: string | undefined;
 }
 
 export interface RefreshSkillsOptions {
@@ -174,6 +182,21 @@ export interface RefreshSkillsOptions {
   readonly cwd?: string | undefined;
   readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
+  /** Holds `backups/skills/`; resolved as `runCli` resolves it when absent. */
+  readonly runtimeDir?: string | undefined;
+}
+
+function resolveSkillRuntimeDir(options: {
+  readonly runtimeDir?: string | undefined;
+  readonly homeDir?: string | undefined;
+  readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  readonly platform?: NodeJS.Platform | undefined;
+}): string {
+  return resolveRuntimeDir(options.runtimeDir, {
+    env: options.env,
+    platform: options.platform,
+    homeDir: options.homeDir,
+  });
 }
 
 export interface SkillRefreshCommandPayload {
@@ -188,6 +211,15 @@ export interface SkillRefreshCommandPayload {
   readonly upToDate: readonly SkillSyncUpToDateEntry[];
   readonly skippedSymlinks: readonly SkillSyncSkippedEntry[];
   readonly errors: readonly SkillSyncErrorEntry[];
+  readonly backupFailure?: SkillBackupFailure;
+}
+
+interface SetupTargetSpec {
+  readonly scope: "workspace" | "global";
+  readonly rootDir: string;
+  readonly relSegments: readonly string[];
+  readonly dir: string;
+  readonly folderId: string;
 }
 
 export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCommandPayload {
@@ -241,29 +273,22 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
       })
     : null;
 
-  const targetSpecs: Array<{
-    readonly scope: "workspace" | "global";
-    readonly rootDir: string;
-    readonly relSegments: readonly string[];
-    readonly dir: string;
-  }> = [];
-  if (resolvedWorkspace !== null) {
-    for (const relSegments of SKILL_SETUP_REL_DIRS) {
-      targetSpecs.push({
-        scope: "workspace",
-        rootDir: resolvedWorkspace,
-        relSegments,
-        dir: path.join(resolvedWorkspace, ...relSegments),
-      });
+  const targetSpecs: SetupTargetSpec[] = [];
+  const roots = [
+    { scope: "workspace", rootDir: resolvedWorkspace },
+    { scope: "global", rootDir: resolvedHome },
+  ] as const;
+  for (const { scope, rootDir } of roots) {
+    if (rootDir === null) {
+      continue;
     }
-  }
-  if (resolvedHome !== null) {
-    for (const relSegments of SKILL_SETUP_REL_DIRS) {
+    for (const skillDir of SETUP_SKILL_DIRS) {
       targetSpecs.push({
-        scope: "global",
-        rootDir: resolvedHome,
-        relSegments,
-        dir: path.join(resolvedHome, ...relSegments),
+        scope,
+        rootDir,
+        relSegments: skillDir.relSegments,
+        dir: path.join(rootDir, ...skillDir.relSegments),
+        folderId: skillBackupFolderId(scope, skillDir),
       });
     }
   }
@@ -274,33 +299,37 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
     assertSafeSkillDeployTarget(spec.rootDir, spec.relSegments, bundle.files, options.platform);
   }
 
+  const platform = options.platform ?? process.platform;
+  const planned = targetSpecs.map((spec) => ({
+    spec,
+    plan: planSkillFolderUpdate(spec, bundle.files, platform, true),
+  }));
+  const runtimeDir = resolveSkillRuntimeDir(options);
+  const sink = createSkillBackupSink(runtimeDir);
+  if (planned.some(({ plan }) => plan.needsBackup)) {
+    // Checked before the first write too: a runtime dir that cannot keep the copies stops setup
+    // with POE2-RUNTIME-DIR-PERMISSION, naming the backups folder, and nothing is replaced.
+    sink.prepare();
+  }
+  // Dropped before the first write, so even a setup that stops part way makes the next start
+  // check the copies again (#359).
+  clearSkillSyncedVersion(runtimeDir);
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
-  for (const spec of targetSpecs) {
-    const written: string[] = [];
-    const targetBackups: string[] = [];
-    for (const file of bundle.files) {
-      const destPath = path.join(spec.dir, ...file.relPath.split("/"));
-      fs.mkdirSync(path.dirname(destPath), { recursive: true });
-      if (spec.scope === "global" && fs.existsSync(destPath)) {
-        const existingContent = fs.readFileSync(destPath, "utf8");
-        if (existingContent !== file.content) {
-          const backupPath = `${destPath}.bak`;
-          fs.copyFileSync(destPath, backupPath);
-          targetBackups.push(backupPath);
-          allBackedUp.push(backupPath);
-        }
-      }
-      atomicWriteFile(destPath, file.content, { guardRuntimePermission: false });
-      written.push(file.relPath);
+  for (const { spec, plan } of planned) {
+    const update = applySkillFolderUpdate(plan, platform, sink);
+    if (update.backupFailure !== null) {
+      // The file it was for is untouched; setup reports the failure, not a partial success.
+      throw update.backupFailure.error;
     }
-    writeManagedSkillManifest(spec.dir, written);
+    allBackedUp.push(...update.backedUp);
     targets.push({
       scope: spec.scope,
       dir: spec.dir,
-      filesWritten: written,
-      backedUpFiles: targetBackups,
+      filesWritten: update.written,
+      backedUpFiles: update.backedUp,
       status: "deployed",
+      ...(update.removed.length > 0 ? { removedFiles: update.removed } : {}),
     });
   }
 
@@ -332,8 +361,14 @@ export function formatSetupMarkdown(payload: SetupCommandPayload): string {
   }
   if (payload.backedUpFiles.length > 0) {
     lines.push(
-      `- Backed up differing global files (${payload.backedUpFiles.length}): ${payload.backedUpFiles.join(", ")}`,
+      `- Backed up files (${payload.backedUpFiles.length}): ${payload.backedUpFiles.join(", ")}`,
     );
+  }
+  const removed = payload.targets.flatMap((target) =>
+    (target.removedFiles ?? []).map((relPath) => path.join(target.dir, ...relPath.split("/"))),
+  );
+  if (removed.length > 0) {
+    lines.push(`- Removed retired or leftover files (${removed.length}): ${removed.join(", ")}`);
   }
   lines.push("- Next step: run `pob2 bootstrap` if the PoB2 LuaJIT engine is not installed yet.");
   return lines.join("\n");
@@ -347,6 +382,7 @@ export function refreshDeployedSkills(
     cwd: options.cwd ?? options.workspaceDir,
   });
   const sync = syncDeployedSkills(bundle.files, {
+    runtimeDir: resolveSkillRuntimeDir(options),
     homeDir: options.homeDir,
     workspaceDir: options.workspaceDir,
     sourceDir: bundle.sourceDir,
@@ -365,7 +401,17 @@ export function refreshDeployedSkills(
     upToDate: sync.upToDate,
     skippedSymlinks: sync.skippedSymlinks,
     errors: sync.errors,
+    ...(sync.backupFailure !== undefined ? { backupFailure: sync.backupFailure } : {}),
   };
+}
+
+/** Whether a refresh wrote or removed a skill file anywhere. */
+export function refreshChangedSkills(payload: {
+  readonly refreshed: readonly SkillSyncRefreshedEntry[];
+}): boolean {
+  return payload.refreshed.some(
+    (entry) => entry.updatedFiles.length > 0 || entry.removedFiles.length > 0,
+  );
 }
 
 export function formatSkillRefreshMarkdown(payload: SkillRefreshCommandPayload): string {
@@ -383,6 +429,8 @@ export function formatSkillRefreshMarkdown(payload: SkillRefreshCommandPayload):
     const details = [
       `${entry.updatedFiles.length} updated`,
       ...(entry.removedFiles.length > 0 ? [`${entry.removedFiles.length} removed`] : []),
+      ...(entry.backedUpFiles !== undefined ? [`${entry.backedUpFiles.length} backed up`] : []),
+      ...(entry.keptFiles !== undefined ? [`${entry.keptFiles.length} kept as they were`] : []),
     ].join(", ");
     lines.push(`- Refreshed: ${entry.dir} (${details})`);
   }
@@ -395,7 +443,20 @@ export function formatSkillRefreshMarkdown(payload: SkillRefreshCommandPayload):
   for (const entry of payload.errors) {
     lines.push(`- Warning (${entry.dir}): ${entry.reason}`);
   }
+  if (payload.backupFailure !== undefined) {
+    lines.push(`- ${formatBackupFailureWarning(payload)}`);
+  }
   return lines.join("\n");
+}
+
+/** One line: how many files stayed as they were, and the backups folder that refused copies. */
+export function formatBackupFailureWarning(payload: {
+  readonly refreshed: readonly SkillSyncRefreshedEntry[];
+  readonly backupFailure?: SkillBackupFailure;
+}): string {
+  const kept = payload.refreshed.reduce((sum, entry) => sum + (entry.keptFiles?.length ?? 0), 0);
+  const dir = payload.backupFailure?.dir ?? "";
+  return `Left ${kept} agent skill file(s) as they were, since they may hold your edits and no backup could be written to ${dir}.`;
 }
 
 export function handleSetupCommand(ctx: CliCommandContext): number {
@@ -424,6 +485,7 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
       );
     }
     const refreshPayload = refreshDeployedSkills({
+      runtimeDir: ctx.runtimeDir,
       workspaceDir: parsed.strings.get("--workspace"),
       homeDir: ctx.options.homeDir,
       sourceDir: ctx.options.skillsSourceDir,
@@ -431,6 +493,10 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
       env: ctx.env,
       platform: ctx.options.platform,
     });
+    if (refreshChangedSkills(refreshPayload)) {
+      // The startup check runs again at the next start, whatever its version (#359).
+      clearSkillSyncedVersion(ctx.runtimeDir);
+    }
     return emitCommandOutput(
       ctx,
       {
@@ -444,6 +510,9 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
         upToDate: refreshPayload.upToDate,
         skippedSymlinks: refreshPayload.skippedSymlinks,
         errors: refreshPayload.errors,
+        ...(refreshPayload.backupFailure !== undefined
+          ? { backupFailure: refreshPayload.backupFailure }
+          : {}),
       },
       formatSkillRefreshMarkdown(refreshPayload),
     );
@@ -458,6 +527,7 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
   });
 
   const payload = deployBundledSkills({
+    runtimeDir: ctx.runtimeDir,
     workspaceDir: parsed.strings.get("--workspace"),
     homeDir: ctx.options.homeDir,
     globalOnly: parsed.booleans.get("--global-only") === true,

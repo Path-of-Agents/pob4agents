@@ -173,7 +173,7 @@ poe2/assets/manifest.json
 ### 更新说明（`<!-- announce -->`）与首启水位契约
 
 - `poe2/assets/data/CHANGELOG.md`（与 `poe2/CHANGELOG.md` 同步，打包进 SEA）中的版本区块默认静默；只有带独立一行 `<!-- announce -->` 注释的版本，才会在升级后的首次非 JSON 命令末尾播报一次。
-- 运行目录（`POB2_RUNTIME_DIR`，其次 `<POB2_HOME>/.runtime`，默认 Windows `%LOCALAPPDATA%/pob4agents2`（无 `LOCALAPPDATA` 时为 `~/.pob4agents2`）、POSIX `${XDG_DATA_HOME:-~/.local/share}/pob4agents2`）记录 `changelog_seen.txt`；设置 `POB2_NO_CHANGELOG_NOTICE=1`、`--json`、`--quiet` 或命令非零退出时均不播报、不推进水位。
+- 运行目录（`POB2_RUNTIME_DIR`，其次 `<POB2_HOME>/.runtime`，默认 Windows `%LOCALAPPDATA%/pob4agents2`（无 `LOCALAPPDATA` 时为 `~/.pob4agents2`）、POSIX `${XDG_DATA_HOME:-~/.local/share}/pob4agents2`）记录 `changelog_seen.txt`；设置 `POB2_NO_CHANGELOG_NOTICE=1`、`--json`、`--quiet`、`--offline`（或 `POB2_OFFLINE=1`）或命令非零退出时均不播报、不推进水位。
 
 ### Trade2 一口价（`securable`）与 `auth_guard.ts` 单文件收口
 

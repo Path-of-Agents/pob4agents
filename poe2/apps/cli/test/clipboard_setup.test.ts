@@ -375,7 +375,7 @@ describe("#TG-TS1 bare inline guard and zero-echo --clipboard", () => {
 });
 
 describe("#TG-TS5 pob2 setup offline skill deployment", () => {
-  it("defaults to workspace-only (home untouched), deploys all 4 dirs on --all with .bak backup on differing global files", async () => {
+  it("defaults to workspace-only (home untouched), deploys all 4 dirs on --all and keeps a differing global file under the runtime dir", async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-setup-test-"));
     const workspaceDir = path.join(tmpRoot, "ws");
     const homeDir = path.join(tmpRoot, "home");
@@ -424,7 +424,8 @@ describe("#TG-TS5 pob2 setup offline skill deployment", () => {
         assert.equal(fs.existsSync(dir), false, `default setup must not touch global dir: ${dir}`);
       }
 
-      // 2. Pre-seed a differing global SKILL.md, then run `setup --all` -> creates .bak backup
+      // 2. Pre-seed a differing global SKILL.md, then run `setup --all`: the copy goes to
+      // <runtime>/backups/skills/, and nothing new appears beside the skill files.
       const existingGlobalSkill = path.join(homeDir, ".agents", "skills", "pob2", "SKILL.md");
       fs.mkdirSync(path.dirname(existingGlobalSkill), { recursive: true });
       fs.writeFileSync(existingGlobalSkill, "# custom user skill v0\n", "utf8");
@@ -438,14 +439,15 @@ describe("#TG-TS5 pob2 setup offline skill deployment", () => {
       const allObj: unknown = JSON.parse(allRes.stdout);
       const backedUp = Reflect.get(Object(allObj), "backedUpFiles");
       assert.ok(Array.isArray(backedUp), "expected backedUpFiles array on --all overwrite");
+      assert.equal(backedUp.length, 1, JSON.stringify(backedUp));
+      const backupPath = String(backedUp[0]);
       assert.ok(
-        backedUp.includes(`${existingGlobalSkill}.bak`),
-        `missing backup in ${JSON.stringify(backedUp)}`,
+        backupPath.startsWith(path.join(runtimeDir, "backups", "skills") + path.sep),
+        backupPath,
       );
-      assert.equal(
-        fs.readFileSync(`${existingGlobalSkill}.bak`, "utf8"),
-        "# custom user skill v0\n",
-      );
+      assert.ok(backupPath.endsWith(path.join("global-agents", "SKILL.md")), backupPath);
+      assert.equal(fs.readFileSync(backupPath, "utf8"), "# custom user skill v0\n");
+      assert.equal(fs.existsSync(`${existingGlobalSkill}.bak`), false);
 
       for (const dir of [...wsDirs, ...homeDirs]) {
         for (const rel of expectedFiles) {

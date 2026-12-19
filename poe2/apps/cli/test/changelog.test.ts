@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { CHANGELOG_BEGIN_MARKER, CHANGELOG_END_MARKER, RELEASES_URL } from "@pob4agents/core";
+import { CHANGELOG_BEGIN_MARKER, RELEASES_URL } from "@pob4agents/core";
 import { resolveRuntimeDir } from "@pob4agents/platform";
 import {
   CHANGELOG_SEEN_FILENAME,
@@ -137,6 +137,15 @@ async function captureCli(
   return { code, stdout, stderr };
 }
 
+const NOTICE_LINE =
+  /^\[pob2\] (?:Updated from \S+ to \S+; run `pob2 changelog --since \S+` to read the release notes\.|已从 \S+ 更新到 \S+；运行 `pob2 changelog --since \S+` 查看更新说明。)$/;
+
+/** The startup notice is one line on stderr; stdout never carries it or the notes. */
+function hasNotice(res: { readonly stdout: string; readonly stderr: string }): boolean {
+  assert.equal(res.stdout.includes(CHANGELOG_BEGIN_MARKER), false, "notes must not reach stdout");
+  return res.stderr.split("\n").some((line) => NOTICE_LINE.test(line));
+}
+
 describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
   it("resolves runtime dir from env override and platform defaults", () => {
     const sandbox = createSandbox();
@@ -167,7 +176,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       assert.equal(readSeenVersion(sandbox.runtimeDir), null);
       const res = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(res.code, 0);
-      assert.equal(res.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+      assert.equal(hasNotice(res), false);
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.2");
     } finally {
       sandbox.cleanup();
@@ -211,41 +220,51 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       writeSeenVersion(sandbox.runtimeDir, "0.1.0");
       const res = await captureCli(["assets"], sandbox.env, "0.1.1");
       assert.equal(res.code, 0);
-      assert.equal(res.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+      assert.equal(hasNotice(res), false);
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.1");
     } finally {
       sandbox.cleanup();
     }
   });
 
-  it("announced upgrade 0.1.0 -> 0.1.2 prints once on non-JSON command then stays silent", async () => {
+  it("announced upgrade 0.1.0 -> 0.1.2 says so in one stderr line once, then stays silent", async () => {
     const sandbox = createSandbox(FIXTURE_CHANGELOG);
     try {
       writeSeenVersion(sandbox.runtimeDir, "0.1.0");
       const first = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(first.code, 0);
-      assert.ok(first.stdout.includes(CHANGELOG_BEGIN_MARKER));
-      assert.ok(first.stdout.includes(CHANGELOG_END_MARKER));
-      assert.ok(first.stdout.includes("重大更新 0.1.2"));
+      // zh-CN, the default display language.
+      assert.equal(
+        first.stderr,
+        "[pob2] 已从 0.1.0 更新到 0.1.2；运行 `pob2 changelog --since 0.1.0` 查看更新说明。\n",
+      );
+      assert.equal(first.stdout.includes("重大更新 0.1.2"), false);
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.2");
 
       const second = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(second.code, 0);
-      assert.equal(second.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+      assert.equal(hasNotice(second), false);
     } finally {
       sandbox.cleanup();
     }
   });
 
-  it("prints the notice in the language pob2 lang saved", async () => {
+  it("speaks the language pob2 lang saved, as pob2 changelog does for the notes", async () => {
     const sandbox = createSandbox(FIXTURE_CHANGELOG);
     try {
       writeSeenVersion(sandbox.runtimeDir, "0.1.0");
       setActiveLang("en", sandbox.runtimeDir, sandbox.env);
       const res = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(res.code, 0);
-      assert.ok(res.stdout.includes("Major update 0.1.2"));
-      assert.equal(res.stdout.includes("重大更新 0.1.2"), false);
+      assert.ok(hasNotice(res));
+      assert.equal(
+        res.stderr,
+        "[pob2] Updated from 0.1.0 to 0.1.2; run `pob2 changelog --since 0.1.0` to read the release notes.\n",
+      );
+      const notes = await captureCli(["changelog", "--since", "0.1.0"], sandbox.env, "0.1.2");
+      assert.equal(notes.code, 0);
+      assert.ok(notes.stdout.includes("Major update 0.1.2"));
+      assert.equal(notes.stdout.includes("重大更新 0.1.2"), false);
     } finally {
       sandbox.cleanup();
     }
@@ -264,7 +283,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
           parsedJson !== null &&
           Reflect.get(parsedJson, "ok") === true,
       );
-      assert.equal(jsonRun.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+      assert.equal(hasNotice(jsonRun), false);
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.0");
 
       const clRes = await captureCli(["changelog"], sandbox.env, "0.1.2");
@@ -283,7 +302,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       ]) {
         const res = await captureCli(excluded, sandbox.env, "0.1.2");
         assert.equal(res.code, 0);
-        assert.equal(res.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+        assert.equal(hasNotice(res), false);
         assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.0");
       }
 
@@ -293,7 +312,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
 
       const nextNonJson = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(nextNonJson.code, 0);
-      assert.ok(nextNonJson.stdout.includes(CHANGELOG_BEGIN_MARKER));
+      assert.ok(hasNotice(nextNonJson));
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.2");
     } finally {
       sandbox.cleanup();
@@ -306,7 +325,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       writeSeenVersion(sandbox.runtimeDir, "0.1.0");
       const first = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(first.code, 0);
-      assert.equal(first.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+      assert.equal(hasNotice(first), false);
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.0");
 
       fs.writeFileSync(
@@ -316,7 +335,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
       );
       const second = await captureCli(["assets"], sandbox.env, "0.1.2");
       assert.equal(second.code, 0);
-      assert.ok(second.stdout.includes(CHANGELOG_BEGIN_MARKER));
+      assert.ok(hasNotice(second));
       assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.2");
     } finally {
       sandbox.cleanup();
@@ -334,7 +353,7 @@ describe("@pob4agents/pob2-cli changelog and startup watermark", () => {
         };
         const res = await captureCli(["assets"], env, "0.1.2");
         assert.equal(res.code, 0);
-        assert.equal(res.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+        assert.equal(hasNotice(res), false);
         assert.equal(readSeenVersion(sandbox.runtimeDir), "0.1.0");
       }
     } finally {
