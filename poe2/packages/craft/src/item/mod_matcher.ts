@@ -4,17 +4,9 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
-import { type AffinityCatalogIndex, toItemAffinityModInfo } from "@pob4agents/core";
-import type { ItemAffinityModInfo } from "@pob4agents/schema";
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
-import type {
-  AffixSide,
-  CraftingMod,
-  CraftStructuredWarning,
-  ItemRarity,
-  ModEntry,
-} from "../types.js";
+import type { AffixSide, CraftStructuredWarning, ItemRarity, ModEntry } from "../types.js";
 import { extractBounds, extractValues } from "./clipboard_parser.js";
 
 export function pickBestModEntry(
@@ -233,6 +225,7 @@ export function appendItemLegalityChecks(p: {
   readonly baseName: string;
   readonly prefixes: readonly { readonly resolved: boolean }[];
   readonly suffixes: readonly { readonly resolved: boolean }[];
+  readonly unknownAffixes?: readonly { readonly resolved: boolean }[];
   readonly maxP: number;
   readonly maxS: number;
   readonly craftedCount: number;
@@ -242,11 +235,8 @@ export function appendItemLegalityChecks(p: {
   readonly warnings: string[];
   readonly structuredWarnings: CraftStructuredWarning[];
 }): void {
-  if (
-    (p.rarity === "MAGIC" || p.rarity === "RARE") &&
-    p.prefixes.length === 0 &&
-    p.suffixes.length === 0
-  ) {
+  const totalExplicitMods = p.prefixes.length + p.suffixes.length + (p.unknownAffixes?.length ?? 0);
+  if ((p.rarity === "MAGIC" || p.rarity === "RARE") && totalExplicitMods === 0) {
     const msg = `[no-affix-lines] ${p.rarity} item has header lines (\`${p.baseName}\`) but zero prefix/suffix affix lines; paste full Ctrl+C item text including explicit modifiers.`;
     p.warnings.push(msg);
     p.structuredWarnings.push({ code: "NO_AFFIX_LINES", severity: "warning", message: msg });
@@ -261,7 +251,7 @@ export function appendItemLegalityChecks(p: {
   const isPutrefaction = isOmenOfPutrefactionItem({
     rarity: p.rarity,
     corrupted: p.corrupted,
-    totalExplicitMods: p.prefixes.length + p.suffixes.length,
+    totalExplicitMods,
     maxTotalExplicitMods: p.maxP + p.maxS,
     desecratedModCount: p.desecratedCount,
   });
@@ -377,167 +367,4 @@ export function appendRuneAndCorruptionWarnings(
     warnings.push(msg);
     structuredWarnings.push({ code: "CORRUPTED_OR_SANCTIFIED", severity: "info", message: msg });
   }
-}
-
-export interface AffinityMatchedResult {
-  readonly craftMod: CraftingMod;
-  readonly affinity: ItemAffinityModInfo;
-  readonly modId: string;
-  readonly familyId: string;
-  readonly displayTier: number;
-  readonly translatedText: string;
-}
-
-/** Match an Affinity explicit line (`Pale Sovereign's Demand`) against the catalog index. */
-export function matchAffinityModLine(params: {
-  readonly cleanMod: string;
-  readonly lookupMod: string;
-  readonly side: AffixSide;
-  readonly fractured: boolean;
-  readonly isCrafted: boolean;
-  readonly isDesecrated: boolean;
-  readonly affinityCatalog?: AffinityCatalogIndex | undefined;
-}): AffinityMatchedResult | null {
-  const entry =
-    params.affinityCatalog?.lookupByText(params.cleanMod) ??
-    params.affinityCatalog?.lookupByText(params.lookupMod) ??
-    null;
-  if (entry === null) {
-    return null;
-  }
-  const affinity = toItemAffinityModInfo(params.cleanMod, entry);
-  const familyId = `affinity_${entry.tier}_${entry.key}`;
-  const displayTier = entry.tier === "greater" ? 1 : entry.tier === "moderate" ? 2 : 3;
-  const craftMod: CraftingMod = {
-    modId: entry.statId,
-    modType: familyId,
-    familyId,
-    families: [familyId],
-    affixSide: params.side,
-    displayTier,
-    requiredLevel: 1,
-    statText: params.cleanMod,
-    sourcePool: "affinity",
-    addsTags: [],
-    modTags: [...entry.requiredTags],
-    fractured: params.fractured,
-    isCrafted: params.isCrafted,
-    isDesecrated: params.isDesecrated,
-    isAbyssMark: false,
-  };
-  return {
-    craftMod,
-    affinity,
-    modId: entry.statId,
-    familyId,
-    displayTier,
-    translatedText: entry.grantTextEn,
-  };
-}
-
-export interface UnmatchedModFallbackResult {
-  readonly cm: CraftingMod;
-  readonly imFields: {
-    readonly rawText: string;
-    readonly translatedText: string;
-    readonly modId: string;
-    readonly affixSide: AffixSide;
-    readonly sourcePool: string;
-    readonly familyId: string;
-    readonly displayTier: number;
-    readonly requiredLevel: number;
-    readonly isCrafted: boolean;
-    readonly fractured: boolean;
-    readonly isDesecrated: boolean;
-    readonly resolved: boolean;
-    readonly weightConfidence: "exact_deterministic" | "unmeasured";
-    readonly affinity?: ItemAffinityModInfo | undefined;
-  };
-  readonly affinity: ItemAffinityModInfo | null;
-  readonly warning: CraftStructuredWarning | null;
-}
-
-/** Resolve a non-pool modifier line as an Affinity grant or an unresolved mod with warning. */
-export function buildUnmatchedModPair(params: {
-  readonly idx: number;
-  readonly cleanMod: string;
-  readonly lookupMod: string;
-  readonly side: AffixSide;
-  readonly tierHint: number | null;
-  readonly fractured: boolean;
-  readonly isCrafted: boolean;
-  readonly isDesecrated: boolean;
-  readonly baseSlug: string;
-  readonly rarity: ItemRarity;
-  readonly translated: boolean;
-  readonly inGlobalModPool: boolean;
-  readonly affinityCatalog?: AffinityCatalogIndex | undefined;
-}): UnmatchedModFallbackResult {
-  const affMatched = matchAffinityModLine(params);
-  if (affMatched !== null) {
-    return {
-      cm: affMatched.craftMod,
-      imFields: {
-        rawText: params.cleanMod,
-        translatedText: affMatched.translatedText,
-        modId: affMatched.modId,
-        affixSide: params.side,
-        sourcePool: "affinity",
-        familyId: affMatched.familyId,
-        displayTier: affMatched.displayTier,
-        requiredLevel: 1,
-        isCrafted: params.isCrafted,
-        fractured: params.fractured,
-        isDesecrated: params.isDesecrated,
-        resolved: true,
-        weightConfidence: "exact_deterministic",
-        affinity: affMatched.affinity,
-      },
-      affinity: affMatched.affinity,
-      warning: null,
-    };
-  }
-  const syn = `Unresolved_${params.idx}`;
-  return {
-    cm: {
-      modId: syn,
-      modType: syn,
-      familyId: syn,
-      families: [syn],
-      affixSide: params.side,
-      displayTier: params.tierHint ?? 1,
-      requiredLevel: 1,
-      statText: params.cleanMod,
-      sourcePool: "unknown",
-      addsTags: [],
-      modTags: [],
-      fractured: params.fractured,
-      isCrafted: params.isCrafted,
-      isDesecrated: params.isDesecrated,
-      isAbyssMark: false,
-    },
-    imFields: {
-      rawText: params.cleanMod,
-      translatedText: params.lookupMod,
-      modId: syn,
-      affixSide: params.side,
-      sourcePool: "unknown",
-      familyId: syn,
-      displayTier: params.tierHint ?? 1,
-      requiredLevel: 1,
-      isCrafted: params.isCrafted,
-      fractured: params.fractured,
-      isDesecrated: params.isDesecrated,
-      resolved: false,
-      weightConfidence: "unmeasured",
-    },
-    affinity: null,
-    warning: buildUnresolvedModWarning({
-      cleanMod: params.cleanMod,
-      baseSlug: params.baseSlug,
-      rarity: params.rarity,
-      translated: params.translated,
-      inGlobalModPool: params.inGlobalModPool,
-    }),
-  };
 }

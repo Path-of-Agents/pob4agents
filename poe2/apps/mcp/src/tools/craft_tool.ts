@@ -181,10 +181,12 @@ async function executeCraftAndItem(
         sanctified: rep.sanctified,
         openPrefixes: rep.openPrefixes,
         openSuffixes: rep.openSuffixes,
+        ...(rep.unknownAffixes.length > 0 ? { openTotal: rep.openTotal } : {}),
         craftedSlot: rep.craftedSlot,
         implicits: rep.implicits,
         prefixes: rep.prefixes,
         suffixes: rep.suffixes,
+        ...(rep.unknownAffixes.length > 0 ? { unknownAffixes: rep.unknownAffixes } : {}),
         warnings: rep.warnings,
       };
     }
