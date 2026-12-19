@@ -7,7 +7,10 @@ import {
   computeNextStepOutcomes,
   createCraftingState,
   defaultRarityForLever,
+  formatUnmeasuredTargetWarning,
+  hasUnmeasuredTargetNote,
   inspectItemText,
+  isUnmeasuredWeightOnlyTarget,
 } from "@pob4agents/craft";
 import { MAX_ITEM_QUALITY } from "@pob4agents/schema";
 import { loadCraftEngine } from "../../../assets/data_loader.js";
@@ -173,7 +176,7 @@ export async function handleCraftOdds(
         : {}),
       ...stale,
     };
-    const noteLine = ev.notes.includes("target_weight_unmeasured") ? `\n- [Note] ${ev.notes}` : "";
+    const noteLine = hasUnmeasuredTargetNote(ev.notes) ? `\n- [Note] ${ev.notes}` : "";
     const md = `[${engine.patch}] ${ev.lever.name} -> hit ${(ev.hitProbability * 100).toFixed(4)}% (${ev.targetWeight}/${ev.eligiblePoolWeight}) | confidence=${ev.weightConfidence}${noteLine}`;
     return emitCommandOutput(ctx, payload, withStaleBaseNote(md, stale));
   }
@@ -185,6 +188,10 @@ export async function handleCraftOdds(
   const pb = cxToCraftPriceBook(cxBook, excluded);
   const actions = solver.evaluateNextActions(state, targetSpecs, pb);
   const matchedTiers = computeMatchedTiersForState(engine, state, targetSpecs, { omens });
+  const unmeasuredWarnings = targetSpecs
+    .filter(isUnmeasuredWeightOnlyTarget)
+    .map((ts) => formatUnmeasuredTargetWarning(ts.label, state.base.poe2dbSlug));
+  const warnings = [...pb.warnings, ...unmeasuredWarnings];
   const payload: Record<string, unknown> = {
     patch: engine.patch,
     base: state.base.name,
@@ -193,7 +200,7 @@ export async function handleCraftOdds(
     cxSource: cxBook.sourceSummary,
     matchedTiers,
     actions,
-    ...(pb.warnings.length > 0 ? { warnings: pb.warnings } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
     ...(outcomesPayload !== null
       ? {
           totalPoolWeight: outcomesPayload.totalPoolWeight,
@@ -204,9 +211,13 @@ export async function handleCraftOdds(
     ...stale,
   };
   const top = actions[0];
-  const md =
+  const baseMd =
     top !== undefined
       ? `[${engine.patch}] ${state.base.name} (ilvl ${state.ilvl}): top action ${top.lever} (${(top.hitProbability * 100).toFixed(3)}%, ${top.stepCostEx.toFixed(2)} Ex) across ${actions.length} candidate(s).`
       : `[${engine.patch}] ${state.base.name} (ilvl ${state.ilvl}): no eligible candidate actions found.`;
-  return emitCommandOutput(ctx, payload, withStaleBaseNote(md, stale));
+  const warnMd =
+    unmeasuredWarnings.length > 0
+      ? `\n${unmeasuredWarnings.map((w) => `- [Note] ${w}`).join("\n")}`
+      : "";
+  return emitCommandOutput(ctx, payload, withStaleBaseNote(`${baseMd}${warnMd}`, stale));
 }

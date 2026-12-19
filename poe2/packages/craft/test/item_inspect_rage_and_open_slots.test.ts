@@ -7,11 +7,17 @@ import {
   CraftSspV2Solver,
   stripNumbersToPattern as craftStripNumbersToPattern,
   createCraftingState,
+  hasUnmeasuredTargetNote,
   inspectItemText,
   PriceBook,
 } from "../src/index.js";
 import { stateToMdpKey } from "../src/mdp/cache.js";
-import { effectiveAffixCounts, hasOpenPrefix, hasOpenSuffix } from "../src/rules/state_helpers.js";
+import {
+  effectiveAffixCounts,
+  hasOnlyUnmeasuredTargets,
+  hasOpenPrefix,
+  hasOpenSuffix,
+} from "../src/rules/state_helpers.js";
 import { craftingStateToV2State, resolveGoalSet } from "../src/ssp_v2/state_codec.js";
 import { loadRealEngine } from "./ssot_fixture_loader.js";
 
@@ -609,6 +615,128 @@ describe("item inspect PoE2 1.0 Maximum Rage, unknown-side open slots, and Uniqu
     assert.equal(v2Plan.infeasibleReason.includes("ModItem.lua"), true);
     assert.equal(
       v2Plan.warnings.some((w) => w.includes("[UNMEASURED_TARGET_WEIGHT]")),
+      true,
+    );
+  });
+
+  it("does not falsely downgrade structurally impossible Chaos/Bone branches, floor-pruned tiers, or element-locked spells", () => {
+    const base = engine.resolveBase("Crown Mace");
+    const rageTarget = engine.resolveTarget(base.poe2dbSlug, "Maximum Rage", 82);
+
+    // 1. Chaos + Omen of Whittling on 3P/3S Crown Mace where lowest req_lvl is a Prefix -> sub is 2P/3S (0 open suffixes)
+    const whittlePrefixItem = inspectItemText(
+      [
+        "Rarity: RARE",
+        "Whittle Prefix Mace",
+        "Crown Mace",
+        "Item Level: 82",
+        "Implicits: 0",
+        "Adds 1 to 2 Physical Damage",
+        "Adds 3 to 143 Lightning Damage",
+        "Gain 15% of Damage as Extra Physical Damage",
+        "24% increased Attack Speed",
+        "+4 to Level of all Melee Skills",
+        "+35 to Strength",
+      ].join("\n"),
+      engine,
+    ).state;
+    const whittleChaos = engine.evaluateAction(
+      whittlePrefixItem,
+      rageTarget.matchingModIds,
+      "Chaos Orb",
+      ["Omen of Whittling"],
+    );
+    assert.equal(whittleChaos.hitProbability, 0);
+    assert.equal(whittleChaos.weightConfidence, "verified_community");
+    assert.equal(hasUnmeasuredTargetNote(whittleChaos.notes), false);
+
+    // 2. Chaos Orb on Crown Mace with {fractured} +10 to Maximum Rage -> family blocked in every post-removal substate
+    const fracturedRageItem = inspectItemText(
+      [
+        "Rarity: RARE",
+        "Fractured Rage Mace",
+        "Crown Mace",
+        "Item Level: 82",
+        "Implicits: 0",
+        "Adds 13 to 24 Physical Damage",
+        "{fractured}+10 to Maximum Rage",
+      ].join("\n"),
+      engine,
+    ).state;
+    const fracChaos = engine.evaluateAction(
+      fracturedRageItem,
+      rageTarget.matchingModIds,
+      "Chaos Orb",
+    );
+    assert.equal(fracChaos.hitProbability, 0);
+    assert.equal(fracChaos.weightConfidence, "verified_community");
+    assert.equal(hasUnmeasuredTargetNote(fracChaos.notes), false);
+
+    // 3. Ancient Jawbone on 3P/3S Crown Mace with 3 fractured Suffixes -> every removable mod is a Prefix (sub is 2P/3S)
+    const threeFracturedSuffixes = inspectItemText(
+      [
+        "Rarity: RARE",
+        "Locked Suffixes Mace",
+        "Crown Mace",
+        "Item Level: 82",
+        "Implicits: 0",
+        "Adds 13 to 24 Physical Damage",
+        "Adds 3 to 143 Lightning Damage",
+        "Gain 15% of Damage as Extra Physical Damage",
+        "{fractured}24% increased Attack Speed",
+        "{fractured}+4 to Level of all Melee Skills",
+        "{fractured}+35 to Strength",
+      ].join("\n"),
+      engine,
+    ).state;
+    const boneLocked = engine.evaluateAction(
+      threeFracturedSuffixes,
+      rageTarget.matchingModIds,
+      "Ancient Jawbone",
+    );
+    assert.equal(boneLocked.hitProbability, 0);
+    assert.equal(boneLocked.weightConfidence, "empirical_estimate");
+    assert.equal(hasUnmeasuredTargetNote(boneLocked.notes), false);
+
+    // 4. minModLevel floor pruning & no_<el>_spell_mods tag lock inside hasOnlyUnmeasuredTargets
+    const maceNormal = engine.getModTiers(base.poe2dbSlug, "normal");
+    // MaximumRage1 is req=55 while sibling MaximumRage2 is req=75; minModLevel=60 prunes MaximumRage1
+    assert.equal(
+      hasOnlyUnmeasuredTargets(maceNormal, new Set(["MaximumRage1"]), 82, { minModLevel: 60 }),
+      false,
+    );
+    assert.equal(
+      hasOnlyUnmeasuredTargets(maceNormal, new Set(["MaximumRage1"]), 82, { minModLevel: 50 }),
+      true,
+    );
+    const templateMod = maceNormal[0];
+    assert.ok(templateMod !== undefined);
+    const fakeFireSpellUnmeasured = {
+      ...templateMod,
+      modId: "SyntheticUnmeasuredFireSpell",
+      affixSide: "prefix" as const,
+      weight: 0,
+      weightConfidence: "unmeasured" as const,
+      modTags: ["caster", "fire"],
+      statText: "20% increased Fire Spell Damage",
+      requiredLevel: 1,
+    };
+    assert.equal(
+      hasOnlyUnmeasuredTargets(
+        [fakeFireSpellUnmeasured],
+        new Set(["SyntheticUnmeasuredFireSpell"]),
+        82,
+        { effectiveTags: new Set(["no_fire_spell_mods"]) },
+      ),
+      false,
+    );
+    assert.equal(
+      hasOnlyUnmeasuredTargets(
+        [fakeFireSpellUnmeasured],
+        new Set(["SyntheticUnmeasuredFireSpell"]),
+        82,
+        { effectiveTags: new Set(["default"]) },
+      ),
       true,
     );
   });

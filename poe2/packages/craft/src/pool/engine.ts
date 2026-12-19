@@ -13,6 +13,7 @@ import {
   effectiveTagsOf,
   hasOpenPrefix,
   hasOpenSuffix,
+  isModTagEligible,
   MARK_OF_ABYSS_MOD_ID,
 } from "../rules/state_helpers.js";
 import type {
@@ -92,14 +93,7 @@ export class ModPoolEngine implements PoolActionHost {
   }
 
   isTagEligible(mod: ModEntry, effectiveTags: ReadonlySet<string>): boolean {
-    if (mod.modTags.includes("caster") || mod.statText.includes("Spell")) {
-      for (const el of ["fire", "cold", "lightning", "chaos", "physical"]) {
-        if (mod.modTags.includes(el) && effectiveTags.has(`no_${el}_spell_mods`)) {
-          return false;
-        }
-      }
-    }
-    return true;
+    return isModTagEligible(mod, effectiveTags);
   }
 
   eligiblePool(

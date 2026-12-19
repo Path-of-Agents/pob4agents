@@ -24,7 +24,7 @@ import {
   lowestConfidence,
   MARK_OF_ABYSS_MOD_ID,
   maxSlotsForRarity,
-  type UnmeasuredTargetCheckOptions,
+  type UnmeasuredSubstateGuardOptions,
 } from "../rules/state_helpers.js";
 import { CRAFT_VERSION_RULES, isModFracturable } from "../rules/version_rules.js";
 import type {
@@ -57,18 +57,24 @@ export interface PoolActionHost extends PoolQueryDelegate {
 
 function applyUnmeasuredTargetGuard(
   eng: PoolActionHost,
-  state: CraftingState,
+  subStates: readonly CraftingState[],
   targetIds: ReadonlySet<string>,
   sourcePools: readonly string[],
   result: PoolEvalResult,
-  opts?: UnmeasuredTargetCheckOptions,
+  opts?: UnmeasuredSubstateGuardOptions,
 ): PoolEvalResult {
-  if (result.hitProbability > 0 || result.eligiblePoolWeight <= 0 || targetIds.size === 0) {
+  const first = subStates[0];
+  if (
+    first === undefined ||
+    result.hitProbability > 0 ||
+    result.eligiblePoolWeight <= 0 ||
+    targetIds.size === 0
+  ) {
     return result;
   }
   const mods: ModEntry[] = [];
-  for (const pool of sourcePools) mods.push(...eng.getModTiers(state.base.poe2dbSlug, pool));
-  return guardUnmeasuredTargetEval(mods, targetIds, state.ilvl, result, opts);
+  for (const pool of sourcePools) mods.push(...eng.getModTiers(first.base.poe2dbSlug, pool));
+  return guardUnmeasuredTargetEval(mods, subStates, targetIds, result, opts);
 }
 
 function poolConfidence(
@@ -179,11 +185,10 @@ function evalAddOrb(
     notes: `floor=${floor}${sideCon !== null ? `, side=${sideCon}` : ""}${extraNote}`,
     whittling: null,
   };
-  return applyUnmeasuredTargetGuard(eng, state, targetIds, ["normal"], res, {
+  return applyUnmeasuredTargetGuard(eng, [state], targetIds, ["normal"], res, {
+    targetRarity: nextRar,
     sideConstraint: sideCon,
-    openPrefix: hasOpenPrefix(state, nextRar),
-    openSuffix: hasOpenSuffix(state, nextRar),
-    blockedFamilies: blockedFamiliesOf(state),
+    minModLevel: floor,
   });
 }
 
@@ -210,6 +215,7 @@ function evalChaosOrb(
   let lastHw = 0;
   const matched = new Map<string, ModEntry>();
   const confs: WeightConfidence[] = [];
+  const evalSubs: CraftingState[] = [];
   for (const idx of rem) {
     const pRem = 1.0 / rem.length;
     if (prot.has(state.mods[idx]?.modId ?? "")) {
@@ -218,6 +224,7 @@ function evalChaosOrb(
     }
     const sub = cloneCraftingState(state);
     sub.mods.splice(idx, 1);
+    evalSubs.push(sub);
     const elig = eng.eligiblePool(sub, { targetRarity: "RARE", minModLevel: floor });
     confs.push(poolConfidence(elig));
     let tw = 0;
@@ -233,18 +240,25 @@ function evalChaosOrb(
     lastHw = hw;
     if (tw > 0) totalP += pRem * (hw / tw);
   }
-  return applyUnmeasuredTargetGuard(eng, state, targetIds, ["normal"], {
-    lever,
-    omens,
-    hitProbability: totalP,
-    collateralRemoveProbability: collat,
-    eligiblePoolWeight: lastTw,
-    targetWeight: lastHw,
-    matchingTiers: [...matched.values()],
-    weightConfidence: confs.length > 0 ? lowestConfidence(confs) : "exact_deterministic",
-    notes: wRep !== null ? wRep.summary : `floor=${floor}`,
-    whittling: wRep,
-  });
+  return applyUnmeasuredTargetGuard(
+    eng,
+    evalSubs,
+    targetIds,
+    ["normal"],
+    {
+      lever,
+      omens,
+      hitProbability: totalP,
+      collateralRemoveProbability: collat,
+      eligiblePoolWeight: lastTw,
+      targetWeight: lastHw,
+      matchingTiers: [...matched.values()],
+      weightConfidence: confs.length > 0 ? lowestConfidence(confs) : "exact_deterministic",
+      notes: wRep !== null ? wRep.summary : `floor=${floor}`,
+      whittling: wRep,
+    },
+    { targetRarity: "RARE", minModLevel: floor },
+  );
 }
 
 function evalCraftedLever(
@@ -393,8 +407,7 @@ function evalBoneAction(
   };
 
   const bonePools = ["normal", "desecrated"] as const;
-  let guardState = state;
-  let checkSlots = true;
+  let evalSubs: CraftingState[] = [state];
   let collateralRemoveProbability = 0;
   let u: {
     p3: number;
@@ -408,7 +421,7 @@ function evalBoneAction(
     const sub = cloneCraftingState(state);
     sub.mods = sub.mods.filter((m) => !m.isAbyssMark);
     u = unveil(sub);
-    guardState = sub;
+    evalSubs = [sub];
     notes = `Replaces Mark of the Abyssal Lord + 3-choice unveil${hasEchoes ? " + Echoes" : ""}`;
   } else {
     const needsRem =
@@ -419,6 +432,7 @@ function evalBoneAction(
       const rem = eng.removableIndices(state, { sideConstraint: sideCon });
       if (rem.length === 0)
         return zeroEval(lever, omens, "No removable mods", "empirical_estimate");
+      evalSubs = [];
       let pAcc = 0;
       for (const idx of rem) {
         if (prot.has(state.mods[idx]?.modId ?? "")) {
@@ -427,11 +441,11 @@ function evalBoneAction(
         }
         const sub = cloneCraftingState(state);
         sub.mods.splice(idx, 1);
+        evalSubs.push(sub);
         u = unveil(sub);
         pAcc += (1.0 / rem.length) * u.p3;
       }
       u = { ...u, p3: pAcc };
-      checkSlots = false;
       notes = `Full-affix overwrite + 3-choice unveil (floor=${floor})`;
     } else {
       u = unveil(state);
@@ -439,7 +453,7 @@ function evalBoneAction(
   }
   return applyUnmeasuredTargetGuard(
     eng,
-    guardState,
+    evalSubs,
     targetIds,
     bonePools,
     {
@@ -454,14 +468,7 @@ function evalBoneAction(
       notes,
       whittling: null,
     },
-    checkSlots
-      ? {
-          sideConstraint: sideCon,
-          openPrefix: hasOpenPrefix(guardState, "RARE"),
-          openSuffix: hasOpenSuffix(guardState, "RARE"),
-          blockedFamilies: blockedFamiliesOf(guardState),
-        }
-      : { sideConstraint: sideCon },
+    { targetRarity: "RARE", sideConstraint: sideCon, minModLevel: floor },
   );
 }
 
@@ -628,8 +635,10 @@ export function evaluateActionImpl(
       notes: "4-mod Rare opener",
       whittling: null,
     };
-    return applyUnmeasuredTargetGuard(eng, state, targetModIds, ["normal"], res, {
+    return applyUnmeasuredTargetGuard(eng, [state], targetModIds, ["normal"], res, {
+      targetRarity: "RARE",
       sideConstraint: p.sideConstraint,
+      minModLevel: 1,
     });
   }
   if (lever.category === "flux") {

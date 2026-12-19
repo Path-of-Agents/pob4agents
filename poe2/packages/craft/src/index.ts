@@ -42,10 +42,13 @@ export { CrossGameBaseError, RemovedLeverError, UnknownBaseError } from "./rules
 export {
   craftingModFromEntry,
   createCraftingState,
+  formatUnmeasuredTargetWarning,
   hasAbyssMark,
   hasCraftedMod,
   hasDesecratedMod,
   hasFracturedCraftedMod,
+  hasUnmeasuredTargetNote,
+  isUnmeasuredWeightOnlyTarget,
   withFracturedMod,
 } from "./rules/state_helpers.js";
 export type {

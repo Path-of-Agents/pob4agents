@@ -2,15 +2,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  collectCraftableBaseTagSetsBySlug,
   compileModsviewWeights,
-  evaluateModItemWeight,
-  isModEligibleForSlugBases,
   type ModsviewWeightsDoc,
   type Pob2BaseItem,
   parseModItemLua,
   reconcileModsviewWithModItemLua,
 } from "../src/index.js";
+import {
+  collectCraftableBaseTagSetsBySlug,
+  evaluateModItemWeight,
+  isModEligibleForSlugBases,
+} from "../src/lua/mod_item.js";
 
 const SAMPLE_MOD_ITEM_LUA = `return {
   ["MaximumRage1"] = { type = "Suffix", affix = "of Raging", "+(5-8) to Maximum Rage", statOrder = { 10141 }, level = 55, group = "MaximumRage", weightKey = { "two_hand_weapon", "sword", "mace", "default" }, weightVal = { 0, 1, 1, 0 }, modTags = { } },
@@ -219,6 +221,28 @@ describe("ModItem.lua parsing and ModsView reconciliation", () => {
     };
     assert.equal(isModEligibleForSlugBases(esMod, shieldSets), false);
     assert.equal(isModEligibleForSlugBases(strArmourMod, shieldSets), true);
+
+    // Strict majority for n=2: a single outlier base (1/2) must NOT leak into the slug pool
+    const twoBases: readonly Pob2BaseItem[] = [
+      {
+        name: "Normal Crossbow",
+        type: "Crossbow",
+        baseSlug: "Crossbows",
+        tags: ["crossbow", "default"],
+      },
+      {
+        name: "Trarthan Cannon",
+        type: "Crossbow",
+        baseSlug: "Crossbows",
+        tags: ["cannon", "crossbow", "default"],
+      },
+    ];
+    const twoSets = collectCraftableBaseTagSetsBySlug(twoBases).get("Crossbows");
+    assert.ok(twoSets !== undefined && twoSets.length === 2);
+    const cannonOnlyMod = { weightKey: ["cannon", "default"], weightVal: [1, 0] };
+    const sharedCrossbowMod = { weightKey: ["crossbow", "default"], weightVal: [1, 0] };
+    assert.equal(isModEligibleForSlugBases(cannonOnlyMod, twoSets), false);
+    assert.equal(isModEligibleForSlugBases(sharedCrossbowMod, twoSets), true);
 
     // PoB2 1.0 Traps (Data/Bases/traptool.lua): every Trap base carries two_hand_weapon + weapon + ranged + trap.
     const trapBases: readonly Pob2BaseItem[] = [

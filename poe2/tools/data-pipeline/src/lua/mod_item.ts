@@ -139,7 +139,7 @@ export function evaluateModItemWeight(
 /**
  * Evaluates a `ModItem.lua` entry against each real craftable base in a slug independently
  * (exact PoB2 `Classes/Item.lua:GetModSpawnWeight` first-match rule per base) and returns true
- * when at least a majority of craftable bases in the slug can roll the mod.
+ * when a strict majority of craftable bases in the slug can roll the mod.
  * Evaluating per real base avoids synthetic tag-set merging bugs (where mutually exclusive or
  * per-base blocking tags get dropped or combined across distinct bases) while still preventing
  * single-base outliers (e.g. untagged Demigod bases or niche sub-bases) from polluting or vetoing
@@ -152,7 +152,7 @@ export function isModEligibleForSlugBases(
   if (baseTagSets.length === 0) {
     return false;
   }
-  const threshold = Math.ceil(baseTagSets.length / 2);
+  const threshold = Math.floor(baseTagSets.length / 2) + 1;
   let matchingBases = 0;
   for (const baseTags of baseTagSets) {
     if (evaluateModItemWeight(mod, baseTags) > 0) {

@@ -9,7 +9,11 @@
 import type { ModPoolEngine } from "../pool/engine.js";
 import type { PriceBook } from "../price_book.js";
 import { percentileSorted, roundDecimals } from "../prng.js";
-import { isUnmeasuredWeightOnlyTarget, lowestConfidence } from "../rules/state_helpers.js";
+import {
+  formatUnmeasuredTargetWarning,
+  isUnmeasuredWeightOnlyTarget,
+  lowestConfidence,
+} from "../rules/state_helpers.js";
 import type { BaseItemEntry, WeightConfidence } from "../types.js";
 import {
   buildBidirectionalHypergraph,
@@ -366,7 +370,10 @@ function buildGraphInfeasibleResult(args: {
         ? `常规起手路线在当前可用通货约束下不可达；但所报分裂底 "${fracComp.targetLabel}" 本身已满足目标（底材 ${fracComp.totalExpectedEx.toFixed(1)} Ex）。`
         : `常规起手路线在当前可用通货约束下不可达；但可从分裂底 "${fracComp.targetLabel}" 继续制作达标（底材 ${fracComp.fracturedBaseBuyoutEx.toFixed(1)} + 残余制作 ${fracComp.craftExpectedCostEx.toFixed(1)} = ${fracComp.totalExpectedEx.toFixed(1)} Ex）。`
       : unmeasuredTargets.length > 0
-        ? `目标词缀（${unmeasuredTargets.map((t) => t.label).join("、")}）在 \`${args.bEntry.poe2dbSlug}\` 当前权重快照中常规池权重未实测（weight=0，来自 PoB2 ModItem.lua 回填），无法估算命中概率与期望制作成本（并非游戏内无法洗出）。`
+        ? formatUnmeasuredTargetWarning(
+            unmeasuredTargets.map((t) => t.label).join("、"),
+            args.bEntry.poe2dbSlug,
+          )
         : "当前底材、物品等级与可用通货约束下无法抵达目标词缀集合（不可达）。";
   args.warnings.push(`[INFEASIBLE] ${reason}`);
   return buildInfeasibleReport({
