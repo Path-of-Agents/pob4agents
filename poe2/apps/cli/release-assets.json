@@ -15,7 +15,7 @@
     {
       "role": "sea-alias",
       "name": "{product}-{platform}.{archive}",
-      "platforms": "all",
+      "platforms": ["windows-x64"],
       "copyOf": "sea"
     },
     {
