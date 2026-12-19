@@ -13,6 +13,7 @@ import {
   resolveReleaseSource,
   STATE_BOOTSTRAP_MISSING,
   STATE_UP_TO_DATE,
+  waitUntilGitCodeServes,
 } from "@pob4agents/updater";
 import { assertPackagedAssetsHealth } from "../../assets/ssot_assets.js";
 import {
@@ -255,7 +256,12 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
             },
             daemonOptions,
           ),
-        gitcodeWait,
+        (url) =>
+          waitUntilGitCodeServes(url, gitcodeWait, {
+            fetcher: ctx.options.fetcher,
+            proxy: parsed.strings.get("--proxy"),
+            env: ctx.env,
+          }),
       )
     : {
         ...(await checkAndApplyUpdates({

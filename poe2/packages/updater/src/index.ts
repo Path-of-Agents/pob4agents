@@ -45,7 +45,8 @@ export {
   GITCODE_WAIT_POLL_MS,
   type GitCodeWaitEvent,
   type GitCodeWaiter,
-  gitCodeNotReadyFile,
+  gitCodeNotReadyUrl,
+  waitUntilGitCodeServes,
 } from "./net/gitcode_wait.js";
 export { createHttpFetcher, resolveHttpFetcher } from "./net/http_fetch.js";
 export type { HttpFetcher } from "./net/http_types.js";

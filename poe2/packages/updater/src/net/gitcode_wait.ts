@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, isRecord } from "@pob4agents/core";
-import { gitCodeFileOf, isGitCodeUrl } from "../constants.js";
+import { isProgrammingError } from "@pob4agents/platform";
+import { gitCodeFileOf, isGitCodeUrl, METADATA_FETCH_TIMEOUT_MS } from "../constants.js";
 import { defaultSleep, type SleepFn, sleepWithAbort } from "./download_throttle.js";
+import { resolveHttpFetcher } from "./http_fetch.js";
 import type { HttpFetcher } from "./http_types.js";
+import { probeHeadOrRangeGet } from "./raw_direct.js";
 
 // GitCode answers HTTP 403 for a file it has not served since the file changed and serves it
 // minutes later (66 s to 7.5 min seen after releases), so an explicit command asks again this
@@ -62,7 +65,11 @@ export function createGitCodeWaiter(options: GitCodeWaitOptions): GitCodeWaiter 
   };
 }
 
-/** `fetcher`, except that a GitCode 403 is asked for again after each wait `waiter` grants. */
+/**
+ * `fetcher`, except that a GitCode 403 is asked for again after each wait `waiter` grants. The
+ * requested URL's host decides, as in the installers, so a GitCode download that a redirect
+ * took to another host waits as well.
+ */
 export function withGitCodeWait(
   fetcher: HttpFetcher,
   waiter: GitCodeWaiter | undefined,
@@ -84,20 +91,72 @@ export function withGitCodeWait(
   };
 }
 
-/** Whether `value` (an error or snapshot) reports the GitCode file at `url` as answering 403. */
-export function isGitCodeNotReadyFor(value: unknown, url: string): boolean {
-  return gitCodeNotReadyFile(value) === gitCodeFileOf(url);
-}
-
 /**
- * The GitCode file a failed fetch (`details.gitcodeNotReady`, set by `fetchWithRetry`) or an
+ * The GitCode URL a failed fetch (`details.gitcodeNotReady`, set by `fetchWithRetry`) or an
  * update snapshot reports as answering HTTP 403, else null.
  */
-export function gitCodeNotReadyFile(value: unknown): string | null {
+export function gitCodeNotReadyUrl(value: unknown): string | null {
   const record = value instanceof AppError ? value.details : value;
   if (!isRecord(record)) {
     return null;
   }
-  const file = record.gitcodeNotReady;
-  return typeof file === "string" && file.length > 0 ? file : null;
+  const url = record.gitcodeNotReady;
+  return typeof url === "string" && isGitCodeUrl(url) ? url : null;
+}
+
+/** Whether `value` (an error or snapshot) reports the GitCode file at `url` as answering 403. */
+export function isGitCodeNotReadyFor(value: unknown, url: string): boolean {
+  const refused = gitCodeNotReadyUrl(value);
+  return refused !== null && gitCodeFileOf(refused) === gitCodeFileOf(url);
+}
+
+// A cache-bust `t` as old as the refused fetch must not keep a cached answer alive.
+function withFreshCacheBust(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (!parsed.searchParams.has("t")) {
+      return url;
+    }
+    parsed.searchParams.set("t", String(Math.floor(Date.now() / 1000)));
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Wait until GitCode serves `url`, which answered HTTP 403 to a fetch that did not wait (the
+ * daemon's `update` action): each wait `waiter` grants comes first, then one ranged GET. True
+ * once that answers anything but 403, or fails (the caller's next try tells then); false once
+ * the file's budget is spent. Every true costs a wait, so retrying after it stays bounded.
+ */
+export async function waitUntilGitCodeServes(
+  url: string,
+  waiter: GitCodeWaiter,
+  options: {
+    readonly fetcher?: HttpFetcher | undefined;
+    readonly proxy?: string | null | undefined;
+    readonly env?: Readonly<NodeJS.ProcessEnv> | undefined;
+  } = {},
+): Promise<boolean> {
+  const fetcher = resolveHttpFetcher(options);
+  while (await waiter.wait(gitCodeFileOf(url))) {
+    try {
+      const resp = await probeHeadOrRangeGet(
+        fetcher,
+        withFreshCacheBust(url),
+        METADATA_FETCH_TIMEOUT_MS,
+        { avoidHead: true, useRangeFallback: true },
+      );
+      if (resp.status !== 403) {
+        return true;
+      }
+    } catch (err) {
+      if (isProgrammingError(err)) {
+        throw err;
+      }
+      return true;
+    }
+  }
+  return false;
 }

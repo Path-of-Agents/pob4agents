@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
-import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
-import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
+import { AppError, EXIT_CODES, isRecord, TOKEN_HEADER } from "@pob4agents/core";
+import { CLI_VERSION, writeDaemonState } from "@pob4agents/pob2-cli";
+import { CliErrorEnvelopeSchema, DAEMON_PROTOCOL_VERSION } from "@pob4agents/schema";
 import {
-  createGitCodeWaiter,
   type HttpFetcher,
   POB2_CHANNEL_JSON_URL,
   POB2_GITCODE_CHANNEL_JSON_URL,
@@ -201,26 +202,140 @@ describe("pob2 explicit update commands wait out a GitCode HTTP 403", () => {
   });
 });
 
-describe("retryWhileGitCodeNotReady (pob2 update through the daemon)", () => {
-  const waiter = (slept: number[]) =>
-    createGitCodeWaiter({
-      onWait: () => {},
-      sleep: async (ms) => {
-        slept.push(ms);
-      },
+interface FakeUpdateDaemon {
+  readonly runtimeDir: string;
+  readonly updateCalls: () => number;
+  close(): Promise<void>;
+}
+
+/** A daemon that answers `ping` and gives each `update` call its next result (the last repeats). */
+async function startFakeUpdateDaemon(
+  results: readonly Record<string, unknown>[],
+): Promise<FakeUpdateDaemon> {
+  const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cli-gitcode-daemon-"));
+  const token = "test-daemon-token-gitcode";
+  let updates = 0;
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const action = isRecord(body) ? body.action : undefined;
+      let result: Record<string, unknown> = {};
+      if (action === "update") {
+        result = results[Math.min(updates, results.length - 1)] ?? {};
+        updates += 1;
+      }
+      const ok = req.headers[TOKEN_HEADER.toLowerCase()] === token;
+      res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(ok ? { ok: true, game: "poe2", result } : { ok: false }));
     });
-  const notReady = (file: string): AppError =>
-    new AppError("POE2-UPDATE-ERROR", "UpdateError", `Failed to fetch ${file} (HTTP 403).`, {
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  assert.ok(addr !== null && typeof addr === "object");
+  writeDaemonState(runtimeDir, {
+    game: "poe2",
+    protocol: DAEMON_PROTOCOL_VERSION,
+    cli_version: CLI_VERSION,
+    pid: process.pid,
+    host: "127.0.0.1",
+    port: addr.port,
+    token,
+    started_at: new Date().toISOString(),
+    pob_dir: runtimeDir,
+  });
+  return {
+    runtimeDir,
+    updateCalls: () => updates,
+    close: async () => {
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    },
+  };
+}
+
+describe("pob2 update through a running daemon waits for GitCode in the CLI", () => {
+  const env = { POB2_NO_CHANGELOG_NOTICE: "1" };
+  const BUCKET = `${POB2_GITCODE_CHANNEL_JSON_URL}?t=1`;
+  const ENGINE_ZIP = `${POB2_GITCODE_DOWNLOAD_BASE}/poe2-v0.5.6/pob2-engine.zip`;
+  const refusedBucket = {
+    state: "degraded_network_error",
+    networkError: "Failed to fetch GitCode bucket/pob2.json (HTTP 403).",
+    gitcodeNotReady: BUCKET,
+  };
+  const notReady = (url: string): AppError =>
+    new AppError("POE2-UPDATE-ERROR", "UpdateError", "Failed to fetch (HTTP 403).", {
       exitCode: EXIT_CODES.INVALID_ARGS,
-      details: { networkError: true, status: 403, gitcodeNotReady: file },
+      details: { networkError: true, status: 403, gitcodeNotReady: url },
     });
 
-  it("asks the daemon again while its snapshot or error names a GitCode file", async () => {
-    const slept: number[] = [];
+  it("calls the daemon once more after the refused file is served, not once per wait", async () => {
+    const daemon = await startFakeUpdateDaemon([
+      refusedBucket,
+      { state: "up_to_date", localPobVersion: "0.5.6", remotePobVersion: "0.5.6" },
+    ]);
+    try {
+      const { fetcher, calls } = plannedFetcher(
+        { [POB2_GITCODE_CHANNEL_JSON_URL]: [403, 403, 206] },
+        "",
+      );
+      const { sleep, slept } = sleepSpy();
+      const res = await captureCli(["update", "--source", "gitcode", "--json"], {
+        runtimeDir: daemon.runtimeDir,
+        env,
+        fetcher,
+        sleep,
+      });
+      assert.equal(res.code, 0, res.stdout + res.stderr);
+      assert.equal(record(res.stdout).state, "up_to_date");
+      assert.equal(daemon.updateCalls(), 2);
+      assert.equal(calls.length, 3);
+      assert.deepEqual(lines(res.stderr), [
+        WAIT_LINE("0:00"),
+        WAIT_LINE("0:20"),
+        WAIT_LINE("0:40"),
+      ]);
+      assert.deepEqual(slept, [20_000, 20_000, 20_000]);
+    } finally {
+      await daemon.close();
+    }
+  });
+
+  it("keeps the daemon's answer when the file's wait gives up, without calling it again", async () => {
+    const daemon = await startFakeUpdateDaemon([refusedBucket]);
+    try {
+      const { fetcher } = plannedFetcher({ [POB2_GITCODE_CHANNEL_JSON_URL]: [403] }, "");
+      const { sleep, slept } = sleepSpy();
+      const res = await captureCli(["update", "--source", "gitcode", "--json"], {
+        runtimeDir: daemon.runtimeDir,
+        env,
+        fetcher,
+        sleep,
+      });
+      const snap = record(res.stdout);
+      assert.equal(snap.state, "degraded_network_error");
+      assert.equal(snap.gitcodeNotReady, BUCKET);
+      assert.equal(daemon.updateCalls(), 1);
+      assert.equal(slept.length, 24);
+      assert.equal(lines(res.stderr).at(-1), GIVE_UP_LINE);
+    } finally {
+      await daemon.close();
+    }
+  });
+
+  it("retries per refused URL, and passes on any other outcome at once", async () => {
+    const polled: string[] = [];
+    const served = async (url: string): Promise<boolean> => {
+      polled.push(url);
+      return true;
+    };
     const answers: Array<() => Record<string, unknown>> = [
-      () => ({ state: "degraded_network_error", gitcodeNotReady: "bucket/pob2.json" }),
+      () => refusedBucket,
       () => {
-        throw notReady("poe2-v0.5.6/pob2-engine.zip");
+        throw notReady(ENGINE_ZIP);
       },
       () => ({ state: "updated" }),
     ];
@@ -230,36 +345,40 @@ describe("retryWhileGitCodeNotReady (pob2 update through the daemon)", () => {
       calls += 1;
       assert.ok(answer !== undefined);
       return answer();
-    }, waiter(slept));
+    }, served);
     assert.deepEqual(snap, { state: "updated" });
     assert.equal(calls, 3);
-    assert.deepEqual(slept, [20_000, 20_000]);
-  });
+    assert.deepEqual(polled, [BUCKET, ENGINE_ZIP]);
 
-  it("passes on any other outcome at once, and the last one after the budget", async () => {
-    const slept: number[] = [];
     const plain = new AppError("POE2-UPDATE-ERROR", "UpdateError", "HTTP 404", {
       exitCode: EXIT_CODES.INVALID_ARGS,
     });
     await assert.rejects(
       retryWhileGitCodeNotReady(async () => {
         throw plain;
-      }, waiter(slept)),
+      }, served),
       (err: unknown) => err === plain,
     );
-    const degraded = { state: "degraded_network_error", networkError: "HTTP 503" };
-    assert.equal(await retryWhileGitCodeNotReady(async () => degraded, waiter(slept)), degraded);
-    assert.deepEqual(slept, []);
+    for (const other of [
+      { state: "degraded_network_error", networkError: "HTTP 503" },
+      { state: "degraded_network_error", gitcodeNotReady: "bucket/pob2.json" },
+      { state: "degraded_network_error", gitcodeNotReady: "https://example.com/raw/main/x" },
+    ]) {
+      assert.equal(await retryWhileGitCodeNotReady(async () => other, served), other);
+    }
+    assert.equal(polled.length, 2);
 
-    let calls = 0;
+    let refusedCalls = 0;
     await assert.rejects(
-      retryWhileGitCodeNotReady(async () => {
-        calls += 1;
-        throw notReady("bucket/pob2.json");
-      }, waiter(slept)),
+      retryWhileGitCodeNotReady(
+        async () => {
+          refusedCalls += 1;
+          throw notReady(ENGINE_ZIP);
+        },
+        async () => false,
+      ),
       /HTTP 403/,
     );
-    assert.equal(calls, 25);
-    assert.equal(slept.length, 24);
+    assert.equal(refusedCalls, 1);
   });
 });

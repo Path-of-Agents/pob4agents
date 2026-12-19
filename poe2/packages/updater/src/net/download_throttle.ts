@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import { isProgrammingError, UpdateAppError } from "@pob4agents/platform";
-import {
-  gitCodeFileOf,
-  isGitCodeUrl,
-  MAX_DOWNLOAD_CONCURRENCY,
-  MIN_DOWNLOAD_CONCURRENCY,
-} from "../constants.js";
+import { isGitCodeUrl, MAX_DOWNLOAD_CONCURRENCY, MIN_DOWNLOAD_CONCURRENCY } from "../constants.js";
 import { toNetworkUpdateError } from "../errors.js";
 import type { HttpFetcher, HttpFetchInit, HttpFetchResponse } from "./http_types.js";
 import { isSignatureVerificationError } from "./signature.js";
@@ -508,9 +503,7 @@ export async function fetchWithRetry(
           networkError: true,
           status: resp.status,
           // Lets a caller that did not wait (the daemon) tell GitCode's cold 403 apart.
-          ...(resp.status === 403 && isGitCodeUrl(url)
-            ? { gitcodeNotReady: gitCodeFileOf(url) }
-            : {}),
+          ...(resp.status === 403 && isGitCodeUrl(url) ? { gitcodeNotReady: url } : {}),
         },
       },
     );

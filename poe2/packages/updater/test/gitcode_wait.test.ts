@@ -20,7 +20,11 @@ import {
 } from "@pob4agents/updater";
 import { gitCodeFileOf, STATE_DEGRADED_NETWORK, STATE_UP_TO_DATE } from "../src/constants.js";
 import { fetchWithRetry } from "../src/net/download_throttle.js";
-import { gitCodeNotReadyFile, withGitCodeWait } from "../src/net/gitcode_wait.js";
+import {
+  gitCodeNotReadyUrl,
+  waitUntilGitCodeServes,
+  withGitCodeWait,
+} from "../src/net/gitcode_wait.js";
 
 const GITCODE_RELEASE = "https://gitcode.com/exilemoulei/pob4agents/releases/download/poe2-v0.5.6";
 const GITHUB_RELEASE = "https://github.com/Path-of-Agents/pob4agents/releases/download/poe2-v0.5.6";
@@ -198,7 +202,7 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
     const gitcode403 = await failure(`${GITCODE_RELEASE}/pob2-engine.zip`, 403);
     assert.ok(gitcode403 instanceof AppError);
     assert.equal(gitcode403.message, "Failed to fetch x (HTTP 403).");
-    assert.equal(gitCodeNotReadyFile(gitcode403), "poe2-v0.5.6/pob2-engine.zip");
+    assert.equal(gitCodeNotReadyUrl(gitcode403), `${GITCODE_RELEASE}/pob2-engine.zip`);
     for (const [url, status] of [
       [`${GITHUB_RELEASE}/pob2-engine.zip`, 403],
       [`${GITCODE_RELEASE}/pob2-engine.zip`, 404],
@@ -210,7 +214,7 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
         status,
         contractCode: "POE2-UPDATE-ERROR",
       });
-      assert.equal(gitCodeNotReadyFile(err), null);
+      assert.equal(gitCodeNotReadyUrl(err), null);
     }
   });
 
@@ -265,8 +269,8 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
         },
       });
       assert.equal(auto.state, STATE_DEGRADED_NETWORK);
-      assert.equal(auto.gitcodeNotReady, "bucket/pob2.json");
-      assert.equal(gitCodeNotReadyFile(auto), "bucket/pob2.json");
+      assert.ok(String(auto.gitcodeNotReady).startsWith(`${POB2_GITCODE_CHANNEL_JSON_URL}?t=`));
+      assert.equal(gitCodeNotReadyUrl(auto), auto.gitcodeNotReady);
       assert.equal(refused.calls.length, 1);
       assert.deepEqual(backoff, []);
 
@@ -291,7 +295,7 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
         gitcodeWait: spent.waiter,
       });
       assert.equal(gaveUp.state, STATE_DEGRADED_NETWORK);
-      assert.equal(gaveUp.gitcodeNotReady, "bucket/pob2.json");
+      assert.equal(gitCodeFileOf(String(gaveUp.gitcodeNotReady)), "bucket/pob2.json");
       assert.equal(gaveUp.networkError, auto.networkError);
       assert.equal(spent.slept.length, 24);
       assert.equal(spent.givenUp.length, 1);
@@ -456,5 +460,75 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
     } finally {
       fs.rmSync(rt, { recursive: true, force: true });
     }
+  });
+
+  it("names the refused URL of a same-tag SHA256SUMS check that did not wait", async () => {
+    const { rt, eng } = makeRuntimeWithEngine();
+    try {
+      fs.writeFileSync(
+        path.join(rt, "update_state.json"),
+        JSON.stringify({ game: "poe2", source: "gitcode", releaseTag: "poe2-v0.5.6" }),
+      );
+      const refused = plannedFetcher({
+        [POB2_GITCODE_CHANNEL_JSON_URL]: [200],
+        [GITCODE_RELEASE]: [403],
+      });
+      const snap = await checkAndApplyUpdates({
+        runtimeDir: rt,
+        engineDir: eng,
+        checkOnly: true,
+        source: "gitcode",
+        platform: "win32",
+        env: {},
+        fetcher: refused.fetcher,
+        maxAttempts: 1,
+      });
+      assert.equal(snap.state, STATE_DEGRADED_NETWORK);
+      assert.equal(snap.remoteReleaseTag, "poe2-v0.5.6");
+      assert.match(
+        String(snap.gitcodeNotReady),
+        /^https:\/\/gitcode\.com\/.*\/SHA256SUMS\.txt(\.sig)?$/,
+      );
+    } finally {
+      fs.rmSync(rt, { recursive: true, force: true });
+    }
+  });
+
+  it("waits for a file the daemon was refused, asking once after each wait", async () => {
+    const { waiter, waits, givenUp } = recordingWaiter();
+    const asked: Array<{ readonly url: string; readonly range: string | undefined }> = [];
+    const statuses = [403, 206];
+    const fetcher: HttpFetcher = async (url, init) => {
+      asked.push({ url, range: init?.headers?.Range });
+      const status = statuses[asked.length - 1] ?? 206;
+      return { status, url, headers: {}, body: new Uint8Array() };
+    };
+    const refused = `${POB2_GITCODE_CHANNEL_JSON_URL}?t=1`;
+    assert.equal(await waitUntilGitCodeServes(refused, waiter, { fetcher }), true);
+    assert.equal(waits.length, 2, "a wait comes before each ask");
+    assert.equal(asked.length, 2);
+    for (const { url, range } of asked) {
+      assert.ok(url.startsWith(`${POB2_GITCODE_CHANNEL_JSON_URL}?t=`) && url !== refused, url);
+      assert.equal(range, "bytes=0-0");
+    }
+    assert.deepEqual(givenUp, []);
+
+    const spent = recordingWaiter();
+    const lasting = plannedFetcher({ [GITCODE_RELEASE]: [403] });
+    const zip = `${GITCODE_RELEASE}/pob2-engine.zip`;
+    assert.equal(
+      await waitUntilGitCodeServes(zip, spent.waiter, { fetcher: lasting.fetcher }),
+      false,
+    );
+    assert.equal(spent.slept.length, 24);
+    assert.equal(spent.givenUp.length, 1);
+    assert.deepEqual(new Set(lasting.calls), new Set([zip]));
+
+    const failed = recordingWaiter();
+    const unreachable: HttpFetcher = async () => {
+      throw new Error("socket hang up");
+    };
+    assert.equal(await waitUntilGitCodeServes(zip, failed.waiter, { fetcher: unreachable }), true);
+    assert.equal(failed.slept.length, 1);
   });
 });

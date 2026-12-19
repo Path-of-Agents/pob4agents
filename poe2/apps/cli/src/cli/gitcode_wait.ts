@@ -3,7 +3,7 @@ import {
   createGitCodeWaiter,
   type GitCodeWaitEvent,
   type GitCodeWaiter,
-  gitCodeNotReadyFile,
+  gitCodeNotReadyUrl,
 } from "@pob4agents/updater";
 import type { CliCommandContext } from "./types.js";
 
@@ -33,27 +33,29 @@ export function createCliGitCodeWaiter(ctx: CliCommandContext): GitCodeWaiter {
 }
 
 /**
- * Run `call` again after each wait `waiter` grants while its snapshot or error names a GitCode
- * file that answered HTTP 403. For the daemon's `update` action, which never waits itself: the
- * daemon is shared, and its stderr is a log nobody watches.
+ * Run `call` again once `waitUntilServed` reports that the GitCode URL its snapshot or error
+ * names as answering HTTP 403 is served. For the daemon's `update` action, which never waits
+ * itself (the daemon is shared, and its stderr is a log nobody watches) and stops every engine
+ * on each call, so the CLI waits for the file and asks the daemon only when it is served; when
+ * that file's wait gives up, the daemon's last outcome stands.
  */
 export async function retryWhileGitCodeNotReady(
   call: () => Promise<Record<string, unknown>>,
-  waiter: GitCodeWaiter,
+  waitUntilServed: (url: string) => Promise<boolean>,
 ): Promise<Record<string, unknown>> {
   while (true) {
     let snap: Record<string, unknown>;
     try {
       snap = await call();
     } catch (err) {
-      const file = gitCodeNotReadyFile(err);
-      if (file === null || !(await waiter.wait(file))) {
+      const url = gitCodeNotReadyUrl(err);
+      if (url === null || !(await waitUntilServed(url))) {
         throw err;
       }
       continue;
     }
-    const file = gitCodeNotReadyFile(snap);
-    if (file === null || !(await waiter.wait(file))) {
+    const url = gitCodeNotReadyUrl(snap);
+    if (url === null || !(await waitUntilServed(url))) {
       return snap;
     }
   }

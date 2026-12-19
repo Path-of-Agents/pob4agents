@@ -15,7 +15,7 @@ import {
   STATE_UPDATED,
 } from "../constants.js";
 import { EngineGateError, EngineLockError } from "../errors.js";
-import { gitCodeNotReadyFile } from "../net/gitcode_wait.js";
+import { gitCodeNotReadyUrl } from "../net/gitcode_wait.js";
 import { isSignatureVerificationError } from "../net/signature.js";
 import { extractZipSafely } from "../zh_pack/zip_extract.js";
 import { detectLocalLatestTreeVersion, readUpstreamPin } from "./downgrade_guard.js";
@@ -61,10 +61,10 @@ function removeIfSymlinkOrFile(targetPath: string): void {
   }
 }
 
-// So a caller that did not wait (the CLI over the daemon) can wait and ask again.
+// So a caller that did not wait (the CLI over the daemon) can wait for that URL and ask again.
 function gitCodeNotReadyField(err: unknown): { readonly gitcodeNotReady?: string } {
-  const file = gitCodeNotReadyFile(err);
-  return file !== null ? { gitcodeNotReady: file } : {};
+  const url = gitCodeNotReadyUrl(err);
+  return url !== null ? { gitcodeNotReady: url } : {};
 }
 
 function readNormalizedSha256(
