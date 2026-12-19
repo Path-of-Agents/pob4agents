@@ -244,6 +244,30 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
       Object.keys(buildTargetEnv(paths, oracle.runtimeDir)).some((k) => k.startsWith("POB_")),
       false,
     );
+    const ownHome = path.join(candidate.runtimeDir, "home");
+    assert.equal(candidate.env.HOME, ownHome);
+    assert.equal(candidate.env.USERPROFILE, ownHome);
+    assert.equal(buildTargetEnv(paths, "rt", { HOME: "h" }).HOME, "h");
+    const saved = { cache: process.env.POB2_CACHE_DIR, session: process.env.POB2_CN_POESESSID };
+    process.env.POB2_CACHE_DIR = "developer-cache";
+    process.env.POB2_CN_POESESSID = "developer-session";
+    try {
+      const inherited = buildTargetEnv(paths, "rt");
+      assert.equal(inherited.POB2_CACHE_DIR, undefined);
+      assert.equal(inherited.POB2_CN_POESESSID, undefined);
+      assert.equal(buildTargetEnv(paths, "rt", { POB2_CN_POESESSID: "s" }).POB2_CN_POESESSID, "s");
+    } finally {
+      for (const [name, value] of [
+        ["POB2_CACHE_DIR", saved.cache],
+        ["POB2_CN_POESESSID", saved.session],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
 
     const parsed = parseJsonStdout('noise\n{"ok":true,"game":"poe2"}\n');
     assert.equal(parsed.ok, true);
