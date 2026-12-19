@@ -27,7 +27,6 @@ export {
   getValidPoe2ClassNames,
   POE2_FALLBACK_CLASS_NAMES,
   parseClassesFromTreeLua,
-  parseJewelSocketsFromTreeLua,
   resolvePoe2Classes,
 } from "./class_table.js";
 export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
@@ -86,7 +85,6 @@ export {
   classifyKnownRageUnique,
   classifySupportEmotionConflict,
   type DarknessItemInput,
-  DOMAIN_GUARDRAIL_RULES,
   decodeCookbookPrefill,
   detectDarknessBuildState,
   detectImmutableItemFlag,
@@ -113,7 +111,6 @@ export {
   type GroundCookbookMatch,
   type GroundVerificationReport,
   getFactCardProbeAssertions,
-  getGuardrailRulesByKind,
   isCookbookPatchStale,
   isDenylistedCookbookSourceRef,
   isMemoryStale,
@@ -122,7 +119,6 @@ export {
   isToggleableActiveItemSlot,
   type KnowledgeSourceKind,
   type KnowledgeTrust,
-  lookupGuardrailRule,
   type MemoryAudit,
   type MemoryContext,
   type MemoryEntry,

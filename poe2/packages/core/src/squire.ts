@@ -15,9 +15,7 @@ export const SQUIRE_EQUIPMENT_SLOTS: readonly SquireEquipmentSlotName[] =
 export const SQUIRE_EQUIPMENT_SLOT_SET: ReadonlySet<string> = new Set(SQUIRE_EQUIPMENT_SLOT_NAMES);
 
 export const SQUIRE_ASCENDANCY_NODE_ID = 52006 as const;
-export const SQUIRE_ASCENDANCY_NODE_NAME = "Esteemed Mentor" as const;
 export const SQUIRE_SKILL_ID = "SquireCompanionPlayer" as const;
-export const SQUIRE_SUPPORT_SKILL_ID = "SquireCompanionSupport" as const;
 export const SQUIRE_GEM_ID = "Metadata/Items/Gems/SkillGemSquireCompanion" as const;
 export const SQUIRE_GEM_GAME_ID = "Metadata/Items/Gems/SkillGemAscendancySquireCompanion" as const;
 export const SQUIRE_SKILL_NAME = "Summon Squire" as const;

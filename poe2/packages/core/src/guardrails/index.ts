@@ -130,13 +130,6 @@ export {
   stripScopeSuffix,
 } from "./matcher.js";
 export {
-  DOMAIN_GUARDRAIL_RULES,
-  type DomainGuardrailKind,
-  type DomainGuardrailRule,
-  getGuardrailRulesByKind,
-  lookupGuardrailRule,
-} from "./policy_rules.js";
-export {
   buildPoe2ReferenceIndex,
   EMPTY_POE2_REFERENCE_INDEX,
   type Poe2ReferenceIndex,

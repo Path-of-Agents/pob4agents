@@ -10,18 +10,14 @@ import {
   buildPoe2ClassNameToIdMap,
   checkInput,
   checkPoe1BaseHallucination,
-  DOMAIN_GUARDRAIL_RULES,
   detectStaleBase,
   detectStaleBaseInItemText,
   EXIT_CODES,
   findPoe1OnlyBase,
-  getGuardrailRulesByKind,
   getValidPoe2ClassNames,
-  lookupGuardrailRule,
   POE2_FALLBACK_CLASS_NAMES,
   parseClassesFromTreeLua,
   parseFactCards,
-  parseJewelSocketsFromTreeLua,
   parseTreeVersionTuple,
   queryFactCards,
   resolveLocalizedPoe2ClassName,
@@ -37,7 +33,7 @@ import {
 import { compareTreeVersions } from "../src/tree_version.js";
 
 describe("@pob4agents/core game foundation (class table, tree versions, class i18n, guardrails, fact cards)", () => {
-  it("extracts PoE2 1.0 classes and dynamic jewel sockets from tree.lua without hardcoded counts", () => {
+  it("extracts PoE2 1.0 classes from tree.lua without hardcoded counts", () => {
     const mockTreeLua = `
 return {
   classes = {
@@ -63,7 +59,6 @@ return {
     assert.equal(byName.get("witch"), 1);
     assert.equal(byName.get("shadow"), 12);
     assert.equal(byName.get("constructor"), undefined);
-    assert.deepEqual(parseJewelSocketsFromTreeLua(mockTreeLua), [1001, 2002]);
     assert.deepEqual(parseTreeVersionTuple("1_0_beta"), [1, 0]);
     assert.deepEqual(parseTreeVersionTuple("0_5"), [0, 5]);
     assert.equal(parseTreeVersionTuple("1_0_bad_extra"), null);
@@ -103,7 +98,7 @@ return {
     );
   });
 
-  it("enforces cross-game gates, #34-B3 stale-base detection, R-01..R-13 & B-01..B-09, and pure fact_cards", () => {
+  it("enforces cross-game gates, #34-B3 stale-base detection, and pure fact_cards", () => {
     assert.throws(
       () =>
         validateBuildXml(
@@ -209,13 +204,6 @@ return {
     );
     assert.ok(staleFromItem !== null);
     assert.equal(staleFromItem.legacyPrefix, "Advanced");
-
-    // R-01..R-13 and B-01..B-09 guardrails
-    assert.equal(getGuardrailRulesByKind("R").length, 13);
-    assert.equal(getGuardrailRulesByKind("B").length, 9);
-    assert.equal(DOMAIN_GUARDRAIL_RULES.length, 22);
-    assert.equal(lookupGuardrailRule("R-10")?.enforcement, "disclosure");
-    assert.equal(lookupGuardrailRule("B-03")?.enforcement, "won_t_do");
 
     // Traps and advisories
     assert.throws(
