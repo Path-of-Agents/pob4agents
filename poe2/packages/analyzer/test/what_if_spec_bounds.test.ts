@@ -44,6 +44,29 @@ describe("what-if spec bounds on gem level, gem quality and character level", ()
     }
   });
 
+  it("names the value given, not the integer it truncates to", () => {
+    const cases: ReadonlyArray<readonly [Readonly<Record<string, unknown>>, string]> = [
+      [{ gemGroup: 1, gemIndex: 1, gemLevel: 0.5 }, "`gemLevel` must be >= 1 (got 0.5)."],
+      [{ gemGroup: 1, gemIndex: 1, gemLevel: -0.5 }, "`gemLevel` must be >= 1 (got -0.5)."],
+      [
+        { gemGroup: 1, gemIndex: 1, gemLevel: MAX_GEM_LEVEL + 1.5 },
+        `\`gemLevel\` must be <= ${MAX_GEM_LEVEL} (got ${MAX_GEM_LEVEL + 1.5}).`,
+      ],
+      [
+        { skill: { group: 1, index: 1, quality: MAX_GEM_QUALITY + 1.5 } },
+        `\`gemQuality\` must be <= ${MAX_GEM_QUALITY} (got ${MAX_GEM_QUALITY + 1.5}).`,
+      ],
+      [{ gem_group: 1, gem_index: 1, gem_quality: " -1 " }, "`gemQuality` must be >= 0 (got -1)."],
+      [{ gemGroup: 1, gemIndex: 1, gemLevel: "+0" }, "`gemLevel` must be >= 1 (got +0)."],
+      [{ config: { level: 0.9 } }, "`level` must be >= 1 (got 0.9)."],
+    ];
+    for (const [spec, message] of cases) {
+      assert.throws(() => normalizeWhatIfSpec(spec), refusal(message), JSON.stringify(spec));
+    }
+    // A fraction inside the range is still read as its integer part, as before.
+    assert.equal(normalizeWhatIfSpec({ gemGroup: 1, gemIndex: 1, gemLevel: 20.7 }).gemLevel, 20);
+  });
+
   it("keeps every value inside the range, the two ends included", () => {
     const low = normalizeWhatIfSpec({
       level: 1,

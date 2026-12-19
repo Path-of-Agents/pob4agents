@@ -7,7 +7,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { loadEngineUpstreamConfig, packEngineFromCommit } from "./pack-engine-archive.mjs";
 import { runPackEngineSelfTests } from "./pack-engine-selftest.mjs";
 import {
@@ -37,8 +36,6 @@ import {
   writeReproducibleZip,
   zipProblems,
 } from "./release-pack.mjs";
-
-const __filename = fileURLToPath(import.meta.url);
 
 export { loadEngineUpstreamConfig, packEngineFromCommit };
 
@@ -474,7 +471,7 @@ async function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+if (import.meta.main) {
   main(process.argv.slice(2))
     .then((code) => {
       process.exitCode = code;

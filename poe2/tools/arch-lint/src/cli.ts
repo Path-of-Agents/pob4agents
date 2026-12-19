@@ -111,9 +111,7 @@ export function runCli(argv: readonly string[]): number {
   return report.ok ? 0 : 1;
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+// Not a path comparison: the entry may be named through a symlink or without its extension.
+if (import.meta.main) {
   process.exitCode = runCli(process.argv.slice(2));
 }

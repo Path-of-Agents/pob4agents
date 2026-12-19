@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { runGatesVerification } from "./gates/runner.js";
 import { runGtFixturesVerification } from "./gt_fixtures_runner.js";
 import { runOracleParity } from "./oracle/parity.js";
@@ -445,10 +444,7 @@ export async function runParityCli(argv: readonly string[]): Promise<number> {
   return report.ok ? 0 : 1;
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   void runParityCli(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { syncAssetsManifestForDataSubdir } from "./assets/assets_manifest.js";
 import {
   resolveDefaultTrade2MetaDir,
@@ -70,10 +69,7 @@ async function main(): Promise<void> {
   );
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   main().catch((err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(msg);

@@ -111,8 +111,13 @@ export function discoverWorkspaces(repoRoot: string): {
       }
 
       const depsBySection: Record<string, readonly string[]> = {};
+      const depSpecs = new Map<string, string>();
       for (const section of DEP_SECTIONS) {
         depsBySection[section] = extractDepNames(parsed, section);
+        const block = parsed[section];
+        for (const [dep, spec] of isRecord(block) ? Object.entries(block) : []) {
+          if (typeof spec === "string") depSpecs.set(dep, spec);
+        }
       }
 
       workspaces.push({
@@ -125,6 +130,7 @@ export function discoverWorkspaces(repoRoot: string): {
         manifestRelPath,
         manifestText,
         depsBySection,
+        depSpecs,
       });
     }
   }
@@ -140,23 +146,108 @@ export function isKoffiOwnerWorkspace(ws: WorkspacePackage): boolean {
   return ws.relDir === KOFFI_OWNER_REL_DIR || ws.name === KOFFI_OWNER_PKG_NAME;
 }
 
-export function extractInternalPackageName(specifier: string): string | null {
-  if (!specifier.startsWith(INTERNAL_SCOPE)) {
-    return null;
-  }
+/** The workspace package names, as read from each workspace's package.json. */
+export interface WorkspaceNames {
+  has(name: string): boolean;
+}
+
+/** The package a bare specifier names (`@scope/name` or `name`), without its subpath. */
+function barePackageName(specifier: string): string | null {
   const parts = specifier.split("/");
-  if (parts.length < 2 || parts[0] === undefined || parts[1] === undefined) {
+  const [head, second] = parts;
+  if (head === undefined || head.length === 0) {
     return null;
   }
-  return `${parts[0]}/${parts[1]}`;
+  if (!head.startsWith("@")) {
+    return head;
+  }
+  return second !== undefined && second.length > 0 ? `${head}/${second}` : null;
+}
+
+/**
+ * The workspace package an import or dependency names, or null for anything else. Every
+ * `@pob4agents/*` name counts, so one that names no workspace still meets the DAG check; any
+ * other name counts when it is a workspace's own, scoped or not.
+ */
+export function extractInternalPackageName(
+  specifier: string,
+  workspaceNames: WorkspaceNames,
+): string | null {
+  if (specifier.startsWith(INTERNAL_SCOPE)) {
+    const parts = specifier.split("/");
+    if (parts.length < 2 || parts[0] === undefined || parts[1] === undefined) {
+      return null;
+    }
+    return `${parts[0]}/${parts[1]}`;
+  }
+  const name = barePackageName(specifier);
+  return name !== null && workspaceNames.has(name) ? name : null;
+}
+
+/**
+ * The workspace a dependency of `ws` reaches under its own name: `workspace:<name>@<range>` names
+ * it, and `link:`, `file:` or `workspace:` with a path names its directory. Null otherwise.
+ */
+function aliasedWorkspace(
+  ws: WorkspacePackage,
+  depName: string,
+  workspaces: readonly WorkspacePackage[],
+  workspaceNames: WorkspaceNames,
+): string | null {
+  const spec = ws.depSpecs.get(depName);
+  if (spec === undefined) {
+    return null;
+  }
+  let dir: string | undefined;
+  if (spec.startsWith("link:") || spec.startsWith("file:")) {
+    dir = spec.slice(spec.indexOf(":") + 1);
+  } else if (spec.startsWith("workspace:")) {
+    const rest = spec.slice("workspace:".length);
+    if (!rest.startsWith(".") && !rest.startsWith("/")) {
+      // A bare range (`workspace:*`) names the dependency itself, which the caller reads.
+      const at = rest.indexOf("@", 1);
+      return at > 0 ? extractInternalPackageName(rest.slice(0, at), workspaceNames) : null;
+    }
+    dir = rest;
+  }
+  if (dir === undefined) {
+    return null;
+  }
+  const target = path.resolve(ws.absDir, dir);
+  return workspaces.find((other) => path.resolve(other.absDir) === target)?.name ?? null;
+}
+
+/**
+ * The workspace package an import or dependency of `ws` reaches: through an alias in its
+ * package.json when it has one, else by the package name itself.
+ */
+export function resolveInternalPackageName(
+  ws: WorkspacePackage,
+  specifier: string,
+  workspaces: readonly WorkspacePackage[],
+  workspaceNames: WorkspaceNames,
+): string | null {
+  const name = barePackageName(specifier);
+  const aliased = name !== null ? aliasedWorkspace(ws, name, workspaces, workspaceNames) : null;
+  return aliased ?? extractInternalPackageName(specifier, workspaceNames);
 }
 
 const REGISTER_TOOL_FIX =
   "Add the tool to TOOL_DAG_ALLOWLIST in tools/arch-lint/src/types.ts with the workspace packages it may depend on.";
 
+const REGISTER_PACKAGE_FIX =
+  "Add the package to PACKAGE_DAG_ALLOWLIST in tools/arch-lint/src/types.ts with the packages it may depend on.";
+
 /** Own keys only, so a workspace named after an Object.prototype member is not read as registered. */
 function toolAllowlist(toolName: string): readonly string[] | undefined {
   return Object.hasOwn(TOOL_DAG_ALLOWLIST, toolName) ? TOOL_DAG_ALLOWLIST[toolName] : undefined;
+}
+
+/** Own keys only, as for tools. */
+function packageAllowlist(packageName: string): readonly string[] | undefined {
+  return Object.hasOwn(PACKAGE_DAG_ALLOWLIST, packageName)
+    ? PACKAGE_DAG_ALLOWLIST[packageName]
+    : undefined;
 }
 
 export function isInternalDependencyAllowed(
@@ -177,7 +268,7 @@ export function isInternalDependencyAllowed(
   }
 
   if (ws.group === "packages") {
-    const allowedList = PACKAGE_DAG_ALLOWLIST[ws.name];
+    const allowedList = packageAllowlist(ws.name);
     if (allowedList === undefined) {
       return {
         allowed: false,
@@ -318,7 +409,8 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
   }
 
   for (const ws of workspaces) {
-    // Reported on the manifest itself: a tool with no workspace dependency has no edge to fail on.
+    // Reported on the manifest itself: a tool or package with no workspace dependency has no edge
+    // to fail on.
     if (ws.group === "tools" && toolAllowlist(ws.name) === undefined) {
       violations.push({
         rule: "dag",
@@ -326,6 +418,15 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
         line: findLineForJsonKey(ws.manifestText, "name"),
         message: `Tool '${ws.name}' is not registered in TOOL_DAG_ALLOWLIST.`,
         fix: REGISTER_TOOL_FIX,
+      });
+    }
+    if (ws.group === "packages" && packageAllowlist(ws.name) === undefined) {
+      violations.push({
+        rule: "dag",
+        file: ws.manifestRelPath,
+        line: findLineForJsonKey(ws.manifestText, "name"),
+        message: `Package '${ws.name}' is not registered in PACKAGE_DAG_ALLOWLIST.`,
+        fix: REGISTER_PACKAGE_FIX,
       });
     }
 
@@ -362,7 +463,7 @@ export function checkWorkspaceManifests(workspaces: readonly WorkspacePackage[])
           });
         }
 
-        const internalPkg = extractInternalPackageName(dep);
+        const internalPkg = resolveInternalPackageName(ws, dep, workspaces, byName);
         if (internalPkg !== null) {
           const check = isInternalDependencyAllowed(ws, internalPkg, byName);
           if (!check.allowed) {

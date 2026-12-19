@@ -241,6 +241,10 @@ export function resolveDefaultLeagueFromMetaDir(
   return "Standard";
 }
 
+/** How to name a waystone brick table, for any error about the one that could not be found. */
+export const WAYSTONE_BRICKS_FILE_HINT =
+  "Pass --bricks-file <path> or set POB2_WAYSTONE_BRICKS_PATH to an existing file; without either, pob2 reads 'data/waystone_bricks.json' in its assets directory.";
+
 /**
  * Load and validate `waystone_bricks.json` from an explicit file path.
  */
@@ -253,7 +257,7 @@ export function loadWaystoneBricksFromFile(filePath: string): WaystoneBricksDoc 
       `Could not locate waystone_bricks.json asset: ${echoPath(resolvedPath)}`,
       {
         exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-        hint: "Pass --bricks-file <path> or set POB2_WAYSTONE_BRICKS_PATH to an existing file; without either, pob2 reads 'data/waystone_bricks.json' in its assets directory.",
+        hint: WAYSTONE_BRICKS_FILE_HINT,
       },
     );
   }
@@ -271,10 +275,11 @@ const UNREADABLE_POOL_CODES: ReadonlySet<string> = new Set(["EISDIR", "EACCES", 
  */
 export function loadRelicPoolFromFile(filePath: string): RelicPoolDoc {
   const resolvedPath = path.resolve(filePath);
+  // The pool is always a file the caller names, so a missing one is a bad request, not an asset.
   if (!fs.existsSync(resolvedPath)) {
     throw new AppError(
-      "POE2-ASSET-NOT-FOUND",
-      "AssetMissing",
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
       `Relic pool file not found: ${echoPath(resolvedPath)}`,
       {
         exitCode: EXIT_CODES.INVALID_ARGS,

@@ -340,12 +340,13 @@ describe("Stage-1 CLI command contracts (tablet, regex, relic, craft, fix-gaps, 
     const benchRes = await captureCli(["relic", "plan", "--bench-iterations", "2", "--json"]);
     assert.equal(benchRes.code, 1, benchRes.stdout + benchRes.stderr);
     assert.equal(parseJsonRecord(benchRes.stdout).code, "POE2-INVALID-ARGS");
-    // A pool the caller cannot have meant (blank, a directory, not JSON) is a bad request too.
+    // A pool that is blank, missing, a directory or not JSON is a bad request too.
     const poolDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-relic-pool-"));
     try {
       const notJson = path.join(poolDir, "pool.txt");
       fs.writeFileSync(notJson, "Urn Relic, 1x2\n", "utf8");
-      for (const badPool of [" ", "--pool=", poolDir, notJson]) {
+      const missing = path.join(poolDir, "no_such_pool.json");
+      for (const badPool of [" ", "--pool=", missing, poolDir, notJson]) {
         const badArgs = badPool === "--pool=" ? [badPool] : ["--pool", badPool];
         const badRes = await captureCli(["relic", "plan", ...badArgs, "--json"]);
         assert.equal(badRes.code, 1, badRes.stdout + badRes.stderr);

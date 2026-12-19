@@ -57,6 +57,23 @@ describe("regex waystone with a brick table the caller names", () => {
     }
   });
 
+  it("answers POE2-INVALID-ARGS, as for a missing --pool, when the file does not exist", async () => {
+    const filePath = path.join(tmpRoot, "no_such_bricks.json");
+    const viaFlag = await run(["--bricks-file", filePath]);
+    const viaRelativeFlag = await run(["--bricks-file", "no_such_bricks.json"]);
+    const viaEnv = await run([], { POB2_WAYSTONE_BRICKS_PATH: filePath });
+    for (const res of [viaFlag, viaRelativeFlag, viaEnv]) {
+      assert.equal(res.code, 1, res.stdout);
+      const envelope = CliErrorEnvelopeSchema.parse(JSON.parse(res.stdout));
+      assert.equal(envelope.code, "POE2-INVALID-ARGS");
+      assert.equal(envelope.error, `Waystone bricks file not found: ${filePath}`);
+      assert.match(
+        envelope.hint ?? "",
+        /Pass --bricks-file <path> or set POB2_WAYSTONE_BRICKS_PATH/,
+      );
+    }
+  });
+
   it("still reads a well-formed file the caller names", async () => {
     const res = await run(["--bricks-file", path.join(tmpRoot, "good.json")]);
     assert.equal(res.code, 0, res.stdout + res.stderr);

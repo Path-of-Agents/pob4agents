@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   type VerifyAffinityCatalogResult,
   verifyAffinityCatalogOffline,
@@ -198,9 +197,6 @@ export function runDriftCli(argv: readonly string[]): number {
   return 0;
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   process.exitCode = runDriftCli(process.argv.slice(2));
 }

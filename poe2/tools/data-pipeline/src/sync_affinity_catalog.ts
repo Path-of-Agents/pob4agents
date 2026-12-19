@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   buildAffinityCatalogFromSources,
   verifyAffinityCatalogOffline,
@@ -214,10 +213,7 @@ export async function runSyncAffinityCli(argv: readonly string[]): Promise<numbe
   }
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   runSyncAffinityCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

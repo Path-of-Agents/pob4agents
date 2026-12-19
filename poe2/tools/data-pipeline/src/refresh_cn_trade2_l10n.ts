@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { applyCnTrade2L10nRefresh } from "./assets/cn_refresh.js";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import {
@@ -159,10 +158,7 @@ export async function runRefreshCnTrade2Cli(argv: readonly string[]): Promise<nu
   }
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   runRefreshCnTrade2Cli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

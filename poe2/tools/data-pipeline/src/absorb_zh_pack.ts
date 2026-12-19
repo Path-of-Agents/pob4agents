@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import { absorbPobToolsZhPack } from "./assets/zh_pack_absorb.js";
 import { sanitizeDiagnosticText } from "./poe2db/html_parser.js";
@@ -148,9 +147,6 @@ export function runAbsorbZhPackCli(argv: readonly string[]): number {
   }
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   process.exitCode = runAbsorbZhPackCli(process.argv.slice(2));
 }

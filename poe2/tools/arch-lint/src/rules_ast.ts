@@ -5,12 +5,12 @@ import { type ParserPlugin, parse } from "@babel/parser";
 import type { Comment, Node } from "@babel/types";
 import { isNonReferenceIdentifier, type Visit, walk } from "./ast_walk.js";
 import {
-  extractInternalPackageName,
   isClipboardPackageSpecifier,
   isInternalDependencyAllowed,
   isIsomorphicWorkspace,
   isKoffiOwnerWorkspace,
   isRelativeImportIntoTools,
+  resolveInternalPackageName,
 } from "./rules_manifest.js";
 import {
   type ArchViolation,
@@ -311,9 +311,9 @@ function checkImportRules(
       }
     }
 
-    // Rule 1: dag (scoped package imports + cross-workspace relative escapes)
+    // Rule 1: dag (workspace package imports + cross-workspace relative escapes)
     if (ownerWs !== null) {
-      const internalPkg = extractInternalPackageName(spec);
+      const internalPkg = resolveInternalPackageName(ownerWs, spec, workspaces, byName);
       if (internalPkg !== null) {
         const check = isInternalDependencyAllowed(ownerWs, internalPkg, byName, isTest);
         if (!check.allowed) {

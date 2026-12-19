@@ -8,6 +8,7 @@ import {
   loadRuneInstillCatalogFromDir,
   loadTrade2MetaBundleFromDir,
   loadWaystoneBricksFromFile,
+  WAYSTONE_BRICKS_FILE_HINT,
 } from "@pob4agents/analyzer";
 import {
   type AffinityCatalogIndex,
@@ -200,10 +201,22 @@ const UNREADABLE_BRICKS_CODES: ReadonlySet<string> = new Set([
 
 /**
  * Read the brick table `--bricks-file` or `POB2_WAYSTONE_BRICKS_PATH` names. The caller wrote
- * that file, so one that is not JSON, or is a directory or unreadable, is a bad request. The
- * bundled copy is not read through here: a broken one stays the internal error it is.
+ * that file, so one that is missing, not JSON, a directory or unreadable is a bad request. The
+ * bundled copy is not read through here: a missing one stays an asset error and a broken one
+ * the internal error it is.
  */
 function loadCallerWaystoneBricks(filePath: string): WaystoneBricksDoc {
+  if (!fs.existsSync(filePath)) {
+    throw new AppError(
+      "POE2-INVALID-ARGS",
+      "InvalidArgs",
+      `Waystone bricks file not found: ${echoPath(filePath)}`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        hint: WAYSTONE_BRICKS_FILE_HINT,
+      },
+    );
+  }
   try {
     return loadWaystoneBricksFromFile(filePath);
   } catch (err) {

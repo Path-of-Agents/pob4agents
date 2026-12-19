@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import { syncSoulCoreMetadataToCatalog } from "./assets/soul_cores_metadata.js";
 import { sanitizeDiagnosticText } from "./common/text_security.js";
@@ -139,10 +138,7 @@ export async function runSyncSoulCoresCli(argv: readonly string[]): Promise<numb
   }
 }
 
-const isMainEntry =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isMainEntry) {
+if (import.meta.main) {
   runSyncSoulCoresCli(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;
