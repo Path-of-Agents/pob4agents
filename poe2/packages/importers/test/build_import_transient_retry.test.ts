@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import { createNetHttpClient, resolvePoe2BuildSource } from "@pob4agents/importers";
+import { resolvePoe2BuildSource } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 const SAMPLE_POE2_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',

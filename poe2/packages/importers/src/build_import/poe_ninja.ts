@@ -18,19 +18,22 @@ import {
   trimOuterChars,
   trimTrailingChars,
 } from "@pob4agents/core";
-import { atomicWriteFile, isLoopbackUrl } from "@pob4agents/platform";
 import {
   assertNotOffline,
+  atomicWriteFile,
   createNetHttpClient,
+  fetchPublicHttps,
   type HttpResponsePayload,
+  isBlockedFetchResponse,
+  isLoopbackUrl,
   type NetHttpClient,
-} from "../http/net_http.js";
+  type UrlGuardOptions,
+} from "@pob4agents/platform";
 import {
   decodeBuildPayloadPure,
   looksLikeHtmlChallengePage,
   type ParsedPoeNinjaCharacterUrl,
 } from "./classify.js";
-import { fetchPublicHttps, isBlockedFetchResponse, type UrlGuardOptions } from "./url_guard.js";
 
 const DEFAULT_POE_NINJA_BASE_URL = "https://poe.ninja/poe2";
 const SNAPSHOT_CACHE_TTL_MS = 15 * 60 * 1000;

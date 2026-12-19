@@ -31,10 +31,10 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 | L0 | `core` | `schema` | `AppError` and `EXIT_CODES`; game identity (`POB2_ENV_KEYS`, `TOKEN_HEADER`, classes, tree versions); cross-game and stale-base `guardrails/` (including the `knowledge_facts` / `knowledge_memory` trust and memory rules); `foldHan`; `redact`; the input guard, output valve and `--fields` projection; share-code codec and zlib; the `BridgeTransport` interface |
 | L1 | `craft` | `schema`, `core` | Crafting: mod pool and probabilities, Bellman MDP, base catalog and localisation, item-text parsing, legality, sweetspot, price book, the omen catalogue |
 | L1 | `solvers` | `schema`, `core` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
-| L1 | `platform` | `schema`, `core` | Node primitives the other Node packages share: runtime and cache dirs, atomic file writes, file locks, proxy resolution, validation, agents and bypass rules, the `USER_AGENT`, the error classifiers and `UpdateAppError` |
+| L1 | `platform` | `schema`, `core` | Node primitives the other Node packages share: runtime and cache dirs, atomic file writes, file locks, proxy resolution, validation, agents and bypass rules, the HTTP client (`net_http.ts`: proxy, the `POB2_OFFLINE` gate, disk cache), the public URL guard (`url_guard.ts`), the `USER_AGENT`, the error classifiers and `UpdateAppError` |
 | L1 | `lua-bridge` | `schema`, `core`, `platform`, `koffi` | The engine host, `BridgeClient` / `BridgePool`, CoW snapshots and transactions, `locatePoe2Assets()`, the engine dir (`resolveEngineRoot`) |
 | L1 | `updater` | `core`, `platform`, `lua-bridge` | Engine bootstrap and update, the release channel and its signature checks, the download client and GitHub mirror rewriting |
-| L2 | `importers` | `schema`, `core`, `platform`, `lua-bridge` | Build import (`build_import/`), offline game data and `ground` (`game_data/`), HTTP with proxy (`http/`), currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
+| L2 | `importers` | `schema`, `core`, `platform`, `lua-bridge` | Build import (`build_import/`), offline game data and `ground` (`game_data/`), currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
 | L2 | `analyzer` | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
 | L3+L4 | `apps/cli` (`@pob4agents/pob2-cli`) | `packages/*` only | CLI, daemon, CPU worker pool, clipboard, the display language config, `setup`, SEA build |
 
@@ -132,7 +132,7 @@ Agent-safety tightenings locked in section 7 of `CONTRACT.md` and verified by `g
 
 ### Network
 
-- Build URLs (`importers/src/build_import/url_guard.ts`) must be https on a public host: at most 5 redirects; no `localhost`, `*.local`, private or obfuscated IP addresses (literal or resolved), and never `api.github.com`. WeGame share links are fetched without a login and capped at 4 MiB.
+- Build URLs (`platform/src/url_guard.ts`) must be https on a public host: at most 5 redirects; no `localhost`, `*.local`, private or obfuscated IP addresses (literal or resolved), and never `api.github.com`. WeGame share links are fetched without a login and capped at 4 MiB.
 - Trade2 is read-only and locked to `securable`, with sessions only from the environment, per-realm host allowlists, GGG's rate-limit headers, and graceful degradation: see [guides/trade.md](guides/trade.md).
 
 ## Adding a command

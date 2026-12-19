@@ -9,8 +9,8 @@ import {
   partitionItemBondedLines,
   resolvePoe2BuildSource,
   scanNonShamanBondedInXml,
-  shouldBypassProxy,
 } from "@pob4agents/importers";
+import { shouldBypassProxy } from "@pob4agents/platform";
 
 describe("PoE2 7-Fix Suite (P1-1 Fox Idol, P1-3 Import Summary, P2-6 Proxy/Ninja)", () => {
   it("P1-1: preserves Body Armour Idol Bonded under Fox Idol while flagging non-Idol Runes and other slots", () => {

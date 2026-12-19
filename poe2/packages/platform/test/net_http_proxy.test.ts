@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";
-import { createNodeHttpTransport } from "@pob4agents/importers";
+import { createNodeHttpTransport } from "@pob4agents/platform";
 
 /** A forward proxy that records each request, answers plain HTTP itself and refuses CONNECT. */
 async function startRecordingProxy(): Promise<{
@@ -33,7 +33,7 @@ async function startRecordingProxy(): Promise<{
   };
 }
 
-describe("@pob4agents/importers HTTP transport proxy", () => {
+describe("@pob4agents/platform HTTP transport proxy", () => {
   let proxy: Awaited<ReturnType<typeof startRecordingProxy>>;
   before(async () => {
     proxy = await startRecordingProxy();

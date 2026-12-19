@@ -8,7 +8,6 @@ import { describe, it } from "node:test";
 import { AppError, isRecord } from "@pob4agents/core";
 import {
   buildBasicSecurableQuery,
-  createNetHttpClient,
   createTrade2AuthProvider,
   createTrade2Client,
   GGGRateLimiter,
@@ -22,7 +21,11 @@ import {
   lockSecurableQuery,
   prepareDualModeQuery,
 } from "@pob4agents/importers/pure";
-import type { HttpRequestSpec, HttpResponsePayload } from "../src/http/net_http.js";
+import {
+  createNetHttpClient,
+  type HttpRequestSpec,
+  type HttpResponsePayload,
+} from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

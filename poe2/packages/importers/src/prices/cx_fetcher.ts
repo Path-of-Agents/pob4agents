@@ -3,8 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { isRecord, isUnknownArray, trimTrailingChars } from "@pob4agents/core";
-import { atomicWriteFile, resolveCacheDir } from "@pob4agents/platform";
-import { createNetHttpClient, isOfflineEnv, type NetHttpClient } from "../http/net_http.js";
+import {
+  atomicWriteFile,
+  createNetHttpClient,
+  isOfflineEnv,
+  type NetHttpClient,
+  resolveCacheDir,
+} from "@pob4agents/platform";
 import {
   buildCxPriceBook,
   type CxPriceBook,

@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { AppError } from "@pob4agents/core";
-import { createNetHttpClient } from "@pob4agents/importers";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -33,7 +33,7 @@ async function withLoopbackServer(
   }
 }
 
-describe("@pob4agents/importers HTTP client", () => {
+describe("@pob4agents/platform HTTP client", () => {
   it("enforces POB2_OFFLINE, redacts POB2_PROXY secrets, and falls back to stale cache on HTTP 503", async () => {
     const tmp = makeTempDir("pob2-http-");
     try {

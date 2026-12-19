@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import path from "node:path";
-import { type HttpTransport, resolveTrade2MetaFixtureDir } from "@pob4agents/importers";
+import { resolveTrade2MetaFixtureDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
+import type { HttpTransport } from "@pob4agents/platform";
 import type { AuthContext } from "../auth.js";
 import type { McpServerConfig } from "../config.js";
 import type { BuildCacheStore } from "../runtime/build_cache.js";

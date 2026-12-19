@@ -10,6 +10,7 @@ import {
   SQUIRE_SKILL_NAME_ZH_CN,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { createNetHttpClient } from "@pob4agents/platform";
 import type { D2CorePlanDetail } from "../src/build_import/d2core/client.js";
 import { convertD2CorePlanToPob2Xml } from "../src/build_import/d2core/convert.js";
 import {
@@ -22,7 +23,6 @@ import { resolvePoeNinjaCharacterBuild } from "../src/build_import/poe_ninja.js"
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { WeGameTranslator } from "../src/build_import/wegame/translate.js";
 import { enrichCatalogGemsFromEngineLua } from "../src/game_data/engine_triggered_skills.js";
-import { createNetHttpClient } from "../src/http/net_http.js";
 
 function buildKnightD2CoreTables(): D2CoreEngineTables {
   const empty = createEmptyD2CoreEngineTables({ treeVersion: "1_0" });

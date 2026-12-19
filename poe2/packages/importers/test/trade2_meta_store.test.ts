@@ -9,7 +9,7 @@ import {
   createNetHttpClient,
   type HttpRequestSpec,
   type HttpResponsePayload,
-} from "../src/http/net_http.js";
+} from "@pob4agents/platform";
 import {
   loadTrade2MetaBundle,
   pickCurrentSoftcoreLeague,

@@ -10,10 +10,14 @@ import {
 } from "@pob4agents/core";
 import {
   assertNotOffline,
+  checkPublicHttpsUrl,
   createNetHttpClient,
+  fetchPublicHttps,
+  isBlockedFetchResponse,
   isOfflineEnv,
   type NetHttpClient,
-} from "../http/net_http.js";
+  type UrlGuardOptions,
+} from "@pob4agents/platform";
 import { decodeBuildPayloadPure } from "./classify.js";
 import {
   classifySolvedExileUrl,
@@ -23,12 +27,6 @@ import {
   SOLVED_EXILE_COPY_GUIDANCE,
   SOLVED_EXILE_HOSTS,
 } from "./solved_exile_pure.js";
-import {
-  checkPublicHttpsUrl,
-  fetchPublicHttps,
-  isBlockedFetchResponse,
-  type UrlGuardOptions,
-} from "./url_guard.js";
 
 /**
  * Solved Exile SSR pages are ~111 KB; cap at 4 MiB (matching WeGame) to allow large builds

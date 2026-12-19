@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, isRecord, isUnknownArray } from "@pob4agents/core";
+import type { NetHttpClient } from "@pob4agents/platform";
 import type { Trade2AuthTier, Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
-import type { NetHttpClient } from "../../http/net_http.js";
 import { applyTradeFilters, lockSecurableQuery, TRADE2_GAME_REALM } from "../securable.js";
 import type { Trade2AuthProvider } from "./auth_guard.js";
 import { extractRetryAfterSecFromError, runWithBounded429Retry } from "./rate_limit_retry.js";

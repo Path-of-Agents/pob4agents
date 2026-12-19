@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
-import type { HttpTransport } from "@pob4agents/importers";
+import type { HttpTransport } from "@pob4agents/platform";
 import { captureCli } from "./support/cli.js";
 
 function parseJsonObj(raw: string): Record<string, unknown> {

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, isUnknownArray, readOptionalNumber, readOptionalString } from "@pob4agents/core";
+import { createNetHttpClient, type NetHttpClient } from "@pob4agents/platform";
 import type {
   Trade2AuthTier,
   Trade2DegradedReason,
   Trade2QueryBody,
   Trade2Realm,
 } from "@pob4agents/schema";
-import { createNetHttpClient, type NetHttpClient } from "../../http/net_http.js";
 import type { CxPriceBook } from "../../prices/cx_valuation.js";
 import { type DualModePreparedQuery, prepareDualModeQuery } from "../complexity.js";
 import {

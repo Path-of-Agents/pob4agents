@@ -5,13 +5,13 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import {
-  createNetHttpClient,
   createTrade2AuthProvider,
   createTrade2Client,
   GGGRateLimiter,
   type Trade2Client,
 } from "@pob4agents/importers";
 import { lockSecurableQuery } from "@pob4agents/importers/pure";
+import { createNetHttpClient } from "@pob4agents/platform";
 import type { Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 
 export const LINE_BREAK_RE = /[\r\n\u2028\u2029]/;

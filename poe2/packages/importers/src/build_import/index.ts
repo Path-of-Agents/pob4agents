@@ -35,14 +35,6 @@ export {
 } from "./fixups/scan.js";
 export { importLocalPob2Build, scanLocalPob2Builds } from "./local_builds.js";
 export { type ResolvedBuildSource, resolvePoe2BuildSource } from "./resolver.js";
-export {
-  checkPublicHttpsUrl,
-  createPinnedLookup,
-  fetchPublicHttps,
-  isPrivateOrBlockedIp,
-  isPublicIpAddress,
-  type PinnedDnsAddress,
-} from "./url_guard.js";
 export { convertWeGameBundleToPob2Xml } from "./wegame/convert.js";
 export { fetchWeGameShare, parseWeGameShareUrl } from "./wegame/fetch.js";
 

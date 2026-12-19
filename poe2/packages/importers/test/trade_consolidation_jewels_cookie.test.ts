@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
-  createNetHttpClient,
   createTrade2AuthProvider,
   createTrade2Client,
   GGGRateLimiter,
@@ -24,6 +23,7 @@ import {
   PSEUDO_TOTAL_ELEMENTAL_RESISTANCE_ID,
   prepareDualModeQuery,
 } from "@pob4agents/importers/pure";
+import { createNetHttpClient } from "@pob4agents/platform";
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

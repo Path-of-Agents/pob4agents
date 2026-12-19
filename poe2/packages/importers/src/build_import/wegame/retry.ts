@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
-import { type RetrySleepFn, sleepWithSignal } from "../../http/net_http.js";
+import { type RetrySleepFn, sleepWithSignal } from "@pob4agents/platform";
 import type { WeGameMethod } from "./sanitize.js";
 
 /** Transient WeGame gateway error (`WG_COMM_ERR_SEND` / `RequestFail`). */

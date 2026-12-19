@@ -9,7 +9,8 @@ import {
   type WeaponSetIndex,
 } from "@pob4agents/analyzer";
 import { GAME_ID, xmlToShareCode } from "@pob4agents/core";
-import { isOfflineEnv, shareBuildToPoe2Db } from "@pob4agents/importers";
+import { shareBuildToPoe2Db } from "@pob4agents/importers";
+import { isOfflineEnv } from "@pob4agents/platform";
 import { z } from "zod";
 import {
   assertNoCookiesOrSecrets,
