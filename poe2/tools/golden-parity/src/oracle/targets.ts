@@ -136,25 +136,28 @@ export function resolveGtFixturesDir(
   return path.resolve(raw);
 }
 
-// Inherited variables that would point a parity run at the developer's own state (cache, memory,
-// local builds) or hand it their credentials; a check that needs one, such as the CN 401 check's
-// fake session, sets it through extraEnv.
-const DEVELOPER_ENV_DROPPED: ReadonlySet<string> = new Set([
-  "POB2_HOME",
-  "POB2_CACHE_DIR",
-  "POB2_MEMORY_DIR",
-  "POB2_BUILDS_DIR",
-  "POB2_POESESSID",
-  "POB2_POE_COOKIE",
-  "POB2_CN_POESESSID",
-  "POB2_CN_TRADE_BASE_URL",
-  "POB2_OAUTH_TOKEN",
-  "POB2_COOKBOOK_AGENT_TOKEN",
-  "POB2_COOKBOOK_INTERNAL_URL",
-  "POB2_D2CORE_APP_ACCESS_KEY",
-  "POESESSID",
-  "POE_COOKIE",
+// The only POB2_* variables a parity run inherits: where the engine lives, as the live checks
+// need it. Every other one (state dirs, language, proxy, sessions, tokens) would make the run
+// depend on the developer's shell; a check that needs one, such as the CN 401 check's fake
+// session, sets it through extraEnv.
+const POB2_ENV_PASSED_THROUGH: ReadonlySet<string> = new Set([
+  "POB2_ENGINE_DIR",
+  "POB2_ROOT",
+  "POB2_LUAJIT",
+  "POB2_LUA51_DLL",
+  "POB2_ENGINE_CMD",
 ]);
+
+// Bare session cookies the engine launcher also strips.
+const SESSION_ENV_DROPPED: ReadonlySet<string> = new Set(["POESESSID", "POE_COOKIE"]);
+
+function isInheritedByTarget(key: string): boolean {
+  const name = key.toUpperCase();
+  if (name.startsWith("POB_") || SESSION_ENV_DROPPED.has(name)) {
+    return false;
+  }
+  return !name.startsWith("POB2_") || POB2_ENV_PASSED_THROUGH.has(name);
+}
 
 export function buildTargetEnv(
   paths: ParityPaths,
@@ -163,11 +166,7 @@ export function buildTargetEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (
-      value !== undefined &&
-      !key.startsWith("POB_") &&
-      !DEVELOPER_ENV_DROPPED.has(key.toUpperCase())
-    ) {
+    if (value !== undefined && isInheritedByTarget(key)) {
       env[key] = value;
     }
   }

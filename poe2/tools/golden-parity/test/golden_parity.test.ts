@@ -248,19 +248,32 @@ describe("golden-parity fixtures, comparator, and Oracle/TS wiring", () => {
     assert.equal(candidate.env.HOME, ownHome);
     assert.equal(candidate.env.USERPROFILE, ownHome);
     assert.equal(buildTargetEnv(paths, "rt", { HOME: "h" }).HOME, "h");
-    const saved = { cache: process.env.POB2_CACHE_DIR, session: process.env.POB2_CN_POESESSID };
-    process.env.POB2_CACHE_DIR = "developer-cache";
-    process.env.POB2_CN_POESESSID = "developer-session";
+    const developerEnv = [
+      ["POB2_CACHE_DIR", "developer-cache"],
+      ["POB2_CN_POESESSID", "developer-session"],
+      ["POB2_LANG", "en"],
+      ["POB2_PROXY", "http://127.0.0.1:9"],
+      ["POESESSID", "developer-cookie"],
+      ["POB2_ENGINE_DIR", "developer-engine"],
+      ["Pob2_Slot", "developer-slot"],
+    ] as const;
+    const saved = developerEnv.map(([name]) => [name, process.env[name]] as const);
+    for (const [name, value] of developerEnv) {
+      process.env[name] = value;
+    }
     try {
       const inherited = buildTargetEnv(paths, "rt");
       assert.equal(inherited.POB2_CACHE_DIR, undefined);
       assert.equal(inherited.POB2_CN_POESESSID, undefined);
+      assert.equal(inherited.POB2_LANG, undefined);
+      assert.equal(inherited.POB2_PROXY, undefined);
+      assert.equal(inherited.POESESSID, undefined);
+      assert.equal(inherited.Pob2_Slot, undefined);
+      assert.equal(inherited.POB2_ENGINE_DIR, "developer-engine");
+      assert.equal(inherited.POB2_OFFLINE, "1");
       assert.equal(buildTargetEnv(paths, "rt", { POB2_CN_POESESSID: "s" }).POB2_CN_POESESSID, "s");
     } finally {
-      for (const [name, value] of [
-        ["POB2_CACHE_DIR", saved.cache],
-        ["POB2_CN_POESESSID", saved.session],
-      ] as const) {
+      for (const [name, value] of saved) {
         if (value === undefined) {
           delete process.env[name];
         } else {
