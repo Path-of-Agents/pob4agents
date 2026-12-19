@@ -36,6 +36,7 @@
       "formulaExpr": "AvailableSpirit(ws) = 0 if EmbraceTheNight else Floor((CampaignSpirit + GearSpirit(ws)) * (1 + IncSpirit)) - ReservedSpirit(ws); NightguardMax = 100 + 10*Level (5s reserve)",
       "sourceRef": "PoB2 v0.26.0 Data/Misc.lua, QuestRewards.lua, Modules/Build.lua:1027 & TreeData/1_0/tree.lua (50042, 14793); PoE2 1.0.0 PN",
       "patchVerified": "1.0.0",
+      "reviewDate": "2026-12-19",
       "risk10": {
         "slug": "spirit_reservation_and_weapon_sets",
         "risk": "HIGH",
@@ -64,6 +65,7 @@
       "formulaExpr": "GrimFeast_ES_Bonus = 0; CompanionRevive = 15s; NonCompanionMinionRevive = 7.5s",
       "sourceRef": "PoB2 v0.26.0 Data/Skills/act_int.lua:11674-11748 (GrimFeastPlayer); PoE2 Patch 1.0.0 Notes (L654, L672, L856-857, L1981)",
       "patchVerified": "1.0.0",
+      "reviewDate": "2026-12-19",
       "risk10": {
         "slug": "grim_feast_minion_revival_rework",
         "risk": "MEDIUM",
@@ -106,6 +108,7 @@
       "formulaExpr": "GemSupportSockets in {2, 3, 4, 5}; BannerCost = 100 Glory (1 per type, 10s); AncestralBoost = 2 ancestors * 0.50x dmg",
       "sourceRef": "PoB2 v0.26.0 Data/CurrencyNames.lua:71-73 (CurrencyAddSkillGemSocket3..5) & TreeData/1_0/tree.lua (Trarthan Ingenuity); PoE2 Patch 1.0.0 Notes",
       "patchVerified": "1.0.0",
+      "reviewDate": "2026-12-19",
       "risk10": {
         "slug": "uncut_gems_and_jewellers_sockets",
         "risk": "HIGH",
@@ -134,6 +137,7 @@
       "formulaExpr": "MaxEnergy = sum(100*BaseCastTime + 200*AddedCastTime); HitEnergy <= MonsterPower (AilmentThresholdPct <= 100%); PlayerPower = 1",
       "sourceRef": "PoB2 v0.26.0 Modules/CalcTriggers.lua:46-630 & Data/Skills/act_int.lua; PoE2 Patch 1.0.0 Notes (L734-735, L984, L1197-1198, L1513)",
       "patchVerified": "1.0.0",
+      "reviewDate": "2026-12-19",
       "risk10": {
         "slug": "meta_gems_energy_mechanics",
         "risk": "MEDIUM",
@@ -162,6 +166,7 @@
       "formulaExpr": "SanctifiedModValue_i = ModValue_i * Uniform(0.78, 1.22); CraftingLocked = true",
       "sourceRef": "PoB2 v0.26.0 Classes/Item.lua:725-726,1913; PoE2 1.0 client keyword [Sanctified Items]; PoE2 Patch 1.0.0 Notes (L1784, L2025)",
       "patchVerified": "1.0.0",
+      "reviewDate": "2026-12-19",
       "risk10": {
         "slug": "crafting_sanctification_and_corruption_finishers",
         "risk": "MEDIUM",

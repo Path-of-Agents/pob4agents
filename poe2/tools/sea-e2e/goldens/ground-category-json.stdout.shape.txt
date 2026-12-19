@@ -6,6 +6,7 @@ cards[].formulaExpr: string
 cards[].patchVerified: string
 cards[].poe1OrStaleTrap: string
 cards[].poe2LiveRule: string
+cards[].reviewDate: string
 cards[].risk10: object
 cards[].risk10.dayOneCheck: string
 cards[].risk10.driftReason: string

@@ -363,5 +363,6 @@ export const FactCardSchema = z.object({
   formula_expr: z.string().default(""),
   source_ref: z.string().min(1),
   patch_verified: z.string().min(1),
+  review_date: z.iso.date().exactOptional(),
 });
 export type FactCardRaw = z.infer<typeof FactCardSchema>;

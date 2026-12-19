@@ -8,9 +8,9 @@
  * reports how much of the knowledge base is backed by a PoB2 `.lua` source, a
  * community wiki page, or nothing checkable at all.
  *
- * Nothing here invents a date: the fact cards ship no `fetchedAt`, so every card
- * whose age is unknown is reported as such (`unknownAge`) rather than given a
- * made-up review date.
+ * Nothing here invents a date: cards carrying a `review_date` (or explicitly
+ * listed in `knownReviewDates`) have a known review age, while any card without
+ * one is reported in `unknownAge` rather than given a made-up review date.
  */
 import type { FactCard } from "./fact_cards.js";
 
@@ -35,7 +35,7 @@ export interface FactKnowledgeCoverage {
   readonly official: readonly string[];
   readonly manual: readonly string[];
   readonly unverified: readonly string[];
-  /** Cards whose source cannot be aged: the shipped data carries no `fetchedAt`. */
+  /** Cards with neither a card-level `reviewDate` nor an explicit `knownReviewDates` entry. */
   readonly unknownAge: readonly string[];
 }
 
@@ -90,8 +90,8 @@ export function classifyFactProvenance(card: FactCard): FactProvenance {
 /**
  * Coverage of the knowledge base, grouped by trust tier and source kind.
  *
- * `unknownAge` lists every card: the bundled data has no review date, so age is
- * unknown for all of them until an entry gains one.
+ * `unknownAge` lists cards that have neither a non-empty `card.reviewDate` nor
+ * an explicit entry in `knownReviewDates`.
  */
 export function auditFactKnowledge(
   cards: readonly FactCard[],
@@ -122,7 +122,10 @@ export function auditFactKnowledge(
     } else {
       unverified.push(card.slug);
     }
-    if (!reviewed.has(card.slug)) {
+    const hasReviewDate =
+      (card.reviewDate !== undefined && card.reviewDate.trim().length > 0) ||
+      reviewed.has(card.slug);
+    if (!hasReviewDate) {
       unknownAge.push(card.slug);
     }
   }

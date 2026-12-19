@@ -620,4 +620,48 @@ describe("Expanded PoB2 Lua / JSON / Curated parsers (#11)", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("validates optional mechanics_facts review_date ISO calendar dates", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-facts-review-date-"));
+    try {
+      const reviewDateValidPath = path.join(tmp, "valid_review_date_facts.json");
+      const baseValidCard = {
+        slug: "review_date_ok",
+        title: "Review date ok",
+        category: "combat",
+        tags: ["t"],
+        poe1_or_stale_trap: "",
+        poe2_live_rule: "rule",
+        formula_expr: "",
+        source_ref: "PoB2 v0.26.0 Modules/CalcOffence.lua",
+        patch_verified: "1.0.0",
+      };
+      fs.writeFileSync(
+        reviewDateValidPath,
+        JSON.stringify([
+          baseValidCard,
+          { ...baseValidCard, slug: "review_date_stamped", review_date: "2026-12-19" },
+          { ...baseValidCard, slug: "review_date_leap", review_date: "2024-02-29" },
+        ]),
+        "utf8",
+      );
+      const loadedFacts = loadMechanicsFacts(reviewDateValidPath);
+      assert.equal(loadedFacts.length, 3);
+      assert.equal(loadedFacts[0]?.review_date, undefined);
+      assert.equal(loadedFacts[1]?.review_date, "2026-12-19");
+      assert.equal(loadedFacts[2]?.review_date, "2024-02-29");
+
+      for (const badDate of ["2026-02-30", "2025-02-29", "2026-99-99", ""]) {
+        const badDatePath = path.join(tmp, "bad_review_date_facts.json");
+        fs.writeFileSync(
+          badDatePath,
+          JSON.stringify([{ ...baseValidCard, review_date: badDate }]),
+          "utf8",
+        );
+        assert.throws(() => loadMechanicsFacts(badDatePath), SchemaValidationError, badDate);
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
