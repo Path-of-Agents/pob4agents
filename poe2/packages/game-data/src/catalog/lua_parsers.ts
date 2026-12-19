@@ -1,20 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { matchingBraceEnd } from "../lua/lua_table.js";
 
-export {
-  buildGemQualityRulesFromLua,
-  formatQualityStatLabel,
-  type GemGrantedEffectCarrier,
-  type GemQualityRuleRecord,
-  type GemQualityRulesFilterOptions,
-  type GemQualityStatEntry,
-  getGemGrantedEffectIds,
-  type ParsedGemLuaEntry,
-  type ParsedSkillQualityEntry,
-  parseGemsLuaText,
-  parseSkillQualityStatsLuaText,
-} from "./gem_quality_parser.js";
-
 export interface CompanionRecord {
   readonly id: string;
   readonly name: string;
