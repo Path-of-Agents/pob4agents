@@ -13,16 +13,10 @@ export function resolveRealExecPath(execPath: string = process.execPath): string
   }
 }
 
+// node:sea is the only reliable answer: the executable's name is not, since distributions also
+// ship node as `nodejs` or `node26`, and a source run under one of those took the SEA paths.
 export function isRunningAsSea(): boolean {
-  try {
-    if (isSea()) {
-      return true;
-    }
-  } catch {
-    // Fallback to executable basename check if node:sea is unavailable.
-  }
-  const base = path.basename(process.execPath).toLowerCase();
-  return base !== "node.exe" && base !== "node";
+  return isSea();
 }
 
 function getDefaultSearchAnchors(): string[] {

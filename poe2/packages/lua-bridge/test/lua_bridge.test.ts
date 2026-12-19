@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { AppError } from "@pob4agents/core";
 import {
   buildEngineLaunchSpec,
   buildWinCommandLine,
+  isRunningAsSea,
   isValidEngineDir,
   locatePoe2Assets,
   quoteWinArg,
@@ -198,6 +200,36 @@ describe("@pob4agents/lua-bridge", () => {
       }
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("tells a SEA from node by node:sea alone, whatever the node binary is called", (t) => {
+    assert.equal(isRunningAsSea(), false);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-sea-detect-"));
+    try {
+      // Debian once shipped node as `nodejs`; the old name check took such a run for the SEA.
+      const renamed = path.join(dir, process.platform === "win32" ? "nodejs.exe" : "nodejs");
+      try {
+        fs.linkSync(process.execPath, renamed);
+      } catch {
+        t.skip("cannot hard-link the node binary into the temp dir");
+        return;
+      }
+      const entry = import.meta.resolve("@pob4agents/lua-bridge");
+      const script = `import { isRunningAsSea } from ${JSON.stringify(entry)}; process.stdout.write(String(isRunningAsSea()));`;
+      const run = spawnSync(renamed, ["--input-type=module", "-e", script], {
+        encoding: "utf8",
+        timeout: 30_000,
+      });
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "false");
+    } finally {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // Windows may refuse to delete a link to the node.exe this process runs from; a stale
+        // temp dir is harmless and must not fail the test.
+      }
     }
   });
 });
