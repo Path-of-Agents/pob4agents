@@ -52,8 +52,19 @@ export function isGitCodeUrl(url: string): boolean {
 /** The file a GitCode raw or release URL names: `bucket/pob2.json`, `<tag>/SHA256SUMS.txt`. */
 export function gitCodeFileOf(url: string): string {
   const pathOnly = url.split(/[?#]/, 1)[0] ?? url;
-  const named = /\/(?:raw\/[^/]+|releases\/download)\/(.+)$/.exec(pathOnly);
-  return named?.[1] ?? pathOnly;
+  // Path segments, not a regex: the URL can come from the daemon, and an unanchored pattern
+  // ending in `(.+)$` backtracks quadratically on a path that repeats `/raw/<x>/`.
+  const segs = pathOnly.split("/");
+  for (let k = 1; k + 2 < segs.length; k += 1) {
+    const marks =
+      (segs[k] === "raw" && segs[k + 1] !== "") ||
+      (segs[k] === "releases" && segs[k + 1] === "download");
+    const rest = marks ? segs.slice(k + 2).join("/") : "";
+    if (rest !== "") {
+      return rest;
+    }
+  }
+  return pathOnly;
 }
 
 export const POSIX_LUAJIT_TARBALL_URL = `https://github.com/LuaJIT/LuaJIT/archive/${POSIX_LUAJIT_COMMIT}.tar.gz`;

@@ -152,6 +152,17 @@ describe("GitCode HTTP 403 wait (explicit commands only)", () => {
   it("names the file of a GitCode raw or release URL", () => {
     assert.equal(gitCodeFileOf(`${POB2_GITCODE_CHANNEL_JSON_URL}?t=123`), "bucket/pob2.json");
     assert.equal(gitCodeFileOf(`${GITCODE_RELEASE}/SHA256SUMS.txt`), "poe2-v0.5.6/SHA256SUMS.txt");
+    const raw = "https://raw.gitcode.com/o/r/raw/main";
+    assert.equal(gitCodeFileOf(`${raw}/bucket/pob2.json#x`), "bucket/pob2.json");
+    // No file after the marker, or no marker: the path itself.
+    assert.equal(gitCodeFileOf(`${raw}/`), `${raw}/`);
+    const release = "https://gitcode.com/o/r/releases/download/";
+    assert.equal(gitCodeFileOf(release), release);
+    assert.equal(gitCodeFileOf("https://gitcode.com/o/r/tags"), "https://gitcode.com/o/r/tags");
+    // A daemon-sent path that repeats the marker is read in one pass: the regex this replaced
+    // failed on the trailing newline at every repeat, about 1 s here and quadratic beyond.
+    const repeated = `${"/raw/./a".repeat(20_000)}\n`;
+    assert.equal(gitCodeFileOf(`https://gitcode.com${repeated}`), repeated.slice("/raw/./".length));
   });
 
   it("asks GitCode again after each 20 s wait until the file is served", async () => {
