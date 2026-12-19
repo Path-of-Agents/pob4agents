@@ -27,7 +27,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
 | L0 | `schema` | none (`zod` only) | Zod DTOs and JSON Schema export: the envelope (`GAME_ID`, `SCHEMA_VERSION`), `ERROR_CODES` / `ERROR_CATEGORIES`, craft, daemon state and RPC params, trade (`z.literal("securable")`), tablet, fingerprints |
-| L0 | `core` | `schema` | `AppError` and `EXIT_CODES`; game identity (`POB2_ENV_KEYS`, `TOKEN_HEADER`, classes, tree versions); cross-game and stale-base `guardrails/` (including the `knowledge_facts` / `knowledge_memory` trust and memory rules); `foldHan`; `redact`; the input guard, output valve and `--fields` projection; share-code codec and zlib; the `BridgeTransport` interface |
+| L0 | `core` | `schema` | `AppError` and `EXIT_CODES`; game identity (`POB2_ENV_KEYS`, `TOKEN_HEADER`); `foldHan`; `redact`; the input guard, output valve and `--fields` projection; share-code codec and zlib; the `BridgeTransport` interface |
 | L1 | `game-data` | `schema`, `core` | The game rules and tables: classes and their names in three realms, tree versions and node unlock rules, the Lua table scanner, Squire, affinity and support matching, the emotion-conflict rules, the cookbook, fact-card, reference-card and memory rules, and the cross-game and stale-base guardrails |
 | L1 | `craft` | `schema`, `core`, `game-data` | Crafting: mod pool and probabilities, Bellman MDP, base catalog and localisation, item-text parsing, legality, sweetspot, price book, the omen catalogue |
 | L1 | `solvers` | `schema`, `core`, `game-data` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
@@ -128,7 +128,7 @@ Agent-safety tightenings locked in section 7 of `CONTRACT.md` and verified by `g
 
 ### PoE2 only
 
-`core/guardrails/` refuses PoE1 input with exit `1` and `POE2-CROSS-GAME-BLOCK`: PoE1 build XML (`<PathOfBuilding>`), PoE1-only classes and traps, PoE1 bases (`checkPoe1BaseHallucination`), PoE1 URLs (`URL_GATE_RULES`), a PoE1 `daemon.json` and the PoE1 token header. Stale `0.1` bases (`Expert`, `Advanced`) warn instead of mapping silently in `data base` and `craft inspect|next|odds|plan` (`#34-B3`). The game rules that differ from PoE1 are the red lines in [../AGENTS.md](../AGENTS.md).
+`game-data/guardrails/` refuses PoE1 input with exit `1` and `POE2-CROSS-GAME-BLOCK`: PoE1 build XML (`<PathOfBuilding>`), PoE1-only classes and traps, PoE1 bases (`checkPoe1BaseHallucination`), PoE1 URLs (`URL_GATE_RULES`), a PoE1 `daemon.json` and the PoE1 token header. Stale `0.1` bases (`Expert`, `Advanced`) warn instead of mapping silently in `data base` and `craft inspect|next|odds|plan` (`#34-B3`). The game rules that differ from PoE1 are the red lines in [../AGENTS.md](../AGENTS.md).
 
 ### Network
 

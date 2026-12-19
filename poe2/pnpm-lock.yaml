@@ -388,6 +388,10 @@ importers:
       '@pob4agents/schema':
         specifier: workspace:*
         version: link:../schema
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
 
   packages/importers:
     dependencies:

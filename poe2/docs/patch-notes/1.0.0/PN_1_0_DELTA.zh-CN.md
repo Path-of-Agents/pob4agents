@@ -72,7 +72,7 @@
 
 ## 1. 职业与升华（Classes & Ascendancies）
 
-> 关联消费：`core/src/i18n/classes.ts`、`wegame/tables.ts`、`red_text_probe.lua`、`eval/poe2-gt/fixtures/builds/`
+> 关联消费：`game-data/src/classes/class_i18n.ts`、`wegame/tables.ts`、`red_text_probe.lua`、`eval/poe2-gt/fixtures/builds/`
 
 ### 官方英文正名（**已确定，可直接落表**）
 

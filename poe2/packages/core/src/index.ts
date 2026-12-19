@@ -1,14 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 export {
-  type AffinityCatalogIndex,
-  createAffinityCatalogIndex,
-  isPaleSovereignItem,
-  looksLikeAffinityGrantLine,
-  normalizeAffinityLookupText,
-  parseAffinityCatalog,
-  toItemAffinityModInfo,
-} from "./affinity.js";
-export {
   buildChangelogPayload,
   CHANGELOG_BEGIN_MARKER,
   CHANGELOG_END_MARKER,
@@ -22,13 +13,6 @@ export {
   parseSemverTuple,
   RELEASES_URL,
 } from "./changelog.js";
-export {
-  buildPoe2ClassNameToIdMap,
-  getValidPoe2ClassNames,
-  POE2_FALLBACK_CLASS_NAMES,
-  parseClassesFromTreeLua,
-  resolvePoe2Classes,
-} from "./class_table.js";
 export { parseCookbookMarkdown } from "./cookbook_frontmatter.js";
 export {
   AppError,
@@ -64,97 +48,6 @@ export {
   TOKEN_HEADER,
 } from "./game_profile.js";
 export {
-  auditCookbookKnowledge,
-  auditFactKnowledge,
-  auditMemory,
-  buildFactCardIndex,
-  buildPoe2ReferenceIndex,
-  COOKBOOK_PREFILL_MAX_CHARS,
-  type CookbookBuildSignals,
-  type CookbookKnowledgeCoverage,
-  type CookbookOverlapCandidate,
-  type CookbookOverlapWarning,
-  type CookbookSubmissionErrorCode,
-  type CookbookValidationIssue,
-  checkInput,
-  checkInputItemRaw,
-  checkPoe1BaseHallucination,
-  classifyActiveSkillEmotionConflict,
-  classifyFactProvenance,
-  classifyImmutableItemFlagLine,
-  classifyKnownRageUnique,
-  classifySupportEmotionConflict,
-  type DarknessItemInput,
-  decodeCookbookPrefill,
-  detectDarknessBuildState,
-  detectImmutableItemFlag,
-  detectStaleBase,
-  detectStaleBaseInItemText,
-  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
-  EMPTY_POE2_REFERENCE_INDEX,
-  encodeCookbookPrefill,
-  evaluateFactCardAssertionValue,
-  extractActiveDarknessItemsFromListing,
-  extractAllocatedNodeIdsFromTree,
-  extractAllocatedPassiveTextsFromTree,
-  extractDarknessSkillsFromGroups,
-  FACT_CARD_PROBE_ASSERTIONS,
-  type FactCard,
-  type FactCardIndex,
-  type FactCardProbeAssertion,
-  type FactCardProbeOutcome,
-  type FactCardProbeRunner,
-  type FactCardSelfCheckStatus,
-  type FactKnowledgeCoverage,
-  type FactProvenance,
-  findPoe1OnlyBase,
-  type GroundCookbookMatch,
-  type GroundVerificationReport,
-  getFactCardProbeAssertions,
-  isCookbookPatchStale,
-  isDenylistedCookbookSourceRef,
-  isMemoryStale,
-  isQuotable,
-  isRageGainTradeFilter,
-  isToggleableActiveItemSlot,
-  type KnowledgeSourceKind,
-  type KnowledgeTrust,
-  type MemoryAudit,
-  type MemoryContext,
-  type MemoryEntry,
-  type MemoryEvidence,
-  type MemorySource,
-  type MemorySourceKind,
-  type MemoryTrust,
-  matchCookbookForBuild,
-  matchPlayerRageGainMod,
-  memoryStaleness,
-  normalizePoe2EquipmentSlot,
-  normalizeWrappedModLines,
-  POE1_ONLY_BASES,
-  POE1_ZH_TO_POE2_ALIAS,
-  type Poe2ReferenceIndex,
-  parseFactCards,
-  parseMemoryStore,
-  parsePatchMajorMinor,
-  parsePromotionEvidence,
-  queryCookbookEntries,
-  queryFactCards,
-  queryReferenceEntries,
-  resolvePoe1ZhAlias,
-  scanCookbookInjection,
-  selectMemoryForTopic,
-  unquotableFactSlugs,
-  VALID_POE2_EQUIPMENT_SLOTS,
-  type VerifiedFactCardEntry,
-  validateBuildXml,
-  validateCookbookCollection,
-  validateCookbookEntry,
-  validateCookbookSubmissionV2,
-  validateMemoryEntry,
-  validateUrl,
-} from "./guardrails/index.js";
-export {
   hasPrototypePollutionKey,
   isPrototypePollutionKey,
   isRecord,
@@ -169,14 +62,6 @@ export {
   readStringArray,
   readStringOr,
 } from "./guards.js";
-export {
-  POE2_CLASSES_AND_ASCENDANCIES_I18N,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
-  resolvePoe2ClassOrAscendancyEn,
-  searchPoe2ClassOrAscendancyI18n,
-  translatePoe2ClassOrAscendancy,
-} from "./i18n/classes.js";
 export {
   foldHan,
   foldSearchText,
@@ -200,17 +85,6 @@ export {
   redactSecretsForXml,
   redactUrlCredentials,
 } from "./io/redact.js";
-export { POE2_BASE_RENAME_PAIRS, POE2_RUNE_RENAME_PAIRS } from "./item_renames.js";
-export {
-  extractLuaReturnTableBody,
-  extractLuaTableBody,
-  forEachLuaIdBlock,
-  luaTopLevelFields,
-  matchingBraceEnd,
-  parseLuaIntTable,
-  splitTopLevelLuaEntries,
-  stripLuaComments,
-} from "./lua_table.js";
 export {
   parseCsvTokens,
   projectFields,
@@ -227,37 +101,6 @@ export {
   shareCodeToXml,
   xmlToShareCode,
 } from "./share_codec.js";
-export {
-  classifySquireDefensiveOffhandItem,
-  detectSquireDefensiveOffhandRisk,
-  formatSquireItemSetTitle,
-  isSquireEquipmentSlotName,
-  isSquireItemSetTitle,
-  isSquireSkillGemIdentity,
-  normalizeSquireEquipmentSlot,
-  SQUIRE_ASCENDANCY_NODE_ID,
-  SQUIRE_EQUIPMENT_SLOTS,
-  SQUIRE_GEM_GAME_ID,
-  SQUIRE_GEM_ID,
-  SQUIRE_SKILL_ID,
-  SQUIRE_SKILL_NAME,
-  SQUIRE_SKILL_NAME_ZH_CN,
-  SQUIRE_SKILL_NAME_ZH_TW,
-  selectSquireItemSetForActiveSet,
-} from "./squire.js";
-export { parseSquireSignalsFromXml } from "./squire_xml.js";
-export {
-  type ActivePartWithSupportsState,
-  canGrantedEffectSupportActiveSkill,
-  extractExpressionSkillTypes,
-  findSupportUnlockers,
-  formatSkillTypeExpression,
-  resolveActivePartWithSupports,
-  type SupportMatcherActivePartInput,
-  type SupportMatcherSupportInput,
-  type SupportMatchResult,
-  type SupportRejectionReason,
-} from "./support_matcher.js";
 export {
   boundLongTokens,
   echoArg,
@@ -286,19 +129,5 @@ export type {
   BridgeResponse,
   BridgeTransport,
 } from "./transport.js";
-export { evaluateWeaponSetEligibility, isWeaponSetEligible } from "./tree_eligibility.js";
-export {
-  buildUnlockContextFromInfo,
-  collectLockedNodeIds,
-  evaluateNodeUnlockConstraint,
-  formatNodeUnlockConstraintError,
-  isNodeUnlocked,
-  type NodeUnlockConstraint,
-  type NodeUnlockContext,
-  normalizeAscendancyIdentity,
-  parseNodeUnlockConstraint,
-  parseVariantOverridesFromTreeState,
-} from "./tree_unlock.js";
-export { parseTreeVersionTuple, selectLatestTreeVersion } from "./tree_version.js";
 export { deflateRaw } from "./zlib/deflate.js";
 export { computeCrc32, inflateGzip } from "./zlib/inflate.js";

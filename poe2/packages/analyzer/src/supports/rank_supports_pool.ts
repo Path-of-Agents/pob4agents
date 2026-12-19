@@ -120,7 +120,7 @@ export function collectTargetSkillTypes(
 
 /**
  * Score a candidate support's SkillType intersection relevance against the target active skill.
- * Reuses `@pob4agents/core` `extractExpressionSkillTypes` over `cand.requireSkillTypes`.
+ * Reuses `@pob4agents/game-data` `extractExpressionSkillTypes` over `cand.requireSkillTypes`.
  */
 export function scoreCandidateRelevance(
   cand: OfflineSupportCandidate,

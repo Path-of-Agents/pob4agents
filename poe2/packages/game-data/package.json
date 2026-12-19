@@ -11,10 +11,14 @@
     }
   },
   "scripts": {
-    "build": "tsc -b tsconfig.json"
+    "build": "tsc -b tsconfig.json tsconfig.test.json",
+    "test": "node --import ../../test-home.mjs --test dist/test/*.test.js"
   },
   "dependencies": {
     "@pob4agents/core": "workspace:*",
     "@pob4agents/schema": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
   }
 }

@@ -141,7 +141,7 @@ flowchart TD
 | 包名 | 层级 | 允许的内部依赖 | 运行时纯度约束 | 核心职责 |
 | :--- | :--- | :--- | :--- | :--- |
 | `@pob4agents/schema` | L0 | 无（外部仅 `zod` v4） | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | DTO、统一 JSON 信封、错误码、指纹与 JSON Schema 导出 |
-| `@pob4agents/core` | L0 | `schema` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | `AppError`、退出码、`BridgeTransport` 接口、`foldHan`、脱敏、`--fields` 投影与跨游戏护栏 |
+| `@pob4agents/core` | L0 | `schema` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | `AppError`、退出码、`BridgeTransport` 接口、`foldHan`、脱敏与 `--fields` 投影 |
 | `@pob4agents/game-data` | L1 | `schema`, `core` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | 游戏规则与数据表：职业及其三服名称、天赋树版本与节点解锁、Lua 表扫描、Squire、亲和与辅助匹配、情绪冲突、cookbook/事实卡/参考卡/记忆规则、跨游戏与过时基底护栏 |
 | `@pob4agents/craft` | L1 | `schema`, `core`, `game-data` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | PoE2 `1.0+` 做装词缀解析、合法性校验、单步概率与 MDP 路线求解 |
 | `@pob4agents/solvers` | L1 | `schema`, `core`, `game-data` | **Pure Isomorphic**（0 `node:*`、0 `koffi`） | 抗性补满留余量、精魂背包、碑牌规划/查价、涂灌/符文、圣物覆盖与 `<=50` 字符三服正则压缩 |

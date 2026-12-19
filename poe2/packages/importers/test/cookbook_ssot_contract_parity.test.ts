@@ -150,7 +150,7 @@ function makeNegativeFixture(
   return { name, entry, markdown: renderEntryMarkdown(entry) };
 }
 
-describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", () => {
+describe("Cookbook SSOT runtime bundle schema & game-data/compiler security parity", () => {
   it("validates committed assets/data/mechanics_cookbook.json.gz strictly against CookbookRuntimeBundleSchema", () => {
     assert.equal(fs.existsSync(COMMITTED_BUNDLE_PATH), true);
     const rawJson: unknown = JSON.parse(
@@ -317,7 +317,7 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
     }
   });
 
-  it("keeps @pob4agents/core validator and data-pipeline cookbook compiler aligned on all negative security fixtures", () => {
+  it("keeps @pob4agents/game-data validator and data-pipeline cookbook compiler aligned on all negative security fixtures", () => {
     assert.equal(
       fs.existsSync(COMPILER_CLI_PATH),
       true,
@@ -368,7 +368,7 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
 
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-cookbook-parity-"));
     try {
-      // Positive control: valid entry passes both core validator and compiler CLI with 0 violations.
+      // Positive control: valid entry passes both game-data validator and compiler CLI with 0 violations.
       const validEntry = makeBaseEntry();
       assert.deepEqual(validateCookbookEntry(validEntry), []);
       const validDir = path.join(tmpRoot, "valid_control");
@@ -399,7 +399,7 @@ describe("Cookbook SSOT runtime bundle schema & core/compiler security parity", 
         const coreIssues = validateCookbookEntry(fx.entry);
         assert.ok(
           coreIssues.length > 0,
-          `Expected @pob4agents/core validateCookbookEntry to reject '${fx.name}'`,
+          `Expected @pob4agents/game-data validateCookbookEntry to reject '${fx.name}'`,
         );
 
         const caseDir = path.join(tmpRoot, fx.name);
