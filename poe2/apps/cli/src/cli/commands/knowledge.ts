@@ -14,13 +14,12 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { TARGET_GAME_PATCH } from "@pob4agents/analyzer";
+import { AppError, EXIT_CODES } from "@pob4agents/core";
 import {
-  AppError,
   auditCookbookKnowledge,
   auditFactKnowledge,
   auditMemory,
   classifyFactProvenance,
-  EXIT_CODES,
   isQuotable,
   type KnowledgeTrust,
   type MemoryContext,
@@ -30,7 +29,7 @@ import {
   parsePromotionEvidence,
   queryCookbookEntries,
   selectMemoryForTopic,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { detectInstalledEnginePatch, getGameDataStore } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";

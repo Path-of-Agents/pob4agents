@@ -3,7 +3,7 @@ import {
   collectLockedNodeIds,
   isWeaponSetEligible,
   type NodeUnlockContext,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { isNodeAnointOnly } from "./route_validate.js";
 import type { SteinerPathExtraOptions, SteinerPathResult, TreeGraph } from "./types.js";
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, checkInputItemRaw, EXIT_CODES, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readStringOr } from "@pob4agents/core";
+import { checkInputItemRaw } from "@pob4agents/game-data";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import type { WhatIfOpResult } from "@pob4agents/schema";
 import { readInteger, readRecord, readRecordArray } from "../worker_adapter.js";

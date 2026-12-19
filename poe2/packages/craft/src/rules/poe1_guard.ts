@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { findPoe1OnlyBase } from "@pob4agents/core";
+import { findPoe1OnlyBase } from "@pob4agents/game-data";
 
 /**
  * PoE1-only base hallucination guard, removed 0.4/0.5 lever messages, and static 0.5.5 levers.

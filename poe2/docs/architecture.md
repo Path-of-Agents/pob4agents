@@ -22,22 +22,23 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 ## Packages and layers
 
-`poe2/` is a pnpm workspace of 9 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
+`poe2/` is a pnpm workspace of 10 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
 
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
 | L0 | `schema` | none (`zod` only) | Zod DTOs and JSON Schema export: the envelope (`GAME_ID`, `SCHEMA_VERSION`), `ERROR_CODES` / `ERROR_CATEGORIES`, craft, daemon state and RPC params, trade (`z.literal("securable")`), tablet, fingerprints |
-| L0 | `core` | `schema` | `AppError` and `EXIT_CODES`; game identity (`POB2_ENV_KEYS`, `TOKEN_HEADER`, classes, tree versions); cross-game and stale-base `guardrails/` (including the `knowledge_facts` / `knowledge_memory` trust and memory rules); `foldHan`; `redact`; the input guard, output valve and `--fields` projection; share-code codec and zlib; the `BridgeTransport` interface |
-| L1 | `craft` | `schema`, `core` | Crafting: mod pool and probabilities, Bellman MDP, base catalog and localisation, item-text parsing, legality, sweetspot, price book, the omen catalogue |
-| L1 | `solvers` | `schema`, `core` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
+| L0 | `core` | `schema` | `AppError` and `EXIT_CODES`; game identity (`POB2_ENV_KEYS`, `TOKEN_HEADER`); `foldHan`; `redact`; the input guard, output valve and `--fields` projection; share-code codec and zlib; the `BridgeTransport` interface |
+| L1 | `game-data` | `schema`, `core` | The game rules and tables: classes and their names in three realms, tree versions and node unlock rules, the Lua table scanner, Squire, affinity and support matching, the emotion-conflict rules, the cookbook, fact-card, reference-card and memory rules, and the cross-game and stale-base guardrails |
+| L1 | `craft` | `schema`, `core`, `game-data` | Crafting: mod pool and probabilities, Bellman MDP, base catalog and localisation, item-text parsing, legality, sweetspot, price book, the omen catalogue |
+| L1 | `solvers` | `schema`, `core`, `game-data` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
 | L1 | `platform` | `schema`, `core` | Node primitives the other Node packages share: runtime and cache dirs, atomic file writes, file locks, proxy resolution, validation, agents and bypass rules, the HTTP client (`net_http.ts`: proxy, the `POB2_OFFLINE` gate, disk cache), the public URL guard (`url_guard.ts`), the `USER_AGENT`, the error classifiers and `UpdateAppError` |
-| L1 | `lua-bridge` | `schema`, `core`, `platform`, `koffi` | The engine host, `BridgeClient` / `BridgePool`, CoW snapshots and transactions, `locatePoe2Assets()`, the engine dir (`resolveEngineRoot`) |
-| L1 | `updater` | `core`, `platform`, `lua-bridge` | Engine bootstrap and update, the release channel and its signature checks, the download client and GitHub mirror rewriting |
-| L2 | `importers` | `schema`, `core`, `platform`, `lua-bridge` | Build import (`build_import/`), offline game data and `ground` (`game_data/`), currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
-| L2 | `analyzer` | `schema`, `core`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
+| L1 | `lua-bridge` | `schema`, `core`, `game-data`, `platform`, `koffi` | The engine host, `BridgeClient` / `BridgePool`, CoW snapshots and transactions, `locatePoe2Assets()`, the engine dir (`resolveEngineRoot`) |
+| L1 | `updater` | `core`, `game-data`, `platform`, `lua-bridge` | Engine bootstrap and update, the release channel and its signature checks, the download client and GitHub mirror rewriting |
+| L2 | `importers` | `schema`, `core`, `game-data`, `platform`, `lua-bridge` | Build import (`build_import/`), offline game data and `ground` (`game_data/`), currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
+| L2 | `analyzer` | `schema`, `core`, `game-data`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
 | L3+L4 | `apps/cli` (`@pob4agents/pob2-cli`) | `packages/*` only | CLI, daemon, clipboard, the display language config, `setup`, SEA build |
 
-- `schema`, `core`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `platform`, `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
+- `schema`, `core`, `game-data`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `platform`, `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
 - Only `lua-bridge` depends on or imports `koffi`. OS clipboard access lives only in `apps/cli/src/cli/clipboard.ts`.
 - Nothing depends on `tools/*`: `tools/arch-lint`, `tools/golden-parity` and `tools/sea-e2e` depend on no workspace package, and `tools/data-pipeline` may depend on L0 `@pob4agents/core`.
 
@@ -127,7 +128,7 @@ Agent-safety tightenings locked in section 7 of `CONTRACT.md` and verified by `g
 
 ### PoE2 only
 
-`core/guardrails/` refuses PoE1 input with exit `1` and `POE2-CROSS-GAME-BLOCK`: PoE1 build XML (`<PathOfBuilding>`), PoE1-only classes and traps, PoE1 bases (`checkPoe1BaseHallucination`), PoE1 URLs (`URL_GATE_RULES`), a PoE1 `daemon.json` and the PoE1 token header. Stale `0.1` bases (`Expert`, `Advanced`) warn instead of mapping silently in `data base` and `craft inspect|next|odds|plan` (`#34-B3`). The game rules that differ from PoE1 are the red lines in [../AGENTS.md](../AGENTS.md).
+`game-data/guardrails/` refuses PoE1 input with exit `1` and `POE2-CROSS-GAME-BLOCK`: PoE1 build XML (`<PathOfBuilding>`), PoE1-only classes and traps, PoE1 bases (`checkPoe1BaseHallucination`), PoE1 URLs (`URL_GATE_RULES`), a PoE1 `daemon.json` and the PoE1 token header. Stale `0.1` bases (`Expert`, `Advanced`) warn instead of mapping silently in `data base` and `craft inspect|next|odds|plan` (`#34-B3`). The game rules that differ from PoE1 are the red lines in [../AGENTS.md](../AGENTS.md).
 
 ### Network
 

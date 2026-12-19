@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  foldHan,
-  hasCjk,
-  normalizeZhPunct,
-  POE2_BASE_RENAME_PAIRS,
-  stripRichLinks,
-} from "@pob4agents/core";
+import { foldHan, hasCjk, normalizeZhPunct, stripRichLinks } from "@pob4agents/core";
+import { POE2_BASE_RENAME_PAIRS } from "@pob4agents/game-data";
 
 /**
  * Pure isomorphic tri-realm base whitelist and CN/TW stat template translator.

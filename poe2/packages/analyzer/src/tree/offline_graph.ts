@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  normalizeAscendancyIdentity,
-  resolvePoe2ClassOrAscendancyEn,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg } from "@pob4agents/core";
+import { normalizeAscendancyIdentity, resolvePoe2ClassOrAscendancyEn } from "@pob4agents/game-data";
 import {
   type LoadBundledTreeLuaOptions,
   loadBundledOrEngineTreeLua,

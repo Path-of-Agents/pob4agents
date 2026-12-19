@@ -63,7 +63,7 @@ function printHelp(): void {
       "",
       "Enforces PoB4Agents TypeScript monorepo architectural invariants:",
       "  1. dag           L0->L2 workspace dependency allowlist (package.json + TS AST)",
-      "  2. isomorphic    Zero Node builtins / koffi in packages/{schema,core,craft,solvers}",
+      "  2. isomorphic    Zero Node builtins / koffi in packages/{schema,core,game-data,craft,solvers}",
       "  3. koffi-owner   Only packages/lua-bridge may depend on or import koffi",
       "  4. type-safety   Zero explicit any, @ts-ignore/@ts-expect-error, or unsafe 'as <T>'",
       "  5. code-budget   Source <=650L/24KB, tests <=1000L/38KB, functions <=200L",

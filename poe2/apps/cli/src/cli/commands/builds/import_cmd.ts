@@ -10,9 +10,8 @@ import {
   isRecord,
   isTruthyEnv,
   readStringOr,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
 } from "@pob4agents/core";
+import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import { extractXmlImportSummaryAndStats, scanLocalPob2Builds } from "@pob4agents/importers";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
 import { callDaemon } from "../../../daemon/index.js";

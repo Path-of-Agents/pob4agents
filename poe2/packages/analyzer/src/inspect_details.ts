@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
-import {
-  foldHan,
-  isRecord,
-  ownValue,
-  readStringOr,
-  translatePoe2ClassOrAscendancy,
-} from "@pob4agents/core";
+import { foldHan, isRecord, ownValue, readStringOr } from "@pob4agents/core";
+import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
 import { findTreeLua, readTreeLuaNodes, resolveDataRoot } from "@pob4agents/lua-bridge";
 import { type AllocatedTreeNotableEntry, BridgeListSkillsMetaSchema } from "@pob4agents/schema";
 import { readNumberArray, readRecord, readStringArray } from "./worker_adapter.js";

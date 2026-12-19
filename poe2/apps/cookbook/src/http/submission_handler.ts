@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import type { IncomingMessage, ServerResponse } from "node:http";
-import {
-  type CookbookOverlapCandidate,
-  type CookbookOverlapWarning,
-  isPrototypePollutionKey,
-} from "@pob4agents/core";
+import { isPrototypePollutionKey } from "@pob4agents/core";
+import type { CookbookOverlapCandidate, CookbookOverlapWarning } from "@pob4agents/game-data";
 import type { CookbookSubmissionV2 } from "@pob4agents/schema";
 import type { CookbookServerConfig } from "../config.js";
 import type { FormTokenManager, FormTokenRejectReason } from "../security/form_token.js";

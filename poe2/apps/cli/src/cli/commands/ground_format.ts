@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  countCodepoints,
-  echoArg,
-  type GroundCookbookMatch,
-  type GroundVerificationReport,
-  sliceCodepoints,
-} from "@pob4agents/core";
+import { countCodepoints, echoArg, sliceCodepoints } from "@pob4agents/core";
+import type { GroundCookbookMatch, GroundVerificationReport } from "@pob4agents/game-data";
 import type {
   EnrichedFactCard,
   GroundBatchLookupResult,

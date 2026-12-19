@@ -4,11 +4,10 @@ import path from "node:path";
 import {
   compareSemver,
   parseSemverTuple,
-  parseTreeVersionTuple,
   readOptionalNumber,
   readOptionalString,
-  selectLatestTreeVersion,
 } from "@pob4agents/core";
+import { parseTreeVersionTuple, selectLatestTreeVersion } from "@pob4agents/game-data";
 import { readJsonRecord } from "@pob4agents/platform";
 import { UPSTREAM_PIN_FILENAME } from "../constants.js";
 import type { PobManifest } from "./manifest.js";
@@ -74,7 +73,7 @@ function isNonEmptyFile(filePath: string): boolean {
 
 /**
  * Scan `<poe2Dir>/TreeData/<ver>/tree.lua` on disk and return the highest native
- * tree version (reusing `@pob4agents/core` `parseTreeVersionTuple` / `selectLatestTreeVersion`),
+ * tree version (reusing `@pob4agents/game-data` `parseTreeVersionTuple` / `selectLatestTreeVersion`),
  * or `null` if none exists.
  */
 export function detectLocalLatestTreeVersion(poe2Dir: string): string | null {

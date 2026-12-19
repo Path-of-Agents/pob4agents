@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  type BridgeTransport,
-  GAME_ID,
-  readOptionalString,
-  readStringOr,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
-} from "@pob4agents/core";
+import { type BridgeTransport, GAME_ID, readOptionalString, readStringOr } from "@pob4agents/core";
+import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import { cleanPointsRecord } from "@pob4agents/lua-bridge";
 import type {
   ActiveSkillDetail,

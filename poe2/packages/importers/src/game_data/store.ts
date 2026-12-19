@@ -3,20 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
+  foldHan,
+  isRecord,
+  normalizeLookupKey,
+  ownValue,
+  readOptionalString,
+} from "@pob4agents/core";
+import {
   buildFactCardIndex,
   buildPoe2ReferenceIndex,
   EMPTY_COOKBOOK_RUNTIME_BUNDLE,
   EMPTY_POE2_REFERENCE_INDEX,
   type FactCardIndex,
-  foldHan,
-  isRecord,
-  normalizeLookupKey,
-  ownValue,
   POE2_BASE_RENAME_PAIRS,
   type Poe2ReferenceIndex,
   parseFactCards,
-  readOptionalString,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   type CookbookRuntimeBundle,

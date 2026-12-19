@@ -4,7 +4,7 @@ import {
   isNodeUnlocked,
   type NodeUnlockContext,
   normalizeAscendancyIdentity,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type {
   TreeRouteConflictEntry,
   TreeRouteIneligibleEntry,

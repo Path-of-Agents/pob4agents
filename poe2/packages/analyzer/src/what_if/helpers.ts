@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isRecord, parseVariantOverridesFromTreeState, readStringOr } from "@pob4agents/core";
+import { isRecord, readStringOr } from "@pob4agents/core";
+import { parseVariantOverridesFromTreeState } from "@pob4agents/game-data";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import { readInteger, readNumberArray, readRecord, readRecordArray } from "../worker_adapter.js";
 

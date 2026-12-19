@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { extractExpressionSkillTypes } from "@pob4agents/core";
+import { extractExpressionSkillTypes } from "@pob4agents/game-data";
 import type { SupportsForwardQueryResult } from "@pob4agents/importers";
 
 const NORMAL_SUPPORT_QUOTA_RATIO = 0.75;
@@ -120,7 +120,7 @@ export function collectTargetSkillTypes(
 
 /**
  * Score a candidate support's SkillType intersection relevance against the target active skill.
- * Reuses `@pob4agents/core` `extractExpressionSkillTypes` over `cand.requireSkillTypes`.
+ * Reuses `@pob4agents/game-data` `extractExpressionSkillTypes` over `cand.requireSkillTypes`.
  */
 export function scoreCandidateRelevance(
   cand: OfflineSupportCandidate,

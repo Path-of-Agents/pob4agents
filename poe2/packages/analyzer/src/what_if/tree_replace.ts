@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, validateBuildXml, xmlToShareCode } from "@pob4agents/core";
+import { AppError, EXIT_CODES, xmlToShareCode } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
 import { ensureCodeAndXml, exportBuildFromWorker } from "../bridge_adapter.js";
 import { loadOfflineRoutingTree } from "../tree/offline_graph.js";

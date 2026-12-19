@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { matchingBraceEnd, stripLuaComments } from "@pob4agents/core";
+import { matchingBraceEnd, stripLuaComments } from "@pob4agents/game-data";
 export interface ParsedGemLuaEntry {
   readonly gemId: string;
   readonly gameId?: string | undefined;

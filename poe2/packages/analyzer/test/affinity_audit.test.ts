@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { looksLikeAffinityGrantLine, normalizeAffinityLookupText, ok } from "@pob4agents/core";
+import { ok } from "@pob4agents/core";
+import { looksLikeAffinityGrantLine, normalizeAffinityLookupText } from "@pob4agents/game-data";
 import { loadAffinityCatalogFromDir } from "@pob4agents/importers";
 import { buildAffinityAuditFindings } from "../src/audit/affinity_audit.js";
 import {

@@ -7,8 +7,8 @@ import {
   readBooleanOr,
   readNumberOr,
   readStringOr,
-  VALID_POE2_EQUIPMENT_SLOTS,
 } from "@pob4agents/core";
+import { VALID_POE2_EQUIPMENT_SLOTS } from "@pob4agents/game-data";
 import {
   isZhDisplayLang,
   pickLocalizedClassField,

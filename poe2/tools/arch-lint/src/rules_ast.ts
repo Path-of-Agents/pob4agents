@@ -500,7 +500,7 @@ export function checkCodeFileAst(
           file: relPosixPath,
           line: startLine(node),
           message: `Isomorphic package '${ownerWs.name}' src/ must not reference Node/OS global '${node.name}'.`,
-          fix: "Keep packages/{schema,core,craft,solvers}/src free of process/Buffer/__dirname/__filename globals.",
+          fix: "Keep packages/{schema,core,game-data,craft,solvers}/src free of process/Buffer/__dirname/__filename globals.",
         });
       } else if (
         (node.type === "MemberExpression" || node.type === "OptionalMemberExpression") &&

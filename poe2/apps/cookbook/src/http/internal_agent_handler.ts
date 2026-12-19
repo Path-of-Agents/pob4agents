@@ -5,8 +5,8 @@ import {
   hasForbiddenSubmissionControlChars,
   hasPrototypePollutionKey,
   isRecord,
-  validateCookbookSubmissionV2,
 } from "@pob4agents/core";
+import { validateCookbookSubmissionV2 } from "@pob4agents/game-data";
 import { isLoopbackAddress } from "../security/client_ip.js";
 import { checkUnknownPayloadKeysBounded } from "../security/submission_schema.js";
 import { sendJson } from "./headers.js";

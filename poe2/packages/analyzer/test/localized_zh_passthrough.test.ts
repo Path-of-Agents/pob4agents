@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { EMPTY_COOKBOOK_RUNTIME_BUNDLE, isRecord, xmlToShareCode } from "@pob4agents/core";
+import { isRecord, xmlToShareCode } from "@pob4agents/core";
+import { EMPTY_COOKBOOK_RUNTIME_BUNDLE } from "@pob4agents/game-data";
 import { captureDigest, compactDigestSummary } from "@pob4agents/lua-bridge";
 import { UnsupportedModsAuditSchema } from "@pob4agents/schema";
 import {

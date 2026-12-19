@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  isRecord,
-  readOptionalString,
-  readStringOr,
-  resolveLocalizedPoe2ClassName,
-  resolvePoe2ClassLocale,
-} from "@pob4agents/core";
+import { isRecord, readOptionalString, readStringOr } from "@pob4agents/core";
+import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
 
 import {
   CORE_STAT_KEYS,

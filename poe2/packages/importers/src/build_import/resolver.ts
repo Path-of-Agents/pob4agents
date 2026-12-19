@@ -6,17 +6,19 @@ import {
   EXIT_CODES,
   echoPath,
   err,
-  extractLuaTableBody,
-  forEachLuaIdBlock,
   isRecord,
   MAX_SHARE_XML_BYTES,
   ok,
   ownValue,
-  parseTreeVersionTuple,
   type Result,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import {
+  extractLuaTableBody,
+  forEachLuaIdBlock,
+  parseTreeVersionTuple,
+  validateBuildXml,
+} from "@pob4agents/game-data";
 import { findTreeLua, loadClassSpecsFromTree } from "@pob4agents/lua-bridge";
 import {
   assertNotOffline,

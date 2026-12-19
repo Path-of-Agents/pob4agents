@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import type { NodeUnlockContext } from "@pob4agents/core";
+import type { NodeUnlockContext } from "@pob4agents/game-data";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import type { EvalNodePathCandidate } from "@pob4agents/schema";
 import {

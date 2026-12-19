@@ -8,9 +8,9 @@ import {
   echoUrl,
   redactSecrets,
   trimTrailingChars,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import {
   buildPassiveTreeClassLookup,
   type PassiveTreeClassSpec,

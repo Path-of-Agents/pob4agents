@@ -292,7 +292,7 @@ const CookbookSubmissionV2BaseSchema = z
  *
  * For full runtime intake security (recursive prototype-pollution key checks, control-character
  * checks, EN/ZH prompt-injection / HTML scanning via `scanCookbookInjection`, and `mechanics_cookbook`
- * overlap warnings), call `validateCookbookSubmissionV2` in `@pob4agents/core`.
+ * overlap warnings), call `validateCookbookSubmissionV2` in `@pob4agents/game-data`.
  */
 export const CookbookSubmissionV2Schema = CookbookSubmissionV2BaseSchema.superRefine(
   (entry, ctx) => {

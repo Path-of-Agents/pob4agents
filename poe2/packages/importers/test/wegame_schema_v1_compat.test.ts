@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { validateBuildXml } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { synthesizeWeGameJewelItem } from "../src/build_import/wegame/jewel_extract.js";
 import { CHARACTER_RUNE_SLOTS } from "../src/build_import/wegame/tables.js";

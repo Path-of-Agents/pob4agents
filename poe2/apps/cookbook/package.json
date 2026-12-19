@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@pob4agents/core": "workspace:*",
+    "@pob4agents/game-data": "workspace:*",
     "@pob4agents/schema": "workspace:*",
     "zod": "catalog:"
   },

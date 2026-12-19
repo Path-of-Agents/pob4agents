@@ -12,8 +12,8 @@ import {
   isRecord,
   shareCodeToXml,
   stripUtf8Bom,
-  validateUrl,
 } from "@pob4agents/core";
+import { validateUrl } from "@pob4agents/game-data";
 import type { CliIo, ClipboardExecResult, ClipboardExecRunner } from "./types.js";
 
 const POE1_XML_ROOT_RE = /<PathOfBuilding(?:\s|>)/i;

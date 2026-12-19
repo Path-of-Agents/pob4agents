@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@pob4agents/core": "workspace:*",
+    "@pob4agents/game-data": "workspace:*",
     "@pob4agents/lua-bridge": "workspace:*",
     "@pob4agents/platform": "workspace:*",
     "@pob4agents/schema": "workspace:*"

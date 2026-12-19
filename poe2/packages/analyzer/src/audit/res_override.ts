@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { isToggleableActiveItemSlot, readStringOr } from "@pob4agents/core";
+import { readStringOr } from "@pob4agents/core";
+import { isToggleableActiveItemSlot } from "@pob4agents/game-data";
 import {
   type EquippedItemRawTuple,
   type ResOverrideScanResult,

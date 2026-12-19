@@ -17,13 +17,12 @@ import {
   AppError,
   EXIT_CODES,
   GAME_ID,
-  normalizeAscendancyIdentity,
   readNonBlankString,
   readOptionalBoolean,
   readOptionalNumber,
-  validateBuildXml,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { normalizeAscendancyIdentity, validateBuildXml } from "@pob4agents/game-data";
 import { buildTreeDisconnectedWsContext, extractActiveSpecNodeIds } from "@pob4agents/importers";
 import { cleanPointsRecord, normalizeSlotName, pushUndoEntry } from "@pob4agents/lua-bridge";
 import {

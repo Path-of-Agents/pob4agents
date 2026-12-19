@@ -11,13 +11,13 @@ import {
   isUnknownArray,
   MAX_SHARE_XML_BYTES,
   ownValue,
-  parseSquireSignalsFromXml,
   readOptionalNumber,
   readOptionalString,
   redactSecrets,
   trimOuterChars,
   trimTrailingChars,
 } from "@pob4agents/core";
+import { parseSquireSignalsFromXml } from "@pob4agents/game-data";
 import {
   assertNotOffline,
   atomicWriteFile,

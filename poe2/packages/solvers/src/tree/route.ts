@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { evaluateWeaponSetEligibility, type NodeUnlockContext } from "@pob4agents/core";
+import { evaluateWeaponSetEligibility, type NodeUnlockContext } from "@pob4agents/game-data";
 import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
   type TreeRouteConflictEntry,

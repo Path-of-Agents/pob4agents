@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { translatePoe2ClassOrAscendancy } from "@pob4agents/core";
+import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
 import { extractActiveSpecNodeIds } from "./classify.js";
 import { extractEquippedItemsFromXml, parseBuildMetaFromXml } from "./fixups/scan.js";
 import { readXmlAttr } from "./xml_text.js";

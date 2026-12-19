@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { AppError, EXIT_CODES, foldHan, normalizeLookupKey, ownValue } from "@pob4agents/core";
 import {
-  AppError,
   checkPoe1BaseHallucination,
   detectStaleBase,
-  EXIT_CODES,
-  foldHan,
-  normalizeLookupKey,
-  ownValue,
   POE2_RUNE_RENAME_PAIRS,
   searchPoe2ClassOrAscendancyI18n,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import type { StaleBaseWarning, Trade2Realm } from "@pob4agents/schema";
 import { matchesNeedle, queryGemsData } from "./data_query_gems.js";
 import { queryTreeData } from "./data_query_tree.js";

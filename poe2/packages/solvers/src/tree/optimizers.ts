@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { collectLockedNodeIds, type NodeUnlockContext } from "@pob4agents/core";
+import { collectLockedNodeIds, type NodeUnlockContext } from "@pob4agents/game-data";
 import { goldRespecCostForLevel } from "../rune/catalog.js";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import { bfsDistancesFromSources, reconstructPath, steinerShortestPath } from "./steiner.js";

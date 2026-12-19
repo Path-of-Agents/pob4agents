@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { matchingBraceEnd } from "@pob4agents/core";
+import { matchingBraceEnd } from "@pob4agents/game-data";
 
 export {
   buildGemQualityRulesFromLua,

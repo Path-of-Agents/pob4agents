@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  AppError,
-  type BridgeTransport,
-  EMPTY_COOKBOOK_RUNTIME_BUNDLE,
-  err,
-  ok,
-} from "@pob4agents/core";
+import { AppError, type BridgeTransport, err, ok } from "@pob4agents/core";
+import { EMPTY_COOKBOOK_RUNTIME_BUNDLE } from "@pob4agents/game-data";
 import { DiagnoseOutputSchema, UnsupportedModsAuditSchema } from "@pob4agents/schema";
 import { classifyWeaponSetSwapFinding } from "../src/audit/rules.js";
 import { diagnoseBuild, triageRedTextProbe } from "../src/index.js";

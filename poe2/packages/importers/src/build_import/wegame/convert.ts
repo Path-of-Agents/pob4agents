@@ -3,15 +3,17 @@ import {
   AppError,
   EXIT_CODES,
   isRecord,
-  isSquireSkillGemIdentity,
   ownValue,
   readNonBlankString,
   readOptionalNumber,
   readOptionalString,
+} from "@pob4agents/core";
+import {
+  isSquireSkillGemIdentity,
   SQUIRE_ASCENDANCY_NODE_ID,
   SQUIRE_SKILL_NAME,
   validateBuildXml,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { MAX_CHARACTER_LEVEL } from "@pob4agents/schema";
 import { escapeXmlText, pob2XmlAttr } from "../xml_text.js";
 import { extractEquipmentJewelBindings } from "./equipment_jewels.js";

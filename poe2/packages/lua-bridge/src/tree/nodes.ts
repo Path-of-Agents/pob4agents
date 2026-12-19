@@ -5,7 +5,7 @@ import {
   luaTopLevelFields,
   type NodeUnlockConstraint,
   parseLuaIntTable,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 
 /** `name = value` or `["name"] = value` at the top level of a node block. */
 function luaField(name: string, value: string): RegExp {

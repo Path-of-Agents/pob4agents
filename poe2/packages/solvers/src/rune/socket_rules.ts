@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
   AppError,
-  classifyImmutableItemFlagLine,
-  detectImmutableItemFlag,
   EXIT_CODES,
   err,
   ok,
@@ -10,6 +8,7 @@ import {
   parseColonHeaderValue,
   type Result,
 } from "@pob4agents/core";
+import { classifyImmutableItemFlagLine, detectImmutableItemFlag } from "@pob4agents/game-data";
 import {
   lookupRune,
   type RuneEntry,

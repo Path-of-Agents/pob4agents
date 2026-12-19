@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { collectLockedNodeIds, type NodeUnlockContext, ownValue } from "@pob4agents/core";
+import { ownValue } from "@pob4agents/core";
+import { collectLockedNodeIds, type NodeUnlockContext } from "@pob4agents/game-data";
 import { compareAscii, roundDecimals } from "../shared/guards.js";
 import { bfsDistancesFromSources, reconstructPath } from "./steiner.js";
 import type { TreeGraph, TreeNode } from "./types.js";

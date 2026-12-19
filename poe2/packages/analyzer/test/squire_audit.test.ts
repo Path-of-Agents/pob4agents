@@ -12,7 +12,8 @@ import {
   runBridgeLoadWithFixups,
   runDeepAudit,
 } from "@pob4agents/analyzer";
-import { AppError, ok, SQUIRE_ASCENDANCY_NODE_ID, xmlToShareCode } from "@pob4agents/core";
+import { AppError, ok, xmlToShareCode } from "@pob4agents/core";
+import { SQUIRE_ASCENDANCY_NODE_ID } from "@pob4agents/game-data";
 import { SquireSummarySchema } from "@pob4agents/schema";
 import { buildSquireAuditFindings, inspectSquireSummary } from "../src/squire.js";
 import { inspectSquireSummaryForWorker } from "../src/squire_worker.js";

@@ -6,7 +6,7 @@ import {
   luaTopLevelFields,
   splitTopLevelLuaEntries,
   stripLuaComments,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { resolveGameDir } from "../paths.js";
 
 const LUA_OWN_FIELD_SCAN_RE =

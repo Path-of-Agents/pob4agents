@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  CrossGameError,
-  checkInputItemRaw,
-  checkPoe1BaseHallucination,
-  ownValue,
-} from "@pob4agents/core";
+import { CrossGameError, ownValue } from "@pob4agents/core";
+import { checkInputItemRaw, checkPoe1BaseHallucination } from "@pob4agents/game-data";
 import { encodeTrade2SearchUrl, makeSecurableStatus, type Realm } from "../shared/guards.js";
 import {
   classifyExplicitTabletMods,

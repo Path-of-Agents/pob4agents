@@ -5,9 +5,9 @@ import {
   EXIT_CODES,
   echoArg,
   GAME_ID,
-  isSquireItemSetTitle,
   readStringOr,
 } from "@pob4agents/core";
+import { isSquireItemSetTitle } from "@pob4agents/game-data";
 import {
   captureDigest,
   type DigestDiff,

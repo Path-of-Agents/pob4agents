@@ -17,10 +17,9 @@ import {
   parseChangelogLang,
   readStringOr,
   shareCodeToXml,
-  validateBuildXml,
-  validateUrl,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { validateBuildXml, validateUrl } from "@pob4agents/game-data";
 import {
   type BuildShareProvider,
   isD2CoreUrl,

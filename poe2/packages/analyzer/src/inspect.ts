@@ -3,15 +3,17 @@ import {
   type BridgeTransport,
   GAME_ID,
   isRecord,
+  readOptionalString,
+  readStringOr,
+  stripPobColorCodes,
+} from "@pob4agents/core";
+import {
   isSquireItemSetTitle,
   normalizePoe2EquipmentSlot,
   normalizeSquireEquipmentSlot,
-  readOptionalString,
-  readStringOr,
   resolveLocalizedPoe2ClassName,
   resolvePoe2ClassLocale,
-  stripPobColorCodes,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { decodeXmlEntities } from "@pob4agents/importers";
 import {
   captureDigest,

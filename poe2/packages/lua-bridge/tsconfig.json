@@ -7,5 +7,10 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts", "test/**/*.ts"],
-  "references": [{ "path": "../schema" }, { "path": "../core" }, { "path": "../platform" }]
+  "references": [
+    { "path": "../schema" },
+    { "path": "../core" },
+    { "path": "../game-data" },
+    { "path": "../platform" }
+  ]
 }

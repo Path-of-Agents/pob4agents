@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { foldHan, HAS_CJK_RE, ownValue, POE1_ZH_TO_POE2_ALIAS } from "@pob4agents/core";
+import { foldHan, HAS_CJK_RE, ownValue } from "@pob4agents/core";
+import { POE1_ZH_TO_POE2_ALIAS } from "@pob4agents/game-data";
 import {
   buildSortedBaseSubstringIndex,
   compactAsciiAlnum,

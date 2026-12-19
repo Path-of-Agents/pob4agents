@@ -1,7 +1,7 @@
 # PoE2 1.0 Unverified / Unmeasured Mechanics Quarantine
 
 本文件严格隔离**尚未取得 PoB2 `1_0`（`v0.26.0`）`.lua` 源码、官方 1.0 补丁说明或 `poe2db.tw` 确定性出处**的社区假设、未实装表项与估算值。
-**铁律**：本文件所列条目**严禁**冒充精确官方公式写入 `poe2/packages/core/src/guardrails/` 或 `poe2/assets/data/mechanics_facts.json` 知识卡。
+**铁律**：本文件所列条目**严禁**冒充精确官方公式写入 `poe2/packages/game-data/src/` 或 `poe2/assets/data/mechanics_facts.json` 知识卡。
 
 > **1.0 隔离解除说明**：PoE2 `1.0.0` *Conquerors of Wraeclast*（《瓦尔克拉斯征服者》）完整英文官方 Patch Notes（`pathofexile2.com/community/post/683`，含 12/08–12/11 终稿）与 PoB2 正式版 `v0.26.0`（`3d6df1a6`，原生 `TreeData/1_0/tree.lua`）均已落地；原「PoE2 1.0 上线日期与未实装职业数值 / 8 职业 23 升华」隔离项已正式解除，现网基线为 **10 职业 / 27 升华**（新增 `The Duelist`：骑士 `The Knight` / 武器大师 `The Master at Arms`；`The Shadow`：刺客 `The Assassin` / 潜行者 `The Infiltrator`），`mechanics_facts.json` 全部 65 张知识卡亦已核销至 `1.0.0`。下表仅保留 1.0 下仍缺实测权重或 PoB2 尚未模拟的隔离项。
 

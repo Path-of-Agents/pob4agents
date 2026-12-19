@@ -2,14 +2,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { AppError, EXIT_CODES, echoPath } from "@pob4agents/core";
 import {
   type AffinityCatalogIndex,
-  AppError,
   createAffinityCatalogIndex,
-  EXIT_CODES,
-  echoPath,
   parseAffinityCatalog,
-} from "@pob4agents/core";
+} from "@pob4agents/game-data";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 
 const AFFINITY_CATALOG_FILENAME = "affinity_catalog.json.gz";

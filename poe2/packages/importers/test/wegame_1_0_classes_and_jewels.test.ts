@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { validateBuildXml } from "@pob4agents/core";
+import { validateBuildXml } from "@pob4agents/game-data";
 import { locatePoe2Assets, parseJewelSlotsFromLua } from "@pob4agents/lua-bridge";
 import { convertWeGameBundleToPob2Xml } from "../src/build_import/wegame/convert.js";
 import { buildWeGameConvertOptionsFromEngine } from "../src/build_import/wegame/engine_options.js";

@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  AppError,
-  EXIT_CODES,
-  echoArg,
-  foldHan,
-  normalizeLookupKey,
-  type SupportMatcherActivePartInput,
-  type SupportMatcherSupportInput,
-} from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoArg, foldHan, normalizeLookupKey } from "@pob4agents/core";
+import type {
+  SupportMatcherActivePartInput,
+  SupportMatcherSupportInput,
+} from "@pob4agents/game-data";
 import type { Trade2Realm } from "@pob4agents/schema";
 import { getGemGrantedEffectIds } from "./gem_quality_parser.js";
 import {
