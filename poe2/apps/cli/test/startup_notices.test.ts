@@ -26,6 +26,9 @@ Initial release 0.1.0.
 `;
 
 const STALE_SKILL = "# stale skill\n";
+// zh-CN, the default display language.
+const UPGRADE_NOTICE =
+  "[pob2] 已从 0.1.0 更新到 0.1.2；运行 `pob2 changelog --since 0.1.0` 查看更新说明。";
 
 interface Sandbox {
   readonly homeDir: string;
@@ -115,10 +118,62 @@ describe("startup notices and the startup skill scan", () => {
       // Online, the same command announces the upgrade and refreshes the skill.
       const online = await box.run(["about"]);
       assert.equal(online.code, 0, online.stdout + online.stderr);
-      assert.ok(online.stdout.includes("Major update 0.1.2"));
-      assert.match(online.stderr, /Auto-refreshed global agent skill/);
+      const lines = online.stderr.trimEnd().split("\n");
+      assert.equal(lines[0], UPGRADE_NOTICE);
+      assert.match(lines[1] ?? "", /^\[pob2\] Auto-refreshed global agent skill: /);
+      assert.equal(lines.length, 2);
       assert.notEqual(fs.readFileSync(path.join(box.skillDir, "SKILL.md"), "utf8"), STALE_SKILL);
       assert.equal(readSeenVersion(box.runtimeDir), "0.1.2");
+      assert.equal(online.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
     });
+  });
+
+  it("says nothing about an upgrade whose watermark cannot be saved, on any run", async () => {
+    await withSandbox("pob2-startup-readonly-", async (box) => {
+      const watermark = path.join(box.runtimeDir, "changelog_seen.txt");
+      fs.chmodSync(watermark, 0o444);
+      const quietSkill = { POB2_NO_SKILL_SYNC: "1" };
+      try {
+        let writable = true;
+        try {
+          fs.writeFileSync(watermark, "0.1.0\n", "utf8");
+        } catch {
+          writable = false;
+        }
+        // Root writes through a read-only file; the case needs a runtime dir it cannot change.
+        if (!writable) {
+          for (let run = 0; run < 2; run += 1) {
+            const res = await box.run(["about"], quietSkill);
+            assert.equal(res.code, 0, res.stdout + res.stderr);
+            assert.equal(res.stderr, "", `run ${run + 1}`);
+            assert.equal(res.stdout.includes(CHANGELOG_BEGIN_MARKER), false);
+            assert.equal(readSeenVersion(box.runtimeDir), "0.1.0");
+          }
+        }
+      } finally {
+        fs.chmodSync(watermark, 0o644);
+      }
+
+      // Once it can be saved, the notice comes once.
+      const first = await box.run(["about"], quietSkill);
+      assert.equal(first.stderr, `${UPGRADE_NOTICE}\n`);
+      const second = await box.run(["about"], quietSkill);
+      assert.equal(second.stderr, "");
+    });
+  });
+
+  it("gives the line in the display language: zh-CN by default, English when chosen", async () => {
+    const english =
+      "[pob2] Updated from 0.1.0 to 0.1.2; run `pob2 changelog --since 0.1.0` to read the release notes.";
+    for (const [chosen, line] of [
+      [{}, UPGRADE_NOTICE],
+      [{ POB2_LANG: "en" }, english],
+    ] as const) {
+      await withSandbox("pob2-startup-lang-", async (box) => {
+        const res = await box.run(["about"], { POB2_NO_SKILL_SYNC: "1", ...chosen });
+        assert.equal(res.code, 0, res.stdout + res.stderr);
+        assert.equal(res.stderr, `${line}\n`, JSON.stringify(chosen));
+      });
+    }
   });
 });

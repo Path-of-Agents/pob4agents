@@ -181,7 +181,8 @@ export async function runCli(
       assetsDir: options.assetsDir,
     });
     if (notice !== null) {
-      io.stdout(`\n${redactSecrets(notice)}\n`);
+      // stderr, so stdout carries the command's answer and nothing else (#359).
+      io.stderr(`${redactSecrets(notice)}\n`);
     }
   }
 

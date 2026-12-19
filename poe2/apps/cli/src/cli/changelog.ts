@@ -10,7 +10,6 @@ import {
   compareSemver,
   EXIT_CODES,
   echoArg,
-  formatChangelogText,
   isTruthyEnv,
   normalizeChangelogLang,
   parseChangelogLang,
@@ -421,20 +420,37 @@ export function consumeStartupChangelogNotice(options: StartupChangelogOptions):
     env,
     runtimeDir,
   });
+  const lang = options.lang ?? resolveDefaultChangelogLang(env, runtimeDir);
   const payload = buildChangelogPayload({
     installed: currentVersion,
     markdown,
     since: seen,
     upTo: currentVersion,
-    lang: options.lang ?? resolveDefaultChangelogLang(env, runtimeDir),
+    lang,
     announcedOnly: true,
     releasesUrl,
   });
-  const notice =
-    payload.notes.length > 0 && payload.text.trim().length > 0
-      ? formatChangelogText(payload)
-      : null;
+  const hasNotes = payload.notes.length > 0 && payload.text.trim().length > 0;
 
-  writeSeenVersion(runtimeDir, currentVersion);
-  return notice;
+  // Saved before anything is said: where it cannot be saved (a read-only runtime dir), the
+  // notice would otherwise come back on every run. Such a run stays silent instead (#359).
+  if (!writeSeenVersion(runtimeDir, currentVersion) || !hasNotes) {
+    return null;
+  }
+  return formatUpgradeNotice(seen, currentVersion, lang);
+}
+
+/**
+ * One plain line for stderr, in the display language the notes would have used (Chinese for
+ * zh-CN and zh-TW, as the notes have one Chinese text); `pob2 changelog` prints the notes.
+ */
+export function formatUpgradeNotice(
+  fromVersion: string,
+  toVersion: string,
+  lang: ChangelogLang,
+): string {
+  const command = `\`pob2 changelog --since ${fromVersion}\``;
+  return lang === "en"
+    ? `[pob2] Updated from ${fromVersion} to ${toVersion}; run ${command} to read the release notes.`
+    : `[pob2] 已从 ${fromVersion} 更新到 ${toVersion}；运行 ${command} 查看更新说明。`;
 }
