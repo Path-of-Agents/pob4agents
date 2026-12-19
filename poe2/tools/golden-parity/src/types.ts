@@ -26,7 +26,6 @@ export interface ParityPaths {
   readonly metaFixtureDir: string;
   readonly driftedMetaDir: string;
   readonly fixturesDir: string;
-  readonly buildsDir: string;
   readonly tabletsDir: string;
   readonly tabletsManifestPath: string;
   readonly riskySummaryPath: string;

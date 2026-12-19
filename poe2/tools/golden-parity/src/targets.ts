@@ -72,7 +72,6 @@ export function resolveParityPaths(repoRoot = discoverRepoRoot()): ParityPaths {
     metaFixtureDir,
     driftedMetaDir,
     fixturesDir,
-    buildsDir,
     tabletsDir,
     tabletsManifestPath: path.join(tabletsDir, "manifest.json"),
     riskySummaryPath: path.join(buildsDir, "sample_summary_risky.json"),
