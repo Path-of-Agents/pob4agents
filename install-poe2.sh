@@ -317,17 +317,37 @@ restore_previous_build() {
   if [ -e "$1.old" ]; then mv "$1.old" "$1" || say "Could not restore the previous build; it is in $1.old."; fi
 }
 
+# Prints why a stage cannot be installed. An archive with sea-files.txt names every file it ships;
+# one without (releases before the list) is held to the names they all have.
+check_stage_layout() { # stage-dir
+  local f
+  if [ ! -f "$1/sea-files.txt" ]; then
+    [ -x "$1/pob2" ] && [ -f "$1/cpu_worker.cjs" ] && [ -f "$1/assets/ssot/lua/headless_runner.lua" ] && [ -x "$1/runtime/bin/luajit" ] && [ -f "$1/runtime/bin/lua-utf8.so" ] && return 0
+    echo "missing pob2, cpu_worker.cjs, assets/ssot/lua/headless_runner.lua, or bundled runtime/bin/{luajit,lua-utf8.so}."
+    return 1
+  fi
+  [ -s "$1/sea-files.txt" ] || { echo "sea-files.txt is empty."; return 1; }
+  while IFS= read -r f || [ -n "$f" ]; do
+    case "/$f/" in
+      *[\\:$'\r']* | *//* | */./* | */../*) echo "sea-files.txt entry '$f' is not a safe relative path."; return 1 ;;
+    esac
+    [ -f "$1/$f" ] || { echo "'$f' is listed in sea-files.txt but missing."; return 1; }
+    [ "$f" != runtime/bin/luajit ] || [ -x "$1/$f" ] || { echo "$f is not executable."; return 1; }
+  done <"$1/sea-files.txt" || { echo "cannot read sea-files.txt."; return 1; }
+  [ -x "$1/pob2" ] || { echo "pob2 is missing or not executable."; return 1; }
+}
+
 install_build() { # archive
-  local install_dir bin_dir stage link version moved_link=0
+  local install_dir bin_dir stage link version why moved_link=0
   install_dir="${POB2_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pob4agents2/bin}"
   bin_dir="${POB2_BIN_DIR:-$HOME/.local/bin}"
   stage="${install_dir}.new"
   rm -rf "$stage"
   mkdir -p "$stage" "$bin_dir" || return 2
   tar -xzf "$1" -C "$stage" || { rm -rf "$stage"; return 2; }
-  if [ ! -x "$stage/pob2" ] || [ ! -f "$stage/cpu_worker.cjs" ] || [ ! -f "$stage/assets/ssot/lua/headless_runner.lua" ] || [ ! -x "$stage/runtime/bin/luajit" ] || [ ! -f "$stage/runtime/bin/lua-utf8.so" ]; then
+  if ! why="$(check_stage_layout "$stage")"; then
     rm -rf "$stage"
-    die "Invalid SEA archive layout: missing pob2, cpu_worker.cjs, assets/ssot/lua/headless_runner.lua, or bundled runtime/bin/{luajit,lua-utf8.so}."
+    die "Invalid SEA archive layout: $why"
   fi
   if ! "$stage/pob2" --version >/dev/null 2>&1; then
     rm -rf "$stage"
@@ -394,6 +414,41 @@ backend_passes_multikey() { # backend
   rm -rf "$d"
   return "$ok"
 }
+
+# check_stage_layout on stub stages; the subshell always removes its temp dir.
+self_test_layout() (
+  s="$(mktemp -d)"
+  trap 'rm -rf "$s"' EXIT
+  mkdir -p "$s/assets/ssot/lua" "$s/runtime/bin"
+  for f in pob2 cpu_worker.cjs assets/ssot/lua/headless_runner.lua runtime/bin/luajit runtime/bin/lua-utf8.so; do : >"$s/$f"; done
+  chmod +x "$s/pob2" "$s/runtime/bin/luajit"
+  check_stage_layout "$s" >/dev/null || die "Layout self-test: fixed names refused."
+  rm "$s/cpu_worker.cjs"
+  printf '%s\n' pob2 runtime/bin/luajit sea-files.txt >"$s/sea-files.txt"
+  check_stage_layout "$s" >/dev/null || die "Layout self-test: complete list refused."
+  chmod -x "$s/pob2"
+  if check_stage_layout "$s" >/dev/null; then die "Layout self-test: non-executable pob2 accepted."; fi
+  chmod +x "$s/pob2"; chmod -x "$s/runtime/bin/luajit"
+  if check_stage_layout "$s" >/dev/null; then die "Layout self-test: non-executable listed luajit accepted."; fi
+  printf '%s\n' pob2 sea-files.txt >"$s/sea-files.txt"
+  check_stage_layout "$s" >/dev/null || die "Layout self-test: unlisted luajit required."
+  if [ "$(id -u)" -ne 0 ]; then # root reads a mode-000 file
+    chmod 000 "$s/sea-files.txt"
+    if check_stage_layout "$s" >/dev/null 2>&1; then die "Layout self-test: unreadable list accepted."; fi
+    rm -f "$s/sea-files.txt"
+  fi
+  chmod +x "$s/runtime/bin/luajit"
+  printf 'pob2\ncpu_worker.cjs\n' >"$s/sea-files.txt"
+  if check_stage_layout "$s" >/dev/null; then die "Layout self-test: missing listed file accepted."; fi
+  for f in "../${s##*/}/pob2" /pob2 ./pob2 'a\b' C:/pob2 '' $'pob2\r'; do
+    printf 'pob2\n%s\n' "$f" >"$s/sea-files.txt"
+    case "$(check_stage_layout "$s")" in *"not a safe"*) ;; *) die "Layout self-test: unsafe entry '$f' accepted." ;; esac
+  done
+  : >"$s/sea-files.txt"
+  if check_stage_layout "$s" >/dev/null; then die "Layout self-test: empty list accepted."; fi
+  rm "$s/sea-files.txt"
+  if check_stage_layout "$s" >/dev/null; then die "Layout self-test: missing fixed name accepted."; fi
+)
 
 self_test() {
   local b found=0 d
@@ -500,7 +555,8 @@ EOF
   sync_missing="$(sync_post_install_skills "$d/missing-pob2")"
   [ -z "$sync_missing" ] || { rm -rf "$d"; die "SkillSync self-test: expected silent no-op on missing binary."; }
   rm -rf "$d"
-  say "Ed25519 + mirror + source + pure-SEA + timeout + skill-sync self-test passed."
+  self_test_layout
+  say "Ed25519 + mirror + source + pure-SEA + timeout + skill-sync + layout self-test passed."
 }
 
 main() {
