@@ -241,6 +241,10 @@ export function resolveDefaultLeagueFromMetaDir(
   return "Standard";
 }
 
+/** How to name a waystone brick table, for any error about the one that could not be found. */
+export const WAYSTONE_BRICKS_FILE_HINT =
+  "Pass --bricks-file <path> or set POB2_WAYSTONE_BRICKS_PATH to an existing file; without either, pob2 reads 'data/waystone_bricks.json' in its assets directory.";
+
 /**
  * Load and validate `waystone_bricks.json` from an explicit file path.
  */
@@ -253,7 +257,7 @@ export function loadWaystoneBricksFromFile(filePath: string): WaystoneBricksDoc 
       `Could not locate waystone_bricks.json asset: ${echoPath(resolvedPath)}`,
       {
         exitCode: EXIT_CODES.ENGINE_UNAVAILABLE,
-        hint: "Pass --bricks-file <path> or set POB2_WAYSTONE_BRICKS_PATH to an existing file; without either, pob2 reads 'data/waystone_bricks.json' in its assets directory.",
+        hint: WAYSTONE_BRICKS_FILE_HINT,
       },
     );
   }

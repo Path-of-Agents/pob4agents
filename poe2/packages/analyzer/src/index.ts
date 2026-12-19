@@ -33,6 +33,7 @@ export {
   loadTrade2MetaBundleFromDir,
   loadWaystoneBricksFromFile,
   resolveDefaultLeagueFromMetaDir,
+  WAYSTONE_BRICKS_FILE_HINT,
 } from "./ssot_loaders.js";
 export { buildVersionStamp, TARGET_GAME_PATCH } from "./version_stamp.js";
 export {
