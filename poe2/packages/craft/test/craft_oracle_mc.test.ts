@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
  * Independent zero-coupling Monte Carlo oracle verification for `@pob4agents/craft`.
- * - Static isolation: `oracle_cleanroom_sim.ts` imports ZERO production modules.
- * - Tier A: 12+ core actions x 4 bases (+ Fracture/Light/Catalysing) x N = 20,000 (4.5 sigma).
- * - Tier B: 5 representative ssp_v2 policies replayed end-to-end on concrete items (N = 2,000).
+ * - AST isolation (`@babel/parser`): `oracle_cleanroom_sim.ts` imports ZERO production modules.
+ * - Deterministic pool & legality checks: Staves ilvl=82/floor=70 ladder, forcedMods parity,
+ *   Gnawed ilvl<=64 cap, boss-omen base-slug guards, omen-lever compatibility, fractured Essences.
+ * - Tier A: full action matrix directly via `executeConcreteStep` (N = 20,000, 4.5 sigma).
+ * - Tier B: 5 representative ssp_v2 policies (incl. multi-target Rare/Exalt/Annul/Bone/Alloy/Catalysing)
+ *   replayed end-to-end on concrete items (N = 2,000), zero unmapped-state fallback, strict CI.
  */
 
 import assert from "node:assert/strict";
@@ -11,6 +14,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "@babel/parser";
+import { isRecord } from "@pob4agents/core";
 import {
   type BaseItemEntry,
   type CraftingMod,
@@ -38,12 +43,16 @@ import type {
   WhittleSafetyCode,
 } from "../src/ssp_v2/types.js";
 import * as sim from "./oracle_cleanroom_sim.js";
-import { loadRealEngine } from "./ssot_fixture_loader.js";
+import { loadRealEngine, loadRealStore } from "./ssot_fixture_loader.js";
 
 const [TIER_A_N, TIER_B_N, SIGMA] = [20_000, 2_000, 4.5] as const;
 const CAT_RE = /\d+%\s+([a-z]+)\s+催化剂品质/;
-const BOSS_MAP = new Map([["Omen of the Liege", "amanamu"]]);
 const [EX, CH, AN] = ["Exalted Orb", "Chaos Orb", "Orb of Annulment"] as const;
+const BANNED_LOADER_NAMES: ReadonlySet<string> = new Set([
+  "require",
+  "createRequire",
+  "getBuiltinModule",
+]);
 const o = (s: string): readonly [string] => [`Omen of ${s}`];
 const BASES = [
   { name: "Amethyst Ring", slug: "Rings", ilvl: 82, bone: "Ancient Collarbone", cat: "life" },
@@ -51,6 +60,7 @@ const BASES = [
   { name: "Gemini Bow", slug: "Bows", ilvl: 82, bone: "Ancient Jawbone", cat: null },
   { name: "Volatile Wand", slug: "Wands", ilvl: 82, bone: "Ancient Jawbone", cat: null },
 ] as const;
+
 type SSet = ReadonlySet<string>;
 type CRow = readonly [
   string,
@@ -63,8 +73,66 @@ type CRow = readonly [
   number?,
   (string | null)?,
 ];
-const hitArr = (c: sim.WeightedCdf, t: SSet) =>
-  Uint8Array.from(c.mods, (m) => (t.has(m.modId) ? 1 : 0));
+
+function collectStaticImportSpecifiers(source: string): string[] {
+  const ast = parse(source, { sourceType: "module", plugins: ["typescript"] });
+  const specs: string[] = [];
+  const checkStr = (node: unknown, ctx: string): void => {
+    assert.ok(
+      isRecord(node) && node.type === "StringLiteral" && typeof node.value === "string",
+      `Non-literal module specifier in ${ctx}`,
+    );
+    specs.push(node.value);
+  };
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (!isRecord(node) || typeof node.type !== "string") return;
+    if (
+      node.type === "ImportDeclaration" ||
+      node.type === "ExportAllDeclaration" ||
+      (node.type === "ExportNamedDeclaration" && node.source !== null && node.source !== undefined)
+    ) {
+      checkStr(node.source, node.type);
+    } else if (node.type === "ImportExpression") {
+      checkStr(node.source, "ImportExpression");
+    } else if (node.type === "CallExpression") {
+      const callee = node.callee;
+      if (isRecord(callee) && callee.type === "Import") {
+        const args = Array.isArray(node.arguments) ? node.arguments : [];
+        checkStr(args[0], "import()");
+      } else if (
+        isRecord(callee) &&
+        callee.type === "Identifier" &&
+        typeof callee.name === "string" &&
+        BANNED_LOADER_NAMES.has(callee.name)
+      ) {
+        assert.fail(`Forbidden dynamic loader call '${callee.name}()' in oracle_cleanroom_sim.ts`);
+      } else if (
+        isRecord(callee) &&
+        callee.type === "MemberExpression" &&
+        isRecord(callee.property) &&
+        callee.property.type === "Identifier" &&
+        typeof callee.property.name === "string" &&
+        BANNED_LOADER_NAMES.has(callee.property.name)
+      ) {
+        assert.fail(
+          `Forbidden dynamic loader member '.${callee.property.name}()' in oracle_cleanroom_sim.ts`,
+        );
+      }
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "loc" || k === "start" || k === "end" || k === "tokens" || k === "comments")
+        continue;
+      if (typeof v === "object" && v !== null) visit(v);
+    }
+  };
+  visit(ast.program);
+  return specs;
+}
+
 function topFam(mods: readonly ModEntry[], excl: SSet): Set<string> {
   const byF = new Map<string, { w: number; ids: string[] }>();
   for (const m of mods) {
@@ -79,6 +147,7 @@ function topFam(mods: readonly ModEntry[], excl: SSet): Set<string> {
   if (!top) throw new Error("No eligible target family");
   return new Set(top.ids);
 }
+
 function toSimMod(b: sim.CleanroomBundle, slug: string, cm: CraftingMod): sim.SimMod {
   const f = b
     .getSlugMods(slug)
@@ -86,43 +155,15 @@ function toSimMod(b: sim.CleanroomBundle, slug: string, cm: CraftingMod): sim.Si
   if (!f) throw new Error(`Missing cleanroom mod ${slug}:${cm.modId}`);
   return { ...f, fractured: cm.fractured, isCrafted: cm.isCrafted, isDesecrated: cm.isDesecrated };
 }
-function assertBinom(label: string, emp: number, exp: number): void {
+
+function assertBinom(label: string, emp: number, exp: number, n = TIER_A_N): void {
   if (exp <= 0 || exp >= 1) assert.equal(emp, exp, `${label}: expected ${exp}, got ${emp}`);
   else {
-    const z = Math.abs(emp - exp) / Math.sqrt((exp * (1 - exp)) / TIER_A_N);
+    const z = Math.abs(emp - exp) / Math.sqrt((exp * (1 - exp)) / n);
     assert.ok(z <= SIGMA, `${label}: ${emp.toFixed(5)} vs ${exp.toFixed(5)} z=${z.toFixed(2)}`);
   }
 }
-function draw3Hits(
-  c: sim.WeightedCdf,
-  cHit: Uint8Array,
-  boss: sim.WeightedCdf | null,
-  bHit: Uint8Array | null,
-  rng: sim.RngFn,
-): boolean {
-  let id0 = -1;
-  let id1 = -1;
-  let n = 0;
-  let bmId = "";
-  if (boss && boss.mods.length > 0 && bHit) {
-    const bi = sim.pickIdx(boss, rng);
-    if (bi >= 0) {
-      if (bHit[bi] === 1) return true;
-      bmId = boss.mods[bi]?.modId ?? "";
-      n = 1;
-    }
-  }
-  const lim = Math.min(3, c.mods.length + (boss ? 1 : 0));
-  for (let g = 0; n < lim && g < 128; g += 1) {
-    const ci = c.mods.length <= 3 ? (g < c.mods.length ? g : -1) : sim.pickIdx(c, rng);
-    if (ci < 0 || ci === id0 || ci === id1 || (bmId && c.mods[ci]?.modId === bmId)) continue;
-    if (cHit[ci] === 1) return true;
-    if (n === 0) id0 = ci;
-    else if (n === 1) id1 = ci;
-    n += 1;
-  }
-  return false;
-}
+
 function runTierACase(
   b: sim.CleanroomBundle,
   it: sim.SimItem,
@@ -131,83 +172,29 @@ function runTierACase(
   tIds: SSet,
   pIds: SSet,
   seed: number,
+  cache: Map<string, sim.WeightedCdf>,
+  trials = TIER_A_N,
 ): readonly [number, number] {
   const rng = sim.createMulberry32(seed);
-  sim.executeConcreteStep(b, it, lv, om, tIds, rng, new Map<string, sim.WeightedCdf>(), true);
-  const side: sim.SimSide | null = om.some((o) => o.startsWith("Omen of Sinistral "))
-    ? "prefix"
-    : om.some((o) => o.startsWith("Omen of Dextral "))
-      ? "suffix"
-      : null;
-  const floor = sim.leverFloor(lv);
+  const isAnnul = lv === AN;
+  const isFrac = lv === "Fracturing Orb";
+  const isAbyss = lv === "Essence of the Abyss";
   let hits = 0;
   let col = 0;
-  if (/Transmutation|Augmentation|Regal|Exalted/.test(lv)) {
-    const rar: sim.SimRarity = /Transmutation|Augmentation/.test(lv) ? "MAGIC" : "RARE";
-    const cat = om.includes("Omen of Catalysing Exaltation");
-    const cdf = sim.buildCdf(b, it, { src: "normal", rar, side, floor, cat });
-    const hArr = hitArr(cdf, tIds);
-    const gtEx = om.includes("Omen of Greater Exaltation");
-    const [mP, mS] = rar === "MAGIC" ? [1, 1] : [it.maxPrefixes, it.maxSuffixes];
-    const oP = side === "suffix" ? 0 : mP - it.mods.filter((m) => m.side === "prefix").length;
-    const oS = side === "prefix" ? 0 : mS - it.mods.filter((m) => m.side === "suffix").length;
-    for (let t = 0; t < TIER_A_N; t += 1) {
-      const i1 = sim.pickIdx(cdf, rng);
-      if (i1 < 0) continue;
-      if (hArr[i1] === 1) hits += 1;
-      else if (gtEx && oP + oS >= 2) {
-        const m1 = cdf.mods[i1];
-        if (!m1) continue;
-        const bP = m1.side === "prefix" && oP <= 1;
-        const bS = m1.side === "suffix" && oS <= 1;
-        for (let g = 0; g < 128; g += 1) {
-          const i2 = sim.pickIdx(cdf, rng);
-          const m2 = i2 >= 0 ? cdf.mods[i2] : undefined;
-          if (!m2 || (m2.side === "prefix" && bP) || (m2.side === "suffix" && bS)) continue;
-          if (m2.families.some((f) => m1.families.includes(f))) continue;
-          if (hArr[i2] === 1) hits += 1;
-          break;
-        }
-      }
-    }
-  } else if (lv.includes(CH) || lv === AN) {
-    const isC = lv.includes(CH);
-    const li = !isC && om.includes("Omen of Light");
-    const wh = isC && om.includes("Omen of Whittling");
-    const rem = sim.removableIdxs(it, side, li, wh);
-    const pMask = Uint8Array.from(rem, (ri) => (pIds.has(it.mods[ri]?.modId ?? "") ? 1 : 0));
-    const cdfs = isC
-      ? rem.map((ri) => {
-          const sub = { ...it, mods: it.mods.filter((_, j) => j !== ri) };
-          const c = sim.buildCdf(b, sub, { src: "normal", rar: "RARE", floor });
-          return [c, hitArr(c, tIds)] as const;
-        })
-      : [];
-    for (let t = 0; rem.length > 0 && t < TIER_A_N; t += 1) {
-      const k = Math.min(rem.length - 1, Math.floor(rng() * rem.length));
-      if (pMask[k] === 1) col += 1;
-      else if (!isC || (cdfs[k] && cdfs[k][1][sim.pickIdx(cdfs[k][0], rng)] === 1)) hits += 1;
-    }
-  } else if (lv === "Fracturing Orb") {
-    const frac = it.mods.filter((m) => !m.fractured && !m.isDesecrated);
-    const fHit = Uint8Array.from(frac, (m) => (tIds.has(m.modId) ? 1 : 0));
-    for (let t = 0; frac.length >= 4 && t < TIER_A_N; t += 1)
-      if (fHit[Math.min(frac.length - 1, Math.floor(rng() * frac.length))] === 1) hits += 1;
-  } else {
-    const bossTag = om.map((x) => BOSS_MAP.get(x)).find((x) => x !== undefined) ?? null;
-    const echoes = om.includes("Omen of Abyssal Echoes");
-    const comb = sim.buildCdf(b, it, { src: "desecrated_combined", rar: "RARE", side, floor });
-    const cHit = hitArr(comb, tIds);
-    const boss = bossTag
-      ? sim.buildCdf(b, it, { src: "desecrated", rar: "RARE", side, floor, boss: bossTag })
-      : null;
-    const bHit = boss ? hitArr(boss, tIds) : null;
-    for (let t = 0; t < TIER_A_N; t += 1) {
-      const h = draw3Hits(comb, cHit, boss, bHit, rng);
-      if (h || (echoes && draw3Hits(comb, cHit, boss, bHit, rng))) hits += 1;
+  for (let t = 0; t < trials; t += 1) {
+    const res = sim.executeConcreteStep(b, it, lv, om, tIds, rng, cache, true);
+    const colHit = res.removed !== null && pIds.has(res.removed.modId);
+    if (colHit) col += 1;
+    else if (isAnnul) hits += 1;
+    else if (isFrac) {
+      if (res.fractured !== null && tIds.has(res.fractured.modId)) hits += 1;
+    } else if (isAbyss) {
+      if (res.added.length > 0) hits += 1;
+    } else if (res.added.some((m) => tIds.has(m.modId))) {
+      hits += 1;
     }
   }
-  return [hits / TIER_A_N, col / TIER_A_N];
+  return [hits / trials, col / trials];
 }
 
 function buildFixtures(eng: ModPoolEngine, baseName: string, ilvl: number) {
@@ -254,6 +241,7 @@ function buildFixtures(eng: ModPoolEngine, baseName: string, ilvl: number) {
     throw new Error(`Insufficient fixture mods for ${baseName}`);
   return { base, prefs, suffs, p0, p1, pLow, s0, s1, sLow, desecMod, amanamu };
 }
+
 function mkSim(
   b: BaseItemEntry,
   ilvl: number,
@@ -348,20 +336,117 @@ function projectToV2(
 }
 
 describe("independent clean-room Monte Carlo craft oracle", () => {
-  it("enforces zero production imports in oracle_cleanroom_sim.ts", () => {
+  it("enforces zero production imports in oracle_cleanroom_sim.ts via @babel/parser AST", () => {
     const dir = path.dirname(fileURLToPath(import.meta.url));
     const src = readFileSync(path.resolve(dir, "../../test/oracle_cleanroom_sim.ts"), "utf8");
-    const specs = [...src.matchAll(/(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/g)];
+    const specs = collectStaticImportSpecifiers(src);
     assert.ok(specs.length > 0, "Expected node:* built-in imports");
-    for (const m of specs) {
-      const s = m[1] ?? "";
-      assert.ok(s.startsWith("node:") && !s.includes("../src") && !s.startsWith("@pob4agents/"), s);
+    for (const s of specs) {
+      assert.ok(s.startsWith("node:"), `Forbidden non-node import: '${s}'`);
+      assert.ok(!s.includes("../src") && !s.startsWith("@pob4agents/"), `Forbidden import: '${s}'`);
     }
   });
 
-  it("Tier A: matches production probabilities within 4.5 sigma across 12+ actions x 4 bases (N=20,000)", () => {
+  it("matches Staves ilvl=82/floor=70 ladder, forcedMods parity, and bone/omen/essence legality", () => {
+    const eng = loadRealEngine();
+    const store = loadRealStore();
+    const bundle = sim.loadCleanroomBundle();
+
+    const staffBase = eng.resolveBase("Voltaic Staff");
+    const staffProd = eng.eligiblePool(
+      createCraftingState(staffBase, 82, { rarity: "NORMAL", mods: [] }),
+      {
+        targetRarity: "MAGIC",
+        minModLevel: 70,
+      },
+    );
+    const staffSim = sim.buildCdf(bundle, mkSim(staffBase, 82, "NORMAL"), {
+      src: "normal",
+      rar: "MAGIC",
+      floor: 70,
+    });
+    assert.deepEqual(
+      new Set(staffSim.mods.map((m) => m.modId)),
+      new Set(staffProd.map(([m]) => m.modId)),
+      "Staves ilvl=82 floor=70 mod set must match production exactly",
+    );
+    assert.equal(
+      staffSim.total,
+      staffProd.reduce((s, [, w]) => s + w, 0),
+      "Staves ilvl=82 floor=70 total pool weight must match production",
+    );
+
+    let forcedChecked = 0;
+    for (const lv of store.levers) {
+      for (const [slug, prodModId] of Object.entries(lv.forcedMods)) {
+        const simMod = bundle.getForcedMod(lv.name, slug);
+        assert.equal(simMod?.modId, prodModId, `forcedMods mismatch for ${lv.name} on ${slug}`);
+        forcedChecked += 1;
+      }
+    }
+    assert.ok(forcedChecked > 1000, `Expected >1000 forcedMods pairs, checked ${forcedChecked}`);
+
+    const rng = sim.createMulberry32(0x12345678);
+    const emp = new Set<string>();
+    const ringFx = buildFixtures(eng, "Amethyst Ring", 82);
+    const ringMods = [ringFx.p0, ringFx.p1, ringFx.s0].map((m) =>
+      toSimMod(bundle, "Rings", cMod(m)),
+    );
+    const rareRing = mkSim(ringFx.base, 82, "RARE", ringMods);
+    assert.throws(
+      () => sim.executeConcreteStep(bundle, rareRing, "Gnawed Collarbone", [], emp, rng),
+      /max ilvl 64/,
+    );
+    assert.throws(
+      () => sim.executeConcreteStep(bundle, rareRing, EX, o("Whittling"), emp, rng),
+      /Bad omen/,
+    );
+
+    const robeBase = eng.resolveBase("Vile Robe");
+    const robePref = eng
+      .getModTiers(robeBase.poe2dbSlug, "normal")
+      .find((m) => m.affixSide === "prefix");
+    assert.ok(robePref !== undefined);
+    const rareRobe = mkSim(robeBase, 82, "RARE", [
+      toSimMod(bundle, robeBase.poe2dbSlug, cMod(robePref)),
+    ]);
+    assert.throws(
+      () => sim.executeConcreteStep(bundle, rareRobe, "Ancient Rib", o("the Liege"), emp, rng),
+      /Boss omen/,
+    );
+
+    const withMark = sim.executeConcreteStep(
+      bundle,
+      rareRing,
+      "Essence of the Abyss",
+      [],
+      emp,
+      rng,
+    ).item;
+    assert.throws(
+      () => sim.executeConcreteStep(bundle, withMark, "Essence of the Abyss", [], emp, rng),
+      /illegal/,
+    );
+
+    const breachRes = sim.executeConcreteStep(
+      bundle,
+      rareRing,
+      "Essence of the Breach",
+      [],
+      emp,
+      rng,
+    );
+    assert.equal(breachRes.added[0]?.fractured, true);
+    assert.throws(
+      () => sim.executeConcreteStep(bundle, breachRes.item, "Essence of the Breach", [], emp, rng),
+      /illegal/,
+    );
+  });
+
+  it("Tier A: matches production probabilities within 4.5 sigma via executeConcreteStep (N=20,000)", () => {
     const eng = loadRealEngine();
     const bundle = sim.loadCleanroomBundle();
+    const tierACache = new Map<string, sim.WeightedCdf>();
     let count = 0;
     for (let bi = 0; bi < BASES.length; bi += 1) {
       const cfg = BASES[bi];
@@ -398,16 +483,65 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
       ];
       if (bi === 0) {
         const pool = [mP0, mP1, mS0, mS1, mDesec];
+        const tiePref = fx.prefs.find(
+          (m) => m.requiredLevel === fx.sLow.requiredLevel && m.familyId !== fx.p0.familyId,
+        );
+        const mTieP = tiePref ? cMod(tiePref) : mPLo;
+        const essMod = bundle.getForcedMod("Essence of Grounding", cfg.slug);
+        const perfEssMod = bundle.getForcedMod("Perfect Essence of the Mind", cfg.slug);
+        const abyssMod = bundle.getForcedMod("Essence of the Abyss", cfg.slug);
+        assert.ok(essMod && perfEssMod && abyssMod);
+        const rareNoMind = [mFrac, mS0, mS1];
+        const sideWhM = [mFrac, mP1, mPLo, mS0, mSLo];
         cases.push(
+          ["alchemy_4draw", "NORMAL", [], "Orb of Alchemy", [], prefT, emp],
+          [
+            "whittle_tie_50",
+            "RARE",
+            [mFrac, mTieP, mSLo],
+            CH,
+            o("Whittling"),
+            rSuffT,
+            new Set([mTieP.modId]),
+          ],
+          [
+            "whittle_sin_erasure",
+            "RARE",
+            sideWhM,
+            CH,
+            ["Omen of Whittling", "Omen of Sinistral Erasure"],
+            rSuffT,
+            pP1,
+          ],
+          [
+            "essence_magic",
+            "MAGIC",
+            [mP0],
+            "Essence of Grounding",
+            [],
+            new Set([essMod.modId]),
+            emp,
+          ],
+          [
+            "perfect_essence",
+            "RARE",
+            rareNoMind,
+            "Perfect Essence of the Mind",
+            [],
+            new Set([perfEssMod.modId]),
+            pS0,
+          ],
+          ["abyss_mark", "RARE", r2P1S, "Essence of the Abyss", [], new Set([abyssMod.modId]), pP1],
           ["desec_echoes", "RARE", r2P1S, cfg.bone, o("Abyssal Echoes"), rPrefT, emp],
           ["desec_boss", "RARE", r2P1S, cfg.bone, o("the Liege"), bossT, emp],
           ["fracture", "RARE", pool, "Fracturing Orb", [], new Set([mP0.modId]), emp],
           ["annul_light", "RARE", pool, AN, o("Light"), emp, new Set([mP0.modId, mS0.modId])],
         );
       }
-      const catO = o("Catalysing Exaltation");
-      if (bi === 1 && cfg.cat)
+      if (bi === 1 && cfg.cat !== null) {
+        const catO = o("Catalysing Exaltation");
         cases.push(["catalysing", "RARE", r2P1S, EX, catO, rPrefT, emp, 20, cfg.cat]);
+      }
       for (let ci = 0; ci < cases.length; ci += 1) {
         const c = cases[ci];
         if (!c) continue;
@@ -417,27 +551,58 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
         const sm = mods.map((m) => toSimMod(bundle, cfg.slug, m));
         const it = mkSim(fx.base, cfg.ilvl, rarity, sm, quality, catalystTag);
         const seed = 0x9e3779b1 ^ ((bi + 1) * 7919 + (ci + 1) * 104729);
-        const [hitR, colR] = runTierACase(bundle, it, lv, om, targets, prot, seed);
-        assertBinom(`${cfg.slug}/${name}.hit`, hitR, prod.hitProbability);
-        assertBinom(`${cfg.slug}/${name}.collat`, colR, prod.collateralRemoveProbability);
+        const [hitR, colR] = runTierACase(bundle, it, lv, om, targets, prot, seed, tierACache);
+        if (name === "alchemy_4draw") {
+          // Verify exact i.i.d. 1-(1-p)^4 formula parity against clean-room single-draw CDF,
+          // and confirm concrete 4-draw without-replacement MC sits strictly above i.i.d.
+          const cdf = sim.buildCdf(bundle, it, { src: "normal", rar: "RARE", floor: 1 });
+          let targetW = 0;
+          for (const m of cdf.mods) if (targets.has(m.modId)) targetW += m.weight;
+          const iid4 = 1 - (1 - targetW / cdf.total) ** 4;
+          assert.ok(
+            Math.abs(iid4 - prod.hitProbability) < 1e-12,
+            `alchemy_4draw formula drift: ${iid4} vs ${prod.hitProbability}`,
+          );
+          assert.ok(
+            hitR > prod.hitProbability && hitR <= prod.hitProbability + 0.035,
+            `alchemy_4draw sequential MC=${hitR.toFixed(4)} vs i.i.d.=${prod.hitProbability.toFixed(4)}`,
+          );
+          assert.equal(colR, 0);
+        } else {
+          assertBinom(`${cfg.slug}/${name}.hit`, hitR, prod.hitProbability);
+          assertBinom(`${cfg.slug}/${name}.collat`, colR, prod.collateralRemoveProbability);
+        }
         count += 1;
       }
     }
-    assert.ok(count >= 48, `Expected >= 48 Tier A scenarios, ran ${count}`);
+    assert.ok(count >= 58, `Expected >= 58 Tier A scenarios, ran ${count}`);
   });
 
-  it("Tier B: replays 5 full ssp_v2 policies on concrete items (N=2,000) with 0 illegal steps and cost agreement", () => {
+  it("Tier B: replays 5 full ssp_v2 policies (Rare/Exalt/Annul/Bone/Alloy/Catalysing) with 0 unmapped states", () => {
     const eng = loadRealEngine();
     const bundle = sim.loadCleanroomBundle();
     const minCost = ROUTE_PROFILES.find((p) => p.id === "min_cost");
     assert.ok(minCost !== undefined);
     const recipes: ReadonlyArray<readonly [string, string, number, GoalSetInput, number]> = [
-      ["ring_mana", "Amethyst Ring", 82, { mustHave: ["T2 maximum mana"] }, 2],
-      ["amulet_fire_res", "Solar Amulet", 82, { mustHave: ["T2 fire resistance"] }, 3],
-      ["boots_ms", "Sekhema Sandals", 82, { mustHave: ["T2 movement speed"] }, 3],
-      ["bow_dex", "Gemini Bow", 82, { mustHave: ["T2 dexterity"] }, 4],
-      ["wand_mana", "Volatile Wand", 82, { mustHave: ["T2 maximum mana"] }, 3],
+      ["boots_ms_bc100", "Sekhema Sandals", 82, { mustHave: ["T2 movement speed"] }, 100],
+      ["gloves_ias_bc3", "Furtive Wraps", 82, { mustHave: ["T2 attack speed"] }, 3],
+      ["ring_life_bc80", "Amethyst Ring", 82, { mustHave: ["T2 maximum life"] }, 80],
+      [
+        "robe_es_cold_bc3",
+        "Vile Robe",
+        82,
+        { mustHave: ["T2 maximum energy shield", "T2 cold resistance"] },
+        3,
+      ],
+      [
+        "ring_life_res_bc150",
+        "Amethyst Ring",
+        82,
+        { mustHave: ["T2 maximum life", "T2 fire resistance"] },
+        150,
+      ],
     ];
+    const allObserved = new Set<string>();
     for (let ri = 0; ri < recipes.length; ri += 1) {
       const rec = recipes[ri];
       if (!rec) continue;
@@ -447,8 +612,14 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
       const graph = buildBidirectionalHypergraph(sV2, freshV2(), ctx.cache, bc, ctx.gate);
       assert.ok(graph.goalIds.size > 0, `${label}: unreachable goal`);
       const fin = compileFinisher(null, ctx.priceBook);
-      const res = solveProfileWithOptionalGate(graph, minCost, ctx.gate, fin, bc, bc);
-      const solved: PolicyEvalOutput = res.solution;
+      const solved: PolicyEvalOutput = solveProfileWithOptionalGate(
+        graph,
+        minCost,
+        ctx.gate,
+        fin,
+        bc,
+        bc,
+      ).solution;
       const solverExp = (solved.moneyValues[graph.startId] ?? 0) + bc;
       const desiredIds = new Set(ctx.goalSet.allTargets.flatMap((t) => [...t.matchingModIds]));
       const be = ctx.bEntry;
@@ -456,7 +627,9 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
       const rng = sim.createMulberry32(0x517cc1b7 ^ ((ri + 1) * 31337));
       const cc = new Map<string, sim.WeightedCdf>();
       const idxOf = (s: SspV2State) => graph.stateIndexByCode.get(encV2(s));
-      let [completed, sum, sumSq] = [0, 0, 0];
+      let completed = 0;
+      let sum = 0;
+      let sumSq = 0;
       for (let k = 0; k < TIER_B_N; k += 1) {
         let cur = fresh;
         let cost = bc;
@@ -473,16 +646,30 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
             sid = idxOf({ ...v2, heavyPad: false, sideWhittleMask: 0 });
           const pi = sid !== undefined ? (solved.policyIdx[sid] ?? -1) : -1;
           const act = sid !== undefined && pi >= 0 ? graph.actionsBySid[sid]?.[pi] : undefined;
-          if (!act || act.kind === "restart") {
+          assert.ok(
+            act !== undefined,
+            `${label}: unmapped state ${JSON.stringify(v2)} (sid=${String(sid)}, pi=${pi})`,
+          );
+          if (act.kind === "restart") {
             cur = fresh;
             cost += bc;
             continue;
           }
+          allObserved.add(act.leverName);
+          for (const om of act.omens) allObserved.add(om);
           if (act.omens.includes("Omen of Catalysing Exaltation")) {
             const ct = CAT_RE.exec(act.note)?.[1] ?? ctx.cache.relevantCatalystTags[0]?.tag ?? null;
             cur = { ...cur, quality: 20, catalystTag: ct };
           }
-          cur = sim.executeConcreteStep(bundle, cur, act.leverName, act.omens, desiredIds, rng, cc);
+          cur = sim.executeConcreteStep(
+            bundle,
+            cur,
+            act.leverName,
+            act.omens,
+            desiredIds,
+            rng,
+            cc,
+          ).item;
           cost += act.currencyCostEx;
         }
         sum += cost;
@@ -491,9 +678,31 @@ describe("independent clean-room Monte Carlo craft oracle", () => {
       assert.equal(completed, TIER_B_N, `${label}: all ${TIER_B_N} episodes must finish`);
       const mcMean = sum / TIER_B_N;
       const se = Math.sqrt(Math.max(0, sumSq / TIER_B_N - mcMean * mcMean) / TIER_B_N);
-      const tol = Math.max(SIGMA * se, 0.15 * solverExp);
-      const msg = `${label}: MC=${mcMean.toFixed(2)} vs ssp_v2=${solverExp.toFixed(2)}`;
-      assert.ok(Math.abs(mcMean - solverExp) <= tol, `${msg} (SE=${se.toFixed(2)})`);
+      const tol = SIGMA * se;
+      assert.ok(
+        Math.abs(mcMean - solverExp) <= tol,
+        `${label}: MC=${mcMean.toFixed(2)} vs ssp_v2=${solverExp.toFixed(2)} (SE=${se.toFixed(2)}, tol=${tol.toFixed(2)})`,
+      );
     }
+    assert.ok(
+      [...allObserved].some((x) => x.includes("Exalted")),
+      `Expected Exalt in Tier B: ${[...allObserved].join(",")}`,
+    );
+    assert.ok(
+      [...allObserved].some((x) => x.includes("Annulment")),
+      `Expected Annul in Tier B: ${[...allObserved].join(",")}`,
+    );
+    assert.ok(
+      [...allObserved].some((x) => /Rib|Collarbone|Jawbone/.test(x)),
+      `Expected Bone in Tier B: ${[...allObserved].join(",")}`,
+    );
+    assert.ok(
+      [...allObserved].some((x) => x.includes("Alloy")),
+      `Expected Alloy in Tier B: ${[...allObserved].join(",")}`,
+    );
+    assert.ok(
+      allObserved.has("Omen of Catalysing Exaltation"),
+      `Expected Catalysing Omen in Tier B`,
+    );
   });
 });

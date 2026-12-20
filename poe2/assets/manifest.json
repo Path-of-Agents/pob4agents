@@ -231,7 +231,7 @@
     {
       "file": "data/live_currency_catalog.json",
       "bytes": 40070,
-      "sha256": "5b5900f95312b72e44a28388f526c5e607081664c193a9ba57fb75cb68e40086"
+      "sha256": "0b85a016be32f282744abc0205c2a3c8b95b28a75b144e19b79c2843baa50e69"
     },
     {
       "file": "data/mechanics_cookbook.json.gz",

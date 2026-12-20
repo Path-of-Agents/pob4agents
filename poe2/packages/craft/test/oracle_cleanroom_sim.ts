@@ -41,6 +41,12 @@ export interface SimItem {
   readonly catalystTag: string | null;
   readonly mods: readonly SimMod[];
 }
+export interface StepResult {
+  readonly item: SimItem;
+  readonly removed: SimMod | null;
+  readonly added: readonly SimMod[];
+  readonly fractured: SimMod | null;
+}
 export interface CleanroomBundle {
   readonly getSlugMods: (slug: string) => readonly SimMod[];
   readonly getForcedMod: (leverName: string, slug: string) => SimMod | undefined;
@@ -58,6 +64,19 @@ export interface PoolQuery {
   readonly boss?: string | null;
   readonly cat?: boolean;
 }
+interface LeverMeta {
+  readonly kind: "add" | "chaos" | "annul" | "frac" | "bone" | "forced";
+  readonly req: SimRarity;
+  readonly rar: SimRarity;
+  readonly floor: number;
+  readonly isAlch: boolean;
+  readonly isGnawed: boolean;
+}
+interface OmenPlan {
+  readonly side: SimSide | null;
+  readonly boss: string | null;
+  readonly bits: number;
+}
 
 export function createMulberry32(seed: number): RngFn {
   let s = seed >>> 0;
@@ -73,25 +92,79 @@ const ELEMS = ["fire", "cold", "lightning", "chaos", "physical"] as const;
 const POOLS = ["normal", "desecrated", "essence", "perfect_essence", "liquid"] as const;
 const BONE_RE = /\b(?:Jawbone|Rib|Collarbone|Cranium|Vertebrae)$/;
 const ADD_RE = /Transmutation|Augmentation|Regal|Exalted/;
-const NUM_RE = /\(\s*[+-]?\d+(?:\.\d+)?\s*-\s*[+-]?\d+(?:\.\d+)?\s*\)|[+-]?\d+(?:\.\d+)?/g;
+const FRAC_ESS_RE = /^Essence of the Breach$|^Ancient (?:Potent )?Liquid Contempt$/;
+const NUM_RE = /[+-]?\([^)]*\)|[+-]?\d+(?:\.\d+)?/g;
 const BOSS = new Map([
   ["Omen of the Liege", "amanamu"],
   ["Omen of the Blackblooded", "kurgal"],
   ["Omen of the Sovereign", "ulaman"],
 ]);
+const BOSS_SLUGS: ReadonlySet<string> = new Set(
+  "Claws Daggers Wands One_Hand_Swords One_Hand_Axes One_Hand_Maces Spears Flails Bows Staves Two_Hand_Swords Two_Hand_Axes Two_Hand_Maces Quarterstaves Crossbows Talismans Amulets Rings Belts".split(
+    " ",
+  ),
+);
+const OMEN_FAM = new Map<string, string>(
+  (
+    [
+      ["exalt", "Sinistral Exaltation|Dextral Exaltation|Greater Exaltation|Catalysing Exaltation"],
+      ["regal", "Sinistral Coronation|Dextral Coronation"],
+      ["alchemy", "Sinistral Alchemy|Dextral Alchemy"],
+      ["annul", "Sinistral Annulment|Dextral Annulment|Greater Annulment|Light"],
+      ["chaos", "Sinistral Erasure|Dextral Erasure|Whittling"],
+      ["cryst", "Sinistral Crystallisation|Dextral Crystallisation"],
+      [
+        "bone",
+        "Sinistral Necromancy|Dextral Necromancy|Abyssal Echoes|the Liege|the Blackblooded|the Sovereign",
+      ],
+      ["divine", "Sanctification"],
+      ["vaal", "Corruption"],
+    ] as const
+  ).flatMap(([fam, list]) => list.split("|").map((s) => [`Omen of ${s}`, fam] as const)),
+);
+const EMPTY_OMEN: OmenPlan = { side: null, boss: null, bits: 0 };
+const META_CACHE = new Map<string, LeverMeta>();
+const OMEN_CACHE = new Map<string, OmenPlan>();
+
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const toStrs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 const toInt = (v: unknown, fb: number): number => (typeof v === "number" ? Math.trunc(v) : fb);
 const randI = (rng: RngFn, n: number): number => Math.min(n - 1, Math.floor(rng() * n));
-const cntS = (it: SimItem, s: SimSide): number => {
+const rmIdx = (arr: readonly SimMod[], ri: number): SimMod[] => arr.filter((_, j) => j !== ri);
+const mkIt = (
+  it: SimItem,
+  rarity: SimRarity,
+  quality: number,
+  mods: readonly SimMod[],
+): SimItem => ({
+  baseSlug: it.baseSlug,
+  ilvl: it.ilvl,
+  rarity,
+  maxPrefixes: it.maxPrefixes,
+  maxSuffixes: it.maxSuffixes,
+  baseTags: it.baseTags,
+  quality,
+  catalystTag: it.catalystTag,
+  mods,
+});
+const cntS = (mods: readonly SimMod[], s: SimSide): number => {
   let n = 0;
-  for (let i = 0; i < it.mods.length; i += 1) if (it.mods[i]?.side === s) n += 1;
+  for (let i = 0; i < mods.length; i += 1) if (mods[i]?.side === s) n += 1;
   return n;
 };
-const caps = (it: SimItem, r: SimRarity): readonly [number, number] =>
-  r === "NORMAL" ? [0, 0] : r === "MAGIC" ? [1, 1] : [it.maxPrefixes, it.maxSuffixes];
+const cap = (it: SimItem, r: SimRarity, p: boolean): number =>
+  r === "NORMAL" ? 0 : r === "MAGIC" ? 1 : p ? it.maxPrefixes : it.maxSuffixes;
+const famsHit = (a: readonly string[], b: readonly string[]): boolean => {
+  if (a.length === 1 && b.length === 1) return a[0] === b[0];
+  for (let i = 0; i < b.length; i += 1) if (a.includes(b[i] ?? "")) return true;
+  return false;
+};
+const hasFam = (mods: readonly SimMod[], fams: readonly string[]): boolean => {
+  for (let i = 0; i < mods.length; i += 1) if (famsHit(mods[i]?.families ?? [], fams)) return true;
+  return false;
+};
 
 export function leverFloor(lv: string): number {
   if (/^Greater Orb of (?:Transmutation|Augmentation)$/.test(lv)) return 55;
@@ -101,12 +174,92 @@ export function leverFloor(lv: string): number {
   return lv.startsWith("Ancient ") || lv === "Altered Collarbone" ? 40 : 1;
 }
 
+function getLeverMeta(lv: string): LeverMeta {
+  const hit = META_CACHE.get(lv);
+  if (hit !== undefined) return hit;
+  const isAlch = lv === "Orb of Alchemy";
+  const kind: LeverMeta["kind"] =
+    ADD_RE.test(lv) || isAlch
+      ? "add"
+      : lv.includes("Chaos Orb")
+        ? "chaos"
+        : lv === "Orb of Annulment"
+          ? "annul"
+          : lv === "Fracturing Orb"
+            ? "frac"
+            : BONE_RE.test(lv)
+              ? "bone"
+              : "forced";
+  const req: SimRarity = /Transmutation|Alchemy/.test(lv)
+    ? "NORMAL"
+    : /Augmentation|Regal/.test(lv)
+      ? "MAGIC"
+      : "RARE";
+  const rar: SimRarity = /Transmutation|Augmentation/.test(lv) ? "MAGIC" : "RARE";
+  const m = { kind, req, rar, floor: leverFloor(lv), isAlch, isGnawed: lv.startsWith("Gnawed ") };
+  META_CACHE.set(lv, m);
+  return m;
+}
+
 function inferAdds(slug: string, id: string, tags: readonly string[], txt: string): string[] {
-  const caster = tags.includes("caster") || txt.includes("Spell");
-  if ((slug !== "Wands" && slug !== "Staves") || !caster) return [];
+  if (
+    (slug !== "Wands" && slug !== "Staves") ||
+    (!tags.includes("caster") && !txt.includes("Spell"))
+  )
+    return [];
   if (!/spell|damageprefixon/.test(`${id} ${txt}`.toLowerCase())) return [];
   const hit = ELEMS.filter((e) => tags.includes(e));
   return hit.length === 1 ? ELEMS.filter((e) => e !== hit[0]).map((e) => `no_${e}_spell_mods`) : [];
+}
+
+function parseOmens(lv: string, om: readonly string[], slug: string, isCryst: boolean): OmenPlan {
+  if (om.length === 0) return EMPTY_OMEN;
+  const key = `${lv}\0${slug}\0${isCryst ? 1 : 0}\0${om.join("\0")}`;
+  const hit = OMEN_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const seen = om.length > 1 ? new Set<string>() : null;
+  let [fl, bits] = [0, 0];
+  let side: SimSide | null = null;
+  let boss: string | null = null;
+  const ok = (f: string): boolean =>
+    (f === "exalt" && lv.includes("Exalted")) ||
+    (f === "regal" && lv.includes("Regal")) ||
+    (f === "alchemy" && lv === "Orb of Alchemy") ||
+    (f === "annul" && lv === "Orb of Annulment") ||
+    (f === "chaos" && lv.includes("Chaos Orb")) ||
+    (f === "cryst" && isCryst) ||
+    (f === "bone" && BONE_RE.test(lv)) ||
+    (f === "divine" && lv === "Divine Orb") ||
+    (f === "vaal" && lv === "Vaal Orb");
+  for (const o of om) {
+    if (seen) {
+      if (seen.has(o)) throw new Error(`Dup omen '${o}'`);
+      seen.add(o);
+    }
+    const fam = OMEN_FAM.get(o);
+    if (!fam || !ok(fam)) throw new Error(`Bad omen '${o}' for '${lv}'`);
+    if (o.startsWith("Omen of Sinistral ") || o.startsWith("Omen of Dextral ")) {
+      if ((fl & 1) !== 0) throw new Error(`Conflict side omen '${o}'`);
+      fl |= 1;
+      side = o.startsWith("Omen of Sinistral ") ? "prefix" : "suffix";
+    }
+    const bt = BOSS.get(o);
+    if (bt !== undefined) {
+      if (!BOSS_SLUGS.has(slug)) throw new Error(`Boss omen '${o}' illegal on '${slug}'`);
+      if ((fl & 2) !== 0) throw new Error(`Conflict boss omen '${o}'`);
+      fl |= 2;
+      boss = bt;
+    }
+    if (o === "Omen of Light") [fl, bits] = [fl | 4, bits | 1];
+    else if (o === "Omen of Whittling") bits |= 2;
+    else if (o === "Omen of Greater Exaltation") bits |= 4;
+    else if (o === "Omen of Catalysing Exaltation") bits |= 8;
+    else if (o === "Omen of Abyssal Echoes") bits |= 16;
+  }
+  if ((fl & 5) === 5) throw new Error("Conflict Omen of Light and side omen");
+  const plan: OmenPlan = { side, boss, bits };
+  OMEN_CACHE.set(key, plan);
+  return plan;
 }
 
 let cachedBundle: CleanroomBundle | null = null;
@@ -143,6 +296,10 @@ export function loadCleanroomBundle(): CleanroomBundle {
     }
     const meas = cls.has_measured_normal_weights === true;
     const list: SimMod[] = [];
+    const bkts = new Map<
+      string,
+      Array<{ l: number; r: string; i: number; n: string; m: SimMod }>
+    >();
     for (const p of POOLS) {
       const rows = cls.pools[p];
       if (!Array.isArray(rows)) continue;
@@ -156,11 +313,10 @@ export function loadCleanroomBundle(): CleanroomBundle {
         const lvl = toInt(r.level, 1);
         const txt = typeof r.stat_text === "string" ? r.stat_text : "";
         const mark = txt.includes("Mark of the Abyssal Lord");
-        const pool = mark ? "abyss_mark" : p === "perfect_essence" && r.is_alloy ? "alloy" : p;
-        const id =
-          typeof r.mod_id === "string" && r.mod_id
-            ? r.mod_id
-            : `${slug}_${pool}_${fam0}_${side}_L${lvl}_${i}`;
+        const effP = p === "perfect_essence" && r.is_alloy ? "alloy" : p;
+        const pool = mark ? "abyss_mark" : effP;
+        const rawId = typeof r.mod_id === "string" ? r.mod_id : "";
+        const id = rawId || `${slug}_${effP}_${fam0}_${side}_L${lvl}_${i}`;
         const tags = toStrs(r.tags);
         const rawW = toInt(r.drop_chance, 0);
         const cr = pool !== "normal" && pool !== "desecrated";
@@ -176,7 +332,7 @@ export function loadCleanroomBundle(): CleanroomBundle {
           bossTag: typeof r.boss_tag === "string" ? r.boss_tag : null,
           modTags: tags,
           addsTags: inferAdds(slug, id, tags, txt),
-          ladderKey: `${pool}\0${side}\0${fam0}\0${pat}`,
+          ladderKey: `${effP}\0${side}\0${fam0}\0${pat}`,
           isSpell: tags.includes("caster") || txt.includes("Spell"),
           fractured: false,
           isCrafted: cr && !mark,
@@ -184,8 +340,16 @@ export function loadCleanroomBundle(): CleanroomBundle {
         };
         list.push(mod);
         const nm = typeof r.name === "string" ? r.name : "";
-        if (cr && nm && !forced.has(`${nm}\0${slug}`)) forced.set(`${nm}\0${slug}`, mod);
+        if (cr && nm) {
+          const b = bkts.get(mod.ladderKey) ?? [];
+          b.push({ l: lvl, r: rawId, i, n: nm, m: mod });
+          bkts.set(mod.ladderKey, b);
+        }
       }
+    }
+    for (const ms of bkts.values()) {
+      ms.sort((a, b) => a.l - b.l || (a.r === b.r ? a.i - b.i : a.r < b.r ? -1 : 1));
+      for (const x of ms) if (!forced.has(`${x.n}\0${slug}`)) forced.set(`${x.n}\0${slug}`, x.m);
     }
     bySlug.set(slug, list);
     return list;
@@ -219,13 +383,14 @@ const pick = (c: WeightedCdf, r: RngFn): SimMod | null => {
 
 function allowed(m: SimMod, it: SimItem, oP: boolean, oS: boolean): boolean {
   if (!(m.side === "prefix" ? oP : oS)) return false;
-  for (const ex of it.mods) for (const f of m.families) if (ex.families.includes(f)) return false;
-  if (m.isSpell) {
+  if (it.mods.length > 0 && hasFam(it.mods, m.families)) return false;
+  if (m.isSpell && (it.baseSlug === "Wands" || it.baseSlug === "Staves")) {
     for (const e of ELEMS) {
       if (!m.modTags.includes(e)) continue;
       const blk = `no_${e}_spell_mods`;
-      if (it.baseTags.includes(blk) || it.mods.some((ex) => ex.addsTags.includes(blk)))
-        return false;
+      if (it.baseTags.includes(blk)) return false;
+      for (let j = 0; j < it.mods.length; j += 1)
+        if (it.mods[j]?.addsTags.includes(blk)) return false;
     }
   }
   return true;
@@ -233,40 +398,41 @@ function allowed(m: SimMod, it: SimItem, oP: boolean, oS: boolean): boolean {
 
 export function buildCdf(b: CleanroomBundle, it: SimItem, q: PoolQuery): WeightedCdf {
   const { src, rar, side = null, floor = 1, boss = null, cat = false } = q;
-  const [mP, mS] = caps(it, rar);
-  const oP = side !== "suffix" && cntS(it, "prefix") < mP && it.mods.length < mP + mS;
-  const oS = side !== "prefix" && cntS(it, "suffix") < mS && it.mods.length < mP + mS;
+  const [mP, mS] = [cap(it, rar, true), cap(it, rar, false)];
+  const oP = side !== "suffix" && cntS(it.mods, "prefix") < mP && it.mods.length < mP + mS;
+  const oS = side !== "prefix" && cntS(it.mods, "suffix") < mS && it.mods.length < mP + mS;
   if (!oP && !oS) return { mods: [], cum: new Float64Array(0), total: 0 };
   const slugMods = b.getSlugMods(it.baseSlug);
   const pools = src === "desecrated_combined" ? ["normal", "desecrated"] : [src];
-  const mods: SimMod[] = [];
-  const ws: number[] = [];
+  const [mods, ws]: [SimMod[], number[]] = [[], []];
   const qv = it.quality;
   const catM = cat && qv > 0 ? 1 + Math.min(qv, 20) * 0.2 + Math.max(0, qv - 20) * 0.12 : 1;
   for (const pn of pools) {
-    const pre = slugMods.filter(
-      (m) =>
-        m.sourcePool === pn &&
-        (!boss || m.bossTag === boss) &&
-        m.requiredLevel <= it.ilvl &&
-        allowed(m, it, oP, oS) &&
-        (boss && pn === "desecrated" ? 1000 : m.weight) > 0,
-    );
-    const maxL = new Map<string, number>();
-    if (floor > 1) {
-      for (const m of pre) {
+    const pre: SimMod[] = [];
+    const maxL = floor > 1 ? new Map<string, number>() : null;
+    for (const m of slugMods) {
+      if (m.sourcePool !== pn || (boss && m.bossTag !== boss) || m.requiredLevel > it.ilvl)
+        continue;
+      const w0 = boss && pn === "desecrated" ? 1000 : m.weight;
+      if (w0 <= 0 || !allowed(m, it, oP, oS)) continue;
+      if (maxL) {
+        pre.push(m);
         if (m.requiredLevel > (maxL.get(m.ladderKey) ?? -1)) maxL.set(m.ladderKey, m.requiredLevel);
+      } else {
+        const boost = catM > 1 && it.catalystTag !== null && m.modTags.includes(it.catalystTag);
+        mods.push(m);
+        ws.push(boost ? Math.round(w0 * catM) : w0);
       }
     }
-    for (const m of pre) {
-      if (floor > 1) {
+    if (maxL) {
+      for (const m of pre) {
         const mx = maxL.get(m.ladderKey) ?? -1;
         if (mx >= floor ? m.requiredLevel < floor : m.requiredLevel !== mx) continue;
+        const w0 = boss && pn === "desecrated" ? 1000 : m.weight;
+        const boost = catM > 1 && it.catalystTag !== null && m.modTags.includes(it.catalystTag);
+        mods.push(m);
+        ws.push(boost ? Math.round(w0 * catM) : w0);
       }
-      const w0 = boss && pn === "desecrated" ? 1000 : m.weight;
-      const boost = catM > 1 && it.catalystTag !== null && m.modTags.includes(it.catalystTag);
-      mods.push(m);
-      ws.push(boost ? Math.round(w0 * catM) : w0);
     }
   }
   const cum = new Float64Array(ws.length);
@@ -285,20 +451,20 @@ function fastPick(
   rng: RngFn,
   cache?: Map<string, WeightedCdf>,
 ): SimMod | null {
-  const [mP, mS] = caps(it, q.rar);
-  const oP = q.side !== "suffix" && cntS(it, "prefix") < mP && it.mods.length < mP + mS;
-  const oS = q.side !== "prefix" && cntS(it, "suffix") < mS && it.mods.length < mP + mS;
+  const [mP, mS] = [cap(it, q.rar, true), cap(it, q.rar, false)];
+  const oP = q.side !== "suffix" && cntS(it.mods, "prefix") < mP && it.mods.length < mP + mS;
+  const oS = q.side !== "prefix" && cntS(it.mods, "suffix") < mS && it.mods.length < mP + mS;
   if (!oP && !oS) return null;
   if (!cache) return pick(buildCdf(b, it, q), rng);
   const sk = oP && oS ? "b" : oP ? "p" : "s";
-  const catK = q.cat ? `${it.quality}:${it.catalystTag ?? ""}` : "";
-  const ck = `${it.baseSlug}|${it.ilvl}|${q.src}|${sk}|${q.floor ?? 1}|${q.boss ?? ""}|${catK}`;
+  const ck = `${it.baseSlug}|${it.ilvl}|${q.src}|${sk}|${q.floor ?? 1}|${q.boss ?? ""}|${q.cat ? `${it.quality}:${it.catalystTag ?? ""}` : ""}`;
   let baseCdf = cache.get(ck);
   if (!baseCdf) {
     const qSide: SimSide | null = oP && oS ? null : oP ? "prefix" : "suffix";
-    baseCdf = buildCdf(b, { ...it, mods: [] }, { ...q, rar: "RARE", side: qSide });
+    baseCdf = buildCdf(b, mkIt(it, "RARE", it.quality, []), { ...q, rar: "RARE", side: qSide });
     cache.set(ck, baseCdf);
   }
+  if (it.mods.length === 0) return pick(baseCdf, rng);
   for (let t = 0; t < 24; t += 1) {
     const m = pick(baseCdf, rng);
     if (m && allowed(m, it, oP, oS)) return m;
@@ -314,27 +480,164 @@ export function removableIdxs(it: SimItem, side: SimSide | null, desec: boolean,
       idxs.push(i);
   }
   if (!whit || idxs.length === 0) return idxs;
-  const minL = Math.min(...idxs.map((i) => it.mods[i]?.requiredLevel ?? Infinity));
+  let minL = Infinity;
+  for (const i of idxs) minL = Math.min(minL, it.mods[i]?.requiredLevel ?? Infinity);
   return idxs.filter((i) => (it.mods[i]?.requiredLevel ?? -1) === minL);
 }
 
 export function assertItemInvariants(it: SimItem): void {
-  const [mP, mS] = caps(it, it.rarity);
-  const c = [0, 0, 0, 0, 0];
-  for (let i = 0; i < it.mods.length; i += 1) {
-    const a = it.mods[i];
+  const [mP, mS] = [cap(it, it.rarity, true), cap(it, it.rarity, false)];
+  let [nP, nS, cr, de, fr] = [0, 0, 0, 0, 0];
+  const ms = it.mods;
+  for (let i = 0; i < ms.length; i += 1) {
+    const a = ms[i];
     if (!a) continue;
-    const si = a.side === "prefix" ? 0 : 1;
-    c[si] = (c[si] ?? 0) + 1;
-    if (a.isCrafted) c[2] = (c[2] ?? 0) + 1;
-    if (a.isDesecrated) c[3] = (c[3] ?? 0) + 1;
-    if (a.fractured) c[4] = (c[4] ?? 0) + 1;
-    for (let j = i + 1; j < it.mods.length; j += 1)
-      if (it.mods[j] && a.families.some((f) => it.mods[j]?.families.includes(f)))
-        throw new Error("Duplicate family");
+    if (a.side === "prefix") nP += 1;
+    else nS += 1;
+    if (a.isCrafted) cr += 1;
+    if (a.isDesecrated) de += 1;
+    if (a.fractured) fr += 1;
+    for (let j = i + 1; j < ms.length; j += 1) {
+      const b = ms[j];
+      if (b && famsHit(a.families, b.families))
+        throw new Error(`Duplicate family on ${it.baseSlug}`);
+    }
   }
-  if ((c[0] ?? 0) > mP || (c[1] ?? 0) > mS || (c[2] ?? 0) > 1 || (c[3] ?? 0) > 1 || (c[4] ?? 0) > 1)
+  if (nP > mP || nS > mS || cr > 1 || de > 1 || fr > 1)
     throw new Error(`Invariant failed on ${it.baseSlug}`);
+}
+
+function stepForced(
+  it: SimItem,
+  lv: string,
+  fm: SimMod,
+  side: SimSide | null,
+  rng: RngFn,
+): StepResult {
+  const [isEss, isMk, isFrac] = [
+    fm.sourcePool === "essence",
+    fm.sourcePool === "abyss_mark",
+    FRAC_ESS_RE.test(lv),
+  ];
+  const hasCr = it.mods.some((m) => m.isCrafted);
+  const sCap = fm.side === "prefix" ? it.maxPrefixes : it.maxSuffixes;
+  if (isEss) {
+    if (
+      it.rarity !== "MAGIC" ||
+      hasCr ||
+      hasFam(it.mods, fm.families) ||
+      cntS(it.mods, fm.side) >= sCap
+    )
+      throw new Error(`${lv} illegal`);
+    const cm: SimMod = { ...fm, isCrafted: true };
+    return {
+      item: mkIt(it, "RARE", it.quality, [...it.mods, cm]),
+      removed: null,
+      added: [cm],
+      fractured: null,
+    };
+  }
+  const hasMk = it.mods.some((m) => m.sourcePool === "abyss_mark");
+  const hasFr = it.mods.some((m) => m.fractured);
+  const rem = it.rarity === "RARE" ? removableIdxs(it, side, false, false) : [];
+  if (it.rarity !== "RARE" || (isMk ? hasMk : hasCr) || (isFrac && hasFr) || rem.length === 0)
+    throw new Error(`${lv} illegal`);
+  const ri = rem[randI(rng, rem.length)] ?? 0;
+  const removed = it.mods[ri] ?? null;
+  const subMods = rmIdx(it.mods, ri);
+  const okSub = (ms: readonly SimMod[]) =>
+    isMk
+      ? ms.length < it.maxPrefixes + it.maxSuffixes
+      : cntS(ms, fm.side) < sCap && !hasFam(ms, fm.families);
+  if (!okSub(subMods)) {
+    if (!rem.some((c) => okSub(rmIdx(it.mods, c)))) throw new Error(`${lv} illegal`);
+    return { item: mkIt(it, it.rarity, it.quality, subMods), removed, added: [], fractured: null };
+  }
+  const cm: SimMod = {
+    ...fm,
+    side: isMk && removed ? removed.side : fm.side,
+    isCrafted: !isMk,
+    fractured: isFrac,
+  };
+  return {
+    item: mkIt(it, "RARE", it.quality, [...subMods, cm]),
+    removed,
+    added: [cm],
+    fractured: isFrac ? cm : null,
+  };
+}
+
+function stepBone(
+  b: CleanroomBundle,
+  it: SimItem,
+  lv: string,
+  meta: LeverMeta,
+  op: OmenPlan,
+  desired: ReadonlySet<string>,
+  rng: RngFn,
+  cache?: Map<string, WeightedCdf>,
+): StepResult {
+  if (meta.isGnawed && it.ilvl > 64) throw new Error(`${lv} max ilvl 64, got ${it.ilvl}`);
+  if (it.rarity !== "RARE" || it.mods.some((m) => m.isDesecrated)) throw new Error(`${lv} illegal`);
+  const hasMk = it.mods.some((m) => m.sourcePool === "abyss_mark");
+  let work = hasMk
+    ? mkIt(
+        it,
+        it.rarity,
+        it.quality,
+        it.mods.filter((m) => m.sourcePool !== "abyss_mark"),
+      )
+    : it;
+  let removed: SimMod | null = null;
+  const sMax = op.side === "prefix" ? it.maxPrefixes : it.maxSuffixes;
+  const full =
+    it.mods.length >= it.maxPrefixes + it.maxSuffixes ||
+    (op.side !== null && cntS(it.mods, op.side) >= sMax);
+  if (!hasMk && full) {
+    const rem = removableIdxs(it, op.side, false, false);
+    if (rem.length === 0) throw new Error(`${lv} no removable mod`);
+    const ri = rem[randI(rng, rem.length)] ?? 0;
+    removed = it.mods[ri] ?? null;
+    work = mkIt(it, it.rarity, it.quality, rmIdx(it.mods, ri));
+  }
+  const bq: PoolQuery = {
+    src: "desecrated",
+    rar: "RARE",
+    side: op.side,
+    floor: meta.floor,
+    boss: op.boss,
+  };
+  const cq: PoolQuery = {
+    src: "desecrated_combined",
+    rar: "RARE",
+    side: op.side,
+    floor: meta.floor,
+  };
+  const draw = (): SimMod[] => {
+    const out: SimMod[] = [];
+    const bm = op.boss ? fastPick(b, work, bq, rng, cache) : null;
+    if (bm) out.push(bm);
+    for (let g = 0; out.length < 3 && g < 32; g += 1) {
+      const m = fastPick(b, work, cq, rng, cache);
+      if (m && out.every((x) => x.modId !== m.modId)) out.push(m);
+    }
+    return out;
+  };
+  let offers = draw();
+  let chosen = offers.find((m) => desired.has(m.modId));
+  if (!chosen && (op.bits & 16) !== 0) {
+    offers = draw();
+    chosen = offers.find((m) => desired.has(m.modId));
+  }
+  const pickM = chosen ?? offers[0];
+  if (!pickM) throw new Error(`${lv} 0 offers`);
+  const dm: SimMod = { ...pickM, isDesecrated: true };
+  return {
+    item: mkIt(work, work.rarity, work.quality, [...work.mods, dm]),
+    removed,
+    added: [dm],
+    fractured: null,
+  };
 }
 
 export function executeConcreteStep(
@@ -346,104 +649,73 @@ export function executeConcreteStep(
   rng: RngFn,
   cache?: Map<string, WeightedCdf>,
   verify = true,
-): SimItem {
-  const side: SimSide | null = om.some((o) => o.startsWith("Omen of Sinistral "))
-    ? "prefix"
-    : om.some((o) => o.startsWith("Omen of Dextral "))
-      ? "suffix"
-      : null;
-  let boss: string | null = null;
-  for (const o of om) boss = BOSS.get(o) ?? boss;
-  const floor = leverFloor(lv);
-  const pk = (cur: SimItem, q: PoolQuery) => fastPick(b, cur, q, rng, cache);
-  const rmIdx = (arr: readonly SimMod[], ri: number) => arr.filter((_, j) => j !== ri);
-  let next: SimItem;
-  if (ADD_RE.test(lv) || lv === "Orb of Alchemy") {
-    const req: SimRarity = /Transmutation|Alchemy/.test(lv)
-      ? "NORMAL"
-      : /Augmentation|Regal/.test(lv)
-        ? "MAGIC"
-        : "RARE";
-    const rar: SimRarity = /Transmutation|Augmentation/.test(lv) ? "MAGIC" : "RARE";
-    if (it.rarity !== req) throw new Error(`${lv} illegal on ${it.rarity}`);
-    const cat = om.includes("Omen of Catalysing Exaltation");
-    const n =
-      lv === "Orb of Alchemy" ? (side ? 3 : 4) : om.includes("Omen of Greater Exaltation") ? 2 : 1;
-    let cur: SimItem = { ...it, rarity: rar, mods: [...it.mods] };
+): StepResult {
+  const meta = getLeverMeta(lv);
+  const fm = meta.kind === "forced" ? b.getForcedMod(lv, it.baseSlug) : undefined;
+  const op = parseOmens(lv, om, it.baseSlug, fm !== undefined && fm.sourcePool !== "essence");
+  let res: StepResult;
+  if (meta.kind === "add") {
+    if (it.rarity !== meta.req) throw new Error(`${lv} illegal on ${it.rarity}`);
+    const cat = (op.bits & 8) !== 0;
+    const n = meta.isAlch ? (op.side ? 3 : 4) : (op.bits & 4) !== 0 ? 2 : 1;
+    let cur = it;
+    const added: SimMod[] = [];
     for (let k = 0; k < n; k += 1) {
-      const m = pk(cur, { src: "normal", rar, side, floor, cat: cat && k === 0 });
+      const m = fastPick(
+        b,
+        cur,
+        { src: "normal", rar: meta.rar, side: op.side, floor: meta.floor, cat: cat && k === 0 },
+        rng,
+        cache,
+      );
       if (!m) {
         if (k === 0) throw new Error(`${lv} empty pool`);
         break;
       }
-      cur = { ...cur, quality: cat && k === 0 ? 0 : cur.quality, mods: [...cur.mods, m] };
+      added.push(m);
+      cur = mkIt(cur, meta.rar, cat && k === 0 ? 0 : cur.quality, [...cur.mods, m]);
     }
-    next = cur;
-  } else if (lv.includes("Chaos Orb") || lv === "Orb of Annulment") {
-    const isC = lv.includes("Chaos Orb");
+    res = { item: cur, removed: null, added, fractured: null };
+  } else if (meta.kind === "chaos" || meta.kind === "annul") {
+    const isC = meta.kind === "chaos";
     const ok = isC ? it.rarity === "RARE" : it.rarity !== "NORMAL";
-    const [li, wh] = [
-      !isC && om.includes("Omen of Light"),
-      isC && om.includes("Omen of Whittling"),
-    ];
-    const rem = ok ? removableIdxs(it, side, li, wh) : [];
+    const rem = ok
+      ? removableIdxs(it, op.side, !isC && (op.bits & 1) !== 0, isC && (op.bits & 2) !== 0)
+      : [];
     if (rem.length === 0) throw new Error(`${lv} illegal`);
-    const sub: SimItem = { ...it, mods: rmIdx(it.mods, rem[randI(rng, rem.length)] ?? 0) };
-    const m = isC ? pk(sub, { src: "normal", rar: "RARE", floor }) : null;
+    const ri = rem[randI(rng, rem.length)] ?? 0;
+    const removed = it.mods[ri] ?? null;
+    const sub = mkIt(it, it.rarity, it.quality, rmIdx(it.mods, ri));
+    const m = isC
+      ? fastPick(b, sub, { src: "normal", rar: "RARE", floor: meta.floor }, rng, cache)
+      : null;
     if (isC && !m) throw new Error(`${lv} empty pool`);
-    next = m ? { ...sub, mods: [...sub.mods, m] } : sub;
-  } else if (lv === "Fracturing Orb") {
+    res = {
+      item: m ? mkIt(sub, "RARE", sub.quality, [...sub.mods, m]) : sub,
+      removed,
+      added: m ? [m] : [],
+      fractured: null,
+    };
+  } else if (meta.kind === "frac") {
     const frac = it.mods
       .map((m, i) => (!m.fractured && !m.isDesecrated ? i : -1))
       .filter((i) => i >= 0);
     if (it.rarity !== "RARE" || it.mods.some((m) => m.fractured) || frac.length < 4)
       throw new Error("Fracture illegal");
     const ti = frac[randI(rng, frac.length)] ?? 0;
-    next = { ...it, mods: it.mods.map((m, i) => (i === ti ? { ...m, fractured: true } : m)) };
-  } else if (BONE_RE.test(lv)) {
-    if (it.rarity !== "RARE" || it.mods.some((m) => m.isDesecrated))
-      throw new Error(`${lv} illegal`);
-    const hasMk = it.mods.some((m) => m.sourcePool === "abyss_mark");
-    let work = hasMk ? { ...it, mods: it.mods.filter((m) => m.sourcePool !== "abyss_mark") } : it;
-    const sMax = side === "prefix" ? it.maxPrefixes : it.maxSuffixes;
-    const full =
-      it.mods.length >= it.maxPrefixes + it.maxSuffixes ||
-      (side !== null && cntS(it, side) >= sMax);
-    if (!hasMk && full) {
-      const rem = removableIdxs(it, side, false, false);
-      if (rem.length === 0) throw new Error(`${lv} no removable mod`);
-      work = { ...it, mods: rmIdx(it.mods, rem[randI(rng, rem.length)] ?? 0) };
-    }
-    const draw = (): SimMod[] => {
-      const out: SimMod[] = [];
-      const bm = boss ? pk(work, { src: "desecrated", rar: "RARE", side, floor, boss }) : null;
-      if (bm) out.push(bm);
-      for (let g = 0; out.length < 3 && g < 32; g += 1) {
-        const m = pk(work, { src: "desecrated_combined", rar: "RARE", side, floor });
-        if (m && !out.some((x) => x.modId === m.modId)) out.push(m);
-      }
-      return out;
-    };
-    let offers = draw();
-    if (om.includes("Omen of Abyssal Echoes") && !offers.some((m) => desired.has(m.modId)))
-      offers = draw();
-    const chosen = offers.find((m) => desired.has(m.modId)) ?? offers[0];
-    if (!chosen) throw new Error(`${lv} 0 offers`);
-    next = { ...work, mods: [...work.mods, { ...chosen, isDesecrated: true }] };
+    const item = mkIt(
+      it,
+      it.rarity,
+      it.quality,
+      it.mods.map((m, i) => (i === ti ? { ...m, fractured: true } : m)),
+    );
+    res = { item, removed: null, added: [], fractured: it.mods[ti] ?? null };
+  } else if (meta.kind === "bone") {
+    res = stepBone(b, it, lv, meta, op, desired, rng, cache);
   } else {
-    const forced = b.getForcedMod(lv, it.baseSlug);
-    if (!forced) throw new Error(`Unknown lever '${lv}'`);
-    const [isEss, isMk] = [forced.sourcePool === "essence", forced.sourcePool === "abyss_mark"];
-    const noCr = !it.mods.some((m) => m.isCrafted);
-    const ok = isEss ? it.rarity === "MAGIC" && noCr : it.rarity === "RARE" && (isMk || noCr);
-    const rem = ok && !isEss ? removableIdxs(it, side, false, false) : [];
-    if (!ok || (!isEss && rem.length === 0)) throw new Error(`${lv} illegal`);
-    const cm: SimMod = { ...forced, isCrafted: !isMk };
-    const mods = isEss
-      ? [...it.mods, cm]
-      : [...rmIdx(it.mods, rem[randI(rng, rem.length)] ?? 0), cm];
-    next = { ...it, rarity: "RARE", mods };
+    if (!fm) throw new Error(`Unknown lever '${lv}'`);
+    res = stepForced(it, lv, fm, op.side, rng);
   }
-  if (verify) assertItemInvariants(next);
-  return next;
+  if (verify) assertItemInvariants(res.item);
+  return res;
 }

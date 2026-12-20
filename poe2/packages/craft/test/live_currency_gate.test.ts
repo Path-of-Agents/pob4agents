@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isRecord } from "@pob4agents/core";
 import { DEFAULT_CRAFTING_PRICES_EX, PriceBook } from "../src/price_book.js";
 import { DEFAULT_CATALYST_REFILL_COST_EX } from "../src/rules/catalyst_rules.js";
 import { loadRealStore } from "./ssot_fixture_loader.js";
@@ -55,9 +56,6 @@ interface CatalogDoc {
   readonly entries: readonly CatalogEntry[];
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
 function resolveAssetsDataDir(): string {
   let dir = path.dirname(fileURLToPath(import.meta.url));
   while (!existsSync(path.join(dir, "pnpm-workspace.yaml"))) dir = path.dirname(dir);
@@ -65,7 +63,7 @@ function resolveAssetsDataDir(): string {
 }
 
 function parseEntry(raw: unknown, idx: number): CatalogEntry {
-  assert.ok(isObj(raw), `entry[${idx}] must be object`);
+  assert.ok(isRecord(raw), `entry[${idx}] must be object`);
   assert.ok(typeof raw.id === "string" && /^[a-z0-9_]+$/.test(raw.id), `invalid id [${idx}]`);
   assert.ok(typeof raw.name === "string" && raw.name.trim() !== "", `invalid name [${idx}]`);
   assert.ok(typeof raw.category === "string" && raw.category !== "", `invalid category [${idx}]`);
@@ -92,7 +90,7 @@ function loadCatalog(dataDir: string): CatalogDoc {
   const raw: unknown = JSON.parse(
     readFileSync(path.join(dataDir, "live_currency_catalog.json"), "utf8"),
   );
-  assert.ok(isObj(raw) && raw.schema_version === 1);
+  assert.ok(isRecord(raw) && raw.schema_version === 1);
   assert.ok(typeof raw.patch === "string" && raw.patch.length > 0);
   assert.ok(typeof raw.source === "string" && raw.source.length > 0);
   assert.ok(Array.isArray(raw.known_retired_pending_cleanup));
@@ -185,7 +183,7 @@ describe("live season currency whitelist gate", () => {
     const ov: unknown = JSON.parse(
       readFileSync(path.join(dataDir, "weights_overrides.json"), "utf8"),
     );
-    assert.ok(isObj(ov));
+    assert.ok(isRecord(ov));
     for (const key of ["removed_levers_in_patch", "dormant_poe1_currencies_blacklist"] as const) {
       const list: unknown = ov[key];
       assert.ok(Array.isArray(list));
