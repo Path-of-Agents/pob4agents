@@ -63,15 +63,15 @@ local function probe_skill_trigger_state(build, sk, gi, active_list)
 	local info2 = type(sk.infoMessage2) == "string" and sk.infoMessage2 or ""
 	local sd = type(sk.skillData) == "table" and sk.skillData or {}
 	if info1 ~= "" or info2 ~= "" or sd.triggered == true then
-		return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger
+		return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger, false
 	end
 	local ok_c, calcs = pcall(require, "Modules.Calcs")
-	if not (ok_c and type(calcs) == "table" and type(calcs.buildOutput) == "function") then
-		return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger
+	if not (ok_c and type(calcs) == "table") then
+		return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger, false
 	end
 	local grp = sk.socketGroup
 	if type(grp) ~= "table" or not gi or gi <= 0 then
-		return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger
+		return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger, false
 	end
 	local target_as = nil
 	local dlist = grp.displaySkillList
@@ -92,17 +92,40 @@ local function probe_skill_trigger_state(build, sk, gi, active_list)
 			end
 		end
 	end
-	local saved_main, saved_as = build.mainSocketGroup, grp.mainActiveSkill
-	build.mainSocketGroup = gi
-	if target_as then grp.mainActiveSkill = target_as end
-	local ok_ev, ev = pcall(calcs.buildOutput, build, "MAIN")
-	grp.mainActiveSkill, build.mainSocketGroup = saved_as, saved_main
+	local ok_ev, ev, used_main = false, nil, false
+	local saved_as = grp.mainActiveSkill
+	if type(calcs.initEnv) == "function" and type(calcs.perform) == "function" then
+		-- Side-effect-free CALCULATOR mode: avoids clearing gem displayEffect/supportEffect,
+		-- overwriting displaySkillList, mutating socketLimitWarning, or polluting GlobalCache["MAIN"].
+		local override = { mainSocketGroup = gi, skipWeaponSetContexts = true }
+		if build.skillsTab and type(build.skillsTab.GetSocketGroupWeaponSet) == "function" then
+			local ok_ws, grp_ws = pcall(build.skillsTab.GetSocketGroupWeaponSet, build.skillsTab, grp)
+			if ok_ws and type(grp_ws) == "number" then override.weaponSet = grp_ws end
+		end
+		if target_as then grp.mainActiveSkill = target_as end
+		ok_ev, ev = pcall(function()
+			local e = calcs.initEnv(build, "CALCULATOR", override)
+			if type(e) == "table" then
+				e.buildBreakdown = false
+				calcs.perform(e, true)
+			end
+			return e
+		end)
+		grp.mainActiveSkill = saved_as
+	elseif type(calcs.buildOutput) == "function" then
+		local saved_main = build.mainSocketGroup
+		build.mainSocketGroup = gi
+		if target_as then grp.mainActiveSkill = target_as end
+		ok_ev, ev = pcall(calcs.buildOutput, build, "MAIN")
+		grp.mainActiveSkill, build.mainSocketGroup = saved_as, saved_main
+		used_main = true
+	end
 	local ms = ok_ev and type(ev) == "table" and ev.player and ev.player.mainSkill or nil
 	if type(ms) == "table" then
 		local msd = type(ms.skillData) == "table" and ms.skillData or {}
-		return tostring(ms.infoMessage or ""), tostring(ms.infoMessage2 or ""), msd.triggered == true, msd.triggerRate, ms.infoTrigger
+		return tostring(ms.infoMessage or ""), tostring(ms.infoMessage2 or ""), msd.triggered == true, msd.triggerRate, ms.infoTrigger, used_main
 	end
-	return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger
+	return info1, info2, sd.triggered == true, sd.triggerRate, sk.infoTrigger, used_main
 end
 
 function M.scan_unsimulated_skills(build, env, active_ws)
@@ -141,6 +164,7 @@ function M.scan_unsimulated_skills(build, env, active_ws)
 
 	local active_list = (type(env) == "table" and type(env.player) == "table" and type(env.player.activeSkillList) == "table")
 		and env.player.activeSkillList or {}
+	local probed_main_fallback = false
 	for _, sk in ipairs(active_list) do
 		local sd = type(sk) == "table" and type(sk.skillData) == "table" and sk.skillData or nil
 		local trig = type(sk) == "table" and sk.triggeredBy or nil
@@ -151,9 +175,10 @@ function M.scan_unsimulated_skills(build, env, active_ws)
 			))
 		if is_meta and not (sk.skillFlags and sk.skillFlags.disable) then
 			local grp = sk.socketGroup
-			local gi = (grp and sg_idx[grp]) or main_grp
-			local is_main = (gi == main_grp)
-			local info1, info2, is_trig, trig_rate, info_trig = probe_skill_trigger_state(build, sk, gi, active_list)
+			local gi = grp and sg_idx[grp] or nil
+			local is_main = (gi ~= nil) and (gi == main_grp)
+			local info1, info2, is_trig, trig_rate, info_trig, used_main = probe_skill_trigger_state(build, sk, gi, active_list)
+			if used_main then probed_main_fallback = true end
 			local low1, low2 = info1:lower(), info2:lower()
 			local trig_id = type(trig) == "table" and type(trig.grantedEffect) == "table" and tostring(trig.grantedEffect.id or "") or ""
 			local meta_nm, meta_gem = meta_gem_in_group(grp, info1, info_trig)
@@ -188,6 +213,13 @@ function M.scan_unsimulated_skills(build, env, active_ws)
 					})
 				end
 			end
+		end
+	end
+
+	if probed_main_fallback then
+		if type(wipeGlobalCache) == "function" then pcall(wipeGlobalCache) end
+		if type(build) == "table" and type(build.calcsTab) == "table" and type(build.calcsTab.BuildOutput) == "function" then
+			pcall(build.calcsTab.BuildOutput, build.calcsTab)
 		end
 	end
 

@@ -29,7 +29,7 @@ function parseCarriedGrantedSkills(res: Readonly<Record<string, unknown>>): Carr
     const slot = readStringOr(raw, "slot").trim() || undefined;
     const oldSource = readStringOr(raw, "oldSource").trim() || undefined;
     const newSource = readStringOr(raw, "newSource").trim() || undefined;
-    const supports = readStringArray(raw, "supports").filter((s) => s.length > 0);
+    const supports = readStringArray(raw, "supports");
     const supportCount = Math.max(0, readInteger(raw, "supportCount", supports.length));
     const preservedIncludeInFullDPS = readOptionalBoolean(raw, "preservedIncludeInFullDPS");
     out.push({
@@ -58,7 +58,7 @@ function parseDroppedGrantedSkills(res: Readonly<Record<string, unknown>>): Drop
     const slot = readStringOr(raw, "slot").trim() || undefined;
     const oldSource = readStringOr(raw, "oldSource").trim() || undefined;
     const oldGroupIndex = readInteger(raw, "oldGroupIndex", 0);
-    const lostSupports = readStringArray(raw, "lostSupports").filter((s) => s.length > 0);
+    const lostSupports = readStringArray(raw, "lostSupports");
     const wasMainSocketGroup = readOptionalBoolean(raw, "wasMainSocketGroup");
     const wasIncludeInFullDPS = readOptionalBoolean(raw, "wasIncludeInFullDPS");
     out.push({

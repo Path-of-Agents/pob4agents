@@ -21,9 +21,6 @@ export {
   type DuplicateSpiritGroupHint,
   detectDuplicateFreeSpiritGroups,
   parseEngineSpiritReservations,
-  type SpiritOverloadClassification,
-  type SpiritOverloadContextInput,
-  type SpiritOverloadContextResult,
   type WeaponSetSpiritSnapshot,
 } from "./rebalance/spirit_breakdown.js";
 export { buildStage5Fallback, POE2_CATALYSTS } from "./rebalance/step_attributes_catalysts.js";

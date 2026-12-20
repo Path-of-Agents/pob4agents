@@ -79,7 +79,8 @@ end
 
 local function normalize_weights(raw_entries, options)
 	options = type(options) == "table" and options or {}
-	local max_filters = math.max(1, math.floor(tonumber(options.maxFilters) or DEFAULT_MAX_FILTERS))
+	local raw_max_filters = tonumber(options.maxFilters)
+	local max_filters = is_finite(raw_max_filters) and math.max(1, math.floor(raw_max_filters)) or DEFAULT_MAX_FILTERS
 	local min_ratio = tonumber(options.minWeightRatio)
 	if not is_finite(min_ratio) or min_ratio < 0 then min_ratio = DEFAULT_MIN_WEIGHT_RATIO end
 	local scale = clamp_pos(options.weightScale, 100)
@@ -185,9 +186,12 @@ function M.compute_secant_weights(candidates, stripped_score, eval_fn, options)
 	local raw = {}
 	for _, cand in ipairs(candidates) do
 		if type(cand) == "table" and type(cand.statId) == "string" and cand.statId ~= "" then
+			local midpoint = (is_finite(cand.minVal) and is_finite(cand.maxVal))
+				and clamp_pos((cand.minVal + cand.maxVal) / 2, nil)
+				or nil
 			local chord = clamp_pos(cand.secantValue, nil)
 				or clamp_pos(cand.currentVal, nil)
-				or (is_finite(cand.minVal) and is_finite(cand.maxVal) and cand.maxVal > 0 and ((cand.minVal + cand.maxVal) / 2))
+				or midpoint
 				or clamp_pos(cand.maxVal, nil)
 				or clamp_pos(cand.unitStep, 1)
 			local s_chord = extract_score(eval_fn({
@@ -271,8 +275,10 @@ end
 function M.rank_other_bases(current_base, other_bases, eval_base_fn, options)
 	options = type(options) == "table" and options or {}
 	if type(other_bases) ~= "table" or #other_bases == 0 then return {} end
-	local top_n = math.max(1, math.floor(tonumber(options.topBases) or DEFAULT_TOP_BASES))
-	local min_delta = tonumber(options.minBaseScoreDelta)
+	local raw_top = tonumber(options.topBases)
+	local top_n = is_finite(raw_top) and math.max(1, math.floor(raw_top)) or DEFAULT_TOP_BASES
+	local raw_min_delta = tonumber(options.minBaseScoreDelta)
+	local min_delta = is_finite(raw_min_delta) and raw_min_delta or nil
 	local cur_name = type(current_base) == "table" and tostring(current_base.name or current_base.baseType or "") or ""
 	local cur_score = type(current_base) == "table" and tonumber(current_base.score) or nil
 	if not is_finite(cur_score) and type(eval_base_fn) == "function" and type(current_base) == "table" then

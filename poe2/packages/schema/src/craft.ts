@@ -314,29 +314,33 @@ export const WhatIfMetricDeltaSchema = z.object({
 });
 export type WhatIfMetricDelta = z.infer<typeof WhatIfMetricDeltaSchema>;
 
-export const CarriedGrantedSkillSchema = z.object({
-  slot: z.string().min(1).optional(),
-  skillId: z.string().min(1),
-  skillName: z.string().min(1),
-  oldSource: z.string().min(1).optional(),
-  newSource: z.string().min(1).optional(),
-  groupIndex: z.number().int().positive(),
-  supportCount: z.number().int().nonnegative(),
-  supports: z.array(z.string().min(1)).readonly(),
-  preservedIncludeInFullDPS: z.boolean().optional(),
-});
+export const CarriedGrantedSkillSchema = z
+  .object({
+    slot: z.string().min(1).exactOptional(),
+    skillId: z.string().min(1),
+    skillName: z.string().min(1),
+    oldSource: z.string().min(1).exactOptional(),
+    newSource: z.string().min(1).exactOptional(),
+    groupIndex: z.number().int().positive(),
+    supportCount: z.number().int().nonnegative(),
+    supports: z.array(z.string().min(1)).readonly(),
+    preservedIncludeInFullDPS: z.boolean().exactOptional(),
+  })
+  .strict();
 export type CarriedGrantedSkill = z.infer<typeof CarriedGrantedSkillSchema>;
 
-export const DroppedGrantedSkillSchema = z.object({
-  slot: z.string().min(1).optional(),
-  skillId: z.string().min(1),
-  skillName: z.string().min(1),
-  oldSource: z.string().min(1).optional(),
-  oldGroupIndex: z.number().int().positive().optional(),
-  lostSupports: z.array(z.string().min(1)).readonly(),
-  wasMainSocketGroup: z.boolean().optional(),
-  wasIncludeInFullDPS: z.boolean().optional(),
-});
+export const DroppedGrantedSkillSchema = z
+  .object({
+    slot: z.string().min(1).exactOptional(),
+    skillId: z.string().min(1),
+    skillName: z.string().min(1),
+    oldSource: z.string().min(1).exactOptional(),
+    oldGroupIndex: z.number().int().positive().exactOptional(),
+    lostSupports: z.array(z.string().min(1)).readonly(),
+    wasMainSocketGroup: z.boolean().exactOptional(),
+    wasIncludeInFullDPS: z.boolean().exactOptional(),
+  })
+  .strict();
 export type DroppedGrantedSkill = z.infer<typeof DroppedGrantedSkillSchema>;
 
 export const WhatIfOpResultSchema = z.object({
@@ -346,8 +350,8 @@ export const WhatIfOpResultSchema = z.object({
   detail: z.string().optional(),
   connectivityWarning: z.string().optional(),
   degradedWarning: z.string().optional(),
-  carriedGrantedSkills: z.array(CarriedGrantedSkillSchema).readonly().optional(),
-  droppedGrantedSkills: z.array(DroppedGrantedSkillSchema).readonly().optional(),
+  carriedGrantedSkills: z.array(CarriedGrantedSkillSchema).readonly().exactOptional(),
+  droppedGrantedSkills: z.array(DroppedGrantedSkillSchema).readonly().exactOptional(),
 });
 export type WhatIfOpResult = z.infer<typeof WhatIfOpResultSchema>;
 

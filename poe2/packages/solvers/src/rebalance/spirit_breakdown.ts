@@ -166,6 +166,28 @@ export function parseEngineSpiritReservations(rawEntries: unknown): CurrentSpiri
   return out;
 }
 
+function buildGroupSpiritTotals(
+  reservations: readonly CurrentSpiritReservation[],
+): Map<number, number> {
+  const totals = new Map<number, number>();
+  for (const res of reservations) {
+    if (res.groupIndex > 0) {
+      totals.set(res.groupIndex, (totals.get(res.groupIndex) ?? 0) + res.spiritCost);
+    }
+  }
+  return totals;
+}
+
+function resolveGroupSpiritCost(
+  res: CurrentSpiritReservation,
+  groupTotals: ReadonlyMap<number, number>,
+): number {
+  if (res.totalGroupSpiritCost !== undefined && res.totalGroupSpiritCost > 0) {
+    return res.totalGroupSpiritCost;
+  }
+  return res.groupIndex > 0 ? (groupTotals.get(res.groupIndex) ?? res.spiritCost) : res.spiritCost;
+}
+
 /**
  * Detect manual Spirit-reserving active skills that duplicate an item-granted
  * `noReservation=true` free copy of the same skill (e.g. Absent/Lament/Portent Amulet).
@@ -189,15 +211,7 @@ export function detectDuplicateFreeSpiritGroups(
   if (freeByName.size === 0) {
     return [];
   }
-  const groupSumByIndex = new Map<number, number>();
-  for (const res of reservations) {
-    if (res.groupIndex > 0) {
-      groupSumByIndex.set(
-        res.groupIndex,
-        (groupSumByIndex.get(res.groupIndex) ?? 0) + res.spiritCost,
-      );
-    }
-  }
+  const groupSumByIndex = buildGroupSpiritTotals(reservations);
   const seenManualGroups = new Set<number>();
   const hints: DuplicateSpiritGroupHint[] = [];
   for (const res of reservations) {
@@ -212,12 +226,7 @@ export function detectDuplicateFreeSpiritGroups(
     if (res.groupIndex > 0 && seenManualGroups.has(res.groupIndex)) {
       continue;
     }
-    const summedGroup =
-      res.groupIndex > 0 ? (groupSumByIndex.get(res.groupIndex) ?? res.spiritCost) : res.spiritCost;
-    const recoverableSpirit =
-      res.totalGroupSpiritCost !== undefined && res.totalGroupSpiritCost > 0
-        ? res.totalGroupSpiritCost
-        : summedGroup;
+    const recoverableSpirit = resolveGroupSpiritCost(res, groupSumByIndex);
     if (recoverableSpirit <= 0) {
       continue;
     }
@@ -248,15 +257,7 @@ function summarizeAllWeaponSetReservations(
   readonly skillNames: readonly string[];
   readonly allNonDupReservingAreMandatory: boolean;
 } {
-  const groupSumByIndex = new Map<number, number>();
-  for (const res of reservations) {
-    if (res.groupIndex > 0) {
-      groupSumByIndex.set(
-        res.groupIndex,
-        (groupSumByIndex.get(res.groupIndex) ?? 0) + res.spiritCost,
-      );
-    }
-  }
+  const groupSumByIndex = buildGroupSpiritTotals(reservations);
   const seenGroups = new Set<number>();
   const skillNames: string[] = [];
   let reservedSpirit = 0;
@@ -269,12 +270,7 @@ function summarizeAllWeaponSetReservations(
     if (res.groupIndex > 0 && dupManualGroups.has(res.groupIndex)) {
       continue;
     }
-    const cost =
-      res.totalGroupSpiritCost !== undefined && res.totalGroupSpiritCost > 0
-        ? res.totalGroupSpiritCost
-        : res.groupIndex > 0
-          ? (groupSumByIndex.get(res.groupIndex) ?? res.spiritCost)
-          : res.spiritCost;
+    const cost = resolveGroupSpiritCost(res, groupSumByIndex);
     if (cost <= 0) {
       continue;
     }

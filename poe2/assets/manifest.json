@@ -175,8 +175,8 @@
     },
     {
       "file": "lua/unsimulated_skill_probe.lua",
-      "bytes": 9534,
-      "sha256": "28a942e0666a44f099276ed292adb6d08126449f5901f725ffc7138fefe93744"
+      "bytes": 10960,
+      "sha256": "d65c7454d54fee55dfdd3e9797dc98486b5f840326bf7ad96cf94e4c7732609d"
     },
     {
       "file": "lua/weapon_set_abi.lua",
@@ -185,8 +185,8 @@
     },
     {
       "file": "lua/weighted_search_kernel.lua",
-      "bytes": 13719,
-      "sha256": "0bbd6dd0365890f2cef7619c52e67cd77e492e1630f1b3c1c74d42552bf758b7"
+      "bytes": 13950,
+      "sha256": "91d990b72f3a1afb5873a9a3cd8b9aede410e23b6c6336d3de7f4256efacc44e"
     },
     {
       "file": "lua/win32_ffi.lua",

@@ -158,6 +158,53 @@ io.stdout:write(dkjson.encode({ tangent = tangent_plan, secant = secant_plan }),
       assert.equal(sFilters[0]?.weight, 100);
       assert.equal(sFilters[1]?.weight, 80);
       assert.equal(sFilters[2]?.weight, 40);
+
+      // 3. Zero-crossing ranges (-40..+40), all-negative ranges (-40..-10), and NaN/Inf options stay finite & positive.
+      const edgeParsed = runLuajitHarness(
+        engineDir,
+        runtimeDir,
+        "weighted-kernel-edges",
+        `
+local K = require("weighted_search_kernel")
+local nan = 0 / 0
+local inf = math.huge
+local edge_cands = {
+  { statId = "explicit.stat_zero_cross", label = "Zero-crossing (-40..40)", minVal = -40, maxVal = 40, unitStep = 5 },
+  { statId = "explicit.stat_all_neg", label = "All-negative (-40..-10)", minVal = -40, maxVal = -10, unitStep = 4 },
+}
+local observed_deltas = {}
+local filters = K.compute_secant_weights(edge_cands, 500, function(probe)
+  observed_deltas[probe.statId] = probe.delta
+  return { score = 500 + probe.delta * 3.0 }
+end, { maxFilters = nan, minWeightRatio = -1 })
+local bases = K.rank_other_bases(
+  { name = "BaseA", score = 100 },
+  { { name = "BaseB", score = 120 }, { name = "BaseC", score = 110 } },
+  nil,
+  { topBases = inf, minBaseScoreDelta = nan }
+)
+io.stdout:write(dkjson.encode({
+  deltas = observed_deltas,
+  filter_count = #filters,
+  first_weight = filters[1] and filters[1].weight or nil,
+  base_count = #bases,
+}), "\\n")
+`,
+      );
+      const deltas = isRecord(edgeParsed.deltas) ? edgeParsed.deltas : {};
+      assert.equal(
+        deltas["explicit.stat_zero_cross"],
+        40,
+        "zero midpoint must fall back to positive maxVal",
+      );
+      assert.equal(
+        deltas["explicit.stat_all_neg"],
+        4,
+        "negative range must fall back to positive unitStep",
+      );
+      assert.equal(edgeParsed.filter_count, 2);
+      assert.equal(edgeParsed.first_weight, 100);
+      assert.equal(edgeParsed.base_count, 2);
     } finally {
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }

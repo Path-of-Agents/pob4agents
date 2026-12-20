@@ -806,33 +806,6 @@ describe("@pob4agents/analyzer — PoE2 red-text triage, single-source dedup & w
     assert.notEqual(ws1Audit.gate.gateKey, ws2Audit.gate.gateKey);
   });
 
-  it("routes yellow-severity assumption-modeled meta triggers to impactful instead of tripping the red-text core gate", () => {
-    const audit = triageRedTextProbe(
-      {
-        items: [],
-        passives: [],
-        customMods: [],
-        unsimulatedSkills: [
-          {
-            tag: "[PoB2假设建模]",
-            severity: "yellow",
-            issue: "meta_trigger_assumed",
-            skillName: "Cast on Dodge",
-            groupIndex: 1,
-            isMainGroup: true,
-            reason: "PoB2 assumes continuous non-stop dodge rolling.",
-          },
-        ],
-      },
-      { cookbookBundle: EMPTY_COOKBOOK_RUNTIME_BUNDLE },
-    );
-    UnsupportedModsAuditSchema.parse(audit);
-    assert.equal(audit.gate.required, false);
-    assert.equal(audit.coreSuspects.length, 0);
-    assert.equal(audit.impactful.length, 1);
-    assert.equal(audit.impactful[0]?.sourceName, "Cast on Dodge");
-  });
-
   const envEngineDir = process.env.POB2_ENGINE_DIR?.trim() ?? "";
   const hasRealEngine = envEngineDir.length > 0 && isValidEngineDir(envEngineDir);
 

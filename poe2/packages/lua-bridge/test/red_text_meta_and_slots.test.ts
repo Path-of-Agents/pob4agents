@@ -303,4 +303,174 @@ io.stdout:write(dkjson.encode({
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("leaves WS1 main skill displayEffect, list_skills, and primary output untouched after probing a WS2 Meta skill", {
+    skip: engineDir.length === 0,
+  }, async () => {
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-meta-ws-isolation-"));
+    const client = new BridgeClient({
+      engineDir,
+      runtimeDir,
+      slotName: "meta-ws-isolation",
+    });
+    const wsIsolationXml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="80" targetVersion="0_1" className="Witch" ascendClassName="None" mainSocketGroup="1"/>
+  <Tree activeSpec="1">
+    <Spec title="Default" treeVersion="0_5" classId="1" ascendClassId="0" nodes="54447"/>
+  </Tree>
+  <Skills activeSkillSet="1">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" set1="true" set2="false" set3="false" label="WS1MainSpark">
+        <Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" variantId="Spark" skillId="SparkPlayer" level="20" quality="0" enabled="true" count="1"/>
+        <Gem nameSpec="Controlled Destruction" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" variantId="ControlledDestructionSupport" skillId="SupportControlledDestructionPlayer" level="20" quality="0" enabled="true" count="1"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="2" set1="false" set2="true" set3="false" label="WS2MetaBarrier">
+        <Gem nameSpec="Barrier Invocation" gemId="Metadata/Items/Gems/SkillGemBarrierInvocation" variantId="BarrierInvocation" skillId="MetaBarrierInvocationPlayer" level="20" quality="0" enabled="true" count="1"/>
+        <Gem nameSpec="Comet" gemId="Metadata/Items/Gems/SkillGemComet" variantId="Comet" skillId="CometPlayer" level="20" quality="0" enabled="true" count="1"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Items activeItemSet="1">
+    <Item id="1">
+Rarity: RARE
+WS1 Wand
+Withered Wand
+Implicits: 1
+Grants Skill: Level 10 Chaos Bolt
++30 to Intelligence
+    </Item>
+    <Item id="2">
+Rarity: RARE
+WS2 Staff
+Ashen Staff
+Implicits: 1
+Grants Skill: Level 10 Firebolt
++30 to Intelligence
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 1 Swap" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+</PathOfBuilding2>`;
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(wsIsolationXml), mode: "replace" },
+        30_000,
+      );
+
+      const skillsBefore = await client.call("list_skills", {}, 20_000);
+      const statsBefore = await client.call("get_stats", {}, 20_000);
+
+      const probe = await client.call("red_text_probe", {}, 30_000);
+      const unsim = Array.isArray(probe.unsimulatedSkills)
+        ? probe.unsimulatedSkills.filter(isRecord)
+        : [];
+      assert.equal(
+        unsim.some(
+          (r) =>
+            readStringOr(r, "skillName").toLowerCase() === "barrier invocation" &&
+            readStringOr(r, "severity") === "red",
+        ),
+        true,
+        `expected WS2 Barrier Invocation red hit: ${JSON.stringify(unsim)}`,
+      );
+
+      const skillsAfter = await client.call("list_skills", {}, 20_000);
+      const statsAfter = await client.call("get_stats", {}, 20_000);
+      assert.deepEqual(
+        skillsAfter,
+        skillsBefore,
+        "list_skills must not drift after red_text_probe",
+      );
+      assert.deepEqual(
+        statsAfter,
+        statsBefore,
+        "primary stats must not drift after red_text_probe",
+      );
+
+      // Also verify in LuaJIT harness that CALCULATOR mode preserves gemInstance.displayEffect & never calls buildOutput("MAIN").
+      const probeCheck = runLuajitHarness(
+        engineDir,
+        runtimeDir,
+        "calc-isolation",
+        `
+local main_calls, calc_calls = 0, 0
+local saved_display_effect = { tag = "ws1-main-display-effect" }
+local ws1_gem = { enabled = true, nameSpec = "Spark", displayEffect = saved_display_effect }
+local ws1_grp = { enabled = true, gemList = { ws1_gem } }
+local ws2_grp = {
+  enabled = true,
+  mainActiveSkill = 1,
+  gemList = { { enabled = true, nameSpec = "Barrier Invocation" }, { enabled = true, nameSpec = "Comet" } },
+}
+package.loaded["Modules.Calcs"] = {
+  buildOutput = function() main_calls = main_calls + 1; error("must not call buildOutput MAIN") end,
+  initEnv = function(_b, mode, ov)
+    assert(mode == "CALCULATOR", "expected CALCULATOR mode")
+    assert(ov.mainSocketGroup == 2 and ov.skipWeaponSetContexts == true and ov.weaponSet == 2)
+    calc_calls = calc_calls + 1
+    return {
+      player = {
+        mainSkill = {
+          skillData = { triggered = nil },
+          infoMessage = "Barrier Invocation is not supported yet",
+          infoMessage2 = "DPS reported assuming Self-Cast",
+        },
+      },
+    }
+  end,
+  perform = function(ev, skip_ehp) assert(type(ev) == "table" and skip_ehp == true) end,
+}
+local usp = require("unsimulated_skill_probe")
+local build = {
+  mainSocketGroup = 1,
+  skillsTab = {
+    socketGroupList = { ws1_grp, ws2_grp },
+    GetSocketGroupWeaponSet = function(_s, g) return g == ws2_grp and 2 or 1 end,
+  },
+}
+local env = {
+  player = {
+    activeSkillList = {
+      {
+        socketGroup = ws2_grp,
+        triggeredBy = { grantedEffect = { id = "SupportBarrierInvocationPlayer", name = "Barrier Invocation" } },
+        skillData = { energyPerCastTimeMs = 10 },
+      },
+      -- Orphan skill with socketGroup not in socketGroupList must NOT misprobe mainSocketGroup.
+      {
+        socketGroup = { enabled = true, gemList = {} },
+        triggeredBy = { grantedEffect = { id = "SupportBarrierInvocationPlayer", name = "Orphan" } },
+        skillData = { energyPerCastTimeMs = 10 },
+      },
+    },
+  },
+}
+local hits = usp.scan_unsimulated_skills(build, env, 1)
+io.stdout:write(dkjson.encode({
+  main_calls = main_calls,
+  calc_calls = calc_calls,
+  display_effect_intact = (ws1_gem.displayEffect == saved_display_effect),
+  ws2_main_active_restored = (ws2_grp.mainActiveSkill == 1),
+  hit_count = #hits,
+  first_gi = hits[1] and hits[1].groupIndex or nil,
+}), "\\n")
+`,
+      );
+      assert.equal(probeCheck.main_calls, 0);
+      assert.equal(probeCheck.calc_calls, 1);
+      assert.equal(probeCheck.display_effect_intact, true);
+      assert.equal(probeCheck.ws2_main_active_restored, true);
+      assert.equal(probeCheck.first_gi, 2);
+    } finally {
+      await client.close();
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
 });
