@@ -128,6 +128,36 @@ local function extract_jewel_radii(tree_ver, is_active_tree)
 	return radii, max_effective
 end
 
+local function normalize_classes_start(raw)
+	if type(raw) ~= "table" then return nil end
+	local out, seen = {}, {}
+	for _, v in pairs(raw) do
+		if type(v) == "string" then
+			local trimmed = v:match("^%s*(.-)%s*$")
+			if trimmed ~= "" and not seen[trimmed] then
+				seen[trimmed] = true
+				out[#out + 1] = trimmed
+			end
+		end
+	end
+	if #out == 0 then return nil end
+	table.sort(out)
+	return out
+end
+
+local function resolve_switchable_option(node, cur_class, cur_asc)
+	if node.isSwitchable ~= true or type(node.options) ~= "table" then
+		return nil
+	end
+	if cur_class ~= "" and type(node.options[cur_class]) == "table" then
+		return node.options[cur_class]
+	end
+	if cur_asc ~= "" and type(node.options[cur_asc]) == "table" then
+		return node.options[cur_asc]
+	end
+	return nil
+end
+
 local function resolve_tree_and_version(params)
 	local b = H.get_build({ rebuild = false, optional = true })
 	local spec = b and b.spec or nil
@@ -135,7 +165,7 @@ local function resolve_tree_and_version(params)
 		and spec.treeVersion or nil
 	local req_ver = type(params) == "table" and type(params.version) == "string" and params.version ~= "" and params.version or nil
 	if (not req_ver or req_ver == cur_ver) and type(spec) == "table" and type(spec.tree) == "table" and type(spec.tree.nodes) == "table" then
-		return spec.tree, tostring(cur_ver or latestTreeVersion or "runtime"), true
+		return spec.tree, tostring(cur_ver or latestTreeVersion or "runtime"), true, spec
 	end
 	local base_ver = cur_ver
 		or (type(latestTreeVersion) == "string" and latestTreeVersion ~= "" and latestTreeVersion or nil)
@@ -145,7 +175,8 @@ local function resolve_tree_and_version(params)
 	if type(m) == "table" and type(m.tree) == "table" then
 		local cached_tree = m.tree[ver]
 		if type(cached_tree) == "table" and type(cached_tree.nodes) == "table" then
-			return cached_tree, tostring(ver), is_active
+			local matched_spec = (type(spec) == "table" and spec.tree == cached_tree) and spec or nil
+			return cached_tree, tostring(ver), is_active, matched_spec
 		end
 	end
 	if type(m) == "table" and type(m.LoadTree) == "function" then
@@ -179,16 +210,17 @@ local function resolve_tree_and_version(params)
 			)
 		end
 		if type(loaded) == "table" and type(loaded.nodes) == "table" then
-			return loaded, tostring(ver), is_active
+			local matched_spec = (type(spec) == "table" and spec.tree == loaded) and spec or nil
+			return loaded, tostring(ver), is_active, matched_spec
 		end
 	end
 	if not req_ver and type(spec) == "table" and type(spec.tree) == "table" and type(spec.tree.nodes) == "table" then
-		return spec.tree, tostring(cur_ver or ver), true
+		return spec.tree, tostring(cur_ver or ver), true, spec
 	end
 	error("PoB2 passive tree unavailable for version " .. tostring(ver), 0)
 end
 
-local function build_topology_payload(tree, tree_ver, is_active_tree)
+local function build_topology_payload(tree, tree_ver, is_active_tree, active_spec)
 	local group_index = {}
 	for gid, grp in pairs(tree.groups or {}) do
 		if type(gid) == "number" and type(grp) == "table" then
@@ -208,30 +240,45 @@ local function build_topology_payload(tree, tree_ver, is_active_tree)
 	table.sort(sorted_ids)
 
 	local sockets = type(tree.sockets) == "table" and tree.sockets or {}
+	local spec_nodes = (type(active_spec) == "table" and type(active_spec.nodes) == "table") and active_spec.nodes or nil
+	local cur_class = (type(active_spec) == "table" and type(active_spec.curClassName) == "string") and active_spec.curClassName or ""
+	local cur_asc = (type(active_spec) == "table" and type(active_spec.curAscendClassName) == "string") and active_spec.curAscendClassName or ""
 	local nodes = {}
 	for idx = 1, #sorted_ids do
 		local id = sorted_ids[idx]
 		local node = tree.nodes[id]
-		local name = tostring(node.dn or node.name or "")
+		local spec_node = spec_nodes and spec_nodes[id] or nil
+		local eff_node = (type(spec_node) == "table") and spec_node or node
+		local name = tostring(eff_node.dn or eff_node.name or node.dn or node.name or "")
 		local low_name = name:lower()
-		local ntype = tostring(node.type or "Normal")
-		local is_asc = (type(node.ascendancyName) == "string" and node.ascendancyName ~= "") and true or false
+		local ntype = tostring(eff_node.type or node.type or "Normal")
+		local sw_opt = (active_spec ~= nil) and resolve_switchable_option(node, cur_class, cur_asc) or nil
+		local asc_name = (type(sw_opt) == "table" and type(sw_opt.ascendancyName) == "string" and sw_opt.ascendancyName ~= "" and sw_opt.ascendancyName)
+			or (type(eff_node.ascendancyName) == "string" and eff_node.ascendancyName ~= "" and eff_node.ascendancyName)
+			or (type(node.ascendancyName) == "string" and node.ascendancyName ~= "" and node.ascendancyName)
+			or nil
+		local is_asc = asc_name ~= nil and true or false
 		local is_jewel = (not is_asc) and (low_name ~= "charm socket") and (
 			ntype == "Socket" or node.isJewelSocket == true or sockets[id] ~= nil or low_name == "jewel socket"
 		) and true or false
 		local is_keystone = (ntype == "Keystone" or node.isKeystone == true) and true or false
 		local is_notable = (ntype == "Notable" or node.isNotable == true) and true or false
-		local is_class_start = (ntype == "ClassStart" or node.classesStart ~= nil or node.classStartIndex ~= nil) and true or false
+		local class_start_for = normalize_classes_start(node.classesStart or eff_node.classesStart)
+		local is_class_start = (ntype == "ClassStart" or class_start_for ~= nil or node.classesStart ~= nil or node.classStartIndex ~= nil) and true or false
 		local is_asc_start = (ntype == "AscendClassStart" or node.isAscendancyStart == true) and true or false
+		local is_switchable = (node.isSwitchable == true or eff_node.isSwitchable == true) and true or false
 		local gid = (type(node.g) == "number" and math.floor(node.g))
 			or (type(node.group) == "number" and math.floor(node.group))
 			or (type(node.group) == "table" and group_index[node.group])
 			or -1
 
 		local stats = {}
-		if type(node.sd) == "table" then
-			for i = 1, #node.sd do
-				if type(node.sd[i]) == "string" then stats[#stats + 1] = node.sd[i] end
+		local sd_src = (type(eff_node.sd) == "table" and eff_node.sd)
+			or (type(node.sd) == "table" and node.sd)
+			or nil
+		if sd_src ~= nil then
+			for i = 1, #sd_src do
+				if type(sd_src[i]) == "string" then stats[#stats + 1] = sd_src[i] end
 			end
 		end
 
@@ -259,16 +306,20 @@ local function build_topology_payload(tree, tree_ver, is_active_tree)
 			isClassStart = is_class_start,
 			isAscendancyStart = is_asc_start,
 			isAscendancy = is_asc,
+			switchable = is_switchable,
 			group = gid,
 			stats = stats,
 			neighbors = neighbors,
 		}
+		if class_start_for ~= nil then
+			entry.classStartFor = class_start_for
+		end
 		local name_zh = tr_zh(name)
 		if name_zh ~= nil then
 			entry.nameZh = name_zh
 		end
 		if is_asc then
-			entry.ascendancyName = node.ascendancyName
+			entry.ascendancyName = asc_name
 		end
 		local unlock_constraint = U.serialize_unlock_constraint(node)
 		if unlock_constraint ~= nil then
@@ -297,14 +348,23 @@ local function build_topology_payload(tree, tree_ver, is_active_tree)
 end
 
 local function rpc_get_tree_topology(params)
-	local tree, tree_ver, is_active_tree = resolve_tree_and_version(params)
-	local cache_key = tree_ver .. "@" .. active_locale_key()
+	local tree, tree_ver, is_active_tree, active_spec = resolve_tree_and_version(params)
+	local spec_nodes = (type(active_spec) == "table" and type(active_spec.nodes) == "table") and active_spec.nodes or nil
+	-- Active specs can mutate spec.nodes[id] in place (SwitchAttributeNode, SwitchVariantNode,
+	-- hashOverrides, ResetNodes, Timeless ReplaceNode), so only cache base-tree payloads.
+	if spec_nodes ~= nil then
+		return build_topology_payload(tree, tree_ver, is_active_tree, active_spec)
+	end
+	local cache_key = tree_ver .. "@" .. active_locale_key() .. "@base"
 	local cached = topology_cache[cache_key]
 	if cached ~= nil and cached._treeRef == tree then
 		return cached.payload
 	end
-	local payload = build_topology_payload(tree, tree_ver, is_active_tree)
-	topology_cache[tree_ver .. "@" .. active_locale_key()] = { _treeRef = tree, payload = payload }
+	local payload = build_topology_payload(tree, tree_ver, is_active_tree, nil)
+	topology_cache[tree_ver .. "@" .. active_locale_key() .. "@base"] = {
+		_treeRef = tree,
+		payload = payload,
+	}
 	return payload
 end
 

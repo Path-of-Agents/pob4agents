@@ -7,6 +7,7 @@ import {
   parseClassSpecsFromLua,
   parseTreeGraphFromLua,
   type RuntimeClassEntry,
+  type TreeNodeSwitchContext,
 } from "@pob4agents/lua-bridge";
 import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
@@ -46,6 +47,38 @@ export interface OfflineRoutingTree {
 }
 
 const offlineTreeCache = new Map<string, OfflineRoutingTree>();
+const specializedGraphCache = new WeakMap<OfflineRoutingTree, Map<string, TreeGraph>>();
+
+/**
+ * Resolve a class/ascendancy-specialized `TreeGraph` over a cached `OfflineRoutingTree`
+ * so `isSwitchable` starting/ascendancy nodes expose the target class's name and stats.
+ */
+export function resolveOfflineGraphForClass(
+  tree: OfflineRoutingTree,
+  context?: TreeNodeSwitchContext | undefined,
+): TreeGraph {
+  const cls = context?.className?.trim() ?? "";
+  const asc = context?.ascendClassName?.trim() ?? "";
+  if (cls.length === 0 && asc.length === 0) {
+    return tree.graph;
+  }
+  const key = `${cls.toLowerCase()}\0${asc.toLowerCase()}`;
+  let perTree = specializedGraphCache.get(tree);
+  if (perTree === undefined) {
+    perTree = new Map<string, TreeGraph>();
+    specializedGraphCache.set(tree, perTree);
+  }
+  const cached = perTree.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const { graph } = topologyToTreeGraph(tree.topology, tree.graph.goldRespecPrices, {
+    ...(cls.length > 0 ? { className: cls } : {}),
+    ...(asc.length > 0 ? { ascendClassName: asc } : {}),
+  });
+  perTree.set(key, graph);
+  return graph;
+}
 
 /**
  * Daemon-free loader for the PoE2 passive routing graph (prefers bundled `tree_1_0.lua.gz`

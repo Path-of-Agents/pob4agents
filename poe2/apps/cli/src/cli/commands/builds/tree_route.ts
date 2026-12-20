@@ -5,6 +5,7 @@ import {
   type OfflineRoutingTree,
   renderSpecXmlSnippet,
   resolveOfflineClassAndCap,
+  resolveOfflineGraphForClass,
 } from "@pob4agents/analyzer";
 import { AppError, EXIT_CODES, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
 import {
@@ -221,15 +222,17 @@ function executeSingleRouteStage(
     );
   }
 
+  const graph = resolveOfflineGraphForClass(tree, {
+    className: resolved.className,
+    ascendClassName: resolved.ascendancyName,
+  });
   if (stage.validate === true) {
-    const proposedShared = [...new Set([...resolved.rootIds, ...(stage.shared ?? [])])].sort(
-      (a, b) => a - b,
-    );
-    const ws1 = [...new Set(stage.ws1 ?? [])].sort((a, b) => a - b);
-    const ws2 = [...new Set(stage.ws2 ?? [])].sort((a, b) => a - b);
-    const ws3 = [...new Set(stage.ws3 ?? [])].sort((a, b) => a - b);
+    const uniq = (ids?: readonly number[]): number[] =>
+      [...new Set(ids ?? [])].sort((a, b) => a - b);
+    const proposedShared = uniq([...resolved.rootIds, ...(stage.shared ?? [])]);
+    const [ws1, ws2, ws3] = [uniq(stage.ws1), uniq(stage.ws2), uniq(stage.ws3)];
     const validation = validateTreeRoute({
-      graph: tree.graph,
+      graph,
       rootIds: resolved.rootIds,
       ascendancyName: resolved.ascendancyName,
       ascendancyRootIds: resolved.ascendancyRootIds,
@@ -253,26 +256,22 @@ function executeSingleRouteStage(
       ws2,
       ws3,
     };
-    const sharedPoints = proposedShared.filter((id) => {
-      const nd = tree.graph.nodes.get(id);
-      return (
-        nd !== undefined &&
-        !nd.isClassStart &&
-        !nd.isAscendancyStart &&
-        !nd.isAscendancy &&
-        nd.isMultipleChoiceOption !== true &&
-        nd.isFreeAllocate !== true
-      );
-    }).length;
-    const ascendancyPoints = proposedShared.filter((id) => {
-      const nd = tree.graph.nodes.get(id);
-      return (
-        nd?.isAscendancy === true &&
-        !nd.isAscendancyStart &&
-        nd.isMultipleChoiceOption !== true &&
-        nd.isFreeAllocate !== true
-      );
-    }).length;
+    let sharedPoints = 0;
+    let ascendancyPoints = 0;
+    for (const id of proposedShared) {
+      const nd = graph.nodes.get(id);
+      if (
+        !nd ||
+        nd.isClassStart ||
+        nd.isAscendancyStart ||
+        nd.isMultipleChoiceOption ||
+        nd.isFreeAllocate
+      ) {
+        continue;
+      }
+      if (nd.isAscendancy) ascendancyPoints += 1;
+      else sharedPoints += 1;
+    }
     return {
       applySpec,
       payload: {
@@ -305,7 +304,7 @@ function executeSingleRouteStage(
   }
 
   const solved = solveTreeRoute({
-    graph: tree.graph,
+    graph,
     rootIds: resolved.rootIds,
     ascendancyName: resolved.ascendancyName,
     ascendancyRootIds: resolved.ascendancyRootIds,

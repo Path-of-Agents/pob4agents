@@ -343,6 +343,8 @@ export async function scanSpecialJewelRadar(
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion,
+    className: readStringOr(info, "className") || undefined,
+    ascendClassName: readStringOr(info, "ascendClassName") || undefined,
   });
 
   const activeFamilies = new Set<SpecialJewelFamily>(options.families ?? SPECIAL_JEWEL_FAMILIES);

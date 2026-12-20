@@ -11,6 +11,14 @@ const LUA_RETURN_SCAN_RE =
 const KEYED_INT_RE = /\[\s*(\d+)\s*\]\s*=\s*(\d+)/g;
 const BARE_INT_RE = /\b(\d+)\b/g;
 const LUA_ID_ENTRY_RE = /\[\s*(\d+)\s*\]\s*=\s*\{/g;
+const RE_KEYED_INT_TAIL = /\[\s*(\d+)\s*\]\s*=\s*$/;
+const RE_KEYED_DQUOTE_TAIL = /\[\s*"((?:\\[\s\S]|[^"\\])*)"\s*\]\s*=\s*$/;
+const RE_KEYED_SQUOTE_TAIL = /\[\s*'((?:\\[\s\S]|[^'\\])*)'\s*\]\s*=\s*$/;
+const RE_KEYED_IDENT_TAIL = /(?:^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*=\s*$/;
+
+export type LuaTableEntryKey =
+  | { readonly kind: "int"; readonly id: number }
+  | { readonly kind: "string"; readonly rawKey: string; readonly quoted: boolean };
 
 /** A fresh global scanner over Lua text yielding strings, `--` comments, `{` and `}` as tokens. */
 export function luaTokenScanner(): RegExp {
@@ -79,6 +87,65 @@ export function luaTopLevelFields(block: string): string {
     }
   }
   return depth === 0 ? out + block.slice(copyFrom) : out;
+}
+
+/**
+ * Call `visit` for each direct child table entry (`[N] = { ... }`, `["str"] = { ... }`,
+ * or `ident = { ... }`) of a Lua table body, skipping nested tables, strings, and comments.
+ */
+export function forEachLuaKeyedBlock(
+  tableBody: string,
+  visit: (key: LuaTableEntryKey, block: string) => void,
+): void {
+  const scan = luaTokenScanner();
+  let depth = 0;
+  let prevEnd = 0;
+  let entryKey: LuaTableEntryKey | null = null;
+  let entryStart = -1;
+
+  for (let m = scan.exec(tableBody); m !== null; m = scan.exec(tableBody)) {
+    const tok = m[0];
+    const startIdx = m.index;
+    const endIdx = startIdx + tok.length;
+    if (tok === "{") {
+      if (depth === 0) {
+        const prefix = stripLuaComments(tableBody.slice(prevEnd, startIdx));
+        const intM = RE_KEYED_INT_TAIL.exec(prefix);
+        if (intM?.[1] !== undefined) {
+          entryKey = { kind: "int", id: Number.parseInt(intM[1], 10) };
+        } else {
+          const dqM = RE_KEYED_DQUOTE_TAIL.exec(prefix);
+          if (dqM?.[1] !== undefined) {
+            entryKey = { kind: "string", rawKey: dqM[1], quoted: true };
+          } else {
+            const sqM = RE_KEYED_SQUOTE_TAIL.exec(prefix);
+            if (sqM?.[1] !== undefined) {
+              entryKey = { kind: "string", rawKey: sqM[1], quoted: true };
+            } else {
+              const idM = RE_KEYED_IDENT_TAIL.exec(prefix);
+              entryKey =
+                idM?.[1] !== undefined ? { kind: "string", rawKey: idM[1], quoted: false } : null;
+            }
+          }
+        }
+        entryStart = endIdx;
+      }
+      depth += 1;
+    } else if (tok === "}") {
+      if (depth === 0) {
+        return;
+      }
+      depth -= 1;
+      if (depth === 0) {
+        if (entryKey !== null && entryStart >= 0) {
+          visit(entryKey, tableBody.slice(entryStart, startIdx));
+        }
+        entryKey = null;
+        entryStart = -1;
+        prevEnd = endIdx;
+      }
+    }
+  }
 }
 
 /**

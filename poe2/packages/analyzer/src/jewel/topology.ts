@@ -15,7 +15,10 @@ import {
   findTreeLua,
   parseJewelSlotsFromLua,
   readTreeLuaNodes,
+  resolveSwitchableNodeFields,
   type SnapshotWorker,
+  type TreeLuaClassOption,
+  type TreeNodeSwitchContext,
 } from "@pob4agents/lua-bridge";
 import { type JewelRadiusTier, JewelRadiusTierSchema } from "@pob4agents/schema";
 import {
@@ -48,6 +51,9 @@ export interface TopologyNode {
   readonly isQuestReward?: boolean | undefined;
   readonly isOnlyWeaponSet?: boolean | undefined;
   readonly isHideConnection?: boolean | undefined;
+  readonly isSwitchable?: boolean | undefined;
+  readonly classStartFor?: readonly string[] | undefined;
+  readonly classOptions?: ReadonlyMap<string, TreeLuaClassOption> | undefined;
   readonly ascendancyName?: string | undefined;
   readonly unlockConstraint?: NodeUnlockConstraint | undefined;
   /** The tree's own group (a wheel of nodes around one centre); -1 when unknown. */
@@ -265,6 +271,7 @@ function extractOrbitConstants(treeLuaText: string): {
 export function parseTreeTopologyFromLua(
   treeLuaText: string,
   treeVersion = "runtime",
+  switchContext?: TreeNodeSwitchContext | undefined,
 ): RuntimeTreeTopology {
   const jewelSlotIds = new Set<number>(parseJewelSlotsFromLua(treeLuaText).values());
   const groups = extractGroupCoords(treeLuaText);
@@ -281,8 +288,9 @@ export function parseTreeTopologyFromLua(
     const nodeId = raw.id;
     // Mastery art: PoB never links or allocates these.
     if (raw.isOnlyImage) continue;
-    const name = raw.name;
-    const isAscendancy = raw.ascendancyName.length > 0;
+    const eff = resolveSwitchableNodeFields(raw, switchContext);
+    const name = eff.name;
+    const isAscendancy = eff.ascendancyName.length > 0;
     const isJewelSocket =
       !isAscendancy &&
       name.toLowerCase() !== "charm socket" &&
@@ -336,10 +344,15 @@ export function parseTreeTopologyFromLua(
       ...(raw.isQuestReward ? { isQuestReward: true } : {}),
       ...(raw.isOnlyWeaponSet ? { isOnlyWeaponSet: true } : {}),
       ...(raw.isHideConnection ? { isHideConnection: true } : {}),
-      ...(raw.ascendancyName.length > 0 ? { ascendancyName: raw.ascendancyName } : {}),
+      ...(raw.isSwitchable ? { isSwitchable: true } : {}),
+      ...(raw.classesStart.length > 0 ? { classStartFor: raw.classesStart } : {}),
+      ...(raw.classOptions !== undefined && raw.classOptions.size > 0
+        ? { classOptions: raw.classOptions }
+        : {}),
+      ...(eff.ascendancyName.length > 0 ? { ascendancyName: eff.ascendancyName } : {}),
       ...(raw.unlockConstraint !== undefined ? { unlockConstraint: raw.unlockConstraint } : {}),
       groupId,
-      stats: raw.stats,
+      stats: eff.stats,
       neighbors,
     };
     nodes.set(nodeId, node);
@@ -381,11 +394,12 @@ export function parseTreeTopologyFromLua(
 export function loadTreeTopologyFromEngineDir(
   engineDir: string,
   treeVersion?: string,
+  switchContext?: TreeNodeSwitchContext | undefined,
 ): RuntimeTreeTopology | null {
   const found = findTreeLua(engineDir, treeVersion);
   if (found === null) return null;
   const text = fs.readFileSync(found.filePath, "utf8");
-  return parseTreeTopologyFromLua(text, found.version);
+  return parseTreeTopologyFromLua(text, found.version, switchContext);
 }
 
 export async function discoverRuntimeTreeTopology(
@@ -394,6 +408,8 @@ export async function discoverRuntimeTreeTopology(
     readonly topologyOverride?: RuntimeTreeTopology | undefined;
     readonly engineDir?: string | undefined;
     readonly treeVersion?: string | undefined;
+    readonly className?: string | undefined;
+    readonly ascendClassName?: string | undefined;
   } = {},
 ): Promise<RuntimeTreeTopology> {
   if (options.topologyOverride !== undefined) {
@@ -439,6 +455,11 @@ export async function discoverRuntimeTreeTopology(
             : Array.isArray(rn.sd)
               ? rn.sd.filter((s): s is string => typeof s === "string")
               : [];
+          const classStartFor = Array.isArray(rn.classStartFor)
+            ? rn.classStartFor.filter(
+                (c): c is string => typeof c === "string" && c.trim().length > 0,
+              )
+            : [];
           const node: TopologyNode = {
             nodeId,
             name,
@@ -457,6 +478,8 @@ export async function discoverRuntimeTreeTopology(
             ...(readBooleanOr(rn, "isQuestReward", false) ? { isQuestReward: true } : {}),
             ...(readBooleanOr(rn, "isOnlyWeaponSet", false) ? { isOnlyWeaponSet: true } : {}),
             ...(readBooleanOr(rn, "isHideConnection", false) ? { isHideConnection: true } : {}),
+            ...(readBooleanOr(rn, "switchable", false) ? { isSwitchable: true } : {}),
+            ...(classStartFor.length > 0 ? { classStartFor } : {}),
             ...(ascendancyName.length > 0 ? { ascendancyName } : {}),
             ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
             groupId: readInteger(rn, "group", readInteger(rn, "groupId", -1)),
@@ -490,7 +513,11 @@ export async function discoverRuntimeTreeTopology(
 
   const effEngine = options.engineDir ?? worker.engineDir;
   if (effEngine !== undefined) {
-    const fromLua = loadTreeTopologyFromEngineDir(effEngine, options.treeVersion);
+    const switchCtx =
+      options.className !== undefined || options.ascendClassName !== undefined
+        ? { className: options.className, ascendClassName: options.ascendClassName }
+        : undefined;
+    const fromLua = loadTreeTopologyFromEngineDir(effEngine, options.treeVersion, switchCtx);
     if (fromLua !== null) return fromLua;
   }
 

@@ -2,6 +2,7 @@
 import {
   extractLuaTableBody,
   forEachLuaIdBlock,
+  forEachLuaKeyedBlock,
   luaTopLevelFields,
   type NodeUnlockConstraint,
   parseLuaIntTable,
@@ -45,6 +46,7 @@ const RE_IS_FREE_ALLOCATE = luaField("isFreeAllocate", TRUE);
 const RE_IS_QUEST_REWARD = luaField("isQuestReward", TRUE);
 const RE_IS_ONLY_WEAPON_SET = luaField("isOnlyWeaponSet", TRUE);
 const RE_IS_HIDE_CONNECTION = luaField("isHideConnection", TRUE);
+const RE_IS_SWITCHABLE = luaField("isSwitchable", TRUE);
 const RE_OPTION_ID = luaField("id", NUM);
 const RE_BLIGHTED_OVERLAY =
   /BlightedNotableFrame|anointpassiveskillscreenframe|deliriumpassiveskillscreenjewelsocket|voicesjewelframe/i;
@@ -57,6 +59,31 @@ export interface TreeLuaNodeOption {
   readonly effectId?: number | undefined;
   readonly name: string;
   readonly stats: readonly string[];
+}
+
+/**
+ * One class/ascendancy-keyed entry inside a PoE2 1.0 `isSwitchable = true` node's `options` table.
+ * Omitted fields (`name`, `stats`, `ascendancyName`) inherit from the base node, matching
+ * PoB2 `PassiveTree.lua` (`setmetatable(switchNode, { __index = node })`).
+ */
+export interface TreeLuaClassOption {
+  readonly id?: number | undefined;
+  readonly name?: string | undefined;
+  readonly ascendancyName?: string | undefined;
+  readonly stats?: readonly string[] | undefined;
+}
+
+export interface TreeNodeSwitchContext {
+  readonly className?: string | undefined;
+  readonly ascendClassName?: string | undefined;
+}
+
+export interface ResolvedSwitchableNodeFields {
+  readonly name: string;
+  readonly stats: readonly string[];
+  readonly ascendancyName: string;
+  readonly optionId?: number | undefined;
+  readonly switched: boolean;
 }
 
 /** One `nodes[id]` entry of PoB2 `TreeData/<ver>/tree.lua`, as written there. */
@@ -90,6 +117,8 @@ export interface TreeLuaNode {
   readonly isOnlyWeaponSet: boolean;
   /** True for nodes whose visual/logical tree connection edge is hidden (not a normal routing edge). */
   readonly isHideConnection: boolean;
+  /** True for PoE2 1.0 nodes that swap name/stats/ascendancy by character class or ascendancy (`options[className|ascendName]`). */
+  readonly isSwitchable: boolean;
   /** A non-blank `classesStart` table. */
   readonly hasClassesStart: boolean;
   /** Trimmed class names quoted in `classesStart`. */
@@ -108,6 +137,8 @@ export interface TreeLuaNode {
   readonly optionStats?: readonly string[] | undefined;
   /** Structured numeric-indexed `options` entries (e.g. variant quest reward / warband choices). */
   readonly options?: readonly TreeLuaNodeOption[] | undefined;
+  /** Structured class/ascendancy-keyed `options` entries (e.g. PoE2 1.0 `isSwitchable` starting/ascendancy nodes). */
+  readonly classOptions?: ReadonlyMap<string, TreeLuaClassOption> | undefined;
   /** Optional PoE2 1.0 conditional unlock constraint (`unlockConstraint`). */
   readonly unlockConstraint?: NodeUnlockConstraint | undefined;
 }
@@ -147,35 +178,137 @@ function readPositiveIntField(re: RegExp, block: string): number | undefined {
   return n !== null && Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+function readOptionalString(re: RegExp, block: string): string | undefined {
+  const raw = re.exec(block)?.[1];
+  return raw === undefined ? undefined : unescapeLuaString(raw).trim();
+}
+
 function readNodeOptions(entry: string): {
   readonly options: readonly TreeLuaNodeOption[];
+  readonly classOptions: ReadonlyMap<string, TreeLuaClassOption>;
   readonly optionStats: readonly string[];
 } {
   const optionsBody = extractLuaTableBody(entry, "options");
   if (optionsBody === null) {
-    return { options: [], optionStats: [] };
+    return { options: [], classOptions: new Map(), optionStats: [] };
   }
   const options: TreeLuaNodeOption[] = [];
+  const classOptions = new Map<string, TreeLuaClassOption>();
   const optionStats: string[] = [];
-  forEachLuaIdBlock(optionsBody, (_optId, optEntry) => {
+  forEachLuaKeyedBlock(optionsBody, (entryKey, optEntry) => {
     const optTop = luaTopLevelFields(optEntry);
     const idVal = readPositiveIntField(RE_OPTION_ID, optTop);
-    const effectId = readPositiveIntField(RE_VR_EFFECT_ID, optTop);
-    const name = readString(RE_NAME, optTop);
-    const stats = readQuoted(extractLuaTableBody(optEntry, "stats"));
+    const statsBody = extractLuaTableBody(optEntry, "stats");
+    const stats = readQuoted(statsBody);
     for (const line of stats) {
       optionStats.push(line);
     }
-    if (name.length > 0 || stats.length > 0 || effectId !== undefined || idVal !== undefined) {
-      options.push({
+    if (entryKey.kind === "int") {
+      const effectId = readPositiveIntField(RE_VR_EFFECT_ID, optTop);
+      const name = readString(RE_NAME, optTop);
+      if (name.length > 0 || stats.length > 0 || effectId !== undefined || idVal !== undefined) {
+        options.push({
+          ...(idVal !== undefined ? { id: idVal } : {}),
+          ...(effectId !== undefined ? { effectId } : {}),
+          name,
+          stats,
+        });
+      }
+      return;
+    }
+    const keyName = (entryKey.quoted ? unescapeLuaString(entryKey.rawKey) : entryKey.rawKey).trim();
+    if (keyName.length === 0) {
+      return;
+    }
+    const name = readOptionalString(RE_NAME, optTop);
+    const ascendancyName = readOptionalString(RE_ASC_NAME, optTop);
+    const hasStatsTable = statsBody !== null;
+    if (
+      idVal !== undefined ||
+      name !== undefined ||
+      (ascendancyName !== undefined && ascendancyName.length > 0) ||
+      hasStatsTable
+    ) {
+      classOptions.set(keyName, {
         ...(idVal !== undefined ? { id: idVal } : {}),
-        ...(effectId !== undefined ? { effectId } : {}),
-        name,
-        stats,
+        ...(name !== undefined ? { name } : {}),
+        ...(ascendancyName !== undefined && ascendancyName.length > 0 ? { ascendancyName } : {}),
+        ...(hasStatsTable ? { stats } : {}),
       });
     }
   });
-  return { options, optionStats };
+  return { options, classOptions, optionStats };
+}
+
+function lookupClassOption(
+  classOptions: ReadonlyMap<string, TreeLuaClassOption>,
+  rawKey: string | undefined,
+): TreeLuaClassOption | undefined {
+  if (rawKey === undefined) return undefined;
+  const trimmed = rawKey.trim();
+  if (trimmed.length === 0) return undefined;
+  const lower = trimmed.toLowerCase();
+  if (lower === "none" || lower === "unknown") return undefined;
+  const exact = classOptions.get(trimmed);
+  if (exact !== undefined) return exact;
+  for (const [k, v] of classOptions.entries()) {
+    if (k.toLowerCase() === lower) {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolve effective display name, stats, and ascendancy for a PoE2 1.0 `isSwitchable` node.
+ * Mirrors PoB2 `PassiveSpec.lua:1669-1677` (`options[curClassName]` first, then
+ * `options[curAscendClassName]`, falling back to base node fields via `__index = node`).
+ */
+export function resolveSwitchableNodeFields(
+  node: {
+    readonly name: string;
+    readonly stats: readonly string[];
+    readonly ascendancyName?: string | undefined;
+    readonly isSwitchable?: boolean | undefined;
+    readonly classOptions?: ReadonlyMap<string, TreeLuaClassOption> | undefined;
+  },
+  context?: TreeNodeSwitchContext | undefined,
+): ResolvedSwitchableNodeFields {
+  const baseAsc = node.ascendancyName ?? "";
+  if (
+    node.isSwitchable !== true ||
+    node.classOptions === undefined ||
+    node.classOptions.size === 0 ||
+    context === undefined
+  ) {
+    return {
+      name: node.name,
+      stats: node.stats,
+      ascendancyName: baseAsc,
+      switched: false,
+    };
+  }
+  const matched =
+    lookupClassOption(node.classOptions, context.className) ??
+    lookupClassOption(node.classOptions, context.ascendClassName);
+  if (matched === undefined) {
+    return {
+      name: node.name,
+      stats: node.stats,
+      ascendancyName: baseAsc,
+      switched: false,
+    };
+  }
+  return {
+    name: matched.name !== undefined ? matched.name : node.name,
+    stats: matched.stats !== undefined ? matched.stats : node.stats,
+    ascendancyName:
+      matched.ascendancyName !== undefined && matched.ascendancyName.length > 0
+        ? matched.ascendancyName
+        : baseAsc,
+    ...(matched.id !== undefined ? { optionId: matched.id } : {}),
+    switched: true,
+  };
 }
 
 function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
@@ -223,7 +356,7 @@ function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
 export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
   const block = luaTopLevelFields(entry);
   const classesStartBody = extractLuaTableBody(entry, "classesStart");
-  const { options, optionStats } = readNodeOptions(entry);
+  const { options, classOptions, optionStats } = readNodeOptions(entry);
   const unlockConstraint = readUnlockConstraint(entry);
   const nodeOverlayBody = extractLuaTableBody(entry, "nodeOverlay");
   const isBlighted =
@@ -250,6 +383,7 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     isQuestReward: RE_IS_QUEST_REWARD.test(block),
     isOnlyWeaponSet: RE_IS_ONLY_WEAPON_SET.test(block),
     isHideConnection: RE_IS_HIDE_CONNECTION.test(block),
+    isSwitchable: RE_IS_SWITCHABLE.test(block),
     hasClassesStart: classesStartBody !== null && classesStartBody.trim().length > 0,
     classesStart: readQuoted(classesStartBody),
     classStartIndex: readNumber(RE_CLASS_START_INDEX, block),
@@ -262,6 +396,7 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     stats: readQuoted(extractLuaTableBody(entry, "stats")),
     ...(optionStats.length > 0 ? { optionStats } : {}),
     ...(options.length > 0 ? { options } : {}),
+    ...(classOptions.size > 0 ? { classOptions } : {}),
     ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
   };
 }

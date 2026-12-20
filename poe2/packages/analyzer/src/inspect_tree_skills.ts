@@ -128,6 +128,8 @@ export async function inspectSkillGroups(
       const highlights = resolveAllocatedTreeHighlights({
         allocatedNodes: allocNodes,
         overrides: readRecord(treeState, "overrides"),
+        className: readOptionalString(info, "className"),
+        ascendClassName: readStringOr(info, "ascendClassName") || undefined,
         treeVersion: readStringOr(info, "treeVersion") || undefined,
         engineDir,
         dataDir: options.dataDir,
@@ -223,9 +225,14 @@ export async function inspectAllocatedTree(
 
   const allocatedNodes = readNumberArray(state, "allocatedNodes").map((n) => Math.trunc(n));
   const overrides = readRecord(state, "overrides");
+  const rawClassName = readOptionalString(info, "className")?.trim() ?? "";
+  const className = rawClassName || "Unknown";
+  const ascendClassName = readStringOr(info, "ascendClassName");
   const { ascendancyNotables, keystones } = resolveAllocatedTreeHighlights({
     allocatedNodes,
     overrides,
+    className: rawClassName || undefined,
+    ascendClassName: ascendClassName || undefined,
     treeVersion: readStringOr(info, "treeVersion") || undefined,
     engineDir: options.engineDir ?? worker.engineDir,
     dataDir: options.dataDir,
@@ -234,9 +241,6 @@ export async function inspectAllocatedTree(
     treeLuaText: options.treeLuaText,
     passivesZh: options.passivesZh,
   });
-  const rawClassName = readOptionalString(info, "className")?.trim() ?? "";
-  const className = rawClassName || "Unknown";
-  const ascendClassName = readStringOr(info, "ascendClassName");
   const ascendClassInternalId = readStringOr(info, "ascendClassInternalId").trim() || undefined;
   const rawVariantOverrides = readRecord(state, "variantOverrides");
   const variantOverridesRec: Record<string, number> = {};
@@ -275,6 +279,8 @@ export async function inspectAllocatedTree(
           treeState: state,
           allocatedNodes,
           points,
+          className: rawClassName || undefined,
+          ascendClassName: ascendClassName || undefined,
           engineDir: options.engineDir ?? worker.engineDir,
           treeVersion: readStringOr(info, "treeVersion") || undefined,
           treeLuaText: options.treeLuaText,

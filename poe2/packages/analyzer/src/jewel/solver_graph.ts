@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { resolveSwitchableNodeFields, type TreeNodeSwitchContext } from "@pob4agents/lua-bridge";
 import {
   buildTreeGraph,
   type PassiveNodeKind,
@@ -21,20 +22,27 @@ function passiveKind(node: TopologyNode): PassiveNodeKind {
 export function topologyToTreeGraph(
   topology: RuntimeTreeTopology,
   goldRespecPrices: readonly number[] = [],
+  switchContext?: TreeNodeSwitchContext | undefined,
 ): { readonly graph: TreeGraph; readonly nodes: readonly TreeNode[] } {
   const nodes: TreeNode[] = [];
   for (const tn of topology.nodes.values()) {
+    const eff =
+      switchContext !== undefined && tn.isSwitchable === true && tn.classOptions !== undefined
+        ? resolveSwitchableNodeFields(tn, switchContext)
+        : null;
+    const effName = eff !== null ? eff.name : tn.name;
+    const effStats = eff !== null ? eff.stats : tn.stats;
+    const effAscName = eff !== null ? eff.ascendancyName : (tn.ascendancyName ?? "");
+    const keepNameZh = eff === null || !eff.switched || effName === tn.name;
     nodes.push({
       id: tn.nodeId,
-      name: tn.name,
-      ...(tn.nameZh !== undefined && tn.nameZh.trim().length > 0
+      name: effName,
+      ...(keepNameZh && tn.nameZh !== undefined && tn.nameZh.trim().length > 0
         ? { nameZh: tn.nameZh.trim() }
         : {}),
       kind: passiveKind(tn),
-      isAscendancy: tn.isAscendancy,
-      ...(tn.ascendancyName !== undefined && tn.ascendancyName.length > 0
-        ? { ascendancyName: tn.ascendancyName }
-        : {}),
+      isAscendancy: tn.isAscendancy || effAscName.length > 0,
+      ...(effAscName.length > 0 ? { ascendancyName: effAscName } : {}),
       isClassStart: tn.isClassStart,
       isAscendancyStart: tn.isAscendancyStart,
       isJewelSocket: tn.isJewelSocket,
@@ -49,7 +57,7 @@ export function topologyToTreeGraph(
       ...(tn.isOnlyWeaponSet === true ? { isOnlyWeaponSet: true } : {}),
       ...(tn.isHideConnection === true ? { isHideConnection: true } : {}),
       groupId: tn.groupId,
-      stats: tn.stats,
+      stats: effStats,
       neighbors: tn.neighbors,
       ...(tn.unlockConstraint !== undefined ? { unlockConstraint: tn.unlockConstraint } : {}),
     });

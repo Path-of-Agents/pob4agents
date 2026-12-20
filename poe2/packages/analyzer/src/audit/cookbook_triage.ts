@@ -167,6 +167,8 @@ export function extractAllocatedPassivesFromTreePayload(
       const resolved = resolveAllocatedPassiveNames({
         allocatedNodes: treeNodeIds,
         overrides: readRecord(treePayload, "overrides"),
+        className: readStringOr(treePayload, "className").trim() || undefined,
+        ascendClassName: readStringOr(treePayload, "ascendClassName").trim() || undefined,
         treeVersion: options.treeVersion,
         engineDir: options.engineDir,
         dataDir: options.dataDir,
