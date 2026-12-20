@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { EMPTY_POBTOOLS_ZH_PACK, foldHanLite, type PobToolsZhPack } from "../common/pobtools_zh.js";
+import { EMPTY_POBTOOLS_ZH_PACK, type PobToolsZhPack } from "../common/pobtools_zh.js";
 import {
   type CraftL10nDoc,
   CraftL10nDocSchema,
@@ -361,7 +361,7 @@ function buildWegameAndQuestCatalogs(
     (staticCn !== undefined ? lookupStaticCnName(staticCn, r.name) : undefined) ??
       zh.cnItems[r.name] ??
       "",
-    foldHanLite(zh.twItems[r.name] ?? ""),
+    zh.twItems[r.name] ?? "",
   ]);
   const wegameGems: Array<[string, number, string, string, string, number, string, string]> =
     input.gems.map((g) => [
@@ -372,7 +372,7 @@ function buildWegameAndQuestCatalogs(
       g.variantId,
       g.isItemGranted === true ? 1 : 0,
       zh.cnGems[g.name] ?? "",
-      foldHanLite(zh.twGems[g.name] ?? ""),
+      zh.twGems[g.name] ?? "",
     ]);
 
   const wegameRunesGems = parseWithSchema(

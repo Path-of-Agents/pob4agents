@@ -256,7 +256,7 @@ function buildStepBadges(
     badges.push({
       code: "WHITTLE_TIE_RISK",
       severity: "high",
-      message: "削切预兆存在同最低需求等级平局，有 50% 概率误伤目标词缀",
+      message: "消减预兆存在同最低需求等级平局，有 50% 概率误伤目标词缀",
     });
   }
   if (act.stockTight || stockTightOverride) {
@@ -287,11 +287,11 @@ function collectMissBranches(
       outcomeStage =
         mSid === graph.freshId
           ? "白底重开"
-          : `${mSt.rarity} ${mSt.nPref}P/${mSt.nSuff}S${mSt.hasDesecrated && mSt.desecratedJunkSide !== null ? "(废亵渎)" : ""}`;
+          : `${mSt.rarity} ${mSt.nPref}P/${mSt.nSuff}S${mSt.hasDesecrated && mSt.desecratedJunkSide !== null ? "(废渎灵)" : ""}`;
       recoveryAction = "止损重开（换白底重新起手）";
     } else {
       const om = mAct.omens.length > 0 ? ` + ${mAct.omens.join(" + ")}` : "";
-      const descTag = mSt.hasDesecrated && mSt.desecratedJunkSide !== null ? "(废亵渎)" : "";
+      const descTag = mSt.hasDesecrated && mSt.desecratedJunkSide !== null ? "(废渎灵)" : "";
       outcomeStage = `${mSt.rarity} ${mSt.nPref}P/${mSt.nSuff}S${descTag}`;
       recoveryAction = `${mAct.leverName}${om}`;
     }

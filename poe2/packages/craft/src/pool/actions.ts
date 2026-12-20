@@ -273,7 +273,7 @@ function evalCraftedLever(
   const isAbyssMark = lever.name === "Essence of the Abyss";
   if (!isAbyssMark && hasCraftedMod(state)) {
     const detail = hasFracturedCraftedMod(state)
-      ? "（该 Crafted 词缀已被 Fracturing Orb 破裂锁死，永久占用唯一 Crafted 名额）"
+      ? "（该 Crafted 词缀已被 Fracturing Orb 分裂锁死，永久占用唯一 Crafted 名额）"
       : "（须先剥离现有 Crafted 词缀才可再次使用精华/合金/涂灌）";
     return zeroEval(
       lever,

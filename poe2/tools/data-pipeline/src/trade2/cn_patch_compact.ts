@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
 import path from "node:path";
+import { buildHanScriptSets } from "../common/han_script.js";
+import { loadHanFoldMap } from "../common/pobtools_zh.js";
 import type { RuneInstillCatalogDoc } from "../common/schemas.js";
 import { TRI_REALM_TABLET_RELIC_DICT } from "../common/tablet_relic_dict.js";
-import { parseJsonSafely } from "../guards.js";
 import type { Trade2ItemsInput } from "./cn_items_alignment.js";
 import { buildCompactNumericSkeleton, countHashChars } from "./cn_stat_patch.js";
 
@@ -32,15 +33,7 @@ export function loadTraditionalHanCharSet(absDataDir: string): ReadonlySet<strin
   if (!fs.existsSync(hanPath) || !fs.statSync(hanPath).isFile()) {
     return new Set();
   }
-  const raw = parseJsonSafely(fs.readFileSync(hanPath, "utf8"), hanPath);
-  if (typeof raw !== "object" || raw === null || !("entries" in raw)) {
-    return new Set();
-  }
-  const entries = Reflect.get(raw, "entries");
-  if (typeof entries !== "object" || entries === null || Array.isArray(entries)) {
-    return new Set();
-  }
-  return new Set(Object.keys(entries));
+  return buildHanScriptSets(loadHanFoldMap(absDataDir)).strictTraditionalChars;
 }
 
 function hasTraditionalHanChar(text: string, tradChars: ReadonlySet<string>): boolean {

@@ -226,7 +226,7 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
       removedInPatch: "0.1",
       reason: "PoE2 中不存在重铸石（Orb of Scouring）。",
       alternative:
-        "使用三阶基础通货/剥离石/混沌石（配合削切预兆 Omen of Whittling）或更换白底重开。",
+        "使用三阶基础通货/剥离石/混沌石（配合消减预兆 Omen of Whittling）或更换白底重开。",
     },
     orb_of_alteration: {
       leverId: "orb_of_alteration",
@@ -235,7 +235,7 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
       removedInPatch: "0.1",
       reason: "PoE2 中不存在改造石（Orb of Alteration）。",
       alternative:
-        "使用高阶/完美蜕变石（floor 55/70）+ 增幅石批量洗魔法底，或在至少含 4 条可分裂词缀（不含渎灵词缀）的稀有装上用破溃宝珠（破裂石）锁定核心词缀。",
+        "使用高阶/完美蜕变石（floor 55/70）+ 增幅石批量洗魔法底，或在至少含 4 条可分裂词缀（不含渎灵词缀）的稀有装上用破溃宝珠锁定核心词缀。",
     },
     omen_of_homogenising_exaltation: {
       leverId: "omen_of_homogenising_exaltation",
@@ -271,7 +271,7 @@ export const CRAFT_VERSION_RULES: CraftVersionRules = {
       removedInPatch: "removed_0.5",
       reason: "重组器（Recombinator）已于 PoE2 0.5.0（Return of the Ancients）退场停用。",
       alternative:
-        "改用至少 4 条可分裂词缀的破溃宝珠锁定最稀缺词缀（渎灵词缀不可分裂）+ 完美精华/维里西姆合金（单件限 1 Crafted）+ 削切预兆/深渊渎灵。",
+        "改用至少 4 条可分裂词缀的破溃宝珠锁定最稀缺词缀（渎灵词缀不可分裂）+ 完美精华/维里西姆合金（单件限 1 Crafted）+ 消减预兆/深渊渎灵。",
     },
     omen_of_chaotic_rarity: {
       leverId: "omen_of_chaotic_rarity",

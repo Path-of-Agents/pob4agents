@@ -11,7 +11,7 @@ description: PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2,
 > 3. **禁 `;`/`&&` 串烧（只读豁免）**：碰 Daemon（含 `ground --verify`）及慢命令务必单跑；无 Daemon `ground`/`data` 可 `;` 串跑，多词用 `pob2 ground -q "a" -q "b"`。
 > 4. **禁整块回读截断文件**：落盘改 Markdown、`--fields`/`--section` 或小切片。
 > 5. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
-> 6. **纯中文汇报**：中文提问全中文作答（Presence→存在范围、Shock Effect→感电效果），缺译直接通顺意译，禁为译名跑命令。
+> 6. **官译零篡改**：逐字使用 `pob2` 输出中的国服官译；未出镜专有名词先单次查 `pob2 data translate`，真无国服译名则保留英文原名，严禁意译或混用台服词。
 > 7. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即答，不反查 `craft odds --outcomes`。
 
 ## 1. 四阶段流程与红线

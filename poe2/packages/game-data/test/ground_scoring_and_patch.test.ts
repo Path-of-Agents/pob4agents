@@ -7,10 +7,12 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
   buildFactCardIndex,
+  buildPoe2ReferenceIndex,
   classifyFactProvenance,
   parseFactCards,
   queryCookbookEntries,
   queryFactCards,
+  queryReferenceEntries,
 } from "@pob4agents/game-data";
 import {
   CookbookRuntimeBundleSchema,
@@ -239,5 +241,62 @@ describe("@pob4agents/game-data ground default patch alignment and noise rejecti
         );
       }
     }
+  });
+
+  it("does not double-score CJK reference entries on exact nameZh plus substring alias or partial nameZh plus partial alias", () => {
+    const refIndex = buildPoe2ReferenceIndex({
+      schemaVersion: 1,
+      patch: "1.0.0",
+      entries: [
+        {
+          kind: "keyword",
+          slug: "kw_high_mana_primary",
+          name: "High Mana Primary",
+          nameZh: "高魔",
+          summary: "Primary exact CJK keyword entry without substring alias.",
+          source: "poe2db_1_0",
+        },
+        {
+          kind: "keyword",
+          slug: "kw_high_mana_with_alias",
+          name: "High Mana Alias",
+          nameZh: "高魔",
+          aliases: ["高魔力"],
+          summary: "Exact CJK keyword entry whose alias also contains the exact query.",
+          source: "poe2db_1_0",
+        },
+        {
+          kind: "keyword",
+          slug: "kw_revealing_weaknesses",
+          name: "Revealing Weaknesses",
+          nameZh: "揭露弱点",
+          aliases: ["揭示弱点"],
+          summary: "Partial CJK nameZh and partial alias both contain the query.",
+          source: "poe2db_1_0",
+        },
+        {
+          kind: "keyword",
+          slug: "kw_weakness",
+          name: "Weakness",
+          nameZh: "弱点",
+          summary: "Exact CJK keyword entry for Weakness.",
+          source: "poe2db_1_0",
+        },
+      ],
+    });
+
+    // Exact nameZh hit must not stack +170 partial-alias points to jump ahead of an earlier exact nameZh hit.
+    const highManaHits = queryReferenceEntries(refIndex, "高魔", { limit: 5 });
+    assert.deepEqual(
+      highManaHits.map((e) => e.slug),
+      ["kw_high_mana_primary", "kw_high_mana_with_alias"],
+    );
+
+    // Partial nameZh + partial alias must not double-stack (190 + 170 = 360) above an exact nameZh match (260).
+    const weaknessHits = queryReferenceEntries(refIndex, "弱点", { limit: 5 });
+    assert.deepEqual(
+      weaknessHits.map((e) => e.slug),
+      ["kw_weakness", "kw_revealing_weaknesses"],
+    );
   });
 });

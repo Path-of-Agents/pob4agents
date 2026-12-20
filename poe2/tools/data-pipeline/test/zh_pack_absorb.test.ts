@@ -323,7 +323,7 @@ describe("PobTools-zh non-regressive SSOT absorption", () => {
       assert.deepEqual(wegame.bases, ["Bastard Sword", "Prospero's Coin"]);
       const byGem = new Map(wegame.gems.map((g) => [g[0], g]));
       assert.equal(byGem.get("Cloak of Darkness")?.[6], "黑暗斗篷");
-      assert.equal(byGem.get("Cloak of Darkness")?.[7], "影蔽防护");
+      assert.equal(byGem.get("Cloak of Darkness")?.[7], "影蔽防護");
       assert.equal(byGem.get("Decay")?.[7], "");
       assert.equal(byGem.get("Elemental Penetration")?.[7], "");
 

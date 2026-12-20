@@ -232,7 +232,7 @@ export class ModPoolEngine implements PoolActionHost {
         collateralRisk: 0.0,
         isTied: false,
         collateralAlert: false,
-        summary: "无可削切的非破裂词缀",
+        summary: "无可消减的非分裂词缀",
       };
     }
     const minLvl = state.mods[rem[0] ?? 0]?.requiredLevel ?? 1;

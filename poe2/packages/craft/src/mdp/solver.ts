@@ -299,7 +299,7 @@ export class CraftMdpSolver {
       warnings.push(this.engine.store.patchMismatchWarning);
     }
     if (hasFracturedCraftedMod(st)) {
-      warnings.push("当前破裂词缀占用唯一 Crafted 名额，0.5.0+ 已禁止全部精华/合金动作。");
+      warnings.push("当前分裂词缀占用唯一 Crafted 名额，0.5.0+ 已禁止全部精华/合金动作。");
     }
     if (!bEntry.hasMeasuredWeights) {
       warnings.push(`底材 \`${bEntry.poe2dbSlug}\` 常规权重未实测（confidence=unmeasured）。`);

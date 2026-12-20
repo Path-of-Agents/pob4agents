@@ -67,6 +67,7 @@ export const LEVER_ALIASES: Readonly<Record<string, string>> = {
   裂隙精华: "essence_of_the_breach",
   裂痕精華: "essence_of_the_breach",
   whittling: "omen_of_whittling",
+  消减预兆: "omen_of_whittling",
   削切预兆: "omen_of_whittling",
 };
 
@@ -129,7 +130,7 @@ export function resolveLeverEntry(
       throw new RemovedLeverError(
         raw,
         `${JSON.stringify(raw)} 属于 PoE1 遗留通货，在 PoE2 中不存在。`,
-        "改用 PoE2 合法通货（三阶基础通货、精华/合金、深渊骨头、预兆、破溃宝珠/破裂石）。",
+        "改用 PoE2 合法通货（三阶基础通货、精华/合金、深渊骨头、预兆、破溃宝珠）。",
       );
     }
   }
