@@ -2,6 +2,7 @@
 import {
   type BasePoolInspectionReport,
   type CraftPlan,
+  type DivineEvReport,
   type InspectedMod,
   type ItemInspectionReport,
   isOmenOfPutrefactionItem,
@@ -198,6 +199,24 @@ export function formatCraftPlanMarkdown(
       seen.add(w);
       lines.push(`- [Note] ${w}`);
     }
+  }
+  return lines.join("\n");
+}
+
+export function formatDivineEvMarkdown(report: DivineEvReport): string {
+  if (!report.ok) {
+    return `- [Divine EV Blocked: ${report.gateCode}] ${report.message}`;
+  }
+  const lines: string[] = [
+    `- Divine EV (${report.scalableModCount} scalable mod(s), ${report.excludedUnscalableLines.length} unscalable stripped):`,
+  ];
+  for (const mod of report.mods) {
+    const curPart = mod.currentValue !== null ? ` cur=${mod.currentValue}` : "";
+    const beatPart =
+      mod.probBeatCurrent !== null
+        ? ` | P(beat cur)=${(mod.probBeatCurrent * 100).toFixed(1)}%`
+        : "";
+    lines.push(`  - [${mod.mode}] ${mod.lineText} (EV=${mod.expectedValue}${curPart}${beatPart})`);
   }
   return lines.join("\n");
 }

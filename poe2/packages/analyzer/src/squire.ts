@@ -20,6 +20,7 @@ import type {
   SquireSkillGroupSummary,
   SquireSummary,
 } from "@pob4agents/schema";
+import { evaluateSquireStaticChecks } from "./squire_static_checks.js";
 import { readInteger, readNumberArray, readRecordArray } from "./worker_adapter.js";
 
 interface SquireItemSetBinding {
@@ -396,6 +397,16 @@ export function inspectSquireSummary(input: InspectSquireInput): SquireSummary |
       ? allSlots.filter((entry) => entry.slot === input.slotFilter)
       : allSlots;
 
+  const staticCheck = evaluateSquireStaticChecks({
+    equipmentStatus,
+    slots: allSlots,
+    skillGroups,
+    rawByItemId: input.rawByItemId ?? new Map<number, string>(),
+    itemById,
+    skillsPayload: input.skillsPayload,
+    buildInfo: input.buildInfo,
+  });
+
   return {
     present: true,
     simulationPhase: "phase1_import_only",
@@ -408,6 +419,10 @@ export function inspectSquireSummary(input: InspectSquireInput): SquireSummary |
     slots: visibleSlots,
     skillGroups,
     ...(defensiveOffhandRisk !== undefined ? { defensiveOffhandRisk } : {}),
+    ...(staticCheck.holyflameLinkDetected ? { holyflameLinkDetected: true } : {}),
+    ...(staticCheck.staticWarnings.length > 0
+      ? { staticWarnings: staticCheck.staticWarnings }
+      : {}),
   };
 }
 
@@ -425,6 +440,13 @@ export function buildSquireAuditFindings(squire: SquireSummary): readonly Diagno
       severity: "advisory",
       category: "squire_defensive_offhand_ai_loop",
       message: squire.defensiveOffhandRisk.reason,
+    });
+  }
+  for (const w of squire.staticWarnings ?? []) {
+    out.push({
+      severity: w.severity,
+      category: `squire_${w.code}`,
+      message: w.message,
     });
   }
   return out;

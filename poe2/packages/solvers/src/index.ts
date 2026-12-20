@@ -113,6 +113,10 @@ export {
   socketEffectMultiplier,
 } from "./rune/socket_rules.js";
 export {
+  detectEhpMonotonicityAnomaly,
+  detectEhpMonotonicityFromDiff,
+} from "./shared/ehp_monotonicity.js";
+export {
   isRecord,
   isUnknownArray,
   parseRealm,

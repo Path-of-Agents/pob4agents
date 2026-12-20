@@ -6,6 +6,7 @@ import {
   GAME_ID,
   readStringOr,
 } from "@pob4agents/core";
+import type { ModPoolEngine } from "@pob4agents/craft";
 import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   BuildTransaction,
@@ -27,6 +28,13 @@ import {
   roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
+import {
+  type AffixLockStatus,
+  type AffixMetadataHint,
+  type AffixSacrificeSide,
+  enrichItemAblationSacrifice,
+  type ItemSacrificeAnalysis,
+} from "./items_sacrifice.js";
 
 // ============================================================================
 // `item db` Unique Slot Ranker (`unique_rank_kernel.lua`)
@@ -119,12 +127,18 @@ export interface AffixAblationRow {
   readonly marginalLife: number;
   readonly marginalSpirit: number;
   readonly isLoadBearing: boolean;
+  readonly affixSide?: AffixSacrificeSide | undefined;
+  readonly lockStatus?: AffixLockStatus | undefined;
+  readonly requiredLevel?: number | undefined;
+  readonly sacrificeRank?: number | undefined;
 }
 
 export interface AblateItemAffixesOptions {
   readonly slot: string;
   readonly rawItemText?: string | undefined;
   readonly includeImplicits?: boolean | undefined;
+  readonly craftEngine?: ModPoolEngine | undefined;
+  readonly affixHints?: readonly AffixMetadataHint[] | undefined;
 }
 
 export interface AblateItemAffixesResult extends VersionStampMeta {
@@ -140,6 +154,7 @@ export interface AblateItemAffixesResult extends VersionStampMeta {
   readonly baselineSpirit: number;
   readonly affixCount: number;
   readonly ablations: readonly AffixAblationRow[];
+  readonly sacrificeAnalysis?: ItemSacrificeAnalysis | undefined;
 }
 
 export function generateItemAblationVariants(
@@ -328,6 +343,10 @@ export async function ablateItemAffixes(
           const marginalEhpPct = roundTo(-ehpDeltaWhenRemovedPct, 2);
           const marginalDps = roundTo((baselineDps * marginalDpsPct) / 100, 2);
           const marginalEhp = roundTo((baselineEhp * marginalEhpPct) / 100, 2);
+          const lifeDeltaWhenRemoved = readFiniteNumber(r, "lifeDelta", 0);
+          const spiritDeltaWhenRemoved = readFiniteNumber(r, "spiritDelta", 0);
+          const marginalLife = roundTo(-lifeDeltaWhenRemoved, 2);
+          const marginalSpirit = roundTo(-spiritDeltaWhenRemoved, 2);
           rows.push({
             lineIndex: v.lineIndex,
             section: v.section,
@@ -336,9 +355,12 @@ export async function ablateItemAffixes(
             marginalDpsPct,
             marginalEhp,
             marginalEhpPct,
-            marginalLife: 0,
-            marginalSpirit: 0,
-            isLoadBearing: Math.abs(marginalDpsPct) >= 5 || Math.abs(marginalEhpPct) >= 5,
+            marginalLife,
+            marginalSpirit,
+            isLoadBearing:
+              Math.abs(marginalDpsPct) >= 5 ||
+              Math.abs(marginalEhpPct) >= 5 ||
+              Math.abs(marginalSpirit) >= 15,
           });
         }
         batchSucceeded = true;
@@ -406,7 +428,12 @@ export async function ablateItemAffixes(
       Math.abs(b.marginalEhpPct) -
       (Math.abs(a.marginalDpsPct) + Math.abs(a.marginalEhpPct)),
   );
-  const ablations: AffixAblationRow[] = rows.map((row, idx) => ({ ...row, rank: idx + 1 }));
+  const rankedRows = rows.map((row, idx) => ({ ...row, rank: idx + 1 }));
+  const enriched = enrichItemAblationSacrifice(rawText, rankedRows, {
+    craftEngine: options.craftEngine,
+    affixHints: options.affixHints,
+  });
+  const ablations: readonly AffixAblationRow[] = enriched.rows;
 
   return attachVersionStamp(
     {
@@ -422,6 +449,7 @@ export async function ablateItemAffixes(
       baselineSpirit: roundTo(baselineSpirit, 2),
       affixCount: ablations.length,
       ablations,
+      sacrificeAnalysis: enriched.analysis,
     },
     workerStampOptions(worker, baseDigest.buildInfo),
   );

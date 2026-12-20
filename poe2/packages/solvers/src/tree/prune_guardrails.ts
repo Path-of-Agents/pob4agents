@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { ownValue } from "@pob4agents/core";
+import {
+  computeMinMaxHitDeltaPct,
+  detectEhpMonotonicityAnomaly,
+} from "../shared/ehp_monotonicity.js";
 import { roundDecimals } from "../shared/guards.js";
 import type {
   EvaluatedPruneBranch,
@@ -15,6 +19,7 @@ export interface PruneGuardrailThresholds {
   readonly maxSafeDpsLossPctPerPt?: number | undefined;
   readonly maxSafeEhpLossPct?: number | undefined;
   readonly maxSafeEhpLossPctPerPt?: number | undefined;
+  readonly maxSafeMinMaxHitLossPct?: number | undefined;
   readonly longDetourMinPoints?: number | undefined;
   readonly longDetourMaxDpsPctPerPt?: number | undefined;
   readonly longDetourMaxEhpPctPerPt?: number | undefined;
@@ -24,6 +29,7 @@ const DEFAULT_MAX_SAFE_DPS_LOSS_PCT = 4.0;
 const DEFAULT_MAX_SAFE_DPS_LOSS_PER_PT = 1.5;
 const DEFAULT_MAX_SAFE_EHP_LOSS_PCT = 2.5;
 const DEFAULT_MAX_SAFE_EHP_LOSS_PER_PT = 1.0;
+const DEFAULT_MAX_SAFE_MIN_MAX_HIT_LOSS_PCT = 3.0;
 const DEFAULT_LONG_DETOUR_MIN_PTS = 5;
 const DEFAULT_LONG_DETOUR_MAX_DPS_PER_PT = 0.6;
 const DEFAULT_LONG_DETOUR_MAX_EHP_PER_PT = 0.6;
@@ -179,6 +185,20 @@ export function evaluatePoe2PruneGuardrails(
   const maxEhpLossPerPt = thresholds.maxSafeEhpLossPctPerPt ?? DEFAULT_MAX_SAFE_EHP_LOSS_PER_PT;
   if (-ehpPct >= maxEhpLoss || -ehpPctPerPt >= maxEhpLossPerPt) {
     violations.push(`EHP drop ${roundDecimals(ehpPct, 2)}% (${roundDecimals(ehpPctPerPt, 2)}%/pt)`);
+    reasons.add("defense");
+  }
+
+  // ISS #2656 hard guardrail: protect against >= 3% min(5 *MaximumHitTaken) drop
+  // even when TotalEHP stays flat or jumps upward non-monotonically.
+  const maxMinMaxHitLoss =
+    thresholds.maxSafeMinMaxHitLossPct ?? DEFAULT_MAX_SAFE_MIN_MAX_HIT_LOSS_PCT;
+  const minMaxHitDelta = computeMinMaxHitDeltaPct(baseStats, candStats);
+  if (minMaxHitDelta.minMaxHitPct !== null && -minMaxHitDelta.minMaxHitPct >= maxMinMaxHitLoss) {
+    const ehpCheck = detectEhpMonotonicityAnomaly(baseStats, candStats);
+    const jumpSuffix = ehpCheck.isAnomalous ? " [ISS #2656 EHP non-monotonic]" : "";
+    violations.push(
+      `minMaxHit drop ${roundDecimals(minMaxHitDelta.minMaxHitPct, 2)}% (protected >=${maxMinMaxHitLoss}% floor)${jumpSuffix}`,
+    );
     reasons.add("defense");
   }
 

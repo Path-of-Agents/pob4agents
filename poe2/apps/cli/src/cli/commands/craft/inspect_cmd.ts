@@ -5,6 +5,7 @@
  */
 import { AppError, EXIT_CODES } from "@pob4agents/core";
 import {
+  evaluateItemDivineEv,
   inspectBasePool,
   inspectItemText,
   type ModPoolEngine,
@@ -17,6 +18,7 @@ import { emitCommandOutput } from "../../output.js";
 import type { CliCommandContext } from "../../types.js";
 import {
   formatBasePoolMarkdown,
+  formatDivineEvMarkdown,
   formatInspectMarkdown,
   serializeInspectionReport,
 } from "./format.js";
@@ -26,7 +28,7 @@ export function handleCraftInspect(ctx: CliCommandContext, args: readonly string
     args,
     {
       positionals: 1,
-      booleans: ["--clipboard"],
+      booleans: ["--clipboard", "--divine"],
       strings: ["--text", "--file", "--base", "--ilvl", "--lever"],
       multiples: ["--omen"],
     },
@@ -77,7 +79,16 @@ export function handleCraftInspect(ctx: CliCommandContext, args: readonly string
     ...(baseOverride !== undefined ? { baseOverride } : {}),
     ...(ilvlOverride !== undefined ? { ilvlOverride } : {}),
   });
-  return emitCommandOutput(ctx, serializeInspectionReport(rep), formatInspectMarkdown(rep));
+  const wantDivine = parsed.booleans.get("--divine") === true;
+  if (!wantDivine) {
+    return emitCommandOutput(ctx, serializeInspectionReport(rep), formatInspectMarkdown(rep));
+  }
+  const divineEv = evaluateItemDivineEv(resolved.content);
+  return emitCommandOutput(
+    ctx,
+    { ...serializeInspectionReport(rep), divineEv },
+    `${formatInspectMarkdown(rep)}\n${formatDivineEvMarkdown(divineEv)}`,
+  );
 }
 
 /**

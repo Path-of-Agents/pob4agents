@@ -8,23 +8,14 @@ import {
   readStringOr,
 } from "@pob4agents/core";
 import { resolveLocalizedPoe2ClassName, resolvePoe2ClassLocale } from "@pob4agents/game-data";
-import {
-  type ResOverrideScanResult,
-  scanResOverrideLinesInItems,
-} from "@pob4agents/importers/pure";
+import { scanResOverrideLinesInItems } from "@pob4agents/importers/pure";
 import type { QuestRewardKeys } from "@pob4agents/lua-bridge";
 import type {
-  AffinityAuditResult,
   CookbookRuntimeBundle,
-  DarknessRageAuditResult,
   DiagnoseCookbookNote,
   DiagnoseFinding,
-  EnemyEleResistsContext,
   EngineDiagnostics,
   RedTextGateSummary,
-  ResistanceAudit,
-  SquireSummary,
-  UnsupportedModsAudit,
 } from "@pob4agents/schema";
 import type { TreeGraph, TreeHealthHints } from "@pob4agents/solvers";
 import { type BuildSummaryResult, buildSummary, fetchCleanNotesData } from "../inspect.js";
@@ -57,7 +48,7 @@ import {
   collectDeepAuditWarnings,
   isWeGameImportedNotes,
 } from "./deep_audit_findings.js";
-import { assembleDeepAuditBasePayload } from "./deep_audit_payload.js";
+import { assembleDeepAuditBasePayload, type DeepAuditResult } from "./deep_audit_payload.js";
 import { getEffectiveInversionChance, parseEnemyEleResists } from "./enemy_resist_audit.js";
 import {
   detectConstantLifeFlaskSynergy,
@@ -66,18 +57,13 @@ import {
 import {
   auditCampaignQuestRewards,
   auditLineageSupportConflicts,
-  type CampaignQuestRewardsAudit,
-  type LineageSupportAudit,
   type StructuredQuestRewardMetadata,
 } from "./l2_quest_lineage.js";
 import {
   auditIncursionLimbs,
   detectQualityBreakpoints,
   evaluateManaSustainabilityCurve,
-  type IncursionLimbsAudit,
-  type ManaSustainabilityAudit,
   type QualityBreakpointRule,
-  type QualityBreakpointsAudit,
 } from "./mana_limbs.js";
 import { buildPatch10MigrationFindings } from "./patch10_migration.js";
 import { probeAndTriageRedText } from "./red_text.js";
@@ -86,9 +72,7 @@ import {
   auditDirtyConfigAttribution,
   auditPaddingEhpSupports,
   DEFAULT_OVERCAP_TARGET,
-  type DirtyConfigAudit,
   evaluateResistancesCapOvercap,
-  type PaddingEhpSupportWarning,
 } from "./rules.js";
 
 export interface DeepAuditOptions {
@@ -114,43 +98,7 @@ export interface DeepAuditOptions {
   readonly treeGraphOverride?: TreeGraph | undefined;
 }
 
-export interface DeepAuditResult extends VersionStampMeta {
-  readonly ok: true;
-  readonly game: "poe2";
-  readonly redTextGate: RedTextGateSummary;
-  readonly dehydration: Readonly<Record<string, unknown>>;
-  readonly conversion: Readonly<Record<string, unknown>>;
-  readonly tabulateAttribution: ReadonlyArray<Readonly<Record<string, unknown>>>;
-  readonly armour: Readonly<Record<string, unknown>>;
-  readonly deflection: Readonly<Record<string, unknown>>;
-  readonly block: Readonly<Record<string, unknown>>;
-  readonly esChaosCi: Readonly<Record<string, unknown>>;
-  readonly pinnacleBuildup: Readonly<Record<string, unknown>>;
-  readonly crossbow: Readonly<Record<string, unknown>> | null;
-  readonly spirit: Readonly<Record<string, unknown>>;
-  readonly charmBloat: Readonly<Record<string, unknown>>;
-  readonly bondedRunes: Readonly<Record<string, unknown>>;
-  readonly weaponSetSwapAudit: Readonly<Record<string, unknown>>;
-  readonly enemyEleResists?: EnemyEleResistsContext | undefined;
-  readonly resistances: ResistanceAudit;
-  readonly resOverride: ResOverrideScanResult;
-  readonly unsupportedMods: UnsupportedModsAudit;
-  readonly cookbookNotes: readonly DiagnoseCookbookNote[];
-  readonly dirtyConfig: DirtyConfigAudit;
-  readonly paddingEhpSupports: readonly PaddingEhpSupportWarning[];
-  readonly questRewards: CampaignQuestRewardsAudit;
-  readonly lineageSupports: LineageSupportAudit;
-  readonly manaSustainability: ManaSustainabilityAudit;
-  readonly qualityBreakpoints: QualityBreakpointsAudit;
-  readonly incursionLimbs: IncursionLimbsAudit;
-  readonly engineDiagnostics: EngineDiagnostics;
-  readonly findings: readonly DiagnoseFinding[];
-  readonly warnings: readonly string[];
-  readonly affinityAudit?: AffinityAuditResult | undefined;
-  readonly darknessRageAudit?: DarknessRageAuditResult | undefined;
-  readonly treeHealthHints?: TreeHealthHints | undefined;
-  readonly squire?: SquireSummary | undefined;
-}
+export type { DeepAuditResult };
 
 export interface DiagnoseOptions extends DeepAuditOptions {
   readonly includeNodePower?: boolean | undefined;
@@ -381,8 +329,7 @@ export async function runDeepAudit(
     lang: options.lang,
     configSections: readRecordArray(configPayload, "sections"),
   });
-  const unsupportedMods = redTextRun.audit;
-  const cookbookNotes = redTextRun.cookbookNotes;
+  const { audit: unsupportedMods, cookbookNotes } = redTextRun;
   const questRewards = auditCampaignQuestRewards(configPayload, {
     engineDir: resolvedEngineDir,
     questMetadata: options.questMetadata,
@@ -517,13 +464,14 @@ export async function runDeepAudit(
     darknessRageAudit,
     treeHealthHints,
     squire,
+    charLevel,
+    configPayload,
   });
 
-  const tree10OverlayActive = worker.getCaps().tree10Overlay === true;
   return attachVersionStamp(basePayload, {
     pob2Version: readStringOr(probe, "pob2Version") || resolveWorkerPobVersion(worker),
     treeVersion: readStringOr(probe, "treeVersion") || undefined,
-    ...(tree10OverlayActive ? { tree10OverlayActive: true } : {}),
+    ...(worker.getCaps().tree10Overlay === true ? { tree10OverlayActive: true } : {}),
   });
 }
 

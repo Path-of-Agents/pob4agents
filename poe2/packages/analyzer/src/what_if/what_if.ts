@@ -7,15 +7,27 @@ import {
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
 import type { WhatIfMetricDelta, WhatIfOpResult } from "@pob4agents/schema";
+import { detectEhpMonotonicityFromDiff } from "@pob4agents/solvers";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
   ensureAnalyzerWorker,
   fetchBuildInfoOrEmpty,
   makeNoOpError,
+  readFiniteNumber,
+  readInteger,
+  readRecord,
   roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
+import {
+  type EquipOrderCheckResult,
+  type EquipSwapItemSpec,
+  MAX_EQUIP_ORDER_SWAPS,
+  MIN_EQUIP_ORDER_SWAPS,
+  planSafeEquipOrder,
+} from "./equip_order.js";
+import { fetchEquippedSlotRaw } from "./helpers.js";
 import { applySingleMutationSpec } from "./ops.js";
 import { normalizeWhatIfSpec, type WhatIfMutationSpec } from "./spec.js";
 
@@ -52,6 +64,7 @@ export interface WhatIfExecutionResult extends VersionStampMeta {
   readonly label?: string | undefined;
   readonly undoDepth?: number | undefined;
   readonly redoDepth?: number | undefined;
+  readonly equipOrderCheck?: EquipOrderCheckResult | undefined;
   readonly warnings?: readonly string[] | undefined;
 }
 
@@ -126,6 +139,66 @@ function buildDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
   return out;
 }
 
+async function evaluateMultiEquipOrderPreCheck(
+  worker: AnalyzerWorker,
+  spec: WhatIfMutationSpec,
+): Promise<EquipOrderCheckResult | undefined> {
+  if (spec.ops === undefined || spec.ops.length < MIN_EQUIP_ORDER_SWAPS) {
+    return undefined;
+  }
+  const equipOps: Array<{ readonly slot: string; readonly itemText: string }> = [];
+  const seenSlots = new Set<string>();
+  for (const sub of spec.ops) {
+    if (
+      sub.slot !== undefined &&
+      sub.slot.trim().length > 0 &&
+      sub.itemText !== undefined &&
+      sub.itemText.trim().length > 0
+    ) {
+      const key = sub.slot.trim().toLowerCase();
+      if (!seenSlots.has(key)) {
+        seenSlots.add(key);
+        equipOps.push({ slot: sub.slot.trim(), itemText: sub.itemText });
+      }
+    }
+  }
+  if (equipOps.length < MIN_EQUIP_ORDER_SWAPS || equipOps.length > MAX_EQUIP_ORDER_SWAPS) {
+    return undefined;
+  }
+  try {
+    const [statsRes, listing, buildInfo] = await Promise.all([
+      worker.call("get_stats", {}),
+      worker.call("list_items", {}),
+      fetchBuildInfoOrEmpty(worker),
+    ]);
+    const st = readRecord(statsRes, "stats");
+    const str = readFiniteNumber(st, "Str", Number.NaN);
+    const dex = readFiniteNumber(st, "Dex", Number.NaN);
+    const intVal = readFiniteNumber(st, "Int", Number.NaN);
+    if (!Number.isFinite(str) || !Number.isFinite(dex) || !Number.isFinite(intVal)) {
+      return undefined;
+    }
+    const level = readInteger(buildInfo, "level", 0);
+    const swaps: EquipSwapItemSpec[] = [];
+    for (const op of equipOps) {
+      const prev = await fetchEquippedSlotRaw(worker, op.slot, listing);
+      swaps.push({
+        slot: op.slot,
+        oldItemRaw: prev.raw,
+        newItemRaw: op.itemText,
+      });
+    }
+    return planSafeEquipOrder(swaps, {
+      str,
+      dex,
+      int: intVal,
+      ...(level > 0 ? { level } : {}),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Execute a CoW transactional `what-if` mutation (`equip | tree | skill | config | apply`)
  * with strict `#TG-TS3` `POE2-NO-OP` fail-fast (exit 1), `#34-B4` derived-stat (`Tribute`)
@@ -149,6 +222,7 @@ export async function runWhatIf(
   }
 
   const beforeCodeForHistory = doApply ? worker.lastGoodCode : null;
+  const equipOrderCheck = await evaluateMultiEquipOrderPreCheck(worker, spec);
 
   const cowRes = await withCowSnapshot(
     worker,
@@ -201,6 +275,13 @@ export async function runWhatIf(
   if (cowRes.restoreFallback !== undefined) {
     warnings.push(cowRes.restoreFallback);
   }
+  const ehpAnomaly = detectEhpMonotonicityFromDiff(cowRes.diff.deltas);
+  if (ehpAnomaly.isAnomalous && ehpAnomaly.warning !== undefined) {
+    warnings.push(ehpAnomaly.warning);
+  }
+  if (equipOrderCheck?.warning !== undefined) {
+    warnings.push(equipOrderCheck.warning);
+  }
 
   const isHypothetical = specUsesCustomMods(spec);
   return attachVersionStamp(
@@ -220,6 +301,9 @@ export async function runWhatIf(
       ...(isHypothetical ? { hypothetical: true, label: WHAT_IF_HYPOTHETICAL_LABEL } : {}),
       ...(undoDepth !== undefined ? { undoDepth } : {}),
       ...(redoDepth !== undefined ? { redoDepth } : {}),
+      ...(equipOrderCheck !== undefined && !equipOrderCheck.originalOrderSafe
+        ? { equipOrderCheck }
+        : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     },
     workerStampOptions(worker, info),

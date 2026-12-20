@@ -342,6 +342,7 @@ export {
   type SquireEquipmentStatus,
   type SquireSkillGemSummary,
   type SquireSkillGroupSummary,
+  type SquireStaticAuditWarning,
   type SquireSummary,
   SquireSummarySchema,
 } from "./squire.js";

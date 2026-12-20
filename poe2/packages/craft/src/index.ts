@@ -138,6 +138,8 @@ export {
   splitClipboardItems,
 } from "./item/clipboard_parser.js";
 
+export type { DivineEvReport } from "./item/divine_ev.js";
+export { evaluateItemDivineEv } from "./item/divine_ev.js";
 export type {
   BasePoolInspectionReport,
   CraftedSlotSummary,

@@ -10,6 +10,7 @@
 import { AppError, isRecord, ownValue } from "@pob4agents/core";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import type { EvalNodePathCandidate } from "@pob4agents/schema";
+import { detectEhpMonotonicityAnomaly, detectEhpMonotonicityFromDiff } from "@pob4agents/solvers";
 import { runWhatIf, type WhatIfExecutionResult } from "../what_if/what_if.js";
 import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
 import type { AblateCandidate, AblateMetric } from "./candidates.js";
@@ -101,10 +102,14 @@ export function measureFromWhatIf(
   res: WhatIfExecutionResult,
   baseline: BaselineContext,
 ): AblateMeasurement {
+  const ehpAnomaly = detectEhpMonotonicityFromDiff(res.diff.deltas);
   return {
     dpsDelta: resolveWhatIfMetricDelta(res, baseline.dps, "dps"),
     ehpDelta: resolveWhatIfMetricDelta(res, baseline.ehp, "ehp"),
     verified: res.verified === true,
+    ...(ehpAnomaly.isAnomalous && ehpAnomaly.warning !== undefined
+      ? { ehpMonotonicityWarning: ehpAnomaly.warning }
+      : {}),
   };
 }
 
@@ -199,6 +204,10 @@ export async function evaluateNodeCandidatesBatch(
         });
         continue;
       }
+      const batchEhpAnomaly =
+        row.outputStats !== undefined
+          ? detectEhpMonotonicityAnomaly(evalRes.baseStats, row.outputStats)
+          : undefined;
       measurements.set(candidate.id, {
         dpsDelta: extractBatchDelta(
           row.deltas,
@@ -213,6 +222,9 @@ export async function evaluateNodeCandidatesBatch(
           baseline.ehp.key,
         ),
         verified: true,
+        ...(batchEhpAnomaly?.isAnomalous === true && batchEhpAnomaly.warning !== undefined
+          ? { ehpMonotonicityWarning: batchEhpAnomaly.warning }
+          : {}),
       });
     }
     return true;

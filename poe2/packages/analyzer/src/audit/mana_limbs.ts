@@ -28,6 +28,13 @@ export interface ManaCurvePoint {
   readonly status: "sustainable" | "warning_oom" | "critical_oom" | "cannot_cast";
 }
 
+export interface CurrentManaOomFinding {
+  readonly status: Exclude<ManaCurvePoint["status"], "sustainable">;
+  readonly timeToOomSec: number | null;
+  readonly netDrainPerSec: number;
+  readonly message: string;
+}
+
 export interface ManaSustainabilityAudit {
   readonly skillName: string;
   readonly baseLevel: number;
@@ -37,6 +44,7 @@ export interface ManaSustainabilityAudit {
   readonly curve: readonly ManaCurvePoint[];
   readonly firstOomLevelDelta: number | null;
   readonly maxSustainableLevelDelta: number;
+  readonly currentOomFinding?: CurrentManaOomFinding | undefined;
 }
 
 export interface EvaluateManaCurveOptions {
@@ -216,7 +224,7 @@ export async function evaluateManaSustainabilityCurve(
 
   const curve: ManaCurvePoint[] = [];
   let firstOomLevelDelta: number | null = null;
-  let maxSustainableLevelDelta = 0;
+  let maxSustainableLevelDelta = -1;
 
   for (let d = 0; d <= maxDelta; d += 1) {
     const liveCost = measuredCosts.get(d);
@@ -228,7 +236,7 @@ export async function evaluateManaSustainabilityCurve(
 
     if (cls.sustainable) {
       maxSustainableLevelDelta = d;
-    } else if (firstOomLevelDelta === null && d > 0) {
+    } else if (firstOomLevelDelta === null) {
       firstOomLevelDelta = d;
     }
 
@@ -246,6 +254,20 @@ export async function evaluateManaSustainabilityCurve(
     });
   }
 
+  const basePoint = curve[0];
+  const currentOomFinding: CurrentManaOomFinding | undefined =
+    basePoint !== undefined && !basePoint.sustainable && basePoint.status !== "sustainable"
+      ? {
+          status: basePoint.status,
+          timeToOomSec: basePoint.timeToOomSec,
+          netDrainPerSec: basePoint.netDrainPerSec,
+          message:
+            basePoint.status === "cannot_cast"
+              ? `Main skill \`${skillName}\` (Lv.${baseLevel}) cannot be cast at current level: mana cost (${basePoint.manaCost}) exceeds unreserved mana (${roundTo(unreservedMana, 2)}).`
+              : `Main skill \`${skillName}\` (Lv.${baseLevel}) is currently OOM-prone at +0 gem level (timeToOomSec=${basePoint.timeToOomSec ?? 0}s, netDrain=${basePoint.netDrainPerSec}/s).`,
+        }
+      : undefined;
+
   return {
     skillName,
     baseLevel,
@@ -255,6 +277,7 @@ export async function evaluateManaSustainabilityCurve(
     curve,
     firstOomLevelDelta,
     maxSustainableLevelDelta,
+    ...(currentOomFinding !== undefined ? { currentOomFinding } : {}),
   };
 }
 
