@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import fs from "node:fs";
-import { isRecord, readOptionalNumber } from "@pob4agents/core";
+import { isRecord, readOptionalNumber, readStringOr } from "@pob4agents/core";
 import { callEvalNodePaths, findTreeLua } from "@pob4agents/lua-bridge";
 import {
   computeTreeHealthHints,
@@ -123,13 +123,29 @@ export interface ResolveTreeHealthHintsInput {
   readonly graphOverride?: TreeGraph | undefined;
 }
 
+function resolveHealthHintsSwitchContext(input: ResolveTreeHealthHintsInput):
+  | {
+      readonly className?: string | undefined;
+      readonly ascendClassName?: string | undefined;
+    }
+  | undefined {
+  const className = (input.className ?? readStringOr(input.treeState, "className")).trim();
+  const ascendClassName = (
+    input.ascendClassName ?? readStringOr(input.treeState, "ascendClassName")
+  ).trim();
+  if (className.length === 0 && ascendClassName.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(className.length > 0 ? { className } : {}),
+    ...(ascendClassName.length > 0 ? { ascendClassName } : {}),
+  };
+}
+
 export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): TreeHealthHints {
   const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
   const alternateStartNodeIds = extractAlternateStartIdsFromTreeState(input.treeState);
-  const switchCtx =
-    input.className !== undefined || input.ascendClassName !== undefined
-      ? { className: input.className, ascendClassName: input.ascendClassName }
-      : undefined;
+  const switchCtx = resolveHealthHintsSwitchContext(input);
   const graph =
     input.graphOverride ??
     loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText, switchCtx);
@@ -150,10 +166,7 @@ export async function resolveTreeHealthHintsLive(
 ): Promise<TreeHealthHints> {
   const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
   const alternateStartNodeIds = extractAlternateStartIdsFromTreeState(input.treeState);
-  const switchCtx =
-    input.className !== undefined || input.ascendClassName !== undefined
-      ? { className: input.className, ascendClassName: input.ascendClassName }
-      : undefined;
+  const switchCtx = resolveHealthHintsSwitchContext(input);
   let graph =
     input.graphOverride ??
     loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText, switchCtx);
@@ -168,11 +181,11 @@ export async function resolveTreeHealthHintsLive(
       const topology = await discoverRuntimeTreeTopology(worker, {
         engineDir: input.engineDir ?? worker.engineDir,
         treeVersion: input.treeVersion,
-        className: input.className,
-        ascendClassName: input.ascendClassName,
+        className: switchCtx?.className,
+        ascendClassName: switchCtx?.ascendClassName,
       });
       if (topology.nodes.size > 0) {
-        graph = topologyToTreeGraph(topology).graph;
+        graph = topologyToTreeGraph(topology, [], switchCtx).graph;
       }
     } catch {
       // Keep disk graph fallback when runtime topology lookup fails.

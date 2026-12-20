@@ -133,6 +133,8 @@ export function resolveUseAltGemQualityFromPayloads(options: {
     const highlights = resolveAllocatedTreeHighlights({
       allocatedNodes: allocNodes,
       overrides: readRecord(options.treePayload, "overrides"),
+      className: readStringOr(options.treePayload, "className").trim() || undefined,
+      ascendClassName: readStringOr(options.treePayload, "ascendClassName").trim() || undefined,
       treeVersion: options.treeVersion,
       engineDir: options.engineDir,
       dataDir: options.dataDir,

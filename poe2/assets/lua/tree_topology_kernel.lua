@@ -143,11 +143,17 @@ local function normalize_classes_start(raw)
 	return out
 end
 
-local function active_spec_cache_scope(active_spec)
-	if type(active_spec) ~= "table" or type(active_spec.nodes) ~= "table" then
-		return "base"
+local function resolve_switchable_option(node, cur_class, cur_asc)
+	if node.isSwitchable ~= true or type(node.options) ~= "table" then
+		return nil
 	end
-	return "spec:" .. tostring(active_spec.curClassName or "") .. "|" .. tostring(active_spec.curAscendClassName or "")
+	if cur_class ~= "" and type(node.options[cur_class]) == "table" then
+		return node.options[cur_class]
+	end
+	if cur_asc ~= "" and type(node.options[cur_asc]) == "table" then
+		return node.options[cur_asc]
+	end
+	return nil
 end
 
 local function resolve_tree_and_version(params)
@@ -233,6 +239,8 @@ local function build_topology_payload(tree, tree_ver, is_active_tree, active_spe
 
 	local sockets = type(tree.sockets) == "table" and tree.sockets or {}
 	local spec_nodes = (type(active_spec) == "table" and type(active_spec.nodes) == "table") and active_spec.nodes or nil
+	local cur_class = (type(active_spec) == "table" and type(active_spec.curClassName) == "string") and active_spec.curClassName or ""
+	local cur_asc = (type(active_spec) == "table" and type(active_spec.curAscendClassName) == "string") and active_spec.curAscendClassName or ""
 	local nodes = {}
 	for idx = 1, #sorted_ids do
 		local id = sorted_ids[idx]
@@ -242,7 +250,9 @@ local function build_topology_payload(tree, tree_ver, is_active_tree, active_spe
 		local name = tostring(eff_node.dn or eff_node.name or node.dn or node.name or "")
 		local low_name = name:lower()
 		local ntype = tostring(eff_node.type or node.type or "Normal")
-		local asc_name = (type(eff_node.ascendancyName) == "string" and eff_node.ascendancyName ~= "" and eff_node.ascendancyName)
+		local sw_opt = (active_spec ~= nil) and resolve_switchable_option(node, cur_class, cur_asc) or nil
+		local asc_name = (type(sw_opt) == "table" and type(sw_opt.ascendancyName) == "string" and sw_opt.ascendancyName ~= "" and sw_opt.ascendancyName)
+			or (type(eff_node.ascendancyName) == "string" and eff_node.ascendancyName ~= "" and eff_node.ascendancyName)
 			or (type(node.ascendancyName) == "string" and node.ascendancyName ~= "" and node.ascendancyName)
 			or nil
 		local is_asc = asc_name ~= nil and true or false
@@ -338,17 +348,19 @@ end
 local function rpc_get_tree_topology(params)
 	local tree, tree_ver, is_active_tree, active_spec = resolve_tree_and_version(params)
 	local spec_nodes = (type(active_spec) == "table" and type(active_spec.nodes) == "table") and active_spec.nodes or nil
-	local scope = active_spec_cache_scope(active_spec)
-	local cache_key = tree_ver .. "@" .. active_locale_key() .. "@" .. scope
+	-- Active specs can mutate spec.nodes[id] in place (SwitchAttributeNode, SwitchVariantNode,
+	-- hashOverrides, ResetNodes, Timeless ReplaceNode), so only cache base-tree payloads.
+	if spec_nodes ~= nil then
+		return build_topology_payload(tree, tree_ver, is_active_tree, active_spec)
+	end
+	local cache_key = tree_ver .. "@" .. active_locale_key() .. "@base"
 	local cached = topology_cache[cache_key]
-	if cached ~= nil and cached._treeRef == tree and cached._specRef == active_spec and cached._specNodesRef == spec_nodes then
+	if cached ~= nil and cached._treeRef == tree then
 		return cached.payload
 	end
-	local payload = build_topology_payload(tree, tree_ver, is_active_tree, active_spec)
-	topology_cache[tree_ver .. "@" .. active_locale_key() .. "@" .. scope] = {
+	local payload = build_topology_payload(tree, tree_ver, is_active_tree, nil)
+	topology_cache[tree_ver .. "@" .. active_locale_key() .. "@base"] = {
 		_treeRef = tree,
-		_specRef = active_spec,
-		_specNodesRef = spec_nodes,
 		payload = payload,
 	}
 	return payload

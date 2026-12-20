@@ -160,8 +160,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 12826,
-      "sha256": "274008d6346388630b6a6adb07d41a0bd8b519fe9429b72023c77944275e23cc"
+      "bytes": 13534,
+      "sha256": "9b0d5fdfc84be90d79e3e25b3a6f7808013af948e367a7659ede9fff08da1b78"
     },
     {
       "file": "lua/tree_unlock_constraint.lua",

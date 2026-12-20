@@ -71,7 +71,11 @@ export async function rankTreeWheelsLive(
     ascendClassName: treeState.ascendClassName,
   });
   const graph =
-    options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
+    options.graphOverride ??
+    topologyToTreeGraph(topology, options.goldRespecPrices ?? [], {
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
+    }).graph;
   const allocatedIds = treeState.allocatedNodes;
   const unlockContext = buildUnlockContextFromInfo({
     treeState: {
@@ -256,7 +260,11 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
     ascendClassName: treeState.ascendClassName,
   });
   const graph =
-    options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
+    options.graphOverride ??
+    topologyToTreeGraph(topology, options.goldRespecPrices ?? [], {
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
+    }).graph;
   const allocatedIds = treeState.allocatedNodes;
   const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
   return { treeState, info, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc };

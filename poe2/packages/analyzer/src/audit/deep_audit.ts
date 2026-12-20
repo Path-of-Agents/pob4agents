@@ -282,11 +282,22 @@ function resolveAuditTreeHealthHints(
 ): TreeHealthHints {
   const allocatedNodes = extractAllocatedNodeIds(treePayload) ?? [];
   const rawStats = isRecord(statsPayload.stats) ? statsPayload.stats : statsPayload;
+  const className =
+    readStringOr(treePayload, "className").trim() ||
+    readStringOr(probe, "className").trim() ||
+    undefined;
+  const ascendClassName =
+    readStringOr(treePayload, "ascendClassName").trim() ||
+    readStringOr(probe, "ascendClassName").trim() ||
+    readStringOr(readRecord(probe, "bondedRunes"), "ascendClassName").trim() ||
+    undefined;
   return resolveTreeHealthHints({
     treeState: treePayload,
     allocatedNodes,
     points: options.treePoints,
     stats: rawStats,
+    className,
+    ascendClassName,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion: readStringOr(probe, "treeVersion") || undefined,
     graphOverride: options.treeGraphOverride,

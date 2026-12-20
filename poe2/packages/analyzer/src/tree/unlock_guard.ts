@@ -21,6 +21,7 @@ import { readNumberArray } from "../worker_adapter.js";
 type TopologyCapableWorker = SnapshotWorker & { readonly engineDir?: string | undefined };
 
 export interface ResolveLockedNodesOptions {
+  readonly className?: string | undefined;
   readonly ascendancyName?: string | undefined;
   readonly ascendancyInternalId?: string | undefined;
   readonly allocatedNodeIds?: ReadonlySet<number> | undefined;
@@ -35,6 +36,7 @@ async function readWorkerUnlockMeta(
   worker: TopologyCapableWorker,
   options: Pick<
     ResolveLockedNodesOptions,
+    | "className"
     | "ascendancyName"
     | "ascendancyInternalId"
     | "allocatedNodeIds"
@@ -42,21 +44,27 @@ async function readWorkerUnlockMeta(
     | "treeVersion"
   >,
 ): Promise<{
+  readonly className: string;
   readonly ascendancyName: string;
   readonly ascendancyInternalId?: string | undefined;
   readonly allocatedNodeIds: ReadonlySet<number>;
   readonly variantOverrides?: ReadonlyMap<number, number> | undefined;
   readonly treeVersion?: string | undefined;
 }> {
+  let className = options.className ?? "";
   let ascendancyName = options.ascendancyName ?? "";
   let ascendancyInternalId = options.ascendancyInternalId;
   let treeVersion = options.treeVersion;
   if (
+    options.className === undefined ||
     (options.ascendancyName === undefined && options.ascendancyInternalId === undefined) ||
     treeVersion === undefined
   ) {
     try {
       const info = await worker.call("get_build_info", {});
+      if (options.className === undefined) {
+        className = readStringOr(info, "className");
+      }
       if (options.ascendancyName === undefined) {
         ascendancyName = readStringOr(info, "ascendClassName");
       }
@@ -87,7 +95,14 @@ async function readWorkerUnlockMeta(
       }
     }
   }
-  return { ascendancyName, ascendancyInternalId, allocatedNodeIds, variantOverrides, treeVersion };
+  return {
+    className,
+    ascendancyName,
+    ascendancyInternalId,
+    allocatedNodeIds,
+    variantOverrides,
+    treeVersion,
+  };
 }
 
 export async function resolveLockedNodeIdsForWorker(
@@ -116,6 +131,7 @@ export async function resolveLockedNodeIdsForWorker(
       topologyOverride: options.topologyOverride,
       engineDir: options.engineDir ?? worker.engineDir,
       treeVersion: meta.treeVersion,
+      className: meta.className || undefined,
       ascendClassName: meta.ascendancyName || undefined,
     });
     return collectLockedTopologyNodeIds(topology, ctx);
@@ -138,15 +154,18 @@ async function loadWhatIfUnlockState(
   if (worker.getCaps().treeTopology !== true && worker.engineDir === undefined) {
     return null;
   }
+  let className = "";
   let ascendancyName = "";
   let ascendancyInternalId: string | undefined;
   let treeVersion: string | undefined;
   try {
     const info = await worker.call("get_build_info", {});
+    className = readStringOr(info, "className");
     ascendancyName = readStringOr(info, "ascendClassName");
     ascendancyInternalId = readStringOr(info, "ascendClassInternalId") || undefined;
     treeVersion = readStringOr(info, "treeVersion") || undefined;
   } catch {
+    className = "";
     ascendancyName = "";
   }
   let variantOverrides = knownVariantOverrides;
@@ -162,6 +181,7 @@ async function loadWhatIfUnlockState(
     const topology = await discoverRuntimeTreeTopology(worker, {
       engineDir: worker.engineDir,
       treeVersion,
+      className: className || undefined,
       ascendClassName: ascendancyName || undefined,
     });
     if (topology.nodes.size === 0) {

@@ -171,17 +171,23 @@ describe("@pob4agents/lua-bridge switchable start and ascendancy nodes (real tre
     assert.equal(asLich.name, "Price of Power");
     assert.equal(asLich.ascendancyName, "Lich");
 
-    // Node #59 omits name/stats in options["Abyssal Lich"] — inherits base fields via PassiveTree __index.
-    const inherited = nodesById.get(59);
-    assert.ok(inherited !== undefined);
-    const inheritedRes = resolveSwitchableNodeFields(inherited, {
-      className: "Witch",
-      ascendClassName: "Abyssal Lich",
-    });
-    assert.equal(inheritedRes.switched, true);
-    assert.equal(inheritedRes.name, "Incessant Cacophony");
-    assert.equal(inheritedRes.ascendancyName, "Abyssal Lich");
-    assert.deepEqual(inheritedRes.stats, inherited.stats);
+    // All 6 Abyssal Lich nodes that omit name/stats inherit base fields via PassiveTree __index.
+    for (const inheritedId of [59, 17788, 23710, 28431, 33570, 58932]) {
+      const inherited = nodesById.get(inheritedId);
+      assert.ok(inherited !== undefined, `missing Abyssal Lich inherited node #${inheritedId}`);
+      const opt = inherited.classOptions?.get("Abyssal Lich");
+      assert.ok(opt !== undefined, `missing Abyssal Lich option on #${inheritedId}`);
+      assert.equal(opt.name, undefined);
+      assert.equal(opt.stats, undefined);
+      const inheritedRes = resolveSwitchableNodeFields(inherited, {
+        className: "Witch",
+        ascendClassName: "Abyssal Lich",
+      });
+      assert.equal(inheritedRes.switched, true);
+      assert.equal(inheritedRes.name, inherited.name);
+      assert.equal(inheritedRes.ascendancyName, "Abyssal Lich");
+      assert.deepEqual(inheritedRes.stats, inherited.stats);
+    }
   });
 
   it("matches PassiveSpec.lua precedence (className before ascendClassName) and resists prototype keys", () => {
@@ -222,7 +228,7 @@ const engineRoot = resolveEngineRoot(undefined, { env: process.env });
 const hasLocalEngine = isValidEngineDir(engineRoot);
 
 describe("@pob4agents/lua-bridge tree_topology_kernel spec.nodes precedence (LuaJIT)", () => {
-  it("prefers active spec.nodes over raw tree.nodes, updates on class switch, exposes classStartFor/switchable, and falls back when spec is absent", {
+  it("prefers active spec.nodes over raw tree.nodes, preserves Abyssal Lich ascendancyName, reflects in-place mutations, and falls back when spec is absent", {
     skip: !hasLocalEngine,
   }, () => {
     const tmpRuntime = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-switchable-topo-"));
@@ -235,7 +241,24 @@ local base_tree = {
     [50986] = { dn = "DUELIST", type = "ClassStart", classesStart = { "Mercenary", "Duelist" }, x = 0, y = 0, sd = {}, linkedId = { 59915 } },
     [59915] = { dn = "Projectile Damage", type = "Normal", isSwitchable = true, x = 10, y = 0, sd = { "10% increased Projectile Damage" }, linkedId = { 50986, 44605 } },
     [44605] = { dn = "Remorseless", type = "Notable", isNotable = true, isSwitchable = true, x = 20, y = 0, sd = { "15% increased Projectile Damage" }, linkedId = { 59915 } },
+    [2516] = {
+      dn = "Price of Power", type = "Notable", isNotable = true, isSwitchable = true,
+      ascendancyName = "Lich", x = 30, y = 0, sd = { "+1 to Maximum Power Charges" }, linkedId = {},
+      options = { ["Abyssal Lich"] = { ascendancyName = "Abyssal Lich", id = 11705, dn = "Steward of Kulemak", sd = { "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition" } } },
+    },
+    [59] = {
+      dn = "Incessant Cacophony", type = "Notable", isNotable = true, isSwitchable = true,
+      ascendancyName = "Lich", x = 40, y = 0, sd = { "Curses have infinite Duration" }, linkedId = {},
+      options = { ["Abyssal Lich"] = { ascendancyName = "Abyssal Lich" } },
+    },
   },
+}
+local duelist_spec_nodes = {
+  [50986] = base_tree.nodes[50986],
+  [59915] = { dn = "Attack Damage", type = "Normal", isSwitchable = true, x = 10, y = 0, sd = { "10% increased Attack Damage" }, linkedId = { 50986, 44605 } },
+  [44605] = { dn = "Guts and Glory", type = "Notable", isNotable = true, isSwitchable = true, x = 20, y = 0, sd = { "15% increased Attack Damage" }, linkedId = { 59915 } },
+  [2516] = base_tree.nodes[2516],
+  [59] = base_tree.nodes[59],
 }
 local active_build = {
   spec = {
@@ -243,11 +266,7 @@ local active_build = {
     tree = base_tree,
     curClassName = "Duelist",
     curAscendClassName = "None",
-    nodes = {
-      [50986] = base_tree.nodes[50986],
-      [59915] = { dn = "Attack Damage", type = "Normal", isSwitchable = true, x = 10, y = 0, sd = { "10% increased Attack Damage" }, linkedId = { 50986, 44605 } },
-      [44605] = { dn = "Guts and Glory", type = "Notable", isNotable = true, isSwitchable = true, x = 20, y = 0, sd = { "15% increased Attack Damage" }, linkedId = { 59915 } },
-    },
+    nodes = duelist_spec_nodes,
   },
 }
 _G.latestTreeVersion = "1_0"
@@ -258,7 +277,36 @@ package.loaded.pob_host = {
 local ttk = dofile(${JSON.stringify(`${luaDir}/tree_topology_kernel.lua`)})
 local duelist_res = ttk.rpc_handlers.get_tree_topology({})
 
--- Switch to Mercenary on the SAME base_tree reference: cache must not serve stale Duelist nodes.
+-- In-place mutation on the SAME spec and spec.nodes table references (e.g. SwitchAttributeNode / ReplaceNode):
+duelist_spec_nodes[59915].dn = "Strength"
+duelist_spec_nodes[59915].sd = { "+5 to Strength" }
+local mutated_res = ttk.rpc_handlers.get_tree_topology({})
+
+-- Abyssal Lich spec where PassiveSpec:ReplaceNode copies dn/sd onto spec.nodes[id] but leaves
+-- ascendancyName inherited from base tree.nodes[id] ("Lich") via metatable:
+local abyssal_node_2516 = setmetatable({
+  dn = "Steward of Kulemak",
+  sd = { "Damaging Spells consume a Power Charge if able to trigger Abyssal Apparition" },
+}, { __index = base_tree.nodes[2516] })
+local abyssal_node_59 = setmetatable({}, { __index = base_tree.nodes[59] })
+active_build = {
+  spec = {
+    treeVersion = "1_0",
+    tree = base_tree,
+    curClassName = "Witch",
+    curAscendClassName = "Abyssal Lich",
+    nodes = {
+      [50986] = base_tree.nodes[50986],
+      [59915] = base_tree.nodes[59915],
+      [44605] = base_tree.nodes[44605],
+      [2516] = abyssal_node_2516,
+      [59] = abyssal_node_59,
+    },
+  },
+}
+local abyssal_res = ttk.rpc_handlers.get_tree_topology({})
+
+-- Switch to Mercenary on the SAME base_tree reference:
 active_build = {
   spec = {
     treeVersion = "1_0",
@@ -280,6 +328,7 @@ local function by_id(payload)
     out[tostring(nd.id)] = {
       name = nd.name,
       stats = nd.stats,
+      ascendancyName = nd.ascendancyName,
       switchable = nd.switchable,
       classStartFor = nd.classStartFor,
     }
@@ -289,6 +338,8 @@ end
 
 io.stdout:write(dkjson.encode({
   duelist = by_id(duelist_res),
+  mutated = by_id(mutated_res),
+  abyssal = by_id(abyssal_res),
   mercenary = by_id(merc_res),
   fallback = by_id(fallback_res),
 }), "\\n")
@@ -296,9 +347,17 @@ io.stdout:flush()
 `;
       const res = runLuajitHarness(engineRoot, tmpRuntime, "switchable-topo", body);
       const duelist = ownValue(res, "duelist");
+      const mutated = ownValue(res, "mutated");
+      const abyssal = ownValue(res, "abyssal");
       const mercenary = ownValue(res, "mercenary");
       const fallback = ownValue(res, "fallback");
-      assert.ok(isRecord(duelist) && isRecord(mercenary) && isRecord(fallback));
+      assert.ok(
+        isRecord(duelist) &&
+          isRecord(mutated) &&
+          isRecord(abyssal) &&
+          isRecord(mercenary) &&
+          isRecord(fallback),
+      );
 
       const dStart = ownValue(duelist, "50986");
       const dFirst = ownValue(duelist, "59915");
@@ -311,6 +370,19 @@ io.stdout:flush()
       assert.equal(ownValue(dFirst, "switchable"), true);
       assert.equal(ownValue(dNotable, "name"), "Guts and Glory");
       assert.equal(ownValue(dNotable, "switchable"), true);
+
+      const mutFirst = ownValue(mutated, "59915");
+      assert.ok(isRecord(mutFirst));
+      assert.equal(ownValue(mutFirst, "name"), "Strength");
+      assert.deepEqual(ownValue(mutFirst, "stats"), ["+5 to Strength"]);
+
+      const ab2516 = ownValue(abyssal, "2516");
+      const ab59 = ownValue(abyssal, "59");
+      assert.ok(isRecord(ab2516) && isRecord(ab59));
+      assert.equal(ownValue(ab2516, "name"), "Steward of Kulemak");
+      assert.equal(ownValue(ab2516, "ascendancyName"), "Abyssal Lich");
+      assert.equal(ownValue(ab59, "name"), "Incessant Cacophony");
+      assert.equal(ownValue(ab59, "ascendancyName"), "Abyssal Lich");
 
       const mFirst = ownValue(mercenary, "59915");
       const mNotable = ownValue(mercenary, "44605");

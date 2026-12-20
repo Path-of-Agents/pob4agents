@@ -372,7 +372,10 @@ export async function handleTreeOptimizeRpc(
       goldPrices = [];
     }
 
-    const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices);
+    const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices, {
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
+    });
     const allocatedIds = treeState.allocatedNodes;
     const allocSet = new Set<number>(allocatedIds);
     const unlockContext = buildUnlockContextFromInfo({
