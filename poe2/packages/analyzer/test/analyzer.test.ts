@@ -524,4 +524,37 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("audits v0.27.0 tree isQuestReward nodes (19 nodes, 110 Spirit) when Data/QuestRewards.lua is absent", () => {
+    const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-v0270-quest-abi-"));
+    try {
+      fs.mkdirSync(path.join(tmpEngine, "PoE2", "Data"), { recursive: true });
+      // No Data/QuestRewards.lua -> falls back to bundled/native tree_1_0 isQuestReward nodes
+      const missingAll = auditCampaignQuestRewards(
+        {},
+        { engineDir: tmpEngine, allocatedNodeIds: [] },
+      );
+      assert.equal(missingAll.source, "tree_nodes");
+      assert.equal(missingAll.skipped, false);
+      assert.equal(missingAll.checkedCount, 19);
+      assert.equal(missingAll.missingSpiritTotal, 110);
+      assert.equal(missingAll.missingResists.Fire, 15);
+      assert.equal(missingAll.missingResists.Cold, 15);
+      assert.equal(missingAll.missingResists.Lightning, 15);
+
+      // All 4 Spirit nodes (46213 +30, 14354 +30, 55625 +40, 7753 Uhtred's Boon +10) & Res nodes allocated
+      const withSpiritAndRes = auditCampaignQuestRewards(
+        {},
+        {
+          engineDir: tmpEngine,
+          allocatedNodeIds: [46213, 14354, 55625, 7753, 34570, 49308, 49123, 44745],
+        },
+      );
+      assert.equal(withSpiritAndRes.source, "tree_nodes");
+      assert.equal(withSpiritAndRes.missingSpiritTotal, 0);
+      assert.deepEqual(withSpiritAndRes.missingResists, {});
+    } finally {
+      fs.rmSync(tmpEngine, { recursive: true, force: true });
+    }
+  });
 });

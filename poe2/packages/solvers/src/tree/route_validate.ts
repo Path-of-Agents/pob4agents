@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  evaluateSharedAllocationEligibility,
   evaluateWeaponSetEligibility,
   isNodeUnlocked,
+  isStandaloneFreePassive,
   type NodeUnlockContext,
   normalizeAscendancyIdentity,
 } from "@pob4agents/game-data";
@@ -41,6 +43,9 @@ export function sortedUniquePositiveInts(ids: Iterable<number>): number[] {
 }
 
 export function isNodeAnointOnly(nd: TreeNode): boolean {
+  if (nd.isQuestReward === true || nd.isOnlyWeaponSet === true || nd.isFreeAllocate === true) {
+    return false;
+  }
   return (
     nd.isBlighted === true ||
     (nd.neighbors.length === 0 && !nd.isClassStart && !nd.isAscendancyStart && !nd.isAscendancy)
@@ -239,6 +244,113 @@ function selectConnectivitySeeds(
  * Offline PoB2-parity validator for proposed `Shared + WS1/WS2/WS3` passive allocations.
  * Mirrors `PassiveSpec:FindStartFromNode` + `CanPathThroughAllocMode` + WS-eligibility rules.
  */
+function collectRouteOverCap(
+  graph: TreeGraph,
+  wsList: Record<WsNum, readonly number[]>,
+  wsCap: number,
+): TreeRouteOverCapEntry[] {
+  const overCap: TreeRouteOverCapEntry[] = [];
+  const cap = Math.max(0, Math.trunc(wsCap));
+  for (const wsNum of [1, 2, 3] as const) {
+    const used = wsList[wsNum].filter((id) => {
+      const nd = graph.nodes.get(id);
+      return nd?.isFreeAllocate !== true && nd?.isQuestReward !== true;
+    }).length;
+    if (used > cap) {
+      overCap.push({ set: wsNum, used, cap, overBy: used - cap });
+    }
+  }
+  return overCap;
+}
+
+function collectDisconnectedWs(
+  graph: TreeGraph,
+  wsList: Record<WsNum, readonly number[]>,
+  connectedSharedMain: ReadonlySet<number>,
+  unknown: ReadonlySet<number>,
+): Record<WsNum, number[]> {
+  const disconnectedWs: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
+  for (const wsNum of [1, 2, 3] as const) {
+    const wsIds = wsList[wsNum];
+    if (wsIds.length === 0) continue;
+    const allowed = new Set<number>([...connectedSharedMain, ...wsIds]);
+    const reached = bfsWithinSet(
+      graph,
+      connectedSharedMain,
+      allowed,
+      (nd) =>
+        !nd.isAscendancy &&
+        !nd.isMastery &&
+        nd.isQuestReward !== true &&
+        nd.isOnlyWeaponSet !== true,
+    );
+    for (const id of wsIds) {
+      if (unknown.has(id) || reached.has(id)) {
+        continue;
+      }
+      const nd = graph.nodes.get(id);
+      if (nd !== undefined && nd.isOnlyWeaponSet === true && nd.isFreeAllocate === true) {
+        continue;
+      }
+      disconnectedWs[wsNum].push(id);
+    }
+  }
+  return disconnectedWs;
+}
+
+export function countRoutePoints(
+  graph: TreeGraph,
+  shared: readonly number[],
+  ws1: readonly number[],
+  ws2: readonly number[],
+  ws3: readonly number[],
+  wsCap: number,
+  weaponSetCount: 2 | 3,
+): {
+  readonly sharedPoints: number;
+  readonly ascendancyPoints: number;
+  readonly ws1Points: number;
+  readonly ws2Points: number;
+  readonly ws3Points: number;
+  readonly totalPassivePoints: number;
+  readonly wsCap: number;
+  readonly weaponSetCount: 2 | 3;
+} {
+  let sharedPoints = 0;
+  let ascendancyPoints = 0;
+  for (const id of shared) {
+    const nd = graph.nodes.get(id);
+    if (
+      nd === undefined ||
+      nd.isClassStart ||
+      nd.isAscendancyStart ||
+      nd.isMultipleChoiceOption === true ||
+      nd.isFreeAllocate === true ||
+      nd.isQuestReward === true
+    ) {
+      continue;
+    }
+    if (nd.isAscendancy) ascendancyPoints += 1;
+    else sharedPoints += 1;
+  }
+  const paid = (ids: readonly number[]): number =>
+    ids.filter((id) => {
+      const nd = graph.nodes.get(id);
+      return nd?.isFreeAllocate !== true && nd?.isQuestReward !== true;
+    }).length;
+  const [ws1Points, ws2Points, ws3Points] = [paid(ws1), paid(ws2), paid(ws3)];
+  return {
+    sharedPoints,
+    ascendancyPoints,
+    ws1Points,
+    ws2Points,
+    ws3Points,
+    totalPassivePoints: sharedPoints + Math.max(ws1Points, ws2Points, ws3Points),
+    wsCap,
+    weaponSetCount,
+  };
+}
+
 export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValidationResult {
   const shared = sortedUniquePositiveInts(input.shared);
   const wsList: Record<WsNum, readonly number[]> = {
@@ -292,6 +404,11 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
       ineligible.push({ nodeId: id, set: 0, reason: "forbidden" });
       continue;
     }
+    const sharedCheck = evaluateSharedAllocationEligibility(nd);
+    if (!sharedCheck.eligible) {
+      ineligible.push({ nodeId: id, set: 0, reason: sharedCheck.reason ?? "only_weapon_set" });
+      continue;
+    }
     if (!isUnlockedExcludingSelf(nd, sharedSet, input.unlockContext, resolved.ascKey)) {
       ineligible.push({ nodeId: id, set: 0, reason: "locked" });
     }
@@ -334,7 +451,8 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
     input.graph,
     mainSeeds,
     sharedMain,
-    (nd) => !nd.isAscendancy && !nd.isMastery,
+    (nd) =>
+      !nd.isAscendancy && !nd.isMastery && nd.isQuestReward !== true && nd.isOnlyWeaponSet !== true,
   );
   const ascSeeds = selectConnectivitySeeds(
     input.graph,
@@ -348,43 +466,24 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
     sharedAsc,
     (nd) =>
       nd.isAscendancy &&
+      nd.isOnlyWeaponSet !== true &&
       (resolved.ascKey.length === 0 || resolveAscendancyKeyForNode(nd) === resolved.ascKey),
   );
 
   const disconnectedShared: number[] = [];
   for (const id of shared) {
     if (unknown.has(id)) continue;
+    const nd = input.graph.nodes.get(id);
+    if (nd !== undefined && isStandaloneFreePassive(nd)) {
+      continue;
+    }
     if (!connectedSharedMain.has(id) && !connectedSharedAsc.has(id)) {
       disconnectedShared.push(id);
     }
   }
 
-  const disconnectedWs: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
-  for (const wsNum of [1, 2, 3] as const) {
-    const wsIds = wsList[wsNum];
-    if (wsIds.length === 0) continue;
-    const allowed = new Set<number>([...connectedSharedMain, ...wsIds]);
-    const reached = bfsWithinSet(
-      input.graph,
-      connectedSharedMain,
-      allowed,
-      (nd) => !nd.isAscendancy && !nd.isMastery,
-    );
-    for (const id of wsIds) {
-      if (!unknown.has(id) && !reached.has(id)) {
-        disconnectedWs[wsNum].push(id);
-      }
-    }
-  }
-
-  const overCap: TreeRouteOverCapEntry[] = [];
-  const cap = Math.max(0, Math.trunc(input.wsCap));
-  for (const wsNum of [1, 2, 3] as const) {
-    const used = wsList[wsNum].length;
-    if (used > cap) {
-      overCap.push({ set: wsNum, used, cap, overBy: used - cap });
-    }
-  }
+  const disconnectedWs = collectDisconnectedWs(input.graph, wsList, connectedSharedMain, unknown);
+  const overCap = collectRouteOverCap(input.graph, wsList, input.wsCap);
 
   const droppedIfLoaded = sortedUniquePositiveInts([
     ...unknown,

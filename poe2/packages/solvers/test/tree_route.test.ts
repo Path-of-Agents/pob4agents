@@ -382,4 +382,60 @@ describe("@pob4agents/solvers multi-WS tree routing and steiner constraints", ()
     assert.equal(lich.ok, true);
     assert.ok(lich.shared.includes(600) && lich.shared.includes(601));
   });
+
+  it("validates standalone isQuestReward nodes and enforces isOnlyWeaponSet WS-only rules", () => {
+    const graph = buildTreeGraph([
+      makeNode(1, [2], { kind: "start", isClassStart: true }),
+      makeNode(2, [1, 3], { kind: "small" }),
+      makeNode(3, [2], { kind: "notable" }),
+      makeNode(7753, [], {
+        kind: "small",
+        name: "Uhtred's Boon",
+        isQuestReward: true,
+        isFreeAllocate: true,
+      }),
+      makeNode(32805, [], {
+        kind: "notable",
+        name: "Weapon Mastery: Ruin",
+        isAscendancy: true,
+        ascendancyName: "Master at Arms",
+        isOnlyWeaponSet: true,
+        isFreeAllocate: true,
+        isHideConnection: true,
+      }),
+    ]);
+
+    // Quest reward node in shared + Weapon Mastery node in WS1: valid, free of connectivity and point cap
+    const validDual = validateTreeRoute({
+      graph,
+      rootIds: [1],
+      shared: [1, 2, 7753],
+      ws1: [3, 32805],
+      wsCap: 1,
+    });
+    assert.equal(validDual.valid, true, JSON.stringify(validDual));
+    assert.deepEqual(validDual.disconnectedShared, []);
+    assert.deepEqual(validDual.disconnectedWs1, []);
+    assert.deepEqual(validDual.overCap, []);
+
+    // Quest reward node in WS1 is rejected; isOnlyWeaponSet node in shared is rejected
+    const invalidPools = validateTreeRoute({
+      graph,
+      rootIds: [1],
+      shared: [1, 2, 32805],
+      ws1: [7753],
+      wsCap: 24,
+    });
+    assert.equal(invalidPools.valid, false);
+    assert.ok(
+      invalidPools.ineligible.some(
+        (e) => e.nodeId === 32805 && e.set === 0 && e.reason === "only_weapon_set",
+      ),
+    );
+    assert.ok(
+      invalidPools.ineligible.some(
+        (e) => e.nodeId === 7753 && e.set === 1 && e.reason === "quest_reward",
+      ),
+    );
+  });
 });

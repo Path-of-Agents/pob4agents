@@ -10,10 +10,14 @@ export {
   buildDeficitOptionsFromReservations,
   buildOfflineSpiritPackOptions,
   CAMPAIGN_SPIRIT_QUESTS,
+  detectMissingTreeSpiritQuestNodes,
   filterCompatibleSpiritOptions,
+  MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
+  MAX_CAMPAIGN_SPIRIT_REWARD_LEGACY,
   solveDeficitKnapsack,
   solveForwardSpiritKnapsack,
   solveSpiritPlan,
+  TREE_SPIRIT_QUEST_NODES,
 } from "./rebalance/spirit.js";
 export {
   type CurrentSpiritReservation,

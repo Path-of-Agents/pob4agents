@@ -45,6 +45,9 @@ export interface TopologyNode {
   readonly isMultipleChoiceVariant?: boolean | undefined;
   readonly isBlighted?: boolean | undefined;
   readonly isFreeAllocate?: boolean | undefined;
+  readonly isQuestReward?: boolean | undefined;
+  readonly isOnlyWeaponSet?: boolean | undefined;
+  readonly isHideConnection?: boolean | undefined;
   readonly ascendancyName?: string | undefined;
   readonly unlockConstraint?: NodeUnlockConstraint | undefined;
   /** The tree's own group (a wheel of nodes around one centre); -1 when unknown. */
@@ -330,6 +333,9 @@ export function parseTreeTopologyFromLua(
       ...(raw.isMultipleChoiceVariant ? { isMultipleChoiceVariant: true } : {}),
       ...(raw.isBlighted ? { isBlighted: true } : {}),
       ...(raw.isFreeAllocate ? { isFreeAllocate: true } : {}),
+      ...(raw.isQuestReward ? { isQuestReward: true } : {}),
+      ...(raw.isOnlyWeaponSet ? { isOnlyWeaponSet: true } : {}),
+      ...(raw.isHideConnection ? { isHideConnection: true } : {}),
       ...(raw.ascendancyName.length > 0 ? { ascendancyName: raw.ascendancyName } : {}),
       ...(raw.unlockConstraint !== undefined ? { unlockConstraint: raw.unlockConstraint } : {}),
       groupId,
@@ -343,12 +349,16 @@ export function parseTreeTopologyFromLua(
   }
 
   // tree.lua lists most edges on one end only; the solvers expect both. Like
-  // PoB's PassiveTree, link only two distinct nodes that both exist.
+  // PoB's PassiveTree, link only two distinct nodes that both exist and are not hidden connections.
   for (const [nodeId, raw] of rawConnections) {
+    const nodeA = nodes.get(nodeId);
     const own = neighborLists.get(nodeId);
+    if (nodeA?.isHideConnection === true) continue;
     for (const other of raw) {
+      const nodeB = nodes.get(other);
       const back = neighborLists.get(other);
       if (own === undefined || back === undefined || other === nodeId) continue;
+      if (nodeB?.isHideConnection === true) continue;
       if (!own.includes(other)) own.push(other);
       if (!back.includes(nodeId)) back.push(nodeId);
     }
@@ -444,6 +454,9 @@ export async function discoverRuntimeTreeTopology(
             isAscendancyStart,
             isAscendancy: isAsc,
             ...(readBooleanOr(rn, "isFreeAllocate", false) ? { isFreeAllocate: true } : {}),
+            ...(readBooleanOr(rn, "isQuestReward", false) ? { isQuestReward: true } : {}),
+            ...(readBooleanOr(rn, "isOnlyWeaponSet", false) ? { isOnlyWeaponSet: true } : {}),
+            ...(readBooleanOr(rn, "isHideConnection", false) ? { isHideConnection: true } : {}),
             ...(ascendancyName.length > 0 ? { ascendancyName } : {}),
             ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
             groupId: readInteger(rn, "group", readInteger(rn, "groupId", -1)),

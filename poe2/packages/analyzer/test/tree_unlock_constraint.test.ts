@@ -135,17 +135,17 @@ describe("PoE2 1.0 unlockConstraint full-chain governance (real tree_1_0.lua.gz)
   const oracleHiddenNotableNames = new Set(oracleHiddenNotables.map((n) => n.name));
   const oracleHiddenNotableIds = new Set(oracleHiddenNotables.map((n) => n.nodeId));
 
-  it("parses all 225 raw unlockConstraint nodes (197 Oracle / 42 notables + 28 conditional) from tree_1_0.lua.gz", () => {
+  it("parses all 229 raw unlockConstraint/variantRequirement nodes (197 Oracle / 42 notables + 32 conditional) from tree_1_0.lua.gz", () => {
     const rawUc = readTreeLuaNodes(rawLuaText).filter((n) => n.unlockConstraint !== undefined);
     const rawOracle = rawUc.filter((n) => n.unlockConstraint?.ascendancy === "Oracle");
     const rawNonOracle = rawUc.filter((n) => n.unlockConstraint?.ascendancy !== "Oracle");
-    assert.equal(rawUc.length, 225);
+    assert.equal(rawUc.length, 229);
     assert.equal(rawOracle.length, 197);
-    assert.equal(rawNonOracle.length, 28);
+    assert.equal(rawNonOracle.length, 32);
 
-    // Playable topology skips 21 Oracle isOnlyImage wheel-art nodes -> 176 Oracle (all 42 notables) + 28 non-Oracle = 204.
+    // Playable topology skips 21 Oracle isOnlyImage wheel-art nodes -> 176 Oracle (all 42 notables) + 32 non-Oracle = 208.
     const playableUc = [...topology.nodes.values()].filter((n) => n.unlockConstraint !== undefined);
-    assert.equal(playableUc.length, 204);
+    assert.equal(playableUc.length, 208);
     assert.equal(oracleHiddenNotables.length, 42);
     assert.deepEqual(topology.nodes.get(45422)?.unlockConstraint, {
       ascendancy: "Oracle",

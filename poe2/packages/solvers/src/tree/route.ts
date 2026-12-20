@@ -8,6 +8,7 @@ import {
 import {
   bfsWithinSet,
   buildRouteUnlockContext,
+  countRoutePoints,
   hasManifoldMasterInGraph,
   isNodeAnointOnly,
   resolveAscendancyKeyForNode,
@@ -17,12 +18,7 @@ import {
   type WsNum,
 } from "./route_validate.js";
 import { steinerShortestPath } from "./steiner.js";
-import type {
-  TreeGraph,
-  TreeRoutePointSummary,
-  TreeRouteSolveInput,
-  TreeRouteSolveResult,
-} from "./types.js";
+import type { TreeGraph, TreeRouteSolveInput, TreeRouteSolveResult } from "./types.js";
 
 export { validateTreeRoute };
 
@@ -58,49 +54,6 @@ function compareWsCandidates(a: WsSolveCandidate, b: WsSolveCandidate): number {
     a.maxSingleWsPoints - b.maxSingleWsPoints ||
     (a.canonicalKey < b.canonicalKey ? -1 : a.canonicalKey > b.canonicalKey ? 1 : 0)
   );
-}
-
-function countRoutePoints(
-  graph: TreeGraph,
-  shared: readonly number[],
-  ws1: readonly number[],
-  ws2: readonly number[],
-  ws3: readonly number[],
-  wsCap: number,
-  weaponSetCount: 2 | 3,
-): TreeRoutePointSummary {
-  let sharedPoints = 0;
-  let ascendancyPoints = 0;
-  for (const id of shared) {
-    const nd = graph.nodes.get(id);
-    if (
-      nd === undefined ||
-      nd.isClassStart ||
-      nd.isAscendancyStart ||
-      nd.isMultipleChoiceOption === true ||
-      nd.isFreeAllocate === true
-    ) {
-      continue;
-    }
-    if (nd.isAscendancy) {
-      ascendancyPoints += 1;
-    } else {
-      sharedPoints += 1;
-    }
-  }
-  const ws1Points = ws1.length;
-  const ws2Points = ws2.length;
-  const ws3Points = ws3.length;
-  return {
-    sharedPoints,
-    ascendancyPoints,
-    ws1Points,
-    ws2Points,
-    ws3Points,
-    totalPassivePoints: sharedPoints + Math.max(ws1Points, ws2Points, ws3Points),
-    wsCap,
-    weaponSetCount,
-  };
 }
 
 function solveWsBranches(params: {

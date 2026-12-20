@@ -15,6 +15,20 @@ export const CAMPAIGN_SPIRIT_QUESTS: ReadonlyArray<readonly [string, string, num
   ["questInterlude 3Kriar VillageLythara", "Interlude 3 Kriar Village: Lythara", 40],
 ];
 
+/**
+ * PoE2 1.0 (`v0.27.0+`) permanent +Spirit passive tree quest reward nodes (30 + 30 + 40 + 10 = +110 Spirit),
+ * including Expedition Logbook Uhtred's Boon (`#7753`, +10 Spirit).
+ */
+export const TREE_SPIRIT_QUEST_NODES: ReadonlyArray<readonly [number, string, string, number]> = [
+  [46213, "QuestFlagRewardPassiveSpiritDraught1Used", "Act 1 Freythorn: Gembloom Skull", 30],
+  [14354, "QuestFlagRewardPassiveSpiritDraught2Used", "Act 3 Azak Bog: Gemrot Skull", 30],
+  [55625, "QuestFlagRewardPassiveGemcrustSkullUsed", "Act 5: Gemcrust Skull", 40],
+  [7753, "QuestFlagRewardPassiveLogbookQuestRune3Used", "Expedition Logbook: Uhtred's Boon", 10],
+];
+
+export const MAX_CAMPAIGN_SPIRIT_REWARD_LEGACY = 100;
+export const MAX_CAMPAIGN_SPIRIT_REWARD_1_0 = 110;
+
 // Heuristic offline Spirit pack fallback presets (pending 1.0 gem/Spirit data unpack).
 const OFFLINE_SPIRIT_BUFF_PRESETS: ReadonlyArray<
   readonly [string, string, number, number, number]
@@ -281,6 +295,28 @@ export function detectMissingCampaignSpiritQuests(
   return out;
 }
 
+/**
+ * Detect missing PoE2 1.0 (`v0.27.0+`) permanent +Spirit passive tree quest reward nodes
+ * (up to +110 Spirit total: +30/+30/+40 skulls + +10 Expedition Logbook Uhtred's Boon `#7753`).
+ */
+export function detectMissingTreeSpiritQuestNodes(
+  allocatedNodeIds: ReadonlySet<number> | readonly number[],
+): readonly MissingSpiritQuest[] {
+  const allocated =
+    allocatedNodeIds instanceof Set ? allocatedNodeIds : new Set<number>(allocatedNodeIds);
+  const out: MissingSpiritQuest[] = [];
+  for (const [nodeId, stringId, label, spiritGain] of TREE_SPIRIT_QUEST_NODES) {
+    if (!allocated.has(nodeId)) {
+      out.push({
+        configVar: stringId,
+        quest: `${label} (#${nodeId})`,
+        spiritGain,
+      });
+    }
+  }
+  return out;
+}
+
 export interface SpiritCompatibilityContext {
   readonly hasBloodMagic?: boolean | undefined;
   /** Patch 1.0.0 keystone Embrace the Night: removes Spirit entirely (replaced by Nightguard). */
@@ -506,10 +542,17 @@ export interface SolveSpiritPlanInput {
   readonly targetSpirit: number;
   readonly options: readonly SpiritOption[];
   readonly configFlags?: Readonly<Record<string, boolean>> | undefined;
+  readonly allocatedNodeIds?: readonly number[] | undefined;
 }
 
 export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan {
-  const missing = input.configFlags ? detectMissingCampaignSpiritQuests(input.configFlags) : [];
+  const hasConfigFlags =
+    input.configFlags !== undefined && Object.keys(input.configFlags).length > 0;
+  const missing = hasConfigFlags
+    ? detectMissingCampaignSpiritQuests(input.configFlags ?? {})
+    : input.allocatedNodeIds !== undefined
+      ? detectMissingTreeSpiritQuestNodes(input.allocatedNodeIds)
+      : [];
   if (input.mode === "rescue" || input.mode === "deficit") {
     const target = Math.max(0, Math.floor(input.targetSpirit));
     if (target <= 0) {
@@ -541,7 +584,7 @@ export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan
       ),
       missingCampaignSpirit: missing,
       azcapaHint:
-        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), campaign +100 Spirit rewards (0.5.5 Acts 1/3/Interlude 3; shifting to Acts 5-6 in 1.0; Alpha's Howl +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightguard) before cutting buffs.",
+        "Check Soul Core of Azcapa (+15 Spirit on martial weapon/helmet socket where legal), permanent quest +110 Spirit rewards (1.0 Acts 1/3/5 skulls +100 & Expedition Logbook Uhtred's Boon #7753 +10; +100 on legacy 0.5.5/v0.26.0; Alpha's Howl +60 / Against the Darkness +6-8), and Embrace the Night (0 Spirit -> Nightguard) before cutting buffs.",
       warnings: [],
     };
   }

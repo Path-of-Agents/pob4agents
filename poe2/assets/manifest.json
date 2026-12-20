@@ -300,8 +300,8 @@
     },
     {
       "file": "data/tree_1_0.lua.gz",
-      "bytes": 263634,
-      "sha256": "f9df0e4945215fa7f30a877db8ef1752c469fa4fe33a21cfcfe7501005a0781c"
+      "bytes": 304895,
+      "sha256": "8e99c315c86666a82bb603ada9d5ffbfd0c0199c9657459725d911fb34da9e5c"
     },
     {
       "file": "data/waystone_bricks.json",

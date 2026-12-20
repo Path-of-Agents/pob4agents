@@ -13,6 +13,7 @@ import {
   buildTreeGraph,
   CAMPAIGN_SPIRIT_QUESTS,
   computeGoldRespecCost,
+  detectMissingTreeSpiritQuestNodes,
   type EquippedSlotAudit,
   extractExistingAnoint,
   filterCompatibleSpiritOptions,
@@ -21,6 +22,7 @@ import {
   isExcludedJewelEmotion,
   lookupInstillByRecipe,
   lookupRune,
+  MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
   MAX_WEAPON_SET_POINTS,
   normalizeEmotionName,
   POE2_CATALYSTS,
@@ -40,6 +42,7 @@ import {
   solveForwardSpiritKnapsack,
   solveSpiritPlan,
   steinerShortestPath,
+  TREE_SPIRIT_QUEST_NODES,
   type TreeNode,
 } from "@pob4agents/solvers";
 
@@ -319,12 +322,31 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     assert.ok(plan.azcapaHint.includes("Alpha's Howl"));
     assert.ok(plan.azcapaHint.includes("Nightguard"));
 
-    // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) until 1.0 unpack.
+    // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) AND 1.0 +110 tree quest Spirit (incl. #7753 Uhtred's Boon +10).
     assert.equal(CAMPAIGN_SPIRIT_QUESTS.length, 3);
     assert.equal(
       CAMPAIGN_SPIRIT_QUESTS.reduce((acc, [, , gain]) => acc + gain, 0),
       100,
     );
+    assert.equal(TREE_SPIRIT_QUEST_NODES.length, 4);
+    assert.equal(
+      TREE_SPIRIT_QUEST_NODES.reduce((acc, [, , , gain]) => acc + gain, 0),
+      MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
+    );
+    assert.equal(MAX_CAMPAIGN_SPIRIT_REWARD_1_0, 110);
+    const missingTreeSpirit = detectMissingTreeSpiritQuestNodes([46213, 14354, 55625]);
+    assert.equal(missingTreeSpirit.length, 1);
+    assert.equal(missingTreeSpirit[0]?.spiritGain, 10);
+    assert.ok(missingTreeSpirit[0]?.quest.includes("7753"));
+
+    const treePlan = solveSpiritPlan({
+      mode: "deficit",
+      targetSpirit: 10,
+      options: rescueOpts,
+      allocatedNodeIds: [46213, 14354, 55625],
+    });
+    assert.equal(treePlan.missingCampaignSpirit.length, 1);
+    assert.equal(treePlan.missingCampaignSpirit[0]?.spiritGain, 10);
 
     // Patch 1.0.0 Embrace the Night keystone removes Spirit entirely (Nightguard branch).
     const nightguardFiltered = filterCompatibleSpiritOptions(packOpts, {

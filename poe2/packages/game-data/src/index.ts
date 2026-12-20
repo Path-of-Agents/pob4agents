@@ -263,7 +263,13 @@ export {
   type SupportMatchResult,
   type SupportRejectionReason,
 } from "./mechanics/support_matcher.js";
-export { evaluateWeaponSetEligibility, isWeaponSetEligible } from "./tree/tree_eligibility.js";
+export {
+  evaluateSharedAllocationEligibility,
+  evaluateWeaponSetEligibility,
+  isSharedAllocationEligible,
+  isStandaloneFreePassive,
+  isWeaponSetEligible,
+} from "./tree/tree_eligibility.js";
 export {
   buildUnlockContextFromInfo,
   collectLockedNodeIds,

@@ -146,7 +146,11 @@ export const Pob2RuneSchema = z.object({
 });
 export type Pob2Rune = z.infer<typeof Pob2RuneSchema>;
 
-export const Pob2QuestRewardFormatSchema = z.enum(["legacy", "act_type_area_1_0"]);
+export const Pob2QuestRewardFormatSchema = z.enum([
+  "legacy",
+  "act_type_area_1_0",
+  "tree_nodes_1_0",
+]);
 
 export const Pob2QuestRewardSchema = z.object({
   id: z.string().min(1),

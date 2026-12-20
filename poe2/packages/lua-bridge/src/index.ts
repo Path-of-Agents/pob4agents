@@ -78,6 +78,7 @@ export {
   parseTreeLuaNodeBlock,
   readTreeLuaNodes,
   type TreeLuaNode,
+  type TreeLuaNodeOption,
 } from "./tree/nodes.js";
 export {
   detectLatestTreeVersion,
@@ -85,22 +86,28 @@ export {
   enumerateJewelSocketsFromLua,
   estimateRespecCost,
   findTreeLua,
+  type LoadedQuestRewardsDualAbi,
+  type LoadTreeQuestRewardOptions,
   loadClassSpecsFromTree,
   loadGoldRespecPrices,
   loadJewelSlotsFromTree,
   loadJewelSocketsFromTree,
   loadPassiveNamesByStringIdFromTree,
   loadQuestKeysFromLua,
+  loadQuestRewardNodesFromTree,
+  loadQuestRewardsDualAbi,
   loadTreeGrantedSkillsFromTree,
   loadTreeNodeCatalog,
   parseClassSpecsFromLua,
   parseGoldRespecPricesFromLua,
   parseJewelSlotsFromLua,
+  parseQuestRewardNodesFromTreeLua,
   parseTreeNodesFromLua,
   type QuestRewardKeys,
   type RespecCostEstimate,
   type RuntimeClassEntry,
   type TreeNodeMeta,
+  type TreeQuestRewardNode,
 } from "./tree/runtime.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";
 export { runLuaHostCli } from "./win/lua_host.js";

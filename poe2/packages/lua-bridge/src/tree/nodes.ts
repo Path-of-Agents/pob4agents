@@ -41,10 +41,21 @@ const RE_IS_MULTIPLE_CHOICE_VARIANT = luaField("isMultipleChoiceVariant", TRUE);
 const RE_IS_BLIGHTED = luaField("isBlighted", TRUE);
 const RE_IS_ATTRIBUTE = luaField("isAttribute", TRUE);
 const RE_IS_FREE_ALLOCATE = luaField("isFreeAllocate", TRUE);
+const RE_IS_QUEST_REWARD = luaField("isQuestReward", TRUE);
+const RE_IS_ONLY_WEAPON_SET = luaField("isOnlyWeaponSet", TRUE);
+const RE_IS_HIDE_CONNECTION = luaField("isHideConnection", TRUE);
+const RE_OPTION_ID = luaField("id", NUM);
 const RE_BLIGHTED_OVERLAY = /BlightedNotableFrameAllocated/;
 // tree.lua stores each edge as `[i]={ id=N, orbit=K }`; only `id` is a node id.
 const RE_CONNECTION_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/g;
 const RE_QUOTED = /"([^"]+)"/g;
+
+export interface TreeLuaNodeOption {
+  readonly id?: number | undefined;
+  readonly effectId?: number | undefined;
+  readonly name: string;
+  readonly stats: readonly string[];
+}
 
 /** One `nodes[id]` entry of PoB2 `TreeData/<ver>/tree.lua`, as written there. */
 export interface TreeLuaNode {
@@ -71,6 +82,12 @@ export interface TreeLuaNode {
   readonly isBlighted: boolean;
   readonly isAttribute: boolean;
   readonly isFreeAllocate: boolean;
+  /** True for PoE2 1.0 (`v0.27.0`) permanent campaign/logbook quest reward passive nodes. */
+  readonly isQuestReward: boolean;
+  /** True for nodes that can ONLY be allocated to weapon sets (`WS1..WS3`, never `shared/allocMode=0`). */
+  readonly isOnlyWeaponSet: boolean;
+  /** True for nodes whose visual/logical tree connection edge is hidden (not a normal routing edge). */
+  readonly isHideConnection: boolean;
   /** A non-blank `classesStart` table. */
   readonly hasClassesStart: boolean;
   /** Trimmed class names quoted in `classesStart`. */
@@ -87,6 +104,8 @@ export interface TreeLuaNode {
   readonly stats: readonly string[];
   /** Quoted stat lines from nested `options` entries (e.g. PoE2 1.0 switchable ascendancy nodes). */
   readonly optionStats?: readonly string[] | undefined;
+  /** Structured numeric-indexed `options` entries (e.g. variant quest reward / warband choices). */
+  readonly options?: readonly TreeLuaNodeOption[] | undefined;
   /** Optional PoE2 1.0 conditional unlock constraint (`unlockConstraint`). */
   readonly unlockConstraint?: NodeUnlockConstraint | undefined;
 }
@@ -121,18 +140,35 @@ function readPositiveIntField(re: RegExp, block: string): number | undefined {
   return n !== null && Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
-function readOptionStats(entry: string): string[] {
+function readNodeOptions(entry: string): {
+  readonly options: readonly TreeLuaNodeOption[];
+  readonly optionStats: readonly string[];
+} {
   const optionsBody = extractLuaTableBody(entry, "options");
   if (optionsBody === null) {
-    return [];
+    return { options: [], optionStats: [] };
   }
-  const out: string[] = [];
+  const options: TreeLuaNodeOption[] = [];
+  const optionStats: string[] = [];
   forEachLuaIdBlock(optionsBody, (_optId, optEntry) => {
-    for (const line of readQuoted(extractLuaTableBody(optEntry, "stats"))) {
-      out.push(line);
+    const optTop = luaTopLevelFields(optEntry);
+    const idVal = readPositiveIntField(RE_OPTION_ID, optTop);
+    const effectId = readPositiveIntField(RE_VR_EFFECT_ID, optTop);
+    const name = RE_NAME.exec(optTop)?.[1]?.trim() ?? "";
+    const stats = readQuoted(extractLuaTableBody(optEntry, "stats"));
+    for (const line of stats) {
+      optionStats.push(line);
+    }
+    if (name.length > 0 || stats.length > 0 || effectId !== undefined || idVal !== undefined) {
+      options.push({
+        ...(idVal !== undefined ? { id: idVal } : {}),
+        ...(effectId !== undefined ? { effectId } : {}),
+        name,
+        stats,
+      });
     }
   });
-  return out;
+  return { options, optionStats };
 }
 
 function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
@@ -180,7 +216,7 @@ function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
 export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
   const block = luaTopLevelFields(entry);
   const classesStartBody = extractLuaTableBody(entry, "classesStart");
-  const optionStats = readOptionStats(entry);
+  const { options, optionStats } = readNodeOptions(entry);
   const unlockConstraint = readUnlockConstraint(entry);
   const nodeOverlayBody = extractLuaTableBody(entry, "nodeOverlay");
   const isBlighted =
@@ -204,6 +240,9 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     isBlighted,
     isAttribute: RE_IS_ATTRIBUTE.test(block),
     isFreeAllocate: RE_IS_FREE_ALLOCATE.test(block),
+    isQuestReward: RE_IS_QUEST_REWARD.test(block),
+    isOnlyWeaponSet: RE_IS_ONLY_WEAPON_SET.test(block),
+    isHideConnection: RE_IS_HIDE_CONNECTION.test(block),
     hasClassesStart: classesStartBody !== null && classesStartBody.trim().length > 0,
     classesStart: readQuoted(classesStartBody),
     classStartIndex: readNumber(RE_CLASS_START_INDEX, block),
@@ -215,6 +254,7 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     connections: readConnections(entry),
     stats: readQuoted(extractLuaTableBody(entry, "stats")),
     ...(optionStats.length > 0 ? { optionStats } : {}),
+    ...(options.length > 0 ? { options } : {}),
     ...(unlockConstraint !== undefined ? { unlockConstraint } : {}),
   };
 }
