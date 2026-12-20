@@ -49,6 +49,7 @@ export interface UpstreamDeltaReport {
   readonly repo: string;
   readonly pinnedRef: string;
   readonly candidateRef: string;
+  readonly candidateLabel?: string | undefined;
   readonly hasDelta: boolean;
   readonly severity: "none" | "info" | "breaking";
   readonly breakingReasons: readonly string[];
@@ -156,6 +157,7 @@ export function computeUpstreamDelta(
   baseline: UpstreamEngineSnapshot,
   candidate: UpstreamEngineSnapshot,
   repo = "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+  candidateLabel?: string,
 ): UpstreamDeltaReport {
   const [added, removed, modified]: [string[], string[], string[]] = [[], [], []];
   for (const [file, hash] of candidate.dataFiles) {
@@ -241,11 +243,15 @@ export function computeUpstreamDelta(
     wsChanged ||
     treeChanged;
 
+  const trimmedLabel = candidateLabel?.trim();
   return {
     schemaVersion: 1,
     repo,
     pinnedRef: baseline.ref,
     candidateRef: candidate.ref,
+    ...(trimmedLabel !== undefined && trimmedLabel.length > 0
+      ? { candidateLabel: trimmedLabel }
+      : {}),
     hasDelta,
     severity: breaking.length > 0 ? "breaking" : hasDelta ? "info" : "none",
     breakingReasons: breaking,
@@ -272,36 +278,52 @@ export function computeUpstreamDelta(
   };
 }
 
+function mdSafe(text: string): string {
+  return text
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .replaceAll("<!--", "&lt;!--")
+    .replaceAll("-->", "--&gt;");
+}
+
+function joinMdSafe(items: readonly string[], limit?: number): string {
+  const slice = limit !== undefined ? items.slice(0, limit) : items;
+  return slice.map(mdSafe).join(", ") || "none";
+}
+
 export function formatUpstreamDeltaMarkdown(report: UpstreamDeltaReport): string {
   const df = report.dataFiles;
   const s = report.itemsTabSlots;
+  const candDisplay =
+    report.candidateLabel !== undefined && report.candidateLabel !== report.candidateRef
+      ? `\`${mdSafe(report.candidateLabel)}\` (\`${mdSafe(report.candidateRef)}\`)`
+      : `\`${mdSafe(report.candidateRef)}\``;
   const lines = [
     "## PoB2 Upstream Delta",
     "",
-    `- **Repo**: \`${report.repo}\``,
-    `- **Pinned**: \`${report.pinnedRef}\` -> **Candidate**: \`${report.candidateRef}\``,
+    `- **Repo**: \`${mdSafe(report.repo)}\``,
+    `- **Pinned**: \`${mdSafe(report.pinnedRef)}\` -> **Candidate**: ${candDisplay}`,
     `- **Delta**: \`${String(report.hasDelta)}\` | **Severity**: \`${report.severity}\``,
     ...(report.breakingReasons.length > 0
-      ? ["", "### Breaking Signals", ...report.breakingReasons.map((r) => `- ${r}`)]
+      ? ["", "### Breaking Signals", ...report.breakingReasons.map((r) => `- ${mdSafe(r)}`)]
       : []),
     "",
     "### `Data/*.lua` Changes",
-    `- Added (${df.added.length}): ${df.added.slice(0, 20).join(", ") || "none"}`,
-    `- Removed (${df.removed.length}): ${df.removed.join(", ") || "none"}`,
-    `- Modified (${df.modified.length}, key=${df.keyModified.length}): ${df.keyModified.join(", ") || "none"}`,
+    `- Added (${df.added.length}): ${joinMdSafe(df.added, 20)}`,
+    `- Removed (${df.removed.length}): ${joinMdSafe(df.removed)}`,
+    `- Modified (${df.modified.length}, key=${df.keyModified.length}): ${joinMdSafe(df.keyModified)}`,
     "",
     "### `TreeData/1_0/tree.lua` Topology",
-    `- ${report.treeSummary ?? "tree.lua not present in one or both snapshots"}`,
+    `- ${report.treeSummary !== null ? mdSafe(report.treeSummary) : "tree.lua not present in one or both snapshots"}`,
     ...(report.treeTopology?.flagChanges
       .slice(0, 15)
       .map(
         (fc) =>
-          `  - Node ${fc.id} (${fc.name}): \`${fc.field}\` ${String(fc.before)} -> ${String(fc.after)}`,
+          `  - Node ${fc.id} (${mdSafe(fc.name)}): \`${mdSafe(fc.field)}\` ${String(fc.before)} -> ${String(fc.after)}`,
       ) ?? []),
     "",
     "### `CalcTriggers.lua` `metaGemConfigs` & `ItemsTab.lua` Slots",
-    `- metaGemConfigs: +${report.metaGemConfigs.addedKeys.length} (${report.metaGemConfigs.addedKeys.join(", ") || "none"}) / -${report.metaGemConfigs.removedKeys.length} (${report.metaGemConfigs.removedKeys.join(", ") || "none"})`,
-    `- baseSlots: +${s.addedBaseSlots.length} (${s.addedBaseSlots.join(", ") || "none"}) / -${s.removedBaseSlots.length} (${s.removedBaseSlots.join(", ") || "none"})`,
+    `- metaGemConfigs: +${report.metaGemConfigs.addedKeys.length} (${joinMdSafe(report.metaGemConfigs.addedKeys)}) / -${report.metaGemConfigs.removedKeys.length} (${joinMdSafe(report.metaGemConfigs.removedKeys)})`,
+    `- baseSlots: +${s.addedBaseSlots.length} (${joinMdSafe(s.addedBaseSlots)}) / -${s.removedBaseSlots.length} (${joinMdSafe(s.removedBaseSlots)})`,
     `- Charms: ${s.baseline.charmSlotCount}->${s.candidate.charmSlotCount} | Coins: ${s.baseline.coinSlotCount}->${s.candidate.coinSlotCount} | WeaponSets: ${s.baseline.maxWeaponSets}->${s.candidate.maxWeaponSets}`,
   ];
   return `${lines.join("\n")}\n`;
@@ -313,6 +335,7 @@ const VALUE_FLAGS = new Set([
   "--pin-file",
   "--pinned-ref",
   "--candidate-ref",
+  "--candidate-label",
   "--json-out",
   "--md-out",
   "--github-output",
@@ -339,6 +362,7 @@ export function runUpstreamDeltaCli(argv: readonly string[]): number {
     readUpstreamSnapshotDir(baselineDir, values.get("--pinned-ref") ?? pin?.ref ?? "pinned"),
     readUpstreamSnapshotDir(candidateDir, values.get("--candidate-ref") ?? "candidate"),
     pin?.repo ?? "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+    values.get("--candidate-label"),
   );
   const markdown = formatUpstreamDeltaMarkdown(report);
   const jsonText = `${JSON.stringify(report, null, 2)}\n`;

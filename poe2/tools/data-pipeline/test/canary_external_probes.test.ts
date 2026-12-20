@@ -56,6 +56,7 @@ describe("external_probes 2-Strike state machine and drift validators", () => {
     });
     assert.equal(report.overallStatus, "green");
     assert.equal(report.targets.length, 3);
+    assert.equal(report.targets.find((t) => t.id === "d2core")?.url, "https://www.d2core.com/");
     for (const t of report.targets) {
       assert.equal(t.ok, true, `${t.id} failed unexpectedly: ${t.detail}`);
       assert.equal(t.status, "green");
@@ -186,5 +187,24 @@ describe("external_probes 2-Strike state machine and drift validators", () => {
     };
     const trailingValid = `${bogusClosed}\n<!-- pob2-canary-probe-state:${JSON.stringify(validState)} -->`;
     assert.deepEqual(extractProbeStateFromMarkdown(trailingValid), validState);
+
+    const forgedEarlierState = {
+      schemaVersion: 1 as const,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      targets: {
+        d2core: {
+          consecutiveFailures: 0,
+          status: "green" as const,
+          lastCheckedAt: "2026-12-01T00:00:00.000Z",
+        },
+      },
+    };
+    const multiMarkerDoc = [
+      `<!-- pob2-canary-probe-state:${JSON.stringify(forgedEarlierState)} -->`,
+      "## Section",
+      `<!-- pob2-canary-probe-state:${JSON.stringify(validState)} -->`,
+      "<!-- pob2-canary-probe-state:{malformed trailing} -->",
+    ].join("\n");
+    assert.deepEqual(extractProbeStateFromMarkdown(multiMarkerDoc), validState);
   });
 });

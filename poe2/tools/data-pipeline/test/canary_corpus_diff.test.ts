@@ -264,6 +264,87 @@ describe("corpus_diff dual-engine comparison", () => {
     assert.equal(runCorpusDiffCli(["--unknown-flag"]), 2);
   });
 
+  it("fails loud with hasRegressions=true when explicit RPC TAP files are missing or unreadable", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-canary-missing-tap-"));
+    try {
+      const corpusDir = path.join(tmp, "corpus");
+      const engineDir = path.join(tmp, "engine");
+      fs.mkdirSync(corpusDir, { recursive: true });
+      fs.mkdirSync(engineDir, { recursive: true });
+      const fakeCli = path.join(tmp, "fake_cli.mjs");
+      fs.writeFileSync(
+        fakeCli,
+        "process.stdout.write(JSON.stringify({ totalCards: 1, verifiedCount: 1, needsReviewCount: 0, entries: [] }));\n",
+      );
+      const validTap = path.join(tmp, "valid.tap");
+      fs.writeFileSync(validTap, "ok 1\n# pass 22\n# fail 0\n# skipped 0\n");
+
+      const missingPinJson = path.join(tmp, "missing-pin.json");
+      const missingPinMd = path.join(tmp, "missing-pin.md");
+      const missingPinGh = path.join(tmp, "missing-pin.gh");
+      const pinCode = runCorpusDiffCli([
+        "--pinned-engine",
+        engineDir,
+        "--candidate-engine",
+        engineDir,
+        "--corpus-dir",
+        corpusDir,
+        "--cli-entry",
+        fakeCli,
+        "--pinned-rpc-tap",
+        path.join(tmp, "does-not-exist-pinned.tap"),
+        "--candidate-rpc-tap",
+        validTap,
+        "--json-out",
+        missingPinJson,
+        "--md-out",
+        missingPinMd,
+        "--github-output",
+        missingPinGh,
+      ]);
+      assert.equal(pinCode, 0);
+      const pinReport: unknown = JSON.parse(fs.readFileSync(missingPinJson, "utf8"));
+      assert.equal(
+        typeof pinReport === "object" &&
+          pinReport !== null &&
+          "hasRegressions" in pinReport &&
+          pinReport.hasRegressions,
+        true,
+      );
+      assert.ok(fs.readFileSync(missingPinGh, "utf8").includes("has_regressions=true"));
+      assert.ok(fs.readFileSync(missingPinMd, "utf8").includes("Unreadable --pinned-rpc-tap"));
+
+      const missingCandJson = path.join(tmp, "missing-cand.json");
+      const candCode = runCorpusDiffCli([
+        "--pinned-engine",
+        engineDir,
+        "--candidate-engine",
+        engineDir,
+        "--corpus-dir",
+        corpusDir,
+        "--cli-entry",
+        fakeCli,
+        "--pinned-rpc-tap",
+        validTap,
+        "--candidate-rpc-tap",
+        path.join(tmp, "does-not-exist-candidate.tap"),
+        "--json-out",
+        missingCandJson,
+      ]);
+      assert.equal(candCode, 0);
+      const candReport: unknown = JSON.parse(fs.readFileSync(missingCandJson, "utf8"));
+      assert.equal(
+        typeof candReport === "object" &&
+          candReport !== null &&
+          "hasRegressions" in candReport &&
+          candReport.hasRegressions,
+        true,
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it("ships 6 clean anonymized PoE2 1.0 canary corpus XML builds", () => {
     const thisDir = path.dirname(fileURLToPath(import.meta.url));
     const corpusDir = path.resolve(thisDir, "..", "..", "fixtures", "canary_corpus");

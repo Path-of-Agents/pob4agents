@@ -40,6 +40,7 @@ export interface SuiteGateSnapshot {
   readonly failed: number;
   readonly skipped: number;
   readonly ok: boolean;
+  readonly error?: string | undefined;
 }
 
 export interface FactCardProbeSnapshot {

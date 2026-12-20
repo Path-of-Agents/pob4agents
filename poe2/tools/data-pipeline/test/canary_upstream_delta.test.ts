@@ -172,18 +172,85 @@ describe("upstream_delta canary analyzer", () => {
     assert.ok(md.includes("Charms: 3->6"));
   });
 
-  it("reports zero delta and severity none when snapshots and refs are identical", () => {
+  it("reports zero delta when 40-char SHA matches despite a distinct candidate display label", () => {
+    const sha40 = "fe64d19f4060c5a18a9a1b2c3d4e5f60718293a4";
     const snap = {
-      ref: "same-ref",
+      ref: sha40,
       dataFiles: new Map([["Data/Misc.lua", "hash1"]]),
       treeLuaText: TREE_LUA_BASE,
       calcTriggersLuaText: CALC_TRIGGERS_BASE,
       itemsTabLuaText: ITEMS_TAB_BASE,
     };
-    const report = computeUpstreamDelta(snap, snap);
+    const report = computeUpstreamDelta(
+      snap,
+      snap,
+      "PathOfBuildingCommunity/PathOfBuilding-PoE2",
+      "v0.27.0@fe64d19f4060",
+    );
     assert.equal(report.hasDelta, false);
     assert.equal(report.severity, "none");
+    assert.equal(report.candidateRef, sha40);
+    assert.equal(report.candidateLabel, "v0.27.0@fe64d19f4060");
     assert.deepEqual(report.breakingReasons, []);
+    const md = formatUpstreamDeltaMarkdown(report);
+    assert.ok(md.includes("v0.27.0@fe64d19f4060"));
+    assert.ok(md.includes(sha40));
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-canary-label-test-"));
+    try {
+      const dir = path.join(tmp, "repo");
+      fs.mkdirSync(path.join(dir, "src", "Data"), { recursive: true });
+      fs.writeFileSync(path.join(dir, "src", "Data", "Misc.lua"), "return { a = 1 }\n");
+      const ghOut = path.join(tmp, "gh.out");
+      const code = runUpstreamDeltaCli([
+        "--baseline-dir",
+        dir,
+        "--candidate-dir",
+        dir,
+        "--pinned-ref",
+        sha40,
+        "--candidate-ref",
+        sha40,
+        "--candidate-label",
+        "v0.27.0@fe64d19f4060",
+        "--github-output",
+        ghOut,
+      ]);
+      assert.equal(code, 0);
+      const ghTxt = fs.readFileSync(ghOut, "utf8");
+      assert.ok(ghTxt.includes("has_delta=false"));
+      assert.ok(ghTxt.includes(`candidate_ref=${sha40}`));
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("escapes HTML comment markers and newlines in upstream labels and file names", () => {
+    const forgedMarker =
+      '<!-- pob2-canary-probe-state:{"schemaVersion":1,"updatedAt":"2026-01-01","targets":{}} -->';
+    const report = computeUpstreamDelta(
+      {
+        ref: "aaa111",
+        dataFiles: new Map([[`Data/${forgedMarker}\nRemoved.lua`, "h1"]]),
+        treeLuaText: null,
+        calcTriggersLuaText: null,
+        itemsTabLuaText: null,
+      },
+      {
+        ref: "bbb222",
+        dataFiles: new Map([[`Data/Added_${forgedMarker}\r\n.lua`, "h2"]]),
+        treeLuaText: null,
+        calcTriggersLuaText: null,
+        itemsTabLuaText: null,
+      },
+      "owner/repo",
+      `v0.27.0\n${forgedMarker}`,
+    );
+    const md = formatUpstreamDeltaMarkdown(report);
+    assert.equal(md.includes("<!--"), false, "markdown must escape raw HTML comment open tags");
+    assert.equal(md.includes("-->"), false, "markdown must escape raw HTML comment close tags");
+    assert.ok(md.includes("&lt;!--"));
+    assert.ok(md.includes("--&gt;"));
   });
 
   it("reads both src/ git-checkout layout and installed PoE2/ layout and writes CLI outputs", () => {

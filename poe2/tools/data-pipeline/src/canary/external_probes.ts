@@ -76,8 +76,8 @@ const CF_CHALLENGE_RE =
 const DEFAULT_EXTERNAL_PROBE_TARGETS: readonly ExternalProbeTarget[] = [
   {
     id: "d2core",
-    label: "d2core PoE2 Planner",
-    url: "https://www.d2core.com/poe2/planner",
+    label: "d2core PoE2",
+    url: "https://www.d2core.com/",
     validate(res) {
       if (res.status !== 200) return { ok: false, detail: `HTTP ${res.status}` };
       if (CF_CHALLENGE_RE.test(res.body)) return { ok: false, detail: "Cloudflare challenge page" };
@@ -240,26 +240,27 @@ export async function runExternalProbes(
 
 const PROBE_STATE_MARKER_KEY = "pob2-canary-probe-state:";
 
-/** Strictly linear O(n) parser for `<!-- pob2-canary-probe-state:{...} -->` comments (no regex backtracking). */
+/** Strictly linear O(n) parser returning the last valid `<!-- pob2-canary-probe-state:{...} -->` marker. */
 export function extractProbeStateFromMarkdown(markdown: string): ProbeStateFile | null {
   let cursor = 0;
+  let lastValid: ProbeStateFile | null = null;
   while (cursor < markdown.length) {
     const openIdx = markdown.indexOf("<!--", cursor);
-    if (openIdx === -1) return null;
+    if (openIdx === -1) break;
     const closeIdx = markdown.indexOf("-->", openIdx + 4);
-    if (closeIdx === -1) return null;
+    if (closeIdx === -1) break;
     cursor = closeIdx + 3;
     const inner = markdown.slice(openIdx + 4, closeIdx).trim();
     if (!inner.startsWith(PROBE_STATE_MARKER_KEY)) continue;
     const jsonPart = inner.slice(PROBE_STATE_MARKER_KEY.length).trim();
     if (!jsonPart.startsWith("{") || !jsonPart.endsWith("}")) continue;
     try {
-      return ProbeStateFileSchema.parse(JSON.parse(jsonPart));
+      lastValid = ProbeStateFileSchema.parse(JSON.parse(jsonPart));
     } catch {
-      // Keep scanning in case a subsequent HTML comment carries a valid state payload.
+      // Ignore malformed markers and continue scanning for the last valid payload.
     }
   }
-  return null;
+  return lastValid;
 }
 
 export function formatExternalProbesMarkdown(report: ExternalProbesReport): string {

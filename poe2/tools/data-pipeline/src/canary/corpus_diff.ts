@@ -180,8 +180,10 @@ export function compareBuildCorpus(
     options.candidateLiveRpc ?? null,
   ];
   const rpcRegressed =
-    candidateRpc !== null &&
-    (!candidateRpc.ok || (pinnedRpc !== null && candidateRpc.failed > pinnedRpc.failed));
+    pinnedRpc?.error !== undefined ||
+    candidateRpc?.error !== undefined ||
+    (candidateRpc !== null &&
+      (!candidateRpc.ok || (pinnedRpc !== null && candidateRpc.failed > pinnedRpc.failed)));
   const [pinnedProbes, candidateProbes] = [
     options.pinnedFactProbes ?? null,
     options.candidateFactProbes ?? null,
@@ -231,10 +233,16 @@ export function formatCorpusDiffMarkdown(report: CorpusDiffReport): string {
     "",
     `- **Threshold**: \`>${report.thresholdPct}%\` | **Builds**: ${report.builds.length} | **Drifted**: ${report.driftedBuildCount} | **Errors**: ${report.errorBuildCount} | **Red-Text Changed**: ${report.redTextChangedCount}`,
   ];
-  if (report.liveRpcGate.candidate !== null) {
+  if (report.liveRpcGate.pinned !== null || report.liveRpcGate.candidate !== null) {
     const [p, c] = [report.liveRpcGate.pinned, report.liveRpcGate.candidate];
+    const fmtGate = (g: SuiteGateSnapshot | null): string =>
+      g === null
+        ? "n/a"
+        : g.error !== undefined
+          ? `ERROR (${g.error.replace(/[\r\n\u2028\u2029]+/g, " ").replaceAll("|", "/")})`
+          : `${g.passed}p/${g.failed}f/${g.skipped}s`;
     lines.push(
-      `- **Live RPC Gate**: pinned (${p ? `${p.passed}p/${p.failed}f/${p.skipped}s` : "n/a"}) -> candidate (${c.passed}p/${c.failed}f/${c.skipped}s) | regressed=\`${String(report.liveRpcGate.regressed)}\``,
+      `- **Live RPC Gate**: pinned (${fmtGate(p)}) -> candidate (${fmtGate(c)}) | regressed=\`${String(report.liveRpcGate.regressed)}\``,
     );
   }
   if (report.factCardProbes.candidate !== null) {
@@ -317,7 +325,21 @@ export function runCorpusDiffCli(argv: readonly string[]): number {
   const candRun = runSingleEngineCorpus(candidateEngine, corpusDir, cliEntry, luajit);
   const readTap = (flag: string): SuiteGateSnapshot | null => {
     const p = values.get(flag);
-    return p !== undefined && fs.existsSync(p) ? parseTapSummary(fs.readFileSync(p, "utf8")) : null;
+    if (p === undefined) return null;
+    try {
+      return parseTapSummary(fs.readFileSync(p, "utf8"));
+    } catch (err) {
+      const msg = (err instanceof Error ? err.message : String(err))
+        .replace(/[\r\n\u2028\u2029]+/g, " ")
+        .slice(0, 180);
+      return {
+        passed: 0,
+        failed: 1,
+        skipped: 0,
+        ok: false,
+        error: `Unreadable ${flag} (${echoPath(p)}): ${msg}`,
+      };
+    }
   };
   const report = compareBuildCorpus(pinRun.builds, candRun.builds, {
     thresholdPct,

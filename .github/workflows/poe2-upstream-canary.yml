@@ -92,14 +92,24 @@ jobs:
           mkdir -p "$work/pinned" "$work/candidate"
 
           git init -q "$work/pinned"
-          git -C "$work/pinned" fetch --depth=1 "$repo_url" "$pin_ref"
+          git -C "$work/pinned" fetch --depth=1 --no-tags "$repo_url" "$pin_ref"
           git -C "$work/pinned" checkout -q FETCH_HEAD
 
           git init -q "$work/candidate"
-          git -C "$work/candidate" fetch --depth=1 --tags "$repo_url" "$cand_ref"
+          git -C "$work/candidate" fetch --depth=1 --no-tags "$repo_url" "$cand_ref"
           git -C "$work/candidate" checkout -q FETCH_HEAD
           cand_sha="$(git -C "$work/candidate" rev-parse HEAD)"
-          cand_tag="$(git -C "$work/candidate" describe --tags --abbrev=0 2>/dev/null || echo 'none')"
+          cand_tag="$(
+            (git ls-remote --tags "$repo_url" 2>/dev/null || true) | awk -v sha="$cand_sha" '
+              $1 == sha {
+                tag = $2
+                sub(/^refs\/tags\//, "", tag)
+                sub(/\^\{\}$/, "", tag)
+                print tag
+              }
+            ' | sort -V | tail -n 1
+          )"
+          cand_tag="${cand_tag:-none}"
 
           {
             echo "upstream_repo=${pin_repo}"
@@ -118,15 +128,16 @@ jobs:
           set -euo pipefail
           out_dir="$RUNNER_TEMP/canary-out"
           mkdir -p "$out_dir"
-          cand_label="$CANDIDATE_SHA"
+          label_args=()
           if [ "$CANDIDATE_TAG" != "none" ] && [ -n "$CANDIDATE_TAG" ]; then
-            cand_label="${CANDIDATE_TAG}@${CANDIDATE_SHA:0:12}"
+            label_args=(--candidate-label "${CANDIDATE_TAG}@${CANDIDATE_SHA:0:12}")
           fi
           node tools/data-pipeline/dist/src/canary/upstream_delta.js \
             --baseline-dir "$RUNNER_TEMP/pob2-upstream/pinned" \
             --candidate-dir "$RUNNER_TEMP/pob2-upstream/candidate" \
             --pin-file apps/cli/engine-upstream.json \
-            --candidate-ref "$cand_label" \
+            --candidate-ref "$CANDIDATE_SHA" \
+            "${label_args[@]}" \
             --json-out "$out_dir/upstream-delta.json" \
             --md-out "$out_dir/upstream-delta.md" \
             --github-output "$GITHUB_OUTPUT"
@@ -206,7 +217,7 @@ jobs:
             local clone_dir="$RUNNER_TEMP/clones/$name"
             mkdir -p "$clone_dir" "$dst/PoE2" "$dst/Data/bridge"
             git init -q "$clone_dir"
-            git -C "$clone_dir" fetch --depth=1 "$repo_url" "$ref"
+            git -C "$clone_dir" fetch --depth=1 --no-tags "$repo_url" "$ref"
             git -C "$clone_dir" checkout -q FETCH_HEAD
             cp -R "$clone_dir/src/." "$dst/PoE2/"
             cp -R assets/lua/. "$dst/Data/bridge/"
@@ -361,7 +372,7 @@ jobs:
   rolling-issue:
     name: Update single Canary Rolling Issue
     needs: [upstream-delta, corpus-diff, external-probes]
-    if: always() && (needs.upstream-delta.outputs.has_delta == 'true' || needs.corpus-diff.result == 'success' || needs.corpus-diff.result == 'failure' || needs.external-probes.result == 'success' || needs.external-probes.result == 'failure' || github.event_name == 'workflow_dispatch')
+    if: always() && (needs.upstream-delta.result == 'failure' || needs.upstream-delta.outputs.has_delta == 'true' || needs.corpus-diff.result == 'success' || needs.corpus-diff.result == 'failure' || needs.external-probes.result == 'success' || needs.external-probes.result == 'failure' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
