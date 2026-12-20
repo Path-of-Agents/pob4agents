@@ -245,8 +245,8 @@ export function appendRareWhittleAndAnnul(
         junkP / junkTot,
         junkS / junkTot,
         st.whittleState === 1
-          ? "最低需求等级为废词，削切预兆 100% 精准剔除废词"
-          : "废词与目标词最低等级平局，削切存在 50% 误伤风险",
+          ? "最低需求等级为废词，消减预兆 100% 精准剔除废词"
+          : "废词与目标词最低等级平局，消减存在 50% 误伤风险",
       ],
     ];
     // Only the global `Omen of Whittling` lives here. `Whittling + Sinistral/Dextral Erasure`
@@ -440,7 +440,7 @@ export function appendAnnulActions(
         desecratedJunkSide: null,
       };
       pushLever("Orb of Annulment", ["Omen of Light"], [[cleaned, 1.0]], "exact_deterministic", {
-        note: "光明预兆 + 剥离石：100% 精准剥离废亵渎词缀，开启可逆深渊重洗循环",
+        note: "光明预兆 + 剥离石：100% 精准剥离废渎灵词缀，开启可逆深渊重洗循环",
       });
     }
   }

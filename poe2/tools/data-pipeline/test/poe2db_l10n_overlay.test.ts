@@ -6,7 +6,6 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { foldHanLite } from "../src/common/pobtools_zh.js";
 import { WegameRunesGemsDocSchema } from "../src/common/schemas.js";
 import { findInjectionHits } from "../src/cookbook/security.js";
 import { PayloadSizeError } from "../src/guards.js";
@@ -166,7 +165,7 @@ describe("PoE2DB HTML parsing, slug normalization, and entity sentinels", () => 
 });
 
 describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_reference", () => {
-  it("fills only empty zh_cn/zh_tw slots, never overwrites existing values, and applies foldHanLite to zh_tw", () => {
+  it("fills empty zh_cn/zh_tw slots, repairs cross-script contamination, preserves authentic zh_tw without foldHanLite", () => {
     const baseDoc = WegameRunesGemsDocSchema.parse({
       version: "1.0.0",
       source: "PathOfBuilding-PoE2 (MIT); PobTools-zh",
@@ -213,14 +212,13 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
     assert.equal(res.doc.runes[0]?.[1], "钢铁符文");
     assert.equal(res.doc.runes[0]?.[2], "鍛鐵符文");
 
-    // Empty slots filled accurately; zh_tw folded via foldHanLite
+    // Empty slots filled accurately; authentic zh_tw preserved verbatim (never simplified via foldHanLite)
     assert.equal(res.doc.gems[1]?.[6], "穿膛");
-    assert.equal(res.doc.gems[1]?.[7], foldHanLite("無情刺穿"));
+    assert.equal(res.doc.gems[1]?.[7], "無情刺穿");
     assert.equal(res.doc.gems[2]?.[6], "食死徒");
-    assert.equal(res.doc.gems[2]?.[7], foldHanLite("噬亡者寶石"));
-    assert.equal(res.doc.gems[2]?.[7], "噬亡者宝石");
+    assert.equal(res.doc.gems[2]?.[7], "噬亡者寶石");
     assert.equal(res.doc.runes[1]?.[1], "利刃之远古符文");
-    assert.equal(res.doc.runes[1]?.[2], foldHanLite("利刃之遠古靈魂核心"));
+    assert.equal(res.doc.runes[1]?.[2], "利刃之遠古靈魂核心");
 
     // English-only and [DNT] entries MUST remain empty
     assert.equal(res.doc.gems[3]?.[6], "");
@@ -319,10 +317,10 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
     assert.equal(res.doc.gems[0]?.[6], "元素穿透");
     assert.equal(res.doc.gems[0]?.[7], "元素穿透");
     assert.equal(res.doc.gems[1]?.[6], "朽坏");
-    assert.equal(res.doc.gems[1]?.[7], foldHanLite("衰敗"));
-    // Non-suffixed CN stays preserved; suffixed TW is repaired
+    assert.equal(res.doc.gems[1]?.[7], "衰敗");
+    // Non-suffixed CN stays preserved; suffixed TW is repaired verbatim
     assert.equal(res.doc.gems[2]?.[6], "连击终结 I");
-    assert.equal(res.doc.gems[2]?.[7], foldHanLite("連擊終結 I"));
+    assert.equal(res.doc.gems[2]?.[7], "連擊終結 I");
     // Suffixed gem absent from poe2db.tw keeps its existing string instead of blanking out
     assert.equal(res.doc.gems[3]?.[6], "旧测试（辅）");
     assert.equal(res.doc.gems[3]?.[7], "舊測試輔助");
@@ -409,11 +407,11 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
       ]),
     });
 
-    // Corrosion stays untouched; Decay repairs CN to 朽坏 but skips colliding TW 衰敗
+    // Corrosion stays untouched; Decay repairs CN to 朽坏, skips colliding TW 衰敗, and restores Traditional 輔助
     assert.equal(res.doc.gems[0]?.[6], "腐蚀");
     assert.equal(res.doc.gems[0]?.[7], "衰敗");
     assert.equal(res.doc.gems[1]?.[6], "朽坏");
-    assert.equal(res.doc.gems[1]?.[7], "腐化辅助");
+    assert.equal(res.doc.gems[1]?.[7], "腐化輔助");
 
     // First empty gem claims 烧灼/燒灼; second distinct support skillId collides under Han folding and stays empty
     assert.equal(res.doc.gems[2]?.[6], "烧灼");
@@ -429,7 +427,7 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
     assert.equal(res.stats.gemsCollisionSkippedTw, 2);
   });
 
-  it("fills ascendancy/keystone/unique nameZh while preserving keywords, English fields, and blocking prompt injection", () => {
+  it("fills ascendancy/keystone/unique nameZh, replaces Traditional keyword nameZh with CN, and blocks prompt injection", () => {
     const baseBundle = Poe2ReferenceBundleDocSchema.parse({
       schemaVersion: 1,
       patch: "1.0.0",
@@ -472,18 +470,20 @@ describe("PoE2DB localization overlays for wegame_runes_gems and poe2db_referenc
     assert.equal(resolvePoe2dbSinglePageSlug(fromNothing), "From_Nothing");
 
     const res = applyPoe2dbOverlayToReferenceBundle(baseBundle, {
+      keywordCn: new Map([["weaknesses", "弱点"]]),
       ascendancyCn: new Map([["predatory_instinct", "掠食本能"]]),
       keystoneCn: new Map([["blood_magic", "祭血术"]]),
       uniqueCn: new Map(),
       fallbackCn: new Map([["from_nothing", "无根之源"]]),
     });
 
-    assert.equal(res.bundle.entries[0]?.nameZh, "弱點");
+    assert.equal(res.bundle.entries[0]?.nameZh, "弱点");
     assert.equal(res.bundle.entries[1]?.nameZh, "掠食本能");
     assert.equal(res.bundle.entries[1]?.group, "Amazon");
     assert.equal(res.bundle.entries[2]?.nameZh, "祭血术");
     assert.equal(res.bundle.entries[3]?.nameZh, "无根之源");
     assert.equal(res.stats.filledZh, 3);
+    assert.equal(res.stats.repairedTradZh, 1);
     assert.equal(res.stats.afterMissingZh, 0);
 
     // Injection guardrail must fail closed
@@ -707,6 +707,14 @@ describe("PoE2DB HTTP proxy hygiene, CLI validation, and budget fail-closed guar
               finalUrl: "https://poe2db.tw/tw/Megalomaniac",
             };
           }
+          if (url.includes("Keywords")) {
+            return {
+              status: 200,
+              html: makeHtml(820, "strong fontinSmallCaps", ""),
+              bytes: 1,
+              finalUrl: url,
+            };
+          }
           if (url.includes("Unique_item")) {
             return { status: 200, html: makeHtml(420, "UniqueItem", ""), bytes: 1, finalUrl: url };
           }
@@ -758,9 +766,10 @@ describe("PoE2DB HTTP proxy hygiene, CLI validation, and budget fail-closed guar
         ),
       );
       assert.equal(writtenWrg.gems[0]?.[6], "穿膛");
-      assert.equal(writtenWrg.gems[0]?.[7], foldHanLite("無情刺穿"));
+      assert.equal(writtenWrg.gems[0]?.[7], "無情刺穿");
       assert.equal(writtenWrg.gems[1]?.[6], "火球(旧)");
       assert.equal(writtenWrg.runes[0]?.[1], "利刃之远古符文");
+      assert.equal(writtenWrg.runes[0]?.[2], "利刃之遠古靈魂核心");
 
       const writtenRef = Poe2ReferenceBundleDocSchema.parse(
         JSON.parse(
@@ -814,6 +823,14 @@ describe("PoE2DB HTTP proxy hygiene, CLI validation, and budget fail-closed guar
             dataDir,
             budgetBytes: 1_024, // intentionally below actual asset size
             fetchHtml: async (url) => {
+              if (url.includes("Keywords")) {
+                return {
+                  status: 200,
+                  html: makeHtml(820, "strong fontinSmallCaps"),
+                  bytes: 1,
+                  finalUrl: url,
+                };
+              }
               if (url.includes("Unique_item")) {
                 return { status: 200, html: makeHtml(420, "UniqueItem"), bytes: 1, finalUrl: url };
               }

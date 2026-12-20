@@ -260,7 +260,7 @@ export function appendItemLegalityChecks(p: {
     !isPutrefaction &&
     p.desecratedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated
   ) {
-    const msg = `[PoE2 违例] 检测到 ${p.desecratedCount} 条 Desecrated 渎灵/亵渎词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
+    const msg = `[PoE2 违例] 检测到 ${p.desecratedCount} 条 Desecrated 渎灵词缀（单件上限 ${CRAFT_VERSION_RULES.singleItemModCaps.maxDesecrated} 条）。`;
     p.legalityIssues.push(msg);
     p.structuredWarnings.push({
       code: "DESECRATED_SLOT_OVERFLOW",
@@ -277,7 +277,7 @@ export function appendItemLegalityChecks(p: {
   }
   if (p.fracCraftLocked) {
     const msg =
-      "注意: 破裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
+      "注意: 分裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
     p.warnings.push(msg);
     p.structuredWarnings.push({
       code: "FRACTURED_CRAFTED_LOCKED",

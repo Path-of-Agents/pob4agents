@@ -938,7 +938,7 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
     }
   });
 
-  it("includes the single-line pure-Chinese reporting guardrail in poe2/skill/SKILL.md within budget", () => {
+  it("includes the single-line official CN terminology guardrail in poe2/skill/SKILL.md within budget", () => {
     const skillPath = path.resolve(
       import.meta.dirname,
       "..",
@@ -958,9 +958,10 @@ describe("localized Markdown display helper and formatters (zh-CN / zh-TW / en)"
     for (const line of lines) {
       assert.ok(Array.from(line).length <= 220);
     }
-    assert.ok(raw.includes("纯中文汇报"));
-    assert.ok(raw.includes("Presence→存在范围"));
-    assert.ok(raw.includes("Shock Effect→感电效果"));
-    assert.ok(raw.includes("直接通顺意译"));
+    assert.ok(raw.includes("官译零篡改"));
+    assert.ok(raw.includes("pob2 data translate"));
+    assert.ok(raw.includes("严禁意译或混用台服词"));
+    assert.equal(raw.includes("直接通顺意译"), false);
+    assert.equal(raw.includes("禁为译名跑命令"), false);
   });
 });
