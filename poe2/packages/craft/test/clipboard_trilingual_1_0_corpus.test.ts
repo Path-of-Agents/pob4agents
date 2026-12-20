@@ -305,6 +305,10 @@ describe("PoE2 1.0 Trilingual Clipboard Golden Corpus (EN / zh-CN / zh-TW)", () 
       cleanText: "-8% to Fire Resistance",
       inlineRanges: [{ min: -10, max: -5, current: -8 }],
     });
+    assert.deepEqual(extractInlineRanges("-3(-10-5)% to Fire Resistance"), {
+      cleanText: "-3% to Fire Resistance",
+      inlineRanges: [{ min: -10, max: 5, current: -3 }],
+    });
     assert.deepEqual(extractInlineRanges("-(10-15)% to Fire Resistance"), {
       cleanText: "-(10-15)% to Fire Resistance",
       inlineRanges: [{ min: -15, max: -10 }],
@@ -490,6 +494,51 @@ describe("PoE2 1.0 Trilingual Clipboard Golden Corpus (EN / zh-CN / zh-TW)", () 
       ["+40 to maximum Life"],
     );
     assert.equal(lblDoc.flavorText.length, 2);
+
+    // Negative stat line in a subsequent section must NEVER be mistaken for dash-attributed flavor text
+    const negativeSecondSection = [
+      "Item Class: Rings",
+      "Rarity: Unique",
+      "Cursed Loop",
+      "Amethyst Ring",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+40 to maximum Life",
+      "--------",
+      "-10% to Fire Resistance",
+    ].join("\n");
+    const negDoc = parseItemDocument(negativeSecondSection, engine.store);
+    assert.deepEqual(
+      negDoc.rawModLines.map((m) => m.cleanText),
+      ["+40 to maximum Life", "-10% to Fire Resistance"],
+    );
+    assert.deepEqual(negDoc.flavorText, []);
+
+    // Non-numeric combat mechanic sentences in a subsequent section must stay in rawModLines
+    const combatSecondSection = [
+      "Item Class: Shields",
+      "Rarity: Unique",
+      "Bastion of Fate",
+      "Tower Shield",
+      "--------",
+      "Item Level: 82",
+      "--------",
+      "+60 to maximum Life",
+      "--------",
+      "Enemies are Unlucky when Damaging you.",
+      "Your Hits are Unblockable.",
+    ].join("\n");
+    const combatDoc = parseItemDocument(combatSecondSection, engine.store);
+    assert.deepEqual(
+      combatDoc.rawModLines.map((m) => m.cleanText),
+      [
+        "+60 to maximum Life",
+        "Enemies are Unlucky when Damaging you.",
+        "Your Hits are Unblockable.",
+      ],
+    );
+    assert.deepEqual(combatDoc.flavorText, []);
   });
 
   // =========================================================================

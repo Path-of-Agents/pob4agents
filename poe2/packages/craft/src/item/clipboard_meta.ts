@@ -382,14 +382,9 @@ export function extractInlineRanges(text: string): InlineRangeExtractResult {
     }
     const signStr = typeof outerSign === "string" ? outerSign : "";
     const hasOuterNeg = signStr === "-";
-    const a =
-      hasOuterNeg && !loRaw.startsWith("-") && !loRaw.startsWith("+")
-        ? -Number(loRaw)
-        : Number(loRaw);
-    const b =
-      hasOuterNeg && !hiRaw.startsWith("-") && !hiRaw.startsWith("+")
-        ? -Number(hiRaw)
-        : Number(hiRaw);
+    const distributeOuterNeg = hasOuterNeg && !loRaw.startsWith("-") && !loRaw.startsWith("+");
+    const a = distributeOuterNeg ? -Number(loRaw) : Number(loRaw);
+    const b = distributeOuterNeg ? -Number(hiRaw) : Number(hiRaw);
     const min = Math.min(a, b);
     const max = Math.max(a, b);
 
@@ -418,9 +413,9 @@ export function isUsageNoteLine(cleanLn: string): boolean {
 
 const MOD_DOMAIN_TAG_RE =
   /[（({](?:implicit|crafted|fractured|desecrated|enchant|rune|corrupted|mutated|基底|固定词缀|固定詞綴|工艺|工藝|分裂|破裂|渎灵|瀆靈|亵渎|褻瀆|附魔|符文)[）)}]/i;
-const QUOTED_FLAVOR_RE = /^(?:["“「『].*["”」』]?|[-—]{1,2}\s*\S.*)$/;
+const QUOTED_FLAVOR_RE = /^(?:["“「『].*["”」』]?|(?:—{1,2}|--)\s*\S.*|-\s+(?!\d)\S.*)$/;
 const MECH_STAT_KEYWORD_RE =
-  /\b(?:cannot|always|never|ignore|instead|triggers?|allocates?|socketed|grants?|skills?|damage|resistance|critical|maximum|life|mana|energy\s+shield|armour|evasion|spirit|flask|charm|curse|ailment|bleed|poison|ignite|freeze|shock|stun|charge|minion|totem|trap|hit|kill|block|dodge|leech|regenerat\w*|aura|projectile|attack|spell|chaos|fire|cold|lightning|physical|elemental)\b|无法|無法|免疫|无视|無視|暴击|暴擊|伤害|傷害|抗性|生命|魔力|能量护盾|能量護盾|护甲|護甲|闪避|閃避|精魂|技能|药剂|藥劑|诅咒|詛咒|异常|異常|流血|中毒|点燃|點燃|冰冻|冰凍|感电|感電|击中|擊中|击杀|擊殺|格挡|格擋|偷取|回复|回復|召唤物|召喚物|光环|光環|触发|觸發|投射物|攻击|攻擊|法术|法術/i;
+  /\b(?:cannot|always|never|ignore|instead|immune|unblockable|unlucky|triggers?|allocates?|socketed|grants?|skills?|damag(?:e|ing)|resistance|critical|maximum|life|mana|energy\s+shield|armour|evasion|spirit|flask|charm|curse|ailment|bleed|poison|ignite|freeze|shock|stun|charge|minion|totem|trap|hits?|kill|blocks?|dodge|leech|regenerat\w*|aura|projectile|attack|spell|chaos|fire|cold|lightning|physical|elemental)\b|无法|無法|免疫|无视|無視|暴击|暴擊|伤害|傷害|抗性|生命|魔力|能量护盾|能量護盾|护甲|護甲|闪避|閃避|精魂|技能|药剂|藥劑|诅咒|詛咒|异常|異常|流血|中毒|点燃|點燃|冰冻|冰凍|感电|感電|击中|擊中|击杀|擊殺|格挡|格擋|偷取|回复|回復|召唤物|召喚物|光环|光環|触发|觸發|投射物|攻击|攻擊|法术|法術/i;
 const FLAVOR_PUNCT_RE = /[.!?。！？…—,;，；"“”「」『』]/;
 
 export function isFlavorTextSection(
@@ -435,16 +430,17 @@ export function isFlavorTextSection(
   if (rarity !== "UNIQUE" && itemCategory !== "waystone") {
     return false;
   }
-  const allQuoted = lines.every((ln) => QUOTED_FLAVOR_RE.test(ln) && !MOD_DOMAIN_TAG_RE.test(ln));
+  if (lines.some((ln) => MOD_DOMAIN_TAG_RE.test(ln) || /[\d%]|^[+-]\d/.test(ln))) {
+    return false;
+  }
+  const allQuoted = lines.every((ln) => QUOTED_FLAVOR_RE.test(ln));
   if (allQuoted) {
     return true;
   }
   for (const ln of lines) {
     if (
-      MOD_DOMAIN_TAG_RE.test(ln) ||
       parseCtrlAltModHeader(ln) !== null ||
       parseGrantedSkillLine(ln) !== null ||
-      /[\d%]|^[+-]\d/.test(ln) ||
       MECH_STAT_KEYWORD_RE.test(ln)
     ) {
       return false;
