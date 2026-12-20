@@ -36,6 +36,11 @@ export const TABLET_IMPLICIT_IDS: ReadonlySet<string> = new Set([
 
 export const PSEUDO_KEEP_IDS: ReadonlySet<string> = new Set([
   "pseudo.pseudo_number_of_uses_remaining",
+  "pseudo.pseudo_number_of_unrevealed_mods",
+]);
+
+export const EXTRA_IMPLICIT_KEEP_IDS: ReadonlySet<string> = new Set([
+  "implicit.stat_3663551379", // Trarthan Cannon base implicit
 ]);
 
 const SPECIAL_JEWEL_KEEP_PREFIXES: readonly string[] = [
@@ -332,6 +337,7 @@ export function selectStatIdsFromIntl(intlStatsRaw: unknown): {
 } {
   const keepIds = new Set<string>([
     ...TABLET_IMPLICIT_IDS,
+    ...EXTRA_IMPLICIT_KEEP_IDS,
     ...PSEUDO_KEEP_IDS,
     ...SPECIAL_JEWEL_KEEP_IDS,
   ]);

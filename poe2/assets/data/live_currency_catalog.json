@@ -1,0 +1,1503 @@
+{
+  "schema_version": 1,
+  "patch": "1.0.0",
+  "source": "PoE2 1.0 live crafting currency whitelist (aligned with modsview_weights, weights_overrides, and Breach catalyst tags)",
+  "known_retired_pending_cleanup": [
+    "omen_of_corruption",
+    "omen_of_dextral_alchemy",
+    "omen_of_dextral_coronation",
+    "omen_of_greater_annulment",
+    "omen_of_sinistral_alchemy",
+    "omen_of_sinistral_coronation"
+  ],
+  "entries": [
+    {
+      "id": "adaptive_alloy",
+      "name": "Adaptive Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "celestial_alloy",
+      "name": "Celestial Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "cyclonic_alloy",
+      "name": "Cyclonic Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "expansive_alloy",
+      "name": "Expansive Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "mystic_alloy",
+      "name": "Mystic Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "prismatic_alloy",
+      "name": "Prismatic Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "protective_alloy",
+      "name": "Protective Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "runic_alloy",
+      "name": "Runic Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "sovereign_alloy",
+      "name": "Sovereign Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "swift_alloy",
+      "name": "Swift Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "the_runebinder_s_alloy",
+      "name": "The Runebinder's Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "the_runefather_s_alloy",
+      "name": "The Runefather's Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "transcendent_alloy",
+      "name": "Transcendent Alloy",
+      "category": "alloy",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "chaos_orb",
+      "name": "Chaos Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "divine_orb",
+      "name": "Divine Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "exalted_orb",
+      "name": "Exalted Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "fracturing_orb",
+      "name": "Fracturing Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "greater_chaos_orb",
+      "name": "Greater Chaos Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "greater_exalted_orb",
+      "name": "Greater Exalted Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "greater_orb_of_augmentation",
+      "name": "Greater Orb of Augmentation",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "greater_orb_of_transmutation",
+      "name": "Greater Orb of Transmutation",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "greater_regal_orb",
+      "name": "Greater Regal Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "orb_of_alchemy",
+      "name": "Orb of Alchemy",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "orb_of_annulment",
+      "name": "Orb of Annulment",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "orb_of_augmentation",
+      "name": "Orb of Augmentation",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "orb_of_transmutation",
+      "name": "Orb of Transmutation",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "perfect_chaos_orb",
+      "name": "Perfect Chaos Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "perfect_exalted_orb",
+      "name": "Perfect Exalted Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "perfect_orb_of_augmentation",
+      "name": "Perfect Orb of Augmentation",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "perfect_orb_of_transmutation",
+      "name": "Perfect Orb of Transmutation",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "perfect_regal_orb",
+      "name": "Perfect Regal Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "regal_orb",
+      "name": "Regal Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "vaal_orb",
+      "name": "Vaal Orb",
+      "category": "basic_orb",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "altered_collarbone",
+      "name": "Altered Collarbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "ancient_collarbone",
+      "name": "Ancient Collarbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "ancient_jawbone",
+      "name": "Ancient Jawbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "ancient_rib",
+      "name": "Ancient Rib",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "gnawed_collarbone",
+      "name": "Gnawed Collarbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "gnawed_jawbone",
+      "name": "Gnawed Jawbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "gnawed_rib",
+      "name": "Gnawed Rib",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "preserved_collarbone",
+      "name": "Preserved Collarbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "preserved_cranium",
+      "name": "Preserved Cranium",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "preserved_jawbone",
+      "name": "Preserved Jawbone",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "preserved_rib",
+      "name": "Preserved Rib",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "preserved_vertebrae",
+      "name": "Preserved Vertebrae",
+      "category": "bone",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "adaptive_catalyst",
+      "name": "Adaptive Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "attribute"
+    },
+    {
+      "id": "carapace_catalyst",
+      "name": "Carapace Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "defence"
+    },
+    {
+      "id": "chayulas_catalyst",
+      "name": "Chayula's Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "chaos"
+    },
+    {
+      "id": "eshs_catalyst",
+      "name": "Esh's Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "lightning"
+    },
+    {
+      "id": "flesh_catalyst",
+      "name": "Flesh Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "life"
+    },
+    {
+      "id": "neural_catalyst",
+      "name": "Neural Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "mana"
+    },
+    {
+      "id": "reaver_catalyst",
+      "name": "Reaver Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "attack"
+    },
+    {
+      "id": "sibilant_catalyst",
+      "name": "Sibilant Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "caster"
+    },
+    {
+      "id": "skittering_catalyst",
+      "name": "Skittering Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "speed"
+    },
+    {
+      "id": "tuls_catalyst",
+      "name": "Tul's Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "cold"
+    },
+    {
+      "id": "uul_netols_catalyst",
+      "name": "Uul-Netol's Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "physical"
+    },
+    {
+      "id": "xophs_catalyst",
+      "name": "Xoph's Catalyst",
+      "category": "catalyst",
+      "status": "live",
+      "pricing_mode": "catalyst_refill",
+      "catalyst_tag": "fire"
+    },
+    {
+      "id": "essence_of_abrasion",
+      "name": "Essence of Abrasion",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_alacrity",
+      "name": "Essence of Alacrity",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_battle",
+      "name": "Essence of Battle",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_command",
+      "name": "Essence of Command",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_electricity",
+      "name": "Essence of Electricity",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_enhancement",
+      "name": "Essence of Enhancement",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_flames",
+      "name": "Essence of Flames",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_grounding",
+      "name": "Essence of Grounding",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_haste",
+      "name": "Essence of Haste",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_ice",
+      "name": "Essence of Ice",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_insulation",
+      "name": "Essence of Insulation",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_opulence",
+      "name": "Essence of Opulence",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_ruin",
+      "name": "Essence of Ruin",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_seeking",
+      "name": "Essence of Seeking",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_sorcery",
+      "name": "Essence of Sorcery",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_thawing",
+      "name": "Essence of Thawing",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_the_body",
+      "name": "Essence of the Body",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_the_infinite",
+      "name": "Essence of the Infinite",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "essence_of_the_mind",
+      "name": "Essence of the Mind",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_abrasion",
+      "name": "Greater Essence of Abrasion",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_alacrity",
+      "name": "Greater Essence of Alacrity",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_battle",
+      "name": "Greater Essence of Battle",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_command",
+      "name": "Greater Essence of Command",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_electricity",
+      "name": "Greater Essence of Electricity",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_enhancement",
+      "name": "Greater Essence of Enhancement",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_flames",
+      "name": "Greater Essence of Flames",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_grounding",
+      "name": "Greater Essence of Grounding",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_haste",
+      "name": "Greater Essence of Haste",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_ice",
+      "name": "Greater Essence of Ice",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_insulation",
+      "name": "Greater Essence of Insulation",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_opulence",
+      "name": "Greater Essence of Opulence",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_ruin",
+      "name": "Greater Essence of Ruin",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_seeking",
+      "name": "Greater Essence of Seeking",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_sorcery",
+      "name": "Greater Essence of Sorcery",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_thawing",
+      "name": "Greater Essence of Thawing",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_the_body",
+      "name": "Greater Essence of the Body",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_the_infinite",
+      "name": "Greater Essence of the Infinite",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "greater_essence_of_the_mind",
+      "name": "Greater Essence of the Mind",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_abrasion",
+      "name": "Lesser Essence of Abrasion",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_alacrity",
+      "name": "Lesser Essence of Alacrity",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_battle",
+      "name": "Lesser Essence of Battle",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_command",
+      "name": "Lesser Essence of Command",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_electricity",
+      "name": "Lesser Essence of Electricity",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_enhancement",
+      "name": "Lesser Essence of Enhancement",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_flames",
+      "name": "Lesser Essence of Flames",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_grounding",
+      "name": "Lesser Essence of Grounding",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_haste",
+      "name": "Lesser Essence of Haste",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_ice",
+      "name": "Lesser Essence of Ice",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_insulation",
+      "name": "Lesser Essence of Insulation",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_opulence",
+      "name": "Lesser Essence of Opulence",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_ruin",
+      "name": "Lesser Essence of Ruin",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_seeking",
+      "name": "Lesser Essence of Seeking",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_sorcery",
+      "name": "Lesser Essence of Sorcery",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_thawing",
+      "name": "Lesser Essence of Thawing",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_the_body",
+      "name": "Lesser Essence of the Body",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_the_infinite",
+      "name": "Lesser Essence of the Infinite",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "lesser_essence_of_the_mind",
+      "name": "Lesser Essence of the Mind",
+      "category": "essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "blazing_flux",
+      "name": "Blazing Flux",
+      "category": "flux",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "chilling_flux",
+      "name": "Chilling Flux",
+      "category": "flux",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "crackling_flux",
+      "name": "Crackling Flux",
+      "category": "flux",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "void_flux",
+      "name": "Void Flux",
+      "category": "flux",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "ancient_concentrated_liquid_fear",
+      "name": "Ancient Concentrated Liquid Fear",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_concentrated_liquid_isolation",
+      "name": "Ancient Concentrated Liquid Isolation",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_concentrated_liquid_suffering",
+      "name": "Ancient Concentrated Liquid Suffering",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_diluted_liquid_greed",
+      "name": "Ancient Diluted Liquid Greed",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_diluted_liquid_guilt",
+      "name": "Ancient Diluted Liquid Guilt",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_diluted_liquid_ire",
+      "name": "Ancient Diluted Liquid Ire",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_liquid_despair",
+      "name": "Ancient Liquid Despair",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_liquid_disgust",
+      "name": "Ancient Liquid Disgust",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_liquid_envy",
+      "name": "Ancient Liquid Envy",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_liquid_paranoia",
+      "name": "Ancient Liquid Paranoia",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_potent_liquid_contempt",
+      "name": "Ancient Potent Liquid Contempt",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_potent_liquid_ferocity",
+      "name": "Ancient Potent Liquid Ferocity",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "ancient_potent_liquid_melancholy",
+      "name": "Ancient Potent Liquid Melancholy",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "concentrated_liquid_fear",
+      "name": "Concentrated Liquid Fear",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "concentrated_liquid_isolation",
+      "name": "Concentrated Liquid Isolation",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "concentrated_liquid_suffering",
+      "name": "Concentrated Liquid Suffering",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "diluted_liquid_greed",
+      "name": "Diluted Liquid Greed",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "diluted_liquid_guilt",
+      "name": "Diluted Liquid Guilt",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "diluted_liquid_ire",
+      "name": "Diluted Liquid Ire",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "liquid_despair",
+      "name": "Liquid Despair",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "liquid_disgust",
+      "name": "Liquid Disgust",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "liquid_envy",
+      "name": "Liquid Envy",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "liquid_paranoia",
+      "name": "Liquid Paranoia",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "potent_liquid_contempt",
+      "name": "Potent Liquid Contempt",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "potent_liquid_ferocity",
+      "name": "Potent Liquid Ferocity",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "potent_liquid_melancholy",
+      "name": "Potent Liquid Melancholy",
+      "category": "liquid_emotion",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "omen_of_abyssal_echoes",
+      "name": "Omen of Abyssal Echoes",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_catalysing_exaltation",
+      "name": "Omen of Catalysing Exaltation",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_chaotic_effectiveness",
+      "name": "Omen of Chaotic Effectiveness",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "1.0.0"
+    },
+    {
+      "id": "omen_of_chaotic_monsters",
+      "name": "Omen of Chaotic Monsters",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "1.0.0"
+    },
+    {
+      "id": "omen_of_chaotic_quantity",
+      "name": "Omen of Chaotic Quantity",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "1.0.0"
+    },
+    {
+      "id": "omen_of_chaotic_rarity",
+      "name": "Omen of Chaotic Rarity",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "1.0.0"
+    },
+    {
+      "id": "omen_of_corruption",
+      "name": "Omen of Corruption",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.5.0",
+      "note": "Removed in PoE2 0.5.0/1.0; pending post-#618 C1 cleanup."
+    },
+    {
+      "id": "omen_of_dextral_alchemy",
+      "name": "Omen of Dextral Alchemy",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.3.0",
+      "note": "Removed in PoE2 0.3.0; pending post-#618 C1 cleanup."
+    },
+    {
+      "id": "omen_of_dextral_annulment",
+      "name": "Omen of Dextral Annulment",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_dextral_coronation",
+      "name": "Omen of Dextral Coronation",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.3.0",
+      "note": "Removed in PoE2 0.3.0; pending post-#618 C1 cleanup."
+    },
+    {
+      "id": "omen_of_dextral_crystallisation",
+      "name": "Omen of Dextral Crystallisation",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_dextral_erasure",
+      "name": "Omen of Dextral Erasure",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_dextral_exaltation",
+      "name": "Omen of Dextral Exaltation",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_dextral_necromancy",
+      "name": "Omen of Dextral Necromancy",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_greater_annulment",
+      "name": "Omen of Greater Annulment",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.3.0",
+      "note": "Removed in PoE2 0.3.0; pending post-#618 C1 cleanup."
+    },
+    {
+      "id": "omen_of_greater_exaltation",
+      "name": "Omen of Greater Exaltation",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_homogenising_coronation",
+      "name": "Omen of Homogenising Coronation",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.4.0"
+    },
+    {
+      "id": "omen_of_homogenising_exaltation",
+      "name": "Omen of Homogenising Exaltation",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.4.0"
+    },
+    {
+      "id": "omen_of_light",
+      "name": "Omen of Light",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_recombination",
+      "name": "Omen of Recombination",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.5.0"
+    },
+    {
+      "id": "omen_of_sanctification",
+      "name": "Omen of Sanctification",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_sinistral_alchemy",
+      "name": "Omen of Sinistral Alchemy",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.3.0",
+      "note": "Removed in PoE2 0.3.0; pending post-#618 C1 cleanup."
+    },
+    {
+      "id": "omen_of_sinistral_annulment",
+      "name": "Omen of Sinistral Annulment",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_sinistral_coronation",
+      "name": "Omen of Sinistral Coronation",
+      "category": "omen",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.3.0",
+      "note": "Removed in PoE2 0.3.0; pending post-#618 C1 cleanup."
+    },
+    {
+      "id": "omen_of_sinistral_crystallisation",
+      "name": "Omen of Sinistral Crystallisation",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_sinistral_erasure",
+      "name": "Omen of Sinistral Erasure",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_sinistral_exaltation",
+      "name": "Omen of Sinistral Exaltation",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_sinistral_necromancy",
+      "name": "Omen of Sinistral Necromancy",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_the_blackblooded",
+      "name": "Omen of the Blackblooded",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_the_liege",
+      "name": "Omen of the Liege",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_the_sovereign",
+      "name": "Omen of the Sovereign",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "omen_of_whittling",
+      "name": "Omen of Whittling",
+      "category": "omen",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "essence_of_delirium",
+      "name": "Essence of Delirium",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "essence_of_horror",
+      "name": "Essence of Horror",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "essence_of_hysteria",
+      "name": "Essence of Hysteria",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "essence_of_insanity",
+      "name": "Essence of Insanity",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "essence_of_the_abyss",
+      "name": "Essence of the Abyss",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "essence_of_the_breach",
+      "name": "Essence of the Breach",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "perfect_essence_of_abrasion",
+      "name": "Perfect Essence of Abrasion",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_alacrity",
+      "name": "Perfect Essence of Alacrity",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_battle",
+      "name": "Perfect Essence of Battle",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_command",
+      "name": "Perfect Essence of Command",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_electricity",
+      "name": "Perfect Essence of Electricity",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_enhancement",
+      "name": "Perfect Essence of Enhancement",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_flames",
+      "name": "Perfect Essence of Flames",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_grounding",
+      "name": "Perfect Essence of Grounding",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_haste",
+      "name": "Perfect Essence of Haste",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_ice",
+      "name": "Perfect Essence of Ice",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_insulation",
+      "name": "Perfect Essence of Insulation",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_opulence",
+      "name": "Perfect Essence of Opulence",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_ruin",
+      "name": "Perfect Essence of Ruin",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_seeking",
+      "name": "Perfect Essence of Seeking",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_sorcery",
+      "name": "Perfect Essence of Sorcery",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_thawing",
+      "name": "Perfect Essence of Thawing",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_the_body",
+      "name": "Perfect Essence of the Body",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_the_infinite",
+      "name": "Perfect Essence of the Infinite",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "perfect_essence_of_the_mind",
+      "name": "Perfect Essence of the Mind",
+      "category": "perfect_or_corrupted_essence",
+      "status": "live",
+      "pricing_mode": "category_fallback"
+    },
+    {
+      "id": "recombinator",
+      "name": "Recombinator",
+      "category": "removed",
+      "status": "retired",
+      "pricing_mode": "retired_none",
+      "removed_in_patch": "0.5.0"
+    },
+    {
+      "id": "architects_orb",
+      "name": "Architect's Orb",
+      "category": "temple",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "kamasa_orb_of_sacrifice",
+      "name": "Kamasa's Orb of Sacrifice",
+      "category": "temple",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "kopec_orb_of_sacrifice",
+      "name": "Kopec's Orb of Sacrifice",
+      "category": "temple",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "vaal_catalysing_infuser",
+      "name": "Vaal Catalysing Infuser",
+      "category": "temple",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "yaomac_orb_of_sacrifice",
+      "name": "Yaomac's Orb of Sacrifice",
+      "category": "temple",
+      "status": "live",
+      "pricing_mode": "direct"
+    },
+    {
+      "id": "yugul_orb_of_sacrifice",
+      "name": "Yugul's Orb of Sacrifice",
+      "category": "temple",
+      "status": "live",
+      "pricing_mode": "direct"
+    }
+  ]
+}

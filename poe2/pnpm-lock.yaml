@@ -376,6 +376,9 @@ importers:
         specifier: workspace:*
         version: link:../schema
     devDependencies:
+      '@babel/parser':
+        specifier: 'catalog:'
+        version: 8.1.6
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12

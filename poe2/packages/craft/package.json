@@ -20,6 +20,7 @@
     "@pob4agents/schema": "workspace:*"
   },
   "devDependencies": {
+    "@babel/parser": "catalog:",
     "@types/node": "catalog:"
   }
 }
