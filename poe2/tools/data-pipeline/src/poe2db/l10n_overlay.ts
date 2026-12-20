@@ -161,9 +161,11 @@ function overlayWegameRunes(
       const candidate = overlay.runesCn?.get(slugKey);
       if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
         const safeCn = assertSafeOverlayZh(`rune:${name}:zh_cn`, candidate);
-        if (trimmedRuneCn.length === 0 || !hasStrictTraditionalHan(safeCn, scriptSets)) {
+        if (!hasStrictTraditionalHan(safeCn, scriptSets)) {
           nextCn = safeCn;
           runesFilledCn += 1;
+        } else if (trimmedRuneCn.length === 0) {
+          runesAfterEmptyCn += 1;
         } else {
           preservedExistingRuneCn += 1;
         }
@@ -187,9 +189,11 @@ function overlayWegameRunes(
       const candidate = overlay.runesTw?.get(slugKey);
       if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
         const safeTw = assertSafeOverlayZh(`rune:${name}:zh_tw`, candidate);
-        if (trimmedRuneTw.length === 0 || !hasStrictSimplifiedHan(safeTw, scriptSets)) {
+        if (!hasStrictSimplifiedHan(safeTw, scriptSets)) {
           nextTw = safeTw;
           runesFilledTw += 1;
+        } else if (trimmedRuneTw.length === 0) {
+          runesAfterEmptyTw += 1;
         } else {
           preservedExistingRuneTw += 1;
         }
@@ -271,7 +275,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
             trimmedCn.length > 0 &&
             foldHanForGemKey(safeCn, hanFoldMap) === foldHanForGemKey(trimmedCn, hanFoldMap);
           if (
-            (trimmedCn.length > 0 && hasStrictTraditionalHan(safeCn, scriptSets)) ||
+            hasStrictTraditionalHan(safeCn, scriptSets) ||
             (!sameFoldedCn &&
               collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeCn, hanFoldMap))
           ) {
@@ -312,7 +316,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
             trimmedTw.length > 0 &&
             foldHanForGemKey(safeTw, hanFoldMap) === foldHanForGemKey(trimmedTw, hanFoldMap);
           if (
-            (trimmedTw.length > 0 && hasStrictSimplifiedHan(safeTw, scriptSets)) ||
+            hasStrictSimplifiedHan(safeTw, scriptSets) ||
             (!sameFoldedTw &&
               collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeTw, hanFoldMap))
           ) {
@@ -539,7 +543,11 @@ export function applyPoe2dbOverlayToReferenceBundle(
         `Refusing unsafe PoE2DB nameZh for '${sanitizeDiagnosticText(entry.slug, 64)}': tripped security guardrail (${injectionHits.join(", ")}).`,
       );
     }
-    if (hasTrad && hasStrictTraditionalHan(cleanZh, scriptSets)) {
+    if (hasStrictTraditionalHan(cleanZh, scriptSets)) {
+      if (isMissing) {
+        bucket.afterMissingZh += 1;
+        missingSlugs.push(entry.slug);
+      }
       return entry;
     }
 

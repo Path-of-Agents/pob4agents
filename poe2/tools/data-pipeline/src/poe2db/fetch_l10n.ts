@@ -10,7 +10,7 @@ import {
   DATA_BUDGET_SCOPE,
   readGzJsonFile,
 } from "../assets/ssot_staging.js";
-import { loadHanFoldMap } from "../common/pobtools_zh.js";
+import { loadDefaultHanFoldMap, loadHanFoldMap } from "../common/pobtools_zh.js";
 import {
   CraftL10nDocSchema,
   EnBasesDocSchema,
@@ -123,9 +123,9 @@ export interface SyncPoe2dbL10nResult {
   readonly writtenFiles: readonly string[];
 }
 
-function isCnFinalUrl(finalUrl: string): boolean {
+function isExpectedLocaleFinalUrl(finalUrl: string, locale: "cn" | "tw"): boolean {
   try {
-    return new URL(finalUrl).pathname.toLowerCase().startsWith("/cn/");
+    return new URL(finalUrl).pathname.toLowerCase().startsWith(`/${locale}/`);
   } catch {
     return false;
   }
@@ -138,7 +138,7 @@ async function fetchCnSinglePageTitle(
   fetchOpts: FetchHtmlOptions,
 ): Promise<string | null> {
   const res = await fetchHtml(`${baseUrl}/cn/${encodeURIComponent(pageSlug)}`, fetchOpts);
-  if (res.status !== 200 || !isCnFinalUrl(res.finalUrl)) {
+  if (res.status !== 200 || !isExpectedLocaleFinalUrl(res.finalUrl, "cn")) {
     return null;
   }
   return extractPoe2dbSingleItemTitleZh(res.html) ?? extractPoe2dbPageTitleZh(res.html);
@@ -155,6 +155,11 @@ async function fetchRequiredPage(
   if (res.status !== 200) {
     throw new Error(
       `PoE2DB fetch failed for '${spec.locale}/${spec.slug}': unexpected HTTP ${res.status}.`,
+    );
+  }
+  if (!isExpectedLocaleFinalUrl(res.finalUrl, spec.locale)) {
+    throw new Error(
+      `PoE2DB fetch failed for '${spec.locale}/${spec.slug}': redirected outside /${spec.locale}/ (${sanitizeDiagnosticText(res.finalUrl, 120)}).`,
     );
   }
   const map = extractPoe2dbEntityMap(res.html, spec.kind);
@@ -207,7 +212,7 @@ async function syncSiblingSsotL10n(params: {
       const batchResults = await Promise.all(
         batch.map(async (catSlug) => {
           const res = await fetchHtml(`${baseUrl}/cn/${encodeURIComponent(catSlug)}`, fetchOpts);
-          if (res.status !== 200 || !isCnFinalUrl(res.finalUrl)) {
+          if (res.status !== 200 || !isExpectedLocaleFinalUrl(res.finalUrl, "cn")) {
             return new Map<string, string>();
           }
           return extractPoe2dbEntityMap(res.html, "base");
@@ -357,7 +362,9 @@ export async function syncPoe2dbL10n(
   const uniqueCn = getMap("cn/Unique_item");
   const keywordCn = getMap("cn/Keywords");
 
-  const hanFoldMap = loadHanFoldMap(absDataDir);
+  const hanFoldMap = fs.existsSync(path.join(absDataDir, "han_fold.json"))
+    ? loadHanFoldMap(absDataDir)
+    : loadDefaultHanFoldMap();
   const wegameOverlayRes = applyPoe2dbOverlayToWegameRunesGems(existingWegame, {
     gemsCn,
     gemsTw,

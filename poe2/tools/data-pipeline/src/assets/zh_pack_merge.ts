@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isPrototypePollutionKey } from "@pob4agents/core";
-import { buildHanScriptSets, hasStrictSimplifiedHan } from "../common/han_script.js";
+import {
+  buildHanScriptSets,
+  hasStrictSimplifiedHan,
+  hasStrictTraditionalHan,
+} from "../common/han_script.js";
 import {
   buildGemOccupancy,
   collidesWithOtherSkill,
@@ -139,6 +143,7 @@ export function absorbWegameRunesGems(
         if (cand !== undefined && isSafeCjkTranslation(cand)) {
           if (
             POE1_GEM_SUPPORT_SUFFIX_RE.test(cand) ||
+            hasStrictTraditionalHan(cand, scriptSets) ||
             collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, cand, hanFoldMap)
           ) {
             gemsSkippedSuffixOrCollision += 1;
@@ -167,7 +172,7 @@ export function absorbWegameRunesGems(
             foldHanForGemKey(cand, hanFoldMap) === foldHanForGemKey(trimmedTw, hanFoldMap);
           if (
             POE1_GEM_SUPPORT_SUFFIX_RE.test(cand) ||
-            (trimmedTw.length > 0 && hasStrictSimplifiedHan(cand, scriptSets)) ||
+            hasStrictSimplifiedHan(cand, scriptSets) ||
             (!sameFoldedTw &&
               collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, cand, hanFoldMap))
           ) {
@@ -194,7 +199,11 @@ export function absorbWegameRunesGems(
     let nextCn = rawCn;
     if (rawCn.trim().length === 0) {
       const cand = ownZhEntry(zhPack.cnItems, name);
-      if (cand !== undefined && isSafeCjkTranslation(cand)) {
+      if (
+        cand !== undefined &&
+        isSafeCjkTranslation(cand) &&
+        !hasStrictTraditionalHan(cand, scriptSets)
+      ) {
         nextCn = cand;
         runesFilledCn += 1;
       }
@@ -206,7 +215,7 @@ export function absorbWegameRunesGems(
       if (
         cand !== undefined &&
         isSafeCjkTranslation(cand) &&
-        (trimmedRuneTw.length === 0 || !hasStrictSimplifiedHan(cand, scriptSets))
+        !hasStrictSimplifiedHan(cand, scriptSets)
       ) {
         nextTw = cand;
         runesFilledTw += 1;

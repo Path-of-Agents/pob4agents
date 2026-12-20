@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+import { sortRecordEntries } from "../assets/zh_pack_merge.js";
 import { buildHanScriptSets, hasStrictTraditionalHan } from "../common/han_script.js";
 import {
   type CraftL10nDoc,
@@ -156,11 +157,7 @@ export function applyPoe2dbOverlayToCraftAndPatch(params: {
     basesFilledCn += 1;
   }
 
-  const sortedZhToBase: Record<string, string> = {};
-  for (const k of [...nextZhToBase.keys()].sort()) {
-    const v = nextZhToBase.get(k);
-    if (v !== undefined) sortedZhToBase[k] = v;
-  }
+  const sortedZhToBase = sortRecordEntries(nextZhToBase);
 
   // Fill CN unique names for any unique present in zh_to_unique that currently only has TW keys.
   const enToZhUniques = new Map<string, string[]>();
@@ -190,11 +187,7 @@ export function applyPoe2dbOverlayToCraftAndPatch(params: {
     params.patch.zh_to_unique,
     uniqueEnToCn,
   );
-  const sortedZhToUnique: Record<string, string> = {};
-  for (const k of [...zhToUnique.keys()].sort()) {
-    const v = zhToUnique.get(k);
-    if (v !== undefined) sortedZhToUnique[k] = v;
-  }
+  const sortedZhToUnique = sortRecordEntries(zhToUnique);
 
   const staticEnToCn = new Map<string, string>(Object.entries(params.patch.static_en_to_cn ?? {}));
   const minimalBaseOverlay = buildMinimalCnBaseOverlay(
@@ -205,18 +198,15 @@ export function applyPoe2dbOverlayToCraftAndPatch(params: {
     loadTraditionalHanCharSet(params.absDataDir),
     zhToUnique,
   );
-  const sortedBaseEnToCn: Record<string, string> = {};
-  for (const k of [...minimalBaseOverlay.keys()].sort()) {
-    const v = minimalBaseOverlay.get(k);
-    if (v !== undefined) sortedBaseEnToCn[k] = v;
-  }
+  const sortedBaseEnToCn = sortRecordEntries(minimalBaseOverlay);
 
   const nextCraft = CraftL10nDocSchema.parse({
     ...params.craft,
     zh_to_base: sortedZhToBase,
   });
+  const { base_en_to_cn: _staleBaseEnToCn, ...patchWithoutBaseOverlay } = params.patch;
   const nextPatch = WegameCnStatPatchDocSchema.parse({
-    ...params.patch,
+    ...patchWithoutBaseOverlay,
     zh_to_unique: sortedZhToUnique,
     ...(Object.keys(sortedBaseEnToCn).length > 0 ? { base_en_to_cn: sortedBaseEnToCn } : {}),
   });

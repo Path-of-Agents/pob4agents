@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
+import { absorbWegameRunesGems } from "../src/assets/zh_pack_merge.js";
 import {
   buildHanScriptSets,
   findStrictSimplifiedChars,
@@ -19,7 +20,14 @@ import {
   WegameCnStatPatchDocSchema,
   WegameRunesGemsDocSchema,
 } from "../src/common/schemas.js";
-import { Poe2ReferenceBundleDocSchema } from "../src/poe2db/l10n_overlay.js";
+import { syncPoe2dbL10n } from "../src/poe2db/fetch_l10n.js";
+import {
+  applyPoe2dbOverlayToReferenceBundle,
+  applyPoe2dbOverlayToWegameRunesGems,
+  Poe2ReferenceBundleDocSchema,
+} from "../src/poe2db/l10n_overlay.js";
+import { applyPoe2dbOverlayToCraftAndPatch } from "../src/poe2db/ssot_l10n_overlay.js";
+import { loadTraditionalHanCharSet } from "../src/trade2/cn_patch_compact.js";
 
 const POE2_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..");
 const DATA_DIR = path.join(POE2_ROOT, "assets", "data");
@@ -566,5 +574,137 @@ describe("PoE2 zh-CN and zh-TW script purity and high-risk Taiwanese blacklist g
     // Prototype keys never crash or pollute
     assert.equal(hasStrictTraditionalHan("constructor __proto__ toString", scriptSets), false);
     assert.equal(hasStrictSimplifiedHan("constructor __proto__ toString", scriptSets), false);
+
+    // Compact CN patch traditional-char set reuses han_script.ts and excludes dual-script `覆`
+    const compactTradChars = loadTraditionalHanCharSet(DATA_DIR);
+    assert.equal(compactTradChars.has("覆"), false);
+    assert.equal(compactTradChars.has("鎧"), true);
+  });
+
+  it("rejects cross-script candidates unconditionally even when target CN/TW slots are empty", () => {
+    const hanFoldMap = loadHanFoldMap(DATA_DIR);
+    const emptySlotWegame = WegameRunesGemsDocSchema.parse({
+      version: "1.0.0",
+      source: "test",
+      bases: ["Heavy Belt"],
+      runes: [["Storm Rune", "", ""]],
+      gems: [["Spark", 0, "Metadata/Items/Gems/Spark", "SparkPlayer", "", 0, "", ""]],
+    });
+
+    const overlayRes = applyPoe2dbOverlayToWegameRunesGems(emptySlotWegame, {
+      gemsCn: new Map([["spark", "電球"]]),
+      gemsTw: new Map([["spark", "电球"]]),
+      runesCn: new Map([["storm_rune", "風暴符文"]]),
+      runesTw: new Map([["storm_rune", "风暴符文"]]),
+      hanFoldMap,
+    });
+    assert.equal(overlayRes.doc.gems[0]?.[6], "");
+    assert.equal(overlayRes.doc.gems[0]?.[7], "");
+    assert.equal(overlayRes.doc.runes[0]?.[1], "");
+    assert.equal(overlayRes.doc.runes[0]?.[2], "");
+    assert.equal(overlayRes.stats.gemsAfterEmptyCn, 1);
+    assert.equal(overlayRes.stats.gemsAfterEmptyTw, 1);
+    assert.equal(overlayRes.stats.runesAfterEmptyCn, 1);
+    assert.equal(overlayRes.stats.runesAfterEmptyTw, 1);
+
+    const absorbRes = absorbWegameRunesGems(
+      emptySlotWegame,
+      ["Heavy Belt"],
+      {
+        cnGems: { Spark: "電球" },
+        twGems: { Spark: "电球" },
+        cnItems: { "Storm Rune": "風暴符文" },
+        twItems: { "Storm Rune": "风暴符文" },
+        cnPassives: {},
+        twPassives: {},
+        cnStats: {},
+        twStats: {},
+        twStatsById: {},
+      },
+      hanFoldMap,
+      "1.0.0",
+    );
+    assert.equal(absorbRes.doc.gems[0]?.[6], "");
+    assert.equal(absorbRes.doc.gems[0]?.[7], "");
+    assert.equal(absorbRes.doc.runes[0]?.[1], "");
+    assert.equal(absorbRes.doc.runes[0]?.[2], "");
+    assert.equal(absorbRes.stats.gemsEmptyCnAfter, 1);
+    assert.equal(absorbRes.stats.gemsEmptyTwAfter, 1);
+
+    const emptyRefBundle = Poe2ReferenceBundleDocSchema.parse({
+      schemaVersion: 1,
+      patch: "1.0.0",
+      entries: [
+        {
+          kind: "keyword",
+          slug: "kw_culling_strike",
+          name: "Culling Strike",
+          summary: "Kills low life enemies.",
+          source: "poe2db_1_0",
+        },
+      ],
+    });
+    const refRes = applyPoe2dbOverlayToReferenceBundle(emptyRefBundle, {
+      keywordCn: new Map([["culling_strike", "撲殺"]]),
+      ascendancyCn: new Map(),
+      keystoneCn: new Map(),
+      uniqueCn: new Map(),
+      hanFoldMap,
+    });
+    assert.equal(refRes.bundle.entries[0]?.nameZh, undefined);
+    assert.equal(refRes.stats.afterMissingZh, 1);
+  });
+
+  it("drops stale base_en_to_cn when minimal overlay becomes empty and strips prototype keys", () => {
+    const hanFoldMap = loadHanFoldMap(DATA_DIR);
+    const craft = CraftL10nDocSchema.parse({
+      version: "1.0.0",
+      source: "test",
+      base_to_slug: { "Heavy Belt": "Belts" },
+      zh_to_base: { 重革腰带: "Heavy Belt" },
+      zh_stat_templates: {},
+    });
+    const patch = WegameCnStatPatchDocSchema.parse({
+      schema_version: 1,
+      source: "test",
+      patch: "1.0.0",
+      max_placeholders: 1,
+      stat_count: 0,
+      multiline_count: 0,
+      rejected_multi_hash_count: 0,
+      templates: {},
+      zh_to_unique: { 猎首: "Headhunter" },
+      base_en_to_cn: { "Heavy Belt": "重革腰带" },
+    });
+    const res = applyPoe2dbOverlayToCraftAndPatch({
+      enBases: { "Heavy Belt": "Belts" },
+      craft,
+      patch,
+      baseCnBySlugKey: new Map([["__proto__", "污染"]]),
+      uniqueCnBySlugKey: new Map(),
+      hanFoldMap,
+      absDataDir: DATA_DIR,
+    });
+    assert.equal(res.patch.base_en_to_cn, undefined);
+    assert.equal(Object.hasOwn(res.craft.zh_to_base, "__proto__"), false);
+  });
+
+  it("fails closed when a required PoE2DB index page silently redirects to another locale", async () => {
+    await assert.rejects(async () => {
+      await syncPoe2dbL10n({
+        dataDir: DATA_DIR,
+        dryRun: true,
+        fetchHtml: async (url) => {
+          const html = '<a href="Skill_Gems">測試</a>';
+          return {
+            url,
+            finalUrl: url.replace("/cn/", "/tw/"),
+            status: 200,
+            html,
+            bytes: Buffer.byteLength(html, "utf8"),
+          };
+        },
+      });
+    }, /redirected outside \/cn\//i);
   });
 });
