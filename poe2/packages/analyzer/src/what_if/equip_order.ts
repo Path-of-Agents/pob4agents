@@ -77,7 +77,7 @@ const DUAL_ATTR_EN_RE =
   /^\+(\d+)\s+to\s+(strength|dexterity|intelligence)\s+and\s+(strength|dexterity|intelligence)\b/i;
 const SINGLE_ATTR_EN_RE = /^\+(\d+)\s+to\s+(strength|dexterity|intelligence)\b/i;
 const ALL_ATTR_ZH_RE = /^\+(\d+)\s*(?:全属性|所有属性)/;
-const SINGLE_ATTR_ZH_RE = /^\+(\d+)\s*(力量|敏捷|智慧)\b/;
+const SINGLE_ATTR_ZH_RE = /^\+(\d+)\s*(力量|敏捷|智慧)(?=$|[\s,，。；;（(])/;
 
 function parseNonNegInt(raw: string | undefined): number {
   if (raw === undefined) return 0;

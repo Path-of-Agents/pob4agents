@@ -18,6 +18,7 @@ import { detectDomainAndStrip, type ParsedModLine, parseItemDocument } from "./c
 export const MAX_DIVINE_CONVOLUTION_STATES = 50_000;
 export const MAX_DIVINE_ROLL_DIMENSIONS = 12;
 export const MAX_DIVINE_SINGLE_SPAN = 20_000;
+export const MAX_DIVINE_DECIMAL_PLACES = 2;
 
 export type DivineGateCode =
   | "immutable_item"
@@ -412,6 +413,18 @@ function isMergedOrUnexpandedLine(
   return false;
 }
 
+function resolveDecimalGridScale(values: readonly number[]): number | null {
+  for (const v of values) {
+    if (!Number.isFinite(v)) return null;
+  }
+  for (let p = 0; p <= MAX_DIVINE_DECIMAL_PLACES; p += 1) {
+    const scale = 10 ** p;
+    const allAligned = values.every((v) => Math.abs(v * scale - Math.round(v * scale)) <= 1e-6);
+    if (allAligned) return scale;
+  }
+  return null;
+}
+
 /**
  * Full clipboard-item Divine Orb EV evaluation enforcing all 6 hard gates.
  */
@@ -437,18 +450,25 @@ export function evaluateItemDivineEv(
     };
   }
 
-  // Gate 2: Strip unscalable lines & non-explicit domains (implicit/enchant/rune).
+  // Gate 2: Strip unscalable lines & non-explicit domains (implicit/enchant/rune) using rawLine + sideHint.
   const explicitScalable: ParsedModLine[] = [];
   for (const mod of doc.rawModLines) {
-    const stripped = detectDomainAndStrip(mod.cleanText);
+    if (mod.sideHint === "implicit" || mod.sideHint === "enchant" || mod.sideHint === "rune") {
+      continue;
+    }
+    const strippedRaw = detectDomainAndStrip(mod.rawLine);
+    const strippedClean = detectDomainAndStrip(mod.cleanText);
     if (
-      stripped.domain === "implicit" ||
-      stripped.domain === "enchant" ||
-      stripped.domain === "rune"
+      strippedRaw.domain === "implicit" ||
+      strippedRaw.domain === "enchant" ||
+      strippedRaw.domain === "rune" ||
+      strippedClean.domain === "implicit" ||
+      strippedClean.domain === "enchant" ||
+      strippedClean.domain === "rune"
     ) {
       continue;
     }
-    if (mod.unscalable || stripped.unscalable) {
+    if (mod.unscalable || strippedRaw.unscalable || strippedClean.unscalable) {
       excludedUnscalableLines.push(mod.rawLine);
       continue;
     }
@@ -498,14 +518,28 @@ export function evaluateItemDivineEv(
     };
   }
 
-  // Gate 5 & 6: Build per-mod discrete uniform / dual-roll convolution analysis.
+  // Gate 5 & 6: Build per-mod discrete uniform / dual-roll convolution analysis (with exact 10^p decimal grid scaling).
   const mods: DivineModRollAnalysis[] = [];
   for (const mod of rangedMods) {
-    const ranges: DiscreteUniformRange[] = mod.inlineRanges.map((r) => ({
-      min: Math.round(r.min),
-      max: Math.round(r.max),
+    const rawValuesToAlign: number[] = [];
+    for (const r of mod.inlineRanges) {
+      rawValuesToAlign.push(r.min, r.max);
+      if (r.current !== undefined) rawValuesToAlign.push(r.current);
+    }
+    const scale = resolveDecimalGridScale(rawValuesToAlign);
+    if (scale === null) {
+      return {
+        ok: false,
+        gateCode: "invalid_numeric_input",
+        message: `词缀「${mod.cleanText}」包含非有限或超过 ${MAX_DIVINE_DECIMAL_PLACES} 位小数的区间数值，拒绝估算神圣石期望。`,
+        excludedUnscalableLines,
+      };
+    }
+    const scaledRanges: DiscreteUniformRange[] = mod.inlineRanges.map((r) => ({
+      min: Math.round(r.min * scale),
+      max: Math.round(r.max * scale),
     }));
-    const conv = convolveDiscreteUniformRanges(ranges);
+    const conv = convolveDiscreteUniformRanges(scaledRanges);
     if (!conv.ok) {
       return {
         ok: false,
@@ -514,18 +548,30 @@ export function evaluateItemDivineEv(
         excludedUnscalableLines,
       };
     }
+    const ranges: DiscreteUniformRange[] = mod.inlineRanges.map((r) => ({
+      min: r.min,
+      max: r.max,
+    }));
     const isDual = ranges.length === 2;
     const currentValues = mod.inlineRanges
       .map((r) => r.current)
       .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
     const hasAllCurrent = currentValues.length === ranges.length;
-    const currentSum = hasAllCurrent ? currentValues.reduce((acc, v) => acc + v, 0) : null;
-    const expectedValue = isDual ? conv.expectedSum / 2 : conv.expectedSum;
-    const currentValue = currentSum !== null ? (isDual ? currentSum / 2 : currentSum) : null;
+    const scaledCurrentSum = hasAllCurrent
+      ? currentValues.reduce((acc, v) => acc + Math.round(v * scale), 0)
+      : null;
+    const unscaledExpectedSum = conv.expectedSum / scale;
+    const expectedValue = isDual ? unscaledExpectedSum / 2 : unscaledExpectedSum;
+    const currentValue =
+      scaledCurrentSum !== null
+        ? isDual
+          ? scaledCurrentSum / (2 * scale)
+          : scaledCurrentSum / scale
+        : null;
     const probBeatCurrent =
-      currentSum !== null ? evalConvolutionTailProb(conv, currentSum + 1, "gte") : null;
+      scaledCurrentSum !== null ? evalConvolutionTailProb(conv, scaledCurrentSum + 1, "gte") : null;
     const probAtLeastCurrent =
-      currentSum !== null ? evalConvolutionTailProb(conv, currentSum, "gte") : null;
+      scaledCurrentSum !== null ? evalConvolutionTailProb(conv, scaledCurrentSum, "gte") : null;
 
     mods.push({
       lineText: mod.cleanText,

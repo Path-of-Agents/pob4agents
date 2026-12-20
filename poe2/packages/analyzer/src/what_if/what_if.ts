@@ -7,7 +7,7 @@ import {
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
 import type { WhatIfMetricDelta, WhatIfOpResult } from "@pob4agents/schema";
-import { detectEhpMonotonicityFromDiff } from "@pob4agents/solvers";
+import { detectEhpMonotonicityAnomaly } from "@pob4agents/solvers";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
   type AnalyzerWorker,
@@ -275,7 +275,7 @@ export async function runWhatIf(
   if (cowRes.restoreFallback !== undefined) {
     warnings.push(cowRes.restoreFallback);
   }
-  const ehpAnomaly = detectEhpMonotonicityFromDiff(cowRes.diff.deltas);
+  const ehpAnomaly = detectEhpMonotonicityAnomaly(cowRes.beforeStats, cowRes.afterStats);
   if (ehpAnomaly.isAnomalous && ehpAnomaly.warning !== undefined) {
     warnings.push(ehpAnomaly.warning);
   }

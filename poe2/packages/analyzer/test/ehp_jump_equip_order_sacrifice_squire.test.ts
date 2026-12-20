@@ -11,6 +11,7 @@ import { ok } from "@pob4agents/core";
 import { SQUIRE_ASCENDANCY_NODE_ID } from "@pob4agents/game-data";
 import { SquireSummarySchema } from "@pob4agents/schema";
 import type { WheelPackageCandidate } from "@pob4agents/solvers";
+import { measureFromWhatIf, readBaselineContext } from "../src/ablate/eval.js";
 import { enrichItemAblationSacrifice } from "../src/eval/items_sacrifice.js";
 import { buildSquireAuditFindings, inspectSquireSummary } from "../src/squire.js";
 import { evaluateWheelPackagesFromBatch } from "../src/tree/plan_eval.js";
@@ -135,6 +136,46 @@ describe("ISS #2656 EHP jump in what-if & tree plan_eval, equip_order, item sacr
     assert.ok(res.warnings?.some((w) => w.includes("[ehp-non-monotonic]")));
   });
 
+  it("does NOT false-alarm in runWhatIf or ablate measureFromWhatIf when minMaxHit is unchanged (Phys 10000->10000, Fire 20000->18000, EHP 50000->49800)", async () => {
+    let swapped = false;
+    const baseStats = {
+      CombinedDPS: 100_000,
+      TotalEHP: 50_000,
+      Life: 2_500,
+      PhysicalMaximumHitTaken: 10_000,
+      FireMaximumHitTaken: 20_000,
+      ColdMaximumHitTaken: 20_000,
+      LightningMaximumHitTaken: 20_000,
+      ChaosMaximumHitTaken: 15_000,
+    };
+    const afterStats = {
+      ...baseStats,
+      TotalEHP: 49_800,
+      FireMaximumHitTaken: 18_000,
+    };
+    const worker = makeMockWorker({
+      get_build_info: () => ({ level: 90, treeVersion: "1_0" }),
+      get_build_header: () => ({}),
+      get_sidebar: () => ({ warnings: [] }),
+      export_code: () => ({ code: "base-code" }),
+      import_code: () => {
+        swapped = false;
+        return { ok: true };
+      },
+      set_config: () => {
+        swapped = true;
+        return { changed: true };
+      },
+      get_stats: () => ({ stats: swapped ? afterStats : baseStats }),
+    });
+
+    const res = await runWhatIf(worker, { configKey: "testToggle", configValue: true });
+    assert.equal(res.warnings?.some((w) => w.includes("[ehp-non-monotonic]")) ?? false, false);
+
+    const measurement = measureFromWhatIf(res, readBaselineContext(baseStats));
+    assert.equal(measurement.ehpMonotonicityWarning, undefined);
+  });
+
   it("plans greedy/exact safe equip order for 2..6 swaps and flags cyclic attribute deadlocks", () => {
     const prof = parseItemAttrProfile(
       "Rarity: Rare\nTitan Plate\nRequirements:\nLevel: 72\nStr: 150\n--------\n+35 to Strength\n+15 to all Attributes",
@@ -143,6 +184,11 @@ describe("ISS #2656 EHP jump in what-if & tree plan_eval, equip_order, item sacr
     assert.equal(prof.reqLevel, 72);
     assert.equal(prof.bonusStr, 50);
     assert.equal(prof.bonusDex, 15);
+
+    const zhProf = parseItemAttrProfile("+30 力量\n+20 敏捷\n+15 全属性");
+    assert.equal(zhProf.bonusStr, 45);
+    assert.equal(zhProf.bonusDex, 35);
+    assert.equal(zhProf.bonusInt, 15);
 
     // Order [Body Armour, Ring 1] fails intermediate Str (130 < 150), while [Ring 1, Body Armour] succeeds (130+40=170 >= 150).
     const reorder = planSafeEquipOrder(

@@ -306,7 +306,9 @@ describe("diagnose calcConfidence, red_text nodeId passthrough, ablate blindspot
     assert.ok(hitNeg60 !== null);
     assert.equal(hitNeg60.configuredResistancePenalty, -60);
 
-    // Must NOT trigger for endgame (>= 65), capped res, or custom campaign penalty (-30)
+    // Must NOT trigger for non-positive level (<1), endgame (>= 65), capped res, or custom campaign penalty (-30)
+    assert.equal(evaluateCampaignResistCaveat({ charLevel: 0, resAudit: uncapped }), null);
+    assert.equal(evaluateCampaignResistCaveat({ charLevel: -5, resAudit: uncapped }), null);
     assert.equal(evaluateCampaignResistCaveat({ charLevel: 65, resAudit: uncapped }), null);
     assert.equal(evaluateCampaignResistCaveat({ charLevel: 40, resAudit: capped }), null);
     assert.equal(
@@ -319,7 +321,7 @@ describe("diagnose calcConfidence, red_text nodeId passthrough, ablate blindspot
     );
   });
 
-  it("mana_limbs detects d === 0 currently-OOM and cannot_cast without skipping and emits finding", async () => {
+  it("mana_limbs respects warnSec (no false alarm at tOom=500s) and alerts accurately at tOom=8s and tOom=2s (d===0)", async () => {
     const mockWorker = createTransportWorkerAdapter({
       start: async () => ok(undefined),
       request: async (req) => ok({ id: req.id, result: {}, durationMs: 0 }),
@@ -327,7 +329,66 @@ describe("diagnose calcConfidence, red_text nodeId passthrough, ablate blindspot
       close: async () => {},
     });
 
-    // Currently draining faster than regen at d = 0 (300 mana/s vs 50/s -> 250 net drain, 500 pool -> 2s OOM)
+    // Case 1: tiny net drain -> tOom = 500s >> warnSec (15s) => sustainable, NO currentOomFinding
+    const longSustain = await evaluateManaSustainabilityCurve(
+      mockWorker,
+      { ManaCost: 21, Speed: 1.0, ManaUnreserved: 500, ManaRegenRecovery: 20 },
+      [{ label: "Spark", enabled: true, gems: [{ nameSpec: "Spark", level: 20, enabled: true }] }],
+    );
+    assert.equal(longSustain.curve[0]?.timeToOomSec, 500);
+    assert.equal(longSustain.curve[0]?.status, "sustainable");
+    assert.equal(longSustain.curve[0]?.sustainable, true);
+    assert.equal(longSustain.currentOomFinding, undefined);
+    assert.ok(longSustain.maxSustainableLevelDelta >= 0);
+
+    // Case 2: warning range -> tOom = 8s (5 <= tOom < 15) => warning_oom at d === 0
+    const warnNow = await evaluateManaSustainabilityCurve(
+      mockWorker,
+      { ManaCost: 50, Speed: 2.0, ManaUnreserved: 400, ManaRegenRecovery: 50 },
+      [{ label: "Spark", enabled: true, gems: [{ nameSpec: "Spark", level: 20, enabled: true }] }],
+    );
+    assert.equal(warnNow.firstOomLevelDelta, 0);
+    assert.equal(warnNow.maxSustainableLevelDelta, -1);
+    assert.equal(warnNow.currentOomFinding?.status, "warning_oom");
+    assert.equal(warnNow.currentOomFinding?.timeToOomSec, 8);
+
+    const warnFindings: DiagnoseFinding[] = [];
+    appendExtensionFindings(
+      evaluateResistancesCapOvercap({
+        Fire: { final: 75, total: 95, cap: 75 },
+        Cold: { final: 75, total: 95, cap: 75 },
+        Lightning: { final: 75, total: 95, cap: 75 },
+        Chaos: { final: 0, total: 0, cap: 75 },
+      }),
+      scanResOverrideLinesInItems([]),
+      auditDirtyConfigAttribution({}),
+      [],
+      makeEmptyUnsupportedMods(),
+      auditCampaignQuestRewards({}, { configUnavailable: true }),
+      { conflicts: [], lineageGemsUsed: [], standardSupportsRepeatedAcrossGroupsAllowed: true },
+      warnNow,
+      {
+        hasEquippedLimbs: false,
+        equippedLimbs: [],
+        dehydrated: false,
+        baselineDps: 0,
+        dpsWithoutLimbs: 0,
+        baselineEhp: 0,
+        ehpWithoutLimbs: 0,
+        dpsDependencyPct: 0,
+        ehpDependencyPct: 0,
+        resistsDropOnDeath: {},
+        attrBrickOnDeath: [],
+        lostOnDeathWarning: null,
+      },
+      warnFindings,
+    );
+    const warnFinding = warnFindings.find((f) => f.category === "mana_oom_level_redline");
+    assert.ok(warnFinding !== undefined);
+    assert.equal(warnFinding.severity, "warning");
+    assert.ok(warnFinding.message.includes("timeToOomSec=8s"));
+
+    // Case 3: critical range -> tOom = 2s (< 5s) => critical_oom at d === 0
     const oomNow = await evaluateManaSustainabilityCurve(
       mockWorker,
       { ManaCost: 60, Speed: 5.0, ManaUnreserved: 500, ManaRegenRecovery: 50 },

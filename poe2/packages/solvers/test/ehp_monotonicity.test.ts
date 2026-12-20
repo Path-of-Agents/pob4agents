@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  detectEhpMonotonicityAnomaly,
-  detectEhpMonotonicityFromDiff,
-  evaluatePoe2PruneGuardrails,
-} from "@pob4agents/solvers";
+import { detectEhpMonotonicityAnomaly, evaluatePoe2PruneGuardrails } from "@pob4agents/solvers";
 import { computeMinMaxHit, computeMinMaxHitDeltaPct } from "../src/shared/ehp_monotonicity.js";
 
 describe("ISS #2656 EHP non-monotonicity detector and prune guardrails", () => {
@@ -104,17 +100,30 @@ describe("ISS #2656 EHP non-monotonicity detector and prune guardrails", () => {
     assert.equal(report.warning, undefined);
   });
 
-  it("reconstructs stats safely from DigestDiff deltas without prototype pollution", () => {
-    const report = detectEhpMonotonicityFromDiff([
-      { stat: "__proto__", before: 1, after: 999 },
-      { stat: "constructor", before: 1, after: 999 },
-      { stat: "TotalEHP", before: 30_000, after: 28_500 }, // -5%
-      { stat: "Life", before: 2_000, after: 2_200 },
-      { stat: "PhysicalMaximumHitTaken", before: 8_000, after: 8_800 }, // +10%
-    ]);
-    assert.equal(report.isAnomalous, true);
-    assert.equal(report.reason, "sign_inversion");
-    assert.equal(report.chassisDirection, "improved");
+  it("does not false-alarm when minMaxHit is unchanged and only a higher max-hit element drops", () => {
+    const report = detectEhpMonotonicityAnomaly(
+      {
+        TotalEHP: 50_000,
+        Life: 2_500,
+        PhysicalMaximumHitTaken: 10_000,
+        FireMaximumHitTaken: 20_000,
+        ColdMaximumHitTaken: 20_000,
+        LightningMaximumHitTaken: 20_000,
+        ChaosMaximumHitTaken: 15_000,
+      },
+      {
+        TotalEHP: 49_800,
+        Life: 2_500,
+        PhysicalMaximumHitTaken: 10_000,
+        FireMaximumHitTaken: 18_000,
+        ColdMaximumHitTaken: 20_000,
+        LightningMaximumHitTaken: 20_000,
+        ChaosMaximumHitTaken: 15_000,
+      },
+    );
+    assert.equal(report.isAnomalous, false);
+    assert.equal(report.minMaxHitPct, 0);
+    assert.equal(report.warning, undefined);
   });
 
   it("blocks pruning a defense node when minMaxHit drops >= 3% even if TotalEHP jumps up", () => {

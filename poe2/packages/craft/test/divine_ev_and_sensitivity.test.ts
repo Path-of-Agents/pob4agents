@@ -138,6 +138,80 @@ describe("Divine Orb discrete-uniform & dual-roll convolution EV (6 hard gates)"
     assert.equal(onlyUnscalable.gateCode, "no_scalable_mods");
   });
 
+  it("Gate 2: skips {implicit}, {rune}, and rangeless {enchant} via rawLine and sideHint without tripping Gate 3", () => {
+    const res = evaluateItemDivineEv(
+      [
+        "Rarity: Rare",
+        "Aether Band",
+        "Ruby Ring",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        "{enchant}Allocates Spaghettification",
+        "{implicit}+25(20-30)% to Fire Resistance",
+        "{rune}+12% to Cold Resistance",
+        '{ Implicit Modifier "Ruby" }',
+        "+22(20-30)% to Fire Resistance",
+        '{ Prefix Modifier "Vigorous" (Tier: 1) }',
+        "+105(100-119) to Maximum Life",
+      ].join("\n"),
+    );
+    assert.equal(res.ok, true);
+    if (!res.ok) return;
+    assert.equal(res.scalableModCount, 1);
+    assert.ok(res.mods[0]?.lineText.includes("Maximum Life"));
+    assert.equal(res.mods[0]?.expectedValue, 109.5);
+  });
+
+  it("scales decimal-step ranges (0.3(0.2-0.4)%, 1.4(1.0-2.0)%) onto exact integer grids and rejects >2 decimal places", () => {
+    const dec = evaluateItemDivineEv(
+      [
+        "Rarity: Unique",
+        "Precision Jewel",
+        "Diamond",
+        "--------",
+        "0.3(0.2-0.4)% of Physical Attack Damage Leeched as Life",
+        "1.4(1.0-2.0)% to Critical Hit Chance",
+      ].join("\n"),
+    );
+    assert.equal(dec.ok, true);
+    if (!dec.ok) return;
+    assert.equal(dec.scalableModCount, 2);
+
+    // 0.3(0.2-0.4) -> integer grid {2, 3, 4} / 10: EV = 0.3, P(>=0.4) = 1/3, P(>=0.3) = 2/3
+    const m0 = dec.mods[0];
+    assert.ok(m0 !== undefined);
+    assert.deepEqual(m0.ranges, [{ min: 0.2, max: 0.4 }]);
+    assert.equal(m0.expectedValue, 0.3);
+    assert.equal(m0.currentValue, 0.3);
+    assert.ok(m0.probBeatCurrent !== null && Math.abs(m0.probBeatCurrent - 1 / 3) < 1e-7);
+    assert.ok(m0.probAtLeastCurrent !== null && Math.abs(m0.probAtLeastCurrent - 2 / 3) < 1e-7);
+
+    // 1.4(1.0-2.0) -> integer grid {10..20} / 10 (11 steps): EV = 1.5, P(>=1.5) = 6/11, P(>=1.4) = 7/11
+    const m1 = dec.mods[1];
+    assert.ok(m1 !== undefined);
+    assert.deepEqual(m1.ranges, [{ min: 1.0, max: 2.0 }]);
+    assert.equal(m1.expectedValue, 1.5);
+    assert.equal(m1.currentValue, 1.4);
+    assert.ok(m1.probBeatCurrent !== null && Math.abs(m1.probBeatCurrent - 6 / 11) < 1e-7);
+    assert.ok(m1.probAtLeastCurrent !== null && Math.abs(m1.probAtLeastCurrent - 7 / 11) < 1e-7);
+
+    // >2 decimal places refused cleanly
+    const tooFine = evaluateItemDivineEv(
+      [
+        "Rarity: Unique",
+        "Fine Jewel",
+        "Diamond",
+        "--------",
+        "0.125(0.100-0.200)% increased Effect",
+      ].join("\n"),
+    );
+    assert.equal(tooFine.ok, false);
+    if (!tooFine.ok) {
+      assert.equal(tooFine.gateCode, "invalid_numeric_input");
+    }
+  });
+
   it("Gate 3: refuses merged/plain Ctrl+C Rare lines and prompts Ctrl+Alt+C", () => {
     const plainCtrlC = evaluateItemDivineEv(
       [

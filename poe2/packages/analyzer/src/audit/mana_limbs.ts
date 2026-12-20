@@ -128,7 +128,7 @@ function classifyManaPoint(
   if (tOom < warnSec) {
     return { timeToOomSec: tOom, status: "warning_oom", sustainable: false };
   }
-  return { timeToOomSec: tOom, status: "warning_oom", sustainable: false };
+  return { timeToOomSec: tOom, status: "sustainable", sustainable: true };
 }
 
 export async function evaluateManaSustainabilityCurve(

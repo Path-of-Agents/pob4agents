@@ -10,7 +10,7 @@
 import { AppError, isRecord, ownValue } from "@pob4agents/core";
 import { callEvalNodePaths } from "@pob4agents/lua-bridge";
 import type { EvalNodePathCandidate } from "@pob4agents/schema";
-import { detectEhpMonotonicityAnomaly, detectEhpMonotonicityFromDiff } from "@pob4agents/solvers";
+import { detectEhpMonotonicityAnomaly } from "@pob4agents/solvers";
 import { runWhatIf, type WhatIfExecutionResult } from "../what_if/what_if.js";
 import { type AnalyzerWorker, roundTo } from "../worker_adapter.js";
 import type { AblateCandidate, AblateMetric } from "./candidates.js";
@@ -38,6 +38,8 @@ const EVAL_NODE_PATHS_SUPPORTED_KEYS = new Set<string>([
 export interface BaselineContext {
   readonly dps: BaselineMetricSelection;
   readonly ehp: BaselineMetricSelection;
+  /** Complete baseline engine stats so unchanged *MaximumHitTaken / chassis keys stay present. */
+  readonly rawStats: Readonly<Record<string, unknown>>;
 }
 
 export function sanitizeErrorSnippet(raw: string): string {
@@ -49,6 +51,7 @@ export function readBaselineContext(stats: Readonly<Record<string, unknown>>): B
   return {
     dps: selectBaselineDps(stats),
     ehp: selectBaselineEhp(stats),
+    rawStats: stats,
   };
 }
 
@@ -98,11 +101,25 @@ export function resolveWhatIfMetricDelta(
   return selection.value !== null ? 0 : null;
 }
 
+function reconstructAfterStatsFromBaseline(
+  baseStats: Readonly<Record<string, unknown>>,
+  deltas: WhatIfExecutionResult["diff"]["deltas"],
+): Readonly<Record<string, unknown>> {
+  const merged = new Map<string, unknown>(Object.entries(baseStats));
+  for (const row of deltas) {
+    if (typeof row.after === "number" && Number.isFinite(row.after)) {
+      merged.set(row.stat, row.after);
+    }
+  }
+  return Object.fromEntries(merged);
+}
+
 export function measureFromWhatIf(
   res: WhatIfExecutionResult,
   baseline: BaselineContext,
 ): AblateMeasurement {
-  const ehpAnomaly = detectEhpMonotonicityFromDiff(res.diff.deltas);
+  const afterStats = reconstructAfterStatsFromBaseline(baseline.rawStats, res.diff.deltas);
+  const ehpAnomaly = detectEhpMonotonicityAnomaly(baseline.rawStats, afterStats);
   return {
     dpsDelta: resolveWhatIfMetricDelta(res, baseline.dps, "dps"),
     ehpDelta: resolveWhatIfMetricDelta(res, baseline.ehp, "ehp"),

@@ -62,6 +62,7 @@ export function evaluateCampaignResistCaveat(
   if (
     charLevel === undefined ||
     !Number.isFinite(charLevel) ||
+    charLevel < 1 ||
     charLevel >= CAMPAIGN_RESIST_MAX_LEVEL
   ) {
     return null;

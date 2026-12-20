@@ -465,6 +465,8 @@ export async function withCowSnapshot<T>(
     detail,
     before: headlineFromDigest(digestBefore),
     after: headlineFromDigest(digestAfter),
+    beforeStats: digestBefore.stats,
+    afterStats: digestAfter.stats,
     diff,
     verified,
     ...(restoreFallback !== undefined ? { restoreFallback } : {}),
