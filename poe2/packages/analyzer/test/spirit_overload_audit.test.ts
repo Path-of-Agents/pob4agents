@@ -10,6 +10,10 @@ function makeSpiritDiagnoseTransport(opts: {
   readonly spiritUnreserved: number;
   readonly ws2Populated: boolean;
   readonly ws2TreeConfigured?: boolean;
+  readonly ws3Populated?: boolean;
+  readonly ws3TreeConfigured?: boolean;
+  readonly ws2SpiritTotal?: number;
+  readonly ws3SpiritTotal?: number;
   readonly reservations: readonly Record<string, unknown>[];
 }): BridgeTransport {
   const base = createStatefulMockBridge();
@@ -58,8 +62,32 @@ function makeSpiritDiagnoseTransport(opts: {
               ws2Populated: opts.ws2Populated,
               ws2Empty: !opts.ws2Populated,
               ws2TreeConfigured: opts.ws2TreeConfigured ?? false,
-              ws1: { spiritUnreserved: opts.spiritUnreserved, hasAttrDeficit: false },
-              ws2: { spiritUnreserved: opts.spiritUnreserved, hasAttrDeficit: false },
+              ...(opts.ws3Populated !== undefined ? { ws3Populated: opts.ws3Populated } : {}),
+              ...(opts.ws3TreeConfigured !== undefined
+                ? { ws3TreeConfigured: opts.ws3TreeConfigured }
+                : {}),
+              ws1: {
+                populated: true,
+                spirit: opts.spiritTotal,
+                spiritUnreserved: opts.spiritUnreserved,
+                hasAttrDeficit: false,
+              },
+              ws2: {
+                populated: opts.ws2Populated,
+                spirit: opts.ws2SpiritTotal ?? opts.spiritTotal,
+                spiritUnreserved: opts.spiritUnreserved,
+                hasAttrDeficit: false,
+              },
+              ...(opts.ws3Populated !== undefined || opts.ws3SpiritTotal !== undefined
+                ? {
+                    ws3: {
+                      populated: opts.ws3Populated ?? false,
+                      spirit: opts.ws3SpiritTotal ?? opts.spiritTotal,
+                      spiritUnreserved: opts.spiritUnreserved,
+                      hasAttrDeficit: false,
+                    },
+                  }
+                : {}),
               hasSwapSpiritDrop: false,
               hasSwapAttrRedText: false,
               introducesNewAttrDeficit: false,
@@ -255,5 +283,68 @@ describe("spirit_overloaded classification across single WS, duplicate free skil
     assert.match(finding.message, /delete manual Group #3 Eternal Rage/);
     assert.match(finding.message, /Weapon Set 2 is populated/);
     assert.match(finding.message, /WS1\/WS2/);
+  });
+
+  it("refuses to downgrade when reservesInAllWeaponSets skills overload a populated weapon set", async () => {
+    const diag = await diagnoseBuild(
+      makeSpiritDiagnoseTransport({
+        spiritTotal: 100,
+        spiritUnreserved: -60,
+        ws2Populated: true,
+        ws2SpiritTotal: 50,
+        reservations: [
+          {
+            groupIndex: 1,
+            name: "Blink",
+            reservedFlat: 60,
+            totalGroupReservedFlat: 60,
+            reservesInAllWeaponSets: true,
+            set1: true,
+            set2: true,
+            set3: true,
+            supports: [],
+          },
+          {
+            groupIndex: 2,
+            name: "Archmage",
+            reservedFlat: 100,
+            totalGroupReservedFlat: 100,
+            reservesInAllWeaponSets: false,
+            set1: true,
+            set2: false,
+            set3: false,
+            supports: [],
+          },
+        ],
+      }),
+    );
+    const finding = diag.findings.find((f) => f.category === "spirit_overloaded");
+    assert.ok(finding !== undefined);
+    assert.equal(finding.severity, "critical");
+    assert.equal(finding.details?.classification, "all_weapon_sets_overloaded");
+    assert.deepEqual(finding.details?.overloadedWeaponSets, [2]);
+    assert.match(finding.message, /reserving in ALL weapon sets \(Blink, 60 Spirit\)/);
+  });
+
+  it("supports ws3Populated for Master at Arms triple-weapon-set Spirit caveat", async () => {
+    const diag = await diagnoseBuild(
+      makeSpiritDiagnoseTransport({
+        spiritTotal: 100,
+        spiritUnreserved: -60,
+        ws2Populated: false,
+        ws3Populated: true,
+        reservations: [
+          { groupIndex: 2, name: "Archmage", reservedFlat: 100, supports: [] },
+          { groupIndex: 3, name: "Mirage Archer", reservedFlat: 60, supports: [] },
+        ],
+      }),
+    );
+    const finding = diag.findings.find((f) => f.category === "spirit_overloaded");
+    assert.ok(finding !== undefined);
+    assert.equal(finding.severity, "warning");
+    assert.equal(finding.details?.ws3Populated, true);
+    assert.equal(finding.details?.classification, "dual_weapon_set_possible_false_positive");
+    assert.match(finding.message, /ws3Populated=true/);
+    assert.match(finding.message, /WS1\/WS2\/WS3/);
   });
 });

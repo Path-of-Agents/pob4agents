@@ -3,8 +3,9 @@ import { readBooleanOr, readOptionalBoolean, readStringOr } from "@pob4agents/co
 import type { ResOverrideScanResult } from "@pob4agents/importers/pure";
 import type { DiagnoseFinding, ResistanceAudit, UnsupportedModsAudit } from "@pob4agents/schema";
 import {
-  detectDuplicateFreeSpiritGroups,
+  classifySpiritOverloadContext,
   parseEngineSpiritReservations,
+  type WeaponSetSpiritSnapshot,
 } from "@pob4agents/solvers";
 import type { BuildSummaryResult } from "../inspect.js";
 import {
@@ -68,98 +69,76 @@ export function annotateWs2MetAttributeWarnings(
   return changed ? { ...summary, warnings: nextWarnings } : summary;
 }
 
+function readWeaponSetSpiritSnapshots(
+  wsSwap: Readonly<Record<string, unknown>>,
+): WeaponSetSpiritSnapshot[] {
+  const out: WeaponSetSpiritSnapshot[] = [];
+  for (const [key, wsNum, popKey] of [
+    ["ws1", 1, "ws1Populated"],
+    ["ws2", 2, "ws2Populated"],
+    ["ws3", 3, "ws3Populated"],
+  ] as const) {
+    const rec = readOptionalRecord(wsSwap, key);
+    if (rec === undefined) {
+      continue;
+    }
+    const spiritTotal = readFiniteNumber(rec, "spirit", Number.NaN);
+    if (!Number.isFinite(spiritTotal)) {
+      continue;
+    }
+    const populated = readBooleanOr(rec, "populated", readBooleanOr(wsSwap, popKey, wsNum === 1));
+    const spiritUnreserved = readFiniteNumber(rec, "spiritUnreserved", Number.NaN);
+    out.push({
+      weaponSet: wsNum,
+      populated,
+      spiritTotal,
+      ...(Number.isFinite(spiritUnreserved) ? { spiritUnreserved } : {}),
+    });
+  }
+  return out;
+}
+
 function buildSpiritOverloadedFinding(
   sp: Readonly<Record<string, unknown>>,
   wsSwap: Readonly<Record<string, unknown>>,
 ): DiagnoseFinding {
-  const unreserved = readFiniteNumber(sp, "unreserved", 0);
-  const total = readFiniteNumber(sp, "total", 0);
-  const ws2Populated = readBooleanOr(wsSwap, "ws2Populated", false);
-  const ws2TreeConfigured = readBooleanOr(wsSwap, "ws2TreeConfigured", false);
-  const reservations = parseEngineSpiritReservations(sp.reservations);
-  const duplicateFreeGroups = detectDuplicateFreeSpiritGroups(reservations, unreserved);
-  const totalRecoverableSpirit = duplicateFreeGroups.reduce(
-    (acc, dup) => acc + dup.recoverableSpirit,
-    0,
-  );
-  const unreservedAfterDedup = unreserved + totalRecoverableSpirit;
-  const dupSummary = duplicateFreeGroups
-    .map((dup) => {
-      const slotTag = dup.freeSourceSlot !== undefined ? ` [${dup.freeSourceSlot}]` : "";
-      return `delete manual Group #${dup.manualGroupIndex} ${dup.skillName} (duplicates item-granted Group #${dup.freeGroupIndex}${slotTag}, recovers ${dup.recoverableSpirit} Spirit)`;
-    })
-    .join("; ");
-  const afterText =
-    unreservedAfterDedup >= 0
-      ? `+${unreservedAfterDedup.toFixed(0)}`
-      : unreservedAfterDedup.toFixed(0);
-
-  if (duplicateFreeGroups.length > 0 && ws2Populated) {
-    const resolvedNote =
-      unreservedAfterDedup >= 0
-        ? `removing duplicate group(s) restores Spirit to ${afterText} (legal)`
-        : `removing duplicate group(s) leaves ${afterText} unreserved`;
-    return {
-      category: "spirit_overloaded",
-      severity: "warning",
-      message: `Spirit shows negative (${unreserved.toFixed(0)} unreserved / ${total.toFixed(0)} total). Duplicate free item-granted skill(s) detected: ${dupSummary} (${resolvedNote}). Also note Weapon Set 2 is populated: PoB2 does not yet toggle generic persistent Spirit skills separately per WS1/WS2, so imports often stack both sets' auras into a false-positive negative Spirit balance — confirm active auras per weapon set with the user before treating any remaining deficit as a hard overload.`,
-      details: {
-        ...sp,
-        ws2Populated: true,
-        duplicateFreeGroups,
-        totalRecoverableSpirit,
-        unreservedAfterDedup,
-        classification: "duplicate_and_dual_weapon_set",
-      },
-    };
-  }
-
-  if (duplicateFreeGroups.length > 0) {
-    const resolvedByDedup = unreservedAfterDedup >= 0;
-    return {
-      category: "spirit_overloaded",
-      severity: resolvedByDedup ? "warning" : "critical",
-      message: resolvedByDedup
-        ? `Spirit appears overloaded (${unreserved.toFixed(0)} unreserved / ${total.toFixed(0)} total), caused by duplicate manual + item-granted free skill(s): ${dupSummary}; deleting the manual duplicate(s) restores unreserved Spirit to ${afterText} (legal).`
-        : `Spirit is overloaded (${unreserved.toFixed(0)} unreserved / ${total.toFixed(0)} total). Duplicate manual + item-granted free skill(s) detected: ${dupSummary}; deleting them recovers ${totalRecoverableSpirit} Spirit (to ${afterText}), leaving a remaining deficit.`,
-      details: {
-        ...sp,
-        ws2Populated: false,
-        duplicateFreeGroups,
-        totalRecoverableSpirit,
-        unreservedAfterDedup,
-        classification: resolvedByDedup ? "duplicate_free_resolves" : "duplicate_free_partial",
-      },
-    };
-  }
-
-  if (ws2Populated) {
-    return {
-      category: "spirit_overloaded",
-      severity: "warning",
-      message: `Spirit shows negative (${unreserved.toFixed(0)} unreserved / ${total.toFixed(0)} total) on a dual-weapon-set build (ws2Populated=true). PoB2 does not yet support toggling generic persistent Spirit skills separately for WS1 vs WS2, so imported builds often stack both sets' auras into a false-positive negative Spirit balance — confirm with the user which auras are enabled on each weapon set before declaring Spirit truly overloaded.`,
-      details: {
-        ...sp,
-        ws2Populated: true,
-        duplicateFreeGroups: [],
-        classification: "dual_weapon_set_possible_false_positive",
-      },
-    };
-  }
-
-  const ws2TreeNote = ws2TreeConfigured
-    ? " (WS2 passive tree nodes are allocated, but no Swap weapon or WS2-exclusive skill is equipped, so overload severity is not downgraded.)"
-    : "";
+  const classified = classifySpiritOverloadContext({
+    spiritTotal: readFiniteNumber(sp, "total", 0),
+    spiritUnreserved: readFiniteNumber(sp, "unreserved", 0),
+    reservations: parseEngineSpiritReservations(sp.reservations),
+    ws2Populated: readBooleanOr(wsSwap, "ws2Populated", false),
+    ws2TreeConfigured: readBooleanOr(wsSwap, "ws2TreeConfigured", false),
+    ws3Populated: readBooleanOr(wsSwap, "ws3Populated", false),
+    ws3TreeConfigured: readBooleanOr(wsSwap, "ws3TreeConfigured", false),
+    weaponSetSnapshots: readWeaponSetSpiritSnapshots(wsSwap),
+  });
   return {
     category: "spirit_overloaded",
-    severity: "critical",
-    message: `Spirit is overloaded (${unreserved.toFixed(0)} unreserved / ${total.toFixed(0)} total).${ws2TreeNote}`,
+    severity: classified.severity,
+    message: classified.message,
     details: {
       ...sp,
-      ws2Populated: false,
-      ...(ws2TreeConfigured ? { ws2TreeConfigured: true } : {}),
-      duplicateFreeGroups: [],
-      classification: "overloaded",
+      ws2Populated: classified.ws2Populated,
+      ...(classified.ws2TreeConfigured ? { ws2TreeConfigured: true } : {}),
+      ...(classified.ws3Populated ? { ws3Populated: true } : {}),
+      ...(classified.ws3TreeConfigured ? { ws3TreeConfigured: true } : {}),
+      duplicateFreeGroups: classified.duplicateFreeGroups,
+      ...(classified.duplicateFreeGroups.length > 0
+        ? {
+            totalRecoverableSpirit: classified.totalRecoverableSpirit,
+            unreservedAfterDedup: classified.unreservedAfterDedup,
+          }
+        : {}),
+      ...(classified.allWeaponSetReservedSpirit !== undefined
+        ? {
+            allWeaponSetReservedSpirit: classified.allWeaponSetReservedSpirit,
+            allWeaponSetSkills: classified.allWeaponSetSkills,
+          }
+        : {}),
+      ...(classified.overloadedWeaponSets !== undefined
+        ? { overloadedWeaponSets: classified.overloadedWeaponSets }
+        : {}),
+      classification: classified.classification,
     },
   };
 }

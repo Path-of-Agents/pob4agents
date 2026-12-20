@@ -1,9 +1,10 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- PoE2 Red-Text & Unsimulated Mechanic Probe: active equipment/flasks/charms/jewels
--- (with Time-Lost radius inner silent-drop), allocated passives/ascendancies/keystones,
--- active config customMods, unsimulated skills (with isMainGroup), and Fox Idol local Bonded.
+-- PoE2 Red-Text & Unsimulated Mechanic Probe: active equipment/flasks/dynamic charms & Prospero's Coins/
+-- jewels (Time-Lost inner drop), allocated passives/ascendancies/keystones, customMods,
+-- self-retiring unsimulated skills (unsimulated_skill_probe.lua), and Fox Idol local Bonded.
 local H = require("pob_host")
 local WS = require("weapon_set_abi")
+local USP = require("unsimulated_skill_probe")
 local now_ms, get_build = H.now_ms, H.get_build
 local M = {}
 
@@ -11,32 +12,13 @@ local BASE_SLOTS = {
 	"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3",
 	"Helmet", "Body Armour", "Gloves", "Boots",
 	"Amulet", "Ring 1", "Ring 2", "Ring 3", "Belt", "Arm 1", "Arm 2", "Leg 1", "Leg 2",
-	"Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3",
-}
-local META_REASON = "PoB2 does not simulate PoE2 Meta Energy generation / trigger rate."
-local META_ISSUE = "#181/#2166"
-local UNSIMULATED_PATTERNS = {
-	{ match = "tempest bell", issue = "#2123", name = "Tempest Bell", reason = "PoB2 does not simulate Bell strike cadence, combo hit rate, or shockwave overlap." },
-	{ match = "infernal cry", issue = "#714", name = "Infernal Cry", reason = "PoB2 does not simulate Infernal Cry exert cadence or combust explosion overlap." },
-	{ match = "ember fusillade", issue = "#1850", name = "Ember Fusillade", reason = "PoB2 does not simulate multi-projectile volley delay / overlapping shotgunning." },
-	{ match = "cast on critical", issue = META_ISSUE, name = "Cast on Critical (Meta Energy)", reason = META_REASON },
-	{ match = "cast on freeze", issue = META_ISSUE, name = "Cast on Freeze (Meta Energy)", reason = META_REASON },
-	{ match = "cast on shock", issue = META_ISSUE, name = "Cast on Shock (Meta Energy)", reason = META_REASON },
-	{ match = "cast on ignite", issue = META_ISSUE, name = "Cast on Ignite (Meta Energy)", reason = META_REASON },
-	{ match = "cast on minion death", issue = META_ISSUE, name = "Cast on Minion Death (Meta Energy)", reason = META_REASON },
-	{ match = "cast on dodge", issue = META_ISSUE, name = "Cast on Dodge (Meta Energy)", reason = META_REASON },
-	{ match = "invocation", issue = META_ISSUE, name = "Meta Invocation", reason = "PoB2 does not simulate Meta Invocation Energy accumulation or release cadence." },
+	"Flask 1", "Flask 2",
 }
 
 local function fold_line(s) return (tostring(s or ""):gsub("\r\n", " "):gsub("[\r\n]", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")) end
 local function ok_zh(zh, base) return (type(zh) == "string" and zh ~= "" and zh ~= base) and zh or nil end
 local function tr_zh(s) return (type(s) == "string" and s ~= "" and type(PobToolsTranslateDisplay) == "function") and ok_zh(PobToolsTranslateDisplay(s), s) or nil end
 local function item_tr_zh(item, fb) return (type(item) == "table" and type(PobToolsItemNameZh) == "function" and ok_zh(PobToolsItemNameZh(item), fb)) or tr_zh(fb) end
-local function gem_tr_zh(gem, nm)
-	if type(nm) ~= "string" or nm == "" then return nil end
-	local gid = type(gem) == "table" and (gem.grantedEffectId or (gem.gemData and gem.gemData.grantedEffectId)) or nil
-	return (type(PobToolsGemNameZh) == "function" and ok_zh(PobToolsGemNameZh(gid, nm), nm)) or tr_zh(nm)
-end
 local function asc_tr_zh(nm) return (type(nm) == "string" and nm ~= "") and ((type(PobToolsAscendancyNameZh) == "function" and ok_zh(PobToolsAscendancyNameZh(nil, nm), nm)) or tr_zh(nm)) or nil end
 local function is_zero_line(line) return itemLib and type(itemLib.isZeroValueLine) == "function" and itemLib.isZeroValueLine(line) and true or false end
 local function format_item_line(ml)
@@ -57,7 +39,8 @@ local function scan_item_mods(out, item, sn, iid, ws, in_ws, is_jw, is_fc)
 	local nm, rar = tostring(item.name or item.title or item.baseName or ("Item #" .. tostring(iid))), tostring(item.rarity or "NORMAL")
 	local nm_zh = item_tr_zh(item, nm)
 	local has_vf = type(item.GetModLineVariantCount) == "function"
-	for _, list in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+	for _, lk in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
+		local list = item[lk]
 		for _, ml in ipairs(type(list) == "table" and list or {}) do
 			if type(ml) == "table" and (not has_vf or (tonumber(item:GetModLineVariantCount(ml)) or 0) > 0) then
 				local ln = format_item_line(ml)
@@ -93,35 +76,45 @@ local function scan_items_and_jewels(build, mod_db, output, active_ws)
 	local itab = build.itemsTab
 	if type(itab) ~= "table" or type(itab.items) ~= "table" then return {}, {} end
 	local aset, cl = itab.activeItemSet, tonumber(output.CharmLimit)
-	if cl == nil and mod_db then cl = math.min(mod_db:Override(nil, "CharmLimit") or mod_db:Sum("BASE", nil, "CharmLimit") or 0, 3) end
-	cl = math.max(0, math.min(3, math.floor(cl or 0)))
-	local has_r3, hits, active_items = (not mod_db) or (mod_db:Flag(nil, "AdditionalRingSlot") and true or false), {}, {}
-	local function push_active_item(sn, item)
-		local nm = tostring(item.name or item.title or item.baseName or "")
-		local bnm = tostring(item.baseName or "")
+	if cl == nil and mod_db then cl = mod_db:Override(nil, "CharmLimit") or mod_db:Sum("BASE", nil, "CharmLimit") or 0 end
+	cl = math.max(0, math.floor(cl or 0))
+	local has_r3 = (not mod_db) or (mod_db:Flag(nil, "AdditionalRingSlot") and true or false)
+	local has_coins = (not mod_db) or (mod_db:Flag(nil, "EnableProsperosCoins") and true or false)
+	local hits, active_items, slots_to_scan = {}, {}, {}
+	for _, sn in ipairs(BASE_SLOTS) do
+		if sn ~= "Ring 3" or has_r3 then slots_to_scan[#slots_to_scan + 1] = { name = sn, is_fc = (sn == "Flask 1" or sn == "Flask 2") } end
+	end
+	for _, c in ipairs(WS.collect_numbered_slots(itab, "^Charm (%d+)$")) do
+		if c.index <= cl then slots_to_scan[#slots_to_scan + 1] = { name = c.name, is_fc = true } end
+	end
+	if has_coins then
+		for _, coin in ipairs(WS.collect_numbered_slots(itab, "^Prospero's Coin (%d+)$")) do
+			slots_to_scan[#slots_to_scan + 1] = { name = coin.name, is_fc = false }
+		end
+	end
+	local function push_active(sn, item)
+		local nm, bnm = tostring(item.name or item.title or item.baseName or ""), tostring(item.baseName or "")
 		if nm ~= "" or bnm ~= "" then
 			active_items[#active_items + 1] = { slot = sn, itemName = nm ~= "" and nm or nil, baseName = bnm ~= "" and bnm or nil, itemNameZh = item_tr_zh(item, nm ~= "" and nm or bnm) }
 		end
 	end
-	for _, sn in ipairs(BASE_SLOTS) do
-		local c_idx = tonumber(sn:match("^Charm (%d+)$"))
-		if not ((c_idx and c_idx > cl) or (sn == "Ring 3" and not has_r3)) then
-			local ws = WS.slot_weapon_set(sn)
-			local in_ws, is_fc = (ws == nil) or (ws == active_ws), (c_idx ~= nil) or sn == "Flask 1" or sn == "Flask 2"
-			local iid = slot_item_id(itab, aset, sn)
-			if iid > 0 and type(itab.items[iid]) == "table" then
-				if in_ws then push_active_item(sn, itab.items[iid]) end
-				scan_item_mods(hits, itab.items[iid], sn, iid, ws, in_ws, false, is_fc)
-			end
-			local sl = itab.slots and itab.slots[sn]
-			for _, js in ipairs(type(sl) == "table" and type(sl.jewelSocketList) == "table" and sl.jewelSocketList or {}) do
-				if type(js) == "table" and js.inactive ~= true then
-					local j_slot = tostring(js.slotName or "")
-					local j_iid = slot_item_id(itab, aset, j_slot)
-					if j_iid > 0 and type(itab.items[j_iid]) == "table" then
-						if in_ws then push_active_item(j_slot, itab.items[j_iid]) end
-						scan_item_mods(hits, itab.items[j_iid], j_slot, j_iid, ws, in_ws, true, false)
-					end
+	for _, se in ipairs(slots_to_scan) do
+		local sn = se.name
+		local ws = WS.slot_weapon_set(sn)
+		local in_ws = (ws == nil) or (ws == active_ws)
+		local iid = slot_item_id(itab, aset, sn)
+		if iid > 0 and type(itab.items[iid]) == "table" then
+			if in_ws then push_active(sn, itab.items[iid]) end
+			scan_item_mods(hits, itab.items[iid], sn, iid, ws, in_ws, false, se.is_fc)
+		end
+		local sl = itab.slots and itab.slots[sn]
+		for _, js in ipairs(type(sl) == "table" and type(sl.jewelSocketList) == "table" and sl.jewelSocketList or {}) do
+			if type(js) == "table" and js.inactive ~= true then
+				local j_slot = tostring(js.slotName or "")
+				local j_iid = slot_item_id(itab, aset, j_slot)
+				if j_iid > 0 and type(itab.items[j_iid]) == "table" then
+					if in_ws then push_active(j_slot, itab.items[j_iid]) end
+					scan_item_mods(hits, itab.items[j_iid], j_slot, j_iid, ws, in_ws, true, false)
 				end
 			end
 		end
@@ -136,9 +129,8 @@ local function scan_items_and_jewels(build, mod_db, output, active_ws)
 			if j_iid > 0 and type(itab.items[j_iid]) == "table" then
 				local am = (type(alloc_nd) == "table" and tonumber(alloc_nd.allocMode)) or 0
 				local ws = (am == 1 or am == 2 or am == 3) and am or nil
-				local in_ws = (ws == nil) or (ws == active_ws)
-				local j_sn = tostring(sl.slotName or ("Jewel " .. tostring(nid)))
-				if in_ws then push_active_item(j_sn, itab.items[j_iid]) end
+				local in_ws, j_sn = (ws == nil) or (ws == active_ws), tostring(sl.slotName or ("Jewel " .. tostring(nid)))
+				if in_ws then push_active(j_sn, itab.items[j_iid]) end
 				scan_item_mods(hits, itab.items[j_iid], j_sn, j_iid, ws, in_ws, true, false)
 			end
 		end
@@ -202,20 +194,20 @@ local function scan_allocated_passives(build, active_ws)
 		local nd = spec.allocNodes[nid]
 		if type(nd) == "table" and nd.allMasteryOptions ~= true and type(nd.sd) == "table" and type(nd.mods) == "table" then
 			local ov = type(spec.hashOverrides) == "table" and spec.hashOverrides[nid] or nil
-			local has_variant = (nd.variantEffectId ~= nil) or (type(ov) == "table" and ov.variantEffectId ~= nil)
-			local is_cp, has_sel = choice_parent_info(spec, nid, nd, has_variant, sk)
-			local max_i = (nd.isMultipleChoiceVariant == true and not has_variant and type(nd.stats) == "table") and #nd.stats or #nd.sd
+			local has_v = (nd.variantEffectId ~= nil) or (type(ov) == "table" and ov.variantEffectId ~= nil)
+			local is_cp, has_sel = choice_parent_info(spec, nid, nd, has_v, sk)
+			local max_i = (nd.isMultipleChoiceVariant == true and not has_v and type(nd.stats) == "table") and #nd.stats or #nd.sd
 			for i = 1, max_i do
 				local line, m = nd.sd[i], nd.mods[i]
 				if type(m) == "table" and m.isVariantName == true then break end
 				if type(line) == "string" and line ~= " " and line:match("%S") and type(m) == "table" then
 					local has_ex = (type(m.extra) == "string" and m.extra ~= "") or (m.extra ~= nil and m.extra ~= false and type(m.extra) ~= "string")
 					if has_ex or not m.list then
-						local dn_str = tostring(nd.dn or ("Node " .. tostring(nid)))
-						local asc_str = (type(nd.ascendancyName) == "string" and nd.ascendancyName ~= "") and nd.ascendancyName or nil
+						local dn = tostring(nd.dn or ("Node " .. tostring(nid)))
+						local asc = (type(nd.ascendancyName) == "string" and nd.ascendancyName ~= "") and nd.ascendancyName or nil
 						hits[#hits + 1] = {
-							nodeId = nid, dn = dn_str, dnZh = tr_zh(dn_str), nodeType = tostring(nd.type or "Normal"),
-							ascendancyName = asc_str, ascendancyNameZh = asc_str and asc_tr_zh(asc_str) or nil,
+							nodeId = nid, dn = dn, dnZh = tr_zh(dn), nodeType = tostring(nd.type or "Normal"),
+							ascendancyName = asc, ascendancyNameZh = asc and asc_tr_zh(asc) or nil,
 							allocMode = tonumber(nd.allocMode) or 0, activeWeaponSet = active_ws, line = fold_line(line),
 							extraFragment = (type(m.extra) == "string" and m.extra ~= "") and fold_line(m.extra) or nil,
 							isMultipleChoiceParent = is_cp and true or nil, hasSelectedOption = has_sel and true or nil,
@@ -228,60 +220,30 @@ local function scan_allocated_passives(build, active_ws)
 	return hits
 end
 
-local function collect_custom_mods_text(ctab)
-	local cset = ctab.configSets and ctab.activeConfigSetId and ctab.configSets[ctab.activeConfigSetId]
-	local parts = {}
-	if type(cset) == "table" and type(cset.customModsList) == "table" then
-		for _, block in ipairs(cset.customModsList) do
-			if type(block) == "table" and block.enabled ~= false and type(block.text) == "string" and block.text ~= "" then
-				parts[#parts + 1] = block.text
-			end
-		end
-	end
-	if #parts > 0 then return table.concat(parts, "\n") end
-	return (type(cset) == "table" and type(cset.input) == "table" and type(cset.input.customMods) == "string" and cset.input.customMods)
-		or (type(ctab.input) == "table" and type(ctab.input.customMods) == "string" and ctab.input.customMods) or ""
-end
-
 local function scan_custom_mods(build)
 	local ctab = build.configTab
 	if type(ctab) ~= "table" then return {} end
-	local raw = collect_custom_mods_text(ctab)
-	local hits = {}
-	for line in (raw ~= "" and (raw:gsub("\r\n", "\n"):gsub("\r", "\n") .. "\n") or ""):gmatch("([^\n]*)\n") do
-		local trimmed = line:gsub("^%s+", ""):gsub("%s+$", "")
-		if trimmed ~= "" then
-			if trimmed:sub(1, 1) == "#" or trimmed:sub(1, 2) == "//" then
-				hits[#hits + 1] = { line = trimmed, isComment = true }
-			else
-				local stripped = (type(StripEscapes) == "function" and StripEscapes(line) or line):gsub("^[%s?]+", ""):gsub("[%s?]+$", "")
-				if stripped ~= "" and modLib and type(modLib.parseMod) == "function" then
-					local mods, extra = modLib.parseMod(stripped)
-					if not mods or (extra ~= nil and extra ~= "") then
-						hits[#hits + 1] = { line = stripped, isComment = false, parseFailure = "invalid_custom_mod", extraFragment = (type(extra) == "string" and extra ~= "") and fold_line(extra) or stripped }
-					end
-				end
-			end
+	local cset, parts = ctab.configSets and ctab.activeConfigSetId and ctab.configSets[ctab.activeConfigSetId], {}
+	if type(cset) == "table" and type(cset.customModsList) == "table" then
+		for _, b in ipairs(cset.customModsList) do
+			if type(b) == "table" and b.enabled ~= false and type(b.text) == "string" and b.text ~= "" then parts[#parts + 1] = b.text end
 		end
 	end
-	return hits
-end
-
-local function scan_unsimulated_skills(build)
-	local hits, seen_idx, main_grp = {}, {}, build.mainSocketGroup or 1
-	for gi, grp in ipairs((build.skillsTab and build.skillsTab.socketGroupList) or {}) do
-		if grp and grp.enabled ~= false then
-			local is_main = (gi == main_grp)
-			for _, gem in ipairs(grp.gemList or {}) do
-				local nm = (gem and gem.enabled ~= false) and tostring(gem.nameSpec or (gem.gemData and gem.gemData.name) or "") or ""
-				local low = nm:lower()
-				for _, pat in ipairs(nm ~= "" and UNSIMULATED_PATTERNS or {}) do
-					if low:find(pat.match, 1, true) then
-						local k, prev = pat.issue .. "|" .. nm, seen_idx[pat.issue .. "|" .. nm]
-						if not prev then
-							seen_idx[k] = #hits + 1
-							hits[#hits + 1] = { tag = "[PoB2未模拟]", issue = pat.issue, skillName = nm, skillNameZh = gem_tr_zh(gem, nm), groupIndex = gi, isMainGroup = is_main, label = pat.name, reason = pat.reason }
-						elseif is_main and not hits[prev].isMainGroup then hits[prev].isMainGroup, hits[prev].groupIndex = true, gi end
+	local raw = #parts > 0 and table.concat(parts, "\n")
+		or (type(cset) == "table" and type(cset.input) == "table" and type(cset.input.customMods) == "string" and cset.input.customMods)
+		or (type(ctab.input) == "table" and type(ctab.input.customMods) == "string" and ctab.input.customMods) or ""
+	local hits = {}
+	for line in (raw ~= "" and (raw:gsub("\r\n", "\n"):gsub("\r", "\n") .. "\n") or ""):gmatch("([^\n]*)\n") do
+		local t = line:gsub("^%s+", ""):gsub("%s+$", "")
+		if t ~= "" then
+			if t:sub(1, 1) == "#" or t:sub(1, 2) == "//" then
+				hits[#hits + 1] = { line = t, isComment = true }
+			else
+				local st = (type(StripEscapes) == "function" and StripEscapes(line) or line):gsub("^[%s?]+", ""):gsub("[%s?]+$", "")
+				if st ~= "" and modLib and type(modLib.parseMod) == "function" then
+					local mods, extra = modLib.parseMod(st)
+					if not mods or (extra ~= nil and extra ~= "") then
+						hits[#hits + 1] = { line = st, isComment = false, parseFailure = "invalid_custom_mod", extraFragment = (type(extra) == "string" and extra ~= "") and fold_line(extra) or st }
 					end
 				end
 			end
@@ -300,24 +262,14 @@ local function resolve_can_use_bonded(build, mod_db, active_ws)
 	local checked = false
 	if type(mod_db) == "table" and type(mod_db.Flag) == "function" then
 		checked = true
-		if mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded") then
-			return true
-		end
+		if mod_db:Flag(nil, "Condition:CanUseBondedModifiers") or mod_db:Flag(nil, "CanUseBonded") then return true end
 	end
-	local alloc = build and build.spec and build.spec.allocNodes
-	if type(alloc) == "table" then
-		for _, nd in pairs(alloc) do
-			if type(nd) == "table" then
-				local am = tonumber(nd.allocMode) or 0
-				if active_ws == nil or am == 0 or am == active_ws then
-					local ml = nd.modList
-					if type(ml) == "table" and type(ml.Flag) == "function" then
-						checked = true
-						if ml:Flag(nil, "CanUseBonded") or ml:Flag(nil, "Condition:CanUseBondedModifiers") then
-							return true
-						end
-					end
-				end
+	for _, nd in pairs((build and build.spec and build.spec.allocNodes) or {}) do
+		if type(nd) == "table" and (active_ws == nil or (tonumber(nd.allocMode) or 0) == 0 or tonumber(nd.allocMode) == active_ws) then
+			local ml = nd.modList
+			if type(ml) == "table" and type(ml.Flag) == "function" then
+				checked = true
+				if ml:Flag(nil, "CanUseBonded") or ml:Flag(nil, "Condition:CanUseBondedModifiers") then return true end
 			end
 		end
 	end
@@ -337,13 +289,8 @@ local function scan_fox_idol_unsimulated(build, can_use_bonded)
 	if not has_fox then return {} end
 	local function add_ba_bonded(dst, ba)
 		for _, ml in ipairs(ba) do if type(ml) == "string" and ml:find("Bonded:", 1, true) then dst[norm_b(ml)] = true end end
-		if type(ba.bonded) == "table" then
-			for _, ml in ipairs(ba.bonded) do
-				if type(ml) == "string" then
-					dst[norm_b(ml)] = true
-					dst[norm_b("Bonded: " .. ml)] = true
-				end
-			end
+		for _, ml in ipairs(type(ba.bonded) == "table" and ba.bonded or {}) do
+			if type(ml) == "string" then dst[norm_b(ml)] = true; dst[norm_b("Bonded: " .. ml)] = true end
 		end
 	end
 	local rune_db, all_ba, blines, idols, non_ib, sock_ib = (data and data.itemMods and data.itemMods.Runes) or {}, {}, {}, {}, {}, {}
@@ -368,35 +315,20 @@ local CHARM_CORE_PASSIVES = {
 	["thicket warding"] = true, ["lucky rabbit foot"] = true, ["woodland aspect"] = true,
 }
 
-local function collect_charm_core_passives(build)
-	local out, seen = {}, {}
+local function collect_passives_summary(build, active_ws)
+	local charms, ch_seen, hl, hl_seen = {}, {}, {}, {}
 	for _, nd in pairs((build.spec and build.spec.allocNodes) or {}) do
 		if type(nd) == "table" and type(nd.dn) == "string" and nd.dn ~= "" then
 			local low = nd.dn:lower()
-			if CHARM_CORE_PASSIVES[low] and not seen[low] then
-				seen[low] = true
-				out[#out + 1] = nd.dn
+			if CHARM_CORE_PASSIVES[low] and not ch_seen[low] then ch_seen[low] = true; charms[#charms + 1] = nd.dn end
+			local nt, am = tostring(nd.type or ""), tonumber(nd.allocMode) or 0
+			if nd.allMasteryOptions ~= true and (nt == "Keystone" or nt == "Notable") and (am == 0 or am == active_ws) and not hl_seen[nd.dn] then
+				hl_seen[nd.dn] = true; hl[#hl + 1] = { name = nd.dn, nameZh = tr_zh(nd.dn) }
 			end
 		end
 	end
-	table.sort(out)
-	return out
-end
-
-local function collect_allocated_passive_highlights(build, active_ws)
-	local out, seen = {}, {}
-	for _, nd in pairs((build.spec and build.spec.allocNodes) or {}) do
-		if type(nd) == "table" and nd.allMasteryOptions ~= true and type(nd.dn) == "string" and nd.dn ~= "" then
-			local nt = tostring(nd.type or "")
-			local am = tonumber(nd.allocMode) or 0
-			if (nt == "Keystone" or nt == "Notable") and (am == 0 or am == active_ws) and not seen[nd.dn] then
-				seen[nd.dn] = true
-				out[#out + 1] = { name = nd.dn, nameZh = tr_zh(nd.dn) }
-			end
-		end
-	end
-	table.sort(out, function(a, b) return a.name < b.name end)
-	return out
+	table.sort(charms); table.sort(hl, function(a, b) return a.name < b.name end)
+	return charms, hl
 end
 
 local function handle_red_text_probe(_params)
@@ -405,10 +337,17 @@ local function handle_red_text_probe(_params)
 	local output, mod_db = (env and env.player and env.player.output) or {}, env and env.player and env.player.modDB
 	local active_ws = WS.read_active_weapon_set(build.itemsTab and build.itemsTab.activeItemSet)
 	local can_use_bonded = resolve_can_use_bonded(build, mod_db, active_ws)
-	local asc_name = tostring((build.spec and build.spec.curAscendClassName) or "")
-	local tree_ver = tostring((build.spec and build.spec.treeVersion) or "")
+	local asc_name, tree_ver = tostring((build.spec and build.spec.curAscendClassName) or ""), tostring((build.spec and build.spec.treeVersion) or "")
 	local item_hits, active_items = scan_items_and_jewels(build, mod_db, output, active_ws)
-	return { game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws, ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = collect_charm_core_passives(build), canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = collect_allocated_passive_highlights(build, active_ws), items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build), unsimulatedSkills = scan_unsimulated_skills(build), foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0 }
+	local charm_core, passive_hl = collect_passives_summary(build, active_ws)
+	return {
+		game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws,
+		ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = charm_core,
+		canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = passive_hl,
+		items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build),
+		unsimulatedSkills = USP.scan_unsimulated_skills(build, env, active_ws),
+		foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0,
+	}
 end
 M.rpc_handlers = { red_text_probe = handle_red_text_probe }
 return M
