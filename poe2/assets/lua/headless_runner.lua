@@ -369,7 +369,7 @@ do
 	if type(zt) == "table" and type(zt.install_pre_bridge) == "function" then
 		package.loaded.zh_translate = zt
 		local ok, res = pcall(zt.install_pre_bridge, data_root)
-		if ok and res ~= false then CAPS.localeSwitch = true; register_handlers(zt.rpc_handlers)
+		if ok and res ~= false then CAPS.localeSwitch = true; if type(zt.rpc_handlers) == "table" and zt.rpc_handlers.set_cn_override then CAPS.cnOverride = true end; register_handlers(zt.rpc_handlers)
 		elseif not ok then log_stderr("[zh_translate] " .. tostring(res)) end
 	end
 	local zr = load_ext("zh_reverse.lua")
@@ -487,6 +487,8 @@ while true do
 					if method == "version" and type(out) == "table" then
 						if type(out.caps) ~= "table" then out.caps = {} end
 						for k, v in pairs(CAPS) do out.caps[k] = v end
+						local loc = out.lang == nil and type(PobToolsGetLocale) == "function" and PobToolsGetLocale() or nil
+						if type(loc) == "table" and type(loc.lang) == "string" then out.lang = loc.lang end
 					end
 					return out
 				end, debug.traceback)

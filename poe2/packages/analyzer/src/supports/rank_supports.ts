@@ -38,6 +38,10 @@ import {
   resolveSupportMeta,
 } from "./rank_supports_conflicts.js";
 import {
+  resolveEffectiveSupportLocale,
+  resolveSupportRowLocalization,
+} from "./rank_supports_l10n.js";
+import {
   type OfflineSupportCandidate,
   selectCandidateEvaluationPool,
 } from "./rank_supports_pool.js";
@@ -171,6 +175,8 @@ function buildRankedRows(
   rank: RankSupportsMetric,
   top: number,
   darknessActive: boolean,
+  workerLocale: "cn" | "tw" | null,
+  realm: "cn" | "tw" | "intl" | undefined,
 ): {
   readonly ranked: readonly RankedSupportCandidateRow[];
   readonly evaluatedCount: number;
@@ -196,6 +202,7 @@ function buildRankedRows(
       2,
     );
     const resolvedName = meta?.name ?? rowName;
+    const rowL10n = resolveSupportRowLocalization(row, resolvedName, meta, workerLocale, realm);
     const resolvedGemId = meta?.gemId ?? readStringOr(row, "gemId");
     const resolvedSkillId = meta?.skillId ?? rowSkillId;
     const emotionConflict = darknessActive
@@ -207,9 +214,10 @@ function buildRankedRows(
       : undefined;
     evaluatedRows.push({
       name: resolvedName,
-      zhCn: meta?.zhCn ?? "",
-      zhTw: meta?.zhTw ?? "",
-      localizedName: meta?.localizedName ?? rowName,
+      ...(rowL10n.nameZh !== undefined ? { nameZh: rowL10n.nameZh } : {}),
+      zhCn: rowL10n.zhCn,
+      zhTw: rowL10n.zhTw,
+      localizedName: rowL10n.localizedName,
       gemId: resolvedGemId,
       skillId: resolvedSkillId,
       ...(meta?.tier !== undefined ? { tier: meta.tier } : {}),
@@ -557,6 +565,7 @@ export async function rankBuildSupports(
   const defaultGemQuality = readInteger(luaRes, "defaultGemQuality", gemQuality ?? 0);
   const elapsedMs = readInteger(luaRes, "elapsedMs", 0);
 
+  const effectiveLocale = resolveEffectiveSupportLocale(luaRes, worker.getLocale?.());
   const { ranked, evaluatedCount, metricHasPositiveDelta, allZeroTargetMetric, skippedEval } =
     buildRankedRows(
       readRecordArray(luaRes, "results"),
@@ -568,6 +577,8 @@ export async function rankBuildSupports(
       rank,
       top,
       darknessActive,
+      effectiveLocale,
+      options.realm,
     );
 
   const warnings = buildRankWarnings({

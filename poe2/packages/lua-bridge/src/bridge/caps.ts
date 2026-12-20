@@ -26,6 +26,8 @@ export interface EngineCaps {
   readonly deepAuditProbe?: boolean;
   /** `set_locale` can switch the engine's language. */
   readonly localeSwitch?: boolean;
+  /** `set_cn_override` accepts the single-source official 1.0 CN override table. */
+  readonly cnOverride?: boolean;
   /** The self-retiring 1.0 passive tree overlay is active. */
   readonly tree10Overlay?: boolean;
   /** Native upstream `TreeData/1_0/tree.lua` is present and the overlay retired. */
@@ -44,6 +46,7 @@ const CAP_FLAGS = [
   "supportRankKernel",
   "deepAuditProbe",
   "localeSwitch",
+  "cnOverride",
   "tree10Overlay",
   "tree10OverlayRetired",
 ] as const;
