@@ -479,6 +479,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     let questRewards = 0;
     let onlyWeaponSet = 0;
     let hideConnection = 0;
+    let blightedNodes = 0;
     let withStringId = 0;
     for (const line of nodeLines) {
       if (line.includes("isNotable=true")) notables += 1;
@@ -489,6 +490,7 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
       if (line.includes("isQuestReward=true")) questRewards += 1;
       if (line.includes("isOnlyWeaponSet=true")) onlyWeaponSet += 1;
       if (line.includes("isHideConnection=true")) hideConnection += 1;
+      if (line.includes("isBlighted=true")) blightedNodes += 1;
       if (line.includes('stringId="')) withStringId += 1;
     }
 
@@ -505,7 +507,13 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     assert.equal(questRewards, 19, "expected exact 19 isQuestReward passive nodes");
     assert.equal(onlyWeaponSet, 7, "expected exact 7 isOnlyWeaponSet Master at Arms nodes");
     assert.equal(hideConnection, 7, "expected exact 7 isHideConnection Master at Arms nodes");
+    assert.equal(blightedNodes, 23, "expected exact 23 isBlighted anoint-only/sinister nodes");
     assert.equal(withStringId, nodeLines.length, "expected every node to preserve stringId");
+    const line3663 = nodeLines.find((l) => l.startsWith("[3663]={"));
+    assert.ok(
+      line3663?.includes("isBlighted=true"),
+      "Kaom's Blessing (#3663) must preserve isBlighted=true",
+    );
 
     // Exploit edge 37084 <-> 58815 is broken and obsolete Warband nodes 19007/19993/20051 are removed from top-level nodes
     const line37084 = nodeLines.find((l) => l.startsWith("[37084]={"));

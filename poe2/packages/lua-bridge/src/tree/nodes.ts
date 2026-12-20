@@ -46,7 +46,8 @@ const RE_IS_QUEST_REWARD = luaField("isQuestReward", TRUE);
 const RE_IS_ONLY_WEAPON_SET = luaField("isOnlyWeaponSet", TRUE);
 const RE_IS_HIDE_CONNECTION = luaField("isHideConnection", TRUE);
 const RE_OPTION_ID = luaField("id", NUM);
-const RE_BLIGHTED_OVERLAY = /BlightedNotableFrameAllocated/;
+const RE_BLIGHTED_OVERLAY =
+  /BlightedNotableFrame|anointpassiveskillscreenframe|deliriumpassiveskillscreenjewelsocket|voicesjewelframe/i;
 // tree.lua stores each edge as `[i]={ id=N, orbit=K }`; only `id` is a node id.
 const RE_CONNECTION_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/g;
 const RE_QUOTED = /"((?:\\[\s\S]|[^"\\])*)"/g;

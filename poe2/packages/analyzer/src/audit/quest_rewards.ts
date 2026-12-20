@@ -303,6 +303,20 @@ function auditSkippedOrTreeNodeFallback(
           })?.nodes ?? [])
         : [];
   if (treeNodes.length > 0) {
+    if (options.allocatedNodeIds === undefined) {
+      return {
+        source: "skipped",
+        skipped: true,
+        skipReason:
+          "Passive tree state unavailable; cannot verify tree-node quest rewards without allocatedNodeIds.",
+        checkedCount: 0,
+        missedRewards: [],
+        missingSpiritTotal: 0,
+        missingSkillPointsTotal: 0,
+        missingResists: {},
+        catalystJewelGuard: CATALYST_JEWEL_GUARD,
+      };
+    }
     const treeAudit = auditTreeNodeQuestRewards({
       configPayload,
       treeNodes,

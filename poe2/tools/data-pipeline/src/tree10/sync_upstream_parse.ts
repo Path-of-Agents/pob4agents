@@ -24,6 +24,23 @@ const PLACEHOLDER_CLASSES: readonly Tree10Class[] = [
   { integerId: 5, name: "Templar", base_str: 11, base_dex: 7, base_int: 11, ascendancies: [] },
 ];
 
+const RE_BLIGHTED_NODE_OVERLAY =
+  /BlightedNotableFrame|anointpassiveskillscreenframe|deliriumpassiveskillscreenjewelsocket|voicesjewelframe/i;
+
+function hasBlightedNodeOverlay(raw: LuaValue | undefined): boolean {
+  if (typeof raw === "string") {
+    return RE_BLIGHTED_NODE_OVERLAY.test(raw);
+  }
+  if (!isLuaTable(raw)) return false;
+  for (const v of raw.array) {
+    if (typeof v === "string" && RE_BLIGHTED_NODE_OVERLAY.test(v)) return true;
+  }
+  for (const v of Object.values(raw.entries)) {
+    if (typeof v === "string" && RE_BLIGHTED_NODE_OVERLAY.test(v)) return true;
+  }
+  return false;
+}
+
 const NODE_BOOL_KEYS = [
   "isAscendancyStart",
   "isNotable",
@@ -200,6 +217,9 @@ export function parseUpstreamNode(skill: number, tbl: LuaTableValue): Tree10Node
   const flags: Partial<Record<NodeBoolKey, true>> = {};
   for (const key of NODE_BOOL_KEYS) {
     if (luaBoolean(e[key]) === true) flags[key] = true;
+  }
+  if (hasBlightedNodeOverlay(e.nodeOverlay)) {
+    flags.isBlighted = true;
   }
   const classesStart = readStrList(e.classesStart);
   const stringId = luaString(e.stringId)?.trim();

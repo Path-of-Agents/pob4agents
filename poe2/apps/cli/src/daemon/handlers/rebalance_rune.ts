@@ -23,6 +23,7 @@ import {
   readOptionalBoolean,
   readOptionalNumber,
 } from "@pob4agents/core";
+import { parseTreeVersionTuple } from "@pob4agents/game-data";
 import { normalizeSlotName, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   buildDeficitOptionsFromReservations,
@@ -89,7 +90,17 @@ function parseCandidateBundles(raw: unknown): CraftSlotCandidateBundle[] {
   return out;
 }
 
-export function resolveSpiritQuestAbi(engineDir: string | undefined): SpiritQuestAbi {
+export function resolveSpiritQuestAbi(
+  engineDir: string | undefined,
+  treeVersion?: string | undefined,
+): SpiritQuestAbi {
+  const trimmedTree = treeVersion?.trim() ?? "";
+  if (trimmedTree.length > 0) {
+    const tuple = parseTreeVersionTuple(trimmedTree);
+    if (tuple !== null && tuple[0] === 0) {
+      return "quest_rewards_lua";
+    }
+  }
   if (engineDir === undefined || engineDir.trim().length === 0) {
     return "quest_rewards_lua";
   }
@@ -367,7 +378,8 @@ export async function runLiveSpiritAudit(
     ? buildDeficitOptionsFromReservations(currentReservations, duplicateFreeGroups)
     : [];
   const packOptions = breakdownDegraded ? [] : compatible;
-  const questAbi = resolveSpiritQuestAbi(engineDir);
+  const treeVersion = readNonBlankString(info, "treeVersion");
+  const questAbi = resolveSpiritQuestAbi(engineDir, treeVersion);
   const allocatedNodeIds =
     questAbi === "tree_nodes" ? await readAllocatedNodeIdsForSpirit(worker) : undefined;
   const spiritConfigFlags =

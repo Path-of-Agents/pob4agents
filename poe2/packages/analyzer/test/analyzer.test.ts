@@ -554,6 +554,15 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       assert.equal(withSpiritAndRes.missingSpiritTotal, 0);
       assert.deepEqual(withSpiritAndRes.missingResists, {});
 
+      // Missing allocatedNodeIds (e.g. get_tree_state failure) under tree_nodes ABI must skip cleanly instead of false-flagging 19 nodes
+      const missingTreeState = auditCampaignQuestRewards({}, { engineDir: tmpEngine });
+      assert.equal(missingTreeState.source, "skipped");
+      assert.equal(missingTreeState.skipped, true);
+      assert.equal(missingTreeState.checkedCount, 0);
+      assert.equal(missingTreeState.missingSpiritTotal, 0);
+      assert.deepEqual(missingTreeState.missedRewards, []);
+      assert.match(missingTreeState.skipReason ?? "", /allocatedNodeIds|tree state/i);
+
       // Offline 0_x treeVersion without engineDir must stay skipped and NEVER fall back to tree_1_0.lua.gz
       const offline05 = auditCampaignQuestRewards({}, { treeVersion: "0_5", allocatedNodeIds: [] });
       assert.equal(offline05.source, "skipped");

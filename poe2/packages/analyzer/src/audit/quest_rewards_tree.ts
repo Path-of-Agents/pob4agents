@@ -20,7 +20,7 @@ export interface TreeQuestMissedEntry {
 export interface TreeQuestAuditInput {
   readonly configPayload: Readonly<Record<string, unknown>>;
   readonly treeNodes: readonly TreeQuestRewardNode[];
-  readonly allocatedNodeIds?: readonly number[] | undefined;
+  readonly allocatedNodeIds: readonly number[];
   readonly importedQuestStats?: readonly string[] | undefined;
   readonly expectedCampaignSkillPoints?: number | undefined;
   readonly reportedCampaignSkillPoints?: number | undefined;
@@ -272,7 +272,7 @@ function classifyTreeQuestNode(node: TreeQuestRewardNode): {
  */
 export function auditTreeNodeQuestRewards(input: TreeQuestAuditInput): TreeQuestAuditCoreResult {
   const allocatedSet = new Set<number>();
-  for (const rawId of input.allocatedNodeIds ?? []) {
+  for (const rawId of input.allocatedNodeIds) {
     if (Number.isInteger(rawId) && rawId > 0) {
       allocatedSet.add(rawId);
     }

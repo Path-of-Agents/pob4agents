@@ -31,6 +31,7 @@ function createSpiritMockWorker(opts: {
   readonly configInputs: Readonly<Record<string, unknown>>;
   readonly allocatedNodes: readonly number[];
   readonly level?: number | undefined;
+  readonly treeVersion?: string | undefined;
 }): { readonly worker: AnalyzerWorker; readonly calledMethods: string[] } {
   const calledMethods: string[] = [];
   const worker: AnalyzerWorker = {
@@ -49,7 +50,7 @@ function createSpiritMockWorker(opts: {
           return {
             level: opts.level ?? 90,
             ascendClassName: "Invoker",
-            treeVersion: "1_0",
+            treeVersion: opts.treeVersion ?? "1_0",
           };
         case "get_stats":
           return {
@@ -85,7 +86,25 @@ describe("live spirit handler dual-ABI quest detection", () => {
     const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-abi-v0270-"));
     try {
       fs.mkdirSync(path.join(tmpEngine, "PoE2", "Data"), { recursive: true });
-      assert.equal(resolveSpiritQuestAbi(tmpEngine), "tree_nodes");
+      assert.equal(resolveSpiritQuestAbi(tmpEngine, "1_0"), "tree_nodes");
+      assert.equal(resolveSpiritQuestAbi(tmpEngine, "0_5"), "quest_rewards_lua");
+
+      // Legacy 0_x treeVersion on a v0.27 engine dir must NOT probe 1.0 hardcoded tree nodes
+      const legacyTreeCase = createSpiritMockWorker({
+        configInputs: { enemyIsBoss: "Pinnacle" },
+        allocatedNodes: [],
+        treeVersion: "0_5",
+      });
+      const legacyTreeOut = await runLiveSpiritAudit(legacyTreeCase.worker, {
+        target: "main",
+        metric: "CombinedDPS",
+        fullRepack: false,
+        catalog: loadCatalog(),
+        engineDir: tmpEngine,
+      });
+      assert.equal(legacyTreeCase.calledMethods.includes("get_tree_state"), false);
+      assert.deepEqual(legacyTreeOut.missingCampaignSpirit, []);
+      assert.equal(legacyTreeOut.missingSpiritCommand, undefined);
 
       const { worker, calledMethods } = createSpiritMockWorker({
         configInputs: { enemyIsBoss: "Pinnacle", conditionKilledRecently: true },
