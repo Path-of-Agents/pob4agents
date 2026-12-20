@@ -7,48 +7,20 @@
  * state, and degraded probe warnings — zero extra engine RPCs and zero fake DPS estimates.
  */
 import type {
+  CalcConfidenceLevel,
   EngineDiagnostics,
+  PartialCalcItem,
+  PartialCalcItemKind,
+  PartialCalcSummary,
   RedTextAffectedDimension,
-  RedTextDirectionHint,
   RedTextModEntry,
   SquireSummary,
   UnsupportedModsAudit,
 } from "@pob4agents/schema";
+import { hasEngineDiagnosticIssues, parseRunicWardDiagnostic } from "../inspect_slim.js";
+import { readInteger, readOptionalRecord } from "../worker_adapter.js";
 
-export type CalcConfidenceLevel = "high" | "medium" | "low";
-
-export type PartialCalcItemKind =
-  | "core_red_text"
-  | "impactful_red_text"
-  | "unsimulated_skill"
-  | "untranslated_item"
-  | "invalid_custom_mod"
-  | "squire_unsimulated"
-  | "probe_degraded";
-
-export interface PartialCalcItem {
-  readonly kind: PartialCalcItemKind;
-  readonly sourceName: string;
-  readonly slot?: string | undefined;
-  readonly nodeId?: number | undefined;
-  readonly affectedDimensions: readonly RedTextAffectedDimension[];
-  readonly directionHint: RedTextDirectionHint;
-  readonly summary: string;
-}
-
-export interface PartialCalcSummary {
-  readonly isPartial: boolean;
-  readonly coreBlindspotCount: number;
-  readonly impactfulBlindspotCount: number;
-  readonly unsimulatedSkillCount: number;
-  readonly untranslatedItemCount: number;
-  readonly invalidCustomModCount: number;
-  readonly squireUnsimulated: boolean;
-  readonly degradedProbes: readonly string[];
-  readonly affectedDimensions: readonly RedTextAffectedDimension[];
-  readonly items: readonly PartialCalcItem[];
-  readonly reason: string;
-}
+export type { CalcConfidenceLevel, PartialCalcItem, PartialCalcItemKind, PartialCalcSummary };
 
 export interface CalcConfidenceResult {
   readonly calcConfidence: CalcConfidenceLevel;
@@ -107,13 +79,53 @@ function collectDegradedProbes(
         out.push("red_text_probe");
       } else if (w.includes("[diagnose-degraded]")) {
         out.push("diagnose_probe");
+      } else if (w.includes("[summary-degraded]")) {
+        out.push("summary_probe");
       }
     }
   }
-  if (diag?.degraded === true && !out.includes("engine_diagnostics")) {
-    out.push("engine_diagnostics");
+  if (diag !== undefined && hasEngineDiagnosticIssues(diag)) {
+    const beforeLen = out.length;
+    const shield = readOptionalRecord(diag, "mainOutputShield");
+    if (
+      shield !== undefined &&
+      (shield.triggered === true ||
+        shield.installed === false ||
+        (typeof shield.status === "string" &&
+          shield.status.length > 0 &&
+          shield.status !== "healthy"))
+    ) {
+      out.push("main_output_shield");
+    }
+    const detector = readOptionalRecord(diag, "missingBaseDetector");
+    if (
+      detector !== undefined &&
+      (detector.installed === false || readInteger(detector, "droppedCount", 0) > 0)
+    ) {
+      out.push("missing_base_detector");
+    }
+    const ward = parseRunicWardDiagnostic(diag.runicWardModel);
+    if (ward !== undefined && (ward.status === "legacy" || ward.status === "unknown")) {
+      out.push("runic_ward_model");
+    }
+    if (Array.isArray(diag.engineWarnings) && diag.engineWarnings.length > 0) {
+      out.push("engine_warnings");
+    }
+    if (out.length === beforeLen) {
+      out.push("engine_diagnostics");
+    }
   }
   return [...new Set(out)];
+}
+
+function formatSquireUnsimulatedSummary(squire: SquireSummary): string {
+  if (squire.equipmentStatus === "unavailable_from_source") {
+    return "骑士侍从（Summon Squire）6 槽装备未随当前导入源带入，且 PoB2 尚未模拟其独立输出与承伤。";
+  }
+  if (squire.equipmentStatus === "empty_in_source") {
+    return "骑士侍从（Summon Squire）在当前构筑中 6 槽装备均为空，且 PoB2 尚未模拟其独立输出与承伤。";
+  }
+  return "骑士侍从（Summon Squire）当前仅做静态体检，PoB2 尚未模拟其独立输出与承伤。";
 }
 
 export function computeCalcConfidence(input: CalcConfidenceInput): CalcConfidenceResult {
@@ -158,13 +170,13 @@ export function computeCalcConfidence(input: CalcConfidenceInput): CalcConfidenc
       items.push(toPartialCalcItem(entry, false));
     }
   }
-  if (squireUnsimulated && items.length < MAX_PARTIAL_ITEMS) {
+  if (squire !== undefined && items.length < MAX_PARTIAL_ITEMS) {
     items.push({
       kind: "squire_unsimulated",
       sourceName: "Summon Squire",
       affectedDimensions: ["dps", "mechanics"],
       directionHint: "likely_understated",
-      summary: "骑士侍从（Summon Squire）当前仅做静态体检，PoB2 尚未模拟其独立输出与承伤。",
+      summary: formatSquireUnsimulatedSummary(squire),
     });
   }
   for (const probeName of degradedProbes) {

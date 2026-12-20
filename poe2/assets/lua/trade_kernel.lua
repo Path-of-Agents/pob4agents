@@ -387,6 +387,12 @@ local function eval_items(build, slot_name, params)
 				row.dpsPct = pct_delta(base_out[key], out[key])
 				row.ehpPct = pct_delta(base_out.TotalEHP, out.TotalEHP)
 				if row.ehpPct == nil then row.ehpUnknown = finite(base_out.TotalEHP) and "new_infinite" or "base_infinite" end
+				if finite(base_out.Life) and finite(out.Life) then
+					row.lifeDelta = tonumber(out.Life) - tonumber(base_out.Life)
+				end
+				if finite(base_out.Spirit) and finite(out.Spirit) then
+					row.spiritDelta = tonumber(out.Spirit) - tonumber(base_out.Spirit)
+				end
 			end
 		end
 		results[i] = row

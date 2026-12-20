@@ -9,11 +9,12 @@ import {
 } from "@pob4agents/analyzer";
 import { ok } from "@pob4agents/core";
 import { SQUIRE_ASCENDANCY_NODE_ID } from "@pob4agents/game-data";
-import { SquireSummarySchema } from "@pob4agents/schema";
+import { type DiagnoseFinding, SquireSummarySchema } from "@pob4agents/schema";
 import type { WheelPackageCandidate } from "@pob4agents/solvers";
 import { measureFromWhatIf, readBaselineContext } from "../src/ablate/eval.js";
 import { enrichItemAblationSacrifice } from "../src/eval/items_sacrifice.js";
 import { buildSquireAuditFindings, inspectSquireSummary } from "../src/squire.js";
+import { inspectSquireSummaryForWorker, runAndAppendSquireAudit } from "../src/squire_worker.js";
 import { evaluateWheelPackagesFromBatch } from "../src/tree/plan_eval.js";
 import { parseItemAttrProfile, planSafeEquipOrder } from "../src/what_if/equip_order.js";
 
@@ -472,5 +473,170 @@ describe("ISS #2656 EHP jump in what-if & tree plan_eval, equip_order, item sacr
     assert.ok(cats.has("squire_attr_requirement_risk"));
     // Zero fake DPS estimation fields exist on SquireSummary.
     assert.equal(Object.hasOwn(summary, "estimatedDps"), false);
+  });
+
+  it("fetches item_raw for all 6 Squire slots when list_items lacks raw, fires attr_requirement_risk, and omits raw unless includeRaw=true", async () => {
+    const rawById = new Map<number, string>([
+      [101, "Rarity: Rare\nSquire Sword\nBroadsword\nRequirements:\nLevel: 65\nStr: 80"],
+      [102, "Rarity: Rare\nSquire Offhand\nBroadsword\nRequirements:\nLevel: 65\nStr: 80"],
+      [103, "Rarity: Rare\nSquire Helm\nGreathelm\nRequirements:\nLevel: 70\nStr: 95"],
+      [104, "Rarity: Rare\nSquire Plate\nVaal Plate\nRequirements:\nLevel: 82\nStr: 210"],
+      [105, "Rarity: Rare\nSquire Gloves\nGauntlets\nRequirements:\nLevel: 65\nStr: 70"],
+      [106, "Rarity: Rare\nSquire Boots\nGreaves\nRequirements:\nLevel: 65\nStr: 70"],
+    ]);
+    const fetchedIds: number[] = [];
+    const worker = makeMockWorker({
+      item_raw: (params) => {
+        const id = typeof params.id === "number" ? params.id : 0;
+        fetchedIds.push(id);
+        return { raw: rawById.get(id) ?? "" };
+      },
+    });
+    const itemsPayload = {
+      activeItemSetId: 1,
+      itemSets: [{ id: 1, title: "Default" }],
+      squireItemSets: [
+        {
+          id: 1,
+          title: "[Squire] Default",
+          slots: [
+            { name: "Weapon 1", itemId: 101 },
+            { name: "Weapon 2", itemId: 102 },
+            { name: "Helmet", itemId: 103 },
+            { name: "Body Armour", itemId: 104 },
+            { name: "Gloves", itemId: 105 },
+            { name: "Boots", itemId: 106 },
+          ],
+        },
+      ],
+      items: [
+        { id: 101, name: "Squire Sword", type: "One Handed Sword", baseName: "Broadsword" },
+        { id: 102, name: "Squire Offhand", type: "One Handed Sword", baseName: "Broadsword" },
+        { id: 103, name: "Squire Helm", type: "Helmet", baseName: "Greathelm" },
+        { id: 104, name: "Squire Plate", type: "Body Armour", baseName: "Vaal Plate" },
+        { id: 105, name: "Squire Gloves", type: "Gloves", baseName: "Gauntlets" },
+        { id: 106, name: "Squire Boots", type: "Boots", baseName: "Greaves" },
+      ],
+    };
+    const treePayload = { allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID] };
+    const skillsPayload = { groups: [] };
+
+    const summary = await inspectSquireSummaryForWorker(worker, {
+      buildInfo: { level: 75 },
+      treePayload,
+      itemsPayload,
+      skillsPayload,
+    });
+    assert.ok(summary !== undefined);
+    assert.deepEqual(
+      [...fetchedIds].sort((a, b) => a - b),
+      [101, 102, 103, 104, 105, 106],
+    );
+    assert.equal(
+      summary.slots.every((sl) => sl.raw === undefined),
+      true,
+    );
+    const attrWarn = summary.staticWarnings?.find((w) => w.code === "attr_requirement_risk");
+    assert.ok(attrWarn !== undefined);
+    assert.ok(attrWarn.message.includes("Body Armour"));
+    assert.ok(attrWarn.message.includes("Str 210"));
+
+    const findings: DiagnoseFinding[] = [];
+    await runAndAppendSquireAudit(worker, findings, {
+      itemsPayload,
+      skillsPayload,
+      treePayload,
+      notesText: "",
+    });
+    assert.ok(findings.some((f) => f.category === "squire_attr_requirement_risk"));
+  });
+
+  it("recognizes zh-TW Holyflame Link (連結：聖焰) and zh-TW item attr keywords (需求等級 / 全屬性)", () => {
+    const twProf = parseItemAttrProfile("需求等級: 75\n+18 全屬性\n+25 力量");
+    assert.equal(twProf.reqLevel, 75);
+    assert.equal(twProf.bonusStr, 43);
+    assert.equal(twProf.bonusDex, 18);
+    assert.equal(twProf.bonusInt, 18);
+
+    const summary = inspectSquireSummary({
+      treePayload: { allocatedNodes: [SQUIRE_ASCENDANCY_NODE_ID] },
+      skillsPayload: {
+        groups: [
+          {
+            index: 1,
+            enabled: true,
+            gems: [{ nameSpec: "連結：聖焰", level: 20, isSupport: false }],
+          },
+        ],
+      },
+    });
+    assert.ok(summary !== undefined);
+    assert.equal(summary.holyflameLinkDetected, true);
+    assert.ok(summary.staticWarnings?.some((w) => w.code === "holyflame_link_unsimulated"));
+  });
+
+  it("wires non-swapped equipped item attribute requirements (otherReq*) into what-if multi-equip order check", async () => {
+    let equipCount = 0;
+    const oldRing1 = "Rarity: Rare\nOld Ring 1\n--------\n+30 to Strength";
+    const newRing1 = "Rarity: Rare\nNew Ring 1\n--------\n+40% to Fire Resistance";
+    const oldRing2 = "Rarity: Rare\nOld Ring 2\n--------\n+10% to Cold Resistance";
+    const newRing2 = "Rarity: Rare\nNew Ring 2\n--------\n+30 to Strength";
+    const nonSwappedChest =
+      "Rarity: Rare\nTitan Plate\nRequirements:\nStr: 150\n--------\n+100 to Maximum Life";
+
+    const worker = makeMockWorker({
+      get_build_info: () => ({ level: 85, treeVersion: "1_0" }),
+      get_build_header: () => ({}),
+      get_sidebar: () => ({ warnings: [] }),
+      export_code: () => ({ code: "base-code" }),
+      import_code: () => {
+        equipCount = 0;
+        return { ok: true };
+      },
+      add_item: () => {
+        equipCount += 1;
+        return { ok: true, id: 100 + equipCount };
+      },
+      list_items: () => ({
+        slots: [
+          { name: "Ring 1", selItemId: 1 },
+          { name: "Ring 2", selItemId: 2 },
+          { name: "Body Armour", selItemId: 3 },
+        ],
+        items: [
+          { id: 1, name: "Old Ring 1", raw: oldRing1 },
+          { id: 2, name: "Old Ring 2", raw: oldRing2 },
+          { id: 3, name: "Titan Plate" },
+        ],
+      }),
+      item_raw: (params) => {
+        if (params.id === 3) return { raw: nonSwappedChest };
+        return { raw: "" };
+      },
+      get_stats: () => ({
+        stats: {
+          CombinedDPS: equipCount > 0 ? 105_000 : 100_000,
+          TotalEHP: 40_000,
+          Str: 160,
+          Dex: 100,
+          Int: 100,
+        },
+      }),
+    });
+
+    // Swapping Ring 1 first drops Str 160 -> 130 < 150 (non-swapped Body Armour req!); Ring 2 first keeps Str >= 160.
+    const res = await runWhatIf(worker, {
+      ops: [
+        { slot: "Ring 1", itemText: newRing1 },
+        { slot: "Ring 2", itemText: newRing2 },
+      ],
+    });
+    assert.ok(res.equipOrderCheck !== undefined);
+    assert.equal(res.equipOrderCheck?.originalOrderSafe, false);
+    assert.equal(res.equipOrderCheck?.hasSafeOrder, true);
+    assert.deepEqual(
+      res.equipOrderCheck?.recommendedOrder.map((s) => s.slot),
+      ["Ring 2", "Ring 1"],
+    );
   });
 });

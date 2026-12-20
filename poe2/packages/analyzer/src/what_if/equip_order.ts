@@ -71,12 +71,12 @@ export interface EquipOrderCheckResult {
 const REQ_STR_RE = /^(?:str|strength|力量)\s*[:：]\s*(\d+)/i;
 const REQ_DEX_RE = /^(?:dex|dexterity|敏捷)\s*[:：]\s*(\d+)/i;
 const REQ_INT_RE = /^(?:int|intelligence|智慧)\s*[:：]\s*(\d+)/i;
-const REQ_LVL_RE = /^(?:levelreq|level|需求等级|等级)\s*[:：]\s*(\d+)/i;
+const REQ_LVL_RE = /^(?:levelreq|level|需求等级|需求等級|等级|等級)\s*[:：]\s*(\d+)/i;
 const ALL_ATTR_EN_RE = /^\+(\d+)\s+to\s+all\s+attributes\b/i;
 const DUAL_ATTR_EN_RE =
   /^\+(\d+)\s+to\s+(strength|dexterity|intelligence)\s+and\s+(strength|dexterity|intelligence)\b/i;
 const SINGLE_ATTR_EN_RE = /^\+(\d+)\s+to\s+(strength|dexterity|intelligence)\b/i;
-const ALL_ATTR_ZH_RE = /^\+(\d+)\s*(?:全属性|所有属性)/;
+const ALL_ATTR_ZH_RE = /^\+(\d+)\s*(?:全属性|全屬性|所有属性|所有屬性)/;
 const SINGLE_ATTR_ZH_RE = /^\+(\d+)\s*(力量|敏捷|智慧)(?=$|[\s,，。；;（(])/;
 
 function parseNonNegInt(raw: string | undefined): number {

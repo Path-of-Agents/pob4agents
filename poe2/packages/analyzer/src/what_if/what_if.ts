@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { type BridgeTransport, GAME_ID, isRecord } from "@pob4agents/core";
+import { type BridgeTransport, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
+import { normalizePoe2EquipmentSlot } from "@pob4agents/game-data";
 import {
   DERIVED_CACHE_STAT_KEYS,
   type DigestDiff,
@@ -17,6 +18,7 @@ import {
   readFiniteNumber,
   readInteger,
   readRecord,
+  readRecordArray,
   roundTo,
   workerStampOptions,
 } from "../worker_adapter.js";
@@ -25,6 +27,7 @@ import {
   type EquipSwapItemSpec,
   MAX_EQUIP_ORDER_SWAPS,
   MIN_EQUIP_ORDER_SWAPS,
+  parseItemAttrProfile,
   planSafeEquipOrder,
 } from "./equip_order.js";
 import { fetchEquippedSlotRaw } from "./helpers.js";
@@ -139,6 +142,76 @@ function buildDeltaMap(diff: DigestDiff): Record<string, WhatIfMetricDelta> {
   return out;
 }
 
+function normalizeEquipSlotKey(slot: string): string {
+  const trimmed = slot.trim();
+  if (trimmed.length === 0) return "";
+  try {
+    return normalizePoe2EquipmentSlot(trimmed, { command: "what-if" }).toLowerCase();
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+async function collectNonSwappedAttrReqs(
+  worker: AnalyzerWorker,
+  listing: Readonly<Record<string, unknown>>,
+  swappedSlotKeys: ReadonlySet<string>,
+): Promise<{
+  readonly otherReqStr: number;
+  readonly otherReqDex: number;
+  readonly otherReqInt: number;
+}> {
+  const slots = readRecordArray(listing, "slots");
+  const items = readRecordArray(listing, "items");
+  const itemById = new Map<number, Readonly<Record<string, unknown>>>();
+  for (const it of items) {
+    const id = readInteger(it, "id", 0);
+    if (id > 0) itemById.set(id, it);
+  }
+  let otherReqStr = 0;
+  let otherReqDex = 0;
+  let otherReqInt = 0;
+  for (const sl of slots) {
+    if (sl.inactive === true || sl.shown === false) continue;
+    const slotName = readStringOr(sl, "name").trim();
+    if (slotName.length === 0) continue;
+    if (
+      swappedSlotKeys.has(slotName.toLowerCase()) ||
+      swappedSlotKeys.has(normalizeEquipSlotKey(slotName))
+    ) {
+      continue;
+    }
+    const selId =
+      readInteger(sl, "selItemId", 0) ||
+      readInteger(sl, "selectedId", 0) ||
+      readInteger(sl, "itemId", 0);
+    if (selId <= 0) continue;
+    const meta = itemById.get(selId);
+    let rStr = meta !== undefined ? readInteger(meta, "reqStr", 0) : 0;
+    let rDex = meta !== undefined ? readInteger(meta, "reqDex", 0) : 0;
+    let rInt = meta !== undefined ? readInteger(meta, "reqInt", 0) : 0;
+    let rawText = meta !== undefined ? readStringOr(meta, "raw") : "";
+    if (rawText.length === 0 && rStr === 0 && rDex === 0 && rInt === 0) {
+      try {
+        const rawRes = await worker.call("item_raw", { id: selId });
+        rawText = readStringOr(rawRes, "raw");
+      } catch {
+        rawText = "";
+      }
+    }
+    if (rawText.length > 0) {
+      const prof = parseItemAttrProfile(rawText);
+      rStr = Math.max(rStr, prof.reqStr);
+      rDex = Math.max(rDex, prof.reqDex);
+      rInt = Math.max(rInt, prof.reqInt);
+    }
+    otherReqStr = Math.max(otherReqStr, rStr);
+    otherReqDex = Math.max(otherReqDex, rDex);
+    otherReqInt = Math.max(otherReqInt, rInt);
+  }
+  return { otherReqStr, otherReqDex, otherReqInt };
+}
+
 async function evaluateMultiEquipOrderPreCheck(
   worker: AnalyzerWorker,
   spec: WhatIfMutationSpec,
@@ -155,9 +228,10 @@ async function evaluateMultiEquipOrderPreCheck(
       sub.itemText !== undefined &&
       sub.itemText.trim().length > 0
     ) {
-      const key = sub.slot.trim().toLowerCase();
+      const key = normalizeEquipSlotKey(sub.slot);
       if (!seenSlots.has(key)) {
         seenSlots.add(key);
+        seenSlots.add(sub.slot.trim().toLowerCase());
         equipOps.push({ slot: sub.slot.trim(), itemText: sub.itemText });
       }
     }
@@ -188,11 +262,15 @@ async function evaluateMultiEquipOrderPreCheck(
         newItemRaw: op.itemText,
       });
     }
+    const otherReqs = await collectNonSwappedAttrReqs(worker, listing, seenSlots);
     return planSafeEquipOrder(swaps, {
       str,
       dex,
       int: intVal,
       ...(level > 0 ? { level } : {}),
+      ...(otherReqs.otherReqStr > 0 ? { otherReqStr: otherReqs.otherReqStr } : {}),
+      ...(otherReqs.otherReqDex > 0 ? { otherReqDex: otherReqs.otherReqDex } : {}),
+      ...(otherReqs.otherReqInt > 0 ? { otherReqInt: otherReqs.otherReqInt } : {}),
     });
   } catch {
     return undefined;

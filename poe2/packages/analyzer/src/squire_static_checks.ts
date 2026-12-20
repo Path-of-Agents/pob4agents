@@ -153,7 +153,7 @@ const KNOWN_NON_ATTACK_GEMS: ReadonlySet<string> = new Set([
   "elemental weakness",
 ]);
 
-const HOLYFLAME_LINK_RE = /(?:holyflame\s*link|圣焰连结|圣焰链接)/i;
+const HOLYFLAME_LINK_RE = /(?:holyflame\s*link|圣焰连结|圣焰链接|連結\s*[：:]\s*聖焰)/i;
 const HIGH_SINGLE_ATTR_THRESHOLD = 120;
 const HIGH_MULTI_ATTR_THRESHOLD = 80;
 

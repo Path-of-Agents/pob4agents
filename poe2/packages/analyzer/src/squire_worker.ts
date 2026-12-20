@@ -45,9 +45,9 @@ export async function inspectSquireWithLivePayloads(
 }
 
 /**
- * Worker-backed Squire inspection that fetches `item_raw` only when needed (Squire `Weapon 2`
- * off-hand check, two-handed `Weapon 1` parry check when `Weapon 2` is empty, or `--include-raw`),
- * with zero extra RPCs on non-Squire builds.
+ * Worker-backed Squire inspection that fetches `item_raw` for equipped Squire slots (up to 6
+ * items, zero extra RPCs on non-Squire builds) so static offhand/weapon/attribute checks have
+ * real raw text while keeping `slot.raw` omitted from output unless `includeRaw === true`.
  */
 export async function inspectSquireSummaryForWorker(
   worker: Pick<AnalyzerWorker, "call">,
@@ -98,28 +98,19 @@ export async function inspectSquireSummaryForWorker(
       : withXml;
 
   const rawByItemId = new Map<number, string>();
-  const idsToFetch = new Set<number>();
-  if (input.includeRaw === true) {
-    for (const sl of withXml.slots) {
-      if (sl.raw === undefined) {
-        idsToFetch.add(sl.itemId);
+  const rawPresentInPayload = new Set<number>();
+  if (input.itemsPayload !== undefined) {
+    for (const item of readRecordArray(input.itemsPayload, "items")) {
+      const id = readInteger(item, "id", 0);
+      if (id > 0 && readStringOr(item, "raw").length > 0) {
+        rawPresentInPayload.add(id);
       }
     }
   }
-  const offhand = fullForWeaponCheck.slots.find((s) => s.slot === "Weapon 2");
-  if (offhand !== undefined) {
-    if (offhand.raw === undefined && offhand.defensiveOffhandKind === undefined) {
-      idsToFetch.add(offhand.itemId);
-    }
-  } else {
-    // When Weapon 2 is empty, check Weapon 1 raw text for 2H Sword `Grants Skill: Parry`.
-    const mainhand = fullForWeaponCheck.slots.find((s) => s.slot === "Weapon 1");
-    if (
-      mainhand !== undefined &&
-      mainhand.raw === undefined &&
-      mainhand.defensiveOffhandKind === undefined
-    ) {
-      idsToFetch.add(mainhand.itemId);
+  const idsToFetch = new Set<number>();
+  for (const sl of fullForWeaponCheck.slots) {
+    if (sl.raw === undefined && !rawPresentInPayload.has(sl.itemId)) {
+      idsToFetch.add(sl.itemId);
     }
   }
   if (idsToFetch.size === 0) {

@@ -40,6 +40,7 @@ import {
   resolveWorkerPobVersion,
 } from "../worker_adapter.js";
 import { runAndAppendAffinityAudit } from "./affinity_audit.js";
+import { computeCalcConfidence } from "./calc_confidence.js";
 import { runAndAppendDarknessRageAudit } from "./darkness_rage_audit.js";
 import {
   annotateWs2MetAttributeWarnings,
@@ -573,6 +574,20 @@ export async function diagnoseBuild(
       ...slimAudit
     } = audit;
     auditPayload = slimAudit;
+  }
+  const summaryWarnings = summary.warnings ?? [];
+  if (diagWarnings.length !== audit.warnings.length || summaryWarnings.length > 0) {
+    const refreshed = computeCalcConfidence({
+      unsupportedMods: audit.unsupportedMods,
+      squire: audit.squire,
+      diag: audit.engineDiagnostics,
+      warnings: summaryWarnings.length > 0 ? [...summaryWarnings, ...diagWarnings] : diagWarnings,
+    });
+    auditPayload = {
+      ...auditPayload,
+      calcConfidence: refreshed.calcConfidence,
+      partialCalc: refreshed.partialCalc,
+    };
   }
 
   return attachVersionStamp(

@@ -8,8 +8,10 @@
  * Pure check over already-fetched config/audit data — NEVER reads `Client.txt`.
  */
 import { isRecord, readStringOr } from "@pob4agents/core";
-import type { DiagnoseFinding, ResistanceAudit } from "@pob4agents/schema";
+import type { CampaignResistCaveat, DiagnoseFinding, ResistanceAudit } from "@pob4agents/schema";
 import { readRecordArray } from "../worker_adapter.js";
+
+export type { CampaignResistCaveat };
 
 export const CAMPAIGN_RESIST_MAX_LEVEL = 65;
 export const ENDGAME_DEFAULT_RESIST_PENALTY = -60;
@@ -20,13 +22,24 @@ export interface CampaignResistCaveatInput {
   readonly resAudit: ResistanceAudit;
 }
 
-export interface CampaignResistCaveat {
-  readonly triggered: true;
-  readonly charLevel: number;
-  readonly configuredResistancePenalty: number | null;
-  readonly uncappedElements: readonly ("Fire" | "Cold" | "Lightning")[];
-  readonly message: string;
-  readonly finding: DiagnoseFinding;
+function parseOptionalIntValue(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return Math.trunc(val);
+  }
+  if (typeof val === "string" && /^-?\d+$/.test(val.trim())) {
+    return Number.parseInt(val.trim(), 10);
+  }
+  return null;
+}
+
+function readPenaltyFromRecord(rec: unknown): number | null {
+  if (!isRecord(rec)) return null;
+  for (const [k, v] of Object.entries(rec)) {
+    if (k.trim().toLowerCase() !== "resistancepenalty") continue;
+    const parsed = parseOptionalIntValue(v);
+    if (parsed !== null) return parsed;
+  }
+  return null;
 }
 
 export function readConfiguredResistancePenalty(
@@ -37,22 +50,13 @@ export function readConfiguredResistancePenalty(
     for (const item of readRecordArray(section, "items")) {
       const varName = readStringOr(item, "var").trim().toLowerCase();
       if (varName !== "resistancepenalty") continue;
-      const val = item.value;
-      if (typeof val === "number" && Number.isFinite(val)) {
-        return Math.trunc(val);
-      }
-      if (typeof val === "string" && /^-?\d+$/.test(val.trim())) {
-        return Number.parseInt(val.trim(), 10);
-      }
+      const parsed = parseOptionalIntValue(item.value);
+      if (parsed !== null) return parsed;
     }
   }
-  if (isRecord(configPayload.inputs)) {
-    const direct = configPayload.inputs.resistancePenalty;
-    if (typeof direct === "number" && Number.isFinite(direct)) {
-      return Math.trunc(direct);
-    }
-  }
-  return null;
+  const fromInputs = readPenaltyFromRecord(configPayload.inputs);
+  if (fromInputs !== null) return fromInputs;
+  return readPenaltyFromRecord(configPayload.vars);
 }
 
 export function evaluateCampaignResistCaveat(

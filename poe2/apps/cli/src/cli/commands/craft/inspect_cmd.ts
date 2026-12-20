@@ -45,8 +45,17 @@ export function handleCraftInspect(ctx: CliCommandContext, args: readonly string
   const textArg = parsed.strings.get("--text") ?? parsed.positionals[0];
   const fileArg = parsed.strings.get("--file");
   const useClipboard = parsed.booleans.get("--clipboard") === true;
+  const wantDivine = parsed.booleans.get("--divine") === true;
 
   if (textArg === undefined && fileArg === undefined && !useClipboard) {
+    if (wantDivine) {
+      throw new AppError(
+        "POE2-INVALID-ARGS",
+        "InvalidArgs",
+        "`craft inspect --divine` requires concrete item text (--text, --file, or --clipboard) and cannot be combined with --base alone.",
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
     if (baseOverride === undefined) {
       throw new AppError(
         "POE2-INVALID-ARGS",
@@ -79,7 +88,6 @@ export function handleCraftInspect(ctx: CliCommandContext, args: readonly string
     ...(baseOverride !== undefined ? { baseOverride } : {}),
     ...(ilvlOverride !== undefined ? { ilvlOverride } : {}),
   });
-  const wantDivine = parsed.booleans.get("--divine") === true;
   if (!wantDivine) {
     return emitCommandOutput(ctx, serializeInspectionReport(rep), formatInspectMarkdown(rep));
   }

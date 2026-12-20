@@ -11,6 +11,7 @@
  */
 import { AppError, type BridgeTransport, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
 import type { UnsupportedModsAudit } from "@pob4agents/schema";
+import { probeAndTriageRedText } from "../audit/red_text.js";
 import { discoverRuntimeTreeTopology } from "../jewel/topology.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
@@ -310,12 +311,18 @@ export async function runAblate(
     beforeDps: baseline.dps.value,
     beforeEhp: baseline.ehp.value,
   });
-  const rows = annotateAblateBlindspots(
-    rawRows,
-    candidates,
-    resolved.metric,
-    options.unsupportedMods,
-  );
+  let unsupportedMods = options.unsupportedMods;
+  if (unsupportedMods === undefined && rawRows.some((row) => Math.abs(row.loss) < 1e-4)) {
+    try {
+      const probeRes = await probeAndTriageRedText(worker);
+      if (probeRes.probeOk) {
+        unsupportedMods = probeRes.audit;
+      }
+    } catch {
+      // Degrade cleanly on minimal mock workers without red_text_probe.
+    }
+  }
+  const rows = annotateAblateBlindspots(rawRows, candidates, resolved.metric, unsupportedMods);
   const capReason = appliedDefaultCowNodeCap
     ? `not measured: excluded by default serial CoW node cap (${DEFAULT_COW_NODE_MAX_SINGLES}); pass --max-singles to override`
     : "not measured: excluded by --max-singles";

@@ -8,13 +8,19 @@ import {
   auditDirtyConfigAttribution,
   createTransportWorkerAdapter,
   detectQualityBreakpoints,
+  diagnoseBuild,
   evaluateManaSustainabilityCurve,
   evaluateResistancesCapOvercap,
   triageRedTextProbe,
 } from "@pob4agents/analyzer";
 import { ok } from "@pob4agents/core";
 import { scanResOverrideLinesInItems } from "@pob4agents/importers/pure";
-import type { DiagnoseFinding, UnsupportedModsAudit } from "@pob4agents/schema";
+import {
+  type DiagnoseFinding,
+  DiagnoseOutputSchema,
+  type SquireSummary,
+  type UnsupportedModsAudit,
+} from "@pob4agents/schema";
 import { computeTreeHealthHints } from "@pob4agents/solvers";
 import { annotateAblateBlindspots } from "../src/ablate/blindspots.js";
 import { computeCalcConfidence } from "../src/audit/calc_confidence.js";
@@ -435,5 +441,175 @@ describe("diagnose calcConfidence, red_text nodeId passthrough, ablate blindspot
     assert.ok(manaFinding !== undefined);
     assert.equal(manaFinding.severity, "critical");
     assert.ok(manaFinding.message.includes("timeToOomSec=2s"));
+  });
+
+  it("drops calcConfidence to low on real EngineDiagnostics issues and refines squire_unsimulated summary", () => {
+    const emptyAudit = makeEmptyUnsupportedMods();
+
+    const shieldLow = computeCalcConfidence({
+      unsupportedMods: emptyAudit,
+      diag: {
+        mainOutputShield: { installed: true, triggered: true, status: "degraded" },
+      },
+    });
+    assert.equal(shieldLow.calcConfidence, "low");
+    assert.equal(shieldLow.partialCalc.isPartial, true);
+    assert.ok(shieldLow.partialCalc.degradedProbes.includes("main_output_shield"));
+
+    const missingBaseLow = computeCalcConfidence({
+      unsupportedMods: emptyAudit,
+      diag: {
+        missingBaseDetector: { installed: true, droppedCount: 2 },
+      },
+    });
+    assert.equal(missingBaseLow.calcConfidence, "low");
+    assert.ok(missingBaseLow.partialCalc.degradedProbes.includes("missing_base_detector"));
+
+    const warnLow = computeCalcConfidence({
+      unsupportedMods: emptyAudit,
+      diag: {
+        engineWarnings: [{ code: "POE2_WARN", severity: "warning", message: "engine warning" }],
+      },
+    });
+    assert.equal(warnLow.calcConfidence, "low");
+    assert.ok(warnLow.partialCalc.degradedProbes.includes("engine_warnings"));
+
+    const squireMissing: SquireSummary = {
+      present: true,
+      simulationPhase: "phase1_import_only",
+      equipmentStatus: "unavailable_from_source",
+      equippedSlotCount: 0,
+      missingSlots: ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots"],
+      slots: [],
+      skillGroups: [],
+    };
+    const sqMissingRes = computeCalcConfidence({
+      unsupportedMods: emptyAudit,
+      squire: squireMissing,
+    });
+    assert.equal(sqMissingRes.calcConfidence, "low");
+    assert.ok(
+      sqMissingRes.partialCalc.items.some(
+        (i) => i.kind === "squire_unsimulated" && i.summary.includes("未随当前导入源带入"),
+      ),
+    );
+
+    const squireEquipped: SquireSummary = {
+      ...squireMissing,
+      equipmentStatus: "equipped",
+      equippedSlotCount: 1,
+      missingSlots: ["Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots"],
+    };
+    const sqEquippedRes = computeCalcConfidence({
+      unsupportedMods: emptyAudit,
+      squire: squireEquipped,
+    });
+    assert.equal(sqEquippedRes.calcConfidence, "low");
+    assert.ok(
+      sqEquippedRes.partialCalc.items.some(
+        (i) => i.kind === "squire_unsimulated" && i.summary.includes("当前仅做静态体检"),
+      ),
+    );
+  });
+
+  it("reads resistancePenalty from vars-only config payload without prototype lookup", () => {
+    const resAuditUncapped = evaluateResistancesCapOvercap({
+      Fire: { final: 30, total: 30, cap: 75 },
+      Cold: { final: 75, total: 80, cap: 75 },
+      Lightning: { final: 75, total: 80, cap: 75 },
+      Chaos: { final: 0, total: 0, cap: 75 },
+    });
+    // Calibrated -20 in vars suppresses caveat
+    assert.equal(
+      evaluateCampaignResistCaveat({
+        charLevel: 35,
+        configPayload: { vars: { resistancePenalty: -20 } },
+        resAudit: resAuditUncapped,
+      }),
+      null,
+    );
+    // Endgame -60 in vars triggers caveat (case-insensitive key)
+    const triggered = evaluateCampaignResistCaveat({
+      charLevel: 35,
+      configPayload: { vars: { RESISTANCEPENALTY: -60 } },
+      resAudit: resAuditUncapped,
+    });
+    assert.ok(triggered !== null);
+    assert.equal(triggered.configuredResistancePenalty, -60);
+  });
+
+  it("reflects post-audit [diagnose-degraded] in calcConfidence and survives DiagnoseOutputSchema.parse round-trip", async () => {
+    const worker = createTransportWorkerAdapter({
+      start: async () => ok(undefined),
+      request: async (req) => {
+        if (req.method === "node_power") {
+          throw new Error("simulated node_power timeout");
+        }
+        const handlers: Readonly<Record<string, Record<string, unknown>>> = {
+          get_build_info: {
+            level: 40,
+            className: "Witch",
+            ascendClassName: "Infernalist",
+            treeVersion: "1_0",
+          },
+          get_build_header: { className: "Witch", ascendClassName: "Infernalist" },
+          get_sidebar: { warnings: [] },
+          get_stats: {
+            stats: {
+              CombinedDPS: 12_000,
+              TotalEHP: 6_000,
+              Life: 900,
+              FireResist: 35,
+              FireResistOverCap: 0,
+              FireResistMax: 75,
+              ColdResist: 75,
+              ColdResistOverCap: 5,
+              ColdResistMax: 75,
+              LightningResist: 75,
+              LightningResistOverCap: 5,
+              LightningResistMax: 75,
+              ChaosResist: 0,
+              ChaosResistOverCap: 0,
+              ChaosResistMax: 75,
+            },
+          },
+          get_engine_diagnostics: {},
+          get_weapon_set_state: { activeWeaponSet: 1 },
+          get_notes: { text: "" },
+          deep_audit_probe: {
+            pob2Version: "0.26.0",
+            treeVersion: "1_0",
+            resistances: {
+              Fire: { final: 35, total: 35, cap: 75 },
+              Cold: { final: 75, total: 80, cap: 75 },
+              Lightning: { final: 75, total: 80, cap: 75 },
+              Chaos: { final: 0, total: 0, cap: 75 },
+            },
+          },
+          red_text_probe: { activeWeaponSet: 1 },
+          list_items: { slots: [], items: [] },
+          list_skills: { groups: [] },
+          list_config: { vars: { resistancePenalty: -60 } },
+          get_tree_state: { allocatedNodes: [] },
+        };
+        const result = Object.hasOwn(handlers, req.method) ? handlers[req.method] : {};
+        return ok({ id: req.id, result: result ?? {}, durationMs: 0 });
+      },
+      health: async () => ok({ ready: true, backend: "mock" }),
+      close: async () => {},
+    });
+
+    const diag = await diagnoseBuild(worker, { includeNodePower: true });
+    assert.equal(diag.audit.calcConfidence, "low");
+    assert.ok(diag.audit.partialCalc?.degradedProbes.includes("diagnose_probe"));
+    assert.ok(diag.audit.campaignResistCaveat !== undefined);
+    assert.equal(diag.audit.campaignResistCaveat?.charLevel, 40);
+
+    const parsed = DiagnoseOutputSchema.parse(diag);
+    assert.equal(parsed.audit.calcConfidence, "low");
+    assert.equal(parsed.audit.partialCalc?.isPartial, true);
+    assert.ok(parsed.audit.partialCalc?.degradedProbes.includes("diagnose_probe"));
+    assert.equal(parsed.audit.campaignResistCaveat?.triggered, true);
+    assert.equal(parsed.audit.campaignResistCaveat?.charLevel, 40);
   });
 });
