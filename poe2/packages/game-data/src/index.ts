@@ -201,6 +201,11 @@ export {
   queryReferenceEntries,
 } from "./knowledge/reference_cards.js";
 export {
+  compileOfficialCnOverrideTable,
+  type OfficialCnOverrideBundle,
+  type OfficialCnOverridePayload,
+} from "./l10n/cn_override_compiler.js";
+export {
   extractLuaReturnTableBody,
   extractLuaTableBody,
   forEachLuaIdBlock,

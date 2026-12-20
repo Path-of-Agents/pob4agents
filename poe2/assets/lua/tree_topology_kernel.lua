@@ -10,16 +10,18 @@ local topology_cache = {}
 
 local function active_locale_key()
 	if type(PobToolsGetTranslate) == "function" and not PobToolsGetTranslate() then return "en" end
+	local zt = type(package.loaded.zh_translate) == "table" and package.loaded.zh_translate or nil
+	if zt and type(zt.ensure_dict_loaded) == "function" then zt.ensure_dict_loaded() end
 	local loc = nil
 	if type(PobToolsGetLocale) == "function" then
 		loc = PobToolsGetLocale()
-	elseif type(package.loaded.zh_translate) == "table" and type(package.loaded.zh_translate.get_locale) == "function" then
-		loc = package.loaded.zh_translate.get_locale()
+	elseif zt and type(zt.get_locale) == "function" then
+		loc = zt.get_locale()
 	end
 	if type(loc) == "table" then
 		if loc.translate == false or loc.lang == "en" then return "en" end
 		if type(loc.lang) == "string" and loc.lang ~= "" then
-			return loc.lang .. ":" .. (loc.dictLoaded == true and "1" or "0")
+			return loc.lang .. ":" .. (loc.dictLoaded == true and "1" or "0") .. ":" .. tostring(loc.cnOverrideRev or 0)
 		end
 	end
 	return (type(PobToolsTranslateDisplay) == "function") and "zh" or "en"

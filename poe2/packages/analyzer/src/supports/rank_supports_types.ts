@@ -54,6 +54,7 @@ export interface RankSupportsBaselineSnapshot {
 export interface RankedSupportCandidateRow {
   readonly rank: number;
   readonly name: string;
+  readonly nameZh?: string | undefined;
   readonly zhCn: string;
   readonly zhTw: string;
   readonly localizedName: string;

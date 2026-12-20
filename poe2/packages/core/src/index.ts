@@ -72,6 +72,14 @@ export {
   normalizeClipboardModLine,
   stripLocalModPrefixes,
 } from "./i18n/han_fold.js";
+export {
+  buildHanScriptSets,
+  findStrictSimplifiedChars,
+  findStrictTraditionalChars,
+  type HanScriptSets,
+  hasStrictSimplifiedHan,
+  hasStrictTraditionalHan,
+} from "./i18n/han_script.js";
 export { checkInlineInputGuard, MAX_INLINE_INPUT_CHARS } from "./io/input_guard.js";
 export {
   applyTextOutputValve,

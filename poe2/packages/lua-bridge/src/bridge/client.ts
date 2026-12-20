@@ -8,7 +8,6 @@ import {
   type BridgeTransport,
   EXIT_CODES,
   err,
-  isRecord,
   ok,
   type Result,
   readOptionalBoolean,
@@ -17,7 +16,11 @@ import {
 import type { EvalNodePathsRequest, EvalNodePathsResponse } from "@pob4agents/schema";
 import { buildEngineLaunchSpec, type EngineLaunchSpec } from "../engine_command.js";
 import { BuildStateTracker } from "./build_state.js";
-import { type EngineCaps, parseEngineCaps } from "./caps.js";
+import type { EngineCaps } from "./caps.js";
+import {
+  buildCnOverrideCallIfNeeded,
+  runStartupVersionAndLocaleProbe,
+} from "./cn_override_loader.js";
 import { callEvalNodePaths } from "./eval_node_paths.js";
 import type { EngineCall, EngineMethod, EngineMethodParams } from "./methods.js";
 import {
@@ -77,6 +80,7 @@ export class BridgeClient implements BridgeTransport {
   private bridgeVersion: string | undefined;
   private locale: string | undefined;
   private translateEnabled: boolean | undefined;
+  private cnOverrideInjected = false;
 
   constructor(options: BridgeClientOptions) {
     this.slotName = (options.slotName ?? "main").trim() || "main";
@@ -270,6 +274,7 @@ export class BridgeClient implements BridgeTransport {
     this.helloSeen = false;
     this.caps = {};
     this.helloInfo = {};
+    this.cnOverrideInjected = false;
     this.build.noteProcessGone();
 
     const child = this.spawner(spec);
@@ -320,43 +325,23 @@ export class BridgeClient implements BridgeTransport {
   }
 
   private async probeVersionAndLocale(): Promise<void> {
-    if (!this.options.skipVersionProbe) {
-      try {
-        const verRes = await this.sendBatchDirect([{ method: "version", params: {} }], 10_000);
-        const ver = verRes[0];
-        if (ver !== undefined) {
-          if (isRecord(ver.caps)) {
-            this.caps = parseEngineCaps(ver.caps);
-          }
-          const pobVer = readOptionalString(ver, "pobVersion");
-          if (pobVer) {
-            this.pobVersion = pobVer;
-          }
-          const trans = readOptionalBoolean(ver, "translate");
-          if (trans !== undefined) {
-            this.translateEnabled = trans;
-          }
-        }
-      } catch (err) {
-        if (this.closing || !this.isAlive()) {
-          throw toBridgeAppError(err);
-        }
-        // Minimal/mock hosts may omit the version RPC.
-      }
-    }
-    if (this.locale && this.caps.localeSwitch === true) {
-      try {
-        await this.sendBatchDirect(
-          [{ method: "set_locale", params: { lang: this.locale } }],
-          5_000,
-        );
-      } catch (err) {
-        if (this.closing || !this.isAlive()) {
-          throw toBridgeAppError(err);
-        }
-        // Non-fatal locale sync.
-      }
-    }
+    const probed = await runStartupVersionAndLocaleProbe({
+      skipVersionProbe: this.options.skipVersionProbe === true,
+      initialCaps: this.caps,
+      initialLocale: this.locale,
+      assetsDir: this.options.assetsDir,
+      execPath: this.options.execPath,
+      env: this.options.env,
+      isAlive: () => this.isAlive(),
+      isClosing: () => this.closing,
+      sendBatch: (calls, timeoutMs) => this.sendBatchDirect(calls, timeoutMs),
+      terminateChild: (error) => this.terminateChild(error),
+    });
+    if (probed.caps !== undefined) this.caps = probed.caps;
+    if (probed.pobVersion !== undefined) this.pobVersion = probed.pobVersion;
+    if (probed.translateEnabled !== undefined) this.translateEnabled = probed.translateEnabled;
+    if (probed.locale !== undefined) this.locale = probed.locale;
+    this.cnOverrideInjected = probed.cnOverrideInjected;
   }
 
   private attachChildListeners(child: BridgeChildProcess): void {
@@ -622,11 +607,25 @@ export class BridgeClient implements BridgeTransport {
   }
 
   async setLocale(lang: string): Promise<Record<string, unknown>> {
-    this.locale = lang;
     if (!this.isAlive()) {
+      this.locale = lang;
       return { ok: true, lang, translate: lang !== "en", started: false };
     }
-    return this.call("set_locale", { lang }, 5_000);
+    const cnCall = buildCnOverrideCallIfNeeded({
+      cnOverrideCap: this.caps.cnOverride === true,
+      alreadyInjected: this.cnOverrideInjected,
+      requestedLang: lang,
+      assetsDir: this.options.assetsDir,
+      execPath: this.options.execPath,
+      env: this.options.env,
+    });
+    if (cnCall !== null) {
+      await this.call("set_cn_override", cnCall.params, 10_000);
+      this.cnOverrideInjected = true;
+    }
+    const res = await this.call("set_locale", { lang }, 5_000);
+    this.locale = readOptionalString(res, "lang") ?? lang;
+    return res;
   }
 
   async getEngineDiagnostics(): Promise<Record<string, unknown>> {
