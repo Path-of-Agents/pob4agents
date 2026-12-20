@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CraftL10nIndex } from "../src/catalog/l10n_index.js";
 import { normKey, stripNumbersToPattern } from "../src/catalog/slug_compiler.js";
-import { cleanRichMarkup } from "../src/item/clipboard_parser.js";
+import {
+  cleanRichMarkup,
+  detectDomainAndStrip,
+  parseCatalystTag,
+  parseItemDocument,
+} from "../src/item/clipboard_parser.js";
+import { evaluateItemDivineEv } from "../src/item/divine_ev.js";
 import { cleanModPhrase, rankTargetSuggestions } from "../src/pool/math.js";
 import { resolveTargetSpec } from "../src/pool/target_resolver.js";
 import type { ModEntry } from "../src/types.js";
@@ -72,5 +78,80 @@ describe("@pob4agents/craft linear parsing and target resolution", () => {
     assert.throws(() =>
       resolveTargetSpec(mods, "Body_Armours_str", `${"_".repeat(20_000)}no_such_mod`),
     );
+  });
+
+  it("strips PoB meta tags cleanly and handles adversarial repeated {range:/tags:/variant: linearly", () => {
+    assert.equal(
+      detectDomainAndStrip(
+        "{range:0.5}{tags:life,defence}{variant:1,2}{mutated}{unscalable}{custom}+85 to maximum Life",
+      ).cleanedText,
+      "+85 to maximum Life",
+    );
+    assert.equal(
+      detectDomainAndStrip("{RANGE:0.5}{TAGS:fire}{VARIANT:2}{MUTATED}+10% to Fire Resistance")
+        .cleanedText,
+      "+10% to Fire Resistance",
+    );
+    assert.equal(
+      detectDomainAndStrip("{range:}{tags:}{variant:}{unknown}+10 to maximum Life").cleanedText,
+      "{range:}{tags:}{variant:}{unknown}+10 to maximum Life",
+    );
+    assert.equal(
+      detectDomainAndStrip("{foo{range:0.5}+50 to maximum Life").cleanedText,
+      "{foo+50 to maximum Life",
+    );
+    assert.equal(
+      detectDomainAndStrip("{{range:0.5}}+50 to maximum Life").cleanedText,
+      "{}+50 to maximum Life",
+    );
+
+    const repeatedDoubleRange = "{{range:".repeat(4000);
+    const repeatedRange = "{range:".repeat(20_000);
+    const repeatedTags = "{{tags:".repeat(4000);
+    const repeatedVariant = "{{variant:".repeat(4000);
+    const repeatedUnmatchedWithClose = `${"{foo".repeat(4000)}}`;
+    const repeatedRangeWithClose = `${"{range:".repeat(4000)}}`;
+
+    const t0 = performance.now();
+    assert.equal(detectDomainAndStrip(repeatedDoubleRange).cleanedText, repeatedDoubleRange);
+    assert.equal(detectDomainAndStrip(repeatedRange).cleanedText, repeatedRange);
+    assert.equal(detectDomainAndStrip(repeatedTags).cleanedText, repeatedTags);
+    assert.equal(detectDomainAndStrip(repeatedVariant).cleanedText, repeatedVariant);
+    assert.equal(
+      detectDomainAndStrip(repeatedUnmatchedWithClose).cleanedText,
+      repeatedUnmatchedWithClose,
+    );
+    assert.equal(detectDomainAndStrip(repeatedRangeWithClose).cleanedText, "");
+
+    const doc = parseItemDocument(
+      [
+        "Rarity: Rare",
+        "Stress Ring",
+        "Ruby Ring",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        repeatedDoubleRange,
+      ].join("\n"),
+    );
+    assert.equal(doc.rawModLines.length, 1);
+    assert.equal(doc.rawModLines[0]?.cleanText, repeatedDoubleRange);
+
+    const divineRes = evaluateItemDivineEv(
+      [
+        "Rarity: Rare",
+        "Stress Ring",
+        "Ruby Ring",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        repeatedDoubleRange,
+      ].join("\n"),
+    );
+    assert.equal(divineRes.ok, false);
+    assert.equal(parseCatalystTag("(".repeat(4000)), null);
+    assert.equal(parseItemDocument(`{Prefix ${"“".repeat(4000)}}`).rawModLines.length, 0);
+    const elapsedMs = performance.now() - t0;
+    assert.ok(elapsedMs < 2000, `expected linear-time PoB tag stripping, took ${elapsedMs}ms`);
   });
 });
