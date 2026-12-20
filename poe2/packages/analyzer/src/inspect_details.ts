@@ -3,7 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { foldHan, isRecord, ownValue, readStringOr } from "@pob4agents/core";
 import { translatePoe2ClassOrAscendancy } from "@pob4agents/game-data";
-import { findTreeLua, readTreeLuaNodes, resolveDataRoot } from "@pob4agents/lua-bridge";
+import {
+  findTreeLua,
+  readTreeLuaNodes,
+  resolveDataRoot,
+  resolveSwitchableNodeFields,
+  type TreeLuaClassOption,
+} from "@pob4agents/lua-bridge";
 import { type AllocatedTreeNotableEntry, BridgeListSkillsMetaSchema } from "@pob4agents/schema";
 import { readNumberArray, readRecord, readStringArray } from "./worker_adapter.js";
 
@@ -20,6 +26,8 @@ interface TreeHighlightNode {
   readonly name: string;
   readonly ascendancyName: string;
   readonly isMultipleChoiceOption: boolean;
+  readonly isSwitchable: boolean;
+  readonly classOptions?: ReadonlyMap<string, TreeLuaClassOption> | undefined;
   readonly stats: readonly string[];
 }
 
@@ -35,6 +43,8 @@ export interface AllocatedQualitySourceNode {
 export interface ResolveTreeHighlightsOptions {
   readonly allocatedNodes: readonly number[];
   readonly overrides: Readonly<Record<string, unknown>>;
+  readonly className?: string | undefined;
+  readonly ascendClassName?: string | undefined;
   readonly treeVersion?: string | undefined;
   readonly engineDir?: string | undefined;
   readonly dataDir?: string | undefined;
@@ -123,6 +133,8 @@ export function resolveUseAltGemQualityFromPayloads(options: {
     const highlights = resolveAllocatedTreeHighlights({
       allocatedNodes: allocNodes,
       overrides: readRecord(options.treePayload, "overrides"),
+      className: readStringOr(options.treePayload, "className").trim() || undefined,
+      ascendClassName: readStringOr(options.treePayload, "ascendClassName").trim() || undefined,
       treeVersion: options.treeVersion,
       engineDir: options.engineDir,
       dataDir: options.dataDir,
@@ -212,7 +224,9 @@ function parseTreeHighlightsFromLua(treeLuaText: string): ReadonlyMap<number, Tr
     const isAscNotable = node.ascendancyName.length > 0 && node.isNotable;
     const isRegularNotable = node.ascendancyName.length === 0 && node.isNotable;
     const hasQualityMod =
-      node.stats.some((s) => QUALITY_MOD_RE.test(s)) || isGemlingAltQualityNode(node);
+      node.stats.some((s) => QUALITY_MOD_RE.test(s)) ||
+      (node.optionStats?.some((s) => QUALITY_MOD_RE.test(s)) ?? false) ||
+      isGemlingAltQualityNode(node);
     const isTrackedMinor =
       !isAscNotable &&
       !node.isKeystone &&
@@ -236,6 +250,10 @@ function parseTreeHighlightsFromLua(treeLuaText: string): ReadonlyMap<number, Tr
       name: node.name,
       ascendancyName: node.ascendancyName,
       isMultipleChoiceOption: node.isMultipleChoiceOption,
+      isSwitchable: node.isSwitchable,
+      ...(node.classOptions !== undefined && node.classOptions.size > 0
+        ? { classOptions: node.classOptions }
+        : {}),
       stats: node.stats,
     });
   }
@@ -340,10 +358,14 @@ export function resolveAllocatedTreeHighlights(options: ResolveTreeHighlightsOpt
     const ovNameZh = ov !== undefined ? readStringOr(ov, "nameZh").trim() : "";
     const ovStats = ov !== undefined ? readStringArray(ov, "stats") : [];
     const ovStatsZh = ov !== undefined ? readStringArray(ov, "statsZh") : [];
+    const eff = resolveSwitchableNodeFields(meta, {
+      className: options.className,
+      ascendClassName: options.ascendClassName,
+    });
 
-    const name = ovName.length > 0 ? ovName : meta.name;
-    const stats = ovStats.length > 0 ? ovStats : meta.stats;
-    const ascendancyName = meta.ascendancyName.length > 0 ? meta.ascendancyName : undefined;
+    const name = ovName.length > 0 ? ovName : eff.name;
+    const stats = ovStats.length > 0 ? ovStats : eff.stats;
+    const ascendancyName = eff.ascendancyName.length > 0 ? eff.ascendancyName : undefined;
     const unlocksGemlingAltQuality = isGemlingAltQualityNode({ name, stats });
 
     if (unlocksGemlingAltQuality || stats.some((s) => QUALITY_MOD_RE.test(s))) {
@@ -474,7 +496,11 @@ export function resolveAllocatedPassiveNames(
     const ov = isRecord(ovRaw) ? ovRaw : undefined;
     const ovName = ov !== undefined ? readStringOr(ov, "name").trim() : "";
     const ovNameZh = ov !== undefined ? readStringOr(ov, "nameZh").trim() : "";
-    const name = ovName.length > 0 ? ovName : meta.name;
+    const eff = resolveSwitchableNodeFields(meta, {
+      className: options.className,
+      ascendClassName: options.ascendClassName,
+    });
+    const name = ovName.length > 0 ? ovName : eff.name;
     pushName(name);
     pushName(
       (ovNameZh.length > 0 && ovNameZh !== name ? ovNameZh : undefined) ??

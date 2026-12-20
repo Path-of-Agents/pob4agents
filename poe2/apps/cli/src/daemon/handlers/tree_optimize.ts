@@ -357,6 +357,8 @@ export async function handleTreeOptimizeRpc(
     const topology = await discoverRuntimeTreeTopology(worker, {
       engineDir: host.engineDir,
       treeVersion: treeState.versionStamp.treeVersion,
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
     });
 
     let goldPrices: readonly number[] = [];
@@ -370,7 +372,10 @@ export async function handleTreeOptimizeRpc(
       goldPrices = [];
     }
 
-    const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices);
+    const { graph: baseGraph, nodes: baseGraphNodes } = topologyToTreeGraph(topology, goldPrices, {
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
+    });
     const allocatedIds = treeState.allocatedNodes;
     const allocSet = new Set<number>(allocatedIds);
     const unlockContext = buildUnlockContextFromInfo({

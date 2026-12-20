@@ -21,8 +21,10 @@ describe("TreeTopologyPayloadSchema ascendancyName & unlockConstraint", () => {
           isKeystone: false,
           isNotable: false,
           isClassStart: true,
+          classStartFor: ["Duelist", "Mercenary"],
           isAscendancyStart: false,
           isAscendancy: false,
+          switchable: false,
           group: 1,
           stats: [],
           neighbors: [100],
@@ -142,6 +144,19 @@ describe("TreeTopologyPayloadSchema ascendancyName & unlockConstraint", () => {
       false,
     );
     assert.equal(
+      TreeTopologyPayloadSchema.safeParse(makePayload({ ...baseNode, classStartFor: [] })).success,
+      false,
+    );
+    assert.equal(
+      TreeTopologyPayloadSchema.safeParse(makePayload({ ...baseNode, classStartFor: [""] }))
+        .success,
+      false,
+    );
+    assert.equal(
+      TreeTopologyPayloadSchema.safeParse(makePayload({ ...baseNode, switchable: true })).success,
+      true,
+    );
+    assert.equal(
       TreeTopologyPayloadSchema.safeParse(
         makePayload({
           ...baseNode,
@@ -188,11 +203,15 @@ describe("TreeTopologyPayloadSchema ascendancyName & unlockConstraint", () => {
     assert.ok(typeof nodeProps === "object" && nodeProps !== null && !Array.isArray(nodeProps));
     assert.ok(Object.hasOwn(nodeProps, "ascendancyName"));
     assert.ok(Object.hasOwn(nodeProps, "unlockConstraint"));
+    assert.ok(Object.hasOwn(nodeProps, "classStartFor"));
+    assert.ok(Object.hasOwn(nodeProps, "switchable"));
 
     const required = Reflect.get(nodeSchema, "required");
     assert.ok(Array.isArray(required));
     assert.equal(required.includes("ascendancyName"), false);
     assert.equal(required.includes("unlockConstraint"), false);
+    assert.equal(required.includes("classStartFor"), false);
+    assert.equal(required.includes("switchable"), false);
 
     const ucSchema = Reflect.get(nodeProps, "unlockConstraint");
     assert.ok(typeof ucSchema === "object" && ucSchema !== null && !Array.isArray(ucSchema));

@@ -67,9 +67,15 @@ export async function rankTreeWheelsLive(
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion: treeState.versionStamp.treeVersion,
+    className: treeState.className,
+    ascendClassName: treeState.ascendClassName,
   });
   const graph =
-    options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
+    options.graphOverride ??
+    topologyToTreeGraph(topology, options.goldRespecPrices ?? [], {
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
+    }).graph;
   const allocatedIds = treeState.allocatedNodes;
   const unlockContext = buildUnlockContextFromInfo({
     treeState: {
@@ -250,9 +256,15 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion: treeState.versionStamp.treeVersion,
+    className: treeState.className,
+    ascendClassName: treeState.ascendClassName,
   });
   const graph =
-    options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
+    options.graphOverride ??
+    topologyToTreeGraph(topology, options.goldRespecPrices ?? [], {
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
+    }).graph;
   const allocatedIds = treeState.allocatedNodes;
   const socketOcc = detectSocketOccupancyFromItems(itemsRes, topology, allocatedIds);
   return { treeState, info, skillsRes, charLevel, topology, graph, allocatedIds, socketOcc };

@@ -77,7 +77,10 @@ export {
   parsePassiveNamesByStringIdFromLua,
   parseTreeLuaNodeBlock,
   readTreeLuaNodes,
+  resolveSwitchableNodeFields,
+  type TreeLuaClassOption,
   type TreeLuaNode,
+  type TreeNodeSwitchContext,
 } from "./tree/nodes.js";
 export {
   detectLatestTreeVersion,

@@ -267,6 +267,7 @@ export {
   loadOfflineRoutingTree,
   type OfflineRoutingTree,
   resolveOfflineClassAndCap,
+  resolveOfflineGraphForClass,
 } from "./tree/offline_graph.js";
 export { buildTreePlan, rankTreeWheelsLive } from "./tree/plan.js";
 export {
