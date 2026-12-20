@@ -4,7 +4,7 @@ import { DNT_ITEM_RE } from "../guards.js";
 
 export { decodeHtmlEntities, sanitizeDiagnosticText };
 
-export type Poe2dbEntityKind = "gem" | "augment" | "passive" | "unique";
+export type Poe2dbEntityKind = "gem" | "augment" | "passive" | "unique" | "keyword" | "base";
 
 const CJK_CHAR_RE = /[\u3400-\u9fff]/;
 const DNT_PREFIX_RE = /(?:^|[^A-Za-z0-9])DNT_/i;
@@ -25,6 +25,8 @@ const ENTITY_CLASS_PATTERNS: Readonly<Record<Poe2dbEntityKind, RegExp>> = {
   augment: /\b(?:SoulCore|whiteitem|item_currency)\b/i,
   passive: /\bPassiveSkills\b/i,
   unique: /\bUniqueItem\b/i,
+  keyword: /\bfontinSmallCaps\b/i,
+  base: /\b(?:whiteitem|item_currency)\b/i,
 };
 
 function stripHtmlTags(raw: string): string {
@@ -271,6 +273,38 @@ export function extractPoe2dbSingleItemTitleZh(html: string): string | null {
     }
   }
   return null;
+}
+
+const POE2DB_SITE_TITLE_SUFFIX_RE = /\s*-\s*(?:流亡2(?:编年史|編年史)|PoE2DB|Path of Exile).*$/i;
+
+/**
+ * Extracts the localized entity title from a single `poe2db.tw/{cn,tw}/<Slug>` HTML `<title>`
+ * tag when `<div class="itemName">` is absent (e.g. passive notables, base items).
+ */
+export function extractPoe2dbPageTitleZh(html: string): string | null {
+  const lower = html.toLowerCase();
+  const openStart = lower.indexOf("<title");
+  if (openStart === -1) {
+    return null;
+  }
+  const afterTag = openStart + 6;
+  if (afterTag >= lower.length || !isTagNameBoundaryCode(lower.charCodeAt(afterTag))) {
+    return null;
+  }
+  const openEnd = html.indexOf(">", afterTag);
+  if (openEnd === -1) {
+    return null;
+  }
+  const closeIdx = lower.indexOf("</title>", openEnd + 1);
+  if (closeIdx === -1) {
+    return null;
+  }
+  const rawTitle = stripHtmlTags(html.slice(openEnd + 1, closeIdx));
+  const entityTitle = rawTitle.replace(POE2DB_SITE_TITLE_SUFFIX_RE, "").trim();
+  if (!isValidPoe2dbZhName(entityTitle)) {
+    return null;
+  }
+  return entityTitle;
 }
 
 /**

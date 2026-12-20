@@ -241,8 +241,7 @@ function scoreReferenceEntry(
     ) {
       score += 190;
       hasExactOrPhraseMatch = true;
-    }
-    if (item.aliasNorms.some((a) => a !== normQuery && a.includes(normQuery))) {
+    } else if (item.aliasNorms.some((a) => a !== normQuery && a.includes(normQuery))) {
       score += 170;
       hasExactOrPhraseMatch = true;
     }

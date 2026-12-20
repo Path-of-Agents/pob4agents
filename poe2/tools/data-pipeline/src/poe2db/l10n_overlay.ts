@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { z } from "zod";
 import {
+  buildHanScriptSets,
+  type HanScriptSets,
+  hasStrictSimplifiedHan,
+  hasStrictTraditionalHan,
+} from "../common/han_script.js";
+import {
   buildGemOccupancy,
   collidesWithOtherSkill,
-  foldHanLite,
+  foldHanForGemKey,
   loadDefaultHanFoldMap,
   POE1_GEM_SUPPORT_SUFFIX_RE,
   registerGemOccupancy,
@@ -114,12 +120,110 @@ function assertSafeOverlayZh(label: string, value: string): string {
   return clean;
 }
 
+function overlayWegameRunes(
+  runes: WegameRunesGemsDoc["runes"],
+  overlay: Poe2dbWegameOverlay,
+  scriptSets: HanScriptSets,
+): {
+  readonly updatedRunes: Array<[string, string, string]>;
+  readonly runesBeforeEmptyCn: number;
+  readonly runesAfterEmptyCn: number;
+  readonly runesFilledCn: number;
+  readonly runesBeforeEmptyTw: number;
+  readonly runesAfterEmptyTw: number;
+  readonly runesFilledTw: number;
+  readonly preservedExistingRuneCn: number;
+  readonly preservedExistingRuneTw: number;
+} {
+  let runesBeforeEmptyCn = 0;
+  let runesAfterEmptyCn = 0;
+  let runesFilledCn = 0;
+  let runesBeforeEmptyTw = 0;
+  let runesAfterEmptyTw = 0;
+  let runesFilledTw = 0;
+  let preservedExistingRuneCn = 0;
+  let preservedExistingRuneTw = 0;
+
+  const updatedRunes: Array<[string, string, string]> = runes.map((row) => {
+    const [name, rawCn, rawTw] = row;
+    const slugKey = normalizePoe2dbSlugKey(name);
+
+    let nextCn = rawCn;
+    const trimmedRuneCn = rawCn.trim();
+    const runeCnNeedsRepair =
+      trimmedRuneCn.length === 0 || hasStrictTraditionalHan(trimmedRuneCn, scriptSets);
+    if (!runeCnNeedsRepair) {
+      preservedExistingRuneCn += 1;
+    } else {
+      if (trimmedRuneCn.length === 0) {
+        runesBeforeEmptyCn += 1;
+      }
+      const candidate = overlay.runesCn?.get(slugKey);
+      if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
+        const safeCn = assertSafeOverlayZh(`rune:${name}:zh_cn`, candidate);
+        if (trimmedRuneCn.length === 0 || !hasStrictTraditionalHan(safeCn, scriptSets)) {
+          nextCn = safeCn;
+          runesFilledCn += 1;
+        } else {
+          preservedExistingRuneCn += 1;
+        }
+      } else if (trimmedRuneCn.length === 0) {
+        runesAfterEmptyCn += 1;
+      } else {
+        preservedExistingRuneCn += 1;
+      }
+    }
+
+    let nextTw = rawTw;
+    const trimmedRuneTw = rawTw.trim();
+    const runeTwNeedsRepair =
+      trimmedRuneTw.length === 0 || hasStrictSimplifiedHan(trimmedRuneTw, scriptSets);
+    if (!runeTwNeedsRepair) {
+      preservedExistingRuneTw += 1;
+    } else {
+      if (trimmedRuneTw.length === 0) {
+        runesBeforeEmptyTw += 1;
+      }
+      const candidate = overlay.runesTw?.get(slugKey);
+      if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
+        const safeTw = assertSafeOverlayZh(`rune:${name}:zh_tw`, candidate);
+        if (trimmedRuneTw.length === 0 || !hasStrictSimplifiedHan(safeTw, scriptSets)) {
+          nextTw = safeTw;
+          runesFilledTw += 1;
+        } else {
+          preservedExistingRuneTw += 1;
+        }
+      } else if (trimmedRuneTw.length === 0) {
+        runesAfterEmptyTw += 1;
+      } else {
+        preservedExistingRuneTw += 1;
+      }
+    }
+
+    return [name, nextCn, nextTw];
+  });
+
+  return {
+    updatedRunes,
+    runesBeforeEmptyCn,
+    runesAfterEmptyCn,
+    runesFilledCn,
+    runesBeforeEmptyTw,
+    runesAfterEmptyTw,
+    runesFilledTw,
+    preservedExistingRuneCn,
+    preservedExistingRuneTw,
+  };
+}
+
 /**
- * Fills empty `zh_cn` / `zh_tw` slots in `wegame_runes_gems.json.gz` and repairs PoE1-inherited
- * support suffix labels (`（辅）` / `(辅)` / `辅助` / `輔助`) when `poe2db.tw` supplies a valid
- * PoE2 name. All other non-empty translations are strictly preserved, `zh_tw` values pass through
- * `foldHanLite` to match `emit_ssot.ts` conventions, and candidate gem labels that would collide
- * under Han-folded same-`isSupport` lookup with another distinct `skillId` are skipped.
+ * Fills empty `zh_cn` / `zh_tw` slots in `wegame_runes_gems.json.gz`, repairs PoE1-inherited
+ * support suffix labels (`（辅）` / `(辅)` / `辅助` / `輔助`), and repairs cross-script
+ * contamination (`zh_cn` with strictly-Traditional chars or `zh_tw` with strictly-Simplified
+ * chars) when `poe2db.tw` supplies an authoritative same-realm name. Authentic `zh_tw` names
+ * are preserved verbatim (never simplified via `foldHanLite`), and candidate gem labels that
+ * would collide under Han-folded same-`isSupport` lookup with another distinct `skillId` are
+ * skipped.
  */
 export function applyPoe2dbOverlayToWegameRunesGems(
   rawDoc: WegameRunesGemsDoc,
@@ -127,6 +231,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
 ): ApplyWegameOverlayResult {
   const input = WegameRunesGemsDocSchema.parse(rawDoc);
   const hanFoldMap = overlay.hanFoldMap ?? loadDefaultHanFoldMap();
+  const scriptSets = buildHanScriptSets(hanFoldMap);
 
   const occupancy = buildGemOccupancy(input.gems, hanFoldMap);
 
@@ -149,7 +254,10 @@ export function applyPoe2dbOverlayToWegameRunesGems(
 
       let nextCn = rawCn;
       const trimmedCn = rawCn.trim();
-      const cnNeedsRepair = trimmedCn.length === 0 || POE1_GEM_SUPPORT_SUFFIX_RE.test(trimmedCn);
+      const cnNeedsRepair =
+        trimmedCn.length === 0 ||
+        POE1_GEM_SUPPORT_SUFFIX_RE.test(trimmedCn) ||
+        hasStrictTraditionalHan(trimmedCn, scriptSets);
       if (!cnNeedsRepair) {
         preservedExistingGemCn += 1;
       } else {
@@ -159,7 +267,14 @@ export function applyPoe2dbOverlayToWegameRunesGems(
         const candidate = overlay.gemsCn.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
           const safeCn = assertSafeOverlayZh(`gem:${name}:zh_cn`, candidate);
-          if (collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeCn, hanFoldMap)) {
+          const sameFoldedCn =
+            trimmedCn.length > 0 &&
+            foldHanForGemKey(safeCn, hanFoldMap) === foldHanForGemKey(trimmedCn, hanFoldMap);
+          if (
+            (trimmedCn.length > 0 && hasStrictTraditionalHan(safeCn, scriptSets)) ||
+            (!sameFoldedCn &&
+              collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeCn, hanFoldMap))
+          ) {
             gemsCollisionSkippedCn += 1;
             if (trimmedCn.length === 0) {
               gemsAfterEmptyCn += 1;
@@ -180,7 +295,10 @@ export function applyPoe2dbOverlayToWegameRunesGems(
 
       let nextTw = rawTw;
       const trimmedTw = rawTw.trim();
-      const twNeedsRepair = trimmedTw.length === 0 || POE1_GEM_SUPPORT_SUFFIX_RE.test(trimmedTw);
+      const twNeedsRepair =
+        trimmedTw.length === 0 ||
+        POE1_GEM_SUPPORT_SUFFIX_RE.test(trimmedTw) ||
+        hasStrictSimplifiedHan(trimmedTw, scriptSets);
       if (!twNeedsRepair) {
         preservedExistingGemTw += 1;
       } else {
@@ -189,12 +307,26 @@ export function applyPoe2dbOverlayToWegameRunesGems(
         }
         const candidate = overlay.gemsTw.get(slugKey);
         if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-          const safeTw = foldHanLite(assertSafeOverlayZh(`gem:${name}:zh_tw`, candidate));
-          if (collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeTw, hanFoldMap)) {
+          const safeTw = assertSafeOverlayZh(`gem:${name}:zh_tw`, candidate);
+          const sameFoldedTw =
+            trimmedTw.length > 0 &&
+            foldHanForGemKey(safeTw, hanFoldMap) === foldHanForGemKey(trimmedTw, hanFoldMap);
+          if (
+            (trimmedTw.length > 0 && hasStrictSimplifiedHan(safeTw, scriptSets)) ||
+            (!sameFoldedTw &&
+              collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, safeTw, hanFoldMap))
+          ) {
             gemsCollisionSkippedTw += 1;
             if (trimmedTw.length === 0) {
               gemsAfterEmptyTw += 1;
             } else {
+              // If collision forced retaining a legacy TW support label corrupted by foldHanLite
+              // (`腐化辅助` -> `腐化輔助`), restore the Traditional suffix char without altering
+              // the folded lookup key.
+              if (trimmedTw.includes("辅")) {
+                nextTw = trimmedTw.replaceAll("辅", "輔");
+                registerGemOccupancy(occupancy, isSupport, grantedEffectId, nextTw, hanFoldMap);
+              }
               preservedExistingGemTw += 1;
             }
           } else {
@@ -212,49 +344,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
       return [name, isSupport, gameId, grantedEffectId, variantId, isItemGranted, nextCn, nextTw];
     });
 
-  let runesBeforeEmptyCn = 0;
-  let runesAfterEmptyCn = 0;
-  let runesFilledCn = 0;
-  let runesBeforeEmptyTw = 0;
-  let runesAfterEmptyTw = 0;
-  let runesFilledTw = 0;
-  let preservedExistingRuneCn = 0;
-  let preservedExistingRuneTw = 0;
-
-  const updatedRunes: Array<[string, string, string]> = input.runes.map((row) => {
-    const [name, rawCn, rawTw] = row;
-    const slugKey = normalizePoe2dbSlugKey(name);
-
-    let nextCn = rawCn;
-    if (rawCn.trim().length > 0) {
-      preservedExistingRuneCn += 1;
-    } else {
-      runesBeforeEmptyCn += 1;
-      const candidate = overlay.runesCn?.get(slugKey);
-      if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-        nextCn = assertSafeOverlayZh(`rune:${name}:zh_cn`, candidate);
-        runesFilledCn += 1;
-      } else {
-        runesAfterEmptyCn += 1;
-      }
-    }
-
-    let nextTw = rawTw;
-    if (rawTw.trim().length > 0) {
-      preservedExistingRuneTw += 1;
-    } else {
-      runesBeforeEmptyTw += 1;
-      const candidate = overlay.runesTw?.get(slugKey);
-      if (candidate !== undefined && isValidPoe2dbZhName(candidate)) {
-        nextTw = foldHanLite(assertSafeOverlayZh(`rune:${name}:zh_tw`, candidate));
-        runesFilledTw += 1;
-      } else {
-        runesAfterEmptyTw += 1;
-      }
-    }
-
-    return [name, nextCn, nextTw];
-  });
+  const runeRes = overlayWegameRunes(input.runes, overlay, scriptSets);
 
   const nextSource = input.source.includes("poe2db.tw")
     ? input.source
@@ -264,7 +354,7 @@ export function applyPoe2dbOverlayToWegameRunesGems(
     version: input.version,
     source: nextSource,
     bases: [...input.bases],
-    runes: updatedRunes,
+    runes: runeRes.updatedRunes,
     gems: updatedGems,
   });
 
@@ -281,31 +371,35 @@ export function applyPoe2dbOverlayToWegameRunesGems(
       gemsFilledTw,
       gemsCollisionSkippedTw,
       runesTotal: doc.runes.length,
-      runesBeforeEmptyCn,
-      runesAfterEmptyCn,
-      runesFilledCn,
-      runesBeforeEmptyTw,
-      runesAfterEmptyTw,
-      runesFilledTw,
+      runesBeforeEmptyCn: runeRes.runesBeforeEmptyCn,
+      runesAfterEmptyCn: runeRes.runesAfterEmptyCn,
+      runesFilledCn: runeRes.runesFilledCn,
+      runesBeforeEmptyTw: runeRes.runesBeforeEmptyTw,
+      runesAfterEmptyTw: runeRes.runesAfterEmptyTw,
+      runesFilledTw: runeRes.runesFilledTw,
       preservedExistingGemCn,
       preservedExistingGemTw,
-      preservedExistingRuneCn,
-      preservedExistingRuneTw,
+      preservedExistingRuneCn: runeRes.preservedExistingRuneCn,
+      preservedExistingRuneTw: runeRes.preservedExistingRuneTw,
     },
   };
 }
 
 export interface Poe2dbReferenceOverlay {
+  readonly keywordCn?: ReadonlyMap<string, string> | undefined;
   readonly ascendancyCn: ReadonlyMap<string, string>;
   readonly keystoneCn: ReadonlyMap<string, string>;
   readonly uniqueCn: ReadonlyMap<string, string>;
   readonly fallbackCn?: ReadonlyMap<string, string> | undefined;
+  readonly hanFoldMap?: ReadonlyMap<string, string> | undefined;
+  readonly preserveSlugs?: ReadonlySet<string> | undefined;
 }
 
 export interface ReferenceKindCounts {
   readonly total: number;
   readonly beforeMissingZh: number;
   readonly filledZh: number;
+  readonly repairedTradZh: number;
   readonly afterMissingZh: number;
 }
 
@@ -313,6 +407,7 @@ export interface ReferenceOverlayStats {
   readonly total: number;
   readonly beforeMissingZh: number;
   readonly filledZh: number;
+  readonly repairedTradZh: number;
   readonly afterMissingZh: number;
   readonly byKind: Readonly<Record<Poe2ReferenceKindDoc, ReferenceKindCounts>>;
   readonly missingSlugs: readonly string[];
@@ -325,6 +420,10 @@ export interface ApplyReferenceOverlayResult {
 
 export function stripUniqueSlugPrefix(slug: string): string {
   return slug.replace(/^unq_/i, "");
+}
+
+function stripKeywordSlugPrefix(slug: string): string {
+  return slug.replace(/^kw_/i, "");
 }
 
 /**
@@ -356,6 +455,10 @@ function lookupReferenceZh(
   overlay: Poe2dbReferenceOverlay,
 ): string | undefined {
   const nameKey = normalizePoe2dbSlugKey(entry.name);
+  if (entry.kind === "keyword") {
+    const slugKey = normalizePoe2dbSlugKey(stripKeywordSlugPrefix(entry.slug));
+    return overlay.keywordCn?.get(nameKey) ?? overlay.keywordCn?.get(slugKey);
+  }
   if (entry.kind === "ascendancy") {
     return overlay.ascendancyCn.get(nameKey);
   }
@@ -375,43 +478,57 @@ function lookupReferenceZh(
 }
 
 /**
- * Fills missing `nameZh` on `ascendancy` / `keystone` / `unique` reference cards without
- * altering existing `nameZh`, `keyword` entries, or any English metadata fields.
+ * Fills missing `nameZh` and replaces Traditional-Han-contaminated `nameZh` across `keyword`,
+ * `ascendancy`, `keystone`, and `unique` reference cards using official `poe2db.tw/cn` labels
+ * without altering clean existing Simplified `nameZh` or any English metadata fields.
  */
 export function applyPoe2dbOverlayToReferenceBundle(
   rawBundle: Poe2ReferenceBundleDoc,
   overlay: Poe2dbReferenceOverlay,
 ): ApplyReferenceOverlayResult {
   const input = Poe2ReferenceBundleDocSchema.parse(rawBundle);
+  const hanFoldMap = overlay.hanFoldMap ?? loadDefaultHanFoldMap();
+  const scriptSets = buildHanScriptSets(hanFoldMap);
 
   const counters: Record<
     Poe2ReferenceKindDoc,
-    { total: number; beforeMissingZh: number; filledZh: number; afterMissingZh: number }
+    {
+      total: number;
+      beforeMissingZh: number;
+      filledZh: number;
+      repairedTradZh: number;
+      afterMissingZh: number;
+    }
   > = {
-    keyword: { total: 0, beforeMissingZh: 0, filledZh: 0, afterMissingZh: 0 },
-    ascendancy: { total: 0, beforeMissingZh: 0, filledZh: 0, afterMissingZh: 0 },
-    keystone: { total: 0, beforeMissingZh: 0, filledZh: 0, afterMissingZh: 0 },
-    unique: { total: 0, beforeMissingZh: 0, filledZh: 0, afterMissingZh: 0 },
+    keyword: { total: 0, beforeMissingZh: 0, filledZh: 0, repairedTradZh: 0, afterMissingZh: 0 },
+    ascendancy: { total: 0, beforeMissingZh: 0, filledZh: 0, repairedTradZh: 0, afterMissingZh: 0 },
+    keystone: { total: 0, beforeMissingZh: 0, filledZh: 0, repairedTradZh: 0, afterMissingZh: 0 },
+    unique: { total: 0, beforeMissingZh: 0, filledZh: 0, repairedTradZh: 0, afterMissingZh: 0 },
   };
   const missingSlugs: string[] = [];
 
   const updatedEntries: Poe2ReferenceEntryDoc[] = input.entries.map((entry) => {
     const bucket = counters[entry.kind];
     bucket.total += 1;
-    if (entry.nameZh !== undefined && entry.nameZh.trim().length > 0) {
+    if (overlay.preserveSlugs?.has(entry.slug) === true) {
       return entry;
     }
-    bucket.beforeMissingZh += 1;
-    if (entry.kind === "keyword") {
-      bucket.afterMissingZh += 1;
-      missingSlugs.push(entry.slug);
+    const existingZh = entry.nameZh?.trim() ?? "";
+    const isMissing = existingZh.length === 0;
+    const hasTrad = !isMissing && hasStrictTraditionalHan(existingZh, scriptSets);
+    if (!isMissing && !hasTrad) {
       return entry;
+    }
+    if (isMissing) {
+      bucket.beforeMissingZh += 1;
     }
 
     const candidate = lookupReferenceZh(entry, overlay);
     if (candidate === undefined || !isValidPoe2dbZhName(candidate)) {
-      bucket.afterMissingZh += 1;
-      missingSlugs.push(entry.slug);
+      if (isMissing) {
+        bucket.afterMissingZh += 1;
+        missingSlugs.push(entry.slug);
+      }
       return entry;
     }
 
@@ -422,8 +539,32 @@ export function applyPoe2dbOverlayToReferenceBundle(
         `Refusing unsafe PoE2DB nameZh for '${sanitizeDiagnosticText(entry.slug, 64)}': tripped security guardrail (${injectionHits.join(", ")}).`,
       );
     }
+    if (hasTrad && hasStrictTraditionalHan(cleanZh, scriptSets)) {
+      return entry;
+    }
 
-    bucket.filledZh += 1;
+    if (isMissing) {
+      bucket.filledZh += 1;
+      return {
+        ...entry,
+        nameZh: cleanZh,
+      };
+    }
+
+    bucket.repairedTradZh += 1;
+    const oldFolded = foldHanForGemKey(existingZh, hanFoldMap);
+    const newFolded = foldHanForGemKey(cleanZh, hanFoldMap);
+    if (oldFolded !== newFolded && existingZh.length > 0) {
+      const nextAliases = [...(entry.aliases ?? [])];
+      if (!nextAliases.includes(existingZh)) {
+        nextAliases.push(existingZh);
+      }
+      return {
+        ...entry,
+        nameZh: cleanZh,
+        aliases: nextAliases,
+      };
+    }
     return {
       ...entry,
       nameZh: cleanZh,
@@ -439,10 +580,12 @@ export function applyPoe2dbOverlayToReferenceBundle(
   const kinds: readonly Poe2ReferenceKindDoc[] = ["keyword", "ascendancy", "keystone", "unique"];
   let beforeMissingZh = 0;
   let filledZh = 0;
+  let repairedTradZh = 0;
   let afterMissingZh = 0;
   for (const k of kinds) {
     beforeMissingZh += counters[k].beforeMissingZh;
     filledZh += counters[k].filledZh;
+    repairedTradZh += counters[k].repairedTradZh;
     afterMissingZh += counters[k].afterMissingZh;
   }
 
@@ -452,6 +595,7 @@ export function applyPoe2dbOverlayToReferenceBundle(
       total: bundle.entries.length,
       beforeMissingZh,
       filledZh,
+      repairedTradZh,
       afterMissingZh,
       byKind: counters,
       missingSlugs,

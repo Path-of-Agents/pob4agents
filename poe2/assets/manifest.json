@@ -250,8 +250,8 @@
     },
     {
       "file": "data/poe2_craft_l10n.json.gz",
-      "bytes": 92861,
-      "sha256": "ce95d074c45a8b1246ffecfbbd4c1323868e46a40bb9708b4ef6d6d51c9a2a1b"
+      "bytes": 94434,
+      "sha256": "5f3dc8dae675283ad1ea4dd283d4d330a49e26ba07aa92a317dc5bd4e5858706"
     },
     {
       "file": "data/poe2_en_bases.json.gz",
@@ -260,13 +260,13 @@
     },
     {
       "file": "data/poe2db_reference.json.gz",
-      "bytes": 99652,
-      "sha256": "6c395c95099a99f3bb1eb34f13cdeba91390c14845a802ad2459211e49574163"
+      "bytes": 106491,
+      "sha256": "22c2f9998d106514b0dcd2d5c1bfd63808573ae64e374e5e00fe30fab403d124"
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 74129,
-      "sha256": "8ff2f98127b00b594b627855390c2c452f41c9091dec03560b317b14e1fb51a7"
+      "bytes": 74161,
+      "sha256": "2f077f90c56cb17ba8ef0809ab125b3afca5a8d841fd32ed0c4d6debb829c383"
     },
     {
       "file": "data/trade2_meta/cn_items.json",
@@ -325,13 +325,13 @@
     },
     {
       "file": "data/wegame_cn_stat_patch.json.gz",
-      "bytes": 99280,
-      "sha256": "44ffe4ca6ad3a3f7089b5e007f7deaad6b12661f9e9a1ef7ef156d9e6c6e9f16"
+      "bytes": 99297,
+      "sha256": "7116e5b2988335f50350470ab75c7f61a2fc92402400f67bac2dd565b65a69c9"
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 62014,
-      "sha256": "3fa4cf71b2698fa5e86fd5645966f1f1e33c12d111f8ba07638fe968580fe3a9"
+      "bytes": 62364,
+      "sha256": "4e222599c9db902aee7e8732de0ce5fff2e8439d567b4ed4b265cdc1939c85ca"
     },
     {
       "file": "data/weights_overrides.json",

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { isPrototypePollutionKey } from "@pob4agents/core";
+import { buildHanScriptSets, hasStrictSimplifiedHan } from "../common/han_script.js";
 import {
   buildGemOccupancy,
   collidesWithOtherSkill,
   countFoldedGemCollisions,
-  foldHanLite,
+  foldHanForGemKey,
   POE1_GEM_SUPPORT_SUFFIX_RE,
   type PobToolsZhPack,
   registerGemOccupancy,
@@ -116,6 +117,7 @@ export function absorbWegameRunesGems(
   patch: string,
 ): { readonly doc: WegameRunesGemsDoc; readonly stats: WegameAbsorbStats } {
   const occupancy = buildGemOccupancy(curDoc.gems, hanFoldMap);
+  const scriptSets = buildHanScriptSets(hanFoldMap);
   const foldedCollisionsBefore = countFoldedGemCollisions(curDoc.gems, hanFoldMap);
 
   let gemsEmptyCnBefore = 0;
@@ -152,24 +154,33 @@ export function absorbWegameRunesGems(
       }
 
       let nextTw = rawTw;
-      if (rawTw.trim().length === 0) {
-        gemsEmptyTwBefore += 1;
+      const trimmedTw = rawTw.trim();
+      const twNeedsRepair = trimmedTw.length === 0 || hasStrictSimplifiedHan(trimmedTw, scriptSets);
+      if (twNeedsRepair) {
+        if (trimmedTw.length === 0) {
+          gemsEmptyTwBefore += 1;
+        }
         const cand = ownZhEntry(zhPack.twGems, name);
         if (cand !== undefined && isSafeCjkTranslation(cand)) {
-          const foldedTw = foldHanLite(cand);
+          const sameFoldedTw =
+            trimmedTw.length > 0 &&
+            foldHanForGemKey(cand, hanFoldMap) === foldHanForGemKey(trimmedTw, hanFoldMap);
           if (
             POE1_GEM_SUPPORT_SUFFIX_RE.test(cand) ||
-            POE1_GEM_SUPPORT_SUFFIX_RE.test(foldedTw) ||
-            collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, foldedTw, hanFoldMap)
+            (trimmedTw.length > 0 && hasStrictSimplifiedHan(cand, scriptSets)) ||
+            (!sameFoldedTw &&
+              collidesWithOtherSkill(occupancy, isSupport, grantedEffectId, cand, hanFoldMap))
           ) {
             gemsSkippedSuffixOrCollision += 1;
-            gemsEmptyTwAfter += 1;
+            if (trimmedTw.length === 0) {
+              gemsEmptyTwAfter += 1;
+            }
           } else {
-            nextTw = foldedTw;
+            nextTw = cand;
             registerGemOccupancy(occupancy, isSupport, grantedEffectId, nextTw, hanFoldMap);
             gemsFilledTw += 1;
           }
-        } else {
+        } else if (trimmedTw.length === 0) {
           gemsEmptyTwAfter += 1;
         }
       }
@@ -189,10 +200,15 @@ export function absorbWegameRunesGems(
       }
     }
     let nextTw = rawTw;
-    if (rawTw.trim().length === 0) {
+    const trimmedRuneTw = rawTw.trim();
+    if (trimmedRuneTw.length === 0 || hasStrictSimplifiedHan(trimmedRuneTw, scriptSets)) {
       const cand = ownZhEntry(zhPack.twItems, name);
-      if (cand !== undefined && isSafeCjkTranslation(cand)) {
-        nextTw = foldHanLite(cand);
+      if (
+        cand !== undefined &&
+        isSafeCjkTranslation(cand) &&
+        (trimmedRuneTw.length === 0 || !hasStrictSimplifiedHan(cand, scriptSets))
+      ) {
+        nextTw = cand;
         runesFilledTw += 1;
       }
     }

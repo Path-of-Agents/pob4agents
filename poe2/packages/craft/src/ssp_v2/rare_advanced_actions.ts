@@ -374,7 +374,7 @@ export function appendPerSideWhittleActions(
         jackpotProb: jpProb,
         jackpotResaleEx: jpProb > 0 ? jpResaleW / jpProb : 0,
         jackpotOutcomes: jpOutcomes,
-        note: `分侧削切（Whittling + ${erasureOmen}）：按同侧最低需求等级定点剔除${remP ? "前缀" : "后缀"}废词，跨侧保护对侧低级毕业词（平级不置安全位，不给该侧边）`,
+        note: `分侧消减（Whittling + ${erasureOmen}）：按同侧最低需求等级定点剔除${remP ? "前缀" : "后缀"}废词，跨侧保护对侧低级毕业词（平级不置安全位，不给该侧边）`,
       });
     }
   }

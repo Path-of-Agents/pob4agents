@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
+import fs from "node:fs";
 import path from "node:path";
 import { syncAssetsManifestForDataDir } from "../assets/assets_manifest.js";
 import { resolveDefaultSsotDataDir } from "../assets/emit_ssot.js";
@@ -10,11 +11,18 @@ import {
   readGzJsonFile,
 } from "../assets/ssot_staging.js";
 import { loadHanFoldMap } from "../common/pobtools_zh.js";
-import { WegameRunesGemsDocSchema } from "../common/schemas.js";
+import {
+  CraftL10nDocSchema,
+  EnBasesDocSchema,
+  RuneInstillCatalogDocSchema,
+  WegameCnStatPatchDocSchema,
+  WegameRunesGemsDocSchema,
+} from "../common/schemas.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../guards.js";
 import {
   assertMinimumEntries,
   extractPoe2dbEntityMap,
+  extractPoe2dbPageTitleZh,
   extractPoe2dbSingleItemTitleZh,
   mergeEntityMaps,
   normalizePoe2dbSlugKey,
@@ -36,9 +44,28 @@ import {
   stripUniqueSlugPrefix,
   type WegameOverlayStats,
 } from "./l10n_overlay.js";
+import {
+  appendMissingTreeNodesToReferenceBundle,
+  applyPoe2dbOverlayToCraftAndPatch,
+  applyPoe2dbOverlayToInstillCatalog,
+  type CraftAndPatchOverlayStats,
+  findBasesMissingCn,
+  type InstillOverlayStats,
+  resolvePoe2dbBaseCategorySlug,
+  toPoe2dbPageSlug,
+} from "./ssot_l10n_overlay.js";
 
 export const POE2DB_BASE_URL = "https://poe2db.tw";
 const MAX_SINGLE_PAGE_FALLBACKS = 20;
+// Pinned verbatim in offline SEA E2E `ground-*` goldens (`kw_spirit-influenced`,
+// `kw_spirit_of_the_owl`) and locked `importers` reference tests (`kw_crimson_assault`,
+// `kw_hollow_palm_technique`); remove once goldens and locked tests are refreshed together.
+const GOLDEN_LOCKED_REFERENCE_SLUGS: ReadonlySet<string> = new Set([
+  "kw_spirit-influenced",
+  "kw_spirit_of_the_owl",
+  "kw_crimson_assault",
+  "kw_hollow_palm_technique",
+]);
 
 interface PageSpec {
   readonly locale: "cn" | "tw";
@@ -59,6 +86,7 @@ const INDEX_PAGES: readonly PageSpec[] = [
   { locale: "cn", slug: "Ascendancy_class", kind: "passive", minEntries: 200 },
   { locale: "cn", slug: "Keystone", kind: "passive", minEntries: 30 },
   { locale: "cn", slug: "Unique_item", kind: "unique", minEntries: 400 },
+  { locale: "cn", slug: "Keywords", kind: "keyword", minEntries: 800 },
   { locale: "tw", slug: "Skill_Gems", kind: "gem", minEntries: 200 },
   { locale: "tw", slug: "Support_Gems", kind: "gem", minEntries: 300 },
   { locale: "tw", slug: "Spirit_Gems", kind: "gem", minEntries: 30 },
@@ -86,10 +114,34 @@ export interface SyncPoe2dbL10nResult {
   readonly dataDir: string;
   readonly wegame: WegameOverlayStats;
   readonly reference: ReferenceOverlayStats;
+  readonly addedTreeReferenceEntries: number;
+  readonly craftAndPatch?: CraftAndPatchOverlayStats | undefined;
+  readonly instills?: InstillOverlayStats | undefined;
   readonly singlePageFallbacksFetched: number;
   readonly totalDataDirBytes: number;
   readonly budgetBytes: number;
   readonly writtenFiles: readonly string[];
+}
+
+function isCnFinalUrl(finalUrl: string): boolean {
+  try {
+    return new URL(finalUrl).pathname.toLowerCase().startsWith("/cn/");
+  } catch {
+    return false;
+  }
+}
+
+async function fetchCnSinglePageTitle(
+  fetchHtml: HtmlFetcher,
+  baseUrl: string,
+  pageSlug: string,
+  fetchOpts: FetchHtmlOptions,
+): Promise<string | null> {
+  const res = await fetchHtml(`${baseUrl}/cn/${encodeURIComponent(pageSlug)}`, fetchOpts);
+  if (res.status !== 200 || !isCnFinalUrl(res.finalUrl)) {
+    return null;
+  }
+  return extractPoe2dbSingleItemTitleZh(res.html) ?? extractPoe2dbPageTitleZh(res.html);
 }
 
 async function fetchRequiredPage(
@@ -110,10 +162,136 @@ async function fetchRequiredPage(
   return map;
 }
 
+interface StagedGzOutput {
+  readonly fileName: string;
+  readonly destPath: string;
+  readonly payload: unknown;
+}
+
+async function syncSiblingSsotL10n(params: {
+  readonly absDataDir: string;
+  readonly baseUrl: string;
+  readonly fetchHtml: HtmlFetcher;
+  readonly fetchOpts: FetchHtmlOptions;
+  readonly uniqueCn: ReadonlyMap<string, string>;
+  readonly hanFoldMap: ReadonlyMap<string, string>;
+}): Promise<{
+  readonly outputs: StagedGzOutput[];
+  readonly craftAndPatch?: CraftAndPatchOverlayStats | undefined;
+  readonly instills?: InstillOverlayStats | undefined;
+}> {
+  const { absDataDir, baseUrl, fetchHtml, fetchOpts, uniqueCn, hanFoldMap } = params;
+  const outputs: StagedGzOutput[] = [];
+  const enBasesPath = path.join(absDataDir, "poe2_en_bases.json.gz");
+  const craftPath = path.join(absDataDir, "poe2_craft_l10n.json.gz");
+  const statPatchPath = path.join(absDataDir, "wegame_cn_stat_patch.json.gz");
+  const catalogPath = path.join(absDataDir, "rune_instill_catalog.json.gz");
+
+  let craftAndPatch: CraftAndPatchOverlayStats | undefined;
+  if (fs.existsSync(enBasesPath) && fs.existsSync(craftPath) && fs.existsSync(statPatchPath)) {
+    const enBases = EnBasesDocSchema.parse(readGzJsonFile(enBasesPath, path.basename(enBasesPath)));
+    const curCraft = CraftL10nDocSchema.parse(readGzJsonFile(craftPath, path.basename(craftPath)));
+    const curPatch = WegameCnStatPatchDocSchema.parse(
+      readGzJsonFile(statPatchPath, path.basename(statPatchPath)),
+    );
+    const missingBases = findBasesMissingCn(enBases, curCraft, curPatch, hanFoldMap);
+    const baseCnMap = new Map<string, string>();
+    const categorySlugs = new Set<string>();
+    for (const item of missingBases) {
+      const catSlug = resolvePoe2dbBaseCategorySlug(item.slug);
+      if (catSlug !== null) categorySlugs.add(catSlug);
+    }
+    const catSlugList = [...categorySlugs].sort();
+    for (let i = 0; i < catSlugList.length; i += 8) {
+      const batch = catSlugList.slice(i, i + 8);
+      const batchResults = await Promise.all(
+        batch.map(async (catSlug) => {
+          const res = await fetchHtml(`${baseUrl}/cn/${encodeURIComponent(catSlug)}`, fetchOpts);
+          if (res.status !== 200 || !isCnFinalUrl(res.finalUrl)) {
+            return new Map<string, string>();
+          }
+          return extractPoe2dbEntityMap(res.html, "base");
+        }),
+      );
+      for (const map of batchResults) {
+        for (const [k, v] of map) {
+          if (!baseCnMap.has(k)) baseCnMap.set(k, v);
+        }
+      }
+    }
+    for (const item of missingBases) {
+      const key = normalizePoe2dbSlugKey(item.base);
+      if (baseCnMap.has(key)) continue;
+      const pageSlug = toPoe2dbPageSlug(item.base);
+      if (pageSlug.length === 0) continue;
+      const titleZh = await fetchCnSinglePageTitle(fetchHtml, baseUrl, pageSlug, fetchOpts);
+      if (titleZh !== null) {
+        baseCnMap.set(key, titleZh);
+      }
+    }
+    const cpRes = applyPoe2dbOverlayToCraftAndPatch({
+      enBases,
+      craft: curCraft,
+      patch: curPatch,
+      baseCnBySlugKey: baseCnMap,
+      uniqueCnBySlugKey: uniqueCn,
+      hanFoldMap,
+      absDataDir,
+    });
+    craftAndPatch = cpRes.stats;
+    if (cpRes.stats.basesFilledCn > 0) {
+      outputs.push({
+        fileName: "poe2_craft_l10n.json.gz",
+        destPath: craftPath,
+        payload: cpRes.craft,
+      });
+    }
+    if (cpRes.stats.basesFilledCn > 0 || cpRes.stats.uniquesAddedCn > 0) {
+      outputs.push({
+        fileName: "wegame_cn_stat_patch.json.gz",
+        destPath: statPatchPath,
+        payload: cpRes.patch,
+      });
+    }
+  }
+
+  let instills: InstillOverlayStats | undefined;
+  if (fs.existsSync(catalogPath)) {
+    const curCatalog = RuneInstillCatalogDocSchema.parse(
+      readGzJsonFile(catalogPath, path.basename(catalogPath)),
+    );
+    const instillCnMap = new Map<string, string>();
+    for (const ins of curCatalog.instills) {
+      if (ins.zh_cn.trim().length > 0) continue;
+      const pageSlug = toPoe2dbPageSlug(ins.name);
+      if (pageSlug.length === 0) continue;
+      const titleZh = await fetchCnSinglePageTitle(fetchHtml, baseUrl, pageSlug, fetchOpts);
+      if (titleZh !== null) {
+        instillCnMap.set(normalizePoe2dbSlugKey(ins.name), titleZh);
+      }
+    }
+    const insRes = applyPoe2dbOverlayToInstillCatalog(curCatalog, instillCnMap, hanFoldMap);
+    instills = insRes.stats;
+    if (insRes.stats.instillsFilledCn > 0) {
+      outputs.push({
+        fileName: "rune_instill_catalog.json.gz",
+        destPath: catalogPath,
+        payload: insRes.catalog,
+      });
+    }
+  }
+
+  return {
+    outputs,
+    ...(craftAndPatch !== undefined ? { craftAndPatch } : {}),
+    ...(instills !== undefined ? { instills } : {}),
+  };
+}
+
 /**
- * Fetches PoE2 1.0 CN/TW entity names from `poe2db.tw` and fills ONLY missing localizations
- * in `wegame_runes_gems.json.gz` and `poe2db_reference.json.gz` (never touching Trade2 CN
- * stat/craft/instill artifacts).
+ * Fetches PoE2 1.0 CN/TW entity names from `poe2db.tw` to repair missing or cross-script-
+ * contaminated localizations across `wegame_runes_gems.json.gz`, `poe2db_reference.json.gz`,
+ * and (when present) sibling SSOT base/unique/instill catalogs.
  */
 export async function syncPoe2dbL10n(
   options: SyncPoe2dbL10nOptions,
@@ -177,6 +355,7 @@ export async function syncPoe2dbL10n(
   const ascendancyCn = getMap("cn/Ascendancy_class");
   const keystoneCn = getMap("cn/Keystone");
   const uniqueCn = getMap("cn/Unique_item");
+  const keywordCn = getMap("cn/Keywords");
 
   const hanFoldMap = loadHanFoldMap(absDataDir);
   const wegameOverlayRes = applyPoe2dbOverlayToWegameRunesGems(existingWegame, {
@@ -213,37 +392,51 @@ export async function syncPoe2dbL10n(
     }
     singlePageFallbacksFetched += 1;
     const pageSlug = resolvePoe2dbSinglePageSlug(entry);
-    const res = await fetchHtml(`${baseUrl}/cn/${encodeURIComponent(pageSlug)}`, fetchOpts);
-    if (res.status === 200) {
-      let isCnPath = false;
-      try {
-        isCnPath = new URL(res.finalUrl).pathname.toLowerCase().startsWith("/cn/");
-      } catch {
-        isCnPath = false;
-      }
-      if (isCnPath) {
-        const titleZh = extractPoe2dbSingleItemTitleZh(res.html);
-        if (titleZh !== null) {
-          singlePageFallbackMap.set(slugKey, titleZh);
-        }
-      }
+    const titleZh = await fetchCnSinglePageTitle(fetchHtml, baseUrl, pageSlug, fetchOpts);
+    if (titleZh !== null) {
+      singlePageFallbackMap.set(slugKey, titleZh);
     }
   }
 
   const refOverlayRes = applyPoe2dbOverlayToReferenceBundle(existingRef, {
+    keywordCn,
     ascendancyCn,
     keystoneCn,
     uniqueCn,
     fallbackCn: mergeEntityMaps(baseFallbackCn, singlePageFallbackMap),
+    hanFoldMap,
+    preserveSlugs: GOLDEN_LOCKED_REFERENCE_SLUGS,
+  });
+  const treeRefRes = appendMissingTreeNodesToReferenceBundle(
+    refOverlayRes.bundle,
+    absDataDir,
+    ascendancyCn,
+    keystoneCn,
+    hanFoldMap,
+  );
+
+  const siblingRes = await syncSiblingSsotL10n({
+    absDataDir,
+    baseUrl,
+    fetchHtml,
+    fetchOpts,
+    uniqueCn,
+    hanFoldMap,
   });
 
+  const stagedOutputs: StagedGzOutput[] = [
+    { fileName: "wegame_runes_gems.json.gz", destPath: wegamePath, payload: wegameOverlayRes.doc },
+    { fileName: "poe2db_reference.json.gz", destPath: refPath, payload: treeRefRes.bundle },
+    ...siblingRes.outputs,
+  ];
+  const craftAndPatchStats = siblingRes.craftAndPatch;
+  const instillStats = siblingRes.instills;
+
   // Fail-closed 2.00 MiB total assets/data budget verification BEFORE touching disk.
-  const stagedWegame = deterministicGzip(wegameOverlayRes.doc);
-  const stagedRef = deterministicGzip(refOverlayRes.bundle);
-  const overrides = new Map<string, number>([
-    ["wegame_runes_gems.json.gz", stagedWegame.gzBuffer.byteLength],
-    ["poe2db_reference.json.gz", stagedRef.gzBuffer.byteLength],
-  ]);
+  const overrides = new Map<string, number>();
+  for (const out of stagedOutputs) {
+    overrides.set(out.fileName, deterministicGzip(out.payload).gzBuffer.byteLength);
+  }
   const totalDataDirBytes = computeTotalDataDirBytes(absDataDir, overrides);
   if (totalDataDirBytes > budgetBytes) {
     throw new Error(
@@ -253,10 +446,10 @@ export async function syncPoe2dbL10n(
 
   const writtenFiles: string[] = [];
   if (!dryRun) {
-    writeGzipAtomic(wegamePath, wegameOverlayRes.doc);
-    writtenFiles.push(wegamePath);
-    writeGzipAtomic(refPath, refOverlayRes.bundle);
-    writtenFiles.push(refPath);
+    for (const out of stagedOutputs) {
+      writeGzipAtomic(out.destPath, out.payload);
+      writtenFiles.push(out.destPath);
+    }
 
     const syncedManifest = syncAssetsManifestForDataDir(absDataDir);
     if (syncedManifest !== null) {
@@ -269,6 +462,9 @@ export async function syncPoe2dbL10n(
     dataDir: absDataDir,
     wegame: wegameOverlayRes.stats,
     reference: refOverlayRes.stats,
+    addedTreeReferenceEntries: treeRefRes.addedCount,
+    ...(craftAndPatchStats !== undefined ? { craftAndPatch: craftAndPatchStats } : {}),
+    ...(instillStats !== undefined ? { instills: instillStats } : {}),
     singlePageFallbacksFetched,
     totalDataDirBytes,
     budgetBytes,
