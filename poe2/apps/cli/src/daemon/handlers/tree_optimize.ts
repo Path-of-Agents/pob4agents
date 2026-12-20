@@ -357,6 +357,8 @@ export async function handleTreeOptimizeRpc(
     const topology = await discoverRuntimeTreeTopology(worker, {
       engineDir: host.engineDir,
       treeVersion: treeState.versionStamp.treeVersion,
+      className: treeState.className,
+      ascendClassName: treeState.ascendClassName,
     });
 
     let goldPrices: readonly number[] = [];

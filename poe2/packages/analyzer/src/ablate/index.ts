@@ -108,6 +108,8 @@ async function readState(
   worker: AnalyzerWorker,
   kind: AblateKind | "all",
   treeVersion: string | undefined,
+  className: string | undefined,
+  ascendClassName: string | undefined,
 ): Promise<AblateState> {
   const wanted = (target: AblateKind): boolean => kind === "all" || kind === target;
   const state: {
@@ -123,6 +125,8 @@ async function readState(
       const topology = await discoverRuntimeTreeTopology(worker, {
         engineDir: worker.engineDir,
         treeVersion,
+        className,
+        ascendClassName,
       });
       if (topology.nodes.size > 0) {
         state.nodeMeta = topology.nodes;
@@ -248,7 +252,9 @@ export async function runAblate(
 
   const info = await fetchBuildInfoOrEmpty(worker);
   const treeVersion = readStringOr(info, "treeVersion").trim() || undefined;
-  const state = await readState(worker, resolved.kind, treeVersion);
+  const className = readStringOr(info, "className").trim() || undefined;
+  const ascendClassName = readStringOr(info, "ascendClassName").trim() || undefined;
+  const state = await readState(worker, resolved.kind, treeVersion, className, ascendClassName);
   const allCandidates = collectCandidates(resolved.kind, state);
   let candidates = capCandidates(allCandidates, resolved.maxSingles);
 

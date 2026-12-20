@@ -200,6 +200,8 @@ export {
   extractLuaReturnTableBody,
   extractLuaTableBody,
   forEachLuaIdBlock,
+  forEachLuaKeyedBlock,
+  type LuaTableEntryKey,
   luaTopLevelFields,
   matchingBraceEnd,
   parseLuaIntTable,

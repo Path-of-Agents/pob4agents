@@ -10,24 +10,33 @@ import {
   type TreeHealthHints,
 } from "@pob4agents/solvers";
 import { topologyToTreeGraph } from "../jewel/solver_graph.js";
-import { discoverRuntimeTreeTopology, parseTreeTopologyFromLua } from "../jewel/topology.js";
+import {
+  discoverRuntimeTreeTopology,
+  parseTreeTopologyFromLua,
+  type RuntimeTreeTopology,
+} from "../jewel/topology.js";
 import type { AnalyzerWorker } from "../worker_adapter.js";
 
-interface CachedDiskTreeGraph {
+interface CachedDiskTreeTopology {
   readonly stamp: string;
-  readonly graph: TreeGraph;
+  readonly topology: RuntimeTreeTopology;
 }
 
-const diskTreeGraphCache = new Map<string, CachedDiskTreeGraph>();
+const diskTreeTopologyCache = new Map<string, CachedDiskTreeTopology>();
 
 function loadCachedDiskTreeGraph(
   engineDir: string | undefined,
   treeVersion: string | undefined,
   treeLuaText?: string | undefined,
+  switchContext?: {
+    readonly className?: string | undefined;
+    readonly ascendClassName?: string | undefined;
+  },
 ): TreeGraph | undefined {
   if (treeLuaText !== undefined && treeLuaText.length > 0) {
-    return topologyToTreeGraph(parseTreeTopologyFromLua(treeLuaText, treeVersion ?? "runtime"))
-      .graph;
+    return topologyToTreeGraph(
+      parseTreeTopologyFromLua(treeLuaText, treeVersion ?? "runtime", switchContext),
+    ).graph;
   }
   if (engineDir === undefined || engineDir.trim().length === 0) {
     return undefined;
@@ -43,15 +52,15 @@ function loadCachedDiskTreeGraph(
   } catch {
     return undefined;
   }
-  const cached = diskTreeGraphCache.get(found.filePath);
+  const cached = diskTreeTopologyCache.get(found.filePath);
   if (cached !== undefined && cached.stamp === stamp) {
-    return cached.graph;
+    return topologyToTreeGraph(cached.topology, [], switchContext).graph;
   }
   try {
     const text = fs.readFileSync(found.filePath, "utf8");
-    const graph = topologyToTreeGraph(parseTreeTopologyFromLua(text, found.version)).graph;
-    diskTreeGraphCache.set(found.filePath, { stamp, graph });
-    return graph;
+    const topology = parseTreeTopologyFromLua(text, found.version);
+    diskTreeTopologyCache.set(found.filePath, { stamp, topology });
+    return topologyToTreeGraph(topology, [], switchContext).graph;
   } catch {
     return undefined;
   }
@@ -106,6 +115,8 @@ export interface ResolveTreeHealthHintsInput {
   readonly points?: Readonly<Record<string, unknown>> | undefined;
   readonly stats?: Readonly<Record<string, unknown>> | undefined;
   readonly protectedNodeIds?: ReadonlySet<number> | undefined;
+  readonly className?: string | undefined;
+  readonly ascendClassName?: string | undefined;
   readonly engineDir?: string | undefined;
   readonly treeVersion?: string | undefined;
   readonly treeLuaText?: string | undefined;
@@ -115,9 +126,13 @@ export interface ResolveTreeHealthHintsInput {
 export function resolveTreeHealthHints(input: ResolveTreeHealthHintsInput): TreeHealthHints {
   const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
   const alternateStartNodeIds = extractAlternateStartIdsFromTreeState(input.treeState);
+  const switchCtx =
+    input.className !== undefined || input.ascendClassName !== undefined
+      ? { className: input.className, ascendClassName: input.ascendClassName }
+      : undefined;
   const graph =
     input.graphOverride ??
-    loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText);
+    loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText, switchCtx);
   return computeTreeHealthHints({
     points: input.points,
     allocatedNodes: input.allocatedNodes,
@@ -135,9 +150,13 @@ export async function resolveTreeHealthHintsLive(
 ): Promise<TreeHealthHints> {
   const emptySocketIds = extractEmptySocketIdsFromTreeState(input.treeState, input.allocatedNodes);
   const alternateStartNodeIds = extractAlternateStartIdsFromTreeState(input.treeState);
+  const switchCtx =
+    input.className !== undefined || input.ascendClassName !== undefined
+      ? { className: input.className, ascendClassName: input.ascendClassName }
+      : undefined;
   let graph =
     input.graphOverride ??
-    loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText);
+    loadCachedDiskTreeGraph(input.engineDir, input.treeVersion, input.treeLuaText, switchCtx);
   const diskGraph = graph;
   if (
     input.graphOverride === undefined &&
@@ -149,6 +168,8 @@ export async function resolveTreeHealthHintsLive(
       const topology = await discoverRuntimeTreeTopology(worker, {
         engineDir: input.engineDir ?? worker.engineDir,
         treeVersion: input.treeVersion,
+        className: input.className,
+        ascendClassName: input.ascendClassName,
       });
       if (topology.nodes.size > 0) {
         graph = topologyToTreeGraph(topology).graph;

@@ -12,6 +12,7 @@ import {
   parseBuildInfoFromXml,
   recordSlotRedTextAck,
   refreshSlotRedTextGate,
+  resolveOfflineGraphForClass,
 } from "@pob4agents/analyzer";
 import {
   AppError,
@@ -155,6 +156,21 @@ function hasManifoldMasterInSpec(tree: OfflineRoutingTree, ids: readonly number[
   return false;
 }
 
+function resolveSpecClassNameForValidation(
+  tree: OfflineRoutingTree,
+  sp: TreeApplySpecEntry,
+  baseInfo: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (sp.classId !== undefined) {
+    const byId = tree.classSpecs.find((cs) => cs.ascendId === 0 && cs.classId === sp.classId);
+    if (byId !== undefined) return byId.className;
+  }
+  const baseClassName = typeof baseInfo.className === "string" ? baseInfo.className.trim() : "";
+  return baseClassName.length > 0 && baseClassName.toLowerCase() !== "unknown"
+    ? baseClassName
+    : undefined;
+}
+
 function validateSpecsBeforeApply(params: {
   readonly tree: OfflineRoutingTree;
   readonly specs: readonly TreeApplySpecEntry[];
@@ -162,12 +178,13 @@ function validateSpecsBeforeApply(params: {
   readonly explicitWsCap: number | undefined;
 }): void {
   const { tree } = params;
-  const graph = tree.graph;
 
   for (let i = 0; i < params.specs.length; i += 1) {
     const sp = params.specs[i];
     if (sp === undefined) continue;
+    const className = resolveSpecClassNameForValidation(tree, sp, params.baseInfo);
     const ascName = resolveSpecAscendancyForValidation(tree, sp, params.baseInfo);
+    const graph = resolveOfflineGraphForClass(tree, { className, ascendClassName: ascName });
     const ws3NonEmpty = (sp.ws3?.length ?? 0) > 0;
     const hasManifoldMaster = hasManifoldMasterInSpec(tree, sp.shared);
     if (ws3NonEmpty && !hasManifoldMaster) {

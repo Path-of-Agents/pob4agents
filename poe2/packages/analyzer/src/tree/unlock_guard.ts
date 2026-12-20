@@ -116,6 +116,7 @@ export async function resolveLockedNodeIdsForWorker(
       topologyOverride: options.topologyOverride,
       engineDir: options.engineDir ?? worker.engineDir,
       treeVersion: meta.treeVersion,
+      ascendClassName: meta.ascendancyName || undefined,
     });
     return collectLockedTopologyNodeIds(topology, ctx);
   } catch {
@@ -161,6 +162,7 @@ async function loadWhatIfUnlockState(
     const topology = await discoverRuntimeTreeTopology(worker, {
       engineDir: worker.engineDir,
       treeVersion,
+      ascendClassName: ascendancyName || undefined,
     });
     if (topology.nodes.size === 0) {
       return null;

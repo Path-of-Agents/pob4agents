@@ -59,8 +59,10 @@ export interface TreeTopologyNode {
   readonly isKeystone: boolean;
   readonly isNotable: boolean;
   readonly isClassStart: boolean;
+  readonly classStartFor?: readonly string[];
   readonly isAscendancyStart: boolean;
   readonly isAscendancy: boolean;
+  readonly switchable?: boolean;
   readonly ascendancyName?: string;
   readonly unlockConstraint?: TreeTopologyUnlockConstraint;
   readonly group: number;
@@ -81,8 +83,10 @@ export const TreeTopologyNodeSchema = z
     isKeystone: z.boolean(),
     isNotable: z.boolean(),
     isClassStart: z.boolean(),
+    classStartFor: z.array(z.string().min(1)).min(1).readonly().exactOptional(),
     isAscendancyStart: z.boolean(),
     isAscendancy: z.boolean(),
+    switchable: z.boolean().exactOptional(),
     ascendancyName: z.string().min(1).exactOptional(),
     unlockConstraint: TreeTopologyUnlockConstraintSchema.exactOptional(),
     group: z.number().int(),

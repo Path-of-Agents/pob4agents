@@ -67,6 +67,8 @@ export async function rankTreeWheelsLive(
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion: treeState.versionStamp.treeVersion,
+    className: treeState.className,
+    ascendClassName: treeState.ascendClassName,
   });
   const graph =
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
@@ -250,6 +252,8 @@ async function resolveTreePlanContext(worker: AnalyzerWorker, options: TreePlanO
     topologyOverride: options.topologyOverride,
     engineDir: options.engineDir ?? worker.engineDir,
     treeVersion: treeState.versionStamp.treeVersion,
+    className: treeState.className,
+    ascendClassName: treeState.ascendClassName,
   });
   const graph =
     options.graphOverride ?? topologyToTreeGraph(topology, options.goldRespecPrices ?? []).graph;
