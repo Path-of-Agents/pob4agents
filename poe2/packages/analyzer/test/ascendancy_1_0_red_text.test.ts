@@ -684,7 +684,8 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
     const nodes = readTreeLuaNodes(luaText);
 
     // Exact whitelist of 1.0 multi-choice Normal ascendancy nodes allowed to promote to coreSuspects
-    const allowedNormalCoreIds = new Set<number>([37, 1718, 19007, 19993, 20051, 49874]);
+    // (19007/19993/20051 Warband nodes were retired into Lessons in War #635 options in v0.27.0).
+    const allowedNormalCoreIds = new Set<number>([37, 1718, 49874]);
     let promotedCount = 0;
     let sawChayula25885 = false;
 
@@ -733,10 +734,21 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
       }
     }
     assert.equal(sawChayula25885, true, "Expected node 25885 (Acolyte of Chayula) in tree_1_0");
-    assert.equal(promotedCount, 8, "Expected exact 8 intended 1.0 Normal ascendancy promotions");
+    assert.equal(promotedCount, 5, "Expected exact 5 intended 1.0 Normal ascendancy promotions");
 
-    // Verify real folded multi-line stats straight from tree_1_0.lua.gz for the 4 excerpted notables
+    // Verify synced v0.27.0 tree invariants: 37084 <-> 58815 exploit edge cleared,
+    // 3 obsolete Warband nodes removed, 19 isQuestReward + 7 isOnlyWeaponSet nodes preserved.
     const nodeById = new Map(nodes.map((n) => [n.id, n] as const));
+    assert.equal(nodeById.get(37084)?.connections.includes(58815), false);
+    assert.equal(nodeById.get(58815)?.connections.includes(37084), false);
+    for (const removedWarbandId of [19007, 19993, 20051]) {
+      assert.equal(nodeById.has(removedWarbandId), false);
+    }
+    assert.equal(nodes.filter((n) => n.isQuestReward).length, 19);
+    assert.equal(nodes.filter((n) => n.isOnlyWeaponSet).length, 7);
+    assert.equal(nodes.filter((n) => n.isHideConnection).length, 7);
+
+    // Verify real multi-line stats straight from tree_1_0.lua.gz for the 4 excerpted notables
     const foldedCases: ReadonlyArray<{
       readonly id: number;
       readonly expectDims: readonly RedTextAffectedDimension[];
@@ -750,8 +762,8 @@ describe("@pob4agents/analyzer — PoE2 1.0 Duelist & Shadow ascendancy red-text
     for (const fc of foldedCases) {
       const node = nodeById.get(fc.id);
       assert.ok(node !== undefined, `Expected node ${fc.id} in tree_1_0.lua.gz`);
-      const foldedLine = (node.stats[0] ?? "").replaceAll("\\n", "\n");
-      assert.ok(foldedLine.includes("\n"), `Expected folded multiline stat on node ${fc.id}`);
+      const foldedLine = node.stats.join("\n").replaceAll("\\n", "\n");
+      assert.ok(foldedLine.includes("\n"), `Expected multiline stats on node ${fc.id}`);
       const audit = triageRedTextProbe({
         activeWeaponSet: 1,
         passives: [

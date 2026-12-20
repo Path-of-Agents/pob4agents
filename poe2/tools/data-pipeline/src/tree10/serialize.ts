@@ -160,6 +160,9 @@ function serializeOption(opt: Tree10NodeOption): string {
   if (opt.ascendancyName !== undefined) {
     fields.push(`ascendancyName=${quoteLuaString(opt.ascendancyName)}`);
   }
+  if (opt.effectId !== undefined) {
+    fields.push(`effectId=${opt.effectId}`);
+  }
   if (opt.id !== undefined) {
     fields.push(`id=${opt.id}`);
   }
@@ -174,6 +177,10 @@ function serializeOption(opt: Tree10NodeOption): string {
 
 function serializeNode(node: Tree10Node): string {
   const fields: string[] = [];
+  if (node.aliasPassiveSocket !== undefined) {
+    fields.push(`aliasPassiveSocket=${quoteLuaString(node.aliasPassiveSocket)}`);
+  }
+  if (node.applyToArmour) fields.push("applyToArmour=true");
   if (node.ascendancyName !== undefined) {
     fields.push(`ascendancyName=${quoteLuaString(node.ascendancyName)}`);
   }
@@ -193,6 +200,8 @@ function serializeNode(node: Tree10Node): string {
   if (node.isAscendancyStart) fields.push("isAscendancyStart=true");
   if (node.isAttribute) fields.push("isAttribute=true");
   if (node.isBlighted) fields.push("isBlighted=true");
+  if (node.isFreeAllocate) fields.push("isFreeAllocate=true");
+  if (node.isHideConnection) fields.push("isHideConnection=true");
   if (node.isJewelSocket) fields.push("isJewelSocket=true");
   if (node.isKeystone) fields.push("isKeystone=true");
   if (node.isMastery) fields.push("isMastery=true");
@@ -201,14 +210,11 @@ function serializeNode(node: Tree10Node): string {
   if (node.isMultipleChoiceVariant) fields.push("isMultipleChoiceVariant=true");
   if (node.isNotable) fields.push("isNotable=true");
   if (node.isOnlyImage) fields.push("isOnlyImage=true");
+  if (node.isOnlyWeaponSet) fields.push("isOnlyWeaponSet=true");
   if (node.isProxy) fields.push("isProxy=true");
+  if (node.isQuestReward) fields.push("isQuestReward=true");
   if (node.isSkillOverride) fields.push("isSkillOverride=true");
   if (node.isSwitchable) fields.push("isSwitchable=true");
-  if (node.isOnlyImage) {
-    fields.push('activeEffectImage=""');
-  } else {
-    fields.push('icon=""');
-  }
   fields.push(`name=${quoteLuaString(node.name)}`);
   if (node.noRadius) fields.push("noRadius=true");
   if (node.attributeOptions !== undefined) {
@@ -227,6 +233,9 @@ function serializeNode(node: Tree10Node): string {
   if (node.stats.length > 0) {
     fields.push(`stats=${serializeStringArray(node.stats)}`);
   }
+  if (node.stringId !== undefined && node.stringId.length > 0) {
+    fields.push(`stringId=${quoteLuaString(node.stringId)}`);
+  }
   if (node.unlockConstraint !== undefined) {
     const ucFields: string[] = [];
     if (node.unlockConstraint.ascendancy !== undefined) {
@@ -240,6 +249,14 @@ function serializeNode(node: Tree10Node): string {
       (v, i) => `[${i + 1}]={stats=${serializeStringArray(v.stats)}}`,
     );
     fields.push(`variantEffects={${vEntries.join(",")}}`);
+  }
+  if (node.variantRequirement !== undefined) {
+    const vrFields: string[] = [];
+    if (node.variantRequirement.effectId !== undefined) {
+      vrFields.push(`effectId=${node.variantRequirement.effectId}`);
+    }
+    vrFields.push(`nodeId=${node.variantRequirement.nodeId}`);
+    fields.push(`variantRequirement={${vrFields.join(",")}}`);
   }
   return `[${node.skill}]={${fields.join(",")}}`;
 }

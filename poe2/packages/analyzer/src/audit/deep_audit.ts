@@ -264,6 +264,15 @@ async function fetchNotesAndCharLevel(
   return { notesText, charLevel };
 }
 
+function extractAllocatedNodeIds(
+  treePayload: Readonly<Record<string, unknown>>,
+): number[] | undefined {
+  if (!Array.isArray(treePayload.allocatedNodes)) return undefined;
+  return treePayload.allocatedNodes
+    .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
+    .map((n) => Math.trunc(n));
+}
+
 function resolveAuditTreeHealthHints(
   treePayload: Readonly<Record<string, unknown>>,
   statsPayload: Readonly<Record<string, unknown>>,
@@ -271,11 +280,7 @@ function resolveAuditTreeHealthHints(
   worker: AnalyzerWorker,
   options: DeepAuditOptions,
 ): TreeHealthHints {
-  const allocatedNodes = Array.isArray(treePayload.allocatedNodes)
-    ? treePayload.allocatedNodes
-        .filter((n): n is number => typeof n === "number" && Number.isFinite(n))
-        .map((n) => Math.trunc(n))
-    : [];
+  const allocatedNodes = extractAllocatedNodeIds(treePayload) ?? [];
   const rawStats = isRecord(statsPayload.stats) ? statsPayload.stats : statsPayload;
   return resolveTreeHealthHints({
     treeState: treePayload,
@@ -373,6 +378,8 @@ export async function runDeepAudit(
     questKeysOverride: options.questKeysOverride,
     importedQuestStats: options.importedQuestStats,
     configUnavailable: !configPayloadOk,
+    allocatedNodeIds: extractAllocatedNodeIds(treePayload),
+    treeVersion: treeVer || undefined,
   });
   const lineageSupports = auditLineageSupportConflicts(skillGroups);
   const manaSustainability = await evaluateManaSustainabilityCurve(

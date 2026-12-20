@@ -45,6 +45,7 @@ import {
   reconcileModsviewWithModItemLua,
 } from "./lua/mod_item.js";
 import {
+  loadQuestRewardsFromTreeDir,
   parseBasesLua,
   parseEssencesLua,
   parseGemsLua,
@@ -198,7 +199,7 @@ export function extractPob2LuaDataDir(
   const questsPath = path.join(absDataDir, "QuestRewards.lua");
   const questRewards = fs.existsSync(questsPath)
     ? parseQuestRewardsLua(fs.readFileSync(questsPath, "utf8"))
-    : [];
+    : loadQuestRewardsFromTreeDir(resolvedRoot);
 
   const spectresPath = path.join(absDataDir, "Spectres.lua");
   const spectres = fs.existsSync(spectresPath)

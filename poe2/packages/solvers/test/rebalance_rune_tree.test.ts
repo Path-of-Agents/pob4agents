@@ -42,6 +42,11 @@ import {
   steinerShortestPath,
   type TreeNode,
 } from "@pob4agents/solvers";
+import {
+  detectMissingTreeSpiritQuestNodes,
+  MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
+  TREE_SPIRIT_QUEST_NODES,
+} from "../src/rebalance/spirit.js";
 
 function findRepoRoot(): string {
   let dir = path.dirname(fileURLToPath(import.meta.url));
@@ -319,12 +324,44 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     assert.ok(plan.azcapaHint.includes("Alpha's Howl"));
     assert.ok(plan.azcapaHint.includes("Nightguard"));
 
-    // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) until 1.0 unpack.
+    // Preserve 0.5.5 +100 campaign Spirit compatibility (Acts 1/3 + Interlude 3) AND 1.0 +110 tree quest Spirit (incl. #7753 Uhtred's Boon +10).
     assert.equal(CAMPAIGN_SPIRIT_QUESTS.length, 3);
     assert.equal(
       CAMPAIGN_SPIRIT_QUESTS.reduce((acc, [, , gain]) => acc + gain, 0),
       100,
     );
+    assert.equal(TREE_SPIRIT_QUEST_NODES.length, 4);
+    assert.equal(
+      TREE_SPIRIT_QUEST_NODES.reduce((acc, [, , , gain]) => acc + gain, 0),
+      MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
+    );
+    assert.equal(MAX_CAMPAIGN_SPIRIT_REWARD_1_0, 110);
+    const missingTreeSpirit = detectMissingTreeSpiritQuestNodes([46213, 14354, 55625]);
+    assert.equal(missingTreeSpirit.length, 1);
+    assert.equal(missingTreeSpirit[0]?.spiritGain, 10);
+    assert.ok(missingTreeSpirit[0]?.quest.includes("7753"));
+
+    // Explicit questAbi="tree_nodes" detects missing tree Spirit nodes even when unrelated configFlags are non-empty
+    const treePlan = solveSpiritPlan({
+      mode: "deficit",
+      targetSpirit: 10,
+      options: rescueOpts,
+      questAbi: "tree_nodes",
+      configFlags: { enemyIsBoss: true },
+      allocatedNodeIds: [46213, 14354, 55625],
+    });
+    assert.equal(treePlan.missingCampaignSpirit.length, 1);
+    assert.equal(treePlan.missingCampaignSpirit[0]?.spiritGain, 10);
+
+    // Explicit legacy questAbi (or omitted) with empty configFlags must NOT misreport tree node #7753
+    const legacyEmptyPlan = solveSpiritPlan({
+      mode: "deficit",
+      targetSpirit: 10,
+      options: rescueOpts,
+      configFlags: {},
+      allocatedNodeIds: [],
+    });
+    assert.deepEqual(legacyEmptyPlan.missingCampaignSpirit, []);
 
     // Patch 1.0.0 Embrace the Night keystone removes Spirit entirely (Nightguard branch).
     const nightguardFiltered = filterCompatibleSpiritOptions(packOpts, {

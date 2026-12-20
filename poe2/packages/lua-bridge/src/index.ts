@@ -91,6 +91,7 @@ export {
   loadJewelSocketsFromTree,
   loadPassiveNamesByStringIdFromTree,
   loadQuestKeysFromLua,
+  loadQuestRewardNodesFromTree,
   loadTreeGrantedSkillsFromTree,
   loadTreeNodeCatalog,
   parseClassSpecsFromLua,
@@ -101,6 +102,7 @@ export {
   type RespecCostEstimate,
   type RuntimeClassEntry,
   type TreeNodeMeta,
+  type TreeQuestRewardNode,
 } from "./tree/runtime.js";
 export { resolveKoffiAddonPath } from "./win/koffi_loader.js";
 export { runLuaHostCli } from "./win/lua_host.js";

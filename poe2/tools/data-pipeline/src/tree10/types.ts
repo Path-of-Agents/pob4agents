@@ -54,6 +54,7 @@ export interface Tree10Connection {
 
 export interface Tree10NodeOption {
   readonly id?: number;
+  readonly effectId?: number;
   readonly name?: string;
   readonly ascendancyName?: string;
   readonly stats?: readonly string[];
@@ -64,6 +65,11 @@ export interface Tree10UnlockConstraint {
   readonly nodes: readonly number[];
 }
 
+export interface Tree10VariantRequirement {
+  readonly nodeId: number;
+  readonly effectId?: number;
+}
+
 export interface Tree10VariantEffect {
   readonly stats: readonly string[];
 }
@@ -71,6 +77,7 @@ export interface Tree10VariantEffect {
 export interface Tree10Node {
   readonly skill: number;
   readonly name: string;
+  readonly stringId?: string;
   readonly stats: readonly string[];
   readonly group?: number;
   readonly orbit?: number;
@@ -90,6 +97,12 @@ export interface Tree10Node {
   readonly isBlighted?: boolean;
   readonly isProxy?: boolean;
   readonly isAttribute?: boolean;
+  readonly isFreeAllocate?: boolean;
+  readonly isQuestReward?: boolean;
+  readonly isOnlyWeaponSet?: boolean;
+  readonly isHideConnection?: boolean;
+  readonly applyToArmour?: boolean;
+  readonly aliasPassiveSocket?: string;
   readonly isSwitchable?: boolean;
   readonly isMultipleChoice?: boolean;
   readonly isMultipleChoiceOption?: boolean;
@@ -100,6 +113,7 @@ export interface Tree10Node {
   readonly grantedIntelligence?: number;
   readonly grantedPassivePoints?: number;
   readonly unlockConstraint?: Tree10UnlockConstraint;
+  readonly variantRequirement?: Tree10VariantRequirement;
   readonly variantEffects?: readonly Tree10VariantEffect[];
   readonly attributeOptions?: readonly Tree10NodeOption[];
   readonly switchOptions?: ReadonlyMap<string, Tree10NodeOption>;

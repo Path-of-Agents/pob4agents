@@ -12,6 +12,10 @@ export interface TreeGraphData {
   readonly allAscendancyStartIds: ReadonlySet<number>;
   readonly masteryNodeIds: ReadonlySet<number>;
   readonly ascendancyNodeIds: ReadonlySet<number>;
+  readonly questRewardNodeIds: ReadonlySet<number>;
+  readonly onlyWeaponSetNodeIds: ReadonlySet<number>;
+  readonly freeAllocateNodeIds: ReadonlySet<number>;
+  readonly hideConnectionNodeIds: ReadonlySet<number>;
 }
 
 export interface DisconnectedTreeNodesResult {
@@ -90,6 +94,10 @@ export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
   const allAscendancyStartIds = new Set<number>();
   const masteryNodeIds = new Set<number>();
   const ascendancyNodeIds = new Set<number>();
+  const questRewardNodeIds = new Set<number>();
+  const onlyWeaponSetNodeIds = new Set<number>();
+  const freeAllocateNodeIds = new Set<number>();
+  const hideConnectionNodeIds = new Set<number>();
 
   const nodes = readTreeLuaNodes(treeLuaText);
   const classIdByName = new Map<string, number>();
@@ -115,6 +123,18 @@ export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
     if (node.isMastery) {
       masteryNodeIds.add(nodeId);
     }
+    if (node.isQuestReward) {
+      questRewardNodeIds.add(nodeId);
+    }
+    if (node.isOnlyWeaponSet) {
+      onlyWeaponSetNodeIds.add(nodeId);
+    }
+    if (node.isFreeAllocate) {
+      freeAllocateNodeIds.add(nodeId);
+    }
+    if (node.isHideConnection) {
+      hideConnectionNodeIds.add(nodeId);
+    }
     if (node.ascendancyName.length > 0) {
       ascendancyNodeIds.add(nodeId);
     }
@@ -137,9 +157,15 @@ export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
     }
   }
 
-  // As the engine's PassiveTree: no link to an image-only node, a missing node or itself.
+  // As the engine's PassiveTree: no link to an image-only node, hidden-connection edge, missing node or itself.
   for (const [a, b] of edges) {
-    if (validNodeIds.has(b) && !onlyImageIds.has(a) && !onlyImageIds.has(b)) {
+    if (
+      validNodeIds.has(b) &&
+      !onlyImageIds.has(a) &&
+      !onlyImageIds.has(b) &&
+      !hideConnectionNodeIds.has(a) &&
+      !hideConnectionNodeIds.has(b)
+    ) {
       addAdjacencyEdge(adjMut, a, b);
     }
   }
@@ -153,6 +179,10 @@ export function parseTreeGraphFromLua(treeLuaText: string): TreeGraphData {
     allAscendancyStartIds,
     masteryNodeIds,
     ascendancyNodeIds,
+    questRewardNodeIds,
+    onlyWeaponSetNodeIds,
+    freeAllocateNodeIds,
+    hideConnectionNodeIds,
   };
 }
 
@@ -298,11 +328,27 @@ export function findDisconnectedPassiveNodes(
     activeAlts = nextAlts;
   }
 
-  const droppedNodeIds = [...reqSet].filter((id) => !visited.has(id)).sort((a, b) => a - b);
+  const isStandaloneFree = (id: number): boolean =>
+    graph.validNodeIds.has(id) &&
+    (graph.questRewardNodeIds.has(id) ||
+      (graph.freeAllocateNodeIds.has(id) &&
+        !graph.ascendancyNodeIds.has(id) &&
+        (graph.adjacency.get(id)?.length ?? 0) === 0));
+
+  const droppedNodeIds = [...reqSet]
+    .filter((id) => !visited.has(id) && !isStandaloneFree(id))
+    .sort((a, b) => a - b);
+
+  let standaloneConnected = 0;
+  for (const id of reqSet) {
+    if (!visited.has(id) && isStandaloneFree(id)) {
+      standaloneConnected += 1;
+    }
+  }
 
   return {
     requestedNodeCount: reqSet.size,
-    connectedNodeCount: visited.size,
+    connectedNodeCount: visited.size + standaloneConnected,
     disconnectedNodesDropped: droppedNodeIds.length,
     droppedNodeIds,
   };

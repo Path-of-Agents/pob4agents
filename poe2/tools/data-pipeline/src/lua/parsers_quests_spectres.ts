@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import fs from "node:fs";
+import path from "node:path";
+import { inferQuestRewardActFromStringId } from "@pob4agents/core";
 import {
   type Pob2QuestReward,
   Pob2QuestRewardSchema,
@@ -9,11 +12,13 @@ import {
 } from "../schemas.js";
 import {
   isLuaTable,
+  type LuaTableValue,
   type LuaValue,
   luaBoolean,
   luaNumber,
   luaString,
   luaStringArray,
+  orderedLuaTableValues,
   parseLuaIndexedTable,
   parseLuaReturnTable,
 } from "./lua_reader.js";
@@ -195,6 +200,115 @@ export function parseQuestRewardsLua(source: string): Pob2QuestReward[] {
 
   out.sort((a, b) => a.act - b.act || a.id.localeCompare(b.id));
   return out;
+}
+
+function readOrderedLuaStrings(val: LuaValue | undefined): string[] {
+  if (!isLuaTable(val)) return [];
+  const out: string[] = [];
+  for (const item of orderedLuaTableValues(val)) {
+    if (typeof item === "string") {
+      const cleaned = item.trim();
+      if (cleaned.length > 0) out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function parseTreeQuestRewardOptions(rawOptions: LuaValue | undefined): string[] {
+  if (!isLuaTable(rawOptions)) return [];
+  const out: string[] = [];
+  for (const entry of orderedLuaTableValues(rawOptions)) {
+    if (!isLuaTable(entry)) continue;
+    const stats = readOrderedLuaStrings(entry.entries.stats);
+    if (stats.length > 0) {
+      out.push(stats.join(" / "));
+    }
+  }
+  return out;
+}
+
+function buildTreeQuestRewardRow(nodeId: number, tbl: LuaTableValue): Pob2QuestReward {
+  const e = tbl.entries;
+  const name = (luaString(e.name) ?? "").trim();
+  const stringId = (luaString(e.stringId) ?? "").trim();
+  const stats = readOrderedLuaStrings(e.stats);
+  const options = parseTreeQuestRewardOptions(e.options);
+  const { act, label: area } = inferQuestRewardActFromStringId(stringId);
+  const statText = stats.join("; ");
+  const fallbackLabel = name.length > 0 ? name : `Node #${nodeId}`;
+  const rewardText = statText.length > 0 ? statText : options.join(" | ") || fallbackLabel;
+  const rewardType = inferRewardType(rewardText, undefined);
+  const spMatch = /\+(\d+)\s+to\s+spirit\b/i.exec(statText);
+  const amount = spMatch?.[1] !== undefined ? Number.parseInt(spMatch[1], 10) : undefined;
+  return parseWithSchema(
+    Pob2QuestRewardSchema,
+    {
+      id: stringId.length > 0 ? `tree:${nodeId}:${stringId}` : `tree:${nodeId}`,
+      act,
+      description: area,
+      rewardType,
+      area,
+      info: fallbackLabel,
+      quest: fallbackLabel,
+      reward: rewardText,
+      ...(statText.length > 0 ? { stat: statText } : {}),
+      ...(amount !== undefined ? { amount } : {}),
+      ...(options.length > 0 ? { options } : {}),
+      useConfig: false,
+      isPermanent: true,
+      formatVersion: "tree_nodes_1_0",
+    },
+    `TreeData/tree.lua[${nodeId}]`,
+  );
+}
+
+/**
+ * Extract `Pob2QuestReward` rows from PoB2 `v0.27.0+` `TreeData/1_0/tree.lua`
+ * `isQuestReward = true` passive nodes when `Data/QuestRewards.lua` is absent.
+ */
+export function parseQuestRewardsFromTreeLua(source: string): Pob2QuestReward[] {
+  const root = parseLuaReturnTable(source);
+  const nodesTable = isLuaTable(root.entries.nodes) ? root.entries.nodes : null;
+  if (nodesTable === null) {
+    return [];
+  }
+  const out: Pob2QuestReward[] = [];
+  for (const [rawId, val] of Object.entries(nodesTable.entries)) {
+    if (!/^\d+$/.test(rawId) || !isLuaTable(val)) continue;
+    if (luaBoolean(val.entries.isQuestReward) !== true) continue;
+    out.push(buildTreeQuestRewardRow(Number.parseInt(rawId, 10), val));
+  }
+  out.sort((a, b) => a.act - b.act || a.id.localeCompare(b.id));
+  return out;
+}
+
+export function loadQuestRewardsFromTreeDir(poe2RootDir: string): Pob2QuestReward[] {
+  const treeDataDir = path.join(poe2RootDir, "TreeData");
+  if (!fs.existsSync(treeDataDir)) {
+    return [];
+  }
+  const tree10 = path.join(treeDataDir, "1_0", "tree.lua");
+  if (fs.existsSync(tree10)) {
+    const parsed = parseQuestRewardsFromTreeLua(fs.readFileSync(tree10, "utf8"));
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  }
+  const dirs = fs
+    .readdirSync(treeDataDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^\d+_\d+/.test(entry.name))
+    .map((entry) => entry.name)
+    .sort((a, b) => b.localeCompare(a));
+  for (const dir of dirs) {
+    const cand = path.join(treeDataDir, dir, "tree.lua");
+    if (fs.existsSync(cand)) {
+      const parsed = parseQuestRewardsFromTreeLua(fs.readFileSync(cand, "utf8"));
+      if (parsed.length > 0) {
+        return parsed;
+      }
+    }
+  }
+  return [];
 }
 
 export function parseSpectresLua(source: string): Pob2Spectre[] {

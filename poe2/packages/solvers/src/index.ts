@@ -11,6 +11,7 @@ export {
   buildOfflineSpiritPackOptions,
   CAMPAIGN_SPIRIT_QUESTS,
   filterCompatibleSpiritOptions,
+  type SpiritQuestAbi,
   solveDeficitKnapsack,
   solveForwardSpiritKnapsack,
   solveSpiritPlan,

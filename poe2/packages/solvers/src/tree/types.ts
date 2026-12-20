@@ -41,6 +41,9 @@ export interface TreeNode {
   readonly isBlighted?: boolean | undefined;
   readonly isMastery?: boolean | undefined;
   readonly isFreeAllocate?: boolean | undefined;
+  readonly isQuestReward?: boolean | undefined;
+  readonly isOnlyWeaponSet?: boolean | undefined;
+  readonly isHideConnection?: boolean | undefined;
   readonly groupId: number;
   readonly stats: readonly string[];
   readonly neighbors: readonly number[];

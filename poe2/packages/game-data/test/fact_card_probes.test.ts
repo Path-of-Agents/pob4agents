@@ -199,4 +199,15 @@ describe("@pob4agents/game-data #38 fact card probe assertions", () => {
     assert.equal(evaluateFactCardAssertionValue(maxPower, 3, undefined, "1.0.0").passed, true);
     assert.equal(evaluateFactCardAssertionValue(maxPower, 4, undefined, "1.0.0").passed, false);
   });
+
+  it("declares TreeData/1_0/tree.lua isQuestReward fallback on spirit_quest_rewards_present", () => {
+    const spiritProbe = FACT_CARD_PROBE_ASSERTIONS.find(
+      (a) => a.id === "spirit_quest_rewards_present",
+    );
+    assert.ok(spiritProbe !== undefined);
+    assert.equal(spiritProbe.target, "Data/QuestRewards.lua");
+    assert.deepEqual(spiritProbe.fallbackTargets, [
+      { target: "TreeData/1_0/tree.lua", key: "isQuestReward" },
+    ]);
+  });
 });

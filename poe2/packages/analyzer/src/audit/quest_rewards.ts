@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeRegExp } from "@pob4agents/core";
+import { parseTreeVersionTuple } from "@pob4agents/game-data";
 import { getGameDataStore } from "@pob4agents/importers";
-import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "@pob4agents/importers/pure";
-import { loadQuestKeysFromLua, type QuestRewardKeys } from "@pob4agents/lua-bridge";
+import type { QuestRewardSpecInput } from "@pob4agents/importers/pure";
+import {
+  loadQuestKeysFromLua,
+  loadQuestRewardNodesFromTree,
+  type QuestRewardKeys,
+  type TreeQuestRewardNode,
+} from "@pob4agents/lua-bridge";
 import type { DiagnoseFinding } from "@pob4agents/schema";
-import { extractActiveCustomModLines, isCustomModCommentLine } from "../custom_mods.js";
-import { readRecord } from "../worker_adapter.js";
-import { extractConfigValuesFromSections } from "../xml_utils.js";
+import {
+  appendCampaignSkillPointDeficit,
+  auditTreeNodeQuestRewards,
+  collectQuestConfigAttributionContext,
+  extractSkillPointBonus,
+  runLayeredQuestStatAttribution,
+} from "./quest_rewards_tree.js";
 
 export type PermanentQuestCategory = "spirit" | "resistance" | "skill_points" | "life" | "choice";
 
@@ -49,7 +59,7 @@ export interface MissedQuestReward {
 }
 
 export interface CampaignQuestRewardsAudit {
-  readonly source: "QuestRewards.lua" | "skipped";
+  readonly source: "QuestRewards.lua" | "tree_nodes" | "skipped";
   readonly skipped: boolean;
   readonly skipReason?: string | undefined;
   readonly checkedCount: number;
@@ -69,6 +79,9 @@ export interface AuditQuestRewardsOptions {
   readonly expectedCampaignSkillPoints?: number | undefined;
   readonly reportedCampaignSkillPoints?: number | undefined;
   readonly configUnavailable?: boolean | undefined;
+  readonly allocatedNodeIds?: readonly number[] | undefined;
+  readonly treeVersion?: string | undefined;
+  readonly treeQuestNodes?: readonly TreeQuestRewardNode[] | undefined;
 }
 
 export interface CampaignQuestFindingContext {
@@ -83,85 +96,6 @@ const CATALYST_JEWEL_GUARD =
 
 function exactLineRegex(text: string): RegExp {
   return new RegExp(`^\\s*${escapeRegExp(text.trim())}\\s*$`, "i");
-}
-
-const LINE_BREAK_CHAR_RE = /[\r\n\u2028\u2029]/;
-
-function findLineEnd(text: string, start: number): number {
-  let i = start;
-  while (i < text.length && !LINE_BREAK_CHAR_RE.test(text.charAt(i))) {
-    i += 1;
-  }
-  return i;
-}
-
-function extractSkillPointBonus(statText: string): number | null {
-  const skillRe = /skill\s+point/gi;
-  const passiveSkillRe = /passive\s+skill\s+point/gi;
-  let nextSkillIdx: number | null = null;
-  let nextPassiveIdx: number | null = null;
-  let cachedLineEnd = 0;
-
-  const advanceToAtLeast = (re: RegExp, cached: number | null, minPos: number): number => {
-    if (cached === -1) {
-      return -1;
-    }
-    if (cached !== null && cached >= minPos) {
-      return cached;
-    }
-    if (re.lastIndex < minPos) {
-      re.lastIndex = minPos;
-    }
-    const m = re.exec(statText);
-    return m !== null ? m.index : -1;
-  };
-
-  let pos = 0;
-  const len = statText.length;
-  while (pos < len) {
-    const plus = statText.indexOf("+", pos);
-    if (plus === -1) {
-      break;
-    }
-    let digitEnd = plus + 1;
-    while (digitEnd < len) {
-      const code = statText.charCodeAt(digitEnd);
-      if (code >= 48 && code <= 57) {
-        digitEnd += 1;
-      } else {
-        break;
-      }
-    }
-    if (digitEnd === plus + 1) {
-      pos = plus + 1;
-      continue;
-    }
-    let afterWs = digitEnd;
-    while (afterWs < len && /\s/.test(statText.charAt(afterWs))) {
-      afterWs += 1;
-    }
-    if (afterWs === digitEnd || afterWs >= len) {
-      pos = digitEnd;
-      continue;
-    }
-    if (afterWs >= cachedLineEnd) {
-      cachedLineEnd = findLineEnd(statText, afterWs);
-    }
-    const lineEnd = cachedLineEnd;
-    nextSkillIdx = advanceToAtLeast(skillRe, nextSkillIdx, afterWs);
-    nextPassiveIdx = advanceToAtLeast(passiveSkillRe, nextPassiveIdx, afterWs);
-    if (
-      (nextSkillIdx >= 0 && nextSkillIdx < lineEnd) ||
-      (nextPassiveIdx >= 0 && nextPassiveIdx < lineEnd)
-    ) {
-      return Number.parseInt(statText.slice(plus + 1, digitEnd), 10);
-    }
-    if (nextSkillIdx === -1 && nextPassiveIdx === -1) {
-      return null;
-    }
-    pos = afterWs;
-  }
-  return null;
 }
 
 function parseStructuredQuestSpec(meta: StructuredQuestRewardMetadata): CampaignQuestRewardSpec {
@@ -335,6 +269,82 @@ function resolveQuestSpecs(options: AuditQuestRewardsOptions): {
   };
 }
 
+function isTreeVersionAtLeast10(treeVersion: string | undefined): boolean {
+  const trimmed = treeVersion?.trim() ?? "";
+  if (trimmed.length === 0) return false;
+  const tuple = parseTreeVersionTuple(trimmed);
+  return tuple !== null && tuple[0] >= 1;
+}
+
+function isExplicitLegacyZeroXTree(treeVersion: string | undefined): boolean {
+  const trimmed = treeVersion?.trim() ?? "";
+  if (trimmed.length === 0) return false;
+  const tuple = parseTreeVersionTuple(trimmed);
+  return tuple !== null && tuple[0] === 0;
+}
+
+function auditSkippedOrTreeNodeFallback(
+  configPayload: Readonly<Record<string, unknown>>,
+  options: AuditQuestRewardsOptions,
+  skipReason: string | undefined,
+): CampaignQuestRewardsAudit {
+  const hasEngineDir = options.engineDir !== undefined && options.engineDir.trim().length > 0;
+  const allowTreeFallback =
+    !isExplicitLegacyZeroXTree(options.treeVersion) &&
+    (hasEngineDir ||
+      (options.allocatedNodeIds !== undefined && isTreeVersionAtLeast10(options.treeVersion)));
+  const treeNodes =
+    options.treeQuestNodes !== undefined && options.treeQuestNodes.length > 0
+      ? options.treeQuestNodes
+      : allowTreeFallback
+        ? (loadQuestRewardNodesFromTree(options.engineDir, {
+            treeVersion: options.treeVersion,
+            allowBundledFallback: !isExplicitLegacyZeroXTree(options.treeVersion),
+          })?.nodes ?? [])
+        : [];
+  if (treeNodes.length > 0) {
+    if (options.allocatedNodeIds === undefined) {
+      return {
+        source: "skipped",
+        skipped: true,
+        skipReason:
+          "Passive tree state unavailable; cannot verify tree-node quest rewards without allocatedNodeIds.",
+        checkedCount: 0,
+        missedRewards: [],
+        missingSpiritTotal: 0,
+        missingSkillPointsTotal: 0,
+        missingResists: {},
+        catalystJewelGuard: CATALYST_JEWEL_GUARD,
+      };
+    }
+    const treeAudit = auditTreeNodeQuestRewards({
+      configPayload,
+      treeNodes,
+      allocatedNodeIds: options.allocatedNodeIds,
+      importedQuestStats: options.importedQuestStats,
+      expectedCampaignSkillPoints: options.expectedCampaignSkillPoints,
+      reportedCampaignSkillPoints: options.reportedCampaignSkillPoints,
+    });
+    return {
+      source: "tree_nodes",
+      skipped: false,
+      ...treeAudit,
+      catalystJewelGuard: CATALYST_JEWEL_GUARD,
+    };
+  }
+  return {
+    source: "skipped",
+    skipped: true,
+    ...(skipReason !== undefined ? { skipReason } : {}),
+    checkedCount: 0,
+    missedRewards: [],
+    missingSpiritTotal: 0,
+    missingSkillPointsTotal: 0,
+    missingResists: {},
+    catalystJewelGuard: CATALYST_JEWEL_GUARD,
+  };
+}
+
 export function auditCampaignQuestRewards(
   configPayload: Readonly<Record<string, unknown>>,
   options: AuditQuestRewardsOptions = {},
@@ -355,36 +365,14 @@ export function auditCampaignQuestRewards(
   }
   const resolved = resolveQuestSpecs(options);
   if (resolved.source === "skipped") {
-    return {
-      source: "skipped",
-      skipped: true,
-      ...(resolved.skipReason !== undefined ? { skipReason: resolved.skipReason } : {}),
-      checkedCount: 0,
-      missedRewards: [],
-      missingSpiritTotal: 0,
-      missingSkillPointsTotal: 0,
-      missingResists: {},
-      catalystJewelGuard: CATALYST_JEWEL_GUARD,
-    };
+    return auditSkippedOrTreeNodeFallback(configPayload, options, resolved.skipReason);
   }
 
-  const inputsMap = extractConfigValuesFromSections(configPayload);
-  for (const [k, v] of Object.entries(readRecord(configPayload, "vars"))) {
-    inputsMap.set(k, v);
-  }
-  for (const [k, v] of Object.entries(readRecord(configPayload, "inputs"))) {
-    inputsMap.set(k, v);
-  }
-
-  const importedQuestLines = (options.importedQuestStats ?? [])
-    .flatMap((raw) => raw.split(/\r?\n/))
-    .map((ln) => ln.trim())
-    .filter((ln) => ln.length > 0 && !isCustomModCommentLine(ln));
-  const customModLines = extractActiveCustomModLines(configPayload, { inputsMap });
+  const ctx = collectQuestConfigAttributionContext(configPayload, options.importedQuestStats);
 
   const unsatisfiedSpecs: CampaignQuestRewardSpec[] = [];
   for (const spec of resolved.specs) {
-    const val = inputsMap.get(spec.key);
+    const val = ctx.inputsMap.get(spec.key);
     const satisfiedInConfig =
       spec.kind === "boolean"
         ? val === true
@@ -394,52 +382,10 @@ export function auditCampaignQuestRewards(
     }
   }
 
-  const toSpecInput = (spec: CampaignQuestRewardSpec) => {
-    const fallbackStat = spec.stat?.trim() ?? "";
-    const effectiveOptions =
-      spec.options !== undefined && spec.options.length > 0
-        ? spec.options
-        : spec.kind === "option" && fallbackStat.length > 0
-          ? [fallbackStat]
-          : spec.options;
-    return {
-      configKey: spec.key,
-      useConfig: true,
-      isPermanent: true,
-      stat: spec.stat,
-      options: effectiveOptions,
-      hasOptions: spec.kind === "option",
-    };
-  };
-  const structuredSpecs = unsatisfiedSpecs.filter(
-    (spec) => spec.stat !== undefined || (spec.options !== undefined && spec.options.length > 0),
+  const { matchedKeys: aggregatedMatches, remainingLines } = runLayeredQuestStatAttribution(
+    unsatisfiedSpecs,
+    ctx,
   );
-
-  // Layered attribution: solve importedQuestStats first so external customMods cannot cancel
-  // negative tradeoffs (e.g. Qimah Option 7) to zero; then solve remaining quests via customMods.
-  const aggregatedMatches = new Set<string>();
-  const remainingLines: string[] = [];
-
-  if (importedQuestLines.length > 0 && structuredSpecs.length > 0) {
-    const pass1 = matchQuestRewardsFromStats(importedQuestLines, structuredSpecs.map(toSpecInput));
-    for (const k of pass1.matchedKeys) aggregatedMatches.add(k);
-    remainingLines.push(...pass1.remainingCustomMods);
-  } else {
-    remainingLines.push(...importedQuestLines);
-  }
-
-  const stillUnsatisfiedStructured = structuredSpecs.filter(
-    (spec) => !aggregatedMatches.has(spec.key),
-  );
-  if (customModLines.length > 0 && stillUnsatisfiedStructured.length > 0) {
-    const pass2 = matchQuestRewardsFromStats([], stillUnsatisfiedStructured.map(toSpecInput), {
-      filteredCustomModLines: customModLines,
-    });
-    for (const k of pass2.matchedKeys) aggregatedMatches.add(k);
-    remainingLines.push(...pass2.remainingCustomMods);
-  } else {
-    remainingLines.push(...customModLines);
-  }
   const consumedRemaining = new Set<number>();
 
   const missedRewards: MissedQuestReward[] = [];
@@ -482,22 +428,11 @@ export function auditCampaignQuestRewards(
   }
 
   const expectedPoints = options.expectedCampaignSkillPoints ?? resolved.expectedQuestPointsFromLua;
-  if (
-    expectedPoints !== undefined &&
-    options.reportedCampaignSkillPoints !== undefined &&
-    options.reportedCampaignSkillPoints < expectedPoints
-  ) {
-    const deficit = expectedPoints - options.reportedCampaignSkillPoints;
-    missingSkillPointsTotal += deficit;
-    missedRewards.push({
-      key: "campaign_passive_skill_points",
-      act: "Campaign",
-      label: `Campaign Permanent Skill Points (${options.reportedCampaignSkillPoints}/${expectedPoints}; missing ${deficit} point(s))`,
-      kind: "boolean",
-      category: "skill_points",
-      skillPointsBonus: deficit,
-    });
-  }
+  missingSkillPointsTotal += appendCampaignSkillPointDeficit(
+    missedRewards,
+    expectedPoints,
+    options.reportedCampaignSkillPoints,
+  );
 
   return {
     source: "QuestRewards.lua",
@@ -538,12 +473,20 @@ function buildCampaignSpiritQuestGuidance(
   if (spiritKeys.length === 0) {
     return null;
   }
-  const configVars = Object.fromEntries(spiritKeys.map((key) => [key, true] as const));
-  const targetSlot = formatWhatIfTargetSlot(context.target);
-  const command = `pob2 what-if apply --target ${targetSlot} --spec '${JSON.stringify({ configVars })}' --apply`;
   const sourceLead = isWeGame
     ? "WeGame 导入未导出主线任务奖励"
     : `终局角色（Lv${charLevel}）未勾选主线精魂奖励`;
+  if (questRewards.source === "tree_nodes") {
+    const labels = questRewards.missedRewards
+      .filter((r) => r.category === "spirit" && r.kind === "boolean")
+      .map((r) => r.label)
+      .join("、");
+    const note = ` （${sourceLead}：当前引擎以天赋树任务节点建模精魂奖励，缺失 +${questRewards.missingSpiritTotal} 精魂：${labels}，请在天赋树上分配对应免费任务节点。）`;
+    return { note, command: "", keys: spiritKeys };
+  }
+  const configVars = Object.fromEntries(spiritKeys.map((key) => [key, true] as const));
+  const targetSlot = formatWhatIfTargetSlot(context.target);
+  const command = `pob2 what-if apply --target ${targetSlot} --spec '${JSON.stringify({ configVars })}' --apply`;
   const note = ` （${sourceLead}：上述 +${questRewards.missingSpiritTotal} 精魂均为无分支必得项，其余含分支选择的任务奖励不会静默代填。可一键补齐精魂任务：\`${command}\`）`;
   return { note, command, keys: spiritKeys };
 }
@@ -583,7 +526,9 @@ export function buildCampaignQuestRewardsFinding(
       ...(spiritGuidance !== null
         ? {
             missingSpiritKeys: spiritGuidance.keys,
-            spiritQuestCommand: spiritGuidance.command,
+            ...(spiritGuidance.command.length > 0
+              ? { spiritQuestCommand: spiritGuidance.command }
+              : {}),
           }
         : {}),
       ...(context.isWeGameImport === true ? { isWeGameImport: true } : {}),
