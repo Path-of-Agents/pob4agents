@@ -5,8 +5,8 @@
   "assetRoot": "assets",
   "counts": {
     "lua": 36,
-    "data": 26,
-    "total": 62
+    "data": 27,
+    "total": 63
   },
   "requiredRuntimeEntries": {
     "lua": [
@@ -227,6 +227,11 @@
       "file": "data/han_fold.json",
       "bytes": 45094,
       "sha256": "aa2c3995b818811d5db3830de9d4fea3b505422423af378ba3c75835a5ed2823"
+    },
+    {
+      "file": "data/live_currency_catalog.json",
+      "bytes": 40070,
+      "sha256": "5b5900f95312b72e44a28388f526c5e607081664c193a9ba57fb75cb68e40086"
     },
     {
       "file": "data/mechanics_cookbook.json.gz",

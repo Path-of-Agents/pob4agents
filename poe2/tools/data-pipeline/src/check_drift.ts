@@ -13,6 +13,10 @@ import {
 } from "./assets/soul_cores_metadata.js";
 import { readGzJsonFile } from "./assets/ssot_staging.js";
 import { resolveDefaultTrade2MetaDir } from "./assets/trade2_meta_dirs.js";
+import {
+  type VerifyLiveCurrencyResult,
+  verifyLiveCurrencyCatalogOffline,
+} from "./audit_live_currencies.js";
 import { RuneInstillCatalogDocSchema } from "./common/schemas.js";
 import { parseWithSchema } from "./schemas.js";
 import { compareSnapshots, computeSnapshotFingerprint } from "./trade2/fingerprint.js";
@@ -96,6 +100,19 @@ function checkDefaultAffinityCatalog(trade2MetaDir: string): VerifyAffinityCatal
   return verifyAffinityCatalogOffline(dataDir, trade2MetaDir);
 }
 
+function checkDefaultLiveCurrencyCatalog(): VerifyLiveCurrencyResult | null {
+  let dataDir: string;
+  try {
+    dataDir = resolveDefaultSsotDataDir();
+  } catch {
+    return null;
+  }
+  if (!fs.existsSync(path.join(dataDir, "live_currency_catalog.json"))) {
+    return null;
+  }
+  return verifyLiveCurrencyCatalogOffline(dataDir);
+}
+
 export function runDriftCli(argv: readonly string[]): number {
   let args: DriftCliArgs;
   try {
@@ -126,6 +143,7 @@ export function runDriftCli(argv: readonly string[]): number {
       path.resolve(args.baselineDir) === path.resolve(resolveDefaultTrade2MetaDir())
         ? checkDefaultAffinityCatalog(args.baselineDir)
         : null;
+    const liveCurrencyCheck = checkDefaultLiveCurrencyCatalog();
     if (args.json) {
       console.log(
         JSON.stringify(
@@ -133,6 +151,7 @@ export function runDriftCli(argv: readonly string[]): number {
             ...fp,
             ...(soulCoreCheck !== null ? { soulCoreMetadata: soulCoreCheck } : {}),
             ...(affinityCheck !== null ? { affinityCatalog: affinityCheck } : {}),
+            ...(liveCurrencyCheck !== null ? { liveCurrencyCatalog: liveCurrencyCheck } : {}),
           },
           null,
           2,
@@ -157,6 +176,11 @@ export function runDriftCli(argv: readonly string[]): number {
           `  affinityCatalog: ${affinityCheck.entryCount} (intl=${affinityCheck.intlMatchedCount}/cn=${affinityCheck.cnMatchedCount}/tw=${affinityCheck.twMatchedCount}) ok=${affinityCheck.ok}`,
         );
       }
+      if (liveCurrencyCheck !== null) {
+        console.log(
+          `  liveCurrencyCatalog: ${liveCurrencyCheck.liveCount} live / ${liveCurrencyCheck.retiredCount} retired (pending=${liveCurrencyCheck.pendingCleanupCount}) ok=${liveCurrencyCheck.ok}`,
+        );
+      }
     }
     if (soulCoreCheck !== null && !soulCoreCheck.ok) {
       for (const v of soulCoreCheck.violations) {
@@ -167,6 +191,12 @@ export function runDriftCli(argv: readonly string[]): number {
     if (affinityCheck !== null && !affinityCheck.ok) {
       for (const v of affinityCheck.violations) {
         console.error(`affinityCatalog drift violation: ${v}`);
+      }
+      return 1;
+    }
+    if (liveCurrencyCheck !== null && !liveCurrencyCheck.ok) {
+      for (const v of liveCurrencyCheck.violations) {
+        console.error(`liveCurrencyCatalog drift violation: ${v}`);
       }
       return 1;
     }
