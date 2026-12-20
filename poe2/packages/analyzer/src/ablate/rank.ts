@@ -17,6 +17,8 @@ export interface AblateMeasurement {
   readonly verified: boolean;
   /** Set when the measurement could not be taken. */
   readonly skippedReason?: string | undefined;
+  /** Set when ISS #2656 non-monotonic TotalEHP jump is detected on this candidate. */
+  readonly ehpMonotonicityWarning?: string | undefined;
 }
 
 export interface AblateRow {
@@ -33,6 +35,10 @@ export interface AblateRow {
   readonly ehpPct: number | null;
   readonly verified: boolean;
   readonly rank: number;
+  /** Attached on 0-delta rows backed by red text, unsimulated mechanics, or cross-dim EHP/DPS. */
+  readonly blindspotNote?: string | undefined;
+  /** Attached when TotalEHP moved non-monotonically vs minMaxHit / defensive chassis (ISS #2656). */
+  readonly ehpMonotonicityWarning?: string | undefined;
 }
 
 export interface AblatePair {
@@ -250,6 +256,9 @@ export function rankMeasurements(
       ),
       verified: measurement.verified,
       rank: 0,
+      ...(measurement.ehpMonotonicityWarning !== undefined
+        ? { ehpMonotonicityWarning: measurement.ehpMonotonicityWarning }
+        : {}),
     });
   }
   // Largest real losses first. A negative loss means removing the piece made

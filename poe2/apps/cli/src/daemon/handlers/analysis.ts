@@ -384,7 +384,10 @@ function registerMutationAndItemRpcHandlers(host: DaemonRpcHost): void {
     });
   });
 
-  registerItemEvalHandlers(host, (rawTarget, run) => runAnalyzerOnSlot(host, rawTarget, run));
+  registerItemEvalHandlers(host, (rawTarget, run) => runAnalyzerOnSlot(host, rawTarget, run), {
+    assetsDir: host.assetsDir,
+    getEnv: () => host.getEnv(),
+  });
 }
 
 export function registerAnalysisRpcHandlers(host: DaemonRpcHost): void {

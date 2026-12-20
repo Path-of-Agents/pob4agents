@@ -35,7 +35,6 @@ import {
 export type { GrantedSkillMeta, InlineNumericRange, InlineRangeExtractResult };
 export { extractBounds, extractInlineRanges, extractValues, looksLikeStatLine, parseCatalystTag };
 
-const POB_META_TAG_RE = /\{(?:mutated|unscalable|custom|range:[^}]+|tags:[^}]+|variant:[^}]+)\}/gi;
 const POE1_ILLEGAL_LINE_RE =
   /prefixes cannot be changed|suffixes cannot be changed|can have up to 3 crafted modifiers|cannot roll attack modifiers|cannot roll caster modifiers|前缀无法被改变|后缀无法被改变|最多可以有\s*3\s*个工艺词缀/i;
 const ITEM_START_HEADER_RE =
@@ -81,6 +80,84 @@ export interface ItemDocument {
 
 export function cleanRichMarkup(text: string): string {
   return stripRichLinks(text);
+}
+
+function isPobMetaTagBody(text: string, bodyStart: number, bodyEnd: number): boolean {
+  const len = bodyEnd - bodyStart;
+  if (len === 0) {
+    return false;
+  }
+  if (len === 6 || len === 7 || len === 10) {
+    const lower = text.slice(bodyStart, bodyEnd).toLowerCase();
+    if (lower === "custom" || lower === "mutated" || lower === "unscalable") {
+      return true;
+    }
+  }
+  if (len > 5) {
+    const p5 = text.slice(bodyStart, bodyStart + 5).toLowerCase();
+    if (p5 === "tags:") {
+      return true;
+    }
+  }
+  if (len > 6) {
+    const p6 = text.slice(bodyStart, bodyStart + 6).toLowerCase();
+    if (p6 === "range:") {
+      return true;
+    }
+  }
+  if (len > 8) {
+    const p8 = text.slice(bodyStart, bodyStart + 8).toLowerCase();
+    if (p8 === "variant:") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Strip PoB metadata tags (`{mutated}`, `{unscalable}`, `{custom}`, `{range:...}`,
+ * `{tags:...}`, `{variant:...}`) in strict O(n) time via forward-only index scanning
+ * (zero regex backtracking on repeated unclosed `{range:` / `{{range:` payloads).
+ */
+function stripPobMetaTags(text: string): string {
+  const firstOpen = text.indexOf("{");
+  if (firstOpen === -1) {
+    return text;
+  }
+  let nextClose = text.indexOf("}", firstOpen + 1);
+  if (nextClose === -1) {
+    return text;
+  }
+
+  const out: string[] = [];
+  let copyFrom = 0;
+  let scan = firstOpen;
+
+  while (scan !== -1) {
+    if (nextClose <= scan) {
+      nextClose = text.indexOf("}", scan + 1);
+      if (nextClose === -1) {
+        break;
+      }
+    }
+    if (isPobMetaTagBody(text, scan + 1, nextClose)) {
+      if (scan > copyFrom) {
+        out.push(text.slice(copyFrom, scan));
+      }
+      copyFrom = nextClose + 1;
+      scan = text.indexOf("{", copyFrom);
+    } else {
+      scan = text.indexOf("{", scan + 1);
+    }
+  }
+
+  if (copyFrom === 0) {
+    return text;
+  }
+  if (copyFrom < text.length) {
+    out.push(text.slice(copyFrom));
+  }
+  return out.join("");
 }
 
 function stripTagCaseInsensitive(
@@ -179,7 +256,7 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
   } else if (isCrafted && domain === "explicit") {
     domain = "crafted";
   }
-  s = s.replace(POB_META_TAG_RE, "").trim();
+  s = stripPobMetaTags(s).trim();
   if (parseGrantedSkillLine(s) !== null) {
     domain = "implicit";
   }

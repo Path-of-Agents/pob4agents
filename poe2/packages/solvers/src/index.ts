@@ -112,6 +112,7 @@ export {
   resolveItemAugmentTypes,
   socketEffectMultiplier,
 } from "./rune/socket_rules.js";
+export { detectEhpMonotonicityAnomaly } from "./shared/ehp_monotonicity.js";
 export {
   isRecord,
   isUnknownArray,

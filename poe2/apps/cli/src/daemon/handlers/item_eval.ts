@@ -13,6 +13,8 @@ import {
   readOptionalBoolean,
   readOptionalNumber,
 } from "@pob4agents/core";
+import type { ModPoolEngine } from "@pob4agents/craft";
+import { loadCraftEngine } from "../../assets/data_loader.js";
 
 export interface ItemEvalHost {
   registerRpcHandler(
@@ -21,12 +23,41 @@ export interface ItemEvalHost {
   ): void;
 }
 
+export interface ItemEvalHandlerOptions {
+  readonly assetsDir?: string | undefined;
+  readonly getEnv?: (() => Readonly<NodeJS.ProcessEnv>) | undefined;
+  readonly craftEngine?: ModPoolEngine | undefined;
+}
+
 export type ItemEvalSlotRunner = (
   rawTarget: string | undefined,
   run: (worker: AnalyzerWorker) => Promise<Record<string, unknown>>,
 ) => Promise<Record<string, unknown>>;
 
-export function registerItemEvalHandlers(host: ItemEvalHost, runOnSlot: ItemEvalSlotRunner): void {
+export function registerItemEvalHandlers(
+  host: ItemEvalHost,
+  runOnSlot: ItemEvalSlotRunner,
+  options: ItemEvalHandlerOptions = {},
+): void {
+  let cachedCraftEngine: ModPoolEngine | null | undefined;
+  const resolveCraftEngine = (): ModPoolEngine | undefined => {
+    if (options.craftEngine !== undefined) {
+      return options.craftEngine;
+    }
+    if (cachedCraftEngine !== undefined) {
+      return cachedCraftEngine ?? undefined;
+    }
+    try {
+      cachedCraftEngine = loadCraftEngine({
+        assetsDir: options.assetsDir,
+        env: options.getEnv?.(),
+      });
+    } catch {
+      cachedCraftEngine = null;
+    }
+    return cachedCraftEngine ?? undefined;
+  };
+
   host.registerRpcHandler("item_ablate", async (params) => {
     const slot = readNonBlankString(params, "slot");
     if (slot === undefined) {
@@ -37,6 +68,7 @@ export function registerItemEvalHandlers(host: ItemEvalHost, runOnSlot: ItemEval
         { exitCode: EXIT_CODES.INVALID_ARGS },
       );
     }
+    const craftEngine = resolveCraftEngine();
     return runOnSlot(readNonBlankString(params, "target"), async (worker) =>
       Object.fromEntries(
         Object.entries(
@@ -44,6 +76,7 @@ export function registerItemEvalHandlers(host: ItemEvalHost, runOnSlot: ItemEval
             slot,
             rawItemText: readNonBlankString(params, "raw_item_text"),
             includeImplicits: readOptionalBoolean(params, "include_implicits"),
+            ...(craftEngine !== undefined ? { craftEngine } : {}),
           }),
         ),
       ),

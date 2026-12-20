@@ -72,6 +72,8 @@ export interface OutcomeFamilyEntry {
   readonly exemptedBelowFloor: boolean;
   readonly tiers: readonly OutcomeTierDetail[];
   readonly unveilHitProbability?: number;
+  /** Optional ±25% log-odds sensitivity band; attached ONLY when `weightConfidence === "empirical_estimate"`. */
+  readonly sensitivityRange?: readonly [number, number];
 }
 
 export interface NextStepOutcomesReport {
@@ -140,6 +142,22 @@ function defaultNextLeverName(state: CraftingState): string {
   }
   if (state.rarity === "RARE") return "Exalted Orb";
   throw new Error(`Cannot compute crafting outcomes on ${state.rarity} item.`);
+}
+
+const EMPIRICAL_LOG_ODDS_DELTA = 0.25;
+
+/**
+ * ±25% log-odds sensitivity interval for `empirical_estimate` probabilities.
+ * Guarantees `0 <= low <= prob <= high <= 1` with zero NaN/Inf; never applied to `verified_community`.
+ */
+export function computeEmpiricalSensitivityRange(prob: number): readonly [number, number] {
+  if (!Number.isFinite(prob) || prob <= 0) return [0, 0];
+  if (prob >= 1) return [1, 1];
+  const expNeg = Math.exp(-EMPIRICAL_LOG_ODDS_DELTA);
+  const expPos = Math.exp(EMPIRICAL_LOG_ODDS_DELTA);
+  const low = (prob * expNeg) / (1 - prob + prob * expNeg);
+  const high = (prob * expPos) / (1 - prob + prob * expPos);
+  return [Math.round(low * 1e8) / 1e8, Math.round(high * 1e8) / 1e8];
 }
 
 function fmtWeight(w: number): number {
@@ -304,6 +322,59 @@ function computeChaosOutcomeDist(
   };
 }
 
+function computeFractureOutcomeDist(state: CraftingState): {
+  readonly outcomes: OutcomeFamilyEntry[];
+  readonly totW: number;
+  readonly conf: WeightConfidence;
+} {
+  if (state.rarity !== "RARE") {
+    throw new Error(`Fracturing Orb requires a RARE item (got ${state.rarity}).`);
+  }
+  if (hasFracturedMod(state)) {
+    throw new Error("Item already has a fractured modifier.");
+  }
+  const minMods = CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
+  const fracturable = state.mods.filter((m) => isModFracturable(m));
+  if (fracturable.length < minMods) {
+    const excludedDesecrated = state.mods.filter((m) => m.isDesecrated).length;
+    const desNote =
+      excludedDesecrated > 0
+        ? `; ${excludedDesecrated} Desecrated mod(s) excluded (cannot be fractured in PoE2 1.0)`
+        : "";
+    throw new Error(
+      `Fracturing Orb requires >= ${minMods} fracturable modifiers (found ${fracturable.length}${desNote}).`,
+    );
+  }
+  const pairs: Array<readonly [ModEntry, number]> = fracturable.map((m) => [
+    {
+      modId: m.modId,
+      modType: m.modType,
+      familyId: m.familyId,
+      families: m.families,
+      baseGroupSlug: state.base.poe2dbSlug,
+      sourcePool: m.sourcePool,
+      affixSide: m.affixSide,
+      affixName: "",
+      internalRankAsc: 1,
+      displayTier: m.displayTier,
+      requiredLevel: m.requiredLevel,
+      weight: 1,
+      weightConfidence: "exact_deterministic",
+      bossTag: null,
+      currencyName: null,
+      isAlloy: m.sourcePool === "alloy",
+      removesMod: false,
+      addsTags: m.addsTags,
+      modTags: m.modTags,
+      statText: m.statText,
+      isCraftedPool: m.isCrafted,
+    },
+    1.0,
+  ]);
+  const grouped = groupWeightedOutcomes(pairs, 1);
+  return { outcomes: grouped.outcomes, totW: grouped.totalWeight, conf: "exact_deterministic" };
+}
+
 export function computeNextStepOutcomes(
   eng: PoolQueryDelegate,
   state: CraftingState,
@@ -402,54 +473,10 @@ export function computeNextStepOutcomes(
     totW = ch.totW;
     conf = ch.conf;
   } else if (lever.name === "Fracturing Orb") {
-    if (state.rarity !== "RARE") {
-      throw new Error(`${lever.name} requires a RARE item (got ${state.rarity}).`);
-    }
-    if (hasFracturedMod(state)) {
-      throw new Error("Item already has a fractured modifier.");
-    }
-    const minMods = CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
-    const fracturable = state.mods.filter((m) => isModFracturable(m));
-    if (fracturable.length < minMods) {
-      const excludedDesecrated = state.mods.filter((m) => m.isDesecrated).length;
-      const desNote =
-        excludedDesecrated > 0
-          ? `; ${excludedDesecrated} Desecrated mod(s) excluded (cannot be fractured in PoE2 1.0)`
-          : "";
-      throw new Error(
-        `Fracturing Orb requires >= ${minMods} fracturable modifiers (found ${fracturable.length}${desNote}).`,
-      );
-    }
-    const pairs: Array<readonly [ModEntry, number]> = fracturable.map((m) => [
-      {
-        modId: m.modId,
-        modType: m.modType,
-        familyId: m.familyId,
-        families: m.families,
-        baseGroupSlug: state.base.poe2dbSlug,
-        sourcePool: m.sourcePool,
-        affixSide: m.affixSide,
-        affixName: "",
-        internalRankAsc: 1,
-        displayTier: m.displayTier,
-        requiredLevel: m.requiredLevel,
-        weight: 1,
-        weightConfidence: "exact_deterministic",
-        bossTag: null,
-        currencyName: null,
-        isAlloy: m.sourcePool === "alloy",
-        removesMod: false,
-        addsTags: m.addsTags,
-        modTags: m.modTags,
-        statText: m.statText,
-        isCraftedPool: m.isCrafted,
-      },
-      1.0,
-    ]);
-    const grouped = groupWeightedOutcomes(pairs, 1);
-    outcomes = grouped.outcomes;
-    totW = grouped.totalWeight;
-    conf = "exact_deterministic";
+    const fr = computeFractureOutcomeDist(state);
+    outcomes = fr.outcomes;
+    totW = fr.totW;
+    conf = fr.conf;
   } else {
     const reqRar: ItemRarity =
       lever.name.includes("Transmutation") || lever.name === "Orb of Alchemy"
@@ -481,8 +508,15 @@ export function computeNextStepOutcomes(
       conf = lowestConfidence([conf, "empirical_estimate"]);
   }
 
+  const finalOutcomes: readonly OutcomeFamilyEntry[] =
+    conf === "empirical_estimate"
+      ? outcomes.map((o) => ({
+          ...o,
+          sensitivityRange: computeEmpiricalSensitivityRange(o.probability),
+        }))
+      : outcomes;
   let probSum = 0;
-  for (const o of outcomes) probSum += o.probability;
+  for (const o of finalOutcomes) probSum += o.probability;
   return {
     game: "poe2",
     patch: eng.patch,
@@ -494,11 +528,11 @@ export function computeNextStepOutcomes(
     omens: omenEntries.map((o) => o.name),
     minModLevelFloor: floor,
     totalPoolWeight: fmtWeight(totW),
-    familyCount: outcomes.length,
+    familyCount: finalOutcomes.length,
     probabilitySum: Math.round(probSum * 1e6) / 1e6,
     weightConfidence: conf,
     deterministicBossSlotModId,
-    outcomes,
+    outcomes: finalOutcomes,
   };
 }
 

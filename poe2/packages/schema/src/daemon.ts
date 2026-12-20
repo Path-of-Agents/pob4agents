@@ -4,7 +4,12 @@ import { DiagnoseCookbookNoteSchema } from "./cookbook.js";
 import { DarknessRageAuditResultSchema } from "./emotion_conflict.js";
 import { GameIdSchema } from "./envelope.js";
 import { MAX_CHARACTER_LEVEL } from "./game_rules.js";
-import { RedTextGateSummarySchema, UnsupportedModsAuditSchema } from "./red_text.js";
+import {
+  RedTextAffectedDimensionSchema,
+  RedTextDirectionHintSchema,
+  RedTextGateSummarySchema,
+  UnsupportedModsAuditSchema,
+} from "./red_text.js";
 import { SquireSummarySchema } from "./squire.js";
 
 /**
@@ -256,6 +261,62 @@ export const DehydrationAuditSchema = z.object({
 
 export type DehydrationAudit = z.infer<typeof DehydrationAuditSchema>;
 
+export const CalcConfidenceLevelSchema = z.enum(["high", "medium", "low"]);
+export type CalcConfidenceLevel = z.infer<typeof CalcConfidenceLevelSchema>;
+
+export const PartialCalcItemKindSchema = z.enum([
+  "core_red_text",
+  "impactful_red_text",
+  "unsimulated_skill",
+  "untranslated_item",
+  "invalid_custom_mod",
+  "squire_unsimulated",
+  "probe_degraded",
+]);
+export type PartialCalcItemKind = z.infer<typeof PartialCalcItemKindSchema>;
+
+export const PartialCalcItemSchema = z
+  .object({
+    kind: PartialCalcItemKindSchema,
+    sourceName: z.string().min(1),
+    slot: z.string().min(1).exactOptional(),
+    nodeId: z.number().int().positive().exactOptional(),
+    affectedDimensions: z.array(RedTextAffectedDimensionSchema).readonly(),
+    directionHint: RedTextDirectionHintSchema,
+    summary: z.string().min(1),
+  })
+  .strict();
+export type PartialCalcItem = z.infer<typeof PartialCalcItemSchema>;
+
+export const PartialCalcSummarySchema = z
+  .object({
+    isPartial: z.boolean(),
+    coreBlindspotCount: z.number().int().nonnegative(),
+    impactfulBlindspotCount: z.number().int().nonnegative(),
+    unsimulatedSkillCount: z.number().int().nonnegative(),
+    untranslatedItemCount: z.number().int().nonnegative(),
+    invalidCustomModCount: z.number().int().nonnegative(),
+    squireUnsimulated: z.boolean(),
+    degradedProbes: z.array(z.string().min(1)).readonly(),
+    affectedDimensions: z.array(RedTextAffectedDimensionSchema).readonly(),
+    items: z.array(PartialCalcItemSchema).readonly(),
+    reason: z.string().min(1),
+  })
+  .strict();
+export type PartialCalcSummary = z.infer<typeof PartialCalcSummarySchema>;
+
+export const CampaignResistCaveatSchema = z
+  .object({
+    triggered: z.literal(true),
+    charLevel: z.number().int().positive(),
+    configuredResistancePenalty: z.number().int().nullable(),
+    uncappedElements: z.array(z.enum(["Fire", "Cold", "Lightning"])).readonly(),
+    message: z.string().min(1),
+    finding: DiagnoseFindingSchema,
+  })
+  .strict();
+export type CampaignResistCaveat = z.infer<typeof CampaignResistCaveatSchema>;
+
 export const DiagnoseOutputSchema = z.object({
   ok: z.literal(true),
   game: GameIdSchema,
@@ -263,6 +324,9 @@ export const DiagnoseOutputSchema = z.object({
   audit: z.object({
     resistances: ResistanceAuditSchema,
     dehydration: DehydrationAuditSchema.or(z.record(z.string(), z.unknown())),
+    calcConfidence: CalcConfidenceLevelSchema.exactOptional(),
+    partialCalc: PartialCalcSummarySchema.exactOptional(),
+    campaignResistCaveat: CampaignResistCaveatSchema.exactOptional(),
     unsupportedMods: UnsupportedModsAuditSchema.exactOptional(),
     darknessRageAudit: DarknessRageAuditResultSchema.exactOptional(),
     squire: SquireSummarySchema.exactOptional(),

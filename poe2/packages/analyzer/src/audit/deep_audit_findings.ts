@@ -445,7 +445,22 @@ export function appendExtensionFindings(
       details: { gemName: conflict.gemName, groups: conflict.groups },
     });
   }
-  if (manaAudit.firstOomLevelDelta !== null && manaAudit.firstOomLevelDelta <= 3) {
+  if (manaAudit.currentOomFinding !== undefined) {
+    const cur = manaAudit.currentOomFinding;
+    findings.push({
+      category: "mana_oom_level_redline",
+      severity:
+        cur.status === "cannot_cast" || cur.status === "critical_oom" ? "critical" : "warning",
+      message: cur.message,
+      details: {
+        firstOomLevelDelta: 0,
+        maxSustainableLevelDelta: manaAudit.maxSustainableLevelDelta,
+        timeToOomSec: cur.timeToOomSec,
+        netDrainPerSec: cur.netDrainPerSec,
+        status: cur.status,
+      },
+    });
+  } else if (manaAudit.firstOomLevelDelta !== null && manaAudit.firstOomLevelDelta <= 3) {
     findings.push({
       category: "mana_oom_level_redline",
       severity: manaAudit.firstOomLevelDelta === 1 ? "warning" : "advisory",

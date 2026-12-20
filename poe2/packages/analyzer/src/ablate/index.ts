@@ -10,6 +10,8 @@
  * ranking it cannot stand behind.
  */
 import { AppError, type BridgeTransport, GAME_ID, isRecord, readStringOr } from "@pob4agents/core";
+import type { UnsupportedModsAudit } from "@pob4agents/schema";
+import { probeAndTriageRedText } from "../audit/red_text.js";
 import { discoverRuntimeTreeTopology } from "../jewel/topology.js";
 import { attachVersionStamp, type VersionStampMeta } from "../version_stamp.js";
 import {
@@ -18,6 +20,7 @@ import {
   fetchBuildInfoOrEmpty,
   workerStampOptions,
 } from "../worker_adapter.js";
+import { annotateAblateBlindspots } from "./blindspots.js";
 import {
   type AblateCandidate,
   type AblateKind,
@@ -60,6 +63,8 @@ export interface AblateOptions {
   readonly maxSingles?: number | undefined;
   readonly pairPool?: number | undefined;
   readonly dryRun?: boolean | undefined;
+  /** Optional pre-computed red-text/unsimulated audit used to annotate 0-delta rows with `blindspotNote`. */
+  readonly unsupportedMods?: UnsupportedModsAudit | undefined;
 }
 
 export interface AblateReport extends VersionStampMeta {
@@ -301,11 +306,23 @@ export async function runAblate(
 
   // Ranking uses the attempted set; completeness must answer for *every*
   // candidate, including the ones a cap left unmeasured.
-  const { rows, skipped } = rankMeasurements(candidates, measurements, {
+  const { rows: rawRows, skipped } = rankMeasurements(candidates, measurements, {
     metric: resolved.metric,
     beforeDps: baseline.dps.value,
     beforeEhp: baseline.ehp.value,
   });
+  let unsupportedMods = options.unsupportedMods;
+  if (unsupportedMods === undefined && rawRows.some((row) => Math.abs(row.loss) < 1e-4)) {
+    try {
+      const probeRes = await probeAndTriageRedText(worker);
+      if (probeRes.probeOk) {
+        unsupportedMods = probeRes.audit;
+      }
+    } catch {
+      // Degrade cleanly on minimal mock workers without red_text_probe.
+    }
+  }
+  const rows = annotateAblateBlindspots(rawRows, candidates, resolved.metric, unsupportedMods);
   const capReason = appliedDefaultCowNodeCap
     ? `not measured: excluded by default serial CoW node cap (${DEFAULT_COW_NODE_MAX_SINGLES}); pass --max-singles to override`
     : "not measured: excluded by --max-singles";
@@ -375,6 +392,12 @@ export async function runAblate(
   if (appliedDefaultCowNodeCap) {
     limitations.push(
       `Serial CoW fallback capped node evaluation to the top ${DEFAULT_COW_NODE_MAX_SINGLES} prioritized passive nodes (evaluated ${measurements.size} of ${allCandidates.length}); pass --max-singles to override.`,
+    );
+  }
+  const ehpJumpCount = rows.filter((r) => r.ehpMonotonicityWarning !== undefined).length;
+  if (ehpJumpCount > 0) {
+    limitations.push(
+      `Detected ISS #2656 non-monotonic TotalEHP jump on ${ehpJumpCount} candidate(s); inspect row.ehpMonotonicityWarning before judging defensive impact.`,
     );
   }
 

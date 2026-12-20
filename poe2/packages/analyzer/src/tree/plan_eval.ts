@@ -6,6 +6,7 @@ import {
   buildMinimalWheelPackages,
   computeConcreteMetricDelta,
   computeMetricScorePerPoint,
+  detectEhpMonotonicityAnomaly,
   type EvaluatedWheelPackage,
   pruneDominatedWheelPackages,
   type TreeGraph,
@@ -40,15 +41,37 @@ export function prefilterWheelPackages(
   return scored.slice(0, cap).map((s) => s.pkg);
 }
 
+function resolveEffectiveMetricGain(
+  baseStats: Readonly<Record<string, number>>,
+  candStats: Readonly<Record<string, number>>,
+  metric: string,
+  dpsKey: string,
+  dpsPct: number,
+): { readonly totalMetricGain: number; readonly ehpFallbackUsed: boolean } {
+  const low = metric.trim().toLowerCase();
+  if (low === "totalehp" || low === "balanced") {
+    const anomaly = detectEhpMonotonicityAnomaly(baseStats, candStats);
+    if (anomaly.isAnomalous && anomaly.minMaxHitPct !== null) {
+      const fallbackGain =
+        low === "balanced" ? dpsPct + 0.6 * anomaly.minMaxHitPct : anomaly.minMaxHitPct;
+      return { totalMetricGain: fallbackGain, ehpFallbackUsed: true };
+    }
+  }
+  const metricInfo = computeConcreteMetricDelta(baseStats, candStats, metric, dpsKey);
+  return { totalMetricGain: metricInfo.pct, ehpFallbackUsed: false };
+}
+
 export function evaluateWheelPackagesFromBatch(
   packages: readonly WheelPackageCandidate[],
   baseStats: Readonly<Record<string, number>>,
   resultsByKey: ReadonlyMap<string, Readonly<Record<string, number>> | undefined>,
   metric: string,
   dpsKey: string,
+  warnings?: string[],
 ): EvaluatedWheelPackage[] {
   const baseDps = readEvalStat(baseStats, dpsKey) ?? readEvalStat(baseStats, "CombinedDPS") ?? 0;
   const baseEhp = readEvalStat(baseStats, "TotalEHP") ?? 0;
+  let fallbackCount = 0;
 
   const out: EvaluatedWheelPackage[] = [];
   for (const pkg of packages) {
@@ -60,8 +83,14 @@ export function evaluateWheelPackagesFromBatch(
     const ehpDelta = candEhp - baseEhp;
     const dpsPct = baseDps > 0 ? (dpsDelta / baseDps) * 100 : 0;
     const ehpPct = baseEhp > 0 ? (ehpDelta / baseEhp) * 100 : 0;
-    const metricInfo = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey);
-    const totalMetricGain = metricInfo.pct;
+    const { totalMetricGain, ehpFallbackUsed } = resolveEffectiveMetricGain(
+      baseStats,
+      stats,
+      metric,
+      dpsKey,
+      dpsPct,
+    );
+    if (ehpFallbackUsed) fallbackCount += 1;
     const scorePerPoint = computeMetricScorePerPoint(
       dpsPct,
       ehpPct,
@@ -84,6 +113,12 @@ export function evaluateWheelPackagesFromBatch(
     });
   }
 
+  if (fallbackCount > 0 && warnings !== undefined) {
+    warnings.push(
+      `[ehp-non-monotonic] ${fallbackCount} 个星团候选触发 TotalEHP 非单调跳变（ISS #2656），已自动回退按 minMaxHitPct 排序。`,
+    );
+  }
+
   const converged = pruneDominatedWheelPackages(out, metric);
   converged.sort(
     (a, b) =>
@@ -103,7 +138,9 @@ function hydrateGlobalTierWithEval(
   dpsKey: string,
   metric: string,
   resultsByKey: ReadonlyMap<string, Readonly<Record<string, number>> | undefined>,
+  warnings?: string[],
 ): GlobalPassiveTierItem[] {
+  let fallbackCount = 0;
   const out = items.map((item) => {
     const stats = resultsByKey.get(`${prefix}:${item.nodeId}`);
     if (stats === undefined) return item;
@@ -111,7 +148,14 @@ function hydrateGlobalTierWithEval(
     const candEhp = readEvalStat(stats, "TotalEHP") ?? baseEhp;
     const dpsPct = baseDps > 0 ? ((candDps - baseDps) / baseDps) * 100 : 0;
     const ehpPct = baseEhp > 0 ? ((candEhp - baseEhp) / baseEhp) * 100 : 0;
-    const metricInfo = computeConcreteMetricDelta(baseStats, stats, metric, dpsKey);
+    const { totalMetricGain, ehpFallbackUsed } = resolveEffectiveMetricGain(
+      baseStats,
+      stats,
+      metric,
+      dpsKey,
+      dpsPct,
+    );
+    if (ehpFallbackUsed) fallbackCount += 1;
     const denom = Math.max(1, item.pathDist);
     return {
       ...item,
@@ -119,9 +163,14 @@ function hydrateGlobalTierWithEval(
       dpsPctPerPt: roundTo(dpsPct / denom, 3),
       ehpPct: roundTo(ehpPct, 3),
       ehpPctPerPt: roundTo(ehpPct / denom, 3),
-      scorePerPoint: computeMetricScorePerPoint(dpsPct, ehpPct, denom, metric, metricInfo.pct),
+      scorePerPoint: computeMetricScorePerPoint(dpsPct, ehpPct, denom, metric, totalMetricGain),
     };
   });
+  if (fallbackCount > 0 && warnings !== undefined) {
+    warnings.push(
+      `[ehp-non-monotonic] ${prefix} 中有 ${fallbackCount} 个天赋节点触发 TotalEHP 非单调跳变（ISS #2656），已回退按 minMaxHitPct 评分排序。`,
+    );
+  }
   if (prefix !== "global_far") {
     out.sort(
       (a, b) =>
@@ -232,6 +281,7 @@ export async function evaluateTreePlanAddSection(params: {
     params.dpsKey,
     params.metric,
     addByKey,
+    params.warnings,
   ).slice(0, params.limit);
   const midHydrated = hydrateGlobalTierWithEval(
     globalBuckets.mid,
@@ -242,6 +292,7 @@ export async function evaluateTreePlanAddSection(params: {
     params.dpsKey,
     params.metric,
     addByKey,
+    params.warnings,
   ).slice(0, params.limit);
   const wheelsRanked = evaluateWheelPackagesFromBatch(
     wheelPool,
@@ -249,6 +300,7 @@ export async function evaluateTreePlanAddSection(params: {
     addByKey,
     params.metric,
     params.dpsKey,
+    params.warnings,
   ).slice(0, params.limit);
   return {
     globalBuckets,

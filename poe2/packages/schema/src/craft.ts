@@ -239,6 +239,7 @@ export const OutcomeFamilyEntrySchema = z.object({
   exemptedBelowFloor: z.boolean(),
   tiers: z.array(OutcomeTierDetailSchema).readonly(),
   unveilHitProbability: z.number().exactOptional(),
+  sensitivityRange: ValuePairSchema.exactOptional(),
 });
 export type OutcomeFamilyEntry = z.infer<typeof OutcomeFamilyEntrySchema>;
 

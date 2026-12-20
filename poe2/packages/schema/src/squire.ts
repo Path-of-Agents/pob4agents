@@ -115,6 +115,33 @@ export const SquireDefensiveOffhandRiskSchema = z
   })
   .strict();
 
+export type SquireStaticWarningCode =
+  | "weapon_skill_mismatch"
+  | "non_attack_gem"
+  | "holyflame_link_unsimulated"
+  | "attr_requirement_risk";
+
+export const SquireStaticWarningCodeSchema = z.enum([
+  "weapon_skill_mismatch",
+  "non_attack_gem",
+  "holyflame_link_unsimulated",
+  "attr_requirement_risk",
+]);
+
+export interface SquireStaticAuditWarning {
+  readonly code: SquireStaticWarningCode;
+  readonly severity: "warning" | "advisory";
+  readonly message: string;
+}
+
+export const SquireStaticAuditWarningSchema = z
+  .object({
+    code: SquireStaticWarningCodeSchema,
+    severity: z.enum(["warning", "advisory"]),
+    message: z.string().min(1),
+  })
+  .strict();
+
 export interface SquireSummary {
   readonly present: true;
   readonly simulationPhase: "phase1_import_only";
@@ -128,6 +155,8 @@ export interface SquireSummary {
   readonly slots: readonly SquireEquipmentSlotEntry[];
   readonly skillGroups: readonly SquireSkillGroupSummary[];
   readonly defensiveOffhandRisk?: SquireDefensiveOffhandRisk;
+  readonly holyflameLinkDetected?: boolean;
+  readonly staticWarnings?: readonly SquireStaticAuditWarning[];
 }
 
 export const SquireSummarySchema = z
@@ -144,5 +173,7 @@ export const SquireSummarySchema = z
     slots: z.array(SquireEquipmentSlotEntrySchema).readonly(),
     skillGroups: z.array(SquireSkillGroupSummarySchema).readonly(),
     defensiveOffhandRisk: SquireDefensiveOffhandRiskSchema.exactOptional(),
+    holyflameLinkDetected: z.boolean().exactOptional(),
+    staticWarnings: z.array(SquireStaticAuditWarningSchema).min(1).readonly().exactOptional(),
   })
   .strict();

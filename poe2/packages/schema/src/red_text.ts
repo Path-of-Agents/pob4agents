@@ -72,6 +72,7 @@ export interface RedTextModEntry {
   readonly tier: RedTextModTier;
   readonly sourceKind: RedTextSourceKind;
   readonly slot?: string;
+  readonly nodeId?: number;
   readonly sourceName: string;
   readonly sourceNameZh?: string;
   readonly weaponSet?: 1 | 2 | 3 | null;
@@ -98,6 +99,7 @@ export const RedTextModEntrySchema = z
     tier: RedTextModTierSchema,
     sourceKind: RedTextSourceKindSchema,
     slot: z.string().min(1).exactOptional(),
+    nodeId: z.number().int().positive().exactOptional(),
     sourceName: z.string().min(1),
     sourceNameZh: z.string().min(1).exactOptional(),
     weaponSet: z

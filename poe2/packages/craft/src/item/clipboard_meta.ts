@@ -151,7 +151,7 @@ export const CN_REALM_MARKERS: readonly string[] = [
 ] as const;
 
 export function parseCatalystTag(keyRaw: string): string | null {
-  const m = /[（(]([^）)]+)[）)]/.exec(keyRaw);
+  const m = /[（(]([^（(）)]+)[）)]/.exec(keyRaw);
   if (m === null) {
     return null;
   }
@@ -255,7 +255,7 @@ export function tryConsumeMetaLine(
 
 const CTRL_ALT_KEYWORD_RE =
   /\b(?:prefix|suffix|implicit|enchant|rune|augment|unique|crafted|desecrated|modifier|mastery)\b|前缀|前綴|后缀|後綴|字首|字尾|词缀|詞綴|基底|固定|附魔|符文|传奇|傳奇|工艺|工藝|渎灵|瀆靈/i;
-const CTRL_ALT_NAME_RE = /(?:"([^"]+)"|“([^”]+)”|「([^」]+)」|『([^』]+)』)/;
+const CTRL_ALT_NAME_RE = /(?:"([^"]+)"|“([^“”]+)”|「([^「」]+)」|『([^『』]+)』)/;
 
 export function parseCtrlAltModHeader(cleanLn: string): CtrlAltModHeader | null {
   if (!cleanLn.startsWith("{") || !cleanLn.endsWith("}")) {

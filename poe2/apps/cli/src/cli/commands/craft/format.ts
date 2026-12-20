@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { isRecord, isUnknownArray, readNumberOr, readStringOr } from "@pob4agents/core";
 import {
   type BasePoolInspectionReport,
   type CraftPlan,
+  type DivineEvReport,
   type InspectedMod,
   type ItemInspectionReport,
   isOmenOfPutrefactionItem,
   type SweetspotReport,
 } from "@pob4agents/craft";
 import type { AffinityAuditResult } from "@pob4agents/schema";
+import { pickLocalizedField } from "../../display_lang.js";
 
 export function formatBasePoolMarkdown(baseReport: BasePoolInspectionReport): string {
   const lines: string[] = [
@@ -202,6 +205,24 @@ export function formatCraftPlanMarkdown(
   return lines.join("\n");
 }
 
+export function formatDivineEvMarkdown(report: DivineEvReport): string {
+  if (!report.ok) {
+    return `- [Divine EV Blocked: ${report.gateCode}] ${report.message}`;
+  }
+  const lines: string[] = [
+    `- Divine EV (${report.scalableModCount} scalable mod(s), ${report.excludedUnscalableLines.length} unscalable stripped):`,
+  ];
+  for (const mod of report.mods) {
+    const curPart = mod.currentValue !== null ? ` cur=${mod.currentValue}` : "";
+    const beatPart =
+      mod.probBeatCurrent !== null
+        ? ` | P(beat cur)=${(mod.probBeatCurrent * 100).toFixed(1)}%`
+        : "";
+    lines.push(`  - [${mod.mode}] ${mod.lineText} (EV=${mod.expectedValue}${curPart}${beatPart})`);
+  }
+  return lines.join("\n");
+}
+
 export function formatSweetspotMarkdown(report: SweetspotReport): string {
   const lines: string[] = [
     `### PoE2 ${report.patch} ilvl Sweetspot — ${report.baseType} (\`${report.baseSlug}\`, lever=${report.lever})`,
@@ -211,6 +232,56 @@ export function formatSweetspotMarkdown(report: SweetspotReport): string {
   ];
   for (const w of report.warnings) {
     lines.push(`- [Warning] ${w}`);
+  }
+  return lines.join("\n");
+}
+
+export function formatAblationMarkdown(
+  res: Readonly<Record<string, unknown>>,
+  lang = "en",
+): string {
+  const rows: readonly unknown[] = isUnknownArray(res.ablations) ? res.ablations : [];
+  const itemName = pickLocalizedField(res, ["itemNameZh"], ["itemName"], lang);
+  const lines = [
+    `### PoE2 Affix Ablation (#37) — [${readStringOr(res, "slot")}] ${itemName}`,
+    `- Mode: \`${readStringOr(res, "evaluationMode")}\` | Baseline DPS=${readNumberOr(res, "baselineDps", 0).toFixed(1)} | EHP=${readNumberOr(res, "baselineEhp", 0).toFixed(1)} | Affixes=${rows.length}`,
+  ];
+  for (const row of rows.slice(0, 12)) {
+    if (!isRecord(row)) continue;
+    const lb = row.isLoadBearing === true ? " [LOAD-BEARING]" : "";
+    const dLife = readNumberOr(row, "marginalLife", 0);
+    const dSpirit = readNumberOr(row, "marginalSpirit", 0);
+    const lifePart =
+      Math.abs(dLife) >= 1 ? ` | dLife ${dLife >= 0 ? "+" : ""}${dLife.toFixed(0)}` : "";
+    const spiritPart =
+      Math.abs(dSpirit) >= 1 ? ` | dSpirit ${dSpirit >= 0 ? "+" : ""}${dSpirit.toFixed(0)}` : "";
+    const side = readStringOr(row, "affixSide");
+    const lock = readStringOr(row, "lockStatus");
+    const sacRank = readNumberOr(row, "sacrificeRank", 0);
+    const metaParts: string[] = [];
+    if (side.length > 0 && side !== "unknown") metaParts.push(side);
+    if (lock.length > 0 && lock !== "open") metaParts.push(lock);
+    if (sacRank > 0) metaParts.push(`sacrifice#${sacRank}`);
+    const metaTag = metaParts.length > 0 ? ` [${metaParts.join("/")}]` : "";
+    lines.push(
+      `- #${readNumberOr(row, "rank", 0)} (${readStringOr(row, "section")})${metaTag} ${readStringOr(row, "affixLine")} -> dDPS ${readNumberOr(row, "marginalDpsPct", 0).toFixed(2)}% | dEHP ${readNumberOr(row, "marginalEhpPct", 0).toFixed(2)}%${lifePart}${spiritPart}${lb}`,
+    );
+  }
+  const sac = isRecord(res.sacrificeAnalysis) ? res.sacrificeAnalysis : null;
+  if (sac !== null) {
+    const sideRisk = isRecord(sac.sideRisk) ? sac.sideRisk : null;
+    if (sideRisk !== null) {
+      const omen = readStringOr(sideRisk, "recommendedLockOmen", "none");
+      const advice = readStringOr(sideRisk, "forgemarkAdvice");
+      lines.push(`- Sacrifice / Lock Omen: \`${omen}\`${advice.length > 0 ? ` — ${advice}` : ""}`);
+    }
+    const whittle = isRecord(sac.whittlingTargetAlert) ? sac.whittlingTargetAlert : null;
+    if (whittle !== null) {
+      const wMsg = readStringOr(whittle, "message");
+      if (wMsg.length > 0) {
+        lines.push(`- Whittling: ${wMsg}`);
+      }
+    }
   }
   return lines.join("\n");
 }

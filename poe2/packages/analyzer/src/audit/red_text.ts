@@ -390,7 +390,8 @@ function ingestPassives(
     const ascendancyName = readStringOr(node, "ascendancyName").trim();
     const rawAscendancyNameZh = readStringOr(node, "ascendancyNameZh").trim();
     const nodeType = readStringOr(node, "nodeType");
-    const dn = readStringOr(node, "dn") || `Node #${readInteger(node, "nodeId", 0)}`;
+    const nodeId = readInteger(node, "nodeId", 0);
+    const dn = readStringOr(node, "dn") || `Node #${nodeId}`;
     const dnZh = readStringOr(node, "dnZh").trim();
     const ascendancyNameZh = explicitEnglish
       ? rawAscendancyNameZh
@@ -437,6 +438,7 @@ function ingestPassives(
       kind: "unparsed_red_text",
       tier,
       sourceKind,
+      ...(nodeId > 0 ? { nodeId } : {}),
       sourceName: ascendancyName ? `${ascendancyName}: ${dn}` : dn,
       ...(passiveNameZh !== undefined ? { sourceNameZh: passiveNameZh } : {}),
       weaponSet,

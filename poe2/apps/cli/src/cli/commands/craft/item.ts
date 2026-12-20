@@ -35,6 +35,7 @@ import {
   resolveCliCxPriceBook,
 } from "../trade/helpers.js";
 import {
+  formatAblationMarkdown,
   formatBasePoolMarkdown,
   formatInspectMarkdown,
   serializeInspectionReport,
@@ -155,23 +156,6 @@ function formatLiveUniquesMarkdown(
     const uName = pickLocalizedField(row, ["nameZh"], ["name"], lang, "?");
     const uBase = pickLocalizedField(row, ["baseNameZh"], ["baseName"], lang, "");
     lines.push(`- ${uName} (${uBase}) | dStat=${readNumberOr(row, "deltaStatPct", 0).toFixed(2)}%`);
-  }
-  return lines.join("\n");
-}
-
-function formatAblationMarkdown(res: Readonly<Record<string, unknown>>, lang = "en"): string {
-  const rows: readonly unknown[] = isUnknownArray(res.ablations) ? res.ablations : [];
-  const itemName = pickLocalizedField(res, ["itemNameZh"], ["itemName"], lang);
-  const lines = [
-    `### PoE2 Affix Ablation (#37) — [${readStringOr(res, "slot")}] ${itemName}`,
-    `- Mode: \`${readStringOr(res, "evaluationMode")}\` | Baseline DPS=${readNumberOr(res, "baselineDps", 0).toFixed(1)} | EHP=${readNumberOr(res, "baselineEhp", 0).toFixed(1)} | Affixes=${rows.length}`,
-  ];
-  for (const row of rows.slice(0, 12)) {
-    if (!isRecord(row)) continue;
-    const lb = row.isLoadBearing === true ? " [LOAD-BEARING]" : "";
-    lines.push(
-      `- #${readNumberOr(row, "rank", 0)} (${readStringOr(row, "section")}) ${readStringOr(row, "affixLine")} -> dDPS ${readNumberOr(row, "marginalDpsPct", 0).toFixed(2)}% | dEHP ${readNumberOr(row, "marginalEhpPct", 0).toFixed(2)}%${lb}`,
-    );
   }
   return lines.join("\n");
 }

@@ -139,6 +139,17 @@ export {
 } from "./item/clipboard_parser.js";
 
 export type {
+  DiscreteUniformRange,
+  DivineEvReport,
+  DivineHitProbFailure,
+  DivineHitProbResult,
+  DivineHitProbSuccess,
+  DivineRollDirection,
+  DivineRollTargetSpec,
+  EvaluateDivineEvOptions,
+} from "./item/divine_ev.js";
+export { computeDivineRollHitProb, evaluateItemDivineEv } from "./item/divine_ev.js";
+export type {
   BasePoolInspectionReport,
   CraftedSlotSummary,
   InspectedMod,

@@ -496,6 +496,7 @@ export function makeRedTextEntry(opts: {
   readonly sourceNameZh?: string | undefined;
   readonly line: string;
   readonly slot?: string;
+  readonly nodeId?: number;
   readonly weaponSet?: 1 | 2 | 3 | null;
   readonly inWeaponSetActive?: boolean;
   readonly untranslatedLineCount?: number;
@@ -539,6 +540,7 @@ export function makeRedTextEntry(opts: {
     tier: opts.tier,
     sourceKind: opts.sourceKind,
     ...(opts.slot ? { slot: opts.slot } : {}),
+    ...(opts.nodeId !== undefined && opts.nodeId > 0 ? { nodeId: opts.nodeId } : {}),
     sourceName: opts.sourceName,
     ...(sourceNameZh !== undefined && sourceNameZh.length > 0 ? { sourceNameZh } : {}),
     ...(opts.weaponSet !== undefined ? { weaponSet: opts.weaponSet } : {}),

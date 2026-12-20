@@ -8,6 +8,7 @@ import type {
   DiagnoseFinding,
   EnemyEleResistsContext,
   EngineDiagnostics,
+  RedTextGateSummary,
   ResistanceAudit,
   SquireSummary,
   UnsupportedModsAudit,
@@ -15,7 +16,15 @@ import type {
 import type { TreeHealthHints } from "@pob4agents/solvers";
 import type { VersionStampMeta } from "../version_stamp.js";
 import { readOptionalRecord, readRecord, readRecordArray } from "../worker_adapter.js";
-import type { DeepAuditResult } from "./deep_audit.js";
+import {
+  type CalcConfidenceLevel,
+  computeCalcConfidence,
+  type PartialCalcSummary,
+} from "./calc_confidence.js";
+import {
+  type CampaignResistCaveat,
+  evaluateCampaignResistCaveat,
+} from "./campaign_resist_caveat.js";
 import type { CampaignQuestRewardsAudit, LineageSupportAudit } from "./l2_quest_lineage.js";
 import type {
   IncursionLimbsAudit,
@@ -23,6 +32,47 @@ import type {
   QualityBreakpointsAudit,
 } from "./mana_limbs.js";
 import type { DirtyConfigAudit, PaddingEhpSupportWarning } from "./rules.js";
+
+export interface DeepAuditResult extends VersionStampMeta {
+  readonly ok: true;
+  readonly game: "poe2";
+  readonly redTextGate: RedTextGateSummary;
+  readonly calcConfidence?: CalcConfidenceLevel | undefined;
+  readonly partialCalc?: PartialCalcSummary | undefined;
+  readonly dehydration: Readonly<Record<string, unknown>>;
+  readonly conversion: Readonly<Record<string, unknown>>;
+  readonly tabulateAttribution: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  readonly armour: Readonly<Record<string, unknown>>;
+  readonly deflection: Readonly<Record<string, unknown>>;
+  readonly block: Readonly<Record<string, unknown>>;
+  readonly esChaosCi: Readonly<Record<string, unknown>>;
+  readonly pinnacleBuildup: Readonly<Record<string, unknown>>;
+  readonly crossbow: Readonly<Record<string, unknown>> | null;
+  readonly spirit: Readonly<Record<string, unknown>>;
+  readonly charmBloat: Readonly<Record<string, unknown>>;
+  readonly bondedRunes: Readonly<Record<string, unknown>>;
+  readonly weaponSetSwapAudit: Readonly<Record<string, unknown>>;
+  readonly enemyEleResists?: EnemyEleResistsContext | undefined;
+  readonly resistances: ResistanceAudit;
+  readonly resOverride: ResOverrideScanResult;
+  readonly campaignResistCaveat?: CampaignResistCaveat | undefined;
+  readonly unsupportedMods: UnsupportedModsAudit;
+  readonly cookbookNotes: readonly DiagnoseCookbookNote[];
+  readonly dirtyConfig: DirtyConfigAudit;
+  readonly paddingEhpSupports: readonly PaddingEhpSupportWarning[];
+  readonly questRewards: CampaignQuestRewardsAudit;
+  readonly lineageSupports: LineageSupportAudit;
+  readonly manaSustainability: ManaSustainabilityAudit;
+  readonly qualityBreakpoints: QualityBreakpointsAudit;
+  readonly incursionLimbs: IncursionLimbsAudit;
+  readonly engineDiagnostics: EngineDiagnostics;
+  readonly findings: readonly DiagnoseFinding[];
+  readonly warnings: readonly string[];
+  readonly affinityAudit?: AffinityAuditResult | undefined;
+  readonly darknessRageAudit?: DarknessRageAuditResult | undefined;
+  readonly treeHealthHints?: TreeHealthHints | undefined;
+  readonly squire?: SquireSummary | undefined;
+}
 
 export interface DeepAuditBasePayloadInput {
   readonly probe: Readonly<Record<string, unknown>>;
@@ -46,15 +96,35 @@ export interface DeepAuditBasePayloadInput {
   readonly darknessRageAudit: DarknessRageAuditResult | null;
   readonly treeHealthHints: TreeHealthHints;
   readonly squire: SquireSummary | undefined;
+  readonly charLevel?: number | undefined;
+  readonly configPayload?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export function assembleDeepAuditBasePayload(
   input: DeepAuditBasePayloadInput,
 ): Omit<DeepAuditResult, keyof VersionStampMeta> {
+  const { calcConfidence, partialCalc } = computeCalcConfidence({
+    unsupportedMods: input.unsupportedMods,
+    squire: input.squire,
+    diag: input.diag,
+    warnings: input.warnings,
+  });
+  const campaignResistCaveat = evaluateCampaignResistCaveat({
+    charLevel: input.charLevel,
+    configPayload: input.configPayload,
+    resAudit: input.resAudit,
+  });
+  const findings =
+    campaignResistCaveat !== null
+      ? [...input.findings, campaignResistCaveat.finding]
+      : input.findings;
+
   return {
     ok: true as const,
     game: GAME_ID,
     redTextGate: input.unsupportedMods.gate,
+    calcConfidence,
+    partialCalc,
     dehydration: input.dehydration,
     conversion: readRecord(input.probe, "conversion"),
     tabulateAttribution: readRecordArray(input.probe, "tabulateAttribution"),
@@ -71,6 +141,7 @@ export function assembleDeepAuditBasePayload(
     ...(input.enemyEleResists !== null ? { enemyEleResists: input.enemyEleResists } : {}),
     resistances: input.resAudit,
     resOverride: input.resOverride,
+    ...(campaignResistCaveat !== null ? { campaignResistCaveat } : {}),
     unsupportedMods: input.unsupportedMods,
     cookbookNotes: input.cookbookNotes,
     dirtyConfig: input.dirtyConfig,
@@ -81,7 +152,7 @@ export function assembleDeepAuditBasePayload(
     qualityBreakpoints: input.qualityBreakpoints,
     incursionLimbs: input.incursionLimbs,
     engineDiagnostics: input.diag,
-    findings: input.findings,
+    findings,
     warnings: input.warnings,
     ...(input.affinityAudit !== null ? { affinityAudit: input.affinityAudit } : {}),
     ...(input.darknessRageAudit !== null ? { darknessRageAudit: input.darknessRageAudit } : {}),

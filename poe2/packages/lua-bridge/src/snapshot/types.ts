@@ -101,6 +101,9 @@ export interface CowSnapshotResult<T> {
   readonly detail: T;
   readonly before: HeadlineDigest;
   readonly after: HeadlineDigest;
+  /** Complete pre/post engine stat snapshots (includes all 5 *MaximumHitTaken & defensive chassis). */
+  readonly beforeStats?: Readonly<Record<string, unknown>> | undefined;
+  readonly afterStats?: Readonly<Record<string, unknown>> | undefined;
   readonly diff: DigestDiff;
   readonly verified: boolean;
   readonly restoreFallback?: string | undefined;
