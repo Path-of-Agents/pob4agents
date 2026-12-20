@@ -161,4 +161,26 @@ function M.weapon_set_has_item(items_tab, aset, ws_num)
 		or (M.slot_item_id(items_tab, aset, "Weapon 2" .. suffix) > 0)
 end
 
+function M.collect_numbered_slots(items_tab, pattern)
+	local out, seen = {}, {}
+	local function scan(tbl)
+		if type(tbl) ~= "table" then return end
+		for k in pairs(tbl) do
+			if type(k) == "string" and not seen[k] then
+				local idx = tonumber(k:match(pattern))
+				if idx then
+					seen[k] = true
+					out[#out + 1] = { name = k, index = idx }
+				end
+			end
+		end
+	end
+	if type(items_tab) == "table" then
+		scan(items_tab.slots)
+		scan(items_tab.activeItemSet)
+	end
+	table.sort(out, function(a, b) return a.index < b.index end)
+	return out
+end
+
 return M

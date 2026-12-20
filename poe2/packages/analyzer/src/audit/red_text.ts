@@ -489,12 +489,13 @@ function ingestCustomModsAndSkills(
       continue;
     }
     const isMain = readBooleanOr(sk, "isMainGroup", false);
+    const severity = readStringOr(sk, "severity").trim().toLowerCase();
     const reason = readStringOr(sk, "reason") || `${skillName} mechanic is not simulated by PoB2.`;
     const issue = readStringOr(sk, "issue");
     const line = issue ? `${reason} (PoB2 ${issue})` : reason;
     const entry = makeEntry({
       kind: "unsimulated_mechanic",
-      tier: isMain ? "core_suspect" : "impactful",
+      tier: severity === "yellow" ? "impactful" : isMain ? "core_suspect" : "impactful",
       sourceKind: "skill_loop",
       sourceName: skillName,
       ...(skillNameZh !== undefined ? { sourceNameZh: skillNameZh } : {}),

@@ -48,10 +48,11 @@ local function handle_eval_honest_dehydration(_params)
 	local cfg_in = build.configTab.input
 	local items_tab = build.itemsTab
 	local saved_cfg, saved_charms = {}, {}
+	local charm_slots = WS.collect_numbered_slots(items_tab, "^Charm (%d+)$")
 	for k, v in pairs(cfg_in) do saved_cfg[k] = v end
-	for i = 1, 3 do
-		local sl = items_tab and items_tab.slots and items_tab.slots["Charm " .. i]
-		if sl then saved_charms[i] = sl.active end
+	for _, c in ipairs(charm_slots) do
+		local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
+		if sl then saved_charms[c.name] = sl.active end
 	end
 
 	local function apply_overlay(overlay, disable_charms)
@@ -62,13 +63,13 @@ local function handle_eval_honest_dehydration(_params)
 				cfg_in[k] = v
 			end
 		end
-		for i = 1, 3 do
-			local sl = items_tab and items_tab.slots and items_tab.slots["Charm " .. i]
+		for _, c in ipairs(charm_slots) do
+			local sl = items_tab and items_tab.slots and items_tab.slots[c.name]
 			if sl then
 				if disable_charms then
 					sl.active = false
 				else
-					sl.active = saved_charms[i]
+					sl.active = saved_charms[c.name]
 				end
 			end
 		end
@@ -238,6 +239,19 @@ local function detect_ws2_state(build)
 		end
 	end
 	return (ws2_has_item or ws2_excl_skill), ws2_tree_configured, (ws3_has_item or ws3_excl_skill), ws3_tree_configured
+end
+
+local function has_reserves_in_all_weapon_sets(active_skill, sd, ge)
+	if type(sd) == "table" and sd.reservesInAllWeaponSets == true then return true end
+	local ae = type(active_skill) == "table" and active_skill.activeEffect or nil
+	local ss = (type(ae) == "table" and ae.statSet) or (type(ge) == "table" and type(ge.statSets) == "table" and ge.statSets[1]) or nil
+	local stats = type(ss) == "table" and (ss.stats or (type(ss.statSet) == "table" and ss.statSet.stats)) or nil
+	if type(stats) == "table" then
+		for _, stat_name in ipairs(stats) do
+			if stat_name == "display_skill_reserves_in_all_weapon_sets" then return true end
+		end
+	end
+	return false
 end
 
 local function collect_spirit_breakdown(build)
@@ -426,6 +440,10 @@ local function collect_spirit_breakdown(build)
 			local skill_name_zh = gem_tr_zh(skill_id, skill_name)
 			local has_user_label = sg and type(sg.label) == "string" and sg.label ~= ""
 			local src_item_zh = (sg and sg.sourceItem and item_tr_zh(sg.sourceItem, src_item)) or tr_zh(src_item)
+			local reserves_all_ws = has_reserves_in_all_weapon_sets(active_skill, sd, ge)
+			local set1 = reserves_all_ws or (sg == nil) or (sg.set1 ~= false)
+			local set2 = reserves_all_ws or (sg == nil) or (sg.set2 ~= false)
+			local set3 = reserves_all_ws or (sg == nil) or (sg.set3 ~= false)
 			entries[#entries + 1] = {
 				groupIndex = group_idx,
 				label = grp_label,
@@ -441,6 +459,10 @@ local function collect_spirit_breakdown(build)
 				sourceSlot = src_slot,
 				sourceItemName = src_item,
 				sourceItemNameZh = src_item_zh,
+				set1 = set1,
+				set2 = set2,
+				set3 = set3,
+				reservesInAllWeaponSets = reserves_all_ws,
 				supports = supports_out,
 			}
 		end

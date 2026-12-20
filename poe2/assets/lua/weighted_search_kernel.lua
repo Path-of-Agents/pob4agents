@@ -1,0 +1,368 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- Pure-Lua PoE2 Weighted Trade Search Algorithm Kernel:
+--   * Dual-branch weight derivation:
+--       1. `good_rare_tangent` (local marginal slope around a mid-tier / neutral rare)
+--       2. `endgame_secant` (full secant chord from a stripped anchor for cap-saturated endgame gear)
+--   * `keeps()`: mandatory resistance / attribute / Spirit / explicit floor constraints so
+--     replacement items never brick build requirements.
+--   * `rank_other_bases()`: evaluates alternative slot base types relative to the current base.
+-- Pure algorithmic module (no network, no GUI, no mutation of `trade_generate_query` routing).
+local M = {}
+
+local DEFAULT_MAX_FILTERS = 35
+local DEFAULT_MIN_WEIGHT_RATIO = 0.05
+local DEFAULT_TOP_BASES = 5
+local DEFAULT_SECANT_THRESHOLD = 0.12
+local EPS = 1e-9
+
+local function is_finite(v)
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function round_n(v, decimals)
+	if not is_finite(v) then return 0 end
+	local p = 10 ^ (decimals or 4)
+	if v >= 0 then return math.floor(v * p + 0.5) / p end
+	return math.ceil(v * p - 0.5) / p
+end
+
+local function clamp_pos(v, fallback)
+	local n = tonumber(v)
+	if not is_finite(n) or n <= 0 then return fallback end
+	return n
+end
+
+local function extract_score(eval_out)
+	if type(eval_out) == "number" then
+		return is_finite(eval_out) and eval_out or nil
+	end
+	if type(eval_out) == "table" then
+		if eval_out.valid == false then return nil end
+		local s = tonumber(eval_out.score)
+		if is_finite(s) then return s end
+	end
+	return nil
+end
+
+--- Decide between `good_rare_tangent` and `endgame_secant` branches.
+--- Endgame items with large relative contribution or explicit cap-saturation signals
+--- switch to `endgame_secant` so stats supplied by the current item are not zeroed out
+--- by local cap saturation (e.g. capped resistances, crit chance, or accuracy).
+function M.select_branch(ctx)
+	ctx = type(ctx) == "table" and ctx or {}
+	local mode = type(ctx.mode) == "string" and ctx.mode:lower() or "auto"
+	if mode == "good_rare" or mode == "good_rare_tangent" or mode == "tangent" then
+		return "good_rare_tangent", "explicit_mode"
+	end
+	if mode == "endgame" or mode == "endgame_secant" or mode == "secant" then
+		return "endgame_secant", "explicit_mode"
+	end
+	if ctx.isEndgameItem == true or ctx.hasSaturatedCaps == true then
+		return "endgame_secant", ctx.hasSaturatedCaps == true and "cap_saturation" or "endgame_flag"
+	end
+	local base_score = tonumber(ctx.baselineScore)
+	local stripped_score = tonumber(ctx.strippedScore)
+	local threshold = clamp_pos(ctx.secantThreshold, DEFAULT_SECANT_THRESHOLD)
+	if is_finite(base_score) and is_finite(stripped_score) then
+		local denom = math.max(math.abs(stripped_score), 1e-6)
+		local rel_gain = (base_score - stripped_score) / denom
+		if rel_gain >= threshold then
+			return "endgame_secant", "high_item_contribution"
+		end
+	end
+	local mod_count = tonumber(ctx.equippedHighValueModCount) or 0
+	if mod_count >= 4 then
+		return "endgame_secant", "high_mod_density"
+	end
+	return "good_rare_tangent", "mid_tier_default"
+end
+
+local function normalize_weights(raw_entries, options)
+	options = type(options) == "table" and options or {}
+	local max_filters = math.max(1, math.floor(tonumber(options.maxFilters) or DEFAULT_MAX_FILTERS))
+	local min_ratio = tonumber(options.minWeightRatio)
+	if not is_finite(min_ratio) or min_ratio < 0 then min_ratio = DEFAULT_MIN_WEIGHT_RATIO end
+	local scale = clamp_pos(options.weightScale, 100)
+
+	local max_slope = 0
+	for _, e in ipairs(raw_entries) do
+		if is_finite(e.slope) and e.slope > max_slope then
+			max_slope = e.slope
+		end
+	end
+	if max_slope <= EPS then return {}, 0 end
+
+	local kept = {}
+	for _, e in ipairs(raw_entries) do
+		if is_finite(e.slope) and e.slope > EPS then
+			local ratio = e.slope / max_slope
+			if ratio >= min_ratio then
+				local weight = round_n(ratio * scale, 2)
+				if weight > 0 then
+					kept[#kept + 1] = {
+						id = e.statId,
+						label = e.label or e.statId,
+						weight = weight,
+						rawSlope = round_n(e.slope, 6),
+						probeDelta = e.probeDelta,
+						branch = e.branch,
+					}
+				end
+			end
+		end
+	end
+	table.sort(kept, function(a, b)
+		if a.weight ~= b.weight then return a.weight > b.weight end
+		return tostring(a.id) < tostring(b.id)
+	end)
+	while #kept > max_filters do table.remove(kept) end
+	return kept, max_slope
+end
+
+--- Branch A: `goodRare` local tangent derivative around the reference item.
+--- Probes `eval_fn({ branch = "good_rare_tangent", anchor = "current", statId, delta, candidate })`.
+function M.compute_tangent_weights(candidates, baseline_score, eval_fn, options)
+	options = type(options) == "table" and options or {}
+	if type(candidates) ~= "table" or type(eval_fn) ~= "function" or not is_finite(baseline_score) then
+		return {}, 0
+	end
+	local default_delta = clamp_pos(options.tangentDelta, 1)
+	local raw = {}
+	for _, cand in ipairs(candidates) do
+		if type(cand) == "table" and type(cand.statId) == "string" and cand.statId ~= "" then
+			local step = clamp_pos(cand.unitStep, default_delta)
+			local s1 = extract_score(eval_fn({
+				branch = "good_rare_tangent",
+				anchor = "current",
+				statId = cand.statId,
+				delta = step,
+				candidate = cand,
+			}))
+			local slope = (s1 ~= nil) and ((s1 - baseline_score) / step) or 0
+			-- Retry once with a wider probe step if small delta hit rounding/quantization plateau.
+			if slope <= EPS then
+				local wide = clamp_pos(cand.wideStep, step * 5)
+				if wide > step then
+					local s2 = extract_score(eval_fn({
+						branch = "good_rare_tangent",
+						anchor = "current",
+						statId = cand.statId,
+						delta = wide,
+						candidate = cand,
+					}))
+					if s2 ~= nil then
+						local slope2 = (s2 - baseline_score) / wide
+						if slope2 > slope then
+							slope = slope2
+							step = wide
+						end
+					end
+				end
+			end
+			if slope > EPS then
+				raw[#raw + 1] = {
+					statId = cand.statId,
+					label = cand.label,
+					slope = slope,
+					probeDelta = step,
+					branch = "good_rare_tangent",
+				}
+			end
+		end
+	end
+	return normalize_weights(raw, options)
+end
+
+--- Branch B: Endgame secant chord from a stripped anchor state.
+--- Probes `eval_fn({ branch = "endgame_secant", anchor = "stripped", statId, delta, candidate })`
+--- using a representative endgame roll magnitude so cap-saturated stats on the equipped item
+--- still receive accurate marginal weights.
+function M.compute_secant_weights(candidates, stripped_score, eval_fn, options)
+	options = type(options) == "table" and options or {}
+	if type(candidates) ~= "table" or type(eval_fn) ~= "function" or not is_finite(stripped_score) then
+		return {}, 0
+	end
+	local raw = {}
+	for _, cand in ipairs(candidates) do
+		if type(cand) == "table" and type(cand.statId) == "string" and cand.statId ~= "" then
+			local chord = clamp_pos(cand.secantValue, nil)
+				or clamp_pos(cand.currentVal, nil)
+				or (is_finite(cand.minVal) and is_finite(cand.maxVal) and cand.maxVal > 0 and ((cand.minVal + cand.maxVal) / 2))
+				or clamp_pos(cand.maxVal, nil)
+				or clamp_pos(cand.unitStep, 1)
+			local s_chord = extract_score(eval_fn({
+				branch = "endgame_secant",
+				anchor = "stripped",
+				statId = cand.statId,
+				delta = chord,
+				candidate = cand,
+			}))
+			if s_chord ~= nil then
+				local slope = (s_chord - stripped_score) / chord
+				if slope > EPS then
+					raw[#raw + 1] = {
+						statId = cand.statId,
+						label = cand.label,
+						slope = slope,
+						probeDelta = chord,
+						branch = "endgame_secant",
+					}
+				end
+			end
+		end
+	end
+	return normalize_weights(raw, options)
+end
+
+--- Compute mandatory `keeps()` floor filters from stripped-slot deficits and explicit keep rules.
+--- Each entry guarantees a replacement item will not drop resistances, attributes, Spirit,
+--- or explicit user-pinned stats below their legal threshold.
+function M.keeps(equipped_stats, constraints)
+	equipped_stats = type(equipped_stats) == "table" and equipped_stats or {}
+	constraints = type(constraints) == "table" and constraints or {}
+	local by_id = {}
+
+	local function add_keep(stat_id, min_val, reason, label)
+		if type(stat_id) ~= "string" or stat_id == "" then return end
+		local need = tonumber(min_val)
+		if not is_finite(need) or need <= 0 then return end
+		local floored = math.ceil(need - EPS)
+		if floored <= 0 then return end
+		local prev = by_id[stat_id]
+		if not prev or floored > prev.min then
+			by_id[stat_id] = {
+				id = stat_id,
+				label = label or stat_id,
+				min = floored,
+				reason = reason or "constraint",
+			}
+		end
+	end
+
+	-- Structured deficits: { { statId, deficit, label?, reason?, clampToEquipped? }, ... }
+	for _, entry in ipairs(type(constraints.deficits) == "table" and constraints.deficits or {}) do
+		if type(entry) == "table" and type(entry.statId) == "string" then
+			local need = tonumber(entry.deficit) or 0
+			if need > 0 then
+				local eq_val = tonumber(equipped_stats[entry.statId])
+				if entry.clampToEquipped ~= false and is_finite(eq_val) and eq_val > 0 then
+					need = math.min(need, eq_val)
+				end
+				add_keep(entry.statId, need, entry.reason or "stripped_deficit", entry.label)
+			end
+		end
+	end
+
+	-- Explicit user-pinned minimum stats: { [statId] = minVal }
+	if type(constraints.keepStats) == "table" then
+		for stat_id, min_val in pairs(constraints.keepStats) do
+			add_keep(stat_id, min_val, "explicit_keep", nil)
+		end
+	end
+
+	local out = {}
+	for _, rec in pairs(by_id) do out[#out + 1] = rec end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out
+end
+
+--- Rank alternative valid bases (`otherBases`) relative to `current_base`.
+--- Supports pre-scored base tables or dynamic `eval_base_fn(base)` evaluation.
+function M.rank_other_bases(current_base, other_bases, eval_base_fn, options)
+	options = type(options) == "table" and options or {}
+	if type(other_bases) ~= "table" or #other_bases == 0 then return {} end
+	local top_n = math.max(1, math.floor(tonumber(options.topBases) or DEFAULT_TOP_BASES))
+	local min_delta = tonumber(options.minBaseScoreDelta)
+	local cur_name = type(current_base) == "table" and tostring(current_base.name or current_base.baseType or "") or ""
+	local cur_score = type(current_base) == "table" and tonumber(current_base.score) or nil
+	if not is_finite(cur_score) and type(eval_base_fn) == "function" and type(current_base) == "table" then
+		cur_score = extract_score(eval_base_fn(current_base))
+	end
+	if not is_finite(cur_score) then cur_score = 0 end
+
+	local ranked, seen = {}, {}
+	for _, base in ipairs(other_bases) do
+		if type(base) == "table" then
+			local bname = tostring(base.name or base.baseType or "")
+			if bname ~= "" and bname ~= cur_name and not seen[bname] then
+				seen[bname] = true
+				local score = tonumber(base.score)
+				if not is_finite(score) and type(eval_base_fn) == "function" then
+					score = extract_score(eval_base_fn(base))
+				end
+				if is_finite(score) then
+					local delta = score - cur_score
+					local delta_pct = math.abs(cur_score) > EPS and (delta / math.abs(cur_score) * 100) or nil
+					if min_delta == nil or delta >= min_delta then
+						ranked[#ranked + 1] = {
+							name = bname,
+							baseType = tostring(base.baseType or bname),
+							score = round_n(score, 4),
+							scoreDelta = round_n(delta, 4),
+							scoreDeltaPct = delta_pct ~= nil and round_n(delta_pct, 2) or nil,
+							implicit = type(base.implicit) == "string" and base.implicit or nil,
+						}
+					end
+				end
+			end
+		end
+	end
+	table.sort(ranked, function(a, b)
+		if a.scoreDelta ~= b.scoreDelta then return a.scoreDelta > b.scoreDelta end
+		return a.name < b.name
+	end)
+	while #ranked > top_n do table.remove(ranked) end
+	return ranked
+end
+
+--- Compute minimum weighted-sum threshold matching the currently equipped item's weighted score.
+function M.compute_min_weight(filters, equipped_stats, options)
+	options = type(options) == "table" and options or {}
+	if type(filters) ~= "table" or type(equipped_stats) ~= "table" then return 0 end
+	local factor = tonumber(options.minWeightFactor)
+	if not is_finite(factor) or factor <= 0 then factor = 1.0 end
+	local total = 0
+	for _, f in ipairs(filters) do
+		local val = tonumber(equipped_stats[f.id])
+		if is_finite(val) and val > 0 and is_finite(f.weight) and f.weight > 0 then
+			total = total + val * f.weight
+		end
+	end
+	return round_n(total * factor, 2)
+end
+
+--- Full pure-algorithmic weighted search planner combining dual-branch weighting,
+--- mandatory `keeps()`, and `otherBases` ranking.
+function M.plan_weighted_search(ctx)
+	ctx = type(ctx) == "table" and ctx or {}
+	local options = type(ctx.options) == "table" and ctx.options or {}
+	local branch, branch_reason = M.select_branch(ctx)
+	local filters, max_slope
+	if branch == "endgame_secant" and is_finite(ctx.strippedScore) then
+		filters, max_slope = M.compute_secant_weights(ctx.candidates, ctx.strippedScore, ctx.evalFn, options)
+	else
+		branch = "good_rare_tangent"
+		filters, max_slope = M.compute_tangent_weights(ctx.candidates, ctx.baselineScore, ctx.evalFn, options)
+	end
+	local keep_list = M.keeps(ctx.equippedStats, ctx.constraints)
+	local other_bases = M.rank_other_bases(ctx.currentBase, ctx.otherBases, ctx.evalBaseFn, options)
+	local min_weight = M.compute_min_weight(filters, ctx.equippedStats, options)
+	return {
+		slotName = tostring(ctx.slotName or ""),
+		branch = branch,
+		branchReason = branch_reason,
+		filters = filters,
+		minWeight = min_weight,
+		keeps = keep_list,
+		otherBases = other_bases,
+		diagnostics = {
+			candidateCount = type(ctx.candidates) == "table" and #ctx.candidates or 0,
+			filterCount = #filters,
+			keepCount = #keep_list,
+			otherBaseCount = #other_bases,
+			maxRawSlope = round_n(max_slope, 6),
+		},
+	}
+end
+
+return M

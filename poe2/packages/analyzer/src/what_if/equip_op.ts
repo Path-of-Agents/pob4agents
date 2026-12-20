@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { AppError, EXIT_CODES, readStringOr } from "@pob4agents/core";
+import { AppError, EXIT_CODES, readOptionalBoolean, readStringOr } from "@pob4agents/core";
 import { checkInputItemRaw } from "@pob4agents/game-data";
 import type { SnapshotWorker } from "@pob4agents/lua-bridge";
-import type { WhatIfOpResult } from "@pob4agents/schema";
-import { readInteger, readRecord, readRecordArray } from "../worker_adapter.js";
+import type { CarriedGrantedSkill, DroppedGrantedSkill, WhatIfOpResult } from "@pob4agents/schema";
+import { readInteger, readRecord, readRecordArray, readStringArray } from "../worker_adapter.js";
 import {
   fetchEquippedSlotRaw,
   normalizeCanonicalBuildRaw,
@@ -15,6 +15,64 @@ export interface InternalOpOutcome {
   readonly op: WhatIfOpResult;
   readonly changed: boolean;
   readonly noOpReason?: string | undefined;
+}
+
+function parseCarriedGrantedSkills(res: Readonly<Record<string, unknown>>): CarriedGrantedSkill[] {
+  const out: CarriedGrantedSkill[] = [];
+  for (const raw of readRecordArray(res, "carriedGrantedSkills")) {
+    const skillId = readStringOr(raw, "skillId").trim();
+    const skillName = readStringOr(raw, "skillName").trim() || skillId;
+    const groupIndex = readInteger(raw, "groupIndex", 0);
+    if (skillId.length === 0 || skillName.length === 0 || groupIndex <= 0) {
+      continue;
+    }
+    const slot = readStringOr(raw, "slot").trim() || undefined;
+    const oldSource = readStringOr(raw, "oldSource").trim() || undefined;
+    const newSource = readStringOr(raw, "newSource").trim() || undefined;
+    const supports = readStringArray(raw, "supports").filter((s) => s.length > 0);
+    const supportCount = Math.max(0, readInteger(raw, "supportCount", supports.length));
+    const preservedIncludeInFullDPS = readOptionalBoolean(raw, "preservedIncludeInFullDPS");
+    out.push({
+      ...(slot !== undefined ? { slot } : {}),
+      skillId,
+      skillName,
+      ...(oldSource !== undefined ? { oldSource } : {}),
+      ...(newSource !== undefined ? { newSource } : {}),
+      groupIndex,
+      supportCount,
+      supports,
+      ...(preservedIncludeInFullDPS !== undefined ? { preservedIncludeInFullDPS } : {}),
+    });
+  }
+  return out;
+}
+
+function parseDroppedGrantedSkills(res: Readonly<Record<string, unknown>>): DroppedGrantedSkill[] {
+  const out: DroppedGrantedSkill[] = [];
+  for (const raw of readRecordArray(res, "droppedGrantedSkills")) {
+    const skillId = readStringOr(raw, "skillId").trim();
+    const skillName = readStringOr(raw, "skillName").trim() || skillId;
+    if (skillId.length === 0 || skillName.length === 0) {
+      continue;
+    }
+    const slot = readStringOr(raw, "slot").trim() || undefined;
+    const oldSource = readStringOr(raw, "oldSource").trim() || undefined;
+    const oldGroupIndex = readInteger(raw, "oldGroupIndex", 0);
+    const lostSupports = readStringArray(raw, "lostSupports").filter((s) => s.length > 0);
+    const wasMainSocketGroup = readOptionalBoolean(raw, "wasMainSocketGroup");
+    const wasIncludeInFullDPS = readOptionalBoolean(raw, "wasIncludeInFullDPS");
+    out.push({
+      ...(slot !== undefined ? { slot } : {}),
+      skillId,
+      skillName,
+      ...(oldSource !== undefined ? { oldSource } : {}),
+      ...(oldGroupIndex > 0 ? { oldGroupIndex } : {}),
+      lostSupports,
+      ...(wasMainSocketGroup !== undefined ? { wasMainSocketGroup } : {}),
+      ...(wasIncludeInFullDPS !== undefined ? { wasIncludeInFullDPS } : {}),
+    });
+  }
+  return out;
 }
 
 export async function applyEquipItemOp(
@@ -75,10 +133,14 @@ export async function applyEquipItemOp(
       { exitCode: EXIT_CODES.INVALID_ARGS },
     );
   }
+  const carriedGrantedSkills: CarriedGrantedSkill[] = parseCarriedGrantedSkills(addRes);
+  const droppedGrantedSkills: DroppedGrantedSkill[] = parseDroppedGrantedSkills(addRes);
   if (slot !== undefined) {
     const slots = readRecordArray(addRes, "slots");
     if (slots.length > 0 && slotEquippedId(slots, slot) !== itemId) {
-      await worker.call("equip_item", { id: itemId, slotName: slot });
+      const equipRes = await worker.call("equip_item", { id: itemId, slotName: slot });
+      carriedGrantedSkills.push(...parseCarriedGrantedSkills(equipRes));
+      droppedGrantedSkills.push(...parseDroppedGrantedSkills(equipRes));
     }
   }
 
@@ -125,6 +187,8 @@ export async function applyEquipItemOp(
       applied: true,
       noOp: false,
       detail: `slot=${effSlot ?? "auto"} itemId=${itemId}`,
+      ...(carriedGrantedSkills.length > 0 ? { carriedGrantedSkills } : {}),
+      ...(droppedGrantedSkills.length > 0 ? { droppedGrantedSkills } : {}),
     },
   };
 }
