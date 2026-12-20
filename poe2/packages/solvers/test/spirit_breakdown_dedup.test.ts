@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   buildDeficitOptionsFromReservations,
+  classifySpiritOverloadContext,
   detectDuplicateFreeSpiritGroups,
   parseEngineSpiritReservations,
   solveSpiritPlan,
@@ -304,5 +305,78 @@ describe("engine spirit breakdown parsing and duplicate free-group detection", (
     assert.deepEqual(parseEngineSpiritReservations(null), []);
     assert.deepEqual(parseEngineSpiritReservations([{ name: "" }]), []);
     assert.deepEqual(detectDuplicateFreeSpiritGroups([], -30), []);
+  });
+
+  it("parses set1..3 and reservesInAllWeaponSets and refuses downgrade when all-WS skills overload any populated weapon set", () => {
+    const parsed = parseEngineSpiritReservations([
+      {
+        groupIndex: 1,
+        label: "Blink",
+        name: "Blink",
+        reservedFlat: 60,
+        totalGroupReservedFlat: 60,
+        set1: true,
+        set2: true,
+        set3: true,
+        reservesInAllWeaponSets: true,
+        supports: [],
+      },
+      {
+        groupIndex: 2,
+        label: "Archmage",
+        name: "Archmage",
+        reservedFlat: 100,
+        totalGroupReservedFlat: 100,
+        set1: true,
+        set2: false,
+        set3: false,
+        reservesInAllWeaponSets: false,
+        supports: [],
+      },
+    ]);
+    assert.equal(parsed[0]?.reservesInAllWeaponSets, true);
+    assert.equal(parsed[0]?.set3, true);
+    assert.equal(parsed[1]?.reservesInAllWeaponSets, false);
+    assert.equal(parsed[1]?.set2, false);
+
+    // WS2 has only 50 Spirit while Blink reserves 60 in ALL weapon sets -> stays critical!
+    const allWsOverload = classifySpiritOverloadContext({
+      spiritTotal: 100,
+      spiritUnreserved: -60,
+      reservations: parsed,
+      ws2Populated: true,
+      ws3Populated: false,
+      weaponSetSnapshots: [
+        { weaponSet: 1, populated: true, spiritTotal: 100, spiritUnreserved: -60 },
+        { weaponSet: 2, populated: true, spiritTotal: 50, spiritUnreserved: -10 },
+      ],
+    });
+    assert.equal(allWsOverload.severity, "critical");
+    assert.equal(allWsOverload.classification, "all_weapon_sets_overloaded");
+    assert.deepEqual(allWsOverload.overloadedWeaponSets, [2]);
+    assert.deepEqual(allWsOverload.allWeaponSetSkills, ["Blink"]);
+
+    // WS3 populated (Master at Arms) without all-WS overload downgrades to multi-WS warning.
+    const ws3Only = classifySpiritOverloadContext({
+      spiritTotal: 100,
+      spiritUnreserved: -60,
+      reservations: [
+        { groupIndex: 2, label: "Archmage", name: "Archmage", isSupport: false, spiritCost: 100 },
+        {
+          groupIndex: 3,
+          label: "Mirage Archer",
+          name: "Mirage Archer",
+          isSupport: false,
+          spiritCost: 60,
+        },
+      ],
+      ws2Populated: false,
+      ws3Populated: true,
+    });
+    assert.equal(ws3Only.severity, "warning");
+    assert.equal(ws3Only.classification, "dual_weapon_set_possible_false_positive");
+    assert.equal(ws3Only.ws3Populated, true);
+    assert.match(ws3Only.message, /ws3Populated=true/);
+    assert.match(ws3Only.message, /WS1\/WS2\/WS3/);
   });
 });

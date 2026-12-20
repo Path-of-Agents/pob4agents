@@ -451,6 +451,11 @@ do
 		register_handlers(srk.rpc_handlers)
 		if srk.rpc_handlers.rank_supports then CAPS.supportRankKernel = true end
 	end
+	local isc = load_ext("poe2_item_skill_carry_shield.lua")
+	if type(isc) == "table" and type(isc.rpc_handlers) == "table" then
+		register_handlers(isc.rpc_handlers)
+		CAPS.itemSkillCarryShield = true
+	end
 	if type(shields_mod) == "table" and type(shields_mod.ensure_hooks) == "function" then
 		shields_mod.ensure_hooks()
 	end

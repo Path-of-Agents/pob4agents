@@ -400,11 +400,11 @@ local function handle_deep_audit_probe(_params)
 		if type(nd) == "table" and tostring(nd.dn or ""):lower():find("utopia", 1, true) then has_utopia = true end
 	end
 	local active_charms = {}
-	for i = 1, 3 do
-		local sl = build.itemsTab and build.itemsTab.slots and build.itemsTab.slots["Charm " .. i]
+	for _, c in ipairs(WS.collect_numbered_slots(build.itemsTab, "^Charm (%d+)$")) do
+		local sl = build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[c.name]
 		if sl and sl.selItemId and sl.selItemId > 0 then
 			local it = build.itemsTab.items and build.itemsTab.items[sl.selItemId]
-			active_charms[#active_charms + 1] = { slot = "Charm " .. i, name = it and (it.title or it.name) or "Charm", active = sl.active and true or false }
+			active_charms[#active_charms + 1] = { slot = c.name, name = it and (it.title or it.name) or "Charm", active = sl.active and true or false }
 		end
 	end
 
