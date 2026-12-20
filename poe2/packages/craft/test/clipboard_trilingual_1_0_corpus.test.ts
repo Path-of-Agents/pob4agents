@@ -575,5 +575,34 @@ describe("PoE2 1.0 Trilingual Clipboard Golden Corpus (EN / zh-CN / zh-TW)", () 
       doc.rawModLines.some((m) => m.rawLine.startsWith("Note:")),
       false,
     );
+
+    // Linear-time safety on pathological repeated spaces, digits, and nested parens (zero ReDoS)
+    const bigSpaces = " ".repeat(4000);
+    const bigDigits = "0".repeat(20000);
+    assert.deepEqual(extractInlineRanges(bigDigits), { cleanText: bigDigits, inlineRanges: [] });
+    assert.deepEqual(extractInlineRanges(`${"(".repeat(4000)})`), {
+      cleanText: `${"(".repeat(4000)})`,
+      inlineRanges: [],
+    });
+    const redosDoc = parseItemDocument(
+      [
+        "Item Class: Wands",
+        "Rarity: Rare",
+        "Stress Wand",
+        "Attuned Wand",
+        "--------",
+        "Item Level: 82",
+        "--------",
+        `赋予技能:${bigSpaces}闪电箭 (最大等级${bigSpaces}20)`,
+        `赋予技能: 等级0 ${bigSpaces}火球`,
+        `賦予技能: 0級${bigSpaces}冰霜脈衝`,
+        `+10 to Life${bigSpaces}— Unscalable Value`,
+      ].join("\n"),
+      engine.store,
+    );
+    assert.equal(redosDoc.grantedSkills.length, 3);
+    assert.equal(redosDoc.grantedSkills[0]?.maxLevel, 20);
+    assert.equal(redosDoc.rawModLines.length, 1);
+    assert.equal(redosDoc.rawModLines[0]?.unscalable, true);
   });
 });

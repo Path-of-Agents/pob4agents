@@ -1,31 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /**
  * Trilingual (EN / zh-CN / zh-TW) PoE2 1.0 clipboard metadata, Waystone header keys,
- * `Grants Skill` extraction, `— Unscalable Value` stripping, `Ctrl+Alt+C` advanced
- * modifier headers, inline `(lo-hi)` numeric ranges, and flavor-text filtering.
- * Pure isomorphic module (0 node:* imports).
+ * `Ctrl+Alt+C` advanced modifier headers, and flavor-text / realm classifiers.
+ * Pure isomorphic module (0 node:* imports; zero polynomial/ReDoS regexes).
  */
 
 import { foldHan, hasCjk } from "@pob4agents/core";
 import type { AffixSide, CraftRealm, ItemCategory, ItemRarity } from "../types.js";
+import {
+  extractBounds,
+  extractCtrlAltTier,
+  extractInlineRanges,
+  extractValues,
+  type GrantedSkillMeta,
+  type InlineNumericRange,
+  type InlineRangeExtractResult,
+  isAsciiDigit,
+  isWsChar,
+  parseGrantedSkillLine,
+  stripUnscalableMarker,
+} from "./clipboard_line_scan.js";
 
-export interface InlineNumericRange {
-  readonly min: number;
-  readonly max: number;
-  readonly current?: number;
-}
-
-export interface InlineRangeExtractResult {
-  readonly cleanText: string;
-  readonly inlineRanges: readonly InlineNumericRange[];
-}
-
-export interface GrantedSkillMeta {
-  readonly rawLine: string;
-  readonly skillName: string;
-  readonly level: number | null;
-  readonly maxLevel: number | null;
-}
+export type { GrantedSkillMeta, InlineNumericRange, InlineRangeExtractResult };
+export {
+  extractBounds,
+  extractInlineRanges,
+  extractValues,
+  parseGrantedSkillLine,
+  stripUnscalableMarker,
+};
 
 export interface CtrlAltModHeader {
   readonly side: AffixSide;
@@ -250,87 +253,9 @@ export function tryConsumeMetaLine(
   return false;
 }
 
-const UNSCALABLE_DASH_RE =
-  /\s*(?:—|–|--|-)\s*(?:unscalable\s+value|unscalable|不可缩放(?:的?数值|的值)?|无法缩放(?:的?数值|的值)?|不可縮放(?:的?數值|的值)?|無法縮放(?:的?數值|的值)?)(?![A-Za-z0-9_])/gi;
-const UNSCALABLE_TAG_RE =
-  /\s*(?:\{unscalable\}|[（(]\s*(?:unscalable(?:\s+value)?|不可缩放(?:的?数值|的值)?|无法缩放(?:的?数值|的值)?|不可縮放(?:的?數值|的值)?|無法縮放(?:的?數值|的值)?)\s*[）)])/gi;
-
-export function stripUnscalableMarker(text: string): {
-  readonly text: string;
-  readonly unscalable: boolean;
-} {
-  let unscalable = false;
-  let out = text.replace(UNSCALABLE_DASH_RE, () => {
-    unscalable = true;
-    return "";
-  });
-  out = out.replace(UNSCALABLE_TAG_RE, () => {
-    unscalable = true;
-    return "";
-  });
-  return {
-    text: unscalable ? out.replace(/\s{2,}/g, " ").trim() : text,
-    unscalable,
-  };
-}
-
-const GRANTS_SKILL_PREFIX_RE =
-  /^(?:\{[^}]+\}\s*)*(?:grants\s+skill|赋予技能|賦予技能|给予技能|給予技能)\s*[:：]\s*(.+)$/i;
-const MAX_LEVEL_SUFFIX_RE =
-  /\s*[（(]\s*(?:max\s+level|最大等级|最高等级|等级上限|最大等級|最高等級|等級上限)\s*[:：]?\s*(\d+)\s*[）)]\s*$/i;
-const TRAILING_TAG_STRIP_RE =
-  /\s*[（(]\s*(?:implicit|augmented|基底|固定词缀|固定詞綴)\s*[）)]\s*$/gi;
-const LEVEL_LEADING_RE = /^(?:level|等级|等級)\s*(\d+)\s+(.+)$/i;
-const LEVEL_ZH_SUFFIX_RE = /^(\d+)\s*[级級]\s*(.+)$/;
-
-export function parseGrantedSkillLine(rawLine: string): GrantedSkillMeta | null {
-  const stripped = stripUnscalableMarker(rawLine.trim()).text;
-  const m = GRANTS_SKILL_PREFIX_RE.exec(stripped);
-  if (m === null) {
-    return null;
-  }
-  let body = (m[1] ?? "").trim();
-  let maxLevel: number | null = null;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    const maxM = MAX_LEVEL_SUFFIX_RE.exec(body);
-    if (maxM !== null) {
-      maxLevel = Number(maxM[1]);
-      body = body.slice(0, maxM.index).trim();
-      changed = true;
-      continue;
-    }
-    const nextBody = body.replace(TRAILING_TAG_STRIP_RE, "").trim();
-    if (nextBody !== body) {
-      body = nextBody;
-      changed = true;
-    }
-  }
-
-  let level: number | null = null;
-  const leadLvl = LEVEL_LEADING_RE.exec(body);
-  if (leadLvl !== null) {
-    level = Number(leadLvl[1]);
-    body = (leadLvl[2] ?? "").trim();
-  } else {
-    const zhLvl = LEVEL_ZH_SUFFIX_RE.exec(body);
-    if (zhLvl !== null) {
-      level = Number(zhLvl[1]);
-      body = (zhLvl[2] ?? "").trim();
-    }
-  }
-  if (body.length === 0) {
-    return null;
-  }
-  return { rawLine: rawLine.trim(), skillName: body, level, maxLevel };
-}
-
 const CTRL_ALT_KEYWORD_RE =
   /\b(?:prefix|suffix|implicit|enchant|rune|augment|unique|crafted|desecrated|modifier|mastery)\b|前缀|前綴|后缀|後綴|字首|字尾|词缀|詞綴|基底|固定|附魔|符文|传奇|傳奇|工艺|工藝|渎灵|瀆靈/i;
 const CTRL_ALT_NAME_RE = /(?:"([^"]+)"|“([^”]+)”|「([^」]+)」|『([^』]+)』)/;
-const CTRL_ALT_TIER_RE =
-  /[（(]\s*(?:tier|t|阶数|阶级|等阶|阶|階級|等階|階)\s*[:：]?\s*(\d+)\s*[）)]/i;
 
 export function parseCtrlAltModHeader(cleanLn: string): CtrlAltModHeader | null {
   if (!cleanLn.startsWith("{") || !cleanLn.endsWith("}")) {
@@ -355,68 +280,40 @@ export function parseCtrlAltModHeader(cleanLn: string): CtrlAltModHeader | null 
   }
   const nm = CTRL_ALT_NAME_RE.exec(inner);
   const name = nm !== null ? (nm[1] ?? nm[2] ?? nm[3] ?? nm[4] ?? null) : null;
-  const tm = CTRL_ALT_TIER_RE.exec(inner);
-  const tier = tm !== null ? Number(tm[1]) : null;
-  return { side, name, tier };
-}
-
-const INLINE_RANGE_RE =
-  /(?<outerSign>(?<![\d.])[+-])?(?:(?<cur>\d+(?:\.\d+)?)[ \t]*)?[（(]\s*(?<lo>[+-]?\d+(?:\.\d+)?)\s*[-–—~]\s*(?<hi>[+-]?\d+(?:\.\d+)?)\s*[）)]/g;
-
-export function extractInlineRanges(text: string): InlineRangeExtractResult {
-  const inlineRanges: InlineNumericRange[] = [];
-  let hasRolledCurrent = false;
-  INLINE_RANGE_RE.lastIndex = 0;
-
-  const cleanText = text.replace(INLINE_RANGE_RE, (full, ...args: unknown[]) => {
-    const groups = args[args.length - 1];
-    if (typeof groups !== "object" || groups === null) {
-      return full;
-    }
-    const outerSign = Reflect.get(groups, "outerSign");
-    const curRaw = Reflect.get(groups, "cur");
-    const loRaw = Reflect.get(groups, "lo");
-    const hiRaw = Reflect.get(groups, "hi");
-    if (typeof loRaw !== "string" || typeof hiRaw !== "string") {
-      return full;
-    }
-    const signStr = typeof outerSign === "string" ? outerSign : "";
-    const hasOuterNeg = signStr === "-";
-    const distributeOuterNeg = hasOuterNeg && !loRaw.startsWith("-") && !loRaw.startsWith("+");
-    const a = distributeOuterNeg ? -Number(loRaw) : Number(loRaw);
-    const b = distributeOuterNeg ? -Number(hiRaw) : Number(hiRaw);
-    const min = Math.min(a, b);
-    const max = Math.max(a, b);
-
-    if (typeof curRaw === "string" && curRaw.length > 0) {
-      hasRolledCurrent = true;
-      const curNum = hasOuterNeg ? -Number(curRaw) : Number(curRaw);
-      inlineRanges.push({ min, max, current: curNum });
-      return `${signStr}${curRaw}`;
-    }
-    inlineRanges.push({ min, max });
-    return full;
-  });
-
-  return {
-    cleanText: hasRolledCurrent ? cleanText.replace(/\s{2,}/g, " ").trim() : text,
-    inlineRanges,
-  };
+  return { side, name, tier: extractCtrlAltTier(inner) };
 }
 
 const USAGE_NOTE_RE =
-  /^(?:can\s+be\s+used\s+in\s+a\s+map\s+device|waystones?\s+can\s+only\s+be\s+used\s+once|place\s+into\s+an\s+(?:empty|allocated)\b|right\s+click\s+(?:this|to)\b|shift\s+click\s+to\b|可在地图装置中使用|可在地圖裝置中使用|引路石只能使用一次|换界石只能使用一次|換界石只能使用一次|放入空的.*插槽|右键点击|點擊右鍵|按住\s*shift)/i;
+  /^(?:can\s+be\s+used\s+in\s+a\s+map\s+device|waystones?\s+can\s+only\s+be\s+used\s+once|place\s+into\s+an\s+(?:empty|allocated)\b|right\s+click\s+(?:this|to)\b|shift\s+click\s+to\b|可在地图装置中使用|可在地圖裝置中使用|引路石只能使用一次|换界石只能使用一次|換界石只能使用一次|右键点击|點擊右鍵|按住\s*shift)/i;
 
 export function isUsageNoteLine(cleanLn: string): boolean {
-  return USAGE_NOTE_RE.test(cleanLn);
+  return (
+    USAGE_NOTE_RE.test(cleanLn) || (cleanLn.startsWith("放入空的") && cleanLn.includes("插槽"))
+  );
 }
 
 const MOD_DOMAIN_TAG_RE =
   /[（({](?:implicit|crafted|fractured|desecrated|enchant|rune|corrupted|mutated|基底|固定词缀|固定詞綴|工艺|工藝|分裂|破裂|渎灵|瀆靈|亵渎|褻瀆|附魔|符文)[）)}]/i;
-const QUOTED_FLAVOR_RE = /^(?:["“「『].*["”」』]?|(?:—{1,2}|--)\s*\S.*|-\s+(?!\d)\S.*)$/;
 const MECH_STAT_KEYWORD_RE =
   /\b(?:cannot|always|never|ignore|instead|immune|unblockable|unlucky|triggers?|allocates?|socketed|grants?|skills?|damag(?:e|ing)|resistance|critical|maximum|life|mana|energy\s+shield|armour|evasion|spirit|flask|charm|curse|ailment|bleed|poison|ignite|freeze|shock|stun|charge|minion|totem|trap|hits?|kill|blocks?|dodge|leech|regenerat\w*|aura|projectile|attack|spell|chaos|fire|cold|lightning|physical|elemental)\b|无法|無法|免疫|无视|無視|暴击|暴擊|伤害|傷害|抗性|生命|魔力|能量护盾|能量護盾|护甲|護甲|闪避|閃避|精魂|技能|药剂|藥劑|诅咒|詛咒|异常|異常|流血|中毒|点燃|點燃|冰冻|冰凍|感电|感電|击中|擊中|击杀|擊殺|格挡|格擋|偷取|回复|回復|召唤物|召喚物|光环|光環|触发|觸發|投射物|攻击|攻擊|法术|法術/i;
 const FLAVOR_PUNCT_RE = /[.!?。！？…—,;，；"“”「」『』]/;
+const STAT_LINE_RE =
+  /^(?:\{|\[?[+-]?\d|adds\s+|gain\s+|grants\s+|获得\s*|赋予\s*|賦予\s*|leech\s+|used\s+when\s+|has\s+\d|socketed\s+|trigger\s+|bears\s+the\s+mark|allocates\s+|cannot\s+|can\s+|enemies\s+|minions\s+|companions\s+|attacks\s+|spells\s+|projectiles\s+|your\s+|you\s+|skills\s+|recover\s+|possessed\s+by\s+|energy\s+shield\s+|map\s+|area\s+|bosses\s+|when\s+|fountains\s+|also\s+grants\s+)/i;
+
+function isQuotedOrAttributedFlavor(ln: string): boolean {
+  if (ln.length === 0) return false;
+  const ch0 = ln[0];
+  if (ch0 === '"' || ch0 === "“" || ch0 === "「" || ch0 === "『") return true;
+  if (ln.startsWith("——") || ln.startsWith("—") || ln.startsWith("--")) {
+    return ln.replace(/^(?:——|—|--)/, "").trim().length > 0;
+  }
+  if (ln.startsWith("-")) {
+    let j = 1;
+    while (j < ln.length && isWsChar(ln[j] ?? "")) j += 1;
+    return j > 1 && j < ln.length && !isAsciiDigit(ln.charCodeAt(j));
+  }
+  return false;
+}
 
 export function isFlavorTextSection(
   lines: readonly string[],
@@ -424,19 +321,12 @@ export function isFlavorTextSection(
   itemCategory: ItemCategory,
   seenExplicitSection: boolean,
 ): boolean {
-  if (!seenExplicitSection || lines.length === 0) {
-    return false;
-  }
-  if (rarity !== "UNIQUE" && itemCategory !== "waystone") {
-    return false;
-  }
+  if (!seenExplicitSection || lines.length === 0) return false;
+  if (rarity !== "UNIQUE" && itemCategory !== "waystone") return false;
   if (lines.some((ln) => MOD_DOMAIN_TAG_RE.test(ln) || /[\d%]|^[+-]\d/.test(ln))) {
     return false;
   }
-  const allQuoted = lines.every((ln) => QUOTED_FLAVOR_RE.test(ln));
-  if (allQuoted) {
-    return true;
-  }
+  if (lines.every((ln) => isQuotedOrAttributedFlavor(ln))) return true;
   for (const ln of lines) {
     if (
       parseCtrlAltModHeader(ln) !== null ||
@@ -459,74 +349,17 @@ export function isWaystoneClassOrBase(itemClass: string | null, baseRaw: string)
   );
 }
 
-const RANGE_OR_NUM_RE =
-  /\((?<lo>[+-]?\d+(?:\.\d+)?)\s*-\s*(?<hi>[+-]?\d+(?:\.\d+)?)\)|(?<num>[+-]?\d+(?:\.\d+)?)/g;
-const STAT_LINE_RE =
-  /^(?:\{|\[?[+-]?\d|adds\s+|gain\s+|grants\s+|获得\s*|赋予\s*|賦予\s*|leech\s+|used\s+when\s+|has\s+\d|socketed\s+|trigger\s+|bears\s+the\s+mark|allocates\s+|cannot\s+|can\s+|enemies\s+|minions\s+|companions\s+|attacks\s+|spells\s+|projectiles\s+|your\s+|you\s+|skills\s+|recover\s+|possessed\s+by\s+|energy\s+shield\s+|map\s+|area\s+|bosses\s+|when\s+|fountains\s+|also\s+grants\s+)/i;
-
-export function extractValues(text: string): number[] {
-  const vals: number[] = [];
-  RANGE_OR_NUM_RE.lastIndex = 0;
-  let m = RANGE_OR_NUM_RE.exec(text);
-  while (m !== null) {
-    const numStr = m.groups?.num;
-    if (numStr !== undefined) {
-      vals.push(Math.abs(Number(numStr)));
-    }
-    m = RANGE_OR_NUM_RE.exec(text);
-  }
-  return vals;
-}
-
-const BOUNDS_CACHE = new Map<string, readonly (readonly [number, number])[]>();
-
-export function extractBounds(statText: string): readonly (readonly [number, number])[] {
-  const cached = BOUNDS_CACHE.get(statText);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const bounds: Array<readonly [number, number]> = [];
-  RANGE_OR_NUM_RE.lastIndex = 0;
-  let m = RANGE_OR_NUM_RE.exec(statText);
-  while (m !== null) {
-    const loStr = m.groups?.lo;
-    const hiStr = m.groups?.hi;
-    const numStr = m.groups?.num;
-    if (loStr !== undefined && hiStr !== undefined) {
-      const a = Math.abs(Number(loStr));
-      const b = Math.abs(Number(hiStr));
-      bounds.push([Math.min(a, b), Math.max(a, b)]);
-    } else if (numStr !== undefined) {
-      const v = Math.abs(Number(numStr));
-      bounds.push([v, v]);
-    }
-    m = RANGE_OR_NUM_RE.exec(statText);
-  }
-  if (BOUNDS_CACHE.size < 4096) {
-    BOUNDS_CACHE.set(statText, bounds);
-  }
-  return bounds;
-}
-
 export function looksLikeStatLine(cleanLn: string): boolean {
   return STAT_LINE_RE.test(cleanLn) || /[\d%]/.test(cleanLn);
 }
 
 export function detectRealmHint(rawText: string): CraftRealm {
-  if (!hasCjk(rawText)) {
-    return "intl";
-  }
-  if (foldHan(rawText) !== rawText) {
-    return "tw";
-  }
+  if (!hasCjk(rawText)) return "intl";
+  if (foldHan(rawText) !== rawText) return "tw";
   const compact = rawText.replace(/\s+/g, "");
   for (const marker of CN_REALM_MARKERS) {
-    if (compact.includes(marker)) {
-      return "cn";
-    }
+    if (compact.includes(marker)) return "cn";
   }
-  if (rawText.includes("碑牌")) {
-    return "tw";
-  }
+  if (rawText.includes("碑牌")) return "tw";
   return "cn";
 }

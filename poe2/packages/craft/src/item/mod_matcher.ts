@@ -314,10 +314,10 @@ const SERLE_RUNE_NAMES: ReadonlySet<string> = new Set([
 
 const EN_ADDITIONAL_CRAFTED_RE = /\bcan\s+have\s+(\d+)\s+additional\s+crafted\s+modifiers?\b/i;
 const ZH_ADDITIONAL_CRAFTED_RE =
-  /(?:可以有|可额外拥有|可額外擁有|可拥有|可擁有)\s*(\d+)\s*[个個条條]?\s*(?:额外|額外)?\s*(?:工艺|工藝)(?:词缀|詞綴)/;
+  /(?:可以有|可额外拥有|可額外擁有|可拥有|可擁有)(\d+)[个個条條]?(?:额外|額外)?(?:工艺|工藝)(?:词缀|詞綴)/;
 const EN_ADDITIONAL_SUFFIX_RE = /\+\s*(\d+)\s+suffix\s+modifiers?\s+allowed\b/i;
 const ZH_ADDITIONAL_SUFFIX_RE =
-  /(?:(?:允许的?|允許)(?:后缀|後綴)\s*\+\s*(\d+)|(?:允许|允許)\s*\+\s*(\d+)\s*[条條个個]?(?:后缀|後綴)|\+\s*(\d+)\s*[条條个個]?(?:后缀|後綴)(?:词缀|詞綴)?(?:上限|允许|允許)?|(?:后缀|後綴)(?:词缀|詞綴)?上限\s*\+\s*(\d+))/;
+  /(?:(?:允许的?|允許)(?:后缀|後綴)\+(\d+)|(?:允许|允許)\+(\d+)[条條个個]?(?:后缀|後綴)|\+(\d+)[条條个個]?(?:后缀|後綴)(?:词缀|詞綴)?(?:上限|允许|允許)?|(?:后缀|後綴)(?:词缀|詞綴)?上限\+(\d+))/;
 
 export interface SpecialRuneSlotBonuses {
   readonly extraCrafted: number;
@@ -338,9 +338,10 @@ export function detectSpecialRuneSlotBonuses(
   let suffixFromMods = 0;
 
   for (const [rawText, translatedText] of runeModPairs) {
+    const zhCompact = rawText.replace(/\s+/g, "");
     const enCraft =
       EN_ADDITIONAL_CRAFTED_RE.exec(translatedText) ?? EN_ADDITIONAL_CRAFTED_RE.exec(rawText);
-    const zhCraft = enCraft === null ? ZH_ADDITIONAL_CRAFTED_RE.exec(rawText) : null;
+    const zhCraft = enCraft === null ? ZH_ADDITIONAL_CRAFTED_RE.exec(zhCompact) : null;
     const craftStr = enCraft?.[1] ?? zhCraft?.[1];
     if (craftStr !== undefined) {
       craftedFromMods += Number(craftStr);
@@ -348,7 +349,7 @@ export function detectSpecialRuneSlotBonuses(
 
     const enSuff =
       EN_ADDITIONAL_SUFFIX_RE.exec(translatedText) ?? EN_ADDITIONAL_SUFFIX_RE.exec(rawText);
-    const zhSuff = enSuff === null ? ZH_ADDITIONAL_SUFFIX_RE.exec(rawText) : null;
+    const zhSuff = enSuff === null ? ZH_ADDITIONAL_SUFFIX_RE.exec(zhCompact) : null;
     const suffStr = enSuff?.[1] ?? zhSuff?.[1] ?? zhSuff?.[2] ?? zhSuff?.[3] ?? zhSuff?.[4];
     if (suffStr !== undefined) {
       suffixFromMods += Number(suffStr);
