@@ -96,39 +96,58 @@ function readU16BE(bytes: Uint8Array, pos: number): number {
   return ((bytes[pos] ?? 0) << 8) | (bytes[pos + 1] ?? 0);
 }
 
-function detectOmittedVisualFeatures(scene: TreeScene | undefined): {
+interface DegradationContext {
+  readonly scene?: TreeScene | undefined;
+  readonly hasVariantOverrides: boolean;
+  readonly hasUnencodedExtended: boolean;
+  readonly hasUnencodedMasteries: boolean;
+}
+
+function detectOmittedVisualFeatures(ctx: DegradationContext): {
   readonly omitted: readonly Poe2DbVisualFeature[];
   readonly recommendLocalHtml: boolean;
   readonly notes: readonly string[];
 } {
-  if (scene === undefined) {
-    return { omitted: [], recommendLocalHtml: false, notes: [] };
-  }
+  const { scene, hasVariantOverrides, hasUnencodedExtended, hasUnencodedMasteries } = ctx;
   const omitted = new Set<Poe2DbVisualFeature>();
   const notes: string[] = [];
 
-  const allTabs = scene.tabs.length > 0 ? scene.tabs : [scene];
-  if (scene.tabs.length > 1) {
-    omitted.add("multi_tab");
-    notes.push("编年史纯树链接仅支持单视图，无法同屏切换多 Tab 方案。");
-  }
-  for (const t of allTabs) {
-    if (t.diff !== undefined && (t.diff.added.length > 0 || t.diff.removed.length > 0)) {
-      omitted.add("diff_overlay");
+  if (scene !== undefined) {
+    const allTabs = scene.tabs.length > 0 ? scene.tabs : [scene];
+    if (scene.tabs.length > 1) {
+      omitted.add("multi_tab");
+      notes.push("编年史纯树链接仅支持单视图，无法同屏切换多 Tab 方案。");
     }
-    for (const j of t.jewels) {
-      if (j.kind === "controlled_metamorphosis") omitted.add("jewel_dual_rings");
-      else if (j.kind === "time_lost" || j.kind === "against_the_darkness")
-        omitted.add("jewel_circles");
-      else if (j.kind === "from_nothing") omitted.add("from_nothing_halo");
-      else if (j.kind === "anoint" || j.kind === "megalomaniac") omitted.add("anoint_markers");
-      else if (j.kind === "undying_hate") omitted.add("undying_hate_r01_badge");
+    for (const t of allTabs) {
+      if (t.diff !== undefined && (t.diff.added.length > 0 || t.diff.removed.length > 0)) {
+        omitted.add("diff_overlay");
+      }
+      for (const j of t.jewels) {
+        if (j.kind === "controlled_metamorphosis") omitted.add("jewel_dual_rings");
+        else if (j.kind === "time_lost" || j.kind === "against_the_darkness")
+          omitted.add("jewel_circles");
+        else if (j.kind === "from_nothing") omitted.add("from_nothing_halo");
+        else if (j.kind === "anoint" || j.kind === "megalomaniac") omitted.add("anoint_markers");
+        else if (j.kind === "undying_hate") omitted.add("undying_hate_r01_badge");
+      }
+      if (t.callouts.length > 0) omitted.add("callouts");
+      if (t.paths.length > 0) omitted.add("paths");
     }
-    if (t.callouts.length > 0) omitted.add("callouts");
-    if (t.paths.length > 0) omitted.add("paths");
+    if (scene.anoints.length > 0) {
+      omitted.add("anoint_markers");
+    }
+    if (scene.variantOverrides.size > 0) {
+      omitted.add("variant_overrides");
+    }
   }
-  if (scene.anoints.length > 0) {
-    omitted.add("anoint_markers");
+  if (hasVariantOverrides) {
+    omitted.add("variant_overrides");
+  }
+  if (hasUnencodedExtended) {
+    omitted.add("extended_nodes");
+  }
+  if (hasUnencodedMasteries) {
+    omitted.add("mastery_effects");
   }
 
   if (omitted.has("diff_overlay")) {
@@ -142,6 +161,15 @@ function detectOmittedVisualFeatures(scene: TreeScene | undefined): {
   }
   if (omitted.has("undying_hate_r01_badge")) {
     notes.push("不朽之恨 R-01 影响圈警示在编年史链接中不可见。");
+  }
+  if (omitted.has("variant_overrides")) {
+    notes.push("编年史纯树链接未编码节点变体选择（variantOverrides），请在导入或本地视图核对。");
+  }
+  if (omitted.has("extended_nodes")) {
+    notes.push("扩展/星团节点（extendedNodes）未写入当前编年史纯树载荷。");
+  }
+  if (omitted.has("mastery_effects")) {
+    notes.push("专精效果（masteryEffects）未写入当前编年史纯树载荷。");
   }
 
   const ordered = [...omitted];
@@ -241,7 +269,13 @@ export function encodePoe2DbTreeUrl(input: Poe2DbTreeUrlInput): Poe2DbTreeUrlRes
 
   const payload = Buffer.from(bytes).toString("base64url");
   const url = `${POE2DB_BASE_URL}/${locale}/passive-skill-tree/${payload}`;
-  const degradation = detectOmittedVisualFeatures(input.scene);
+  const variantOverrides = normalizeOverrideMap(input.variantOverrides);
+  const degradation = detectOmittedVisualFeatures({
+    scene: input.scene,
+    hasVariantOverrides: variantOverrides.size > 0,
+    hasUnencodedExtended: (input.extendedNodes?.length ?? 0) > 0,
+    hasUnencodedMasteries: (input.masteryEffects?.length ?? 0) > 0,
+  });
 
   return {
     url,

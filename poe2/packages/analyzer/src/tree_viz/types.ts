@@ -5,6 +5,7 @@ import type { ControlledMetamorphosisRingTier } from "../jewel/radii.js";
 export const MAX_SCENE_TITLE_CHARS = 120;
 export const MAX_CALLOUT_TEXT_CHARS = 80;
 export const MAX_CALLOUT_COUNT = 64;
+export const MAX_TREE_VIZ_TABS = 16;
 
 /** Main passive tree radial boundary in PoE2 1.0 (ascendancy islands sit at r in [14510, 17080]). */
 export const MAIN_TREE_MAX_RADIUS = 13_461;
@@ -64,6 +65,7 @@ export interface TreeVizNode {
   readonly y: number;
   readonly kind: TreeVizNodeKind;
   readonly groupId: number;
+  readonly orbit?: number | undefined;
   readonly isAscendancy: boolean;
   readonly ascendancyName?: string | undefined;
   readonly isSwitchable?: boolean | undefined;
@@ -92,6 +94,7 @@ export interface TreeVizBaseMap {
   readonly className?: string | undefined;
   readonly ascendClassName?: string | undefined;
   readonly nodes: ReadonlyMap<number, TreeVizNode>;
+  readonly groups: ReadonlyMap<number, { readonly x: number; readonly y: number }>;
   readonly mainNodeIds: readonly number[];
   readonly mainEdges: readonly TreeVizEdge[];
   readonly ascendancyIslands: ReadonlyMap<string, TreeVizAscendancyIsland>;
@@ -403,7 +406,10 @@ export type Poe2DbVisualFeature =
   | "callouts"
   | "paths"
   | "multi_tab"
-  | "ascendancy_split_view";
+  | "ascendancy_split_view"
+  | "variant_overrides"
+  | "mastery_effects"
+  | "extended_nodes";
 
 export interface Poe2DbTreeUrlInput {
   readonly classId: number;
@@ -414,6 +420,14 @@ export interface Poe2DbTreeUrlInput {
   readonly attrOverrides?:
     | ReadonlyMap<number, number>
     | Readonly<Record<string, number>>
+    | undefined;
+  readonly variantOverrides?:
+    | ReadonlyMap<number, number>
+    | Readonly<Record<string, number>>
+    | undefined;
+  readonly extendedNodes?: readonly number[] | undefined;
+  readonly masteryEffects?:
+    | readonly { readonly effectId: number; readonly nodeId: number }[]
     | undefined;
   readonly locale?: Poe2DbLocale | undefined;
   readonly forceVersion?: 6 | 7 | undefined;

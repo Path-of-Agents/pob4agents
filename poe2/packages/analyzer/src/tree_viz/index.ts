@@ -1,51 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-export {
-  classifyTreeRing,
-  classifyTreeSector,
-  computeClockHour,
-  describeNodeAnchor,
-  describeNodeAnchors,
-} from "./anchors.js";
-export {
-  type CalloutLayoutBounds,
-  type CalloutLayoutInput,
-  type CalloutLayoutOptions,
-  estimateLabelWidthPx,
-  layoutCalloutBoxes,
-} from "./callout_layout.js";
+export { describeNodeAnchor, describeNodeAnchors } from "./anchors.js";
 export {
   loadTreeVizCnDictionary,
   type TreeVizCnDictionary,
   type TreeVizCnL10nOptions,
 } from "./cn_l10n.js";
+export { type LoadTreeVizBaseMapOptions, loadTreeVizBaseMap } from "./geometry.js";
+export { renderTreeSceneHtml } from "./html_renderer.js";
+export { decodePoe2DbTreeUrl, encodePoe2DbTreeUrl } from "./poe2db_tree_url.js";
+export { buildTreeScene } from "./scene_builder.js";
+export { renderTreeSceneSvg } from "./svg_renderer.js";
 export {
-  computeConnectorArc,
-  type ExtractTreeVizBaseMapOptions,
-  extractTreeVizBaseMapFromLua,
-  findBaseMapNodesInRadius,
-  type LoadTreeVizBaseMapOptions,
-  loadTreeVizBaseMap,
-  ORBIT_STRAIGHT_SENTINEL,
-  resolveBaseMapJewelRadius,
-} from "./geometry.js";
-export {
-  escapeInlineJson,
-  MAX_TREE_VIZ_HTML_BYTES,
-  renderTreeSceneHtml,
-} from "./html_renderer.js";
-export {
-  decodePoe2DbTreeUrl,
-  encodePoe2DbTreeUrl,
-  POE2DB_V7_WS_BYTE,
-} from "./poe2db_tree_url.js";
-export { buildTreeScene, sanitizeSingleLineText } from "./scene_builder.js";
-export {
-  computeSvgFocusBounds,
-  escapeXml,
-  renderTreeSceneSvg,
-} from "./svg_renderer.js";
-export {
-  type CalloutBox,
   type ControlledMetamorphosisOverlay,
   type ControlledMetamorphosisOverlayInput,
   type DecodedPoe2DbTreeUrl,
@@ -53,11 +18,6 @@ export {
   type FromNothingOverlayInput,
   type IsolatedStarOverlay,
   type IsolatedStarOverlayInput,
-  MAIN_TREE_DEFAULT_BOUNDS,
-  MAIN_TREE_MAX_RADIUS,
-  MAX_CALLOUT_COUNT,
-  MAX_CALLOUT_TEXT_CHARS,
-  MAX_SCENE_TITLE_CHARS,
   type NodeAnchorInfo,
   type Poe2DbLocale,
   type Poe2DbTreeUrlInput,

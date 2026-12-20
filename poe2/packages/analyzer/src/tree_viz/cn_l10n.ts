@@ -59,7 +59,7 @@ const SMALL_PASSIVE_CN_LABELS: ReadonlyMap<string, string> = new Map([
   ["Evasion", "闪避"],
   ["Energy Shield", "能量护盾"],
   ["Energy Shield Delay", "护盾充能延迟"],
-  ["Energy Shield Recharge", "护盾充能"],
+  ["Energy Shield Recharge", "能量护盾充能"],
   ["Armour and Evasion", "护甲与闪避"],
   ["Armour and Energy Shield", "护甲与护盾"],
   ["Evasion and Energy Shield", "闪避与护盾"],
@@ -107,7 +107,7 @@ const SMALL_PASSIVE_CN_LABELS: ReadonlyMap<string, string> = new Map([
   ["Banner Area", "战旗范围"],
   ["Flask Charges", "药剂充能"],
   ["Thorns Damage", "荆棘伤害"],
-  ["Rage", "怒火"],
+  ["Rage", "盛怒"],
   ["Leech", "偷取"],
 ]);
 
@@ -172,7 +172,7 @@ function createDictionary(
     lookupSmallPassiveLabel(enName: string): string | undefined {
       const trimmed = enName.trim();
       if (trimmed.length === 0) return undefined;
-      return SMALL_PASSIVE_CN_LABELS.get(trimmed) ?? passives.get(trimmed);
+      return passives.get(trimmed) ?? merged.get(trimmed) ?? SMALL_PASSIVE_CN_LABELS.get(trimmed);
     },
     lookupClassOrAscendancy(enName: string): string | undefined {
       const trimmed = enName.trim();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { layoutCalloutBoxes } from "./callout_layout.js";
-import { sanitizeSingleLineText } from "./scene_builder.js";
+import { sanitizeHexColor, sanitizeSingleLineText } from "./scene_builder.js";
 import {
   MAX_CALLOUT_COUNT,
   MAX_CALLOUT_TEXT_CHARS,
@@ -41,22 +41,39 @@ export interface SvgNodeSets {
   readonly ringHits: ReadonlySet<number>;
 }
 
-function isIllegalXmlControlCode(code: number): boolean {
+function isIllegalXmlCodeUnit(code: number): boolean {
   return (
     code <= 0x08 ||
     code === 0x0b ||
     code === 0x0c ||
     (code >= 0x0e && code <= 0x1f) ||
-    code === 0x7f
+    code === 0x7f ||
+    code === 0xfffe ||
+    code === 0xffff
   );
 }
 
-/** Strict XML 1.0 text & attribute escaper. */
+/**
+ * Strict XML 1.0 text & attribute escaper:
+ * escapes `& < > " '`, strips illegal control chars, `U+FFFE`/`U+FFFF`,
+ * and lone UTF-16 surrogates (`\uD800-\uDFFF`) while preserving valid surrogate pairs.
+ */
 export function escapeXml(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);
-    if (isIllegalXmlControlCode(code)) continue;
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += text.charAt(i) + text.charAt(i + 1);
+        i += 1;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      continue;
+    }
+    if (isIllegalXmlCodeUnit(code)) continue;
     const ch = text.charAt(i);
     if (ch === "&") out += "&amp;";
     else if (ch === "<") out += "&lt;";
@@ -69,6 +86,7 @@ export function escapeXml(text: string): string {
 }
 
 export function fmtSvgNum(n: number): string {
+  if (!Number.isFinite(n)) return "0";
   return (Math.round(n * 10) / 10).toString();
 }
 
@@ -125,6 +143,14 @@ export function renderSvgEdgesAndPaths(
     const a = baseMap.nodes.get(edge.from);
     const b = baseMap.nodes.get(edge.to);
     if (a === undefined || b === undefined) continue;
+    if (
+      !Number.isFinite(a.x) ||
+      !Number.isFinite(a.y) ||
+      !Number.isFinite(b.x) ||
+      !Number.isFinite(b.y)
+    ) {
+      continue;
+    }
     if (!vp.inFocus(a.x, a.y) && !vp.inFocus(b.x, b.y)) continue;
 
     let d: string;
@@ -182,8 +208,9 @@ export function renderSvgEdgesAndPaths(
     }
     if (pts.length >= 2) {
       const dashAttr = p.dashed ? ' stroke-dasharray="6 4"' : "";
+      const safePathCol = escapeXml(sanitizeHexColor(p.color, "#fb923c"));
       parts.push(
-        `<polyline points="${pts.join(" ")}" fill="none" stroke="${escapeXml(p.color)}" stroke-width="3"${dashAttr}/>`,
+        `<polyline points="${pts.join(" ")}" fill="none" stroke="${safePathCol}" stroke-width="3"${dashAttr}/>`,
       );
     }
   }
@@ -205,7 +232,7 @@ export function renderSvgJewelsAndNodes(
         const cy = vp.toSy(j.centerY);
         const outR = j.outerRadius * vp.scale;
         const inR = j.innerRadius * vp.scale;
-        const col = escapeXml(j.color);
+        const col = escapeXml(sanitizeHexColor(j.color, "#f59e0b"));
         const ringPath =
           `M${fmtSvgNum(cx - outR)} ${fmtSvgNum(cy)}a${fmtSvgNum(outR)} ${fmtSvgNum(outR)} 0 1 0 ${fmtSvgNum(outR * 2)} 0a${fmtSvgNum(outR)} ${fmtSvgNum(outR)} 0 1 0 ${fmtSvgNum(-outR * 2)} 0` +
           (inR > 0
@@ -229,7 +256,7 @@ export function renderSvgJewelsAndNodes(
         const cx = vp.toSx(j.centerX);
         const cy = vp.toSy(j.centerY);
         const r = j.radius * vp.scale;
-        const col = escapeXml(j.color);
+        const col = escapeXml(sanitizeHexColor(j.color, "#38bdf8"));
         const dash = j.kind === "undying_hate" ? ' stroke-dasharray="7 4"' : "";
         parts.push(
           `<circle cx="${fmtSvgNum(cx)}" cy="${fmtSvgNum(cy)}" r="${fmtSvgNum(r)}" fill="${col}" fill-opacity="0.13" stroke="${col}" stroke-width="2"${dash}/>`,
@@ -470,8 +497,9 @@ export function renderLegendColumn(
   for (const p of tab.paths) rows.push([p.color, sanitizeSingleLineText(p.label, 34)]);
 
   for (const [col, label] of rows.slice(0, 14)) {
+    const safeCol = escapeXml(sanitizeHexColor(col, "#f59e0b"));
     parts.push(
-      `<circle cx="${fmtSvgNum(x + 20)}" cy="${fmtSvgNum(y - 4)}" r="4.5" fill="${escapeXml(col)}"/>`,
+      `<circle cx="${fmtSvgNum(x + 20)}" cy="${fmtSvgNum(y - 4)}" r="4.5" fill="${safeCol}"/>`,
       `<text x="${fmtSvgNum(x + 32)}" y="${fmtSvgNum(y)}" fill="#e2e8f0" font-size="11" font-family="sans-serif">${escapeXml(label)}</text>`,
     );
     y += 19;

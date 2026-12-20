@@ -9,6 +9,7 @@ import {
   MAX_CALLOUT_COUNT,
   MAX_CALLOUT_TEXT_CHARS,
   MAX_SCENE_TITLE_CHARS,
+  MAX_TREE_VIZ_TABS,
   type RadiusCircleJewelOverlay,
   type TreeAttrOverrideKind,
   type TreeCallout,
@@ -37,24 +38,36 @@ const DEFAULT_JEWEL_COLORS: Readonly<Record<TreeJewelOverlayInput["kind"], strin
   undying_hate: "#ef4444",
 };
 
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+/** Strict hex color whitelist preventing CSS/SVG `url(...)` or `javascript:` injection. */
+export function sanitizeHexColor(raw: string | undefined, fallback: string): string {
+  const trimmed = raw?.trim() ?? "";
+  if (SAFE_HEX_COLOR_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return SAFE_HEX_COLOR_RE.test(fallback) ? fallback : "#f59e0b";
+}
+
 export function sanitizeSingleLineText(raw: string, maxChars: number): string {
   let out = "";
   let prevSpace = false;
-  for (let i = 0; i < raw.length; i += 1) {
-    const code = raw.charCodeAt(i);
+  for (const ch of raw) {
+    const code = ch.codePointAt(0) ?? 0;
     if (code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029) {
       if (!prevSpace) {
         out += " ";
         prevSpace = true;
       }
     } else {
-      out += raw.charAt(i);
+      out += ch;
       prevSpace = false;
     }
   }
   const cleaned = out.trim();
-  if (cleaned.length <= maxChars) return cleaned;
-  return cleaned.slice(0, maxChars);
+  const codePoints = Array.from(cleaned);
+  if (codePoints.length <= maxChars) return cleaned;
+  return codePoints.slice(0, maxChars).join("");
 }
 
 function isReadonlyMap<K, V>(
@@ -158,7 +171,7 @@ function resolveJewelOverlay(
   baseMap: TreeVizBaseMap,
   input: TreeJewelOverlayInput,
 ): TreeJewelOverlay | null {
-  const color = input.color?.trim() || DEFAULT_JEWEL_COLORS[input.kind];
+  const color = sanitizeHexColor(input.color, DEFAULT_JEWEL_COLORS[input.kind]);
 
   switch (input.kind) {
     case "controlled_metamorphosis": {
@@ -358,7 +371,7 @@ function normalizePaths(
       id: sanitizeSingleLineText(p.id ?? `path-${i + 1}`, 40) || `path-${i + 1}`,
       label: sanitizeSingleLineText(p.label ?? `路线 ${i + 1}`, MAX_CALLOUT_TEXT_CHARS),
       nodeIds,
-      color: p.color?.trim() || "#fb923c",
+      color: sanitizeHexColor(p.color, "#fb923c"),
       ...(p.dashed ? { dashed: true } : {}),
     });
   }
@@ -441,7 +454,9 @@ export function buildTreeScene(baseMap: TreeVizBaseMap, input: TreeSceneInput): 
   const paths = normalizePaths(input.paths, baseMap);
   const callouts = normalizeCallouts(input.callouts, baseMap);
   const focusNodeIds = dedupeValidIds(input.focusNodeIds, baseMap);
-  const tabs = (input.tabs ?? []).map((t, idx) => resolveTab(baseMap, t, idx));
+  const tabs = (input.tabs ?? [])
+    .slice(0, MAX_TREE_VIZ_TABS)
+    .map((t, idx) => resolveTab(baseMap, t, idx));
 
   const anchorTargetIds = new Set<number>([
     ...anoints,

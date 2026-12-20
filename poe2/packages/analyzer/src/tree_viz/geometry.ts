@@ -10,11 +10,11 @@ import {
   type TreeNodeSwitchContext,
 } from "@pob4agents/lua-bridge";
 import { JEWEL_RADIUS_SIZES, parseJewelRadiiFromLua, resolveJewelRadius } from "../jewel/radii.js";
+import { computeConnectorArc, computeGroupOrbitArc, ORBIT_STRAIGHT_SENTINEL } from "./arcs.js";
 import { loadTreeVizCnDictionary, type TreeVizCnDictionary } from "./cn_l10n.js";
 import {
   MAIN_TREE_DEFAULT_BOUNDS,
   MAIN_TREE_MAX_RADIUS,
-  type TreeVizArc,
   type TreeVizAscendancyIsland,
   type TreeVizBaseMap,
   type TreeVizEdge,
@@ -23,86 +23,13 @@ import {
   type TreeVizViewportBounds,
 } from "./types.js";
 
-/** Sentinel orbit value found on 232 edges in PoE2 1.0 `tree_1_0.lua.gz` — always renders as a straight line. */
-export const ORBIT_STRAIGHT_SENTINEL = 2_147_483_647;
+export { computeConnectorArc, computeGroupOrbitArc, ORBIT_STRAIGHT_SENTINEL };
 
 const RE_X = /(?:\[\s*"x"\s*\]|\bx\b)\s*=\s*(-?\d+(?:\.\d+)?)/;
 const RE_Y = /(?:\[\s*"y"\s*\]|\by\b)\s*=\s*(-?\d+(?:\.\d+)?)/;
 const RE_CONN_ENTRY = /\{[^{}]*\}/g;
 const RE_CONN_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/;
 const RE_CONN_ORBIT = /(?:\[\s*"orbit"\s*\]|\borbit\b)\s*=\s*(-?\d+)/;
-
-/**
- * Exact PoB2 `PassiveTree.lua` (`BuildConnector`) short-arc geometry.
- * Returns `undefined` (degrading safely to a straight connector) for:
- * - `orbit === 0` or `orbit === ORBIT_STRAIGHT_SENTINEL` (2147483647)
- * - out-of-bounds `|orbit| >= orbitRadii.length` or `r <= 0`
- * - coincident endpoints (`dist <= 1e-6`) or chord exceeding diameter (`dist >= 2 * r`).
- */
-export function computeConnectorArc(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  orbit: number,
-  orbitRadii: readonly number[],
-): TreeVizArc | undefined {
-  if (!Number.isInteger(orbit) || orbit === 0 || orbit === ORBIT_STRAIGHT_SENTINEL) {
-    return undefined;
-  }
-  const absOrbit = Math.abs(orbit);
-  if (absOrbit >= orbitRadii.length) {
-    return undefined;
-  }
-  const r = orbitRadii[absOrbit];
-  if (r === undefined || !Number.isFinite(r) || r <= 0) {
-    return undefined;
-  }
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const distSq = dx * dx + dy * dy;
-  const dist = Math.sqrt(distSq);
-  if (dist <= 1e-6 || dist >= r * 2) {
-    return undefined;
-  }
-
-  const radicand = r * r - distSq / 4;
-  if (radicand < 0) {
-    return undefined;
-  }
-  const perp = Math.sqrt(radicand) * (orbit > 0 ? 1 : -1);
-  const cx = x1 + dx / 2 + perp * (dy / dist);
-  const cy = y1 + dy / 2 - perp * (dx / dist);
-
-  let angle1 = Math.atan2(y1 - cy, x1 - cx);
-  let angle2 = Math.atan2(y2 - cy, x2 - cx);
-  if (angle1 > angle2) {
-    const tmp = angle1;
-    angle1 = angle2;
-    angle2 = tmp;
-  }
-  let arcAngle = angle2 - angle1;
-  if (arcAngle >= Math.PI) {
-    const tmp = angle1;
-    angle1 = angle2;
-    angle2 = tmp;
-    arcAngle = Math.PI * 2 - arcAngle;
-  }
-  const endAngle = angle1 + arcAngle;
-
-  return {
-    cx,
-    cy,
-    radius: r,
-    startAngle: angle1,
-    endAngle,
-    startX: cx + r * Math.cos(angle1),
-    startY: cy + r * Math.sin(angle1),
-    endX: cx + r * Math.cos(endAngle),
-    endY: cy + r * Math.sin(endAngle),
-  };
-}
 
 function extractGroupCoords(
   treeLuaText: string,
@@ -291,6 +218,7 @@ export function extractTreeVizBaseMapFromLua(
     const neighbors: number[] = [];
     neighborLists.set(nodeId, neighbors);
 
+    const nodeOrbit = raw.orbit !== null ? Math.trunc(raw.orbit) : undefined;
     const node: TreeVizNode = {
       nodeId,
       name,
@@ -300,6 +228,7 @@ export function extractTreeVizBaseMapFromLua(
       y,
       kind,
       groupId,
+      ...(nodeOrbit !== undefined ? { orbit: nodeOrbit } : {}),
       isAscendancy,
       ...(eff.ascendancyName.length > 0 ? { ascendancyName: eff.ascendancyName } : {}),
       ...(raw.isSwitchable ? { isSwitchable: true } : {}),
@@ -332,7 +261,7 @@ export function extractTreeVizBaseMapFromLua(
     if (isJewelSocket) jewelSocketIds.push(nodeId);
   }
 
-  const edgeDedup = collectBaseMapEdges(nodes, neighborLists, connOrbits, orbitRadii);
+  const edgeDedup = collectBaseMapEdges(nodes, groups, neighborLists, connOrbits, orbitRadii);
   const { mainEdges, ascEdgeMap } = partitionBaseMapEdges(edgeDedup, mainNodeIds, nodes);
 
   const ascendancyIslands = new Map<string, TreeVizAscendancyIsland>();
@@ -359,6 +288,7 @@ export function extractTreeVizBaseMapFromLua(
     ...(options.className !== undefined ? { className: options.className } : {}),
     ...(options.ascendClassName !== undefined ? { ascendClassName: options.ascendClassName } : {}),
     nodes,
+    groups,
     mainNodeIds,
     mainEdges,
     ascendancyIslands,
@@ -374,6 +304,7 @@ export function extractTreeVizBaseMapFromLua(
 
 function collectBaseMapEdges(
   nodes: ReadonlyMap<number, TreeVizNode>,
+  groups: ReadonlyMap<number, { readonly x: number; readonly y: number }>,
   neighborLists: ReadonlyMap<number, number[]>,
   connOrbits: ReadonlyMap<number, readonly RawOrbitConnection[]>,
   orbitRadii: readonly number[],
@@ -404,14 +335,30 @@ function collectBaseMapEdges(
       if (existing !== undefined && existing.orbit !== 0) {
         continue;
       }
-      const arc = computeConnectorArc(
-        fromNode.x,
-        fromNode.y,
-        toNode.x,
-        toNode.y,
-        orbit,
-        orbitRadii,
-      );
+      let arc = computeConnectorArc(fromNode.x, fromNode.y, toNode.x, toNode.y, orbit, orbitRadii);
+      if (
+        arc === undefined &&
+        orbit === 0 &&
+        fromNode.groupId >= 0 &&
+        fromNode.groupId === toNode.groupId &&
+        fromNode.orbit !== undefined &&
+        fromNode.orbit === toNode.orbit &&
+        fromNode.orbit > 0
+      ) {
+        const grp = groups.get(fromNode.groupId);
+        if (grp !== undefined) {
+          arc = computeGroupOrbitArc(
+            fromNode.x,
+            fromNode.y,
+            toNode.x,
+            toNode.y,
+            grp.x,
+            grp.y,
+            fromNode.orbit,
+            orbitRadii,
+          );
+        }
+      }
       edgeDedup.set(pairKey, {
         from: fromId,
         to,

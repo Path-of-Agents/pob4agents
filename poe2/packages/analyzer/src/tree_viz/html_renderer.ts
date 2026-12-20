@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { TREE_VIZ_HTML_CLIENT } from "./html_client.js";
+import { AppError, EXIT_CODES, resolveSchemaErrorCode } from "@pob4agents/core";
+import { TREE_VIZ_HTML_CLIENT_CORE } from "./html_client.js";
+import { TREE_VIZ_HTML_CLIENT_UI } from "./html_client_ui.js";
 import { TREE_VIZ_HTML_STYLES } from "./html_styles.js";
-import { sanitizeSingleLineText } from "./scene_builder.js";
+import { sanitizeHexColor, sanitizeSingleLineText } from "./scene_builder.js";
 import {
   MAX_CALLOUT_COUNT,
   MAX_CALLOUT_TEXT_CHARS,
   MAX_SCENE_TITLE_CHARS,
+  MAX_TREE_VIZ_TABS,
   type RenderHtmlOptions,
   type RenderHtmlResult,
   type TreeJewelOverlay,
   type TreeScene,
   type TreeSceneTab,
   type TreeVizBaseMap,
+  type TreeVizEdge,
   type TreeVizNode,
   type TreeVizNodeKind,
 } from "./types.js";
@@ -77,12 +81,13 @@ interface SerializedJewelOverlay {
 }
 
 function serializeJewel(j: TreeJewelOverlay): SerializedJewelOverlay {
+  const safeColor = sanitizeHexColor(j.color, "#f59e0b");
   switch (j.kind) {
     case "controlled_metamorphosis":
       return {
         kind: j.kind,
         label: sanitizeSingleLineText(j.label, MAX_CALLOUT_TEXT_CHARS),
-        color: j.color,
+        color: safeColor,
         cx: Math.round(j.centerX),
         cy: Math.round(j.centerY),
         inR: Math.round(j.innerRadius),
@@ -95,14 +100,14 @@ function serializeJewel(j: TreeJewelOverlay): SerializedJewelOverlay {
       return {
         kind: j.kind,
         label: sanitizeSingleLineText(j.label, MAX_CALLOUT_TEXT_CHARS),
-        color: j.color,
+        color: safeColor,
         targets: j.targetNodeIds,
       };
     case "undying_hate":
       return {
         kind: j.kind,
         label: sanitizeSingleLineText(j.label, MAX_CALLOUT_TEXT_CHARS),
-        color: j.color,
+        color: safeColor,
         cx: Math.round(j.centerX),
         cy: Math.round(j.centerY),
         r: Math.round(j.radius),
@@ -115,13 +120,54 @@ function serializeJewel(j: TreeJewelOverlay): SerializedJewelOverlay {
       return {
         kind: j.kind,
         label: sanitizeSingleLineText(j.label, MAX_CALLOUT_TEXT_CHARS),
-        color: j.color,
+        color: safeColor,
         cx: Math.round(j.centerX),
         cy: Math.round(j.centerY),
         r: Math.round(j.radius),
         hits: j.hitNodeIds,
       };
   }
+}
+
+function encodePackedEdge(
+  baseMap: TreeVizBaseMap,
+  edge: TreeVizEdge,
+  aIdx: number,
+  bIdx: number,
+): number[] {
+  if (edge.orbit !== 0) {
+    return [aIdx, bIdx, edge.orbit];
+  }
+  if (edge.arc === undefined) {
+    return [aIdx, bIdx];
+  }
+  const fromNode = baseMap.nodes.get(edge.from);
+  const toNode = baseMap.nodes.get(edge.to);
+  if (
+    fromNode !== undefined &&
+    toNode !== undefined &&
+    fromNode.orbit !== undefined &&
+    fromNode.orbit > 0
+  ) {
+    const dx = toNode.x - fromNode.x;
+    const dy = toNode.y - fromNode.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 1e-6 && dist < edge.arc.radius * 2 - 1e-3) {
+      const mx = fromNode.x + dx / 2;
+      const my = fromNode.y + dy / 2;
+      const dot = (edge.arc.cx - mx) * dy - (edge.arc.cy - my) * dx;
+      const signedOrbit = dot >= 0 ? fromNode.orbit : -fromNode.orbit;
+      return [aIdx, bIdx, signedOrbit];
+    }
+  }
+  return [
+    aIdx,
+    bIdx,
+    0,
+    Math.round(edge.arc.cx),
+    Math.round(edge.arc.cy),
+    Math.round(edge.arc.radius),
+  ];
 }
 
 function serializeView(tab: TreeSceneTab): Record<string, unknown> {
@@ -137,7 +183,7 @@ function serializeView(tab: TreeSceneTab): Record<string, unknown> {
       id: p.id,
       label: sanitizeSingleLineText(p.label, MAX_CALLOUT_TEXT_CHARS),
       ids: p.nodeIds,
-      color: p.color,
+      color: sanitizeHexColor(p.color, "#fb923c"),
       ...(p.dashed ? { dashed: true } : {}),
     })),
     callouts: tab.callouts.slice(0, MAX_CALLOUT_COUNT).map((c) => ({
@@ -211,7 +257,7 @@ function packCompactTreeData(
     const a = mainIdxById.get(edge.from);
     const b = mainIdxById.get(edge.to);
     if (a === undefined || b === undefined) continue;
-    packedEdges.push(edge.orbit !== 0 ? [a, b, edge.orbit] : [a, b]);
+    packedEdges.push(encodePackedEdge(baseMap, edge, a, b));
   }
 
   const rootTab: TreeSceneTab = {
@@ -289,7 +335,7 @@ function packCompactTreeData(
       anoints: scene.anoints,
       activeTabId: options.activeTabId ?? scene.tabs[0]?.id ?? "root",
       rootView: serializeView(rootTab),
-      tabs: scene.tabs.map(serializeView),
+      tabs: scene.tabs.slice(0, MAX_TREE_VIZ_TABS).map(serializeView),
       anchors: anchorList,
       anchorById,
       ...(ascIslandPayload !== undefined ? { ascIsland: ascIslandPayload } : {}),
@@ -351,7 +397,7 @@ export function renderTreeSceneHtml(
     "  </div>",
     "</div>",
     `<script id="tree-viz-data" type="application/json">${encodedJson}</script>`,
-    `<script>${TREE_VIZ_HTML_CLIENT}</script>`,
+    `<script>${TREE_VIZ_HTML_CLIENT_CORE}\n${TREE_VIZ_HTML_CLIENT_UI}</script>`,
     "</body>",
     "</html>",
   ]
@@ -359,11 +405,23 @@ export function renderTreeSceneHtml(
     .join("\n");
 
   const byteLength = Buffer.byteLength(html, "utf8");
+  if (byteLength > MAX_TREE_VIZ_HTML_BYTES) {
+    throw new AppError(
+      resolveSchemaErrorCode("POE2-TREE-VIZ-HTML-TOO-LARGE", "POE2-INVALID-ARGS"),
+      "InvalidArgs",
+      `Rendered Tier 1 interactive HTML (${byteLength} bytes) exceeds hard budget (${MAX_TREE_VIZ_HTML_BYTES} bytes).`,
+      {
+        exitCode: EXIT_CODES.INVALID_ARGS,
+        ruleId: "POE2_TREE_VIZ_HTML_TOO_LARGE",
+        details: { byteLength, maxBytes: MAX_TREE_VIZ_HTML_BYTES },
+      },
+    );
+  }
   return {
     html,
     byteLength,
     nodeCount,
     edgeCount,
-    tabCount: Math.max(1, scene.tabs.length),
+    tabCount: Math.max(1, Math.min(scene.tabs.length, MAX_TREE_VIZ_TABS)),
   };
 }
