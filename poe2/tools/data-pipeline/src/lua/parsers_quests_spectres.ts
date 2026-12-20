@@ -2,6 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { inferQuestRewardActFromStringId } from "@pob4agents/core";
 import {
   type Pob2QuestReward,
   Pob2QuestRewardSchema,
@@ -11,11 +12,13 @@ import {
 } from "../schemas.js";
 import {
   isLuaTable,
+  type LuaTableValue,
   type LuaValue,
   luaBoolean,
   luaNumber,
   luaString,
   luaStringArray,
+  orderedLuaTableValues,
   parseLuaIndexedTable,
   parseLuaReturnTable,
 } from "./lua_reader.js";
@@ -199,195 +202,64 @@ export function parseQuestRewardsLua(source: string): Pob2QuestReward[] {
   return out;
 }
 
-function inferQuestActFromTreeNode(stringId: string): {
-  readonly act: number;
-  readonly area: string;
-} {
-  const sid = stringId.toLowerCase();
-  if (sid.includes("logbookquestrune")) {
-    return { act: 6, area: "Expedition Logbook" };
-  }
-  if (
-    sid.includes("spiritdraught1") ||
-    sid.includes("manorgargoyle") ||
-    sid.includes("cronedrop")
-  ) {
-    return { act: 1, area: "Act 1" };
-  }
-  if (sid.includes("medallion") || sid.includes("kinarhashrine")) {
-    return { act: 2, area: "Act 2" };
-  }
-  if (
-    sid.includes("spiritdraught2") ||
-    sid.includes("soulcoreconsumable") ||
-    sid.includes("snakeladypotion")
-  ) {
-    return { act: 3, area: "Act 3" };
-  }
-  if (
-    sid.includes("tattoo") ||
-    sid.includes("navalicorpse") ||
-    sid.includes("act4totem") ||
-    sid.includes("justicescale")
-  ) {
-    return { act: 4, area: "Act 4" };
-  }
-  if (sid.includes("gemcrustskull") || sid.includes("waterwheelvial")) {
-    return { act: 5, area: "Act 5" };
-  }
-  return { act: 6, area: "Campaign" };
-}
-
-function extractTopLevelNodesBody(treeLuaText: string): string | null {
-  const re = /(?:^|\r?\n)\t?(?:\[\s*"nodes"\s*\]|\bnodes\b)\s*=\s*\{/;
-  const m = re.exec(treeLuaText);
-  if (m === null) {
-    return null;
-  }
-  let i = m.index + m[0].length;
-  let depth = 1;
-  let inStr = false;
-  while (i < treeLuaText.length && depth > 0) {
-    const ch = treeLuaText[i];
-    if (inStr) {
-      if (ch === "\\") {
-        i += 2;
-      } else {
-        if (ch === '"') inStr = false;
-        i += 1;
-      }
-    } else if (ch === '"') {
-      inStr = true;
-      i += 1;
-    } else if (ch === "{") {
-      depth += 1;
-      i += 1;
-    } else if (ch === "}") {
-      depth -= 1;
-      i += 1;
-    } else {
-      i += 1;
-    }
-  }
-  return depth === 0 ? treeLuaText.slice(m.index + m[0].length, i - 1) : null;
-}
-
-function extractBalancedSubtable(block: string, key: string): string | null {
-  const re = new RegExp(`(?:\\[\\s*"${key}"\\s*\\]|\\b${key}\\b)\\s*=\\s*\\{`);
-  const m = re.exec(block);
-  if (m === null) {
-    return null;
-  }
-  let i = m.index + m[0].length;
-  let depth = 1;
-  let inStr = false;
-  while (i < block.length && depth > 0) {
-    const ch = block[i];
-    if (inStr) {
-      if (ch === "\\") {
-        i += 2;
-      } else {
-        if (ch === '"') inStr = false;
-        i += 1;
-      }
-    } else if (ch === '"') {
-      inStr = true;
-      i += 1;
-    } else if (ch === "{") {
-      depth += 1;
-      i += 1;
-    } else if (ch === "}") {
-      depth -= 1;
-      i += 1;
-    } else {
-      i += 1;
-    }
-  }
-  return depth === 0 ? block.slice(m.index + m[0].length, i - 1) : null;
-}
-
-function readQuotedLines(body: string | null): string[] {
-  if (body === null) {
-    return [];
-  }
+function readOrderedLuaStrings(val: LuaValue | undefined): string[] {
+  if (!isLuaTable(val)) return [];
   const out: string[] = [];
-  for (const m of body.matchAll(/"((?:\\[\s\S]|[^"\\])*)"/g)) {
-    const raw = (m[1] ?? "").replaceAll('\\"', '"').replaceAll("\\n", "\n").trim();
-    if (raw.length > 0) {
-      out.push(raw);
+  for (const item of orderedLuaTableValues(val)) {
+    if (typeof item === "string") {
+      const cleaned = item.trim();
+      if (cleaned.length > 0) out.push(cleaned);
     }
   }
   return out;
 }
 
-function parseTreeQuestRewardOptions(block: string): string[] {
-  const optionsBody = extractBalancedSubtable(block, "options");
-  if (optionsBody === null) {
-    return [];
-  }
+function parseTreeQuestRewardOptions(rawOptions: LuaValue | undefined): string[] {
+  if (!isLuaTable(rawOptions)) return [];
   const out: string[] = [];
-  let i = 0;
-  let depth = 0;
-  let inStr = false;
-  while (i < optionsBody.length) {
-    if (!inStr && depth === 0 && optionsBody[i] === "[") {
-      const hm = /^\[\d+\]\s*=\s*\{/.exec(optionsBody.slice(i, i + 32));
-      if (hm !== null) {
-        const start = i + hm[0].length;
-        let j = start;
-        let d = 1;
-        let s = false;
-        while (j < optionsBody.length && d > 0) {
-          const ch = optionsBody[j];
-          if (s) {
-            if (ch === "\\") j += 2;
-            else {
-              if (ch === '"') s = false;
-              j += 1;
-            }
-          } else if (ch === '"') {
-            s = true;
-            j += 1;
-          } else if (ch === "{") {
-            d += 1;
-            j += 1;
-          } else if (ch === "}") {
-            d -= 1;
-            j += 1;
-          } else {
-            j += 1;
-          }
-        }
-        const entry = optionsBody.slice(start, j - 1);
-        const stats = readQuotedLines(extractBalancedSubtable(entry, "stats"));
-        if (stats.length > 0) {
-          out.push(stats.join(" / "));
-        }
-        i = j;
-        continue;
-      }
-    }
-    const ch = optionsBody[i];
-    if (inStr) {
-      if (ch === "\\") i += 2;
-      else {
-        if (ch === '"') inStr = false;
-        i += 1;
-      }
-    } else if (ch === '"') {
-      inStr = true;
-      i += 1;
-    } else if (ch === "{") {
-      depth += 1;
-      i += 1;
-    } else if (ch === "}") {
-      depth -= 1;
-      i += 1;
-    } else {
-      i += 1;
+  for (const entry of orderedLuaTableValues(rawOptions)) {
+    if (!isLuaTable(entry)) continue;
+    const stats = readOrderedLuaStrings(entry.entries.stats);
+    if (stats.length > 0) {
+      out.push(stats.join(" / "));
     }
   }
   return out;
+}
+
+function buildTreeQuestRewardRow(nodeId: number, tbl: LuaTableValue): Pob2QuestReward {
+  const e = tbl.entries;
+  const name = (luaString(e.name) ?? "").trim();
+  const stringId = (luaString(e.stringId) ?? "").trim();
+  const stats = readOrderedLuaStrings(e.stats);
+  const options = parseTreeQuestRewardOptions(e.options);
+  const { act, label: area } = inferQuestRewardActFromStringId(stringId);
+  const statText = stats.join("; ");
+  const fallbackLabel = name.length > 0 ? name : `Node #${nodeId}`;
+  const rewardText = statText.length > 0 ? statText : options.join(" | ") || fallbackLabel;
+  const rewardType = inferRewardType(rewardText, undefined);
+  const spMatch = /\+(\d+)\s+to\s+spirit\b/i.exec(statText);
+  const amount = spMatch?.[1] !== undefined ? Number.parseInt(spMatch[1], 10) : undefined;
+  return parseWithSchema(
+    Pob2QuestRewardSchema,
+    {
+      id: stringId.length > 0 ? `tree:${nodeId}:${stringId}` : `tree:${nodeId}`,
+      act,
+      description: area,
+      rewardType,
+      area,
+      info: fallbackLabel,
+      quest: fallbackLabel,
+      reward: rewardText,
+      ...(statText.length > 0 ? { stat: statText } : {}),
+      ...(amount !== undefined ? { amount } : {}),
+      ...(options.length > 0 ? { options } : {}),
+      useConfig: false,
+      isPermanent: true,
+      formatVersion: "tree_nodes_1_0",
+    },
+    `TreeData/tree.lua[${nodeId}]`,
+  );
 }
 
 /**
@@ -395,104 +267,16 @@ function parseTreeQuestRewardOptions(block: string): string[] {
  * `isQuestReward = true` passive nodes when `Data/QuestRewards.lua` is absent.
  */
 export function parseQuestRewardsFromTreeLua(source: string): Pob2QuestReward[] {
-  const nodesBody = extractTopLevelNodesBody(source);
-  if (nodesBody === null) {
+  const root = parseLuaReturnTable(source);
+  const nodesTable = isLuaTable(root.entries.nodes) ? root.entries.nodes : null;
+  if (nodesTable === null) {
     return [];
   }
   const out: Pob2QuestReward[] = [];
-  let i = 0;
-  let depth = 0;
-  let inStr = false;
-  while (i < nodesBody.length) {
-    if (!inStr && depth === 0 && nodesBody[i] === "[") {
-      const hm = /^\[(\d+)\]\s*=\s*\{/.exec(nodesBody.slice(i, i + 32));
-      if (hm !== null) {
-        const nodeId = Number.parseInt(hm[1] ?? "0", 10);
-        const start = i + hm[0].length;
-        let j = start;
-        let d = 1;
-        let s = false;
-        while (j < nodesBody.length && d > 0) {
-          const ch = nodesBody[j];
-          if (s) {
-            if (ch === "\\") j += 2;
-            else {
-              if (ch === '"') s = false;
-              j += 1;
-            }
-          } else if (ch === '"') {
-            s = true;
-            j += 1;
-          } else if (ch === "{") {
-            d += 1;
-            j += 1;
-          } else if (ch === "}") {
-            d -= 1;
-            j += 1;
-          } else {
-            j += 1;
-          }
-        }
-        const block = nodesBody.slice(start, j - 1);
-        i = j;
-        if (!/(?:\[\s*"isQuestReward"\s*\]|\bisQuestReward\b)\s*=\s*true\b/.test(block)) {
-          continue;
-        }
-        const name = /(?:\[\s*"name"\s*\]|\bname\b)\s*=\s*"([^"]*)"/.exec(block)?.[1]?.trim() ?? "";
-        const stringId =
-          /(?:\[\s*"stringId"\s*\]|\bstringId\b)\s*=\s*"([^"]*)"/.exec(block)?.[1]?.trim() ?? "";
-        const stats = readQuotedLines(extractBalancedSubtable(block, "stats"));
-        const options = parseTreeQuestRewardOptions(block);
-        const { act, area } = inferQuestActFromTreeNode(stringId);
-        const statText = stats.join("; ");
-        const rewardText = statText.length > 0 ? statText : options.join(" | ") || name;
-        const rewardType = inferRewardType(rewardText, undefined);
-        const spMatch = /\+(\d+)\s+to\s+spirit\b/i.exec(statText);
-        const amount = spMatch?.[1] !== undefined ? Number.parseInt(spMatch[1], 10) : undefined;
-        out.push(
-          parseWithSchema(
-            Pob2QuestRewardSchema,
-            {
-              id: stringId.length > 0 ? `tree:${nodeId}:${stringId}` : `tree:${nodeId}`,
-              act,
-              description: area,
-              rewardType,
-              area,
-              info: name || `Node #${nodeId}`,
-              quest: name || `Node #${nodeId}`,
-              reward: rewardText,
-              ...(statText.length > 0 ? { stat: statText } : {}),
-              ...(amount !== undefined ? { amount } : {}),
-              ...(options.length > 0 ? { options } : {}),
-              useConfig: false,
-              isPermanent: true,
-              formatVersion: "tree_nodes_1_0",
-            },
-            `TreeData/tree.lua[${nodeId}]`,
-          ),
-        );
-        continue;
-      }
-    }
-    const ch = nodesBody[i];
-    if (inStr) {
-      if (ch === "\\") i += 2;
-      else {
-        if (ch === '"') inStr = false;
-        i += 1;
-      }
-    } else if (ch === '"') {
-      inStr = true;
-      i += 1;
-    } else if (ch === "{") {
-      depth += 1;
-      i += 1;
-    } else if (ch === "}") {
-      depth -= 1;
-      i += 1;
-    } else {
-      i += 1;
-    }
+  for (const [rawId, val] of Object.entries(nodesTable.entries)) {
+    if (!/^\d+$/.test(rawId) || !isLuaTable(val)) continue;
+    if (luaBoolean(val.entries.isQuestReward) !== true) continue;
+    out.push(buildTreeQuestRewardRow(Number.parseInt(rawId, 10), val));
   }
   out.sort((a, b) => a.act - b.act || a.id.localeCompare(b.id));
   return out;

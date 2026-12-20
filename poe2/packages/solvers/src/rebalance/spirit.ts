@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { ownValue } from "@pob4agents/core";
 import type { SpiritSupportEntry } from "../rune/catalog.js";
 import { compareAscii } from "../shared/guards.js";
 import type { CurrentSpiritReservation, DuplicateSpiritGroupHint } from "./spirit_breakdown.js";
@@ -288,7 +289,7 @@ export function detectMissingCampaignSpiritQuests(
 ): readonly MissingSpiritQuest[] {
   const out: MissingSpiritQuest[] = [];
   for (const [varName, quest, spiritGain] of CAMPAIGN_SPIRIT_QUESTS) {
-    if (configFlags[varName] === false) {
+    if (ownValue(configFlags, varName) === false) {
       out.push({ configVar: varName, quest, spiritGain });
     }
   }
@@ -537,22 +538,26 @@ export function buildDeficitOptionsFromReservations(
   return out;
 }
 
+export type SpiritQuestAbi = "quest_rewards_lua" | "tree_nodes";
+
 export interface SolveSpiritPlanInput {
   readonly mode: "deficit" | "rescue" | "pack";
   readonly targetSpirit: number;
   readonly options: readonly SpiritOption[];
+  readonly questAbi?: SpiritQuestAbi | undefined;
   readonly configFlags?: Readonly<Record<string, boolean>> | undefined;
   readonly allocatedNodeIds?: readonly number[] | undefined;
 }
 
 export function solveSpiritPlan(input: SolveSpiritPlanInput): SpiritKnapsackPlan {
-  const hasConfigFlags =
-    input.configFlags !== undefined && Object.keys(input.configFlags).length > 0;
-  const missing = hasConfigFlags
-    ? detectMissingCampaignSpiritQuests(input.configFlags ?? {})
-    : input.allocatedNodeIds !== undefined
-      ? detectMissingTreeSpiritQuestNodes(input.allocatedNodeIds)
-      : [];
+  const missing =
+    input.questAbi === "tree_nodes"
+      ? input.allocatedNodeIds !== undefined
+        ? detectMissingTreeSpiritQuestNodes(input.allocatedNodeIds)
+        : []
+      : input.configFlags !== undefined
+        ? detectMissingCampaignSpiritQuests(input.configFlags)
+        : [];
   if (input.mode === "rescue" || input.mode === "deficit") {
     const target = Math.max(0, Math.floor(input.targetSpirit));
     if (target <= 0) {

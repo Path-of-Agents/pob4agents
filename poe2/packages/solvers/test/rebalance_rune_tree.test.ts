@@ -13,7 +13,6 @@ import {
   buildTreeGraph,
   CAMPAIGN_SPIRIT_QUESTS,
   computeGoldRespecCost,
-  detectMissingTreeSpiritQuestNodes,
   type EquippedSlotAudit,
   extractExistingAnoint,
   filterCompatibleSpiritOptions,
@@ -22,7 +21,6 @@ import {
   isExcludedJewelEmotion,
   lookupInstillByRecipe,
   lookupRune,
-  MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
   MAX_WEAPON_SET_POINTS,
   normalizeEmotionName,
   POE2_CATALYSTS,
@@ -42,9 +40,13 @@ import {
   solveForwardSpiritKnapsack,
   solveSpiritPlan,
   steinerShortestPath,
-  TREE_SPIRIT_QUEST_NODES,
   type TreeNode,
 } from "@pob4agents/solvers";
+import {
+  detectMissingTreeSpiritQuestNodes,
+  MAX_CAMPAIGN_SPIRIT_REWARD_1_0,
+  TREE_SPIRIT_QUEST_NODES,
+} from "../src/rebalance/spirit.js";
 
 function findRepoRoot(): string {
   let dir = path.dirname(fileURLToPath(import.meta.url));
@@ -339,14 +341,27 @@ describe("Rebalance (fix-gaps & spirit), Rune/Instill, and Local Tree Solvers (#
     assert.equal(missingTreeSpirit[0]?.spiritGain, 10);
     assert.ok(missingTreeSpirit[0]?.quest.includes("7753"));
 
+    // Explicit questAbi="tree_nodes" detects missing tree Spirit nodes even when unrelated configFlags are non-empty
     const treePlan = solveSpiritPlan({
       mode: "deficit",
       targetSpirit: 10,
       options: rescueOpts,
+      questAbi: "tree_nodes",
+      configFlags: { enemyIsBoss: true },
       allocatedNodeIds: [46213, 14354, 55625],
     });
     assert.equal(treePlan.missingCampaignSpirit.length, 1);
     assert.equal(treePlan.missingCampaignSpirit[0]?.spiritGain, 10);
+
+    // Explicit legacy questAbi (or omitted) with empty configFlags must NOT misreport tree node #7753
+    const legacyEmptyPlan = solveSpiritPlan({
+      mode: "deficit",
+      targetSpirit: 10,
+      options: rescueOpts,
+      configFlags: {},
+      allocatedNodeIds: [],
+    });
+    assert.deepEqual(legacyEmptyPlan.missingCampaignSpirit, []);
 
     // Patch 1.0.0 Embrace the Night keystone removes Spirit entirely (Nightguard branch).
     const nightguardFiltered = filterCompatibleSpiritOptions(packOpts, {

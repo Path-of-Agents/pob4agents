@@ -340,7 +340,7 @@ class LuaParser {
   parseTable(): LuaTableValue {
     this.expect("lbrace");
     const array: LuaValue[] = [];
-    const entries: Record<string, LuaValue> = {};
+    const entries: Record<string, LuaValue> = Object.create(null);
 
     while (this.peek().kind !== "rbrace" && this.peek().kind !== "eof") {
       const tok = this.peek();
@@ -352,11 +352,11 @@ class LuaParser {
         }
         this.expect("rbracket");
         this.expect("equals");
-        entries[keyTok.value] = this.parseValue();
+        setLuaEntry(entries, keyTok.value, this.parseValue());
       } else if (tok.kind === "ident" && this.peek(1).kind === "equals") {
         const keyTok = this.consume();
         this.consume();
-        entries[keyTok.value] = this.parseValue();
+        setLuaEntry(entries, keyTok.value, this.parseValue());
       } else {
         array.push(this.parseValue());
       }
@@ -384,7 +384,7 @@ class LuaParser {
   }
 
   parseIndexedAssignments(targetTableName: string): Readonly<Record<string, LuaValue>> {
-    const out: Record<string, LuaValue> = {};
+    const out: Record<string, LuaValue> = Object.create(null);
     while (this.peek().kind !== "eof") {
       const tok = this.peek();
       if (
@@ -400,7 +400,7 @@ class LuaParser {
         }
         this.expect("rbracket");
         this.expect("equals");
-        out[keyTok.value] = this.parseValue();
+        setLuaEntry(out, keyTok.value, this.parseValue());
         continue;
       }
       this.consume();
@@ -409,7 +409,7 @@ class LuaParser {
   }
 
   parsePropertyAssignments(objectPrefix: string): Readonly<Record<string, LuaValue>> {
-    const out: Record<string, LuaValue> = {};
+    const out: Record<string, LuaValue> = Object.create(null);
     const prefix = `${objectPrefix}.`;
     while (this.peek().kind !== "eof") {
       const tok = this.peek();
@@ -418,7 +418,7 @@ class LuaParser {
         this.consume();
         this.consume();
         if (propName.length > 0) {
-          out[propName] = this.parseValue();
+          setLuaEntry(out, propName, this.parseValue());
         }
         continue;
       }
@@ -426,6 +426,23 @@ class LuaParser {
     }
     return out;
   }
+}
+
+function setLuaEntry(target: Record<string, LuaValue>, key: string, value: LuaValue): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+export function orderedLuaTableValues(tbl: LuaTableValue): LuaValue[] {
+  const numVals = Object.keys(tbl.entries)
+    .filter((k) => /^\d+$/.test(k))
+    .sort((a, b) => Number(a) - Number(b))
+    .map((k) => tbl.entries[k] ?? null);
+  return [...tbl.array, ...numVals];
 }
 
 export function parseLuaReturnTable(source: string): LuaTableValue {

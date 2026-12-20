@@ -4,10 +4,10 @@ import { describe, it } from "node:test";
 import {
   evaluateSharedAllocationEligibility,
   evaluateWeaponSetEligibility,
-  isSharedAllocationEligible,
   isStandaloneFreePassive,
   isWeaponSetEligible,
 } from "../src/index.js";
+import { isSharedAllocationEligible } from "../src/tree/tree_eligibility.js";
 
 describe("@pob4agents/game-data weapon-set eligibility SSOT", () => {
   it("classifies normal passive nodes as eligible and rejects every PoB2 WS-ineligible category with exact reasons", () => {
@@ -69,5 +69,33 @@ describe("@pob4agents/game-data weapon-set eligibility SSOT", () => {
     assert.deepEqual(evaluateSharedAllocationEligibility(questNode), { eligible: true });
     assert.equal(isStandaloneFreePassive(questNode), true);
     assert.equal(isStandaloneFreePassive({ kind: "small" }), false);
+    assert.equal(
+      isStandaloneFreePassive({ isFreeAllocate: true, hasPhysicalConnections: false }),
+      true,
+    );
+
+    // Connected or ascendancy isFreeAllocate nodes (#8415 Sanguimancy, #9988 Smith's Masterwork, #28254 Sacred Unity)
+    // must NOT be treated as standalone-free passives exempt from connectivity validation
+    assert.equal(
+      isStandaloneFreePassive({
+        isFreeAllocate: true,
+        isAscendancy: true,
+        ascendancyName: "Blood Mage",
+        hasPhysicalConnections: true,
+      }),
+      false,
+    );
+    assert.equal(
+      isStandaloneFreePassive({
+        isFreeAllocate: true,
+        ascendancyName: "Spirit Walker",
+        hasPhysicalConnections: false,
+      }),
+      false,
+    );
+    assert.equal(
+      isStandaloneFreePassive({ isFreeAllocate: true, hasPhysicalConnections: true }),
+      false,
+    );
   });
 });

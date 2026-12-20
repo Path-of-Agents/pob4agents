@@ -5,6 +5,7 @@ import {
   luaTopLevelFields,
   type NodeUnlockConstraint,
   parseLuaIntTable,
+  unescapeLuaString,
 } from "@pob4agents/game-data";
 
 /** `name = value` or `["name"] = value` at the top level of a node block. */
@@ -13,7 +14,7 @@ function luaField(name: string, value: string): RegExp {
 }
 
 const NUM = "(-?\\d+(?:\\.\\d+)?)";
-const STR = '"([^"]*)"';
+const STR = '"((?:\\\\[\\s\\S]|[^"\\\\])*)"';
 const TRUE = "true\\b";
 
 const RE_NAME = luaField("name", STR);
@@ -48,7 +49,7 @@ const RE_OPTION_ID = luaField("id", NUM);
 const RE_BLIGHTED_OVERLAY = /BlightedNotableFrameAllocated/;
 // tree.lua stores each edge as `[i]={ id=N, orbit=K }`; only `id` is a node id.
 const RE_CONNECTION_ID = /(?:\[\s*"id"\s*\]|\bid\b)\s*=\s*(\d+)/g;
-const RE_QUOTED = /"([^"]+)"/g;
+const RE_QUOTED = /"((?:\\[\s\S]|[^"\\])*)"/g;
 
 export interface TreeLuaNodeOption {
   readonly id?: number | undefined;
@@ -115,11 +116,16 @@ function readNumber(re: RegExp, block: string): number | null {
   return raw === undefined ? null : Number.parseFloat(raw);
 }
 
+function readString(re: RegExp, block: string): string {
+  const raw = re.exec(block)?.[1];
+  return raw === undefined ? "" : unescapeLuaString(raw).trim();
+}
+
 function readQuoted(body: string | null): string[] {
   if (body === null) return [];
   const out: string[] = [];
   for (const m of body.matchAll(RE_QUOTED)) {
-    const name = (m[1] ?? "").trim();
+    const name = unescapeLuaString(m[1] ?? "").trim();
     if (name.length > 0) out.push(name);
   }
   return out;
@@ -154,7 +160,7 @@ function readNodeOptions(entry: string): {
     const optTop = luaTopLevelFields(optEntry);
     const idVal = readPositiveIntField(RE_OPTION_ID, optTop);
     const effectId = readPositiveIntField(RE_VR_EFFECT_ID, optTop);
-    const name = RE_NAME.exec(optTop)?.[1]?.trim() ?? "";
+    const name = readString(RE_NAME, optTop);
     const stats = readQuoted(extractLuaTableBody(optEntry, "stats"));
     for (const line of stats) {
       optionStats.push(line);
@@ -177,7 +183,7 @@ function readUnlockConstraint(entry: string): NodeUnlockConstraint | undefined {
   const nodes: number[] = [];
   if (body !== null) {
     const top = luaTopLevelFields(body);
-    const rawAsc = RE_UNLOCK_ASC.exec(top)?.[1]?.trim() ?? "";
+    const rawAsc = readString(RE_UNLOCK_ASC, top);
     ascendancy = rawAsc.length > 0 && rawAsc.toLowerCase() !== "none" ? rawAsc : undefined;
     const nodesBody = extractLuaTableBody(body, "nodes");
     const seen = new Set<number>();
@@ -224,9 +230,9 @@ export function parseTreeLuaNodeBlock(id: number, entry: string): TreeLuaNode {
     (nodeOverlayBody !== null && RE_BLIGHTED_OVERLAY.test(nodeOverlayBody));
   return {
     id,
-    name: RE_NAME.exec(block)?.[1]?.trim() ?? "",
-    stringId: RE_STRING_ID.exec(block)?.[1]?.trim() ?? "",
-    ascendancyName: RE_ASC_NAME.exec(block)?.[1]?.trim() ?? "",
+    name: readString(RE_NAME, block),
+    stringId: readString(RE_STRING_ID, block),
+    ascendancyName: readString(RE_ASC_NAME, block),
     isOnlyImage: RE_IS_ONLY_IMAGE.test(block),
     isMastery: RE_IS_MASTERY.test(block),
     isNotable: RE_IS_NOTABLE.test(block),

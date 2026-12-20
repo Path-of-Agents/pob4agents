@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeRegExp } from "@pob4agents/core";
+import { parseTreeVersionTuple } from "@pob4agents/game-data";
 import { getGameDataStore } from "@pob4agents/importers";
-import { matchQuestRewardsFromStats, type QuestRewardSpecInput } from "@pob4agents/importers/pure";
+import type { QuestRewardSpecInput } from "@pob4agents/importers/pure";
 import {
   loadQuestKeysFromLua,
   loadQuestRewardNodesFromTree,
@@ -9,10 +10,13 @@ import {
   type TreeQuestRewardNode,
 } from "@pob4agents/lua-bridge";
 import type { DiagnoseFinding } from "@pob4agents/schema";
-import { extractActiveCustomModLines, isCustomModCommentLine } from "../custom_mods.js";
-import { readRecord } from "../worker_adapter.js";
-import { extractConfigValuesFromSections } from "../xml_utils.js";
-import { auditTreeNodeQuestRewards, extractSkillPointBonus } from "./quest_rewards_tree.js";
+import {
+  appendCampaignSkillPointDeficit,
+  auditTreeNodeQuestRewards,
+  collectQuestConfigAttributionContext,
+  extractSkillPointBonus,
+  runLayeredQuestStatAttribution,
+} from "./quest_rewards_tree.js";
 
 export type PermanentQuestCategory = "spirit" | "resistance" | "skill_points" | "life" | "choice";
 
@@ -265,17 +269,37 @@ function resolveQuestSpecs(options: AuditQuestRewardsOptions): {
   };
 }
 
+function isTreeVersionAtLeast10(treeVersion: string | undefined): boolean {
+  const trimmed = treeVersion?.trim() ?? "";
+  if (trimmed.length === 0) return false;
+  const tuple = parseTreeVersionTuple(trimmed);
+  return tuple !== null && tuple[0] >= 1;
+}
+
+function isExplicitLegacyZeroXTree(treeVersion: string | undefined): boolean {
+  const trimmed = treeVersion?.trim() ?? "";
+  if (trimmed.length === 0) return false;
+  const tuple = parseTreeVersionTuple(trimmed);
+  return tuple !== null && tuple[0] === 0;
+}
+
 function auditSkippedOrTreeNodeFallback(
   configPayload: Readonly<Record<string, unknown>>,
   options: AuditQuestRewardsOptions,
   skipReason: string | undefined,
 ): CampaignQuestRewardsAudit {
+  const hasEngineDir = options.engineDir !== undefined && options.engineDir.trim().length > 0;
+  const allowTreeFallback =
+    !isExplicitLegacyZeroXTree(options.treeVersion) &&
+    (hasEngineDir ||
+      (options.allocatedNodeIds !== undefined && isTreeVersionAtLeast10(options.treeVersion)));
   const treeNodes =
     options.treeQuestNodes !== undefined && options.treeQuestNodes.length > 0
       ? options.treeQuestNodes
-      : options.engineDir !== undefined || options.allocatedNodeIds !== undefined
+      : allowTreeFallback
         ? (loadQuestRewardNodesFromTree(options.engineDir, {
             treeVersion: options.treeVersion,
+            allowBundledFallback: !isExplicitLegacyZeroXTree(options.treeVersion),
           })?.nodes ?? [])
         : [];
   if (treeNodes.length > 0) {
@@ -330,23 +354,11 @@ export function auditCampaignQuestRewards(
     return auditSkippedOrTreeNodeFallback(configPayload, options, resolved.skipReason);
   }
 
-  const inputsMap = extractConfigValuesFromSections(configPayload);
-  for (const [k, v] of Object.entries(readRecord(configPayload, "vars"))) {
-    inputsMap.set(k, v);
-  }
-  for (const [k, v] of Object.entries(readRecord(configPayload, "inputs"))) {
-    inputsMap.set(k, v);
-  }
-
-  const importedQuestLines = (options.importedQuestStats ?? [])
-    .flatMap((raw) => raw.split(/\r?\n/))
-    .map((ln) => ln.trim())
-    .filter((ln) => ln.length > 0 && !isCustomModCommentLine(ln));
-  const customModLines = extractActiveCustomModLines(configPayload, { inputsMap });
+  const ctx = collectQuestConfigAttributionContext(configPayload, options.importedQuestStats);
 
   const unsatisfiedSpecs: CampaignQuestRewardSpec[] = [];
   for (const spec of resolved.specs) {
-    const val = inputsMap.get(spec.key);
+    const val = ctx.inputsMap.get(spec.key);
     const satisfiedInConfig =
       spec.kind === "boolean"
         ? val === true
@@ -356,52 +368,10 @@ export function auditCampaignQuestRewards(
     }
   }
 
-  const toSpecInput = (spec: CampaignQuestRewardSpec) => {
-    const fallbackStat = spec.stat?.trim() ?? "";
-    const effectiveOptions =
-      spec.options !== undefined && spec.options.length > 0
-        ? spec.options
-        : spec.kind === "option" && fallbackStat.length > 0
-          ? [fallbackStat]
-          : spec.options;
-    return {
-      configKey: spec.key,
-      useConfig: true,
-      isPermanent: true,
-      stat: spec.stat,
-      options: effectiveOptions,
-      hasOptions: spec.kind === "option",
-    };
-  };
-  const structuredSpecs = unsatisfiedSpecs.filter(
-    (spec) => spec.stat !== undefined || (spec.options !== undefined && spec.options.length > 0),
+  const { matchedKeys: aggregatedMatches, remainingLines } = runLayeredQuestStatAttribution(
+    unsatisfiedSpecs,
+    ctx,
   );
-
-  // Layered attribution: solve importedQuestStats first so external customMods cannot cancel
-  // negative tradeoffs (e.g. Qimah Option 7) to zero; then solve remaining quests via customMods.
-  const aggregatedMatches = new Set<string>();
-  const remainingLines: string[] = [];
-
-  if (importedQuestLines.length > 0 && structuredSpecs.length > 0) {
-    const pass1 = matchQuestRewardsFromStats(importedQuestLines, structuredSpecs.map(toSpecInput));
-    for (const k of pass1.matchedKeys) aggregatedMatches.add(k);
-    remainingLines.push(...pass1.remainingCustomMods);
-  } else {
-    remainingLines.push(...importedQuestLines);
-  }
-
-  const stillUnsatisfiedStructured = structuredSpecs.filter(
-    (spec) => !aggregatedMatches.has(spec.key),
-  );
-  if (customModLines.length > 0 && stillUnsatisfiedStructured.length > 0) {
-    const pass2 = matchQuestRewardsFromStats([], stillUnsatisfiedStructured.map(toSpecInput), {
-      filteredCustomModLines: customModLines,
-    });
-    for (const k of pass2.matchedKeys) aggregatedMatches.add(k);
-    remainingLines.push(...pass2.remainingCustomMods);
-  } else {
-    remainingLines.push(...customModLines);
-  }
   const consumedRemaining = new Set<number>();
 
   const missedRewards: MissedQuestReward[] = [];
@@ -444,22 +414,11 @@ export function auditCampaignQuestRewards(
   }
 
   const expectedPoints = options.expectedCampaignSkillPoints ?? resolved.expectedQuestPointsFromLua;
-  if (
-    expectedPoints !== undefined &&
-    options.reportedCampaignSkillPoints !== undefined &&
-    options.reportedCampaignSkillPoints < expectedPoints
-  ) {
-    const deficit = expectedPoints - options.reportedCampaignSkillPoints;
-    missingSkillPointsTotal += deficit;
-    missedRewards.push({
-      key: "campaign_passive_skill_points",
-      act: "Campaign",
-      label: `Campaign Permanent Skill Points (${options.reportedCampaignSkillPoints}/${expectedPoints}; missing ${deficit} point(s))`,
-      kind: "boolean",
-      category: "skill_points",
-      skillPointsBonus: deficit,
-    });
-  }
+  missingSkillPointsTotal += appendCampaignSkillPointDeficit(
+    missedRewards,
+    expectedPoints,
+    options.reportedCampaignSkillPoints,
+  );
 
   return {
     source: "QuestRewards.lua",

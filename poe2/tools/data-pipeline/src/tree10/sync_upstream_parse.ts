@@ -6,6 +6,7 @@ import {
   luaBoolean,
   luaNumber,
   luaString,
+  orderedLuaTableValues,
 } from "../lua/lua_reader.js";
 import type {
   Tree10Ascendancy,
@@ -50,24 +51,16 @@ const NODE_BOOL_KEYS = [
 
 type NodeBoolKey = (typeof NODE_BOOL_KEYS)[number];
 
-export function orderedTableValues(tbl: LuaTableValue): LuaValue[] {
-  const numVals = Object.keys(tbl.entries)
-    .filter((k) => /^\d+$/.test(k))
-    .sort((a, b) => Number(a) - Number(b))
-    .map((k) => tbl.entries[k] ?? null);
-  return [...tbl.array, ...numVals];
-}
-
 export const readNumList = (val: LuaValue | undefined): number[] =>
   isLuaTable(val)
-    ? orderedTableValues(val).filter(
+    ? orderedLuaTableValues(val).filter(
         (x): x is number => typeof x === "number" && Number.isFinite(x),
       )
     : [];
 
 export const readStrList = (val: LuaValue | undefined): string[] =>
   isLuaTable(val)
-    ? orderedTableValues(val).filter((x): x is string => typeof x === "string" && x.length > 0)
+    ? orderedLuaTableValues(val).filter((x): x is string => typeof x === "string" && x.length > 0)
     : [];
 
 function parseOptionTable(tbl: LuaTableValue): Tree10NodeOption {
@@ -93,7 +86,7 @@ function parseNodeOptions(raw: LuaValue | undefined): {
   if (!isLuaTable(raw)) return {};
   const keys = Object.keys(raw.entries);
   if (raw.array.length > 0 || (keys.length > 0 && keys.every((k) => /^\d+$/.test(k)))) {
-    const opts = orderedTableValues(raw).filter(isLuaTable).map(parseOptionTable);
+    const opts = orderedLuaTableValues(raw).filter(isLuaTable).map(parseOptionTable);
     return opts.length > 0 ? { attributeOptions: opts } : {};
   }
   const map = new Map<string, Tree10NodeOption>();
@@ -107,7 +100,7 @@ function parseNodeOptions(raw: LuaValue | undefined): {
 export function parseUpstreamClasses(raw: LuaValue | undefined): Tree10Class[] {
   if (!isLuaTable(raw)) return [];
   const byId = new Map<number, Tree10Class>();
-  for (const item of orderedTableValues(raw)) {
+  for (const item of orderedLuaTableValues(raw)) {
     if (!isLuaTable(item)) continue;
     const e = item.entries;
     const name = luaString(e.name);
@@ -115,7 +108,7 @@ export function parseUpstreamClasses(raw: LuaValue | undefined): Tree10Class[] {
     if (name === undefined || integerId === undefined) continue;
     const ascendancies: Tree10Ascendancy[] = [];
     if (isLuaTable(e.ascendancies)) {
-      for (const ascVal of orderedTableValues(e.ascendancies)) {
+      for (const ascVal of orderedLuaTableValues(e.ascendancies)) {
         if (!isLuaTable(ascVal)) continue;
         const ae = ascVal.entries;
         const ascName = luaString(ae.name);
@@ -195,7 +188,7 @@ function parseConstraints(e: Readonly<Record<string, LuaValue>>): {
 export function parseUpstreamNode(skill: number, tbl: LuaTableValue): Tree10Node {
   const e = tbl.entries;
   const connections: Tree10Connection[] = isLuaTable(e.connections)
-    ? orderedTableValues(e.connections)
+    ? orderedLuaTableValues(e.connections)
         .filter(isLuaTable)
         .flatMap((c) => {
           const cid = luaNumber(c.entries.id);

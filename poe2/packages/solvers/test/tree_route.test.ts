@@ -437,5 +437,58 @@ describe("@pob4agents/solvers multi-WS tree routing and steiner constraints", ()
         (e) => e.nodeId === 7753 && e.set === 1 && e.reason === "quest_reward",
       ),
     );
+
+    // solveTreeRoute accepts standalone #7753 in sharedTargets and #32805 in ws1Targets cleanly (0 unreachable, 0 point cost)
+    const solvedDual = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      sharedTargets: [2, 7753],
+      ws1Targets: [3, 32805],
+      wsCap: 1,
+    });
+    assert.equal(solvedDual.ok, true, JSON.stringify(solvedDual));
+    assert.ok(solvedDual.shared.includes(7753));
+    assert.ok(solvedDual.ws1.includes(32805));
+    assert.deepEqual(solvedDual.unreachable.shared, []);
+    assert.deepEqual(solvedDual.unreachable.ws1, []);
+    assert.equal(solvedDual.points.sharedPoints, 1);
+    assert.equal(solvedDual.points.ws1Points, 1);
+
+    // solveTreeRoute rejects #32805 in sharedTargets with only_weapon_set
+    const solvedBadShared = solveTreeRoute({
+      graph,
+      rootIds: [1],
+      sharedTargets: [2, 32805],
+      wsCap: 24,
+    });
+    assert.equal(solvedBadShared.ok, false);
+    assert.ok(
+      solvedBadShared.ineligible.some(
+        (e) => e.nodeId === 32805 && e.set === 0 && e.reason === "only_weapon_set",
+      ),
+    );
+
+    // Steiner must never traverse through a quest-reward node even if synthetic edges exist
+    const shortcutGraph = buildTreeGraph([
+      makeNode(1, [2, 7753], { kind: "start", isClassStart: true }),
+      makeNode(2, [1, 3], { kind: "small" }),
+      makeNode(3, [2, 4], { kind: "small" }),
+      makeNode(4, [3, 7753], { kind: "notable" }),
+      makeNode(7753, [1, 4], {
+        kind: "small",
+        name: "Uhtred's Boon",
+        isQuestReward: true,
+        isFreeAllocate: true,
+      }),
+    ]);
+    const noShortcut = solveTreeRoute({
+      graph: shortcutGraph,
+      rootIds: [1],
+      sharedTargets: [4],
+      wsCap: 24,
+    });
+    assert.equal(noShortcut.ok, true);
+    assert.equal(noShortcut.shared.includes(7753), false);
+    assert.ok(noShortcut.shared.includes(2) && noShortcut.shared.includes(3));
   });
 });

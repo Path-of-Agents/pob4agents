@@ -6,6 +6,7 @@ import {
   luaBoolean,
   luaNumber,
   luaString,
+  orderedLuaTableValues,
   parseLuaReturnTable,
 } from "../lua/lua_reader.js";
 
@@ -62,14 +63,7 @@ interface ParsedTopologySnapshot {
 function readConnections(raw: LuaValue | undefined): number[] {
   if (!isLuaTable(raw)) return [];
   const out: number[] = [];
-  const items: LuaValue[] = [
-    ...raw.array,
-    ...Object.keys(raw.entries)
-      .filter((k) => /^\d+$/.test(k))
-      .sort((a, b) => Number(a) - Number(b))
-      .map((k) => raw.entries[k] ?? null),
-  ];
-  for (const item of items) {
+  for (const item of orderedLuaTableValues(raw)) {
     if (!isLuaTable(item)) continue;
     const id = luaNumber(item.entries.id);
     if (id !== undefined && Number.isInteger(id) && id > 0) {

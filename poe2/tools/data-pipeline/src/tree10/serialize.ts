@@ -215,11 +215,6 @@ function serializeNode(node: Tree10Node): string {
   if (node.isQuestReward) fields.push("isQuestReward=true");
   if (node.isSkillOverride) fields.push("isSkillOverride=true");
   if (node.isSwitchable) fields.push("isSwitchable=true");
-  if (node.isOnlyImage) {
-    fields.push('activeEffectImage=""');
-  } else {
-    fields.push('icon=""');
-  }
   fields.push(`name=${quoteLuaString(node.name)}`);
   if (node.noRadius) fields.push("noRadius=true");
   if (node.attributeOptions !== undefined) {

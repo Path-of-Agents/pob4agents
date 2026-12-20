@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
+import { type AnalyzerWorker, createInMemorySlotHistory } from "@pob4agents/analyzer";
+import { isRecord } from "@pob4agents/core";
+import { parseRuneInstillCatalog, type RuneInstillCatalog } from "@pob4agents/solvers";
+import {
+  resolveSpiritQuestAbi,
+  runLiveSpiritAudit,
+} from "../src/daemon/handlers/rebalance_rune.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CATALOG_PATH = path.resolve(HERE, "../../../../assets/data/rune_instill_catalog.json.gz");
+
+function loadCatalog(): RuneInstillCatalog {
+  const raw: unknown = JSON.parse(zlib.gunzipSync(fs.readFileSync(CATALOG_PATH)).toString("utf8"));
+  const res = parseRuneInstillCatalog(raw);
+  assert.equal(res.ok, true);
+  if (!res.ok) {
+    throw new Error("failed to parse rune instill catalog");
+  }
+  return res.value;
+}
+
+function createSpiritMockWorker(opts: {
+  readonly configInputs: Readonly<Record<string, unknown>>;
+  readonly allocatedNodes: readonly number[];
+  readonly level?: number | undefined;
+}): { readonly worker: AnalyzerWorker; readonly calledMethods: string[] } {
+  const calledMethods: string[] = [];
+  const worker: AnalyzerWorker = {
+    slotName: "main",
+    lastGoodCode: "stub-code",
+    hasLoadedBuild: true,
+    slotHistory: createInMemorySlotHistory("main", "stub-code"),
+    isAlive: () => true,
+    getGeneration: () => 1,
+    getRequestCount: () => calledMethods.length,
+    getCaps: () => ({ cowSnapshot: true }),
+    async call(method: string): Promise<Record<string, unknown>> {
+      calledMethods.push(method);
+      switch (method) {
+        case "get_build_info":
+          return {
+            level: opts.level ?? 90,
+            ascendClassName: "Invoker",
+            treeVersion: "1_0",
+          };
+        case "get_stats":
+          return {
+            stats: {
+              Life: 2200,
+              Mana: 600,
+              EnergyShield: 500,
+              Spirit: 100,
+              SpiritReserved: 0,
+              SpiritUnreserved: 100,
+            },
+          };
+        case "list_skills":
+          return { mainSocketGroup: 1, groups: [], skillWeaponSets: [] };
+        case "list_config":
+          return { inputs: opts.configInputs, sections: [] };
+        case "get_notes":
+          return { text: "" };
+        case "get_spirit_breakdown":
+          return { entries: [], breakdownReservations: [] };
+        case "get_tree_state":
+          return { allocatedNodes: [...opts.allocatedNodes] };
+        default:
+          return {};
+      }
+    },
+  };
+  return { worker, calledMethods };
+}
+
+describe("live spirit handler dual-ABI quest detection", () => {
+  it("routes v0.27.0 engines (no Data/QuestRewards.lua) through tree_nodes even with non-empty unrelated configFlags", async () => {
+    const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-abi-v0270-"));
+    try {
+      fs.mkdirSync(path.join(tmpEngine, "PoE2", "Data"), { recursive: true });
+      assert.equal(resolveSpiritQuestAbi(tmpEngine), "tree_nodes");
+
+      const { worker, calledMethods } = createSpiritMockWorker({
+        configInputs: { enemyIsBoss: "Pinnacle", conditionKilledRecently: true },
+        allocatedNodes: [46213], // Act 1 +30 allocated; Act 3 (+30), Act 5 (+40), Logbook #7753 (+10) missing
+      });
+      const out = await runLiveSpiritAudit(worker, {
+        target: "main",
+        metric: "CombinedDPS",
+        fullRepack: false,
+        catalog: loadCatalog(),
+        engineDir: tmpEngine,
+      });
+
+      assert.equal(calledMethods.includes("get_tree_state"), true);
+      assert.equal(out.missingSpiritCommand, undefined);
+      assert.ok(Array.isArray(out.missingCampaignSpirit));
+      const missing = out.missingCampaignSpirit
+        .filter((item): item is Record<string, unknown> => isRecord(item))
+        .map((item) => ({
+          configVar: typeof item.configVar === "string" ? item.configVar : "",
+          spiritGain: typeof item.spiritGain === "number" ? item.spiritGain : 0,
+        }));
+      assert.equal(missing.length, 3);
+      assert.equal(
+        missing.reduce((acc, q) => acc + q.spiritGain, 0),
+        80,
+      );
+      assert.ok(
+        missing.some(
+          (q) =>
+            q.configVar === "QuestFlagRewardPassiveLogbookQuestRune3Used" && q.spiritGain === 10,
+        ),
+      );
+    } finally {
+      fs.rmSync(tmpEngine, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps v0.26.0 engines (with Data/QuestRewards.lua) on legacy config ABI without falsely flagging #7753", async () => {
+    const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-abi-v0260-"));
+    try {
+      const dataDir = path.join(tmpEngine, "PoE2", "Data");
+      fs.mkdirSync(dataDir, { recursive: true });
+      const act1Key = "questAct 1FreythornKing In The Mists";
+      const act3Key = "questAct 3Azak BogIgnagduk";
+      const interludeKey = "questInterlude 3Kriar VillageLythara";
+      fs.writeFileSync(
+        path.join(dataDir, "QuestRewards.lua"),
+        `return { Quests = { { Act = 1, Area = "Freythorn", Type = "Spirit", Stat = "+30 to Spirit", useConfig = true, Key = "${act1Key}" } } }\n`,
+        "utf8",
+      );
+      assert.equal(resolveSpiritQuestAbi(tmpEngine), "quest_rewards_lua");
+      assert.equal(
+        resolveSpiritQuestAbi(path.join(tmpEngine, "nonexistent-mock-engine")),
+        "quest_rewards_lua",
+      );
+
+      // Empty campaign flags on v0.26.0 must stay empty (never fall back to tree nodes / #7753)
+      const emptyCase = createSpiritMockWorker({
+        configInputs: { enemyIsBoss: "Pinnacle" },
+        allocatedNodes: [],
+      });
+      const emptyOut = await runLiveSpiritAudit(emptyCase.worker, {
+        target: "main",
+        metric: "CombinedDPS",
+        fullRepack: false,
+        catalog: loadCatalog(),
+        engineDir: tmpEngine,
+      });
+      assert.equal(emptyCase.calledMethods.includes("get_tree_state"), false);
+      assert.deepEqual(emptyOut.missingCampaignSpirit, []);
+      assert.equal(emptyOut.missingSpiritCommand, undefined);
+
+      // Explicit false campaign flag on v0.26.0 reports legacy quest + configVars command
+      const missingCase = createSpiritMockWorker({
+        configInputs: {
+          [act1Key]: false,
+          [act3Key]: true,
+          [interludeKey]: true,
+        },
+        allocatedNodes: [],
+      });
+      const missingOut = await runLiveSpiritAudit(missingCase.worker, {
+        target: "main",
+        metric: "CombinedDPS",
+        fullRepack: false,
+        catalog: loadCatalog(),
+        engineDir: tmpEngine,
+      });
+      assert.ok(Array.isArray(missingOut.missingCampaignSpirit));
+      const missing = missingOut.missingCampaignSpirit
+        .filter((item): item is Record<string, unknown> => isRecord(item))
+        .map((item) => ({
+          configVar: typeof item.configVar === "string" ? item.configVar : "",
+          spiritGain: typeof item.spiritGain === "number" ? item.spiritGain : 0,
+        }));
+      assert.equal(missing.length, 1);
+      assert.equal(missing[0]?.configVar, act1Key);
+      assert.equal(missing[0]?.spiritGain, 30);
+      assert.equal(typeof missingOut.missingSpiritCommand, "string");
+      assert.ok(String(missingOut.missingSpiritCommand).includes(act1Key));
+    } finally {
+      fs.rmSync(tmpEngine, { recursive: true, force: true });
+    }
+  });
+});

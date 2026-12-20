@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { computeTotalDataDirBytes } from "../src/assets/ssot_staging.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../src/guards.js";
+import { parseLuaReturnTable } from "../src/lua/lua_reader.js";
 import { parseQuestRewardsFromTreeLua } from "../src/lua/parsers_quests_spectres.js";
 import { extractPob2LuaDataDir } from "../src/pipeline_runner.js";
 import { buildTree10Asset, runTree10Cli } from "../src/tree10/cli.js";
@@ -578,5 +579,15 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     assert.equal(diff.addedNodes.length, 1);
     assert.equal(diff.addedNodes[0]?.id, 7753);
     assert.match(formatTopologyDiffSummary(diff), /quest=1/);
+
+    // Empty name/stats/options quest node falls back to Node #<id> without failing schema min(1),
+    // and lua_reader.ts null-prototype tables resist ["__proto__"] pollution
+    const emptyQuestLua = `return { ["__proto__"] = { polluted = true }, nodes = { [99999] = { isQuestReward = true, name = "", stats = {}, options = {} } } }`;
+    const parsedProto = parseLuaReturnTable(emptyQuestLua);
+    assert.equal(Object.getPrototypeOf(parsedProto.entries), null);
+    assert.equal(Object.hasOwn(Object.prototype, "polluted"), false);
+    const emptyQuestRows = parseQuestRewardsFromTreeLua(emptyQuestLua);
+    assert.equal(emptyQuestRows.length, 1);
+    assert.equal(emptyQuestRows[0]?.reward, "Node #99999");
   });
 });

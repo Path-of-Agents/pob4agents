@@ -266,7 +266,6 @@ export {
 export {
   evaluateSharedAllocationEligibility,
   evaluateWeaponSetEligibility,
-  isSharedAllocationEligible,
   isStandaloneFreePassive,
   isWeaponSetEligible,
 } from "./tree/tree_eligibility.js";

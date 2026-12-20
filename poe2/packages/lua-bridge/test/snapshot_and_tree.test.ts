@@ -17,7 +17,6 @@ import {
   loadJewelSlotsFromTree,
   loadJewelSocketsFromTree,
   loadQuestKeysFromLua,
-  loadQuestRewardsDualAbi,
   loadTreeGrantedSkillsFromTree,
   loadTreeNodeCatalog,
   parseGoldRespecPricesFromLua,
@@ -28,7 +27,11 @@ import {
   statDrift,
   withCowSnapshot,
 } from "@pob4agents/lua-bridge";
-import { parseQuestRewardKeysFromLua, parseTreeGrantedSkillsFromLua } from "../src/tree/runtime.js";
+import {
+  loadQuestRewardsDualAbi,
+  parseQuestRewardKeysFromLua,
+  parseTreeGrantedSkillsFromLua,
+} from "../src/tree/runtime.js";
 
 interface MockBuildState {
   level: number;
@@ -721,19 +724,25 @@ describe("v0.27.0 dual-ABI quest rewards, isOnlyWeaponSet, and isHideConnection"
   it("excludes isHideConnection edges from adjacency while preserving standalone isQuestReward nodes", () => {
     const sampleTree = `return {
       classes = {
-        [1] = { integerId = 3, name = "Duelist", ascendancies = { [1] = { id = "Master at Arms", internalId = "Duelist1", name = "Master at Arms" } } }
+        [1] = { integerId = 3, name = "Duelist", ascendancies = { [1] = { id = "Master at Arms", internalId = "Duelist1", name = "Master at Arms" } } },
+        [2] = { integerId = 1, name = "Witch", ascendancies = { [1] = { id = "Blood Mage", internalId = "Witch2", name = "Blood Mage" } } }
       },
       nodes = {
         [50986] = { name = "DUELIST", classesStart = { "Duelist" }, connections = { [1] = { id = 97, orbit = 0 } }, stringId = "duelist_start" },
-        [97] = { name = "Attack", connections = {}, stringId = "duelist_1" },
+        [97] = { name = "Attack \\"Edge\\"", connections = {}, stats = { [1] = "10% increased \\"Quoted\\" Damage" }, stringId = "duelist_1" },
         [50042] = { name = "Manifold Master", ascendancyName = "Master at Arms", connections = { [1] = { id = 32805, orbit = 0 } }, stringId = "AscendancyDuelist1ThreeWeaponSetsNode_" },
         [32805] = { name = "Weapon Mastery: Ruin", ascendancyName = "Master at Arms", isFreeAllocate = true, isHideConnection = true, isOnlyWeaponSet = true, connections = {}, stringId = "AscendancyDuelist1Style1Choice1Notable2" },
-        [7753] = { name = "Uhtred's Boon", isFreeAllocate = true, isQuestReward = true, connections = {}, stats = { [1] = "+10 to Spirit" }, stringId = "QuestFlagRewardPassiveLogbookQuestRune3Used" }
+        [7753] = { name = "Uhtred's Boon", isFreeAllocate = true, isQuestReward = true, connections = {}, stats = { [1] = "+10 to Spirit" }, stringId = "QuestFlagRewardPassiveLogbookQuestRune3Used" },
+        [8415] = { name = "Sanguimancy", ascendancyName = "Blood Mage", isFreeAllocate = true, connections = { [1] = { id = 9999, orbit = 0 } }, stringId = "AscendancyWitch2Notable3" },
+        [9988] = { name = "Smith's Masterwork", ascendancyName = "Smith of Kitava", isFreeAllocate = true, connections = {}, stringId = "AscendancyWarrior3Notable6_0" }
       }
     }`;
     const parsedNodes = readTreeLuaNodes(sampleTree);
+    const n97 = parsedNodes.find((n) => n.id === 97);
     const n32805 = parsedNodes.find((n) => n.id === 32805);
     const n7753 = parsedNodes.find((n) => n.id === 7753);
+    assert.equal(n97?.name, 'Attack "Edge"');
+    assert.deepEqual(n97?.stats, ['10% increased "Quoted" Damage']);
     assert.equal(n32805?.isOnlyWeaponSet, true);
     assert.equal(n32805?.isHideConnection, true);
     assert.equal(n7753?.isQuestReward, true);
@@ -746,9 +755,12 @@ describe("v0.27.0 dual-ABI quest rewards, isOnlyWeaponSet, and isHideConnection"
     assert.equal((graph.adjacency.get(50042) ?? []).includes(32805), false);
     assert.equal((graph.adjacency.get(32805) ?? []).includes(50042), false);
 
-    const disc = findDisconnectedPassiveNodes([50986, 97, 7753], graph, { className: "Duelist" });
-    assert.equal(disc.disconnectedNodesDropped, 0);
-    assert.deepEqual(disc.droppedNodeIds, []);
+    // Standalone isQuestReward #7753 is preserved; disconnected ascendancy isFreeAllocate #8415/#9988 are dropped
+    const disc = findDisconnectedPassiveNodes([50986, 97, 7753, 8415, 9988], graph, {
+      className: "Duelist",
+    });
+    assert.equal(disc.disconnectedNodesDropped, 2);
+    assert.deepEqual(disc.droppedNodeIds, [8415, 9988]);
   });
 
   it("loads QuestRewards.lua when present (v0.26.0) and falls back to 19 tree isQuestReward nodes (110 Spirit) when absent (v0.27.0)", () => {

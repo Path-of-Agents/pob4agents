@@ -330,7 +330,10 @@ export function findDisconnectedPassiveNodes(
 
   const isStandaloneFree = (id: number): boolean =>
     graph.validNodeIds.has(id) &&
-    (graph.questRewardNodeIds.has(id) || graph.freeAllocateNodeIds.has(id));
+    (graph.questRewardNodeIds.has(id) ||
+      (graph.freeAllocateNodeIds.has(id) &&
+        !graph.ascendancyNodeIds.has(id) &&
+        (graph.adjacency.get(id)?.length ?? 0) === 0));
 
   const droppedNodeIds = [...reqSet]
     .filter((id) => !visited.has(id) && !isStandaloneFree(id))

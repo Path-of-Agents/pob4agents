@@ -474,7 +474,10 @@ export function validateTreeRoute(input: TreeRouteValidateInput): TreeRouteValid
   for (const id of shared) {
     if (unknown.has(id)) continue;
     const nd = input.graph.nodes.get(id);
-    if (nd !== undefined && isStandaloneFreePassive(nd)) {
+    if (
+      nd !== undefined &&
+      isStandaloneFreePassive({ ...nd, hasPhysicalConnections: nd.neighbors.length > 0 })
+    ) {
       continue;
     }
     if (!connectedSharedMain.has(id) && !connectedSharedAsc.has(id)) {

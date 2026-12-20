@@ -34,6 +34,7 @@ export interface WeaponSetEligibilityInput {
   readonly isOnlyWeaponSet?: boolean | undefined;
   readonly isFreeAllocate?: boolean | undefined;
   readonly isHideConnection?: boolean | undefined;
+  readonly hasPhysicalConnections?: boolean | undefined;
   readonly disallowWeaponSet?: boolean | undefined;
   readonly kind?: string | undefined;
 }
@@ -125,7 +126,19 @@ export function isSharedAllocationEligible(node: WeaponSetEligibilityInput): boo
   return evaluateSharedAllocationEligibility(node).eligible;
 }
 
-/** True for standalone free-allocate nodes (e.g. `isQuestReward` or `isFreeAllocate`) exempt from main-tree connectivity and normal point cost. */
+/**
+ * True ONLY for standalone free-allocate non-ascendancy nodes exempt from main-tree connectivity:
+ * `isQuestReward` nodes, or isolated non-ascendancy `isFreeAllocate` nodes with zero physical
+ * connections (`hasPhysicalConnections === false`). Never exempts connected ascendancy nodes
+ * (e.g. `#8415` Sanguimancy, `#9988` Smith's Masterwork, `#28254` Sacred Unity).
+ */
 export function isStandaloneFreePassive(node: WeaponSetEligibilityInput): boolean {
-  return node.isQuestReward === true || node.isFreeAllocate === true;
+  if (node.isQuestReward === true) {
+    return true;
+  }
+  const isAsc =
+    node.isAscendancy === true ||
+    node.kind === "ascendancy" ||
+    (node.ascendancyName !== undefined && node.ascendancyName.trim().length > 0);
+  return node.isFreeAllocate === true && !isAsc && node.hasPhysicalConnections === false;
 }

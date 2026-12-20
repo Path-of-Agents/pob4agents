@@ -553,6 +553,18 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       assert.equal(withSpiritAndRes.source, "tree_nodes");
       assert.equal(withSpiritAndRes.missingSpiritTotal, 0);
       assert.deepEqual(withSpiritAndRes.missingResists, {});
+
+      // Offline 0_x treeVersion without engineDir must stay skipped and NEVER fall back to tree_1_0.lua.gz
+      const offline05 = auditCampaignQuestRewards({}, { treeVersion: "0_5", allocatedNodeIds: [] });
+      assert.equal(offline05.source, "skipped");
+      assert.equal(offline05.skipped, true);
+      assert.equal(offline05.missingSpiritTotal, 0);
+
+      // Offline 1_0 treeVersion with allocatedNodeIds audits bundled tree_1_0 quest nodes cleanly
+      const offline10 = auditCampaignQuestRewards({}, { treeVersion: "1_0", allocatedNodeIds: [] });
+      assert.equal(offline10.source, "tree_nodes");
+      assert.equal(offline10.checkedCount, 19);
+      assert.equal(offline10.missingSpiritTotal, 110);
     } finally {
       fs.rmSync(tmpEngine, { recursive: true, force: true });
     }
