@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { evaluateWeaponSetEligibility, type NodeUnlockContext } from "@pob4agents/game-data";
+import {
+  evaluateSharedAllocationEligibility,
+  evaluateWeaponSetEligibility,
+  isStandaloneFreePassive,
+  type NodeUnlockContext,
+} from "@pob4agents/game-data";
 import {
   MASTER_AT_ARMS_MAX_WEAPON_SET_POINTS,
   type TreeRouteConflictEntry,
@@ -8,6 +13,7 @@ import {
 import {
   bfsWithinSet,
   buildRouteUnlockContext,
+  countRoutePoints,
   hasManifoldMasterInGraph,
   isNodeAnointOnly,
   resolveAscendancyKeyForNode,
@@ -17,12 +23,7 @@ import {
   type WsNum,
 } from "./route_validate.js";
 import { steinerShortestPath } from "./steiner.js";
-import type {
-  TreeGraph,
-  TreeRoutePointSummary,
-  TreeRouteSolveInput,
-  TreeRouteSolveResult,
-} from "./types.js";
+import type { TreeGraph, TreeRouteSolveInput, TreeRouteSolveResult } from "./types.js";
 
 export { validateTreeRoute };
 
@@ -58,49 +59,6 @@ function compareWsCandidates(a: WsSolveCandidate, b: WsSolveCandidate): number {
     a.maxSingleWsPoints - b.maxSingleWsPoints ||
     (a.canonicalKey < b.canonicalKey ? -1 : a.canonicalKey > b.canonicalKey ? 1 : 0)
   );
-}
-
-function countRoutePoints(
-  graph: TreeGraph,
-  shared: readonly number[],
-  ws1: readonly number[],
-  ws2: readonly number[],
-  ws3: readonly number[],
-  wsCap: number,
-  weaponSetCount: 2 | 3,
-): TreeRoutePointSummary {
-  let sharedPoints = 0;
-  let ascendancyPoints = 0;
-  for (const id of shared) {
-    const nd = graph.nodes.get(id);
-    if (
-      nd === undefined ||
-      nd.isClassStart ||
-      nd.isAscendancyStart ||
-      nd.isMultipleChoiceOption === true ||
-      nd.isFreeAllocate === true
-    ) {
-      continue;
-    }
-    if (nd.isAscendancy) {
-      ascendancyPoints += 1;
-    } else {
-      sharedPoints += 1;
-    }
-  }
-  const ws1Points = ws1.length;
-  const ws2Points = ws2.length;
-  const ws3Points = ws3.length;
-  return {
-    sharedPoints,
-    ascendancyPoints,
-    ws1Points,
-    ws2Points,
-    ws3Points,
-    totalPassivePoints: sharedPoints + Math.max(ws1Points, ws2Points, ws3Points),
-    wsCap,
-    weaponSetCount,
-  };
 }
 
 function solveWsBranches(params: {
@@ -224,8 +182,10 @@ function screenRouteTargets(params: {
   readonly conflicts: TreeRouteConflictEntry[];
   readonly ineligible: TreeRouteIneligibleEntry[];
   readonly cleanWsTargets: Record<WsNum, number[]>;
+  readonly standaloneWsNodes: Record<WsNum, number[]>;
   readonly sharedMainTargetsBase: number[];
   readonly sharedAscTargets: number[];
+  readonly standaloneSharedNodes: number[];
 } {
   const unknown = new Set<number>();
   for (const id of [
@@ -262,6 +222,7 @@ function screenRouteTargets(params: {
 
   const ineligible: TreeRouteIneligibleEntry[] = [];
   const cleanWsTargets: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
+  const standaloneWsNodes: Record<WsNum, number[]> = { 1: [], 2: [], 3: [] };
   for (const k of [1, 2, 3] as const) {
     for (const id of params.rawWsTargets[k]) {
       if (unknown.has(id) || dupWsTargets.has(id)) continue;
@@ -276,16 +237,30 @@ function screenRouteTargets(params: {
         ineligible.push({ nodeId: id, set: k, reason: check.reason ?? "disallow_weapon_set" });
         continue;
       }
+      if (nd.isOnlyWeaponSet === true && nd.isFreeAllocate === true) {
+        standaloneWsNodes[k].push(id);
+        continue;
+      }
       cleanWsTargets[k].push(id);
     }
   }
 
   const sharedMainTargetsBase: number[] = [];
   const sharedAscTargets: number[] = [];
+  const standaloneSharedNodes: number[] = [];
   for (const id of params.sharedReq) {
     if (unknown.has(id) || ascMismatchSet.has(id)) continue;
     const nd = params.graph.nodes.get(id);
     if (nd === undefined) continue;
+    const sharedCheck = evaluateSharedAllocationEligibility(nd);
+    if (!sharedCheck.eligible) {
+      ineligible.push({ nodeId: id, set: 0, reason: sharedCheck.reason ?? "only_weapon_set" });
+      continue;
+    }
+    if (isStandaloneFreePassive({ ...nd, hasPhysicalConnections: nd.neighbors.length > 0 })) {
+      standaloneSharedNodes.push(id);
+      continue;
+    }
     if (nd.isAscendancy) sharedAscTargets.push(id);
     else sharedMainTargetsBase.push(id);
   }
@@ -294,8 +269,10 @@ function screenRouteTargets(params: {
     conflicts,
     ineligible,
     cleanWsTargets,
+    standaloneWsNodes,
     sharedMainTargetsBase,
     sharedAscTargets,
+    standaloneSharedNodes,
   };
 }
 
@@ -391,15 +368,21 @@ function runIterativeRouteSolve(params: {
 } {
   const mainForbid = new Set<number>(params.forbidSet);
   const ascForbid = new Set<number>(params.forbidSet);
+  const wsForbidBase = new Set<number>(params.forbidSet);
   for (const nd of params.graph.nodes.values()) {
-    if (nd.isAscendancy || nd.isMastery || isNodeAnointOnly(nd)) {
+    const nonTraversableSpecial = nd.isQuestReward === true || nd.isOnlyWeaponSet === true;
+    if (nd.isAscendancy || nd.isMastery || isNodeAnointOnly(nd) || nonTraversableSpecial) {
       mainForbid.add(nd.id);
     }
     if (
       !nd.isAscendancy ||
+      nonTraversableSpecial ||
       (params.ascKey.length > 0 && resolveAscendancyKeyForNode(nd) !== params.ascKey)
     ) {
       ascForbid.add(nd.id);
+    }
+    if (nonTraversableSpecial) {
+      wsForbidBase.add(nd.id);
     }
   }
 
@@ -460,7 +443,7 @@ function runIterativeRouteSolve(params: {
         2: params.cleanWsTargets[2].filter((id) => !connectedSharedSet.has(id)),
         3: params.cleanWsTargets[3].filter((id) => !connectedSharedSet.has(id)),
       },
-      forbidBase: params.forbidSet,
+      forbidBase: wsForbidBase,
       unlockContext: postSharedUnlockCtx,
       wsCap: params.wsCap,
     });
@@ -554,8 +537,10 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
     conflicts,
     ineligible,
     cleanWsTargets,
+    standaloneWsNodes,
     sharedMainTargetsBase,
     sharedAscTargets,
+    standaloneSharedNodes,
   } = screenRouteTargets({
     graph: input.graph,
     rootIds: input.rootIds,
@@ -583,10 +568,10 @@ export function solveTreeRoute(input: TreeRouteSolveInput): TreeRouteSolveResult
       unlockContext: input.unlockContext,
     });
 
-  const shared = sortedUniquePositiveInts([...sharedMain, ...sharedAsc]);
-  const ws1 = wsSolved.best.ws[1];
-  const ws2 = wsSolved.best.ws[2];
-  const ws3 = wsSolved.best.ws[3];
+  const shared = sortedUniquePositiveInts([...sharedMain, ...sharedAsc, ...standaloneSharedNodes]);
+  const ws1 = sortedUniquePositiveInts([...wsSolved.best.ws[1], ...standaloneWsNodes[1]]);
+  const ws2 = sortedUniquePositiveInts([...wsSolved.best.ws[2], ...standaloneWsNodes[2]]);
+  const ws3 = sortedUniquePositiveInts([...wsSolved.best.ws[3], ...standaloneWsNodes[3]]);
   const allAllocated = sortedUniquePositiveInts([...shared, ...ws1, ...ws2, ...ws3]);
   const points = countRoutePoints(input.graph, shared, ws1, ws2, ws3, wsCap, weaponSetCount);
 

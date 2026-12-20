@@ -524,4 +524,58 @@ describe("@pob4agents/analyzer — core inspection, golden summary/diagnose & de
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
+
+  it("audits v0.27.0 tree isQuestReward nodes (19 nodes, 110 Spirit) when Data/QuestRewards.lua is absent", () => {
+    const tmpEngine = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-v0270-quest-abi-"));
+    try {
+      fs.mkdirSync(path.join(tmpEngine, "PoE2", "Data"), { recursive: true });
+      // No Data/QuestRewards.lua -> falls back to bundled/native tree_1_0 isQuestReward nodes
+      const missingAll = auditCampaignQuestRewards(
+        {},
+        { engineDir: tmpEngine, allocatedNodeIds: [] },
+      );
+      assert.equal(missingAll.source, "tree_nodes");
+      assert.equal(missingAll.skipped, false);
+      assert.equal(missingAll.checkedCount, 19);
+      assert.equal(missingAll.missingSpiritTotal, 110);
+      assert.equal(missingAll.missingResists.Fire, 15);
+      assert.equal(missingAll.missingResists.Cold, 15);
+      assert.equal(missingAll.missingResists.Lightning, 15);
+
+      // All 4 Spirit nodes (46213 +30, 14354 +30, 55625 +40, 7753 Uhtred's Boon +10) & Res nodes allocated
+      const withSpiritAndRes = auditCampaignQuestRewards(
+        {},
+        {
+          engineDir: tmpEngine,
+          allocatedNodeIds: [46213, 14354, 55625, 7753, 34570, 49308, 49123, 44745],
+        },
+      );
+      assert.equal(withSpiritAndRes.source, "tree_nodes");
+      assert.equal(withSpiritAndRes.missingSpiritTotal, 0);
+      assert.deepEqual(withSpiritAndRes.missingResists, {});
+
+      // Missing allocatedNodeIds (e.g. get_tree_state failure) under tree_nodes ABI must skip cleanly instead of false-flagging 19 nodes
+      const missingTreeState = auditCampaignQuestRewards({}, { engineDir: tmpEngine });
+      assert.equal(missingTreeState.source, "skipped");
+      assert.equal(missingTreeState.skipped, true);
+      assert.equal(missingTreeState.checkedCount, 0);
+      assert.equal(missingTreeState.missingSpiritTotal, 0);
+      assert.deepEqual(missingTreeState.missedRewards, []);
+      assert.match(missingTreeState.skipReason ?? "", /allocatedNodeIds|tree state/i);
+
+      // Offline 0_x treeVersion without engineDir must stay skipped and NEVER fall back to tree_1_0.lua.gz
+      const offline05 = auditCampaignQuestRewards({}, { treeVersion: "0_5", allocatedNodeIds: [] });
+      assert.equal(offline05.source, "skipped");
+      assert.equal(offline05.skipped, true);
+      assert.equal(offline05.missingSpiritTotal, 0);
+
+      // Offline 1_0 treeVersion with allocatedNodeIds audits bundled tree_1_0 quest nodes cleanly
+      const offline10 = auditCampaignQuestRewards({}, { treeVersion: "1_0", allocatedNodeIds: [] });
+      assert.equal(offline10.source, "tree_nodes");
+      assert.equal(offline10.checkedCount, 19);
+      assert.equal(offline10.missingSpiritTotal, 110);
+    } finally {
+      fs.rmSync(tmpEngine, { recursive: true, force: true });
+    }
+  });
 });

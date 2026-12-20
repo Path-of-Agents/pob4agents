@@ -296,8 +296,10 @@ export const FACT_CARD_PROBE_ASSERTIONS: readonly FactCardProbeAssertion[] = [
     id: "spirit_quest_rewards_present",
     slug: "spirit_reservation_and_weapon_sets",
     kind: "lua_pattern",
-    description: "Data/QuestRewards.lua defines permanent +Spirit campaign rewards",
+    description:
+      "Data/QuestRewards.lua (v0.26.0) or TreeData/1_0/tree.lua (v0.27.0 isQuestReward) defines permanent +Spirit campaign rewards",
     target: "Data/QuestRewards.lua",
+    fallbackTargets: [{ target: "TreeData/1_0/tree.lua", key: "isQuestReward" }],
     key: "to Spirit",
     expected: true,
     comparator: "exists",

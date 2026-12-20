@@ -39,6 +39,7 @@ export {
   ENGINE_SUBDIR,
   GAME_ID,
   GAME_NAME,
+  inferQuestRewardActFromStringId,
   isTruthyEnv,
   LICENSE_SPDX,
   PACKAGE_NAME,

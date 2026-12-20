@@ -89,3 +89,46 @@ export function isTruthyEnv(value: string | undefined): boolean {
 
 export const POE2BRAIN_ATTRIBUTION =
   "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)" as const;
+
+/**
+ * Infer PoE2 1.0 campaign act number (1..5, or 6 for Expedition Logbook / endgame fallback)
+ * and display label from a PoB2 `TreeData/1_0/tree.lua` `isQuestReward` node's `stringId`.
+ */
+export function inferQuestRewardActFromStringId(stringId: string): {
+  readonly act: number;
+  readonly label: string;
+} {
+  const sid = stringId.toLowerCase();
+  if (sid.includes("logbookquestrune")) {
+    return { act: 6, label: "Expedition Logbook" };
+  }
+  if (
+    sid.includes("spiritdraught1") ||
+    sid.includes("manorgargoyle") ||
+    sid.includes("cronedrop")
+  ) {
+    return { act: 1, label: "Act 1" };
+  }
+  if (sid.includes("medallion") || sid.includes("kinarhashrine")) {
+    return { act: 2, label: "Act 2" };
+  }
+  if (
+    sid.includes("spiritdraught2") ||
+    sid.includes("soulcoreconsumable") ||
+    sid.includes("snakeladypotion")
+  ) {
+    return { act: 3, label: "Act 3" };
+  }
+  if (
+    sid.includes("tattoo") ||
+    sid.includes("navalicorpse") ||
+    sid.includes("act4totem") ||
+    sid.includes("justicescale")
+  ) {
+    return { act: 4, label: "Act 4" };
+  }
+  if (sid.includes("gemcrustskull") || sid.includes("waterwheelvial")) {
+    return { act: 5, label: "Act 5" };
+  }
+  return { act: 6, label: "Campaign" };
+}

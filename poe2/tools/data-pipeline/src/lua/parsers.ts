@@ -28,9 +28,19 @@ import {
   parseLuaIndexedTable,
   parseLuaReturnTable,
 } from "./lua_reader.js";
-import { parseQuestRewardsLua, parseSpectresLua } from "./parsers_quests_spectres.js";
+import {
+  loadQuestRewardsFromTreeDir,
+  parseQuestRewardsFromTreeLua,
+  parseQuestRewardsLua,
+  parseSpectresLua,
+} from "./parsers_quests_spectres.js";
 
-export { parseQuestRewardsLua, parseSpectresLua };
+export {
+  loadQuestRewardsFromTreeDir,
+  parseQuestRewardsFromTreeLua,
+  parseQuestRewardsLua,
+  parseSpectresLua,
+};
 
 /**
  * Exact 32 PoE1 dormant currency items from `weights_overrides.json`

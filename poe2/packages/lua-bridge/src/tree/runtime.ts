@@ -20,9 +20,15 @@ import {
 } from "./overlay.js";
 
 export {
+  type LoadedQuestRewardsDualAbi,
+  type LoadTreeQuestRewardOptions,
   loadQuestKeysFromLua,
+  loadQuestRewardNodesFromTree,
+  loadQuestRewardsDualAbi,
   parseQuestRewardKeysFromLua,
+  parseQuestRewardNodesFromTreeLua,
   type QuestRewardKeys,
+  type TreeQuestRewardNode,
 } from "./quest_rewards.js";
 
 const LUA_INT_ID_RE = /(?:\[\s*"integerId"\s*\]|\bintegerId\b)\s*=\s*(\d+)/;

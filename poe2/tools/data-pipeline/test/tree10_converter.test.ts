@@ -8,9 +8,14 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { computeTotalDataDirBytes } from "../src/assets/ssot_staging.js";
 import { TOTAL_BUNDLE_BUDGET_BYTES } from "../src/guards.js";
+import { parseLuaReturnTable } from "../src/lua/lua_reader.js";
+import { parseQuestRewardsFromTreeLua } from "../src/lua/parsers_quests_spectres.js";
+import { extractPob2LuaDataDir } from "../src/pipeline_runner.js";
 import { buildTree10Asset, runTree10Cli } from "../src/tree10/cli.js";
 import { convertGggTree10Data } from "../src/tree10/convert.js";
 import { gzipTree10Lua, serializeTree10Lua } from "../src/tree10/serialize.js";
+import { slimUpstreamTree10Lua } from "../src/tree10/sync_upstream_tree.js";
+import { diffTreeLuaTopology, formatTopologyDiffSummary } from "../src/tree10/topology_diff.js";
 import {
   cleanTreeText,
   TREE_1_0_JEWEL_RADIUS,
@@ -469,19 +474,60 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     let notables = 0;
     let keystones = 0;
     let jewelSockets = 0;
+    let containJewelSocket = 0;
     let ascStarts = 0;
+    let questRewards = 0;
+    let onlyWeaponSet = 0;
+    let hideConnection = 0;
+    let blightedNodes = 0;
+    let withStringId = 0;
     for (const line of nodeLines) {
       if (line.includes("isNotable=true")) notables += 1;
       if (line.includes("isKeystone=true")) keystones += 1;
       if (line.includes("isJewelSocket=true")) jewelSockets += 1;
+      if (line.includes("containJewelSocket=true")) containJewelSocket += 1;
       if (line.includes("isAscendancyStart=true")) ascStarts += 1;
+      if (line.includes("isQuestReward=true")) questRewards += 1;
+      if (line.includes("isOnlyWeaponSet=true")) onlyWeaponSet += 1;
+      if (line.includes("isHideConnection=true")) hideConnection += 1;
+      if (line.includes("isBlighted=true")) blightedNodes += 1;
+      if (line.includes('stringId="')) withStringId += 1;
     }
 
     assert.ok(nodeLines.length >= 5400, `expected >= 5400 nodes, got ${nodeLines.length}`);
     assert.equal(notables, 1326, "expected exact 1,326 notables");
     assert.equal(keystones, 38, "expected exact 38 keystones");
-    assert.equal(jewelSockets, 67, "expected exact 67 jewel sockets");
+    assert.equal(jewelSockets, 66, "expected exact 66 standalone jewel sockets");
+    assert.equal(
+      containJewelSocket,
+      1,
+      "expected 1 containJewelSocket (#17788 Crystalline Phylactery)",
+    );
     assert.equal(ascStarts, 26, "expected 26 ascendancy start nodes");
+    assert.equal(questRewards, 19, "expected exact 19 isQuestReward passive nodes");
+    assert.equal(onlyWeaponSet, 7, "expected exact 7 isOnlyWeaponSet Master at Arms nodes");
+    assert.equal(hideConnection, 7, "expected exact 7 isHideConnection Master at Arms nodes");
+    assert.equal(blightedNodes, 23, "expected exact 23 isBlighted anoint-only/sinister nodes");
+    assert.equal(withStringId, nodeLines.length, "expected every node to preserve stringId");
+    const line3663 = nodeLines.find((l) => l.startsWith("[3663]={"));
+    assert.ok(
+      line3663?.includes("isBlighted=true"),
+      "Kaom's Blessing (#3663) must preserve isBlighted=true",
+    );
+
+    // Exploit edge 37084 <-> 58815 is broken and obsolete Warband nodes 19007/19993/20051 are removed from top-level nodes
+    const line37084 = nodeLines.find((l) => l.startsWith("[37084]={"));
+    const line58815 = nodeLines.find((l) => l.startsWith("[58815]={"));
+    assert.ok(line37084 !== undefined && line58815 !== undefined);
+    assert.equal(line37084.includes("id=58815"), false, "37084 must not connect to 58815");
+    assert.equal(line58815.includes("id=37084"), false, "58815 must not connect to 37084");
+    for (const removedId of [19007, 19993, 20051]) {
+      assert.equal(
+        nodeLines.some((l) => l.startsWith(`[${removedId}]={`)),
+        false,
+        `obsolete Warband node ${removedId} must not exist as a top-level node`,
+      );
+    }
 
     // Classes & new 1.0 ascendancies
     for (const token of [
@@ -498,5 +544,58 @@ describe("@pob4agents/data-pipeline GGG 1.0 passive tree converter", () => {
     ]) {
       assert.ok(luaText.includes(token), `expected ${token} in tree_1_0.lua`);
     }
+  });
+
+  it("extracts 19 tree quest rewards (110 Spirit), diffs topology, and slims upstream tree.lua cleanly", () => {
+    const dataDir = resolveRepoAssetsDataDir();
+    const luaText = gunzipSync(fs.readFileSync(path.join(dataDir, "tree_1_0.lua.gz"))).toString(
+      "utf8",
+    );
+    const rewards = parseQuestRewardsFromTreeLua(luaText);
+    assert.equal(rewards.length, 19);
+    const totalSpirit = rewards
+      .filter((r) => r.rewardType === "Spirit")
+      .reduce((acc, r) => acc + (r.amount ?? 0), 0);
+    assert.equal(totalSpirit, 110);
+    assert.ok(rewards.some((r) => r.id.includes("7753") && r.amount === 10));
+
+    // pipeline_runner fallback: when Data/QuestRewards.lua is missing, extract from TreeData/1_0/tree.lua
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-pipeline-tree-quests-"));
+    try {
+      fs.mkdirSync(path.join(tmpRoot, "Data"), { recursive: true });
+      fs.mkdirSync(path.join(tmpRoot, "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(path.join(tmpRoot, "TreeData", "1_0", "tree.lua"), luaText, "utf8");
+      const extracted = extractPob2LuaDataDir(path.join(tmpRoot, "Data"), tmpRoot);
+      assert.equal(extracted.questRewards.length, 19);
+      assert.equal(extracted.questRewards[0]?.formatVersion, "tree_nodes_1_0");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+
+    // slimUpstreamTree10Lua & diffTreeLuaTopology on minimal upstream fixture with UI fields & flag changes
+    const baseLua = `return { classes={[1]={integerId=3,name="Duelist",base_str=11,base_dex=11,base_int=7,ascendancies={[1]={id="Master at Arms",internalId="Duelist1",name="Master at Arms"}}}}, groups={[1]={nodes={[1]=37084,[2]=58815},orbits={[1]=0},x=0,y=0}}, jewelSlots={}, nodes={[37084]={connections={[1]={id=58815,orbit=0}},group=1,name="A",orbit=0,orbitIndex=0,skill=37084,stats={},stringId="a"},[58815]={connections={},group=1,name="B",orbit=0,orbitIndex=0,skill=58815,stats={},stringId="b"}}, tree="Default" }`;
+    const candLua = `return { ddsCoords={foo=1}, classes={[1]={background={bg={width=2000}},integerId=3,name="Duelist",base_str=11,base_dex=11,base_int=7,ascendancies={[1]={id="Master at Arms",internalId="Duelist1",name="Master at Arms"}}}}, groups={[1]={nodes={[1]=37084,[2]=58815},orbits={[1]=0},x=0,y=0}}, jewelSlots={}, nodes={[37084]={connections={},flavourText="ui",group=1,name="A",orbit=0,orbitIndex=0,skill=37084,stats={},stringId="a"},[58815]={connections={},group=1,name="B",orbit=0,orbitIndex=0,skill=58815,stats={},stringId="b"},[7753]={connections={},group=1,isFreeAllocate=true,isQuestReward=true,name="Uhtred's Boon",orbit=0,orbitIndex=0,skill=7753,stats={[1]="+10 to Spirit"},stringId="QuestFlagRewardPassiveLogbookQuestRune3Used"}}, tree="Default" }`;
+    const slimmed = serializeTree10Lua(slimUpstreamTree10Lua(candLua));
+    assert.equal(slimmed.includes("ddsCoords"), false);
+    assert.equal(slimmed.includes("flavourText"), false);
+    assert.equal(slimmed.includes('name="Marauder"'), true);
+    assert.equal(slimmed.includes('name="Templar"'), true);
+    assert.equal(slimmed.includes("isQuestReward=true"), true);
+
+    const diff = diffTreeLuaTopology(baseLua, slimmed);
+    assert.deepEqual(diff.removedEdges, [[37084, 58815]]);
+    assert.equal(diff.addedNodes.length, 1);
+    assert.equal(diff.addedNodes[0]?.id, 7753);
+    assert.match(formatTopologyDiffSummary(diff), /quest=1/);
+
+    // Empty name/stats/options quest node falls back to Node #<id> without failing schema min(1),
+    // and lua_reader.ts null-prototype tables resist ["__proto__"] pollution
+    const emptyQuestLua = `return { ["__proto__"] = { polluted = true }, nodes = { [99999] = { isQuestReward = true, name = "", stats = {}, options = {} } } }`;
+    const parsedProto = parseLuaReturnTable(emptyQuestLua);
+    assert.equal(Object.getPrototypeOf(parsedProto.entries), null);
+    assert.equal(Object.hasOwn(Object.prototype, "polluted"), false);
+    const emptyQuestRows = parseQuestRewardsFromTreeLua(emptyQuestLua);
+    assert.equal(emptyQuestRows.length, 1);
+    assert.equal(emptyQuestRows[0]?.reward, "Node #99999");
   });
 });
