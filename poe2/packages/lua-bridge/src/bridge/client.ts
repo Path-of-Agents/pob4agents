@@ -18,6 +18,7 @@ import type { EvalNodePathsRequest, EvalNodePathsResponse } from "@pob4agents/sc
 import { buildEngineLaunchSpec, type EngineLaunchSpec } from "../engine_command.js";
 import { BuildStateTracker } from "./build_state.js";
 import { type EngineCaps, parseEngineCaps } from "./caps.js";
+import { buildPostProbeStartupCalls } from "./cn_override_loader.js";
 import { callEvalNodePaths } from "./eval_node_paths.js";
 import type { EngineCall, EngineMethod, EngineMethodParams } from "./methods.js";
 import {
@@ -344,17 +345,19 @@ export class BridgeClient implements BridgeTransport {
         // Minimal/mock hosts may omit the version RPC.
       }
     }
-    if (this.locale && this.caps.localeSwitch === true) {
+    const postProbeCalls = buildPostProbeStartupCalls({
+      cnOverrideCap: this.caps.cnOverride === true,
+      localeSwitchCap: this.caps.localeSwitch === true,
+      locale: this.locale,
+      assetsDir: this.options.assetsDir,
+      execPath: this.options.execPath,
+      env: this.options.env,
+    });
+    if (postProbeCalls.length > 0) {
       try {
-        await this.sendBatchDirect(
-          [{ method: "set_locale", params: { lang: this.locale } }],
-          5_000,
-        );
+        await this.sendBatchDirect(postProbeCalls, 10_000);
       } catch (err) {
-        if (this.closing || !this.isAlive()) {
-          throw toBridgeAppError(err);
-        }
-        // Non-fatal locale sync.
+        if (this.closing || !this.isAlive()) throw toBridgeAppError(err);
       }
     }
   }

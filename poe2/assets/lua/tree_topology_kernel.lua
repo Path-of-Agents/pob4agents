@@ -19,7 +19,7 @@ local function active_locale_key()
 	if type(loc) == "table" then
 		if loc.translate == false or loc.lang == "en" then return "en" end
 		if type(loc.lang) == "string" and loc.lang ~= "" then
-			return loc.lang .. ":" .. (loc.dictLoaded == true and "1" or "0")
+			return loc.lang .. ":" .. (loc.dictLoaded == true and "1" or "0") .. ":" .. tostring(loc.cnOverrideRev or 0)
 		end
 	end
 	return (type(PobToolsTranslateDisplay) == "function") and "zh" or "en"

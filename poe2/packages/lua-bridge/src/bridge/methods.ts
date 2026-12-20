@@ -7,6 +7,7 @@
  * Results stay records that callers narrow. Add a method here before calling it.
  */
 
+import type { OfficialCnOverridePayload } from "@pob4agents/game-data";
 import type { EvalNodePathsRequest, EvalUnallocatedNotablesRequest } from "@pob4agents/schema";
 
 type NoParams = Readonly<Record<string, never>>;
@@ -15,6 +16,8 @@ export type EngineMethodParams = {
   // Engine and session
   version: NoParams;
   set_locale: { readonly lang: string };
+  set_cn_override: OfficialCnOverridePayload;
+  translate_text: { readonly text: string };
   get_engine_diagnostics: NoParams;
   pump: { readonly seconds: number };
 

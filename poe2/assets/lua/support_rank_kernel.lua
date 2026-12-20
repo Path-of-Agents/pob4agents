@@ -19,6 +19,19 @@ local function finite_num(v)
 	return v
 end
 
+local function gem_tr_zh(gid, name)
+	if type(name) ~= "string" or name == "" then return nil end
+	if type(PobToolsGemNameZh) == "function" then
+		local zh = PobToolsGemNameZh(gid, name)
+		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
+	end
+	if type(PobToolsTranslateDisplay) == "function" then
+		local zh = PobToolsTranslateDisplay(name)
+		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
+	end
+	return nil
+end
+
 local function shallow_copy(t)
 	if type(t) ~= "table" then return t end
 	local out = {}
@@ -248,8 +261,9 @@ local function build_eval_row(gd, cand_name, gem_inst, cand_lvl, cand_qual, eff,
 	local ehp_d = cand_m.ehp - ref_m.ehp
 	local sp_d = cand_m.spiritUnreserved - ref_m.spiritUnreserved
 	local mana_d = cand_m.manaCost - ref_m.manaCost
-	return {
-		name = gd.name or cand_name,
+	local display_name = gd.name or cand_name
+	local row = {
+		name = display_name,
 		gemId = gd.id,
 		grantedEffectId = gd.grantedEffectId,
 		level = gem_inst.level or cand_lvl,
@@ -266,6 +280,9 @@ local function build_eval_row(gd, cand_name, gem_inst, cand_lvl, cand_qual, eff,
 		manaCostAfter = cand_m.manaCost,
 		manaCostDelta = mana_d,
 	}
+	local name_zh = gem_tr_zh(gd.grantedEffectId or gd.id, display_name)
+	if name_zh ~= nil then row.nameZh = name_zh end
+	return row
 end
 
 local function eval_candidate_full(build, st, ct, sg, saved_gems, saved_flags, replace_idx, gem_inst, base_metrics, gd, cand_name, cand_lvl, cand_qual)

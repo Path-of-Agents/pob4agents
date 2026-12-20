@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import zlib from "node:zlib";
 import {
   isRecord,
   isUnknownArray,
@@ -13,6 +14,7 @@ import {
   readOptionalString,
   xmlToShareCode,
 } from "@pob4agents/core";
+import { UNTRANSLATED_CN_MARKER } from "@pob4agents/game-data";
 import {
   BridgeClient,
   findTreeLua,
@@ -20,6 +22,7 @@ import {
   loadClassSpecsFromTree,
   locatePoe2Assets,
 } from "@pob4agents/lua-bridge";
+import { loadOfficialCnOverrideBundle } from "../src/bridge/cn_override_loader.js";
 import { readTreeLuaNodes } from "../src/tree/nodes.js";
 import { runLuajitHarness } from "./live_engine_lua_harness.js";
 
@@ -69,7 +72,7 @@ describe("live headless LuaJIT locale switching and Gemling alt-quality RPCs", (
   const liveEngineDir = resolveLiveEngineDir();
   const hasRealEngine = liveEngineDir.length > 0;
 
-  it("verifies zh_translate.lua lazy dictionary and TW-fallback loading on real LuaJIT", {
+  it("verifies zh_translate.lua lazy loading, CN override priority, and abolished zh-CN TW fallback on real LuaJIT", {
     skip: !hasRealEngine,
   }, () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-zh-lazy-"));
@@ -81,12 +84,12 @@ describe("live headless LuaJIT locale switching and Gemling alt-quality RPCs", (
       fs.mkdirSync(twDir, { recursive: true });
       fs.writeFileSync(
         path.join(cnDir, "ui.json"),
-        JSON.stringify({ entries: { "CN Direct": "简中直出" } }),
+        JSON.stringify({ entries: { "CN Direct": "简中直出", "Stale Entry": "旧版停更译名" } }),
         "utf8",
       );
       fs.writeFileSync(
         path.join(twDir, "pob_manual.json"),
-        JSON.stringify({ entries: { "TW Fallback Entry": "繁體後備詞條" } }),
+        JSON.stringify({ entries: { "TW Only Entry": "繁體專屬詞條" } }),
         "utf8",
       );
 
@@ -100,17 +103,45 @@ zt.install_pre_bridge(${JSON.stringify(posixDataRoot)}, { lang = "zh-CN" })
 local after_install = zt.get_locale()
 local cn_hit = zt.translate_display("CN Direct")
 local after_cn = zt.set_locale("zh-CN")
-local tw_hit = zt.translate_display("TW Fallback Entry")
-local after_tw = zt.set_locale("zh-CN")
+-- Missing CN term present only in zh-rTW MUST NOT silently fall back to TW
+local tw_only_in_cn = zt.translate_display("TW Only Entry")
+local tw_only_status = zt.translate_with_status("TW Only Entry")
+local after_miss = zt.set_locale("zh-CN")
+-- Inject official CN override: overrides stale zh-rCN and rescues missing entry
+local ov_res = zt.set_cn_override({
+  gems = { ["New 1.0 Gem"] = "国服新宝石" },
+  merged = { ["Stale Entry"] = "官方国服覆盖" },
+})
+local stale_after_ov = zt.translate_with_status("Stale Entry")
+local rescued_gem = _G.PobToolsGemNameZh(nil, "New 1.0 Gem")
+-- Transient bridge.lua PobToolsSetDrawOverride(nil) must NEVER clear cn_override
+_G.PobToolsSetDrawOverride({ ["Stale Entry"] = "临时绘制覆盖" })
+local during_draw_ov = zt.translate_display("Stale Entry")
+_G.PobToolsSetDrawOverride(nil)
+local after_draw_ov = zt.translate_display("Stale Entry")
+-- zh-TW stays pure TW and is completely unaffected by cn_override
+local tw_state = zt.set_locale("zh-TW")
+local tw_pure = zt.translate_display("TW Only Entry")
+local tw_no_cn_leak = zt.translate_display("New 1.0 Gem")
+-- en passes through unchanged
 local en_state = zt.set_locale("en")
-local en_pass = zt.translate_display("CN Direct")
+local en_pass = zt.translate_with_status("CN Direct")
 io.stdout:write(dkjson.encode({
   loadedAfterInstall = after_install.dictLoaded,
   cnHit = cn_hit,
   loadedAfterCn = after_cn.dictLoaded,
   twFallbackAfterCn = after_cn.twFallback == true,
-  twHit = tw_hit,
-  twFallbackAfterTw = after_tw.twFallback == true,
+  twOnlyInCn = tw_only_in_cn,
+  twOnlyStatus = tw_only_status,
+  twFallbackAfterMiss = after_miss.twFallback == true,
+  ovApplied = ov_res.applied,
+  staleAfterOv = stale_after_ov,
+  rescuedGem = rescued_gem,
+  duringDrawOv = during_draw_ov,
+  afterDrawOv = after_draw_ov,
+  twLang = tw_state.lang,
+  twPure = tw_pure,
+  twNoCnLeak = tw_no_cn_leak,
   enTranslate = en_state.translate,
   enPass = en_pass,
 }), "\\n")
@@ -121,12 +152,274 @@ io.stdout:flush()
       assert.equal(ownValue(res, "cnHit"), "简中直出");
       assert.equal(ownValue(res, "loadedAfterCn"), true);
       assert.equal(ownValue(res, "twFallbackAfterCn"), false);
-      assert.equal(typeof ownValue(res, "twHit"), "string");
-      assert.notEqual(ownValue(res, "twHit"), "TW Fallback Entry");
-      assert.equal(ownValue(res, "twFallbackAfterTw"), true);
+      assert.equal(ownValue(res, "twOnlyInCn"), "TW Only Entry");
+      assert.equal(ownValue(res, "twFallbackAfterMiss"), false);
+      const missStatus = ownValue(res, "twOnlyStatus");
+      assert.ok(isRecord(missStatus));
+      assert.equal(readOptionalBoolean(missStatus, "matched"), false);
+      assert.equal(readOptionalBoolean(missStatus, "untranslated"), true);
+      assert.equal(readOptionalString(missStatus, "source"), "untranslated");
+      assert.equal(readOptionalString(missStatus, "translated"), "TW Only Entry");
+      assert.equal(
+        readOptionalString(missStatus, "displayText"),
+        `TW Only Entry ${UNTRANSLATED_CN_MARKER}`,
+      );
+      assert.equal(ownValue(res, "ovApplied"), 2);
+      const staleStatus = ownValue(res, "staleAfterOv");
+      assert.ok(isRecord(staleStatus));
+      assert.equal(readOptionalString(staleStatus, "translated"), "官方国服覆盖");
+      assert.equal(readOptionalString(staleStatus, "source"), "cn_override");
+      assert.equal(readOptionalBoolean(staleStatus, "untranslated"), false);
+      assert.equal(ownValue(res, "rescuedGem"), "国服新宝石");
+      assert.equal(ownValue(res, "duringDrawOv"), "临时绘制覆盖");
+      assert.equal(ownValue(res, "afterDrawOv"), "官方国服覆盖");
+      assert.equal(ownValue(res, "twLang"), "zh-TW");
+      assert.equal(ownValue(res, "twPure"), "繁體專屬詞條");
+      assert.equal(ownValue(res, "twNoCnLeak"), "New 1.0 Gem");
       assert.equal(ownValue(res, "enTranslate"), false);
-      assert.equal(ownValue(res, "enPass"), "CN Direct");
+      const enPass = ownValue(res, "enPass");
+      assert.ok(isRecord(enPass));
+      assert.equal(readOptionalString(enPass, "translated"), "CN Direct");
+      assert.equal(readOptionalBoolean(enPass, "untranslated"), false);
     } finally {
+      fs.rmSync(runtimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("lifts live zh-CN coverage across 1.0 Gems/Keystones/Notables/Ascendancy and passes official CN support names through support_rank_kernel.lua", {
+    skip: !hasRealEngine,
+  }, async () => {
+    const assets = locatePoe2Assets();
+    const cnBundle = loadOfficialCnOverrideBundle({ dataDir: assets.dataDir });
+    assert.ok(cnBundle !== null, "expected 4-goldmine CN override bundle");
+
+    // 1. Measure exact before/after zh-CN coverage in real LuaJIT against real engine Data/Gems.lua + tree_1_0.lua.gz
+    const gemsLuaPath = path.join(liveEngineDir, "PoE2", "Data", "Gems.lua");
+    assert.ok(fs.existsSync(gemsLuaPath), `expected engine Gems.lua at ${gemsLuaPath}`);
+    const gemNames = new Set<string>();
+    for (const m of fs.readFileSync(gemsLuaPath, "utf8").matchAll(/\bname\s*=\s*"([^"]+)"/g)) {
+      if (m[1]) gemNames.add(m[1]);
+    }
+    const treeLua = zlib
+      .gunzipSync(fs.readFileSync(path.join(assets.dataDir, "tree_1_0.lua.gz")))
+      .toString("utf8");
+    const treeNodes = readTreeLuaNodes(treeLua);
+    const keystones = new Set<string>();
+    const notables = new Set<string>();
+    const ascendancyNotables = new Set<string>();
+    for (const node of treeNodes) {
+      if (node.isAscendancyStart || node.name.startsWith("[")) continue;
+      if (node.ascendancyName && node.isNotable) ascendancyNotables.add(node.name);
+      else if (!node.ascendancyName && node.isKeystone) keystones.add(node.name);
+      else if (!node.ascendancyName && node.isNotable) notables.add(node.name);
+    }
+
+    const covRuntimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-zh-cov-"));
+    try {
+      const probeInputPath = path.join(covRuntimeDir, "probe_input.json");
+      fs.writeFileSync(
+        probeInputPath,
+        JSON.stringify({
+          gems: [...gemNames],
+          keystones: [...keystones],
+          notables: [...notables],
+          ascendancy: [...ascendancyNotables],
+          override: cnBundle.payload,
+        }),
+        "utf8",
+      );
+      const luaDir = assets.luaDir.replaceAll("\\", "/");
+      const engineDataRoot = path.join(liveEngineDir, "Data").replaceAll("\\", "/");
+      const posixInput = probeInputPath.replaceAll("\\", "/");
+      const body = `
+package.loaded.pob_host = dofile(${JSON.stringify(`${luaDir}/pob_host.lua`)})
+local zt = dofile(${JSON.stringify(`${luaDir}/zh_translate.lua`)})
+local f = assert(io.open(${JSON.stringify(posixInput)}, "rb"))
+local input = dkjson.decode(f:read("*a"))
+f:close()
+zt.install_pre_bridge(${JSON.stringify(engineDataRoot)}, { lang = "zh-CN" })
+local function count_hits(list, is_gem)
+  local hits = 0
+  for i = 1, #list do
+    local nm = list[i]
+    local zh = is_gem and _G.PobToolsGemNameZh(nil, nm) or zt.translate_display(nm)
+    if type(zh) == "string" and zh ~= "" and zh ~= nm then hits = hits + 1 end
+  end
+  return hits
+end
+local before = {
+  gems = count_hits(input.gems, true),
+  keystones = count_hits(input.keystones, false),
+  notables = count_hits(input.notables, false),
+  ascendancy = count_hits(input.ascendancy, false),
+}
+zt.set_cn_override(input.override)
+local after = {
+  gems = count_hits(input.gems, true),
+  keystones = count_hits(input.keystones, false),
+  notables = count_hits(input.notables, false),
+  ascendancy = count_hits(input.ascendancy, false),
+}
+io.stdout:write(dkjson.encode({
+  totals = {
+    gems = #input.gems,
+    keystones = #input.keystones,
+    notables = #input.notables,
+    ascendancy = #input.ascendancy,
+  },
+  before = before,
+  after = after,
+}), "\\n")
+io.stdout:flush()
+`;
+      const covRes = runLuajitHarness(liveEngineDir, covRuntimeDir, "zh-cov", body);
+      const totals = ownValue(covRes, "totals");
+      const before = ownValue(covRes, "before");
+      const after = ownValue(covRes, "after");
+      assert.ok(isRecord(totals) && isRecord(before) && isRecord(after));
+      const gTot = readOptionalNumber(totals, "gems") ?? 0;
+      const kTot = readOptionalNumber(totals, "keystones") ?? 0;
+      const nTot = readOptionalNumber(totals, "notables") ?? 0;
+      const aTot = readOptionalNumber(totals, "ascendancy") ?? 0;
+      const gAfter = readOptionalNumber(after, "gems") ?? 0;
+      const kAfter = readOptionalNumber(after, "keystones") ?? 0;
+      const nAfter = readOptionalNumber(after, "notables") ?? 0;
+      const aAfter = readOptionalNumber(after, "ascendancy") ?? 0;
+      const gBefore = readOptionalNumber(before, "gems") ?? 0;
+      const kBefore = readOptionalNumber(before, "keystones") ?? 0;
+      const nBefore = readOptionalNumber(before, "notables") ?? 0;
+      const aBefore = readOptionalNumber(before, "ascendancy") ?? 0;
+
+      assert.equal(gAfter, gTot, `expected 100% Gem zh-CN coverage, got ${gAfter}/${gTot}`);
+      assert.ok(gAfter > gBefore, `expected Gem rescue lift (${gBefore} -> ${gAfter})`);
+      assert.equal(kAfter, kTot, `expected 100% Keystone zh-CN coverage, got ${kAfter}/${kTot}`);
+      assert.ok(kAfter > kBefore, `expected Keystone rescue lift (${kBefore} -> ${kAfter})`);
+      assert.ok(
+        nAfter / nTot >= 0.989,
+        `expected >=98.9% Notable zh-CN coverage, got ${nAfter}/${nTot}`,
+      );
+      assert.ok(nAfter > nBefore, `expected Notable rescue lift (${nBefore} -> ${nAfter})`);
+      assert.ok(
+        aAfter / aTot >= 0.958,
+        `expected >=95.8% Ascendancy zh-CN coverage, got ${aAfter}/${aTot}`,
+      );
+      assert.ok(aAfter > aBefore, `expected Ascendancy rescue lift (${aBefore} -> ${aAfter})`);
+    } finally {
+      fs.rmSync(covRuntimeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("injects CN override automatically and passes official CN support names through support_rank_kernel.lua", {
+    skip: !hasRealEngine,
+  }, async () => {
+    const assets = locatePoe2Assets();
+    const gemsLuaPath = path.join(liveEngineDir, "PoE2", "Data", "Gems.lua");
+    assert.ok(fs.existsSync(gemsLuaPath), `expected engine Gems.lua at ${gemsLuaPath}`);
+    const gemNames = new Set<string>();
+    for (const m of fs.readFileSync(gemsLuaPath, "utf8").matchAll(/\bname\s*=\s*"([^"]+)"/g)) {
+      if (m[1]) gemNames.add(m[1]);
+    }
+    const cnGemsFile = path.join(liveEngineDir, "Data", "poe2", "zh-rCN", "gems.json");
+    const legacyCnGemsRaw: unknown = fs.existsSync(cnGemsFile)
+      ? JSON.parse(fs.readFileSync(cnGemsFile, "utf8"))
+      : {};
+    const legacyCnGems =
+      isRecord(legacyCnGemsRaw) && isRecord(legacyCnGemsRaw.entries) ? legacyCnGemsRaw.entries : {};
+    const wegameRaw: unknown = JSON.parse(
+      zlib
+        .gunzipSync(fs.readFileSync(path.join(assets.dataDir, "wegame_runes_gems.json.gz")))
+        .toString("utf8"),
+    );
+    const rescuedSupport =
+      isRecord(wegameRaw) && Array.isArray(wegameRaw.gems)
+        ? wegameRaw.gems.find(
+            (row): row is [string, number, string, string, string, number, string, string] =>
+              Array.isArray(row) &&
+              row.length >= 8 &&
+              row[1] === 1 &&
+              typeof row[0] === "string" &&
+              typeof row[2] === "string" &&
+              typeof row[3] === "string" &&
+              typeof row[6] === "string" &&
+              typeof row[7] === "string" &&
+              gemNames.has(row[0]) &&
+              row[6].length > 0 &&
+              row[7].length > 0 &&
+              row[6] !== row[7] &&
+              !Object.hasOwn(legacyCnGems, row[0]) &&
+              !Object.hasOwn(legacyCnGems, `${row[0]} Support`),
+          )
+        : undefined;
+    assert.ok(rescuedSupport !== undefined, "expected at least one rescued 1.0 support gem");
+
+    const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-live-support-zh-"));
+    const client = new BridgeClient({
+      engineDir: liveEngineDir,
+      runtimeDir,
+      slotName: "live-support-zh",
+      lang: "zh-CN",
+      env: { ...process.env, POB2_LANG: "zh-CN" },
+    });
+    try {
+      const started = await client.start();
+      assert.equal(started.ok, true, started.ok ? undefined : started.error.message);
+      assert.equal(client.getCaps().cnOverride, true);
+      assert.equal(client.getCaps().supportRankKernel, true);
+
+      const missTr = await client.call(
+        "translate_text",
+        { text: "Nonexistent Synthetic PoE2 Term" },
+        10_000,
+      );
+      assert.equal(readOptionalString(missTr, "translated"), "Nonexistent Synthetic PoE2 Term");
+      assert.equal(readOptionalBoolean(missTr, "untranslated"), true);
+      assert.equal(
+        readOptionalString(missTr, "displayText"),
+        `Nonexistent Synthetic PoE2 Term ${UNTRANSLATED_CN_MARKER}`,
+      );
+
+      await client.call(
+        "import_code",
+        { code: xmlToShareCode(LIVE_POE2_RANGER_XML), mode: "replace" },
+        30_000,
+      );
+
+      const candidates = [
+        { name: rescuedSupport[0], gemId: rescuedSupport[2], grantedEffectId: rescuedSupport[3] },
+      ];
+      const rankCn = await client.call(
+        "rank_supports",
+        { groupIndex: 1, metric: "dps", candidates },
+        30_000,
+      );
+      const cnRows = ownValue(rankCn, "results");
+      assert.ok(isUnknownArray(cnRows) && cnRows.length === 1 && isRecord(cnRows[0]));
+      assert.equal(readOptionalString(cnRows[0], "name"), rescuedSupport[0]);
+      assert.equal(readOptionalString(cnRows[0], "nameZh"), rescuedSupport[6]);
+
+      await client.call("set_locale", { lang: "zh-TW" }, 10_000);
+      const rankTw = await client.call(
+        "rank_supports",
+        { groupIndex: 1, metric: "dps", candidates },
+        30_000,
+      );
+      const twRows = ownValue(rankTw, "results");
+      assert.ok(isUnknownArray(twRows) && twRows.length === 1 && isRecord(twRows[0]));
+      assert.equal(readOptionalString(twRows[0], "name"), rescuedSupport[0]);
+      const twNameZh = readOptionalString(twRows[0], "nameZh");
+      assert.notEqual(twNameZh, rescuedSupport[6]);
+
+      await client.call("set_locale", { lang: "en" }, 10_000);
+      const rankEn = await client.call(
+        "rank_supports",
+        { groupIndex: 1, metric: "dps", candidates },
+        30_000,
+      );
+      const enRows = ownValue(rankEn, "results");
+      assert.ok(isUnknownArray(enRows) && enRows.length === 1 && isRecord(enRows[0]));
+      assert.equal(readOptionalString(enRows[0], "nameZh"), undefined);
+    } finally {
+      await client.close();
       fs.rmSync(runtimeDir, { recursive: true, force: true });
     }
   });
