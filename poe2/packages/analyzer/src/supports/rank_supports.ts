@@ -8,7 +8,6 @@ import {
   readBooleanOr,
   readStringOr,
 } from "@pob4agents/core";
-import { resolvePoe2ClassLocale } from "@pob4agents/game-data";
 import {
   buildSupportMetaLookup,
   getGameDataStore,
@@ -38,7 +37,10 @@ import {
   findPrimaryActiveSkillQuery,
   resolveSupportMeta,
 } from "./rank_supports_conflicts.js";
-import { resolveSupportRowLocalization } from "./rank_supports_l10n.js";
+import {
+  resolveEffectiveSupportLocale,
+  resolveSupportRowLocalization,
+} from "./rank_supports_l10n.js";
 import {
   type OfflineSupportCandidate,
   selectCandidateEvaluationPool,
@@ -563,7 +565,7 @@ export async function rankBuildSupports(
   const defaultGemQuality = readInteger(luaRes, "defaultGemQuality", gemQuality ?? 0);
   const elapsedMs = readInteger(luaRes, "elapsedMs", 0);
 
-  const workerLocale = resolvePoe2ClassLocale(worker.getLocale?.());
+  const effectiveLocale = resolveEffectiveSupportLocale(luaRes, worker.getLocale?.());
   const { ranked, evaluatedCount, metricHasPositiveDelta, allZeroTargetMetric, skippedEval } =
     buildRankedRows(
       readRecordArray(luaRes, "results"),
@@ -575,7 +577,7 @@ export async function rankBuildSupports(
       rank,
       top,
       darknessActive,
-      workerLocale,
+      effectiveLocale,
       options.realm,
     );
 

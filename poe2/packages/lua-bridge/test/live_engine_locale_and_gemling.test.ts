@@ -14,7 +14,6 @@ import {
   readOptionalString,
   xmlToShareCode,
 } from "@pob4agents/core";
-import { UNTRANSLATED_CN_MARKER } from "@pob4agents/game-data";
 import {
   BridgeClient,
   findTreeLua,
@@ -25,6 +24,8 @@ import {
 import { loadOfficialCnOverrideBundle } from "../src/bridge/cn_override_loader.js";
 import { readTreeLuaNodes } from "../src/tree/nodes.js";
 import { runLuajitHarness } from "./live_engine_lua_harness.js";
+
+const UNTRANSLATED_CN_MARKER = "[无国服译名，保留英文]";
 
 // Ranger start (50459) plus 4 connected normal passive nodes so points.used === 4 (> 0).
 const LIVE_POE2_RANGER_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -393,29 +394,32 @@ io.stdout:flush()
         30_000,
       );
       const cnRows = ownValue(rankCn, "results");
+      assert.equal(readOptionalString(rankCn, "lang"), "zh-CN");
       assert.ok(isUnknownArray(cnRows) && cnRows.length === 1 && isRecord(cnRows[0]));
       assert.equal(readOptionalString(cnRows[0], "name"), rescuedSupport[0]);
       assert.equal(readOptionalString(cnRows[0], "nameZh"), rescuedSupport[6]);
 
-      await client.call("set_locale", { lang: "zh-TW" }, 10_000);
+      await client.setLocale("zh-TW");
       const rankTw = await client.call(
         "rank_supports",
         { groupIndex: 1, metric: "dps", candidates },
         30_000,
       );
       const twRows = ownValue(rankTw, "results");
+      assert.equal(readOptionalString(rankTw, "lang"), "zh-TW");
       assert.ok(isUnknownArray(twRows) && twRows.length === 1 && isRecord(twRows[0]));
       assert.equal(readOptionalString(twRows[0], "name"), rescuedSupport[0]);
       const twNameZh = readOptionalString(twRows[0], "nameZh");
       assert.notEqual(twNameZh, rescuedSupport[6]);
 
-      await client.call("set_locale", { lang: "en" }, 10_000);
+      await client.setLocale("en");
       const rankEn = await client.call(
         "rank_supports",
         { groupIndex: 1, metric: "dps", candidates },
         30_000,
       );
       const enRows = ownValue(rankEn, "results");
+      assert.equal(readOptionalString(rankEn, "lang"), "en");
       assert.ok(isUnknownArray(enRows) && enRows.length === 1 && isRecord(enRows[0]));
       assert.equal(readOptionalString(enRows[0], "nameZh"), undefined);
     } finally {

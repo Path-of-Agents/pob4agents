@@ -382,6 +382,7 @@ function M.install_pre_bridge(data_root_path, opts)
 end
 
 M.UNTRANSLATED_CN_SUFFIX = UNTRANSLATED_CN_SUFFIX
+M.ensure_dict_loaded = get_active_dict
 M.translate_display = translate_display
 M.gem_name_zh = gem_name_zh
 M.ascendancy_name_zh = ascendancy_name_zh

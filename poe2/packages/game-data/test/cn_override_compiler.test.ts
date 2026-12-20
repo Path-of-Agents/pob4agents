@@ -5,11 +5,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 import { isRecord } from "@pob4agents/core";
+import { compileOfficialCnOverrideTable } from "../src/index.js";
 import {
-  compileOfficialCnOverrideTable,
   formatUntranslatedCnDisplay,
   UNTRANSLATED_CN_MARKER,
-} from "../src/index.js";
+} from "../src/l10n/cn_override_compiler.js";
 
 const DATA_DIR = path.resolve(import.meta.dirname, "..", "..", "..", "..", "assets", "data");
 
@@ -183,6 +183,23 @@ describe("compileOfficialCnOverrideTable", () => {
     // Prototype-pollution keys are rejected
     assert.equal(Object.hasOwn(bundle.payload.items, "__proto__"), false);
     assert.equal(Object.hasOwn(bundle.payload.items, "constructor"), false);
+  });
+
+  it("falls back to built-in HAN_FOLD_MAP when hanFoldEntries is missing so Traditional leaks stay blocked", () => {
+    const bundle = compileOfficialCnOverrideTable({
+      poe2dbReferenceRaw: readGzJson("poe2db_reference.json.gz"),
+      wegameRunesGemsRaw: {
+        gems: [["Trad Only Gem", 1, "GemTrad", "SkillTrad", "VarTrad", 0, "繁體術語", "繁體術語"]],
+      },
+      // Simulate missing or corrupted han_fold.json on disk
+      hanFoldEntries: undefined,
+    });
+    assert.equal(bundle.payload.merged["Hollow Palm Technique"], undefined);
+    assert.equal(bundle.payload.merged["Spirit-Influenced"], undefined);
+    assert.equal(bundle.payload.merged["Crimson Assault"], undefined);
+    assert.equal(bundle.payload.merged["Spirit Of The Owl"], undefined);
+    assert.equal(bundle.payload.gems["Trad Only Gem"], undefined);
+    assert.equal(bundle.payload.passives["Ancestral Bond"], "先祖魂约");
   });
 
   it("formats untranslated zh-CN display labels idempotently", () => {

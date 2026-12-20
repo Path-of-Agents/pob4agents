@@ -198,12 +198,8 @@ export {
 } from "./knowledge/reference_cards.js";
 export {
   compileOfficialCnOverrideTable,
-  formatUntranslatedCnDisplay,
   type OfficialCnOverrideBundle,
   type OfficialCnOverridePayload,
-  type OfficialCnOverrideSources,
-  type OfficialCnOverrideStats,
-  UNTRANSLATED_CN_MARKER,
 } from "./l10n/cn_override_compiler.js";
 export {
   extractLuaReturnTableBody,

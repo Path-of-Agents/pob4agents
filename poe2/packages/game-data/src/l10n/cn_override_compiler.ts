@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { hasPrototypePollutionKey, isRecord, readOptionalString } from "@pob4agents/core";
+import {
+  buildHanScriptSets,
+  type HanScriptSets,
+  hasStrictTraditionalHan,
+  isPrototypePollutionKey,
+  isRecord,
+  readOptionalString,
+} from "@pob4agents/core";
 import {
   parseGemsFromWegamePayload,
   parseRuneInstillJson,
@@ -8,8 +15,6 @@ import {
 import { POE2_CLASSES_AND_ASCENDANCIES_I18N } from "../classes/class_i18n.js";
 
 export const UNTRANSLATED_CN_MARKER = "[无国服译名，保留英文]" as const;
-
-const DUAL_SCRIPT_VALID_IN_CN: ReadonlySet<string> = new Set(["覆"]);
 
 // Defense-in-depth Taiwanese-only terms encoded via codepoints so static CN source purity
 // scanners do not flag this filter table as user-facing TW copy.
@@ -76,50 +81,22 @@ export function formatUntranslatedCnDisplay(englishName: string): string {
 }
 
 function isSafeKey(key: string): boolean {
-  if (key.length === 0) {
-    return false;
-  }
-  return !hasPrototypePollutionKey(Object.defineProperty({}, key, { value: 0 }));
-}
-
-function buildStrictTraditionalSet(
-  hanFoldEntries: Readonly<Record<string, string>> | undefined,
-): ReadonlySet<string> {
-  if (hanFoldEntries === undefined) {
-    return new Set();
-  }
-  const tradKeys = new Set<string>();
-  const simpVals = new Set<string>();
-  for (const [trad, simp] of Object.entries(hanFoldEntries)) {
-    if (trad.length === 1 && simp.length === 1 && trad !== simp) {
-      tradKeys.add(trad);
-      simpVals.add(simp);
-    }
-  }
-  const strict = new Set<string>();
-  for (const ch of tradKeys) {
-    if (!simpVals.has(ch) && !DUAL_SCRIPT_VALID_IN_CN.has(ch)) {
-      strict.add(ch);
-    }
-  }
-  return strict;
+  return key.length > 0 && !isPrototypePollutionKey(key);
 }
 
 function isCleanOfficialCn(
   domain: "gems" | "passives" | "items" | "uniques" | "merged",
   key: string,
   value: string,
-  strictTrad: ReadonlySet<string>,
+  scriptSets: HanScriptSets,
 ): boolean {
   const trimmedKey = key.trim();
   const trimmedVal = value.trim();
   if (!isSafeKey(trimmedKey) || trimmedVal.length === 0) {
     return false;
   }
-  for (const ch of trimmedVal) {
-    if (strictTrad.has(ch)) {
-      return false;
-    }
+  if (hasStrictTraditionalHan(trimmedVal, scriptSets)) {
+    return false;
   }
   for (const term of TW_BLACKLIST_TERMS) {
     if (trimmedVal.includes(term)) {
@@ -137,12 +114,12 @@ function putSafe(
   domain: "gems" | "passives" | "items" | "uniques" | "merged",
   key: string,
   value: string,
-  strictTrad: ReadonlySet<string>,
+  scriptSets: HanScriptSets,
   overwrite = true,
 ): void {
   const k = key.trim();
   const v = value.trim();
-  if (!isCleanOfficialCn(domain, k, v, strictTrad)) {
+  if (!isCleanOfficialCn(domain, k, v, scriptSets)) {
     return;
   }
   if (!overwrite && target.has(k)) {
@@ -182,20 +159,20 @@ function ingestWegameRunesGems(
   gems: Map<string, string>,
   gemIds: Map<string, string>,
   items: Map<string, string>,
-  strictTrad: ReadonlySet<string>,
+  scriptSets: HanScriptSets,
 ): void {
   const parsedGems = parseGemsFromWegamePayload(raw);
   for (const gem of parsedGems) {
-    putSafe(gems, "gems", gem.name, gem.zhCn, strictTrad);
+    putSafe(gems, "gems", gem.name, gem.zhCn, scriptSets);
     if (SUPPORT_SUFFIX_RE.test(gem.name)) {
       const stripped = gem.name.replace(SUPPORT_SUFFIX_RE, "");
-      putSafe(gems, "gems", stripped, gem.zhCn, strictTrad, false);
+      putSafe(gems, "gems", stripped, gem.zhCn, scriptSets, false);
     }
     if (gem.skillId.length > 0) {
-      putSafe(gemIds, "gems", gem.skillId, gem.zhCn, strictTrad);
+      putSafe(gemIds, "gems", gem.skillId, gem.zhCn, scriptSets);
     }
     if (gem.gemId.length > 0) {
-      putSafe(gemIds, "gems", gem.gemId, gem.zhCn, strictTrad);
+      putSafe(gemIds, "gems", gem.gemId, gem.zhCn, scriptSets);
     }
   }
   if (isRecord(raw) && Array.isArray(raw.runes)) {
@@ -204,7 +181,7 @@ function ingestWegameRunesGems(
       const en = typeof row[0] === "string" ? row[0] : "";
       const cn = typeof row[1] === "string" ? row[1] : "";
       if (en.length > 0 && cn.length > 0) {
-        putSafe(items, "items", en, cn, strictTrad);
+        putSafe(items, "items", en, cn, scriptSets);
       }
     }
   }
@@ -216,27 +193,27 @@ function ingestRuneInstill(
   gemIds: Map<string, string>,
   passives: Map<string, string>,
   items: Map<string, string>,
-  strictTrad: ReadonlySet<string>,
+  scriptSets: HanScriptSets,
 ): void {
   if (!isRecord(raw)) {
     return;
   }
   const catalog = parseRuneInstillJson(raw);
   for (const inst of catalog.instills) {
-    putSafe(passives, "passives", inst.name, inst.zhCn, strictTrad);
+    putSafe(passives, "passives", inst.name, inst.zhCn, scriptSets);
   }
   for (const sp of catalog.spiritSupports) {
-    putSafe(gems, "gems", sp.name, sp.zhCn, strictTrad);
+    putSafe(gems, "gems", sp.name, sp.zhCn, scriptSets);
     if (sp.skillId.length > 0) {
-      putSafe(gemIds, "gems", sp.skillId, sp.zhCn, strictTrad);
+      putSafe(gemIds, "gems", sp.skillId, sp.zhCn, scriptSets);
     }
   }
   for (const rune of catalog.runes) {
-    putSafe(items, "items", rune.name, rune.zhCn, strictTrad);
+    putSafe(items, "items", rune.name, rune.zhCn, scriptSets);
   }
   for (const em of catalog.emotions) {
-    putSafe(items, "items", em.liveName, em.zhCn, strictTrad);
-    putSafe(items, "items", em.legacyName, em.zhCn, strictTrad);
+    putSafe(items, "items", em.liveName, em.zhCn, scriptSets);
+    putSafe(items, "items", em.legacyName, em.zhCn, scriptSets);
   }
 }
 
@@ -246,7 +223,7 @@ function ingestPoe2dbReference(
   passives: Map<string, string>,
   uniques: Map<string, string>,
   merged: Map<string, string>,
-  strictTrad: ReadonlySet<string>,
+  scriptSets: HanScriptSets,
 ): void {
   if (!isRecord(raw) || !Array.isArray(raw.entries)) {
     return;
@@ -259,15 +236,15 @@ function ingestPoe2dbReference(
     if (name.length === 0 || nameZh.length === 0) continue;
 
     if (kind === "keystone" || kind === "ascendancy") {
-      putSafe(passives, "passives", name, nameZh, strictTrad);
+      putSafe(passives, "passives", name, nameZh, scriptSets);
     } else if (kind === "unique") {
       const title = resolveUniqueTitle(name, knownUniqueTitlesByLength);
-      putSafe(uniques, "uniques", title, nameZh, strictTrad);
+      putSafe(uniques, "uniques", title, nameZh, scriptSets);
       if (title !== name) {
-        putSafe(uniques, "uniques", name, nameZh, strictTrad, false);
+        putSafe(uniques, "uniques", name, nameZh, scriptSets, false);
       }
     } else if (kind === "keyword") {
-      putSafe(merged, "merged", name, nameZh, strictTrad, false);
+      putSafe(merged, "merged", name, nameZh, scriptSets, false);
     }
   }
 }
@@ -281,7 +258,7 @@ function ingestPoe2dbReference(
 export function compileOfficialCnOverrideTable(
   sources: OfficialCnOverrideSources,
 ): OfficialCnOverrideBundle {
-  const strictTrad = buildStrictTraditionalSet(sources.hanFoldEntries);
+  const scriptSets = buildHanScriptSets(sources.hanFoldEntries);
   const gems = new Map<string, string>();
   const gemIds = new Map<string, string>();
   const passives = new Map<string, string>();
@@ -291,7 +268,7 @@ export function compileOfficialCnOverrideTable(
 
   // 1. Official 1.0 classes & ascendancies baseline
   for (const entry of POE2_CLASSES_AND_ASCENDANCIES_I18N) {
-    putSafe(passives, "passives", entry.en, entry.cn, strictTrad);
+    putSafe(passives, "passives", entry.en, entry.cn, scriptSets);
   }
 
   // 2. wegame_cn_stat_patch (explicit EN->CN bases & static currencies/omens/essences + unique titles)
@@ -299,10 +276,10 @@ export function compileOfficialCnOverrideTable(
   if (isRecord(sources.wegameCnStatPatchRaw)) {
     const statPatch = parseWegameCnStatPatchJson(sources.wegameCnStatPatchRaw);
     for (const [en, cn] of Object.entries(statPatch.baseEnToCn)) {
-      putSafe(items, "items", en, cn, strictTrad);
+      putSafe(items, "items", en, cn, scriptSets);
     }
     for (const [en, cn] of Object.entries(statPatch.staticEnToCn)) {
-      putSafe(items, "items", en, cn, strictTrad);
+      putSafe(items, "items", en, cn, scriptSets);
     }
     for (const enUnique of Object.values(statPatch.zhToUnique)) {
       const trimmed = enUnique.trim();
@@ -316,10 +293,10 @@ export function compileOfficialCnOverrideTable(
   );
 
   // 3. rune_instill_catalog (960 instills, 33 spirit supports, 318 runes, 13 emotions)
-  ingestRuneInstill(sources.runeInstillRaw, gems, gemIds, passives, items, strictTrad);
+  ingestRuneInstill(sources.runeInstillRaw, gems, gemIds, passives, items, scriptSets);
 
   // 4. wegame_runes_gems (1,244 1.0 gems + 318 runes; highest authority for gems)
-  ingestWegameRunesGems(sources.wegameRunesGemsRaw, gems, gemIds, items, strictTrad);
+  ingestWegameRunesGems(sources.wegameRunesGemsRaw, gems, gemIds, items, scriptSets);
 
   // 5. poe2db_reference (38 keystones, 260 ascendancy notables, 32 uniques, 899 keywords)
   ingestPoe2dbReference(
@@ -328,7 +305,7 @@ export function compileOfficialCnOverrideTable(
     passives,
     uniques,
     merged,
-    strictTrad,
+    scriptSets,
   );
 
   // Deduplicate `merged` against dedicated entity domains; Lua merges all domains into `d.merged`.

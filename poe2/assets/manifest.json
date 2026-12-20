@@ -70,8 +70,8 @@
     },
     {
       "file": "lua/headless_runner.lua",
-      "bytes": 23133,
-      "sha256": "8ea16846d24e07fb58208e53ed20bd69b3a3f4b5c577ca23f3e32e3aa6adcc8f"
+      "bytes": 23323,
+      "sha256": "f6b1145ea3628d620c501a9e9363276f933a76ed7fe0899726a5ea3880212fa6"
     },
     {
       "file": "lua/node_power_kernel.lua",
@@ -145,8 +145,8 @@
     },
     {
       "file": "lua/support_rank_kernel.lua",
-      "bytes": 21428,
-      "sha256": "14c6576eac2f9388dc6f1ae83ec363e0e5ddcdbeb1e439f6774aba7371ce4400"
+      "bytes": 21582,
+      "sha256": "b19f303602c449617b7a66ce8e785663d9134d0cfe6d8e919bafb0672c60dc82"
     },
     {
       "file": "lua/trade_kernel.lua",
@@ -160,8 +160,8 @@
     },
     {
       "file": "lua/tree_topology_kernel.lua",
-      "bytes": 10694,
-      "sha256": "0503e25cd4a79087117b9912bbdd088963d1b4a432f2950868c3c6a41429dc22"
+      "bytes": 10784,
+      "sha256": "ed832e98c990e04a78681087446515de2d743a191139c11fa45b0ee89ab9e8e3"
     },
     {
       "file": "lua/tree_unlock_constraint.lua",
@@ -205,8 +205,8 @@
     },
     {
       "file": "lua/zh_translate.lua",
-      "bytes": 15200,
-      "sha256": "a2f6b78620fec8099a27a70080378afead8920ae638152c36a1f329c15f17ae6"
+      "bytes": 15239,
+      "sha256": "0362b4346a174f9486e3ef0f3045ce1d380c2559405de908d88b31e92a19a6fb"
     },
     {
       "file": "data/affinity_catalog.json.gz",

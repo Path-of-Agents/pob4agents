@@ -20,16 +20,17 @@ local function finite_num(v)
 end
 
 local function gem_tr_zh(gid, name)
-	if type(name) ~= "string" or name == "" then return nil end
-	if type(PobToolsGemNameZh) == "function" then
-		local zh = PobToolsGemNameZh(gid, name)
-		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
-	end
-	if type(PobToolsTranslateDisplay) == "function" then
-		local zh = PobToolsTranslateDisplay(name)
-		if type(zh) == "string" and zh ~= "" and zh ~= name then return zh end
-	end
-	return nil
+	if type(name) ~= "string" or name == "" or type(PobToolsGemNameZh) ~= "function" then return nil end
+	local zh = PobToolsGemNameZh(gid, name)
+	return (type(zh) == "string" and zh ~= "" and zh ~= name) and zh or nil
+end
+
+local function active_locale_lang()
+	if type(PobToolsGetLocale) ~= "function" then return nil end
+	local loc = PobToolsGetLocale()
+	if type(loc) ~= "table" then return nil end
+	if loc.translate == false or loc.lang == "en" then return "en" end
+	return type(loc.lang) == "string" and loc.lang ~= "" and loc.lang or nil
 end
 
 local function shallow_copy(t)
@@ -552,6 +553,7 @@ local function run_rank_supports(params)
 
 	return {
 		game = "poe2",
+		lang = active_locale_lang(),
 		groupIndex = group_idx,
 		replaceGemIndex = replace_idx,
 		metric = metric,
