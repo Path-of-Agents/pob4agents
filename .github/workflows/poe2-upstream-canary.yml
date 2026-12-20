@@ -323,7 +323,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/canary-out"
           issue_title="[PoE2 Canary] Upstream & External Drift Tracker"
-          body="$(gh issue list --state open --search "\"${issue_title}\" in:title" --json body --jq '.[0].body // empty' || true)"
+          issues_json="$(gh issue list --state open --limit 50 --search "\"${issue_title}\" in:title" --json number,title,body)"
+          body="$(printf '%s\n' "$issues_json" | jq -r --arg title "$issue_title" '[.[] | select(.title == $title)][0].body // empty')"
           if [ -n "$body" ]; then
             printf '%s\n' "$body" > "$RUNNER_TEMP/canary-out/prev-issue-body.md"
           fi
@@ -386,10 +387,11 @@ jobs:
           set -euo pipefail
           art="$RUNNER_TEMP/canary-artifacts"
           issue_title="[PoE2 Canary] Upstream & External Drift Tracker"
-          issue_num="$(gh issue list --state open --search "\"${issue_title}\" in:title" --json number --jq '.[0].number // empty')"
+          issues_json="$(gh issue list --state open --limit 50 --search "\"${issue_title}\" in:title" --json number,title,body)"
+          issue_num="$(printf '%s\n' "$issues_json" | jq -r --arg title "$issue_title" '[.[] | select(.title == $title)][0].number // empty')"
           prev_body=""
           if [ -n "$issue_num" ]; then
-            prev_body="$(gh issue view "$issue_num" --json body --jq '.body // empty')"
+            prev_body="$(printf '%s\n' "$issues_json" | jq -r --arg title "$issue_title" '[.[] | select(.title == $title)][0].body // empty')"
           fi
           body_file="$RUNNER_TEMP/rolling-issue.md"
           {
@@ -462,7 +464,15 @@ jobs:
           branch="chore/poe2-engine-upgrade-${short_sha}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
+
+          remote_exists=false
+          if git ls-remote --exit-code --heads origin "refs/heads/${branch}" >/dev/null 2>&1; then
+            remote_exists=true
+            git fetch --depth=1 origin "refs/heads/${branch}:refs/remotes/origin/${branch}"
+            git checkout -B "$branch" "refs/remotes/origin/${branch}"
+          else
+            git checkout -b "$branch"
+          fi
 
           node -e '
             const fs = require("node:fs");
@@ -475,13 +485,20 @@ jobs:
           '
 
           if git diff --quiet -- poe2/apps/cli/engine-upstream.json; then
-            echo "engine-upstream.json already matches candidate SHA; skipping Draft PR."
-            exit 0
+            if [ "$remote_exists" != "true" ]; then
+              echo "engine-upstream.json already matches candidate SHA; skipping Draft PR."
+              exit 0
+            fi
+            echo "Remote branch ${branch} already carries candidate SHA; skipping git push and refreshing Draft PR body."
+          else
+            git add poe2/apps/cli/engine-upstream.json
+            git commit -m "chore(poe2): bump engine-upstream.json to ${short_sha}"
+            if [ "$remote_exists" = "true" ]; then
+              git push origin "$branch"
+            else
+              git push -u origin "$branch"
+            fi
           fi
-
-          git add poe2/apps/cli/engine-upstream.json
-          git commit -m "chore(poe2): bump engine-upstream.json to ${short_sha}"
-          git push --force-with-lease origin "$branch"
 
           pr_body="$RUNNER_TEMP/upgrade-pr-body.md"
           art="$RUNNER_TEMP/canary-artifacts"

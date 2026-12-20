@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,7 @@ import {
   formatCorpusDiffMarkdown,
   parseTapSummary,
   runCorpusDiffCli,
+  runFactCardProbesCommand,
 } from "../src/canary/corpus_diff.js";
 
 function makeMetrics(
@@ -60,6 +62,74 @@ describe("corpus_diff dual-engine comparison", () => {
     const positiveToZero = compareMetricValue("totalEhp", 10_000, 0, 0.5);
     assert.equal(positiveToZero.exceedsThreshold, true);
     assert.equal(positiveToZero.deltaPct, -100);
+
+    for (const [p, c] of [
+      [Number.NaN, 100],
+      [100, Number.NaN],
+      [Number.NaN, Number.NaN],
+      [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
+      [Number.NEGATIVE_INFINITY, 100],
+      [100, Number.POSITIVE_INFINITY],
+    ] as const) {
+      const nonFinite = compareMetricValue("combinedDps", p, c, 0.5);
+      assert.equal(nonFinite.exceedsThreshold, true, `expected drift for (${p}, ${c})`);
+      assert.equal(nonFinite.deltaPct, null);
+    }
+
+    const nonFiniteReport = compareBuildCorpus(
+      [makeMetrics("nf.xml", { combinedDps: Number.POSITIVE_INFINITY })],
+      [makeMetrics("nf.xml", { combinedDps: Number.POSITIVE_INFINITY })],
+    );
+    assert.equal(nonFiniteReport.hasRegressions, true);
+    assert.ok(formatCorpusDiffMarkdown(nonFiniteReport).includes("non-finite"));
+  });
+
+  it("captures fact_card_probes failures on exit 1 and reports explicit errors on malformed or non-0/1 exits", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-canary-probe-cmd-"));
+    try {
+      const exit1FailedScript = path.join(tmp, "exit1_failed.mjs");
+      fs.writeFileSync(
+        exit1FailedScript,
+        `process.stdout.write(JSON.stringify({
+          totalCards: 40,
+          verifiedCount: 38,
+          needsReviewCount: 2,
+          entries: [
+            { results: [{ assertionId: "armour_ratio_10", passed: false }, { assertionId: "ok_card", passed: true }] },
+            { results: [{ assertionId: "quest_rewards_table", passed: false }] }
+          ]
+        }));
+        process.exit(1);\n`,
+      );
+      const snap1 = runFactCardProbesCommand(exit1FailedScript, process.env);
+      assert.equal(snap1.totalCards, 40);
+      assert.equal(snap1.needsReviewCount, 2);
+      assert.deepEqual(snap1.failedAssertionIds, ["armour_ratio_10", "quest_rewards_table"]);
+      assert.equal(snap1.error, undefined);
+
+      const exit1BadJsonScript = path.join(tmp, "exit1_bad_json.mjs");
+      fs.writeFileSync(exit1BadJsonScript, 'process.stdout.write("not-json"); process.exit(1);\n');
+      const snapBadJson = runFactCardProbesCommand(exit1BadJsonScript, process.env);
+      assert.deepEqual(snapBadJson.failedAssertionIds, ["__fact_probe_invalid_json__"]);
+      assert.ok(snapBadJson.error?.includes("Invalid ground --verify JSON"));
+
+      const exit2Script = path.join(tmp, "exit2.mjs");
+      fs.writeFileSync(
+        exit2Script,
+        'process.stderr.write("fatal cli crash\\n"); process.exit(2);\n',
+      );
+      const snapExit2 = runFactCardProbesCommand(exit2Script, process.env);
+      assert.deepEqual(snapExit2.failedAssertionIds, ["__fact_probe_exit_2__"]);
+      assert.ok(snapExit2.error?.includes("fatal cli crash"));
+
+      const regressed = compareBuildCorpus([makeMetrics("a.xml")], [makeMetrics("a.xml")], {
+        pinnedFactProbes: snapBadJson,
+        candidateFactProbes: snapBadJson,
+      });
+      assert.equal(regressed.hasRegressions, true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("reports zero regressions when metrics, red-text, live RPCs, and fact probes match", () => {

@@ -166,4 +166,25 @@ describe("external_probes 2-Strike state machine and drift validators", () => {
     assert.equal(extractProbeStateFromMarkdown("no marker here"), null);
     assert.equal(await runExternalProbesCli(["--bad-flag"]), 2);
   });
+
+  it("extracts probe state markers in linear time on adversarial repeated comment payloads", () => {
+    const unclosedStorm = "<!-- pob2-canary-probe-state:{".repeat(4000);
+    assert.equal(extractProbeStateFromMarkdown(unclosedStorm), null);
+
+    const bogusClosed = "<!-- pob2-canary-probe-state:{bad -->".repeat(4000);
+    const validState = {
+      schemaVersion: 1 as const,
+      updatedAt: "2026-12-21T03:00:00.000Z",
+      targets: {
+        d2core: {
+          consecutiveFailures: 1,
+          status: "yellow" as const,
+          lastCheckedAt: "2026-12-21T03:00:00.000Z",
+          lastError: "HTTP 503",
+        },
+      },
+    };
+    const trailingValid = `${bogusClosed}\n<!-- pob2-canary-probe-state:${JSON.stringify(validState)} -->`;
+    assert.deepEqual(extractProbeStateFromMarkdown(trailingValid), validState);
+  });
 });

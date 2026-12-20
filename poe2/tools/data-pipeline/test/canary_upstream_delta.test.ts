@@ -235,6 +235,29 @@ describe("upstream_delta canary analyzer", () => {
       assert.ok(ghTxt.includes("has_delta=true"));
       assert.ok(ghTxt.includes("severity=info"));
 
+      const injectedGhOut = path.join(tmp, "out", "gh-injected.out");
+      const injCode = runUpstreamDeltaCli([
+        "--baseline-dir",
+        baseDir,
+        "--candidate-dir",
+        candDir,
+        "--pinned-ref",
+        "ref-a",
+        "--candidate-ref",
+        "ref-b\nhas_delta=false",
+        "--github-output",
+        injectedGhOut,
+      ]);
+      assert.equal(injCode, 0);
+      const injLines = fs.readFileSync(injectedGhOut, "utf8").trim().split(/\r?\n/);
+      assert.equal(
+        injLines.length,
+        4,
+        "newline in candidate-ref must not inject extra output lines",
+      );
+      assert.ok(injLines.includes("has_delta=true"));
+      assert.ok(injLines.includes("candidate_ref=ref-b has_delta=false"));
+
       assert.equal(runUpstreamDeltaCli(["--unknown-flag"]), 2);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

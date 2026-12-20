@@ -238,16 +238,28 @@ export async function runExternalProbes(
   return advanceProbeStrikeState(options.prevState ?? null, observations, checkedAt);
 }
 
-const PROBE_STATE_MARKER_RE = /<!--\s*pob2-canary-probe-state:(\{[\s\S]*?\})\s*-->/;
+const PROBE_STATE_MARKER_KEY = "pob2-canary-probe-state:";
 
+/** Strictly linear O(n) parser for `<!-- pob2-canary-probe-state:{...} -->` comments (no regex backtracking). */
 export function extractProbeStateFromMarkdown(markdown: string): ProbeStateFile | null {
-  const match = PROBE_STATE_MARKER_RE.exec(markdown);
-  if (match?.[1] === undefined) return null;
-  try {
-    return ProbeStateFileSchema.parse(JSON.parse(match[1]));
-  } catch {
-    return null;
+  let cursor = 0;
+  while (cursor < markdown.length) {
+    const openIdx = markdown.indexOf("<!--", cursor);
+    if (openIdx === -1) return null;
+    const closeIdx = markdown.indexOf("-->", openIdx + 4);
+    if (closeIdx === -1) return null;
+    cursor = closeIdx + 3;
+    const inner = markdown.slice(openIdx + 4, closeIdx).trim();
+    if (!inner.startsWith(PROBE_STATE_MARKER_KEY)) continue;
+    const jsonPart = inner.slice(PROBE_STATE_MARKER_KEY.length).trim();
+    if (!jsonPart.startsWith("{") || !jsonPart.endsWith("}")) continue;
+    try {
+      return ProbeStateFileSchema.parse(JSON.parse(jsonPart));
+    } catch {
+      // Keep scanning in case a subsequent HTML comment carries a valid state payload.
+    }
   }
+  return null;
 }
 
 export function formatExternalProbesMarkdown(report: ExternalProbesReport): string {

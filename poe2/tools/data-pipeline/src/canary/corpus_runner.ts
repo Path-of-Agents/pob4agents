@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,6 +47,7 @@ export interface FactCardProbeSnapshot {
   readonly verifiedCount: number;
   readonly needsReviewCount: number;
   readonly failedAssertionIds: readonly string[];
+  readonly error?: string | undefined;
 }
 
 function nestedRecord(obj: unknown, key: string): Record<string, unknown> | null {
@@ -162,6 +163,74 @@ export function parseTapSummary(tapText: string): SuiteGateSnapshot {
   return { passed, failed, skipped, ok: passed >= 1 && failed === 0 && skipped === 0 };
 }
 
+function makeFactProbeError(sentinelId: string, error: string): FactCardProbeSnapshot {
+  const clean = error
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
+    .trim()
+    .slice(0, 180);
+  return {
+    totalCards: 0,
+    verifiedCount: 0,
+    needsReviewCount: 0,
+    failedAssertionIds: [sentinelId],
+    error: clean.length > 0 ? clean : sentinelId,
+  };
+}
+
+/**
+ * Execute `pob2 ground --verify --json` via `spawnSync`, accepting exit 0 and exit 1
+ * (`VERIFICATION_FAILED`, which still emits full JSON to stdout). Any other exit code or
+ * unparseable stdout returns an explicit error snapshot so regressions are never swallowed.
+ */
+export function runFactCardProbesCommand(
+  cliEntry: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs = 30_000,
+): FactCardProbeSnapshot {
+  const res = spawnSync(process.execPath, [cliEntry, "ground", "--verify", "--json"], {
+    env,
+    encoding: "utf8",
+    timeout: timeoutMs,
+  });
+  if (res.error !== undefined) {
+    return makeFactProbeError("__fact_probe_exec_error__", res.error.message);
+  }
+  if (res.status !== 0 && res.status !== 1) {
+    const stderrHint = (res.stderr ?? "").trim();
+    const detail = `ground --verify exited with status ${String(res.status ?? res.signal ?? "unknown")}${stderrHint.length > 0 ? `: ${stderrHint}` : ""}`;
+    return makeFactProbeError(
+      `__fact_probe_exit_${String(res.status ?? res.signal ?? "unknown")}__`,
+      detail,
+    );
+  }
+  const stdout = (res.stdout ?? "").trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return makeFactProbeError(
+      "__fact_probe_invalid_json__",
+      `Invalid ground --verify JSON (exit ${res.status}): ${msg}`,
+    );
+  }
+  if (!isRecord(parsed) || typeof ownValue(parsed, "totalCards") !== "number") {
+    return makeFactProbeError(
+      "__fact_probe_invalid_payload__",
+      `Unexpected ground --verify payload shape (exit ${res.status})`,
+    );
+  }
+  const snap = extractFactCardProbeSnapshot(parsed);
+  if (res.status === 1 && snap.failedAssertionIds.length === 0) {
+    return {
+      ...snap,
+      failedAssertionIds: ["__fact_probe_verification_failed__"],
+      error: `ground --verify exited 1 with needsReviewCount=${snap.needsReviewCount}`,
+    };
+  }
+  return snap;
+}
+
 /** Run every `.xml` build in `corpusDir` + `ground --verify` against an isolated PoB2 engine dir. */
 export function runSingleEngineCorpus(
   engineDir: string,
@@ -186,12 +255,10 @@ export function runSingleEngineCorpus(
     ...(luajitBin !== undefined ? { POB2_LUAJIT: path.resolve(luajitBin) } : {}),
   };
   const builds: BuildDiagnoseMetrics[] = [];
-  let factProbes: FactCardProbeSnapshot = {
-    totalCards: 0,
-    verifiedCount: 0,
-    needsReviewCount: 0,
-    failedAssertionIds: [],
-  };
+  let factProbes: FactCardProbeSnapshot = makeFactProbeError(
+    "__fact_probe_not_run__",
+    "fact_card_probes did not execute",
+  );
   try {
     for (const file of xmlFiles) {
       try {
@@ -212,16 +279,7 @@ export function runSingleEngineCorpus(
         builds.push(makeErrorMetrics(file, msg.slice(0, 180)));
       }
     }
-    try {
-      const groundRaw = execFileSync(process.execPath, [cliEntry, "ground", "--verify", "--json"], {
-        env,
-        encoding: "utf8",
-        timeout: 30_000,
-      });
-      factProbes = extractFactCardProbeSnapshot(JSON.parse(groundRaw));
-    } catch {
-      // Leave default empty probe snapshot if ground --verify fails.
-    }
+    factProbes = runFactCardProbesCommand(cliEntry, env, 30_000);
   } finally {
     try {
       execFileSync(process.execPath, [cliEntry, "stop"], { env, stdio: "ignore", timeout: 10_000 });

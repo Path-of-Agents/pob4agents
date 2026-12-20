@@ -42,11 +42,19 @@ export function writeFileWithParent(outPath: string | undefined, content: string
   fs.writeFileSync(outPath, content, "utf8");
 }
 
+const GITHUB_OUTPUT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
 export function appendGithubOutputs(
   ghOutputPath: string | undefined,
   entries: Readonly<Record<string, string>>,
 ): void {
   if (ghOutputPath === undefined) return;
-  const lines = Object.entries(entries).map(([k, v]) => `${k}=${v}`);
+  const lines = Object.entries(entries).map(([k, v]) => {
+    if (!GITHUB_OUTPUT_KEY_RE.test(k)) {
+      throw new Error(`Invalid GitHub output key: ${echoArg(k)}`);
+    }
+    const safeValue = v.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+    return `${k}=${safeValue}`;
+  });
   fs.appendFileSync(ghOutputPath, `${lines.join("\n")}\n`, "utf8");
 }

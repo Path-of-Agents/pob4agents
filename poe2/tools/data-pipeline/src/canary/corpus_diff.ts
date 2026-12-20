@@ -22,6 +22,7 @@ export {
   type FactCardProbeSnapshot,
   type MetricKey,
   parseTapSummary,
+  runFactCardProbesCommand,
   type SuiteGateSnapshot,
 } from "./corpus_runner.js";
 
@@ -77,13 +78,24 @@ export interface CompareCorpusOptions {
   readonly candidateFactProbes?: FactCardProbeSnapshot | null | undefined;
 }
 
-/** Compare a single numeric metric with explicit handling for `0 -> >0` baseline transitions. */
+/** Compare a single numeric metric with guards for non-finite values and `0 -> >0` transitions. */
 export function compareMetricValue(
   metric: MetricKey,
   pinned: number,
   candidate: number,
   thresholdPct = DEFAULT_DRIFT_THRESHOLD_PCT,
 ): MetricDiffEntry {
+  if (!Number.isFinite(pinned) || !Number.isFinite(candidate)) {
+    return {
+      metric,
+      pinned,
+      candidate,
+      delta: Number.NaN,
+      deltaPct: null,
+      zeroBaselineTransition: false,
+      exceedsThreshold: true,
+    };
+  }
   const delta = candidate - pinned;
   if (pinned === 0) {
     const zeroBaselineTransition = candidate !== 0;
@@ -194,15 +206,21 @@ export function compareBuildCorpus(
     liveRpcGate: { pinned: pinnedRpc, candidate: candidateRpc, regressed: rpcRegressed },
     factCardProbes: { pinned: pinnedProbes, candidate: candidateProbes, newFailures },
     hasRegressions:
-      driftedBuildCount > 0 || errorBuildCount > 0 || rpcRegressed || newFailures.length > 0,
+      driftedBuildCount > 0 ||
+      errorBuildCount > 0 ||
+      rpcRegressed ||
+      newFailures.length > 0 ||
+      candidateProbes?.error !== undefined,
   };
 }
 
 function fmtNum(val: number): string {
+  if (!Number.isFinite(val)) return String(val);
   return Math.abs(val) >= 100 ? Math.round(val).toString() : val.toFixed(1).replace(/\.0$/, "");
 }
 
 function fmtPct(e: MetricDiffEntry): string {
+  if (!Number.isFinite(e.pinned) || !Number.isFinite(e.candidate)) return "non-finite";
   if (e.zeroBaselineTransition) return "0 -> non-zero";
   return e.deltaPct === null ? "n/a" : `${e.deltaPct > 0 ? "+" : ""}${e.deltaPct.toFixed(2)}%`;
 }
