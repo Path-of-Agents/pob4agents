@@ -1,0 +1,504 @@
+name: PoE2 Upstream Canary
+
+# Automated upstream PoB2 delta monitor, dual-engine 6-build corpus diff, and weekly
+# external live-site drift probes (2-Strike). Updates one Rolling Issue without spam,
+# and supports opt-in manual Draft PR creation for PoB2 engine pin upgrades.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+    - cron: "47 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: "Upstream PoB2 branch, tag, or commit SHA to compare against engine-upstream.json"
+        type: string
+        default: "master"
+      force_corpus_diff:
+        description: "Run dual-engine corpus diff even when pinned and candidate refs match"
+        type: boolean
+        default: false
+      run_external_probes:
+        description: "Run external live-site drift probes (d2core / poe2db / Trade2 Meta)"
+        type: boolean
+        default: true
+      open_upgrade_draft_pr:
+        description: "Open or update a Draft PR bumping poe2/apps/cli/engine-upstream.json with full diff"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poe2-upstream-canary-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Job 1 (~30s, no LuaJIT): compare engine-upstream.json pin vs upstream PoB2 candidate.
+  upstream-delta:
+    name: Upstream PoB2 delta (no LuaJIT)
+    runs-on: ubuntu-latest
+    outputs:
+      has_delta: ${{ steps.delta.outputs.has_delta }}
+      severity: ${{ steps.delta.outputs.severity }}
+      pinned_ref: ${{ steps.delta.outputs.pinned_ref }}
+      candidate_ref: ${{ steps.delta.outputs.candidate_ref }}
+      candidate_sha: ${{ steps.fetch.outputs.candidate_sha }}
+      candidate_tag: ${{ steps.fetch.outputs.candidate_tag }}
+      upstream_repo: ${{ steps.fetch.outputs.upstream_repo }}
+    defaults:
+      run:
+        working-directory: poe2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: poe2/package.json
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: "pnpm"
+          cache-dependency-path: poe2/pnpm-lock.yaml
+
+      - name: Install workspace dependencies and build data-pipeline
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @pob4agents/data-pipeline build
+
+      - name: Fetch pinned and candidate PoB2 upstream trees
+        id: fetch
+        shell: bash
+        env:
+          INPUT_CANDIDATE_REF: ${{ inputs.candidate_ref }}
+        run: |
+          set -euo pipefail
+          pin_repo="$(node -e 'const p = JSON.parse(require("node:fs").readFileSync("apps/cli/engine-upstream.json","utf8")); process.stdout.write(p.repo);')"
+          pin_ref="$(node -e 'const p = JSON.parse(require("node:fs").readFileSync("apps/cli/engine-upstream.json","utf8")); process.stdout.write(p.ref);')"
+          cand_ref="${INPUT_CANDIDATE_REF:-master}"
+          if ! [[ "$cand_ref" =~ ^[A-Za-z0-9._/-]{1,80}$ ]] || [[ "$cand_ref" == -* ]] || [[ "$cand_ref" == *".."* ]]; then
+            echo "::error::Invalid candidate_ref format"
+            exit 2
+          fi
+          repo_url="https://github.com/${pin_repo}.git"
+          work="$RUNNER_TEMP/pob2-upstream"
+          mkdir -p "$work/pinned" "$work/candidate"
+
+          git init -q "$work/pinned"
+          git -C "$work/pinned" fetch --depth=1 "$repo_url" "$pin_ref"
+          git -C "$work/pinned" checkout -q FETCH_HEAD
+
+          git init -q "$work/candidate"
+          git -C "$work/candidate" fetch --depth=1 --tags "$repo_url" "$cand_ref"
+          git -C "$work/candidate" checkout -q FETCH_HEAD
+          cand_sha="$(git -C "$work/candidate" rev-parse HEAD)"
+          cand_tag="$(git -C "$work/candidate" describe --tags --abbrev=0 2>/dev/null || echo 'none')"
+
+          {
+            echo "upstream_repo=${pin_repo}"
+            echo "pinned_ref=${pin_ref}"
+            echo "candidate_sha=${cand_sha}"
+            echo "candidate_tag=${cand_tag}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compute upstream structural delta
+        id: delta
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.fetch.outputs.candidate_sha }}
+          CANDIDATE_TAG: ${{ steps.fetch.outputs.candidate_tag }}
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/canary-out"
+          mkdir -p "$out_dir"
+          cand_label="$CANDIDATE_SHA"
+          if [ "$CANDIDATE_TAG" != "none" ] && [ -n "$CANDIDATE_TAG" ]; then
+            cand_label="${CANDIDATE_TAG}@${CANDIDATE_SHA:0:12}"
+          fi
+          node tools/data-pipeline/dist/src/canary/upstream_delta.js \
+            --baseline-dir "$RUNNER_TEMP/pob2-upstream/pinned" \
+            --candidate-dir "$RUNNER_TEMP/pob2-upstream/candidate" \
+            --pin-file apps/cli/engine-upstream.json \
+            --candidate-ref "$cand_label" \
+            --json-out "$out_dir/upstream-delta.json" \
+            --md-out "$out_dir/upstream-delta.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload upstream delta artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poe2-canary-upstream-delta
+          path: |
+            ${{ runner.temp }}/canary-out/upstream-delta.json
+            ${{ runner.temp }}/canary-out/upstream-delta.md
+          retention-days: 14
+
+  # Job 2 (~2.5m, POSIX LuaJIT cached): only runs when upstream changed or forced manually.
+  corpus-diff:
+    name: Dual-engine corpus diff & live RPCs
+    needs: upstream-delta
+    if: needs.upstream-delta.outputs.has_delta == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force_corpus_diff)
+    runs-on: ubuntu-latest
+    outputs:
+      has_regressions: ${{ steps.diff.outputs.has_regressions }}
+      drifted_builds: ${{ steps.diff.outputs.drifted_builds }}
+      error_builds: ${{ steps.diff.outputs.error_builds }}
+    defaults:
+      run:
+        working-directory: poe2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: poe2/package.json
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: "pnpm"
+          cache-dependency-path: poe2/pnpm-lock.yaml
+
+      - name: Install workspace dependencies and build TypeScript packages
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+
+      - name: Cache pinned POSIX LuaJIT runtime
+        id: posix-runtime-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pob2-live-ci/runtime
+          key: pob2-posix-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('poe2/apps/cli/scripts/build-posix-runtime.sh') }}
+
+      - name: Build pinned POSIX LuaJIT runtime on cache miss
+        if: steps.posix-runtime-cache.outputs.cache-hit != 'true'
+        run: bash apps/cli/scripts/build-posix-runtime.sh "$HOME/.cache/pob2-live-ci/runtime"
+
+      - name: Assemble pinned and candidate PoB2 engine directories
+        shell: bash
+        env:
+          UPSTREAM_REPO: ${{ needs.upstream-delta.outputs.upstream_repo }}
+          PINNED_REF: ${{ needs.upstream-delta.outputs.pinned_ref }}
+          CANDIDATE_SHA: ${{ needs.upstream-delta.outputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          luajit_bin="$HOME/.cache/pob2-live-ci/runtime/bin/luajit"
+          chmod +x "$luajit_bin" "$(dirname "$luajit_bin")/lua-utf8.so"
+          repo_url="https://github.com/${UPSTREAM_REPO}.git"
+          assemble_engine() {
+            local name="$1"
+            local ref="$2"
+            local dst="$RUNNER_TEMP/engines/$name"
+            local clone_dir="$RUNNER_TEMP/clones/$name"
+            mkdir -p "$clone_dir" "$dst/PoE2" "$dst/Data/bridge"
+            git init -q "$clone_dir"
+            git -C "$clone_dir" fetch --depth=1 "$repo_url" "$ref"
+            git -C "$clone_dir" checkout -q FETCH_HEAD
+            cp -R "$clone_dir/src/." "$dst/PoE2/"
+            cp -R assets/lua/. "$dst/Data/bridge/"
+          }
+          assemble_engine "pinned" "$PINNED_REF"
+          assemble_engine "candidate" "$CANDIDATE_SHA"
+
+      - name: Run 22 live RPC tests on pinned and candidate engines
+        shell: bash
+        run: |
+          set -euo pipefail
+          luajit_bin="$HOME/.cache/pob2-live-ci/runtime/bin/luajit"
+          rpc_tests=(
+            packages/lua-bridge/dist/test/live_engine_rpcs.test.js
+            packages/lua-bridge/dist/test/eval_node_paths.test.js
+            packages/lua-bridge/dist/test/eval_unallocated_notables.test.js
+            packages/lua-bridge/dist/test/tree_unlock_constraint_live.test.js
+            packages/lua-bridge/dist/test/pob2_025_dual_abi.test.js
+            packages/lua-bridge/dist/test/corpse_explosion_and_main_skill_shield.test.js
+            packages/lua-bridge/dist/test/headless_virtual_screen.test.js
+            packages/lua-bridge/dist/test/slot_eviction_and_cn_load.test.js
+            packages/lua-bridge/dist/test/unique_rank_determinism.test.js
+            packages/importers/dist/test/gem_obtainability.test.js
+            packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js
+            packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js
+            packages/analyzer/dist/test/live_nightguard_audit.test.js
+            packages/analyzer/dist/test/live_squire_engine.test.js
+            packages/analyzer/dist/test/ablate_live_engine.test.js
+            packages/analyzer/dist/test/instill_rune_batch_eval.test.js
+            apps/cli/dist/test/tree_plan_cli_and_live_engine.test.js
+            apps/cli/dist/test/tree_live_alloc_mode_and_gate.test.js
+            apps/cli/dist/test/skills_supports.test.js
+            apps/cli/dist/test/trade_rare_slot_live.test.js
+            apps/cli/dist/test/tree_route_cli.test.js
+            apps/cli/dist/test/what_if_skill_set3_and_compare_slot_live.test.js
+          )
+          env -u POB2_ROOT POB2_ENGINE_DIR="$RUNNER_TEMP/engines/pinned" POB2_LUAJIT="$luajit_bin" \
+            node --test --test-reporter=tap "${rpc_tests[@]}" > "$RUNNER_TEMP/pinned-rpc.tap" || true
+          env -u POB2_ROOT POB2_ENGINE_DIR="$RUNNER_TEMP/engines/candidate" POB2_LUAJIT="$luajit_bin" \
+            node --test --test-reporter=tap "${rpc_tests[@]}" > "$RUNNER_TEMP/candidate-rpc.tap" || true
+
+      - name: Run 6-build corpus diff and fact_card_probes comparison
+        id: diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/canary-out"
+          mkdir -p "$out_dir"
+          luajit_bin="$HOME/.cache/pob2-live-ci/runtime/bin/luajit"
+          node tools/data-pipeline/dist/src/canary/corpus_diff.js \
+            --pinned-engine "$RUNNER_TEMP/engines/pinned" \
+            --candidate-engine "$RUNNER_TEMP/engines/candidate" \
+            --corpus-dir tools/data-pipeline/fixtures/canary_corpus \
+            --cli-entry apps/cli/dist/src/cli/index.js \
+            --luajit "$luajit_bin" \
+            --pinned-rpc-tap "$RUNNER_TEMP/pinned-rpc.tap" \
+            --candidate-rpc-tap "$RUNNER_TEMP/candidate-rpc.tap" \
+            --json-out "$out_dir/corpus-diff.json" \
+            --md-out "$out_dir/corpus-diff.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload corpus diff artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poe2-canary-corpus-diff
+          path: |
+            ${{ runner.temp }}/canary-out/corpus-diff.json
+            ${{ runner.temp }}/canary-out/corpus-diff.md
+          retention-days: 14
+
+  # Job 3 (~45s, Mondays + manual): 2-Strike external live-site drift probes.
+  external-probes:
+    name: External live-site drift probes (2-Strike)
+    if: github.event.schedule == '47 3 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.run_external_probes)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      overall_status: ${{ steps.probes.outputs.overall_status }}
+    defaults:
+      run:
+        working-directory: poe2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: poe2/package.json
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: "pnpm"
+          cache-dependency-path: poe2/pnpm-lock.yaml
+
+      - name: Install workspace dependencies and build data-pipeline
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --filter @pob4agents/data-pipeline build
+
+      - name: Restore prior 2-Strike state from Rolling Issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/canary-out"
+          issue_title="[PoE2 Canary] Upstream & External Drift Tracker"
+          body="$(gh issue list --state open --search "\"${issue_title}\" in:title" --json body --jq '.[0].body // empty' || true)"
+          if [ -n "$body" ]; then
+            printf '%s\n' "$body" > "$RUNNER_TEMP/canary-out/prev-issue-body.md"
+          fi
+
+      - name: Run external live-site drift probes
+        id: probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          out_dir="$RUNNER_TEMP/canary-out"
+          args=(
+            tools/data-pipeline/dist/src/canary/external_probes.js
+            --state-out "$out_dir/probe-state.json"
+            --json-out "$out_dir/external-probes.json"
+            --md-out "$out_dir/external-probes.md"
+            --github-output "$GITHUB_OUTPUT"
+          )
+          if [ -s "$out_dir/prev-issue-body.md" ]; then
+            args+=(--state-file "$out_dir/prev-issue-body.md")
+          fi
+          node "${args[@]}"
+
+      - name: Upload external probe artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poe2-canary-external-probes
+          path: |
+            ${{ runner.temp }}/canary-out/external-probes.json
+            ${{ runner.temp }}/canary-out/external-probes.md
+            ${{ runner.temp }}/canary-out/probe-state.json
+          retention-days: 14
+
+  # Single Rolling Issue updater: never creates duplicate issues; preserves 2-Strike probe state.
+  rolling-issue:
+    name: Update single Canary Rolling Issue
+    needs: [upstream-delta, corpus-diff, external-probes]
+    if: always() && (needs.upstream-delta.outputs.has_delta == 'true' || needs.corpus-diff.result == 'success' || needs.corpus-diff.result == 'failure' || needs.external-probes.result == 'success' || needs.external-probes.result == 'failure' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Download Canary artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/canary-artifacts
+          pattern: poe2-canary-*
+          merge-multiple: true
+
+      - name: Create or edit Rolling Issue in place
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DELTA_RESULT: ${{ needs.upstream-delta.result }}
+          CORPUS_RESULT: ${{ needs.corpus-diff.result }}
+          PROBES_RESULT: ${{ needs.external-probes.result }}
+        run: |
+          set -euo pipefail
+          art="$RUNNER_TEMP/canary-artifacts"
+          issue_title="[PoE2 Canary] Upstream & External Drift Tracker"
+          issue_num="$(gh issue list --state open --search "\"${issue_title}\" in:title" --json number --jq '.[0].number // empty')"
+          prev_body=""
+          if [ -n "$issue_num" ]; then
+            prev_body="$(gh issue view "$issue_num" --json body --jq '.body // empty')"
+          fi
+          body_file="$RUNNER_TEMP/rolling-issue.md"
+          {
+            echo "# PoE2 Upstream Canary Dashboard"
+            echo ""
+            echo "- **Latest Run**: $RUN_URL"
+            echo "- **Jobs**: upstream-delta=\`${DELTA_RESULT}\` | corpus-diff=\`${CORPUS_RESULT}\` | external-probes=\`${PROBES_RESULT}\`"
+            echo ""
+            if [ -s "$art/upstream-delta.md" ]; then
+              cat "$art/upstream-delta.md"
+              echo ""
+            fi
+            if [ -s "$art/corpus-diff.md" ]; then
+              cat "$art/corpus-diff.md"
+              echo ""
+            fi
+            if [ -s "$art/external-probes.md" ]; then
+              cat "$art/external-probes.md"
+            elif [ -n "$prev_body" ]; then
+              prev_marker="$(printf '%s\n' "$prev_body" | grep -E '<!--\s*pob2-canary-probe-state:' | tail -n 1 || true)"
+              if [ -n "$prev_marker" ]; then
+                echo "## External Live-Site Drift Probes (2-Strike Gate)"
+                echo ""
+                echo "- Not scheduled on this run; previous strike state preserved below."
+                echo ""
+                echo "$prev_marker"
+              fi
+            fi
+          } > "$body_file"
+
+          if [ -n "$issue_num" ]; then
+            gh issue edit "$issue_num" --body-file "$body_file"
+          else
+            gh issue create --title "$issue_title" --body-file "$body_file"
+          fi
+
+  # Opt-in manual Draft PR bumping poe2/apps/cli/engine-upstream.json with full diff summary.
+  upgrade-draft-pr:
+    name: Open manual PoB2 upgrade Draft PR
+    needs: [upstream-delta, corpus-diff]
+    if: github.event_name == 'workflow_dispatch' && inputs.open_upgrade_draft_pr && needs.upstream-delta.outputs.has_delta == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ github.token }}
+
+      - name: Download Canary artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/canary-artifacts
+          pattern: poe2-canary-*
+          merge-multiple: true
+
+      - name: Create or update Draft PR for engine-upstream.json pin bump
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ needs.upstream-delta.outputs.candidate_sha }}
+          CANDIDATE_TAG: ${{ needs.upstream-delta.outputs.candidate_tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          short_sha="${CANDIDATE_SHA:0:12}"
+          branch="chore/poe2-engine-upgrade-${short_sha}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+
+          node -e '
+            const fs = require("node:fs");
+            const p = "poe2/apps/cli/engine-upstream.json";
+            const doc = JSON.parse(fs.readFileSync(p, "utf8"));
+            doc.ref = process.env.CANDIDATE_SHA;
+            const tag = process.env.CANDIDATE_TAG && process.env.CANDIDATE_TAG !== "none" ? `${process.env.CANDIDATE_TAG} ` : "";
+            doc.note = `Canary upgrade candidate ${tag}(${process.env.CANDIDATE_SHA.slice(0, 12)})`;
+            fs.writeFileSync(p, JSON.stringify(doc, null, 2) + "\n", "utf8");
+          '
+
+          if git diff --quiet -- poe2/apps/cli/engine-upstream.json; then
+            echo "engine-upstream.json already matches candidate SHA; skipping Draft PR."
+            exit 0
+          fi
+
+          git add poe2/apps/cli/engine-upstream.json
+          git commit -m "chore(poe2): bump engine-upstream.json to ${short_sha}"
+          git push --force-with-lease origin "$branch"
+
+          pr_body="$RUNNER_TEMP/upgrade-pr-body.md"
+          art="$RUNNER_TEMP/canary-artifacts"
+          {
+            echo "## PoB2 Upstream Engine Upgrade Draft (\`${short_sha}\`)"
+            echo ""
+            echo "- **Canary Run**: $RUN_URL"
+            echo ""
+            [ -s "$art/upstream-delta.md" ] && cat "$art/upstream-delta.md" && echo ""
+            [ -s "$art/corpus-diff.md" ] && cat "$art/corpus-diff.md"
+          } > "$pr_body"
+
+          existing_pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing_pr" ]; then
+            gh pr edit "$existing_pr" --body-file "$pr_body"
+          else
+            gh pr create --draft --head "$branch" --base main \
+              --title "chore(poe2): upgrade PoB2 upstream pin to ${short_sha}" \
+              --body-file "$pr_body"
+          fi

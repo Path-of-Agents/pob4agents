@@ -74,21 +74,41 @@ describe("Trade2 metadata auto-contracts", () => {
     assert.deepEqual(violations, []);
   });
 
-  it("validates committed offline Trade2 snapshots and reports exact pending-refresh IDs", () => {
+  it("validates committed offline Trade2 snapshots across pre-refresh and post-refresh states", () => {
     const committed = loadSnapshotBundles(resolveDefaultTrade2MetaDir());
-    const preRefresh = validateTrade2MetaContracts(committed, { requirePendingRefreshIds: false });
-    assert.equal(preRefresh.ok, true, `unexpected violations: ${preRefresh.violations.join("; ")}`);
-    assert.deepEqual(preRefresh.pendingRefreshMissingIds, [...PENDING_REFRESH_STAT_IDS]);
-    assert.ok(preRefresh.crossRealmCoverage.cn >= 0.9);
-    assert.ok(preRefresh.crossRealmCoverage.tw >= 0.85);
-    assert.ok(preRefresh.realms.cn.cjkRatio >= 0.95);
-    assert.ok(preRefresh.realms.tw.cjkRatio >= 0.95);
-    assert.equal(preRefresh.realms.intl.cjkRatio, 0);
+    const base = validateTrade2MetaContracts(committed, { requirePendingRefreshIds: false });
+    assert.equal(base.ok, true, `unexpected violations: ${base.violations.join("; ")}`);
+    assert.ok(base.crossRealmCoverage.cn >= 0.9);
+    assert.ok(base.crossRealmCoverage.tw >= 0.85);
+    assert.ok(base.realms.cn.cjkRatio >= 0.95);
+    assert.ok(base.realms.tw.cjkRatio >= 0.95);
+    assert.equal(base.realms.intl.cjkRatio, 0);
+
+    const allowedPending = new Set<string>(PENDING_REFRESH_STAT_IDS);
+    for (const id of base.pendingRefreshMissingIds) {
+      assert.ok(allowedPending.has(id), `unexpected pending-refresh id '${id}'`);
+    }
 
     const strict = validateTrade2MetaContracts(committed, { requirePendingRefreshIds: true });
-    assert.equal(strict.ok, false);
-    assert.ok(strict.violations.some((v) => v.includes("pseudo.pseudo_number_of_unrevealed_mods")));
-    assert.ok(strict.violations.some((v) => v.includes("implicit.stat_3663551379")));
+    if (base.pendingRefreshMissingIds.length > 0) {
+      // Pre-refresh state: snapshot predates the refresh carrying PENDING_REFRESH_STAT_IDS.
+      assert.equal(strict.ok, false);
+      for (const missingId of base.pendingRefreshMissingIds) {
+        assert.ok(
+          strict.violations.some((v) => v.includes(missingId)),
+          `expected strict violation mentioning '${missingId}'`,
+        );
+      }
+    } else {
+      // Post-refresh state: all pending IDs are present across intl/tw/cn snapshots.
+      assert.deepEqual(base.pendingRefreshMissingIds, []);
+      assert.equal(
+        strict.ok,
+        true,
+        `unexpected strict violations: ${strict.violations.join("; ")}`,
+      );
+      assert.deepEqual(strict.violations, []);
+    }
   });
 
   it("passes strict contract validation when both pending-refresh IDs are present across all realms", () => {

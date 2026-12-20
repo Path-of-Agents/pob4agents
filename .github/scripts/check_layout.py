@@ -137,6 +137,7 @@ WORKFLOW_OWNER = {
     "engine-pr.yml": "poe1",
     "release.yml": "poe1",
     "ci-ts.yml": "poe2",
+    "poe2-upstream-canary.yml": "poe2",
     "release-poe2.yml": "poe2",
     "codeql.yml": "shared",
     "mirror-gitcode.yml": "shared",

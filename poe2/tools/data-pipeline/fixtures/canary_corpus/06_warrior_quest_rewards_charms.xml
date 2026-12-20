@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" targetVersion="0_1" mainSocketGroup="1" className="Warrior" ascendClassName="Titan" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="6" ascendClassId="1" nodes="47175,3936,38646,13397,32534,35453,19424">
+      <WeaponSet1 nodes=""/>
+      <WeaponSet2 nodes=""/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" label="Sunder Slam">
+        <Gem count="1" nameSpec="Sunder" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Brutality" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Heavy Swing" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Canary Titan Mace
+Forge Maul
+Item Level: 82
+Implicits: 0
+Adds 60 to 130 Physical Damage
+140% increased Physical Damage
++40 to Strength
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Canary Plate
+Full Plate
+Item Level: 82
+Implicits: 0
++160 to maximum Life
++600 to Armour
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
++25% to Chaos Resistance
+    </Item>
+    <Item id="3">
+Rarity: MAGIC
+Stone Charm
+Item Level: 75
+Implicits: 0
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+      <Slot name="Charm 1" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Notes>Synthetic PoE2 1.0 canary build: Warrior Titan Armour slam, quest-reward tree nodes and charm baseline.</Notes>
+</PathOfBuilding2>

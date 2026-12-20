@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" mainSocketGroup="1" className="Witch" ascendClassName="Infernalist" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="1" ascendClassId="1" nodes="54447,23710,59822,58751,8415,32699,7793">
+      <WeaponSet1 nodes=""/>
+      <WeaponSet2 nodes=""/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" label="Essence Drain">
+        <Gem count="1" nameSpec="Essence Drain" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Swift Affliction" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Arcane Tempo" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="nil" label="Spirit Presence">
+        <Gem count="1" nameSpec="Withering Presence" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Canary Chaos Wand
+Withered Wand
+Item Level: 80
+Implicits: 0
+70% increased Spell Damage
++3 to Level of all Chaos Spell Skills
+20% increased Cast Speed
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Canary ES Chest
+Vile Robe
+Item Level: 80
+Implicits: 0
++360 to maximum Energy Shield
++45 to Spirit
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
++30% to Chaos Resistance
+    </Item>
+    <Item id="3">
+Rarity: RARE
+Canary ES Helm
+Kamasan Tiara
+Item Level: 80
+Implicits: 0
++180 to maximum Energy Shield
++35% to Fire Resistance
++35% to Cold Resistance
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+      <Slot name="Helmet" itemId="3"/>
+    </ItemSet>
+  </Items>
+  <Notes>Synthetic PoE2 1.0 canary build: Witch Infernalist chaos DoT spell, ES and Spirit baseline.</Notes>
+</PathOfBuilding2>

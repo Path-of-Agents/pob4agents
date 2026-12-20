@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" targetVersion="0_1" mainSocketGroup="1" className="Sorceress" ascendClassName="Stormweaver" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="7" ascendClassId="1" nodes="54447,23710,59822,58751,8415,40721,64789">
+      <WeaponSet1 nodes=""/>
+      <WeaponSet2 nodes=""/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" label="Spark Primary">
+        <Gem count="1" nameSpec="Spark" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Arcane Tempo" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Considered Casting" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" label="Meta Cast on Critical">
+        <Gem count="1" nameSpec="Cast on Critical" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Comet" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Canary Storm Wand
+Attuned Wand
+Item Level: 82
+Implicits: 0
+80% increased Spell Damage
+25% increased Cast Speed
+40% increased Critical Hit Chance for Spells
++110 to maximum Mana
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Canary Focus
+Crystal Focus
+Item Level: 82
+Implicits: 0
++160 to maximum Energy Shield
+50% increased Spell Damage
++35% to Fire Resistance
++35% to Cold Resistance
+    </Item>
+    <Item id="3">
+Rarity: RARE
+Canary Robe
+Vile Robe
+Item Level: 82
+Implicits: 0
++320 to maximum Energy Shield
++55 to Spirit
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
++25% to Chaos Resistance
+    </Item>
+    <Item id="4">
+Rarity: RARE
+Canary Amulet
+Solar Amulet
+Item Level: 82
+Implicits: 1
++15 to Spirit
++45 to Spirit
++90 to maximum Energy Shield
++30% to Lightning Resistance
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Body Armour" itemId="3"/>
+      <Slot name="Amulet" itemId="4"/>
+    </ItemSet>
+  </Items>
+  <Notes>Synthetic PoE2 1.0 canary build: Sorceress Stormweaver Meta Cast on Critical baseline.</Notes>
+</PathOfBuilding2>

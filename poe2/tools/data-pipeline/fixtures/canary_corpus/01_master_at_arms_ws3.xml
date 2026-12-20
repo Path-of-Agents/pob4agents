@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" mainSocketGroup="1" className="Duelist" ascendClassName="Master at Arms" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="3" ascendClassId="1" nodes="50986,59915,7741,97,62386,42459,45394">
+      <WeaponSet1 nodes="59915"/>
+      <WeaponSet2 nodes="7741"/>
+      <WeaponSet3 nodes="97"/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" set1="true" set2="false" set3="false" label="WS1 Leap Slam">
+        <Gem count="1" nameSpec="Leap Slam" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Martial Tempo" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="nil" set1="false" set2="true" set3="true" label="WS2-3 Arc Swap">
+        <Gem count="1" nameSpec="Arc" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Canary Warblade
+Broadsword
+Item Level: 80
+Implicits: 0
+Adds 40 to 80 Physical Damage
+20% increased Attack Speed
++30 to Strength
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Canary Bulwark
+Braced Tower Shield
+Item Level: 80
+Implicits: 0
++110 to maximum Life
++35% to Fire Resistance
++35% to Cold Resistance
++35% to Lightning Resistance
+    </Item>
+    <Item id="3">
+Rarity: RARE
+Canary Swap Wand
+Attuned Wand
+Item Level: 80
+Implicits: 0
+65% increased Spell Damage
++90 to maximum Mana
+    </Item>
+    <Item id="4">
+Rarity: RARE
+Canary Cuirass
+Maraketh Cuirass
+Item Level: 80
+Implicits: 0
++140 to maximum Life
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
++25% to Chaos Resistance
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Weapon 1 Swap" itemId="3"/>
+      <Slot name="Body Armour" itemId="4"/>
+    </ItemSet>
+  </Items>
+  <Notes>Synthetic PoE2 1.0 canary build: Duelist Master at Arms multi-weapon-set baseline.</Notes>
+</PathOfBuilding2>

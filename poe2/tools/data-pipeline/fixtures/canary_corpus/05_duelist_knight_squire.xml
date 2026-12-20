@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="90" targetVersion="0_1" mainSocketGroup="1" className="Duelist" ascendClassName="Knight" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="3" classInternalId="3" ascendClassId="2" secondaryAscendClassId="nil" ascendancyInternalId="Duelist2" nodes="50986,59915,39383,15395,52006" masteryEffects="">
+      <WeaponSet1 nodes=""/>
+      <WeaponSet2 nodes=""/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" label="Player Leap Slam">
+        <Gem count="1" skillId="LeapSlamPlayer" gemId="Metadata/Items/Gems/SkillGemLeapSlam" variantId="LeapSlam" nameSpec="Leap Slam" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="nil" includeInFullDPS="nil" label="Summon Squire">
+        <Gem count="1" skillId="SquireCompanionPlayer" gemId="Metadata/Items/Gems/SkillGemAscendancySquireCompanion" variantId="SquireCompanion" nameSpec="Summon Squire" level="20" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+        <Gem count="1" skillId="RapidAssaultPlayer" gemId="Metadata/Items/Gems/SkillGemRapidAssault" variantId="RapidAssault" nameSpec="Rapid Assault" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true" corrupted="nil"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Canary Knight Blade
+Broadsword
+Item Level: 80
+Implicits: 0
++35 to Strength
+Adds 45 to 90 Physical Damage
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Canary Knight Armour
+Maraketh Cuirass
+Item Level: 80
+Implicits: 0
++140 to maximum Life
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
+    </Item>
+    <Item id="101">
+Rarity: RARE
+Squire Canary Blade
+Broadsword
+Item Level: 80
+Implicits: 0
+Adds 60 to 120 Physical Damage
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+    </ItemSet>
+    <ItemSet id="2" useSecondWeaponSet="false" weaponSet="1" title="[Squire] Equipment">
+      <Slot name="Weapon 1" itemId="101"/>
+    </ItemSet>
+  </Items>
+  <Notes>Synthetic PoE2 1.0 canary build: Duelist Knight Summon Squire and secondary ItemSet baseline.</Notes>
+</PathOfBuilding2>
