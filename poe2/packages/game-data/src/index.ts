@@ -42,7 +42,11 @@ export {
   parseSkillsSupportLuaText,
 } from "./catalog/gem_support_parser.js";
 export { parseGeneratedUniquesLuaText } from "./catalog/generated_uniques_parser.js";
-export { POE2_BASE_RENAME_PAIRS, POE2_RUNE_RENAME_PAIRS } from "./catalog/item_renames.js";
+export {
+  POE2_BASE_RENAME_PAIRS,
+  POE2_FORGEMARK_RENAME_PAIRS,
+  POE2_RUNE_RENAME_PAIRS,
+} from "./catalog/item_renames.js";
 export {
   type CompanionRecord,
   parseQuestRewardsLuaText,

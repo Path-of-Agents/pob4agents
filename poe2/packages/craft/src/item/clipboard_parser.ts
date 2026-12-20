@@ -1,24 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { escapeRegExp, foldHan, hasCjk, ownValue, stripRichLinks } from "@pob4agents/core";
-import { classifyImmutableItemFlagLine } from "@pob4agents/game-data";
 /**
- * Unified Trilingual (EN / TW / CN) PoE2 `ItemDocument` & Ctrl+C clipboard parser.
+ * Unified Trilingual (EN / TW / CN) PoE2 1.0 `ItemDocument` & Ctrl+C / Ctrl+Alt+C clipboard parser.
  * Supports equipment, jewels, flasks, charms, waystones, tablets, relics,
- * WeGame/CN spaced headers (`稀 有 度:`, `物 品 类 别:`), and multi-item clipboard splitting.
+ * WeGame/CN spaced headers (`稀 有 度:`, `物 品 类 别:`), `Grants Skill`, `— Unscalable Value`,
+ * inline `(lo-hi)` numeric ranges, flavor-text stripping, and multi-item clipboard splitting.
  * Pure isomorphic module (0 node:* imports).
  */
 
+import { escapeRegExp, stripRichLinks } from "@pob4agents/core";
+import { classifyImmutableItemFlagLine } from "@pob4agents/game-data";
 import { classifyItemCategory } from "../catalog/base_catalog.js";
 import type { CraftDataStore } from "../catalog/data_store.js";
-
 import type { AffixSide, CraftRealm, ItemCategory, ItemRarity, ModDomain } from "../types.js";
+import {
+  detectRealmHint,
+  extractBounds,
+  extractInlineRanges,
+  extractValues,
+  type GrantedSkillMeta,
+  type InlineNumericRange,
+  type InlineRangeExtractResult,
+  isFlavorTextSection,
+  isUsageNoteLine,
+  isWaystoneClassOrBase,
+  looksLikeStatLine,
+  type MutableHeaderMeta,
+  parseCatalystTag,
+  parseCtrlAltModHeader,
+  parseGrantedSkillLine,
+  stripUnscalableMarker,
+  tryConsumeMetaLine,
+} from "./clipboard_meta.js";
 
-const RANGE_OR_NUM_RE =
-  /\((?<lo>[+-]?\d+(?:\.\d+)?)\s*-\s*(?<hi>[+-]?\d+(?:\.\d+)?)\)|(?<num>[+-]?\d+(?:\.\d+)?)/g;
-const CTRL_ALT_HEADER_RE = /\{\s*(Prefix|Suffix)\s+Modifier\s+"([^"]+)"\s+\(Tier:\s*(\d+)\)/i;
+export type { GrantedSkillMeta, InlineNumericRange, InlineRangeExtractResult };
+export { extractBounds, extractInlineRanges, extractValues, looksLikeStatLine, parseCatalystTag };
+
 const POB_META_TAG_RE = /\{(?:mutated|unscalable|custom|range:[^}]+|tags:[^}]+|variant:[^}]+)\}/gi;
-const STAT_LINE_RE =
-  /^(?:\{|\[?[+-]?\d|adds\s+|gain\s+|grants\s+|获得\s*|赋予\s*|賦予\s*|leech\s+|used\s+when\s+|has\s+\d|socketed\s+|trigger\s+|bears\s+the\s+mark|allocates\s+|cannot\s+|can\s+|enemies\s+|minions\s+|companions\s+|attacks\s+|spells\s+|projectiles\s+|your\s+|you\s+|skills\s+|recover\s+|possessed\s+by\s+|energy\s+shield\s+|map\s+|area\s+|bosses\s+|when\s+|fountains\s+|also\s+grants\s+)/i;
 const POE1_ILLEGAL_LINE_RE =
   /prefixes cannot be changed|suffixes cannot be changed|can have up to 3 crafted modifiers|cannot roll attack modifiers|cannot roll caster modifiers|前缀无法被改变|后缀无法被改变|最多可以有\s*3\s*个工艺词缀/i;
 const ITEM_START_HEADER_RE =
@@ -26,54 +43,11 @@ const ITEM_START_HEADER_RE =
 const USES_REMAINING_RE =
   /^(?:uses\s*remaining|剩余使用次数|剩餘使用次數|使用剩余次数|使用剩餘次數)\s*[:：]\s*(\d+)/i;
 
-const ZH_RARITY_MAP: Readonly<Record<string, ItemRarity>> = {
-  普通: "NORMAL",
-  魔法: "MAGIC",
-  稀有: "RARE",
-  传奇: "UNIQUE",
-  傳奇: "UNIQUE",
-  暗金: "UNIQUE",
-  normal: "NORMAL",
-  magic: "MAGIC",
-  rare: "RARE",
-  unique: "UNIQUE",
-};
-
-const CATALYST_ZH_MAP: Readonly<Record<string, string>> = {
-  火焰: "fire",
-  冰霜: "cold",
-  闪电: "lightning",
-  閃電: "lightning",
-  混沌: "chaos",
-  物理: "physical",
-  生命: "life",
-  魔力: "mana",
-  防御: "defences",
-  防禦: "defences",
-  攻击: "attack",
-  攻擊: "attack",
-  施法: "caster",
-  属性: "attribute",
-  屬性: "attribute",
-  速度: "speed",
-};
-
-const IGNORED_META_KEYS: ReadonlySet<string> = new Set(
-  [
-    "itemclass 物品类别 物品類別 物品种类 物品種類 sockets 插槽 插槽数 levelreq level str dex int",
-    "armour evasion evasionrating energyshield ward runicward spirit uniqueid rune charmslots requirements",
-    "requires catalyst catalystquality limitedto radius blockchance chancetoblock block 格挡几率 格擋機率",
-    "physicaldamage elementaldamage chaosdamage criticalhitchance attackspersecond weaponrange",
-    "reloadtime trapthrowingtime duration charges uses usesremaining 物理伤害 元素伤害 混沌伤害",
-    "护甲 闪避值 能量护盾 符文结界 符文結界 需求 等级 需求等级 需求等級 暴击几率 暴击率 暴擊機率 暴擊率",
-    "每秒攻击次数 武器范围 精魂 装填时间 裝填時間 投掷时间 投擲時間 剩余使用次数 剩餘使用次數",
-  ]
-    .join(" ")
-    .split(" "),
-);
-
 export interface ParsedModLine {
   readonly rawLine: string;
+  readonly cleanText: string;
+  readonly inlineRanges: readonly InlineNumericRange[];
+  readonly unscalable: boolean;
   readonly sideHint: AffixSide | null;
   readonly nameHint: string | null;
   readonly tierHint: number | null;
@@ -92,61 +66,21 @@ export interface ItemDocument {
   readonly quality: number;
   readonly catalystTag: string | null;
   readonly usesRemaining: number | null;
+  readonly waystoneTier: number | null;
+  readonly revivesAvailable: number | null;
   readonly corrupted: boolean;
   readonly sanctified: boolean;
   readonly mirrored: boolean;
   readonly unidentified: boolean;
   readonly implicits: readonly string[];
+  readonly grantedSkills: readonly GrantedSkillMeta[];
+  readonly flavorText: readonly string[];
   readonly rawModLines: readonly ParsedModLine[];
   readonly legalityIssues: readonly string[];
 }
 
 export function cleanRichMarkup(text: string): string {
   return stripRichLinks(text);
-}
-
-export function extractValues(text: string): number[] {
-  const vals: number[] = [];
-  RANGE_OR_NUM_RE.lastIndex = 0;
-  let m = RANGE_OR_NUM_RE.exec(text);
-  while (m !== null) {
-    const numStr = m.groups?.num;
-    if (numStr !== undefined) {
-      vals.push(Math.abs(Number(numStr)));
-    }
-    m = RANGE_OR_NUM_RE.exec(text);
-  }
-  return vals;
-}
-
-const BOUNDS_CACHE = new Map<string, readonly (readonly [number, number])[]>();
-
-export function extractBounds(statText: string): readonly (readonly [number, number])[] {
-  const cached = BOUNDS_CACHE.get(statText);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const bounds: Array<readonly [number, number]> = [];
-  RANGE_OR_NUM_RE.lastIndex = 0;
-  let m = RANGE_OR_NUM_RE.exec(statText);
-  while (m !== null) {
-    const loStr = m.groups?.lo;
-    const hiStr = m.groups?.hi;
-    const numStr = m.groups?.num;
-    if (loStr !== undefined && hiStr !== undefined) {
-      const a = Math.abs(Number(loStr));
-      const b = Math.abs(Number(hiStr));
-      bounds.push([Math.min(a, b), Math.max(a, b)]);
-    } else if (numStr !== undefined) {
-      const v = Math.abs(Number(numStr));
-      bounds.push([v, v]);
-    }
-    m = RANGE_OR_NUM_RE.exec(statText);
-  }
-  if (BOUNDS_CACHE.size < 4096) {
-    BOUNDS_CACHE.set(statText, bounds);
-  }
-  return bounds;
 }
 
 function stripTagCaseInsensitive(
@@ -166,10 +100,33 @@ export interface StrippedDomainMod {
   readonly fractured: boolean;
   readonly isCrafted: boolean;
   readonly isDesecrated: boolean;
+  readonly unscalable: boolean;
 }
 
+const DOMAIN_TAGS: ReadonlyArray<readonly [string, ModDomain]> = [
+  ["{implicit}", "implicit"],
+  ["(implicit)", "implicit"],
+  ["（implicit）", "implicit"],
+  ["(基底)", "implicit"],
+  ["（基底）", "implicit"],
+  ["(固定词缀)", "implicit"],
+  ["（固定词缀）", "implicit"],
+  ["(固定詞綴)", "implicit"],
+  ["（固定詞綴）", "implicit"],
+  ["{enchant}", "enchant"],
+  ["(enchant)", "enchant"],
+  ["(附魔)", "enchant"],
+  ["（附魔）", "enchant"],
+  ["{rune}", "rune"],
+  ["(rune)", "rune"],
+  ["(符文)", "rune"],
+  ["（符文）", "rune"],
+];
+
 export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
-  let s = cleanRichMarkup(rawLine).trim();
+  const unscalRes = stripUnscalableMarker(cleanRichMarkup(rawLine).trim());
+  let s = unscalRes.text;
+  const unscalable = unscalRes.unscalable;
   let fractured = false;
   let isCrafted = false;
   let isDesecrated = false;
@@ -209,20 +166,7 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
     }
   }
 
-  const domainTags: ReadonlyArray<readonly [string, ModDomain]> = [
-    ["{implicit}", "implicit"],
-    ["(implicit)", "implicit"],
-    ["(基底)", "implicit"],
-    ["(固定词缀)", "implicit"],
-    ["(固定詞綴)", "implicit"],
-    ["{enchant}", "enchant"],
-    ["(enchant)", "enchant"],
-    ["(附魔)", "enchant"],
-    ["{rune}", "rune"],
-    ["(rune)", "rune"],
-    ["(符文)", "rune"],
-  ];
-  for (const [tag, dom] of domainTags) {
+  for (const [tag, dom] of DOMAIN_TAGS) {
     const r = stripTagCaseInsensitive(s, tag);
     if (r.matched) {
       domain = dom;
@@ -236,67 +180,18 @@ export function detectDomainAndStrip(rawLine: string): StrippedDomainMod {
     domain = "crafted";
   }
   s = s.replace(POB_META_TAG_RE, "").trim();
-  const low = s.toLowerCase();
-  if (
-    low.startsWith("grants skill:") ||
-    low.startsWith("给予技能:") ||
-    low.startsWith("給予技能:")
-  ) {
+  if (parseGrantedSkillLine(s) !== null) {
     domain = "implicit";
   }
-  return { cleanedText: s, domain, fractured, isCrafted, isDesecrated };
-}
-
-export function parseCatalystTag(keyRaw: string): string | null {
-  const m = /[（(]([^）)]+)[）)]/.exec(keyRaw);
-  if (m === null) {
-    return null;
-  }
-  const inner = (m[1] ?? "").trim().toLowerCase();
-  for (const [zh, en] of Object.entries(CATALYST_ZH_MAP)) {
-    if (inner.includes(zh)) {
-      return en;
-    }
-  }
-  const word = inner.replace("modifiers", "").replace("词缀", "").replace("詞綴", "").trim();
-  const first = word.split(/\s+/)[0];
-  return first !== undefined && first.length > 0 ? first : null;
-}
-
-export function looksLikeStatLine(cleanLn: string): boolean {
-  return STAT_LINE_RE.test(cleanLn) || /[\d%]/.test(cleanLn);
-}
-
-const CN_REALM_MARKERS: readonly string[] = [
-  "石板",
-  "物品类别",
-  "物品种类",
-  "物品等级",
-  "引路石",
-  "该装备",
-  "此装备",
-  "此物品的",
-  "地图",
-  "词缀",
-] as const;
-
-function detectRealmHint(rawText: string): CraftRealm {
-  if (!hasCjk(rawText)) {
-    return "intl";
-  }
-  if (foldHan(rawText) !== rawText) {
-    return "tw";
-  }
-  const compact = rawText.replace(/\s+/g, "");
-  for (const marker of CN_REALM_MARKERS) {
-    if (compact.includes(marker)) {
-      return "cn";
-    }
-  }
-  if (rawText.includes("碑牌")) {
-    return "tw";
-  }
-  return "cn";
+  const rangeRes = extractInlineRanges(s);
+  return {
+    cleanedText: rangeRes.cleanText,
+    domain,
+    fractured,
+    isCrafted,
+    isDesecrated,
+    unscalable,
+  };
 }
 
 /**
@@ -356,79 +251,163 @@ export function splitClipboardItems(rawText: string): string[] {
   return chunks.map((c) => c.join("\n").trim()).filter((c) => c.length > 0);
 }
 
-interface MutableHeaderMeta {
-  rarity: ItemRarity;
-  itemClass: string | null;
-  ilvl: number;
-  quality: number;
-  catalystTag: string | null;
-  inPobImplicits: number;
-  inHeader: boolean;
+function resolveDocCategory(meta: MutableHeaderMeta, baseRaw: string): ItemCategory {
+  const baseCat = classifyItemCategory("", meta.itemClass ?? undefined);
+  if (
+    baseCat === "unknown" &&
+    (meta.waystoneTier !== null || isWaystoneClassOrBase(meta.itemClass, baseRaw))
+  ) {
+    return "waystone";
+  }
+  return baseCat;
 }
 
-function tryConsumeMetaLine(
+interface ParseDocState {
+  readonly meta: MutableHeaderMeta;
+  usesRemaining: number | null;
+  corrupted: boolean;
+  sanctified: boolean;
+  mirrored: boolean;
+  unidentified: boolean;
+  readonly headerNames: string[];
+  readonly implicits: string[];
+  readonly grantedSkills: GrantedSkillMeta[];
+  readonly rawModLines: ParsedModLine[];
+  readonly legalityIssues: string[];
+  pendingSide: AffixSide | null;
+  pendingName: string | null;
+  pendingTier: number | null;
+}
+
+function resetPendingHints(st: ParseDocState): void {
+  st.pendingSide = null;
+  st.pendingName = null;
+  st.pendingTier = null;
+}
+
+function consumeSectionLine(
   cleanLn: string,
-  meta: MutableHeaderMeta,
+  secIdx: number,
+  st: ParseDocState,
+  store: CraftDataStore | undefined,
   ilvlOverride: number | undefined,
 ): boolean {
-  if (!cleanLn.includes(":") && !cleanLn.includes("：")) {
+  const { meta } = st;
+  if (meta.inFlavorText) {
+    meta.flavorText.push(cleanLn);
     return false;
   }
-  const normColon = cleanLn.replace("：", ":");
-  const colonIdx = normColon.indexOf(":");
-  const kRaw = normColon.slice(0, colonIdx);
-  const vStr = normColon.slice(colonIdx + 1).trim();
-  const kComp = kRaw.replace(/\s+/g, "").toLowerCase();
+  const ctrlHdr = parseCtrlAltModHeader(cleanLn);
+  if (ctrlHdr !== null) {
+    meta.inHeader = false;
+    st.pendingSide = ctrlHdr.side;
+    st.pendingName = ctrlHdr.name;
+    st.pendingTier = ctrlHdr.tier;
+    return false;
+  }
+  if (POE1_ILLEGAL_LINE_RE.test(cleanLn)) {
+    meta.inHeader = false;
+    st.legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 不存在）: ${cleanLn}`);
+    return false;
+  }
+  const immutableFlag = classifyImmutableItemFlagLine(cleanLn);
+  if (immutableFlag === "corrupted" || immutableFlag === "twice corrupted") {
+    meta.inHeader = false;
+    st.corrupted = true;
+    return false;
+  }
+  if (immutableFlag === "sanctified") {
+    meta.inHeader = false;
+    st.sanctified = true;
+    return false;
+  }
+  if (immutableFlag === "mirrored") {
+    meta.inHeader = false;
+    st.mirrored = true;
+    return false;
+  }
+  const normLow = cleanLn.toLowerCase().replace(/\s+/g, " ");
+  if (normLow === "unidentified" || normLow === "未鉴定" || normLow === "未鑑定") {
+    meta.inHeader = false;
+    st.unidentified = true;
+    return false;
+  }
+  const usesMatch = USES_REMAINING_RE.exec(cleanLn);
+  if (usesMatch !== null) {
+    meta.inHeader = false;
+    st.usesRemaining = Number(usesMatch[1]);
+    return false;
+  }
+  if (isUsageNoteLine(cleanLn)) {
+    meta.inHeader = false;
+    meta.flavorText.push(cleanLn);
+    return false;
+  }
+  const granted = parseGrantedSkillLine(cleanLn);
+  if (granted !== null) {
+    meta.inHeader = false;
+    st.grantedSkills.push(granted);
+    if (meta.inPobImplicits > 0) {
+      meta.inPobImplicits -= 1;
+      st.implicits.push(cleanLn);
+    }
+    resetPendingHints(st);
+    return false;
+  }
+  if (tryConsumeMetaLine(cleanLn, meta, ilvlOverride)) {
+    return false;
+  }
 
-  if (kComp === "rarity" || kComp === "稀有度") {
-    const vCompact = vStr.replace(/\s+/g, "");
-    meta.rarity =
-      ownValue(ZH_RARITY_MAP, vCompact.toLowerCase()) ??
-      ownValue(ZH_RARITY_MAP, vCompact) ??
-      "RARE";
-    return true;
-  }
-  if (
-    kComp === "itemclass" ||
-    kComp === "物品类别" ||
-    kComp === "物品類別" ||
-    kComp === "物品种类" ||
-    kComp === "物品種類"
-  ) {
-    meta.itemClass = vStr;
-    return true;
-  }
-  if (kComp === "itemlevel" || kComp === "物品等级" || kComp === "物品等級") {
-    meta.inHeader = false;
-    const nm = /\d+/.exec(vStr);
-    if (nm !== null && ilvlOverride === undefined) {
-      meta.ilvl = Number(nm[0]);
+  if (meta.inHeader && secIdx === 0 && meta.inPobImplicits === 0) {
+    if (cleanLn.startsWith("{") || cleanLn.startsWith("+") || cleanLn.startsWith("-")) {
+      meta.inHeader = false;
+    } else if (
+      st.headerNames.length > 0 &&
+      !isWaystoneClassOrBase(meta.itemClass, cleanLn) &&
+      looksLikeStatLine(cleanLn)
+    ) {
+      meta.inHeader = false;
+    } else {
+      st.headerNames.push(cleanLn);
+      const maxHdr = meta.rarity === "NORMAL" ? 1 : 2;
+      if (st.headerNames.length >= maxHdr) {
+        meta.inHeader = false;
+      } else if (meta.rarity === "MAGIC" && st.headerNames.length === 1 && store !== undefined) {
+        if (store.l10n.lookupExactBase(cleanLn) !== null) {
+          meta.inHeader = false;
+        }
+      }
+      return false;
     }
-    return true;
   }
-  if (kComp.startsWith("quality") || kComp.startsWith("品质") || kComp.startsWith("品質")) {
-    meta.inHeader = false;
-    const nm = /\d+/.exec(vStr);
-    if (nm !== null) {
-      meta.quality = Number(nm[0]);
-    }
-    const cat = parseCatalystTag(kRaw);
-    if (cat !== null) {
-      meta.catalystTag = cat;
-    }
-    return true;
+
+  if (meta.inPobImplicits > 0) {
+    meta.inPobImplicits -= 1;
+    st.implicits.push(cleanLn);
+    return false;
   }
-  if (kComp === "implicits") {
-    meta.inHeader = false;
-    const nm = /\d+/.exec(vStr);
-    meta.inPobImplicits = nm !== null ? Number(nm[0]) : 0;
-    return true;
-  }
-  if (IGNORED_META_KEYS.has(kComp)) {
-    meta.inHeader = false;
-    return true;
-  }
-  return false;
+
+  const unscal = stripUnscalableMarker(cleanLn);
+  const rangeRes = extractInlineRanges(unscal.text);
+  const strippedDom = detectDomainAndStrip(cleanLn);
+  st.rawModLines.push({
+    rawLine: cleanLn,
+    cleanText: strippedDom.cleanedText,
+    inlineRanges: rangeRes.inlineRanges,
+    unscalable: strippedDom.unscalable || unscal.unscalable,
+    sideHint: st.pendingSide,
+    nameHint: st.pendingName,
+    tierHint: st.pendingTier,
+  });
+  const isExplicit =
+    strippedDom.domain !== "implicit" &&
+    strippedDom.domain !== "enchant" &&
+    strippedDom.domain !== "rune" &&
+    st.pendingSide !== "implicit" &&
+    st.pendingSide !== "enchant" &&
+    st.pendingSide !== "rune";
+  resetPendingHints(st);
+  return isExplicit;
 }
 
 export function parseItemDocument(
@@ -436,24 +415,34 @@ export function parseItemDocument(
   store?: CraftDataStore,
   ilvlOverride?: number,
 ): ItemDocument {
-  const meta: MutableHeaderMeta = {
-    rarity: "RARE",
-    itemClass: null,
-    ilvl: ilvlOverride ?? 82,
-    quality: 0,
-    catalystTag: null,
-    inPobImplicits: 0,
-    inHeader: true,
+  const st: ParseDocState = {
+    meta: {
+      rarity: "RARE",
+      itemClass: null,
+      ilvl: ilvlOverride ?? 82,
+      quality: 0,
+      catalystTag: null,
+      waystoneTier: null,
+      revivesAvailable: null,
+      inPobImplicits: 0,
+      inHeader: true,
+      inFlavorText: false,
+      flavorText: [],
+    },
+    usesRemaining: null,
+    corrupted: false,
+    sanctified: false,
+    mirrored: false,
+    unidentified: false,
+    headerNames: [],
+    implicits: [],
+    grantedSkills: [],
+    rawModLines: [],
+    legalityIssues: [],
+    pendingSide: null,
+    pendingName: null,
+    pendingTier: null,
   };
-  let usesRemaining: number | null = null;
-  let corrupted = false;
-  let sanctified = false;
-  let mirrored = false;
-  let unidentified = false;
-  const headerNames: string[] = [];
-  const implicits: string[] = [];
-  const rawModLines: ParsedModLine[] = [];
-  const legalityIssues: string[] = [];
 
   const sections = rawText
     .trim()
@@ -461,131 +450,78 @@ export function parseItemDocument(
     .map((sec) =>
       sec
         .split(/\r?\n/)
-        .map((ln) => ln.trim())
+        .map((ln) => cleanRichMarkup(ln).trim())
         .filter((ln) => ln.length > 0),
     )
     .filter((sec) => sec.length > 0);
 
-  let pendingSide: AffixSide | null = null;
-  let pendingName: string | null = null;
-  let pendingTier: number | null = null;
-
+  let seenExplicitSection = false;
   for (let secIdx = 0; secIdx < sections.length; secIdx += 1) {
     const sec = sections[secIdx];
     if (sec === undefined) continue;
-    if (secIdx > 0) meta.inHeader = false;
+    if (secIdx > 0) {
+      st.meta.inHeader = false;
+      st.meta.inFlavorText = false;
+    }
 
-    for (const ln of sec) {
-      const cleanLn = cleanRichMarkup(ln).trim();
-      const low = cleanLn.toLowerCase();
+    const curBase =
+      st.headerNames.length >= 2 ? (st.headerNames[1] ?? "") : (st.headerNames[0] ?? "");
+    const curCat = resolveDocCategory(st.meta, curBase);
+    if (
+      secIdx > 0 &&
+      sec.every(
+        (ln) =>
+          classifyImmutableItemFlagLine(ln) === null &&
+          !USES_REMAINING_RE.test(ln) &&
+          !POE1_ILLEGAL_LINE_RE.test(ln),
+      ) &&
+      isFlavorTextSection(sec, st.meta.rarity, curCat, seenExplicitSection)
+    ) {
+      st.meta.flavorText.push(...sec);
+      continue;
+    }
 
-      const hm = CTRL_ALT_HEADER_RE.exec(cleanLn);
-      if (hm !== null) {
-        meta.inHeader = false;
-        pendingSide = (hm[1] ?? "").toLowerCase() === "prefix" ? "prefix" : "suffix";
-        pendingName = hm[2] ?? null;
-        pendingTier = Number(hm[3]);
-        continue;
+    let sectionHasExplicitMod = false;
+    for (const cleanLn of sec) {
+      if (consumeSectionLine(cleanLn, secIdx, st, store, ilvlOverride)) {
+        sectionHasExplicitMod = true;
       }
-      if (POE1_ILLEGAL_LINE_RE.test(cleanLn)) {
-        meta.inHeader = false;
-        legalityIssues.push(`检测到 PoE1 工艺台元词缀（PoE2 不存在）: ${cleanLn}`);
-        continue;
-      }
-      const immutableFlag = classifyImmutableItemFlagLine(cleanLn);
-      if (immutableFlag === "corrupted" || immutableFlag === "twice corrupted") {
-        meta.inHeader = false;
-        corrupted = true;
-        continue;
-      }
-      if (immutableFlag === "sanctified") {
-        meta.inHeader = false;
-        sanctified = true;
-        continue;
-      }
-      if (immutableFlag === "mirrored") {
-        meta.inHeader = false;
-        mirrored = true;
-        continue;
-      }
-      const normLow = low.replace(/\s+/g, " ");
-      if (normLow === "unidentified" || normLow === "未鉴定" || normLow === "未鑑定") {
-        meta.inHeader = false;
-        unidentified = true;
-        continue;
-      }
-      const usesMatch = USES_REMAINING_RE.exec(cleanLn);
-      if (usesMatch !== null) {
-        meta.inHeader = false;
-        usesRemaining = Number(usesMatch[1]);
-        continue;
-      }
-      if (tryConsumeMetaLine(cleanLn, meta, ilvlOverride)) {
-        continue;
-      }
-
-      if (meta.inHeader && secIdx === 0 && meta.inPobImplicits === 0) {
-        if (cleanLn.startsWith("{") || cleanLn.startsWith("+") || cleanLn.startsWith("-")) {
-          meta.inHeader = false;
-        } else if (headerNames.length > 0 && looksLikeStatLine(cleanLn)) {
-          meta.inHeader = false;
-        } else {
-          headerNames.push(cleanLn);
-          const maxHdr = meta.rarity === "NORMAL" ? 1 : 2;
-          if (headerNames.length >= maxHdr) {
-            meta.inHeader = false;
-          } else if (meta.rarity === "MAGIC" && headerNames.length === 1 && store !== undefined) {
-            if (store.l10n.lookupExactBase(cleanLn) !== null) {
-              meta.inHeader = false;
-            }
-          }
-          continue;
-        }
-      }
-
-      if (meta.inPobImplicits > 0) {
-        meta.inPobImplicits -= 1;
-        implicits.push(cleanLn);
-        continue;
-      }
-
-      rawModLines.push({
-        rawLine: cleanLn,
-        sideHint: pendingSide,
-        nameHint: pendingName,
-        tierHint: pendingTier,
-      });
-      pendingSide = null;
-      pendingName = null;
-      pendingTier = null;
+    }
+    if (sectionHasExplicitMod) {
+      seenExplicitSection = true;
     }
   }
 
-  const itemName = headerNames[0] ?? "";
-  const baseRaw = headerNames.length >= 2 ? (headerNames[1] ?? "") : (headerNames[0] ?? "");
+  const itemName = st.headerNames[0] ?? "";
+  const baseRaw =
+    st.headerNames.length >= 2 ? (st.headerNames[1] ?? "") : (st.headerNames[0] ?? "");
   const realmHint = detectRealmHint(rawText);
-  const itemCategory = classifyItemCategory("", meta.itemClass ?? undefined);
+  const itemCategory = resolveDocCategory(st.meta, baseRaw);
 
   return {
     rawText,
     realmHint,
-    itemClass: meta.itemClass,
+    itemClass: st.meta.itemClass,
     itemCategory,
-    rarity: meta.rarity,
+    rarity: st.meta.rarity,
     itemName,
     baseRaw,
-    headerNames,
-    ilvl: meta.ilvl,
-    quality: meta.quality,
-    catalystTag: meta.catalystTag,
-    usesRemaining,
-    corrupted,
-    sanctified,
-    mirrored,
-    unidentified,
-    implicits,
-    rawModLines,
-    legalityIssues,
+    headerNames: st.headerNames,
+    ilvl: st.meta.ilvl,
+    quality: st.meta.quality,
+    catalystTag: st.meta.catalystTag,
+    usesRemaining: st.usesRemaining,
+    waystoneTier: st.meta.waystoneTier,
+    revivesAvailable: st.meta.revivesAvailable,
+    corrupted: st.corrupted,
+    sanctified: st.sanctified,
+    mirrored: st.mirrored,
+    unidentified: st.unidentified,
+    implicits: st.implicits,
+    grantedSkills: st.grantedSkills,
+    flavorText: st.meta.flavorText,
+    rawModLines: st.rawModLines,
+    legalityIssues: st.legalityIssues,
   };
 }
 

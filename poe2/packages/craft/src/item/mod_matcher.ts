@@ -6,7 +6,14 @@
 
 import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import { CRAFT_VERSION_RULES } from "../rules/version_rules.js";
-import type { AffixSide, CraftStructuredWarning, ItemRarity, ModEntry } from "../types.js";
+import type {
+  AffixSide,
+  CraftBoundaryDisclosure,
+  CraftStructuredWarning,
+  ItemRarity,
+  ModEntry,
+  StaleBaseWarning,
+} from "../types.js";
 import { extractBounds, extractValues } from "./clipboard_parser.js";
 
 export function pickBestModEntry(
@@ -228,6 +235,7 @@ export function appendItemLegalityChecks(p: {
   readonly unknownAffixes?: readonly { readonly resolved: boolean }[];
   readonly maxP: number;
   readonly maxS: number;
+  readonly maxCrafted?: number;
   readonly craftedCount: number;
   readonly desecratedCount: number;
   readonly fracCraftLocked: boolean;
@@ -235,14 +243,15 @@ export function appendItemLegalityChecks(p: {
   readonly warnings: string[];
   readonly structuredWarnings: CraftStructuredWarning[];
 }): void {
+  const maxCrafted = p.maxCrafted ?? CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted;
   const totalExplicitMods = p.prefixes.length + p.suffixes.length + (p.unknownAffixes?.length ?? 0);
   if ((p.rarity === "MAGIC" || p.rarity === "RARE") && totalExplicitMods === 0) {
     const msg = `[no-affix-lines] ${p.rarity} item has header lines (\`${p.baseName}\`) but zero prefix/suffix affix lines; paste full Ctrl+C item text including explicit modifiers.`;
     p.warnings.push(msg);
     p.structuredWarnings.push({ code: "NO_AFFIX_LINES", severity: "warning", message: msg });
   }
-  if (p.rarity !== "UNIQUE" && p.craftedCount > CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted) {
-    const msg = `[0.5.0+ 非法遗产/违例] 检测到 ${p.craftedCount} 条 Crafted 保底词缀（精华/合金/涂灌共享上限，0.5.0+ 单件最多 ${CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted} 条）。`;
+  if (p.rarity !== "UNIQUE" && p.craftedCount > maxCrafted) {
+    const msg = `[0.5.0+ 非法遗产/违例] 检测到 ${p.craftedCount} 条 Crafted 保底词缀（精华/合金/涂灌共享上限，当前装备上限 ${maxCrafted} 条）。`;
     p.legalityIssues.push(msg);
     p.structuredWarnings.push({ code: "CRAFTED_SLOT_OVERFLOW", severity: "error", message: msg });
   }
@@ -277,12 +286,135 @@ export function appendItemLegalityChecks(p: {
   }
   if (p.fracCraftLocked) {
     const msg =
-      "注意: 分裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
+      maxCrafted > 1
+        ? `注意: 分裂词缀属于 Crafted 槽位，已永久占用 1/${maxCrafted} 个 Crafted 名额（剩余可用 ${Math.max(0, maxCrafted - p.craftedCount)} 个）。`
+        : "注意: 分裂词缀属于 Crafted 槽位，按 PoE2 0.5.0+ 规则该装备已永久占满唯一 Crafted 名额，不可再点精华/合金。";
     p.warnings.push(msg);
     p.structuredWarnings.push({
       code: "FRACTURED_CRAFTED_LOCKED",
       severity: "warning",
       message: msg,
+    });
+  }
+}
+
+const ASTRID_RUNE_NAMES: ReadonlySet<string> = new Set([
+  "astrid's creativity",
+  "astrids creativity",
+  "阿斯特丽德的创造",
+  "阿斯垂德的創造",
+]);
+
+const SERLE_RUNE_NAMES: ReadonlySet<string> = new Set([
+  "serle's triumph",
+  "serles triumph",
+  "瑟尔的凯旋",
+  "瑟雷的凱旋",
+]);
+
+const EN_ADDITIONAL_CRAFTED_RE = /\bcan\s+have\s+(\d+)\s+additional\s+crafted\s+modifiers?\b/i;
+const ZH_ADDITIONAL_CRAFTED_RE =
+  /(?:可以有|可额外拥有|可額外擁有|可拥有|可擁有)\s*(\d+)\s*[个個条條]?\s*(?:额外|額外)?\s*(?:工艺|工藝)(?:词缀|詞綴)/;
+const EN_ADDITIONAL_SUFFIX_RE = /\+\s*(\d+)\s+suffix\s+modifiers?\s+allowed\b/i;
+const ZH_ADDITIONAL_SUFFIX_RE =
+  /(?:(?:允许的?|允許)(?:后缀|後綴)\s*\+\s*(\d+)|(?:允许|允許)\s*\+\s*(\d+)\s*[条條个個]?(?:后缀|後綴)|\+\s*(\d+)\s*[条條个個]?(?:后缀|後綴)(?:词缀|詞綴)?(?:上限|允许|允許)?|(?:后缀|後綴)(?:词缀|詞綴)?上限\s*\+\s*(\d+))/;
+
+export interface SpecialRuneSlotBonuses {
+  readonly extraCrafted: number;
+  readonly extraSuffixes: number;
+}
+
+/**
+ * Detect PoE2 1.0 socket-bound special runes that legally expand item affix caps:
+ * - `Astrid's Creativity`: `Can have 1 additional Crafted Modifier` -> `effectiveMaxCrafted = 2`
+ * - `Serle's Triumph`: `+1 Suffix Modifier allowed` -> `effectiveMaxSuffixes = baseMaxS + 1` (4 on Rare)
+ * Only inspects `domain === "rune"` mod lines and `Rune:` header entries (never untagged explicit mods).
+ */
+export function detectSpecialRuneSlotBonuses(
+  runeModPairs: ReadonlyArray<readonly [string, string]>,
+  existingRunes: readonly string[],
+): SpecialRuneSlotBonuses {
+  let craftedFromMods = 0;
+  let suffixFromMods = 0;
+
+  for (const [rawText, translatedText] of runeModPairs) {
+    const enCraft =
+      EN_ADDITIONAL_CRAFTED_RE.exec(translatedText) ?? EN_ADDITIONAL_CRAFTED_RE.exec(rawText);
+    const zhCraft = enCraft === null ? ZH_ADDITIONAL_CRAFTED_RE.exec(rawText) : null;
+    const craftStr = enCraft?.[1] ?? zhCraft?.[1];
+    if (craftStr !== undefined) {
+      craftedFromMods += Number(craftStr);
+    }
+
+    const enSuff =
+      EN_ADDITIONAL_SUFFIX_RE.exec(translatedText) ?? EN_ADDITIONAL_SUFFIX_RE.exec(rawText);
+    const zhSuff = enSuff === null ? ZH_ADDITIONAL_SUFFIX_RE.exec(rawText) : null;
+    const suffStr = enSuff?.[1] ?? zhSuff?.[1] ?? zhSuff?.[2] ?? zhSuff?.[3] ?? zhSuff?.[4];
+    if (suffStr !== undefined) {
+      suffixFromMods += Number(suffStr);
+    }
+  }
+
+  let hasAstridHeader = false;
+  let hasSerleHeader = false;
+  for (const r of existingRunes) {
+    const norm = r.trim().toLowerCase();
+    if (ASTRID_RUNE_NAMES.has(norm)) {
+      hasAstridHeader = true;
+    }
+    if (SERLE_RUNE_NAMES.has(norm)) {
+      hasSerleHeader = true;
+    }
+  }
+
+  return {
+    extraCrafted: Math.max(craftedFromMods, hasAstridHeader ? 1 : 0),
+    extraSuffixes: Math.max(suffixFromMods, hasSerleHeader ? 1 : 0),
+  };
+}
+
+export function appendBaseMetaWarnings(
+  staleBaseWarning: StaleBaseWarning | null,
+  boundaryDisclosure: CraftBoundaryDisclosure | null,
+  warnings: string[],
+  structuredWarnings: CraftStructuredWarning[],
+  includeDetails: boolean,
+): void {
+  if (staleBaseWarning !== null) {
+    warnings.push(staleBaseWarning.message);
+    structuredWarnings.push({
+      code: "STALE_BASE_PREFIX",
+      severity: "warning",
+      message: staleBaseWarning.message,
+      ...(includeDetails
+        ? {
+            details: {
+              deprecatedPrefix: staleBaseWarning.deprecatedPrefix,
+              rawBase: staleBaseWarning.rawBase,
+              resolvedBase: staleBaseWarning.resolvedBase,
+              patchRemoved: staleBaseWarning.patchRemoved,
+            },
+          }
+        : {}),
+    });
+  }
+  if (boundaryDisclosure !== null) {
+    warnings.push(boundaryDisclosure.message);
+    structuredWarnings.push({
+      code: "UNMODELED_CHARGES_AND_SYNTHESIS",
+      severity: "info",
+      message: boundaryDisclosure.message,
+      ...(includeDetails
+        ? {
+            details: {
+              itemCategory: boundaryDisclosure.itemCategory,
+              affixPoolSupported: true,
+              chargesModeled: false,
+              reforgeSynthesisModeled: false,
+              undisclosedWeightsR10: true,
+            },
+          }
+        : {}),
     });
   }
 }
