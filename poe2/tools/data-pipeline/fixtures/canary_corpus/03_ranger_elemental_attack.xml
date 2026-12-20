@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build level="92" targetVersion="0_1" mainSocketGroup="1" className="Ranger" ascendClassName="Deadeye" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec treeVersion="1_0" classId="2" ascendClassId="1" nodes="50459,46990,1583,3987,14508">
+      <WeaponSet1 nodes=""/>
+      <WeaponSet2 nodes=""/>
+      <Sockets/>
+      <Overrides/>
+    </Spec>
+  </Tree>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1">
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="true" label="Lightning Arrow">
+        <Gem count="1" nameSpec="Lightning Arrow" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Martial Tempo" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+        <Gem count="1" nameSpec="Lightning Infusion" level="1" quality="0" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+      <Skill enabled="true" mainActiveSkill="1" mainActiveSkillCalcs="1" includeInFullDPS="nil" label="Herald">
+        <Gem count="1" nameSpec="Herald of Thunder" level="20" quality="20" enabled="true" enableGlobal1="true" enableGlobal2="true"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Default">
+      <Input name="enemyIsBoss" string="Pinnacle"/>
+    </ConfigSet>
+  </Config>
+  <Items activeItemSet="1" useSecondWeaponSet="false" weaponSet="1" showStatDifferences="true">
+    <Item id="1">
+Rarity: RARE
+Canary Dualstring Bow
+Dualstring Bow
+Item Level: 82
+Implicits: 0
+Adds 35 to 75 Physical Damage
+Adds 25 to 140 Lightning Damage
+18% increased Attack Speed
++25 to Dexterity
+    </Item>
+    <Item id="2">
+Rarity: RARE
+Canary Quiver
+Primed Quiver
+Item Level: 82
+Implicits: 0
+Adds 15 to 45 Lightning Damage to Attacks
+12% increased Attack Speed
++90 to maximum Life
++35% to Fire Resistance
+    </Item>
+    <Item id="3">
+Rarity: RARE
+Canary Vest
+Sleek Jacket
+Item Level: 82
+Implicits: 0
++140 to maximum Life
++500 to Evasion Rating
++40% to Fire Resistance
++40% to Cold Resistance
++40% to Lightning Resistance
++25% to Chaos Resistance
+    </Item>
+    <Item id="4">
+Rarity: MAGIC
+Dousing Charm
+Item Level: 75
+Implicits: 0
+    </Item>
+    <Item id="5">
+Rarity: MAGIC
+Thawing Charm
+Item Level: 75
+Implicits: 0
+    </Item>
+    <ItemSet id="1" useSecondWeaponSet="false" weaponSet="1" title="Default">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Weapon 2" itemId="2"/>
+      <Slot name="Body Armour" itemId="3"/>
+      <Slot name="Charm 1" itemId="4"/>
+      <Slot name="Charm 2" itemId="5"/>
+    </ItemSet>
+  </Items>
+  <Notes>Synthetic PoE2 1.0 canary build: Ranger Deadeye elemental bow attack and charms baseline.</Notes>
+</PathOfBuilding2>
