@@ -10,9 +10,11 @@ import type { ItemAffinityModInfo } from "@pob4agents/schema";
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";
 import {
+  appendBaseMetaWarnings,
   appendItemLegalityChecks,
   appendRuneAndCorruptionWarnings,
   checkOutOfRangeWarning,
+  detectSpecialRuneSlotBonuses,
   extractItemRuneSockets,
 } from "./mod_matcher.js";
 import {
@@ -27,7 +29,12 @@ import { stripNumbersToPattern } from "../catalog/slug_compiler.js";
 import type { ModPoolEngine } from "../pool/engine.js";
 import { computeNextStepOutcomes, type NextStepOutcomesReport } from "../pool/outcomes.js";
 import { UnknownBaseError } from "../rules/errors.js";
-import { collectCraft10ItemAdvisories, getCraft10LeverNote } from "../rules/patch10_advisories.js";
+import {
+  collectCraft10ItemAdvisories,
+  collectForgemarkAdvisories,
+  detectForgemarkModLines,
+  getCraft10LeverNote,
+} from "../rules/patch10_advisories.js";
 import {
   computeOpenSlots,
   countCraftedMods,
@@ -73,7 +80,7 @@ export interface InspectedMod {
 
 export interface CraftedSlotSummary {
   readonly count: number;
-  readonly max: 1;
+  readonly max: number;
   readonly occupied: boolean;
 }
 
@@ -145,6 +152,7 @@ interface ResolvedLinesResult {
   readonly suffixes: InspectedMod[];
   readonly unknownAffixes: InspectedMod[];
   readonly implicits: string[];
+  readonly runeModPairs: Array<readonly [string, string]>;
   readonly craftMods: CraftingMod[];
   readonly affinities: ItemAffinityModInfo[];
 }
@@ -172,11 +180,20 @@ function resolveDocumentModLines(
   const catScalar = doc.catalystTag !== null && doc.quality > 0 ? 1.0 + doc.quality / 100.0 : 1.0;
 
   const implicits: string[] = [...doc.implicits];
+  const runeModPairs: Array<readonly [string, string]> = [];
   const prefixes: InspectedMod[] = [];
   const suffixes: InspectedMod[] = [];
   const unknownAffixes: InspectedMod[] = [];
   const craftMods: CraftingMod[] = [];
   const affinities: ItemAffinityModInfo[] = [];
+
+  for (const impLine of doc.implicits) {
+    const impDom = detectDomainAndStrip(impLine);
+    if (impDom.domain === "rune") {
+      const impTr = engine.store.l10n.translateZhStatLine(impDom.cleanedText);
+      runeModPairs.push([impDom.cleanedText, impTr.text]);
+    }
+  }
 
   let idx = 0;
   while (idx < doc.rawModLines.length) {
@@ -185,8 +202,23 @@ function resolveDocumentModLines(
     const { cleanedText, domain, fractured, isCrafted, isDesecrated } = detectDomainAndStrip(
       curLine.rawLine,
     );
-    if (domain === "implicit" || domain === "enchant" || domain === "rune") {
+    const effectiveDomain =
+      domain === "explicit" &&
+      (curLine.sideHint === "implicit" ||
+        curLine.sideHint === "enchant" ||
+        curLine.sideHint === "rune")
+        ? curLine.sideHint
+        : domain;
+    if (
+      effectiveDomain === "implicit" ||
+      effectiveDomain === "enchant" ||
+      effectiveDomain === "rune"
+    ) {
       implicits.push(curLine.rawLine);
+      if (effectiveDomain === "rune") {
+        const runeTr = engine.store.l10n.translateZhStatLine(cleanedText);
+        runeModPairs.push([cleanedText, runeTr.text]);
+      }
       idx += 1;
       continue;
     }
@@ -302,7 +334,51 @@ function resolveDocumentModLines(
     idx += attempt.consumed;
   }
 
-  return { prefixes, suffixes, unknownAffixes, implicits, craftMods, affinities };
+  return { prefixes, suffixes, unknownAffixes, implicits, runeModPairs, craftMods, affinities };
+}
+
+function resolveDocumentBase(
+  doc: ItemDocument,
+  engine: ModPoolEngine,
+  baseOverride: string | undefined,
+  warnings: string[],
+  structuredWarnings: CraftStructuredWarning[],
+): {
+  readonly itemName: string;
+  readonly base: BaseItemEntry;
+  readonly staleBaseWarning: StaleBaseWarning | null;
+  readonly boundaryDisclosure: CraftBoundaryDisclosure | null;
+} {
+  let itemName: string;
+  let baseStr: string;
+  if (baseOverride !== undefined && baseOverride.trim().length > 0) {
+    baseStr = baseOverride.trim();
+    itemName = doc.headerNames[0] ?? baseStr;
+  } else if (doc.headerNames.length >= 2) {
+    itemName = doc.headerNames[0] ?? "";
+    baseStr = doc.headerNames[1] ?? "";
+  } else if (doc.headerNames.length === 1) {
+    itemName = doc.headerNames[0] ?? "";
+    baseStr = itemName;
+  } else {
+    throw new UnknownBaseError("", engine.store.l10n.suggestBases("", 5));
+  }
+  const baseRes = engine.resolveBaseDetailed(baseStr);
+  const base = baseRes.base;
+  const boundaryDisclosure = buildBoundaryDisclosure(base.itemCategory);
+  appendBaseMetaWarnings(
+    baseRes.staleBaseWarning,
+    boundaryDisclosure,
+    warnings,
+    structuredWarnings,
+    true,
+  );
+  return {
+    itemName,
+    base,
+    staleBaseWarning: baseRes.staleBaseWarning,
+    boundaryDisclosure,
+  };
 }
 
 export interface InspectItemOptions {
@@ -325,59 +401,15 @@ export function inspectItemText(
     structuredWarnings.push({ code: "POE1_METACRAFT", severity: "error", message: issue });
   }
 
-  let itemName: string;
-  let baseStr: string;
-  if (options?.baseOverride !== undefined && options.baseOverride.trim().length > 0) {
-    baseStr = options.baseOverride.trim();
-    itemName = doc.headerNames[0] ?? baseStr;
-  } else if (doc.headerNames.length >= 2) {
-    itemName = doc.headerNames[0] ?? "";
-    baseStr = doc.headerNames[1] ?? "";
-  } else if (doc.headerNames.length === 1) {
-    itemName = doc.headerNames[0] ?? "";
-    baseStr = itemName;
-  } else {
-    throw new UnknownBaseError("", engine.store.l10n.suggestBases("", 5));
-  }
+  const { itemName, base, staleBaseWarning, boundaryDisclosure } = resolveDocumentBase(
+    doc,
+    engine,
+    options?.baseOverride,
+    warnings,
+    structuredWarnings,
+  );
 
-  const baseRes = engine.resolveBaseDetailed(baseStr);
-  const base = baseRes.base;
-
-  // #34-B3: Emit structured stale-base warning for Expert/Advanced prefixes
-  if (baseRes.staleBaseWarning !== null) {
-    warnings.push(baseRes.staleBaseWarning.message);
-    structuredWarnings.push({
-      code: "STALE_BASE_PREFIX",
-      severity: "warning",
-      message: baseRes.staleBaseWarning.message,
-      details: {
-        deprecatedPrefix: baseRes.staleBaseWarning.deprecatedPrefix,
-        rawBase: baseRes.staleBaseWarning.rawBase,
-        resolvedBase: baseRes.staleBaseWarning.resolvedBase,
-        patchRemoved: baseRes.staleBaseWarning.patchRemoved,
-      },
-    });
-  }
-
-  // #34-B5: Explicit structured boundary disclosure on Tablet & Relic items (R-10)
-  const boundaryDisclosure = buildBoundaryDisclosure(base.itemCategory);
-  if (boundaryDisclosure !== null) {
-    warnings.push(boundaryDisclosure.message);
-    structuredWarnings.push({
-      code: "UNMODELED_CHARGES_AND_SYNTHESIS",
-      severity: "info",
-      message: boundaryDisclosure.message,
-      details: {
-        itemCategory: boundaryDisclosure.itemCategory,
-        affixPoolSupported: true,
-        chargesModeled: false,
-        reforgeSynthesisModeled: false,
-        undisclosedWeightsR10: true,
-      },
-    });
-  }
-
-  const { prefixes, suffixes, unknownAffixes, implicits, craftMods, affinities } =
+  const { prefixes, suffixes, unknownAffixes, implicits, runeModPairs, craftMods, affinities } =
     resolveDocumentModLines(
       doc,
       base,
@@ -394,10 +426,18 @@ export function inspectItemText(
     corrupted: doc.corrupted,
     sanctified: doc.sanctified,
   });
-  const [maxP, maxS] = maxSlotsForRarity(state);
+  const runeState = extractItemRuneSockets(rawText, options?.socketBoundRuneNames);
+  const runeBonuses = detectSpecialRuneSlotBonuses(runeModPairs, runeState.existingRunes);
+  const [maxP, baseMaxS] = maxSlotsForRarity(state);
+  const effectiveMaxSuffixes =
+    doc.rarity === "RARE" || doc.rarity === "MAGIC"
+      ? baseMaxS + runeBonuses.extraSuffixes
+      : baseMaxS;
+  const effectiveMaxCrafted =
+    CRAFT_VERSION_RULES.singleItemModCaps.maxCrafted + runeBonuses.extraCrafted;
   const openSlots = computeOpenSlots({
     maxP,
-    maxS,
+    maxS: effectiveMaxSuffixes,
     knownP: prefixes.length,
     knownS: suffixes.length,
     unknown: unknownAffixes.length,
@@ -405,12 +445,13 @@ export function inspectItemText(
   const craftedCount = countCraftedMods(state);
   const desecratedCount = countDesecratedMods(state);
   const fracturableCount = countFracturableMods(craftMods);
+  const hasFractured = hasFracturedMod(state);
   const canFracture =
     doc.rarity === "RARE" &&
     !doc.corrupted &&
     !doc.sanctified &&
     !doc.mirrored &&
-    !hasFracturedMod(state) &&
+    !hasFractured &&
     fracturableCount >= CRAFT_VERSION_RULES.singleItemModCaps.fractureMinFracturableMods;
   const fracCraftLocked = hasFracturedCraftedMod(state);
 
@@ -422,7 +463,8 @@ export function inspectItemText(
     suffixes,
     unknownAffixes,
     maxP,
-    maxS,
+    maxS: effectiveMaxSuffixes,
+    maxCrafted: effectiveMaxCrafted,
     craftedCount,
     desecratedCount,
     fracCraftLocked,
@@ -430,7 +472,6 @@ export function inspectItemText(
     warnings,
     structuredWarnings,
   });
-  const runeState = extractItemRuneSockets(rawText, options?.socketBoundRuneNames);
   appendRuneAndCorruptionWarnings(
     runeState,
     doc.corrupted,
@@ -449,6 +490,24 @@ export function inspectItemText(
     mods: [...prefixes, ...suffixes, ...unknownAffixes],
   })) {
     warnings.push(note);
+  }
+
+  const forgemarkLines = detectForgemarkModLines([
+    ...implicits,
+    ...doc.rawModLines.map((m) => m.rawLine),
+  ]);
+  if (forgemarkLines.hasForgemark || forgemarkLines.hasBloodmark) {
+    for (const note of collectForgemarkAdvisories({
+      ilvl: doc.ilvl,
+      hasFractured,
+      hasForgemark: forgemarkLines.hasForgemark,
+      hasBloodmark: forgemarkLines.hasBloodmark,
+      corrupted: doc.corrupted,
+      sanctified: doc.sanctified,
+      mirrored: doc.mirrored,
+    })) {
+      warnings.push(note);
+    }
   }
 
   const whittlingPreview =
@@ -473,7 +532,7 @@ export function inspectItemText(
     socketBoundRunes: runeState.socketBoundRunes,
     replaceableRuneSockets: runeState.replaceableRuneSockets,
     maxPrefixes: maxP,
-    maxSuffixes: maxS,
+    maxSuffixes: effectiveMaxSuffixes,
     openPrefixes: openSlots.openPrefixes,
     openSuffixes: openSlots.openSuffixes,
     openTotal: openSlots.openTotal,
@@ -485,8 +544,8 @@ export function inspectItemText(
     craftedModCount: craftedCount,
     craftedSlot: {
       count: craftedCount,
-      max: 1,
-      occupied: craftedCount >= 1,
+      max: effectiveMaxCrafted,
+      occupied: craftedCount >= effectiveMaxCrafted,
     },
     desecratedModCount: desecratedCount,
     fracturableModCount: fracturableCount,
@@ -496,7 +555,7 @@ export function inspectItemText(
     legalityIssues,
     warnings,
     structuredWarnings,
-    staleBaseWarning: baseRes.staleBaseWarning,
+    staleBaseWarning,
     boundaryDisclosure,
     whittlingPreview,
     state,
@@ -519,23 +578,14 @@ export function inspectBasePool(
   const warnings: string[] = [];
   const structuredWarnings: CraftStructuredWarning[] = [];
 
-  if (baseRes.staleBaseWarning !== null) {
-    warnings.push(baseRes.staleBaseWarning.message);
-    structuredWarnings.push({
-      code: "STALE_BASE_PREFIX",
-      severity: "warning",
-      message: baseRes.staleBaseWarning.message,
-    });
-  }
   const boundaryDisclosure = buildBoundaryDisclosure(base.itemCategory);
-  if (boundaryDisclosure !== null) {
-    warnings.push(boundaryDisclosure.message);
-    structuredWarnings.push({
-      code: "UNMODELED_CHARGES_AND_SYNTHESIS",
-      severity: "info",
-      message: boundaryDisclosure.message,
-    });
-  }
+  appendBaseMetaWarnings(
+    baseRes.staleBaseWarning,
+    boundaryDisclosure,
+    warnings,
+    structuredWarnings,
+    false,
+  );
 
   const state = createCraftingState(base, ilvl, { rarity: "RARE" });
   const outcomeOpts: { readonly leverName?: string; readonly omens?: readonly string[] } = {

@@ -51,9 +51,9 @@ export function serializeInspectionReport(rep: ItemInspectionReport): Record<str
     ...(rep.affinities.length > 0 ? { affinities: rep.affinities } : {}),
     craftedModCount: rep.craftedModCount,
     craftedSlot: {
-      count: rep.craftedModCount,
-      max: 1,
-      occupied: rep.craftedModCount >= 1,
+      count: rep.craftedSlot.count,
+      max: rep.craftedSlot.max,
+      occupied: rep.craftedSlot.occupied,
     },
     desecratedModCount: rep.desecratedModCount,
     fracturedCraftedLocked: rep.fracturedCraftedLocked,
@@ -102,7 +102,7 @@ export function formatInspectMarkdown(
   const lines: string[] = [
     `### PoE2 ${rep.patch} Item Inspection — ${rep.itemName} (${rep.baseType}, \`${rep.baseSlug}\`, ilvl ${rep.ilvl})`,
     `- Rarity: ${rep.rarity} | Open slots: ${openSlotsDisplay} | Legal(0.5.5+): ${rep.isLegal055}`,
-    `- Crafted: ${rep.craftedModCount}/1 | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
+    `- Crafted: ${rep.craftedModCount}/${rep.craftedSlot.max} | Desecrated: ${desecratedDisplay} | Fractured-Crafted lock: ${rep.fracturedCraftedLocked}`,
   ];
   if (rep.existingRunes.length > 0) {
     const boundSet = new Set(rep.socketBoundRunes.map((r) => r.toLowerCase()));

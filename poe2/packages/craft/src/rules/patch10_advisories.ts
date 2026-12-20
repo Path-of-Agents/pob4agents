@@ -4,12 +4,35 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
+import { POE2_FORGEMARK_RENAME_PAIRS } from "@pob4agents/game-data";
 import {
   CRAFT_VERSION_RULES,
   type CraftVersionRules,
   countFracturableMods,
   MARTIAL_WEAPON_SLUGS,
 } from "./version_rules.js";
+
+const FORGEMARK_RENAME_BY_LEGACY: ReadonlyMap<string, readonly [string, string]> = new Map(
+  POE2_FORGEMARK_RENAME_PAIRS.map(([legacy, current]) => [legacy.toLowerCase(), [legacy, current]]),
+);
+
+const UPGRADING_FORGEMARK_NAMES: ReadonlySet<string> = new Set(
+  POE2_FORGEMARK_RENAME_PAIRS.flatMap(([legacy, current]) => [
+    legacy.toLowerCase(),
+    current.toLowerCase(),
+  ]),
+);
+
+const FORGEMARK_LEVER_RE =
+  /\b(?:forgemark|crimson\s+iron|scarlet\s+hide|vermilion\s+gold|sanguar\s+(?:resin|thread|oil))\b|熔炉印记|升阶熔炉印记/i;
+const BLOODVIAL_LEVER_RE = /\b(?:bloodvial|bloodmark)\b|血瓶|鲜血印记/i;
+const FORGEMARK_MOD_LINE_RE =
+  /\b(?:upgrading\s+|greater\s+|perfect\s+)?forgemark\b|熔炉印记|熔爐標記/i;
+const BLOODMARK_MOD_LINE_RE = /\b(?:bloodmark|bloodvial)\b|鲜血印记|鮮血標記/i;
+
+function normalizeLeverPhrase(name: string): string {
+  return name.trim().toLowerCase().replaceAll("_", " ").replace(/\s+/g, " ");
+}
 
 const SPELL_GEAR_SLUGS: ReadonlySet<string> = new Set(["Wands", "Staves", "Foci"]);
 
@@ -98,7 +121,110 @@ export function getCraft10LeverNote(
   ) {
     return rules.patch10Notes.crystallisationOmenAlloys;
   }
+  const normPhrase = normalizeLeverPhrase(leverName);
+  const renamePair = FORGEMARK_RENAME_BY_LEGACY.get(normPhrase);
+  if (renamePair !== undefined) {
+    const [legacyName, currentName] = renamePair;
+    return `PoE2 1.0.1 已将「${legacyName}」更名为「${currentName}」（1–2 章升阶熔炉印记，仅限 ilvl <= 35 装备升阶 1 级；ilvl > 35 常规熔炉印记为替换并分裂词缀，非升阶）。`;
+  }
+  if (UPGRADING_FORGEMARK_NAMES.has(normPhrase)) {
+    return "PoE2 1.0 升阶熔炉印记（Sanguar Resin / Thread / Oil）仅限 ilvl <= 35 装备升阶 1 级，且禁止用于已有分裂词缀的装备；ilvl > 35 装备的熔炉印记会移除并替换为随机分裂词缀，严禁标记核心词缀。";
+  }
+  if (BLOODVIAL_LEVER_RE.test(normPhrase)) {
+    return "PoE2 1.0 血瓶/鲜血印记（Bloodvial / Bloodmark）面向终局装备（最低词缀等级 65，ilvl >= 65），单件装备限 1 条鲜血印记且与已有分裂词缀互斥，重铸后会替换为独占鲜血词缀并永久分裂锁定。";
+  }
+  if (FORGEMARK_LEVER_RE.test(normPhrase)) {
+    return "PoE2 1.0 熔炉印记（Forgemark）禁止用于已有分裂词缀的装备；ilvl > 35 装备重铸时会移除并替换为随机分裂词缀而非升阶，切勿标记核心好词缀。";
+  }
   return null;
+}
+
+export interface ForgemarkAdvisoryInput {
+  readonly ilvl: number;
+  readonly hasFractured: boolean;
+  readonly hasForgemark?: boolean;
+  readonly hasBloodmark?: boolean;
+  readonly leverName?: string;
+  readonly corrupted?: boolean;
+  readonly sanctified?: boolean;
+  readonly mirrored?: boolean;
+}
+
+export function detectForgemarkModLines(lines: readonly string[]): {
+  readonly hasForgemark: boolean;
+  readonly hasBloodmark: boolean;
+} {
+  let hasForgemark = false;
+  let hasBloodmark = false;
+  for (const ln of lines) {
+    if (FORGEMARK_MOD_LINE_RE.test(ln)) {
+      hasForgemark = true;
+    }
+    if (BLOODMARK_MOD_LINE_RE.test(ln)) {
+      hasBloodmark = true;
+    }
+  }
+  return { hasForgemark, hasBloodmark };
+}
+
+/**
+ * PoE2 1.0 Forgemark / Bloodvial brick-prevention guardrails (inspect & rule-check only;
+ * intentionally excluded from `ssp_v2` solver):
+ * 1) Existing Fractured modifier forbids applying Forgemark / Bloodvial.
+ * 2) `ilvl > 35` Forgemarks replace and fracture the marked mod instead of upgrading its tier.
+ * 3) `ilvl >= 65` Bloodvial / Bloodmark is capped at 1 Bloodmark per item.
+ */
+export function collectForgemarkAdvisories(params: ForgemarkAdvisoryInput): string[] {
+  const out: string[] = [];
+  const normLever = params.leverName !== undefined ? normalizeLeverPhrase(params.leverName) : null;
+
+  if (normLever !== null) {
+    const renamePair = FORGEMARK_RENAME_BY_LEGACY.get(normLever);
+    if (renamePair !== undefined) {
+      out.push(
+        `[1.0.1 熔炉印记更名] 「${renamePair[0]}」已于 PoE2 1.0.1 更名为「${renamePair[1]}」（1–2 章升阶熔炉印记，避免与 ilvl > 35 替换型熔炉印记混淆）。`,
+      );
+    }
+  }
+
+  if (params.corrupted === true || params.sanctified === true || params.mirrored === true) {
+    out.push(
+      "[1.0 熔炉印记护栏] 物品已腐化、神圣化或已复制，无法施加熔炉印记（Forgemark）或在重铸台重铸。",
+    );
+  }
+
+  if (params.hasFractured) {
+    out.push(
+      "[1.0 熔炉印记护栏] 禁止操作：该装备已存在分裂词缀（Fractured），PoE2 1.0 不允许对已有分裂词缀的装备再次施加熔炉印记（Forgemark）或血瓶/鲜血印记（Bloodvial / Bloodmark）。",
+    );
+  }
+
+  if (params.ilvl > 35) {
+    const isUpgradingLever = normLever !== null && UPGRADING_FORGEMARK_NAMES.has(normLever);
+    if (isUpgradingLever) {
+      out.push(
+        `[1.0 熔炉印记护栏] 高风险毁胚拦截：当前装备 ilvl=${params.ilvl} > 35，1–2 章升阶熔炉印记（Sanguar Resin/Thread/Oil）不可用于 ilvl > 35 装备；更高阶熔炉印记在重铸台是移除并替换为随机分裂词缀而非升阶。`,
+      );
+    } else {
+      out.push(
+        `[1.0 熔炉印记护栏] 高风险毁胚提醒：当前装备 ilvl=${params.ilvl} > 35，熔炉印记（Forgemark）在重铸台会移除被标记词缀并替换为随机分裂词缀（而非升阶；仅 ilvl <= 35 升阶熔炉印记可升阶），严禁标记核心好词缀。`,
+      );
+    }
+  }
+
+  if (params.ilvl >= 65) {
+    if (params.hasBloodmark === true) {
+      out.push(
+        `[1.0 血瓶/鲜血印记护栏] 当前装备（ilvl=${params.ilvl} >= 65）已含 1 条鲜血印记（Bloodmark），已达单件装备 1 条血瓶/鲜血印记上限，不可再叠加第二条血瓶。`,
+      );
+    } else {
+      out.push(
+        `[1.0 血瓶/鲜血印记护栏] 终局装备（ilvl=${params.ilvl} >= 65）使用血瓶（Bloodvial / Bloodmark）受单件装备上限 1 条约束（且与已有分裂词缀互斥），重铸后将替换为独占鲜血词缀并永久分裂锁定。`,
+      );
+    }
+  }
+
+  return out;
 }
 
 export interface Craft10InspectedModLike {

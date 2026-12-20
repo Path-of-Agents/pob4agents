@@ -14,7 +14,10 @@ import {
   detectStaleBaseInItemText,
   findPoe1OnlyBase,
   getValidPoe2ClassNames,
+  POE2_BASE_RENAME_PAIRS,
   POE2_FALLBACK_CLASS_NAMES,
+  POE2_FORGEMARK_RENAME_PAIRS,
+  POE2_RUNE_RENAME_PAIRS,
   parseClassesFromTreeLua,
   parseFactCards,
   parseTreeVersionTuple,
@@ -504,6 +507,24 @@ return {
     // Prototype-chain defense & blank inputs
     for (const bad of ["", "   ", "toString", "constructor", "__proto__", "valueOf", "NotAClass"]) {
       assert.equal(resolvePoe2ClassOrAscendancyEn(bad), undefined, bad);
+    }
+  });
+
+  it("exposes PoE2 1.0 / 1.0.1 official rename tables including the 3 Crimson -> Sanguar Forgemark renames", () => {
+    assert.deepEqual(POE2_BASE_RENAME_PAIRS, [["Sword Spear", "Bladed Spear"]]);
+    assert.deepEqual(POE2_RUNE_RENAME_PAIRS, [["Rune of Acrobatics", "Rune of Liberation"]]);
+    assert.deepEqual(POE2_FORGEMARK_RENAME_PAIRS, [
+      ["Crimson Copper", "Sanguar Resin"],
+      ["Crimson Leather", "Sanguar Thread"],
+      ["Crimson Silver", "Sanguar Oil"],
+    ]);
+    const seen = new Set<string>();
+    for (const [legacy, current] of POE2_FORGEMARK_RENAME_PAIRS) {
+      assert.ok(legacy.length > 0 && current.length > 0 && legacy !== current);
+      assert.equal(seen.has(legacy.toLowerCase()), false);
+      assert.equal(seen.has(current.toLowerCase()), false);
+      seen.add(legacy.toLowerCase());
+      seen.add(current.toLowerCase());
     }
   });
 });
