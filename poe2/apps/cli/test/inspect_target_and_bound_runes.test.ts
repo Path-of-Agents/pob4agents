@@ -462,7 +462,7 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
       ...ksNode,
       nodeId: 21784,
       name: "Pack Encouragement",
-      x: 1050,
+      x: 750,
       y: 0,
       isKeystone: false,
       isNotable: true,
@@ -526,7 +526,7 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
     );
     assert.equal(unallocSocketRoots.size, 0);
 
-    // Active, allocated jewel socket -> finds node at distance 1050 (inside PoE2 1200 Small radius)!
+    // Active, allocated jewel socket -> finds node at distance 750 (inside PoE2 1.0 840 Small radius)!
     const activeRoots = await discoverIndependentJumpRoots(
       makeWorker([{ name: "Jewel 46882", selItemId: 1, nodeId: 46882 }]),
       topology,
@@ -534,7 +534,7 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
     );
     assert.deepEqual([...activeRoots], [21784]);
 
-    // Custom runtime jewelRadii shrinking Small effectiveOuter to 900 excludes node at distance 1050.
+    // Custom runtime jewelRadii shrinking Small effectiveOuter to 600 excludes node at distance 750.
     const shrunkRoots = await discoverIndependentJumpRoots(
       makeWorker([{ name: "Jewel 46882", selItemId: 1, nodeId: 46882 }]),
       {
@@ -544,12 +544,12 @@ describe("CLI Markdown formatting, non-main target routing, bound-rune inspectio
             index: 1,
             label: "Small",
             inner: 0,
-            outer: 750,
+            outer: 500,
             effectiveInner: 0,
-            effectiveOuter: 900,
+            effectiveOuter: 600,
           },
         ],
-        maxJewelRadius: 900,
+        maxJewelRadius: 600,
       },
       [46882, 21784],
     );

@@ -764,11 +764,11 @@ describe("Config XML inputs, quest rewards alignment, mainSocketGroup mana, boun
   });
 
   it("preserves locked + other replaceable runes on 3-socket partial-locked evaluateRunesLive and calibrates PoE2 jewel radii + XML edge guards", async () => {
-    // 1. PoE2 engine jewel radii (Modules/Data.lua:657-673 * 1.2)
-    assert.equal(JEWEL_RADIUS_SIZES.small?.outer, 1200);
-    assert.equal(JEWEL_RADIUS_SIZES.medium?.outer, 1380);
-    assert.equal(JEWEL_RADIUS_SIZES.large?.outer, 1560);
-    assert.equal(JEWEL_RADIUS_SIZES.very_large?.outer, 1800);
+    // 1. PoE2 1.0 calibrated jewel radii (`tree_1_0.lua.gz` constants.jewelRadius * 1.2)
+    assert.equal(JEWEL_RADIUS_SIZES.small?.outer, 840);
+    assert.equal(JEWEL_RADIUS_SIZES.medium?.outer, 966);
+    assert.equal(JEWEL_RADIUS_SIZES.large?.outer, 1092);
+    assert.equal(JEWEL_RADIUS_SIZES.very_large?.outer, 1260);
 
     // 2. Null-prototype parseXmlAttributes + empty number="" ignored (not coerced to 0)
     const attrs = parseXmlAttributes(' name="x" constructor="bad" __proto__="bad" number=""');

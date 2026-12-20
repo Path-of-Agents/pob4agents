@@ -40,6 +40,8 @@ import {
 
 export type { JewelOverlapHotspot } from "./radar_cluster.js";
 export {
+  CONTROLLED_METAMORPHOSIS_RING_TIERS,
+  type ControlledMetamorphosisRingTier,
   collectLockedTopologyNodeIds,
   computeShortestPathHops,
   discoverRuntimeTreeTopology,
@@ -47,6 +49,7 @@ export {
   JEWEL_RADIUS_SIZES,
   loadTreeTopologyFromEngineDir,
   normalizeJewelRadiusTierKey,
+  parseJewelRadiiFromLua,
   parseTreeTopologyFromLua,
   type RuntimeTreeTopology,
   resolveJewelRadius,
