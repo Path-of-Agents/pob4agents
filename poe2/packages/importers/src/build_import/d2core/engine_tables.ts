@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ownValue } from "@pob4agents/core";
 import { extractLuaTableBody, forEachLuaIdBlock, matchingBraceEnd } from "@pob4agents/game-data";
+import { type GameDataStore, getGameDataStore } from "@pob4agents/game-store";
 import {
   discoverLatestTreeVersion,
   findTreeLua,
@@ -10,7 +11,6 @@ import {
   loadQuestKeysFromLua,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import { type GameDataStore, getGameDataStore } from "../../game_data/store.js";
 import type { ClassSpec } from "../wegame/tables.js";
 import {
   type D2CoreStatDescIndex,

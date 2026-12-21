@@ -14,17 +14,14 @@ import {
   groundBatchQuery,
   groundQuery,
   verifyGroundFactCards,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 import {
   findTreeLua,
   isValidEngineDir,
   locatePoe2Assets,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
-import {
-  detectNativeEngineDataPatch,
-  resolveCardRiskPatch,
-} from "../src/game_data/ground_verify.js";
+import { detectNativeEngineDataPatch, resolveCardRiskPatch } from "../src/ground_verify.js";
 
 function readBundledTree10Lua(): { readonly assetsRoot: string; readonly treeLua: string } {
   const assets = locatePoe2Assets();

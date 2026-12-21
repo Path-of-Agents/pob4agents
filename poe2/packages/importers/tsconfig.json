@@ -12,6 +12,7 @@
     { "path": "../core" },
     { "path": "../game-data" },
     { "path": "../platform" },
-    { "path": "../lua-bridge" }
+    { "path": "../lua-bridge" },
+    { "path": "../game-store" }
   ]
 }

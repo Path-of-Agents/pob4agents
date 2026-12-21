@@ -9,7 +9,7 @@ import {
   parseGeneratedUniquesLuaText,
   unescapeLuaString,
 } from "@pob4agents/game-data";
-import { queryUniquesData } from "../src/game_data/data_query_uniques.js";
+import { queryUniquesData } from "../src/data_query_uniques.js";
 import { GameDataStore, groundQuery, verifyGroundFactCards } from "../src/index.js";
 
 describe("@pob4agents/importers Darkness/Rage fact card & Heart of the Well indexing", () => {

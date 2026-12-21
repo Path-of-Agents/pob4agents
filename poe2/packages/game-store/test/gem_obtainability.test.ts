@@ -16,7 +16,7 @@ import {
   parseSkillQualityStatsLuaText,
   UNOBTAINABLE_1_0_LABEL,
 } from "@pob4agents/game-data";
-import { GameDataStore, queryGameData } from "@pob4agents/importers";
+import { GameDataStore, queryGameData } from "@pob4agents/game-store";
 import { resolveEngineRoot, resolveGameDir } from "@pob4agents/lua-bridge";
 
 function makeLuaGem(overrides: Partial<ParsedGemLuaEntry> & { name: string }): ParsedGemLuaEntry {

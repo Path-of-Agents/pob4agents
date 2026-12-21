@@ -9,7 +9,7 @@ import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { describe, it } from "node:test";
 import { AppError, isRecord } from "@pob4agents/core";
-import { getGameDataStore } from "@pob4agents/importers";
+import { getGameDataStore } from "@pob4agents/game-store";
 import {
   type BridgeChildProcess,
   type BridgeChildSpawner,

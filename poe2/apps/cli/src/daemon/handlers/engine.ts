@@ -15,7 +15,7 @@ import {
   readOptionalBoolean,
   readOptionalString,
 } from "@pob4agents/core";
-import { clearGameDataStoreCache } from "@pob4agents/importers";
+import { clearGameDataStoreCache } from "@pob4agents/game-store";
 import { type BridgePool, normalizeSlotName, validateRpcMethod } from "@pob4agents/lua-bridge";
 import {
   MAX_BRIDGE_RPC_TIMEOUT_MS,

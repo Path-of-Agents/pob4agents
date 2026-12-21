@@ -20,12 +20,8 @@ import {
   TABLET_BASES,
   TABLET_UNIQUES,
 } from "@pob4agents/game-data";
-import {
-  GameDataStore,
-  groundQuery,
-  type MissingTranslationEntry,
-  queryGameData,
-} from "@pob4agents/importers";
+import { GameDataStore, groundQuery, queryGameData } from "@pob4agents/game-store";
+import type { MissingTranslationEntry } from "../src/store.js";
 
 const SAMPLE_SPECTRES_LUA = `
 return {

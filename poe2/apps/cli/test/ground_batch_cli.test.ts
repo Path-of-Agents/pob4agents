@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
-import { MAX_GROUND_BATCH_QUERIES } from "@pob4agents/importers";
+import { MAX_GROUND_BATCH_QUERIES } from "@pob4agents/game-store";
 import { CliErrorEnvelopeSchema } from "@pob4agents/schema";
 import { z } from "zod";
 import { captureCli } from "./support/cli.js";

@@ -22,7 +22,7 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 
 ## Packages and layers
 
-`poe2/` is a pnpm workspace of 10 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
+`poe2/` is a pnpm workspace of 11 libraries (`packages/*`), 3 apps (`apps/cli`, `apps/mcp`, `apps/cookbook`) and 4 tools (`tools/arch-lint`, `tools/data-pipeline`, `tools/golden-parity`, `tools/sea-e2e`); `tools/patch-notes` is a script, not a workspace package. A package depends only on the edges in `PACKAGE_DAG_ALLOWLIST` (`tools/arch-lint/src/types.ts`, the authoritative list), through `@pob4agents/*` dependencies, never relative paths into another package, and with no cycles.
 
 | Layer | Package | Allowed workspace deps | Role |
 |---|---|---|---|
@@ -33,12 +33,13 @@ pob2 <command>  (apps/cli/src/cli/index.ts: `_lua-host` dispatched before any pa
 | L1 | `solvers` | `schema`, `core`, `game-data` | Optimisers: `fix-gaps`, Spirit knapsack, runes and attributes (`rebalance/`), tree Steiner / prune / wheels / weapon sets, rune ranking, relic exact cover, `<=50`-character regex set cover, tablet plan and inspect |
 | L1 | `platform` | `schema`, `core` | Node primitives the other Node packages share: runtime and cache dirs, atomic file writes, file locks, proxy resolution, validation, agents and bypass rules, the HTTP client (`net_http.ts`: proxy, the `POB2_OFFLINE` gate, disk cache), the public URL guard (`url_guard.ts`), the `USER_AGENT`, the error classifiers and `UpdateAppError` |
 | L1 | `lua-bridge` | `schema`, `core`, `game-data`, `platform`, `koffi` | The engine host, `BridgeClient` / `BridgePool`, CoW snapshots and transactions, `locatePoe2Assets()`, the engine dir (`resolveEngineRoot`) |
+| L1 | `game-store` | `schema`, `core`, `game-data`, `lua-bridge` | The offline game data store (`GameDataStore`), its asset and engine loaders, affinity catalog, `data` / `supports` / passive-tree queries, and `ground` lookup and fact-card verification |
 | L1 | `updater` | `core`, `game-data`, `platform`, `lua-bridge` | Engine bootstrap and update, the release channel and its signature checks, the download client and GitHub mirror rewriting |
-| L2 | `importers` | `schema`, `core`, `game-data`, `platform`, `lua-bridge` | Build import (`build_import/`), the offline game data store, its loaders and queries, and `ground` (`game_data/`), currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
-| L2 | `analyzer` | `schema`, `core`, `game-data`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
+| L2 | `importers` | `schema`, `core`, `game-data`, `game-store`, `platform`, `lua-bridge` | Build import and export (`build_import/`, `build_export/`), currency and unique prices (`prices/`), Trade2 with its rate limits and metadata (`trade/`); `./pure` is an isomorphic subpath |
+| L2 | `analyzer` | `schema`, `core`, `game-data`, `game-store`, `craft`, `solvers`, `lua-bridge`, `importers` | Engine-backed analysis: inspect, deep audit, compare, tree diff, what-if, `verify` expectation maths, `ablate` ranking, live evaluation, jewel radar, the craft orchestrator |
 | L3+L4 | `apps/cli` (`@pob4agents/pob2-cli`) | `packages/*` only | CLI, daemon, clipboard, the display language config, `setup`, SEA build |
 
-- `schema`, `core`, `game-data`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `platform`, `lua-bridge`, `updater`, `importers` or `apps/cli`, or is injected.
+- `schema`, `core`, `game-data`, `craft` and `solvers` are pure isomorphic: their `src/` uses no `node:*` or bare Node built-ins, `koffi`, clipboard packages, `process`, `Buffer`, `__dirname`, `__filename`, `navigator.clipboard` or host globals. I/O goes in `platform`, `lua-bridge`, `game-store`, `updater`, `importers` or `apps/cli`, or is injected.
 - Only `lua-bridge` depends on or imports `koffi`. OS clipboard access lives only in `apps/cli/src/cli/clipboard.ts`.
 - Nothing depends on `tools/*`: `tools/arch-lint`, `tools/golden-parity` and `tools/sea-e2e` depend on no workspace package, and `tools/data-pipeline` may depend on L0 `@pob4agents/core`.
 
@@ -137,7 +138,7 @@ Agent-safety tightenings locked in section 7 of `CONTRACT.md` and verified by `g
 
 ## Adding a command
 
-1. **Put the logic in a package**, not in `apps/cli`: pure math in `craft` or `solvers`, engine work in `analyzer`, network and data in `importers`. Respect the DAG and the purity rules above; numbers about a build come from the engine.
+1. **Put the logic in a package**, not in `apps/cli`: pure math in `craft` or `solvers`, engine work in `analyzer`, offline game-data store and grounding in `game-store`, network and build/trade import in `importers`. Respect the DAG and the purity rules above; numbers about a build come from the engine.
 2. **Reach the engine through the daemon.** Add the action and its params to `DAEMON_RPC_PARAMS` in `schema` (`daemon_rpc.ts`), then register it in `daemon/handlers/analysis.ts` or `handlers/rebalance_rune.ts` that runs on the slot's `BridgeClient`, never with a forbidden RPC. An engine method the handler calls goes into `EngineMethodParams` (`lua-bridge/src/bridge/methods.ts`) first. A build edit runs inside a `BuildTransaction`, which rolls back unless committed; never restore a build by hand.
 3. **Add the CLI** in the matching `apps/cli/src/cli/commands/` module (`builds/`, `craft/` or `trade/`, or the top level), with a `CliCommandDef` (name, summary, usage, subcommands) and a `parseSubFlags` spec, registered in `commands/index.ts`. Use `callDaemon`, `emitCommandOutput` and `AppError` codes from `schema`'s `ERROR_CODES` (add a code there, never a bare string).
 4. **Keep the contracts**: the envelope, exit codes `1` / `5`, `POE2-NO-OP` for an edit that does nothing, `--fields` / `--section` on reads, the input guard on any build or item argument, `POB2_*` names only, and PoE1 input refused without naming a PoE1 command.

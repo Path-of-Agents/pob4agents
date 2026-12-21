@@ -7,6 +7,7 @@ import {
   extractAllocatedPassiveTextsFromTree,
   extractDarknessSkillsFromGroups,
 } from "@pob4agents/game-data";
+import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/game-store";
 import {
   buildBasicSecurableQuery,
   buildKnownRageUniqueTradeWarning,
@@ -14,11 +15,9 @@ import {
   extractExactOptionStatFiltersFromItemRaw,
   extractWeightedBodyFromPobQuery,
   filterDarknessConflictingTradeQuery,
-  getGameDataStore,
   lockSecurableQuery,
   mergeStatFiltersIntoQuery,
   parseItemTextToSecurableQuery,
-  resolvePassiveNodesByIds,
   type Trade2StatCatalog,
 } from "@pob4agents/importers";
 import type { Trade2QueryBody } from "@pob4agents/schema";

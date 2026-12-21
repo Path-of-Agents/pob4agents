@@ -5,12 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { parseGemsLuaText, parseSkillQualityStatsLuaText } from "@pob4agents/game-data";
-import { queryGemsData } from "../src/game_data/data_query_gems.js";
+import { queryGemsData } from "../src/data_query_gems.js";
 import {
   buildEngineOnlyTriggeredCatalogGems,
   collectEngineOnlyTriggeredActiveSkills,
-} from "../src/game_data/engine_triggered_skills.js";
-import { GameDataStore } from "../src/game_data/store.js";
+} from "../src/engine_triggered_skills.js";
+import { GameDataStore } from "../src/store.js";
 
 const SYNTHETIC_GEMS_LUA = `
 return {

@@ -473,7 +473,7 @@ jobs:
               packages/lua-bridge/dist/test/headless_virtual_screen.test.js \
               packages/lua-bridge/dist/test/slot_eviction_and_cn_load.test.js \
               packages/lua-bridge/dist/test/unique_rank_determinism.test.js \
-              packages/importers/dist/test/gem_obtainability.test.js \
+              packages/game-store/dist/test/gem_obtainability.test.js \
               packages/analyzer/dist/test/ascendancy_1_0_red_text.test.js \
               packages/analyzer/dist/test/live_enemy_resist_inversion_audit.test.js \
               packages/analyzer/dist/test/live_nightguard_audit.test.js \

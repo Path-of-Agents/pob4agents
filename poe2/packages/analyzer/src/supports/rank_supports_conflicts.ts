@@ -12,7 +12,7 @@ import {
   getGameDataStore,
   resolvePassiveNodesByIds,
   type SupportMetaLookupEntry,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 import { KNOWN_LINEAGE_SUPPORTS, stripTrailingSupportSuffix } from "../audit/l2_quest_lineage.js";
 import { collectEquippedItemRecords } from "../audit/res_override.js";
 import { type AnalyzerWorker, readInteger, readRecordArray } from "../worker_adapter.js";

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { isRecord } from "@pob4agents/core";
-import { MAX_GROUND_BATCH_QUERIES } from "@pob4agents/importers";
+import { MAX_GROUND_BATCH_QUERIES } from "@pob4agents/game-store";
 import {
   formatToolSuccess,
   loadMcpServerConfig,

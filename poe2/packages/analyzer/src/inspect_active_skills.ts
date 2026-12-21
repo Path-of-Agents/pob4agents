@@ -6,7 +6,7 @@ import {
   type ParsedGemLuaEntry,
   type ParsedSkillQualityEntry,
 } from "@pob4agents/game-data";
-import { getGameDataStore } from "@pob4agents/importers";
+import { getGameDataStore } from "@pob4agents/game-store";
 import {
   type ActiveSkillDetail,
   type AllocatedTreeNotableEntry,

@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { getFactCardProbeAssertions, scanCookbookInjection } from "@pob4agents/game-data";
-import { GameDataStore, groundBatchQuery, groundQuery } from "@pob4agents/importers";
+import { GameDataStore, groundBatchQuery, groundQuery } from "@pob4agents/game-store";
 import { Poe2ReferenceBundleSchema } from "@pob4agents/schema";
 
 describe("@pob4agents/importers PoE2 1.0 offline reference grounding & Mageblood correction", () => {

@@ -24,7 +24,8 @@ import type {
   ParseJackpotWhitelistOptions,
 } from "@pob4agents/craft";
 import type { AffinityCatalogIndex } from "@pob4agents/game-data";
-import { findBundledTrade2MetaDir, loadAffinityCatalogFromDir } from "@pob4agents/importers";
+import { loadAffinityCatalogFromDir } from "@pob4agents/game-store";
+import { findBundledTrade2MetaDir } from "@pob4agents/importers";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type {
   Realm,

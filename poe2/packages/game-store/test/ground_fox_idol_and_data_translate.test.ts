@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseUniquesLuaText } from "@pob4agents/game-data";
-import { groundQuery, queryGameData } from "@pob4agents/importers";
+import { groundQuery, queryGameData } from "@pob4agents/game-store";
 
 describe("PoE2 7-Fix Suite (P1-1 Fox Idol grounding, P2-7 Data/Translate)", () => {
   it("P1-1: grounding knowledge card includes Fox Idol Body Armour exception", () => {

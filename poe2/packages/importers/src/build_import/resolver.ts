@@ -19,6 +19,7 @@ import {
   parseTreeVersionTuple,
   validateBuildXml,
 } from "@pob4agents/game-data";
+import type { GameDataStore } from "@pob4agents/game-store";
 import { findTreeLua, loadClassSpecsFromTree } from "@pob4agents/lua-bridge";
 import {
   assertNotOffline,
@@ -29,7 +30,6 @@ import {
   type NetHttpClient,
   type UrlGuardOptions,
 } from "@pob4agents/platform";
-import type { GameDataStore } from "../game_data/store.js";
 import {
   classifyImportInput,
   decodeBuildPayloadPure,

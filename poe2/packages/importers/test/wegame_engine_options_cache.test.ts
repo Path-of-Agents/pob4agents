@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { clearGameDataStoreCache } from "@pob4agents/game-store";
 import { buildWeGameConvertOptionsFromEngine } from "../src/build_import/wegame/engine_options.js";
-import { clearGameDataStoreCache } from "../src/game_data/store.js";
 
 describe("@pob4agents/importers — WeGame resident engine options cache", () => {
   it("reuses static translator, TreeData, and QuestRewards tables per GameDataStore and resets cleanly on cache clear", () => {

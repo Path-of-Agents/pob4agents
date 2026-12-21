@@ -9,11 +9,8 @@ import {
   parseGemsSupportLuaText,
   parseSkillsSupportLuaText,
 } from "@pob4agents/game-data";
-import {
-  querySupportsForward,
-  querySupportsReverse,
-} from "../src/game_data/data_query_supports.js";
-import { clearGameDataStoreCache, GameDataStore } from "../src/game_data/store.js";
+import { querySupportsForward, querySupportsReverse } from "../src/data_query_supports.js";
+import { clearGameDataStoreCache, GameDataStore } from "../src/store.js";
 
 const SAMPLE_GEMS_LUA_PRE10 = [
   "-- Generated sample Gems.lua (pre-1.0 snapshot with CRLF & nested comments)",

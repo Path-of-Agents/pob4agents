@@ -8,7 +8,7 @@ import {
   MAX_GROUND_BATCH_QUERIES,
   reconcileBatchQueryStatuses,
   verifyGroundFactCards,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 import { z } from "zod";
 import {
   assertNoCookiesOrSecrets,

@@ -19,7 +19,7 @@ import {
   groundQuery,
   queryGameData,
   verifyGroundFactCards,
-} from "@pob4agents/importers";
+} from "@pob4agents/game-store";
 
 const SAMPLE_GEMS_LUA = `
 return {

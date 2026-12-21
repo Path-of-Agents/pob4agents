@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { escapeRegExp } from "@pob4agents/core";
 import { parseTreeVersionTuple } from "@pob4agents/game-data";
-import { getGameDataStore } from "@pob4agents/importers";
+import { getGameDataStore } from "@pob4agents/game-store";
 import type { QuestRewardSpecInput } from "@pob4agents/importers/pure";
 import {
   loadQuestKeysFromLua,

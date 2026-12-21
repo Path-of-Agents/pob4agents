@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { queryGemsData } from "../src/game_data/data_query_gems.js";
+import { queryGemsData } from "../src/data_query_gems.js";
 import { GameDataStore, queryGameData } from "../src/index.js";
 
 function writeSyntheticGemsCatalog(

@@ -19,7 +19,7 @@ import {
   matchPlayerRageGainMod,
   normalizeWrappedModLines,
 } from "@pob4agents/game-data";
-import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/importers";
+import { getGameDataStore, resolvePassiveNodesByIds } from "@pob4agents/game-store";
 import type {
   DarknessRageAuditResult,
   DarknessRageConflictEntry,

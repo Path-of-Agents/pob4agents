@@ -11,7 +11,7 @@ import {
   isPaleSovereignItem,
   looksLikeAffinityGrantLine,
 } from "@pob4agents/game-data";
-import { loadAffinityCatalog } from "@pob4agents/importers";
+import { loadAffinityCatalog } from "@pob4agents/game-store";
 import { locatePoe2Assets } from "@pob4agents/lua-bridge";
 import type {
   AffinityAuditResult,

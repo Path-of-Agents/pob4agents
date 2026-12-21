@@ -5,8 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { AppError } from "@pob4agents/core";
-import { GameDataStore, groundBatchQuery, MAX_GROUND_BATCH_QUERIES } from "@pob4agents/importers";
-import { normalizeGroundBatchQueries } from "../src/game_data/ground_query.js";
+import { GameDataStore, groundBatchQuery, MAX_GROUND_BATCH_QUERIES } from "@pob4agents/game-store";
+import { normalizeGroundBatchQueries } from "../src/ground_query.js";
 
 describe("@pob4agents/importers shared batch grounding (groundBatchQuery)", () => {
   const store = new GameDataStore();

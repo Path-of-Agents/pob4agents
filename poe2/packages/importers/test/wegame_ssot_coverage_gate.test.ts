@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
-import { GameDataStore } from "@pob4agents/importers";
+import { GameDataStore } from "@pob4agents/game-store";
 import {
   extractWeGameItemMods,
   renderWeGameItemText,

@@ -14,6 +14,7 @@
     { "path": "../craft" },
     { "path": "../solvers" },
     { "path": "../lua-bridge" },
+    { "path": "../game-store" },
     { "path": "../importers" }
   ]
 }
