@@ -31,7 +31,8 @@
 
 ## 1.6 JSON Envelope, Exit Codes & CLI Migration
 - **Envelope**: `rc=0`: `{"ok":true,"game":"poe2",...}`; `rc=1`: `{"ok":false,"game":"poe2","errorKind":"...","code":"POE2-...","error":"..."}`.
-- **Common `rc=1` Codes**: `POE2-REQUEST-ERROR`, `POE2-INVALID-ARGS`, `POE2-INVALID-FIELD`, `POE2-NO-BUILD`, `POE2-UNKNOWN-BASE`, `POE2-CROSS-GAME-BLOCK`, `POE2-NO-OP`, `POE2-CLI-MIGRATION`, `POE2-RUNTIME-DIR-PERMISSION`, `POE2-INPUT-TOO-LARGE`, `POE2-INVALID-CLIPBOARD`, `POE2-OFFLINE-BLOCKED`.
+- **Common `rc=1` Codes**: `POE2-REQUEST-ERROR`, `POE2-INVALID-ARGS`, `POE2-INVALID-FIELD`, `POE2-NO-BUILD`, `POE2-UNKNOWN-BASE`, `POE2-CROSS-GAME-BLOCK`, `POE2-NO-OP`, `POE2-CLI-MIGRATION`, `POE2-RUNTIME-DIR-PERMISSION`, `POE2-INPUT-TOO-LARGE`, `POE2-INVALID-CLIPBOARD`, `POE2-OFFLINE-BLOCKED`, `POE2-OUTPUT-BUDGET`.
+- **Output Budget**: add `--max-output-bytes <n>` to bound what one answer may cost; over the budget the command refuses with `POE2-OUTPUT-BUDGET` (exit `1`), writes nothing, and its `hint` lists the top-level keys to re-run with `--section`.
 - **Engine Failure (`rc=5`)**: Recover via `pob2 status --no-start`, `pob2 stop`, or `pob2 bootstrap`.
 - **Migration**: `uniques` -> `item db` | `rank-instill` -> `instill rank` | `what-if <equip|tree|skill|config|set|apply>` | `craft --want` (never `--target`, which selects daemon slot).
 

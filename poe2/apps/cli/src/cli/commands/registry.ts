@@ -83,7 +83,7 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
     const visible = this.list(false);
     const lines: string[] = [
       `${CLI_NAME} ${version} (poe2) — Headless Path of Exile 2 (0.5.5+) CLI`,
-      "Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--red-text-ack <key>] [--autonomous] [--offline] [--quiet|-q] [-V|--version] [-h|--help]",
+      "Global: [--json] [--compact] [--fields <p1,p2>] [--section <s1,s2>] [--out <file>] [--max-output-bytes <n>] [--red-text-ack <key>] [--autonomous] [--offline] [--quiet|-q] [-V|--version] [-h|--help]",
       "Input Guard (#TG-TS1): >4,096-char bare inline strings rejected; pass --clipboard, @<file>, or '-' (stdin).",
       "Trade2 Lock: all tablet/trade queries hard-lock status.option='securable' (Instant Buyout only; --status/--cookie/--poesessid forbidden).",
       "",
@@ -124,6 +124,7 @@ export class DefaultCommandRegistry implements CliCommandRegistry {
       "  --fields <paths>    Comma-separated case-insensitive dot-path projection",
       "  --section <names>   Comma-separated top-level section filter",
       "  --out, -o <file>    Write output to file instead of stdout",
+      "  --max-output-bytes <n>  Hard byte budget for one answer; over it the command refuses with POE2-OUTPUT-BUDGET",
       "  --red-text-ack <k>  Acknowledge core red-text gateKey after user confirmation",
       "  --autonomous        Allow autonomous optimization past red-text gate (keeps NEEDS-IN-GAME-CHECK boundary)",
       "  --offline           Skip network update and live market checks",

@@ -13,7 +13,7 @@ description: "PoE2 1.0 (流放之路2/降临) headless PoB2 (`pob2`; pob4agents2
 > 5. **长码与权限**：`>4,096` 字走 `--clipboard`/`@file`/`-`，禁回显原文/Cookie；`POE2-RUNTIME-DIR-PERMISSION` 设 `POB2_RUNTIME_DIR=<工作区>/.pob2-runtime`。
 > 6. **官译零篡改**：逐字使用 `pob2` 输出中的国服官译；未出镜专有名词先单次查 `pob2 data translate`，真无国服译名则保留英文原名，严禁意译或混用台服词。
 > 7. **做装止步**：拿到 `plan-v2`/`next-v2` 路线即答，不反查 `craft odds --outcomes`。
-> 8. **控回显量**：单条 `pob2` 文本回显 ≤ 2 KB，超出改用 `--fields`/`--section`/`--compact`；禁把大 JSON 落盘到工作区再整份回读；一次体检的 `pob2` 调用 ≤ 10 次。
+> 8. **控回显量**：单条 `pob2` 文本回显 ≤ 2 KB，超出改用 `--fields`/`--section`/`--compact`，或加 `--max-output-bytes <n>` 让超预算直接拒答；禁把大 JSON 落盘到工作区再整份回读；一次体检的 `pob2` 调用 ≤ 10 次。
 
 ## 1. 四阶段流程与红线
 1. **导入**：`load` 支持 `--clipboard`/`@file`/`-`/URL/d2core/WeGame；WeGame 转述 `warnings`；缺文件 1 查停。
