@@ -210,8 +210,8 @@
     },
     {
       "file": "data/affinity_catalog.json.gz",
-      "bytes": 16390,
-      "sha256": "4d16953762d67c5a41ec0764df6288cb358ea06d65ad485451280a976cdbcd96"
+      "bytes": 16386,
+      "sha256": "d2e06d93b1065d2bf9289063cc3d19f14f3549d4e07a47697c4e0c6ce26c6d77"
     },
     {
       "file": "data/CHANGELOG.md",
@@ -270,8 +270,8 @@
     },
     {
       "file": "data/rune_instill_catalog.json.gz",
-      "bytes": 74161,
-      "sha256": "2f077f90c56cb17ba8ef0809ab125b3afca5a8d841fd32ed0c4d6debb829c383"
+      "bytes": 74257,
+      "sha256": "395bfee634da41016a5cd8df1b9d615f1038b1a08f213c3cd6888d4f69163b5a"
     },
     {
       "file": "data/trade2_meta/cn_items.json",
@@ -335,8 +335,8 @@
     },
     {
       "file": "data/wegame_runes_gems.json.gz",
-      "bytes": 62364,
-      "sha256": "4e222599c9db902aee7e8732de0ce5fff2e8439d567b4ed4b265cdc1939c85ca"
+      "bytes": 62400,
+      "sha256": "5725418f798131f6eeffb2d96917fed5b6c60957b28f030da7ebbe3b82920870"
     },
     {
       "file": "data/weights_overrides.json",

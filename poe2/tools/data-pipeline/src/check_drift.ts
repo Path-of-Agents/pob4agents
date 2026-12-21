@@ -3,9 +3,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  AFFINITY_CATALOG_FILE,
+  PipelineAffinityCatalogSchema,
   type VerifyAffinityCatalogResult,
   verifyAffinityCatalogOffline,
 } from "./assets/affinity_catalog.js";
+import {
+  type AffinityLuaCrossCheckResult,
+  crossCheckAffinityCatalogWithLua,
+  resolveAffinitiesLuaPath,
+} from "./assets/affinity_lua.js";
 import { resolveDefaultSsotDataDir } from "./assets/emit_ssot.js";
 import {
   type VerifySoulCoreCatalogResult,
@@ -100,6 +107,29 @@ function checkDefaultAffinityCatalog(trade2MetaDir: string): VerifyAffinityCatal
   return verifyAffinityCatalogOffline(dataDir, trade2MetaDir);
 }
 
+function checkDefaultAffinityLuaCrossCheck(): AffinityLuaCrossCheckResult | null {
+  const luaPath = resolveAffinitiesLuaPath();
+  if (luaPath === null) {
+    return null;
+  }
+  let dataDir: string;
+  try {
+    dataDir = resolveDefaultSsotDataDir();
+  } catch {
+    return null;
+  }
+  const catalogPath = path.join(dataDir, AFFINITY_CATALOG_FILE);
+  if (!fs.existsSync(catalogPath)) {
+    return null;
+  }
+  const catalog = parseWithSchema(
+    PipelineAffinityCatalogSchema,
+    readGzJsonFile(catalogPath, AFFINITY_CATALOG_FILE),
+    AFFINITY_CATALOG_FILE,
+  );
+  return crossCheckAffinityCatalogWithLua(catalog, luaPath);
+}
+
 function checkDefaultLiveCurrencyCatalog(): VerifyLiveCurrencyResult | null {
   let dataDir: string;
   try {
@@ -143,6 +173,10 @@ export function runDriftCli(argv: readonly string[]): number {
       path.resolve(args.baselineDir) === path.resolve(resolveDefaultTrade2MetaDir())
         ? checkDefaultAffinityCatalog(args.baselineDir)
         : null;
+    const affinityLuaCheck =
+      path.resolve(args.baselineDir) === path.resolve(resolveDefaultTrade2MetaDir())
+        ? checkDefaultAffinityLuaCrossCheck()
+        : null;
     const liveCurrencyCheck = checkDefaultLiveCurrencyCatalog();
     if (args.json) {
       console.log(
@@ -151,6 +185,7 @@ export function runDriftCli(argv: readonly string[]): number {
             ...fp,
             ...(soulCoreCheck !== null ? { soulCoreMetadata: soulCoreCheck } : {}),
             ...(affinityCheck !== null ? { affinityCatalog: affinityCheck } : {}),
+            ...(affinityLuaCheck !== null ? { affinityLuaCrossCheck: affinityLuaCheck } : {}),
             ...(liveCurrencyCheck !== null ? { liveCurrencyCatalog: liveCurrencyCheck } : {}),
           },
           null,
@@ -176,6 +211,11 @@ export function runDriftCli(argv: readonly string[]): number {
           `  affinityCatalog: ${affinityCheck.entryCount} (intl=${affinityCheck.intlMatchedCount}/cn=${affinityCheck.cnMatchedCount}/tw=${affinityCheck.twMatchedCount}) ok=${affinityCheck.ok}`,
         );
       }
+      if (affinityLuaCheck !== null) {
+        console.log(
+          `  affinityLuaCrossCheck: lua=${affinityLuaCheck.luaEntryCount} catalog=${affinityLuaCheck.catalogEntryCount} blankLua=${affinityLuaCheck.blankLuaSlotCount} drifts=${affinityLuaCheck.drifts.length} ok=${affinityLuaCheck.ok}`,
+        );
+      }
       if (liveCurrencyCheck !== null) {
         console.log(
           `  liveCurrencyCatalog: ${liveCurrencyCheck.liveCount} live / ${liveCurrencyCheck.retiredCount} retired (pending=${liveCurrencyCheck.pendingCleanupCount}) ok=${liveCurrencyCheck.ok}`,
@@ -191,6 +231,15 @@ export function runDriftCli(argv: readonly string[]): number {
     if (affinityCheck !== null && !affinityCheck.ok) {
       for (const v of affinityCheck.violations) {
         console.error(`affinityCatalog drift violation: ${v}`);
+      }
+      return 1;
+    }
+    if (affinityLuaCheck !== null && !affinityLuaCheck.ok) {
+      for (const d of affinityLuaCheck.drifts) {
+        const idxSuffix = d.thresholdIndex !== undefined ? `#${d.thresholdIndex}` : "";
+        console.error(
+          `affinityLuaCrossCheck drift [${d.kind}] ${d.nameEn}${idxSuffix}: catalog='${d.catalogValue}' vs lua='${d.luaValue}'`,
+        );
       }
       return 1;
     }
