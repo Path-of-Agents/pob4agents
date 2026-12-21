@@ -25,6 +25,7 @@ import { assertSafeSkillDeployTarget } from "../skill/skill_sync_guards.js";
 import { clearSkillSyncedVersion } from "../skill/skill_sync_stamp.js";
 import { parseSubFlags } from "./args.js";
 import { emitCommandOutput } from "./output.js";
+import { clearReadyStamp } from "./ready_stamp.js";
 import type { CliCommandContext } from "./types.js";
 
 export const SKILL_ASSET_PREFIX = "skill/";
@@ -314,6 +315,7 @@ export function deployBundledSkills(options: DeploySkillsOptions = {}): SetupCom
   // Dropped before the first write, so even a setup that stops part way makes the next start
   // check the copies again (#359).
   clearSkillSyncedVersion(runtimeDir);
+  clearReadyStamp(runtimeDir);
   const targets: SetupTargetReport[] = [];
   const allBackedUp: string[] = [];
   for (const { spec, plan } of planned) {
@@ -496,6 +498,7 @@ export function handleSetupCommand(ctx: CliCommandContext): number {
     if (refreshChangedSkills(refreshPayload)) {
       // The startup check runs again at the next start, whatever its version (#359).
       clearSkillSyncedVersion(ctx.runtimeDir);
+      clearReadyStamp(ctx.runtimeDir);
     }
     return emitCommandOutput(
       ctx,

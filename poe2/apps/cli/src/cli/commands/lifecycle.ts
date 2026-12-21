@@ -2,19 +2,6 @@
 import path from "node:path";
 import { AppError, EXIT_CODES, isTruthyEnv } from "@pob4agents/core";
 import { resolveProxy } from "@pob4agents/platform";
-import {
-  bootstrapEngine,
-  checkAndApplyUpdates,
-  detectLocalVersions,
-  loadUpdateState,
-  OK_STATES,
-  resolveEngineRef,
-  resolveMirror,
-  resolveReleaseSource,
-  STATE_BOOTSTRAP_MISSING,
-  STATE_UP_TO_DATE,
-  waitUntilGitCodeServes,
-} from "@pob4agents/updater";
 import { assertPackagedAssetsHealth } from "../../assets/ssot_assets.js";
 import {
   callDaemon,
@@ -27,9 +14,8 @@ import { resolveSkillHomeDir, type SkillSyncResult } from "../../skill/skill_syn
 import { formatSkillSyncError } from "../../skill/skill_sync_guards.js";
 import { clearSkillSyncedVersion } from "../../skill/skill_sync_stamp.js";
 import { parseIntFlag, parseSubFlags } from "../args.js";
-import { createCliGitCodeWaiter, retryWhileGitCodeNotReady } from "../gitcode_wait.js";
 import { emitCommandOutput } from "../output.js";
-import { checkCliRelease, formatCliReleaseCheck } from "../release_check.js";
+import { clearReadyStamp } from "../ready_stamp.js";
 import {
   formatBackupFailureWarning,
   refreshChangedSkills,
@@ -47,6 +33,8 @@ async function handleBootstrapCommand(ctx: CliCommandContext): Promise<number> {
     "bootstrap",
   );
 
+  const [{ bootstrapEngine, OK_STATES, resolveEngineRef }, { createCliGitCodeWaiter }] =
+    await Promise.all([import("@pob4agents/updater"), import("../gitcode_wait.js")]);
   const engineRefRaw = parsed.strings.get("--engine-ref");
   if (engineRefRaw !== undefined) {
     resolveEngineRef(engineRefRaw);
@@ -117,6 +105,7 @@ function runPostUpdateSkillSync(ctx: CliCommandContext): SkillSyncResult {
     if (refreshChangedSkills(res)) {
       // The startup check runs again at the next start, whatever its version (#359).
       clearSkillSyncedVersion(ctx.runtimeDir);
+      clearReadyStamp(ctx.runtimeDir);
     }
     return {
       ok: res.ok,
@@ -177,6 +166,23 @@ async function handleUpdateCommand(ctx: CliCommandContext): Promise<number> {
     "update",
   );
 
+  const [
+    {
+      checkAndApplyUpdates,
+      resolveEngineRef,
+      resolveMirror,
+      resolveReleaseSource,
+      STATE_BOOTSTRAP_MISSING,
+      STATE_UP_TO_DATE,
+      waitUntilGitCodeServes,
+    },
+    { createCliGitCodeWaiter, retryWhileGitCodeNotReady },
+    { checkCliRelease, formatCliReleaseCheck },
+  ] = await Promise.all([
+    import("@pob4agents/updater"),
+    import("../gitcode_wait.js"),
+    import("../release_check.js"),
+  ]);
   const engineDirRaw = parsed.strings.get("--engine-dir");
   const engineRefRaw = parsed.strings.get("--engine-ref");
   if (engineRefRaw !== undefined) {
@@ -368,6 +374,7 @@ async function handleStatusCommand(ctx: CliCommandContext): Promise<number> {
       : engOverride !== undefined
         ? path.resolve(ctx.cwd, engOverride)
         : undefined;
+  const { detectLocalVersions, loadUpdateState } = await import("@pob4agents/updater");
   const updateState = loadUpdateState(effectiveRtDir, ctx.env);
   const localVers = detectLocalVersions(effectiveEngDir, effectiveRtDir, { env: ctx.env });
   const upstreamCommit =

@@ -12,8 +12,8 @@ import { MAX_GEM_LEVEL, MAX_GEM_QUALITY } from "@pob4agents/schema";
 import { callDaemon } from "../../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, requireNonBlankFlag, resolveTargetSlot } from "../../args.js";
 import { emitCommandOutput, escapeMdTableCell } from "../../output.js";
+import { parseTrade2RealmFlag } from "../../realm_flag.js";
 import type { CliCommandContext } from "../../types.js";
-import { parseTrade2RealmFlag } from "../trade/helpers.js";
 
 function parseRankFlag(raw: string | undefined): "dps" | "ehp" {
   if (raw === undefined) {

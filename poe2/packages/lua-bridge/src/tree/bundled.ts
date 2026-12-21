@@ -6,6 +6,11 @@ import { selectLatestTreeVersion } from "@pob4agents/game-data";
 import { locatePoe2Assets } from "../asset_locator.js";
 import { TREE_1_0_ASSET_FILENAME, TREE_1_0_VERSION } from "./overlay.js";
 import { findTreeLua } from "./runtime.js";
+import {
+  type LoadParsedTreeResult,
+  loadParsedTreeFromSource,
+  type TreeGraphCacheLocationOptions,
+} from "./tree_graph_cache.js";
 
 const MAX_TREE_LUA_BYTES = 32 * 1024 * 1024;
 const MAX_CACHED_TREES = 4;
@@ -22,6 +27,11 @@ export interface LoadBundledTreeLuaOptions {
    * unless `engineDir` was explicitly supplied by the caller.
    */
   readonly preferBundled?: boolean | undefined;
+  /** Optional runtime/cache overrides for version-keyed `v8.serialize` parsed tree caching. */
+  readonly runtimeDir?: string | undefined;
+  readonly cacheDir?: string | undefined;
+  readonly cliVersion?: string | undefined;
+  readonly v8Version?: string | undefined;
 }
 
 export interface LoadedTreeLuaSource {
@@ -139,6 +149,67 @@ export function loadBundledOrEngineTreeLua(
       return null;
     }
     return readCachedText(nativeFound.filePath, nativeFound.version, "engine_tree_lua", false);
+  };
+
+  if (preferBundled) {
+    return tryBundled() ?? tryNative();
+  }
+  if (nativeIsAtLeast10) {
+    return tryNative() ?? tryBundled();
+  }
+  return tryBundled() ?? tryNative();
+}
+
+/**
+ * Daemon-free parsed passive tree loader backed by a version-keyed `v8.serialize` disk cache
+ * (`<runtimeDir>/cache/tree_1_0.<CLI_VERSION>.v8-<v8Version>.<sha256Prefix>.v8`).
+ * Avoids decompressing and regex-parsing `tree_1_0.lua.gz` across short-lived CLI invocations.
+ */
+export function loadParsedBundledOrEngineTree(
+  options: LoadBundledTreeLuaOptions = {},
+): LoadParsedTreeResult | null {
+  const preferBundled = options.preferBundled === true;
+  const nativeFound =
+    options.engineDir !== undefined && options.engineDir.trim().length > 0
+      ? findTreeLua(options.engineDir, undefined, { allowOverlay: false })
+      : null;
+  const nativeIsAtLeast10 =
+    nativeFound !== null &&
+    selectLatestTreeVersion([nativeFound.version, TREE_1_0_VERSION], "") === nativeFound.version;
+
+  const cacheOptions: TreeGraphCacheLocationOptions = {
+    runtimeDir: options.runtimeDir,
+    cacheDir: options.cacheDir,
+    env: options.env,
+    cliVersion: options.cliVersion,
+    v8Version: options.v8Version,
+  };
+
+  const tryBundled = (): LoadParsedTreeResult | null => {
+    const gzPath = resolveBundledTreeGzPath(options);
+    if (gzPath === null) {
+      return null;
+    }
+    return loadParsedTreeFromSource({
+      filePath: gzPath,
+      treeVersion: TREE_1_0_VERSION,
+      source: "bundled_tree_1_0",
+      gzipped: true,
+      cacheOptions,
+    });
+  };
+
+  const tryNative = (): LoadParsedTreeResult | null => {
+    if (nativeFound === null) {
+      return null;
+    }
+    return loadParsedTreeFromSource({
+      filePath: nativeFound.filePath,
+      treeVersion: nativeFound.version,
+      source: "engine_tree_lua",
+      gzipped: false,
+      cacheOptions,
+    });
   };
 
   if (preferBundled) {

@@ -103,6 +103,15 @@ export const SEEN_WATERMARK = "rt/changelog_seen.txt";
  */
 export const SKILL_SYNC_STAMP = "rt/skill_synced_version.txt";
 
+/**
+ * The fast-path readiness stamp written once per CLI version after startup changelog, skill sync,
+ * and SEA asset checks complete cleanly.
+ */
+export const READY_STAMP = "rt/.ready-*";
+
+/** Version-keyed `v8.serialize` parsed passive tree cache written under `rt/cache/`. */
+export const TREE_V8_CACHE = "rt/cache/tree_1_0.*.v8";
+
 /** The `env` of a case that runs online, for the startup notice and the skill check. */
 export const ONLINE: Readonly<Record<string, string | undefined>> = { POB2_OFFLINE: undefined };
 

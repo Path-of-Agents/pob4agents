@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import {
-  type CliErrorEnvelope,
-  type EnvelopeMeta,
-  ERROR_CODES,
-  type ErrorCategory,
-  type ErrorCode,
-  type ErrorDetail,
-  type ErrorEnvelope,
-  GAME_ID,
-  SCHEMA_VERSION,
+import type {
+  CliErrorEnvelope,
+  EnvelopeMeta,
+  ErrorCategory,
+  ErrorCode,
+  ErrorDetail,
+  ErrorEnvelope,
 } from "@pob4agents/schema";
+import { ERROR_CODES, GAME_ID, SCHEMA_VERSION } from "@pob4agents/schema/constants";
 import { redactSecrets } from "./io/redact.js";
 import { echoPath } from "./text.js";
 

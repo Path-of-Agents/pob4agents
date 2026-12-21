@@ -19,21 +19,18 @@ import {
   verifyGroundFactCards,
 } from "@pob4agents/game-store";
 import { resolveEngineRoot } from "@pob4agents/lua-bridge";
-import { detectLocalVersions } from "@pob4agents/updater";
 import { resolveEffectiveAssetsDir } from "../../assets/ssot_assets.js";
 import { callDaemon, isPidAlive, readDaemonState } from "../../daemon/index.js";
 import { parseIntFlag, parseSubFlags, resolveTargetSlot } from "../args.js";
 import { emitCommandOutput } from "../output.js";
+import { parsePositiveIntCsv, parseTrade2RealmFlag } from "../realm_flag.js";
 import type { CliCommandContext, CliCommandRegistry } from "../types.js";
-import { parseIntCsv } from "./builds/tree_offline.js";
 import { formatDataItemLines, formatFilteredUnobtainableGemsLines } from "./data_format.js";
 import {
   renderGroundBatchLookupMarkdown,
   renderGroundLookupMarkdown,
   renderGroundVerifyMarkdown,
 } from "./ground_format.js";
-import { handleDataSupports } from "./supports_format.js";
-import { parseTrade2RealmFlag } from "./trade/helpers.js";
 
 const VALID_DATA_SUBCOMMANDS: ReadonlySet<string> = new Set([
   "gem",
@@ -195,6 +192,7 @@ async function handleGroundVerify(
     runtimeDir: ctx.runtimeDir,
     env: ctx.env,
   };
+  const { detectLocalVersions } = await import("@pob4agents/updater");
   const localVersions = detectLocalVersions(effectiveEngineDir, ctx.runtimeDir, {
     env: ctx.env,
   });
@@ -396,9 +394,10 @@ async function handleGroundCommand(ctx: CliCommandContext): Promise<number> {
   return emitCommandOutput(ctx, { ...res }, renderGroundLookupMarkdown(res));
 }
 
-function handleDataGroup(ctx: CliCommandContext): number {
+async function handleDataGroup(ctx: CliCommandContext): Promise<number> {
   const rawKind = ctx.subArgs[0]?.trim().toLowerCase();
   if (rawKind === "supports") {
+    const { handleDataSupports } = await import("./supports_format.js");
     return handleDataSupports(ctx);
   }
   if (rawKind === undefined || !isDataQueryKind(rawKind)) {
@@ -444,7 +443,7 @@ function handleDataGroup(ctx: CliCommandContext): number {
   const treeNodeIds: number[] = [];
   const seenTreeIds = new Set<number>();
   for (const rawIdChunk of rawIdArgs) {
-    for (const nid of parseIntCsv(rawIdChunk, "--id")) {
+    for (const nid of parsePositiveIntCsv(rawIdChunk, "--id")) {
       if (!seenTreeIds.has(nid)) {
         seenTreeIds.add(nid);
         treeNodeIds.push(nid);

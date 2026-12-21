@@ -57,26 +57,23 @@ export {
   type ValidatedClipboardPayload,
   validateClipboardPayload,
 } from "./cli/clipboard.js";
-export {
-  createDefaultCommandRegistry,
-  DefaultCommandRegistry,
-  registerBuildIoCommands,
-  registerCompareDiffCommands,
-  registerCoreCommands,
-  registerCraftCommands,
-  registerGroundAndDataCommands,
-  registerImportCommand,
-  registerInspectCommands,
-  registerItemCommands,
-  registerLifecycleCommands,
-  registerRebalanceCommands,
-  registerRegexAndRelicCommands,
-  registerRuneInstillCommands,
-  registerTabletCommands,
-  registerTradeCommands,
-  registerTreeCommands,
-  registerWhatIfCommands,
-} from "./cli/commands/index.js";
+export { registerBuildIoCommands } from "./cli/commands/builds/build_io.js";
+export { registerCompareDiffCommands } from "./cli/commands/builds/compare_diff.js";
+export { registerImportCommand } from "./cli/commands/builds/import_cmd.js";
+export { registerInspectCommands } from "./cli/commands/builds/inspect.js";
+export { registerRebalanceCommands } from "./cli/commands/builds/rebalance.js";
+export { registerTreeCommands } from "./cli/commands/builds/tree.js";
+export { registerWhatIfCommands } from "./cli/commands/builds/what_if.js";
+export { registerCoreCommands } from "./cli/commands/core.js";
+export { registerCraftCommands } from "./cli/commands/craft/craft.js";
+export { registerItemCommands } from "./cli/commands/craft/item.js";
+export { registerRegexAndRelicCommands } from "./cli/commands/craft/regex_relic.js";
+export { registerRuneInstillCommands } from "./cli/commands/craft/rune_instill.js";
+export { registerTabletCommands } from "./cli/commands/craft/tablet.js";
+export { registerGroundAndDataCommands } from "./cli/commands/ground_data.js";
+export { createDefaultCommandRegistry, DefaultCommandRegistry } from "./cli/commands/index.js";
+export { registerLifecycleCommands } from "./cli/commands/lifecycle.js";
+export { registerTradeCommands } from "./cli/commands/trade/trade.js";
 export { CLI_VERSION, type CliIo, type CliRunOptions, runCli } from "./cli/index.js";
 export {
   emitCliError,
@@ -113,7 +110,6 @@ export {
   clearDaemonBootError,
   type DaemonClientOptions,
   type DaemonConfig,
-  DaemonManager,
   type DaemonManagerOptions,
   type DaemonRpcHandler,
   type DaemonServerOptions,
@@ -147,3 +143,4 @@ export {
   writeDaemonBootError,
   writeDaemonState,
 } from "./daemon/index.js";
+export { DaemonManager } from "./daemon/manager.js";
