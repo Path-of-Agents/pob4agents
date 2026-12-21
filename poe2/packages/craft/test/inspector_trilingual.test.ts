@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { AppError } from "@pob4agents/core";
+import { AppError, CrossGameError } from "@pob4agents/core";
 import { classifyItemCategory } from "../src/catalog/base_catalog.js";
 import {
-  CrossGameBaseError,
   getLocalizedBaseName,
   inspectBasePool,
   inspectItemText,
@@ -374,17 +373,19 @@ describe("Trilingual ItemDocument & Inspector (#12, #34-B1..B6)", () => {
 
   it("hard-blocks PoE1 bases, flags PoE1 metacrafts & illegal double Crafted mods, and suggests valid bases", () => {
     for (const poe1 of ["Viridian Jewel", "Vaal Regalia", "Mageblood"]) {
-      assert.throws(() => engine.resolveBase(poe1), CrossGameBaseError);
+      assert.throws(() => engine.resolveBase(poe1), CrossGameError);
     }
-    // Craft errors are AppErrors, so every caller reports their code, exit 1 and the oracle's fields.
+    // Craft PoE1 base checks delegate to @pob4agents/game-data's CrossGameError (PoE2 1.0+ wording).
     assert.throws(
       () => engine.resolveBase("Vaal Regalia"),
       (err: unknown) =>
+        err instanceof CrossGameError &&
         err instanceof AppError &&
         err.code === "POE2-CROSS-GAME-BLOCK" &&
         err.exitCode === 1 &&
         err.ruleId === "CRAFT_POE1_BASE" &&
-        err.remediation !== undefined &&
+        err.message.includes("PoE2 1.0+") &&
+        err.remediation?.includes("PoE2 1.0+") &&
         err.details?.detectedGame === "poe1",
     );
     // An Object.prototype name is an unknown base, not a PoE1 or special one.

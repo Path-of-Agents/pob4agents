@@ -1,2 +1,3 @@
-[POE2-CROSS-GAME-BLOCK] `Vaal Regalia` is a PoE1-only base/item. PoE1 ES Body Armour base; PoE2 uses Vile Robe / Ancestral Robe / Altar Robe (`Body_Armours_int`).
+[POE2-CROSS-GAME-BLOCK] Detected POE1 input in 'pob2' (trigger: Vaal Regalia): 'Vaal Regalia' is a PoE1-only base/item and does not exist in PoE2 1.0+. PoE1 ES Body Armour base; PoE2 uses Vile Robe / Ancestral Robe / Altar Robe (`Body_Armours_int`).
+Hint: Use a valid PoE2 1.0+ base item (e.g. Vile Robe, Attuned Wand, Emerald, Breach Ring, Solar Amulet).
 这是《流放之路》1 (Path of Exile 1) 的内容。pob2 只支持《流放之路2》。如需 PoE1，请安装 pob4agents（pob）：https://github.com/Path-of-Agents/pob4agents/tree/main/poe1

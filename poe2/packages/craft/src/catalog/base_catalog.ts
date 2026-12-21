@@ -15,7 +15,6 @@ import type {
 
 export {
   buildStaticLevers,
-  checkPoe1BaseHallucination,
   FALLBACK_BASE_SUGGESTIONS,
   REMOVED_LEVER_MESSAGES,
 } from "../rules/poe1_guard.js";

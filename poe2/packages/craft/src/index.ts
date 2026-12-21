@@ -38,7 +38,7 @@ export function normalizeCraftTargets(targets: readonly CraftTargetMod[]): Craft
 // Domain Types & State Helpers
 // ============================================================================
 
-export { CrossGameBaseError, RemovedLeverError, UnknownBaseError } from "./rules/errors.js";
+export { RemovedLeverError, UnknownBaseError } from "./rules/errors.js";
 export {
   craftingModFromEntry,
   createCraftingState,
@@ -117,7 +117,6 @@ export type {
 } from "./catalog/base_catalog.js";
 
 export {
-  checkPoe1BaseHallucination,
   getLocalizedBaseName,
   RELIC_BASE_ENTRIES,
   TABLET_BASE_ENTRIES,
