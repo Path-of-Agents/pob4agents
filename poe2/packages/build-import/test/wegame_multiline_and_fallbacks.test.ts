@@ -432,4 +432,43 @@ describe("WeGame multiline sliding window, compound prefixes, magic base fallbac
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("preserves independent non-CJK multiline English mods while still merging wrapped CJK single mods", () => {
+    const tr = new WeGameTranslator({
+      zhStatTemplates: {
+        "你可以额外配备一个药剂栏位并提高 # 生命上限":
+          "You can equip an additional Flask and gain +# to maximum Life",
+      },
+    });
+    const warnings = new Set<string>();
+    const fidelity = { totalMods: 0, untranslatedMods: 0 };
+    const enMods = extractWeGameItemMods(
+      {
+        explicitMods: ["20% increased Damage\n10% increased Attack Speed"],
+      },
+      "explicitMods",
+      tr,
+      warnings,
+      false,
+      fidelity,
+    );
+    assert.equal(warnings.size, 0);
+    assert.deepEqual(enMods[0]?.lines, ["20% increased Damage", "10% increased Attack Speed"]);
+    assert.equal(fidelity.totalMods, 2);
+    assert.equal(fidelity.untranslatedMods, 0);
+
+    // Wrapped single-mod CJK string still merges cleanly via tryTranslateWrappedSingleMod.
+    const zhMods = extractWeGameItemMods(
+      {
+        explicitMods: ["你可以额外配备一个药剂栏位\n并提高 40 生命上限"],
+      },
+      "explicitMods",
+      tr,
+      warnings,
+      false,
+    );
+    assert.deepEqual(zhMods[0]?.lines, [
+      "You can equip an additional Flask and gain +40 to maximum Life",
+    ]);
+  });
 });

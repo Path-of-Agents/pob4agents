@@ -252,13 +252,16 @@ export async function applyPostLoadFixups(
   const r1 = await detectAndFix2401Spirit(worker, autoFix);
   fixups.push(...r1.fixups);
   warnings.push(...r1.warnings);
+  const r1Mutated = r1.fixups.some((f) => f.autoFixed === true);
 
   const r2 = await detectAndFix2536MainSkill(worker, autoFix);
   fixups.push(...r2.fixups);
   warnings.push(...r2.warnings);
 
   const savedXml =
-    options.savedXml !== undefined ? options.savedXml : await fetchWorkerSavedXml(worker);
+    options.savedXml !== undefined && !r1Mutated
+      ? options.savedXml
+      : await fetchWorkerSavedXml(worker);
   const r3 = await detectAndSanitizeNonShamanBonded(worker, autoFix, savedXml, options.buildInfo);
   fixups.push(...r3.fixups);
   warnings.push(...r3.warnings);

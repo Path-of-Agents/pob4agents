@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import {
+  HAS_CJK_RE,
   isRecord,
   isUnknownArray,
   readOptionalBoolean,
@@ -196,6 +197,10 @@ function tryTranslateWrappedSingleMod(
   if (trimmedLines.length < 2) {
     return { handled: false };
   }
+  const spaceJoined = trimmedLines.join(" ");
+  if (!HAS_CJK_RE.test(spaceJoined)) {
+    return { handled: false };
+  }
   const fullIsBonded = hasShamanBondedMarker(trimmedLines[0] ?? "");
   const hasMultiLineMatch =
     maxWindow >= 2 &&
@@ -203,7 +208,6 @@ function tryTranslateWrappedSingleMod(
   if (hasMultiLineMatch || trimmedLines.slice(1).some((ln) => hasShamanBondedMarker(ln))) {
     return { handled: false };
   }
-  const spaceJoined = trimmedLines.join(" ");
   const compactJoined = trimmedLines.join("");
   const probeJoin = (candidate: string): { matched: boolean; translated: string } => {
     const clean = fullIsBonded ? stripShamanBondedPrefix(cleanWeGameText(candidate)) : candidate;

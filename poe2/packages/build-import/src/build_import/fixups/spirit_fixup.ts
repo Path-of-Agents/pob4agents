@@ -9,6 +9,37 @@ import type { FixupBridgeCaller } from "./post_load.js";
 
 type ActiveWeaponSet = 1 | 2 | 3;
 
+interface OffSetSpiritCandidate {
+  readonly index: number;
+  readonly label: string;
+  readonly slot: string;
+  readonly reason: string;
+}
+
+interface SpiritBreakdownLookup {
+  readonly hasBreakdown: boolean;
+  readonly reservingGroupIndices: ReadonlySet<number>;
+  readonly reservingNamesLower: ReadonlySet<string>;
+}
+
+const RESERVATION_NUMERIC_KEYS = [
+  "totalGroupReservedFlat",
+  "reservedFlat",
+  "spiritReservationFlat",
+  "spiritReserved",
+  "reservedSpirit",
+  "reservedPercent",
+  "spiritReservationPercent",
+] as const;
+
+const RESERVATION_BOOLEAN_KEYS = [
+  "reservesSpirit",
+  "hasReservation",
+  "isAura",
+  "isPersistent",
+  "isSpiritSkill",
+] as const;
+
 function resolveActiveWeaponSet(wsState: Readonly<Record<string, unknown>>): ActiveWeaponSet {
   const rawActive = readOptionalNumber(wsState, "activeWeaponSet");
   if (rawActive !== undefined && Number.isInteger(rawActive)) {
@@ -61,9 +92,263 @@ function isOffWeaponSetBinding(
   );
 }
 
+async function fetchSpiritReservationBreakdown(
+  worker: FixupBridgeCaller,
+): Promise<SpiritBreakdownLookup> {
+  const reservingGroupIndices = new Set<number>();
+  const reservingNamesLower = new Set<string>();
+  try {
+    const resp = await worker.call("get_spirit_breakdown", {});
+    if (!isRecord(resp) || !Array.isArray(resp.entries)) {
+      return { hasBreakdown: false, reservingGroupIndices, reservingNamesLower };
+    }
+    for (const rawEntry of resp.entries) {
+      if (!isRecord(rawEntry)) {
+        continue;
+      }
+      const totalFlat =
+        readOptionalNumber(rawEntry, "totalGroupReservedFlat") ??
+        readOptionalNumber(rawEntry, "reservedFlat") ??
+        0;
+      const pct = readOptionalNumber(rawEntry, "reservedPercent") ?? 0;
+      if (totalFlat <= 0 && pct <= 0) {
+        continue;
+      }
+      const groupIndex = readOptionalNumber(rawEntry, "groupIndex");
+      if (groupIndex !== undefined && Number.isInteger(groupIndex) && groupIndex >= 1) {
+        reservingGroupIndices.add(groupIndex);
+      } else {
+        const name = readOptionalString(rawEntry, "name")?.trim().toLowerCase();
+        const label = readOptionalString(rawEntry, "label")?.trim().toLowerCase();
+        if (name !== undefined && name.length > 0) {
+          reservingNamesLower.add(name);
+        }
+        if (label !== undefined && label.length > 0) {
+          reservingNamesLower.add(label);
+        }
+      }
+    }
+    if (reservingGroupIndices.size === 0 && Array.isArray(resp.breakdownReservations)) {
+      for (const rawRow of resp.breakdownReservations) {
+        if (!isRecord(rawRow)) {
+          continue;
+        }
+        const total = readOptionalNumber(rawRow, "total") ?? 0;
+        const skillName = readOptionalString(rawRow, "skillName")?.trim().toLowerCase();
+        if (total > 0 && skillName !== undefined && skillName.length > 0) {
+          reservingNamesLower.add(skillName);
+        }
+      }
+    }
+    return { hasBreakdown: true, reservingGroupIndices, reservingNamesLower };
+  } catch {
+    return { hasBreakdown: false, reservingGroupIndices, reservingNamesLower };
+  }
+}
+
+function readExplicitReservationFlag(record: Readonly<Record<string, unknown>>): boolean | null {
+  let sawExplicitZeroOrFalse = false;
+  for (const key of RESERVATION_NUMERIC_KEYS) {
+    const num = readOptionalNumber(record, key);
+    if (num !== undefined) {
+      if (num > 0) {
+        return true;
+      }
+      sawExplicitZeroOrFalse = true;
+    }
+  }
+  for (const key of RESERVATION_BOOLEAN_KEYS) {
+    const flag = readOptionalBoolean(record, key);
+    if (flag === true) {
+      return true;
+    }
+    if (flag === false) {
+      sawExplicitZeroOrFalse = true;
+    }
+  }
+  return sawExplicitZeroOrFalse ? false : null;
+}
+
+function inspectGroupExplicitReservation(
+  gWs: Readonly<Record<string, unknown>>,
+  grpInfo: Readonly<Record<string, unknown>>,
+): boolean | null {
+  const wsFlag = readExplicitReservationFlag(gWs);
+  if (wsFlag === true) {
+    return true;
+  }
+  const grpFlag = readExplicitReservationFlag(grpInfo);
+  if (grpFlag === true) {
+    return true;
+  }
+  let sawExplicitFalse = wsFlag === false || grpFlag === false;
+  const rawGems = Array.isArray(grpInfo.gems)
+    ? grpInfo.gems
+    : Array.isArray(grpInfo.gemList)
+      ? grpInfo.gemList
+      : [];
+  for (const rawGem of rawGems) {
+    if (!isRecord(rawGem) || readOptionalBoolean(rawGem, "enabled") === false) {
+      continue;
+    }
+    const gemFlag = readExplicitReservationFlag(rawGem);
+    if (gemFlag === true) {
+      return true;
+    }
+    if (gemFlag === false) {
+      sawExplicitFalse = true;
+    }
+  }
+  return sawExplicitFalse ? false : null;
+}
+
+function collectGroupLowerNames(
+  gWs: Readonly<Record<string, unknown>>,
+  grpInfo: Readonly<Record<string, unknown>>,
+): readonly string[] {
+  const names: string[] = [];
+  for (const raw of [
+    readOptionalString(gWs, "label"),
+    readOptionalString(grpInfo, "label"),
+    readOptionalString(grpInfo, "displayLabel"),
+  ]) {
+    const trimmed = raw?.trim().toLowerCase();
+    if (trimmed !== undefined && trimmed.length > 0) {
+      names.push(trimmed);
+    }
+  }
+  const rawGems = Array.isArray(grpInfo.gems)
+    ? grpInfo.gems
+    : Array.isArray(grpInfo.gemList)
+      ? grpInfo.gemList
+      : [];
+  for (const rawGem of rawGems) {
+    if (!isRecord(rawGem) || readOptionalBoolean(rawGem, "enabled") === false) {
+      continue;
+    }
+    for (const raw of [
+      readOptionalString(rawGem, "name"),
+      readOptionalString(rawGem, "nameSpec"),
+    ]) {
+      const trimmed = raw?.trim().toLowerCase();
+      if (trimmed !== undefined && trimmed.length > 0) {
+        names.push(trimmed);
+      }
+    }
+  }
+  return names;
+}
+
+function hasSpiritReservationCandidateSignal(
+  idx: number,
+  gWs: Readonly<Record<string, unknown>>,
+  grpInfo: Readonly<Record<string, unknown>>,
+  isOffGlobalEnable: boolean,
+  breakdown: SpiritBreakdownLookup,
+): boolean {
+  if (breakdown.hasBreakdown) {
+    if (breakdown.reservingGroupIndices.has(idx)) {
+      return true;
+    }
+    if (breakdown.reservingNamesLower.size > 0) {
+      const names = collectGroupLowerNames(gWs, grpInfo);
+      if (names.some((name) => breakdown.reservingNamesLower.has(name))) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const explicitMeta = inspectGroupExplicitReservation(gWs, grpInfo);
+  if (explicitMeta !== null) {
+    return explicitMeta;
+  }
+  return isOffGlobalEnable;
+}
+
+async function probeAndDisableOffSetSpiritGroups(
+  worker: FixupBridgeCaller,
+  candidates: readonly OffSetSpiritCandidate[],
+  initialUnreserved: number,
+): Promise<{
+  readonly disabledGroups: OffSetSpiritCandidate[];
+  readonly restoredGroups: OffSetSpiritCandidate[];
+  readonly afterUnreserved: number;
+}> {
+  const disabledGroups: OffSetSpiritCandidate[] = [];
+  const restoredGroups: OffSetSpiritCandidate[] = [];
+  let currentUnres = initialUnreserved;
+
+  for (const cand of candidates) {
+    try {
+      await worker.call("set_group", { index: cand.index, enabled: false });
+    } catch {
+      continue;
+    }
+    let nextUnres: number | undefined;
+    try {
+      const afterResp = await worker.call("get_stats", {});
+      const afterStats = isRecord(afterResp) && isRecord(afterResp.stats) ? afterResp.stats : {};
+      nextUnres = readOptionalNumber(afterStats, "SpiritUnreserved");
+    } catch {
+      nextUnres = undefined;
+    }
+    if (nextUnres !== undefined && nextUnres > currentUnres) {
+      currentUnres = nextUnres;
+      disabledGroups.push(cand);
+    } else {
+      try {
+        await worker.call("set_group", { index: cand.index, enabled: true });
+      } catch {
+        // Best-effort restore when re-check fails or Spirit did not improve.
+      }
+      restoredGroups.push(cand);
+    }
+  }
+
+  return { disabledGroups, restoredGroups, afterUnreserved: currentUnres };
+}
+
+async function buildNegativeActiveSpiritResult(
+  worker: FixupBridgeCaller,
+  activeWs: ActiveWeaponSet,
+  spiritTotal: number,
+  spiritUnres: number,
+  restoredGroups: readonly OffSetSpiritCandidate[],
+): Promise<{ readonly fixups: Record<string, unknown>[]; readonly warnings: string[] }> {
+  let isWeGame = false;
+  try {
+    const notesResp = await worker.call("get_notes", {});
+    const notesRaw = isRecord(notesResp) ? (readOptionalString(notesResp, "text") ?? "") : "";
+    isWeGame = notesRaw.includes("WeGame PoE2 CN Import");
+  } catch {
+    // Best-effort check.
+  }
+  return {
+    fixups: [
+      {
+        issue: "spirit_negative_active_set",
+        kind: "negative_spirit_active_set",
+        activeWeaponSet: activeWs,
+        spiritTotal,
+        spiritUnreserved: spiritUnres,
+        isWeGameImport: isWeGame,
+        autoFixed: false,
+        ...(restoredGroups.length > 0 ? { restoredGroups } : {}),
+      },
+    ],
+    warnings: [
+      isWeGame
+        ? `[spirit-negative] SpiritUnreserved=${Math.round(spiritUnres)} (Spirit=${Math.round(spiritTotal)}): WeGame API does not export persistent Spirit aura toggle states; verify enabled auras.`
+        : `[spirit-negative] SpiritUnreserved=${Math.round(spiritUnres)} (Spirit=${Math.round(spiritTotal)}): Active weapon-set persistent Spirit is negative; verify enabled auras.`,
+    ],
+  };
+}
+
 /**
  * Detect and optionally disable inactive weapon-set aura/persistent Spirit groups causing
  * false negative `SpiritUnreserved` (#2401), symmetrically supporting Weapon Sets 1, 2, and 3.
+ * Only groups with Spirit reservation signals are targeted, and each toggle is verified via
+ * `get_stats` with immediate rollback if Spirit does not improve or re-checking fails.
  */
 export async function detectAndFix2401Spirit(
   worker: FixupBridgeCaller,
@@ -91,15 +376,11 @@ export async function detectAndFix2401Spirit(
     return { fixups, warnings };
   }
 
+  const breakdown = await fetchSpiritReservationBreakdown(worker);
   const activeWs = resolveActiveWeaponSet(wsState);
   const wsGroups = Array.isArray(wsState.skillWeaponSets) ? wsState.skillWeaponSets : [];
   const groups = Array.isArray(skills.groups) ? skills.groups : [];
-  const offSet: Array<{
-    readonly index: number;
-    readonly label: string;
-    readonly slot: string;
-    readonly reason: string;
-  }> = [];
+  const offSet: OffSetSpiritCandidate[] = [];
 
   for (let i = 0; i < wsGroups.length; i += 1) {
     const gWs = wsGroups[i];
@@ -119,11 +400,13 @@ export async function detectAndFix2401Spirit(
 
     const slotWs = slotToWeaponSet(slotName);
     const isOffSlot = slotWs !== null && slotWs !== activeWs;
-    const isOffBinding =
-      isOffWeaponSetBinding(activeWs, set1, set2, set3) ||
-      isOffWeaponSetBinding(activeWs, eg1, eg2, eg3);
+    const isOffGlobalEnable = isOffWeaponSetBinding(activeWs, eg1, eg2, eg3);
+    const isOffBinding = isOffWeaponSetBinding(activeWs, set1, set2, set3) || isOffGlobalEnable;
 
-    if (isOffSlot || isOffBinding) {
+    if (
+      (isOffSlot || isOffBinding) &&
+      hasSpiritReservationCandidateSignal(idx, gWs, grpInfo, isOffGlobalEnable, breakdown)
+    ) {
       offSet.push({
         index: idx,
         label:
@@ -137,51 +420,35 @@ export async function detectAndFix2401Spirit(
   }
 
   if (offSet.length === 0) {
-    let isWeGame = false;
-    try {
-      const notesResp = await worker.call("get_notes", {});
-      const notesRaw = isRecord(notesResp) ? (readOptionalString(notesResp, "text") ?? "") : "";
-      isWeGame = notesRaw.includes("WeGame PoE2 CN Import");
-    } catch {
-      // Best-effort check.
-    }
+    return buildNegativeActiveSpiritResult(worker, activeWs, spiritTotal, spiritUnres, []);
+  }
+
+  if (!autoFix) {
     fixups.push({
-      issue: "spirit_negative_active_set",
-      kind: "negative_spirit_active_set",
+      issue: "#2401",
+      kind: "false_negative_spirit_offset_aura",
       activeWeaponSet: activeWs,
-      spiritTotal,
-      spiritUnreserved: spiritUnres,
-      isWeGameImport: isWeGame,
+      spiritUnreservedBefore: spiritUnres,
+      spiritUnreservedAfter: spiritUnres,
+      detectedGroups: offSet,
       autoFixed: false,
+      disabledGroups: [],
     });
     warnings.push(
-      isWeGame
-        ? `[spirit-negative] SpiritUnreserved=${Math.round(spiritUnres)} (Spirit=${Math.round(spiritTotal)}): WeGame API does not export persistent Spirit aura toggle states; verify enabled auras.`
-        : `[spirit-negative] SpiritUnreserved=${Math.round(spiritUnres)} (Spirit=${Math.round(spiritTotal)}): Active weapon-set persistent Spirit is negative; verify enabled auras.`,
+      `[#2401] Detected ${offSet.length} inactive weapon-set aura/persistent group(s) causing negative SpiritUnreserved (${Math.round(spiritUnres)}).`,
     );
     return { fixups, warnings };
   }
 
-  const disabledGroups: typeof offSet = [];
-  let afterUnres = spiritUnres;
-  if (autoFix) {
-    for (const cand of offSet) {
-      try {
-        await worker.call("set_group", { index: cand.index, enabled: false });
-        disabledGroups.push(cand);
-      } catch {
-        // Continue best-effort.
-      }
-    }
-    if (disabledGroups.length > 0) {
-      try {
-        const afterResp = await worker.call("get_stats", {});
-        const afterStats = isRecord(afterResp) && isRecord(afterResp.stats) ? afterResp.stats : {};
-        afterUnres = readOptionalNumber(afterStats, "SpiritUnreserved") ?? afterUnres;
-      } catch {
-        // Keep previous value.
-      }
-    }
+  const probe = await probeAndDisableOffSetSpiritGroups(worker, offSet, spiritUnres);
+  if (probe.disabledGroups.length === 0) {
+    return buildNegativeActiveSpiritResult(
+      worker,
+      activeWs,
+      spiritTotal,
+      spiritUnres,
+      probe.restoredGroups,
+    );
   }
 
   fixups.push({
@@ -189,15 +456,14 @@ export async function detectAndFix2401Spirit(
     kind: "false_negative_spirit_offset_aura",
     activeWeaponSet: activeWs,
     spiritUnreservedBefore: spiritUnres,
-    spiritUnreservedAfter: afterUnres,
+    spiritUnreservedAfter: probe.afterUnreserved,
     detectedGroups: offSet,
-    autoFixed: disabledGroups.length > 0,
-    disabledGroups,
+    autoFixed: true,
+    disabledGroups: probe.disabledGroups,
+    ...(probe.restoredGroups.length > 0 ? { restoredGroups: probe.restoredGroups } : {}),
   });
   warnings.push(
-    disabledGroups.length > 0
-      ? `[#2401] Disabled ${disabledGroups.length} inactive weapon-set aura/persistent group(s) (SpiritUnreserved ${Math.round(spiritUnres)} -> ${Math.round(afterUnres)}).`
-      : `[#2401] Detected ${offSet.length} inactive weapon-set aura/persistent group(s) causing negative SpiritUnreserved (${Math.round(spiritUnres)}).`,
+    `[#2401] Disabled ${probe.disabledGroups.length} inactive weapon-set aura/persistent group(s) (SpiritUnreserved ${Math.round(spiritUnres)} -> ${Math.round(probe.afterUnreserved)}).`,
   );
   return { fixups, warnings };
 }

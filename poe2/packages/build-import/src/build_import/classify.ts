@@ -254,6 +254,8 @@ export function looksLikeLocalFilePath(raw: string): boolean {
   }
   return (
     s.includes("/") &&
+    !low.startsWith("pob2:") &&
+    !low.startsWith("pob:") &&
     !low.startsWith("www.") &&
     !low.startsWith("pobb.") &&
     !low.startsWith("pob.codes") &&
@@ -266,6 +268,17 @@ export function looksLikeLocalFilePath(raw: string): boolean {
     !low.startsWith("app.solvedexile.") &&
     !low.startsWith("d2core.")
   );
+}
+
+function isSafeShareIdSegment(id: string): boolean {
+  if (id.length === 0) {
+    return false;
+  }
+  const lower = id.toLowerCase();
+  if (lower === "." || lower === ".." || lower === "raw" || /^\.+$/.test(id)) {
+    return false;
+  }
+  return !id.includes("/") && !id.includes("\\");
 }
 
 export function parseShareUrl(rawUrl: string): {
@@ -282,6 +295,9 @@ export function parseShareUrl(rawUrl: string): {
     const entry = ownValue(URI_DOWNLOAD_TEMPLATES, uriMatch[1].toLowerCase());
     if (entry !== undefined) {
       const id = trimOuterChars(uriMatch[2], "/");
+      if (!isSafeShareIdSegment(id)) {
+        return null;
+      }
       return {
         kind: entry.kind,
         id,
@@ -291,7 +307,7 @@ export function parseShareUrl(rawUrl: string): {
     return null;
   }
   const maxroll = MAXROLL_POB_PATTERN.exec(raw);
-  if (maxroll?.[1] !== undefined) {
+  if (maxroll?.[1] !== undefined && isSafeShareIdSegment(maxroll[1])) {
     return {
       kind: "maxroll",
       id: maxroll[1],
@@ -299,7 +315,7 @@ export function parseShareUrl(rawUrl: string): {
     };
   }
   const pobb = POBB_IN_PATTERN.exec(raw);
-  if (pobb?.[1] !== undefined) {
+  if (pobb?.[1] !== undefined && isSafeShareIdSegment(pobb[1])) {
     return {
       kind: "pobb_in",
       id: pobb[1],
@@ -307,12 +323,7 @@ export function parseShareUrl(rawUrl: string): {
     };
   }
   const pobCodes = POB_CODES_PATTERN.exec(raw);
-  if (
-    pobCodes?.[1] !== undefined &&
-    pobCodes[1] !== "." &&
-    pobCodes[1] !== ".." &&
-    pobCodes[1].toLowerCase() !== "raw"
-  ) {
+  if (pobCodes?.[1] !== undefined && isSafeShareIdSegment(pobCodes[1])) {
     return {
       kind: "pob_codes",
       id: pobCodes[1],
@@ -320,7 +331,7 @@ export function parseShareUrl(rawUrl: string): {
     };
   }
   const ninjaPob = POE_NINJA_POB_PATTERN.exec(raw);
-  if (ninjaPob?.[1] !== undefined && ninjaPob[1].toLowerCase() !== "raw") {
+  if (ninjaPob?.[1] !== undefined && isSafeShareIdSegment(ninjaPob[1])) {
     return {
       kind: "poe_ninja",
       id: ninjaPob[1],
@@ -328,12 +339,7 @@ export function parseShareUrl(rawUrl: string): {
     };
   }
   const poe2db = POE2DB_POB_PATTERN.exec(raw);
-  if (
-    poe2db?.[1] !== undefined &&
-    poe2db[1] !== "." &&
-    poe2db[1] !== ".." &&
-    poe2db[1].toLowerCase() !== "raw"
-  ) {
+  if (poe2db?.[1] !== undefined && isSafeShareIdSegment(poe2db[1])) {
     return {
       kind: "poe2db",
       id: poe2db[1],
@@ -397,7 +403,7 @@ export function classifyImportInput(rawInput: string): ParsedImportSource {
   }
 
   const pobbMatch = POBB_IN_PATTERN.exec(trimmed);
-  if (pobbMatch?.[1] !== undefined) {
+  if (pobbMatch?.[1] !== undefined && isSafeShareIdSegment(pobbMatch[1])) {
     return {
       kind: "pobb_in",
       normalized: `https://pobb.in/${pobbMatch[1]}`,

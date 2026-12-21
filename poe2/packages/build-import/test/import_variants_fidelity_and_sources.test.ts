@@ -6,7 +6,11 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { AppError, xmlToShareCode } from "@pob4agents/core";
 import { validateUrl } from "@pob4agents/game-data";
-import { classifyImportInput, isMaxrollPlannerUrl } from "../src/build_import/classify.js";
+import {
+  classifyImportInput,
+  isMaxrollPlannerUrl,
+  parseShareUrl,
+} from "../src/build_import/classify.js";
 import { convertD2CorePlanToPob2Xml } from "../src/build_import/d2core/convert.js";
 import type {
   D2CoreEngineTables,
@@ -505,5 +509,40 @@ describe("pob.codes unblocking, Maxroll guidance, and stale pre-1.0 build banner
     assert.equal(gemWarns.length, 1);
     assert.ok(gemWarns[0]?.includes("[stale-pre-1.0-build]"));
     assert.ok(gemWarns[0]?.includes("Brutus' Brain"));
+  });
+
+  it("rejects unsafe path segments (., .., raw) in pob2:// template URIs and web share URLs", () => {
+    const unsafeInputs = [
+      "pob2://pobcodes/.",
+      "pob2://pobcodes/..",
+      "pob2://pobcodes/...",
+      "pob2://pobcodes/raw",
+      "pob2://pobcodes/RAW",
+      "pob2:pobcodes/..",
+      "pob2://poe2db/..",
+      "pob2://poeninja/raw",
+      "pob2://pobbin/..",
+      "pob2://maxroll/..",
+      "pob2://rentry/raw",
+      "https://pobb.in/..",
+      "https://maxroll.gg/poe2/pob/..",
+    ];
+    for (const raw of unsafeInputs) {
+      assert.equal(parseShareUrl(raw), null, `parseShareUrl must reject: ${raw}`);
+      const classified = classifyImportInput(raw);
+      if (raw.startsWith("pob2:")) {
+        assert.equal(classified.kind, "unknown", `classifyImportInput must reject: ${raw}`);
+      }
+    }
+
+    // Valid dot-containing or alphanumeric share IDs remain accepted.
+    assert.equal(
+      parseShareUrl("pob2://pobcodes/test123")?.downloadUrl,
+      "https://api.pob.codes/test123/raw",
+    );
+    assert.equal(
+      parseShareUrl("pob2://poe2db/abc.123")?.downloadUrl,
+      "https://poe2db.tw/pob/abc.123/raw",
+    );
   });
 });
