@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { isRecord } from "@pob4agents/core";
 import { UniqueOnlyBaseError } from "@pob4agents/craft";
+import { decodeTrade2Shortlink } from "@pob4agents/market";
 import { basePriceQueryBody } from "../src/cli/commands/craft/base_price.js";
 import { captureCli } from "./support/cli.js";
 
@@ -33,22 +35,37 @@ describe("CLI craft base-price and trade price Verisium unique-only base guard",
       return { status: 500, headers: {}, body: Buffer.from("", "utf8") };
     };
 
-    const rejected = await captureCli(
+    for (const blockedItemText of [
+      "Rarity: Rare\nGale Song\nRunemastered Wooden Club\n--------",
+      "Rarity: Magic\nFlaming Runemastered Wooden Club of the Fox\n--------",
+      "Rarity: Magic\nFlaming Runeforged Wooden Club of the Fox\n--------",
+    ]) {
+      const rejected = await captureCli(["trade", "price", "--text", blockedItemText, "--json"], {
+        env: { POB2_NO_CHANGELOG_NOTICE: "1" },
+        httpTransport: spyTransport,
+      });
+      assert.equal(rejected.code, 1, `must reject: ${blockedItemText}`);
+      assert.equal(httpCalls, 0, `must issue zero HTTP requests: ${blockedItemText}`);
+      assert.match(rejected.stdout + rejected.stderr, /POE2-UNIQUE-ONLY-BASE/);
+    }
+
+    const magicGraspingOk = await captureCli(
       [
         "trade",
         "price",
         "--text",
-        "Rarity: Rare\nGale Song\nRunemastered Wooden Club\n--------",
+        "Rarity: Magic\nFlaming Runemastered Grasping Mail of the Fox\n--------",
+        "--offline",
         "--json",
       ],
-      {
-        env: { POB2_NO_CHANGELOG_NOTICE: "1" },
-        httpTransport: spyTransport,
-      },
+      { env: { POB2_NO_CHANGELOG_NOTICE: "1" } },
     );
-    assert.equal(rejected.code, 1);
-    assert.equal(httpCalls, 0);
-    assert.match(rejected.stdout + rejected.stderr, /POE2-UNIQUE-ONLY-BASE/);
+    assert.equal(magicGraspingOk.code, 0, magicGraspingOk.stderr);
+    const parsedMagicGrasping: unknown = JSON.parse(magicGraspingOk.stdout);
+    assert.ok(isRecord(parsedMagicGrasping) && typeof parsedMagicGrasping.tradeUrl === "string");
+    const decodedMagicGrasping = decodeTrade2Shortlink(parsedMagicGrasping.tradeUrl);
+    assert.equal(decodedMagicGrasping.query.status.option, "securable");
+    assert.equal(decodedMagicGrasping.query.type, "Runemastered Grasping Mail");
 
     const uniqueOk = await captureCli(
       [

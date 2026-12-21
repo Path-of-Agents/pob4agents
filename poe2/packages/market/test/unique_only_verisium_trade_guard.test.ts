@@ -8,6 +8,7 @@ import {
   buildShoppingList,
   parseItemTextToSecurableQuery,
 } from "../src/pure.js";
+import { createCatalogMagicBaseResolver } from "../src/trade/item_localize_loader.js";
 import { GGGRateLimiter } from "../src/trade/live/rate_limiter.js";
 import { priceSingleItem, recommendForSlot } from "../src/trade/live/single_pricer.js";
 import { createTrade2Client } from "../src/trade/live/trade2_client.js";
@@ -63,16 +64,27 @@ describe("@pob4agents/market Verisium unique-only base guardrails", () => {
   });
 
   it("blocks non-Unique Class-A clipboard text in parseItemTextToSecurableQuery and issues zero requests in priceSingleItem", async () => {
+    const resolveMagicBase = createCatalogMagicBaseResolver();
+
     for (const raw of [
       "Item Class: One Hand Maces\nRarity: Rare\nGale Song\nRunemastered Wooden Club\n--------",
       "Rarity: Normal\nRuneforged Slim Mace\n--------",
       "Rarity: Magic\nRunemastered Wooden Club of the Fox\n--------",
+      "Rarity: Magic\nFlaming Runemastered Wooden Club of the Fox\n--------",
+      "Rarity: Magic\nFlaming Runeforged Wooden Club of the Fox\n--------",
+      "Rarity: Magic\nFlaming Runeforged Fists of Stone\n--------",
       "稀有度: 稀有\n测试锤\n符文师匠木棒\n--------",
+      "稀有度: 魔法\n烈焰的 符文师匠木棒\n--------",
     ]) {
       assert.throws(
         () => parseItemTextToSecurableQuery(raw),
         (err: unknown) => err instanceof AppError && err.code === "POE2-UNIQUE-ONLY-BASE",
-        `parseItemTextToSecurableQuery must reject non-unique Class-A item: ${raw}`,
+        `pure parseItemTextToSecurableQuery must reject non-unique Class-A item: ${raw}`,
+      );
+      assert.throws(
+        () => parseItemTextToSecurableQuery(raw, { resolveMagicBase }),
+        (err: unknown) => err instanceof AppError && err.code === "POE2-UNIQUE-ONLY-BASE",
+        `catalog-backed parseItemTextToSecurableQuery must reject non-unique Class-A item: ${raw}`,
       );
     }
 
@@ -90,7 +102,37 @@ describe("@pob4agents/market Verisium unique-only base guardrails", () => {
     const qMagicGrasping = parseItemTextToSecurableQuery(
       "Rarity: Magic\nRunemastered Grasping Mail of the Fox\n--------",
     );
-    assert.equal(qMagicGrasping.query.type, "Runemastered Grasping Mail of the Fox");
+    assert.equal(qMagicGrasping.query.type, "Runemastered Grasping Mail");
+
+    const qPrefixedMagicGraspingPure = parseItemTextToSecurableQuery(
+      "Rarity: Magic\nFlaming Runemastered Grasping Mail of the Fox\n--------",
+    );
+    assert.equal(qPrefixedMagicGraspingPure.query.type, "Runemastered Grasping Mail");
+
+    const qPrefixedMagicGraspingCatalog = parseItemTextToSecurableQuery(
+      "Rarity: Magic\nFlaming Runemastered Grasping Mail of the Fox\n--------",
+      { resolveMagicBase },
+    );
+    assert.equal(qPrefixedMagicGraspingCatalog.query.type, "Runemastered Grasping Mail");
+
+    const qPrefixedClassBMagic = parseItemTextToSecurableQuery(
+      "Rarity: Magic\nFlaming Runeforged Steelmail Gauntlets of the Fox\n--------",
+      { resolveMagicBase },
+    );
+    assert.equal(qPrefixedClassBMagic.query.type, "Runeforged Steelmail Gauntlets");
+
+    const qNonVerisiumMagic = parseItemTextToSecurableQuery(
+      "Rarity: Magic\nFlaming Gemini Bow of Skill\n--------",
+      { resolveMagicBase },
+    );
+    assert.equal(qNonVerisiumMagic.query.type, "Gemini Bow");
+
+    // Suffix words that match unrelated bases (e.g. `Diamond`) must not hijack the base type.
+    const qMagicRingSuffix = parseItemTextToSecurableQuery(
+      "Rarity: Magic\nFlaming Ring of the Diamond\n--------",
+      { resolveMagicBase },
+    );
+    assert.equal(qMagicRingSuffix.query.type, "Ring");
 
     let transportCalls = 0;
     const spyHttpClient = createNetHttpClient({

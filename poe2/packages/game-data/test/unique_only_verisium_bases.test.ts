@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildFactCardIndex,
   detectUniqueOnlyVerisiumBase,
+  extractVerisiumMagicBase,
   formatUniqueOnlyBaseMessage,
   isUniqueOnlyVerisiumBase,
   parseFactCards,
@@ -132,6 +133,68 @@ describe("Verisium Runeforged / Runemastered unique-only base guardrails", () =>
     assert.ok(magicRfClub !== null);
     assert.equal(magicRfClub.canonicalEn, "Runeforged Wooden Club");
     assert.deepEqual(magicRfClub.uniqueCarriers, ["Brynhand's Mark"]);
+
+    // Magic items carrying BOTH a prefix and suffix (plus CN/TW prefixed forms)
+    const prefixedRmClub = detectUniqueOnlyVerisiumBase(
+      "Flaming Runemastered Wooden Club of the Fox",
+    );
+    assert.ok(prefixedRmClub !== null);
+    assert.equal(prefixedRmClub.tier, "runemastered");
+    assert.equal(prefixedRmClub.canonicalEn, "Runemastered Wooden Club");
+    assert.deepEqual(prefixedRmClub.uniqueCarriers, ["Brynhand's Mark"]);
+    assert.equal(
+      extractVerisiumMagicBase("Flaming Runemastered Wooden Club of the Fox"),
+      "Runemastered Wooden Club",
+    );
+
+    const prefixedRfClub = detectUniqueOnlyVerisiumBase(
+      "Flaming Runeforged Wooden Club of the Fox",
+    );
+    assert.ok(prefixedRfClub !== null);
+    assert.equal(prefixedRfClub.tier, "runeforged");
+    assert.equal(prefixedRfClub.canonicalEn, "Runeforged Wooden Club");
+    assert.deepEqual(prefixedRfClub.uniqueCarriers, ["Brynhand's Mark"]);
+    assert.equal(
+      extractVerisiumMagicBase("Flaming Runeforged Wooden Club of the Fox"),
+      "Runeforged Wooden Club",
+    );
+
+    for (const fistsCase of [
+      "Flaming Runeforged Fists of Stone",
+      "Flaming Runeforged Fists of Stone of the Fox",
+    ]) {
+      const hit = detectUniqueOnlyVerisiumBase(fistsCase);
+      assert.ok(hit !== null, `expected Class-A hit for ${fistsCase}`);
+      assert.equal(hit.canonicalEn, "Runeforged Fists of Stone");
+      assert.equal(extractVerisiumMagicBase(fistsCase), "Runeforged Fists of Stone");
+    }
+
+    assert.equal(
+      extractVerisiumMagicBase("Flaming Runemastered Grasping Mail of the Fox"),
+      "Runemastered Grasping Mail",
+    );
+    assert.equal(
+      extractVerisiumMagicBase("Superior  Flaming  Runemastered  Grasping  Mail  of  the  Fox"),
+      "Runemastered Grasping Mail",
+    );
+    assert.equal(
+      extractVerisiumMagicBase("Flaming Runeforged Steelmail Gauntlets of the Fox"),
+      "Runeforged Steelmail Gauntlets",
+    );
+    assert.equal(
+      isUniqueOnlyVerisiumBase("Flaming Runeforged Steelmail Gauntlets of the Fox"),
+      false,
+    );
+
+    // CN/TW prefixed Magic Verisium forms
+    const zhMagicRm = detectUniqueOnlyVerisiumBase("烈焰的 符文师匠木棒");
+    assert.ok(zhMagicRm !== null);
+    assert.equal(zhMagicRm.canonicalEn, "Runemastered Wooden Club");
+    const zhMagicRf = detectUniqueOnlyVerisiumBase("烈焰的 符文木棒");
+    assert.ok(zhMagicRf !== null);
+    assert.equal(zhMagicRf.canonicalEn, "Runeforged Wooden Club");
+    assert.equal(isUniqueOnlyVerisiumBase("烈焰的 符文师匠贪婪锁甲"), false);
+    assert.equal(extractVerisiumMagicBase("烈焰的 符文师匠贪婪锁甲"), "符文师匠贪婪锁甲");
   });
 
   it("handles empty inputs, bare prefixes, and prototype-chain keys safely", () => {
@@ -140,6 +203,9 @@ describe("Verisium Runeforged / Runemastered unique-only base guardrails", () =>
       "   ",
       "Runemastered",
       "Runemastered   ",
+      "Runemastered of the Fox",
+      "Flaming Runemastered of the Fox",
+      "Flaming Runeforged of the Fox",
       "Runeforged",
       "符文师匠",
       "符煉",
@@ -149,6 +215,7 @@ describe("Verisium Runeforged / Runemastered unique-only base guardrails", () =>
       "hasOwnProperty",
     ]) {
       assert.equal(detectUniqueOnlyVerisiumBase(input), null);
+      assert.equal(extractVerisiumMagicBase(input), null);
     }
   });
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { echoArg, foldHan } from "@pob4agents/core";
+import { echoArg, foldHan, hasCjk } from "@pob4agents/core";
 import {
   NON_VERISIUM_EN_ACTIVE_PREFIX_WORDS,
   NON_VERISIUM_ZH_ACTIVE_PREFIXES,
@@ -22,12 +22,15 @@ export interface UniqueOnlyBaseInfo {
   readonly reasonZh: string;
 }
 
+const EXEMPT_ZH_CN = foldHan("符文师匠贪婪锁甲");
+const EXEMPT_ZH_TW = foldHan("符煉貪婪鎧甲");
+
 // `Runemastered Grasping Mail` (`FourBodyStrDexInt3Verisium5..8`) is the lone rare-craftable
 // Runemastered base (Breach 60-ring rare armour upgraded with Exceptional Verisium).
 const RARE_CRAFTABLE_RUNEMASTERED_EXEMPTIONS: ReadonlySet<string> = new Set<string>([
   "runemastered grasping mail",
-  foldHan("符文师匠贪婪锁甲"),
-  foldHan("符煉貪婪鎧甲"),
+  EXEMPT_ZH_CN,
+  EXEMPT_ZH_TW,
 ]);
 
 const RUNEFORGED_BY_EN_LOW = new Map<string, UniqueOnlyRuneforgedBaseRecord>();
@@ -47,6 +50,14 @@ for (const meta of NOTABLE_RUNEMASTERED_CARRIERS) {
     RUNEMASTERED_META_BY_ZH_FOLDED.set(foldHan(zh).trim(), meta);
   }
 }
+
+const RUNEFORGED_ZH_BY_LEN: readonly (readonly [string, UniqueOnlyRuneforgedBaseRecord])[] = [
+  ...RUNEFORGED_BY_ZH_FOLDED.entries(),
+].sort((a, b) => b[0].length - a[0].length);
+
+const RUNEMASTERED_ZH_BY_LEN: readonly (readonly [string, RunemasteredCarrierMeta])[] = [
+  ...RUNEMASTERED_META_BY_ZH_FOLDED.entries(),
+].sort((a, b) => b[0].length - a[0].length);
 
 /** O(n) single-pass ASCII whitespace collapse (zero backtracking regex). */
 function collapseSpaces(raw: string): string {
@@ -250,6 +261,7 @@ function matchExactOrPrefix(peeled: string, rawBase: string): CandidateOutcome {
           info: buildInfo(`Runemastered ${headRest}`, rawBase, "runemastered", [], []),
         };
       }
+      return { kind: "none" };
     }
     return {
       kind: "hit",
@@ -266,6 +278,115 @@ function matchExactOrPrefix(peeled: string, rawBase: string): CandidateOutcome {
   return { kind: "none" };
 }
 
+function extractEnVerisiumMagicTail(
+  peeled: string,
+  keyword: "Runemastered" | "Runeforged",
+): string | null {
+  const low = peeled.toLowerCase();
+  const padded = ` ${low} `;
+  const token = ` ${keyword.toLowerCase()} `;
+  const idx = padded.indexOf(token);
+  if (idx < 0) {
+    return null;
+  }
+  const tail = peeled.slice(idx).trim();
+  const tailLow = tail.toLowerCase();
+  if (keyword === "Runemastered") {
+    const exactMeta = RUNEMASTERED_META_BY_EN_LOW.get(tailLow);
+    if (exactMeta !== undefined) {
+      return exactMeta.canonicalEn;
+    }
+  } else {
+    const exactRf = RUNEFORGED_BY_EN_LOW.get(tailLow);
+    if (exactRf !== undefined) {
+      return exactRf.canonicalEn;
+    }
+  }
+
+  const prefixLen = keyword.length + 1;
+  const stripped = stripEnMagicSuffix(tail);
+  const candidate = stripped ?? tail;
+  const candLow = candidate.toLowerCase();
+  if (keyword === "Runemastered") {
+    if (candLow === "runemastered grasping mail") {
+      return "Runemastered Grasping Mail";
+    }
+    const meta = RUNEMASTERED_META_BY_EN_LOW.get(candLow);
+    if (meta !== undefined) {
+      return meta.canonicalEn;
+    }
+  } else {
+    const rf = RUNEFORGED_BY_EN_LOW.get(candLow);
+    if (rf !== undefined) {
+      return rf.canonicalEn;
+    }
+  }
+  if (candidate.length <= prefixLen) {
+    return null;
+  }
+  const rest = candidate.slice(prefixLen).trim();
+  return rest.length > 0 ? `${keyword} ${rest}` : null;
+}
+
+/**
+ * Pure O(n) Verisium base extractor for Magic-affixed item lines (e.g.
+ * `Flaming Runemastered Grasping Mail of the Fox` -> `Runemastered Grasping Mail`,
+ * `Flaming Runeforged Wooden Club of the Fox` -> `Runeforged Wooden Club`).
+ * Returns `null` when the line does not contain a Verisium `Runemastered`/`Runeforged` base.
+ */
+export function extractVerisiumMagicBase(raw: string): string | null {
+  const peeled = peelNonVerisiumPrefixes(raw);
+  if (peeled.length === 0) {
+    return null;
+  }
+  if (hasCjk(peeled)) {
+    const folded = foldHan(peeled).trim();
+    const cnIdx = folded.indexOf(EXEMPT_ZH_CN);
+    if (cnIdx >= 0) {
+      return folded.length === peeled.length
+        ? peeled.slice(cnIdx, cnIdx + EXEMPT_ZH_CN.length)
+        : "符文师匠贪婪锁甲";
+    }
+    const twIdx = folded.indexOf(EXEMPT_ZH_TW);
+    if (twIdx >= 0) {
+      return folded.length === peeled.length
+        ? peeled.slice(twIdx, twIdx + EXEMPT_ZH_TW.length)
+        : "符煉貪婪鎧甲";
+    }
+    for (const [zhKey, meta] of RUNEMASTERED_ZH_BY_LEN) {
+      if (folded.includes(zhKey)) {
+        return meta.canonicalEn;
+      }
+    }
+    for (const [zhKey, rec] of RUNEFORGED_ZH_BY_LEN) {
+      if (folded.includes(zhKey)) {
+        return rec.canonicalEn;
+      }
+    }
+    for (const marker of ["符文师匠", "符炼"] as const) {
+      const idx = folded.indexOf(marker);
+      if (idx >= 0 && idx + marker.length < folded.length) {
+        const tail = folded.length === peeled.length ? peeled.slice(idx) : folded.slice(idx);
+        const cut = tail.indexOf("之");
+        const basePart = (cut > marker.length ? tail.slice(0, cut) : tail).trim();
+        if (basePart.length > marker.length) {
+          return basePart;
+        }
+      }
+    }
+    return null;
+  }
+
+  const low = peeled.toLowerCase();
+  if (` ${low} `.includes(" runemastered grasping mail ")) {
+    return "Runemastered Grasping Mail";
+  }
+  return (
+    extractEnVerisiumMagicTail(peeled, "Runemastered") ??
+    extractEnVerisiumMagicTail(peeled, "Runeforged")
+  );
+}
+
 function classifySingleCandidate(candidate: string, rawBase: string): CandidateOutcome {
   const peeled = peelNonVerisiumPrefixes(candidate);
   if (peeled.length === 0) {
@@ -278,7 +399,16 @@ function classifySingleCandidate(candidate: string, rawBase: string): CandidateO
   // Fallback for EN Magic items carrying a suffix (e.g. `Runeforged Wooden Club of the Fox`)
   const strippedHead = stripEnMagicSuffix(peeled);
   if (strippedHead !== null) {
-    return matchExactOrPrefix(strippedHead, rawBase);
+    const headMatch = matchExactOrPrefix(strippedHead, rawBase);
+    if (headMatch.kind !== "none") {
+      return headMatch;
+    }
+  }
+  // Fallback for Magic items carrying a prefix (and optional suffix), e.g.
+  // `Flaming Runemastered Wooden Club of the Fox` or `Flaming Runeforged Wooden Club of the Fox`
+  const embedded = extractVerisiumMagicBase(peeled);
+  if (embedded !== null && embedded !== peeled) {
+    return matchExactOrPrefix(embedded, rawBase);
   }
   return { kind: "none" };
 }

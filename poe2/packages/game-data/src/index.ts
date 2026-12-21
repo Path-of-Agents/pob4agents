@@ -150,6 +150,7 @@ export {
 } from "./guardrails/stale_base.js";
 export {
   detectUniqueOnlyVerisiumBase,
+  extractVerisiumMagicBase,
   formatUniqueOnlyBaseMessage,
   isUniqueOnlyVerisiumBase,
   type UniqueOnlyBaseInfo,

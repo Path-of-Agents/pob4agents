@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { AppError, EXIT_CODES, isRecord } from "@pob4agents/core";
-import { detectUniqueOnlyVerisiumBase } from "@pob4agents/game-data";
+import { detectUniqueOnlyVerisiumBase, extractVerisiumMagicBase } from "@pob4agents/game-data";
 import {
   TRADE2_LOCKED_STATUS,
   type Trade2QueryBody,
@@ -125,7 +125,14 @@ function parseTradeItemRarity(raw: string): "unique" | NonUniqueTradeRarityOptio
   return "nonunique";
 }
 
-export function parseItemTextToSecurableQuery(rawText: string): Trade2QueryBody {
+export interface ParseItemTextOptions {
+  readonly resolveMagicBase?: ((rawMagicLine: string) => string | null) | undefined;
+}
+
+export function parseItemTextToSecurableQuery(
+  rawText: string,
+  options?: ParseItemTextOptions,
+): Trade2QueryBody {
   const lines = rawText
     .replace(/\r\n/g, "\n")
     .split("\n")
@@ -154,7 +161,19 @@ export function parseItemTextToSecurableQuery(rawText: string): Trade2QueryBody 
   const parsedRarity = parseTradeItemRarity(explicitRarity ?? "Rare");
   const isUnique = parsedRarity === "unique";
   const name = isUnique && headerLines.length >= 2 ? headerLines[0] : undefined;
-  const type = headerLines.length >= 2 ? headerLines[1] : headerLines[0];
+  const rawType = headerLines.length >= 2 ? headerLines[1] : headerLines[0];
+  let type = rawType;
+  if (parsedRarity === "magic" && rawType !== undefined && rawType.length > 0) {
+    const resolvedFromCatalog = options?.resolveMagicBase?.(rawType)?.trim();
+    if (resolvedFromCatalog !== undefined && resolvedFromCatalog.length > 0) {
+      type = resolvedFromCatalog;
+    } else {
+      const extractedVerisium = extractVerisiumMagicBase(rawType);
+      if (extractedVerisium !== null) {
+        type = extractedVerisium;
+      }
+    }
+  }
   if (!isUnique && type !== undefined && type.length > 0) {
     throwIfUniqueOnlyBase(type);
   }
