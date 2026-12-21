@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /** Craft domain errors: AppErrors, so every caller reports the right code and exit status. */
-import { AppError, EXIT_CODES, echoArg, echoText } from "@pob4agents/core";
+import { AppError, EXIT_CODES, echoText } from "@pob4agents/core";
 
 export class RemovedLeverError extends AppError {
   readonly leverName: string;
@@ -27,26 +27,6 @@ export class CraftedSlotLimitError extends AppError {
       exitCode: EXIT_CODES.INVALID_ARGS,
     });
     this.name = "CraftedSlotLimitError";
-  }
-}
-
-export class CrossGameBaseError extends AppError {
-  readonly trigger: string;
-
-  constructor(trigger: string, detail: string, remediation: string, ruleId = "CRAFT_POE1_BASE") {
-    super(
-      "POE2-CROSS-GAME-BLOCK",
-      "CrossGameBlock",
-      `[POE2-CROSS-GAME-BLOCK] \`${echoArg(trigger)}\` is a PoE1-only base/item. ${detail}`,
-      {
-        exitCode: EXIT_CODES.INVALID_ARGS,
-        remediation,
-        ruleId,
-        details: { detectedGame: "poe1" },
-      },
-    );
-    this.name = "CrossGameBaseError";
-    this.trigger = trigger;
   }
 }
 

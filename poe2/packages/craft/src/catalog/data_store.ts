@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { foldHan, hasCjk, ownValue } from "@pob4agents/core";
+import { checkPoe1BaseHallucination } from "@pob4agents/game-data";
 
 /**
  * Pure isomorphic CraftDataStore: lazy per-slug ModsView compilation, lever registry,
@@ -18,7 +19,6 @@ import type {
 } from "../types.js";
 import {
   buildStaticLevers,
-  checkPoe1BaseHallucination,
   classifyItemCategory,
   detectStaleBasePrefix,
   EN_ACTIVE_BASE_PREFIXES,

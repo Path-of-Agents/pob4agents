@@ -3,11 +3,14 @@
   "game": "poe2",
   "errorKind": "CrossGameBlock",
   "code": "POE2-CROSS-GAME-BLOCK",
-  "error": "[POE2-CROSS-GAME-BLOCK] `Large Cluster Jewel` is a PoE1-only base/item. PoE1 Cluster Jewels do not exist in PoE2.",
-  "remediation": "Use a valid PoE2 0.5.5 base item (e.g. `Vile Robe`, `Attuned Wand`, `Emerald`, `Breach Ring`, `Solar Amulet`).",
+  "error": "[POE2-CROSS-GAME-BLOCK] Detected POE1 input in 'pob2' (trigger: Large Cluster Jewel): 'Large Cluster Jewel' is a PoE1-only base/item and does not exist in PoE2 1.0+. PoE1 Cluster Jewels do not exist in PoE2.",
+  "hint": "Use a valid PoE2 1.0+ base item (e.g. Vile Robe, Attuned Wand, Emerald, Breach Ring, Solar Amulet).",
+  "remediation": "Use a valid PoE2 1.0+ base item (e.g. Vile Robe, Attuned Wand, Emerald, Breach Ring, Solar Amulet).",
+  "equivalentCommand": "pob2 craft odds --base \"Vile Robe\" --want \"T1 Energy Shield\"",
   "ruleId": "CRAFT_POE1_BASE",
   "details": {
     "detectedGame": "poe1",
+    "trigger": "Large Cluster Jewel",
     "otherProduct": {
       "name": "pob4agents",
       "installUrl": "https://github.com/Path-of-Agents/pob4agents/tree/main/poe1"

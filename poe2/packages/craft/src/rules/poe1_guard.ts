@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { findPoe1OnlyBase } from "@pob4agents/game-data";
-
 /**
- * PoE1-only base hallucination guard, removed 0.4/0.5 lever messages, and static 0.5.5 levers.
+ * Fallback base suggestions, removed 0.4/0.5 lever messages, and static 0.5.5 levers.
  * Pure isomorphic module (0 node:* imports).
  */
 
 import type { AffixSide, LeverEntry } from "../types.js";
-import { CrossGameBaseError } from "./errors.js";
 import { buildRemovedLeverMessages, CRAFT_VERSION_RULES } from "./version_rules.js";
 
 export const FALLBACK_BASE_SUGGESTIONS: readonly string[] = [
@@ -17,18 +14,6 @@ export const FALLBACK_BASE_SUGGESTIONS: readonly string[] = [
   "Breach Ring",
   "Grounding Charm",
 ] as const;
-
-export function checkPoe1BaseHallucination(rawBase: string): void {
-  const hit = findPoe1OnlyBase(rawBase);
-  if (hit !== null) {
-    const { trigger: s, detail } = hit;
-    throw new CrossGameBaseError(
-      s,
-      detail,
-      "Use a valid PoE2 0.5.5 base item (e.g. `Vile Robe`, `Attuned Wand`, `Emerald`, `Breach Ring`, `Solar Amulet`).",
-    );
-  }
-}
 
 export const REMOVED_LEVER_MESSAGES: Readonly<Record<string, readonly [string, string]>> =
   buildRemovedLeverMessages(CRAFT_VERSION_RULES);
