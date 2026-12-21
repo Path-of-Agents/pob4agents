@@ -75,6 +75,8 @@ describe("@pob4agents/market Verisium unique-only base guardrails", () => {
       "Rarity: Magic\nFlaming Runeforged Fists of Stone\n--------",
       "稀有度: 稀有\n测试锤\n符文师匠木棒\n--------",
       "稀有度: 魔法\n烈焰的 符文师匠木棒\n--------",
+      "稀有度: 魔法\n烈焰的 符文师匠饰装大衣\n--------",
+      "Rarity: Magic\n烈焰的 符煉吸血長劍\n--------",
     ]) {
       assert.throws(
         () => parseItemTextToSecurableQuery(raw),
@@ -133,6 +135,16 @@ describe("@pob4agents/market Verisium unique-only base guardrails", () => {
       { resolveMagicBase },
     );
     assert.equal(qMagicRingSuffix.query.type, "Ring");
+
+    // Plain non-Verisium CJK Magic item resolves normally, while Verisium-prefixed CJK tails
+    // must never be stripped to a plain base by `createCatalogMagicBaseResolver`.
+    const qPlainZhMagic = parseItemTextToSecurableQuery("稀有度: 魔法\n烈焰的 饰装大衣\n--------", {
+      resolveMagicBase,
+    });
+    assert.equal(qPlainZhMagic.query.type, "Adorned Coat");
+    assert.equal(resolveMagicBase("烈焰的 符文师匠饰装大衣"), null);
+    assert.equal(resolveMagicBase("烈焰的 符煉吸血長劍"), null);
+    assert.equal(resolveMagicBase("烈焰的 符文钢甲手甲"), "Runeforged Steelmail Gauntlets");
 
     let transportCalls = 0;
     const spyHttpClient = createNetHttpClient({

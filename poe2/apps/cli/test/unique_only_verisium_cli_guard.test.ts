@@ -39,6 +39,8 @@ describe("CLI craft base-price and trade price Verisium unique-only base guard",
       "Rarity: Rare\nGale Song\nRunemastered Wooden Club\n--------",
       "Rarity: Magic\nFlaming Runemastered Wooden Club of the Fox\n--------",
       "Rarity: Magic\nFlaming Runeforged Wooden Club of the Fox\n--------",
+      "稀有度: 魔法\n烈焰的 符文师匠饰装大衣\n--------",
+      "Rarity: Magic\n烈焰的 符煉吸血長劍\n--------",
     ]) {
       const rejected = await captureCli(["trade", "price", "--text", blockedItemText, "--json"], {
         env: { POB2_NO_CHANGELOG_NOTICE: "1" },

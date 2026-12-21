@@ -19,8 +19,8 @@ export interface BasicSecurableQueryOptions {
   readonly rarity?: NonUniqueTradeRarityOption | undefined;
 }
 
-function throwIfUniqueOnlyBase(baseName: string): void {
-  const uniqueOnly = detectUniqueOnlyVerisiumBase(baseName);
+function throwIfUniqueOnlyBase(baseName: string, canonicalBaseHint?: string | undefined): void {
+  const uniqueOnly = detectUniqueOnlyVerisiumBase(baseName, canonicalBaseHint);
   if (uniqueOnly !== null) {
     throw new AppError(
       "POE2-UNIQUE-ONLY-BASE",
@@ -164,18 +164,20 @@ export function parseItemTextToSecurableQuery(
   const rawType = headerLines.length >= 2 ? headerLines[1] : headerLines[0];
   let type = rawType;
   if (parsedRarity === "magic" && rawType !== undefined && rawType.length > 0) {
-    const resolvedFromCatalog = options?.resolveMagicBase?.(rawType)?.trim();
-    if (resolvedFromCatalog !== undefined && resolvedFromCatalog.length > 0) {
-      type = resolvedFromCatalog;
+    // Check Verisium Magic extraction BEFORE catalog lookup so a shorter non-Verisium tail
+    // in `zhToBase`/`enBases` can never strip a `Runemastered`/`Runeforged`/`符文师匠`/`符煉` prefix.
+    const extractedVerisium = extractVerisiumMagicBase(rawType);
+    if (extractedVerisium !== null) {
+      type = extractedVerisium;
     } else {
-      const extractedVerisium = extractVerisiumMagicBase(rawType);
-      if (extractedVerisium !== null) {
-        type = extractedVerisium;
+      const resolvedFromCatalog = options?.resolveMagicBase?.(rawType)?.trim();
+      if (resolvedFromCatalog !== undefined && resolvedFromCatalog.length > 0) {
+        type = resolvedFromCatalog;
       }
     }
   }
   if (!isUnique && type !== undefined && type.length > 0) {
-    throwIfUniqueOnlyBase(type);
+    throwIfUniqueOnlyBase(rawType ?? type, type);
   }
   return buildBasicSecurableQuery({
     name,

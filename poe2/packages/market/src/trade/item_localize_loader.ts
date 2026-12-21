@@ -284,6 +284,34 @@ interface MagicBaseCatalogIndex {
 
 const MAGIC_BASE_CATALOG_CACHE = new WeakMap<object, MagicBaseCatalogIndex>();
 const MAX_MAGIC_EN_SUFFIX_WORDS = 16;
+const VERISIUM_EN_PRECEDING_WORDS: ReadonlySet<string> = new Set([
+  "runemastered",
+  "runeforged",
+  "runefather's",
+]);
+const VERISIUM_ZH_PRECEDING_MARKERS: readonly string[] = ["符文师匠", "符炼", "符锻", "符文"];
+
+function isVerisiumCanonicalBase(canonEn: string): boolean {
+  const low = canonEn.toLowerCase();
+  return (
+    low.startsWith("runemastered ") ||
+    low.startsWith("runeforged ") ||
+    low.startsWith("runefather's ")
+  );
+}
+
+function hasAdjacentZhVerisiumMarker(folded: string, matchIdx: number): boolean {
+  const leading = folded.slice(0, matchIdx).trimEnd();
+  if (leading.length === 0) {
+    return false;
+  }
+  for (const marker of VERISIUM_ZH_PRECEDING_MARKERS) {
+    if (leading.endsWith(marker)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function collapseAsciiSpaces(raw: string): string {
   const trimmed = raw.trim();
@@ -319,6 +347,16 @@ function matchLongestEnBaseSuffix(
     const candidate = words.slice(i).join(" ");
     const hit = enLowToCanon.get(candidate);
     if (hit !== undefined) {
+      // Never strip a preceding Verisium prefix (`Runemastered`/`Runeforged`/`Runefather's`)
+      // down to a plain non-Verisium base.
+      const prevWord = i > 0 ? words[i - 1] : undefined;
+      if (
+        prevWord !== undefined &&
+        VERISIUM_EN_PRECEDING_WORDS.has(prevWord) &&
+        !isVerisiumCanonicalBase(hit)
+      ) {
+        return null;
+      }
       return hit;
     }
   }
@@ -394,7 +432,13 @@ export function createCatalogMagicBaseResolver(options?: {
     if (hasCjk(collapsed)) {
       const folded = foldHan(collapsed);
       for (const [zhKey, canonEn] of idx.zhByLen) {
-        if (folded.includes(zhKey)) {
+        const matchIdx = folded.indexOf(zhKey);
+        if (matchIdx >= 0) {
+          // Never strip an adjacent Verisium marker (`符文师匠`/`符炼`/`符锻`/`符文`)
+          // down to a plain non-Verisium base.
+          if (!isVerisiumCanonicalBase(canonEn) && hasAdjacentZhVerisiumMarker(folded, matchIdx)) {
+            return null;
+          }
           return canonEn;
         }
       }
