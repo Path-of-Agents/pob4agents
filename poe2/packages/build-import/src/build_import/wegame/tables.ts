@@ -248,6 +248,7 @@ export const RUNE_CN_OVERRIDES: Readonly<Record<string, string>> = {
   克雷森的复苏符文: "Craiceann's Rune of Recovery",
   妙尔尼尔的遗产: "Legacy of Mjolner",
   雷神之锤的遗产: "Legacy of Mjolner",
+  沉默之雷之遗产: "Legacy of Mjolner",
   佳华尼的暴风灵核: "Jiquani's Soul Core of Squalls",
 };
 
@@ -394,6 +395,7 @@ export const BUNDLED_COMMON_BASES: Readonly<Record<string, string>> = {
   稳步之腿: "Surefooted Leg",
   沉着之腿: "Calm Leg",
   恢复之腿: "Restorative Leg",
+  庇护之剑: "Sanctuary Sword",
 };
 
 export const BUNDLED_COMMON_UNIQUES: Readonly<Record<string, string>> = {
@@ -417,6 +419,10 @@ export const BUNDLED_COMMON_UNIQUES: Readonly<Record<string, string>> = {
   莫里奥的不可战胜: "Morior Invictus",
   黑暗王座: "Darkness Enthroned",
   智行之手: "Hand of Wisdom and Action",
+  苍白王谕: "Pale Sovereign's Demand",
+  蒼白君主的號令: "Pale Sovereign's Demand",
+  苍白君主的号令: "Pale Sovereign's Demand",
+  翠绿獠牙: "Greentusk",
 };
 
 export function resolveClassSpecPure(

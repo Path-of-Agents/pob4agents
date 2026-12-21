@@ -104,6 +104,15 @@ export const AffinityMatchedSlotSchema = z.strictObject({
 });
 export type AffinityMatchedSlot = z.infer<typeof AffinityMatchedSlotSchema>;
 
+export const AffinityEngineSettlementSchema = z.strictObject({
+  engineHasAffinities: z.boolean(),
+  engineTagCount: z.number().int().nonnegative(),
+  settledThresholds: z.array(z.number().int().min(1).max(7)),
+  unsettledThresholds: z.array(z.number().int().min(1).max(7)),
+  needsInGameCheckThresholds: z.array(z.number().int().min(1).max(7)),
+});
+export type AffinityEngineSettlement = z.infer<typeof AffinityEngineSettlementSchema>;
+
 export const AffinityEvaluatedEntrySchema = z.strictObject({
   sourceSlot: z.string().min(1),
   sourceItemName: z.string().min(1),
@@ -121,6 +130,7 @@ export const AffinityEvaluatedEntrySchema = z.strictObject({
   missingForNext: z.number().int().nonnegative(),
   unlockedEffects: z.array(AffinityThresholdSchema),
   nextEffect: AffinityThresholdSchema.nullable(),
+  engineSettlement: AffinityEngineSettlementSchema.exactOptional(),
 });
 export type AffinityEvaluatedEntry = z.infer<typeof AffinityEvaluatedEntrySchema>;
 

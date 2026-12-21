@@ -21,13 +21,23 @@ const TRAILING_DOMAIN_SUFFIXES = [
   "(mutated)",
 ] as const;
 const GRANT_PREFIX_RE = /^(?:grants |获得 ?|赋予 ?)/i;
-const AFFINITY_GRANT_LINE_RE =
+const AFFINITY_GRANT_LINE_EN_RE =
   /^(?:grants |获得 ?|赋予 ?)?(?:lesser|moderate|greater) [a-z-]+(?: [a-z-]+)* affinity$/i;
+const AFFINITY_GRANT_LINE_ZH_RE = /^(?:获得 ?|赋予 ?)?(?:低阶|中阶|高阶)[\u4e00-\u9fff]{1,12}亲和$/;
+
+/** Official tri-realm display names & bidirectional aliases for `Pale Sovereign's Demand`. */
+export const PALE_SOVEREIGN_OFFICIAL_NAMES = {
+  en: "Pale Sovereign's Demand",
+  cn: "苍白王谕",
+  tw: "蒼白君主的號令",
+  officialAliases: ["苍白君主的号令"] as const,
+} as const;
+
 const PALE_SOVEREIGN_FOLDED_NAMES: ReadonlySet<string> = new Set([
   "pale sovereign's demand",
   "pale sovereigns demand",
-  "苍白王谕",
-  "苍白君主的号令",
+  PALE_SOVEREIGN_OFFICIAL_NAMES.cn,
+  ...PALE_SOVEREIGN_OFFICIAL_NAMES.officialAliases,
 ]);
 
 /** Linear O(n) stripping of leading `{...}` PoB2 metadata brace tags without regex backtracking. */
@@ -118,7 +128,7 @@ export function looksLikeAffinityGrantLine(raw: string): boolean {
     return false;
   }
   const folded = foldHan(stripped).replace(/\s+/g, " ").trim();
-  return AFFINITY_GRANT_LINE_RE.test(folded);
+  return AFFINITY_GRANT_LINE_EN_RE.test(folded) || AFFINITY_GRANT_LINE_ZH_RE.test(folded);
 }
 
 export interface AffinityCatalogIndex {
@@ -185,6 +195,7 @@ export function createAffinityCatalogIndex(catalog: AffinityCatalog): AffinityCa
       entry.grantTextEn,
       entry.grantTextCn,
       entry.grantTextTw,
+      `获得 ${entry.nameEn}`,
     ];
     for (const alias of aliases) {
       const norm = normalizeAffinityLookupText(alias);
@@ -236,4 +247,27 @@ export function toItemAffinityModInfo(
     thresholds: entry.thresholds.map((t) => ({ ...t })),
     conflictFlags: [...entry.conflictFlags],
   };
+}
+
+/** Return explicit mutual-exclusion notice for ignore-resistance Affinity tier 5 effects (or `null`). */
+export function formatAffinityIgnoreResMutualExclusionNote(
+  effectEn: string,
+  style: "full" | "compact" = "full",
+): string | null {
+  const low = effectEn.toLowerCase();
+  const elemZh = low.includes("ignore enemy lightning resistance")
+    ? "闪电"
+    : low.includes("ignore enemy fire resistance")
+      ? "火焰"
+      : low.includes("ignore enemy cold resistance")
+        ? "冰霜"
+        : null;
+  if (elemZh === null) {
+    return null;
+  }
+  if (style === "compact") {
+    return `互斥提醒: 令${elemZh}/元素穿透归零，与抗性反转互斥`;
+  }
+  const rakiataHint = elemZh === "闪电" ? "（如 Rakiata's Flow）" : "";
+  return `互斥提醒：无视敌方${elemZh}抗性（视作 0%）会令${elemZh}/元素穿透归零，并与抗性反转${rakiataHint}互斥`;
 }

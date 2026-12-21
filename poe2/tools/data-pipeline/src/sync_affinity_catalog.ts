@@ -311,6 +311,7 @@ export async function runSyncAffinityCli(
       poe2dbUsHtml,
       poe2dbCnHtml,
       poe2dbTwHtml,
+      assetsDataDir: args.assetsDataDir,
     });
 
     let writeResult: ReturnType<typeof writeAffinityCatalogAndTradeMeta> | null = null;

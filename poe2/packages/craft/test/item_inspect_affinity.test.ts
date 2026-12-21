@@ -114,13 +114,33 @@ describe("item inspect Pale Sovereign's Demand Affinity recognition", () => {
       allMods.every((m) => m.resolved && m.sourcePool === "affinity"),
       true,
     );
+
+    const rawCnOfficial = [
+      "稀 有 度: 传奇",
+      "苍白君主的号令",
+      "宝钻",
+      "--------",
+      "物品等级: 82",
+      "--------",
+      "获得 低阶冰川亲和",
+      "获得 高阶雷鸣亲和",
+    ].join("\n");
+    const repOfficial = inspectItemText(rawCnOfficial, engine, { affinityCatalog });
+    assert.equal(repOfficial.affinities.length, 2);
+    assert.deepEqual(
+      repOfficial.affinities.map((a) => [a.statId, a.nameCn]),
+      [
+        ["explicit.stat_1867001943|2", "低阶冰川亲和"],
+        ["explicit.stat_2541588780|3", "高阶雷鸣亲和"],
+      ],
+    );
   });
 
   it("recognizes pure Traditional Chinese Pale Sovereign's Demand clipboard text", () => {
     const { engine, affinityCatalog } = loadTestEngineAndAffinities();
     const rawTw = [
       "稀 有 度: 傳奇",
-      "蒼白王諭",
+      "蒼白君主的號令",
       "鑽石",
       "--------",
       "物品等級: 82",

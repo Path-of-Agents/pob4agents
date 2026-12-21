@@ -7,11 +7,13 @@ import {
   type GroundCookbookMatch,
   type GroundRiskOverrideHook,
   getGround10RiskMeta,
+  queryAffinityReferenceEntries,
   queryCookbookEntries,
   queryFactCards,
   queryReferenceEntries,
 } from "@pob4agents/game-data";
 import type { HallucinationWarning, Poe2ReferenceEntry } from "@pob4agents/schema";
+import { loadAffinityCatalogFromDir } from "./affinity_catalog.js";
 import {
   detectInstalledEnginePatch,
   detectNativeEngineDataPatch,
@@ -344,10 +346,30 @@ function runGroundQueryWithPatchContext(
     activeEnginePatch: patchCtx.activeEnginePatch,
   });
   const referenceIndex = store.getReferenceIndex();
-  const referenceEntries = queryReferenceEntries(referenceIndex, query, {
+  const refLimit = clampReferenceLimit(options.referenceLimit ?? options.limit);
+  const baseReferenceEntries = queryReferenceEntries(referenceIndex, query, {
     category: options.category,
-    limit: clampReferenceLimit(options.referenceLimit ?? options.limit),
+    limit: refLimit,
   });
+  let affinityRefs: readonly Poe2ReferenceEntry[] = [];
+  try {
+    const affinityCatalog = loadAffinityCatalogFromDir(store.dataDir);
+    affinityRefs = queryAffinityReferenceEntries(affinityCatalog, query, {
+      category: options.category,
+      limit: refLimit,
+    });
+  } catch {
+    affinityRefs = [];
+  }
+  const referenceEntries: Poe2ReferenceEntry[] = [];
+  const seenRefSlugs = new Set<string>();
+  for (const entry of [...baseReferenceEntries, ...affinityRefs]) {
+    const slugKey = entry.slug.toLowerCase();
+    if (!seenRefSlugs.has(slugKey) && referenceEntries.length < refLimit) {
+      seenRefSlugs.add(slugKey);
+      referenceEntries.push(entry);
+    }
+  }
   const elapsedMs = Math.round((performance.now() - t0) * 1000) / 1000;
   return {
     ok: true,

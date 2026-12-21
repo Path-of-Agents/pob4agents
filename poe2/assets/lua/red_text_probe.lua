@@ -5,6 +5,7 @@
 local H = require("pob_host")
 local WS = require("weapon_set_abi")
 local USP = require("unsimulated_skill_probe")
+local AEP = require("affinity_engine_probe")
 local now_ms, get_build = H.now_ms, H.get_build
 local M = {}
 
@@ -342,13 +343,16 @@ local function handle_red_text_probe(_params)
 	local charm_core, passive_hl = collect_passives_summary(build, active_ws)
 	local unsim = USP.scan_unsimulated_skills(build, env, active_ws)
 	for _, bf_hit in ipairs(USP.scan_missing_base_flags(build, env)) do unsim[#unsim + 1] = bf_hit end
+	local aff_status = AEP.scan_affinity_engine_status(build, env, active_ws)
 	return {
 		game = "poe2", treeVersion = tree_ver ~= "" and tree_ver or nil, activeWeaponSet = active_ws,
 		ascendClassName = asc_name, ascendClassNameZh = asc_tr_zh(asc_name), charmCorePassives = charm_core,
 		canUseBonded = can_use_bonded, equippedActiveItems = active_items, allocatedPassiveHighlights = passive_hl,
 		items = item_hits, passives = scan_allocated_passives(build, active_ws), customMods = scan_custom_mods(build),
 		unsimulatedSkills = unsim,
-		foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded), elapsedMs = now_ms() - t0,
+		foxIdolUnsimulated = scan_fox_idol_unsimulated(build, can_use_bonded),
+		affinityEngineStatus = #aff_status > 0 and aff_status or nil,
+		elapsedMs = now_ms() - t0,
 	}
 end
 M.rpc_handlers = { red_text_probe = handle_red_text_probe }

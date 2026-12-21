@@ -53,5 +53,31 @@ describe("WeGame 1.0 dual-source l10n runtime consumer", () => {
     assert.equal(tr.translateStatLine("生命上限 +88").translated, "+88 to maximum Life");
     assert.equal(tr.translateItemName("阿茲里的蔑視", true).translated, "Atziri's Disdain");
     assert.equal(tr.translateItemName("阿兹里的蔑视", true).translated, "Atziri's Contempt");
+
+    // Pale Sovereign's Demand tri-realm names, official CN affinity grants, and 4 attached 1.0 items
+    assert.equal(tr.translateItemName("苍白王谕", true).translated, "Pale Sovereign's Demand");
+    assert.equal(
+      tr.translateItemName("蒼白君主的號令", true).translated,
+      "Pale Sovereign's Demand",
+    );
+    assert.equal(
+      tr.translateItemName("苍白君主的号令", true).translated,
+      "Pale Sovereign's Demand",
+    );
+    assert.equal(
+      tr.translateStatLine("获得 高阶雷鸣亲和").translated,
+      "Grants Greater Fulmination Affinity",
+    );
+    assert.equal(
+      tr.translateStatLine("获得 低阶熔火亲和").translated,
+      "Grants Lesser Molten Affinity",
+    );
+    assert.equal(
+      tr.translateStatLine("会跳跃的技能在落地时触发雷鸣冲击").translated,
+      "Skills which leap into the air Trigger Thunderous Impact when you land",
+    );
+    assert.equal(tr.translateRune("沉默之雷之遗产").translated, "Legacy of Mjolner");
+    assert.equal(tr.translateItemName("庇护之剑", false).translated, "Sanctuary Sword");
+    assert.equal(tr.translateItemName("翠绿獠牙", true).translated, "Greentusk");
   });
 });

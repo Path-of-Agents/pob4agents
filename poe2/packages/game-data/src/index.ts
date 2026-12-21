@@ -236,12 +236,15 @@ export {
 export {
   type AffinityCatalogIndex,
   createAffinityCatalogIndex,
+  formatAffinityIgnoreResMutualExclusionNote,
   isPaleSovereignItem,
   looksLikeAffinityGrantLine,
   normalizeAffinityLookupText,
+  PALE_SOVEREIGN_OFFICIAL_NAMES,
   parseAffinityCatalog,
   toItemAffinityModInfo,
 } from "./mechanics/affinity.js";
+export { queryAffinityReferenceEntries } from "./mechanics/affinity_ground.js";
 export {
   classifyActiveSkillEmotionConflict,
   classifyKnownRageUnique,

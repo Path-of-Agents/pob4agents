@@ -7,6 +7,7 @@ import { ok } from "@pob4agents/core";
 import { looksLikeAffinityGrantLine, normalizeAffinityLookupText } from "@pob4agents/game-data";
 import { loadAffinityCatalogFromDir } from "@pob4agents/game-store";
 import { buildAffinityAuditFindings } from "../src/audit/affinity_audit.js";
+import { triageRedTextWithCookbook } from "../src/audit/red_text.js";
 import {
   auditBuildAffinities,
   createTransportWorkerAdapter,
@@ -596,5 +597,264 @@ describe("Pale Sovereign's Demand affinity audit and build conflict detection", 
     assert.ok(res !== null);
     assert.equal(res.affinities[0]?.matchedSlotCount, 0);
     assert.ok(elapsedMs < 200, `Expected linear {tags: scan (<200ms), got ${elapsedMs}ms`);
+  });
+
+  it("flags wasted elemental penetration when tier 5 ignore-resistance affinity is unlocked", () => {
+    const slots = ["Helmet", "Body Armour", "Gloves", "Boots", "Ring 1"];
+    const makeLightBuild = (count: number) => [
+      makePaleSovereign(["Grants Greater Fulmination Affinity"]),
+      ...slots
+        .slice(0, count)
+        .map((slot, i) =>
+          makeItem(slot, `Storm_${i}`, ["{tags:lightning,resistance}+25% to Lightning Resistance"]),
+        ),
+    ];
+    const enemyEleResists = {
+      enemyIsBoss: "Pinnacle",
+      exposureEffectOnSelf: 0.5,
+      hitsInvertEleResChance: 0,
+      hasInversion: false,
+      hasHitDamage: true,
+      hasElementalDamage: true,
+      elementalDamageSharePct: 100,
+      elementalPenetration: 15,
+      penetration: { elemental: 15, Fire: 15, Cold: 15, Lightning: 35 },
+      activeExposureSources: [],
+      activeCurseSources: [],
+      elements: {
+        Fire: {
+          baseResist: 50,
+          exposureMagnitude: 0,
+          curseReduction: 0,
+          preInversionResist: 50,
+          penetration: 15,
+          penetrationMin: 0,
+          effectiveResist: 35,
+          ignoresResistance: false,
+          exposureSources: [],
+          curseSources: [],
+        },
+        Cold: {
+          baseResist: 50,
+          exposureMagnitude: 0,
+          curseReduction: 0,
+          preInversionResist: 50,
+          penetration: 15,
+          penetrationMin: 0,
+          effectiveResist: 35,
+          ignoresResistance: false,
+          exposureSources: [],
+          curseSources: [],
+        },
+        Lightning: {
+          baseResist: 50,
+          exposureMagnitude: 0,
+          curseReduction: 0,
+          preInversionResist: 50,
+          penetration: 35,
+          penetrationMin: 0,
+          effectiveResist: 0,
+          ignoresResistance: true,
+          exposureSources: [],
+          curseSources: [],
+        },
+      },
+    };
+
+    const at4 = auditBuildAffinities({
+      equippedItems: makeLightBuild(4),
+      enemyEleResists,
+      affinityCatalog,
+      craftStore,
+    });
+    assert.equal(
+      at4?.conflicts.some((c) => c.code === "affinity_penetration_wasted_ignore_lightning_res"),
+      false,
+    );
+
+    const at5 = auditBuildAffinities({
+      equippedItems: makeLightBuild(5),
+      enemyEleResists,
+      affinityCatalog,
+      craftStore,
+    });
+    const penAlert = at5?.conflicts.find(
+      (c) => c.code === "affinity_penetration_wasted_ignore_lightning_res",
+    );
+    assert.ok(penAlert !== undefined);
+    assert.equal(penAlert.severity, "warning");
+    assert.ok(penAlert.message.includes("35%"));
+  });
+
+  it("promotes unsettled core affinity tiers to [CORE] red-text gate and self-retires when engine settles them", () => {
+    const slots = ["Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2"];
+    const equippedItemDetails = [
+      makePaleSovereign(["Grants Greater Fulmination Affinity"]),
+      ...slots.map((slot, i) =>
+        makeItem(slot, `Storm_${i}`, ["{tags:lightning,resistance}+20% to Lightning Resistance"]),
+      ),
+    ];
+    const assetsDir = path.join(POE2_ROOT, "assets");
+
+    // 1. PoB2 v0.26.0 (engineHasAffinities: false) -> unsettled core tiers promoted to [CORE], raw line deduplicated
+    const v026 = triageRedTextWithCookbook(
+      {
+        items: [
+          {
+            slot: "Jewel 40415",
+            itemId: 1,
+            itemName: "Pale Sovereign's Demand",
+            rarity: "UNIQUE",
+            isJewel: true,
+            isFlaskOrCharm: false,
+            inWeaponSetActive: true,
+            line: "Grants Greater Fulmination Affinity",
+            extraFragment: "Grants Greater Fulmination Affinity",
+            parseFailure: "extra",
+          },
+        ],
+        affinityEngineStatus: [
+          {
+            slot: "Jewel 40415",
+            itemName: "Pale Sovereign's Demand",
+            affinityKey: "greater fulmination affinity",
+            line: "Grants Greater Fulmination Affinity",
+            engineHasAffinities: false,
+            engineTagCount: 0,
+            thresholds: [],
+          },
+        ],
+      },
+      { equippedItemDetails, assetsDir, lang: "zh-CN" },
+    );
+    assert.equal(v026.audit.gate.required, true);
+    assert.equal(v026.audit.coreSuspects.length, 1);
+    assert.ok(v026.audit.coreSuspects[0]?.line.includes("Hits Ignore enemy Lightning Resistance"));
+    assert.ok(v026.audit.coreSuspects[0]?.line.includes("NEEDS-IN-GAME-CHECK"));
+    assert.ok(v026.audit.coreSuspects[0]?.impactSummary.includes("闪电/元素穿透归零"));
+    assert.equal(v026.audit.impactful.length, 0);
+
+    // 2. PoB2 v0.27.0 with {tags:...}: tiers 1-5 & 7 settled natively, ONLY tier 6 stays [CORE]
+    const v027Tagged = triageRedTextWithCookbook(
+      {
+        items: [],
+        affinityEngineStatus: [
+          {
+            slot: "Jewel 40415",
+            itemName: "Pale Sovereign's Demand",
+            affinityKey: "greater fulmination affinity",
+            line: "Grants Greater Fulmination Affinity",
+            engineHasAffinities: true,
+            engineTag: "lightning",
+            engineTagCount: 7,
+            thresholds: [
+              {
+                minItems: 1,
+                parsed: true,
+                engineActive: true,
+                line: "+20% to Lightning Resistance",
+              },
+              {
+                minItems: 2,
+                parsed: true,
+                engineActive: true,
+                line: "33% reduced effect of Shock on you",
+              },
+              {
+                minItems: 3,
+                parsed: true,
+                engineActive: true,
+                line: "+1% to Maximum Lightning Resistance",
+              },
+              {
+                minItems: 4,
+                parsed: true,
+                engineActive: true,
+                line: "Gain 10% of Damage as Extra Lightning Damage",
+              },
+              {
+                minItems: 5,
+                parsed: true,
+                engineActive: true,
+                line: "Hits Ignore enemy Lightning Resistance",
+              },
+              {
+                minItems: 6,
+                parsed: false,
+                engineActive: false,
+                line: "Lightning Damage is Lucky against Electrocuted targets",
+              },
+              {
+                minItems: 7,
+                parsed: true,
+                engineActive: true,
+                line: "+1 to Level of all Lightning Skills",
+              },
+            ],
+          },
+        ],
+      },
+      { equippedItemDetails, assetsDir, lang: "zh-CN" },
+    );
+    assert.equal(v027Tagged.audit.gate.required, true);
+    assert.equal(v027Tagged.audit.coreSuspects.length, 1);
+    assert.ok(v027Tagged.audit.coreSuspects[0]?.line.includes("[6/7]"));
+    assert.equal(v027Tagged.audit.coreSuspects[0]?.line.includes("[5/7]"), false);
+    assert.equal(v027Tagged.audit.coreSuspects[0]?.line.includes("[7/7]"), false);
+
+    // 3. Full native settlement (all 7/7 engineActive: true) -> 100% self-retired, gate CLEAR
+    const fullySettled = triageRedTextWithCookbook(
+      {
+        items: [],
+        affinityEngineStatus: [
+          {
+            slot: "Jewel 40415",
+            itemName: "Pale Sovereign's Demand",
+            affinityKey: "greater fulmination affinity",
+            line: "Grants Greater Fulmination Affinity",
+            engineHasAffinities: true,
+            engineTag: "lightning",
+            engineTagCount: 7,
+            thresholds: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+              minItems: n,
+              parsed: true,
+              engineActive: true,
+              line: `tier ${n}`,
+            })),
+          },
+        ],
+      },
+      { equippedItemDetails, assetsDir, lang: "zh-CN" },
+    );
+    assert.equal(fullySettled.audit.gate.required, false);
+    assert.equal(fullySettled.audit.coreSuspects.length, 0);
+
+    // 4. PoB2 v0.27.0 with untagged WeGame items (engineTagCount: 0) -> flags unsettled core tiers with {tags:...} diagnosis
+    const v027Untagged = triageRedTextWithCookbook(
+      {
+        items: [],
+        affinityEngineStatus: [
+          {
+            slot: "Jewel 40415",
+            itemName: "Pale Sovereign's Demand",
+            affinityKey: "greater fulmination affinity",
+            line: "Grants Greater Fulmination Affinity",
+            engineHasAffinities: true,
+            engineTag: "lightning",
+            engineTagCount: 0,
+            thresholds: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+              minItems: n,
+              parsed: n !== 6,
+              engineActive: false,
+              line: `tier ${n}`,
+            })),
+          },
+        ],
+      },
+      { equippedItemDetails, assetsDir, lang: "zh-CN" },
+    );
+    assert.equal(v027Untagged.audit.gate.required, true);
+    assert.equal(v027Untagged.audit.coreSuspects.length, 1);
+    assert.ok(v027Untagged.audit.coreSuspects[0]?.impactSummary.includes("{tags:...}"));
   });
 });
