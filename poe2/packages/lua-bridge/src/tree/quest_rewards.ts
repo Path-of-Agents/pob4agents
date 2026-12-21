@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { parseSemverTuple } from "@pob4agents/core";
 import {
   extractLuaReturnTableBody,
   luaTopLevelFields,
@@ -185,6 +186,8 @@ export interface LoadedQuestRewardsDualAbi {
 }
 
 const MAX_TREE_QUEST_LUA_BYTES = 32 * 1024 * 1024;
+const MANIFEST_VERSION_ATTR_RE = /<Version\b[^>]*\bnumber\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+const TREE_QUEST_ABI_MIN_MINOR = 27;
 const SPIRIT_BONUS_RE = /\+(\d+)\s+to\s+spirit\b/i;
 const ALL_ELE_RES_RE = /\+(\d+)%\s+to\s+all\s+elemental\s+resistances\b/i;
 const SINGLE_RES_RE = /\+(\d+)%\s+to\s+(fire|cold|lightning|chaos)\s+resistance\b/i;
@@ -335,21 +338,83 @@ function readBundledTree10LuaForQuests(
   }
 }
 
+function stripBuildMetadata(version: string): string {
+  const trimmed = version.trim();
+  const plusIdx = trimmed.indexOf("+");
+  return plusIdx >= 0 ? trimmed.slice(0, plusIdx).trim() : trimmed;
+}
+
+function isEngineManifestTreeQuestAbi(engineDir: string): string | null {
+  const manifestPath = path.join(resolveGameDir(engineDir), "manifest.xml");
+  if (!fs.existsSync(manifestPath)) {
+    return null;
+  }
+  try {
+    if (!fs.statSync(manifestPath).isFile()) {
+      return null;
+    }
+    const xml = fs.readFileSync(manifestPath, "utf8");
+    const match = MANIFEST_VERSION_ATTR_RE.exec(xml);
+    const rawVer = (match?.[1] ?? match?.[2] ?? "").trim();
+    if (rawVer.length === 0) {
+      return null;
+    }
+    const tuple = parseSemverTuple(stripBuildMetadata(rawVer));
+    if (tuple === null) {
+      return null;
+    }
+    return tuple[0] > 0 || (tuple[0] === 0 && tuple[1] >= TREE_QUEST_ABI_MIN_MINOR)
+      ? manifestPath
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadNativeTreeQuestRewardNodes(
+  engineDir: string,
+  treeVersion?: string,
+): { readonly sourcePath: string; readonly nodes: readonly TreeQuestRewardNode[] } | null {
+  const checked = new Set<string>();
+  const tryPath = (
+    filePath: string | null,
+  ): { readonly sourcePath: string; readonly nodes: readonly TreeQuestRewardNode[] } | null => {
+    if (filePath === null || checked.has(filePath)) {
+      return null;
+    }
+    checked.add(filePath);
+    try {
+      const nodes = parseQuestRewardNodesFromTreeLua(fs.readFileSync(filePath, "utf8"));
+      if (nodes.length > 0) {
+        return { sourcePath: filePath, nodes };
+      }
+    } catch {
+      // Ignore unreadable or malformed tree.lua and continue probing.
+    }
+    return null;
+  };
+
+  const direct = tryPath(findNativeTreeLuaForQuests(engineDir, treeVersion));
+  if (direct !== null) {
+    return direct;
+  }
+  if (treeVersion !== undefined && treeVersion.trim().length > 0) {
+    const latest = tryPath(findNativeTreeLuaForQuests(engineDir));
+    if (latest !== null) {
+      return latest;
+    }
+  }
+  return null;
+}
+
 export function loadQuestRewardNodesFromTree(
   engineDir?: string,
   options: LoadTreeQuestRewardOptions = {},
 ): { readonly sourcePath: string; readonly nodes: readonly TreeQuestRewardNode[] } | null {
   if (engineDir !== undefined && engineDir.trim().length > 0) {
-    const nativePath = findNativeTreeLuaForQuests(engineDir, options.treeVersion);
-    if (nativePath !== null) {
-      try {
-        const nodes = parseQuestRewardNodesFromTreeLua(fs.readFileSync(nativePath, "utf8"));
-        if (nodes.length > 0) {
-          return { sourcePath: nativePath, nodes };
-        }
-      } catch {
-        // Fall through to bundled tree_1_0.lua.gz when permitted.
-      }
+    const native = loadNativeTreeQuestRewardNodes(engineDir, options.treeVersion);
+    if (native !== null) {
+      return native;
     }
   }
   if (options.allowBundledFallback !== false) {
@@ -365,14 +430,55 @@ export function loadQuestRewardNodesFromTree(
 }
 
 /**
- * Dual-ABI quest reward loader covering both PoB2 `v0.26.0` (`Data/QuestRewards.lua`)
- * and `v0.27.0+` (`TreeData/1_0/tree.lua` / bundled `tree_1_0.lua.gz` `isQuestReward=true` nodes).
+ * Dual-ABI quest reward loader covering both PoB2 `v0.27.0+` (`TreeData/1_0/tree.lua`
+ * `isQuestReward=true` nodes or `manifest.xml >= 0.27.0`) and legacy `v0.26.0`
+ * (`Data/QuestRewards.lua`).
+ *
+ * Priority is intentionally `tree_nodes` first when native `tree.lua` declares
+ * `isQuestReward` nodes or `manifest.xml >= 0.27.0`, so an orphaned `Data/QuestRewards.lua`
+ * left behind by an in-place `0.26.0 -> 0.27.0` upgrade never degrades ABI detection.
  */
 export function loadQuestRewardsDualAbi(
   engineDir?: string,
   options: LoadTreeQuestRewardOptions = {},
 ): LoadedQuestRewardsDualAbi | null {
   if (engineDir !== undefined && engineDir.trim().length > 0) {
+    const nativeTree = loadNativeTreeQuestRewardNodes(engineDir, options.treeVersion);
+    if (nativeTree !== null) {
+      const totalSpiritAvailable = nativeTree.nodes.reduce((acc, n) => acc + n.spiritBonus, 0);
+      return {
+        mode: "tree_nodes",
+        sourcePath: nativeTree.sourcePath,
+        treeNodes: nativeTree.nodes,
+        totalSpiritAvailable,
+      };
+    }
+
+    const modernManifestPath = isEngineManifestTreeQuestAbi(engineDir);
+    if (modernManifestPath !== null) {
+      if (options.allowBundledFallback !== false) {
+        const bundled = readBundledTree10LuaForQuests(options);
+        if (bundled !== null) {
+          const nodes = parseQuestRewardNodesFromTreeLua(bundled.text);
+          if (nodes.length > 0) {
+            const totalSpiritAvailable = nodes.reduce((acc, n) => acc + n.spiritBonus, 0);
+            return {
+              mode: "tree_nodes",
+              sourcePath: bundled.filePath,
+              treeNodes: nodes,
+              totalSpiritAvailable,
+            };
+          }
+        }
+      }
+      return {
+        mode: "tree_nodes",
+        sourcePath: modernManifestPath,
+        treeNodes: [],
+        totalSpiritAvailable: 0,
+      };
+    }
+
     const qrPath = path.join(resolveGameDir(engineDir), "Data", "QuestRewards.lua");
     if (fs.existsSync(qrPath)) {
       const luaKeys = parseQuestRewardKeysFromLua(fs.readFileSync(qrPath, "utf8"));
@@ -386,15 +492,20 @@ export function loadQuestRewardsDualAbi(
       }
     }
   }
-  const fromTree = loadQuestRewardNodesFromTree(engineDir, options);
-  if (fromTree !== null) {
-    const totalSpiritAvailable = fromTree.nodes.reduce((acc, n) => acc + n.spiritBonus, 0);
-    return {
-      mode: "tree_nodes",
-      sourcePath: fromTree.sourcePath,
-      treeNodes: fromTree.nodes,
-      totalSpiritAvailable,
-    };
+  if (options.allowBundledFallback !== false) {
+    const bundled = readBundledTree10LuaForQuests(options);
+    if (bundled !== null) {
+      const nodes = parseQuestRewardNodesFromTreeLua(bundled.text);
+      if (nodes.length > 0) {
+        const totalSpiritAvailable = nodes.reduce((acc, n) => acc + n.spiritBonus, 0);
+        return {
+          mode: "tree_nodes",
+          sourcePath: bundled.filePath,
+          treeNodes: nodes,
+          totalSpiritAvailable,
+        };
+      }
+    }
   }
   return null;
 }

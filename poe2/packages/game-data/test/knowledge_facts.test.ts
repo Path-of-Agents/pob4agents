@@ -203,12 +203,21 @@ describe("knowledge fact trust classification", () => {
     }
 
     const cards = parseFactCards(rawText);
-    assert.equal(cards.length, 66);
+    assert.equal(cards.length, 67);
     for (const entry of cards) {
-      assert.equal(entry.reviewDate, "2026-12-19", `card '${entry.slug}' must carry reviewDate`);
+      assert.match(
+        entry.reviewDate ?? "",
+        /^\d{4}-\d{2}-\d{2}$/,
+        `card '${entry.slug}' must carry ISO reviewDate`,
+      );
     }
+    const verisiumCard = cards.find(
+      (c) => c.slug === "crafting_verisium_unique_only_upgrade_bases_1_0",
+    );
+    assert.ok(verisiumCard !== undefined);
+    assert.equal(verisiumCard.reviewDate, "2026-12-21");
     const shippedCoverage = auditFactKnowledge(cards);
-    assert.equal(shippedCoverage.total, 66);
+    assert.equal(shippedCoverage.total, 67);
     assert.deepEqual([...shippedCoverage.unknownAge], []);
 
     for (const slug of targetSlugs) {

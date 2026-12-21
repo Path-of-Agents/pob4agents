@@ -15,7 +15,7 @@ import { GameDataStore, groundQuery, verifyGroundFactCards } from "../src/index.
 describe("@pob4agents/game-store Darkness/Rage fact card & Heart of the Well indexing", () => {
   it("resolves Darkness/Rage/Valour fact card via ZH/EN queries and verifies all 5 probes on 1.0", async () => {
     const store = new GameDataStore();
-    assert.equal(store.getFactCardIndex().cards.length, 66);
+    assert.equal(store.getFactCardIndex().cards.length, 67);
 
     const zhHit = groundQuery("黑暗 怒火", { store });
     assert.equal(zhHit.cards[0]?.slug, "darkness_rage_valour_emotion_exclusivity_1_0");

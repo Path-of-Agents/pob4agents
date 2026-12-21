@@ -5,7 +5,11 @@
  * Pure isomorphic module (0 node:* imports).
  */
 
-import type { AffinityCatalogIndex } from "@pob4agents/game-data";
+import {
+  type AffinityCatalogIndex,
+  detectUniqueOnlyVerisiumBase,
+  formatUniqueOnlyBaseMessage,
+} from "@pob4agents/game-data";
 import type { ItemAffinityModInfo } from "@pob4agents/schema";
 import { buildBoundaryDisclosure } from "../catalog/base_catalog.js";
 import { detectDomainAndStrip, type ItemDocument, parseItemDocument } from "./clipboard_parser.js";
@@ -345,6 +349,7 @@ function resolveDocumentBase(
   structuredWarnings: CraftStructuredWarning[],
 ): {
   readonly itemName: string;
+  readonly rawBaseStr: string;
   readonly base: BaseItemEntry;
   readonly staleBaseWarning: StaleBaseWarning | null;
   readonly boundaryDisclosure: CraftBoundaryDisclosure | null;
@@ -363,7 +368,7 @@ function resolveDocumentBase(
   } else {
     throw new UnknownBaseError("", engine.store.l10n.suggestBases("", 5));
   }
-  const baseRes = engine.resolveBaseDetailed(baseStr);
+  const baseRes = engine.resolveBaseDetailed(baseStr, { allowUniqueOnlyBase: true });
   const base = baseRes.base;
   const boundaryDisclosure = buildBoundaryDisclosure(base.itemCategory);
   appendBaseMetaWarnings(
@@ -375,6 +380,7 @@ function resolveDocumentBase(
   );
   return {
     itemName,
+    rawBaseStr: baseStr,
     base,
     staleBaseWarning: baseRes.staleBaseWarning,
     boundaryDisclosure,
@@ -401,13 +407,34 @@ export function inspectItemText(
     structuredWarnings.push({ code: "POE1_METACRAFT", severity: "error", message: issue });
   }
 
-  const { itemName, base, staleBaseWarning, boundaryDisclosure } = resolveDocumentBase(
+  const { itemName, rawBaseStr, base, staleBaseWarning, boundaryDisclosure } = resolveDocumentBase(
     doc,
     engine,
     options?.baseOverride,
     warnings,
     structuredWarnings,
   );
+
+  if (doc.rarity !== "UNIQUE") {
+    const uniqueOnlyHit = detectUniqueOnlyVerisiumBase(rawBaseStr, base.name);
+    if (uniqueOnlyHit !== null) {
+      const msg = formatUniqueOnlyBaseMessage(uniqueOnlyHit, { rarity: doc.rarity });
+      legalityIssues.push(msg);
+      warnings.push(msg);
+      structuredWarnings.push({
+        code: "UNIQUE_ONLY_VERISIUM_BASE",
+        severity: "error",
+        message: msg,
+        details: {
+          canonicalEn: uniqueOnlyHit.canonicalEn,
+          rawBase: uniqueOnlyHit.rawBase,
+          tier: uniqueOnlyHit.tier,
+          rarity: doc.rarity,
+          uniqueCarriers: [...uniqueOnlyHit.uniqueCarriers],
+        },
+      });
+    }
+  }
 
   const { prefixes, suffixes, unknownAffixes, implicits, runeModPairs, craftMods, affinities } =
     resolveDocumentModLines(

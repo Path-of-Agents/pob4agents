@@ -704,11 +704,11 @@
       "minimum modifier level"
     ],
     "poe1_or_stale_trap": "Ignoring Greater and Perfect currency tiers or guessing wrong minimum ilvl cutoffs across Magic vs Rare orbs.",
-    "poe2_live_rule": "PoE2 1.0.0 basic crafting orbs come in 3 strengths (Basic, Greater, Perfect — all confirmed present in PoB2 v0.26.0 Data/CurrencyNames.lua with no floor changes in 1.0.0 PN) enforcing a Minimum Modifier Level floor on newly rolled tiers: (1) Transmutation & Augmentation: Greater = floor 55, Perfect = floor 70; (2) Regal, Exalted & Chaos: Greater = floor 35, Perfect = floor 50. Culling low-level tiers shrinks the denominator dramatically — unless your desired mod's highest tier is below the floor (check per-family eligibility).",
-    "formula_expr": "Floor(Transmute/Aug) = {1, 55, 70}; Floor(Regal/Exalt/Chaos) = {1, 35, 50}",
+    "poe2_live_rule": "PoE2 1.0.0 basic crafting orbs come in 3 strengths (Basic, Greater, Perfect — all confirmed present in PoB2 Data/CurrencyNames.lua) enforcing a Minimum Modifier Level floor on newly rolled tiers: (1) Transmutation & Augmentation: Greater = floor 44, Perfect = floor 70; (2) Regal, Exalted & Chaos: Greater = floor 35, Perfect = floor 50. Culling low-level tiers shrinks the denominator dramatically — unless your desired mod's highest tier is below the floor (check per-family eligibility).",
+    "formula_expr": "Floor(Transmute/Aug) = {1, 44, 70}; Floor(Regal/Exalt/Chaos) = {1, 35, 50}",
     "source_ref": "PoB2 v0.26.0 Data/CurrencyNames.lua (CurrencyUpgradeToMagic2..3, CurrencyAddModToMagic2..3, CurrencyUpgradeMagicToRare2..3, CurrencyAddModToRare2..3, CurrencyRerollRare2..3); PoE2 Patch 1.0.0 Notes",
     "patch_verified": "1.0.0",
-    "review_date": "2026-12-19"
+    "review_date": "2026-12-21"
   },
   {
     "slug": "crafting_essences_vs_perfect_corrupted_essences",
@@ -870,15 +870,15 @@
       "omen of sanctification",
       "divine orb",
       "vaal orb",
-      "omen of corruption",
+      "architect's orb",
       "infuser"
     ],
-    "poe1_or_stale_trap": "Not knowing what 'Sanctified' items are on trade or trying to craft further on a Sanctified item.",
-    "poe2_live_rule": "Using a Divine Orb while 'Omen of Sanctification' is active Sanctifies a Rare item: each modifier's numeric value is independently multiplied by a random factor in [78%, 122%] (Patch 1.0.0 fixed a bug where Sanctification was rolling 80%-120% instead of the intended 78%-122% — capable of pushing +Skill Level or Spirit/Resist breakpoints past normal T1 caps!), locking the item against further currency crafting and corruption (PoB2 v0.26.0 Classes/Item.lua corruptible = not self.sanctified; standard Runes/Soul Cores with canSocketInCorruptedSanctified=true can still be socketed). Vaal Orbs (+ Omen of Corruption to eliminate the no-change outcome) corrupt items unpredictably; Vaal Infusers push Quality up to 30% with corruption risk, and Patch 1.0.0 raised the overall item quality hard cap to 50% (was 40%).",
+    "poe1_or_stale_trap": "Not knowing what 'Sanctified' items are on trade, trying to craft further on a Sanctified item, or still planning Vaal slams around the retired Omen of Corruption.",
+    "poe2_live_rule": "Using a Divine Orb while 'Omen of Sanctification' is active Sanctifies a Rare item: each modifier's numeric value is independently multiplied by a random factor in [78%, 122%] (Patch 1.0.0 fixed a bug where Sanctification was rolling 80%-120% instead of the intended 78%-122% — capable of pushing +Skill Level or Spirit/Resist breakpoints past normal T1 caps!), locking the item against further currency crafting and corruption (PoB2 v0.26.0 Classes/Item.lua corruptible = not self.sanctified; standard Runes/Soul Cores with canSocketInCorruptedSanctified=true can still be socketed). Vaal Orbs corrupt items unpredictably (note: Omen of Corruption was retired and is unobtainable in live PoE2 1.0; use regular Vaal Orbs, Vaal Temple Architect's Orb double-corruption, or Omen of Sanctification instead); Vaal Infusers push Quality up to 30% with corruption risk, and Patch 1.0.0 raised the overall item quality hard cap to 50% (was 40%).",
     "formula_expr": "SanctifiedModValue_i = ModValue_i * Uniform(0.78, 1.22); CraftingLocked = true",
     "source_ref": "PoB2 v0.26.0 Classes/Item.lua:725-726,1913; PoE2 1.0 client keyword [Sanctified Items]; PoE2 Patch 1.0.0 Notes (L1784, L2025)",
     "patch_verified": "1.0.0",
-    "review_date": "2026-12-19"
+    "review_date": "2026-12-21"
   },
   {
     "slug": "crafting_augment_sockets_overwrite_and_bonded",
@@ -1573,5 +1573,39 @@
     "source_ref": "PoB2 v0.26.0 Data/Misc.lua (BaseMaximumDarkness/BaseMoreDamagePerDarkness/BaseMaximumRage/base_maximum_valour) & Data/Skills/sup_str.lua (SupportDeathsFuryPlayer); PoE2DB 1.0 (Darkness/Rage/Valour & Meginord's Girdle)",
     "patch_verified": "1.0.0",
     "review_date": "2026-12-19"
+  },
+  {
+    "slug": "crafting_verisium_unique_only_upgrade_bases_1_0",
+    "title": "Verisium Runeforged / Runemastered Unique-Only Upgrade Bases vs Regular Rare-Craftable Bases (PoE2 1.0)",
+    "category": "crafting",
+    "tags": [
+      "runemastered wooden club",
+      "runeforged wooden club",
+      "runeforged slim mace",
+      "runeforged steelmail gauntlets",
+      "runemastered grasping mail",
+      "runeforged",
+      "runemastered",
+      "verisium",
+      "符文重铸",
+      "符文锻造",
+      "符文师匠",
+      "师匠",
+      "符鍛",
+      "符煉",
+      "暗金专属底材",
+      "unique-only base",
+      "brynhand's mark",
+      "frostbreath",
+      "mjolner",
+      "thunderstep",
+      "1.0.0"
+    ],
+    "poe1_or_stale_trap": "Treating PoE2 1.0 unique-only Verisium Runeforged/Runemastered upgrade bases (such as Runemastered Wooden Club, Runeforged Wooden Club, Runeforged Slim Mace, or Runemastered Adorned Coat) as craftable Normal/Magic/Rare yellow bases, OR blindly banning regular rare-craftable Runeforged armours like Runeforged Steelmail Gauntlets or Runemastered Grasping Mail.",
+    "poe2_live_rule": "PoE2 1.0 Verisium Anvil Runeforging produces 745 distinct Runeforged/Runemastered/Runefather's base names that split strictly into two classes (verified against PoB2 1.0 Data/Bases/*.lua, Data/VerisiumCrafts.lua, Data/Uniques/*.lua, and PoE2DB Runeforging recipes): (1) Class A — Unique-Only Upgrade Bases (276 bases; CANNOT drop or be crafted as Normal/Magic/Rare; legal ONLY as Rarity: UNIQUE): all 226 Runemastered bases EXCEPT Runemastered Grasping Mail (e.g. Runemastered Wooden Club / FourOneHandMaceVerisium1b for Brynhand's Mark, Runemastered Torment Club for Mjölner/Olrovasara, Runemastered Studded Boots for Thunderstep, Runemastered Adorned Coat for Hyrri's Ire), all 46 Runeforged weapon bases (zero regular rare weapons can be Runeforged — e.g. Runeforged Wooden Club / FourOneHandMaceVerisium1a for Brynhand's Mark, Runeforged Slim Mace / FourOneHandMaceVerisium3 for Frostbreath, Runeforged Marching Mace for Seeing Stars), plus 4 unique-only/ascendancy Runeforged armours (Runeforged Sacrificial Regalia for Atziri's Splendour, Runeforged Garment for Tabula Rasa/Skin of the Loyal, Runeforged Primal Markings for Forgotten Warden, Runeforged Fists of Stone). (2) Class B — Regular Rare-Craftable Bases (469 bases; KEEP for rare crafting & trade): all 467 standard Runeforged Armour/Shield/Focus bases crafted from base + Refined Verisium (e.g. Runeforged Steelmail Gauntlets / FourGlovesStrDex1EndgameVerisium, Runeforged Vile Robe, Runeforged Fur Plate) plus the 3-tier Breach rare armour chain (Runeforged Grasping Mail, Runemastered Grasping Mail, Runefather's Grasping Mail).",
+    "formula_expr": "ClassA_UniqueOnly = (Runemastered && != RunemasteredGraspingMail) || RuneforgedWeapon || {Runeforged Sacrificial Regalia, Runeforged Garment, Runeforged Primal Markings, Runeforged Fists of Stone}; ClassB_RareCraftable = StandardRuneforgedArmourShieldFocus (467) + GraspingMailChain (3, excl. Runeforged overlap) = 469",
+    "source_ref": "PoB2 1.0 Data/Bases/*.lua, Data/VerisiumCrafts.lua, Data/Uniques/*.lua; PoE2DB 1.0 Runeforging recipes",
+    "patch_verified": "1.0.0",
+    "review_date": "2026-12-21"
   }
 ]

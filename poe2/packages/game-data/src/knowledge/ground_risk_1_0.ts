@@ -75,6 +75,12 @@ const RAW_RISK_1_0_TABLE: Readonly<Record<string, CompactRiskEntry>> = {
     "1.0 retuned Verisium Alloys (Celestial/Swift) and Fluxes; Runeforging recipes remain balance-sensitive.",
     "Compare Data/ModRunes.lua and Data/VerisiumCrafts.lua across patches",
   ],
+  crafting_verisium_unique_only_upgrade_bases_1_0: [
+    "HIGH",
+    ["S3"],
+    "1.0 Verisium Anvil unique-only Runeforged/Runemastered base registry may expand as new Runeforging recipes ship.",
+    "Audit Data/Bases/*.lua and Data/VerisiumCrafts.lua for new *Verisium* bases",
+  ],
   crafting_omens_sinistral_dextral_whittling_catalysing: [
     "HIGH",
     ["S3"],

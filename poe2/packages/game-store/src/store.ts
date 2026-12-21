@@ -36,11 +36,9 @@ import {
   type Poe2ReferenceIndex,
   parseFactCards,
   parseGemsFromWegamePayload,
-  parseGemsLuaText,
   parseModsViewSummary,
   parseQuestRewardsLuaText,
   parseRuneInstillJson,
-  parseSkillQualityStatsLuaText,
   parseSpectresLuaText,
   parseWegameCnStatPatchJson,
   type QuestRewardRecord,
@@ -49,7 +47,12 @@ import {
   TABLET_UNIQUES,
   type UniqueItemRecord,
 } from "@pob4agents/game-data";
-import { locatePoe2Assets, type Poe2AssetLocations, resolveGameDir } from "@pob4agents/lua-bridge";
+import {
+  loadQuestRewardsDualAbi,
+  locatePoe2Assets,
+  type Poe2AssetLocations,
+  resolveGameDir,
+} from "@pob4agents/lua-bridge";
 import {
   type CookbookRuntimeBundle,
   CookbookRuntimeBundleSchema,
@@ -61,8 +64,12 @@ import {
   loadEngineCharmEmpowerments,
   loadEngineRenamedBases,
   loadTreeQuestRewardRecords,
+  treeQuestNodesToRewardRecords,
 } from "./engine_data_loaders.js";
+import { loadGemQualitySource, SKIPPED_SKILLS_LUA_FILES } from "./gem_quality_loader.js";
 import { loadEngineUniques } from "./generated_uniques_loader.js";
+
+export { SKIPPED_SKILLS_LUA_FILES };
 
 export interface MissingTranslationEntry {
   readonly kind: "stat" | "base" | "unique" | "gem" | "rune";
@@ -84,12 +91,6 @@ export interface GameDataStoreOptions {
   readonly gemsLuaPath?: string | undefined;
   readonly skillsDir?: string | undefined;
 }
-
-export const SKIPPED_SKILLS_LUA_FILES: ReadonlySet<string> = new Set([
-  "skillassets.lua",
-  "minion.lua",
-  "spectre.lua",
-]);
 
 function applyBaseRenameAliases(
   baseToSlug: Record<string, string>,
@@ -362,22 +363,52 @@ export class GameDataStore {
     if (this.questRewardsCache !== null) {
       return this.questRewardsCache;
     }
-    const candidates: string[] = [];
-    if (this.questRewardsLuaPath !== undefined) {
-      candidates.push(this.questRewardsLuaPath);
+    if (
+      this.questRewardsLuaPath !== undefined &&
+      fs.existsSync(this.questRewardsLuaPath) &&
+      fs.statSync(this.questRewardsLuaPath).isFile()
+    ) {
+      const parsed = parseQuestRewardsLuaText(fs.readFileSync(this.questRewardsLuaPath, "utf8"));
+      if (parsed.length > 0) {
+        this.questRewardsCache = parsed;
+        return parsed;
+      }
     }
-    if (this.engineDir !== undefined) {
-      candidates.push(path.join(resolveGameDir(this.engineDir), "Data", "QuestRewards.lua"));
-    }
-    for (const cand of candidates) {
-      if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
-        const parsed = parseQuestRewardsLuaText(fs.readFileSync(cand, "utf8"));
+
+    if (this.engineDir !== undefined && this.engineDir.trim().length > 0) {
+      const nativeDual = loadQuestRewardsDualAbi(this.engineDir, {
+        dataDir: this.dataDir,
+        assetsDir: this.assets?.assetsRoot,
+        allowBundledFallback: false,
+      });
+      if (nativeDual?.mode === "tree_nodes") {
+        if (nativeDual.treeNodes !== undefined && nativeDual.treeNodes.length > 0) {
+          this.questRewardsCache = treeQuestNodesToRewardRecords(nativeDual.treeNodes);
+          return this.questRewardsCache;
+        }
+        const bundledRecords =
+          this.questRewardsLuaPath === undefined
+            ? loadTreeQuestRewardRecords({
+                engineDir: this.engineDir,
+                dataDir: this.dataDir,
+                assetsDir: this.assets?.assetsRoot,
+                allowBundledFallback: true,
+              })
+            : [];
+        this.questRewardsCache = bundledRecords;
+        return this.questRewardsCache;
+      }
+
+      const engineQuestPath = path.join(resolveGameDir(this.engineDir), "Data", "QuestRewards.lua");
+      if (fs.existsSync(engineQuestPath) && fs.statSync(engineQuestPath).isFile()) {
+        const parsed = parseQuestRewardsLuaText(fs.readFileSync(engineQuestPath, "utf8"));
         if (parsed.length > 0) {
           this.questRewardsCache = parsed;
           return parsed;
         }
       }
     }
+
     // Dual-ABI v0.27.0+ fallback: extract 19 isQuestReward=true passive nodes from TreeData/1_0/tree.lua
     // (or bundled tree_1_0.lua.gz when no explicit QuestRewards.lua override was requested).
     const fromTree = loadTreeQuestRewardRecords({
@@ -442,78 +473,11 @@ export class GameDataStore {
     if (this.gemQualitySourceCache !== null) {
       return this.gemQualitySourceCache;
     }
-    let gems: ParsedGemLuaEntry[] = [];
-    const skills: ParsedSkillQualityEntry[] = [];
-
-    const gemsCandidates: string[] = [];
-    if (this.gemsLuaPath !== undefined) {
-      gemsCandidates.push(this.gemsLuaPath);
-    }
-    if (this.engineDir !== undefined) {
-      gemsCandidates.push(path.join(resolveGameDir(this.engineDir), "Data", "Gems.lua"));
-    }
-    for (const cand of gemsCandidates) {
-      if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
-        gems = parseGemsLuaText(fs.readFileSync(cand, "utf8"));
-        if (gems.length > 0) {
-          break;
-        }
-      }
-    }
-
-    const skillsDirCandidates: string[] = [];
-    if (this.skillsDir !== undefined) {
-      skillsDirCandidates.push(this.skillsDir);
-    }
-    if (this.engineDir !== undefined) {
-      skillsDirCandidates.push(path.join(resolveGameDir(this.engineDir), "Data", "Skills"));
-    }
-    const skillsById = new Map<string, ParsedSkillQualityEntry>();
-    let hasQualityStats = false;
-    for (const dir of skillsDirCandidates) {
-      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-        continue;
-      }
-      const files = fs
-        .readdirSync(dir)
-        .filter((f) => f.endsWith(".lua") && !SKIPPED_SKILLS_LUA_FILES.has(f.toLowerCase()))
-        .sort();
-      for (const f of files) {
-        const parsed = parseSkillQualityStatsLuaText(fs.readFileSync(path.join(dir, f), "utf8"));
-        for (const entry of parsed) {
-          if (entry.qualityStats.length > 0 || entry.altQualityStats.length > 0) {
-            hasQualityStats = true;
-          }
-          const existing = skillsById.get(entry.skillId);
-          if (existing === undefined) {
-            skillsById.set(entry.skillId, entry);
-          } else {
-            const needsQ = existing.qualityStats.length === 0 && entry.qualityStats.length > 0;
-            const needsAlt =
-              existing.altQualityStats.length === 0 && entry.altQualityStats.length > 0;
-            if (needsQ || needsAlt) {
-              skillsById.set(entry.skillId, {
-                ...(needsQ ? entry : existing),
-                qualityStats: needsQ ? entry.qualityStats : existing.qualityStats,
-                altQualityStats: needsAlt ? entry.altQualityStats : existing.altQualityStats,
-                ...(existing.baseTypeName !== undefined && entry.baseTypeName === undefined
-                  ? { baseTypeName: existing.baseTypeName }
-                  : {}),
-                ...(existing.fromItem === true || entry.fromItem === true
-                  ? { fromItem: true }
-                  : {}),
-              });
-            }
-          }
-        }
-      }
-      if (hasQualityStats) {
-        break;
-      }
-    }
-    skills.push(...skillsById.values());
-
-    this.gemQualitySourceCache = { gems, skills };
+    this.gemQualitySourceCache = loadGemQualitySource({
+      engineDir: this.engineDir,
+      gemsLuaPath: this.gemsLuaPath,
+      skillsDir: this.skillsDir,
+    });
     return this.gemQualitySourceCache;
   }
 

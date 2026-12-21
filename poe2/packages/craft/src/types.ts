@@ -94,7 +94,8 @@ export type CraftWarningCode =
   | "POE1_METACRAFT"
   | "CRAFTED_SLOT_OVERFLOW"
   | "DESECRATED_SLOT_OVERFLOW"
-  | "AFFIX_SLOT_OVERFLOW";
+  | "AFFIX_SLOT_OVERFLOW"
+  | "UNIQUE_ONLY_VERISIUM_BASE";
 
 export interface CraftStructuredWarning {
   readonly code: CraftWarningCode;

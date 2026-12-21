@@ -8,7 +8,7 @@ import {
   discoverLatestTreeVersion,
   findTreeLua,
   loadClassSpecsFromTree,
-  loadQuestKeysFromLua,
+  loadQuestRewardsDualAbi,
   readTreeLuaNodes,
   resolveGameDir,
 } from "@pob4agents/lua-bridge";
@@ -580,10 +580,14 @@ export function loadD2CoreEngineTables(
         ascendancyInternalId: c.ascendancyInternalId,
       }));
     }
-    const dynQuests = loadQuestKeysFromLua(engineDir);
-    if (dynQuests !== null) {
-      questBooleanKeys = dynQuests.booleanKeys;
-      questOptionKeys = dynQuests.optionKeys;
+    const dualQuests = loadQuestRewardsDualAbi(engineDir, {
+      treeVersion: resolvedTreeVer,
+      env: options.env,
+      allowBundledFallback: false,
+    });
+    if (dualQuests?.mode === "quest_rewards_lua" && dualQuests.luaKeys !== undefined) {
+      questBooleanKeys = dualQuests.luaKeys.booleanKeys;
+      questOptionKeys = dualQuests.luaKeys.optionKeys;
     }
   }
 

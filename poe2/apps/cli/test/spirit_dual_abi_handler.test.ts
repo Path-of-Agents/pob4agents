@@ -210,4 +210,68 @@ describe("live spirit handler dual-ABI quest detection", () => {
       fs.rmSync(tmpEngine, { recursive: true, force: true });
     }
   });
+
+  it("prefers tree_nodes ABI over orphaned Data/QuestRewards.lua on upgraded v0.27.0 engines", async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pob2-spirit-abi-orphan-"));
+    const legacyQuestLua =
+      'return { Quests = { { Act = 1, Area = "Freythorn", Type = "Spirit", Stat = "+30 to Spirit", useConfig = true } } }\n';
+    try {
+      // 1. Native TreeData/1_0/tree.lua with isQuestReward + orphaned Data/QuestRewards.lua
+      const treeAndOrphanDir = path.join(tmpRoot, "tree-and-orphan");
+      fs.mkdirSync(path.join(treeAndOrphanDir, "PoE2", "Data"), { recursive: true });
+      fs.mkdirSync(path.join(treeAndOrphanDir, "PoE2", "TreeData", "1_0"), { recursive: true });
+      fs.writeFileSync(
+        path.join(treeAndOrphanDir, "PoE2", "Data", "QuestRewards.lua"),
+        legacyQuestLua,
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(treeAndOrphanDir, "PoE2", "TreeData", "1_0", "tree.lua"),
+        [
+          "return {",
+          "  nodes = {",
+          '    [7753] = { name = "Uhtred\'s Boon", stringId = "QuestFlagRewardPassiveLogbookQuestRune3Used", isFreeAllocate = true, isQuestReward = true, stats = { [1] = "+10 to Spirit" } },',
+          '    [46213] = { name = "Gembloom Skull", stringId = "QuestFlagRewardPassiveSpiritDraught1Used", isFreeAllocate = true, isQuestReward = true, stats = { [1] = "+30 to Spirit" } },',
+          "  },",
+          "}",
+        ].join("\n"),
+        "utf8",
+      );
+      assert.equal(resolveSpiritQuestAbi(treeAndOrphanDir, "1_0"), "tree_nodes");
+      assert.equal(resolveSpiritQuestAbi(treeAndOrphanDir), "tree_nodes");
+
+      const { worker, calledMethods } = createSpiritMockWorker({
+        configInputs: { enemyIsBoss: "Pinnacle" },
+        allocatedNodes: [46213],
+      });
+      const out = await runLiveSpiritAudit(worker, {
+        target: "main",
+        metric: "CombinedDPS",
+        fullRepack: false,
+        catalog: loadCatalog(),
+        engineDir: treeAndOrphanDir,
+      });
+      assert.equal(calledMethods.includes("get_tree_state"), true);
+      assert.equal(out.missingSpiritCommand, undefined);
+      assert.ok(Array.isArray(out.missingCampaignSpirit));
+      assert.equal(out.missingCampaignSpirit.length, 3);
+
+      // 2. manifest.xml >= 0.27.0 + orphaned Data/QuestRewards.lua (without native tree.lua)
+      const manifestAndOrphanDir = path.join(tmpRoot, "manifest-and-orphan");
+      fs.mkdirSync(path.join(manifestAndOrphanDir, "PoE2", "Data"), { recursive: true });
+      fs.writeFileSync(
+        path.join(manifestAndOrphanDir, "PoE2", "manifest.xml"),
+        '<?xml version="1.0" encoding="UTF-8"?>\n<PoBVersion><Version number="0.27.0" /></PoBVersion>\n',
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(manifestAndOrphanDir, "PoE2", "Data", "QuestRewards.lua"),
+        legacyQuestLua,
+        "utf8",
+      );
+      assert.equal(resolveSpiritQuestAbi(manifestAndOrphanDir, "1_0"), "tree_nodes");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

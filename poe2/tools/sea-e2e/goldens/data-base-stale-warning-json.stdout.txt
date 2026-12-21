@@ -21,7 +21,9 @@
     },
     {
       "name": "Runemastered Hexer's Robe",
-      "slug": "Body_Armours_int"
+      "slug": "Body_Armours_int",
+      "uniqueOnlyUpgradeBase": true,
+      "note": "「Runemastered Hexer's Robe」是 PoE2 1.0 维里西姆符文师匠（Runemastered）暗金专属升级底材，游戏内无法作为普通/魔法/稀有黄装掉落或制作；仅可作为对应符文重铸/师匠暗金载体存在。"
     }
   ],
   "staleBaseWarning": {

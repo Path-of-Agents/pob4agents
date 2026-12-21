@@ -23,7 +23,7 @@ import {
   readOptionalNumber,
 } from "@pob4agents/core";
 import { parseTreeVersionTuple } from "@pob4agents/game-data";
-import { normalizeSlotName, resolveGameDir } from "@pob4agents/lua-bridge";
+import { loadQuestRewardsDualAbi, normalizeSlotName, resolveGameDir } from "@pob4agents/lua-bridge";
 import {
   buildDeficitOptionsFromReservations,
   buildOfflineSpiritPackOptions,
@@ -108,16 +108,26 @@ export function resolveSpiritQuestAbi(
     return "quest_rewards_lua";
   }
   const gameDir = resolveGameDir(engineDir);
+  if (
+    !fs.existsSync(path.join(gameDir, "Data")) &&
+    !fs.existsSync(path.join(gameDir, "TreeData")) &&
+    !fs.existsSync(path.join(gameDir, "manifest.xml"))
+  ) {
+    return "quest_rewards_lua";
+  }
+  // Dual-ABI SSOT: native TreeData isQuestReward nodes or manifest.xml >= 0.27.0 always
+  // take precedence over an orphaned Data/QuestRewards.lua left by an in-place upgrade.
+  const dual = loadQuestRewardsDualAbi(engineDir, {
+    treeVersion,
+    allowBundledFallback: false,
+  });
+  if (dual !== null) {
+    return dual.mode;
+  }
   if (fs.existsSync(path.join(gameDir, "Data", "QuestRewards.lua"))) {
     return "quest_rewards_lua";
   }
-  if (
-    fs.existsSync(path.join(gameDir, "TreeData", "1_0", "tree.lua")) ||
-    fs.existsSync(path.join(gameDir, "Data"))
-  ) {
-    return "tree_nodes";
-  }
-  return "quest_rewards_lua";
+  return "tree_nodes";
 }
 
 async function readAllocatedNodeIdsForSpirit(

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { roundDecimals as roundTo } from "@pob4agents/core";
+import { detectUniqueOnlyVerisiumBase, formatUniqueOnlyBaseMessage } from "@pob4agents/game-data";
 import type { Trade2Currency, Trade2QueryBody, Trade2Realm } from "@pob4agents/schema";
 import {
   type CxPriceBook,
@@ -291,94 +292,96 @@ function localizeTermWithFallback(
   return enName;
 }
 
-/**
- * `#22` L0 Zero-Quota Tri-Realm Shopping List (`0` Search API calls, `< 500ms`, hard-locked `securable`).
- */
-export function buildShoppingList(input: ShoppingListInput): ShoppingListResult {
-  const currency = input.currency ?? "exalted";
-  const missingTranslations: ShoppingMissingTranslation[] = [];
-  const warnings: string[] = [];
-  const strippedAll: StrippedItemConsumables[] = [];
-  const itemEntries: ShoppingListItemEntry[] = [];
+function buildShoppingItemEntry(
+  item: ShoppingItemInput,
+  input: ShoppingListInput,
+  currency: Trade2Currency,
+  missingTranslations: ShoppingMissingTranslation[],
+  warnings: string[],
+): { readonly entry: ShoppingListItemEntry; readonly stripped: StrippedItemConsumables } {
+  const stripped = stripConsumablesFromItemRaw(item.rawText, {
+    slot: item.slot,
+    socketBoundNames: input.socketBoundNames,
+    instillRecipes: input.instillRecipes,
+  });
 
-  for (const item of input.items) {
-    const stripped = stripConsumablesFromItemRaw(item.rawText, {
-      slot: item.slot,
-      socketBoundNames: input.socketBoundNames,
-      instillRecipes: input.instillRecipes,
+  const cleanName = extractCleanUniqueName(item);
+  let queryPayload: Trade2QueryBody;
+  let queryKind: "unique_exact" | "rare_weighted";
+  let loadBearingTags: readonly string[] = [];
+
+  if (item.rarity === "Unique") {
+    queryKind = "unique_exact";
+    const localName = localizeTermWithFallback(
+      cleanName,
+      "unique",
+      item.slot,
+      input.realm,
+      input.localization?.uniqueToLocal,
+      missingTranslations,
+    );
+    const localBase = localizeTermWithFallback(
+      item.baseType,
+      "base",
+      item.slot,
+      input.realm,
+      input.localization?.baseToLocal,
+      missingTranslations,
+    );
+    queryPayload = lockSecurableQuery({
+      query: {
+        status: { option: "securable" },
+        name: localName,
+        type: localBase,
+        stats: [],
+      },
+      sort: { price: "asc" },
     });
-    strippedAll.push(stripped);
-
-    const cleanName = extractCleanUniqueName(item);
-    let queryPayload: Trade2QueryBody;
-    let queryKind: "unique_exact" | "rare_weighted";
-    let loadBearingTags: readonly string[] = [];
-
-    if (item.rarity === "Unique") {
-      queryKind = "unique_exact";
-      const localName = localizeTermWithFallback(
-        cleanName,
-        "unique",
-        item.slot,
-        input.realm,
-        input.localization?.uniqueToLocal,
-        missingTranslations,
+  } else {
+    queryKind = "rare_weighted";
+    const uniqueOnlyHit = detectUniqueOnlyVerisiumBase(item.baseType);
+    if (uniqueOnlyHit !== null) {
+      warnings.push(
+        `Slot '${item.slot}' (${cleanName}): ${formatUniqueOnlyBaseMessage(uniqueOnlyHit, { rarity: item.rarity })}`,
       );
-      const localBase = localizeTermWithFallback(
-        item.baseType,
-        "base",
-        item.slot,
-        input.realm,
-        input.localization?.baseToLocal,
-        missingTranslations,
-      );
-      queryPayload = lockSecurableQuery({
-        query: {
-          status: { option: "securable" },
-          name: localName,
-          type: localBase,
-          stats: [],
-        },
-        sort: { price: "asc" },
-      });
-    } else {
-      queryKind = "rare_weighted";
-      const built = buildWeightedQueryFromGradients(
-        input.gradients,
-        {
-          slot: item.slot,
-          category: item.category,
-          isMinion: input.buildContext.isMinion,
-          isSpell: input.buildContext.isSpell,
-          isAttack: input.buildContext.isAttack,
-          skillTags: input.buildContext.skillTags,
-          damageShares: input.buildContext.damageShares,
-          overcapSlack: input.buildContext.overcapSlack,
-          currentEquipmentDefences: item.currentEquipmentDefences,
-          loadBearing: item.loadBearing,
-        },
-        {
-          focus: input.focus,
-          overcapBufferPct: input.overcapBufferPct,
-        },
-      );
-      queryPayload = built.queryPayload;
-      loadBearingTags = built.loadBearingConstraints;
     }
+    const built = buildWeightedQueryFromGradients(
+      input.gradients,
+      {
+        slot: item.slot,
+        category: item.category,
+        isMinion: input.buildContext.isMinion,
+        isSpell: input.buildContext.isSpell,
+        isAttack: input.buildContext.isAttack,
+        skillTags: input.buildContext.skillTags,
+        damageShares: input.buildContext.damageShares,
+        overcapSlack: input.buildContext.overcapSlack,
+        currentEquipmentDefences: item.currentEquipmentDefences,
+        loadBearing: item.loadBearing,
+      },
+      {
+        focus: input.focus,
+        overcapBufferPct: input.overcapBufferPct,
+      },
+    );
+    queryPayload = built.queryPayload;
+    loadBearingTags = built.loadBearingConstraints;
+  }
 
-    const filtered = applyTradeFilters(queryPayload, {
-      budget: input.budget,
-      currency,
-      maxLevel: input.maxLevel,
-    });
-    const link = buildTrade2Shortlink(input.realm, input.league, filtered, {
-      format: queryKind === "unique_exact" ? "gzip_path" : "query_json",
-    });
+  const filtered = applyTradeFilters(queryPayload, {
+    budget: input.budget,
+    currency,
+    maxLevel: input.maxLevel,
+  });
+  const link = buildTrade2Shortlink(input.realm, input.league, filtered, {
+    format: queryKind === "unique_exact" ? "gzip_path" : "query_json",
+  });
+  const levelExceedsMaxLevel =
+    input.maxLevel !== undefined && item.levelReq !== undefined && item.levelReq > input.maxLevel;
 
-    const levelExceedsMaxLevel =
-      input.maxLevel !== undefined && item.levelReq !== undefined && item.levelReq > input.maxLevel;
-
-    itemEntries.push({
+  return {
+    stripped,
+    entry: {
       slot: item.slot,
       name: cleanName,
       baseType: item.baseType,
@@ -392,7 +395,24 @@ export function buildShoppingList(input: ShoppingListInput): ShoppingListResult 
       strippedAnointNotable: stripped.strippedAnointNotable,
       lockedAnointNotable: stripped.lockedAnointNotable,
       levelExceedsMaxLevel,
-    });
+    },
+  };
+}
+
+/**
+ * `#22` L0 Zero-Quota Tri-Realm Shopping List (`0` Search API calls, `< 500ms`, hard-locked `securable`).
+ */
+export function buildShoppingList(input: ShoppingListInput): ShoppingListResult {
+  const currency = input.currency ?? "exalted";
+  const missingTranslations: ShoppingMissingTranslation[] = [];
+  const warnings: string[] = [];
+  const strippedAll: StrippedItemConsumables[] = [];
+  const itemEntries: ShoppingListItemEntry[] = [];
+
+  for (const item of input.items) {
+    const built = buildShoppingItemEntry(item, input, currency, missingTranslations, warnings);
+    strippedAll.push(built.stripped);
+    itemEntries.push(built.entry);
   }
 
   const bucket = aggregateConsumables(strippedAll);

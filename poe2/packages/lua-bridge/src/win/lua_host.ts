@@ -253,6 +253,6 @@ export function runLuaHostCli(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(`Error: ${msg}\n`);
-    return EXIT_CODES.INVALID_ARGS;
+    return err instanceof AppError ? err.exitCode : EXIT_CODES.INVALID_ARGS;
   }
 }

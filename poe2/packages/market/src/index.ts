@@ -6,7 +6,10 @@ export {
   inferUniqueOverviewCategoryForSlot,
   lookupUniquePriceEx,
 } from "./prices/unique_prices.js";
-export { localizeTrade2QueryForRealm } from "./trade/item_localize_loader.js";
+export {
+  createCatalogMagicBaseResolver,
+  localizeTrade2QueryForRealm,
+} from "./trade/item_localize_loader.js";
 export {
   assertNoCookieCliArgs,
   createTrade2AuthProvider,

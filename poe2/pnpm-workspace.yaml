@@ -5,6 +5,7 @@ packages:
 
 shamefullyHoist: false
 strictPeerDependencies: true
+engineStrict: true
 
 catalog:
   "@babel/parser": ^8.1.6

@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { boundLongTokens, redactSecrets } from "@pob4agents/core";
+import { boundLongTokens, EXIT_CODES, redactSecrets } from "@pob4agents/core";
 import { isValidEngineDir } from "@pob4agents/lua-bridge";
 import {
   isProgrammingError,
@@ -36,6 +36,11 @@ import {
   restoreInterruptedApply,
   STAGING_DIRNAME,
 } from "./engine_lock.js";
+import {
+  safeRealpath,
+  verifyPathWithinManagedRoot,
+  verifyTargetWithinManagedRoot,
+} from "./orphan_cleanup.js";
 import { buildUserHint, saveUpdateState, type UpdateStateSnapshot } from "./state.js";
 
 export interface EngineProbeResult {
@@ -224,6 +229,44 @@ export async function runBootstrapPrecheck(
   }
 }
 
+function assertApplyBoundarySafe(
+  eng: string,
+  stagedFiles: ReadonlyMap<string, string>,
+  deletedRelPaths: readonly string[],
+): string {
+  const engReal = safeRealpath(eng);
+  if (engReal === null) {
+    throw new UpdateAppError(
+      "POE2-UPDATE-ERROR",
+      "Refused engine file swap: cannot resolve managed engine directory realpath.",
+      { exitCode: EXIT_CODES.INVALID_ARGS },
+    );
+  }
+  for (const relPath of stagedFiles.keys()) {
+    const check = verifyTargetWithinManagedRoot(eng, engReal, relPath, {
+      forbidDirectoryTarget: true,
+    });
+    if (!check.safe) {
+      throw new UpdateAppError(
+        "POE2-UPDATE-ERROR",
+        `Refused engine file write outside managed boundary: ${check.reason ?? relPath}`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+  }
+  for (const relDel of deletedRelPaths) {
+    const check = verifyTargetWithinManagedRoot(eng, engReal, relDel);
+    if (!check.safe) {
+      throw new UpdateAppError(
+        "POE2-UPDATE-ERROR",
+        `Refused engine file delete outside managed boundary: ${check.reason ?? relDel}`,
+        { exitCode: EXIT_CODES.INVALID_ARGS },
+      );
+    }
+  }
+  return engReal;
+}
+
 export async function applyStagedFilesWithGate(
   engineDir: string,
   stagedFiles: ReadonlyMap<string, string>,
@@ -235,6 +278,7 @@ export async function applyStagedFilesWithGate(
   const eng = path.resolve(engineDir);
   const bakDir = path.join(eng, BACKUP_DIRNAME);
   const stagingDir = path.join(eng, STAGING_DIRNAME);
+  const deletedRelPaths = options.deletedRelPaths ?? [];
   // Before the first write (restoring an interrupted swap writes), and outside the try below,
   // whose cleanup would delete the `.staging` of an updater that took the lock over during the
   // downloads. This is the one check every path passes before it swaps.
@@ -246,6 +290,18 @@ export async function applyStagedFilesWithGate(
     fs.rmSync(stagingDir, { recursive: true, force: true });
     throw new EngineLockError(blocked);
   }
+
+  // Preflight every staged write target and every delete target BEFORE creating `.backup`
+  // or touching any file on disk; abort immediately with zero side effects on symlink/junction
+  // traversal or root escape.
+  let engReal: string;
+  try {
+    engReal = assertApplyBoundarySafe(eng, stagedFiles, deletedRelPaths);
+  } catch (err) {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+    throw err;
+  }
+
   fs.mkdirSync(bakDir, { recursive: true });
 
   const backedUp: Array<readonly [string, string]> = [];
@@ -306,14 +362,15 @@ export async function applyStagedFilesWithGate(
       fs.renameSync(stagedSrc, dst);
     }
 
-    for (const relDel of options.deletedRelPaths ?? []) {
-      const dst = path.join(eng, relDel);
-      if (fs.existsSync(dst) && fs.statSync(dst).isFile()) {
-        const bak = path.join(bakDir, relDel);
-        backupFile(dst, bak);
-        backedUp.push([dst, bak]);
-        fs.rmSync(dst, { force: true });
+    for (const relDel of deletedRelPaths) {
+      const check = verifyPathWithinManagedRoot(eng, engReal, relDel);
+      if (!check.safe || check.lstat === null || !check.lstat.isFile()) {
+        continue;
       }
+      const bak = path.join(bakDir, relDel);
+      backupFile(check.fullPath, bak);
+      backedUp.push([check.fullPath, bak]);
+      fs.rmSync(check.fullPath, { force: true });
     }
 
     const probe = options.probeFn ? await options.probeFn(eng) : { ok: true };

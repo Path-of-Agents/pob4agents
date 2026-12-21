@@ -95,7 +95,7 @@ describe("@pob4agents/game-store game_data, ground (<15ms), #40 data, #20 compan
     const summary = getGround10RiskSummary();
     assert.ok(summary.total >= 57);
     assert.equal(summary.total, index.cards.length);
-    assert.equal(summary.high, 16);
+    assert.equal(summary.high, 17);
 
     // Warm up once with the same options so V8 JIT compiles the hot path, then sample 7 warm calls
     // to guard against single-quantum (~15.6ms) Windows CI thread preemption under parallel load

@@ -163,7 +163,7 @@ describe("@pob4agents/game-data ground default patch alignment and noise rejecti
     const rawText = fs.readFileSync(path.join(ASSETS_DATA_DIR, "mechanics_facts.json"), "utf8");
     const rawParsed: unknown = JSON.parse(rawText);
     assert.ok(Array.isArray(rawParsed));
-    assert.equal(rawParsed.length, 66);
+    assert.equal(rawParsed.length, 67);
 
     const targetSlugs = [
       "item_rarity_currency_and_negative_iir",
